@@ -24,9 +24,12 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.ConfigurationInfo;
 import android.content.pm.FeatureGroupInfo;
 import android.content.pm.FeatureInfo;
+import android.content.pm.MemoryBudgetInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.SigningDetails;
 import android.os.Bundle;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
@@ -38,6 +41,7 @@ import com.android.internal.pm.pkg.component.ParsedApexSystemService;
 import com.android.internal.pm.pkg.component.ParsedAttribution;
 import com.android.internal.pm.pkg.component.ParsedInstrumentation;
 import com.android.internal.pm.pkg.component.ParsedIntentInfo;
+import com.android.internal.pm.pkg.component.ParsedMainComponent;
 import com.android.internal.pm.pkg.component.ParsedPermission;
 import com.android.internal.pm.pkg.component.ParsedPermissionGroup;
 import com.android.internal.pm.pkg.component.ParsedProcess;
@@ -56,6 +60,7 @@ import java.util.Set;
  * @hide
  */
 @SuppressWarnings("UnusedReturnValue")
+@RavenwoodKeepWholeClass
 public interface ParsingPackage {
 
     ParsingPackage addActivity(ParsedActivity parsedActivity);
@@ -505,6 +510,12 @@ public interface ParsingPackage {
     String getProcessName();
 
     @NonNull
+    Map<String, ParsedProcess> getProcesses();
+
+    @NonNull
+    ArrayMap<String, SparseArray<ArraySet<ParsedMainComponent>>> getProcessToComponentMapping();
+
+    @NonNull
     List<ParsedProvider> getProviders();
 
     @NonNull
@@ -630,4 +641,26 @@ public interface ParsingPackage {
      * Returns the intent matching flags.
      */
     int getIntentMatchingFlags();
+
+    /**
+     * Adds a memory budget for the application.
+     */
+    ParsingPackage addMemoryBudget(@NonNull MemoryBudgetInfo memoryBudget);
+
+    /**
+     * Returns the memory budgets for the application.
+     */
+    @NonNull
+    List<MemoryBudgetInfo> getMemoryBudgets();
+
+    /**
+     * Returns whether this application has processes with their own memory budget.
+     * @hide
+     */
+    boolean hasProcessMemoryBudget();
+
+    /**
+     * Sets whether this package is a candidate to be a registered app store.
+     */
+    ParsingPackage setRegisteredAppStoreCandidate(boolean value);
 }

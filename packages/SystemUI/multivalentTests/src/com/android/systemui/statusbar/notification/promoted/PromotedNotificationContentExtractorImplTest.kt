@@ -17,8 +17,12 @@
 package com.android.systemui.statusbar.notification.promoted
 
 import android.app.Flags.FLAG_API_METRIC_STYLE
+import android.app.Flags.FLAG_API_NOTIFICATION_CHIP
 import android.app.Flags.FLAG_API_NOTIFICATION_SEMANTIC_STYLE
+import android.app.Flags.FLAG_APP_ICON_IN_HEADLINE_ALLOWED
+import android.app.Flags.FLAG_APP_ICON_IN_HEADLINE_PREFERRED
 import android.app.Flags.FLAG_METRIC_VALUE_ALTERNATIVE_STRINGS
+import android.app.Flags.FLAG_STATUS_BAR_HEADLINE
 import android.app.Notification
 import android.app.Notification.BigTextStyle
 import android.app.Notification.CallStyle
@@ -26,6 +30,8 @@ import android.app.Notification.FLAG_PROMOTED_ONGOING
 import android.app.Notification.MessagingStyle
 import android.app.Notification.ProgressStyle
 import android.app.Notification.ProgressStyle.Segment
+import android.app.Notification.ResolvedBasicCompactContent
+import android.app.Notification.ResolvedCompactIcon
 import android.app.PendingIntent
 import android.app.Person
 import android.content.Intent
@@ -34,19 +40,18 @@ import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.systemui.Flags.FLAG_NOTIFICATION_CHIP_FROM_COMPACT_CONTENT
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.Style
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.When
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModels
+import com.android.systemui.notifications.shared.Metric
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.REDACTION_TYPE_NONE
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.REDACTION_TYPE_PUBLIC
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.Style
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.When
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModels
 import com.android.systemui.statusbar.notification.row.RowImageInflater
-import com.android.systemui.statusbar.notification.shared.Metric
 import com.android.systemui.testKosmos
 import com.android.systemui.util.time.fakeSystemClock
 import com.android.systemui.util.time.systemClock
@@ -133,20 +138,8 @@ class PromotedNotificationContentExtractorImplTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_NOTIFICATION_CHIP_FROM_COMPACT_CONTENT)
-    fun extractContent_chipFlagOff_shortCriticalTextExtracted() =
-        kosmos.runTest {
-            val entry = createEntry { setShortCriticalText(TEST_SHORT_CRITICAL_TEXT) }
-
-            val content = requireContent(entry).privateVersion
-
-            assertThat(content.shortCriticalText).isEqualTo(TEST_SHORT_CRITICAL_TEXT)
-            assertThat(content.compactContent).isNull()
-        }
-
-    @Test
     @EnableFlags(
-        FLAG_NOTIFICATION_CHIP_FROM_COMPACT_CONTENT,
+        FLAG_API_NOTIFICATION_CHIP,
         FLAG_API_METRIC_STYLE,
         FLAG_API_NOTIFICATION_SEMANTIC_STYLE,
         FLAG_METRIC_VALUE_ALTERNATIVE_STRINGS,
@@ -165,19 +158,9 @@ class PromotedNotificationContentExtractorImplTest : SysuiTestCase() {
             }
 
             val content = requireContent(entry).privateVersion
-            assertThat(content.compactContent)
-                .isInstanceOf(Notification.ResolvedBasicCompactContent::class.java)
-            assertThat(content.shortCriticalText).isNull()
-        }
-
-    @Test
-    fun extractContent_noShortCriticalTextSet_textIsNull() =
-        kosmos.runTest {
-            val entry = createEntry { setShortCriticalText(null) }
-
-            val content = requireContent(entry).privateVersion
-
-            assertThat(content.shortCriticalText).isNull()
+            assertThat(content.compactContent).isInstanceOf(ResolvedBasicCompactContent::class.java)
+            assertThat((content.compactContent as ResolvedBasicCompactContent).text)
+                .isEqualTo(Notification.Metric.FixedInt(598))
         }
 
     @Test
@@ -780,6 +763,133 @@ class PromotedNotificationContentExtractorImplTest : SysuiTestCase() {
             assertThat(metric4.textVariants).containsExactly("Value4")
         }
 
+    @Test
+    fun extractContent_publicVersion_hasPublicCompactContentFromPublicVersion() =
+        kosmos.runTest {
+            val entry = createEntry {
+                setShortCriticalText("Secret SCT")
+                setPublicVersion(
+                    Notification.Builder(context, "channel_id")
+                        .setSmallIcon(Icon.createWithContentUri("content://public/icon"))
+                        .setShortCriticalText("Public SCT")
+                        .build()
+                )
+            }
+
+            val content = requireContent(entry)
+
+            // First, quick check that the private CompactContent looks as expected
+            val privateCC = content.privateVersion.compactContent as ResolvedBasicCompactContent
+            assertThat(privateCC.text).isEqualTo(Notification.Metric.FixedText("Secret SCT"))
+
+            val publicCC = content.publicVersion.compactContent as ResolvedBasicCompactContent
+            assertThat(publicCC.text).isEqualTo(Notification.Metric.FixedText("Public SCT"))
+            assertThat(publicCC.icon.source).isEqualTo(ResolvedCompactIcon.SOURCE_SMALL_ICON)
+            assertThat(publicCC.icon.icon).isNotNull()
+        }
+
+    @Test
+    fun extractContent_noPublicVersion_hasDefaultPublicCompactContent() =
+        kosmos.runTest {
+            val entry = createEntry { setShortCriticalText("Secret SCT") }
+
+            val content = requireContent(entry, redactionType = REDACTION_TYPE_PUBLIC)
+
+            // First, quick check that the private CompactContent looks as expected
+            val privateCC = content.privateVersion.compactContent as ResolvedBasicCompactContent
+            assertThat(privateCC.text).isEqualTo(Notification.Metric.FixedText("Secret SCT"))
+
+            val publicCC = content.publicVersion.compactContent as ResolvedBasicCompactContent
+            assertThat(publicCC.text).isNull()
+            assertThat(publicCC.icon).isEqualTo(privateCC.icon)
+        }
+
+    @Test
+    @DisableFlags(FLAG_STATUS_BAR_HEADLINE)
+    fun extractContent_statusBarHeadlineDisabled_chipAppIconIsNull() =
+        kosmos.runTest {
+            val entry = createEntry {
+                extras.putBoolean(Notification.EXTRA_PREFER_SMALL_ICON, false)
+            }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNull()
+            assertThat(content.publicVersion.chipAppIcon).isNull()
+        }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_HEADLINE)
+    fun extractContent_statusBarHeadlineEnabled_preferSmallIconTrue_chipAppIconIsNull() =
+        kosmos.runTest {
+            val entry = createEntry {
+                extras.putBoolean(Notification.EXTRA_PREFER_SMALL_ICON, true)
+            }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNull()
+            assertThat(content.publicVersion.chipAppIcon).isNull()
+        }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_HEADLINE)
+    @DisableFlags(FLAG_APP_ICON_IN_HEADLINE_ALLOWED)
+    fun extractContent_statusBarHeadlineEnabled_appIconInHeadlineDisabled_preferSmallIconFalse_chipAppIconIsNull() =
+        kosmos.runTest {
+            val entry = createEntry {
+                extras.putBoolean(Notification.EXTRA_PREFER_SMALL_ICON, false)
+            }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNull()
+            assertThat(content.publicVersion.chipAppIcon).isNull()
+        }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_HEADLINE, FLAG_APP_ICON_IN_HEADLINE_ALLOWED)
+    fun extractContent_statusBarHeadlineEnabled_appIconInHeadlineEnabled_preferSmallIconFalse_chipAppIconIsNotNull() =
+        kosmos.runTest {
+            val entry = createEntry {
+                extras.putBoolean(Notification.EXTRA_PREFER_SMALL_ICON, false)
+            }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNotNull()
+            assertThat(content.publicVersion.chipAppIcon).isNotNull()
+        }
+
+    @Test
+    @EnableFlags(
+        FLAG_STATUS_BAR_HEADLINE,
+        FLAG_APP_ICON_IN_HEADLINE_ALLOWED,
+        FLAG_APP_ICON_IN_HEADLINE_PREFERRED,
+    )
+    fun extractContent_statusBarHeadlineEnabled_preferSmallIconUnset_preferAppIconDefaultTrue_chipAppIconIsNotNull() =
+        kosmos.runTest {
+            val entry = createEntry { extras.remove(Notification.EXTRA_PREFER_SMALL_ICON) }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNotNull()
+            assertThat(content.publicVersion.chipAppIcon).isNotNull()
+        }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_HEADLINE, FLAG_APP_ICON_IN_HEADLINE_ALLOWED)
+    @DisableFlags(FLAG_APP_ICON_IN_HEADLINE_PREFERRED)
+    fun extractContent_statusBarHeadlineEnabled_preferSmallIconUnset_preferAppIconDefaultFalse_chipAppIconIsNull() =
+        kosmos.runTest {
+            val entry = createEntry { extras.remove(Notification.EXTRA_PREFER_SMALL_ICON) }
+
+            val content = requireContent(entry)
+
+            assertThat(content.privateVersion.chipAppIcon).isNull()
+            assertThat(content.publicVersion.chipAppIcon).isNull()
+        }
+
     private fun Kosmos.requireContent(
         entry: NotificationEntry,
         redactionType: Int = REDACTION_TYPE_PUBLIC,
@@ -827,7 +937,6 @@ class PromotedNotificationContentExtractorImplTest : SysuiTestCase() {
         private const val TEST_SUB_TEXT = "sub text"
         private const val TEST_CONTENT_TITLE = "content title"
         private const val TEST_CONTENT_TEXT = "content text"
-        private const val TEST_SHORT_CRITICAL_TEXT = "short"
 
         private const val TEST_BIG_CONTENT_TITLE = "big content title"
         private const val TEST_BIG_TEXT = "big text"

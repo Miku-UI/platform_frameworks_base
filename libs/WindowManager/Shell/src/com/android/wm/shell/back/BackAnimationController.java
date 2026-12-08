@@ -17,6 +17,7 @@
 package com.android.wm.shell.back;
 
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.RemoteAnimationTarget.MODE_CLOSING;
 import static android.view.RemoteAnimationTarget.MODE_OPENING;
@@ -28,6 +29,7 @@ import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static android.window.TransitionInfo.FLAG_SHOW_WALLPAPER;
 
+import static com.android.window.flags.Flags.predictiveBackTransitionFastGestureFix;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_PREDICTIVE_BACK_HOME;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_BACK_PREVIEW;
 
@@ -464,7 +466,10 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
         final boolean shouldDispatchToAnimator = shouldDispatchToAnimator();
         if (!shouldDispatchToAnimator && mActiveCallback != null) {
             mCurrentTracker.updateStartLocation();
-            tryDispatchOnBackStarted(mActiveCallback, mCurrentTracker.createStartEvent());
+            final boolean appProgressAllowed =
+                    mBackNavigationInfo != null && isAppProgressGenerationAllowed();
+            tryDispatchOnBackStarted(mActiveCallback, appProgressAllowed,
+                    mCurrentTracker.createStartEvent());
             if (mBackNavigationInfo != null && !isAppProgressGenerationAllowed()) {
                 tryPilferPointers();
             }
@@ -729,8 +734,10 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             mActiveCallback = mBackNavigationInfo.getOnBackInvokedCallback();
             // App is handling back animation. Cancel system animation latency tracking.
             cancelLatencyTracking();
-            tryDispatchOnBackStarted(mActiveCallback, touchTracker.createStartEvent());
-            if (!isAppProgressGenerationAllowed()) {
+            final boolean appProgressAllowed = isAppProgressGenerationAllowed();
+            tryDispatchOnBackStarted(mActiveCallback, appProgressAllowed,
+                    touchTracker.createStartEvent());
+            if (!appProgressAllowed) {
                 tryPilferPointers();
             }
         }
@@ -797,23 +804,25 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
 
     private void tryDispatchOnBackStarted(
             IOnBackInvokedCallback callback,
+            boolean appProgressNotAllowed,
             BackMotionEvent backEvent) {
         if (mOnBackStartDispatched
                 || callback == null
                 || (!mThresholdCrossed && mRequirePointerPilfer)) {
             return;
         }
-        dispatchOnBackStarted(callback, backEvent);
+        dispatchOnBackStarted(callback, appProgressNotAllowed, backEvent);
     }
 
     private void dispatchOnBackStarted(
             IOnBackInvokedCallback callback,
+            boolean appProgressNotAllowed,
             BackMotionEvent backEvent) {
         if (callback == null) {
             return;
         }
         try {
-            callback.onBackStarted(backEvent);
+            callback.onBackStarted(backEvent, appProgressNotAllowed);
             if (mBackTransitionHandler.canHandOffAnimation()) {
                 callback.setHandoffHandler(mHandoffHandler);
             } else {
@@ -917,9 +926,37 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
         if (mBackNavigationInfo != null && !mRealCallbackInvoked) {
             final IOnBackInvokedCallback callback = mBackNavigationInfo.getOnBackInvokedCallback();
             if (touchTracker.getTriggerBack()) {
-                dispatchOnBackInvoked(callback);
+                if (callback != null) {
+                    dispatchOnBackInvoked(callback);
+                } else {
+                    // TODO (b/525721755): Remove this special case handling and detect this case in
+                    //  ImeBackAnimationController and skip predictive back directly there
+                    // Special case: If callback is null but we have mBackNavigationInfo, it
+                    // indicates we bypassed the callback (e.g. for fallback IME display).
+                    // We fallback to injecting the back key targeting the specified
+                    // targetDisplayId (where focus is).
+                    int targetDisplayId = mBackNavigationInfo.getTargetDisplayId();
+                    if (targetDisplayId == INVALID_DISPLAY) {
+                        if (mBackAnimationAdapter.mOriginDisplayId != INVALID_DISPLAY) {
+                            Log.w(TAG,
+                                    "Provided targetDisplayId is INVALID_DISPLAY, using "
+                                            + "mOriginDisplayId = "
+                                            + mBackAnimationAdapter.mOriginDisplayId
+                                            + " to inject back key");
+                            targetDisplayId = mBackAnimationAdapter.mOriginDisplayId;
+                        } else {
+                            Log.w(TAG,
+                                    "Provided targetDisplayId is INVALID_DISPLAY, using "
+                                            + "DEFAULT_DISPLAY to inject back key");
+                            targetDisplayId = DEFAULT_DISPLAY;
+                        }
+                    }
+                    injectBackKey(targetDisplayId);
+                }
             } else {
-                tryDispatchOnBackCancelled(callback);
+                if (callback != null) {
+                    tryDispatchOnBackCancelled(callback);
+                }
             }
         }
         mRealCallbackInvoked = false;
@@ -987,6 +1024,9 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             // Supposed it is in post commit animation state, and start the timeout to watch
             // if the animation is ready.
             mShellExecutor.executeDelayed(mAnimationTimeoutRunnable, mMaxAnimationDuration);
+            if (predictiveBackTransitionFastGestureFix()) {
+                mBackTransitionHandler.mCloseTransitionRequested = triggerBack;
+            }
             return;
         }
         startPostCommitAnimation();
@@ -1085,6 +1125,11 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             if (mBackGestureStarted) {
                 mBackGestureStarted = false;
                 tryDispatchOnBackCancelled(mActiveCallback);
+                if (mBackNavigationInfo != null && mApps != null && mApps.length >= 1) {
+                    // The onBackStarted was dispatched to WindowOnBackInvokedDispatcher, so here
+                    // should also dispatch onBackCancelled to client to reset the touchTracker.
+                    tryDispatchOnBackCancelled(mBackNavigationInfo.getOnBackInvokedCallback());
+                }
                 finishBackNavigation(false);
                 ProtoLog.d(WM_SHELL_BACK_PREVIEW,
                         "resetTouchTracker -> reset an unfinished gesture");
@@ -1186,11 +1231,12 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
 
         if (mApps.length >= 1) {
             BackMotionEvent startEvent = mCurrentTracker.createStartEvent();
-            dispatchOnBackStarted(mActiveCallback, startEvent);
+            dispatchOnBackStarted(mActiveCallback, false /* appProgressNotAllowed */, startEvent);
             // onBackStarted is dispatched here so that WindowOnBackInvokedDispatcher knows
             // about the back navigation and can intercept touch events while it's active.
             // This is also needed, so that any observer callbacks can be invoked
-            dispatchOnBackStarted(mBackNavigationInfo.getOnBackInvokedCallback(), startEvent);
+            dispatchOnBackStarted(mBackNavigationInfo.getOnBackInvokedCallback(),
+                    false /* appProgressNotAllowed */, startEvent);
         }
     }
 
@@ -1286,9 +1332,11 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
                                 Log.w(TAG, "Back gesture is running, ignore request");
                                 return;
                             }
-                            onMotionEvent(0, 0, KeyEvent.ACTION_DOWN, EDGE_NONE, INVALID_DISPLAY);
+                            onMotionEvent(0, 0, KeyEvent.ACTION_DOWN, EDGE_NONE,
+                                    event.getDisplayId());
                             setTriggerBack(true);
-                            onMotionEvent(0, 0, KeyEvent.ACTION_UP, EDGE_NONE, INVALID_DISPLAY);
+                            onMotionEvent(0, 0, KeyEvent.ACTION_UP, EDGE_NONE,
+                                    event.getDisplayId());
                         });
                     } else {
                         Log.w(TAG, "Unsupported gesture " + event + " received!");
@@ -1469,14 +1517,6 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             if (transition == mClosePrepareTransition && aborted) {
                 mClosePrepareTransition = null;
                 applyFinishOpenTransition();
-            } else if (!aborted
-                    && !com.android.window.flags.Flags.mergePredictiveBackTransactionTogether()) {
-                // Since the closing target participates in the predictive back transition, the
-                // merged transition must be applied with the first transition to ensure a seamless
-                // animation.
-                if (mFinishOpenTransaction != null && finishTransaction != null) {
-                    mFinishOpenTransaction.merge(finishTransaction);
-                }
             }
         }
 
@@ -1657,8 +1697,7 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
             finishCallback.onTransitionFinished(null);
             startT.apply();
             if (mCloseTransitionRequested) {
-                if (com.android.window.flags.Flags.mergePredictiveBackTransactionTogether()
-                        && mFinishOpenTransaction != null) {
+                if (mFinishOpenTransaction != null) {
                     mFinishOpenTransaction.merge(finishT);
                 }
                 if (mApps == null || mApps.length == 0) {
@@ -1817,7 +1856,11 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
                     closingLeash = mApps[i].leash;
                 }
             }
-            if (openingLeash != null && closingLeash != null) {
+            if (openingLeash != null && closingLeash != null
+                    // mApps still exist, but either the open or close leash has been released.
+                    // This means the animation leashes have been released in the runner, and the
+                    // animation is about to finish.
+                    && openingLeash.isValid() && closingLeash.isValid()) {
                 for (int i = info.getChanges().size() - 1; i >= 0; --i) {
                     final TransitionInfo.Change c = info.getChanges().get(i);
                     if (c.hasFlags(FLAG_IS_WALLPAPER)) {
@@ -1833,6 +1876,10 @@ public class BackAnimationController implements RemoteCallable<BackAnimationCont
                         st.reparent(c.getLeash(), closingLeash);
                     }
                 }
+            }
+            // Kick-start animation if it hasn't started yet due to a fast gesture.
+            if (predictiveBackTransitionFastGestureFix() && !mPostCommitAnimationInProgress) {
+                kickStartAnimation();
             }
             st.apply();
             // mApps must exists

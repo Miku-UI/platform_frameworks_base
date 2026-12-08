@@ -17,9 +17,11 @@ package android.app.search;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.StringDef;
 import android.annotation.SystemApi;
 import android.app.search.flags.Flags;
@@ -61,8 +63,6 @@ import java.util.Objects;
  * service want to recommend how to combine multiple search target objects to render in a group
  * (e.g., same row), {@link #getParentId()} can be assigned on the sub targets of the group
  * using the primary search target's identifier.
- *
- * @hide
  */
 @SystemApi
 public final class SearchTarget implements Parcelable {
@@ -89,9 +89,7 @@ public final class SearchTarget implements Parcelable {
     //     ------
     public static final String LAYOUT_TYPE_SHORT_ICON_ROW = "short_icon_row";
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = {"RESULT_TYPE_"}, value = {
             RESULT_TYPE_APPLICATION,
             RESULT_TYPE_SHORTCUT,
@@ -102,9 +100,7 @@ public final class SearchTarget implements Parcelable {
     public @interface SearchResultType {}
     private final int mResultType;
 
-    /**
-     * @hide
-     */
+    @Hide
     @StringDef(prefix = {"LAYOUT_TYPE_"}, value = {
             LAYOUT_TYPE_ICON,
             LAYOUT_TYPE_ICON_ROW,
@@ -238,8 +234,8 @@ public final class SearchTarget implements Parcelable {
      * Indicates whether this object should be hidden and shown only on demand.
      *
      * @deprecated will be removed once SDK drops
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public boolean shouldHide() {
         return mHidden;
@@ -357,8 +353,6 @@ public final class SearchTarget implements Parcelable {
 
     /**
      * A builder for search target object.
-     *
-     * @hide
      */
     @SystemApi
     public static final class Builder {
@@ -512,8 +506,8 @@ public final class SearchTarget implements Parcelable {
         /**
          * Sets whether the result should be hidden by default inside client.
          * @deprecated will be removed once SDK drops
-         * @removed
          */
+        @RemovedFromApi
         @NonNull
         @Deprecated
         public Builder setShouldHide(boolean shouldHide) {

@@ -664,6 +664,7 @@ bool ManifestFixer::BuildRules(xml::XmlActionExecutor* executor, IAaptContext* c
   application_action["library"].Action(RequiredNameIsNotEmpty);
   application_action["profileable"];
   application_action["property"] = property_action;
+  application_action["memory-budget"];
 
   xml::XmlNodeAction& static_library_action = application_action["static-library"];
   static_library_action.Action(RequiredNameIsJavaPackage);
@@ -704,6 +705,7 @@ bool ManifestFixer::BuildRules(xml::XmlActionExecutor* executor, IAaptContext* c
   application_action["processes"]["allow-permission"];
   application_action["processes"]["process"]["deny-permission"];
   application_action["processes"]["process"]["allow-permission"];
+  application_action["processes"]["process"]["memory-budget"];
 
   application_action["activity"] = component_action;
   application_action["activity"]["layout"];

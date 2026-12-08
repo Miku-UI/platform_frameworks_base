@@ -20,14 +20,19 @@ import static android.view.WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTE
 
 import static com.android.internal.app.LockedAppActivity.convertDrawableToBitmap;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.app.KeyguardManager;
 import android.app.admin.DevicePolicyManager;
+import android.app.role.RoleManager;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -37,22 +42,32 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.hardware.biometrics.BiometricManager.Authenticators;
 import android.hardware.biometrics.BiometricPrompt;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Process;
 import android.os.UserHandle;
+import android.provider.Settings;
+import android.transition.Slide;
+import android.transition.TransitionManager;
 import android.util.Log;
 import android.util.Slog;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.widget.ResolverDrawerLayout;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -68,18 +83,26 @@ import java.util.Objects;
  * <ol>
  *     <li>If a screen lock is not set, a dialog prompts the user to set one. This launches the
  *         system's screen lock setup activity with the
- *         {@link android.app.admin.DevicePolicyManager#ACTION_SET_NEW_PASSWORD} action and the
- *         request code {@code REQUEST_CODE_SET_SCREEN_LOCK}.</li>
+ *         {@link android.provider.Settings#ACTION_BIOMETRIC_ENROLL} action, setting the
+ *         {@link android.provider.Settings#EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED} extra to
+ *         {@link android.hardware.biometrics.BiometricManager.Authenticators#DEVICE_CREDENTIAL},
+ *         and the request code {@code REQUEST_CODE_SET_SCREEN_LOCK}.</li>
  *     <li>After a screen lock is set (or if one already exists), a user education dialog activity
  *         with the request code {@code REQUEST_CODE_USER_EDUCATION_DIALOG} is shown.</li>
- *     <li>If the target app is a Photos or Files app, a permission review dialog activity with the
- *         request code {@code REQUEST_CODE_APP_PERMISSION_REVIEW_DIALOG} will be shown.
+ *     <li>If the target app is a Photos, Files, or Messages app, a permission review dialog
+ *         activity with the request code {@code REQUEST_CODE_APP_PERMISSION_REVIEW_DIALOG} will be
+ *         shown.
  *         <ul>
- *             <li><b>Photos App:</b> Identified by its ability to handle an
- *                 {@link android.content.Intent#ACTION_VIEW} intent with {@code image/*} or
- *                 {@code video/*} MIME types.</li>
- *             <li><b>Files App:</b> Identified by its ability to handle the
- *                 {@link DownloadManager#ACTION_VIEW_DOWNLOADS} intent.</li>
+ *             <li><b>Photos App:</b> Identified by holding the
+ *                 {@code android.app.role.SYSTEM_GALLERY} role, or being a pre-installed system
+ *                 app that declares the {@link android.content.Intent#CATEGORY_APP_GALLERY}
+ *                 category.</li>
+ *             <li><b>Files App:</b> Identified by being a pre-installed system app that declares
+ *                 the {@link android.content.Intent#CATEGORY_APP_FILES} category.</li>
+ *             <li><b>Messages App:</b> Identified by holding the
+ *                 {@link android.app.role.RoleManager#ROLE_SMS} role, or being a pre-installed
+ *                 system app that declares the
+ *                 {@link android.content.Intent#CATEGORY_APP_MESSAGING} category.</li>
  *         </ul>
  *     </li>
  *     <li>Finally, a biometric prompt is displayed to authenticate the user before enabling App
@@ -102,15 +125,16 @@ import java.util.Objects;
  * ensures the entire task stack is dismissed simultaneously, preventing a visible UI flash that
  * occurs if the parent activity is briefly re-displayed before it can finish itself.
  */
-// TODO(b/436380342): Finish AppLockActivity UI.
 // TODO(b/469727319): Revisit custom XML drawables, 'app_lock_btn_pill_backaground.xml' and
 // 'app_lock_btn_pill_outline.xml'
+@Hide
 public class AppLockActivity extends Activity {
 
     private static final String TAG = "AppLockActivity";
     private static final boolean DEBUG = Build.IS_DEBUGGABLE && Log.isLoggable(TAG, Log.DEBUG);
 
     private static final String SYSTEM_PACKAGE_NAME = "android";
+    private static final String ROLE_SYSTEM_GALLERY = "android.app.role.SYSTEM_GALLERY";
     private static final int APP_LOCK_STATE_CHANGE_RESULT_TOAST_DURATION = Toast.LENGTH_SHORT;
 
     // Request codes used to identify the originating request.
@@ -118,10 +142,15 @@ public class AppLockActivity extends Activity {
     private static final int REQUEST_CODE_USER_EDUCATION_DIALOG = 2;
     private static final int REQUEST_CODE_APP_PERMISSION_REVIEW_DIALOG = 3;
 
+    private static final Injector DEFAULT_INJECTOR = new Injector();
     @Nullable
     private static Injector sInjector;
 
-    private final Injector mInjector = sInjector == null ? new Injector() : sInjector;
+    private static Injector getInjector() {
+        return sInjector != null ? sInjector : DEFAULT_INJECTOR;
+    }
+
+    private final Injector mInjector = getInjector();
 
     private KeyguardManager mKeyguardManager;
 
@@ -271,6 +300,23 @@ public class AppLockActivity extends Activity {
         }
     }
 
+    /**
+     * Enforces that the caller has either the system or root UID.
+     *
+     * @throws SecurityException If the caller does not have system or root UID.
+     */
+    static void enforceSystemOrRootUid() {
+        final int callingUid = getCallingUid();
+        if (!UserHandle.isSameApp(callingUid, Process.SYSTEM_UID)
+                && !UserHandle.isSameApp(callingUid, Process.ROOT_UID)) {
+            throw new SecurityException("AppLockActivity APIs can only be called by the system");
+        }
+    }
+
+    static int getCallingUid() {
+        return getInjector().getCallingUid();
+    }
+
     /** Displays a dialog prompting the user to set up a secure screen lock. */
     private void showSetupScreenLockDialog(String packageName) {
         if (DEBUG) {
@@ -292,12 +338,24 @@ public class AppLockActivity extends Activity {
             };
             mScrollView.getViewTreeObserver().addOnGlobalLayoutListener(mGlobalLayoutListener);
         } else {
-            Slog.w(TAG, "mScrollView is null, cannot toggle divider visibility.");
+            Slog.w(TAG, "mScrollView for add screen lock dialog is null, cannot toggle"
+                    + " divider visibility.");
         }
 
         final View.OnClickListener addScreenLockClickListener = v -> {
-            final Intent setLockIntent = new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD);
-            startActivityForResult(setLockIntent, REQUEST_CODE_SET_SCREEN_LOCK);
+            final Intent setLockIntent = new Intent(Settings.ACTION_BIOMETRIC_ENROLL);
+            setLockIntent.putExtra(
+                    Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                    Authenticators.DEVICE_CREDENTIAL);
+            try {
+                startActivityForResult(setLockIntent, REQUEST_CODE_SET_SCREEN_LOCK);
+            } catch (ActivityNotFoundException e) {
+                Slog.w(TAG, "ACTION_BIOMETRIC_ENROLL not found, falling back to"
+                        + " ACTION_SET_NEW_PASSWORD", e);
+                final Intent fallbackIntent = new Intent(
+                        DevicePolicyManager.ACTION_SET_NEW_PASSWORD);
+                startActivityForResult(fallbackIntent, REQUEST_CODE_SET_SCREEN_LOCK);
+            }
         };
         final Button addScreenLockButton = dialogView.findViewById(
                 R.id.app_lock_dialog_add_screen_lock_button);
@@ -336,8 +394,13 @@ public class AppLockActivity extends Activity {
                         }
                         final boolean success = getPackageManager()
                                 .setPackageAppLockEnabled(packageName, newAppLockEnabled);
-                        showResultToast(success, packageName, packageLabel, newAppLockEnabled);
-                        finish();
+                        if (!showSettingsPromoIfNeeded(success, newAppLockEnabled, packageLabel)) {
+                            showResultToast(success, packageName, packageLabel, newAppLockEnabled);
+                            if (DEBUG) {
+                                Slog.d(TAG, "Finishing, promo was not shown");
+                            }
+                            finish();
+                        }
                     }
 
                     @Override
@@ -350,13 +413,13 @@ public class AppLockActivity extends Activity {
                     }
                 };
 
-        final String biometricPromptSubtitle = newAppLockEnabled
+        final String biometricPromptDescription = newAppLockEnabled
                 ? getString(R.string.enable_app_lock_biometric_prompt_subtitle, packageLabel)
                 : getString(R.string.disable_app_lock_biometric_prompt_subtitle, packageLabel);
         final BiometricPrompt.Builder biometricPromptBuilder =
                 mInjector.getBiometricPromptBuilder(this)
                 .setTitle(getString(R.string.biometric_dialog_default_title))
-                .setSubtitle(biometricPromptSubtitle)
+                .setDescription(biometricPromptDescription)
                 .setLogoDescription(packageLabel.toString())
                 .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG
                        | Authenticators.DEVICE_CREDENTIAL);
@@ -390,10 +453,135 @@ public class AppLockActivity extends Activity {
         }
 
         final Intent appLockPermissionReviewActivityIntent =
-                AppLockPermissionReviewActivity.createIntent(this, packageName, reviewType);
+                AppLockPermissionReviewActivity.createIntent(packageName, reviewType);
 
         startActivityForResult(appLockPermissionReviewActivityIntent,
                 REQUEST_CODE_APP_PERMISSION_REVIEW_DIALOG);
+    }
+
+    /**
+     * Verifies that {@link Settings#ACTION_APP_LOCK_SETTINGS} resolves to a system activity,
+     * checks the current discovery state, and displays the promotion dialog if the App Lock
+     * settings activity is available on the device and the user has enabled App Lock for enough
+     * apps to meet the {@link Settings.Secure#APP_LOCK_SETTINGS_DISCOVERED_STATE_THRESHOLD}.
+     *
+     * @return {@code true} if the settings promotion dialog was shown, {@code false} otherwise. If
+     *         {@code true}, the caller must not finish the activity to allow user interaction with
+     *         the dialog.
+     */
+    private boolean showSettingsPromoIfNeeded(boolean success, boolean newAppLockEnabled,
+            CharSequence packageLabel) {
+        if (DEBUG) {
+            Slog.d(TAG, "showSettingsPromoIfNeeded() called with success=" + success
+                    + ", newAppLockEnabled=" + newAppLockEnabled);
+        }
+        // Only proceed if the App Lock enablement was successful
+        if (!newAppLockEnabled || !success) {
+            return false;
+        }
+
+        // Verify that Settings.ACTION_APP_LOCK_SETTINGS intent resolves to a system activity
+        // before proceeding
+        final Intent appLockSettingsIntent = new Intent(Settings.ACTION_APP_LOCK_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        final ResolveInfo resolveInfo = getPackageManager().resolveActivity(appLockSettingsIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY
+                        | PackageManager.MATCH_SYSTEM_ONLY));
+        if (resolveInfo == null || resolveInfo.activityInfo == null) {
+            if (DEBUG) {
+                Slog.d(TAG, "App Lock settings activity not found or is not a system activity. Not"
+                        + " showing promo dialog.");
+            }
+            return false;
+        }
+        appLockSettingsIntent.setPackage(resolveInfo.activityInfo.packageName);
+
+        final int userId = UserHandle.myUserId();
+        final ContentResolver contentResolver = getContentResolver();
+        final int discoveredState = Settings.Secure.getIntForUser(contentResolver,
+                Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED,
+                Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED_STATE_INITIAL, userId);
+
+        // Stop if the user is already aware of the Settings page
+        if (discoveredState == Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED_STATE_DISCOVERED) {
+            if (DEBUG) {
+                Slog.d(TAG, "App Lock settings already discovered. Not showing promo dialog.");
+            }
+            return false;
+        }
+
+        final int nextState = discoveredState + 1;
+        if (nextState >= Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED_STATE_THRESHOLD) {
+            if (DEBUG) {
+                Slog.d(TAG, "Enablement count threshold reached, showing settings promo dialog.");
+            }
+            Settings.Secure.putIntForUser(contentResolver,
+                    Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED,
+                    Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED_STATE_DISCOVERED, userId);
+            showSettingsPromoDialog(appLockSettingsIntent, packageLabel);
+            return true;
+        } else {
+            // Increment enablement count
+            if (DEBUG) {
+                Slog.d(TAG, "Incrementing APP_LOCK_SETTINGS_DISCOVERED state to "
+                        + (nextState));
+            }
+            Settings.Secure.putIntForUser(contentResolver,
+                    Settings.Secure.APP_LOCK_SETTINGS_DISCOVERED, nextState, userId);
+            return false;
+        }
+    }
+
+    /**
+     * Inflates the bottom-sheet promotion dialog UI into the current activity.
+     */
+    private void showSettingsPromoDialog(Intent appLockSettingsIntent, CharSequence packageLabel) {
+        // Apply a slide-up transition for the promotion dialog to ensure a smooth visual transition
+        // after the biometric authentication prompt is dismissed.
+        // Disable the transition in test environment.
+        if (!ActivityManager.isRunningInTestHarness()) {
+            final ViewGroup root = (ViewGroup) getWindow().getDecorView();
+            TransitionManager.beginDelayedTransition(root, new Slide(Gravity.BOTTOM));
+        }
+
+        setContentView(R.layout.app_lock_settings_promo_dialog);
+        final TextView descriptionView = findViewById(R.id.app_lock_promo_description);
+        descriptionView.setText(getString(
+                R.string.app_lock_settings_promo_dialog_description, packageLabel));
+
+        // Dismiss App Lock settings promotion dialog when the transparent background is tapped.
+        final View rootLayout = findViewById(R.id.app_lock_promo_activity_layout);
+        if (rootLayout instanceof ResolverDrawerLayout) {
+            ((ResolverDrawerLayout) rootLayout).setOnDismissListener(this::onBackPressed);
+        } else {
+            rootLayout.setOnClickListener(view -> onBackPressed());
+        }
+
+        // Show the divider only when content is scrollable.
+        mScrollView = findViewById(R.id.app_lock_promo_dialog_scroll_view);
+        if (mScrollView != null) {
+            mGlobalLayoutListener = () -> {
+                final boolean canScroll = mScrollView.canScrollVertically(/* direction= */ 1);
+                findViewById(R.id.app_lock_promo_dialog_bottom_sheet_divider)
+                        .setVisibility(canScroll ? View.VISIBLE : View.GONE);
+            };
+            mScrollView.getViewTreeObserver().addOnGlobalLayoutListener(mGlobalLayoutListener);
+        } else {
+            Slog.w(TAG, "mScrollView for promo dialog is null, cannot toggle divider visibility.");
+        }
+
+        findViewById(R.id.app_lock_settings_promo_dialog_negative_button)
+                .setOnClickListener(view -> {
+                    finish();
+                });
+        findViewById(R.id.app_lock_settings_promo_dialog_positive_button)
+                .setOnClickListener(view -> {
+                    if (DEBUG) {
+                        Slog.d(TAG, "Launching App Lock settings page.");
+                    }
+                    startActivity(appLockSettingsIntent);
+                    finish();
+                });
     }
 
     @SuppressLint("AndroidFrameworkRequiresPermission")
@@ -402,8 +590,9 @@ public class AppLockActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
 
         // The following fails fast on non-OK results, except for REQUEST_CODE_SET_SCREEN_LOCK,
-        // because SetNewPasswordActivity (launched via ACTION_SET_NEW_PASSWORD) doesn't reliably
-        // return a result code. REQUEST_CODE_SET_SCREEN_LOCK is handled in the switch statement.
+        // because the biometric enroll activity (launched via ACTION_BIOMETRIC_ENROLL) doesn't
+        // reliably return a result code. REQUEST_CODE_SET_SCREEN_LOCK is handled in the switch
+        // statement.
         if (requestCode != REQUEST_CODE_SET_SCREEN_LOCK && resultCode != Activity.RESULT_OK) {
             Slog.e(TAG, "onActivityResult failed for request code: " + requestCode
                     + ", result code: " + resultCode);
@@ -437,12 +626,9 @@ public class AppLockActivity extends Activity {
                 }
             }
             case REQUEST_CODE_USER_EDUCATION_DIALOG -> {
-                if (isPhotoApp(packageName)) {
-                    showPermissionReviewDialog(packageName,
-                            AppLockPermissionReviewActivity.REVIEW_TYPE_PHOTOS);
-                } else if (isFilesApp(packageName)) {
-                    showPermissionReviewDialog(packageName,
-                            AppLockPermissionReviewActivity.REVIEW_TYPE_FILES);
+                final int reviewType = getPermissionReviewType(this, packageName);
+                if (reviewType != AppLockPermissionReviewActivity.REVIEW_TYPE_INVALID) {
+                    showPermissionReviewDialog(packageName, reviewType);
                 } else {
                     showBiometricPrompt(packageName, packageLabel, newAppLockEnabled);
                 }
@@ -484,39 +670,96 @@ public class AppLockActivity extends Activity {
     }
 
     /**
-     * Determines if an app is a "Files app" by checking if it handles the
-     * {@link DownloadManager#ACTION_VIEW_DOWNLOADS} intent.
+     * Determines the permission review type required for App Lock on the provided package.
      */
-    private boolean isFilesApp(String packageName) {
-        final Intent intent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
-        intent.setPackage(packageName);
-        return getPackageManager().resolveActivity(intent,
-                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY)) != null;
+    public static int getPermissionReviewType(Context context, @NonNull String packageName) {
+        enforceSystemOrRootUid();
+        Objects.requireNonNull(packageName, "packageName cannot be null");
+
+        final boolean isSystemApp = isSystemApp(context, packageName);
+        if (isPhotoApp(context, packageName, isSystemApp)) {
+            return AppLockPermissionReviewActivity.REVIEW_TYPE_PHOTOS;
+        } else if (isFilesApp(context, packageName, isSystemApp)) {
+            return AppLockPermissionReviewActivity.REVIEW_TYPE_FILES;
+        } else if (isMessagesApp(context, packageName, isSystemApp)) {
+            return AppLockPermissionReviewActivity.REVIEW_TYPE_MESSAGES;
+        }
+
+        return AppLockPermissionReviewActivity.REVIEW_TYPE_INVALID;
     }
 
     /**
-     * Determines if an app is a "photo app" by checking if it can handle image or video MIME
-     * types.
+     * Determines if an app is a "Files app" by checking if it is a pre-installed system app
+     * declaring the {@link Intent#CATEGORY_APP_FILES} category.
+     *
+     * <p>Note: Using canonical explicit intent categories with {@link Intent#ACTION_MAIN} is
+     * preferred over implicit intent sniffing (e.g., checking for download viewing intents).
+     * This prevents third-party apps from hijacking generic broad broadcast/receiver intents
+     * and triggering false classifications.
      */
-    private boolean isPhotoApp(String packageName) {
-        return canPackageHandleMimeType(packageName, "image/*")
-            || canPackageHandleMimeType(packageName, "video/*");
+    private static boolean isFilesApp(Context context, String packageName, boolean isSystemApp) {
+        return isSystemApp && declaresCategory(context, packageName, Intent.CATEGORY_APP_FILES);
     }
 
-    private boolean canPackageHandleMimeType(String packageName, String mimeType) {
-        try {
-            final Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setPackage(packageName);
-            intent.setType(mimeType);
-
-            List<ResolveInfo> activities = getPackageManager().queryIntentActivities(intent,
-                    PackageManager.MATCH_DEFAULT_ONLY);
-            return !activities.isEmpty();
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to query intent activities for " + packageName + " with "
-                    + mimeType, e);
-            return false;
+    /**
+     * Determines if an app is a "Messages app" by checking if it holds the
+     * {@link RoleManager#ROLE_SMS} role, or is a pre-installed system app declaring the
+     * {@link Intent#CATEGORY_APP_MESSAGING} category.
+     *
+     * <p>Note: Using canonical system roles and explicit intent categories with
+     * {@link Intent#ACTION_MAIN} is preferred over implicit intent sniffing (e.g., checking for
+     * {@link Intent#ACTION_SENDTO} with {@code smsto:}). This prevents third-party apps from
+     * hijacking generic broad broadcast/receiver intents and triggering false classifications.
+     */
+    private static boolean isMessagesApp(Context context, String packageName, boolean isSystemApp) {
+        if (isRoleHolder(context, RoleManager.ROLE_SMS, packageName)) {
+            return true;
         }
+        return isSystemApp && declaresCategory(context, packageName, Intent.CATEGORY_APP_MESSAGING);
+    }
+
+    /**
+     * Determines if an app is a "Photos app" by checking if it holds the
+     * {@code android.app.role.SYSTEM_GALLERY} role, or is a pre-installed system app declaring the
+     * {@link Intent#CATEGORY_APP_GALLERY} category.
+     *
+     * <p>Note: Using canonical system roles and explicit intent categories with
+     * {@link Intent#ACTION_MAIN} is preferred over implicit intent sniffing (e.g., checking for
+     * {@link Intent#ACTION_VIEW} with {@code image/*} or {@code video/*}). This prevents
+     * third-party apps from hijacking generic broad broadcast/receiver intents and triggering false
+     * classifications.
+     */
+    private static boolean isPhotoApp(Context context, String packageName, boolean isSystemApp) {
+        if (isRoleHolder(context, ROLE_SYSTEM_GALLERY, packageName)) {
+            return true;
+        }
+        return isSystemApp && declaresCategory(context, packageName, Intent.CATEGORY_APP_GALLERY);
+    }
+
+    private static boolean isRoleHolder(Context context, String roleName, String packageName) {
+        return getInjector().getRoleHolders(context, roleName).contains(packageName);
+    }
+
+    private static boolean isSystemApp(Context context, String packageName) {
+        try {
+            final ApplicationInfo info = context.getPackageManager().getApplicationInfo(packageName,
+                    ApplicationInfoFlags.of(/* flags= */ 0));
+            final int systemFlags =
+                    ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+            return info != null && (info.flags & systemFlags) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            Slog.w(TAG, "Package " + packageName + " not found when checking system app", e);
+        }
+        return false;
+    }
+
+    private static boolean declaresCategory(Context context, String packageName, String category) {
+        final Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(category);
+        intent.setPackage(packageName);
+
+        return context.getPackageManager().resolveActivity(intent,
+                PackageManager.ResolveInfoFlags.of(/* flags= */ 0)) != null;
     }
 
     /* Informs the user via a toast whether the App Lock state was changed successfully. */
@@ -560,6 +803,18 @@ public class AppLockActivity extends Activity {
         /** Returns a new {@link BiometricPrompt.Builder} for the given activity. */
         public BiometricPrompt.Builder getBiometricPromptBuilder(Activity activity) {
             return new BiometricPrompt.Builder(activity);
+        }
+
+        /** Returns the calling UID. */
+        public int getCallingUid() {
+            return Binder.getCallingUid();
+        }
+
+        /** Returns the list of role holders for the given role. */
+        public List<String> getRoleHolders(Context context, String roleName) {
+            final RoleManager roleManager = context.getSystemService(RoleManager.class);
+            return roleManager != null ? roleManager.getRoleHolders(roleName)
+                    : Collections.emptyList();
         }
     }
 }

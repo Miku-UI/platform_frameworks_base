@@ -16,6 +16,7 @@
 
 package com.android.server.display;
 
+import static android.view.Display.Mode.FLAG_ANISOTROPY_CORRECTION;
 import static android.view.Display.Mode.FLAG_SIZE_OVERRIDE;
 import static android.view.Display.Mode.INVALID_MODE_ID;
 import static android.view.Surface.ROTATION_0;
@@ -25,6 +26,7 @@ import static android.view.Surface.ROTATION_90;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -136,6 +138,29 @@ public class DisplayDeviceTest {
     }
 
     @Test
+    public void testGetDisplaySurfaceDefaultSizeLocked_notRotated_anisotropicDefaultMode() {
+        Display.Mode defaultMode = TestUtilsKt.createDisplayMode(
+                /* id= */ 1, /* parentId= */ INVALID_MODE_ID, /* sfModeId= */ INVALID_MODE_ID,
+                0, WIDTH, HEIGHT);
+        Display.Mode anisotropyCorrectedMode = TestUtilsKt.createDisplayMode(
+                /* id= */ 2, /* parentId= */ 1, /* sfModeId= */ INVALID_MODE_ID,
+                FLAG_ANISOTROPY_CORRECTION, OTHER_WIDTH, OTHER_HEIGHT);
+
+        mDisplayDeviceInfo.type = Display.TYPE_EXTERNAL;
+        mDisplayDeviceInfo.xDpi = 0.5f;
+        mDisplayDeviceInfo.yDpi = 1.0f;
+        mDisplayDeviceInfo.supportedModes =
+                new Display.Mode[] { defaultMode, anisotropyCorrectedMode };
+        mDisplayDeviceInfo.modeId = defaultMode.getModeId();
+
+        FakeDisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
+                mMockDisplayAdapter);
+
+        assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked())
+                .isEqualTo(PORTRAIT_OTHER_SIZE);
+    }
+
+    @Test
     public void testGetDisplaySurfaceDefaultSizeLocked_notRotated() {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
@@ -147,7 +172,7 @@ public class DisplayDeviceTest {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_0, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(PORTRAIT_SIZE);
     }
 
@@ -159,7 +184,7 @@ public class DisplayDeviceTest {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(
                 LANDSCAPE_SIZE);
     }
@@ -175,7 +200,7 @@ public class DisplayDeviceTest {
         FakeDisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
 
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(LANDSCAPE_SIZE);
     }
@@ -191,7 +216,32 @@ public class DisplayDeviceTest {
         FakeDisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
+
+        assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked())
+                .isEqualTo(LANDSCAPE_OTHER_SIZE);
+    }
+
+    @Test
+    public void testGetDisplaySurfaceDefaultSizeLocked_rotation90_anisotropicDefaultMode() {
+        Display.Mode defaultMode = TestUtilsKt.createDisplayMode(
+                /* id= */ 1, /* parentId= */ INVALID_MODE_ID, /* sfModeId= */ INVALID_MODE_ID,
+                0, WIDTH, HEIGHT);
+        Display.Mode anisotropyCorrectedMode = TestUtilsKt.createDisplayMode(
+                /* id= */ 2, /* parentId= */ 1, /* sfModeId= */ INVALID_MODE_ID,
+                FLAG_ANISOTROPY_CORRECTION, OTHER_WIDTH, OTHER_HEIGHT);
+
+        mDisplayDeviceInfo.type = Display.TYPE_EXTERNAL;
+        mDisplayDeviceInfo.xDpi = 0.5f;
+        mDisplayDeviceInfo.yDpi = 1.0f;
+        mDisplayDeviceInfo.supportedModes =
+                new Display.Mode[] { defaultMode, anisotropyCorrectedMode };
+        mDisplayDeviceInfo.modeId = defaultMode.getModeId();
+
+        FakeDisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
+                mMockDisplayAdapter);
+        displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, new Rect(), new Rect(),
+                DEBUG_TRANSACTION_DETAILS, false);
 
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked())
                 .isEqualTo(LANDSCAPE_OTHER_SIZE);
@@ -202,7 +252,7 @@ public class DisplayDeviceTest {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(LANDSCAPE_SIZE);
     }
 
@@ -211,7 +261,7 @@ public class DisplayDeviceTest {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_180, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(PORTRAIT_SIZE);
     }
 
@@ -220,8 +270,38 @@ public class DisplayDeviceTest {
         DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
                 mMockDisplayAdapter);
         displayDevice.setProjectionLocked(mMockTransaction, ROTATION_270, new Rect(), new Rect(),
-                DEBUG_TRANSACTION_DETAILS);
+                DEBUG_TRANSACTION_DETAILS, false);
         assertThat(displayDevice.getDisplaySurfaceDefaultSizeLocked()).isEqualTo(LANDSCAPE_SIZE);
+    }
+
+    @Test
+    public void testSetProjectionLocked_forceProjectionUpdate() {
+        DisplayDevice displayDevice = new FakeDisplayDevice(mDisplayDeviceInfo,
+                mMockDisplayAdapter);
+        Rect layerStackRect = new Rect(0, 0, 100, 200);
+        Rect displayRect = new Rect(0, 0, 100, 200);
+
+        // First call initializes the cache and applies display projection
+        displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, layerStackRect,
+                displayRect, DEBUG_TRANSACTION_DETAILS, false);
+        verify(mMockTransaction).setDisplayProjection(isNull(), eq(ROTATION_90), eq(layerStackRect),
+                eq(displayRect));
+
+        Mockito.clearInvocations(mMockTransaction);
+
+        // Second call with same values, do not call setDisplayProjection
+        displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, layerStackRect,
+                displayRect, DEBUG_TRANSACTION_DETAILS, false);
+        verify(mMockTransaction, never()).setDisplayProjection(isNull(), anyInt(), any(), any());
+
+        Mockito.clearInvocations(mMockTransaction);
+
+        // Third call with same values but forceProjectionUpdate = true
+        // should call setDisplayProjection
+        displayDevice.setProjectionLocked(mMockTransaction, ROTATION_90, layerStackRect,
+                displayRect, DEBUG_TRANSACTION_DETAILS, true);
+        verify(mMockTransaction).setDisplayProjection(isNull(), eq(ROTATION_90), eq(layerStackRect),
+                eq(displayRect));
     }
 
     @Test

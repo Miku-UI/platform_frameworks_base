@@ -62,7 +62,6 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SimpleCursorAdapter;
 import android.widget.TextView;
-import android.widget.flags.Flags;
 
 import com.android.internal.R;
 
@@ -264,12 +263,14 @@ public class AlertController {
     }
 
     private static boolean useWearMaterial3Style(Context context) {
-        return Flags.useWearMaterial3Ui()
-                && CompatChanges.isChangeEnabled(WEAR_MATERIAL3_ALERTDIALOG)
+        int themeId = context.getThemeResId();
+        final boolean isThemeAllowedForWearM3 =
+                themeId == com.android.internal.R.style.Theme_DeviceDefault
+                        || themeId == com.android.internal.R.style.Theme_DeviceDefault_Dialog_Alert
+                        || themeId == com.android.internal.R.style.Theme_Dialog_Confirmation;
+        return CompatChanges.isChangeEnabled(WEAR_MATERIAL3_ALERTDIALOG)
                 && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)
-                && (context.getThemeResId() == com.android.internal.R.style.Theme_DeviceDefault
-                    || context.getThemeResId()
-                        == com.android.internal.R.style.Theme_DeviceDefault_Dialog_Alert);
+                && isThemeAllowedForWearM3;
     }
 
     static boolean canTextInput(View v) {
@@ -1025,12 +1026,13 @@ public class AlertController {
         public RecycleListView(Context context, AttributeSet attrs) {
             super(context, attrs);
 
-            final TypedArray ta = context.obtainStyledAttributes(
-                    attrs, R.styleable.RecycleListView);
-            mPaddingBottomNoButtons = ta.getDimensionPixelOffset(
-                    R.styleable.RecycleListView_paddingBottomNoButtons, -1);
-            mPaddingTopNoTitle = ta.getDimensionPixelOffset(
-                    R.styleable.RecycleListView_paddingTopNoTitle, -1);
+            try (TypedArray ta = context.obtainStyledAttributes(
+                    attrs, R.styleable.RecycleListView)) {
+                mPaddingBottomNoButtons = ta.getDimensionPixelOffset(
+                        R.styleable.RecycleListView_paddingBottomNoButtons, -1);
+                mPaddingTopNoTitle = ta.getDimensionPixelOffset(
+                        R.styleable.RecycleListView_paddingTopNoTitle, -1);
+            }
         }
 
         public void setHasDecor(boolean hasTitle, boolean hasButtons) {

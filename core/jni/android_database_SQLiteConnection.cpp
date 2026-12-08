@@ -152,7 +152,7 @@ static jlong nativeOpen(JNIEnv* env, jclass clazz, jstring pathStr, jint openFla
         if (err != SQLITE_OK) {
             ALOGE("sqlite3_db_config(..., %d, %d) failed: %d", lookasideSz, lookasideCnt, err);
             throw_sqlite3_exception(env, db, "Cannot set lookaside");
-            sqlite3_close(db);
+            sqlite3_close_v2(db);
             return 0;
         }
     }
@@ -172,7 +172,7 @@ static jlong nativeOpen(JNIEnv* env, jclass clazz, jstring pathStr, jint openFla
     // Check that the database is really read/write when that is what we asked for.
     if ((sqliteFlags & SQLITE_OPEN_READWRITE) && sqlite3_db_readonly(db, NULL)) {
         throw_sqlite3_exception(env, db, "Could not open the database in read/write mode.");
-        sqlite3_close(db);
+        sqlite3_close_v2(db);
         return 0;
     }
 
@@ -180,7 +180,7 @@ static jlong nativeOpen(JNIEnv* env, jclass clazz, jstring pathStr, jint openFla
     err = sqlite3_busy_timeout(db, BUSY_TIMEOUT_MS);
     if (err != SQLITE_OK) {
         throw_sqlite3_exception(env, db, "Could not set busy timeout");
-        sqlite3_close(db);
+        sqlite3_close_v2(db);
         return 0;
     }
 
@@ -188,7 +188,7 @@ static jlong nativeOpen(JNIEnv* env, jclass clazz, jstring pathStr, jint openFla
     err = register_android_functions(db, UTF16_STORAGE);
     if (err) {
         throw_sqlite3_exception(env, db, "Could not register Android SQL functions.");
-        sqlite3_close(db);
+        sqlite3_close_v2(db);
         return 0;
     }
 
@@ -222,11 +222,12 @@ static void nativeClose(JNIEnv* env, jclass clazz, jlong connectionPtr, jboolean
             int _unused = 0;
             sqlite3_db_config(connection->db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, &_unused);
         }
-        int err = sqlite3_close(connection->db);
+        int err = sqlite3_close_v2(connection->db);
         if (err != SQLITE_OK) {
-            // This can happen if sub-objects aren't closed first.  Make sure the caller knows.
-            ALOGE("sqlite3_close(%p) failed: %d", connection->db, err);
-            throw_sqlite3_exception(env, connection->db, "Count not close db.");
+            // This could happen if sub-objects aren't closed first, although the v2 call should
+            // succeed lazily.  Make sure the caller knows.
+            ALOGE("sqlite3_close_v2(%p) failed: %d", connection->db, err);
+            throw_sqlite3_exception(env, connection->db, "Could not close db.");
             return;
         }
 
@@ -427,15 +428,13 @@ static jlong nativePrepareStatement(JNIEnv* env, jclass clazz, jlong connectionP
     return reinterpret_cast<jlong>(statement);
 }
 
-static void nativeFinalizeStatement(JNIEnv* env, jclass clazz, jlong connectionPtr,
-        jlong statementPtr) {
-    SQLiteConnection* connection = reinterpret_cast<SQLiteConnection*>(connectionPtr);
+static void nativeFinalizeStatement(JNIEnv*, jclass, jlong statementPtr) {
     sqlite3_stmt* statement = reinterpret_cast<sqlite3_stmt*>(statementPtr);
 
     // We ignore the result of sqlite3_finalize because it is really telling us about
     // whether any errors occurred while executing the statement.  The statement itself
     // is always finalized regardless.
-    ALOGV("Finalized statement %p on connection %p", statement, connection->db);
+    ALOGV("Finalized statement %p on connection %p", statement, sqlite3_db_handle(statement));
     sqlite3_finalize(statement);
 }
 
@@ -978,8 +977,9 @@ static jobjectArray nativeGetDbConfig(JNIEnv* env, jclass, jlong connectionPtr) 
     std::string sync;
     rc = sqlite3_step(statement);
     if (rc == SQLITE_ROW) {
-        journal = android::base::StringPrintf("%s", sqlite3_column_text(statement, 0));
-        sync = android::base::StringPrintf("%d", sqlite3_column_int(statement, 1));
+        const char* pjournal = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+        journal = pjournal ? pjournal : "(null)";
+        sync = std::to_string(sqlite3_column_int(statement, 1));
     }
     sqlite3_finalize(statement);
     if (rc != SQLITE_ROW) {
@@ -1006,7 +1006,7 @@ static const JNINativeMethod sMethods[] = {
         {"nativeRegisterLocalizedCollators", "(JLjava/lang/String;)V",
          (void*)nativeRegisterLocalizedCollators},
         {"nativePrepareStatement", "(JLjava/lang/String;)J", (void*)nativePrepareStatement},
-        {"nativeFinalizeStatement", "(JJ)V", (void*)nativeFinalizeStatement},
+        {"nativeFinalizeStatement", "(J)V", (void*)nativeFinalizeStatement},
         {"nativeGetParameterCount", "(JJ)I", (void*)nativeGetParameterCount},
         {"nativeIsReadOnly", "(JJ)Z", (void*)nativeIsReadOnly},
         {"nativeUpdatesTempOnly", "(JJ)Z", (void*)nativeUpdatesTempOnly},

@@ -18,17 +18,26 @@ package com.android.server.input
 
 import android.Manifest
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.PermissionChecker
 import android.content.pm.PackageManager
 import android.content.res.XmlResourceParser
 import android.hardware.input.AidlKeyGestureEvent
+import android.hardware.input.AppCustomizationAction
 import android.hardware.input.AppLaunchData
+import android.hardware.input.ButtonCustomizationTrigger
+import android.hardware.input.CustomizationAction
 import android.hardware.input.IKeyGestureEventListener
 import android.hardware.input.IKeyGestureHandler
 import android.hardware.input.InputGestureData
 import android.hardware.input.InputManager
+import android.hardware.input.KeyCustomizationTrigger
 import android.hardware.input.KeyGestureEvent
+import android.hardware.input.SimpleCustomizationAction
+import android.hardware.input.UriCustomizationAction
+import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Process
@@ -36,18 +45,20 @@ import android.os.SystemClock
 import android.os.UserHandle
 import android.os.UserManager
 import android.os.test.TestLooper
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.DisabledOnRavenwood
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.annotations.Presubmit
 import android.platform.test.flag.junit.SetFlagsRule
 import android.provider.DeviceConfig
+import android.provider.DocumentsContract
+import android.provider.Settings
 import android.testing.TestableContext
 import android.testing.TestableResources
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.WindowManagerPolicyConstants.FLAG_INTERACTIVE
 import androidx.test.core.app.ApplicationProvider
@@ -65,6 +76,7 @@ import com.android.server.LocalServices
 import com.android.server.input.InputManagerService.WindowManagerCallbacks
 import com.android.server.input.InputManagerServiceTests.Companion.ACTION_KEY_EVENTS
 import com.android.server.input.data.TestDataStore
+import com.android.server.wm.ActivityTaskManagerInternal
 import com.android.server.wm.WindowManagerInternal
 import junitparams.JUnitParamsRunner
 import junitparams.Parameters
@@ -99,16 +111,18 @@ import org.mockito.kotlin.times
 @Presubmit
 @RunWith(JUnitParamsRunner::class)
 @EnableFlags(
-    com.android.hardware.input.Flags.FLAG_ENABLE_COLOR_INVERSION_KEY_GESTURES,
     com.android.hardware.input.Flags.FLAG_ENABLE_SELECT_TO_SPEAK_KEY_GESTURES,
-    com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_KEY_GESTURES,
     com.android.hardware.input.Flags.FLAG_ENABLE_NEW_26Q2_KEYCODES,
-    com.android.hardware.input.Flags.FLAG_ENABLE_QUICK_SETTINGS_PANEL_SHORTCUT,
+    com.android.hardware.input.Flags.FLAG_ENABLE_NEW_26Q3_KEYCODES,
     com.android.hardware.input.Flags.FLAG_KEYBOARD_BACKLIGHT_SHORTCUTS,
     com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_SEARCH_DESKTOP_ENTRYPOINTS,
-    com.android.hardware.input.Flags.FLAG_ENABLE_NOTE_TAKING_KEYBOARD_SHORTCUT,
     com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_INPUT_TRIGGER,
     com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS,
+    com.android.hardware.input.Flags.FLAG_ENABLE_CLOSE_WINDOW_META_W_BUGFIX,
+    com.android.server.clipboard.Flags.FLAG_TRUSTED_PASTE_KEY_EVENTS_ENABLED,
+    com.android.hardware.input.Flags.FLAG_ENABLE_NOTES_ROLE_BOOKMARKS_KB_SHORTCUT,
+    com.android.window.flags.Flags.FLAG_ENABLE_KEYBOARD_SHORTCUT_MOVE_FOCUSED_WINDOW_TO_DESK,
+    com.android.hardware.input.Flags.FLAG_ENABLE_CTRL_W_FALLBACK,
 )
 @DisabledOnRavenwood(reason = "Static mocking in bivalent tests is tricky", bug = 310268946)
 class KeyGestureControllerTests {
@@ -153,7 +167,7 @@ class KeyGestureControllerTests {
         const val SCREENSHOT_CHORD_DELAY: Long = 1000
         // Current default multi-key press timeout used in KeyCombinationManager
         const val COMBINE_KEY_DELAY_MILLIS: Long = 150
-        const val LONG_PRESS_DELAY_FOR_ESCAPE_MILLIS: Long = 1000
+        const val LONG_PRESS_DELAY_FOR_ESCAPE_MILLIS: Long = 5000
         // App delegate that consumes all keys that it receives
         val BLOCKING_APP = AppDelegate { _ -> true }
         // App delegate that doesn't consume any keys that it receives
@@ -183,6 +197,7 @@ class KeyGestureControllerTests {
     @Mock private lateinit var accessibilityShortcutController: AccessibilityShortcutController
     @Mock private lateinit var screenshotHelper: ScreenshotHelper
     @Mock private lateinit var windowManagerInternal: WindowManagerInternal
+    @Mock private lateinit var atmInternal: ActivityTaskManagerInternal
     @Mock private lateinit var userManager: UserManager
     @Mock private lateinit var roleManager: RoleManager
 
@@ -204,12 +219,18 @@ class KeyGestureControllerTests {
         ExtendedMockito.doReturn(windowManagerInternal).`when` {
             LocalServices.getService(ArgumentMatchers.eq(WindowManagerInternal::class.java))
         }
+        ExtendedMockito.doReturn(atmInternal).`when` {
+            LocalServices.getService(ArgumentMatchers.eq(ActivityTaskManagerInternal::class.java))
+        }
         testableContext.addMockSystemService(Context.USER_SERVICE, userManager)
         Mockito.`when`(userManager.getUserHandles(anyBoolean()))
             .thenReturn(listOf(UserHandle(USER_ID), UserHandle(SECOND_USER_ID)))
     }
 
     private fun setupBehaviors() {
+        // KeyGestureTestData.kt contains test data based on the shortcuts defined in
+        // com.android.test.input.R.xml.bookmarks. Setting up test bookmarks here for all tests.
+        setupBookmarks(com.android.test.input.R.xml.bookmarks)
         testableResources.addOverride(R.bool.config_enableScreenshotChord, true)
         ExtendedMockito.`when`(
                 DeviceConfig.getLong(
@@ -263,6 +284,8 @@ class KeyGestureControllerTests {
                 testLooper.looper,
                 testDataStore.getDataStore(),
                 object : KeyGestureController.Injector() {
+                    override fun getBackgroundHandler(): Handler = Handler(testLooper.looper)
+
                     override fun getAccessibilityShortcutController(
                         context: Context?,
                         handler: Handler?,
@@ -349,7 +372,6 @@ class KeyGestureControllerTests {
 
     @Test
     @Parameters(method = "systemGesturesTestArguments")
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testKeyGestures(test: KeyGestureData) {
         setupKeyGestureController()
         testKeyGestureProduced(test, PASS_THROUGH_APP)
@@ -368,7 +390,6 @@ class KeyGestureControllerTests {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testCustomKeyGesturesNotAllowedForSystemGestures() {
         setupKeyGestureController()
         for (systemGesture in systemGesturesTestArguments()) {
@@ -403,7 +424,6 @@ class KeyGestureControllerTests {
     @Test
     @Parameters(method = "bookmarkArguments")
     fun testBookmarks(test: KeyGestureData) {
-        setupBookmarks(com.android.test.input.R.xml.bookmarks)
         setupKeyGestureController()
         testKeyGestureProduced(test, BLOCKING_APP)
     }
@@ -451,7 +471,6 @@ class KeyGestureControllerTests {
 
     @Test
     @Parameters(method = "nonCapturableKeyGestures")
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testKeyGestures_withKeyCapture_nonCapturableGestures(test: KeyGestureData) {
         setupKeyGestureController()
         enableKeyCaptureForFocussedWindow()
@@ -461,12 +480,12 @@ class KeyGestureControllerTests {
     @Keep
     private fun capturableKeyGestures(): Array<KeyGestureData> {
         return KeyGestureTestData.CAPTURABLE_STATEFUL_SYSTEM_GESTURES +
-            KeyGestureTestData.CAPTURABLE_SYSTEM_GESTURES
+            KeyGestureTestData.CAPTURABLE_SYSTEM_GESTURES +
+            KeyGestureTestData.FALLBACK_KEY_GESTURES
     }
 
     @Test
     @Parameters(method = "capturableKeyGestures")
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testKeyGestures_withKeyCapture_capturableGestures(test: KeyGestureData) {
         setupKeyGestureController()
         enableKeyCaptureForFocussedWindow()
@@ -475,12 +494,12 @@ class KeyGestureControllerTests {
 
     @Keep
     private fun capturableKeyGestures_handledAsFallback(): Array<KeyGestureData> {
-        return KeyGestureTestData.CAPTURABLE_SYSTEM_GESTURES
+        return KeyGestureTestData.CAPTURABLE_SYSTEM_GESTURES +
+            KeyGestureTestData.FALLBACK_KEY_GESTURES
     }
 
     @Test
     @Parameters(method = "capturableKeyGestures_handledAsFallback")
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testKeyGestures_withKeyCapture_capturableGesturesHandledAsFallback(test: KeyGestureData) {
         setupKeyGestureController()
         enableKeyCaptureForFocussedWindow()
@@ -517,6 +536,7 @@ class KeyGestureControllerTests {
                 KeyEvent.KEYCODE_FULLSCREEN,
                 KeyEvent.KEYCODE_ACCESSIBILITY,
                 KeyEvent.KEYCODE_CONTEXTUAL_SEARCH,
+                KeyEvent.KEYCODE_CONTEXTUAL_QUERY,
             )
 
         var sentToApp = 0
@@ -530,6 +550,118 @@ class KeyGestureControllerTests {
             )
         }
         assertEquals("No system keys should be sent to app", 0, sentToApp)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_ctrlV_notifiesClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_V),
+            assertKeysFullyConsumed = false,
+        )
+
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_PASTE, events[0].keyGestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+        assertArrayEquals(intArrayOf(KeyEvent.KEYCODE_V), events[0].keycodes)
+        assertEquals(KeyEvent.META_CTRL_ON, events[0].modifierState and KeyEvent.META_CTRL_ON)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_ctrlShiftV_notifiesClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_V),
+            assertKeysFullyConsumed = false,
+        )
+
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_PASTE, events[0].keyGestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+        assertArrayEquals(intArrayOf(KeyEvent.KEYCODE_V), events[0].keycodes)
+        assertEquals(
+            KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON,
+            events[0].modifierState and (KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON),
+        )
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_keycodePaste_notifiesClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(intArrayOf(KeyEvent.KEYCODE_PASTE), assertKeysFullyConsumed = false)
+
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_PASTE, events[0].keyGestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+        assertArrayEquals(intArrayOf(KeyEvent.KEYCODE_PASTE), events[0].keycodes)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_keycodePasteWithModifiers_doesNotNotifyClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_PASTE),
+            assertKeysFullyConsumed = false,
+        )
+
+        assertEquals(0, events.size)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_vWithoutCtrl_doesNotNotifyClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(intArrayOf(KeyEvent.KEYCODE_V), assertKeysFullyConsumed = false)
+
+        assertEquals(0, events.size)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_shiftInsert_notifiesClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_INSERT),
+            assertKeysFullyConsumed = false,
+        )
+
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_PASTE, events[0].keyGestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+        assertArrayEquals(intArrayOf(KeyEvent.KEYCODE_INSERT), events[0].keycodes)
+        assertEquals(KeyEvent.META_SHIFT_ON, events[0].modifierState and KeyEvent.META_SHIFT_ON)
+    }
+
+    @Test
+    fun testInterceptKeyBeforeDispatching_insertWithoutShift_doesNotNotifyClipboard() {
+        val events = mutableListOf<KeyGestureEvent>()
+        setupPasteGestureTesting(events)
+
+        sendKeys(intArrayOf(KeyEvent.KEYCODE_INSERT), assertKeysFullyConsumed = false)
+
+        assertEquals(0, events.size)
+    }
+
+    private fun setupPasteGestureTesting(events: MutableList<KeyGestureEvent>) {
+        setupKeyGestureController()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, TEST_PID)
+        val handler = KeyGestureHandler { _, _ -> }
+        keyGestureController.registerKeyGestureHandler(
+            intArrayOf(KeyGestureEvent.KEY_GESTURE_TYPE_PASTE),
+            handler,
+            TEST_PID,
+        )
     }
 
     @Test
@@ -1121,104 +1253,61 @@ class KeyGestureControllerTests {
     private fun screenshotTestArguments(): Array<KeyGestureData> {
         return arrayOf(
             KeyGestureData(
-                "META + S -> Take Screenshot",
+                "META + S -> Take Screenshot (No Handler)",
                 intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_S),
                 KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
                 intArrayOf(KeyEvent.KEYCODE_S),
                 KeyEvent.META_META_ON,
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+                // Prevent testKeyGestureProduced() helper from registering a dummy handler.
+                isGestureHandlerRegistered = true,
             ),
             KeyGestureData(
-                "SCREENSHOT -> Take Screenshot",
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                0,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-            ),
-            KeyGestureData(
-                "SYSRQ -> Take Screenshot",
+                "SYSRQ -> Take Screenshot (No Handler)",
                 intArrayOf(KeyEvent.KEYCODE_SYSRQ),
                 KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
                 intArrayOf(KeyEvent.KEYCODE_SYSRQ),
                 0,
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+                // Prevent testKeyGestureProduced() helper from registering a dummy handler.
+                isGestureHandlerRegistered = true,
+            ),
+            KeyGestureData(
+                "SCREENSHOT -> Take Screenshot (No Handler)",
+                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
+                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
+                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
+                0,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+                // Prevent testKeyGestureProduced() helper from registering a dummy handler.
+                isGestureHandlerRegistered = true,
+            ),
+            KeyGestureData(
+                "SYSRQ -> Take Partial Screenshot (Handler registered)",
+                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
+                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_PARTIAL_SCREENSHOT,
+                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
+                0,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+                // Tells testKeyGestureProduced() helper to register a dummy handler.
+                isGestureHandlerRegistered = false,
+            ),
+            KeyGestureData(
+                "SCREENSHOT -> Take Partial Screenshot (Handler registered)",
+                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
+                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_PARTIAL_SCREENSHOT,
+                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
+                0,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+                // Tells testKeyGestureProduced() helper to register a dummy handler.
+                isGestureHandlerRegistered = false,
             ),
         )
     }
 
     @Test
     @Parameters(method = "screenshotTestArguments")
-    @DisableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun testScreenshotShortcuts(testData: KeyGestureData) {
-        setupKeyGestureController()
-        sendKeys(testData.keys, displayId = RANDOM_DISPLAY_ID)
-
-        val requestCaptor = argumentCaptor<ScreenshotRequest>()
-        Mockito.verify(screenshotHelper, times(1))
-            .takeScreenshot(requestCaptor.capture(), any(), any())
-        assertEquals(
-            /* message= */ testData.name,
-            WindowManager.ScreenshotSource.SCREENSHOT_KEY_OTHER,
-            requestCaptor.lastValue.source,
-        )
-        assertEquals(
-            /* message= */ testData.name,
-            RANDOM_DISPLAY_ID,
-            requestCaptor.lastValue.displayId,
-        )
-    }
-
-    @Keep
-    private fun partialScreenshotTestArguments(): Array<KeyGestureData> {
-        return arrayOf(
-            KeyGestureData(
-                "SYSRQ -> Take Screenshot (Flag ON, No Handler)",
-                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
-                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
-                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
-                0,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-                // Prevent testKeyGestureProduced() helper from registering a dummy handler.
-                isGestureHandlerRegistered = true,
-            ),
-            KeyGestureData(
-                "SCREENSHOT -> Take Screenshot (Flag ON, No Handler)",
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                0,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-                // Prevent testKeyGestureProduced() helper from registering a dummy handler.
-                isGestureHandlerRegistered = true,
-            ),
-            KeyGestureData(
-                "SYSRQ -> Take Partial Screenshot (Flag ON, Handler registered)",
-                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
-                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_PARTIAL_SCREENSHOT,
-                intArrayOf(KeyEvent.KEYCODE_SYSRQ),
-                0,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-                // Tells testKeyGestureProduced() helper to register a dummy handler.
-                isGestureHandlerRegistered = false,
-            ),
-            KeyGestureData(
-                "SCREENSHOT -> Take Partial Screenshot (Flag ON, Handler registered)",
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_PARTIAL_SCREENSHOT,
-                intArrayOf(KeyEvent.KEYCODE_SCREENSHOT),
-                0,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-                // Tells testKeyGestureProduced() helper to register a dummy handler.
-                isGestureHandlerRegistered = false,
-            ),
-        )
-    }
-
-    @Test
-    @Parameters(method = "partialScreenshotTestArguments")
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
-    fun testPartialScreenshotShortcuts(testData: KeyGestureData) {
         setupKeyGestureController()
         testKeyGestureProduced(testData, PASS_THROUGH_APP)
 
@@ -1287,10 +1376,40 @@ class KeyGestureControllerTests {
     }
 
     @Test
+    fun testWearScreenshotShortcutChordPressed_stemCrown_forMoreThanTimeout() {
+        setupKeyGestureController()
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_STEM_CROWN, KeyEvent.KEYCODE_STEM_PRIMARY),
+            timeDelayMs = 10 * SCREENSHOT_CHORD_DELAY,
+        )
+        val requestCaptor = argumentCaptor<ScreenshotRequest>()
+        Mockito.verify(screenshotHelper, times(1))
+            .takeScreenshot(requestCaptor.capture(), any(), any())
+        assertEquals(
+            WindowManager.ScreenshotSource.SCREENSHOT_KEY_CHORD,
+            requestCaptor.lastValue.source,
+        )
+        assertEquals(DEFAULT_DISPLAY, requestCaptor.lastValue.displayId)
+    }
+
+    @Test
     fun testWearScreenshotShortcutChordPressed_forLessThanTimeout() {
         setupKeyGestureController()
 
         sendKeys(intArrayOf(KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_STEM_PRIMARY), timeDelayMs = 0)
+        Mockito.verify(screenshotHelper, never())
+            .takeScreenshot(any(ScreenshotRequest::class.java), any(), any())
+    }
+
+    @Test
+    fun testWearScreenshotShortcutChordPressed_stemCrown_forLessThanTimeout() {
+        setupKeyGestureController()
+
+        sendKeys(
+            intArrayOf(KeyEvent.KEYCODE_STEM_CROWN, KeyEvent.KEYCODE_STEM_PRIMARY),
+            timeDelayMs = 0,
+        )
         Mockito.verify(screenshotHelper, never())
             .takeScreenshot(any(ScreenshotRequest::class.java), any(), any())
     }
@@ -1433,7 +1552,6 @@ class KeyGestureControllerTests {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_FIX_SEARCH_MODIFIER_FALLBACKS)
     fun testInterceptKeyBeforeDispatchingWithFallthroughEvent() {
         val mockKcm = Mockito.mock(KeyCharacterMap::class.java)
         ExtendedMockito.`when`(KeyCharacterMap.load(anyInt())).thenReturn(mockKcm)
@@ -1800,5 +1918,710 @@ class KeyGestureControllerTests {
         fun consumeKey(event: KeyEvent): Boolean {
             return keyConsumer.invoke(event)
         }
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_performsSimpleCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val button = MotionEvent.BUTTON_BACK
+        val trigger = ButtonCustomizationTrigger(button)
+        val action = SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK)
+        keyGestureController.registerPeripheralCustomization(USER_ID, DEVICE_ID, trigger, action)
+
+        // Register dummy handler for BACK gesture so it is supported
+        val handler = KeyGestureHandler { _, _ -> }
+        keyGestureController.registerKeyGestureHandler(
+            intArrayOf(KeyGestureEvent.KEY_GESTURE_TYPE_BACK),
+            handler,
+            TEST_PID,
+        )
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        keyGestureController.handleButtonIntercepted(
+            DEVICE_ID,
+            button,
+            MotionEvent.ACTION_BUTTON_PRESS,
+            DEFAULT_DISPLAY,
+        )
+        testLooper.dispatchAll()
+
+        assertEquals("Listener should get callbacks on button intercepted", 1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].keyGestureType)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_performsVoiceAssistCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            DEVICE_ID,
+            ButtonCustomizationTrigger(MotionEvent.BUTTON_BACK),
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_VOICE_ASSIST),
+        )
+
+        // Register dummy handler for VOICE_ASSISTANT_POEM gesture so it is supported
+        val handler = KeyGestureHandler { _, _ -> }
+        keyGestureController.registerKeyGestureHandler(
+            intArrayOf(KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_VOICE_ASSISTANT_POEM),
+            handler,
+            TEST_PID,
+        )
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        keyGestureController.handleButtonIntercepted(
+            DEVICE_ID,
+            MotionEvent.BUTTON_BACK,
+            MotionEvent.ACTION_BUTTON_PRESS,
+            DEFAULT_DISPLAY,
+        )
+        testLooper.dispatchAll()
+
+        assertEquals("Listener should get callbacks on button intercepted", 1, events.size)
+        assertEquals(
+            KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_VOICE_ASSISTANT_POEM,
+            events[0].keyGestureType,
+        )
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_noActionMapped() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val button = MotionEvent.BUTTON_BACK
+
+        assertThrows(IllegalStateException::class.java) {
+            keyGestureController.handleButtonIntercepted(
+                DEVICE_ID,
+                button,
+                MotionEvent.ACTION_BUTTON_PRESS,
+                DEFAULT_DISPLAY,
+            )
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_notButtonPressAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val button = MotionEvent.BUTTON_BACK
+        val trigger = ButtonCustomizationTrigger(button)
+        val action = SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK)
+        keyGestureController.registerPeripheralCustomization(USER_ID, DEVICE_ID, trigger, action)
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        keyGestureController.handleButtonIntercepted(
+            DEVICE_ID,
+            button,
+            MotionEvent.ACTION_BUTTON_RELEASE,
+            DEFAULT_DISPLAY,
+        )
+        testLooper.dispatchAll()
+
+        assertEquals("Listener should not get callbacks", 0, events.size)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_performsAppCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val button = MotionEvent.BUTTON_BACK
+        val trigger = ButtonCustomizationTrigger(button)
+        val component = ComponentName("com.test", "com.test.Activity")
+        val action = AppCustomizationAction.Builder(component, Intent.ACTION_MAIN).build()
+        keyGestureController.registerPeripheralCustomization(USER_ID, DEVICE_ID, trigger, action)
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        keyGestureController.handleButtonIntercepted(
+            DEVICE_ID,
+            button,
+            MotionEvent.ACTION_BUTTON_PRESS,
+            DEFAULT_DISPLAY,
+        )
+        testLooper.dispatchAll()
+
+        assertEquals("Listener should get callbacks on button intercepted", 1, events.size)
+        assertEquals(
+            KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_APP_ON_BEHALF_OF_POEM,
+            events[0].keyGestureType,
+        )
+        assertEquals(action, events[0].customizationAction)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testHandleButtonIntercepted_performsUriCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val button = MotionEvent.BUTTON_BACK
+        val trigger = ButtonCustomizationTrigger(button)
+        val testUri = Uri.parse("https://www.google.com")
+        val action = UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_URL, testUri)
+        keyGestureController.registerPeripheralCustomization(USER_ID, DEVICE_ID, trigger, action)
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        keyGestureController.handleButtonIntercepted(
+            DEVICE_ID,
+            button,
+            MotionEvent.ACTION_BUTTON_PRESS,
+            DEFAULT_DISPLAY,
+        )
+        testLooper.dispatchAll()
+
+        assertEquals("Listener should get callbacks on button intercepted", 1, events.size)
+        assertEquals(
+            KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_URI_ON_BEHALF_OF_POEM,
+            events[0].keyGestureType,
+        )
+        assertEquals(action, events[0].customizationAction)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_SimpleCustomizationAction() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+
+        setupCustomizedPeripheralKeyboard(
+            peripheralDeviceId,
+            keyCode,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // Intercept the key.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        // Dispatch posted execution.
+        testLooper.dispatchAll()
+
+        // Verify that the handler received the BACK gesture event.
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].gestureType)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_UriCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val testUri = Uri.parse("https://www.google.com")
+        val action = UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_URL, testUri)
+
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            action,
+        )
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        // Intercept the key.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        // Dispatch posted execution.
+        testLooper.dispatchAll()
+
+        // Verify that the listener received the gesture event.
+        assertEquals(1, events.size)
+        assertEquals(
+            KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_URI_ON_BEHALF_OF_POEM,
+            events[0].keyGestureType,
+        )
+        assertEquals(action, events[0].customizationAction)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testExecuteUriAction_openFile_includesGrantReadUriPermissionFlag() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        Settings.Secure.putIntForUser(
+            testableContext.contentResolver,
+            Settings.Secure.USER_SETUP_COMPLETE,
+            1,
+            USER_ID,
+        )
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val testUri = Uri.parse("content://com.example.provider/file.jpg")
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_FILE, testUri),
+        )
+
+        // Intercept the key to trigger the action.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        testLooper.dispatchAll()
+
+        // Use Mockito.mockingDetails instead of Mockito.verify to avoid IllegalAccessError
+        // caused by the package-private Task parameter in
+        // ActivityTaskManagerInternal#startActivityInPackage.
+        // TODO(b/549610756): Switch to Mockito.verify once
+        // ActivityTaskManagerInternal#startActivityInPackage is mockable.
+        val invocations =
+            Mockito.mockingDetails(atmInternal).invocations.filter {
+                it.method.name == "startActivityInPackage"
+            }
+        assertEquals(1, invocations.size)
+        val launchedIntent = invocations[0].arguments[5] as Intent
+        assertEquals(Intent.ACTION_VIEW, launchedIntent.action)
+        assertEquals(testUri, launchedIntent.data)
+        assertTrue(
+            "Intent should contain FLAG_GRANT_READ_URI_PERMISSION",
+            (launchedIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+        )
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testExecuteUriAction_openUrl_launchesExpectedUrlWithBrowsableCategory() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        Settings.Secure.putIntForUser(
+            testableContext.contentResolver,
+            Settings.Secure.USER_SETUP_COMPLETE,
+            1,
+            USER_ID,
+        )
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val testUri = Uri.parse("https://www.google.com")
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_URL, testUri),
+        )
+
+        // Intercept the key to trigger the action.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        testLooper.dispatchAll()
+
+        // Use Mockito.mockingDetails instead of Mockito.verify to avoid IllegalAccessError
+        // caused by the package-private Task parameter in
+        // ActivityTaskManagerInternal#startActivityInPackage.
+        // TODO(b/549610756): Switch to Mockito.verify once
+        // ActivityTaskManagerInternal#startActivityInPackage is mockable.
+        val invocations =
+            Mockito.mockingDetails(atmInternal).invocations.filter {
+                it.method.name == "startActivityInPackage"
+            }
+        assertEquals(1, invocations.size)
+        val launchedIntent = invocations[0].arguments[5] as Intent
+        assertEquals(Intent.ACTION_VIEW, launchedIntent.action)
+        assertEquals(testUri, launchedIntent.data)
+        assertTrue(
+            "Intent should contain CATEGORY_BROWSABLE",
+            launchedIntent.hasCategory(Intent.CATEGORY_BROWSABLE),
+        )
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testExecuteUriAction_openFolder_treeUri_includesGrantReadUriPermissionFlag() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        Settings.Secure.putIntForUser(
+            testableContext.contentResolver,
+            Settings.Secure.USER_SETUP_COMPLETE,
+            1,
+            USER_ID,
+        )
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val treeUri =
+            DocumentsContract.buildTreeDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Pictures",
+            )
+        val expectedDocUri =
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, "primary:Pictures")
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_FOLDER, treeUri),
+        )
+
+        // Intercept the key to trigger the action.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        testLooper.dispatchAll()
+
+        // Use Mockito.mockingDetails instead of Mockito.verify to avoid IllegalAccessError
+        // caused by the package-private Task parameter in
+        // ActivityTaskManagerInternal#startActivityInPackage.
+        // TODO(b/549610756): Switch to Mockito.verify once
+        // ActivityTaskManagerInternal#startActivityInPackage is mockable.
+        val invocations =
+            Mockito.mockingDetails(atmInternal).invocations.filter {
+                it.method.name == "startActivityInPackage"
+            }
+        assertEquals(1, invocations.size)
+        val launchedIntent = invocations[0].arguments[5] as Intent
+        assertEquals(Intent.ACTION_VIEW, launchedIntent.action)
+        assertEquals(expectedDocUri, launchedIntent.data)
+        assertEquals(DocumentsContract.Document.MIME_TYPE_DIR, launchedIntent.type)
+        assertTrue(
+            "Intent should contain FLAG_GRANT_READ_URI_PERMISSION",
+            (launchedIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+        )
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testExecuteUriAction_openFolder_nonTreeUri_includesGrantReadUriPermissionFlag() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        Settings.Secure.putIntForUser(
+            testableContext.contentResolver,
+            Settings.Secure.USER_SETUP_COMPLETE,
+            1,
+            USER_ID,
+        )
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val folderUri = Uri.parse("content://com.example.provider/folder")
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            UriCustomizationAction(UriCustomizationAction.TYPE_OPEN_FOLDER, folderUri),
+        )
+
+        // Intercept the key to trigger the action.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        testLooper.dispatchAll()
+
+        // Use Mockito.mockingDetails instead of Mockito.verify to avoid IllegalAccessError
+        // caused by the package-private Task parameter in
+        // ActivityTaskManagerInternal#startActivityInPackage.
+        // TODO(b/549610756): Switch to Mockito.verify once
+        // ActivityTaskManagerInternal#startActivityInPackage is mockable.
+        val invocations =
+            Mockito.mockingDetails(atmInternal).invocations.filter {
+                it.method.name == "startActivityInPackage"
+            }
+        assertEquals(1, invocations.size)
+        val launchedIntent = invocations[0].arguments[5] as Intent
+        assertEquals(Intent.ACTION_VIEW, launchedIntent.action)
+        assertEquals(folderUri, launchedIntent.data)
+        assertEquals(DocumentsContract.Document.MIME_TYPE_DIR, launchedIntent.type)
+        assertTrue(
+            "Intent should contain FLAG_GRANT_READ_URI_PERMISSION",
+            (launchedIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0,
+        )
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_AppCustomizationAction() {
+        setupKeyGestureController()
+        keyGestureController.setCurrentUserId(USER_ID)
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+        val component = ComponentName("com.example.app", "com.example.app.MainActivity")
+        val action = AppCustomizationAction.Builder(component, Intent.ACTION_MAIN).build()
+
+        mockPeripheralKeyboard(peripheralDeviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            peripheralDeviceId,
+            KeyCustomizationTrigger(keyCode),
+            action,
+        )
+
+        val events = mutableListOf<KeyGestureEvent>()
+        val listener = KeyGestureEventListener { event -> events.add(KeyGestureEvent(event)) }
+        keyGestureController.registerKeyGestureEventListener(listener, 0)
+
+        // Intercept the key.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0, 0, peripheralDeviceId)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        // Dispatch posted execution.
+        testLooper.dispatchAll()
+
+        // Verify that the listener received the gesture event.
+        assertEquals(1, events.size)
+        assertEquals(
+            KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_APP_ON_BEHALF_OF_POEM,
+            events[0].keyGestureType,
+        )
+        assertEquals(action, events[0].customizationAction)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_ConsumeUpDown() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        setupCustomizedPeripheralKeyboard(
+            DEVICE_ID,
+            KeyEvent.KEYCODE_F1,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // DOWN event - should be consumed and trigger execute
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1)
+        var result = keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].gestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+
+        // UP event - should be consumed but not execute
+        val upEvent = createKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_F1)
+        result = keyGestureController.interceptKeyBeforeDispatching(null, upEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(1, events.size) // No extra execution
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_RepeatDownConsumesWithoutExecuting() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        setupCustomizedPeripheralKeyboard(
+            DEVICE_ID,
+            KeyEvent.KEYCODE_F1,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // Initial DOWN - consumed
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+
+        // Repeat DOWN - should be consumed but not execute
+        val repeatEvent = createKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1, repeatCount = 1)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, repeatEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].gestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_UpConsumesWithModifiers() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        setupCustomizedPeripheralKeyboard(
+            DEVICE_ID,
+            KeyEvent.KEYCODE_F1,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // Initial DOWN - consumed
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+
+        // UP with Shift - should still be consumed
+        val upEvent =
+            createKeyEvent(
+                KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_F1,
+                metaState = KeyEvent.META_SHIFT_ON,
+            )
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, upEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].gestureType)
+        assertEquals(KeyGestureEvent.ACTION_GESTURE_COMPLETE, events[0].action)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_UnbalancedUpIsNotConsumed() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        setupCustomizedPeripheralKeyboard(
+            DEVICE_ID,
+            KeyEvent.KEYCODE_F1,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // UP without preceding DOWN - should NOT be consumed
+        val upEvent = createKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_F1)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, upEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_NOT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(0, events.size)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_DoubleUpIsNotConsumed() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        setupCustomizedPeripheralKeyboard(
+            DEVICE_ID,
+            KeyEvent.KEYCODE_F1,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // DOWN - consumed
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F1)
+        keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+
+        // First UP - consumed (state cleared)
+        val upEvent = createKeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_F1)
+        keyGestureController.interceptKeyBeforeDispatching(null, upEvent, 0)
+
+        // Second UP - should NOT be consumed
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, upEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_NOT_CONSUMED, result)
+
+        testLooper.dispatchAll()
+        assertEquals(1, events.size)
+        assertEquals(KeyGestureEvent.KEY_GESTURE_TYPE_BACK, events[0].gestureType)
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_SUPPORT_POEM_INPUT_CUSTOMIZATION)
+    fun testInterceptPeripheralKeyCustomization_DifferentDeviceIdIsNotConsumed() {
+        val events = mutableListOf<AidlKeyGestureEvent>()
+        val keyCode = KeyEvent.KEYCODE_F1
+        val peripheralDeviceId = 20
+
+        setupCustomizedPeripheralKeyboard(
+            peripheralDeviceId,
+            keyCode,
+            SimpleCustomizationAction(SimpleCustomizationAction.TYPE_BACK),
+            events,
+        )
+
+        // Intercept the key with default deviceId.
+        val downEvent = createKeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+        val result = keyGestureController.interceptKeyBeforeDispatching(null, downEvent, 0)
+        assertEquals(KeyGestureController.KEY_INTERCEPT_RESULT_NOT_CONSUMED, result)
+
+        // Dispatch posted execution.
+        testLooper.dispatchAll()
+
+        // Verify that no events generated.
+        assertEquals(0, events.size)
+    }
+
+    private fun mockPeripheralKeyboard(deviceId: Int) {
+        val peripheralDevice =
+            InputDevice.Builder()
+                .setId(deviceId)
+                .setExternal(true)
+                .setSources(InputDevice.SOURCE_KEYBOARD)
+                .build()
+        Mockito.`when`(inputManager.getInputDevice(deviceId)).thenReturn(peripheralDevice)
+    }
+
+    private fun setupCustomizedPeripheralKeyboard(
+        deviceId: Int,
+        keyCode: Int,
+        action: CustomizationAction,
+        eventsList: MutableList<AidlKeyGestureEvent>,
+    ) {
+        setupKeyGestureController()
+        mockPeripheralKeyboard(deviceId)
+
+        keyGestureController.registerPeripheralCustomization(
+            USER_ID,
+            deviceId,
+            KeyCustomizationTrigger(keyCode),
+            action,
+        )
+
+        val gestureType =
+            when (action) {
+                is SimpleCustomizationAction ->
+                    when (action.type) {
+                        SimpleCustomizationAction.TYPE_BACK -> KeyGestureEvent.KEY_GESTURE_TYPE_BACK
+                        else -> throw IllegalArgumentException("Unsupported system action type")
+                    }
+                else -> throw IllegalArgumentException("Unsupported customization action type")
+            }
+
+        keyGestureController.registerKeyGestureHandler(
+            intArrayOf(gestureType),
+            KeyGestureHandler { event, _ -> eventsList.add(event) },
+            TEST_PID,
+        )
+    }
+
+    private fun createKeyEvent(
+        action: Int,
+        keyCode: Int,
+        repeatCount: Int = 0,
+        metaState: Int = 0,
+        deviceId: Int = DEVICE_ID,
+    ): KeyEvent {
+        return KeyEvent(
+            SystemClock.uptimeMillis(),
+            SystemClock.uptimeMillis(),
+            action,
+            keyCode,
+            repeatCount,
+            metaState,
+            deviceId,
+            0, // scanCode
+            0, // flags
+            InputDevice.SOURCE_KEYBOARD,
+        )
     }
 }

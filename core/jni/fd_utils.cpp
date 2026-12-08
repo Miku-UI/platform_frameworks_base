@@ -167,6 +167,14 @@ bool FileDescriptorAllowlist::IsAllowed(const std::string& path) const {
         return true;
     }
 
+    // Allow cgroup directories: /sys/fs/cgroup/apps/uid_ or /sys/fs/cgroup/system/uid_
+    static const char *kCgroupAppsSuffix = "/sys/fs/cgroup/apps/uid_";
+    static const char *kCgroupSystemSuffix = "/sys/fs/cgroup/system/uid_";
+    if (path.starts_with(kCgroupAppsSuffix) ||
+        path.starts_with(kCgroupSystemSuffix)) {
+        return true;
+    }
+
     return false;
 }
 
@@ -223,7 +231,8 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
   // This should never happen; the zygote should always have the right set
   // of permissions required to stat all its open files.
   if (TEMP_FAILURE_RETRY(fstat(fd, &f_stat)) == -1) {
-    fail_fn(android::base::StringPrintf("Unable to stat %d", fd));
+      fail_fn(android::base::StringPrintf("Unable to stat %d: %s", fd,
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   const FileDescriptorAllowlist* allowlist = FileDescriptorAllowlist::Get();
@@ -246,18 +255,15 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
   // character devices must provide a guarantee of sensible behaviour when
   // reopened.
   //
-  // S_ISDIR : Not supported. (We could if we wanted to, but it's unused).
   // S_ISLINK : Not supported.
   // S_ISBLK : Not supported.
   // S_ISFIFO : Not supported. Note that the Zygote and USAPs use pipes to
   // communicate with the child processes across forks but those should have been
   // added to the redirection exemption list.
-  if (!S_ISCHR(f_stat.st_mode) && !S_ISREG(f_stat.st_mode)) {
+  if (!S_ISCHR(f_stat.st_mode) && !S_ISREG(f_stat.st_mode) && !S_ISDIR(f_stat.st_mode)) {
     std::string mode = "Unknown";
 
-    if (S_ISDIR(f_stat.st_mode)) {
-      mode = "DIR";
-    } else if (S_ISLNK(f_stat.st_mode)) {
+    if (S_ISLNK(f_stat.st_mode)) {
       mode = "LINK";
     } else if (S_ISBLK(f_stat.st_mode)) {
       mode = "BLOCK";
@@ -271,9 +277,8 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
   std::string file_path;
   const std::string fd_path = android::base::StringPrintf("/proc/self/fd/%d", fd);
   if (!android::base::Readlink(fd_path, &file_path)) {
-    fail_fn(android::base::StringPrintf("Could not read fd link %s: %s",
-                                        fd_path.c_str(),
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Could not read fd link %s: %s", fd_path.c_str(),
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   if (!allowlist->IsAllowed(file_path)) {
@@ -285,10 +290,9 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
   // there won't be any races.
   const int fd_flags = TEMP_FAILURE_RETRY(fcntl(fd, F_GETFD));
   if (fd_flags == -1) {
-    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_GETFD) (%s): %s",
-                                        fd,
-                                        file_path.c_str(),
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_GETFD) (%s): %s", fd,
+                                          file_path.c_str(),
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   // File status flags :
@@ -305,10 +309,9 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
   //   their presence and pass them in to open().
   int fs_flags = TEMP_FAILURE_RETRY(fcntl(fd, F_GETFL));
   if (fs_flags == -1) {
-    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_GETFL) (%s): %s",
-                                        fd,
-                                        file_path.c_str(),
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_GETFL) (%s): %s", fd,
+                                          file_path.c_str(),
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   // File offset : Ignore the offset for non seekable files.
@@ -316,7 +319,8 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
 
   // We pass the flags that open accepts to open, and use F_SETFL for
   // the rest of them.
-  static const int kOpenFlags = (O_RDONLY | O_WRONLY | O_RDWR | O_DSYNC | O_SYNC);
+  static const int kOpenFlags =
+          (O_RDONLY | O_WRONLY | O_RDWR | O_DSYNC | O_SYNC | O_DIRECTORY | O_PATH);
   int open_flags = fs_flags & (kOpenFlags);
   fs_flags = fs_flags & (~(kOpenFlags));
 
@@ -327,8 +331,9 @@ std::unique_ptr<FileDescriptorInfo> FileDescriptorInfo::CreateFromFd(int fd, fai
 bool FileDescriptorInfo::RefersToSameFile() const {
   struct stat f_stat;
   if (TEMP_FAILURE_RETRY(fstat(fd, &f_stat)) == -1) {
-    PLOG(ERROR) << "Unable to restat fd " << fd;
-    return false;
+      PLOG(ERROR) << "Unable to restat fd " << fd << ": "
+                  << android::base::ErrnoNumberAsString(errno).c_str();
+      return false;
   }
 
   return f_stat.st_ino == stat.st_ino && f_stat.st_dev == stat.st_dev;
@@ -350,47 +355,37 @@ void FileDescriptorInfo::ReopenOrDetach(fail_fn_t fail_fn) const {
   const int new_fd = TEMP_FAILURE_RETRY(open(file_path.c_str(), open_flags));
 
   if (new_fd == -1) {
-    fail_fn(android::base::StringPrintf("Failed open(%s, %i): %s",
-                                        file_path.c_str(),
-                                        open_flags,
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Failed open(%s, %i): %s", file_path.c_str(), open_flags,
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   if (TEMP_FAILURE_RETRY(fcntl(new_fd, F_SETFD, fd_flags)) == -1) {
     close(new_fd);
-    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_SETFD, %d) (%s): %s",
-                                        new_fd,
-                                        fd_flags,
+    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_SETFD, %d) (%s): %s", new_fd, fd_flags,
                                         file_path.c_str(),
-                                        strerror(errno)));
+                                        android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
-  if (TEMP_FAILURE_RETRY(fcntl(new_fd, F_SETFL, fs_flags)) == -1) {
+  if ((open_flags & O_PATH) == 0 && TEMP_FAILURE_RETRY(fcntl(new_fd, F_SETFL, fs_flags)) == -1) {
     close(new_fd);
-    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_SETFL, %d) (%s): %s",
-                                        new_fd,
-                                        fs_flags,
+    fail_fn(android::base::StringPrintf("Failed fcntl(%d, F_SETFL, %d) (%s): %s", new_fd, fs_flags,
                                         file_path.c_str(),
-                                        strerror(errno)));
+                                        android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   if (offset != -1 && TEMP_FAILURE_RETRY(lseek64(new_fd, offset, SEEK_SET)) == -1) {
     close(new_fd);
-    fail_fn(android::base::StringPrintf("Failed lseek64(%d, SEEK_SET) (%s): %s",
-                                        new_fd,
+    fail_fn(android::base::StringPrintf("Failed lseek64(%d, SEEK_SET) (%s): %s", new_fd,
                                         file_path.c_str(),
-                                        strerror(errno)));
+                                        android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   int dup_flags = (fd_flags & FD_CLOEXEC) ? O_CLOEXEC : 0;
   if (TEMP_FAILURE_RETRY(dup3(new_fd, fd, dup_flags)) == -1) {
     close(new_fd);
-    fail_fn(android::base::StringPrintf("Failed dup3(%d, %d, %d) (%s): %s",
-                                        fd,
-                                        new_fd,
-                                        dup_flags,
+    fail_fn(android::base::StringPrintf("Failed dup3(%d, %d, %d) (%s): %s", fd, new_fd, dup_flags,
                                         file_path.c_str(),
-                                        strerror(errno)));
+                                        android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   close(new_fd);
@@ -425,8 +420,9 @@ bool FileDescriptorInfo::GetSocketName(const int fd, std::string* result) {
   socklen_t addr_len = sizeof(ss);
 
   if (TEMP_FAILURE_RETRY(getsockname(fd, addr, &addr_len)) == -1) {
-    PLOG(ERROR) << "Failed getsockname(" << fd << ")";
-    return false;
+      PLOG(ERROR) << "Failed getsockname(" << fd
+                  << "): " << android::base::ErrnoNumberAsString(errno).c_str();
+      return false;
   }
 
   if (addr->sa_family != AF_UNIX) {
@@ -465,17 +461,18 @@ bool FileDescriptorInfo::GetSocketName(const int fd, std::string* result) {
 void FileDescriptorInfo::DetachSocket(fail_fn_t fail_fn) const {
   const int dev_null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
   if (dev_null_fd < 0) {
-    fail_fn(std::string("Failed to open /dev/null: ").append(strerror(errno)));
+      fail_fn(std::string("Failed to open /dev/null: ")
+                      .append(android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   if (dup3(dev_null_fd, fd, O_CLOEXEC) == -1) {
-    fail_fn(android::base::StringPrintf("Failed dup3 on socket descriptor %d: %s",
-                                        fd,
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Failed dup3 on socket descriptor %d: %s", fd,
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   if (close(dev_null_fd) == -1) {
-    fail_fn(android::base::StringPrintf("Failed close(%d): %s", dev_null_fd, strerror(errno)));
+      fail_fn(android::base::StringPrintf("Failed close(%d): %s", dev_null_fd,
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 }
 
@@ -499,9 +496,8 @@ static std::unique_ptr<std::set<int>> GetOpenFdsIgnoring(const std::vector<int>&
                                                          fail_fn_t fail_fn) {
   DIR* proc_fd_dir = opendir(kFdPath);
   if (proc_fd_dir == nullptr) {
-    fail_fn(android::base::StringPrintf("Unable to open directory %s: %s",
-                                        kFdPath,
-                                        strerror(errno)));
+      fail_fn(android::base::StringPrintf("Unable to open directory %s: %s", kFdPath,
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
 
   auto result = std::make_unique<std::set<int>>();
@@ -521,7 +517,8 @@ static std::unique_ptr<std::set<int>> GetOpenFdsIgnoring(const std::vector<int>&
   }
 
   if (closedir(proc_fd_dir) == -1) {
-    fail_fn(android::base::StringPrintf("Unable to close directory: %s", strerror(errno)));
+      fail_fn(android::base::StringPrintf("Unable to close directory: %s",
+                                          android::base::ErrnoNumberAsString(errno).c_str()));
   }
   return result;
 }

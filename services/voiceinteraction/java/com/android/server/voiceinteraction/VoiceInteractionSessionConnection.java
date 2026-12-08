@@ -69,7 +69,6 @@ import android.util.ArrayMap;
 import android.util.Slog;
 import android.view.IWindowManager;
 
-import com.android.internal.app.AssistUtils;
 import com.android.internal.app.IVoiceInteractionSessionShowCallback;
 import com.android.internal.app.IVoiceInteractor;
 import com.android.server.FgThread;
@@ -77,7 +76,6 @@ import com.android.server.LocalServices;
 import com.android.server.am.AssistDataRequester;
 import com.android.server.am.AssistDataRequester.AssistDataRequesterCallbacks;
 import com.android.server.power.LowPowerStandbyControllerInternal;
-import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.ActivityAssistInfo;
 import com.android.server.wm.ActivityTaskManagerInternal;
@@ -289,13 +287,11 @@ final class VoiceInteractionSessionConnection implements ServiceConnection,
             flags |= VoiceInteractionSession.SHOW_WITH_SCREENSHOT;
         }
 
-        // If this session should restrict access to AssistStructure screen content and the
-        // associated permission flag is enabled then READ_ASSIST_STRUCTURE_SCREEN_CONTENT must be
-        // held by the VIS package (mCallingUid) to or it should be considered a disabled flag.
-        // Whether to restrict is based on the target-sdk of the VIS package and the associated flag
-        // for VIS manifest declarations.
-        if (android.permission.flags.Flags.restrictAssistStructureScreenContentEnabled()
-                && mEnableRestrictAssistStructureScreenContent
+        // If this session should restrict access to AssistStructure screen content then
+        // READ_ASSIST_STRUCTURE_SCREEN_CONTENT must be held by the VIS package (mCallingUid) or it
+        // should be considered a disabled flag. Whether to restrict is based on the target-sdk of
+        // the VIS package and the associated flag for VIS manifest declarations.
+        if (mEnableRestrictAssistStructureScreenContent
                 && mContext != null
                 && mContext.checkPermission(
                                 android.Manifest.permission.READ_ASSIST_STRUCTURE_SCREEN_CONTENT,
@@ -384,13 +380,6 @@ final class VoiceInteractionSessionConnection implements ServiceConnection,
                             mCallingUid,
                             mSessionComponentName.getPackageName(),
                             attributionTag);
-                }
-                boolean needDisclosure = mAssistDataRequester.getPendingDataCount() > 0
-                        || mAssistDataRequester.getPendingScreenshotCount() > 0;
-                if (!android.permission.flags.Flags.assistSettingsPrivacyImprovementsEnabled()
-                        && needDisclosure && AssistUtils.shouldDisclose(mContext,
-                        mSessionComponentName)) {
-                    mHandler.post(mShowAssistDisclosureRunnable);
                 }
             }
             if (mSession != null) {
@@ -986,15 +975,4 @@ final class VoiceInteractionSessionConnection implements ServiceConnection,
         }
         mAssistDataRequester.dump(prefix, pw);
     }
-
-    private Runnable mShowAssistDisclosureRunnable = new Runnable() {
-        @Override
-        public void run() {
-            StatusBarManagerInternal statusBarInternal = LocalServices.getService(
-                    StatusBarManagerInternal.class);
-            if (statusBarInternal != null) {
-                statusBarInternal.showAssistDisclosure();
-            }
-        }
-    };
 }

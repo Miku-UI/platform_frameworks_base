@@ -40,24 +40,46 @@ class EnterpriseSpecificIdCalculator {
     private final String mMeid;
     private final String mSerialNumber;
     private final String mMacAddress;
+    private final boolean mUseExtendedSn;
 
     @VisibleForTesting
-    EnterpriseSpecificIdCalculator(String imei, String meid, String serialNumber,
-            String macAddress) {
+    EnterpriseSpecificIdCalculator(
+            String imei, String meid, String serialNumber, String macAddress) {
+        this(imei, meid, serialNumber, macAddress, false);
+    }
+
+    @VisibleForTesting
+    EnterpriseSpecificIdCalculator(
+            String imei,
+            String meid,
+            String serialNumber,
+            String macAddress,
+            boolean useExtendedSn) {
         mImei = imei;
         mMeid = meid;
         mSerialNumber = serialNumber;
         mMacAddress = macAddress;
+        mUseExtendedSn = useExtendedSn;
     }
 
+    @SuppressWarnings({"AndroidFrameworkCompatChange", "AndroidFrameworkTargetSdk"})
     EnterpriseSpecificIdCalculator(Context context) {
         TelephonyManager telephonyService = context.getSystemService(TelephonyManager.class);
-        Preconditions.checkState(telephonyService != null, "Unable to access telephony service");
 
-        mImei = telephonyService.getImei(0);
+        String imei;
+        try {
+            imei = telephonyService != null ? telephonyService.getImei(0) : null;
+        } catch (UnsupportedOperationException doesNotSupportGms) {
+            // Instead of catching the exception, we could check for FEATURE_TELEPHONY_GSM.
+            // However that runs the risk of changing a device's existing ESID if on these devices
+            // telephonyService.getImei() actually returns non-null even when the device does not
+            // declare FEATURE_TELEPHONY_GSM.
+            imei = null;
+        }
+        mImei = imei;
         String meid;
         try {
-            meid = telephonyService.getMeid(0);
+            meid = telephonyService != null ? telephonyService.getMeid(0) : null;
         } catch (UnsupportedOperationException doesNotSupportCdma) {
             // Instead of catching the exception, we could check for FEATURE_TELEPHONY_CDMA.
             // However that runs the risk of changing a device's existing ESID if on these devices
@@ -76,6 +98,9 @@ class EnterpriseSpecificIdCalculator {
             }
         }
         mMacAddress = macAddress;
+        mUseExtendedSn =
+                android.app.admin.flags.Flags.extendEsidSnLength()
+                        && Build.VERSION.DEVICE_INITIAL_SDK_INT > Build.VERSION_CODES.CINNAMON_BUN;
     }
 
     private static String getPaddedTruncatedString(String input, int maxLength) {
@@ -98,7 +123,16 @@ class EnterpriseSpecificIdCalculator {
         return getPaddedHardwareIdentifier(mMeid);
     }
 
+    /**
+     * Warning: Changing the length of the padded serial number will change the ESID for existing
+     * devices. This should only be enabled for new devices or when acceptable.
+     */
     String getPaddedSerialNumber() {
+        if (mUseExtendedSn
+                && mSerialNumber != null
+                && mSerialNumber.length() > PADDED_HW_ID_LENGTH) {
+            return mSerialNumber;
+        }
         return getPaddedHardwareIdentifier(mSerialNumber);
     }
 
@@ -112,18 +146,19 @@ class EnterpriseSpecificIdCalculator {
 
     /**
      * Calculates the ESID.
+     *
      * @param profileOwnerPackage Package of the Device Policy Client that manages the device/
-     *                            profile. May not be null.
+     *     profile. May not be null.
      * @param enterpriseIdString The identifier for the enterprise in which the device/profile is
-     *                           being enrolled. This parameter may not be empty, but may be null.
-     *                           If called with {@code null}, will calculate an ESID with empty
-     *                           Enterprise ID.
+     *     being enrolled. This parameter may not be empty, but may be null. If called with {@code
+     *     null}, will calculate an ESID with empty Enterprise ID.
      */
     public String calculateEnterpriseId(String profileOwnerPackage, String enterpriseIdString) {
-        Preconditions.checkArgument(!TextUtils.isEmpty(profileOwnerPackage),
-                "owner package must be specified.");
+        Preconditions.checkArgument(
+                !TextUtils.isEmpty(profileOwnerPackage), "owner package must be specified.");
 
-        Preconditions.checkArgument(enterpriseIdString == null || !enterpriseIdString.isEmpty(),
+        Preconditions.checkArgument(
+                enterpriseIdString == null || !enterpriseIdString.isEmpty(),
                 "enterprise ID must either be null or non-empty.");
 
         if (enterpriseIdString == null) {
@@ -134,8 +169,8 @@ class EnterpriseSpecificIdCalculator {
         final byte[] imei = getPaddedImei().getBytes();
         final byte[] meid = getPaddedMeid().getBytes();
         final byte[] macAddress = mMacAddress.getBytes();
-        final int totalIdentifiersLength = serialNumber.length + imei.length + meid.length
-                + macAddress.length;
+        final int totalIdentifiersLength =
+                serialNumber.length + imei.length + meid.length + macAddress.length;
         final ByteBuffer fixedIdentifiers = ByteBuffer.allocate(totalIdentifiersLength);
         fixedIdentifiers.put(serialNumber);
         fixedIdentifiers.put(imei);
@@ -147,8 +182,9 @@ class EnterpriseSpecificIdCalculator {
         final ByteBuffer info = ByteBuffer.allocate(dpcPackage.length + enterpriseId.length);
         info.put(dpcPackage);
         info.put(enterpriseId);
-        final byte[] esidBytes = Util.computeHkdf("HMACSHA256", fixedIdentifiers.array(), null,
-                info.array(), ESID_LENGTH);
+        final byte[] esidBytes =
+                Util.computeHkdf(
+                        "HMACSHA256", fixedIdentifiers.array(), null, info.array(), ESID_LENGTH);
         ByteBuffer esidByteBuffer = ByteBuffer.wrap(esidBytes);
 
         VerifierDeviceIdentity firstId = new VerifierDeviceIdentity(esidByteBuffer.getLong());

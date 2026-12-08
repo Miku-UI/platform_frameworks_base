@@ -19,22 +19,23 @@ package com.android.systemui.inputmethod.ui.binder
 import android.annotation.UserIdInt
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.view.Gravity
 import android.view.WindowManager
-import android.view.inputmethod.Flags
 import android.view.inputmethod.InputMethodManager.IMPickerEntryPoint
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dump.util.asIndenting
+import com.android.systemui.dump.util.printSection
 import com.android.systemui.inputmethod.ui.ImeSwitcherMenuUi
 import com.android.systemui.inputmethod.ui.viewmodel.ImeSwitcherMenuBinderViewModel
 import com.android.systemui.inputmethod.ui.viewmodel.ImeSwitcherMenuViewModel
-import com.android.systemui.util.asIndenting
-import com.android.systemui.util.printSection
 import dagger.Binds
 import dagger.Module
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import java.io.PrintWriter
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Binder for managing per-user IME Switcher Menu UI instances. */
 @SysUISingleton
@@ -67,15 +68,20 @@ constructor(
     private var userUiInstances: MutableMap<Int, DisplayUiInstance> = mutableMapOf()
 
     /**
+     * The latest button gravity provided by IPC, used for layout. This is kept up to date and
+     * needed on dialog creation to immediately position it in a relevant position. Otherwise the
+     * dialog may be positioned at the center of the display and jump to the correct position on its
+     * own.
+     */
+    private val buttonGravity: MutableStateFlow<Int> = MutableStateFlow(Gravity.CENTER)
+
+    /**
      * The cached display-specific window context for the IME Switcher Menu dialog to receive
      * configuration changes.
      */
     private var latestWindowContext: Context? = null
 
     override fun start() {
-        if (!Flags.imeSwitcherMenuSystemui()) {
-            return
-        }
         // The Binder is a CoreStartable and is thus always running, so it won't unregister the
         // listener.
         viewModel.registerDisplayChangeListener(listener)
@@ -107,8 +113,12 @@ constructor(
     ) {
         if (entryPoint != null && displayId != null) {
             val current = userUiInstances[userId]
-            if (current != null && current.displayId != displayId) {
-                // Dismiss if the UI is currently showing on a different display.
+            if (
+                current != null &&
+                    (current.displayId != displayId || current.entryPoint != entryPoint)
+            ) {
+                // Dismiss if the UI is currently showing on a different display or entry point
+                // changed.
                 current.ui.dismiss()
                 userUiInstances.remove(userId)
             }
@@ -116,10 +126,11 @@ constructor(
             userUiInstances
                 .getOrPut(userId) {
                     val ui =
-                        uiFactory.create(getContext(displayId), entryPoint) { context ->
+                        uiFactory.create(getContext(displayId), entryPoint, buttonGravity) { context
+                            ->
                             viewModelFactory.create(context, userId)
                         }
-                    DisplayUiInstance(ui, displayId)
+                    DisplayUiInstance(ui, displayId, entryPoint)
                 }
                 .also { it.ui.show() }
         } else {
@@ -156,12 +167,26 @@ constructor(
     }
 
     /**
-     * Helper class for grouping a UI instance with the displayId it was created for.
+     * Updates the cached button gravity.
+     *
+     * @param buttonGravity the new button gravity to set.
+     */
+    fun updateButtonGravity(buttonGravity: Int) {
+        this.buttonGravity.value = buttonGravity
+    }
+
+    /**
+     * Helper class for grouping a UI instance with the displayId and entryPoint it was created for.
      *
      * @param ui the actual UI instance.
      * @param displayId the ID of the display the UI was created for.
+     * @param entryPoint the entry point where the UI was requested from.
      */
-    private data class DisplayUiInstance(val ui: ImeSwitcherMenuUi, val displayId: Int)
+    private data class DisplayUiInstance(
+        val ui: ImeSwitcherMenuUi,
+        val displayId: Int,
+        @IMPickerEntryPoint val entryPoint: Int,
+    )
 
     companion object {
 

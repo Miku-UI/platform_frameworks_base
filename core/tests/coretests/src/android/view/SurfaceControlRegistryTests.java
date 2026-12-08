@@ -24,19 +24,26 @@ import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentat
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import android.content.Context;
+import android.platform.test.annotations.DisabledOnRavenwood;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.ravenwood.RavenwoodRule;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -49,13 +56,22 @@ import java.util.WeakHashMap;
  * Build/Install/Run:
  *  atest FrameworksCoreTests:android.view.SurfaceControlRegistryTests
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(AndroidJUnit4.class)
 public class SurfaceControlRegistryTests {
 
+    @Rule
+    public final RavenwoodRule mRavenwood = new RavenwoodRule();
+
     @BeforeClass
     public static void setUpOnce() {
-        SurfaceControlRegistry.createProcessInstance(getInstrumentation().getTargetContext());
+        // TODO(b/543767067) Check until we fully stub SurfaceControl in Raven
+        if (RavenwoodRule.isOnRavenwood()) {
+            SurfaceControlRegistry.createProcessInstance(mock(Context.class));
+        } else {
+            SurfaceControlRegistry.createProcessInstance(getInstrumentation().getTargetContext());
+        }
     }
 
     @AfterClass
@@ -104,6 +120,7 @@ public class SurfaceControlRegistryTests {
         assertEquals(hash0, SurfaceControlRegistry.getProcessInstance().hashCode());
     }
 
+    @DisabledOnRavenwood(blockedBy = SurfaceControl.class)
     @Test
     public void testInvalidSurfaceControlNotAddedToRegistry() {
         int hash0 = SurfaceControlRegistry.getProcessInstance().hashCode();
@@ -171,7 +188,42 @@ public class SurfaceControlRegistryTests {
         assertTrue(registry.matchesForCallStackDebugging("com.android.app1", "setAlpha"));
     }
 
+    @Test
+    public void testSetDebugTag_noOpWhenCallStackDebuggingDisabled() {
+        SurfaceControlRegistry registry = SurfaceControlRegistry.getProcessInstance();
+
+        registry.setCallStackDebuggingParams("", "");
+
+        SurfaceControl.Transaction transaction;
+        // TODO(b/543767067) Check until we fully stub SurfaceControl in Raven
+        if (RavenwoodRule.isOnRavenwood()) {
+            transaction = mock(SurfaceControl.Transaction.class);
+            doCallRealMethod().when(transaction).setDebugTag(any());
+            doCallRealMethod().when(transaction).getDebugTag();
+        } else {
+            transaction = new SurfaceControl.Transaction();
+        }
+        transaction.setDebugTag("testTag");
+        assertNull(transaction.getDebugTag());
+
+        registry.setCallStackDebuggingParams("test", "");
+        transaction.setDebugTag("testTag");
+        assertEquals("testTag", transaction.getDebugTag());
+    }
+
     private SurfaceControl buildTestSurface() {
+        // TODO(b/543767067) Check until we fully stub SurfaceControl in Raven
+        if (RavenwoodRule.isOnRavenwood()) {
+            SurfaceControl sc = mock(SurfaceControl.class);
+            // We add this manually, as the native SurfaceControl.Builder() is adding to the
+            // surface control registry on creation, and on release() it's removing it.
+            SurfaceControlRegistry.getProcessInstance().add(sc);
+            doAnswer(invocation -> {
+                SurfaceControlRegistry.getProcessInstance().remove(sc);
+                return null;
+            }).when(sc).release();
+            return sc;
+        }
         return new SurfaceControl.Builder()
                 .setContainerLayer()
                 .setName("SurfaceControlRegistryTests")

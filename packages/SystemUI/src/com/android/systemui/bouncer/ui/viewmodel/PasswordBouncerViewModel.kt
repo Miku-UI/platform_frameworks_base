@@ -21,14 +21,23 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.Flags
+import com.android.systemui.Flags.focusAnythingOnBouncer2
+import com.android.systemui.Flags.showLanguageCodeOnBouncer
+import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.bouncer.ui.helper.BouncerHapticPlayer
+import com.android.systemui.inputmethod.data.model.InputMethodModel
 import com.android.systemui.inputmethod.domain.interactor.InputMethodInteractor
+import com.android.systemui.log.BouncerLogger
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -49,7 +58,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
@@ -63,7 +75,9 @@ constructor(
     interactor: BouncerInteractor,
     private val inputMethodInteractor: InputMethodInteractor,
     private val selectedUserInteractor: SelectedUserInteractor,
-    @Assisted isInputEnabled: StateFlow<Boolean>,
+    private val bouncerLogger: BouncerLogger,
+    private val accessibilityInteractor: AccessibilityInteractor,
+    @Assisted isInputEnabled: () -> Boolean,
     @Assisted private val onIntentionalUserInput: () -> Unit,
     @Assisted bouncerHapticPlayer: BouncerHapticPlayer,
 ) :
@@ -74,13 +88,15 @@ constructor(
         bouncerHapticPlayer = bouncerHapticPlayer,
     ) {
 
+    fun logImeInterception(disabled: Boolean) {
+        bouncerLogger.passwordBouncerImeInterception(disabled)
+    }
+
     val textFieldState = TextFieldState()
 
     override val authenticationMethod = AuthenticationMethodModel.Password
 
     override val lockoutMessageId = R.string.kg_too_many_failed_password_attempts_dialog_message
-
-    override val _readyToTryAuthenticate = MutableStateFlow(false)
 
     val isMoreIndicatorsAndButtonsEnabled: Boolean
         get() =
@@ -98,13 +114,22 @@ constructor(
     /** Informs the UI whether the input method switcher button should be visible. */
     val isImeSwitcherButtonVisible: StateFlow<Boolean> = _isImeSwitcherButtonVisible.asStateFlow()
 
-    /** Whether the text field element currently has focus. */
-    private val isTextFieldFocused = MutableStateFlow(false)
+    /**
+     * Whether the text field element currently has focus.
+     *
+     * This is unused if the [com.android.systemui.Flags.focusAnythingOnBouncer2] flag is enabled.
+     */
+    private var isTextFieldFocused: Boolean by mutableStateOf(false)
 
-    private val _isTextFieldFocusRequested =
-        MutableStateFlow(isInputEnabled.value && !isTextFieldFocused.value)
+    /** If `true`, some element of BouncerContent currently has keyboard focus. */
+    private var bouncerContentHasFocus: Boolean by mutableStateOf(false)
+
     /** Whether the UI should request focus on the text field element. */
-    val isTextFieldFocusRequested = _isTextFieldFocusRequested.asStateFlow()
+    val isTextFieldFocusRequested: Boolean
+        get() =
+            if (focusAnythingOnBouncer2())
+                (isInputEnabled() && !bouncerContentHasFocus && !wasSuccessfullyAuthenticated)
+            else (isInputEnabled() && !isTextFieldFocused && !wasSuccessfullyAuthenticated)
 
     private val _isPasswordRevealed = MutableStateFlow(false)
     /** Informs the UI whether the password should be currently revealed in clear text. */
@@ -138,9 +163,21 @@ constructor(
      */
     private val CLEAR_PASSWORD_IF_REVEALABLE_DELAY = 30.seconds
 
-    private val _selectedUserId = MutableStateFlow(selectedUserInteractor.getSelectedUserId())
     /** The ID of the currently-selected user. */
-    val selectedUserId: StateFlow<Int> = _selectedUserId.asStateFlow()
+    var selectedUserId: Int by mutableIntStateOf(selectedUserInteractor.getSelectedUserId())
+        private set
+
+    /** The currently selected IME subtype. */
+    val imeSubtype: InputMethodModel.Subtype? by
+        if (showLanguageCodeOnBouncer()) {
+            selectedUserInteractor.selectedUser
+                .flatMapLatest { userId ->
+                    inputMethodInteractor.selectedInputMethodSubtype(userId)
+                }
+                .hydratedStateOf<InputMethodModel.Subtype?>(initialValue = null)
+        } else {
+            flowOf(null).hydratedStateOf<InputMethodModel.Subtype?>(initialValue = null)
+        }
 
     private val requests = Channel<Request>(Channel.BUFFERED)
 
@@ -163,13 +200,7 @@ constructor(
                     }
                 }
             }
-            launch {
-                combine(isInputEnabled, isTextFieldFocused) { hasInput, hasFocus ->
-                        hasInput && !hasFocus && !wasSuccessfullyAuthenticated
-                    }
-                    .collect { _isTextFieldFocusRequested.value = it }
-            }
-            launch { selectedUserInteractor.selectedUser.collect { _selectedUserId.value = it } }
+            launch { selectedUserInteractor.selectedUser.collect { selectedUserId = it } }
             launch {
                 // Re-fetch the currently-enabled IMEs whenever the selected user changes, and
                 // whenever
@@ -189,7 +220,7 @@ constructor(
             launch {
                 snapshotFlow { textFieldState.text.toString() }
                     .collect {
-                        _readyToTryAuthenticate.value = determineIsReadyToAuthenticate()
+                        readyToTryAuthenticate = determineIsReadyToAuthenticate()
                         if (it.isNotEmpty()) {
                             onIntentionalUserInput()
                         }
@@ -197,24 +228,39 @@ constructor(
             }
             launch {
                 // Hide the password 5s after the password has been revealed or the text in the
-                // password input field has changed.
-                val textChangeEvents = snapshotFlow { textFieldState.text }.map { Unit }
-                val revealEvents = _isPasswordRevealed.filter { it == true }.map { Unit }
-                val hidePasswordTrigger =
-                    merge(textChangeEvents, revealEvents).debounce(HIDE_PASSWORD_DELAY)
-
-                hidePasswordTrigger.collect { _isPasswordRevealed.value = false }
+                // password input field has changed, unless accessibility is enabled.
+                accessibilityInteractor.isEnabledFiltered
+                    .flatMapLatest { a11yEnabled ->
+                        if (a11yEnabled) {
+                            emptyFlow()
+                        } else {
+                            val textChangeEvents = snapshotFlow { textFieldState.text }.map { Unit }
+                            val revealEvents =
+                                _isPasswordRevealed.filter { it == true }.map { Unit }
+                            merge(textChangeEvents, revealEvents).debounce(HIDE_PASSWORD_DELAY)
+                        }
+                    }
+                    .collect { _isPasswordRevealed.value = false }
             }
 
             // It is possible to reveal the password through a button. Make sure to clear it
-            // after inactivity.
+            // after inactivity, unless accessibility is enabled.
             launch {
-                val textChangeEvents = snapshotFlow { textFieldState.text }.map { Unit }
-                textChangeEvents.debounce(CLEAR_PASSWORD_IF_REVEALABLE_DELAY).collect {
-                    if (isMoreIndicatorsAndButtonsEnabled) {
-                        textFieldState.clearText()
+                accessibilityInteractor.isEnabledFiltered
+                    .flatMapLatest { a11yEnabled ->
+                        if (a11yEnabled) {
+                            emptyFlow()
+                        } else {
+                            snapshotFlow { textFieldState.text }
+                                .map { Unit }
+                                .debounce(CLEAR_PASSWORD_IF_REVEALABLE_DELAY)
+                        }
                     }
-                }
+                    .collect {
+                        if (isMoreIndicatorsAndButtonsEnabled) {
+                            textFieldState.clearText()
+                        }
+                    }
             }
             awaitCancellation()
         }
@@ -264,7 +310,11 @@ constructor(
 
     /** Notifies that the password text field has gained or lost focus. */
     fun onTextFieldFocusChanged(isFocused: Boolean) {
-        isTextFieldFocused.value = isFocused
+        if (focusAnythingOnBouncer2()) {
+            return
+        }
+
+        isTextFieldFocused = isFocused
     }
 
     fun shouldResetFocus(transitionState: TransitionState): Boolean {
@@ -278,13 +328,25 @@ constructor(
     }
 
     fun resetTextFieldFocus() {
-        isTextFieldFocused.value = false
+        if (focusAnythingOnBouncer2()) {
+            return
+        }
+
+        isTextFieldFocused = false
+    }
+
+    override fun onBouncerContentFocusChanged(hasFocus: Boolean) {
+        if (!focusAnythingOnBouncer2()) {
+            return
+        }
+
+        this.bouncerContentHasFocus = hasFocus
     }
 
     @AssistedFactory
     interface Factory {
         fun create(
-            isInputEnabled: StateFlow<Boolean>,
+            isInputEnabled: () -> Boolean,
             onIntentionalUserInput: () -> Unit,
             bouncerHapticPlayer: BouncerHapticPlayer,
         ): PasswordBouncerViewModel

@@ -22,11 +22,16 @@ java_library {
     name: "com.android.systemui.util.settings_api",
     defaults: ["sysui_api"],
     libs: [
+        // go/keep-sorted start
         "//frameworks/libs/systemui:tracinglib-platform",
+        "SystemUI-shared-utils",
         "SystemUICommon",
         "SystemUISharedLib",
         "androidx.annotation_annotation",
+        "com_android_systemui_flags_lib",
+        "kotlinx_coroutines",
         "kotlinx_coroutines_android",
+        // go/keep-sorted end
     ],
 }
 
@@ -34,8 +39,11 @@ java_library {
     name: "com.android.systemui.util.settings_main",
     defaults: ["sysui_main"],
     static_libs: [
+        // go/keep-sorted start
         "com.android.systemui.util.settings_api",
+        "kotlinx_coroutines",
         "kotlinx_coroutines_android",
+        // go/keep-sorted end
     ],
 }
 
@@ -43,6 +51,9 @@ java_library {
     name: "com.android.systemui.util.settings_dagger",
     defaults: ["sysui_dagger"],
     static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.util.settings_api",
         "com.android.systemui.util.settings_main",
+        // go/keep-sorted end
     ],
 }

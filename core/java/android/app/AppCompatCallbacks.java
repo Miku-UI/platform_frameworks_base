@@ -16,19 +16,20 @@
 
 package android.app;
 
+import android.annotation.Hide;
 import android.compat.Compatibility;
+import android.hardware.camera2.CameraManager;
 import android.os.Process;
 
-import com.android.internal.compat.CompatibilityRules;
 import com.android.internal.compat.ChangeReporter;
+import com.android.internal.compat.CompatibilityRules;
 
 import java.util.Arrays;
 
 /**
  * App process implementation of the {@link Compatibility} API.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class AppCompatCallbacks implements Compatibility.BehaviorChangeDelegate {
     private final long[] mDisabledChanges;
@@ -37,6 +38,14 @@ public final class AppCompatCallbacks implements Compatibility.BehaviorChangeDel
     private final int mTargetSdkVersion;
     private final ChangeReporter mChangeReporter;
     private boolean mLogChangeChecksToStatsD = false;
+
+    public static final long[] CHANGES_DISABLED_FOR_SYSTEM_UID = new long[]{
+            // Disable sandboxing landscape camera sensors when called from the system.
+            CameraManager.OVERRIDE_CAMERA_LANDSCAPE_TO_PORTRAIT,
+            // Disable sandboxing camera lens facing when called from the system.
+            CameraManager.OVERRIDE_CAMERA_LENS_FACING_FRONT,
+            CameraManager.OVERRIDE_CAMERA_ALLOW_LANDSCAPE_TO_PORTRAIT_OPT_IN_ONLY
+    };
 
     /**
      * Install this class into the current process using the disabled and loggable changes lists.

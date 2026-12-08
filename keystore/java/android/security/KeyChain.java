@@ -20,20 +20,20 @@ import static android.security.Credentials.ACTION_MANAGE_CREDENTIALS;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.IntDef;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
-import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
 import android.annotation.WorkerThread;
 import android.app.Activity;
-import android.app.admin.flags.Flags;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.app.admin.flags.Flags;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -53,14 +53,13 @@ import android.system.keystore2.Domain;
 import android.system.keystore2.KeyDescriptor;
 import android.util.Log;
 
-import com.android.internal.util.Preconditions;
 import com.android.org.conscrypt.TrustedCertificateStore;
 
-import java.lang.annotation.Retention;
-import java.lang.annotation.RetentionPolicy;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.Serializable;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.security.KeyPair;
 import java.security.Principal;
 import java.security.PrivateKey;
@@ -71,12 +70,12 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Collection;
-import java.util.concurrent.Executor;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -122,14 +121,13 @@ import javax.security.auth.x500.X500Principal;
 // TODO reference intent for credential installation when public
 public final class KeyChain {
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final String LOG = "KeyChain";
 
     /**
-     * @hide Also used by KeyChainService implementation
+     * Also used by KeyChainService implementation
      */
+    @Hide
     public static final String ACCOUNT_TYPE = "com.android.keychain";
 
     /**
@@ -154,38 +152,38 @@ public final class KeyChain {
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_RESPONSE = "response";
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_URI = "uri";
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_ALIAS = "alias";
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_SENDER = "sender";
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_KEY_TYPES = "key_types";
 
     /**
      * Extra for use with {@link #ACTION_CHOOSER}
-     * @hide Also used by KeyChainActivity implementation
      */
+    @Hide
     public static final String EXTRA_ISSUERS = "issuers";
 
     /**
@@ -195,9 +193,8 @@ public final class KeyChain {
 
     /**
      * Optional extra to specify whether to suppress the certificate selection dialog.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SUPPRESS_CERTIFICATE_SELECTION =
             "android.security.extra.SUPPRESS_CERTIFICATE_SELECTION";
 
@@ -248,9 +245,8 @@ public final class KeyChain {
      * should be used for authentication, given a list of apps and URIs.
      *
      * <p>The extra value should be a {@link AppUriAuthenticationPolicy}.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_AUTHENTICATION_POLICY =
             "android.security.extra.AUTHENTICATION_POLICY";
 
@@ -316,90 +312,65 @@ public final class KeyChain {
 
     /**
      * Indicates that a call to {@link #generateKeyPair} was successful.
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_SUCCESS = 0;
 
     /**
      * An alias was missing from the key specifications when calling {@link #generateKeyPair}.
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_MISSING_ALIAS = 1;
 
     /**
      * A key attestation challenge was provided to {@link #generateKeyPair}, but it shouldn't
      * have been provided.
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_SUPERFLUOUS_ATTESTATION_CHALLENGE = 2;
 
     /**
      * Algorithm not supported by {@link #generateKeyPair}
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_NO_SUCH_ALGORITHM = 3;
 
     /**
      * Invalid algorithm parameters when calling {@link #generateKeyPair}
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_INVALID_ALGORITHM_PARAMETERS = 4;
 
     /**
      * Keystore is not available when calling {@link #generateKeyPair}
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_NO_KEYSTORE_PROVIDER = 5;
 
     /**
      * StrongBox unavailable when calling {@link #generateKeyPair}
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_STRONGBOX_UNAVAILABLE = 6;
 
     /**
      * General failure while calling {@link #generateKeyPair}
-     * @hide
      */
+    @Hide
     public static final int KEY_GEN_FAILURE = 7;
-
-    /**
-     * Successful call to {@link #attestKey}
-     * @hide
-     */
-    public static final int KEY_ATTESTATION_SUCCESS = 0;
-
-    /**
-     * Attestation challenge missing when calling {@link #attestKey}
-     * @hide
-     */
-    public static final int KEY_ATTESTATION_MISSING_CHALLENGE = 1;
-
-    /**
-     * The caller requested Device ID attestation when calling {@link #attestKey}, but has no
-     * permissions to get device identifiers.
-     * @hide
-     */
-    public static final int KEY_ATTESTATION_CANNOT_COLLECT_DATA = 2;
 
     /**
      * The underlying hardware does not support Device ID attestation or cannot attest to the
      * identifiers that are stored on the device. This indicates permanent inability
      * to get attestation records on the device.
-     * @hide
      */
-    public static final int KEY_ATTESTATION_CANNOT_ATTEST_IDS = 3;
-
-    /**
-     * General failure when calling {@link #attestKey}
-     * @hide
-     */
-    public static final int KEY_ATTESTATION_FAILURE = 4;
+    @Hide
+    public static final int KEY_GEN_CANNOT_ATTEST_IDS = 8;
 
     /**
      * Error code indicating that no error occurred during KeyChain selection.
-     * @hide
      */
+    @Hide
     @FlaggedApi(android.app.admin.flags.Flags.FLAG_KEYCHAIN_SUPPRESS_CERTIFICATE_SELECTIONS)
     public static final int SELECTION_ERROR_NONE = 0;
 
@@ -418,9 +389,8 @@ public final class KeyChain {
 
     /**
      * Annotation for KeyChain selection error codes.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
         KeyChain.SELECTION_ERROR_NONE,
@@ -790,7 +760,6 @@ public final class KeyChain {
      *                             policy determines which alias for a private key and certificate
      *                             pair should be used for authentication.
      * @return {@code true} if the credential management app was successfully added.
-     * @hide
      */
     @TestApi
     @WorkerThread
@@ -883,7 +852,6 @@ public final class KeyChain {
         if (keyPair != null) {
             return keyPair.getPrivate();
         }
-
         return null;
     }
 
@@ -891,11 +859,17 @@ public final class KeyChain {
      * This prefix is used to disambiguate grant aliase strings from normal key alias strings.
      * Technically, a key alias string can use the same prefix. However, a collision does not
      * lead to privilege escalation, because grants are access controlled in the Keystore daemon.
-     * @hide
      */
+    @Hide
     public static final String GRANT_ALIAS_PREFIX = "ks2_keychain_grant_id:";
 
-    private static KeyDescriptor getGrantDescriptor(String keyid) {
+    /**
+     * Returns the KeyDescriptor for a grant alias.
+     *
+     * @param keyid The grant alias.
+     * @return The KeyDescriptor, or null if the alias is invalid.
+     */
+    static KeyDescriptor getGrantDescriptor(String keyid) {
         KeyDescriptor result = new KeyDescriptor();
         result.domain = Domain.GRANT;
         result.blob = null;
@@ -909,12 +883,12 @@ public final class KeyChain {
         return result;
     }
 
-    /** @hide */
+    @Hide
     public static String getGrantString(KeyDescriptor key) {
         return String.format(GRANT_ALIAS_PREFIX + "%016X", key.nspace);
     }
 
-    /** @hide */
+    @Hide
     @Nullable @WorkerThread
     public static KeyPair getKeyPair(@NonNull Context context, @NonNull String alias)
             throws KeyChainException, InterruptedException {
@@ -935,18 +909,35 @@ public final class KeyChain {
             throw new KeyChainException(e);
         }
 
-        if (keyId == null) {
-            return null;
+        if (keyId != null) {
+            try {
+                return android.security.keystore2.AndroidKeyStoreProvider
+                        .loadAndroidKeyStoreKeyPairFromKeystore(
+                                KeyStore2.getInstance(),
+                                getGrantDescriptor(keyId));
+            } catch (UnrecoverableKeyException | KeyPermanentlyInvalidatedException e) {
+                throw new KeyChainException(e);
+            }
         }
 
-        try {
-            return android.security.keystore2.AndroidKeyStoreProvider
-                    .loadAndroidKeyStoreKeyPairFromKeystore(
-                            KeyStore2.getInstance(),
-                            getGrantDescriptor(keyId));
-        } catch (UnrecoverableKeyException | KeyPermanentlyInvalidatedException e) {
-            throw new KeyChainException(e);
+        if (android.security.Flags.enableDeviceCertificates()) {
+            KeyChainManager kcm = context.getSystemService(KeyChainManager.class);
+            if (kcm != null) {
+                String deviceKeyId = kcm.requestDevicePrivateKey(alias);
+                if (deviceKeyId != null) {
+                    try {
+                        return android.security.keystore2.AndroidKeyStoreProvider
+                                .loadAndroidKeyStoreKeyPairFromKeystore(
+                                        KeyStore2.getInstance(),
+                                        getGrantDescriptor(deviceKeyId));
+                    } catch (UnrecoverableKeyException | KeyPermanentlyInvalidatedException e) {
+                        throw new KeyChainException(e);
+                    }
+                }
+            }
         }
+
+        return null;
     }
 
     /**
@@ -981,8 +972,26 @@ public final class KeyChain {
             throw new NullPointerException("alias == null");
         }
 
-        final byte[] certificateBytes;
-        final byte[] certChainBytes;
+        X509Certificate[] userChain = getUserCertificateChain(context, alias);
+
+        // Fallback: if not found in user KeyChain, check device KeyChain if enabled.
+        if (userChain == null && android.security.Flags.enableDeviceCertificates()) {
+            KeyChainManager keyChainManager = context.getSystemService(KeyChainManager.class);
+            if (keyChainManager != null) {
+                List<X509Certificate> chain = keyChainManager.getCertificateChain(alias,
+                        KeyChainManager.KEYPAIR_SCOPE_DEVICE);
+                return chain.isEmpty() ? null : chain.toArray(new X509Certificate[0]);
+            }
+        }
+
+        return userChain;
+    }
+
+    @Nullable
+    private static X509Certificate[] getUserCertificateChain(@NonNull Context context,
+            @NonNull String alias) throws KeyChainException, InterruptedException {
+        byte[] certificateBytes = null;
+        byte[] certChainBytes = null;
         try (KeyChainConnection keyChainConnection = bind(context.getApplicationContext())) {
             IKeyChainService keyChainService = keyChainConnection.getService();
             certificateBytes = keyChainService.getCertificate(alias);
@@ -997,16 +1006,22 @@ public final class KeyChain {
             throw new KeyChainException(e);
         }
 
+        List<X509Certificate> chain = parseCertificateChain(certificateBytes, certChainBytes);
+        return chain.toArray(new X509Certificate[0]);
+    }
+
+    @NonNull
+    static List<X509Certificate> parseCertificateChain(
+            @NonNull byte[] certificateBytes, @Nullable byte[] certChainBytes)
+            throws KeyChainException {
         try {
             X509Certificate leafCert = toCertificate(certificateBytes);
-            // If the keypair is installed with a certificate chain by either
-            // DevicePolicyManager.installKeyPair or CertInstaller, return that chain.
             if (certChainBytes != null && certChainBytes.length != 0) {
                 Collection<X509Certificate> chain = toCertificates(certChainBytes);
-                ArrayList<X509Certificate> fullChain = new ArrayList<>(chain.size() + 1);
+                List<X509Certificate> fullChain = new ArrayList<>(chain.size() + 1);
                 fullChain.add(leafCert);
                 fullChain.addAll(chain);
-                return fullChain.toArray(new X509Certificate[fullChain.size()]);
+                return fullChain;
             } else {
                 // If there isn't a certificate chain, either due to a pre-existing keypair
                 // installed before N, or no chain is explicitly installed under the new logic,
@@ -1019,8 +1034,7 @@ public final class KeyChain {
                 // in that sense this change introduces no regression. Besides the returned chain
                 // is still valid so the consumer of the chain should have no problem verifying it.
                 TrustedCertificateStore store = new TrustedCertificateStore();
-                List<X509Certificate> chain = store.getCertificateChain(leafCert);
-                return chain.toArray(new X509Certificate[chain.size()]);
+                return store.getCertificateChain(leafCert);
             }
         } catch (CertificateException | RuntimeException e) {
             throw new KeyChainException(e);
@@ -1065,7 +1079,7 @@ public final class KeyChain {
         return true;
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static X509Certificate toCertificate(@NonNull byte[] bytes) {
         if (bytes == null) {
@@ -1080,7 +1094,7 @@ public final class KeyChain {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static Collection<X509Certificate> toCertificates(@NonNull byte[] bytes) {
         if (bytes == null) {
@@ -1096,9 +1110,9 @@ public final class KeyChain {
     }
 
     /**
-     * @hide for reuse by CertInstaller and Settings.
      * @see KeyChain#bind
      */
+    @Hide
     public static class KeyChainConnection implements Closeable {
         private final Context mContext;
         private final ServiceConnection mServiceConnection;
@@ -1126,8 +1140,8 @@ public final class KeyChain {
      *
      *@throws InterruptedException if interrupted during binding.
      *@throws AssertionError if unable to bind to KeyChainService.
-     * @hide for reuse by CertInstaller and Settings.
      */
+    @Hide
     @WorkerThread
     public static KeyChainConnection bind(@NonNull Context context) throws InterruptedException {
         return bindAsUser(context, Process.myUserHandle());
@@ -1139,8 +1153,8 @@ public final class KeyChain {
      *
      * @throws InterruptedException if interrupted during binding.
      * @throws AssertionError if unable to bind to KeyChainService.
-     * @hide
      */
+    @Hide
     @WorkerThread
     public static KeyChainConnection bindAsUser(@NonNull Context context, UserHandle user)
             throws InterruptedException {
@@ -1154,13 +1168,29 @@ public final class KeyChain {
      * @return grant string or null if key is not granted or doesn't exist.
      *
      * The key should be granted to Process.WIFI_UID.
-     * @hide
      */
     @SystemApi
     @Nullable
     @WorkerThread
     public static String getWifiKeyGrantAsUser(
             @NonNull Context context, @NonNull UserHandle user, @NonNull String alias) {
+        if (android.security.Flags.enableDeviceCertificates()) {
+            try {
+                Context userContext = context.createContextAsUser(user, 0);
+                KeyChainManager kcm = userContext.getSystemService(KeyChainManager.class);
+                if (kcm != null) {
+                    String grant = kcm.getWifiKeyGrant(alias, KeyChainManager.KEYPAIR_SCOPE_USER);
+                    if (grant != null) {
+                        return grant;
+                    }
+                    return kcm.getWifiKeyGrant(alias, KeyChainManager.KEYPAIR_SCOPE_DEVICE);
+                }
+                return null;
+            } catch (Exception e) {
+                Log.e(LOG, "Failed to get grant from KeyChainManager", e);
+                return null;
+            }
+        }
         try (KeyChainConnection keyChainConnection =
                      bindAsUser(context.getApplicationContext(), user)) {
             return keyChainConnection.getService().getWifiKeyGrantAsUser(alias);
@@ -1176,12 +1206,25 @@ public final class KeyChain {
 
     /**
      * Returns whether the key is granted to WiFi stack.
-     * @hide
      */
     @SystemApi
     @WorkerThread
     public static boolean hasWifiKeyGrantAsUser(
             @NonNull Context context, @NonNull UserHandle user, @NonNull String alias) {
+        if (android.security.Flags.enableDeviceCertificates()) {
+            try {
+                Context userContext = context.createContextAsUser(user, 0);
+                KeyChainManager kcm = userContext.getSystemService(KeyChainManager.class);
+                if (kcm != null) {
+                    return kcm.hasWifiKeyGrant(alias, KeyChainManager.KEYPAIR_SCOPE_USER)
+                            || kcm.hasWifiKeyGrant(alias, KeyChainManager.KEYPAIR_SCOPE_DEVICE);
+                }
+                return false;
+            } catch (Exception e) {
+                Log.e(LOG, "Failed to query grant from KeyChainManager", e);
+                return false;
+            }
+        }
         try (KeyChainConnection keyChainConnection =
                      bindAsUser(context.getApplicationContext(), user)) {
             return keyChainConnection.getService().hasGrant(Process.WIFI_UID, alias);
@@ -1201,8 +1244,8 @@ public final class KeyChain {
      *
      * @throws InterruptedException if interrupted during binding.
      * @throws AssertionError if unable to bind to KeyChainService.
-     * @hide
      */
+    @Hide
     public static KeyChainConnection bindAsUser(@NonNull Context context, @Nullable Handler handler,
             UserHandle user) throws InterruptedException {
 

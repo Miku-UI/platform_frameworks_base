@@ -16,20 +16,37 @@
 
 package com.android.server.locksettings;
 
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
 
 /** Utilities using a static SecureRandom */
 public class SecureRandomUtils {
     private static final SecureRandom RNG = new SecureRandom();
 
-    /** Use SecureRandom to generate `length` random bytes */
+    /** Uses SecureRandom to generate a SecretKey for the specified algorithm and key size. */
+    public static SecretKey randomKey(String algorithm, int keyBits)
+            throws NoSuchAlgorithmException {
+        KeyGenerator keyGenerator = KeyGenerator.getInstance(algorithm);
+        keyGenerator.init(keyBits, RNG);
+        return keyGenerator.generateKey();
+    }
+
+    /** Uses SecureRandom to generate `length` random bytes. */
     public static byte[] randomBytes(int length) {
         byte[] res = new byte[length];
         RNG.nextBytes(res);
         return res;
     }
 
-    /** Use SecureRandom to generate a random long */
+    /** Uses SecureRandom to generate a random int in [0, bound). */
+    public static int randomInt(int bound) {
+        return RNG.nextInt(bound);
+    }
+
+    /** Uses SecureRandom to generate a random long. */
     public static long randomLong() {
         return RNG.nextLong();
     }

@@ -33,6 +33,7 @@ import com.android.systemui.biometrics.data.repository.fingerprintPropertyReposi
 import com.android.systemui.bouncer.data.repository.bouncerRepository
 import com.android.systemui.bouncer.data.repository.fakeKeyguardBouncerRepository
 import com.android.systemui.bouncer.domain.interactor.alternateBouncerInteractor
+import com.android.systemui.brightness.data.repository.brightnessMirrorShowingRepository
 import com.android.systemui.classifier.falsingCollector
 import com.android.systemui.colorextraction.fakeSysuiColorExtractor
 import com.android.systemui.common.ui.data.repository.fakeConfigurationRepository
@@ -43,11 +44,10 @@ import com.android.systemui.communal.domain.interactor.communalSceneInteractor
 import com.android.systemui.communal.domain.interactor.communalSettingsInteractor
 import com.android.systemui.communal.ui.viewmodel.communalTransitionViewModel
 import com.android.systemui.concurrency.fakeExecutor
-import com.android.systemui.data.repository.brightnessMirrorShowingRepository
 import com.android.systemui.deviceentry.data.repository.fakeDeviceEntryRepository
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryFingerprintAuthInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
-import com.android.systemui.deviceentry.domain.interactor.deviceEntryUdfpsInteractor
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.deviceEntryUdfpsInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceUnlockedInteractor
 import com.android.systemui.display.data.repository.displayPhoneSubcomponentPerDisplayRepository
 import com.android.systemui.display.data.repository.displayRepository
@@ -79,6 +79,7 @@ import com.android.systemui.model.sysuiStateInteractor
 import com.android.systemui.plugins.statusbar.statusBarStateController
 import com.android.systemui.power.data.repository.fakePowerRepository
 import com.android.systemui.power.domain.interactor.powerInteractor
+import com.android.systemui.scene.SceneHelper.setDeviceEntered
 import com.android.systemui.scene.domain.interactor.sceneBackInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.ui.view.mockWindowRootViewProvider
@@ -116,9 +117,9 @@ import com.android.systemui.statusbar.notification.domain.interactor.activeNotif
 import com.android.systemui.statusbar.notification.domain.interactor.seenNotificationsInteractor
 import com.android.systemui.statusbar.notification.headsup.mockHeadsUpManager
 import com.android.systemui.statusbar.notification.people.PeopleNotificationIdentifier.Companion.TYPE_FULL_PERSON
-import com.android.systemui.statusbar.notification.row.AutomationNotificationBackgroundProvider
+import com.android.systemui.statusbar.notification.row.AnimatedNotificationBackgroundProvider
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
-import com.android.systemui.statusbar.notification.row.automationNotificationBackgroundProvider
+import com.android.systemui.statusbar.notification.row.animatedNotificationBackgroundProvider
 import com.android.systemui.statusbar.notification.row.createPromotedOngoingRow
 import com.android.systemui.statusbar.notification.row.createRow
 import com.android.systemui.statusbar.notification.row.createRowBundle
@@ -146,6 +147,7 @@ import com.android.systemui.topui.topUiController
 import com.android.systemui.user.data.repository.fakeUserRepository
 import com.android.systemui.user.data.repository.userRepository
 import com.android.systemui.user.domain.interactor.fakeSelectedUserInteractor
+import com.android.systemui.util.animation.data.repository.fakeAnimationStatusRepository
 import com.android.systemui.util.kotlin.javaAdapter
 import com.android.systemui.util.settings.fakeGlobalSettings
 import com.android.systemui.util.time.systemClock
@@ -168,6 +170,8 @@ class KosmosJavaAdapter() {
         kosmos.applicationContext = testCase.context
         kosmos.testCase = testCase
     }
+
+    fun useUnconfinedTestDispatcher() = kosmos.useUnconfinedTestDispatcher()
 
     private val kosmos = Kosmos()
 
@@ -305,9 +309,7 @@ class KosmosJavaAdapter() {
     val dialogTransitionAnimator by lazy { kosmos.dialogTransitionAnimator }
     val systemUIDialogDotFactory by lazy { kosmos.systemUIDialogDotFactory }
     val dumpManager by lazy { kosmos.realDumpManager }
-    val automationNotificationBackgroundProvider by lazy {
-        kosmos.automationNotificationBackgroundProvider
-    }
+    val fakeAnimationStatusRepository by lazy { kosmos.fakeAnimationStatusRepository }
 
     /** Use if you need a unique or mutate-able row */
     fun createRow(): ExpandableNotificationRow {
@@ -380,11 +382,17 @@ class KosmosJavaAdapter() {
         return kosmos.buildNotificationEntry(context = context, block = block)
     }
 
-    fun setAutomationNotificationBackgroundProvider(
-        automationNotificationBackgroundProvider: AutomationNotificationBackgroundProvider
+    fun setAnimatedNotificationBackgroundProvider(
+        animatedNotificationBackgroundProvider: AnimatedNotificationBackgroundProvider
     ) {
-        kosmos.automationNotificationBackgroundProvider =
-            Optional.of(automationNotificationBackgroundProvider)
+        kosmos.animatedNotificationBackgroundProvider =
+            Optional.of(animatedNotificationBackgroundProvider)
+    }
+
+    fun setDeviceEntered(isEntered: Boolean = true) {
+        deviceUnlockedInteractor
+        kosmos.runCurrent()
+        kosmos.setDeviceEntered(isEntered)
     }
 
     val javaAdapter by lazy { kosmos.javaAdapter }

@@ -17,6 +17,7 @@
 package android.security.advancedprotection;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -43,8 +44,6 @@ import java.lang.annotation.RetentionPolicy;
  *
  * <p>A feature is considered <b>enabled</b> only if it is <b>available</b>, <b>provisioned</b>, and
  * Advanced Protection is globally enabled on the device.
- *
- * @hide
  */
 @SystemApi
 public final class AdvancedProtectionFeature implements Parcelable {
@@ -97,9 +96,8 @@ public final class AdvancedProtectionFeature implements Parcelable {
 
     /**
      * Provisioning mode of an advanced protection feature.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"PROVISIONING_MODE_"},
             value = {
@@ -182,7 +180,7 @@ public final class AdvancedProtectionFeature implements Parcelable {
      */
     @FlaggedApi(android.security.Flags.FLAG_AAPM_API_V2)
     public boolean isProvisioned() {
-        return mProvisioningMode < PROVISIONING_MODE_DEPROVISIONED_BY_DEFAULT;
+        return isFeatureProvisioned(mProvisioningMode);
     }
 
     /**
@@ -195,6 +193,12 @@ public final class AdvancedProtectionFeature implements Parcelable {
     @ProvisioningMode
     public int getProvisioningMode() {
         return mProvisioningMode;
+    }
+
+    /** Helper method to determine if a feature's provisioning mode is in the provisioned range. */
+    @Hide
+    public static boolean isFeatureProvisioned(@ProvisioningMode int featureProvisioningMode) {
+        return featureProvisioningMode < PROVISIONING_MODE_DEPROVISIONED_BY_DEFAULT;
     }
 
     @Override

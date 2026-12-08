@@ -23,7 +23,7 @@ import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_START_RECEIVER;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
 import static android.app.ProcessMemoryState.HOSTING_COMPONENT_TYPE_BROADCAST_RECEIVER;
 
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_OOM_ADJ;
+import static com.android.server.am.psc.Constants.DEBUG;
 import static com.android.server.am.psc.Constants.SCHED_GROUP_UNDEFINED;
 
 import android.annotation.ElapsedRealtimeLong;
@@ -46,7 +46,6 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.ServiceThread;
 import com.android.server.am.Flags;
-import com.android.server.am.HostingRecord;
 import com.android.server.am.psc.Constants.OomAdjust;
 import com.android.server.am.psc.Constants.SchedGroup;
 import com.android.server.am.psc.annotation.RequiresEnclosingBatchSession;
@@ -91,7 +90,8 @@ public class ProcessStateController {
             Object lock, Object procLock, Consumer<ProcessRecordInternal> topChangeCallback,
             ProcessLruUpdater lruUpdater, OomAdjuster.Injector oomAdjInjector,
             OomAdjuster.Constants oomConstants, OomAdjuster.Callback callback,
-            OomAdjuster.HostingTypeProvider hostingTypeProvider) {
+            OomAdjuster.HostingTypeProvider hostingTypeProvider,
+            ProcStatsUpdater procStatsUpdater) {
 
         mLock = lock;
         mProcLock = procLock;
@@ -113,7 +113,7 @@ public class ProcessStateController {
         mOomConstants = oomConstants;
         mOomAdjuster = new OomAdjusterImpl(mLock, mProcLock, processList, activeUids,
                 handlerThread, mOomConstants, mGlobalState, oomAdjInjector, callback,
-                updateHandler, hostingTypeProvider);
+                updateHandler, hostingTypeProvider, procStatsUpdater);
         mTopChangeCallback = topChangeCallback;
         mProcessLruUpdater = lruUpdater;
         final Handler serviceHandler = new Handler(handlerThread.getLooper());
@@ -253,6 +253,9 @@ public class ProcessStateController {
         return batchSession;
     }
 
+    /**
+     * Get the instance of the shared SyncBatchSession.
+     */
     private SyncBatchSession getBatchSession() {
         if (mBatchSession == null) {
             mBatchSession = new SyncBatchSession(this::enqueueUpdateTargetImpl,
@@ -292,8 +295,8 @@ public class ProcessStateController {
      * Remove a process that was added by {@link #enqueueUpdateTarget}.
      */
     @GuardedBy("mLock")
-    public void removeUpdateTarget(@NonNull ProcessRecordInternal proc, boolean procDied) {
-        mOomAdjuster.removeOomAdjTargetLocked(proc, procDied);
+    public void removeUpdateTarget(@NonNull ProcessRecordInternal proc) {
+        mOomAdjuster.removeOomAdjTargetLocked(proc);
     }
 
     /**
@@ -543,11 +546,9 @@ public class ProcessStateController {
         if (prev == proc) return;
         mGlobalState.mBackupTargets.put(userId, proc);
 
-        if (Flags.autoTriggerOomadjUpdates()) {
-            enqueueUpdateTarget(prev);
-            enqueueUpdateTarget(proc);
-            runPendingUpdate(OOM_ADJ_REASON_BACKUP);
-        }
+        enqueueUpdateTarget(prev);
+        enqueueUpdateTarget(proc);
+        runPendingUpdate(OOM_ADJ_REASON_BACKUP);
     }
 
     /**
@@ -558,10 +559,8 @@ public class ProcessStateController {
         final ProcessRecordInternal prev = mGlobalState.mBackupTargets.removeReturnOld(userId);
         if (prev == null) return;
 
-        if (Flags.autoTriggerOomadjUpdates()) {
-            enqueueUpdateTarget(prev);
-            runPendingUpdate(OOM_ADJ_REASON_BACKUP);
-        }
+        enqueueUpdateTarget(prev);
+        runPendingUpdate(OOM_ADJ_REASON_BACKUP);
     }
 
     /**
@@ -689,6 +688,17 @@ public class ProcessStateController {
 
     /*********************** Process Miscellaneous Events **********************/
     /**
+     * Sets whether the given process is currently running.
+     *
+     * @param proc The process record.
+     * @param running Whether the process is currently running.
+     */
+    @GuardedBy({"mLock", "mProcLock"})
+    public void setProcessRunning(@NonNull ProcessRecordInternal proc, boolean running) {
+        proc.setProcessRunning(running);
+    }
+
+    /**
      * Note whether the given process has been killed.
      */
     @GuardedBy({"mLock", "mProcLock"})
@@ -711,6 +721,15 @@ public class ProcessStateController {
     public void setWaitingToKill(@NonNull ProcessRecordInternal proc,
             @Nullable String waitingToKill) {
         proc.setWaitingToKill(waitingToKill);
+    }
+
+    /**
+     * Note that the given process is waiting to be killed with reason.
+     */
+    @GuardedBy("mLock")
+    public void setWaitingToKill(@NonNull ProcessRecordInternal proc,
+            @Nullable String waitingToKill, int reasonCode, int subReason) {
+        proc.setWaitingToKill(waitingToKill, reasonCode, subReason);
     }
 
     /**
@@ -849,7 +868,7 @@ public class ProcessStateController {
     @GuardedBy("mLock")
     public void setHasTopUi(@NonNull ProcessRecordInternal proc, boolean hasTopUi) {
         if (proc.getHasTopUi() == hasTopUi) return;
-        if (DEBUG_OOM_ADJ) {
+        if (DEBUG) {
             Slog.d(TAG, "Setting hasTopUi=" + hasTopUi + " for pid=" + proc.getPid());
         }
         proc.setHasTopUi(hasTopUi);
@@ -874,7 +893,7 @@ public class ProcessStateController {
     public void setRunningRemoteAnimation(@NonNull ProcessRecordInternal proc,
             boolean runningRemoteAnimation) {
         if (proc.isRunningRemoteAnimation() == runningRemoteAnimation) return;
-        if (DEBUG_OOM_ADJ) {
+        if (DEBUG) {
             Slog.i(TAG, "Setting runningRemoteAnimation=" + runningRemoteAnimation
                     + " for pid=" + proc.getPid());
         }
@@ -883,17 +902,35 @@ public class ProcessStateController {
     }
 
     /**
-     * Forces a process to be considered important, e.g. while showing toasts.
+     * Forces a process to be considered important. Was earlier used for toasts but is now obsolete.
+     * Any known use-cases should NOT use this and instead create different dedicated states as
+     * needed.
      *
-     * @param forcingToImportant A token representing the source and reason. Null to remove forcing.
-     * @return {@code true} if the token has changed.
+     * @param forcedToImportant Whether to force the process to be important.
+     * @return {@code true} if the call resulted in any state change.
+     *
+     * @deprecated Use {@link #setIsToastActive(ProcessRecordInternal, boolean)} or create specific
+     *             state as needed.
      */
     @GuardedBy("mLock")
-    public boolean setForcingToImportant(@NonNull ProcessRecordInternal proc,
-            @Nullable Object forcingToImportant) {
-        if (proc.getForcingToImportant() == forcingToImportant) return false;
-        proc.setForcingToImportant(forcingToImportant);
+    @Deprecated
+    public boolean setForcedToImportant(@NonNull ProcessRecordInternal proc,
+            boolean forcedToImportant) {
+        if (proc.isForcedToImportant() == forcedToImportant) return false;
+        proc.setForcedToImportant(forcedToImportant);
         return true;
+    }
+
+    /**
+     * Marks a process as having an active toast.
+     *
+     * @param isToastActive Whether the process has an active toast.
+     */
+    @GuardedBy("mLock")
+    public void setIsToastActive(@NonNull ProcessRecordInternal proc, boolean isToastActive) {
+        if (proc.isToastActive() == isToastActive) return;
+        proc.setToastActive(isToastActive);
+        runUpdate(proc, OOM_ADJ_REASON_UI_VISIBILITY);
     }
 
     /**
@@ -1503,6 +1540,7 @@ public class ProcessStateController {
         private ServiceThread mHandlerThread = null;
         private Object mLock = null;
         private Object mProcLock = null;
+        private ProcStatsUpdater mProcStatsUpdater = null;
         private Consumer<ProcessRecordInternal> mTopChangeCallback = null;
         private ProcessLruUpdater mProcessLruUpdater = null;
         private OomAdjuster.Injector mOomAdjInjector = null;
@@ -1530,6 +1568,17 @@ public class ProcessStateController {
             if (mProcLock == null) {
                 mProcLock = new Object();
             }
+            if (mProcStatsUpdater == null) {
+                mProcStatsUpdater = new ProcStatsUpdater() {
+                    public void trackProcState(
+                            @NonNull OomAdjusterImpl.Connection conn,
+                            int clientProcState, int adjSeq, long now) {
+                    }
+
+                    public void completeUpdate(int adjSeq, long now) {
+                    }
+                };
+            }
             if (mTopChangeCallback == null) {
                 mTopChangeCallback = proc -> {};
             }
@@ -1545,11 +1594,12 @@ public class ProcessStateController {
                 mOomAdjInjector = new OomAdjuster.Injector();
             }
             if (mHostingTypeProvider == null) {
-                mHostingTypeProvider = app -> HostingRecord.HOSTING_TYPE_EMPTY;
+                mHostingTypeProvider = app -> HostingTypes.HOSTING_TYPE_EMPTY;
             }
             return new ProcessStateController(mProcessList, mActiveUids, mHandlerThread,
-                    mLock, mProcLock, mTopChangeCallback, mProcessLruUpdater, mOomAdjInjector,
-                    mOomConstants, mOomAdjCallback, mHostingTypeProvider);
+                    mLock, mProcLock, mTopChangeCallback, mProcessLruUpdater,
+                    mOomAdjInjector, mOomConstants, mOomAdjCallback, mHostingTypeProvider,
+                    mProcStatsUpdater);
         }
 
         /**
@@ -1583,6 +1633,14 @@ public class ProcessStateController {
          */
         public Builder setProcLockObject(Object lock) {
             mProcLock = lock;
+            return this;
+        }
+
+        /**
+         * Sets the updater used to track and offload process statistics.
+         */
+        public Builder setProcStatsUpdater(ProcStatsUpdater procStatsUpdater) {
+            mProcStatsUpdater = procStatsUpdater;
             return this;
         }
 

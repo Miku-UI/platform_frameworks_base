@@ -30,11 +30,16 @@ import android.app.prediction.AppPredictionSessionId;
 import android.app.prediction.AppTarget;
 import android.app.prediction.AppTargetEvent;
 import android.app.prediction.IPredictionCallback;
+import android.content.ContentProvider;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.ShortcutInfo;
+import android.graphics.drawable.Icon;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.CancellationSignal;
 import android.os.IBinder;
@@ -50,12 +55,14 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.people.data.DataManager;
+import com.android.server.uri.UriGrantsManagerInternal;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import android.app.backup.BackupRestoreEventLogger;
 
 /**
  * A service that manages the people and conversations provided by apps.
@@ -68,6 +75,7 @@ public class PeopleService extends SystemService {
     private ConversationListenerHelper mLazyConversationListenerHelper;
 
     private PackageManagerInternal mPackageManagerInternal;
+    private final UriGrantsManagerInternal mUgmInternal;
 
     /**
      * Initializes the system service.
@@ -76,6 +84,8 @@ public class PeopleService extends SystemService {
      */
     public PeopleService(Context context) {
         super(context);
+        mUgmInternal = LocalServices.getService(UriGrantsManagerInternal.class);
+        mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
     }
 
     @VisibleForTesting
@@ -95,7 +105,8 @@ public class PeopleService extends SystemService {
         }
     }
 
-    private DataManager getDataManager() {
+    @VisibleForTesting
+    DataManager getDataManager() {
         if (mLazyDataManager == null) {
             initLazyStuff();
         }
@@ -113,7 +124,6 @@ public class PeopleService extends SystemService {
             publishBinderService(Context.PEOPLE_SERVICE, mService);
         }
         publishLocalService(PeopleServiceInternal.class, new LocalService());
-        mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
     }
 
     @Override
@@ -166,7 +176,6 @@ public class PeopleService extends SystemService {
     private void checkCallerIsSameApp(String pkg) {
         final int callingUid = Binder.getCallingUid();
         final int callingUserId = UserHandle.getUserId(callingUid);
-
         if (!mPackageManagerInternal.isSameApp(pkg, callingUid, callingUserId)) {
             throw new SecurityException("Calling uid " + callingUid + " cannot query events"
                     + "for package " + pkg);
@@ -246,7 +255,39 @@ public class PeopleService extends SystemService {
             if (status.getStartTimeMillis() > System.currentTimeMillis()) {
                 throw new IllegalArgumentException("Start time must be in the past");
             }
+            checkIconUriPermission(status.getIcon(), Binder.getCallingUid(), userId);
             getDataManager().addOrUpdateStatus(packageName, userId, conversationId, status);
+        }
+
+        private void checkUriPermission(@Nullable Uri uri, int sourceUid,
+                @UserIdInt int resolvedUserId) {
+            if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                return;
+            }
+            if (mUgmInternal != null) {
+                Binder.withCleanCallingIdentity(() -> {
+                    // Throws SecurityException if sourceUid cannot read uri on behalf of
+                    // resolvedUserId
+                    mUgmInternal.checkGrantUriPermission(
+                            sourceUid,
+                            null,
+                            ContentProvider.getUriWithoutUserId(uri),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            ContentProvider.getUserIdFromUri(uri, resolvedUserId)
+                    );
+                });
+            }
+        }
+
+        private void checkIconUriPermission(@Nullable Icon icon, int sourceUid,
+                @UserIdInt int resolvedUserId) {
+            if (icon == null) {
+                return;
+            }
+            int type = icon.getType();
+            if (type == Icon.TYPE_URI || type == Icon.TYPE_URI_ADAPTIVE_BITMAP) {
+                checkUriPermission(icon.getUri(), sourceUid, resolvedUserId);
+            }
         }
 
         @Override
@@ -475,13 +516,15 @@ public class PeopleService extends SystemService {
 
         @Nullable
         @Override
-        public byte[] getBackupPayload(@UserIdInt int userId) {
-            return getDataManager().getBackupPayload(userId);
+        public byte[] getBackupPayload(@UserIdInt int userId,
+            @Nullable BackupRestoreEventLogger logger) {
+            return getDataManager().getBackupPayload(userId, logger);
         }
 
         @Override
-        public void restore(@UserIdInt int userId, @NonNull byte[] payload) {
-            getDataManager().restore(userId, payload);
+        public void restore(@UserIdInt int userId, @NonNull byte[] payload,
+            @Nullable BackupRestoreEventLogger logger) {
+            getDataManager().restore(userId, payload, logger);
         }
 
         @Override

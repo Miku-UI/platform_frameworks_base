@@ -16,14 +16,15 @@
 
 package com.android.internal.statusbar;
 
+import android.agenticon.AgentTaskUpdate;
+import com.android.internal.statusbar.IAgentStateScreenLocationCallback;
+import com.android.internal.statusbar.IAgentTaskCallback;
 import android.app.ITransientNotificationCallback;
 import android.app.motioncues.MotionCuesSettings;
 import android.content.ComponentName;
 import android.graphics.drawable.Icon;
 import android.graphics.Rect;
 import android.hardware.biometrics.IBiometricContextListener;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
-import android.hardware.biometrics.PromptInfo;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
 import android.media.INearbyMediaDevicesProvider;
 import android.media.MediaRoute2Info;
@@ -33,6 +34,7 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
 import android.view.KeyEvent;
+import android.view.SurfaceControlViewHost.SurfacePackage;
 import android.service.notification.StatusBarNotification;
 
 import com.android.internal.statusbar.DisableStates;
@@ -201,26 +203,6 @@ oneway interface IStatusBar
 
     void showShutdownUi(boolean isReboot, String reason);
 
-    /**
-    * Used to show the authentication dialog (Biometrics, Device Credential).
-    */
-    void showAuthenticationDialog(in PromptInfo promptInfo, IBiometricSysuiReceiver sysuiReceiver,
-            in int[] sensorIds, boolean credentialAllowed, boolean requireConfirmation, int userId,
-            long operationId, String opPackageName, long requestId);
-    /**
-    * Used to notify the authentication dialog that a biometric has been authenticated.
-    */
-    void onBiometricAuthenticated(int modality);
-    /**
-    * Used to set a temporary message, e.g. fingerprint not recognized, finger moved too fast, etc.
-    */
-    void onBiometricHelp(int modality, String message);
-    /** Used to show an error - the dialog will dismiss after a certain amount of time. */
-    void onBiometricError(int modality, int error, int vendorCode);
-    /**
-    * Used to hide the authentication dialog, e.g. when the application cancels authentication.
-    */
-    void hideAuthenticationDialog(long requestId);
     /* Used to notify the biometric service of events that occur outside of an operation. */
     void setBiometicContextListener(in IBiometricContextListener listener);
 
@@ -443,4 +425,24 @@ oneway interface IStatusBar
      * Called when the configuration has been changed.
      */
     void onConfigurationChanged();
+
+    /** Called to request an update for the agent task space */
+    void setAgentTask(
+        in AgentTaskUpdate request,
+        in IAgentTaskCallback callback,
+        in String packageName,
+        int userId
+    );
+
+    /** Called to get the agent state screen location for the given display */
+    void getAgentStateScreenLocation(
+        int displayId,
+        in IAgentStateScreenLocationCallback callback
+    );
+
+    /**
+     * Notify system UI that a package is egressing data from PCC.
+     * @param packageName is not null
+     */
+    void notePccEgressFromApp(String packageName, int userId);
 }

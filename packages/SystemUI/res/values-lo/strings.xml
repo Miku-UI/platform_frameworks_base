@@ -49,6 +49,8 @@
     <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"ອະນຸຍາດທຸກເທື່ອ"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"ສະເພາະເທື່ອນີ້"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"ຍົກເລີກ"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"ອຸປະກອນທີ່ບໍ່ຮູ້ຈັກຈາກ <xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"ອຸປະກອນທີ່ບໍ່ຮູ້ຈັກ [<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"ເບິ່ງ"</string>
     <string name="always_use_device" msgid="210535878779644679">"ເປີດ <xliff:g id="APPLICATION">%1$s</xliff:g> ທຸກເທື່ອທີ່ເຊື່ອມຕໍ່ <xliff:g id="USB_DEVICE">%2$s</xliff:g>"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"ເປີດ <xliff:g id="APPLICATION">%1$s</xliff:g> ທຸກເທື່ອທີ່ເຊື່ອມຕໍ່ <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>"</string>
@@ -67,12 +69,46 @@
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"ຜະລິດຕະພັນທີ່ບໍ່ຮູ້ຈັກ (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"ອະນຸຍາດ"</string>
     <string name="usb_authorization_deny" msgid="8156333001876101456">"ບໍ່ອະນຸຍາດ"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"ອຸປະກອນຄລາສທີ່ບໍ່ໄດ້ລະບຸ"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"ອຸປະກອນຄລາສສຽງ"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"ອຸປະກອນລະດັບການສື່ສານ"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"ອຸປະກອນຄລາສອິນພຸດ"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"ແປ້ນພິມ"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"ເມົ້າສ໌"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"ອຸປະກອນຄລາສກາຍະພາບ"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"ອຸປະກອນຄລາສຮູບ"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"ອຸປະກອນຄລາສເຄື່ອງພິມ"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"ອຸປະກອນຄລາສບ່ອນຈັດເກັບຂໍ້ມູນຂະໜາດໃຫຍ່"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"ອຸປະກອນຄລາສ Hub"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"ອຸປະກອນຄລາສ CDC-Data"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"ອຸປະກອນຄລາສ Smart Card"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"ອຸປະກອນປະເພດຄວາມປອດໄພເນື້ອຫາ"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"ອຸປະກອນຄລາສວິດີໂອ"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"ເວັບແຄມ"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"ອຸປະກອນຄລາສເບິ່ງແຍງສຸຂະພາບສ່ວນບຸກຄົນ"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"ອຸປະກອນຄລາສສຽງ/ວິດີໂອ"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"ອຸປະກອນລະດັບ Billboard"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"ອຸປະກອນຄລາສ USB Type-C Bridge"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"ອຸປະກອນຄລາສອຸປະກອນ I3C"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"ອຸປະກອນວິນິໄສອຸປະກອນຄລາສ"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"ອຸປະກອນຄລາສຕົວຄວບຄຸມໄຮ້ສາຍ"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"ອຸປະກອນຄລາສອື່ນໆ"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"ອຸປະກອນຄລາສສະເພາະຂອງແອັບພລິເຄຊັນ"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"ອຸປະກອນຄລາສສະເພາະຂອງຜູ້ຂາຍ"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"ອຸປະກອນ USB Composite"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"ອຸປະກອນ USB"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"ຫາກທ່ານຄລິກອະນຸຍາດ, ໃຫ້ເຂົ້າສູ່ລະບົບພາຍໃນ 60 ວິນາທີເພື່ອໃຫ້ອຸປະກອນ USB ນີ້ເຂົ້າເຖິງໄດ້ຢ່າງເຕັມຮູບແບບ. ຫາກທ່ານດຳເນີນການບໍ່ທັນພາຍໃນເວລາທີ່ກຳນົດ, ທ່ານຈະຕ້ອງຖອດແລ້ວສຽບອຸປະກອນຄືນໃໝ່."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"ຫາກທ່ານຄລິກອະນຸຍາດ, ໃຫ້ເຂົ້າສູ່ລະບົບພາຍໃນ 60 ວິນາທີເພື່ອໃຫ້ອຸປະກອນ USB ເຫຼົ່ານີ້ເຂົ້າເຖິງໄດ້ຢ່າງເຕັມຮູບແບບ. ຫາກທ່ານດຳເນີນການບໍ່ທັນພາຍໃນເວລາທີ່ກຳນົດ, ທ່ານຈະຕ້ອງຖອດແລ້ວສຽບອຸປະກອນຄືນໃໝ່."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"ອະນຸຍາດໃຫ້ <xliff:g id="APP_NAME">%1$s</xliff:g> ເຂົ້າເຖິງອຸປະກອນສ່ວນຕິດຕໍ່ກັບຄົນ (HID) ບໍ?"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"<xliff:g id="APP_NAME">%1$s</xliff:g> ຕ້ອງການເຂົ້າເຖິງ HID ຕໍ່ໄປນີ້ໂດຍກົງ. ກະລຸນາກວດສອບວ່າທ່ານເຊື່ອຖືແອັບນີ້. ກະລຸນາຮັບຊາບວ່າມີພຽງແອັບດຽວເທົ່ານັ້ນທີ່ສາມາດເຂົ້າເຖິງ HID ຂອງທ່ານໄດ້ໃນແຕ່ລະເທື່ອ."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"ປະຕິເສດ"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"ສະເພາະເທື່ອນີ້"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"ອະນຸຍາດທຸກເທື່ອ"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"ທ່ານຕ້ອງການປ່ຽນພາສາລະບົບເປັນ <xliff:g id="LANGUAGE">%1$s</xliff:g> ບໍ່?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"ມີການຮ້ອງຂໍໃຫ້ປ່ຽນພາສາລະບົບໂດຍອຸປະກອນອື່ນ"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"ປ່ຽນພາສາ"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"ໃຊ້ພາສາປັດຈຸບັນ"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"ແບ່ງປັນ Wi‑Fi"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"ເພີ່ມເຄືອຂ່າຍ"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"ອະນຸຍາດການດີບັກໄຮ້ສາຍຢູ່ເຄືອຂ່າຍນີ້ບໍ?"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"ຊື່ເຄືອຂ່າຍ (SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nທີ່ຢູ່ Wi‑Fi (BSSID)\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
     <string name="wifi_debugging_always" msgid="2968383799517975155">"ອະນຸຍາດຕະຫຼອດຢູ່ເຄືອຂ່າຍນີ້"</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"ບໍ່ສາມາດບັນທຶກຮູບໜ້າຈໍໄດ້"</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"ແອັບ ຫຼື ອົງກອນຂອງທ່ານບໍ່ອະນຸຍາດໃຫ້ຖ່າຍຮູບໜ້າຈໍ"</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"ຜູ້ເບິ່ງແຍງໄອທີຂອງທ່ານບລັອກການຖ່າຍຮູບໜ້າຈໍໄວ້."</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"ສຳເນົາ"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"ປຸ່ມສຳເນົາຮູບໜ້າຈໍໃສ່ຄລິບບອດ"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"ສຳເນົາຮູບໜ້າຈໍໃສ່ຄລິບບອດ"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"ສຳເນົາຮູບໜ້າຈໍແລ້ວ"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"ແກ້ໄຂ"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"ປຸ່ມແກ້ໄຂຮູບໜ້າຈໍ"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"ແບ່ງປັນ"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"ປຸ່ມແບ່ງປັນຮູບໜ້າຈໍ"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"ແກ້ໄຂຮູບໜ້າຈໍ"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"ຕົວຢ່າງຮູບໜ້າຈໍ"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"ແບ່ງປັນຮູບໜ້າຈໍ"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"ຖ່າຍຮູບເພີ່ມເຕີມ"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"ປິດຮູບໜ້າຈໍ"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"ປິດຂໍ້ຄວາມໂປຣໄຟລ໌ບ່ອນເຮັດວຽກໄວ້"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"ເບິ່ງ"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"ປຸ່ມເບິ່ງຮູບໜ້າຈໍໃນ Files"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"ເບິ່ງຮູບໜ້າຈໍໃນ Files"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"ຕົວຢ່າງຮູບໜ້າຈໍ"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"ຂອບເຂດທາງເທິງ <xliff:g id="PERCENT">%1$d</xliff:g> ເປີເຊັນ"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"ຂອບເຂດທາງລຸ່ມ <xliff:g id="PERCENT">%1$d</xliff:g> ເປີເຊັນ"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"ບັນທຶກແອັບດຽວ"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"ບັນທຶກໜ້າຈໍນີ້"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"ບັນທຶກ %s"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"<xliff:g id="APPNAME">%1$s</xliff:g> ກຳລັງຮ້ອງຂໍໃຫ້ບັນທຶກໜ້າຈໍຂອງທ່ານ. ເມື່ອທ່ານບັນທຶກໝົດທັງໜ້າຈໍຂອງທ່ານ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງຢູ່ໜ້າຈໍຂອງທ່ານ. ດັ່ງນັ້ນ, ກະລຸນາລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ ຮວມທັງສຽງ ແລະ ວິດີໂອ."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"<xliff:g id="APPNAME">%1$s</xliff:g> ກຳລັງຮ້ອງຂໍໃຫ້ບັນທຶກໜ້າຈໍຂອງທ່ານ. ເມື່ອທ່ານບັນທຶກແອັບ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງ ຫຼື ຫຼິ້ນຢູ່ໃນແອັບນັ້ນ. ດັ່ງນັ້ນ, ກະລຸນາລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ ຮວມທັງສຽງ ແລະ ວິດີໂອ."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"<xliff:g id="APPNAME_0">%1$s</xliff:g> ກຳລັງຮ້ອງຂໍໃຫ້ບັນທຶກໜ້າຈໍຂອງທ່ານ. ເມື່ອທ່ານບັນທຶກໝົດທັງໜ້າຈໍຂອງທ່ານ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງຢູ່ໜ້າຈໍຂອງທ່ານ. ດັ່ງນັ້ນ, ໃຫ້ລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ, ພ້ອມທັງສຽງ ແລະ ວິດີໂອ. <xliff:g id="APPNAME_1">%2$s</xliff:g> ຈະຈັດເກັບ ແລະ ຈັດການໄຟລ໌ການບັນທຶກໜ້າຈໍຂອງທ່ານ."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"<xliff:g id="APPNAME_0">%1$s</xliff:g> ກຳລັງຮ້ອງຂໍໃຫ້ບັນທຶກໜ້າຈໍຂອງທ່ານ. ເມື່ອທ່ານບັນທຶກແອັບ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງ ຫຼື ຫຼິ້ນຢູ່ໃນແອັບນັ້ນ. ດັ່ງນັ້ນ, ໃຫ້ລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ, ພ້ອມທັງສຽງ ແລະ ວິດີໂອ. <xliff:g id="APPNAME_1">%2$s</xliff:g> ຈະຈັດເກັບ ແລະ ຈັດການໄຟລ໌ການບັນທຶກໜ້າຈໍຂອງທ່ານ."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"ເມື່ອທ່ານບັນທຶກໝົດໜ້າຈໍຂອງທ່ານ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງຢູ່ໜ້າຈໍຂອງທ່ານ. ດັ່ງນັ້ນ, ໃຫ້ລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ, ພ້ອມທັງສຽງ ແລະ ວິດີໂອ."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"ເມື່ອທ່ານບັນທຶກແອັບ, ລະບົບຈະບັນທຶກທຸກສິ່ງທີ່ສະແດງ ຫຼື ຫຼິ້ນຢູ່ໃນແອັບນັ້ນ. ດັ່ງນັ້ນ, ໃຫ້ລະມັດລະວັງສິ່ງຕ່າງໆ ເຊັ່ນ: ລະຫັດຜ່ານ, ລາຍລະອຽດການຈ່າຍເງິນ, ຂໍ້ຄວາມ, ຮູບພາບ, ພ້ອມທັງສຽງ ແລະ ວິດີໂອ."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"ບັນທຶກໜ້າຈໍ"</string>
@@ -167,6 +206,7 @@
     <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"ບັນທຶກໄມໂຄຣໂຟນ"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"ບໍ່ສາມາດປ່ຽນການຕັ້ງຄ່າສຽງໃນລະຫວ່າງທີ່ບັນທຶກໄດ້"</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"ສະແດງກ້ອງເຊວຟີ"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"ສະແດງພາບພື້ນຫຼັງກ້ອງຖ່າຍຮູບ"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"ສະແດງການສຳຜັດ"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"ເລືອກແອັບເພື່ອບັນທຶກ"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"ສະແດງແອັບຖັດໄປ"</string>
@@ -179,7 +219,6 @@
     <string name="screen_record_undo" msgid="7942716736019800870">"ຍົກເລີກ"</string>
     <string name="screen_record_take_another" msgid="5877933424208100617">"ໃໝ່"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"ແກ້ໄຂ"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"ລຶບ"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"ລຶບການບັນທຶກນີ້ອອກບໍ?"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"ການລຶບການບັນທຶກນີ້ຈະລຶບໄຟລ໌ວິດີໂອອອກຈາກອຸປະກອນຂອງທ່ານຢ່າງຖາວອນ."</string>
     <string name="screen_record_play" msgid="4732544724679889445">"ຫຼິ້ນ"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"ເຊົາປິດສຽງ"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> ຈາກທັງໝົດ <xliff:g id="DURATION">%2$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"ບີບ, ລາກ ແລະ ແຕະເຊວຟີເພື່ອປັບ"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"ລາກ ແລະ ບີບເພື່ອປັບ"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"ລາກເພື່ອປ່ຽນຕຳແໜ່ງ ແລະ ບີບເພື່ອປ່ຽນຂະໜາດເຊວຟີຂອງທ່ານ."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"ແຕະເພື່ອປ່ຽນຮູບຮ່າງ"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"ແຕະເຊວຟີຂອງທ່ານເພື່ອປ່ຽນຮູບຮ່າງພື້ນຫຼັງ."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"ຜູ້ເບິ່ງແຍງໄອທີຂອງທ່ານບລັອກການຖ່າຍຮູບໜ້າຈໍ"</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"ຖ່າຍຮູບໜ້າຈໍທັງໝົດ"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"ບັນທຶກທັງໜ້າຈໍ"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"ເລືອກຈໍສະແດງຜົນທີ່ຈະແບ່ງປັນ"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"ແບ່ງປັນສຽງ"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"ແບ່ງປັນໜ້າຈໍແອັບ"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"ແບ່ງປັນໜ້າຈໍແອັບກັບ <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"ແບ່ງປັນແຖບ"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"ແບ່ງປັນແຖບກັບ <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"ແບ່ງປັນໝົດທັງໜ້າຈໍ"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"ແບ່ງປັນໝົດທັງໜ້າຈໍກັບ <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"ເມື່ອທ່ານແບ່ງປັນແອັບຂອງທ່ານ, ຄົນອື່ນຈະເບິ່ງເຫັນທຸກຢ່າງທີ່ສະແດງ ຫຼື ຫຼິ້ນໃນແອັບໃນ <xliff:g id="APP_NAME">%1$s</xliff:g>. ດັ່ງນັ້ນກະລຸນາລະມັດລະວັງໃນການຈັດການຂໍ້ມູນລະອຽດອ່ອນ."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"ເມື່ອທ່ານແບ່ງປັນແຖບ, <xliff:g id="APP_NAME">%1$s</xliff:g> ຈະເບິ່ງເຫັນທຸກຢ່າງພາຍໃນແຖບ. ດັ່ງນັ້ນກະລຸນາລະມັດລະວັງໃນການຈັດການຂໍ້ມູນລະອຽດອ່ອນ."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"ເມື່ອທ່ານແບ່ງປັນໜ້າຈໍທັງໝົດຂອງທ່ານ, ຄົນອື່ນຈະເບິ່ງເຫັນທຸກຢ່າງທີ່ຢູ່ໜ້າຈໍຂອງທ່ານໃນ <xliff:g id="APP_NAME">%1$s</xliff:g>. ດັ່ງນັ້ນກະລຸນາລະມັດລະວັງໃນການຈັດການຂໍ້ມູນລະອຽດອ່ອນ."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"ຢຸດແບ່ງປັນແອັບແລ້ວ: <xliff:g id="APP_NAME">%1$s</xliff:g>. ບໍ່ໄດ້ແບ່ງປັນໜ້າຈໍກັບໃຜ."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"ຢຸດແບ່ງປັນແຖບແລ້ວ: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. ບໍ່ໄດ້ແບ່ງປັນໜ້າຈໍກັບໃຜ."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"ຢຸດແບ່ງປັນຈໍສະແດງຜົນແລ້ວ: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. ບໍ່ໄດ້ແບ່ງປັນໜ້າຈໍກັບໃຜ."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"ປຸ່ມປິດ. ກົດ Enter ເພື່ອປິດກ່ອງໂຕ້ຕອບກ່ອນການແບ່ງປັນ."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"ປຸ່ມແບ່ງປັນແຖບ. ບໍ່ໄດ້ເລືອກໄວ້. ກົດ Enter ເພື່ອແບ່ງປັນແຖບ."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"ການແບ່ງປັນແຖບ. ນຳທາງໄປຫາສ່ວນຕ່າງໆເພື່ອກວດເບິ່ງແຖບທີ່ພ້ອມນຳໃຊ້."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"ປຸ່ມແບ່ງປັນແອັບ. ບໍ່ໄດ້ເລືອກໄວ້. ກົດ Enter ເພື່ອແບ່ງປັນແອັບ."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"ການແບ່ງປັນແອັບ. ນຳທາງໄປຫາສ່ວນຕ່າງໆເພື່ອກວດເບິ່ງແອັບທີ່ພ້ອມນຳໃຊ້."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"ປຸ່ມເຕັມຈໍ. ບໍ່ໄດ້ເລືອກໄວ້. ກົດ Enter ເພື່ອແບ່ງປັນແບບເຕັມຈໍ."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"ການແບ່ງປັນແບບເຕັມຈໍ. ນຳທາງໄປຫາສ່ວນຕ່າງໆເພື່ອກວດເບິ່ງຈໍສະແດງຜົນທີ່ພ້ອມນຳໃຊ້."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"ປຸ່ມແບ່ງປັນ. ປິດຢູ່. ເລືອກແອັບ, ແຖບ ຫຼື ຈໍສະແດງຜົນທີ່ຈະແບ່ງປັນ."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"ການແບ່ງປັນເປີດຢູ່. ເລືອກ <xliff:g id="ITEM">%1$s</xliff:g> ຢູ່. ກົດ Enter ເພື່ອເລີ່ມການແບ່ງປັນ."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. ບໍ່ໄດ້ເລືອກໄວ້. ກົດ Enter ເພື່ອເລືອກ."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"ເລືອກ <xliff:g id="ITEM_NAME">%1$s</xliff:g> ຢູ່. ນຳທາງໄປຫາປຸ່ມແບ່ງປັນເພື່ອເລີ່ມການແບ່ງປັນ."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"ສຽງຂອງແຖບເປີດຢູ່"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"ສຽງຂອງແຖບປິດຢູ່"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"ຖ່າຍຮູບໜ້າຈໍ"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"ບັນທຶກໜ້າຈໍ"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"ຖ່າຍຮູບໜ້າຈໍຂອງພື້ນທີ່ທີ່ເລືອກ"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ເປີດການບັນທຶກໜ້າຈໍໃນຕົວຈັດການໄຟລ໌"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"ລຶບການບັນທຶກໜ້າຈໍ"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"ເປີດການບັນທຶກໜ້າຈໍໃນແອັບການເບິ່ງ"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"ລຶບຮູບໜ້າຈໍ"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"ລຶບຮູບໜ້າຈໍນີ້ບໍ?"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"ການລຶບຮູບໜ້າຈໍນີ້ຈະລຶບໄຟລ໌ຮູບອອກຈາກອຸປະກອນຂອງທ່ານຢ່າງຖາວອນ."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"ລຶບຮູບໜ້າຈໍແລ້ວ"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"ສະແດງການຄລິກ ແລະ ແປ້ນພິມ"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"ສຽງອຸປະກອນ"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"ໄມໂຄຣໂຟນ"</string>
@@ -276,12 +313,16 @@
     <string name="issuerecord_title" msgid="286627115110121849">"ຕົວບັນທຶກບັນຫາ"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"ກຳລັງປະມວນຜົນການບັນທຶກບັນຫາ"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"ການແຈ້ງເຕືອນທີ່ດຳເນີນຢູ່ສຳລັບເຊດຊັນການຮວບຮວມບັນຫາ"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"ການບັນທຶກບັນຫາ"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"ບັນຫາການບັນທຶກ"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"ແບ່ງປັນ"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"ຢຸດ"</string>
     <string name="issuerecord_save_title" msgid="4161043023696751591">"ການບັນທຶກບັນຫາຖືກບັນທຶກໄວ້ແລ້ວ"</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"ແຕະເພື່ອເບິ່ງ"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"ເກີດຂໍ້ຜິດພາດໃນການບັນທຶກບັນຫາ"</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"ເກີດຂໍ້ຜິດພາດໃນການເລີ່ມຕົ້ນການບັນທຶກບັນຫາ"</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"ກຳລັງບັນທຶກການຕິດຕາມຂອງລະບົບ"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"ກຳລັງບັນທຶກບັນຫາ"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"ກຳລັງ​ເບິ່ງ​ເຕັມ​​ຈໍ"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"ເພື່ອອອກ, ໃຫ້ປັດລົງຈາກເທິງສຸດຂອງໜ້າຈໍຂອງທ່ານ"</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"ເຂົ້າໃຈແລ້ວ"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"ການສະແກນໜ້າ"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"ສົ່ງ"</string>
     <string name="cancel" msgid="1089011503403416730">"ຍົກເລີກ"</string>
+    <string name="delete" msgid="935459247708791140">"ລຶບ"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"ໂລໂກ້ແອັບ"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"ຢືນຢັນ"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"ຢືນຢັນເພື່ອຈ່າຍເງິນ"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"ຢືນຢັນເພື່ອເຂົ້າສູ່ລະບົບ"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"ດຳເນີນການພິສູດຢືນຢັນຕໍ່"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"ລອງໃໝ່"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"ແຕະເພື່ອຍົກເລີກການກວດສອບຄວາມຖືກຕ້ອງ"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"ກະລຸນາລອງໃໝ່"</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"ມີ​ຄວາມ​ພະ​ຍາ​ຍາມ​ບໍ່​ຖືກ​ຕ້ອງ​ຫຼາຍ​ເທື່ອ​ເກີນ​ໄປ.\nກະລຸນາລອງ​ໃໝ່​ອີກ​ໃນ <xliff:g id="NUMBER">%d</xliff:g> ​ວິ​ນາ​ທີ."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"ສຸກເສີນ"</string>
+    <string name="forget_password" msgid="1637384486265447431">"ລືມລະຫັດຜ່ານບໍ?"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"ກະລຸນາລອງໃໝ່. ຄວາມພະຍາຍາມເທື່ອທີ <xliff:g id="ATTEMPTS_0">%1$d</xliff:g> ຈາກທັງໝົດ <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g>."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"ຂໍ້ມູນຂອງທ່ານຈະຖືກລຶບອອກ"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"ຫາກທ່ານໃສ່ຣູບແບບຜິດໃນຄວາມພະຍາຍາມເທື່ອຕໍ່ໄປ, ອຸປະກອນນີ້ຈະຖືກລຶບຂໍ້ມູນອອກ."</string>
@@ -354,10 +400,10 @@
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"ຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືຄືນໃໝ່"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"ປົດລັອກດ້ວຍລາຍນິ້ວມື"</string>
     <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"ຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມື"</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"ເພື່ອຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືຄືນໃໝ່, ຮູບ ແລະ ໂມເດວລາຍນິ້ວມືປັດຈຸບັນຂອງທ່ານຈະຖືກລຶບອອກ.\n\nຫຼັງຈາກຖືກລຶບອອກແລ້ວ, ທ່ານຈະຕ້ອງຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືຄືນໃໝ່ເພື່ອໃຊ້ລາຍນິ້ວມືຂອງທ່ານໃນການປົດລັອກໂທລະສັບຂອງທ່ານ ຫຼື ຢັ້ງຢືນວ່າແມ່ນທ່ານ."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"ເພື່ອຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືຄືນໃໝ່, ຮູບ ແລະ ໂມເດວລາຍນິ້ວມືປັດຈຸບັນຂອງທ່ານຈະຖືກລຶບອອກ.\n\nຫຼັງຈາກຖືກລຶບອອກແລ້ວ, ທ່ານຈະຕ້ອງຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືຄືນໃໝ່ເພື່ອໃຊ້ລາຍນິ້ວມືຂອງທ່ານໃນການປົດລັອກໂທລະສັບຂອງທ່ານ ຫຼື ຢັ້ງຢືນວ່າແມ່ນທ່ານ."</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"ບໍ່ສາມາດຕັ້ງຄ່າການປົດລັອກດ້ວຍລາຍນິ້ວມືໄດ້. ກະລຸນາເຂົ້າໄປການຕັ້ງຄ່າເພື່ອລອງໃໝ່."</string>
     <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"ແຕະໃສ່ເຊັນເຊີລາຍນິ້ວມື"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"ແຕະເຊັນເຊີລາຍນິ້ວມືເພື່ອຈ່າຍເງິນ"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"ແຕະເຊັນເຊີລາຍນິ້ວມືເພື່ອເຂົ້າສູ່ລະບົບ"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"ກົດໄອຄອນປົດລັອກເພື່ອສືບຕໍ່"</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"ບໍ່ສາມາດຈຳແນກໜ້າໄດ້. ໃຊ້ລາຍນິ້ວມືແທນ."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"ໃຊ້ກ້ອງຖ່າຍຮູບຢູ່"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"ໃຊ້ໄມໂຄຣໂຟນຢູ່"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"ໃຊ້ກ້ອງຖ່າຍຮູບ ແລະ ໄມໂຄຣໂຟນຢູ່"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"ມີການໃຊ້ກ້ອງຢູ່. ການແບ່ງປັນໜ້າຈໍເປີດຢູ່."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"ມີການໃຊ້ໄມໂຄຣໂຟນຢູ່. ການແບ່ງປັນໜ້າຈໍເປີດຢູ່."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"ມີການໃຊ້ກ້ອງຖ່າຍຮູບ ແລະ ໄມໂຄຣໂຟນຢູ່. ການແບ່ງປັນໜ້າຈໍເປີດຢູ່."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"ຢຸດການໃຊ້ອິນເຕີເນັດມືຖືຊົ່ວຄາວແລ້ວ"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"ຂໍ້​ມູນ​ຢຸດ​ຊົ່ວ​ຄາວແລ້ວ"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"ທ່ານໃຊ້ອິນເຕີເນັດຮອດຈຳນວນທີ່ທ່ານຈຳກັດປະລິມານໄວ້ແລ້ວ. ທ່ານຈະບໍ່ນຳໃຊ້ການເຊື່ອມຕໍ່ຜ່ານເຄືອຂ່າຍມືຖືອີກຕໍ່ໄປ.\n\nຫາກທ່ານສືບຕໍ່ໃຊ້ໄປອີກ, ທ່ານອາດຖືກຮຽກເກັບເງິນຄ່າບໍລິການໄດ້."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"ການແຈ້ງເຕືອນ"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"ຜູ້ຊ່ວຍ"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"ແປ້ນພິມ"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"ເລືອກວິທີການປ້ອນຂໍ້ມູນ"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"ແປ້ນພິມ"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"ການຕັ້ງຄ່າ"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"ການຕັ້ງຄ່າພາສາ"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"ເລືອກ"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"ປິດໄວ້"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"ເຄື່ອງຊ່ວຍຟັງ"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"ກຳລັງເປີດ..."</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"ໝຸນ​ອັດ​ຕະ​ໂນ​ມັດ"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"ຈໍສະແດງຜົນພາຍນອກ"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"ເລືອກຈໍສະແດງຜົນເພື່ອຂະຫຍາຍໜ້າຈໍຂອງທ່ານ"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"ແລ້ວໆ"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"ການຕັ້ງຄ່າ"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"ແນະນຳ"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"ຈໍສະແດງຜົນ"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"ກຳລັງຂະຫຍາຍ"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"ກຳລັງເຊື່ອມຕໍ່"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"ການເຊື່ອມຕໍ່ບໍ່ສຳເລັດ"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"ໝຸນໜ້າຈໍອັດຕະໂນມັດ"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"ສະຖານທີ່"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"ການເຂົ້າເຖິງກ້ອງຖ່າຍຮູບ"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"ກ້ອງຖ່າຍຮູບ"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"ການເຂົ້າເຖິງໄມ"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"ສາມາດໃຊ້ໄດ້"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"ບລັອກແລ້ວ"</string>
@@ -490,12 +552,14 @@
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"ກຳລັງຊອກຫາອຸປະກອນ..."</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"ບໍ່ມີການເຊື່ອມຕໍ່ Wi-Fi ຫຼື ອີເທີເນັດ"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"ຕັດການເຊື່ອມຕໍ່"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"ສຽງ"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"ປັດຈຸບັນໄມແມ່ນ"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"ເອົ້າພຸດ"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"ອິນພຸດ"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"ລະບົບຈະປັບລະດັບສຽງໄມໂດຍອັດຕະໂນມັດ"</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"ເອັບເຟັກ"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"ຄວາມແຈ້ງ"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"ກ່ອງໂຕ້ຕອບຄວາມສະຫວ່າງ"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"ການປີ້ນສີ"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"ການແກ້ໄຂສີ"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"ຂະໜາດຟອນ"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"ກຳລັງເປີດ..."</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"ເປີດຕົວປະຢັດອິນເຕີເນັດຢູ່"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{ອຸປະກອນ # ເຄື່ອງ}other{ອຸປະກອນ # ເຄື່ອງ}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"ປົດລັອກອຸປະກອນແລ້ວ. ແຕະອີກຄັ້ງເພື່ອເປີດການນຳໃຊ້ຮັອດສະປອດ."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"​ໄຟ​ສາຍ"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"ມີການໃຊ້ກ້ອງຖ່າຍຮູບຢູ່"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"ຄວາມແຮງຂອງໄຟສາຍ"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"ເລີ່ມ"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"ຢຸດ"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"ລາຍງານຂໍ້ຜິດພາດ"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"ບັນທຶກການສຳຜັດ, ເມົ້າ ແລະ ການປ້ອນຂໍ້ມູນດ້ວຍແປ້ນພິມ"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"ສ່ວນໃດຂອງປະສົບການອຸປະກອນຂອງທ່ານໄດ້ຮັບຜົນກະທົບ?"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"ເລືອກປະເພດບັນຫາ"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"ບັນທຶກໜ້າຈໍ"</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"ເຄື່ອງມື"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"ຄຳບັນຍາຍສົດ"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"ການຕັ້ງຄ່າ"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"ບັນທຶກ"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"ບັນທຶກ"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"ແປ້ນພິມ"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"ປົດບລັອກໄມໂຄຣໂຟນອຸປະກອນບໍ?"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"ປົດບລັອກກ້ອງຖ່າຍຮູບອຸ​ປະ​ກອນບໍ?"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"ຍົກເລີກການບລັອກກ້ອງຖ່າຍຮູບ ແລະ ໄມໂຄຣໂຟນອຸ​ປະ​ກອນບໍ?"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"ເລືອກວິດເຈັດ"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"ລຶບວິດເຈັດອອກ"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"ວາງວິດເຈັດທີ່ເລືອກ"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"ຍ້າຍວິດເຈັດໄປຫາຕຳແໜ່ງກ່ອນໜ້າ"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"ຍ້າຍວິດເຈັດໄປຫາຕຳແໜ່ງຖັດໄປ"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"ວິດເຈັດໃນໜ້າຈໍລັອກ"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"ທຸກຄົນສາມາດເບິ່ງວິດເຈັດຢູ່ໜ້າຈໍລັອກຂອງທ່ານໄດ້, ເຖິງແມ່ນວ່າອຸປະກອນຂອງທ່ານຈະລັອກຢູ່ກໍຕາມ."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"ຍົກເລີກການເລືອກວິດເຈັດ"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"ເຂົ້າເຖິງວິດເຈັດ ແລະ ພາບພັກໜ້າຈໍທີ່ທ່ານມັກໃນລະຫວ່າງທີ່ສາກ."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"ມາເລີ່ມກັນເລີຍ"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"ສະແດງພາບພັກໜ້າຈໍທີ່ທ່ານມັກໃນລະຫວ່າງທີ່ສາກ"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"ເລືອກ Dream"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"ເລືອກພາບພັກໜ້າຈໍ"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"ເລືອກພາບພັກໜ້າຈໍ"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"ແກ້ໄຂ <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"ເຂົ້າໄປ <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"ພາບພັກໜ້າຈໍເພີ່ມເຕີມ"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"ເປີດເມນູການເລືອກ Dream"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"ພາບພັກໜ້າຈໍເພີ່ມເຕີມ"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"ເປີດເມນູການເລືອກພາບພັກໜ້າຈໍ"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"ສະຫຼັບຜູ້ໃຊ້"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"ເມນູແບບດຶງລົງ"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"ແອັບຯ​ແລະ​ຂໍ້​ມູນ​ທັງ​ໝົດ​ໃນ​ເຊດ​ຊັນ​ນີ້​ຈະ​ຖືກ​ລຶບ​ອອກ."</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"ປິດນຳໃຊ້"</string>
     <string name="sound_settings" msgid="8874581353127418308">"ສຽງ ແລະ ການສັ່ນເຕືອນ"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"ການຕັ້ງຄ່າ"</string>
+    <string name="volume_settings" msgid="827026192222493520">"ການຕັ້ງຄ່າລະດັບສຽງ"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"ຄຳບັນຍາຍສົດ"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"ຫຼຸດລະດັບສຽງໃຫ້ຢູ່ໃນລະດັບທີ່ປອດໄພຂຶ້ນແລ້ວ"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"ຫູຟັງຢູ່ໃນລະດັບສຽງທີ່ດັງເປັນໄລຍະເວລາດົນກວ່າທີ່ແນະນຳ"</string>
@@ -915,7 +984,7 @@
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"ປິດສຽງແລ້ວ"</string>
     <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"ສັ່ນເຕືອນ"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"ກຳລັງຫຼິ້ນ <xliff:g id="LABEL">%s</xliff:g> ໃນ"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"ສຽງຈະຫຼິ້ນຢູ່"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"ມີເດຍຈະຫຼິ້ນຢູ່"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"ກຳລັງໂທ"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"System UI Tuner"</string>
     <string name="status_bar" msgid="4357390266055077437">"ແຖບສະຖານະ"</string>
@@ -926,7 +995,6 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"ໂມງປຸກ"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"<xliff:g id="MODENAME">%1$s</xliff:g> ເປີດຢູ່"</string>
     <string name="wallet_title" msgid="5369767670735827105">"Wallet"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"ຕັ້ງຄ່າເພື່ອຊື້ດ້ວຍໂທລະສັບຂອງທ່ານໄດ້ໄວຂຶ້ນ ແລະ ປອດໄພຂຶ້ນ"</string>
     <string name="wallet_app_button_label" msgid="7123784239111190992">"ສະແດງທັງໝົດ"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"ແຕະເພື່ອເປີດ"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"ກຳລັງອັບເດດ"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"ໂທ​ສຸກ​ເສີນ ຫຼື SOS ເທົ່ານັ້ນ"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"ເຄືອຂ່າຍດາວທຽມ"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"<xliff:g id="CARRIER_NAME">%1$s</xliff:g>, <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"ເຄືອຂ່າຍມືຖື"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"ບໍ່ມີສັນຍານ"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"1 ຂີດ"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"2 ຂີດ"</string>
@@ -982,24 +1051,26 @@
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"ຕອນນີ້ທ່ານສາມາດສະຫຼຸບການສົນທະນາທີ່ຍາວຂຶ້ນໄດ້ເພື່ອໃຫ້ທ່ານສະຫຼຸບຢ່າງວ່ອງໄວ"</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"ຕອນນີ້ອຸປະກອນ ແລະ ແອັບຂອງທ່ານສາມາດສະຫຼຸບການສົນທະນາທີ່ຍາວຂຶ້ນເພື່ອໃຫ້ທ່ານໄດ້ຮັບຂໍ້ມູນສະຫຼຸບຢ່າງວ່ອງໄວໄດ້ແລ້ວ"</string>
     <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"ຕົວຈັດລະບຽບການແຈ້ງເຕືອນຈະຈັດກຸ່ມ ແລະ ປິດສຽງການແຈ້ງເຕືອນທີ່ມີລຳດັບຄວາມສຳຄັນຕ່ຳກວ່າ ເພີ່ມໝວດໝູ່ອື່ນໆໃນການຕັ້ງຄ່າ."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"ການແຈ້ງເຕືອນທີ່ມີຄວາມສຳຄັນສູງຈະໄດ້ຮັບການໄຮໄລ້."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{# ການແຈ້ງເຕືອນ}other{# ການແຈ້ງເຕືອນ}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"<xliff:g id="NAME">%1$s</xliff:g>, <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"ແລ້ວໆ"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"ນຳໃຊ້"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"ປິດ"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"ອຸປະກອນຕົ້ນທາງ"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"ເປີດການຕັ້ງຄ່າ <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"ຊິ້ງໂດຍ <xliff:g id="BRIDGING_APP">%1$s</xliff:g>"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"ໂທລະສັບ"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"ການຕັ້ງຄ່າ"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"ປິດສຽງ"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"ຄ່າເລີ່ມຕົ້ນ"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"ອັດຕະໂນມັດ"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"ການແຈ້ງເຕືອນນີ້ມາຈາກ <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ຂອງທ່ານ"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"ການແຈ້ງເຕືອນນີ້ຊິ້ງແລ້ວ"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"ບໍ່ມີສຽງ ຫຼື ການສັ່ນເຕືອນ"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"ບໍ່ມີສຽງ ຫຼື ການສັ່ນເຕືອນແຕ່ຍັງຄົງປາກົດໃນພາກສ່ວນການສົນທະນາ"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"ອາດສົ່ງສຽງ ຫຼື ສັ່ນເຕືອນໂດຍອ້າງອີງຈາກການຕັ້ງຄ່າອຸປະກອນ"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"ອາດສົ່ງສຽງ ຫຼື ສັ່ນເຕືອນໂດຍອ້າງອີງຈາກການຕັ້ງຄ່າອຸປະກອນ. ການສົນທະນາຈາກ <xliff:g id="APP_NAME">%1$s</xliff:g> ຈະເປັນ bubble ຕາມຄ່າເລີ່ມຕົ້ນ."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"ໃຫ້ລະບົບກຳນົດວ່າການແຈ້ງເຕືອນນິ້ຄວນມີສຽງ ຫຼື ສັ່ນເຕືອນຫຼືບໍ່"</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"&lt;b&gt;ສະຖານະ:&lt;/b&gt; ເລື່ອນລະດັບເປັນຄ່າເລີ່ມຕົ້ນແລ້ວ"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"ທ່ານສາມາດປັບລຳດັບຄວາມສຳຄັນ ແລະ ການຕັ້ງຄ່າການແຈ້ງເຕືອນທີ່ຊິ້ງໄດ້ໃນ <xliff:g id="DEVICE_NAME">%1$s</xliff:g> ຂອງທ່ານ"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"ທ່ານສາມາດຈັດການການແຈ້ງເຕືອນຂອງ <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ໄດ້ໃນການຕັ້ງຄ່າ"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"&lt;b&gt;ສະຖານະ:&lt;/b&gt; ຫຼຸດລະດັບເປັນປິດສຽງແລ້ວ"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"&lt;b&gt;ສະຖານະ:&lt;/b&gt; ມີອັນດັບສູງຂຶ້ນແລ້ວ"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"&lt;b&gt;ສະຖານະ:&lt;/b&gt; ມີອັນດັບຕ່ຳລົງແລ້ວ"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"ເລື່ອນໄປ <xliff:g id="TIME_AMOUNT">%1$s</xliff:g> ນາທີແລ້ວ"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{# ຊົ່ວໂມງ}=2{# ຊົ່ວໂມງ}other{# ຊົ່ວໂມງ}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{# ນາທີ}other{# ນາທີ}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"ເພື່ອເປີດເມນູການຫຼຸດລະດັບ"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"ເຊື່ອງ"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"ເປີດເມນູການຫຼຸດລະດັບ"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"ໄຮໄລ້ການແຈ້ງເຕືອນທີ່ເລັ່ງດ່ວນຈາກ <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"ຕົວປະຢັດ​ແບັດເຕີຣີ"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"ປຸ່ມ <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"Home"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"ກັບຄືນ"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"ເພີ່ມຄວາມສະຫວ່າງຂຶ້ນ"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"ຫຼຸດຄວາມສະຫວ່າງລົງ"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"Space"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Enter"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"Home"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"End"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"Insert"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"ແຊກດ່ວນ"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"Num Lock"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"Numpad <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"ລຶບໄຟລ໌ແນບ"</string>
@@ -1097,13 +1173,16 @@
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"ເບິ່ງແອັບຫຼ້າສຸດ"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"ສະຫຼັບລະຫວ່າງແອັບຫຼ້າສຸດແບບໄປໜ້າ"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"ສະຫຼັບລະຫວ່າງແອັບຫຼ້າສຸດແບບກັບຫຼັງ"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"ສະຫຼັບໂຟກັສລະຫວ່າງໜ້າຈໍລະບົບ"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"ສະຫຼັບໂຟກັສລະຫວ່າງໜ້າຈໍລະບົບຕາມລຳດັບປີ້ນກັບ"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"ເປີດລາຍຊື່ແອັບ"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"ເປີດການຕັ້ງຄ່າ"</string>
     <string name="group_system_access_google_assistant" msgid="3769929488906534254">"ເປີດຜູ້ຊ່ວຍດິຈິຕອນ"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"ຊອກຫາຕາມບໍລິບົດ"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"ເຄີເຊີຕາມບໍລິບົດ"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"Magic Pointer"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"ໜ້າຈໍລັອກ"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"ຈົດບັນທຶກ"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"ເປີດຄວາມຊ່ວຍເຫຼືອ"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"ການເຮັດຫຼາຍໜ້າວຽກພ້ອມກັນ"</string>
     <string name="system_multitasking_rhs" msgid="8779289852395243004">"ໃຊ້ໂໝດແບ່ງໜ້າຈໍໂດຍໃຫ້ແອັບຢູ່ເບື້ອງຂວາ"</string>
     <string name="system_multitasking_lhs" msgid="7348595296208696452">"ໃຊ້ໂໝດແບ່ງໜ້າຈໍໂດຍໃຫ້ແອັບຢູ່ເບື້ອງຊ້າຍ"</string>
@@ -1118,10 +1197,15 @@
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"ຂະຫຍາຍໜ້າຈໍຂຶ້ນ"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"ຫຍໍ້ໜ້າຈໍລົງ"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"ປິດໜ້າຈໍປັດຈຸບັນ"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"ເບິ່ງ/ເຊື່ອງເດັສທັອບ"</string>
     <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"ຍ້າຍລະຫວ່າງເດັສທັອບ"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"ຍ້າຍໜ້າຈໍທີ່ເປີດຢູ່ໄປມາລະຫວ່າງເດັສທັອບ"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"ການປ້ອນຂໍ້ມູນ"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"ເພີ່ມແສງໄຟແປ້ນພິມ"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"ຫຼຸດແສງໄຟແປ້ນພິມ"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"ສະຫຼັບເປັນພາສາຖັດໄປ"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"ສະຫຼັບເປັນພາສາກ່ອນໜ້າ"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"ເປີດການນຳໃຊ້ / ປິດການນຳໃຊ້ Caps Lock"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"ເຂົ້າເຖິງອີໂມຈິ"</string>
     <string name="input_access_voice_typing" msgid="7291201476395326141">"ເຂົ້າເຖິງການພິມດ້ວຍສຽງ"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"ແອັບພລິເຄຊັນ"</string>
@@ -1181,11 +1265,14 @@
     <string name="left_icon" msgid="5036278531966897006">"ໄອຄອນຊ້າຍ"</string>
     <string name="right_icon" msgid="1103955040645237425">"ໄອຄອນຂວາ"</string>
     <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"ເລືອກແຜ່ນເພື່ອຈັດຮຽງໃໝ່ ແລະ ປັບຂະໜາດ"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"ແຕະເພື່ອລຶບແຜ່ນອອກ"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"ປັບຂະໜາດ ແລະ ຈັດຮຽງໂຄງຮ່າງຄືນໃໝ່"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"ລາກເພື່ອຈັດຮຽງໂຄງຮ່າງຄືນໃໝ່"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"ແກ້ໄຂ"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"ໂຄງຮ່າງ"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"ເຄື່ອງຫຼິ້ນມີເດຍ"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"ຕາຕະລາງແຜ່ນກະໂລ້"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"ສະໄລເດີຄວາມແຈ້ງ"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"ແຕະເພື່ອວາງຕຳແໜ່ງແຜ່ນ"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"ແຕະເພື່ອວາງຕຳແໜ່ງອົງປະກອບ"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"ແກ້ໄຂແຜ່ນ"</string>
     <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"ປັບຂະໜາດແຜ່ນການຕັ້ງຄ່າດ່ວນ"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"ການຕັ້ງຄ່າ"</string>
@@ -1203,14 +1290,18 @@
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"ສະແດງໄອຄອນການແຈ້ງເຕືອນຄວາມສຳຄັນຕ່ຳ"</string>
     <string name="other" msgid="429768510980739978">"ອື່ນໆ"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"ສະຫຼັບຂະໜາດຂອງແຜ່ນ"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"ເພີ່ມຂະໜາດຂອງແຜ່ນ <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"ຫຼຸດຂະໜາດຂອງແຜ່ນ <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"ລຶບແຜ່ນອອກ"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"ວາງແຜ່ນ"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"ສະ​ຫຼັບໂໝດການຈັດວາງ"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"ສະຫຼັບການເລືອກ"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"ເປີດການນຳໃຊ້ໂໝດການຈັດວາງ"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"ປິດການນຳໃຊ້ໂໝດການຈັດວາງ"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"ເລືອກ"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"ບໍ່ເລືອກ"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"ເພີ່ມ <xliff:g id="NAME">%1$s</xliff:g> ໃສ່ຕຳແໜ່ງສຸດທ້າຍ"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"ຕຳແໜ່ງ <xliff:g id="POSITION">%1$d</xliff:g>"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"ເພີ່ມແຜ່ນແລ້ວ"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"ນ້ອຍ"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"ໃຫຍ່"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"ເພີ່ມແຜ່ນແລ້ວ"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"ລຶບແຜ່ນແລ້ວ"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"ຕົວແກ້ໄຂການຕັ້ງຄ່າດ່ວນ"</string>
@@ -1234,6 +1325,14 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"ບໍ່ຕ້ອງເປີດ"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"ເປີດໃຊ້ທາງລັດ"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ການປີ້ນສີ. ການປີ້ນສີຈະປ່ຽນຈໍແຈ້ງໃຫ້ມືດ. ມັນຈະປ່ຽນຈໍມືດໃຫ້ແຈ້ງນຳ."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"ເປີດໃຊ້ຄີລັດການຍົກເລີກການກົດປຸ່ມຊ້ຳໆບໍ?"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ການຍົກເລີກການກົດປຸ່ມຊ້ຳໆ. ເຊິ່ງນີ້ຈະຊ່ວຍໃຫ້ອຸປະກອນຂອງທ່ານຫຼີກເວັ້ນການກົດປຸ່ມດຽວກັນຊ້ຳໆຢ່າງວ່ອງໄວ."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"ເປີດໃຊ້ຄີລັດສຳລັບປຸ່ມເມົ້າບໍ?"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ປຸ່ມເມົ້າ. ເຊິ່ງນີ້ຈະຊ່ວຍໃຫ້ທ່ານໃຊ້ແປ້ນພິມຂອງທ່ານເພື່ອຄວບຄຸມເຄີເຊີໄດ້."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"ເປີດໃຊ້ຄີລັດສຳລັບປຸ່ມກົດຄ້າງບໍ?"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ປຸ່ມກົດຄ້າງ. ເຊິ່ງນີ້ຈະຊ່ວຍໃຫ້ທ່ານກົດເທື່ອລະປຸ່ມເພື່ອໃຊ້ທາງລັດແທນການກົດປຸ່ມຄ້າງໄວ້ພ້ອມກັນໄດ້."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"ເປີດໃຊ້ຄີລັດສຳລັບປຸ່ມຊ້າບໍ?"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ປຸ່ມຊ້າ. ເຊິ່ງນີ້ຈະຊ່ວຍໃຫ້ທ່ານປ່ຽນໄລຍະເວລາທີ່ທ່ານຕ້ອງກົດປຸ່ມຄ້າງໄວ້ກ່ອນທີ່ລະບົບຈະນັບການກົດນັ້ນໄດ້."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"ເປີດຄີລັດ <xliff:g id="ID_1">%1$s</xliff:g> ແລ້ວ"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> ແມ່ນຄີລັດເພື່ອໃຊ້ <xliff:g id="ID_4">^4</xliff:g>, ເຊິ່ງເປັນຄຸນສົມບັດການຊ່ວຍເຂົ້າເຖິງ. ນີ້ຈະຊ່ວຍໃຫ້ທ່ານສາມາດຊູມເຂົ້າຢູ່ໜ້າຈໍໄດ້ຢ່າງວ່ອງໄວເພື່ອເຮັດໃຫ້ເນື້ອຫາໃຫຍ່ຂຶ້ນ. ເມື່ອເປີດການຂະຫຍາຍແລ້ວ, ໃຫ້ກົດ <xliff:g id="ID_5">^1</xliff:g> "<annotation id="action_key_icon">"ໄອຄອນ"</annotation>" + <xliff:g id="ID_6">^2</xliff:g> ແລະ \"+\" ຫຼື \"-\" ເພື່ອປັບແກ້ການຊູມ."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"ປິດທາງລັດ"</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"ແນະນຳໂດຍ <xliff:g id="APP">%s</xliff:g>"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"ອຸປະກອນຖືກລັອກໄວ້"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"ສະແດງ ແລະ ຄວບຄຸມອຸປະກອນຈາກໜ້າຈໍລັອກບໍ?"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"ທ່ານສາມາດເພີ່ມການຄວບຄຸມສຳລັບອຸປະກອນພາຍນອກຂອງທ່ານໄປໃສ່ໜ້າຈໍລັອກໄດ້.\n\nແອັບອຸປະກອນຂອງທ່ານອາດອະນຸຍາດໃຫ້ທ່ານຄວບຄຸມອຸປະກອນບາງຢ່າງໄດ້ໂດຍບໍ່ຕ້ອງປົດລັອກໂທລະສັບ ຫຼື ແທັບເລັດຂອງທ່ານ.\n\nທ່ານສາມາດປ່ຽນແປງຕອນໃດກໍໄດ້ໃນການຕັ້ງຄ່າ."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"ຄວບຄຸມອຸປະກອນຈາກໜ້າຈໍລັອກບໍ?"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"ທ່ານສາມາດຄວບຄຸມອຸປະກອນບາງຢ່າງໄດ້ໂດຍບໍ່ຕ້ອງປົດລັອກໂທລະສັບ ຫຼື ແທັບເລັດຂອງທ່ານ. ແອັບຈັດການອຸປະກອນຂອງທ່ານຈະກຳນົດວ່າອຸປະກອນໃດສາມາດຖືກຄວບຄຸມດ້ວຍວິທີນີ້ໄດ້."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"ບໍ່, ຂອບໃຈ"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"ແມ່ນແລ້ວ"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"PIN ປະກອບມີຕົວອັກສອນ ຫຼື ສັນຍາລັກ"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"ຢືນຢັນການປ່ຽນແປງສຳລັບ <xliff:g id="DEVICE">%s</xliff:g>"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"ປັດເພື່ອເບິ່ງເພີ່ມເຕີມ"</string>
     <string name="retry_face" msgid="416380073082560186">"ລອງການພິສູດຢືນຢັນດ້ວຍໃບໜ້າຄືນໃໝ່"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"ລອງປົດລັອກດ້ວຍໜ້າອີກຄັ້ງ"</string>
     <string name="controls_seeding_in_progress" msgid="3033855341410264148">"ກຳລັງໂຫຼດຄຳແນະນຳ"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"ມີເດຍ"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"ເຊື່ອງຕົວຄວບຄຸມມີເດຍນີ້ສຳລັບ <xliff:g id="APP_NAME">%1$s</xliff:g> ບໍ?"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"ບໍ່ສາມາດເຊື່ອງເຊດຊັນມີເດຍປັດຈຸບັນໄດ້."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"ເຊື່ອງ"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"ການຕັ້ງຄ່າ"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"ການຕັ້ງຄ່າສື່"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"ກຳລັງຫຼິ້ນ <xliff:g id="SONG_NAME">%1$s</xliff:g> ຈາກ <xliff:g id="APP_LABEL">%2$s</xliff:g>"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"<xliff:g id="SONG_NAME">%1$s</xliff:g> ໂດຍ <xliff:g id="ARTIST_NAME">%2$s</xliff:g> ກຳລັງຫຼິ້ນຈາກ <xliff:g id="APP_LABEL">%3$s</xliff:g>"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> ຈາກ <xliff:g id="TOTAL_TIME">%2$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"<xliff:g id="APP_NAME">%1$s</xliff:g> ກຳລັງເຮັດວຽກຢູ່"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"ກຳລັງເຊື່ອມຕໍ່"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"ເປີດການຕັ້ງຄ່າເອົ້າພຸດ"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"ຍົກເລີກ"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"ຍ້າຍໄປໃກ້ຂຶ້ນເພື່ອຫຼິ້ນຢູ່ <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"ເພື່ອຫຼິ້ນຢູ່ບ່ອນນີ້, ໃຫ້ເຂົ້າໃກ້ <xliff:g id="DEVICENAME">%1$s</xliff:g> ຫຼາຍຂຶ້ນ"</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"ກຳລັງຫຼິ້ນຢູ່ <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"ມີບາງຢ່າງຜິດພາດເກີດຂຶ້ນ. ກະລຸນາລອງໃໝ່."</string>
@@ -1483,10 +1581,12 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"ກຸ່ມ"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"ເຊື່ອມຕໍ່ແລ້ວ"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"ບໍ່ສາມາດສະຫຼັບໄດ້. ແຕະເພື່ອລອງໃໝ່."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"ເຊື່ອມຕໍ່ອຸປະກອນ"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"ເຊື່ອມຕໍ່ອຸປະກອນ"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"ແອັບທີ່ບໍ່ຮູ້ຈັກ"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"ຢຸດການສົ່ງສັນຍານ"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"ອຸປະກອນທີ່ສາມາດໃຊ້ໄດ້ສຳລັບເອົ້າພຸດສຽງ."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"ອຸປະກອນທີ່ພ້ອມນຳໃຊ້ສຳລັບອິນພຸດສຽງ."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"ອຸປະກອນທີ່ພ້ອມນຳໃຊ້ສຳລັບເອົ້າພຸດ ແລະ ອິນພຸດສຽງ."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"ລະດັບສຽງ"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"<xliff:g id="PERCENTAGE">%1$d</xliff:g>%%"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"ເພື່ອເບິ່ງອຸປະກອນເພີ່ມເຕີມ, ທ່ານອາດຕ້ອງອະນຸຍາດສິດໃຫ້ກັບ <xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>"</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"ແຕະເພື່ອເບິ່ງຂໍ້ມູນເພີ່ມເຕີມ"</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"ບໍ່ໄດ້ຕັ້ງໂມງປຸກ"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"ໃສ່ຂໍ້ມູນການລັອກໜ້າຈໍ"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"ແຕະເຊັນເຊີລາຍນິ້ວມື. ໂດຍເປັນປຸ່ມທີ່ສັ້ນກວ່າເຊິ່ງຢູ່ທາງຂ້າງໂທລະສັບ"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"ລະບຸ PIN"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"ລະບຸລະຫັດຜ່ານ"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"ລະບຸຮູບແບບ"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"ເຊັນ​ເຊີລາຍນິ້ວ​ມື"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"ພິສູດຢືນຢັນ"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"ເຂົ້າອຸປະກອນ"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"ດຳເນີນຢູ່"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"ຂະຫຍາຍການແຈ້ງເຕືອນ"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"ຫຍໍ້ການແຈ້ງເຕືອນລົງ"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"ການແຈ້ງເຕືອນແບບສະຫຼຸບ:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"ຊິບກ່ອນໜ້າ"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"ຊິບຕໍ່ໄປ"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"ອິນເຕີເນັດມືຖື"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"ເຊື່ອມຕໍ່ແລ້ວ"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"ເຊື່ອມຕໍ່ແລ້ວຊົ່ວຄາວ"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"ເພື່ອສະຫຼັບເຄືອຂ່າຍ, ໃຫ້ຕັດການເຊື່ອມຕໍ່ອີເທີເນັດກ່ອນ"</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"ເພື່ອປັບປຸງປະສົບການອຸປະກອນ, ແອັບ ແລະ ບໍລິການຍັງຄົງສາມາດສະແກນຫາເຄືອຂ່າຍ Wi‑Fi ຕອນໃດກໍໄດ້, ເຖິງແມ່ນວ່າຈະປິດ Wi‑Fi ໄວ້ກໍຕາມ. ທ່ານສາມາດປ່ຽນສິ່ງນີ້ໄດ້ໃນການຕັ້ງຄ່າການສະແກນ Wi‑Fi. "<annotation id="link">"ປ່ຽນ"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"ປິດໂໝດຢູ່ໃນຍົນ"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"ລືມເຄືອຂ່າຍ Wi‑Fi"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"<xliff:g id="APPNAME">%1$s</xliff:g> ຕ້ອງການເພີ່ມແຜ່ນຕໍ່ໄປນີ້ໃສ່ການຕັ້ງຄ່າດ່ວນ"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"<xliff:g id="APPNAME">%1$s</xliff:g> ຕ້ອງການເພີ່ມແຜ່ນໃສ່ໃນການຕັ້ງຄ່າດ່ວນ. ເລືອກຂະໜາດແຜ່ນເພື່ອສືບຕໍ່."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"ເພີ່ມແຜ່ນ"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"ໄມປິດຢູ່"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{# ການແຈ້ງເຕືອນ}other{# ການແຈ້ງເຕືອນ}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>, <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"ການຈົດບັນທຶກ"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"ການຈົດບັນທຶກ <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"ບັນທຶກ"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"ບັນທຶກ, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"ກຳລັງແບ່ງປັນສຽງ"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"ອະນຸຍາດໃຫ້ <xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g> ເຂົ້າເຖິງບັນທຶກທັງໝົດຂອງອຸປະກອນບໍ?"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"ອະນຸຍາດສິດເຂົ້າເຖິງແບບເທື່ອດຽວ"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"ບໍ່ອະນຸຍາດ"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• ມີອຸປະກອນ ຫຼື ແຜງອຸປະກອນຢ່າງໜ້ອຍໜຶ່ງອັນທີ່ສາມາດໃຊ້ໄດ້"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"ເລືອກແອັບບັນທຶກເລີ່ມຕົ້ນເພື່ອໃຊ້ທາງລັດການຈົດບັນທຶກ"</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"ເລືອກແອັບ"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"ທາງລັດແອັບ %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"ເພີ່ມໃໝ່"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"ມີທາງລັດຫຼາຍເກີນໄປ"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"ທ່ານສາມາດມີທາງລັດຂອງໜ້າຈໍລັອກໄດ້ສູງສຸດ %1$d ລາຍການເທົ່ານັ້ນ. ເພື່ອເພີ່ມທາງລັດໃໝ່, ໃຫ້ກົດທາງລັດທີ່ມີຢູ່ຄ້າງໄວ້ເພື່ອລຶບກ່ອນ."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"ລຶບທາງລັດບໍ?"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"ທ່ານແນ່ໃຈບໍ່ວ່າຕ້ອງການລຶບ “%1$s”?"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"ທ່ານແນ່ໃຈບໍ່ວ່າຕ້ອງການລຶບທາງລັດນີ້?"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"ແອັບບັນທຶກທີ່ຕິດຕັ້ງໄວ້ອາດອະນຸຍາດໃຫ້ເຂົ້າເຖິງບັນທຶກທີ່ມີຢູ່ຂອງທ່ານຢູ່ໜ້າຈໍລັອກ"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"ຕົກລົງ"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"ບັນທຶກຢູ່ໜ້າຈໍລັອກ"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"ແຕະທາງລັດຄ້າງໄວ້"</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"ຍົກເລີກ"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"ສະຫຼັບໜ້າຈໍດຽວນີ້"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"ເພື່ອຄວາມລະອຽດທີ່ສູງຂຶ້ນ, ໃຫ້ປີ້ນໂທລະສັບ"</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"ອຸປະກອນທີ່ພັບໄດ້ກຳລັງກາງອອກ"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"ອຸປະກອນທີ່ພັກໄດ້ກຳລັງປີ້ນໄປມາ"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"ເປີດໜ້າຈໍດ້ານໜ້າແລ້ວ"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"ເລື່ອນເພື່ອໃຊ້ໜ້າຈໍດ້ານໃນ"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"ປີ້ນໂທລະສັບເພື່ອໃຊ້ໜ້າຈໍທາງໜ້າ"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"ປັດເພື່ອອອກ ແລະ ໃຊ້ໜ້າຈໍທາງໃນ"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"ພັບແລ້ວ"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"ກາງອອກແລ້ວ"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"%1$s / %2$s"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"ຫຼື"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"ບວກ"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"ເຄື່ອງໝາຍທັບອຽງໄປໜ້າ"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"ວົງຂໍເປີດ"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"ວົງຂໍປິດ"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"ເຄື່ອງໝາຍຈ້ຳເມັດ"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"ເຄື່ອງໝາຍລົບ"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"ບ່ອນຈັບລາກ"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"ການຕັ້ງຄ່າແປ້ນພິມ"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"ຕັ້ງທາງລັດ"</string>
@@ -1828,6 +1946,7 @@
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"ໄອຄອນການແນະນຳສະພາບແວດລ້ອມ"</string>
     <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"ປັດຈາກເທິງສຸດເບື້ອງຊ້າຍເພື່ອເປີດການແຈ້ງເຕືອນ"</string>
     <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"ປັດຈາກທາງຂວາເທິງສຸດເພື່ອເປີດການ​ຕັ້ງ​ຄ່າ​ດ່ວນ"</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(ຊື່ຜູ້ໃຊ້)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"ກັບຄືນ"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"ເຂົ້າສູ່ລະບົບ"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"ການຊ່ວຍເຂົ້າເຖິງ"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"ຕໍ່ໄປ"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"ນຳທາງໄປທີ່ໜ້າຖັດໄປ"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"ກັບຄືນ"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"ກັບຄືນ"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"ຕື່ມຂໍ້ມູນອັດຕະໂນມັດ"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"ຂະຫຍາຍ"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"ສະຖານທີ່ແບບລະອຽດ"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"ມີການໃຊ້ກ້ອງຢູ່"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"ມີການໃຊ້ໄມຢູ່"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"ກຳລັງໃຊ້ກ້ອງ ແລະ ໄມຢູ່"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"ກຳລັງແບ່ງປັນໜ້າຈໍ"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"ໃຊ້ກ້ອງຢູ່, ກຳລັງແບ່ງປັນໜ້າຈໍ"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"ໃຊ້ໄມຢູ່, ກຳລັງແບ່ງປັນໜ້າຈໍ"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"ໃຊ້ກ້ອງ ແລະ ໄມຢູ່, ກຳລັງແບ່ງປັນໜ້າຈໍ"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"ປັບແຕ່ງພາບບຸກຄົນ"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"ໄມໂຄຣໂຟນ"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"ກ້ອງ"</string>
@@ -1869,16 +1991,33 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"ການແຕ່ງຮູບບຸກຄົນ"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"ການວາງເຟຣມກ້ອງ"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"ໄມສະຕູດິໂອ"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"ການຕັດສຽງລົບກວນ"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"ໄມຄຸນນະພາບລະດັບສະຕູດິໂອ"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"ການແຍກສຽງຕາມທິດທາງ"</string>
     <string name="av_studio_look" msgid="631085505786989852">"ສະຕູດິໂອລຸກ"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d ເອັບເຟັກ"</string>
     <string name="av_blur" msgid="405131343487260171">"ມົວ"</string>
     <string name="av_live_captions" msgid="802763867449401889">"ຄຳບັນຍາຍສົດ"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"ເອັບເຟັກບາງຢ່າງອາດໃຊ້ບໍ່ໄດ້ກັບໄມຂອງທ່ານ."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"ກັບຄືນ"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"ແບັດເຕີຣີ %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"ແບັດເຕີຣີຂ້າງຊ້າຍ %1$s    ແບັດເຕີຣີຂ້າງຂວາ %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"ແບັດເຕີຣີ L %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"ແບັດເຕີຣີ R %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"ສະຖານະອຸປະກອນຊ່ວຍຟັງ"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"ແບັດເຕີຣີ: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"ຊ້າຍ: <xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • ຂວາ: <xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"ແບັດເຕີຣີເບື້ອງຊ້າຍ: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"ແບັດເຕີຣີເບື້ອງຂວາ: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"ການຄວບຄຸມອຸປະກອນຊ່ວຍຟັງ"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"ປ່ຽນຄ່າທີ່ກຳນົດລ່ວງໜ້າ"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"ຄ່າທີ່ກຳນົດລ່ວງໜ້າເບື້ອງຊ້າຍ"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"ຄ່າທີ່ກຳນົດລ່ວງໜ້າເບື້ອງຂວາ"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"ຄ່າທີ່ກຳນົດລ່ວງໜ້າ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"ຄ່າທີ່ກຳນົດລ່ວງໜ້າເບື້ອງຊ້າຍ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"ຄ່າທີ່ກຳນົດລ່ວງໜ້າເບື້ອງຂວາ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"ຫຼຸດລະດັບສຽງອ້ອມຂ້າງລົງ"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"ເພີ່ມລະດັບສຽງອ້ອມຂ້າງຂຶ້ນ"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"ເບື້ອງຊ້າຍ"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"ເບື້ອງຂວາ"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"ລະດັບສຽງອ້ອມຂ້າງ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"ລະດັບສຽງອ້ອມຂ້າງເບື້ອງຊ້າຍ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"ລະດັບສຽງອ້ອມຂ້າງເບື້ອງຂວາ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"ແກ້ໄຂ"</string>
     <string name="more_options_move" msgid="2226159413422979066">"ຍ້າຍ"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"ລຶບອອກທັງໝົດ"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"ປຸ່ມການຕັ້ງຄ່າ"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"ປຸ່ມມັກຄຳຕິຊົມ"</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"ປຸ່ມບໍ່ມັກຄຳຕິຊົມ"</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"ອະນຸຍາດໃຫ້ &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; ໃຊ້ &lt;b&gt;ການຊ່ວຍເຫຼືອແບບອັດຕະໂນມັດ&lt;/b&gt; ບໍ?"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"ເພື່ອສະແດງຄຳແນະນຳທີ່ປັບແຕ່ງສ່ວນຕົວໃນເວລາທີ່ເໝາະສົມ, <xliff:g id="APP_NAME">%1$s</xliff:g> ຈຳເປັນຕ້ອງໃຊ້ການຊ່ວຍເຫຼືອແບບອັດຕະໂນມັດ, ເຊິ່ງສາມາດເຂົ້າເຖິງຂໍ້ມູນຕ່າງໆໄດ້ ເຊັ່ນ:"</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"ຂໍ້ມູນຢູ່ໜ້າຈໍຂອງທ່ານ"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"ການແຈ້ງເຕືອນ"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"ສະຖານທີ່"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"ອະນຸຍາດ"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"ບໍ່ອະນຸຍາດ"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"ສົ່ງຄຳຕິຊົມໄປຫາ &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; ບໍ?"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"ທ່ານຕ້ອງການແບ່ງປັນຄຳຕິຊົມກັບ <xliff:g id="APP_NAME">%1$s</xliff:g> ກ່ຽວກັບການແນະນຳນີ້ບໍ?"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"ສົ່ງຄຳຕິຊົມ"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"ບໍ່ສົ່ງ"</string>
 </resources>

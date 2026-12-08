@@ -23,6 +23,7 @@ $ ./update-enablement-policy.py ../texts/enablement-policy-sysui.txt
 
 import csv
 import operator
+import os
 import pathlib
 import sys
 
@@ -54,6 +55,9 @@ class PolicyFile:
     # Duration of each test method.
     # For a parametric method that was executed multiple times, it's the total of all the runs.
     self.durations: dict[str, float] = {}
+
+    # Annotations of each test method.
+    self.annotations: dict[str, str] = {}
 
     # Stats
     self.class_total = 0
@@ -111,6 +115,9 @@ class PolicyFile:
             self.method_skipped += 1
 
           self.durations[method] = self.durations.get(method, 0) + float(row['DurationMillis'])
+          annots = row.get("Annotations", "")
+          if annots:
+            self.annotations[method] = annots
 
   def write(self):
     """Writes the enablement policy file to disk."""
@@ -166,6 +173,11 @@ class PolicyFile:
         size = self.durations.get(class_method, 0)
         if size >= 1:
           f.write(" :large")
+
+        annots = self.annotations.get(class_method, "")
+        if "@DisabledOnRavenwood" in annots:
+          f.write(f" # {annots}")
+
         f.write("\n")
 
     tmp.rename(self.path)
@@ -179,7 +191,12 @@ def usage():
 def update_policy(path: Path):
   file = PolicyFile(path)
 
-  csv_file = Path(f"/tmp/Ravenwood-stats_{file.module}_latest.csv")
+  host_out = os.environ.get("ANDROID_HOST_OUT")
+  if not host_out:
+    print("ANDROID_HOST_OUT environment variable is not set", file=sys.stderr)
+    exit(1)
+
+  csv_file = Path(host_out) / "ravenwood-temp" / f"Ravenwood-stats_{file.module}_latest.csv"
   if not csv_file.exists():
     print(f"{csv_file} not found")
     return

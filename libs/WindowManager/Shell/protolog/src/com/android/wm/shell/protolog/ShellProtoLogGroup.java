@@ -48,6 +48,8 @@ public enum ShellProtoLogGroup implements IProtoLogGroup {
     WM_SHELL_SYSUI_EVENTS(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_SHELL),
     WM_SHELL_DESKTOP_MODE(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_DESKTOP_MODE),
     WM_SHELL_WINDOW_DECORATION(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_WINDOW_DECORATION),
+    // Use for high-frequency window decoration events (e.g. motion/drag events) to avoid log spam.
+    WM_SHELL_WINDOW_DECORATION_NOISY(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_WINDOW_DECORATION),
     WM_SHELL_FLOATING_APPS(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_SHELL),
     WM_SHELL_FOLDABLE(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_SHELL),
     WM_SHELL_BUBBLES_NOISY(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_BUBBLES),
@@ -60,6 +62,7 @@ public enum ShellProtoLogGroup implements IProtoLogGroup {
     WM_SHELL_PACKAGE_UPDATE(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_PACKAGE_UPDATE),
     WM_SHELL_INTERACTIVE_TASKS(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_SHELL),
     WM_SHELL_MODES(Consts.ENABLE_DEBUG, true, "ShellModes"),
+    WM_SHELL_DESK_LM(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_DESK_LM),
     TEST_GROUP(true, false, "WindowManagerShellProtoLogTest");
 
     private final boolean mEnabled;
@@ -116,6 +119,7 @@ public enum ShellProtoLogGroup implements IProtoLogGroup {
         private static final String TAG_WM_APP_HANDLES = "AppHandles";
         private static final String TAG_WM_WINDOWING_LAYER = "WindowingLayer";
         private static final String TAG_WM_PACKAGE_UPDATE = "ShellPackageUpdate";
+        private static final String TAG_WM_DESK_LM = "ShellDeskLm";
 
         private static final boolean ENABLE_DEBUG = true;
         private static final boolean ENABLE_LOG_TO_PROTO_DEBUG = true;

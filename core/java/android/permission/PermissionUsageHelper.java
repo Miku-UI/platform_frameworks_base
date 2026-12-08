@@ -37,8 +37,10 @@ import static android.app.AppOpsManager.OP_CAMERA;
 import static android.app.AppOpsManager.OP_FLAGS_ALL_TRUSTED;
 import static android.app.AppOpsManager.OP_RECORD_AUDIO;
 import static android.media.AudioSystem.MODE_IN_COMMUNICATION;
+import static android.location.flags.Flags.locationIndicatorsCurrentProfile;
 import static android.telephony.TelephonyManager.CARRIER_PRIVILEGE_STATUS_HAS_ACCESS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -79,9 +81,8 @@ import java.util.Objects;
  * A helper which gets all apps which have used microphone, camera, and possible location
  * permissions within a certain timeframe, as well as possible special attributions, and if the
  * usage is a phone call.
- *
- * @hide
  */
+@Hide
 public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedListener,
         AppOpsManager.OnOpStartedListener {
 
@@ -376,21 +377,23 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
     public @NonNull List<PermissionGroupUsage> getOpUsageDataForAllDevices(
             boolean includeMicrophoneUsage) {
         List<PermissionGroupUsage> allUsages = new ArrayList<>();
+        ArraySet<String> persistentDeviceIds = new ArraySet<>();
 
         if (mVirtualDeviceManager != null) {
             List<VirtualDevice> virtualDevices = mVirtualDeviceManager.getVirtualDevices();
-            ArraySet<String> persistentDeviceIds = new ArraySet<>();
-
             for (int num = 0; num < virtualDevices.size(); num++) {
-                persistentDeviceIds.add(virtualDevices.get(num).getPersistentDeviceId());
+                String persistentDeviceId = virtualDevices.get(num).getPersistentDeviceId();
+                if (persistentDeviceId != null) {
+                    persistentDeviceIds.add(persistentDeviceId);
+                }
             }
-            persistentDeviceIds.add(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT);
+        }
+        persistentDeviceIds.add(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT);
 
-            for (int index = 0; index < persistentDeviceIds.size(); index++) {
-                allUsages.addAll(
-                        getOpUsageDataForIndicatorsByDevice(includeMicrophoneUsage,
-                                persistentDeviceIds.valueAt(index)));
-            }
+        for (int index = 0; index < persistentDeviceIds.size(); index++) {
+            allUsages.addAll(
+                    getOpUsageDataForIndicatorsByDevice(includeMicrophoneUsage,
+                            persistentDeviceIds.valueAt(index)));
         }
         return allUsages;
     }
@@ -492,6 +495,22 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
                 if (profile.equals(user)) {
                     foundUser = true;
                     break;
+                }
+            }
+            if (!foundUser && locationIndicatorsCurrentProfile()) {
+                Context currentUserContext =
+                        getUserContext(UserHandle.of(ActivityManager.getCurrentUser()));
+                UserManager currentUserManager =
+                        currentUserContext != null
+                                ? currentUserContext.getSystemService(UserManager.class)
+                                : null;
+                if (currentUserManager != null) {
+                    for (UserHandle profile : currentUserManager.getUserProfiles()) {
+                        if (profile.equals(user)) {
+                            foundUser = true;
+                            break;
+                        }
+                    }
                 }
             }
             if (!foundUser) {

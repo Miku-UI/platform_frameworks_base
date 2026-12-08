@@ -35,13 +35,13 @@ import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_D
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_FREEFORM_ACTIVE_IN_DESKTOP_MODE;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NAVIGATION_BAR_DISABLED;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_SETTINGS_EXPANDED;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_GOING_AWAY;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING_OCCLUDED;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_VOICE_INTERACTION_WINDOW_SHOWING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_WAKEFULNESS_TRANSITION;
 import static com.android.systemui.shared.system.QuickStepContract.addInterface;
-import static com.android.window.flags.Flags.betterDeskDeactivationInRecentsTransition;
 
 import android.annotation.FloatRange;
 import android.annotation.Nullable;
@@ -53,6 +53,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.pm.ResolveInfo;
+import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.hardware.input.InputManager;
@@ -83,6 +84,7 @@ import android.view.inputmethod.InputMethodManager;
 import androidx.annotation.NonNull;
 
 import com.android.app.displaylib.PerDisplayRepository;
+import com.android.compose.animation.scene.content.state.TransitionState;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.AssistUtils;
 import com.android.internal.app.IVoiceInteractionSessionListener;
@@ -97,8 +99,8 @@ import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.display.data.repository.DisplayRepository;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController;
-import com.android.systemui.keyguard.KeyguardWmStateRefactor;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor;
 import com.android.systemui.keyguard.ui.view.InWindowLauncherUnlockAnimationManager;
 import com.android.systemui.model.SysUiState;
 import com.android.systemui.model.SysUiState.SysUiStateCallback;
@@ -111,11 +113,14 @@ import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.recents.ScreenPinningRequest;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+import com.android.systemui.scene.shared.model.Overlays;
+import com.android.systemui.scene.shared.model.Scenes;
 import com.android.systemui.settings.DisplayTracker;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.ShadeViewController;
 import com.android.systemui.shade.display.StatusBarTouchShadeDisplayPolicy;
 import com.android.systemui.shade.display.domain.interactor.ShadeExpansionTargetDisplayInteractor;
+import com.android.systemui.shade.domain.interactor.ShadeInteractor;
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor;
 import com.android.systemui.shared.recents.ILauncherProxy;
 import com.android.systemui.shared.recents.ISystemUiProxy;
@@ -166,6 +171,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
     private final Executor mMainExecutor;
     private final ShellInterface mShellInterface;
     private final Lazy<ShadeViewController> mShadeViewControllerLazy;
+    private final Lazy<ShadeInteractor> mShadeInteractorLazy;
     private final PerDisplayRepository<SysUiState> mPerDisplaySysUiStateRepository;
     private final DisplayRepository mDisplayRepository;
     private final HeadlessSystemUserMode mHeadlessSystemUserMode;
@@ -198,6 +204,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
     private final DesktopState mDesktopState;
     private final ShadeModeInteractor mShadeModeInteractor;
+    private final KeyguardInteractor mKeyguardInteractor;
 
     private ILauncherProxy mLauncherProxy;
     private int mConnectionBackoffAttempts;
@@ -214,6 +221,12 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
     @VisibleForTesting
     public ISystemUiProxy mSysUiProxy = new ISystemUiProxy.Stub() {
+        @Override
+        public void notifyDoubleTapToSleep(int x, int y) {
+            verifyCallerAndClearCallingIdentityPostMain("notifyDoubleTapToSleep", () ->
+                    mKeyguardInteractor.setLastDoubleTapToSleepPosition(new Point(x, y)));
+        }
+
         @Override
         public void startScreenPinning(int taskId) {
             verifyCallerAndClearCallingIdentityPostMain("startScreenPinning", () ->
@@ -369,7 +382,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             // Launcher/Taskbar isn't display aware.
             mContext.getSystemService(InputMethodManager.class)
                     .showInputMethodPickerFromSystem(true /* showAuxiliarySubtypes */,
-                            InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT,
+                            InputMethodManager.IM_PICKER_ENTRY_POINT_SYSUI_NAVIGATION_BAR,
                             mDisplayTracker.getDefaultDisplayId());
             mUiEventLogger.log(
                     KeyButtonView.NavBarButtonEvent.NAVBAR_IME_SWITCHER_BUTTON_LONGPRESS);
@@ -406,6 +419,12 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                     onRecentsButtonPositionChanged(position));
         }
 
+        @Override
+        public void notifyImeSwitcherButtonPositionChanged(int buttonGravity) {
+            verifyCallerAndClearCallingIdentityPostMain("notifyImeSwitcherButtonPositionChanged",
+                    () -> onImeSwitcherButtonPositionChanged(buttonGravity));
+        }
+
         private boolean sendEvent(int action, int code, int displayId, int repeat, int flags) {
             long when = SystemClock.uptimeMillis();
             final KeyEvent ev = new KeyEvent(when, when, action, code, repeat /* repeat */,
@@ -422,33 +441,36 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         }
 
         @Override
-        public void onOverviewShownDeprecated(boolean fromHome) {
-            if (betterDeskDeactivationInRecentsTransition()) return;
-            verifyCallerAndClearCallingIdentityPostMain("onOverviewShownDeprecated", () -> {
-                for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
-                    mConnectionCallbacks.get(i).onOverviewShown();
-                }
-            });
-        }
-
-        @Override
         public void onOverviewShown(int displayId) {
-            if (!betterDeskDeactivationInRecentsTransition()) return;
             verifyCallerAndClearCallingIdentityPostMain("onOverviewShown", () -> {
                 for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
                     mConnectionCallbacks.get(i).onOverviewShown();
                 }
                 mShellInterface.onOverviewShown(displayId);
+
+                // Dismiss shade on desktop
+                if (mShadeModeInteractor.isDualShade()) {
+                    mShadeInteractorLazy.get()
+                            .collapseQuickSettingsShade("opening overview", null, true);
+                }
             });
         }
 
         @Override
         public void onOverviewHidden(int displayId) {
-            if (!betterDeskDeactivationInRecentsTransition()) return;
             verifyCallerAndClearCallingIdentityPostMain("onOverviewHidden", () -> {
                 mShellInterface.onOverviewHidden(displayId);
             });
         }
+
+        @Override
+        public void onCueBarVisibilityChanged(boolean visible) {
+            verifyCallerAndClearCallingIdentityPostMain("onCueBarVisibilityChanged", () -> {
+                Log.d(TAG_OPS, "onCueBarVisibilityChanged: visible=" + visible);
+                // TODO(b/530270172) To be used... soon..very soon...
+            });
+        }
+
 
         @Override
         public void onAssistantProgress(@FloatRange(from = 0.0, to = 1.0) float progress) {
@@ -626,12 +648,6 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                 retryConnectionWithBackoff();
                 return;
             }
-
-            if (!Flags.launcherProxyServiceShortReconnect()) {
-                // NOTE: When the flag is enabled, `mCurrentBoundedUSerId` is set when service
-                // binding starts.
-                mCurrentBoundedUserId = mUserTracker.getUserId();
-            }
             mLauncherProxy = ILauncherProxy.Stub.asInterface(service);
 
             Bundle params = new Bundle();
@@ -729,8 +745,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             new UserTracker.Callback() {
                 @Override
                 public void onUserChanged(int newUser, @NonNull Context userContext) {
-                    if (Flags.launcherProxyServiceShortReconnect()
-                            && newUser == mCurrentBoundedUserId) {
+                    if (newUser == mCurrentBoundedUserId) {
                         return;
                     }
                     mConnectionBackoffAttempts = 0;
@@ -753,6 +768,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             ShellInterface shellInterface,
             Lazy<NavigationBarController> navBarControllerLazy,
             Lazy<ShadeViewController> shadeViewControllerLazy,
+            Lazy<ShadeInteractor> shadeInteractorLazy,
             ScreenPinningRequest screenPinningRequest,
             NavigationModeController navModeController,
             NotificationShadeWindowController statusBarWinController,
@@ -776,14 +792,16 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             DisplayRepository displayRepository,
             DesktopState desktopState,
             HeadlessSystemUserMode headlessSystemUserMode,
-            ShadeModeInteractor shadeModeInteractor
+            ShadeModeInteractor shadeModeInteractor,
+            KeyguardInteractor keyguardInteractor
     ) {
         mHeadlessSystemUserMode = headlessSystemUserMode;
         // b/241601880: This component should only be running for primary users or
         // secondaryUsers when visibleBackgroundUsers are supported.
         boolean isSystemUser = processWrapper.isSystemUser();
         boolean isVisibleBackgroundUser =
-                userManager.isVisibleBackgroundUsersSupported() && !userManager.isUserForeground();
+                userManager.isVisibleBackgroundFullUsersSupported()
+                        && !userManager.isUserForeground();
         if (!isSystemUser && isVisibleBackgroundUser) {
             Log.d(TAG_OPS, "Initialization for visibleBackgroundUser");
         }
@@ -797,6 +815,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         mMainExecutor = mainExecutor;
         mShellInterface = shellInterface;
         mShadeViewControllerLazy = shadeViewControllerLazy;
+        mShadeInteractorLazy = shadeInteractorLazy;
         mHandler = new Handler();
         mNavBarControllerLazy = navBarControllerLazy;
         mScreenPinningRequest = screenPinningRequest;
@@ -821,8 +840,9 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         mBackAnimation = backAnimation.orElse(null);
         mDesktopState = desktopState;
         mShadeModeInteractor = shadeModeInteractor;
+        mKeyguardInteractor = keyguardInteractor;
 
-        if (!KeyguardWmStateRefactor.isEnabled()) {
+        if (!SceneContainerFlag.isEnabled()) {
             mSysuiUnlockAnimationController = sysuiUnlockAnimationController;
         } else {
             mSysuiUnlockAnimationController = inWindowLauncherUnlockAnimationManager;
@@ -971,12 +991,23 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                 .setFlag(SYSUI_STATE_BOUNCER_SHOWING, bouncerShowing)
                 .setFlag(SYSUI_STATE_DEVICE_DOZING, isDozing)
                 .setFlag(SYSUI_STATE_DEVICE_DREAMING, isDreaming)
-                .setFlag(SYSUI_STATE_COMMUNAL_HUB_SHOWING, communalShowing)
-                .commitUpdate(mContext.getDisplayId());
+                .setFlag(SYSUI_STATE_COMMUNAL_HUB_SHOWING, communalShowing);
         if (SceneContainerFlag.isEnabled()) {
             mDefaultDisplaySysUIState.setFlag(SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED,
                     panelExpanded);
+            // TODO(b/532183422) consolidate all of this logic in one place
+            // for the purposes of the Quick Step Contract, we want to treat QS
+            // as expanded (i.e. home gesture is disabled) when we are idle on
+            // or transitioning to QS.
+            TransitionState transitionState = mSceneInteractor.get().getTransitionState();
+            boolean isQsExpanded = transitionState.isIdle(Scenes.QuickSettings)
+                    || transitionState.isIdle(Overlays.QuickSettingsShade)
+                    || transitionState.isTransitioning(null, Scenes.QuickSettings)
+                    || transitionState.isTransitioning(null, Overlays.QuickSettingsShade);
+            mDefaultDisplaySysUIState.setFlag(SYSUI_STATE_QUICK_SETTINGS_EXPANDED,
+                    isQsExpanded);
         }
+        mDefaultDisplaySysUIState.commitUpdate(mContext.getDisplayId());
     }
 
     /**
@@ -1074,9 +1105,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             Log.e(TAG_OPS, "Unable to bind because of security error", e);
         }
         if (mBound) {
-            if (Flags.launcherProxyServiceShortReconnect()) {
-                mCurrentBoundedUserId = mUserTracker.getUserId();
-            }
+            mCurrentBoundedUserId = mUserTracker.getUserId();
             mIsPrevServiceCleanedUp = false;
             // Ensure that connection has been established even if it thinks it is bound
             mHandler.postDelayed(mDeferredConnectionCallback, DEFERRED_CALLBACK_MILLIS);
@@ -1131,9 +1160,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             // Always unbind the service (ie. if called through onNullBinding or onBindingDied)
             mContext.unbindService(mLauncherServiceConnection);
             mBound = false;
-            if (Flags.launcherProxyServiceShortReconnect()) {
-                mCurrentBoundedUserId = -1;
-            }
+            mCurrentBoundedUserId = -1;
             if (mLauncherProxy != null) {
                 try {
                     mLauncherProxy.onUnbind(new IRemoteCallback.Stub() {
@@ -1151,7 +1178,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                     Log.w(TAG_OPS, "disconnectFromLauncherService failed to notify Launcher");
                     mIsPrevServiceCleanedUp = true;
                 }
-            } else if (Flags.launcherProxyServiceShortReconnect()) {
+            } else {
                 mHandler.removeCallbacks(mDeferredConnectionCallback);
                 mIsPrevServiceCleanedUp = true;
             }
@@ -1196,6 +1223,12 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
     public void onRecentsButtonPositionChanged(Rect position) {
         for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
             mConnectionCallbacks.get(i).onRecentsButtonPositionChanged(position);
+        }
+    }
+
+    public void onImeSwitcherButtonPositionChanged(int buttonGravity) {
+        for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
+            mConnectionCallbacks.get(i).onImeSwitcherButtonPositionChanged(buttonGravity);
         }
     }
 
@@ -1403,6 +1436,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         default void onAssistantProgress(@FloatRange(from = 0.0, to = 1.0) float progress) {}
         default void onAssistantGestureCompletion(float velocity) {}
         default void onRecentsButtonPositionChanged(Rect position) {}
+        default void onImeSwitcherButtonPositionChanged(int buttonGravity) {}
         default void startAssistant(Bundle bundle) {}
         default void setAssistantOverridesRequested(int[] invocationTypes) {}
         default void animateNavBarLongPress(boolean isTouchDown, boolean shrink, long durationMs) {}

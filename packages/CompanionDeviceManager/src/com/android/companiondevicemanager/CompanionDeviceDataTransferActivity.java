@@ -32,6 +32,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.ResultReceiver;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -57,9 +58,15 @@ public class CompanionDeviceDataTransferActivity extends Activity {
     private CharSequence mCompanionDeviceName;
     private ResultReceiver mCdmServiceReceiver;
 
+    private boolean mEnterAnimationCompleted = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        if (savedInstanceState != null) {
+            mEnterAnimationCompleted = true;
+        }
 
         Log.i(LOG_TAG, "Creating UI for data transfer confirmation.");
 
@@ -95,6 +102,20 @@ public class CompanionDeviceDataTransferActivity extends Activity {
         }
     }
 
+    @Override
+    public void onEnterAnimationComplete() {
+        super.onEnterAnimationComplete();
+        mEnterAnimationCompleted = true;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (!mEnterAnimationCompleted) {
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
     private void allow() {
         Log.i(LOG_TAG, "allow()");
 
@@ -124,4 +145,11 @@ public class CompanionDeviceDataTransferActivity extends Activity {
                 ? RESULT_OK : RESULT_CANCELED);
         finish();
     }
+
+    @Override
+    public void onProvideAssistContent(android.app.assist.AssistContent outContent) {
+        super.onProvideAssistContent(outContent);
+        outContent.setDefaultIntent(new Intent());
+    }
 }
+

@@ -16,14 +16,16 @@
 
 package com.android.settingslib.display;
 
-import static com.android.settingslib.flags.Flags.FLAG_ADD_EXTRA_EXTERNAL_DISPLAY_DENSITY_STOPS;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.content.Context;
@@ -31,8 +33,7 @@ import android.content.res.Resources;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManagerGlobal;
 import android.os.RemoteException;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
+import android.os.UserHandle;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
 import android.view.DisplayAdjustments;
@@ -148,64 +149,7 @@ public class DisplayDensityUtilsTest {
     }
 
     @Test
-    @DisableFlags(FLAG_ADD_EXTRA_EXTERNAL_DISPLAY_DENSITY_STOPS)
-    public void createDisplayDensityUtil_forExternalDisplay_flagDisabled() throws RemoteException {
-        // Configure resources
-        when(mResources.getFraction(R.fraction.external_display_density_max_scale, 1, 1))
-                .thenReturn(MAX_SCALE_EXTERNAL);
-        when(mResources.getFraction(R.fraction.external_display_density_min_scale, 1, 1))
-                .thenReturn(MIN_SCALE_EXTERNAL);
-        // Default display
-        var defaultDisplayInfo =
-                createDisplayInfoForDisplay(
-                        Display.DEFAULT_DISPLAY,
-                        Display.TYPE_INTERNAL,
-                        2000,
-                        2000,
-                        390,
-                        /* isSizeMissing= */ false);
-        var defaultDisplay =
-                new Display(
-                        mDisplayManagerGlobal,
-                        defaultDisplayInfo.displayId,
-                        defaultDisplayInfo,
-                        (DisplayAdjustments) null);
-        doReturn(defaultDisplay).when(mDisplayManager).getDisplay(defaultDisplayInfo.displayId);
-
-        // Create external display
-        var externalDisplayInfo =
-                createDisplayInfoForDisplay(
-                        /* displayId= */ 2,
-                        Display.TYPE_EXTERNAL,
-                        1920,
-                        1080,
-                        85,
-                        /* isSizeMissing= */ false);
-        var externalDisplay =
-                new Display(
-                        mDisplayManagerGlobal,
-                        externalDisplayInfo.displayId,
-                        externalDisplayInfo,
-                        (DisplayAdjustments) null);
-
-        doReturn(new Display[] {externalDisplay, defaultDisplay})
-                .when(mDisplayManager)
-                .getDisplays(any());
-        doReturn(externalDisplay).when(mDisplayManager).getDisplay(externalDisplayInfo.displayId);
-
-        mDisplayDensityUtils =
-                new DisplayDensityUtils(
-                        mContext,
-                        (info) -> info.displayId == externalDisplayInfo.displayId,
-                        (i) -> false);
-
-        assertThat(mDisplayDensityUtils.getValues())
-                .isEqualTo(new int[] {58, 68, 76, 85, 92, 102, 110, 118, 126});
-    }
-
-    @Test
-    @EnableFlags(FLAG_ADD_EXTRA_EXTERNAL_DISPLAY_DENSITY_STOPS)
-    public void createDisplayDensityUtil_forExternalDisplay_flagEnabled() throws RemoteException {
+    public void createDisplayDensityUtil_forExternalDisplay() throws RemoteException {
         // Configure resources
         when(mResources.getFraction(R.fraction.external_display_density_max_scale, 1, 1))
                 .thenReturn(MAX_SCALE_EXTERNAL); // 1.5f
@@ -253,8 +197,7 @@ public class DisplayDensityUtilsTest {
     }
 
     @Test
-    @EnableFlags(FLAG_ADD_EXTRA_EXTERNAL_DISPLAY_DENSITY_STOPS)
-    public void createDisplayDensityUtil_forExternalDisplay_flagEnabled_clips300Percent_lowRes()
+    public void createDisplayDensityUtil_forExternalDisplay_clips300Percent_lowRes()
             throws RemoteException {
         // Configure resources
         when(mResources.getFraction(R.fraction.external_display_density_max_scale, 1, 1))
@@ -357,7 +300,7 @@ public class DisplayDensityUtilsTest {
                         (i) -> false);
 
         assertThat(mDisplayDensityUtils.getValues())
-                .isEqualTo(new int[] {58, 68, 76, 85, 92, 102, 110, 118, 126});
+                .isEqualTo(new int[] {58, 68, 76, 85, 92, 102, 110, 118, 126, 170, 254});
     }
 
     @Test
@@ -469,6 +412,37 @@ public class DisplayDensityUtilsTest {
                         (i) -> true);
 
         assertThat(mDisplayDensityUtils.getValues()).isEqualTo(new int[] {58, 68, 76, 85});
+    }
+
+    @Test
+    public void setForcedDisplayDensity_internalDisplay_callsRatioApi() throws Exception {
+        var info = createDisplayInfoForDisplay(
+                        Display.DEFAULT_DISPLAY,
+                        Display.TYPE_INTERNAL,
+                        2560,
+                        1600,
+                        320,
+                        /* isSizeMissing= */ false);
+        var display = new Display(
+                mDisplayManagerGlobal, info.displayId, info, (DisplayAdjustments) null);
+        doReturn(new Display[] {display}).when(mDisplayManager).getDisplays(any());
+        doReturn(display).when(mDisplayManager).getDisplay(info.displayId);
+
+        mDisplayDensityUtils = new DisplayDensityUtils(mContext, (i) -> true, (i) -> false);
+
+        // Call the method with index 0 (value 272, default is 320, ratio is 272/320 = 0.85)
+        mDisplayDensityUtils.setForcedDisplayDensity(0);
+
+        // Verify that setForcedDisplayDensityRatio was called for the internal display
+        // with exact values (with timeout for async execution)
+        verify(mIWindowManager, timeout(1000)).setForcedDisplayDensityRatio(
+                eq(Display.DEFAULT_DISPLAY),
+                eq(0.85f),
+                eq(UserHandle.myUserId())
+        );
+        // Verify that the old setForcedDisplayDensityForUser was NOT called
+        verify(mIWindowManager, never())
+                .setForcedDisplayDensityForUser(anyInt(), anyInt(), anyInt());
     }
 
     private DisplayInfo createDisplayInfoForDisplay(

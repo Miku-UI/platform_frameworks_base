@@ -25,14 +25,14 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import android.util.Log
+import android.util.Slog
 import android.widget.Toast
 import androidx.annotation.StringRes
-import com.android.systemui.Flags
 import com.android.systemui.mediaprojection.MediaProjectionCaptureTarget
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.data.repository.StaticScreenCaptureDeviceStateRepository
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
+import com.android.systemui.screenrecord.RecordingServiceStrings
 import com.android.systemui.screenrecord.ScreenMediaRecorder
 import com.android.systemui.screenrecord.ScreenMediaRecorder.SavedRecording
 import com.android.systemui.screenrecord.ScreenRecordingAudioSource
@@ -128,24 +128,16 @@ open class ScreenRecordingService : ComponentService() {
             screenRecordingPreferenceRepository.setShouldShowSeconds(shouldShowSeconds)
         }
         try {
-            Log.d(tag, "Starting screen recording user=$userId $this")
+            Slog.d(tag, "Starting screen recording user=$userId $this")
             val notification = notificationInteractor.createRecordingNotification(audioSource)
-            if (Flags.screenRecordingServiceFix()) {
-                startForeground(notificationId, notification)
-                recorder.start()
-            } else {
-                recorder.start()
-                val notificationManager = getSystemService(NotificationManager::class.java)
-                notificationManager?.notify(null, notificationId, notification)
-            }
+            startForeground(notificationId, notification)
+            recorder.start()
         } catch (e: Exception) {
             screenRecordingPreferenceRepository.maybeRestoreSetting()
-            Log.e(tag, "Error starting screen recording", e)
+            Slog.e(tag, "Error starting screen recording", e)
             notificationInteractor.notifyErrorStarting(notificationId)
             showToast(R.string.screenrecord_start_error)
-            if (Flags.screenRecordingServiceFix()) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-            }
+            stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf()
         }
     }
@@ -153,7 +145,7 @@ open class ScreenRecordingService : ComponentService() {
     private suspend fun RecordingContext.saveRecording(uri: Uri) {
         try {
             callback?.onSavingRecording(uri, notificationId)
-            Log.d(tag, "Saving screen recording")
+            Slog.d(tag, "Saving screen recording")
             notificationInteractor.notifyProcessing(
                 notificationId = notificationId,
                 audioSource = audioSource,
@@ -169,13 +161,11 @@ open class ScreenRecordingService : ComponentService() {
         } catch (e: Exception) {
             launchCallbackAction { onRecordingSaveError(uri, notificationId) }
             notificationInteractor.notifyErrorSaving(notificationId)
-            Log.e(tag, "Error saving screen recording", e)
+            Slog.e(tag, "Error saving screen recording", e)
             showToast(R.string.screenrecord_save_error)
         } finally {
             recorder.release()
-            if (Flags.screenRecordingServiceFix()) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-            }
+            stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf()
         }
     }
@@ -183,8 +173,8 @@ open class ScreenRecordingService : ComponentService() {
     private fun RecordingContext.stopRecording(@StopReason reason: Int) {
         var recordingUri: Uri? = null
         try {
-            recordingUri = recorder.createRecordingUri()
-            Log.d(tag, "Stopping screen recording reason=$reason")
+            recordingUri = recorder.getRecordingUri()
+            Slog.d(tag, "Stopping screen recording reason=$reason")
             recordingContext = null
             screenRecordingPreferenceRepository.maybeRestoreSetting()
             recorder.end(reason)
@@ -192,12 +182,10 @@ open class ScreenRecordingService : ComponentService() {
         } catch (e: Exception) {
             launchCallbackAction { onRecordingSaveError(recordingUri, notificationId) }
             notificationInteractor.notifyErrorSaving(notificationId)
-            Log.e(tag, "Error stopping screen recording", e)
+            Slog.e(tag, "Error stopping screen recording", e)
             showToast(R.string.screenrecord_save_error)
             recorder.release()
-            if (Flags.screenRecordingServiceFix()) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-            }
+            stopForeground(STOP_FOREGROUND_DETACH)
             stopSelf() // only stop if there is an error. Otherwise, leave it to saveRecording
         }
     }
@@ -227,11 +215,13 @@ open class ScreenRecordingService : ComponentService() {
 
         override fun startRecording(parameters: ScreenRecordingParameters) {
             val actualNotificationId =
-                if (parameters.notificationId != 0) {
-                    parameters.notificationId
-                } else {
-                    UUID.randomUUID().mostSignificantBits.toInt()
-                }
+                parameters.notificationId ?: UUID.randomUUID().mostSignificantBits.toInt()
+
+            val stringsToUse: RecordingServiceStrings =
+                parameters.recordingStrings ?: RecordingServiceStrings()
+
+            notificationInteractor.updateStrings(stringsToUse)
+
             val context =
                 RecordingContext(
                     notificationId = actualNotificationId,
@@ -240,6 +230,7 @@ open class ScreenRecordingService : ComponentService() {
                     displayId = parameters.displayId,
                     shouldShowTaps = parameters.shouldShowTaps,
                     shouldShowSeconds = parameters.shouldShowSeconds,
+                    outputUri = parameters.outputUri,
                     recorder =
                         ScreenMediaRecorder(
                             this@ScreenRecordingService,
@@ -248,6 +239,7 @@ open class ScreenRecordingService : ComponentService() {
                             parameters.audioSource,
                             parameters.captureTarget,
                             parameters.displayId,
+                            parameters.outputUri,
                             screenMediaRecorderListener,
                         ),
                 )
@@ -264,6 +256,7 @@ open class ScreenRecordingService : ComponentService() {
         val shouldShowTaps: Boolean,
         val shouldShowSeconds: Boolean,
         val notificationId: Int,
+        val outputUri: Uri? = null,
     )
 
     companion object {

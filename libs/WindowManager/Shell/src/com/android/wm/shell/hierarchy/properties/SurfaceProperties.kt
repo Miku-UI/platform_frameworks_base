@@ -24,7 +24,7 @@ import android.window.WindowContainerToken
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.protolog.ShellProtoLogGroup
 
-private val EMPTY_RECT = Rect(0, 0, -1, -1)
+private val ZERO_RECT = Rect(0, 0, 0, 0)
 
 /**
  * Persisted properties for a container's surface.
@@ -49,12 +49,12 @@ class SurfaceProperties(
         private set
 
     // Matrix relative to the parent surface, this is only used for updating the surface control
-    private var tmpMatrix = Matrix(Matrix.IDENTITY_MATRIX)
-    private var tmpMatrixValues = FloatArray(9)
+    private val tmpMatrix = Matrix(Matrix.IDENTITY_MATRIX)
+    private val tmpMatrixValues = FloatArray(9)
 
     var alpha = 1f
         private set
-    var crop = Rect(EMPTY_RECT)
+    var crop = Rect(ZERO_RECT)
     var cornerRadius = floatArrayOf(0f, 0f, 0f, 0f)
         private set
 
@@ -130,9 +130,13 @@ class SurfaceProperties(
     }
 
     /** @see SurfaceControl.Transaction.setCrop */
-    fun setCrop(tx: SurfaceControl.Transaction, crop: Rect = EMPTY_RECT): SurfaceProperties {
+    fun setCrop(tx: SurfaceControl.Transaction, crop: Rect? = null): SurfaceProperties {
         tx.setCrop(container.leash, crop)
-        this.crop.set(crop)
+        if (crop != null && !crop.isEmpty) {
+            this.crop.set(crop)
+        } else {
+            this.crop.set(ZERO_RECT)
+        }
         return this
     }
 
@@ -217,19 +221,32 @@ class SurfaceProperties(
     }
 
     /**
+     * Sets the assignable surface properties to the values in the other given properties.
+     * This is a deep copy -- changes in the other container should not affect this property's
+     * values.
+     */
+    fun copyFrom(other: SurfaceProperties) {
+        if (this == other) {
+            throw IllegalStateException(
+                "You've probably accidentally passed in the same instance into the copy method.")
+        }
+        alpha = other.alpha
+        crop.set(other.crop)
+        cornerRadius = other.cornerRadius.copyOf()
+        relativeToContainer = other.relativeToContainer
+        layer = other.layer
+        backgroundBlurRadius = other.backgroundBlurRadius
+        backgroundBlurScale = other.backgroundBlurScale
+        visibleRequested = other.visibleRequested
+    }
+
+    /**
      * Returns a copy of the surface container properties.
      */
     fun copy(): SurfaceProperties {
-        val props = SurfaceProperties(container)
-        props.alpha = alpha
-        props.crop.set(crop)
-        props.cornerRadius = cornerRadius.copyOf()
-        props.relativeToContainer = relativeToContainer
-        props.layer = layer
-        props.backgroundBlurRadius = backgroundBlurRadius
-        props.backgroundBlurScale = backgroundBlurScale
-        props.visibleRequested = visibleRequested
-        return props
+        return SurfaceProperties(container).apply {
+            copyFrom(this@SurfaceProperties)
+        }
     }
 
     override fun toString(): String {

@@ -18,6 +18,7 @@ package android.os;
 
 import static android.os.Process.ZYGOTE_POLICY_FLAG_EMPTY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.ApplicationInfo;
@@ -39,9 +40,8 @@ import java.util.Map;
  * be used to spawn isolated services from such an application zygote.
  *
  * Note that we'll have only one instance of this per application / uid combination.
- *
- * @hide
  */
+@Hide
 public class AppZygote {
     private static final String LOG_TAG = "AppZygote";
 
@@ -169,27 +169,38 @@ public class AppZygote {
             allowlistedDataInfoList,
             long startSeq,
             @Nullable String[] zygoteArgs) {
-        try {
-            return getProcess().getZygoteProcess().start(processClass,
-                    niceName, uid, uid, gids, runtimeFlags, mountExternal,
-                    targetSdkVersion, seInfo, abi, instructionSet,
-                    appDataDir, null, packageName,
-                    /*zygotePolicyFlags=*/ ZYGOTE_POLICY_FLAG_EMPTY, isTopApp,
-                    disabledCompatChanges, enabledCompatChanges, useDeliQueue, pkgDataInfoMap,
-                    allowlistedDataInfoList,
-                    false, false, false, startSeq,
-                    zygoteArgs);
-        } catch (RuntimeException e) {
-            final boolean zygote_dead = getProcess().isDead();
-            if (!zygote_dead) {
-                throw e; // Zygote process is alive. Do nothing.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) {
+                Log.w(LOG_TAG, "retry starting process " + niceName);
+                stopZygote();
+            }
+            final ChildZygoteProcess zygote = getProcess();
+            if (zygote == null) {
+                break;
+            }
+            try {
+                final Process.ProcessStartResult result = zygote.getZygoteProcess().start(
+                        processClass, niceName, uid, uid, uid, gids, runtimeFlags, mountExternal,
+                        targetSdkVersion, seInfo, abi, instructionSet,
+                        appDataDir, null, packageName,
+                        /*zygotePolicyFlags=*/ ZYGOTE_POLICY_FLAG_EMPTY, isTopApp,
+                        disabledCompatChanges, enabledCompatChanges, useDeliQueue, pkgDataInfoMap,
+                        allowlistedDataInfoList,
+                        false, false, false, startSeq,
+                        zygoteArgs);
+                result.isChildZygote = true;
+                return result;
+            } catch (RuntimeException e) {
+                if (!zygote.isDead()) {
+                    throw e; // Zygote process is alive. Do nothing.
+                }
             }
         }
-        // Retry here if the previous start fails.
-        Log.w(LOG_TAG, "retry starting process " + niceName);
-        stopZygote();
-        return getProcess().getZygoteProcess().start(processClass,
-                niceName, uid, uid, gids, runtimeFlags, mountExternal,
+        Log.wtf(LOG_TAG, "App zygote is not initialized, falling back to regular zygote");
+        final IZygoteProcess fallbackZygote =
+                mIsNativeService ? Process.NATIVE_ZYGOTE_PROCESS : Process.ZYGOTE_PROCESS;
+        return fallbackZygote.start(
+                processClass, niceName, uid, uid, uid, gids, runtimeFlags, mountExternal,
                 targetSdkVersion, seInfo, abi, instructionSet,
                 appDataDir, null, packageName,
                 /*zygotePolicyFlags=*/ ZYGOTE_POLICY_FLAG_EMPTY, isTopApp,
@@ -237,7 +248,9 @@ public class AppZygote {
                     VMRuntime.getInstructionSet(abi), // instructionSet
                     mZygoteUidGidMin,
                     mZygoteUidGidMax,
-                    mAppInfo);
+                    mAppInfo,
+                    mAppInfo.zygotePreloadNativeLib,
+                    mAppInfo.zygotePreloadNativeFunc);
 
             if (mIsNativeService) {
                 ZygoteProcess.waitForConnectionToNativeZygote(

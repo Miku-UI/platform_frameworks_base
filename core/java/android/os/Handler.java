@@ -17,6 +17,7 @@
 package android.os;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -127,10 +128,9 @@ public class Handler {
 
     /**
      * Extracted to allow Ravenwood to call this method directly.
-     *
-     * @hide
      */
-    public void dispatchMessageImpl(@NonNull Message msg) {
+    @Hide
+    public final void dispatchMessageImpl(@NonNull Message msg) {
         if (msg.callback != null) {
             handleCallback(msg);
         } else {
@@ -222,9 +222,8 @@ public class Handler {
      *
      * @param async If true, the handler calls {@link Message#setAsynchronous(boolean)} for
      * each {@link Message} that is sent to it or {@link Runnable} that is posted to it.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public Handler(boolean async) {
         this(null, async);
@@ -244,9 +243,8 @@ public class Handler {
      * @param callback The callback interface in which to handle messages, or null.
      * @param async If true, the handler calls {@link Message#setAsynchronous(boolean)} for
      * each {@link Message} that is sent to it or {@link Runnable} that is posted to it.
-     *
-     * @hide
      */
+    @Hide
     public Handler(@Nullable Callback callback, boolean async) {
         if (FIND_POTENTIAL_LEAKS) {
             final Class<? extends Handler> klass = getClass();
@@ -285,15 +283,14 @@ public class Handler {
      * @param callback The callback interface in which to handle messages, or null.
      * @param async If true, the handler calls {@link Message#setAsynchronous(boolean)} for
      * each {@link Message} that is sent to it or {@link Runnable} that is posted to it.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public Handler(@NonNull Looper looper, @Nullable Callback callback, boolean async) {
         this(looper, callback, async, /* shared= */ false);
     }
 
-    /** @hide */
+    @Hide
     public Handler(@NonNull Looper looper, @Nullable Callback callback, boolean async,
             boolean shared) {
         mLooper = looper;
@@ -352,12 +349,12 @@ public class Handler {
         mIsShared = false;
     }
 
-    /** @hide */
+    @Hide
     static Handler createSentinelHandler() {
         return new Handler(null, null, null);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @NonNull
     public static Handler getMain() {
@@ -367,27 +364,25 @@ public class Handler {
         return MAIN_THREAD_HANDLER;
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static Handler mainIfNull(@Nullable Handler handler) {
         return handler == null ? getMain() : handler;
     }
 
-    /** @hide */
+    @Hide
     @NonNull
-    public String getTraceName(@NonNull Message message) {
+    final String getTraceName(@NonNull Message message) {
         if (message.callback instanceof TraceNameSupplier) {
             return ((TraceNameSupplier) message.callback).getTraceName();
         }
-
-        final StringBuilder sb = new StringBuilder();
-        sb.append(getClass().getName()).append(": ");
+        String className = getClass().getName();
         if (message.callback != null) {
-            sb.append(message.callback.getClass().getName());
+            String callbackClassName = message.callback.getClass().getName();
+            return className + ": " + callbackClassName;
         } else {
-            sb.append("#").append(message.what);
+            return className + ": #" + message.what;
         }
-        return sb.toString();
     }
 
     /**
@@ -560,7 +555,7 @@ public class Handler {
         return sendMessageDelayed(getPostMessage(r), delayMillis);
     }
 
-    /** @hide */
+    @Hide
     public final boolean postDelayed(Runnable r, int what, long delayMillis) {
         return sendMessageDelayed(getPostMessage(r).setWhat(what), delayMillis);
     }
@@ -645,11 +640,10 @@ public class Handler {
      * @return Returns true if the Runnable was successfully executed.
      *         Returns false on failure, usually because the
      *         looper processing the message queue is exiting.
-     *
-     * @hide This method is prone to abuse and should probably not be in the API.
      * If we ever do make it part of the API, we might want to rename it to something
      * less funny like runUnsafe().
      */
+    @Hide
     public final boolean runWithScissors(@NonNull Runnable r, long timeout) {
         if (r == null) {
             throw new IllegalArgumentException("runnable must not be null");
@@ -828,8 +822,8 @@ public class Handler {
      * @return Returns true if the message was successfully ran or placed in to the
      *         message queue.  Returns false on failure, usually because the
      *         looper processing the message queue is exiting.
-     * @hide
      */
+    @Hide
     public final boolean executeOrSendMessage(@NonNull Message msg) {
         if (mLooper == Looper.myLooper()) {
             dispatchMessage(msg);
@@ -910,8 +904,6 @@ public class Handler {
      * <p>Similar to {@link #removeMessages(int, Object)} but uses object equality
      * ({@link Object#equals(Object)}) instead of reference equality (==) in
      * determining whether object is the message's obj'.
-     *
-     *@hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @TestApi
@@ -944,8 +936,6 @@ public class Handler {
      * <p>Similar to {@link #removeCallbacksAndMessages(Object)} but uses object
      * equality ({@link Object#equals(Object)}) instead of reference equality (==) in
      * determining whether object is the message's obj'.
-     *
-     *@hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @TestApi
@@ -973,8 +963,6 @@ public class Handler {
      * avoided. Instead consider another mechanism outside of the queue to track if messages were
      * enqueued and dispatched. For instance, maintain a counter, incrementing it when enqueuing a
      * message and decrementing it when handling a message.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @TestApi
@@ -1004,9 +992,8 @@ public class Handler {
      * avoided. Instead consider another mechanism outside of the queue to track if messages were
      * enqueued and dispatched. For instance, maintain a counter, incrementing it when enqueuing a
      * message and decrementing it when handling a message.
-     *
-     *@hide
      */
+    @Hide
     public final boolean hasEqualMessages(int what, @Nullable Object object) {
         return mQueue.hasEqualMessages(this, what, object);
     }
@@ -1040,9 +1027,7 @@ public class Handler {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final void dumpMine(@NonNull Printer pw, @NonNull String prefix) {
         pw.println(prefix + this + " @ " + SystemClock.uptimeMillis());
         if (mLooper == null) {

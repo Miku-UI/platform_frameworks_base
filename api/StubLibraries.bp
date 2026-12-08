@@ -94,33 +94,12 @@ non_updatable_exportable_droidstubs {
     api_surface: "public",
 }
 
-priv_apps = [
-    "--show-annotation android.annotation.SystemApi\\(" +
-        "client=android.annotation.SystemApi.Client.PRIVILEGED_APPS" +
-        "\\)",
-]
-
-priv_apps_in_stubs = [
-    "--show-for-stub-purposes-annotation android.annotation.SystemApi\\(" +
-        "client=android.annotation.SystemApi.Client.PRIVILEGED_APPS" +
-        "\\)",
-]
-
-test = ["--show-annotation android.annotation.TestApi"]
-
-module_libs = [
-    "--show-annotation android.annotation.SystemApi\\(" +
-        "client=android.annotation.SystemApi.Client.MODULE_LIBRARIES" +
-        "\\)",
-]
-
 non_updatable_exportable_droidstubs {
     name: "system-api-stubs-docs-non-updatable",
     defaults: [
         "android-non-updatable-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: priv_apps,
     // Use full Android API not just the non-updatable API as the latter is incomplete
     // and can result in incorrect behavior.
     previous_api: ":android.api.combined.system.latest",
@@ -183,7 +162,6 @@ non_updatable_exportable_droidstubs {
         "android-non-updatable-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: test + priv_apps_in_stubs,
     // Use full Android API not just the non-updatable API as the latter is incomplete
     // and can result in incorrect behavior.
     previous_api: ":android.api.combined.test.latest",
@@ -248,7 +226,6 @@ non_updatable_exportable_droidstubs {
         "android-non-updatable-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: priv_apps_in_stubs + module_libs,
     // Use full Android API not just the non-updatable API as the latter is incomplete
     // and can result in incorrect behavior.
     previous_api: ":android.api.combined.module-lib.latest",
@@ -313,8 +290,11 @@ non_updatable_exportable_droidstubs {
 java_defaults {
     name: "android.jar_defaults",
     sdk_version: "none",
-    system_modules: "none",
-    java_version: "1.8",
+    system_modules: "core-public-stubs-system-modules",
+    java_version: select(release_flag("RELEASE_SDK_JAVA_VERSION"), {
+        any @ version: version,
+        default: "1.8",
+    }),
     compile_dex: true,
     visibility: ["//visibility:public"],
     is_stubs_module: true,
@@ -323,8 +303,11 @@ java_defaults {
 java_defaults {
     name: "android-non-updatable_defaults",
     sdk_version: "none",
-    system_modules: "none",
-    java_version: "1.8",
+    system_modules: "core-public-stubs-system-modules",
+    java_version: select(release_flag("RELEASE_SDK_JAVA_VERSION"), {
+        any @ version: version,
+        default: "1.8",
+    }),
     compile_dex: true,
     is_stubs_module: true,
 }
@@ -586,11 +569,11 @@ java_library {
 
 java_defaults {
     name: "android-non-updatable_from_text_defaults",
-    defaults: ["android-non-updatable-stubs-libs-defaults"],
+    defaults: [
+        "android-non-updatable_defaults",
+        "android-non-updatable-stubs-libs-defaults",
+    ],
     static_libs: ["framework-res-package-jar"],
-    libs: ["stub-annotations"],
-    sdk_version: "none",
-    system_modules: "none",
     previous_api: ":android.api.public.latest",
 }
 
@@ -725,6 +708,16 @@ java_library {
 }
 
 java_library {
+    name: "android_stubs_current.from-source",
+    static_libs: [
+        "all-modules-public-stubs.from-source",
+        "android-non-updatable.stubs.from-source",
+        "private-stub-annotations-jar",
+    ],
+    defaults: ["android.jar_defaults"],
+}
+
+java_library {
     name: "android_stubs_current_exportable",
     static_libs: [
         "all-modules-public-stubs-exportable",
@@ -739,6 +732,19 @@ java_library {
     static_libs: [
         "all-modules-system-stubs",
         "android-non-updatable.stubs.system",
+        "private-stub-annotations-jar",
+    ],
+    defaults: [
+        "android.jar_defaults",
+    ],
+    visibility: ["//frameworks/base/services"],
+}
+
+java_library {
+    name: "android_system_stubs_current.from-source",
+    static_libs: [
+        "all-modules-system-stubs.from-source",
+        "android-non-updatable.stubs.system.from-source",
         "private-stub-annotations-jar",
     ],
     defaults: [
@@ -789,6 +795,23 @@ java_library {
 }
 
 java_library {
+    name: "android_test_stubs_current.from-source",
+    static_libs: [
+        // Updatable modules do not have test APIs, but we want to include their SystemApis, like we
+        // include the SystemApi of framework-non-updatable-sources.
+        "all-updatable-modules-system-stubs.from-source",
+        // Non-updatable modules on the other hand can have test APIs, so include their test-stubs.
+        "all-non-updatable-modules-test-stubs.from-source",
+        "android-non-updatable.stubs.test.from-source",
+        "private-stub-annotations-jar",
+    ],
+    defaults: [
+        "android.jar_defaults",
+    ],
+    visibility: ["//frameworks/base/services"],
+}
+
+java_library {
     name: "android_test_stubs_current_exportable",
     static_libs: [
         // Updatable modules do not have test APIs, but we want to include their SystemApis, like we
@@ -822,6 +845,18 @@ java_library {
 }
 
 java_library {
+    name: "android_test_frameworks_core_stubs_current.from-source",
+    static_libs: [
+        "all-updatable-modules-system-stubs.from-source",
+        "android-non-updatable.stubs.test.from-source",
+    ],
+    defaults: [
+        "android.jar_defaults",
+    ],
+    visibility: ["//frameworks/base/services"],
+}
+
+java_library {
     name: "android_module_lib_stubs_current",
     defaults: [
         "android.jar_defaults",
@@ -830,6 +865,19 @@ java_library {
         "android-non-updatable.stubs.module_lib",
         "art.module.public.api.stubs.module_lib",
         "i18n.module.public.api.stubs",
+    ],
+    visibility: ["//frameworks/base/services"],
+}
+
+java_library {
+    name: "android_module_lib_stubs_current.from-source",
+    defaults: [
+        "android.jar_defaults",
+    ],
+    static_libs: [
+        "android-non-updatable.stubs.module_lib.from-source",
+        "art.module.public.api.stubs.module_lib.from-source",
+        "i18n.module.public.api.stubs.from-source",
     ],
     visibility: ["//frameworks/base/services"],
 }
@@ -859,6 +907,19 @@ java_library {
     static_libs: [
         "android-non-updatable.stubs.system_server",
         "android_module_lib_stubs_current",
+    ],
+    visibility: ["//frameworks/base/services"],
+}
+
+java_library {
+    name: "android_system_server_stubs_current.from-source",
+    defaults: [
+        "android.jar_defaults",
+    ],
+    installable: false,
+    static_libs: [
+        "android-non-updatable.stubs.system_server.from-source",
+        "android_module_lib_stubs_current.from-source",
     ],
     visibility: ["//frameworks/base/services"],
 }
@@ -954,12 +1015,21 @@ java_genrule {
 
 java_library {
     name: "android_stubs_current_with_test_libs",
-    static_libs: [
-        "android_stubs_current_exportable",
-        "android.test.base.stubs",
-        "android.test.mock.stubs",
-        "android.test.runner.stubs",
-    ],
+    // Use the exportable APIs if the sdk/use_exportable_apis Soong config variable is true.
+    static_libs: select(soong_config_variable("sdk", "use_exportable_apis"), {
+        true: [
+            "android_stubs_current_exportable",
+            "android.test.base.stubs.exportable",
+            "android.test.mock.stubs.exportable",
+            "android.test.runner.stubs.exportable",
+        ],
+        default: [
+            "android_stubs_current",
+            "android.test.base.stubs",
+            "android.test.mock.stubs",
+            "android.test.runner.stubs",
+        ],
+    }),
     defaults: ["android.jar_defaults"],
     visibility: [
         "//visibility:override",
@@ -969,12 +1039,21 @@ java_library {
 
 java_library {
     name: "android_system_stubs_current_with_test_libs",
-    static_libs: [
-        "android_system_stubs_current_exportable",
-        "android.test.base.stubs.system",
-        "android.test.mock.stubs.system",
-        "android.test.runner.stubs.system",
-    ],
+    // Use the exportable APIs if the sdk/use_exportable_apis Soong config variable is true.
+    static_libs: select(soong_config_variable("sdk", "use_exportable_apis"), {
+        true: [
+            "android_system_stubs_current_exportable",
+            "android.test.base.stubs.exportable.system",
+            "android.test.mock.stubs.exportable.system",
+            "android.test.runner.stubs.exportable.system",
+        ],
+        default: [
+            "android_system_stubs_current",
+            "android.test.base.stubs.system",
+            "android.test.mock.stubs.system",
+            "android.test.runner.stubs.system",
+        ],
+    }),
     defaults: ["android.jar_defaults"],
     visibility: [
         "//visibility:override",
@@ -984,12 +1063,25 @@ java_library {
 
 java_library {
     name: "android_module_stubs_current_with_test_libs",
-    static_libs: [
-        "android_module_lib_stubs_current_exportable",
-        "android.test.base.stubs",
-        "android.test.mock.stubs",
-        "android.test.runner.stubs",
-    ],
+    // Use the exportable APIs if the sdk/use_exportable_apis Soong config variable is true.
+    static_libs: select(soong_config_variable("sdk", "use_exportable_apis"), {
+        true: [
+            "android_module_lib_stubs_current_exportable",
+            // This uses system as the test libs do not provide a module-lib API
+            // and module-lib extends system.
+            "android.test.base.stubs.exportable.system",
+            "android.test.mock.stubs.exportable.system",
+            "android.test.runner.stubs.exportable.system",
+        ],
+        default: [
+            "android_module_lib_stubs_current",
+            // This uses system as the test libs do not provide a module-lib API
+            // and module-lib extends system.
+            "android.test.base.stubs.system",
+            "android.test.mock.stubs.system",
+            "android.test.runner.stubs.system",
+        ],
+    }),
     defaults: ["android.jar_defaults"],
     visibility: [
         "//visibility:override",
@@ -999,12 +1091,21 @@ java_library {
 
 java_library {
     name: "android_system_server_stubs_current_with_test_libs",
-    static_libs: [
-        "android_system_server_stubs_current_exportable",
-        "android.test.base.stubs.system",
-        "android.test.mock.stubs.system",
-        "android.test.runner.stubs.system",
-    ],
+    // Use the exportable APIs if the sdk/use_exportable_apis Soong config variable is true.
+    static_libs: select(soong_config_variable("sdk", "use_exportable_apis"), {
+        true: [
+            "android_system_server_stubs_current_exportable",
+            "android.test.base.stubs.exportable.system",
+            "android.test.mock.stubs.exportable.system",
+            "android.test.runner.stubs.exportable.system",
+        ],
+        default: [
+            "android_system_server_stubs_current",
+            "android.test.base.stubs.system",
+            "android.test.mock.stubs.system",
+            "android.test.runner.stubs.system",
+        ],
+    }),
     defaults: ["android.jar_defaults"],
     visibility: [
         "//visibility:override",
@@ -1247,7 +1348,7 @@ droidstubs {
     merge_annotations_dirs: [
         "metalava-manual",
     ],
-    flags: priv_apps,
+    api_surface: "system",
 
     // Use the compatibility check properties to supply the previously released API to which
     // flagged APIs can be reverted but disable the compatibility check as it is not required.

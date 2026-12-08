@@ -1,12 +1,12 @@
 package com.android.internal.protolog;
 
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.GROUPS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE_ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.GROUPS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE_ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -27,7 +27,7 @@ public class ProtoLogViewerConfigReader {
     @NonNull
     private final Map<String, Set<Long>> mGroupHashes = new TreeMap<>();
     @NonNull
-    private final LongSparseArray<String> mLogMessageMap = new LongSparseArray<>();
+    private volatile LongSparseArray<String> mLogMessageMap = new LongSparseArray<>();
 
     public ProtoLogViewerConfigReader(
             @NonNull ViewerConfigInputStreamProvider viewerConfigInputStreamProvider) {
@@ -73,6 +73,8 @@ public class ProtoLogViewerConfigReader {
      * Loads the viewer config into memory. No-op if already loaded in memory.
      */
     public synchronized void loadViewerConfig(@NonNull String[] groups, @NonNull ILogger logger) {
+        LongSparseArray<String> newLogMessageMap = mLogMessageMap.clone();
+        boolean modified = false;
         for (String group : groups) {
             if (mGroupHashes.containsKey(group)) {
                 continue;
@@ -82,14 +84,17 @@ public class ProtoLogViewerConfigReader {
                 Map<Long, String> mappings = loadViewerConfigMappingForGroup(group);
                 mGroupHashes.put(group, mappings.keySet());
                 for (Long key : mappings.keySet()) {
-                    mLogMessageMap.put(key, mappings.get(key));
+                    newLogMessageMap.put(key, mappings.get(key));
                 }
-
-                logger.log("Loaded " + mLogMessageMap.size() + " log definitions");
+                modified = true;
+                logger.log("Loaded " + mappings.size() + " log definitions for group " + group);
             } catch (IOException e) {
                 logger.log("Unable to load log definitions: "
                         + "IOException while processing viewer config" + e);
             }
+        }
+        if (modified) {
+            mLogMessageMap = newLogMessageMap;
         }
     }
 
@@ -101,6 +106,8 @@ public class ProtoLogViewerConfigReader {
      * Unload the viewer config from memory.
      */
     public synchronized void unloadViewerConfig(@NonNull String[] groups, @NonNull ILogger logger) {
+        LongSparseArray<String> newLogMessageMap = mLogMessageMap.clone();
+        boolean modified = false;
         for (String group : groups) {
             if (!mGroupHashes.containsKey(group)) {
                 continue;
@@ -109,9 +116,13 @@ public class ProtoLogViewerConfigReader {
             final Set<Long> hashes = mGroupHashes.get(group);
             for (Long hash : hashes) {
                 logger.log("Unloading viewer config hash " + hash);
-                mLogMessageMap.remove(hash);
+                newLogMessageMap.remove(hash);
             }
             mGroupHashes.remove(group);
+            modified = true;
+        }
+        if (modified) {
+            mLogMessageMap = newLogMessageMap;
         }
     }
 

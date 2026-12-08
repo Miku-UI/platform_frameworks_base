@@ -16,12 +16,14 @@
 
 package android.os;
 
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.MESSAGE_QUEUE;
 import static android.os.Message.*;
 
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.MESSAGE_QUEUE;
+
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -75,9 +77,8 @@ public final class MessageQueue {
 
     /**
      * Enables concurrent message queue implementation in all applications.
-     *
-     * @hide
      */
+    @Hide
     // Make sure MessageQueue_ravenwood's check matches this definition.
     // LINT.IfChange
     @ChangeId
@@ -181,23 +182,21 @@ public final class MessageQueue {
         return sUseConcurrent;
     }
 
-    /** @hide */
+    @Hide
     public static void setUseDeliQueue(boolean enable) {
         // No-op for ConcurrentMessageQueue.
     }
 
     /**
      * @return human-readable string that identifies the implementation.
-     * @hide
      */
+    @Hide
     public static String getImplName() {
         return "combined:" + getUseConcurrent();
     }
 
-    @RavenwoodRedirect(bug = 454028089, reason = "change IDs are not initialized when we call it")
     private static boolean computeUseConcurrent() {
-        if (CompatChanges.isChangeEnabled(USE_NEW_MESSAGEQUEUE)
-                || Flags.useConcurrentMessageQueueInApps()) {
+        if (CompatChanges.isChangeEnabled(USE_NEW_MESSAGEQUEUE)) {
             return true;
         }
 
@@ -224,9 +223,7 @@ public final class MessageQueue {
      * that there are already pending messages.
      */
     static void setSkipEpollWaitForZeroTimeout(long ptr) {
-        if (Flags.nativeLooperSkipEpollWaitForZeroTimeout()) {
-            nativeSetSkipEpollWaitForZeroTimeout(ptr);
-        }
+        nativeSetSkipEpollWaitForZeroTimeout(ptr);
     }
 
     @Override
@@ -240,14 +237,14 @@ public final class MessageQueue {
 
     private void decAndTraceMessageCount() {
         mMessageCount.decrementAndGet();
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             traceMessageCount();
         }
     }
 
     private void incAndTraceMessageCount(Message msg, long when) {
         mMessageCount.incrementAndGet();
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             msg.sendingThreadName = Thread.currentThread().getName();
             final long eventId = msg.eventId =
                     com.android.internal.dev.perfetto.sdk.PerfettoTrace.getFlowId();
@@ -269,10 +266,10 @@ public final class MessageQueue {
     }
 
     private void traceMessageCount() {
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             com.android.internal.dev.perfetto.sdk.PerfettoTrace
                     .counter(PerfettoCategories.MQ_CATEGORY, mMessageCount.get())
-                    .usingThreadCounterTrack(mTid, mThreadName)
+                    .usingThreadCounterTrackWithDynamicName(mTid, mThreadName)
                     .emit();
         }
     }
@@ -430,8 +427,8 @@ public final class MessageQueue {
      * <p>This method is safe to call from any thread.
      *
      * @return True if the looper is currently polling for events.
-     * @hide
      */
+    @Hide
     public boolean isPolling() {
         if (sUseConcurrent) {
             return isPollingConcurrent();
@@ -1089,8 +1086,8 @@ public final class MessageQueue {
      * Returns the last message in the queue in execution order.
      *
      * Caller must ensure that this doesn't race 'next' from the Looper thread.
-     * @hide
      */
+    @Hide
     public @Nullable Message peekLastMessageForTest() {
         ActivityThread.throwIfNotInstrumenting();
         if (sUseConcurrent) {
@@ -1139,9 +1136,8 @@ public final class MessageQueue {
 
     /**
      * Resets this queue's state and allows it to continue being used.
-     *
-     * @hide
      */
+    @Hide
     public void resetForTest() {
         ActivityThread.throwIfNotInstrumenting();
         onResetForTestCalled();
@@ -1282,8 +1278,6 @@ public final class MessageQueue {
      *
      * @return A token that uniquely identifies the barrier.  This token must be
      * passed to {@link #removeSyncBarrier} to release the barrier.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -1423,8 +1417,6 @@ public final class MessageQueue {
      * {@link #postSyncBarrier}.
      *
      * @throws IllegalStateException if the barrier was not found.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -2360,7 +2352,7 @@ public final class MessageQueue {
          */
         public static final int EVENT_ERROR = 1 << 2;
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(flag = true, prefix = { "EVENT_" }, value = {
                 EVENT_INPUT,
@@ -3079,9 +3071,7 @@ public final class MessageQueue {
         return foundInStack || foundInQueue;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setLooperDoctor(LooperDoctor d) {
         // This version of MessageQueue does not use LooperDoctor
     }

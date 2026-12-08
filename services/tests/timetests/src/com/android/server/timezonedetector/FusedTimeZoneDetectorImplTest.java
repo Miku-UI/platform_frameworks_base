@@ -50,7 +50,6 @@ import android.app.timezonedetector.TelephonyTimeZoneSuggestion;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.os.HandlerThread;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.timezone.TimeZoneProviderStatus;
 import android.util.IndentingPrintWriter;
@@ -58,6 +57,7 @@ import android.util.IndentingPrintWriter;
 import com.android.server.SystemTimeZone.TimeZoneConfidence;
 import com.android.server.timezonedetector.ftzd.FusedSignals;
 
+import java.util.Objects;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.ClassRule;
@@ -77,10 +77,6 @@ import java.util.Set;
 import java.util.TimeZone;
 
 @RunWith(MockitoJUnitRunner.class)
-@EnableFlags({
-    android.timezone.flags.Flags.FLAG_ENABLE_TIME_ZONE_TRANSITION_TELEMETRY_LOGGING,
-    android.timezone.flags.Flags.FLAG_ENABLE_PERMANENT_TIME_ZONE_CORRECTNESS_TELEMETRY_LOGGING
-})
 public class FusedTimeZoneDetectorImplTest {
     @ClassRule public static final SetFlagsRule.ClassRule mClassRule = new SetFlagsRule.ClassRule();
     @Rule public final SetFlagsRule mSetFlagsRule = mClassRule.createSetFlagsRule();
@@ -130,6 +126,8 @@ public class FusedTimeZoneDetectorImplTest {
         mFakeServiceConfigAccessor = spy(new FakeServiceConfigAccessor());
         mFakeDeviceActivityMonitor = new FakeDeviceActivityMonitor();
         mFakeTimeZoneSetter = new FakeTimeZoneSetter();
+        mFakeServiceConfigAccessor.initializeCurrentUserConfiguration(
+                ConfigInternalForTests.CONFIG_AUTO_ENABLED_GEO_ENABLED);
 
         mFusedTimeZoneDetector =
                 new FusedTimeZoneDetectorImpl(
@@ -141,9 +139,6 @@ public class FusedTimeZoneDetectorImplTest {
                         /* airplaneModeResetDelay= */ Duration.ofSeconds(1));
         mFusedTimeZoneDetector.init();
         mFusedTimeZoneDetector.setTimeZoneSetter(mFakeTimeZoneSetter);
-
-        mFakeServiceConfigAccessor.initializeCurrentUserConfiguration(
-                ConfigInternalForTests.CONFIG_AUTO_ENABLED_GEO_ENABLED);
 
         mScript = new Script();
     }
@@ -310,14 +305,10 @@ public class FusedTimeZoneDetectorImplTest {
         mScript.verifyTimeZoneSuggested(locationZoneId);
 
         // 4. Then the same telephony from the start arrives, check that time zone doesn't change
-        //    and that the mcc is added to mUntrustedTelephonyTz.
+        //    and that the telephony time zone is marked as untrusted.
         mScript.simulateTelephonySuggestion(telephonySuggestion).verifyTimeZoneNotChanged();
-        assertTrue(mFusedTimeZoneDetector.mUntrustedTelephonyTz.containsKey(telephonyMcc));
         assertTrue(
-                mFusedTimeZoneDetector
-                        .mUntrustedTelephonyTz
-                        .get(telephonyMcc)
-                        .contains(telephonyZoneId));
+                mFusedTimeZoneDetector.isTelephonyTimeZoneUntrusted(telephonyMcc, telephonyZoneId));
 
         // 5. Then a different location arrives, check that the time zone changes.
         String newLocationZoneId = "Asia/Tokyo";
@@ -337,13 +328,15 @@ public class FusedTimeZoneDetectorImplTest {
                 createTelephonySuggestion(newTelephonyZoneId, TELEPHONY_SCORE_HIGH, "440", "jp");
         mScript.simulateTelephonySuggestion(newTelephonySuggestion).verifyTimeZoneNotChanged();
 
-        // 8. Then a different telephony arrives, check that the time zone changes because the
-        //    detector is in not in location-only mode.
+        // 8. Then a different telephony arrives, check that the time zone does not change
+        //    because location detection is active and backed by location origin, caching a
+        //    candidate.
         newTelephonyZoneId = "Australia/Sydney";
         newTelephonySuggestion =
                 createTelephonySuggestion(newTelephonyZoneId, TELEPHONY_SCORE_HIGH, "506", "au");
         mScript.simulateTelephonySuggestion(newTelephonySuggestion)
-                .verifyTimeZoneSuggested(newTelephonyZoneId);
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
     }
 
     @Test
@@ -464,6 +457,282 @@ public class FusedTimeZoneDetectorImplTest {
     }
 
     @Test
+    public void telephonyDisagreement_strongSignals_reconfirmedByLocation() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+        String disagreeingMcc = "234";
+
+        // 1. Establish initial time zone with high confidence location and telephony signals.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                initialZoneId, TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneNotChanged();
+
+        // 2. Disagreeing telephony suggestion arrives. Time zone does not change immediately,
+        // but a telephony disagreement candidate is recorded.
+        QualifiedTelephonyTimeZoneSuggestion disagreeingTelephony =
+                createTelephonySuggestion(
+                        disagreeingZoneId, TELEPHONY_SCORE_HIGH, disagreeingMcc, "gb");
+        mScript.simulateTelephonySuggestion(disagreeingTelephony)
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+
+        TimeZoneDisagreementCandidate candidate =
+                mFusedTimeZoneDetector.getTelephonyDisagreementCandidate();
+        assertNotNull(candidate);
+        assertTrue(candidate.getZoneIds().contains(disagreeingZoneId));
+
+        // 3. Location re-confirms the current time zone. This rejects the telephony candidate,
+        // marks the telephony network (MCC) as untrusted, and clears the candidate.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneNotChanged()
+                .verifyNoTelephonyDisagreementCandidatesPresent();
+
+        assertTrue(
+                mFusedTimeZoneDetector.isTelephonyTimeZoneUntrusted(
+                        disagreeingMcc, disagreeingZoneId));
+
+        // 4. Subsequent suggestion from the untrusted telephony network is ignored.
+        mScript.simulateTelephonySuggestion(disagreeingTelephony)
+                .verifyTimeZoneNotChanged()
+                .verifyNoTelephonyDisagreementCandidatesPresent();
+    }
+
+    @Test
+    public void telephonyDisagreement_strongSignals_matchedByLocation() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+        String disagreeingMcc = "234";
+
+        // 1. Establish initial time zone with high confidence location and telephony signals.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                initialZoneId, TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneNotChanged();
+
+        // 2. Disagreeing telephony suggestion arrives, stored in candidate.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, disagreeingMcc, "gb"))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+
+        // 3. Location update arrives matching the telephony disagreement candidate.
+        // Both origins are fused into the new time zone and the candidates are cleared.
+        mScript.simulateLocationEvent(createLocationEvent(disagreeingZoneId))
+                .verifyTimeZoneSuggested(disagreeingZoneId)
+                .verifyNoTelephonyDisagreementCandidatesPresent()
+                .verifyNoLocationDisagreementCandidatesPresent();
+
+        FusedSignals currentSignals = mFusedTimeZoneDetector.getCurrentFusedSignals();
+        assertEquals(disagreeingZoneId, currentSignals.getTimeZoneId());
+        assertTrue(
+                "No location origin found: " + currentSignals,
+                currentSignals.hasOrigin(ORIGIN_LOCATION, 0));
+        assertTrue(
+                "No telephony origin found: " + currentSignals,
+                currentSignals.hasOrigin(ORIGIN_TELEPHONY, 0));
+    }
+
+    @Test
+    public void telephonyDisagreement_onlyStrongLocation_disagreeingTelephonyCreatesCandidate() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+        String disagreeingMcc = "234";
+
+        // 1. Only location sets the initial time zone (no telephony origin).
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+
+        // 2. Disagreeing telephony arrives. Because location detection is active and backed
+        // by ORIGIN_LOCATION, telephony does not override immediately and is cached as candidate.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, disagreeingMcc, "gb"))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+
+        // 3. Location re-confirms the current time zone, untrusting the MCC and clearing candidate.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneNotChanged()
+                .verifyNoTelephonyDisagreementCandidatesPresent();
+
+        assertTrue(
+                mFusedTimeZoneDetector.isTelephonyTimeZoneUntrusted(
+                        disagreeingMcc, disagreeingZoneId));
+    }
+
+    @Test
+    public void telephonyDisagreement_strongTelephonyAndLowQualityLocation_telephonyOverrides() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+
+        // 1. Set initial time zone via location and telephony.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                initialZoneId, TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneNotChanged();
+
+        // 2. Location sends an uncertain update, degrading location quality to QUALITY_LOW.
+        mScript.simulateLocationEvent(createUncertainLocationEvent())
+                .verifyTimeZoneNotChanged();
+
+        // 3. Disagreeing telephony suggestion arrives. Because telephony is the only origin
+        // with average/high quality, telephony takes precedence and overrides immediately.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, "234", "gb"))
+                .verifyTimeZoneSuggested(disagreeingZoneId)
+                .verifyNoTelephonyDisagreementCandidatesPresent();
+    }
+
+    @Test
+    public void telephonyDisagreement_locationDetectionDisabledInSettings_telephonyOverrides() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+
+        // 1. Set initial time zone via location and telephony.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                initialZoneId, TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneNotChanged();
+
+        // 2. Disable location time zone detection in settings.
+        ConfigurationInternal geoDisabledConfig =
+                new ConfigurationInternal.Builder(
+                                ConfigInternalForTests.CONFIG_AUTO_ENABLED_GEO_ENABLED)
+                        .setGeoDetectionEnabledSetting(false)
+                        .build();
+        mFakeServiceConfigAccessor.simulateCurrentUserConfigurationInternalChange(
+                geoDisabledConfig);
+
+        // 3. Disagreeing telephony suggestion arrives. Because location detection is disabled,
+        // telephony takes precedence and overrides immediately.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, "234", "gb"))
+                .verifyTimeZoneSuggested(disagreeingZoneId)
+                .verifyNoTelephonyDisagreementCandidatesPresent();
+    }
+
+    @Test
+    public void telephonyDisagreement_repeatedTelephonySuggestion_incrementsOccurrenceCount() {
+        String initialZoneId = "America/New_York";
+        String disagreeingZoneId = "Europe/London";
+
+        // 1. Initial time zone via location.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+
+        // 2. First disagreeing telephony suggestion creates candidate with occurrence count = 1.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, "234", "gb"))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+        assertEquals(
+                1,
+                mFusedTimeZoneDetector.getTelephonyDisagreementCandidate().getOccurrenceCount());
+
+        // 3. Second disagreeing telephony suggestion for same zone increments occurrence count.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                disagreeingZoneId, TELEPHONY_SCORE_HIGH, "234", "gb"))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+        assertEquals(
+                2,
+                mFusedTimeZoneDetector.getTelephonyDisagreementCandidate().getOccurrenceCount());
+    }
+
+    @Test
+    public void telephonyDisagreement_differentLocationSuggestion_retainsCandidateAndOverrides() {
+        String initialZoneId = "America/New_York";
+        String telephonyDisagreeingZoneId = "Europe/London";
+        String locationDisagreeingZoneId = "Asia/Tokyo";
+        String telephonyMcc = "234";
+
+        // 1. Initial time zone via location and telephony.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                initialZoneId, TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneNotChanged();
+
+        // 2. Telephony disagrees -> telephony candidate recorded.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                telephonyDisagreeingZoneId, TELEPHONY_SCORE_HIGH, telephonyMcc, "gb"))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent();
+
+        // 3. Location suggests a different zone ("Asia/Tokyo") that does not match candidate.
+        // Telephony candidate is retained until location is confirmed / untrusting occurs.
+        mScript.simulateLocationEvent(createLocationEvent(locationDisagreeingZoneId))
+                .verifyTimeZoneNotChanged()
+                .verifyTelephonyDisagreementCandidatesPresent()
+                .verifyLocationDisagreementCandidatesPresent();
+
+        // 4. Second consistent location suggestion reaches override threshold and overrides.
+        // Location candidate is cleared, telephony candidate is retained for untrusting.
+        mScript.simulateLocationEvent(createLocationEvent(locationDisagreeingZoneId))
+                .verifyTimeZoneSuggested(locationDisagreeingZoneId)
+                .verifyTelephonyDisagreementCandidatesPresent()
+                .verifyNoLocationDisagreementCandidatesPresent();
+
+        // 5. Subsequent suggestion from the same telephony network ("Europe/London") arrives
+        // while in location-only mode. It is marked as untrusted.
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                telephonyDisagreeingZoneId, TELEPHONY_SCORE_HIGH, telephonyMcc, "gb"))
+                .verifyTimeZoneNotChanged();
+        assertTrue(
+                mFusedTimeZoneDetector.isTelephonyTimeZoneUntrusted(
+                        telephonyMcc, telephonyDisagreeingZoneId));
+    }
+
+    @Test
+    public void onTelephonyTimeZoneDetected_untrustedTelephonyAgreesWithCurrentZone_isAccepted() {
+        String initialZoneId = "America/New_York";
+        String telephonyMcc = "234";
+
+        // 1. Set initial time zone via location.
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneSuggested(initialZoneId);
+
+        // 2. Mark telephony network 234 as untrusted for a disagreeing zone.
+        QualifiedTelephonyTimeZoneSuggestion disagreeingTelephony =
+                createTelephonySuggestion(
+                        "Europe/London", TELEPHONY_SCORE_HIGH, telephonyMcc, "gb");
+        mScript.simulateTelephonySuggestion(disagreeingTelephony)
+                .verifyTimeZoneNotChanged();
+        mScript.simulateLocationEvent(createLocationEvent(initialZoneId))
+                .verifyTimeZoneNotChanged();
+        assertTrue(
+                mFusedTimeZoneDetector.isTelephonyTimeZoneUntrusted(telephonyMcc, "Europe/London"));
+
+        // 3. Telephony from the same MCC suggests the CURRENT time zone.
+        // It is accepted (not ignored) and strengthens the current time zone.
+        QualifiedTelephonyTimeZoneSuggestion agreeingTelephony =
+                createTelephonySuggestion(initialZoneId, TELEPHONY_SCORE_HIGH, telephonyMcc, "gb");
+        mScript.simulateTelephonySuggestion(agreeingTelephony)
+                .verifyTimeZoneNotChanged();
+
+        FusedSignals signals = mFusedTimeZoneDetector.getCurrentFusedSignals();
+        assertTrue(signals.hasOrigin(ORIGIN_TELEPHONY, 0));
+        assertTrue(signals.hasOrigin(ORIGIN_LOCATION, 0));
+    }
+
+    @Test
     public void airplaneMode_ignoresSuggestions() {
         mFakeDeviceActivityMonitor.simulateFlightStart();
 
@@ -482,6 +751,32 @@ public class FusedTimeZoneDetectorImplTest {
                         createTelephonySuggestion(
                                 "America/Chicago", TELEPHONY_SCORE_HIGH, "310", "us"))
                 .verifyTimeZoneSuggested("America/Chicago");
+    }
+
+    @Test
+    public void airplaneMode_clearsTelephonyDisagreementCandidateAfterTimeout() {
+        mScript.simulateTelephonySuggestion(
+                        createTelephonySuggestion(
+                                "America/New_York", TELEPHONY_SCORE_HIGH, "310", "us"))
+                .verifyTimeZoneSuggested("America/New_York");
+
+        // Trigger two consecutive location overrides to enter location-only mode.
+        mScript.simulateLocationEvent(createLocationEvent("Europe/London"))
+                .verifyTimeZoneNotChanged();
+        mScript.simulateLocationEvent(createLocationEvent("Europe/London"))
+                .verifyTimeZoneSuggested("Europe/London");
+
+        // Now in location-only mode. Incoming conflicting telephony creates a candidate.
+        mScript.simulateTelephonySuggestion(
+                createTelephonySuggestion("America/Chicago", TELEPHONY_SCORE_HIGH, "310", "us"));
+        assertNotNull(mFusedTimeZoneDetector.getTelephonyDisagreementCandidate());
+
+        // Simulate entering airplane mode and trigger the timeout callback directly.
+        mFakeDeviceActivityMonitor.simulateFlightStart();
+        mFusedTimeZoneDetector.mAirplaneModeTimeoutRunnable.run();
+        mTestHandler.waitForMessagesToBeProcessed();
+
+        assertNull(mFusedTimeZoneDetector.getTelephonyDisagreementCandidate());
     }
 
     @Test
@@ -528,6 +823,13 @@ public class FusedTimeZoneDetectorImplTest {
         return new LocationAlgorithmEvent(ARBITRARY_LOCATION_ALGORITHM_STATUS, suggestion);
     }
 
+    private LocationAlgorithmEvent createUncertainLocationEvent() {
+        GeolocationTimeZoneSuggestion suggestion =
+                GeolocationTimeZoneSuggestion.createUncertainSuggestion(1000L);
+
+        return new LocationAlgorithmEvent(ARBITRARY_LOCATION_ALGORITHM_STATUS, suggestion);
+    }
+
     private class Script {
         Script simulateTelephonySuggestion(QualifiedTelephonyTimeZoneSuggestion suggestion) {
             mFusedTimeZoneDetector.onTelephonyTimeZoneDetected(suggestion);
@@ -559,6 +861,16 @@ public class FusedTimeZoneDetectorImplTest {
 
         Script verifyNoLocationDisagreementCandidatesPresent() {
             assertNull(mFusedTimeZoneDetector.getLocationDisagreementCandidate());
+            return this;
+        }
+
+        Script verifyTelephonyDisagreementCandidatesPresent() {
+            assertNotNull(mFusedTimeZoneDetector.getTelephonyDisagreementCandidate());
+            return this;
+        }
+
+        Script verifyNoTelephonyDisagreementCandidatesPresent() {
+            assertNull(mFusedTimeZoneDetector.getTelephonyDisagreementCandidate());
             return this;
         }
     }

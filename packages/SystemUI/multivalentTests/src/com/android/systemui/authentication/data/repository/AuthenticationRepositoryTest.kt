@@ -37,6 +37,7 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.table.logcatTableLogBuffer
+import com.android.systemui.securelockdevice.data.repository.fakeSecureLockDeviceRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.fake
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.mobileConnectionsRepository
 import com.android.systemui.testKosmos
@@ -56,6 +57,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mock
 import org.mockito.Mockito.verify
 import org.mockito.MockitoAnnotations
@@ -110,6 +112,7 @@ class AuthenticationRepositoryTest : SysuiTestCase() {
                 devicePolicyManager = devicePolicyManager,
                 broadcastDispatcher = fakeBroadcastDispatcher,
                 mobileConnectionsRepository = mobileConnectionsRepository,
+                secureLockDeviceRepository = kosmos.fakeSecureLockDeviceRepository,
                 tableLogBuffer = logcatTableLogBuffer(kosmos, "sceneFrameworkTableLogBuffer"),
                 context = context,
             )
@@ -137,6 +140,23 @@ class AuthenticationRepositoryTest : SysuiTestCase() {
                 KeyguardSecurityModel.SecurityMode.SecureLockDeviceBiometricAuth
             )
             assertThat(authMethod).isEqualTo(AuthenticationMethodModel.Biometric)
+        }
+
+    @EnableFlags(FLAG_SECURE_LOCK_DEVICE)
+    @Test
+    fun authenticationMethod_reEvaluatesOnSecureLockDeviceStateChange() =
+        testScope.runTest {
+            val authMethod by collectLastValue(underTest.authenticationMethod)
+            runCurrent()
+            dispatchBroadcast()
+            assertThat(authMethod).isEqualTo(AuthenticationMethodModel.Pin)
+
+            currentSecurityMode = KeyguardSecurityModel.SecurityMode.Pattern
+
+            kosmos.fakeSecureLockDeviceRepository.onSecureLockDeviceEnabled()
+            runCurrent()
+
+            assertThat(authMethod).isEqualTo(AuthenticationMethodModel.Pattern)
         }
 
     @Test
@@ -215,15 +235,15 @@ class AuthenticationRepositoryTest : SysuiTestCase() {
             val hasLockoutOccurred by collectLastValue(underTest.hasLockoutOccurred)
             assertThat(hasLockoutOccurred).isFalse()
 
-            underTest.reportLockoutStarted(1.seconds)
+            underTest.reportLockoutStarted(1.seconds, userId1)
             assertThat(hasLockoutOccurred).isTrue()
 
             clock.setElapsedRealtime(clock.elapsedRealtime() + 60.seconds.inWholeMilliseconds)
 
-            underTest.reportAuthenticationAttempt(AuthenticationResult.FAILED)
+            underTest.reportAuthenticationAttempt(AuthenticationResult.FAILED, userId1)
             assertThat(hasLockoutOccurred).isTrue()
 
-            underTest.reportAuthenticationAttempt(AuthenticationResult.SUCCEEDED)
+            underTest.reportAuthenticationAttempt(AuthenticationResult.SUCCEEDED, userId1)
             assertThat(hasLockoutOccurred).isFalse()
         }
 
@@ -235,9 +255,18 @@ class AuthenticationRepositoryTest : SysuiTestCase() {
             whenever(lockPatternUtils.getStrongAuthForUser(anyInt()))
                 .thenReturn(STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE)
 
-            underTest.reportAuthenticationAttempt(AuthenticationResult.SUCCEEDED)
+            underTest.reportAuthenticationAttempt(AuthenticationResult.SUCCEEDED, userId1)
             verify(lockPatternUtils, never()).userPresent(anyInt())
             verify(lockPatternUtils, never()).reportSuccessfulPasswordAttempt(anyInt())
+        }
+
+    @Test
+    fun reportSuccessfulPasswordAttemptForUser() =
+        testScope.runTest {
+            for (userId in 0..5) {
+                underTest.reportAuthenticationAttempt(AuthenticationResult.SUCCEEDED, userId)
+                verify(lockPatternUtils).reportSuccessfulPasswordAttempt(eq(userId))
+            }
         }
 
     @Test
@@ -264,14 +293,22 @@ class AuthenticationRepositoryTest : SysuiTestCase() {
     private fun dispatchBroadcast() {
         fakeBroadcastDispatcher.sendIntentToMatchingReceiversOnly(
             context,
-            Intent(DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+            Intent(
+                if (android.security.Flags.userLockscreenKnowledgeFactorChangedBroadcast()) {
+                    Intent.ACTION_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED
+                } else {
+                    DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED
+                }
+            ),
         )
     }
 
     companion object {
+        private val userId1 = 100
+
         private val USER_INFOS =
             listOf(
-                UserInfo(/* id= */ 100, /* name= */ "First user", /* flags= */ 0),
+                UserInfo(/* id= */ userId1, /* name= */ "First user", /* flags= */ 0),
                 UserInfo(/* id= */ 101, /* name= */ "Second user", /* flags= */ 0),
             )
     }

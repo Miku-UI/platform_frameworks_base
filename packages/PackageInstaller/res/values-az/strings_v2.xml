@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"İcazə lazımdır"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Quraşdırılma bloklanıb"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"&lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; tətbiqinə tətbiqlər quraşdırmaq icazəsi verilsin?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Tətbiq hazırlanır…"</string>
     <string name="title_install" msgid="6806728682404990326">"Bu tətbiq quraşdırılsın?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Quraşdırılır…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> deaktiv edilib"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> quraşdırılmadı"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Xəta oldu"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Bu tətbiq mağazası quraşdırılsın?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Bu tətbiq mağazası güncəllənsin?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Bu tətbiq mağazası Android-də qeydiyyatdan keçib"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Bu mağazanın quraşdırılması ona cihazınızda tətbiqləri quraşdırmağa və idarə etməyə icazə verəcək"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Bu mağaza cihazınızdakı tətbiqləri quraşdıra və idarə edə bilər"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"İstənilən tətbiq rəyi, endirmə və güncəllənmə tərtibatçı (<xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>) tərəfindən idarə edilir"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"İstənilən tətbiq rəyi, endirmə və güncəllənmə mağaza proqramçısı tərəfindən idarə edilir."</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Mağaza şərtləri, siyasətləri &amp; dəstəyinə baxın"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987">"Qeydiyyatdan keçirilmiş tətbiq mağazaları haqqında "<annotation id="link">"ətraflı məlumat əldə edin"</annotation></string>
+    <string name="title_store_installed" msgid="381818133713397157">"Mağaza quraşdırıldı"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Mağaza güncəlləndi"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Mağaza quraşdırılmayıb"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Mağaza güncəllənmədi"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Bu tətbiq adətən &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; tərəfindən güncəllənmələr əldə edir. Fərqli mənbə vasitəsilə güncəllədiyiniz halda, gələcək güncəlləmələri planşetdə istənilən mənbədən ala bilərsiniz. Tətbiq funksionallığı dəyişə bilər."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Bu tətbiq adətən &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; tərəfindən güncəllənmələr əldə edir. Fərqli mənbə vasitəsilə güncəllədiyiniz halda, gələcək güncəlləmələri TV-də istənilən mənbədən ala bilərsiniz. Tətbiq funksionallığı dəyişə bilər."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Bu tətbiq adətən &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; tərəfindən güncəllənmələr əldə edir. Fərqli mənbə vasitəsilə güncəllədiyiniz halda, gələcək güncəlləmələri telefonunuzda istənilən mənbədən ala bilərsiniz. Tətbiq funksionallığı dəyişə bilər."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Təhlükəsizliyiniz üçün TV-nizə bu mənbədən olan naməlum tətbiqləri quraşdırmağa icazə verilmir. Bunu Ayarlarda dəyişə bilərsiniz."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Təhlükəsizliyiniz üçün saatınıza bu mənbədən olan naməlum tətbiqləri quraşdırmağa icazə verilmir. Bunu Ayarlarda dəyişə bilərsiniz."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Təhlükəsizliyiniz üçün telefonunuza bu mənbədən olan naməlum tətbiqləri quraşdırmağa icazə verilmir. Bunu Ayarlarda dəyişə bilərsiniz."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Cihazınız hazırda bu mənbədən tətbiqlər quraşdırmaq üçün konfiqurasiya edilməyib. Bu mənbəyə tətbiq quraşdırmaq icazəsi vermək cihaz və datanı riskə ata bilər. Bu icazəni <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> bölməsində idarə edə bilərsiniz."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"TV hazırda bu mənbədən tətbiq quraşdırmaq üçün konfiqurasiya edilməyib. Bu mənbəyə tətbiq quraşdırmaq icazəsi vermək cihaz və datanı riskə ata bilər. Bu icazəni <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> bölməsində idarə edə bilərsiniz."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Hazırda saatınız bu mənbədən tətbiqlər quraşdırmaq üçün konfiqurasiya edilməyib. Bu mənbəyə tətbiq quraşdırmaq icazəsi vermək cihaz və datanı riskə ata bilər. Bu icazəni <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> bölməsində idarə edə bilərsiniz."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Planşetiniz hazırda bu mənbədən tətbiqlər quraşdırmaq üçün konfiqurasiya edilməyib. Bu mənbəyə tətbiq quraşdırmaq icazəsi vermək cihaz və datanı riskə ata bilər. Bu icazəni <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> bölməsində idarə edə bilərsiniz."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Telefonunuz və şəxsi datanız naməlum tətbiqlərin hücumuna qarşı daha həssasdır. Bu tətbiqi quraşdırmaqla telefonunuza dəyə biləcək zərər və ya onun istifadəsi nəticəsində baş verən data itkisinə görə məsuliyyət daşıdığınızı qəbul edirsiniz."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Planşet və şəxsi data naməlum tətbiqlərin hücumuna qarşı daha həssasdır. Bu tətbiqi quraşdırmaqla planşetə dəyə biləcək zərər və ya onun istifadəsi nəticəsində baş verə biləcək data itkisinə görə məsuliyyət daşıdığınızı qəbul edirsiniz."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"TV və şəxsi data naməlum tətbiqlərin hücumuna qarşı daha həssasdır. Bu tətbiqi quraşdırmaqla TV-yə dəyə biləcək zərər və ya onun istifadəsi nəticəsində baş verən data itkisinə görə məsuliyyət daşıdığınızı qəbul edirsiniz."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Bərpa edin"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Güncəllənmələri sistemdən silin"</string>
     <string name="button_settings" msgid="3837571366246132287">"Ayarlar"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"ayarlar"</string>
     <string name="button_retry" msgid="6736082260813816198">"Yenidən cəhd edin"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Həmişə icazə verin"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Yalnız bu dəfə"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"İcazə verməyin"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g> klonu"</string>
 </resources>

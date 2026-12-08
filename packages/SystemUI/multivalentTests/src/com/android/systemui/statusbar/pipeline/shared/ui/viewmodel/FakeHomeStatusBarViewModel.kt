@@ -18,12 +18,16 @@ package com.android.systemui.statusbar.pipeline.shared.ui.viewmodel
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.log.logcatLogBuffer
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
@@ -48,6 +52,7 @@ import org.mockito.Mockito.mock
 class FakeHomeStatusBarViewModel(
     override val operatorNameViewModel: StatusBarOperatorNameViewModel
 ) : HomeStatusBarViewModel, HydratedActivatable() {
+    override val logBuffer = logcatLogBuffer("FakeHomeStatusBarViewModelTableLog")
 
     override val areNotificationsLightsOut = MutableStateFlow(false)
 
@@ -60,7 +65,11 @@ class FakeHomeStatusBarViewModel(
 
     override fun onChipBoundsChanged(key: String, bounds: RectF) {}
 
+    override fun onAgentIconWidthChanged(width: Dp) {}
+
     override fun onStatusBarTap(eventX: Float) {}
+
+    override fun closeLauncherSystemDialogs() {}
 
     override fun onStatusBarLongPressed() {}
 
@@ -72,9 +81,9 @@ class FakeHomeStatusBarViewModel(
 
     override fun onNotificationIconChipClicked() {}
 
-    override fun onShadeExpansionIntent(eventX: Float, statusBarWidth: Int, isConsumed: Boolean) {}
+    override fun onShadeExpansionIntent(eventX: Float, statusBarWidth: Int) {}
 
-    override val popupChips = emptyList<QuickActionChipModel.PopupChip>()
+    override val quickActionChips = emptyList<QuickActionChipModel.PopupChip>()
 
     override val mediaProjectionStopDialogDueToCallEndedState =
         MutableStateFlow(MediaProjectionStopDialogModel.Hidden)
@@ -110,11 +119,19 @@ class FakeHomeStatusBarViewModel(
 
     override val shouldShowOperatorNameView = MutableStateFlow(false)
 
+    override val isAgentIconVisible by mutableStateOf(false)
+
+    override val isAgentIconSupported = false
+
     override val isClockVisible =
         MutableStateFlow(VisibilityModel(visibility = View.GONE, shouldAnimateChange = false))
 
-    override val isNotificationIconContainerVisible =
+    override val clockPaddingStart = 0.dp
+
+    override val isNotificationIconContainerVisibleFlow =
         MutableStateFlow(VisibilityModel(visibility = View.GONE, shouldAnimateChange = false))
+
+    override val isNotificationIconContainerVisible = isNotificationIconContainerVisibleFlow.value
 
     override val systemInfoCombinedVis =
         MutableStateFlow(
@@ -131,7 +148,7 @@ class FakeHomeStatusBarViewModel(
             override val blockedIconSlots: Flow<Set<String>> = iconBlockList.map { it.toSet() }
         }
 
-    override val contentArea = MutableStateFlow(Rect(0, 0, 1, 1))
+    override val contentInsets by mutableStateOf(Insets.of(0, 0, 0, 0))
 
     val darkRegions = mutableListOf<Rect>()
 
@@ -179,6 +196,9 @@ class FakeHomeStatusBarViewModel(
     val isNotificationsChipHighlightedSource = mutableStateOf(false)
     override val isNotificationsChipHighlighted: Boolean by isNotificationsChipHighlightedSource
 
+    val isNotificationsChipVisibleSource = mutableStateOf(true)
+    override val isNotificationsChipVisible: Boolean by isNotificationsChipVisibleSource
+
     val isNotificationsChipClickableSource = mutableStateOf(false)
     override val isNotificationsChipClickable: Boolean by isNotificationsChipClickableSource
 
@@ -187,5 +207,9 @@ class FakeHomeStatusBarViewModel(
 
     override val isSignOutButtonVisible: Boolean = false
 
+    override val isGuestUser: Boolean = false
+
     override fun onSignOut() {}
+
+    override fun onStatusBarHoverChanged(isHovering: Boolean, x: Float, y: Float) {}
 }

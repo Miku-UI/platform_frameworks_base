@@ -19,14 +19,16 @@ package android.app.admin;
 import static android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+
 import java.util.Objects;
 
 /**
  * Identifies a package on the current device.
  *
- * Used as a policy value type to specify a package that the policy applies to.
+ * <p>Used as a policy value type to specify a package that the policy applies to.
  */
 @FlaggedApi(FLAG_POLICY_STREAMLINING)
 public final class PackageIdentifier {
@@ -46,18 +48,15 @@ public final class PackageIdentifier {
      * Constructs a new {@link PackageIdentifier} object from a transport object.
      *
      * @param transport the transport object.
-     * @hide
      */
+    @Hide
     public PackageIdentifier(@NonNull PackageIdentifierTransport transport) {
         Objects.requireNonNull(transport);
         mPackageName = transport.packageName;
     }
 
-    /**
-     * Returns the transport representation of the params.
-     *
-     * @hide
-     */
+    /** Returns the transport representation of the params. */
+    @Hide
     public @NonNull PackageIdentifierTransport createTransport() {
         PackageIdentifierTransport transport = new PackageIdentifierTransport();
         transport.packageName = mPackageName;
@@ -78,6 +77,11 @@ public final class PackageIdentifier {
         if (o == null || getClass() != o.getClass()) return false;
         PackageIdentifier other = (PackageIdentifier) o;
         return Objects.equals(mPackageName, other.mPackageName);
+    }
+
+    @Override
+    public String toString() {
+        return "PackageIdentifier{ " + mPackageName + " }";
     }
 
     @Override

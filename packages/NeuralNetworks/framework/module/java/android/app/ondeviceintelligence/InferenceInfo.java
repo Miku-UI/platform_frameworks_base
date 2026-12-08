@@ -29,8 +29,6 @@ import android.os.Parcelable;
 /**
  * This class represents the information related to an inference event to track the resource usage
  * as a function of inference time.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_25Q4)
@@ -51,9 +49,10 @@ public final class InferenceInfo implements Parcelable {
      */
     private final long endTimeMs;
 
-   /**
-     * The total duration of the period(s) during which the inference was
-     * suspended (i.e. not running), in milliseconds.
+    /**
+     * Total time the inference is inactive (not executing) between its start
+     * time and its end time. This consists of time the inference is suspended
+     * plus the time it spends waiting between turns.
      */
     private final long suspendedTimeMs;
 

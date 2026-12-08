@@ -31,6 +31,7 @@ import static android.media.Utils.sortDistinctRanges;
 import static android.media.MediaCodec.GetFlag;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -498,7 +499,6 @@ public final class MediaCodecInfo {
          * <p>
          */
         @SuppressLint("AllUpper")
-        @FlaggedApi(android.media.codec.Flags.FLAG_P210_FORMAT_SUPPORT)
         public static final int COLOR_FormatYUVP210                 = 60;
 
         /** @deprecated Use {@link #COLOR_FormatYUV420Flexible}. */
@@ -986,7 +986,7 @@ public final class MediaCodecInfo {
                 }
             }
 
-            /** @hide */
+            @Hide
             public String[] validFeatures() {
                 Feature[] features = getValidFeatures();
                 ArrayList<String> res = new ArrayList();
@@ -1484,7 +1484,7 @@ public final class MediaCodecInfo {
             colorFormats = mImpl.getColorFormats();
         }
 
-        /** @hide */
+        @Hide
         public CodecCapabilities dup() {
             CodecCapabilities caps = new CodecCapabilities();
 
@@ -1518,12 +1518,12 @@ public final class MediaCodecInfo {
             return mImpl.isFeatureRequired(name);
         }
 
-        /** @hide */
+        @Hide
         public String[] validFeatures() {
             return mImpl.validFeatures();
         }
 
-        /** @hide */
+        @Hide
         public boolean isRegular() {
             return mImpl.isRegular();
         }
@@ -2206,7 +2206,7 @@ public final class MediaCodecInfo {
                 applyLimits(channels, bitRates);
             }
 
-            /** @hide */
+            @Hide
             public void getDefaultFormat(MediaFormat format) {
                 // report settings that have only a single choice
                 if (mBitrateRange.getLower().equals(mBitrateRange.getUpper())) {
@@ -2231,7 +2231,7 @@ public final class MediaCodecInfo {
                     // MediaFormat.KEY_BIT_RATE,
                     MediaFormat.KEY_MIME);
 
-            /** @hide */
+            @Hide
             public boolean supportsFormat(MediaFormat format) {
                 Map<String, Object> map = format.getMap();
                 Integer sampleRate = (Integer)map.get(MediaFormat.KEY_SAMPLE_RATE);
@@ -2331,7 +2331,7 @@ public final class MediaCodecInfo {
 
         private AudioCapsIntf mImpl;
 
-        /** @hide */
+        @Hide
         public static AudioCapabilities create(
                 MediaFormat info, CodecCapabilities.CodecCapsLegacyImpl parent) {
             AudioCapsLegacyImpl impl = AudioCapsLegacyImpl.create(info, parent);
@@ -2424,18 +2424,18 @@ public final class MediaCodecInfo {
             return mImpl.isSampleRateSupported(sampleRate);
         }
 
-        /** @hide */
+        @Hide
         public void getDefaultFormat(MediaFormat format) {
             mImpl.getDefaultFormat(format);
         }
 
-        /** @hide */
+        @Hide
         public boolean supportsFormat(MediaFormat format) {
             return mImpl.supportsFormat(format);
         }
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SECURITY_MODEL_"}, value = {
         SECURITY_MODEL_SANDBOXED,
         SECURITY_MODEL_MEMORY_SAFE,
@@ -2459,6 +2459,7 @@ public final class MediaCodecInfo {
      */
     @FlaggedApi(FLAG_IN_PROCESS_SW_AUDIO_CODEC)
     public static final int SECURITY_MODEL_MEMORY_SAFE = 1;
+
     /**
      * In this model the codec is suitable only for trusted content where
      * the input can be verified to be well-formed and no malicious actor
@@ -2470,9 +2471,8 @@ public final class MediaCodecInfo {
      * Codecs with this security model is not included in
      * {@link MediaCodecList#REGULAR_CODECS}, but included in
      * {@link MediaCodecList#ALL_CODECS}.
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(FLAG_IN_PROCESS_SW_AUDIO_CODEC)
     public static final int SECURITY_MODEL_TRUSTED_CONTENT_ONLY = 2;
 
@@ -2510,8 +2510,6 @@ public final class MediaCodecInfo {
              * Video frames are conceptually divided into 16-by-16 pixel blocks called macroblocks.
              * Most coding standards operate on these 16-by-16 pixel blocks; thus, codec performance
              * is characterized using such blocks.
-             *
-             * @hide
              */
             @TestApi
             public int getMaxMacroBlocks() {
@@ -2520,26 +2518,22 @@ public final class MediaCodecInfo {
 
             /**
              * Width in macroblocks.
-             *
-             * @hide
              */
-            /** package private */ int getWidth() {
+            @Hide
+            /* package private */ int getWidth() {
                 return mWidth;
             }
 
             /**
              * Height in macroblocks.
-             *
-             * @hide
              */
-            /** package private */ int getHeight() {
+            @Hide
+            /* package private */ int getHeight() {
                 return mHeight;
             }
 
             /**
              * Maximum frame rate in frames per second.
-             *
-             * @hide
              */
             @TestApi
             public int getMaxFrameRate() {
@@ -2548,8 +2542,6 @@ public final class MediaCodecInfo {
 
             /**
              * Maximum number of macroblocks processed per second.
-             *
-             * @hide
              */
             @TestApi
             public long getMaxMacroBlockRate() {
@@ -2558,19 +2550,17 @@ public final class MediaCodecInfo {
 
             /**
              * Codec block width in macroblocks.
-             *
-             * @hide
              */
-            /** package private */ int getBlockWidth() {
+            @Hide
+            /* package private */ int getBlockWidth() {
                 return mBlockSize.getWidth();
             }
 
             /**
              * Codec block height in macroblocks.
-             *
-             * @hide
              */
-            /** package private */ int getBlockHeight() {
+            @Hide
+            /* package private */ int getBlockHeight() {
                 return mBlockSize.getHeight();
             }
 
@@ -2607,8 +2597,6 @@ public final class MediaCodecInfo {
              *        width and height.
              *
              * @throws IllegalArgumentException if the blockSize dimensions are not powers of two.
-             *
-             * @hide
              */
             @TestApi
             public PerformancePoint(
@@ -2635,8 +2623,6 @@ public final class MediaCodecInfo {
              *
              * @param pp performance point
              * @param blockSize block size for codec implementation
-             *
-             * @hide
              */
             @TestApi
             public PerformancePoint(@NonNull PerformancePoint pp, @NonNull Size newBlockSize) {
@@ -2987,7 +2973,7 @@ public final class MediaCodecInfo {
                 return mHeightAlignment;
             }
 
-            /** @hide */
+            @Hide
             public int getSmallerDimensionUpperLimit() {
                 return mSmallerDimensionUpperLimit;
             }
@@ -3182,8 +3168,9 @@ public final class MediaCodecInfo {
             }
 
             /**
-             * @hide
-             * @throws java.lang.ClassCastException */
+             * @throws java.lang.ClassCastException
+             */
+            @Hide
             public boolean supportsFormat(MediaFormat format) {
                 final Map<String, Object> map = format.getMap();
                 Integer width = (Integer)map.get(MediaFormat.KEY_WIDTH);
@@ -3202,22 +3189,22 @@ public final class MediaCodecInfo {
                 return true;
             }
 
-            /** @hide */
+            @Hide
             public Size getBlockSize() {
                 return new Size(mBlockWidth, mBlockHeight);
             }
 
-            /** @hide */
+            @Hide
             public Range<Integer> getBlockCountRange() {
                 return mBlockCountRange;
             }
 
-            /** @hide */
+            @Hide
             public Range<Long> getBlocksPerSecondRange() {
                 return mBlocksPerSecondRange;
             }
 
-            /** @hide */
+            @Hide
             public Range<Rational> getAspectRatioRange(boolean blocks) {
                 return blocks ? mBlockAspectRatioRange : mAspectRatioRange;
             }
@@ -3346,7 +3333,7 @@ public final class MediaCodecInfo {
                 return null;
             }
 
-            /** @hide */
+            @Hide
             public static int equivalentVP9Level(MediaFormat info) {
                 final Map<String, Object> map = info.getMap();
 
@@ -4696,7 +4683,7 @@ public final class MediaCodecInfo {
                 return mHeightAlignment;
             }
 
-            /** @hide */
+            @Hide
             public int getSmallerDimensionUpperLimit() {
                 return native_getSmallerDimensionUpperLimit();
             }
@@ -4736,7 +4723,7 @@ public final class MediaCodecInfo {
                 return native_isSizeSupported(width, height);
             }
 
-            /** @hide */
+            @Hide
             public boolean supportsFormat(MediaFormat format) {
                 throw new UnsupportedOperationException(
                     "Java Implementation should not call native implemenatation");
@@ -4761,7 +4748,7 @@ public final class MediaCodecInfo {
 
         private VideoCapsIntf mImpl;
 
-        /** @hide */
+        @Hide
         public static VideoCapabilities create(
                 MediaFormat info, CodecCapabilities.CodecCapsLegacyImpl parent) {
             VideoCapsLegacyImpl impl = VideoCapsLegacyImpl.create(info, parent);
@@ -4833,9 +4820,8 @@ public final class MediaCodecInfo {
          * smaller dimension limit will be 1080. For other codecs, this is
          * {@code Math.min(getSupportedWidths().getUpper(),
          * getSupportedHeights().getUpper())}.
-         *
-         * @hide
          */
+        @Hide
         public int getSmallerDimensionUpperLimit() {
             return mImpl.getSmallerDimensionUpperLimit();
         }
@@ -4975,10 +4961,10 @@ public final class MediaCodecInfo {
         }
 
         /**
-         * @hide
          * @throws java.lang.ClassCastException
          * @throws java.lang.UnsupportedOperationException
          */
+        @Hide
         public boolean supportsFormat(MediaFormat format) {
             return mImpl.supportsFormat(format);
         }
@@ -5060,7 +5046,7 @@ public final class MediaCodecInfo {
             /* no public constructor */
             private EncoderCapsLegacyImpl() { }
 
-            /** @hide */
+            @Hide
             public static EncoderCapsLegacyImpl create(
                     MediaFormat info, CodecCapabilities.CodecCapsLegacyImpl parent) {
                 if (GetFlag(() -> android.media.codec.Flags.nativeCapabilites())) {
@@ -5161,7 +5147,7 @@ public final class MediaCodecInfo {
                 return ok;
             }
 
-            /** @hide */
+            @Hide
             public void getDefaultFormat(MediaFormat format) {
                 // don't list trivial quality/complexity as default for now
                 if (!mQualityRange.getUpper().equals(mQualityRange.getLower())
@@ -5181,7 +5167,7 @@ public final class MediaCodecInfo {
                 }
             }
 
-            /** @hide */
+            @Hide
             public boolean supportsFormat(MediaFormat format) {
                 final Map<String, Object> map = format.getMap();
                 final String mime = mParent.getMimeType();
@@ -5278,7 +5264,7 @@ public final class MediaCodecInfo {
 
         private EncoderCapsIntf mImpl;
 
-        /** @hide */
+        @Hide
         public static EncoderCapabilities create(
                 MediaFormat info, CodecCapabilities.CodecCapsLegacyImpl parent) {
             EncoderCapsLegacyImpl impl = EncoderCapsLegacyImpl.create(info, parent);
@@ -5331,12 +5317,12 @@ public final class MediaCodecInfo {
             return mImpl.getSupportedLayeringSchemas();
         }
 
-        /** @hide */
+        @Hide
         public void getDefaultFormat(MediaFormat format) {
             mImpl.getDefaultFormat(format);
         }
 
-        /** @hide */
+        @Hide
         public boolean supportsFormat(MediaFormat format) {
             return mImpl.supportsFormat(format);
         }
@@ -6379,7 +6365,7 @@ public final class MediaCodecInfo {
         return caps.dup();
     }
 
-    /** @hide */
+    @Hide
     public MediaCodecInfo makeRegular() {
         ArrayList<CodecCapabilities> caps = new ArrayList<CodecCapabilities>();
         for (CodecCapabilities c: mCaps.values()) {

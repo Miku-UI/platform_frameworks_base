@@ -235,6 +235,8 @@ public class SmartReplyView extends ViewGroup {
         }
     }
 
+    // TODO(b/539669861): Refactor onMeasure allocations in SmartReplyView to avoid DrawAllocation.
+    @SuppressWarnings("DrawAllocation")
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final int targetWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
@@ -296,9 +298,9 @@ public class SmartReplyView extends ViewGroup {
         for (View child : smartSuggestions) {
             final LayoutParams lp = (LayoutParams) child.getLayoutParams();
             if (maxNumActions != -1 // -1 means 'no limit'
-                    && lp.mButtonType == SmartButtonType.ACTION
+                    && lp.buttonType == SmartButtonType.ACTION
                     && numShownActions >= maxNumActions) {
-                lp.mNoShowReason = "max-actions-shown";
+                lp.noShowReason = "max-actions-shown";
                 // We've reached the maximum number of actions, don't add another one!
                 continue;
             }
@@ -314,13 +316,13 @@ public class SmartReplyView extends ViewGroup {
             final int lineCount = ((Button) child).getLineCount();
             if (lineCount < 1) {
                 // If smart reply has no text, then don't show it.
-                lp.mNoShowReason = "line-count-0";
+                lp.noShowReason = "line-count-0";
                 continue;
 
             }
             if (lineCount > 2) {
                 // If smart reply has more than two lines, then don't show it.
-                lp.mNoShowReason = "line-count-3+";
+                lp.noShowReason = "line-count-3+";
                 continue;
             }
 
@@ -330,7 +332,7 @@ public class SmartReplyView extends ViewGroup {
 
             // Remember the current measurements in case the current button doesn't fit in.
             SmartSuggestionMeasures originalMeasures = accumulatedMeasures.clone();
-            if (actionsMeasures == null && lp.mButtonType == SmartButtonType.REPLY) {
+            if (actionsMeasures == null && lp.buttonType == SmartButtonType.REPLY) {
                 // We've added all actions (we go through actions first), now add their
                 // measurements.
                 actionsMeasures = accumulatedMeasures.clone();
@@ -369,7 +371,7 @@ public class SmartReplyView extends ViewGroup {
                     markButtonsWithPendingSqueezeStatusAs(
                             LayoutParams.SQUEEZE_STATUS_FAILED, coveredSuggestions);
 
-                    lp.mNoShowReason = "overflow";
+                    lp.noShowReason = "overflow";
                     // The current button doesn't fit, keep on adding lower-priority buttons in case
                     // any of those fit.
                     continue;
@@ -382,9 +384,9 @@ public class SmartReplyView extends ViewGroup {
             }
 
             lp.show = true;
-            lp.mNoShowReason = "n/a";
+            lp.noShowReason = "n/a";
             displayedChildCount++;
-            if (lp.mButtonType == SmartButtonType.ACTION) {
+            if (lp.buttonType == SmartButtonType.ACTION) {
                 numShownActions++;
             }
         }
@@ -396,7 +398,7 @@ public class SmartReplyView extends ViewGroup {
                 for (View smartReplyButton : smartReplies) {
                     final LayoutParams lp = (LayoutParams) smartReplyButton.getLayoutParams();
                     lp.show = false;
-                    lp.mNoShowReason = "not-enough-system-replies";
+                    lp.noShowReason = "not-enough-system-replies";
                 }
                 // Reset our measures back to when we had only added actions (before adding
                 // replies).
@@ -473,13 +475,13 @@ public class SmartReplyView extends ViewGroup {
             pw.print("[");
             pw.print(i);
             pw.print("] type=");
-            pw.print(lp.mButtonType);
+            pw.print(lp.buttonType);
             pw.print(" squeezeStatus=");
             pw.print(lp.squeezeStatus);
             pw.print(" show=");
             pw.print(lp.show);
             pw.print(" noShowReason=");
-            pw.print(lp.mNoShowReason);
+            pw.print(lp.noShowReason);
             pw.print(" view=");
             pw.println(child);
         }
@@ -580,7 +582,7 @@ public class SmartReplyView extends ViewGroup {
             if (child.getVisibility() != View.VISIBLE || !(child instanceof Button)) {
                 continue;
             }
-            if (lp.mButtonType == buttonType) {
+            if (lp.buttonType == buttonType) {
                 actions.add(child);
             }
         }
@@ -594,7 +596,7 @@ public class SmartReplyView extends ViewGroup {
             final LayoutParams lp = (LayoutParams) child.getLayoutParams();
             lp.show = false;
             lp.squeezeStatus = LayoutParams.SQUEEZE_STATUS_NONE;
-            lp.mNoShowReason = "reset";
+            lp.noShowReason = "reset";
         }
     }
 
@@ -821,11 +823,6 @@ public class SmartReplyView extends ViewGroup {
     }
 
     private void setButtonColors(Button button) {
-        // Check if this is a phishing animated button that manages its own colors.
-        if (Boolean.TRUE.equals(button.getTag(R.id.is_phishing_animated_action))) {
-            return; // Skip the dynamic override
-        }
-
         Drawable drawable = button.getBackground();
         if (drawable instanceof RippleDrawable) {
             // Mutate in case other notifications are using this drawable.
@@ -861,7 +858,6 @@ public class SmartReplyView extends ViewGroup {
 
     }
 
-    @VisibleForTesting
     public static class LayoutParams extends ViewGroup.LayoutParams {
 
         /** Button is not squeezed. */
@@ -886,8 +882,8 @@ public class SmartReplyView extends ViewGroup {
 
         private boolean show = false;
         private int squeezeStatus = SQUEEZE_STATUS_NONE;
-        public SmartButtonType mButtonType = SmartButtonType.REPLY;
-        String mNoShowReason = "new";
+        private SmartButtonType buttonType = SmartButtonType.REPLY;
+        private String noShowReason = "new";
 
         private LayoutParams(Context c, AttributeSet attrs) {
             super(c, attrs);
@@ -897,9 +893,16 @@ public class SmartReplyView extends ViewGroup {
             super(width, height);
         }
 
-        @VisibleForTesting
-        boolean isShown() {
+        public boolean isShown() {
             return show;
+        }
+
+        public SmartButtonType getButtonType() {
+            return buttonType;
+        }
+
+        public void setButtonType(SmartButtonType buttonType) {
+            this.buttonType = buttonType;
         }
     }
 

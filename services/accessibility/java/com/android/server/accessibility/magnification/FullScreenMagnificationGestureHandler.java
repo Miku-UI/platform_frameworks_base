@@ -21,6 +21,7 @@ import static android.view.MotionEvent.ACTION_CANCEL;
 import static android.view.MotionEvent.ACTION_DOWN;
 import static android.view.MotionEvent.ACTION_MOVE;
 import static android.view.MotionEvent.ACTION_POINTER_DOWN;
+import static android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT;
 import static android.view.MotionEvent.ACTION_POINTER_UP;
 import static android.view.MotionEvent.ACTION_UP;
 
@@ -62,6 +63,7 @@ import android.view.ScaleGestureDetector;
 import android.view.ScaleGestureDetector.OnScaleGestureListener;
 import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityManager;
 
 import com.android.internal.R;
 import com.android.internal.accessibility.util.AccessibilityStatsLogUtils;
@@ -73,7 +75,6 @@ import com.android.server.accessibility.AccessibilityTraceManager;
 import com.android.server.accessibility.Flags;
 import com.android.server.accessibility.gestures.GestureUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -244,9 +245,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         mMagnificationInfoChangedCallback =
                 new FullScreenMagnificationController.MagnificationInfoChangedCallback() {
                     @Override
-                    public void onRequestMagnificationSpec(int displayId, int serviceId) {
-                        return;
-                    }
+                    public void onRequestMagnificationSpec(int displayId, int serviceId) {}
 
                     @Override
                     public void onFullScreenMagnificationActivationState(int displayId,
@@ -262,16 +261,19 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                     }
 
                     @Override
-                    public void onImeWindowVisibilityChanged(int displayId, boolean shown) {
-                        return;
-                    }
+                    public void onImeWindowVisibilityChanged(int displayId, boolean shown) {}
+
+                    @Override
+                    public void onImeRegionChanged(int displayId, @NonNull Region imeRegion) {}
+
+                    @Override
+                    public void onNavBarPanelRegionChanged(int displayId,
+                            @NonNull Region navBaregion) {}
 
                     @Override
                     public void onFullScreenMagnificationChanged(int displayId,
                             @NonNull Region region,
-                            @NonNull MagnificationConfig config) {
-                        return;
-                    }
+                            @NonNull MagnificationConfig config) {}
                 };
         mFullScreenMagnificationController.addInfoChangedCallback(
                 mMagnificationInfoChangedCallback);
@@ -313,8 +315,11 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         transitionTo(mDetectingState);
     }
 
+    private int mPolicyFlags;
+
     @Override
     void onMotionEventInternal(MotionEvent event, MotionEvent rawEvent, int policyFlags) {
+        mPolicyFlags = policyFlags;
         if (event.getSource() == SOURCE_TOUCHSCREEN) {
             if (event.getActionMasked() == ACTION_DOWN) {
                 cancelFling();
@@ -352,7 +357,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
     public void onDestroy(boolean resetMagnification) {
         if (DEBUG_STATE_TRANSITIONS) {
             Slog.i(mTag, "onDestroy(); delayed = "
-                    + MotionEventInfo.toString(mDetectingState.mDelayedEventQueue));
+                    + MotionEventInfo.dumpToString(mDetectingState.mDelayedEventQueue));
         }
         mOneFingerPanningSettingsProvider.unregister();
 
@@ -386,6 +391,14 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             mPromptController.showNotificationIfNeeded();
             zoomToScale(1.0f, Float.NaN, Float.NaN);
         }
+    }
+
+    @Override
+    protected boolean tripleTapExclusionRegionContains(float x, float y) {
+        return mFullScreenMagnificationController.magnificationGestureExclusionRegionContains(
+                mDisplayId,
+                AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN,
+                x, y);
     }
 
     @Override
@@ -562,7 +575,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         }
 
         @Override
-        public boolean onScroll(MotionEvent first, MotionEvent second,
+        public boolean onScroll(MotionEvent downEvent, MotionEvent moveEvent,
                 float distanceX, float distanceY) {
             if (mCurrentState != mPanningScalingState) {
                 return true;
@@ -571,11 +584,11 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                 Slog.i(mTag, "Panned content by scrollX: " + distanceX
                         + " scrollY: " + distanceY);
             }
-            onPan(second);
+            onPan(moveEvent);
             mFullScreenMagnificationController.offsetMagnifiedRegion(mDisplayId, distanceX,
                     distanceY, AccessibilityManagerService.MAGNIFICATION_GESTURE_HANDLER_ID);
             if (mOverscrollHandler != null) {
-                mOverscrollHandler.onScrollStateChanged(first, second);
+                mOverscrollHandler.onScrollStateChanged(downEvent, moveEvent);
             }
             return /* event consumed: */ true;
         }
@@ -652,8 +665,8 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
 
         /**
          * The cached scale for recovering after dragging ends.
-         * If the scale >= 1.0, the magnifier needs to recover to scale.
-         * Otherwise, the magnifier should be disabled.
+         * If the scale >= 1.0, magnification needs to recover to scale.
+         * Otherwise, magnification should be disabled.
          */
         @VisibleForTesting protected float mScaleToRecoverAfterDraggingEnd = Float.NaN;
 
@@ -689,9 +702,9 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                 case ACTION_UP:
                 case ACTION_CANCEL: {
                     // If mScaleToRecoverAfterDraggingEnd >= 1.0, the dragging state is triggered
-                    // by zoom in temporary, and the magnifier needs to recover to original scale
-                    // after exiting dragging state.
-                    // Otherwise, the magnifier should be disabled.
+                    // by temporary zoom-in, and magnification needs to recover to the original
+                    // scale after exiting dragging state.
+                    // Otherwise, magnification should be disabled.
                     if (mScaleToRecoverAfterDraggingEnd >= 1.0f) {
                         zoomToScale(mScaleToRecoverAfterDraggingEnd, event.getX(), event.getY());
                     } else {
@@ -721,11 +734,21 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
 
         public void prepareForZoomInTemporary(boolean shortcutTriggered) {
             boolean shouldRecoverAfterDraggingEnd;
-            if (mFullScreenMagnificationController.isActivated(mDisplayId)) {
+            if (Flags.alwaysDisableMagnificationOnDragEnd()) {
+                // Temporary Zoom can be triggered while magnification is off (common scenario)
+                // or while magnification is already zoomed in (only possible for triple-tap).
+                // - If magnification is off before the user triggers Temporary Zoom then we always
+                //   disable magnification after the user finishes performing Temporary Zoom.
+                // - If magnification is already zoomed in and the user performs a
+                //   triple-tap-and-hold to trigger Temporary Zoom then we keep magnification zoomed
+                //   in when the user finishes performing Temporary Zoom.
+                shouldRecoverAfterDraggingEnd = !shortcutTriggered
+                        && mFullScreenMagnificationController.isActivated(mDisplayId);
+            } else if (mFullScreenMagnificationController.isActivated(mDisplayId)) {
                 // For b/267210808, if always-on feature is not enabled, we keep the expected
                 // behavior. If users tap shortcut and then tap-and-hold to zoom in temporary,
-                // the magnifier should be disabled after release.
-                // If always-on feature is enabled, in the same scenario the magnifier would
+                // magnification should be disabled after release.
+                // If always-on feature is enabled, in the same scenario magnification would
                 // zoom to 1.0 and keep activated.
                 if (shortcutTriggered) {
                     shouldRecoverAfterDraggingEnd = isAlwaysOnMagnificationEnabled();
@@ -830,6 +853,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         private static final int MESSAGE_ON_TRIPLE_TAP_AND_HOLD = 1;
         private static final int MESSAGE_TRANSITION_TO_DELEGATING_STATE = 2;
         private static final int MESSAGE_TRANSITION_TO_PANNINGSCALING_STATE = 3;
+        private static final int MESSAGE_ON_TRIPLE_TAP = 4;
 
         final int mLongTapMinDelay;
         final int mSwipeMinDistance;
@@ -841,6 +865,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         private MotionEvent mPreLastDown;
         private MotionEvent mLastUp;
         private MotionEvent mPreLastUp;
+        private MotionEvent mPendingTripleTapEvent;
 
         private PointF mFirstPointerDownLocation = new PointF(Float.NaN, Float.NaN);
         private PointF mSecondPointerDownLocation = new PointF(Float.NaN, Float.NaN);
@@ -876,6 +901,13 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                     transitToPanningScalingStateAndClear();
                 }
                 break;
+                case MESSAGE_ON_TRIPLE_TAP: {
+                    if (mPendingTripleTapEvent != null) {
+                        onTripleTap(mPendingTripleTapEvent);
+                        clearPendingTripleTapEvent();
+                    }
+                }
+                break;
                 default: {
                     throw new IllegalArgumentException("Unknown message type: " + type);
                 }
@@ -890,6 +922,11 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                 case MotionEvent.ACTION_DOWN: {
                     mLastDetectingDownEventTime = event.getDownTime();
                     mHandler.removeMessages(MESSAGE_TRANSITION_TO_DELEGATING_STATE);
+                    if (mHandler.hasMessages(MESSAGE_ON_TRIPLE_TAP)) {
+                        mHandler.removeMessages(MESSAGE_ON_TRIPLE_TAP);
+                        transitionToDelegatingStateAndClear();
+                        return;
+                    }
 
                     mFirstPointerDownLocation.set(event.getX(), event.getY());
 
@@ -902,7 +939,13 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                         // Delegate new taps performed over the IME while unmagnified. This removes
                         // any observable delay while typing on an unmagnified keyboard.
                         transitionToDelegatingStateAndClear();
-                    } else if (isMultiTapTriggered(/* taps */ 2)) {
+                    } else if (Flags.enableMagnificationSkipTripleTapOnKeyguard()
+                            && !isActivated() && !mShortcutTriggered
+                            && tripleTapExclusionRegionContains(event.getX(), event.getY())) {
+                        // Delegate taps performed over the PIN pad to avoid delay and
+                        // ignore triple-tap.
+                        transitionToDelegatingStateAndClear();
+                    } else if (isMultiTapTriggered(/* numTaps= */ 2)) {
                         // 3tap and hold
                         afterLongTapTimeoutTransitionToDraggingState(event);
                     } else if (isTapOutOfDistanceSlop()) {
@@ -922,9 +965,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                 case ACTION_POINTER_DOWN: {
                     if (isActivated() && event.getPointerCount() == 2) {
                         storePointerDownLocation(mSecondPointerDownLocation, event);
-                        if (Flags.reduceInteractiveDelayWithMagnification()) {
-                            mHandler.removeMessages(MESSAGE_TRANSITION_TO_DELEGATING_STATE);
-                        }
+                        mHandler.removeMessages(MESSAGE_TRANSITION_TO_DELEGATING_STATE);
                         mHandler.sendEmptyMessageDelayed(
                                 MESSAGE_TRANSITION_TO_PANNINGSCALING_STATE,
                                 ViewConfiguration.getTapTimeout());
@@ -945,7 +986,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                         // For convenience, viewport dragging takes precedence
                         // over insta-delegating on 3tap&swipe
                         // (which is a rare combo to be used aside from magnification)
-                        if (isMultiTapTriggered(2 /* taps */) && event.getPointerCount() == 1) {
+                        if (isMultiTapTriggered(/* numTaps= */ 2) && event.getPointerCount() == 1) {
                             transitionToViewportDraggingStateAndClear(event);
                         } else if (isActivated() && event.getPointerCount() == 2) {
                             if (mOverscrollHandler != null
@@ -995,9 +1036,22 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                         //   triple-tap shortcut and deactivate magnification.
                         transitionToDelegatingStateAndClear();
 
-                    } else if (isMultiTapTriggered(3 /* taps */)) {
-                        onTripleTap(/* up */ event);
-
+                    } else if (Flags.enableMagnificationSkipTripleTapOnKeyguard()
+                            && isActivated() && !mShortcutTriggered
+                            && tripleTapExclusionRegionContains(event.getX(), event.getY())) {
+                        // Delegate completed taps performed over the PIN pad while magnified to
+                        // avoid delay and zoom-out.
+                        transitionToDelegatingStateAndClear();
+                    } else if (isMultiTapTriggered(/* numTaps= */ 3)) {
+                        if (Flags.enableMagnificationSkipTripleTapOnFourthTap()
+                                && !mShortcutTriggered) {
+                            clearPendingTripleTapEvent();
+                            mPendingTripleTapEvent = MotionEvent.obtain(event);
+                            mHandler.sendEmptyMessageDelayed(MESSAGE_ON_TRIPLE_TAP,
+                                    mMultiTapMaxDelay);
+                        } else {
+                            onTripleTap(/* up= */ event);
+                        }
                     } else if (
                             // Possible to be false on: 3tap&drag -> scale -> PTR_UP -> UP
                             isFingerDown()
@@ -1006,8 +1060,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                                     || (distance(mLastDown, mLastUp) >= mSwipeMinDistance))) {
                         transitionToDelegatingStateAndClear();
 
-                    } else if (Flags.reduceInteractiveDelayWithMagnification()
-                            && !mDetectSingleFingerTripleTap) {
+                    } else if (!mDetectSingleFingerTripleTap) {
                         transitionToDelegatingStateAndClear();
                     }
                 }
@@ -1119,6 +1172,15 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             mHandler.removeMessages(MESSAGE_ON_TRIPLE_TAP_AND_HOLD);
             mHandler.removeMessages(MESSAGE_TRANSITION_TO_DELEGATING_STATE);
             mHandler.removeMessages(MESSAGE_TRANSITION_TO_PANNINGSCALING_STATE);
+            mHandler.removeMessages(MESSAGE_ON_TRIPLE_TAP);
+            clearPendingTripleTapEvent();
+        }
+
+        private void clearPendingTripleTapEvent() {
+            if (mPendingTripleTapEvent != null) {
+                mPendingTripleTapEvent.recycle();
+                mPendingTripleTapEvent = null;
+            }
         }
 
         protected void cacheDelayedMotionEvent(MotionEvent event, MotionEvent rawEvent,
@@ -1135,17 +1197,8 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                 mLastUp = MotionEvent.obtain(event);
             }
 
-            MotionEventInfo info = MotionEventInfo.obtain(event, rawEvent,
-                    policyFlags);
-            if (mDelayedEventQueue == null) {
-                mDelayedEventQueue = info;
-            } else {
-                MotionEventInfo tail = mDelayedEventQueue;
-                while (tail.mNext != null) {
-                    tail = tail.mNext;
-                }
-                tail.mNext = info;
-            }
+            MotionEventInfo info = MotionEventInfo.obtain(event, rawEvent, policyFlags);
+            mDelayedEventQueue = MotionEventInfo.appendOrCreate(mDelayedEventQueue, info);
         }
 
         protected void sendDelayedMotionEvents() {
@@ -1159,26 +1212,20 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             final long offset = Math.min(
                     SystemClock.uptimeMillis() - mLastDetectingDownEventTime, mMultiTapMaxDelay);
 
-            do {
-                MotionEventInfo info = mDelayedEventQueue;
-                mDelayedEventQueue = info.mNext;
-
-                MotionEvent newEvent = AccessibilityMotionEventBuilder.fromBaseEvent(info.event)
-                        .setTimeOffset(offset).build();
-                handleTouchEventWith(mDelegatingState, newEvent, info.rawEvent,
-                        info.policyFlags);
+            MotionEventInfo.consume(mDelayedEventQueue, info -> {
+                MotionEvent newEvent = AccessibilityMotionEventBuilder.fromBaseEvent(
+                                info.getEvent()).setTimeOffset(offset).build();
+                handleTouchEventWith(mDelegatingState, newEvent, info.getRawEvent(),
+                        info.getPolicyFlags());
                 newEvent.recycle();
-
                 info.recycle();
-            } while (mDelayedEventQueue != null);
+            });
+            mDelayedEventQueue = null;
         }
 
         protected void clearDelayedMotionEvents() {
-            while (mDelayedEventQueue != null) {
-                MotionEventInfo info = mDelayedEventQueue;
-                mDelayedEventQueue = info.mNext;
-                info.recycle();
-            }
+            MotionEventInfo.clear(mDelayedEventQueue);
+            mDelayedEventQueue = null;
             mPreLastDown = null;
             mPreLastUp = null;
             mLastDown = null;
@@ -1201,13 +1248,13 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         protected void onTripleTap(MotionEvent up) {
             if (DEBUG_DETECTING) {
                 Slog.i(mTag, "onTripleTap(); delayed: "
-                        + MotionEventInfo.toString(mDelayedEventQueue));
+                        + MotionEventInfo.dumpToString(mDelayedEventQueue));
             }
 
             // We put mShortcutTriggered into conditions.
             // The reason is when the shortcut is triggered,
-            //   the magnifier is activated and keeps in scale 1.0,
-            //   and in this case, we still want to zoom on the magnifier.
+            //   magnification is activated and keeps in scale 1.0,
+            //   and in this case, we still want to zoom on magnification.
             if (!isActivated() || mShortcutTriggered) {
                 mPromptController.showNotificationIfNeeded();
                 zoomOn(up.getX(), up.getY());
@@ -1245,7 +1292,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             return "DetectingState{"
                     + "tapCount()=" + tapCount()
                     + ", mShortcutTriggered=" + mShortcutTriggered
-                    + ", mDelayedEventQueue=" + MotionEventInfo.toString(mDelayedEventQueue)
+                    + ", mDelayedEventQueue=" + MotionEventInfo.dumpToString(mDelayedEventQueue)
                     + '}';
         }
 
@@ -1259,7 +1306,6 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             }
             if (DEBUG_DETECTING) Slog.i(mTag, "setShortcutTriggered(" + state + ")");
 
-            mCallback.onShortcutTriggerChanged(mDisplayId, getMode(), state);
             mShortcutTriggered = state;
         }
 
@@ -1416,111 +1462,6 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
         return !(Float.isNaN(pointerDownLocation.x) && Float.isNaN(pointerDownLocation.y));
     }
 
-    public static final class MotionEventInfo {
-
-        private static final int MAX_POOL_SIZE = 10;
-        private static final Object sLock = new Object();
-        private static MotionEventInfo sPool;
-        private static int sPoolSize;
-
-        private MotionEventInfo mNext;
-        private boolean mInPool;
-
-        public MotionEvent event;
-        public MotionEvent rawEvent;
-        public int policyFlags;
-
-        public static MotionEventInfo obtain(MotionEvent event, MotionEvent rawEvent,
-                int policyFlags) {
-            synchronized (sLock) {
-                MotionEventInfo info = obtainInternal();
-                info.initialize(event, rawEvent, policyFlags);
-                return info;
-            }
-        }
-
-        @NonNull
-        private static MotionEventInfo obtainInternal() {
-            MotionEventInfo info;
-            if (sPoolSize > 0) {
-                sPoolSize--;
-                info = sPool;
-                sPool = info.mNext;
-                info.mNext = null;
-                info.mInPool = false;
-            } else {
-                info = new MotionEventInfo();
-            }
-            return info;
-        }
-
-        private void initialize(MotionEvent event, MotionEvent rawEvent,
-                int policyFlags) {
-            this.event = MotionEvent.obtain(event);
-            this.rawEvent = MotionEvent.obtain(rawEvent);
-            this.policyFlags = policyFlags;
-        }
-
-        public void recycle() {
-            synchronized (sLock) {
-                if (mInPool) {
-                    throw new IllegalStateException("Already recycled.");
-                }
-                clear();
-                if (sPoolSize < MAX_POOL_SIZE) {
-                    sPoolSize++;
-                    mNext = sPool;
-                    sPool = this;
-                    mInPool = true;
-                }
-            }
-        }
-
-        public MotionEventInfo getNext() {
-            return mNext;
-        }
-
-        public void setNext(MotionEventInfo info) {
-            mNext = info;
-        }
-
-        private void clear() {
-            event = recycleAndNullify(event);
-            rawEvent = recycleAndNullify(rawEvent);
-            policyFlags = 0;
-        }
-
-        static int countOf(MotionEventInfo info, int eventType) {
-            if (info == null) return 0;
-            return (info.event.getAction() == eventType ? 1 : 0)
-                    + countOf(info.mNext, eventType);
-        }
-
-        static List<Long> intervalsOf(MotionEventInfo info, int eventType) {
-            List<Long> intervals = new ArrayList<>();
-            MotionEventInfo current = info;
-            MotionEventInfo previous = null;
-
-            while (current != null) {
-                if (current.event.getAction() == eventType) {
-                    if (previous != null) {
-                        intervals.add(current.event.getDownTime() - previous.event.getDownTime());
-                    }
-                    previous = current;
-                }
-                current = current.mNext;
-            }
-            return intervals;
-        }
-
-        public static String toString(MotionEventInfo info) {
-            return info == null
-                    ? ""
-                    : MotionEvent.actionToString(info.event.getAction()).replace("ACTION_", "")
-                            + " " + MotionEventInfo.toString(info.mNext);
-        }
-    }
-
     /**
      * BroadcastReceiver used to cancel the magnification shortcut when the screen turns off
      */
@@ -1662,11 +1603,11 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
 
         @Override
         public boolean onScroll(
-                MotionEvent first, MotionEvent second, float distanceX, float distanceY) {
+                MotionEvent downEvent, MotionEvent moveEvent, float distanceX, float distanceY) {
             if (mCurrentState != mSinglePanningState) {
                 return true;
             }
-            onPan(second);
+            onPan(moveEvent);
             mFullScreenMagnificationController.offsetMagnifiedRegion(
                     mDisplayId,
                     distanceX,
@@ -1683,7 +1624,7 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
                                 + mFullScreenMagnificationController.isAtEdge(mDisplayId));
             }
             if (mOverscrollHandler != null) {
-                mOverscrollHandler.onScrollStateChanged(first, second);
+                mOverscrollHandler.onScrollStateChanged(downEvent, moveEvent);
             }
             return /* event consumed: */ true;
         }
@@ -1721,8 +1662,8 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             mEdgeCooldown = false;
         }
 
-        protected boolean warpEffectReset(MotionEvent second) {
-            float scale = calculateOverscrollScale(second);
+        protected boolean warpEffectReset(MotionEvent event) {
+            float scale = calculateOverscrollScale(event);
             if (scale < 0) return false;
             mFullScreenMagnificationController.setScaleAndCenter(
                     /* displayId= */ mDisplayId,
@@ -1738,17 +1679,17 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             return false;
         }
 
-        private float calculateOverscrollScale(MotionEvent second) {
+        private float calculateOverscrollScale(MotionEvent event) {
             // if at left and overshootDistX is negative or if at right and overshootDistX is
             // positive then user is not in overscroll state anymore overscroll state. Reset
             // overscroll values by clearing
-            float overshootDistX = second.getX() - mReachedEdgeCoord.x;
+            float overshootDistX = event.getX() - mReachedEdgeCoord.x;
             if ((mOverscrollState == OVERSCROLL_LEFT_EDGE && overshootDistX < 0)
                     || (mOverscrollState == OVERSCROLL_RIGHT_EDGE && overshootDistX > 0)) {
                 clearEdgeState();
                 return -1.0f;
             }
-            float overshootDistY = second.getY() - mReachedEdgeCoord.y;
+            float overshootDistY = event.getY() - mReachedEdgeCoord.y;
             float overshootDist = (float) (Math.hypot(abs(overshootDistX), abs(overshootDistY)));
             Rect bounds = new Rect();
             mFullScreenMagnificationController.getMagnificationBounds(mDisplayId, bounds);
@@ -1815,21 +1756,21 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             }
         }
 
-        private void onScrollStateChanged(MotionEvent first, MotionEvent second) {
+        private void onScrollStateChanged(MotionEvent downEvent, MotionEvent moveEvent) {
             if (mFullScreenMagnificationController.isAtEdge(mDisplayId)) {
-                vibrateIfNeeded(second);
-                setPivotEdge(second);
+                vibrateIfNeeded(moveEvent);
+                setPivotEdge(moveEvent);
             }
             switch (mOverscrollState) {
                 case OVERSCROLL_NONE:
-                    onNoOverscroll(first, second);
+                    onNoOverscroll(downEvent, moveEvent);
                     break;
                 case OVERSCROLL_VERTICAL_EDGE:
-                    onVerticalOverscroll();
+                    onVerticalOverscroll(moveEvent);
                     break;
                 case OVERSCROLL_LEFT_EDGE:
                 case OVERSCROLL_RIGHT_EDGE:
-                    onHorizontalOverscroll(second);
+                    onHorizontalOverscroll(moveEvent);
                     break;
                 default:
                     Slog.d(mTag, "Invalid overscroll state");
@@ -1837,21 +1778,50 @@ public class FullScreenMagnificationGestureHandler extends MagnificationGestureH
             }
         }
 
-        public void onNoOverscroll(MotionEvent first, MotionEvent second) {
-            mOverscrollState = overscrollState(second, new PointF(first.getX(), first.getY()));
+        public void onNoOverscroll(MotionEvent downEvent, MotionEvent moveEvent) {
+            mOverscrollState =
+                    overscrollState(moveEvent, new PointF(downEvent.getX(), downEvent.getY()));
         }
 
-        public void onVerticalOverscroll() {
+        public void onVerticalOverscroll(MotionEvent event) {
             clearEdgeState();
+            if (Flags.fixFullscreenMagnificationOverscrollDelegation()) {
+                sendDownEventsForDelegation(event);
+            }
             transitionTo(mDelegatingState);
         }
 
-        public void onHorizontalOverscroll(MotionEvent second) {
-            boolean reset = warpEffectReset(second);
+        public void onHorizontalOverscroll(MotionEvent event) {
+            boolean reset = warpEffectReset(event);
             if (reset) {
                 mFullScreenMagnificationController.reset(mDisplayId, /* animate */ true);
                 clearEdgeState();
+                if (Flags.fixFullscreenMagnificationOverscrollDelegation()) {
+                    sendDownEventsForDelegation(event);
+                }
                 transitionTo(mDelegatingState);
+            }
+        }
+
+        /**
+         * Sends down events for all current pointers in the {@code ongoingEvent} to the
+         * {@link DelegatingState}. This is used when transitioning from an overscroll state
+         * to ensure that the delegated gesture starts with proper DOWN events.
+         *
+         * @param ongoingEvent The current motion event.
+         */
+        private void sendDownEventsForDelegation(MotionEvent ongoingEvent) {
+            int pointerCount = ongoingEvent.getPointerCount();
+            for (int i = 1; i <= pointerCount; i++) {
+                int action = i == 1
+                        ? ACTION_DOWN
+                        : (ACTION_POINTER_DOWN | ((i - 1) << ACTION_POINTER_INDEX_SHIFT));
+                MotionEvent tmp = AccessibilityMotionEventBuilder.fromBaseEvent(ongoingEvent)
+                        .setAction(action)
+                        .keepFirstPointers(i)
+                        .build();
+                handleTouchEventWith(mDelegatingState, tmp, tmp, mPolicyFlags);
+                tmp.recycle();
             }
         }
 

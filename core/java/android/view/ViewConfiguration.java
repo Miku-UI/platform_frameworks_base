@@ -18,7 +18,9 @@ package android.view;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.annotation.TestApi;
 import android.annotation.UiContext;
 import android.app.Activity;
@@ -37,12 +39,13 @@ import android.os.Bundle;
 import android.os.RemoteException;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
-import android.util.LongSparseArray;
 import android.util.TypedValue;
 import android.view.flags.Flags;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
+
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Contains methods to standard constants used in the UI for timeouts, sizes, and distances.
@@ -78,8 +81,8 @@ public class ViewConfiguration {
     /**
      * Defines the default duration in milliseconds before a press turns into
      * a long press
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_LONG_PRESS_TIMEOUT = 400;
 
     /**
@@ -244,7 +247,7 @@ public class ViewConfiguration {
     /** Value used as a maximum fling velocity, when fling is not supported. */
     private static final int NO_FLING_MAX_VELOCITY = Integer.MIN_VALUE;
 
-    /** @hide */
+    @Hide
     public static final int NO_HAPTIC_SCROLL_TICK_INTERVAL = Integer.MAX_VALUE;
 
     /**
@@ -347,9 +350,8 @@ public class ViewConfiguration {
      * The default number of milliseconds required to invert the text cursor's pixels.
      *
      * Keep in sync with core/res/res/values/integers.xml.
-     *
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_TEXT_CURSOR_BLINK_INTERVAL_MS = 500;
 
     /**
@@ -357,9 +359,8 @@ public class ViewConfiguration {
      * comfortable for users with photosensitivity.
      *
      * Keep in sync with core/res/res/values/arrays.xml.
-     *
-     * @hide
      */
+    @Hide
     public static final int MIN_TEXT_CURSOR_BLINK_INTERVAL_MS = 333;
 
     /**
@@ -367,10 +368,77 @@ public class ViewConfiguration {
      * text cursor does not blink at all.
      *
      * Keep in sync with core/res/res/values/integers.xml.
-     *
-     * @hide
      */
+    @Hide
     public static final int NO_BLINK_TEXT_CURSOR_BLINK_INTERVAL_MS = 0;
+
+    /**
+     * The deceleration factor in a {@link KinematicScrollerSystem} following laminar drag forces
+     * when a fling occurs at high velocity
+     */
+    private static final float FLING_DECELERATION_FACTOR_FOR_FAST = 1.6f;
+
+    /**
+     * The deceleration factor in a {@link KinematicScrollerSystem} following laminar drag forces
+     * when a fling occurs at low velocity
+     */
+    private static final float FLING_DECELERATION_FACTOR_FOR_SLOW = 2.3f;
+
+    /**
+     * In a {@link KinematicScrollerSystem}, a fling velocity is considered high if it exceeds this
+     * threshold in Dp/s.
+     */
+    private static final float FLING_FAST_VELOCITY_THRESHOLD_DP = 7000f;
+
+    /**
+     * In a {@link KinematicScrollerSystem}, a fling velocity is considered low if it falls below
+     * this threshold.
+     */
+    private static final float FLING_SLOW_VELOCITY_THRESHOLD_DP = 1000f;
+
+    /**
+     * The final approach deceleration of a {@link KinematicScrollerSystem} following laminar drag
+     * forces. Given in Dp/s^2
+     */
+    private static final float FLING_FINAL_APPROACH_DECELERATION_DP = 33.25f;
+
+    /**
+     * The velocity threshold of a {@link KinematicScrollerSystem} following laminar drag forces.
+     * The current velocity of the scroller is compared to this threshold to choose on computations.
+     * Given in Dp/s.
+     */
+    private static final float FLING_DECELERATION_VELOCITY_THRESHOLD_DP = 2865f;
+
+    /**
+     * An additional velocity added to the {@link #MINIMUM_FLING_VELOCITY} required for a fling to
+     * be considered a full fling gesture. Flings with velocities below this resulting value are
+     * considered micro-fling gestures and subject to a higher drag force. Given in Dp/s.
+     */
+    private static final float FLING_ADDITIONAL_VELOCITY_FOR_FULL_FLING_DP = 300f;
+
+    /**
+     * The minimum velocity of a fling such that a {@link KinematicScrollerSystem} accumulates the
+     * fling velocity. Given in Dp/s.
+     */
+    private static final float FLING_VELOCITY_ACCUMULATION_THRESHOLD_DP = 5500f;
+
+    /**
+     * The maximum velocity of a fling such that would be accumulated over the current velocity of a
+     * a {@link KinematicScrollerSystem}. Given in Dp/s.
+     */
+    private static final float FLING_MAX_VELOCITY_ACCUMULATED_DP = 10000f;
+
+    /**
+     * The time interval that a {@link KinematicScrollerSystem} will take to fully accumulate a
+     * velocity. Given in milliseconds.
+     */
+    private static final long FLING_ACCUMULATION_TIME_MS = 50L;
+
+    /**
+     * The timeout interval since the scroller was finished/aborted within which consecutive flings
+     * are allowed to accumulate velocity. Given in milliseconds.
+     */
+    private static final long FLING_ACCUMULATION_TIMEOUT_MS = 200L;
 
     private static ResourceCache sResourceCache = new ResourceCache();
 
@@ -383,6 +451,8 @@ public class ViewConfiguration {
     private final int mMaximumRotaryEncoderFlingVelocity;
     private final int mRotaryEncoderHapticScrollFeedbackTickIntervalPixels;
     private final boolean mRotaryEncoderHapticScrollFeedbackEnabled;
+    private final boolean mRotaryNavigationEnabled;
+    private final int mRotaryNavigationThresholdPixels;
     private final int mScrollbarSize;
     private final int mTouchSlop;
     private final int mHandwritingSlop;
@@ -413,6 +483,17 @@ public class ViewConfiguration {
     private final int mDoubleTapTimeoutMillis;
     private final int mDoubleTapMinTimeMillis;
     private final float mScrollFriction;
+    private final float mFlingLaminarDecelerationFast;
+    private final float mFlingLaminarDecelerationSlow;
+    private final float mScaledFlingFastThreshold;
+    private final float mScaledFlingSlowThreshold;
+    private final float mScaledFlingFinalApproachDeceleration;
+    private final float mScaledFlingDecelerationThreshold;
+    private final float mScaledMicroFlingVelocityThreshold;
+    private final float mScaledFlingAccumulationThreshold;
+    private final float mScaledFlingMaximumAccumulatedVelocity;
+    private final long mFlingAccumulationTimeMillis;
+    private final long mFlingAccumulationTimeoutMillis;
 
     private int mDeviceId = Context.DEVICE_ID_INVALID;
 
@@ -421,7 +502,8 @@ public class ViewConfiguration {
     @UnsupportedAppUsage
     private boolean sHasPermanentMenuKeySet;
 
-    static final LongSparseArray<ViewConfiguration> sConfigurations = new LongSparseArray<>(2);
+    static final ConcurrentHashMap<Long, ViewConfiguration> sConfigurations =
+            new ConcurrentHashMap<>(2);
 
     /**
      * @deprecated Use {@link android.view.ViewConfiguration#get(android.content.Context)} instead.
@@ -436,6 +518,8 @@ public class ViewConfiguration {
         mMinimumRotaryEncoderFlingVelocity = MINIMUM_FLING_VELOCITY;
         mMaximumRotaryEncoderFlingVelocity = MAXIMUM_FLING_VELOCITY;
         mRotaryEncoderHapticScrollFeedbackEnabled = false;
+        mRotaryNavigationEnabled = false;
+        mRotaryNavigationThresholdPixels = -1;
         mRotaryEncoderHapticScrollFeedbackTickIntervalPixels = NO_HAPTIC_SCROLL_TICK_INTERVAL;
         mViewBasedRotaryEncoderScrollHapticsEnabledConfig = false;
         mScrollbarSize = SCROLL_BAR_SIZE;
@@ -472,6 +556,18 @@ public class ViewConfiguration {
         mDoubleTapTimeoutMillis = sResourceCache.getDoubleTapTimeout();
         mDoubleTapMinTimeMillis = sResourceCache.getDoubleTapMinTime();
         mScrollFriction = sResourceCache.getScrollFriction();
+        mFlingLaminarDecelerationFast = FLING_DECELERATION_FACTOR_FOR_FAST;
+        mFlingLaminarDecelerationSlow = FLING_DECELERATION_FACTOR_FOR_SLOW;
+        mScaledFlingFastThreshold = FLING_FAST_VELOCITY_THRESHOLD_DP;
+        mScaledFlingSlowThreshold = FLING_SLOW_VELOCITY_THRESHOLD_DP;
+        mScaledFlingFinalApproachDeceleration = FLING_FINAL_APPROACH_DECELERATION_DP;
+        mScaledFlingDecelerationThreshold = FLING_DECELERATION_VELOCITY_THRESHOLD_DP;
+        mScaledMicroFlingVelocityThreshold =
+                mMinimumFlingVelocity + FLING_ADDITIONAL_VELOCITY_FOR_FULL_FLING_DP;
+        mScaledFlingAccumulationThreshold = FLING_VELOCITY_ACCUMULATION_THRESHOLD_DP;
+        mScaledFlingMaximumAccumulatedVelocity = FLING_MAX_VELOCITY_ACCUMULATED_DP;
+        mFlingAccumulationTimeMillis = FLING_ACCUMULATION_TIME_MS;
+        mFlingAccumulationTimeoutMillis = FLING_ACCUMULATION_TIMEOUT_MS;
     }
 
     /**
@@ -587,6 +683,10 @@ public class ViewConfiguration {
                 res.getBoolean(R.bool
                                 .config_viewRotaryEncoderHapticScrollFedbackEnabled);
 
+        mRotaryNavigationEnabled = res.getBoolean(R.bool.config_rotaryNavigationEnabled);
+        mRotaryNavigationThresholdPixels = res.getDimensionPixelSize(
+                com.android.internal.R.dimen.config_rotaryNavigationThreshold);
+
         mGlobalActionsKeyTimeout = res.getInteger(R.integer.config_globalActionsKeyTimeout);
 
         mHorizontalScrollFactor = res.getDimensionPixelSize(R.dimen.config_horizontalScrollFactor);
@@ -614,6 +714,23 @@ public class ViewConfiguration {
         mDoubleTapMinTimeMillis = res.getInteger(R.integer.config_doubleTapMinTimeMillis);
         mScrollFriction = res.getFloat(R.dimen.config_scrollFriction);
 
+        mFlingLaminarDecelerationFast = FLING_DECELERATION_FACTOR_FOR_FAST;
+        mFlingLaminarDecelerationSlow = FLING_DECELERATION_FACTOR_FOR_SLOW;
+        mScaledFlingFastThreshold = sizeAndDensity * FLING_FAST_VELOCITY_THRESHOLD_DP;
+        mScaledFlingSlowThreshold = sizeAndDensity * FLING_SLOW_VELOCITY_THRESHOLD_DP;
+        mScaledFlingFinalApproachDeceleration =
+                sizeAndDensity * FLING_FINAL_APPROACH_DECELERATION_DP;
+        mScaledFlingDecelerationThreshold =
+                sizeAndDensity * FLING_DECELERATION_VELOCITY_THRESHOLD_DP;
+        mScaledMicroFlingVelocityThreshold =
+                sizeAndDensity * FLING_ADDITIONAL_VELOCITY_FOR_FULL_FLING_DP
+                        + mMinimumFlingVelocity;
+        mScaledFlingAccumulationThreshold =
+                sizeAndDensity * FLING_VELOCITY_ACCUMULATION_THRESHOLD_DP;
+        mScaledFlingMaximumAccumulatedVelocity = sizeAndDensity * FLING_MAX_VELOCITY_ACCUMULATED_DP;
+        mFlingAccumulationTimeMillis = FLING_ACCUMULATION_TIME_MS;
+        mFlingAccumulationTimeoutMillis = FLING_ACCUMULATION_TIMEOUT_MS;
+
         mDeviceId = context.getDeviceId();
     }
 
@@ -628,6 +745,8 @@ public class ViewConfiguration {
      */
     public static ViewConfiguration get(@NonNull @UiContext Context context) {
         final long key = createKey(context);
+        // We can have a TOCTOU race condition below, but that's fine; in the worst case an extra
+        // ViewConfiguration instance will be created but it will not affect correctness.
         ViewConfiguration configuration = sConfigurations.get(key);
         if (configuration == null) {
             configuration = new ViewConfiguration(context);
@@ -641,9 +760,8 @@ public class ViewConfiguration {
      * Removes cached ViewConfiguration instances, so that we can ensure `get` constructs a new
      * ViewConfiguration instance. This is useful for testing the behavior and performance of
      * creating ViewConfiguration the first time.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static void resetCacheForTesting() {
         sConfigurations.clear();
@@ -652,9 +770,8 @@ public class ViewConfiguration {
 
     /**
      * Sets the ViewConfiguration cached instanc for a given Context for testing.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static void setInstanceForTesting(Context context, ViewConfiguration instance) {
         sConfigurations.put(createKey(context), instance);
@@ -681,8 +798,8 @@ public class ViewConfiguration {
 
     /**
      * @return the minimum size of the scrollbar thumb's touch target in pixels
-     * @hide
      */
+    @Hide
     public int getScaledMinScrollbarTouchTarget() {
         return mMinScrollbarTouchTarget;
     }
@@ -861,9 +978,8 @@ public class ViewConfiguration {
      * @return the minimum duration in milliseconds between the first tap's
      * up event and the second tap's down event for an interaction to be considered a
      * double-tap.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static int getDoubleTapMinTime() {
         return sResourceCache.getDoubleTapMinTime();
@@ -873,9 +989,8 @@ public class ViewConfiguration {
      * @return the minimum duration in milliseconds between the first tap's
      * up event and the second tap's down event for an interaction to be considered a
      * double-tap.
-     *
-     * @hide
      */
+    @Hide
     public int getDoubleTapMinTimeMillis() {
         return mDoubleTapMinTimeMillis;
     }
@@ -884,8 +999,8 @@ public class ViewConfiguration {
      * @return the maximum distance in pixels that a touch pad touch can move
      * before being released for it to be considered a tap (click) as opposed
      * to a hover movement gesture.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static int getHoverTapSlop() {
         return sResourceCache.getHoverTapSlop();
@@ -946,8 +1061,8 @@ public class ViewConfiguration {
     /**
      * @return Distance in pixels the first touch can wander before we do not consider this a
      * potential double tap event
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public int getScaledDoubleTapTouchSlop() {
         return mDoubleTapTouchSlop;
@@ -965,9 +1080,9 @@ public class ViewConfiguration {
      * @return Distance in dips between the first touch and second touch to still be
      *         considered a double tap
      * @deprecated Use {@link #getScaledDoubleTapSlop()} instead.
-     * @hide The only client of this should be GestureDetector, which needs this
      *       for clients that still use its deprecated constructor.
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public static int getDoubleTapSlop() {
@@ -996,9 +1111,8 @@ public class ViewConfiguration {
      * during the {@link #getSendRecurringAccessibilityEventsInterval()} time frame.
      *
      * @return The delay in milliseconds.
-     *
-     * @hide
      */
+    @Hide
     public static long getSendRecurringAccessibilityEventsInterval() {
         return SEND_RECURRING_ACCESSIBILITY_EVENTS_INTERVAL_MILLIS;
     }
@@ -1058,11 +1172,112 @@ public class ViewConfiguration {
     }
 
     /**
+     * @return the deceleration factor in a {@link KinematicScrollerSystem} following laminar drag
+     *     forces when the fling velocity is high (see {@link #FLING_FAST_VELOCITY_THRESHOLD_DP}.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getFastFlingLaminarDeceleration() {
+        return mFlingLaminarDecelerationFast;
+    }
+
+    /**
+     * @return the deceleration factor in a {@link KinematicScrollerSystem} following laminar drag
+     *     forces when the fling velocity is low (see {@link #FLING_SLOW_VELOCITY_THRESHOLD_DP}.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getSlowFlingLaminarDeceleration() {
+        return mFlingLaminarDecelerationSlow;
+    }
+
+    /**
+     * @return the velocity threshold of a {@link KinematicScrollerSystem} to determine if a fling
+     *      is fast.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingFastThreshold() {
+        return mScaledFlingFastThreshold;
+    }
+
+    /**
+     * @return the velocity threshold of a {@link KinematicScrollerSystem} to determine if a fling
+     *      is slow.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingSlowThreshold() {
+        return mScaledFlingSlowThreshold;
+    }
+
+    /**
+     * @return the final approach deceleration of a {@link KinematicScrollerSystem} following
+     *     laminar drag forces. Measured in pixels per second^2.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingFinalApproachDeceleration() {
+        return mScaledFlingFinalApproachDeceleration;
+    }
+
+    /**
+     * @return the velocity threshold of a {@link KinematicScrollerSystem} following laminar drag
+     *     forces. Measured in pixels per second.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingDecelerationThreshold() {
+        return mScaledFlingDecelerationThreshold;
+    }
+
+    /**
+     * @return the velocity threshold of a {@link KinematicScrollerSystem} following laminar drag
+     *     forces that decides if a fling considered a micro-fling gesture. These are subject to a
+     *     higher drag force. Measured in pixels per second.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledMicroFlingVelocityThreshold() {
+        return mScaledMicroFlingVelocityThreshold;
+    }
+
+    /**
+     * @return the minimum velocity of a fling such that a {@link KinematicScrollerSystem}
+     *     accumulates the fling velocity. Measured in pixels per second.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingAccumulationThreshold() {
+        return mScaledFlingAccumulationThreshold;
+    }
+
+    /**
+     * @return the maximum velocity of a fling such that would be accumulated over the current
+     *     velocity of a {@link KinematicScrollerSystem}. Measured in pixels per second.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public float getScaledFlingMaximumAccumulatedVelocity() {
+        return mScaledFlingMaximumAccumulatedVelocity;
+    }
+
+    /**
+     * @return the time interval that a {@link KinematicScrollerSystem} will take to fully
+     *     accumulate a velocity. Measured in milliseconds.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public long getFlingAccumulationTimeMillis() {
+        return mFlingAccumulationTimeMillis;
+    }
+
+    /**
+     * @return The timeout interval since the scroller was finished/aborted within which consecutive
+     *     flings are allowed to accumulate velocity. For the user to add velocity to an ongoing
+     *     fling, they must be touching the screen for no longer than this number of milliseconds
+     *     before releasing the follow-up fling.
+     */
+    @FlaggedApi(Flags.FLAG_PHYSICAL_SCROLLING)
+    public long getFlingAccumulationTimeoutMillis() {
+        return mFlingAccumulationTimeoutMillis;
+    }
+
+    /**
      * @return Amount to scroll in response to a {@link MotionEvent#ACTION_SCROLL} event. Multiply
      * this by the event's axis value to obtain the number of pixels to be scrolled.
-     *
-     * @removed
      */
+    @RemovedFromApi
     public int getScaledScrollFactor() {
         return (int) mVerticalScrollFactor;
     }
@@ -1151,7 +1366,6 @@ public class ViewConfiguration {
      *
      * @return how long a user needs to press the relevant key to bring up
      *   the global actions dialog.
-     * @hide
      */
     @TestApi
     public long getDeviceGlobalActionKeyTimeout() {
@@ -1164,8 +1378,8 @@ public class ViewConfiguration {
      *
      * @return how long a user needs to press the relevant keys to trigger
      *   the screenshot chord.
-     * @hide
      */
+    @Hide
     public long getScreenshotChordKeyTimeout() {
         return mScreenshotChordKeyTimeout;
     }
@@ -1176,8 +1390,8 @@ public class ViewConfiguration {
      *
      * @return how long a user needs to press the relevant keys to activate the accessibility
      *   shortcut.
-     * @hide
      */
+    @Hide
     public long getAccessibilityShortcutKeyTimeout() {
         return A11Y_SHORTCUT_KEY_TIMEOUT;
     }
@@ -1185,8 +1399,8 @@ public class ViewConfiguration {
     /**
      * @return The amount of time a user needs to press the relevant keys to activate the
      *   accessibility shortcut after it's confirmed that accessibility shortcut is used.
-     * @hide
      */
+    @Hide
     public long getAccessibilityShortcutKeyTimeoutAfterConfirmation() {
         return A11Y_SHORTCUT_KEY_TIMEOUT_AFTER_CONFIRMATION;
     }
@@ -1379,9 +1593,8 @@ public class ViewConfiguration {
      * @see InputDevice#getMotionRanges()
      * @see InputDevice#getMotionRange(int)
      * @see InputDevice#getMotionRange(int, int)
-     *
-     * @hide
      */
+    @Hide
     public boolean isHapticScrollFeedbackEnabled(int inputDeviceId, int axis, int source) {
         if (!isInputDeviceInfoValid(inputDeviceId, axis, source)) return false;
 
@@ -1394,6 +1607,63 @@ public class ViewConfiguration {
         }
 
         return false;
+    }
+
+    /**
+     * Checks whether focus navigation is enabled for a motion generated by a specific
+     * input device configuration and motion axis.
+     *
+     * <p>When enabled, the input should be used for focus navigation and highlighting in
+     * addition to or instead of scrolling. This allows for a touch-free navigation experience.
+     *
+     * @param inputDeviceId the ID of the {@link InputDevice} that generated the motion.
+     * @param axis the axis of the motion.
+     * @param source the input source of the motion.
+     * @return {@code true} if focus navigation is enabled for the given configuration.
+     */
+    @FlaggedApi(android.view.flags.Flags.FLAG_HW_ROTARY_NAVIGATION)
+    public boolean isFocusNavigationEnabled(int inputDeviceId, int axis, int source) {
+        if (!Flags.hwRotaryNavigation()) {
+            return false;
+        }
+        if (!isInputDeviceInfoValid(inputDeviceId, axis, source)) {
+            return false;
+        }
+
+        if (source == InputDevice.SOURCE_ROTARY_ENCODER && axis == MotionEvent.AXIS_SCROLL) {
+            return mRotaryNavigationEnabled;
+        }
+
+        return false;
+    }
+
+    /**
+     * Provides the focus traversal threshold (in pixels) for a motion generated by a specific
+     * input device configuration and motion axis.
+     *
+     * <p>Focus traversal threshold here refers to the minimum movement distance required
+     * to trigger a focus traversal event.
+     *
+     * @param inputDeviceId the ID of the {@link InputDevice} that generated the motion.
+     * @param axis the axis of the motion.
+     * @param source the input source of the motion.
+     * @return the focus traversal threshold in pixels. If focus traversal is not supported for the
+     *      given configuration, this method returns -1.
+     */
+    @FlaggedApi(android.view.flags.Flags.FLAG_HW_ROTARY_NAVIGATION)
+    public int getFocusTraversalThreshold(int inputDeviceId, int axis, int source) {
+        if (!Flags.hwRotaryNavigation()) {
+            return -1;
+        }
+        if (!isInputDeviceInfoValid(inputDeviceId, axis, source)) {
+            return -1;
+        }
+
+        if (source == InputDevice.SOURCE_ROTARY_ENCODER && axis == MotionEvent.AXIS_SCROLL) {
+            return mRotaryNavigationEnabled ? mRotaryNavigationThresholdPixels : -1;
+        }
+
+        return -1;
     }
 
     /**
@@ -1427,9 +1697,8 @@ public class ViewConfiguration {
      *      returns {@code Integer.MAX_VALUE}.
      *
      * @see #isHapticScrollFeedbackEnabled(int, int, int)
-     *
-     * @hide
      */
+    @Hide
     public int getHapticScrollFeedbackTickInterval(int inputDeviceId, int axis, int source) {
         if (!mRotaryEncoderHapticScrollFeedbackEnabled) {
             return NO_HAPTIC_SCROLL_TICK_INTERVAL;
@@ -1449,9 +1718,8 @@ public class ViewConfiguration {
     /**
      * Checks if the View-based haptic scroll feedback implementation is enabled for
      * {@link InputDevice#SOURCE_ROTARY_ENCODER}s.
-     *
-     * @hide
      */
+    @Hide
     public boolean isViewBasedRotaryEncoderHapticScrollFeedbackEnabled() {
         return mViewBasedRotaryEncoderScrollHapticsEnabledConfig
                 && Flags.useViewBasedRotaryEncoderScrollHaptics();
@@ -1492,9 +1760,9 @@ public class ViewConfiguration {
     }
 
     /**
-     * @hide
      * @return Whether or not marquee should use fading edges.
      */
+    @Hide
     @UnsupportedAppUsage
     public boolean isFadingMarqueeEnabled() {
         return mFadingMarqueeEnabled;
@@ -1503,8 +1771,8 @@ public class ViewConfiguration {
     /**
      * @return the timeout value in milliseconds to adjust the selection span and actions for the
      *         selected text when TextClassifier has been initialized.
-     * @hide
      */
+    @Hide
     public int getSmartSelectionInitializedTimeout() {
         return mSmartSelectionInitializedTimeout;
     }
@@ -1512,8 +1780,8 @@ public class ViewConfiguration {
     /**
      * @return the timeout value in milliseconds to adjust the selection span and actions for the
      *         selected text when TextClassifier has not been initialized.
-     * @hide
      */
+    @Hide
     public int getSmartSelectionInitializingTimeout() {
         return mSmartSelectionInitializingTimeout;
     }
@@ -1521,7 +1789,6 @@ public class ViewConfiguration {
     /**
      * @return {@code true} if Views should set themselves as preferred to keep clear when focused,
      * {@code false} otherwise.
-     * @hide
      */
     @TestApi
     public boolean isPreferKeepClearForFocusEnabled() {
@@ -1531,7 +1798,6 @@ public class ViewConfiguration {
     /**
      * @return the duration in milliseconds before an end of a long press causes a tooltip to be
      * hidden
-     * @hide
      */
     @TestApi
     public static int getLongPressTooltipHideTimeout() {
@@ -1540,7 +1806,6 @@ public class ViewConfiguration {
 
     /**
      * @return the duration in milliseconds before a hover event causes a tooltip to be shown
-     * @hide
      */
     @TestApi
     public static int getHoverTooltipShowTimeout() {
@@ -1550,7 +1815,6 @@ public class ViewConfiguration {
     /**
      * @return the duration in milliseconds before mouse inactivity causes a tooltip to be hidden
      * (default variant to be used when {@link View#SYSTEM_UI_FLAG_LOW_PROFILE} is not set).
-     * @hide
      */
     @TestApi
     public static int getHoverTooltipHideTimeout() {
@@ -1560,7 +1824,6 @@ public class ViewConfiguration {
     /**
      * @return the duration in milliseconds before mouse inactivity causes a tooltip to be hidden
      * (shorter variant to be used when {@link View#SYSTEM_UI_FLAG_LOW_PROFILE} is set).
-     * @hide
      */
     @TestApi
     public static int getHoverTooltipHideShortTimeout() {

@@ -120,6 +120,20 @@ class SideFpsOverlayViewBinderTest : SysuiTestCase() {
     }
 
     @Test
+    fun verifyDoubleShow_doesNotAddDuplicateView() {
+        kosmos.testScope.runTest {
+            setupTestConfiguration(isInRearDisplayMode = false)
+            updateSfpsIndicatorRequests(kosmos, mContext, primaryBouncerRequest = true)
+            runCurrent()
+
+            updateSfpsIndicatorRequests(kosmos, mContext, primaryBouncerRequest = true)
+            runCurrent()
+
+            verify(kosmos.windowManager).addView(any(), any())
+        }
+    }
+
+    @Test
     fun verifyIndicatorShowAndHide_onAlternateBouncerShowAndHide() {
         kosmos.testScope.runTest {
             setupTestConfiguration(isInRearDisplayMode = false)
@@ -203,6 +217,29 @@ class SideFpsOverlayViewBinderTest : SysuiTestCase() {
             val clickListenerCaptor = ArgumentCaptor.forClass(View.OnClickListener::class.java)
             verify(sideFpsView).setOnClickListener(clickListenerCaptor.capture())
             clickListenerCaptor.value.onClick(sideFpsView)
+        }
+    }
+
+    @Test
+    fun verifyIndicatorHidden_whenSfpsSensorBecomesUnavailable() {
+        kosmos.testScope.runTest {
+            setupTestConfiguration(isInRearDisplayMode = false)
+            updateSfpsIndicatorRequests(kosmos, mContext, primaryBouncerRequest = true)
+            runCurrent()
+
+            verify(kosmos.windowManager).addView(any(), any())
+
+            // SFPS sensor becomes unavailable (which can't really happen, but
+            // exercises the finally-block cleanup on flow cancellation)
+            kosmos.fingerprintPropertyRepository.setProperties(
+                sensorId = 1,
+                strength = SensorStrength.STRONG,
+                sensorType = FingerprintSensorType.REAR,
+                sensorLocations = emptyMap(),
+            )
+            runCurrent()
+
+            verify(kosmos.windowManager).removeView(any())
         }
     }
 

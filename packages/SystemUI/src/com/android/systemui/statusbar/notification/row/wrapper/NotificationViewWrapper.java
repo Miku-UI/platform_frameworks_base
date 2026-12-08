@@ -28,6 +28,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.view.NotificationHeaderView;
 import android.view.View;
@@ -42,9 +43,13 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.internal.widget.CachingIconView;
 import com.android.systemui.statusbar.CrossFadeHelper;
 import com.android.systemui.statusbar.TransformableView;
-import com.android.systemui.statusbar.notification.NotificationFadeAware;
+import com.android.systemui.statusbar.notification.NmSummarizationAllFlag;
 import com.android.systemui.statusbar.notification.TransformState;
+import com.android.systemui.statusbar.notification.collection.coordinator.shared.NotificationSummarizationAllowAnimation;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
+import com.android.systemui.statusbar.notification.row.ImageSpanHandlingDrawable;
+
+import com.google.android.material.focus.FocusRingDrawable;
 
 /**
  * Wraps the actual notification content view; used to implement behaviors which are different for
@@ -209,6 +214,12 @@ public abstract class NotificationViewWrapper implements TransformableView {
         }
         return Color.TRANSPARENT;
     }
+
+    /**
+     * Whether this wrapper is for a fully templated notification
+     * (i.e. it doesn't support custom content from the app)
+     */
+    public boolean isFullyTemplated() { return false; }
 
     protected void invertViewLuminosity(View view) {
         Paint paint = new Paint();
@@ -419,8 +430,6 @@ public abstract class NotificationViewWrapper implements TransformableView {
      * contents render precisely.
      */
     public void setNotificationFaded(boolean faded) {
-        NotificationFadeAware.setLayerTypeForFaded(getIcon(), faded);
-        NotificationFadeAware.setLayerTypeForFaded(getExpandButton(), faded);
     }
 
     /**
@@ -429,5 +438,48 @@ public abstract class NotificationViewWrapper implements TransformableView {
      * @param running Whether the animations should be set to run.
      */
     public void setAnimationsRunning(boolean running) {
+    }
+
+    /**
+     * Binds animation callbacks for drawables in ImageSpans.
+     */
+    public void bindAnimationCallbacks() {
+        if (!NmSummarizationAllFlag.isEnabled() || mView == null) return;
+        TextView textView = mView.findViewById(com.android.internal.R.id.text);
+        if (textView != null) {
+            bindAnimationCallbacks(textView);
+        }
+    }
+
+    // Bind callback for inline notification summary animations
+    protected void bindAnimationCallbacks(TextView textView) {
+        if (NotificationSummarizationAllowAnimation.isEnabled()) {
+            ImageSpanHandlingDrawable.bindSpansForTextView(textView);
+        }
+    }
+
+    protected void applyFocusRing() {
+        View expandButton = getExpandButton();
+        if (expandButton == null) return;
+
+        View pill = expandButton.findViewById(com.android.internal.R.id.expand_button_pill);
+        if (pill == null || !(pill.getBackground() instanceof LayerDrawable)) return;
+
+        LayerDrawable bg = (LayerDrawable) pill.getBackground();
+        if (FocusRingDrawable.find(bg) != null) return;
+
+        // The required theme and style is enabled in the system UI code and not the core
+        // framework code, so use the context of the row and not the pill button.
+        FocusRingDrawable focusRing = FocusRingDrawable.layer(mRow.getContext(), bg);
+        if (focusRing != null) {
+            float radius =
+                    pill.getResources()
+                                    .getDimension(
+                                            com.android.internal.R.dimen
+                                                    .notification_expand_button_pill_height)
+                            / 2f;
+            focusRing.setFocusRingRadius(radius);
+            expandButton.setDefaultFocusHighlightEnabled(false);
+        }
     }
 }

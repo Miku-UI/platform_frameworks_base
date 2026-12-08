@@ -23,12 +23,14 @@ import android.companion.virtual.IVirtualDeviceListener;
 import android.companion.virtual.IVirtualDeviceSoundEffectListener;
 import android.companion.virtual.VirtualDevice;
 import android.companion.virtual.VirtualDeviceParams;
+import android.companion.virtual.computercontrol.ComputerControlNotificationParams;
 import android.companion.virtual.computercontrol.ComputerControlSessionParams;
 import android.companion.virtual.computercontrol.IAutomatedPackageListener;
 import android.companion.virtual.computercontrol.IComputerControlConsentManager;
 import android.companion.virtual.computercontrol.IComputerControlSessionCallback;
 import android.content.AttributionSource;
 import android.content.Intent;
+import android.os.ParcelUuid;
 
 /**
  * Interface for communication between VirtualDeviceManager and VirtualDeviceManagerService.
@@ -107,13 +109,18 @@ interface IVirtualDeviceManager {
     /**
      * Returns whether the computer control functionality is available for the caller.
      */
-    boolean isComputerControlAvailable(in AttributionSource attributionSource,
-            int targetComputerControlVersion);
+    boolean isComputerControlAvailable(in AttributionSource attributionSource);
 
     /**
      * Returns the ID of the device which owns the display with the given ID.
      */
     int getDeviceIdForDisplayId(int displayId);
+
+    /**
+     * Returns the ID of the device that should be used for device association with Contexts that
+     * are associated with the given display ID.
+     */
+    int getContextDeviceIdForDisplayId(int displayId);
 
     /**
      * Returns the display name corresponding to the given persistent device ID, if any.
@@ -132,11 +139,6 @@ interface IVirtualDeviceManager {
      * Returns the device policy for the given virtual device and policy type.
      */
     int getDevicePolicy(int deviceId, int policyType);
-
-    /**
-     * Returns the device policy for the given display ID and policy type.
-     */
-    int getDevicePolicyForDisplayId(int displayId, int policyType);
 
     /**
      * Returns device-specific session id for playback, or AUDIO_SESSION_ID_GENERATE
@@ -186,6 +188,15 @@ interface IVirtualDeviceManager {
     /**
      * Returns whether the given package is allowed to be automated by a computer control agent.
      */
-    @EnforcePermission("MANAGE_COMPUTER_CONTROL_CONSENT")
-    boolean isPackageTargetableForComputerControlAutomation(in String packageName, int userId);
+    @PermissionManuallyEnforced
+    boolean isPackageTargetableForComputerControlAutomation(in String packageName, int userId, in AttributionSource attributionSource);
+
+    /**
+     * Sets the peripheral notification for a computer control session.
+     */
+    @EnforcePermission("POST_NOTIFICATIONS")
+    void setComputerControlPeripheralNotification(
+            in ParcelUuid token, in ComputerControlNotificationParams params,
+            in AttributionSource attributionSource,
+            in IBinder clientToken);
 }

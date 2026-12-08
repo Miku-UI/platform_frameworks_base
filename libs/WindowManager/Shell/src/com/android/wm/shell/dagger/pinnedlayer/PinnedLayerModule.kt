@@ -30,6 +30,7 @@ import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.NormalAppLayerController
 import com.android.wm.shell.desktopmode.ShellDesktopState
 import com.android.wm.shell.desktopmode.WindowDragTransitionHandler
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerFlags
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerHandler
@@ -40,8 +41,10 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedWindowRepositionAnimationHan
 import com.android.wm.shell.pinnedlayer.phone.PinnedWindowRepositionAnimator
 import com.android.wm.shell.shared.TransactionPool
 import com.android.wm.shell.shared.annotations.ShellMainThread
+import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
+import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import java.util.Optional
@@ -51,6 +54,7 @@ object PinnedLayerModule {
 
     @WMSingleton
     @Provides
+    @Suppress("UnusedParameter")
     fun providePinnedLayerHandler(
         shellInit: ShellInit,
         transitions: Transitions,
@@ -62,6 +66,7 @@ object PinnedLayerModule {
         normalAppLayerController: Optional<NormalAppLayerController>,
         desktopTasksController: Optional<DesktopTasksController>,
         desktopUserRepositories: Optional<DesktopUserRepositories>,
+        deskExitPolicy: Optional<DeskExitPolicy>,
     ): Optional<PinnedLayerHandler> {
         if (PinnedLayerFlags.isPinnedLayerEnabled()) {
             return Optional.of(
@@ -73,6 +78,7 @@ object PinnedLayerModule {
                     normalLayerController = normalAppLayerController.get(),
                     desktopUserRepositories = desktopUserRepositories.orElse(null),
                     desktopTasksController = desktopTasksController.orElse(null),
+                    deskExitPolicy = deskExitPolicy.orElse(null),
                 )
             )
         }
@@ -87,7 +93,7 @@ object PinnedLayerModule {
         transitions: Transitions,
         displayController: DisplayController,
         shellTaskOrganizer: ShellTaskOrganizer,
-        desktopState: ShellDesktopState,
+        shellDesktopState: ShellDesktopState,
         windowDragTransitionHandler: WindowDragTransitionHandler,
         windowRepositionAnimationHandler: PinnedWindowRepositionAnimationHandler,
         windowRepositionAnimator: PinnedWindowRepositionAnimator,
@@ -103,12 +109,12 @@ object PinnedLayerModule {
                     taskDisplayAreaOrganizer = rootTaskDisplayAreaOrganizer,
                     shellTaskOrganizer = shellTaskOrganizer,
                     presentationController =
-                        PinnedLayerPresentationController(context, displayController, desktopState),
+                        PinnedLayerPresentationController(context, displayController, shellDesktopState),
                     windowDragTransitionHandler = windowDragTransitionHandler,
                     windowRepositionAnimationHandler = windowRepositionAnimationHandler,
                     windowRepositionAnimator = windowRepositionAnimator,
                     transactionPool = transactionPool,
-                    desktopState = desktopState,
+                    shellDesktopState = shellDesktopState,
                     multiDisplayDragMoveIndicatorController =
                         multiDisplayDragMoveIndicatorController,
                 )

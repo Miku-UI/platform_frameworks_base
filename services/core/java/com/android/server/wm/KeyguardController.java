@@ -16,10 +16,6 @@
 
 package com.android.server.wm;
 
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardControllerProto.AOD_SHOWING;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_GOING_AWAY;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_PER_DISPLAY;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_SHOWING;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManager.TRANSIT_FLAG_AOD_APPEARING;
@@ -43,6 +39,10 @@ import static android.view.WindowManagerPolicyConstants.KEYGUARD_GOING_AWAY_FLAG
 import static android.view.WindowManagerPolicyConstants.KEYGUARD_GOING_AWAY_FLAG_TO_SHADE;
 import static android.view.WindowManagerPolicyConstants.KEYGUARD_GOING_AWAY_FLAG_WITH_WALLPAPER;
 
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardControllerProto.AOD_SHOWING;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_GOING_AWAY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_PER_DISPLAY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardControllerProto.KEYGUARD_SHOWING;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_WALLPAPER;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_ATM;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLASS_NAME;
@@ -50,17 +50,18 @@ import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLAS
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
-import android.internal.perfetto.protos.Windowmanagerservice.KeyguardPerDisplayProto;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.tracing.changelogging.TrackedField;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.proto.ProtoOutputStream;
 import android.view.Display;
 
 import com.android.internal.policy.IKeyguardDismissCallback;
+import com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardPerDisplayProto;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.window.flags.Flags;
@@ -90,6 +91,7 @@ class KeyguardController {
     private final ActivityTaskSupervisor mTaskSupervisor;
     private WindowManagerService mWindowManager;
 
+    @TrackedField(proto = KEYGUARD_PER_DISPLAY)
     private final SparseArray<KeyguardDisplayState> mDisplayStates = new SparseArray<>();
     private final ActivityTaskManagerService mService;
     private RootWindowContainer mRootWindowContainer;
@@ -215,7 +217,7 @@ class KeyguardController {
                 } else if (keyguardShowing && !state.mKeyguardShowing) {
                     transition.addFlag(TRANSIT_FLAG_KEYGUARD_APPEARING);
                 }
-                if (Flags.aodTransition() && aodShowing && !state.mAodShowing) {
+                if (aodShowing && !state.mAodShowing) {
                     transition.addFlag(TRANSIT_FLAG_AOD_APPEARING);
                 }
             }
@@ -240,17 +242,21 @@ class KeyguardController {
         state.mAodShowing = aodShowing;
         state.writeEventLog("setKeyguardShown");
 
-        if (keyguardChanged || (Flags.aodTransition() && aodChanged)) {
+        if (keyguardChanged || aodChanged) {
             if (keyguardChanged) {
                 // Irrelevant to AOD.
                 state.mKeyguardGoingAway = false;
                 if (keyguardShowing) {
                     state.mDismissalRequested = false;
+                    if (Flags.keyguardDefaultDisplayOnTop() && displayId == DEFAULT_DISPLAY) {
+                        // Ensure primary display is on top so keyboard input reaches keyguard.
+                        mWindowManager.moveDisplayToTopInternal(DEFAULT_DISPLAY, chain);
+                    }
                 }
             }
             if (goingAwayRemoved
                     || (keyguardShowing && !Display.isOffState(dc.getDisplayInfo().state))
-                    || (Flags.aodTransition() && aodShowing)) {
+                    || aodShowing) {
                 // Keyguard decided to show or stopped going away. Send a transition to animate back
                 // to the locked state before holding the sleep token again
                 if (!ENABLE_NEW_KEYGUARD_SHELL_TRANSITIONS) {
@@ -258,7 +264,7 @@ class KeyguardController {
                         dc.requestTransitionAndLegacyPrepare(TRANSIT_TO_FRONT,
                                 TRANSIT_FLAG_KEYGUARD_APPEARING, /* trigger= */ null, chain);
                     }
-                    if (Flags.aodTransition() && aodChanged && aodShowing) {
+                    if (aodChanged && aodShowing) {
                         dc.requestTransitionAndLegacyPrepare(TRANSIT_TO_FRONT,
                                 TRANSIT_FLAG_AOD_APPEARING, /* trigger= */ null, chain);
                     }
@@ -476,8 +482,8 @@ class KeyguardController {
         final KeyguardDisplayState state = getDisplayState(displayId);
 
         final boolean visibleChange = isKeyguardLocked(displayId)
-                && !(Display.isOffState(dc.getDisplayInfo().state)
-                        && Flags.commitKeyguardOcclusionBeforeWakingUp());
+                && (dc.getDisplayPolicy().isAwake()
+                        || !Flags.commitKeyguardOcclusionBeforeWakingUp());
 
         final int transitType, transitFlags, notFlags;
         if (state.mOccluded) {
@@ -494,7 +500,7 @@ class KeyguardController {
         final ActionChain chain = mService.mChainTracker.startTransit("kgOccludeChg");
         mService.deferWindowLayout();
         try {
-            if (visibleChange && tc.isShellTransitionsEnabled()) {
+            if (visibleChange) {
                 final Task trigger = (state.mOccluded && topActivity != null)
                         ? topActivity.getTask() : null;
                 tc.requestTransitionIfNeeded(transitType, transitFlags, trigger, dc, chain);
@@ -515,9 +521,7 @@ class KeyguardController {
                 }
             }
             updateKeyguardSleepToken(dc);
-            if (!tc.isShellTransitionsEnabled()) {
-                dc.executeAppTransition();
-            }
+
         } finally {
             mService.continueWindowLayout();
             mService.mChainTracker.endPartial();
@@ -684,9 +688,13 @@ class KeyguardController {
 
     /** Represents Keyguard state per individual display. */
     private static class KeyguardDisplayState {
+        @TrackedField(proto = KeyguardPerDisplayProto.DISPLAY_ID)
         private final int mDisplayId;
+        @TrackedField(proto = KeyguardPerDisplayProto.KEYGUARD_SHOWING)
         private boolean mKeyguardShowing;
+        @TrackedField(proto = KeyguardPerDisplayProto.AOD_SHOWING)
         private boolean mAodShowing;
+        @TrackedField(proto = KeyguardPerDisplayProto.KEYGUARD_GOING_AWAY)
         private boolean mKeyguardGoingAway;
         private boolean mDismissalRequested;
 
@@ -694,6 +702,7 @@ class KeyguardController {
          * True if the top activity on the display can occlude keyguard or the device is dreaming.
          * Note that this can be true even if the keyguard is disabled or not showing.
          */
+        @TrackedField(proto = KeyguardPerDisplayProto.KEYGUARD_OCCLUDED)
         private boolean mOccluded;
 
         private ActivityRecord mTopOccludesActivity;

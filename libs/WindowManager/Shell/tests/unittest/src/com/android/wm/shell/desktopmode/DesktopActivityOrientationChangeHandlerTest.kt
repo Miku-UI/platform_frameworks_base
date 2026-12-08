@@ -24,6 +24,7 @@ import android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
 import android.graphics.Rect
 import android.os.Binder
 import android.os.UserManager
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
@@ -73,6 +74,7 @@ import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.verify
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.capture
 import org.mockito.kotlin.eq
@@ -193,6 +195,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_resizeable_doNothing() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -203,10 +206,12 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
             SCREEN_ORIENTATION_LANDSCAPE,
         )
 
-        verify(resizeTransitionHandler, never()).startTransition(any(), any(), any(), any())
+        verify(resizeTransitionHandler, never())
+            .startTransition(any(), any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_nonResizeableFullscreen_doNothing() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -229,10 +234,12 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
             SCREEN_ORIENTATION_LANDSCAPE,
         )
 
-        verify(resizeTransitionHandler, never()).startTransition(any(), any(), any(), any())
+        verify(resizeTransitionHandler, never())
+            .startTransition(any(), any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_nonResizeablePortrait_requestSameOrientation_doNothing() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -245,10 +252,12 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
 
         handler.handleActivityOrientationChange(task, newTask)
 
-        verify(resizeTransitionHandler, never()).startTransition(any(), any(), any(), any())
+        verify(resizeTransitionHandler, never())
+            .startTransition(any(), any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_notInDesktopMode_doNothing() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -265,10 +274,12 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
             SCREEN_ORIENTATION_LANDSCAPE,
         )
 
-        verify(resizeTransitionHandler, never()).startTransition(any(), any(), any(), any())
+        verify(resizeTransitionHandler, never())
+            .startTransition(any(), any(), any(), any(), any(), anyOrNull())
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_nonResizeablePortrait_respectLandscapeRequest() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -276,11 +287,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
         val oldBounds = task.configuration.windowConfiguration.bounds
         val newTask =
             setUpFreeformTask(isResizeable = false, orientation = SCREEN_ORIENTATION_LANDSCAPE)
-        whenever(displayLayout.height()).thenReturn(800)
-        whenever(displayLayout.width()).thenReturn(2000)
-        whenever(displayLayout.getStableBounds(any())).thenAnswer { i ->
-            (i.arguments.first() as Rect).set(Rect(0, 0, 2000, 800))
-        }
+        setUpDisplayLayout(width = 2000, height = 800)
 
         handler.handleActivityOrientationChange(task, newTask)
 
@@ -302,6 +309,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_nonResizeableLandscape_respectPortraitRequest() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -313,11 +321,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
                 bounds = oldBounds,
             )
         val newTask = setUpFreeformTask(isResizeable = false, bounds = oldBounds)
-        whenever(displayLayout.height()).thenReturn(2000)
-        whenever(displayLayout.width()).thenReturn(800)
-        whenever(displayLayout.getStableBounds(any())).thenAnswer { i ->
-            (i.arguments.first() as Rect).set(Rect(0, 0, 800, 2000))
-        }
+        setUpDisplayLayout(width = 800, height = 2000)
 
         handler.handleActivityOrientationChange(task, newTask)
 
@@ -339,7 +343,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
     fun handleActivityOrientationChange_withCaptionInsets_respectsContentAspectRatio() {
         userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
         userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
@@ -356,11 +360,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
                 appBounds = appBounds,
             )
         newTask.appCompatTaskInfo.setIsExcludeCaptionInsets(true)
-        whenever(displayLayout.height()).thenReturn(800)
-        whenever(displayLayout.width()).thenReturn(2000)
-        whenever(displayLayout.getStableBounds(any())).thenAnswer { i ->
-            (i.arguments.first() as Rect).set(Rect(0, 0, 2000, 800))
-        }
+        setUpDisplayLayout(width = 2000, height = 800)
         whenever(displayLayout.captionBarHeight()).thenReturn(captionHeight)
 
         handler.handleActivityOrientationChange(task, newTask)
@@ -388,6 +388,17 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
         assertEquals(oldBounds.centerX(), finalBounds.centerX())
     }
 
+    private fun setUpDisplayLayout(width: Int, height: Int) {
+        whenever(displayLayout.width()).thenReturn(width)
+        whenever(displayLayout.height()).thenReturn(height)
+        whenever(displayLayout.getStableBounds(any())).thenAnswer { i ->
+            (i.arguments.first() as Rect).set(Rect(0, 0, width, height))
+        }
+        whenever(displayLayout.getStableBoundsForDesktopMode(any())).thenAnswer { i ->
+            (i.arguments.first() as Rect).set(Rect(0, 0, width, height))
+        }
+    }
+
     private fun setUpFreeformTask(
         displayId: Int = DEFAULT_DISPLAY,
         isResizeable: Boolean = true,
@@ -399,6 +410,7 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
         val activityInfo = ActivityInfo()
         activityInfo.screenOrientation = orientation
         task.topActivityInfo = activityInfo
+        task.appCompatTaskInfo.idealTaskOrientation = orientation
         task.isResizeable = isResizeable
         task.configuration.windowConfiguration.appBounds = appBounds
         whenever(shellTaskOrganizer.getRunningTaskInfo(task.taskId)).thenReturn(task)
@@ -418,10 +430,116 @@ class DesktopActivityOrientationChangeHandlerTest : ShellTestCase() {
         val arg: ArgumentCaptor<WindowContainerTransaction> =
             ArgumentCaptor.forClass(WindowContainerTransaction::class.java)
         verify(resizeTransitionHandler, atLeastOnce())
-            .startTransition(capture(arg), eq(currentBounds), isNull(), eq(false))
+            .startTransition(
+                capture(arg),
+                any(),
+                eq(currentBounds),
+                isNull(),
+                eq(false),
+                anyOrNull(),
+            )
         return arg.value
     }
 
     private fun findBoundsChange(wct: WindowContainerTransaction, task: RunningTaskInfo): Rect? =
         wct.changes[task.token.asBinder()]?.configuration?.windowConfiguration?.bounds
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
+    fun handleActivityOrientationChange_respectsDynamicOrientation_whenFlagEnabled() {
+        userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        val task = setUpFreeformTask(isResizeable = false, bounds = Rect(0, 0, 400, 800))
+        val newTask =
+            setUpFreeformTask(
+                isResizeable = false,
+                orientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            )
+        // Set dynamic orientation to landscape, but top activity is portrait
+        newTask.appCompatTaskInfo.idealTaskOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+        setUpDisplayLayout(width = 2000, height = 800)
+
+        handler.handleActivityOrientationChange(task, newTask)
+
+        val wct = getLatestResizeDesktopTaskWct()
+        val finalBounds = findBoundsChange(wct, newTask)
+        assertNotNull(finalBounds)
+        val finalWidth = finalBounds.width()
+        val finalHeight = finalBounds.height()
+        // Bounds is landscape because it respected dynamic orientation
+        assertTrue(finalWidth > finalHeight)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
+    fun handleActivityOrientationChange_ignoresDynamicOrientation_whenFlagDisabled() {
+        userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        val task = setUpFreeformTask(isResizeable = false, bounds = Rect(0, 0, 400, 800))
+        val newTask =
+            setUpFreeformTask(
+                isResizeable = false,
+                orientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            )
+        // Set dynamic orientation to landscape, but top activity is portrait
+        newTask.appCompatTaskInfo.idealTaskOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+        handler.handleActivityOrientationChange(task, newTask)
+
+        // Should not trigger resize because top activity orientation hasn't changed (still
+        // portrait)
+        verify(resizeTransitionHandler, never())
+            .startTransition(any(), any(), any(), anyOrNull(), any(), anyOrNull())
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
+    fun handleActivityOrientationChange_unspecified_fallbackToLandscapeOnLandscapeDisplay() {
+        userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        val task = setUpFreeformTask(isResizeable = false, bounds = Rect(0, 0, 400, 800))
+        val newTask =
+            setUpFreeformTask(
+                isResizeable = false,
+                orientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+                bounds = task.configuration.windowConfiguration.bounds,
+            )
+        setUpDisplayLayout(width = 2000, height = 800)
+
+        handler.handleActivityOrientationChange(task, newTask)
+
+        val wct = getLatestResizeDesktopTaskWct()
+        val finalBounds = findBoundsChange(wct, newTask)
+        assertNotNull(finalBounds)
+        val finalWidth = finalBounds.width()
+        val finalHeight = finalBounds.height()
+        // Bounds is landscape.
+        assertTrue(finalWidth > finalHeight)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESPECT_DYNAMIC_ORIENTATION_IN_DESKTOP)
+    fun handleActivityOrientationChange_unspecified_fallbackToPortraitOnPortraitDisplay() {
+        userRepositories.current.addDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        userRepositories.current.setActiveDesk(displayId = DEFAULT_DISPLAY, deskId = 0)
+        val task = setUpFreeformTask(isResizeable = false, bounds = Rect(0, 0, 800, 400))
+        val newTask =
+            setUpFreeformTask(
+                isResizeable = false,
+                orientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+                bounds = task.configuration.windowConfiguration.bounds,
+            )
+        setUpDisplayLayout(width = 800, height = 2000)
+
+        handler.handleActivityOrientationChange(task, newTask)
+
+        val wct = getLatestResizeDesktopTaskWct()
+        val finalBounds = findBoundsChange(wct, newTask)
+        assertNotNull(finalBounds)
+        val finalWidth = finalBounds.width()
+        val finalHeight = finalBounds.height()
+        // Bounds is portrait.
+        assertTrue(finalHeight > finalWidth)
+    }
 }

@@ -19,18 +19,26 @@ package android.graphics.drawable;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.app.IUriGrantsManager;
 import android.content.ContentProvider;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ParceledListSlice;
+import android.content.pm.ProviderInfo;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ImageDecoder;
 import android.graphics.RecordingCanvas;
 import android.graphics.Region;
 import android.net.Uri;
@@ -38,11 +46,13 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.DisabledOnRavenwood;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
+import android.test.mock.MockContentResolver;
 import android.util.Log;
 import android.window.DesktopExperienceFlags;
 
@@ -171,6 +181,29 @@ public class IconTest {
     }
 
     @Test
+    @DisabledOnRavenwood(reason = "Bitmap.isShared() not supported")
+    public void testScaleDownToAshmem() throws Exception {
+        Bitmap bm = Bitmap.createBitmap(4321, 78, Bitmap.Config.ARGB_8888);
+        Icon ic = Icon.createWithBitmap(bm);
+        boolean changed = ic.scaleDownToAshmem(40, 20);
+
+        assertTrue(changed);
+        assertThat(bm.getWidth()).isEqualTo(4321);
+        assertThat(bm.getHeight()).isEqualTo(78);
+
+        assertTrue(ic.getBitmap().isShared());
+        assertThat(ic.getBitmap().getWidth()).isLessThan(41);
+        assertThat(ic.getBitmap().getHeight()).isLessThan(21);
+
+        // scaleDownToAshmem returns false if the original bitmap is already
+        // an ashmem bitmap with the scaled width and height
+        bm = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888).asShared();
+        ic = Icon.createWithBitmap(bm);
+        changed = ic.scaleDownToAshmem(100, 200);
+        assertFalse(changed);
+    }
+
+    @Test
     public void testWithAdaptiveBitmap() throws Exception {
         final Bitmap bm1 = Bitmap.createBitmap(150, 150, Bitmap.Config.ARGB_8888);
 
@@ -204,7 +237,6 @@ public class IconTest {
         }
     }
 
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
     @Test
     public void testWithBitmapResource() throws Exception {
         final Bitmap res1 = ((BitmapDrawable) getContext().getDrawable(R.drawable.landscape))
@@ -232,7 +264,6 @@ public class IconTest {
      * Icon resource test that ensures we can load and draw non-bitmaps. (In this case,
      * stat_sys_adb is assumed, and asserted, to be a vector drawable.)
      */
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
     @Test
     public void testWithStatSysAdbResource() throws Exception {
         // establish reference bitmap
@@ -627,10 +658,8 @@ public class IconTest {
         assertThat(loadedDrawable).isNull();
     }
 
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @EnableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
-    public void testLoadDrawable_withConfigurationChange_flagEnabled_invalidatesCache() {
+    public void testLoadDrawable_withConfigurationChange_invalidatesCache() {
         final String resPackage = mContext.getPackageName();
         final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
 
@@ -653,34 +682,8 @@ public class IconTest {
     }
 
     @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @DisableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
-    public void testLoadDrawable_withConfigurationChange_flagDisabled_doesNotInvalidateCache() {
-        final String resPackage = mContext.getPackageName();
-        final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
-
-        // Initial load with default configuration
-        icon.loadDrawable(mContext);
-        final int initialDpi = icon.getResources().getConfiguration().densityDpi;
-
-        // Create a new context with a different configuration
-        final Configuration newConfig =
-                new Configuration(mContext.getResources().getConfiguration());
-        final int newDpi = initialDpi + 100;
-        newConfig.densityDpi = newDpi;
-        final Context newContext = mContext.createConfigurationContext(newConfig);
-
-        // Load again with the new context
-        icon.loadDrawable(newContext);
-
-        // Verify that the cached resources have NOT been updated, as the flag is off
-        assertThat(icon.getResources().getConfiguration().densityDpi).isEqualTo(initialDpi);
-    }
-
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @EnableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void testLoadDrawableAsUser_withConfigurationChange_flagEnabled_invalidatesCache() {
+    public void testLoadDrawableAsUser_withConfigurationChange_invalidatesCache() {
         final String resPackage = mContext.getPackageName();
         final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
 
@@ -702,36 +705,8 @@ public class IconTest {
         assertThat(icon.getResources().getConfiguration().densityDpi).isEqualTo(newDpi);
     }
 
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @DisableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
-    public void
-            testLoadDrawableAsUser_withConfigurationChange_flagDisabled_doesNotInvalidateCache() {
-        final String resPackage = mContext.getPackageName();
-        final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
-
-        // Initial load with default configuration
-        icon.loadDrawableAsUser(mContext, mContext.getUserId());
-        final int initialDpi = icon.getResources().getConfiguration().densityDpi;
-
-        // Create a new context with a different configuration
-        final Configuration newConfig =
-                new Configuration(mContext.getResources().getConfiguration());
-        final int newDpi = initialDpi + 100;
-        newConfig.densityDpi = newDpi;
-        final Context newContext = mContext.createConfigurationContext(newConfig);
-
-        // Load again with the new context
-        icon.loadDrawableAsUser(newContext, newContext.getUserId());
-
-        // Verify that the cached resources have NOT been updated, as the flag is off
-        assertThat(icon.getResources().getConfiguration().densityDpi).isEqualTo(initialDpi);
-    }
-
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @EnableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void testLoadDrawable_withNoConfigurationChange_flagEnabled_doesNotInvalidateCache() {
+    public void testLoadDrawable_withNoConfigurationChange_doesNotInvalidateCache() {
         final String resPackage = mContext.getPackageName();
         final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
 
@@ -747,47 +722,9 @@ public class IconTest {
     }
 
     @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @EnableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
     public void
-            testLoadDrawableAsUser_withNoConfigurationChange_flagEnabled_doesNotInvalidateCache() {
-        final String resPackage = mContext.getPackageName();
-        final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
-
-        // Initial load with default configuration
-        icon.loadDrawableAsUser(mContext, mContext.getUserId());
-        final Resources initialResources = icon.getResources();
-
-        // Load again with the same context
-        icon.loadDrawableAsUser(mContext, mContext.getUserId());
-
-        // Verify that the cached resources have NOT been updated
-        assertThat(icon.getResources()).isSameInstanceAs(initialResources);
-    }
-
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @DisableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void testLoadDrawable_withNoConfigurationChange_flagDisabled_doesNotInvalidateCache() {
-        final String resPackage = mContext.getPackageName();
-        final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
-
-        // Initial load with default configuration
-        icon.loadDrawable(mContext);
-        final Resources initialResources = icon.getResources();
-
-        // Load again with the same context
-        icon.loadDrawable(mContext);
-
-        // Verify that the cached resources have NOT been updated
-        assertThat(icon.getResources()).isSameInstanceAs(initialResources);
-    }
-
-    @DisabledOnRavenwood(blockedBy = DesktopExperienceFlags.class)
-    @DisableFlags(Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void
-            testLoadDrawableAsUser_withNoConfigurationChange_flagDisabled_doesNotInvalidateCache() {
+            testLoadDrawableAsUser_withNoConfigurationChange_doesNotInvalidateCache() {
         final String resPackage = mContext.getPackageName();
         final Icon icon = Icon.createWithResource(resPackage, R.drawable.landscape);
 
@@ -816,6 +753,374 @@ public class IconTest {
         assertThat(result.getUriString()).isEqualTo(uri.toString());
         assertThat(result.getTintList().getDefaultColor()).isEqualTo(0xFFFF0000);
         assertThat(result.getTintBlendMode()).isEqualTo(android.graphics.BlendMode.SCREEN);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNSCALE_URI_ICONS)
+    public void testUriIcon_downscales() throws Exception {
+        File file = new File(mContext.getCacheDir(), "testimage_large.png");
+        try {
+            // Write a 200x200 image
+            Bitmap largeBitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+
+            Icon icon = Icon.createWithContentUri(Uri.fromFile(file));
+            // Request downscaling to 100x100
+            icon.scaleDownIfNecessary(100, 100);
+
+            Drawable drawable = icon.loadDrawable(mContext);
+            assertThat(drawable).isNotNull();
+            assertThat(drawable instanceof BitmapDrawable).isTrue();
+            Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+            // Resulting dimensions should be less than or equal to the requested bounds (100x100)
+            // but significantly smaller than the original (200x200).
+            assertThat(resultBitmap.getWidth()).isAtMost(100);
+            assertThat(resultBitmap.getHeight()).isAtMost(100);
+            assertThat(resultBitmap.getWidth()).isLessThan(200);
+            assertThat(resultBitmap.getHeight()).isLessThan(200);
+        } finally {
+            file.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNSCALE_URI_ICONS)
+    public void testUriIcon_downscales_exact() throws Exception {
+        File file = new File(mContext.getCacheDir(), "testimage_exact.png");
+        try {
+            // Write a 200x200 image
+            Bitmap largeBitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+
+            Icon icon = Icon.createWithContentUri(Uri.fromFile(file));
+            // Request downscaling to 90x90 (not a power-of-2 of 200)
+            icon.scaleDownIfNecessary(90, 90);
+
+            Drawable drawable = icon.loadDrawable(mContext);
+            assertThat(drawable).isNotNull();
+            Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+            // Should be exactly 90x90 due to exact post-decode scaling
+            assertThat(resultBitmap.getWidth()).isEqualTo(90);
+            assertThat(resultBitmap.getHeight()).isEqualTo(90);
+        } finally {
+            file.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNSCALE_URI_ICONS)
+    public void testUriIcon_equals() throws Exception {
+        Uri uri = Uri.parse("content://test/image");
+        Icon icon1 = Icon.createWithContentUri(uri);
+        Icon icon2 = Icon.createWithContentUri(uri);
+
+        // They should be equal initially
+        assertThat(icon1.sameAs(icon2)).isTrue();
+
+        // Request different downscaling for icon1
+        icon1.scaleDownIfNecessary(100, 100);
+
+        // Now they should NOT be equal
+        assertThat(icon1.sameAs(icon2)).isFalse();
+
+        // Request same downscaling for icon2
+        icon2.scaleDownIfNecessary(100, 100);
+        assertThat(icon1.sameAs(icon2)).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_downscales() throws Exception {
+        // Write a 200x200 image to byte array
+        Bitmap largeBitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        byte[] data = out.toByteArray();
+
+        Icon icon = Icon.createWithData(data, 0, data.length);
+        // Request downscaling to 100x100
+        icon.scaleDownIfNecessary(100, 100);
+
+        Drawable drawable = icon.loadDrawable(mContext);
+        assertThat(drawable).isNotNull();
+        assertThat(drawable instanceof BitmapDrawable).isTrue();
+        Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+        // Resulting dimensions should be exactly 100x100 due to ImageDecoder
+        assertThat(resultBitmap.getWidth()).isEqualTo(100);
+        assertThat(resultBitmap.getHeight()).isEqualTo(100);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_downscales_flagDisabled() throws Exception {
+        // Write a 200x200 image to byte array
+        Bitmap largeBitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        byte[] data = out.toByteArray();
+
+        Icon icon = Icon.createWithData(data, 0, data.length);
+        // Request downscaling to 100x100
+        icon.scaleDownIfNecessary(100, 100);
+
+        Drawable drawable = icon.loadDrawable(mContext);
+        assertThat(drawable).isNotNull();
+        assertThat(drawable instanceof BitmapDrawable).isTrue();
+        Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+        // Since the flag is disabled, the resulting dimensions should remain original (200x200)
+        assertThat(resultBitmap.getWidth()).isEqualTo(200);
+        assertThat(resultBitmap.getHeight()).isEqualTo(200);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_equals() throws Exception {
+        byte[] data = new byte[] { 0, 1, 2, 3 };
+        Icon icon1 = Icon.createWithData(data, 0, data.length);
+        Icon icon2 = Icon.createWithData(data, 0, data.length);
+
+        // They should be equal initially
+        assertThat(icon1.sameAs(icon2)).isTrue();
+
+        // Request different downscaling for icon1
+        icon1.scaleDownIfNecessary(100, 100);
+
+        // Now they should NOT be equal
+        assertThat(icon1.sameAs(icon2)).isFalse();
+
+        // Request same downscaling for icon2
+        icon2.scaleDownIfNecessary(100, 100);
+        assertThat(icon1.sameAs(icon2)).isTrue();
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_equals_flagDisabled() throws Exception {
+        byte[] data = new byte[] { 0, 1, 2, 3 };
+        Icon icon1 = Icon.createWithData(data, 0, data.length);
+        Icon icon2 = Icon.createWithData(data, 0, data.length);
+
+        // They should be equal initially
+        assertThat(icon1.sameAs(icon2)).isTrue();
+
+        // Request different downscaling for icon1 (this does nothing since flag is disabled)
+        icon1.scaleDownIfNecessary(100, 100);
+
+        // They should still be equal
+        assertThat(icon1.sameAs(icon2)).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_parcel() throws Exception {
+        byte[] data = new byte[] { 0, 1, 2, 3 };
+        Icon icon1 = Icon.createWithData(data, 0, data.length);
+        icon1.scaleDownIfNecessary(150, 150);
+
+        Parcel parcel = Parcel.obtain();
+        try {
+            icon1.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            Icon icon2 = Icon.CREATOR.createFromParcel(parcel);
+
+            assertThat(icon1.sameAs(icon2)).isTrue();
+            assertThat(icon2.getMaxWidthHint()).isEqualTo(150);
+            assertThat(icon2.getMaxHeightHint()).isEqualTo(150);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testDataIcon_noScaleDown_returnsOriginalDimensions() throws Exception {
+        // Write a 200x200 image to byte array
+        Bitmap largeBitmap = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        largeBitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+        byte[] data = out.toByteArray();
+
+        Icon icon = Icon.createWithData(data, 0, data.length);
+
+        // No scaleDownIfNecessary is called.
+        Drawable drawable = icon.loadDrawable(mContext);
+        assertThat(drawable).isNotNull();
+        assertThat(drawable instanceof BitmapDrawable).isTrue();
+        Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+        // Resulting dimensions should be exactly the original 200x200
+        assertThat(resultBitmap.getWidth()).isEqualTo(200);
+        assertThat(resultBitmap.getHeight()).isEqualTo(200);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testScaleDownIfNecessary_typeData_flagEnabled() {
+        byte[] data = new byte[] {1, 2, 3, 4};
+        Icon icon = Icon.createWithData(data, 0, data.length);
+
+        // Initially, max width and height hints of a data icon are 0.
+        assertThat(icon.getMaxWidthHint()).isEqualTo(0);
+        assertThat(icon.getMaxHeightHint()).isEqualTo(0);
+
+        // Calling scaleDownIfNecessary should return true and set the hints.
+        boolean changed = icon.scaleDownIfNecessary(120, 240);
+        assertThat(changed).isTrue();
+        assertThat(icon.getMaxWidthHint()).isEqualTo(120);
+        assertThat(icon.getMaxHeightHint()).isEqualTo(240);
+
+        // Calling scaleDownIfNecessary with the same constraint should return false.
+        assertThat(icon.scaleDownIfNecessary(120, 240)).isFalse();
+
+        // Verify preservation after parceling and unparceling.
+        Parcel parcel = Parcel.obtain();
+        icon.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+
+        Icon unparceledIcon = Icon.CREATOR.createFromParcel(parcel);
+        assertThat(unparceledIcon.getMaxWidthHint()).isEqualTo(120);
+        assertThat(unparceledIcon.getMaxHeightHint()).isEqualTo(240);
+
+        parcel.recycle();
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SCALE_TYPE_DATA_ICONS)
+    public void testScaleDownIfNecessary_typeData_flagDisabled() {
+        byte[] data = new byte[] {1, 2, 3, 4};
+        Icon icon = Icon.createWithData(data, 0, data.length);
+
+        // Initially, max width and height hints of a data icon are 0.
+        assertThat(icon.getMaxWidthHint()).isEqualTo(0);
+        assertThat(icon.getMaxHeightHint()).isEqualTo(0);
+
+        // Calling scaleDownIfNecessary should return false and NOT change the hints.
+        boolean changed = icon.scaleDownIfNecessary(120, 240);
+        assertThat(changed).isFalse();
+        assertThat(icon.getMaxWidthHint()).isEqualTo(0);
+        assertThat(icon.getMaxHeightHint()).isEqualTo(0);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNSCALE_URI_ICONS)
+    public void testUriIcon_parcel() throws Exception {
+        Uri uri = Uri.parse("content://test/image");
+        Icon icon1 = Icon.createWithContentUri(uri);
+        icon1.scaleDownIfNecessary(150, 150);
+
+        Parcel parcel = Parcel.obtain();
+        try {
+            icon1.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            Icon icon2 = Icon.CREATOR.createFromParcel(parcel);
+
+            assertThat(icon1.sameAs(icon2)).isTrue();
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void testAllocatorHint_parcel() throws Exception {
+        Uri uri = Uri.parse("content://test/image");
+        Icon icon1 = Icon.createWithContentUri(uri);
+        icon1.setAllocatorHint(ImageDecoder.ALLOCATOR_HARDWARE);
+
+        Parcel parcel = Parcel.obtain();
+        try {
+            icon1.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            Icon icon2 = Icon.CREATOR.createFromParcel(parcel);
+
+            assertThat(icon1.sameAs(icon2)).isTrue();
+
+            assertThat(icon2.getAllocatorHint()).isEqualTo(ImageDecoder.ALLOCATOR_HARDWARE);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ICON_ALLOCATOR_HINT)
+    @DisabledOnRavenwood(reason = "HARDWARE bitmaps are not supported on Ravenwood (host)")
+    public void testAllocatorHint_hardwareDecode() throws Exception {
+        File file = new File(mContext.getCacheDir(), "testimage_hardware.png");
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+
+            Icon icon = Icon.createWithContentUri(Uri.fromFile(file));
+            icon.setAllocatorHint(ImageDecoder.ALLOCATOR_HARDWARE);
+
+            Drawable drawable = icon.loadDrawable(mContext);
+            assertThat(drawable).isNotNull();
+            assertThat(drawable instanceof BitmapDrawable).isTrue();
+            Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+            assertThat(resultBitmap.getConfig()).isEqualTo(Bitmap.Config.HARDWARE);
+        } finally {
+            file.delete();
+        }
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ICON_ALLOCATOR_HINT)
+    public void testAllocatorHint_hardwareDecode_flagDisabled() throws Exception {
+        File file = new File(mContext.getCacheDir(), "testimage_hardware_disabled.png");
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+
+            Icon icon = Icon.createWithContentUri(Uri.fromFile(file));
+            icon.setAllocatorHint(ImageDecoder.ALLOCATOR_HARDWARE);
+
+            Drawable drawable = icon.loadDrawable(mContext);
+            assertThat(drawable).isNotNull();
+            assertThat(drawable instanceof BitmapDrawable).isTrue();
+            Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+            assertThat(resultBitmap.getConfig()).isNotEqualTo(Bitmap.Config.HARDWARE);
+        } finally {
+            file.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ICON_ALLOCATOR_HINT)
+    public void testAllocatorHint_invalidHintIsIgnored() throws Exception {
+        File file = new File(mContext.getCacheDir(), "testimage_invalid_hint.png");
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888);
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+
+            Icon icon = Icon.createWithContentUri(Uri.fromFile(file));
+            // 99 is an invalid allocator hint value (valid are 0, 1, 2, 3)
+            icon.setAllocatorHint(99);
+
+            // Should NOT crash and decode successfully by falling back
+            Drawable drawable = icon.loadDrawable(mContext);
+            assertThat(drawable).isNotNull();
+            assertThat(drawable instanceof BitmapDrawable).isTrue();
+            Bitmap resultBitmap = ((BitmapDrawable) drawable).getBitmap();
+
+            assertThat(resultBitmap.getConfig()).isNotEqualTo(Bitmap.Config.HARDWARE);
+        } finally {
+            file.delete();
+        }
     }
 
     // ======== utils ========
@@ -973,6 +1278,91 @@ public class IconTest {
                 this.mMode = mode;
                 this.mUserId = userId;
             }
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNSCALE_URI_ICONS)
+    @DisabledOnRavenwood(reason = "ContentProvider not supported")
+    public void testUriIcon_ImageDecoderExceptionReturnsNull() throws Exception {
+        final Uri uri = Uri.parse(
+                "content://android.graphics.drawable.IconTest.brokenprovider/test.png");
+
+        final File file = new File(mContext.getCacheDir(), "temp_image.png");
+        final Bitmap bmp = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888);
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+
+        try {
+            final MockContentResolver resolver = new MockContentResolver();
+            final ContentProvider provider = new ContentProvider() {
+                @Override
+                public boolean onCreate() {
+                    return true;
+                }
+
+                @Override
+                public Cursor query(Uri uri, String[] projection, String selection, String[]
+                        selectionArgs, String sortOrder) {
+                    return null;
+                }
+
+                @Override
+                public String getType(Uri uri) {
+                    throw new NullPointerException("Simulated broken provider");
+                }
+
+                @Override
+                public Uri insert(Uri uri, ContentValues values) {
+                    return null;
+                }
+
+                @Override
+                public int delete(Uri uri, String selection, String[] selectionArgs) {
+                    return 0;
+                }
+
+                @Override
+                public int update(Uri uri, ContentValues values, String selection, String[]
+                        selectionArgs) {
+                    return 0;
+                }
+
+                @Override
+                public ParcelFileDescriptor openFile(Uri uri, String mode)
+                        throws FileNotFoundException {
+                    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                }
+
+                @Override
+                public AssetFileDescriptor openAssetFile(Uri uri, String mode)
+                        throws FileNotFoundException {
+                    ParcelFileDescriptor pfd = openFile(uri, mode);
+                    return pfd == null ? null : new AssetFileDescriptor(pfd, 0,
+                            AssetFileDescriptor.UNKNOWN_LENGTH);
+                }
+            };
+            ProviderInfo info = new ProviderInfo();
+            info.authority = "android.graphics.drawable.IconTest.brokenprovider";
+            provider.attachInfo(mContext, info);
+            resolver.addProvider("android.graphics.drawable.IconTest.brokenprovider", provider);
+
+            Context contextWrapper = new ContextWrapper(mContext) {
+                @Override
+                public ContentResolver getContentResolver() {
+                    return resolver;
+                }
+            };
+
+            Icon icon = Icon.createWithContentUri(uri);
+            icon.scaleDownIfNecessary(5, 5);
+
+            Drawable drawable = icon.loadDrawable(contextWrapper);
+
+            assertThat(drawable).isNull();
+        } finally {
+            file.delete();
         }
     }
 }

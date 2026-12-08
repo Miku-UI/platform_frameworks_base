@@ -40,13 +40,19 @@ android_app {
     static_libs: [
         "PrintSpoolerLib",
     ],
+    optimize: {
+        optimize: true,
+        shrink: true,
+        shrink_resources: true,
+        optimized_shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
 }
 
 android_library {
     name: "PrintSpoolerLib",
     resource_dirs: ["res"],
     srcs: [
-        ":statslog-printspooler-java-gen",
         "src/**/*.java",
         "src/**/*.kt",
         "src/com/android/printspooler/renderer/IPdfEditor.aidl",
@@ -54,19 +60,29 @@ android_library {
     ],
     platform_apis: true,
     static_libs: [
-        "dynamiccolors",
-        "android-support-annotations",
-        "android-support-compat",
+        "com.google.android.material_material",
+        "PlatformComposeCore",
         "android-support-core-ui",
-        "android-support-core-utils",
-        "android-support-fragment",
-        "android-support-media-compat",
         "android-support-v7-recyclerview",
         "androidx.annotation_annotation",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material3_material3-window-size-class",
+        "androidx.compose.ui_ui",
+        "androidx.activity_activity-compose",
+        "androidx.lifecycle_lifecycle-runtime-compose",
+        "androidx.lifecycle_lifecycle-viewmodel-compose",
+        "androidx.lifecycle_lifecycle-viewmodel-ktx",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.foundation_foundation-layout",
         "printspooler_aconfig_flags_java_lib",
+        "android.print.flags-aconfig-java",
+        "aconfig_settingslib_flags_java_lib",
+        "statslog-printspooler",
     ],
     flags_packages: [
         "printspooler_aconfig_declarations",
+        "aconfig_settingslib_flags",
     ],
     manifest: "AndroidManifest.xml",
 }
@@ -85,9 +101,9 @@ java_aconfig_library {
     aconfig_declarations: "printspooler_aconfig_declarations",
 }
 
-genrule {
-    name: "statslog-printspooler-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module printspooler --javaPackage com.android.printspooler.stats --javaClass PrintSpoolerStatsLog",
-    out: ["com/android/PrintSooler/PrintSpoolerStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-printspooler",
+    module_name: "printspooler",
+    package_name: "com.android.printspooler.stats",
+    class_name: "PrintSpoolerStatsLog",
 }

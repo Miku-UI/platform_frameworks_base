@@ -25,6 +25,7 @@ import static android.view.WindowManager.DOCKED_TOP;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_SPLIT_SCREEN_DOUBLE_TAP_DIVIDER;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_SPLIT_SCREEN_RESIZE;
 import static com.android.window.flags.Flags.enableNonDefaultDisplaySplitBugfix;
+import static com.android.window.flags.Flags.fixSplitVeilGlitch;
 import static com.android.wm.shell.common.split.DividerSnapAlgorithm.SNAP_FLEXIBLE_HYBRID;
 import static com.android.wm.shell.common.split.SplitScreenUtils.isFoldable;
 import static com.android.wm.shell.shared.animation.Interpolators.EMPHASIZED;
@@ -74,7 +75,6 @@ import androidx.annotation.Nullable;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.protolog.ProtoLog;
-import com.android.wm.shell.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.common.DisplayController;
@@ -83,6 +83,7 @@ import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.DisplayLayout;
 import com.android.wm.shell.common.pip.PipUtils;
 import com.android.wm.shell.common.split.DividerSnapAlgorithm.SnapTarget;
+import com.android.wm.shell.common.split.DividerViewInteractivityHelper.DividerInteractivityStateRequestReason;
 import com.android.wm.shell.common.split.SplitWindowManager.ParentContainerCallbacks;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
@@ -257,7 +258,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         mAllowLeftRightSplitInPortrait = SplitScreenUtils.allowLeftRightSplitInPortrait(res);
         mIsLeftRightSplit = SplitScreenUtils.isLeftRightSplit(mAllowLeftRightSplitInPortrait,
                 configuration, DEFAULT_DISPLAY);
-        statusBarHider.onLeftRightSplitUpdated(mIsLeftRightSplit);
+        mStatusBarHider.onLeftRightSplitUpdated(mIsLeftRightSplit);
         updateDividerConfig(mContext);
 
         mRootBounds.set(configuration.windowConfiguration.getBounds());
@@ -449,19 +450,12 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
      * Returns the divider position as a fraction from 0 to 1.
      */
     public float getDividerPositionAsFraction() {
-        if (Flags.enableFlexibleTwoAppSplit()) {
-            return Math.min(1f, Math.max(0f, mIsLeftRightSplit
-                    ? (getTopLeftBounds().right + getBottomRightBounds().left) / 2f
-                    / getDisplayWidth()
-                    : (getTopLeftBounds().bottom + getBottomRightBounds().top) / 2f
-                            / getDisplayHeight()));
-        } else {
-            return Math.min(1f, Math.max(0f, mIsLeftRightSplit
-                    ? (float) ((getTopLeftBounds().right + getBottomRightBounds().left) / 2f)
-                    / getBottomRightBounds().right
-                    : (float) ((getTopLeftBounds().bottom + getBottomRightBounds().top) / 2f)
-                            / getBottomRightBounds().bottom));
-        }
+        // Subtract mRootBounds offsets to translate absolute screen bounds to container-relative bounds.
+        return Math.min(1f, Math.max(0f, mIsLeftRightSplit
+                ? ((getTopLeftBounds().right + getBottomRightBounds().left) / 2f - mRootBounds.left)
+                / getDisplayWidth()
+                : ((getTopLeftBounds().bottom + getBottomRightBounds().top) / 2f - mRootBounds.top)
+                        / getDisplayHeight()));
     }
 
     private void updateInvisibleRect() {
@@ -477,10 +471,6 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
      * offscreen apps.
      */
     public void populateTouchZones() {
-        if (!Flags.enableFlexibleTwoAppSplit()) {
-            return;
-        }
-
         if (!mOffscreenTouchZones.isEmpty()) {
             removeTouchZones();
         }
@@ -510,10 +500,6 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
 
     /** Removes all touch zones. */
     public void removeTouchZones() {
-        if (!Flags.enableFlexibleTwoAppSplit()) {
-            return;
-        }
-
         // TODO (b/349828130): It would be good to reuse a Transaction from StageCoordinator's
         //  mTransactionPool here, but passing it through SplitLayout and specifically
         //  SplitLayout.release() is complicated because that function is purposely called with a
@@ -561,7 +547,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
 
         if (displayId != oldDisplayId) {
             // Recreate ResizingEffectPolicy to disable the dim layer on connected displays
-            int parallaxType = (Flags.enableFlexibleTwoAppSplit() && displayId == DEFAULT_DISPLAY)
+            int parallaxType = displayId == DEFAULT_DISPLAY
                     ? PARALLAX_FLEX_HYBRID : PARALLAX_ALIGN_CENTER;
             mSurfaceEffectPolicy = new ResizingEffectPolicy(parallaxType, this);
         }
@@ -576,10 +562,14 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         mIsLeftRightSplit = SplitScreenUtils.isLeftRightSplit(mAllowLeftRightSplitInPortrait,
                 configuration, displayId);
         mStatusBarHider.onLeftRightSplitUpdated(mIsLeftRightSplit);
-        mStatusBarHider.onFoldStateChanged(isFoldable(mContext.getResources()) &&
-                !mIsLargeScreen);
-        updateLayouts();
-        updateDividerConfig(mContext);
+        mStatusBarHider.onFoldStateChanged(isFoldable(mContext.getResources()), mIsLargeScreen);
+        if (fixSplitVeilGlitch()) {
+            updateDividerConfig(mContext);
+            updateLayouts();
+        } else {
+            updateLayouts();
+            updateDividerConfig(mContext);
+        }
         initDividerPosition(mTempRect, wasLeftRightSplit);
         updateInvisibleRect();
         return true;
@@ -624,14 +614,12 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
                 (float) (mIsLeftRightSplit ? mRootBounds.width() : mRootBounds.height());
         int estimatedPosition = (int) (length * snapRatio);
 
-        if (Flags.enableFlexibleTwoAppSplit()) {
-            // If we are able to find an exact match for the previous snapPosition (before
-            // rotation), use it. If not, just rely on the position estimate.
-            int previousState = mSplitState.get();
-            Integer exactPosition = mDividerSnapAlgorithm.getPositionBySnapPosition(previousState);
-            if (exactPosition != null) {
-                estimatedPosition = exactPosition;
-            }
+        // If we are able to find an exact match for the previous snapPosition (before
+        // rotation), use it. If not, just rely on the position estimate.
+        int previousState = mSplitState.get();
+        Integer exactPosition = mDividerSnapAlgorithm.getPositionBySnapPosition(previousState);
+        if (exactPosition != null) {
+            estimatedPosition = exactPosition;
         }
 
         // Init divider position by estimated position using current bounds snap algorithm.
@@ -843,6 +831,9 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
     void setDividerPosition(int position, boolean applyLayoutChange) {
         mDividerPosition = position;
         updateBounds(mDividerPosition);
+        if (mSplitWindowManager.getDividerView() != null) {
+            mSplitWindowManager.getDividerView().onDividerPositionChanged();
+        }
         if (applyLayoutChange) {
             mSplitLayoutHandler.onLayoutSizeChanged(this);
         }
@@ -873,14 +864,21 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
     }
 
     /**
-     * Set divider should interactive to user or not.
+     * Sets whether the divider should be interactive to user.
      *
-     * @param interactive divider interactive.
-     * @param hideHandle divider handle hidden or not, only work when interactive is false.
-     * @param from caller from where.
+     * @param interactive should the divider be interactive.
+     * @param hideHandle should the divider handle be hidden or not, only works when {@code
+     *   interactive} is false.
+     * @param reason reason associated with the request defined in {@link
+     *   DividerViewInteractivityHelper}.
+     * @param from caller ID, used only for debugging.
      */
-    public void setDividerInteractive(boolean interactive, boolean hideHandle, String from) {
-        mSplitWindowManager.setInteractive(interactive, hideHandle, from);
+    public void setDividerInteractive(
+            boolean interactive,
+            boolean hideHandle,
+            @DividerInteractivityStateRequestReason int reason,
+            String from) {
+        mSplitWindowManager.setInteractive(interactive, hideHandle, reason, from);
     }
 
     /**
@@ -954,10 +952,8 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
     private void updateLayouts() {
         // Update SplitState map
 
-        if (Flags.enableFlexibleTwoAppSplit()) {
-            mSplitState.populateLayouts(
-                    mRootBounds, mDividerSize, mIsLeftRightSplit, mPinnedTaskbarInsets.toRect());
-        }
+        mSplitState.populateLayouts(
+                mRootBounds, mDividerSize, mIsLeftRightSplit, mPinnedTaskbarInsets.toRect());
 
         // Get new DividerSnapAlgorithm
 
@@ -1093,6 +1089,14 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         return mDividerFlingAnimator != null && mDividerFlingAnimator.isRunning();
     }
 
+    /** Returns true if the divider is currently being moved by the user or flinging. */
+    public boolean isDividerMoving() {
+        return (mSplitWindowManager != null
+                && mSplitWindowManager.getDividerView() != null
+                && mSplitWindowManager.getDividerView().isMoving())
+                || isCurrentlyDividerFlinging();
+    }
+
 
     /** Switch both surface position with animation. */
     public void playSwapAnimation(SurfaceControl.Transaction t, StageTaskListener topLeftStage,
@@ -1108,9 +1112,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         // Find the "left/top"-most position of the app surface -- usually 0, but sometimes negative
         // if the left/top app is offscreen.
         int leftTop = 0;
-        if (Flags.enableFlexibleTwoAppSplit()) {
-            leftTop = mIsLeftRightSplit ? getTopLeftBounds().left : getTopLeftBounds().top;
-        }
+        leftTop = mIsLeftRightSplit ? getTopLeftBounds().left : getTopLeftBounds().top;
 
         final int dividerPos = mDividerSnapAlgorithm.calculateNonDismissingSnapTarget(
                 leftTop + (mIsLeftRightSplit
@@ -1201,10 +1203,8 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         final ActivityManager.RunningTaskInfo taskInfo = isApp ? stage.getRunningTaskInfo() : null;
         final SplitDecorManager decorManager = isApp ? stage.getDecorManager() : null;
         final SurfaceControl dimLayer =  isApp ? stage.getDimLayer() : null;
-        boolean goingOffscreen = Flags.enableFlexibleTwoAppSplit()
-                ? !mSplitState.isOffscreen(start) && mSplitState.isOffscreen(end) : false;
-        boolean comingOnscreen = Flags.enableFlexibleTwoAppSplit()
-                ? mSplitState.isOffscreen(start) && !mSplitState.isOffscreen(end) : false;
+        boolean goingOffscreen = !mSplitState.isOffscreen(start) && mSplitState.isOffscreen(end);
+        boolean comingOnscreen = mSplitState.isOffscreen(start) && !mSplitState.isOffscreen(end);
 
         Rect tempStart = new Rect(start);
         Rect tempEnd = new Rect(end);
@@ -1214,9 +1214,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         final float diffHeight = tempEnd.height() - tempStart.height();
 
         // Get display measurements (for possible shrink animation).
-        final RoundedCorner roundedCorner = mSplitWindowManager.getDividerView().getDisplay()
-                .getRoundedCorner(0 /* position */);
-        float cornerRadius = roundedCorner == null ? 0 : roundedCorner.getRadius();
+        float cornerRadius = SplitScreenUtils.getSplitInnerCornerRadius(mContext);
         float shrinkMarginPx = PipUtils.dpToPx(
                 SWAP_ANIMATION_SHRINK_MARGIN_DP, mContext.getResources().getDisplayMetrics());
         float shrinkAmountPx = shrinkMarginPx * 2;
@@ -1330,8 +1328,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
             // App surfaces are dimmed when offscreen. So if the app is moving from onscreen to
             // offscreen or vice versa, we set the dim layer's alpha on every frame for a smooth
             // transition.
-            if (Flags.enableFlexibleTwoAppSplit()
-                    && mSplitState.currentStateHasOffscreenApps()
+            if (mSplitState.currentStateHasOffscreenApps()
                     && dimLayer != null) {
                 float instantaneousAlpha = 0f;
                 if (goingOffscreen) {
@@ -1375,10 +1372,19 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
      * Sets whether a Recents transition animation is currently active in {@code StageCoordinator}.
      * When active, local layout adjustments (like IME dimming) are suppressed to avoid conflicting
      * with the transition's own surface manipulations.
+     *
+     * <p>If the layout is currently adjusted for IME when starting the recents animation, this call
+     * will reset the IME adjustment state (offsets and dims) immediately to prevent visual
+     * artifacts during the transition.
+     *
+     * @param animating {@code true} if Recents animation is starting, {@code false} if it's ending.
+     * @return {@code true} if the IME adjustment state was reset as a result of this call,
+     *         {@code false} otherwise.
      */
-    @VisibleForTesting
-    public void setRecentsAnimating(boolean animating) {
+    public boolean setRecentsAnimating(boolean animating) {
+        if (mRecentsAnimating == animating) return false;
         mRecentsAnimating = animating;
+        return isImeAdjusted();
     }
 
     /** Apply recorded surface layout to the {@link SurfaceControl.Transaction}. */
@@ -1512,6 +1518,13 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         pw.println(innerPrefix + "bounds1=" + getTopLeftBounds().toShortString());
         pw.println(innerPrefix + "dividerBounds=" + mDividerBounds.toShortString());
         pw.println(innerPrefix + "bounds2=" + getBottomRightBounds().toShortString());
+        if (mSplitWindowManager != null) {
+            final var dividerView = mSplitWindowManager.getDividerView();
+            if (dividerView != null) {
+                pw.println(innerPrefix + "mSplitWindowManager.getDividerView()=");
+                dividerView.dump(pw, innerPrefix);
+            }
+        }
     }
 
     /** Handles layout change event. */
@@ -1572,6 +1585,14 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
         @SplitPosition
         int getSplitItemPosition(WindowContainerToken token);
     }
+
+    /** Returns whether the split layout is currently adjusted for IME. */
+    private boolean isImeAdjusted() {
+        return mImePositionProcessor.mYOffsetForIme != 0
+                || mImePositionProcessor.mDimValue1 > 0
+                || mImePositionProcessor.mDimValue2 > 0;
+    }
+
 
     @VisibleForTesting
     DisplayImeController.ImePositionProcessor getImePositionProcessor() {
@@ -1665,7 +1686,10 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
             // ImePositionProcessor#onImeVisibilityChanged directly in DividerView is not enough
             // because DividerView won't receive onImeVisibilityChanged callback after it being
             // re-inflated.
-            setDividerInteractive(!mImeShown || !mHasImeFocus || isFloating, true,
+            setDividerInteractive(
+                    !mImeShown || !mHasImeFocus || isFloating,
+                    true,
+                    DividerViewInteractivityHelper.REASON_IME_SHOWING,
                     "onImeStartPositioning");
 
             if (mImeShown) {
@@ -1715,7 +1739,11 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
             // Restore the split layout when wm-shell is not controlling IME insets anymore.
             if (!controlling && mImeShown) {
                 reset();
-                setDividerInteractive(true, true, "onImeControlTargetChanged");
+                setDividerInteractive(
+                        true,
+                        true,
+                        DividerViewInteractivityHelper.REASON_IME_SHOWING,
+                        "onImeControlTargetChanged");
                 mSplitLayoutHandler.setLayoutOffsetTarget(0, 0, SplitLayout.this);
                 mSplitLayoutHandler.onLayoutPositionChanging(SplitLayout.this);
             }
@@ -1788,7 +1816,7 @@ public final class SplitLayout implements DisplayInsetsController.OnInsetsChange
             final boolean showDim = (mDimValue1 > 0.001f || mDimValue2 > 0.001f)
                     && !mRecentsAnimating;
             boolean adjusted = false;
-            if (mYOffsetForIme != 0) {
+            if (mYOffsetForIme != 0 && !mRecentsAnimating) {
                 if (dividerLeash != null) {
                     getDividerLeashBounds(mTempRect);
                     mTempRect.offset(0, mYOffsetForIme);

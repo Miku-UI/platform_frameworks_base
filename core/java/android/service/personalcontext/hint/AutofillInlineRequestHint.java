@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
@@ -55,7 +56,6 @@ import java.util.Objects;
  * registered {@link AugmentedAutofillService} both receive requests in parallel. This hint provides
  * the same information as the request to {@link AugmentedAutofillService#handleOnFillRequest} so
  * that personal context can also generate suggestions.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -82,15 +82,19 @@ public class AutofillInlineRequestHint extends ContextHint {
 
     @Nullable private final FillEventHistory mFillEventHistory;
 
-    /** Internal constructor only for use by {@link Builder}. */
-    private AutofillInlineRequestHint(
+    /**
+     * Internal constructor only for use by {@link Builder}. Public to aid in conversions between
+     * service and app package types.
+     */
+    @Hide
+    public AutofillInlineRequestHint(
             @NonNull ConstructorParams baseParams,
             int sessionId,
             int taskId,
             @NonNull Instant requestTimestamp,
             @NonNull ComponentName activityComponent,
             @NonNull AutofillId focusedId,
-            @NonNull AutofillValue autofillValue,
+            @Nullable AutofillValue autofillValue,
             @NonNull InlineSuggestionsRequest inlineSuggestionsRequest,
             @NonNull AugmentedAutofillProxy augmentedAutofillProxy,
             @Nullable FillEventHistory fillEventHistory) {
@@ -100,7 +104,10 @@ public class AutofillInlineRequestHint extends ContextHint {
         mRequestTimestamp = requireNonNull(requestTimestamp);
         mActivityComponent = requireNonNull(activityComponent);
         mFocusedId = requireNonNull(focusedId);
-        mAutofillValue = requireNonNull(autofillValue);
+        if (!Flags.allowNullAutofillValueInHint()) {
+            requireNonNull(autofillValue);
+        }
+        mAutofillValue = autofillValue;
         mInlineSuggestionsRequest = requireNonNull(inlineSuggestionsRequest);
         mAugmentedAutofillProxy = requireNonNull(augmentedAutofillProxy);
         mFillEventHistory = fillEventHistory;
@@ -108,9 +115,8 @@ public class AutofillInlineRequestHint extends ContextHint {
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     AutofillInlineRequestHint(@NonNull ConstructorParams baseParams, Bundle bundle) {
         super(baseParams);
         mSessionId = bundle.getInt(KEY_SESSION_ID);
@@ -120,8 +126,11 @@ public class AutofillInlineRequestHint extends ContextHint {
         mActivityComponent =
                 requireNonNull(bundle.getParcelable(KEY_ACTIVITY_COMPONENT, ComponentName.class));
         mFocusedId = requireNonNull(bundle.getParcelable(KEY_FOCUSED_ID, AutofillId.class));
-        mAutofillValue =
-                requireNonNull(bundle.getParcelable(KEY_AUTOFILL_VALUE, AutofillValue.class));
+        AutofillValue autofillValue = bundle.getParcelable(KEY_AUTOFILL_VALUE, AutofillValue.class);
+        if (!Flags.allowNullAutofillValueInHint()) {
+            requireNonNull(autofillValue);
+        }
+        mAutofillValue = autofillValue;
         mInlineSuggestionsRequest =
                 requireNonNull(
                         bundle.getParcelable(
@@ -132,10 +141,37 @@ public class AutofillInlineRequestHint extends ContextHint {
         mFillEventHistory = bundle.getParcelable(KEY_FILL_EVENT_HISTORY, FillEventHistory.class);
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    AutofillInlineRequestHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                src.readInt(),
+                src.readInt(),
+                Instant.ofEpochMilli(src.readLong()),
+                requireNonNull(src.readParcelable(null, ComponentName.class)),
+                requireNonNull(src.readParcelable(null, AutofillId.class)),
+                src.readParcelable(null, AutofillValue.class),
+                requireNonNull(src.readParcelable(null, InlineSuggestionsRequest.class)),
+                new AugmentedAutofillProxyImpl(src.readStrongBinder()),
+                src.readParcelable(null, FillEventHistory.class));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeInt(mSessionId);
+        dest.writeInt(mTaskId);
+        dest.writeLong(mRequestTimestamp.toEpochMilli());
+        dest.writeParcelable(mActivityComponent, flags);
+        dest.writeParcelable(mFocusedId, flags);
+        dest.writeParcelable(mAutofillValue, flags);
+        dest.writeParcelable(mInlineSuggestionsRequest, flags);
+        dest.writeStrongBinder(mAugmentedAutofillProxy.asBinder());
+        dest.writeParcelable(mFillEventHistory, flags);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_AUTOFILL_INLINE_REQUEST;
     }
 
@@ -157,10 +193,24 @@ public class AutofillInlineRequestHint extends ContextHint {
         return mTaskId;
     }
 
-    /** Returns the timestamp of the request. */
+    /**
+     * Returns the timestamp of the request.
+     *
+     * @deprecated Use {@link #getRequestTimestampMillis()} instead.
+     */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getRequestTimestamp() {
         return mRequestTimestamp;
+    }
+
+    /**
+     * Returns the timestamp of the request in milliseconds since epoch.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getRequestTimestampMillis() {
+        return mRequestTimestamp.toEpochMilli();
     }
 
     /** Returns the component name of the activity involved in autofill. */
@@ -190,24 +240,59 @@ public class AutofillInlineRequestHint extends ContextHint {
     /**
      * Returns a {@link AugmentedAutofillProxyImpl} used to request additional autofill information
      * from the augmented autofill service.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public AugmentedAutofillProxy getAugmentedAutofillProxy() {
         return mAugmentedAutofillProxy;
     }
 
     /**
+     * Creates an instance of {@link AugmentedAutofillProxy} wrapping the provided binder.
+     *
+     * @param binder the IBinder to interface with the augmented autofill service
+     * @return a new {@link AugmentedAutofillProxy} instance
+     */
+    @Hide
+    @NonNull
+    public static AugmentedAutofillProxy createAugmentedAutofillProxy(@NonNull IBinder binder) {
+        return new AugmentedAutofillProxyImpl(requireNonNull(binder));
+    }
+
+    /**
      * Returns the {@link FillEventHistory} for the most recent fill request that personal context
      * was used to fulfill, if any.
+     *
+     * @deprecated This hint is sent exclusively by the platform. {@link FillEventHistory} was
+     *             never supported for this hint as it was never populated or read by understanders.
      */
     @Nullable
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    @Deprecated
     public FillEventHistory getFillEventHistory() {
         return mFillEventHistory;
     }
 
-    /** @hide */
+    /**
+     * Creates a compatibility bundle containing data members that are present in the
+     * service-side class but not the app-side class.
+     */
+    @Hide
+    @NonNull
+    public Bundle createCompatBundle() {
+        Bundle bundle = new Bundle();
+        bundle.putParcelable(KEY_FILL_EVENT_HISTORY, mFillEventHistory);
+        return bundle;
+    }
+
+    /** Extracts the {@link FillEventHistory} from the compatibility bundle. */
+    @Hide
+    @Nullable
+    public static FillEventHistory getFillEventHistoryFromCompatBundle(@NonNull Bundle bundle) {
+        return bundle.getParcelable(KEY_FILL_EVENT_HISTORY, FillEventHistory.class);
+    }
+
+    @Hide
     @Override
     public void writeToSignatureParcel(@NonNull Parcel dest) {
         dest.writeInt(mSessionId);
@@ -412,7 +497,6 @@ public class AutofillInlineRequestHint extends ContextHint {
          * @param inlineSuggestionsRequest request data for this hint
          * @param augmentedAutofillProxy the {@link IAugmentedAutofillManagerClient} used for
          *                               requesting information from the augmented autofill service.
-         * @hide
          */
         @TestApi
         public Builder(int sessionId,
@@ -428,7 +512,10 @@ public class AutofillInlineRequestHint extends ContextHint {
             mRequestTimestamp = requireNonNull(requestTimestamp);
             mActivityComponent = requireNonNull(activityComponent);
             mFocusedId = requireNonNull(focusedId);
-            mAutofillValue = requireNonNull(autofillValue);
+            if (!Flags.allowNullAutofillValueInHint()) {
+                requireNonNull(autofillValue);
+            }
+            mAutofillValue = autofillValue;
             mInlineSuggestionsRequest = requireNonNull(inlineSuggestionsRequest);
             mAugmentedAutofillProxy  = requireNonNull(augmentedAutofillProxy);
         }
@@ -449,7 +536,10 @@ public class AutofillInlineRequestHint extends ContextHint {
          * Adds a token to the resulting {@link AutofillInlineRequestHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

@@ -21,29 +21,73 @@ import android.processor.devicepolicy.protos.PolicyMetadataList
 import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata
 import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata.EnumPolicyMetadata
 import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata.ListPolicyMetadata
+import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata.StringPolicyMetadata
 import android.tools.policymetadata.Generator
+import com.google.common.truth.Truth.assertThat
+import com.squareup.javapoet.JavaFile
+import java.io.CharArrayWriter
 import org.junit.Test
 
 // Contains tests that apply to the policy metadata generator for all policy types.
 // Type specific tests should go in the `<Type>GeneratorTest.kt` files.
 class GeneratorTest {
 
-    private fun boolTestPolicy(name: String): PolicyMetadata.Builder =
+    private fun stringTestPolicy(name: String): PolicyMetadata.Builder =
         PolicyMetadata.newBuilder()
             .setIdentifier(simpleNameToFieldName(name))
             .setTypeSpecificMetadata(
                 TypeSpecificPolicyMetadata.newBuilder()
-                    .setBooleanMetadata(
-                        TypeSpecificPolicyMetadata.BooleanPolicyMetadata.newBuilder()
-                    )
+                    .setStringMetadata(TypeSpecificPolicyMetadata.StringPolicyMetadata.newBuilder())
             )
+
+    @Test
+    fun test_stringPolicy_unstrippedStringAllowed_outputMatches() {
+        val javaFile =
+            Generator.generate(
+                stringTestPolicy("test.package.PolicyContainer.MY_TEST_STRING_POLICY")
+                    .setTypeSpecificMetadata(
+                        TypeSpecificPolicyMetadata.newBuilder()
+                            .setStringMetadata(
+                                TypeSpecificPolicyMetadata.StringPolicyMetadata.newBuilder()
+                                    .setUnstrippedStringAllowed(true)
+                            )
+                    )
+                    .addAllAllowedScopes(listOf(PolicyMetadata.PolicyScope.POLICY_SCOPE_DEVICE))
+                    .setAffectedResource(PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE)
+            )
+
+        javaFile.assertContainsPolicy(
+            staticImports = listOf("test.package.PolicyContainer.MY_TEST_STRING_POLICY"),
+            code =
+                """
+                  new StringPolicyMetadata(
+                      /* id= */ MY_TEST_STRING_POLICY,
+                      /* allowedScopes= */ Set.of(
+                          2
+                      ),
+                      /* affectedResource= */ 1,
+                      /* requiredPermission= */ null,
+                      /* requiredCrossUserPermission= */ null,
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ true,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  )
+                """,
+        )
+    }
 
     @Test
     fun test_twoPolicies_outputMatches() {
         val policyList =
             PolicyMetadataList.newBuilder()
                 .addPolicyMetadata(
-                    boolTestPolicy("test.package.PolicyContainer.MY_TEST_BOOL_POLICY")
+                    stringTestPolicy("test.package.PolicyContainer.MY_TEST_POLICY")
                         .addAllAllowedScopes(
                             listOf(
                                 PolicyMetadata.PolicyScope.POLICY_SCOPE_USER,
@@ -53,7 +97,7 @@ class GeneratorTest {
                         .setAffectedResource(PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE)
                 )
                 .addPolicyMetadata(
-                    boolTestPolicy("test.package.PolicyContainer.MY_SECOND_TEST_BOOL_POLICY")
+                    stringTestPolicy("test.package.PolicyContainer.MY_SECOND_TEST_POLICY")
                         .addAllAllowedScopes(
                             listOf(
                                 PolicyMetadata.PolicyScope.POLICY_SCOPE_DEVICE,
@@ -64,18 +108,18 @@ class GeneratorTest {
                 )
                 .build()
 
-        val javaFile = Generator.generate(policyList)
+        val javaFile = Generator.generate("Test", policyList)
 
         javaFile.assertContainsPolicy(
             staticImports =
                 listOf(
-                    "test.package.PolicyContainer.MY_TEST_BOOL_POLICY",
-                    "test.package.PolicyContainer.MY_SECOND_TEST_BOOL_POLICY",
+                    "test.package.PolicyContainer.MY_TEST_POLICY",
+                    "test.package.PolicyContainer.MY_SECOND_TEST_POLICY",
                 ),
             code =
                 """
-                  policies.add(new BooleanPolicyMetadata(
-                      /* id= */ MY_TEST_BOOL_POLICY,
+                  new StringPolicyMetadata(
+                      /* id= */ MY_TEST_POLICY,
                       /* allowedScopes= */ Set.of(
                           1,
                           3
@@ -83,10 +127,18 @@ class GeneratorTest {
                       /* affectedResource= */ 1,
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
-                      /* allowedDpcTypes= */ Set.of()
-                  ));
-                  policies.add(new BooleanPolicyMetadata(
-                      /* id= */ MY_SECOND_TEST_BOOL_POLICY,
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ false,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  ),
+                  new StringPolicyMetadata(
+                      /* id= */ MY_SECOND_TEST_POLICY,
                       /* allowedScopes= */ Set.of(
                           2,
                           3
@@ -94,8 +146,16 @@ class GeneratorTest {
                       /* affectedResource= */ 2,
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
-                      /* allowedDpcTypes= */ Set.of()
-                  ));
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ false,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  )
                 """,
         )
     }
@@ -143,14 +203,18 @@ class GeneratorTest {
             )
 
         javaFile.assertContainsPolicy(
-            includes = listOf("android.app.admin.PolicyIdentifier", "java.lang.Integer"),
+            includes =
+                listOf(
+                    "android.app.admin.PolicyIdentifier.SimplePolicyIdentifier",
+                    "java.lang.Integer",
+                ),
             staticImports = listOf("test.package.PolicyContainer.MY_TEST_ENUM_LIST_POLICY"),
             code =
                 """
-                  policies.add(new ListPolicyMetadata<Integer>(
+                  new ListPolicyMetadata<Integer>(
                       /* id= */ MY_TEST_ENUM_LIST_POLICY,
                       /* elementMetadata= */ new EnumPolicyMetadata(
-                          /* id= */ new PolicyIdentifier<Integer>(MY_TEST_ENUM_LIST_POLICY.getId() + "#elements"),
+                          /* id= */ new SimplePolicyIdentifier<Integer>(MY_TEST_ENUM_LIST_POLICY.getId() + "#elements"),
                           /* allowedScopes= */ Set.of(
                               2
                           ),
@@ -158,44 +222,31 @@ class GeneratorTest {
                           /* requiredPermission= */ null,
                           /* requiredCrossUserPermission= */ null,
                           /* allowedDpcTypes= */ Set.of(),
+                          /* featureFlag= */ null,
+                          /* applyOnFullUsersOnly= */ false,
                           /* resolutionMechanism= */ null,
                           /* allowedValues= */ Set.of(
                             1,
                             9,
                             17
-                          )
+                          ),
+                          /* defaultValue= */ 0
                       ),
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ null,
-                      /* emptyListAllowed= */ false
-                  ));
+                      /* emptyListAllowed= */ false,
+                      /* maxListLength= */ 10000,
+                      /* featureFlag= */ null
+                  )
                 """,
         )
     }
-
-    private fun listOfPackageTestPolicy(name: String): PolicyMetadata.Builder =
-        PolicyMetadata.newBuilder()
-            .setIdentifier(simpleNameToFieldName(name))
-            .setTypeSpecificMetadata(
-                TypeSpecificPolicyMetadata.newBuilder()
-                    .setListMetadata(
-                        TypeSpecificPolicyMetadata.ListPolicyMetadata.newBuilder()
-                            .setPackageMetadata(
-                                TypeSpecificPolicyMetadata.PackagePolicyMetadata.newBuilder()
-                            )
-                            .setEmptyListAllowed(true)
-                            .setResolutionMechanism(
-                                ListPolicyMetadata.ResolutionMechanism.newBuilder()
-                                    .setCustom(true)
-                                    .build()
-                            )
-                    )
-            )
 
     @Test
     fun test_permissions_outputMatches() {
         val javaFile =
             Generator.generate(
-                boolTestPolicy("test.package.PolicyContainer.MY_TEST_BOOL_POLICY")
+                stringTestPolicy("test.package.PolicyContainer.MY_TEST_POLICY")
                     .addAllAllowedScopes(
                         listOf(
                             PolicyMetadata.PolicyScope.POLICY_SCOPE_USER,
@@ -208,11 +259,11 @@ class GeneratorTest {
             )
 
         javaFile.assertContainsPolicy(
-            staticImports = listOf("test.package.PolicyContainer.MY_TEST_BOOL_POLICY"),
+            staticImports = listOf("test.package.PolicyContainer.MY_TEST_POLICY"),
             code =
                 """
-                  policies.add(new BooleanPolicyMetadata(
-                      /* id= */ MY_TEST_BOOL_POLICY,
+                  new StringPolicyMetadata(
+                      /* id= */ MY_TEST_POLICY,
                       /* allowedScopes= */ Set.of(
                           1,
                           3
@@ -220,8 +271,16 @@ class GeneratorTest {
                       /* affectedResource= */ 1,
                       /* requiredPermission= */ "test_permission",
                       /* requiredCrossUserPermission= */ "test_cross_permission",
-                      /* allowedDpcTypes= */ Set.of()
-                  ));
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ false,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  )
                 """,
         )
     }
@@ -230,7 +289,7 @@ class GeneratorTest {
     fun test_allowedDpcTypes_outputMatches() {
         val javaFile =
             Generator.generate(
-                boolTestPolicy("test.package.MY_TEST_POLICY")
+                stringTestPolicy("test.package.MY_TEST_POLICY")
                     .addAllAllowedScopes(listOf(PolicyMetadata.PolicyScope.POLICY_SCOPE_USER))
                     .setAffectedResource(PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE)
                     .addAllAllowedDpcTypes(
@@ -246,7 +305,7 @@ class GeneratorTest {
             staticImports = listOf("test.package.MY_TEST_POLICY"),
             code =
                 """
-                  policies.add(new BooleanPolicyMetadata(
+                  new StringPolicyMetadata(
                       /* id= */ MY_TEST_POLICY,
                       /* allowedScopes= */ Set.of(
                           1
@@ -257,8 +316,16 @@ class GeneratorTest {
                       /* allowedDpcTypes= */ Set.of(
                           1, // DEVICE_OWNER
                           5  // MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE
-                      )
-                  ));
+                      ),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ false,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  )
                 """,
         )
     }
@@ -267,7 +334,7 @@ class GeneratorTest {
     fun test_allAllowedDpcTypes_outputMatches() {
         val javaFile =
             Generator.generate(
-                boolTestPolicy("test.package.MY_TEST_POLICY")
+                stringTestPolicy("test.package.MY_TEST_POLICY")
                     .addAllAllowedScopes(listOf(PolicyMetadata.PolicyScope.POLICY_SCOPE_USER))
                     .setAffectedResource(PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE)
                     .addAllAllowedDpcTypes(
@@ -289,7 +356,7 @@ class GeneratorTest {
             staticImports = listOf("test.package.MY_TEST_POLICY"),
             code =
                 """
-                  policies.add(new BooleanPolicyMetadata(
+                  new StringPolicyMetadata(
                       /* id= */ MY_TEST_POLICY,
                       /* allowedScopes= */ Set.of(
                           1
@@ -305,9 +372,80 @@ class GeneratorTest {
                           5, // MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE
                           6, // UNAFFILIATED_FULL_USER_PROFILE_OWNER
                           7  // AFFILIATED_FULL_USER_PROFILE_OWNER
-                      )
-                  ));
+                      ),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* emptyStringAllowed= */ false,
+                      /* unprintableCharactersAllowed= */ false,
+                      /* pureWhitespaceAllowed= */ false,
+                      /* unstrippedStringAllowed= */ false,
+                      /* maxLength= */ Integer.MAX_VALUE
+                  )
                 """,
         )
     }
+
+    private fun Generator.generate(policy: PolicyMetadata.Builder): JavaFile =
+        this.generate("Test", PolicyMetadataList.newBuilder().addPolicyMetadata(policy).build())
+
+    private fun JavaFile.assertContainsPolicy(
+        code: String,
+        includes: List<String> = listOf(),
+        staticImports: List<String> = listOf(),
+    ) {
+        assertThat(javaFileToString(this))
+            .isEqualTo(fillInFile(code = code, staticImports = staticImports, includes = includes))
+    }
+
+    private fun fillInFile(
+        code: String,
+        includes: List<String> = listOf(),
+        staticImports: List<String> = listOf(),
+    ): String {
+        var allIncludes =
+            includes + listOf("android.annotation.Hide", "java.util.List", "java.util.Set")
+
+        return trimLines(
+            """
+              package android.app.admin.metadata;
+
+              ${
+                  staticImports.sorted().joinToString(
+                      separator = ";\nimport static ",
+                      prefix = "import static ",
+                      postfix = ";",
+                  )
+              }
+              ${
+                  allIncludes.sorted().joinToString(
+                      separator = ";\nimport ",
+                      prefix = "import ",
+                      postfix = ";",
+                  )
+              }
+
+              /**
+               * Generated class to initialize policy metadata.
+               */
+              @Hide
+              public class TestPolicies {
+                  static {
+                      GeneratedPolicyMetadata.addPolicySupplier(() -> List.of(
+                          $code
+                      ));
+                  }
+              }
+            """
+        )
+    }
+
+    private fun javaFileToString(file: JavaFile): String {
+        val writer = CharArrayWriter()
+        file.writeTo(writer)
+        return trimLines(writer.toString())
+    }
+
+    private fun trimLines(string: String) =
+        string.lines().map { it.trim() }.filter { !it.isEmpty() }.joinToString("\n")
 }

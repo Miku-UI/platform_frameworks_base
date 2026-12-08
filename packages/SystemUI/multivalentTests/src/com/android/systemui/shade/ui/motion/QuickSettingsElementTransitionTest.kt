@@ -40,14 +40,13 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.jank.interactionJankMonitor
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesParentViewModelFactory
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.qs.ui.composable.QuickSettingsScene
 import com.android.systemui.qs.ui.viewmodel.quickSettingsSceneContentViewModelFactory
 import com.android.systemui.qs.ui.viewmodel.quickSettingsUserActionsViewModelFactory
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.sceneContainerTransitions
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneTransitionsBuilder
 import com.android.systemui.scene.session.shared.SessionStorage
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.session.ui.composable.Session
@@ -60,13 +59,14 @@ import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.notificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Rule
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import platform.test.motion.compose.ComposeRecordingSpec
@@ -110,8 +110,6 @@ class QuickSettingsElementTransitionTest : SysuiTestCase() {
                 kosmos.notificationsPlaceholderViewModelFactory,
             actionsViewModelFactory = kosmos.quickSettingsUserActionsViewModelFactory,
             contentViewModelFactory = kosmos.quickSettingsSceneContentViewModelFactory,
-            notificationRulesParentViewModelFactory =
-                kosmos.notificationRulesParentViewModelFactory,
             jankMonitor = kosmos.interactionJankMonitor,
         )
 
@@ -119,7 +117,6 @@ class QuickSettingsElementTransitionTest : SysuiTestCase() {
         MutableStateFlow<ObservableTransitionState>(ObservableTransitionState.Idle(Scenes.Gone))
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeLeftInQSTilePanel_QSTileTransitsToNextPage() {
         motionTestRule.runTest(60.seconds) {
             kosmos.enableSingleShade()
@@ -172,7 +169,6 @@ class QuickSettingsElementTransitionTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeLeftInQSTilePanel_QSTileXCoordinateOnOverscroll() {
         motionTestRule.runTest(60.seconds) {
             kosmos.enableSingleShade()
@@ -234,9 +230,11 @@ class QuickSettingsElementTransitionTest : SysuiTestCase() {
                         viewModel = vm,
                         sceneByKey = mapOf(Scenes.QuickSettings to quickSettingsScene),
                         initialSceneKey = Scenes.QuickSettings,
-                        transitionsBuilder = kosmos.sceneContainerTransitions,
+                        transitionsBuilder = kosmos.sceneTransitionsBuilder,
                         overlayByKey = mapOf(),
                         dataSourceDelegator = kosmos.sceneDataSourceDelegator,
+                        sharedNotificationContainerBinderNotifier =
+                            kosmos.sharedNotificationContainerBinderNotifier,
                         sceneJankMonitorFactory = kosmos.sceneJankMonitorFactory,
                         sceneTransitionLatencyMonitor = kosmos.sceneTransitionLatencyMonitor,
                         onTransitionStart = { _, _ -> },

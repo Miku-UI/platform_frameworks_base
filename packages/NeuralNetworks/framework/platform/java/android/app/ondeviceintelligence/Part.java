@@ -17,6 +17,7 @@
 package android.app.ondeviceintelligence;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -43,13 +44,12 @@ import java.util.Objects;
  * copying the data and directly operate on the underlying data. Without this approach, the caller
  * will encounter a {@link TransactionTooLargeException} if the payload exceeds the binder IPC data
  * size limit.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
 public final class Part implements Parcelable, AutoCloseable {
-    /** @hide */
+
+    @Hide
     @IntDef(value = {TYPE_TEXT, TYPE_IMAGE, TYPE_AUDIO})
     @Retention(RetentionPolicy.SOURCE)
     public @interface PartType {}

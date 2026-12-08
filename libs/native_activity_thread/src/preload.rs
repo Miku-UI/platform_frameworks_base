@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::library_loader::{LinkerNamespace, LoadedLibrary, NamespaceFactory};
+use crate::library_loader::{LinkerNamespace, LoadedLibrary, NamespaceFactory, RelroInfo};
 use std::sync::OnceLock;
 
 struct PreloadedLib {
@@ -41,6 +41,7 @@ pub unsafe fn preload_lib(
     zip_paths: &str,
     native_shared_lib_path: &str,
     preload_func: Option<&str>,
+    relro_info: Option<RelroInfo>,
 ) {
     let namespace = NamespaceFactory::create_linker_namespace(
         target_sdk_version,
@@ -54,16 +55,18 @@ pub unsafe fn preload_lib(
 
     let library =
     // SAFETY: We are assuming the caller has specified valid library name and namespace parameters.
-        unsafe { LoadedLibrary::new(library_name, &namespace) }.expect("failed to load library");
+        unsafe { LoadedLibrary::new(library_name, &namespace, relro_info.as_ref()) }
+            .expect("failed to load library");
 
     if let Some(preload_func) = preload_func {
         let preload_fun_handle =
-            library.find_symbol(preload_func).expect("failed to find preload func");
+            library.find_symbol(preload_func, "v").expect("failed to find preload func");
 
         // SAFETY: The caller guarantees that the symbol pointed to by `preload_func`
         // has the correct signature (takes no arguments, returns nothing).
         // Null-check of the handle is performed in `find_symbol`.
-        let preload_fn: extern "C" fn() = unsafe { std::mem::transmute(preload_fun_handle) };
+        let preload_fn: extern "C" fn() =
+            unsafe { std::mem::transmute(preload_fun_handle.as_ptr()) };
         preload_fn();
     }
 

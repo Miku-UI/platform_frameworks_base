@@ -42,6 +42,7 @@ import java.util.ArrayList;
  * <p>To run it:
  * {@code atest FrameworksCoreTests:android.view.contentcapture.ContentCaptureEventTest}
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(JUnit4.class)
 public class ContentCaptureEventTest {
 
@@ -312,8 +313,8 @@ public class ContentCaptureEventTest {
         assertThat(clientContext.getLocusId()).isEqualTo(ID);
     }
 
-    // TODO(b/123036895): add test for all events type (right now we're just testing the 3 types
-    // that use logic to write to parcel
+    // Currently only testing three of the event types that use custom parcelization logic.
+    // See b/123036895 for context.
 
     private ContentCaptureEvent cloneThroughParcel(ContentCaptureEvent event) {
         Parcel parcel = Parcel.obtain();

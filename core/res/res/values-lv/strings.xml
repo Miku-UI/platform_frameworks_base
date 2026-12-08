@@ -41,7 +41,7 @@
     <string name="badPin" msgid="888372071306274355">"Ievadītais iepriekšējais PIN nav pareizs."</string>
     <string name="badPuk" msgid="4232069163733147376">"Ievadītais PUK kods nav pareizs."</string>
     <string name="mismatchPin" msgid="2929611853228707473">"Ievadītie PIN neatbilst."</string>
-    <string name="invalidPin" msgid="7542498253319440408">"Ierakstiet PIN, kas sastāv no 4 līdz 8 cipariem."</string>
+    <string name="invalidPin" msgid="7542498253319440408">"Ievadiet 4–8 ciparu PIN kodu."</string>
     <string name="invalidPuk" msgid="8831151490931907083">"Ierakstiet PUK kodu, kas sastāv no 8 vai vairāk cipariem."</string>
     <string name="needPuk" msgid="3503414069503752211">"SIM karte ir bloķēta ar PUK kodu. Ierakstiet PUK kodu, lai to atbloķētu."</string>
     <string name="needPuk2" msgid="3910763547447344963">"Ierakstiet PUK2 kodu, lai atbloķētu SIM karti."</string>
@@ -58,6 +58,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"Saistītās līnijas ID"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"Saistītās līnijas ID ierobežojums"</string>
     <string name="CfMmi" msgid="8390012691099787178">"Zvanu pāradresācija"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"Zvanu pāradresācija\nVienmēr pāradresēt"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"Zvanu pāradresācija\nKad aizņemts"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"Zvanu pāradresācija\nKad netiek atbildēts"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"Zvanu pāradresācija\nKad nevar sasniegt"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"Zvanu pāradresācija\nNosacījuma zvanu pāradresācija"</string>
     <string name="CwMmi" msgid="3164609577675404761">"Zvana gaidīšana"</string>
     <string name="BaMmi" msgid="7205614070543372167">"Zvanu aizliegšana"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"Paroles maiņa"</string>
@@ -72,17 +77,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"Zvanītāja ID noklusējumi ir iestatīti uz Ierobežots. Nākamais zvans: nav ierobežots"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"Zvanītāja ID noklusējumi ir iestatīti uz Nav ierobežots. Nākamais zvans: ierobežots"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"Zvanītāja ID noklusējumi ir iestatīti uz Nav ierobežots. Nākamais zvans: nav ierobežots"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"Šī lietotne nav saderīga ar 16 KB lapām. APK saskaņošanas pārbaude neizdevās. Šī lietotne tiks palaista, izmantojot ar lapas lielumu saderīgu režīmu. Lai uzlabotu saderību, atkārtoti kompilējiet lietojumprogrammu, nodrošinot atbalstu 16 KB lapām. Plašāku informāciju skatiet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"Šī lietotne nav saderīga ar 16 KB lapām. ELF saskaņošanas pārbaude neizdevās. Šī lietotne tiks palaista, izmantojot ar lapas lielumu saderīgu režīmu. Lai uzlabotu saderību, atkārtoti kompilējiet lietojumprogrammu, nodrošinot atbalstu 16 KB lapām. Plašāku informāciju skatiet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"Šī lietotne nav saderīga ar 16 KB lapām. APK un ELF saskaņošanas pārbaudes neizdevās. Šī lietotne tiks palaista, izmantojot ar lapas lielumu saderīgu režīmu. Lai uzlabotu saderību, atkārtoti kompilējiet lietojumprogrammu, nodrošinot atbalstu 16 KB lapām. Plašāku informāciju skatiet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"Šis brīdinājums tiek rādīts, jo šī ir atkļūdojama lietotne, kas pašlaik tiek testēta. Ja neesat izstrādātājs, ziņojiet par to izstrādātājam un pieprasiet lietotni, kas nav atkļūdojama. &lt;br&gt;&lt;br&gt; Šī lietotne nav saderīga ar 16 KB lapām. APK saskaņošanas pārbaude neizdevās. Veiciet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; norādītās darbības. Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"Šis brīdinājums tiek rādīts, jo šī ir atkļūdojama lietotne, kas pašlaik tiek testēta. Ja neesat izstrādātājs, ziņojiet par to izstrādātājam un pieprasiet lietotni, kas nav atkļūdojama. &lt;br&gt;&lt;br&gt; Šī lietotne nav saderīga ar 16 KB lapām. ELF saskaņošanas pārbaude neizdevās. Veiciet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; norādītās darbības. Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"Šis brīdinājums tiek rādīts, jo šī ir atkļūdojama lietotne, kas pašlaik tiek testēta. Ja neesat izstrādātājs, ziņojiet par to izstrādātājam un pieprasiet lietotni, kas nav atkļūdojama. &lt;br&gt;&lt;br&gt; Šī lietotne nav saderīga ar 16 KB lapām. APK un ELF saskaņošanas pārbaudes neizdevās. Veiciet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; norādītās darbības. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"Šī lietotne nav saderīga ar 16 KB lapām.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"Šī lietotne tiks palaista, izmantojot ar lapas lielumu saderīgu režīmu. Lai uzlabotu saderību, pārkompilējiet lietojumprogrammu, nodrošinot atbalstu 16 KB lapām. Plašāku informāciju skatiet vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"Šis brīdinājums tiek rādīts, jo šī ir atkļūdojama lietotne, kas pašlaik tiek testēta. Ja neesat izstrādātājs, lūdzu, ziņojiet par to izstrādātājam un pieprasiet lietotni, kas nav atkļūdojama. &lt;br&gt;&lt;br&gt; Šī lietotne nav saderīga ar 16 KB lapām. Veiciet tālāk norādītās darbības vietnē &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Tālāk norādītās bibliotēkas nav pielāgotas 16 KB lapām. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD segmenta saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK un LOAD segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK un RELRO saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD segmenta un RELRO segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK, LOAD segmenta un RELRO segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD segmenta saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK un LOAD segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO saskaņošanas pārbaude neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK un RELRO saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD segmenta un RELRO segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK, LOAD segmenta un RELRO segmenta saskaņošanas pārbaudes neizdevās.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"Vairs nerādīt"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android lietotņu saderība"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD segments nav saskaņots&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s : LOAD segments nav saskaņots&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : nesaspiesta bibliotēka nav saskaņota&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD segments un nesaspiesta bibliotēka nav saskaņoti&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s : RELRO segments nav saskaņots&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s : LOAD segments un nesaspiesta bibliotēka nav saskaņoti&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s : RELRO segments un nesaspiesta bibliotēka nav saskaņoti&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD segments un RELRO segments nav saskaņoti&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD segments, RELRO segments un nesaspiesta bibliotēka nav saskaņoti&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : nezināma kļūda&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"Pakalpojums netiek nodrošināts."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"Zvanītāja ID iestatījumu nevar mainīt."</string>
@@ -107,6 +127,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"Balss pasta ziņojumi"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi zvani"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM kartes statuss"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"Šis kanāls tiek izmantots paziņojumiem par SIM kartes statusa izmaiņām."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"Drošība un konfidencialitāte"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"Augstas prioritātes SIM kartes statuss"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"Vienādranga ierīce pieprasīja teksta tālruņa režīmu FULL"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"Vienādranga ierīce pieprasīja teksta tālruņa režīmu HCO"</string>
@@ -211,6 +233,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"Planšetdatora atmiņa ir pilna. Dzēsiet dažus failus, lai atbrīvotu vietu."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"Pulksteņa atmiņa ir pilna. Dzēsiet dažus failus, lai atbrīvotu vietu."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV ierīces krātuve ir pilna. Dzēsiet dažus failus, lai atbrīvotu vietu."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"Ierīces krātuve ir pilna. Dzēsiet dažus failus, lai atbrīvotu vietu."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"Tālruņa atmiņa ir pilna! Dzēsiet dažus failus, lai atbrīvotu vietu."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{Sertificēšanas iestādes sertifikāts ir instalēts}zero{Sertificēšanas iestāžu sertifikāti ir instalēti}one{Sertificēšanas iestāžu sertifikāti ir instalēti}other{Sertificēšanas iestāžu sertifikāti ir instalēti}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"Nezināma trešā puse"</string>
@@ -227,6 +250,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"Jūsu organizācija pārvalda šo ierīci un var uzraudzīt tīkla datplūsmu. Pieskarieties, lai saņemtu detalizētu informāciju."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"Lietotne var piekļūt jūsu atrašanās vietas datiem"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"Lai uzzinātu vairāk, sazinieties ar savu IT administratoru"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Wi-Fi tīklāja drošība ir atjaunināta"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"Jūsu IT administrators atjaunināja jūsu Wi-Fi tīklāja drošības prasības."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"Ģeogrāfiskās atrašanās vietas ierobežošanas pakalpojums"</string>
     <string name="country_detector" msgid="7023275114706088854">"Valsts noteikšanas rīks"</string>
     <string name="location_service" msgid="2439187616018455546">"Atrašanās vietas pakalpojums"</string>
@@ -268,6 +293,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"Planšetdators tiks beidzēts."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Android TV ierīce tiks izslēgta."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"Pulkstenis tiks izslēgts."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"Ierīce tiks izslēgta."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"Tālrunis tiks izslēgts."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"Vai vēlaties izslēgt?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"Atsāknēšana drošajā režīmā"</string>
@@ -285,6 +311,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"Ziņot par kļūdu"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"Atsauksmes"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"Beigt sesiju"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"Iziet no viesa režīma"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"Ekrānuzņēmums"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"Gaidstāve"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"Kļūdas pārskats"</string>
@@ -395,6 +422,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"Var izveidot displeja ekrānuzņēmumu."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"<xliff:g id="DREAM_NAME">%1$s</xliff:g> (priekšskatījums)"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"nerādīt"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"aktivizēt darbības pieteikšanās ekrānā"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"Ļauj lietotnei aktivizēt darbības pieteikšanās ekrānā (neitrālā vietā, kurā pieejama īpaša pieteikšanās izvēlne; tā atšķiras no bloķēšanas ekrāna vai lietotāju pārslēdzēja)."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"atspējot vai pārveidot statusa joslu"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"Ļauj lietotnei atspējot statusa joslu vai pievienot un noņemt sistēmas ikonas."</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"Būt par statusa joslu"</string>
@@ -646,7 +675,7 @@
     <string name="permdesc_bluetooth_advertise" product="default" msgid="6085174451034210183">"Atļauj lietotnei veikt reklamēšanu tuvumā esošās Bluetooth ierīcēs"</string>
     <string name="permlab_uwb_ranging" msgid="8141915781475770665">"novietojums starp tuvējām ultraplatjoslas ierīcēm"</string>
     <string name="permdesc_uwb_ranging" msgid="2519723069604307055">"Atļaut lietotnei noteikt relatīvo atrašanās vietu starp tuvumā esošām ultraplatjoslas ierīcēm"</string>
-    <string name="permlab_nearby_wifi_devices" msgid="392774237063608500">"Mijiedarbība ar tuvumā esošām Wi‑Fi ierīcēm"</string>
+    <string name="permlab_nearby_wifi_devices" msgid="392774237063608500">"mijiedarbība ar tuvumā esošām Wi‑Fi ierīcēm"</string>
     <string name="permdesc_nearby_wifi_devices" msgid="3054307728646332906">"Atļauj lietotnei nodot datus tuvumā esošām Wi‑Fi ierīcē, izveidot savienojumu ar tām un noteikt to relatīvo pozīciju."</string>
     <string name="permlab_access_local_network" msgid="3420360767259066877">"piekļūt lokālā tīkla ierīcēm"</string>
     <string name="permdesc_access_local_network" msgid="6364679803386822638">"Ļauj lietotnei piekļūt lokālā tīkla ierīcēm."</string>
@@ -654,10 +683,14 @@
     <string name="permdesc_use_loopback_interface" msgid="47684087751145157">"Ļauj lietotnei mijiedarboties ar citām lietotnēm, izmantojot atgriezeniskās cilpas saskarni."</string>
     <string name="permlab_force_use_loopback_interface" msgid="1319727311706416481">"piespiest izmantot atgriezeniskās cilpas saskarni"</string>
     <string name="permdesc_force_use_loopback_interface" msgid="5829032514048681980">"Lietotne var mijiedarboties ar citām lietotnēm, izmantojot atgriezeniskās cilpas saskarni, pat ja tā tām nav pieejama."</string>
-    <string name="permlab_ranging" msgid="2854543350668593390">"atrašanās vietas noteikšana relatīvi ierīcēm"</string>
+    <string name="permlab_ranging" msgid="2854543350668593390">"relatīvās pozīcijas noteikšana starp ierīcēm"</string>
     <string name="permdesc_ranging" msgid="6703905535621521710">"Atļaut lietotnei noteikt relatīvo atrašanās vietu starp tuvumā esošām ierīcēm"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"Informācija par vēlamo NFC maksājumu pakalpojumu"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"Ļauj lietotnei iegūt informāciju par vēlamo NFC maksājumu pakalpojumu, piemēram, par reģistrētajiem lietojumprogrammu ID un maršruta galamērķi."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC maksājumu kartes emulācija"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"Ļauj lietojumprogrammām reģistrēt karšu emulācijas pakalpojumus. Ja kāds reģistrēts AID ir aizsargāts maksājumu AID, visa reģistrācija tiks noraidīta, ja vien lietojumprogrammai nav šīs atļaujas."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC maksājumu kartes nolasīšana"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"Ļauj lietojumprogrammām lasīt ārējas NFC kartes. SELECT komandas, kas atbilst aizsargātiem maksājumu AID, tiks bloķētas, radot SecurityException."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"kontrolē tuvlauka saziņu"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"Ļauj lietotnei sazināties ar tuva darbības lauka sakaru (Near Field Communication — NFC) atzīmēm, kartēm un lasītājiem."</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"Darījums, kas apstrādājams, izmantojot drošības elementu"</string>
@@ -672,6 +705,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"Ļauj lietotnei ieslēgt ekrānu."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"izmantot biometrisko datu aparatūru"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"Atļauj lietotnei izmantot biometrisko datu aparatūru autentificēšanai"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"izmantot neirālā procesora aparatūru"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"Ļauj lietotnei izmantot neirālā procesora aparatūru"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"pārvaldīt pirkstu nospiedumu aparatūru"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"Atļauj lietotnei izsaukt metodes izmantojamo pirkstu nospiedumu veidņu pievienošanai un dzēšanai."</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"lietot pirkstu nospiedumu aparatūru"</string>
@@ -702,6 +737,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"Ļauj lietotnei piekļūt PR datiem fonā."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"taustiņu uztveršana"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"Ļauj lietotnei uztvert taustiņus, pirms sistēma var apstrādāt sistēmas saīsnes un darbības."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"mājas laika joslas lasīšana"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"Ļauj lietotnei lasīt mājas laika joslu."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"Biometrijas izmantošana"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"Biometrijas vai ekrāna bloķēšanas izmantošana"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"Apstipriniet, ka tas esat jūs"</string>
@@ -782,16 +819,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"Pārvietojiet tālruni tuvāk."</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"Pārvietojiet ierīci tuvāk."</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"Paceliet tālruni augstāk."</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"Paceliet ierīci augstāk."</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"Pavirziet seju zemāk"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"Nolaidiet tālruni zemāk."</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"Nolaidiet ierīci zemāk."</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"Pavirziet seju augstāk"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"Pārvietojiet tālruni pa kreisi."</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"Pārvietojiet ierīci pa kreisi."</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"Pārvietojiet tālruni pa labi."</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"Pārvietojiet ierīci pa labi."</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"Skatieties tieši uz kameru"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"Seja nav redzama. Turiet tālruni acu līmenī."</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"Seja nav redzama. Turiet ierīci acu līmenī."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"Seja netika noteikta. Pārbaudiet kameras konfidencialitātes slēdzi."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"Pārāk daudz kustību. Nekustīgi turiet tālruni."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"Pārāk daudz kustību. Turiet ierīci nekustīgi."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"Lūdzu, atkārtoti reģistrējiet savu seju."</string>
@@ -1090,7 +1127,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"Pareizi!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"Mēģināt vēlreiz"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"Mēģināt vēlreiz"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"Noklikšķiniet, lai atbloķētu"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"Noklikšķiniet vai velciet, lai atbloķētu"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"Nospiediet taustiņu Enter, lai atbloķētu"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"Nospiediet jebkuru taustiņu, lai atbloķētu"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"Atbloķēt visām funkcijām un datiem"</string>
@@ -1282,6 +1319,7 @@
     <string name="undo" msgid="3175318090002654673">"Atsaukt"</string>
     <string name="redo" msgid="7231448494008532233">"Atcelt atsaukšanu"</string>
     <string name="autofill" msgid="511224882647795296">"Automātiskā aizpilde"</string>
+    <string name="lookUp" msgid="2415826305167260229">"Ātrā meklēšana"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"Teksta atlase"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"Pievienot vārdnīcai"</string>
     <string name="deleteText" msgid="4200807474529938112">"Dzēst"</string>
@@ -1292,9 +1330,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"Atpakaļ"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"Pārslēgt ievades metodi"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"Atvērt ievades metodes atlasītāju"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"Iestatījumi"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"Paliek maz brīvas vietas"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"Dažas sistēmas funkcijas var nedarboties."</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"Krātuve ir gandrīz pilna"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"Pieskarieties, lai pārvaldītu krātuvi un dzēstu neizmantotās lietotnes vai failus."</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"Sistēmai pietrūkst vietas. Atbrīvojiet vismaz 250 MB vietas un restartējiet ierīci."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> darbojas"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"Pieskarieties, lai iegūtu plašāku informāciju vai apturētu lietotnes darbību."</string>
@@ -1342,6 +1379,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"Pēc noklusējuma izmantot šai darbībai."</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"Izmantot citu lietotni"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"Notīriet noklusējuma iestatījumus šeit: Sistēmas iestatījumi &gt; Lietotnes &gt; Lejupielādētās."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"Notīriet noklusējuma iestatījumus sistēmas iestatījumos, izvēloties sadaļu Lietotnes un vienumu Lejupielādētās."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"Darbības izvēle"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"Lietotnes izvēlēšanās USB ierīcei"</string>
     <string name="noApplications" msgid="1186909265235544019">"Šo darbību nevar veikt neviena lietotne."</string>
@@ -1472,6 +1510,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"Neatļaut nekad"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM karte ir izņemta"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"Mobilais tīkls nebūs pieejams līdz brīdim, kad ierīce tiks restartēta ar derīgu SIM karti."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM karte ir bloķēta"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM karte ir bloķēta"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"Jūsu SIM karte ir bloķēta. Lai varētu izmantot šo SIM karti citā ierīcē, jums būs nepieciešams SIM kartes PIN kods."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"Skatīt PIN kodu"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"Gatavs"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM karte ir pievienota"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"Ierīces restartēšana, lai piekļūtu mobilo sakaru tīklam."</string>
@@ -1484,9 +1526,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"Pieskarieties, lai to iestatītu."</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"Jūsu laika josla ir mainīta"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Tā ir par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> priekšā jūsu vietējai laika joslai."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Tā par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> atpaliek no jūsu vietējās laika joslas."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), kas ir tāda pati kā jūsu vietējā laika josla."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"Pulksteņa laika maiņa"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"Pulksteņu laiks tika pagriezts uz priekšu par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"Pulksteņu laiks tika pagriezts uz priekšu par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Tā ir par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> priekšā jūsu vietējai laika joslai."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"Pulksteņu laiks tika pagriezts uz priekšu par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Tā par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> atpaliek no jūsu vietējās laika joslas."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"Pulksteņu laiks tika pagriezts uz priekšu par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), kas ir tāda pati kā jūsu vietējā laika josla."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"Pulksteņu laiks tika pagriezts atpakaļ par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"Pulksteņu laiks tika pagriezts atpakaļ par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Tā ir par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> priekšā jūsu vietējai laika joslai."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"Pulksteņu laiks tika pagriezts atpakaļ par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Tā par <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> atpaliek no jūsu vietējās laika joslas."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"Pulksteņu laiks tika pagriezts atpakaļ par <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Jūs tagad atrodaties šajā laika joslā: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), kas ir tāda pati kā jūsu vietējā laika josla."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"Iestatīt laiku"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"Datuma iestatīšana"</string>
     <string name="date_time_set" msgid="4603445265164486816">"Iestatīt"</string>
@@ -1540,8 +1591,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"Administrators pieprasīja kļūdas pārskatu, lai palīdzētu novērst problēmu šajā ierīcē. Var tikt kopīgotas lietotnes un dati."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"KOPĪGOT"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"NORAIDĪT"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"Ievades metodes izvēle"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"Valodas iestatījumi"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"Jākonfigurē <xliff:g id="DEVICE_NAME">%s</xliff:g>"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"Konfigurējiet fiziskās tastatūras"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"Pieskarieties, lai atlasītu valodu un izkārtojumu"</string>
@@ -1787,6 +1836,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"Savienojuma izveide ar ierīci"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"Ekrāna apraide uz ierīci"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"Notiek ierīču meklēšana…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"Apraides laikā tiks kopīgots jūsu ekrāns un ierīces audio, izņemot sensitīvus paziņojumus. Esiet piesardzīgs, attēlojot personas informāciju."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"Iestatījumi"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"Atvienot"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"Notiek meklēšana..."</string>
@@ -1799,6 +1849,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"Pārklājums Nr. <xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g> x <xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", drošs"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"Daļu drošā satura nevar parādīt jūsu displejā"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"Aizmirsu kombināciju"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"Nepareiza kombinācija"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"Nepareiza parole"</string>
@@ -1808,11 +1859,11 @@
     <string name="kg_pin_instructions" msgid="7355933174673539021">"Ievadiet PIN"</string>
     <string name="kg_password_instructions" msgid="7179782578809398050">"Ievadiet paroli"</string>
     <string name="kg_puk_enter_puk_hint" msgid="6696187482616360994">"SIM karte ir atspējota. Lai turpinātu, ievadiet PUK kodu. Lai iegūtu detalizētu informāciju, sazinieties ar mobilo sakaru operatoru."</string>
-    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"Ievadiet vēlamo PIN kodu."</string>
+    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"Ievadiet vēlamo PIN kodu"</string>
     <string name="kg_enter_confirm_pin_hint" msgid="6372557107414074580">"Apstipriniet vēlamo PIN."</string>
     <string name="kg_sim_unlock_progress_dialog_message" msgid="5743634657721110967">"Notiek SIM kartes atbloķēšana…"</string>
     <string name="kg_password_wrong_pin_code" msgid="9013856346870572451">"PIN kods nav pareizs."</string>
-    <string name="kg_invalid_sim_pin_hint" msgid="4821601451222564077">"Ievadiet PIN, kas sastāv no 4 līdz 8 cipariem."</string>
+    <string name="kg_invalid_sim_pin_hint" msgid="4821601451222564077">"Ievadiet 4–8 ciparu PIN kodu."</string>
     <string name="kg_invalid_sim_puk_hint" msgid="2539364558870734339">"PUK kodā ir jābūt 8 cipariem."</string>
     <string name="kg_invalid_puk" msgid="4809502818518963344">"Atkārtoti ievadiet pareizo PUK kodu. Ja vairākas reizes ievadīsiet to nepareizi, SIM karte tiks neatgriezeniski atspējota."</string>
     <string name="kg_invalid_confirm_pin_hint" product="default" msgid="4705368340409816254">"PIN kodi neatbilst."</string>
@@ -1862,7 +1913,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"Neatļaut"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"Atinstalēt"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"Kāda lietotne padara atļaujas pieprasījumu nesaprotamu, tāpēc nevar verificēt jūsu atbildi."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"Pieskarieties funkcijai, lai sāktu to izmantot"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"Izvēlieties funkciju, lai sāktu to izmantot:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"Izvēlieties funkcijas, ko izmantot ar pieejamības pogu"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"Izvēlieties funkcijas, kuras piešķirt skaļuma pogu saīsnei"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"pieejamības poga"</string>
@@ -1882,7 +1933,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"Papildu aptumšošana"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"Dzirdes aparāti"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"Automātiskā klikšķināšana (pārdomu laiks)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"Atlēcienu taustiņi"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"Peles taustiņi"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"Taustiņu ķēde"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"Lēnie taustiņi"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"Atvienota"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"Pievienota"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"Aktīva"</string>
@@ -1904,6 +1958,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"Pārslēgt"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"Iestatījumi"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"Notiek pāriešana uz: <xliff:g id="NAME">%1$s</xliff:g>"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"Notiek pārslēgšanās uz jaunu lietotāju…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"Notiek pārslēgšanās uz viesa sesiju…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"Notiek izrakstīšanās…"</string>
     <string name="owner_name" msgid="8713560351570795743">"Īpašnieks"</string>
     <string name="guest_name" msgid="8502103277839834324">"Viesis"</string>
@@ -2151,38 +2207,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> pašlaik nav pieejama. Šo darbību pārvalda <xliff:g id="APP_NAME_1">%2$s</xliff:g>."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"Uzzināt vairāk"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"Atsākt lietotnes darbību"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"Lietotņu bloķēšana"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"Pievienot ekrāna bloķēšanu"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"Ekrāna bloķēšanai var izmantot PIN, kombināciju vai paroli. To izmantosiet, lai atbloķētu savu ierīci un piekļūtu bloķētām lietotnēm."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"Vispirms pievienojiet ekrāna bloķēšanu"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> ir bloķēta"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"Nevar bloķēt lietotni <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"Lietotnes bloķēšana ir noņemta"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"Nevar bloķēt lietotni <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"Lietotnes bloķēšana ir noņemta"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"Lietotnes bloķēšana tiks pievienota lietotnei <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"Lietotnes bloķēšana tiks noņemta no lietotnes <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"Šī lietotne ir aizsargāta, izmantojot lietotņu bloķēšanu."</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"Šī lietotne ir aizsargāta, izmantojot lietotņu bloķēšanu."</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"Lietotnes <xliff:g id="APP1">%1$s</xliff:g> un <xliff:g id="APP2">%2$s</xliff:g> ir aizsargātas ar lietotņu bloķēšanu."</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"Lietotnes <xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> un <xliff:g id="APP3">%3$s</xliff:g> ir aizsargātas ar lietotņu bloķēšanu"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{Lietotnes {app1}, {app2}, {app3} un vēl # lietotne ir aizsargātas ar lietotņu bloķēšanu.}zero{Lietotnes {app1}, {app2}, {app3} un vēl # lietotņu ir aizsargātas ar lietotņu bloķēšanu.}one{Lietotnes {app1}, {app2}, {app3} un vēl # ir aizsargātas ar lietotņu bloķēšanu.}other{Lietotnes {app1}, {app2}, {app3} un vēl # ir aizsargātas ar lietotņu bloķēšanu.}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"Lai piekļūtu lietotnei šajā displejā, vispirms apstipriniet savu identitāti citā savā ierīcē."</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"Vai pievienot lietotnes bloķēšanu lietotnei <xliff:g id="APP_NAME">%1$s</xliff:g>?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"Drošības apsvērumu dēļ šai lietotnei varat piekļūt tikai jūs, izmantojot %1$s vai %2$s."</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"Drošības apsvērumu dēļ šai lietotnei varat piekļūt tikai jūs, izmantojot %1$s."</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"Drošības apsvērumu dēļ šai lietotnei varat piekļūt tikai jūs, izmantojot PIN kodu"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"Drošības apsvērumu dēļ šai lietotnei varat piekļūt tikai jūs, izmantojot savu kombināciju"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"Drošības apsvērumu dēļ šai lietotnei varat piekļūt tikai jūs, izmantojot paroli"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu vai PIN kodu"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu vai kombināciju"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu vai paroli"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju pēc sejas vai PIN kodu"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"Drošības nolūkos šai lietotnei varat piekļūt tikai jūs, izmantojot autorizāciju pēc sejas vai kombināciju"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"Drošības nolūkos šai lietotnei varat piekļūt tikai jūs, izmantojot autorizāciju pēc sejas vai paroli"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu, autorizāciju pēc sejas vai PIN kodu."</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu, autorizāciju pēc sejas vai kombināciju."</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"Drošības nolūkos tikai jūs varat piekļūt šai lietotnei, izmantojot autorizāciju ar pirksta nospiedumu, autorizāciju pēc sejas vai paroli."</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"Ar lietotņu bloķēšanu"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"Paziņojumu saturs tiks paslēpts"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"Logrīki un saīsnes tiks noņemtas"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"MI aģenti un pakalpojumi, kuriem atļāvāt piekļūt lietotnei %1$s, joprojām varēs piekļūt tās datiem."</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"Pievienot lietotņu bloķēšanu"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"Autorizācija pēc sejas"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"Atbloķēšana ar seju"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"Autorizācija ar pirksta nospiedumu"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"Autorizācija ar pirksta nospiedumu, autorizācija pēc sejas"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"Atbloķēšana ar pirksta nospiedumu/seju"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"parole"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"kombinācija"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"Jūsu fotoattēli joprojām var tikt rādīti citās lietotnēs"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"Lietotnes, kurām ir piekļuve jūsu fotoattēliem"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"Jūsu faili joprojām var tikt rādīti citās lietotnēs"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"Lietotnes, kurām ir piekļuve jūsu failiem"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"Jūsu ziņojumi joprojām var tikt rādīti citās lietotnēs"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"Lietotnes, kurām ir piekļuve ziņojumiem"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"Skatīt visu"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"Turpināt"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"Tagad varat vienlaikus pievienot lietotņu bloķēšanu vairākām lietotnēm."</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> ir bloķēta. Iestatījumos varat jebkurā laikā ātri pārvaldīt lietotņu bloķēšanu. Lai uzlabotu drošību, varat arī ierobežot piekļuvi lietotnēm, pieprasot tikai jūsu biometrijas datus."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"Vai aktivizēt darba lietotnes?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"Aktivizēt"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"Ārkārtas zvans"</string>
@@ -2192,6 +2258,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"Lai dzēstu privāto telpu, iestatiet ekrāna bloķēšanu šajā ierīcē."</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"Lietotne nav pieejama"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> pašlaik nav pieejama."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g> bloķēja šo saturu, pamatojoties uz politiku"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"Šis saturs ir bloķēts, pamatojoties uz politiku"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> nav pieejams"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"Atļaujas pieprasījums bloķēts"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"Kamera nav pieejama"</string>
@@ -2248,14 +2316,15 @@
     <string name="app_category_accessibility" msgid="6643521607848547683">"Pieejamība"</string>
     <string name="device_storage_monitor_notification_channel" msgid="5164244565844470758">"Ierīces krātuve"</string>
     <string name="adb_debugging_notification_channel_tv" msgid="4764046459631031496">"USB atkļūdošana"</string>
-    <string name="time_picker_hour_label" msgid="4208590187662336864">"stunda"</string>
-    <string name="time_picker_minute_label" msgid="8307452311269824553">"minūte"</string>
+    <string name="time_picker_hour_label" msgid="4208590187662336864">"stundas"</string>
+    <string name="time_picker_minute_label" msgid="8307452311269824553">"minūtes"</string>
     <string name="time_picker_header_text" msgid="9073802285051516688">"Laika iestatīšana"</string>
     <string name="time_picker_input_error" msgid="8386271930742451034">"Ievadiet derīgu laiku."</string>
     <string name="time_picker_prompt_label" msgid="303588544656363889">"Ierakstiet laiku"</string>
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"Lai ievadītu laiku, ieslēdziet teksta ievades režīmu."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"Lai ievadītu laiku, ieslēdziet pulksteņa režīmu."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"Automātiskās aizpildes opcijas"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"Automātiskās aizpildes ieteikums"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"Saglabāt automātiskajai aizpildei"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"Saturu nevar automātiski aizpildīt."</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"Nav automātiskās aizpildes ieteikumu"</string>
@@ -2679,6 +2748,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"Mainīt lietotāju"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"Izslēgt skaņu"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"Pieskarieties, lai izslēgtu skaņu"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"Citu lietotāju skaņas"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"Pārlūkprogramma"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"Kontaktpersonas"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"E-pasts"</string>
@@ -2706,12 +2776,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"Pieskarieties, lai skatītu padomus par to, kā uzlabot atbloķēšanas pieredzi."</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"Atspējot mirgošanu"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"Turiet nospiestu barošanas pogu, lai izslēgtu televizoru."</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"Atjauninājums no vecākiem"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"Atjauninājums no vecākiem"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> tika noņemta."</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> tagad ir pieejama."</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"Apraidīt citām ierīcēm"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"Lietotnes darbība apturēta"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"Šodien šajā ierīcē sasniedzāt lietotnes <xliff:g id="APP_NAME">%1$s</xliff:g> laika ierobežojumu. Šo ierobežojumu iestatīja jūsu vecāks, un tas tiks atkal lietots rīt."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"Skatīt lietotņu ierobežojumus"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"Lietotnei <xliff:g id="APP_NAME">%2$s</xliff:g> iestatīts <xliff:g id="TIME_LIMIT">%1$s</xliff:g> ierobežojums"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"Lietotnes <xliff:g id="APP_NAME">%1$s</xliff:g> darbība drīz tiks apturēta"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"Atlikušais laiks: <xliff:g id="TIME_LEFT">%1$d</xliff:g> min"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"Apraidīt citām ierīcēm"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB piesaistes ierīce nedarbosies"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"Pievienotajā ierīcē tiek izmantots neatbalstīts USB piesaistes standarts. Ieteicams tā vietā izmantot Wi-Fi."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"velkams atdalītājs"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"Nevar mainīt spilgtumu, jo to kontrolē lietotne augšpusē"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"Šajā displejā nevar pielāgot spilgtumu"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"Sinhronizācija lidojuma režīmā"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"Lidojuma režīms"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"Tagad lidojuma režīms tiks sinhronizēts jūsu tālrunī un pulkstenī.\n\nPārvaldiet režīma sinhronizēšanas preferences pulksteņa un tālruņa iestatījumos."</string>
@@ -2719,4 +2798,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"Režīma “Netraucēt” sinhronizācija"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"Režīms “Netraucēt”"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"Sinhronizēts no tuvumā esošas ierīces"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"Zaudēts savienojums ar ierīci <xliff:g id="DEVICE_NAME">%1$s</xliff:g>. Jūsu uzdevums joprojām tiek izpildīts."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"Tika kopēts uz jūsu sinhronizētajām ierīcēm"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"Ielīmēts no starpliktuves ierīcē <xliff:g id="DEVICE_NAME">%1$s</xliff:g>"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"Lietotne <xliff:g id="APP_NAME">%1$s</xliff:g> ielīmēja datus no starpliktuves (ierīcē <xliff:g id="DEVICE_NAME">%2$s</xliff:g>)."</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"Veikala statuss ir mainīts"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"Šis lietotņu veikals vairs nav reģistrēts Android platformā. &lt;a href=%1$s&amp;gtUzziniet vairāk&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"Šis lietotņu veikals vairs nav reģistrēts Android platformā."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"Svarīga informācija"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"Šai lietotnei ir atļauja instalēt un pārvaldīt lietotnes jūsu ierīcē. Varat atjaunināt savu izvēli "<annotation id="settings_link">"iestatījumos"</annotation>"."</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"Aizvērt"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"Šī lietotne tagad ir reģistrēts lietotņu veikals"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"Šis lietotņu veikals ir reģistrēts Android platformā un var instalēt un pārvaldīt lietotnes jūsu ierīcē."</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"Visas lietotņu atsauksmes, lejupielādes un atjauninājumus pārvalda izstrādātājs %1$s."</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"Visas lietotņu atsauksmes, lejupielādes un atjauninājumus pārvalda izstrādātājs."</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;Uzziniet vairāk&lt;/a&gt; par reģistrētiem lietotņu veikaliem."</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"Skatīt veikala noteikumus, politikas un atbalstu"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"Labi"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"Drošība un konfidencialitāte"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"Proaktīva palīdzība ir ieslēgta"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"Personalizēti ieteikumi atbilstoši informācijai, ko var lietot “Proaktīva palīdzība”, piem., ekrānā redzamam saturam, paziņojumiem un atrašanās vietai"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"Vairs nerādīt"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"Vairāku ierīču uzticamība"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"Vairāku ierīču uzticamības pārbaudes programma"</string>
 </resources>

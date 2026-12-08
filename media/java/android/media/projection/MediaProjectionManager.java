@@ -17,6 +17,8 @@
 package android.media.projection;
 
 import android.Manifest;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -25,6 +27,7 @@ import android.annotation.SystemService;
 import android.annotation.TestApi;
 import android.app.Activity;
 import android.app.ActivityOptions.LaunchCookie;
+import android.app.PendingIntent;
 import android.app.job.JobParameters.StopReason;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.Disabled;
@@ -48,6 +51,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.media.projection.flags.Flags;
 
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Manages the retrieval of certain types of {@link MediaProjection} tokens.
@@ -93,9 +97,8 @@ public final class MediaProjectionManager {
      * <p>
      *
      * <a href=" https://developer.android.com/guide/practices/device-compatibility-mode#override_disable_media_projection_single_app_option">More info</a>
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @Overridable
     @Disabled
@@ -103,27 +106,32 @@ public final class MediaProjectionManager {
 
     /**
      * Intent extra to customize the permission dialog based on the host app's preferences.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_MEDIA_PROJECTION_CONFIG =
             "android.media.projection.extra.EXTRA_MEDIA_PROJECTION_CONFIG";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_APP_TOKEN = "android.media.projection.extra.EXTRA_APP_TOKEN";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_MEDIA_PROJECTION =
             "android.media.projection.extra.EXTRA_MEDIA_PROJECTION";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_LAUNCH_COOKIE =
             "android.media.projection.extra.EXTRA_LAUNCH_COOKIE";
 
-    /** @hide */
+    @Hide
     public static final int TYPE_SCREEN_CAPTURE = 0;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_MIRRORING = 1;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_PRESENTATION = 2;
 
-    /** @hide */
+    @Hide
     public static final int TYPE_APP_CONTENT = 3;
 
     private final Context mContext;
@@ -131,7 +139,7 @@ public final class MediaProjectionManager {
     private final Map<Callback, CallbackDelegate> mCallbacks;
     private final IMediaProjectionManager mService;
 
-    /** @hide */
+    @Hide
     public MediaProjectionManager(Context context) {
         mContext = context;
         IBinder b = ServiceManager.getService(Context.MEDIA_PROJECTION_SERVICE);
@@ -248,7 +256,6 @@ public final class MediaProjectionManager {
      * testing.
      *
      * @param launchCookie the launch cookie corresponding to the task to record.
-     * @hide
      */
     @SuppressLint("UnflaggedApi")
     @TestApi
@@ -260,10 +267,74 @@ public final class MediaProjectionManager {
     }
 
     /**
+     * Start the system screen recorder with specified configuration.
+     * When launched, the built-in system component configured on this device for screen recording
+     * handles the session and generates the output video.
+     *
+     * <p>To be notified when the recording finishes, or to navigate the user back to your
+     * application, provide a {@link PendingIntent} via
+     * {@link ScreenRecordingConfig.Builder#setCompletionIntent(PendingIntent)}.
+     *
+     * <p><b>Lifecycle & Error Handling</b>:
+     * <ul>
+     *   <li><b>Synchronous Rejection</b>: Throws {@link SecurityException} if the calling
+     *       app is not in the foreground, or {@link IllegalStateException} if a screen
+     *       recording session is already active or the system recorder component is
+     *       unavailable.
+     *   <li><b>Asynchronous Completion</b>: Once recording starts, the final outcome is
+     *       delivered asynchronously via the completion {@link PendingIntent} (if provided):
+     *       <ul>
+     *         <li><b>Success</b>: Fired with result code {@link android.app.Activity#RESULT_OK}.
+     *             The {@link Uri} of the saved video can be retrieved via {@link Intent#getData()}.
+     *         <li><b>Cancellation or Runtime Failure</b>: If the recording fails
+     *             asynchronously (e.g., low storage space mid-recording, display disconnect,
+     *             or user cancellation), fired with result code
+     *             {@link android.app.Activity#RESULT_CANCELED} and no URI.
+     *       </ul>
+     * </ul>
+     *
+     * <p>Note that to receive the saved URI in {@link Intent#getData()}, the
+     * {@link PendingIntent} needs to be created with {@link PendingIntent#FLAG_MUTABLE}.
+     * If omitted, the default system post-recording notification handles the recording outcome.
+     * Intermediate session states (e.g., recording started) do not trigger notifications to
+     * the caller.
+     *
+     * <p><b>Calling Requirements</b>: The calling application must be running in the foreground
+     * when invoking this method.
+     *
+     * <p><b>Device Support & Customization</b>: Device implementations must support a system
+     * screen recorder component. The specific recorder service is configurable per-device by the
+     * manufacturer (OEM).
+     *
+     * <p><b>Output Format</b>: The system recorder writes the captured video directly to the
+     * provided destination URI (if specified), completely ignoring the file extension. The
+     * output video format is determined by the active system recorder, but it is guaranteed
+     * to be a standard format that is playable and can be decoded on the device itself.
+     * Callers should programmatically inspect the actual MIME type of the saved video
+     * post-recording before processing or sharing.
+     *
+     * @param config Configuration for starting the system screen recorder.
+     * @throws SecurityException If the calling application is not in the foreground.
+     * @throws IllegalStateException If a screen recording session is already active.
+     */
+    @FlaggedApi(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void startScreenRecorder(@NonNull ScreenRecordingConfig config) {
+        if (!Flags.screenRecordingAsAService()) {
+            throw new UnsupportedOperationException("Required flag is not enabled");
+        }
+        Objects.requireNonNull(config, "config must not be null");
+        try {
+            mService.startScreenRecorder(config);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Creates a new projection for app content, by setting the callback and notifying it that
      * the projection has started.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.MANAGE_MEDIA_PROJECTION)
     public IMediaProjection createProjectionForAppContent(
             int uid,
@@ -353,8 +424,8 @@ public final class MediaProjectionManager {
 
     /**
      * Get the {@link MediaProjectionInfo} for the active {@link MediaProjection}.
-     * @hide
      */
+    @Hide
     public MediaProjectionInfo getActiveProjectionInfo() {
         try {
             return mService.getActiveProjectionInfo();
@@ -366,8 +437,8 @@ public final class MediaProjectionManager {
 
     /**
      * Stop the current projection if there is one.
-     * @hide
      */
+    @Hide
     public void stopActiveProjection(@StopReason int stopReason) {
         try {
             Log.d(TAG, "Content Recording: stopping active projection");
@@ -380,8 +451,8 @@ public final class MediaProjectionManager {
     /**
      * Add a callback to monitor all of the {@link MediaProjection}s activity.
      * Not for use by regular applications, must have the MANAGE_MEDIA_PROJECTION permission.
-     * @hide
      */
+    @Hide
     public void addCallback(@NonNull Callback callback, @Nullable Handler handler) {
         if (callback == null) {
             Log.w(TAG, "Content Recording: cannot add null callback");
@@ -400,8 +471,8 @@ public final class MediaProjectionManager {
 
     /**
      * Remove a MediaProjection monitoring callback.
-     * @hide
      */
+    @Hide
     public void removeCallback(@NonNull Callback callback) {
         if (callback == null) {
             Log.w(TAG, "ContentRecording: cannot remove null callback");
@@ -420,7 +491,7 @@ public final class MediaProjectionManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public static abstract class Callback {
         public abstract void onStart(MediaProjectionInfo info);
 
@@ -454,7 +525,7 @@ public final class MediaProjectionManager {
                 @Nullable final ContentRecordingSession session) {}
     }
 
-    /** @hide */
+    @Hide
     private final static class CallbackDelegate extends IMediaProjectionWatcherCallback.Stub {
         private Callback mCallback;
         private Handler mHandler;

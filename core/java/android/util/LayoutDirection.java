@@ -15,12 +15,15 @@
  */
 
 package android.util;
+import android.annotation.Hide;
+
 
 /**
  * A class for defining layout directions. A layout direction can be left-to-right (LTR)
  * or right-to-left (RTL). It can also be inherited (from a parent) or deduced from the default
  * language script of a locale.
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class LayoutDirection {
 
     // No instantiation
@@ -28,8 +31,8 @@ public final class LayoutDirection {
 
     /**
      * An undefined layout direction.
-     * @hide
      */
+    @Hide
     public static final int UNDEFINED = -1;
 
     /**

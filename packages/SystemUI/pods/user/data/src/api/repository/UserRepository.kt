@@ -17,6 +17,7 @@
 package com.android.systemui.user.data.repository
 
 import android.annotation.UserIdInt
+import android.content.Context
 import android.content.pm.UserInfo
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
@@ -45,6 +46,9 @@ public interface UserRepository {
     /** Information about the currently-selected user, including [UserInfo] and other details. */
     public val selectedUser: StateFlow<SelectedUserModel>
 
+    /** A context created specifically for the [selectedUser]. */
+    public val selectedUserContext: Flow<Context>
+
     /** [UserInfo] of the currently-selected user. */
     @get:JvmName("selectedUserInfo") public val selectedUserInfo: Flow<UserInfo>
 
@@ -60,10 +64,12 @@ public interface UserRepository {
     /** Whether the device is configured to always have a guest user available. */
     public val isGuestUserAutoCreated: Boolean
 
-    /** Whether there is more than one full user */
-    public val hasMultipleFullUsers: Flow<Boolean>
+    /** Whether there is more than one non-profile user. */
+    public val hasMultipleNonProfileUsers: Flow<Boolean>
         get() =
-            userInfos.map { it.count { userInfo -> userInfo.isFull } > 1 }.distinctUntilChanged()
+            userInfos
+                .map { it.count { userInfo -> !userInfo.isProfile } > 1 }
+                .distinctUntilChanged()
 
     /** Whether the guest user is currently being reset. */
     public var isGuestUserResetting: Boolean

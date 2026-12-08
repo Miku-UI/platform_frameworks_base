@@ -16,6 +16,7 @@
 
 package com.android.server.contentsafety;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.ComponentName;
 import android.os.Binder;
@@ -24,7 +25,7 @@ import android.os.ShellCommand;
 import java.io.PrintWriter;
 import java.util.Objects;
 
-/** @hide */
+@Hide
 final class ContentSafetyShellCommand extends ShellCommand {
     private static final String TAG = "ContentSafetyShellCommand";
 
@@ -43,7 +44,11 @@ final class ContentSafetyShellCommand extends ShellCommand {
         return switch (cmd) {
             case "set-temporary-services" -> setTemporaryServices();
             case "get-services" -> getConfiguredServices();
-            default-> handleDefaultCommands(cmd);
+            case "clear-feature-bundle-map" -> cleanupFeatureBundleMap();
+            case "set-service-enabled" -> setServiceEnabled();
+            case "clear-feature-enabled-map" -> clearFeatureEnabledMap();
+            case "get-feature-enabled-cached" -> getFeatureEnabledCached();
+            default -> handleDefaultCommands(cmd);
         };
     }
 
@@ -62,6 +67,51 @@ final class ContentSafetyShellCommand extends ShellCommand {
         pw.println("    To reset, call without any arguments.");
 
         pw.println("  get-services To get the names of services that are currently being used.");
+
+        pw.println("  set-service-enabled Sets the enabled state of the service..");
+
+        pw.println("  clear-feature-enabled-map clears the cached featureEnabled map.");
+
+        pw.println(
+                "  get-feature-enabled-cached gets the cached value of the settings value of "
+                        + "featureEnabled map.");
+    }
+
+    private int setServiceEnabled() {
+        final PrintWriter out = getOutPrintWriter();
+        final Boolean enabled = Boolean.parseBoolean(getNextArg());
+
+        mService.setServiceEnabled(enabled);
+        out.println("mIsServiceEnabled set to " + enabled);
+
+        return 0;
+    }
+
+    private int cleanupFeatureBundleMap() {
+        final PrintWriter out = getOutPrintWriter();
+        out.println("FeatureBundleMap is started.");
+        mService.cleanupFeatureBundleMap();
+        out.println("FeatureBundleMap is cleared.");
+
+        return 0;
+    }
+
+    private int clearFeatureEnabledMap() {
+        final PrintWriter out = getOutPrintWriter();
+        out.println("clearFeatureEnabledMap is started.");
+        mService.clearFeatureEnabledMap();
+        out.println("clearFeatureEnabledMap is cleared.");
+
+        return 0;
+    }
+
+    private int getFeatureEnabledCached() {
+        final PrintWriter out = getOutPrintWriter();
+        final int featureId = Integer.parseInt(getNextArg());
+
+        boolean isEnabled = mService.getFeatureEnabledCached(featureId);
+        out.println(isEnabled);
+        return 0;
     }
 
     private int setTemporaryServices() {
@@ -71,12 +121,11 @@ final class ContentSafetyShellCommand extends ShellCommand {
         final String contentSafetyPccServiceName = getNextArg();
         final String contentSafetyIsolatedServiceName = getNextArg();
 
-
         if (getRemainingArgsCount() == 0
                 && contentSafetyServiceName == null
                 && contentSafetySettingsServiceName == null
                 && (contentSafetyPccServiceName == null
-                   || contentSafetyIsolatedServiceName == null)) {
+                        || contentSafetyIsolatedServiceName == null)) {
             ContentSafetyManagerService.enforceShellOnly(
                     Binder.getCallingUid(), "resetTemporaryServices");
             mService.resetTemporaryServices();
@@ -93,13 +142,14 @@ final class ContentSafetyShellCommand extends ShellCommand {
         final int duration = Integer.parseInt(getNextArgRequired());
         mService.setTemporaryServices(
                 new ComponentName[] {
-                        ComponentName.unflattenFromString(contentSafetyServiceName),
-                        ComponentName.unflattenFromString(contentSafetySettingsServiceName),
-                        isSandboxedPccService(contentSafetyPccServiceName)
-                        ? ComponentName.unflattenFromString(contentSafetyPccServiceName) : null,
-                        isSandboxedPccService(contentSafetyPccServiceName)
-                        ? null : ComponentName.unflattenFromString(
-                                contentSafetyIsolatedServiceName),
+                    ComponentName.unflattenFromString(contentSafetyServiceName),
+                    ComponentName.unflattenFromString(contentSafetySettingsServiceName),
+                    isSandboxedPccService(contentSafetyPccServiceName)
+                            ? ComponentName.unflattenFromString(contentSafetyPccServiceName)
+                            : null,
+                    isSandboxedPccService(contentSafetyPccServiceName)
+                            ? null
+                            : ComponentName.unflattenFromString(contentSafetyIsolatedServiceName),
                 },
                 duration);
         out.println(

@@ -53,7 +53,7 @@ import com.android.server.companion.datatransfer.crossdevicesync.network.Network
 import com.android.server.companion.datatransfer.crossdevicesync.network.advertiser.Advertiser.AdvertisingSession;
 import com.android.server.companion.datatransfer.crossdevicesync.network.messenger.fake.FakeMessenger.SentMessage;
 import com.android.server.companion.datatransfer.crossdevicesync.network.scanner.fake.FakeScanner;
-import com.android.server.companion.datatransfer.crossdevicesync.services.SyncServiceTestBase;
+import com.android.server.companion.datatransfer.crossdevicesync.services.CrossDeviceSyncServiceTestBase;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -71,7 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 @RunWith(AndroidJUnit4.class)
-public class NetworkManagerImplTest extends SyncServiceTestBase {
+public class NetworkManagerImplTest extends CrossDeviceSyncServiceTestBase {
     @Rule public final MockitoRule mockito = MockitoJUnit.rule();
 
     private static final Predicate<RemoteDevice> INCLUDE_ALL_DEVICES = device -> true;
@@ -1102,6 +1102,42 @@ public class NetworkManagerImplTest extends SyncServiceTestBase {
     }
 
     @Test
+    public void stickyMessageFailed_resendAfterTransportReconnect() {
+        setupDevice(/* id= */ 1, /* present= */ true, /* nearby= */ true);
+        Network network = mNetworkManagerImpl.createNetwork("test", INCLUDE_ALL_DEVICES);
+
+        // Send a sticky message to the first device.
+        network.unicastMessage(/* associationId= */ 1, new byte[] {1}, Network.MESSAGE_FLAG_STICKY);
+        assertThat(mFakeMessenger.getSentMessages()).hasSize(1);
+
+        // Broadcast failed.
+        SentMessage message = mFakeMessenger.getSentMessages().get(0);
+        message.completeWithException(new Exception("Failed to send"));
+
+        // Simulate transport drop. The device is still present.
+        mFakeCompanionDeviceManagerProxy.setTransportAttachedState(
+                /* associationId= */ 1, /* hasTransport= */ false);
+
+        // Still 1 sent message
+        assertThat(mFakeMessenger.getSentMessages()).hasSize(1);
+
+        // Advance time so the reconnect timestamp will be strictly greater than the failure
+        // timestamp.
+        mFakeClock.advanceTime(1000);
+
+        // Simulate transport reconnect.
+        mFakeCompanionDeviceManagerProxy.setTransportAttachedState(
+                /* associationId= */ 1, /* hasTransport= */ true);
+
+        // Message is sent again without the device needing to lose and regain presence.
+        assertThat(mFakeMessenger.getSentMessages()).hasSize(2);
+
+        // Succeed!
+        message = mFakeMessenger.getSentMessages().get(1);
+        message.completeSuccessfully();
+    }
+
+    @Test
     public void stickyBroadcastDeliveredToNewDevices() {
         Network network = mNetworkManagerImpl.createNetwork("test", INCLUDE_ALL_DEVICES);
 
@@ -1379,7 +1415,7 @@ public class NetworkManagerImplTest extends SyncServiceTestBase {
         setupDevice(/* id= */ 1, /* present= */ true, /* nearby= */ true);
         Network network =
                 mNetworkManagerImpl.createNetworkForUser(
-                        /* userId= */ 10, "test", INCLUDE_ALL_DEVICES);
+                        /* userId= */ 999, "test", INCLUDE_ALL_DEVICES);
         // Send a sticky message to an out-of-network device with mismatched user id.
         long msgId =
                 network.unicastMessage(
@@ -1599,7 +1635,7 @@ public class NetworkManagerImplTest extends SyncServiceTestBase {
     }
 
     @Test
-    public void messageQueue_logsEvents() {
+    public void messageQueue_logsEvent() {
         setupTwoDevices(/* present= */ true, /* nearby= */ true);
         Network network = mNetworkManagerImpl.createNetwork("test", FEATURE, INCLUDE_ALL_DEVICES);
 
@@ -1635,6 +1671,35 @@ public class NetworkManagerImplTest extends SyncServiceTestBase {
 
         assertThat(mFakeFrameworkStatsLogProxy.getWrites())
                 .contains(
+                        new FakeFrameworkStatsLogProxy.WriteCall(
+                                CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_FAILED,
+                                FEATURE,
+                                0L));
+    }
+
+    @Test
+    public void messageQueue_empty_doesNotLogEvent() {
+        Network network = mNetworkManagerImpl.createNetwork("test", FEATURE, INCLUDE_ALL_DEVICES);
+
+        network.broadcastMessage(new byte[] {1}, 0);
+
+        assertThat(mFakeFrameworkStatsLogProxy.getWrites())
+                .contains(
+                        new FakeFrameworkStatsLogProxy.WriteCall(
+                                CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_STARTED,
+                                FEATURE));
+
+        mFakeFrameworkStatsLogProxy.clear();
+        mNetworkManagerImpl.invalidateNetworks();
+
+        assertThat(mFakeFrameworkStatsLogProxy.getWrites())
+                .doesNotContain(
+                        new FakeFrameworkStatsLogProxy.WriteCall(
+                                CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_FINISHED,
+                                FEATURE,
+                                0L));
+        assertThat(mFakeFrameworkStatsLogProxy.getWrites())
+                .doesNotContain(
                         new FakeFrameworkStatsLogProxy.WriteCall(
                                 CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_FAILED,
                                 FEATURE,

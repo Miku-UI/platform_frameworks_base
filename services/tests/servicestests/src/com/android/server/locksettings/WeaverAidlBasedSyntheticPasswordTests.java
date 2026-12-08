@@ -15,12 +15,26 @@
  */
 package com.android.server.locksettings;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import android.hardware.weaver.IWeaver;
+import android.os.RemoteException;
 import android.platform.test.annotations.Presubmit;
 
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.server.security.weaver.WeaverConnectionTestable;
+
 import org.junit.Before;
+import org.junit.Test;
 import org.junit.runner.RunWith;
 
 @SmallTest
@@ -32,4 +46,54 @@ public class WeaverAidlBasedSyntheticPasswordTests extends WeaverBasedSyntheticP
     public void setup() {
         mSpManager.enableWeaverAidl();
     }
+
+    @Test
+    public void testWeaverInitializationFailure_doesNotRegisterDeathRecipient() throws Exception {
+        mSpManager.injectWeaverGetConfigException(new RemoteException("injected exception"));
+
+        mService.initializeSyntheticPassword(SECONDARY_USER_ID);
+
+        verify(mSpManager.getWeaverMockBinder(), never()).linkToDeath(any(), anyInt());
+    }
+
+    @Test
+    public void testOnWeaverDied_staleNotification_ignored() throws Exception {
+        WeaverConnectionTestable connection = mSpManager.getWeaverConnectionTestable();
+
+        IWeaver oldWeaver = mock(IWeaver.class);
+        connection.setWeaverForTesting(oldWeaver);
+
+        IWeaver newWeaver = mock(IWeaver.class);
+        connection.setWeaverForTesting(newWeaver);
+
+        connection.onWeaverDied(oldWeaver);
+
+        assertEquals(newWeaver, connection.getWeaverForTesting());
+    }
+
+    @Test
+    public void testOnWeaverDied_clearsWeaver() throws Exception {
+        WeaverConnectionTestable connection = mSpManager.getWeaverConnectionTestable();
+
+        IWeaver weaver = mock(IWeaver.class);
+        connection.setWeaverForTesting(weaver);
+
+        connection.onWeaverDied(weaver);
+
+        assertNull(connection.getWeaverForTesting());
+    }
+
+
+    @Test
+    public void testWeaverLinkToDeathFailure_clearsWeaver() throws Exception {
+        doThrow(new RemoteException("injected exception"))
+            .when(mSpManager.getWeaverMockBinder())
+            .linkToDeath(any(), anyInt());
+
+        mService.initializeSyntheticPassword(SECONDARY_USER_ID);
+
+        WeaverConnectionTestable connection = mSpManager.getWeaverConnectionTestable();
+        assertNull(connection.getWeaverForTesting());
+    }
+
 }

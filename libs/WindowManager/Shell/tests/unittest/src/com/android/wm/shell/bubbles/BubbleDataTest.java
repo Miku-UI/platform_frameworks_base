@@ -18,7 +18,6 @@ package com.android.wm.shell.bubbles;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.wm.shell.Flags.FLAG_ENABLE_OPTIONAL_BUBBLE_OVERFLOW;
-import static com.android.wm.shell.Flags.FLAG_USE_BUBBLE_ICON_FROM_ACTIVITY_INFO;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
@@ -131,8 +130,6 @@ public class BubbleDataTest extends ShellTestCase {
     private BubbleAppInfoProvider mAppInfoProvider;
     @Mock
     private ShellExecutor mMainExecutor;
-    @Mock
-    private ShellExecutor mBgExecutor;
 
     @Captor
     private ArgumentCaptor<BubbleData.Update> mUpdateCaptor;
@@ -214,7 +211,7 @@ public class BubbleDataTest extends ShellTestCase {
         mPositioner = new TestableBubblePositioner(mContext,
                 mContext.getSystemService(WindowManager.class));
         mBubbleData = new BubbleData(getContext(), new BubbleLogger(mUiEventLogger), mPositioner,
-                mEducationController, mAppInfoProvider, mMainExecutor, mBgExecutor);
+                mEducationController, mAppInfoProvider, mMainExecutor);
 
         // Used by BubbleData to set lastAccessedTime
         when(mTimeSource.currentTimeMillis()).thenReturn(1000L);
@@ -407,6 +404,74 @@ public class BubbleDataTest extends ShellTestCase {
     }
 
     @Test
+    public void testDismissAll_cancel_bubbles() {
+        sendUpdatedEntryAtTime(mEntryA1, 1000);
+        sendUpdatedEntryAtTime(mEntryA2, 2000);
+        mBubbleData.setListener(mListener);
+
+        // Cancel them
+        mBubbleData.dismissAll(Bubbles.DISMISS_NOTIF_CANCEL);
+
+        // Verify
+        verifyUpdateReceived();
+        assertBubbleRemovedContains(mBubbleA1, Bubbles.DISMISS_NOTIF_CANCEL);
+        assertBubbleRemovedContains(mBubbleA2, Bubbles.DISMISS_NOTIF_CANCEL);
+        assertThat(mBubbleData.getBubbles()).isEmpty();
+        assertThat(mBubbleData.getOverflowBubbles()).isEmpty();
+    }
+
+    @Test
+    public void testDismissAll_cancel_overflowBubbles() {
+        sendUpdatedEntryAtTime(mEntryA1, 1000);
+        sendUpdatedEntryAtTime(mEntryA2, 2000);
+        mBubbleData.setListener(mListener);
+
+        // Overflow all the bubbles
+        mBubbleData.dismissBubbleWithKey(mEntryA1.getKey(), Bubbles.DISMISS_USER_GESTURE);
+        verifyUpdateReceived();
+        assertBubbleRemoved(mBubbleA1, Bubbles.DISMISS_USER_GESTURE);
+
+        mBubbleData.dismissBubbleWithKey(mEntryA2.getKey(), Bubbles.DISMISS_USER_GESTURE);
+        verifyUpdateReceived();
+        assertBubbleRemoved(mBubbleA2, Bubbles.DISMISS_USER_GESTURE);
+
+        assertThat(mBubbleData.getBubbles()).isEmpty();
+        assertThat(mBubbleData.getOverflowBubbles()).isNotEmpty();
+
+        // Cancel them
+        mBubbleData.dismissAll(Bubbles.DISMISS_NOTIF_CANCEL);
+
+        // Verify
+        verifyUpdateReceived();
+        assertOverflowRemoved(mBubbleA1);
+        assertOverflowRemoved(mBubbleA2);
+        assertThat(mBubbleData.getOverflowBubbles()).isEmpty();
+    }
+
+    @Test
+    public void testDismissAll_cancel_suppressedBubbles() {
+        sendUpdatedEntryAtTime(mEntryLocusId, 1000);
+        mBubbleData.setListener(mListener);
+
+        // Suppress the bubble
+        mBubbleData.onLocusVisibilityChanged(100, mEntryLocusId.getLocusId(), true /* visible */);
+        verifyUpdateReceived();
+        assertBubbleSuppressed(mBubbleLocusId);
+        assertOrderNotChanged();
+        assertBubbleListContains(/* empty list */);
+
+        // Cancel it
+        mBubbleData.dismissAll(Bubbles.DISMISS_NOTIF_CANCEL);
+
+        // Verify
+        verifyUpdateReceived();
+        assertBubbleRemoved(mBubbleLocusId, Bubbles.DISMISS_NOTIF_CANCEL);
+        assertThat(mBubbleData.getBubbles()).isEmpty();
+        assertThat(mBubbleData.getOverflowBubbles()).isEmpty();
+    }
+
+
+    @Test
     public void ifSuppress_hideFlyout() {
         // Setup
         mBubbleData.setListener(mListener);
@@ -475,6 +540,72 @@ public class BubbleDataTest extends ShellTestCase {
         // Verify
         BubbleData.Update update = mUpdateCaptor.getValue();
         assertThat(update.updatedBubble.showFlyout()).isFalse();
+    }
+
+    @Test
+    public void notificationEntryUpdated_notExpanded_suppressDot() {
+        mBubbleData.setListener(mListener);
+
+        mBubbleData.notificationEntryUpdated(mBubbleC1,
+                false /* suppressFlyout */,
+                true /* showInShade */);
+        verifyUpdateReceived();
+
+        assertThat(mBubbleData.isExpanded()).isFalse();
+        assertThat(mBubbleC1.showDot()).isTrue();
+        assertThat(mBubbleC1.showInShade()).isTrue();
+
+        mBubbleData.notificationEntryUpdated(mBubbleC1,
+                false /* suppressFlyout */,
+                false /* showInShade */);
+        verifyUpdateReceived();
+
+        assertThat(mBubbleData.isExpanded()).isFalse();
+        assertThat(mBubbleC1.showDot()).isFalse();
+        assertThat(mBubbleC1.showInShade()).isFalse();
+    }
+
+    @Test
+    public void notificationEntryUpdated_expandedSelected_suppressDot() {
+        mBubbleData.setListener(mListener);
+
+        mBubbleData.notificationEntryUpdated(mBubbleC1,
+                false /* suppressFlyout */,
+                true /* showInShade */);
+        verifyUpdateReceived();
+        mBubbleData.setExpanded(true);
+        verifyUpdateReceived();
+
+        assertThat(mBubbleData.isExpanded()).isTrue();
+        assertThat(mBubbleData.getSelectedBubble()).isEqualTo(mBubbleC1);
+
+        assertThat(mBubbleC1.showDot()).isFalse();
+        assertThat(mBubbleC1.showInShade()).isFalse();
+    }
+
+
+    @Test
+    public void notificationEntryUpdated_expandedNotSelected_showDot() {
+        mBubbleData.setListener(mListener);
+
+        mBubbleData.notificationEntryUpdated(mBubbleC1,
+                false /* suppressFlyout */,
+                true /* showInShade */);
+        verifyUpdateReceived();
+
+        mBubbleData.setExpanded(true);
+        verifyUpdateReceived();
+
+        mBubbleData.notificationEntryUpdated(mBubbleA1,
+                false /* suppressFlyout */,
+                true /* showInShade */);
+        verifyUpdateReceived();
+
+        assertThat(mBubbleData.isExpanded()).isTrue();
+        assertThat(mBubbleData.getSelectedBubble()).isEqualTo(mBubbleC1);
+
+        assertThat(mBubbleA1.showDot()).isTrue();
+        assertThat(mBubbleA1.showInShade()).isTrue();
     }
 
     @Test
@@ -1757,7 +1888,6 @@ public class BubbleDataTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_USE_BUBBLE_ICON_FROM_ACTIVITY_INFO)
     public void getOrCreateBubble_withFlag_usesActivityIcon() throws Exception {
         ComponentName componentName = new ComponentName("package.a", "ActivityA");
         Intent intent = new Intent();
@@ -1770,6 +1900,57 @@ public class BubbleDataTest extends ShellTestCase {
 
         Bubble b = mBubbleData.getOrCreateBubble(intent, user);
         assertThat(b.getIcon()).isEqualTo(expectedIcon);
+    }
+
+    @Test
+    public void testDismissBubbleAndCollapse() {
+        sendUpdatedEntryAtTime(mEntryA1, 1000);
+        sendUpdatedEntryAtTime(mEntryA2, 2000);
+        mBubbleData.setExpanded(true);
+        mBubbleData.setListener(mListener);
+
+        mBubbleData.dismissBubbleAndCollapse(mEntryA1.getKey(), Bubbles.DISMISS_ADDING_CANCELED);
+
+        verifyUpdateReceived();
+        BubbleData.Update update = mUpdateCaptor.getValue();
+
+        assertThat(update.removedBubbles).hasSize(1);
+        assertThat(update.removedBubbles.get(0))
+                .isEqualTo(Pair.create(mBubbleA1, Bubbles.DISMISS_ADDING_CANCELED));
+        assertThat(update.expandedChanged).isTrue();
+        assertThat(update.expanded).isFalse();
+        assertThat(update.suppressAnimation).isTrue();
+    }
+
+    @Test
+    public void getBubbleTaskIds_returnsOnlyActiveBubbles() {
+        mBubbleData.setListener(mListener);
+
+        TaskInfo info1 = createTaskInfo();
+        info1.taskId = 1;
+        Bubble taskBubble1 = createTaskBubble(info1);
+        mBubbleData.notificationEntryUpdated(taskBubble1, /* suppressFlyout= */ true,
+                /* showInShade= */ false);
+        verifyUpdateReceived();
+
+        mBubbleData.dismissAll(Bubbles.DISMISS_USER_GESTURE);
+        verifyUpdateReceived();
+
+        TaskInfo info2 = createTaskInfo();
+        info2.taskId = 2;
+        Bubble taskBubble2 = createTaskBubble(info2);
+        mBubbleData.notificationEntryUpdated(taskBubble2, /* suppressFlyout= */ true,
+                /* showInShade= */ false);
+        verifyUpdateReceived();
+
+        TaskInfo info3 = createTaskInfo();
+        info3.taskId = 3;
+        Bubble taskBubble3 = createTaskBubble(info3);
+        mBubbleData.notificationEntryUpdated(taskBubble3, /* suppressFlyout= */ true,
+                /* showInShade= */ false);
+        verifyUpdateReceived();
+
+        assertThat(mBubbleData.getBubbleTaskIds()).containsExactly(3, 2);
     }
 
     private void verifyUpdateReceived() {
@@ -1786,6 +1967,12 @@ public class BubbleDataTest extends ShellTestCase {
         BubbleData.Update update = mUpdateCaptor.getValue();
         assertWithMessage("removedBubbles").that(update.removedBubbles)
                 .isEqualTo(ImmutableList.of(Pair.create(expected, reason)));
+    }
+
+    private void assertBubbleRemovedContains(Bubble expected, @Bubbles.DismissReason int reason) {
+        BubbleData.Update update = mUpdateCaptor.getValue();
+        assertWithMessage("removedBubbles").that(update.removedBubbles)
+                .contains(Pair.create(expected, reason));
     }
 
     private void assertOrderNotChanged() {
@@ -1830,12 +2017,12 @@ public class BubbleDataTest extends ShellTestCase {
 
     private void assertOverflowRemoved(Bubble bubble) {
         BubbleData.Update update = mUpdateCaptor.getValue();
-        assertThat(update.removedOverflowBubble).isEqualTo(bubble);
+        assertThat(update.removedOverflowBubbles.contains(bubble)).isTrue();
     }
 
     private void assertOverflowAdded(Bubble bubble) {
         BubbleData.Update update = mUpdateCaptor.getValue();
-        assertThat(update.addedOverflowBubble).isEqualTo(bubble);
+        assertThat(update.addedOverflowBubbles.contains(bubble)).isTrue();
     }
 
     private void assertBubbleListContains(Bubble... bubbles) {

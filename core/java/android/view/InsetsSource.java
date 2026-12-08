@@ -16,15 +16,17 @@
 
 package android.view;
 
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.ATTACHED_INSETS;
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.FRAME;
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.TYPE;
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.TYPE_NUMBER;
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.VISIBLE;
-import static android.internal.perfetto.protos.Insetssource.InsetsSourceProto.VISIBLE_FRAME;
 import static android.view.WindowInsets.Type.captionBar;
 import static android.view.WindowInsets.Type.ime;
 
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.ATTACHED_INSETS;
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.FRAME;
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.TYPE;
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.TYPE_NUMBER;
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Insetssource.InsetsSourceProto.VISIBLE_FRAME;
+
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -33,6 +35,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.tracing.changelogging.TrackedField;
 import android.util.proto.ProtoOutputStream;
 import android.view.WindowInsets.Type.InsetsType;
 
@@ -47,8 +50,8 @@ import java.util.StringJoiner;
 
 /**
  * Represents the state of a single entity generating insets for clients.
- * @hide
  */
+@Hide
 public class InsetsSource implements Parcelable {
 
     @Retention(RetentionPolicy.SOURCE)
@@ -147,12 +150,15 @@ public class InsetsSource implements Parcelable {
     private final int mId;
 
     @InsetsType
+    @TrackedField(proto = TYPE_NUMBER)
     private final int mType;
 
     /** Frame of the source in screen coordinate space */
     @NonNull
+    @TrackedField(proto = FRAME)
     private final Rect mFrame;
     @Nullable
+    @TrackedField(proto = VISIBLE_FRAME)
     private Rect mVisibleFrame;
     @Nullable
     private Rect[] mBoundingRects;
@@ -162,8 +168,10 @@ public class InsetsSource implements Parcelable {
     // If not null, this will be used to calculate insets based on the container bounds the insets
     // source attached to, and all other frame, including side hints will be ignored.
     @Nullable
+    @TrackedField(proto = ATTACHED_INSETS)
     private Insets mAttachedInsets;
 
+    @TrackedField(proto = VISIBLE)
     private boolean mVisible;
 
     /**

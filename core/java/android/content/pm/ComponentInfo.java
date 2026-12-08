@@ -16,6 +16,8 @@
 
 package android.content.pm;
 
+import android.annotation.Hide;
+import android.annotation.NonNull;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Service;
@@ -24,11 +26,14 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.Resources.NotFoundException;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Parcel;
 import android.text.TextUtils;
 import android.util.Printer;
+
+import java.util.Objects;
 
 /**
  * Base class containing information common to all application components
@@ -106,6 +111,9 @@ public class ComponentInfo extends PackageItemInfo {
      */
     public boolean directBootAware = false;
 
+    @Hide
+    public static final int MAX_SAFE_DESCRIPTION_LENGTH = 1024;
+
     private static final int FLAG_ENABLED = 1 << 0;
     private static final int FLAG_EXPORTED = 1 << 1;
     private static final int FLAG_DIRECT_BOOT_AWARE = 1 << 2;
@@ -133,7 +141,7 @@ public class ComponentInfo extends PackageItemInfo {
         directBootAware = orig.directBootAware;
     }
 
-    /** @hide */
+    @Hide
     @Override public CharSequence loadUnsafeLabel(PackageManager pm) {
         if (nonLocalizedLabel != null) {
             return nonLocalizedLabel;
@@ -156,6 +164,21 @@ public class ComponentInfo extends PackageItemInfo {
             }
         }
         return name;
+    }
+
+    @Hide
+    public CharSequence loadDescription(@NonNull PackageManager pm) {
+        Objects.requireNonNull(pm);
+        if (descriptionRes != 0) {
+            try {
+                return TextUtils.trimToSize(
+                        pm.getText(packageName, descriptionRes, applicationInfo),
+                        MAX_SAFE_DESCRIPTION_LENGTH);
+            } catch (OutOfMemoryError e) {
+                throw new NotFoundException();
+            }
+        }
+        throw new NotFoundException();
     }
 
     /**
@@ -200,8 +223,8 @@ public class ComponentInfo extends PackageItemInfo {
 
     /**
      * Return the uid to use for this component based on whether it should run in pcc or not.
-     * @hide
      */
+    @Hide
     public final int getUid() {
         return shouldRunInPccSandbox() ? applicationInfo.pccUid : applicationInfo.uid;
     }
@@ -211,13 +234,13 @@ public class ComponentInfo extends PackageItemInfo {
      * This method should be overridden by concrete application components
      * ({@link ActivityInfo}, {@link ServiceInfo}, {@link ProviderInfo}) that can make use
      * of their flags.
-     * @hide
      */
+    @Hide
     public boolean shouldRunInPccSandbox() {
         return false;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public ComponentName getComponentName() {
         return new ComponentName(packageName, name);
@@ -462,35 +485,27 @@ public class ComponentInfo extends PackageItemInfo {
     }
     // LINT.ThenChange(PackageItemInfo.java:parcel)
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     @android.ravenwood.annotation.RavenwoodThrow(blockedBy = android.content.res.Resources.class)
     public Drawable loadDefaultIcon(PackageManager pm) {
         return applicationInfo.loadIcon(pm);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow(blockedBy = android.content.res.Resources.class)
     @Override protected Drawable loadDefaultBanner(PackageManager pm) {
         return applicationInfo.loadBanner(pm);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     @android.ravenwood.annotation.RavenwoodThrow(blockedBy = android.content.res.Resources.class)
     protected Drawable loadDefaultLogo(PackageManager pm) {
         return applicationInfo.loadLogo(pm);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override public ApplicationInfo getApplicationInfo() {
         return applicationInfo;
     }

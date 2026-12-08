@@ -43,6 +43,7 @@ class AdditionalSystemViewContainer(
     @WindowInsets.Type.InsetsType forciblyShownTypes: Int = 0,
     ignoreCutouts: Boolean = false,
     override val view: View,
+    title: String? = null,
 ) : AdditionalViewContainer() {
     val lp: WindowManager.LayoutParams =
         WindowManager.LayoutParams(
@@ -55,7 +56,7 @@ class AdditionalSystemViewContainer(
                 PixelFormat.TRANSPARENT,
             )
             .apply {
-                title = "Additional view container of Task=$taskId"
+                this.title = title ?: "Additional view container of Task=$taskId"
                 gravity = Gravity.LEFT or Gravity.TOP
                 setTrustedOverlay()
                 this.forciblyShownTypes = forciblyShownTypes
@@ -63,6 +64,7 @@ class AdditionalSystemViewContainer(
                     fitInsetsTypes = 0
                     layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 }
+                setSurfaceInsets(view, true /* manual */, false /* preservePrevious */)
             }
 
     constructor(
@@ -76,6 +78,7 @@ class AdditionalSystemViewContainer(
         flags: Int,
         @LayoutRes layoutId: Int,
         ignoreCutouts: Boolean = false,
+        title: String? = null,
     ) : this(
         windowManagerWrapper = windowManagerWrapper,
         taskId = taskId,
@@ -86,6 +89,7 @@ class AdditionalSystemViewContainer(
         flags = flags,
         view = LayoutInflater.from(context).inflate(layoutId, null /* parent */),
         ignoreCutouts = ignoreCutouts,
+        title = title,
     )
 
     constructor(
@@ -98,6 +102,7 @@ class AdditionalSystemViewContainer(
         height: Int,
         flags: Int,
         ignoreCutouts: Boolean = false,
+        title: String? = null,
     ) : this(
         windowManagerWrapper = windowManagerWrapper,
         taskId = taskId,
@@ -108,6 +113,7 @@ class AdditionalSystemViewContainer(
         flags = flags,
         view = View(context),
         ignoreCutouts = ignoreCutouts,
+        title = title,
     )
 
     init {
@@ -127,7 +133,29 @@ class AdditionalSystemViewContainer(
         windowManagerWrapper.updateViewLayout(view, lp)
     }
 
+    override fun setPositionAndSize(
+        t: SurfaceControl.Transaction,
+        x: Float,
+        y: Float,
+        width: Int,
+        height: Int,
+    ) {
+        val lp =
+            (view.layoutParams as WindowManager.LayoutParams).apply {
+                this.x = x.toInt()
+                this.y = y.toInt()
+                this.width = width
+                this.height = height
+            }
+        windowManagerWrapper.updateViewLayout(view, lp)
+    }
+
+    override fun requestWindowFocus(): Boolean {
+        return view.requestFocus()
+    }
+
     class Factory {
+        @JvmOverloads
         fun create(
             windowManagerWrapper: WindowManagerWrapper,
             taskId: Int,
@@ -137,6 +165,8 @@ class AdditionalSystemViewContainer(
             height: Int,
             flags: Int,
             view: View,
+            ignoreCutouts: Boolean = false,
+            title: String? = null,
         ): AdditionalSystemViewContainer =
             AdditionalSystemViewContainer(
                 windowManagerWrapper = windowManagerWrapper,
@@ -147,6 +177,8 @@ class AdditionalSystemViewContainer(
                 height = height,
                 flags = flags,
                 view = view,
+                ignoreCutouts = ignoreCutouts,
+                title = title,
             )
     }
 }

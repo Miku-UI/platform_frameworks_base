@@ -16,6 +16,11 @@
 
 package com.android.server.companion.virtual;
 
+import static android.Manifest.permission.ACCESS_ALL_VIRTUAL_DEVICES;
+import static android.Manifest.permission.CAMERA;
+import static android.Manifest.permission.INTERACT_ACROSS_USERS;
+import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+import static android.Manifest.permission.RECORD_AUDIO;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_DEFAULT;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_INVALID;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS;
@@ -24,6 +29,7 @@ import static android.os.IServiceManager.DUMP_FLAG_PRIORITY_NORMAL;
 
 import static com.android.server.wm.ActivityInterceptorCallback.VIRTUAL_DEVICE_SERVICE_ORDERED_ID;
 
+import android.Manifest;
 import android.annotation.EnforcePermission;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -33,6 +39,7 @@ import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityOptions;
+import android.app.AppOpsManagerInternal;
 import android.app.IApplicationThread;
 import android.app.compat.CompatChanges;
 import android.app.role.RoleManager;
@@ -48,6 +55,7 @@ import android.companion.virtual.VirtualDevice;
 import android.companion.virtual.VirtualDevice.DeviceProfile;
 import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceParams;
+import android.companion.virtual.computercontrol.ComputerControlNotificationParams;
 import android.companion.virtual.computercontrol.ComputerControlSessionParams;
 import android.companion.virtual.computercontrol.IAutomatedPackageListener;
 import android.companion.virtual.computercontrol.IComputerControlConsentManager;
@@ -60,6 +68,8 @@ import android.compat.annotation.EnabledAfter;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManagerInternal;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.IVirtualDisplayCallback;
 import android.os.Binder;
@@ -70,13 +80,18 @@ import android.os.LocaleList;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
+import android.os.ParcelUuid;
 import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
+import android.os.ServiceManager;
 import android.os.UserHandle;
+import android.permission.IPermissionManager;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.ExceptionUtils;
+import android.util.IndentingPrintWriter;
+import android.util.IntArray;
 import android.util.Pair;
 import android.util.Slog;
 import android.util.SparseArray;
@@ -101,6 +116,7 @@ import com.android.server.companion.virtual.VirtualDeviceImpl.PendingTrampoline;
 import com.android.server.companion.virtual.computercontrol.AutomatedPackagesRepository;
 import com.android.server.companion.virtual.computercontrol.ComputerControlSessionProcessor;
 import com.android.server.companion.virtual.computercontrol.ComputerControlSessionRequest;
+import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.wm.ActivityInterceptorCallback;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
@@ -110,6 +126,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -121,6 +138,11 @@ import java.util.stream.Collectors;
 public class VirtualDeviceManagerService extends SystemService implements Watchdog.Monitor {
 
     private static final String TAG = "VirtualDeviceManagerService";
+    private static final String[] SYSTEM_AUDIO_ROLES = new String[] {
+            "android.app.role.SYSTEM_SPEECH_RECOGNIZER",
+            "android.app.role.SYSTEM_AMBIENT_AUDIO_INTELLIGENCE",
+            "android.app.role.SYSTEM_AUDIO_INTELLIGENCE"
+    };
 
     private static final String VIRTUAL_DEVICE_NATIVE_SERVICE = "virtualdevice_native";
 
@@ -153,13 +175,16 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
     @SystemServerLock(LockGuard.INDEX_VIRTUAL_DEVICE_MANAGER)
     private final Object mVirtualDeviceManagerLock = NamedLock.create("VirtualDeviceManager");
 
-    @SuppressWarnings("NullAway") // Initialized on start, not in constructor
+    @Nullable
     private ActivityTaskManagerInternal mActivityTaskManagerInternal;
-    @SuppressWarnings("NullAway") // Initialized on start, not in constructor
+    @Nullable
     private ActivityManagerInternal mActivityManagerInternal;
+    @Nullable
+    private AppOpsManagerInternal mAppOpsManagerInternal;
     private final VirtualDeviceManagerImpl mImpl;
     private final VirtualDeviceManagerNativeImpl mNativeImpl;
     private final VirtualDeviceManagerInternal mLocalService;
+    private final ComputerControlPeripheralManagerInternal mComputerControlPeripheralService;
     private final VirtualDeviceLog mVirtualDeviceLog = new VirtualDeviceLog(getContext());
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final PendingTrampolineMap mPendingTrampolines = new PendingTrampolineMap(mHandler);
@@ -176,6 +201,10 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
     private class StrongAuthTracker extends LockPatternUtils.StrongAuthTracker {
         final Set<Integer> mUsersInLockdown = new ArraySet<>();
 
+        synchronized boolean isLockdownActive() {
+            return !mUsersInLockdown.isEmpty();
+        }
+
         StrongAuthTracker(Context context) {
             super(context);
         }
@@ -191,6 +220,7 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             }
         }
     }
+
     @Nullable
     private StrongAuthTracker mStrongAuthTracker;
 
@@ -210,11 +240,18 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
     @GuardedBy("mVirtualDeviceManagerLock")
     private final SparseArray<VirtualDeviceImpl> mVirtualDevices = new SparseArray<>();
 
+    /**
+     * Mapping from UID to the set of AppOp codes currently restricted for it.
+     */
+    @GuardedBy("mVirtualDeviceManagerLock")
+    private final SparseArray<IntArray> mRestrictedAppOpsByUid = new SparseArray<>();
+
     public VirtualDeviceManagerService(Context context) {
         super(context);
         mImpl = new VirtualDeviceManagerImpl();
         mNativeImpl = new VirtualDeviceManagerNativeImpl();
         mLocalService = new LocalService();
+        mComputerControlPeripheralService = new ComputerControlPeripheralLocalService();
         mComputerControlSessionProcessor =
                 new ComputerControlSessionProcessor(context, mLocalService,
                         (token, attributionSource, params) ->
@@ -223,7 +260,10 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                                                 token, attributionSource, params,
                                                 VirtualDevice.DEVICE_PROFILE_COMPUTER_CONTROL)));
         mComputerControlConsentManager = new ComputerControlConsentManagerImpl();
-        mAutomatedPackagesRepository = new AutomatedPackagesRepository(mHandler);
+        mAutomatedPackagesRepository = new AutomatedPackagesRepository(mHandler,
+                mComputerControlSessionProcessor::addSessionStateListener,
+                mComputerControlSessionProcessor::addTargetPackagesListener,
+                mComputerControlSessionProcessor::getPreviewIntent);
         Watchdog.getInstance().addMonitor(this);
     }
 
@@ -283,13 +323,20 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         synchronized (mVirtualDeviceManagerLock) { /* no-op */ }
         mComputerControlSessionProcessor.monitor();
         mAutomatedPackagesRepository.monitor();
-        // TODO: b/488023190 - Integrate all VDM locks into this monitor request.
+        final ArrayList<VirtualDeviceImpl> virtualDevicesSnapshot = getVirtualDevicesSnapshot();
+        for (int i = 0; i < virtualDevicesSnapshot.size(); i++) {
+            virtualDevicesSnapshot.get(i).monitor();
+        }
     }
 
     @Initializer
     @Override
-    @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
+    @RequiresPermission(Manifest.permission.MANAGE_COMPANION_DEVICES)
     public void onStart() {
+        publishLocalService(
+                ComputerControlPeripheralManagerInternal.class, mComputerControlPeripheralService);
+
+        final Context context = getContext();
         publishBinderService(Context.VIRTUAL_DEVICE_SERVICE, mImpl, /* allowIsolated= */ false,
                 DUMP_FLAG_PRIORITY_NORMAL);
         publishBinderService(VIRTUAL_DEVICE_NATIVE_SERVICE, mNativeImpl);
@@ -300,12 +347,12 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                 mActivityInterceptorCallback);
         mActivityManagerInternal = getLocalService(ActivityManagerInternal.class);
 
-        CompanionDeviceManager cdm = getContext().getSystemService(CompanionDeviceManager.class);
+        CompanionDeviceManager cdm = context.getSystemService(CompanionDeviceManager.class);
         if (cdm != null) {
             onCdmAssociationsChanged(cdm.getAllAssociations(UserHandle.USER_ALL));
             // The associations received in the callback can provide a stale state so always get
             // the accurate list of associations from the single source of truth
-            cdm.addOnAssociationsChangedListener(getContext().getMainExecutor(),
+            cdm.addOnAssociationsChangedListener(context.getMainExecutor(),
                     associations -> onCdmAssociationsChanged(
                             cdm.getAllAssociations(UserHandle.USER_ALL)), UserHandle.USER_ALL);
         } else {
@@ -313,8 +360,8 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                     + " will be available.");
         }
 
-        mStrongAuthTracker = new StrongAuthTracker(getContext());
-        new LockPatternUtils(getContext()).registerStrongAuthTracker(mStrongAuthTracker);
+        mStrongAuthTracker = new StrongAuthTracker(context);
+        new LockPatternUtils(context).registerStrongAuthTracker(mStrongAuthTracker);
 
         mComputerControlSessionProcessor.initialize();
     }
@@ -327,6 +374,11 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             VirtualDeviceImpl virtualDevice = virtualDevicesSnapshot.get(i);
             virtualDevice.onUserStarting(user.getUserIdentifier());
         }
+    }
+
+    @Override
+    public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
+        mComputerControlSessionProcessor.onUserSwitchingTo(to);
     }
 
     // Called when the global lockdown state changes, i.e. lockdown is considered active if any user
@@ -355,7 +407,6 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             VirtualDeviceParams params, String callingPackage) {
         if (CompatChanges.isChangeEnabled(ENABLE_DEFAULT_DEVICE_CAMERA_ACCESS, callingPackage,
                 userHandle)
-                && android.companion.virtualdevice.flags.Flags.defaultDeviceCameraAccessPolicy()
                 && (params.getDevicePolicy(POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS)
                     == DEVICE_POLICY_DEFAULT)) {
             return null;
@@ -426,25 +477,137 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
      * @return {@code true} if the device was removed, {@code false} if the operation was a no-op
      */
     boolean removeVirtualDevice(int deviceId) {
+        final VirtualDeviceImpl device;
         synchronized (mVirtualDeviceManagerLock) {
-            if (!mVirtualDevices.contains(deviceId)) {
+            device = mVirtualDevices.get(deviceId);
+            if (device == null) {
                 return false;
             }
             mVirtualDevices.remove(deviceId);
         }
 
-        mHandler.post(() -> {
-            mVirtualDeviceListeners.broadcast(listener -> {
-                try {
-                    listener.onVirtualDeviceClosed(deviceId);
-                } catch (RemoteException e) {
-                    Slog.i(TAG, "Failed to invoke onVirtualDeviceClosed listener: "
-                            + e.getMessage());
-                }
-            });
-        });
+        if (Flags.vdmAppOps()) {
+            updateRestrictedAppOpsForUids(device.getRunningUids());
+        }
+
+        notifyListeners(virtualDeviceListener -> {
+            try {
+                virtualDeviceListener.onVirtualDeviceClosed(deviceId);
+            } catch (RemoteException e) {
+                Slog.i(TAG, "Failed to invoke onVirtualDeviceClosed listener: "
+                        + e.getMessage());
+            }
+        }, device);
 
         return true;
+    }
+
+    /**
+     * Lazily retrieves the AppOpsManagerInternal service.
+     * This lazy initialization is necessary for tests where the AppOpsManagerInternal might not
+     * be readily available or mocked at the time of the service's onStart() method.
+     */
+    private AppOpsManagerInternal getAppOpsManagerInternal() {
+        if (mAppOpsManagerInternal == null) {
+            mAppOpsManagerInternal = getLocalService(AppOpsManagerInternal.class);
+        }
+        return mAppOpsManagerInternal;
+    }
+
+    /**
+     * Updates the local record of restricted app ops for the specified UIDs and notifies
+     * the AppOpsManager if any changes in the restricted ops state are detected.
+     *
+     * @param uids The set of UIDs whose restricted app ops should be re-evaluated.
+     */
+    void updateRestrictedAppOpsForUids(ArraySet<Integer> uids) {
+        if (!Flags.vdmAppOps()) {
+            return;
+        }
+        AppOpsManagerInternal appOpsManagerInternal = getAppOpsManagerInternal();
+        if (appOpsManagerInternal == null) {
+            return;
+        }
+        ArrayList<VirtualDeviceImpl> virtualDevicesSnapshot = getVirtualDevicesSnapshot();
+        for (int i = 0; i < uids.size(); i++) {
+            int uid = uids.valueAt(i);
+            IntArray restrictedOps = getRestrictedAppOpsForUid(uid,
+                    virtualDevicesSnapshot);
+            final IntArray oldRestrictedOps;
+            synchronized (mVirtualDeviceManagerLock) {
+                oldRestrictedOps = mRestrictedAppOpsByUid.get(uid);
+                if (restrictedOps.size() == 0) {
+                    mRestrictedAppOpsByUid.remove(uid);
+                } else {
+                    mRestrictedAppOpsByUid.put(uid, restrictedOps);
+                }
+            }
+            int[] changedOps = computeSymmetricDifference(oldRestrictedOps, restrictedOps);
+            if (changedOps.length > 0) {
+                final long token = Binder.clearCallingIdentity();
+                try {
+                    appOpsManagerInternal.notifyAppOpsChangedForUid(changedOps, uid);
+                } finally {
+                    Binder.restoreCallingIdentity(token);
+                }
+            }
+        }
+    }
+
+    /**
+     * Iterates through active virtual devices to aggregate the complete set of restricted
+     * app operations that apply to a specific application UID.
+     *
+     * @param uid The UID of the application to check.
+     * @param virtualDevicesSnapshot A snapshot list of active virtual devices.
+     * @return An IntArray of app op codes that are restricted for the given UID.
+     */
+    private IntArray getRestrictedAppOpsForUid(
+            int uid, List<VirtualDeviceImpl> virtualDevicesSnapshot) {
+        IntArray restrictedOps = new IntArray();
+        for (int i = 0; i < virtualDevicesSnapshot.size(); i++) {
+            VirtualDeviceImpl vd = virtualDevicesSnapshot.get(i);
+            if (vd.isAppRunningOnVirtualDevice(uid)) {
+                IntArray vdOps = vd.getRestrictedAppOps();
+                for (int j = 0; j < vdOps.size(); j++) {
+                    int op = vdOps.get(j);
+                    if (!restrictedOps.contains(op)) {
+                        restrictedOps.add(op);
+                    }
+                }
+            }
+        }
+        return restrictedOps;
+    }
+
+    /**
+     * Computes the symmetric difference between two arrays without modifying the originals.
+     *
+     * Calculates the set of items that exist in one of the arrays, but not both.
+     *
+     * @param arrayA The first array of elements (can be null).
+     * @param arrayB The second array of elements (can be empty, but assumes non-null).
+     * @return A new int[] representing the symmetric difference of the two arrays.
+     */
+    private int[] computeSymmetricDifference(IntArray arrayA, IntArray arrayB) {
+        IntArray changed = new IntArray();
+        if (arrayB != null) {
+            for (int i = 0; i < arrayB.size(); i++) {
+                changed.add(arrayB.get(i));
+            }
+        }
+        if (arrayA != null) {
+            for (int i = 0; i < arrayA.size(); i++) {
+                int a = arrayA.get(i);
+                int index = changed.indexOf(a);
+                if (index >= 0) {
+                    changed.remove(index);
+                } else {
+                    changed.add(a);
+                }
+            }
+        }
+        return changed.toArray();
     }
 
     void onCdmAssociationsChanged(List<AssociationInfo> associations) {
@@ -461,7 +624,7 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         Set<VirtualDeviceImpl> virtualDevicesToRemove = new HashSet<>();
         Set<String> removedPersistentDeviceIds;
         synchronized (mVirtualDeviceManagerLock) {
-            removedPersistentDeviceIds = mActiveAssociations.keySet();
+            removedPersistentDeviceIds = new ArraySet<>(mActiveAssociations.keySet());
             removedPersistentDeviceIds.removeAll(vdmAssociations.keySet());
             mActiveAssociations = vdmAssociations;
 
@@ -536,24 +699,93 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         return null;
     }
 
+    private void notifyListeners(@NonNull Consumer<IVirtualDeviceListener> consumer,
+            @NonNull VirtualDeviceImpl device) {
+        mHandler.post(
+                () -> {
+                    int i = mVirtualDeviceListeners.beginBroadcast();
+                    try {
+                        while (i > 0) {
+                            i--;
+                            final int listenerUid =
+                                    (Integer) mVirtualDeviceListeners.getBroadcastCookie(i);
+                            if (!isDeviceVisibleToUid(device, listenerUid)) {
+                                continue;
+                            }
+                            consumer.accept(mVirtualDeviceListeners.getBroadcastItem(i));
+                        }
+                    } finally {
+                        mVirtualDeviceListeners.finishBroadcast();
+                    }
+                });
+    }
+
     // TODO(b/442624418): Replace this explicit role holder check with a new role permission.
+    @SuppressLint("AndroidFrameworkRequiresPermission")
     private void checkCallerIsRecentsOrHomeRoleHolder() {
         final int callingUid = Binder.getCallingUid();
-        if (mActivityTaskManagerInternal.isCallerRecents(callingUid)) {
+        final UserHandle userHandle = UserHandle.getUserHandleForUid(callingUid);
+        if (isCallerRecents(callingUid)) {
             return;
         }
-        final RoleManager roleManager = getContext().getSystemService(RoleManager.class);
-        final List<String> homePackages = roleManager.getRoleHolders(RoleManager.ROLE_HOME);
-        final String[] callerPackages =
-                getContext().getPackageManager().getPackagesForUid(callingUid);
-        for (int i = 0; i < callerPackages.length; i++) {
-            for (int j = 0; j < homePackages.size(); j++) {
-                if (callerPackages[i].equals(homePackages.get(j))) {
-                    return;
+        final long token = Binder.clearCallingIdentity();
+        try {
+            final RoleManager roleManager = getContext().getSystemService(RoleManager.class);
+            if (roleManager == null) {
+                throw new SecurityException("RoleManager is unavailable");
+            }
+            final List<String> homePackages = roleManager.getRoleHoldersAsUser(
+                    RoleManager.ROLE_HOME, userHandle);
+            final String[] callerPackages =
+                    getContext().getPackageManager().getPackagesForUid(callingUid);
+            if (callerPackages != null) {
+                for (int i = 0; i < callerPackages.length; i++) {
+                    if (homePackages.contains(callerPackages[i])) {
+                        return;
+                    }
                 }
             }
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-        throw new SecurityException("Caller is neither recents, nor a HOME role holder.");
+        throw new SecurityException("Caller is neither recents, nor a HOME role holder for user "
+                + userHandle.getIdentifier());
+    }
+
+    private boolean isCallerRecents(int callingUid) {
+        if (mActivityTaskManagerInternal == null) {
+            mActivityTaskManagerInternal =
+                    LocalServices.getService(ActivityTaskManagerInternal.class);
+        }
+        return mActivityTaskManagerInternal.isCallerRecents(callingUid);
+    }
+
+    private boolean isDeviceVisibleToUid(@Nullable VirtualDeviceImpl device, int uid) {
+        if (device == null) {
+            return false;
+        }
+        if (!Flags.normalizeComputerControl()) {
+            return true;
+        }
+        if (device.getDeviceProfile() != VirtualDevice.DEVICE_PROFILE_COMPUTER_CONTROL) {
+            return true;
+        }
+        if (getContext().checkPermission(ACCESS_ALL_VIRTUAL_DEVICES, -1, uid)
+                == PackageManager.PERMISSION_GRANTED) {
+            return true;
+        }
+        if (isCallerRecents(uid)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean callerHasCrossUserPermission() {
+        int uid = Binder.getCallingUid();
+        return getContext().checkPermission(INTERACT_ACROSS_USERS, -1, uid)
+                        == PackageManager.PERMISSION_GRANTED
+                || getContext().checkPermission(INTERACT_ACROSS_USERS_FULL, -1, uid)
+                        == PackageManager.PERMISSION_GRANTED;
     }
 
     class VirtualDeviceManagerImpl extends IVirtualDeviceManager.Stub {
@@ -576,7 +808,8 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                     public void stopWaitingForPendingTrampoline(
                             PendingTrampoline pendingTrampoline) {
                         mPendingTrampolines.remove(
-                                pendingTrampoline.mPendingIntent.getCreatorPackage());
+                                pendingTrampoline.mPendingIntent.getCreatorPackage(),
+                                pendingTrampoline);
                     }
                 };
 
@@ -606,7 +839,7 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             return mComputerControlConsentManager;
         }
 
-        @EnforcePermission(android.Manifest.permission.CREATE_VIRTUAL_DEVICE)
+        @EnforcePermission(Manifest.permission.CREATE_VIRTUAL_DEVICE)
         @Override // Binder call
         public IVirtualDevice createVirtualDevice(
                 IBinder token,
@@ -651,20 +884,16 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
 
         private IVirtualDevice createVirtualDevice(
                 IBinder token,
-                AttributionSource attributionSource,
+                @NonNull AttributionSource attributionSource,
                 @Nullable AssociationInfo associationInfo,
                 @NonNull VirtualDeviceParams params,
                 @NonNull IVirtualDeviceActivityListener activityListener,
                 @Nullable IVirtualDeviceSoundEffectListener soundEffectListener,
                 @DeviceProfile int deviceProfile) {
             attributionSource.enforceCallingUid();
-
             final String packageName = attributionSource.getPackageName();
-            if (!PermissionUtils.validateCallingPackageName(getContext(), packageName)) {
-                throw new SecurityException(
-                        "Package name " + packageName + " does not belong to calling uid "
-                                + getCallingUid());
-            }
+            PermissionUtils.validateCallingPackageName(getContext(), packageName);
+
             Objects.requireNonNull(params);
             if (deviceProfile == VirtualDevice.DEVICE_PROFILE_UNKNOWN) {
                 throw new IllegalArgumentException("Device profile must be specified");
@@ -686,32 +915,170 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                 mVirtualDevices.put(deviceId, virtualDevice);
             }
 
+            // Seed the per-device lockdown cache from current global state. Must run
+            // AFTER mVirtualDevices.put() so a concurrent onStrongAuthRequiredChanged()
+            // edge cannot fall between the snapshot and the insertion.
+            if (mStrongAuthTracker != null && mStrongAuthTracker.isLockdownActive()) {
+                virtualDevice.onLockdownChanged(true);
+            }
+
+            if (Flags.virtualDeviceOwnerSelfPermissions()) {
+                grantSelfPermissions(virtualDevice.getPersistentDeviceId(), userHandle,
+                        packageName, params, deviceId);
+            }
+
+            if (Flags.vdmPropagateDeviceIdToAttributionContext()) {
+                grantRolesDeviceAwareAudioPermissions(virtualDevice.getPersistentDeviceId(),
+                        userHandle, params, deviceId);
+            }
+
             if (Flags.viewconfigurationApis()) {
                 virtualDevice.applyViewConfigurationParams(params.getViewConfigurationParams());
             }
 
-            mHandler.post(() -> {
-                mVirtualDeviceListeners.broadcast(listener -> {
-                    try {
-                        listener.onVirtualDeviceCreated(deviceId);
-                    } catch (RemoteException e) {
-                        Slog.i(TAG, "Failed to invoke onVirtualDeviceCreated listener: "
-                                + e.getMessage());
-                    }
-                });
-            });
+            notifyListeners(virtualDeviceListener -> {
+                try {
+                    virtualDeviceListener.onVirtualDeviceCreated(deviceId);
+                } catch (RemoteException e) {
+                    Slog.i(TAG, "Failed to invoke onVirtualDeviceCreated listener: "
+                            + e.getMessage());
+                }
+            }, virtualDevice);
+
             Counter.logIncrementWithUid(
                     "virtual_devices.value_virtual_devices_created_with_uid_count",
                     attributionSource.getUid());
             return virtualDevice;
         }
 
+        private void grantSelfPermissions(@Nullable String persistentDeviceId,
+                UserHandle userHandle, String packageName, VirtualDeviceParams params,
+                int deviceId) {
+            if (persistentDeviceId == null) {
+                Slog.w(TAG, "Virtual device has no persistent device ID, "
+                        + "skipping self-permission grant");
+                return;
+            }
+            final int userId = userHandle.getIdentifier();
+            final PackageManagerInternal pmi = LocalServices.getService(
+                    PackageManagerInternal.class);
+            final AndroidPackage pkg = pmi != null ? pmi.getPackage(packageName) : null;
+
+            if (pkg == null) {
+                return;
+            }
+            final Set<String> requestedPermissions = pkg.getRequestedPermissions();
+            final IPermissionManager permissionManager = IPermissionManager.Stub
+                    .asInterface(ServiceManager.getService("permissionmgr"));
+
+            if (permissionManager == null) {
+                Slog.w(TAG, "Failed to get PermissionManager, skipping self-permission grant");
+                return;
+            }
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                if (params.getDevicePolicy(VirtualDeviceParams.POLICY_TYPE_CAMERA)
+                        == VirtualDeviceParams.DEVICE_POLICY_CUSTOM
+                        && requestedPermissions.contains(CAMERA)) {
+                    try {
+                        permissionManager.grantRuntimePermission(packageName,
+                                CAMERA, persistentDeviceId, userId);
+                    } catch (Exception e) {
+                        Slog.e(TAG, "Failed to grant CAMERA permission to "
+                                + packageName
+                                + " for virtual device " + deviceId, e);
+                    }
+                }
+                if (params.getDevicePolicy(VirtualDeviceParams.POLICY_TYPE_AUDIO)
+                        == VirtualDeviceParams.DEVICE_POLICY_CUSTOM
+                        && requestedPermissions.contains(RECORD_AUDIO)) {
+                    try {
+                        permissionManager.grantRuntimePermission(packageName,
+                                RECORD_AUDIO, persistentDeviceId, userId);
+                    } catch (Exception e) {
+                        Slog.e(TAG, "Failed to grant RECORD_AUDIO permission to "
+                                + packageName
+                                + " for virtual device " + deviceId, e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        private void grantRolesDeviceAwareAudioPermissions(
+                @Nullable String persistentDeviceId, UserHandle userHandle,
+                @NonNull VirtualDeviceParams params, int deviceId) {
+            if (persistentDeviceId == null) {
+                Slog.w(TAG, "Virtual device has no persistent device ID, "
+                        + "skipping device aware audio permissions grant for roles");
+                return;
+            }
+            if (params.getDevicePolicy(VirtualDeviceParams.POLICY_TYPE_AUDIO)
+                    != VirtualDeviceParams.DEVICE_POLICY_CUSTOM) {
+                return;
+            }
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                final RoleManager roleManager = getContext().getSystemService(RoleManager.class);
+                if (roleManager == null) {
+                    Slog.w(TAG, "Failed to get RoleManager, "
+                            + "skipping device aware audio permissions grant for roles");
+                    return;
+                }
+
+                final Set<String> audioRoleHolders = new ArraySet<>();
+                for (String role : SYSTEM_AUDIO_ROLES) {
+                    if (roleManager.isRoleAvailable(role)) {
+                        audioRoleHolders.addAll(roleManager.getRoleHoldersAsUser(role, userHandle));
+                    }
+                }
+
+                if (audioRoleHolders.isEmpty()) {
+                    return;
+                }
+
+                final IPermissionManager permissionManager = IPermissionManager.Stub
+                        .asInterface(ServiceManager.getService("permissionmgr"));
+                if (permissionManager == null) {
+                    Slog.w(TAG, "Failed to get PermissionManager, "
+                            + "skipping device aware audio permissions grant for roles");
+                    return;
+                }
+
+                final int userId = userHandle.getIdentifier();
+                final Context userContext = getContext().createContextAsUser(userHandle, 0);
+                final PackageManager pm = userContext.getPackageManager();
+                for (String roleHolder : audioRoleHolders) {
+                    if (pm.checkPermission(RECORD_AUDIO, roleHolder)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        Slog.i(TAG, "System package " + roleHolder
+                                + " has RECORD_AUDIO from role; granting on virtual device "
+                                + deviceId);
+                        try {
+                            permissionManager.grantRuntimePermission(roleHolder,
+                                    RECORD_AUDIO, persistentDeviceId, userId);
+                        } catch (Exception e) {
+                            Slog.e(TAG, "Failed to grant RECORD_AUDIO permission to "
+                                    + roleHolder + " for virtual device " + deviceId, e);
+                        }
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
         @Override // Binder call
         public List<VirtualDevice> getVirtualDevices() {
-            List<VirtualDevice> virtualDevices = new ArrayList<>();
-            ArrayList<VirtualDeviceImpl> virtualDevicesSnapshot = getVirtualDevicesSnapshot();
+            final List<VirtualDevice> virtualDevices = new ArrayList<>();
+            final ArrayList<VirtualDeviceImpl> virtualDevicesSnapshot = getVirtualDevicesSnapshot();
+            final int callingUid = Binder.getCallingUid();
             for (int i = 0; i < virtualDevicesSnapshot.size(); i++) {
                 VirtualDeviceImpl device = virtualDevicesSnapshot.get(i);
+                if (!isDeviceVisibleToUid(device, callingUid)) {
+                    continue;
+                }
                 virtualDevices.add(device.getPublicVirtualDeviceObject());
             }
             return virtualDevices;
@@ -720,13 +1087,16 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         @Override // Binder call
         @Nullable
         public VirtualDevice getVirtualDevice(int deviceId) {
-            VirtualDeviceImpl device = getVirtualDeviceForId(deviceId);
+            final VirtualDeviceImpl device = getVirtualDeviceForId(deviceId);
+            if (!isDeviceVisibleToUid(device, Binder.getCallingUid())) {
+                return null;
+            }
             return device == null ? null : device.getPublicVirtualDeviceObject();
         }
 
         @Override // Binder call
         public void registerVirtualDeviceListener(IVirtualDeviceListener listener) {
-            mVirtualDeviceListeners.register(listener);
+            mVirtualDeviceListeners.register(listener, Binder.getCallingUid());
         }
 
         @Override // Binder call
@@ -752,10 +1122,8 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         }
 
         @Override // Binder call
-        public boolean isComputerControlAvailable(@NonNull AttributionSource attributionSource,
-                int targetComputerControlVersion) {
-            return mComputerControlSessionProcessor.isComputerControlAvailable(attributionSource,
-                    targetComputerControlVersion);
+        public boolean isComputerControlAvailable(@NonNull AttributionSource attributionSource) {
+            return mComputerControlSessionProcessor.isComputerControlAvailable(attributionSource);
         }
 
         @Override // Binder call
@@ -768,26 +1136,27 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             if (virtualDevice == null) {
                 return DEVICE_POLICY_INVALID;
             }
+            // TODO(b/514684555): Filter out the hidden devices from this API. Currently the
+            // hidden devices use a custom audio policy.
             return virtualDevice.getDevicePolicy(policyType);
         }
 
         @Override // Binder call
-        @VirtualDeviceParams.DevicePolicy
-        public int getDevicePolicyForDisplayId(int displayId,
-            @VirtualDeviceParams.PolicyType int policyType) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForDisplayId(displayId);
-            // Do not return DEVICE_POLICY_INVALID here, because the display may exist but not
-            // owned by any virtual device, just like the default display.
-            if (virtualDevice == null) {
-                return DEVICE_POLICY_DEFAULT;
+        public int getDeviceIdForDisplayId(int displayId) {
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForDisplayId(displayId);
+            if (!isDeviceVisibleToUid(virtualDevice, Binder.getCallingUid())) {
+                return Context.DEVICE_ID_DEFAULT;
             }
-            return virtualDevice.getDevicePolicyForDisplayId(displayId, policyType);
+            return virtualDevice == null ? Context.DEVICE_ID_DEFAULT : virtualDevice.getDeviceId();
         }
 
         @Override // Binder call
-        public int getDeviceIdForDisplayId(int displayId) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForDisplayId(displayId);
-            return virtualDevice == null ? Context.DEVICE_ID_DEFAULT : virtualDevice.getDeviceId();
+        public int getContextDeviceIdForDisplayId(int displayId) {
+            if (Flags.computerControlDefaultDeviceId()
+                    && mComputerControlSessionProcessor.isComputerControlDisplay(displayId)) {
+                return Context.DEVICE_ID_DEFAULT;
+            }
+            return getDeviceIdForDisplayId(displayId);
         }
 
         @Override // Binder call
@@ -797,40 +1166,60 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             synchronized (mVirtualDeviceManagerLock) {
                 associationInfo = mActiveAssociations.get(persistentDeviceId);
             }
-            return associationInfo == null ? null : associationInfo.getDisplayName();
+            if (associationInfo == null) {
+                return null;
+            }
+            if (associationInfo.getUserId() == UserHandle.getUserId(Binder.getCallingUid())
+                    || callerHasCrossUserPermission()) {
+                return associationInfo.getDisplayName();
+            }
+            return null;
         }
 
         @Override // Binder call
         public @NonNull List<String> getAllPersistentDeviceIds() {
-            return new ArrayList<>(mLocalService.getAllPersistentDeviceIds());
+            if (callerHasCrossUserPermission()) {
+                synchronized (mVirtualDeviceManagerLock) {
+                    return new ArrayList<>(mActiveAssociations.keySet());
+                }
+            }
+            List<String> result = new ArrayList<>();
+            int userId = UserHandle.getUserId(Binder.getCallingUid());
+            synchronized (mVirtualDeviceManagerLock) {
+                for (int i = 0; i < mActiveAssociations.size(); ++i) {
+                    if (userId == mActiveAssociations.valueAt(i).getUserId()) {
+                        result.add(mActiveAssociations.keyAt(i));
+                    }
+                }
+            }
+            return result;
         }
 
-        // Binder call
-        @Override
+        @Override // Binder call
         public boolean isValidVirtualDeviceId(int deviceId) {
-            synchronized (mVirtualDeviceManagerLock) {
-                return mVirtualDevices.contains(deviceId);
-            }
+            return isDeviceVisibleToUid(getVirtualDeviceForId(deviceId), Binder.getCallingUid());
         }
 
         @Override // Binder call
         public int getAudioPlaybackSessionId(int deviceId) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            // TODO(b/514684555): Filter out the hidden devices from the audio API
             return virtualDevice != null
                     ? virtualDevice.getAudioPlaybackSessionId() : AUDIO_SESSION_ID_GENERATE;
         }
 
         @Override // Binder call
         public int getAudioRecordingSessionId(int deviceId) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            // TODO(b/514684555): Filter out the hidden devices from the audio API
             return virtualDevice != null
                     ? virtualDevice.getAudioRecordingSessionId() : AUDIO_SESSION_ID_GENERATE;
         }
 
         @Override // Binder call
         public void playSoundEffect(int deviceId, int effectType) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
-
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            // TODO(b/514684555): Filter out the hidden devices from the audio API
             if (virtualDevice != null) {
                 virtualDevice.playSoundEffect(effectType);
             }
@@ -839,52 +1228,60 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         @Override // Binder call
         @Nullable
         public IBinder getAudioFocusEnvironment(int deviceId) {
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
-            if (virtualDevice == null) {
-                return null;
-            }
-            return virtualDevice.getAudioFocusEnvironment();
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            // TODO(b/514684555): Filter out the hidden devices from the audio API
+            return virtualDevice != null ? virtualDevice.getAudioFocusEnvironment() : null;
         }
 
         @Override // Binder call
         public boolean isVirtualDeviceOwnedMirrorDisplay(int displayId) {
-            if (getDeviceIdForDisplayId(displayId) == Context.DEVICE_ID_DEFAULT) {
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForDisplayId(displayId);
+            if (!isDeviceVisibleToUid(virtualDevice, Binder.getCallingUid())) {
                 return false;
             }
-
             DisplayManagerInternal displayManager = LocalServices.getService(
                     DisplayManagerInternal.class);
             return displayManager.getDisplayIdToMirror(displayId) != Display.INVALID_DISPLAY;
         }
 
         @Override // Binder call
-        @EnforcePermission(android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
+        @EnforcePermission(Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
         public boolean isPackageApprovedToRunComputerControlAutomation(@NonNull String packageName,
                 int userId) {
             isPackageApprovedToRunComputerControlAutomation_enforcePermission();
             // TODO(b/483624078): Consider exposing this API without permission. Currently
             //  unblocking per-app consent UX by guarding with the signature permission
             Objects.requireNonNull(packageName);
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return false;
-            }
             return mComputerControlSessionProcessor.isPackageApprovedToRunAutomation(
                     packageName, userId);
         }
 
         @Override // Binder call
-        @EnforcePermission(android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
-        public boolean isPackageTargetableForComputerControlAutomation(@NonNull String packageName,
-                int userId) {
-            isPackageTargetableForComputerControlAutomation_enforcePermission();
-            // TODO(b/483624078): Consider exposing this API without permission. Currently
-            //  unblocking per-app consent UX by guarding with the signature permission
-            Objects.requireNonNull(packageName);
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return false;
-            }
-            return mComputerControlSessionProcessor.isPackageTargetableForAutomation(packageName,
-                    userId);
+        @PermissionManuallyEnforced
+        public boolean isPackageTargetableForComputerControlAutomation(
+                @NonNull String targetPackageName, int userId,
+                @NonNull AttributionSource attributionSource) {
+            Objects.requireNonNull(targetPackageName);
+            attributionSource.enforceCallingUid();
+            final String callingPackage = attributionSource.getPackageName();
+            Objects.requireNonNull(callingPackage);
+            PermissionUtils.validateCallingPackageName(getContext(), callingPackage);
+            return mComputerControlSessionProcessor.isPackageTargetableForAutomation(
+                    targetPackageName, userId, Binder.getCallingUid(), callingPackage);
+        }
+
+        @Override // Binder call
+        @EnforcePermission(Manifest.permission.POST_NOTIFICATIONS)
+        public void setComputerControlPeripheralNotification(@NonNull ParcelUuid token,
+                @NonNull ComputerControlNotificationParams params,
+                @NonNull AttributionSource attributionSource,
+                @NonNull IBinder clientToken) {
+            setComputerControlPeripheralNotification_enforcePermission();
+            attributionSource.enforceCallingUid();
+            PermissionUtils.validateCallingPackageName(getContext(),
+                    attributionSource.getPackageName());
+            mComputerControlSessionProcessor.setComputerControlPeripheralNotification(
+                    token.getUuid(), params, attributionSource, clientToken);
         }
 
         @Nullable
@@ -944,19 +1341,20 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             if (!DumpUtils.checkDumpAndUsageStatsPermission(getContext(), TAG, fout)) {
                 return;
             }
+            IndentingPrintWriter ipw = new IndentingPrintWriter(fout, "  ");
             ArrayList<VirtualDeviceImpl> virtualDevicesSnapshot = getVirtualDevicesSnapshot();
-            fout.println("Number of active virtual devices: " + virtualDevicesSnapshot.size());
-            fout.println("Created virtual devices: ");
+            ipw.println("Number of active virtual devices: " + virtualDevicesSnapshot.size());
+            ipw.println("Created virtual devices: ");
             for (int i = 0; i < virtualDevicesSnapshot.size(); i++) {
-                virtualDevicesSnapshot.get(i).dump(fd, fout, args);
+                virtualDevicesSnapshot.get(i).dump(fd, ipw, args);
             }
 
-            fout.println();
-            fout.println("ComputerControlSessionProcessor: ");
-            mComputerControlSessionProcessor.dump(fd, fout, args);
+            ipw.println();
+            ipw.println("ComputerControlSessionProcessor: ");
+            mComputerControlSessionProcessor.dump(fd, ipw, args);
 
-            fout.println();
-            mVirtualDeviceLog.dump(fout);
+            ipw.println();
+            mVirtualDeviceLog.dump(ipw);
         }
     }
 
@@ -964,66 +1362,46 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             IComputerControlConsentManager.Stub {
 
         @Override // Binder call
-        @EnforcePermission(android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
-        public void addAppToAutomatableAppListForAgent(int agentUid,
-                @NonNull String agentPackageName, @NonNull String packageName) {
-            addAppToAutomatableAppListForAgent_enforcePermission();
-            Objects.requireNonNull(packageName);
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return;
-            }
-            mComputerControlSessionProcessor.addAppToAutomatableAppListForAgent(agentUid,
-                    agentPackageName, packageName);
-        }
-
-        @Override // Binder call
-        @EnforcePermission(android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
-        public void removeAppFromAutomatableAppListForAgent(int agentUid,
-                @NonNull String agentPackageName,
-                @NonNull String packageName) {
-            removeAppFromAutomatableAppListForAgent_enforcePermission();
-            Objects.requireNonNull(packageName);
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return;
-            }
-            mComputerControlSessionProcessor.removeAppFromAutomatableAppListForAgent(agentUid,
-                    agentPackageName, packageName);
-        }
-
-        @Override // Binder call
-        @EnforcePermission(android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
-        public void clearAutomatableAppListForAgent(int agentUid,
-                @NonNull String agentPackageName) {
-            clearAutomatableAppListForAgent_enforcePermission();
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return;
-            }
-            mComputerControlSessionProcessor.clearAutomatableAppListForAgent(agentUid,
-                    agentPackageName);
+        @EnforcePermission(Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
+        public void setUserConsent(int agentUid, @NonNull String agentPackageName,
+                @NonNull String targetPackageName, int consentState) {
+            setUserConsent_enforcePermission();
+            Objects.requireNonNull(targetPackageName);
+            mComputerControlSessionProcessor.setUserConsent(agentUid, agentPackageName,
+                    targetPackageName, consentState);
         }
 
         @Override // Binder call
         @PermissionManuallyEnforced
-        public String[] getAutomatableAppListForAgent(int agentUid,
-                @NonNull String agentPackageName) {
-            if (!android.companion.virtualdevice.flags.Flags.computerControlPerAppConsent()) {
-                return new String[0];
-            }
-            // Allow agents to query its own automatable app list
+        public int getUserConsent(int agentUid, @NonNull String agentPackageName,
+                @NonNull String targetPackageName) {
+            // Allow agents to query its own consent state
             final int callingUid = Binder.getCallingUid();
             if (callingUid == agentUid) {
-                if (!PermissionUtils.validateCallingPackageName(getContext(), agentPackageName)) {
-                    throw new SecurityException(
-                            "Package name " + agentPackageName + " does not belong to calling uid "
-                                    + callingUid);
-                }
+                PermissionUtils.validateCallingPackageName(getContext(), agentPackageName);
             } else {
                 getContext().enforceCallingOrSelfPermission(
-                        android.Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT,
-                        "getAutomatableAppListForAgent");
+                        Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT,
+                        "getUserConsent");
             }
-            return mComputerControlSessionProcessor.getAutomatableAppListForAgent(agentUid,
+            return mComputerControlSessionProcessor.getUserConsent(agentUid, agentPackageName,
+                    targetPackageName);
+        }
+
+        @Override // Binder call
+        @EnforcePermission(Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
+        public void clearAllUserConsents(int agentUid,
+                @NonNull String agentPackageName) {
+            clearAllUserConsents_enforcePermission();
+            mComputerControlSessionProcessor.clearAllUserConsents(agentUid,
                     agentPackageName);
+        }
+
+        @Override // Binder call
+        @EnforcePermission(Manifest.permission.MANAGE_COMPUTER_CONTROL_CONSENT)
+        public Map getUserConsents(int agentUid, @NonNull String agentPackageName) {
+            getUserConsents_enforcePermission();
+            return mComputerControlSessionProcessor.getUserConsents(agentUid, agentPackageName);
         }
     }
 
@@ -1089,20 +1467,31 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
 
         @Override
         public boolean isDeviceIdAssociationValid(int uid, int deviceId) {
-            if (getDeviceIdsForUid(uid).contains(deviceId)) {
-                return true;
+            // deviceId associations are applicable only for virtual devices.
+            if (deviceId == Context.DEVICE_ID_DEFAULT || deviceId == Context.DEVICE_ID_INVALID) {
+                return false;
             }
-            VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForId(deviceId);
             if (virtualDevice == null) {
                 return false;
             }
+
+            // Return true if the uid has a foreground non-toast window on the virtual device.
+            if (mActivityTaskManagerInternal != null
+                    && mActivityTaskManagerInternal.isUidForegroundForDevice(uid, deviceId)) {
+                return true;
+            }
+
             // Allow the device owners to be associated with their devices without having to run
             // activities there.
             if (uid == virtualDevice.getOwnerUid()) {
                 return true;
             }
-            return mActivityManagerInternal.hasServiceBindingOrProviderUse(
-                    uid, virtualDevice.getOwnerUid());
+
+            return Flags.computerControlFromServiceBindings()
+                    && mActivityManagerInternal != null
+                    && mActivityManagerInternal.hasServiceBindingOrProviderUse(
+                            uid, virtualDevice.getOwnerUid());
         }
 
         @Override
@@ -1195,13 +1584,13 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
 
         @Override
         public int getDeviceIdForDisplayId(int displayId) {
-            return mImpl.getDeviceIdForDisplayId(displayId);
+            final VirtualDeviceImpl virtualDevice = getVirtualDeviceForDisplayId(displayId);
+            return virtualDevice == null ? Context.DEVICE_ID_DEFAULT : virtualDevice.getDeviceId();
         }
 
         @Override
-        @Nullable
-        public VirtualDevice getVirtualDevice(int deviceId) {
-            return mImpl.getVirtualDevice(deviceId);
+        public int getContextDeviceIdForDisplayId(int displayId) {
+            return mImpl.getContextDeviceIdForDisplayId(displayId);
         }
 
         @Override
@@ -1209,14 +1598,26 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
             return mComputerControlSessionProcessor.isComputerControlDisplay(displayId);
         }
 
+        @Override
+        public int getComputerControlSessionOwnerForDisplay(int displayId) {
+            return mComputerControlSessionProcessor
+                    .getComputerControlSessionOwnerForDisplay(displayId);
+        }
+
+        @Override
+        public boolean isActiveComputerControlDisplay(int displayId) {
+            return mComputerControlSessionProcessor.isActiveComputerControlDisplay(displayId);
+        }
+
         @Nullable
         @Override
         public Intent createAutomatedAppLaunchWarningIntent(
                 @NonNull String packageName, @UserIdInt int userId,
                 @Nullable String callingPackageName, int displayId) {
-            final String deviceOwnerForLaunchDisplayId = getDeviceOwnerForDisplayId(displayId);
+            final int computerControlSessionOwnerUid =
+                    getComputerControlSessionOwnerForDisplay(displayId);
             return mAutomatedPackagesRepository.createAutomatedAppLaunchWarningIntent(
-                    packageName, userId, callingPackageName, deviceOwnerForLaunchDisplayId,
+                    packageName, userId, callingPackageName, computerControlSessionOwnerUid,
                     mComputerControlSessionProcessor::closeSessionByUserIntent);
         }
 
@@ -1225,6 +1626,14 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                 @Nullable String notificationTag, @NonNull String packageName) {
             return mComputerControlSessionProcessor.isComputerControlNotification(
                     notificationId, notificationTag, packageName);
+        }
+
+        @Override
+        public boolean isNotificationChannelAssociatedWithAnyComputerControlSession(
+                @NonNull String packageName, @UserIdInt int userId, @NonNull String channelId) {
+            return mComputerControlSessionProcessor
+                    .isNotificationChannelAssociatedWithAnyComputerControlSession(
+                            packageName, userId, channelId);
         }
 
         @Override
@@ -1241,7 +1650,9 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
 
         @Override
         public boolean isValidVirtualDeviceId(int deviceId) {
-            return mImpl.isValidVirtualDeviceId(deviceId);
+            synchronized (mVirtualDeviceManagerLock) {
+                return mVirtualDevices.contains(deviceId);
+            }
         }
 
         @Override
@@ -1292,6 +1703,58 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
                 mPersistentDeviceIdRemovedListeners.remove(persistentDeviceIdRemovedListener);
             }
         }
+
+        @Override
+        @NonNull
+        public ComputerControlPackageManager getComputerControlPackageManager() {
+            return mComputerControlSessionProcessor.getComputerControlPackageManager();
+        }
+
+        @Override
+        public void onTopFocusedDisplayChanged(int displayId) {
+            mComputerControlSessionProcessor.onTopFocusedDisplayChanged(displayId);
+        }
+
+        @Override
+        public boolean isAppOpRestricted(int uid, int deviceId, int opCode) {
+            if (Flags.vdmAppOps()) {
+                synchronized (mVirtualDeviceManagerLock) {
+                    IntArray restrictedOps = mRestrictedAppOpsByUid.get(uid);
+                    return restrictedOps != null && restrictedOps.contains(opCode);
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public void setAppOpsRestricted(int deviceId, int[] opCodes, boolean restricted) {
+            VirtualDeviceImpl virtualDevice;
+            synchronized (mVirtualDeviceManagerLock) {
+                virtualDevice = mVirtualDevices.get(deviceId);
+            }
+            if (virtualDevice != null) {
+                virtualDevice.setAppOpsRestricted(opCodes, restricted);
+            } else {
+                Slog.w(TAG, "setAppOpsRestricted: Virtual device " + deviceId + " not found");
+            }
+        }
+    }
+
+    private final class ComputerControlPeripheralLocalService
+            extends ComputerControlPeripheralManagerInternal {
+        @Override
+        public boolean hasComputerControlPeripheralNotification(
+                @NonNull String packageName, int userId, int associationId) {
+            return mComputerControlSessionProcessor.hasComputerControlPeripheralNotification(
+                    packageName, userId, associationId);
+        }
+
+        @Override
+        public boolean hasComputerControlPeripheralNotificationChannel(
+                @NonNull String packageName, int userId, @NonNull String channelId) {
+            return mComputerControlSessionProcessor.hasComputerControlPeripheralNotificationChannel(
+                    packageName, userId, channelId);
+        }
     }
 
     private static final class PendingTrampolineMap {
@@ -1311,7 +1774,9 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
         PendingTrampoline put(
                 @NonNull String packageName, @NonNull PendingTrampoline pendingTrampoline) {
             PendingTrampoline existing = mMap.put(packageName, pendingTrampoline);
-            mHandler.removeCallbacksAndMessages(existing);
+            if (existing != null) {
+                mHandler.removeCallbacksAndMessages(existing);
+            }
             mHandler.postDelayed(
                     () -> {
                         final String creatorPackage =
@@ -1327,8 +1792,16 @@ public class VirtualDeviceManagerService extends SystemService implements Watchd
 
         PendingTrampoline remove(@NonNull String packageName) {
             PendingTrampoline pendingTrampoline = mMap.remove(packageName);
-            mHandler.removeCallbacksAndMessages(pendingTrampoline);
+            if (pendingTrampoline != null) {
+                mHandler.removeCallbacksAndMessages(pendingTrampoline);
+            }
             return pendingTrampoline;
+        }
+
+        void remove(@NonNull String packageName, @NonNull PendingTrampoline expected) {
+            if (mMap.remove(packageName, expected)) {
+                mHandler.removeCallbacksAndMessages(expected);
+            }
         }
     }
 }

@@ -34,7 +34,7 @@ import org.junit.Test;
 /**
  * Base class for {@link UserVisibilityMediator} test classe on devices that support starting
  * background users on visible displays (as defined by
- * {@link android.os.UserManagerInternal#isVisibleBackgroundUsersSupported}).
+ * {@link android.os.UserManager#isVisibleBackgroundFullUsersSupported}).
  */
 abstract class UserVisibilityMediatorVisibleBackgroundUserTestCase
         extends UserVisibilityMediatorTestCase {
@@ -410,10 +410,10 @@ abstract class UserVisibilityMediatorVisibleBackgroundUserTestCase
 
     @Test
     public final void testAssignUserToExtraDisplay_invalidDisplays() throws Exception {
-        expectWithMessage("assignUserToExtraDisplay(%s, %s)", USER_ID, INVALID_DISPLAY)
+        expect.withMessage("assignUserToExtraDisplay(%s, %s)", USER_ID, INVALID_DISPLAY)
                 .that(mMediator.assignUserToExtraDisplay(USER_ID, INVALID_DISPLAY)).isFalse();
         // DEFAULT_DISPLAY is always assigned to the current user
-        expectWithMessage("assignUserToExtraDisplay(%s, %s)", USER_ID, DEFAULT_DISPLAY)
+        expect.withMessage("assignUserToExtraDisplay(%s, %s)", USER_ID, DEFAULT_DISPLAY)
                 .that(mMediator.assignUserToExtraDisplay(USER_ID, DEFAULT_DISPLAY)).isFalse();
     }
 }

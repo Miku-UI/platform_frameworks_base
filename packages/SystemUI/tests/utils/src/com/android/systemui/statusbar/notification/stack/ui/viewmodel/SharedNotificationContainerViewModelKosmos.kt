@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.notification.stack.ui.viewmodel
 
 import android.content.applicationContext
+import com.android.systemui.bouncer.domain.interactor.alternateBouncerInteractor
 import com.android.systemui.bouncer.domain.interactor.bouncerInteractor
 import com.android.systemui.common.ui.domain.interactor.configurationInteractor
 import com.android.systemui.communal.domain.interactor.communalInteractor
@@ -62,6 +63,7 @@ import com.android.systemui.keyguard.ui.viewmodel.toLockscreenEndStateTransition
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.applicationCoroutineScope
+import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.media.controls.domain.pipeline.legacyMediaDataManagerImpl
 import com.android.systemui.notifications.ui.notificationPlaceholderStateStorage
@@ -74,6 +76,7 @@ import com.android.systemui.statusbar.notification.stack.domain.interactor.heads
 import com.android.systemui.statusbar.notification.stack.domain.interactor.notificationStackAppearanceInteractor
 import com.android.systemui.statusbar.notification.stack.domain.interactor.sharedNotificationContainerInteractor
 import com.android.systemui.unfold.domain.interactor.unfoldTransitionInteractor
+import com.android.systemui.util.compose.state.snapshotFlowBuilder
 import com.android.systemui.window.domain.interactor.windowRootViewBlurInteractor
 import com.android.systemui.window.ui.viewmodel.fakeBouncerTransitions
 
@@ -82,6 +85,7 @@ val Kosmos.sharedNotificationContainerViewModel by Fixture {
         interactor = sharedNotificationContainerInteractor,
         dumpManager = dumpManager,
         applicationScope = applicationCoroutineScope,
+        backgroundDispatcher = testDispatcher,
         context = applicationContext,
         configurationInteractor = configurationInteractor,
         communalInteractor = communalInteractor,
@@ -90,6 +94,7 @@ val Kosmos.sharedNotificationContainerViewModel by Fixture {
         shadeInteractor = shadeInteractor,
         sceneInteractor = sceneInteractor,
         bouncerInteractor = bouncerInteractor,
+        alternateBouncerInteractor = { alternateBouncerInteractor },
         shadeModeInteractor = shadeModeInteractor,
         notificationStackAppearanceInteractor = notificationStackAppearanceInteractor,
         alternateBouncerToGoneTransitionViewModel = alternateBouncerToGoneTransitionViewModel,
@@ -140,5 +145,6 @@ val Kosmos.sharedNotificationContainerViewModel by Fixture {
         alphaTableLogger = logcatTableLogBuffer(this, "NotificationAlphaTableLog"),
         windowRootViewBlurInteractor = windowRootViewBlurInteractor,
         blurConfig = blurConfig,
+        snapshotFlowBuilder = snapshotFlowBuilder,
     )
 }

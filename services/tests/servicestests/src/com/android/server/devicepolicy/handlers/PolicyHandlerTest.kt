@@ -28,15 +28,20 @@ import android.app.admin.DevicePolicyManager.RESOURCE_PER_USER
 import android.app.admin.IntegerPolicyValue
 import android.app.admin.PolicyIdentifier
 import android.app.admin.PolicyValueTransport
+import android.app.admin.flags.Flags
 import android.app.admin.metadata.EnumPolicyMetadata
 import android.app.admin.metadata.PolicyMetadata
 import android.app.admin.metadata.ResolutionMechanismMetadata
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
+import android.platform.test.flag.junit.SetFlagsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.server.devicepolicy.CallerIdentity
 import com.android.server.devicepolicy.IPermissionChecker
 import com.android.server.devicepolicy.PolicyDefinition
 import com.google.common.truth.Truth.assertThat
 import kotlin.test.assertFailsWith
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -52,6 +57,7 @@ import org.mockito.kotlin.verify
 // <Type>PolicyHandlerTest class.
 @RunWith(AndroidJUnit4::class)
 open class PolicyHandlerTest {
+    @get:Rule val setFlagsRule = SetFlagsRule()
 
     data class EnforceArguments(val permission: String, val caller: CallerIdentity)
 
@@ -127,6 +133,7 @@ open class PolicyHandlerTest {
         mock<PolicyHandler.Delegate> {
             on { getDpcType(any()) } doReturn NOT_A_DPC
             on { getPermissionChecker() } doReturn permissionChecker
+            on { isFeatureFlagEnabled(any()) } doReturn true
         }
 
     private val intCallCheckingHandler =
@@ -148,6 +155,116 @@ open class PolicyHandlerTest {
         definition: PolicyDefinition<Int> = EnumPolicy.definition,
         delegate: PolicyHandler.Delegate = this.mockDelegate,
     ) = PolicyHandler<Int>(key, metadata, definition, delegate)
+
+    @Test
+    fun setPolicyUnchecked_policyDisabledByFlag_throwsException() {
+        val metadata = EnumPolicy.metadata.copy(featureFlag = "disabledFlag")
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isFeatureFlagEnabled("disabledFlag") } doReturn false }
+
+        assertFailsWith<UnsupportedOperationException> {
+            handler.setPolicyUnchecked(anyCaller, anyScope, EnumPolicy.anyTransportValue)
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_THE_FEATURE_PACK)
+    fun setPolicyUnchecked_targetUserIsProfileAndAppliesOnFullUsersOnly_throwsException() {
+        val metadata = EnumPolicy.metadata.copy(applyOnFullUsersOnly = true)
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isProfileUser(anyCaller.userId) } doReturn true }
+
+        assertFailsWith<SecurityException> {
+            handler.setPolicyUnchecked(anyCaller, POLICY_SCOPE_USER, EnumPolicy.anyTransportValue)
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_THE_FEATURE_PACK)
+    fun setPolicyUnchecked_targetUserIsProfileAndAppliesOnFullUsersOnly_scopeParentUser_doesNotThrow() {
+        val metadata =
+            EnumPolicy.metadata.copy(allowedScopes = allScopes, applyOnFullUsersOnly = true)
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isProfileUser(anyCaller.userId) } doReturn true }
+
+        handler.setPolicyUnchecked(
+            anyCaller,
+            POLICY_SCOPE_PARENT_USER,
+            EnumPolicy.anyTransportValue,
+        )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_THE_FEATURE_PACK)
+    fun setPolicyUnchecked_targetUserIsProfileAndAppliesOnFullUsersOnly_scopeDevice_doesNotThrow() {
+        val metadata =
+            EnumPolicy.metadata.copy(allowedScopes = allScopes, applyOnFullUsersOnly = true)
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isProfileUser(anyCaller.userId) } doReturn true }
+
+        handler.setPolicyUnchecked(anyCaller, POLICY_SCOPE_DEVICE, EnumPolicy.anyTransportValue)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_POLICY_STREAMLINING_THE_FEATURE_PACK)
+    fun setPolicyUnchecked_targetUserIsProfileAndAppliesOnFullUsersOnly_flagDisabled_doesNotThrow() {
+        val metadata = EnumPolicy.metadata.copy(applyOnFullUsersOnly = true)
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isProfileUser(anyCaller.userId) } doReturn true }
+
+        handler.setPolicyUnchecked(anyCaller, POLICY_SCOPE_USER, EnumPolicy.anyTransportValue)
+    }
+
+    @Test
+    fun setPolicyUnchecked_flagIsNull_shouldNotCheckFlag() {
+        val metadata = EnumPolicy.metadata.copy(featureFlag = null)
+        val handler = createHandler(metadata = metadata)
+
+        handler.setPolicyUnchecked(anyCaller, anyScope, EnumPolicy.anyTransportValue)
+
+        verify(mockDelegate, never()).isFeatureFlagEnabled(any())
+    }
+
+    @Test
+    fun getPolicyUnchecked_policyDisabledByFlag_throwsException() {
+        val metadata = EnumPolicy.metadata.copy(featureFlag = "disabledFlag")
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isFeatureFlagEnabled("disabledFlag") } doReturn false }
+
+        assertFailsWith<UnsupportedOperationException> {
+            handler.getPolicyUnchecked(anyCaller, anyScope)
+        }
+    }
+
+    @Test
+    fun getResolvedPerUserPolicyUnchecked_policyDisabledByFlag_throwsException() {
+        val metadata =
+            EnumPolicy.metadata.copy(
+                featureFlag = "disabledFlag",
+                affectedResource = RESOURCE_PER_USER,
+            )
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isFeatureFlagEnabled("disabledFlag") } doReturn false }
+
+        assertFailsWith<UnsupportedOperationException> {
+            handler.getResolvedPerUserPolicyUnchecked(anyUid)
+        }
+    }
+
+    @Test
+    fun getResolvedDeviceWidePolicyUnchecked_policyDisabledByFlag_throwsException() {
+        val metadata =
+            EnumPolicy.metadata.copy(
+                featureFlag = "disabledFlag",
+                affectedResource = RESOURCE_DEVICE_WIDE,
+            )
+        val handler = createHandler(metadata = metadata)
+        mockDelegate.stub { on { isFeatureFlagEnabled("disabledFlag") } doReturn false }
+
+        assertFailsWith<UnsupportedOperationException> {
+            handler.getResolvedDeviceWidePolicyUnchecked()
+        }
+    }
 
     @Test
     fun setPolicyUnchecked_shouldCallMethodsInOrder() {
@@ -379,8 +496,11 @@ open class PolicyHandlerTest {
                 /* requiredPermission= */ null,
                 /* requiredCrossUserPermission= */ "testCrossUserPermission",
                 /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
                 /* resolutionMechanism= */ ResolutionMechanismMetadata.MostRestrictive<Int>(),
                 /* allowedValues= */ setOf(EnumPolicy.VALUE_1),
+                /* defaultValue= */ 0,
             )
 
         val handler = createHandler(metadata = metadata)
@@ -405,8 +525,11 @@ open class PolicyHandlerTest {
                 /* requiredPermission= */ "thePermission",
                 /* requiredCrossUserPermission= */ null,
                 /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
                 /* resolutionMechanism= */ ResolutionMechanismMetadata.MostRestrictive<Int>(),
                 /* allowedValues= */ setOf(EnumPolicy.VALUE_1),
+                /* defaultValue= */ 0,
             )
 
         val handler = createHandler(metadata = metadata)
@@ -712,6 +835,33 @@ open class PolicyHandlerTest {
     }
 
     @Test
+    fun checkReadResolvedPerUserPermissions_withQueryAcrossUsersPermission_shouldNotCheckCrossUserPermission() {
+        val metadata =
+            EnumPolicy.metadata.copy(
+                allowedScopes = setOf(POLICY_SCOPE_DEVICE),
+                requiredPermission = "thePermissionThatShallNotBeChecked",
+                requiredCrossUserPermission = "theCrossUserPermissionThatShallBeChecked",
+                allowedDpcTypes = setOf(DEVICE_OWNER),
+                affectedResource = RESOURCE_PER_USER,
+            )
+        val handler = createHandler(metadata = metadata)
+        val theCaller = anyCaller
+        val theUserId = anyCaller.userId + 1
+
+        mockDelegate.stub { on { getDpcType(any()) } doReturn NOT_A_DPC }
+        permissionChecker.hasPermissionsAllowed.add(
+            EnforceArguments("android.permission.QUERY_ADMIN_POLICY", theCaller)
+        )
+        permissionChecker.hasPermissionsAllowed.add(
+            EnforceArguments("android.permission.INTERACT_ACROSS_USERS", theCaller)
+        )
+
+        handler.checkReadResolvedPerUserPermissions(theCaller, theUserId)
+
+        assertThat(permissionChecker.enforceCalls).isEmpty()
+    }
+
+    @Test
     fun checkReadResolvedDeviceWidePermissions_withQueryPermission_shouldStillCheckCrossUserPermission() {
         val metadata =
             EnumPolicy.metadata.copy(
@@ -734,6 +884,31 @@ open class PolicyHandlerTest {
             theCaller,
             "theCrossUserPermissionThatShallBeChecked",
         )
+    }
+
+    @Test
+    fun checkReadResolvedDeviceWidePermissions_withQueryAcrossUsersPermission_shouldNotCheckCrossUserPermission() {
+        val metadata =
+            EnumPolicy.metadata.copy(
+                allowedScopes = setOf(POLICY_SCOPE_DEVICE),
+                requiredPermission = "thePermissionThatShallNotBeChecked",
+                requiredCrossUserPermission = "theCrossUserPermissionThatShallBeChecked",
+                allowedDpcTypes = setOf(DEVICE_OWNER),
+            )
+        val handler = createHandler(metadata = metadata)
+        val theCaller = anyCaller
+
+        mockDelegate.stub { on { getDpcType(any()) } doReturn NOT_A_DPC }
+        permissionChecker.hasPermissionsAllowed.add(
+            EnforceArguments("android.permission.QUERY_ADMIN_POLICY", theCaller)
+        )
+        permissionChecker.hasPermissionsAllowed.add(
+            EnforceArguments("android.permission.INTERACT_ACROSS_USERS", theCaller)
+        )
+
+        handler.checkReadResolvedDeviceWidePermissions(theCaller)
+
+        assertThat(permissionChecker.enforceCalls).isEmpty()
     }
 
     @Test
@@ -813,8 +988,11 @@ open class PolicyHandlerTest {
                 /* requiredPermission= */ null,
                 /* requiredCrossUserPermission= */ "testCrossUserPermission",
                 /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
                 /* resolutionMechanism= */ ResolutionMechanismMetadata.MostRestrictive<Int>(),
                 /* allowedValues= */ setOf(EnumPolicy.VALUE_1),
+                /* defaultValue= */ 0,
             )
 
         val handler = createHandler(metadata = metadata)
@@ -841,8 +1019,11 @@ open class PolicyHandlerTest {
                 /* requiredPermission= */ null,
                 /* requiredCrossUserPermission= */ "testCrossUserPermission",
                 /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
                 /* resolutionMechanism= */ ResolutionMechanismMetadata.MostRestrictive<Int>(),
                 /* allowedValues= */ setOf(EnumPolicy.VALUE_1),
+                /* defaultValue= */ 0,
             )
 
         val handler = createHandler(metadata = metadata)

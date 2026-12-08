@@ -35,7 +35,7 @@ import com.android.internal.logging.UiEventLogger;
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.systemui.SysuiTestCase;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor;
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.fragments.FragmentHostManager;
@@ -196,8 +196,8 @@ public class QuickSettingsControllerImplBaseTest extends SysuiTestCase {
                         mTestScope.getBackgroundScope(),
                         mKeyguardRepository,
                         mKosmos.getKeyguardTransitionInteractor(),
-                        mShadeRepository,
-                        mKosmos.getShadeConfigRepository()
+                        mKosmos.getShadeModeInteractor(),
+                        mShadeRepository
                 ),
                 mKosmos.getSceneInteractor(),
                 mKosmos.getShadeStatusBarComponentsInteractor());

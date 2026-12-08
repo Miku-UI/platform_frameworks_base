@@ -49,6 +49,8 @@
     <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"אישור לתמיד"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"רק הפעם"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"ביטול"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"מכשיר לא ידוע של <xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"מכשיר לא ידוע [<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>:‫<xliff:g id="VENDOR_ID">%1$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"הצגה"</string>
     <string name="always_use_device" msgid="210535878779644679">"תמיד לפתוח את האפליקציה <xliff:g id="APPLICATION">%1$s</xliff:g> כשההתקן <xliff:g id="USB_DEVICE">%2$s</xliff:g> מחובר"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"האפליקציה <xliff:g id="APPLICATION">%1$s</xliff:g> תמיד תיפתח כשההתקן <xliff:g id="USB_ACCESSORY">%2$s</xliff:g> יחובר"</string>
@@ -67,12 +69,46 @@
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"מוצר לא ידוע (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:‏<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"אישור"</string>
     <string name="usb_authorization_deny" msgid="8156333001876101456">"דחייה"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"התקן לא מוגדר"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"התקן מקטגוריית אודיו"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"התקן מקטגוריית תקשורת"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"התקן מקטגוריית קלט"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"מקלדת"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"עכבר"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"התקן פיזי"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"התקן מקטגוריית תמונות"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"התקן מקטגוריית מדפסת"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"התקן מקטגוריית אחסון בנפח גדול"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"התקן מקטגוריית רכזת"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"‏התקן מקטגוריית CDC-Data"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"התקן מקטגוריית כרטיס חכם"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"התקן מקטגוריה של אבטחת תוכן"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"התקן מקטגוריית וידאו"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"מצלמת אינטרנט"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"התקן רפואי לשימוש אישי"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"התקן מקטגוריות אודיו או וידאו"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"‏התקן מקטגוריית Billboard"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"‏התקן מקטגוריית USB Type-C Bridge"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"‏התקן מקטגוריית I3C"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"התקן לאבחון מצב החומרה"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"התקן מקטגוריית שלט אלחוטי"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"התקן מקטגוריה אחרת"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"התקן מקטגוריה ספציפית לאפליקציה"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"התקן מקטגוריה ספציפית לספק"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"‏התקן USB משולב"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"‏התקן USB"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"‏אם לוחצים על \"אישור\", צריך להיכנס לחשבון תוך 60 שניות כדי להגדיר את התקן ה-USB הזה כמהימן באופן מלא. אחרת, צריך יהיה לנתק ולחבר אותו מחדש."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"‏אם לוחצים על \"אישור\", צריך להיכנס לחשבון תוך 60 שניות כדי להגדיר את התקני ה-USB האלה כמהימנים באופן מלא. אחרת, צריך יהיה לנתק ולחבר אותם מחדש."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"‏לתת לאפליקציה <xliff:g id="APP_NAME">%1$s</xliff:g> הרשאת גישה למכשיר ממשק אנושי (HID)?"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"‏לאפליקציה <xliff:g id="APP_NAME">%1$s</xliff:g> נדרשת גישה ישירה למכשיר הבא. חשוב לוודא שהאפליקציה מהימנה. לתשומת ליבך, רק אפליקציה אחת יכולה לגשת ל-HID בכל פעם."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"דחייה"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"רק הפעם"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"אישור קבוע"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"רוצה לשנות את שפת המערכת ל<xliff:g id="LANGUAGE">%1$s</xliff:g>?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"התקבלה בקשה ממכשיר אחר לשינוי שפת המערכת"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"שינוי שפה"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"השארת השפה הנוכחית"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"‏שיתוף Wi‑Fi"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"הוספת רשת"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"לאשר ניפוי באגים אלחוטי ברשת הזו?"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"‏שם הרשת (SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nכתובת Wi‑Fi‏ (BSSID)\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
     <string name="wifi_debugging_always" msgid="2968383799517975155">"לאשר תמיד ברשת הזו"</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"לא ניתן לשמור את צילום המסך"</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"האפליקציה או הארגון שלך אינם מתירים ליצור צילומי מסך"</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"‏יצירת צילומי המסך נחסמה על ידי מנהל ה-IT"</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"העתקה"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"כפתור להעתקת צילום המסך ללוח"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"העתקת צילום המסך ללוח"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"צילום המסך הועתק"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"עריכה"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"כפתור לעריכת צילום המסך"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"שיתוף"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"כפתור לשיתוף צילום המסך"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"עריכת צילום מסך"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"תצוגה מקדימה של צילום מסך"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"שיתוף של צילום מסך"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"צילום תוכן נוסף"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"סגירת צילום מסך"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"סגירת ההודעה של פרופיל העבודה"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"צפייה"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"‏כפתור לצפייה בצילום המסך ב-Files"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"‏צפייה בצילום המסך ב-Files"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"תצוגה מקדימה של צילום מסך"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"<xliff:g id="PERCENT">%1$d</xliff:g> אחוז מהשוליים העליונים"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"<xliff:g id="PERCENT">%1$d</xliff:g> אחוז מהשוליים התחתונים"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"הקלטה של אפליקציה אחת"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"הקלטת המסך שמוצג עכשיו"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"‏הקלטה של %s"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"האפליקציה <xliff:g id="APPNAME">%1$s</xliff:g> מבקשת להקליט את המסך. כשמקליטים את כל המסך, כל מה שמופיע במסך מוקלט. מומלץ להיזהר עם סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"האפליקציה <xliff:g id="APPNAME">%1$s</xliff:g> מבקשת הרשאה להקליט את המסך. כשמקליטים אפליקציה, כל מה שרואים או מפעילים בה מוקלט. מומלץ להיזהר עם סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"האפליקציה <xliff:g id="APPNAME_0">%1$s</xliff:g> מבקשת להקליט את המסך. כשמקליטים את כל המסך, כל מה שמופיע במסך מוקלט. מומלץ להיזהר עם סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים. קובץ הקלטת המסך שלך יאוחסן וינוהל על ידי <xliff:g id="APPNAME_1">%2$s</xliff:g>."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"האפליקציה <xliff:g id="APPNAME_0">%1$s</xliff:g> מבקשת להקליט את המסך. כשמקליטים אפליקציה, כל מה שמופיע או מופעל בה מוקלט. מומלץ להיזהר עם סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים. קובץ הקלטת המסך שלך יאוחסן וינוהל על ידי <xliff:g id="APPNAME_1">%2$s</xliff:g>."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"כשמקליטים את כל המסך, כל מה שמופיע במסך מוקלט. מומלץ להיזהר עם דברים כמו סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"כשמקליטים אפליקציה, כל מה שרואים או מפעילים בה מוקלט. מומלץ להיזהר ולא לחשוף פרטים אישיים כמו סיסמאות, פרטי תשלום, הודעות, תמונות, אודיו וסרטונים."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"הקלטת המסך"</string>
@@ -167,6 +206,7 @@
     <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"הקלטה מהמיקרופון"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"אי אפשר לשנות את הגדרות האודיו בזמן ההקלטה"</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"הצגת מצלמת הסלפי"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"הצגת הרקע מהמצלמה"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"הצגת נגיעות"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"בחירת אפליקציה להקלטה"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"לפריט הבא"</string>
@@ -177,9 +217,8 @@
     <string name="screen_record_video_saved" msgid="1345283626390232282">"הסרטון נשמר"</string>
     <string name="screen_record_video_deleted" msgid="30786214839944540">"קובץ הווידאו נמחק"</string>
     <string name="screen_record_undo" msgid="7942716736019800870">"ביטול"</string>
-    <string name="screen_record_take_another" msgid="5877933424208100617">"חדש"</string>
+    <string name="screen_record_take_another" msgid="5877933424208100617">"חדשה"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"עריכה"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"מחיקה"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"למחוק את ההקלטה הזו?"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"אם ההקלטה תימחק קובץ הווידאו יימחק סופית מהמכשיר"</string>
     <string name="screen_record_play" msgid="4732544724679889445">"הפעלה"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"ביטול ההשתקה"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"‫<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> מתוך <xliff:g id="DURATION">%2$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"אפשר לגרור את הסלפי במסך, להגדיל/להקטין אותו בשתי אצבעות וללחוץ עליו לעוד אפשרויות"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"כדי לשנות את הגודל והמיקום צריך לגרור ולפתוח או לסגור את האצבעות"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"כדי לשנות את המיקום או את הגודל של תמונת הסלפי אפשר לגרור אותה ולפתוח או לסגור את האצבעות."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"צריך ללחוץ כדי לשנות את הצורה"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"כדי לשנות את צורת הרקע צריך ללחוץ על תמונת הסלפי."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"‏צילום המסך חסום על ידי האדמין ממחלקת IT"</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"צילום מסך של כל המסך"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"הקלטה של כל המסך"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"צריך לבחור מסך לשיתוף"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"שיתוף האודיו"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"שיתוף החלון של האפליקציה"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"שיתוף החלון של האפליקציה עם <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"שיתוף הכרטיסייה"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"שיתוף הכרטיסייה עם <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"שיתוף כל המסך"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"שיתוף כל המסך עם <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"כשמשתפים אפליקציה, כל מה שרואים או מפעילים בה יהיה גלוי ל-<xliff:g id="APP_NAME">%1$s</xliff:g>. לכן מומלץ להיזהר כשמשתפים מידע רגיש."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"כשמשתפים כרטיסייה, כל מה שמופיע בה יהיה גלוי ל-<xliff:g id="APP_NAME">%1$s</xliff:g>. לכן מומלץ להיזהר כשמשתפים מידע רגיש."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"כשמשתפים את כל המסך, כל מה שמופיע בו יהיה גלוי ל-<xliff:g id="APP_NAME">%1$s</xliff:g>. לכן מומלץ להיזהר כשמשתפים מידע רגיש."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"הופסק השיתוף של האפליקציה: <xliff:g id="APP_NAME">%1$s</xliff:g>. תוכן המסך לא משותף עם אף אחד."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"הופסק השיתוף של הכרטיסייה: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. תוכן המסך לא משותף עם אף אחד."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"הופסק השיתוף של המסך: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. תוכן המסך לא משותף עם אף אחד."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"‏כפתור סגירה. כדי לסגור את תיבת הדו-שיח שלפני השיתוף, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"‏כפתור לשיתוף הכרטיסייה. לא נבחר. כדי לשתף את הכרטיסייה, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"שיתוף כרטיסייה. אפשר לנווט בין הכרטיסיות הזמינות."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"‏כפתור לשיתוף האפליקציה. לא נבחר. כדי לשתף את האפליקציה, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"שיתוף אפליקציה. אפשר לנווט בין האפליקציות הזמינות."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"‏כפתור של מסך מלא. לא נבחר. כדי לשתף את המסך המלא, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"שיתוף מסך מלא. אפשר לנווט בין המסכים הזמינים."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"כפתור שיתוף. מושבת. צריך לבחור אפליקציה, כרטיסייה או מסך לשיתוף."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"‏השיתוף מופעל. הפריט <xliff:g id="ITEM">%1$s</xliff:g> נבחר. כדי להתחיל לשתף, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"‏הפריט <xliff:g id="ITEM_NAME">%1$s</xliff:g> לא נבחר. כדי לבחור אותו, צריך להקיש על Enter."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"הפריט <xliff:g id="ITEM_NAME">%1$s</xliff:g> נבחר. כדי להתחיל לשתף, צריך לעבור לכפתור השיתוף."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"האודיו בכרטיסייה מופעל"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"האודיו בכרטיסייה מושבת"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"צילום מסך של החלון"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"חלון ההקלטה"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"צילום מסך של האזור שנבחר"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"פתיחה של הקלטת המסך במנהל הקבצים"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"מחיקה של הקלטת המסך"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"פתיחה של הקלטת המסך באפליקציית הצפייה"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"מחיקת צילום המסך"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"למחוק את צילום המסך הזה?"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"מחיקת צילום המסך תגרום למחיקת קובץ התמונה מהמכשיר באופן סופי."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"צילום המסך נמחק"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"הצגת קליקים וקיצורי מקשים"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"אודיו מהמכשיר"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"מיקרופון"</string>
@@ -266,22 +303,26 @@
     <string name="cast_screen_to_other_device_chip_accessibility_label" msgid="4687917476203009885">"‏הפעלת Cast של המסך מתבצעת"</string>
     <string name="cast_to_other_device_stop_dialog_title" msgid="7836517190930357326">"‏להפסיק את פעולת ה-Cast?"</string>
     <string name="cast_to_other_device_stop_dialog_message_entire_screen_with_device" msgid="1474703115926205251">"‏מתבצעת כרגע פעולת Cast של כל המסך שלך למכשיר <xliff:g id="DEVICE_NAME">%1$s</xliff:g>"</string>
-    <string name="cast_to_other_device_stop_dialog_message_entire_screen" msgid="8419219169553867625">"‏מתבצעת כרגע פעולת Cast של כל המסך שלך למכשיר בקרבת מקום"</string>
+    <string name="cast_to_other_device_stop_dialog_message_entire_screen" msgid="8419219169553867625">"‏מתבצעת כרגע פעולת Cast של כל המסך שלך למכשיר קרוב"</string>
     <string name="cast_to_other_device_stop_dialog_message_specific_app_with_device" msgid="2715934698604085519">"‏כרגע מופעל Cast של <xliff:g id="APP_BEING_SHARED_NAME">%1$s</xliff:g> למכשיר <xliff:g id="DEVICE_NAME">%2$s</xliff:g>"</string>
-    <string name="cast_to_other_device_stop_dialog_message_specific_app" msgid="8616103075630934513">"‏מתבצעת כרגע פעולת Cast של <xliff:g id="APP_BEING_SHARED_NAME">%1$s</xliff:g> למכשיר בקרבת מקום"</string>
+    <string name="cast_to_other_device_stop_dialog_message_specific_app" msgid="8616103075630934513">"‏מתבצעת כרגע פעולת Cast של <xliff:g id="APP_BEING_SHARED_NAME">%1$s</xliff:g> למכשיר קרוב"</string>
     <string name="cast_to_other_device_stop_dialog_message_generic_with_device" msgid="9213582497852420203">"‏מתבצעת כרגע פעולת Cast למכשיר <xliff:g id="DEVICE_NAME">%1$s</xliff:g>"</string>
-    <string name="cast_to_other_device_stop_dialog_message_generic" msgid="4100272100480415076">"‏מתבצעת כרגע פעולת Cast למכשיר בקרבת מקום"</string>
+    <string name="cast_to_other_device_stop_dialog_message_generic" msgid="4100272100480415076">"‏מתבצעת כרגע פעולת Cast למכשיר קרוב"</string>
     <string name="cast_to_other_device_stop_dialog_button" msgid="6420183747435521834">"‏הפסקת ה-Cast"</string>
     <string name="close_dialog_button" msgid="4749497706540104133">"סגירה"</string>
     <string name="issuerecord_title" msgid="286627115110121849">"תיעוד של בעיה"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"מתבצע עיבוד של בעיית ההקלטה"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"התראה מתמשכת לסשן איסוף הבעיה"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"תיעוד בעיה"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"הבעיה בתהליך הקלטה"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"שיתוף"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"עצירה"</string>
     <string name="issuerecord_save_title" msgid="4161043023696751591">"הקלטת הבעיה נשמרה"</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"אפשר ללחוץ כדי להציג"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"שגיאה בשמירה של בעיית ההקלטה"</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"שגיאה בהפעלה של בעיית ההקלטה"</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"מתבצע תיעוד של עקבות המערכת"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"מתבצע תיעוד של הבעיה"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"צפייה במסך מלא"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"כדי לצאת, מחליקים למטה מהחלק העליון של המסך"</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"הבנתי"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"סורק פנים"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"שליחה"</string>
     <string name="cancel" msgid="1089011503403416730">"ביטול"</string>
+    <string name="delete" msgid="935459247708791140">"מחיקה"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"לוגו של האפליקציה"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"אישור"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"כדי לשלם, צריך לאשר"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"כדי להיכנס לחשבון, צריך לאשר"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"המשך תהליך האימות"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"ניסיון נוסף"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"יש ללחוץ כדי לבטל את האימות"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"יש לנסות שוב"</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"סיסמה שגויה"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"יותר מדי ניסיונות שגויים.\nיש לנסות שוב בעוד <xliff:g id="NUMBER">%d</xliff:g> שניות."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"חירום"</string>
+    <string name="forget_password" msgid="1637384486265447431">"שכחת את הסיסמה?"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"יש לנסות שוב. ניסיון <xliff:g id="ATTEMPTS_0">%1$d</xliff:g> מתוך <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g>."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"הנתונים שלך יימחקו"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"הזנת קו ביטול נעילה שגוי בניסיון הבא תגרום למחיקת הנתונים במכשיר."</string>
@@ -353,11 +399,11 @@
     <string name="biometric_re_enroll_notification_content" msgid="8685925877186288180">"הפעולה הזו נדרשת כדי לשפר את האבטחה והביצועים"</string>
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"הגדרה חוזרת של \'ביטול הנעילה בטביעת אצבע\'"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"פתיחה בטביעת אצבע"</string>
-    <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"הגדרת \"פתיחה בטביעת אצבע\""</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"כדי להגדיר שוב את התכונה \'ביטול הנעילה בטביעת אצבע\', עליך למחוק את התבניות והמודלים הנוכחיים של טביעת האצבע.\n\nאחרי המחיקה יהיה צורך להגדיר שוב את \'ביטול הנעילה בטביעת אצבע\' כדי להשתמש בטביעת האצבע לביטול הנעילה של הטלפון ולאמת את זהותך."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"כדי להגדיר שוב את התכונה \'ביטול הנעילה בטביעת אצבע\', עליך למחוק את התבניות והמודל הנוכחיים של טביעת האצבע.\n\nאחרי המחיקה יהיה צורך להגדיר שוב את \'ביטול הנעילה בטביעת אצבע\' כדי להשתמש בטביעת האצבע לביטול הנעילה של הטלפון ולאמת את זהותך."</string>
+    <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"הגדרת פתיחה בטביעת אצבע"</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"לא ניתן להגדיר ביטול נעילה בטביעת אצבע. יש לעבור להגדרות כדי לנסות שוב."</string>
     <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"צריך לגעת בחיישן טביעות האצבע"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"כדי לשלם, צריך לגעת בחיישן טביעות האצבע"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"כדי להיכנס לחשבון, צריך לגעת בחיישן טביעות האצבע"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"להמשך יש ללחוץ על סמל ביטול הנעילה"</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"הפנים לא זוהו. צריך להשתמש בטביעת אצבע במקום."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"המצלמה נמצאת בשימוש"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"המיקרופון נמצא בשימוש"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"המצלמה והמיקרופון נמצאים בשימוש"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"המצלמה נמצאת בשימוש. שיתוף המסך מופעל."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"המיקרופון נמצא בשימוש. שיתוף המסך מופעל."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"המצלמה והמיקרופון נמצאים בשימוש. שיתוף המסך מופעל."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"חבילת הגלישה מושהה"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"השימוש בנתונים מושהה"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"הגעת למגבלת הנתונים שהגדרת. כבר לא נעשה שימוש בחבילת הגלישה.\n\nהמשך הפעולה עשוי לגרום לחיובים על שימוש בנתונים."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"התראות"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Assistant"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"מקלדת"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"בחירת שיטת קלט"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"מקלדת"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"הגדרות"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"הגדרות שפה"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"צריך לבחור"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"סגירה"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"מכשירי שמיעה"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"ההפעלה מתבצעת…"</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"סיבוב אוטומטי"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"מסכים חיצוניים"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"בחירת מסך להרחבת תצוגת המסך"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"סיום"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"הגדרות"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"הצעות"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"מסכים"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"מופעלת תצוגה מורחבת"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"מתבצעת התחברות"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"החיבור נכשל"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"סיבוב אוטומטי של המסך"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"מיקום"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"גישה למצלמה"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"מצלמה"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"גישה למיקרופון"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"יש גישה"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"חסומה"</string>
@@ -486,16 +548,18 @@
     <string name="quick_settings_casting" msgid="1435880708719268055">"‏מופעל Cast"</string>
     <string name="quick_settings_cast_device_default_name" msgid="6988469571141331700">"מכשיר ללא שם"</string>
     <string name="quick_settings_cast_detail_empty_text" msgid="2846282280014617785">"אין מכשירים זמינים"</string>
-    <string name="quick_settings_cast_detail_title" msgid="8212426967651562547">"‏הפעלת Cast של התוכן במסך למכשיר"</string>
+    <string name="quick_settings_cast_detail_title" msgid="8212426967651562547">"‏הפעלת Cast מהמסך למכשיר"</string>
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"מתבצע חיפוש מכשירים…"</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"‏אין חיבור ל-Wi-Fi או לאתרנט"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"ניתוק"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"אודיו"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"המיקרופון הנוכחי הוא"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"פלט"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"קלט"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"עוצמת המיקרופון תותאם באופן אוטומטי"</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"אפקטים"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"בהירות"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"תיבת דו-שיח לבהירות"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"היפוך צבעים"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"תיקון צבע"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"גודל הגופן"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"ההפעלה מתבצעת…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"חוסך הנתונים פועל"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{מכשיר אחד (#)}one{# מכשירים}two{# מכשירים}other{# מכשירים}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"נעילת המכשיר בוטלה. צריך ללחוץ שוב כדי להפעיל את נקודת האינטרנט."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"פנס"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"המצלמה בשימוש"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"עוצמת הפנס"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"קדימה"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"עצירה"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"דיווח על באג"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"תיעוד של קלט מגע, עכבר ומקלדת"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"באיזו בעיה נתקלת בחוויית השימוש שלך במכשיר?"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"בחירה בסוג הבעיה"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"הקלטת המסך"</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"כלים"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"כתוביות מיידיות"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"הגדרות"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"פתק"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"פתקים"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"מקלדת"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"לבטל את חסימת המיקרופון של המכשיר?"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"לבטל את חסימת המצלמה של המכשיר?"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"לבטל את חסימת המצלמה והמיקרופון של המכשיר?"</string>
@@ -649,7 +716,7 @@
     <string name="camera_hint" msgid="4519495795000658637">"צריך להחליק מהסמל כדי להפעיל את המצלמה"</string>
     <string name="interruption_level_none_with_warning" msgid="8394434073508145437">"שקט מוחלט. ההגדרה הזו תשתיק גם קוראי מסך."</string>
     <string name="interruption_level_none" msgid="219484038314193379">"שקט מוחלט"</string>
-    <string name="interruption_level_priority" msgid="661294280016622209">"עדיפות בלבד"</string>
+    <string name="interruption_level_priority" msgid="661294280016622209">"עדיפות גבוהה בלבד"</string>
     <string name="interruption_level_alarms" msgid="2457850481335846959">"התראות בלבד"</string>
     <string name="interruption_level_none_twoline" msgid="8579382742855486372">"שקט\nמוחלט"</string>
     <string name="interruption_level_priority_twoline" msgid="8523482736582498083">"הודעות בעדיפות\nבלבד"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"צריך לבחור ווידג\'ט"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"הסרת הווידג\'ט"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"צריך למקם את הווידג\'ט שנבחר"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"העברת הווידג\'ט למיקום הקודם"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"העברת הווידג\'ט למיקום הבא"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"ווידג\'טים במסך הנעילה"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"כל אחד יכול לראות את הווידג\'טים במסך הנעילה שלך, גם אם המכשיר נעול."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"ביטול הבחירה בווידג\'ט"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"אפשר לגשת לווידג\'טים ולשומרי המסך בזמן הטעינה."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"שנתחיל?"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"בחירת שומרי המסך שיוצגו בזמן הטעינה"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"‏בחירת Dream"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"בחירת שומר מסך"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"צריך לבחור שומר מסך"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"עריכת <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"כניסה אל <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"שומרי מסך נוספים"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"‏פתיחת התפריט לבחירת Dream"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"שומרי מסך נוספים"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"פתיחת התפריט לבחירת שומר מסך"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"החלפת משתמש"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"תפריט במשיכה למטה"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"כל האפליקציות והנתונים בסשן הזה יימחקו."</string>
@@ -765,7 +833,7 @@
     <string name="media_projection_task_switcher_notification_channel" msgid="7613206306777814253">"החלפת אפליקציה"</string>
     <string name="screen_capturing_disabled_by_policy_dialog_title" msgid="2113331792064527203">"‏האפשרות נחסמה על ידי אדמין ממחלקת IT"</string>
     <string name="screen_capturing_disabled_by_policy_dialog_description" msgid="6015975736747696431">"צילום המסך מושבת בגלל מדיניות המכשיר"</string>
-    <string name="clear_all_notifications_text" msgid="348312370303046130">"מחיקת כל ההתראות"</string>
+    <string name="clear_all_notifications_text" msgid="348312370303046130">"ניקוי כל ההתראות"</string>
     <string name="manage_notifications_text" msgid="6885645344647733116">"ניהול"</string>
     <string name="manage_notifications_history_text" msgid="57055985396576230">"היסטוריה"</string>
     <string name="notification_dismiss_button_text" msgid="2443352751894142153">"סגירה"</string>
@@ -779,11 +847,11 @@
     <string name="accessibility_notification_section_header_gentle_clear_all" msgid="6490207897764933919">"ניקוי כל ההתראות השקטות"</string>
     <string name="accessibility_notification_section_header_open_settings" msgid="6235202417954844004">"פתיחה של הגדרת ההתראות"</string>
     <string name="modes_suppressing_shade_text" msgid="6037581130837903239">"{count,plural,offset:1 =0{אין התראות}=1{ההתראות הושהו על ידי {mode}}=2{ההתראות הושהו על ידי {mode} ועל ידי מצב אחד נוסף}one{ההתראות הושהו על ידי {mode} ועל ידי # מצבים נוספים}other{ההתראות הושהו על ידי {mode} ועל ידי # מצבים נוספים}}"</string>
-    <string name="caught_up_shade_text" msgid="8166221989384139659">"קראת את הכול"</string>
+    <string name="caught_up_shade_text" msgid="8166221989384139659">"קראת את הכל"</string>
     <string name="media_projection_action_text" msgid="3634906766918186440">"כן, אפשר להתחיל"</string>
     <string name="empty_shade_text" msgid="8935967157319717412">"אין התראות"</string>
     <string name="no_unseen_notif_text" msgid="395512586119868682">"אין התראות חדשות"</string>
-    <string name="adaptive_notification_edu_hun_title" msgid="2594042455998795122">"הפוגת ההתראות מופעלת"</string>
+    <string name="adaptive_notification_edu_hun_title" msgid="2594042455998795122">"הנמכת ההתראות מופעלת"</string>
     <string name="adaptive_notification_edu_hun_text" msgid="7743367744129536610">"עוצמת הקול וההתראות במכשיר מופחתות אוטומטית למשך עד 2 דקות כשמתקבלות יותר מדי התראות בבת אחת."</string>
     <string name="go_to_adaptive_notification_settings" msgid="2423690125178298479">"השבתה"</string>
     <string name="unlock_to_see_notif_text" msgid="7439033907167561227">"יש לבטל את הנעילה כדי לראות התראות ישנות"</string>
@@ -835,7 +903,7 @@
     <string name="legacy_vpn_name" msgid="4174223520162559145">"VPN"</string>
     <string name="keyguard_indication_trust_unlocked" msgid="7395154975733744547">"הנעילה נמנעת על ידי סביבה מהימנה"</string>
     <string name="kg_prompt_after_adaptive_auth_lock" msgid="6065186971000690782">"המסך ננעל. עברת את מספר ניסיונות האימות המותר"</string>
-    <string name="keyguard_indication_after_adaptive_auth_lock" msgid="5240600662061340872">"המסך ננעל\nהאימות לא הצליח"</string>
+    <string name="keyguard_indication_after_adaptive_auth_lock" msgid="5240600662061340872">"המסך ננעל\nכי האימות לא הצליח"</string>
     <string name="keyguard_indication_after_watch_disconnected" msgid="8133476870585660478">"המכשיר ננעל על ידי השעון"</string>
     <string name="keyguard_indication_after_secure_lock_device" msgid="4358906300665255820">"נעול באמצעות אימות דו-שלבי"</string>
     <string name="zen_mode_and_condition" msgid="5043165189511223718">"<xliff:g id="ZEN_MODE">%1$s</xliff:g>‏. <xliff:g id="EXIT_CONDITION">%2$s</xliff:g>"</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"השבתה"</string>
     <string name="sound_settings" msgid="8874581353127418308">"צליל ורטט"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"הגדרות"</string>
+    <string name="volume_settings" msgid="827026192222493520">"הגדרות עוצמת הקול"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"כתוביות מיידיות"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"עוצמת הקול הוחלשה לרמה בטוחה יותר"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"עוצמת הקול של האוזניות הייתה גבוהה במשך יותר זמן מהמומלץ"</string>
@@ -915,7 +984,7 @@
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"השתקה"</string>
     <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"רטט"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"הפעלה של <xliff:g id="LABEL">%s</xliff:g> במכשיר"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"איפה האודיו יושמע"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"המדיה תופעל במסגרת"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"איפה השיחה מתבצעת"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"System UI Tuner"</string>
     <string name="status_bar" msgid="4357390266055077437">"שורת סטטוס"</string>
@@ -926,7 +995,6 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"שעון מעורר"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"מצב <xliff:g id="MODENAME">%1$s</xliff:g> פועל"</string>
     <string name="wallet_title" msgid="5369767670735827105">"Wallet"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"מגדירים אמצעי תשלום ונהנים מביצוע מהיר ומאובטח יותר של רכישות באמצעות הטלפון"</string>
     <string name="wallet_app_button_label" msgid="7123784239111190992">"הצגת הכול"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"יש ללחוץ לפתיחה"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"מתבצע עדכון"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"רק שיחות חירום או תקשורת לוויינית למצב חירום"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"רשתות לוויין"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"‫<xliff:g id="CARRIER_NAME">%1$s</xliff:g>, <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"רשת סלולרית"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"אין קליטה"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"פס אחד"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"שני פסים"</string>
@@ -972,7 +1041,7 @@
     <string name="enable_bluetooth_confirmation_ok" msgid="2866408183324184876">"הפעלה"</string>
     <string name="rotation_lock_camera_rotation_on" msgid="789434807790534274">"פועל – מבוסס על זיהוי פנים"</string>
     <string name="notification_guts_bundle_title" msgid="5252530007273079591">"השתקה וקיבוץ"</string>
-    <string name="notification_guts_single_bundle_notif_title" msgid="5397951402211886396">"שימוש בכלי לארגון התראות"</string>
+    <string name="notification_guts_single_bundle_notif_title" msgid="5397951402211886396">"שימוש בארגון התראות חכם"</string>
     <string name="notification_guts_bundle_summary" msgid="3971530802237393600">"ליישום <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="notification_guts_promotions_summary" msgid="1565750619813325885">"מבצעים, תכונות חדשות ועוד"</string>
     <string name="notification_guts_news_summary" msgid="638697931043407835">"כתבות מובילות, מאמרי דעה ועוד"</string>
@@ -981,25 +1050,27 @@
     <string name="notification_onboarding_summaries_turn_on" msgid="3831339570984683297">"הפעלה בהגדרות"</string>
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"עכשיו אפשר לקרוא תקציר במקום להתעמק בשיחות ארוכות"</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"מעכשיו המכשיר והאפליקציות שלך יכולים לסכם שיחות ארוכות יותר ולספק לך תקצירים מהירים."</string>
-    <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"הכלי לארגון התראות מקבץ ומשתיק התראות פחות חשובות. אפשר להוסיף עוד קטגוריות בהגדרות."</string>
+    <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"הפיצ\'ר \"ארגון התראות חכם\" מקבץ ומשתיק התראות פחות חשובות. אפשר להוסיף עוד קטגוריות בהגדרות."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"ההתראות בעדיפות גבוהה מודגשות."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{התראה אחת}one{‫# התראות}two{‫# התראות}other{‫# התראות}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"<xliff:g id="NAME">%1$s</xliff:g>‏, <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"סיום"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"אישור"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"השבתה"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"מכשיר המקור"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"פתיחת ההגדרות של ה<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"בוצע סנכרון על ידי <xliff:g id="BRIDGING_APP">%1$s</xliff:g>"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"טלפון"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"הגדרות"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"שקט"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"ברירת מחדל"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"באופן אוטומטי"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"ההתראה הזו היא מה<xliff:g id="DEVICE_TYPE">%1$s</xliff:g> שלך"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"ההתראה הזו מסונכרנת"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"ללא צליל או רטט"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"ללא צליל או רטט אבל עדיין תופיע בחלק של התראות השיחה"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"ייתכן שיופעל צלצול או רטט בהתאם להגדרות במכשיר"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"ייתכן שיופעל צלצול או רטט בהתאם להגדרות במכשיר. שיחות מהאפליקציה <xliff:g id="APP_NAME">%1$s</xliff:g> מופיעות בבועות כברירת מחדל."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"אפשר לתת למערכת לקבוע אם ההתראה הזאת צריכה להיות מלווה בצליל או ברטט"</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"‏&lt;b&gt;הסטטוס:&lt;/b&gt; הועלה בדרגה ל\'ברירת מחדל‘"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"אפשר לשנות את העדיפות וההגדרות של ההתראות המסונכרנות ב-<xliff:g id="DEVICE_NAME">%1$s</xliff:g>"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"אפשר לנהל את ההתראות מה<xliff:g id="DEVICE_TYPE">%1$s</xliff:g> בהגדרות"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"‏&lt;b&gt;הסטטוס:&lt;/b&gt; הורד בדרגה ל\'שקט‘"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"‏&lt;b&gt;הסטטוס:&lt;/b&gt; דורג גבוה יותר"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"‏&lt;b&gt;הסטטוס:&lt;/b&gt; דורג נמוך יותר"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"נדחה לטיפול בעוד <xliff:g id="TIME_AMOUNT">%1$s</xliff:g>"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{שעה}=2{שעתיים}one{# שעות}other{# שעות}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{דקה}one{# דקות}two{# דקות}other{# דקות}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"כדי לפתוח את תפריט ההורדה בדרגה"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"הסתרה"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"פתיחה של תפריט ההורדה בדרגה"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"הדגשת התראות דחופות מהאפליקציה <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"חיסכון בסוללה"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"כפתור <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"דף הבית"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"הקודם"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"הגברת הבהירות"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"הפחתת הבהירות"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"רווח"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Enter"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"דף הבית"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"סיום"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"הוספה"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"הוספה מהירה"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"‏מקש Num Lock"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"מקלדת נומרית <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"הסרת הקובץ המצורף"</string>
@@ -1097,18 +1173,21 @@
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"צפייה באפליקציות האחרונות"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"דפדוף קדימה באפליקציות האחרונות"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"דפדוף אחורה באפליקציות האחרונות"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"מעבר בין חלונות המערכת"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"העברת המיקוד בין חלונות המערכת בסדר הפוך"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"פתיחה של רשימת האפליקציות"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"פתיחת ההגדרות"</string>
     <string name="group_system_access_google_assistant" msgid="3769929488906534254">"פתיחת העוזר האישי"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"חיפוש לפי הקשר"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"סמן לפי הקשר"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"סמן הקסם"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"נעילת המסך"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"כתיבת הערה"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"פתיחת העזרה"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"ריבוי משימות"</string>
     <string name="system_multitasking_rhs" msgid="8779289852395243004">"שימוש במסך מפוצל כשהאפליקציה בצד ימין"</string>
     <string name="system_multitasking_lhs" msgid="7348595296208696452">"שימוש במסך מפוצל כשהאפליקציה בצד שמאל"</string>
     <string name="system_multitasking_full_screen" msgid="4221409316059910349">"שימוש במסך מלא"</string>
-    <string name="system_multitasking_desktop_view" msgid="8871367687089347180">"עיבוד החלק הנצפה בלבד במחשב"</string>
+    <string name="system_multitasking_desktop_view" msgid="8871367687089347180">"שימוש בממשק מחשב"</string>
     <string name="system_multitasking_splitscreen_focus_rhs" msgid="3838578650313318508">"מעבר לאפליקציה משמאל או למטה בזמן שימוש במסך מפוצל"</string>
     <string name="system_multitasking_splitscreen_focus_lhs" msgid="3164261844398662518">"מעבר לאפליקציה מימין או למעלה בזמן שימוש במסך מפוצל"</string>
     <string name="system_multitasking_replace" msgid="7410071959803642125">"כשהמסך מפוצל: החלפה בין אפליקציה אחת לאחרת"</string>
@@ -1118,10 +1197,15 @@
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"הגדלת החלון"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"מזעור החלון"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"סגירת החלון הנוכחי"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"הצגה זמנית או הסתרה של שולחן העבודה"</string>
     <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"מעבר בין שולחנות עבודה"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"העברת החלון הפעיל בין שולחנות עבודה"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"קלט"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"הבהרת המקלדת"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"עמעום המקלדת"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"מעבר לשפה הבאה"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"מעבר לשפה הקודמת"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"‏הפעלה או השבתה של Caps Lock"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"גישה לאמוג\'י"</string>
     <string name="input_access_voice_typing" msgid="7291201476395326141">"גישה להכתבה בקול"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"אפליקציות"</string>
@@ -1180,14 +1264,17 @@
     <string name="right_keycode" msgid="2480715509844798438">"קוד מפתח ימני"</string>
     <string name="left_icon" msgid="5036278531966897006">"סמל שמאלי"</string>
     <string name="right_icon" msgid="1103955040645237425">"סמל ימני"</string>
-    <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"כדי לשנות את הסדר והגודל של כפתור, צריך ללחוץ עליו"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"צריך ללחוץ כדי להסיר אריחים"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"שינוי הגודל וסידור מחדש של הפריסה"</string>
+    <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"כדי להעביר, להגדיל או להקטין כפתור, צריך ללחוץ עליו"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"אפשר לגרור כפתורים כדי לשנות את הפריסה שלהם"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"עריכה"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"פריסה"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"נגן מדיה"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"רשת כפתורים"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"פס הזזה לכוונון הבהירות"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"יש להקיש כדי למקם את המשבצת"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"כדי למקם את הרכיב, צריך ללחוץ"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"עריכת הכפתורים"</string>
-    <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"שינוי הגודל של כפתורים ב\"הגדרות מהירות\""</string>
+    <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"שינוי הגודל של כפתורי ההגדרות המהירות"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"הגדרות"</string>
     <string name="qs_edit_menu_content_description" msgid="4420651071119623791">"אפשרויות"</string>
     <string name="tuner_time" msgid="2450785840990529997">"שעה"</string>
@@ -1203,14 +1290,18 @@
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"הצגת סמלי התראות בעדיפות נמוכה"</string>
     <string name="other" msgid="429768510980739978">"אחר"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"שינוי גודל הלחצן"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"הגדלת גודל הכפתור <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"הקטנת גודל הכפתור <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"הסרת הכפתור"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"בחירת מיקום לכפתור"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"להפעיל או להשבית את מצב המיקום"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"לבחור או לבטל את הבחירה"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"להפעיל את מצב המיקום"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"להשבית את מצב המיקום"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"לבחור"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"לבטל את הבחירה"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"הוספת <xliff:g id="NAME">%1$s</xliff:g> במיקום האחרון"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"מיקום <xliff:g id="POSITION">%1$d</xliff:g>"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"כרטיס המידע כבר נוסף"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"קטן"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"גדול"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"הלחצן נוסף"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"הלחצן הוסר"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"עורך הגדרות מהירות."</string>
@@ -1234,6 +1325,14 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"לא להפעיל"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"הפעלת מקשי הקיצור"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" ‏+ <xliff:g id="ID_2">^2</xliff:g>‏ + <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור כדי להשתמש בהיפוך צבעים. היפוך הצבעים הופך מסכים בהירים לכהים. הוא גם הופך מסכים כהים לבהירים."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"להפעיל את מקשי הקיצור של \"סינון הקשות חוזרות\"?"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור לשימוש בתכונה \"סינון הקשות חוזרות\". התכונה הזו מאפשרת למכשיר להתעלם מהקשות חוזרות מהירות על אותו מקש."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"להפעיל את מקש הקיצור לשליטה בעכבר מהמקלדת?"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> ‏+ <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור לשליטה בעכבר מהמקלדת. כך אפשר להשתמש במקלדת כדי לשלוט בסמן."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"להפעיל את מקש הקיצור של מקשים \"דביקים\"?"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> ‏+ <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור לשימוש במקשים \"דביקים\". כך אפשר ללחוץ על מקש אחד בכל פעם להפעלת רצף של מקשי קיצור, במקום ללחוץ על כל המקשים ברצף בו זמנית."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"להפעיל את מקש הקיצור של האטת המקשים?"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" ‏+ <xliff:g id="ID_2">^2</xliff:g> ‏+ <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור להאטת המקשים. כך אפשר לשנות את משך הזמן שצריך ללחוץ על מקש לפני שהלחיצה נקלטת."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"מקשי הקיצור לתכונה \"<xliff:g id="ID_1">%1$s</xliff:g>\" הופעלו"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645">"‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"סמל"</annotation>" + <xliff:g id="ID_2">^2</xliff:g>‏ + <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור לתכונת הנגישות \"<xliff:g id="ID_4">^4</xliff:g>\". כך אפשר להגדיל את התצוגה במהירות כדי לראות טוב יותר את התוכן. כשההגדלה מופעלת, צריך ללחוץ על <xliff:g id="ID_5">^1</xliff:g> "<annotation id="action_key_icon">"סמל"</annotation>" + <xliff:g id="ID_6">^2</xliff:g> ועל \"+\" או על \"-\" כדי לשנות את מרחק התצוגה."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"השבתת מקש הקיצור"</string>
@@ -1242,9 +1341,9 @@
     <string name="accessibility_key_gesture_screen_reader_dialog_warning_heading" msgid="5958960812509429136">"‏הפעלת מקשי הקיצור תיתן ל-TalkBack שליטה מלאה במכשיר."</string>
     <string name="accessibility_key_gesture_screen_reader_dialog_warning_message" msgid="2026368922103788492">"אפשרות השליטה המלאה מתאימה לאפליקציות לצורכי נגישות, אבל רוב האפליקציות לא תומכות בה."</string>
     <string name="accessibility_key_gesture_screen_reader_dialog_warning_view_control_screen_heading" msgid="5346128898440400425">"צפייה ושליטה במסך"</string>
-    <string name="accessibility_key_gesture_screen_reader_dialog_warning_view_control_screen_message" msgid="5810348116536082139">"התכונה תוכל לקרוא את כל התוכן במסך ולהציג תוכן מעל אפליקציות אחרות."</string>
+    <string name="accessibility_key_gesture_screen_reader_dialog_warning_view_control_screen_message" msgid="5810348116536082139">"השירות יוכל לקרוא את כל התוכן במסך ולהציג תוכן מעל אפליקציות אחרות."</string>
     <string name="accessibility_key_gesture_screen_reader_dialog_warning_perform_actions_heading" msgid="6032379987970298008">"צפייה וביצוע פעולות"</string>
-    <string name="accessibility_key_gesture_screen_reader_dialog_warning_perform_actions_message" msgid="4565304881759944542">"התכונה יכולה לעקוב אחרי הפעילות שלך באפליקציות או עם חיישני חומרה, ולבצע בשבילך פעולות."</string>
+    <string name="accessibility_key_gesture_screen_reader_dialog_warning_perform_actions_message" msgid="4565304881759944542">"השירות יוכל לעקוב אחרי האינטראקציות שלך עם אפליקציות או חיישני חומרה ולבצע בשבילך פעולות."</string>
     <string name="accessibility_key_gesture_select_to_speak_dialog_content" msgid="2241403419620826861">"‏‫<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g>‏ + <xliff:g id="ID_3">^3</xliff:g> הם מקשי הקיצור לשימוש בתכונה <xliff:g id="ID_4">^4</xliff:g>. כך אפשר להתאים אישית את הגופן והריווח ולשמוע הקראה של הטקסט ישירות במכשיר."</string>
     <string name="accessibility_key_gesture_voice_access_dialog_content" msgid="8539054865187379687">"לחיצה על <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"סמל"</annotation>" + <xliff:g id="ID_2">^2</xliff:g>‏ + <xliff:g id="ID_3">^3</xliff:g> מפעילה את תכונת הנגישות <xliff:g id="ID_4">^4</xliff:g>. הפעולה הזו מאפשרת לך לשלוט במכשיר באמצעות הקול."</string>
     <string name="accessibility_shortcutchooser_toprow_tutorial_dialog_title" msgid="4659318395231105188">"מקש הנגישות"</string>
@@ -1258,15 +1357,15 @@
     <string name="accessibility_nav_bar_more_options_title" msgid="2549386798738178479">"בחירת תכונה"</string>
     <string name="accessibility_nav_bar_more_options_subtitle" msgid="4336832036115080533">"התכונה הזו תיפתח בלחיצה הבאה על כפתור הנגישות"</string>
     <string name="accessibility_quick_access_dialog_title" msgid="8792322423145117379">"נגישות"</string>
-    <string name="tuner_lock_screen" msgid="2267383813241144544">"מסך נעילה"</string>
+    <string name="tuner_lock_screen" msgid="2267383813241144544">"מסך הנעילה"</string>
     <string name="shutdown_progress" msgid="5464239146561542178">"בתהליך כיבוי…"</string>
     <string name="thermal_shutdown_dialog_help_text" msgid="6413474593462902901">"לצפייה בשלבי הטיפול"</string>
     <string name="high_temp_dialog_help_text" msgid="7380171287943345858">"לצפייה בשלבי הטיפול"</string>
     <string name="high_temp_alarm_title" msgid="8654754369605452169">"ניתוק המכשיר"</string>
     <string name="high_temp_alarm_notify_message" msgid="3917622943609118956">"‏המכשיר שלך מתחמם בקרבת יציאת הטעינה. אם המכשיר מחובר למטען או לאביזר בחיבור USB, צריך לנתק אותו בזהירות כיוון שגם הכבל עלול להיות חם."</string>
     <string name="high_temp_alarm_help_care_steps" msgid="5017002218341329566">"לצפייה בשלבי הטיפול"</string>
-    <string name="lockscreen_shortcut_left" msgid="1238765178956067599">"קיצור דרך שמאלי"</string>
-    <string name="lockscreen_shortcut_right" msgid="4138414674531853719">"קיצור דרך ימני"</string>
+    <string name="lockscreen_shortcut_left" msgid="1238765178956067599">"קיצור הדרך השמאלי"</string>
+    <string name="lockscreen_shortcut_right" msgid="4138414674531853719">"קיצור הדרך הימני"</string>
     <string name="lockscreen_unlock_left" msgid="1417801334370269374">"קיצור דרך שמאלי גם מבטל נעילה"</string>
     <string name="lockscreen_unlock_right" msgid="4658008735541075346">"קיצור דרך ימני גם מבטל נעילה"</string>
     <string name="lockscreen_none" msgid="4710862479308909198">"ללא"</string>
@@ -1307,7 +1406,7 @@
     <string name="running_foreground_services_msg" msgid="3009459259222695385">"אפשר ללחוץ לקבלת פרטים על צריכה של נתונים וסוללה"</string>
     <string name="mobile_data_disable_title" msgid="5366476131671617790">"לכבות את השימוש בחבילת הגלישה?"</string>
     <string name="mobile_data_enable_title" msgid="8259903353761259200">"להפעיל את חבילת הגלישה?"</string>
-    <string name="mobile_data_enable_message" msgid="2013861580086078913">"השימוש בחבילת הגלישה יכול לגרום לחיובים בהתאם לחבילת השירות הסלולרי."</string>
+    <string name="mobile_data_enable_message" msgid="2013861580086078913">"שימוש בחבילת הגלישה יכול להוביל לחיובים מספק השירות הסלולרי שלך."</string>
     <string name="mobile_data_enable_turn_on" msgid="5577732543207882533">"הפעלה"</string>
     <string name="mobile_data_disable_message" msgid="8604966027899770415">"‏לא תהיה לך גישה לנתונים או לאינטרנט דרך <xliff:g id="CARRIER">%s</xliff:g>. אפשר יהיה לגשת לאינטרנט רק דרך Wi-Fi."</string>
     <string name="mobile_data_disable_message_default_carrier" msgid="6496033312431658238">"הספק שלך"</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"הוצע על-ידי <xliff:g id="APP">%s</xliff:g>"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"המכשיר נעול"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"להציג מכשירים ולאפשר שליטה בהם במסך הנעילה?"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"ניתן להוסיף למסך הנעילה אמצעי בקרה למכשירים החיצוניים.\n\nיכול להיות שהאפליקציה של המכשיר תאפשר לך לשלוט בחלק מהמכשירים בלי לבטל את הנעילה של הטלפון או הטאבלט.\n\nאפשר לבצע שינויים בכל שלב בהגדרות."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"לאפשר שליטה במכשירים במסך הנעילה?"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"אפשר לשלוט בחלק מהמכשירים בלי לבטל את הנעילה של הטלפון או הטאבלט. המכשירים שניתן לשלוט בהם באופן הזה נקבעים באפליקציה לניהול מכשיר המשני."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"לא תודה"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"כן"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"קוד האימות מכיל אותיות או סמלים"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"יש לאשר את השינוי עבור <xliff:g id="DEVICE">%s</xliff:g>"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"יש להחליק כדי להציג עוד פריטים"</string>
     <string name="retry_face" msgid="416380073082560186">"איך מנסים שוב לזהות את הפנים לצורך אימות"</string>
-    <string name="controls_seeding_in_progress" msgid="3033855341410264148">"ההמלצות בטעינה"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"ניסיון חוזר לפתיחה בזיהוי פנים"</string>
+    <string name="controls_seeding_in_progress" msgid="3033855341410264148">"ההמלצות נטענות"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"מדיה"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"להסתיר את בקר המדיה הזה לאפליקציה <xliff:g id="APP_NAME">%1$s</xliff:g>?"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"לא ניתן להסתיר את סשן המדיה הנוכחי."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"הסתרה"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"הגדרות"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"הגדרות המדיה"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"השיר <xliff:g id="SONG_NAME">%1$s</xliff:g> מופעל באפליקציית <xliff:g id="APP_LABEL">%2$s</xliff:g>"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"<xliff:g id="SONG_NAME">%1$s</xliff:g> של <xliff:g id="ARTIST_NAME">%2$s</xliff:g> מופעל מ-<xliff:g id="APP_LABEL">%3$s</xliff:g>"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> מתוך <xliff:g id="TOTAL_TIME">%2$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"אפליקציית <xliff:g id="APP_NAME">%1$s</xliff:g> פועלת"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"מתבצעת התחברות"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"פתיחה של הגדרות ההתראות"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"ביטול"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"צריך להתקרב כדי להפעיל מדיה במכשיר <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"כדי להפעיל במכשיר הזה, יש להתקרב אל <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"פועלת ב-<xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"משהו השתבש. יש לנסות שוב."</string>
@@ -1483,10 +1581,12 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"קבוצה"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"מחובר"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"לא ניתן להחליף. צריך ללחוץ כדי לנסות שוב."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"חיבור מכשיר"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"חיבור המכשיר"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"אפליקציה לא ידועה"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"‏עצירת ההעברה (casting)"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"מכשירים זמינים לפלט אודיו."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"מכשירים זמינים לקלט של אודיו."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"מכשירים זמינים לפלט וקלט של אודיו."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"עוצמת הקול"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"‎<xliff:g id="PERCENTAGE">%1$d</xliff:g>%%‎‎"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"כדי לראות מכשירים נוספים, יכול להיות שצריך לתת הרשאות ל-<xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>"</string>
@@ -1506,7 +1606,7 @@
     <string name="select_conversation_text" msgid="3376048251434956013">"יש ללחוץ על שיחה כדי להוסיף אותה למסך הבית"</string>
     <string name="no_conversations_text" msgid="5354115541282395015">"השיחות האחרונות שלך יופיעו כאן"</string>
     <string name="priority_conversations" msgid="3967482288896653039">"שיחות בעדיפות גבוהה"</string>
-    <string name="recent_conversations" msgid="8531874684782574622">"שיחות אחרונות"</string>
+    <string name="recent_conversations" msgid="8531874684782574622">"שיחות מהזמן האחרון"</string>
     <string name="days_timestamp" msgid="5821854736213214331">"לפני <xliff:g id="DURATION">%1$s</xliff:g> ימים"</string>
     <string name="one_week_timestamp" msgid="4925600765473875590">"לפני שבוע"</string>
     <string name="two_weeks_timestamp" msgid="9111801081871962155">"לפני שבועיים"</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"יש ללחוץ כדי להציג מידע נוסף"</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"לא הוגדר"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"הזנת קוד נעילת המסך"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"צריך לגעת בחיישן טביעות האצבע. זה הכפתור הקצר יותר בצד של הטלפון"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"צריך להקליד את הקוד הסודי"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"צריך להקליד סיסמה"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"צריך לצייר את קו פתיחת הנעילה"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"חיישן טביעות אצבע"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"אימות"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"הזנת מכשיר"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"בתהליך"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"הרחבת ההתראה"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"כיווץ ההתראה"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"סיכום ההתראה:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"הצ\'יפ הקודם"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"הצ\'יפ הבא"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"חבילת גלישה"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"מחובר"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"מחובר באופן זמני"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"כדי לעבור בין רשתות, צריך לנתק את האתרנט"</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"‏כדי לשפר את חוויית השימוש במכשיר, אפליקציות ושירותים יוכלו לחפש רשתות Wi-Fi בכל שלב, גם כאשר ה-Wi-Fi כבוי. אפשר לשנות את זה בהגדרות של חיפוש נקודות Wi-Fi. "<annotation id="link">"שינוי"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"השבתה של מצב טיסה"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"‏מחיקת רשת ה-Wi-Fi"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"אפליקציית <xliff:g id="APPNAME">%1$s</xliff:g> מבקשת להוסיף להגדרות המהירות את הלחצן הבא"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"האפליקציה <xliff:g id="APPNAME">%1$s</xliff:g> מבקשת להוסיף כפתור להגדרות המהירות. כדי להמשיך, צריך לבחור גודל של כפתור."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"להוסיף כפתור"</string>
@@ -1590,7 +1696,7 @@
     <string name="clipboard_edit_source" msgid="9156488177277788029">"המקור: <xliff:g id="APPNAME">%1$s</xliff:g>"</string>
     <string name="clipboard_edit_text_description" msgid="805254383912962103">"עריכת הטקסט שהועתק"</string>
     <string name="clipboard_edit_image_description" msgid="8904857948976041306">"עריכת התמונה שהועתקה"</string>
-    <string name="clipboard_send_nearby_description" msgid="4629769637846717650">"שליחה למכשיר בקרבת מקום"</string>
+    <string name="clipboard_send_nearby_description" msgid="4629769637846717650">"שליחה למכשיר קרוב"</string>
     <string name="clipboard_text_hidden" msgid="7926899867471812305">"יש ללחוץ כדי להציג"</string>
     <string name="clipboard_text_copied" msgid="5100836834278976679">"הטקסט הועתק"</string>
     <string name="clipboard_image_copied" msgid="3793365360174328722">"התמונה הועתקה"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"המיקרופון כבוי"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{התראה אחת}one{# התראות}two{# התראות}other{# התראות}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>, <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"כתיבת הערות"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"כתיבת הערות, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"פתקים"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"פתקים, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"שיתוף האודיו"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"לתת לאפליקציה <xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g> הרשאת גישה לכל יומני המכשיר?"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"הרשאת גישה חד-פעמית"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"אין אישור"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• יש לפחות מכשיר אחד או פאנל מכשיר אחד זמינים"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"צריך לבחור אפליקציית פתקים שתיפתח כברירת מחדל כשייעשה שימוש במקש הקיצור לכתיבת פתקים"</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"בחירת אפליקציה"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"‏קיצור דרך של אפליקציה %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"הוספת חדש"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"יותר מדי קיצורי דרך"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"‏אפשר להגדיר עד %1$d קיצורי דרך במסך הנעילה. כדי להוסיף קיצור דרך חדש, צריך ללחוץ לחיצה ארוכה על קיצור דרך קיים ולמחוק אותו."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"למחוק את קיצור הדרך?"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"‏בחרת למחוק את \"%1$s\", להמשיך?"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"בחרת למחוק את קיצור הדרך הזה, להמשיך?"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"אם התקנת אפליקציות פתקים, יכול להיות שתהיה לך גישה לפתקים ממסך הנעילה"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"אישור"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"פתקים במסך הנעילה"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"צריך ללחוץ לחיצה ארוכה על הלחצן"</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"ביטול"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"כן, אני רוצה להחליף בין המסכים"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"כדי לצלם תמונה ברזולוציה גבוהה יותר, כדאי להפוך את הטלפון"</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"מכשיר מתקפל עובר למצב לא מקופל"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"מכשיר מתקפל עובר למצב מהופך"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"המסך הקדמי מופעל"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"כדי להשתמש במסך הפנימי, צריך להסיט"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"כדי להשתמש במסך הקדמי, צריך להפוך את הטלפון"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"כדי לצאת ולהשתמש במסך הפנימי, צריך להחליק"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"מצב מקופל"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"מצב לא מקופל"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"‏%1$s‏ / %2$s"</string>
@@ -1690,7 +1804,7 @@
     <string name="privacy_dialog_active_call_usage" msgid="7858746847946397562">"בשימוש על ידי שיחת טלפון"</string>
     <string name="privacy_dialog_recent_call_usage" msgid="1214810644978167344">"נעשה שימוש לאחרונה על ידי שיחת טלפון"</string>
     <string name="privacy_dialog_active_app_usage" msgid="631997836335929880">"האפליקציה המפעילה: <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="privacy_dialog_recent_app_usage" msgid="4883417856848222450">"נעשה שימוש לאחרונה על ידי <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
+    <string name="privacy_dialog_recent_app_usage" msgid="4883417856848222450">"האפליקציה שהפעילה לאחרונה: <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="privacy_dialog_active_app_usage_1" msgid="9047570143069220911">"האפליקציה המפעילה: <xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g>)"</string>
     <string name="privacy_dialog_recent_app_usage_1" msgid="2551340497722370109">"נעשה שימוש לאחרונה על ידי <xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g>)"</string>
     <string name="privacy_dialog_active_app_usage_2" msgid="2770926061339921767">"האפליקציה המפעילה: <xliff:g id="APP_NAME">%1$s</xliff:g> (<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>)"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"או"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"סימן חיבור (פלוס)"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"קו נטוי"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"סוגר מרובע שמאלי"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"סוגר מרובע ימני"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"נקודה"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"מינוס"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"נקודת האחיזה לגרירה"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"הגדרות המקלדת"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"הגדרת מקשי הקיצור"</string>
@@ -1828,6 +1946,7 @@
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"סמל של הצעות אווירה"</string>
     <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"כדי לפתוח את ההתראות, מחליקים מהפינה הימנית העליונה"</string>
     <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"כדי לפתוח את ההגדרות המהירות, מחליקים מהפינה השמאלית העליונה"</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(שם משתמש)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"חזרה"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"כניסה"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"נגישות"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"הבא"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"מעבר לדף הבא"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"חזרה"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"חזרה"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"מילוי אוטומטי"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"הרחבה"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"מיקום מדויק"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"המצלמה נמצאת בשימוש"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"המיקרופון נמצא בשימוש"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"המצלמה והמיקרופון בשימוש"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"שיתוף המסך מתבצע"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"המצלמה בשימוש, המסך משותף"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"המיקרופון בשימוש, מתבצע שיתוף מסך"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"המצלמה והמיקרופון בשימוש, המסך משותף"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"שיפור המראה של הפנים"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"מיקרופון"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"מצלמה"</string>
@@ -1869,16 +1991,33 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"שיפור המראה של הפנים"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"מרכוז המצלמה"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"מיקרופון מקצועי"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"סינון רעשים"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"מיקרופון ברמה של אולפן"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"בידוד אודיו כיווני"</string>
     <string name="av_studio_look" msgid="631085505786989852">"איכות וידאו משופרת"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"‏‫%d אפקטים"</string>
     <string name="av_blur" msgid="405131343487260171">"טשטוש"</string>
     <string name="av_live_captions" msgid="802763867449401889">"כתוביות מיידיות"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"יכול להיות שחלק מהאפקטים לא יפעלו עם המיקרופון שלך."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"חזרה"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"‏סוללה %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"‏סוללה בצד שמאל %1$s    סוללה בצד ימין %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"‏סוללה בצד שמאל: %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"‏סוללה בצד ימין %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"סטטוס מכשיר השמיעה"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"טעינת הסוללה: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"שמאל: <xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • ימין: <xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"הסוללה השמאלית: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"הסוללה בצד ימין: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"שליטה במכשיר השמיעה"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"שינוי ההגדרות הקבועות מראש"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"ההגדרות הקבועות מראש בצד שמאל"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"ההגדרות הקבועות מראש בצד ימין"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"ההגדרה הקבועה מראש: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"ההגדרות הקבועות מראש בצד שמאל: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"ההגדרות הקבועות מראש בצד ימין: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"החלשת עוצמת הקול של הסביבה"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"הגברת עוצמת הקול של הסביבה"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"צד שמאל"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"צד ימין"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"עוצמת הקול של הסביבה: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"עוצמת הקול של הסביבה בצד שמאל: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"עוצמת הקול של הסביבה בצד ימין: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"עריכה"</string>
     <string name="more_options_move" msgid="2226159413422979066">"הזזה"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"הסרת הכול"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"כפתור הגדרות"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"כפתור למשוב \"אהבתי\""</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"כפתור למשוב \"לא אהבתי\""</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"‏להרשות לאפליקציה &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; להשתמש ב&lt;b&gt;הצעות שימושיות&lt;/b&gt;?"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"כדי להציג לך הצעות בהתאמה אישית בזמן הנכון, אפליקציית <xliff:g id="APP_NAME">%1$s</xliff:g> צריכה להשתמש בתכונה \"הצעות שימושיות\", שיכולה לגשת למידע כמו:"</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"התוכן שמופיע במסך"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"התראות"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"מיקום"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"אישור"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"אין אישור"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"‏לשלוח משוב אל &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;?"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"רוצה לשלוח משוב אל <xliff:g id="APP_NAME">%1$s</xliff:g> לגבי ההצעה הזו?"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"שליחת משוב"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"לא תודה"</string>
 </resources>

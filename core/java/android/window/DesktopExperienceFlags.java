@@ -19,6 +19,7 @@ package android.window;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.server.display.feature.flags.Flags.enableDisplayContentModeManagement;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityThread;
@@ -48,41 +49,21 @@ import java.util.function.BooleanSupplier;
  *
  * <p>NOTE: Flags should only be added to this enum when they have received Product and UX alignment
  * that the feature is ready for developer preview, otherwise just do a flag check.
- *
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public enum DesktopExperienceFlags {
     // go/keep-sorted start
-    CLOSE_FULLSCREEN_AND_SPLITSCREEN_KEYBOARD_SHORTCUT(
-            Flags::closeFullscreenAndSplitscreenKeyboardShortcut, false,
-            Flags.FLAG_CLOSE_FULLSCREEN_AND_SPLITSCREEN_KEYBOARD_SHORTCUT),
     DEFER_RESUME_FOCUS_IN_NON_FOCUSED_WINDOW(Flags::deferResumeFocusInNonFocusedWindow, false,
             Flags.FLAG_DEFER_RESUME_FOCUS_IN_NON_FOCUSED_WINDOW),
-    DIMMING_WALLPAPER_FOR_MAXIMIZED_AND_TILED(Flags::dimmingWallpaperForMaximizedAndTiled, true,
-            Flags.FLAG_DIMMING_WALLPAPER_FOR_MAXIMIZED_AND_TILED),
     ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS(
             Flags::enableAddWindowDecorationToAllTasks, false,
             Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS),
-    ENABLE_AUTO_RECOVERY_FROM_SELF_KILL(Flags::enableAutoRecoveryFromSelfKill, false,
-            Flags.FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL),
-    ENABLE_AUTO_ROTATE_ON_SLATE_STATE(Flags::enableAutoRotateOnSlateState, false,
-            Flags.FLAG_ENABLE_AUTO_ROTATE_ON_SLATE_STATE),
-    ENABLE_BOUNDS_RESTORING_ON_DRAG_EXIT(Flags::enableBoundsRestoringOnDragExit, false,
-            Flags.FLAG_ENABLE_BOUNDS_RESTORING_ON_DRAG_EXIT),
     ENABLE_BUG_FIXES_FOR_SECONDARY_DISPLAY(Flags::enableBugFixesForSecondaryDisplay, true,
             Flags.FLAG_ENABLE_BUG_FIXES_FOR_SECONDARY_DISPLAY),
-    ENABLE_DEFAULT_DESK_WITHOUT_WARMUP_MIGRATION(Flags::defaultDeskWithoutWarmupMigration, false,
-            Flags.FLAG_DEFAULT_DESK_WITHOUT_WARMUP_MIGRATION),
     ENABLE_DESKTOP_FIRST_BASED_DEFAULT_TO_DESKTOP_BUGFIX(
             Flags::enableDesktopFirstBasedDefaultToDesktopBugfix, true,
             Flags.FLAG_ENABLE_DESKTOP_FIRST_BASED_DEFAULT_TO_DESKTOP_BUGFIX),
-    ENABLE_DESKTOP_FIRST_POLICY_IN_LPM(Flags::enableDesktopFirstPolicyInLpm, false,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM),
-    ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX(Flags::enableDesktopFirstTopFullscreenBugfix,
-            false, Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX),
-    ENABLE_DESKTOP_IME_BUGFIX(Flags::enableDesktopImeBugfix, true,
-            Flags.FLAG_ENABLE_DESKTOP_IME_BUGFIX),
     ENABLE_DESKTOP_TASKBAR_ON_FREEFORM_DISPLAYS(Flags::enableDesktopTaskbarOnFreeformDisplays,
             true, Flags.FLAG_ENABLE_DESKTOP_TASKBAR_ON_FREEFORM_DISPLAYS),
     ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT(
@@ -92,8 +73,6 @@ public enum DesktopExperienceFlags {
             Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION),
     ENABLE_DISPLAY_RECONNECT_INTERACTION(Flags::enableDisplayReconnectInteraction, true,
             Flags.FLAG_ENABLE_DISPLAY_RECONNECT_INTERACTION),
-    ENABLE_DISPLAY_WINDOWING_MODE_SWITCHING(Flags::enableDisplayWindowingModeSwitching, true,
-            Flags.FLAG_ENABLE_DISPLAY_WINDOWING_MODE_SWITCHING),
     ENABLE_DRAWING_APP_HANDLE(Flags::enableDrawingAppHandle, false,
             Flags.FLAG_ENABLE_DRAWING_APP_HANDLE),
     ENABLE_FREEFORM_BOX_SHADOWS_V2(Flags::enableFreeformBoxShadowsV2, false,
@@ -102,21 +81,13 @@ public enum DesktopExperienceFlags {
             Flags.FLAG_ENABLE_FULLSCREEN_WINDOW_CONTROLS),
     ENABLE_GAME_CONTROLS_HANDLE_MENU_ENTRY(Flags::enableGameControlsHandleMenuEntry, false,
             Flags.FLAG_ENABLE_GAME_CONTROLS_HANDLE_MENU_ENTRY),
-    ENABLE_INTERACTION_DEPENDENT_TAB_TEARING_BOUNDS(
-            Flags::enableInteractionDependentTabTearingBounds, false,
-            Flags.FLAG_ENABLE_INTERACTION_DEPENDENT_TAB_TEARING_BOUNDS),
     ENABLE_INTERACTIVE_PICTURE_IN_PICTURE(Flags::enableInteractivePictureInPicture, false,
             Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE),
     ENABLE_MULTIPLE_DESKTOPS_ACTIVATION_IN_DESKTOP_FIRST_DISPLAYS(
             Flags::enableMultipleDesktopsDefaultActivationInDesktopFirstDisplays, false,
             Flags.FLAG_ENABLE_MULTIPLE_DESKTOPS_DEFAULT_ACTIVATION_IN_DESKTOP_FIRST_DISPLAYS),
-    ENABLE_NESTED_TASKS_WITH_INDEPENDENT_BOUNDS_BUGFIX(
-            Flags::nestedTasksWithIndependentBoundsBugfix, true,
-            Flags.FLAG_NESTED_TASKS_WITH_INDEPENDENT_BOUNDS_BUGFIX),
     ENABLE_NON_DEFAULT_DISPLAY_SPLIT_BUGFIX(Flags::enableNonDefaultDisplaySplitBugfix, false,
             Flags.FLAG_ENABLE_NON_DEFAULT_DISPLAY_SPLIT_BUGFIX),
-    ENABLE_PER_DISPLAY_DESKTOP_WALLPAPER_ACTIVITY(Flags::enablePerDisplayDesktopWallpaperActivity,
-            true, Flags.FLAG_ENABLE_PER_DISPLAY_DESKTOP_WALLPAPER_ACTIVITY),
     ENABLE_PROJECTED_DISPLAY_DESKTOP_MODE(Flags::enableProjectedDisplayDesktopMode, true,
             Flags.FLAG_ENABLE_PROJECTED_DISPLAY_DESKTOP_MODE),
     ENABLE_REENABLE_APP_HANDLE_COLOR_ANIMATIONS(Flags::reenableAppHandleColorAnimations,
@@ -134,14 +105,6 @@ public enum DesktopExperienceFlags {
             Flags.FLAG_ENABLE_WINDOW_DECORATION_REFACTOR),
     ENABLE_WINDOW_REPOSITIONING_API(Flags::enableWindowRepositioningApi, false,
             Flags.FLAG_ENABLE_WINDOW_REPOSITIONING_API),
-    SKIP_DEACTIVATION_OF_DESK_WITH_NOTHING_IN_FRONT(
-            Flags::skipDeactivationOfDeskWithNothingInFront, true,
-            Flags.FLAG_SKIP_DEACTIVATION_OF_DESK_WITH_NOTHING_IN_FRONT),
-    USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS(
-            com.android.graphics.flags.Flags::useResourcesFromContextToCreateDrawableIcons,
-            true,
-            com.android.graphics.flags.Flags
-                    .FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     // go/keep-sorted end
     ;
 
@@ -166,8 +129,6 @@ public enum DesktopExperienceFlags {
 
     /**
      * Flag class, to be used in case the enum cannot be used because the flag is not accessible.
-     *
-     * <p>This class will still use the process-wide cache.
      */
     public static class DesktopExperienceFlag {
         // Function called to obtain aconfig flag value.
@@ -196,7 +157,7 @@ public enum DesktopExperienceFlags {
          * user will reboot very soon so being inconsistent across threads is ok.
          */
         public boolean isTrue() {
-            return isFlagTrue(mFlagFunction, mShouldOverrideByDevOption);
+            return mFlagFunction.getAsBoolean();
         }
 
         public String getFlagName() {
@@ -219,11 +180,6 @@ public enum DesktopExperienceFlags {
     private final String mFlagName;
     // Whether the flag state should be affected by developer option.
     private final boolean mShouldOverrideByDevOption;
-
-    // Local cache for toggle override, which is initialized once on its first access. It needs to
-    // be refreshed only on reboots as overridden state is expected to take effect on reboots.
-    @Nullable
-    private static Boolean sCachedToggleOverride;
 
     // Local cache for the application context.
     @Nullable
@@ -255,7 +211,7 @@ public enum DesktopExperienceFlags {
      * user will reboot very soon so being inconsistent across threads is ok.
      */
     public boolean isTrue() {
-        return isFlagTrue(mFlagFunction, mShouldOverrideByDevOption);
+        return getFlagValue();
     }
 
     public boolean getFlagValue() {
@@ -271,14 +227,6 @@ public enum DesktopExperienceFlags {
         return mShouldOverrideByDevOption;
     }
 
-    private static boolean isFlagTrue(
-            BooleanSupplier flagFunction, boolean shouldOverrideByDevOption) {
-        if (shouldOverrideByDevOption && getToggleOverride()) {
-            return true;
-        }
-        return flagFunction.getAsBoolean();
-    }
-
     private static void registerFlag(String name, DesktopExperienceFlag flag) {
         sDynamicFlags.put(name, flag);
     }
@@ -289,16 +237,7 @@ public enum DesktopExperienceFlags {
 
     /** Check whether the flags are overridden to true or not. */
     public static boolean getToggleOverride() {
-        // If cached, return it
-        if (sCachedToggleOverride != null) {
-            return sCachedToggleOverride;
-        }
-
-        // Otherwise, fetch and cache it
-        boolean override = isToggleOverriddenBySystem();
-        sCachedToggleOverride = override;
-        Log.d(TAG, "Toggle override initialized to: " + override);
-        return override;
+        return false;
     }
 
     static Context getApplicationContext() {
@@ -315,14 +254,7 @@ public enum DesktopExperienceFlags {
 
     /** Returns whether the toggle is overridden by the relevant system property.. */
     private static boolean isToggleOverriddenBySystem() {
-        // We never override if display content mode management is enabled (except when desktop
-        // mode dev option is enabled on the device, which indicates that the device only supports
-        // desktop mode) or if the desktop experience dev option is not enabled in the build.
-        if ((enableDisplayContentModeManagement() && (!isDesktopModeDevOptionSupported()))
-                || !Flags.showDesktopExperienceDevOption()) {
-            return false;
-        }
-        return SystemProperties.getBoolean(SYSTEM_PROPERTY_NAME, false);
+        return false;
     }
 
     private static boolean isDesktopModeDevOptionSupported() {

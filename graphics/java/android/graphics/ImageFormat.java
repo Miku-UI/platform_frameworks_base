@@ -17,6 +17,7 @@
 package android.graphics;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 
 import com.android.internal.camera.flags.Flags;
@@ -28,7 +29,8 @@ import java.lang.annotation.Target;
 
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class ImageFormat {
-     /** @hide */
+
+     @Hide
      @Target(ElementType.TYPE_USE)
      @Retention(RetentionPolicy.SOURCE)
      @IntDef(value = {
@@ -191,9 +193,8 @@ public class ImageFormat {
      * @see android.media.Image
      * @see android.media.ImageReader
      * @see android.hardware.camera2.CameraDevice
-     *
-     * @hide
      */
+    @Hide
     public static final int Y16 = 0x20363159;
 
     /**
@@ -232,7 +233,6 @@ public class ImageFormat {
      * @see android.hardware.camera2.CameraDevice
      *
      */
-    @FlaggedApi(android.media.codec.Flags.FLAG_P210_FORMAT_SUPPORT)
     public static final int YCBCR_P210 = 0x3c;
 
     /**
@@ -858,7 +858,6 @@ public class ImageFormat {
      * @see android.media.ImageReader
      * @see android.hardware.camera2.CameraDevice
      */
-    @FlaggedApi(Flags.FLAG_CAMERA_RAW14_FORMAT)
     public static final int RAW14 = 0x2C;
 
     /**
@@ -937,18 +936,16 @@ public class ImageFormat {
      * Unprocessed implementation-dependent raw
      * depth measurements, opaque with 16 bit
      * samples.
-     *
-     * @hide
      */
+    @Hide
     public static final int RAW_DEPTH = 0x1002;
 
     /**
      * Unprocessed implementation-dependent raw
      * depth measurements, opaque with 10 bit
      * samples and device specific bit layout.
-     *
-     * @hide
      */
+    @Hide
     public static final int RAW_DEPTH10 = 0x1003;
 
     /**
@@ -1058,9 +1055,8 @@ public class ImageFormat {
      *
      * @param format an integer format
      * @return a boolean
-     *
-     * @hide
      */
+    @Hide
     public static boolean isPublicFormat(@Format int format) {
         switch (format) {
             case RGB_565:
@@ -1088,17 +1084,15 @@ public class ImageFormat {
             case DEPTH_JPEG:
             case HEIC:
             case JPEG_R:
+            case YCBCR_P210:
                 return true;
-        }
-        if (android.media.codec.Flags.p210FormatSupport() && format == YCBCR_P210) {
-            return true;
         }
         if (Flags.cameraHeifGainmap()){
             if (format == HEIC_ULTRAHDR) {
                 return true;
             }
         }
-        if (Flags.cameraRaw14Format() && format == RAW14) {
+        if (format == RAW14) {
             return true;
         }
         return false;

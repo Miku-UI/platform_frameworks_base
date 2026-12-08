@@ -1,10 +1,5 @@
 package com.android.server.policy.keyguard;
 
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardServiceDelegateProto.INTERACTIVE_STATE;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardServiceDelegateProto.OCCLUDED;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardServiceDelegateProto.SCREEN_STATE;
-import static android.internal.perfetto.protos.Windowmanagerservice.KeyguardServiceDelegateProto.SHOWING;
-
 import static com.android.internal.policy.KeyguardState.INTERACTIVE_STATE_AWAKE;
 import static com.android.internal.policy.KeyguardState.INTERACTIVE_STATE_GOING_TO_SLEEP;
 import static com.android.internal.policy.KeyguardState.INTERACTIVE_STATE_SLEEP;
@@ -13,7 +8,10 @@ import static com.android.internal.policy.KeyguardState.SCREEN_STATE_OFF;
 import static com.android.internal.policy.KeyguardState.SCREEN_STATE_ON;
 import static com.android.internal.policy.KeyguardState.SCREEN_STATE_TURNING_OFF;
 import static com.android.internal.policy.KeyguardState.SCREEN_STATE_TURNING_ON;
-import static com.android.server.flags.Flags.resetKeyguardFirstStateDispatchOnServiceConnected;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardServiceDelegateProto.INTERACTIVE_STATE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardServiceDelegateProto.OCCLUDED;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardServiceDelegateProto.SCREEN_STATE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.KeyguardServiceDelegateProto.SHOWING;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -21,6 +19,7 @@ import android.annotation.UptimeMillisLong;
 import android.annotation.UserIdInt;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityTaskManager;
+import android.app.DreamManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -33,10 +32,12 @@ import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.service.dreams.DreamManagerInternal;
+import android.tracing.changelogging.TrackedField;
 import android.util.Log;
 import android.util.Slog;
 import android.util.proto.ProtoOutputStream;
 
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.policy.IKeyguardDismissCallback;
 import com.android.internal.policy.IKeyguardDrawnCallback;
 import com.android.internal.policy.IKeyguardExitCallback;
@@ -97,11 +98,20 @@ public class KeyguardServiceDelegate {
     private final KeyguardState mKeyguardState = new KeyguardState();
     /** Last keyguard-determined state reported back from KeyguardService. */
     @NonNull
+    @TrackedField(isProtoInlined = true)
     private final KeyguardReportedState mKeyguardReportedState = new KeyguardReportedState();
 
     /** Event listener for PhoneWindowManager */
     @NonNull
     private final StateCallback mCallback;
+
+    /** Lock protecting internal state. */
+    @NonNull
+    private final Object mLock = new Object();
+
+    /** Whether the binding to {@link IKeyguardService} was created (or attempted). */
+    @GuardedBy("mLock")
+    private boolean mBindingCreated;
 
     /**
      * Whether the Keyguard timeout was reached but not handled yet. This is an inactivity
@@ -122,12 +132,12 @@ public class KeyguardServiceDelegate {
     private final DreamManagerInternal.DreamManagerStateListener mDreamManagerStateListener =
             new DreamManagerInternal.DreamManagerStateListener() {
                 @Override
-                public void onDreamingStarted() {
-                    KeyguardServiceDelegate.this.onDreamingStarted();
+                public void onDreamingStarted(@DreamManager.DreamStartReason int reason) {
+                    KeyguardServiceDelegate.this.onDreamingStarted(reason);
                 }
 
                 @Override
-                public void onDreamingStopped() {
+                public void onDreamingStopped(@DreamManager.DreamStopReason int reason) {
                     KeyguardServiceDelegate.this.onDreamingStopped();
                 }
             };
@@ -173,6 +183,7 @@ public class KeyguardServiceDelegate {
      */
     private static final class KeyguardReportedState {
         /** Whether Keyguard is currently showing. */
+        @TrackedField(proto = SHOWING)
         volatile boolean showing;
         /** Whether input is currently restricted by Keyguard. */
         volatile boolean inputRestricted;
@@ -226,6 +237,12 @@ public class KeyguardServiceDelegate {
      * @param handler the handler to run the ServiceConnection callbacks on.
      */
     public void bindService(@NonNull Context context, @NonNull Handler handler) {
+        synchronized (mLock) {
+            if (mBindingCreated) {
+                return;
+            }
+            mBindingCreated = true;
+        }
         Intent intent = new Intent();
         final Resources resources = context.getApplicationContext().getResources();
 
@@ -256,9 +273,7 @@ public class KeyguardServiceDelegate {
 
             mKeyguardState.userId = mActivityManagerInternal.getCurrentUserId();
 
-            if (resetKeyguardFirstStateDispatchOnServiceConnected()) {
-                mCallback.onKeyguardServiceConnected();
-            }
+            mCallback.onKeyguardServiceConnected();
 
             // Replay the previous KeyguardState for the new KeyguardService.
             mKeyguardService = IKeyguardService.Stub.asInterface(service);
@@ -410,13 +425,11 @@ public class KeyguardServiceDelegate {
         return mLockPatternUtils.isSecure(userId);
     }
 
-    /**
-     * Called when dreaming has started.
-     */
-    public void onDreamingStarted() {
+    /** Called when dreaming has started. */
+    public void onDreamingStarted(@DreamManager.DreamStartReason int reason) {
         if (mKeyguardService != null) {
             try {
-                mKeyguardService.onDreamingStarted();
+                mKeyguardService.onDreamingStarted(reason);
             } catch (RemoteException e) {
                 Slog.w(TAG, "Remote Exception", e);
             }
@@ -667,21 +680,6 @@ public class KeyguardServiceDelegate {
             }
         }
         mKeyguardState.userId = userId;
-    }
-
-    /**
-     * Sets whether a user switch is in progress.
-     *
-     * @param switching the new switching state.
-     */
-    public void setSwitchingUser(boolean switching) {
-        if (mKeyguardService != null) {
-            try {
-                mKeyguardService.setSwitchingUser(switching);
-            } catch (RemoteException e) {
-                Slog.w(TAG, "Remote Exception", e);
-            }
-        }
     }
 
     /**

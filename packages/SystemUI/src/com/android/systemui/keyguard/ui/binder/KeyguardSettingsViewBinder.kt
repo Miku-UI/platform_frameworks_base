@@ -24,10 +24,10 @@ import android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.Flags
 import com.android.systemui.animation.ActivityTransitionAnimator
+import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.common.ui.binder.IconViewBinder
 import com.android.systemui.common.ui.binder.TextViewBinder
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardRootViewModel
@@ -39,6 +39,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.VibratorHelper
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,6 +54,7 @@ object KeyguardSettingsViewBinder {
         rootViewModel: KeyguardRootViewModel?,
         vibratorHelper: VibratorHelper,
         activityStarter: ActivityStarter,
+        falsingInteractor: FalsingInteractor,
     ): DisposableHandle {
         val disposableHandle =
             view.repeatWhenAttached {
@@ -77,7 +79,10 @@ object KeyguardSettingsViewBinder {
                                     }
                                     val textView = view.requireViewById(R.id.text) as TextView
                                     view.setOnTouchListener(
-                                        KeyguardSettingsButtonOnTouchListener(viewModel = viewModel)
+                                        KeyguardSettingsButtonOnTouchListener(
+                                            viewModel = viewModel,
+                                            falsingInteractor = falsingInteractor,
+                                        )
                                     )
                                     if (addA11yClickListener) {
                                         textView.setOnClickListener {
@@ -85,6 +90,7 @@ object KeyguardSettingsViewBinder {
                                         }
                                     } else {
                                         textView.setOnClickListener(null)
+                                        textView.isClickable = false
                                     }
                                     IconViewBinder.bind(
                                         icon = viewModel.icon,

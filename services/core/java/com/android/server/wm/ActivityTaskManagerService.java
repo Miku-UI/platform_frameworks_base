@@ -29,12 +29,17 @@ import static android.Manifest.permission.MANAGE_ACTIVITY_TASKS;
 import static android.Manifest.permission.MANAGE_GAME_ACTIVITY;
 import static android.Manifest.permission.READ_FRAME_BUFFER;
 import static android.Manifest.permission.REMOVE_TASKS;
+import static android.Manifest.permission.SET_ACTIVITY_WATCHER;
 import static android.Manifest.permission.START_TASKS_FROM_RECENTS;
 import static android.Manifest.permission.STOP_APP_SWITCHES;
 import static android.app.ActivityManager.ASSIST_CONTEXT_SKIP_SCREEN_CONTENT;
 import static android.app.ActivityManager.DROP_CLOSE_SYSTEM_DIALOGS;
 import static android.app.ActivityManager.LOCK_DOWN_CLOSE_SYSTEM_DIALOGS;
 import static android.app.ActivityManager.LOCK_TASK_MODE_NONE;
+import static android.app.ActivityManager.START_FLAG_DEBUG;
+import static android.app.ActivityManager.START_FLAG_DEBUG_SUSPEND;
+import static android.app.ActivityManager.START_FLAG_NATIVE_DEBUGGING;
+import static android.app.ActivityManager.START_FLAG_TRACK_ALLOCATION;
 import static android.app.ActivityManagerInternal.ALLOW_NON_FULL;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.ActivityTaskManager.RESIZE_MODE_PRESERVE_WINDOW;
@@ -49,6 +54,7 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS;
 import static android.content.Intent.FLAG_ACTIVITY_NEW_TASK;
+import static android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION;
 import static android.content.pm.ConfigurationInfo.GL_ES_VERSION_UNDEFINED;
 import static android.content.pm.PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS;
 import static android.content.pm.PackageManager.FEATURE_CANT_SAVE_STATE;
@@ -61,6 +67,7 @@ import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.os.FactoryTest.FACTORY_TEST_LOW_LEVEL;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.Process.FIRST_APPLICATION_UID;
+import static android.os.Process.INVALID_PID;
 import static android.os.Process.SYSTEM_UID;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.provider.Settings.Global.DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT;
@@ -70,7 +77,6 @@ import static android.provider.Settings.Global.DEVELOPMENT_FORCE_RTL;
 import static android.provider.Settings.Global.HIDE_ERROR_DIALOGS;
 import static android.provider.Settings.System.DEFAULT_DEVICE_FONT_SCALE;
 import static android.provider.Settings.System.FONT_SCALE;
-import static android.service.dreams.Flags.dreamsQueryApplicationInfo;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
@@ -87,6 +93,7 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_IMMERSIVE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_LOCKTASK;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_PACKAGE_UPDATE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_TASKS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.BACK_NAVIGATION;
 import static com.android.server.am.ActivityManagerService.STOCK_PM_FLAGS;
 import static com.android.server.am.ActivityManagerServiceDumpActivitiesProto.ROOT_WINDOW_CONTAINER;
 import static com.android.server.am.ActivityManagerServiceDumpProcessesProto.CONTROLLER;
@@ -157,11 +164,14 @@ import android.app.AnrController;
 import android.app.AppGlobals;
 import android.app.AppOpsManager;
 import android.app.ApplicationExitInfo;
+import android.app.ApplicationExitInfo.Reason;
+import android.app.ApplicationExitInfo.SubReason;
 import android.app.Dialog;
 import android.app.HandoffActivityData;
 import android.app.HandoffActivityParams;
 import android.app.IActivityClientController;
 import android.app.IActivityController;
+import android.app.IActivityLaunchStrictModeCallback;
 import android.app.IActivityTaskManager;
 import android.app.IAppTask;
 import android.app.IApplicationThread;
@@ -179,7 +189,7 @@ import android.app.ProfilerInfo;
 import android.app.WaitResult;
 import android.app.WindowConfiguration;
 import android.app.admin.DevicePolicyCache;
-import android.app.admin.DeviceStateCache;
+import android.app.admin.DevicePolicyManagerInternal;
 import android.app.assist.ActivityId;
 import android.app.assist.AssistContent;
 import android.app.assist.AssistStructure;
@@ -211,6 +221,7 @@ import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
@@ -242,8 +253,10 @@ import android.service.voice.IVoiceInteractionSession;
 import android.service.voice.VoiceInteractionManagerInternal;
 import android.sysprop.DisplayProperties;
 import android.telecom.TelecomManager;
+import android.tracing.changelogging.TrackedField;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 import android.util.IntArray;
 import android.util.Log;
 import android.util.Slog;
@@ -289,7 +302,6 @@ import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.am.ActivityManagerServiceDumpProcessesProto;
-import com.android.server.am.AppTimeTracker;
 import com.android.server.am.AssistDataRequester;
 import com.android.server.am.BaseErrorDialog;
 import com.android.server.am.PendingIntentController;
@@ -424,6 +436,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     @SystemServerLock(LockGuard.INDEX_WINDOW)
     final Object mGlobalLockWithoutBoost = mGlobalLock;
     public ActivityTaskSupervisor mTaskSupervisor;
+    private LaunchParamsControllerV2 mLaunchParamsControllerV2;
     ActivityClientController mActivityClientController;
     WindowContainerVisibilityHelper mVisibilityHelper;
     RootWindowContainer mRootWindowContainer;
@@ -432,6 +445,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     private AppOpsManager mAppOpsManager;
     /** All active uids in the system. */
     final MirrorActiveUids mActiveUids = new MirrorActiveUids();
+    // TODO(b/524887364): Both process maps are populated after obtaining a PID.
+    //  Consider merging mProcessNames into mProcessMap.
     /** All processes currently running that might have a window organized by name. */
     final ProcessMap<WindowProcessController> mProcessNames = new ProcessMap<>();
     /** All processes we currently have running mapped by pid and uid */
@@ -516,15 +531,18 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     KeyguardController mKeyguardController;
     private final ClientLifecycleManager mLifecycleManager;
 
+    @TrackedField(proto = BACK_NAVIGATION)
     final BackNavigationController mBackNavigationController;
 
     private TaskChangeNotificationController mTaskChangeNotificationController;
+    private SecureContentErrorDetector mSecureContentErrorDetector;
     private List<ActivityTaskManagerInternal.HandoffEnablementListener>
         mHandoffEnablementListeners = Collections.synchronizedList(new ArrayList<>());
 
     /** The controller for all operations related to locktask. */
     private LockTaskController mLockTaskController;
     private ActivityStartController mActivityStartController;
+    DisplayLaunchPermissionChecker mDisplayLaunchPermissionChecker;
     private SparseArray<ActivityInterceptorCallback> mActivityInterceptorCallbacks =
             new SparseArray<>();
     PackageConfigPersister mPackageConfigPersister;
@@ -908,6 +926,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             mGrammaticalManagerInternal = LocalServices.getService(
                     GrammaticalInflectionManagerInternal.class);
             mPackageUpdateManager.onSystemReady();
+            // rootWindowContainer and DisplayManager are not initialized before onSystemReady
+            mSecureContentErrorDetector = new SecureContentErrorDetector(
+                    mGlobalLock, mRootWindowContainer,
+                    mContext.getSystemService(DisplayManager.class), mH, mUiContext);
+            mSecureContentErrorDetector.onSystemReady();
         }
     }
 
@@ -1031,6 +1054,10 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         mPendingIntentController = intentController;
         mActivityStateUpdater = processStateController.createActivityStateAsyncUpdater(looper);
         mTaskSupervisor = createTaskSupervisor();
+        if (com.android.window.flags.Flags.shellControlledLaunchParams()) {
+            mLaunchParamsControllerV2 = new LaunchParamsControllerV2(this);
+        }
+        mDisplayLaunchPermissionChecker = new DisplayLaunchPermissionChecker(this);
         mActivityClientController = new ActivityClientController(this);
         mVisibilityHelper = new WindowContainerVisibilityHelperImpl(this);
 
@@ -1311,6 +1338,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
         assertPackageMatchesCallingUid(callingPackage);
         enforceNotIsolatedCaller("startActivityAsUser");
+        enforceActivityProfilerOrDebugPermissions(startFlags, profilerInfo, "startActivityAsUser");
 
         if (isSdkSandboxActivityIntent(mContext, intent)) {
             SdkSandboxManagerLocal sdkSandboxManagerLocal = LocalManagerRegistry.getManager(
@@ -1370,7 +1398,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         PendingIntentRecord pir = (PendingIntentRecord) target;
 
         if (fillInIntent != null) {
-            mAmInternal.addCreatorToken(fillInIntent, pir.getPackageName());
+            mAmInternal.addCreatorToken(fillInIntent, pir.getPackageName(), true);
         }
 
         synchronized (mGlobalLock) {
@@ -1412,8 +1440,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 SafeActivityOptions.abort(options);
                 return false;
             }
-
-            mAmInternal.addCreatorToken(intent, r.packageName);
 
             intent = new Intent(intent);
             // Remove existing mismatch flag so it can be properly updated later
@@ -1471,6 +1497,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                     | FLAG_ACTIVITY_NEW_TASK));
+
+            mAmInternal.addCreatorToken(intent, r.packageName);
 
             // Okay now we need to start the new activity, replacing the currently running activity.
             // This is a little tricky because we want to start the new one as if the current one is
@@ -1655,17 +1683,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
     private IAppTask startDreamActivityInternal(
             @NonNull Intent intent, int callingUid, int callingPid) {
-        // Legacy path: Relies on cached ApplicationInfo (which may be out of date)
-        if (!dreamsQueryApplicationInfo()) {
-            synchronized (mGlobalLock) {
-                final WindowProcessController process = getDreamProcessControllerLocked(callingPid);
-                if (process == null) {
-                    return null;
-                }
-                return startDreamActivityLocked(
-                        intent, callingUid, callingPid, process, process.mInfo);
-            }
-        }
 
         final WindowProcessController process;
         synchronized (mGlobalLock) {
@@ -1713,9 +1730,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         assertPackageMatchesCallingUid(callingPackage);
         final WaitResult res = new WaitResult();
         enforceNotIsolatedCaller("startActivityAndWait");
+        enforceActivityProfilerOrDebugPermissions(startFlags, profilerInfo, "startActivityAndWait");
         final int callingPid = Binder.getCallingPid();
         final int callingUid = Binder.getCallingUid();
         userId = handleIncomingUser(callingPid, callingUid, userId, "startActivityAndWait");
+        mAmInternal.addCreatorToken(intent, callingPackage);
         // TODO: Switch to user app stacks here.
         getActivityStartController().obtainStarter(intent, "startActivityAndWait")
                 .setCaller(caller)
@@ -1753,6 +1772,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         final String targetPackage;
         final String targetFeatureId;
         final boolean isResolver;
+        enforceActivityProfilerOrDebugPermissions(
+                startFlags, profilerInfo, "startActivityAsCaller");
         synchronized (mGlobalLock) {
             if (resultTo == null) {
                 throw new SecurityException("Must be called from an activity");
@@ -1786,6 +1807,13 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 }
             }
             if (ignoreTargetSecurity) {
+                if (UserHandle.getAppId(sourceRecord.app.mUid) != SYSTEM_UID
+                        && checkCallingPermission(Manifest.permission.START_ACTIVITY_AS_CALLER)
+                                != PERMISSION_GRANTED) {
+                    throw new SecurityException(
+                            "ignoreTargetSecurity requires SYSTEM_UID host or "
+                                    + "START_ACTIVITY_AS_CALLER");
+                }
                 if (intent.getComponent() == null) {
                     throw new SecurityException(
                             "Component must be specified with ignoreTargetSecurity");
@@ -1852,6 +1880,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             Bundle bOptions, int userId) {
         assertPackageMatchesCallingUid(callingPackage);
         mAmInternal.enforceCallingPermission(BIND_VOICE_INTERACTION, "startVoiceActivity()");
+        enforceActivityProfilerOrDebugPermissions(startFlags, profilerInfo, "startVoiceActivity");
         if (session == null || interactor == null) {
             throw new NullPointerException("null session or interactor");
         }
@@ -1899,6 +1928,159 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     .execute();
         } finally {
             Binder.restoreCallingIdentity(origId);
+        }
+    }
+
+    /**
+     * Launches the main activity of the package in the background and notifies completion when the
+     * target activity is stopped.
+     *
+     * <p>Note: Target packages are intentionally not validated against
+     * {@code SystemConfig.getWearPrewarmPackages()}. The {@code wear-prewarm-packages} system
+     * configuration declares default apps to prewarm rather than an allowlist; privileged callers
+     * with {@link android.Manifest.permission#MANAGE_ACTIVITY_TASKS} may trigger prewarming for
+     * other components (e.g. active complication providers).
+     *
+     * @param packageName The name of the package to prewarm.
+     * @param completeCallback Optional {@link RemoteCallback} to be notified when the background
+     *     start process completes or fails.
+     * @param userId The user ID under which to start the activity.
+     * @return {@code true} if the package was successfully scheduled to be prewarmed, {@code
+     *     false} otherwise.
+     */
+    @Override
+    public boolean prewarmPackage(@Nullable String packageName,
+            @Nullable RemoteCallback completeCallback, @UserIdInt int userId) {
+        enforceTaskPermission("prewarmPackage()");
+        if (!android.server.Flags.enableWearActivityPrewarmingService()) {
+            notifyCallbackFailed(completeCallback);
+            return false;
+        }
+        if (packageName == null) {
+            Slog.w(TAG, "prewarmPackage: packageName is null");
+            notifyCallbackFailed(completeCallback);
+            return false;
+        }
+        final int callingPid = Binder.getCallingPid();
+        final int callingUid = Binder.getCallingUid();
+        userId = handleIncomingUser(callingPid, callingUid, userId, "prewarmPackage");
+        final long origId = Binder.clearCallingIdentity();
+        try {
+            final Context context = (mContext.getUserId() == userId)
+                    ? mContext
+                    : mContext.createContextAsUser(UserHandle.of(userId), 0);
+            final PackageManager pm = context.getPackageManager();
+            Intent intent = pm.getLaunchIntentForPackage(packageName);
+            if (intent == null) {
+                intent = new Intent(Intent.ACTION_MAIN);
+                intent.setPackage(packageName);
+                final List<ResolveInfo> list = pm.queryIntentActivities(intent, 0);
+                ResolveInfo targetInfo = null;
+                if (list != null) {
+                    for (ResolveInfo info : list) {
+                        if (info.activityInfo != null && info.activityInfo.exported
+                                && info.activityInfo.isEnabled()) {
+                            targetInfo = info;
+                            break;
+                        }
+                    }
+                }
+                if (targetInfo != null) {
+                    intent.setComponent(
+                        new ComponentName(packageName, targetInfo.activityInfo.name));
+                } else {
+                    Slog.w(TAG, "prewarmPackage: no exported main activity found for "
+                            + packageName);
+                    notifyCallbackFailed(completeCallback);
+                    return false;
+                }
+            }
+            intent.addFlags(FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_NO_ANIMATION);
+            return startActivityInBackground(intent, completeCallback, userId, callingPid,
+                    callingUid);
+        } catch (Exception e) {
+            Slog.e(TAG, "prewarmPackage failed for " + packageName, e);
+            notifyCallbackFailed(completeCallback);
+            return false;
+        } finally {
+            Binder.restoreCallingIdentity(origId);
+        }
+    }
+
+    /**
+     * Starts an activity in the background without bringing it to the foreground.
+     *
+     * @param intent The {@link Intent} describing the activity to start.
+     * @param completeCallback Optional {@link RemoteCallback} to be notified when the background
+     *                         start process completes or fails.
+     * @param userId The user ID under which to start the activity.
+     * @param callingPid The process ID of the caller starting the activity.
+     * @param callingUid The user ID of the caller starting the activity.
+     * @return {@code true} if the activity was successfully scheduled to start in the background,
+     *         {@code false} otherwise.
+     */
+    private boolean startActivityInBackground(@NonNull Intent intent,
+            @Nullable RemoteCallback completeCallback, @UserIdInt int userId,
+            int callingPid, int callingUid) {
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setAvoidMoveToFront();
+        final ActivityRecord[] outActivity = new ActivityRecord[1];
+        final int res = mActivityStartController.obtainStarter(intent, "start-in-bg")
+                .setActivityOptions(new SafeActivityOptions(
+                        options, callingPid, callingUid))
+                .setUserId(userId)
+                .setOutActivity(outActivity)
+                .execute();
+
+        if (!ActivityManager.isStartResultSuccessful(res)) {
+            Slog.w(TAG, "startActivityInBackground: Start result failed (" + res + ") for "
+                    + intent);
+            notifyCallbackFailed(completeCallback);
+            return false;
+        }
+
+        final ActivityRecord targetActivity = outActivity[0];
+        if (targetActivity == null) {
+            Slog.w(TAG, "startActivityInBackground: Nothing to launch (outActivity is null) for "
+                    + intent);
+            notifyCallbackFailed(completeCallback);
+            return false;
+        }
+
+        synchronized (mGlobalLock) {
+            if (targetActivity.attachedToProcess()) {
+                Slog.i(TAG, "startActivityInBackground: Activity already attached to process for "
+                        + intent);
+                if (completeCallback != null) {
+                    completeCallback.sendResult(Bundle.EMPTY);
+                }
+                return true;
+            }
+
+            if (targetActivity.mPrewarming) {
+                final RemoteCallback oldCallback = targetActivity.mStartInBgCompleteCallback;
+                if (oldCallback == null) {
+                    targetActivity.mStartInBgCompleteCallback = completeCallback;
+                } else if (completeCallback != null) {
+                    targetActivity.mStartInBgCompleteCallback = new RemoteCallback(result -> {
+                        oldCallback.sendResult(result);
+                        completeCallback.sendResult(result);
+                    });
+                }
+                return true;
+            }
+
+            targetActivity.mPrewarming = true;
+            targetActivity.mStartInBgCompleteCallback = completeCallback;
+            mTaskSupervisor.startSpecificActivity(targetActivity, false /* andResume */,
+                    false /* checkConfig */);
+            return true;
+        }
+    }
+
+    private static void notifyCallbackFailed(@Nullable RemoteCallback callback) {
+        if (callback != null) {
+            callback.sendResult(null);
         }
     }
 
@@ -2004,6 +2186,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 if (dc.mTransitionController.hasTransientLaunch(dc)) {
                     return false;
                 }
+                // Special case: Do not shift focus if the display is being used as a fallback
+                // display for IME, ensuring the display which has top focus keeps its focus.
+                if (dc.isUsedAsFallbackDisplayForIme() && dc.getImeContainer().isVisible()) {
+                    return false;
+                }
                 mWindowManager.mInternal.moveFocusToAdjacentEmbeddedActivityIfNeeded();
                 final DisplayContent focusedDisplay = mRootWindowContainer
                         .getTopFocusedDisplayContent();
@@ -2070,8 +2257,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     callingUid, callingPid);
 
             synchronized (mGlobalLock) {
-                return mTaskSupervisor.canPlaceEntityOnDisplay(displayId, callingPid, callingUid,
-                        aInfo);
+                return mDisplayLaunchPermissionChecker.canPlaceEntityOnDisplay(
+                        displayId, callingPid, callingUid, callingUid, aInfo);
             }
         } finally {
             Binder.restoreCallingIdentity(origId);
@@ -2210,15 +2397,27 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
     @Override
     public void focusTopTask(int displayId) {
+        focusTopTask(displayId, null /* transition */);
+    }
+
+    void focusTopTask(int displayId, @Nullable Transition transition) {
         enforceTaskPermission("focusTopTask()");
         final long callingId = Binder.clearCallingIdentity();
         try {
             synchronized (mGlobalLock) {
                 final DisplayContent dc = mRootWindowContainer.getDisplayContent(displayId);
                 if (dc == null) return;
-                final Task task = dc.getTask((t) -> t.isLeafTask() && t.isTopActivityFocusable(),
+                // TODO(b/493524961): (flag cleanup) consider including "nonAot" in method name.
+                final boolean skipAlwaysOnTop =
+                        com.android.window.flags.Flags.enableRecentsWithAlwaysOnTopTasksBugfix();
+                final Task task = dc.getTask((t) -> t.isLeafTask() && t.isTopActivityFocusable()
+                        && (!skipAlwaysOnTop || !t.isAlwaysOnTop()),
                         true /*  traverseTopToBottom */);
                 if (task == null) return;
+                if (com.android.window.flags.Flags.fixFocusTopTaskLeak()
+                        && transition != null && transition.isCollecting()) {
+                    transition.collect(task);
+                }
                 setFocusedTask(task.mTaskId, null /* touchedActivity */);
             }
         } finally {
@@ -2244,8 +2443,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             return;
         }
         final ActionChain chain = mChainTracker.startTransit("setFocusedTask");
-        final Transition transition = (!chain.isCollecting()
-                && getTransitionController().isShellTransitionsEnabled())
+        final Transition transition = !chain.isCollecting()
                 ? getTransitionController().createTransition(TRANSIT_TO_FRONT) : null;
         if (transition != null) {
             chain.attachTransition(transition);
@@ -2302,31 +2500,33 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         mAmInternal.enforceCallingPermission(REMOVE_TASKS, "removeTask()");
         synchronized (mGlobalLock) {
             final int pid = Binder.getCallingPid();
+            final int uid = Binder.getCallingUid();
             final long ident = Binder.clearCallingIdentity();
             try {
-                return removeTask(taskId, "remove-by-pid#" + pid);
+                return removeTask(taskId, "remove-by-pid#" + pid, uid, pid);
             } finally {
                 Binder.restoreCallingIdentity(ident);
             }
         }
     }
 
-    boolean removeTask(int taskId, @NonNull String reason) {
+    boolean removeTask(int taskId, @NonNull String reason, int callingUid, int callingPid) {
         final Task task = mRootWindowContainer.anyTaskForId(taskId,
                 MATCH_ATTACHED_TASK_OR_RECENT_TASKS);
         if (task == null) {
             Slog.w(TAG, "removeTask: No task remove with id=" + taskId);
             return false;
         }
-        removeTask(task, reason);
+        removeTask(task, reason, callingUid, callingPid);
         return true;
     }
 
-    void removeTask(@NonNull Task task, @NonNull String reason) {
+    void removeTask(@NonNull Task task, @NonNull String reason, int callingUid, int callingPid) {
         if (task.isLeafTask()) {
-            mTaskSupervisor.removeTask(task, true, REMOVE_FROM_RECENTS, reason);
+            mTaskSupervisor.removeTask(task, true, REMOVE_FROM_RECENTS, reason, callingUid,
+                    callingPid, null);
         } else {
-            mTaskSupervisor.removeRootTask(task);
+            mTaskSupervisor.removeRootTask(task, callingUid, callingPid);
         }
     }
 
@@ -2482,9 +2682,15 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 SafeActivityOptions.abort(options);
                 return;
             }
-            ActivityOptions realOptions = options != null
-                    ? options.getOptions(mTaskSupervisor)
-                    : null;
+            ActivityOptions realOptions = null;
+            if (options != null) {
+                // Check permissions for all activities in the task to ensure the options is
+                // legitimate.
+                task.forAllActivities((r) -> {
+                    options.getOptions(r);
+                });
+                realOptions = options.getOptions(mTaskSupervisor);
+            }
             mTaskSupervisor.findTaskToMoveToFront(task, flags, realOptions, "moveTaskToFront",
                     false /* forceNonResizable */);
         } finally {
@@ -2515,6 +2721,22 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 + " does not belong to uid=" + callingUid;
         Slog.w(TAG, msg);
         throw new SecurityException(msg);
+    }
+
+    /**
+     * Checks that the calling process has {@link android.Manifest.permission#SET_ACTIVITY_WATCHER}
+     * when starting an activity with a {@link ProfilerInfo} or debug start flags.
+     */
+    void enforceActivityProfilerOrDebugPermissions(int startFlags,
+            @Nullable ProfilerInfo profilerInfo, String func) {
+        final int debugFlags = START_FLAG_DEBUG | START_FLAG_NATIVE_DEBUGGING
+                | START_FLAG_TRACK_ALLOCATION | START_FLAG_DEBUG_SUSPEND;
+        final boolean requestDebug = (startFlags & debugFlags) != 0;
+        final boolean requestProfile = profilerInfo != null;
+        if (requestDebug || requestProfile) {
+            mAmInternal.enforceCallingPermission(SET_ACTIVITY_WATCHER,
+                    func + ": profiler or debug flags");
+        }
     }
 
     /**
@@ -2789,38 +3011,33 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 if (task == null) {
                     return;
                 }
-                if (getTransitionController().isShellTransitionsEnabled()) {
-                    if (!canEnterLockTaskMode(task)) {
-                        Slog.w(TAG, "startLockTaskMode: Can't lock due to auth");
-                        return;
-                    }
-                    final Transition transition = new Transition(TRANSIT_START_LOCK_TASK_MODE,
-                            0 /* flags */,
-                            getTransitionController(), mWindowManager.mSyncEngine);
-                    getTransitionController().startCollectOrQueue(transition,
-                            (deferred) -> {
-                                if (deferred && !task.isAttached()) {
-                                    Slog.w(TAG, "startLockTaskMode aborted: the task is removed.");
-                                    transition.abort();
-                                    return;
-                                }
-                                final ActionChain chain = mChainTracker.start(
-                                        "startSystemLockTaskMOde",
-                                        transition);
-                                getTransitionController().requestStartTransition(transition, task,
-                                        null /* remoteTransition */, null /* displayChange */);
-                                chain.collect(task);
-                                // When starting lock task mode the root task must be in front
-                                // and focused
-                                task.getRootTask().moveToFront("startSystemLockTaskMode");
-                                startLockTaskMode(task, true /* isSystemCaller */);
-                                transition.setReady(task, true);
-                                mChainTracker.end();
-                            });
-                } else {
-                    task.getRootTask().moveToFront("startSystemLockTaskMode");
-                    startLockTaskMode(task, true /* isSystemCaller */);
+                if (!canEnterLockTaskMode(task)) {
+                    Slog.w(TAG, "startLockTaskMode: Can't lock due to auth");
+                    return;
                 }
+                final Transition transition = new Transition(TRANSIT_START_LOCK_TASK_MODE,
+                        0 /* flags */,
+                        getTransitionController(), mWindowManager.mSyncEngine);
+                getTransitionController().startCollectOrQueue(transition,
+                        (deferred) -> {
+                            if (deferred && !task.isAttached()) {
+                                Slog.w(TAG, "startLockTaskMode aborted: the task is removed.");
+                                transition.abort();
+                                return;
+                            }
+                            final ActionChain chain = mChainTracker.start(
+                                    "startSystemLockTaskMOde",
+                                    transition);
+                            getTransitionController().requestStartTransition(transition, task,
+                                    null /* remoteTransition */, null /* displayChange */);
+                            chain.collect(task);
+                            // When starting lock task mode the root task must be in front
+                            // and focused
+                            task.getRootTask().moveToFront("startSystemLockTaskMode");
+                            startLockTaskMode(task, true /* isSystemCaller */);
+                            transition.setReady(task, true);
+                            mChainTracker.end();
+                        });
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
@@ -3102,7 +3319,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             }
             if (structure != null) {
                 // Pre-fill the task/activity component for all assist data receivers
-                structure.setTaskId(pae.activity.getTask().mTaskId);
+                structure.setTaskId(pae.taskId);
                 structure.setActivityComponent(pae.activity.mActivityComponent);
                 structure.setHomeActivity(pae.isHome);
             }
@@ -3128,8 +3345,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             if ((sendReceiver = pae.receiver) != null) {
                 // Caller wants result sent back to them.
                 sendBundle = new Bundle();
-                sendBundle.putInt(ActivityTaskManagerInternal.ASSIST_TASK_ID,
-                        pae.activity.getTask().mTaskId);
+                sendBundle.putInt(ActivityTaskManagerInternal.ASSIST_TASK_ID, pae.taskId);
                 sendBundle.putBinder(ActivityTaskManagerInternal.ASSIST_ACTIVITY_ID,
                         pae.activity.assistToken);
                 sendBundle.putBundle(ASSIST_KEY_DATA, pae.extras);
@@ -3281,14 +3497,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
                 // Reparent the task to the right root task if necessary
                 boolean preserveWindow = (resizeMode & RESIZE_MODE_PRESERVE_WINDOW) != 0;
-
-                if (!getTransitionController().isShellTransitionsEnabled()) {
-                    // After reparenting (which only resizes the task to the root task bounds),
-                    // resize the task to the actual bounds provided
-                    task.resize(bounds, resizeMode, preserveWindow);
-                    return;
-                }
-
                 final Transition transition = new Transition(TRANSIT_CHANGE, 0 /* flags */,
                         getTransitionController(), mWindowManager.mSyncEngine);
                 getTransitionController().startCollectOrQueue(transition,
@@ -3530,8 +3738,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             boolean newSessionId) {
 
         int flags = 0;
-        if (android.service.voice.flags.Flags.enableAssistResourceAttributes()
-                && requestType == ASSIST_CONTEXT_SKIP_SCREEN_CONTENT) {
+        if (requestType == ASSIST_CONTEXT_SKIP_SCREEN_CONTENT) {
             flags |= AssistStructure.FLAG_OMIT_SCREEN_CONTENT;
         }
 
@@ -3643,7 +3850,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
      * Binder IPC calls go through the public entry point.
      * This can be called with or without the global lock held.
      */
-    private static int checkCallingPermission(String permission) {
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    static int checkCallingPermission(String permission) {
         return checkPermission(
                 permission, Binder.getCallingPid(), Binder.getCallingUid());
     }
@@ -3886,6 +4094,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             pae = new PendingAssistExtras(activity, extras, intent, hint, receiver, receiverExtras,
                     userHandle);
             pae.isHome = activity.isActivityTypeHome();
+            pae.taskId = activity.getTask() != null ? activity.getTask().mTaskId : INVALID_TASK_ID;
 
             // Increment the sessionId if necessary
             if (newSessionId) {
@@ -4074,6 +4283,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
     public class PendingAssistExtras extends Binder implements Runnable {
         public final ActivityRecord activity;
+        public int taskId = INVALID_TASK_ID;
         public boolean isHome;
         public final Bundle extras;
         public final Intent intent;
@@ -4440,8 +4650,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         // Create a transition only for this pip entry if it is coming from the app without the
         // system requesting that the app enter-pip. If the system requested it, that means it
         // should be part of that transition if possible.
-        final Transition transition =
-                (getTransitionController().isShellTransitionsEnabled() && originallyFromClient)
+        final Transition transition = originallyFromClient
                 ? new Transition(TRANSIT_PIP, 0 /* flags */,
                         getTransitionController(), mWindowManager.mSyncEngine)
                 : null;
@@ -4469,8 +4678,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     mChainTracker.start("enterPip1", transition);
                     mRootWindowContainer.moveActivityToPinnedRootTaskAndRequestStart(r,
                             "enterPictureInPictureMode");
-                } else if (getTransitionController().isCollecting()
-                        || !getTransitionController().isShellTransitionsEnabled()) {
+                } else if (getTransitionController().isCollecting()) {
                     mRootWindowContainer.moveActivityToPinnedRootTask(r,
                             null /* launchIntoPipHostActivity */, "enterPictureInPictureMode",
                             null /* bounds */);
@@ -5286,24 +5494,22 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
         ActionChain chain = null;
         final TransitionController tc = mRootWindowContainer.mTransitionController;
-        if (tc.isShellTransitionsEnabled()) {
-            chain = mChainTracker.startTransit("updateGlobalConfig");
-            Transition transition = chain.getTransition();
-            if (transition == null || !transition.isCollecting()) {
-                transition = tc.createTransition(TRANSIT_CHANGE);
-                chain.attachTransition(tc.requestStartTransition(transition, null /* startTask */,
-                        null /* remoteTransition */, null /* displayChange */));
-            }
-            for (int i = mRootWindowContainer.getChildCount() - 1; i >= 0; i--) {
-                final DisplayContent dc = mRootWindowContainer.getChildAt(i);
-                if (dc.getTopMostActivity() == null) {
-                    continue;
-                }
-                dc.collectDisplayChange(transition);
-                transition.setKnownConfigChanges(dc, changes);
-            }
-            startPowerMode(POWER_MODE_REASON_CHANGE_DISPLAY);
+        chain = mChainTracker.startTransit("updateGlobalConfig");
+        Transition transition = chain.getTransition();
+        if (transition == null || !transition.isCollecting()) {
+            transition = tc.createTransition(TRANSIT_CHANGE);
+            chain.attachTransition(tc.requestStartTransition(transition, null /* startTask */,
+                    null /* remoteTransition */, null /* displayChange */));
         }
+        for (int i = mRootWindowContainer.getChildCount() - 1; i >= 0; i--) {
+            final DisplayContent dc = mRootWindowContainer.getChildAt(i);
+            if (dc.getTopMostActivity() == null) {
+                continue;
+            }
+            dc.collectDisplayChange(transition);
+            transition.setKnownConfigChanges(dc, changes);
+        }
+        startPowerMode(POWER_MODE_REASON_CHANGE_DISPLAY);
         updateGlobalConfigurationLocked(values, initLocale, persistent, userId);
         if (chain != null) {
             mChainTracker.endPartial();
@@ -5948,17 +6154,18 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             if (processes.isEmpty()) {
                 mPkgToStoppingProcessMap.remove(packageName);
             }
-            // Kill app outside of the lock
+            // Kill app outside the lock
             killApplicationAsync(packageName, UserHandle.getAppId(wpc.mUid),
                     wpc.mUserId, "killDueToPackageUpdate",
-                    ApplicationExitInfo.REASON_PACKAGE_UPDATED);
+                    ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                    ApplicationExitInfo.SUBREASON_UNKNOWN);
         }
     }
 
     private void killApplicationAsync(String packageName, int appId, int userId,
-            String reason, int reasonCode) {
+            String reason, @Reason int reasonCode, @SubReason int subReasonCode) {
         mH.post(() -> mAmInternal.killApplicationSync(packageName, appId, userId,
-                reason, reasonCode));
+                reason, reasonCode, subReasonCode));
     }
 
     void setBooting(boolean booting) {
@@ -6107,8 +6314,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
     // TODO(b/111541062): Update app time tracking to make it aware of multiple resumed activities
     private void startTimeTrackingFocusedActivityLocked() {
+        if (mCurAppTimeTracker == null || mSleeping) {
+            return;
+        }
         final ActivityRecord resumedActivity = mRootWindowContainer.getTopResumedActivity();
-        if (!mSleeping && mCurAppTimeTracker != null && resumedActivity != null) {
+        if (resumedActivity != null) {
             mCurAppTimeTracker.start(resumedActivity.packageName);
         }
     }
@@ -6344,6 +6554,44 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         return mActiveUids.hasNonAppVisibleWindow(uid);
     }
 
+    @GuardedBy("mGlobalLock")
+    boolean hasActiveVisibleWindowLocked(int uid, @NonNull DisplayContent display) {
+        // Untrusted displays cannot make the uid active.
+        if (!display.isTrusted()) {
+            return false;
+        }
+        // Check if there is any visible activity for the uid
+        final boolean hasVisibleActivity = display.getActivity(r -> r.isUid(uid)
+                && (r.isVisible() || r.isVisibleRequested())) != null;
+        if (hasVisibleActivity) {
+            return true;
+        }
+
+        // Check if there is any visible non-app window for the uid
+        return display.getWindow(w -> {
+            if (w.getUid() != uid || !w.isVisible()) {
+                return false;
+            }
+            return w.isNonAppActiveVisibleWindow();
+        }) != null;
+    }
+
+    boolean hasActiveVisibleWindowForDevice(int uid, int deviceId) {
+        synchronized (mGlobalLock) {
+            for (int i = mRootWindowContainer.getChildCount() - 1; i >= 0; --i) {
+                final DisplayContent dc = mRootWindowContainer.getChildAt(i);
+                if (dc != null) {
+                    final int displayId = dc.mDisplayId;
+                    if (mTaskSupervisor.getDeviceIdForDisplayId(displayId) == deviceId
+                            && hasActiveVisibleWindowLocked(uid, dc)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     /** Similar to {@link #hasActiveVisibleWindow(int)}, but only considers non pinned app
      * windows */
     boolean hasActiveVisibleNotPinnedWindow(int uid) {
@@ -6362,8 +6610,13 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     }
 
     boolean isAffiliatedProfileOwner(int uid) {
-        return uid >= 0 && mProfileOwnerUids.contains(uid)
-            && DeviceStateCache.getInstance().hasAffiliationWithDevice(UserHandle.getUserId(uid));
+        if (uid < 0 || !mProfileOwnerUids.contains(uid)) {
+            return false;
+        }
+        // DPMI is not available in FACTORY_TEST_LOW_LEVEL mode.
+        DevicePolicyManagerInternal dpmi =
+                LocalServices.getService(DevicePolicyManagerInternal.class);
+        return dpmi != null && dpmi.hasAffiliationWithDevice(UserHandle.getUserId(uid));
     }
 
     void setProfileOwnerUids(Set<Integer> uids) {
@@ -6436,13 +6689,24 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     }
 
     @Override
-    public void setRunningRemoteTransitionDelegate(IBinder transitionToken) {
+    public void setRunningRemoteTransitionDelegate(IBinder transitionToken,
+            @Nullable IApplicationThread delegate) {
         final Transition transition = Transition.fromBinder(transitionToken);
-        if (transition == null) return;
-        final IApplicationThread delegate = transition.mRemoteDelegate;
+        if (transition == null) {
+            Slog.w(TAG, "setRunningRemoteTransitionDelegate: transition not found for token: "
+                    + transitionToken);
+            return;
+        }
+        final IApplicationThread actualDelegate = delegate != null
+                ? delegate : transition.mRemoteDelegate;
+        if (actualDelegate == null) {
+            Slog.w(TAG, "setRunningRemoteTransitionDelegate: "
+                    + "no delegate provided or found in transition: " + transitionToken);
+            return;
+        }
         final TransitionController controller = getTransitionController();
         // A quick path without entering WM lock.
-        if (delegate != null && controller.mRemotePlayer.reportRunning(delegate)) {
+        if (controller.mRemotePlayer.reportRunning(actualDelegate)) {
             // The delegate was known as running remote transition.
             return;
         }
@@ -6462,9 +6726,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 Slog.e(TAG, msg);
                 throw new SecurityException(msg);
             }
-            final WindowProcessController wpc = getProcessController(delegate);
+            final WindowProcessController wpc = getProcessController(actualDelegate);
             if (wpc == null) {
-                Slog.w(TAG, "setRunningRemoteTransition: no process for " + delegate);
+                Slog.w(TAG, "setRunningRemoteTransition: no process for " + actualDelegate);
                 return;
             }
             controller.mRemotePlayer.update(wpc, true /* running */, false /* predict */);
@@ -6524,26 +6788,28 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     }
 
     /**
-     * Registers an app that uses the Strict Mode for detecting BAL.
+     * Registers a callback to be invoked for activity launch strict mode violations.
      *
-     * @param callback the callback to register
+     * @param callback the callback to register.
      * @return {@code true} if the callback was registered successfully.
      */
     @Override
-    public boolean registerBackgroundActivityStartCallback(IBinder callback) {
-        return mTaskSupervisor.getBackgroundActivityLaunchController()
-                .addStrictModeCallback(Binder.getCallingUid(), callback);
+    public boolean registerActivityLaunchStrictModeCallback(
+            IActivityLaunchStrictModeCallback callback) {
+        return mTaskSupervisor.getActivityLaunchStrictModeController()
+                .registerCallback(Binder.getCallingUid(), callback);
     }
 
     /**
-     * Unregisters an app that uses the Strict Mode for detecting BAL.
+     * Unregisters a callback for activity launch strict mode violations.
      *
-     * @param callback the callback to unregister
+     * @param callback the callback to unregister.
      */
     @Override
-    public void unregisterBackgroundActivityStartCallback(IBinder callback) {
-        mTaskSupervisor.getBackgroundActivityLaunchController()
-                .removeStrictModeCallback(Binder.getCallingUid(), callback);
+    public void unregisterActivityLaunchStrictModeCallback(
+            IActivityLaunchStrictModeCallback callback) {
+        mTaskSupervisor.getActivityLaunchStrictModeController()
+                .unregisterCallback(Binder.getCallingUid(), callback);
     }
 
     /**
@@ -6731,8 +6997,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
 
         @Override
-        public void moveAllTasks(int fromDisplayId, int toDisplayId) {
-            enforceTaskPermission("moveAllTasks()");
+        public void moveAllTasks(int fromDisplayId, int toDisplayId, int callingPid,
+                int callingUid) {
             synchronized (mGlobalLock) {
                 final DisplayContent fromDc = mRootWindowContainer.getDisplayContent(fromDisplayId);
                 final DisplayContent toDc = mRootWindowContainer.getDisplayContent(toDisplayId);
@@ -6751,11 +7017,61 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     return;
                 }
 
+                fromDc.forAllTasks((task) -> {
+                    if (task.isLeafTask()) {
+                        final boolean allowed =
+                                mDisplayLaunchPermissionChecker.canPlaceEntityOnDisplay(
+                                        toDisplayId, callingPid, callingUid, callingUid, task);
+                        if (!allowed) {
+                            throw new SecurityException("Task " + task.mTaskId
+                                    + " not allowed on display " + toDisplayId);
+                        }
+                    }
+                });
+
                 WindowContainerTransaction wct = new WindowContainerTransaction().reparentTasks(
                         fromDc.getDefaultTaskDisplayArea().mRemoteToken.toWindowContainerToken(),
                         toDc.getDefaultTaskDisplayArea().mRemoteToken.toWindowContainerToken(),
                         /* windowingModes= */ null, /* activityTypes= */ null, /* onTop= */ true);
                 mWindowOrganizerController.startNewTransition(TRANSIT_TO_FRONT, wct);
+            }
+        }
+
+        @Override
+        public void moveRecordedTask(int displayId, int callingPid, int callingUid) {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRootWindowContainer.getDisplayContent(displayId);
+                if (dc == null || !dc.isTrusted() || !dc.isCurrentlyRecording()) {
+                    Slog.w(TAG, "moveRecordedTask: invalid displayId=" + displayId);
+                    return;
+                }
+                Task task = dc.getCurrentlyRecordedTask();
+                if (task == null) {
+                    Slog.w(TAG, "moveRecordedTask: no currently recorded task");
+                    return;
+                }
+                if (task.getDisplayId() == displayId) {
+                    return;
+                }
+
+                final boolean allowed = mDisplayLaunchPermissionChecker.canPlaceEntityOnDisplay(
+                        displayId, callingPid, callingUid, callingUid, task);
+                if (!allowed) {
+                    throw new SecurityException("Task " + task.mTaskId
+                            + " not allowed on display " + displayId);
+                }
+
+                final Transition transition = new Transition(TRANSIT_TO_FRONT, 0 /* flags */,
+                        getTransitionController(), mWindowManager.mSyncEngine);
+                getTransitionController().startCollectOrQueue(transition, (deferred) -> {
+                    final ActionChain chain = mChainTracker.start("moveRecorded", transition);
+                    getTransitionController().requestStartTransition(transition, task,
+                            null /* remoteTransition */, null /* displayChange */);
+                    chain.collect(task);
+                    task.reparent(dc.getDefaultTaskDisplayArea(), true /* onTop */);
+                    transition.setReady(task, true);
+                    mChainTracker.end();
+                });
             }
         }
 
@@ -6798,6 +7114,18 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             }
             synchronized (mGlobalLock) {
                 return mWindowManager.mAppLockController.getPackagesWithVisibleAppLockOverlayLocked(
+                        userId);
+            }
+        }
+
+        @Override
+        public @AppLockTaskVisibility int getAppLockTaskVisibilityState(
+                @NonNull String packageName, int userId) {
+            if (mWindowManager.mAppLockController == null) {
+                return ActivityTaskManagerInternal.APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS;
+            }
+            synchronized (mGlobalLock) {
+                return mWindowManager.mAppLockController.getAppLockTaskVisibilityState(packageName,
                         userId);
             }
         }
@@ -6889,10 +7217,12 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         public int startActivityAsUser(IApplicationThread caller, String callerPackage,
                 @Nullable String callerFeatureId, Intent intent, @Nullable IBinder resultTo,
                 int startFlags, Bundle options, @CannotBeSpecialUser @UserIdInt int userId) {
+            final int requestCode =
+                    com.android.window.flags.Flags.activityStartInterceptorSpeedbumps() ? -1 : 0;
             return ActivityTaskManagerService.this.startActivityAsUser(
                     caller, callerPackage, callerFeatureId, intent,
                     intent.resolveTypeIfNeeded(mContext.getContentResolver()),
-                    resultTo, null, 0, startFlags, null, options, userId,
+                    resultTo, null, requestCode, startFlags, null, options, userId,
                     false /*validateIncomingUser*/);
         }
 
@@ -7046,6 +7376,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         @HotPath(caller = HotPath.PROCESS_CHANGE)
         @Override
         public void onProcessAdded(WindowProcessController proc) {
+            if (com.android.window.flags.Flags.reduceLockOnProcessStart()) {
+                return;
+            }
             synchronized (mGlobalLockWithoutBoost) {
                 mPackageConfigPersister.updateConfigIfNeeded(
                         proc, proc.mUserId, proc.mInfo.packageName);
@@ -7055,11 +7388,14 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
         @HotPath(caller = HotPath.PROCESS_CHANGE)
         @Override
-        public void onProcessRemoved(String name, int uid) {
+        public void onProcessRemoved(WindowProcessController proc) {
+            final String name = proc.mName;
+            final int uid = proc.mUid;
             synchronized (mGlobalLockWithoutBoost) {
-                final WindowProcessController proc = mProcessNames.remove(name, uid);
-                if (proc != null && !proc.mHasEverAttached
-                        && !mStartingProcessActivities.isEmpty()) {
+                if (!com.android.window.flags.Flags.reduceLockOnProcessStart()) {
+                    mProcessNames.remove(name, uid);
+                }
+                if (!proc.mHasEverAttached && !mStartingProcessActivities.isEmpty()) {
                     // Use a copy in case finishIfPossible changes the list indirectly.
                     final ArrayList<ActivityRecord> activities =
                             new ArrayList<>(mStartingProcessActivities);
@@ -7221,14 +7557,22 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         @Override
         public void onProcessMapped(int pid, WindowProcessController proc) {
             synchronized (mGlobalLock) {
+                if (com.android.window.flags.Flags.reduceLockOnProcessStart()) {
+                    mPackageConfigPersister.updateConfigIfNeeded(
+                            proc, proc.mUserId, proc.mInfo.packageName);
+                    mProcessNames.put(proc.mName, proc.mUid, proc);
+                }
                 mProcessMap.put(pid, proc);
             }
         }
 
         @Override
-        public void onProcessUnMapped(int pid) {
+        public void onProcessUnMapped(int pid, WindowProcessController proc) {
             synchronized (mGlobalLock) {
                 mProcessMap.remove(pid);
+                if (com.android.window.flags.Flags.reduceLockOnProcessStart()) {
+                    mProcessNames.remove(proc.mName, proc.mUid);
+                }
             }
         }
 
@@ -7279,12 +7623,31 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 }
             }
 
-            // Carefully collect grants without holding lock
+            // Carefully collect grants and compute caller info without holding lock.
             final NeededUriGrants dataGrants = collectGrants(data, r);
+            final IBinder callerToken = new Binder();
+            final ActivityCallerState.CallerInfo callerInfo;
+            if (android.security.Flags.fixWmDeadlockInContentUriPermissionApis()) {
+                final int filterCallingUid = callingUid > 0 ? callingUid : Binder.getCallingUid();
+                // Result callers cannot share their identity via
+                // {@link ActivityOptions#setShareIdentityEnabled(boolean)} since
+                // {@link android.app.Activity#setResult} doesn't have a
+                // {@link android.os.Bundle}.
+                try {
+                    callerInfo = ActivityCallerState.computeCallerInfo(
+                            ActivityTaskManagerService.this, data, filterCallingUid,
+                            getPackageManager().getNameForUid(filterCallingUid),
+                            /* isCallerShareIdentityEnabled */ false);
+                } catch (RemoteException e) {
+                    throw new RuntimeException(e);
+                }
+            } else {
+                callerInfo = null;
+            }
 
             synchronized (mGlobalLock) {
-                r.sendResult(callingUid, resultWho, requestCode, resultCode, data, new Binder(),
-                        dataGrants);
+                r.sendResult(callingUid, resultWho, requestCode, resultCode, data, callerToken,
+                        dataGrants, callerInfo);
             }
         }
 
@@ -7413,7 +7776,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     return;
                 }
                 final ResolveInfo ri = mContext.getPackageManager()
-                        .resolveActivity(new Intent(Intent.ACTION_FACTORY_TEST), STOCK_PM_FLAGS);
+                        .resolveActivity(new Intent(Intent.ACTION_FACTORY_TEST),
+                                PackageManager.ResolveInfoFlags.of(STOCK_PM_FLAGS));
                 final CharSequence errorMsg;
                 if (ri != null) {
                     final ActivityInfo ai = ri.activityInfo;
@@ -7545,12 +7909,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
 
         @Override
         public void stopAndKillAppForUpdate(String packageName, @UserIdInt int userId, int appId) {
-            if (!com.android.window.flags.Flags.enableAppRestartAfterUpdate()) {
-                ProtoLog.e(WM_DEBUG_PACKAGE_UPDATE,
-                        "Cannot use stopAndKillApp when enableAppRestartAfterUpdate flag is "
-                                + "disabled");
-                return;
-            }
             if (packageName == null) {
                 return;
             }
@@ -7587,7 +7945,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
                             "Package %s no process with activities in it.", packageName);
                     killApplicationAsync(packageName, appId, userId, "killDueToPackageUpdate",
-                            ApplicationExitInfo.REASON_PACKAGE_UPDATED);
+                            ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                            ApplicationExitInfo.SUBREASON_UNKNOWN);
                 } else {
                     mPkgToStoppingProcessMap.put(packageName, processesToWait);
                     for (int i = 0; i < processesToWait.size(); i++) {
@@ -7609,7 +7968,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         mAmInternal.killApplicationSync(packageName, appId,
                                 userId,
                                 "stopPackageTimeout",
-                                ApplicationExitInfo.REASON_PACKAGE_UPDATED);
+                                ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                                ApplicationExitInfo.SUBREASON_UNKNOWN);
                     }, STOP_TIMEOUT);
                 }
             }
@@ -7741,9 +8101,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
 
         @Override
-        public boolean dumpForProcesses(FileDescriptor fd, PrintWriter pw, boolean dumpAll,
-                String dumpPackage, int dumpAppId, boolean needSep, boolean testPssMode,
-                int wakefulness) {
+        public boolean dumpForProcesses(FileDescriptor fd, @NonNull IndentingPrintWriter pw,
+                boolean dumpAll, String dumpPackage, int dumpAppId, boolean needSep,
+                boolean testPssMode, int wakefulness) {
             synchronized (mGlobalLock) {
                 if (mHomeProcess != null && (dumpPackage == null
                         || mHomeProcess.containsPackage(dumpPackage))) {
@@ -7751,7 +8111,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         pw.println();
                         needSep = false;
                     }
-                    pw.println("  mHomeProcess: " + mHomeProcess);
+                    pw.println("mHomeProcess: " + mHomeProcess);
                 }
                 if (mPreviousProcess != null && (dumpPackage == null
                         || mPreviousProcess.containsPackage(dumpPackage))) {
@@ -7759,12 +8119,12 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         pw.println();
                         needSep = false;
                     }
-                    pw.println("  mPreviousProcess: " + mPreviousProcess);
+                    pw.println("mPreviousProcess: " + mPreviousProcess);
                 }
                 if (dumpAll && (mPreviousProcess == null || dumpPackage == null
                         || mPreviousProcess.containsPackage(dumpPackage))) {
                     StringBuilder sb = new StringBuilder(128);
-                    sb.append("  mPreviousProcessVisibleTime: ");
+                    sb.append("mPreviousProcessVisibleTime: ");
                     TimeUtils.formatDuration(mPreviousProcessVisibleTime, sb);
                     pw.println(sb);
                 }
@@ -7774,11 +8134,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                         pw.println();
                         needSep = false;
                     }
-                    pw.println("  mHeavyWeightProcess: " + mHeavyWeightProcess);
+                    pw.println("mHeavyWeightProcess: " + mHeavyWeightProcess);
                 }
                 if (dumpPackage == null) {
-                    pw.println("  mGlobalConfiguration: " + getGlobalConfiguration());
-                    mRootWindowContainer.dumpDisplayConfigs(pw, "  ");
+                    pw.println("mGlobalConfiguration: " + getGlobalConfiguration());
+                    mRootWindowContainer.dumpDisplayConfigs(pw);
                 }
                 if (dumpAll) {
                     if (mCompatModePackages.getPackages().size() > 0) {
@@ -7914,7 +8274,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 if (mCurAppTimeTracker != null) {
                     mCurAppTimeTracker.dumpDebug(proto, CURRENT_TRACKER, true);
                 }
-
             }
         }
 
@@ -7962,7 +8321,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         @Override
         public void removeUser(int userId) {
             synchronized (mGlobalLock) {
-                mRootWindowContainer.removeUser(userId);
+                mRootWindowContainer.mTaskRestorationController.removeUser(userId);
                 mPackageConfigPersister.removeUser(userId);
             }
         }
@@ -8209,6 +8568,16 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         }
 
         @Override
+        public boolean isUidForegroundForDevice(int uid, int deviceId) {
+            if (!android.companion.virtualdevice.flags.Flags.computerControlAccess()) {
+                Slog.w(TAG, "computer_control_access flag not enabled, "
+                        + "isUidForegroundForDevice returning false");
+                return false;
+            }
+            return ActivityTaskManagerService.this.hasActiveVisibleWindowForDevice(uid, deviceId);
+        }
+
+        @Override
         public void setDeviceOwnerUid(int uid) {
             synchronized (mGlobalLock) {
                 ActivityTaskManagerService.this.setDeviceOwnerUid(uid);
@@ -8228,7 +8597,6 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                 mCompanionAppUidsMap.put(userId, companionAppUids);
             }
         }
-
 
         @Override
         public boolean isBaseOfLockedTask(String packageName) {
@@ -8423,7 +8791,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         @Override
         public boolean removeTask(int taskId, @NonNull String reason) {
             synchronized (ActivityTaskManagerService.this.mGlobalLock) {
-                return ActivityTaskManagerService.this.removeTask(taskId, reason);
+                return ActivityTaskManagerService.this.removeTask(taskId, reason,
+                        SYSTEM_UID, INVALID_PID);
             }
         }
 
@@ -8449,5 +8818,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             sIsPip2ExperimentEnabled = Flags.enablePip2() && (!isTv || Flags.enablePip2OnTv());
         }
         return sIsPip2ExperimentEnabled;
+    }
+
+    LaunchParamsControllerV2 getLaunchParamsControllerV2() {
+        return mLaunchParamsControllerV2;
     }
 }

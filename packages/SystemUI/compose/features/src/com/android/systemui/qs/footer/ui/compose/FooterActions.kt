@@ -194,7 +194,7 @@ fun FooterActions(viewModel: FooterActionsViewModel, modifier: Modifier = Modifi
             Modifier.animatedBackground(
                 { backgroundColor },
                 backgroundAlphaValue,
-                RoundedCornerShape(topStart = backgroundTopRadius, topEnd = backgroundTopRadius),
+                { RoundedCornerShape(topStart = backgroundTopRadius, topEnd = backgroundTopRadius) },
             )
         }
 
@@ -612,7 +612,6 @@ private fun Modifier.animatedWidth(): Modifier {
 }
 
 /** Animate the height of this composable based on [scale]. */
-@Composable
 private fun Modifier.animatedScaledHeight(scale: () -> Float): Modifier {
     return layout { measurable, constraints ->
         val newHeight = (constraints.maxHeight * scale()).roundToInt()

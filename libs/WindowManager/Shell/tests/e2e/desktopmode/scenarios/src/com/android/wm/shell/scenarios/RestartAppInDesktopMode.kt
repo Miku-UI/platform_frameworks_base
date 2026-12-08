@@ -38,7 +38,7 @@ abstract class RestartAppInDesktopMode(
 
     @Before
     fun setup() {
-        assumeTrue("isTablet", tapl.isTablet)
+        assumeTrue("isLargeScreen", tapl.launcherProcessInfo.isLargeScreen)
     }
 
     @Test
@@ -88,6 +88,6 @@ abstract class RestartAppInDesktopMode(
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

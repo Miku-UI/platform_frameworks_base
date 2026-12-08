@@ -18,27 +18,50 @@ package com.android.server.devicepolicy;
 
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
+import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.AlarmManager;
 import android.app.AlarmManager.OnAlarmListener;
 import android.app.admin.DeviceAdminReceiver;
+import android.app.admin.INetworkLogEventsCallback;
 import android.app.admin.NetworkEvent;
+import android.app.admin.flags.Flags;
+import android.content.pm.ParceledListSlice;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.LongSparseArray;
 import android.util.Slog;
+import android.util.SparseArray;
 
-import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.Preconditions;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * A Handler class for managing network logging on a background thread.
+ *
+ * <p>Operates in two distinct modes based on whether streaming observers are registered:
+ *
+ * <ul>
+ *   <li><b>Legacy Batching Mode:</b> Default mode when no streaming callbacks are registered.
+ *       Events are accumulated into full batches of {@link #MAX_EVENTS_PER_BATCH} (or finalized on
+ *       timeout) and delivered via {@link DeviceAdminReceiver#ACTION_NETWORK_LOGS_AVAILABLE}
+ *       broadcast.
+ *   <li><b>Streaming Mode:</b> Active when one or more {@link INetworkLogEventsCallback}s are
+ *       registered. Events are accumulated into a mini-batch and dispatched to callbacks every 1
+ *       minute via {@link #MSG_DISPATCH_STREAMING_EVENTS}. Legacy batch availability broadcasts are
+ *       suppressed.
+ * </ul>
  */
 final class NetworkLoggingHandler extends Handler {
 
@@ -58,71 +81,48 @@ final class NetworkLoggingHandler extends Handler {
     private static final long BATCH_FINALIZATION_TIMEOUT_MS = 90 * 60 * 1000; // 1.5h
     private static final long BATCH_FINALIZATION_TIMEOUT_ALARM_INTERVAL_MS = 30 * 60 * 1000; // 30m
 
-    private static final String NETWORK_LOGGING_TIMEOUT_ALARM_TAG = "NetworkLogging.batchTimeout";
+    private static final String NETWORK_LOGGING_TIMEOUT_ALARM_TAG_PREFIX =
+            "NetworkLogging.batchTimeout";
 
     /** Delay after which older batches get discarded after a retrieval. */
     private static final long RETRIEVED_BATCH_DISCARD_DELAY_MS = 5 * 60 * 1000; // 5m
 
-    /** Throttle batch finalization to 10 seconds.*/
+    /** Throttle batch finalization to 10 seconds. */
     private static final long FORCE_FETCH_THROTTLE_NS = TimeUnit.SECONDS.toNanos(10);
-    /** Timestamp of the last call to finalise a batch. Used for throttling forced finalization.*/
-    @GuardedBy("this")
-    private long mLastFinalizationNanos = -1;
 
-    /** Do not call into mDpm with locks held */
+    /** Timeout for synchronous handler operations dispatched via runWithScissors. */
+    private static final long HANDLER_SYNC_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(5);
+
+    /**
+     * Do not call into mDpm synchronously from inside a runWithScissors block or with locks held to
+     * avoid deadlocks.
+     */
     private final DevicePolicyManagerService mDpm;
+
     private final AlarmManager mAlarmManager;
 
     private long mId;
     private int mTargetUserId;
 
-    private final OnAlarmListener mBatchTimeoutAlarmListener = new OnAlarmListener() {
-        @Override
-        public void onAlarm() {
-            Slog.d(TAG, "Received a batch finalization timeout alarm, finalizing "
-                    + mNetworkEvents.size() + " pending events.");
-            Bundle notificationExtras = null;
-            synchronized (NetworkLoggingHandler.this) {
-                notificationExtras = finalizeBatchAndBuildAdminMessageLocked();
-            }
-            if (notificationExtras != null) {
-                notifyDeviceOwnerOrProfileOwner(notificationExtras);
-            }
-        }
-    };
+    @VisibleForTesting static final int LOG_NETWORK_EVENT_MSG = 1;
+    @VisibleForTesting static final int MSG_DISPATCH_STREAMING_EVENTS = 2;
 
-    @VisibleForTesting
-    static final int LOG_NETWORK_EVENT_MSG = 1;
+    private static final long STREAMING_DISPATCH_INTERVAL_MS = TimeUnit.MINUTES.toMillis(1);
 
-    /** Network events accumulated so far to be finalized into a batch at some point. */
-    @GuardedBy("this")
-    private ArrayList<NetworkEvent> mNetworkEvents = new ArrayList<>();
+    private final SparseArray<INetworkLogEventsCallback> mNetworkLogEventsCallbacks =
+            new SparseArray<>();
 
-    /**
-     * Up to {@code MAX_BATCHES} finalized batches of logs ready to be retrieved by the admin.
-     * Already retrieved batches are discarded after {@code RETRIEVED_BATCH_DISCARD_DELAY_MS}.
-     */
-    @GuardedBy("this")
-    private final LongSparseArray<ArrayList<NetworkEvent>> mBatches =
-            new LongSparseArray<>(MAX_BATCHES);
-
-    @GuardedBy("this")
     private boolean mPaused = false;
 
-    // each full batch is represented by its token, which the DPC has to provide back to retrieve it
-    @GuardedBy("this")
-    private long mCurrentBatchToken;
-
-    @GuardedBy("this")
-    private long mLastRetrievedBatchToken;
+    private ModeHandler mCurrentModeHandler = new BatchMessageHandler();
 
     NetworkLoggingHandler(Looper looper, DevicePolicyManagerService dpm, int targetUserId) {
         this(looper, dpm, 0 /* event id */, targetUserId);
     }
 
     @VisibleForTesting
-    NetworkLoggingHandler(Looper looper, DevicePolicyManagerService dpm, long id,
-            int targetUserId) {
+    NetworkLoggingHandler(
+            Looper looper, DevicePolicyManagerService dpm, long id, int targetUserId) {
         super(looper);
         this.mDpm = dpm;
         this.mAlarmManager = mDpm.mInjector.getAlarmManager();
@@ -130,182 +130,539 @@ final class NetworkLoggingHandler extends Handler {
         this.mTargetUserId = targetUserId;
     }
 
-    @Override
-    public void handleMessage(Message msg) {
-        switch (msg.what) {
-            case LOG_NETWORK_EVENT_MSG: {
-                final NetworkEvent networkEvent = msg.getData().getParcelable(NETWORK_EVENT_KEY, android.app.admin.NetworkEvent.class);
-                if (networkEvent != null) {
-                    Bundle notificationExtras = null;
-                    synchronized (NetworkLoggingHandler.this) {
-                        mNetworkEvents.add(networkEvent);
-                        if (mNetworkEvents.size() >= MAX_EVENTS_PER_BATCH) {
-                            notificationExtras = finalizeBatchAndBuildAdminMessageLocked();
-                        }
-                    }
-                    if (notificationExtras != null) {
-                        notifyDeviceOwnerOrProfileOwner(notificationExtras);
-                    }
-                }
-                break;
-            }
-            default: {
-                Slog.d(TAG, "NetworkLoggingHandler received an unknown of message.");
-                break;
-            }
+    private void checkHandlerThread() {
+        Preconditions.checkState(
+                getLooper().isCurrentThread(), "Must be called on the handler thread");
+    }
+
+    /**
+     * Interface defining the operations supported by the active network logging mode handler (e.g.
+     * {@link BatchMessageHandler} or {@link StreamingMessageHandler}).
+     */
+    private interface ModeHandler {
+        /** Adds a network event to the active buffer. */
+        void addEvent(NetworkEvent event);
+
+        /** Pauses event logging timers or operations for the active mode. */
+        void pause();
+
+        /** Resumes event logging operations. */
+        void resume();
+
+        /** Discards pending events in the active mode buffer. */
+        void discardLogs();
+
+        /** Stops timers or alarms associated with the active mode. */
+        void stop();
+
+        /** Retrieves pending events to be handed over during mode transitions. */
+        @NonNull
+        List<NetworkEvent> getPendingEvents();
+    }
+
+    /**
+     * Sets or clears the streaming callback for the specified UID.
+     *
+     * <p>The presence of registered callbacks determines whether the handler operates in Streaming
+     * Mode (when {@code mNetworkLogEventsCallbacks.size() > 0}) or Legacy Batching Mode (when
+     * empty).
+     *
+     * @param uid The UID of the caller.
+     * @param callback The callback to receive network events, or {@code null} to remove the
+     *     callback for the specified UID.
+     */
+    void setNetworkLogEventsCallback(int uid, @Nullable INetworkLogEventsCallback callback) {
+        post(
+                () -> {
+                    storeOrRemoveCallback(uid, callback);
+                    maybeSwitchStreamingMode();
+                });
+    }
+
+    private void storeOrRemoveCallback(int uid, @Nullable INetworkLogEventsCallback callback) {
+        checkHandlerThread();
+        if (callback == null) {
+            mNetworkLogEventsCallbacks.remove(uid);
+            Slog.d(TAG, "Cleared network log callback for UID " + uid);
+        } else {
+            mNetworkLogEventsCallbacks.put(uid, callback);
+            Slog.d(TAG, "Set network log callback for UID " + uid);
         }
     }
 
-    void scheduleBatchFinalization() {
-        final long when = SystemClock.elapsedRealtime() + BATCH_FINALIZATION_TIMEOUT_MS;
-        // We use alarm manager and not just postDelayed here to ensure the batch gets finalized
-        // even if the device goes to sleep.
-        mAlarmManager.setWindow(AlarmManager.ELAPSED_REALTIME_WAKEUP, when,
-                BATCH_FINALIZATION_TIMEOUT_ALARM_INTERVAL_MS, NETWORK_LOGGING_TIMEOUT_ALARM_TAG,
-                mBatchTimeoutAlarmListener, this);
-        Slog.d(TAG, "Scheduled a new batch finalization alarm " + BATCH_FINALIZATION_TIMEOUT_MS
-                + "ms from now.");
+    private boolean isStreamingModeEnabled() {
+        checkHandlerThread();
+        return mNetworkLogEventsCallbacks.size() > 0;
+    }
+
+    private void maybeSwitchStreamingMode() {
+        checkHandlerThread();
+        final boolean hasCallbacks = isStreamingModeEnabled();
+        if (hasCallbacks && (mCurrentModeHandler instanceof BatchMessageHandler)) {
+            // First callback registered -> switch from batch mode to streaming mode
+            List<NetworkEvent> pending = mCurrentModeHandler.getPendingEvents();
+            mCurrentModeHandler.stop();
+            mCurrentModeHandler = new StreamingMessageHandler(pending);
+        } else if (!hasCallbacks && (mCurrentModeHandler instanceof StreamingMessageHandler)) {
+            // Last callback removed -> switch from streaming mode to batch mode
+            List<NetworkEvent> pending = mCurrentModeHandler.getPendingEvents();
+            mCurrentModeHandler.stop();
+            BatchMessageHandler batchHandler = new BatchMessageHandler(pending);
+            mCurrentModeHandler = batchHandler;
+            batchHandler.checkBatchFull();
+        }
+    }
+
+    private void addNetworkEvent(NetworkEvent networkEvent) {
+        checkHandlerThread();
+        mCurrentModeHandler.addEvent(networkEvent);
+    }
+
+    @Override
+    public void handleMessage(Message msg) {
+        checkHandlerThread();
+        switch (msg.what) {
+            case LOG_NETWORK_EVENT_MSG:
+                final NetworkEvent networkEvent =
+                        msg.getData()
+                                .getParcelable(
+                                        NETWORK_EVENT_KEY, android.app.admin.NetworkEvent.class);
+                if (networkEvent != null) {
+                    addNetworkEvent(networkEvent);
+                }
+                break;
+            case MSG_DISPATCH_STREAMING_EVENTS:
+                if (mCurrentModeHandler instanceof StreamingMessageHandler streamingHandler) {
+                    streamingHandler.dispatchMiniBatch();
+                }
+                break;
+            default:
+                Slog.d(TAG, "NetworkLoggingHandler received an unknown message: " + msg.what);
+                break;
+        }
     }
 
     /**
      * Forces batch finalisation. Throttled to 10 seconds per batch finalisation.
+     *
      * @return the number of milliseconds to wait until batch finalisation can be forced.
      */
     long forceBatchFinalization() {
-        Bundle notificationExtras;
-        synchronized (this) {
-            final long toWaitNanos =
-                mLastFinalizationNanos + FORCE_FETCH_THROTTLE_NS - System.nanoTime();
-            if (toWaitNanos > 0) {
-                return NANOSECONDS.toMillis(toWaitNanos) + 1; // Round up.
-            }
-            notificationExtras = finalizeBatchAndBuildAdminMessageLocked();
+        final AtomicLong waitMillis = new AtomicLong();
+        final boolean success =
+                runWithScissors(
+                        () -> {
+                            if (mCurrentModeHandler instanceof BatchMessageHandler batchHandler) {
+                                waitMillis.set(batchHandler.forceBatchFinalization());
+                            }
+                        },
+                        HANDLER_SYNC_TIMEOUT_MS);
+        if (!success) {
+            Slog.w(TAG, "Timed out waiting for handler thread to force batch finalization.");
         }
-        if (notificationExtras != null) {
-            notifyDeviceOwnerOrProfileOwner(notificationExtras);
-        }
-        return 0;
+        return waitMillis.get();
     }
 
-    synchronized void pause() {
-        Slog.d(TAG, "Paused network logging");
-        mPaused = true;
+    void scheduleBatchFinalization() {
+        post(
+                () -> {
+                    if (mCurrentModeHandler instanceof BatchMessageHandler batchHandler) {
+                        batchHandler.scheduleBatchFinalization();
+                    }
+                });
+    }
+
+    void pause() {
+        post(
+                () -> {
+                    Slog.d(TAG, "Paused network logging");
+                    mPaused = true;
+                    mCurrentModeHandler.pause();
+                });
     }
 
     void resume() {
-        Bundle notificationExtras = null;
-        synchronized (this) {
-            if (!mPaused) {
-                Slog.d(TAG, "Attempted to resume network logging, but logging is not paused.");
-                return;
-            }
+        post(
+                () -> {
+                    if (!mPaused) {
+                        Slog.d(
+                                TAG,
+                                "Attempted to resume network logging, but logging is not paused.");
+                        return;
+                    }
+                    Slog.d(TAG, "Resumed network logging.");
+                    mPaused = false;
+                    mCurrentModeHandler.resume();
+                });
+    }
 
-            Slog.d(TAG, "Resumed network logging. Current batch=" + mCurrentBatchToken
-                    + ", LastRetrievedBatch=" + mLastRetrievedBatchToken);
-            mPaused = false;
+    void discardLogs() {
+        post(
+                () -> {
+                    mCurrentModeHandler.discardLogs();
+                    Slog.d(TAG, "Discarded all network logs");
+                });
+    }
 
-            // If there is a batch ready that the device owner or profile owner hasn't been
-            // notified about, do it now.
-            if (mBatches.size() > 0 && mLastRetrievedBatchToken != mCurrentBatchToken) {
-                scheduleBatchFinalization();
-                notificationExtras = buildAdminMessageLocked();
+    void stop() {
+        post(
+                () -> {
+                    mCurrentModeHandler.stop();
+                    Slog.d(TAG, "Stopped network logging handler and canceled alarm");
+                });
+    }
+
+    private void assignIds(List<NetworkEvent> events) {
+        checkHandlerThread();
+        for (NetworkEvent event : events) {
+            event.setId(mId);
+            if (mId == Long.MAX_VALUE) {
+                Slog.i(TAG, "Reached maximum id value; wrapping around.");
+                mId = 0;
+            } else {
+                mId++;
             }
         }
-        if (notificationExtras != null) {
-            notifyDeviceOwnerOrProfileOwner(notificationExtras);
-        }
     }
 
-    synchronized void discardLogs() {
-        mBatches.clear();
-        mNetworkEvents = new ArrayList<>();
-        Slog.d(TAG, "Discarded all network logs");
+    /**
+     * Sends a broadcast to the device management app notifying that a batch of network logs is
+     * available.
+     *
+     * <p>Always dispatched asynchronously via {@link #post} to avoid calling into {@link #mDpm}
+     * while holding locks or from within a synchronous {@link #runWithScissors} block.
+     */
+    private void notifyDeviceManagementApp(Bundle extras) {
+        post(
+                () -> {
+                    Slog.d(
+                            TAG,
+                            "Sending network logging batch broadcast to device management app, "
+                                    + "batchToken: "
+                                    + extras.getLong(
+                                            DeviceAdminReceiver.EXTRA_NETWORK_LOGS_TOKEN, -1)
+                                    + " for userId: "
+                                    + mTargetUserId);
+                    mDpm.sendDeviceManagementAppCommand(
+                            DeviceAdminReceiver.ACTION_NETWORK_LOGS_AVAILABLE,
+                            extras,
+                            mTargetUserId);
+                });
     }
 
-    @GuardedBy("this")
-    /** @return extras if a message should be sent to the device owner or profile owner */
-    private Bundle finalizeBatchAndBuildAdminMessageLocked() {
-        mLastFinalizationNanos = System.nanoTime();
-        Bundle notificationExtras = null;
-        if (mNetworkEvents.size() > 0) {
-            // Assign ids to the events.
-            for (NetworkEvent event : mNetworkEvents) {
-                event.setId(mId);
-                if (mId == Long.MAX_VALUE) {
-                    Slog.i(TAG, "Reached maximum id value; wrapping around ." + mCurrentBatchToken);
-                    mId = 0;
-                } else {
-                    mId++;
-                }
-            }
-            // Finalize the batch and start a new one from scratch.
-            if (mBatches.size() >= MAX_BATCHES) {
-                // Remove the oldest batch if we hit the limit.
-                mBatches.removeAt(0);
-            }
-            mCurrentBatchToken++;
-            mBatches.append(mCurrentBatchToken, mNetworkEvents);
-            mNetworkEvents = new ArrayList<>();
-            if (!mPaused) {
-                notificationExtras = buildAdminMessageLocked();
-            }
-        } else {
-            // Don't notify the admin, since there are no events; DPC can still retrieve
-            // the last full batch if not paused.
-            Slog.d(TAG, "Was about to finalize the batch, but there were no events to send to"
-                    + " the DPC, the batchToken of last available batch: " + mCurrentBatchToken);
-        }
-        // Regardless of whether the batch was non-empty schedule a new finalization after timeout.
-        scheduleBatchFinalization();
-        return notificationExtras;
-    }
-
-    @GuardedBy("this")
-    /** Build extras notification to the admin. Should only be called when there
-        is a batch available. */
-    private Bundle buildAdminMessageLocked() {
-        final Bundle extras = new Bundle();
-        final int lastBatchSize = mBatches.valueAt(mBatches.size() - 1).size();
-        extras.putLong(DeviceAdminReceiver.EXTRA_NETWORK_LOGS_TOKEN, mCurrentBatchToken);
-        extras.putInt(DeviceAdminReceiver.EXTRA_NETWORK_LOGS_COUNT, lastBatchSize);
-        return extras;
-    }
-
-    /** Sends a notification to the device owner or profile owner. Should not hold locks as
-        DevicePolicyManagerService may call into NetworkLoggingHandler. */
-    private void notifyDeviceOwnerOrProfileOwner(Bundle extras) {
-        if (Thread.holdsLock(this)) {
-            Slog.wtfStack(TAG, "Shouldn't be called with NetworkLoggingHandler lock held");
-            return;
-        }
-        Slog.d(TAG, "Sending network logging batch broadcast to device owner or profile owner, "
-                + "batchToken: "
-                + extras.getLong(DeviceAdminReceiver.EXTRA_NETWORK_LOGS_TOKEN, -1));
-        mDpm.sendDeviceOwnerOrProfileOwnerCommand(DeviceAdminReceiver.ACTION_NETWORK_LOGS_AVAILABLE,
-                extras, mTargetUserId);
-    }
-
-    synchronized List<NetworkEvent> retrieveFullLogBatch(final long batchToken) {
-        final int index = mBatches.indexOfKey(batchToken);
-        if (index < 0) {
-            // Invalid token or batch has already been discarded.
+    List<NetworkEvent> retrieveFullLogBatch(final long batchToken) {
+        final AtomicReference<List<NetworkEvent>> result = new AtomicReference<>();
+        final boolean success =
+                runWithScissors(
+                        () -> {
+                            if (mCurrentModeHandler instanceof BatchMessageHandler batchHandler) {
+                                result.set(batchHandler.getBatch(batchToken));
+                            }
+                        },
+                        HANDLER_SYNC_TIMEOUT_MS);
+        if (!success || result.get() == null) {
+            Slog.w(TAG, "Failed to retrieve full log batch for token " + batchToken);
             return null;
         }
+        post(
+                () -> {
+                    if (mCurrentModeHandler instanceof BatchMessageHandler batchHandler) {
+                        batchHandler.markBatchAsRetrieved(batchToken);
+                    }
+                });
+        return result.get();
+    }
 
-        // Schedule this and older batches to be discarded after a delay to lessen memory load
-        // without interfering with the admin's ability to collect logs out-of-order.
-        // It isn't critical and we allow it to be delayed further if the phone sleeps, so we don't
-        // use the alarm manager here.
-        postDelayed(() -> {
-            synchronized(this) {
+    /** Helper class managing the state and operations for Legacy Batching Mode. */
+    private final class BatchMessageHandler implements ModeHandler {
+        private ArrayList<NetworkEvent> mNetworkEvents;
+        private final LongSparseArray<ArrayList<NetworkEvent>> mBatches =
+                new LongSparseArray<>(MAX_BATCHES);
+        private long mCurrentBatchToken;
+        private long mLastRetrievedBatchToken;
+        private long mLastFinalizationNanos = -1;
+
+        private final OnAlarmListener mBatchTimeoutAlarmListener =
+                new OnAlarmListener() {
+                    @Override
+                    public void onAlarm() {
+                        checkHandlerThread();
+                        Slog.d(
+                                TAG,
+                                "Received a batch finalization timeout alarm, finalizing "
+                                        + mNetworkEvents.size()
+                                        + " pending events.");
+                        if (mCurrentModeHandler == BatchMessageHandler.this) {
+                            finalizeBatchAndNotify();
+                        }
+                    }
+                };
+
+        BatchMessageHandler() {
+            this(new ArrayList<>());
+        }
+
+        BatchMessageHandler(List<NetworkEvent> initialEvents) {
+            mNetworkEvents = new ArrayList<>(initialEvents);
+        }
+
+        @Override
+        public void addEvent(NetworkEvent event) {
+            checkHandlerThread();
+            mNetworkEvents.add(event);
+            checkBatchFull();
+        }
+
+        void checkBatchFull() {
+            checkHandlerThread();
+            if (mNetworkEvents.size() >= MAX_EVENTS_PER_BATCH) {
+                finalizeBatchAndNotify();
+            }
+        }
+
+        void scheduleBatchFinalization() {
+            checkHandlerThread();
+            final long when = SystemClock.elapsedRealtime() + BATCH_FINALIZATION_TIMEOUT_MS;
+            String alarmTag =
+                    Flags.multiUserManagementReporting()
+                            ? NETWORK_LOGGING_TIMEOUT_ALARM_TAG_PREFIX + "_" + mTargetUserId
+                            : NETWORK_LOGGING_TIMEOUT_ALARM_TAG_PREFIX;
+            mAlarmManager.setWindow(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    when,
+                    BATCH_FINALIZATION_TIMEOUT_ALARM_INTERVAL_MS,
+                    alarmTag,
+                    mBatchTimeoutAlarmListener,
+                    NetworkLoggingHandler.this);
+            Slog.d(
+                    TAG,
+                    "Scheduled a new batch finalization alarm "
+                            + BATCH_FINALIZATION_TIMEOUT_MS
+                            + "ms from now for "
+                            + mTargetUserId);
+        }
+
+        long forceBatchFinalization() {
+            checkHandlerThread();
+            final long toWaitNanos =
+                    mLastFinalizationNanos + FORCE_FETCH_THROTTLE_NS - System.nanoTime();
+            if (toWaitNanos > 0) {
+                return NANOSECONDS.toMillis(toWaitNanos) + 1; // Round up.
+            }
+            finalizeBatchAndNotify();
+            return 0;
+        }
+
+        @Override
+        public void pause() {
+            checkHandlerThread();
+            // When paused, we continue collecting events into batches, but notification broadcasts
+            // are suppressed until resume() is called.
+        }
+
+        @Override
+        public void resume() {
+            checkHandlerThread();
+            if (mBatches.size() > 0 && mLastRetrievedBatchToken != mCurrentBatchToken) {
+                scheduleBatchFinalization();
+                notifyDeviceManagementApp(buildAdminMessage());
+            }
+        }
+
+        @Override
+        public void discardLogs() {
+            checkHandlerThread();
+            mBatches.clear();
+            mNetworkEvents.clear();
+        }
+
+        @Override
+        public void stop() {
+            checkHandlerThread();
+            mAlarmManager.cancel(mBatchTimeoutAlarmListener);
+        }
+
+        @Override
+        public List<NetworkEvent> getPendingEvents() {
+            checkHandlerThread();
+            return new ArrayList<>(mNetworkEvents);
+        }
+
+        Bundle finalizeBatch() {
+            checkHandlerThread();
+            mLastFinalizationNanos = System.nanoTime();
+            Bundle adminMessage = null;
+            if (mNetworkEvents.size() > 0) {
+                assignIds(mNetworkEvents);
+                if (mBatches.size() >= MAX_BATCHES) {
+                    mBatches.removeAt(0);
+                }
+                mCurrentBatchToken++;
+                mBatches.append(mCurrentBatchToken, mNetworkEvents);
+                mNetworkEvents = new ArrayList<>();
+                if (!mPaused) {
+                    adminMessage = buildAdminMessage();
+                }
+            } else {
+                Slog.d(
+                        TAG,
+                        "Was about to finalize the batch, but there were no events to send to"
+                                + " the DPC, the batchToken of last available batch: "
+                                + mCurrentBatchToken);
+            }
+            scheduleBatchFinalization();
+            return adminMessage;
+        }
+
+        void finalizeBatchAndNotify() {
+            checkHandlerThread();
+            Bundle adminMessage = finalizeBatch();
+            if (adminMessage != null) {
+                notifyDeviceManagementApp(adminMessage);
+            }
+        }
+
+        private Bundle buildAdminMessage() {
+            checkHandlerThread();
+            final Bundle extras = new Bundle();
+            final int lastBatchSize = mBatches.valueAt(mBatches.size() - 1).size();
+            extras.putLong(DeviceAdminReceiver.EXTRA_NETWORK_LOGS_TOKEN, mCurrentBatchToken);
+            extras.putInt(DeviceAdminReceiver.EXTRA_NETWORK_LOGS_COUNT, lastBatchSize);
+            return extras;
+        }
+
+        List<NetworkEvent> getBatch(final long batchToken) {
+            checkHandlerThread();
+            final int index = mBatches.indexOfKey(batchToken);
+            if (index < 0) {
+                Slog.w(
+                        TAG,
+                        "Failed to retrieve batch for token "
+                                + batchToken
+                                + ": batch not found or already discarded.");
+                return null;
+            }
+            return mBatches.valueAt(index);
+        }
+
+        void markBatchAsRetrieved(final long batchToken) {
+            checkHandlerThread();
+            mLastRetrievedBatchToken = batchToken;
+            // Schedule this and older batches to be discarded after a delay to lessen memory load
+            // without interfering with the admin's ability to collect logs out-of-order.
+            // It isn't critical and we allow it to be delayed further if the phone sleeps, so we
+            // don't use the alarm manager here.
+            postDelayed(
+                    () -> discardRetrievedBatches(batchToken), RETRIEVED_BATCH_DISCARD_DELAY_MS);
+        }
+
+        private void discardRetrievedBatches(final long batchToken) {
+            checkHandlerThread();
+            if (mCurrentModeHandler == BatchMessageHandler.this) {
                 while (mBatches.size() > 0 && mBatches.keyAt(0) <= batchToken) {
                     mBatches.removeAt(0);
                 }
             }
-        }, RETRIEVED_BATCH_DISCARD_DELAY_MS);
+        }
+    }
 
-        mLastRetrievedBatchToken = batchToken;
-        return mBatches.valueAt(index);
+    /** Helper class managing the state and operations for Streaming Mode. */
+    private final class StreamingMessageHandler implements ModeHandler {
+        private final ArrayList<NetworkEvent> mUnsentEvents;
+
+        StreamingMessageHandler() {
+            this(new ArrayList<>());
+        }
+
+        StreamingMessageHandler(List<NetworkEvent> initialEvents) {
+            mUnsentEvents = new ArrayList<>(initialEvents);
+            scheduleStreamingTimer();
+        }
+
+        @Override
+        public void addEvent(NetworkEvent event) {
+            checkHandlerThread();
+            mUnsentEvents.add(event);
+        }
+
+        void scheduleStreamingTimer() {
+            checkHandlerThread();
+            if (!mPaused && !hasMessages(MSG_DISPATCH_STREAMING_EVENTS)) {
+                sendEmptyMessageDelayed(
+                        MSG_DISPATCH_STREAMING_EVENTS, STREAMING_DISPATCH_INTERVAL_MS);
+                Slog.d(TAG, "Scheduled 1-minute timer for network log streaming");
+            }
+        }
+
+        void cancelStreamingTimer() {
+            checkHandlerThread();
+            removeMessages(MSG_DISPATCH_STREAMING_EVENTS);
+        }
+
+        @Override
+        public void pause() {
+            checkHandlerThread();
+            cancelStreamingTimer();
+        }
+
+        @Override
+        public void resume() {
+            checkHandlerThread();
+            scheduleStreamingTimer();
+        }
+
+        @Override
+        public void discardLogs() {
+            checkHandlerThread();
+            mUnsentEvents.clear();
+        }
+
+        @Override
+        public void stop() {
+            checkHandlerThread();
+            cancelStreamingTimer();
+        }
+
+        @Override
+        public List<NetworkEvent> getPendingEvents() {
+            checkHandlerThread();
+            return new ArrayList<>(mUnsentEvents);
+        }
+
+        void dispatchMiniBatch() {
+            checkHandlerThread();
+            if (!mUnsentEvents.isEmpty()) {
+                ParceledListSlice<NetworkEvent> slice = createNetworkEvents(mUnsentEvents);
+                mUnsentEvents.clear();
+                invokeAllCallbacks(slice);
+            }
+            scheduleStreamingTimer();
+        }
+
+        private ParceledListSlice<NetworkEvent> createNetworkEvents(List<NetworkEvent> events) {
+            checkHandlerThread();
+            events.sort(Comparator.comparingLong(NetworkEvent::getTimestamp));
+            assignIds(events);
+            return new ParceledListSlice<>(new ArrayList<>(events));
+        }
+
+        private void invokeAllCallbacks(ParceledListSlice<NetworkEvent> slice) {
+            checkHandlerThread();
+            for (int i = mNetworkLogEventsCallbacks.size() - 1; i >= 0; i--) {
+                int uid = mNetworkLogEventsCallbacks.keyAt(i);
+                INetworkLogEventsCallback cb = mNetworkLogEventsCallbacks.valueAt(i);
+                try {
+                    cb.onNewNetworkLogEvents(slice);
+                } catch (RemoteException e) {
+                    Slog.e(
+                            TAG,
+                            "Failed to invoke network log callback for UID "
+                                    + uid
+                                    + ", removing callback",
+                            e);
+                    mNetworkLogEventsCallbacks.removeAt(i);
+                }
+            }
+        }
     }
 }
-

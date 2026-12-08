@@ -34,7 +34,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -64,9 +63,7 @@ constructor(
         else emptyList()
 
     private val glanceableHubBlurRadiusFlows =
-        if (Flags.glanceableHubBlurredBackground())
-            glanceableHubTransitions.map { it.windowBlurRadius.logIfPossible(it.javaClass.name) }
-        else emptyList()
+        glanceableHubTransitions.map { it.windowBlurRadius.logIfPossible(it.javaClass.name) }
 
     private val glanceableHubBlurScaleFlows =
         glanceableHubTransitions.map { flow ->
@@ -76,22 +73,18 @@ constructor(
         }
 
     private val glanceableHubBlurScale =
-        if (!Flags.gestureBetweenHubAndLockscreenMotion()) {
-            emptyFlow()
-        } else {
-            combine(
-                    communalSceneInteractor.isCommunalVisible,
-                    glanceableHubBlurScaleFlows.merge(),
-                ) { isCommunalVisible, blurScale ->
-                    if (!isCommunalVisible) {
-                        // reset once we've exited the communal scene
-                        1f
-                    } else {
-                        blurScale
-                    }
+        combine(
+                communalSceneInteractor.isCommunalVisible,
+                glanceableHubBlurScaleFlows.merge(),
+            ) { isCommunalVisible, blurScale ->
+                if (!isCommunalVisible) {
+                    // reset once we've exited the communal scene
+                    1f
+                } else {
+                    blurScale
                 }
-                .distinctUntilChanged()
-        }
+            }
+            .distinctUntilChanged()
 
     private val _blurRadius =
         listOf(

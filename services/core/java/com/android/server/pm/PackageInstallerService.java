@@ -33,7 +33,6 @@ import static android.content.pm.PackageManager.INSTALL_UNARCHIVE_DRAFT;
 import static android.os.Process.INVALID_UID;
 import static android.os.Process.SYSTEM_UID;
 
-import static com.android.internal.app.LockedAppActivity.createLockedAppActivityUninstallIntent;
 import static com.android.internal.pm.pkg.component.ParsedAttribution.MAX_ATTRIBUTION_TAG_LEN;
 import static com.android.server.pm.PackageArchiver.isArchivingEnabled;
 import static com.android.server.pm.PackageInstallerSession.isValidVerificationPolicy;
@@ -49,7 +48,6 @@ import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.app.ActivityManager;
 import android.app.AppGlobals;
-import android.app.AppLockInternal;
 import android.app.AppOpsManager;
 import android.app.BroadcastOptions;
 import android.app.Notification;
@@ -76,6 +74,7 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageInstaller.DeveloperVerificationUserConfirmationInfo;
 import android.content.pm.PackageInstaller.InstallConstraints;
 import android.content.pm.PackageInstaller.InstallConstraintsResult;
+import android.content.pm.PackageInstaller.RegisteredAppStoreInfo;
 import android.content.pm.PackageInstaller.SessionInfo;
 import android.content.pm.PackageInstaller.SessionParams;
 import android.content.pm.PackageInstaller.UnarchivalStatus;
@@ -83,6 +82,7 @@ import android.content.pm.PackageItemInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.DeleteFlags;
 import android.content.pm.ParceledListSlice;
+import android.content.pm.SigningDetails;
 import android.content.pm.VersionedPackage;
 import android.content.pm.parsing.FrameworkParsingPackageUtils;
 import android.graphics.Bitmap;
@@ -155,6 +155,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -163,6 +164,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
@@ -233,7 +235,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     private AppOpsManager mAppOps;
     @NonNull
     private final DeveloperVerifierController mDeveloperVerifierController;
-    private final InstallDependencyHelper mInstallDependencyHelper;
+    private final RegisteredAppStoreController mRegisteredAppStoreController;
 
     private final HandlerThread mInstallThread;
     private final Handler mInstallHandler;
@@ -266,22 +268,24 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
      */
     private final Random mRandom = new SecureRandom();
 
+    private final ReentrantLock mSessionsLock = new ReentrantLock();
+
     /** All sessions allocated */
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private final SparseBooleanArray mAllocatedSessions = new SparseBooleanArray();
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private final SparseArray<PackageInstallerSession> mSessions = new SparseArray<>();
 
     /** Historical sessions kept around for debugging purposes */
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private final List<PackageInstallerHistoricalSession> mHistoricalSessions = new ArrayList<>();
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private final SparseIntArray mHistoricalSessionsByInstaller = new SparseIntArray();
 
     /** Sessions allocated to legacy users */
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private final SparseBooleanArray mLegacySessions = new SparseBooleanArray();
 
     /** Policy for allowing a silent update. */
@@ -323,6 +327,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 mPackageInstallerService.onBroadcastReady();
             }
         }
+
+        @Override
+        public void onUserUnlocked(@NonNull TargetUser user) {
+            mPackageInstallerService.onUserUnlocked(user.getUserIdentifier());
+        }
     }
 
     @NonNull
@@ -361,8 +370,9 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         mPackageArchiver = new PackageArchiver(mContext, mPm);
         mDeveloperVerifierController = DeveloperVerifierController.getInstance(context,
                 mInstallHandler, developerVerificationServiceProvider);
-        mInstallDependencyHelper = new InstallDependencyHelper(mContext,
-                mPm.mInjector.getSharedLibrariesImpl(), this);
+        mRegisteredAppStoreController = new RegisteredAppStoreController(mContext,
+                mPm.mInjector.getBackgroundHandler(),
+                mPm::snapshotComputer);
 
         LocalServices.getService(SystemServiceManager.class).startService(
                 new Lifecycle(context, this));
@@ -372,8 +382,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         return mStagingManager;
     }
 
-    InstallDependencyHelper getInstallDependencyHelper() {
-        return mInstallDependencyHelper;
+    RegisteredAppStoreController getRegisteredAppStoreController() {
+        return mRegisteredAppStoreController;
     }
 
     boolean okToSendBroadcasts()  {
@@ -382,10 +392,12 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
     public void systemReady() {
         mAppOps = mContext.getSystemService(AppOpsManager.class);
-        mStagingManager.systemReady();
         mGentleUpdateHelper.systemReady();
+        final int[] users = mPm.mUserManager.getUserIds();
+        mRegisteredAppStoreController.initialize(users);
 
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             readSessionsLocked();
             expireSessionsLocked();
 
@@ -405,30 +417,33 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 Slog.w(TAG, "Deleting orphan icon " + icon);
                 icon.delete();
             }
-        }
 
-        // Clean up the per-user developer verification policies in case some previous users have
-        // been removed since the last reboot.
-        final int[] users = mPm.mUserManager.getUserIds();
-        synchronized (mDeveloperVerificationPolicyPerUser) {
-            int size = mDeveloperVerificationPolicyPerUser.size();
-            for (int i = size - 1; i >= 0; i--) {
-                if (!ArrayUtils.contains(users, mDeveloperVerificationPolicyPerUser.keyAt(i))) {
-                    mDeveloperVerificationPolicyPerUser.removeAt(i);
+            // Clean up the per-user developer verification policies in case some previous users
+            // have been removed since the last reboot.
+            synchronized (mDeveloperVerificationPolicyPerUser) {
+                int size = mDeveloperVerificationPolicyPerUser.size();
+                for (int i = size - 1; i >= 0; i--) {
+                    if (!ArrayUtils.contains(users, mDeveloperVerificationPolicyPerUser.keyAt(i))) {
+                        mDeveloperVerificationPolicyPerUser.removeAt(i);
+                    }
+                }
+                // If the per-user developer verification policy was never set before for any user,
+                // add a default policy for the user.
+                for (int i = 0; i < users.length; i++) {
+                    if (mDeveloperVerificationPolicyPerUser.indexOfKey(users[i]) < 0) {
+                        mDeveloperVerificationPolicyPerUser
+                                .put(users[i], DEFAULT_VERIFICATION_POLICY);
+                    }
                 }
             }
-            // If the per-user developer verification policy was never set before for any user,
-            // add a default policy for the user.
-            for (int i = 0; i < users.length; i++) {
-                if (mDeveloperVerificationPolicyPerUser.indexOfKey(users[i]) < 0) {
-                    mDeveloperVerificationPolicyPerUser.put(users[i], DEFAULT_VERIFICATION_POLICY);
-                }
-            }
-        }
 
-        // Invalid sessions might have been marked while parsing. Re-write the database with
-        // the updated information.
-        mSettingsWriteRequest.runNow();
+            // Invalid sessions might have been marked while parsing. Re-write the database with
+            // the updated information.
+            mSettingsWriteRequest.runNow();
+        } finally {
+            mSessionsLock.unlock();
+        }
+        mStagingManager.systemReady();
     }
 
     private void onBroadcastReady() {
@@ -440,7 +455,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
     void restoreAndApplyStagedSessionIfNeeded() {
         List<StagingManager.StagedSession> stagedSessionsToRestore = new ArrayList<>();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
                 if (!session.isStaged()) {
@@ -461,6 +477,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     stagedSessionsToRestore.add(stagedSession);
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
         // Don't hold mSessions lock when calling restoreSessions, since it might trigger an APK
         // atomic install which needs to query sessions, which requires lock on mSessions.
@@ -468,7 +486,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         mStagingManager.restoreSessions(stagedSessionsToRestore, mPm.isDeviceUpgrading());
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void reconcileStagesLocked(String volumeUuid) {
         final ArraySet<File> unclaimedStages = getStagingDirsOnVolume(volumeUuid);
         // Ignore stages claimed by active sessions
@@ -498,8 +516,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     }
 
     public void onPrivateVolumeMounted(String volumeUuid) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             reconcileStagesLocked(volumeUuid);
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -509,7 +530,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public void freeStageDirs(String volumeUuid) {
         final ArraySet<File> unclaimedStagingDirsOnVolume = getStagingDirsOnVolume(volumeUuid);
         final long currentTimeMillis = System.currentTimeMillis();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
                 if (!unclaimedStagingDirsOnVolume.contains(session.stageDir)) {
@@ -533,13 +555,16 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     unclaimedStagingDirsOnVolume.remove(session.stageDir);
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
         removeStagingDirs(unclaimedStagingDirsOnVolume);
     }
 
     @Deprecated
     public File allocateStageDirLegacy(String volumeUuid, boolean isEphemeral) throws IOException {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             try {
                 final int sessionId = allocateSessionIdLocked();
                 mLegacySessions.put(sessionId, true);
@@ -549,19 +574,24 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             } catch (IllegalStateException e) {
                 throw new IOException(e);
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
     @Deprecated
     public String allocateExternalStageCidLegacy() {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final int sessionId = allocateSessionIdLocked();
             mLegacySessions.put(sessionId, true);
             return "smdl" + sessionId + ".tmp";
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void readSessionsLocked() {
         if (LOGD) Slog.v(TAG, "readSessionsLocked()");
 
@@ -582,7 +612,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                             session = PackageInstallerSession.readFromXml(in, mInternalCallback,
                                     mContext, mPm, mInstallThread.getLooper(), mStagingManager,
                                     mSessionsDir, this, mSilentUpdatePolicy,
-                                    mDeveloperVerifierController, mInstallDependencyHelper);
+                                    mDeveloperVerifierController);
                         } catch (Exception e) {
                             Slog.e(TAG, "Could not read session", e);
                             continue;
@@ -619,7 +649,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void expireSessionsLocked() {
         SparseArray<PackageInstallerSession> tmp = mSessions.clone();
         final int n = tmp.size();
@@ -654,7 +684,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
      * Moves a session (including the child sessions) from mSessions to mHistoricalSessions.
      * This should only be called on a root session.
      */
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void removeActiveSession(PackageInstallerSession session, boolean isSessionExpired) {
         mSessions.remove(session.sessionId);
         addHistoricalSessionLocked(session);
@@ -670,7 +700,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void addHistoricalSessionLocked(PackageInstallerSession session) {
         if (mHistoricalSessions.size() > HISTORICAL_SESSIONS_THRESHOLD) {
             Slog.d(TAG, "Historical sessions size reaches threshold, clear the oldest");
@@ -693,12 +723,20 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     private boolean writeSessions() {
         if (LOGD) Slog.v(TAG, "writeSessions()");
         final PackageInstallerSession[] sessions;
-        synchronized (mSessions) {
+        if (!mSessionsLock.tryLock()) {
+            return false;
+        }
+        try {
             final int size = mSessions.size();
             sessions = new PackageInstallerSession[size];
             for (int i = 0; i < size; i++) {
                 sessions[i] = mSessions.valueAt(i);
+                if (sessions[i].isLocked()) {
+                    return false;
+                }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
 
         FileOutputStream fos = null;
@@ -756,17 +794,18 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             // Draft sessions cannot be created through the public API.
             params.installFlags &= ~PackageManager.INSTALL_UNARCHIVE_DRAFT;
             return createSessionInternal(params, installerPackageName, callingAttributionTag,
-                    Binder.getCallingUid(), userId);
+                    Binder.getCallingUid(), Binder.getCallingPid(), userId);
         } catch (IOException e) {
             throw ExceptionUtils.wrap(e);
         }
     }
 
-    int createSessionInternal(SessionParams params, String installerPackageName,
-            String installerAttributionTag, int callingUid, int userId)
+    int createSessionInternal(SessionParams params, @Nullable String installerPackageName,
+            @Nullable String installerAttributionTag, int callingUid, int callingPid, int userId)
             throws IOException {
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, true, "createSession");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "createSession");
 
         if (mPm.isUserRestricted(userId, UserManager.DISALLOW_INSTALL_APPS)) {
             throw new SecurityException("User restriction prevents installing");
@@ -782,6 +821,17 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     != PackageManager.PERMISSION_GRANTED) {
                 throw new SecurityException(
                         "INSTALL_REASON_ROLLBACK requires the MANAGE_ROLLBACKS permission or the "
+                                + "TEST_MANAGE_ROLLBACKS permission");
+            }
+        }
+
+        if ((params.installFlags & PackageManager.INSTALL_ENABLE_ROLLBACK) != 0) {
+            if (mContext.checkCallingOrSelfPermission(Manifest.permission.MANAGE_ROLLBACKS)
+                    != PackageManager.PERMISSION_GRANTED &&
+                    mContext.checkCallingOrSelfPermission(Manifest.permission.TEST_MANAGE_ROLLBACKS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException(
+                        "INSTALL_ENABLE_ROLLBACK requires the MANAGE_ROLLBACKS permission or the "
                                 + "TEST_MANAGE_ROLLBACKS permission");
             }
         }
@@ -889,6 +939,16 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                         != PackageManager.PERMISSION_GRANTED) {
                     throw new SecurityException(
                             "Setting rollback lifetime requires the MANAGE_ROLLBACKS permission");
+                }
+                final long maxRollbackLifetimeMillis = 365 * DateUtils.DAY_IN_MILLIS;
+                if (params.rollbackLifetimeMillis > maxRollbackLifetimeMillis) {
+                    Slog.e(
+                            TAG,
+                            "rollbackLifetimeMillis "
+                                    + params.rollbackLifetimeMillis
+                                    + " exceeds the maximum allowed. Capping to "
+                                    + maxRollbackLifetimeMillis);
+                    params.rollbackLifetimeMillis = maxRollbackLifetimeMillis;
                 }
             } else if (params.rollbackLifetimeMillis < 0) {
                 throw new IllegalArgumentException("rollbackLifetimeMillis can't be negative.");
@@ -1066,6 +1126,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     Binder.restoreCallingIdentity(ident);
                 }
             }
+            if (params.volumeUuid != null && params.appPackageName != null
+                    && mPm.isPackageDeviceAdmin(params.appPackageName, userId)) {
+                throw new IllegalArgumentException(
+                        "Device Admin can only be installed on internal storage.");
+            }
         }
 
         if (params.originatingUri != null
@@ -1080,6 +1145,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         }
 
         if (params.whitelistedRestrictedPermissions != null) {
+            params.whitelistedRestrictedPermissions =
+                    new ArrayList<>(new HashSet<>(params.whitelistedRestrictedPermissions));
             params.whitelistedRestrictedPermissions.retainAll(
                     mPm.getAllPlatformRestrictedPermissions());
         }
@@ -1108,7 +1175,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
         final int sessionId;
         final PackageInstallerSession session;
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             checkSessionQuotaLocked(callingUid);
 
             final int existingDraftSessionId =
@@ -1116,6 +1184,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
             sessionId = existingDraftSessionId != SessionInfo.INVALID_ID ? existingDraftSessionId
                     : allocateSessionIdLocked();
+        } finally {
+            mSessionsLock.unlock();
         }
 
         final long createdMillis = System.currentTimeMillis();
@@ -1151,8 +1221,9 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
         InstallSource installSource = InstallSource.create(installerPackageName,
                 originatingPackageName, requestedInstallerPackageName, requestedInstallerPackageUid,
-                /* originalInstallerUid= */ callingUid, requestedInstallerPackageName,
-                installerAttributionTag, params.packageSource);
+                /* originalInstallerUid= */ callingUid,
+                /* originalInstallerPackageName= */ installerPackageName,
+                requestedInstallerPackageName, installerAttributionTag, params.packageSource);
         final int verificationPolicy;
         synchronized (mDeveloperVerificationPolicyPerUser) {
             verificationPolicy = mDeveloperVerificationPolicyPerUser.get(
@@ -1165,10 +1236,13 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 null, null, false, false, false, false, null, SessionInfo.INVALID_ID,
                 false, false, false, PackageManager.INSTALL_UNKNOWN, "", null,
                 mDeveloperVerifierController, verificationPolicy, verificationPolicy,
-                mInstallDependencyHelper, /* restoredOnReboot= */ false);
+                /* restoredOnReboot= */ false);
 
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             mSessions.put(sessionId, session);
+        } finally {
+            mSessionsLock.unlock();
         }
         mPm.addInstallerPackageName(session.getInstallSource());
 
@@ -1192,12 +1266,15 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
     int getExistingDraftSessionId(int installerUid,
             @NonNull SessionParams sessionParams, int userId) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             return getExistingDraftSessionIdInternal(installerUid, sessionParams, userId);
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private int getExistingDraftSessionIdInternal(int installerUid,
             SessionParams sessionParams, int userId) {
         String appPackageName = sessionParams.appPackageName;
@@ -1244,11 +1321,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     }
 
     void cleanupDraftIfUnclaimed(int sessionId) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             PackageInstallerSession session = mPm.mInstallerService.getSession(sessionId);
             if (session != null && (session.getInstallFlags() & INSTALL_UNARCHIVE_DRAFT) != 0) {
                 session.abandon();
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -1257,8 +1337,9 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     }
 
     @Override
-    public void updateSessionAppIcon(int sessionId, Bitmap appIcon) {
-        synchronized (mSessions) {
+    public void updateSessionAppIcon(int sessionId, @Nullable Bitmap appIcon) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             if (session == null || !isCallingUidOwner(session)) {
                 throw new SecurityException("Caller has no access to session " + sessionId);
@@ -1279,12 +1360,15 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             session.params.appIconLastModified = -1;
 
             mInternalCallback.onSessionBadgingChanged(session);
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
     @Override
     public void updateSessionAppLabel(int sessionId, String appLabel) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             if (session == null || !isCallingUidOwner(session)) {
                 throw new SecurityException("Caller has no access to session " + sessionId);
@@ -1293,17 +1377,40 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 session.params.appLabel = appLabel;
                 mInternalCallback.onSessionBadgingChanged(session);
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
     @Override
     public void abandonSession(int sessionId) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             if (session == null || !isCallingUidOwner(session)) {
                 throw new SecurityException("Caller has no access to session " + sessionId);
             }
             session.abandon();
+        } finally {
+            mSessionsLock.unlock();
+        }
+    }
+
+    @EnforcePermission(android.Manifest.permission.ALLOW_TEMPORARY_INSTALL_UNKNOWN_SOURCES)
+    @Override
+    public void setSessionAllowedForUnknownSources(int sessionId) {
+        setSessionAllowedForUnknownSources_enforcePermission();
+        mSessionsLock.lock();
+        try {
+            final PackageInstallerSession session = mSessions.get(sessionId);
+            if (session != null) {
+                session.setSessionAllowedForUnknownSources();
+            } else {
+                Slog.e(TAG, "Session " + sessionId
+                        + " not found for setSessionAllowedForUnknownSources");
+            }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -1316,7 +1423,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         }
     }
 
-    private boolean checkOpenSessionAccess(final PackageInstallerSession session) {
+    private boolean checkOpenSessionAccess(@Nullable final PackageInstallerSession session) {
         if (session == null
                 || (session.getInstallFlags() & PackageManager.INSTALL_UNARCHIVE_DRAFT) != 0) {
             return false;
@@ -1334,17 +1441,20 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     }
 
     private PackageInstallerSession openSessionInternal(int sessionId) throws IOException {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             if (!checkOpenSessionAccess(session)) {
                 throw new SecurityException("Caller has no access to session " + sessionId);
             }
             session.open();
             return session;
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private int allocateSessionIdLocked() {
         int n = 0;
         int sessionId;
@@ -1445,7 +1555,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         return "smdl" + sessionId + ".tmp";
     }
 
-    private boolean shouldFilterSession(@NonNull Computer snapshot, int uid, SessionInfo info) {
+    private boolean shouldFilterSession(@NonNull Computer snapshot, int uid,
+            @Nullable SessionInfo info) {
         if (info == null) {
             return false;
         }
@@ -1465,11 +1576,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public SessionInfo getSessionInfo(int sessionId) {
         final int callingUid = Binder.getCallingUid();
         final SessionInfo result;
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             result = (session != null && !(session.isStaged() && session.isDestroyed()))
                     ? session.generateInfoForCaller(true /* includeIcon */, callingUid)
                     : null;
+        } finally {
+            mSessionsLock.unlock();
         }
         return shouldFilterSession(mPm.snapshotComputer(), callingUid, result) ? null : result;
     }
@@ -1480,11 +1594,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             int sessionId) {
         getDeveloperVerificationUserConfirmationInfo_enforcePermission();
         final DeveloperVerificationUserConfirmationInfo result;
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             final PackageInstallerSession session = mSessions.get(sessionId);
             result = session != null
                     ? session.generateDeveloperVerificationUserConfirmationInfo()
                     : null;
+        } finally {
+            mSessionsLock.unlock();
         }
         return result;
     }
@@ -1493,13 +1610,16 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public ParceledListSlice<SessionInfo> getStagedSessions() {
         final int callingUid = Binder.getCallingUid();
         final List<SessionInfo> result = new ArrayList<>();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
                 if (session.isStaged() && !session.isDestroyed()) {
                     result.add(session.generateInfoForCaller(false /* includeIcon */, callingUid));
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
         final Computer snapshot = mPm.snapshotComputer();
         result.removeIf(info -> shouldFilterSession(snapshot, callingUid, info));
@@ -1509,20 +1629,38 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     @Override
     public ParceledListSlice<SessionInfo> getAllSessions(int userId) {
         final int callingUid = Binder.getCallingUid();
+        return getAllSessions(userId, callingUid);
+    }
+
+    /**
+     * Overload of {@link #getAllSessions(int)} that allows passing a specific UID to be used
+     * for {@link SessionInfo} generation and filtering.
+     *
+     * @param userId the user to get sessions for
+     * @param filterCallingUid the UID used for {@link SessionInfo} scrubbing and filtering
+     */
+    ParceledListSlice<SessionInfo> getAllSessions(int userId, int filterCallingUid) {
+        final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, false, "getAllSessions");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, false,
+                false /* requirePermissionWhenSameUser */, "getAllSessions");
 
         final List<SessionInfo> result = new ArrayList<>();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
                 if (session.userId == userId && !session.hasParentSessionId()
                         && !(session.isStaged() && session.isDestroyed())) {
-                    result.add(session.generateInfoForCaller(false /* includeIcon */, callingUid));
+                    result.add(session.generateInfoForCaller(false /* includeIcon */,
+                            filterCallingUid));
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
-        result.removeIf(info -> shouldFilterSession(snapshot, callingUid, info));
+        result.removeIf(info -> shouldFilterSession(snapshot, filterCallingUid, info));
 
         return new ParceledListSlice<>(result);
     }
@@ -1531,11 +1669,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public ParceledListSlice<SessionInfo> getMySessions(String installerPackageName, int userId) {
         final Computer snapshot = mPm.snapshotComputer();
         final int callingUid = Binder.getCallingUid();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, false, "getMySessions");
+        final int callingPid = Binder.getCallingPid();
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, false,
+                false /* requirePermissionWhenSameUser */, "getMySessions");
         mAppOps.checkPackage(callingUid, installerPackageName);
 
         final List<SessionInfo> result = new ArrayList<>();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
 
@@ -1549,23 +1690,30 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     result.add(info);
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
         return new ParceledListSlice<>(result);
     }
 
     ParceledListSlice<SessionInfo> getHistoricalSessions(int userId) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, false, "getAllSessions");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, false,
+                false /* requirePermissionWhenSameUser */, "getAllSessions");
 
         final List<SessionInfo> result = new ArrayList<>();
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mHistoricalSessions.size(); i++) {
                 final PackageInstallerHistoricalSession session = mHistoricalSessions.get(i);
                 if (userId == UserHandle.USER_ALL || session.userId == userId) {
                     result.add(session.generateInfo());
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
         result.removeIf(info -> shouldFilterSession(snapshot, callingUid, info));
         return new ParceledListSlice<>(result);
@@ -1587,7 +1735,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     void uninstall(VersionedPackage versionedPackage, String callerPackageName, int flags,
             IntentSender statusReceiver, int userId, int callingUid, int callingPid) {
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, true, "uninstall");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "uninstall");
         if (!PackageManagerServiceUtils.isRootOrShell(callingUid)) {
             mAppOps.checkPackage(callingUid, callerPackageName);
         }
@@ -1604,32 +1753,6 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         final PackageDeleteObserverAdapter adapter = new PackageDeleteObserverAdapter(mContext,
                 statusReceiver, versionedPackage.getPackageName(),
                 canSilentlyInstallPackage, userId, mPackageArchiver, flags);
-
-        // App Lock enabled apps require user authentication before uninstall.
-        if (android.security.Flags.appLockApis() && android.security.Flags.appLockCore()) {
-            final String packageName = versionedPackage.getPackageName();
-            final boolean isAppLockEnabled = LocalServices.getService(AppLockInternal.class)
-                    .isPackageAppLockEnabled(packageName, userId);
-            if (isAppLockEnabled && callingUid != SYSTEM_UID) {
-                final long identity = Binder.clearCallingIdentity();
-                try {
-                    final Intent uninstallAuthIntent = createLockedAppActivityUninstallIntent(
-                            versionedPackage, userId, flags, statusReceiver);
-                    PendingIntent pendingIntent = PendingIntent.getActivity(
-                            mContext,
-                            /* requestCode= */ 0,
-                            uninstallAuthIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                    );
-                    Intent wrapperIntent = new Intent();
-                    wrapperIntent.putExtra(Intent.EXTRA_INTENT, pendingIntent);
-                    adapter.onUserActionRequired(wrapperIntent);
-                    return;
-                } finally {
-                    Binder.restoreCallingIdentity(identity);
-                }
-            }
-        }
 
         if (mContext.checkPermission(Manifest.permission.DELETE_PACKAGES, callingPid, callingUid)
                 == PackageManager.PERMISSION_GRANTED) {
@@ -1700,9 +1823,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public void uninstallExistingPackage(VersionedPackage versionedPackage,
             String callerPackageName, IntentSender statusReceiver, int userId) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         mContext.enforceCallingOrSelfPermission(Manifest.permission.DELETE_PACKAGES, null);
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, true, "uninstall");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "uninstall");
         if (!PackageManagerServiceUtils.isRootOrShell(callingUid)) {
             mAppOps.checkPackage(callingUid, callerPackageName);
         }
@@ -1731,11 +1856,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     public void setPermissionsResult(int sessionId, boolean accepted) {
         setPermissionsResult_enforcePermission();
 
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             PackageInstallerSession session = mSessions.get(sessionId);
             if (session != null) {
                 session.setPermissionsResult(accepted);
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -1819,8 +1947,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
     @Override
     public void registerCallback(IPackageInstallerCallback callback, int userId) {
+        final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(Binder.getCallingUid(), userId, true, false,
+        snapshot.enforceCrossUserPermission(callingPid, callingUid,
+                userId, true, false, false /* requirePermissionWhenSameUser */,
                 "registerCallback");
         registerCallback(callback, eventUserId -> userId == eventUserId);
     }
@@ -1839,8 +1970,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
     @Override
     public PackageInstallerSession getSession(int sessionId) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             return mSessions.get(sessionId);
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -1939,10 +2073,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                         archivedPackageParcel.packageName,
                         userHandle.getIdentifier()));
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final int userId = userHandle.getIdentifier();
         final Computer snapshot = mPm.snapshotComputer();
-        snapshot.enforceCrossUserPermission(callingUid, userId, true, true,
-                "installPackageArchived");
+        snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "installPackageArchived");
 
         if (mContext.checkCallingOrSelfPermission(Manifest.permission.INSTALL_PACKAGES)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -1967,8 +2102,9 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         Binder.withCleanCallingIdentity(() -> {
             PackageInstallerSession session = null;
             try {
-                var sessionId = createSessionInternal(params, installerPackageName, null
-                        /*installerAttributionTag*/, Binder.getCallingUid(), userId);
+                var sessionId = createSessionInternal(params, installerPackageName,
+                        null /*installerAttributionTag*/, Binder.getCallingUid(),
+                        Binder.getCallingPid(), userId);
                 session = openSessionInternal(sessionId);
                 session.addFile(LOCATION_DATA_APP, "base", 0 /*lengthBytes*/,
                         metadata.toByteArray(), null /*signature*/);
@@ -1998,7 +2134,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         int userId = userHandle.getIdentifier();
         int binderUid = Binder.getCallingUid();
 
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             PackageInstallerSession session = mSessions.get(unarchiveId);
             if (session == null || session.userId != userId
                     || session.params.appPackageName == null) {
@@ -2017,6 +2154,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
             session.reportUnarchivalStatus(status, unarchiveId, requiredStorageBytes,
                     userActionIntent);
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
@@ -2080,8 +2219,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         // Only the verifier or the delegate app can change the developer verification policy.
         final int callingUid = getCallingUid();
         final Computer snapshot = mPm.snapshotComputer();
-        if (!isCallerDeveloperVerifier(snapshot, callingUid, userId)
-                && !isCallerDeveloperVerificationPolicyDelegate(snapshot, callingUid, userId)) {
+        if (!canSetDeveloperVerificationPolicy(snapshot, callingUid, userId)) {
             throw new SecurityException(
                     "Caller is not allowed to change the developer verification policy");
         }
@@ -2132,6 +2270,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         return delegatePs.getPackageName();
     }
 
+
+    private boolean canSetDeveloperVerificationPolicy(
+            Computer snapshot, int callingUid, int userId) {
+        return isCallerDeveloperVerifier(snapshot, callingUid, userId)
+                || isCallerDeveloperVerificationPolicyDelegate(snapshot, callingUid, userId)
+                || callingUid == Process.ROOT_UID;
+    }
+
     private boolean isCallerDeveloperVerifier(Computer snapshot, int callingUid, int userId) {
         final String verifierPackageName = mDeveloperVerifierController.getVerifierPackageName();
         if (verifierPackageName == null) {
@@ -2173,6 +2319,17 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         if (!PackageManagerServiceUtils.isRootOrShell(callerUid)) {
             throw new SecurityException("Not allowed to add developer verification experiment");
         }
+
+        final int userId = UserHandle.getUserId(callerUid);
+        synchronized (mDeveloperVerificationPolicyPerUser) {
+            final int systemPolicy = mDeveloperVerificationPolicyPerUser.get(userId,
+                    DEFAULT_VERIFICATION_POLICY);
+            if (verificationPolicy < systemPolicy) {
+                throw new IllegalArgumentException("Cannot override developer verification policy "
+                        + "to a less strict one: " + verificationPolicy + " < " + systemPolicy);
+            }
+        }
+
         List<Integer> resultsList = new ArrayList<>(results.length);
         for (int i = 0; i < results.length; i++) {
             resultsList.add(results[i]);
@@ -2195,10 +2352,15 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
         }
     }
 
+    void onUserUnlocked(int userId) {
+        mRegisteredAppStoreController.onUserUnlocked(userId);
+    }
+
     void onUserRemoved(int userId) {
         synchronized (mDeveloperVerificationPolicyPerUser) {
             mDeveloperVerificationPolicyPerUser.delete(userId);
         }
+        mRegisteredAppStoreController.onUserRemoved(userId);
     }
 
     @Override
@@ -2207,17 +2369,20 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             @PackageInstaller.DeveloperVerificationUserResponse int userResponse) {
         setDeveloperVerificationUserResponse_enforcePermission();
 
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             PackageInstallerSession session = mSessions.get(sessionId);
             if (session != null) {
                 session.setVerificationUserResponse(userResponse);
             } else {
                 Slog.e(TAG, "Session " + sessionId + " not found");
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 
-    @GuardedBy("mSessions")
+    @GuardedBy("mSessionsLock")
     private void checkSessionQuotaLocked(int installerUid) {
         final int activeCount = getSessionCount(mSessions, installerUid);
         if (mContext.checkPermission(Manifest.permission.INSTALL_PACKAGES, -1, installerUid)
@@ -2235,6 +2400,117 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             throw new IllegalStateException(
                     "Too many historical sessions for UID " + installerUid);
         }
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public boolean isInstallingRegisteredAppStore(int sessionId) {
+        isInstallingRegisteredAppStore_enforcePermission();
+
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return false;
+        }
+
+        final int callingUid = Binder.getCallingUid();
+        final Computer snapshot = mPm.snapshotComputer();
+        if (shouldFilterSession(snapshot, callingUid, sessionId)) {
+            return false;
+        }
+
+        mSessionsLock.lock();
+        try {
+            PackageInstallerSession session = mSessions.get(sessionId);
+            if (session != null) {
+                return session.isInstallingRegisteredAppStore();
+            } else {
+                Slog.e(TAG, "Session " + sessionId + " not found when checking"
+                        + " isInstallingRegisteredAppStore");
+                return false;
+            }
+        } finally {
+            mSessionsLock.unlock();
+        }
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public boolean isInstallingRegisteredAppStorePackage(
+            @NonNull String packageName, @NonNull SigningDetails signingDetails) {
+        isInstallingRegisteredAppStorePackage_enforcePermission();
+        Objects.requireNonNull(packageName);
+        Objects.requireNonNull(signingDetails);
+
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return false;
+        }
+
+        final int userId = UserHandle.getCallingUserId();
+        return Boolean.TRUE.equals(mRegisteredAppStoreController.isPackageAllowlisted(
+                packageName, signingDetails, userId));
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public @Nullable RegisteredAppStoreInfo getRegisteredAppStoreInfo(
+            @NonNull String packageName, @NonNull SigningDetails signingDetails) {
+        getRegisteredAppStoreInfo_enforcePermission();
+        Objects.requireNonNull(packageName);
+        Objects.requireNonNull(signingDetails);
+
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return null;
+        }
+
+        final int userId = UserHandle.getCallingUserId();
+        return mRegisteredAppStoreController.getRegisteredAppStoreInfo(packageName, userId);
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public @NonNull List<String> getRegisteredAppStores(int userId) {
+        getRegisteredAppStores_enforcePermission();
+
+        final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
+        mPm.snapshotComputer().enforceCrossUserPermission(
+                callingPid, callingUid, userId, true, false,
+                false /* requirePermissionWhenSameUser */, "getRegisteredAppStores");
+
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return Collections.emptyList();
+        }
+
+        final List<RegisteredAppStoreRecord> records =
+                mRegisteredAppStoreController.getRegisteredAppStores(userId);
+        final List<String> result = new ArrayList<>(records.size());
+        for (int i = 0; i < records.size(); i++) {
+            result.add(records.get(i).getSignedPackage().getPackageName());
+        }
+        return result;
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public void retryRegisteredAppStoreAllowlist(int userId, @Nullable RemoteCallback callback) {
+        retryRegisteredAppStoreAllowlist_enforcePermission();
+
+        final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
+        mPm.snapshotComputer().enforceCrossUserPermission(
+                callingPid, callingUid, userId, true, false,
+                false /* requirePermissionWhenSameUser */,
+                "retryRegisteredAppStoreAllowlist");
+
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            if (callback != null) {
+                Bundle b = new Bundle();
+                b.putBoolean(Intent.EXTRA_RETURN_RESULT, false);
+                callback.sendResult(b);
+            }
+            return;
+        }
+
+        mRegisteredAppStoreController.retryQueryAllowlist(userId, callback);
     }
 
     private static int getSessionCount(SparseArray<PackageInstallerSession> sessions,
@@ -2333,12 +2609,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             fillIn.putExtra(PackageInstaller.EXTRA_PACKAGE_NAME, mPackageName);
             fillIn.putExtra(PackageInstaller.EXTRA_STATUS,
                     PackageInstaller.STATUS_PENDING_USER_ACTION);
-            PendingIntent pi = intent.getParcelableExtra(Intent.EXTRA_INTENT, PendingIntent.class);
-            if (pi != null) {
-                fillIn.putExtra(Intent.EXTRA_INTENT, pi);
-            } else {
-                fillIn.putExtra(Intent.EXTRA_INTENT, intent);
-            }
+            fillIn.putExtra(Intent.EXTRA_INTENT, intent);
             try {
                 final BroadcastOptions options = BroadcastOptions.makeBasic();
                 options.setPendingIntentBackgroundActivityLaunchAllowed(false);
@@ -2419,7 +2690,7 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                 .build();
     }
 
-    public static <E> ArraySet<E> newArraySet(E... elements) {
+    public static <E> ArraySet<E> newArraySet(@Nullable E... elements) {
         final ArraySet<E> set = new ArraySet<E>();
         if (elements != null) {
             set.ensureCapacity(elements.length);
@@ -2590,7 +2861,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
     }
 
     void dump(IndentingPrintWriter pw) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             ParentChildSessionMap activeSessionMap = new ParentChildSessionMap();
             ParentChildSessionMap orphanedChildSessionMap = new ParentChildSessionMap();
             ParentChildSessionMap finalizedSessionMap = new ParentChildSessionMap();
@@ -2642,6 +2914,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
             pw.println(mLegacySessions.toString());
             pw.println();
             pw.decreaseIndent();
+        } finally {
+            mSessionsLock.unlock();
         }
         mSilentUpdatePolicy.dump(pw);
         mGentleUpdateHelper.dump(pw);
@@ -2657,8 +2931,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
          * Check if the given UID has exceeded its session quota.
          */
         public void checkSessionQuota(int installerUid) {
-            synchronized (mSessions) {
+            mSessionsLock.lock();
+            try {
                 PackageInstallerService.this.checkSessionQuotaLocked(installerUid);
+            } finally {
+                mSessionsLock.unlock();
             }
         }
 
@@ -2679,7 +2956,11 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
 
         public void onSessionChanged(PackageInstallerSession session) {
             session.markUpdated();
-            mSettingsWriteRequest.schedule();
+            if (session.isStaged()) {
+                mSettingsWriteRequest.runNow();
+            } else {
+                mSettingsWriteRequest.schedule();
+            }
             // TODO(b/210359798): Remove the session.isStaged() check. Some apps assume this
             // broadcast is sent by only staged sessions and call isStagedSessionApplied() without
             // checking if it is a staged session or not and cause exception.
@@ -2708,7 +2989,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     if (session.isStaged() && !success) {
                         mStagingManager.abortSession(session.mStagedSession);
                     }
-                    synchronized (mSessions) {
+                    mSessionsLock.lock();
+                    try {
                         // Child sessions will be removed along with its parent as a whole
                         if (!session.hasParentSessionId()) {
                             // Retain policy:
@@ -2722,16 +3004,14 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                             }
                         }
 
-                        if (!Flags.sdkDependencyInstallerDeprecation()) {
-                            mInstallDependencyHelper.notifySessionComplete(session.sessionId);
-                        }
-
                         final File appIconFile = buildAppIconFile(session.sessionId);
                         if (appIconFile.exists()) {
                             appIconFile.delete();
                         }
 
                         mSettingsWriteRequest.runNow();
+                    } finally {
+                        mSessionsLock.unlock();
                     }
                     if (!success) {
                         mCallbacks.notifySessionFinished(
@@ -2776,7 +3056,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
      * @param userId the user that has the installer package uninstalled.
      */
     void onInstallerPackageDeleted(int installerAppId, int userId) {
-        synchronized (mSessions) {
+        mSessionsLock.lock();
+        try {
             for (int i = 0; i < mSessions.size(); i++) {
                 final PackageInstallerSession session = mSessions.valueAt(i);
                 if (!matchesInstaller(session, installerAppId, userId)) {
@@ -2790,6 +3071,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
                     root.abandon();
                 }
             }
+        } finally {
+            mSessionsLock.unlock();
         }
     }
 

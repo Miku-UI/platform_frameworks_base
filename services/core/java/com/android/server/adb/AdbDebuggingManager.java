@@ -24,7 +24,7 @@ import static com.android.server.adb.AdbMetricsLogger.logAdbWifiPairingResult;
 import static com.android.server.adb.AdbPairingThread.AdbWifiPairingMethod;
 import static com.android.server.adb.AdbPairingThread.AdbWifiPairingPort;
 import static com.android.server.adb.AdbPairingThread.AdbWifiPairingResult;
-import static com.android.server.adb.AdbService.ADBD;
+import static com.android.server.adb.Adbd.ADBD;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -46,20 +46,16 @@ import android.debug.AdbNotifications;
 import android.debug.AdbProtoEnums;
 import android.debug.AdbTransportType;
 import android.debug.PairDevice;
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.net.Uri;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
-import android.os.SystemClock;
 import android.os.SystemService;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -70,24 +66,19 @@ import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Slog;
 
-import com.android.adbdauth.flags.Flags;
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.messages.nano.SystemMessageProto.SystemMessage;
 import com.android.internal.util.dump.DualDumpOutputStream;
 import com.android.server.FgThread;
+import com.android.server.adb.Adbd.AdbDebuggingThread;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.AbstractMap;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,21 +95,18 @@ import java.util.concurrent.TimeoutException;
 public class AdbDebuggingManager {
     private static final String TAG = AdbDebuggingManager.class.getSimpleName();
 
-    private static final String ADBD_SOCKET = "adbd";
     private static final String ADB_DIRECTORY = "misc/adb";
     // This file contains keys that will always be allowed to connect to the device via adb.
     private static final String ADB_KEYS_FILE = "adb_keys";
     // This file contains keys that will be allowed to connect without user interaction as long
     // as a subsequent connection occurs within the allowed duration.
     private static final String ADB_TEMP_KEYS_FILE = "adb_temp_keys.xml";
-    private static final int BUFFER_SIZE = 65536;
     private static final Ticker SYSTEM_TICKER = () -> System.currentTimeMillis();
 
     private final Context mContext;
     private final ContentResolver mContentResolver;
     @VisibleForTesting final AdbDebuggingHandler mHandler;
     private boolean mAdbUsbEnabled = false;
-    // TODO(b/463227765) Consider removing field after flag cleanup.
     // The field tracks the toggle of the wireless debugging setting.
     private boolean mAdbWifiEnabled = false;
     private String mFingerprints;
@@ -158,9 +146,6 @@ public class AdbDebuggingManager {
 
     // The current info of the adbwifi connection.
     private final AdbConnectionInfo mAdbConnectionInfo = new AdbConnectionInfo();
-
-    // Polls for a tls port property when adb wifi is enabled
-    private AdbConnectionPortPoller mConnectionPortPoller;
 
     /**
      * Contains the network information for the ADB over Wi-Fi connection.
@@ -223,344 +208,11 @@ public class AdbDebuggingManager {
                 intent, userHandle, android.Manifest.permission.MANAGE_DEBUGGING);
     }
 
-    private void startTLSPortPoller() {
-        if (wifiLifeCycleOverAdbdauthSupported()) {
-            Slog.d(TAG, "Expecting tls port from adbdauth");
-            return;
-        }
-
-        Slog.d(TAG, "Expecting tls port from ADB Wifi connection poller");
-        mConnectionPortPoller =
-                new AdbConnectionPortPoller(
-                        port -> {
-                            Slog.d(TAG, "Received tls port from poller =" + port);
-                            Message msg =
-                                    mHandler.obtainMessage(
-                                            port > 0
-                                                    ? AdbDebuggingHandler.MSG_SERVER_CONNECTED
-                                                    : AdbDebuggingHandler.MSG_SERVER_DISCONNECTED);
-                            msg.obj = port;
-                            mHandler.sendMessage(msg);
-                        });
-        mConnectionPortPoller.start();
-    }
-
-    private void stopTLSPortPoller() {
-        if (mConnectionPortPoller == null) {
-            return;
-        }
-
-        mConnectionPortPoller.cancelAndWait();
-        mConnectionPortPoller = null;
-    }
-
-    @VisibleForTesting
-    static class AdbDebuggingThread extends Thread {
-        private LocalSocket mSocket;
-        private OutputStream mOutputStream;
-        private InputStream mInputStream;
-        private Handler mHandler;
-
-        private boolean mConnected = false;
-
-        @VisibleForTesting
-        AdbDebuggingThread() {
-            super(TAG);
-        }
-
-        @VisibleForTesting
-        void setHandler(Handler handler) {
-            mHandler = handler;
-        }
-
-        @Override
-        public void run() {
-            Slog.d(TAG, "Entering thread");
-            while (true) {
-                try {
-                    synchronized (this) {
-                        mConnected = false;
-                        openSocketLocked();
-                        mConnected = true;
-                    }
-
-                    listenToSocket();
-                } catch (Exception e) {
-                    /* Don't loop too fast if adbd dies, before init restarts it */
-                    SystemClock.sleep(1000);
-                }
-            }
-        }
-
-        synchronized boolean isConnected() {
-            return mConnected;
-        }
-
-        private void openSocketLocked() throws IOException {
-            try {
-                LocalSocketAddress address =
-                        new LocalSocketAddress(ADBD_SOCKET, LocalSocketAddress.Namespace.RESERVED);
-                mInputStream = null;
-
-                Slog.d(TAG, "Creating socket");
-                mSocket = new LocalSocket(LocalSocket.SOCKET_SEQPACKET);
-                mSocket.connect(address);
-
-                mOutputStream = mSocket.getOutputStream();
-                mInputStream = mSocket.getInputStream();
-                mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_ADBD_SOCKET_CONNECTED);
-            } catch (IOException ioe) {
-                Slog.e(TAG, "adbd_auth domain socket unavailable: " + ioe);
-                closeSocketLocked();
-                throw ioe;
-            }
-        }
-
-        private void listenToSocket() throws IOException {
-            try {
-                byte[] buffer = new byte[BUFFER_SIZE];
-                while (true) {
-                    int count = mInputStream.read(buffer);
-                    // if less than 2 bytes are read the if statements below will throw an
-                    // IndexOutOfBoundsException.
-                    if (count < 2) {
-                        Slog.w(TAG, "Read failed with count " + count);
-                        break;
-                    }
-
-                    // These messages are send from AdbdAuthContext::SendPacket
-                    // in frameworks/native/libs/adbd_auth/adbd_auth.cpp
-                    AdbdMessage msgParser = new AdbdMessage(buffer);
-                    Optional<String> messageType = msgParser.readType();
-                    if (messageType.isEmpty()) {
-                        continue;
-                    }
-
-                    Slog.d(TAG, "Recv packet: " + messageType.get());
-
-                    // TODO, convert all these tests to check with messageType.
-                    if (buffer[0] == 'P' && buffer[1] == 'K') {
-                        // PK adbauth.AdbdAuthPacketRequestAuthorization
-                        String key = new String(Arrays.copyOfRange(buffer, 2, count));
-                        Slog.d(TAG, "Received public key: " + key);
-                        Message msg =
-                                mHandler.obtainMessage(AdbDebuggingHandler.MESSAGE_ADB_CONFIRM);
-                        msg.obj = key;
-                        mHandler.sendMessage(msg);
-                    } else if (buffer[0] == 'D' && buffer[1] == 'C') {
-                        // DC adbauth.AdbdAuthPacketDisconnected
-                        String key = new String(Arrays.copyOfRange(buffer, 2, count));
-                        Slog.d(TAG, "Received disconnected message: " + key);
-                        Message msg =
-                                mHandler.obtainMessage(AdbDebuggingHandler.MESSAGE_ADB_DISCONNECT);
-                        msg.obj = key;
-                        mHandler.sendMessage(msg);
-                    } else if (buffer[0] == 'C' && buffer[1] == 'K') {
-                        // CK adbauth.AdbdAuthPacketAuthenticated
-                        String key = new String(Arrays.copyOfRange(buffer, 2, count));
-                        Slog.d(TAG, "Received connected key message: " + key);
-                        Message msg =
-                                mHandler.obtainMessage(
-                                        AdbDebuggingHandler.MESSAGE_ADB_CONNECTED_KEY);
-                        msg.obj = key;
-                        mHandler.sendMessage(msg);
-                    } else if (buffer[0] == 'W' && buffer[1] == 'E') {
-                        // WE adbauth.AdbdPacketTlsDeviceConnected
-                        byte transportType = buffer[2];
-                        String key = new String(Arrays.copyOfRange(buffer, 3, count));
-                        switch (transportType) {
-                            case AdbTransportType.USB -> {
-                                Slog.d(TAG, "Received USB TLS connected key message: " + key);
-                                Message msg =
-                                        mHandler.obtainMessage(
-                                                AdbDebuggingHandler.MESSAGE_ADB_CONNECTED_KEY);
-                                msg.obj = key;
-                                mHandler.sendMessage(msg);
-                            }
-                            case AdbTransportType.WIFI -> {
-                                Slog.d(TAG, "Received WIFI TLS connected key message: " + key);
-                                Message msg =
-                                        mHandler.obtainMessage(
-                                                AdbDebuggingHandler.MSG_WIFI_DEVICE_CONNECTED);
-                                msg.obj = key;
-                                mHandler.sendMessage(msg);
-                            }
-                            case AdbTransportType.VSOCK ->
-                                    Slog.e(TAG, "AdbTransportType.VSOCK is not yet supported here");
-                            default ->
-                                    Slog.e(
-                                            TAG,
-                                            "Got unknown transport type from adbd ("
-                                                    + transportType
-                                                    + ")");
-                        }
-                    } else if (buffer[0] == 'W' && buffer[1] == 'F') {
-                        // WF adbauth.AdbdPacketTlsDeviceDisconnected
-                        byte transportType = buffer[2];
-                        String key = new String(Arrays.copyOfRange(buffer, 3, count));
-                        switch (transportType) {
-                            case AdbTransportType.USB -> {
-                                Slog.d(TAG, "Received USB TLS disconnect message: " + key);
-                                Message msg =
-                                        mHandler.obtainMessage(
-                                                AdbDebuggingHandler.MESSAGE_ADB_DISCONNECT);
-                                msg.obj = key;
-                                mHandler.sendMessage(msg);
-                            }
-                            case AdbTransportType.WIFI -> {
-                                Slog.d(TAG, "Received WIFI TLS disconnect key message: " + key);
-                                Message msg =
-                                        mHandler.obtainMessage(
-                                                AdbDebuggingHandler.MSG_WIFI_DEVICE_DISCONNECTED);
-                                msg.obj = key;
-                                mHandler.sendMessage(msg);
-                            }
-                            case AdbTransportType.VSOCK ->
-                                    Slog.e(TAG, "AdbTransportType.VSOCK is not yet supported here");
-                            default ->
-                                    Slog.e(
-                                            TAG,
-                                            "Got unknown transport type from adbd ("
-                                                    + transportType
-                                                    + ")");
-                        }
-                    } else if (buffer[0] == 'T' && buffer[1] == 'P') {
-                        // TP adbauth.AdbdPacketTlsServerPort
-                        if (count < 4) {
-                            Slog.e(TAG, "Bad TP message length " + count);
-                            break;
-                        }
-                        ByteBuffer bytes = ByteBuffer.wrap(buffer, 2, 2);
-                        bytes.order(ByteOrder.LITTLE_ENDIAN);
-
-                        int port = bytes.getShort() & 0xFFFF;
-                        Slog.d(TAG, "Received tls port=" + port);
-                        Message msg =
-                                mHandler.obtainMessage(
-                                        port > 0
-                                                ? AdbDebuggingHandler.MSG_SERVER_CONNECTED
-                                                : AdbDebuggingHandler.MSG_SERVER_DISCONNECTED);
-                        msg.obj = port;
-                        mHandler.sendMessage(msg);
-                    } else if (messageType.get().equals(AdbdMessage.REGISTER_SERVICE)) {
-                        Optional<String> instanceName = msgParser.readU8String();
-                        if (instanceName.isEmpty()) {
-                            continue;
-                        }
-
-                        Optional<String> serviceType = msgParser.readU8String();
-                        if (serviceType.isEmpty()) {
-                            continue;
-                        }
-
-                        Optional<Integer> port = msgParser.readU16();
-                        if (port.isEmpty()) {
-                            continue;
-                        }
-
-                        Bundle bundle = new Bundle();
-                        bundle.putString("instanceName", instanceName.get());
-                        bundle.putString("serviceType", serviceType.get());
-                        bundle.putInt("port", port.get());
-
-                        mHandler.sendMessage(
-                                Message.obtain(
-                                        mHandler,
-                                        AdbDebuggingHandler.MSG_REGISTER_SERVICE,
-                                        bundle));
-                    } else if (messageType.get().equals(AdbdMessage.UNREGISTER_SERVICE)) {
-                        Optional<String> instanceName = msgParser.readU8String();
-                        if (instanceName.isEmpty()) {
-                            continue;
-                        }
-
-                        Optional<String> serviceType = msgParser.readU8String();
-                        if (serviceType.isEmpty()) {
-                            continue;
-                        }
-
-                        Bundle bundle = new Bundle();
-                        bundle.putString("instanceName", instanceName.get());
-                        bundle.putString("serviceType", serviceType.get());
-                        mHandler.sendMessage(
-                                Message.obtain(
-                                        mHandler,
-                                        AdbDebuggingHandler.MSG_UNREGISTER_SERVICE,
-                                        bundle));
-                    } else {
-                        Slog.e(TAG, "Skipping unknown message type: " + messageType.get());
-                    }
-                }
-            } finally {
-                synchronized (this) {
-                    closeSocketLocked();
-                }
-            }
-        }
-
-        private void closeSocketLocked() {
-            Slog.d(TAG, "Closing socket");
-            try {
-                if (mOutputStream != null) {
-                    mOutputStream.close();
-                    mOutputStream = null;
-                }
-            } catch (IOException e) {
-                Slog.e(TAG, "Failed closing output stream: " + e);
-            }
-
-            try {
-                if (mSocket != null) {
-                    mSocket.close();
-                    mSocket = null;
-                }
-            } catch (IOException ex) {
-                Slog.e(TAG, "Failed closing socket: " + ex);
-            }
-            mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_ADBD_SOCKET_DISCONNECTED);
-        }
-
-        // TODO: Change the name of this method. This is not always a response. It should be called
-        // sendMessage.
-        void sendResponse(String msg) {
-            synchronized (this) {
-                Slog.d(TAG, "Send packet " + msg);
-                if (mOutputStream != null) {
-                    try {
-                        mOutputStream.write(msg.getBytes());
-                    } catch (IOException ex) {
-                        Slog.e(TAG, "Failed to write response:", ex);
-                    }
-                }
-            }
-        }
-    }
-
-    // We need to know if ADBd will have access to the version of adbdauth which allows
-    // to send ADB Wifi TSL port and ADBWifi lifecycle management over methods.
-    static boolean wifiLifeCycleOverAdbdauthSupported() {
-        return Flags.useTlsLifecycle()
-                && (Build.VERSION.SDK_INT >= 37
-                        || (Build.VERSION.SDK_INT == 36 && isAtLeastPreReleaseCodename("Baklava")));
-    }
-
-    // This should only be used with NDK APIs because the NDK lacks flagging support.
-    private static boolean isAtLeastPreReleaseCodename(@NonNull String codename) {
-        // Special case "REL", which means the build is not a pre-release build.
-        if ("REL".equals(Build.VERSION.CODENAME)) {
-            return false;
-        }
-
-        // Otherwise lexically compare them. Return true if the build codename is equal to or
-        // greater than the requested codename.
-        return Build.VERSION.CODENAME.compareTo(codename) >= 0;
-    }
-
     class AdbDebuggingHandler extends Handler {
         private NotificationManager mNotificationManager;
         private boolean mAdbNotificationShown;
 
-        private final AdbNetworkMonitor mAdbNetworkMonitor;
+        private final AdbWifiNetworkMonitor mAdbNetworkMonitor;
 
         private static final String ADB_NOTIFICATION_CHANNEL_ID_TV = "usbdevicemanager.adb.tv";
 
@@ -653,8 +305,8 @@ public class AdbDebuggingManager {
 
         private static final int MESSAGE_KEY_FILES_UPDATED = 28;
 
-        private static final int MSG_REGISTER_SERVICE = 29;
-        private static final int MSG_UNREGISTER_SERVICE = 30;
+        static final int MSG_REGISTER_SERVICE = 29;
+        static final int MSG_UNREGISTER_SERVICE = 30;
 
         // Event sent when the framework device name was been changed by the user.
         static final int MSG_DEVICE_NAME_CHANGED = 31;
@@ -701,11 +353,7 @@ public class AdbDebuggingManager {
                 thread.setHandler(this);
             }
             mThread = thread;
-            if (com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                mAdbNetworkMonitor = new AdbWifiNetworkMonitor(mContext, this);
-            } else {
-                mAdbNetworkMonitor = new AdbBroadcastReceiver(mContext, mAdbConnectionInfo);
-            }
+            mAdbNetworkMonitor = new AdbWifiNetworkMonitor(mContext, this);
 
             // On system without wifi, we can't register anything or take the multicast wakelock
             // TODO(b/373819573): Consider how to handle Ethernet for wireless debugging,
@@ -735,20 +383,47 @@ public class AdbDebuggingManager {
             }
         }
 
-        private void startAdbdWifi() {
-            if (wifiLifeCycleOverAdbdauthSupported()) {
-                mThread.sendResponse(MSG_START_ADB_WIFI);
-            } else {
-                AdbService.enableADBdWifi();
+        /**
+         * This method directly starts ADB Wifi. It should only be called when we know we are on a
+         * network trusted by the user (a.k.a, from MSG_ADBWIFI_ALLOW handler or
+         * startAdbWifiIfTrusted).
+         */
+        private void startTlsService(AdbConnectionInfo info) {
+            mAdbConnectionInfo.copy(info);
+            ensureAdbDebuggingThreadAlive();
+            startAdbdWifi();
+        }
+
+        /**
+         * Checks if the device is currently connected to a Wi-Fi network and if so, verifies
+         * whether it is a trusted network for wireless debugging. If trusted, it starts the TLS
+         * service and returns true. If not trusted, it prompts the user and returns false.
+         */
+        private boolean startAdbWifiIfTrusted() {
+            AdbConnectionInfo currentInfo = getCurrentWifiApInfo();
+            if (currentInfo == null) {
+                return false;
             }
+
+            if (!isTrustedWifiNetworkOrPrompt(currentInfo.getBSSID(), currentInfo.getSSID())) {
+                // This means that the network is not in the list of trusted networks.
+                // At this point, the user is being asynchronously asked to either trust or distrust
+                // this network (via isTrustedWifiNetworkOrPrompt). A callback will resume the
+                // operation. For now we just deny starting ADB Wifi and report that failure to
+                // start.
+                return false;
+            }
+
+            startTlsService(currentInfo);
+            return true;
+        }
+
+        private void startAdbdWifi() {
+            mThread.sendResponse(MSG_START_ADB_WIFI);
         }
 
         private void stopAdbdWifi() {
-            if (wifiLifeCycleOverAdbdauthSupported()) {
-                mThread.sendResponse(MSG_STOP_ADB_WIFI);
-            } else {
-                AdbService.disableADBdWifi();
-            }
+            mThread.sendResponse(MSG_STOP_ADB_WIFI);
         }
 
         // Cancels the pairing in progress, if any, and starts a new pairing session.
@@ -850,7 +525,7 @@ public class AdbDebuggingManager {
                             == 1) {
                         // If adb is currently enabled, then toggle it off and back on to disconnect
                         // any existing sessions.
-                        if (mAdbUsbEnabled) {
+                        if (mAdbUsbEnabled || mAdbWifiEnabled) {
                             try {
                                 SystemService.stop(ADBD);
                                 SystemService.waitForState(
@@ -871,6 +546,8 @@ public class AdbDebuggingManager {
                                 // they want to continue using adb after revoking the grants.
                                 Settings.Global.putInt(
                                         mContentResolver, Settings.Global.ADB_ENABLED, 0);
+                                Settings.Global.putInt(
+                                        mContentResolver, Settings.Global.ADB_WIFI_ENABLED, 0);
                             }
                         }
                     }
@@ -934,42 +611,15 @@ public class AdbDebuggingManager {
                         break;
                     }
 
-                    boolean allowReconnect = com.android.server.adb.Flags.allowAdbWifiReconnect();
-                    // If reconnect flag is enabled, we enable the setting and register the
-                    // AdbNetworkMonitor immediately.
+                    // We enable the setting and register the AdbNetworkMonitor immediately.
                     // This allows the AdbNetworkMonitor to handle network changes even if
                     // we aren't currently connected to a trusted network.
-                    if (allowReconnect) {
-                        mAdbWifiEnabled = true;
-                        mAdbNetworkMonitor.register();
-                    }
-
-                    AdbConnectionInfo currentInfo = getCurrentWifiApInfo();
-                    if (currentInfo == null) {
-                        if (!allowReconnect) {
-                            Settings.Global.putInt(
-                                    mContentResolver, Settings.Global.ADB_WIFI_ENABLED, 0);
-                        }
-                        break;
-                    }
-
-                    if (!verifyWifiNetwork(currentInfo.getBSSID(), currentInfo.getSSID())) {
-                        // This means that the network is not in the list of trusted networks.
-                        // We'll give user a prompt on whether to allow wireless debugging on
-                        // the current wifi network.
-                        if (!allowReconnect) {
-                            Settings.Global.putInt(
-                                    mContentResolver, Settings.Global.ADB_WIFI_ENABLED, 0);
-                        }
-                        break;
-                    }
-
-                    mAdbConnectionInfo.copy(currentInfo);
-                    mAdbNetworkMonitor.register();
-                    ensureAdbDebuggingThreadAlive();
-                    startTLSPortPoller();
-                    startAdbdWifi();
                     mAdbWifiEnabled = true;
+                    mAdbNetworkMonitor.register();
+
+                    if (!startAdbWifiIfTrusted()) {
+                        break;
+                    }
                     logAdbConnectionChanged(AdbProtoEnums.ADB_WIFI_ENABLED);
                     Slog.i(TAG, "adb start wireless adb");
                 }
@@ -990,19 +640,9 @@ public class AdbDebuggingManager {
                         break;
                     }
 
-                    AdbConnectionInfo currentInfo = getCurrentWifiApInfo();
-                    if (currentInfo == null) {
+                    if (!startAdbWifiIfTrusted()) {
                         break;
                     }
-
-                    if (!verifyWifiNetwork(currentInfo.getBSSID(), currentInfo.getSSID())) {
-                        break;
-                    }
-
-                    mAdbConnectionInfo.copy(currentInfo);
-                    ensureAdbDebuggingThreadAlive();
-                    startTLSPortPoller();
-                    startAdbdWifi();
                     logAdbConnectionChanged(AdbProtoEnums.ADB_WIFI_AUTO_ENABLED);
                 }
                 case MSG_STOP_TLS_SERVICE -> {
@@ -1017,11 +657,6 @@ public class AdbDebuggingManager {
                     logAdbConnectionChanged(AdbProtoEnums.ADB_WIFI_AUTO_DISABLED);
                 }
                 case MSG_ADBWIFI_ALLOW -> {
-                    if (!com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                        if (mAdbWifiEnabled) {
-                            break;
-                        }
-                    }
                     Bundle bundle = (Bundle) msg.obj;
                     String bssid = bundle.getString("bssid");
                     String ssid = bundle.getString("ssid");
@@ -1041,24 +676,11 @@ public class AdbDebuggingManager {
                         break;
                     }
 
-                    mAdbConnectionInfo.copy(newInfo);
-                    if (!com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                        Settings.Global.putInt(
-                                mContentResolver, Settings.Global.ADB_WIFI_ENABLED, 1);
-                    }
-                    mAdbNetworkMonitor.register();
-                    ensureAdbDebuggingThreadAlive();
-                    startTLSPortPoller();
-                    startAdbdWifi();
-                    mAdbWifiEnabled = true;
+                    startTlsService(newInfo);
                     logAdbConnectionChanged(AdbProtoEnums.ADB_WIFI_ENABLED);
                     Slog.i(TAG, "adb start wireless adb");
                 }
                 case MSG_ADBWIFI_DENY -> {
-                    if (!com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                        Settings.Global.putInt(
-                                mContentResolver, Settings.Global.ADB_WIFI_ENABLED, 0);
-                    }
                     sendServerConnectionState(false, -1);
                     logAdbConnectionChanged(AdbProtoEnums.ADB_WIFI_DENY_NETWORK);
                 }
@@ -1141,34 +763,20 @@ public class AdbDebuggingManager {
                     }
                     int port = (int) msg.obj;
                     onAdbdWifiServerDisconnected(port);
-                    stopTLSPortPoller();
                 }
                 case MSG_ADBD_SOCKET_CONNECTED -> {
                     Slog.d(TAG, "adbd socket connected");
                     if (mAdbWifiEnabled) {
-                        if (com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                            Slog.d(TAG, "Starting TLS service after adbd socket connected");
-                            mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_START_TLS_SERVICE);
-                        } else {
-                            startTLSPortPoller();
-                            if (wifiLifeCycleOverAdbdauthSupported()) {
-                                mThread.sendResponse(MSG_START_ADB_WIFI);
-                            }
-                        }
+                        Slog.d(TAG, "Starting TLS service after adbd socket connected");
+                        mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_START_TLS_SERVICE);
                     }
                 }
                 case MSG_ADBD_SOCKET_DISCONNECTED -> {
                     Slog.d(TAG, "adbd socket disconnected");
-                    stopTLSPortPoller();
-                    if (com.android.server.adb.Flags.allowAdbWifiReconnect()) {
-                        mAdbdServicesManager.unregisterAll();
-                        if (mAdbWifiEnabled) {
-                            Slog.d(TAG, "Stopping TLS service after adbd socket disconnected");
-                            mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_STOP_TLS_SERVICE);
-                        }
-                    } else if (mAdbWifiEnabled) {
-                        onAdbdWifiServerDisconnected(-1);
-                        mAdbdServicesManager.unregisterAll();
+                    mAdbdServicesManager.unregisterAll();
+                    if (mAdbWifiEnabled) {
+                        Slog.d(TAG, "Stopping TLS service after adbd socket disconnected");
+                        mHandler.sendEmptyMessage(AdbDebuggingHandler.MSG_STOP_TLS_SERVICE);
                     }
                 }
                 case MESSAGE_KEY_FILES_UPDATED -> {
@@ -1329,7 +937,14 @@ public class AdbDebuggingManager {
             return new AdbConnectionInfo(bssid, ssid);
         }
 
-        private boolean verifyWifiNetwork(String bssid, String ssid) {
+        /**
+         * Checks if the specified Wi-Fi network is in the list of user-trusted networks. If the
+         * network is not trusted, it automatically displays an authorization prompt to the user to
+         * confirm if they want to allow wireless debugging on this network.
+         *
+         * @return true if the network is trusted, false otherwise.
+         */
+        private boolean isTrustedWifiNetworkOrPrompt(String bssid, String ssid) {
             // Check against a list of user-trusted networks.
             if (mAdbKeyStore.isTrustedNetwork(bssid, ssid)) {
                 Slog.d(

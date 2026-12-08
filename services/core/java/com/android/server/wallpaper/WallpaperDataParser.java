@@ -16,6 +16,7 @@
 
 package com.android.server.wallpaper;
 
+import static android.app.Flags.dimByAppId;
 import static android.app.WallpaperManager.FLAG_LOCK;
 import static android.app.WallpaperManager.FLAG_SYSTEM;
 import static android.app.WallpaperManager.ORIENTATION_UNKNOWN;
@@ -28,6 +29,7 @@ import static com.android.server.wallpaper.WallpaperUtils.WALLPAPER_INFO;
 import static com.android.server.wallpaper.WallpaperUtils.getWallpaperDir;
 import static com.android.server.wallpaper.WallpaperUtils.makeWallpaperIdLocked;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WallpaperColors;
@@ -73,8 +75,8 @@ import java.util.Map;
  * Helper for the wallpaper loading / saving / xml parsing
  * Only meant to be used lock held by WallpaperManagerService
  * Only meant to be instantiated once by WallpaperManagerService
- * @hide
  */
+@Hide
 public class WallpaperDataParser {
 
     private static final String TAG = WallpaperDataParser.class.getSimpleName();
@@ -386,11 +388,14 @@ public class WallpaperDataParser {
         if (dimAmountsCount > 0) {
             SparseArray<Float> allDimAmounts = new SparseArray<>(dimAmountsCount);
             for (int i = 0; i < dimAmountsCount; i++) {
-                int uid = getAttributeInt(parser, "dimUID" + i, 0);
+                int appId = getAttributeInt(parser, "dimUID" + i, 0);
+                if (dimByAppId()) {
+                    appId = getAttributeInt(parser, "dimAppId" + i, appId);
+                }
                 float dimValue = getAttributeFloat(parser, "dimValue" + i, 0f);
-                allDimAmounts.put(uid, dimValue);
+                allDimAmounts.put(appId, dimValue);
             }
-            wallpaper.mUidToDimAmount = allDimAmounts;
+            wallpaper.mAppIdToDimAmount = allDimAmounts;
         }
         int colorsCount = getAttributeInt(parser, "colorsCount", 0);
         int allColorsCount =  getAttributeInt(parser, "allColorsCount", 0);
@@ -531,13 +536,15 @@ public class WallpaperDataParser {
 
         out.attributeFloat(null, "dimAmount", wallpaper.mWallpaperDimAmount);
         out.attribute(null, "bindSource", wallpaper.mBindSource.name());
-        int dimAmountsCount = wallpaper.mUidToDimAmount.size();
+        int dimAmountsCount = wallpaper.mAppIdToDimAmount.size();
         out.attributeInt(null, "dimAmountsCount", dimAmountsCount);
         if (dimAmountsCount > 0) {
             int index = 0;
-            for (int i = 0; i < wallpaper.mUidToDimAmount.size(); i++) {
-                out.attributeInt(null, "dimUID" + index, wallpaper.mUidToDimAmount.keyAt(i));
-                out.attributeFloat(null, "dimValue" + index, wallpaper.mUidToDimAmount.valueAt(i));
+            for (int i = 0; i < wallpaper.mAppIdToDimAmount.size(); i++) {
+                String key = dimByAppId() ? "dimAppId" : "dimUID";
+                out.attributeInt(null, key + index, wallpaper.mAppIdToDimAmount.keyAt(i));
+                float dimValue = wallpaper.mAppIdToDimAmount.valueAt(i);
+                out.attributeFloat(null, "dimValue" + index, dimValue);
                 index++;
             }
         }

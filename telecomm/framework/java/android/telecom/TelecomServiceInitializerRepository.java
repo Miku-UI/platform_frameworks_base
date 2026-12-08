@@ -16,13 +16,12 @@
 
 package android.telecom;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.content.Context;
 import android.os.IBinder;
-import android.telecom.flags.Flags;
+
 /**
  * Singleton Interface used to allow the TelecomShim app the ability
  * to load the telecom implementation residing in
@@ -33,11 +32,8 @@ import android.telecom.flags.Flags;
  *
  * We put this class in BOOTCLASSPATH to allow the TelecomShim apk to indirectly
  * access code on SYSTEMSERVERCLASSPATH via the interface.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
-@FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_API)
 public final class TelecomServiceInitializerRepository {
 
     private TelecomServiceInitializerRepository() {}

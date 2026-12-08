@@ -16,13 +16,13 @@
 
 package com.android.server.theming;
 
+import android.annotation.Hide;
 import android.app.WallpaperColors;
 
 /**
  * Interface for delegating system theme events from observers to the core implementation.
- *
- * @hide
  */
+@Hide
 public interface ThemeEventDispatcher {
     /**
      * Called when a user starts.
@@ -38,6 +38,13 @@ public interface ThemeEventDispatcher {
      * @param toUserId   The ID of the user being switched to.
      */
     void onUserSwitching(int fromUserId, int toUserId);
+
+    /**
+     * Called when a user stops.
+     *
+     * @param userId The ID of the user stopping.
+     */
+    void onUserStopped(int userId);
 
     /**
      * Called when a profile is added to a parent user.
@@ -83,4 +90,12 @@ public interface ThemeEventDispatcher {
      * @param userId The ID of the user whose settings changed.
      */
     void onThemeSettingsChanged(int userId);
+
+    /**
+     * Checks if the theme state for the given user is currently loaded in memory.
+     *
+     * @param userId The ID of the user to check.
+     * @return {@code true} if the user state is loaded; {@code false} otherwise.
+     */
+    boolean isUserLoaded(int userId);
 }

@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.TestApi;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.service.personalcontext.Flags;
@@ -29,12 +30,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Wrapper for parceling/unparceling {@link ContextHint}.
- *
- * @hide
- */
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+/** Wrapper for parceling/unparceling {@link ContextHint}. */
+@TestApi
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public final class ContextHintWrapper implements Parcelable {
     private final ContextHint mContextHint;
 
@@ -60,7 +58,11 @@ public final class ContextHintWrapper implements Parcelable {
 
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeBundle(mContextHint.toBundle());
+        if (Flags.hintSerializationByParcel()) {
+            mContextHint.writeToParcel(dest, flags);
+        } else {
+            dest.writeBundle(mContextHint.toBundle());
+        }
     }
 
     @Override
@@ -117,8 +119,12 @@ public final class ContextHintWrapper implements Parcelable {
             new Parcelable.Creator<>() {
                 @Override
                 public ContextHintWrapper createFromParcel(Parcel source) {
-                    return new ContextHintWrapper(
-                            ContextHint.createHintFromBundle(source.readBundle()));
+                    if (Flags.hintSerializationByParcel()) {
+                        return new ContextHintWrapper(ContextHint.readFromParcel(source));
+                    } else {
+                        return new ContextHintWrapper(
+                                ContextHint.createHintFromBundle(source.readBundle()));
+                    }
                 }
 
                 @Override

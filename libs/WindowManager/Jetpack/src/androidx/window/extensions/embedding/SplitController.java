@@ -32,6 +32,7 @@ import static android.window.TaskFragmentOrganizer.KEY_ERROR_CALLBACK_THROWABLE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_CLOSE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_DRAG_RESIZE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_OPEN;
+import static android.window.TaskFragmentTransaction.TYPE_ACTIVITY_REMOVED_FROM_TASK_FRAGMENT;
 import static android.window.TaskFragmentTransaction.TYPE_ACTIVITY_REPARENTED_TO_TASK;
 import static android.window.TaskFragmentTransaction.TYPE_TASK_FRAGMENT_APPEARED;
 import static android.window.TaskFragmentTransaction.TYPE_TASK_FRAGMENT_ERROR;
@@ -194,7 +195,8 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     @GuardedBy("mLock")
     @Nullable
     private Consumer<List<SplitInfo>> mSplitInfoCallback;
-    private final List<SplitInfo> mLastReportedSplitStates = new ArrayList<>();
+    @VisibleForTesting
+    final List<SplitInfo> mLastReportedSplitStates = new ArrayList<>();
 
     /**
      * Stores callbacks to Jetpack to notify about changes to {@link ActivityStack activityStacks}
@@ -205,7 +207,8 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     private final ArrayMap<Consumer<List<ActivityStack>>, Executor> mActivityStackCallbacks =
             new ArrayMap<>();
 
-    private final List<ActivityStack> mLastReportedActivityStacks = new ArrayList<>();
+    @VisibleForTesting
+    final List<ActivityStack> mLastReportedActivityStacks = new ArrayList<>();
 
     /** WM Jetpack set callback for {@link EmbeddedActivityWindowInfo}. */
     @GuardedBy("mLock")
@@ -486,6 +489,7 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     public void clearSplitInfoCallback() {
         synchronized (mLock) {
             mSplitInfoCallback = null;
+            mLastReportedSplitStates.clear();
         }
     }
 
@@ -514,6 +518,9 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
 
         synchronized (mLock) {
             mActivityStackCallbacks.remove(callback);
+            if (mActivityStackCallbacks.isEmpty()) {
+                mLastReportedActivityStacks.clear();
+            }
         }
     }
 
@@ -717,13 +724,20 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
                         final IBinder candidateAssociatedActToken, lastOverlayToken;
                         candidateAssociatedActToken = change.getOtherActivityToken();
                         lastOverlayToken = change.getTaskFragmentToken();
+                        final boolean isSameProcess = change.isActivityInOrganizerProcess();
                         onActivityReparentedToTask(
                                 wct,
                                 taskId,
                                 change.getActivityIntent(),
                                 change.getActivityToken(),
                                 candidateAssociatedActToken,
-                                lastOverlayToken);
+                                lastOverlayToken,
+                                isSameProcess);
+                        break;
+                    case TYPE_ACTIVITY_REMOVED_FROM_TASK_FRAGMENT:
+                        final TaskFragmentContainer tf = getContainer(
+                                change.getTaskFragmentToken());
+                        onActivityRemovedFromTaskFragment(tf, change.getActivityToken());
                         break;
                     default:
                         throw new IllegalArgumentException(
@@ -945,15 +959,16 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     }
 
     @GuardedBy("mLock")
-    private void updateContainersInTask(@NonNull WindowContainerTransaction wct,
-            @NonNull TaskContainer taskContainer) {
+    private void updateContainersInTask(
+            @NonNull final WindowContainerTransaction wct,
+            @NonNull final TaskContainer taskContainer) {
         taskContainer.mTaskFragmentContainersNeedsUpdate = false;
 
-        // Update all TaskFragments in the Task. Make a copy of the list since some may be
-        // removed on updating.
-        final List<TaskFragmentContainer> containers
-                = new ArrayList<>(taskContainer.getTaskFragmentContainers());
-        for (int i = containers.size() - 1; i >= 0; i--) {
+        // Iterate bottom-to-top so underlying split bounds are calculated first, ensuring
+        // foreground splits and overlays retain final precedence in the WindowContainerTransaction.
+        final List<TaskFragmentContainer> containers =
+                new ArrayList<>(taskContainer.getTaskFragmentContainers());
+        for (int i = 0; i < containers.size(); i++) {
             final TaskFragmentContainer container = containers.get(i);
             // Wait until onTaskFragmentAppeared to update new container.
             if (!container.isFinished() && !container.isWaitingActivityAppear()) {
@@ -979,12 +994,15 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
      *                       {@link WindowContainerTransaction} if needed.
      * @param candidateAssociatedActToken The token of the candidate associated-activity.
      * @param lastOverlayToken The last parent overlay container token.
+     * @param isActivityInOrganizerProcess Whether the {@code activityToken} belongs to this
+     *                                     organizer's process.
      */
     @VisibleForTesting
     @GuardedBy("mLock")
     void onActivityReparentedToTask(@NonNull WindowContainerTransaction wct,
             int taskId, @NonNull Intent activityIntent, @NonNull IBinder activityToken,
-            @Nullable IBinder candidateAssociatedActToken, @Nullable IBinder lastOverlayToken) {
+            @Nullable IBinder candidateAssociatedActToken, @Nullable IBinder lastOverlayToken,
+            boolean isActivityInOrganizerProcess) {
         // Reparent the activity to an overlay container if needed.
         final OverlayContainerRestoreParams params = getOverlayContainerRestoreParams(
                 candidateAssociatedActToken, lastOverlayToken);
@@ -993,6 +1011,9 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
             final TaskFragmentContainer targetContainer = createOrUpdateOverlayTaskFragmentIfNeeded(
                     wct, params.mOptions, params.mIntent, associatedActivity);
             if (targetContainer != null) {
+                if (isActivityInOrganizerProcess) {
+                    targetContainer.addPendingAppearedActivity(activityToken);
+                }
                 wct.reparentActivityToTaskFragment(targetContainer.getTaskFragmentToken(),
                         activityToken);
                 return;
@@ -1036,10 +1057,22 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
         if (targetContainer == null) {
             return;
         }
+        if (isActivityInOrganizerProcess) {
+            targetContainer.addPendingAppearedActivity(activityToken);
+        }
         wct.reparentActivityToTaskFragment(targetContainer.getTaskFragmentToken(),
                 activityToken);
         // Because the activity does not belong to the organizer process, we wait until
         // onTaskFragmentAppeared to trigger updateCallbackIfNecessary().
+    }
+
+    @GuardedBy("mLock")
+    private void onActivityRemovedFromTaskFragment(@Nullable TaskFragmentContainer container,
+            @NonNull IBinder activityToken) {
+        if (container == null) {
+            return;
+        }
+        container.removePendingAppearedActivity(activityToken);
     }
 
     /**
@@ -1596,8 +1629,7 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     void onTaskFragmentAppearEmptyTimeout(@NonNull TaskFragmentContainer container) {
         final TransactionRecord transactionRecord = mTransactionManager.startNewTransaction();
         onTaskFragmentAppearEmptyTimeout(transactionRecord.getTransaction(), container);
-        // Can be applied independently as a timeout callback.
-        transactionRecord.apply(true /* shouldApplyIndependently */);
+        transactionRecord.apply(false /* shouldApplyIndependently */);
     }
 
     /**
@@ -2113,23 +2145,26 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
     }
 
     /**
-     * Updates {@link SplitContainer} with the given {@link SplitAttributes} if the
-     * {@link SplitContainer} is the top most and not finished. If passed {@link SplitAttributes}
-     * are {@code null}, the {@link SplitAttributes} will be calculated with
-     * {@link SplitPresenter#computeSplitAttributes}.
+     * Updates {@link SplitContainer} with the given {@link SplitAttributes}. If {@code
+     * splitAttributes} is specified, updates are skipped for non-topmost splits. If {@code
+     * splitAttributes} is {@code null}, attributes are recalculated using {@link
+     * SplitPresenter#computeSplitAttributes} so relative bounds stay valid across rotation or
+     * resize events for all active splits in the task.
      *
-     * @param splitContainer  The {@link SplitContainer} to update
+     * @param splitContainer The {@link SplitContainer} to update
      * @param splitAttributes Update with this {@code splitAttributes} if it is not {@code null}.
-     *                        Otherwise, use the value calculated by
-     *                        {@link SplitPresenter#computeSplitAttributes}
-     * @return {@code true} if the update succeed. Otherwise, returns {@code false}.
+     *     Otherwise, use the value calculated by {@link SplitPresenter#computeSplitAttributes}
+     * @return {@code true} if the update succeeded. Otherwise, returns {@code false}.
      */
     @VisibleForTesting
     @GuardedBy("mLock")
-    boolean updateSplitContainerIfNeeded(@NonNull SplitContainer splitContainer,
-            @NonNull WindowContainerTransaction wct, @Nullable SplitAttributes splitAttributes) {
-        if (!isTopMostSplit(splitContainer)) {
-            // Skip position update - it isn't the topmost split.
+    boolean updateSplitContainerIfNeeded(
+            @NonNull final SplitContainer splitContainer,
+            @NonNull final WindowContainerTransaction wct,
+            @Nullable SplitAttributes splitAttributes) {
+        if (splitAttributes != null && !isTopMostSplit(splitContainer)) {
+            // Skip explicit overrides for non-topmost splits. Background splits will apply their
+            // updated default attributes when they become topmost.
             return false;
         }
         if (splitContainer.getPrimaryContainer().isFinished()
@@ -2156,20 +2191,19 @@ public class SplitController implements JetpackTaskFragmentOrganizer.TaskFragmen
         return true;
     }
 
-    /**
-     * Whether the given split is the topmost split in the Task.
-     */
-    private boolean isTopMostSplit(@NonNull SplitContainer splitContainer) {
-        final List<SplitContainer> splitContainers = splitContainer.getPrimaryContainer()
-                .getTaskContainer().getSplitContainers();
-        return splitContainer == splitContainers.get(splitContainers.size() - 1);
+    /** Whether the given split is the topmost split in the Task. */
+    private boolean isTopMostSplit(@NonNull final SplitContainer splitContainer) {
+        final List<SplitContainer> splitContainers =
+                splitContainer.getTaskContainer().getSplitContainers();
+        return !splitContainers.isEmpty() && splitContainer == splitContainers.getLast();
     }
 
     /**
      * Returns the top active split container that has the provided container, if available.
      */
+    @VisibleForTesting
     @Nullable
-    private SplitContainer getActiveSplitForContainer(@Nullable TaskFragmentContainer container) {
+    SplitContainer getActiveSplitForContainer(@Nullable TaskFragmentContainer container) {
         if (container == null) {
             return null;
         }

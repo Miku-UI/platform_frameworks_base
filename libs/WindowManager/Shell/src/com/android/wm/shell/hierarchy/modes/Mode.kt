@@ -20,13 +20,22 @@ import android.window.WindowContainerTransaction
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot
-import com.android.wm.shell.transition.AnimationPlan
-import com.android.wm.shell.transition.DetachResult
-import com.android.wm.shell.transition.ITransitionAnimation
 import java.io.PrintWriter
 
+val NULL_SURFACE_TRANSACTION = SurfaceControl.Transaction()
+val NO_OP_PRESENTATION_STATE =
+    object : PresentationState {
+        override fun getId(): String {
+            return "NoOpState"
+        }
+    }
+
 /**
- * Encapsulates logic for a particular container in the hierarchy.
+ * Encapsulates logic for a part of the container hierarchy. Modes are responsible for defining the
+ * policy for containers it manages, bookkeeping of internal states, defining how to move a
+ * container into the mode.
+ *
+ * Each mode defines a default State for how its containers should be presented.
  */
 interface Mode {
 
@@ -43,27 +52,25 @@ interface Mode {
      *
      * FUTURE: This would be a good place to hook into to save/restore per-display & mode state
      */
-    fun prepareForDisplay(updateContext: UpdateContext, display: Container) {}
+    fun onDisplayAdded(updateModeParams: UpdateModeParams, display: Container) {}
 
     /**
      * A hook into displays being removed, to clean up any static containers previously added in
-     * `prepareForDisplay()`.
+     * `onDisplayAdded()`.
      *
      * This is always called for all modes AFTER modes are notified that containers on this display
      * are leaving the mode.
      */
-    fun cleanupForDisplay(updateContext: UpdateContext, display: Container) {}
+    fun onDisplayRemoved(updateModeParams: UpdateModeParams, display: Container) {}
 
     /**
      * A hook into new containers entering this mode, existing containers changing, or a global
      * state changing.
      *
-     * The mode's responsibility is to:
-     * - Perform any local setup for all `enteringContainers`
-     * - Handle updates to the mode's state (or root tasks)
-     * - Handle updates to the dependent "global" containers (ie. root or display containers)
-     * - Create animations for added or changed containers if desired by calling
-     *   `AnimationPlan.setAnimation()`.
+     * This mode should update any setup (ie. creating adjacent containers) or bookkeeping/internal
+     * state for all `enteringContainers` or `changedContainers`, as well as update the default
+     * presentation state to reflect changes to the containers or any descendants (ie. display
+     * containers changing properties).
      *
      * A mode can use the snapshot to query for which global states have changed, ie:
      * ```kotlin
@@ -73,59 +80,47 @@ interface Mode {
      * }
      * ```
      *
-     * This is always called AFTER `containersRemoved()` for the containers passed into this method.
+     * This is always called AFTER `containersRemoved()` for the containers provided.
      *
-     * @param updateContext Additional information related to the change.
+     * @param updateModeParams Additional information related to the change.
      * @param enteringContainers The set of containers that are newly added to this mode. These
-     *                           containers may belong to disjoint parts of the hierarchy.
+     *   containers may belong to disjoint parts of the hierarchy.
      * @param changedContainers The set of containers that were pre-existing in this mode that have
-     *                          changes. These containers may belong to disjoint parts of the
-     *                          hierarchy.
+     *   changes. These containers may belong to disjoint parts of the hierarchy.
      * @param globalStateChanged Whether the global state outside the mode has changed (ie. changes
-     *                           in the root or display container properties)
+     *   in the root or display container properties)
      * @param snapshot The snapshot of containers in the hierarchy prior to this update
-     * @param animationPlan The animation plan for an ongoing Mixpatcher transition, if this update
-     *                      is the result of a transition.
      */
     fun containersChanged(
-        updateContext: UpdateContext,
+        updateModeParams: UpdateModeParams,
         enteringContainers: List<Container>,
         changedContainers: List<Container>,
         globalStateChanged: Boolean,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {}
 
     /**
      * A hook into containers leaving this mode.
      *
-     * The mode's responsibility is to:
-     * - Perform any local cleanup for all `leavingContainers`
-     * - Prepare leaving containers for animation (if there are any surface overrides that are
-     *   important wrt. preparing a container for an animation) by calling `AnimationPlan.detach()`
-     *   on those containers to hand-off animation state to the next animator
-     * - Create animations for `removedContainers` if desired (otherwise it is animated by the
-     *   new mode for leaving containers) by calling `AnimationPlan.setAnimation()`.
+     * This mode should update any setup (ie. removing adjacent containers) or bookkeeping/internal
+     * state for all `leavingContainers`.
      *
-     * This is always called BEFORE `containersChanged()` to ensure an ordering of calls between
-     * the last & current mode managing a container.
+     * This is always called BEFORE `containersChanged()` to ensure an ordering of calls between the
+     * last & current mode managing a container.
      *
-     * @param updateContext Additional information related to the change.
-     * @param leavingContainers The set of containers that are leaving this mode (either to move
-     *                          to a different mode, or removed from the hierarchy entirely. These
-     *                          containers may belong to disjoint parts of the hierarchy.
+     * @param updateModeParams Additional information related to the change.
+     * @param leavingContainers The set of containers that are leaving this mode (either to move to
+     *   a different mode, or removed from the hierarchy entirely. These containers may belong to
+     *   disjoint parts of the hierarchy.
      * @param removedContainers The subset of `leavingContainers` containers that were removed from
-     *                          the hierarchy entirely.
+     *   the hierarchy entirely.
      * @param snapshot The snapshot of containers in the hierarchy prior to this update.
-     * @param animationPlan The animation plan for an ongoing Mixpatcher transition, if this update
-     *                      is the result of a transition.
      */
     fun containersRemoved(
-        updateContext: UpdateContext,
+        updateModeParams: UpdateModeParams,
         leavingContainers: List<Container>,
         removedContainers: List<Container>,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {}
 
     //
@@ -133,60 +128,79 @@ interface Mode {
     //
 
     /**
-     * Requests this mode to update the given {@param wct} to start managing the given
-     * {@param task}. For example, this can mean reparenting the task into one of the root
-     * containers that is associated with this mode.
+     * Requests this mode to update the given {@param wct} to start managing the given tasks (in the
+     * request). For example, this can mean reparenting the task into one of the root containers
+     * that is associated with this mode.
      *
      * A mode implementing this method is not expected to request an update to the hierarchy, only
      * to update the given WindowContainerTransaction (ie. calling this method should have NO
      * side-effects, and subsequent handling of the request should be equivalent to a Core-initiated
      * change of the same type).
      *
-     * The caller is expected to apply the transaction.
+     * The caller is expected to apply the transaction, NOT the mode.
      *
      * If the mode supports a more specific request type, then it must validate the request given.
      */
-    fun requestEnterMode(
-        task: Container,
-        request: EnterRequestContext,
-        wct: WindowContainerTransaction
-    ): Boolean {
+    fun createEnterModeTransaction(request: EnterModeParams): WindowContainerTransaction {
         throw IllegalStateException("Not supported")
     }
 
     /**
      * Requests this mode to update the given {@param wct} to layout the containers under this mode
-     * in the new display configuration. This happens prior to the display change being applied
-     * to the hierarchy.
+     * in the new display configuration. This happens prior to the display change being applied to
+     * the hierarchy.
      *
-     * The mode is NOT expected to apply the transaction.
+     * The caller is expected to apply the transaction, NOT the mode.
      *
      * FUTURE: Revisit to see if we need intermediate containers to be updated as well (ie. if there
-     *         are roots who are built within parent containers, updating the display may require
-     *         the parents to be updated before the roots themselves can be properly/easily updated.
+     * are roots who are built within parent containers, updating the display may require the
+     * parents to be updated before the roots themselves can be properly/easily updated.
      */
     fun requestUpdateForDisplayChange(
         directlyAssignedContainer: Container,
         curDisplayProps: DisplayContainerProperties,
         newDisplayProps: DisplayContainerProperties,
-        wct: WindowContainerTransaction
+        wct: WindowContainerTransaction,
     ) {}
+
+    //
+    // State
+    //
+
+    /**
+     * The default presentation state for this mode. This default state manages the presentation of
+     * containers in this mode.
+     */
+    fun getDefaultState(): PresentationState {
+        return NO_OP_PRESENTATION_STATE
+    }
 
     //
     // Misc
     //
 
     /**
-     * Returns an identifier that can be used to resolve the mode directly if needed (ie. from
-     * shell commands)
+     * Returns an identifier that can be used to resolve the mode directly if needed (ie. from shell
+     * commands)
      */
-    open fun getId(): String {
+    fun getId(): String {
         return this::class.simpleName!!
     }
 
+    //
+    // Shell commands
+    //
+
     /**
-     * Handles a shell command. This is primarily for debugging purposes and should not be used
-     * in tests since it's not really "api".
+     * Prints the help text for this mode's shell commands, and returns whether it printed or not.
+     */
+    fun printShellCommandHelp(pw: PrintWriter, prefix: String) {
+        pw.println("${prefix}No actions supported")
+    }
+
+    /**
+     * Handles a shell command. This is primarily for debugging purposes and should not be used in
+     * tests since it's not really "api".
      */
     fun onShellCommand(displayId: Int, args: MutableList<String>, pw: PrintWriter) {}
 
@@ -198,29 +212,32 @@ interface Mode {
      * Additional context for updates, including specific transition information that isn't
      * persisted in the updated hierarchy.
      *
-     * @see prepareForDisplay
-     * @see cleanupForDisplay
+     * @see onDisplayAdded
+     * @see onDisplayRemoved
      * @see containersChanged
      * @see containersRemoved
      */
-    class UpdateContext(
+    class UpdateModeParams(
         var reason: String = "No reason given",
         // The surface transactions that are to be applied if there is an associated transition
         // with the update, if there isn't then these will be null, and the logic doing the update
         // must apply and surface updates itself.
-        var preTransitionTx: SurfaceControl.Transaction? = null,
+        var preTransitionTx: SurfaceControl.Transaction = NULL_SURFACE_TRANSACTION,
         // The specific container to dump (otherwise the full hierarchy will be dumped)
         var dumpOnlyContainer: Container? = null,
     )
 
     /**
      * Additional data which is necessary when resolving how to move another task to be associated
-     * with a mode. This can be extended by having per-mode types with additional info, but the
-     * mode must validate the request type before using it.
+     * with a mode. This can be extended by having per-mode types with additional info, but the mode
+     * must validate the request type before using it.
      *
-     * @see requestEnterMode
+     * @see createEnterModeTransaction
      */
-    class EnterRequestContext(
-        val displayId: Int
+    class EnterModeParams(
+        // The display this request is associated with
+        val displayId: Int,
+        // The tasks this request is associated with
+        val tasks: List<Container>,
     )
 }

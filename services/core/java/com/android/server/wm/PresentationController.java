@@ -16,7 +16,7 @@
 
 package com.android.server.wm;
 
-import static android.view.Display.TYPE_INTERNAL;
+import static android.Manifest.permission.MANAGE_ACTIVITY_TASKS;
 import static android.view.WindowManager.LayoutParams.TYPE_PRESENTATION;
 import static android.view.WindowManager.LayoutParams.TYPE_PRIVATE_PRESENTATION;
 
@@ -24,8 +24,10 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_ERROR;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.util.SparseArray;
+import android.view.Display;
 import android.view.WindowManager.LayoutParams.WindowType;
 
 import com.android.internal.protolog.ProtoLog;
@@ -85,8 +87,8 @@ class PresentationController implements DisplayManager.DisplayListener {
         return presentation != null && presentation.mWin.mToken.isVisibleRequested();
     }
 
-    boolean canPresent(@NonNull WindowState win, @NonNull DisplayContent displayContent) {
-        return canPresent(win, displayContent, win.mAttrs.type, win.getUid());
+    private boolean canPresent(@NonNull WindowState win, @NonNull DisplayContent displayContent) {
+        return canPresent(win, displayContent, win.mAttrs.type, win.getPid(), win.getUid());
     }
 
     /**
@@ -96,7 +98,7 @@ class PresentationController implements DisplayManager.DisplayListener {
      * revalidate if the |win| is still qualified to be shown.
      */
     boolean canPresent(@Nullable WindowState win, @NonNull DisplayContent displayContent,
-            @WindowType int type, int uid) {
+            @WindowType int type, int pid, int uid) {
         if (type == TYPE_PRIVATE_PRESENTATION) {
             // Private presentations can only be created on private displays.
             return displayContent.isPrivate();
@@ -106,9 +108,17 @@ class PresentationController implements DisplayManager.DisplayListener {
             return false;
         }
 
-        if (!displayContent.getDisplay().isPublicPresentation()) {
+        final Display display = displayContent.getDisplay();
+        if (!display.isPublicPresentation()) {
             // A normal presentation is allowed only on a display with the presentation flag.
             return false;
+        }
+
+        if ((display.getFlags() & Display.FLAG_REAR) != 0) {
+            // Presenting on rear displays have been common even before desktop experiences have
+            // emerged, so we need to keep the same behavior by not applying the below dynamic
+            // policies to prevent app-compat issues.
+            return true;
         }
 
         // All the legacy static policies related to window types and presentation flags have
@@ -142,13 +152,17 @@ class PresentationController implements DisplayManager.DisplayListener {
         }
         final boolean isHostGloballyFocused = hostTask != null
                 && hostTask == displayContent.mWmService.mRoot.getTopDisplayFocusedLeafTask();
-        if (!isHostGloballyFocused && displayContent.getDisplay().getType() == TYPE_INTERNAL) {
-            // A globally focused host task on a different display is needed to show a
-            // presentation on an internal display.
-            return false;
-        }
+        final boolean isAssistant = SafeActivityOptions.isAssistant(
+                displayContent.mWmService.mAtmService, uid);
+        final boolean canDisplayHostTasks = displayContent.getDisplay().canHostTasks();
+        final boolean canManageActivityTasks =
+                displayContent.mWmService.mContext.checkPermission(MANAGE_ACTIVITY_TASKS, pid, uid)
+                        == PackageManager.PERMISSION_GRANTED;
 
-        return true;
+        // A globally focused host task on a different display is needed to show a
+        // presentation on a display that hosts tasks.
+        return isHostGloballyFocused || isAssistant || !canDisplayHostTasks
+                || canManageActivityTasks;
     }
 
     @Nullable
@@ -229,7 +243,8 @@ class PresentationController implements DisplayManager.DisplayListener {
         WindowContainerListener hostTaskListener = null;
         if (hostTask != null) {
             hostTaskListener = new WindowContainerListener() {
-                public void onDisplayChanged(DisplayContent dc) {
+                @Override
+                public void onDisplayChanged(@NonNull DisplayContent dc) {
                     final Presentation presentation = mPresentations.get(dc.getDisplayId());
                     if (presentation != null && !canPresent(presentation.mWin, dc)) {
                         removePresentation(dc.mDisplayId, "host task moved to display "
@@ -255,7 +270,7 @@ class PresentationController implements DisplayManager.DisplayListener {
             win.mWmService.mAtmService.mH.post(() -> {
                 synchronized (win.mWmService.mGlobalLock) {
                     // Invoke removeIfPossible() only if the presentation isn't being removed.
-                    if (!win.mAnimatingExit || !win.mRemoveOnExit) {
+                    if (!win.mAnimatingExit || !win.isRemovalRequested()) {
                         ProtoLog.v(WmProtoLogGroups.WM_DEBUG_PRESENTATION,
                                 "Removing Presentation %s for reason %s",
                                 mPresentations.get(displayId), reason);

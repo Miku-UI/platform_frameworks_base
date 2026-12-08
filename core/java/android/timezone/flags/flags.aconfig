@@ -18,41 +18,6 @@ flag {
     bug: "394770805"
 }
 
-flag {
-    name: "enable_automatic_time_zone_rejection_logging"
-    namespace: "location"
-    description: "Enable logging of rejections of automatic time zone changes events."
-    bug: "417458133"
-}
-
-flag {
-    name: "enable_time_zone_transition_telemetry_logging"
-    namespace: "location"
-    description: "Enable logging of time zone transitions."
-    bug: "417458133"
-}
-
-flag {
-    name: "enable_permanent_time_zone_correctness_telemetry_logging"
-    namespace: "location"
-    description: "Enable logging of time zone providers inconsistencies."
-    bug: "417458133"
-}
-
-flag {
-    name: "enable_time_zone_offset_change_broadcast"
-    namespace: "location"
-    description: "Enable broadcast of intent for time zone offset changes."
-    bug: "452947405"
-    is_exported: true
-}
-
-flag {
-    name: "time_zone_offset_change_notifications"
-    namespace: "location"
-    description: "Enable notifications for time zone offset changes."
-    bug: "454896139"
-}
 
 flag {
     name: "enable_home_time_zone_api"
@@ -63,11 +28,24 @@ flag {
 }
 
 flag {
-    name: "enable_ternary_time_format_setting"
+    name: "enable_home_time_zone_usage"
     namespace: "location"
-    description: "Enable the ternary time format setting."
-    bug: "441087711"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
+    description: "Enable the use of home time zone API."
+    bug: "462709479"
+    # Required for @FlaggedApi on the API surface
+    is_exported: true
+}
+
+flag {
+    name: "use_elapsed_realtime_wakeup_for_network_time_update_service"
+    namespace: "location"
+    description: "Use ELAPSED_REALTIME_WAKEUP instead of ELAPSED_REALTIME for the network time update service."
+    bug: "275046006"
+}
+
+flag {
+    name: "add_ltzp_uid_to_detector_state"
+    namespace: "location"
+    description: "Adds the UID of the location time zone provider to the detector state."
+    bug: "487600705"
 }

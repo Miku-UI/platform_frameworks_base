@@ -16,13 +16,16 @@
 
 package com.android.internal.net;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.net.Ikev2VpnProfile;
 import android.net.PlatformVpnProfile;
 import android.net.ProxyInfo;
 import android.net.Uri;
 import android.net.ipsec.ike.IkeTunnelConnectionParams;
+import android.net.platform.flags.Flags;
 import android.net.vcn.persistablebundleutils.TunnelConnectionParamsUtils;
 import android.os.Build;
 import android.os.Parcel;
@@ -55,9 +58,8 @@ import java.util.Objects;
  * <p>This class is serialized and deserialized via the {@link #encode()} and {@link #decode()}
  * functions for persistent storage in the Android Keystore. The encoding is entirely custom, but
  * must be kept for backward compatibility for devices upgrading between Android versions.
- *
- * @hide
  */
+@Hide
 public final class VpnProfile implements Cloneable, Parcelable {
     private static final String TAG = "VpnProfile";
 
@@ -154,6 +156,7 @@ public final class VpnProfile implements Cloneable, Parcelable {
     public final IkeTunnelConnectionParams ikeTunConnParams;     // 27
     public final boolean automaticNattKeepaliveTimerEnabled;     // 28
     public final boolean automaticIpVersionSelectionEnabled;     // 29
+    public final @NonNull String eapIdentity;                    // 30
 
     // Helper fields.
     @UnsupportedAppUsage
@@ -177,6 +180,16 @@ public final class VpnProfile implements Cloneable, Parcelable {
             boolean requiresInternetValidation, IkeTunnelConnectionParams ikeTunConnParams,
             boolean automaticNattKeepaliveTimerEnabled,
             boolean automaticIpVersionSelectionEnabled) {
+        this(key, isRestrictedToTestNetworks, excludeLocalRoutes, requiresInternetValidation,
+                ikeTunConnParams, automaticNattKeepaliveTimerEnabled,
+                automaticIpVersionSelectionEnabled, "");
+    }
+
+    public VpnProfile(String key, boolean isRestrictedToTestNetworks, boolean excludeLocalRoutes,
+            boolean requiresInternetValidation, IkeTunnelConnectionParams ikeTunConnParams,
+            boolean automaticNattKeepaliveTimerEnabled,
+            boolean automaticIpVersionSelectionEnabled,
+            @Nullable String eapIdentity) {
         this.key = key;
         this.isRestrictedToTestNetworks = isRestrictedToTestNetworks;
         this.excludeLocalRoutes = excludeLocalRoutes;
@@ -184,6 +197,7 @@ public final class VpnProfile implements Cloneable, Parcelable {
         this.ikeTunConnParams = ikeTunConnParams;
         this.automaticNattKeepaliveTimerEnabled = automaticNattKeepaliveTimerEnabled;
         this.automaticIpVersionSelectionEnabled = automaticIpVersionSelectionEnabled;
+        this.eapIdentity = Objects.requireNonNullElse(eapIdentity, "");
     }
 
     @UnsupportedAppUsage
@@ -221,6 +235,7 @@ public final class VpnProfile implements Cloneable, Parcelable {
                 : TunnelConnectionParamsUtils.fromPersistableBundle(bundle);
         automaticNattKeepaliveTimerEnabled = in.readBoolean();
         automaticIpVersionSelectionEnabled = in.readBoolean();
+        eapIdentity = Objects.requireNonNullElse(in.readString(), "");
     }
 
     /**
@@ -274,6 +289,7 @@ public final class VpnProfile implements Cloneable, Parcelable {
                 : TunnelConnectionParamsUtils.toPersistableBundle(ikeTunConnParams), flags);
         out.writeBoolean(automaticNattKeepaliveTimerEnabled);
         out.writeBoolean(automaticIpVersionSelectionEnabled);
+        out.writeString(eapIdentity);
     }
 
     /**
@@ -299,8 +315,9 @@ public final class VpnProfile implements Cloneable, Parcelable {
             //     (26,27 can only be found on dogfood devices)
             // 28:                                            ...and ikeTunConnParams
             // 29-30:                                         ...and automatic NATT/IP version
+            // 31:                                            ...and eapIdentity
             if ((values.length < 14 || (values.length > 19 && values.length < 24)
-                    || (values.length > 28 && values.length < 30) || values.length > 30)) {
+                    || (values.length > 28 && values.length < 30) || values.length > 31)) {
                 return null;
             }
 
@@ -329,12 +346,17 @@ public final class VpnProfile implements Cloneable, Parcelable {
             // Assign null directly if the ikeTunConParams field is empty.
             if (values.length >= 28 && values[27].length() != 0) {
                 final Parcel parcel = Parcel.obtain();
-                final byte[] bytes = HexDump.hexStringToByteArray(values[27]);
-                parcel.unmarshall(bytes, 0, bytes.length);
-                parcel.setDataPosition(0);
-                final PersistableBundle bundle = (PersistableBundle) parcel.readValue(
-                        PersistableBundle.class.getClassLoader());
-                tempIkeTunConnParams = TunnelConnectionParamsUtils.fromPersistableBundle(bundle);
+                try {
+                    final byte[] bytes = HexDump.hexStringToByteArray(values[27]);
+                    parcel.unmarshall(bytes, 0, bytes.length);
+                    parcel.setDataPosition(0);
+                    final PersistableBundle bundle = (PersistableBundle) parcel.readValue(
+                            PersistableBundle.class.getClassLoader());
+                    tempIkeTunConnParams =
+                            TunnelConnectionParamsUtils.fromPersistableBundle(bundle);
+                } finally {
+                    parcel.recycle();
+                }
             } else {
                 tempIkeTunConnParams = null;
             }
@@ -349,9 +371,13 @@ public final class VpnProfile implements Cloneable, Parcelable {
                 automaticIpVersionSelectionEnabled = false;
             }
 
+            final String eapIdentity =
+                    (Flags.enableVpnEapIdentity() && values.length >= 31) ? values[30] : "";
+
             VpnProfile profile = new VpnProfile(key, isRestrictedToTestNetworks,
                     excludeLocalRoutes, requiresInternetValidation, tempIkeTunConnParams,
-                    automaticNattKeepaliveTimerEnabled, automaticIpVersionSelectionEnabled);
+                    automaticNattKeepaliveTimerEnabled, automaticIpVersionSelectionEnabled,
+                    eapIdentity);
             profile.name = values[0];
             profile.type = Integer.parseInt(values[1]);
             if (profile.type < 0 || profile.type > TYPE_MAX) {
@@ -469,14 +495,21 @@ public final class VpnProfile implements Cloneable, Parcelable {
             final PersistableBundle bundle =
                     TunnelConnectionParamsUtils.toPersistableBundle(ikeTunConnParams);
             final Parcel parcel = Parcel.obtain();
-            parcel.writeValue(bundle);
-            final byte[] bytes = parcel.marshall();
-            builder.append(VALUE_DELIMITER).append(HexDump.toHexString(bytes));
+            try {
+                parcel.writeValue(bundle);
+                final byte[] bytes = parcel.marshall();
+                builder.append(VALUE_DELIMITER).append(HexDump.toHexString(bytes));
+            } finally {
+                parcel.recycle();
+            }
         } else {
             builder.append(VALUE_DELIMITER).append("");
         }
         builder.append(VALUE_DELIMITER).append(automaticNattKeepaliveTimerEnabled);
         builder.append(VALUE_DELIMITER).append(automaticIpVersionSelectionEnabled);
+        if (Flags.enableVpnEapIdentity()) {
+            builder.append(VALUE_DELIMITER).append(eapIdentity);
+        }
 
         return builder.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -560,7 +593,7 @@ public final class VpnProfile implements Cloneable, Parcelable {
             proxy, mAllowedAlgorithms, isBypassable, isMetered, maxMtu, areAuthParamsInline,
             isRestrictedToTestNetworks, excludeLocalRoutes, requiresInternetValidation,
             ikeTunConnParams, automaticNattKeepaliveTimerEnabled,
-            automaticIpVersionSelectionEnabled);
+            automaticIpVersionSelectionEnabled, eapIdentity);
     }
 
     /** Checks VPN profiles for interior equality. */
@@ -598,7 +631,8 @@ public final class VpnProfile implements Cloneable, Parcelable {
                 && requiresInternetValidation == other.requiresInternetValidation
                 && Objects.equals(ikeTunConnParams, other.ikeTunConnParams)
                 && automaticNattKeepaliveTimerEnabled == other.automaticNattKeepaliveTimerEnabled
-                && automaticIpVersionSelectionEnabled == other.automaticIpVersionSelectionEnabled;
+                && automaticIpVersionSelectionEnabled == other.automaticIpVersionSelectionEnabled
+                && Objects.equals(eapIdentity, other.eapIdentity);
     }
 
     @NonNull

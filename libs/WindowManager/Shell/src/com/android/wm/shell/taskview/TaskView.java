@@ -87,6 +87,7 @@ public class TaskView extends SurfaceView implements SurfaceHolder.Callback,
     private final TaskViewController mTaskViewController;
     private final TaskViewTaskController mTaskViewTaskController;
     private Region mObscuredTouchRegion;
+    @Nullable
     private Insets mCaptionInsets;
     private final Handler mHandler;
     private boolean mIsMovingWindows;
@@ -108,18 +109,7 @@ public class TaskView extends SurfaceView implements SurfaceHolder.Callback,
      */
     public TaskView(Context context, TaskViewController taskViewController,
             TaskViewTaskController taskViewTaskController, Handler handler) {
-        this(context, taskViewController, taskViewTaskController, handler, true);
-    }
-
-    /**
-     * Create a new instance of TaskView with the given handler for running ui operations on.
-     * <p>
-     * TaskView should be attached to a ViewRoot that is using the given handler.
-     */
-    public TaskView(Context context, TaskViewController taskViewController,
-            TaskViewTaskController taskViewTaskController, Handler handler,
-            boolean disableBackgroundLayer) {
-        super(context, null, 0, 0, disableBackgroundLayer);
+        super(context, null, 0, 0, false /* enableBackgroundLayer */);
         mTaskViewController = taskViewController;
         mTaskViewTaskController = taskViewTaskController;
         // TODO(b/266736992): Think about a better way to set the TaskViewBase on the
@@ -274,7 +264,7 @@ public class TaskView extends SurfaceView implements SurfaceHolder.Callback,
      *
      * @param captionInsets the insets to apply to task view.
      */
-    public void setCaptionInsets(Insets captionInsets) {
+    public void setCaptionInsets(@Nullable Insets captionInsets) {
         mCaptionInsets = captionInsets;
         if (captionInsets == null) {
             // If captions are null we can set them now; otherwise they'll get set in

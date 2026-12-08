@@ -304,11 +304,17 @@ public class PipBoundsAlgorithm implements PipDisplayLayoutState.DisplayIdListen
         final int left = (int) (stackBounds.centerX() - size.getWidth() / 2f);
         final int top = (int) (stackBounds.centerY() - size.getHeight() / 2f);
         stackBounds.set(left, top, left + size.getWidth(), top + size.getHeight());
-        // If PiP is allowed to free-float, don't apply the snap fraction
+        // If PiP is allowed to free-float, don't apply the snap fraction but still clamp to the
+        // movement bounds.
         if (mPipDesktopState != null && mPipDesktopState.isFreeFloatingPipEnabled()) {
+            snapToMovementBoundsEdge(stackBounds, mPipDisplayLayoutState.getDisplayLayout());
             return;
         }
-        mSnapAlgorithm.applySnapFraction(stackBounds, getMovementBounds(stackBounds), snapFraction);
+        mSnapAlgorithm.applySnapFraction(stackBounds, getMovementBounds(stackBounds),
+                snapFraction, mPipBoundsState.getStashedState(),
+                mPipBoundsState.getStashOffset(),
+                mPipDisplayLayoutState.getDisplayBounds(),
+                mPipDisplayLayoutState.getDisplayLayout().stableInsets());
     }
 
     /**
@@ -404,8 +410,7 @@ public class PipBoundsAlgorithm implements PipDisplayLayoutState.DisplayIdListen
         movementBoundsOut.right = Math.max(insetBounds.left, insetBounds.right
                 - stackBounds.width());
         movementBoundsOut.bottom = Math.max(insetBounds.top, insetBounds.bottom
-                - stackBounds.height());
-        movementBoundsOut.bottom -= bottomOffset;
+                - stackBounds.height() - bottomOffset);
     }
 
     /**

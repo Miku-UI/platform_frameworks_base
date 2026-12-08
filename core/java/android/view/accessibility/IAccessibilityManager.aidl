@@ -17,6 +17,7 @@
 package android.view.accessibility;
 
 import android.app.RemoteAction;
+import android.graphics.Rect;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.IAccessibilityServiceConnection;
 import android.accessibilityservice.IAccessibilityServiceClient;
@@ -48,6 +49,9 @@ interface IAccessibilityManager {
 
     @RequiresNoPermission
     oneway void sendAccessibilityEvent(in AccessibilityEvent uiEvent, int userId);
+
+    @RequiresNoPermission
+    oneway void sendAccessibilityEvents(in ParceledListSlice<AccessibilityEvent> events, int userId);
 
     @RequiresNoPermission
     long addClient(IAccessibilityManagerClient client, int userId);
@@ -210,4 +214,7 @@ interface IAccessibilityManager {
 
     @EnforcePermission("MANAGE_ACCESSIBILITY")
     oneway void enableMagnificationAndZoomIn(int displayId);
+
+    @EnforcePermission("STATUS_BAR_SERVICE")
+    oneway void setMagnificationGestureExclusionBounds(in IBinder token, int displayId, in @nullable Rect rect, int type);
 }

@@ -32,63 +32,81 @@ namespace android {
 
 static constexpr jlong INVALID_PTR = 0;
 
-static unique_fd openUinputJni(JNIEnv* env, jstring name, jint vendorId, jint productId,
-                               jstring phys, DeviceType deviceType,
-                               std::optional<ui::Size> screenSize, bool registerTriggerAxes) {
-    ScopedUtfChars readableName(env, name);
-    ScopedUtfChars readablePhys(env, phys);
-    return openUinput(readableName.c_str(), vendorId, productId, readablePhys.c_str(), deviceType,
-                      screenSize, registerTriggerAxes);
-}
-
 static jlong nativeOpenUinputDpad(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                   jint productId, jstring phys) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::DPAD,
-                            /* screenSize= */ std::nullopt, /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputDpad(readableName.c_str(), vendorId, productId, readablePhys.c_str());
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualDpad(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputKeyboard(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                       jint productId, jstring phys) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::KEYBOARD,
-                            /* screenSize= */ std::nullopt, /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputKeyboard(readableName.c_str(), vendorId, productId, readablePhys.c_str());
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualKeyboard(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputGamepad(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                      jint productId, jstring phys, jboolean registerTriggerAxes) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::GAMEPAD,
-                            /* screenSize= */ std::nullopt, registerTriggerAxes);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd = openUinputGamepad(readableName.c_str(), vendorId, productId,
+                                           readablePhys.c_str(), registerTriggerAxes);
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualGamepad(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputMouse(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                    jint productId, jstring phys) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::MOUSE,
-                            /* screenSize= */ std::nullopt, /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputMouse(readableName.c_str(), vendorId, productId, readablePhys.c_str());
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualMouse(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputTouchscreen(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                          jint productId, jstring phys, jint height, jint width) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::TOUCHSCREEN,
-                            ui::Size{static_cast<int>(width), static_cast<int>(height)},
-                            /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputTouchscreen(readableName.c_str(), vendorId, productId, readablePhys.c_str(),
+                                  ui::Size{static_cast<int>(width), static_cast<int>(height)});
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualTouchscreen(std::move(fd))) : INVALID_PTR;
+}
+
+static jlong nativeOpenUinputTouchpad(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
+                                      jint productId, jstring phys, jint height, jint width,
+                                      jint densityXDpi, jint densityYDpi) {
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputTouchpad(readableName.c_str(), vendorId, productId, readablePhys.c_str(),
+                               ui::Size{static_cast<int>(width), static_cast<int>(height)},
+                               PhysicalDensity{static_cast<int32_t>(densityXDpi),
+                                               static_cast<int32_t>(densityYDpi)});
+    return fd.ok() ? reinterpret_cast<jlong>(new VirtualTouchpad(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputStylus(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                     jint productId, jstring phys, jint height, jint width) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::STYLUS,
-                            ui::Size{static_cast<int>(width), static_cast<int>(height)},
-                            /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd =
+            openUinputStylus(readableName.c_str(), vendorId, productId, readablePhys.c_str(),
+                             ui::Size{static_cast<int>(width), static_cast<int>(height)});
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualStylus(std::move(fd))) : INVALID_PTR;
 }
 
 static jlong nativeOpenUinputRotaryEncoder(JNIEnv* env, jobject thiz, jstring name, jint vendorId,
                                            jint productId, jstring phys) {
-    auto fd = openUinputJni(env, name, vendorId, productId, phys, DeviceType::ROTARY_ENCODER,
-                            /* screenSize= */ std::nullopt, /* registerTriggerAxes= */ false);
+    ScopedUtfChars readableName(env, name);
+    ScopedUtfChars readablePhys(env, phys);
+    base::unique_fd fd = openUinputRotaryEncoder(readableName.c_str(), vendorId, productId,
+                                                 readablePhys.c_str());
     return fd.ok() ? reinterpret_cast<jlong>(new VirtualRotaryEncoder(std::move(fd))) : INVALID_PTR;
 }
 
@@ -164,6 +182,29 @@ static bool nativeWriteTouchEvent(JNIEnv* env, jobject thiz, jlong ptr, jint poi
                                                std::chrono::nanoseconds(eventTimeNanos));
 }
 
+// Native methods for VirtualTouchpad
+static bool nativeWriteTouchpadEvent(JNIEnv* env, jobject thiz, jlong ptr, jint pointerId,
+                                     jint toolType, jint action, jfloat locationX, jfloat locationY,
+                                     jfloat pressure, jfloat majorAxisSize, jlong eventTimeNanos) {
+    VirtualTouchpad* virtualTouchpad = reinterpret_cast<VirtualTouchpad*>(ptr);
+    return virtualTouchpad->writeTouchEvent(pointerId, toolType, action, locationX, locationY,
+                                            pressure, majorAxisSize,
+                                            std::chrono::nanoseconds(eventTimeNanos));
+}
+
+static bool nativeWriteSyncTouchpadEvent(JNIEnv* env, jobject thiz, jlong ptr,
+                                         jlong eventTimeNanos) {
+    VirtualTouchpad* virtualTouchpad = reinterpret_cast<VirtualTouchpad*>(ptr);
+    return virtualTouchpad->writeSync(std::chrono::nanoseconds(eventTimeNanos));
+}
+
+static bool nativeWriteTouchpadButtonEvent(JNIEnv* env, jobject thiz, jlong ptr, jint buttonCode,
+                                           jint action, jlong eventTimeNanos) {
+    VirtualTouchpad* virtualTouchpad = reinterpret_cast<VirtualTouchpad*>(ptr);
+    return virtualTouchpad->writeButtonEvent(buttonCode, action,
+                                             std::chrono::nanoseconds(eventTimeNanos));
+}
+
 // Native methods for VirtualMouse
 static bool nativeWriteButtonEvent(JNIEnv* env, jobject thiz, jlong ptr, jint buttonCode,
                                    jint action, jlong eventTimeNanos) {
@@ -220,6 +261,8 @@ static JNINativeMethod methods[] = {
          (void*)nativeOpenUinputMouse},
         {"nativeOpenUinputTouchscreen", "(Ljava/lang/String;IILjava/lang/String;II)J",
          (void*)nativeOpenUinputTouchscreen},
+        {"nativeOpenUinputTouchpad", "(Ljava/lang/String;IILjava/lang/String;IIII)J",
+         (void*)nativeOpenUinputTouchpad},
         {"nativeOpenUinputStylus", "(Ljava/lang/String;IILjava/lang/String;II)J",
          (void*)nativeOpenUinputStylus},
         {"nativeOpenUinputRotaryEncoder", "(Ljava/lang/String;IILjava/lang/String;)J",
@@ -231,6 +274,9 @@ static JNINativeMethod methods[] = {
         {"nativeWriteGamepadMotionEvent", "(JFFFFFFFFJ)Z", (void*)nativeWriteGamepadMotionEvent},
         {"nativeWriteButtonEvent", "(JIIJ)Z", (void*)nativeWriteButtonEvent},
         {"nativeWriteTouchEvent", "(JIIIFFFFJ)Z", (void*)nativeWriteTouchEvent},
+        {"nativeWriteTouchpadEvent", "(JIIIFFFFJ)Z", (void*)nativeWriteTouchpadEvent},
+        {"nativeWriteTouchpadButtonEvent", "(JIIJ)Z", (void*)nativeWriteTouchpadButtonEvent},
+        {"nativeWriteSyncTouchpadEvent", "(JJ)Z", (void*)nativeWriteSyncTouchpadEvent},
         {"nativeWriteRelativeEvent", "(JFFJ)Z", (void*)nativeWriteRelativeEvent},
         {"nativeWriteScrollEvent", "(JFFJ)Z", (void*)nativeWriteScrollEvent},
         {"nativeWriteStylusMotionEvent", "(JIIIIIIIJ)Z", (void*)nativeWriteStylusMotionEvent},

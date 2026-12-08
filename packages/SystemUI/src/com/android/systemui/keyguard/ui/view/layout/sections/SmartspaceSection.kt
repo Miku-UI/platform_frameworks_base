@@ -168,7 +168,7 @@ constructor(
             connect(
                 sharedR.id.bc_smartspace_view,
                 ConstraintSet.END,
-                if (keyguardSmartspaceViewModel.isFullWidthShade.value) {
+                if (keyguardSmartspaceViewModel.isFullWidthShade) {
                     ConstraintSet.PARENT_ID
                 } else {
                     R.id.split_shade_guideline
@@ -226,7 +226,6 @@ constructor(
                     ConstraintSet.TOP,
                     ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE,
                     ConstraintSet.BOTTOM,
-                    context.resources.getDimensionPixelSize(R.dimen.smartspace_padding_vertical),
                 )
 
                 connect(

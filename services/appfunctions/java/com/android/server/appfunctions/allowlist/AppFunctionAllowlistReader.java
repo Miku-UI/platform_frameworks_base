@@ -19,10 +19,14 @@ package com.android.server.appfunctions.allowlist;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import java.io.PrintWriter;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /** Reads the AppFunction allowlist data. */
 public interface AppFunctionAllowlistReader {
+    /** Package name wildcard matching any target package. */
+    String WILDCARD_PACKAGE_NAME = "*";
+
     /**
      * Checks if execution from {@code agentPackageName} to {@code targetPackageName} is
      * allowlisted.
@@ -41,6 +45,54 @@ public interface AppFunctionAllowlistReader {
     CompletableFuture<Boolean> isAllowlisted(
             @NonNull String agentPackageName, @NonNull String targetPackageName, int userId);
 
+    /**
+     * Gets the set of allowlisted target package names for the given agent package.
+     *
+     * <p>Note: Only target packages that are currently installed on the device are considered.
+     *
+     * @param agentPackageName The agent package name.
+     * @param userId The target user id.
+     * @return CompletableFuture containing the set of installed target package names, or
+     *     containing "*" for wildcard, or {@code null} if the agent is not allowlisted.
+     */
+    @NonNull
+    @RequiresPermission(
+            allOf = {
+                android.Manifest.permission.QUERY_ALLOWLIST,
+                android.Manifest.permission.INTERACT_ACROSS_USERS
+            })
+    CompletableFuture<Set<String>> getAllowlistedTargetPackages(
+            @NonNull String agentPackageName, int userId);
+
+    /**
+     * Checks if the given package name is allowlisted as an agent.
+     *
+     * @param agentPackageName The agent package name.
+     * @param userId The target user id.
+     * @return CompletableFuture containing true if the agent is allowlisted.
+     */
+    @NonNull
+    @RequiresPermission(
+            allOf = {
+                android.Manifest.permission.QUERY_ALLOWLIST,
+                android.Manifest.permission.INTERACT_ACROSS_USERS
+            })
+    CompletableFuture<Boolean> isAllowlistedAgent(@NonNull String agentPackageName, int userId);
+
     /** Dumps the state of this allowlist reader. */
     void dump(@NonNull PrintWriter pw);
+
+    /** Listener to be notified when allowlist changes. */
+    interface AllowlistChangeListener {
+        /** Called when allowlist changes for a agent package. */
+        CompletableFuture<Void> onAllowlistChanged(@NonNull String agentPackage);
+    }
+
+    /**
+     * Starts observing allowlist changes.
+     *
+     * <p>Only one observer is supported, subsequent calls will be ignored.
+     */
+    @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST)
+    void startObservingAllowlistChanges(@NonNull AllowlistChangeListener listener);
 }

@@ -25,6 +25,7 @@ import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_RECENTS;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -86,9 +87,8 @@ import java.util.function.IntConsumer;
 
 /**
  * An internal representation of a virtual device.
- *
- * @hide
  */
+@Hide
 public class VirtualDeviceInternal {
 
     private final Context mContext;
@@ -189,13 +189,13 @@ public class VirtualDeviceInternal {
 
                 @Override
                 public void onActivityLaunchRequested(int displayId,
-                        @NonNull ComponentName componentName, @UserIdInt int userId) {
+                        @NonNull ComponentName componentName, @NonNull UserHandle user) {
                     final long token = Binder.clearCallingIdentity();
                     try {
                         synchronized (mActivityListenersLock) {
                             for (int i = 0; i < mActivityListeners.size(); i++) {
                                 mActivityListeners.valueAt(i).onActivityLaunchRequested(displayId,
-                                        componentName, userId);
+                                        componentName, user);
                             }
                         }
                     } finally {
@@ -367,14 +367,13 @@ public class VirtualDeviceInternal {
     void setDevicePolicy(@VirtualDeviceParams.DynamicPolicyType int policyType,
             @VirtualDeviceParams.DevicePolicy int devicePolicy) {
         switch (policyType) {
-            case POLICY_TYPE_RECENTS:
-            case POLICY_TYPE_CLIPBOARD:
-            case POLICY_TYPE_ACTIVITY:
-            case POLICY_TYPE_BLOCKED_ACTIVITY:
-                break;
-            default:
-                throw new IllegalArgumentException("Device policy " + policyType
-                        + " cannot be changed at runtime. ");
+            case POLICY_TYPE_RECENTS,
+                    POLICY_TYPE_CLIPBOARD,
+                    POLICY_TYPE_ACTIVITY,
+                    POLICY_TYPE_BLOCKED_ACTIVITY -> {
+            }
+            default -> throw new IllegalArgumentException("Device policy " + policyType
+                    + " cannot be changed at runtime. ");
         }
         try {
             mVirtualDevice.setDevicePolicy(policyType, devicePolicy);
@@ -403,12 +402,10 @@ public class VirtualDeviceInternal {
             @VirtualDeviceParams.DynamicDisplayPolicyType int policyType,
             @VirtualDeviceParams.DevicePolicy int devicePolicy) {
         switch (policyType) {
-            case POLICY_TYPE_RECENTS:
-            case POLICY_TYPE_ACTIVITY:
-                break;
-            default:
-                throw new IllegalArgumentException("Device policy " + policyType
-                        + " cannot be changed for a specific display. ");
+            case POLICY_TYPE_RECENTS, POLICY_TYPE_ACTIVITY -> {
+            }
+            default -> throw new IllegalArgumentException("Device policy " + policyType
+                    + " cannot be changed for a specific display. ");
         }
 
         try {
@@ -423,7 +420,7 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualDpad:" + config.getInputDeviceName());
-            IVirtualDpad device = mVirtualDevice.createVirtualDpad(config, token);
+            IVirtualDpad device = mVirtualDevice.createVirtualDpad(config.getAidlConfig(), token);
             return new VirtualDpad(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -435,7 +432,8 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualKeyboard:" + config.getInputDeviceName());
-            IVirtualKeyboard device = mVirtualDevice.createVirtualKeyboard(config, token);
+            IVirtualKeyboard device = mVirtualDevice.createVirtualKeyboard(
+                    config.getAidlConfig(), token);
             return new VirtualKeyboard(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -447,7 +445,7 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualMouse:" + config.getInputDeviceName());
-            IVirtualMouse device = mVirtualDevice.createVirtualMouse(config, token);
+            IVirtualMouse device = mVirtualDevice.createVirtualMouse(config.getAidlConfig(), token);
             return new VirtualMouse(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -460,7 +458,8 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualTouchscreen:" + config.getInputDeviceName());
-            IVirtualTouchscreen device = mVirtualDevice.createVirtualTouchscreen(config, token);
+            IVirtualTouchscreen device = mVirtualDevice.createVirtualTouchscreen(
+                    config.getAidlConfig(), token);
             return new VirtualTouchscreen(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -472,7 +471,8 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualStylus:" + config.getInputDeviceName());
-            IVirtualStylus device = mVirtualDevice.createVirtualStylus(config, token);
+            IVirtualStylus device = mVirtualDevice.createVirtualStylus(
+                    config.getAidlConfig(), token);
             return new VirtualStylus(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -484,7 +484,8 @@ public class VirtualDeviceInternal {
         try {
             final IBinder token = new Binder(
                     "android.hardware.input.VirtualRotaryEncoder:" + config.getInputDeviceName());
-            IVirtualRotaryEncoder device = mVirtualDevice.createVirtualRotaryEncoder(config, token);
+            IVirtualRotaryEncoder device =
+                    mVirtualDevice.createVirtualRotaryEncoder(config.getAidlConfig(), token);
             return new VirtualRotaryEncoder(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -499,7 +500,7 @@ public class VirtualDeviceInternal {
                     "android.hardware.input.VirtualNavigationTouchpad:"
                             + config.getInputDeviceName());
             IVirtualNavigationTouchpad device = mVirtualDevice.createVirtualNavigationTouchpad(
-                    config, token);
+                    config.getAidlConfig(), token);
             return new VirtualNavigationTouchpad(config, device);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
@@ -550,6 +551,22 @@ public class VirtualDeviceInternal {
     void setDisplayImePolicy(int displayId, @WindowManager.DisplayImePolicy int policy) {
         try {
             mVirtualDevice.setDisplayImePolicy(displayId, policy);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    void transferTasksFromVirtualDisplay(int fromDisplayId, int toDisplayId) {
+        try {
+            mVirtualDevice.transferTasksFromVirtualDisplay(fromDisplayId, toDisplayId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    void transferMirroredTasksToVirtualDisplay(int displayId) {
+        try {
+            mVirtualDevice.transferMirroredTasksToVirtualDisplay(displayId);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -699,9 +716,9 @@ public class VirtualDeviceInternal {
 
         @Override
         public void onActivityLaunchRequested(int displayId, @NonNull ComponentName componentName,
-                @UserIdInt int userId) {
+                @NonNull UserHandle user) {
             mExecutor.execute(() -> mActivityListener.onActivityLaunchRequested(displayId,
-                    componentName, userId));
+                    componentName, user));
         }
 
         @Override

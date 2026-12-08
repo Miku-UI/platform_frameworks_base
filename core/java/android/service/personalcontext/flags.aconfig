@@ -76,7 +76,193 @@ flag {
 flag {
     namespace: "communal"
     name: "enable_personal_context_attribution_support"
+    is_exported: true
     description: "Enables attribution flow to work in personal context CUJs"
     bug: "493270152"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "surface_based_workflows"
+    is_exported: true
+    description: "Gates the refactor of personal context service to surface based workflows"
+    bug: "516026835"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "use_shared_package_monitor_in_embedded_renderer"
+    description: "Enables using the shared PackageMonitor in EmbeddedInsightRenderer"
+    bug: "489183723"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "allow_understander_registration"
+    is_exported: true
+    description: "Enables personal context user interface service registration and protection"
+    bug: "517940565"
+}
+
+
+flag {
+    namespace: "personal_context"
+    name: "service_client_cleanup"
+    description: "Enables new cleanup logic for personal context service connection"
+    bug: "500877107"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "debounce_component_service_unbind"
+    description: "Adds a debounce whenever a client unbinds a component service"
+    bug: "489274682"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "service_executor"
+    description: "Runs all service methods on the executor"
+    bug: "520066113"
+}
+
+
+flag {
+    namespace: "personal_context"
+    name: "per_app_setting_resource_default"
+    description: "Use resource config for default per-app personal context mode"
+    bug: "517542127"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "public_apis"
+    is_exported: true
+    description: "Expose APIs to the public"
+    bug: "513263677"
+}
+flag {
+    namespace: "personal_context"
+    name: "enable_personal_context_app_functions_support"
+    is_exported: true
+    description: "Enables App Functions support in Personal Context Service"
+    bug: "519468512"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "enable_augmented_autofill_destination"
+    description: "Guards the new augmented autofill CUJ flow with augmented autofill as a destination"
+    bug: "520152008"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "enable_egress_validation_for_understander"
+    is_exported: true
+    description: "Enables egress validation session handshake for understanders"
+    bug: "512793040"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "visualizer_executor_bugfix"
+    description: "Move visualizer package work to the executor"
+    bug: "513263677"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "force_stop_client_unbind"
+    description: "Force unbind on connection loss to prevent memory leaks"
+    bug: "500877107"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "allow_null_autofill_value_in_hint"
+    description: "Allow null AutofillValue in autofill hint"
+    bug: "505588085"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "unbind_on_unregister"
+    description: "Unbinds from components when they are unregistered"
+    bug: "501888724"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "hint_serialization_by_parcel"
+    description: "Serializes hints to parcels instead of bundles"
+    bug: "476446670"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "insight_serialization_by_parcel"
+    description: "Serializes insights to parcels instead of bundles"
+    bug: "476446670"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "recent_view_hint_with_activity_id"
+    description: "Add ActivityId to RecentViewHint"
+    bug: "523153126"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "restrict_legacy_understander_api"
+    description: "Restrict legacy understander API calls"
+    bug: "534578658"
+}
+
+flag {
+    name: "enable_top_level_setting"
+    namespace: "personal_context"
+    description: "Guard the top level setting for personal context"
+    bug: "528334639"
+}
+
+flag {
+    namespace: "personal_context"
+    name: "client_memory_leak_fix"
+    description: "Limits max pending calls and adds binding for service clients to prevent memory leaks"
+    bug: "525528129"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "personal_context"
+    name: "allowlist_personal_context_agent_understanders"
+    is_exported: true
+    description: "Promotes ALLOWLIST_ID_PERSONAL_CONTEXT_AGENT_UNDERSTANDERS to @SystemApi"
+    bug: "565983595"
 }
 

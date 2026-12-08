@@ -16,15 +16,18 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.graphics.Matrix;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 /**
  * Special case of TranslateAnimation that translates only horizontally, picking up the
  * vertical values from whatever is set on the Transformation already. When used in
  * conjunction with a TranslateYAnimation, allows independent animation of x and y
  * position.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public class TranslateXAnimation extends TranslateAnimation {
     float[] mTmpValues = new float[9];
 

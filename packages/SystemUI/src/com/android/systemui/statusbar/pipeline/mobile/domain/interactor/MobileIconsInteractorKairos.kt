@@ -20,12 +20,11 @@ import android.content.Context
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionManager.PROFILE_CLASS_PROVISIONING
+import com.android.internal.telephony.flags.Flags
 import com.android.settingslib.SignalIcon.MobileIconGroup
 import com.android.systemui.KairosActivatable
 import com.android.systemui.activated
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.flags.FeatureFlagsClassic
-import com.android.systemui.flags.Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS
 import com.android.systemui.kairos.BuildScope
 import com.android.systemui.kairos.Incremental
 import com.android.systemui.kairos.State
@@ -33,6 +32,7 @@ import com.android.systemui.kairos.asyncEvent
 import com.android.systemui.kairos.buildSpec
 import com.android.systemui.kairos.combine
 import com.android.systemui.kairos.filter
+import com.android.systemui.kairos.filterIncrementally
 import com.android.systemui.kairos.flatMap
 import com.android.systemui.kairos.flatten
 import com.android.systemui.kairos.map
@@ -43,17 +43,17 @@ import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
+import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepositoryKairos
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepositoryKairos
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.shared.data.model.ConnectivitySlot
-import com.android.systemui.statusbar.pipeline.shared.data.repository.ConnectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.ConnectivityInteractor
 import com.android.systemui.statusbar.policy.data.repository.UserSetupRepository
 import com.android.systemui.util.CarrierConfigTracker
-import com.android.systemui.util.lifecycle.kairos.KairosBuilder
-import com.android.systemui.util.lifecycle.kairos.kairosBuilder
+import com.android.systemui.util.lifecycle.kairos.BaseKairosActivatableWithBuilder
 import dagger.Binds
 import dagger.Provides
 import dagger.multibindings.ElementsIntoSet
@@ -65,15 +65,16 @@ import kotlinx.coroutines.delay
 /**
  * Business layer logic for the set of mobile subscription icons.
  *
- * This interactor represents known set of mobile subscriptions (represented by [SubscriptionInfo]).
- * The list of subscriptions is filtered based on the opportunistic flags on the infos.
+ * This interactor represents known set of mobile subscriptions (represented by
+ * [SubscriptionInfo][android.telephony.SubscriptionInfo]). The list of subscriptions is filtered
+ * based on the opportunistic flags on the infos.
  *
  * It provides the default mapping between the telephony display info and the icon group that
  * represents each RAT (LTE, 3G, etc.), as well as can produce an interactor for each individual
  * icon
  */
 interface MobileIconsInteractorKairos {
-    /** See [MobileConnectionsRepository.mobileIsDefault]. */
+    /** See [MobileConnectionsRepositoryKairos.mobileIsDefault]. */
     val mobileIsDefault: State<Boolean>
 
     /** List of subscriptions, potentially filtered for CBRS */
@@ -141,12 +142,11 @@ class MobileIconsInteractorKairosImpl
 constructor(
     private val mobileConnectionsRepo: MobileConnectionsRepositoryKairos,
     private val carrierConfigTracker: CarrierConfigTracker,
-    @MobileSummaryLog private val tableLogger: TableLogBuffer,
-    connectivityRepository: ConnectivityRepository,
+    @param:MobileSummaryLog private val tableLogger: TableLogBuffer,
+    private val connectivityInteractor: ConnectivityInteractor,
     userSetupRepo: UserSetupRepository,
     private val context: Context,
-    private val featureFlagsClassic: FeatureFlagsClassic,
-) : MobileIconsInteractorKairos, KairosBuilder by kairosBuilder() {
+) : MobileIconsInteractorKairos, BaseKairosActivatableWithBuilder() {
 
     override val mobileIsDefault: State<Boolean> =
         combine(
@@ -158,7 +158,7 @@ constructor(
                 mobileIsDefault || hasCarrierMergedConnection
             }
             .also {
-                onActivated {
+                builder.onActivated {
                     logDiffsForTable(
                         nameTag("MobileIconsInteractorKairosImpl.mobileIsDefault"),
                         it,
@@ -183,12 +183,9 @@ constructor(
             it.asSequence().filterBasedOnProvisioning().filterBasedOnNtn().toList()
         }
 
-    private fun Sequence<SubscriptionModel>.filterBasedOnProvisioning() =
-        if (!featureFlagsClassic.isEnabled(FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS)) {
-            this
-        } else {
-            filter { it.profileClass != PROFILE_CLASS_PROVISIONING }
-        }
+    private fun Sequence<SubscriptionModel>.filterBasedOnProvisioning() = filter {
+        it.profileClass != PROFILE_CLASS_PROVISIONING
+    }
 
     /**
      * Subscriptions that exclusively support non-terrestrial networks should **never** directly
@@ -217,11 +214,11 @@ constructor(
      * [CarrierConfigManager.KEY_ALWAYS_SHOW_PRIMARY_SIGNAL_BAR_IN_OPPORTUNISTIC_NETWORK_BOOLEAN],
      * and by checking which subscription is opportunistic, or which one is active.
      */
-    override val filteredSubscriptions: State<List<SubscriptionModel>> = buildState {
+    override val filteredSubscriptions: State<List<SubscriptionModel>> = builder.buildState {
         combine(
                 subscriptionsBasedFilteredSubs,
                 mobileConnectionsRepo.activeMobileDataSubscriptionId,
-                connectivityRepository.vcnSubId.toState(
+                connectivityInteractor.vcnSubId.toState(
                     nameTag("MobileIconsInteractorKairosImpl.vcnSubId")
                 ),
             ) { preFilteredSubs, activeId, vcnSubId ->
@@ -243,6 +240,13 @@ constructor(
         activeId: Int?,
         vcnSubId: Int?,
     ): List<SubscriptionModel> {
+        var subList = subList
+        // If the subscription is opportunistic, only show it when selected as the active data
+        // subscription regardless whether grouped or standalone.
+        if (Flags.hideNonActiveOpportunisticSubscriptions()) {
+            subList = subList.filter { !it.isOpportunistic || it.subscriptionId == activeId }
+        }
+
         // Based on the old logic,
         if (subList.size != 2) {
             return subList
@@ -273,6 +277,8 @@ constructor(
             // cases where the system has tried to switch but found no connection. In these
             // scenarios, VCN will always have the subId that we want to use, so use that
             // value instead of the activeId reported by telephony
+            // TODO(b/551690905): Remove manual VCN subId fallback once Telephony provides a unified
+            // API for the effective data subscription ID (which factors in VCN natively).
             val subIdToKeep = vcnSubId ?: activeId
 
             return if (info1.subscriptionId == subIdToKeep) {
@@ -283,9 +289,10 @@ constructor(
         }
     }
 
-    override val icons: Incremental<Int, MobileIconInteractorKairos> = buildIncremental {
-        val filteredSubIds =
-            filteredSubscriptions.map { it.asSequence().map { sub -> sub.subscriptionId }.toSet() }
+    override val icons: Incremental<Int, MobileIconInteractorKairos> = builder.buildIncremental {
+        val filteredSubIds = filteredSubscriptions.map {
+            it.asSequence().map { sub -> sub.subscriptionId }.toSet()
+        }
         mobileConnectionsRepo.mobileConnectionsBySubId
             .filterIncrementally { (subId, _) ->
                 // Filter out repo if subId is not present in the filtered set
@@ -303,28 +310,48 @@ constructor(
                     .map { it.signalLevelIcon }
                     .combine { signalLevelIcons ->
                         // These are only stackable if:
-                        // - They are cellular
+                        // - They are CellularTypeIconModel
                         // - There's exactly two
                         // - They have the same number of levels
-                        signalLevelIcons
-                            .filterIsInstance<SignalIconModel.CellularTypeIconModel.Cellular>()
-                            .let { it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels }
+                        val cellularIcons =
+                            if (NewSatelliteIcon.isEnabled) {
+                                signalLevelIcons.filterIsInstance<
+                                    SignalIconModel.CellularTypeIconModel
+                                >()
+                            } else {
+                                signalLevelIcons.filterIsInstance<
+                                    SignalIconModel.CellularTypeIconModel.Cellular
+                                >()
+                            }
+
+                        cellularIcons.let {
+                            it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels
+                        }
                     }
             }
         } else {
             stateOf(false)
         }
 
-    override val activeDataIconInteractor: State<MobileIconInteractorKairos?> =
-        combine(mobileConnectionsRepo.activeMobileDataSubscriptionId, icons) { activeSubId, icons ->
-            activeSubId?.let { icons[activeSubId] }
+    override val activeDataIconInteractor: State<MobileIconInteractorKairos?> = builder.buildState {
+        combine(
+            mobileConnectionsRepo.activeMobileDataSubscriptionId,
+            connectivityInteractor.vcnSubId.toState(
+                nameTag("MobileIconsInteractorKairosImpl.vcnSubId")
+            ),
+            icons,
+        ) { activeSubId, vcnSubId, icons ->
+            // TODO(b/551690905): Remove manual VCN subId fallback once Telephony provides a unified
+            // API for the effective data subscription ID (which factors in VCN natively).
+            val subIdToKeep = vcnSubId ?: activeSubId
+            subIdToKeep?.let { icons[subIdToKeep] }
         }
+    }
 
     override val defaultDataIconInteractor: State<MobileIconInteractorKairos?> =
         combine(mobileConnectionsRepo.defaultDataSubId, icons) { defaultSubId, icons ->
             if (
-                defaultSubId != null &&
-                    defaultSubId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                defaultSubId != null && defaultSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
             ) {
                 icons[defaultSubId]
             } else {
@@ -342,7 +369,7 @@ constructor(
      *
      * The goal of this is to minimize the flickering in the UI of the cellular indicator
      */
-    private val forcingCellularValidation: State<Boolean> = buildState {
+    private val forcingCellularValidation: State<Boolean> = builder.buildState {
         mobileConnectionsRepo.activeSubChangedInGroupEvent
             .filter(mobileConnectionsRepo.defaultConnectionIsValidated)
             .mapLatestBuild(
@@ -390,7 +417,7 @@ constructor(
         filteredSubscriptions
             .map { it.size == 1 }
             .also {
-                onActivated {
+                builder.onActivated {
                     logDiffsForTable(
                         nameTag("MobileIconsInteractorKairosImpl.isSingleCarrier"),
                         it,
@@ -422,7 +449,7 @@ constructor(
                 }
             }
             .also {
-                onActivated {
+                builder.onActivated {
                     logDiffsForTable(
                         nameTag("MobileIconsInteractorKairosImpl.isDefaultConnectionFailed"),
                         it,
@@ -433,12 +460,12 @@ constructor(
                 }
             }
 
-    override val isUserSetUp: State<Boolean> = buildState {
+    override val isUserSetUp: State<Boolean> = builder.buildState {
         userSetupRepo.isUserSetUp.toState(nameTag("MobileIconsInteractorKairosImpl.isUserSetUp"))
     }
 
-    override val isForceHidden: State<Boolean> = buildState {
-        connectivityRepository.forceHiddenSlots
+    override val isForceHidden: State<Boolean> = builder.buildState {
+        connectivityInteractor.forceHiddenSlots
             .toState(nameTag("MobileIconsInteractorKairosImpl.isForceHidden"))
             .map { it.contains(ConnectivitySlot.MOBILE) }
     }
@@ -462,6 +489,7 @@ constructor(
             isForceHidden,
             repo,
             context,
+            connectivityInteractor = connectivityInteractor,
         )
     }
 

@@ -17,6 +17,7 @@
 package android.app.trust;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SystemService;
@@ -38,16 +39,15 @@ import java.util.List;
 
 /**
  * See {@link com.android.server.trust.TrustManagerService}
- * @hide
  */
+@Hide
 @SystemService(Context.TRUST_SERVICE)
 public class TrustManager {
 
     /**
      * Intent action used to identify services that can serve as significant providers.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstant.SdkConstantType.SERVICE_ACTION)
     public static final String ACTION_BIND_SIGNIFICANT_PLACE_PROVIDER =
             "com.android.trust.provider.SignificantPlaceProvider.BIND";
@@ -73,8 +73,8 @@ public class TrustManager {
     }
 
     /**
-     * Changes the lock status for the given user. This is only applicable to Managed Profiles,
-     * other users should be handled by Keyguard.
+     * Changes the lock status for the given user. This is applicable only to profiles that have a
+     * separate challenge. Other users are handled by Keyguard.
      *
      * @param userId The id for the user to be locked/unlocked.
      * @param locked The value for that user's locked state.
@@ -333,9 +333,8 @@ public class TrustManager {
     /**
      * Returns true if the device is currently in a significant place, and false in all other
      * circumstances.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
     public boolean isInSignificantPlace() {
         try {

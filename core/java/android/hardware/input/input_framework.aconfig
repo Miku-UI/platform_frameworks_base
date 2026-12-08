@@ -15,13 +15,6 @@ flag {
 
 flag {
     namespace: "input_native"
-    name: "touchpad_visualizer"
-    description: "Enables a developer overlay that displays raw touchpad input data and gesture recognition status in real-time."
-    bug: "286551975"
-}
-
-flag {
-    namespace: "input_native"
     name: "manage_key_gestures"
     description: "Manage key gestures through Input APIs"
     is_exported: true
@@ -51,13 +44,6 @@ flag {
 }
 
 flag {
-    name: "enable_color_inversion_key_gestures"
-    namespace: "accessibility"
-    description: "Adds key gestures for color inversion for accessibility needs"
-    bug: "383730505"
-}
-
-flag {
     name: "enable_select_to_speak_key_gestures"
     namespace: "accessibility"
     description: "Adds key gestures for select to speak"
@@ -65,25 +51,10 @@ flag {
 }
 
 flag {
-    name: "enable_talkback_key_gestures"
-    namespace: "accessibility"
-    description: "Adds key gesture for TalkBack"
-    bug: "441787329"
-}
-
-flag {
     name: "remove_fallback_modifiers"
     namespace: "input"
     description: "Removes modifiers from the original key event that activated the fallback, ensuring that only the intended fallback event is sent."
     bug: "382545048"
-}
-
-flag {
-    name: "key_event_activity_detection"
-    namespace: "input"
-    is_exported: true
-    description: "Key Event Activity Detection"
-    bug: "356412905"
 }
 
 flag {
@@ -95,28 +66,11 @@ flag {
 }
 
 flag {
-    name: "fix_search_modifier_fallbacks"
-    namespace: "input"
-    description: "Fixes a bug in which fallbacks from Search based key combinations were not activating."
-    bug: "384113980"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "create_virtual_keyboard_api"
     namespace: "input"
     is_exported: true
     description: "Adds support for creating a virtual keyboard API"
     bug: "416054433"
-}
-
-flag {
-    name: "enable_quick_settings_panel_shortcut"
-    namespace: "input"
-    description: "Enables shortcut for quick settings panel"
-    bug: "423899230"
 }
 
 flag {
@@ -149,13 +103,6 @@ flag {
 }
 
 flag {
-    name: "enable_partial_screenshot_keyboard_shortcut"
-    namespace: "input"
-    description: "Enables keyboard shortcut for taking partial screenshots via large screen capture UI"
-    bug: "420714826"
-}
-
-flag {
     name: "keyboard_backlight_shortcuts"
     namespace: "desktop_input"
     description: "Enables new keyboard shortcuts to adjust keyboard backlight"
@@ -171,16 +118,6 @@ flag {
 }
 
 flag {
-    name: "use_event_display_id_for_key_wakeup"
-    namespace: "input"
-    description: "Use the display associated with a waking KeyEvent, instead of DEFAULT_DISPLAY."
-    bug: "444390628"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "controller_remapping"
     namespace: "input"
     description: "Enables game controller remapping"
@@ -188,17 +125,17 @@ flag {
 }
 
 flag {
+    name: "gamepad_profiles"
+    namespace: "input"
+    description: "Enables gamepad profiles feature in Settings"
+    bug: "547708425"
+}
+
+flag {
     name: "scale_gesture_detector_use_events_classification"
     namespace: "input"
     description: "Enables ScaleGestureDetector to use motion events classification"
     bug: "331164772"
-}
-
-flag {
-    name: "enable_note_taking_keyboard_shortcut"
-    namespace: "note"
-    description: "Enables the keyboard shorcut for accessing the note-taking app"
-    bug: "443222861"
 }
 
 flag {
@@ -225,9 +162,24 @@ flag {
 }
 
 flag {
+    name: "freezer_aware_input_manager"
+    namespace: "input"
+    description: "Make InputManagerService freezer aware to suppress notifications to frozen processes"
+    bug: "486310613"
+}
+
+flag {
     name: "enable_poem_input_customization"
     namespace: "input"
-    description: "Adds an API for peripheral OEMs to build customization apps"
+    description: "Guards the API for peripheral input customization which allows OEMs to build customization apps"
+    bug: "433405394"
+    is_exported: true
+}
+
+flag {
+    name: "support_poem_input_customization"
+    namespace: "input"
+    description: "Guards the implementation of peripheral input customization"
     bug: "433405394"
 }
 
@@ -236,4 +188,128 @@ flag {
     namespace: "input"
     description: "Enables desktop entrypoints for contextual cursor"
     bug: "484184229"
+}
+
+flag {
+    name: "enable_new_26q3_keycodes"
+    namespace: "input"
+    description: "Enables new 26Q3 keycodes"
+    bug: "489468328"
+    is_exported: true
+}
+
+flag {
+    name: "enable_close_window_meta_w_bugfix"
+    namespace: "input"
+    description: "Updates close window shortcut from Meta+Ctrl+W to Meta+W"
+    bug: "488116939"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_keyboard_a11y_confirmation_dialogs"
+    namespace: "accessibility"
+    description: "Enables confirmation dialogs for keyboard accessibility features"
+    bug: "381238971"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_notes_role_bookmarks_kb_shortcut"
+    namespace: "note"
+    description: "Enables using bookmarks for notes role keyboard shortcut"
+    bug: "502283250"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_hid_api_device_filtering"
+    namespace: "input"
+    description: "Enables device filtering for HID APIs"
+    bug: "487975305"
+}
+
+flag {
+    name: "enable_hid_api_input_reports"
+    namespace: "input"
+    description: "Enables the HID input report API"
+    bug: "516471282"
+    is_exported: true
+}
+
+flag {
+    name: "enable_hid_service_focus_monitoring"
+    namespace: "input"
+    description: "Guards focus monitoring and input report focus gating in hidservice"
+    bug: "491466174"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_poem_input_customization_api_v2"
+    namespace: "input"
+    description: "Guards the fast follow API for peripheral input customization"
+    bug: "516469244"
+    is_exported: true
+}
+
+flag {
+    name: "enable_poem_input_customization_impl_v2"
+    namespace: "input"
+    description: "Guards the fast follow implementation of peripheral input customization"
+    bug: "516469244"
+}
+
+flag {
+    name: "enable_ctrl_w_fallback"
+    namespace: "input"
+    description: "Enables fallback behavior for Ctrl+W shortcut"
+    bug: "493080525"
+}
+
+flag {
+    name: "enable_detachable_keyboard_settings_merge"
+    namespace: "input"
+    description: "Removes duplicate entries in settings for detachable keyboards"
+    bug: "520372068"
+}
+
+flag {
+    name: "meta_questions_shortcut"
+    namespace: "input"
+    description: "Enables Meta + ? (Shift + /) keyboard shortcut to open the Help app"
+    bug: "514836369"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_virtual_touchpad_api"
+    namespace: "input"
+    description: "Enables the create virtual touchpad API"
+    bug: "485664606"
+}
+
+flag {
+    name: "enable_new_27q2_keycodes"
+    namespace: "input"
+    description: "Enables new 27Q2 keycodes"
+    bug: "524332573"
+    is_exported: true
+}
+
+flag {
+    name: "virtual_touchpad_system_api"
+    namespace: "input"
+    description: "Exposes the VirtualTouchpad API as @SystemAPI instead of @Hide"
+    bug: "485664606"
 }

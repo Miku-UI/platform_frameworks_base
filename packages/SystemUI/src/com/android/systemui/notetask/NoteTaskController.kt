@@ -19,7 +19,10 @@
 package com.android.systemui.notetask
 
 import android.app.ActivityManager
+import android.app.ActivityManager.MOVE_TASK_NO_USER_ACTION
+import android.app.ActivityTaskManager
 import android.app.KeyguardManager
+import android.app.TaskInfo
 import android.app.admin.DevicePolicyManager
 import android.app.role.OnRoleHoldersChangedListener
 import android.app.role.RoleManager
@@ -36,7 +39,10 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
+import com.android.app.tracing.TraceUtils.trace
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.Flags
+import com.android.systemui.Flags.launchDefaultNotesAppInActivity
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -56,6 +62,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 
 /**
  * Entry point for creating and managing note.
@@ -84,27 +92,30 @@ constructor(
     private val userResolver: NoteTaskUserResolver,
     @Application private val applicationScope: CoroutineScope,
     @Background private val bgCoroutineContext: CoroutineContext,
+    private val activityTaskManager: ActivityTaskManager,
 ) {
 
     @VisibleForTesting val infoReference = AtomicReference<NoteTaskInfo?>()
 
     /** @see BubbleExpandListener */
     fun onBubbleExpandChanged(isExpanding: Boolean, key: String?) {
-        if (!isEnabled) return
+        trace("$TAG#onBubbleExpandChanged") {
+            if (!isEnabled) return@trace
 
-        val info = infoReference.getAndSet(null) ?: return
+            val info = infoReference.getAndSet(null) ?: return@trace
 
-        if (key != Bubble.getNoteBubbleKeyForApp(info.packageName, info.user)) return
+            if (key != Bubble.getNoteBubbleKeyForApp(info.packageName, info.user)) return@trace
 
-        // Safe guard mechanism, this callback should only be called for app bubbles.
-        if (info.launchMode !is NoteTaskLaunchMode.AppBubble) return
+            // Safe guard mechanism, this callback should only be called for app bubbles.
+            if (info.launchMode !is NoteTaskLaunchMode.AppBubble) return@trace
 
-        if (isExpanding) {
-            debugLog { "onBubbleExpandChanged - expanding: $info" }
-            eventLogger.logNoteTaskOpened(info)
-        } else {
-            debugLog { "onBubbleExpandChanged - collapsing: $info" }
-            eventLogger.logNoteTaskClosed(info)
+            if (isExpanding) {
+                debugLog { "onBubbleExpandChanged - expanding: $info" }
+                eventLogger.logNoteTaskOpened(info)
+            } else {
+                debugLog { "onBubbleExpandChanged - collapsing: $info" }
+                eventLogger.logNoteTaskClosed(info)
+            }
         }
     }
 
@@ -176,7 +187,6 @@ constructor(
             }
         }
         val info = noteTaskInfoResolver.resolveInfo(entryPoint, isKeyguardLocked, user)
-
         if (info == null) {
             debugLog { "Default notes app isn't set" }
             showNoDefaultNotesAppToast()
@@ -211,18 +221,26 @@ constructor(
                     // App bubble logging happens on `onBubbleExpandChanged`.
                     debugLog { "onShowNoteTask - opened as app bubble: $info" }
                 }
+
                 is NoteTaskLaunchMode.Activity -> {
-                    if (info.isKeyguardLocked && activityManager.isInForeground(info.packageName)) {
-                        // Force note task into background by calling home.
-                        val intent = createHomeIntent()
-                        context.startActivityAsUser(intent, user)
-                        eventLogger.logNoteTaskClosed(info)
-                        debugLog { "onShowNoteTask - closed as activity: $info" }
+                    if (launchDefaultNotesAppInActivity()) {
+                        startNoteTaskActivity(user, info, useStylusMode)
                     } else {
-                        val intent = createNoteTaskIntent(info, useStylusMode)
-                        context.startActivityAsUser(intent, user)
-                        eventLogger.logNoteTaskOpened(info)
-                        debugLog { "onShowNoteTask - opened as activity: $info" }
+                        if (
+                            info.isKeyguardLocked &&
+                                activityManager.isInForeground(info.packageName)
+                        ) {
+                            // Force note task into background by calling home.
+                            val intent = createHomeIntent()
+                            context.startActivityAsUser(intent, user)
+                            eventLogger.logNoteTaskClosed(info)
+                            debugLog { "onShowNoteTask - closed as activity: $info" }
+                        } else {
+                            val intent = createNoteTaskIntent(info, useStylusMode)
+                            context.startActivityAsUser(intent, user)
+                            eventLogger.logNoteTaskOpened(info)
+                            debugLog { "onShowNoteTask - opened as activity: $info" }
+                        }
                     }
                 }
             }
@@ -231,6 +249,53 @@ constructor(
             debugLog { "onShowNoteTask - failed: $info" }
         }
         debugLog { "onShowNoteTask - completed: $info" }
+    }
+
+    /**
+     * Starts the note-taking activity.
+     *
+     * If the keyguard is locked, this will either launch a new task or close the existing notes
+     * activity if it's already in the foreground by removing the task.
+     *
+     * If the keyguard is unlocked, this will reorder the existing note-taking task to the
+     * foreground if one is already running, rather than starting a new instance.
+     *
+     * @param user The user handle in which the activity should be launched.
+     * @param info The note task info resolving context.
+     * @param useStylusMode Whether the stylus-specific mode should be enabled.
+     */
+    private fun startNoteTaskActivity(
+        user: UserHandle,
+        info: NoteTaskInfo,
+        useStylusMode: Boolean,
+    ) {
+        fun startNoteTaskInNewTask() {
+            val intent = createNoteTaskIntent(info, useStylusMode)
+            context.startActivityAsUser(intent, user)
+            eventLogger.logNoteTaskOpened(info)
+            debugLog { "onShowNoteTask - opened as activity: $info" }
+        }
+        if (info.isKeyguardLocked) {
+            if (isNoteTaskInForeground(info.packageName)) {
+                val existingTask = getFirstRunningNoteTask(info.packageName)
+                if (existingTask != null) {
+                    // Dismiss/close only the note-taking task
+                    activityTaskManager.removeTask(existingTask.taskId)
+                    eventLogger.logNoteTaskClosed(info)
+                    debugLog { "onShowNoteTask - closed as activity: $info" }
+                }
+            } else {
+                startNoteTaskInNewTask()
+            }
+        } else {
+            val existingTask = getFirstRunningNoteTask(info.packageName)
+            if (existingTask != null) {
+                activityManager.moveTaskToFront(existingTask.taskId, MOVE_TASK_NO_USER_ACTION)
+                debugLog { "onShowNoteTask - reorder activity: $info" }
+            } else {
+                startNoteTaskInNewTask()
+            }
+        }
     }
 
     @VisibleForTesting
@@ -251,15 +316,47 @@ constructor(
     fun setNoteTaskShortcutEnabled(value: Boolean, user: UserHandle) {
         return // shortcut should not be enabled until additional features are implemented.
 
+        trace("$TAG#setNoteTaskShortcutEnabled") {
+            if (!userManager.isUserUnlocked(user)) {
+                debugLog { "setNoteTaskShortcutEnabled call but user locked: user=$user" }
+                return@trace
+            }
+
+            val componentName = ComponentName(context, CreateNoteTaskShortcutActivity::class.java)
+
+            val enabledState =
+                if (value) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+
+            val userContext = context.createContextAsUser(user, /* flags= */ 0)
+
+            userContext.packageManager.setComponentEnabledSetting(
+                componentName,
+                enabledState,
+                PackageManager.DONT_KILL_APP,
+            )
+
+            debugLog { "setNoteTaskShortcutEnabled for user $user- completed: $enabledState" }
+        }
+    }
+
+    /**
+     * Set `android:enabled` property in the `AndroidManifest` associated with
+     * [NoteTaskSetConsentActivity] component to [value].
+     */
+    fun setNoteTaskSetConsentActivityEnabled(user: UserHandle, hasNotesRoleHolder: Boolean) {
         if (!userManager.isUserUnlocked(user)) {
-            debugLog { "setNoteTaskShortcutEnabled call but user locked: user=$user" }
+            debugLog { "setNoteTaskSetConsentActivityEnabled call but user locked: user=$user" }
             return
         }
 
-        val componentName = ComponentName(context, CreateNoteTaskShortcutActivity::class.java)
+        val componentName = ComponentName(context, NoteTaskSetConsentActivity::class.java)
 
         val enabledState =
-            if (value) {
+            if (Flags.enabledNotesLockscreenConsentFlow() && hasNotesRoleHolder) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED
@@ -273,7 +370,7 @@ constructor(
             PackageManager.DONT_KILL_APP,
         )
 
-        debugLog { "setNoteTaskShortcutEnabled for user $user- completed: $enabledState" }
+        debugLog { "setNoteTaskSetConsentActivityEnabled for user $user- completed: $enabledState" }
     }
 
     /**
@@ -285,10 +382,12 @@ constructor(
      * @see UserTracker.userProfiles
      */
     fun updateNoteTaskForCurrentUserAndManagedProfiles() {
-        updateNoteTaskAsUser(userTracker.userHandle)
-        for (profile in userTracker.userProfiles) {
-            if (userManager.isManagedProfile(profile.id)) {
-                updateNoteTaskAsUser(profile.userHandle)
+        trace("$TAG#updateNoteTaskForCurrentUserAndManagedProfiles") {
+            updateNoteTaskAsUser(userTracker.userHandle)
+            for (profile in userTracker.userProfiles) {
+                if (userManager.isManagedProfile(profile.id)) {
+                    updateNoteTaskAsUser(profile.userHandle)
+                }
             }
         }
     }
@@ -305,58 +404,105 @@ constructor(
      * function during System UI initialization.
      */
     fun updateNoteTaskAsUser(user: UserHandle) {
-        if (!userManager.isUserUnlocked(user)) {
-            debugLog { "updateNoteTaskAsUser call but user locked: user=$user" }
-            return
-        }
+        trace("$TAG#updateNoteTaskAsUser") {
+            if (!userManager.isUserUnlocked(user)) {
+                debugLog { "updateNoteTaskAsUser call but user locked: user=$user" }
+                return@trace
+            }
 
-        // When switched to a secondary user, the sysUI is still running in the main user, we will
-        // need to update the shortcut in the secondary user.
-        if (user == getCurrentRunningUser()) {
-            launchUpdateNoteTaskAsUser(user)
-        } else {
-            applicationScope.launch("$TAG#updateNoteTaskAsUser", bgCoroutineContext) {
-                // TODO(b/278729185): Replace fire and forget service with a bounded service.
-                val intent = NoteTaskControllerUpdateService.createIntent(context)
-                try {
-                    // If the user is stopped before 'startServiceAsUser' kicks-in, a
-                    // 'SecurityException' will be thrown.
-                    context.startServiceAsUser(intent, user)
-                } catch (e: SecurityException) {
-                    debugLog(error = e) { "Unable to start 'NoteTaskControllerUpdateService'." }
+            // When switched to a secondary user, the sysUI is still running in the main user, we
+            // will need to update the shortcut in the secondary user.
+            if (user == getCurrentRunningUser()) {
+                launchUpdateNoteTaskAsUser(user)
+            } else {
+                applicationScope.launch("$TAG#updateNoteTaskAsUser", bgCoroutineContext) {
+                    // TODO(b/278729185): Replace fire and forget service with a bounded service.
+                    val intent = NoteTaskControllerUpdateService.createIntent(context)
+                    try {
+                        // If the user is stopped or locked before 'startServiceAsUser' kicks in, or
+                        // if background start restrictions apply during user transitions, catch
+                        // exceptions to prevent unhandled coroutine exceptions from crashing
+                        // SystemUI.
+                        context.startServiceAsUser(intent, user)
+                    } catch (e: Exception) {
+                        debugLog(error = e) { "Unable to start 'NoteTaskControllerUpdateService'." }
+                    }
                 }
             }
         }
     }
 
     @InternalNoteTaskApi
-    fun launchUpdateNoteTaskAsUser(user: UserHandle) {
-        applicationScope.launch("$TAG#launchUpdateNoteTaskAsUser", bgCoroutineContext) {
-            if (!userManager.isUserUnlocked(user)) {
-                debugLog { "updateNoteTaskAsUserInternal call but user locked: user=$user" }
-                return@launch
-            }
+    suspend fun updateNoteTaskAsUserInternal(user: UserHandle): Unit =
+        withContext(bgCoroutineContext) {
+            try {
+                if (!userManager.isUserUnlocked(user)) {
+                    debugLog { "updateNoteTaskAsUserInternal call but user locked: user=$user" }
+                    return@withContext
+                }
 
-            val packageName = roleManager.getDefaultRoleHolderAsUser(ROLE_NOTES, user)
-            val hasNotesRoleHolder = isEnabled && !packageName.isNullOrEmpty()
+                val packageName = roleManager.getDefaultRoleHolderAsUser(ROLE_NOTES, user)
+                val hasNotesRoleHolder = isEnabled && !packageName.isNullOrEmpty()
 
-            setNoteTaskShortcutEnabled(hasNotesRoleHolder, user)
+                setNoteTaskShortcutEnabled(hasNotesRoleHolder, user)
+                setNoteTaskSetConsentActivityEnabled(user, hasNotesRoleHolder)
 
-            if (hasNotesRoleHolder) {
-                shortcutManager.enableShortcuts(listOf(SHORTCUT_ID))
-                val updatedShortcut = roleManager.createNoteShortcutInfoAsUser(context, user)
-                shortcutManager.updateShortcuts(listOf(updatedShortcut))
-            } else {
-                shortcutManager.disableShortcuts(listOf(SHORTCUT_ID))
+                if (hasNotesRoleHolder) {
+                    shortcutManager.enableShortcuts(listOf(SHORTCUT_ID))
+                    val updatedShortcut = roleManager.createNoteShortcutInfoAsUser(context, user)
+                    shortcutManager.updateShortcuts(listOf(updatedShortcut))
+                } else {
+                    shortcutManager.disableShortcuts(listOf(SHORTCUT_ID))
+                }
+            } catch (e: Exception) {
+                // Catch Exception so transient race conditions during user transitions (e.g.
+                // IllegalStateException if the user becomes locked or stopped after the unlock
+                // check) do not crash the coroutine and process.
+                debugLog(error = e) { "Failed to update note task shortcuts for user $user" }
             }
         }
-    }
+
+    @InternalNoteTaskApi
+    fun launchUpdateNoteTaskAsUser(user: UserHandle): Job =
+        applicationScope.launch("$TAG#launchUpdateNoteTaskAsUser", bgCoroutineContext) {
+            updateNoteTaskAsUserInternal(user)
+        }
 
     /** @see OnRoleHoldersChangedListener */
     fun onRoleHoldersChanged(roleName: String, user: UserHandle) {
         if (roleName != ROLE_NOTES) return
 
         updateNoteTaskAsUser(user)
+    }
+
+    /**
+     * Checks whether the note-taking activity for the given [packageName] is currently in the
+     * foreground and visible.
+     *
+     * @param packageName The target package name of the note-taking app.
+     * @return `true` if a valid note-taking activity is visible in the foreground; `false`
+     *   otherwise.
+     */
+    private fun isNoteTaskInForeground(packageName: String): Boolean {
+        val tasks: List<ActivityManager.RunningTaskInfo> = activityManager.getRunningTasks(1)
+
+        if (tasks.isEmpty()) {
+            return false
+        }
+
+        return packageName == tasks[0].topActivity?.packageName && tasks[0].isVisible
+    }
+
+    /**
+     * Resolves the first currently running task containing a note-taking activity belonging to the
+     * given [packageName].
+     *
+     * @param packageName The target package name of the note-taking app.
+     * @return The [TaskInfo] of the running note-taking task if one exists; `null` otherwise.
+     */
+    private fun getFirstRunningNoteTask(packageName: String): TaskInfo? {
+        val runningTasks = activityManager.getRunningTasks(Integer.MAX_VALUE)
+        return runningTasks.firstOrNull { task -> task?.topActivity?.packageName == packageName }
     }
 
     // Returns the [UserHandle] that this class is running on.

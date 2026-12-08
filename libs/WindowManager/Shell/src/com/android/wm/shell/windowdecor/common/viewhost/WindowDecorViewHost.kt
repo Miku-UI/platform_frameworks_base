@@ -16,10 +16,13 @@
 package com.android.wm.shell.windowdecor.common.viewhost
 
 import android.content.res.Configuration
+import android.graphics.Matrix
 import android.graphics.Region
 import android.view.SurfaceControl
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowlessWindowManager
+import android.window.WindowContainerToken
 import com.android.wm.shell.windowdecor.WindowDecoration
 
 /**
@@ -35,15 +38,18 @@ interface WindowDecorViewHost {
 
     /** Synchronously update the view hierarchy of this view host. */
     fun updateView(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
         touchableRegion: Region? = null,
         onDrawTransaction: SurfaceControl.Transaction? = null,
+        onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback? = null,
     )
 
     /** Asynchronously update the view hierarchy of this view host. */
     fun updateViewAsync(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
@@ -52,6 +58,9 @@ interface WindowDecorViewHost {
 
     /** Synchronously reset the view hierarchy of this view host. */
     fun reset()
+
+    /** Updates the window matrix for accessibility coordinate transformation. */
+    fun setWindowMatrix(matrix: Matrix) {}
 
     /** Releases the underlying [View] hierarchy and removes the backing [SurfaceControl]. */
     fun release(t: SurfaceControl.Transaction)

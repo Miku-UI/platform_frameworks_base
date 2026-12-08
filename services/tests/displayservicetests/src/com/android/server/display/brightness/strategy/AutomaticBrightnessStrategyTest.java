@@ -52,7 +52,6 @@ import com.android.server.display.DisplayBrightnessState;
 import com.android.server.display.brightness.BrightnessEvent;
 import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.brightness.StrategyExecutionRequest;
-import com.android.server.display.feature.DisplayManagerFlags;
 
 import org.junit.After;
 import org.junit.Before;
@@ -79,9 +78,6 @@ public class AutomaticBrightnessStrategyTest {
     private AutomaticBrightnessController mAutomaticBrightnessController;
 
     @Mock
-    private DisplayManagerFlags mDisplayManagerFlags;
-
-    @Mock
     private Resources mMockResources;
 
     private BrightnessConfiguration mBrightnessConfiguration;
@@ -95,17 +91,18 @@ public class AutomaticBrightnessStrategyTest {
         mContext = spy(new ContextWrapper(ApplicationProvider.getApplicationContext()));
         final MockContentResolver resolver = mSettingsProviderRule.mockContentResolver(mContext);
         when(mContext.getContentResolver()).thenReturn(resolver);
+        when(mContext.getResources()).thenReturn(mMockResources);
         mDefaultScreenAutoBrightnessAdjustment = Settings.System.getFloat(
                 mContext.getContentResolver(),
                 Settings.System.SCREEN_AUTO_BRIGHTNESS_ADJ, Float.NaN);
         Settings.System.putFloat(mContext.getContentResolver(),
                 Settings.System.SCREEN_AUTO_BRIGHTNESS_ADJ, 0.5f);
-        mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(mContext, DISPLAY_ID,
-                mDisplayManagerFlags);
+        mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(mContext, DISPLAY_ID);
 
         mBrightnessConfiguration = new BrightnessConfiguration.Builder(
                 new float[]{0f, 1f}, new float[]{0, PowerManager.BRIGHTNESS_ON}).build();
         when(mAutomaticBrightnessController.hasUserDataPoints()).thenReturn(true);
+        when(mAutomaticBrightnessController.hasValidAmbientLux()).thenReturn(true);
         mAutomaticBrightnessStrategy.setAutomaticBrightnessController(
                 mAutomaticBrightnessController);
         mAutomaticBrightnessStrategy.setBrightnessConfiguration(mBrightnessConfiguration,
@@ -145,6 +142,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_SETTINGS_DISABLED,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -174,6 +173,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_SETTINGS_DISABLED,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -203,6 +204,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DISPLAY_OFF,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -232,6 +235,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DISPLAY_OFF,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -261,6 +266,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DOZE_DISABLED,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -290,6 +297,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DOZE_DISABLED,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -319,6 +328,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_BRIGHTNESS_OVERRIDE,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -349,6 +360,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_NONE,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -379,6 +392,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_NONE,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -408,6 +423,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_NONE,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -438,6 +455,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DISPLAY_OFF,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -468,6 +487,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DISPLAY_OFF,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -499,6 +520,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_NONE,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -530,6 +553,8 @@ public class AutomaticBrightnessStrategyTest {
                         /* shouldResetShortTermModel */ true);
         assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
         assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DOZE_DISABLED,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 
     @Test
@@ -571,8 +596,9 @@ public class AutomaticBrightnessStrategyTest {
 
         reset(mAutomaticBrightnessController);
         when(mAutomaticBrightnessController.isInIdleMode()).thenReturn(false);
-        when(mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)).thenReturn(
-                true);
+        when(mMockResources.getBoolean(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy))
+                .thenReturn(true);
         policy = DisplayManagerInternal.DisplayPowerRequest.POLICY_DOZE;
 
         // Validate interaction when automaticBrightnessController is in non-idle mode, display
@@ -841,8 +867,7 @@ public class AutomaticBrightnessStrategyTest {
     @Test
     public void testVerifyNoAutoBrightnessAdjustmentsArePopulatedForNonDefaultDisplay() {
         int newDisplayId = 1;
-        mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(mContext, newDisplayId,
-                mDisplayManagerFlags);
+        mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(mContext, newDisplayId);
         mAutomaticBrightnessStrategy.putAutoBrightnessAdjustmentSetting(0.3f);
         assertEquals(0.5f, mAutomaticBrightnessStrategy.getAutoBrightnessAdjustment(),
                 0.0f);
@@ -946,7 +971,7 @@ public class AutomaticBrightnessStrategyTest {
             updateBrightness_constructsDisplayBrightnessState_withAdjustmentAutoAdjustmentFlag() {
         BrightnessEvent brightnessEvent = new BrightnessEvent(DISPLAY_ID);
         mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(
-                mContext, DISPLAY_ID, displayId -> brightnessEvent, mDisplayManagerFlags);
+                mContext, DISPLAY_ID, displayId -> brightnessEvent);
         mAutomaticBrightnessStrategy.setAutomaticBrightnessController(
                 mAutomaticBrightnessController);
         float brightness = 0.4f;
@@ -988,7 +1013,7 @@ public class AutomaticBrightnessStrategyTest {
             updateBrightness_constructsDisplayBrightnessState_withAdjustmentTempAdjustmentFlag() {
         BrightnessEvent brightnessEvent = new BrightnessEvent(DISPLAY_ID);
         mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(
-                mContext, DISPLAY_ID, displayId -> brightnessEvent, mDisplayManagerFlags);
+                mContext, DISPLAY_ID, displayId -> brightnessEvent);
         mAutomaticBrightnessStrategy.setAutomaticBrightnessController(
                 mAutomaticBrightnessController);
         float brightness = 0.4f;
@@ -1038,7 +1063,7 @@ public class AutomaticBrightnessStrategyTest {
             updateBrightness_constructsDisplayBrightnessState_withNoAdjustmentFlag_isSlowChange() {
         BrightnessEvent brightnessEvent = new BrightnessEvent(DISPLAY_ID);
         mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(
-                mContext, DISPLAY_ID, displayId -> brightnessEvent, mDisplayManagerFlags);
+                mContext, DISPLAY_ID, displayId -> brightnessEvent);
         mAutomaticBrightnessStrategy.setAutomaticBrightnessController(
                 mAutomaticBrightnessController);
         float brightness = 0.4f;
@@ -1078,7 +1103,7 @@ public class AutomaticBrightnessStrategyTest {
     public void updateBrightness_autoBrightnessNotApplied_noAdjustments_isNotSlowChange() {
         BrightnessEvent brightnessEvent = new BrightnessEvent(DISPLAY_ID);
         mAutomaticBrightnessStrategy = new AutomaticBrightnessStrategy(
-                mContext, DISPLAY_ID, displayId -> brightnessEvent, mDisplayManagerFlags);
+                mContext, DISPLAY_ID, displayId -> brightnessEvent);
         mAutomaticBrightnessStrategy.setAutomaticBrightnessController(
                 mAutomaticBrightnessController);
         float brightness = 0.4f;
@@ -1113,6 +1138,29 @@ public class AutomaticBrightnessStrategyTest {
         assertEquals(expectedDisplayBrightnessState, actualDisplayBrightnessState);
     }
 
+    @Test
+    public void testGetReasonForInvalid_ControllerNull() {
+        mAutomaticBrightnessStrategy.setAutomaticBrightnessController(null);
+        assertEquals(BrightnessReason.FALLBACK_REASON_CONTROLLER_NULL,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
+    }
+
+    @Test
+    public void testGetReasonForInvalid_InvalidLux() {
+        mAutomaticBrightnessStrategy.setUseAutoBrightness(true);
+        mAutomaticBrightnessStrategy.setAutoBrightnessState(Display.STATE_ON,
+                false, BrightnessReason.REASON_UNKNOWN,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT,
+                DEFAULT_USE_NORMAL_BRIGHTNESS_FOR_DOZE, 0.2f, false,
+                /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        when(mAutomaticBrightnessController.hasValidAmbientLux()).thenReturn(false);
+
+        assertEquals(BrightnessReason.FALLBACK_REASON_INVALID_LUX,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
+    }
+
     private void setPendingAutoBrightnessAdjustment(float pendingAutoBrightnessAdjustment) {
         Settings.System.putFloat(mContext.getContentResolver(),
                 Settings.System.SCREEN_AUTO_BRIGHTNESS_ADJ, pendingAutoBrightnessAdjustment);
@@ -1126,5 +1174,36 @@ public class AutomaticBrightnessStrategyTest {
 
     private void setAutoBrightnessAdjustment(float autoBrightnessAdjustment) {
         mAutomaticBrightnessStrategy.putAutoBrightnessAdjustmentSetting(autoBrightnessAdjustment);
+    }
+
+    @Test
+    public void testAutoBrightnessState_DisplayStateRestriction() {
+        mAutomaticBrightnessStrategy.setUseAutoBrightness(true);
+        int targetDisplayState = Display.STATE_VR;
+        boolean allowAutoBrightnessWhileDozing = false;
+        int brightnessReason = BrightnessReason.REASON_UNKNOWN;
+        int policy = DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT;
+        float lastUserSetBrightness = 0.2f;
+        boolean userSetBrightnessChanged = true;
+        mAutomaticBrightnessStrategy.updatePendingAutoBrightnessAdjustments();
+        mAutomaticBrightnessStrategy.setAutoBrightnessState(targetDisplayState,
+                allowAutoBrightnessWhileDozing, brightnessReason, policy,
+                DEFAULT_USE_NORMAL_BRIGHTNESS_FOR_DOZE,
+                lastUserSetBrightness, userSetBrightnessChanged,
+                /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+        verify(mAutomaticBrightnessController)
+                .configure(AutomaticBrightnessController.AUTO_BRIGHTNESS_OFF_DUE_TO_DISPLAY_STATE,
+                        mBrightnessConfiguration,
+                        lastUserSetBrightness,
+                        userSetBrightnessChanged, /* adjustment */ 0.5f,
+                        /* userChangedAutoBrightnessAdjustment= */ false, policy,
+                        targetDisplayState,
+                        DEFAULT_USE_NORMAL_BRIGHTNESS_FOR_DOZE,
+                        /* shouldResetShortTermModel */ true);
+        assertFalse(mAutomaticBrightnessStrategy.isAutoBrightnessEnabled());
+        assertTrue(mAutomaticBrightnessStrategy.isAutoBrightnessDisabledDueToDisplayOff());
+        assertEquals(BrightnessReason.FALLBACK_REASON_DISPLAY_STATE_RESTRICTION,
+                mAutomaticBrightnessStrategy.getReasonForInvalid());
     }
 }

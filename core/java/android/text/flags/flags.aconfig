@@ -1,15 +1,7 @@
 package: "com.android.text.flags"
 container: "system"
 
-flag {
-  name: "use_optimized_boottime_font_loading"
-  namespace: "text"
-  description: "Feature flag ensuring that font is loaded once and asynchronously."
-  # Make read only, as font loading is in the critical boot path which happens before the read-write
-  # flags propagate to the device.
-  is_fixed_read_only: true
-  bug: "304406888"
-}
+
 
 flag {
   name: "complete_font_load_in_system_services_ready"
@@ -56,24 +48,10 @@ flag {
 }
 
 flag {
-  name: "handwriting_end_of_line_tap"
-  namespace: "text"
-  description: "Initiate handwriting when stylus taps at the end of a line in a focused non-empty TextView with the cursor at the end of that line"
-  bug: "323376217"
-}
-
-flag {
   name: "handwriting_cursor_position"
   namespace: "text"
   description: "When handwriting is initiated in an unfocused TextView, cursor is placed at the end of the closest paragraph."
   bug: "323376217"
-}
-
-flag {
-  name: "handwriting_unsupported_message"
-  namespace: "text"
-  description: "Feature flag for showing error message when user tries stylus handwriting on a text field which doesn't support it"
-  bug: "297962571"
 }
 
 flag {
@@ -85,26 +63,6 @@ flag {
     purpose: PURPOSE_BUGFIX
   }
   is_exported: true
-}
-
-flag {
-  name: "disable_handwriting_initiator_for_ime"
-  namespace: "text"
-  description: "Don't initiate handwriting for IME views."
-  bug: "343304685"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "fix_selection_via_mouse_drag_in_editor"
-  namespace: "text"
-  description: "Fix the logic for text selection via mouse drag in Editor."
-  bug: "376184128"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
 }
 
 flag {
@@ -137,16 +95,6 @@ flag {
 }
 
 flag {
-  name: "context_menu_hide_unavailable_items"
-  namespace: "text"
-  description: "Hide rather than disable unavailable Editor context menu items."
-  bug: "345709107"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "typeface_redesign_readonly"
   namespace: "text"
   description: "Decouple variation settings, weight and style information from Typeface class"
@@ -161,16 +109,6 @@ flag {
   namespace: "text"
   description: "Handwriting initiator tracks focused view even if handwriting is disabled to fix initiation bug."
   bug: "361256391"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "handwriting_unsupported_show_soft_input_fix"
-  namespace: "text"
-  description: "Don't show soft keyboard on stylus input if text field doesn't support handwriting and getShowSoftInputOnFocus() returns false."
-  bug: "363180475"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
@@ -204,7 +142,7 @@ flag {
   name: "use_fontation_by_default"
   namespace: "text"
   description: "Use Fontation(Skrifa) as a default text reader."
-  bug: "405267306"
+  bug: "539356213"
 }
 
 flag {
@@ -214,30 +152,6 @@ flag {
   bug: "400594036"
   # Being read only because this is used in the performance critical path.
   is_fixed_read_only: true
-}
-
-flag {
-  name: "fix_paint_reset_inconsistency"
-  namespace: "text"
-  description: "Paint.reset method clears members but some of them doesn't clear in native members. Call setter to clear members and native instances."
-  bug: "417989314"
-
-}
-
-flag {
-  name: "fix_shift_drawing_amount"
-  namespace: "text"
-  description: "Fixing shift_drawing_offset_for_start_overhang that had an issue."
-  bug: "434885800"
-
-}
-
-flag {
-  name: "fix_dynamic_layout_builder_recycle"
-  namespace: "text"
-  description: "Fixing DynamicLayout.Builder forget to clean mMinimumFontMetrics during recycle."
-  bug: "434885800"
-
 }
 
 flag {
@@ -257,16 +171,6 @@ flag {
 }
 
 flag {
-  name: "lazy_hyphenator_mmap_init"
-  namespace: "text"
-  description: "Initialize hyphenator lazily"
-  bug: "473856914"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "check_attach_state_in_start_action_mode"
   namespace: "text"
   description: "Fix Editor.startActionModeInternal will crash if the TextView is not attached to the window."
@@ -278,4 +182,45 @@ flag {
   namespace: "text"
   description: "Make text renderer backend configurable per apps for updating screenshot test cases"
   bug: "405267306"
+}
+
+flag {
+  name: "use_region_for_font_fallback"
+  namespace: "text"
+  description: "Include region matching as a factor in the locale matching score for font fallbacks"
+  bug: "428080972"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "emoji_presentation_font_fallback"
+  namespace: "text"
+  description: "Improve font fallback scoring by considering a character's default emoji or text presentation when explicit style requests are missing."
+  bug: "489551478"
+}
+flag {
+  name: "add_supplemental_font"
+  namespace: "text"
+  description: "Provide API to update the supplemental font at the bottom of the font fallback list."
+  bug: "515127683"
+  is_exported: true
+}
+
+flag {
+  name: "default_font_customization"
+  namespace: "text"
+  description: "Enable device vendor to customize the default font of the device."
+  bug: "492383702"
+}
+
+flag {
+  name: "cleanup_duplicate_font_fallbacks"
+  namespace: "text"
+  description: "Cleanup duplicate fallback font families to improve font variation settings resolution performance."
+  bug: "530001752"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }

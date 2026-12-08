@@ -17,18 +17,19 @@
 package android.media;
 
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
-import static com.android.media.flags.Flags.FLAG_ENABLE_ROUTE_VISIBILITY_CONTROL_API;
 
 import static java.util.Objects.requireNonNull;
 
 import android.Manifest;
 import android.annotation.CallSuper;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
+import android.annotation.SuppressLint;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Binder;
@@ -93,9 +94,8 @@ public abstract class MediaRoute2ProviderService extends Service {
      *
      * <p>Declaring this category helps the system save resources by avoiding the launch of services
      * whose routes are known to be private to the app that provides them.
-     *
-     * @hide
      */
+    @Hide
     public static final String CATEGORY_SELF_SCAN_ONLY =
             "android.media.MediaRoute2ProviderService.SELF_SCAN_ONLY";
 
@@ -160,7 +160,7 @@ public abstract class MediaRoute2ProviderService extends Service {
     @FlaggedApi(Flags.FLAG_ENABLE_MIRRORING_IN_MEDIA_ROUTER_2)
     public static final int REASON_FAILED_TO_REROUTE_SYSTEM_MEDIA = 6;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = "REASON_",
             value = {
@@ -174,6 +174,139 @@ public abstract class MediaRoute2ProviderService extends Service {
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface Reason {}
+
+    /**
+     * Holds parameters associated with the creation of a {@link RoutingSessionInfo routing
+     * session}.
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_MIRRORING_IN_MEDIA_ROUTER_2)
+    public static final class SessionCreationParams {
+        private final long mRequestId;
+        private final String mTargetPackageName;
+        private final String mInitialRouteId;
+        @Nullable private final Bundle mSessionHints;
+
+        private SessionCreationParams(
+                long requestId,
+                @NonNull String targetPackageName,
+                @NonNull String initialRouteId,
+                @Nullable Bundle sessionHints) {
+            mRequestId = requestId;
+            mTargetPackageName = requireNonNull(targetPackageName);
+            mInitialRouteId = requireNonNull(initialRouteId);
+            mSessionHints = sessionHints;
+        }
+
+        /**
+         * Returns the ID of the request.
+         *
+         * <p>This value must be passed to event notifications associated with this session creation
+         * request. For example, when calling {@link #notifyRequestFailed(long, int)}, or {@link
+         * #notifySessionCreated(long, RoutingSessionInfo)}.
+         */
+        public long getRequestId() {
+            return mRequestId;
+        }
+
+        /**
+         * Returns the package name of the application that the session is intended for, or {@code
+         * "android"} if the session should target the entire system.
+         *
+         * <p>For example, when the target package name is "android" and the {@link
+         * #getInitiallySelectedRouteId() target route} is of type {@link
+         * MediaRoute2Info#ROUTING_TYPE_AUDIO_PROJECTION}, the audio of the entire system should be
+         * projected. As opposed to projecting the audio of a specific app, when the provided
+         * package name is an app's package name.
+         */
+        @NonNull
+        public String getTargetPackageName() {
+            return mTargetPackageName;
+        }
+
+        /**
+         * Returns the ID of the route to make initially {@link
+         * RoutingSessionInfo#getSelectedRoutes()} selected.
+         */
+        @NonNull
+        public String getInitiallySelectedRouteId() {
+            return mInitialRouteId;
+        }
+
+        /**
+         * Returns an optional bundle of opaque arguments.
+         *
+         * <p>Populated by {@link MediaRouter2.OnGetControllerHintsListener}.
+         *
+         * <p>A null bundle means that either:
+         *
+         * <ul>
+         *   <li>The application does not implement {@link
+         *       MediaRouter2.OnGetControllerHintsListener}.
+         *   <li>The application passed a null bundle to {@link
+         *       MediaRouter2.OnGetControllerHintsListener}.
+         *   <li>The session to create doesn't involve session hints. For example, in the case of
+         *       privileged routing sessions. See {@link MediaRoute2Info#getRoutingType()}.
+         * </ul>
+         *
+         * <p>This bundle can be used by AndroidX MediaRouter to implement backwards compatible
+         * features, and it's also particularly useful for application-level message exchange, which
+         * can be used to control media playback, for example.
+         */
+        @Nullable
+        @SuppressLint("NullableCollection") // Null for consistency with older overload hints param.
+        public Bundle getSessionHints() {
+            return mSessionHints;
+        }
+
+        /** Builder for {@link SessionCreationParams}. */
+        @FlaggedApi(Flags.FLAG_ENABLE_MIRRORING_IN_MEDIA_ROUTER_2)
+        public static final class Builder {
+            private final long mRequestId;
+            private final String mTargetPackageName;
+            private final String mInitialRouteId;
+            private @Nullable Bundle mSessionHints;
+
+            /**
+             * Constructor for {@link Builder}.
+             *
+             * @param requestId The ID of the request. See {@link #getRequestId()}.
+             * @param targetPackageName The package name of the application that the session is
+             *     intended for. See {@link #getTargetPackageName()}.
+             * @param initiallySelectedRouteId The ID of the route to make initially selected. See
+             *     {@link #getInitiallySelectedRouteId()}.
+             */
+            public Builder(
+                    long requestId,
+                    @NonNull String targetPackageName,
+                    @NonNull String initiallySelectedRouteId) {
+                mRequestId = requestId;
+                mTargetPackageName = requireNonNull(targetPackageName);
+                mInitialRouteId = requireNonNull(initiallySelectedRouteId);
+                mSessionHints = null;
+            }
+
+            /**
+             * Sets session hints.
+             *
+             * @param sessionHints A bundle of opaque arguments. See {@link #getSessionHints()}.
+             */
+            @NonNull
+            public Builder setSessionHints(@Nullable Bundle sessionHints) {
+                mSessionHints = sessionHints != null ? sessionHints.deepCopy() : null;
+                return this;
+            }
+
+            /** Builds the {@link SessionCreationParams}. */
+            @NonNull
+            public SessionCreationParams build() {
+                return new SessionCreationParams(
+                        mRequestId,
+                        mTargetPackageName,
+                        mInitialRouteId,
+                        mSessionHints);
+            }
+        }
+    }
 
     private static final int MAX_REQUEST_IDS_SIZE = 500;
 
@@ -294,10 +427,10 @@ public abstract class MediaRoute2ProviderService extends Service {
         String sessionId = sessionInfo.getId();
         synchronized (mSessionLock) {
             if (mSessionInfos.containsKey(sessionId)) {
-                Log.w(TAG, "notifySessionCreated: Ignoring duplicate session id.");
+                Log.w(TAG, "notifySessionCreated: Ignoring duplicate session id: " + sessionId);
                 return;
             }
-            mSessionInfos.put(sessionInfo.getId(), sessionInfo);
+            mSessionInfos.put(sessionId, sessionInfo);
 
             if (mRemoteCallback == null) {
                 return;
@@ -305,7 +438,14 @@ public abstract class MediaRoute2ProviderService extends Service {
             try {
                 mRemoteCallback.notifySessionCreated(requestId, sessionInfo);
             } catch (RemoteException ex) {
-                Log.w(TAG, "Failed to notify session created.");
+                Log.w(
+                        TAG,
+                        "Failed to notify session creation (session id: "
+                                + sessionId
+                                + ", client package: "
+                                + sessionInfo.getClientPackageName()
+                                + ").",
+                        ex);
             }
         }
     }
@@ -386,8 +526,46 @@ public abstract class MediaRoute2ProviderService extends Service {
         try {
             mRemoteCallback.notifyRequestFailed(requestId, reason);
         } catch (RemoteException ex) {
-            Log.w(TAG, "Failed to notify that the request has failed.");
+            Log.w(TAG, "Failed to notify that the request has failed.", ex);
         }
+    }
+
+    /**
+     * Called when the service receives a request to create a session.
+     *
+     * <p>The default implementation calls {@link #onCreateSession(long, String, String, Bundle)}.
+     *
+     * <p>Call {@link #notifySessionCreated(long, RoutingSessionInfo)} with the given {@link
+     * SessionCreationParams#getRequestId() requestId} to notify the system about the creation of
+     * the new session. The created session's initially {@link
+     * RoutingSessionInfo#getSelectedRoutes() selected route} must be {@link
+     * SessionCreationParams#getInitiallySelectedRouteId()}.
+     *
+     * <p>If you can't create the session or want to reject the request, call {@link
+     * #notifyRequestFailed(long, int)} with the given {@code requestId}.
+     *
+     * <p>Note: The system will always call this overload instead of {@link #onCreateSession(long,
+     * String, String, Bundle)} on API levels where this method is available.
+     *
+     * @param sessionCreationParams The {@link SessionCreationParams parameters} for creating the
+     *     session.
+     * @see RoutingSessionInfo.Builder#Builder(String, String)
+     * @see RoutingSessionInfo.Builder#addSelectedRoute(String)
+     * @see RoutingSessionInfo.Builder#setControlHints(Bundle)
+     *     <p>The created session must be passed to {@link #notifySessionCreated}.
+     *     <p>Failure to create the session must be notified by calling {@link
+     *     #notifyRequestFailed}.
+     */
+    // TODO: b/479156700 - Document exact SDK_INT guarantee on overload invocation once
+    // FLAG_ENABLE_MIRRORING_IN_MEDIA_ROUTER_2 lands on nextfood. Once we know the SDK_INT we can
+    // replace "on API levels where this method is available" with "API level x". See b/498526362.
+    @FlaggedApi(Flags.FLAG_ENABLE_MIRRORING_IN_MEDIA_ROUTER_2)
+    public void onCreateSession(@NonNull SessionCreationParams sessionCreationParams) {
+        onCreateSession(
+                sessionCreationParams.getRequestId(),
+                sessionCreationParams.getTargetPackageName(),
+                sessionCreationParams.getInitiallySelectedRouteId(),
+                sessionCreationParams.getSessionHints());
     }
 
     /**
@@ -508,7 +686,6 @@ public abstract class MediaRoute2ProviderService extends Service {
      *                            {@link Manifest.permission#MEDIA_CONTENT_CONTROL
      *                            MEDIA_CONTENT_CONTROL} permission.
      */
-    @FlaggedApi(FLAG_ENABLE_ROUTE_VISIBILITY_CONTROL_API)
     @RequiresPermission(value = Manifest.permission.MEDIA_CONTENT_CONTROL, conditional = true)
     public void onDiscoveryPreferenceChanged(@NonNull RouteDiscoveryPreference compositePreference,
             @NonNull Map<String, RouteDiscoveryPreference> perAppPreferences) {
@@ -597,7 +774,7 @@ public abstract class MediaRoute2ProviderService extends Service {
         try {
             mRemoteCallback.notifySessionsUpdated(sessions);
         } catch (RemoteException ex) {
-            Log.w(TAG, "Failed to notify session info changed.");
+            Log.w(TAG, "Failed to notify session info changed.", ex);
         }
 
     }
@@ -700,8 +877,11 @@ public abstract class MediaRoute2ProviderService extends Service {
         }
 
         @Override
-        public void requestCreateSession(long requestId, String packageName, String routeId,
-                @Nullable Bundle requestCreateSession) {
+        public void requestCreateSession(
+                long requestId,
+                String packageName,
+                String routeId,
+                @Nullable Bundle sessionControlHints) {
             if (!checkCallerIsSystem()) {
                 return;
             }
@@ -709,9 +889,29 @@ public abstract class MediaRoute2ProviderService extends Service {
                 return;
             }
             addRequestId(requestId);
-            mHandler.sendMessage(obtainMessage(MediaRoute2ProviderService::onCreateSession,
-                    MediaRoute2ProviderService.this, requestId, packageName, routeId,
-                    requestCreateSession));
+
+            if (Flags.enableMirroringInMediaRouter2()) {
+                // We use the constructor instead of the builder to avoid the sessionControlHints
+                // deep copy, which we know is not necessary because we are yielding all ownership
+                // over the sessionControlHints bundle.
+                SessionCreationParams params =
+                        new SessionCreationParams(
+                                requestId, packageName, routeId, sessionControlHints);
+                mHandler.sendMessage(
+                        obtainMessage(
+                                MediaRoute2ProviderService::onCreateSession,
+                                MediaRoute2ProviderService.this,
+                                params));
+            } else {
+                mHandler.sendMessage(
+                        obtainMessage(
+                                MediaRoute2ProviderService::onCreateSession,
+                                MediaRoute2ProviderService.this,
+                                requestId,
+                                packageName,
+                                routeId,
+                                sessionControlHints));
+            }
         }
 
         @Override

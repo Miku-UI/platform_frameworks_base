@@ -16,6 +16,7 @@
 
 package com.android.server.location.contexthub;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.content.Context;
@@ -54,9 +55,8 @@ import java.util.function.Consumer;
 
 /**
  * A class that manages registration/unregistration of clients and manages messages to/from clients.
- *
- * @hide
  */
+@Hide
 /* package */ class ContextHubEndpointManager
         implements ContextHubHalEndpointCallback.IEndpointSessionCallback,
                 ContextHubHalEndpointCallback.IEndpointDataFlowCallback {
@@ -530,16 +530,21 @@ import java.util.function.Consumer;
             HubEndpointInfo.HubEndpointIdentifier sinkId,
             HubMessage msg,
             int sessionId) {
-        ContextHubEndpointBroker broker = mEndpointMap.get(sinkId.getEndpoint());
-        if (broker == null) {
-            Log.w(
-                    TAG,
-                    "onDataFlowHostSinkRegistered: unknown sink endpoint ID "
-                            + sinkId.getEndpoint());
-            return;
+        try {
+            ContextHubEndpointBroker broker = mEndpointMap.get(sinkId.getEndpoint());
+            if (broker == null) {
+                Log.w(
+                        TAG,
+                        "onDataFlowHostSinkRegistered: unknown sink endpoint ID "
+                                + sinkId.getEndpoint());
+                return;
+            }
+            broker.onDataFlowHostSinkRegistered(
+                    context, mHubInfoRegistry.getEndpointInfo(sourceId), msg, sessionId);
+        } finally {
+            // Manually close FD to make sure DMA region unmap after release.
+            ContextHubEndpointBroker.closeDataFlowSinkContextRegionFds(context);
         }
-        broker.onDataFlowHostSinkRegistered(
-                context, mHubInfoRegistry.getEndpointInfo(sourceId), msg, sessionId);
     }
 
     @Override

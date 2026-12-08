@@ -17,9 +17,11 @@
 package com.android.internal.policy;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_ASSISTANT;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.os.UserHandle.USER_SYSTEM;
 import static android.os.UserManager.isHeadlessSystemUserMode;
+import static android.view.WindowManager.PROPERTY_PREFER_FULLSCREEN_IN_NEW_TASK;
 
 import android.Manifest;
 import android.annotation.NonNull;
@@ -27,8 +29,6 @@ import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.app.AppCompatTaskInfo;
 import android.app.TaskInfo;
-import android.app.WindowConfiguration;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -107,13 +107,10 @@ public class DesktopModeCompatPolicy {
     }
 
     /**
-     * @see #isTopActivityExemptFromDesktopWindowing(ComponentName, boolean, boolean, int, int,
-     * ActivityInfo, int)
+     * @see #isTopActivityExemptFromDesktopWindowing(WindowingExemptionsInfo)
      */
     public boolean isTopActivityExemptFromDesktopWindowing(@NonNull TaskInfo task) {
-        return isTopActivityExemptFromDesktopWindowing(task.baseActivity,
-                task.isTopActivityNoDisplay, task.isActivityStackTransparent, task.numActivities,
-                task.userId, task.topActivityInfo, task.topActivityType);
+        return isTopActivityExemptFromDesktopWindowing(WindowingExemptionsInfo.fromTaskInfo(task));
     }
 
     /**
@@ -123,29 +120,31 @@ public class DesktopModeCompatPolicy {
      * regardless of its configuration, we will not exempt it as to remain in the desktop windowing
      * environment.
      */
-    public boolean isTopActivityExemptFromDesktopWindowing(@Nullable ComponentName baseActivity,
-            boolean isTopActivityNoDisplay, boolean isActivityStackTransparent, int numActivities,
-            int userId, ActivityInfo info, @WindowConfiguration.ActivityType int topActivityType) {
-        if (isHeadlessSystemUserMode() && userId == USER_SYSTEM) {
+    public boolean isTopActivityExemptFromDesktopWindowing(@NonNull WindowingExemptionsInfo info) {
+        if (isHeadlessSystemUserMode() && info.getUserId() == USER_SYSTEM) {
             // An activity for system user in HSUM should not activate desktop windowing.
             return true;
         }
-        final String packageName = baseActivity != null ? baseActivity.getPackageName() : null;
-        final String className = baseActivity != null ? baseActivity.getClassName() : null;
+        final String packageName = info.getBaseActivity() != null
+                ? info.getBaseActivity().getPackageName() : null;
+        final String className = info.getBaseActivity() != null
+                ? info.getBaseActivity().getClassName() : null;
         if (packageName == null) {
             return false;
         }
         // If activity is not being displayed, window mode change has no visual affect so leave
         // unchanged.
-        if (isTopActivityNoDisplay) {
+        if (info.isTopActivityNoDisplay()) {
             return false;
         }
-        // Dream activities should be fullscreen and thus should be forced out of desktop.
-        if (topActivityType == ACTIVITY_TYPE_DREAM) {
+        // Dream and assistant activities should be fullscreen and thus should be forced out of
+        // desktop.
+        if (info.getTopActivityType() == ACTIVITY_TYPE_DREAM
+                || info.getTopActivityType() == ACTIVITY_TYPE_ASSISTANT) {
             return true;
         }
         // If activity belongs to package exempt via device config, force out of desktop.
-        if (isPackageExemptViaConfig(packageName) && !isActivityStackTransparent) {
+        if (isPackageExemptViaConfig(packageName) && !info.isActivityStackTransparent()) {
             return true;
         }
         // If activity belongs to system ui package, safe to force out of desktop.
@@ -153,61 +152,39 @@ public class DesktopModeCompatPolicy {
             return true;
         }
         // If activity belongs to default home package, safe to force out of desktop.
-        if (isPartOfDefaultHomePackageOrNoHomeAvailable(packageName, userId, className)) {
+        if (isPartOfDefaultHomePackageOrNoHomeAvailable(packageName, info.getUserId(), className)) {
             return true;
         }
-        // If all activities in task stack are transparent AND package has the relevant
-        // fullscreen transparent permission OR is signed with platform key, safe to force out
-        // of desktop.
-        // TODO: b/458693972 - Replace with permission and manifest check.
-        return isTransparentTask(isActivityStackTransparent, numActivities)
-                && (hasFullscreenTransparentPermission(packageName, userId, info)
-                    || hasPlatformSignature(info)
-                    || (Flags.enablePrivilegedAppTransparentWindowingExemptions()
-                        && isPrivilegedApp(info)))
-                && !mConfigTransparentExemptionIgnoreList.contains(packageName);
+        // If transparent task qualifies, force out of desktop.
+        return isTransparentTaskExempt(info, packageName);
     }
 
     /**
-     * @see #shouldDisableDesktopEntryPoints(String, String, int, boolean, boolean, int, int)
+     * @see #shouldDisableDesktopEntryPoints(WindowingExemptionsInfo)
      */
     public boolean shouldDisableDesktopEntryPoints(@NonNull TaskInfo task) {
-        final String packageName = task.baseActivity != null ? task.baseActivity.getPackageName() :
-                null;
-        final String className =
-                task.baseActivity != null ? task.baseActivity.getClassName() : null;
-        return shouldDisableDesktopEntryPoints(
-                packageName,
-                className,
-                task.numActivities,
-                task.isTopActivityNoDisplay,
-                task.isActivityStackTransparent,
-                task.topActivityType,
-                task.userId);
+        return shouldDisableDesktopEntryPoints(WindowingExemptionsInfo.fromTaskInfo(task));
     }
 
     /**
      * Whether all desktop entry points should be disabled for a given activity. Currently includes
      * all system ui, default home, transparent stack and no display activities.
      */
-    public boolean shouldDisableDesktopEntryPoints(
-            @Nullable String packageName,
-            @Nullable String className,
-            int numActivities,
-            boolean isTopActivityNoDisplay,
-            boolean isActivityStackTransparent,
-            @WindowConfiguration.ActivityType int topActivityType,
-            int userId) {
+    public boolean shouldDisableDesktopEntryPoints(@NonNull WindowingExemptionsInfo info) {
+        final String packageName = info.getBaseActivity() != null
+                ? info.getBaseActivity().getPackageName() : null;
+        final String className = info.getBaseActivity() != null
+                ? info.getBaseActivity().getClassName() : null;
         if (packageName == null) {
             return true;
         }
 
         // Activity will not be displayed, no need to show desktop entry point.
-        if (isTopActivityNoDisplay) {
+        if (info.isTopActivityNoDisplay()) {
             return true;
         }
         // Dream activities should be fullscreen and thus not allowed to enter desktop.
-        if (topActivityType == ACTIVITY_TYPE_DREAM) {
+        if (info.getTopActivityType() == ACTIVITY_TYPE_DREAM) {
             return true;
         }
         // If activity belongs to system ui package, hide desktop entry point.
@@ -215,7 +192,7 @@ public class DesktopModeCompatPolicy {
             return true;
         }
         // If activity belongs to default home package, safe to force out of desktop.
-        if (isPartOfDefaultHomePackageOrNoHomeAvailable(packageName, userId, className)) {
+        if (isPartOfDefaultHomePackageOrNoHomeAvailable(packageName, info.getUserId(), className)) {
             return true;
         }
         // If activity belongs to package exempt via device config, hide desktop entry point.
@@ -224,25 +201,14 @@ public class DesktopModeCompatPolicy {
         }
         // If all activities in task stack are transparent AND package has the relevant fullscreen
         // transparent permission, safe to force out of desktop.
-        return isTransparentTask(isActivityStackTransparent, numActivities);
+        return isTransparentTask(info.isActivityStackTransparent(), info.getNumActivities());
     }
 
 
     /** @see DesktopModeCompatUtils#shouldExcludeCaptionFromAppBounds */
     public boolean shouldExcludeCaptionFromAppBounds(@NonNull TaskInfo taskInfo) {
         final AppCompatTaskInfo appCompatInfo = taskInfo.appCompatTaskInfo;
-        if (Flags.refactorCaptionSandboxingToCore()) {
-            return appCompatInfo != null && appCompatInfo.hasIsExcludeCaptionInsets();
-        }
-        if (taskInfo.topActivityInfo != null) {
-            return DesktopModeCompatUtils.shouldExcludeCaptionFromAppBounds(
-                    taskInfo.topActivityInfo,
-                    taskInfo.isResizeable,
-                    appCompatInfo != null && appCompatInfo.hasOptOutEdgeToEdge(),
-                    appCompatInfo != null && appCompatInfo.hasIsExcludeCaptionInsets()
-            );
-        }
-        return false;
+        return appCompatInfo != null && appCompatInfo.hasIsExcludeCaptionInsets();
     }
 
     /**
@@ -254,10 +220,13 @@ public class DesktopModeCompatPolicy {
     }
 
     /** Returns true if the package should be launched in fullscreen by default when in desktop. */
-    public boolean isPackageLaunchInFullscreen(@Nullable ComponentName baseActivity) {
+    public boolean isPackageLaunchInFullscreen(@Nullable ActivityInfo activityInfo) {
         if (!Flags.launchGamesInFullscreenByAllowlist()) return false;
-        if (baseActivity == null) return false;
-        final String packageName = baseActivity.getPackageName();
+        if (activityInfo == null) return false;
+        if (activityInfo.isChangeEnabled(ActivityInfo.FORCE_LAUNCH_FULLSCREEN_FROM_DESKTOP)) {
+            return true;
+        }
+        final String packageName = activityInfo.packageName;
         if (packageName == null) return false;
         return mConfigLaunchInFullscreenPackages.contains(packageName);
     }
@@ -274,17 +243,56 @@ public class DesktopModeCompatPolicy {
         return mConfigExemptPackages.contains(packageName);
     }
 
-    // Checks if the app for the given package has the SYSTEM_ALERT_WINDOW permission.
-    private boolean hasFullscreenTransparentPermission(
+    private boolean isTransparentTaskExempt(WindowingExemptionsInfo info, String packageName) {
+        if (Flags.enableFullscreenInNewTaskPreference()
+                && Flags.enablePropertyBasedTransparentWindowExemptions()) {
+            if (info.getTopActivity() == null) {
+                return false;
+            }
+            final PackageManager.Property property;
+            try {
+                property = getPackageManager().getProperty(
+                        PROPERTY_PREFER_FULLSCREEN_IN_NEW_TASK,
+                        info.getTopActivity());
+            } catch (PackageManager.NameNotFoundException e) {
+                return false;
+            }
+            return property.isBoolean()
+                    && property.getBoolean()
+                    && hasPermission(
+                    Manifest.permission.PREFER_FULLSCREEN_IN_NEW_TASK,
+                    packageName,
+                    info.getUserId())
+                    && isTransparentTask(info.isActivityStackTransparent(),
+                    info.getNumActivities())
+                    && !mConfigTransparentExemptionIgnoreList.contains(packageName);
+        }
+        // If all activities in task stack are transparent AND package has the relevant
+        // fullscreen transparent permission OR is signed with platform key, safe to force out
+        // of desktop.
+        return isTransparentTask(info.isActivityStackTransparent(), info.getNumActivities())
+                && (hasSystemAlertWindowPermission(packageName, info.getUserId(),
+                info.getTopActivityInfo())
+                || hasPlatformSignature(info.getTopActivityInfo())
+                || isPrivilegedApp(info.getTopActivityInfo()))
+                && !mConfigTransparentExemptionIgnoreList.contains(packageName);
+    }
+
+    private boolean hasSystemAlertWindowPermission(
             @NonNull String packageName, int userId, ActivityInfo info) {
         if (info != null && info.applicationInfo != null) {
             int uid = info.applicationInfo.uid;
-            Boolean appOpState = Settings.isCallingPackageAllowedToDrawOverlays(
+            boolean appOpState = Settings.isCallingPackageAllowedToDrawOverlays(
                     mContext, uid, packageName, false);
             if (appOpState) return true;
         }
+        return hasPermission(Manifest.permission.SYSTEM_ALERT_WINDOW, packageName, userId);
+    }
 
-        final String cacheKey = userId + "@" + packageName;
+    // Checks if the package holds the desired permission for the given user.
+    private boolean hasPermission(@NonNull String desiredPermission, @NonNull String packageName,
+            int userId) {
+        final String cacheKey = userId + "@" + desiredPermission + "@" + packageName;
         if (mPackageInfoCache.containsKey(cacheKey)) {
             return mPackageInfoCache.get(cacheKey);
         }
@@ -299,7 +307,7 @@ public class DesktopModeCompatPolicy {
                 for (int i = 0; i < packageInfo.requestedPermissions.length; i++) {
                     if (Objects.equals(
                             packageInfo.requestedPermissions[i],
-                            Manifest.permission.SYSTEM_ALERT_WINDOW)) {
+                            desiredPermission)) {
                         if ((packageInfo.requestedPermissionsFlags[i]
                                 & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0) {
                             hasPermission = true;

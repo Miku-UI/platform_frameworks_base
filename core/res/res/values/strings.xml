@@ -17,7 +17,8 @@
 ** limitations under the License.
 */
 -->
-<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<resources xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Suffix added to a number to signify size in bytes. -->
     <string name="byteShort">B</string>
     <!-- Format string used to add a suffix like "B" to a number
@@ -171,6 +172,16 @@
     <!-- Displayed as the title for a success/failure report enabling/disabling call forwarding.
          See {@link #serviceEnabled}, {@link #serviceDisabled}. -->
     <string name="CfMmi">Call forwarding</string>
+    <!-- Displayed as the title for a success/failure report enabling/disabling call forwarding always. -->
+    <string name="CfMmiAlwaysForward">Call forwarding\nAlways forward</string>
+    <!-- Displayed as the title for a success/failure report enabling/disabling call forwarding when busy. -->
+    <string name="CfMmiBusy">Call forwarding\nWhen busy</string>
+    <!-- Displayed as the title for a success/failure report enabling/disabling call forwarding when unanswered. -->
+    <string name="CfMmiNoReply">Call forwarding\nWhen unanswered</string>
+    <!-- Displayed as the title for a success/failure report enabling/disabling call forwarding when unreachable. -->
+    <string name="CfMmiNotReachable">Call forwarding\nWhen unreachable</string>
+    <!-- Displayed as the title for a success/failure report enabling/disabling conditional call forwarding. -->
+    <string name="CfMmiConditional">Call forwarding\nConditional call forwarding</string>
     <!-- Displayed as the title for a success/failure report enabling/disabling call waiting.
          See {@link #serviceEnabled}, {@link #serviceDisabled}. -->
     <string name="CwMmi">Call waiting</string>
@@ -199,73 +210,82 @@
     <!-- Displayed to confirm to the user that caller ID will not be restricted on the next call or in general. -->
     <string name="CLIRDefaultOffNextCallOff">Caller ID defaults to not restricted. Next call: Not restricted</string>
 
-    <!-- Message displayed in dialog when APK is not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_apk_warning">This app isn’t 16 KB compatible. APK alignment check failed.
-        This app will be run using page size compatible mode. For best compatibility, please recompile the application with 16 KB support.
+    <!-- Common page size compatibility warning title prefix. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_prefix">This app isn\’t 16 KB compatible.\n</string>
+
+    <!-- Common page size compatibility warning explanation text for standard 16 KB devices. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_common_explanation">This app will be run using page size compatible mode. For best compatibility, please recompile the application with 16 KB support.
         For more information, see &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;
         &lt;br&gt;&lt;br&gt;
         The following libraries are not 16 KB aligned:
         &lt;br&gt;&lt;br&gt;
     </string>
 
-    <!-- Message displayed in dialog when ELF is not 16 KB aligned on 16 KB device . [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_elf_warning">This app isn’t 16 KB compatible. ELF alignment check failed.
-        This app will be run using page size compatible mode. For best compatibility, please recompile the application with 16 KB support.
-        For more information, see &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;
-        &lt;br&gt;&lt;br&gt;
-        The following libraries are not 16 KB aligned:
-        &lt;br&gt;&lt;br&gt;
-    </string>
-
-    <!-- Message displayed in dialog when APK and ELF are not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_apk_and_elf_warning">This app isn’t 16 KB compatible. APK and ELF alignment checks failed.
-        This app will be run using page size compatible mode. For best compatibility, please recompile the application with 16 KB support.
-        For more information, see &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;
-        &lt;br&gt;&lt;br&gt;
-        The following libraries are not 16 KB aligned:
-        &lt;br&gt;&lt;br&gt;
-    </string>
-
-
-    <!-- Message displayed in dialog when APK is not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_apk_warning_4kb">This warning is showing because this is a debuggable app which is currently being tested.
+    <!-- Common page size compatibility warning explanation text for 4 KB debuggable testing devices. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_common_explanation_4kb">This warning is showing because this is a debuggable app which is currently being tested.
         If you are not the developer, please report this to the developer and ask for a non-debuggable app.
         &lt;br&gt;&lt;br&gt;
-        This app isn\’t 16 KB compatible. APK alignment check failed.
-        Please follow the steps on &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;
-        &lt;br&gt;&lt;br&gt;
-        The following libraries are not 16 KB aligned:
-        &lt;br&gt;&lt;br&gt;
-    </string>
-
-    <!-- Message displayed in dialog when ELF is not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_elf_warning_4kb">This warning is showing because this is a debuggable app which is currently being tested.
-        If you are not the developer, please report this to the developer and ask for a non-debuggable app.
-        &lt;br&gt;&lt;br&gt;
-        This app isn\’t 16 KB compatible. ELF alignment check failed.
-        Please follow the steps on &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;
-        &lt;br&gt;&lt;br&gt;
-        The following libraries are not 16 KB aligned:
-        &lt;br&gt;&lt;br&gt;
-    </string>
-
-    <!-- Message displayed in dialog when APK and ELF are not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
-    <string name="page_size_compat_apk_and_elf_warning_4kb">This warning is showing because this is a debuggable app which is currently being tested.
-        If you are not the developer, please report this to the developer and ask for a non-debuggable app.
-        &lt;br&gt;&lt;br&gt;
-        This app isn\’t 16 KB compatible. APK and ELF alignment checks failed.
+        This app isn\’t 16 KB compatible.
         Please follow the steps on &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;.
         &lt;br&gt;&lt;br&gt;
         The following libraries are not 16 KB aligned:
         &lt;br&gt;&lt;br&gt;
     </string>
+
+    <!-- Message displayed in dialog when APK is not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_warning">APK alignment check failed.\n\n</string>
+
+    <!-- Message displayed in dialog when ELF is not 16 KB aligned on 16 KB device . [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_load_warning">LOAD segment alignment check failed.\n\n</string>
+
+
+    <!-- Message displayed in dialog when APK and ELF are not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_and_load_warning">APK and LOAD segment alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when RELRO is not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_relro_warning">RELRO alignment check failed.\n\n</string>
+
+    <!-- Message displayed in dialog when APK and RELRO are not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_and_relro_warning">APK and RELRO alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when ELF and RELRO are not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_load_and_relro_warning">LOAD segment and RELRO segment alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when APK, ELF and RELRO are not 16 KB aligned on 16 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_load_and_relro_warning">APK, LOAD segment and RELRO segment alignment checks failed.\n\n</string>
+
+
+    <!-- Message displayed in dialog when APK is not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_warning_4kb">APK alignment check failed.\n\n</string>
+
+    <!-- Message displayed in dialog when ELF is not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_load_warning_4kb">LOAD segment alignment check failed.\n\n</string>
+
+    <!-- Message displayed in dialog when APK and ELF are not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_and_load_warning_4kb">APK and LOAD segment alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when RELRO is not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_relro_warning_4kb">RELRO alignment check failed.\n\n</string>
+
+    <!-- Message displayed in dialog when APK and RELRO are not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_and_relro_warning_4kb">APK and RELRO alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when ELF and RELRO are not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_load_and_relro_warning_4kb">LOAD segment and RELRO segment alignment checks failed.\n\n</string>
+
+    <!-- Message displayed in dialog when APK, ELF and RELRO are not 16 KB aligned on 4 KB device. [CHAR LIMIT=NONE] -->
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb">APK, LOAD segment and RELRO segment alignment checks failed.\n\n</string>
     <!--Confirmation text for page size mismatch dialog to never show-->
     <string name="page_size_compat_never_show"> Don\'t Show Again</string>
     <string name="page_size_compat_title">Android App Compatibility</string>
 
-    <string name="page_size_compat_elf_not_aligned">&amp;#8226; %1$s : LOAD segment not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_load_not_aligned">&amp;#8226; %1$s : LOAD segment not aligned&lt;br&gt;</string>
     <string name="page_size_compat_apk_not_aligned">&amp;#8226; %1$s : Uncompressed library not aligned&lt;br&gt;</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned">&amp;#8226; %1$s : LOAD segment and uncompressed library are not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_relro_not_aligned">&amp;#8226; %1$s : RELRO segment not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_apk_and_load_not_aligned">&amp;#8226; %1$s : LOAD segment and uncompressed library are not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned">&amp;#8226; %1$s : RELRO segment and uncompressed library are not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_load_and_relro_not_aligned">&amp;#8226; %1$s : LOAD segment and RELRO segment are not aligned&lt;br&gt;</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned">&amp;#8226; %1$s : LOAD segment, RELRO segment and uncompressed library are not aligned&lt;br&gt;</string>
     <string name="page_size_compat_unknown">&amp;#8226; %1$s : Unknown error&lt;br&gt;</string>
 
     <!-- Displayed to tell the user that caller ID is not provisioned for their SIM. -->
@@ -322,6 +342,10 @@
     <string name="notification_channel_wfc">Wi-Fi calling</string>
     <!-- Telephony notification channel name for a channel containing SIM notifications -->
     <string name="notification_channel_sim">SIM status</string>
+    <!-- Telephony notification channel description for a channel containing SIM notifications -->
+    <string name="notification_channel_sim_desc">This channel is used for SIM status change notifications.</string>
+    <!-- Telephony notification substitute app name for SIM notifications -->
+    <string name="sim_notifications_substitute_app_name">Security &amp; Privacy</string>
     <!-- Telephony notification channel name for a channel containing high priority SIM notifications -->
     <string name="notification_channel_sim_high_prio">High priority SIM status</string>
 
@@ -578,6 +602,8 @@
     <!-- If MMS discovers there isn't much space left on the device, it will show a toast with this message. [CHAR LIMIT=TOAST] -->
     <string name="low_memory" product="tv">Android TV device storage is full. Delete some files to free space.</string>
     <!-- If MMS discovers there isn't much space left on the device, it will show a toast with this message. [CHAR LIMIT=TOAST] -->
+    <string name="low_memory" product="desktop">Device storage is full. Delete some files to free space.</string>
+    <!-- If MMS discovers there isn't much space left on the device, it will show a toast with this message. [CHAR LIMIT=TOAST] -->
     <string name="low_memory" product="default">Phone storage is full. Delete some files to free space.</string>
 
     <!-- SSL CA cert notification --> <skip />
@@ -634,6 +660,11 @@
     <!-- Content text for a notification. Tapping opens device location settings.
          [CHAR LIMIT=NONE] -->
     <string name="location_changed_notification_text">Contact your IT admin to learn more</string>
+
+    <!-- Title for notification when admin changes Wi-Fi tethering security level [CHAR LIMIT=NONE] -->
+    <string name="wifi_tethering_minimum_security_level_changed_title">Wi-Fi hotspot security updated</string>
+    <!-- Text for notification when admin changes Wi-Fi tethering security level [CHAR LIMIT=NONE] -->
+    <string name="wifi_tethering_minimum_security_level_changed_text">Your IT admin updated your Wi-Fi hotspot security requirements.</string>
 
     <!-- Attribution for Geofencing service. [CHAR LIMIT=NONE]-->
     <string name="geofencing_service">Geofencing Service</string>
@@ -747,6 +778,9 @@
     <!-- Shutdown Confirmation Dialog.  When the user chooses to power off the watch, there will
          be a confirmation dialog.  This is the message. -->
     <string name="shutdown_confirm" product="watch">Your watch will shut down.</string>
+    <!-- Shutdown Confirmation Dialog.  When the user chooses to power off the desktop device, there will
+         be a confirmation dialog.  This is the message. -->
+    <string name="shutdown_confirm" product="desktop">Your device will shut down.</string>
     <!-- Shutdown Confirmation Dialog.  When the user chooses to power off the phone, there will
          be a confirmation dialog.  This is the message. -->
     <string name="shutdown_confirm" product="default">Your phone will shut down.</string>
@@ -807,6 +841,9 @@
 
     <!-- label for item that logouts the current user [CHAR LIMIT=24]-->
     <string name="global_action_logout">End session</string>
+
+    <!-- label for item that exits the guest user [CHAR LIMIT=24]-->
+    <string name="global_action_exit_guest">Exit guest</string>
 
     <!-- label for screenshot item in power menu [CHAR LIMIT=24]-->
     <string name="global_action_screenshot">Screenshot</string>
@@ -1157,6 +1194,11 @@
     <string name="dream_accessibility_action_click">dismiss</string>
 
     <!--  Permissions -->
+
+    <!-- Title of an application permission that allows launching activities on Login Screen. -->
+    <string name="permlab_startActivitiesOnLoginScreen">launch activities on the login screen</string>
+    <!-- Description of an application permission that allows launching activities on Login Screen. -->
+    <string name="permdesc_startActivitiesOnLoginScreen">Allows the app to launch activities on the login screen (a neutral space that hosts a dedicated login menu; this is different from the lock screen or user switcher).</string>
 
     <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
     <string name="permlab_statusBar">disable or modify status bar</string>
@@ -1923,6 +1965,16 @@
       registered aids and route destination.</string>
 
     <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permlab_nfcPaymentAidCE">NFC Payment Card Emulation</string>
+    <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permdesc_nfcPaymentAidCE">Allows applications to register Card Emulation services. If any registered AID is a protected payment AID, the entire registration will be rejected unless the application holds this permission.</string>
+
+    <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permlab_nfcPaymentAidReader">NFC Payment Card Reading</string>
+    <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permdesc_nfcPaymentAidReader">Allows applications to read external NFC cards. SELECT commands matching protected payment AIDs will be blocked, throwing a SecurityException.</string>
+
+    <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
     <string name="permlab_nfc">control Near Field Communication</string>
     <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
     <string name="permdesc_nfc">Allows the app to communicate
@@ -1966,6 +2018,12 @@
     <string name="permlab_useBiometric">use biometric hardware</string>
     <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this.[CHAR_LIMIT=NONE] -->
     <string name="permdesc_useBiometric">Allows the app to use biometric hardware for authentication</string>
+
+    <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. [CHAR_LIMIT=NONE] -->
+    <string name="permlab_useNpu">use neural processing unit hardware</string>
+    <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this.[CHAR_LIMIT=NONE] -->
+    <string name="permdesc_useNpu">Allows the app to use neural processing unit hardware</string>
+
 
     <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
     <string name="permlab_manageFingerprint">manage fingerprint hardware</string>
@@ -2039,6 +2097,11 @@
     <string name="permlab_capture_keyboard">capture keys</string>
     <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
     <string name="permdesc_capture_keyboard">Allows the app to capture keys before system can process system shortcuts and actions.</string>
+
+    <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permlab_readHomeTimeZone">read home time zone</string>
+    <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+    <string name="permdesc_readHomeTimeZone">Allows the app to read the home time zone.</string>
 
     <!-- Name for an app setting that lets the user authenticate for that app using biometrics (e.g. fingerprint or face). [CHAR LIMIT=30] -->
     <string name="biometric_app_setting_name">Use biometrics</string>
@@ -2211,11 +2274,11 @@
     <!-- Message shown during face acquisition when the user is too high relatively to sensor [CHAR LIMIT=50] -->
     <string name="face_acquired_too_high" product="default">Move phone higher</string>
     <!-- Message shown during face acquisition when the user is too high relatively to sensor [CHAR LIMIT=50] -->
-    <string name="face_acquired_too_high" product="desktop">Move device higher</string>
+    <string name="face_acquired_too_high" product="desktop">Move face lower</string>
     <!-- Message shown during face acquisition when the user is too low relatively to sensor [CHAR LIMIT=50] -->
     <string name="face_acquired_too_low" product="default">Move phone lower</string>
     <!-- Message shown during face acquisition when the user is too low relatively to sensor [CHAR LIMIT=50] -->
-    <string name="face_acquired_too_low" product="desktop">Move device lower</string>
+    <string name="face_acquired_too_low" product="desktop">Move face higher</string>
     <!-- Message shown during face acquisition when only the right part of the user's face was detected [CHAR LIMIT=50] -->
     <string name="face_acquired_too_right" product="default">Move phone to your left</string>
     <!-- Message shown during face acquisition when only the right part of the user's face was detected [CHAR LIMIT=50] -->
@@ -2229,7 +2292,7 @@
     <!-- Message shown during face acquisition when the user is not detected [CHAR LIMIT=75] -->
     <string name="face_acquired_not_detected" product="default">Can\u2019t see your face. Hold your phone at eye level.</string>
     <!-- Message shown during face acquisition when the user is not detected [CHAR LIMIT=75] -->
-    <string name="face_acquired_not_detected" product="desktop">Can\u2019t see your face. Hold your device at eye level.</string>
+    <string name="face_acquired_not_detected" product="desktop">Face not detected. Check camera privacy switch.</string>
     <!-- Message shown during face acquisition when the device is not steady [CHAR LIMIT=50] -->
     <string name="face_acquired_too_much_motion" product="default">Too much motion. Hold phone steady.</string>
     <!-- Message shown during face acquisition when the device is not steady [CHAR LIMIT=50] -->
@@ -2890,9 +2953,9 @@
     <!-- On the unlock password screen, shown when the user enters the wrong lock password and must try again. -->
     <string name="lockscreen_password_wrong">Try again</string>
 
-    <!-- On the keyguard screen, this string explains that the user can click anywhere to go to the
-         bouncer and, ultimately, unlock the device. [CHAR LIMIT=48] -->
-    <string name="lockscreen_click_to_unlock_hint">Click to unlock</string>
+    <!-- On the keyguard screen, this string explains that the user can click anywhere or swipe to
+         go to the bouncer and, ultimately, unlock the device. [CHAR LIMIT=48] -->
+    <string name="lockscreen_click_to_unlock_hint">Click or swipe to unlock</string>
     <!-- On the keyguard screen, this string explains that the user can press the ENTER key to go to the
          bouncer and, ultimately, unlock the device. [CHAR LIMIT=48] -->
     <string name="lockscreen_enter_to_unlock_hint">Press Enter to unlock</string>
@@ -3531,6 +3594,9 @@
     <!-- Item on EditText context menu. This action is used to request autofill. -->
     <string name="autofill">Autofill</string>
 
+    <!-- Item on EditText context menu. This action is used to look up the selected text. [CHAR LIMIT=20] -->
+    <string name="lookUp">Look up</string>
+
     <!-- Text selection contextual mode title, displayed in the CAB. [CHAR LIMIT=20] -->
     <string name="textSelectionCABTitle">Text selection</string>
 
@@ -3559,14 +3625,11 @@
     <!-- Accessibility text for the long click action on the switch input method button. This will
          be used following "Double-tap and hold to..." [CHAR LIMIT=NONE] -->
     <string name="input_method_ime_switch_long_click_action_desc">Open input method picker</string>
-    <!-- Button to access the language settings of the current input method
-         from the Input Method Switcher menu. [CHAR LIMIT=50]-->
-    <string name="input_method_switcher_settings_button">Settings</string>
 
-    <!-- If the device is getting low on internal storage, a notification is shown to the user.  This is the title of that notification. -->
-    <string name="low_internal_storage_view_title">Storage space running out</string>
-    <!-- If the device is getting low on internal storage, a notification is shown to the user.  This is the message of that notification. -->
-    <string name="low_internal_storage_view_text">Some system functions may not work</string>
+    <!-- If the device is getting low on internal storage, a notification is shown to the user.  This is the title of that notification. [CHAR LIMIT=NOTIF_TITLE] -->
+    <string name="low_internal_storage_view_title">Storage almost full</string>
+    <!-- If the device is getting low on internal storage, a notification is shown to the user.  This is the message of that notification. [CHAR LIMIT=NOTIF_BODY] -->
+    <string name="low_internal_storage_view_text">Tap to manage storage and delete unused apps or files</string>
     <!-- If the device does not have storage for the main system classes, a notification is shown to the user.  This is the message of that notification. -->
     <string name="low_internal_storage_view_text_no_boot">Not enough storage for the system. Make sure you have 250MB of free space and restart.</string>
 
@@ -3698,6 +3761,9 @@
     <string name="use_a_different_app">Use a different app</string>
     <!-- Text displayed when the user selects the check box for setting default application.  See the "Use by default for this action" check box. -->
     <string name="clearDefaultHintMsg">Clear default in System settings &gt; Apps &gt; Downloaded.</string>
+    <!-- Accessibility version of clearDefaultHintMsg.
+         Replaces the visual ">" separator with "then" to make it sound natural when read by screen readers. -->
+    <string name="clearDefaultHintMsg_accessibility">Clear default in System settings, then Apps, then Downloaded.</string>
     <!-- Default title for the activity chooser, when one is not given. Android allows multiple activities to perform an action.  for example, there may be many ringtone pickers installed.  A dialog is shown to the user allowing them to pick which activity should be used.  This is the title. -->
     <string name="chooseActivity">Choose an action</string>
     <!-- title for the USB activity chooser. -->
@@ -4036,6 +4102,14 @@
     <string name="sim_removed_title">SIM removed</string>
     <!-- See SIM_REMOVED_DIALOG.  This is the message of that dialog. -->
     <string name="sim_removed_message">The mobile network will be unavailable until you restart with a valid SIM.</string>
+    <!-- Title for SIM protection notification -->
+    <string name="sim_protection_title"><xliff:g id="carrier" example="Verizon">%1$s</xliff:g> SIM card locked</string>
+    <!-- Title for SIM protection notification without a carrier name -->
+    <string name="sim_protection_title_no_carrier">SIM card locked</string>
+    <!-- Text for SIM protection notification -->
+    <string name="sim_protection_notification_text">Your SIM is locked. You\u2019ll need the SIM PIN to use it on another device.</string>
+    <!-- Action text for SIM protection notification -->
+    <string name="sim_protection_view_pin">View PIN</string>
     <!-- See SIM_REMOVED_DIALOG.  This is the button of that dialog. -->
     <string name="sim_done_button">Done</string>
     <!-- See SIM_ADDED_DIALOG.  This is the title of that dialog. -->
@@ -4061,14 +4135,31 @@
     <string name="time_zone_change_notification_title">Your time zone changed</string>
     <!-- Body for time zone change notifications -->
     <string name="time_zone_change_notification_body">You\'re now in <xliff:g id="time_zone_display_name">%1$s</xliff:g> (<xliff:g id="time_zone_offset">%2$s</xliff:g>)</string>
+    <!-- Body for time zone change notifications with home time zone ahead -->
+    <string name="time_zone_change_notification_body_htz_ahead">You\'re now in <xliff:g id="time_zone_display_name">%1$s</xliff:g> (<xliff:g id="time_zone_offset">%2$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%3$s</xliff:g> ahead of your home time zone.</string>
+    <!-- Body for time zone change notifications with home time zone behind -->
+    <string name="time_zone_change_notification_body_htz_behind">You\'re now in <xliff:g id="time_zone_display_name">%1$s</xliff:g> (<xliff:g id="time_zone_offset">%2$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%3$s</xliff:g> behind your home time zone.</string>
+    <!-- Body for time zone change notifications with home time zone same -->
+    <string name="time_zone_change_notification_body_htz_same">You\'re now in <xliff:g id="time_zone_display_name">%1$s</xliff:g> (<xliff:g id="time_zone_offset">%2$s</xliff:g>), which is the same time as your home time zone.</string>
 
      <!-- Title for the notification shown when the daylight saving time changes. [CHAR LIMIT=50] -->
     <string name="time_zone_offset_change_notification_title">Clock change</string>
     <!-- Body for the notification shown when the daylight saving time changes and clocks move forward. [CHAR LIMIT=100] -->
     <string name="time_zone_offset_change_notification_body_forward">Clocks moved forward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>).</string>
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move forward with home time zone ahead. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead">Clocks moved forward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%4$s</xliff:g> ahead of your home time zone.</string>
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move forward with home time zone behind. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind">Clocks moved forward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%4$s</xliff:g> behind your home time zone.</string>
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move forward with home time zone same. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_forward_htz_same">Clocks moved forward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is the same time as your home time zone.</string>
     <!-- Body for the notification shown when the daylight saving time changes and clocks move backward. [CHAR LIMIT=100] -->
     <string name="time_zone_offset_change_notification_body_backward">Clocks moved backward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>).</string>
-
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move backward with home time zone ahead. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead">Clocks moved backward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%4$s</xliff:g> ahead of your home time zone.</string>
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move backward with home time zone behind. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind">Clocks moved backward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is <xliff:g id="home_time_zone_difference" example="3 hours">%4$s</xliff:g> behind your home time zone.</string>
+    <!-- Body for the notification shown when the daylight saving time changes and clocks move backward with home time zone same. [CHAR LIMIT=100] -->
+    <string name="time_zone_offset_change_notification_body_backward_htz_same">Clocks moved backward <xliff:g id="time_zone_offset_duration" example="1h">%1$s</xliff:g>. You\'re now in <xliff:g id="time_zone_display_name">%2$s</xliff:g> (<xliff:g id="time_zone_offset">%3$s</xliff:g>), which is the same time as your home time zone.</string>
 
     <!-- Date/Time picker dialogs strings -->
 
@@ -4198,12 +4289,6 @@
     <!-- at all and later replace it with a locale string based on the users chosen locale          -->
     <!-- DO NOT TRANSLATE -->
     <string name="locale_replacement">""</string>
-
-    <!-- Title of the pop-up dialog in which the user switches keyboard, also known as input method. -->
-    <string name="select_input_method">Choose input method</string>
-    <!-- Content description of the button to access the language settings of the current input method
-         from the Input Method Switcher menu, for accessibility (not shown on the screen). [CHAR LIMIT=NONE]-->
-    <string name="input_method_language_settings">Language Settings</string>
 
     <!-- Title of the notification to prompt the user to configure physical keyboard settings. [CHAR LIMIT=NOTIF_TITLE] -->
     <string name="select_keyboard_layout_notification_title">Configure <xliff:g id="device_name" example="Foobar USB Keyboard">%s</xliff:g></string>
@@ -4868,6 +4953,9 @@
     <!-- Placeholder text to show when no devices have been found. [CHAR LIMIT=50] -->
     <string name="media_route_chooser_searching">Searching for devices\u2026</string>
 
+    <!-- Text outlining what will happen when the user selects a device to cast their screen to. [CHAR LIMIT=200] -->
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring">While casting, your screen and device audio will be shared, except for sensitive notifications. Be mindful of displaying personal info.</string>
+
     <!-- Button to access extended settings.  [CHAR LIMIT=30] -->
     <string name="media_route_chooser_extended_settings">Settings</string>
 
@@ -4905,6 +4993,9 @@
 
     <!-- Title text to append when the display is secure.  [CHAR LIMIT=30] -->
     <string name="display_manager_overlay_display_secure_suffix">, secure</string>
+
+    <!-- Message shown when secure content cannot be displayed on the current screen [CHAR LIMIT=100] -->
+    <string name="secure_content_cannot_be_displayed">Some secure content cannot be shown on your display</string>
 
     <!-- Keyguard strings -->
     <!-- Message shown in pattern unlock after some number of unsuccessful attempts -->
@@ -5132,7 +5223,7 @@
         request so your response cannot be verified.</string>
 
     <!-- Title for accessibility select shortcut menu dialog. [CHAR LIMIT=100] -->
-    <string name="accessibility_select_shortcut_menu_title">Tap a feature to start using it:</string>
+    <string name="accessibility_select_shortcut_menu_title">Choose a feature to start using it:</string>
 
     <!-- Title for accessibility edit shortcut selection menu dialog, and dialog is triggered
     from accessibility button. [CHAR LIMIT=100] -->
@@ -5191,6 +5282,10 @@
      shown in the warning dialog about the accessibility shortcut. -->
     <string name="color_correction_feature_name">Color correction</string>
 
+    <!-- TODO(b/535741984): finalize below strings and mark as translatable. -->
+    <!-- Title of Color Filter feature, shown in the warning dialog about the accessibility shortcut. [CHAR LIMIT=none] -->
+    <string name="color_filter_feature_name" translatable="false">Color filter</string>
+
     <!-- Title of One Handed Mode feature, shown in the system gestures of the accessibility shortcut. [CHAR LIMIT=none] -->
     <string name="one_handed_mode_feature_name">One-Handed mode</string>
 
@@ -5203,8 +5298,17 @@
     <!-- Title of autoclick feature, shown in the warning dialog about the accessibility shortcut. [CHAR LIMIT=none] -->
     <string name="autoclick_feature_name">Autoclick (dwell timing)</string>
 
+    <!-- Title of bounce keys feature, shown in the warning dialog about the bounce keys shortcut. [CHAR LIMIT=none] -->
+    <string name="bounce_keys_feature_name">Bounce keys</string>
+
     <!-- Title of mouse keys feature, shown in the warning dialog about the mouse keys shortcut. [CHAR LIMIT=none] -->
     <string name="mouse_keys_feature_name">Mouse keys</string>
+
+    <!-- Title of sticky keys feature, shown in the warning dialog about the sticky keys shortcut. [CHAR LIMIT=none] -->
+    <string name="sticky_keys_feature_name">Sticky keys</string>
+
+    <!-- Title of slow keys feature, shown in the warning dialog about the slow keys shortcut. [CHAR LIMIT=none] -->
+    <string name="slow_keys_feature_name">Slow keys</string>
 
     <!-- Text of hearing device disconnected state. [CHAR LIMIT=20] -->
     <string name="hearing_device_status_disconnected">Disconnected</string>
@@ -5259,6 +5363,10 @@
 
     <!-- Message shown when switching to a user [CHAR LIMIT=none] -->
     <string name="user_switching_message">Switching to <xliff:g id="name" example="Bob">%1$s</xliff:g>\u2026</string>
+    <!-- Message shown when switching to a brand new user [CHAR LIMIT=none] -->
+    <string name="user_switching_message_new_user">Switching to new user\u2026</string>
+    <!-- Message shown when switching to a guest user [CHAR LIMIT=none] -->
+    <string name="user_switching_message_guest_user">Switching to guest session\u2026</string>
     <!-- Message when logging out a user on a headless system user device [CHAR LIMIT=none] -->
     <string name="user_logging_out_message">Signing out\u2026</string>
     <!-- Default name of the owner user [CHAR LIMIT=20] -->
@@ -5907,6 +6015,8 @@
     <!-- Title of the button to unsuspend a suspended app immediately [CHAR LIMIT=50]-->
     <string name="app_suspended_unsuspend_message">Unpause app</string>
 
+    <!-- General label for the App Lock feature. [CHAR LIMIT=30] -->
+    <string name="app_lock_feature_label">App lock</string>
     <!-- Text of the button to navigate to screen lock settings. [CHAR LIMIT=50] -->
     <string name="app_lock_add_screen_lock_button_text">
         Add screen lock
@@ -5925,11 +6035,11 @@
     </string>
     <!-- Message shown in a toast notifying the user about the unsuccessful enablement of App Lock on the provided application [CHAR LIMIT=NONE] -->
     <string name="enable_app_lock_failure_toast_message">
-        Can\'t lock <xliff:g id="app_name" example="Gmail">%1$s</xliff:g>
+        Can’t lock <xliff:g id="app_name" example="Gmail">%1$s</xliff:g>
     </string>
     <!-- Message shown in a toast notifying the user about the successful disablement of App Lock on the provided application [CHAR LIMIT=NONE] -->
     <string name="disable_app_lock_success_toast_message">
-        App Lock removed
+        App lock removed
     </string>
     <!-- Message shown on the system-provided BiometricPrompt, informing the user that App Lock is being enabled for the app [CHAR LIMIT=NONE] -->
     <string name="enable_app_lock_biometric_prompt_subtitle">
@@ -5940,9 +6050,22 @@
         App lock will be removed from <xliff:g id="app_name" example="Gmail">%1$s</xliff:g>
     </string>
     <!-- Message shown on the system-provided BiometricPrompt, informing the user the app they're trying to open is locked by App Lock. [CHAR LIMIT=NONE] -->
-    <string name="locked_app_biometric_prompt_description">
+    <string name="locked_app_biometric_prompt_desc_one_app">
         This app is protected with app lock
     </string>
+    <!-- Message shown on the system-provided BiometricPrompt when authenticating two apps which are protected by App Lock. [CHAR LIMIT=NONE] -->
+    <string name="locked_app_biometric_prompt_desc_two_apps">
+        <xliff:g id="app1" example="Gmail">%1$s</xliff:g> and <xliff:g id="app2" example="Messages">%2$s</xliff:g> are protected with app lock
+    </string>
+    <!-- Message shown on the system-provided BiometricPrompt when authenticating three apps which are protected by App Lock. [CHAR LIMIT=NONE] -->
+    <string name="locked_app_biometric_prompt_desc_three_apps">
+        <xliff:g id="app1" example="Gmail">%1$s</xliff:g>, <xliff:g id="app2" example="Messages">%2$s</xliff:g>, and <xliff:g id="app3" example="Photos">%3$s</xliff:g> are protected with app lock
+    </string>
+    <!-- Message shown on the system-provided BiometricPrompt when authenticating more than three apps which are protected by App Lock. [CHAR LIMIT=NONE] -->
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps">{count, plural,
+        =1    {{app1}, {app2}, {app3}, and # other app are protected with app lock}
+        other {{app1}, {app2}, {app3}, and # other apps are protected with app lock}
+    }</string>
     <!-- Message shown on the system-provided activity, informing the user who is using an external display that the app they're trying to open needs to be unlocked on their other device. [CHAR LIMIT=NONE] -->
     <string name="locked_app_external_display_message">
         To access the app on this display, first verify it’s you on your other device
@@ -5951,15 +6074,53 @@
     <string name="app_lock_edu_dialog_enable_app_lock_title">
         Add app lock to <xliff:g id="app_name" example="Gmail">%1$s</xliff:g>?
     </string>
-    <!-- Description for the App Lock user education dialog, with placeholders for biometric and credential types. [CHAR LIMIT=NONE] -->
-    <string name="app_lock_edu_dialog_description_template">
-        For your security, only you can access this app with %1$s or your %2$s
+    <!-- Description for the App Lock user education dialog when only PIN is available. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_pin">
+        For your security, only you can access this app with your PIN
     </string>
-    <!-- Description for the App Lock user education dialog, shown when the user has a screen lock
-         (e.g., PIN, pattern) but no biometrics enrolled. The %1$s placeholder will be replaced with
-         the type of screen lock (e.g., "PIN"). [CHAR LIMIT=NONE] -->
-    <string name="app_lock_edu_dialog_description_template_no_biometrics">
-        For your security, only you can access this app with your %1$s
+    <!-- Description for the App Lock user education dialog when only Pattern is available. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_pattern">
+        For your security, only you can access this app with your pattern
+    </string>
+    <!-- Description for the App Lock user education dialog when only Password is available. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_password">
+        For your security, only you can access this app with your password
+    </string>
+    <!-- Description for the App Lock user education dialog when only Fingerprint Unlock is enrolled with PIN. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_pin">
+        For your security, only you can access this app with Fingerprint Unlock or your PIN
+    </string>
+    <!-- Description for the App Lock user education dialog when only Fingerprint Unlock is enrolled with Pattern. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_pattern">
+        For your security, only you can access this app with Fingerprint Unlock or your pattern
+    </string>
+    <!-- Description for the App Lock user education dialog when only Fingerprint Unlock is enrolled with Password. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_password">
+        For your security, only you can access this app with Fingerprint Unlock or your password
+    </string>
+    <!-- Description for the App Lock user education dialog when only Face Unlock is enrolled with PIN. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_face_pin">
+        For your security, only you can access this app with Face Unlock or your PIN
+    </string>
+    <!-- Description for the App Lock user education dialog when only Face Unlock is enrolled with Pattern. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_face_pattern">
+        For your security, only you can access this app with Face Unlock or your pattern
+    </string>
+    <!-- Description for the App Lock user education dialog when only Face Unlock is enrolled with Password. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_face_password">
+        For your security, only you can access this app with Face Unlock or your password
+    </string>
+    <!-- Description for the App Lock user education dialog when both Fingerprint and Face Unlock are enrolled with PIN. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_face_pin">
+        For your security, only you can access this app with Fingerprint Unlock, Face Unlock, or your PIN
+    </string>
+    <!-- Description for the App Lock user education dialog when both Fingerprint and Face Unlock are enrolled with Pattern. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_face_pattern">
+        For your security, only you can access this app with Fingerprint Unlock, Face Unlock, or your pattern
+    </string>
+    <!-- Description for the App Lock user education dialog when both Fingerprint and Face Unlock are enrolled with Password. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_edu_dialog_description_fp_face_password">
+        For your security, only you can access this app with Fingerprint Unlock, Face Unlock, or your password
     </string>
     <!-- Header for the section in the main App Lock user education dialog that explains the consequences of locking an app. [CHAR LIMIT=40] -->
     <string name="app_lock_edu_dialog_info_header">
@@ -5981,38 +6142,6 @@
     <string name="app_lock_edu_dialog_button_lock">
         Add app lock
     </string>
-    <!-- The name for the Face Unlock feature. Used when only face is available. [CHAR LIMIT=20] -->
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default">
-        Face Unlock
-    </string>
-    <!-- The name for the Face Unlock feature. Used when only face is available. [CHAR LIMIT=20] -->
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop">
-        Unlock with face
-    </string>
-    <!-- The name for the Fingerprint Unlock feature. Used when only fingerprint is available. [CHAR LIMIT=40] -->
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint">
-        Fingerprint Unlock
-    </string>
-    <!-- A string that combines the names for both Fingerprint and Face Unlock. Used when both are available. [CHAR LIMIT=40] -->
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default">
-        Fingerprint Unlock, Face Unlock
-    </string>
-    <!-- A string that combines the names for both Fingerprint and Face Unlock. Used when both are available. [CHAR LIMIT=40] -->
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop">
-        Fingerprint Unlock, Unlock with face
-    </string>
-    <!-- Credential type name for a password-based screen lock, shown in the App Lock education dialog. [CHAR LIMIT=20] -->
-    <string name="app_lock_edu_dialog_lockscreen_password_name">
-        password
-    </string>
-    <!-- Credential type name for a pattern-based screen lock, shown in the App Lock education dialog. [CHAR LIMIT=20] -->
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name">
-        pattern
-    </string>
-    <!-- Credential type name for a PIN-based screen lock, shown in the App Lock education dialog. [CHAR LIMIT=20] -->
-    <string name="app_lock_edu_dialog_lockscreen_pin_name">
-        PIN
-    </string>
     <!-- Title of the dialog warning the user that locking the current app doesn't prevent other apps from seeing their photos. [CHAR LIMIT=60] -->
     <string name="app_lock_permission_review_dialog_title_photos">
         Your photos may still show in other apps
@@ -6029,6 +6158,14 @@
     <string name="app_lock_permission_review_dialog_subtitle_files">
         Apps with access to your files
     </string>
+    <!-- Title of the dialog warning the user that locking the current app doesn't prevent other apps from seeing their messages. [CHAR LIMIT=60] -->
+    <string name="app_lock_permission_review_dialog_title_messages">
+        Your messages may still show in other apps
+    </string>
+    <!-- Subtitle introducing the list of other applications that have permission to access the user's messages. [CHAR LIMIT=40] -->
+    <string name="app_lock_permission_review_dialog_subtitle_messages">
+        Apps with access to your messages
+    </string>
     <!-- Label for the button that expands the collapsed list of apps to show all of them. [CHAR LIMIT=20] -->
     <string name="app_lock_permission_review_expand_app_list_button">
         View all
@@ -6036,6 +6173,14 @@
     <!-- Label for the button to acknowledge the warning and proceed with the app lock action. [CHAR LIMIT=20] -->
     <string name="app_lock_permission_review_continue_button">
         Continue
+    </string>
+    <!-- Title for the App Lock settings promotion dialog [CHAR LIMIT=80] -->
+    <string name="app_lock_settings_promo_dialog_title">
+        You can now add app lock to multiple apps at one time
+    </string>
+    <!-- Description for the App Lock settings promotion dialog. This informs the user that the provided application has App Lock enabled, and promotes the Settings page for App Lock where they can configure the feature. [CHAR LIMIT=NONE] -->
+    <string name="app_lock_settings_promo_dialog_description">
+        <xliff:g id="app_name" example="Gmail">%1$s</xliff:g> is locked. Quickly manage app lock anytime in Settings. For extra security, you can also limit access to your apps by requiring only your biometrics.
     </string>
 
     <!-- Title of a dialog. This text is confirming that the user wants to turn on access to their work apps, which the user had previously paused. "Work" is an adjective. [CHAR LIMIT=30] -->
@@ -6061,6 +6206,10 @@
     <string name="app_blocked_message">
         <xliff:g id="app_name" example="Gmail">%1$s</xliff:g> is not available right now.
     </string>
+
+    <!-- Message shown in the dialog content when a content safety app blocks access [CHAR LIMIT=NONE] -->
+    <string name="content_safety_dialog_message"><xliff:g id="app_name" example="SafetyApp">%1$s</xliff:g> blocked this content based on policy</string>
+    <string name="content_safety_dialog_message_generic">This content is blocked based on policy</string>
 
     <!-- Title of the dialog shown when an app is blocked from being streamed to a remote device. [CHAR LIMIT=NONE] -->
     <string name="app_streaming_blocked_title"><xliff:g id="activity" example="Permission dialog">%1$s</xliff:g> unavailable</string>
@@ -6210,6 +6359,9 @@
 
     <!-- Accessibility title for the autofill dialog used to select a list of options to autofill an activity. [CHAR LIMIT=NONE] -->
     <string name="autofill_picker_accessibility_title">Autofill options</string>
+
+    <!-- Accessibility title for the inline autofill suggestion view. [CHAR LIMIT=NONE] -->
+    <string name="autofill_inline_suggestion_accessibility_title">Autofill suggestion</string>
 
     <!-- Accessibility title for the autofill dialog used to ask user to save the information on the screen by sending it to an Autofill Service. [CHAR LIMIT=NONE] -->
     <string name="autofill_save_accessibility_title">Save for Autofill</string>
@@ -7225,6 +7377,8 @@
     <string name="bg_user_sound_notification_button_mute">Mute</string>
     <!-- Notification text to mute the sound from the background user [CHAR LIMIT=NOTIF_BODY]-->
     <string name="bg_user_sound_notification_message">Tap to mute sound</string>
+    <!-- Notification channel name for notifications about sounds from background users [CHAR LIMIT=40]-->
+    <string name="notification_channel_background_user_sound">Sounds from other users</string>
 
     <!-- User visible title for the keyboard shortcut that takes the user to the browser app. [CHAR LIMIT=70] -->
     <string name="keyboard_shortcut_group_applications_browser">Browser</string>
@@ -7292,18 +7446,40 @@
     <string name="long_press_power_to_turn_off_tv_toast">Long press Power button to turn off TV</string>
 
     <!-- Supervision strings -->
-    <string name="supervision_blocked_app_title">Update from your parent</string>
-    <string name="supervision_blocked_app_content"><xliff:g id="app_name" example="YouTube">%1$s</xliff:g> was removed for now</string>
-    <string name="supervision_unblocked_app_content"><xliff:g id="app_name" example="YouTube">%1$s</xliff:g> is now available</string>
+    <!-- Title of the notification displayed when a parent updates a supervision policy, such as blocking an app or setting up app time limits [CHAR LIMIT=50 BACKUP_MESSAGE_ID=5546803865875383588] -->
+    <string name="supervision_policy_update_title">Update from your parent</string>
+    <string name="supervision_blocked_app_content"><xliff:g id="app_name" example="Example App">%1$s</xliff:g> was removed for now</string>
+    <string name="supervision_unblocked_app_content"><xliff:g id="app_name" example="Example App">%1$s</xliff:g> is now available</string>
+    <!-- Title of the app suspension dialog displayed when an app is suspended due to supervision [CHAR LIMIT=50] -->
+    <string name="supervision_suspended_app_dialog_title">App Paused</string>
+    <!-- Message of the app suspension dialog displayed when an app reaches screen time limits [CHAR LIMIT=NONE] -->
+    <string name="supervision_suspended_app_time_limits_dialog_message">You reached the time limit for <xliff:g id="app_name" example="Example App">%1$s</xliff:g> today on this device. This limit was set by your parent and will start again tomorrow.</string>
+    <!-- Button text of the app suspension dialog displayed when an app reaches screen time limits [CHAR LIMIT=50] -->
+    <string name="supervision_suspended_app_time_limits_dialog_button">View app limits</string>
+    <!-- Text of the notification displayed when a new supervision time limit is set for an app [CHAR LIMIT=NONE] -->
+    <string name="supervision_app_time_limit_set_content_v2"><xliff:g id="time_limit" example="2 hr, 15 min">%1$s</xliff:g> limit set for <xliff:g id="app_name" example="Example App">%2$s</xliff:g></string>
+    <!-- Title of the notification displayed when an app is approaching its supervision time limit [CHAR LIMIT=50] -->
+    <string name="supervision_app_time_limit_warning_title"><xliff:g id="app_name" example="Example App">%1$s</xliff:g> will pause soon</string>
+    <!-- Text of the notification displayed when an app is approaching its supervision time limit [CHAR LIMIT=NONE] -->
+    <string name="supervision_app_time_limit_warning_content"><xliff:g id="time_left" example="5">%1$d</xliff:g> min left</string>
 
     <!-- The label of cast to others button for Share Cast feature.  [CHAR LIMIT=30] -->
-    <string name="media_route_chooser_share_cast_others">Cast to others</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog">Cast to others</string>
+
+    <!-- Title of notification when an unsupported RNDIS device is connected. [CHAR LIMIT=50] -->
+    <string name="usb_rndis_unsupported_title">USB tethering device will not work</string>
+    <!-- Message of notification when an unsupported RNDIS device is connected. [CHAR LIMIT=NONE] -->
+    <string name="usb_rndis_unsupported_message">The connected device uses an unsupported USB tethering standard. Consider using Wi-Fi instead.</string>
+
 
     <!-- [CHAR LIMIT=NONE] Accessibility description for the draggable divider in activity embedding. -->
     <string name="activity_embedding_divider_drag_handle_description">draggable divider</string>
 
     <!-- Toast message shown when brightness is overridden by the top app and user tries to adjust it. [CHAR LIMIT=NONE] -->
     <string name="brightness_unable_adjust_msg">Can\'t adjust brightness because it\'s being controlled by the top app</string>
+
+    <!-- Toast message shown when external display is connected and built-in screen is closed (lid closed) and user tries to adjust brightness. [CHAR LIMIT=NONE] -->
+    <string name="brightness_unsupported_for_connected_display">Can\'t adjust brightness on this display</string>
 
     <!-- CrossDeviceSync strings -->
     <!-- Notification channel name for Airplane mode sync [CHAR LIMIT=NONE] -->
@@ -7320,4 +7496,64 @@
     <string name="do_not_disturb_sync_notification_title">Do not disturb</string>
     <!-- Notification content for Do not disturb sync [CHAR LIMIT=NONE] -->
     <string name="do_not_disturb_sync_notification_content">Synced from your nearby device</string>
+
+    <!-- Computer Control Cross-device strings -->
+    <!-- Text on the toast shown on the peripheral when disconnected from the hub device [CHAR LIMIT=NONE] -->
+    <string name="computer_control_text_disconnected">Lost connection to <xliff:g id="device_name" example="Phone">%1$s</xliff:g>. Your task is still in progress.</string>
+
+    <!-- Universal Clipboard strings -->
+    <!-- Toast message shown when a clip is transferred to nearby devices [CHAR LIMIT=NONE] -->
+    <string name="universal_clipboard_transferred_to_nearby_devices">Copied to your synced devices</string>
+    <!-- Toast message shown when synced clip is accessed by a user on a remote device [CHAR LIMIT=NONE] -->
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices">Pasted from your clipboard on <xliff:g id="device_name" example="Pixel tablet">%1$s</xliff:g></string>
+    <!-- Toast message shown when synced clip is accessed by an app on a remote device [CHAR LIMIT=NONE] -->
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices"><xliff:g id="app_name" example="Chrome">%1$s</xliff:g> pasted from your clipboard on <xliff:g id="device_name" example="Pixel tablet">%2$s</xliff:g></string>
+
+    <!-- Registered App Store (RAS) transition dialog strings -->
+    <!-- Title of the dialog shown when an app store loses its registered status [CHAR LIMIT=40] -->
+    <string name="ras_lost_dialog_title">Store status changed</string>
+    <!-- Message of the dialog shown when an app store loses its registered status [CHAR LIMIT=NONE] -->
+    <string name="ras_lost_dialog_message">This app store is no longer registered with Android. &lt;a href="%1$s"&gt;Learn more&lt;/a&gt;</string>
+    <!-- Message of the dialog shown when an app store loses its registered status when no help URL is configured [CHAR LIMIT=NONE] -->
+    <string name="ras_lost_dialog_message_generic">This app store is no longer registered with Android.</string>
+    <!-- Header text for the list of warnings/permissions in the RAS dialog [CHAR LIMIT=30] -->
+    <string name="ras_dialog_keep_in_mind_header">Keep in mind</string>
+    <!-- Description item indicating the app has permissions to manage apps [CHAR LIMIT=NONE] -->
+    <string name="ras_lost_detail_permission">This app has permission to install and manage apps on your device. You can update your preference in <annotation id="settings_link">settings</annotation></string>
+    <!-- Button text to close the RAS transition dialog [CHAR LIMIT=15] -->
+    <string name="ras_dialog_button_close">Close</string>
+
+    <!-- Title of the dialog shown when an app store gains registered status [CHAR LIMIT=50] -->
+    <string name="ras_gained_dialog_title">This app is now a registered app store</string>
+    <!-- Description item indicating the app is registered and can install apps [CHAR LIMIT=NONE] -->
+    <string name="ras_gained_detail_registered">This app store is registered with Android and can install and manage apps on your device</string>
+    <!-- Description item explaining that developer manages reviews/downloads/updates [CHAR LIMIT=NONE] -->
+    <string name="ras_gained_detail_developer">Any app reviews, downloads and updates are managed by the developer, %1$s.</string>
+    <!-- Description item explaining that developer manages reviews/downloads/updates when developer name is unknown [CHAR LIMIT=NONE] -->
+    <string name="ras_gained_detail_developer_generic">Any app reviews, downloads and updates are managed by the developer.</string>
+    <!-- Description item with learn more link about registered app stores [CHAR LIMIT=NONE] -->
+    <string name="ras_gained_detail_learn_more">&lt;a href="%1$s"&gt;Learn more&lt;/a&gt; about registered app stores</string>
+    <!-- Description item linking to store terms, policies & support [CHAR LIMIT=NONE] -->
+    <string name="ras_gained_detail_terms">See store terms, policies &amp; support</string>
+    <!-- Button text to close the RAS gained dialog [CHAR LIMIT=15] -->
+    <string name="ras_dialog_button_got_it">Got it</string>
+
+    <!-- PCC Egress Reminder Notification Strings -->
+    <!-- App name substitute for the privacy reminder notification, appearing in the notification header [CHAR LIMIT=30] -->
+    <string name="pcc_egress_reminder_substitute_app_name">Security &amp; privacy</string>
+
+    <!-- Title for the notification reminding the user about data egress via Proactive Assistance [CHAR LIMIT=50] -->
+    <string name="pcc_egress_reminder_title">Proactive Assistance is on</string>
+
+    <!-- Content text for the notification. [CHAR LIMIT=150] -->
+    <string name="pcc_egress_reminder_text">You\'re getting personalized suggestions based on info Proactive Assistance can use, like what\'s on your screen, notifications, and location</string>
+
+    <!-- Action button label to permanently disable future privacy reminders [CHAR LIMIT=30] -->
+    <string name="pcc_egress_reminder_action_do_not_show_again">Don\'t show again</string>
+
+    <!-- Strings for CrossDeviceTrust manager and service. -->
+    <!-- Title of CrossDeviceTrustAgentService. [CHAR LIMIT=NONE] -->
+    <string name="cross_device_trust_title">Cross-Device Trust</string>
+    <!-- Summary of CrossDeviceTrustAgentService. [CHAR LIMIT=NONE] -->
+    <string name="cross_device_trust_summary">Cross-device trust agent</string>
 </resources>

@@ -16,13 +16,17 @@
 
 package com.android.systemui.volume.dialog.ui.viewmodel
 
+import android.content.Context
 import android.content.IntentFilter
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.broadcast.BroadcastDispatcher
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.res.R
 import com.android.systemui.settings.brightness.BrightnessDialog.ACTION_BRIGHTNESS_DIALOG_SHOWING
 import com.android.systemui.settings.brightness.BrightnessDialog.PERMISSION_SELF
 import com.android.systemui.volume.Events
 import com.android.systemui.volume.dialog.VolumeDialog
+import com.android.systemui.volume.dialog.VolumeDialogAnimation
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogPlugin
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogPluginScope
 import com.android.systemui.volume.dialog.domain.interactor.ExpandedAudioTileDetailsFeatureInteractor
@@ -46,6 +50,7 @@ import kotlinx.coroutines.flow.onEach
 class VolumeDialogPluginViewModel
 @Inject
 constructor(
+    @Application private val context: Context,
     @VolumeDialogPlugin private val coroutineScope: CoroutineScope,
     private val dialogVisibilityInteractor: VolumeDialogVisibilityInteractor,
     private val dialogSafetyWarningInteractor: VolumeDialogSafetyWarningInteractor,
@@ -60,6 +65,12 @@ constructor(
 
     // Use horizontal volume dialog if the audio tile details view is enabled
     private val isVolumeDialogVertical = !expandedAudioTileDetailsFeatureInteractor.isEnabled()
+    private val volumeDialogAnimation =
+        if (context.resources.getBoolean(R.bool.config_dialogFadeAnimation)) {
+            VolumeDialogAnimation.Window(R.style.Animation_SystemUiDialogFade)
+        } else {
+            VolumeDialogAnimation.Spring
+        }
     private var dismissJob: Job? = null
 
     fun launchVolumeDialog() {
@@ -103,7 +114,7 @@ constructor(
 
     private suspend fun showDialog(): Unit = suspendCoroutine { continuation ->
         volumeDialogFactory
-            .create(isVolumeDialogVertical)
+            .create(isVolumeDialogVertical, volumeDialogAnimation)
             .apply {
                 setOnDismissListener {
                     dialogVisibilityInteractor.dismissDialog(Events.DISMISS_REASON_UNKNOWN)

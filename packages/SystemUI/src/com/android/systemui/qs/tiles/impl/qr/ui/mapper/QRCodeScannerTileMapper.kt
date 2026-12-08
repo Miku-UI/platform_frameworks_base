@@ -17,7 +17,10 @@
 package com.android.systemui.qs.tiles.impl.qr.ui.mapper
 
 import android.content.res.Resources
+import android.text.TextUtils
+import android.widget.Button
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -38,8 +41,10 @@ constructor(
         QSTileState.build(resources, theme, config.uiConfig) {
             label = resources.getString(R.string.qr_code_scanner_title)
             contentDescription = label
-            val iconRes = R.drawable.ic_qr_code_scanner
-            icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
+            val iconResId = R.drawable.ic_qr_code_scanner
+            if (iconResId != config.uiConfig.iconRes) {
+                icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+            }
             sideViewIcon = QSTileState.SideViewIcon.Chevron
             supportedActions = setOf(QSTileState.UserAction.CLICK)
 
@@ -52,6 +57,12 @@ constructor(
                     activationState = QSTileState.ActivationState.UNAVAILABLE
                     secondaryLabel =
                         resources.getString(R.string.qr_code_scanner_updating_secondary_label)
+                }
+            }
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                expandedAccessibilityClass = Button::class
+                if (!TextUtils.isEmpty(secondaryLabel)) {
+                    contentDescription = "$label, $secondaryLabel"
                 }
             }
         }

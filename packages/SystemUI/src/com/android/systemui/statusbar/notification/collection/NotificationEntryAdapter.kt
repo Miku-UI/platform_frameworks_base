@@ -21,6 +21,8 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModels
+import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
 import com.android.systemui.statusbar.notification.NotificationActivityStarter
 import com.android.systemui.statusbar.notification.collection.coordinator.BundleCoordinator.Companion.debugBundleAppName
 import com.android.systemui.statusbar.notification.collection.coordinator.VisualStabilityCoordinator
@@ -29,7 +31,6 @@ import com.android.systemui.statusbar.notification.collection.provider.HighPrior
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
 import com.android.systemui.statusbar.notification.icon.IconPack
 import com.android.systemui.statusbar.notification.people.PeopleNotificationIdentifier
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModels
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.NotifBindPipeline
 import com.android.systemui.statusbar.notification.row.NotificationActionClickManager
@@ -137,7 +138,7 @@ class NotificationEntryAdapter(
     }
 
     override fun onImportanceChanged() {
-        visualStabilityCoordinator.temporarilyAllowSectionChanges(entry, SystemClock.uptimeMillis())
+        visualStabilityCoordinator.temporarilyAllowFreeMovement(entry, SystemClock.uptimeMillis())
     }
 
     override fun markForUserTriggeredMovement(marked: Boolean) {
@@ -153,11 +154,15 @@ class NotificationEntryAdapter(
     }
 
     override fun setInlineControlsShown(currentlyVisible: Boolean) {
-        headsUpManager.setGutsShown(entry, currentlyVisible)
+        headsUpManager.setGutsShown(entry.key, currentlyVisible)
     }
 
     override fun isBlockable(): Boolean {
         return entry.isBlockable
+    }
+
+    override fun isEligibleForAnimatedBackground(): Boolean {
+        return entry.isEligibleForAnimatedBackground
     }
 
     override fun canDragAndDrop(): Boolean {
@@ -252,7 +257,7 @@ class NotificationEntryAdapter(
     }
 
     override fun onEntryAnimatingAwayEnded() {
-        headsUpManager.onEntryAnimatingAwayEnded(entry)
+        headsUpManager.onAlertAnimatingAwayEnded(entry)
     }
 
     override fun registerFutureDismissal(): Runnable {
@@ -309,6 +314,14 @@ class NotificationEntryAdapter(
     override fun getBundleType(): Int {
         Log.wtf(TAG, "getBundleType() called on non-bundle entry")
         return -1
+    }
+
+    override fun hasMatchingRule(): Boolean {
+        // TODO(b/491797576): update to HighlightsSectionUi when functionality is migrated
+        if (!NmContextualDisplayLaunch.isEnabled) {
+            return false
+        }
+        return entry.ranking.highestPriorityMatchingRule > 0
     }
 }
 

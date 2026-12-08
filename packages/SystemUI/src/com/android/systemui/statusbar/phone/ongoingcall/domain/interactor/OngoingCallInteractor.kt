@@ -21,8 +21,8 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.Logger
+import com.android.systemui.notifications.data.model.ActiveNotificationModel
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
 import com.android.systemui.statusbar.phone.ongoingcall.OngoingCallLog
 import com.android.systemui.statusbar.phone.ongoingcall.shared.model.OngoingCallModel
 import javax.inject.Inject
@@ -109,12 +109,11 @@ constructor(
         }) {
             int1 = model.uid
             long1 = model.whenTime
-            bool1 = model.statusBarChipIconView != null
+            bool1 = model.statusBarChipIconViewProxy != null
             bool2 = isVisible
         }
         return OngoingCallModel.InCall(
             startTimeMs = model.whenTime,
-            notificationIconView = model.statusBarChipIconView,
             intent = model.contentIntent,
             notificationKey = model.key,
             appName = model.appName,

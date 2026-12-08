@@ -32,7 +32,6 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -40,6 +39,8 @@ import android.graphics.drawable.RippleDrawable
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withClip
+import com.android.systemui.blur.RenderEffect
+import com.android.systemui.button.AnimatableActionBackground
 import com.android.systemui.res.R
 import com.android.wm.shell.shared.animation.Interpolators
 
@@ -62,6 +63,10 @@ class AnimatedActionBackgroundDrawable(context: Context) :
             onAnimationEnded,
             onAnimationCancelled,
         )
+    }
+
+    override fun stop() {
+        (getDrawable(0) as? AnimatableActionBackground)?.stop()
     }
 }
 
@@ -104,7 +109,12 @@ class BaseBackgroundDrawable(private val context: Context) :
                 }
             val blurRadius = context.resources.getDimensionPixelSize(radiusResource).toFloat()
             val blurEffect =
-                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.MIRROR)
+                RenderEffect.createBlurEffect(
+                    "AnimatedActionBackground",
+                    blurRadius,
+                    blurRadius,
+                    Shader.TileMode.MIRROR,
+                )
             setRenderEffect(blurEffect)
         }
 
@@ -150,6 +160,10 @@ class BaseBackgroundDrawable(private val context: Context) :
                             onAnimationCancelled?.invoke()
                             clearCallbacks()
                         }
+
+                        override fun onAnimationStart(animation: Animator) {
+                            onAnimationStarted?.invoke()
+                        }
                     }
                 )
                 addUpdateListener { animator ->
@@ -167,13 +181,6 @@ class BaseBackgroundDrawable(private val context: Context) :
                     innerGlowAlpha = ((1 - progress) * 255).toInt() // Fade out inner glow
                     invalidateSelf()
                 }
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationStart(animation: Animator) {
-                            onAnimationStarted?.invoke()
-                        }
-                    }
-                )
             }
     }
 
@@ -187,6 +194,11 @@ class BaseBackgroundDrawable(private val context: Context) :
         this.onAnimationCancelled = onAnimationCancelled
         gradientAnimator.start()
         fadeAnimator?.start()
+    }
+
+    override fun stop() {
+        gradientAnimator.cancel()
+        fadeAnimator?.cancel()
     }
 
     private fun clearCallbacks() {

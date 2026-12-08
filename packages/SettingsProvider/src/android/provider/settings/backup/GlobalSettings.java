@@ -69,6 +69,7 @@ public class GlobalSettings {
         Settings.Global.LOW_POWER_MODE_TRIGGER_LEVEL,
         Settings.Global.LOW_POWER_MODE_STICKY_AUTO_DISABLE_ENABLED,
         Settings.Global.LOW_POWER_MODE_STICKY_AUTO_DISABLE_LEVEL,
+        Settings.Global.BATTERY_ADVANCE_INFO_SETTINGS_ENABLED,
         Settings.Global.BLUETOOTH_ON,
         Settings.Global.PRIVATE_DNS_MODE,
         Settings.Global.PRIVATE_DNS_SPECIFIER,
@@ -130,6 +131,7 @@ public class GlobalSettings {
         Settings.Global.Wearable.GESTURE_CUSTOMIZE_MEDIA_CONTROLS_PRIMARY_ACTION,
         Settings.Global.Wearable.GESTURE_CUSTOMIZE_WORKOUT_CONTROLS_PRIMARY_ACTION,
         Settings.Global.Wearable.GESTURE_CUSTOMIZE_ALARM_PRIMARY_ACTION,
+        Settings.Global.Wearable.GESTURE_CUSTOMIZE_WATCHFACE_PRIMARY_ACTION,
         Settings.Global.Wearable.RAISE_TO_TALK_ENABLED,
         Settings.Global.Wearable.RAISE_TO_TALK_VISUAL_INDICATOR_ENABLED,
         Settings.Global.Wearable.RAISE_TO_TALK_GESTURE_SENSITIVITY,
@@ -149,5 +151,7 @@ public class GlobalSettings {
         Settings.Global.MINMODE_ACTIVE,
         Settings.Global.WATCH_RANGING_AVAILABLE,
         Settings.Global.Wearable.WEAR_SATELLITE_MODE_ENABLED,
+        Settings.Global.AIRPLANE_MODE_SYNC,
+        Settings.Global.DISABLE_WINDOW_BLURS,
     };
 }

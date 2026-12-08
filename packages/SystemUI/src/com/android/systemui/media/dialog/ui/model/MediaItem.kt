@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2022 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package com.android.systemui.media.dialog.ui.model
 
 import android.graphics.drawable.Drawable
+import androidx.annotation.DrawableRes
 
 /**
  * MediaItem represents an item in OutputSwitcher list (could be a MediaDevice, a device group, or a
@@ -26,38 +27,114 @@ sealed class MediaItem {
 
     /** Represents a media device. */
     data class DeviceMediaItem(
+        /** Unique identifier of the device. */
+        val id: String,
         /** Text of the title. */
         val title: String,
         /** Optional subtitle to be put below the title. */
         val subtitle: String? = null,
         /** Optional drawable to show as an icon representing this item. */
         val icon: Drawable? = null,
-        /** Whether or not the item can be selected. */
-        val isSelectable: Boolean = false,
-        /** Whether or not the item is currently selected by the user. */
-        val isSelected: Boolean = false,
-        /** Whether or not the item is currently connected. */
-        val isConnected: Boolean = false,
-        /**
-         * Click listener to be triggered on user click. If it's null then the device will be
-         * considered a disabled device option.
-         */
-        val onClick: (() -> Unit)? = null,
+        /** The connection state of the device. */
+        val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+        /** The group button state of the device. */
+        val groupButtonState: GroupButtonState = GroupButtonState.NONE,
+        /** Whether this item is an input device (rather than an output device). */
+        val isInputDevice: Boolean = false,
+        /** Whether this output device is expected to be muted during a transition. */
+        val isMutingExpectedDevice: Boolean = false,
+
+        // Route Listing Preference (RLP) properties
+        /** The status icon resource ID to represent device status. */
+        @get:DrawableRes val statusIconResId: Int? = null,
+        /** The action to trigger when the item row is clicked. */
+        val clickAction: DeviceClickAction = DeviceClickAction.None,
+        /** Whether the device is disabled (e.g. grayed out in UI). */
+        val isDisabled: Boolean = false,
+
+        /** The ongoing session state of this device. */
+        val ongoingSessionState: OngoingSessionState = OngoingSessionState.NONE,
+
+        // Volume
+        /** Current volume level of the device. */
+        val currentVolume: Int = 0,
+        /** Maximum volume level of the device. */
+        val maxVolume: Int = 0,
+        /** Whether volume control is allowed for this device. */
+        val isVolumeControlAllowed: Boolean = false,
     ) : MediaItem()
 
     /**
-     * Represents a media device group. This can be either a Cast device group or a Bluetooth
-     * Personal Audio Sharing session.
+     * Represents the coalesced active device group master row (visible only when collapsed).
+     * Provides a single master volume slider to control all grouped devices together.
      */
-    data object DeviceGroupMediaItem : MediaItem()
+    data class DeviceGroupMediaItem(
+        /**
+         * The dynamic name of the group (for example, "Kitchen + Living Room"), or null to use the
+         * View's default fallback.
+         */
+        val title: String?,
+        /** Current master volume progress of the active group session. */
+        val currentVolume: Int,
+        /** Maximum volume limit of the active group session. */
+        val maxVolume: Int,
+    ) : MediaItem()
 
     /** Represents the section title in the Output Switcher list. */
     data class SectionTitleMediaItem(
-        /** Text of the title */
-        val title: String,
+        /** The string resource ID for the title of this section header. */
+        val titleResId: Int,
         /** Whether a group divider has a button that expands group device list */
         val hasGroupExpandButton: Boolean = false,
+        /** Whether the group is currently collapsed. */
+        val isGroupCollapsed: Boolean = false,
         /** Whether a group divider has a border at the top */
         val hasTopSeparator: Boolean = false,
     ) : MediaItem()
+}
+
+/** Represents the possible click actions for a media device row. */
+sealed class DeviceClickAction {
+    /** The row is disabled or has no click action. */
+    object None : DeviceClickAction()
+
+    /** Standard transfer of audio playback to this device. */
+    object Transfer : DeviceClickAction()
+
+    /** Opens the app-specific routing activity for this device. */
+    data class GoToApp(val routeId: String) : DeviceClickAction()
+
+    /** Cancels the mute await connection. */
+    object CancelMuteAwait : DeviceClickAction()
+}
+
+/** Represents the connection state of a media device. */
+enum class ConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+}
+
+/** Represents the group management button state of a media device row. */
+enum class GroupButtonState {
+    /** The device is currently selected and can be removed from the active group playback. */
+    REMOVE,
+
+    /** The device is not currently selected but is selectable to be added to the active group. */
+    ADD,
+
+    /** Group management is not applicable or not allowed for this device. */
+    NONE,
+}
+
+/** Represents the ongoing session state of a media device. */
+enum class OngoingSessionState {
+    /** This device is hosting an ongoing session. */
+    HOST,
+
+    /** This device is a member (but not host) of an ongoing session. */
+    MEMBER,
+
+    /** No ongoing session on this device. */
+    NONE,
 }

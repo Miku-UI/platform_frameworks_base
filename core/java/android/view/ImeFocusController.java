@@ -16,21 +16,30 @@
 
 package android.view;
 
-import static android.internal.perfetto.protos.Imefocuscontroller.ImeFocusControllerProto.HAS_IME_FOCUS;
+import static com.android.internal.tracing.winscope.protos.Imefocuscontroller.ImeFocusControllerProto.HAS_IME_FOCUS;
 
 import android.annotation.AnyThread;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.UiThread;
+import android.ravenwood.annotation.RavenwoodIgnore;
+import android.ravenwood.annotation.RavenwoodKeep;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+import android.ravenwood.annotation.RavenwoodRedirect;
+import android.ravenwood.annotation.RavenwoodRedirectionClass;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
 import android.view.inputmethod.InputMethodManager;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.inputmethod.InputMethodDebug;
 
 /**
  * Responsible for IME focus handling inside {@link ViewRootImpl}.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass(comment = "Essentially no-op on Ravenwood")
+@RavenwoodRedirectionClass("ImeFocusController_ravenwood")
 public final class ImeFocusController {
     private static final boolean DEBUG = false;
     private static final String TAG = "ImeFocusController";
@@ -45,12 +54,23 @@ public final class ImeFocusController {
     }
 
     @NonNull
+    @RavenwoodKeep(comment = "Returns a no-op delegate")
     private InputMethodManagerDelegate getImmDelegate() {
         if (mDelegate == null) {
-            mDelegate = mViewRootImpl.mContext.getSystemService(
-                    InputMethodManager.class).getDelegate();
+            mDelegate = getImmDelegateInner();
         }
         return mDelegate;
+    }
+
+    @RavenwoodRedirect
+    private InputMethodManagerDelegate getImmDelegateInner() {
+        return mViewRootImpl.mContext.getSystemService(
+                InputMethodManager.class).getDelegate();
+    }
+
+    @VisibleForTesting
+    public void setImmDelegate(InputMethodManagerDelegate immDelegate) {
+        mDelegate = immDelegate;
     }
 
     /** Called when the view root is moved to a different display. */
@@ -64,6 +84,7 @@ public final class ImeFocusController {
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onTraversal(boolean hasWindowFocus, WindowManager.LayoutParams windowAttribute) {
         final boolean hasImeFocus = WindowManager.LayoutParams.mayUseInputMethod(
                 windowAttribute.flags);
@@ -83,6 +104,7 @@ public final class ImeFocusController {
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onPreWindowFocus(boolean hasWindowFocus, WindowManager.LayoutParams windowAttribute) {
         mHasImeFocus = WindowManager.LayoutParams.mayUseInputMethod(windowAttribute.flags);
         if (!hasWindowFocus || !mHasImeFocus || isInLocalFocusMode(windowAttribute)) {
@@ -95,6 +117,7 @@ public final class ImeFocusController {
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onPostWindowFocus(View focusedView, boolean hasWindowFocus,
             WindowManager.LayoutParams windowAttribute) {
         if (!hasWindowFocus || !mHasImeFocus || isInLocalFocusMode(windowAttribute)) {
@@ -114,22 +137,26 @@ public final class ImeFocusController {
      * @see ViewRootImpl#dispatchCheckFocus()
      */
     @UiThread
+    @RavenwoodIgnore
     void onScheduledCheckFocus() {
         getImmDelegate().onScheduledCheckFocus(mViewRootImpl);
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onViewFocusChanged(View view, boolean hasFocus) {
         getImmDelegate().onViewFocusChanged(view, hasFocus);
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onViewDetachedFromWindow(View view) {
         getImmDelegate().onViewDetachedFromWindow(view, mViewRootImpl);
 
     }
 
     @UiThread
+    @RavenwoodIgnore
     void onWindowDismissed() {
         getImmDelegate().onWindowDismissed(mViewRootImpl);
         mHasImeFocus = false;
@@ -144,6 +171,7 @@ public final class ImeFocusController {
         return (windowAttribute.flags & WindowManager.LayoutParams.FLAG_LOCAL_FOCUS_MODE) != 0;
     }
 
+    @RavenwoodRedirect(comment = "Always returns DISPATCH_NOT_HANDLED")
     int onProcessImeInputStage(Object token, InputEvent event,
             WindowManager.LayoutParams windowAttribute,
             InputMethodManager.FinishedInputEventCallback callback) {
@@ -170,8 +198,8 @@ public final class ImeFocusController {
 
     /**
      * A delegate implementing some basic {@link InputMethodManager} APIs.
-     * @hide
      */
+    @Hide
     public interface InputMethodManagerDelegate {
         void onPreWindowGainedFocus(ViewRootImpl viewRootImpl);
         void onPostWindowGainedFocus(View viewForWindowFocus,

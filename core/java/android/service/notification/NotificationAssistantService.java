@@ -19,6 +19,7 @@ package android.service.notification;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -70,13 +71,12 @@ import java.util.Set;
  * <p>
  *     All callbacks are called on the main thread.
  * </p>
- * @hide
  */
 @SystemApi
 public abstract class NotificationAssistantService extends NotificationListenerService {
     private static final String TAG = "NotificationAssistants";
 
-    /** @hide */
+    @Hide
     @Retention(SOURCE)
     @IntDef({SOURCE_FROM_APP, SOURCE_FROM_ASSISTANT})
     public @interface Source {}
@@ -161,9 +161,7 @@ public abstract class NotificationAssistantService extends NotificationListenerS
      */
     public static final String FEEDBACK_RATING = "feedback.rating";
 
-    /**
-     * @hide
-     */
+    @Hide
     protected Handler mHandler;
 
     @SuppressLint("OnNameExpected")
@@ -385,56 +383,6 @@ public abstract class NotificationAssistantService extends NotificationListenerS
         } catch (android.os.RemoteException ex) {
             Log.v(TAG, "Unable to contact notification manager", ex);
             throw ex.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Creates a dynamic bundle type that notifications can later be classified to via a
-     * {@link Adjustment#KEY_TYPE} adjustment. If a dynamic bundle with this type already exists,
-     * this request will be ignored.
-     */
-    @FlaggedApi(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    public final void createDynamicBundle(@IntRange(from=DynamicBundle.DYNAMIC_RANGE_START,
-                    to=DynamicBundle.DYNAMIC_RANGE_END) int dynamicBundleType,
-            @NonNull CharSequence bundleName) {
-        if (!isBound()) return;
-        try {
-            getNotificationInterface().createDynamicBundle(
-                    mWrapper, dynamicBundleType, bundleName.toString());
-        } catch (android.os.RemoteException ex) {
-            Log.v(TAG, "Unable to contact notification manager", ex);
-            throw ex.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Deletes a dynamic bundle previously created by
-     * {@link #createDynamicBundle(int, CharSequence)}.
-     */
-    @FlaggedApi(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    public final void deleteDynamicBundle(@IntRange(from=DynamicBundle.DYNAMIC_RANGE_START,
-            to=DynamicBundle.DYNAMIC_RANGE_END) int dynamicBundleType) {
-        if (!isBound()) return;
-        try {
-            getNotificationInterface().deleteDynamicBundle(mWrapper, dynamicBundleType);
-        } catch (android.os.RemoteException ex) {
-            Log.v(TAG, "Unable to contact notification manager", ex);
-            throw ex.rethrowFromSystemServer();
-        }
-    }
-
-
-    /**
-     * Returns the list of {@link android.service.notification.NotificationAssistantService} created
-     * dynamic bundles.
-     */
-    @FlaggedApi(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    public @NonNull final Set<DynamicBundle> getDynamicBundles() {
-        try {
-            return new HashSet<>(getNotificationInterface().getDynamicBundles(mWrapper,
-                    getContext() != null ? getContext().getUser() : mSystemContext.getUser()));
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
         }
     }
 

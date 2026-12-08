@@ -16,10 +16,12 @@
 
 package android.content.pm.pkg;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.PackageManager;
 import android.content.pm.overlay.OverlayPaths;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import java.util.Map;
 import java.util.Set;
@@ -29,11 +31,11 @@ import java.util.Set;
  * usages of PackageUserState in the framework. One day this can hopefully be removed.
  *
  * See the services variant for method documentation.
- *
- * @hide
  * @deprecated Unused by framework.
  */
+@Hide
 @Deprecated
+@RavenwoodKeepWholeClass
 public interface FrameworkPackageUserState {
 
     FrameworkPackageUserState DEFAULT = new FrameworkPackageUserStateDefault();

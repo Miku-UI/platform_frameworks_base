@@ -20,7 +20,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.bluetooth.ui.viewModel.BluetoothDetailsContentViewModel
-import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
@@ -41,6 +40,7 @@ constructor(
     private val shadeDialogContextInteractor: ShadeDialogContextInteractor,
     private val bluetoothDetailsContentManagerFactory: BluetoothDetailsContentManager.Factory,
     private val shadeModeInteractor: ShadeModeInteractor,
+    private val dismissReceiverFactory: SystemUIDialog.DismissReceiver.Factory,
 ) : SystemUIDialog.Delegate {
 
     lateinit var contentManager: BluetoothDetailsContentManager
@@ -55,17 +55,11 @@ constructor(
     }
 
     override fun createDialog(): SystemUIDialog {
-        // TODO (b/393628355): remove this after the details view is supported for single shade.
-        if (shadeModeInteractor.isDualShade) {
-            // If `QsDetailedView` is enabled, it should show the details view.
-            QsDetailedView.assertInLegacyMode()
-        }
-
         return systemuiDialogFactory.create(this, shadeDialogContextInteractor.context)
     }
 
     override fun onCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
-        SystemUIDialog.registerDismissListener(dialog, dismissListener)
+        SystemUIDialog.registerDismissListener(dialog, dismissReceiverFactory, dismissListener)
         uiEventLogger.log(BluetoothTileDialogUiEvent.BLUETOOTH_TILE_DIALOG_SHOWN)
         val context = dialog.context
 

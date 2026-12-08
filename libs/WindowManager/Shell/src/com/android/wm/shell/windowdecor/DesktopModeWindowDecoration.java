@@ -27,19 +27,19 @@ import static android.view.InsetsSource.FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR;
 import static android.view.MotionEvent.ACTION_CANCEL;
 import static android.view.MotionEvent.ACTION_DOWN;
 import static android.view.MotionEvent.ACTION_UP;
-import static android.view.WindowManager.TRANSIT_CHANGE;
 
 import static com.android.internal.policy.SystemBarUtils.getDesktopViewAppHeaderHeightId;
+import static com.android.wm.shell.common.split.SplitScreenUtils.shouldHideAppHandleInSplitPortrait;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT;
-import static com.android.wm.shell.windowdecor.DragPositioningCallbackUtility.DragEventListener;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.DisabledEdge;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.DisabledEdge.NONE;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getFineResizeCornerSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getLargeResizeCornerSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getResizeEdgeHandleSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getResizeHandleEdgeInset;
-import static com.android.wm.shell.windowdecor.viewholder.AppHandleIdentifier.AppHandleWindowingMode;
+import static com.android.wm.shell.windowdecor.caption.apphandle.AppHandleIdentifier.AppHandleWindowingMode;
+import static com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility.DragEventListener;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.DisabledEdge;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.DisabledEdge.NONE;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getFineResizeCornerSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getLargeResizeCornerSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getResizeEdgeHandleSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getResizeHandleEdgeInset;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -82,6 +82,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.DesktopModeCompatPolicy;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.internal.protolog.ProtoLog;
+import com.android.wm.shell.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
@@ -107,6 +108,7 @@ import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository;
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController;
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig;
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.shared.desktopmode.DesktopConfig;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
@@ -115,18 +117,21 @@ import com.android.wm.shell.splitscreen.SplitScreenController;
 import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.caption.OccludingElement;
+import com.android.wm.shell.windowdecor.caption.WindowDecorationViewHolder;
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleIdentifier;
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleViewHolder;
+import com.android.wm.shell.windowdecor.caption.appheader.AppHeaderViewHolder;
+import com.android.wm.shell.windowdecor.caption.util.DefaultHeaderDimensions;
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil;
 import com.android.wm.shell.windowdecor.common.ExclusionRegionListener;
 import com.android.wm.shell.windowdecor.common.Theme;
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallback;
+import com.android.wm.shell.windowdecor.dragresize.DragResizeInputListener;
+import com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry;
 import com.android.wm.shell.windowdecor.extension.TaskInfoKt;
-import com.android.wm.shell.windowdecor.viewholder.AppHandleIdentifier;
-import com.android.wm.shell.windowdecor.viewholder.AppHandleViewHolder;
-import com.android.wm.shell.windowdecor.viewholder.AppHeaderViewHolder;
-import com.android.wm.shell.windowdecor.viewholder.WindowDecorationViewHolder;
-import com.android.wm.shell.windowdecor.viewholder.util.LargeHeaderDimensions;
 
 import kotlin.Pair;
 import kotlin.Unit;
@@ -218,6 +223,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     private final PinnedLayerController mPinnedLayerController;
     private final DesktopTasksController mDesktopTasksController;
     private final DecorThemeUtil.Factory mDecorThemeUtilFactory;
+    private final BubbleFeatureConfig mBubbleFeatureConfig;
 
     // Hover state for the layout menu and button. The menu will remain open as long as either of
     // these is true. See {@link #onMaximizeHoverStateChanged()}.
@@ -288,7 +294,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             FocusTransitionObserver focusTransitionObserver,
             PinnedLayerController pinnedLayerController,
             DesktopTasksController desktopTasksController,
-            DecorThemeUtil.Factory decorThemeUtilFactory) {
+            DecorThemeUtil.Factory decorThemeUtilFactory,
+            BubbleFeatureConfig bubbleFeatureConfig) {
         this (context, userContext, displayController, taskResourceLoader, splitScreenController,
                 desktopUserRepositories, taskOrganizer, taskInfo, taskSurface, handler,
                 mainExecutor, mainDispatcher, mainScope, bgExecutor, transitions,
@@ -305,7 +312,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 desktopModeUiEventLogger, desktopModeCompatPolicy,
                 desktopState, desktopConfig, windowDecorationActions, lockTaskChangeListener,
                 focusTransitionObserver, pinnedLayerController, desktopTasksController,
-                decorThemeUtilFactory);
+                decorThemeUtilFactory, bubbleFeatureConfig);
     }
 
     DesktopModeWindowDecoration(
@@ -352,7 +359,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             FocusTransitionObserver focusTransitionObserver,
             PinnedLayerController pinnedLayerController,
             DesktopTasksController desktopTasksController,
-            DecorThemeUtil.Factory decorThemeUtilFactory) {
+            DecorThemeUtil.Factory decorThemeUtilFactory,
+            BubbleFeatureConfig bubbleFeatureConfig) {
         super(context, handler, transitions, userContext, displayController, taskOrganizer,
                 taskInfo, taskSurface, surfaceControlBuilderSupplier,
                 surfaceControlTransactionSupplier, windowContainerTransactionSupplier,
@@ -389,12 +397,30 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         mPinnedLayerController = pinnedLayerController;
         mDesktopTasksController = desktopTasksController;
         mDecorThemeUtilFactory = decorThemeUtilFactory;
+        mBubbleFeatureConfig = bubbleFeatureConfig;
     }
 
     /** Returns the last valid drag area of the task or null if the task cannot be dragged. */
+    @Nullable
     public Rect getLastValidDragArea() {
         return mLastValidDragArea;
     }
+
+    /** Returns the valid drag area of the task or null if not draggable. */
+    @Nullable
+    public Rect getValidDragArea() {
+        return getValidDragArea(mTaskInfo.displayId);
+    }
+
+    /** Returns the valid drag area of the task for a specified display or null if not draggable. */
+    @Nullable
+    public Rect getValidDragArea(int displayId) {
+        if (displayId == mTaskInfo.displayId) {
+            return mLastValidDragArea;
+        }
+        return calculateValidDragArea(displayId);
+    }
+
 
     /**
      * Adds a drag resize observer that gets notified on the task being drag resized.
@@ -566,18 +592,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         // After this line, mTaskInfo is up-to-date and should be used instead of taskInfo
 
         if (!wct.isEmpty()) {
-            if (mRelayoutParams.mShouldSetAppBounds) {
-                // When expanding from PiP to freeform, we need to start a Transition for applying
-                // the inset changes so that PiP receives the insets for the final bounds. This is
-                // because |mShouldSetAppBounds| applies the insets by modifying app bounds, which
-                // can cause a bounds offset that needs to be reported to transition handlers.
-                Trace.beginSection("DesktopModeWindowDecoration#relayout-startTransition");
-                mHandler.post(() -> mTransitions.startTransition(TRANSIT_CHANGE, wct,
-                        /* handler= */ null));
-            } else {
-                Trace.beginSection("DesktopModeWindowDecoration#relayout-applyWCT");
-                mBgExecutor.execute(() -> mTaskOrganizer.applyTransaction(wct));
-            }
+            Trace.beginSection("DesktopModeWindowDecoration#relayout-applyWCT");
+            mBgExecutor.execute(() -> mTaskOrganizer.applyTransaction(wct));
             Trace.endSection();
         }
 
@@ -591,11 +607,21 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             return;
         }
 
-        if (oldRootView != mResult.mRootView && taskInfo.isVisibleRequested) {
+        final boolean isNewView = oldRootView != mResult.mRootView && taskInfo.isVisibleRequested;
+        if (isNewView) {
             disposeStatusBarInputLayer();
             mWindowDecorViewHolder = createViewHolder();
-            // Load these only when first creating the view.
             loadTaskNameAndIconInBackground((name, icon) -> {
+                final AppHeaderViewHolder appHeader = asAppHeader(mWindowDecorViewHolder);
+                if (appHeader != null) {
+                    appHeader.setAppName(name);
+                    appHeader.setAppIcon(icon);
+                    notifyCaptionStateChanged();
+                }
+                return Unit.INSTANCE;
+            });
+        } else if (taskInfo.isVisibleRequested && asAppHeader(mWindowDecorViewHolder) != null) {
+            mTaskResourceLoader.loadIfInvalid(mTaskInfo, (name, icon) -> {
                 final AppHeaderViewHolder appHeader = asAppHeader(mWindowDecorViewHolder);
                 if (appHeader != null) {
                     appHeader.setAppName(name);
@@ -617,7 +643,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
 
         mLastValidDragArea = calculateValidDragArea();
 
-        if (!hasGlobalFocus) {
+        if (!hasGlobalFocus || (Flags.hideAppHandleInSplitPortrait() && !isCaptionVisible())) {
             closeHandleMenu();
             closeManageWindowsMenu();
             closeLayoutMenu();
@@ -753,15 +779,12 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     WindowManagerGlobal.getWindowSession(),
                     mMainExecutor,
                     mBgExecutor,
-                    mTaskInfo,
                     mHandler,
                     mChoreographer,
                     mDisplay.getDisplayId(),
                     mDecorationContainerSurface,
                     mDragPositioningCallback,
                     mSurfaceControlBuilderSupplier,
-                    mSurfaceControlTransactionSupplier,
-                    mDisplayController,
                     event -> {
                         final boolean isDown = event.getAction() == ACTION_DOWN;
                         final boolean isUpOrCancel =
@@ -1029,10 +1052,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     mWindowManagerWrapper,
                     mHandler,
                     mDesktopModeUiEventLogger,
-                    this,
-                    mFocusTransitionObserver,
-                    mPinnedLayerController,
-                    mDesktopTasksController
+                    mDecorThemeUtilFactory
             );
         } else if (mRelayoutParams.mLayoutResId == R.layout.desktop_mode_app_header) {
             return mAppHeaderViewHolderFactory.create(
@@ -1046,8 +1066,12 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                         createLayoutMenu();
                         return Unit.INSTANCE;
                     },
+                    /* onOpenMenuClicked= */ () -> {
+                        mWindowDecorationActions.onOpenHandleMenu(mTaskInfo.taskId);
+                        return Unit.INSTANCE;
+                    },
                     mDesktopModeUiEventLogger,
-                    /* dimensions= */ new LargeHeaderDimensions(
+                    /* dimensions= */ new DefaultHeaderDimensions(
                             mDecorWindowContext.getResources()),
                     mFocusTransitionObserver,
                     mDecorThemeUtilFactory
@@ -1137,11 +1161,23 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 showCaption = showCaption && !isTaskLocked;
             }
         }
+        if (isAppHandle && shouldHideAppHandleInSplitPortrait(
+                splitScreenController, taskInfo.taskId, null, context.getResources())) {
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Hiding app handle for "
+                    + "taskId=%d (large screen top/bottom split)", taskInfo.taskId);
+            showCaption = false;
+        }
+
         relayoutParams.mIsCaptionVisible = showCaption;
         final boolean isBottomSplit = !splitScreenController.isLeftRightSplit()
                 && splitScreenController.getSplitPosition(taskInfo.taskId)
                 == SPLIT_POSITION_BOTTOM_OR_RIGHT;
-        relayoutParams.mIsInsetSource = (isAppHeader && !inFullImmersiveMode) || isBottomSplit;
+        relayoutParams.mIsInsetSource = !shouldExcludeCaptionFromAppBounds
+                && ((isAppHeader && !inFullImmersiveMode) || isBottomSplit);
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            relayoutParams.mInputFeatures |=
+                    WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH;
+        }
         if (isAppHeader) {
             if (TaskInfoKt.isTransparentCaptionBarAppearance(taskInfo)) {
                 // The app is requesting to customize the caption bar, which means input on
@@ -1169,17 +1205,13 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 // even when the caption touchable region is not being limited.
                 relayoutParams.mInputFeatures |= WindowManager.LayoutParams.INPUT_FEATURE_SPY;
             } else {
-                if (shouldExcludeCaptionFromAppBounds) {
-                    relayoutParams.mShouldSetAppBounds = true;
-                } else {
+                if (!shouldExcludeCaptionFromAppBounds) {
                     // Force-consume the caption bar insets when the app tries to hide the
                     // caption. This improves app compatibility of immersive apps.
                     relayoutParams.mInsetSourceFlags |= FLAG_FORCE_CONSUMING;
                 }
             }
-            if (shouldExcludeCaptionFromAppBounds) {
-                relayoutParams.mShouldSetAppBounds = true;
-            } else {
+            if (!shouldExcludeCaptionFromAppBounds) {
                 // Always force-consume the caption bar insets for maximum app compatibility,
                 // including non-immersive apps that just don't handle caption insets properly.
                 relayoutParams.mInsetSourceFlags |= FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR;
@@ -1389,7 +1421,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         if (mResizeVeil != null) return;
         mResizeVeil = new ResizeVeil(mContext, mDisplayController, mTaskResourceLoader,
                 mMainDispatcher, mMainScope, getLeash(),
-                mSurfaceControlTransactionSupplier, mTaskInfo);
+                mSurfaceControlTransactionSupplier, mDecorThemeUtilFactory, mTaskInfo);
     }
 
     /**
@@ -1412,6 +1444,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
      * Set new bounds for the resize veil
      */
     public void updateResizeVeil(Rect newBounds) {
+        if (mResizeVeil == null) return;
         mResizeVeil.updateResizeVeil(newBounds);
     }
 
@@ -1419,6 +1452,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
      * Set new bounds for the resize veil
      */
     public void updateResizeVeil(SurfaceControl.Transaction tx, Rect newBounds) {
+        if (mResizeVeil == null) return;
         mResizeVeil.updateResizeVeil(tx, newBounds);
     }
 
@@ -1426,7 +1460,20 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
      * Fade the resize veil out.
      */
     public void hideResizeVeil() {
+        if (mResizeVeil == null) return;
         mResizeVeil.hideVeil();
+    }
+
+    /**
+     * Cancels any active drag/resize session and cleans up veil and pointer icon states.
+     */
+    public void cancelDrag() {
+        if (mDragResizeListener != null) {
+            mDragResizeListener.cancelDrag();
+        }
+        if (mGestureInterceptor instanceof DesktopModeTouchEventListener touchListener) {
+            touchListener.cancelDrag();
+        }
     }
 
     private void disposeResizeVeil() {
@@ -1440,6 +1487,11 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
      */
     @Nullable
     private Rect calculateValidDragArea() {
+        return calculateValidDragArea(mTaskInfo.displayId);
+    }
+
+    @Nullable
+    private Rect calculateValidDragArea(int displayId) {
         // If task is not draggable, return null
         if (!isAppHeader(mWindowDecorViewHolder)) {
             return null;
@@ -1453,7 +1505,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         final int rightButtonsWidth = loadDimensionPixelSize(mContext.getResources(),
                 R.dimen.desktop_mode_right_edge_buttons_width);
         final int taskWidth = mTaskInfo.configuration.windowConfiguration.getBounds().width();
-        final DisplayLayout layout = mDisplayController.getDisplayLayout(mTaskInfo.displayId);
+        final DisplayLayout layout = mDisplayController.getDisplayLayout(displayId);
+        if (layout == null) {
+            return null;
+        }
         final int displayWidth = layout.width();
         final Rect stableBounds = new Rect();
         layout.getStableBounds(stableBounds);
@@ -1511,7 +1566,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 mDisplayController, mWindowDecorationActions, mTaskInfo, mDecorWindowContext,
                 (width, height) -> calculateLayoutMenuPosition(width, height),
                 mSurfaceControlTransactionSupplier, mDesktopModeUiEventLogger,
-                mSplitScreenController);
+                mSplitScreenController, mDecorThemeUtilFactory, mBubbleFeatureConfig);
 
         mLayoutMenu.show(
                 /* isTaskInImmersiveMode= */
@@ -1520,6 +1575,7 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 /* showImmersiveOption= */
                 TaskInfoKt.getRequestingImmersive(mTaskInfo),
                 /* showSnapOptions= */ mTaskInfo.isResizeable,
+                /* showSizeToggleOption= */ true,
                 hovered -> {
                     mIsLayoutMenuHovered = hovered;
                     onLayoutButtonHoverStateChanged();
@@ -1659,7 +1715,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 // actual contents of the caption, ignoring padding. This is currently relevant
                 // to the Header in desktop immersive.
                 mResult.mCaptionY + mResult.mCaptionTopPadding,
-                mDecorThemeUtilFactory
+                mDecorThemeUtilFactory,
+                mBubbleFeatureConfig
         );
         mWindowDecorViewHolder.onHandleMenuOpened();
         mHandleMenu.show(
@@ -1674,7 +1731,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     return Unit.INSTANCE;
                 },
                 /* onCloseMenuClickListener= */ mCloseHandleMenuFunction,
-                /* onOutsideTouchListener= */ mCloseHandleMenuFunction,
+                /* onOutsideTouchListener= */ (x, y) -> {
+                    mCloseHandleMenuFunction.invoke();
+                    return Unit.INSTANCE;
+                },
                 /* onHandleMenuClickedListener= */ mCloseHandleMenuFunction,
                 /* forceShowSystemBars= */ inDesktopImmersive
         );
@@ -1692,14 +1752,19 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             }
             return Unit.INSTANCE;
         };
+        final Function1<Integer, Unit> onCloseInstanceListener = (requestedTaskId) -> {
+            mWindowDecorationActions.onClose(requestedTaskId);
+            return Unit.INSTANCE;
+        };
         if (mTaskInfo.isFreeform()) {
             // The menu uses display-wide coordinates for positioning, so make position the sum
             // of task position and caption position.
             final Rect taskBounds = mTaskInfo.configuration.windowConfiguration.getBounds();
             mManageWindowsMenu = new DesktopHeaderManageWindowsMenu(
                     mTaskInfo,
-                    /* x= */ taskBounds.left + mResult.mCaptionX,
-                    /* y= */ taskBounds.top + mResult.mCaptionY + mResult.mCaptionTopPadding,
+                    /* captionX= */ taskBounds.left + mResult.mCaptionX,
+                    /* captionY= */ taskBounds.top + mResult.mCaptionY + mResult.mCaptionTopPadding,
+                    /* captionWidth= */ mResult.mCaptionWidth,
                     mDisplayController,
                     mRootTaskDisplayAreaOrganizer,
                     mContext,
@@ -1711,7 +1776,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     /* onOutsideClickListener= */ () -> {
                         closeManageWindowsMenu();
                         return Unit.INSTANCE;
-                    }
+                    },
+                    onCloseInstanceListener,
+                    mDecorThemeUtilFactory
                     );
         } else {
             mManageWindowsMenu = new DesktopHandleManageWindowsMenu(
@@ -1727,7 +1794,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                     /* onOutsideClickListener= */ () -> {
                         closeManageWindowsMenu();
                         return Unit.INSTANCE;
-                    }
+                    },
+                    onCloseInstanceListener,
+                    mDecorThemeUtilFactory
                     );
         }
     }
@@ -1982,6 +2051,12 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
 
     int getCaptionX() {
         return mResult.mCaptionX;
+    }
+
+    @Override
+    @Nullable
+    View getRootView() {
+        return mResult != null ? mResult.mRootView : null;
     }
 
     private static BiFunction<Context, Display, Integer> getCaptionHeightCalculator(

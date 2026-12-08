@@ -18,6 +18,7 @@ package android.os.health;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -119,9 +120,8 @@ public class SystemHealthManager {
 
     /**
      * Construct a new SystemHealthManager object.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public SystemHealthManager() {
         this(IBatteryStats.Stub.asInterface(ServiceManager.getService(BatteryStats.SERVICE_NAME)),
@@ -131,7 +131,7 @@ public class SystemHealthManager {
                         ServiceManager.getService(Context.PERFORMANCE_HINT_SERVICE)));
     }
 
-    /** @hide */
+    @Hide
     public SystemHealthManager(@NonNull IBatteryStats batteryStats,
             @Nullable IPowerStatsService powerStats, @Nullable IHintManager hintManager) {
         mBatteryStats = batteryStats;
@@ -173,7 +173,6 @@ public class SystemHealthManager {
      * @throws SecurityException if the TIDs of the params don't belong to the same process.
      * @throws IllegalStateException if the TIDs of the params don't have the same affinity setting.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     public @FloatRange(from = 0f, to = 100f) float getCpuHeadroom(
             @Nullable CpuHeadroomParams params) {
         if (mHintManager == null || mHintManagerClientData == null
@@ -220,7 +219,6 @@ public class SystemHealthManager {
      * @return the maximum size of TIDs supported
      * @throws UnsupportedOperationException if the CPU headroom API is unsupported.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     public @IntRange(from = 1) int getMaxCpuHeadroomTidsSize() {
         if (mHintManager == null || mHintManagerClientData == null
                 || !mHintManagerClientData.supportInfo.headroom.isCpuSupported) {
@@ -251,7 +249,6 @@ public class SystemHealthManager {
      * @throws UnsupportedOperationException if the API is unsupported.
      * @throws IllegalArgumentException if the params are invalid.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     public @FloatRange(from = 0f, to = 100f) float getGpuHeadroom(
             @Nullable GpuHeadroomParams params) {
         if (mHintManager == null || mHintManagerClientData == null
@@ -292,7 +289,6 @@ public class SystemHealthManager {
      * @return the range of the calculation window size supported in milliseconds.
      * @throws UnsupportedOperationException if the CPU headroom API is unsupported.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     @NonNull
     public Pair<Integer, Integer> getCpuHeadroomCalculationWindowRange() {
         if (mHintManager == null || mHintManagerClientData == null
@@ -312,7 +308,6 @@ public class SystemHealthManager {
      * @return the range of the calculation window size supported in milliseconds.
      * @throws UnsupportedOperationException if the GPU headroom API is unsupported.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     @NonNull
     public Pair<Integer, Integer> getGpuHeadroomCalculationWindowRange() {
         if (mHintManager == null || mHintManagerClientData == null
@@ -333,7 +328,6 @@ public class SystemHealthManager {
      *
      * @throws UnsupportedOperationException if the API is unsupported.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     public long getCpuHeadroomMinIntervalMillis() {
         if (mHintManager == null || mHintManagerClientData == null
                 || !mHintManagerClientData.supportInfo.headroom.isCpuSupported) {
@@ -351,7 +345,6 @@ public class SystemHealthManager {
      *
      * @throws UnsupportedOperationException if the API is unsupported.
      */
-    @FlaggedApi(android.os.Flags.FLAG_CPU_GPU_HEADROOMS)
     public long getGpuHeadroomMinIntervalMillis() {
         if (mHintManager == null || mHintManagerClientData == null
                 || !mHintManagerClientData.supportInfo.headroom.isGpuSupported) {
@@ -362,9 +355,8 @@ public class SystemHealthManager {
 
     /**
      * Obtain a SystemHealthManager object for the supplied context.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public static SystemHealthManager from(Context context) {
         return (SystemHealthManager) context.getSystemService(Context.SYSTEM_HEALTH_SERVICE);
@@ -378,6 +370,8 @@ public class SystemHealthManager {
      * @return A {@link HealthStats} object containing the metrics for the requested
      * application. The keys for this HealthStats object will be from the {@link UidHealthStats}
      * class.
+     * @throws SecurityException if the caller attempts to retrieve stats for a uid other
+     * than its own without holding the appropriate permission.
      * @more An application must hold the {@link android.Manifest.permission#BATTERY_STATS
      * android.permission.BATTERY_STATS} permission in order to retrieve any HealthStats
      * other than its own.
@@ -482,7 +476,7 @@ public class SystemHealthManager {
      *                 may be invoked on an arbitrary thread.
      * @param onResult callback for the result
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public void getSupportedPowerMonitors(@Nullable Executor executor,
             @NonNull Consumer<List<PowerMonitor>> onResult) {
         final List<PowerMonitor> result;
@@ -538,7 +532,7 @@ public class SystemHealthManager {
      *                      callback may be invoked on an arbitrary thread.
      * @param onResult      callback for the result
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public void getPowerMonitorReadings(@NonNull List<PowerMonitor> powerMonitors,
             @Nullable Executor executor,
             @NonNull OutcomeReceiver<PowerMonitorReadings, RuntimeException> onResult) {

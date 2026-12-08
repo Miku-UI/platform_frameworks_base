@@ -15,6 +15,8 @@
  */
 package com.android.platform.test.ravenwood.ravenhelper.policytoannot
 
+import com.android.hoststubgen.GeneralUserErrorException
+import com.android.hoststubgen.HostStubGenErrors
 import com.android.hoststubgen.LogLevel
 import com.android.hoststubgen.asm.CLASS_INITIALIZER_NAME
 import com.android.hoststubgen.asm.CTOR_NAME
@@ -30,6 +32,7 @@ import com.android.hoststubgen.logOptions
 import com.android.hoststubgen.utils.ClassPredicate
 import com.android.platform.test.ravenwood.ravenhelper.SubcommandHandler
 import com.android.platform.test.ravenwood.ravenhelper.psi.createUastEnvironment
+import com.android.platform.test.ravenwood.ravenhelper.psi.hasAnnotation
 import com.android.platform.test.ravenwood.ravenhelper.sourcemap.AllClassInfo
 import com.android.platform.test.ravenwood.ravenhelper.sourcemap.ClassInfo
 import com.android.platform.test.ravenwood.ravenhelper.sourcemap.MethodInfo
@@ -41,7 +44,7 @@ import java.util.regex.Pattern
  * This is the main routine of the "pta" -- policy-to-annotation -- subcommands.
  */
 class PtaProcessor : SubcommandHandler {
-    override fun handle(args: List<String>) {
+    override fun handle(args: List<String>, errors: HostStubGenErrors) {
         val options = PtaOptions().apply { parseArgs(args) }
 
         log.v("Options: $options")
@@ -147,20 +150,32 @@ private class TextPolicyToAnnotationConverter(
      */
     private fun processPolicies() {
         log.i("Loading the policy files and generating operations...")
+        var totalPtaStartCount = 0
         log.withIndent {
             policyFiles.forEach { policyFile ->
                 log.i("Parsing $policyFile ...")
                 log.withIndent {
-                    policyParser.parse(FileReader(policyFile), policyFile, Processor())
+                    val processor = Processor()
+                    policyParser.parse(FileReader(policyFile), policyFile, processor)
+                    totalPtaStartCount += processor.ptaStartCount
                 }
             }
+        }
+        if (totalPtaStartCount == 0) {
+            log.w("No `# pta-start` detected!")
+            throw GeneralUserErrorException("No `# pta-start` detected!")
         }
     }
 
     private inner class Processor : PolicyFileProcessor {
 
+        var inPtaSection = false
+        var ptaStartCount = 0
+
         var classPolicyText = ""
         var classPolicyLine = -1
+
+        var classExplicitStart = false
 
         // Whether the current class has a skip marker, in which case we ignore all members.
         // Applicable only within a "simple class"
@@ -168,6 +183,16 @@ private class TextPolicyToAnnotationConverter(
 
         var classLineConverted = false
         var classHasMember = false
+
+        override fun onCommentOnlyLine(comment: String) {
+            val c = comment.trim().lowercase()
+            if (c.startsWith("pta-start")) {
+                inPtaSection = true
+                ptaStartCount++
+            } else if (c.startsWith("pta-end")) {
+                inPtaSection = false
+            }
+        }
 
         private fun currentLineHasSkipMarker(): Boolean {
             val ret = policyParser.currentLineText.contains("no-pta")
@@ -182,8 +207,8 @@ private class TextPolicyToAnnotationConverter(
         }
 
         private fun shouldSkipCurrentLine(): Boolean {
-            // If a line contains a special marker "no-pta", we'll skip it.
-            return classSkipping || currentLineHasSkipMarker()
+            // If a line contains a special marker "no-pta" or is outside of pta-start...pta-end, we'll skip it.
+            return !inPtaSection || classSkipping || currentLineHasSkipMarker()
         }
 
         /** Print a warning about an unsupported policy directive. */
@@ -204,11 +229,27 @@ private class TextPolicyToAnnotationConverter(
         }
 
         override fun onPackage(name: String, policy: FilterPolicyWithReason) {
+            if (shouldSkipCurrentLine()) return
             warnOnCurrentPolicy("'package' directive isn't supported (yet).")
+        }
+
+        override fun onPackageLog(packageName: String) {
+            // "log" will never be supported, so don't show a warning.
         }
 
         override fun onRename(pattern: Pattern, prefix: String) {
             // Rename will never be supported, so don't show a warning.
+        }
+
+        override fun onClassLog(className: String) {
+            if (shouldSkipCurrentLine()) return
+            warnOnCurrentPolicy("'log' class policy is not supported for annotation conversion.")
+            classLineConverted = false
+        }
+
+        override fun onMethodLog(className: String, methodName: String, descriptor: String) {
+            if (shouldSkipCurrentLine()) return
+            warnOnCurrentPolicy("'log' method policy is not supported for annotation conversion.")
         }
 
         private fun addOperation(op: SourceOperation) {
@@ -227,9 +268,10 @@ private class TextPolicyToAnnotationConverter(
             )
         }
 
-        override fun onClassStart(className: String) {
-            classSkipping = currentLineHasSkipMarker()
-            classLineConverted = false
+        override fun onClassStart(className: String, explicitClassStart: Boolean) {
+            classExplicitStart = explicitClassStart
+            classSkipping = !inPtaSection || currentLineHasSkipMarker()
+            classLineConverted = findClass(className) != null
             classHasMember = false
             classPolicyLine = policyParser.lineNumber
             classPolicyText = policyParser.currentLineText
@@ -240,9 +282,12 @@ private class TextPolicyToAnnotationConverter(
                 classSkipping = false
                 return
             }
+            if (!classExplicitStart) {
+                return
+            }
             if (!classLineConverted) {
                 // Class line is still needed in the policy file.
-                // (Because the source file wasn't found.)
+                // (Because the source file wasn't found or class policy wasn't converted.)
                 return
             }
             if (!classHasMember) {
@@ -261,6 +306,38 @@ private class TextPolicyToAnnotationConverter(
             return ci
         }
 
+        private val keepAnnotatedClasses = mutableSetOf<String>()
+
+        private fun ensureClassHasKeepAnnotation(ci: ClassInfo) {
+            var curr: ClassInfo? = ci
+            while (curr != null) {
+                ensureSingleClassHasKeepAnnotation(curr)
+                val outerPsi = curr.psiClass?.containingClass
+                curr = if (outerPsi?.qualifiedName != null) {
+                    classes.findClass(outerPsi.qualifiedName!!)
+                } else null
+            }
+        }
+
+        private fun ensureSingleClassHasKeepAnnotation(ci: ClassInfo) {
+            if (keepAnnotatedClasses.contains(ci.fullName)) {
+                return
+            }
+            val hasAnnotInPsi = ci.psiClass?.hasAnnotation(
+                Annotations.RAVENWOOD_KEEP_PARTIAL_CLASS_NAME,
+                Annotations.RAVENWOOD_KEEP_WHOLE_CLASS_NAME,
+            ) ?: false
+
+            if (hasAnnotInPsi) {
+                keepAnnotatedClasses.add(ci.fullName)
+                return
+            }
+
+            if (addClassAnnotation(ci.fullName, Annotations.RAVENWOOD_KEEP_PARTIAL_CLASS)) {
+                keepAnnotatedClasses.add(ci.fullName)
+            }
+        }
+
         private fun addClassAnnotation(
             className: String,
             annotation: String,
@@ -277,6 +354,10 @@ private class TextPolicyToAnnotationConverter(
                     "add class annotation to $className"
                 )
             )
+            if (annotation == Annotations.RAVENWOOD_KEEP_PARTIAL_CLASS ||
+                annotation == Annotations.RAVENWOOD_KEEP_WHOLE_CLASS) {
+                keepAnnotatedClasses.add(className)
+            }
             annotationNeedingClasses.add(className)
             return true
         }
@@ -289,14 +370,18 @@ private class TextPolicyToAnnotationConverter(
 
             val annot = annotations.get(policy.policy, Annotations.Target.Class)
             if (annot == null) {
+                classLineConverted = false
                 return // unsupported policy
             }
-            if (addClassAnnotation(className, annot)) {
-                classLineConverted = true
+            if (!addClassAnnotation(className, annot)) {
+                classLineConverted = false
             }
         }
 
         override fun onSubClassPolicy(superClassName: String, policy: FilterPolicyWithReason) {
+            if (shouldSkipCurrentLine()) {
+                return
+            }
             warnOnCurrentPolicy("Subclass policies isn't supported (yet).")
         }
 
@@ -314,6 +399,7 @@ private class TextPolicyToAnnotationConverter(
                 commentOutPolicy(policyParser.lineNumber,
                     "remove class redirection policy on $fromClassName")
             }
+            classLineConverted = false
         }
 
         override fun onClassLoadHook(className: String, callback: String) {
@@ -330,6 +416,7 @@ private class TextPolicyToAnnotationConverter(
                 commentOutPolicy(policyParser.lineNumber,
                     "remove class load hook policy on $className")
             }
+            classLineConverted = false
         }
 
         override fun onSpecialClassPolicy(type: SpecialClass, policy: FilterPolicyWithReason) {
@@ -347,6 +434,8 @@ private class TextPolicyToAnnotationConverter(
 
             ci.findField(fieldName)?.let { fi ->
                 val annot = annotations.get(policy.policy, Annotations.Target.Field)!!
+
+                ensureClassHasKeepAnnotation(ci)
 
                 addOperation(
                     SourceOperation(
@@ -413,6 +502,7 @@ private class TextPolicyToAnnotationConverter(
             // Special case <clinit>.
             if (methodName == CLASS_INITIALIZER_NAME) {
                 annotations.getClassInitializerPolicy(policy.policy)?.let { annotation ->
+                    ensureClassHasKeepAnnotation(ci)
                     // Add "KeepStaticInitializer".
                     addOperation(
                         SourceOperation(
@@ -455,7 +545,10 @@ private class TextPolicyToAnnotationConverter(
 
             var found = false
             methods.forEach { mi ->
-                found = true
+                if (!found) {
+                    ensureClassHasKeepAnnotation(ci)
+                    found = true
+                }
                 addOperation(
                     SourceOperation(
                         mi.location.file,
@@ -480,6 +573,7 @@ private class TextPolicyToAnnotationConverter(
             targetName: String,
             policy: FilterPolicyWithReason
         ) {
+            if (shouldSkipCurrentLine()) return
             warnOnCurrentPolicy("Found method replace but it's not supported yet: "
                 + "$className.$methodName$methodDesc - $targetName")
         }
@@ -490,6 +584,7 @@ private class TextPolicyToAnnotationConverter(
             methodDesc: String,
             replaceSpec: MethodCallReplaceSpec,
         ) {
+            if (shouldSkipCurrentLine()) return
             // This can't be converted to an annotation.
             classHasMember = true
         }

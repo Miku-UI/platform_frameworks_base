@@ -17,6 +17,7 @@
 package android.app.ondeviceintelligence.embedding;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -41,8 +42,6 @@ import java.util.Objects;
 
 /**
  * Represents a request to generate embeddings for a specific input.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
@@ -52,11 +51,10 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
      * Key for the request options bundle to specify the task type. The value must be one of the
      * TASK_TYPE_* constants from {@link TaskType}, for example {@link
      * TaskType#TASK_TYPE_RETRIEVAL_QUERY}.
-     *
-     * @hide
      *     <p>Note: This option was added internally in Android 17 (API 37) but will become a formal
      *     System API in API 37.1 minor release.
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final String OPTION_TASK_TYPE =
             "android.app.ondeviceintelligence.embedding.OPTION_TASK_TYPE";
 
@@ -66,15 +64,14 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
      * EmbeddingModel#getOutputDimension()}.
      *
      * <p>If the model does not support truncation, this value may be ignored.
-     *
-     * @hide
      *     <p>Note: This method was added internally in Android 17 (API 37) but will become a formal
      *     System API in API 37.1 minor release.
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final String OPTION_OUTPUT_DIMENSION =
             "android.app.ondeviceintelligence.embedding.OPTION_OUTPUT_DIMENSION";
 
-    /** @hide */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     @IntDef(
             value = {
                 TASK_TYPE_RETRIEVAL_QUERY,
@@ -86,66 +83,61 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
                 TASK_TYPE_SEMANTIC_SIMILARITY,
                 TASK_TYPE_CODE_RETRIEVAL
             })
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @Target({ElementType.TYPE_USE, ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD})
     public @interface TaskType {}
 
+
+
     /**
      * Used to generate embeddings that are optimized for document search or information retrieval.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_RETRIEVAL_QUERY = 0;
 
     /**
      * Used for indexing documents for storage and a subsequent retrieval.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_RETRIEVAL_DOCUMENT = 1;
 
     /**
      * Used for question answering style data where you want to match a question to an answer.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_QUESTION_ANSWERING = 2;
 
     /**
      * Used for fact verification.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_FACT_VERIFICATION = 3;
 
     /**
      * Used to generate embeddings that are optimized to classify texts according to preset labels.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_CLASSIFICATION = 4;
 
     /**
      * Used to generate embeddings that are optimized to cluster texts based on their similarities.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_CLUSTERING = 5;
 
     /**
      * Used to generate embeddings that are optimized to assess text similarity. This is not
      * intended for retrieval use cases.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_SEMANTIC_SIMILARITY = 6;
 
     /**
      * Used to retrieve a code block based on a natural language query, such as sort an array or
      * reverse a linked list. Embeddings of the code blocks are computed using retrieval_document.
-     *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public static final int TASK_TYPE_CODE_RETRIEVAL = 7;
 
     private final List<Content> mContent;
@@ -160,17 +152,7 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
         this(content, null);
     }
 
-    /**
-     * Constructs a new {@link EmbeddingRequest} with the given payload and options.
-     *
-     * @param content The input list of content to generate embeddings for.
-     * @param requestOptions The options to configure the model execution (e.g. taskType).
-     *     <p>Note: This method was added internally in Android 17 (API 37) but will become a formal
-     *     System API in API 37.1 minor release.
-     * @hide
-     */
-    @UnsupportedAppUsage
-    public EmbeddingRequest(
+    private EmbeddingRequest(
             @NonNull List<Content> content, @Nullable PersistableBundle requestOptions) {
         mContent = Collections.unmodifiableList(new ArrayList<>(Objects.requireNonNull(content)));
         mRequestOptions = requestOptions;
@@ -187,13 +169,11 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
      *
      * <p>Note: This method was added internally in Android 17 (API 37) but will become a formal
      * System API in API 37.1 minor release.
-     *
-     * @hide
      */
-    @UnsupportedAppUsage
-    @Nullable
+    @NonNull
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public PersistableBundle getRequestOptions() {
-        return mRequestOptions;
+        return mRequestOptions != null ? mRequestOptions : PersistableBundle.EMPTY;
     }
 
     @Override
@@ -229,6 +209,46 @@ public final class EmbeddingRequest implements Parcelable, AutoCloseable {
     public void close() throws IOException {
         for (Content content : mContent) {
             content.close();
+        }
+    }
+
+    /**
+     * Builder for {@link EmbeddingRequest}.
+     */
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public static final class Builder {
+        private final List<Content> mContent;
+        private PersistableBundle mRequestOptions = PersistableBundle.EMPTY;
+
+        /**
+         * Creates a new builder with the given content.
+         *
+         * @param content The list of content to generate embeddings for.
+         */
+        public Builder(@NonNull List<Content> content) {
+            mContent = new ArrayList<>(Objects.requireNonNull(content));
+        }
+
+        /**
+         * Sets the options to configure the model execution.
+         *
+         * @param requestOptions The options bundle.
+         * @return This builder.
+         */
+        @NonNull
+        public Builder setRequestOptions(@NonNull PersistableBundle requestOptions) {
+            mRequestOptions = Objects.requireNonNull(requestOptions);
+            return this;
+        }
+
+        /**
+         * Builds the {@link EmbeddingRequest}.
+         *
+         * @return The built request.
+         */
+        @NonNull
+        public EmbeddingRequest build() {
+            return new EmbeddingRequest(mContent, mRequestOptions);
         }
     }
 }

@@ -57,7 +57,6 @@ import android.util.SparseArray;
   * ...
   *
   * <p>The service should also be file-based encryption (FBE) aware.
-  * @hide
   */
 @SystemApi
 public class GbaService extends Service  {
@@ -199,7 +198,6 @@ public class GbaService extends Service  {
         }
     }
 
-    /** @hide */
     @Override
     public IBinder onBind(Intent intent) {
         if (SERVICE_INTERFACE.equals(intent.getAction())) {
@@ -209,7 +207,6 @@ public class GbaService extends Service  {
         return null;
     }
 
-    /** @hide */
     @Override
     public void onDestroy() {
         mHandlerThread.quit();

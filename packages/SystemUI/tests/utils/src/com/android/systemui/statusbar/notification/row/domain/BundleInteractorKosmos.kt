@@ -24,13 +24,12 @@ import com.android.systemui.statusbar.notification.row.data.repository.testBundl
 import com.android.systemui.statusbar.notification.row.domain.interactor.BundleInteractor
 import com.android.systemui.util.time.systemClock
 
-val Kosmos.bundleInteractor by
-    Kosmos.Fixture {
-        BundleInteractor(
-            repository = testBundleRepository,
-            appIconProvider = appIconProvider,
-            context = applicationContext,
-            backgroundDispatcher = testDispatcher,
-            systemClock = systemClock,
-        )
-    }
+val Kosmos.bundleInteractor by Kosmos.Fixture {
+    BundleInteractor(
+        repository = testBundleRepository,
+        appIconProvider = appIconProvider,
+        context = applicationContext,
+        backgroundDispatcher = testDispatcher,
+        systemClock = systemClock,
+    )
+}

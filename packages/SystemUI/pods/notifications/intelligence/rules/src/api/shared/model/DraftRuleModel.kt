@@ -34,7 +34,12 @@ data class DraftFilterModel(
      * The apps that this rule applies to. Null if included apps are not part of the rule filter.
      * [android.app.NotificationRule.Filter.getIncludedPackageUids].
      */
-    val includedApps: RuleValue<IncludedAppsModel>? = null,
+    val includedApps: RuleValue<AppsListModel>? = null,
+    /**
+     * The apps that this rule should *not* apply to. Null if excluded apps are not part of the rule
+     * filter. See [android.app.NotificationRule.Filter.getExcludedPackageUids].
+     */
+    val excludedApps: RuleValue<AppsListModel>? = null,
     /**
      * The keywords that the notification must contain in order for the rule to apply. Null if
      * keywords are not part of the rule filter. See
@@ -48,9 +53,17 @@ data class DraftFilterModel(
     /** True if any parts of the filter are still ambiguous. */
     val hasAmbiguousValues: Boolean
         get() {
-            return people is RuleValue.Ambiguous || includedApps is RuleValue.Ambiguous
+            return people is RuleValue.Ambiguous ||
+                includedApps is RuleValue.Ambiguous ||
+                excludedApps is RuleValue.Ambiguous
         }
 }
+
+/** The equivalent of [ConditionsModel] for draft rules. */
+data class DraftConditionsModel(
+    val times: List<TimeModel> = emptyList()
+    // TODO: b/478225883 - Support ambiguous values for the location condition.
+)
 
 /**
  * Represents a **draft** of a notification rule. Notification rules control when and how
@@ -67,42 +80,57 @@ sealed interface DraftRuleModel {
     /** The filter on the rule. See [android.app.NotificationRule.Filter]. */
     val filter: DraftFilterModel
 
+    /** The conditions for when the rule is active. See [android.app.NotificationRule.Condition]. */
+    val conditions: DraftConditionsModel
+
     /** True if any parts of the rule are still ambiguous. */
     val hasAmbiguousValues: Boolean
         get() = filter.hasAmbiguousValues
 
     /** This represents a new rule being created. */
-    data class New(override val action: ActionModel, override val filter: DraftFilterModel) :
-        DraftRuleModel
+    data class New(
+        override val action: ActionModel,
+        override val filter: DraftFilterModel = DraftFilterModel(),
+        override val conditions: DraftConditionsModel = DraftConditionsModel(),
+    ) : DraftRuleModel
 
     /** This represents a pre-existing rule being edited. */
     data class PreExisting(
         val id: Int,
         override val action: ActionModel,
-        override val filter: DraftFilterModel,
+        override val filter: DraftFilterModel = DraftFilterModel(),
+        override val conditions: DraftConditionsModel = DraftConditionsModel(),
     ) : DraftRuleModel
 
     /** Copies this draft, changing the given values. */
     fun copyDraft(
         action: ActionModel = this.action,
         filter: DraftFilterModel = this.filter,
+        conditions: DraftConditionsModel = this.conditions,
     ): DraftRuleModel {
         return when (this) {
-            is New -> this.copy(action = action, filter = filter)
-            is PreExisting -> this.copy(action = action, filter = filter)
+            is New -> this.copy(action = action, filter = filter, conditions = conditions)
+            is PreExisting -> this.copy(action = action, filter = filter, conditions = conditions)
         }
     }
 
     companion object {
         /** Converts a rule to a draft version so it can be edited. */
         fun RuleModel.toDraft(): DraftRuleModel {
-            return PreExisting(id = id, action = action, filter = filter.toDraft())
+            require(!isSystemRule) { "System rules cannot be edited" }
+            return PreExisting(
+                id = id,
+                action = action,
+                filter = filter.toDraft(),
+                conditions = conditions.toDraft(),
+            )
         }
 
         private fun FilterModel?.toDraft(): DraftFilterModel {
             return DraftFilterModel(
                 people = this?.people.toDraft(),
                 includedApps = this?.includedApps.toDraft(),
+                excludedApps = this?.excludedApps.toDraft(),
                 keywords = this?.keywords,
             )
         }
@@ -116,13 +144,24 @@ sealed interface DraftRuleModel {
             }
         }
 
+        private fun ConditionsModel?.toDraft(): DraftConditionsModel {
+            return DraftConditionsModel(times = this?.times ?: emptyList())
+        }
+
         /**
          * Converts a new draft rule to a fully fledged rule.
          *
          * @throws IllegalStateException if any of the values in [filter] are [RuleValue.Ambiguous].
          */
         fun New.toFullRule(id: Int): RuleModel {
-            return RuleModel(id = id, action = this.action, filter = this.filter.toFullFilter())
+            return RuleModel(
+                id = id,
+                action = this.action,
+                filter = this.filter.toFullFilter(),
+                conditions = this.conditions.toFullConditions(),
+                // Users can never create system rules
+                isSystemRule = false,
+            )
         }
 
         /**
@@ -135,14 +174,23 @@ sealed interface DraftRuleModel {
                 id = this.id,
                 action = this.action,
                 filter = this.filter.toFullFilter(),
+                conditions = this.conditions.toFullConditions(),
+                // Users can never edit system rules
+                isSystemRule = false,
             )
         }
 
         private fun DraftFilterModel.toFullFilter(): FilterModel? {
-            if (this.people != null || this.includedApps != null || this.keywords != null) {
+            if (
+                this.people != null ||
+                    this.includedApps != null ||
+                    this.excludedApps != null ||
+                    this.keywords != null
+            ) {
                 return FilterModel(
                     people = this.people.toFullValue(),
                     includedApps = this.includedApps.toFullValue(),
+                    excludedApps = this.excludedApps.toFullValue(),
                     keywords = this.keywords,
                 )
             }
@@ -159,6 +207,14 @@ sealed interface DraftRuleModel {
                     )
                 }
                 null -> null
+            }
+        }
+
+        private fun DraftConditionsModel.toFullConditions(): ConditionsModel? {
+            return if (this.times.isNotEmpty()) {
+                ConditionsModel(times = this.times)
+            } else {
+                null
             }
         }
     }
@@ -188,12 +244,12 @@ sealed interface ActionModel {
 }
 
 /** Represents a single aspect of a notification rule. */
-public sealed interface RuleValue<T> {
+sealed interface RuleValue<T> {
     /** This aspect is fully specified and has the value [value]. */
-    public data class Specified<T>(val value: T) : RuleValue<T>
+    data class Specified<T>(val value: T) : RuleValue<T>
 
     /** This aspect is underspecified and must be clarified by the user in the edit UI. */
-    public data class Ambiguous<T>(
+    data class Ambiguous<T>(
         /** The text to show in the UI before the user clarifies the value. */
         val placeholderText: String
     ) : RuleValue<T>

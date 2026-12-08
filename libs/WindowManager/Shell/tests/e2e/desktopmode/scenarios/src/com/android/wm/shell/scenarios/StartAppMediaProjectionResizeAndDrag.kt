@@ -41,6 +41,9 @@ abstract class StartAppMediaProjectionResizeAndDrag : TestScenarioBase() {
 
     @Before
     fun setup() {
+        if (mediaProjectionAppHelper.isComposeUI) {
+            targetApp.launchViaIntent(wmHelper)
+        }
         testApp.enterDesktopMode(wmHelper, device)
     }
 
@@ -61,7 +64,7 @@ abstract class StartAppMediaProjectionResizeAndDrag : TestScenarioBase() {
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
-        targetApp.exit(wmHelper)
+        testApp.exit()
+        targetApp.exit()
     }
 }

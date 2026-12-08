@@ -16,7 +16,6 @@
 
 package com.android.server.biometrics;
 
-import static android.hardware.biometrics.BiometricAuthenticator.TYPE_ANY_BIOMETRIC;
 import static android.hardware.biometrics.BiometricAuthenticator.TYPE_CREDENTIAL;
 import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FACE;
 import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FINGERPRINT;
@@ -168,8 +167,9 @@ class PreAuthInfo {
 
         final List<BiometricSensor> eligibleSensors = new ArrayList<>();
         List<Pair<BiometricSensor, Integer>> ineligibleSensors = new ArrayList<>();
-        final boolean isComputerControlledDisplay = virtualDeviceManagerInternal != null
-                && virtualDeviceManagerInternal.isComputerControlDisplay(promptInfo.getDisplayId());
+        final boolean isActiveComputerControlledDisplay = virtualDeviceManagerInternal != null
+                && virtualDeviceManagerInternal.isActiveComputerControlDisplay(
+                         promptInfo.getDisplayId());
 
         if (biometricRequested) {
             for (BiometricSensor sensor : sensors) {
@@ -206,8 +206,7 @@ class PreAuthInfo {
             promptInfo.notifyVdmAuthenticationRequested();
         }
 
-        if (com.android.server.biometrics.Flags.bpComputerControlled()
-                && isComputerControlledDisplay) {
+        if (isActiveComputerControlledDisplay) {
             Slog.d(TAG, "Disabling auth since display is computer controlled.");
 
             List<Pair<BiometricSensor, Integer>> updatedIneligibleSensors = new ArrayList<>();
@@ -239,41 +238,19 @@ class PreAuthInfo {
     private static boolean updateAuthenticatorsIfIdentityCheckIsActive(PromptInfo promptInfo,
             int effectiveUserId, ITrustManager trustManager,
             BiometricService.SettingObserver settingObserver) {
-        if (!Flags.identityCheckTestApi() && dropCredentialFallback(promptInfo.getAuthenticators(),
-                settingObserver.getMandatoryBiometricsEnabledAndRequirementsSatisfiedForUser(
-                        promptInfo, effectiveUserId), trustManager)) {
+        final boolean shouldApplyIdentityCheck =
+                Utils.shouldApplyIdentityCheck(promptInfo.getAuthenticators());
+        if (!shouldApplyIdentityCheck) {
+            promptInfo.setIdentityCheckInactiveReason(
+                    IdentityCheckInfo.IDENTITY_CHECK_AUTHENTICATORS_INVALID);
+        }
+        if (shouldApplyIdentityCheck
+                && settingObserver.isIdentityCheckActive(promptInfo, effectiveUserId)) {
             promptInfo.setAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
             promptInfo.setIdentityCheckActive(true);
-        } else if (Flags.identityCheckTestApi()) {
-            final boolean shouldApplyIdentityCheck =
-                    Utils.shouldApplyIdentityCheck(promptInfo.getAuthenticators());
-            if (!shouldApplyIdentityCheck) {
-                promptInfo.setIdentityCheckInactiveReason(
-                        IdentityCheckInfo.IDENTITY_CHECK_AUTHENTICATORS_INVALID);
-            }
-            if (shouldApplyIdentityCheck
-                    && settingObserver.isIdentityCheckActive(promptInfo, effectiveUserId)) {
-                promptInfo.setAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
-                promptInfo.setIdentityCheckActive(true);
-            }
         }
 
         return promptInfo.isIdentityCheckActive();
-    }
-
-    private static boolean dropCredentialFallback(int authenticators,
-            boolean isMandatoryBiometricsEnabled, ITrustManager trustManager) {
-        if (isMandatoryBiometricsEnabled && Utils.shouldApplyIdentityCheck(authenticators)) {
-            try {
-                final boolean isInSignificantPlace = trustManager.isInSignificantPlace();
-                return !isInSignificantPlace;
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Remote exception while trying to check "
-                        + "if user is in a trusted location.");
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -415,8 +392,7 @@ class PreAuthInfo {
             }
         }
 
-        if (com.android.server.biometrics.Flags.bpComputerControlled()
-                && biometricComputerControlled != null) {
+        if (biometricComputerControlled != null) {
             return biometricComputerControlled;
         }
 
@@ -460,10 +436,7 @@ class PreAuthInfo {
             cameraPrivacyEnabled = mBiometricCameraManager.isCameraPrivacyEnabled();
         }
 
-        if (!Flags.externalBp() && isExternalDisplay()) {
-            status = BIOMETRIC_HARDWARE_NOT_DETECTED;
-            modality = TYPE_ANY_BIOMETRIC | TYPE_CREDENTIAL;
-        } else if (mBiometricRequested && credentialRequested) {
+        if (mBiometricRequested && credentialRequested) {
             if (credentialAvailable || !eligibleSensors.isEmpty()) {
                 for (BiometricSensor sensor : eligibleSensors) {
                     modality |= sensor.modality;
@@ -486,9 +459,8 @@ class PreAuthInfo {
                 // Pick the first sensor error if it exists
                 if (!ineligibleSensors.isEmpty()) {
                     final Pair<BiometricSensor, Integer> pair = calculateErrorByPriority();
-                    if (com.android.server.biometrics.Flags.returnCredentialNotEnrolled()
-                            && (pair.second == BIOMETRIC_INSUFFICIENT_STRENGTH
-                            || pair.second == BIOMETRIC_INSUFFICIENT_STRENGTH_AFTER_DOWNGRADE)) {
+                    if (pair.second == BIOMETRIC_INSUFFICIENT_STRENGTH
+                            || pair.second == BIOMETRIC_INSUFFICIENT_STRENGTH_AFTER_DOWNGRADE) {
                         modality |= TYPE_CREDENTIAL;
                         status = CREDENTIAL_NOT_ENROLLED;
                     } else {

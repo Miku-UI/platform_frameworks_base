@@ -19,10 +19,12 @@ package android.graphics;
 import android.annotation.ColorInt;
 import android.annotation.ColorLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.Size;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.fonts.Font;
@@ -60,7 +62,7 @@ public class Canvas extends BaseCanvas {
     private static boolean sCompatibilityRestore = false;
     private static boolean sCompatibilitySetBitmap = false;
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public long getNativeCanvasWrapper() {
         return mNativeCanvasWrapper;
@@ -127,9 +129,10 @@ public class Canvas extends BaseCanvas {
     }
 
     /**
-     *  @hide Needed by android.graphics.pdf.PdfDocument, but should not be called from
+     * Needed by android.graphics.pdf.PdfDocument, but should not be called from
      *  outside the UI rendering module.
      */
+    @Hide
     public Canvas(long nativeCanvas) {
         if (nativeCanvas == 0) {
             throw new IllegalStateException();
@@ -158,9 +161,8 @@ public class Canvas extends BaseCanvas {
      *
      * @see android.view.accessibility.AccessibilityManager#isHighContrastTextEnabled()
      * @return True if high contrast text is enabled, false otherwise.
-     *
-     * @hide
      */
+    @Hide
     public boolean isHighContrastTextEnabled() {
         return nIsHighContrastText(mNativeCanvasWrapper);
     }
@@ -318,7 +320,7 @@ public class Canvas extends BaseCanvas {
         mDensity = density;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public void setScreenDensity(int density) {
         mScreenDensity = density;
@@ -348,7 +350,7 @@ public class Canvas extends BaseCanvas {
 
     // the SAVE_FLAG constants must match their native equivalents
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true,
             value = {
                 ALL_SAVE_FLAG
@@ -358,43 +360,40 @@ public class Canvas extends BaseCanvas {
 
     /**
      * Restore the current matrix when restore() is called.
-     * @removed
      * @deprecated Use the flagless version of {@link #save()}, {@link #saveLayer(RectF, Paint)} or
      *             {@link #saveLayerAlpha(RectF, int)}. For saveLayer() calls the matrix
      *             was always restored for {@link #isHardwareAccelerated() Hardware accelerated}
      *             canvases and as of API level {@value Build.VERSION_CODES#O} that is the default
      *             behavior for all canvas types.
      */
+    @RemovedFromApi
     public static final int MATRIX_SAVE_FLAG = 0x01;
 
     /**
      * Restore the current clip when restore() is called.
-     *
-     * @removed
      * @deprecated Use the flagless version of {@link #save()}, {@link #saveLayer(RectF, Paint)} or
      *             {@link #saveLayerAlpha(RectF, int)}. For saveLayer() calls the clip
      *             was always restored for {@link #isHardwareAccelerated() Hardware accelerated}
      *             canvases and as of API level {@value Build.VERSION_CODES#O} that is the default
      *             behavior for all canvas types.
      */
+    @RemovedFromApi
     public static final int CLIP_SAVE_FLAG = 0x02;
 
     /**
      * The layer requires a per-pixel alpha channel.
-     *
-     * @removed
      * @deprecated This flag is ignored. Use the flagless version of {@link #saveLayer(RectF, Paint)}
      *             {@link #saveLayerAlpha(RectF, int)}.
      */
+    @RemovedFromApi
     public static final int HAS_ALPHA_LAYER_SAVE_FLAG = 0x04;
 
     /**
      * The layer requires full 8-bit precision for each color channel.
-     *
-     * @removed
      * @deprecated This flag is ignored. Use the flagless version of {@link #saveLayer(RectF, Paint)}
      *             {@link #saveLayerAlpha(RectF, int)}.
      */
+    @RemovedFromApi
     public static final int FULL_COLOR_LAYER_SAVE_FLAG = 0x08;
 
     /**
@@ -403,12 +402,10 @@ public class Canvas extends BaseCanvas {
      * omit this flag for any call to <code>saveLayer()</code> and
      * <code>saveLayerAlpha()</code> variants. Not passing this flag generally
      * triggers extremely poor performance with hardware accelerated rendering.
-     *
-     * @removed
      * @deprecated This flag results in poor performance and the same effect can be achieved with
      *             a single layer or multiple draw commands with different clips.
-     *
      */
+    @RemovedFromApi
     public static final int CLIP_TO_LAYER_SAVE_FLAG = 0x10;
 
     /**
@@ -456,13 +453,12 @@ public class Canvas extends BaseCanvas {
      * clipPath will all operate as usual, but when the balancing call to
      * restore() is made, those calls will be forgotten, and the settings that
      * existed before the save() will be reinstated.
-     *
-     * @removed
      * @deprecated Use {@link #save()} instead.
      * @param saveFlags flag bits that specify which parts of the Canvas state
      *                  to save/restore
      * @return The value to pass to restoreToCount() to balance this save()
      */
+    @RemovedFromApi
     public int save(@Saveflags int saveFlags) {
         return nSave(mNativeCanvasWrapper, saveFlags);
     }
@@ -538,19 +534,17 @@ public class Canvas extends BaseCanvas {
         return saveLayer(bounds, paint, ALL_SAVE_FLAG);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public int saveUnclippedLayer(int left, int top, int right, int bottom) {
         return nSaveUnclippedLayer(mNativeCanvasWrapper, left, top, right, bottom);
     }
 
     /**
-     * @hide
      * @param saveCount The save level to restore to.
      * @param paint     This is copied and is applied to the area within the unclipped layer's
      *                  bounds (i.e. equivalent to a drawPaint()) before restore() is called.
      */
+    @Hide
     public void restoreUnclippedLayer(int saveCount, Paint paint) {
         nRestoreUnclippedLayer(mNativeCanvasWrapper, saveCount, paint.getNativeInstance());
     }
@@ -904,9 +898,9 @@ public class Canvas extends BaseCanvas {
      * DON'T USE THIS METHOD.  It exists only to support a particular legacy behavior in
      * the view system and will be removed as soon as that code is refactored to no longer
      * depend on this behavior.
-     * @hide
      */
-    public boolean clipRectUnion(@NonNull Rect rect) {
+    @Hide
+    public final boolean clipRectUnion(@NonNull Rect rect) {
         return nClipRect(mNativeCanvasWrapper, rect.left, rect.top, rect.right, rect.bottom,
                 Region.Op.UNION.nativeInt);
     }
@@ -1110,11 +1104,10 @@ public class Canvas extends BaseCanvas {
      * @param region The region to operate on the current clip, based on op
      * @param op How the clip is modified
      * @return true if the resulting is non-empty
-     *
-     * @removed
      * @deprecated Unlike all other clip calls this API does not respect the
      *             current matrix. Use {@link #clipRect(Rect)} as an alternative.
      */
+    @RemovedFromApi
     @Deprecated
     public boolean clipRegion(@NonNull Region region, @NonNull Region.Op op) {
         return false;
@@ -1129,11 +1122,10 @@ public class Canvas extends BaseCanvas {
      *
      * @param region The region to operate on the current clip, based on op
      * @return true if the resulting is non-empty
-     *
-     * @removed
      * @deprecated Unlike all other clip calls this API does not respect the
      *             current matrix. Use {@link #clipRect(Rect)} as an alternative.
      */
+    @RemovedFromApi
     @Deprecated
     public boolean clipRegion(@NonNull Region region) {
         return false;
@@ -1403,9 +1395,8 @@ public class Canvas extends BaseCanvas {
 
     /**
      * Releases the resources associated with this canvas.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void release() {
         mNativeCanvasWrapper = 0;
@@ -1417,9 +1408,8 @@ public class Canvas extends BaseCanvas {
 
     /**
      * Free up as much memory as possible from private caches (e.g. fonts, images)
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static void freeCaches() {
         nFreeCaches();
@@ -1427,9 +1417,8 @@ public class Canvas extends BaseCanvas {
 
     /**
      * Free up text layout caches
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static void freeTextLayoutCaches() {
         nFreeTextLayoutCaches();
@@ -1937,7 +1926,6 @@ public class Canvas extends BaseCanvas {
      * @param region The region to be drawn
      * @param paint The paint used to draw the region
      */
-    @FlaggedApi(Flags.FLAG_DRAW_REGION)
     public void drawRegion(@NonNull Region region, @NonNull Paint paint) {
         super.drawRegion(region, paint);
     }

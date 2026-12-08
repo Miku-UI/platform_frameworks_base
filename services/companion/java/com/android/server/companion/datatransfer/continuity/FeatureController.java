@@ -19,31 +19,40 @@ package com.android.server.companion.datatransfer.continuity;
 import android.annotation.NonNull;
 import android.companion.AssociationInfo;
 import android.util.Slog;
+
 import com.android.internal.annotations.GuardedBy;
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.TaskStackBroadcastMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.TaskStackSubscriptionUpdateMessage;
 import com.android.server.companion.datatransfer.continuity.messages.TaskContinuityMessage;
-import com.android.server.companion.datatransfer.continuity.messages.TaskStackBroadcastMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipAccessedMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipChangedMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipItemRequestMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipItemRequestResponseMessage;
+
+import java.util.List;
 import java.util.Objects;
 
 /**
  * Base class for a feature controller. This class is meant to be instantiated once, and then
- * enabled and disabled as needed. This class manages its own instance of TaskContinuityMessenger.
+ * enabled and disabled as needed. This class manages its own instance of
+ * SystemDataTransportMessenger.
  */
-public abstract class FeatureController implements TaskContinuityMessenger.Listener {
+public abstract class FeatureController implements SystemDataTransportMessenger.Listener {
 
     @GuardedBy("this")
     private boolean mEnabled = false;
 
     protected final int mUserId;
 
-    protected final TaskContinuityMessenger mTaskContinuityMessenger;
+    protected final SystemDataTransportMessenger mSystemDataTransportMessenger;
 
     protected FeatureController(
-            int userId, @NonNull TaskContinuityMessenger taskContinuityMessenger) {
+            int userId, @NonNull SystemDataTransportMessenger systemDataTransportMessenger) {
         this.mUserId = userId;
-        this.mTaskContinuityMessenger = Objects.requireNonNull(taskContinuityMessenger);
+        this.mSystemDataTransportMessenger = Objects.requireNonNull(systemDataTransportMessenger);
     }
 
     /** Returns true if the feature is enabled. */
@@ -64,7 +73,7 @@ public abstract class FeatureController implements TaskContinuityMessenger.Liste
             Slog.v(getTag(), "Enabling feature");
             mEnabled = true;
             onEnabled();
-            mTaskContinuityMessenger.addListener(this);
+            mSystemDataTransportMessenger.addListener(this);
             Slog.i(getTag(), "Feature enabled");
         }
     }
@@ -80,7 +89,7 @@ public abstract class FeatureController implements TaskContinuityMessenger.Liste
             Slog.v(getTag(), "Disabling feature");
             mEnabled = false;
             onDisabled();
-            mTaskContinuityMessenger.removeListener(this);
+            mSystemDataTransportMessenger.removeListener(this);
             Slog.i(getTag(), "Feature disabled");
         }
     }
@@ -123,38 +132,92 @@ public abstract class FeatureController implements TaskContinuityMessenger.Liste
             int associationId, @NonNull HandoffRequestResultMessage handoffRequestResultMessage) {}
 
     /**
-     * Called when an association is connected.
+     * Called when a UniversalClipboardClipDataTransferRequestMessage message is received.
      *
-     * @param associationInfo The AssociationInfo of the connected device.
+     * @param associationId The association ID of the device that sent the message.
+     * @param message The UniversalClipboardClipItemRequestMessage message.
      */
-    @Override
-    public void onAssociationConnected(@NonNull AssociationInfo associationInfo) {}
+    protected void onUniversalClipboardClipItemRequestMessageReceived(
+            int associationId, @NonNull UniversalClipboardClipItemRequestMessage message) {}
 
     /**
-     * Called when an association is disconnected.
+     * Called when a UniversalClipboardClipChangedMessage message is received.
      *
-     * @param associationId The association ID of the disconnected device.
+     * @param associationId The association ID of the device that sent the message.
+     * @param message The UniversalClipboardClipChangedMessage message.
+     */
+    protected void onUniversalClipboardClipChangedMessageReceived(
+            int associationId, @NonNull UniversalClipboardClipChangedMessage message) {}
+
+    /**
+     * Called when a UniversalClipboardClipItemRequestResponseMessage message is received.
+     *
+     * @param associationId The association ID of the device that sent the message.
+     * @param message The UniversalClipboardClipItemRequestResponseMessage message.
+     */
+    protected void onUniversalClipboardClipItemRequestResponseMessageReceived(
+            int associationId, @NonNull UniversalClipboardClipItemRequestResponseMessage message) {}
+
+    /**
+     * Called when a UniversalClipboardClipAccessedMessage message is received.
+     *
+     * @param associationId The association ID of the device that sent the message.
+     * @param message The UniversalClipboardClipAccessedMessage message.
+     */
+    protected void onUniversalClipboardClipAccessedMessageReceived(
+            int associationId, @NonNull UniversalClipboardClipAccessedMessage message) {}
+    /**
+     * Called when a TaskStackSubscriptionUpdateMessage message is received.
+     *
+     * @param associationId The association ID of the device that sent the message.
+     * @param message The TaskStackSubscriptionUpdateMessage message.
+     */
+    protected void onTaskStackSubscriptionUpdateMessageReceived(
+            int associationId, @NonNull TaskStackSubscriptionUpdateMessage message) {}
+
+    /**
+     * Called when the list of associations changes.
+     *
+     * @param associationInfos The list of associations.
      */
     @Override
-    public void onAssociationDisconnected(int associationId) {}
+    public void onAssociationsChanged(@NonNull List<AssociationInfo> associationInfos) {}
 
     @Override
     public void onMessageReceived(
             int associationId, @NonNull TaskContinuityMessage taskContinuityMessage) {
         Slog.v(getTag(), "Received message from association " + associationId);
-        if (taskContinuityMessage.taskStackBroadcastMessage() != null) {
-            onTaskStackBroadcastMessageReceived(
-                    associationId, taskContinuityMessage.taskStackBroadcastMessage());
+        TaskContinuityMessage.Data data = taskContinuityMessage.data();
+        if (data == null) {
+            return;
         }
 
-        if (taskContinuityMessage.handoffRequestMessage() != null) {
-            onHandoffRequestMessageReceived(
-                    associationId, taskContinuityMessage.handoffRequestMessage());
-        }
-
-        if (taskContinuityMessage.handoffRequestResultMessage() != null) {
-            onHandoffRequestResultMessageReceived(
-                    associationId, taskContinuityMessage.handoffRequestResultMessage());
+        switch (data) {
+            case TaskStackBroadcastMessage taskStackBroadcastMessage ->
+                    onTaskStackBroadcastMessageReceived(associationId, taskStackBroadcastMessage);
+            case HandoffRequestMessage handoffRequestMessage ->
+                    onHandoffRequestMessageReceived(associationId, handoffRequestMessage);
+            case HandoffRequestResultMessage handoffRequestResultMessage ->
+                    onHandoffRequestResultMessageReceived(
+                            associationId, handoffRequestResultMessage);
+            case UniversalClipboardClipChangedMessage universalClipboardClipChangedMessage ->
+                    onUniversalClipboardClipChangedMessageReceived(
+                            associationId, universalClipboardClipChangedMessage);
+            case UniversalClipboardClipItemRequestMessage
+                            universalClipboardClipItemRequestMessage ->
+                    onUniversalClipboardClipItemRequestMessageReceived(
+                            associationId, universalClipboardClipItemRequestMessage);
+            case UniversalClipboardClipItemRequestResponseMessage
+                            universalClipboardClipItemRequestResponseMessage ->
+                    onUniversalClipboardClipItemRequestResponseMessageReceived(
+                            associationId, universalClipboardClipItemRequestResponseMessage);
+            case UniversalClipboardClipAccessedMessage universalClipboardClipAccessedMessage ->
+                    onUniversalClipboardClipAccessedMessageReceived(
+                            associationId, universalClipboardClipAccessedMessage);
+            case TaskStackSubscriptionUpdateMessage taskStackSubscriptionUpdateMessage ->
+                    onTaskStackSubscriptionUpdateMessageReceived(
+                            associationId, taskStackSubscriptionUpdateMessage);
+            default -> {}
         }
     }
 }

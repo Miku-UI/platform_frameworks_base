@@ -16,6 +16,7 @@
 
 package android.graphics.drawable;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -84,7 +85,6 @@ public class BitmapDrawable extends Drawable {
 
     // Constants for {@link android.R.styleable#BitmapDrawable_tileMode}.
     private static final int TILE_MODE_UNDEFINED = -2;
-    private static final int TILE_MODE_DISABLED = -1;
     private static final int TILE_MODE_CLAMP = 0;
     private static final int TILE_MODE_REPEAT = 1;
     private static final int TILE_MODE_MIRROR = 2;
@@ -721,8 +721,9 @@ public class BitmapDrawable extends Drawable {
     }
 
     /**
-     * @hide Candidate for future API inclusion
+     * Candidate for future API inclusion
      */
+    @Hide
     @Override
     public void setXfermode(Xfermode xfermode) {
         mBitmapState.mPaint.setXfermode(xfermode);
@@ -744,9 +745,7 @@ public class BitmapDrawable extends Drawable {
         return this;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void clearMutated() {
         super.clearMutated();
         mMutated = false;

@@ -19,6 +19,7 @@ package com.android.server.am;
 import static android.Manifest.permission.INTERACT_ACROSS_PROFILES;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+import static android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON;
 import static android.app.ActivityManager.STOP_USER_ON_SWITCH_FALSE;
 import static android.app.ActivityManager.STOP_USER_ON_SWITCH_TRUE;
 import static android.app.ActivityManagerInternal.ALLOW_FULL_ONLY;
@@ -26,6 +27,7 @@ import static android.app.ActivityManagerInternal.ALLOW_NON_FULL;
 import static android.app.ActivityManagerInternal.ALLOW_NON_FULL_IN_PROFILE;
 import static android.app.ActivityManagerInternal.ALLOW_PROFILES_OR_NON_FULL;
 import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_CALLBACK;
+import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_USER_ID;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.os.UserManager.USER_TYPE_PROFILE_MANAGED;
 import static android.testing.DexmakerShareClassLoaderRule.runWithDexmakerShareClassLoader;
@@ -105,6 +107,7 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -122,6 +125,7 @@ import com.android.server.FgThread;
 import com.android.server.SystemService;
 import com.android.server.am.UserController.UserAndLmkThreshold;
 import com.android.server.am.UserState.KeyEvictedCallback;
+import com.android.server.am.psc.OomAdjuster;
 import com.android.server.locksettings.LockSettingsInternal;
 import com.android.server.pm.UserJourneyLogger;
 import com.android.server.pm.UserManagerInternal;
@@ -222,8 +226,6 @@ public class UserControllerTest {
 
             mInjector = spy(new TestInjector(getInstrumentation().getTargetContext()));
             doNothing().when(mInjector).clearAllLockedTasks(anyString());
-            doNothing().when(mInjector).startHomeActivity(anyInt(), anyString());
-            doReturn(false).when(mInjector).taskSupervisorSwitchUser(anyInt(), any());
             doNothing().when(mInjector).taskSupervisorResumeFocusedStackTopActivity();
             doNothing().when(mInjector).systemServiceManagerOnUserStopped(anyInt());
             doNothing().when(mInjector).systemServiceManagerOnUserCompletedEvent(
@@ -233,7 +235,7 @@ public class UserControllerTest {
             doNothing().when(mInjector).activityManagerOnUserStopped(anyInt());
             doNothing().when(mInjector).clearBroadcastQueueForUser(anyInt());
             doNothing().when(mInjector).taskSupervisorRemoveUser(anyInt());
-            doNothing().when(mInjector).lockDeviceNowAndWaitForKeyguardShown();
+            doNothing().when(mInjector).lockDeviceNowAndWaitForKeyguardShown(anyInt());
             mockIsUsersOnSecondaryDisplaysEnabled(false);
             // All UserController params are set to default.
 
@@ -428,6 +430,7 @@ public class UserControllerTest {
                 /* hideUserSwitchingUiDuringSetup= */ false);
 
         assertTrue(mUserController.startUser(TEST_PRE_CREATED_USER_ID, USER_START_MODE_BACKGROUND));
+        waitForUserUnlockingToComplete();
         // Make sure no intents have been fired for pre-created users.
         assertTrue(mInjector.mSentIntents.isEmpty());
 
@@ -441,6 +444,82 @@ public class UserControllerTest {
         assertWithMessage("wrong binder message calls").that(
                 mInjector.mHandler.getMessageCodes()).containsExactly(USER_START_MSG,
                 USER_UNLOCK_MSG);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_PREVENT_EXPLICIT_BACKGROUND_START_OF_DISALLOWED_USERS)
+    public void testStartUser_disallowRunInBackground_fullUser() {
+        when(mInjector.mUserManagerMock.hasUserRestriction(
+                eq(UserManager.DISALLOW_RUN_IN_BACKGROUND), eq(TEST_USER_ID))).thenReturn(true);
+
+        boolean started = mUserController.startUser(TEST_USER_ID, USER_START_MODE_BACKGROUND);
+
+        assertFalse(started);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_PREVENT_EXPLICIT_BACKGROUND_START_OF_DISALLOWED_USERS)
+    public void testStartUser_disallowRunInBackground_profile_parentInBackground() {
+        mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
+                /* maxRunningUsers= */ 3, /* delayUserDataLocking= */ false,
+                /* backgroundUserConsideredDispensableTimeSecs= */ -1,
+                /* skipKeyguardWhenSwitchingToUnlockedUsers= */ false,
+                /* hideUserSwitchingUiDuringSetup= */ false);
+
+        UserInfo profile = setUpUser(TEST_USER_ID1, UserInfo.FLAG_PROFILE);
+        UserInfo parent = setUpUser(TEST_USER_ID, DEFAULT_USER_FLAGS);
+        profile.profileGroupId = TEST_USER_ID;
+        when(mInjector.mUserManagerMock.getProfileParent(eq(TEST_USER_ID1))).thenReturn(parent);
+        when(mInjector.mUserManagerMock.hasUserRestriction(
+                eq(UserManager.DISALLOW_RUN_IN_BACKGROUND), eq(TEST_USER_ID1))).thenReturn(true);
+
+        // Put TEST_USER_ID (the parent) into the background.
+        setUpUser(SYSTEM_USER_ID, DEFAULT_USER_FLAGS);
+        addForegroundUserAndContinueUserSwitch(TEST_USER_ID, SYSTEM_USER_ID, 1, false, false);
+        addForegroundUserAndContinueUserSwitch(SYSTEM_USER_ID, TEST_USER_ID, 2, false, false);
+
+        boolean started = mUserController.startUser(TEST_USER_ID1, USER_START_MODE_BACKGROUND);
+
+        assertFalse(started);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_PREVENT_EXPLICIT_BACKGROUND_START_OF_DISALLOWED_USERS)
+    public void testStartUser_disallowRunInBackground_profile_parentInForeground() {
+        mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
+                /* maxRunningUsers= */ 3, /* delayUserDataLocking= */ false,
+                /* backgroundUserConsideredDispensableTimeSecs= */ -1,
+                /* skipKeyguardWhenSwitchingToUnlockedUsers= */ false,
+                /* hideUserSwitchingUiDuringSetup= */ false);
+
+        UserInfo profile = setUpUser(TEST_USER_ID1, UserInfo.FLAG_PROFILE);
+        UserInfo parent = setUpUser(TEST_USER_ID, DEFAULT_USER_FLAGS);
+        profile.profileGroupId = TEST_USER_ID;
+        when(mInjector.mUserManagerMock.getProfileParent(eq(TEST_USER_ID1))).thenReturn(parent);
+        when(mInjector.mUserManagerMock.hasUserRestriction(
+                eq(UserManager.DISALLOW_RUN_IN_BACKGROUND), eq(TEST_USER_ID1))).thenReturn(true);
+
+        // Put TEST_USER_ID (the parent) into the foreground.
+        setUpUser(SYSTEM_USER_ID, DEFAULT_USER_FLAGS);
+        addForegroundUserAndContinueUserSwitch(TEST_USER_ID, SYSTEM_USER_ID, 1, false, false);
+
+        boolean started = mUserController.startUser(TEST_USER_ID1, USER_START_MODE_BACKGROUND);
+
+        assertTrue(started);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_PREVENT_EXPLICIT_BACKGROUND_START_OF_DISALLOWED_USERS)
+    public void testStartUser_disallowRunInBackground_parentlessProfile() {
+        UserInfo profile = setUpUser(TEST_USER_ID1, UserInfo.FLAG_PROFILE);
+        profile.profileGroupId = UserInfo.NO_PROFILE_GROUP_ID;
+        when(mInjector.mUserManagerMock.getProfileParent(eq(TEST_USER_ID1))).thenReturn(null);
+        when(mInjector.mUserManagerMock.hasUserRestriction(
+                eq(UserManager.DISALLOW_RUN_IN_BACKGROUND), eq(TEST_USER_ID1))).thenReturn(true);
+
+        boolean started = mUserController.startUser(TEST_USER_ID1, USER_START_MODE_BACKGROUND);
+
+        assertTrue(started);
     }
 
     private void startUserAssertions(
@@ -482,18 +561,29 @@ public class UserControllerTest {
     }
 
     @Test
-    public void testFailedStartUserInForeground() {
+    public void shouldResetPowerModeAndSwitchingUserWhenForegroundStartFails() {
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ false,
                 /* maxRunningUsers= */ 3, /* delayUserDataLocking= */ false,
                 /* backgroundUserConsideredDispensableTimeSecs= */
                 -1, /* skipKeyguardWhenSwitchingToUnlockedUsers= */ false,
                 /* hideUserSwitchingUiDuringSetup= */ false);
 
+        mInjector.mHandler.mRunCallbacksImmediately = false;
         mUserController.startUserInForeground(NONEXIST_USER_ID);
+
+        verify(mInjector.getPowerManagerInternal()).setPowerMode(
+                eq(PowerManagerInternal.MODE_FIXED_PERFORMANCE), eq(true));
         verify(mInjector.getWindowManager(), times(1)).setSwitchingUser(anyBoolean());
         verify(mInjector.getWindowManager()).setSwitchingUser(false);
 
         verifyUserNeverAssignedToDisplay();
+
+        // endUserSwitch should be posted to the handler
+        verify(mInjector.getPowerManagerInternal(), never()).setPowerMode(
+                eq(PowerManagerInternal.MODE_FIXED_PERFORMANCE), eq(false));
+        mInjector.mHandler.runPendingCallbacks();
+        verify(mInjector.getPowerManagerInternal()).setPowerMode(
+                eq(PowerManagerInternal.MODE_FIXED_PERFORMANCE), eq(false));
     }
 
     @Test
@@ -733,7 +823,7 @@ public class UserControllerTest {
     /** Test scheduling judgement of background users after a user-switch. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_switch() {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -779,7 +869,7 @@ public class UserControllerTest {
     /** Test scheduling judgement of background users that were started in the background. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_startInBackground() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -816,7 +906,7 @@ public class UserControllerTest {
     /** Test lack of scheduling judgement of background users if config has it disabled. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_configOff() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         // Disable default background scheduled judging via a value of -1.
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
@@ -833,7 +923,7 @@ public class UserControllerTest {
     /** Test no scheduling judgement for foreground profiles until they leave the foreground. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_foregroundProfiles() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -889,7 +979,7 @@ public class UserControllerTest {
     /** Test schedule for judging a background user is cleared when the user is stopped. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_cancelWhenStopUser() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -929,7 +1019,7 @@ public class UserControllerTest {
     /** Test schedule for judging background user is not set if it only started temporarily. */
     @Test
     public void testScheduleJudgementOfBackgroundUser_skipIfTempStart() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -965,7 +1055,7 @@ public class UserControllerTest {
     @Test
     public void testJudgeFateOfBackgroundUser_firstJudgementSchedulesFinalJudgement()
             throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -995,7 +1085,7 @@ public class UserControllerTest {
 
     @Test
     public void testJudgeFateOfBackgroundUser_allTrialPhases() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1013,7 +1103,7 @@ public class UserControllerTest {
 
     @Test
     public void testJudgeFateOfBackgroundUser_lmkNotIncreased() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1053,7 +1143,7 @@ public class UserControllerTest {
 
     @Test
     public void testJudgeFateOfBackgroundUser_cancelledByStopUser() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1076,7 +1166,7 @@ public class UserControllerTest {
 
     @Test
     public void testJudgeFateOfBackgroundUser_cancelledByForegroundStart() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1100,7 +1190,7 @@ public class UserControllerTest {
     /** Test schedule for stopping background user is cleared when the user is stopped. */
     @Test
     public void testScheduleStopOfBackgroundUser_stopUser() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1111,11 +1201,13 @@ public class UserControllerTest {
         // TEST_USER_ID will temporarily start but then later explicitly be stopped.
         setUpUser(TEST_USER_ID, DEFAULT_USER_FLAGS);
         mUserController.startUserInBackgroundTemporarily(TEST_USER_ID, 5);
+        waitForUserUnlockingToComplete();
         mUserStates.put(TEST_USER_ID, mUserController.getStartedUserState(TEST_USER_ID));
 
         // TEST_USER_ID1 is irrelevant and just to ensure it isn't affected by TEST_USER_ID's stop.
         setUpUser(TEST_USER_ID1, DEFAULT_USER_FLAGS);
         mUserController.startUserInBackgroundTemporarily(TEST_USER_ID1, 5);
+        waitForUserUnlockingToComplete();
         mUserStates.put(TEST_USER_ID, mUserController.getStartedUserState(TEST_USER_ID1));
 
         assertRunningUsersIgnoreOrder(SYSTEM_USER_ID, TEST_USER_ID, TEST_USER_ID1);
@@ -1134,6 +1226,7 @@ public class UserControllerTest {
 
         // Restart the user and check that its stopping schedule still works as expected.
         mUserController.startUserInBackgroundTemporarily(TEST_USER_ID, 3);
+        waitForUserUnlockingToComplete();
 
         assertRunningUsersIgnoreOrder(SYSTEM_USER_ID, TEST_USER_ID, TEST_USER_ID1);
         assertAndProcessScheduledStopBackgroundUser(true, TEST_USER_ID);
@@ -1144,7 +1237,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users via startUserInBackgroundTemporarily. */
     @Test
     public void testScheduleStopOfBackgroundUser_startInBackgroundTemporarily() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         // startUserInBackgroundTemporarily should work regardless.
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
@@ -1168,7 +1261,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users that were started multiples times in bg. */
     @Test
     public void testScheduleStopOfBackgroundUser_multipleSchedulesObeyLast() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1204,7 +1297,7 @@ public class UserControllerTest {
     /** Test that startUserInBackgroundTemporarily has no effect if user already running forever. */
     @Test
     public void testScheduleStopOfBackgroundUser_startForeverThenStartTemp() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1230,7 +1323,7 @@ public class UserControllerTest {
     /** Test that startUserInBackgroundTemporarily won't stop if subsequently started forever. */
     @Test
     public void testScheduleStopOfBackgroundUser_startTempThenStartForever() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1254,7 +1347,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users - reschedule if current user is a guest. */
     @Test
     public void testScheduleStopOfBackgroundUser_rescheduleWhenGuest() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1309,7 +1402,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users - reschedule if user with a scheduled alarm. */
     @Test
     public void testScheduleStopOfBackgroundUser_rescheduleIfAlarm() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1347,7 +1440,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users - reschedule if user is sounding audio. */
     @Test
     public void testScheduleStopOfBackgroundUser_rescheduleIfAudio() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -1376,7 +1469,7 @@ public class UserControllerTest {
     /** Test scheduling stopping of background users - reschedule if user has visible activity. */
     @Test
     public void testScheduleStopOfBackgroundUser_rescheduleIfVisibleActivity() throws Exception {
-        assumeFalse(UserManager.isVisibleBackgroundUsersEnabled());
+        assumeFalse(UserManager.isVisibleBackgroundFullUsersEnabled());
 
         mUserController.setInitialConfig(/* userSwitchUiEnabled= */ true,
                 /* maxRunningUsers= */ 10, /* delayUserDataLocking= */ false,
@@ -2300,6 +2393,7 @@ public class UserControllerTest {
 
     /** Tests handleIncomingUser() for a variety of permissions and situations. */
     @Test
+    @DisableFlags(android.multiuser.Flags.FLAG_CONSOLIDATE_CROSS_USER_PERMISSION_CHECKS)
     public void testHandleIncomingUser() throws Exception {
         final UserInfo user1a = new UserInfo(111, "user1a", 0);
         final UserInfo user1b = new UserInfo(112, "user1b", 0);
@@ -2318,6 +2412,9 @@ public class UserControllerTest {
         when(mInjector.checkComponentPermission(
                 eq(INTERACT_ACROSS_USERS_FULL), anyInt(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
+        when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS_SINGLETON), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
         when(mInjector.checkComponentPermission(
                 eq(INTERACT_ACROSS_USERS), anyInt(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(PackageManager.PERMISSION_DENIED);
@@ -2338,6 +2435,9 @@ public class UserControllerTest {
         // Has INTERACT_ACROSS_USERS.
         when(mInjector.checkComponentPermission(
                 eq(INTERACT_ACROSS_USERS_FULL), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS_SINGLETON), anyInt(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(PackageManager.PERMISSION_DENIED);
         when(mInjector.checkComponentPermission(
                 eq(INTERACT_ACROSS_USERS), anyInt(), anyInt(), anyInt(), anyBoolean()))
@@ -2361,6 +2461,9 @@ public class UserControllerTest {
                 eq(INTERACT_ACROSS_USERS_FULL), anyInt(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(PackageManager.PERMISSION_DENIED);
         when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS_SINGLETON), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mInjector.checkComponentPermission(
                 eq(INTERACT_ACROSS_USERS), anyInt(), anyInt(), anyInt(), anyBoolean()))
                 .thenReturn(PackageManager.PERMISSION_DENIED);
         when(mInjector.checkPermissionForPreflight(
@@ -2375,6 +2478,27 @@ public class UserControllerTest {
         checkHandleIncomingUser(user1a.id, user1b.id, ALLOW_NON_FULL_IN_PROFILE, false);
         checkHandleIncomingUser(user1a.id, user1b.id, ALLOW_FULL_ONLY, false);
         checkHandleIncomingUser(user1a.id, user1b.id, ALLOW_PROFILES_OR_NON_FULL, true);
+
+        // Has INTERACT_ACROSS_USERS_SINGLETON.
+        when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS_SINGLETON), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+        when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS_FULL), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mInjector.checkComponentPermission(
+                eq(INTERACT_ACROSS_USERS), anyInt(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mInjector.checkPermissionForPreflight(
+                eq(INTERACT_ACROSS_PROFILES), anyInt(), anyInt(), any())).thenReturn(false);
+
+        mSetFlagsRule.enableFlags(
+                android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE);
+
+        checkHandleIncomingUser(user1a.id, user2.id, ALLOW_NON_FULL, true);
+        checkHandleIncomingUser(user1a.id, user2.id, ALLOW_NON_FULL_IN_PROFILE, true);
+        checkHandleIncomingUser(user1a.id, user2.id, ALLOW_FULL_ONLY, true);
+        checkHandleIncomingUser(user1a.id, user2.id, ALLOW_PROFILES_OR_NON_FULL, true);
     }
 
     private void checkHandleIncomingUser(int fromUser, int toUser, int allowMode, boolean pass) {
@@ -2453,7 +2577,7 @@ public class UserControllerTest {
         when(mInjector.mKeyguardManagerMock.isDeviceSecure(anyInt())).thenReturn(true);
 
         // call real lockDeviceNowAndWaitForKeyguardShown method for this test
-        doCallRealMethod().when(mInjector).lockDeviceNowAndWaitForKeyguardShown();
+        doCallRealMethod().when(mInjector).lockDeviceNowAndWaitForKeyguardShown(TEST_USER_ID);
 
         // call startUser on a thread because we're expecting it to be blocked
         Thread threadStartUser = new Thread(()-> {
@@ -2471,6 +2595,7 @@ public class UserControllerTest {
         // mock the binder response for the user switch completion
         ArgumentCaptor<Bundle> captor = ArgumentCaptor.forClass(Bundle.class);
         verify(mInjector.mWindowManagerMock).lockNow(captor.capture());
+        assertEquals(TEST_USER_ID, captor.getValue().getInt(LOCK_ON_USER_SWITCH_USER_ID));
         IRemoteCallback.Stub.asInterface(captor.getValue().getBinder(
                 LOCK_ON_USER_SWITCH_CALLBACK)).sendResult(null);
 
@@ -2494,7 +2619,7 @@ public class UserControllerTest {
         mUserController.startUser(TEST_USER_ID, USER_START_MODE_FOREGROUND);
         waitForHandlerToComplete(mInjector.mHandler, HANDLER_WAIT_TIME_MS);
 
-        verify(mInjector, times(1)).lockDeviceNowAndWaitForKeyguardShown();
+        verify(mInjector, times(1)).lockDeviceNowAndWaitForKeyguardShown(TEST_USER_ID);
     }
 
     private void assertKeyguardShownOnUserStart(
@@ -2517,7 +2642,7 @@ public class UserControllerTest {
         waitForHandlerToComplete(mInjector.mHandler, HANDLER_WAIT_TIME_MS);
 
         verify(mInjector, expectedKeyguardShown ? times(1) : never())
-                .lockDeviceNowAndWaitForKeyguardShown();
+                .lockDeviceNowAndWaitForKeyguardShown(TEST_USER_ID);
     }
 
     @Test
@@ -2668,6 +2793,7 @@ public class UserControllerTest {
         setUpUser(userId, DEFAULT_USER_FLAGS);
         mUserController.startUser(userId, USER_START_MODE_BACKGROUND);
         verify(mInjector.mLockPatternUtilsMock, times(1)).unlockUserKeyIfUnsecured(userId);
+        waitForUserUnlockingToComplete();
         mUserStates.put(userId, mUserController.getStartedUserState(userId));
     }
 
@@ -2677,6 +2803,7 @@ public class UserControllerTest {
                 /* unlockListener= */ null)).isTrue();
 
         verify(mInjector.mLockPatternUtilsMock, times(1)).unlockUserKeyIfUnsecured(userId);
+        waitForUserUnlockingToComplete();
         mUserStates.put(userId, mUserController.getStartedUserState(userId));
     }
 
@@ -2794,6 +2921,13 @@ public class UserControllerTest {
         }
     }
 
+    private void waitForUserUnlockingToComplete() throws InterruptedException {
+        waitForHandlerToComplete(FgThread.getHandler(), HANDLER_WAIT_TIME_MS);
+        waitForHandlerToComplete(mInjector.mHandler, HANDLER_WAIT_TIME_MS);
+        waitForHandlerToComplete(FgThread.getHandler(), HANDLER_WAIT_TIME_MS);
+        waitForHandlerToComplete(mInjector.mHandler, HANDLER_WAIT_TIME_MS);
+    }
+
     /** Specify whether to mock the device as being in regular (non-switchable) HSUM. */
     private void mockIsHeadlessSystemUserMode(boolean isHsum) {
         mockIsHeadlessSystemUserMode(isHsum, false);
@@ -2880,6 +3014,7 @@ public class UserControllerTest {
         private final AudioManagerInternal mAudioManagerInternal;
         private final KeyguardManager mKeyguardManagerMock;
         private final LockPatternUtils mLockPatternUtilsMock;
+        private final OomAdjuster mOomAdjusterMock;
         private long mLastUserUnlockingUptime = 0;
 
         private final UserJourneyLogger mUserJourneyLoggerMock;
@@ -2917,6 +3052,7 @@ public class UserControllerTest {
                 mUnlockedUsers.add(userId);
                 return null;
             }).when(mLockPatternUtilsMock).unlockUserKeyIfUnsecured(anyInt());
+            mOomAdjusterMock = mock(OomAdjuster.class);
             mUserJourneyLoggerMock = mock(UserJourneyLogger.class);
         }
 
@@ -3090,6 +3226,11 @@ public class UserControllerTest {
         @Override
         boolean isCeStorageUnlocked(@UserIdInt int userId) {
             return mUnlockedUsers.contains(userId);
+        }
+
+        @Override
+        OomAdjuster getOomAdjuster() {
+            return mOomAdjusterMock;
         }
     }
 

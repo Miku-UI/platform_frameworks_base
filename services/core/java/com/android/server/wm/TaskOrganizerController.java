@@ -17,13 +17,9 @@
 package com.android.server.wm;
 
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
-import static android.window.StartingWindowRemovalInfo.DEFER_MODE_NONE;
-import static android.window.StartingWindowRemovalInfo.DEFER_MODE_NORMAL;
-import static android.window.StartingWindowRemovalInfo.DEFER_MODE_ROTATION;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_WINDOW_ORGANIZER;
 import static com.android.server.wm.ActivityTaskManagerService.enforceTaskPermission;
-import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_STARTING_REVEAL;
 import static com.android.server.wm.WindowContainer.fromBinder;
 import static com.android.server.wm.WindowOrganizerController.configurationsAreEqualForOrganizer;
 
@@ -34,8 +30,6 @@ import android.app.ActivityManager.RunningTaskInfo;
 import android.app.WindowConfiguration;
 import android.content.Intent;
 import android.content.pm.ParceledListSlice;
-import android.content.res.Configuration;
-import android.graphics.Rect;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -43,20 +37,17 @@ import android.os.RemoteException;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Slog;
-import android.util.proto.ProtoOutputStream;
-import android.view.Display;
 import android.view.SurfaceControl;
 import android.window.ITaskOrganizer;
 import android.window.ITaskOrganizerController;
 import android.window.ITransitionPlayer;
-import android.window.IWindowlessStartingSurfaceCallback;
+import android.window.IWindowingLayerChangeCallback;
 import android.window.SplashScreenView;
 import android.window.StartingWindowInfo;
 import android.window.StartingWindowRemovalInfo;
 import android.window.TaskAppearedInfo;
 import android.window.TaskCreationParams;
 import android.window.TaskPropertiesRequest;
-import android.window.TaskSnapshot;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
 import android.window.WindowContainerToken;
@@ -72,6 +63,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.WeakHashMap;
+import java.util.function.Supplier;
 
 /**
  * Stores the TaskOrganizers associated with a given windowing mode and
@@ -160,6 +152,17 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
                 // This is safe to ignore if the task is no longer organized
                 return;
             }
+            // During drag-resizing, the client might drop stale resizing requests. To make the
+            // window decoration perfectly match the main window, the task info corresponding to the
+            // dropped size will be dropped as well. Once knowing a frame (seqId) will be drawn by
+            // the client, the corresponding task info will be sent.
+            task.mWmService.mDragResizingSynchronizer.waitForWindowFramePrepared(task, seqId -> {
+                taskInfo.seqId = seqId;
+                sendTaskInfo(taskInfo);
+            });
+        }
+
+        private void sendTaskInfo(ActivityManager.RunningTaskInfo taskInfo) {
             try {
                 // Purposely notify of task info change immediately instead of deferring (like
                 // appear and vanish) to allow info changes (such as new PIP params) to flow
@@ -417,13 +420,14 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
             mInterceptBackPressedOnRootTasks.remove(t.mTaskId);
             final boolean taskAppearedSent = t.mTaskAppearedSent;
             if (taskAppearedSent) {
-                if (t.getSurfaceControl() != null) {
+                if (t.getSurfaceControl() != null && !t.isRemoving()) {
                     t.migrateToNewSurfaceControl(t.getSyncTransaction());
                 }
                 t.mTaskAppearedSent = false;
             }
             if (removeFromSystem) {
-                mService.removeTask(t, "remove-by-organizer");
+                mService.removeTask(t, "remove-by-organizer", Binder.getCallingUid(),
+                        Binder.getCallingPid());
             }
             return taskAppearedSent;
         }
@@ -450,16 +454,14 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
                         TaskOrganizerController.this.onTaskVanishedInternal(this, t);
                     }
                 }
-                if (mService.getTransitionController().isShellTransitionsEnabled()) {
-                    // dispose is only called outside of transitions (eg during unregister). Since
-                    // we "migrate" surfaces when replacing organizers, visibility gets delegated
-                    // to transitions; however, since there is no transition at this point, we have
-                    // to manually show the surface here.
-                    if (t.mTaskOrganizer != null && t.getSurfaceControl() != null) {
-                        t.getSyncTransaction().show(t.getSurfaceControl());
-                    } else {
-                        mService.mWindowManager.mAnimator.addSurfaceVisibilityUpdate(t);
-                    }
+                // dispose is only called outside of transitions (eg during unregister). Since
+                // we "migrate" surfaces when replacing organizers, visibility gets delegated
+                // to transitions; however, since there is no transition at this point, we have
+                // to manually show the surface here.
+                if (t.mTaskOrganizer != null && t.getSurfaceControl() != null) {
+                    t.getSyncTransaction().show(t.getSurfaceControl());
+                } else {
+                    mService.mWindowManager.mAnimator.addSurfaceVisibilityUpdate(t);
                 }
                 t.clearExcludeLayersFromTaskSnapshot();
             }
@@ -570,13 +572,7 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
                             mAsTransitionPlayer, wpc);
                 }
             };
-            if (mService.getTransitionController().isShellTransitionsEnabled()) {
-                mService.getTransitionController().mRunningLock.runWhenIdle(1000, withGlobalLock);
-            } else {
-                synchronized (mGlobalLock) {
-                    withGlobalLock.run();
-                }
-            }
+            mService.getTransitionController().mRunningLock.runWhenIdle(1000, withGlobalLock);
             return new ParceledListSlice<>(taskInfos);
         } finally {
             Binder.restoreCallingIdentity(origId);
@@ -603,13 +599,7 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
                 state.unlinkDeath();
                 state.dispose();
             };
-            if (mService.getTransitionController().isShellTransitionsEnabled()) {
-                mService.getTransitionController().mRunningLock.runWhenIdle(1000, withGlobalLock);
-            } else {
-                synchronized (mGlobalLock) {
-                    withGlobalLock.run();
-                }
-            }
+            mService.getTransitionController().mRunningLock.runWhenIdle(1000, withGlobalLock);
         } finally {
             Binder.restoreCallingIdentity(origId);
         }
@@ -622,82 +612,14 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         return mTaskOrganizers.peekLast();
     }
 
-    // Capture the animation surface control for activity's main window
-    static class StartingWindowAnimationAdaptor implements AnimationAdapter {
-
-        @Override
-        public boolean getShowWallpaper() {
-            return false;
-        }
-
-        @Override
-        public void startAnimation(SurfaceControl animationLeash, SurfaceControl.Transaction t,
-                int type, @NonNull SurfaceAnimator.OnAnimationFinishedCallback finishCallback) {
-        }
-
-        @Override
-        public void onAnimationCancelled(SurfaceControl animationLeash) {
-        }
-
-        @Override
-        public long getDurationHint() {
-            return 0;
-        }
-
-        @Override
-        public long getStatusBarTransitionsStartTime() {
-            return 0;
-        }
-
-        @Override
-        public void dump(PrintWriter pw, String prefix) {
-        }
-
-        @Override
-        public void dumpDebug(ProtoOutputStream proto) {
-        }
-    }
-
-    static SurfaceControl applyStartingWindowAnimation(WindowState window) {
-        final SurfaceControl.Transaction t = window.getPendingTransaction();
-        final StartingWindowAnimationAdaptor adaptor = new StartingWindowAnimationAdaptor();
-        window.startAnimation(t, adaptor, false, ANIMATION_TYPE_STARTING_REVEAL);
-        final SurfaceControl leash = window.getAnimationLeash();
-        if (leash == null) {
-            Slog.e(TAG, "Cannot start starting window animation, the window " + window
-                    + " was removed");
-            return null;
-        }
-        t.setPosition(leash, window.mSurfacePosition.x, window.mSurfacePosition.y);
-        t.apply();
-        return leash;
-    }
-
-    boolean addStartingWindow(Task task, ActivityRecord activity, int launchTheme,
-            TaskSnapshot taskSnapshot) {
-        final Task rootTask = task.getRootTask();
-        if (rootTask == null || activity.mStartingData == null) {
-            return false;
-        }
+    boolean addStartingWindow(Supplier<StartingWindowInfo> infoSupplier) {
         final ITaskOrganizer lastOrganizer = getTaskOrganizer();
         if (lastOrganizer == null) {
             return false;
         }
-        final StartingWindowInfo info = task.getStartingWindowInfo(activity);
-        if (launchTheme != 0) {
-            info.splashScreenThemeResId = launchTheme;
-        }
-        info.taskSnapshot = taskSnapshot;
-        info.appToken = activity.token;
-        final Transition collecting = activity.mTransitionController.getCollectingTransition();
-        if (collecting != null && !activity.mTransitionController.mIsWaitingForDisplayEnabled) {
-            info.transitionToken = collecting.getToken();
-        } else {
-            Slog.w(TAG, "The starting window is created without transition.");
-        }
         // make this happen prior than prepare surface
         try {
-            lastOrganizer.addStartingWindow(info);
+            lastOrganizer.addStartingWindow(infoSupplier.get());
         } catch (RemoteException e) {
             Slog.e(TAG, "Exception sending onTaskStart callback", e);
             return false;
@@ -705,78 +627,21 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         return true;
     }
 
-    StartingWindowRemovalInfo getStartingWindowRemovalInfo(Task task,
-            boolean prepareAnimation, boolean hasImeSurface) {
-        final Task rootTask = task.getRootTask();
-        if (rootTask == null) {
-            return null;
-        }
-        final StartingWindowRemovalInfo removalInfo = new StartingWindowRemovalInfo();
-        removalInfo.taskId = task.mTaskId;
-        removalInfo.playRevealAnimation = prepareAnimation
-                && task.getDisplayContent() != null
-                && task.getDisplayInfo().state == Display.STATE_ON;
-        final boolean playShiftUpAnimation = !task.inMultiWindowMode();
-        final ActivityRecord topActivity = task.topActivityContainsStartingWindow();
-        if (topActivity != null) {
-            // Set defer remove mode for IME
-            final DisplayContent dc = topActivity.getDisplayContent();
-            if (hasImeSurface) {
-                if (topActivity.isVisibleRequested() && dc.getImeWindow() != null
-                        && dc.isFixedRotationLaunchingApp(topActivity)) {
-                    removalInfo.deferRemoveMode = DEFER_MODE_ROTATION;
-                } else {
-                    removalInfo.deferRemoveMode = DEFER_MODE_NORMAL;
-                }
-            }
-
-            final WindowState mainWindow =
-                    topActivity.findMainWindow(false/* includeStartingApp */);
-            // No app window for this activity, app might be crashed.
-            // Remove starting window immediately without playing reveal animation.
-            if (mainWindow == null || mainWindow.mRemoved) {
-                removalInfo.playRevealAnimation = false;
-            } else if (removalInfo.playRevealAnimation && playShiftUpAnimation) {
-                removalInfo.roundedCornerRadius =
-                        topActivity.mAppCompatController.getLetterboxPolicy()
-                                .getRoundedCornersRadius(mainWindow);
-                removalInfo.windowAnimationLeash = applyStartingWindowAnimation(mainWindow);
-                removalInfo.mainFrame = new Rect(mainWindow.getFrame());
-                removalInfo.mainFrame.offsetTo(mainWindow.mSurfacePosition.x,
-                        mainWindow.mSurfacePosition.y);
-            }
-        }
-        return removalInfo;
-    }
-
-    void removeStartingWindow(Task task, ITaskOrganizer taskOrganizer, boolean prepareAnimation,
-            boolean hasImeSurface) {
+    void removeStartingWindow(ITaskOrganizer taskOrganizer,
+            Supplier<StartingWindowRemovalInfo> removalInfoSupplier) {
         final ITaskOrganizer lastOrganizer = taskOrganizer != null ? taskOrganizer
                 : getTaskOrganizer();
         if (lastOrganizer == null) {
             return;
         }
-        final StartingWindowRemovalInfo removalInfo =
-                getStartingWindowRemovalInfo(task, prepareAnimation, hasImeSurface);
         try {
-            lastOrganizer.removeStartingWindow(removalInfo);
+            lastOrganizer.removeStartingWindow(removalInfoSupplier.get());
         } catch (RemoteException e) {
             Slog.e(TAG, "Exception sending onStartTaskFinished callback", e);
         }
     }
 
-    /**
-     * Create a starting surface which attach on a given surface.
-     * @param activity Target activity, this isn't necessary to be the top activity.
-     * @param root The root surface which the created surface will attach on.
-     * @param taskSnapshot Whether to draw snapshot.
-     * @param callback Called when surface is drawn and attached to the root surface.
-     * @return The taskId, this is a token and should be used to remove the surface, even if
-     *         the task was removed from hierarchy.
-     */
-    int addWindowlessStartingSurface(Task task, ActivityRecord activity, SurfaceControl root,
-            TaskSnapshot taskSnapshot, Configuration configuration,
-            IWindowlessStartingSurfaceCallback callback) {
+    int addWindowlessStartingSurface(Task task, Supplier<StartingWindowInfo> infoSupplier) {
         final Task rootTask = task.getRootTask();
         if (rootTask == null) {
             return INVALID_TASK_ID;
@@ -785,20 +650,8 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         if (lastOrganizer == null) {
             return INVALID_TASK_ID;
         }
-        final StartingWindowInfo info = task.getStartingWindowInfo(activity);
-        info.taskInfo.configuration.setTo(configuration);
-        info.taskInfo.taskDescription = activity.taskDescription;
-        info.taskSnapshot = taskSnapshot;
-        info.windowlessStartingSurfaceCallback = callback;
-        info.rootSurface = root;
-        final Transition collecting = activity.mTransitionController.getCollectingTransition();
-        if (collecting != null) {
-            info.transitionToken = collecting.getToken();
-        } else {
-            Slog.w(TAG, "The windowless starting window is created without transition?");
-        }
         try {
-            lastOrganizer.addStartingWindow(info);
+            lastOrganizer.addStartingWindow(infoSupplier.get());
         } catch (RemoteException e) {
             Slog.e(TAG, "Exception sending addWindowlessStartingSurface ", e);
             return INVALID_TASK_ID;
@@ -806,18 +659,13 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         return task.mTaskId;
     }
 
-    void removeWindowlessStartingSurface(int taskId, boolean immediately, boolean deferRemove) {
+    void removeWindowlessStartingSurface(Supplier<StartingWindowRemovalInfo> removalInfoSupplier) {
         final ITaskOrganizer lastOrganizer = mTaskOrganizers.peekLast();
-        if (lastOrganizer == null || taskId == 0) {
+        if (lastOrganizer == null) {
             return;
         }
-        final StartingWindowRemovalInfo removalInfo = new StartingWindowRemovalInfo();
-        removalInfo.taskId = taskId;
-        removalInfo.windowlessSurface = true;
-        removalInfo.removeImmediately = immediately;
-        removalInfo.deferRemoveMode = deferRemove ? DEFER_MODE_NORMAL : DEFER_MODE_NONE;
         try {
-            lastOrganizer.removeStartingWindow(removalInfo);
+            lastOrganizer.removeStartingWindow(removalInfoSupplier.get());
         } catch (RemoteException e) {
             Slog.e(TAG, "Exception sending removeWindowlessStartingSurface ", e);
         }
@@ -962,6 +810,9 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         }
     }
 
+    /**
+     * Creates a task with the given parameters.
+     */
     @VisibleForTesting
     @Nullable
     Task createTaskInner(@NonNull TaskCreationParams params) {
@@ -1019,6 +870,9 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
                             properties.isDisableAppCompatRoundedCorners());
         }
         final Task task = builder.build();
+
+        task.setCanLeafTasksResizeFreely(properties.canLeafTasksResizeFreely());
+        task.setIsTaskMoveAllowed(properties.isTaskMoveAllowed());
 
         if (properties.isForceLeafTasksNonOccluding()) {
             task.setForceLeafTasksNonOccluding(true);
@@ -1548,6 +1402,31 @@ class TaskOrganizerController extends ITaskOrganizerController.Stub {
         public void removeStartingWindow(StartingWindowRemovalInfo removalInfo)
                 throws RemoteException {
             mTaskOrganizers.getLast().removeStartingWindow(removalInfo);
+        }
+
+        @Override
+        public void requestWindowingLayerChange(
+                IBinder transitionToken,
+                ActivityManager.RunningTaskInfo taskInfo,
+                TransitionRequestInfo.WindowingLayerChange change,
+                IWindowingLayerChangeCallback callback)
+                throws RemoteException {}
+
+        @Override
+        public void addStartingWindow(StartingWindowInfo info) throws RemoteException {
+            mTaskOrganizers.getLast().addStartingWindow(info);
+        }
+        @Override
+        public void copySplashScreenView(int taskId) throws RemoteException {
+            mTaskOrganizers.getLast().copySplashScreenView(taskId);
+        }
+        @Override
+        public void onAppSplashScreenViewRemoved(int taskId) throws RemoteException {
+            mTaskOrganizers.getLast().onAppSplashScreenViewRemoved(taskId);
+        }
+        @Override
+        public void onImeDrawnOnTask(int taskId) throws RemoteException {
+            mTaskOrganizers.getLast().onImeDrawnOnTask(taskId);
         }
 
         @Override

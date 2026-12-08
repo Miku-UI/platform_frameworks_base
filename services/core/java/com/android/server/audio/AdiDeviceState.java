@@ -29,8 +29,8 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.Utils;
 import android.text.TextUtils;
-import android.util.Log;
 import android.util.Pair;
+import android.util.Slog;
 
 import com.android.internal.annotations.VisibleForTesting;
 
@@ -42,7 +42,7 @@ import java.util.Objects;
  */
 @VisibleForTesting(visibility = PACKAGE)
 public final class AdiDeviceState {
-    private static final String TAG = "AS.AdiDeviceState";
+    private static final String TAG = "AudioSvc.AdiDevState";
 
     private static final String SETTING_FIELD_SEPARATOR = ",";
 
@@ -144,6 +144,10 @@ public final class AdiDeviceState {
         mAudioDeviceCategory = audioDeviceCategory;
     }
 
+    public synchronized void setAudioDeviceCategoryFixed(boolean isFixed) {
+        mAutoBtCategorySet = isFixed;
+    }
+
     public synchronized boolean isBtDeviceCategoryFixed() {
         updateAudioDeviceCategory();
         return mAutoBtCategorySet;
@@ -167,7 +171,6 @@ public final class AdiDeviceState {
         mAudioDeviceCategory = newAudioDeviceCategory;
         mAutoBtCategorySet = true;
         return true;
-
     }
 
     @Override
@@ -267,7 +270,7 @@ public final class AdiDeviceState {
             deviceState.updateAudioDeviceCategory();
             return deviceState;
         } catch (NumberFormatException e) {
-            Log.e(TAG, "unable to parse setting for AdiDeviceState: " + persistedString, e);
+            Slog.e(TAG, "unable to parse setting for AdiDeviceState: " + persistedString, e);
             return null;
         }
     }

@@ -16,17 +16,15 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
 
 import java.util.Set;
 
-/**
- * Class that contains static information about an enum policy.
- *
- * @hide
- */
+/** Class that contains static information about an enum policy. */
+@Hide
 public class EnumPolicyMetadata extends PolicyMetadata<Integer> {
     @NonNull private final Set<Integer> mAllowedValues;
 
@@ -37,8 +35,11 @@ public class EnumPolicyMetadata extends PolicyMetadata<Integer> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
             @Nullable ResolutionMechanismMetadata resolutionMechanism,
-            @NonNull Set<Integer> allowedValues) {
+            @NonNull Set<Integer> allowedValues,
+            int defaultValue) {
         super(
                 id,
                 allowedScopes,
@@ -46,7 +47,10 @@ public class EnumPolicyMetadata extends PolicyMetadata<Integer> {
                 requiredPermission,
                 requiredCrossUserPermission,
                 allowedDpcTypes,
-                resolutionMechanism);
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                defaultValue);
         mAllowedValues = allowedValues;
     }
 

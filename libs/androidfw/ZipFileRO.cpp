@@ -156,7 +156,7 @@ bool ZipFileRO::startIteration(void** cookie) {
 
 bool ZipFileRO::startIteration(void** cookie, const char* prefix, const char* suffix) {
     auto result = startIterationOrError(prefix, suffix);
-    if (!result.ok()) {
+    if (!result.has_value()) {
         return false;
     }
     *cookie = result.value();
@@ -179,7 +179,7 @@ ZipFileRO::startIterationOrError(const char* prefix, const char* suffix) {
 
 ZipEntryRO ZipFileRO::nextEntry(void* cookie) {
     auto result = nextEntryOrError(cookie);
-    if (!result.ok()) {
+    if (!result.has_value()) {
         return nullptr;
     }
     return result.value();
@@ -217,10 +217,10 @@ int ZipFileRO::getEntryFileName(ZipEntryRO entry, char* buffer, size_t bufLen)
     const
 {
     const _ZipEntryRO* zipEntry = reinterpret_cast<_ZipEntryRO*>(entry);
-    const uint16_t requiredSize = zipEntry->name.length() + 1;
+    const size_t requiredSize = zipEntry->name.length() + 1;
 
     if (bufLen < requiredSize) {
-        ALOGW("Buffer too short, requires %d bytes for entry name", requiredSize);
+        ALOGW("Buffer too short, requires %zu bytes for entry name", requiredSize);
         return requiredSize;
     }
 

@@ -23,23 +23,28 @@ import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.media.controls.ui.controller.KeyguardMediaController
 import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.stack.shared.BUCKET_ALERTING
+import com.android.systemui.notifications.stack.shared.BUCKET_FOREGROUND_SERVICE
+import com.android.systemui.notifications.stack.shared.BUCKET_HEADS_UP
+import com.android.systemui.notifications.stack.shared.BUCKET_MEDIA_CONTROLS
+import com.android.systemui.notifications.stack.shared.BUCKET_PEOPLE
+import com.android.systemui.notifications.stack.shared.BUCKET_SILENT
+import com.android.systemui.notifications.stack.shared.PriorityBucket
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.notification.SourceType
-import com.android.systemui.statusbar.notification.SourceType.Companion.from
 import com.android.systemui.statusbar.notification.collection.render.MediaContainerController
 import com.android.systemui.statusbar.notification.collection.render.SectionHeaderController
 import com.android.systemui.statusbar.notification.dagger.AlertingHeader
-import com.android.systemui.statusbar.notification.dagger.HighlightsHeader
 import com.android.systemui.statusbar.notification.dagger.IncomingHeader
 import com.android.systemui.statusbar.notification.dagger.PeopleHeader
 import com.android.systemui.statusbar.notification.dagger.SilentHeader
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
-import com.android.systemui.statusbar.notification.shared.NmContextualDisplay
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm.SectionProvider
+import com.android.systemui.statusbar.notification.stack.shared.HighlightsSectionUi
 import com.android.systemui.statusbar.policy.ConfigurationController
-import com.android.systemui.util.foldToSparseArray
+import java.util.Optional
 import javax.inject.Inject
 
 /** Manages section headers in the NSSL. */
@@ -47,24 +52,24 @@ import javax.inject.Inject
 @SysUISingleton
 class NotificationSectionsManager
 @Inject
-internal constructor(
-    @ShadeDisplayAware private val configurationController: ConfigurationController,
+@VisibleForTesting
+constructor(
+    @param:ShadeDisplayAware private val configurationController: ConfigurationController,
     private val keyguardMediaController: KeyguardMediaController,
     private val mediaContainerController: MediaContainerController,
     private val notificationRoundnessManager: NotificationRoundnessManager,
-    @IncomingHeader private val incomingHeaderController: SectionHeaderController,
-    @PeopleHeader private val peopleHeaderController: SectionHeaderController,
-    @AlertingHeader private val alertingHeaderController: SectionHeaderController,
-    @SilentHeader private val silentHeaderController: SectionHeaderController,
-    @HighlightsHeader private val highlightsHeaderController: SectionHeaderController,
+    @param:IncomingHeader private val incomingHeaderController: SectionHeaderController,
+    @param:PeopleHeader private val peopleHeaderController: SectionHeaderController,
+    @param:AlertingHeader private val alertingHeaderController: SectionHeaderController,
+    @param:SilentHeader private val silentHeaderController: SectionHeaderController,
+    private val sectionOverlayProvider: Optional<SectionOverlayProvider>,
 ) : SectionProvider {
 
-    private val groupingDisabledBuckets =
-        buildSet<Int> {
-            if (android.app.Flags.richOngoingImprovements()) {
-                add(BUCKET_FOREGROUND_SERVICE)
-            }
+    private val roundedClusterDisabledBuckets = buildSet {
+        if (android.app.Flags.richOngoingImprovements()) {
+            add(BUCKET_FOREGROUND_SERVICE)
         }
+    }
     private val configurationListener =
         object : ConfigurationController.ConfigurationListener {
             override fun onLocaleListChanged() {
@@ -72,10 +77,13 @@ internal constructor(
             }
         }
 
+    private val oldFirstChildrenSet = mutableSetOf<ExpandableView>()
+    private val oldLastChildrenSet = mutableSetOf<ExpandableView>()
+
     private lateinit var parent: NotificationStackScrollLayout
     private var initialized = false
 
-    private lateinit var sections: MutableList<NotificationSection>
+    private lateinit var sections: List<NotificationSection>
 
     @VisibleForTesting
     val silentHeaderView: SectionHeaderView?
@@ -97,15 +105,17 @@ internal constructor(
     val mediaControlsView: MediaContainerView?
         get() = mediaContainerController.mediaContainerView
 
-    @VisibleForTesting
-    val highlightsHeaderView: SectionHeaderView?
-        get() = highlightsHeaderController.headerView
+    private var highlightsOverlay: SectionOverlay? = null
 
     /** Must be called before use. */
     fun initialize(parent: NotificationStackScrollLayout) {
         check(!initialized) { "NotificationSectionsManager already initialized" }
 
         createSectionsForBuckets()
+        highlightsOverlay =
+            if (HighlightsSectionUi.isEnabled && sectionOverlayProvider.isPresent)
+                sectionOverlayProvider.get().get(parent.context)
+            else null
 
         initialized = true
         this.parent = parent
@@ -114,7 +124,7 @@ internal constructor(
     }
 
     fun createSectionsForBuckets() {
-        sections = PriorityBucket.getAllInOrder().map { NotificationSection(it) }.toMutableList()
+        sections = PriorityBucket.getAllInOrder().map { NotificationSection(it) }
     }
 
     /** Reinflates the entire notification header, including all decoration views. */
@@ -127,13 +137,10 @@ internal constructor(
         if (!SceneContainerFlag.isEnabled) {
             keyguardMediaController.attachSinglePaneContainer(mediaControlsView)
         }
-        if (NmContextualDisplayLaunch.isEnabled) {
-            highlightsHeaderController.reinflateView(parent)
-        }
     }
 
-    override fun isGroupingDisabled(view: View): Boolean {
-        return getBucket(view) in groupingDisabledBuckets
+    override fun areRoundedClustersEnabled(view: View): Boolean {
+        return getBucket(view) !in roundedClusterDisabledBuckets
     }
 
     override fun beginsSection(view: View, previous: View?): Boolean =
@@ -142,23 +149,25 @@ internal constructor(
             view === peopleHeaderView ||
             view === alertingHeaderView ||
             view === incomingHeaderView ||
-            (NmContextualDisplayLaunch.isEnabled && view === highlightsHeaderView) ||
             getBucket(view) != getBucket(previous)) &&
             // don't consider the first notification after onboarding to be a new section, so that
             // the onboarding affordance remains close to the notification
             previous !is OnboardingAffordanceView
 
     private fun getBucket(view: View?): Int? =
-        when {
-            view === silentHeaderView -> BUCKET_SILENT
-            view === incomingHeaderView -> BUCKET_HEADS_UP
-            view === mediaControlsView -> BUCKET_MEDIA_CONTROLS
-            view === peopleHeaderView -> BUCKET_PEOPLE
-            view === alertingHeaderView -> BUCKET_ALERTING
-            view === highlightsHeaderView -> BUCKET_HIGHLIGHTS
-            view is ExpandableNotificationRow -> view.entryAdapter?.sectionBucket
+        when (view) {
+            silentHeaderView -> BUCKET_SILENT
+            incomingHeaderView -> BUCKET_HEADS_UP
+            mediaControlsView -> BUCKET_MEDIA_CONTROLS
+            peopleHeaderView -> BUCKET_PEOPLE
+            alertingHeaderView -> BUCKET_ALERTING
+            is ExpandableNotificationRow -> view.entryAdapter.sectionBucket
             else -> null
         }
+
+    fun getSectionOverlay(): SectionOverlay? {
+        return highlightsOverlay
+    }
 
     private sealed class SectionBounds {
 
@@ -167,13 +176,6 @@ internal constructor(
         data class One(val lone: ExpandableView) : SectionBounds()
 
         object None : SectionBounds()
-
-        fun addNotif(notif: ExpandableView): SectionBounds =
-            when (this) {
-                is None -> One(notif)
-                is One -> Many(lone, notif)
-                is Many -> copy(last = notif)
-            }
 
         fun updateSection(section: NotificationSection): Boolean =
             when (this) {
@@ -199,47 +201,49 @@ internal constructor(
      */
     fun updateFirstAndLastViewsForAllSections(children: List<ExpandableView>): Boolean {
         // Create mapping of bucket to section
-        val sectionBounds =
+        val sectionBoundsMap =
             children
-                .asSequence()
-                // Group children by bucket
-                .groupingBy {
+                .groupBy {
                     getBucket(it)
                         ?: throw IllegalArgumentException("Cannot find section bucket for view")
                 }
-                // Combine each bucket into a SectionBoundary
-                .foldToSparseArray(
-                    SectionBounds.None,
-                    size = sections.size,
-                    operation = SectionBounds::addNotif,
-                )
+                .mapValues { (_, childrenInBucket) ->
+                    when (childrenInBucket.size) {
+                        0 -> SectionBounds.None // Should not happen with groupBy
+                        1 -> SectionBounds.One(childrenInBucket.first())
+                        else ->
+                            SectionBounds.Many(childrenInBucket.first(), childrenInBucket.last())
+                    }
+                }
 
         // Build a set of the old first/last Views of the sections
-        val oldFirstChildren = sections.mapNotNull { it.firstVisibleChild }.toSet().toMutableSet()
-        val oldLastChildren = sections.mapNotNull { it.lastVisibleChild }.toSet().toMutableSet()
+        oldFirstChildrenSet.clear()
+        sections.mapNotNullTo(oldFirstChildrenSet) { it.firstVisibleChild }
+
+        oldLastChildrenSet.clear()
+        sections.mapNotNullTo(oldLastChildrenSet) { it.lastVisibleChild }
 
         // Update each section with the associated boundary, tracking if there was a change
         val changed =
             sections.fold(false) { changed, section ->
-                val bounds = sectionBounds[section.bucket] ?: SectionBounds.None
+                val bounds = sectionBoundsMap[section.bucket] ?: SectionBounds.None
                 val isSectionChanged = bounds.updateSection(section)
                 isSectionChanged || changed
             }
 
-        val newFirstChildren = sections.mapNotNull { it.firstVisibleChild }
-        val newLastChildren = sections.mapNotNull { it.lastVisibleChild }
-
         // Update the roundness of Views that weren't already in the first/last position
-        newFirstChildren.forEach { firstChild ->
-            val wasFirstChild = oldFirstChildren.remove(firstChild)
+        sections.forEach { section ->
+            val firstChild = section.firstVisibleChild ?: return@forEach
+            val wasFirstChild = oldFirstChildrenSet.remove(firstChild)
             if (!wasFirstChild) {
                 val notAnimatedChild = !notificationRoundnessManager.isAnimatedChild(firstChild)
                 val animated = firstChild.isShown && notAnimatedChild
                 firstChild.requestTopRoundness(1f, SECTION, animated)
             }
         }
-        newLastChildren.forEach { lastChild ->
-            val wasLastChild = oldLastChildren.remove(lastChild)
+        sections.forEach { section ->
+            val lastChild = section.lastVisibleChild ?: return@forEach
+            val wasLastChild = oldLastChildrenSet.remove(lastChild)
             if (!wasLastChild) {
                 val notAnimatedChild = !notificationRoundnessManager.isAnimatedChild(lastChild)
                 val animated = lastChild.isShown && notAnimatedChild
@@ -248,24 +252,24 @@ internal constructor(
         }
 
         // The Views left in the set are no longer in the first/last position
-        oldFirstChildren.forEach { noMoreFirstChild ->
+        oldFirstChildrenSet.forEach { noMoreFirstChild ->
             noMoreFirstChild.requestTopRoundness(0f, SECTION)
         }
-        oldLastChildren.forEach { noMoreLastChild ->
+        oldLastChildrenSet.forEach { noMoreLastChild ->
             noMoreLastChild.requestBottomRoundness(0f, SECTION)
         }
 
-        if (android.app.Flags.richOngoingImprovements() || NmContextualDisplay.isEnabled) {
+        if (android.app.Flags.richOngoingImprovements() || NmContextualDisplayLaunch.isEnabled) {
             for ((index, child) in children.withIndex()) {
                 if (child is ExpandableNotificationRow) {
                     if (android.app.Flags.richOngoingImprovements()) {
-                        if (isGroupingDisabled(child)) {
-                            child.requestRoundness(1f, 1f, GROUPING_DISABLED_SECTION)
+                        if (areRoundedClustersEnabled(child)) {
+                            child.requestRoundness(0f, 0f, ROUNDED_CLUSTERS_ENABLED_SECTION)
                         } else {
-                            child.requestRoundness(0f, 0f, GROUPING_DISABLED_SECTION)
+                            child.requestRoundness(1f, 1f, ROUNDED_CLUSTERS_ENABLED_SECTION)
                         }
                     }
-                    if (NmContextualDisplay.isEnabled) {
+                    if (NmContextualDisplayLaunch.isEnabled) {
                         if (child.entryAdapter.isBundle) {
                             child.requestRoundness(1f, 1f, BUNDLE)
                         }
@@ -309,6 +313,11 @@ internal constructor(
         if (DEBUG) {
             logSections(sections)
         }
+
+        // Free memory as soon as possible
+        oldFirstChildrenSet.clear()
+        oldLastChildrenSet.clear()
+
         return changed
     }
 
@@ -319,14 +328,20 @@ internal constructor(
     @VisibleForTesting
     fun hasIntrinsicTopRoundness(view: ExpandableView): Boolean {
         return view.getTopRoundnessSources().contains(BUNDLE) ||
-            view.getTopRoundnessSources().contains(GROUPING_DISABLED_SECTION)
+            view.getTopRoundnessSources().contains(ROUNDED_CLUSTERS_ENABLED_SECTION)
     }
 
+    /** Whether the two rows are in the same section. */
     fun isInSameSection(
         view: ExpandableNotificationRow,
         view2: ExpandableNotificationRow,
     ): Boolean {
         return view.entryAdapter.sectionBucket == view2.entryAdapter.sectionBucket
+    }
+
+    /** Whether the row belongs to the section corresponding to [bucket]. */
+    fun isInSection(view: ExpandableNotificationRow, @PriorityBucket bucket: Int): Boolean {
+        return view.entryAdapter.sectionBucket == bucket
     }
 
     /**
@@ -336,7 +351,7 @@ internal constructor(
     @VisibleForTesting
     fun hasIntrinsicBottomRoundness(view: ExpandableView): Boolean {
         return view.getBottomRoundnessSources().contains(BUNDLE) ||
-            view.getBottomRoundnessSources().contains(GROUPING_DISABLED_SECTION)
+            view.getBottomRoundnessSources().contains(ROUNDED_CLUSTERS_ENABLED_SECTION)
     }
 
     private fun logSections(sections: List<NotificationSection>) {
@@ -363,26 +378,31 @@ internal constructor(
         peopleHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
         silentHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
         alertingHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
-        if (NmContextualDisplayLaunch.isEnabled) {
-            highlightsHeaderView?.setForegroundColors(onSurface, onSurfaceVariant)
-        }
     }
 
     fun getFirstVisibleSection(): NotificationSection? {
-        for (section in sections) {
-            if (section.getFirstVisibleChild() != null) {
-                return section
-            }
+        // Note: We're not using firstOrNull to avoid allocating an iterator.
+        for (i in 0 until sections.size) {
+            val section = sections[i]
+            if (section.firstVisibleChild != null) return section
         }
         return null
     }
 
     fun getLastVisibleSection(): NotificationSection? {
-        for (i in sections.indices.reversed()) {
-            val section: NotificationSection = sections[i]
-            if (section.getLastVisibleChild() != null) {
-                return section
-            }
+        // Note: We're not using lastOrNull to avoid allocating an iterator.
+        for (i in sections.size - 1 downTo 0) {
+            val section = sections[i]
+            if (section.lastVisibleChild != null) return section
+        }
+        return null
+    }
+
+    fun getSection(bucket: Int): NotificationSection? {
+        // Note: We're not using firstOrNull to avoid allocating an iterator.
+        for (i in 0 until sections.size) {
+            val section = sections[i]
+            if (section.bucket == bucket) return section
         }
         return null
     }
@@ -391,9 +411,10 @@ internal constructor(
         private const val TAG = "NotifSectionsManager"
         private const val DEBUG = false
         val SECTION = SourceType.from("Section")
-        val GROUPING_DISABLED_SECTION = SourceType.from("Grouping Disabled Section")
+        @JvmStatic
+        val ROUNDED_CLUSTERS_ENABLED_SECTION = SourceType.from("Rounded Clusters Enabled Section")
         val BUNDLE = SourceType.from("Bundle")
-        val PREVIOUS: SourceType = from("Previous view bottom rounded")
-        val FOLLOWING: SourceType = from("Following view top rounded")
+        @JvmStatic val PREVIOUS = SourceType.from("Previous view bottom rounded")
+        @JvmStatic val FOLLOWING = SourceType.from("Following view top rounded")
     }
 }

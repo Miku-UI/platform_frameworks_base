@@ -16,10 +16,11 @@
 
 package com.android.systemui.qs.tiles.dialog
 
-import android.view.LayoutInflater
 import android.view.View
+import androidx.asynclayoutinflater.view.AsyncLayoutInflater
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,10 +28,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.android.compose.modifiers.skipToLookaheadSize
 import com.android.systemui.res.R
 
 /**
@@ -42,73 +41,53 @@ import com.android.systemui.res.R
  */
 @Composable
 fun InternetDetailsContent(viewModel: InternetDetailsViewModel, onContentReady: () -> Unit) {
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val onContentReadyCallback by rememberUpdatedState(onContentReady)
 
-    var isContentReady by remember { mutableStateOf(false) }
+    val state = rememberAsyncDetailsLookaheadState()
 
-    // Tracks the AndroidView's height to invalidate the Compose lookahead pass.
-    // Updating this state forces Compose to remeasure when the view resizes.
-    val lookaheadInvalidator = remember { mutableStateOf(0) }
+    var inflatedView by remember { mutableStateOf<View?>(null) }
 
-    val layoutListener = remember {
-        View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            lookaheadInvalidator.value = view.height
+    LaunchedEffect(context) {
+        AsyncLayoutInflater(context).inflate(R.layout.internet_connectivity_details, /* parent = */ null) {
+            view,
+            _,
+            _ ->
+            inflatedView = view
         }
     }
 
-    AndroidView(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (isContentReady) {
-                        Modifier.skipToLookaheadSize().layout { measurable, constraints ->
-                            if (isLookingAhead) {
-                                // Read `lookaheadInvalidator.value` to establish a state
-                                // dependency.
-                                // When the underlying AndroidView's height changes, the state
-                                // updates,
-                                // forcing Compose to re-run the lookahead measurement pass.
-                                @Suppress("UNUSED_EXPRESSION") lookaheadInvalidator.value
-                            }
+    if (inflatedView != null) {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().then(state.modifier),
+            factory = { _ ->
+                val view = inflatedView!!
+                view.addOnLayoutChangeListener(state.layoutListener)
 
-                            measurable.measure(constraints).run {
-                                layout(width, height) { place(IntOffset.Zero) }
-                            }
+                val contentListener =
+                    object : InternetDetailsContentManager.Listener {
+                        override fun onContentDataUpdated() {
+                            // Mark the content as ready upon the first content update.
+                            state.isContentReady = true
+                            onContentReadyCallback()
+                            viewModel.internetDetailsContentManager.removeListener(this)
                         }
-                    } else {
-                        Modifier
                     }
-                ),
-        factory = { context ->
-            // Inflate with the existing dialog xml layout and bind it with the manager
-            val view =
-                LayoutInflater.from(context).inflate(R.layout.internet_connectivity_details, null)
 
-            view.addOnLayoutChangeListener(layoutListener)
+                viewModel.internetDetailsContentManager.addListener(contentListener)
+                viewModel.internetDetailsContentManager.bind(
+                    contentView = view,
+                    dialog = null,
+                    coroutineScope = coroutineScope,
+                )
 
-            val contentListener =
-                object : InternetDetailsContentManager.Listener {
-                    override fun onContentDataUpdated() {
-                        // Mark the content as ready upon the first content update.
-                        isContentReady = true
-                        onContentReadyCallback()
-                        viewModel.internetDetailsContentManager.removeListener(this)
-                    }
-                }
-
-            viewModel.internetDetailsContentManager.addListener(contentListener)
-            viewModel.internetDetailsContentManager.bind(
-                contentView = view,
-                dialog = null,
-                coroutineScope = coroutineScope,
-            )
-
-            view
-        },
-        onRelease = {
-            it.removeOnLayoutChangeListener(layoutListener)
-            viewModel.internetDetailsContentManager.unBind()
-        },
-    )
+                view
+            },
+            onRelease = {
+                it.removeOnLayoutChangeListener(state.layoutListener)
+                viewModel.internetDetailsContentManager.unBind()
+            },
+        )
+    }
 }

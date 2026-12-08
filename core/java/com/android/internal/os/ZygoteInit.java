@@ -30,10 +30,7 @@ import android.content.res.Resources;
 import android.net.http.HttpEngine;
 import android.os.Build;
 import android.os.Environment;
-import android.os.IInstalld;
 import android.os.Process;
-import android.os.RemoteException;
-import android.os.ServiceManager;
 import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.Trace;
@@ -54,11 +51,10 @@ import android.util.Slog;
 import android.util.TimingsTraceLog;
 import android.view.WindowManager;
 import android.webkit.WebViewFactory;
-import android.widget.TextView;
 
+import com.android.internal.compat.CompatibilityRules;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.Preconditions;
-import com.android.internal.compat.CompatibilityRules;
 
 import dalvik.system.VMRuntime;
 import dalvik.system.ZygoteHooks;
@@ -139,13 +135,15 @@ public class ZygoteInit {
         bootTimingsTraceLog.traceBegin("PreloadResources");
         Resources.preloadResources();
         bootTimingsTraceLog.traceEnd(); // PreloadResources
+        bootTimingsTraceLog.traceBegin("PreloadSharedLibraries");
+        preloadSharedLibraries();
+        bootTimingsTraceLog.traceEnd(); // PreloadSharedLibraries
         Trace.traceBegin(Trace.TRACE_TAG_DALVIK, "PreloadAppProcessHALs");
         nativePreloadAppProcessHALs();
         Trace.traceEnd(Trace.TRACE_TAG_DALVIK);
         Trace.traceBegin(Trace.TRACE_TAG_DALVIK, "PreloadGraphicsDriver");
         maybePreloadGraphicsDriver();
         Trace.traceEnd(Trace.TRACE_TAG_DALVIK);
-        preloadSharedLibraries();
         preloadTextResources();
         preloadCompatConfig();
 
@@ -195,27 +193,12 @@ public class ZygoteInit {
     }
 
     private static void preloadSharedLibraries() {
-        Log.i(TAG, "Preloading shared libraries...");
-        System.loadLibrary("android");
-        System.loadLibrary("jnigraphics");
-        if (android.os.Flags.perfettoSdkTracingV3()) {
-            System.loadLibrary("perfetto_framework_jni");
-        }
-
-        // TODO(b/206676167): This library is only used for renderscript today. When renderscript is
-        // removed, this load can be removed as well.
-        if (!SystemProperties.getBoolean("config.disable_renderscript", false)) {
-            System.loadLibrary("compiler_rt");
-        }
-
         try {
             System.loadLibrary("qti_performance");
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "Couldn't load qti_performance");
         }
-
     }
-
     native private static void nativePreloadAppProcessHALs();
 
     /**
@@ -235,7 +218,6 @@ public class ZygoteInit {
 
     private static void preloadTextResources() {
         Hyphenator.init();
-        TextView.preloadFontCache();
     }
 
     private static void preloadCompatConfig() {
@@ -384,11 +366,6 @@ public class ZygoteInit {
         } finally {
             IoUtils.closeQuietly(is);
 
-            // Fill in dex caches with classes, fields, and methods brought in by preloading.
-            Trace.traceBegin(Trace.TRACE_TAG_DALVIK, "PreloadDexCaches");
-            runtime.preloadDexCaches();
-            Trace.traceEnd(Trace.TRACE_TAG_DALVIK);
-
             // If we are profiling the boot image, reset the Jit counters after preloading the
             // classes. We want to preload for performance, and we can use method counters to
             // infer what clases are used after calling resetJitCounters, for profile purposes.
@@ -522,7 +499,7 @@ public class ZygoteInit {
                     } catch (RuntimeException e) {
                         Slog.e(TAG, "Failed to set debug.tracing.profile_system_server", e);
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     Log.wtf(TAG, "Failed to set up system server profile", e);
                 }
             }
@@ -626,25 +603,14 @@ public class ZygoteInit {
      * permissions. From the installer perspective the system server is a regular package which can
      * capture profile information.
      */
-    private static void prepareSystemServerProfile(String systemServerPaths)
-            throws RemoteException {
+    private static void prepareSystemServerProfile(String systemServerPaths) {
         if (systemServerPaths.isEmpty()) {
             return;
         }
         String[] codePaths = systemServerPaths.split(":");
 
-        final IInstalld installd = IInstalld.Stub
-                .asInterface(ServiceManager.getService("installd"));
-
         String systemServerPackageName = "android";
         String systemServerProfileName = "primary.prof";
-        installd.prepareAppProfile(
-                systemServerPackageName,
-                UserHandle.USER_SYSTEM,
-                UserHandle.getAppId(Process.SYSTEM_UID),
-                systemServerProfileName,
-                codePaths[0],
-                /*dexMetadata*/ null);
 
         File curProfileDir = Environment.getDataProfilesDePackageDirectory(
                 UserHandle.USER_SYSTEM, systemServerPackageName);
@@ -805,7 +771,11 @@ public class ZygoteInit {
         /* For child process */
         if (pid == 0) {
             if (hasSecondZygote(abiList)) {
-                waitForSecondaryZygote(socketName);
+                try {
+                    waitForSecondaryZygote(socketName);
+                } catch (IOException ex) {
+                    throw new RuntimeException(ex);
+                }
             }
 
             zygoteServer.closeServerSocket();
@@ -957,7 +927,7 @@ public class ZygoteInit {
         return !SystemProperties.get("ro.product.cpu.abilist").equals(abiList);
     }
 
-    private static void waitForSecondaryZygote(String socketName) {
+    private static void waitForSecondaryZygote(String socketName) throws IOException {
         String otherZygoteName = Zygote.PRIMARY_SOCKET_NAME.equals(socketName)
                 ? Zygote.SECONDARY_SOCKET_NAME : Zygote.PRIMARY_SOCKET_NAME;
         ZygoteProcess.waitForConnectionToZygote(otherZygoteName);

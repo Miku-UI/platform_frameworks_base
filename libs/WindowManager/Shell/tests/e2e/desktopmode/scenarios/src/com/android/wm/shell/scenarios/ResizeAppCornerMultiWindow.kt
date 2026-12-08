@@ -31,11 +31,10 @@ import org.junit.Ignore
 import org.junit.Test
 
 @Ignore("Test Base Class")
-abstract class ResizeAppCornerMultiWindow
-constructor(
+abstract class ResizeAppCornerMultiWindow(
     rotation: Rotation = Rotation.ROTATION_0,
     val horizontalChange: Int = 50,
-    val verticalChange: Int = -50,
+    val verticalChange: Int = 50,
 ) : ResizeAppScenarioTestBase(rotation) {
 
     private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -59,19 +58,22 @@ constructor(
     @Test
     open fun resizeAppWithCornerResize() {
         val initialBounds = wmHelper.getWindowRegion(mailAppHelper).bounds
+        // Window cascading might cause windows to be positioned too close to the right edge,
+        // preventing resizing further to the right. Choose Top-Left corner resizing to ensure
+        // there is enough space for resizing.
         mailAppDesktopHelper.cornerResize(
             wmHelper,
             device,
-            DesktopModeAppHelper.Corners.RIGHT_TOP,
+            DesktopModeAppHelper.Corners.LEFT_TOP,
             horizontalChange,
             verticalChange,
         )
         val finalBounds = wmHelper.getWindowRegion(mailAppHelper).bounds
-        assertWindowExpandedFromTopRight(initialBounds, finalBounds)
+        assertWindowResizedFromTopLeft(initialBounds, finalBounds, horizontalChange, verticalChange)
     }
 
     @After
     fun teardown() {
-        mailAppDesktopHelper.exit(wmHelper)
+        mailAppDesktopHelper.exit()
     }
 }

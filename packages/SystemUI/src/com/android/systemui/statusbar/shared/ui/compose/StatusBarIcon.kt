@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -32,6 +36,8 @@ import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.systemstatusicons.shared.LocalSharedSystemStatusIconCache
+import kotlin.math.roundToInt
 
 /**
  * An [Image] wrapper for status bar icons. Scales the provided [icon] to a fixed height
@@ -44,13 +50,32 @@ fun StatusBarIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
     // TODO(414653733): The icon size should always be the same as the battery.
-    iconHeightDp: Dp = dimensionResource(R.dimen.status_bar_composable_icon_height_sp),
+    iconHeightDp: Dp = dimensionResource(R.dimen.status_bar_composable_icon_height),
 ) {
     val contentDescription = icon.contentDescription?.load()
+    val iconCache = LocalSharedSystemStatusIconCache.current
+    val density = LocalDensity.current
+    val targetHeightPx = with(density) { iconHeightDp.toPx().roundToInt() }
     val painter =
         when (icon) {
-            is Icon.Loaded -> rememberDrawablePainter(icon.drawable)
-            is Icon.Resource -> painterResource(icon.resId)
+            is Icon.Loaded -> {
+                val resources = LocalResources.current
+                val drawable =
+                    remember(icon.drawable) {
+                        icon.drawable.constantState?.newDrawable(resources)?.mutate()
+                            ?: icon.drawable
+                    }
+                rememberDrawablePainter(drawable)
+            }
+            is Icon.Resource -> {
+                if (iconCache != null) {
+                    remember(icon.resId, iconCache, targetHeightPx) {
+                        BitmapPainter(iconCache.getIconBitmap(icon.resId, targetHeightPx))
+                    }
+                } else {
+                    painterResource(icon.resId)
+                }
+            }
         }
 
     val intrinsicSize = painter.intrinsicSize

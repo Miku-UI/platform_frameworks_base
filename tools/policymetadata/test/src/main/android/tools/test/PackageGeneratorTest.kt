@@ -17,37 +17,34 @@
 package android.processor.devicepolicy.test
 
 import android.processor.devicepolicy.protos.PolicyMetadata
-import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata
-import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata.PackagePolicyMetadata
 import android.tools.policymetadata.Generator
 import org.junit.Test
 
 class PackageGeneratorTest {
 
     private fun packageTestPolicy(name: String): PolicyMetadata.Builder =
-        PolicyMetadata.newBuilder()
-            .setIdentifier(simpleNameToFieldName(name))
-            .setTypeSpecificMetadata(
-                TypeSpecificPolicyMetadata.newBuilder()
-                    .setPackageMetadata(
-                        TypeSpecificPolicyMetadata.PackagePolicyMetadata.newBuilder()
-                    )
-            )
+        PolicyMetadata.newBuilder().apply {
+            identifier = simpleNameToFieldName(name)
+            typeSpecificMetadataBuilder.packageMetadataBuilder.resolutionMechanismBuilder.apply {
+                custom = true
+            }
+        }
 
     @Test
     fun test_outputMatches() {
         val javaFile =
             Generator.generate(
-                packageTestPolicy("test.package.PolicyContainer.MY_TEST_PACKAGE_POLICY")
-                    .addAllAllowedScopes(listOf(PolicyMetadata.PolicyScope.POLICY_SCOPE_DEVICE))
-                    .setAffectedResource(PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE)
+                packageTestPolicy("a.b.c.MY_TEST_PACKAGE_POLICY").apply {
+                    addAllowedScopes(PolicyMetadata.PolicyScope.POLICY_SCOPE_DEVICE)
+                    affectedResource = PolicyMetadata.ResourceType.RESOURCE_DEVICE_WIDE
+                }
             )
 
         javaFile.assertContainsPolicy(
-            staticImports = listOf("test.package.PolicyContainer.MY_TEST_PACKAGE_POLICY"),
+            staticImports = listOf("a.b.c.MY_TEST_PACKAGE_POLICY"),
             code =
                 """
-                    policies.add(new PackagePolicyMetadata(
+                    new PackagePolicyMetadata(
                         /* id= */ MY_TEST_PACKAGE_POLICY,
                         /* allowedScopes= */ Set.of(
                             2
@@ -55,8 +52,40 @@ class PackageGeneratorTest {
                         /* affectedResource= */ 1,
                         /* requiredPermission= */ null,
                         /* requiredCrossUserPermission= */ null,
-                        /* allowedDpcTypes= */ Set.of()
-                    ));
+                        /* allowedDpcTypes= */ Set.of(),
+                        /* featureFlag= */ null,
+                        /* applyOnFullUsersOnly= */ false,
+                        /* resolutionMechanism= */ null
+                    )
+                """,
+        )
+    }
+
+    @Test
+    fun test_resolutionMechanismNotCoexistable_outputMatches() {
+        val javaFile =
+            Generator.generate(
+                packageTestPolicy("a.b.c.MY_TEST_PACKAGE_POLICY").apply {
+                    typeSpecificMetadataBuilder.packageMetadataBuilder.resolutionMechanismBuilder
+                        .apply { notCoexistable = true }
+                }
+            )
+
+        javaFile.assertContainsPolicy(
+            staticImports = listOf("a.b.c.MY_TEST_PACKAGE_POLICY"),
+            code =
+                """
+                  new PackagePolicyMetadata(
+                      /* id= */ MY_TEST_PACKAGE_POLICY,
+                      /* allowedScopes= */ Set.of(),
+                      /* affectedResource= */ 0,
+                      /* requiredPermission= */ null,
+                      /* requiredCrossUserPermission= */ null,
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ new ResolutionMechanismMetadata.NotCoexistable()
+                  )
                 """,
         )
     }

@@ -17,6 +17,7 @@
 package com.android.systemui.application.impl;
 
 import android.animation.Animator;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.ActivityThread;
 import android.content.BroadcastReceiver;
@@ -24,6 +25,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Process;
 import android.os.Trace;
@@ -35,8 +37,12 @@ import android.view.ThreadedRenderer;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
 import androidx.annotation.VisibleForTesting;
 import androidx.compose.foundation.ComposeFoundationFlags;
+import androidx.compose.ui.ComposeUiFlags;
+import androidx.compose.ui.ExperimentalComposeUiApi;
+import androidx.compose.ui.platform.AndroidUiDispatcher;
 import androidx.compose.ui.platform.ComposeView;
 import androidx.compose.ui.platform.ComposeView_androidKt;
 
@@ -48,6 +54,7 @@ import com.android.systemui.SystemUIInitializer;
 import com.android.systemui.application.ApplicationContextAvailableCallback;
 import com.android.systemui.application.ApplicationContextInitializer;
 import com.android.systemui.application.SystemUIApplication;
+import com.android.systemui.compose.ComposeDebugInitializer;
 import com.android.systemui.dagger.GlobalRootComponent;
 import com.android.systemui.dagger.SysUIComponent;
 import com.android.systemui.dump.DumpManager;
@@ -55,8 +62,13 @@ import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.phone.ConfigurationForwarder;
 import com.android.systemui.util.NotificationChannels;
+import com.android.wm.shell.dagger.BaseWMComponent;
 import com.android.wm.shell.dagger.HasWMComponent;
-import com.android.wm.shell.dagger.WMComponent;
+
+import com.airbnb.lottie.Lottie;
+import com.airbnb.lottie.LottieConfig;
+
+import kotlin.coroutines.CoroutineContext;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
@@ -116,6 +128,7 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
         return mInitializer.getRootComponent();
     }
 
+    @OptIn(markerClass = ExperimentalComposeUiApi.class)
     @SuppressLint("RegisterReceiverViaContext")
     @Override
     public void onCreate() {
@@ -126,17 +139,17 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
         TimingsTraceLog log = new TimingsTraceLog("SystemUIBootTiming",
                 Trace.TRACE_TAG_APP);
         log.traceBegin("DependencyInjection");
+        // AndroidUiDispatcher.Main will issue runBlocking command to main thread if it's not
+        // initialized on the main thread - blocking and deadlocking setup threads.
+        // Prepare it here - on main thread - so injection continues smoothly across all threads.
+        CoroutineContext dispatcher = AndroidUiDispatcher.Companion.getMain();
+        Log.d(TAG, "Setting up AndroidUiDispatcher.Main: " + dispatcher);
+        // Initialize Compose debug context BEFORE anything else to ensure the policy is set before
+        // ComposeView is attached to a window.
+        ComposeDebugInitializer.INSTANCE.init();
         mInitializer = mContextAvailableCallback.onContextAvailable(this);
         mSysUIComponent = mInitializer.getSysUIComponent();
         mBootCompleteCache = mSysUIComponent.provideBootCacheImpl();
-        log.traceEnd();
-
-        log.traceBegin("LockPatterUtils");
-        // This is only here to ensure that LockPatternUtils is instantiated from the main thread
-        // first to help avoid situations when it's instantiated from a background thread, which
-        // makes it unsafe to use with the version of checkCredential that takes a non-null
-        // progressCallback.
-        mSysUIComponent.getLockPatternUtils();
         log.traceEnd();
 
         GlobalRootComponent rootComponent = mInitializer.getRootComponent();
@@ -149,6 +162,9 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
 
         // TODO(b/458193632): Re-enable once the crash is fixed in Compose.
         ComposeFoundationFlags.isCacheWindowForPagerEnabled = false;
+
+        // TODO(b/524162966): Remove this line once the bug b/524163413 in Compose is fixed.
+        ComposeUiFlags.isTriggerMoveEventsWhenLocationHasNotChangedEnabled = false;
 
         // Set the application theme that is inherited by all services. Note that setting the
         // application theme in the manifest does only work for activities. Keep this in sync with
@@ -165,7 +181,14 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
         if (Flags.enableLayoutTracing()) {
             View.setTraceLayoutSteps(true);
         }
+        if (Flags.enforceValueAnimatorTraceName()) {
+            ValueAnimator.setIsTraceNameRequired(true);
+        }
         Animator.setPostNotifyEndListenerEnabled(true);
+        Lottie.initialize(
+                new LottieConfig.Builder()
+                        .setEnableLightTracing(Build.IS_DEBUGGABLE)
+                        .build());
 
         if (mProcessWrapper.isSystemUser()) {
             IntentFilter bootCompletedFilter = new
@@ -542,7 +565,7 @@ public class SystemUIApplicationImpl extends SystemUIApplication implements
 
     @NonNull
     @Override
-    public WMComponent getWMComponent() {
-        return mInitializer.getWMComponent();
+    public BaseWMComponent getBaseWMComponent() {
+        return mInitializer.getBaseWMComponent();
     }
 }

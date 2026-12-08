@@ -18,13 +18,14 @@
 
 #include "com_android_commands_hid_Device.h"
 
+#include <android-base/logging.h>
+#include <android-base/properties.h>
 #include <android-base/stringprintf.h>
 #include <android/looper.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <jni.h>
 #include <linux/uhid.h>
-#include <log/log.h>
 #include <nativehelper/JNIHelp.h>
 #include <nativehelper/ScopedLocalRef.h>
 #include <nativehelper/ScopedPrimitiveArray.h>
@@ -33,14 +34,19 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ios>
 #include <memory>
-
-// Log debug messages about the output.
-static constexpr bool DEBUG_OUTPUT = false;
 
 namespace android {
 namespace uhid {
 
+/**
+ * Log verbose report messages for HID devices, including report size, ID, and data.
+ * Enable this via "adb shell setprop log.tag.HidCommandDevice DEBUG"
+ * (Note: This takes effect when the hid command is re-run, no device reboot needed).
+ */
+static const bool DEBUG_HID_COMMAND =
+        android::base::ShouldLog(android::base::LogSeverity::DEBUG, "HidCommandDevice");
 static const char* UHID_PATH = "/dev/uhid";
 
 static struct {
@@ -58,7 +64,8 @@ static int handleLooperEvents(int /* fd */, int events, void* data) {
 
 static void checkAndClearException(JNIEnv* env, const char* methodName) {
     if (env->ExceptionCheck()) {
-        ALOGE("An exception was thrown by callback '%s'.", methodName);
+        LOG(ERROR) << "An exception was thrown by callback '" << methodName << "'.";
+        env->ExceptionDescribe();
         env->ExceptionClear();
     }
 }
@@ -140,13 +147,13 @@ std::unique_ptr<Device> Device::open(int32_t id, const char* name, const char* u
                                      std::unique_ptr<DeviceCallback> callback) {
     size_t size = descriptor.size();
     if (size > HID_MAX_DESCRIPTOR_SIZE) {
-        ALOGE("Received invalid hid report with descriptor size %zu, skipping", size);
+        LOG(ERROR) << "Received invalid hid report with descriptor size " << size << ", skipping";
         return nullptr;
     }
 
     android::base::unique_fd fd(::open(UHID_PATH, O_RDWR | O_CLOEXEC));
     if (!fd.ok()) {
-        ALOGE("Failed to open uhid: %s", strerror(errno));
+        LOG(ERROR) << "Failed to open uhid: " << strerror(errno);
         return nullptr;
     }
 
@@ -165,14 +172,14 @@ std::unique_ptr<Device> Device::open(int32_t id, const char* name, const char* u
     errno = 0;
     ssize_t ret = TEMP_FAILURE_RETRY(::write(fd, &ev, sizeof(ev)));
     if (ret < 0 || ret != sizeof(ev)) {
-        ALOGE("Failed to create uhid node: %s", strerror(errno));
+        LOG(ERROR) << "Failed to create uhid node: " << strerror(errno);
         return nullptr;
     }
 
     // Wait for the device to actually be created.
     ret = TEMP_FAILURE_RETRY(::read(fd, &ev, sizeof(ev)));
     if (ret < 0 || ev.type != UHID_START) {
-        ALOGE("uhid node failed to start: %s", strerror(errno));
+        LOG(ERROR) << "uhid node failed to start: " << strerror(errno);
         return nullptr;
     }
     // using 'new' to access non-public constructor
@@ -183,7 +190,7 @@ Device::Device(int32_t id, android::base::unique_fd fd, std::unique_ptr<DeviceCa
       : mId(id), mFd(std::move(fd)), mDeviceCallback(std::move(callback)) {
     ALooper* aLooper = ALooper_forThread();
     if (aLooper == NULL) {
-        ALOGE("Could not get ALooper, ALooper_forThread returned NULL");
+        LOG(ERROR) << "Could not get ALooper, ALooper_forThread returned NULL";
         aLooper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     }
     ALooper_addFd(aLooper, mFd, 0, ALOOPER_EVENT_INPUT, handleLooperEvents,
@@ -195,7 +202,7 @@ Device::~Device() {
     if (looper != NULL) {
         ALooper_removeFd(looper, mFd);
     } else {
-        ALOGE("Could not remove fd, ALooper_forThread() returned NULL!");
+        LOG(ERROR) << "Could not remove fd, ALooper_forThread() returned NULL!";
     }
     struct uhid_event ev = {};
     ev.type = UHID_DESTROY;
@@ -206,13 +213,13 @@ Device::~Device() {
 static void writeEvent(int fd, struct uhid_event& ev, const char* messageType) {
     ssize_t ret = TEMP_FAILURE_RETRY(::write(fd, &ev, sizeof(ev)));
     if (ret < 0 || ret != sizeof(ev)) {
-        ALOGE("Failed to send uhid_event %s: %s", messageType, strerror(errno));
+        LOG(ERROR) << "Failed to send uhid_event " << messageType << ": " << strerror(errno);
     }
 }
 
 void Device::sendReport(const std::vector<uint8_t>& report) const {
     if (report.size() > UHID_DATA_MAX) {
-        ALOGE("Received invalid report of size %zu, skipping", report.size());
+        LOG(ERROR) << "Received invalid report of size " << report.size() << ", skipping";
         return;
     }
 
@@ -220,6 +227,11 @@ void Device::sendReport(const std::vector<uint8_t>& report) const {
     ev.type = UHID_INPUT2;
     ev.u.input2.size = report.size();
     memcpy(&ev.u.input2.data, report.data(), report.size() * sizeof(ev.u.input2.data[0]));
+
+    LOG_IF(INFO, DEBUG_HID_COMMAND) << "sendReport: size=" << report.size()
+                                  << ", reportId=" << (report.empty() ? 0 : report[0])
+                                  << ", data=" << toString(report);
+
     writeEvent(mFd, ev, "UHID_INPUT2");
 }
 
@@ -244,14 +256,14 @@ void Device::sendSetReportReply(uint32_t id, bool success) const {
 
 int Device::handleEvents(int events) {
     if (events & (ALOOPER_EVENT_ERROR | ALOOPER_EVENT_HANGUP)) {
-        ALOGE("uhid node was closed or an error occurred. events=0x%x", events);
+        LOG(ERROR) << "uhid node was closed or an error occurred. events=0x" << std::hex << events;
         mDeviceCallback->onDeviceError();
         return 0;
     }
     struct uhid_event ev;
     ssize_t ret = TEMP_FAILURE_RETRY(::read(mFd, &ev, sizeof(ev)));
     if (ret < 0) {
-        ALOGE("Failed to read from uhid node: %s", strerror(errno));
+        LOG(ERROR) << "Failed to read from uhid node: " << strerror(errno);
         mDeviceCallback->onDeviceError();
         return 0;
     }
@@ -261,35 +273,36 @@ int Device::handleEvents(int events) {
             break;
         }
         case UHID_GET_REPORT: {
+            LOG_IF(INFO, DEBUG_HID_COMMAND) << "Received UHID_GET_REPORT: id=" << ev.u.get_report.id
+                                          << " rnum=" << ev.u.get_report.rnum
+                                          << " rtype=" << ev.u.get_report.rtype;
             mDeviceCallback->onDeviceGetReport(ev.u.get_report.id, ev.u.get_report.rnum);
             break;
         }
         case UHID_SET_REPORT: {
             const struct uhid_set_report_req& set_report = ev.u.set_report;
             if (set_report.size > UHID_DATA_MAX) {
-                ALOGE("SET_REPORT contains too much data: size = %" PRIu16, set_report.size);
+                LOG(ERROR) << "SET_REPORT contains too much data: size = " << set_report.size;
                 return 0;
             }
 
             std::vector<uint8_t> data(set_report.data, set_report.data + set_report.size);
-            if (DEBUG_OUTPUT) {
-                ALOGD("Received SET_REPORT: id=%" PRIu32 " rnum=%" PRIu8 " data=%s", set_report.id,
-                      set_report.rnum, toString(data).c_str());
-            }
+            LOG_IF(INFO, DEBUG_HID_COMMAND) << "Received SET_REPORT: id=" << set_report.id
+                                          << " rnum=" << set_report.rnum
+                                          << " data=" << toString(data);
             mDeviceCallback->onDeviceSetReport(set_report.id, set_report.rtype, data);
             break;
         }
         case UHID_OUTPUT: {
             struct uhid_output_req& output = ev.u.output;
             std::vector<uint8_t> data(output.data, output.data + output.size);
-            if (DEBUG_OUTPUT) {
-                ALOGD("UHID_OUTPUT rtype=%" PRIu8 " data=%s", output.rtype, toString(data).c_str());
-            }
+            LOG_IF(INFO, DEBUG_HID_COMMAND) << "UHID_OUTPUT rtype=" << output.rtype
+                                          << " data=" << toString(data);
             mDeviceCallback->onDeviceOutput(output.rtype, data);
             break;
         }
         default: {
-            ALOGI("Unhandled event type: %" PRIu32, ev.type);
+            LOG(INFO) << "Unhandled event type: " << ev.type;
             break;
         }
     }
@@ -349,7 +362,7 @@ static void sendReport(JNIEnv* env, jclass /* clazz */, jlong ptr, jbyteArray ra
     if (d) {
         d->sendReport(report);
     } else {
-        ALOGE("Could not send report, Device* is null!");
+        LOG(ERROR) << "Could not send report, Device* is null!";
     }
 }
 
@@ -358,9 +371,11 @@ static void sendGetFeatureReportReply(JNIEnv* env, jclass /* clazz */, jlong ptr
     uhid::Device* d = reinterpret_cast<uhid::Device*>(ptr);
     if (d) {
         std::vector<uint8_t> report = getData(env, rawReport);
+        LOG_IF(INFO, uhid::DEBUG_HID_COMMAND) << "sendGetFeatureReportReply: id=" << id
+                                            << ", data=" << uhid::toString(report);
         d->sendGetFeatureReportReply(id, report);
     } else {
-        ALOGE("Could not send get feature report reply, Device* is null!");
+        LOG(ERROR) << "Could not send get feature report reply, Device* is null!";
     }
 }
 
@@ -369,7 +384,7 @@ static void sendSetReportReply(JNIEnv*, jclass /* clazz */, jlong ptr, jint id, 
     if (d) {
         d->sendSetReportReply(id, success);
     } else {
-        ALOGE("Could not send set report reply, Device* is null!");
+        LOG(ERROR) << "Could not send set report reply, Device* is null!";
     }
 }
 
@@ -395,7 +410,7 @@ static JNINativeMethod sMethods[] = {
 int register_com_android_commands_hid_Device(JNIEnv* env) {
     jclass clazz = env->FindClass("com/android/commands/hid/Device$DeviceCallback");
     if (clazz == NULL) {
-        ALOGE("Unable to find class 'DeviceCallback'");
+        LOG(ERROR) << "Unable to find class 'DeviceCallback'";
         return JNI_ERR;
     }
     uhid::gDeviceCallbackClassInfo.onDeviceOpen =
@@ -410,7 +425,7 @@ int register_com_android_commands_hid_Device(JNIEnv* env) {
             env->GetMethodID(clazz, "onDeviceError", "()V");
     if (uhid::gDeviceCallbackClassInfo.onDeviceOpen == NULL ||
             uhid::gDeviceCallbackClassInfo.onDeviceError == NULL) {
-        ALOGE("Unable to obtain onDeviceOpen or onDeviceError methods");
+        LOG(ERROR) << "Unable to obtain onDeviceOpen or onDeviceError methods";
         return JNI_ERR;
     }
 

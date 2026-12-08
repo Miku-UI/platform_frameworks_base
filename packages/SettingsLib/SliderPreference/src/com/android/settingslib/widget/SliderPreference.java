@@ -122,8 +122,10 @@ public class SliderPreference extends Preference {
             if ((int) slider.getValue() != mSliderValue) {
                 syncValueInternal(slider);
 
-                // After slider is dragged, also update start and end buttons
-                notifyChanged();
+                // After slider is dragged, also update start and end buttons.
+                // Use post to avoid crash when this is called during a layout pass (e.g. density
+                // change).
+                slider.post(() -> notifyChanged());
             }
             if (mExtraTouchListener != null) {
                 mExtraTouchListener.onStopTrackingTouch(slider);
@@ -379,14 +381,21 @@ public class SliderPreference extends Preference {
         } else {
             mSlider.setStateDescription(null);
         }
-        mSlider.setValueFrom(mMin);
-        mSlider.setValueTo(mMax);
-        mSlider.setValue(mSliderValue);
+        if (mMax <= mMin) {
+            mSlider.setValueFrom(mMin);
+            mSlider.setValueTo(mMin + 1);
+            mSlider.setValue(mMin);
+            mSlider.setEnabled(false);
+        } else {
+            mSlider.setValueFrom(mMin);
+            mSlider.setValueTo(mMax);
+            mSlider.setValue(mSliderValue);
+            mSlider.setEnabled(isEnabled());
+        }
         mSlider.clearOnSliderTouchListeners();
         mSlider.addOnSliderTouchListener(mTouchListener);
         mSlider.clearOnChangeListeners();
         mSlider.addOnChangeListener(mChangeListener);
-        mSlider.setEnabled(isEnabled());
         mSlider.setClickable(isSelectable());
 
         // Set up slider size

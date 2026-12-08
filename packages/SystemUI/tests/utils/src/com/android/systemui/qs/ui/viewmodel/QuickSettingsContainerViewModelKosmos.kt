@@ -17,13 +17,16 @@
 package com.android.systemui.qs.ui.viewmodel
 
 import com.android.systemui.brightness.ui.viewmodel.brightnessSliderViewModelFactory
+import com.android.systemui.desktop.domain.interactor.desktopInteractor
 import com.android.systemui.display.domain.interactor.shadeDisplayTypeRepository
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.media.controls.domain.pipeline.interactor.mediaCarouselInteractor
 import com.android.systemui.media.remedia.ui.viewmodel.factory.mediaViewModelFactory
+import com.android.systemui.notifications.ui.viewmodel.notificationScrimViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.detailsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.editModeViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.mediaInRowInLandscapeViewModelFactory
+import com.android.systemui.qs.panels.ui.viewmodel.qsShadeComponentsViewModelFactory
 import com.android.systemui.qs.panels.ui.viewmodel.tileGridViewModelFactory
 import com.android.systemui.shade.ui.viewmodel.shadeHeaderViewModelFactory
 
@@ -44,6 +47,9 @@ val Kosmos.quickSettingsContainerViewModelFactory by
                     mediaViewModelFactory = mediaViewModelFactory,
                     mediaInRowInLandscapeViewModelFactory = mediaInRowInLandscapeViewModelFactory,
                     shadeDisplayTypeRepository = shadeDisplayTypeRepository,
+                    shadeComponentsViewModelFactory = qsShadeComponentsViewModelFactory,
+                    scrimViewModel = notificationScrimViewModel,
+                    desktopInteractor = desktopInteractor,
                 )
             }
         }

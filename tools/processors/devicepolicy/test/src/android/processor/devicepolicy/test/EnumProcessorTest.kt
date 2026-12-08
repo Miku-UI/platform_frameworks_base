@@ -16,6 +16,9 @@
 
 package android.processor.devicepolicy.test
 
+import android.processor.devicepolicy.protos.PolicyMetadataList
+import com.google.common.truth.extensions.proto.ProtoTruth.assertThat
+import com.google.protobuf.TextFormat
 import org.junit.Test
 
 class EnumProcessorTest {
@@ -23,7 +26,114 @@ class EnumProcessorTest {
     private val compiler = PolicyIdentifierCompiler()
 
     companion object {
-        const val ALLOWED_DPC_TYPES_SNIPPET = PolicyIdentifierCompiler.ALLOWED_DPC_TYPES_SNIPPET
+        const val ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET =
+            PolicyIdentifierCompiler.ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
+    }
+
+    @Test
+    fun test_simpleEnumPolicy_generatesCorrectProto() {
+        val generatedProto =
+            compiler.compileExpectSuccess(
+                """
+                    // The intdef used for the policy values.
+                    /** First entry */
+                    public static final int ENUM_ENTRY_1 = 1;
+                    /** Second entry */
+                    public static final int ENUM_ENTRY_2 = 2;
+                    /** Third entry */
+                    public static final int ENUM_ENTRY_3 = 3;
+                    /** Intdef for an enum. */
+                    @Retention(RetentionPolicy.SOURCE)
+                    @IntDef(
+                            prefix = {"ENUM_ENTRY_"},
+                            value = {ENUM_ENTRY_1, ENUM_ENTRY_2, ENUM_ENTRY_3})
+                    public @interface SimpleEnumPolicyEnum {}
+
+                    /** Enum policy */
+                    @EnumPolicyDefinition(
+                            base = @PolicyDefinition(
+                                    allowedScopes = { 2, 3 },
+                                    affectedResource = 1,
+                                    requiredPermission = "android.permission.MANAGE_POLICY_SIMPLE_ENUM",
+                                    requiredCrossUserPermission = "android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL",
+                                    allowedDpcTypes = @AllowedDpcTypes(
+                                            deviceOwner = ALLOWED,
+                                            managedProfileOwnerOfOrganizationOwnedDevice = DISALLOWED,
+                                            managedProfileOwnerOfPersonalOwnedDevice = DISALLOWED,
+                                            fullUserProfileOwner = DISALLOWED),
+                                    allowedRoles = @AllowedRoles(deviceController = DISALLOWED)
+                            ),
+                            defaultValue = ENUM_ENTRY_2,
+                            intDef = SimpleEnumPolicyEnum.class,
+                            resolutionMechanism = @EnumResolutionMechanism(custom = true)
+                    )
+                    public static final PolicyIdentifier<Integer> SIMPLE_ENUM_POLICY =
+                            new SimplePolicyIdentifier<>("SIMPLE_ENUM_POLICY");
+                """
+            )
+
+        val expectedProtoText =
+            """
+                policy_metadata {
+                  identifier {
+                    field_name: "SIMPLE_ENUM_POLICY"
+                    class_name: "PolicyIdentifier"
+                    package_name: "android.app.admin"
+                  }
+                  type {
+                    class_name: "Integer"
+                    package_name: "java.lang"
+                  }
+                  documentation: "Enum policy"
+                  type_specific_metadata {
+                    enum_metadata {
+                      default_value: 2
+                      int_def_name: "android.app.admin.PolicyIdentifier.SimpleEnumPolicyEnum"
+                      documentation: "Intdef for an enum. "
+                      values {
+                        field_name {
+                          field_name: "ENUM_ENTRY_1"
+                          class_name: "PolicyIdentifier"
+                          package_name: "android.app.admin"
+                        }
+                        int_value: 1
+                        documentation: "First entry"
+                      }
+                      values {
+                        field_name {
+                          field_name: "ENUM_ENTRY_2"
+                          class_name: "PolicyIdentifier"
+                          package_name: "android.app.admin"
+                        }
+                        int_value: 2
+                        documentation: "Second entry"
+                      }
+                      values {
+                        field_name {
+                          field_name: "ENUM_ENTRY_3"
+                          class_name: "PolicyIdentifier"
+                          package_name: "android.app.admin"
+                        }
+                        int_value: 3
+                        documentation: "Third entry"
+                      }
+                      resolution_mechanism {
+                        custom: true
+                      }
+                    }
+                  }
+                  allowed_scopes: POLICY_SCOPE_DEVICE
+                  allowed_scopes: POLICY_SCOPE_PARENT_USER
+                  affected_resource: RESOURCE_DEVICE_WIDE
+                  required_permission: "android.permission.MANAGE_POLICY_SIMPLE_ENUM"
+                  required_cross_user_permission: "android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL"
+                  allowed_dpc_types: DPC_TYPE_DEVICE_OWNER
+                  apply_on_full_users_only: false
+                }
+            """
+
+        assertThat(generatedProto.policyMetadataList)
+            .isEqualTo(expectedProtoText.parsePolicyMetadataList())
     }
 
     @Test
@@ -49,14 +159,14 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_LAST,
                         intDef = EnumIntDef.class,
                         resolutionMechanism = @EnumResolutionMechanism(custom = true)
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
                 """,
             expectedError =
                 "The Protobuf enum value '0' is reserved for the default *_UNSPECIFIED case " +
@@ -88,14 +198,14 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = AUTO_TIME_DISABLED,
                         intDef = AutoTimeValue.class,
                         resolutionMechanism = @EnumResolutionMechanism(custom = true)
                 )
                 public static final PolicyIdentifier<Integer> AUTO_TIME =
-                    new PolicyIdentifier<>("AUTO_TIME");
+                    new SimplePolicyIdentifier<>("AUTO_TIME");
             """
         )
     }
@@ -123,14 +233,14 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_2,
                         intDef = EnumIntDef.class,
                         resolutionMechanism = @EnumResolutionMechanism()
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "In @EnumResolutionMechanism, a resolution mechanism must be set.",
         )
@@ -159,7 +269,7 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_2,
                         intDef = EnumIntDef.class,
@@ -172,7 +282,7 @@ class EnumProcessorTest {
                         )
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError =
                 "In @EnumResolutionMechanism, a single resolution mechanism can be selected.",
@@ -202,7 +312,7 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_FIRST,
                         intDef = EnumIntDef.class,
@@ -214,7 +324,7 @@ class EnumProcessorTest {
                         })
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "mostRestrictive contains duplicate values: ENUM_ENTRY_FIRST",
         )
@@ -243,7 +353,7 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_FIRST,
                         intDef = EnumIntDef.class,
@@ -255,7 +365,7 @@ class EnumProcessorTest {
                         })
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "mostRestrictive contains unexpected values: 5,9",
         )
@@ -284,7 +394,7 @@ class EnumProcessorTest {
                         base = @PolicyDefinition(
                                 allowedScopes = { POLICY_SCOPE_USER },
                                 affectedResource = RESOURCE_DEVICE_WIDE,
-                                $ALLOWED_DPC_TYPES_SNIPPET
+                                $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         defaultValue = ENUM_ENTRY_FIRST,
                         intDef = EnumIntDef.class,
@@ -293,9 +403,161 @@ class EnumProcessorTest {
                         })
                 )
                 public static final PolicyIdentifier<Integer> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "mostRestrictive must also contain: ENUM_ENTRY_LAST",
         )
     }
+
+    @Test
+    fun test_mostRestrictiveEnumPolicy_generatesCorrectProto() {
+        val generatedProto =
+            compiler.compileExpectSuccess(
+                """
+                    // The intdef used for the policy values.
+                    /** First entry */
+                    public static final int ENUM_ENTRY_1 = 1;
+                    /** Intdef for an enum. */
+                    @Retention(RetentionPolicy.SOURCE)
+                    @IntDef(
+                            prefix = {"ENUM_ENTRY_"},
+                            value = {ENUM_ENTRY_1})
+                    public @interface SimpleEnumPolicyEnum {}
+
+                    /** Enum policy with mostRestrictive resolution mechanism. */
+                    @EnumPolicyDefinition(
+                            base = @PolicyDefinition(
+                                    allowedScopes = { POLICY_SCOPE_DEVICE },
+                                    affectedResource = RESOURCE_DEVICE_WIDE,
+                                    $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
+                            ),
+                            defaultValue = ENUM_ENTRY_1,
+                            intDef = SimpleEnumPolicyEnum.class,
+                            resolutionMechanism = @EnumResolutionMechanism(
+                                    mostRestrictive = {ENUM_ENTRY_1})
+                    )
+                    public static final PolicyIdentifier<Integer> MOST_RESTRICTIVE_ENUM_POLICY =
+                            new SimplePolicyIdentifier<>("MOST_RESTRICTIVE_ENUM_POLICY");
+                """
+            )
+
+        val expectedProtoText =
+            """
+                policy_metadata {
+                  identifier {
+                    field_name: "MOST_RESTRICTIVE_ENUM_POLICY"
+                    class_name: "PolicyIdentifier"
+                    package_name: "android.app.admin"
+                  }
+                  type {
+                    class_name: "Integer"
+                    package_name: "java.lang"
+                  }
+                  documentation: "Enum policy with mostRestrictive resolution mechanism."
+                  type_specific_metadata {
+                    enum_metadata {
+                      default_value: 1
+                      int_def_name: "android.app.admin.PolicyIdentifier.SimpleEnumPolicyEnum"
+                      documentation: "Intdef for an enum. "
+                      values {
+                        field_name {
+                          field_name: "ENUM_ENTRY_1"
+                          class_name: "PolicyIdentifier"
+                          package_name: "android.app.admin"
+                        }
+                        int_value: 1
+                        documentation: "First entry"
+                      }
+                      resolution_mechanism {
+                        most_restrictive {
+                          most_to_least_restrictive: 1
+                        }
+                      }
+                    }
+                  }
+                  allowed_scopes: POLICY_SCOPE_DEVICE
+                  affected_resource: RESOURCE_DEVICE_WIDE
+                  apply_on_full_users_only: false
+                }
+            """
+
+        assertThat(generatedProto.policyMetadataList)
+            .isEqualTo(expectedProtoText.parsePolicyMetadataList())
+    }
+
+    @Test
+    fun test_notCoexistentEnumPolicy_generatesCorrectProto() {
+        val generatedProto =
+            compiler.compileExpectSuccess(
+                """
+                    // The intdef used for the policy values.
+                    /** First entry */
+                    public static final int ENUM_ENTRY_1 = 1;
+                    /** Intdef for an enum. */
+                    @Retention(RetentionPolicy.SOURCE)
+                    @IntDef(
+                            prefix = {"ENUM_ENTRY_"},
+                            value = {ENUM_ENTRY_1})
+                    public @interface SimpleEnumPolicyEnum {}
+
+                    /** Enum policy with notCoexistent resolution mechanism. */
+                    @EnumPolicyDefinition(
+                            base = @PolicyDefinition(
+                                    allowedScopes = { POLICY_SCOPE_DEVICE },
+                                    affectedResource = RESOURCE_DEVICE_WIDE,
+                                    $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
+                            ),
+                            defaultValue = ENUM_ENTRY_1,
+                            intDef = SimpleEnumPolicyEnum.class,
+                            resolutionMechanism = @EnumResolutionMechanism(notCoexistable = true)
+                    )
+                    public static final PolicyIdentifier<Integer> NOT_COEXISTANT_ENUM_POLICY =
+                            new SimplePolicyIdentifier<>("NOT_COEXISTANT_ENUM_POLICY");
+                """
+            )
+
+        val expectedProtoText =
+            """
+                policy_metadata {
+                  identifier {
+                    field_name: "NOT_COEXISTANT_ENUM_POLICY"
+                    class_name: "PolicyIdentifier"
+                    package_name: "android.app.admin"
+                  }
+                  type {
+                    class_name: "Integer"
+                    package_name: "java.lang"
+                  }
+                  documentation: "Enum policy with notCoexistent resolution mechanism."
+                  type_specific_metadata {
+                    enum_metadata {
+                      default_value: 1
+                      int_def_name: "android.app.admin.PolicyIdentifier.SimpleEnumPolicyEnum"
+                      documentation: "Intdef for an enum. "
+                      values {
+                        field_name {
+                          field_name: "ENUM_ENTRY_1"
+                          class_name: "PolicyIdentifier"
+                          package_name: "android.app.admin"
+                        }
+                        int_value: 1
+                        documentation: "First entry"
+                      }
+                      resolution_mechanism {
+                        not_coexistable: true
+                      }
+                    }
+                  }
+                  allowed_scopes: POLICY_SCOPE_DEVICE
+                  affected_resource: RESOURCE_DEVICE_WIDE
+                  apply_on_full_users_only: false
+                }
+            """
+
+        assertThat(generatedProto.policyMetadataList)
+            .isEqualTo(expectedProtoText.parsePolicyMetadataList())
+    }
+
+    private fun CharSequence.parsePolicyMetadataList() =
+        TextFormat.parse(this, PolicyMetadataList::class.java).policyMetadataList
 }

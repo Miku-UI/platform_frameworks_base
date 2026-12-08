@@ -30,6 +30,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -42,6 +43,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.Button
+import com.android.internal.widget.NotificationActionListLayout.unwrapDrawable
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.shared.system.ActivityManagerWrapper
@@ -58,6 +60,7 @@ import com.android.systemui.statusbar.policy.InflatedSmartReplyState.SuppressedA
 import com.android.systemui.statusbar.policy.SmartReplyView.SmartActions
 import com.android.systemui.statusbar.policy.SmartReplyView.SmartButtonType
 import com.android.systemui.statusbar.policy.SmartReplyView.SmartReplies
+import com.google.android.material.focus.FocusRingDrawable
 import java.util.concurrent.FutureTask
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -129,7 +132,7 @@ constructor(
         chooseSmartRepliesAndActions(entry)
 
     private fun Button.getButtonType(): SmartButtonType? {
-        return (this.layoutParams as? SmartReplyView.LayoutParams)?.mButtonType
+        return (this.layoutParams as? SmartReplyView.LayoutParams)?.buttonType
     }
 
     private fun getSortedButtons(
@@ -141,15 +144,19 @@ constructor(
         // Order is Animated Replies -> Animated Actions -> Smart Replies -> Smart Actions
 
         // Filter buttons based on their type for the animated treatment
-        val animatedReplyButtons =
-            smartReplyButtons.filter { it.getButtonType() == SmartButtonType.ANIMATED_REPLY }
-        val regularReplyButtons =
-            smartReplyButtons.filter { it.getButtonType() == SmartButtonType.REPLY }
+        val animatedReplyButtons = smartReplyButtons.filter {
+            it.getButtonType() == SmartButtonType.ANIMATED_REPLY
+        }
+        val regularReplyButtons = smartReplyButtons.filter {
+            it.getButtonType() == SmartButtonType.REPLY
+        }
 
-        val animatedActionButtons =
-            smartActionButtons.filter { it.getButtonType() == SmartButtonType.ANIMATED_ACTION }
-        val regularActionButtons =
-            smartActionButtons.filter { it.getButtonType() == SmartButtonType.ACTION }
+        val animatedActionButtons = smartActionButtons.filter {
+            it.getButtonType() == SmartButtonType.ANIMATED_ACTION
+        }
+        val regularActionButtons = smartActionButtons.filter {
+            it.getButtonType() == SmartButtonType.ACTION
+        }
 
         finalCombinedButtons =
             animatedReplyButtons +
@@ -347,19 +354,16 @@ constructor(
      */
     private fun filterAllowlistedLockTaskApps(
         actions: List<Notification.Action>
-    ): List<Notification.Action> =
-        actions.filter { action ->
-            //  Only allow actions that are explicit (implicit intents are not handled in lock-task
-            //  mode), and link to allowlisted apps.
-            action.actionIntent
-                ?.intent
-                ?.let { intent -> packageManagerWrapper.resolveActivity(intent, 0 /* flags */) }
-                ?.let { resolveInfo ->
-                    devicePolicyManagerWrapper.isLockTaskPermitted(
-                        resolveInfo.activityInfo.packageName
-                    )
-                } ?: false
-        }
+    ): List<Notification.Action> = actions.filter { action ->
+        //  Only allow actions that are explicit (implicit intents are not handled in lock-task
+        //  mode), and link to allowlisted apps.
+        action.actionIntent
+            ?.intent
+            ?.let { intent -> packageManagerWrapper.resolveActivity(intent, 0 /* flags */) }
+            ?.let { resolveInfo ->
+                devicePolicyManagerWrapper.isLockTaskPermitted(resolveInfo.activityInfo.packageName)
+            } ?: false
+    }
 }
 
 interface SmartActionInflater {
@@ -439,16 +443,17 @@ constructor(
     ): Button {
         val button =
             LayoutInflater.from(parent.context)
-                .inflate(R.layout.notification_2025_smart_action_button, parent, false) as Button
+                .inflate(R.layout.notification_smart_action_button, parent, false) as Button
 
         button.apply {
             text = action.title
+            setupFocusRing()
 
             // We received the Icon from the application - so use the Context of the application
             // to reference icon resources.
             val iconSize =
                 context.resources.getDimensionPixelSize(
-                    R.dimen.notification_2025_smart_action_button_icon_size
+                    R.dimen.notification_smart_action_button_icon_size
                 )
             val iconDrawable =
                 loadIconDrawableWithTimeout(action.getIcon(), packageContext, iconSize)
@@ -457,17 +462,16 @@ constructor(
             // Add the action icon to the Smart Action button.
             setCompoundDrawablesRelative(iconDrawable, null, null, null)
 
-            val onClickListener =
-                View.OnClickListener {
-                    onSmartActionClick(entry, smartActions, actionIndex, action)
-                }
+            val onClickListener = View.OnClickListener {
+                onSmartActionClick(entry, smartActions, actionIndex, action)
+            }
             setOnClickListener(
                 if (delayOnClickListener)
                     DelayedOnClickListener(onClickListener, constants.onClickInitDelay)
                 else onClickListener
             )
             // Mark this as an Action button
-            (layoutParams as SmartReplyView.LayoutParams).mButtonType = SmartButtonType.ACTION
+            (layoutParams as SmartReplyView.LayoutParams).buttonType = SmartButtonType.ACTION
         }
         return button
     }
@@ -536,15 +540,15 @@ constructor(
     ): Button {
         val button =
             LayoutInflater.from(parent.context)
-                .inflate(R.layout.notification_2025_smart_reply_button, parent, false) as Button
+                .inflate(R.layout.notification_smart_reply_button, parent, false) as Button
 
         button.apply {
             text = choice
+            setupFocusRing()
 
-            val onClickListener =
-                View.OnClickListener {
-                    onSmartReplyClick(entry, smartReplies, replyIndex, parent, this, choice)
-                }
+            val onClickListener = View.OnClickListener {
+                onSmartReplyClick(entry, smartReplies, replyIndex, parent, this, choice)
+            }
             setOnClickListener(
                 if (delayOnClickListener)
                     DelayedOnClickListener(onClickListener, constants.onClickInitDelay)
@@ -563,7 +567,7 @@ constructor(
                         info.addAction(action)
                     }
                 }
-            (layoutParams as SmartReplyView.LayoutParams).mButtonType = SmartButtonType.REPLY
+            (layoutParams as SmartReplyView.LayoutParams).buttonType = SmartButtonType.REPLY
         }
         return button
     }
@@ -670,3 +674,23 @@ private fun ActivityStarter.startPendingIntentDismissingKeyguard(
     associatedView: View?,
     runnable: () -> Unit,
 ) = startPendingIntentDismissingKeyguard(intent, runnable::invoke, associatedView)
+
+private fun Button.setupFocusRing() {
+    val unwrappedFg = unwrapDrawable(foreground)
+    if (unwrappedFg is FocusRingDrawable) {
+        return
+    }
+
+    val focusRing =
+        FocusRingDrawable(context, null).apply {
+            setFocusRingEnabled(true)
+            setFocusRingRadius(
+                context.resources.getDimension(
+                    R.dimen.notification_smart_reply_button_corner_radius
+                )
+            )
+        }
+    val inset =
+        context.resources.getDimensionPixelSize(R.dimen.notification_smart_reply_focus_ring_inset)
+    foreground = InsetDrawable(focusRing, 0, inset, 0, inset)
+}

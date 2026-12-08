@@ -3,7 +3,6 @@ package com.android.systemui.biometrics.domain.interactor
 import android.app.admin.DevicePolicyManager
 import android.app.admin.DevicePolicyResources
 import android.content.Context
-import android.hardware.biometrics.Flags
 import android.os.UserManager
 import android.security.Flags.secureLockDevice
 import android.util.Log
@@ -12,6 +11,7 @@ import com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRIMARY_AU
 import com.android.internal.widget.LockscreenCredential
 import com.android.internal.widget.VerifyCredentialResponse
 import com.android.systemui.biometrics.domain.model.BiometricPromptRequest
+import com.android.systemui.biometrics.shared.model.CredentialKind
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -39,6 +39,9 @@ interface CredentialInteractor {
 
     /** Get parent user profile (if exists) */
     fun getParentProfileIdOrSelfId(userId: Int): Int
+
+    /** Get the configured credential kind for the user */
+    fun getCredentialKind(userId: Int): CredentialKind
 
     /**
      * Verifies a credential and returns a stream of results.
@@ -72,6 +75,9 @@ constructor(
     override fun getParentProfileIdOrSelfId(userId: Int): Int =
         userManager.getProfileParent(userId)?.id ?: userManager.getCredentialOwnerProfile(userId)
 
+    override fun getCredentialKind(userId: Int): CredentialKind =
+        CredentialKind.fromLockPatternUtilsType(lockPatternUtils.getCredentialTypeForUser(userId))
+
     override fun verifyCredential(
         request: BiometricPromptRequest.Credential,
         credential: LockscreenCredential,
@@ -81,7 +87,7 @@ constructor(
         // Gatekeeper Password and operationId.
         val effectiveUserId = request.userInfo.deviceCredentialOwnerId
         val response =
-            if (Flags.privateSpaceBp() && effectiveUserId != request.userInfo.userId) {
+            if (effectiveUserId != request.userInfo.userId) {
                 lockPatternUtils.verifyTiedProfileChallenge(
                     credential,
                     request.userInfo.userId,

@@ -18,11 +18,11 @@ package android.app;
 
 import static android.app.ActivityManager.PROCESS_STATE_UNKNOWN;
 import static android.app.ConfigurationController.createNewConfigAndUpdateIfNotNull;
+import static android.app.Flags.cleanUpSpuriousProviderConnections;
 import static android.app.Flags.customBackupagentCreation;
 import static android.app.Flags.skipBgMemTrimOnFgApp;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.app.servertransaction.ActivityLifecycleItem.ON_CREATE;
 import static android.app.servertransaction.ActivityLifecycleItem.ON_DESTROY;
 import static android.app.servertransaction.ActivityLifecycleItem.ON_PAUSE;
@@ -45,6 +45,7 @@ import static com.android.internal.annotations.VisibleForTesting.Visibility.PACK
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PRIVATE;
 import static com.android.internal.os.SafeZipPathValidatorCallback.VALIDATE_ZIP_PATH_FOR_PATH_TRAVERSAL;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityOptions.SceneTransitionInfo;
@@ -92,6 +93,8 @@ import android.content.Context;
 import android.content.IContentProvider;
 import android.content.IIntentReceiver;
 import android.content.Intent;
+import android.content.ReceiverFinishController;
+import android.content.RemoteReceiverFinishController;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
@@ -299,7 +302,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -313,9 +315,8 @@ import java.util.function.Consumer;
  * application process, scheduling and executing activities,
  * broadcasts, and other operations on it as the activity
  * manager requests.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepPartialClass(comment =
         "Initialization logic is in ActivityThread_ravenwood and RavenwoodAppDriver."
         + " Only very basic initialization is done."
@@ -332,7 +333,7 @@ public final class ActivityThread extends ClientTransactionHandler
         return new DdmSyncStageUpdater();
     }
 
-    /** @hide */
+    @Hide
     public static final String TAG = "ActivityThread";
 
     // TODO(b/303199244): This is a temporary allowlist for early field data collection.
@@ -344,7 +345,8 @@ public final class ActivityThread extends ClientTransactionHandler
 
     static final boolean localLOGV = false;
     static final boolean DEBUG_MESSAGES = false;
-    /** @hide */
+
+    @Hide
     public static final boolean DEBUG_BROADCAST = false;
     private static final boolean DEBUG_RESULTS = false;
     private static final boolean DEBUG_BACKUP = false;
@@ -401,9 +403,6 @@ public final class ActivityThread extends ClientTransactionHandler
 
     private static final long BINDER_CALLBACK_THROTTLE = 10_100L;
     private long mBinderCallbackLast = -1;
-
-    private static final boolean DEBUG_STORE_ENABLED =
-            com.android.internal.os.Flags.debugStoreEnabled();
 
     /**
     * Threshold for identifying long-running looper messages (in milliseconds).
@@ -1067,6 +1066,7 @@ public final class ActivityThread extends ClientTransactionHandler
 
         long startRequestedElapsedTime;
         long startRequestedUptime;
+        boolean enableOopr;
 
         @Override
         public String toString() {
@@ -1245,25 +1245,15 @@ public final class ActivityThread extends ClientTransactionHandler
             return super.onTransact(code, data, reply, flags);
         }
 
-        private static final String DB_CONNECTION_INFO_HEADER = "  %8s %8s %14s %5s %5s %5s  %s";
-        private static final String DB_CONNECTION_INFO_FORMAT = "  %8s %8s %14s %5d %5d %5d  %s";
-        private static final String DB_POOL_INFO_HEADER = "  %13s %13s %13s  %s";
-        private static final String DB_POOL_INFO_FORMAT = "  %13d %13d %13d  %s";
 
         @Override
         public final void scheduleReceiver(Intent intent, ActivityInfo info,
                 CompatibilityInfo compatInfo, int resultCode, String data, Bundle extras,
                 boolean ordered, boolean assumeDelivered, int sendingUser, int processState,
                 int sendingUid, String sendingPackage) {
-            updateProcessState(processState, false);
-            ReceiverData r = new ReceiverData(intent, resultCode, data, extras,
-                    ordered, false, assumeDelivered, mAppThread.asBinder(), sendingUser,
-                    sendingUid, sendingPackage);
-            r.info = info;
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordScheduleBroadcastReceive(System.identityHashCode(r), intent);
-            }
-            sendMessage(H.RECEIVER, r);
+            ActivityThread.this.scheduleReceiver(intent, info, compatInfo, resultCode, data,
+                    extras, ordered, assumeDelivered, sendingUser, processState, sendingUid,
+                    sendingPackage, RemoteReceiverFinishController.getInstance());
         }
 
         @Override
@@ -1282,6 +1272,15 @@ public final class ActivityThread extends ClientTransactionHandler
                             r.sendingUid, r.sendingPackage);
                 }
             }
+        }
+
+        @Override
+        public final void scheduleSelfBroadcast(SelfBroadcastData data) {
+            if (data == null) {
+                Log.w(TAG, "scheduleSelfBroadcast: Received null broadcast data");
+                return;
+            }
+            SelfBroadcastQueue.getInstance().enqueue(data);
         }
 
         @Override
@@ -1317,9 +1316,7 @@ public final class ActivityThread extends ClientTransactionHandler
                 Trace.instant(Trace.TRACE_TAG_ACTIVITY_MANAGER, "scheduleCreateService. token="
                         + token);
             }
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordScheduleServiceCreate(System.identityHashCode(s), info);
-            }
+            DebugStore.recordScheduleServiceCreate(System.identityHashCode(s), info);
             sendMessage(H.CREATE_SERVICE, s);
         }
 
@@ -1343,9 +1340,7 @@ public final class ActivityThread extends ClientTransactionHandler
                 Trace.instant(Trace.TRACE_TAG_ACTIVITY_MANAGER, "scheduleBindService. token="
                         + token + " bindSeq=" + bindSeq);
             }
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordScheduleServiceBind(System.identityHashCode(s), s.intent);
-            }
+            DebugStore.recordScheduleServiceBind(System.identityHashCode(s), s.intent);
             sendMessage(H.BIND_SERVICE, s);
         }
 
@@ -1381,9 +1376,7 @@ public final class ActivityThread extends ClientTransactionHandler
                     Trace.instant(Trace.TRACE_TAG_ACTIVITY_MANAGER, "scheduleServiceArgs. token="
                             + token + " startId=" + s.startId);
                 }
-                if (DEBUG_STORE_ENABLED) {
-                    DebugStore.recordScheduleServiceStart(System.identityHashCode(s), s.args);
-                }
+                DebugStore.recordScheduleServiceStart(System.identityHashCode(s), s.args);
                 sendMessage(H.SERVICE_ARGS, s);
             }
         }
@@ -1454,10 +1447,9 @@ public final class ActivityThread extends ClientTransactionHandler
                 SharedMemory serializedSystemFontMap,
                 FileDescriptor applicationSharedMemoryFd,
                 long startRequestedElapsedTime,
-                long startRequestedUptime) {
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordScheduleBindApplication();
-            }
+                long startRequestedUptime,
+                boolean enableOopr) {
+            DebugStore.recordScheduleBindApplication();
             if (services != null) {
                 if (false) {
                     // Test code to make sure the app could see the passed-in services.
@@ -1538,6 +1530,7 @@ public final class ActivityThread extends ClientTransactionHandler
             data.mSerializedSystemFontMap = serializedSystemFontMap;
             data.startRequestedElapsedTime = startRequestedElapsedTime;
             data.startRequestedUptime = startRequestedUptime;
+            data.enableOopr = enableOopr;
             updateCompatOverrideScale(compatInfo);
             updateCameraCompatInfo(compatInfo);
             CompatibilityInfo.applyOverrideIfNeeded(config);
@@ -1657,30 +1650,9 @@ public final class ActivityThread extends ClientTransactionHandler
                 boolean sticky, boolean assumeDelivered, int sendingUser, int processState,
                 int sendingUid, String sendingPackage)
                 throws RemoteException {
-            updateProcessState(processState, false);
-
-            // We can't modify IIntentReceiver due to UnsupportedAppUsage, so
-            // try our best to shortcut to known subclasses, and alert if
-            // registered using a custom IIntentReceiver that isn't able to
-            // report an expected delivery event
-            if (receiver instanceof LoadedApk.ReceiverDispatcher.InnerReceiver) {
-                ((LoadedApk.ReceiverDispatcher.InnerReceiver) receiver).performReceive(intent,
-                        resultCode, dataStr, extras, ordered, sticky, assumeDelivered, sendingUser,
-                        sendingUid, sendingPackage);
-            } else {
-                if (!assumeDelivered) {
-                    Log.wtf(TAG, "scheduleRegisteredReceiver() called for " + receiver
-                            + " and " + intent + " without mechanism to finish delivery");
-                }
-                if (sendingUid != Process.INVALID_UID || sendingPackage != null) {
-                    Log.wtf(TAG,
-                            "scheduleRegisteredReceiver() called for " + receiver + " and " + intent
-                                    + " from " + sendingPackage + " (UID: " + sendingUid
-                                    + ") without mechanism to propagate the sender's identity");
-                }
-                receiver.performReceive(intent, resultCode, dataStr, extras, ordered, sticky,
-                        sendingUser);
-            }
+            ActivityThread.this.scheduleRegisteredReceiver(receiver, intent, resultCode, dataStr,
+                    extras, ordered, sticky, assumeDelivered, sendingUser, processState,
+                    sendingUid, sendingPackage, RemoteReceiverFinishController.getInstance());
         }
 
         @Override
@@ -1816,42 +1788,26 @@ public final class ActivityThread extends ClientTransactionHandler
         }
 
         @NeverCompile
-        private void dumpMemInfoMappedBitmaps(PrintWriter pw, Debug.MemoryInfo memInfo) {
+        private void dumpMemInfoSharedBitmaps(PrintWriter pw, Debug.MemoryInfo memInfo) {
             pw.println(" ");
-            pw.println(" Mapped Bitmaps");
-            printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "Count", "", "Size(KB)");
-            printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "------", "", "------");
-            printRow(pw, TWO_COUNT_COLUMNS,
+            pw.println(" Shared Bitmaps");
+            printTwoCountHeader(pw, "", "Count", "", "Size(KB)");
+            printTwoCountHeader(pw, "", "------", "", "------");
+            printTwoCountColumns(pw,
                     "Mapped:", memInfo.totalBitmapCount, "", memInfo.totalBitmapSize);
-            printRow(pw, TWO_COUNT_COLUMNS,
-                    "Unique:", memInfo.uniqueBitmapCount, "", memInfo.uniqueBitmapSize);
-        }
-
-        @NeverCompile
-        private void dumpMemInfoNativeAllocations(PrintWriter pw) {
-            pw.println(" ");
-            pw.println(" Native Allocations");
-            printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "Count", "", "Total(kB)");
-            printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "------", "", "------");
-
-            for (NativeAllocationRegistry.Metrics m : NativeAllocationRegistry.getMetrics()) {
-                // group into 3 major categories: Bitmap, HardwareBuffer and Other
-                final String className = switch (m.getClassName()) {
-                    case "android.graphics.Bitmap" -> "Bitmap";
-                    case "android.hardware.HardwareBuffer" -> "HardwareBuffer";
-                    default -> "Other";
-                };
-
-                if (m.getMallocedCount() != 0 || m.getMallocedBytes() != 0) {
-                    printRow(pw, TWO_COUNT_COLUMNS, className + " (malloced):",
-                        m.getMallocedCount(), "", m.getMallocedBytes() / 1024);
-                }
-                if (m.getNonmallocedCount() != 0 || m.getNonmallocedBytes() != 0) {
-                    printRow(pw, TWO_COUNT_COLUMNS, className + " (nonmalloced):",
-                        m.getNonmallocedCount(), "", m.getNonmallocedBytes() / 1024);
-                }
+            if (SystemProperties.getBoolean("debug.hwui.bitmap_ashmem_long_name", false)) {
+                // Shared bitmap memory maps have long names that uniquely identify the underlying
+                // allocation. We can use this information to count unique instances.
+                printTwoCountColumns(pw,
+                        "Unique:", memInfo.uniqueBitmapCount, "", memInfo.uniqueBitmapSize);
+            } else {
+                pw.println(
+                        "  (Enable debug.hwui.bitmap_ashmem_long_name sysprop to count unique "
+                        + "bitmap allocations)");
             }
         }
+
+
 
         @NeverCompile
         private void dumpMemInfo(PrintWriter pw, Debug.MemoryInfo memInfo, boolean checkin,
@@ -1935,67 +1891,29 @@ public final class ActivityThread extends ClientTransactionHandler
 
             pw.println(" ");
             pw.println(" Objects");
-            printRow(pw, TWO_COUNT_COLUMNS, "Views:", viewInstanceCount, "ViewRootImpl:",
+            printTwoCountColumns(pw, "Views:", viewInstanceCount, "ViewRootImpl:",
                     viewRootInstanceCount);
 
-            printRow(pw, TWO_COUNT_COLUMNS, "AppContexts:", appContextInstanceCount,
+            printTwoCountColumns(pw, "AppContexts:", appContextInstanceCount,
                     "Activities:", activityInstanceCount);
 
-            printRow(pw, TWO_COUNT_COLUMNS, "Assets:", globalAssetCount,
+            printTwoCountColumns(pw, "Assets:", globalAssetCount,
                     "AssetManagers:", globalAssetManagerCount);
 
-            printRow(pw, TWO_COUNT_COLUMNS, "Local Binders:", binderLocalObjectCount,
+            printTwoCountColumns(pw, "Local Binders:", binderLocalObjectCount,
                     "Proxy Binders:", binderProxyObjectCount);
-            printRow(pw, TWO_COUNT_COLUMNS, "Parcel memory:", parcelSize/1024,
+            printTwoCountColumns(pw, "Parcel memory:", parcelSize / 1024,
                     "Parcel count:", parcelCount);
-            printRow(pw, TWO_COUNT_COLUMNS, "Death Recipients:", binderDeathObjectCount,
+            printTwoCountColumns(pw, "Death Recipients:", binderDeathObjectCount,
                     "WebViews:", webviewInstanceCount);
 
             if (com.android.libcore.readonly.Flags.nativeMetrics()) {
                 dumpMemInfoNativeAllocations(pw);
             }
-            dumpMemInfoMappedBitmaps(pw, memInfo);
+            dumpMemInfoSharedBitmaps(pw, memInfo);
 
             // SQLite mem info
-            pw.println(" ");
-            pw.println(" SQL");
-            printRow(pw, ONE_COUNT_COLUMN, "MEMORY_USED:", stats.memoryUsed / 1024);
-            printRow(pw, TWO_COUNT_COLUMNS, "PAGECACHE_OVERFLOW:",
-                    stats.pageCacheOverflow / 1024, "MALLOC_SIZE:", stats.largestMemAlloc / 1024);
-            pw.println(" ");
-            int N = stats.dbStats.size();
-            if (N > 0) {
-                pw.println(" DATABASES");
-                printRow(pw, DB_CONNECTION_INFO_HEADER, "pgsz", "dbsz", "Lookaside(b)",
-                        "cache hits", "cache misses", "cache size", "Dbname");
-                pw.println("PER CONNECTION STATS");
-                for (int i = 0; i < N; i++) {
-                    DbStats dbStats = stats.dbStats.get(i);
-                    if (dbStats.arePoolStats) {
-                        // these will be printed after
-                        continue;
-                    }
-                    printRow(pw, DB_CONNECTION_INFO_FORMAT,
-                            (dbStats.pageSize > 0) ? String.valueOf(dbStats.pageSize) : " ",
-                            (dbStats.dbSize > 0) ? String.valueOf(dbStats.dbSize) : " ",
-                            (dbStats.lookaside > 0) ? String.valueOf(dbStats.lookaside) : " ",
-                            dbStats.cacheHits, dbStats.cacheMisses, dbStats.cacheSize,
-                            dbStats.dbName);
-                }
-                // Print stats accumulated through all the connections that have existed in the
-                // pool since it was opened.
-                pw.println("POOL STATS");
-                printRow(pw, DB_POOL_INFO_HEADER, "cache hits", "cache misses", "cache size",
-                        "Dbname");
-                for (int i = 0; i < N; i++) {
-                    DbStats dbStats = stats.dbStats.get(i);
-                    if (!dbStats.arePoolStats) {
-                        continue;
-                    }
-                    printRow(pw, DB_POOL_INFO_FORMAT, dbStats.cacheHits, dbStats.cacheMisses,
-                            dbStats.cacheSize, dbStats.dbName);
-                }
-            }
+            dumpDbStats(pw, stats);
 
             // Asset details.
             String assetAlloc = AssetManager.getAssetAllocations();
@@ -2317,6 +2235,12 @@ public final class ActivityThread extends ClientTransactionHandler
             updateProcessState(state, true);
         }
 
+        int getProcessState() {
+            synchronized (ActivityThread.this.mAppThread) {
+                return mLastProcessState;
+            }
+        }
+
         /**
          * Updates {@link #mNetworkBlockSeq}. This is used by ActivityManagerService to inform
          * the main thread that it needs to wait for the network rules to get updated before
@@ -2584,6 +2508,9 @@ public final class ActivityThread extends ClientTransactionHandler
             case ExcessiveEnqueuedBroadcastsException.TYPE_ID:
                 throw new ExcessiveEnqueuedBroadcastsException(message);
 
+            case RemoteServiceException.AnomalyDetectedException.TYPE_ID:
+                throw new RemoteServiceException.AnomalyDetectedException(message);
+
             default:
                 throw new RemoteServiceException(message
                         + " (with unknown typeId:" + typeId + ")");
@@ -2749,20 +2676,15 @@ public final class ActivityThread extends ClientTransactionHandler
             // By default, log all long messages when the debug store is enabled,
             // unless this is overridden for certain message types, for which we have
             // more granular debug store logging.
-            boolean shouldLogLongMessage = DEBUG_STORE_ENABLED;
+            boolean shouldLogLongMessage = true;
             final long messageStartUptimeMs = SystemClock.uptimeMillis();
             switch (msg.what) {
                 case BIND_APPLICATION:
                     Trace.traceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER, "bindApplication");
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordBindApplication();
-                    }
+                    debugStoreId = DebugStore.recordBindApplication();
                     AppBindData data = (AppBindData)msg.obj;
                     handleBindApplication(data);
-                    if (DEBUG_STORE_ENABLED) {
-                        DebugStore.recordEventEnd(debugStoreId);
-                    }
+                    DebugStore.recordEventEnd(debugStoreId);
                     Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
                     break;
                 case EXIT_APPLICATION:
@@ -2795,20 +2717,16 @@ public final class ActivityThread extends ClientTransactionHandler
                                 ("serviceCreate: " + String.valueOf(msg.obj)));
                     }
                     CreateServiceData createServiceData = (CreateServiceData) msg.obj;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordServiceCreate(
-                                        System.identityHashCode(msg.obj));
-                    }
+                    debugStoreId =
+                            DebugStore.recordServiceCreate(
+                                    System.identityHashCode(msg.obj));
 
                     try {
                         handleCreateService(createServiceData);
                     } finally {
                         Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                            shouldLogLongMessage = false;
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
+                        shouldLogLongMessage = false;
                     }
                     break;
                 case BIND_SERVICE:
@@ -2817,19 +2735,15 @@ public final class ActivityThread extends ClientTransactionHandler
                                 + String.valueOf(msg.obj));
                     }
                     BindServiceData bindData = (BindServiceData) msg.obj;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordServiceBind(
-                                        System.identityHashCode(msg.obj));
-                    }
+                    debugStoreId =
+                            DebugStore.recordServiceBind(
+                                    System.identityHashCode(msg.obj));
                     try {
                         handleBindService(bindData);
                     } finally {
                         Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                            shouldLogLongMessage = false;
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
+                        shouldLogLongMessage = false;
                     }
                     break;
                 case UNBIND_SERVICE:
@@ -2847,20 +2761,16 @@ public final class ActivityThread extends ClientTransactionHandler
                                 ("serviceStart: " + String.valueOf(msg.obj)));
                     }
                     ServiceArgsData serviceData = (ServiceArgsData) msg.obj;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordServiceStart(
-                                        System.identityHashCode(msg.obj));
-                    }
+                    debugStoreId =
+                            DebugStore.recordServiceStart(
+                                    System.identityHashCode(msg.obj));
 
                     try {
                         handleServiceArgs(serviceData);
                     } finally {
                         Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                            shouldLogLongMessage = false;
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
+                        shouldLogLongMessage = false;
                     }
                     break;
                 case STOP_SERVICE:
@@ -3072,10 +2982,9 @@ public final class ActivityThread extends ClientTransactionHandler
                 ((SomeArgs) obj).recycle();
             }
             if (DEBUG_MESSAGES) Slog.v(TAG, "<<< done: " + codeToString(msg.what));
-            if (shouldLogLongMessage
-                    && messageElapsedTimeMs > LONG_MESSAGE_THRESHOLD_MS) {
-                DebugStore.recordLongLooperMessage(msg.what, msg.getTarget().getClass().getName(),
-                        messageElapsedTimeMs);
+            if (shouldLogLongMessage && messageElapsedTimeMs > LONG_MESSAGE_THRESHOLD_MS) {
+                DebugStore.recordLongLooperMessage(
+                        msg.what, msg.getTarget().getClass().getName(), messageElapsedTimeMs);
             }
         }
     }
@@ -3194,6 +3103,7 @@ public final class ActivityThread extends ClientTransactionHandler
     }
 
     @UnsupportedAppUsage
+    @RavenwoodKeep
     public static IPackageManager getPackageManager() {
         if (sPackageManager != null) {
             return sPackageManager;
@@ -3503,6 +3413,7 @@ public final class ActivityThread extends ClientTransactionHandler
 
     @Override
     @UnsupportedAppUsage
+    @RavenwoodKeep
     public Application getApplication() {
         return mInitialApplication;
     }
@@ -3655,21 +3566,309 @@ public final class ActivityThread extends ClientTransactionHandler
         }
     }
 
-    private static final String HEAP_FULL_COLUMN =
-            "%13s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s %8s";
-    private static final String HEAP_COLUMN =
-            "%13s %8s %8s %8s %8s %8s %8s %8s %8s";
-    private static final String ONE_COUNT_COLUMN = "%21s %8d";
-    private static final String TWO_COUNT_COLUMNS = "%21s %8d %21s %8d";
-    private static final String THREE_COUNT_COLUMNS = "%21s %8d %21s %8d %21s %8d";
-    private static final String TWO_COUNT_COLUMN_HEADER = "%21s %8s %21s %8s";
-    private static final String ONE_ALT_COUNT_COLUMN = "%21s %8s %21s %8d";
-
     // Formatting for checkin service - update version if row format changes
     private static final int ACTIVITY_THREAD_CHECKIN_VERSION = 4;
 
-    static void printRow(PrintWriter pw, String format, Object...objs) {
-        pw.println(String.format(Locale.US, format, objs));
+    /**
+     * Prints a row of full heap info columns with long max/alloc/free values.
+     */
+    private static void printHeapFullColumn(@NonNull PrintWriter pw, @NonNull String label,
+            long pss, long swappablePss, long sharedDirty, long privateDirty, long sharedClean,
+            long privateClean, long swap, long rss, long max, long alloc, long free) {
+        printHeapFullColumn(pw, label, pss, swappablePss, sharedDirty, privateDirty,
+                sharedClean, privateClean, swap, rss, Long.toString(max),
+                Long.toString(alloc), Long.toString(free));
+    }
+
+    /**
+     * Prints a row of full heap info columns with String max/alloc/free values.
+     */
+    private static void printHeapFullColumn(@NonNull PrintWriter pw, @NonNull String label,
+            long pss, long swappablePss, long sharedDirty, long privateDirty, long sharedClean,
+            long privateClean, long swap, long rss, @NonNull String max, @NonNull String alloc,
+            @NonNull String free) {
+        printColumn(pw, label, 13); pw.print(' ');
+        printColumn(pw, pss, 8); pw.print(' ');
+        printColumn(pw, swappablePss, 8); pw.print(' ');
+        printColumn(pw, sharedDirty, 8); pw.print(' ');
+        printColumn(pw, privateDirty, 8); pw.print(' ');
+        printColumn(pw, sharedClean, 8); pw.print(' ');
+        printColumn(pw, privateClean, 8); pw.print(' ');
+        printColumn(pw, swap, 8); pw.print(' ');
+        printColumn(pw, rss, 8); pw.print(' ');
+        printColumn(pw, max, 8); pw.print(' ');
+        printColumn(pw, alloc, 8); pw.print(' ');
+        printColumn(pw, free, 8); pw.println();
+    }
+
+    /**
+     * Prints a row of standard heap info columns with long max/alloc/free values.
+     */
+    private static void printHeapColumn(@NonNull PrintWriter pw, @NonNull String label, long pss,
+            long privateDirty, long privateClean, long swap, long rss, long max, long alloc,
+            long free) {
+        printHeapColumn(pw, label, pss, privateDirty, privateClean, swap, rss,
+                Long.toString(max), Long.toString(alloc), Long.toString(free));
+    }
+
+    /**
+     * Prints a row of standard heap info columns with String max/alloc/free values.
+     */
+    private static void printHeapColumn(@NonNull PrintWriter pw, @NonNull String label, long pss,
+            long privateDirty, long privateClean, long swap, long rss, @NonNull String max,
+            @NonNull String alloc, @NonNull String free) {
+        printColumn(pw, label, 13); pw.print(' ');
+        printColumn(pw, pss, 8); pw.print(' ');
+        printColumn(pw, privateDirty, 8); pw.print(' ');
+        printColumn(pw, privateClean, 8); pw.print(' ');
+        printColumn(pw, swap, 8); pw.print(' ');
+        printColumn(pw, rss, 8); pw.print(' ');
+        printColumn(pw, max, 8); pw.print(' ');
+        printColumn(pw, alloc, 8); pw.print(' ');
+        printColumn(pw, free, 8); pw.println();
+    }
+
+    /**
+     * Prints the header for the full heap info table.
+     */
+    private static void printHeapFullHeader(@NonNull PrintWriter pw, @NonNull String col1,
+            @NonNull String col2, @NonNull String col3, @NonNull String col4, @NonNull String col5,
+            @NonNull String col6, @NonNull String col7, @NonNull String col8, @NonNull String col9,
+            @NonNull String col10, @NonNull String col11, @NonNull String col12) {
+        printColumn(pw, col1, 13); pw.print(' ');
+        printColumn(pw, col2, 8); pw.print(' ');
+        printColumn(pw, col3, 8); pw.print(' ');
+        printColumn(pw, col4, 8); pw.print(' ');
+        printColumn(pw, col5, 8); pw.print(' ');
+        printColumn(pw, col6, 8); pw.print(' ');
+        printColumn(pw, col7, 8); pw.print(' ');
+        printColumn(pw, col8, 8); pw.print(' ');
+        printColumn(pw, col9, 8); pw.print(' ');
+        printColumn(pw, col10, 8); pw.print(' ');
+        printColumn(pw, col11, 8); pw.print(' ');
+        printColumn(pw, col12, 8); pw.println();
+    }
+
+    /**
+     * Prints the header for the standard heap info table.
+     */
+    private static void printHeapHeader(@NonNull PrintWriter pw, @NonNull String col1,
+            @NonNull String col2, @NonNull String col3, @NonNull String col4, @NonNull String col5,
+            @NonNull String col6, @NonNull String col7, @NonNull String col8,
+            @NonNull String col9) {
+        printColumn(pw, col1, 13); pw.print(' ');
+        printColumn(pw, col2, 8); pw.print(' ');
+        printColumn(pw, col3, 8); pw.print(' ');
+        printColumn(pw, col4, 8); pw.print(' ');
+        printColumn(pw, col5, 8); pw.print(' ');
+        printColumn(pw, col6, 8); pw.print(' ');
+        printColumn(pw, col7, 8); pw.print(' ');
+        printColumn(pw, col8, 8); pw.print(' ');
+        printColumn(pw, col9, 8); pw.println();
+    }
+
+    /**
+     * Prints two labeled long values in a two-column format.
+     */
+    private static void printTwoCountColumns(@NonNull PrintWriter pw, @NonNull String label1,
+            long val1, @NonNull String label2, long val2) {
+        printTwoCountHeader(pw, label1, Long.toString(val1), label2, Long.toString(val2));
+    }
+
+    /**
+     * Prints a row with a string value for the first column and a long value for the second column.
+     */
+    private static void printOneAltCountColumn(@NonNull PrintWriter pw, @NonNull String label1,
+            @NonNull String val1, @NonNull String label2, long val2) {
+        printTwoCountHeader(pw, label1, val1, label2, Long.toString(val2));
+    }
+
+    /**
+     * Prints a two-column header row.
+     */
+    private static void printTwoCountHeader(@NonNull PrintWriter pw, @NonNull String label1,
+            @NonNull String val1, @NonNull String label2, @NonNull String val2) {
+        printColumn(pw, label1, 21); pw.print(' ');
+        printColumn(pw, val1, 8); pw.print(' ');
+        printColumn(pw, label2, 21); pw.print(' ');
+        printColumn(pw, val2, 8); pw.println();
+    }
+
+    /**
+     * Prints a single labeled long value in a one-column format.
+     */
+    private static void printOneCountColumn(@NonNull PrintWriter pw, @NonNull String label,
+            long val) {
+        printColumn(pw, label, 21); pw.print(' ');
+        printColumn(pw, val, 8); pw.println();
+    }
+
+    /**
+     * Prints three labeled long values in a three-column format.
+     */
+    private static void printThreeCountColumns(@NonNull PrintWriter pw, @NonNull String label1,
+            long val1, @NonNull String label2, long val2, @NonNull String label3, long val3) {
+        printColumn(pw, label1, 21); pw.print(' ');
+        printColumn(pw, val1, 8); pw.print(' ');
+        printColumn(pw, label2, 21); pw.print(' ');
+        printColumn(pw, val2, 8); pw.print(' ');
+        printColumn(pw, label3, 21); pw.print(' ');
+        printColumn(pw, val3, 8); pw.println();
+    }
+
+    /**
+     * Prints a long integer right-aligned within a field of the specified width.
+     */
+    private static void printColumn(@NonNull PrintWriter pw, long val, int width) {
+        printColumn(pw, Long.toString(val), width);
+    }
+
+    /**
+     * Prints a string right-aligned within a field of the specified width.
+     */
+    private static void printColumn(@NonNull PrintWriter pw, @NonNull String val, int width) {
+        for (int i = val.length(); i < width; i++) {
+            pw.print(' ');
+        }
+        pw.print(val);
+    }
+
+    /**
+     * Formats and prints SQLite database statistics.
+     */
+    @VisibleForTesting
+    public static void dumpDbStats(@NonNull PrintWriter pw, @NonNull SQLiteDebug.PagerStats stats) {
+        pw.println(" ");
+        pw.println(" SQL");
+        printOneCountColumn(pw, "MEMORY_USED:", stats.memoryUsed / 1024);
+        printTwoCountColumns(pw, "PAGECACHE_OVERFLOW:",
+                stats.pageCacheOverflow / 1024, "MALLOC_SIZE:", stats.largestMemAlloc / 1024);
+        pw.println(" ");
+        if (stats.dbStats != null) {
+            int statSize = stats.dbStats.size();
+            if (statSize > 0) {
+                pw.println(" DATABASES");
+                printDbConnectionRow(pw, "pgsz", "dbsz", "Lookaside(b)",
+                        "cache hits", "cache misses", "cache size", "Dbname");
+                pw.println("PER CONNECTION STATS");
+                for (int i = 0; i < statSize; i++) {
+                    DbStats dbStats = stats.dbStats.get(i);
+                    if (dbStats.arePoolStats) {
+                        continue;
+                    }
+                    printDbConnectionColumns(pw, dbStats.pageSize, dbStats.dbSize,
+                            dbStats.lookaside, dbStats.cacheHits, dbStats.cacheMisses,
+                            dbStats.cacheSize, dbStats.dbName);
+                }
+                // Print stats accumulated through all the connections that have existed in the
+                // pool since it was opened.
+                pw.println("POOL STATS");
+                printDbPoolRow(pw, "cache hits", "cache misses", "cache size", "Dbname");
+                for (int i = 0; i < statSize; i++) {
+                    DbStats dbStats = stats.dbStats.get(i);
+                    if (!dbStats.arePoolStats) {
+                        continue;
+                    }
+                    printDbPoolColumns(pw, dbStats.cacheHits, dbStats.cacheMisses,
+                            dbStats.cacheSize, dbStats.dbName);
+                }
+            }
+        }
+    }
+
+    /**
+     * Prints integer column values for per-connection database statistics.
+     */
+    private static void printDbConnectionColumns(@NonNull PrintWriter pw, long pageSize,
+            long dbSize, long lookaside, int cacheHits, int cacheMisses,
+            int cacheSize, @NonNull String dbName) {
+        printDbConnectionRow(pw,
+                (pageSize > 0) ? Long.toString(pageSize) : " ",
+                (dbSize > 0) ? Long.toString(dbSize) : " ",
+                (lookaside > 0) ? Long.toString(lookaside) : " ",
+                Integer.toString(cacheHits), Integer.toString(cacheMisses),
+                Integer.toString(cacheSize), dbName);
+    }
+
+    /**
+     * Prints formatted string columns for per-connection database statistics.
+     */
+    private static void printDbConnectionRow(@NonNull PrintWriter pw, @NonNull String pageSize,
+            @NonNull String dbSize, @NonNull String lookaside, @NonNull String cacheHits,
+            @NonNull String cacheMisses, @NonNull String cacheSize, @NonNull String dbName) {
+        pw.print("  ");
+        printColumn(pw, pageSize, 8); pw.print(' ');
+        printColumn(pw, dbSize, 8); pw.print(' ');
+        printColumn(pw, lookaside, 14); pw.print(' ');
+        printColumn(pw, cacheHits, 5); pw.print(' ');
+        printColumn(pw, cacheMisses, 5); pw.print(' ');
+        printColumn(pw, cacheSize, 5); pw.print("  ");
+        pw.println(dbName);
+    }
+
+    /**
+     * Prints integer column values for database pool statistics.
+     */
+    private static void printDbPoolColumns(@NonNull PrintWriter pw, int cacheHits, int cacheMisses,
+            int cacheSize, @NonNull String dbName) {
+        printDbPoolRow(pw, Integer.toString(cacheHits), Integer.toString(cacheMisses),
+                Integer.toString(cacheSize), dbName);
+    }
+
+    /**
+     * Prints formatted string columns for database pool statistics.
+     */
+    private static void printDbPoolRow(@NonNull PrintWriter pw, @NonNull String cacheHits,
+            @NonNull String cacheMisses, @NonNull String cacheSize, @NonNull String dbName) {
+        pw.print("  ");
+        printColumn(pw, cacheHits, 13); pw.print(' ');
+        printColumn(pw, cacheMisses, 13); pw.print(' ');
+        printColumn(pw, cacheSize, 13); pw.print("  ");
+        pw.println(dbName);
+    }
+
+    /**
+     * Dumps native allocation memory statistics using live system metrics.
+     *
+     * @param pw the target {@link PrintWriter} to write output to
+     */
+    @NeverCompile
+    public static void dumpMemInfoNativeAllocations(@NonNull PrintWriter pw) {
+        dumpMemInfoNativeAllocations(pw, NativeAllocationRegistry.getMetrics());
+    }
+
+    /**
+     * Dumps native allocation memory statistics for the given metrics collection.
+     *
+     * @param pw the target {@link PrintWriter} to write output to
+     * @param metrics the collection of {@link NativeAllocationRegistry.Metrics} to dump
+     */
+    @NeverCompile
+    @VisibleForTesting
+    public static void dumpMemInfoNativeAllocations(@NonNull PrintWriter pw,
+            @NonNull Iterable<NativeAllocationRegistry.Metrics> metrics) {
+        pw.println(" ");
+        pw.println(" Native Allocations");
+        printTwoCountHeader(pw, "", "Count", "", "Total(kB)");
+        printTwoCountHeader(pw, "", "------", "", "------");
+
+        for (NativeAllocationRegistry.Metrics m : metrics) {
+            // group into 3 major categories: Bitmap, HardwareBuffer and Other
+            final String className = switch (m.getClassName()) {
+                case "android.graphics.Bitmap" -> "Bitmap";
+                case "android.hardware.HardwareBuffer" -> "HardwareBuffer";
+                default -> "Other";
+            };
+
+            if (m.getMallocedCount() != 0 || m.getMallocedBytes() != 0) {
+                printTwoCountColumns(pw, className + " (malloced):",
+                        m.getMallocedCount(), "", m.getMallocedBytes() / 1024);
+            }
+            if (m.getNonmallocedCount() != 0 || m.getNonmallocedBytes() != 0) {
+                printTwoCountColumns(pw, className + " (nonmalloced):",
+                        m.getNonmallocedCount(), "", m.getNonmallocedBytes() / 1024);
+            }
+        }
     }
 
     @NeverCompile
@@ -3783,41 +3982,41 @@ public final class ActivityThread extends ClientTransactionHandler
 
         if (!dumpSummaryOnly) {
             if (dumpFullInfo) {
-                printRow(pw, HEAP_FULL_COLUMN, "", "Pss", "Pss", "Shared", "Private",
+                printHeapFullHeader(pw, "", "Pss", "Pss", "Shared", "Private",
                         "Shared", "Private", memInfo.hasSwappedOutPss ? "SwapPss" : "Swap",
                         "Rss", "Heap", "Heap", "Heap");
-                printRow(pw, HEAP_FULL_COLUMN, "", "Total", "Clean", "Dirty", "Dirty",
+                printHeapFullHeader(pw, "", "Total", "Clean", "Dirty", "Dirty",
                         "Clean", "Clean", "Dirty", "Total",
                         "Size", "Alloc", "Free");
-                printRow(pw, HEAP_FULL_COLUMN, "", "------", "------", "------", "------",
+                printHeapFullHeader(pw, "", "------", "------", "------", "------",
                         "------", "------", "------", "------", "------", "------", "------");
-                printRow(pw, HEAP_FULL_COLUMN, "Native Heap", memInfo.nativePss,
+                printHeapFullColumn(pw, "Native Heap", memInfo.nativePss,
                         memInfo.nativeSwappablePss, memInfo.nativeSharedDirty,
                         memInfo.nativePrivateDirty, memInfo.nativeSharedClean,
                         memInfo.nativePrivateClean, memInfo.hasSwappedOutPss ?
                         memInfo.nativeSwappedOutPss : memInfo.nativeSwappedOut,
                         memInfo.nativeRss, nativeMax, nativeAllocated, nativeFree);
-                printRow(pw, HEAP_FULL_COLUMN, "Dalvik Heap", memInfo.dalvikPss,
+                printHeapFullColumn(pw, "Dalvik Heap", memInfo.dalvikPss,
                         memInfo.dalvikSwappablePss, memInfo.dalvikSharedDirty,
                         memInfo.dalvikPrivateDirty, memInfo.dalvikSharedClean,
                         memInfo.dalvikPrivateClean, memInfo.hasSwappedOutPss ?
                         memInfo.dalvikSwappedOutPss : memInfo.dalvikSwappedOut,
                         memInfo.dalvikRss, dalvikMax, dalvikAllocated, dalvikFree);
             } else {
-                printRow(pw, HEAP_COLUMN, "", "Pss", "Private",
+                printHeapHeader(pw, "", "Pss", "Private",
                         "Private", memInfo.hasSwappedOutPss ? "SwapPss" : "Swap",
                         "Rss", "Heap", "Heap", "Heap");
-                printRow(pw, HEAP_COLUMN, "", "Total", "Dirty",
+                printHeapHeader(pw, "", "Total", "Dirty",
                         "Clean", "Dirty", "Total", "Size", "Alloc", "Free");
-                printRow(pw, HEAP_COLUMN, "", "------", "------", "------",
-                        "------", "------", "------", "------", "------", "------");
-                printRow(pw, HEAP_COLUMN, "Native Heap", memInfo.nativePss,
+                printHeapHeader(pw, "", "------", "------", "------",
+                        "------", "------", "------", "------", "------");
+                printHeapColumn(pw, "Native Heap", memInfo.nativePss,
                         memInfo.nativePrivateDirty,
                         memInfo.nativePrivateClean,
                         memInfo.hasSwappedOutPss ? memInfo.nativeSwappedOutPss :
                         memInfo.nativeSwappedOut, memInfo.nativeRss,
                         nativeMax, nativeAllocated, nativeFree);
-                printRow(pw, HEAP_COLUMN, "Dalvik Heap", memInfo.dalvikPss,
+                printHeapColumn(pw, "Dalvik Heap", memInfo.dalvikPss,
                         memInfo.dalvikPrivateDirty,
                         memInfo.dalvikPrivateClean,
                         memInfo.hasSwappedOutPss ? memInfo.dalvikSwappedOutPss :
@@ -3849,17 +4048,17 @@ public final class ActivityThread extends ClientTransactionHandler
                         || mySharedClean != 0 || myPrivateClean != 0 || myRss != 0
                         || (memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut) != 0) {
                     if (dumpFullInfo) {
-                        printRow(pw, HEAP_FULL_COLUMN, Debug.MemoryInfo.getOtherLabel(i),
+                        printHeapFullColumn(pw, Debug.MemoryInfo.getOtherLabel(i),
                                 myPss, mySwappablePss, mySharedDirty, myPrivateDirty,
                                 mySharedClean, myPrivateClean,
                                 memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut,
-                                myRss, "", "", "");
+                                myRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
                     } else {
-                        printRow(pw, HEAP_COLUMN, Debug.MemoryInfo.getOtherLabel(i),
+                        printHeapColumn(pw, Debug.MemoryInfo.getOtherLabel(i),
                                 myPss, myPrivateDirty,
                                 myPrivateClean,
                                 memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut,
-                                myRss, "", "", "");
+                                myRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
                     }
                     otherPss -= myPss;
                     otherSwappablePss -= mySwappablePss;
@@ -3874,11 +4073,11 @@ public final class ActivityThread extends ClientTransactionHandler
             }
 
             if (dumpFullInfo) {
-                printRow(pw, HEAP_FULL_COLUMN, "Unknown", otherPss, otherSwappablePss,
+                printHeapFullColumn(pw, "Unknown", otherPss, otherSwappablePss,
                         otherSharedDirty, otherPrivateDirty, otherSharedClean, otherPrivateClean,
                         memInfo.hasSwappedOutPss ? otherSwappedOutPss : otherSwappedOut,
-                        otherRss, "", "", "");
-                printRow(pw, HEAP_FULL_COLUMN, "TOTAL", memInfo.getTotalPss(),
+                        otherRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
+                printHeapFullColumn(pw, "TOTAL", memInfo.getTotalPss(),
                         memInfo.getTotalSwappablePss(),
                         memInfo.getTotalSharedDirty(), memInfo.getTotalPrivateDirty(),
                         memInfo.getTotalSharedClean(), memInfo.getTotalPrivateClean(),
@@ -3887,11 +4086,11 @@ public final class ActivityThread extends ClientTransactionHandler
                         nativeMax+dalvikMax, nativeAllocated+dalvikAllocated,
                         nativeFree+dalvikFree);
             } else {
-                printRow(pw, HEAP_COLUMN, "Unknown", otherPss,
+                printHeapColumn(pw, "Unknown", otherPss,
                         otherPrivateDirty, otherPrivateClean,
                         memInfo.hasSwappedOutPss ? otherSwappedOutPss : otherSwappedOut,
-                        otherRss, "", "", "");
-                printRow(pw, HEAP_COLUMN, "TOTAL", memInfo.getTotalPss(),
+                        otherRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
+                printHeapColumn(pw, "TOTAL", memInfo.getTotalPss(),
                         memInfo.getTotalPrivateDirty(),
                         memInfo.getTotalPrivateClean(),
                         memInfo.hasSwappedOutPss ? memInfo.getTotalSwappedOutPss() :
@@ -3919,17 +4118,17 @@ public final class ActivityThread extends ClientTransactionHandler
                             || mySharedClean != 0 || myPrivateClean != 0
                             || (memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut) != 0) {
                         if (dumpFullInfo) {
-                            printRow(pw, HEAP_FULL_COLUMN, Debug.MemoryInfo.getOtherLabel(i),
+                            printHeapFullColumn(pw, Debug.MemoryInfo.getOtherLabel(i),
                                     myPss, mySwappablePss, mySharedDirty, myPrivateDirty,
                                     mySharedClean, myPrivateClean,
                                     memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut,
-                                    myRss, "", "", "");
+                                    myRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
                         } else {
-                            printRow(pw, HEAP_COLUMN, Debug.MemoryInfo.getOtherLabel(i),
+                            printHeapColumn(pw, Debug.MemoryInfo.getOtherLabel(i),
                                     myPss, myPrivateDirty,
                                     myPrivateClean,
                                     memInfo.hasSwappedOutPss ? mySwappedOutPss : mySwappedOut,
-                                    myRss, "", "", "");
+                                    myRss, /* max= */ "", /* alloc= */ "", /* free= */ "");
                         }
                     }
                 }
@@ -3938,33 +4137,33 @@ public final class ActivityThread extends ClientTransactionHandler
 
         pw.println(" ");
         pw.println(" App Summary");
-        printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "Pss(KB)", "", "Rss(KB)");
-        printRow(pw, TWO_COUNT_COLUMN_HEADER, "", "------", "", "------");
-        printRow(pw, TWO_COUNT_COLUMNS,
+        printTwoCountHeader(pw, "", "Pss(KB)", "", "Rss(KB)");
+        printTwoCountHeader(pw, "", "------", "", "------");
+        printTwoCountColumns(pw,
                 "Java Heap:", memInfo.getSummaryJavaHeap(), "", memInfo.getSummaryJavaHeapRss());
-        printRow(pw, TWO_COUNT_COLUMNS,
+        printTwoCountColumns(pw,
                 "Native Heap:", memInfo.getSummaryNativeHeap(), "",
                 memInfo.getSummaryNativeHeapRss());
-        printRow(pw, TWO_COUNT_COLUMNS,
+        printTwoCountColumns(pw,
                 "Code:", memInfo.getSummaryCode(), "", memInfo.getSummaryCodeRss());
-        printRow(pw, TWO_COUNT_COLUMNS,
+        printTwoCountColumns(pw,
                 "Stack:", memInfo.getSummaryStack(), "", memInfo.getSummaryStackRss());
-        printRow(pw, TWO_COUNT_COLUMNS,
+        printTwoCountColumns(pw,
                 "Graphics:", memInfo.getSummaryGraphics(), "", memInfo.getSummaryGraphicsRss());
-        printRow(pw, ONE_COUNT_COLUMN,
+        printOneCountColumn(pw,
                 "Private Other:", memInfo.getSummaryPrivateOther());
-        printRow(pw, ONE_COUNT_COLUMN,
+        printOneCountColumn(pw,
                 "System:", memInfo.getSummarySystem());
-        printRow(pw, ONE_ALT_COUNT_COLUMN,
+        printOneAltCountColumn(pw,
                 "Unknown:", "", "", memInfo.getSummaryUnknownRss());
         pw.println(" ");
         if (memInfo.hasSwappedOutPss) {
-            printRow(pw, THREE_COUNT_COLUMNS,
+            printThreeCountColumns(pw,
                     "TOTAL PSS:", memInfo.getSummaryTotalPss(),
                     "TOTAL RSS:", memInfo.getTotalRss(),
                     "TOTAL SWAP PSS:", memInfo.getSummaryTotalSwapPss());
         } else {
-            printRow(pw, THREE_COUNT_COLUMNS,
+            printThreeCountColumns(pw,
                     "TOTAL PSS:", memInfo.getSummaryTotalPss(),
                     "TOTAL RSS:", memInfo.getTotalRss(),
                     "TOTAL SWAP (KB):", memInfo.getSummaryTotalSwap());
@@ -4154,7 +4353,7 @@ public final class ActivityThread extends ClientTransactionHandler
         proto.write(MemInfoDumpProto.ProcessMemory.AppSummary.UNKNOWN_RSS_KB,
                 memInfo.getSummaryUnknownRss());
 
-        // Mapped Bitmaps
+        // Shared Bitmaps
         proto.write(MemInfoDumpProto.ProcessMemory.AppSummary.TOTAL_BITMAP_COUNT,
                 memInfo.totalBitmapCount);
         proto.write(MemInfoDumpProto.ProcessMemory.AppSummary.TOTAL_BITMAP_SIZE_KB,
@@ -4170,6 +4369,9 @@ public final class ActivityThread extends ClientTransactionHandler
     @NeverCompile
     public static void dumpBitmapsProto(ProtoOutputStream proto, int pid,
                 String processName, String dumpFormat) {
+        // Force GC to clear weakly-held Bitmaps.
+        // This ensures the dump accurately reflects only strongly reachable Bitmaps.
+        forceGc();
         try {
             proto.write(BitmapDumpProto.AppBitmapInfo.PID, pid);
             proto.write(BitmapDumpProto.AppBitmapInfo.PROCESS_NAME, processName);
@@ -4274,17 +4476,13 @@ public final class ActivityThread extends ClientTransactionHandler
         return mConfigurationController.getConfiguration();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void addConfigurationChangedListener(Executor executor,
             Consumer<IBinder> consumer) {
         mConfigurationChangedListenerController.addListener(executor, consumer);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void removeConfigurationChangedListener(Consumer<IBinder> consumer) {
         mConfigurationChangedListenerController.removeListener(consumer);
     }
@@ -4324,13 +4522,11 @@ public final class ActivityThread extends ClientTransactionHandler
             return VM_PROCESS_STATE_JANK_PERCEPTIBLE;
         }
 
-        if (Flags.jankPerceptibleNarrow() && !Flags.jankPerceptibleNarrowHoldback()) {
-            // Unlike other persistent processes, system server is often on
-            // the critical path for application startup. Mark it explicitly
-            // as jank perceptible regardless of processState.
-            if (isSystem()) {
-                return VM_PROCESS_STATE_JANK_PERCEPTIBLE;
-            }
+        // Unlike other persistent processes, system server is often on
+        // the critical path for application startup. Mark it explicitly
+        // as jank perceptible regardless of processState.
+        if (isSystem()) {
+            return VM_PROCESS_STATE_JANK_PERCEPTIBLE;
         }
 
         return VM_PROCESS_STATE_JANK_IMPERCEPTIBLE;
@@ -4371,6 +4567,14 @@ public final class ActivityThread extends ClientTransactionHandler
     @Override
     TransactionExecutor getTransactionExecutor() {
         return mTransactionExecutor;
+    }
+
+    /**
+     * Returns the last process state reported by ActivityManager.
+     */
+    @Hide
+    public int getProcessState() {
+        return mAppThread.getProcessState();
     }
 
     @Override
@@ -4663,10 +4867,8 @@ public final class ActivityThread extends ClientTransactionHandler
     }
 
     private ContextImpl createBaseContextForActivity(ActivityClientRecord r) {
-        final int displayId = com.android.window.flags.Flags.useKnownDisplayIdForBaseContext()
-                ? r.mDisplayId : ActivityClient.getInstance().getDisplayId(r.token);
         ContextImpl appContext = ContextImpl.createActivityContext(
-                this, r.packageInfo, r.activityInfo, r.token, displayId, r.overrideConfig);
+                this, r.packageInfo, r.activityInfo, r.token, r.mDisplayId, r.overrideConfig);
 
         final DisplayManagerGlobal dm = DisplayManagerGlobal.getInstance();
         // For debugging purposes, if the activity's package name contains the value of
@@ -4710,15 +4912,13 @@ public final class ActivityThread extends ClientTransactionHandler
             return null;
         }
 
-        final int displayId = com.android.window.flags.Flags.useKnownDisplayIdForBaseContext()
-                ? r.mDisplayId : ActivityClient.getInstance().getDisplayId(r.token);
         final LoadedApk sdkApk = getPackageInfo(
                 contextInfo.getSdkApplicationInfo(),
                 r.packageInfo.getCompatibilityInfo(),
                 contextInfo.getContextFlags());
 
         final ContextImpl activityContext = ContextImpl.createActivityContext(
-                this, sdkApk, r.activityInfo, r.token, displayId, r.overrideConfig);
+                this, sdkApk, r.activityInfo, r.token, r.mDisplayId, r.overrideConfig);
 
         // Set sandbox app's context as the application context for sdk context
         activityContext.mPackageInfo.makeApplicationInner(
@@ -4765,13 +4965,10 @@ public final class ActivityThread extends ClientTransactionHandler
             }
         }
 
-        if (android.tracing.Flags.surfaceControlRegistryProtolog()
-                || android.tracing.Flags.imetrackerProtolog()) {
-            if (android.tracing.Flags.protologAsyncInit()) {
-                ProtoLog.initAsync();
-            } else {
-                ProtoLog.init();
-            }
+        if (android.tracing.Flags.protologAsyncInit()) {
+            ProtoLog.initAsync();
+        } else {
+            ProtoLog.init();
         }
 
         WindowManagerGlobal.initialize();
@@ -5320,10 +5517,92 @@ public final class ActivityThread extends ClientTransactionHandler
     /**
      * Return the Intent that's currently being handled by a
      * BroadcastReceiver on this thread, or null if none.
-     * @hide
      */
+    @Hide
     public static Intent getIntentBeingBroadcast() {
         return sCurrentBroadcastIntent.get();
+    }
+
+    /**
+     * Schedules the delivery of a registered broadcast to the specified receiver.
+     *
+     * @param receiver The receiver binder interface.
+     * @param intent The broadcast intent.
+     * @param resultCode The initial result code.
+     * @param dataStr The initial result data.
+     * @param extras The initial result extras.
+     * @param ordered Whether this is an ordered broadcast.
+     * @param sticky Whether this is a sticky broadcast.
+     * @param assumeDelivered Whether to assume the broadcast is delivered immediately.
+     * @param sendingUser The user ID of the sender.
+     * @param processState The process state.
+     * @param sendingUid The UID of the sender.
+     * @param sendingPackage The package name of the sender.
+     * @param finishController Optional controller to intercept receiver completion.
+     * @throws RemoteException If a binder error occurs.
+     */
+    void scheduleRegisteredReceiver(IIntentReceiver receiver, Intent intent,
+            int resultCode, String dataStr, Bundle extras, boolean ordered,
+            boolean sticky, boolean assumeDelivered, int sendingUser, int processState,
+            int sendingUid, String sendingPackage,
+            @NonNull ReceiverFinishController finishController)
+            throws RemoteException {
+        if (processState != ActivityManager.PROCESS_STATE_UNKNOWN) {
+            updateProcessState(processState, false);
+        }
+        if (receiver instanceof LoadedApk.ReceiverDispatcher.InnerReceiver) {
+            ((LoadedApk.ReceiverDispatcher.InnerReceiver) receiver).performReceive(intent,
+                    resultCode, dataStr, extras, ordered, sticky, assumeDelivered, sendingUser,
+                    sendingUid, sendingPackage, finishController);
+        } else {
+            if (!assumeDelivered) {
+                Log.wtf(TAG, "scheduleRegisteredReceiver() called for " + receiver
+                        + " and " + intent + " without mechanism to finish delivery");
+            }
+            if (sendingUid != Process.INVALID_UID || sendingPackage != null) {
+                Log.wtf(TAG,
+                        "scheduleRegisteredReceiver() called for " + receiver + " and " + intent
+                                + " from " + sendingPackage + " (UID: " + sendingUid
+                                + ") without mechanism to propagate the sender's identity");
+            }
+            receiver.performReceive(intent, resultCode, dataStr, extras, ordered, sticky,
+                    sendingUser);
+        }
+    }
+
+    /**
+     * Schedules the delivery of a manifest broadcast to the specified receiver component.
+     *
+     * @param intent The broadcast intent.
+     * @param info The receiver's ActivityInfo.
+     * @param compatInfo The compatibility info.
+     * @param resultCode The initial result code.
+     * @param data The initial result data.
+     * @param extras The initial result extras.
+     * @param ordered Whether this is an ordered broadcast.
+     * @param assumeDelivered Whether to assume the broadcast is delivered immediately.
+     * @param sendingUser The user ID of the sender.
+     * @param processState The process state.
+     * @param sendingUid The UID of the sender.
+     * @param sendingPackage The package name of the sender.
+     * @param finishController Optional controller to intercept receiver completion.
+     */
+    void scheduleReceiver(Intent intent, ActivityInfo info,
+            CompatibilityInfo compatInfo, int resultCode, String data, Bundle extras,
+            boolean ordered, boolean assumeDelivered, int sendingUser, int processState,
+            int sendingUid, String sendingPackage,
+            @NonNull ReceiverFinishController finishController) {
+        if (processState != ActivityManager.PROCESS_STATE_UNKNOWN) {
+            updateProcessState(processState, false);
+        }
+        ReceiverData r = new ReceiverData(intent, resultCode, data, extras,
+                ordered, false, assumeDelivered, mAppThread.asBinder(), sendingUser,
+                sendingUid, sendingPackage);
+        r.info = info;
+        r.compatInfo = compatInfo;
+        r.setFinishController(finishController);
+        DebugStore.recordScheduleBroadcastReceive(System.identityHashCode(r), intent);
+        sendMessage(H.RECEIVER, r);
     }
 
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
@@ -5369,10 +5648,8 @@ public final class ActivityThread extends ClientTransactionHandler
         }
 
         long debugStoreId = -1;
-        if(DEBUG_STORE_ENABLED) {
-            debugStoreId = DebugStore.recordBroadcastReceive(System.identityHashCode(data),
-                receiver.getClass().getSimpleName());
-        }
+        debugStoreId = DebugStore.recordBroadcastReceive(System.identityHashCode(data),
+            receiver.getClass().getSimpleName());
         try {
             if (localLOGV) Slog.v(
                 TAG, "Performing receive of " + data.intent
@@ -5396,9 +5673,7 @@ public final class ActivityThread extends ClientTransactionHandler
             }
         } finally {
             sCurrentBroadcastIntent.set(null);
-            if(DEBUG_STORE_ENABLED) {
-                DebugStore.recordEventEnd(debugStoreId);
-            }
+            DebugStore.recordEventEnd(debugStoreId);
         }
 
         if (receiver.getPendingResult() != null) {
@@ -5458,9 +5733,7 @@ public final class ActivityThread extends ClientTransactionHandler
         try {
             PackageInfo requestedPackage = getPackageManager().getPackageInfo(
                     data.appInfo.packageName, 0, UserHandle.myUserId());
-            int backupAgentUid = enablePccFrameworkSupport()
-                    ? requestedPackage.applicationInfo.getBackupAgentUid()
-                    : requestedPackage.applicationInfo.uid;
+            int backupAgentUid = requestedPackage.applicationInfo.getBackupAgentUid();
             if (backupAgentUid != Process.myUid()) {
                 Slog.w(TAG, "Asked to instantiate non-matching package or UID "
                         + data.appInfo.packageName);
@@ -7687,20 +7960,27 @@ public final class ActivityThread extends ClientTransactionHandler
     /**
      * Public entrypoint to stop profiling. This is required to end profiling when the app crashes,
      * so that profiler data won't be lost.
-     *
-     * @hide
      */
+    @Hide
     public void stopProfiling() {
         if (mProfiler != null) {
             mProfiler.stopProfiling();
         }
     }
 
+    /**
+     * Forces a garbage collection.
+     * This must only be called from debug/dump commands.
+     */
+    private static void forceGc() {
+        System.gc();
+        System.runFinalization();
+        System.gc();
+    }
+
     static void handleDumpHeap(DumpHeapData dhd) {
         if (dhd.runGc) {
-            System.gc();
-            System.runFinalization();
-            System.gc();
+            forceGc();
         }
         try (ParcelFileDescriptor fd = dhd.fd) {
             if (dhd.managed) {
@@ -7887,6 +8167,11 @@ public final class ActivityThread extends ClientTransactionHandler
             for (int i = 0; i < N; i++) {
                 callbacks.get(i).onTrimMemory(level);
             }
+
+            if (android.database.sqlite.Flags.sqliteReleaseMemoryOnTrim()
+                    && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                SQLiteDatabase.releaseMemory();
+            }
         } finally {
             Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
         }
@@ -7902,13 +8187,19 @@ public final class ActivityThread extends ClientTransactionHandler
             // This cache location probably points at credential-encrypted
             // storage which may not be accessible yet; assign it anyway instead
             // of pointing at device-encrypted storage.
-            final File cacheDir = context.getCacheDir();
-            if (cacheDir != null) {
+            File cacheDir;
+            if (Flags.improveMessageOnInvalidContextStorageAccess()) {
+                cacheDir = context.getCacheDir(/* logIssues= */ false);
+            } else {
+                cacheDir = context.getCacheDir();
+            }
+            String tmpDir = cacheDir != null ? cacheDir.getAbsolutePath() : null;
+            if (tmpDir != null) {
                 // Provide a usable directory for temporary files
-                String tmpdir = cacheDir.getAbsolutePath();
-                System.setProperty("java.io.tmpdir", tmpdir);
+                System.setProperty("java.io.tmpdir", tmpDir);
                 try {
-                    android.system.Os.setenv("TMPDIR", tmpdir, true);
+                    android.system.Os.setenv("TMPDIR", tmpDir, true);
+                    Slog.d(TAG, "Set OS env TMPDIR to " + tmpDir);
                 } catch (ErrnoException ex) {
                     Log.w(TAG, "Unable to initialize $TMPDIR", ex);
                 }
@@ -7919,8 +8210,15 @@ public final class ActivityThread extends ClientTransactionHandler
 
             // Setup a location to store generated/compiled graphics code.
             final Context deviceContext = context.createDeviceProtectedStorageContext();
-            final File codeCacheDir = deviceContext.getCodeCacheDir();
-            final File deviceCacheDir = deviceContext.getCacheDir();
+            final File codeCacheDir, deviceCacheDir;
+            if (Flags.improveMessageOnInvalidContextStorageAccess()) {
+                codeCacheDir = deviceContext.getCodeCacheDir(/* logIssues= */ false);
+                deviceCacheDir = deviceContext.getCacheDir(/* logIssues= */ false);
+            } else {
+                codeCacheDir = deviceContext.getCodeCacheDir();
+                deviceCacheDir = deviceContext.getCacheDir();
+            }
+
             if (codeCacheDir != null && deviceCacheDir != null) {
                 try {
                     int uid = Process.myUid();
@@ -8036,6 +8334,29 @@ public final class ActivityThread extends ClientTransactionHandler
         VMRuntime.setProcessPackageName(data.appInfo.packageName);
         mDdmSyncStageUpdater.next(Stage.Named);
 
+        // Early initialization for Out of Process Rendering (OOPR).
+        // Must happen before any RenderNodes or Bitmaps are created.
+        if (com.android.graphics.libgui.flags.Flags.outOfProcessRendering()) {
+            boolean enableOopr = data.enableOopr;
+            if (!enableOopr) {
+                String ooprPackages = SystemProperties.get("viewroot.ipc_rendering_packages", "");
+                if (!ooprPackages.isEmpty()) {
+                    for (String pkg : ooprPackages.split(",")) {
+                        pkg = pkg.trim();
+                        if (!pkg.isEmpty() && pkg.equals(data.appInfo.packageName)) {
+                            enableOopr = true;
+                            Log.i(TAG, "Enabling OOPR via viewroot.ipc_rendering_packages ("
+                                    + ooprPackages + ") for " + data.appInfo.packageName);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (enableOopr) {
+                android.graphics.HardwareRenderer.enableOopr();
+            }
+        }
+
         // Pass data directory path to ART. This is used for caching information and
         // should be set before any application code is loaded.
         VMRuntime.setProcessDataDirectory(data.appInfo.dataDir);
@@ -8073,13 +8394,11 @@ public final class ActivityThread extends ClientTransactionHandler
          */
         LocaleList.setDefault(data.config.getLocales());
 
-        if (Typeface.ENABLE_LAZY_TYPEFACE_INITIALIZATION) {
-            try {
-                Typeface.setSystemFontMap(data.mSerializedSystemFontMap);
-            } catch (IOException | ErrnoException e) {
-                Slog.e(TAG, "Failed to parse serialized system font map");
-                Typeface.loadPreinstalledSystemFontMap();
-            }
+        try {
+            Typeface.setSystemFontMap(data.mSerializedSystemFontMap);
+        } catch (IOException | ErrnoException e) {
+            Slog.e(TAG, "Failed to parse serialized system font map");
+            Typeface.loadPreinstalledSystemFontMap();
         }
 
         synchronized (mResourcesManager) {
@@ -8188,7 +8507,11 @@ public final class ActivityThread extends ClientTransactionHandler
             // Slog.wtf will report if this unexpectedly occurs.
             // TODO(b/463367733): Remove if proven unnecessary by WTF data.
             if (b == null) {
-                Slog.wtf("ActivityThread", "ConnectivityService is null in handleBindApplication!");
+                // Isolated processes cannot access ConnectivityService and do not have network
+                // access. Proxy settings are not applicable.
+                if (!Process.isIsolated()) {
+                    Slog.wtf(TAG, "ConnectivityService is null in handleBindApplication!");
+                }
                 Proxy.setHttpProxyConfiguration(null);
             } else {
                 if (android.net.platform.flags.Flags.enableMultiProxySystemPlatform()) {
@@ -8358,16 +8681,24 @@ public final class ActivityThread extends ClientTransactionHandler
                         data.info.getResources().preloadFonts(preloadedFontsResource);
                     }
 
-                    if (com.android.text.flags.Flags.perAppFontationSettings()) {
-                        // Uses AndroidManifest meta-data to switch the Text Renderer backend on a
-                        // per-application basis. This is primarily used to fix the renderer backend
-                        // during screenshot tests not to break by feature flag rollout.
-                        // This functionality is temporary and will be removed once Fontation
-                        // becomes the default backend.
-                        final int useFontation = info.metaData.getInt(
-                                "android.graphics.text_renderer", -1);
-                        if (useFontation != -1) {
-                            Typeface.setFontRenderingBackend(useFontation);
+                    // Uses AndroidManifest meta-data to switch the Text Renderer backend on a
+                    // per-application basis. This is primarily used to fix the renderer backend
+                    // during screenshot tests not to break by feature flag rollout.
+                    // This functionality is temporary and will be removed once Fontation
+                    // becomes the default backend.
+                    final int useFontation = info.metaData.getInt(
+                            "android.graphics.text_renderer", -1);
+                    if (useFontation != -1) {
+                        Typeface.setFontRenderingBackend(useFontation);
+                    }
+
+                    // Uses AndroidManifest meta-data to override the default font family
+                    // (sans-serif) on a per-application basis for screenshot testing.
+                    if (com.android.text.flags.Flags.defaultFontCustomization()) {
+                        final String defaultFont = info.metaData.getString(
+                                "android.graphics.text.default_font");
+                        if (defaultFont != null) {
+                            Typeface.overrideDefaultFontForApp(defaultFont);
                         }
                     }
                 }
@@ -8436,8 +8767,7 @@ public final class ActivityThread extends ClientTransactionHandler
         // Note: we do not report memory metrics of isolated processes unless
         // their native allocations become more significant. Instrumentation is
         // also excluded because the metrics from test cases are not meaningful.
-        if (!Process.isIsolated() && ii == null && Flags.reportPostgcMemoryMetrics()
-                && com.android.libcore.readonly.Flags.postCleanupApis()) {
+        if (!Process.isIsolated() && ii == null) {
             VMRuntime.addPostCleanupCallback(new Runnable() {
                 @Override public void run() {
                     MetricsLoggerWrapper.logPostGcMemorySnapshot();
@@ -8604,6 +8934,10 @@ public final class ActivityThread extends ClientTransactionHandler
         mInstrumentedSplitAppDirs = data.info.getSplitAppDirs();
         mInstrumentedLibDir = data.info.getLibDir();
 
+        // Preemptively register instrumented apps with Perfetto.
+        // This improves tracing support in testing scenarios.
+        Trace.registerWithPerfetto();
+
         return ii;
     }
 
@@ -8743,12 +9077,19 @@ public final class ActivityThread extends ClientTransactionHandler
         // Note that we cannot hold the lock while acquiring and installing the
         // provider since it might take a long time to run and it could also potentially
         // be re-entrant in the case where the provider is in the same process.
-        ContentProviderHolder holder;
+        ContentProviderHolder holder = null;
+        IBinder connection = null;
         final ProviderKey key = getGetProviderKey(auth, userId);
+        boolean interrupted = false;
         try {
             synchronized (key) {
                 holder = ActivityManager.getService().getContentProvider(
                         getApplicationThread(), c.getOpPackageName(), auth, userId, stable);
+                if (cleanUpSpuriousProviderConnections() && holder != null) {
+                    // Keep a copy of the connection binder so we can release it in AMS
+                    // if this acquisition gets interrupted or times out.
+                    connection = holder.connection;
+                }
                 // If the returned holder is non-null but its provider is null and it's not
                 // local, we'll need to wait for the publishing of the provider.
                 if (holder != null && holder.provider == null && !holder.mLocal) {
@@ -8772,6 +9113,12 @@ public final class ActivityThread extends ClientTransactionHandler
             throw ex.rethrowFromSystemServer();
         } catch (InterruptedException e) {
             holder = null;
+            if (cleanUpSpuriousProviderConnections()) {
+                // Defer restoring the thread's interrupted status until all cleanup inside the
+                // block below (like removeContentProvider) completes. This avoids execution of
+                // cleanup transactions on an interrupted thread.
+                interrupted = true;
+            }
         } finally {
             // Clear the holder from the key since the key itself is never cleared.
             synchronized (key.mLock) {
@@ -8779,10 +9126,22 @@ public final class ActivityThread extends ClientTransactionHandler
             }
         }
         if (holder == null) {
+            if (cleanUpSpuriousProviderConnections() && connection != null) {
+                try {
+                    // Release the registered connection since we failed to install the provider.
+                    ActivityManager.getService().removeContentProvider(connection, stable);
+                } catch (RemoteException ignored) {
+                    // Do nothing, system server is dead anyway.
+                }
+            }
             if (UserManager.get(c).isUserUnlocked(userId)) {
                 if (DEBUG_MESSAGES) Slog.e(TAG, "Failed to find provider info for " + auth);
             } else {
                 if (DEBUG_MESSAGES) Slog.w(TAG, "Failed to find provider info for " + auth + " (user not unlocked)");
+            }
+            if (interrupted) {
+                // Restore the interrupted flag for standard Java concurrency hygiene.
+                Thread.currentThread().interrupt();
             }
             return null;
         }
@@ -8883,16 +9242,12 @@ public final class ActivityThread extends ClientTransactionHandler
             final ProviderKey key = new ProviderKey(auth, userId);
             ProviderClientRecord pr = mProviderMap.get(key);
             if (pr == null) {
-                if (Flags.singleUserProviderCacheFix()) {
-                    // If the provider wasn't found for the current user, check if it's a
-                    // single-user provider cached under |UserHandle.USER_ALL|.
-                    final ProviderKey allUsersKey = new ProviderKey(auth, UserHandle.USER_ALL);
-                    pr = mProviderMap.get(allUsersKey);
-                    if (pr == null) {
-                        // The cached single-user providers lookup also failed.
-                        return null;
-                    }
-                } else {
+                // If the provider wasn't found for the current user, check if it's a
+                // single-user provider cached under |UserHandle.USER_ALL|.
+                final ProviderKey allUsersKey = new ProviderKey(auth, UserHandle.USER_ALL);
+                pr = mProviderMap.get(allUsersKey);
+                if (pr == null) {
+                    // The cached single-user providers lookup also failed.
                     return null;
                 }
             }
@@ -9129,17 +9484,12 @@ public final class ActivityThread extends ClientTransactionHandler
         final ProviderClientRecord pcr = new ProviderClientRecord(
                 auths, provider, localProvider, holder);
 
-        final int userId;
-        if (Flags.singleUserProviderCacheFix()) {
-            // Single-user providers are cached under |UserHandle.USER_ALL|, given they
-            // should be returned regardless of the user requesting the provider.
-            final boolean isSingleUser =
-                    (pcr.mHolder.info.flags & ProviderInfo.FLAG_SINGLE_USER) != 0;
-            userId = isSingleUser
-                    ? UserHandle.USER_ALL : UserHandle.getUserId(holder.info.applicationInfo.uid);
-        } else {
-            userId = UserHandle.getUserId(holder.info.applicationInfo.uid);
-        }
+        // Single-user providers are cached under |UserHandle.USER_ALL|, given they
+        // should be returned regardless of the user requesting the provider.
+        final boolean isSingleUser =
+                (pcr.mHolder.info.flags & ProviderInfo.FLAG_SINGLE_USER) != 0;
+        final int userId = isSingleUser
+                ? UserHandle.USER_ALL : UserHandle.getUserId(holder.info.applicationInfo.uid);
 
         for (String auth : auths) {
             final ProviderKey key = new ProviderKey(auth, userId);
@@ -9499,7 +9849,18 @@ public final class ActivityThread extends ClientTransactionHandler
         return bundle;
     }
 
+    /**
+     * Returns the core settings for the given device ID.
+     *
+     * @param deviceId The ID of the device.
+     * @return the core settings bundle, or {@code null} if the core settings are not yet available
+     *         (e.g. during early app binding before they are populated from the system process).
+     */
+    @Nullable
     private Bundle getCoreSettingsForDeviceLocked(int deviceId) {
+        if (mCoreSettings == null) {
+            return null;
+        }
         Bundle bundle = mCoreSettings.getBundle(String.valueOf(deviceId));
         if (deviceId != Context.DEVICE_ID_DEFAULT && bundle == null) {
             // There hasn't been any overridden settings for the virtual device, so just return

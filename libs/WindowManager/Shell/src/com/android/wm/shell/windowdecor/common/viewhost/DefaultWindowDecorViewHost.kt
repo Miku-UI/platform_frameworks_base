@@ -17,11 +17,14 @@ package com.android.wm.shell.windowdecor.common.viewhost
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Matrix
 import android.graphics.Region
 import android.view.Display
 import android.view.SurfaceControl
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowlessWindowManager
+import android.window.WindowContainerToken
 import androidx.tracing.Trace
 import com.android.internal.annotations.VisibleForTesting
 import com.android.wm.shell.shared.annotations.ShellMainThread
@@ -52,19 +55,30 @@ class DefaultWindowDecorViewHost(
         get() = display.displayId
 
     override fun updateView(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
         touchableRegion: Region?,
         onDrawTransaction: SurfaceControl.Transaction?,
+        onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback?,
     ) {
         Trace.beginSection("DefaultWindowDecorViewHost#updateView")
         clearCurrentUpdateJob()
-        updateViewHost(view, attrs, configuration, touchableRegion, onDrawTransaction)
+        updateViewHost(
+            taskToken,
+            view,
+            attrs,
+            configuration,
+            touchableRegion,
+            onDrawTransaction,
+            onDrawCallback,
+        )
         Trace.endSection()
     }
 
     override fun updateViewAsync(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
@@ -75,11 +89,13 @@ class DefaultWindowDecorViewHost(
         currentUpdateJob =
             mainScope.launch {
                 updateViewHost(
+                    taskToken,
                     view,
                     attrs,
                     configuration,
                     touchableRegion,
                     onDrawTransaction = null,
+                    onDrawCallback = null,
                 )
             }
         Trace.endSection()
@@ -89,23 +105,29 @@ class DefaultWindowDecorViewHost(
         // No-op.
     }
 
+    override fun setWindowMatrix(matrix: Matrix) {
+        viewHostAdapter.setWindowMatrix(matrix)
+    }
+
     override fun release(t: SurfaceControl.Transaction) {
         clearCurrentUpdateJob()
         viewHostAdapter.release(t)
     }
 
     private fun updateViewHost(
+        taskToken: WindowContainerToken?,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
         touchableRegion: Region?,
         onDrawTransaction: SurfaceControl.Transaction?,
+        onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback?,
     ) {
         Trace.beginSection("DefaultWindowDecorViewHost#updateViewHost")
         view.layoutDirection = configuration.layoutDirection
         viewHostAdapter.prepareViewHost(configuration, touchableRegion)
         onDrawTransaction?.let { viewHostAdapter.applyTransactionOnDraw(it) }
-        viewHostAdapter.updateView(view, attrs)
+        viewHostAdapter.updateView(view, attrs, taskToken, onDrawCallback)
         Trace.endSection()
     }
 

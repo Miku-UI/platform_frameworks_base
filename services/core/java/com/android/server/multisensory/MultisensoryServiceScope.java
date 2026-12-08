@@ -18,18 +18,22 @@ package com.android.server.multisensory;
 
 import static android.os.Trace.TRACE_TAG_VIBRATOR;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
 import android.content.ContentResolver;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Trace;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.multisensory.IMultisensoryPlayer;
+import android.os.multisensory.IMultisensoryPlayerCapabilitiesCallback;
 import android.os.multisensory.IMultisensoryPlayerLoadCallback;
 import android.os.multisensory.MultisensoryManager;
+import android.util.IndentingPrintWriter;
 import android.util.Slog;
 
 import com.android.internal.annotations.GuardedBy;
@@ -40,21 +44,23 @@ import com.android.server.multisensory.playback.MultisensoryPlayerDefault;
 import com.android.server.multisensory.playback.MultisensoryRemotePlayerScope;
 import com.android.server.multisensory.repository.MultisensoryRepository;
 
+import java.util.Locale;
+
 /**
  * The scope under which the {@link MultisensoryService} operates. It serves as an environment that
  * contains registered {@link IMultisensoryPlayer}s and any shared environment data for the
  * operation of the service.
- *
- * @hide
  */
+@Hide
 public class MultisensoryServiceScope {
 
     private static final String TAG = "MultisensoryServiceScope";
 
+    public static final int[] sVibrationUsagesAllowed = {
+        VibrationAttributes.USAGE_TOUCH, VibrationAttributes.USAGE_HARDWARE_FEEDBACK
+    };
     public static final VibrationAttributes sTouchVibrationAttributes =
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH);
-    public static final VibrationAttributes sHardwareVibrationAttributes =
-            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK);
     private final AudioAttributes mSonificationAudioAttributes =
             (new AudioAttributes.Builder())
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -67,13 +73,13 @@ public class MultisensoryServiceScope {
     private final RingBuffer<MultisensoryPlaybackRecord> mRecords =
             new RingBuffer<>(() -> null, MultisensoryPlaybackRecord[]::new, 100);
 
-    @GuardedBy("mLock")
     private final MultisensoryPlayerDefault mDefaultPlayer;
 
     @GuardedBy("mLock")
     private final MultisensoryRemotePlayerScope mRemotePlayerScope;
 
     private final MultisensoryRepository mRepository;
+    private final AudioManager mAudioManager;
 
     private final IMultisensoryPlayerLoadCallback mRemoteLoadCallback =
             new IMultisensoryPlayerLoadCallback.Stub() {
@@ -92,16 +98,38 @@ public class MultisensoryServiceScope {
                 }
             };
 
+    private final IMultisensoryPlayerCapabilitiesCallback mRemoteCapabilitiesCallback =
+            new IMultisensoryPlayerCapabilitiesCallback.Stub() {
+                @Override
+                @RequiresNoPermission
+                public void onCapabilitiesUpdated(long playerId, int capabilityFlag) {
+                    Trace.traceBegin(
+                            TRACE_TAG_VIBRATOR, "MultisensoryServiceScope#onCapabilitiesUpdated");
+                    try {
+                        synchronized (mLock) {
+                            mRemotePlayerScope.setCapabilitiesForPlayer(playerId, capabilityFlag);
+                        }
+                    } finally {
+                        Trace.traceEnd(TRACE_TAG_VIBRATOR);
+                    }
+                }
+            };
+
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     MultisensoryServiceScope(
-            @NonNull MultisensoryRepository repository,
-            @NonNull MultisensoryPlayerDefault defaultPlayer,
+            @NonNull MultisensoryRepository repository, int vibratorId, AudioManager audioManager) {
+        mRepository = repository;
+        mAudioManager = audioManager;
+        mDefaultPlayer = new MultisensoryPlayerDefault(vibratorId, mSonificationAudioAttributes);
+        mRemotePlayerScope = new MultisensoryRemotePlayerScope(this::onRemotePlayerDropped);
+    }
+
+    /** Initialize the scope by initializing its internal variables */
+    public void initialize(
             @NonNull Vibrator deviceVibrator,
             @NonNull ContentResolver contentResolver) {
-        mRepository = repository;
-        mDefaultPlayer = defaultPlayer;
-        mRemotePlayerScope = new MultisensoryRemotePlayerScope(this::onRemotePlayerDropped);
         mRepository.initialize(deviceVibrator, contentResolver);
+        mDefaultPlayer.loadAudioResources(mRepository);
     }
 
     private void onRemotePlayerDropped(long droppedPlayerId) {
@@ -130,7 +158,8 @@ public class MultisensoryServiceScope {
     /**
      * Register a remote player in the {@link MultisensoryService}. A new player will override any
      * existing player already registered in this scope. When registered, the player will be called
-     * to load necessary resources for all the tokens defined in the {@link MultisensoryRepository}
+     * to load necessary resources for all the tokens defined in the {@link MultisensoryRepository},
+     * and the player capabilities will be initially queried.
      *
      * @param player The new remote player to register.
      * @return true if the registration was successful, false otherwise.
@@ -144,11 +173,18 @@ public class MultisensoryServiceScope {
 
         if (remotePlayerId != MultisensoryRemotePlayerScope.INVALID_PLAYER_ID) {
             loadTokensInRemotePlayer(remotePlayerId);
+            queryRemotePlayerCapabilities();
         } else {
             Slog.d(TAG, "No tokens were loaded in remote player because its registration failed");
             return false;
         }
         return true;
+    }
+
+    private void queryRemotePlayerCapabilities() {
+        synchronized (mLock) {
+            mRemotePlayerScope.queryCapabilities(mRemoteCapabilitiesCallback);
+        }
     }
 
     private void loadTokensInRemotePlayer(long remotePlayerId) {
@@ -158,7 +194,8 @@ public class MultisensoryServiceScope {
                     mRepository.getHapticEffect(tokenConstant).createSingleVibrationEffect();
             String audioEffect = mRepository.getSoundEffect(tokenConstant);
 
-            if (singleEffect == null) continue;
+            // Haptics-only tokens don't play in the remote player. Skip loading if audio is missing
+            if (audioEffect == null) continue;
 
             synchronized (mLock) {
                 boolean loadSuccessful =
@@ -175,6 +212,20 @@ public class MultisensoryServiceScope {
     }
 
     /**
+     * Report if a capability is supported in the remote player.
+     *
+     * @param capabilityFlag The capability to check.
+     * @return true if the capability is supported, false if the capability is not supported or if
+     *     no remote player is installed.
+     */
+    public boolean isRemoteCapabilitySupported(
+            @MultisensoryRemotePlayerScope.CapabilityFlag int capabilityFlag) {
+        synchronized (mLock) {
+            return mRemotePlayerScope.hasCapability(capabilityFlag);
+        }
+    }
+
+    /**
      * Play audio-haptic feedback for a given {@link MultisensoryManager}. This method is
      * synchronized.
      *
@@ -184,9 +235,22 @@ public class MultisensoryServiceScope {
      * MultisensoryPlayerDefault}.
      *
      * @param tokenConstant Token to play. One of {@link MultisensoryManager}.
+     * @param withAudio If true, play any audio associated with the token.
+     * @param tokenVibrationAttributes Optional vibration attributes to use.
      */
-    public void playToken(@MultisensoryManager.Token int tokenConstant) {
-        VibrationAttributes vibrationAttributes = getVibrationAttributesForToken(tokenConstant);
+    public void playToken(
+            @MultisensoryManager.Token int tokenConstant,
+            boolean withAudio,
+            @Nullable VibrationAttributes tokenVibrationAttributes) {
+        VibrationAttributes vibrationAttributes =
+                sanitizeInputVibrationAttributes(tokenVibrationAttributes);
+        if (!isAudioAvailableForToken(tokenConstant)
+                || !withAudio
+                || isMultisensoryAudioStreamMuted()) {
+            // Haptics-only tokens play in the default player to avoid Binder call overheads
+            playHapticsOnlyTokenInDefault(tokenConstant, vibrationAttributes);
+            return;
+        }
         AudioAttributes audioAttributes = getAudioAttributesForToken(tokenConstant);
 
         MultisensoryPlaybackRecord.PlayerType playerUsed = null;
@@ -207,7 +271,7 @@ public class MultisensoryServiceScope {
 
         if (playerUsed == null) {
             playerUsed = MultisensoryPlaybackRecord.PlayerType.DEFAULT;
-            playTokenInDefaultPlayer(tokenConstant, vibrationAttributes);
+            playTokenInDefaultPlayer(tokenConstant, vibrationAttributes, withAudio);
         }
 
         synchronized (mLock) {
@@ -217,19 +281,60 @@ public class MultisensoryServiceScope {
         }
     }
 
-    /**
-     * Get the {@link VibrationAttributes} to play haptics for a given token constant.
-     *
-     * @param tokenConstant One of {@link MultisensoryManager}
-     * @return the {@link VibrationAttributes} for the token.
-     */
-    public @NonNull VibrationAttributes getVibrationAttributesForToken(
-            @MultisensoryManager.Token int tokenConstant) {
-        return switch (tokenConstant) {
-            case MultisensoryManager.TOKEN_UNLOCK, MultisensoryManager.TOKEN_LOCK ->
-                    sHardwareVibrationAttributes;
-            default -> sTouchVibrationAttributes;
-        };
+    private @NonNull VibrationAttributes sanitizeInputVibrationAttributes(
+            VibrationAttributes input) {
+        if (input == null) return sTouchVibrationAttributes;
+
+        // Check usages
+        boolean hasValidUsage = false;
+        for (int usage : sVibrationUsagesAllowed) {
+            if (input.getUsage() == usage) {
+                hasValidUsage = true;
+                break;
+            }
+        }
+
+        // Check flags
+        boolean hasValidFlags =
+                (input.getFlags() & ~VibrationAttributes.FLAG_PIPELINED_EFFECT) == 0;
+
+        if (hasValidFlags && hasValidUsage) {
+            // No change needed
+            return input;
+        } else {
+            if (!hasValidUsage) {
+                return sTouchVibrationAttributes;
+            } else {
+                // The usage is correct but the flags are not so we create a new object with the
+                // right usage and no flags
+                return VibrationAttributes.createForUsage(input.getUsage());
+            }
+        }
+    }
+
+    /** Play a token that only has haptics with the default player */
+    private void playHapticsOnlyTokenInDefault(
+            @MultisensoryManager.Token int token, VibrationAttributes vibrationAttributes) {
+        long playbackTimeStamp = System.currentTimeMillis();
+        playTokenInDefaultPlayer(token, vibrationAttributes, /* withAudio= */ false);
+        synchronized (mLock) {
+            MultisensoryPlaybackRecord record =
+                    new MultisensoryPlaybackRecord(
+                            token,
+                            MultisensoryPlaybackRecord.PlayerType.DEFAULT,
+                            playbackTimeStamp);
+            mRecords.append(record);
+        }
+    }
+
+    private boolean isAudioAvailableForToken(@MultisensoryManager.Token int token) {
+        return mRepository.getSoundEffect(token) != null;
+    }
+
+    private boolean isMultisensoryAudioStreamMuted() {
+        // The Multisensory audio stream is defined as the UI sound stream
+        return mAudioManager != null
+                && mAudioManager.isStreamMute(mAudioManager.getUiSoundsStreamType());
     }
 
     /**
@@ -247,11 +352,16 @@ public class MultisensoryServiceScope {
 
     private void playTokenInDefaultPlayer(
             @MultisensoryManager.Token int tokenConstant,
-            @NonNull VibrationAttributes vibrationAttributes) {
+            @NonNull VibrationAttributes vibrationAttributes,
+            boolean withAudio) {
         VibrationEffect vibrationEffect =
                 mRepository.getHapticEffect(tokenConstant).createSingleVibrationEffect();
         if (vibrationEffect != null) {
-            mDefaultPlayer.play(tokenConstant, vibrationEffect, vibrationAttributes);
+            if (withAudio) {
+                mDefaultPlayer.play(tokenConstant, vibrationEffect, vibrationAttributes);
+            } else {
+                mDefaultPlayer.playHapticsOnly(tokenConstant, vibrationEffect, vibrationAttributes);
+            }
         }
     }
 
@@ -259,5 +369,34 @@ public class MultisensoryServiceScope {
     @VisibleForTesting
     MultisensoryPlaybackRecord[] getPlaybackRecords() {
         return mRecords.toArray();
+    }
+
+    /** Dump the service scope state. */
+    public void dump(IndentingPrintWriter ipw) {
+        synchronized (mLock) {
+            ipw.println("MultisensoryServiceScope State:");
+            ipw.increaseIndent();
+            ipw.println(
+                    "Remote player registered: " + mRemotePlayerScope.isRemotePlayerConfigured());
+
+            mDefaultPlayer.dump(ipw);
+            mRemotePlayerScope.dump(ipw);
+
+            ipw.println();
+            ipw.println("Recent Playback Records (Limit: 100):");
+            MultisensoryPlaybackRecord[] records = mRecords.toArray();
+            if (records.length == 0) {
+                ipw.increaseIndent();
+                ipw.println("None");
+                ipw.decreaseIndent();
+            } else {
+                ipw.increaseIndent();
+                for (int i = 0; i < records.length; i++) {
+                    ipw.println(String.format(Locale.US, "[%02d] %s", i, records[i].toString()));
+                }
+                ipw.decreaseIndent();
+            }
+            ipw.decreaseIndent();
+        }
     }
 }

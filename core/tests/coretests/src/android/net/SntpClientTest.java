@@ -18,6 +18,8 @@ package android.net;
 
 import static junit.framework.Assert.assertEquals;
 import static junit.framework.Assert.assertFalse;
+import static junit.framework.Assert.assertNotNull;
+import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertTrue;
 
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -50,6 +52,7 @@ import java.util.Arrays;
 import java.util.Random;
 import java.util.function.Supplier;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(AndroidJUnit4.class)
 public class SntpClientTest {
@@ -167,6 +170,7 @@ public class SntpClientTest {
         assertEquals(1, mServer.numRepliesSent());
 
         checkRequestTimeCalcs(LATE_ERA0_REQUEST_TIME, LATE_ERA0_SERVER_TIME, mClient);
+        assertNull(mClient.getFailureReason());
     }
 
     /** Tests when the client is behind the server and in the previous ERA. b/199481251. */
@@ -297,6 +301,7 @@ public class SntpClientTest {
     public void testDnsResolutionFailure() throws Exception {
         assertFalse(mClient.requestTime("ntp.server.doesnotexist.example",
                 SntpClient.STANDARD_NTP_PORT, 5000, mNetwork));
+        assertNotNull(mClient.getFailureReason());
     }
 
     @Test
@@ -307,6 +312,7 @@ public class SntpClientTest {
         assertFalse(mClient.requestTime(mServer.getAddress(), mServer.getPort(), 500, mNetwork));
         assertEquals(1, mServer.numRequestsReceived());
         assertEquals(0, mServer.numRepliesSent());
+        assertNotNull(mClient.getFailureReason());
     }
 
     @Test

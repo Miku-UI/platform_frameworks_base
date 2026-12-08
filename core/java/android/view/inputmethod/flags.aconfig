@@ -12,10 +12,11 @@ flag {
 }
 
 flag {
-  name: "back_disposition_controls_back_interception"
+  name: "annotate_nullable_input_connection_methods"
   namespace: "input_method"
-  description: "Setting ADJUST_NOTHING as back disposition causes back events to bypass IME"
-  bug: "454542168"
+  description: "Add @nullable annotations to InputConnection related methods"
+  bug: "502061551"
+  is_exported: true
 }
 
 flag {
@@ -35,6 +36,14 @@ flag {
     description: "Feature flag for concurrent multi-session IME"
     bug: "284527000"
     is_fixed_read_only: true
+}
+
+flag {
+  name: "configurable_ime_animation_duration"
+  namespace: "input_method"
+  description: "Allows the IME animation duration to be configured."
+  bug: "517858022"
+  is_exported: true
 }
 
 flag {
@@ -58,11 +67,29 @@ flag {
 }
 
 flag {
+  name: "delay_start_input_when_window_with_unfocused_editor_launches"
+  namespace: "input_method"
+  description: "Delay IME#startInput to be dispatched after IME#hideSoftInput by posting it to "
+               "IMMS's handler when the window gaining focus does not have a focused editor."
+  bug: "464373709"
+}
+
+flag {
   name: "deprecate_input_method_show_hide_flags"
   namespace: "input_method"
   description: "Deprecate unsupported show/hide flags."
   bug: "322992891"
   is_exported: true
+}
+
+flag {
+  name: "determine_previous_visibility_of_display_ime_from_insets"
+  namespace: "input_method"
+  description: "When DisplayImeController receives an insets change and tries to restart the animation, use the previous InsetsSource instead of mImeShowing to determine whether the IME was previously visible"
+  bug: "517447877"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -73,39 +100,33 @@ flag {
 }
 
 flag {
+  name: "display_ime_controller_animation_liberation"
+  namespace: "input_method"
+  description: "Enliberate animation logic in DisplayImeController to ensure proper visibility and inset state after split-screen rotation, maybe introducing jank and flicker."
+  bug: "522020729"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "display_ime_controller_configurable_animation_duration_for_testing"
+  namespace: "input_method"
+  description: "Allow DisplayImeController's IME show/hide animation duration to be configurable in"
+               " order to provoke certain race conditions in testing."
+  bug: "552024751"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
     name: "editorinfo_handwriting_enabled"
     is_exported: true
     namespace: "input_method"
     description: "Feature flag for adding EditorInfo#mStylusHandwritingEnabled"
     bug: "293898187"
     is_fixed_read_only: true
-}
-
-flag {
-  name: "enforce_device_policy_ime"
-  namespace: "input_method"
-  description: "Only allow device policy approved IME to unlock work profile."
-  bug: "139872425"
-}
-
-flag {
-  name: "fix_ime_not_showing_in_floating_mode_after_unlock"
-  namespace: "input_method"
-  description: "Fix for not showing floating mode IME after unlock by invalidating mGivenInsetsReady."
-  bug: "457615714"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "fix_jank_tracker_ime_animation_delay"
-  namespace: "input_method"
-  description: "Fix IME inset animation delay because of IME Jank Tracker"
-  bug: "483298748"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
 }
 
 flag {
@@ -149,13 +170,10 @@ flag {
 }
 
 flag {
-  name: "ime_switcher_menu_systemui"
+  name: "ime_switcher_menu_position"
   namespace: "input_method"
-  description: "Migration of the IME Switcher Menu to SystemUi"
-  bug: "460776726"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
+  description: "Feature flag for updates to position of IME switcher dialog based on use-case and user expectations."
+  bug: "522174847"
 }
 
 flag {
@@ -191,6 +209,18 @@ flag {
 }
 
 flag {
+  name: "inherit_ime_handwriting_surface_bounds_from_parent_surface"
+  namespace: "input_method"
+  description: "When stylus handwriting is initialized, set bounds of IME Handwriting surface as"
+               " tracking its parent's bounds so that display bounds changes are propagated also to"
+               " IME Handwriting surface."
+  bug: "503233865"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
     name: "initiation_without_input_connection"
     namespace: "input_method"
     description: "Feature flag for initiating handwriting without InputConnection"
@@ -199,24 +229,14 @@ flag {
 }
 
 flag {
-  name: "limit_subtype_count"
+  name: "move_ime_requested_changed_listener_to_imms_handler"
   namespace: "input_method"
-  description: "Limits the number of subtypes per ime"
-  bug: "456008595"
+  description: "Execute the payload of onImeRequestedChangedListener on IMMS's handler instead of"
+               " on WMS's handler. "
+  bug: "534337923"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
-}
-
-flag {
-    name: "lower_ime_oom_importance"
-    namespace: "input_method"
-    description: "Lower keyboard app process oom importance to PERCEPTIBLE_APP_ADJ + 1."
-    bug: "372511805"
-    is_fixed_read_only: true
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -224,6 +244,16 @@ flag {
   namespace: "input_method"
   description: "Optimizes the IME Input Target update flow by bypassing the InputMethodService, as there are no checks done there"
   bug: "427397699"
+}
+
+flag {
+  name: "parsing_ime_config_changes_from_xml_bugfix"
+  namespace: "input_method"
+  description: "Fixes XML parsing of the android:configChanges attribute declared by the IME"
+  bug: "500982238"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -258,6 +288,16 @@ flag {
 }
 
 flag {
+  name: "remove_ims_window_with_no_delay"
+  namespace: "input_method"
+  description: "Remove IMS surface as soon as the hide soft input was triggered."
+  bug: "496346701"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "remove_navbar_dead_zone"
   namespace: "input_method"
   description: "Remove DeadZone from IME navbar"
@@ -268,10 +308,37 @@ flag {
 }
 
 flag {
+  name: "remove_redundant_dic_onstartanimation_on_display_configuration_change"
+  namespace: "input_method"
+  description: "Remove redundant onStartAnimation call on display configuration change"
+  bug: "539890036"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "report_animating_insets_types"
   namespace: "input_method"
   description: "Adding animating insets types and report IME visibility at the beginning of hiding"
   bug: "393049691"
+}
+
+flag {
+  name: "request_apply_insets_on_show"
+  namespace: "input_method"
+  description: "Requesting insets when showing SoftInputWindow to avoid missing insets dispatch."
+  bug: "519045075"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+    name: "restart_display_ime_animation_on_leash_change"
+    namespace: "input_method"
+    description: "When DisplayImeController receives a control change which implies a leash change, restart the ongoing animation, if any."
+    bug: "514491852"
 }
 
 flag {
@@ -302,10 +369,15 @@ flag {
 }
 
 flag {
-  name: "unify_skip_animation_once_with_initially_visible"
+  name: "soft_input_state_unchanged_requested_ime_visibility_fix"
   namespace: "input_method"
-  description: "Deprecating skipAnimationOnce and using initiallyVisible instead."
-  bug: "440511879"
+  description: "Ensure that an unfocused editor in a window with SOFT_INPUT_STATE_CHANGED does not"
+               "cause the IME to show itself in presence of config shouldHideImeWhenNoEditorFocus"
+               "even if the focus gain event is delayed."
+  bug: "504353791"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -340,5 +412,15 @@ flag {
     bug: "373788889"
     is_fixed_read_only: true
     is_exported: true
+}
+
+flag {
+  name: "zero_dup_input_channel"
+  namespace: "input_method"
+  description: "Extracts InputChannel from InputBindResult to enforce single ownership and avoid dup()."
+  bug: "323450804"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 # go/keep-sorted end

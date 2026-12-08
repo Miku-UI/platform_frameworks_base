@@ -20,6 +20,7 @@ import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertTrue;
 import static junit.framework.TestCase.assertEquals;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -39,7 +40,13 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioAttributes;
 import android.os.test.TestLooper;
+import android.os.vibrator.Flags;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.DisabledOnRavenwood;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
+
+import java.time.Duration;
 
 import androidx.test.InstrumentationRegistry;
 
@@ -60,6 +67,9 @@ public class VibratorTest {
 
     @Rule
     public FakeSettingsProviderRule mSettingsProviderRule = FakeSettingsProvider.rule();
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private Context mContextSpy;
     private Vibrator mVibratorSpy;
@@ -101,6 +111,19 @@ public class VibratorTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_COMPOSITION_API)
+    public void isPresetSupported_delegatesToVibratorInfo() {
+        VibratorInfo mockInfo = mock(VibratorInfo.class);
+        when(mVibratorSpy.getInfo()).thenReturn(mockInfo);
+
+        when(mockInfo.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK)).thenReturn(true);
+        assertTrue(mVibratorSpy.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK));
+
+        when(mockInfo.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK)).thenReturn(false);
+        assertFalse(mVibratorSpy.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK));
+    }
+
+    @Test
     public void getPrimitivesDurations_returnsArrayOfSameSize() {
         assertEquals(0, mVibratorSpy.getPrimitiveDurations(new int[0]).length);
         assertEquals(1, mVibratorSpy.getPrimitiveDurations(
@@ -108,6 +131,19 @@ public class VibratorTest {
         assertEquals(2, mVibratorSpy.getPrimitiveDurations(
                 new int[]{VibrationEffect.Composition.PRIMITIVE_CLICK,
                         VibrationEffect.Composition.PRIMITIVE_QUICK_RISE}).length);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPOSITION_API)
+    public void getPresetDuration_delegatesToVibratorInfo() {
+        VibratorInfo mockInfo = mock(VibratorInfo.class);
+        when(mVibratorSpy.getInfo()).thenReturn(mockInfo);
+
+        Duration mockDuration = Duration.ofMillis(123);
+        when(mockInfo.getPresetDuration(VibrationEffect.Preset.PRESET_CLICK))
+                .thenReturn(mockDuration);
+        assertEquals(mockDuration,
+                mVibratorSpy.getPresetDuration(VibrationEffect.Preset.PRESET_CLICK));
     }
 
     @Test
@@ -269,5 +305,71 @@ public class VibratorTest {
 
         VibrationAttributes vibrationAttributes = captor.getValue();
         assertEquals(new VibrationAttributes.Builder().build(), vibrationAttributes);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_MULTI_MOTOR_PRIMARY_ROUTING)
+    public void getTargetVibratorIds_withFlagDisabled_returnsIdsFromService() throws Exception {
+        IVibratorManagerService serviceMock = mock(IVibratorManagerService.class);
+        when(serviceMock.getTargetVibratorIds()).thenReturn(new int[] {1, 2});
+
+        SystemVibratorManager vibratorManager = new SystemVibratorManager(mContextSpy);
+        java.lang.reflect.Field serviceField =
+                SystemVibratorManager.class.getDeclaredField("mService");
+        serviceField.setAccessible(true);
+        serviceField.set(vibratorManager, serviceMock);
+
+        assertArrayEquals(new int[] {1, 2}, vibratorManager.getTargetVibratorIds());
+        verify(serviceMock).getTargetVibratorIds();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MULTI_MOTOR_PRIMARY_ROUTING)
+    public void getTargetVibratorIds_withFlagEnabled_returnsIdsFromService() throws Exception {
+        IVibratorManagerService serviceMock = mock(IVibratorManagerService.class);
+        when(serviceMock.getTargetVibratorIds()).thenReturn(new int[] {1});
+
+        SystemVibratorManager vibratorManager = new SystemVibratorManager(mContextSpy);
+        java.lang.reflect.Field serviceField =
+                SystemVibratorManager.class.getDeclaredField("mService");
+        serviceField.setAccessible(true);
+        serviceField.set(vibratorManager, serviceMock);
+
+        assertArrayEquals(new int[] {1}, vibratorManager.getTargetVibratorIds());
+        verify(serviceMock).getTargetVibratorIds();
+    }
+
+    @Test
+    public void getInfo_queriesTargetVibratorIds() {
+        VibratorManager mockVibratorManager = mock(VibratorManager.class);
+        when(mContextSpy.getSystemService(Context.VIBRATOR_MANAGER_SERVICE))
+                .thenReturn(mockVibratorManager);
+        when(mockVibratorManager.getTargetVibratorIds()).thenReturn(new int[] {1});
+        Vibrator mockVibrator = mock(Vibrator.class);
+        when(mockVibratorManager.getVibrator(1)).thenReturn(mockVibrator);
+        VibratorInfo realInfo = new VibratorInfo.Builder(1).build();
+        when(mockVibrator.getInfo()).thenReturn(realInfo);
+
+        SystemVibrator systemVibrator = new SystemVibrator(mContextSpy);
+        systemVibrator.getInfo();
+
+        verify(mockVibratorManager).getTargetVibratorIds();
+        verify(mockVibratorManager, never()).getVibratorIds();
+    }
+
+    @Test
+    public void isVibrating_queriesTargetVibratorIds() {
+        VibratorManager mockVibratorManager = mock(VibratorManager.class);
+        when(mContextSpy.getSystemService(Context.VIBRATOR_MANAGER_SERVICE))
+                .thenReturn(mockVibratorManager);
+        when(mockVibratorManager.getTargetVibratorIds()).thenReturn(new int[] {1});
+        Vibrator mockVibrator = mock(Vibrator.class);
+        when(mockVibratorManager.getVibrator(1)).thenReturn(mockVibrator);
+
+        SystemVibrator systemVibrator = new SystemVibrator(mContextSpy);
+        systemVibrator.isVibrating();
+
+        verify(mockVibratorManager).getTargetVibratorIds();
+        verify(mockVibratorManager, never()).getVibratorIds();
     }
 }

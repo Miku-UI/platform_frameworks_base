@@ -51,6 +51,7 @@ import android.tools.helpers.SYSTEMUI_PACKAGE
 import android.tools.traces.component.ComponentNameMatcher
 import android.tools.traces.component.IComponentNameMatcher
 import android.tools.traces.parsers.WindowManagerStateHelper
+import android.util.Log
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.DisplayInfo
 import android.view.KeyEvent
@@ -129,7 +130,7 @@ class ConnectedDisplayCujSmokeTests {
         browserApp.clearStorage()
 
         // Ensure rotation in launcher.
-        tapl.setEnableRotation(true)
+        tapl.launcherProcessInfo.setEnableRotation(true)
         tapl.setExpectedRotation(Rotation.ROTATION_0.value)
 
         // Ensure launcher is visible.
@@ -138,7 +139,7 @@ class ConnectedDisplayCujSmokeTests {
         By.pkg(device.launcherPackageName).depth(0).assertVisible()
 
         // Ensure the transient taskbar is disabled.
-        tapl.enableTransientTaskbar(false)
+        tapl.launcherProcessInfo.enableTransientTaskbar(false)
 
         // Ensure all transitions are completed before running a test.
         wmHelper.StateSyncBuilder().withAppTransitionIdle().waitForAndVerify()
@@ -202,17 +203,17 @@ class ConnectedDisplayCujSmokeTests {
                 "Can't find a display panel on setting"
             }
 
-        val defaultDisplayObject = findDefaultDisplayObject(paneObject)
+        val displayObjectToMove = paneObject.children.minByOrNull { it.visibleBounds.top }!!
         val originalTopology = displayManager.displayTopology
         BetterSwipe.swipe(
             start =
                 PointF(
-                    defaultDisplayObject.visibleBounds.exactCenterX(),
-                    defaultDisplayObject.visibleBounds.exactCenterY(),
+                    displayObjectToMove.visibleBounds.exactCenterX(),
+                    displayObjectToMove.visibleBounds.exactCenterY(),
                 ),
             end =
                 PointF(
-                    defaultDisplayObject.visibleBounds.exactCenterX(),
+                    displayObjectToMove.visibleBounds.exactCenterX(),
                     paneObject.visibleBounds.bottom.toFloat() - 1f,
                 ),
         )
@@ -432,7 +433,7 @@ class ConnectedDisplayCujSmokeTests {
         // `tapl.launchedAppState` expects any fullscreen app is visible and `tapl.workspace`
         // expects no fullscreen app is visible.
         val overview =
-            if (desktopState.shouldShowHomeBehindDesktop) {
+            if (desktopState.shouldShowHomeBehindDesktop(DEFAULT_DISPLAY)) {
                 tapl.workspace.openOverviewFromActionPlusTabKeyboardShortcut()
             } else tapl.launchedAppState.switchToOverview()
 
@@ -597,10 +598,9 @@ class ConnectedDisplayCujSmokeTests {
         connectedDisplayRule.setupTestDisplays(0)
     }
 
-    // TODO(b/418095917) - Find more reliable way.
-    fun findDefaultDisplayObject(paneObject: UiObject2) = paneObject.children[1]
-
     fun launchAppFromTaskbar(displayId: Int, appHelper: StandardAppHelper) {
+        LauncherInstrumentation(displayId).launcherProcessInfo.showTaskbarIfHidden()
+        assertTaskbarVisible(displayId)
         val selector = By.text(appHelper.appName).hasAncestor(taskbarSelector(displayId))
         val appName = appHelper.appName
         DeviceHelpers.waitForObj(selector, timeout = UIAUTOMATOR_TIMEOUT) {
@@ -620,6 +620,8 @@ class ConnectedDisplayCujSmokeTests {
             )
             instrumentation.uiAutomation.syncInputTransactions()
         } else {
+            LauncherInstrumentation(displayId).launcherProcessInfo.showTaskbarIfHidden()
+            assertTaskbarVisible(displayId)
             val taskbar =
                 DeviceHelpers.waitForObj(
                     taskbarSelector(displayId),
@@ -639,6 +641,28 @@ class ConnectedDisplayCujSmokeTests {
 
         val appsListSelector = appsListSelector(displayId)
         val appsList = DeviceHelpers.waitForObj(appsListSelector, timeout = UIAUTOMATOR_TIMEOUT)
+
+        // Wait for the All Apps list visible bounds to fully settle (stop moving) before clicking
+        WaitUtils.waitForValueToSettle("All Apps list bounds") { appsList.visibleBounds }
+
+        // Dismiss IME if it automatically opened and is blocking the click
+        val imeShown =
+            wmHelperQuick
+                .StateSyncBuilder()
+                .withImeShown(displayId)
+                .add("imeHasHeight") { dump ->
+                    val imeWindow = dump.wmState.inputMethodWindowState
+                    val contentHeight =
+                        imeWindow?.let { it.frame.height() - it.givenContentInsets.top } ?: 0
+                    contentHeight > 0
+                }
+                .waitFor()
+        if (imeShown) {
+            Log.d(TAG, "IME is shown on display $displayId, dismissing it")
+            device.pressBack()
+            wmHelper.StateSyncBuilder().withImeGone(displayId).waitForAndVerify()
+        }
+
         val appIconSelector = By.text(appName).hasParent(appsListSelector)
 
         // Scroll down All Apps until the app icon is visible.
@@ -800,7 +824,7 @@ class ConnectedDisplayCujSmokeTests {
     }
 
     fun setupTestDisplayAndWaitForTransitions(): Int {
-        val externalDisplayId = connectedDisplayRule.setupTestDisplay()
+        val externalDisplayId = connectedDisplayRule.setupTestDisplay(1920, 1080)
         // This test suite assumes that the external display is in extended mode (instead of mirror
         // mode). So we always expect taskbar is shown on the display.
         assertTaskbarVisible(externalDisplayId)
@@ -834,11 +858,13 @@ class ConnectedDisplayCujSmokeTests {
         const val EXTERNAL_DISPLAY_TEXT = "External displays"
         const val CONNECTED_DEVICES_TEXT = "Connected devices"
         const val CONFIG_SHOW_TOP_LEVEL_DEVICE = "config_show_top_level_device_category"
-        const val DEVICE_TEXT = "Device"
+        const val DEVICE_TEXT = "Device & accessories"
         const val DISPLAY_TEXT = "Display"
         const val SETTINGS_PACKAGE = "com.android.settings"
         const val SCROLL_RETRY_MAX = 5
         const val MAXIMIZE_WINDOW_RES_ID = "maximize_window"
+        const val WM_HELPER_QUICK_RETRY_LIMIT = 4
+        val TAG = ConnectedDisplayCujSmokeTests::class.java.simpleName
 
         // Following timeouts are adjusted for each platform by [platformAdjust()].
         val FLICKER_LIB_RETRY_INTERVAL_MS = Duration.ofMillis(500).platformAdjust().toMillis()
@@ -851,6 +877,16 @@ class ConnectedDisplayCujSmokeTests {
                 retryIntervalMs = FLICKER_LIB_RETRY_INTERVAL_MS,
                 ignoreLayersInVirtualDisplay = false,
             )
+
+        // A WindowManagerStateHelper with a short timeout to quickly check the state.
+        val wmHelperQuick =
+            WindowManagerStateHelper(
+                instrumentation,
+                numRetries = WM_HELPER_QUICK_RETRY_LIMIT,
+                retryIntervalMs = FLICKER_LIB_RETRY_INTERVAL_MS,
+                ignoreLayersInVirtualDisplay = false,
+            )
+
         val device = UiDevice.getInstance(instrumentation)
 
         @JvmStatic

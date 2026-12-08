@@ -38,9 +38,9 @@ import android.util.Slog;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.display.DisplayManagerService.SyncRoot;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.notifications.DisplayNotificationManager;
 import com.android.server.display.utils.DebugUtils;
+import com.android.server.display.feature.flags.Flags;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -80,8 +80,6 @@ class ExternalDisplayPolicy {
         @Nullable
         IThermalService getThermalService();
 
-        @NonNull
-        DisplayManagerFlags getFlags();
 
         @NonNull
         DisplayNotificationManager getDisplayNotificationManager();
@@ -91,6 +89,8 @@ class ExternalDisplayPolicy {
 
         @NonNull
         ExternalDisplayStatsService getExternalDisplayStatsService();
+
+        boolean isExternalDisplayAutoEnabled();
     }
 
     @NonNull
@@ -99,8 +99,6 @@ class ExternalDisplayPolicy {
     private final LogicalDisplayMapper mLogicalDisplayMapper;
     @NonNull
     private final SyncRoot mSyncRoot;
-    @NonNull
-    private final DisplayManagerFlags mFlags;
     @NonNull
     private final DisplayNotificationManager mDisplayNotificationManager;
     @NonNull
@@ -118,7 +116,6 @@ class ExternalDisplayPolicy {
         mInjector = injector;
         mLogicalDisplayMapper = mInjector.getLogicalDisplayMapper();
         mSyncRoot = mInjector.getSyncRoot();
-        mFlags = mInjector.getFlags();
         mDisplayNotificationManager = mInjector.getDisplayNotificationManager();
         mHandler = mInjector.getHandler();
         mExternalDisplayStatsService = mInjector.getExternalDisplayStatsService();
@@ -144,7 +141,7 @@ class ExternalDisplayPolicy {
             mDisplayIdsWaitingForBootCompletion.clear();
         }
 
-        if (mFlags.isDisplayContentModeManagementEnabled()) {
+        if (Flags.enableDisplayContentModeManagement()) {
             handleMirrorBuiltInDisplaySettingChangeLocked(/*enableDisplays=*/ false);
         }
 
@@ -291,6 +288,7 @@ class ExternalDisplayPolicy {
     private boolean shouldAutoEnable(LogicalDisplay logicalDisplay) {
         return ((Build.IS_ENG || Build.IS_USERDEBUG)
                 && SystemProperties.getBoolean(ENABLE_ON_CONNECT, false))
+                || mInjector.isExternalDisplayAutoEnabled()
                 || mLogicalDisplayMapper.isEnabledInLayoutLocked(logicalDisplay);
     }
 

@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Printer;
@@ -28,8 +29,8 @@ import java.lang.invoke.VarHandle;
 
 /**
  * Treiber stack of Message objects, used in NewNewMessageQueue.
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public final class MessageStack {
     private static final String TAG = "MessageStack";
@@ -364,16 +365,20 @@ public final class MessageStack {
      */
     public @Nullable Message peek(boolean async) {
         MessageHeap heap = getHeap(async);
+        boolean removedAny = false;
+        Message m = null;
         while (true) {
-            final Message m = heap.peek();
-            if (m == null) {
-                return null;
-            }
-            if (!m.isRemoved()) {
-                return m;
+            m = heap.peek();
+            if (m == null || !m.isRemoved()) {
+                break;
             }
             heap.removeMessage(m);
+            removedAny = true;
         }
+        if (removedAny) {
+            heap.maybeShrink();
+        }
+        return m;
     }
 
     /**
@@ -456,6 +461,13 @@ public final class MessageStack {
             n++;
         }
         return n;
+    }
+
+    /**
+     * Clear looper processed message to avoid leaking.
+     */
+    public void dispose() {
+        mLooperProcessed = null;
     }
 
     @NeverCompile

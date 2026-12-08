@@ -59,13 +59,13 @@ import kotlinx.coroutines.launch
 class AodNotificationIconsElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val keyguardRootViewModel: KeyguardRootViewModel,
-    @ShadeDisplayAware private val configurationState: ConfigurationState,
+    @param:ShadeDisplayAware private val configurationState: ConfigurationState,
     private val iconBindingFailureTracker: StatusBarIconViewBindingFailureTracker,
     private val nicAodViewModel: NotificationIconContainerAlwaysOnDisplayViewModel,
     private val nicAodIconViewStore: AlwaysOnDisplayNotificationIconViewStore,
-    @ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
+    @param:ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
 ) : LockscreenElementProvider {
     override val elements: List<MovableLockscreenElement> by lazy {
         listOf(AodNotificationElement())
@@ -101,10 +101,7 @@ constructor(
             modifier =
                 modifier
                     .height(dimensionResource(R.dimen.notification_shelf_height))
-                    .padding(
-                        start = dimensionResource(R.dimen.below_clock_padding_start_icons),
-                        end = dimensionResource(R.dimen.shelf_icon_container_padding),
-                    )
+                    .padding(horizontal = dimensionResource(R.dimen.smartspace_padding_horizontal))
                     .burnInAware(isClock = false)
                     .nonAuthUI(),
         ) {

@@ -26,14 +26,19 @@ import com.android.systemui.log.table.TableLogBufferFactory
 import com.android.systemui.qs.panels.data.repository.AppIconRepository
 import com.android.systemui.qs.panels.data.repository.AppIconRepositoryImpl
 import com.android.systemui.qs.panels.domain.interactor.EditTilesResetInteractor
+import com.android.systemui.qs.panels.domain.interactor.QsShadeComponentsInteractor
+import com.android.systemui.qs.panels.domain.interactor.QsShadeComponentsInteractorImpl
 import com.android.systemui.qs.panels.domain.interactor.SizedTilesResetInteractor
 import com.android.systemui.qs.panels.domain.startable.QSLargeSpecsCommand
 import com.android.systemui.qs.panels.domain.startable.QSPanelsCoreStartable
+import com.android.systemui.qs.panels.domain.startable.QSShadeComponentsCommand
 import com.android.systemui.qs.panels.shared.model.GridLayoutType
 import com.android.systemui.qs.panels.shared.model.InfiniteGridLayoutType
 import com.android.systemui.qs.panels.shared.model.PaginatedGridLayoutType
 import com.android.systemui.qs.panels.shared.model.PanelsLog
 import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTableLog
+import com.android.systemui.qs.panels.shared.model.QSPagerLog
+import com.android.systemui.qs.panels.shared.model.QSPagerTableLog
 import com.android.systemui.qs.panels.ui.compose.GridLayout
 import com.android.systemui.qs.panels.ui.compose.PaginatableGridLayout
 import com.android.systemui.qs.panels.ui.compose.PaginatedGridLayout
@@ -60,6 +65,12 @@ interface PanelsModuleBase {
     @Binds fun bindIconTilesViewModel(impl: IconTilesViewModelImpl): IconTilesViewModel
 
     @Binds
+    @SysUISingleton
+    fun bindQsShadeComponentsInteractor(
+        impl: QsShadeComponentsInteractorImpl
+    ): QsShadeComponentsInteractor
+
+    @Binds
     @PaginatedBaseLayoutType
     fun bindPaginatedBaseGridLayout(impl: InfiniteGridLayout): PaginatableGridLayout
 
@@ -72,6 +83,11 @@ interface PanelsModuleBase {
     @IntoMap
     @ClassKey(QSLargeSpecsCommand::class)
     fun bindQSLargeSpecsCommand(impl: QSLargeSpecsCommand): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(QSShadeComponentsCommand::class)
+    fun bindQSShadeComponentsCommand(impl: QSShadeComponentsCommand): CoreStartable
 
     @Binds
     fun bindsAppIconRepositoryFactory(
@@ -102,6 +118,20 @@ interface PanelsModuleBase {
         @PanelsLog
         fun providesPanelsLog(factory: LogBufferFactory): LogBuffer {
             return factory.create("PanelsLog", 50)
+        }
+
+        @Provides
+        @SysUISingleton
+        @QSPagerLog
+        fun providesQSPagerLog(factory: LogBufferFactory): LogBuffer {
+            return factory.create("QSPagerLog", 1000)
+        }
+
+        @Provides
+        @SysUISingleton
+        @QSPagerTableLog
+        fun providesQSPagerTableLog(factory: TableLogBufferFactory): TableLogBuffer {
+            return factory.create("QSPagerTableLog", 500)
         }
 
         @Provides

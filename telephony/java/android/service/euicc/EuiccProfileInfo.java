@@ -15,9 +15,11 @@
  */
 package android.service.euicc;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
@@ -37,8 +39,6 @@ import java.util.Objects;
 
 /**
  * Information about an embedded profile (subscription) on an eUICC.
- *
- * @hide
  */
 @SystemApi
 public final class EuiccProfileInfo implements Parcelable {
@@ -46,8 +46,9 @@ public final class EuiccProfileInfo implements Parcelable {
     /**
      * Profile policy rules (bit mask)
      *
-     * @removed mistakenly exposed previously
+     * Removed as was mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = { "POLICY_RULE_" }, value = {
             POLICY_RULE_DO_NOT_DISABLE,
@@ -65,8 +66,9 @@ public final class EuiccProfileInfo implements Parcelable {
     /**
      * Class of the profile
      *
-     * @removed mistakenly exposed previously
+     * Removed as was mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "PROFILE_CLASS_" }, value = {
             PROFILE_CLASS_TESTING,
@@ -81,17 +83,19 @@ public final class EuiccProfileInfo implements Parcelable {
     public static final int PROFILE_CLASS_PROVISIONING = 1;
     /** Operational profiles which can be pre-loaded or downloaded */
     public static final int PROFILE_CLASS_OPERATIONAL = 2;
+
     /**
      * Profile class not set.
-     * @hide
      */
+    @Hide
     public static final int PROFILE_CLASS_UNSET = -1;
 
     /**
      * State of the profile
      *
-     * @removed mistakenly exposed previously
+     * Removed as was mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "PROFILE_STATE_" }, value = {
             PROFILE_STATE_DISABLED,
@@ -103,10 +107,11 @@ public final class EuiccProfileInfo implements Parcelable {
     public static final int PROFILE_STATE_DISABLED = 0;
     /** Enabled profile */
     public static final int PROFILE_STATE_ENABLED = 1;
+
     /**
      * Profile state not set.
-     * @hide
      */
+    @Hide
     public static final int PROFILE_STATE_UNSET = -1;
 
     /** The iccid of the subscription. */
@@ -152,10 +157,11 @@ public final class EuiccProfileInfo implements Parcelable {
     };
 
     // TODO(b/70292228): Remove this method when LPA can be updated.
+
     /**
-     * @hide
      * @deprecated - Do not use.
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public EuiccProfileInfo(String iccid, @Nullable UiccAccessRule[] accessRules,

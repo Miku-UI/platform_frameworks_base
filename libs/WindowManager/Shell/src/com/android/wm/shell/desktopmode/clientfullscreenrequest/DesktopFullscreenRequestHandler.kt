@@ -23,7 +23,6 @@ import android.content.Context
 import android.os.IBinder
 import android.view.SurfaceControl
 import android.view.WindowManager.TRANSIT_CHANGE
-import android.window.DesktopExperienceFlags
 import android.window.TransitionInfo
 import android.window.TransitionInfo.Change
 import android.window.TransitionRequestInfo
@@ -40,14 +39,18 @@ import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterRe
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.ExitReason
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
+import com.android.wm.shell.desktopmode.animation.DesktopModeAnimationConfig
 import com.android.wm.shell.desktopmode.animation.DesktopToFullscreenTaskAnimator
 import com.android.wm.shell.desktopmode.animation.EnterDesktopTaskAnimator
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.data.DesktopRepository.Companion.INVALID_DESK_ID
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.android.wm.shell.desktopmode.multidesks.DesksController
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.TransitionUtil
+import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.transition.Transitions.TransitionFinishCallback
@@ -65,35 +68,44 @@ import kotlinx.coroutines.runBlocking
  * transient fullscreen state.
  */
 open class DesktopFullscreenRequestHandler(
-    shellInit: ShellInit,
     private val context: Context,
+    shellInit: ShellInit,
+    private val animationConfig: DesktopModeAnimationConfig,
     private val desktopUserRepositories: DesktopUserRepositories,
     private val desksOrganizer: DesksOrganizer,
     private val desksController: DesksController,
+    private val deskExitPolicy: DeskExitPolicy,
     private val desktopWallpaperActivityTokenProvider: DesktopWallpaperActivityTokenProvider,
     private val displayController: DisplayController,
     private val clientFullscreenRequestController: Optional<ClientFullscreenRequestController>,
+    private val desktopConfig: DesktopConfig,
     private val transactionSupplier: () -> SurfaceControl.Transaction,
 ) : FullscreenRequestHandler {
 
     constructor(
-        shellInit: ShellInit,
         context: Context,
+        shellInit: ShellInit,
+        animationConfig: DesktopModeAnimationConfig,
         desktopUserRepositories: DesktopUserRepositories,
         desksOrganizer: DesksOrganizer,
         desksController: DesksController,
+        deskExitPolicy: DeskExitPolicy,
         desktopWallpaperActivityTokenProvider: DesktopWallpaperActivityTokenProvider,
         displayController: DisplayController,
         clientFullscreenRequestController: Optional<ClientFullscreenRequestController>,
+        desktopConfig: DesktopConfig,
     ) : this(
-        shellInit = shellInit,
         context = context,
+        shellInit = shellInit,
+        animationConfig = animationConfig,
         desktopUserRepositories = desktopUserRepositories,
         desksOrganizer = desksOrganizer,
         desksController = desksController,
+        deskExitPolicy = deskExitPolicy,
         desktopWallpaperActivityTokenProvider = desktopWallpaperActivityTokenProvider,
         displayController = displayController,
         clientFullscreenRequestController = clientFullscreenRequestController,
+        desktopConfig = desktopConfig,
         transactionSupplier = { SurfaceControl.Transaction() },
     )
 
@@ -120,28 +132,41 @@ open class DesktopFullscreenRequestHandler(
                 repository.isActiveTaskInDesk(taskId = task.taskId, deskId = deskId)
             } ?: false
         val deskIdFromTaskInfo = desksOrganizer.getDeskIdFromTaskInfo(task)
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "handleEnterFullscreen taskId=%d displayId=%d winMode=%s activeDesk=%d " +
                 "isActiveTaskInDesk=%b deskIdFromTaskInfo=%d",
             task.taskId,
             task.displayId,
             WindowConfiguration.windowingModeToString(task.windowingMode),
-            activeDesk,
+            activeDesk ?: INVALID_DESK_ID,
             isActiveTaskInDesk,
-            deskIdFromTaskInfo,
+            deskIdFromTaskInfo ?: INVALID_DESK_ID,
         )
 
         if (!isActiveTaskInDesk || activeDesk != deskIdFromTaskInfo) {
-            logI("handleEnterFullscreen task must be in active desk but wasn't, ignoring")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "handleEnterFullscreen task must be in active desk but wasn't, ignoring",
+            )
             return null
         }
         // The task requesting fullscreen is a desktop task in the active desk, accept the request.
+        val exitAction =
+            deskExitPolicy.getDeskExitAction(
+                triggerTaskId = task.taskId,
+                deskId = activeDesk,
+                displayId = task.displayId,
+                userId = task.userId,
+                triggerSite = "DesktopFullscreenRequestHandler#handleEnterFullscreen",
+                forceExitDesktop = true,
+            )
         val wct = WindowContainerTransaction()
         desktopTasksController
             .addMoveToFullscreenChanges(
                 wct = wct,
                 taskInfo = task,
-                willExitDesktop = true,
+                exitAction = exitAction,
                 exitReason = ExitReason.CLIENT_REQUEST_ENTER_FULLSCREEN,
             )
             ?.invoke(transition)
@@ -164,28 +189,38 @@ open class DesktopFullscreenRequestHandler(
         val repository = desktopUserRepositories.getProfile(task.userId)
         val activeDesk = repository.getActiveDeskId(task.displayId)
         val deskIdFromTaskInfo = desksOrganizer.getDeskIdFromTaskInfo(task)
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "handleExitFullscreen taskId=%d displayId=%d winMode=%s activeDesk=%d " +
                 "deskIdFromTaskInfo=%d restorableState=%s",
             task.taskId,
             task.displayId,
             WindowConfiguration.windowingModeToString(task.windowingMode),
-            activeDesk,
-            deskIdFromTaskInfo,
+            activeDesk ?: INVALID_DESK_ID,
+            deskIdFromTaskInfo ?: INVALID_DESK_ID,
             restorableState,
         )
         if (restorableState == null) {
-            logI("handleExitFullscreen with null restorable state, ignoring")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "handleExitFullscreen with null restorable state, ignoring",
+            )
             return@runBlocking null
         }
         if (restorableState !is RestorableState.Desktop) {
-            logI("handleExitFullscreen for non-desktop state, ignoring")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "handleExitFullscreen for non-desktop state, ignoring",
+            )
             return@runBlocking null
         }
 
         val targetDeskId = getExitTargetDeskId(task, restorableState, repository)
         if (targetDeskId == null) {
-            logI("handleExitFullscreen but could not find a target desk, rejecting")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "handleExitFullscreen but could not find a target desk, rejecting",
+            )
             return@runBlocking ExitResult.Failed(
                 resultCode = RESULT_FAILED_NOT_SUPPORTED,
                 handler = this@DesktopFullscreenRequestHandler,
@@ -205,7 +240,10 @@ open class DesktopFullscreenRequestHandler(
                 forceBringTaskToFront = true,
             )
         if (wct == null) {
-            logI("handleExitFullscreen but placement failed, rejecting")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "handleExitFullscreen but placement failed, rejecting",
+            )
             return@runBlocking ExitResult.Failed(
                 resultCode = RESULT_FAILED_NOT_SUPPORTED,
                 handler = this@DesktopFullscreenRequestHandler,
@@ -226,16 +264,25 @@ open class DesktopFullscreenRequestHandler(
             return originalDeskId
         }
         if (deskIdsInDisplay.isNotEmpty()) {
-            logI("getExitTargetDeskId original desk does not exist, falling back to the default")
+            ProtoLog.i(
+                WM_SHELL_DESKTOP_MODE,
+                "getExitTargetDeskId original desk does not exist, falling back to the default",
+            )
             return checkNotNull(repository.getDefaultDeskId(task.displayId)) {
                 "Expected a default desk to exist after having checked at least 1 desk exists"
             }
         }
         if (!desksController.canCreateDeskInDisplay(task.displayId, task.userId)) {
-            logW("getExitTargetDeskId original desk does not exist and can't create new one")
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
+                "getExitTargetDeskId original desk does not exist and can't create new one",
+            )
             return null
         }
-        logI("getExitTargetDeskId original desk does not exist, creating a new one")
+        ProtoLog.i(
+            WM_SHELL_DESKTOP_MODE,
+            "getExitTargetDeskId original desk does not exist, creating a new one",
+        )
         return desktopTasksController.createDeskSuspending(
             displayId = task.displayId,
             userId = task.userId,
@@ -249,11 +296,20 @@ open class DesktopFullscreenRequestHandler(
         if (type != TRANSIT_CHANGE)
             return false.also {
                 // Requests from the client API always use TRANSIT_CHANGE.
-                logV("shouldHandleRequest type=%d is not TRANSIT_CHANGE, rejecting", type)
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "shouldHandleRequest type=%d is not TRANSIT_CHANGE, rejecting",
+                    type,
+                )
             }
         val task =
             request.triggerTask
-                ?: return false.also { logV("shouldHandleRequest triggerTask is null, rejecting") }
+                ?: return false.also {
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "shouldHandleRequest triggerTask is null, rejecting",
+                    )
+                }
         val repository = desktopUserRepositories.getProfile(task.userId)
         val activeDesk = repository.getActiveDeskId(task.displayId)
         val isActiveTask = repository.isActiveTask(task.taskId)
@@ -262,17 +318,18 @@ open class DesktopFullscreenRequestHandler(
                 repository.isActiveTaskInDesk(taskId = task.taskId, deskId = deskId)
             } ?: false
         val deskIdFromTaskInfo = desksOrganizer.getDeskIdFromTaskInfo(task)
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "shouldHandleRequest type=%s taskId=%d displayId=%d winMode=%s activeDesk=%d " +
                 "isActiveTask=%b isActiveTaskInDesk=%b deskIdFromTaskInfo=%d",
             Transitions.transitTypeToString(type),
             task.taskId,
             task.displayId,
             WindowConfiguration.windowingModeToString(task.windowingMode),
-            activeDesk,
+            activeDesk ?: INVALID_DESK_ID,
             isActiveTask,
             isActiveTaskInDesk,
-            deskIdFromTaskInfo,
+            deskIdFromTaskInfo ?: INVALID_DESK_ID,
         )
         // TODO: b/446235140 - During an exit-request, if the desk the task belonged to was deleted
         //  while the task was in fullscreen, then WM core doesn't know where to reparent the task
@@ -289,11 +346,17 @@ open class DesktopFullscreenRequestHandler(
                 // desk at the time of the request.
                 if (activeDesk != null && isActiveTaskInDesk && activeDesk == deskIdFromTaskInfo) {
                     return true.also {
-                        logV("shouldHandleRequest is an enter-fullscreen request, accepting")
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
+                            "shouldHandleRequest is an enter-fullscreen request, accepting",
+                        )
                     }
                 }
                 return false.also {
-                    logV("shouldHandleRequest is not an enter-fullscreen request, rejecting")
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "shouldHandleRequest is not an enter-fullscreen request, rejecting",
+                    )
                 }
             }
             task.isFreeform -> {
@@ -304,17 +367,24 @@ open class DesktopFullscreenRequestHandler(
                 // exit and the task won't have a parent desk assigned.
                 if (activeDesk == null && !isActiveTask) {
                     return true.also {
-                        logV("shouldHandleRequest is an exit-fullscreen request, accepting")
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
+                            "shouldHandleRequest is an exit-fullscreen request, accepting",
+                        )
                     }
                 }
                 return false.also {
-                    logV("shouldHandleRequest is not an exit-fullscreen request, rejecting")
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "shouldHandleRequest is not an exit-fullscreen request, rejecting",
+                    )
                 }
             }
             else -> {
                 // Other modes are not supported.
                 return false.also {
-                    logV(
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
                         "shouldHandleRequest is unexpected winMode=%s, rejecting",
                         WindowConfiguration.windowingModeToString(task.windowingMode),
                     )
@@ -337,22 +407,32 @@ open class DesktopFullscreenRequestHandler(
         val displayId = task.displayId
         val activeDeskId = repository.getActiveDeskId(displayId)
         val taskDeskId = desksOrganizer.getDeskIdFromTaskInfo(task)
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "handleRequest taskId=%d displayId=%d activeDeskId=%d taskDeskId=%d userId=%d",
             taskId,
             displayId,
-            activeDeskId,
-            taskDeskId,
+            activeDeskId ?: INVALID_DESK_ID,
+            taskDeskId ?: INVALID_DESK_ID,
             userId,
         )
         when {
             task.isFullscreen -> {
+                val exitAction =
+                    deskExitPolicy.getDeskExitAction(
+                        triggerTaskId = task.taskId,
+                        deskId = repository.getDeskIdForTask(task.taskId),
+                        displayId = task.displayId,
+                        userId = task.userId,
+                        triggerSite = "DesktopFullscreenRequestHandler#handleRequest",
+                        forceExitDesktop = true,
+                    )
                 val wct = WindowContainerTransaction()
                 desktopTasksController
                     .addMoveToFullscreenChanges(
                         wct = wct,
                         taskInfo = task,
-                        willExitDesktop = true,
+                        exitAction = exitAction,
                         // The task is already fullscreen, make sure to skip setting the windowing
                         // mode again here, to avoid it being set to WINDOWING_MODE_UNDEFINED which
                         // would make WM core clear the multiwindow restore mode since it's
@@ -376,7 +456,7 @@ open class DesktopFullscreenRequestHandler(
                 )
             }
             else -> {
-                logE("Unsupported mode=%d", task.windowingMode)
+                ProtoLog.e(WM_SHELL_DESKTOP_MODE, "Unsupported mode=%d", task.windowingMode)
                 return null
             }
         }
@@ -394,20 +474,27 @@ open class DesktopFullscreenRequestHandler(
         finishTransaction: SurfaceControl.Transaction,
         finishCallback: TransitionFinishCallback,
     ) {
-        logV("startEnterFullscreenFromDesktopAnimation taskId=%d transition=%s", taskId, transition)
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "startEnterFullscreenFromDesktopAnimation taskId=%d transition=%s",
+            taskId,
+            transition,
+        )
         val change =
             requireNotNull(info.changes.firstOrNull { c -> c.taskInfo?.taskId == taskId }) {
                 "The task moving to fullscreen must exist in the transition"
             }
         DesktopToFullscreenTaskAnimator(
                 context,
+                animationConfig,
+                desktopConfig,
                 transactionSupplier,
-                displayController,
                 onTaskResizeAnimationListener,
             )
             .animate(
                 change = change,
                 startTransaction = startTransaction,
+                finishTransaction = finishTransaction,
                 finishCallback = finishCallback,
             )
     }
@@ -424,7 +511,12 @@ open class DesktopFullscreenRequestHandler(
         finishTransaction: SurfaceControl.Transaction,
         finishCallback: TransitionFinishCallback,
     ) {
-        logV("startExitFullscreenToDesktopAnimation taskId=%d transition=%s", taskId, transition)
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "startExitFullscreenToDesktopAnimation taskId=%d transition=%s",
+            taskId,
+            transition,
+        )
         // At the top, we have desktop tasks.
         val tasksLayer = info.changes.size * 4
         // Then the desk they belong to.
@@ -480,18 +572,27 @@ open class DesktopFullscreenRequestHandler(
                         .show(leash)
                 }
                 else -> {
-                    logW("Unexpected change: %s", change)
+                    ProtoLog.w(WM_SHELL_DESKTOP_MODE, "Unexpected change: %s", change)
                 }
             }
         }
 
-        val change =
-            requireNotNull(changeToAnimate) {
-                "The task moving to desktop must exist in the transition"
-            }
-        EnterDesktopTaskAnimator(context, transactionSupplier, onTaskResizeAnimationListener)
+        if (changeToAnimate == null) {
+            // This can happen if the task exited before the animation could start.
+            startTransaction.apply()
+            finishCallback.onTransitionFinished(null)
+            return
+        }
+
+        EnterDesktopTaskAnimator(
+                context,
+                animationConfig,
+                desktopConfig,
+                transactionSupplier,
+                onTaskResizeAnimationListener,
+            )
             .animate(
-                change = change,
+                change = changeToAnimate,
                 startTransaction = startTransaction,
                 finishTransaction = finishTransaction,
                 finishCallback = finishCallback,
@@ -520,30 +621,6 @@ open class DesktopFullscreenRequestHandler(
     }
 
     private fun isWallpaper(change: Change) = TransitionUtil.isWallpaper(change)
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logI(msg: String, vararg arguments: Any?) {
-        ProtoLog.i(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     companion object {
         private const val TAG = "DesktopFullscreenRequestHandler"

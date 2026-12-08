@@ -16,9 +16,8 @@
 
 package android.app.admin;
 
-import static android.app.admin.flags.Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING;
-
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -33,9 +32,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Thrown to indicate a failure during {@link DevicePolicyManager#provisionFullyManagedDevice} and
  * {@link DevicePolicyManager#createAndProvisionManagedProfile}.
- *
- * @hide
- *
  */
 @SystemApi
 public class ProvisioningException extends AndroidException {
@@ -43,24 +39,21 @@ public class ProvisioningException extends AndroidException {
     /**
      * Service-specific code for {@link DevicePolicyManager#provisionMultiuserManagedDevice}:
      * Indicates a successful provisioning.
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
     public static final int ERROR_OK = -1;
 
     /**
      * Service-specific error code for {@link DevicePolicyManager#provisionFullyManagedDevice} and
-     * {@link DevicePolicyManager#createAndProvisionManagedProfile}:
-     * Indicates a generic failure.
+     * {@link DevicePolicyManager#createAndProvisionManagedProfile}: Indicates a generic failure.
      */
     public static final int ERROR_UNKNOWN = 0;
 
     /**
      * Service-specific error code for {@link DevicePolicyManager#provisionFullyManagedDevice} and
-     * {@link DevicePolicyManager#createAndProvisionManagedProfile}:
-     * Indicates the call to {@link DevicePolicyManager#checkProvisioningPrecondition} returned an
-     * error code.
+     * {@link DevicePolicyManager#createAndProvisionManagedProfile}: Indicates the call to {@link
+     * DevicePolicyManager#checkProvisioningPrecondition} returned an error code.
      */
     public static final int ERROR_PRE_CONDITION_FAILED = 1;
 
@@ -123,21 +116,23 @@ public class ProvisioningException extends AndroidException {
 
     /**
      * Service-specific error codes for {@link DevicePolicyManager#createAndProvisionManagedProfile}
-     * and {@link DevicePolicyManager#provisionFullyManagedDevice} indicating all the errors
-     * during provisioning.
-     *
-     * @hide
+     * and {@link DevicePolicyManager#provisionFullyManagedDevice} indicating all the errors during
+     * provisioning.
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
-    @IntDef(prefix = { "ERROR_" }, value = {
-            ERROR_UNKNOWN, ERROR_PRE_CONDITION_FAILED,
-            ERROR_PROFILE_CREATION_FAILED,
-            ERROR_ADMIN_PACKAGE_INSTALLATION_FAILED,
-            ERROR_SETTING_PROFILE_OWNER_FAILED,
-            ERROR_STARTING_PROFILE_FAILED,
-            ERROR_REMOVE_NON_REQUIRED_APPS_FAILED,
-            ERROR_SET_DEVICE_OWNER_FAILED
-    })
+    @IntDef(
+            prefix = {"ERROR_"},
+            value = {
+                ERROR_UNKNOWN,
+                ERROR_PRE_CONDITION_FAILED,
+                ERROR_PROFILE_CREATION_FAILED,
+                ERROR_ADMIN_PACKAGE_INSTALLATION_FAILED,
+                ERROR_SETTING_PROFILE_OWNER_FAILED,
+                ERROR_STARTING_PROFILE_FAILED,
+                ERROR_REMOVE_NON_REQUIRED_APPS_FAILED,
+                ERROR_SET_DEVICE_OWNER_FAILED
+            })
     public @interface ProvisioningError {}
 
     private final @ProvisioningError int mProvisioningError;
@@ -148,8 +143,8 @@ public class ProvisioningException extends AndroidException {
      * @param cause the cause
      * @param provisioningError the error code
      */
-    public ProvisioningException(@NonNull Exception cause,
-            @ProvisioningError int provisioningError) {
+    public ProvisioningException(
+            @NonNull Exception cause, @ProvisioningError int provisioningError) {
         this(cause, provisioningError, /* errorMessage= */ null);
     }
 
@@ -158,19 +153,18 @@ public class ProvisioningException extends AndroidException {
      *
      * @param cause the cause
      * @param provisioningError the error code
-     * @param errorMessage a {@code String} error message that give a more specific
-     *                     description of the exception; can be {@code null}
+     * @param errorMessage a {@code String} error message that give a more specific description of
+     *     the exception; can be {@code null}
      */
-    public ProvisioningException(@NonNull Exception cause,
+    public ProvisioningException(
+            @NonNull Exception cause,
             @ProvisioningError int provisioningError,
             @Nullable String errorMessage) {
         super(errorMessage, cause);
         mProvisioningError = provisioningError;
     }
 
-    /**
-     * Returns the provisioning error specified at construction time.
-     */
+    /** Returns the provisioning error specified at construction time. */
     public @ProvisioningError int getProvisioningError() {
         return mProvisioningError;
     }

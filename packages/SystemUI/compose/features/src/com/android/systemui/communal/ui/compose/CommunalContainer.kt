@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -49,8 +48,8 @@ import com.android.compose.animation.scene.UserActionResult
 import com.android.compose.animation.scene.observableTransitionState
 import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutState
 import com.android.compose.animation.scene.transitions
-import com.android.compose.modifiers.thenIf
 import com.android.systemui.Flags
+import com.android.systemui.blur.ui.composable.blur
 import com.android.systemui.communal.shared.model.CommunalBackgroundType
 import com.android.systemui.communal.shared.model.CommunalSceneDataSourceDelegator
 import com.android.systemui.communal.shared.model.CommunalScenes
@@ -116,16 +115,12 @@ val sceneTransitionsV2 = transitions {
     to(CommunalScenes.Communal, key = CommunalTransitionKeys.Swipe) {
         spec = tween(durationMillis = TransitionDuration.TO_GLANCEABLE_HUB_DURATION_MS)
         translate(Communal.Elements.Grid, Edge.End)
-        if (Flags.gestureBetweenHubAndLockscreenMotion()) {
-            distance = UserActionDistance { fromContent, _, _ ->
-                // fromContent size can be null if it hasn't been compose yet, in which case we
-                // fall back to 0.
-                fromContent.targetSize()?.width?.times(0.5f) ?: 0f
-            }
-            timestampRange(startMillis = 167, endMillis = 334) { fade(Communal.Elements.StatusBar) }
-        } else {
-            timestampRange(startMillis = 167, endMillis = 334) { fade(AllElements) }
+        distance = UserActionDistance { fromContent, _, _ ->
+            // fromContent size can be null if it hasn't been compose yet, in which case we
+            // fall back to 0.
+            fromContent.targetSize()?.width?.times(0.5f) ?: 0f
         }
+        timestampRange(startMillis = 167, endMillis = 334) { fade(Communal.Elements.StatusBar) }
     }
     to(CommunalScenes.Blank) {
         spec = tween(durationMillis = TO_GONE_DURATION.toInt(DurationUnit.MILLISECONDS))
@@ -149,17 +144,6 @@ val sceneTransitionsV2 = transitions {
     to(CommunalScenes.Blank, key = CommunalTransitionKeys.Swipe) {
         spec = tween(durationMillis = TransitionDuration.TO_GLANCEABLE_HUB_DURATION_MS)
         translate(Communal.Elements.Grid, Edge.End)
-        if (!Flags.gestureBetweenHubAndLockscreenMotion()) {
-            timestampRange(endMillis = 167) {
-                fade(Communal.Elements.Grid)
-                fade(Communal.Elements.IndicationArea)
-                fade(Communal.Elements.LockIcon)
-                if (!Flags.glanceableHubV2()) {
-                    fade(Communal.Elements.StatusBar)
-                }
-            }
-            timestampRange(startMillis = 167, endMillis = 334) { fade(Communal.Elements.Scrim) }
-        }
     }
     to(CommunalScenes.Blank, key = CommunalTransitionKeys.ToEditMode) {
         spec = tween(durationMillis = TransitionDuration.BETWEEN_HUB_AND_EDIT_MODE_MS)
@@ -340,13 +324,14 @@ fun ContentScope.CommunalScene(
 ) {
     val isFocusable by viewModel.isFocusable.collectAsStateWithLifecycle(initialValue = false)
     val isBlurred by viewModel.isUiBlurred.collectAsStateWithLifecycle()
-    val blurRadius = with(LocalDensity.current) { viewModel.blurRadiusPx.toDp() }
 
     Box(
         modifier =
             Modifier.element(Communal.Elements.Scrim)
                 .fillMaxSize()
-                .thenIf(isBlurred) { Modifier.blur(blurRadius) }
+                .blur("communal") {
+                    if (isBlurred) viewModel.blurRadiusPx else 0f
+                }
                 .then(
                     if (isFocusable) {
                         Modifier.focusable()
@@ -432,7 +417,7 @@ private fun BoxScope.BackgroundTopScrim() {
 }
 
 /** Transparent (nothing) composable for when the background is blurred. */
-@Composable private fun BoxScope.Background() {}
+private fun BoxScope.Background() {}
 
 /** The duration to use for the gradient background animation. */
 private const val ANIMATION_DURATION_MS = 10_000

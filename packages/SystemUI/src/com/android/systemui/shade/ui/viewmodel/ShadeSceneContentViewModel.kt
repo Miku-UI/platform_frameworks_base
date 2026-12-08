@@ -20,7 +20,6 @@ import androidx.annotation.FloatRange
 import androidx.lifecycle.LifecycleOwner
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.scene.content.state.TransitionState
-import com.android.systemui.Flags
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
 import com.android.systemui.keyguard.ui.transitions.BlurConfig
@@ -30,10 +29,12 @@ import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager.C
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.notifications.ui.viewmodel.NotificationScrimViewModel
 import com.android.systemui.qs.FooterActionsController
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsViewModel
 import com.android.systemui.qs.panels.domain.interactor.TileSquishinessInteractor
 import com.android.systemui.qs.panels.ui.viewmodel.MediaInRowInLandscapeViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.QuickQuickSettingsViewModel
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.scene.domain.interactor.SceneInteractor
@@ -49,8 +50,8 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -63,7 +64,7 @@ import kotlinx.coroutines.withContext
 class ShadeSceneContentViewModel
 @AssistedInject
 constructor(
-    @Main private val mainDispatcher: CoroutineDispatcher,
+    @param:Main private val mainDispatcher: CoroutineDispatcher,
     val qsContainerViewModelFactory: QuickSettingsContainerViewModel.Factory,
     val quickQuickSettingsViewModel: QuickQuickSettingsViewModel.Factory,
     val shadeHeaderViewModelFactory: ShadeHeaderViewModel.Factory,
@@ -80,6 +81,8 @@ constructor(
     windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     mediaInRowInLandscapeViewModelFactory: MediaInRowInLandscapeViewModel.Factory,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
+    val shadeComponentsViewModelFactory: QsShadeComponentsViewModel.Factory,
+    val scrimViewModel: NotificationScrimViewModel,
 ) : HydratedActivatable() {
 
     /**
@@ -87,22 +90,18 @@ constructor(
      * render a fully-opaque shade container (`false`).
      */
     val isTransparencyEnabled: Boolean by
-        if (Flags.notificationShadeBlur()) {
-                windowRootViewBlurInteractor.isBlurCurrentlySupported
-            } else {
-                MutableStateFlow(false)
-            }
-            .hydratedStateOf()
+        windowRootViewBlurInteractor.isBlurCurrentlySupported
+            .map { it && windowRootViewBlurInteractor.isBlurredWallpaperOnShadeSupported }
+            .hydratedStateOf(
+                initialValue =
+                    windowRootViewBlurInteractor.isBlurCurrentlySupported.value &&
+                        windowRootViewBlurInteractor.isBlurredWallpaperOnShadeSupported
+            )
 
-    val shadeMode: ShadeMode by shadeModeInteractor.shadeMode.hydratedStateOf()
+    val shadeMode: ShadeMode
+        get() = shadeModeInteractor.shadeMode
 
     val isDeviceEntered: Boolean by deviceEntryInteractor.isDeviceEntered.hydratedStateOf()
-
-    fun isEmptySpaceClickable(transitionState: TransitionState): Boolean {
-        val isTransitioningToQs =
-            transitionState.isTransitioningBetween(Scenes.Shade, Scenes.QuickSettings)
-        return !isDeviceEntered && !isTransitioningToQs
-    }
 
     val showMediaInRow: Boolean
         get() = qqsMediaInRowViewModel.shouldMediaShowInRow
@@ -147,7 +146,7 @@ constructor(
      * [onActivated()] while this scene uses `alwaysCompose`.
      */
     suspend fun detectShadeModeChanges(): Nothing {
-        shadeModeInteractor.shadeMode.collect { shadeMode ->
+        shadeModeInteractor.shadeModeFlow.collect { shadeMode ->
             withContext(mainDispatcher) {
                 val loggingReason = "Unfold while on notifications shade"
                 when (shadeMode) {
@@ -162,6 +161,7 @@ constructor(
                 }
             }
         }
+        awaitCancellation()
     }
 
     /**
@@ -179,20 +179,42 @@ constructor(
         }
     }
 
+    /**
+     * Calculates the carousel expansion target.
+     *
+     * @param transitionState The current transition state of the scene.
+     * @param isMediaHunActive Whether a heads up media notification is active.
+     * @return 0f if in Gone scene or swiping from Gone to Shade with active media HUN, 1f
+     *   otherwise.
+     */
+    fun carouselExpansionTarget(
+        transitionState: TransitionState,
+        isMediaHunActive: Boolean = false,
+    ): Float {
+        if (!isMediaHunActive) return 1f
+
+        val isUserSwiping =
+            (transitionState as? TransitionState.Transition)?.isUserInputOngoing == true
+
+        val isGoneScene = transitionState.currentScene == Scenes.Gone
+        val isSwipingFromGoneToShade =
+            transitionState.isTransitioning(from = Scenes.Gone, to = Scenes.Shade) && isUserSwiping
+        val isProgrammaticGoneToShade =
+            transitionState.isTransitioning(from = Scenes.Gone, to = Scenes.Shade) && !isUserSwiping
+
+        return when {
+            isSwipingFromGoneToShade -> 0f
+            isProgrammaticGoneToShade -> 1f
+            isGoneScene -> 0f
+            else -> 1f
+        }
+    }
+
     fun getFooterActionsViewModel(lifecycleOwner: LifecycleOwner): FooterActionsViewModel {
         if (footerActionsControllerInitialized.compareAndSet(false, true)) {
             footerActionsController.init()
         }
         return footerActionsViewModelFactory.create(lifecycleOwner)
-    }
-
-    /** Notifies that the empty space in the shade has been clicked. */
-    fun onEmptySpaceClicked(transitionState: TransitionState) {
-        if (!isEmptySpaceClickable(transitionState)) {
-            return
-        }
-
-        sceneInteractor.changeScene(SceneFamilies.Home, "Shade empty space clicked.")
     }
 
     /**

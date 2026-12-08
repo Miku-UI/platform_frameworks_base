@@ -22,8 +22,8 @@ import android.content.Intent
 import android.media.session.MediaSession
 import android.os.UserHandle
 import android.util.Log
-import com.android.media.flags.Flags.fixOutputSwitcherMultiuserSupport
 import com.android.settingslib.media.MediaOutputConstants
+import com.android.systemui.Flags
 import com.android.systemui.settings.UserTracker
 import javax.inject.Inject
 
@@ -36,31 +36,31 @@ class MediaOutputDialogReceiver
 constructor(
     private val mediaOutputDialogManager: MediaOutputDialogManager,
     private val userTracker: UserTracker,
+    private val focusedDisplayContext: FocusedDisplayContext,
 ) : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val displayContext =
+            if (Flags.mediaOutputDialogUseDisplayContext()) {
+                focusedDisplayContext.getDisplayContext()
+            } else {
+                null
+            }
         when (intent.action) {
             MediaOutputConstants.ACTION_LAUNCH_MEDIA_OUTPUT_DIALOG -> {
                 val packageName = intent.getPackageNameExtra()
-                if (fixOutputSwitcherMultiuserSupport()) {
-                    val userHandle = intent.getUserHandleExtra()
-                    val mediaSessionToken = intent.getMediaSessionTokenExtra()
-                    launchAppRoutingDialog(userHandle, packageName, mediaSessionToken)
-                } else {
-                    launchMediaOutputDialogIfPossible(packageName)
-                }
+                val userHandle = intent.getUserHandleExtra()
+                val mediaSessionToken = intent.getMediaSessionTokenExtra()
+                launchAppRoutingDialog(displayContext, userHandle, packageName, mediaSessionToken)
             }
             MediaOutputConstants.ACTION_LAUNCH_SYSTEM_MEDIA_OUTPUT_DIALOG -> {
-                if (fixOutputSwitcherMultiuserSupport()) {
-                    val userHandle = intent.getUserHandleExtra()
-                    launchSystemRoutingDialog(userHandle)
-                } else {
-                    mediaOutputDialogManager.createAndShowForSystemRouting()
-                }
+                val userHandle = intent.getUserHandleExtra()
+                launchSystemRoutingDialog(displayContext, userHandle)
             }
         }
     }
 
     private fun launchAppRoutingDialog(
+        displayContext: Context?,
         userHandle: UserHandle?,
         packageName: String?,
         mediaSessionToken: MediaSession.Token?,
@@ -77,32 +77,20 @@ constructor(
                     Log.w(TAG, "userHandle is null, using fallback from userTracker: $it")
                 }
         mediaOutputDialogManager.createAndShow(
-            packageName,
-            aboveStatusBar = false,
-            useSystemColors = true,
             userHandle = resolvedUserHandle,
+            packageName,
+            dialogContext = displayContext,
+            useSystemColors = true,
             token = mediaSessionToken,
         )
     }
 
-    private fun launchSystemRoutingDialog(userHandle: UserHandle?) {
+    private fun launchSystemRoutingDialog(displayContext: Context?, userHandle: UserHandle?) {
         if (userHandle == null) {
             Log.e(TAG, "Can't launch dialog. UserHandle is empty.")
             return
         }
-        mediaOutputDialogManager.createAndShowForSystemRouting(userHandle = userHandle)
-    }
-
-    private fun launchMediaOutputDialogIfPossible(packageName: String?) {
-        if (!packageName.isNullOrEmpty()) {
-            mediaOutputDialogManager.createAndShow(
-                packageName,
-                aboveStatusBar = false,
-                useSystemColors = true,
-            )
-        } else if (DEBUG) {
-            Log.e(TAG, "Unable to launch media output dialog. Package name is empty.")
-        }
+        mediaOutputDialogManager.createAndShowForSystemRouting(userHandle, displayContext)
     }
 
     fun Intent.getPackageNameExtra(): String? =

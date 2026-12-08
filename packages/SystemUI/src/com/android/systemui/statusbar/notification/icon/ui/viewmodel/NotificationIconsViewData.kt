@@ -17,8 +17,8 @@ package com.android.systemui.statusbar.notification.icon.ui.viewmodel
 
 import android.graphics.drawable.Icon
 import androidx.collection.ArrayMap
+import com.android.systemui.notifications.data.model.ActiveNotificationModel
 import com.android.systemui.statusbar.notification.icon.domain.interactor.ActiveNotificationIconModel
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
 import com.android.systemui.util.kotlin.mapValuesNotNullTo
 
 /** Encapsulates the collection of notification icons present on the device. */
@@ -29,6 +29,8 @@ data class NotificationIconsViewData(
     val iconLimit: Int = visibleIcons.size,
     /** How [iconLimit] is applied to [visibleIcons]. */
     val limitType: LimitType = LimitType.MaximumAmount,
+    /** Whether the overflow dot is enabled or not. */
+    val enableOverflowDot: Boolean = true,
 ) {
     // TODO(b/305739416): This can be removed once we are no longer looking up the StatusBarIconView
     //  instances from outside of the view-binder layer. Ideally, we would just use MaximumAmount,
@@ -39,6 +41,7 @@ data class NotificationIconsViewData(
     enum class LimitType {
         /** The [Int] limit is a maximum amount of icons to be displayed. */
         MaximumAmount,
+
         /**
          * The [Int] limit is a maximum index into the
          * [list of visible icons][NotificationIconsViewData.visibleIcons] to be displayed; any

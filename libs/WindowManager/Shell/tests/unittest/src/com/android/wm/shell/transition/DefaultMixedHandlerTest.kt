@@ -18,9 +18,15 @@ package com.android.wm.shell.transition
 
 import android.app.ActivityManager.RunningTaskInfo
 import android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+import android.app.WindowConfiguration.WINDOWING_MODE_PINNED
 import android.os.Binder
-import android.platform.test.annotations.EnableFlags
+import android.os.IBinder
+import android.platform.test.annotations.RequiresFlagsDisabled
+import android.platform.test.annotations.RequiresFlagsEnabled
+import android.view.Display.DEFAULT_DISPLAY
 import android.view.SurfaceControl
+import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
 import android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY
 import android.view.WindowManager.TRANSIT_OPEN
@@ -33,7 +39,6 @@ import android.window.WindowContainerTransaction
 import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn
 import com.android.testing.wm.util.MockToken
-import com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestShellExecutor
 import com.android.wm.shell.activityembedding.ActivityEmbeddingController
@@ -43,6 +48,7 @@ import com.android.wm.shell.bubbles.BubbleHelperImpl
 import com.android.wm.shell.bubbles.BubbleRootTask
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
 import com.android.wm.shell.desktopmode.DesktopTasksController
+import com.android.wm.shell.desktopmode.DisplayDisconnectTransitionHandler
 import com.android.wm.shell.desktopmode.NormalAppLayerHandler
 import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler
@@ -50,16 +56,21 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerHandler
 import com.android.wm.shell.pip.PipTransitionController
 import com.android.wm.shell.pip2.phone.PipScheduler
 import com.android.wm.shell.recents.RecentsTransitionHandler
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig
+import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT
+import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_UNDEFINED
 import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.splitscreen.StageCoordinator
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.DefaultMixedHandler.MixedTransition.TYPE_LAUNCH_OR_CONVERT_TO_BUBBLE
+import com.android.wm.shell.transition.Transitions.TRANSIT_REMOVE_PIP
 import com.android.wm.shell.unfold.UnfoldTransitionHandler
 import com.google.common.truth.Truth.assertThat
 import java.util.Optional
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -83,9 +94,11 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     private val desktopTasksTransitionHandler = mock<DesktopTasksTransitionHandler>()
     private val unfoldTransitionHandler = mock<UnfoldTransitionHandler>()
     private val activityEmbeddingController = mock<ActivityEmbeddingController>()
+    private val displayDisconnectHandler = mock<DisplayDisconnectTransitionHandler>()
     private val bubbleController = mock<BubbleController>()
     private val bubbleRootTask = mock<BubbleRootTask>()
     private val bubbleHelper = spy(BubbleHelperImpl(bubbleRootTask, mock<BubbleData>()))
+    private val bubbleFeatureConfig = mock<BubbleFeatureConfig>()
     private val pinnedLayerHandler = mock<PinnedLayerHandler>()
     private val normalAppLayerHandler = mock<NormalAppLayerHandler>()
     private val pipScheduler = mock<PipScheduler>()
@@ -96,6 +109,8 @@ class DefaultMixedHandlerTest : ShellTestCase() {
 
     @Before
     fun setUp() {
+        doReturn(mContext).`when`(transitions).context
+
         bubbleTransitions =
             spy(
                 BubbleTransitions(
@@ -124,15 +139,17 @@ class DefaultMixedHandlerTest : ShellTestCase() {
                 desktopTasksTransitionHandler,
                 Optional.of(unfoldTransitionHandler),
                 Optional.of(activityEmbeddingController),
+                Optional.of(displayDisconnectHandler),
                 bubbleTransitions,
                 bubbleHelper,
+                bubbleFeatureConfig,
+                mock(),
             )
         shellInit.init()
         bubbleTransitions.setBubbleController(bubbleController)
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnter_noTriggerTask_notHandled() {
         val noTriggerTaskRequest = createTransitionRequestInfo()
 
@@ -140,7 +157,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnter_noPendingEnterTransition_notHandled() {
         val runningTask = createRunningTask()
         val request = createTransitionRequestInfo(runningTask)
@@ -151,7 +167,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnter_notShowingAsBubbleBar() {
         val runningTask = createRunningTask()
         val request = createTransitionRequestInfo(runningTask)
@@ -162,7 +177,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnter() {
         val runningTask = createRunningTask()
         val request = createTransitionRequestInfo(runningTask)
@@ -173,7 +187,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestBubbleEnterConsumesRemote() {
         val runningTask = createRunningTask()
         val remoteTransition = mock<IRemoteTransition>()
@@ -189,7 +202,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnterFromAppBubbleOrExistingBubble_noTriggerTask_notHandled() {
         val noTriggerTaskRequest = createTransitionRequestInfo()
 
@@ -202,7 +214,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnterFromAppBubbleOrExistingBubble_notAppBubble_notHandled() {
         val runningTask = createRunningTask(100)
         val request = createTransitionRequestInfo(runningTask)
@@ -214,7 +225,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnterFromAppBubbleOrExistingBubble_notShowingAsBubbleBar() {
         val runningTask = createRunningTask(100)
         val request = createTransitionRequestInfo(runningTask)
@@ -226,7 +236,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_requestHasBubbleEnterFromAppBubbleOrExistingBubble() {
         val runningTask = createRunningTask(100)
         val request = createTransitionRequestInfo(runningTask)
@@ -238,7 +247,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_handleRequest_bubbleEnterFromAppBubble_consumesRemote() {
         val runningTask = createRunningTask(100)
         val remoteTransition = mock<IRemoteTransition>()
@@ -252,7 +260,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_startAnimation_NoBubbleEnterFromAppBubble() {
         val info = TransitionInfo(TRANSIT_OPEN, 0)
 
@@ -271,7 +278,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_startAnimation_bubbleEnterFromAppBubble() {
         val change = TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>())
         change.mode = TRANSIT_OPEN
@@ -294,7 +300,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_startAnimation_taskTrampolineBubbleLaunch() {
         val openingChange =
             TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>())
@@ -344,6 +349,7 @@ class DefaultMixedHandlerTest : ShellTestCase() {
                     unfoldTransitionHandler,
                     activityEmbeddingController,
                     desktopTasksController,
+                    displayDisconnectHandler,
                     bubbleTransitions,
                     bubbleHelper,
                     pinnedLayerHandler,
@@ -366,7 +372,6 @@ class DefaultMixedHandlerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     fun test_startAnimation_bubbleOpensFromKeyguard() {
         val transition = Binder()
         val info = TransitionInfo(TRANSIT_OPEN, TRANSIT_FLAG_KEYGUARD_GOING_AWAY)
@@ -394,6 +399,7 @@ class DefaultMixedHandlerTest : ShellTestCase() {
                 unfoldTransitionHandler,
                 activityEmbeddingController,
                 desktopTasksController,
+                displayDisconnectHandler,
                 bubbleTransitions,
                 bubbleHelper,
                 pinnedLayerHandler,
@@ -437,6 +443,139 @@ class DefaultMixedHandlerTest : ShellTestCase() {
             )
     }
 
+    @Test
+    fun test_requestSplitToPip_ignoreVisible() {
+        val runningTask = createRunningTask(100)
+        val request =
+            TransitionRequestInfo(android.view.WindowManager.TRANSIT_PIP, runningTask, null)
+        val stageCoordinator = splitScreenController.transitionHandler as StageCoordinator
+
+        // Case 1: Split is active, task is in split but not "visible" (e.g. split in background)
+        stageCoordinator.stub {
+            on { isSplitActive } doReturn true
+            on { isTaskOnSplitDisplay(runningTask) } doReturn true
+            on { getSplitPositionIgnoreVisible(runningTask.taskId) } doReturn
+                SPLIT_POSITION_TOP_OR_LEFT
+        }
+
+        assertThat(mixedHandler.isSplitToPip(request)).isTrue()
+
+        // Case 2: Split is active, task is NOT in split even ignoring visibility
+        stageCoordinator.stub {
+            on { getSplitPositionIgnoreVisible(runningTask.taskId) } doReturn
+                SPLIT_POSITION_UNDEFINED
+        }
+
+        assertThat(mixedHandler.isSplitToPip(request)).isFalse()
+    }
+
+    private data class SplitMixedTestData(
+        val transition: IBinder,
+        val info: TransitionInfo,
+        val startT: SurfaceControl.Transaction,
+        val finishT: SurfaceControl.Transaction,
+        val finishCB: Transitions.TransitionFinishCallback,
+        val stageCoordinator: StageCoordinator,
+    )
+
+    private fun createMixedTestDataWithRotation(): SplitMixedTestData {
+        val transition = Binder()
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val openChange = TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>())
+        openChange.mode = TRANSIT_OPEN
+        val taskInfo = createRunningTask(1)
+        taskInfo.configuration.densityDpi = mContext.resources.configuration.densityDpi
+        openChange.taskInfo = taskInfo
+        info.addChange(openChange)
+        val displayChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>())
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.flags = TransitionInfo.FLAG_IS_DISPLAY
+        displayChange.setRotation(0, 3)
+        displayChange.setStartAbsBounds(android.graphics.Rect(0, 0, 1080, 1920))
+        displayChange.setEndAbsBounds(android.graphics.Rect(0, 0, 1920, 1080))
+        info.addChange(displayChange)
+        val startT = mock<SurfaceControl.Transaction>()
+        val finishT = mock<SurfaceControl.Transaction>()
+        val finishCB = mock<Transitions.TransitionFinishCallback>()
+        val stageCoordinator = splitScreenController.transitionHandler as StageCoordinator
+        return SplitMixedTestData(transition, info, startT, finishT, finishCB, stageCoordinator)
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.window.flags.Flags.FLAG_FIX_ENTER_SPLIT_WITH_ROTATION)
+    fun test_animatePendingSplitWithDisplayChange_enterSplitWithRotation_FlagEnabled() {
+        val enterSplitWithRotationData = createMixedTestDataWithRotation()
+        enterSplitWithRotationData.stageCoordinator.stub {
+            on { startPendingAnimation(any(), any(), any(), any(), any()) } doReturn true
+        }
+        val handled =
+            mixedHandler.animatePendingSplitWithDisplayChange(
+                enterSplitWithRotationData.transition,
+                enterSplitWithRotationData.info,
+                enterSplitWithRotationData.startT,
+                enterSplitWithRotationData.finishT,
+                enterSplitWithRotationData.finishCB,
+            )
+        assertThat(handled).isTrue()
+        verify(enterSplitWithRotationData.stageCoordinator)
+            .startPendingAnimation(
+                eq(enterSplitWithRotationData.transition),
+                any(),
+                eq(enterSplitWithRotationData.startT),
+                eq(enterSplitWithRotationData.finishT),
+                any(),
+            )
+        verify(transitions, never()).dispatchTransition(any(), any(), any(), any(), any(), any())
+    }
+
+    @Test
+    @RequiresFlagsDisabled(com.android.window.flags.Flags.FLAG_FIX_ENTER_SPLIT_WITH_ROTATION)
+    fun test_animatePendingSplitWithDisplayChange_enterSplitWithRotation_FlagDisabled() {
+        val enterSplitWithRotationData = createMixedTestDataWithRotation()
+        enterSplitWithRotationData.stageCoordinator.stub {
+            on { startPendingAnimation(any(), any(), any(), any(), any()) } doReturn true
+        }
+        val handled =
+            mixedHandler.animatePendingSplitWithDisplayChange(
+                enterSplitWithRotationData.transition,
+                enterSplitWithRotationData.info,
+                enterSplitWithRotationData.startT,
+                enterSplitWithRotationData.finishT,
+                enterSplitWithRotationData.finishCB,
+            )
+        assertThat(handled).isTrue()
+        verify(transitions)
+            .dispatchTransition(
+                eq(enterSplitWithRotationData.transition),
+                any(),
+                eq(enterSplitWithRotationData.startT),
+                eq(enterSplitWithRotationData.finishT),
+                any(),
+                eq(enterSplitWithRotationData.stageCoordinator),
+            )
+        verify(enterSplitWithRotationData.stageCoordinator)
+            .startPendingAnimation(
+                eq(enterSplitWithRotationData.transition),
+                any(),
+                eq(enterSplitWithRotationData.startT),
+                eq(enterSplitWithRotationData.finishT),
+                any(),
+            )
+    }
+
+    @Test
+    fun test_handleRecentsRequest_scopesToDisplay() {
+        val stageCoordinator = splitScreenController.transitionHandler as StageCoordinator
+        stageCoordinator.stub {
+            on { isSplitScreenVisibleOnDisplay(DEFAULT_DISPLAY) } doReturn true
+            on { isSplitScreenVisibleOnDisplay(1) } doReturn false
+        }
+
+        assertThat(mixedHandler.handleRecentsRequest(DEFAULT_DISPLAY)).isNotNull()
+        assertThat(mixedHandler.handleRecentsRequest(1)).isNull()
+    }
+
     private fun createTransitionRequestInfo(
         runningTask: RunningTaskInfo? = null,
         remote: RemoteTransition? = null,
@@ -452,5 +591,129 @@ class DefaultMixedHandlerTest : ShellTestCase() {
             this.token = MockToken().token()
             this.configuration.windowConfiguration.activityType = ACTIVITY_TYPE_STANDARD
         }
+    }
+
+    @Test
+    fun isMixedPipAndClose_withPipAndTaskClose_returnsTrue() {
+        val info = TransitionInfo(TRANSIT_CLOSE, 0)
+        val pipChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(1).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_PINNED
+                    }
+            }
+        val taskChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(2).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_FULLSCREEN
+                    }
+            }
+        info.addChange(pipChange)
+        info.addChange(taskChange)
+
+        assertThat(mixedHandler.isMixedPipAndClose(info)).isTrue()
+    }
+
+    @Test
+    fun isMixedPipAndClose_withRemovePipType_returnsTrue() {
+        val info = TransitionInfo(TRANSIT_REMOVE_PIP, 0)
+        val pipChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(1).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_PINNED
+                    }
+            }
+        val taskChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(2).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_FULLSCREEN
+                    }
+            }
+        info.addChange(pipChange)
+        info.addChange(taskChange)
+
+        assertThat(mixedHandler.isMixedPipAndClose(info)).isTrue()
+    }
+
+    @Test
+    fun isMixedPipAndClose_withoutPipClose_returnsFalse() {
+        val info = TransitionInfo(TRANSIT_CLOSE, 0)
+        val taskChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(2).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_FULLSCREEN
+                    }
+            }
+        info.addChange(taskChange)
+
+        assertThat(mixedHandler.isMixedPipAndClose(info)).isFalse()
+    }
+
+    @Test
+    fun startAnimation_mixedPipAndClose_animatesPipAndDispatchesLeftovers() {
+        val transition = mock<IBinder>()
+        val info = TransitionInfo(TRANSIT_CLOSE, 0)
+        val pipChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(1).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_PINNED
+                    }
+            }
+        val taskChange =
+            TransitionInfo.Change(mock<WindowContainerToken>(), mock<SurfaceControl>()).apply {
+                mode = TRANSIT_CLOSE
+                taskInfo =
+                    createRunningTask(2).apply {
+                        configuration.windowConfiguration.windowingMode = WINDOWING_MODE_FULLSCREEN
+                    }
+            }
+        info.addChange(pipChange)
+        info.addChange(taskChange)
+
+        doReturn(true)
+            .`when`(pipTransitionController)
+            .startAnimation(any(), any(), any(), any(), any())
+        doReturn(mock<Transitions.TransitionHandler>())
+            .`when`(transitions)
+            .dispatchTransition(any(), any(), any(), any(), any(), any())
+
+        val result = mixedHandler.startAnimation(transition, info, mock(), mock(), {})
+
+        assertThat(result).isTrue()
+        verify(pipTransitionController)
+            .startAnimation(
+                eq(transition),
+                argThat { transitionInfo ->
+                    transitionInfo.changes.contains(pipChange) &&
+                        !transitionInfo.changes.contains(taskChange)
+                },
+                any(),
+                any(),
+                any(),
+            )
+        verify(transitions)
+            .dispatchTransition(
+                eq(transition),
+                argThat { transitionInfo ->
+                    transitionInfo.changes.contains(taskChange) &&
+                        !transitionInfo.changes.contains(pipChange)
+                },
+                any(),
+                any(),
+                any(),
+                eq(mixedHandler),
+            )
     }
 }

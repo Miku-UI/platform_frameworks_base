@@ -20,6 +20,7 @@ import static android.telephony.euicc.EuiccCardManager.ResetOption;
 import android.Manifest;
 import android.annotation.CallSuper;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -91,8 +92,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link android.telephony.SubscriptionManager#INVALID_SIM_SLOT_INDEX}, which allows the LPA to
  * decide which eUICC to target when there are multiple eUICCs. This behavior is not supported in
  * Android Q or later.
- *
- * @hide
  */
 @SystemApi
 public abstract class EuiccService extends Service {
@@ -221,7 +220,7 @@ public abstract class EuiccService extends Service {
     public static final String ACTION_RESOLVE_RESOLVABLE_ERRORS =
             "android.service.euicc.action.RESOLVE_RESOLVABLE_ERRORS";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = { "RESOLVABLE_ERROR_" }, value = {
             RESOLVABLE_ERROR_CONFIRMATION_CODE,
@@ -272,9 +271,8 @@ public abstract class EuiccService extends Service {
      * {@link String} for the package name of the app calling the
      * {@link EuiccManager#downloadSubscription(int, DownloadableSubscription, PendingIntent)} API.
      * This is to be used by LPA to determine the app that is requesting the download.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_PACKAGE_NAME = "android.service.euicc.extra.PACKAGE_NAME";
 
     /**
@@ -304,7 +302,7 @@ public abstract class EuiccService extends Service {
     public static final String EXTRA_RESOLUTION_USE_PORT_INDEX =
             "android.service.euicc.extra.RESOLUTION_USE_PORT_INDEX";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "RESULT_" }, value = {
             RESULT_OK,
@@ -798,9 +796,8 @@ public abstract class EuiccService extends Service {
      *
      * @param result The result code.
      * @return The result code in string format.
-     *
-     * @hide
      */
+    @Hide
     public static String resultToString(@Result int result) {
         switch (result) {
             case RESULT_OK: return "OK";

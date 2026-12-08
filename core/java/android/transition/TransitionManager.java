@@ -16,10 +16,12 @@
 
 package android.transition;
 
+import android.annotation.Hide;
 import android.annotation.TestApi;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.Context;
 import android.os.Build;
+import android.ravenwood.annotation.RavenwoodKeep;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.view.View;
@@ -63,6 +65,9 @@ import java.util.ArrayList;
  * {@link android.R.styleable#TransitionTarget}, {@link android.R.styleable#Fade},
  * and {@link android.R.styleable#TransitionManager}.
  */
+@android.ravenwood.annotation.RavenwoodKeepPartialClass(
+        comment = "only enable bare minimum to start activity")
+@android.ravenwood.annotation.RavenwoodKeepStaticInitializer
 public class TransitionManager {
     // TODO: how to handle enter/exit?
 
@@ -82,6 +87,9 @@ public class TransitionManager {
     @UnsupportedAppUsage
     private static ArrayList<ViewGroup> sPendingTransitions = new ArrayList<ViewGroup>();
 
+    @RavenwoodKeep
+    public TransitionManager() {
+    }
 
     /**
      * Sets the transition to be used for any scene change for which no
@@ -89,9 +97,8 @@ public class TransitionManager {
      * an {@link AutoTransition} instance.
      *
      * @param transition The default transition to be used for scene changes.
-     *
-     * @hide pending later changes
      */
+    @Hide
     public void setDefaultTransition(Transition transition) {
         sDefaultTransition = transition;
     }
@@ -102,9 +109,8 @@ public class TransitionManager {
      *
      * @return The current default transition.
      * @see #setDefaultTransition(Transition)
-     *
-     * @hide pending later changes
      */
+    @Hide
     public static Transition getDefaultTransition() {
         return sDefaultTransition;
     }
@@ -152,7 +158,6 @@ public class TransitionManager {
      * @return The Transition to be used for the given scene change. If no
      * Transition was specified for this scene change, the default transition
      * will be used instead.
-     * @hide
      */
     @TestApi
     public Transition getTransition(Scene scene) {

@@ -24,7 +24,6 @@ import static com.android.internal.util.LatencyTracker.ACTION_SHOW_VOICE_INTERAC
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.platform.test.annotations.DisabledOnRavenwood;
 import android.provider.DeviceConfig;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -43,7 +42,11 @@ import java.util.List;
  * {@link LatencyTrackerTest}
  */
 @RunWith(AndroidJUnit4.class)
-@DisabledOnRavenwood(blockedBy = DeviceConfig.class)
+@android.platform.test.annotations.DisabledOnRavenwood(
+        bug = 536891896,
+        reason = "Test is flaky because FakeLatencyTracker has a race bug, "
+        + "but fixing the race caused b/536025994. This test should be flaky on the device side "
+        + " too.")
 public class FakeLatencyTrackerTest {
 
     private FakeLatencyTracker mFakeLatencyTracker;
@@ -58,6 +61,9 @@ public class FakeLatencyTrackerTest {
 
     @After
     public void tearDown() throws Exception {
+        if (mFakeLatencyTracker != null) {
+            mFakeLatencyTracker.stopListeningForLatencyTrackerConfigChanges();
+        }
         DeviceConfig.setProperties(
                 new DeviceConfig.Properties.Builder(NAMESPACE_LATENCY_TRACKER).build());
         DeviceConfig.setSyncDisabledMode(mInitialSyncDisabledMode);

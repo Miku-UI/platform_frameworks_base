@@ -16,6 +16,8 @@
 
 package com.android.server.multisensory.repository.sound;
 
+import android.annotation.Hide;
+import android.os.multisensory.Flags;
 import android.os.multisensory.MultisensoryManager;
 import android.provider.Settings;
 import android.util.SparseArray;
@@ -23,9 +25,8 @@ import android.util.SparseArray;
 /**
  * A static container of sound data in the {@link
  * com.android.server.multisensory.repository.MultisensoryRepository}
- *
- * @hide
  */
+@Hide
 public class MultisensorySoundData {
 
     public static final SparseArray<String> TOKEN_SOUND_NAMES = new SparseArray<>();
@@ -55,5 +56,26 @@ public class MultisensorySoundData {
         TOKEN_SOUND_NAMES.put(MultisensoryManager.TOKEN_KEYPRESS_SPACEBAR, null);
         TOKEN_SOUND_NAMES.put(MultisensoryManager.TOKEN_KEYPRESS_RETURN, null);
         TOKEN_SOUND_NAMES.put(MultisensoryManager.TOKEN_KEYPRESS_DELETE, null);
+    }
+
+    /** Get the sound setting name for a given multisensory token. */
+    public static String getSoundNameForToken(int token) {
+        if (Flags.integrateMissingUiSounds()) {
+            return switch (token) {
+                case MultisensoryManager.TOKEN_TAP_LOW_EMPHASIS ->
+                        Settings.Global.TAP_LOW_EMPHASIS_SOUND;
+                case MultisensoryManager.TOKEN_KEYPRESS_STANDARD ->
+                    Settings.Global.KEYPRESS_STANDARD_SOUND;
+                case MultisensoryManager.TOKEN_KEYPRESS_SPACEBAR ->
+                    Settings.Global.KEYPRESS_SPACEBAR_SOUND;
+                case MultisensoryManager.TOKEN_KEYPRESS_RETURN ->
+                    Settings.Global.KEYPRESS_RETURN_SOUND;
+                case MultisensoryManager.TOKEN_KEYPRESS_DELETE ->
+                    Settings.Global.KEYPRESS_DELETE_SOUND;
+                default -> TOKEN_SOUND_NAMES.get(token);
+            };
+        } else {
+            return TOKEN_SOUND_NAMES.get(token);
+        }
     }
 }

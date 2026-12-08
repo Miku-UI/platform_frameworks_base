@@ -17,14 +17,17 @@
 package com.android.server.am;
 
 import static android.app.ActivityManager.PROCESS_CAPABILITY_ALL;
+import static android.app.ActivityManager.PROCESS_CAPABILITY_BFSL;
 import static android.app.ActivityManager.PROCESS_STATE_FOREGROUND_SERVICE;
 import static android.app.ActivityManager.PROCESS_STATE_SERVICE;
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
 import static android.app.ActivityThread.SERVICE_DONE_EXECUTING_ANON;
 import static android.app.ActivityThread.SERVICE_DONE_EXECUTING_START;
 import static android.content.Context.BIND_AUTO_CREATE;
 import static android.content.Context.BIND_IMPORTANT;
 import static android.os.UserHandle.USER_SYSTEM;
 
+import static com.android.server.am.ProcessStateAssert.assertThatProcess;
 import static com.android.server.am.psc.Constants.FOREGROUND_APP_ADJ;
 import static com.android.server.am.psc.Constants.PERCEPTIBLE_APP_ADJ;
 import static com.android.server.am.psc.Constants.SERVICE_ADJ;
@@ -41,7 +44,10 @@ import static org.mockito.Mockito.verify;
 
 import android.app.IServiceConnection;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.os.IBinder;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 
 import com.android.server.am.psc.MockUtils;
@@ -80,6 +86,8 @@ public class ServiceLifecycleImportanceTest extends BaseServiceTest {
     @Before
     public void setUp() throws Exception {
         super.setUp();
+        // Ensure services started from a different package pass calling uid checks
+        setupCallingUid(TEST_APP2_NAME);
     }
 
     @After
@@ -291,8 +299,8 @@ public class ServiceLifecycleImportanceTest extends BaseServiceTest {
         ProcessImportanceAssert.assertThat(serviceProc).matches(FOREGROUND_SERVICE_EXPECTATIONS);
     }
 
-    @Test
-    public void bindService_alreadyCreated() throws Exception {
+    private void verifyExpectations_bindService_alreadyCreated(
+            ProcessImportanceExpectations... processImportanceExpectations) throws Exception {
         mAms.mInternal.setDeviceIdleAllowlist(new int[]{TEST_APP2_UID}, new int[]{TEST_APP2_UID});
 
         // Create a process to bind to and snoop on the App thread calls.
@@ -325,16 +333,8 @@ public class ServiceLifecycleImportanceTest extends BaseServiceTest {
         doAnswer((invocation) -> {
             bindServiceArgs.token = invocation.getArgument(0);
             bindServiceArgs.bindToken = invocation.getArgument(1);
-            if (Flags.pscBatchServiceUpdates()) {
-                ProcessImportanceAssert.assertThat(serviceProc)
-                        .matchesIntersection(FOREGROUND_SERVICE_EXPECTATIONS,
-                                EXECUTING_SERVICE_EXPECTATIONS);
-            } else {
-                // Legacy behavior incorrectly skips triggering an update after putting a bound
-                // service in the executing state.
-                ProcessImportanceAssert.assertThat(serviceProc)
-                        .matches(FOREGROUND_SERVICE_EXPECTATIONS);
-            }
+            ProcessImportanceAssert.assertThat(serviceProc)
+                    .matchesIntersection(processImportanceExpectations);
             return null;
         }).when(serviceThread).scheduleBindService(any(), any(), any(), anyBoolean(), anyInt(),
                 anyLong());
@@ -366,6 +366,39 @@ public class ServiceLifecycleImportanceTest extends BaseServiceTest {
         ProcessImportanceAssert.assertThat(serviceProc).matches(FOREGROUND_SERVICE_EXPECTATIONS);
     }
 
+    @Test
+    @EnableFlags({Flags.FLAG_FIX_BOUND_SERVICE_STATE_ON_CLIENT_DEATH,
+            Flags.FLAG_PSC_BATCH_SERVICE_UPDATES})
+    public void bindService_alreadyCreated_fixBoundService_pscBatch() throws Exception {
+        verifyExpectations_bindService_alreadyCreated(FOREGROUND_SERVICE_EXPECTATIONS,
+                EXECUTING_SERVICE_EXPECTATIONS);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_BOUND_SERVICE_STATE_ON_CLIENT_DEATH)
+    @DisableFlags(Flags.FLAG_PSC_BATCH_SERVICE_UPDATES)
+    public void bindService_alreadyCreated_fixBoundService_noPscBatch() throws Exception {
+        verifyExpectations_bindService_alreadyCreated(FOREGROUND_SERVICE_EXPECTATIONS,
+                EXECUTING_SERVICE_EXPECTATIONS);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FIX_BOUND_SERVICE_STATE_ON_CLIENT_DEATH)
+    @EnableFlags(Flags.FLAG_PSC_BATCH_SERVICE_UPDATES)
+    public void bindService_alreadyCreated_noFixBoundService_pscBatch() throws Exception {
+        verifyExpectations_bindService_alreadyCreated(FOREGROUND_SERVICE_EXPECTATIONS,
+                EXECUTING_SERVICE_EXPECTATIONS);
+    }
+
+    @Test
+    @DisableFlags({Flags.FLAG_FIX_BOUND_SERVICE_STATE_ON_CLIENT_DEATH,
+            Flags.FLAG_PSC_BATCH_SERVICE_UPDATES})
+    public void bindService_alreadyCreated_noFixBoundService_noPscBatch() throws Exception {
+        // Legacy behavior incorrectly skips triggering an update after putting a bound
+        // service in the executing state.
+        verifyExpectations_bindService_alreadyCreated(FOREGROUND_SERVICE_EXPECTATIONS);
+    }
+
     // Create and start a service and then finish executing the lifecycle events.
     private void createAndStartService(ProcessRecord serviceProc,
             Intent serviceIntent,
@@ -393,6 +426,65 @@ public class ServiceLifecycleImportanceTest extends BaseServiceTest {
         mAms.serviceDoneExecuting(createServiceArgs.token, SERVICE_DONE_EXECUTING_ANON, 0, 0);
         mAms.serviceDoneExecuting(serviceArgsArgs.token, SERVICE_DONE_EXECUTING_START, 0, 0);
         clearInvocations(serviceThread);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_EXACT_FGS_TYPE_MATCHING)
+    public void testUpdateOomAdj_ShrinkFgServiceTypes_RemovesCapabilities() throws Exception {
+        final ProcessRecord app = new TestProcessBuilder()
+                .setActivityManagerService(mAms)
+                .setPackageName(TEST_APP1_NAME)
+                .setPid(TEST_APP1_PID)
+                .setUid(TEST_APP1_UID)
+                .build();
+
+        // Start both a Location FGS and a Short FGS
+        mAms.mProcessStateController.setHasForegroundServices(app.mServices, true,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                | ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, false);
+        mAms.mProcessStateController.runUpdate(app, OOM_ADJ_REASON_UI_VISIBILITY);
+
+        // Assert both are active, so the app gets BFSL capability
+        assertThatProcess(app).hasCapability(PROCESS_CAPABILITY_BFSL);
+
+        // Stop the Location FGS (simulating ActiveServices notifying AMS that only
+        // Short FGS remains)
+        mAms.updateProcessForegroundLocked(app, true,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, false, false);
+        mAms.mProcessStateController.runUpdate(app, OOM_ADJ_REASON_UI_VISIBILITY);
+
+        // Assert that the app loses BFSL capability
+        assertThatProcess(app).notHasCapability(PROCESS_CAPABILITY_BFSL);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_EXACT_FGS_TYPE_MATCHING)
+    public void testUpdateOomAdj_ShrinkFgServiceTypes_retainsCapabilities()
+            throws Exception {
+        final ProcessRecord app = new TestProcessBuilder()
+                .setActivityManagerService(mAms)
+                .setPackageName(TEST_APP1_NAME)
+                .setPid(TEST_APP1_PID)
+                .setUid(TEST_APP1_UID)
+                .build();
+
+        // Start both a Location FGS and a Short FGS
+        mAms.mProcessStateController.setHasForegroundServices(app.mServices, true,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                | ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, false);
+        mAms.mProcessStateController.runUpdate(app, OOM_ADJ_REASON_UI_VISIBILITY);
+
+        // Assert both are active, so the app gets BFSL capability
+        assertThatProcess(app).hasCapability(PROCESS_CAPABILITY_BFSL);
+
+        // Stop the Location FGS (simulating ActiveServices notifying AMS that only
+        // Short FGS remains)
+        mAms.updateProcessForegroundLocked(app, true,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE, false, false);
+        mAms.mProcessStateController.runUpdate(app, OOM_ADJ_REASON_UI_VISIBILITY);
+
+        // With exact matching disabled, the subset check returns true so capabilities are retained
+        assertThatProcess(app).hasCapability(PROCESS_CAPABILITY_BFSL);
     }
 
     /** Set proc's importance state as if it was an FGS that has already been evaluated by PSC. */

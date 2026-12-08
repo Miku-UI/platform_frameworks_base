@@ -21,8 +21,9 @@ import android.os.IBinder
 import android.util.Slog
 import androidx.core.animation.addListener
 import com.android.internal.protolog.ProtoLog
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.WALLPAPER_TRANSLATION_DURATION
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.WALLPAPER_TRANSLATION_DURATION
 
 /** A class to animate the wallpaper offsets behind the desks. */
 class DeskWallpaperAnimator
@@ -52,8 +53,13 @@ private constructor(
     private fun startAnimation(animation: Animation.JumpCutAnimation) {
         val offsetStep = 1f / (animation.numberOfDesks - 1)
         val finalOffset = animation.toDeskIndex * offsetStep
-        if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-            logD("startAnimation: offsetStep=%f finalOffset=%f", offsetStep, finalOffset)
+        if (DeskSwitchAnimationConfig.DEBUG) {
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "startAnimation: offsetStep=%f finalOffset=%f",
+                offsetStep,
+                finalOffset,
+            )
         }
         setWallpaperOffset(offsetStep, finalOffset)
     }
@@ -62,8 +68,9 @@ private constructor(
         val offsetStep = 1f / (animation.numberOfDesks - 1)
         val initialOffset = animation.fromDeskIndex * offsetStep
         val finalOffset = animation.toDeskIndex * offsetStep
-        if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-            logD(
+        if (DeskSwitchAnimationConfig.DEBUG) {
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "startAnimation: offsetStep=%f initialOffset=%f finalOffset=%f",
                 offsetStep,
                 initialOffset,
@@ -75,33 +82,39 @@ private constructor(
             .apply {
                 addListener(
                     onStart = {
-                        if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-                            logD("startAnimation(start): initialOffset=%f", initialOffset)
+                        if (DeskSwitchAnimationConfig.DEBUG) {
+                            ProtoLog.d(
+                                WM_SHELL_DESKTOP_MODE,
+                                "startAnimation(start): initialOffset=%f",
+                                initialOffset,
+                            )
                         }
                         setWallpaperOffset(offsetStep, initialOffset)
                     },
                     onEnd = {
-                        if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-                            logD("startAnimation(end): finalOffset=%f", finalOffset)
+                        if (DeskSwitchAnimationConfig.DEBUG) {
+                            ProtoLog.d(
+                                WM_SHELL_DESKTOP_MODE,
+                                "startAnimation(end): finalOffset=%f",
+                                finalOffset,
+                            )
                         }
                         setWallpaperOffset(offsetStep, finalOffset)
                     },
                 )
                 addUpdateListener { animator ->
                     val offsetX = animator.animatedValue as Float
-                    if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-                        logD("startAnimation(update): offset=%f", offsetX)
+                    if (DeskSwitchAnimationConfig.DEBUG) {
+                        ProtoLog.d(
+                            WM_SHELL_DESKTOP_MODE,
+                            "startAnimation(update): offset=%f",
+                            offsetX,
+                        )
                     }
                     setWallpaperOffset(offsetStep, offsetX)
                 }
                 start()
             }
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
     }
 
     private sealed class Animation {

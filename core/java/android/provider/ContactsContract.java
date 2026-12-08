@@ -18,13 +18,16 @@ package android.provider;
 
 import android.accounts.Account;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.LongDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
+import android.annotation.StringDef;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
 import android.app.Activity;
@@ -145,7 +148,6 @@ public final class ContactsContract {
 
     /**
      * Prefix for column names that are not visible to client apps.
-     * @hide
      */
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @TestApi
@@ -277,9 +279,8 @@ public final class ContactsContract {
      * }
      * </pre>
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static final class Authorization {
         /**
          * The method to invoke to create a pre-authorized URI out of the input argument.
@@ -476,9 +477,8 @@ public final class ContactsContract {
          * It is supported only by a few specific places for referring to contact pictures in the
          * remote directory. Contact picture URIs, e.g.
          * {@link PhoneLookup#ENTERPRISE_CONTENT_FILTER_URI}, may contain this kind of URI.
-         *
-         * @hide
          */
+        @Hide
         public static final Uri ENTERPRISE_FILE_URI = Uri.withAppendedPath(AUTHORITY_URI,
                 "directory_file_enterprise");
 
@@ -579,9 +579,8 @@ public final class ContactsContract {
         /**
          * Mimimal ID for managed profile directory returned from
          * {@link Directory#ENTERPRISE_CONTENT_URI}.
-         *
-         * @hide
          */
+        @Hide
         // slightly smaller than 2 ** 30
         public static final long ENTERPRISE_DIRECTORY_ID_BASE = 1000000000;
 
@@ -681,9 +680,8 @@ public final class ContactsContract {
         /**
          * Return TRUE if it is a remote stored directory. TODO: Remove this method once all
          * internal apps are not using this API.
-         *
-         * @hide
          */
+        @Hide
         public static boolean isRemoteDirectory(long directoryId) {
             return isRemoteDirectoryId(directoryId);
         }
@@ -718,9 +716,9 @@ public final class ContactsContract {
     }
 
     /**
-     * @hide should be removed when users are updated to refer to SyncState
      * @deprecated use SyncState instead
      */
+    @Hide
     @Deprecated
     public interface SyncStateColumns extends SyncStateContract.Columns {
     }
@@ -935,23 +933,29 @@ public final class ContactsContract {
         @Deprecated
         public static final String LAST_TIME_CONTACTED = "last_time_contacted";
 
-        /** @hide Raw value. */
+        /**
+         * Raw value.
+         */
+        @Hide
         public static final String RAW_TIMES_CONTACTED = HIDDEN_COLUMN_PREFIX + TIMES_CONTACTED;
 
-        /** @hide Raw value. */
+        /**
+         * Raw value.
+         */
+        @Hide
         public static final String RAW_LAST_TIME_CONTACTED =
                 HIDDEN_COLUMN_PREFIX + LAST_TIME_CONTACTED;
 
         /**
-         * @hide
          * Low res version.  Same as {@link #TIMES_CONTACTED} but use it in CP2 for clarification.
          */
+        @Hide
         public static final String LR_TIMES_CONTACTED = TIMES_CONTACTED;
 
         /**
-         * @hide
          * Low res version.  Same as {@link #TIMES_CONTACTED} but use it in CP2 for clarification.
          */
+        @Hide
         public static final String LR_LAST_TIME_CONTACTED = LAST_TIME_CONTACTED;
 
         /**
@@ -980,7 +984,89 @@ public final class ContactsContract {
          * <P>Type: INTEGER (0 for false, 1 for true)</P>
          */
         public static final String SEND_TO_VOICEMAIL = "send_to_voicemail";
+
+        /**
+         * The color associated with the contact.
+         * <P>Type: TEXT (one of the values defined in {@link ContactColor})</P>
+         * <P>There is no default color assigned to a contact, the value corresponding to this
+         * column will be null, until a particular color is written</P>
+         */
+        @Hide
+        String COLOR = "color";
+
+        /**
+         * Flags applicable to a contact's color.
+         * <p>Type: INTEGER</p>
+         */
+        @Hide
+        String COLOR_FLAGS = "color_flags";
     }
+
+    /**
+     * List of available colors to associate with a contact.
+     */
+    @Hide
+    @StringDef(prefix = "COLOR_", value = {
+        COLOR_NONE,
+        COLOR_WHITE,
+        COLOR_RED,
+        COLOR_BLUE,
+        COLOR_GREEN,
+        COLOR_CYAN,
+        COLOR_PINK,
+        COLOR_PURPLE,
+        COLOR_YELLOW,
+        COLOR_TEAL
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface ContactColor {}
+
+    @Hide
+    public static final String COLOR_NONE = "none";
+
+    @Hide
+    public static final String COLOR_WHITE = "white";
+
+    @Hide
+    public static final String COLOR_RED = "red";
+
+    @Hide
+    public static final String COLOR_BLUE = "blue";
+
+    @Hide
+    public static final String COLOR_GREEN = "green";
+
+    @Hide
+    public static final String COLOR_CYAN = "cyan";
+
+    @Hide
+    public static final String COLOR_PINK = "pink";
+
+    @Hide
+    public static final String COLOR_PURPLE = "purple";
+
+    @Hide
+    public static final String COLOR_YELLOW = "yellow";
+
+    @Hide
+    public static final String COLOR_TEAL = "teal";
+
+    /**
+     * List of available flags to associate with a contact color.
+     */
+    @Hide
+    @IntDef(flag = true, prefix = "FLAG_", value = {
+            FLAG_COLOR_ENABLED_FOR_CALLS,
+            FLAG_COLOR_ENABLED_FOR_MESSAGES,
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface ContactColorFlags {}
+
+    @Hide
+    public static final int FLAG_COLOR_ENABLED_FOR_CALLS = 1 << 0;
+
+    @Hide
+    public static final int FLAG_COLOR_ENABLED_FOR_MESSAGES = 1 << 1;
 
     /**
      * Columns of {@link ContactsContract.Contacts} that refer to intrinsic
@@ -1593,9 +1679,8 @@ public final class ContactsContract {
          * are in the managed profile provider for enterprise caller-ID. Contact picture URIs
          * returned from {@link PhoneLookup#ENTERPRISE_CONTENT_FILTER_URI} and similar APIs may
          * contain this kind of URI.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static final Uri CORP_CONTENT_URI = Uri.withAppendedPath(AUTHORITY_URI,
                 "contacts_corp");
@@ -1860,17 +1945,15 @@ public final class ContactsContract {
         /**
          * Mimimal ID for managed profile contacts returned from
          * {@link PhoneLookup#ENTERPRISE_CONTENT_FILTER_URI} and similar APIs
-         *
-         * @hide
          */
+        @Hide
         public static long ENTERPRISE_CONTACT_ID_BASE = 1000000000; // slightly smaller than 2 ** 30
 
         /**
          * Prefix for managed profile contacts returned from
          * {@link PhoneLookup#ENTERPRISE_CONTENT_FILTER_URI} and similar APIs.
-         *
-         * @hide
          */
+        @Hide
         public static String ENTERPRISE_CONTACT_LOOKUP_PREFIX = "c-";
 
         /**
@@ -1897,9 +1980,8 @@ public final class ContactsContract {
         *          .build();
         * </pre>
         * </p>
-        *
-        * @hide
         */
+        @Hide
         public static final String REQUESTED_MIMETYPES_PARAM_KEY = "requested_mimetypes";
 
         /**
@@ -1921,9 +2003,8 @@ public final class ContactsContract {
         * // This returning cursor will contain contacts that have BOTH an email and a phone number.
         * </pre>
         * </p>
-        *
-        * @hide
         */
+        @Hide
         public static final String MATCH_ALL_MIMETYPES_PARAM_KEY = "match_all_mimetypes";
 
         /**
@@ -2013,9 +2094,8 @@ public final class ContactsContract {
          *
          * @deprecated - Do not use. This will not be supported in the future. In the future,
          * cursors returned from related queries will be empty.
-         *
-         * @removed
          */
+        @RemovedFromApi
         @Deprecated
         public static final class StreamItems implements StreamItemsColumns {
             /**
@@ -2084,9 +2164,8 @@ public final class ContactsContract {
 
             /**
              * Used to specify what kind of data is supplied for the suggestion query.
-             *
-             * @hide
              */
+            @Hide
             public static final String PARAMETER_MATCH_NAME = "name";
 
             /**
@@ -2153,9 +2232,7 @@ public final class ContactsContract {
                 }
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @UnsupportedAppUsage
             public static final Builder builder() {
                 return new Builder();
@@ -2324,9 +2401,8 @@ public final class ContactsContract {
          * Creates and returns a corp lookup URI from the given enterprise lookup URI by removing
          * {@link #ENTERPRISE_CONTACT_LOOKUP_PREFIX} from the key. Returns {@code null} if the given
          * URI is not an enterprise lookup URI.
-         *
-         * @hide
          */
+        @Hide
         @Nullable
         public static Uri createCorpLookupUriFromEnterpriseLookupUri(
                 @NonNull Uri enterpriseLookupUri) {
@@ -2487,9 +2563,8 @@ public final class ContactsContract {
         /**
          * Number of days that the delete log will be kept.  After this time, delete records may be
          * deleted.
-         *
-         * @hide
          */
+        @Hide
         private static final int DAYS_KEPT = 30;
 
         /**
@@ -3091,37 +3166,36 @@ public final class ContactsContract {
 
             /**
              * Key in the outgoing Bundle for the default account list.
-             *
-             * @hide
              */
+            @Hide
             public static final String KEY_ELIGIBLE_DEFAULT_ACCOUNTS =
                     "key_eligible_default_accounts";
+
             /**
              * The method to invoke in order to query eligiblie default accounts.
-             *
-             * @hide
              */
+            @Hide
             public static final String QUERY_ELIGIBLE_DEFAULT_ACCOUNTS_METHOD =
                     "queryEligibleDefaultAccounts";
+
             /**
              * Key in the Bundle for the default account state.
-             *
-             * @hide
              */
+            @Hide
             public static final String KEY_DEFAULT_ACCOUNT_STATE =
                     "key_default_account_state";
+
             /**
              * The method to invoke in order to set the default account.
-             *
-             * @hide
              */
+            @Hide
             public static final String SET_DEFAULT_ACCOUNT_FOR_NEW_CONTACTS_METHOD =
                     "setDefaultAccountForNewContacts";
+
             /**
              * The method to invoke in order to query the default account.
-             *
-             * @hide
              */
+            @Hide
             public static final String QUERY_DEFAULT_ACCOUNT_FOR_NEW_CONTACTS_METHOD =
                     "queryDefaultAccountForNewContacts";
 
@@ -3272,9 +3346,8 @@ public final class ContactsContract {
                 }
 
                 /**
-                 *
-                 * @hide
                  */
+                @Hide
                 public static boolean isCloudOrSimAccount(@DefaultAccountState int state) {
                     return state == DEFAULT_ACCOUNT_STATE_CLOUD
                             || state == DEFAULT_ACCOUNT_STATE_SIM;
@@ -3324,9 +3397,8 @@ public final class ContactsContract {
 
                 /**
                  * Annotation for all default account states.
-                 *
-                 * @hide
                  */
+                @Hide
                 @Retention(RetentionPolicy.SOURCE)
                 @IntDef(
                         prefix = {"DEFAULT_ACCOUNT_STATE_"},
@@ -3399,8 +3471,6 @@ public final class ContactsContract {
              *                               be {@link DefaultAccountAndState#ofNotSet()}.
              *
              * @throws RuntimeException if it fails to set the default account.
-             *
-             * @hide
              */
             @RequiresPermission(android.Manifest.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS)
             @SystemApi
@@ -3428,8 +3498,6 @@ public final class ContactsContract {
              * @return a of cloud accounts that is eligible to set as default account with state of
              * {@link DefaultAccountAndState#DEFAULT_ACCOUNT_STATE_CLOUD}.
              * @throws RuntimeException if the query fails.
-             *
-             * @hide
              */
             @RequiresPermission(android.Manifest.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS)
             @SystemApi
@@ -3450,9 +3518,8 @@ public final class ContactsContract {
             /**
              * The method to invoke to move local {@link RawContacts} and {@link Groups} from local
              * account(s) to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String MOVE_LOCAL_CONTACTS_TO_CLOUD_DEFAULT_ACCOUNT_METHOD =
                     "moveLocalContactsToCloudDefaultAccount";
 
@@ -3461,8 +3528,6 @@ public final class ContactsContract {
              * Cloud Default Account (if any).
              * @param resolver the ContentResolver to query.
              * @throws RuntimeException if it fails to move contacts to the default account.
-             *
-             * @hide
              */
             @SystemApi
             @RequiresPermission(allOf = {android.Manifest.permission.WRITE_CONTACTS,
@@ -3482,9 +3547,8 @@ public final class ContactsContract {
             /**
              * The method to invoke to move {@link RawContacts} and {@link Groups} from SIM
              * account(s) to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String MOVE_SIM_CONTACTS_TO_CLOUD_DEFAULT_ACCOUNT_METHOD =
                     "moveSimContactsToCloudDefaultAccount";
 
@@ -3493,8 +3557,6 @@ public final class ContactsContract {
              * Cloud Default Account (if any).
              * @param resolver the ContentResolver to query.
              * @throws RuntimeException if it fails to move contacts to the default account.
-             *
-             * @hide
              */
             @SystemApi
             @RequiresPermission(allOf = {android.Manifest.permission.WRITE_CONTACTS,
@@ -3512,18 +3574,16 @@ public final class ContactsContract {
             /**
              * The method to invoke to get the number of {@link RawContacts} that are in local
              * account(s) and movable to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String GET_NUMBER_OF_MOVABLE_LOCAL_CONTACTS_METHOD =
                     "getNumberOfMovableLocalContacts";
 
             /**
              * The result key for moving local {@link RawContacts} and {@link Groups} from SIM
              * account(s) to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String KEY_NUMBER_OF_MOVABLE_LOCAL_CONTACTS =
                     "key_number_of_movable_local_contacts";
 
@@ -3534,8 +3594,6 @@ public final class ContactsContract {
              * @return the number of {@link RawContacts} in the local account(s), or 0 if there is
              * no Cloud Default Account.
              * @throws RuntimeException if it fails get the number of movable local contacts.
-             *
-             * @hide
              */
             @SystemApi
             @RequiresPermission(allOf = {android.Manifest.permission.READ_CONTACTS,
@@ -3555,18 +3613,16 @@ public final class ContactsContract {
             /**
              * The method to invoke to get the number of {@link RawContacts} that are in SIM
              * account(s) and movable to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String GET_NUMBER_OF_MOVABLE_SIM_CONTACTS_METHOD =
                     "getNumberOfMovableSimContacts";
 
             /**
              * The result key for moving local {@link RawContacts} and {@link Groups} from SIM
              * account(s) to the Cloud Default Account (if any).
-             *
-             * @hide
              */
+            @Hide
             public static final String KEY_NUMBER_OF_MOVABLE_SIM_CONTACTS =
                     "key_number_of_movable_sim_contacts";
 
@@ -3577,8 +3633,6 @@ public final class ContactsContract {
              * @return the number of {@link RawContacts} in the SIM account(s), or 0 if there is
              * no Cloud Default Account.
              * @throws RuntimeException if it fails get the number of movable sim contacts.
-             *
-             * @hide
              */
             @SystemApi
             @RequiresPermission(allOf = {android.Manifest.permission.READ_CONTACTS,
@@ -3674,9 +3728,8 @@ public final class ContactsContract {
          *
          * @deprecated - Do not use. This will not be supported in the future. In the future,
          * cursors returned from related queries will be empty.
-         *
-         * @removed
          */
+        @RemovedFromApi
         @Deprecated
         public static final class StreamItems implements BaseColumns, StreamItemsColumns {
             /**
@@ -4112,9 +4165,8 @@ public final class ContactsContract {
      *
      * @deprecated - Do not use. This will not be supported in the future. In the future,
      * cursors returned from related queries will be empty.
-     *
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public static final class StreamItems implements BaseColumns, StreamItemsColumns {
         /**
@@ -4212,9 +4264,8 @@ public final class ContactsContract {
          *
          * @deprecated - Do not use. This will not be supported in the future. In the future,
          * cursors returned from related queries will be empty.
-         *
-         * @removed
          */
+        @RemovedFromApi
         @Deprecated
         public static final class StreamItemPhotos
                 implements BaseColumns, StreamItemPhotosColumns {
@@ -4264,9 +4315,8 @@ public final class ContactsContract {
      * @see ContactsContract.StreamItems
      * @deprecated - Do not use. This will not be supported in the future. In the future,
      * cursors returned from related queries will be empty.
-     *
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     protected interface StreamItemsColumns {
         /**
@@ -4656,9 +4706,8 @@ public final class ContactsContract {
      *
      * @deprecated - Do not use. This will not be supported in the future. In the future,
      * cursors returned from related queries will be empty.
-     *
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public static final class StreamItemPhotos implements BaseColumns, StreamItemPhotosColumns {
         /**
@@ -4696,9 +4745,8 @@ public final class ContactsContract {
      * @see ContactsContract.StreamItemPhotos
      * @deprecated - Do not use. This will not be supported in the future. In the future,
      * cursors returned from related queries will be empty.
-     *
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     protected interface StreamItemPhotosColumns {
         /**
@@ -4783,9 +4831,8 @@ public final class ContactsContract {
      * Constants for the photo files table, which tracks metadata for hi-res photos
      * stored in the file system.
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static final class PhotoFiles implements BaseColumns, PhotoFilesColumns {
         /**
          * No public constructor since this is a utility class
@@ -4798,9 +4845,8 @@ public final class ContactsContract {
      * Columns in the PhotoFiles table.
      *
      * @see ContactsContract.PhotoFiles
-     *
-     * @hide
      */
+    @Hide
     protected interface PhotoFilesColumns {
 
         /**
@@ -4842,11 +4888,10 @@ public final class ContactsContract {
 
         /**
          * Hash id on the data fields, used for backup and restore.
-         *
-         * @hide
          * @deprecated This column was never public since added. It will not be supported
          * as of Android version {@link android.os.Build.VERSION_CODES#R}.
          */
+        @Hide
         @Deprecated
         public static final String HASH_ID = "hash_id";
 
@@ -4962,8 +5007,8 @@ public final class ContactsContract {
          * the ContactsContract database.
          *
          * <p>Type: INTEGER</p>
-         * @hide
          */
+        @Hide
         String IS_PHONE_ACCOUNT_MIGRATION_PENDING = "is_preferred_phone_account_migration_pending";
 
         /**
@@ -5038,22 +5083,28 @@ public final class ContactsContract {
         @Deprecated
         public static final String TIMES_USED = "times_used";
 
-        /** @hide Raw value. */
+        /**
+         * Raw value.
+         */
+        @Hide
         public static final String RAW_LAST_TIME_USED = HIDDEN_COLUMN_PREFIX + LAST_TIME_USED;
 
-        /** @hide Raw value. */
+        /**
+         * Raw value.
+         */
+        @Hide
         public static final String RAW_TIMES_USED = HIDDEN_COLUMN_PREFIX + TIMES_USED;
 
         /**
-         * @hide
          * Low res version.  Same as {@link #LAST_TIME_USED} but use it in CP2 for clarification.
          */
+        @Hide
         public static final String LR_LAST_TIME_USED = LAST_TIME_USED;
 
         /**
-         * @hide
          * Low res version.  Same as {@link #TIMES_USED} but use it in CP2 for clarification.
          */
+        @Hide
         public static final String LR_TIMES_USED = TIMES_USED;
     }
 
@@ -5580,9 +5631,8 @@ public final class ContactsContract {
         /**
         * The content:// style URI for this table in managed profile, which requests a directory
         * of data rows matching the selection criteria.
-        *
-        * @hide
         */
+        @Hide
         static final Uri ENTERPRISE_CONTENT_URI = Uri.withAppendedPath(AUTHORITY_URI,
                 "data_enterprise");
 
@@ -5784,8 +5834,6 @@ public final class ContactsContract {
 
         /**
         * The content:// style URI for this table in the managed profile
-        *
-        * @hide
         */
         @TestApi
         public static final Uri CORP_CONTENT_URI =
@@ -5811,11 +5859,10 @@ public final class ContactsContract {
          * Contacts app itself has priviledge to access all data including "un-expotable"
          * ones and providers return all of them regardless of the callers' intention.
          * <P>Type: INTEGER</p>
-         *
-         * @hide Maybe available only in Eclair and not really ready for public use.
          * TODO: remove, or implement this feature completely. As of now (Eclair),
          * we only use this flag in queryEntities(), not query().
          */
+        @Hide
         public static final String FOR_EXPORT_ONLY = "for_export_only";
 
         /**
@@ -5831,8 +5878,6 @@ public final class ContactsContract {
          * @param contentResolver The content resolver to query
          * @param contactId Contact ID, which can potentially be a managed profile contact ID.
          * @return A map from a mimetype to a list of the entity content values.
-         *
-         * @hide
          */
         @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
         @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS)
@@ -6112,9 +6157,8 @@ public final class ContactsContract {
 
         /**
          * The MIME type of {@link #CONTENT_FILTER_URI} providing a directory of phone lookup rows.
-         *
-         * @hide
          */
+        @Hide
         public static final String CONTENT_TYPE = "vnd.android.cursor.dir/phone_lookup";
 
         /**
@@ -6454,9 +6498,8 @@ public final class ContactsContract {
          * tokens can be returned in total. A negative number indicates how many
          * tokens can be returned per occurrence of the search terms.</li>
          * </ul>
-         *
-         * @hide
          */
+        @Hide
         public static final String SNIPPET_ARGS_PARAM_KEY = "snippet_args";
 
         /**
@@ -6484,9 +6527,8 @@ public final class ContactsContract {
         /**
          * The {@link Data#RES_PACKAGE} value for common data that should be
          * shown using a default style.
-         *
-         * @hide RES_PACKAGE is hidden
          */
+        @Hide
         public static final String PACKAGE_COMMON = "common";
 
         /**
@@ -6950,8 +6992,8 @@ public final class ContactsContract {
 
             /**
              * @deprecated use {@link #getTypeLabel(Resources, int, CharSequence)} instead.
-             * @hide
              */
+            @Hide
             @Deprecated
             public static final CharSequence getDisplayLabel(Context context, int type,
                     CharSequence label, CharSequence[] labelArray) {
@@ -6960,8 +7002,8 @@ public final class ContactsContract {
 
             /**
              * @deprecated use {@link #getTypeLabel(Resources, int, CharSequence)} instead.
-             * @hide
              */
+            @Hide
             @Deprecated
             @UnsupportedAppUsage
             public static final CharSequence getDisplayLabel(Context context, int type,
@@ -8507,8 +8549,8 @@ public final class ContactsContract {
          * type.  For applications that need to be aware of the data set, this can
          * be used instead of account type to distinguish sets of data.  This is
          * never intended to be used for specifying accounts.
-         * @hide
          */
+        @Hide
         public static final String ACCOUNT_TYPE_AND_DATA_SET = "account_type_and_data_set";
 
         /**
@@ -8558,9 +8600,8 @@ public final class ContactsContract {
         /**
          * A boolean query parameter that can be used with {@link Groups#CONTENT_SUMMARY_URI}.
          * It will additionally return {@link #SUMMARY_GROUP_COUNT_PER_ACCOUNT}.
-         *
-         * @hide
          */
+        @Hide
         public static final String PARAM_RETURN_GROUP_COUNT_PER_ACCOUNT =
                 "return_group_count_per_account";
 
@@ -8577,8 +8618,8 @@ public final class ContactsContract {
          * Note: This counts only non-favorites, non-auto-add, and not deleted groups.
          *
          * Type: INTEGER
-         * @hide
          */
+        @Hide
         public static final String SUMMARY_GROUP_COUNT_PER_ACCOUNT = "group_count_per_account";
 
         /**
@@ -8927,60 +8968,52 @@ public final class ContactsContract {
 
         /**
          * The method to invoke in order to add a new SIM account for a newly inserted SIM card.
-         *
-         * @hide
          */
+        @Hide
         public static final String ADD_SIM_ACCOUNT_METHOD = "addSimAccount";
 
         /**
          * The method to invoke in order to remove a SIM account once the corresponding SIM card is
          * ejected.
-         *
-         * @hide
          */
+        @Hide
         public static final String REMOVE_SIM_ACCOUNT_METHOD = "removeSimAccount";
 
         /**
          * The method to invoke in order to query all SIM accounts.
-         *
-         * @hide
          */
+        @Hide
         public static final String QUERY_SIM_ACCOUNTS_METHOD = "querySimAccounts";
 
         /**
          * Key to add in the outgoing Bundle for the SIM slot.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_SIM_SLOT_INDEX = "key_sim_slot_index";
 
         /**
          * Key to add in the outgoing Bundle for the SIM account's EF type.
          * See {@link SimAccount#mEfType} for more information.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_SIM_EF_TYPE = "key_sim_ef_type";
 
         /**
          * Key to add in the outgoing Bundle for the account name.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_ACCOUNT_NAME = "key_sim_account_name";
 
         /**
          * Key to add in the outgoing Bundle for the account type.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_ACCOUNT_TYPE = "key_sim_account_type";
 
         /**
          * Key in the incoming Bundle for the all the SIM accounts.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_SIM_ACCOUNTS = "key_sim_accounts";
 
         /**
@@ -8999,7 +9032,6 @@ public final class ContactsContract {
          * @param contentResolver to perform the operation on.
          * @param simSlotIndex    the SIM slot index of this new account.
          * @param efType          the EF type of this new account.
-         * @hide
          */
         @SystemApi
         @RequiresPermission("android.contacts.permission.MANAGE_SIM_ACCOUNTS")
@@ -9034,7 +9066,6 @@ public final class ContactsContract {
          *
          * @param contentResolver to perform the operation on.
          * @param simSlotIndex    the SIM slot index of the accounts to remove.
-         * @hide
          */
         @SystemApi
         @RequiresPermission("android.contacts.permission.MANAGE_SIM_ACCOUNTS")
@@ -9120,15 +9151,13 @@ public final class ContactsContract {
 
         /**
          * @return A set containing all known EF type values
-         * @hide
          */
+        @Hide
         public static @NonNull Set<Integer> getValidEfTypes() {
             return Sets.newArraySet(ADN_EF_TYPE, SDN_EF_TYPE, FDN_EF_TYPE);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public SimAccount(@NonNull String accountName, @NonNull String accountType,
                 int simSlotIndex,
                 int efType) {
@@ -9296,20 +9325,20 @@ public final class ContactsContract {
          * account has this flag set at a time. It can only be set to 1 on a row with null data set.
          * <p>
          * Type: INTEGER (boolean)
-         * @hide
          */
+        @Hide
         String IS_DEFAULT = "x_is_default";
 
         /**
          * The attributes of account to which this row belongs.
-         * @hide
          */
+        @Hide
         String ACCOUNT_ATTRIBUTES = HIDDEN_COLUMN_PREFIX + "account_attributes";
 
         /**
          * Flag indicating if the account's owner has modifies the account attributes.
-         * @hide
          */
+        @Hide
         String HAS_OWNER_SET_ATTRIBUTES = HIDDEN_COLUMN_PREFIX + "has_owner_set_attributes";
     }
 
@@ -9414,53 +9443,46 @@ public final class ContactsContract {
 
         /**
          * The method to invoke in order to set the default account for new contacts.
-         *
-         * @hide
          */
+        @Hide
         public static final String SET_DEFAULT_ACCOUNT_METHOD = "setDefaultAccount";
 
         /**
          * The method to invoke in order to query the default account for new contacts.
-         *
-         * @hide
          */
+        @Hide
         public static final String QUERY_DEFAULT_ACCOUNT_METHOD = "queryDefaultAccount";
 
         /**
          * Key in the incoming Bundle for the default account.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_DEFAULT_ACCOUNT = "key_default_account";
 
         /**
          * The method to invoke in order to overwrite the account attributes.
-         *
-         * @hide
          */
+        @Hide
         public static final String SET_ACCOUNT_ATTRIBUTES_METHOD =
                 "setAccountAttributes";
 
         /**
          * The method to invoke in order to reset the account attributes.
-         *
-         * @hide
          */
+        @Hide
         public static final String RESET_ACCOUNT_ATTRIBUTES_METHOD =
                 "resetAccountAttributes";
 
         /**
          * The method to invoke in order to get the account attributes.
-         *
-         * @hide
          */
+        @Hide
         public static final String GET_ACCOUNT_ATTRIBUTES_METHOD = "getAccountAttributes";
 
         /**
          * Key in the bundle for the account attributes.
-         *
-         * @hide
          */
+        @Hide
         public static final String KEY_ACCOUNT_ATTRIBUTES = "key_account_attributes";
 
         /**
@@ -9497,7 +9519,6 @@ public final class ContactsContract {
          *
          * @param resolver the ContentResolver to query.
          * @param account  the account to be set to default.
-         * @hide
          * @deprecated This API is only supported up to Android version
          * * {@link Build.VERSION_CODES#VANILLA_ICE_CREAM}. On later versions,
          * {@link ContactsContract.RawContacts.DefaultAccount#setDefaultAccountForNewContacts}
@@ -9578,9 +9599,7 @@ public final class ContactsContract {
              */
             public static final long ATTRIBUTE_DATA_TYPE_CUSTOM_DECLARED = 1L << 5;
 
-            /**
-             * @hide
-             */
+            @Hide
             @LongDef(flag = true, value = {
                     ATTRIBUTE_DATA_ORIGIN_LOCAL,
                     ATTRIBUTE_DATA_ORIGIN_SIM,
@@ -9915,11 +9934,11 @@ public final class ContactsContract {
      * </p>
      */
     public static final class PinnedPositions {
+
         /**
          * The method to invoke in order to undemote a formerly demoted contact. The contact id of
          * the contact must be provided as an argument. If the contact was not previously demoted,
          * nothing will be done.
-         * @hide
          */
         @TestApi
         public static final String UNDEMOTE_METHOD = "undemote";
@@ -9982,8 +10001,8 @@ public final class ContactsContract {
         /**
          * Extra used to specify pivot dialog location in screen coordinates.
          * @deprecated Use {@link Intent#setSourceBounds(Rect)} instead.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String EXTRA_TARGET_RECT = "android.provider.extra.TARGET_RECT";
 
@@ -10028,13 +10047,13 @@ public final class ContactsContract {
          */
         public static final int MODE_LARGE = 3;
 
-        /** @hide */
+        @Hide
         public static final int MODE_DEFAULT = MODE_LARGE;
 
         /**
          * Constructs the QuickContacts intent with a view's rect.
-         * @hide
          */
+        @Hide
         public static Intent composeQuickContactsIntent(Context context, View target, Uri lookupUri,
                 int mode, String[] excludeMimes) {
             // Find location and bounds of target view, adjusting based on the
@@ -10054,8 +10073,8 @@ public final class ContactsContract {
 
         /**
          * Constructs the QuickContacts intent.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static Intent composeQuickContactsIntent(Context context, Rect target,
                 Uri lookupUri, int mode, String[] excludeMimes) {
@@ -10085,9 +10104,8 @@ public final class ContactsContract {
         /**
          * Constructs a QuickContacts intent based on an incoming intent for DevicePolicyManager
          * to strip off anything not necessary.
-         *
-         * @hide
          */
+        @Hide
         public static Intent rebuildManagedQuickContactsIntent(String lookupKey, long contactId,
                 boolean isContactIdIgnored, long directoryId, Intent originalIntent) {
             final Intent intent = new Intent(ACTION_QUICK_CONTACT);
@@ -10576,9 +10594,8 @@ public final class ContactsContract {
          * {@link #EXTRA_PHONE_URIS}; otherwise, the
          * {@link android.app.Activity#RESULT_CANCELED} is returned if the user
          * left the Activity without changing the selection.
-         *
-         * @hide
          */
+        @Hide
         public static final String ACTION_GET_MULTIPLE_PHONES =
                 "com.android.contacts.action.GET_MULTIPLE_PHONES";
 
@@ -10586,9 +10603,8 @@ public final class ContactsContract {
          * A broadcast action which is sent when any change has been made to the profile, such
          * as the profile name or the picture.  A receiver must have
          * the android.permission.READ_PROFILE permission.
-         *
-         * @hide
          */
+        @Hide
         public static final String ACTION_PROFILE_CHANGED =
                 "android.provider.Contacts.PROFILE_CHANGED";
 
@@ -10623,9 +10639,8 @@ public final class ContactsContract {
          * <p>
          * Type: array of URIs, the tel URI is used for the phone numbers which don't
          * belong to any contact, the content URI is used for phone id in contacts.
-         *
-         * @hide
          */
+        @Hide
         public static final String EXTRA_PHONE_URIS =
             "com.android.contacts.extra.PHONE_URIS";
 
@@ -10633,9 +10648,8 @@ public final class ContactsContract {
          * Optional extra used with {@link #SHOW_OR_CREATE_CONTACT} to specify a
          * dialog location using screen coordinates. When not specified, the
          * dialog will be centered.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String EXTRA_TARGET_RECT = "target_rect";
 
@@ -10643,33 +10657,29 @@ public final class ContactsContract {
          * Optional extra used with {@link #SHOW_OR_CREATE_CONTACT} to specify a
          * desired dialog style, usually a variation on size. One of
          * {@link #MODE_SMALL}, {@link #MODE_MEDIUM}, or {@link #MODE_LARGE}.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String EXTRA_MODE = "mode";
 
         /**
          * Value for {@link #EXTRA_MODE} to show a small-sized dialog.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final int MODE_SMALL = 1;
 
         /**
          * Value for {@link #EXTRA_MODE} to show a medium-sized dialog.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final int MODE_MEDIUM = 2;
 
         /**
          * Value for {@link #EXTRA_MODE} to show a large-sized dialog.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final int MODE_LARGE = 3;
 
@@ -10677,9 +10687,8 @@ public final class ContactsContract {
          * Optional extra used with {@link #SHOW_OR_CREATE_CONTACT} to indicate
          * a list of specific MIME-types to exclude and not display. Stored as a
          * {@link String} array.
-         *
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String EXTRA_EXCLUDE_MIMES = "exclude_mimes";
 
@@ -10925,7 +10934,6 @@ public final class ContactsContract {
     }
 
     /**
-     * @hide
      * @deprecated These columns were never public since added. They will not be supported
      * as of Android version {@link android.os.Build.VERSION_CODES#R}.
      */
@@ -11034,8 +11042,6 @@ public final class ContactsContract {
     /**
      * Constants for the metadata sync table. This table is used to cache the metadata_sync data
      * from server before it is merged into other CP2 tables.
-     *
-     * @hide
      * @deprecated These columns were never public since added. They will not be supported
      * as of Android version {@link android.os.Build.VERSION_CODES#R}.
      */
@@ -11074,7 +11080,6 @@ public final class ContactsContract {
     }
 
     /**
-     * @hide
      * @deprecated These columns are no longer supported as of Android version
      * {@link android.os.Build.VERSION_CODES#R}.
      */
@@ -11110,8 +11115,6 @@ public final class ContactsContract {
     /**
      * Constants for the metadata_sync_state table. This table is used to store the metadata
      * sync state for a set of accounts.
-     *
-     * @hide
      * @deprecated These columns are no longer supported as of Android version
      * {@link android.os.Build.VERSION_CODES#R}.
      */

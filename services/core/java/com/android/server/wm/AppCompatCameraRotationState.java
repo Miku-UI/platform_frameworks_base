@@ -17,19 +17,20 @@
 package com.android.server.wm;
 
 import static android.app.WindowConfiguration.ROTATION_UNDEFINED;
-import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
 import static android.view.Surface.ROTATION_0;
 import static android.view.Surface.ROTATION_180;
-import static android.view.Surface.ROTATION_270;
-import static android.view.Surface.ROTATION_90;
+
+import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_CAMERA_COMPAT;
+import static com.android.server.wm.AppCompatCameraPolicy.TAG_CAMERA_COMPAT;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.view.Display;
-import android.view.OrientationEventListener;
 import android.view.Surface;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.protolog.ProtoLog;
+import com.android.window.flags.Flags;
 
 /**
  * Provider for the camera rotation and sensor orientation info used to setup camera compat mode.
@@ -46,47 +47,64 @@ import com.android.internal.annotations.VisibleForTesting;
 class AppCompatCameraRotationState {
     @Nullable
     @VisibleForTesting
-    OrientationEventListener mOrientationEventListener;
+    WindowOrientationListener mOrientationEventListener;
 
     @NonNull
     private final WindowManagerService mWmService;
+    @NonNull
+    private final CameraStateMonitor mCameraStateMonitor;
 
     private int mDisplayRotationIfExternal = ROTATION_UNDEFINED;
 
-    AppCompatCameraRotationState(@NonNull WindowManagerService wmService) {
+    AppCompatCameraRotationState(@NonNull WindowManagerService wmService,
+            @NonNull CameraStateMonitor cameraStateMonitor) {
         mWmService = wmService;
+        mCameraStateMonitor = cameraStateMonitor;
     }
 
-    /** Sets up listening to the orientation of the primary device if on an external display. */
-    void start() {
-        // TODO(b/495372418): start the listener only while external display is connected.
-        // Listen to orientation changes of the host device.
-        // TODO(b/497656545): enable listener and use wake lock more efficiently.
-        // setupSensorOrientationListener();
-    }
-
-    /** Disables {@link OrientationEventListener} if set up. */
     void dispose() {
+        disableSensorListener();
+    }
+
+    void enableSensorListener() {
+        if (!Flags.cameraCompatConnectedDisplayTreatmentReenable()) {
+            return;
+        }
+        if (mOrientationEventListener != null) {
+            return;
+        }
+        mOrientationEventListener = new WindowOrientationListener(mWmService.mContext,
+                mWmService.mH, Surface.ROTATION_0) {
+            @Override
+            public void onProposedRotationChanged(@Surface.Rotation int rotation) {
+                synchronized (mWmService.mGlobalLock) {
+                    if (rotation != mDisplayRotationIfExternal) {
+                        mDisplayRotationIfExternal = rotation;
+                        AppCompatCameraPolicy.onCameraRotatedForExternalDisplay(mWmService,
+                                mDisplayRotationIfExternal);
+                    }
+                }
+            }
+
+            @Override
+            boolean isRotationResolverEnabled() {
+                return false; // Disable face detection
+            }
+
+            @Override
+            public boolean isKeyguardShowingAndNotOccluded() {
+                return mWmService.isKeyguardShowingAndNotOccluded();
+            }
+        };
+        mOrientationEventListener.enable();
+    }
+
+    void disableSensorListener() {
         if (mOrientationEventListener != null) {
             mOrientationEventListener.disable();
             mOrientationEventListener = null;
+            mDisplayRotationIfExternal = ROTATION_UNDEFINED;
         }
-    }
-
-
-    /** Creates and enables {@link OrientationEventListener}.  */
-    void setupSensorOrientationListener() {
-        mOrientationEventListener = new OrientationEventListener(mWmService.mContext) {
-            @Override
-            public void onOrientationChanged(int orientation) {
-                synchronized (mWmService.mGlobalLock) {
-                    mDisplayRotationIfExternal = transformSensorOrientationToDisplayRotation(
-                            orientation);
-                }
-            }
-        };
-
-        mOrientationEventListener.enable();
     }
 
     /**
@@ -95,15 +113,22 @@ class AppCompatCameraRotationState {
      * <p>This orientation is equal to the natural orientation of the display it is tied to
      * (built-in display).
      */
-    boolean isCameraDeviceNaturalOrientationPortrait(@NonNull DisplayContent displayContent) {
-        // Per CDD (7.5.5 C-1-1), camera sensor orientation and display natural orientation have to
-        // be the same (portrait or landscape).
-        // TODO(b/444213250): this is not always correct, for example for some landscape foldables,
-        //  natural orientation of some displays and camera sensors may differ. Instead, query the
-        //  camera sensors for their natural orientation. Also make sure no camera sensor sandboxing
-        //  affects that.
-        return getDisplayContentTiedToCamera(displayContent).getNaturalOrientation()
-                == ORIENTATION_PORTRAIT;
+    boolean isCameraDeviceNaturalOrientationPortrait(@NonNull ActivityRecord activity) {
+        final String cameraId = mCameraStateMonitor.getCameraId(activity);
+        if (cameraId == null) {
+            ProtoLog.e(WM_DEBUG_CAMERA_COMPAT, "%s: CameraId unknown: %s. Defaulting to portrait"
+                            + " camera.", TAG_CAMERA_COMPAT, cameraId);
+            return true;
+        }
+        final CameraStateMonitor.AvailableCameraCharacteristics characteristics =
+                mCameraStateMonitor.getAvailableCameraCharacteristics(cameraId);
+        if (characteristics == null) {
+            ProtoLog.e(WM_DEBUG_CAMERA_COMPAT, "%s: Cannot get camera characteristics for "
+                    + "cameraId: %s. Defaulting to portrait camera.", TAG_CAMERA_COMPAT, cameraId);
+            return true;
+        }
+        // Portrait sensors have orientation 90 or 270, and landscape sensors have 0 or 180.
+        return characteristics.mSensorOrientation % 180 != 0;
     }
 
     /**
@@ -112,11 +137,12 @@ class AppCompatCameraRotationState {
      *<p>This is the offset that apps should use to rotate the camera preview. Difference in this
      * value and what the app expects given their requested orientation informs camera compat setup.
      */
-    @Surface.Rotation
     int getCameraDeviceRotation(@NonNull DisplayContent displayContent) {
-        return (isExternalDisplay(displayContent)
-                && mDisplayRotationIfExternal != ROTATION_UNDEFINED)
-                ? mDisplayRotationIfExternal : displayContent.getRotation();
+        if (!Flags.cameraCompatConnectedDisplayTreatmentReenable()
+                || !isExternalDisplay(displayContent)) {
+            return displayContent.getRotation();
+        }
+        return mDisplayRotationIfExternal;
     }
 
     // TODO(b/425599049): support external cameras.
@@ -126,7 +152,8 @@ class AppCompatCameraRotationState {
      * <p>This is either the display rotation when running on an internal display, or the camera
      * rotation when running on an external display.
      */
-    boolean isCameraDeviceOrientationPortrait(@NonNull DisplayContent displayContent) {
+    boolean isCameraDeviceOrientationPortrait(@NonNull DisplayContent displayContent,
+            @NonNull ActivityRecord activity) {
         final int cameraDisplayRotation = getCameraDeviceRotation(displayContent);
         final boolean isDisplayInItsNaturalOrientation = (cameraDisplayRotation == ROTATION_0
                 || cameraDisplayRotation == ROTATION_180);
@@ -134,36 +161,8 @@ class AppCompatCameraRotationState {
         // or landscape device is not in its natural orientation.
         // `isPortraitCamera <=> isDisplayInItsNaturalOrientation` is equivalent to
         // `isPortraitCamera XOR !isDisplayInItsNaturalOrientation`.
-        return isCameraDeviceNaturalOrientationPortrait(displayContent)
+        return isCameraDeviceNaturalOrientationPortrait(activity)
                 ^ !isDisplayInItsNaturalOrientation;
-    }
-
-    @Surface.Rotation
-    private int transformSensorOrientationToDisplayRotation(int orientation) {
-        // Sensor rotation is continuous, and counted in the opposite direction from display
-        // rotation.
-        final int displayRotationInt = ((360 - orientation) + 360) % 360;
-        // Choose the closest display rotation. When using the `OrientationEventListener`, this is
-        // the recommended way in developer documentation for apps to orient the preview or a
-        // captured image.
-        if (displayRotationInt > 45 && displayRotationInt <= 135) {
-            return ROTATION_90;
-        } else if (displayRotationInt > 135 && displayRotationInt <= 225) {
-            return ROTATION_180;
-        } else if (displayRotationInt > 225 && displayRotationInt <= 315) {
-            return ROTATION_270;
-        } else {
-            return ROTATION_0;
-        }
-    }
-
-    @NonNull
-    private DisplayContent getDisplayContentTiedToCamera(@NonNull DisplayContent displayContent) {
-        return isExternalDisplay(displayContent)
-                // If camera app is on the external display, the display rotation should be
-                // overridden to use the primary device rotation which the camera sensor is tied to.
-                ? mWmService.getDefaultDisplayContentLocked()
-                : displayContent;
     }
 
     boolean isExternalDisplay(@NonNull DisplayContent displayContent) {

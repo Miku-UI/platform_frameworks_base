@@ -15,10 +15,12 @@
  */
 package com.android.internal.pm.pkg.component;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.pm.SignedPackage;
 import android.content.pm.SignedPackageParcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.util.DataClass;
 
@@ -30,11 +32,11 @@ import java.util.Objects;
  * Represents the set of rules, declared in an application's manifest via the
  * {@code <allow-component-access>} tag, that defines which other applications (and their
  * components) the application is permitted to associate with.
- *
- * @hide
  * @see R.styleable#AndroidManifestAllowComponentAccess
  */
-@DataClass(genSetters = true)
+@Hide
+@DataClass(genSetters = true, genAidl = false)
+@RavenwoodKeepWholeClass
 public final class ParsedAllowComponentAccessPolicyImpl implements ParsedAllowComponentAccessPolicy,
         Parcelable {
 
@@ -108,8 +110,7 @@ public final class ParsedAllowComponentAccessPolicyImpl implements ParsedAllowCo
     public ParsedAllowComponentAccessPolicyImpl(
             @NonNull List<SignedPackage> parsedAllowlistedSignedPackages) {
         this.mParsedAllowlistedSignedPackages = parsedAllowlistedSignedPackages;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mParsedAllowlistedSignedPackages);
+        Objects.requireNonNull(mParsedAllowlistedSignedPackages);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -122,16 +123,15 @@ public final class ParsedAllowComponentAccessPolicyImpl implements ParsedAllowCo
     @DataClass.Generated.Member
     public @NonNull ParsedAllowComponentAccessPolicyImpl setParsedAllowlistedSignedPackages(@NonNull List<SignedPackage> value) {
         mParsedAllowlistedSignedPackages = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mParsedAllowlistedSignedPackages);
+        Objects.requireNonNull(mParsedAllowlistedSignedPackages);
         return this;
     }
 
     @DataClass.Generated(
-            time = 1765828326804L,
+            time = 1783571641927L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/com/android/internal/pm/pkg/component/ParsedAllowComponentAccessPolicyImpl.java",
-            inputSignatures = "private @android.annotation.NonNull java.util.List<android.content.pm.SignedPackage> mParsedAllowlistedSignedPackages\npublic static final @android.annotation.NonNull android.os.Parcelable.Creator<com.android.internal.pm.pkg.component.ParsedAllowComponentAccessPolicyImpl> CREATOR\npublic @java.lang.Override void writeToParcel(android.os.Parcel,int)\npublic @java.lang.Override int describeContents()\nclass ParsedAllowComponentAccessPolicyImpl extends java.lang.Object implements [com.android.internal.pm.pkg.component.ParsedAllowComponentAccessPolicy, android.os.Parcelable]\n@com.android.internal.util.DataClass(genSetters=true)")
+            inputSignatures = "private @android.annotation.NonNull java.util.List<android.content.pm.SignedPackage> mParsedAllowlistedSignedPackages\npublic static final @android.annotation.NonNull android.os.Parcelable.Creator<com.android.internal.pm.pkg.component.ParsedAllowComponentAccessPolicyImpl> CREATOR\npublic @java.lang.Override void writeToParcel(android.os.Parcel,int)\npublic @java.lang.Override int describeContents()\nclass ParsedAllowComponentAccessPolicyImpl extends java.lang.Object implements [com.android.internal.pm.pkg.component.ParsedAllowComponentAccessPolicy, android.os.Parcelable]\n@com.android.internal.util.DataClass(genSetters=true, genAidl=false)")
     @Deprecated
     private void __metadata() {}
 

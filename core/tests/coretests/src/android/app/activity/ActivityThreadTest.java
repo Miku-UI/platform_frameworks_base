@@ -35,8 +35,11 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -46,11 +49,15 @@ import static org.mockito.Mockito.when;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.ActivityThread;
 import android.app.ActivityThread.ActivityClientRecord;
 import android.app.ActivityThread.ReceiverData;
 import android.app.Application;
+import android.app.ContentProviderHolder;
+import android.app.Flags;
+import android.app.IActivityManager;
 import android.app.IApplicationThread;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
@@ -65,27 +72,36 @@ import android.app.servertransaction.NewIntentItem;
 import android.app.servertransaction.ResumeActivityItem;
 import android.app.servertransaction.StopActivityItem;
 import android.content.Context;
+import android.content.IContentProvider;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ProviderInfo;
 import android.content.res.CameraCompatibilityInfo;
 import android.content.res.CompatibilityInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.sqlite.SQLiteDebug;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteCallback;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.MergedConfiguration;
+import android.util.PollingCheck;
+import android.util.Singleton;
+import android.util.proto.ProtoInputStream;
+import android.util.proto.ProtoOutputStream;
 import android.view.Display;
 import android.view.Surface;
 import android.view.View;
@@ -103,6 +119,9 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.ActivityTestRule;
 
 import com.android.internal.content.ReferrerIntent;
+import com.android.server.am.MemInfoDumpProto;
+
+import libcore.util.NativeAllocationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -112,6 +131,10 @@ import org.junit.runner.RunWith;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -124,6 +147,7 @@ import java.util.function.Consumer;
  * Build/Install/Run:
  *  atest FrameworksCoreTests:ActivityThreadTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 @MediumTest
 @Presubmit
@@ -180,6 +204,23 @@ public class ActivityThreadTest {
     @Test
     public void testTemporaryDirectory() throws Exception {
         assertEquals(System.getProperty("java.io.tmpdir"), System.getenv("TMPDIR"));
+    }
+
+    @Test
+    public void testGetProcessState() {
+        final TestActivity activity = mActivityTestRule.launchActivity(new Intent());
+        final ActivityThread activityThread = activity.getActivityThread();
+        final IApplicationThread appThread = activityThread.getApplicationThread();
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            final int testState = ActivityManager.PROCESS_STATE_FOREGROUND_SERVICE;
+            try {
+                appThread.setProcessState(testState);
+            } catch (Exception e) {
+                fail("Failed to set process state: " + e.getMessage());
+            }
+            assertEquals(testState, activityThread.getProcessState());
+        });
     }
 
     @Test
@@ -1157,7 +1198,7 @@ public class ActivityThreadTest {
      * Verifies that {@link ActivityThread#handleApplicationInfoChanged} does send updates to the
      * system context, when given the system application info.
      */
-    @RequiresFlagsEnabled(android.content.res.Flags.FLAG_SYSTEM_CONTEXT_HANDLE_APP_INFO_CHANGED)
+    @EnableFlags(android.content.res.Flags.FLAG_SYSTEM_CONTEXT_HANDLE_APP_INFO_CHANGED)
     @Test
     public void testHandleApplicationInfoChanged_systemContext() {
         Looper.prepare();
@@ -1541,5 +1582,812 @@ public class ActivityThreadTest {
                 throw new RuntimeException(e);
             }
         }
+    }
+
+    /**
+     * Creates and returns a {@link Debug.MemoryInfo} instance populated with deterministic test
+     * memory metrics.
+     */
+    private static Debug.MemoryInfo createTestMemoryInfo(boolean hasSwappedOutPss) {
+        final Debug.MemoryInfo memInfo = new Debug.MemoryInfo();
+        memInfo.nativePss = 1000;
+        memInfo.nativeSwappablePss = 100;
+        memInfo.nativeRss = 1200;
+        memInfo.nativePrivateDirty = 200;
+        memInfo.nativeSharedDirty = 300;
+        memInfo.nativePrivateClean = 400;
+        memInfo.nativeSharedClean = 500;
+        memInfo.nativeSwappedOut = 600;
+        memInfo.nativeSwappedOutPss = 700;
+
+        memInfo.dalvikPss = 2000;
+        memInfo.dalvikSwappablePss = 200;
+        memInfo.dalvikRss = 2200;
+        memInfo.dalvikPrivateDirty = 300;
+        memInfo.dalvikSharedDirty = 400;
+        memInfo.dalvikPrivateClean = 500;
+        memInfo.dalvikSharedClean = 600;
+        memInfo.dalvikSwappedOut = 700;
+        memInfo.dalvikSwappedOutPss = 800;
+
+        memInfo.otherPss = 3000;
+        memInfo.otherSwappablePss = 300;
+        memInfo.otherRss = 3200;
+        memInfo.otherPrivateDirty = 400;
+        memInfo.otherSharedDirty = 500;
+        memInfo.otherPrivateClean = 600;
+        memInfo.otherSharedClean = 700;
+        memInfo.otherSwappedOut = 800;
+        memInfo.otherSwappedOutPss = 900;
+
+        memInfo.hasSwappedOutPss = hasSwappedOutPss;
+        return memInfo;
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly formats the normal (non-full)
+     * memory info table with all values set.
+     */
+    @Test
+    public void testDumpMemInfoTable_normal() {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ true);
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoTable(pw, memInfo, /* checkin= */ false,
+                /* dumpFullInfo= */ false, /* dumpDalvik= */ true, /* dumpSummaryOnly= */ false,
+                /* pid= */ 1234, "testProcess",
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap     1000      200      400      700     1200    10000     6000     4000
+  Dalvik Heap     2000      300      500      800     2200    20000    12000     8000
+      Unknown     3000      400      600      900     3200                          \s
+        TOTAL     8400      900     1500     2400     6600    30000    18000    12000
+\s
+ Dalvik Details
+\s
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:      300                           2200
+         Native Heap:      200                           1200
+                Code:        0                              0
+               Stack:        0                              0
+            Graphics:        0                              0
+       Private Other:     1900
+              System:     6000
+             Unknown:                                    3200
+\s
+           TOTAL PSS:     8400            TOTAL RSS:     6600       TOTAL SWAP PSS:     2400
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly formats the memory info table
+     * when {@code hasSwappedOutPss} is {@code false}.
+     */
+    @Test
+    public void testDumpMemInfoTable_hasSwappedOutPssFalse() {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ false);
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoTable(pw, memInfo, /* checkin= */ false,
+                /* dumpFullInfo= */ false, /* dumpDalvik= */ true, /* dumpSummaryOnly= */ false,
+                /* pid= */ 1234, "testProcess",
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+                   Pss  Private  Private     Swap      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap     1000      200      400      600     1200    10000     6000     4000
+  Dalvik Heap     2000      300      500      700     2200    20000    12000     8000
+      Unknown     3000      400      600      800     3200                          \s
+        TOTAL     8400      900     1500     2100     6600    30000    18000    12000
+\s
+ Dalvik Details
+\s
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:      300                           2200
+         Native Heap:      200                           1200
+                Code:        0                              0
+               Stack:        0                              0
+            Graphics:        0                              0
+       Private Other:     1900
+              System:     6000
+             Unknown:                                    3200
+\s
+           TOTAL PSS:     8400            TOTAL RSS:     6600      TOTAL SWAP (KB):     2100
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly formats the full
+     * memory info table with all values set.
+     */
+    @Test
+    public void testDumpMemInfoTable_full() {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ true);
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoTable(pw, memInfo, /* checkin= */ false,
+                /* dumpFullInfo= */ true, /* dumpDalvik= */ true, /* dumpSummaryOnly= */ false,
+                /* pid= */ 1234, "testProcess",
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+                   Pss      Pss   Shared  Private   Shared  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Clean    Dirty    Dirty    Clean    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap     1000      100      300      200      500      400      700     1200    10000     6000     4000
+  Dalvik Heap     2000      200      400      300      600      500      800     2200    20000    12000     8000
+      Unknown     3000      300      500      400      700      600      900     3200                          \s
+        TOTAL     8400      600     1200      900     1800     1500     2400     6600    30000    18000    12000
+\s
+ Dalvik Details
+\s
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:      300                           2200
+         Native Heap:      200                           1200
+                Code:        0                              0
+               Stack:        0                              0
+            Graphics:        0                              0
+       Private Other:     1900
+              System:     6000
+             Unknown:                                    3200
+\s
+           TOTAL PSS:     8400            TOTAL RSS:     6600       TOTAL SWAP PSS:     2400
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly formats the memory info table
+     * when only summary information is requested.
+     */
+    @Test
+    public void testDumpMemInfoTable_summaryOnly() {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ true);
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoTable(pw, memInfo, /* checkin= */ false,
+                /* dumpFullInfo= */ false, /* dumpDalvik= */ true, /* dumpSummaryOnly= */ true,
+                /* pid= */ 1234, "testProcess",
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:      300                           2200
+         Native Heap:      200                           1200
+                Code:        0                              0
+               Stack:        0                              0
+            Graphics:        0                              0
+       Private Other:     1900
+              System:     6000
+             Unknown:                                    3200
+\s
+           TOTAL PSS:     8400            TOTAL RSS:     6600       TOTAL SWAP PSS:     2400
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly formats the memory info table
+     * for a frozen process (where {@code dumpDalvik} is {@code false}, {@code dumpSummaryOnly} is
+     * {@code true}, zeroed runtime heap metrics are passed, and {@code hasSwappedOutPss} is
+     * {@code false}).
+     */
+    @Test
+    public void testDumpMemInfoTable_frozenProcess() {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ false);
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoTable(pw, memInfo, /* checkin= */ false,
+                /* dumpFullInfo= */ false, /* dumpDalvik= */ false, /* dumpSummaryOnly= */ true,
+                /* pid= */ 1234, "testProcess",
+                /* nativeMax= */ 0, /* nativeAllocated= */ 0, /* nativeFree= */ 0,
+                /* dalvikMax= */ 0, /* dalvikAllocated= */ 0, /* dalvikFree= */ 0);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:      300                           2200
+         Native Heap:      200                           1200
+                Code:        0                              0
+               Stack:        0                              0
+            Graphics:        0                              0
+       Private Other:     1900
+              System:     6000
+             Unknown:                                    3200
+\s
+           TOTAL PSS:     8400            TOTAL RSS:     6600      TOTAL SWAP (KB):     2100
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly writes only the summary proto
+     * fields for a frozen process.
+     */
+    @Test
+    public void testDumpMemInfoTable_proto_frozenProcess() throws Exception {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ false);
+        final ProtoOutputStream proto = new ProtoOutputStream();
+
+        ActivityThread.dumpMemInfoTable(proto, memInfo, /* dumpDalvik= */ false,
+                /* dumpSummaryOnly= */ true,
+                /* nativeMax= */ 0, /* nativeAllocated= */ 0, /* nativeFree= */ 0,
+                /* dalvikMax= */ 0, /* dalvikAllocated= */ 0, /* dalvikFree= */ 0);
+
+        assertProtoMemInfoFields(proto, /* expectSummary= */ true,
+                /* expectNativeHeap= */ false, /* expectDalvikHeap= */ false,
+                /* expectDalvikDetails= */ false);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly writes all proto fields when
+     * {@code dumpSummaryOnly} is {@code false} and {@code dumpDalvik} is {@code true}.
+     */
+    @Test
+    public void testDumpMemInfoTable_proto_normal() throws Exception {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ false);
+        setDalvikDetailPss(memInfo, Debug.MemoryInfo.OTHER_DALVIK_NORMAL, 100);
+        final ProtoOutputStream proto = new ProtoOutputStream();
+
+        ActivityThread.dumpMemInfoTable(proto, memInfo, /* dumpDalvik= */ true,
+                /* dumpSummaryOnly= */ false,
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+
+        assertProtoMemInfoFields(proto, /* expectSummary= */ true,
+                /* expectNativeHeap= */ true, /* expectDalvikHeap= */ true,
+                /* expectDalvikDetails= */ true);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoTable} correctly writes proto fields without
+     * Dalvik details when {@code dumpSummaryOnly} is {@code false} and {@code dumpDalvik} is
+     * {@code false}.
+     */
+    @Test
+    public void testDumpMemInfoTable_proto_withoutDalvikDetails() throws Exception {
+        final Debug.MemoryInfo memInfo = createTestMemoryInfo(/* hasSwappedOutPss= */ false);
+        setDalvikDetailPss(memInfo, Debug.MemoryInfo.OTHER_DALVIK_NORMAL, 100);
+        final ProtoOutputStream proto = new ProtoOutputStream();
+
+        ActivityThread.dumpMemInfoTable(proto, memInfo, /* dumpDalvik= */ false,
+                /* dumpSummaryOnly= */ false,
+                /* nativeMax= */ 10000, /* nativeAllocated= */ 6000, /* nativeFree= */ 4000,
+                /* dalvikMax= */ 20000, /* dalvikAllocated= */ 12000, /* dalvikFree= */ 8000);
+
+        assertProtoMemInfoFields(proto, /* expectSummary= */ true,
+                /* expectNativeHeap= */ true, /* expectDalvikHeap= */ true,
+                /* expectDalvikDetails= */ false);
+    }
+
+    private static void setDalvikDetailPss(Debug.MemoryInfo memInfo, int which, int pss) {
+        try {
+            final Field field = Debug.MemoryInfo.class.getDeclaredField("otherStats");
+            field.setAccessible(true);
+            final int[] otherStats = (int[]) field.get(memInfo);
+            otherStats[which * Debug.MemoryInfo.NUM_CATEGORIES + Debug.MemoryInfo.OFFSET_PSS] = pss;
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to set otherStats", e);
+        }
+    }
+
+    /**
+     * Asserts whether specific memory sections are present or absent in the serialized proto.
+     *
+     * @param proto the serialized memory info proto output
+     * @param expectSummary whether the app summary section is expected
+     * @param expectNativeHeap whether the native heap section is expected
+     * @param expectDalvikHeap whether the Dalvik heap section is expected
+     * @param expectDalvikDetails whether the Dalvik details section is expected
+     */
+    private static void assertProtoMemInfoFields(ProtoOutputStream proto,
+            boolean expectSummary, boolean expectNativeHeap, boolean expectDalvikHeap,
+            boolean expectDalvikDetails) throws Exception {
+        final ProtoInputStream pis = new ProtoInputStream(proto.getBytes());
+        boolean hasSummary = false;
+        boolean hasNativeHeap = false;
+        boolean hasDalvikHeap = false;
+        boolean hasDalvikDetails = false;
+        while (pis.nextField() != ProtoInputStream.NO_MORE_FIELDS) {
+            switch (pis.getFieldNumber()) {
+                case (int) MemInfoDumpProto.ProcessMemory.APP_SUMMARY -> hasSummary = true;
+                case (int) MemInfoDumpProto.ProcessMemory.NATIVE_HEAP -> hasNativeHeap = true;
+                case (int) MemInfoDumpProto.ProcessMemory.DALVIK_HEAP -> hasDalvikHeap = true;
+                case (int) MemInfoDumpProto.ProcessMemory.DALVIK_DETAILS -> hasDalvikDetails = true;
+                default -> { }
+            }
+        }
+        assertThat(hasSummary).isEqualTo(expectSummary);
+        assertThat(hasNativeHeap).isEqualTo(expectNativeHeap);
+        assertThat(hasDalvikHeap).isEqualTo(expectDalvikHeap);
+        assertThat(hasDalvikDetails).isEqualTo(expectDalvikDetails);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoNativeAllocations} correctly formats
+     * the native allocations section header and metrics table with live metrics.
+     */
+    @Test
+    public void testDumpMemInfoNativeAllocations() {
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoNativeAllocations(pw);
+        pw.flush();
+
+        final String result = sw.toString();
+        assertThat(result).contains(" Native Allocations");
+        assertThat(result).contains("Count");
+        assertThat(result).contains("Total(kB)");
+        assertThat(result).contains("------");
+    }
+
+    /**
+     * Helper method to construct a {@link NativeAllocationRegistry.Metrics} instance via reflection
+     * for unit testing.
+     */
+    private static NativeAllocationRegistry.Metrics createTestNativeAllocationMetrics(
+            String className, int mallocedCount, long mallocedBytes,
+            int nonmallocedCount, long nonmallocedBytes) throws Exception {
+        final Constructor<NativeAllocationRegistry.Metrics> ctor =
+                NativeAllocationRegistry.Metrics.class.getDeclaredConstructor(String.class);
+        ctor.setAccessible(true);
+        final NativeAllocationRegistry.Metrics m = ctor.newInstance(className);
+
+        final Field fMallocedCount =
+                NativeAllocationRegistry.Metrics.class.getDeclaredField("mallocedCount");
+        fMallocedCount.setAccessible(true);
+        fMallocedCount.setInt(m, mallocedCount);
+
+        final Field fMallocedBytes =
+                NativeAllocationRegistry.Metrics.class.getDeclaredField("mallocedBytes");
+        fMallocedBytes.setAccessible(true);
+        fMallocedBytes.setLong(m, mallocedBytes);
+
+        final Field fNonmallocedCount =
+                NativeAllocationRegistry.Metrics.class.getDeclaredField("nonmallocedCount");
+        fNonmallocedCount.setAccessible(true);
+        fNonmallocedCount.setInt(m, nonmallocedCount);
+
+        final Field fNonmallocedBytes =
+                NativeAllocationRegistry.Metrics.class.getDeclaredField("nonmallocedBytes");
+        fNonmallocedBytes.setAccessible(true);
+        fNonmallocedBytes.setLong(m, nonmallocedBytes);
+
+        return m;
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpMemInfoNativeAllocations} correctly formats
+     * native allocation metrics grouped by Bitmap, HardwareBuffer, and Other categories.
+     */
+    @Test
+    public void testDumpMemInfoNativeAllocations_withMetrics() throws Exception {
+        final NativeAllocationRegistry.Metrics bitmapMetrics = createTestNativeAllocationMetrics(
+                "android.graphics.Bitmap",
+                /* mallocedCount= */ 10,
+                /* mallocedBytes= */ 20480L,
+                /* nonmallocedCount= */ 0,
+                /* nonmallocedBytes= */ 0L);
+        final NativeAllocationRegistry.Metrics hwBufferMetrics = createTestNativeAllocationMetrics(
+                "android.hardware.HardwareBuffer",
+                /* mallocedCount= */ 2,
+                /* mallocedBytes= */ 1048576L,
+                /* nonmallocedCount= */ 0,
+                /* nonmallocedBytes= */ 0L);
+        final NativeAllocationRegistry.Metrics otherMetrics = createTestNativeAllocationMetrics(
+                "java.lang.String",
+                /* mallocedCount= */ 5,
+                /* mallocedBytes= */ 5120L,
+                /* nonmallocedCount= */ 1,
+                /* nonmallocedBytes= */ 2048L);
+
+        final List<NativeAllocationRegistry.Metrics> metricsList = List.of(
+                bitmapMetrics, hwBufferMetrics, otherMetrics);
+
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpMemInfoNativeAllocations(pw, metricsList);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ Native Allocations
+                         Count                       Total(kB)
+                        ------                         ------
+   Bitmap (malloced):       10                             20
+HardwareBuffer (malloced):        2                           1024
+    Other (malloced):        5                              5
+ Other (nonmalloced):        1                              2
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /** Verifies that {@link ActivityThread#dumpDbStats} correctly formats database statistics. */
+    @Test
+    public void testDumpDbStats() {
+        final SQLiteDebug.PagerStats stats = new SQLiteDebug.PagerStats();
+        stats.memoryUsed = 2048 * 1024;
+        stats.pageCacheOverflow = 512 * 1024;
+        stats.largestMemAlloc = 1024 * 1024;
+        stats.dbStats = new ArrayList<>();
+        stats.dbStats.add(new SQLiteDebug.DbStats(
+                "testConnDb", 100, 4096, /* lookaside= */ 10, /* hits= */ 5, /* misses= */ 2,
+                /* cacheSize= */ 20, /* arePoolStats= */ false));
+        stats.dbStats.add(new SQLiteDebug.DbStats(
+                "testPoolDb", 200, 4096, /* lookaside= */ 0, /* hits= */ 15, /* misses= */ 4,
+                /* cacheSize= */ 50, /* arePoolStats= */ true));
+
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpDbStats(pw, stats);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ SQL
+         MEMORY_USED:     2048
+  PAGECACHE_OVERFLOW:      512          MALLOC_SIZE:     1024
+\s
+ DATABASES
+      pgsz     dbsz   Lookaside(b) cache hits cache misses cache size  Dbname
+PER CONNECTION STATS
+         4      400             10     5     2    20  testConnDb
+POOL STATS
+     cache hits  cache misses    cache size  Dbname
+             15             4            50  testPoolDb
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /** Verifies that {@link ActivityThread#dumpDbStats} handles empty dbStats gracefully. */
+    @Test
+    public void testDumpDbStats_emptyDbStats() {
+        final SQLiteDebug.PagerStats stats = new SQLiteDebug.PagerStats();
+        stats.memoryUsed = 1024 * 1024;
+        stats.pageCacheOverflow = 256 * 1024;
+        stats.largestMemAlloc = 512 * 1024;
+        stats.dbStats = new ArrayList<>();
+
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpDbStats(pw, stats);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ SQL
+         MEMORY_USED:     1024
+  PAGECACHE_OVERFLOW:      256          MALLOC_SIZE:      512
+\s
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /** Verifies that {@link ActivityThread#dumpDbStats} handles null dbStats gracefully. */
+    @Test
+    public void testDumpDbStats_nullDbStats() {
+        final SQLiteDebug.PagerStats stats = new SQLiteDebug.PagerStats();
+        stats.memoryUsed = 1024 * 1024;
+        stats.pageCacheOverflow = 256 * 1024;
+        stats.largestMemAlloc = 512 * 1024;
+        stats.dbStats = null;
+
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpDbStats(pw, stats);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ SQL
+         MEMORY_USED:     1024
+  PAGECACHE_OVERFLOW:      256          MALLOC_SIZE:      512
+\s
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    /**
+     * Verifies that {@link ActivityThread#dumpDbStats} renders blank padding for connection stats
+     * when pageSize, dbSize, or lookaside are <= 0.
+     */
+    @Test
+    public void testDumpDbStats_zeroConnectionStats() {
+        final SQLiteDebug.PagerStats stats = new SQLiteDebug.PagerStats();
+        stats.memoryUsed = 1024 * 1024;
+        stats.pageCacheOverflow = 256 * 1024;
+        stats.largestMemAlloc = 512 * 1024;
+        stats.dbStats = new ArrayList<>();
+        stats.dbStats.add(new SQLiteDebug.DbStats(
+                "testZeroDb", 0, 0, /* lookaside= */ 0, /* hits= */ 5, /* misses= */ 2,
+                /* cacheSize= */ 20, /* arePoolStats= */ false));
+
+        final StringWriter sw = new StringWriter();
+        final PrintWriter pw = new PrintWriter(sw);
+
+        ActivityThread.dumpDbStats(pw, stats);
+        pw.flush();
+
+        final String result = sw.toString();
+        final String expected = """
+\s
+ SQL
+         MEMORY_USED:     1024
+  PAGECACHE_OVERFLOW:      256          MALLOC_SIZE:      512
+\s
+ DATABASES
+      pgsz     dbsz   Lookaside(b) cache hits cache misses cache size  Dbname
+PER CONNECTION STATS
+                                       5     2    20  testZeroDb
+POOL STATS
+     cache hits  cache misses    cache size  Dbname
+                """;
+
+        assertThat(result).isEqualTo(expected);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS)
+    public void testAcquireProviderInterrupted_releasesConnection() throws Exception {
+        verifyAcquireProviderInterruptedBehavior(/* flagEnabled= */ true);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS)
+    public void testAcquireProviderInterrupted_doesNotReleaseConnection_flagDisabled()
+            throws Exception {
+        verifyAcquireProviderInterruptedBehavior(/* flagEnabled= */ false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS)
+    public void testAcquireProviderTimeout_releasesConnection() throws Exception {
+        verifyAcquireProviderTimeoutBehavior(/* flagEnabled= */ true);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS)
+    public void testAcquireProviderTimeout_doesNotReleaseConnection_flagDisabled()
+            throws Exception {
+        verifyAcquireProviderTimeoutBehavior(/* flagEnabled= */ false);
+    }
+
+    /**
+     * Interface representing a test action to be executed within the context of
+     * {@link #runAcquireProviderTest(boolean, AcquireProviderTestRunnable)}.
+     */
+    private interface AcquireProviderTestRunnable {
+        /**
+         * Runs the test action.
+         *
+         * @param context the target context for the test.
+         * @param mockAm the mocked {@link IActivityManager} instance.
+         * @param mockConnection the mocked {@link IBinder} connection.
+         * @throws Exception if any error occurs during execution.
+         */
+        void run(Context context, IActivityManager mockAm, IBinder mockConnection)
+                throws Exception;
+    }
+
+    /**
+     * Helper method to run a test for {@link ActivityThread#acquireProvider} behavior.
+     *
+     * <p>This method sets up a mocked {@link IActivityManager} and a mocked provider connection,
+     * executes the provided test {@code runnable}, and verifies whether the provider connection
+     * was cleaned up (removed) based on the {@code flagEnabled} status.
+     *
+     * @param flagEnabled {@code true} if {@link Flags#FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS}
+     *                    is enabled and cleanup is expected; {@code false} otherwise.
+     * @param runnable the test action to execute.
+     * @throws Exception if any error occurs during reflection setup or test execution.
+     */
+    private void runAcquireProviderTest(boolean flagEnabled, AcquireProviderTestRunnable runnable)
+            throws Exception {
+        final IActivityManager originalAm = ActivityManager.getService();
+        final IActivityManager mockAm = mock(IActivityManager.class);
+        final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        // Setup mock connection and content provider holder
+        final ContentProviderHolder holder = new ContentProviderHolder(new ProviderInfo());
+        final IBinder mockConnection = mock(IBinder.class);
+        holder.connection = mockConnection;
+        holder.provider = null; // Forces waiting on the content provider
+        holder.mLocal = false;
+
+        when(mockAm.getContentProvider(any(), any(), any(), anyInt(), anyBoolean()))
+                .thenReturn(holder);
+        doAnswer(invocation -> {
+            assertThat(Thread.currentThread().isInterrupted()).isFalse();
+            return null;
+        }).when(mockAm).removeContentProvider(any(), anyBoolean());
+
+        // Substitute the Mock ActivityManager
+        final Field field = ActivityManager.class.getDeclaredField("IActivityManagerSingleton");
+        field.setAccessible(true);
+        final Singleton<IActivityManager> singleton = (Singleton<IActivityManager>) field.get(null);
+        final Field valField = Singleton.class.getDeclaredField("mInstance");
+        valField.setAccessible(true);
+        valField.set(singleton, mockAm);
+
+        try {
+            runnable.run(context, mockAm, mockConnection);
+
+            if (flagEnabled) {
+                // Verify that removeContentProvider was called to clean up the registered
+                // connection
+                verify(mockAm).removeContentProvider(mockConnection, true);
+            } else {
+                // Verify that removeContentProvider was NEVER called when flag is disabled
+                verify(mockAm, never()).removeContentProvider(any(), anyBoolean());
+            }
+        } finally {
+            // Restore original ActivityManager
+            valField.set(singleton, originalAm);
+        }
+    }
+
+    /**
+     * Helper method to verify the behavior of {@link ActivityThread#acquireProvider} when
+     * the calling thread is interrupted while waiting for the target provider.
+     *
+     * <p>When a provider is being acquired, if the provider is not yet ready, the acquiring
+     * thread blocks. If the thread is interrupted during this block:
+     * <ul>
+     *   <li>With {@code flagEnabled} set to {@code true}, the registered connection is removed and
+     *       the interrupted status of the thread is restored.
+     *   <li>With {@code flagEnabled} set to {@code false}, the connection is not cleaned up and
+     *       the thread's interrupted status is cleared.
+     * </ul>
+     *
+     * @param flagEnabled {@code true} if {@link Flags#FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS}
+     *                    is enabled; {@code false} otherwise.
+     * @throws Exception if any error occurs during reflection or provider acquisition mock setups.
+     */
+    private void verifyAcquireProviderInterruptedBehavior(boolean flagEnabled) throws Exception {
+        runAcquireProviderTest(flagEnabled, (context, mockAm, mockConnection) -> {
+            try {
+                // Set the thread interrupted status so `wait()` throws immediately
+                Thread.currentThread().interrupt();
+
+                final IContentProvider provider = ActivityThread.currentActivityThread()
+                        .acquireProvider(context, "test-auth", 0, true);
+
+                // The provider acquisition must fail and return null
+                assertThat(provider).isNull();
+
+                if (flagEnabled) {
+                    // Verify the interrupted status is restored
+                    assertThat(Thread.currentThread().isInterrupted()).isTrue();
+                } else {
+                    // Verify the interrupted status is NOT restored when flag is disabled
+                    assertThat(Thread.currentThread().isInterrupted()).isFalse();
+                }
+            } finally {
+                // Clear interrupted status of the current thread just in case
+                Thread.interrupted();
+            }
+        });
+    }
+
+    /**
+     * Helper method to verify the behavior of {@link ActivityThread#acquireProvider} when
+     * a timeout (or failure) occurs while waiting for the target provider to be published.
+     *
+     * <p>When a provider is being acquired, if the provider is not yet ready, the acquiring
+     * thread blocks. This method simulates a timeout/failure to publish the provider:
+     * <ul>
+     *   <li>With {@code flagEnabled} set to {@code true}, the registered connection must be
+     *       removed (cleaned up).
+     *   <li>With {@code flagEnabled} set to {@code false}, the connection is not cleaned up.
+     * </ul>
+     *
+     * @param flagEnabled {@code true} if {@link Flags#FLAG_CLEAN_UP_SPURIOUS_PROVIDER_CONNECTIONS}
+     *                    is enabled; {@code false} otherwise.
+     * @throws Exception if any error occurs during execution.
+     */
+    private void verifyAcquireProviderTimeoutBehavior(boolean flagEnabled) throws Exception {
+        runAcquireProviderTest(flagEnabled, (context, mockAm, mockConnection) -> {
+            final IContentProvider[] acquiredProvider = new IContentProvider[1];
+            final Exception[] exception = new Exception[1];
+            final CountDownLatch latch = new CountDownLatch(1);
+
+            // Start a separate thread to acquire the provider, as it will block
+            Thread thread = new Thread(() -> {
+                try {
+                    latch.countDown();
+                    acquiredProvider[0] = ActivityThread.currentActivityThread()
+                            .acquireProvider(context, "test-auth", 0, true);
+                } catch (Exception e) {
+                    exception[0] = e;
+                }
+            });
+
+            thread.start();
+            latch.await();
+
+            // Wait for the thread to enter TIMED_WAITING state (waiting on the provider lock)
+            PollingCheck.waitFor(2000, () -> thread.getState() == Thread.State.TIMED_WAITING);
+
+            // Simulate timeout/failure to publish by notifying the thread with a holder that
+            // has a null provider. This will cause acquireProvider to return null and trigger
+            // cleanup.
+            ContentProviderHolder failedHolder = new ContentProviderHolder(new ProviderInfo());
+            failedHolder.provider = null;
+
+            IApplicationThread appThread = ActivityThread.currentActivityThread()
+                    .getApplicationThread();
+            // published=false signals failure to publish to the waiting thread
+            appThread.notifyContentProviderPublishStatus(failedHolder, "test-auth", 0, false);
+
+            thread.join(5000);
+
+            if (thread.isAlive()) {
+                thread.interrupt();
+                fail("Thread did not wake up after notification");
+            }
+
+            if (exception[0] != null) {
+                throw exception[0];
+            }
+
+            // The acquireProvider call should have returned null due to the timeout/failure
+            assertThat(acquiredProvider[0]).isNull();
+        });
     }
 }

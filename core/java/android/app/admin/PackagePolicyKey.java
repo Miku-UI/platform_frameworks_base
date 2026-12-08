@@ -20,6 +20,7 @@ import static android.app.admin.PolicyUpdateReceiver.EXTRA_PACKAGE_NAME;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_BUNDLE_KEY;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_KEY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -37,10 +38,8 @@ import java.io.IOException;
 import java.util.Objects;
 
 /**
- * Class used to identify a policy that relates to a certain package
- * (e.g. {@link DevicePolicyManager#setUninstallBlocked}).
- *
- * @hide
+ * Class used to identify a policy that relates to a certain package (e.g. {@link
+ * DevicePolicyManager#setUninstallBlocked}).
  */
 @SystemApi
 public final class PackagePolicyKey extends PolicyKey {
@@ -48,9 +47,6 @@ public final class PackagePolicyKey extends PolicyKey {
 
     private final String mPackageName;
 
-    /**
-     * @hide
-     */
     @TestApi
     public PackagePolicyKey(@NonNull String key, @NonNull String packageName) {
         super(key);
@@ -63,46 +59,35 @@ public final class PackagePolicyKey extends PolicyKey {
         mPackageName = source.readString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public PackagePolicyKey(String key) {
         super(key);
         mPackageName = null;
     }
 
-    /**
-     * Returns the package name this policy relates to.
-     */
+    /** Returns the package name this policy relates to. */
     @NonNull
     public String getPackageName() {
         return mPackageName;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void saveToXml(TypedXmlSerializer serializer) throws IOException {
         serializer.attribute(/* namespace= */ null, ATTR_POLICY_IDENTIFIER, getIdentifier());
         serializer.attribute(/* namespace= */ null, ATTR_PACKAGE_NAME, mPackageName);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public PackagePolicyKey readFromXml(TypedXmlPullParser parser)
             throws XmlPullParserException, IOException {
-        String policyKey = parser.getAttributeValue(/* namespace= */ null,
-                ATTR_POLICY_IDENTIFIER);
+        String policyKey = parser.getAttributeValue(/* namespace= */ null, ATTR_POLICY_IDENTIFIER);
         String packageName = parser.getAttributeValue(/* namespace= */ null, ATTR_PACKAGE_NAME);
         return new PackagePolicyKey(policyKey, packageName);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void writeToBundle(Bundle bundle) {
         bundle.putString(EXTRA_POLICY_KEY, getIdentifier());
@@ -127,8 +112,11 @@ public final class PackagePolicyKey extends PolicyKey {
 
     @Override
     public String toString() {
-        return "PackagePolicyKey{mPolicyKey= " + getIdentifier()
-                + "; mPackageName= " + mPackageName + "}";
+        return "PackagePolicyKey{mPolicyKey= "
+                + getIdentifier()
+                + "; mPackageName= "
+                + mPackageName
+                + "}";
     }
 
     @Override

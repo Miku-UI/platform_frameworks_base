@@ -18,6 +18,7 @@ package android.location;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -48,8 +49,6 @@ import java.util.Arrays;
  *   <li>For interpolation procedures, refer to the "Application of IONEX TEC Maps" section within
  *       the IONEX specification.
  * </ul>
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_SUPPORT_IONEX_ASSISTANCE)
 @SystemApi
@@ -179,9 +178,8 @@ public final class IonexAssistance implements Parcelable {
 
         /**
          * Mapping functions for TEC determination.
-         *
-         * @hide
          */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef({MAPPING_FUNCTION_NONE, MAPPING_FUNCTION_COSZ, MAPPING_FUNCTION_QFAC})
         public @interface MappingFunction {}

@@ -40,6 +40,7 @@ import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.media.NotificationMediaManager
 import com.android.systemui.media.dialog.MediaOutputDialogManager
 import com.android.systemui.notifications.content.icon.FakeNotificationPackage
+import com.android.systemui.notifications.visualalerts.briefs.domain.notificationBriefContentExtractor
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.plugins.statusbar.statusBarStateController
@@ -64,7 +65,7 @@ import com.android.systemui.statusbar.notification.collection.NotificationEntryB
 import com.android.systemui.statusbar.notification.collection.PipelineEntry
 import com.android.systemui.statusbar.notification.collection.buildNotificationEntry
 import com.android.systemui.statusbar.notification.collection.buildSummaryNotificationEntry
-import com.android.systemui.statusbar.notification.collection.coordinator.SummarizationDecorator
+import com.android.systemui.statusbar.notification.collection.coordinator.summarizationDecorator as kosmosSummarizationDecorator
 import com.android.systemui.statusbar.notification.collection.mockNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
@@ -93,6 +94,7 @@ import com.android.systemui.statusbar.policy.SmartReplyInflaterImpl
 import com.android.systemui.statusbar.policy.SmartReplyStateInflaterImpl
 import com.android.systemui.statusbar.policy.dagger.RemoteInputViewSubcomponent
 import com.android.systemui.util.Assert.runWithCurrentThreadAsMainThread
+import com.android.systemui.util.animation.data.repository.animationStatusRepository
 import com.android.systemui.util.concurrency.FakeExecutor
 import com.android.systemui.util.time.fakeSystemClock
 import java.util.concurrent.CountDownLatch
@@ -107,8 +109,8 @@ import org.mockito.Mockito
 import org.mockito.kotlin.whenever
 
 class ExpandableNotificationRowBuilder(
-    private val context: Context,
-    private val kosmos: Kosmos,
+    val context: Context,
+    val kosmos: Kosmos,
     dependency: TestableDependency,
     featureFlags: FakeFeatureFlagsClassic = FakeFeatureFlagsClassic(),
     private val createStatusBarIcons: Boolean = true,
@@ -135,6 +137,7 @@ class ExpandableNotificationRowBuilder(
     private val mFakeSystemClock = kosmos.fakeSystemClock
     private val mMainExecutor = FakeExecutor(mFakeSystemClock)
     private val mHeadsUpStyleProvider: HeadsUpStyleProvider
+    private val animationStatusRepository = kosmos.animationStatusRepository
 
     init {
         featureFlags.setDefault(Flags.BIGPICTURE_NOTIFICATION_LAZY_LOADING)
@@ -202,10 +205,9 @@ class ExpandableNotificationRowBuilder(
             }
         val conversationProcessor =
             ConversationNotificationProcessor(
-                context,
                 Mockito.mock(LauncherApps::class.java, STUB_ONLY),
                 Mockito.mock(ConversationNotificationManager::class.java, STUB_ONLY),
-                decorator = Mockito.mock(SummarizationDecorator::class.java, STUB_ONLY),
+                decorator = kosmos.kosmosSummarizationDecorator,
             )
 
         mContentBinder =
@@ -218,6 +220,7 @@ class ExpandableNotificationRowBuilder(
                 notifLayoutInflaterFactoryProvider,
                 mHeadsUpStyleProvider,
                 kosmos.promotedNotificationContentExtractor,
+                kosmos.notificationBriefContentExtractor,
                 kosmos.notificationRowContentBinderLogger,
             )
         mContentBinder.setInflateSynchronously(true)
@@ -267,6 +270,8 @@ class ExpandableNotificationRowBuilder(
             NotificationOptimizedLinearLayoutFactory(),
             { Mockito.mock(NotificationViewFlipperFactory::class.java) },
             kosmos.notificationRowIconViewInflaterFactory,
+            kosmos.centralizedImageLayoutInflaterFactory,
+            kosmos.notificationImageViewFactory,
         )
     }
 
@@ -276,14 +281,13 @@ class ExpandableNotificationRowBuilder(
     ): ExpandableNotificationRow {
         val children = ArrayList<NotificationEntry>()
         for (i in 0..<childCount) {
-            val childEntry =
-                kosmos.buildNotificationEntry {
-                    Notification.Builder(context, "channel")
-                        .setSmallIcon(R.drawable.ic_person)
-                        .setGroup("group")
-                    channel?.let { setChannel(channel) }
-                }
-            childEntry.row = kosmos.createRowWithEntry(childEntry)
+            val childEntry = kosmos.buildNotificationEntry {
+                Notification.Builder(context, "channel")
+                    .setSmallIcon(R.drawable.ic_person)
+                    .setGroup("group")
+                channel?.let { setChannel(channel) }
+            }
+            childEntry.row = createRow(childEntry)
             children.add(childEntry)
         }
         val summary =
@@ -297,10 +301,53 @@ class ExpandableNotificationRowBuilder(
                     channel?.let { setChannel(channel) }
                 },
             )
-        summary.row = kosmos.createRowWithEntry(summary)
+        summary.row = createRow(summary)
         for (child in children) {
             summary.row.addChildNotification(child.row)
         }
+        summary.row.updateChildrenAppearance()
+        return summary.row
+    }
+
+    fun createRowGroup(
+        childrenNotifications: List<Notification>,
+        summaryNotification: Notification? = null,
+        channel: NotificationChannel? = null,
+    ): ExpandableNotificationRow {
+        val children = ArrayList<NotificationEntry>()
+        for (notification in childrenNotifications) {
+            val childEntry =
+                kosmos.buildNotificationEntry(notification) {
+                    modifyNotification(context).setGroup("groupId")
+                    channel?.let { setChannel(channel) }
+                }
+            childEntry.row = createRow(childEntry)
+            children.add(childEntry)
+        }
+        val summary =
+            if (summaryNotification != null) {
+                kosmos.buildSummaryNotificationEntry(children) {
+                    setNotification(summaryNotification)
+                    modifyNotification(context).setGroupSummary(true).setGroup("groupId")
+                    channel?.let { setChannel(channel) }
+                }
+            } else {
+                kosmos.buildSummaryNotificationEntry(
+                    children,
+                    {
+                        modifyNotification(context)
+                            .setSmallIcon(R.drawable.ic_person)
+                            .setGroupSummary(true)
+                            .setGroup("groupId")
+                        channel?.let { setChannel(channel) }
+                    },
+                )
+            }
+        summary.row = createRow(summary)
+        for (child in children) {
+            summary.row.addChildNotification(child.row)
+        }
+        summary.row.updateChildrenAppearance()
         return summary.row
     }
 
@@ -352,12 +399,10 @@ class ExpandableNotificationRowBuilder(
                 NotificationManager.IMPORTANCE_DEFAULT,
             )
         channel.isBlockable = true
-        if (notification.isImportantConversation) {
-            channel.setImportantConversation(true)
-        }
 
         val promoted = notification.isOngoingEvent && notification.isRequestPromotedOngoing
         val packageName = fakePackage?.packageName ?: PKG
+        val computerControlEligible = notification.hasFlag(Notification.FLAG_COMPUTER_CONTROL)
         val entry =
             NotificationEntryBuilder()
                 .setPkg(packageName)
@@ -371,14 +416,9 @@ class ExpandableNotificationRowBuilder(
                 .setChannel(channel)
                 .setFlag(context, Notification.FLAG_PROMOTED_ONGOING, promoted)
                 .setFlag(context, Notification.FLAG_CAN_COLORIZE, notification.isColorizedRequested)
+                .setFlag(context, Notification.FLAG_COMPUTER_CONTROL, computerControlEligible)
+                .setEligibleForAnimatedBackground(computerControlEligible)
                 .build()
-
-        // it is for mitigating Rank building process.
-        if (notification.isConversationStyleNotification) {
-            val rb = RankingBuilder(entry.ranking)
-            rb.setIsConversation(true)
-            entry.ranking = rb.build()
-        }
 
         return generateRow(entry, INFLATION_FLAGS, fakePackage)
     }
@@ -436,8 +476,8 @@ class ExpandableNotificationRowBuilder(
             Mockito.mock(NotificationRebindingTracker::class.java, STUB_ONLY),
             Mockito.mock(BundleInteractionLogger::class.java, STUB_ONLY),
             Mockito.mock(NotificationActivityStarter::class.java, STUB_ONLY),
-            kosmos.notificationUiEligibilityChecker,
-            kosmos.automationNotificationBackgroundProvider,
+            kosmos.animatedNotificationBackgroundProvider,
+            animationStatusRepository,
         )
         row.setAboveShelfChangedListener {}
         return row
@@ -451,6 +491,12 @@ class ExpandableNotificationRowBuilder(
         // NOTE: This flag is read when the ExpandableNotificationRow is inflated, so it needs to be
         //  set, but we do not want to override an existing value that is needed by a specific test.
 
+        applyRankingFakes(entry)
+
+        if (!entry.summarization.isNullOrEmpty()) {
+            kosmos.kosmosSummarizationDecorator.decorateSummarization(entry, null)
+        }
+
         val row = initRow(entry, fakePackage)
         entry.row = row
         if (createStatusBarIcons) {
@@ -462,9 +508,8 @@ class ExpandableNotificationRowBuilder(
         mBindStage.getStageParams(entry).requireContentViews(extraInflationFlags)
         inflateAndWait(entry)
 
-        if (entry.sbn.notification.isRecentlyAudiblyAlerted) {
-            row.setLastAudiblyAlertedMs(System.currentTimeMillis())
-        }
+        applyRowFakes(entry, row)
+        cleanupTestFakes(entry)
         return row
     }
 
@@ -481,38 +526,92 @@ class ExpandableNotificationRowBuilder(
         assertTrue(countDownLatch.await(500, TimeUnit.MILLISECONDS))
     }
 
+    private fun applyRankingFakes(entry: NotificationEntry) {
+        val notification = entry.sbn.notification
+        val nasSummary = notification.extras.getCharSequence(FAKE_NAS_SUMMARY)
+
+        if (notification.isConversationStyleNotification || nasSummary != null) {
+            val rankingBuilder = RankingBuilder(entry.ranking)
+
+            if (notification.isConversationStyleNotification) {
+                val channel =
+                    entry.ranking.channel
+                        ?: NotificationChannel("id", "name", NotificationManager.IMPORTANCE_DEFAULT)
+                channel.apply {
+                    setConversationId(parentChannelId ?: "parent", conversationId ?: "convo")
+                    setImportantConversation(notification.isImportantConversation)
+                }
+                rankingBuilder.setIsConversation(true).setChannel(channel)
+            }
+
+            if (nasSummary != null) {
+                rankingBuilder.setSummarization(nasSummary.toString())
+            }
+
+            entry.ranking = rankingBuilder.build()
+        }
+    }
+
+    private fun applyRowFakes(entry: NotificationEntry, row: ExpandableNotificationRow) {
+        if (entry.sbn.notification.isRecentlyAudiblyAlerted) {
+            row.setLastAudiblyAlertedMs(System.currentTimeMillis())
+        }
+    }
+
+    private fun cleanupTestFakes(entry: NotificationEntry) {
+        // Clean up all test-only fake extras
+        entry.sbn.notification.extras?.keySet()?.removeAll { it.startsWith("test.fake.") }
+    }
+
     companion object {
         private const val APP_NAME = "appName"
         private const val PKG = "com.android.systemui"
         private const val UID = 1000
         private val USER_HANDLE = UserHandle.of(ActivityManager.getCurrentUser())
+
         private const val INFLATION_FLAGS = FLAG_CONTENT_VIEW_ALL
-        private const val IS_CONVERSATION_FLAG = "test.isConversation"
-        private const val IS_IMPORTANT_CONVERSATION_FLAG = "test.isImportantConversation"
-        private const val IS_RECENTLY_AUDIBLY_ALERTED_FLAG = "test.isRecentlyAudiblyAlerted"
+
+        private const val FAKE_CONVERSATION = "test.fake.ranking.is_conversation"
+        private const val FAKE_IMPORTANT_CONVERSATION =
+            "test.fake.ranking.is_important_conversation"
+        private const val FAKE_RECENTLY_AUDIBLY_ALERTED = "test.fake.row.last_audibly_alerted"
+        private const val FAKE_NAS_SUMMARY = "test.fake.ranking.nas_summary"
+
+        private const val EXTRA_APP_SUMMARIZATION = "android.app.extra.app_summarization"
+        private const val EXTRA_CONTAINS_SUMMARIZATION = "android.app.extra.contains_summarization"
 
         private val Notification.isConversationStyleNotification
-            get() = extras.getBoolean(IS_CONVERSATION_FLAG, false)
+            get() = extras.getBoolean(FAKE_CONVERSATION, false)
 
         private val Notification.isImportantConversation
-            get() = extras.getBoolean(IS_IMPORTANT_CONVERSATION_FLAG, false)
+            get() = extras.getBoolean(FAKE_IMPORTANT_CONVERSATION, false)
 
         private val Notification.isRecentlyAudiblyAlerted
-            get() = extras.getBoolean(IS_RECENTLY_AUDIBLY_ALERTED_FLAG, false)
+            get() = extras.getBoolean(FAKE_RECENTLY_AUDIBLY_ALERTED, false)
 
         private val STUB_ONLY = Mockito.withSettings().stubOnly()
 
         fun markAsRecentlyAudiblyAlerted(builder: Notification.Builder) {
-            builder.addExtras(bundleOf(IS_RECENTLY_AUDIBLY_ALERTED_FLAG to true))
+            builder.addExtras(bundleOf(FAKE_RECENTLY_AUDIBLY_ALERTED to true))
         }
 
         fun markAsConversation(builder: Notification.Builder, isImportant: Boolean = false) {
             builder.addExtras(
+                bundleOf(FAKE_CONVERSATION to true, FAKE_IMPORTANT_CONVERSATION to isImportant)
+            )
+        }
+
+        fun markAsSummarizedByApp(builder: Notification.Builder, summaryText: CharSequence) {
+            builder.addExtras(
                 bundleOf(
-                    IS_CONVERSATION_FLAG to true,
-                    IS_IMPORTANT_CONVERSATION_FLAG to isImportant,
+                    EXTRA_APP_SUMMARIZATION to summaryText,
+                    EXTRA_CONTAINS_SUMMARIZATION to true,
                 )
             )
+        }
+
+        fun markAsSummarizedByNAS(builder: Notification.Builder, summaryText: CharSequence) {
+            builder.addExtras(bundleOf(FAKE_NAS_SUMMARY to summaryText))
         }
     }
 }

@@ -93,8 +93,18 @@ object CustomizationProviderContract {
                  * resource ID from the system UI package.
                  */
                 const val ICON = "icon"
+                /**
+                 * String. Optional package name where [ICON] is hosted. If null, the SystemUI
+                 * package is assumed.
+                 */
+                const val ICON_PACKAGE_NAME = "icon_package_name"
                 /** Integer. `1` if the affordance is enabled or `0` if it disabled. */
                 const val IS_ENABLED = "is_enabled"
+                /**
+                 * String. Optional title for a dialog that can be shown to the user when they click
+                 * on the disabled affordance.
+                 */
+                const val ENABLEMENT_TITLE = "enablement_title"
                 /**
                  * String. Text to be shown to the user if the affordance is disabled and the user
                  * selects the affordance.
@@ -112,10 +122,25 @@ object CustomizationProviderContract {
                  */
                 const val ENABLEMENT_ACTION_INTENT = "enablement_action_intent"
                 /**
-                 * Byte array. Optional parcelled `Intent` to use to start an activity that can be
-                 * used to configure the affordance.
+                 * String. Optional URI-formatted `Intent` (formatted using
+                 * `Intent#toUri(Intent.URI_INTENT_SCHEME)` used to start an activity when the
+                 * enablement dialog is cancelled.
+                 */
+                const val ENABLEMENT_ACTION_CANCEL_INTENT = "enablement_action_cancel_intent"
+                /**
+                 * String. Optional parcelled `Intent` to use to start an activity that can be used
+                 * to configure the affordance.
                  */
                 const val CONFIGURE_INTENT = "configure_intent"
+                /** String. Optional title for the deletion confirmation dialog. */
+                const val DELETE_TITLE = "delete_title"
+                /** String. Optional description for the deletion confirmation dialog. */
+                const val DELETE_DESCRIPTION = "delete_description"
+                /**
+                 * PendingIntent (parcelable or Intent URI). Optional PendingIntent to execute when
+                 * deletion is confirmed.
+                 */
+                const val DELETE_CONFIRMATION_ACTION_INTENT = "delete_confirmation_action_intent"
             }
         }
 

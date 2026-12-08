@@ -54,11 +54,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.DreamManager;
 import android.content.Context;
 import android.hardware.display.DisplayManagerInternal;
 import android.os.PowerManager;
 import android.os.PowerSaveState;
-import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -70,8 +70,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.android.internal.util.LatencyTracker;
 import com.android.server.LocalServices;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
-import com.android.server.display.feature.flags.Flags;
-import com.android.server.power.feature.PowerManagerFlags;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -119,15 +117,13 @@ public class PowerGroupTest {
     @Mock private Notifier mNotifier;
     @Mock private DisplayManagerInternal mDisplayManagerInternal;
     @Mock private VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
-    @Mock private PowerManagerFlags mFeatureFlags;
-
 
     @Before
     public void setUp() {
         MockitoAnnotations.initMocks(this);
         mPowerGroup = new PowerGroup(GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
                 /* isDefaultGroupAdjacent */  true);
     }
 
@@ -151,9 +147,15 @@ public class PowerGroupTest {
     public void testDreamPowerGroup() {
         assertTrue(mPowerGroup.isDefaultGroupAdjacent());
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_AWAKE);
-        mPowerGroup.dreamLocked(TIMESTAMP1, UID, /* allowWake= */ false);
+        mPowerGroup.dreamLocked(
+                TIMESTAMP1,
+                UID,
+                /* allowWake= */ false,
+                DreamManager.DREAM_START_REASON_TEST_REQUESTED);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DREAMING);
         assertThat(mPowerGroup.isSandmanSummonedLocked()).isTrue();
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_TEST_REQUESTED);
         verify(mWakefulnessCallbackMock).onWakefulnessChangedLocked(eq(GROUP_ID),
                 eq(WAKEFULNESS_DREAMING), eq(TIMESTAMP1), eq(GO_TO_SLEEP_REASON_APPLICATION),
                 eq(UID), /* opUid= */anyInt(), /* opPackageName= */ isNull(), /* details= */
@@ -167,6 +169,8 @@ public class PowerGroupTest {
         mPowerGroup.dozeLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_TIMEOUT);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DOZING);
         assertThat(mPowerGroup.isSandmanSummonedLocked()).isTrue();
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_POWER_MANAGER_REQUESTED);
         verify(mWakefulnessCallbackMock).onWakefulnessChangedLocked(eq(GROUP_ID),
                 eq(WAKEFULNESS_DOZING), eq(TIMESTAMP1), eq(GO_TO_SLEEP_REASON_TIMEOUT),
                 eq(UID), /* opUid= */ anyInt(), /* opPackageName= */ isNull(),
@@ -193,6 +197,8 @@ public class PowerGroupTest {
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_AWAKE);
         mPowerGroup.sleepLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_DEVICE_FOLD);
         assertThat(mPowerGroup.isSandmanSummonedLocked()).isTrue();
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_UNKNOWN);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
         verify(mWakefulnessCallbackMock).onWakefulnessChangedLocked(eq(GROUP_ID),
                 eq(WAKEFULNESS_ASLEEP), eq(TIMESTAMP1), eq(GO_TO_SLEEP_REASON_DEVICE_FOLD),
@@ -208,8 +214,16 @@ public class PowerGroupTest {
                 eq(UID), /* opUid= */ anyInt(), /* opPackageName= */ isNull(),
                 /* details= */ isNull());
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DOZING);
-        assertThat(mPowerGroup.dreamLocked(TIMESTAMP2, UID, /* allowWake= */ false)).isFalse();
+        assertThat(
+                        mPowerGroup.dreamLocked(
+                                TIMESTAMP2,
+                                UID,
+                                /* allowWake= */ false,
+                                DreamManager.DREAM_START_REASON_UNKNOWN))
+                .isFalse();
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DOZING);
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_POWER_MANAGER_REQUESTED);
         verify(mWakefulnessCallbackMock, never()).onWakefulnessChangedLocked(
                 eq(GROUP_ID), /* wakefulness= */ eq(WAKEFULNESS_DREAMING), eq(TIMESTAMP2),
                 /* reason= */ anyInt(), eq(UID), /* opUid= */ anyInt(), /* opPackageName= */ any(),
@@ -224,8 +238,16 @@ public class PowerGroupTest {
                 eq(UID), /* opUid= */ anyInt(), /* opPackageName= */ isNull(),
                 /* details= */ isNull());
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DOZING);
-        assertThat(mPowerGroup.dreamLocked(TIMESTAMP2, UID, /* allowWake= */ true)).isTrue();
+        assertThat(
+                        mPowerGroup.dreamLocked(
+                                TIMESTAMP2,
+                                UID,
+                                /* allowWake= */ true,
+                                DreamManager.DREAM_START_REASON_UNKNOWN))
+                .isTrue();
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DREAMING);
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_UNKNOWN);
         verify(mWakefulnessCallbackMock).onWakefulnessChangedLocked(
                 eq(GROUP_ID), /* wakefulness= */ eq(WAKEFULNESS_DREAMING), eq(TIMESTAMP2),
                 /* reason= */ anyInt(), eq(UID), /* opUid= */ anyInt(), /* opPackageName= */ any(),
@@ -334,7 +356,6 @@ public class PowerGroupTest {
 
     @Test
     public void testUpdateWhileAwake_UpdatesDisplayPowerRequest_policyOff() {
-        when(mFeatureFlags.isSeparateTimeoutsFlickerEnabled()).thenReturn(true);
         mPowerGroup.dozeLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_APPLICATION);
 
         final boolean batterySaverEnabled = true;
@@ -581,28 +602,9 @@ public class PowerGroupTest {
                 anyLong(), anyInt(), anyInt(), anyInt(), anyString(), anyString());
     }
 
-    // --- Tests with separateTimeouts Flag DISABLED ---
-
-    @Test
-    @RequiresFlagsDisabled(Flags.FLAG_SEPARATE_TIMEOUTS)
-    public void dozeLocked_flagDisabled_fromAsleep_returnsFalse() throws Exception {
-        mPowerGroup.sleepLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_TIMEOUT);
-        assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
-
-        // allowSleepToDozeTransition is ignored when flag is false
-        boolean result = mPowerGroup.dozeLocked(TIMESTAMP2, UID,
-                PowerManager.GO_TO_SLEEP_REASON_TIMEOUT, true);
-
-        assertFalse("Should return false from ASLEEP when flag is disabled", result);
-        assertEquals(WAKEFULNESS_ASLEEP, mPowerGroup.getWakefulnessLocked());
-        verify(mWakefulnessCallbackMock, never()).onWakefulnessChangedLocked(anyInt(), anyInt(),
-                anyLong(), anyInt(), anyInt(), anyInt(), anyString(), anyString());
-    }
-
     // --- Tests with separateTimeouts Flag ENABLED ---
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SEPARATE_TIMEOUTS)
     public void dozeLocked_flagEnabled_fromAsleep_allowTransitionFalse_returnsFalse() {
         mPowerGroup.sleepLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_TIMEOUT);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
@@ -617,7 +619,6 @@ public class PowerGroupTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SEPARATE_TIMEOUTS)
     public void dozeLocked_flagEnabled_fromAsleep_allowTransitionTrue_doesNotReturnEarly() {
         mPowerGroup.sleepLocked(TIMESTAMP1, UID, GO_TO_SLEEP_REASON_TIMEOUT);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_ASLEEP);
@@ -687,8 +688,11 @@ public class PowerGroupTest {
                 .setBatterySaverEnabled(batterySaverEnabled)
                 .setBrightnessFactor(brightnessFactor)
                 .build();
-        mPowerGroup.dreamLocked(TIMESTAMP1, UID, /* allowWake= */ false);
+        mPowerGroup.dreamLocked(
+                TIMESTAMP1, UID, /* allowWake= */ false, DreamManager.DREAM_START_REASON_UNKNOWN);
         assertThat(mPowerGroup.getWakefulnessLocked()).isEqualTo(WAKEFULNESS_DREAMING);
+        assertThat(mPowerGroup.getSandmanSummonReasonLocked())
+                .isEqualTo(DreamManager.DREAM_START_REASON_UNKNOWN);
         mPowerGroup.setWakeLockSummaryLocked(WAKE_LOCK_SCREEN_BRIGHT);
         mPowerGroup.updateLocked(/* screenBrightnessOverride= */ BRIGHTNESS,
                 /* overrideTag= */ null,
@@ -899,8 +903,8 @@ public class PowerGroupTest {
 
         mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
-                /* isDefaultGroupAdjacent */  true);
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
+                /* isDefaultGroupAdjacent */  false);
 
         assertThat(mPowerGroup.getScreenDimDurationOverrideLocked(DEFAULT_TIMEOUT))
                 .isEqualTo(DEFAULT_TIMEOUT);
@@ -915,7 +919,7 @@ public class PowerGroupTest {
 
         mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
                 /* isDefaultGroupAdjacent */  false);
         assertFalse(mPowerGroup.isDefaultGroupAdjacent());
     }
@@ -934,8 +938,8 @@ public class PowerGroupTest {
 
         mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
-                /* isDefaultGroupAdjacent */  true);
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
+                /* isDefaultGroupAdjacent */  false);
 
         assertThat(mPowerGroup.getScreenDimDurationOverrideLocked(DEFAULT_TIMEOUT))
                 .isEqualTo(DEFAULT_TIMEOUT);
@@ -964,8 +968,8 @@ public class PowerGroupTest {
 
         mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
-                /* isDefaultGroupAdjacent */  true);
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
+                /* isDefaultGroupAdjacent */  false);
 
         assertThat(mPowerGroup.getScreenDimDurationOverrideLocked(DEFAULT_TIMEOUT))
                 .isEqualTo(dimDurationOverride);
@@ -994,12 +998,44 @@ public class PowerGroupTest {
 
         mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
                 mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
-                /* supportsSandman= */ true, TIMESTAMP_CREATE, mFeatureFlags,
-                /* isDefaultGroupAdjacent */  true);
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
+                /* isDefaultGroupAdjacent */  false);
 
         assertThat(mPowerGroup.getScreenDimDurationOverrideLocked(DEFAULT_TIMEOUT))
                 .isEqualTo(screenOffTimeoutOverride);
         assertThat(mPowerGroup.getScreenOffTimeoutOverrideLocked(DEFAULT_TIMEOUT))
                 .isEqualTo(screenOffTimeoutOverride);
+    }
+
+    @Test
+    public void testTimeoutsOverride_defaultGroupAdjacent_noOverride() {
+        LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
+        LocalServices.addService(VirtualDeviceManagerInternal.class, mVirtualDeviceManagerInternal);
+
+        final long dimDurationOverride = DEFAULT_TIMEOUT * 3;
+        final long screenOffTimeoutOverride = DEFAULT_TIMEOUT * 5;
+
+        when(mDisplayManagerInternal.getDisplayIdsForGroup(NON_DEFAULT_GROUP_ID))
+                .thenReturn(new int[] {NON_DEFAULT_DISPLAY_ID});
+        when(mVirtualDeviceManagerInternal.getDeviceIdForDisplayId(NON_DEFAULT_DISPLAY_ID))
+                .thenReturn(VIRTUAL_DEVICE_ID);
+        when(mVirtualDeviceManagerInternal.isValidVirtualDeviceId(VIRTUAL_DEVICE_ID))
+                .thenReturn(true);
+        when(mVirtualDeviceManagerInternal.getDimDurationMillisForDeviceId(VIRTUAL_DEVICE_ID))
+                .thenReturn(dimDurationOverride);
+        when(mVirtualDeviceManagerInternal.getScreenOffTimeoutMillisForDeviceId(VIRTUAL_DEVICE_ID))
+                .thenReturn(screenOffTimeoutOverride);
+
+        // Create a PowerGroup that is default group adjacent
+        mPowerGroup = new PowerGroup(NON_DEFAULT_GROUP_ID, mWakefulnessCallbackMock, mNotifier,
+                mDisplayManagerInternal, WAKEFULNESS_AWAKE, /* ready= */ true,
+                /* supportsSandman= */ true, TIMESTAMP_CREATE,
+                /* isDefaultGroupAdjacent */  true);
+
+        // Verifies that custom VDM screen timeouts are ignored for default group adjacent displays
+        assertThat(mPowerGroup.getScreenDimDurationOverrideLocked(DEFAULT_TIMEOUT))
+                .isEqualTo(DEFAULT_TIMEOUT);
+        assertThat(mPowerGroup.getScreenOffTimeoutOverrideLocked(DEFAULT_TIMEOUT))
+                .isEqualTo(DEFAULT_TIMEOUT);
     }
 }

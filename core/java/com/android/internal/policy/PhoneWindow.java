@@ -16,8 +16,6 @@
 
 package com.android.internal.policy;
 
-import static android.provider.Settings.Global.DEVELOPMENT_FORCE_RESIZABLE_ACTIVITIES;
-import static android.provider.Settings.Global.DEVELOPMENT_RENDER_SHADOWS_IN_COMPOSITOR;
 import static android.view.View.SYSTEM_UI_LAYOUT_FLAGS;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -39,6 +37,7 @@ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMA
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_OVERRIDE_LAYOUT_IN_DISPLAY_CUTOUT_MODE;
 import static android.view.WindowManager.LayoutParams.RENDERING_HINT_FORCE_DRAW_BAR_BACKGROUNDS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UiContext;
@@ -145,9 +144,8 @@ import java.util.List;
  * <p>
  * todo: need to pull the generic functionality out into a base class
  * in android.widget.
- *
- * @hide
  */
+@Hide
 public class PhoneWindow extends Window implements MenuBuilder.Callback {
 
     private final static String TAG = "PhoneWindow";
@@ -164,11 +162,6 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
                 return new Pair<>(insetsToApply,
                         insets.inset(insetsToApply).consumeSystemWindowInsets());
             };
-
-    /* If true, shadows drawn around the window will be rendered by the system compositor. If
-     * false, shadows will be drawn by the client by setting an elevation on the root view and
-     * the contents will be inset by the shadow radius. */
-    public final boolean mRenderShadowsInCompositor;
 
     private static final boolean DEBUG = false;
 
@@ -404,8 +397,6 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
     public PhoneWindow(@UiContext Context context) {
         super(context);
         mLayoutInflater = LayoutInflater.from(context);
-        mRenderShadowsInCompositor = Settings.Global.getInt(context.getContentResolver(),
-                DEVELOPMENT_RENDER_SHADOWS_IN_COMPOSITOR, 1) != 0;
         mProxyOnBackInvokedDispatcher = new ProxyOnBackInvokedDispatcher(context);
         mAllowFloatingWindowsFillScreen = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_allowFloatingWindowsFillScreen);
@@ -439,11 +430,7 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
                 onViewRootImplSet(viewRoot);
             }
         }
-        // Even though the device doesn't support picture-in-picture mode,
-        // an user can force using it through developer options.
-        boolean forceResizable = Settings.Global.getInt(context.getContentResolver(),
-                DEVELOPMENT_FORCE_RESIZABLE_ACTIVITIES, 0) != 0;
-        mSupportsPictureInPicture = forceResizable || context.getPackageManager().hasSystemFeature(
+        mSupportsPictureInPicture = context.getPackageManager().hasSystemFeature(
                 PackageManager.FEATURE_PICTURE_IN_PICTURE);
         mActivityConfigCallback = activityConfigCallback;
     }
@@ -1967,8 +1954,15 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
 
     @Override
     public void setLocalFocus(boolean hasFocus, boolean inTouchMode) {
+        final WindowManager.LayoutParams attrs = getAttributes();
+        if (com.android.window.flags.Flags.enforceFlagLocalTouchModeForSetLocalFocusApi()
+                && (attrs.flags & WindowManager.LayoutParams.FLAG_LOCAL_FOCUS_MODE) == 0) {
+            Log.w(TAG,
+                    "setLocalFocus called on a window that is not in local focus mode! Ignoring.");
+            return;
+        }
         ViewRootImpl viewRoot = getViewRootImpl();
-        viewRoot.windowFocusChanged(hasFocus);
+        viewRoot.windowFocusChanged(hasFocus, View.FOCUS_UNDEFINED);
         viewRoot.touchModeChanged(inTouchMode);
     }
 
@@ -2913,7 +2907,7 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
         return contentParent;
     }
 
-    /** @hide */
+    @Hide
     public void alwaysReadCloseOnTouchAttr() {
         mAlwaysReadCloseOnTouchAttr = true;
     }
@@ -4140,6 +4134,9 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
 
     @Override
     public WindowInsetsController getInsetsController() {
+        if (mDecor == null) {
+            installDecor();
+        }
         return mDecor.getWindowInsetsController();
     }
 
@@ -4181,8 +4178,8 @@ public class PhoneWindow extends Window implements MenuBuilder.Callback {
      * System request to begin scroll capture.
      *
      * @param listener to receive the response
-     * @hide
      */
+    @Hide
     @Override
     public void requestScrollCapture(IScrollCaptureResponseListener listener) {
         getViewRootImpl().dispatchScrollCaptureRequest(listener);

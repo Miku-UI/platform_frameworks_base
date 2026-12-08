@@ -16,10 +16,12 @@
 
 package com.android.systemui.statusbar.chips.ui.viewmodel
 
+import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
 import com.android.systemui.display.domain.interactor.displayStateInteractor
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.screencapture.record.domain.interactor.screenCaptureRecordFeaturesInteractor
+import com.android.systemui.shade.domain.interactor.shadeStatusBarComponentsInteractor
 import com.android.systemui.statusbar.chips.call.ui.viewmodel.callChipViewModel
 import com.android.systemui.statusbar.chips.casttootherdevice.ui.viewmodel.castToOtherDeviceChipViewModel
 import com.android.systemui.statusbar.chips.notification.ui.viewmodel.notifChipsViewModel
@@ -27,21 +29,23 @@ import com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel.screenReco
 import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.shareToAppChipViewModel
 import com.android.systemui.statusbar.chips.statusBarChipsLogger
 
-val Kosmos.ongoingActivityChipsViewModel: OngoingActivityChipsViewModel by
-    Kosmos.Fixture {
-        OngoingActivityChipsViewModel(
-            testScope.backgroundScope,
-            screenRecordChipViewModel = screenRecordChipViewModel,
-            shareToAppChipViewModel = shareToAppChipViewModel,
-            castToOtherDeviceChipViewModel = castToOtherDeviceChipViewModel,
-            callChipViewModel = callChipViewModel,
-            notifChipsViewModel = notifChipsViewModel,
-            displayStateInteractor = displayStateInteractor,
-            screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
-            chipsRefiners = chipsRefinerSet,
-            logger = statusBarChipsLogger,
-        )
-    }
+val Kosmos.ongoingActivityChipsViewModel: OngoingActivityChipsViewModel by Kosmos.Fixture {
+    OngoingActivityChipsViewModel(
+        testScope.backgroundScope,
+        screenRecordChipViewModel = screenRecordChipViewModel,
+        shareToAppChipViewModel = shareToAppChipViewModel,
+        castToOtherDeviceChipViewModel = castToOtherDeviceChipViewModel,
+        callChipViewModel = callChipViewModel,
+        notifChipsViewModel = notifChipsViewModel,
+        displayStateInteractor = displayStateInteractor,
+        screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
+        deviceEntryInteractor = deviceEntryInteractor,
+        shadeStatusBarComponentsInteractor = shadeStatusBarComponentsInteractor,
+        chipsRefiners = chipsRefinerSet,
+        logger = statusBarChipsLogger,
+    )
+}
 
-val Kosmos.chipsRefinerSet: MutableSet<OngoingActivityChipsRefiner> by
-    Kosmos.Fixture { mutableSetOf() }
+val Kosmos.chipsRefinerSet: MutableSet<OngoingActivityChipsRefiner> by Kosmos.Fixture {
+    mutableSetOf()
+}

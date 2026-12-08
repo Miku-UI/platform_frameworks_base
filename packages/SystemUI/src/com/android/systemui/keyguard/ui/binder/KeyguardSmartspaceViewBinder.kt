@@ -20,7 +20,6 @@ import android.view.View
 import androidx.constraintlayout.helper.widget.Layer
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
 import com.android.systemui.keyguard.ui.view.layout.blueprints.transitions.IntraBlueprintTransition.Config
@@ -31,6 +30,7 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.keyguard.VRectF
 import com.android.systemui.res.R
 import com.android.systemui.shared.R as sharedR
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.combine
 
@@ -78,11 +78,6 @@ object KeyguardSmartspaceViewBinder {
                     keyguardRootView.context.resources.getDimensionPixelSize(
                         R.dimen.smartspace_padding_horizontal
                     )
-                val yBuffer =
-                    keyguardRootView.context.resources.getDimensionPixelSize(
-                        R.dimen.smartspace_padding_vertical
-                    )
-
                 val smallViewId = sharedR.id.date_smartspace_view
                 val largeViewId = sharedR.id.date_smartspace_view_large
 
@@ -138,7 +133,7 @@ object KeyguardSmartspaceViewBinder {
                             keyguardRootView.findViewById<View>(largeViewId)?.let { view ->
                                 val viewHeight = view.height
                                 val offset = (largeDateHeight - viewHeight) / 2
-                                view.top = (largeBounds.bottom + yBuffer + offset).toInt()
+                                view.top = (largeBounds.bottom + offset).toInt()
                                 view.bottom = view.top + viewHeight
                             }
                         }

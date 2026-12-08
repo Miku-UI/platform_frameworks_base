@@ -56,6 +56,7 @@ cc_binary {
 
     proto: {
         type: "lite",
+        include_dirs: ["frameworks/base/core"],
     },
 
     shared_libs: [
@@ -188,7 +189,6 @@ cc_fuzz {
             "yaochen@google.com",
             "yanmin@google.com",
         ],
-        triage_assignee: "waghpawan@google.com",
     },
 
     srcs: [

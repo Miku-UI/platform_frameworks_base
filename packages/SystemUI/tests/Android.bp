@@ -93,6 +93,7 @@ android_library {
 
     static_libs: [
         "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.runtime_runtime",
     ],
 
     libs: [
@@ -104,6 +105,7 @@ android_library {
         "androidx.compose.ui_ui-test",
         "androidx.compose.ui_ui-test-junit4",
         "androidx.core_core-animation-testing",
+        "androidx.lifecycle_lifecycle-runtime-testing",
         "flag-junit",
         "flag-junit-base",
         "kosmos",
@@ -114,4 +116,12 @@ android_library {
         "truth",
         // go/keep-sorted end
     ],
+    lint: {
+        // TODO(b/501045608): Remove this
+        disabled_checks: ["MisusingEnforcePermissionAnnotation"],
+    },
+
+    // TODO: Enable strict_deps: "error".
+    // This is currently blocked because some test fixtures depend on implementations in _main targets
+    // and those _main targets cannot be made visible to this module.
 }

@@ -128,15 +128,7 @@ flag {
     bug: "452774778"
 }
 
-flag {
-  name: "media_quality_fw_bugfix"
-  namespace: "tv_os"
-  description: "Bug fix flag for Media Quality framework"
-  bug: "398304867"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
+
 
 flag {
     name: "enable_tv_watchdog_emmc_protection"
@@ -179,4 +171,25 @@ flag {
     namespace: "tv_os"
     description: "Improve the audio routing mechanism for assistant TVs"
     bug: "457774675"
+}
+
+flag {
+    name: "media_quality_fw_d"
+    namespace: "tv_os"
+    description: "Feature flag to enable the new features in android 18 Media Quality framework"
+    bug: "495507311"
+}
+
+flag {
+    name: "tuner_v5_apis"
+    namespace: "tv_os"
+    description: "Tuner V5.0 APIs for Android 18"
+    bug: "541933929"
+}
+
+flag {
+    name: "media_quality_audio_session_id"
+    namespace: "tv_os"
+    description: "Propagate audio session ID to Audio and Codec HALs for Media Quality multi-playback AV sync"
+    bug: "436560003"
 }

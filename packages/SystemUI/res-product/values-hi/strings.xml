@@ -25,6 +25,7 @@
     <string name="dock_alignment_not_charging" product="desktop" msgid="1650693501464120367">"वायरलेस तरीके से चार्ज करने के लिए, डिवाइस को चार्जर के डैशबोर्ड पर ठीक से रखें"</string>
     <string name="inattentive_sleep_warning_message" product="tv" msgid="6844464574089665063">"Android TV डिवाइस जल्द ही बंद हो जाएगा. इसे चालू रखने के लिए किसी बटन को दबाएं."</string>
     <string name="inattentive_sleep_warning_message" product="default" msgid="5693904520452332224">"डिवाइस जल्द ही बंद हो जाएगा. इसे चालू रखने के लिए किसी बटन को दबाएं."</string>
+    <string name="inattentive_sleep_warning_message" product="desktop" msgid="5693904520452332224">"डिवाइस जल्द ही बंद हो जाएगा. इसे चालू रखने के लिए किसी बटन को दबाएं."</string>
     <string name="keyguard_missing_sim_message" product="tablet" msgid="408124574073032188">"टैबलेट में कोई सिम नहीं है."</string>
     <string name="keyguard_missing_sim_message" product="default" msgid="2605468359948247208">"फ़ोन में कोई सिम नहीं है."</string>
     <string name="keyguard_missing_sim_message" product="desktop" msgid="6678465505993388400">"डिवाइस में कोई सिम नहीं है."</string>
@@ -91,8 +92,8 @@
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Find Hub की मदद से, फ़ोन के बंद होने पर भी उसकी जगह की जानकारी का पता लगाया जा सकता है"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Find Hub की मदद से, टैबलेट के बंद होने पर भी उसकी जगह की जानकारी का पता लगाया जा सकता है"</string>
     <string name="find_hub_active" product="desktop" msgid="5324909071852240549">"Find Hub का इस्तेमाल करके, इस डिवाइस के बंद होने पर भी इसकी जगह की जानकारी का पता लगाया जा सकता है"</string>
-    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"फ़ोन चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी दिखती है"</string>
-    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"टैबलेट चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी दिखती है"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"फ़ोन चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी देखें"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"टैबलेट चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी देखें"</string>
     <string name="dream_setup_description" product="device" msgid="3098487756905462324">"डिवाइस चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी दिखती है"</string>
     <string name="dream_setup_description" product="desktop" msgid="3098487756905462324">"डिवाइस चार्ज होते समय स्क्रीन पर घड़ी, फ़ोटो या मौसम की जानकारी दिखती है"</string>
     <string name="accessibility_retry_face_auth" product="default" msgid="92100916134164459">"फ़ेस अनलॉक को फिर से आज़माएं"</string>
@@ -127,4 +128,18 @@
     <string name="keyguard_face_successful_unlock_press_alt_1" product="desktop" msgid="1612731733090835687">"चेहरे की मदद से अनलॉक किया गया. आइकॉन दबाकर जारी रखें."</string>
     <string name="keyguard_face_successful_unlock" product="default" msgid="5544493091450184889">"चेहरे से अनलॉक किया गया"</string>
     <string name="keyguard_face_successful_unlock" product="desktop" msgid="5348626087316804379">"चेहरे की मदद से अनलॉक किया गया"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="default" msgid="8616552657290332929">"फ़िंगरप्रिंट अनलॉक की सुविधा दोबारा सेट अप करने के लिए, फ़िंगरप्रिंट की मौजूदा इमेज और मॉडल मिटा दिए जाएंगे.\n\nइसके बाद, फ़िंगरप्रिंट का इस्तेमाल करके फ़ोन को अनलॉक करने या अपनी पहचान की पुष्टि करने के लिए, आपको फ़िंगरप्रिंट अनलॉक की सुविधा को दोबारा सेट अप करना होगा."</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="desktop" msgid="1785574730772858727">"फ़िंगरप्रिंट अनलॉक की सुविधा दोबारा सेट अप करने के लिए, फ़िंगरप्रिंट की मौजूदा इमेज और मॉडल मिटा दिए जाएंगे.\n\nइसके बाद, फ़िंगरप्रिंट का इस्तेमाल करके अपने डिवाइस को अनलॉक करने या अपनी पहचान की पुष्टि करने के लिए, आपको फ़िंगरप्रिंट अनलॉक की सुविधा को दोबारा सेट अप करना होगा."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="default" msgid="8193784117226074218">"फ़िंगरप्रिंट अनलॉक की सुविधा दोबारा सेट अप करने के लिए, फ़िंगरप्रिंट की मौजूदा इमेज और मॉडल मिटा दिए जाएंगे.\n\nइसके बाद, फ़िंगरप्रिंट का इस्तेमाल करके फ़ोन को अनलॉक करने या अपनी पहचान की पुष्टि करने के लिए, आपको फ़िंगरप्रिंट अनलॉक की सुविधा को दोबारा सेट अप करना होगा."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="desktop" msgid="6907734329879181545">"फ़िंगरप्रिंट अनलॉक की सुविधा दोबारा सेट अप करने के लिए, फ़िंगरप्रिंट की मौजूदा इमेज और मॉडल मिटा दिए जाएंगे.\n\nइसके बाद, फ़िंगरप्रिंट का इस्तेमाल करके अपने डिवाइस को अनलॉक करने या अपनी पहचान की पुष्टि करने के लिए, आपको फ़िंगरप्रिंट अनलॉक की सुविधा को दोबारा सेट अप करना होगा."</string>
+    <string name="wallet_empty_state_label" product="default" msgid="516492458001888407">"अपने फ़ोन से फटाफट और सुरक्षित तरीके से खरीदारी करने के लिए सेट अप करें"</string>
+    <string name="wallet_empty_state_label" product="desktop" msgid="4695130960406489618">"अपने डिवाइस से फटाफट और सुरक्षित तरीके से खरीदारी करने के लिए सेट अप करें"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="default" msgid="4251233913751455329">"लॉक स्क्रीन पर अपने बाहरी डिवाइसों के लिए कंट्रोल जोड़े जा सकते हैं.\n\nअपने डिवाइस ऐप्लिकेशन से, अपने फ़ोन या टैबलेट को अनलॉक किए बिना भी कुछ अन्य डिवाइस कंट्रोल किए जा सकते हैं.\n\nकिसी भी समय सेटिंग में जाकर इसमें बदलाव किए जा सकते हैं."</string>
+    <string name="controls_settings_show_controls_dialog_message" product="desktop" msgid="8120667096264928743">"लॉक स्क्रीन पर अपने बाहरी डिवाइसों के लिए कंट्रोल जोड़े जा सकते हैं.\n\nडिवाइस ऐप्लिकेशन से, अपने डिवाइस को अनलॉक किए बिना भी कुछ अन्य डिवाइस कंट्रोल किए जा सकते हैं.\n\nकिसी भी समय सेटिंग में जाकर इसमें बदलाव किए जा सकते हैं."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="default" msgid="2133309861715575655">"अपने फ़ोन या टैबलेट को अनलॉक किए बिना भी कुछ अन्य डिवाइस कंट्रोल किए जा सकते हैं. डिवाइस ऐप्लिकेशन से यह तय किया जाता है कि किन डिवाइसों को इस तरह कंट्रोल किया जा सकता है."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="desktop" msgid="2887342684779044084">"अपने डिवाइस को अनलॉक किए बिना भी कुछ अन्य डिवाइस कंट्रोल किए जा सकते हैं. डिवाइस ऐप्लिकेशन से यह तय किया जाता है कि किन डिवाइसों को इस तरह कंट्रोल किया जा सकता है."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="default" msgid="7369888280857798779">"फ़िंगरप्रिंट सेंसर को छुएं. यह फ़ोन के किनारे पर मौजूद एक छोटा बटन होता है"</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="desktop" msgid="406271738901949923">"फ़िंगरप्रिंट सेंसर को छुएं. यह डिवाइस के किनारे पर मौजूद एक बटन होता है"</string>
+    <string name="media_move_closer_to_start_cast" product="default" msgid="4572105582834476815">"<xliff:g id="DEVICENAME">%1$s</xliff:g> पर मीडिया चलाने के लिए, अपने डिवाइस को उसके पास ले जाएं"</string>
+    <string name="media_move_closer_to_start_cast" product="desktop" msgid="4572105582834476815">"<xliff:g id="DEVICENAME">%1$s</xliff:g> पर मीडिया चलाने के लिए, अपने डिवाइस को उसके पास ले जाएं"</string>
 </resources>

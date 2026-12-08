@@ -27,8 +27,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.core.NewStatusBarIcons
@@ -37,7 +36,6 @@ import com.android.systemui.statusbar.pipeline.battery.domain.interactor.Battery
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryGlyph
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryLayout
-import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel.Companion.glyphRepresentation
 
 /**
@@ -84,10 +82,7 @@ constructor(level: Int, context: Context, attrs: AttributeSet? = null) :
 @Composable
 private fun UnifiedBatteryChip(level: Int) {
     val isFull = BatteryInteractor.isBatteryFull(level)
-    val height =
-        with(LocalDensity.current) {
-            BatteryViewModel.getStatusBarBatteryHeight(LocalContext.current).toDp()
-        }
+    val height = dimensionResource(R.dimen.status_bar_composable_battery_icon_height)
     BatteryLayout(
         attribution = BatteryGlyph.Bolt, // Always charging
         levelProvider = { level },

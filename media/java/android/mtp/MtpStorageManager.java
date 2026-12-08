@@ -16,6 +16,7 @@
 
 package android.mtp;
 
+import android.annotation.Hide;
 import android.media.MediaFile;
 import android.os.FileObserver;
 import android.os.SystemProperties;
@@ -45,8 +46,8 @@ import java.util.function.Supplier;
  * MtpStorageManager provides functionality for listing, tracking, and notifying MtpServer of
  * filesystem changes. As directories are listed, this class will cache the results,
  * and send events when objects are added/removed from cached directories.
- * @hide
  */
+@Hide
 public class MtpStorageManager {
     private static final String TAG = MtpStorageManager.class.getSimpleName();
     public static boolean sDebug = false;
@@ -971,6 +972,9 @@ public class MtpStorageManager {
         if (obj.isRoot())
             return false;
         if (isSpecialSubDir(obj))
+            return false;
+        if (newName == null || newName.isEmpty() || newName.contains("/")
+                || newName.equals(".") || newName.equals(".."))
             return false;
         if (obj.getParent().getChild(newName) != null)
             // Object already exists in parent with that name.

@@ -33,7 +33,6 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.jank.interactionJankMonitor
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesParentViewModelFactory
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.qs.panels.ui.viewmodel.editModeViewModel
 import com.android.systemui.qs.pipeline.domain.interactor.currentTilesInteractor
@@ -41,8 +40,8 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.ui.composable.QuickSettingsScene
 import com.android.systemui.qs.ui.viewmodel.quickSettingsSceneContentViewModelFactory
 import com.android.systemui.qs.ui.viewmodel.quickSettingsUserActionsViewModelFactory
-import com.android.systemui.scene.sceneContainerTransitions
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneTransitionsBuilder
 import com.android.systemui.scene.session.shared.SessionStorage
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.session.ui.composable.Session
@@ -55,6 +54,7 @@ import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.notificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import kotlin.time.Duration.Companion.seconds
@@ -106,11 +106,9 @@ class QuickSettingsEditSceneMotionTest : SysuiTestCase() {
             actionsViewModelFactory = kosmos.quickSettingsUserActionsViewModelFactory,
             contentViewModelFactory = kosmos.quickSettingsSceneContentViewModelFactory,
             jankMonitor = kosmos.interactionJankMonitor,
-            notificationRulesParentViewModelFactory = kosmos.notificationRulesParentViewModelFactory,
         )
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     @Ignore("b/490473248")
     fun expandQSTile_recordNeighborTilesSizeAndPositions() {
         motionTestRule.runTest(60.seconds) {
@@ -180,9 +178,11 @@ class QuickSettingsEditSceneMotionTest : SysuiTestCase() {
                         viewModel = vm,
                         sceneByKey = mapOf(Scenes.QuickSettings to quickSettingsScene),
                         initialSceneKey = Scenes.QuickSettings,
-                        transitionsBuilder = kosmos.sceneContainerTransitions,
+                        transitionsBuilder = kosmos.sceneTransitionsBuilder,
                         overlayByKey = mapOf(),
                         dataSourceDelegator = kosmos.sceneDataSourceDelegator,
+                        sharedNotificationContainerBinderNotifier =
+                            kosmos.sharedNotificationContainerBinderNotifier,
                         sceneJankMonitorFactory = kosmos.sceneJankMonitorFactory,
                         sceneTransitionLatencyMonitor = kosmos.sceneTransitionLatencyMonitor,
                         onTransitionStart = { _, _ -> },

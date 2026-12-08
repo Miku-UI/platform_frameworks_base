@@ -21,12 +21,12 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,16 +48,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.trace
+import com.android.compose.lifecycle.DisposableEffectWithLifecycle
+import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
+import com.android.internal.jank.Cuj
+import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.bluetooth.qsdialog.BluetoothDetailsContent
 import com.android.systemui.bluetooth.ui.viewModel.BluetoothDetailsViewModel
+import com.android.systemui.display.wireless.ui.composable.WirelessConnectedDisplaysTileDetailsContent
+import com.android.systemui.display.wireless.ui.viewmodel.WirelessDisplaysTileDetailsViewModel
 import com.android.systemui.plugins.qs.TileDetailsViewModel
 import com.android.systemui.qs.flags.QsDetailedView
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileDetailsEntryWideCornerRadius
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
 import com.android.systemui.qs.tiles.dialog.AudioDetailsContent
 import com.android.systemui.qs.tiles.dialog.AudioDetailsViewModel
@@ -67,7 +73,6 @@ import com.android.systemui.qs.tiles.dialog.InternetDetailsContent
 import com.android.systemui.qs.tiles.dialog.InternetDetailsViewModel
 import com.android.systemui.qs.tiles.dialog.ModesDetailsContent
 import com.android.systemui.qs.tiles.dialog.ModesDetailsViewModel
-import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 
 private val TileDetailsViewModel.traceName
@@ -97,8 +102,23 @@ fun TileDetails(
     if (!QsDetailedView.isEnabled) {
         throw IllegalStateException("QsDetailedView should be enabled")
     }
+    // Remember the last non-null TileDetailsViewModel so that when activeTileDetails becomes null
+    // upon closing the details view, this composable can still render its contents during the exit
+    // animation (e.g. fadeOut in QuickSettingsShadeOverlay) instead of immediately returning and
+    // causing a flicker.
+    var cachedTileDetailedViewModel by remember {
+        mutableStateOf(detailsViewModel.activeTileDetails)
+    }
+    val currentTileDetailedViewModel = detailsViewModel.activeTileDetails
+    if (
+        currentTileDetailedViewModel != null &&
+            currentTileDetailedViewModel != cachedTileDetailedViewModel
+    ) {
+        cachedTileDetailedViewModel = currentTileDetailedViewModel
+    }
+    val tileDetailedViewModel = cachedTileDetailedViewModel ?: return
 
-    val tileDetailedViewModel = detailsViewModel.activeTileDetails ?: return
+    LaunchedEffectWithLifecycle(detailsViewModel) { detailsViewModel.activate() }
 
     // State to track if the detailed content has finished loading.
     // If the tile requires async loading, it starts as false and should be set to true
@@ -109,17 +129,47 @@ fun TileDetails(
         }
 
     trace(tileDetailedViewModel.traceName) {
-        DisposableEffect(Unit) { onDispose { detailsViewModel.closeDetailedView() } }
+        DisposableEffectWithLifecycle(Unit) { onDispose { detailsViewModel.closeDetailedView() } }
+
+        val view = LocalView.current
+        val jankMonitor = remember { InteractionJankMonitor.getInstance() }
+        val cuj = tileDetailedViewModel.openCuj ?: Cuj.CUJ_SHADE_TILE_DETAILS_OPEN
+
+        // Track if jank monitoring is active to ensure we only call end() once,
+        // as animateContentSize's finishedListener can be called multiple times.
+        var isJankMonitoring by remember(tileDetailedViewModel) { mutableStateOf(false) }
+
+        // Start monitoring when content is ready to capture the resize animation.
+        DisposableEffect(isContentReady) {
+            if (isContentReady) {
+                jankMonitor.begin(view, cuj, tileDetailedViewModel.title)
+                isJankMonitoring = true
+            }
+
+            onDispose {
+                if (isJankMonitoring) {
+                    jankMonitor.cancel(cuj)
+                }
+            }
+        }
 
         val title = tileDetailedViewModel.title
         val subTitle = tileDetailedViewModel.subTitle
+        val showSettings = detailsViewModel.showSettings
         val colors = MaterialTheme.colorScheme
 
         Column(
             modifier =
                 modifier
                     .fillMaxWidth()
-                    .animateContentSize()
+                    .animateContentSize(
+                        finishedListener = { _, _ ->
+                            if (isJankMonitoring) {
+                                jankMonitor.end(cuj)
+                                isJankMonitoring = false
+                            }
+                        }
+                    )
                     .then(
                         // Keep the detailed view at its initial height while async content loads.
                         // This prevents the view from briefly collapsing before the content is
@@ -160,11 +210,7 @@ fun TileDetails(
                         colors =
                             IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.borderOnFocus(
-                                    MaterialTheme.colorScheme.secondary,
-                                    CornerSize(TileDetailsEntryWideCornerRadius),
-                                )
-                                .size(TileDetailsDefaults.TitleRowButtonSize)
+                            Modifier.size(TileDetailsDefaults.TitleRowButtonSize)
                                 .align(Alignment.CenterVertically),
                     ) {
                         Icon(
@@ -178,30 +224,32 @@ fun TileDetails(
                         text = title,
                         modifier = Modifier.align(Alignment.CenterVertically),
                         textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = colors.onSurface,
                     )
-                    IconButton(
-                        onClick = {
-                            tileDetailedViewModel.clickOnSettingsButton()
-                            detailsViewModel.logOnSettingsClicked()
-                        },
-                        colors =
-                            IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                        modifier =
-                            Modifier.borderOnFocus(
-                                    MaterialTheme.colorScheme.secondary,
-                                    CornerSize(TileDetailsEntryWideCornerRadius),
-                                )
-                                .size(TileDetailsDefaults.TitleRowButtonSize)
-                                .align(Alignment.CenterVertically),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            // Description is TBD
-                            contentDescription = "Go to Settings",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+                    if (showSettings) {
+                        IconButton(
+                            onClick = {
+                                tileDetailedViewModel.clickOnSettingsButton()
+                                detailsViewModel.logOnSettingsClicked()
+                            },
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    contentColor = colors.onSurface
+                                ),
+                            modifier =
+                                Modifier.size(TileDetailsDefaults.TitleRowButtonSize)
+                                    .align(Alignment.CenterVertically),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                // Description is TBD
+                                contentDescription = "Go to Settings",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(TileDetailsDefaults.TitleRowButtonSize))
                     }
                 }
                 if (subTitle.isNotEmpty()) {
@@ -233,8 +281,12 @@ private fun MapTileDetailsContent(
             BluetoothDetailsContent(tileDetailsViewModel.detailsContentViewModel, onContentReady)
 
         is ModesDetailsViewModel -> ModesDetailsContent(tileDetailsViewModel)
-        is CastDetailsViewModel -> CastDetailsContent(tileDetailsViewModel)
+        is CastDetailsViewModel -> CastDetailsContent(tileDetailsViewModel, onContentReady)
         is AudioDetailsViewModel -> AudioDetailsContent(tileDetailsViewModel)
+        is WirelessDisplaysTileDetailsViewModel ->
+            WirelessConnectedDisplaysTileDetailsContent(
+                tileDetailsViewModel.wirelessDisplaysViewModelFactory
+            )
     }
 }
 
@@ -262,7 +314,7 @@ private fun Modifier.lockHeightUntilLoaded(targetHeight: Int, isLoaded: Boolean)
         layout(placeable.width, lockedHeight) { placeable.place(0, 0) }
     }
 
-private object TileDetailsDefaults {
+object TileDetailsDefaults {
     val TitleRowButtonSize: Dp
         @Composable
         @ReadOnlyComposable

@@ -50,7 +50,7 @@ abstract class ClickAndFocus() : TestScenarioBase() {
         val displayId = connectedDisplayRule.setupTestDisplay()
         wmHelper.StateSyncBuilder().withDesktopModeOnDisplay(displayId).waitForAndVerify()
         testAppInExternalDisplay.launchViaIntentOnDisplay(wmHelper, displayId)
-        testAppInMainDisplay.launchViaIntent(wmHelper)
+        testAppInMainDisplay.launchViaIntentOnDisplay(wmHelper, DEFAULT_DISPLAY)
     }
 
     @Test
@@ -83,7 +83,7 @@ abstract class ClickAndFocus() : TestScenarioBase() {
 
     @After
     fun teardown() {
-        testAppInMainDisplay.exit(wmHelper)
-        testAppInExternalDisplay.exit(wmHelper)
+        testAppInMainDisplay.exit()
+        testAppInExternalDisplay.exit()
     }
 }

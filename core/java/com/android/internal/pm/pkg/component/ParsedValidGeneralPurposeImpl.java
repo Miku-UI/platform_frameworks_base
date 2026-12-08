@@ -16,8 +16,10 @@
 
 package com.android.internal.pm.pkg.component;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.util.DataClass;
 import com.android.internal.util.Parcelling;
@@ -26,11 +28,11 @@ import com.android.internal.util.Parcelling;
  * A {@link android.R.styleable#AndroidManifestValidGeneralPurpose &lt;valid-general-purpose&gt;}
  * tag parsed from
  * the manifest.
- *
- * @hide
  */
+@Hide
 @DataClass(genGetters = true, genSetters = true, genBuilder = false, genParcelable = true,
         genAidl = false)
+@RavenwoodKeepWholeClass
 public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose, Parcelable {
     @DataClass.ParcelWith(Parcelling.BuiltIn.ForInternedString.class)
     @NonNull
@@ -58,8 +60,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
             @NonNull String name,
             int maxTargetSdkVersion) {
         this.mName = name;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mName);
+        java.util.Objects.requireNonNull(mName);
         this.mMaxTargetSdkVersion = maxTargetSdkVersion;
 
         // onConstructed(); // You can define this method to get a callback
@@ -78,8 +79,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
     @DataClass.Generated.Member
     public @NonNull ParsedValidGeneralPurposeImpl setName(@NonNull String value) {
         mName = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mName);
+        java.util.Objects.requireNonNull(mName);
         return this;
     }
 
@@ -90,15 +90,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
     }
 
     @DataClass.Generated.Member
-    static Parcelling<String> sParcellingForName =
-            Parcelling.Cache.get(
-                    Parcelling.BuiltIn.ForInternedString.class);
-    static {
-        if (sParcellingForName == null) {
-            sParcellingForName = Parcelling.Cache.put(
-                    new Parcelling.BuiltIn.ForInternedString());
-        }
-    }
+    static Parcelling<String> sParcellingForName = new Parcelling.BuiltIn.ForInternedString();
 
     @Override
     @DataClass.Generated.Member
@@ -114,7 +106,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     protected ParsedValidGeneralPurposeImpl(@NonNull android.os.Parcel in) {
@@ -125,8 +117,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
         int maxTargetSdkVersion = in.readInt();
 
         this.mName = name;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mName);
+        java.util.Objects.requireNonNull(mName);
         this.mMaxTargetSdkVersion = maxTargetSdkVersion;
 
         // onConstructed(); // You can define this method to get a callback
@@ -147,7 +138,7 @@ public class ParsedValidGeneralPurposeImpl implements ParsedValidGeneralPurpose,
     };
 
     @DataClass.Generated(
-            time = 1758768270258L,
+            time = 1783571649671L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/com/android/internal/pm/pkg/component/ParsedValidGeneralPurposeImpl.java",
             inputSignatures = "private @com.android.internal.util.DataClass.ParcelWith(com.android.internal.util.Parcelling.BuiltIn.ForInternedString.class) @android.annotation.NonNull java.lang.String mName\nprivate  int mMaxTargetSdkVersion\nclass ParsedValidGeneralPurposeImpl extends java.lang.Object implements [com.android.internal.pm.pkg.component.ParsedValidGeneralPurpose, android.os.Parcelable]\n@com.android.internal.util.DataClass(genGetters=true, genSetters=true, genBuilder=false, genParcelable=true, genAidl=false)")

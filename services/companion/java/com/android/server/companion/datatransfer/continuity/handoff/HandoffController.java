@@ -17,7 +17,7 @@
 package com.android.server.companion.datatransfer.continuity.handoff;
 
 import android.annotation.NonNull;
-import android.app.ActivityTaskManager;
+import android.annotation.Nullable;
 import android.companion.AssociationInfo;
 import android.companion.datatransfer.continuity.IHandoffRequestCallback;
 import android.companion.datatransfer.continuity.IRemoteTaskListener;
@@ -27,51 +27,60 @@ import android.content.Context;
 import android.os.RemoteException;
 import android.os.Trace;
 import android.util.Slog;
+
 import com.android.internal.annotations.GuardedBy;
-import com.android.internal.annotations.VisibleForTesting;
-import com.android.server.LocalServices;
 import com.android.server.companion.datatransfer.continuity.FeatureController;
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestResultMessage;
-import com.android.server.companion.datatransfer.continuity.messages.RemoteTaskInfo;
-import com.android.server.companion.datatransfer.continuity.messages.TaskStackBroadcastMessage;
-import com.android.server.companion.datatransfer.continuity.tasks.RemoteTaskFactory;
-import com.android.server.companion.datatransfer.continuity.tasks.RemoteTaskListenerHolder;
-import com.android.server.companion.datatransfer.continuity.tasks.TaskBroadcaster;
-import com.android.server.wm.ActivityTaskManagerInternal;
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.RemoteTaskInfo;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.TaskStackBroadcastMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.TaskStackSubscriptionUpdateMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.TaskSubscriptionManager;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.LocalTaskStore;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.RemoteTaskFactory;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.RemoteTaskListenerHolder;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.TaskBroadcaster;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Set;
 
 public class HandoffController extends FeatureController {
 
-    @GuardedBy("this")
-    private boolean mIsRegistered = false;
-
-    private final RemoteTaskListenerHolder mRemoteTaskListenerHolder =
-            new RemoteTaskListenerHolder();
-
+    private final RemoteTaskListenerHolder mRemoteTaskListenerHolder;
     private final Context mContext;
+    private final LocalTaskStore mLocalTaskStore;
+    private final InboundHandoffRequestHandlerFactory mInboundHandoffRequestHandlerFactory;
+    private final OutboundHandoffRequestHandler mOutboundHandoffRequestHandler;
+    private final TaskSubscriptionManager mTaskSubscriptionManager;
+    private final TaskBroadcaster mTaskBroadcaster;
 
-    @VisibleForTesting
-    final AtomicReference<InboundHandoffRequestHandler> mInboundHandoffRequestHandler;
-
-    @VisibleForTesting
-    final AtomicReference<OutboundHandoffRequestHandler> mOutboundHandoffRequestHandler;
-
-    @VisibleForTesting final AtomicReference<TaskBroadcaster> mTaskBroadcaster;
+    @GuardedBy("mInboundHandoffRequestHandlers")
+    private final Set<InboundHandoffRequestHandler> mInboundHandoffRequestHandlers =
+            new HashSet<>();
 
     public HandoffController(
             int userId,
             @NonNull Context context,
-            @NonNull TaskContinuityMessenger taskContinuityMessenger) {
-        super(userId, Objects.requireNonNull(taskContinuityMessenger));
+            @NonNull SystemDataTransportMessenger systemDataTransportMessenger,
+            @NonNull LocalTaskStore localTaskStore,
+            @NonNull InboundHandoffRequestHandlerFactory inboundHandoffRequestHandlerFactory,
+            @NonNull OutboundHandoffRequestHandler outboundHandoffRequestHandler,
+            @NonNull RemoteTaskListenerHolder remoteTaskListenerHolder,
+            @NonNull TaskBroadcaster taskBroadcaster,
+            @NonNull TaskSubscriptionManager taskSubscriptionManager) {
+        super(userId, Objects.requireNonNull(systemDataTransportMessenger));
         mContext = Objects.requireNonNull(context);
-        mInboundHandoffRequestHandler = new AtomicReference<>(null);
-        mOutboundHandoffRequestHandler = new AtomicReference<>(null);
-        mTaskBroadcaster = new AtomicReference<>(null);
+        mLocalTaskStore = Objects.requireNonNull(localTaskStore);
+        mInboundHandoffRequestHandlerFactory =
+                Objects.requireNonNull(inboundHandoffRequestHandlerFactory);
+        mOutboundHandoffRequestHandler = Objects.requireNonNull(outboundHandoffRequestHandler);
+        mRemoteTaskListenerHolder = Objects.requireNonNull(remoteTaskListenerHolder);
+        mTaskBroadcaster = Objects.requireNonNull(taskBroadcaster);
+        mTaskSubscriptionManager = Objects.requireNonNull(taskSubscriptionManager);
     }
 
     public void registerTaskListener(@NonNull IRemoteTaskListener listener) {
@@ -101,27 +110,30 @@ public class HandoffController extends FeatureController {
         }
 
         Slog.v(getTag(), "Requesting handoff from association " + associationId);
-        getOutboundHandoffRequestHandler()
-                .requestHandoff(associationId, remoteTaskId, Objects.requireNonNull(callback));
+        mOutboundHandoffRequestHandler.requestHandoff(
+                associationId, remoteTaskId, Objects.requireNonNull(callback));
     }
 
     @Override
     public void onEnabled() {
-        Slog.v(getTag(), "Registering listeners from ActivityTaskManager");
-        maybeListenToActivityTaskManager();
+        Slog.v(getTag(), "HandoffController enabled");
+        mTaskBroadcaster.onDeviceConnected();
+
+        Slog.v(getTag(), "Updating all task subscriptions.");
+        mTaskSubscriptionManager.sendSubscriptionToAll();
     }
 
     @Override
     public void onDisabled() {
         Slog.v(getTag(), "Cancelling all outbound handoff requests.");
-        OutboundHandoffRequestHandler outboundHandoffRequestHandler =
-                mOutboundHandoffRequestHandler.getAndSet(null);
-        if (outboundHandoffRequestHandler != null) {
-            outboundHandoffRequestHandler.cancelAllOutboundRequests();
-        }
+        mOutboundHandoffRequestHandler.cancelAllOutboundRequests();
 
         Slog.v(getTag(), "Unregistering listeners from ActivityTaskManager");
-        unlistenFromActivityTaskManager();
+        mTaskBroadcaster.unregister();
+
+        Slog.v(getTag(), "Disabling all task subscriptions.");
+        mTaskSubscriptionManager.disableSubscriptionToAll();
+
         Slog.v(getTag(), "Clearing all tasks from RemoteTaskStore");
         mRemoteTaskListenerHolder.notifyAllRemoteTasksChanged(null);
     }
@@ -135,28 +147,58 @@ public class HandoffController extends FeatureController {
     protected void onHandoffRequestMessageReceived(
             int associationId, @NonNull HandoffRequestMessage handoffRequestMessage) {
         Slog.v(getTag(), "Handoff request message received from association " + associationId);
-        getInboundHandoffRequestHandler()
-                .onHandoffRequestMessageReceived(
-                        associationId, Objects.requireNonNull(handoffRequestMessage));
+        pushTaskToAssociation(
+                associationId, Objects.requireNonNull(handoffRequestMessage).taskId());
+    }
+
+    /**
+     * Pushes a task to an association.
+     *
+     * @param associationId The association ID to push the task to.
+     * @param taskId The task ID to push to the association.
+     */
+    public void pushTaskToAssociation(int associationId, int taskId) {
+        Slog.v(getTag(), "Pushing task " + taskId + " to association " + associationId);
+        InboundHandoffRequestHandler handler =
+                mInboundHandoffRequestHandlerFactory.startRequest(
+                        associationId, taskId, this::onHandoffFinished);
+        synchronized (mInboundHandoffRequestHandlers) {
+            mInboundHandoffRequestHandlers.add(handler);
+        }
+    }
+
+    private void onHandoffFinished(InboundHandoffRequestHandler handler) {
+        synchronized (mInboundHandoffRequestHandlers) {
+            mInboundHandoffRequestHandlers.remove(handler);
+        }
+    }
+
+    /** Returns a list of {@link RemoteTaskInfo} for available tasks on the local device. */
+    @NonNull
+    public List<RemoteTaskInfo> getLocalTasks() {
+        return mLocalTaskStore.getLocalTasks();
+    }
+
+    /** Returns a list of {@link RemoteTask} for available tasks on remote devices. */
+    @NonNull
+    public List<RemoteTask> getRemoteTasks() {
+        return mRemoteTaskListenerHolder.getLastBroadcastedTasks();
     }
 
     @Override
-    public void onAssociationConnected(@NonNull AssociationInfo associationInfo) {
-        maybeListenToActivityTaskManager();
-        Slog.v(getTag(), "Association connected: " + associationInfo.getId());
-        getTaskBroadcaster().onDeviceConnected();
-    }
-
-    @Override
-    public void onAssociationDisconnected(int associationId) {
-        Slog.v(getTag(), "Association disconnected: " + associationId);
-        synchronized (this) {
-            if (mTaskContinuityMessenger.getConnectedAssociations().isEmpty()) {
-                unlistenFromActivityTaskManager();
-            }
+    public void onAssociationsChanged(@NonNull List<AssociationInfo> associationInfos) {
+        Slog.v(getTag(), "Associations changed: " + associationInfos.size());
+        if (isEnabled()) {
+            mTaskBroadcaster.onDeviceConnected();
         }
 
-        mRemoteTaskListenerHolder.notifyRemoteTasksChangedForAssociation(associationId, null);
+        List<Integer> availableAssociationIds = new ArrayList<>();
+        for (AssociationInfo associationInfo : associationInfos) {
+            availableAssociationIds.add(associationInfo.getId());
+        }
+        mRemoteTaskListenerHolder.updateAvailableDevices(availableAssociationIds);
+        mTaskBroadcaster.pruneSubscribers(availableAssociationIds);
+        mTaskSubscriptionManager.onAssociationsChanged(availableAssociationIds);
     }
 
     @Override
@@ -165,17 +207,18 @@ public class HandoffController extends FeatureController {
         Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "onTaskStackBroadcastMessageReceived");
         Slog.v(getTag(), "Received task stack broadcast message from association " + associationId);
         AssociationInfo associationInfo =
-                mTaskContinuityMessenger.getAssociationInfo(associationId);
+                mSystemDataTransportMessenger.getAssociationInfo(associationId);
         if (associationInfo != null) {
             List<RemoteTask> remoteTasks = new ArrayList<>();
             for (RemoteTaskInfo taskInfo :
                     Objects.requireNonNull(taskStackBroadcastMessage).remoteTasks()) {
+                CharSequence displayName = associationInfo.getDisplayName();
                 RemoteTask remoteTask =
                         RemoteTaskFactory.create(
                                 mContext.getPackageManager(),
                                 mUserId,
                                 associationInfo.getId(),
-                                associationInfo.getDisplayName().toString(),
+                                displayName != null ? displayName.toString() : "",
                                 taskInfo);
                 if (remoteTask != null) {
                     remoteTasks.add(remoteTask);
@@ -194,64 +237,14 @@ public class HandoffController extends FeatureController {
         Slog.v(
                 getTag(),
                 "Handoff request result message received from association " + associationId);
-        getOutboundHandoffRequestHandler()
-                .onHandoffRequestResultMessageReceived(
-                        associationId, Objects.requireNonNull(handoffRequestResultMessage));
+        mOutboundHandoffRequestHandler.onHandoffRequestResultMessageReceived(
+                associationId, Objects.requireNonNull(handoffRequestResultMessage));
     }
 
-    private void maybeListenToActivityTaskManager() {
-        synchronized (this) {
-            if (!mIsRegistered && !mTaskContinuityMessenger.getConnectedAssociations().isEmpty()) {
-                TaskBroadcaster taskBroadcaster = getTaskBroadcaster();
-                ((ActivityTaskManager) mContext.getSystemService(Context.ACTIVITY_TASK_SERVICE))
-                        .registerTaskStackListener(taskBroadcaster);
-                LocalServices.getService(ActivityTaskManagerInternal.class)
-                        .registerHandoffEnablementListener(taskBroadcaster);
-                mIsRegistered = true;
-            }
-        }
-    }
-
-    private void unlistenFromActivityTaskManager() {
-        synchronized (this) {
-            if (mIsRegistered) {
-                ((ActivityTaskManager) mContext.getSystemService(Context.ACTIVITY_TASK_SERVICE))
-                        .unregisterTaskStackListener(getTaskBroadcaster());
-                LocalServices.getService(ActivityTaskManagerInternal.class)
-                        .unregisterHandoffEnablementListener(getTaskBroadcaster());
-                mIsRegistered = false;
-            }
-        }
-    }
-
-    private InboundHandoffRequestHandler getInboundHandoffRequestHandler() {
-        return mInboundHandoffRequestHandler.updateAndGet(
-                (handler) -> {
-                    if (handler == null) {
-                        return new InboundHandoffRequestHandler(mTaskContinuityMessenger);
-                    }
-                    return handler;
-                });
-    }
-
-    private OutboundHandoffRequestHandler getOutboundHandoffRequestHandler() {
-        return mOutboundHandoffRequestHandler.updateAndGet(
-                (handler) -> {
-                    if (handler == null) {
-                        return new OutboundHandoffRequestHandler(
-                                mContext, mTaskContinuityMessenger, mRemoteTaskListenerHolder);
-                    }
-                    return handler;
-                });
-    }
-
-    private TaskBroadcaster getTaskBroadcaster() {
-        return mTaskBroadcaster.updateAndGet(
-                (broadcaster) -> {
-                    if (broadcaster == null) {
-                        return new TaskBroadcaster(mUserId, mContext, mTaskContinuityMessenger);
-                    }
-                    return broadcaster;
-                });
+    @Override
+    protected void onTaskStackSubscriptionUpdateMessageReceived(
+            int associationId, @NonNull TaskStackSubscriptionUpdateMessage message) {
+        Objects.requireNonNull(message);
+        mTaskBroadcaster.updateSubscriber(associationId, message.subscriptionType());
     }
 }

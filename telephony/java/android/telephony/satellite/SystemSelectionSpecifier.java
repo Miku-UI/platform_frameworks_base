@@ -17,6 +17,7 @@
 package android.telephony.satellite;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -40,7 +41,6 @@ import java.util.Objects;
  * Moreover, it also provides the customized information {@code mTagIds} to provide the flexibility
  * for OEMs and vendors to define more info that they need for communicating with satellites like
  * how modem should control the power to meet the requirement of local authorities.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -77,18 +77,14 @@ public final class SystemSelectionSpecifier implements Parcelable {
     @NonNull
     private String[] mMccMncs = new String[0];
 
-    /**
-     * @hide
-     */
+    @Hide
     public SystemSelectionSpecifier(@NonNull String mccmnc, @NonNull IntArray bands,
             @NonNull IntArray earfcns, @Nullable SatelliteInfo[] satelliteInfos,
             @Nullable IntArray tagIds) {
         this(mccmnc, bands, earfcns, satelliteInfos, tagIds, "", new String[0]);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public SystemSelectionSpecifier(@NonNull String mccmnc, @NonNull IntArray bands,
             @NonNull IntArray earfcns, @Nullable SatelliteInfo[] satelliteInfos,
             @Nullable IntArray tagIds, @NonNull String iccId, @NonNull String[] mccMncs) {
@@ -101,9 +97,7 @@ public final class SystemSelectionSpecifier implements Parcelable {
         mMccMncs = mccMncs;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public SystemSelectionSpecifier(Builder builder) {
         mMccMnc = builder.mMccMnc;
         mBands = builder.mBands;
@@ -233,7 +227,7 @@ public final class SystemSelectionSpecifier implements Parcelable {
             out.writeInt(0);
         }
 
-        out.writeTypedArray(mSatelliteInfos.toArray(new SatelliteInfo[0]), flags);
+        out.writeTypedList(mSatelliteInfos, flags);
 
         if (mTagIds != null) {
             out.writeInt(mTagIds.length);
@@ -413,7 +407,7 @@ public final class SystemSelectionSpecifier implements Parcelable {
     }
 
     private void readFromParcel(Parcel in) {
-        mMccMnc = in.readString();
+        mMccMnc = in.readString8();
 
         int numBands = in.readInt();
         mBands = new int[numBands];
@@ -432,7 +426,7 @@ public final class SystemSelectionSpecifier implements Parcelable {
         }
 
         mSatelliteInfos = new ArrayList<>();
-        in.readList(mSatelliteInfos, SatelliteInfo.class.getClassLoader(), SatelliteInfo.class);
+        in.readTypedList(mSatelliteInfos,  SatelliteInfo.CREATOR);
 
         int numTagIds = in.readInt();
         mTagIds = new int[numTagIds];
@@ -442,13 +436,7 @@ public final class SystemSelectionSpecifier implements Parcelable {
             }
         }
 
-        mIccId = in.readString();
-        int numMccMncs = in.readInt();
-        mMccMncs = new String[numMccMncs];
-        if (numMccMncs > 0) {
-            for (int i = 0; i < numMccMncs; i++) {
-                mMccMncs[i] = in.readString();
-            }
-        }
+        mIccId = in.readString8();
+        mMccMncs = in.createString8Array();
     }
 }

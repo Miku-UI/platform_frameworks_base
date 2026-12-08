@@ -18,17 +18,25 @@ package android.app.ondeviceintelligence;
 
 import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_25Q4;
 import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q2;
+import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4;
+import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_INTENT_CLASSIFICATION;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.CurrentTimeMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionModel;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionRequest;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionResponse;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionCallback;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionModelCallback;
 import android.app.ondeviceintelligence.embedding.EmbeddingModel;
 import android.app.ondeviceintelligence.embedding.EmbeddingRequest;
 import android.app.ondeviceintelligence.embedding.EmbeddingResponse;
@@ -43,6 +51,7 @@ import android.app.ondeviceintelligence.imagedescription.ImageDescriptionModel;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionRequest;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionResponse;
 import android.app.ondeviceintelligence.utils.BinderUtils;
+import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Binder;
@@ -59,6 +68,9 @@ import android.system.OsConstants;
 import android.util.Log;
 
 import com.android.internal.infra.AndroidFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutionException;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -79,28 +91,21 @@ import java.util.function.LongConsumer;
  * The contracts in this Manager class are designed to be open-ended in general, to allow
  * interoperability. Therefore, it is recommended that implementations of this system-service
  * expose this API to the clients via a separate sdk or library which has more defined contract.
- *
- * @hide
  */
 @SystemApi
 @SystemService(Context.ON_DEVICE_INTELLIGENCE_SERVICE)
 public final class OnDeviceIntelligenceManager {
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String API_VERSION_BUNDLE_KEY = "ApiVersionBundleKey";
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final String AUGMENT_REQUEST_CONTENT_BUNDLE_KEY =
             "AugmentRequestContentBundleKey";
 
     /**
      * The key for a boolean extra in the request {@link Bundle} to indicate if the caller wants to
      * receive {@link InferenceInfo} in the {@link ProcessingCallback#onInferenceInfo} callback.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_25Q4)
@@ -112,9 +117,7 @@ public final class OnDeviceIntelligenceManager {
     private final Map<OnDeviceSandboxedInferenceService.LifecycleListener, ILifecycleListener.Stub>
             mLifecycleListeners = new ConcurrentHashMap<>();
 
-    /**
-     * @hide
-     */
+    @Hide
     public OnDeviceIntelligenceManager(Context context, IOnDeviceIntelligenceManager service) {
         mService = service;
     }
@@ -425,9 +428,8 @@ public final class OnDeviceIntelligenceManager {
      * @param callbackExecutor   executor to run the callback on.
      * @param outcomeReceiver    callback to populate the token info or exception in case of
      *                           failure.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
     public void requestTokenInfo(@NonNull Feature feature, @NonNull Content content,
@@ -631,14 +633,84 @@ public final class OnDeviceIntelligenceManager {
      * This is primarily intended to be used to attribute/blame on-device intelligence power usage,
      * via the configured remote implementation, to its actual caller.
      *
+     * <p> Note: Because this method is synchronous, it is no longer suitable to implement the new
+     * calling pattern which requires remote operations. Callers should prefer the asynchronous
+     * variant {@link #getLatestInferenceInfo(long, Executor, OutcomeReceiver)}.
+     *
      * @param startTimeEpochMillis epoch millis used to filter the InferenceInfo events.
      * @return InferenceInfo events since the passed in startTimeEpochMillis.
      */
     @RequiresPermission(Manifest.permission.DUMP)
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_25Q4)
-    public @NonNull List<InferenceInfo> getLatestInferenceInfo(@CurrentTimeMillisLong long startTimeEpochMillis) {
+    public @NonNull List<InferenceInfo> getLatestInferenceInfo(
+            @CurrentTimeMillisLong long startTimeEpochMillis) {
+        AndroidFuture<List<InferenceInfo>> future = new AndroidFuture<>();
         try {
-            return mService.getLatestInferenceInfo(startTimeEpochMillis);
+            getLatestInferenceInfo(
+                    startTimeEpochMillis,
+                    Runnable::run,
+                    new OutcomeReceiver<List<InferenceInfo>, OnDeviceIntelligenceException>() {
+                        @Override
+                        public void onResult(List<InferenceInfo> result) {
+                            future.complete(result);
+                        }
+
+                        @Override
+                        public void onError(OnDeviceIntelligenceException e) {
+                            future.completeExceptionally(e);
+                        }
+                    });
+            return future.get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException | ExecutionException | TimeoutException e) {
+          Log.w(TAG, "Exception while fetching inference info, returning empty list", e);
+          return java.util.Collections.emptyList();
+        }
+    }
+
+    /**
+     * Asynchronously retrieves the latest inference info events since the passed in
+     * startTimeEpochMillis.
+     *
+     * @param startTimeEpochMillis epoch millis used to filter the InferenceInfo events.
+     * @param callbackExecutor executor on which to invoke the callback.
+     * @param callback receiver to receive the list of {@link InferenceInfo} or an exception.
+     */
+    @RequiresPermission(Manifest.permission.DUMP)
+    @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public void getLatestInferenceInfo(
+            @CurrentTimeMillisLong long startTimeEpochMillis,
+            @NonNull @CallbackExecutor Executor callbackExecutor,
+            @NonNull OutcomeReceiver<List<InferenceInfo>, OnDeviceIntelligenceException> callback) {
+        Objects.requireNonNull(callbackExecutor);
+        Objects.requireNonNull(callback);
+        try {
+            mService.getLatestInferenceInfoAsync(
+                    startTimeEpochMillis,
+                    new IInferenceInfoListCallback.Stub() {
+                        @Override
+                        public void onSuccess(InferenceInfoList result) {
+                            Binder.withCleanCallingIdentity(
+                                    () ->
+                                            callbackExecutor.execute(
+                                                    () ->
+                                                            callback.onResult(
+                                                                    result.getInferenceInfos())));
+                        }
+
+                        @Override
+                        public void onFailure(
+                                int errorCode, String errorMessage, PersistableBundle errorParams) {
+                            Binder.withCleanCallingIdentity(
+                                    () ->
+                                            callbackExecutor.execute(
+                                                    () ->
+                                                            callback.onError(
+                                                                new OnDeviceIntelligenceException(
+                                                                            errorCode,
+                                                                            errorMessage,
+                                                                            errorParams))));
+                        }
+                    });
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -936,7 +1008,7 @@ public final class OnDeviceIntelligenceManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
     public void generateEmbeddings(
@@ -980,7 +1052,7 @@ public final class OnDeviceIntelligenceManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
     public void generateImageDescription(
@@ -1032,23 +1104,135 @@ public final class OnDeviceIntelligenceManager {
         }
     }
 
+    /**
+     * Fetches the {@link ContentProtectionModel} if configured.
+     *
+     * <p>This is an asynchronous operation. Upon successful retrieval of the model,
+     * {@link OutcomeReceiver#onResult} will be invoked with the model instance. If the model
+     * is not configured on the device, fails to load, or cannot be retrieved for any other reason,
+     * {@link OutcomeReceiver#onError} will be invoked with an {@link OnDeviceIntelligenceException}
+     * describing the failure.
+     *
+     * @param callbackExecutor The executor to run the callback on.
+     * @param callback The callback to receive the model.
+     */
+    @SystemApi
+    @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
+    @FlaggedApi(FLAG_ENABLE_INTENT_CLASSIFICATION)
+    public void fetchContentProtectionModel(
+            @NonNull @CallbackExecutor Executor callbackExecutor,
+            @NonNull OutcomeReceiver<ContentProtectionModel,
+                    OnDeviceIntelligenceException> callback) {
+        try {
+            mService.fetchContentProtectionModel(new IContentProtectionModelCallback.Stub() {
+                @Override
+                public void onSuccess(ContentProtectionModel result) {
+                    result.setOnDeviceIntelligenceManager(OnDeviceIntelligenceManager.this);
+                    BinderUtils.withCleanCallingIdentity(() ->
+                            callbackExecutor.execute(() -> callback.onResult(result)));
+                }
+
+                @Override
+                public void onFailure(int errorCode, String errorMessage,
+                        PersistableBundle errorParams) {
+                    BinderUtils.withCleanCallingIdentity(() ->
+                            callbackExecutor.execute(() -> callback.onError(
+                                    new OnDeviceIntelligenceException(errorCode, errorMessage,
+                                            errorParams))));
+                }
+            });
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Scans the provided content to identify if the content contains sensitive user data
+     * matching the categories configured for the model.
+     *
+     * <p>This API is intended to be used before sharing or storing content that might contain
+     * sensitive information.
+     *
+     * <p>Example usage:
+     * <pre>{@code
+     * onDeviceIntelligenceManager.scanContent(
+     *     feature,
+     *     new ContentProtectionRequest(content),
+     *     cancellationSignal,
+     *     executor,
+     *     new OutcomeReceiver<ContentProtectionResponse, OnDeviceIntelligenceException>() {
+     *         @Override
+     *         public void onResult(ContentProtectionResponse response) {
+     *             if (response.isSensitive()) {
+     *                 // Handle sensitive content (e.g. block or warn user)
+     *                 long categories = response.getDetectedCategories();
+     *                 if ((categories & ContentProtectionResponse.FLAG_CATEGORY_HEALTH) != 0L) {
+     *                     // ...
+     *                 }
+     *             }
+     *         }
+     *         @Override
+     *         public void onError(OnDeviceIntelligenceException error) {
+     *             // Handle error
+     *         }
+     *     });
+     * }</pre>
+     *
+     * @param feature The feature associated with the model.
+     * @param request The scan request.
+     * @param cancellationSignal A signal to cancel the operation.
+     * @param callbackExecutor The executor to run the callback on.
+     * @param callback The callback to receive the response.
+     */
+    @Hide
+    @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
+    @FlaggedApi(FLAG_ENABLE_INTENT_CLASSIFICATION)
+    public void scanContent(
+            @NonNull Feature feature,
+            @NonNull ContentProtectionRequest request,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor callbackExecutor,
+            @NonNull
+                    OutcomeReceiver<ContentProtectionResponse, OnDeviceIntelligenceException>
+                            callback) {
+        try {
+            mService.scanContent(feature, request,
+                    configureRemoteCancellationFuture(cancellationSignal, callbackExecutor),
+                    new IContentProtectionCallback.Stub() {
+                        @Override
+                        public void onSuccess(ContentProtectionResponse result) {
+                            BinderUtils.withCleanCallingIdentity(() ->
+                                    callbackExecutor.execute(() -> callback.onResult(result)));
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode, String errorMessage,
+                                PersistableBundle errorParams) {
+                            BinderUtils.withCleanCallingIdentity(() ->
+                                    callbackExecutor.execute(() -> callback.onError(
+                                            new OnDeviceIntelligenceException(errorCode,
+                                                    errorMessage, errorParams))));
+                        }
+                    });
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
     /** Request inference with provided Bundle and Params. */
     public static final int REQUEST_TYPE_INFERENCE = 0;
 
     /**
-     * Prepares the remote implementation environment for e.g.loading inference runtime etc
-     * .which
-     * are time consuming beforehand to remove overhead and allow quick processing of requests
-     * thereof.
+     * Prepares the remote implementation environment (e.g. loading inference runtime etc.) for
+     * the provided feature. This is intended in cases where the client wishes to warm-up the
+     * remote environment to reduce the latency of subsequent inference requests.
      */
     public static final int REQUEST_TYPE_PREPARE = 1;
 
     /** Request Embeddings of the passed-in Bundle. */
     public static final int REQUEST_TYPE_EMBEDDINGS = 2;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(value = {
             REQUEST_TYPE_INFERENCE,
             REQUEST_TYPE_PREPARE,
@@ -1078,9 +1262,8 @@ public final class OnDeviceIntelligenceManager {
      *
      * In all other scenarios the system-server might throw a
      * {@link android.os.BadParcelableException} if the Bundle validation fails.
-     *
-     * @hide
      */
+    @Hide
     @Target({ElementType.PARAMETER, ElementType.FIELD})
     public @interface StateParams {
     }
@@ -1097,9 +1280,8 @@ public final class OnDeviceIntelligenceManager {
      *
      * In all other scenarios the system-server might throw a
      * {@link android.os.BadParcelableException} if the Bundle validation fails.
-     *
-     * @hide
      */
+    @Hide
     @Target({ElementType.PARAMETER, ElementType.FIELD, ElementType.TYPE_USE})
     public @interface InferenceParams {
     }
@@ -1110,9 +1292,8 @@ public final class OnDeviceIntelligenceManager {
      *
      * In all other scenarios the system-server might throw a
      * {@link android.os.BadParcelableException} if the Bundle validation fails.
-     *
-     * @hide
      */
+    @Hide
     @Target({ElementType.PARAMETER, ElementType.FIELD})
     public @interface ResponseParams {
     }
@@ -1191,5 +1372,93 @@ public final class OnDeviceIntelligenceManager {
         return processingSignalFuture;
     }
 
+    /**
+     * Gets the list of available AI Gateway backends that can process requests.
+     *
+     * <p>This API is intended to be used by privileged system apps (such as Private Compute Core
+     * (PCC) applications) that have binding restrictions to other apps and
+     * require specific AI Gateway backends, that are identified by the
+     * packages that hold the {@link android.Manifest.permission#PROVIDE_ON_DEVICE_INTELLIGENCE}
+     * permission.
+     *
+     * @return a list of component names that provide on-device intelligence services.
+     */
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
+    @NonNull
+    @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public List<ComponentName> getAvailableAiGatewayBackends() {
+        try {
+            return mService.getAvailableAiGatewayBackends();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
 
+    /**
+     * Asynchronously creates a new inference session with the backend AI Gateway service based
+     * on the provided component name.
+     *
+     * <p>This API is designed exclusively for privileged system apps (such as Private Compute Core
+     * (PCC) applications) that require session-based lifetime and some restrictions imposed on
+     * packages providing the backend gateway service, which are enforced as part of {@link
+     * android.Manifest.permission#PROVIDE_ON_DEVICE_INTELLIGENCE}, which is required to be held by
+     * the backend gateway service. The presence of this permission is enforced by the {@link
+     * android.content.Context#ON_DEVICE_INTELLIGENCE_SERVICE} system service.
+     *
+     * <p>Callers must call {@link GatewaySession#close()} on the returned session once
+     * it is no longer needed, to release the system binding resources. Callers must also monitor
+     * session failure events via the provided {@code callback} and should monitor disconnection
+     * events (e.g. service crashes) by registering a binder death recipient on the service binder
+     * returned by {@link GatewaySession#getServiceBinder()}.
+     *
+     * @param backendComponent the component name of the backend gateway service to bind to.
+     * @param callbackExecutor the executor on which to invoke the callback.
+     * @param callback the callback to receive the session or an error.
+     */
+    @SystemApi(client = SystemApi.Client.PRIVILEGED_APPS)
+    @RequiresPermission(Manifest.permission.USE_ON_DEVICE_INTELLIGENCE)
+    @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public void createGatewaySession(
+            @NonNull ComponentName backendComponent,
+            @NonNull @CallbackExecutor Executor callbackExecutor,
+            @NonNull GatewaySessionCallback callback) {
+        Objects.requireNonNull(backendComponent);
+        Objects.requireNonNull(callbackExecutor);
+        Objects.requireNonNull(callback);
+        try {
+            IGatewaySessionCallback internalCallback =
+                    new IGatewaySessionCallback.Stub() {
+                        @Override
+                        public void onSessionConnected(
+                                IGatewaySession sessionToken,
+                                IBinder serviceBinder,
+                                PersistableBundle serviceMetadata) {
+                            GatewaySession session =
+                                    new GatewaySession(
+                                            sessionToken, serviceBinder, serviceMetadata);
+                            Binder.withCleanCallingIdentity(
+                                    () ->
+                                            callbackExecutor.execute(
+                                                    () -> callback.onSessionConnected(session)));
+                        }
+
+                        @Override
+                        public void onSessionError(int errorCode, String errorMessage) {
+                            Binder.withCleanCallingIdentity(() ->
+                                    callbackExecutor.execute(() -> callback.onSessionError(
+                                            errorCode, errorMessage)));
+                        }
+
+                        @Override
+                        public void onSessionClosed() {
+                            Binder.withCleanCallingIdentity(() ->
+                                    callbackExecutor.execute(callback::onSessionClosed));
+                        }
+                    };
+            mService.createGatewaySession(backendComponent, internalCallback);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
 }

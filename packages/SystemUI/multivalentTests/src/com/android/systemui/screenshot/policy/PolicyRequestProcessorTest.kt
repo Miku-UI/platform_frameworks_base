@@ -20,14 +20,13 @@ import android.graphics.Bitmap
 import android.graphics.Insets
 import android.graphics.Rect
 import android.os.UserHandle
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.WindowManager.ScreenshotSource.SCREENSHOT_KEY_CHORD
 import android.view.WindowManager.TAKE_SCREENSHOT_FULLSCREEN
+import android.view.WindowManager.TAKE_SCREENSHOT_PROVIDED_IMAGE
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.android.systemui.Flags
+import com.android.internal.logging.InstanceId
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
@@ -71,6 +70,7 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
             originalInsets = Insets.NONE,
             bitmap = null,
             displayId = DEFAULT_DISPLAY,
+            sessionId = InstanceId.fakeInstanceId(12),
         )
 
     val defaultComponent = ComponentName("default", "Component")
@@ -80,7 +80,7 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
     /** Tests applying CaptureParameters with 'IsolatedTask' CaptureType */
     @Test
-    fun testProcess_newPolicy_isolatedTask() =
+    fun testProcess_newPolicy_isolatedTask() {
         kosmos.runTest {
             val taskImage = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)
 
@@ -127,10 +127,11 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertWithMessage("Task ID").that(result.taskId).isEqualTo(1001)
         }
+    }
 
     /** Tests applying CaptureParameters with 'FullScreen' CaptureType */
     @Test
-    fun testProcess_newPolicy_fullScreen() =
+    fun testProcess_newPolicy_fullScreen() {
         kosmos.runTest {
             val screenImage = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
 
@@ -179,9 +180,10 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertWithMessage("Task ID").that(result.taskId).isEqualTo(1234)
         }
+    }
 
     @Test
-    fun testProcess_throwsWhenCaptureFails() =
+    fun testProcess_throwsWhenCaptureFails() {
         kosmos.runTest {
             val request = ScreenshotData.forTesting()
 
@@ -201,9 +203,10 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertThat(result.isFailure).isTrue()
         }
+    }
 
     @Test
-    fun testProcess_throwsWhenTaskCaptureFails() =
+    fun testProcess_throwsWhenTaskCaptureFails() {
         kosmos.runTest {
             val request = ScreenshotData.forTesting()
             val fullScreenWork = DisplayContentRepository {
@@ -239,10 +242,10 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertThat(result.isFailure).isTrue()
         }
+    }
 
     @Test
-    @EnableFlags(Flags.FLAG_SCREENSHOT_DISABLE_LONG_SCREENSHOT_FOR_SYSTEM_SHADE)
-    fun testProcess_shadeExpanded_flagOn_suppressesLongScreenshot() =
+    fun testProcess_shadeExpanded_suppressesLongScreenshot() {
         kosmos.runTest {
             val displayContentRepository = DisplayContentRepository {
                 emptyDisplayContent.copy(systemUiState = SystemUiState(shadeExpanded = true))
@@ -264,35 +267,10 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertThat(result.suppressLongScreenshot).isTrue()
         }
+    }
 
     @Test
-    @DisableFlags(Flags.FLAG_SCREENSHOT_DISABLE_LONG_SCREENSHOT_FOR_SYSTEM_SHADE)
-    fun testProcess_shadeExpanded_flagOff_doesNotSuppressLongScreenshot() =
-        kosmos.runTest {
-            val displayContentRepository = DisplayContentRepository {
-                emptyDisplayContent.copy(systemUiState = SystemUiState(shadeExpanded = true))
-            }
-            val requestProcessor =
-                PolicyRequestProcessor(
-                    Dispatchers.Unconfined,
-                    createImageCapture(),
-                    policy = ScreenshotPolicy(kosmos.profileTypeRepository),
-                    policies = emptyList(),
-                    defaultOwner = defaultOwner,
-                    defaultComponent = defaultComponent,
-                    displayTasks = displayContentRepository,
-                    screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
-                )
-            val initialRequest = screenshotRequest.copy(suppressLongScreenshot = false)
-
-            val result = requestProcessor.process(initialRequest)
-
-            assertThat(result.suppressLongScreenshot).isFalse()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_SCREENSHOT_DISABLE_LONG_SCREENSHOT_FOR_SYSTEM_SHADE)
-    fun testProcess_shadeCollapsed_flagOn_doesNotSuppressLongScreenshot() =
+    fun testProcess_shadeCollapsed_doesNotSuppressLongScreenshot() {
         kosmos.runTest {
             val displayContentRepository = DisplayContentRepository {
                 emptyDisplayContent.copy(systemUiState = SystemUiState(shadeExpanded = false))
@@ -314,10 +292,10 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertThat(result.suppressLongScreenshot).isFalse()
         }
+    }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun testProcess_largeScreenScreenCaptureEnabled_suppressesLongScreenshot() =
+    fun testProcess_largeScreenScreenCaptureEnabled_suppressesLongScreenshot() {
         kosmos.runTest {
             kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
 
@@ -338,13 +316,47 @@ class PolicyRequestProcessorTest : SysuiTestCase() {
 
             assertThat(result.suppressLongScreenshot).isTrue()
         }
+    }
+
+    @Test
+    fun testProcess_largeScreen_providedImage_suppressesLongScreenshot() {
+        kosmos.runTest {
+            kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+
+            val requestProcessor =
+                PolicyRequestProcessor(
+                    Dispatchers.Unconfined,
+                    createImageCapture(),
+                    policy = ScreenshotPolicy(kosmos.profileTypeRepository),
+                    policies = emptyList(),
+                    defaultOwner = defaultOwner,
+                    defaultComponent = defaultComponent,
+                    displayTasks = { emptyDisplayContent },
+                    screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
+                )
+            val initialRequest =
+                screenshotRequest.copy(
+                    type = TAKE_SCREENSHOT_PROVIDED_IMAGE,
+                    suppressLongScreenshot = false,
+                )
+
+            val result = requestProcessor.process(initialRequest)
+
+            assertWithMessage("Long screenshot should be suppressed")
+                .that(result.suppressLongScreenshot)
+                .isTrue()
+            assertWithMessage("Type should remain PROVIDED_IMAGE")
+                .that(result.type)
+                .isEqualTo(TAKE_SCREENSHOT_PROVIDED_IMAGE)
+        }
+    }
 
     private fun createImageCapture(
         display: Bitmap? = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888),
         task: Bitmap? = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888),
     ) =
         object : ImageCapture {
-            override fun captureDisplay(displayId: Int, crop: Rect?) = display
+            override fun captureDisplay(displayId: Int, crop: Rect?, exclusionMask: Int) = display
 
             override suspend fun captureTask(taskId: Int) = task
         }

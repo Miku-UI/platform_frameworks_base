@@ -22,6 +22,10 @@ import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.print.PrintAttributes;
 import android.print.PrintAttributes.MediaSize;
 import android.print.PrinterCapabilitiesInfo;
@@ -41,6 +45,7 @@ import androidx.test.uiautomator.Until;
 
 import com.android.printspooler.flags.Flags;
 
+import org.junit.Rule;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -50,6 +55,11 @@ import java.util.List;
 public class PrintPreviewTest extends PrintSpoolerBaseTest {
     private static final String LOG_TAG = PrintPreviewTest.class.getSimpleName();
     private static final String COLOR_SPINNER_ID = "com.android.printspooler:id/color_spinner";
+    private static final String COPIES_SUMMARY_ID =
+            "com.android.printspooler:id/copies_count_summary";
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     /** Add a printer with a given name and supported mediasize to a session */
     private void addPrinter(
@@ -209,27 +219,81 @@ public class PrintPreviewTest extends PrintSpoolerBaseTest {
 
         // The requested mode is B&W, so preview should be some shade of gray even though the source
         // app still supplies color.
-        if (Flags.grayscalePreview()) {
-            Log.i(LOG_TAG, "Checking B&W preview");
-            setColorMode("Black & White");
-            preview =
-                    getUiDevice()
-                            .wait(
-                                    Until.findObject(
-                                            By.res("com.android.printspooler:id/preview_page")),
-                                    OPERATION_TIMEOUT_MILLIS);
-            assertNotNull(preview);
-            b = UiObject2Ext.takeScreenshot(preview);
-            testPixel = b.getColor(b.getWidth() / 2, b.getHeight() * 9 / 10);
-            rgb = testPixel.toArgb();
-            assertTrue(Color.red(rgb) == Color.blue(rgb) && Color.blue(rgb) == Color.green(rgb));
-        }
+        Log.i(LOG_TAG, "Checking B&W preview");
+        setColorMode("Black & White");
+        preview =
+                getUiDevice()
+                        .wait(
+                                Until.findObject(
+                                        By.res("com.android.printspooler:id/preview_page")),
+                                OPERATION_TIMEOUT_MILLIS);
+        assertNotNull(preview);
+        b = UiObject2Ext.takeScreenshot(preview);
+        testPixel = b.getColor(b.getWidth() / 2, b.getHeight() * 9 / 10);
+        rgb = testPixel.toArgb();
+        assertTrue(Color.red(rgb) == Color.blue(rgb) && Color.blue(rgb) == Color.green(rgb));
 
-        // Close print preview.
-        getUiDevice().pressBack();
+        mPrintHelper.cancelPrinting();
 
         // We are back in the test activity
         Log.i(LOG_TAG, "Waiting for session to end");
+        synchronized (session) {
+            waitWithTimeout(() -> session[0] != null, session::wait);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_EXPAND_OPTIONS_BY_DEFAULT)
+    public void testInitialPrintOptionsState_enabled() throws Exception {
+        final StubbablePrinterDiscoverySession[] session = new StubbablePrinterDiscoverySession[1];
+        final PrintAttributes[] printAttributes = new PrintAttributes[1];
+        ArrayList<String> trackedPrinters = new ArrayList<>();
+
+        setMockPrintServiceCallbacks(session, trackedPrinters, MediaSize.ISO_A4);
+        print(printAttributes);
+
+        // Options should be expanded by default.
+        UiObject2 colorSpinner =
+                getUiDevice()
+                        .wait(
+                                Until.findObject(By.res(COLOR_SPINNER_ID)),
+                                OPERATION_TIMEOUT_MILLIS);
+        assertTrue(
+                "Color spinner should be visible when options are expanded by default",
+                colorSpinner != null);
+
+        mPrintHelper.closePrintOptions();
+        mPrintHelper.cancelPrinting();
+
+        // Wait for session to end
+        synchronized (session) {
+            waitWithTimeout(() -> session[0] != null, session::wait);
+        }
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_EXPAND_OPTIONS_BY_DEFAULT)
+    public void testInitialPrintOptionsState_disabled() throws Exception {
+        final StubbablePrinterDiscoverySession[] session = new StubbablePrinterDiscoverySession[1];
+        final PrintAttributes[] printAttributes = new PrintAttributes[1];
+        ArrayList<String> trackedPrinters = new ArrayList<>();
+
+        setMockPrintServiceCallbacks(session, trackedPrinters, MediaSize.ISO_A4);
+        print(printAttributes);
+
+        // Options should be collapsed by default.
+        UiObject2 copiesSummary =
+                getUiDevice()
+                        .wait(
+                                Until.findObject(By.res(COPIES_SUMMARY_ID)),
+                                OPERATION_TIMEOUT_MILLIS);
+        assertNotNull(
+                "Copies summary should be visible when options are collapsed by default",
+                copiesSummary);
+
+        mPrintHelper.cancelPrinting();
+
+        // Wait for session to end
         synchronized (session) {
             waitWithTimeout(() -> session[0] != null, session::wait);
         }

@@ -72,7 +72,8 @@ import java.util.function.Consumer;
 public class DeferredDisplayUpdaterDiffTest {
 
     private static final Set<String> IGNORED_FIELDS = new HashSet<>(Arrays.asList(
-            "name" // human-readable name is ignored in equals() checks
+            "name", // human-readable name is ignored in equals() checks
+            "$ChangeLog_bitset" // auto-generated field used for WM tracing (go/wm-change-logging)
     ));
 
     private static final DisplayInfo EMPTY = new DisplayInfo();
@@ -264,8 +265,8 @@ public class DeferredDisplayUpdaterDiffTest {
             field.set(first, "one");
             field.set(second, "two");
         } else if (type.equals(DisplayAddress.class)) {
-            field.set(first, DisplayAddress.fromPhysicalDisplayId(0));
-            field.set(second, DisplayAddress.fromPhysicalDisplayId(1));
+            field.set(first, DisplayAddress.fromPhysicalDisplayId(0, 0));
+            field.set(second, DisplayAddress.fromPhysicalDisplayId(1, 0));
         } else if (type.equals(DeviceProductInfo.class)) {
             field.set(first, new DeviceProductInfo("name", "pnp_id", "product_id1", 2023,
                     CONNECTION_TO_SINK_UNKNOWN));

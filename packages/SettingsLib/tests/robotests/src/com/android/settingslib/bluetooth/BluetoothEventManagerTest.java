@@ -25,6 +25,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -35,6 +36,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Looper;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -185,6 +187,7 @@ public class BluetoothEventManagerTest {
         mIntent = new Intent(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback).onAudioModeChanged();
     }
@@ -198,6 +201,7 @@ public class BluetoothEventManagerTest {
         mIntent = new Intent(TelephonyManager.ACTION_PHONE_STATE_CHANGED);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback).onAudioModeChanged();
     }
@@ -323,6 +327,7 @@ public class BluetoothEventManagerTest {
         mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback).onAclConnectionStateChanged(mCachedBluetoothDevice,
                 BluetoothAdapter.STATE_DISCONNECTED);
@@ -335,6 +340,7 @@ public class BluetoothEventManagerTest {
         mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback).onAclConnectionStateChanged(mCachedBluetoothDevice,
                 BluetoothAdapter.STATE_CONNECTED);
@@ -350,6 +356,7 @@ public class BluetoothEventManagerTest {
         intent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
 
         mContext.sendBroadcast(intent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         // Verify that the callback is dispatched and the device state is updated.
         verify(mCachedBluetoothDevice).onAclStateChanged(eq(BluetoothAdapter.STATE_CONNECTED),
@@ -367,10 +374,25 @@ public class BluetoothEventManagerTest {
         mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback)
                 .onAclConnectionStateChanged(
                         mCachedBluetoothDevice, BluetoothAdapter.STATE_CONNECTED);
+    }
+
+    @Test
+    public void dispatchAclConnectionStateChanged_aclDisconnectedDeviceNotFound_noDeviceAdded() {
+        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(null);
+        mBluetoothEventManager.registerCallback(mBluetoothCallback);
+        mIntent = new Intent(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
+
+        mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        verify(mCachedDeviceManager, never()).addDevice(any());
+        verify(mBluetoothCallback, never()).onAclConnectionStateChanged(any(), anyInt());
     }
 
     /**
@@ -589,6 +611,7 @@ public class BluetoothEventManagerTest {
         when(mCachedDevice1.getName()).thenReturn(DEVICE_NAME);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mErrorListener).onShowError(any(Context.class), eq(DEVICE_NAME),
                 eq(R.string.bluetooth_pairing_error_message));
@@ -605,6 +628,7 @@ public class BluetoothEventManagerTest {
         when(mCachedDevice1.getName()).thenReturn(DEVICE_NAME);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mErrorListener).onShowError(any(Context.class), eq(DEVICE_NAME),
                 eq(R.string.bluetooth_pairing_device_down_error_message));
@@ -621,22 +645,75 @@ public class BluetoothEventManagerTest {
         when(mCachedDevice1.getName()).thenReturn(DEVICE_NAME);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mErrorListener).onShowError(any(Context.class), eq(DEVICE_NAME),
                 eq(R.string.bluetooth_pairing_rejected_error_message));
     }
 
     @Test
-    public void showUnbondMessage_reasonAuthFailed_showCorrectedErrorCode() {
+    public void showUnbondMessage_flagEnabled_variantPin_showsPinError() {
+        mSetFlagsRule.enableFlags(Flags.FLAG_FIX_INCORRECT_PAIRING_FAILURE_TOAST_MESSAGE);
         mIntent = new Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
         mIntent.putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
-        mIntent.putExtra(BluetoothDevice.EXTRA_UNBOND_REASON,
-                BluetoothDevice.UNBOND_REASON_AUTH_FAILED);
-        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedDevice1);
-        when(mCachedDevice1.getName()).thenReturn(DEVICE_NAME);
+        mIntent.putExtra(
+                BluetoothDevice.EXTRA_UNBOND_REASON, BluetoothDevice.UNBOND_REASON_AUTH_FAILED);
+        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
+        when(mCachedBluetoothDevice.getName()).thenReturn(DEVICE_NAME);
+        when(mCachedBluetoothDevice.getPairingVariant())
+                .thenReturn(BluetoothDevice.PAIRING_VARIANT_PIN);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        verify(mErrorListener)
+                .onShowError(
+                        any(Context.class),
+                        eq(DEVICE_NAME),
+                        eq(R.string.bluetooth_pairing_pin_error_message));
+    }
+
+    @Test
+    public void showUnbondMessage_flagEnabled_variantConsent_showsGenericError() {
+        mSetFlagsRule.enableFlags(Flags.FLAG_FIX_INCORRECT_PAIRING_FAILURE_TOAST_MESSAGE);
+        mIntent = new Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
+        mIntent.putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
+        mIntent.putExtra(
+                BluetoothDevice.EXTRA_UNBOND_REASON, BluetoothDevice.UNBOND_REASON_AUTH_FAILED);
+
+        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
+        when(mCachedBluetoothDevice.getName()).thenReturn(DEVICE_NAME);
+        when(mCachedBluetoothDevice.getPairingVariant())
+                .thenReturn(BluetoothDevice.PAIRING_VARIANT_CONSENT);
+
+        mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        verify(mErrorListener)
+                .onShowError(
+                        any(Context.class),
+                        eq(DEVICE_NAME),
+                        eq(R.string.bluetooth_pairing_error_message));
+    }
+
+    @Test
+    public void showUnbondMessage_flagDisabled_variantConsent_showsPinError() {
+        mSetFlagsRule.disableFlags(Flags.FLAG_FIX_INCORRECT_PAIRING_FAILURE_TOAST_MESSAGE);
+        mIntent = new Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        mIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mBluetoothDevice);
+        mIntent.putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
+        mIntent.putExtra(
+                BluetoothDevice.EXTRA_UNBOND_REASON, BluetoothDevice.UNBOND_REASON_AUTH_FAILED);
+
+        when(mCachedDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
+        when(mCachedBluetoothDevice.getName()).thenReturn(DEVICE_NAME);
+        when(mCachedBluetoothDevice.getPairingVariant()).thenReturn(
+                BluetoothDevice.PAIRING_VARIANT_CONSENT);
+
+        mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mErrorListener).onShowError(any(Context.class), eq(DEVICE_NAME),
                 eq(R.string.bluetooth_pairing_pin_error_message));
@@ -651,6 +728,7 @@ public class BluetoothEventManagerTest {
         mIntent = new Intent(BluetoothAdapter.ACTION_AUTO_ON_STATE_CHANGED);
 
         mContext.sendBroadcast(mIntent);
+        shadowOf(Looper.getMainLooper()).idle();
 
         verify(mBluetoothCallback).onAutoOnStateChanged(anyInt());
     }

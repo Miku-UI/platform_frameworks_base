@@ -16,18 +16,31 @@
 
 package com.android.systemui.notifications.intelligence.rules.domain.interactor
 
+import android.annotation.UserIdInt
 import com.android.systemui.notifications.intelligence.rules.shared.model.ActionModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.ResponseModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.RuleModel
 
 /** An interactor for a user's current notification rules and methods for updating those rules. */
-public interface NotificationRulesInteractor {
-    /** A list of the user's current rules. Backed by snapshot state. */
-    public val rules: List<RuleModel>
+interface NotificationRulesInteractor {
+    /** The currently-selected user ID. */
+    @get:UserIdInt val selectedUserId: Int
+
+    /** The list of custom rules created by the current user. */
+    val customRules: List<RuleModel>
+
+    /**
+     * A list of the user's custom rules that have the bundle action. The action is guaranteed to be
+     * of type [ActionModel.Bundle].
+     */
+    val bundleRules: List<RuleModel>
+
+    /** Returns the rule with the specified ID, or null if a rule with that ID does not exist. */
+    fun findRule(ruleId: Int): RuleModel?
 
     /** Creates a draft rule based on the freeform text inputted by the user. */
-    public suspend fun createDraftRuleFromFreeformText(
+    suspend fun createDraftRuleFromFreeformText(
         action: ActionModel,
         text: String,
     ): ResponseModel<DraftRuleModel>
@@ -37,4 +50,10 @@ public interface NotificationRulesInteractor {
      * was an error when saving.
      */
     suspend fun saveRule(rule: DraftRuleModel): Boolean
+
+    /**
+     * Deletes the rule with the given ID. Returns true if the rule was deleted successfully and
+     * false if there was an error when deleting.
+     */
+    suspend fun deleteRule(ruleId: Int): Boolean
 }

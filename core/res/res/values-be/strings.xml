@@ -59,6 +59,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"Ідэнтыфікатар падлучанай лініі"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"Абмежаванне ідэнтыфікатара падлучанай лініі"</string>
     <string name="CfMmi" msgid="8390012691099787178">"Пераадрасацыя выкліку"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"Пераадрасацыя выкліку\nЗаўсёды пераадрасоўваць"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"Пераадрасацыя выкліку\nКалі нумар заняты"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"Пераадрасацыя выкліку\nКалі абанент не адказвае"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"Пераадрасацыя выкліку\nКалі нумар недаступны"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"Пераадрасацыя выкліку\nУмоўная пераадрасацыя выкліку"</string>
     <string name="CwMmi" msgid="3164609577675404761">"Чаканне выкліку"</string>
     <string name="BaMmi" msgid="7205614070543372167">"Забарона выкліку"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"Змена пароля"</string>
@@ -73,17 +78,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"Ідэнтыфікатар АВН па змаўчанні абмежаваны. Наступны выклік: не абмежавана"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"Па змаўчанні ідэнтыфікатар АВН не абмежаваны. Наступны выклік: абмежаваны"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"Налады ідэнтыфікатару АВН па змаўчанні: не абмяжавана. Наступны выклік: не абмежавана"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"Гэта праграма несумяшчальная з памерам 16 КБ. Не ўдалося праверыць выраўноўванне APK. Гэта праграма будзе працаваць у рэжыме, сумяшчальным з памерам старонкі. Для найлепшай сумяшчальнасці выканайце паўторную кампіляцыю праграмы з падтрымкай 16 КБ. Дадатковую інфармацыю можна знайсці на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"Гэта праграма несумяшчальная з памерам 16 КБ. Не ўдалося праверыць выраўноўванне ELF. Гэта праграма будзе працаваць у рэжыме, сумяшчальным з памерам старонкі. Для найлепшай сумяшчальнасці выканайце паўторную кампіляцыю праграмы з падтрымкай 16 КБ. Дадатковую інфармацыю можна знайсці на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"Гэта праграма несумяшчальная з памерам 16 КБ. Не ўдалося праверыць выраўноўванне APK і ELF. Гэта праграма будзе працаваць у рэжыме, сумяшчальным з памерам старонкі. Для найлепшай сумяшчальнасці выканайце паўторную кампіляцыю праграмы з падтрымкай 16 КБ. Дадатковую інфармацыю можна знайсці на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"Вы бачыце папярэджанне, бо гэта праграма з магчымасцю адладкі, і зараз яна тэсціруецца. Калі вы не распрацоўшчык, паведаміце пра праблему распрацоўшчыку і запытайце версію без магчымасці адладкі. &lt;br&gt;&lt;br&gt; Гэта праграма несумяшчальная з рэжымам 16 КБ. Не ўдалося праверыць выраўноўванне APK. Выканайце інструкцыі на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"Вы бачыце папярэджанне, бо гэта праграма з магчымасцю адладкі, і зараз яна тэсціруецца. Калі вы не распрацоўшчык, паведаміце пра праблему распрацоўшчыку і запытайце версію без магчымасці адладкі. &lt;br&gt;&lt;br&gt; Гэта праграма несумяшчальная з рэжымам 16 КБ. Не ўдалося праверыць выраўноўванне ELF. Выканайце інструкцыі на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"Вы бачыце папярэджанне, бо гэта праграма з магчымасцю адладкі, і зараз яна тэсціруецца. Калі вы не распрацоўшчык, паведаміце пра праблему распрацоўшчыку і запытайце версію без магчымасці адладкі. &lt;br&gt;&lt;br&gt; Гэта праграма несумяшчальная з рэжымам 16 КБ. Не ўдалося праверыць выраўноўванне APK і ELF. Выканайце інструкцыі на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"Гэта праграма несумяшчальная з рэжымам 16 КБ.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"Гэта праграма будзе працаваць у рэжыме, сумяшчальным з памерам старонкі. Для найлепшай сумяшчальнасці выканайце паўторную кампіляцыю праграмы з падтрымкай 16 КБ. Дадатковую інфармацыю можна знайсці на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"Вы бачыце папярэджанне, бо гэта праграма з магчымасцю адладкі, і зараз яна тэсціруецца. Калі вы не распрацоўшчык, паведаміце пра праблему распрацоўшчыку і запытайце версію без магчымасці адладкі. &lt;br&gt;&lt;br&gt; Гэта праграма несумяшчальная з рэжымам 16 КБ. Выканайце інструкцыі на старонцы &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Наступныя бібліятэкі не выраўнаваны з рэжымам 16 КБ: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"Не атрымалася праверыць выраўноўванне APK.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"Не атрымалася праверыць выраўноўванне сегмента LOAD.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"Не атрымалася праверыць выраўноўванне APK і сегмента LOAD.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"Не атрымалася праверыць выраўноўванне RELRO.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"Не атрымалася праверыць выраўноўванне APK і RELRO.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"Не атрымалася праверыць выраўноўванне сегмента LOAD і сегмента RELRO.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"Не атрымалася праверыць выраўноўванне APK, сегмента LOAD і сегмента RELRO.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"Не атрымалася праверыць выраўноўванне APK.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"Не атрымалася праверыць выраўноўванне сегмента LOAD.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"Не атрымалася праверыць выраўноўванне APK і сегмента LOAD.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"Не атрымалася праверыць выраўноўванне RELRO.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"Не атрымалася праверыць выраўноўванне APK і RELRO.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"Не атрымалася праверыць выраўноўванне сегмента LOAD і сегмента RELRO.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"Не атрымалася праверыць выраўноўванне APK, сегмента LOAD і сегмента RELRO.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"Больш не паказваць"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Сумяшчальнасць з праграмамі для Android"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s: сегмент LOAD не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s: сегмент LOAD не выраўнаваны&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s: нясціснутая бібліятэка не выраўнавана&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s: сегмент LOAD і нясціснутая бібліятэка не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s: сегмент RELRO не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s: сегмент LOAD і нясціснутая бібліятэка не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s: сегмент RELRO і нясціснутая бібліятэка не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s: сегмент LOAD і сегмент RELRO не выраўнаваны&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s: сегмент LOAD, сегмент RELRO і нясціснутая бібліятэка не выраўнаваны&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s: невядомая памылка&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"Служба не прадастаўляецца."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"Вы не можаце змяніць налады ідэнтыфікатара абанента, якi тэлефануе."</string>
@@ -108,6 +128,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"Паведамленні галасавой пошты"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi-тэлефанія"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"Статус SIM-карты"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"Гэты канал выкарыстоўваецца для апавяшчэнняў пра змяненне стану SIM-карты."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"Бяспека і прыватнасць"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"Стан SIM-карты з высокім прыярытэтам"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"Аднарангавая прылада запытала рэжым поўнафункцыянальнага TTY"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"Аднарангавая прылада запытала рэжым TTY з магчымасцю чуць суразмоўніка"</string>
@@ -212,6 +234,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"Памяць планшэта поўная. Выдаліце некаторыя файлы, каб вызваліць месца."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"Сховішча гадзінніка перапоўнена. Выдаліце некаторыя файлы, каб вызваліць месца."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Сховішча прылады Android TV запоўнена. Выдаліце частку файлаў, каб вызваліць месца."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"Сховішча прылады перапоўнена. Выдаліце частку файлаў, каб вызваліць месца."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"Памяць тэлефона поўная. Выдаліце ​​некаторыя файлы, каб вызваліць месца."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{Усталяваны цэнтр сертыфікацыі}one{Усталяваны цэнтры сертыфікацыі}few{Усталяваны цэнтры сертыфікацыі}many{Усталяваны цэнтры сертыфікацыі}other{Усталяваны цэнтры сертыфікацыі}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"Невядомая трэцяя асоба"</string>
@@ -228,6 +251,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"Ваша арганізацыя кіруе гэтай прыладай і можа сачыць за сеткавым трафікам. Дакраніцеся для атрымання дадатковай інфармацыі."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"Праграмы могуць атрымліваць даныя пра ваша месцазнаходжанне"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"Каб даведацца больш, звярніцеся да ІТ-адміністратара"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Сістэма бяспекі хот-спота Wi-Fi абноўлена"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"ІТ-адміністратар змяніў патрабаванні да бяспекі хот-спота Wi-Fi."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"Сэрвіс геазаніравання"</string>
     <string name="country_detector" msgid="7023275114706088854">"Дэтэктар краіны"</string>
     <string name="location_service" msgid="2439187616018455546">"Служба геалакацыі"</string>
@@ -269,6 +294,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"Планшэт будзе адключаны."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Ваша прылада Android TV будзе выключана."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"Ваш гадзіннік будзе выключаны."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"Прылада будзе выключана."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"Ваш тэлефон будзе выключаны."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"Закрыць?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"Перазагрузка ў бяспечным рэжыме"</string>
@@ -286,6 +312,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"Справаздача пра памылкі"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"Водгук"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"Скончыць сеанс"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"Выхад з гасцявога рэжыму"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"Здымак экрана"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"Рэжым чакання"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"Справаздача"</string>
@@ -396,6 +423,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"Можна зрабіць здымак экрана."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"Перадпрагляд, <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"закрыць"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"запускаць дзеянні на экране ўваходу"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"Праграма зможа запускаць дзеянні на экране ўваходу – нейтральнай прасторы, дзе знаходзіцца спецыяльнае меню ўваходу. Экран уваходу адрозніваецца ад экрана блакіроўкі і экрана пераключэння карыстальнікаў."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"адключаць ці змяняць радок стану"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"Дазваляе прыкладанням адключаць радок стану або дадаваць і выдаляць сістэмныя значкі."</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"быць панэллю стану"</string>
@@ -659,6 +688,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"Дазвольце праграме вызначаць адноснае месцазнаходжанне прылад паблізу"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"Інфармацыя пра прыярытэтны сэрвіс аплаты NFC"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"Дазваляе праграме атрымаць доступ да інфармацыі пра прыярытэтны сэрвіс аплаты NFC, напрыклад зарэгістраваныя ідэнтыфікатары праграм і маршруты адпраўкі даных."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"Эмуляцыя плацежнай карткі NFC"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"Дазваляе праграмам рэгістраваць сэрвісы эмуляцыі картак. Калі ў праграмы няма такога дазволу і які-небудзь зарэгістраваны AID з’яўляецца абароненым плацежным AID, уся рэгістрацыя будзе адхілена."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"Чытанне плацежнай карткі NFC"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"Дазваляе праграмам счытваць знешнія карткі NFC. Каманды SELECT, якія адпавядаюць абароненым плацежным AID, будуць блакіравацца і выдаваць выключэнне SecurityException."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"кантроль Near Field Communication"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"Дазваляе прыкладаннzv спалучацца з тэгамі, картамі і счытваючымі прыладамі Near Field Communication (NFC)."</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"Трасанкцыі з выкарыстаннем ахоўнага элемента"</string>
@@ -673,6 +706,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"Дазваляе праграме ўключаць экран."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"выкарыстоўваць біяметрычнае абсталяванне"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"Дазваляе праграме выкарыстоўваць для аўтэнтыфікацыі біяметрычнае абсталяванне"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"выкарыстоўваць апаратнае забеспячэнне нейроннага працэсара"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"Дазваляе праграме выкарыстоўваць апаратнае забеспячэнне нейроннага працэсара"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"кіраваць апаратнымі сродкамі для адбіткаў пальцаў"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"Дазваляе праграме выкарыстоўваць спосабы дадання і выдалення шаблонаў адбіткаў пальцаў для выкарыстання."</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"выкарыстоўваць апаратныя сродкі для адбіткаў пальцаў"</string>
@@ -703,6 +738,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"Дазваляе праграме атрымліваць доступ да даных XR у фонавым рэжыме."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"перахопліванне націскання клавіш"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"Праграма зможа перахопліваць націсканне клавіш да таго, як сістэма апрацуе сістэмныя ярлыкі і дзеянні."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"счытваць часавы пояс дома"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"Дазваляе праграме счытваць часавы пояс дома."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"Выкарыстоўваць біяметрыю"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"Выкарыстоўваць біяметрыю ці блакіроўку экрана"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"Спраўдзіце, што гэта вы"</string>
@@ -783,16 +820,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"Перамясціце тэлефон бліжэй"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"Наблізьце прыладу да твару"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"Перамясціце тэлефон вышэй"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"Падніміце прыладу вышэй"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"Апусціце твар ніжэй"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"Перамясціце тэлефон ніжэй"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"Апусціце прыладу ніжэй"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"Падніміце твар вышэй"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"Перамясціце тэлефон улева"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"Перамясціце прыладу ўлева"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"Перамясціце тэлефон управа"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"Перамясціце прыладу ўправа"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"Глядзіце прама ў камеру"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"Не відаць твару. Трымайце тэлефон на ўзроўні вачэй."</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"Не відаць твару. Трымайце прыладу на ўзроўні вачэй."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"Твар не выяўлены. Праверце пераключальнік прыватнасці камеры."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"Трымайце прыладу нерухома. Трымайце тэлефон роўна."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"Занадта шмат рухаў. Трымайце прыладу нерухома."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"Паўтарыце рэгістрацыю твару."</string>
@@ -1091,7 +1128,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"Правільна!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"Паўтарыце спробу"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"Паўтарыце спробу"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"Каб разблакіраваць, націсніце ў любым месцы"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"Каб разблакіраваць, націсніце тут або правядзіце пальцам"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"Каб разблакіраваць прыладу, націсніце Enter"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"Каб разблакіраваць, націсніце любую клавішу"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"Разблакіраваць для ўсіх функцый і даных"</string>
@@ -1283,6 +1320,7 @@
     <string name="undo" msgid="3175318090002654673">"Адрабіць"</string>
     <string name="redo" msgid="7231448494008532233">"Узнавіць"</string>
     <string name="autofill" msgid="511224882647795296">"Аўтазапаўненне"</string>
+    <string name="lookUp" msgid="2415826305167260229">"Хуткі пошук"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"Вылучэнне тэксту"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"Дадаць у слоўнік"</string>
     <string name="deleteText" msgid="4200807474529938112">"Выдалiць"</string>
@@ -1293,9 +1331,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"Назад"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"Пераключэнне рэжыму ўводу"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"Выбраць спосаб уводу"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"Налады"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"Месца для захавання на зыходзе"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"Некаторыя сістэмныя функцыі могуць не працаваць"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"Сховішча амаль запоўнена"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"Націсніце, каб кіраваць сховішчам і выдаліць праграмы або файлы, якія не выкарыстоўваюцца"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"Не хапае сховішча для сістэмы. Пераканайцеся, што ў вас ёсць 250 МБ свабоднага месца, і перазапусціце."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"Прыкладанне <xliff:g id="APP_NAME">%1$s</xliff:g> працуе"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"Дакраніцеся, каб атрымаць дадатковую інфармацыю або спыніць праграму."</string>
@@ -1343,6 +1380,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"Выкарыстоўваць стандартна для гэтага дзеяння."</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"Выкарыстоўваць іншую праграму"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"Ачысціць стандартныя налады ў раздзеле \"Налады сістэмы &gt; Праграмы &gt; Спампаваныя\"."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"Ачысціць стандартныя налады ў раздзеле \"Сістэмныя налады &gt; Праграмы &gt; Спампаваныя\"."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"Выберыце дзеянне"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"Выберыце прыкладанне для USB-прылады"</string>
     <string name="noApplications" msgid="1186909265235544019">"Няма прыкладанняў, якія могуць выконваць гэты працэс."</string>
@@ -1473,6 +1511,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"Ніколі не дазваляць"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM-карта выдалена"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"Мабільная сетка будзе недаступная, пакуль вы не ўключыце яе для дзеючай SIM-карты."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM-карта заблакіравана"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM-карта заблакіравана"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM-карта заблакіравана. Каб выкарыстоўваць гэту SIM-карту на іншай прыладзе, вам спатрэбіцца яе PIN-код."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"Праглядзець PIN-код"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"Гатова"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM-карта дададзена"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"Перазагрузіце прыладу, каб атрымаць доступ да мабільнай сеткі."</string>
@@ -1485,9 +1527,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"Краніце, каб наладзіць"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"Ваш часавы пояс зменены"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"Ваш часавы пояс: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> апярэджвае часавы пояс вашага месца жыхарства."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> адстае ад часавага пояса вашага месца жыхарства."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Ён супадае з часавым поясам вашага месца жыхарства."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"Перавод гадзінніка"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"Гадзіннікі пераведзены наперад на: <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Ваш часавы пояс: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"Гадзіннікі пераведзены наперад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> апярэджвае часавы пояс вашага месца жыхарства."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"Гадзіннікі пераведзены наперад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> адстае ад часавага пояса вашага месца жыхарства."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"Гадзіннікі пераведзены наперад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён супадае з часавым поясам вашага месца жыхарства."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"Гадзіннікі пераведзены назад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Ваш часавы пояс: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"Гадзіннікі пераведзены назад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> апярэджвае часавы пояс вашага месца жыхарства."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"Гадзіннікі пераведзены назад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён на <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> адстае ад часавага пояса вашага месца жыхарства."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"Гадзіннікі пераведзены назад на <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Цяпер вы знаходзіцеся ў гэтым часавым поясе: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Ён супадае з часавым поясам вашага месца жыхарства."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"Задаць час"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"Задаць дату"</string>
     <string name="date_time_set" msgid="4603445265164486816">"Задаць"</string>
@@ -1541,8 +1592,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"Ваш адміністратар запытаў справаздачу пра памылку для яе ліквідацыі на гэтай прыладзе. Звесткі праграм і даныя могуць быць абагулены."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"АБАГУЛІЦЬ"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"АДХІЛІЦЬ"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"Выберыце метад уводу"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"Налады мовы"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"Наладзьце прыладу \"<xliff:g id="DEVICE_NAME">%s</xliff:g>\""</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"Наладзьце фізічныя клавіятуры"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"Дакраніцеся, каб выбраць мову і раскладку"</string>
@@ -1788,6 +1837,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"Падключыцца да прылады"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"Трансліраваць экран на прыладу"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"Пошук прылад..."</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"Падчас трансляцыі будуць абагульвацца экран і аўдыя прылады, за выключэннем апавяшчэнняў з канфідэнцыяльнай інфармацыяй. Не паказвайце асабістую інфармацыю."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"Налады"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"Адключыць"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"Сканiраванне..."</string>
@@ -1800,6 +1850,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"Оверлей # <xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> кр. на цалю"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", бяспечны"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"Некаторае абароненае змесціва не будзе паказвацца на дысплэі"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"Забылі ключ"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"Няправільны ўзор"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"Няправiльны пароль"</string>
@@ -1863,7 +1914,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"Адмовіць"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"Выдаліць"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"Праграма хавае запыт дазволу, таму ваш адказ немагчыма спраўдзіць."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"Каб пачаць выкарыстоўваць функцыю, націсніце на яе:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"Выберыце функцыю, каб пачаць выкарыстоўваць яе:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"Выберыце функцыі, якія будзеце выкарыстоўваць з кнопкай спецыяльных магчымасцей"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"Выберыце функцыі для выкарыстання з клавішамі гучнасці"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"кнопка спецыяльных магчымасцей"</string>
@@ -1883,7 +1934,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"Дадатковае памяншэнне яркасці"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"Слыхавыя апараты"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"Аўтаматычнае націсканне (час чакання)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"Ігнараванне паўторнага націскання"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"Клавішы кіравання мышшу"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"Заліпанне клавіш"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"Запавольванне рэакцыі на націсканне"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"Адключана"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"Падключана"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"Актыўная"</string>
@@ -1905,6 +1959,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"Пераключыцца"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"Налады"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"Пераключэнне на карыстальніка \"<xliff:g id="NAME">%1$s</xliff:g>\"…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"Пераключэнне на новага карыстальніка…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"Пераключэнне на гасцявы сеанс…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"Выхад…"</string>
     <string name="owner_name" msgid="8713560351570795743">"Уладальнік"</string>
     <string name="guest_name" msgid="8502103277839834324">"Госць"</string>
@@ -2152,38 +2208,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"Праграма \"<xliff:g id="APP_NAME_0">%1$s</xliff:g>\" цяпер недаступная. Яна кіруецца праграмай \"<xliff:g id="APP_NAME_1">%2$s</xliff:g>\"."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"Даведацца больш"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"Скасаваць прыпыненне для праграмы"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"Блакіроўка праграмы"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"Дадаць блакіроўку экрана"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"Для блакіроўкі экрана можна выкарыстоўваць PIN-код, узор разблакіроўкі ці пароль. Гэта функцыя будзе выкарыстоўвацца для разблакіроўкі прылады і доступу да заблакіраваных праграм."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"Спачатку дадайце блакіроўку экрана"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" заблакіравана"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"Не ўдаецца ўключыць блакіроўку для праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\""</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"Блакіроўка праграмы выключана"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"Не ўдаецца ўключыць блакіроўку для праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\""</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"Блакіроўка праграмы выключана"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"Блакіроўка праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" будзе ўключана"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"Блакіроўка праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" будзе выключана"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"Гэта праграма абаронена блакіроўкай праграмы"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"Гэта праграма абаронена блакіроўкай праграмы"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"Праграмы \"<xliff:g id="APP1">%1$s</xliff:g>\" і \"<xliff:g id="APP2">%2$s</xliff:g>\" абаронены блакіроўкай праграмы"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"Праграмы \"<xliff:g id="APP1">%1$s</xliff:g>\", \"<xliff:g id="APP2">%2$s</xliff:g>\" і \"<xliff:g id="APP3">%3$s</xliff:g>\" абаронены блакіроўкай праграмы"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{Праграмы \"{app1}\", \"{app2}\", \"{app3}\" і яшчэ # праграма абаронены блакіроўкай праграмы}one{Праграмы \"{app1}\", \"{app2}\", \"{app3}\" і яшчэ # праграма абаронены блакіроўкай праграмы}few{Праграмы \"{app1}\", \"{app2}\", \"{app3}\" і яшчэ # праграмы абаронены блакіроўкай праграмы}many{Праграмы \"{app1}\", \"{app2}\", \"{app3}\" і яшчэ # праграм абаронены блакіроўкай праграмы}other{Праграмы \"{app1}\", \"{app2}\", \"{app3}\" і яшчэ # праграмы абаронены блакіроўкай праграмы}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"Каб атрымаць доступ да праграмы на гэтым дысплэі, пацвердзіце сваю асобу на іншай прыладзе"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"Уключыць блакіроўку для праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\"?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай функцый \"%1$s\" або \"%2$s\""</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай функцыі \"%1$s\""</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай PIN-кода"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай узору разблакіроўкі"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай пароля"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай PIN-кода або адбітка пальца"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай адбітка пальца або ўзору разблакіроўкі"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай пароля або адбітка пальца"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай PIN-кода або распазнавання твару"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай узору разблакіроўкі або распазнавання твару"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай пароля або распазнавання твару"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай PIN-кода, адбітка пальца або распазнавання твару"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай узору разблакіроўкі, адбітка пальца або распазнавання твару"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"У мэтах бяспекі доступ да гэтай праграмы маеце толькі вы – з дапамогай пароля, адбітка пальца або распазнавання твару"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"Калі ўключана блакіроўка праграмы"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"Змесціва апавяшчэнняў будзе схавана"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"Віджэты і ярлыкі будуць выдалены"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"Агенты і сэрвісы на аснове штучнага інтэлекту, якім вы дазволілі доступ да праграмы \"%1$s\", па-ранейшаму змогуць атрымліваць доступ да яе даных"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"Дадаць блакіроўку"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"Распазнаванне твару"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"Разблакіроўка тварам"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"Разблакіроўка адбіткам пальца"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"Адбітак пальца, распазнаванне твару"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"Разблакіроўка адбіткам пальца, разблакіроўка тварам"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"пароль"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"узор разблакіроўкі"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN-код"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"Вашы фота могуць па-ранейшаму паказвацца ў іншых праграмах"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"Праграмы з доступам да вашых фота"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"Вашы файлы могуць па-ранейшаму паказвацца ў іншых праграмах"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"Праграмы з доступам да вашых файлаў"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"Вашы паведамленні могуць паказвацца ў іншых праграмах"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"Праграмы з доступам да паведамленняў"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"Праглядзець усе"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"Працягнуць"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"Цяпер вы можаце дадаць блакіроўку адразу для некалькіх праграм"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" заблакіравана. Вы можаце ў любы час хутка кіраваць блакіроўкай праграмы ў наладах. Для дадатковай бяспекі вы можаце абмежаваць доступ да праграм, патрабуючы толькі біяметрыю."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"Уключыць працоўныя праграмы?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"Уключыць"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"Экстранны выпадак"</string>
@@ -2193,6 +2259,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"Каб выдаліць прыватную прастору, на прыладзе неабходна наладзіць блакіроўку экрана"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"Праграма недаступная"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" цяпер недаступная."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" заблакіравала гэта змесціва згодна з палітыкай"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"Гэта змесціва заблакіравана згодна з палітыкай"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"Недаступна: <xliff:g id="ACTIVITY">%1$s</xliff:g>"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"Запыт дазволу заблакіраваны"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"Камера недаступная"</string>
@@ -2257,6 +2325,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"Пераключыцца на рэжым тэксту пры ўводзе часу."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"Пераключыцца на рэжым гадзінніка пры ўводзе часу."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"Параметры аўтазапаўнення"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"Прапанова для аўтазапаўнення"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"Захаваць для аўтазапаўнення"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"Для гэтага змесціва аўтазапаўненне немагчымае"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"Няма прапаноў аўтазапаўнення"</string>
@@ -2680,6 +2749,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"Змяніць карыстальніка"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"Выключыць гук"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"Націсніце, каб выключыць гук"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"Гукі ад іншых карыстальнікаў"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"Браўзер"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"Кантакты"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"Электронная пошта"</string>
@@ -2707,12 +2777,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"Краніце, каб атрымаць парады па выкарыстанні функцыі разблакіроўкі"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"Не міргаць"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"Каб выключыць тэлевізар, націсніце і ўтрымлівайце кнопку сілкавання"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"Адзін з бацькоў змяніў налады"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"Адзін з бацькоў змяніў налады"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" выдалена"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" даступная"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"Трансліраваць іншым"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"Праграма прыпынена"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"Сёння дасягнуты ліміту часу выкарыстання праграмы \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" на гэтай прыладзе. Гэты ліміт зададзены бацькамі. Новы адлік пачнецца заўтра."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"Праглядзець ліміты для праграм"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"Для праграмы \"<xliff:g id="APP_NAME">%2$s</xliff:g>\" зададзены ліміт у <xliff:g id="TIME_LIMIT">%1$s</xliff:g>"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"Праграма \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" неўзабаве прыпыніцца"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"Засталося часу: <xliff:g id="TIME_LEFT">%1$d</xliff:g> хв"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"Трансліраваць іншым"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"Прылада з рэжымам USB-мадэма не будзе працаваць"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"Падключаная прылада выкарыстоўвае стандарт USB-мадэма, які не падтрымліваецца. Паспрабуйце выкарыстаць Wi-Fi."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"рухомы раздзяляльнік"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"Не ўдаецца адрэгуляваць яркасць, бо яна кантралюецца верхняй праграмай"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"Не ўдаецца адрэгуляваць яркасць на гэтым дысплэі"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"Сінхранізацыя ў рэжыме палёту"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"Рэжым палёту"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"Рэжым палёту цяпер будзе сінхранізавацца на тэлефоне і гадзінніку.\n\nНаладзьце сінхранізацыю рэжымаў у параметрах гадзінніка і тэлефона."</string>
@@ -2720,4 +2799,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"Сінхранізаваць рэжым \"Не турбаваць\""</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"Не турбаваць"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"Сінхранізавана з прылады паблізу"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"Страчана падключэнне да прылады \"<xliff:g id="DEVICE_NAME">%1$s</xliff:g>\". Задача яшчэ выконваецца."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"Скапіравана на сінхранізаваныя прылады"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"Устаўлена з буфера абмену на прыладзе \"<xliff:g id="DEVICE_NAME">%1$s</xliff:g>\""</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"Даныя з буфера абмену ўстаўлены праграмай \"<xliff:g id="APP_NAME">%1$s</xliff:g>\" на прыладзе \"<xliff:g id="DEVICE_NAME">%2$s</xliff:g>\""</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"Стан крамы зменены"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"Гэта крама праграм больш не зарэгістравана ў Android. &lt;a href=%1$s&gt;Даведацца больш&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"Гэта крама праграм больш не зарэгістравана ў Android."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"Што трэба мець на ўвазе"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"Гэта праграма мае дазвол на ўсталяванне праграм на прыладу і кіраванне імі. Змяніць гэты параметр можна ў "<annotation id="settings_link">"наладах"</annotation></string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"Закрыць"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"Цяпер гэта крама праграм зарэгістравана"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"Гэта крама праграм зарэгістравана ў Android і можа ўсталёўваць праграмы на прыладу і кіраваць імі"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"Усе водгукі, спампоўкі і абнаўленні праграмы кантралюе распрацоўшчык (%1$s)."</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"Усе водгукі, спампоўкі і абнаўленні праграмы кантралюе распрацоўшчык."</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;Даведацца больш&lt;/a&gt; пра зарэгістраваныя крамы праграм"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"Паглядзець умовы, правілы і службу падтрымкі крамы"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"OK"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"Бяспека і прыватнасць"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"Праактыўная дапамога ўключана"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"Вы атрымліваеце персаналізаваныя прапановы на падставе інфармацыі, якую можа выкарыстоўваць праактыўная дапамога, напрыклад змесціва экрана, апавяшчэнні і месцазнаходжанне"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"Больш не паказваць"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"Давер паміж прыладамі"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"Даверчы агент для некалькіх прылад"</string>
 </resources>

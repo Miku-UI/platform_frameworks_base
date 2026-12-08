@@ -37,6 +37,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,8 +48,12 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleDefaults.InsetFocusRingRippleThemeConfiguration
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.shared.model.ContentDescription
+import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
@@ -75,8 +82,9 @@ import com.android.systemui.screencapture.common.ui.compose.PostCaptureToastBar
 import com.android.systemui.screencapture.common.ui.compose.loadIcon
 import com.android.systemui.screencapture.common.ui.viewmodel.DrawableLoaderViewModel
 import com.android.systemui.screencapture.record.smallscreen.ui.PostRecordSnackbarDialogs
-import com.android.systemui.screencapture.record.smallscreen.ui.viewmodel.PostRecordingActionsViewModel
-import com.android.systemui.screencapture.record.smallscreen.ui.viewmodel.PostRecordingImmediateVideoViewModel
+import com.android.systemui.screencapture.record.ui.viewmodel.PostRecordingActionsViewModel
+import com.android.systemui.screencapture.record.ui.viewmodel.PostRecordingImmediateVideoViewModel
+import com.android.systemui.statusbar.phone.DialogDelegate
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialog.DIALOG_WINDOW_TYPE
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
@@ -85,6 +93,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -99,10 +108,12 @@ constructor(
     @Assisted private val notificationId: Int,
     @Application private val context: Context,
     private val dialogFactory: SystemUIDialogFactory,
+    private val confirmDeletionDialogsFactory: ConfirmDeletionDialogsFactory,
     private val actionsViewModelFactory: PostRecordingActionsViewModel.Factory,
     private val videoViewModelFactory: PostRecordingImmediateVideoViewModel.Factory,
     private val postRecordSnackbarDialogs: PostRecordSnackbarDialogs,
     private val accessibilityManager: AccessibilityManager,
+    @Application private val applicationScope: CoroutineScope,
 ) {
     private val visibleState = MutableTransitionState(false)
     private val dialog: SystemUIDialog =
@@ -110,6 +121,10 @@ constructor(
             .create(
                 context = context.createWindowContext(display, DIALOG_WINDOW_TYPE, null),
                 theme = R.style.Theme_SystemUI_Dialog,
+                dialogDelegate =
+                    object : DialogDelegate<SystemUIDialog> {
+                        override fun shouldStashTaskbar(dialog: SystemUIDialog): Boolean = false
+                    },
             ) { dialogInstance ->
                 DialogContent(
                     uri = uri,
@@ -144,7 +159,6 @@ constructor(
 
     @Composable
     private fun DialogContent(uri: Uri, thumbnail: Icon?, notificationId: Int, window: Window?) {
-        var isConfirmDeletionDialogShowing by remember { mutableStateOf(false) }
         if (!visibleState.targetState && visibleState.isIdle) {
             SideEffect {
                 if (dialog.isShowing) {
@@ -176,11 +190,10 @@ constructor(
                 }
             }
 
-        LaunchedEffect(visibleState.targetState, isConfirmDeletionDialogShowing) {
-            if (visibleState.targetState && !isConfirmDeletionDialogShowing) {
+        LaunchedEffect(visibleState.targetState) {
+            if (visibleState.targetState) {
                 resetTimeout()
             } else {
-                // If the deletion dialog shows, stop the timer entirely
                 timeoutJob?.cancel()
             }
         }
@@ -193,7 +206,6 @@ constructor(
             rememberViewModel("PostRecordingShelf#viewModel") {
                 videoViewModelFactory.create(uri, notificationId)
             }
-        val parentUri = actionsViewModel.parentUri
         val shareIcon =
             loadIcon(
                     viewModel = actionsViewModel,
@@ -231,7 +243,7 @@ constructor(
                 )
                 .value
         val actionButtonItems =
-            remember(parentUri) {
+            remember(actionsViewModel.canOpenInParent) {
                 buildList {
                     add(
                         ActionButtonGroupItem(
@@ -243,7 +255,7 @@ constructor(
                         )
                     )
 
-                    if (parentUri != null) {
+                    if (actionsViewModel.canOpenInParent) {
                         add(
                             ActionButtonGroupItem(
                                 icon = folderIcon,
@@ -259,27 +271,21 @@ constructor(
                         ActionButtonGroupItem(
                             icon = deleteIcon,
                             onClick = {
+                                actionsViewModel.delete()
                                 actionsViewModel.executeDismissingKeyguard {
-                                    coroutineScope.launch {
-                                        isConfirmDeletionDialogShowing = true
-                                        if (
-                                            postRecordingConfirmDeletion(
-                                                dialogFactory,
-                                                context,
-                                                actionsViewModel,
-                                                display,
-                                            )
-                                        ) {
-                                            hide()
-                                            postRecordSnackbarDialogs.showVideoDeleted(
-                                                uri = videoViewModel.recording.uri,
-                                                thumbnail = videoViewModel.recording.thumbnail,
-                                                notificationId = videoViewModel.notificationId,
-                                                display = display,
-                                            )
-                                        }
-                                        isConfirmDeletionDialogShowing = false
-                                    }
+                                    hide()
+                                    launchPostRecordingDeleteFlow(
+                                        applicationScope = applicationScope,
+                                        confirmDeletionDialogsFactory =
+                                            confirmDeletionDialogsFactory,
+                                        context = context.applicationContext,
+                                        icon = deleteIcon,
+                                        display = display,
+                                        postRecordSnackbarDialogs = postRecordSnackbarDialogs,
+                                        uri = videoViewModel.recording.uri,
+                                        thumbnail = videoViewModel.recording.thumbnail,
+                                        notificationId = videoViewModel.notificationId,
+                                    )
                                 }
                             },
                         )
@@ -288,46 +294,68 @@ constructor(
             }
         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .clickable(onClick = { hide() }, indication = null, interactionSource = null)
-                    .safeDrawingPadding(),
-            contentAlignment = Alignment.BottomStart,
+        // TODO(b/507561771): The M3 focus ring config will be removed after the flag is enabled.
+        CompositionLocalProvider(
+            LocalRippleThemeConfiguration provides InsetFocusRingRippleThemeConfiguration
         ) {
-            AnimatedVisibility(
-                visibleState = visibleState,
-                enter =
-                    fadeIn(animationSpec = spring()) +
-                        slideInHorizontally(
-                            animationSpec = spring(),
-                            initialOffsetX = { it -> if (isRtl) it else -it },
-                        ),
-                exit =
-                    fadeOut(animationSpec = spring()) +
-                        slideOutHorizontally(
-                            animationSpec = spring(),
-                            targetOffsetX = { it -> if (isRtl) it else -it },
-                        ),
+            Box(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .clickable(
+                            onClick = { hide() },
+                            indication = null,
+                            interactionSource = null,
+                        )
+                        .safeDrawingPadding(),
+                contentAlignment = Alignment.BottomStart,
             ) {
-                Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.Start) {
-                    PostRecordingThumbnail(
-                        viewmodel = actionsViewModel,
-                        preview = thumbnail?.bitmap?.asImageBitmap(),
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(16.dp))
-                                .border(4.dp, MaterialTheme.colorScheme.surfaceBright)
-                                .width(200.dp)
-                                .height(128.dp)
-                                .clickable {
-                                    actionsViewModel.view()
-                                    hide()
-                                },
-                    )
-                    PostCaptureToastBar(
-                        actionButtonGroup = actionButtonItems,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter =
+                        fadeIn(animationSpec = spring()) +
+                            slideInHorizontally(
+                                animationSpec = spring(),
+                                initialOffsetX = { it -> if (isRtl) it else -it },
+                            ),
+                    exit =
+                        fadeOut(animationSpec = spring()) +
+                            slideOutHorizontally(
+                                animationSpec = spring(),
+                                targetOffsetX = { it -> if (isRtl) it else -it },
+                            ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        val thumbnailInteractionSource = remember { MutableInteractionSource() }
+                        PostRecordingThumbnail(
+                            viewmodel = actionsViewModel,
+                            preview = thumbnail?.bitmap?.asImageBitmap(),
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(16.dp))
+                                    .border(4.dp, MaterialTheme.colorScheme.surfaceBright)
+                                    .width(200.dp)
+                                    .height(128.dp)
+                                    .clickable(
+                                        interactionSource = thumbnailInteractionSource,
+                                        indication = null,
+                                        onClick = {
+                                            actionsViewModel.view()
+                                            hide()
+                                        },
+                                    )
+                                    .indication(
+                                        interactionSource = thumbnailInteractionSource,
+                                        indication =
+                                            ripple(focusRingShape = RoundedCornerShape(16.dp)),
+                                    ),
+                        )
+                        PostCaptureToastBar(
+                            actionButtonGroup = actionButtonItems,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -415,5 +443,34 @@ constructor(
 
     companion object {
         private val DEFAULT_TIMEOUT = 6.seconds
+    }
+}
+
+private fun launchPostRecordingDeleteFlow(
+    applicationScope: CoroutineScope,
+    confirmDeletionDialogsFactory: ConfirmDeletionDialogsFactory,
+    context: Context,
+    icon: IconModel?,
+    display: Display,
+    postRecordSnackbarDialogs: PostRecordSnackbarDialogs,
+    uri: Uri,
+    thumbnail: Icon?,
+    notificationId: Int,
+) {
+    applicationScope.launch {
+        val confirmed =
+            confirmDeletionDialogsFactory.confirmRecordingDelete(
+                context = context,
+                icon = icon,
+                display = display,
+            )
+        if (confirmed) {
+            postRecordSnackbarDialogs.showVideoDeleted(
+                uri = uri,
+                thumbnail = thumbnail,
+                notificationId = notificationId,
+                display = display,
+            )
+        }
     }
 }

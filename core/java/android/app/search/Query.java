@@ -16,6 +16,7 @@
 package android.app.search;
 
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.Parcel;
@@ -30,8 +31,6 @@ import android.os.Parcelable;
  * the client expects first consumer to be returned
  * within {@link #getTimestampMillis()} + {@link SearchContext#getTimeoutMillis()}
  * Base of the timestamp should be SystemClock.elasedRealTime()
- *
- * @hide
  */
 @SystemApi
 public final class Query implements Parcelable {
@@ -100,9 +99,8 @@ public final class Query implements Parcelable {
     /**
      * @deprecated Will be replaced by {@link #getTimestampMillis()} as soon as
      * new SDK is adopted.
-     *
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     @NonNull
     public long getTimestamp() {

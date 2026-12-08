@@ -17,7 +17,6 @@
 package com.android.systemui.bluetooth.qsdialog
 
 import android.content.Intent
-import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -34,6 +33,7 @@ import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.Switch
 import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
@@ -133,9 +133,7 @@ constructor(
     private lateinit var coroutineScope: CoroutineScope
 
     interface Listener {
-        /**
-         * Called when the Bluetooth details UI content is updated.
-         */
+        /** Called when the Bluetooth details UI content is updated. */
         fun onContentUpdated()
     }
 
@@ -242,6 +240,12 @@ constructor(
                 contentView.context.getDrawable(R.drawable.settingslib_entry_bg_off_end)
             entryBackgroundInactiveMiddle =
                 contentView.context.getDrawable(R.drawable.settingslib_entry_bg_off_middle)
+
+            // In details view, the entire row layout handles clicks and touch targets (XML marks
+            // the inner switches as not clickable/focusable/importantForAccessibility).
+            // Delegate the switch role and checked state to the row layout for accessibility.
+            setToggleAccessibilityRole(bluetoothToggleLayout, bluetoothToggle)
+            setToggleAccessibilityRole(autoOnToggleRow, autoOnToggle)
         }
 
         setupToggle()
@@ -250,7 +254,19 @@ constructor(
         doneButton?.setOnClickListener { doneButtonCallback() }
         subtitleTextView?.text = contentView.context.getString(initialUiProperties.subTitleResId)
         seeAllButton.setOnClickListener { onSeeAllClicked(it) }
-        pairNewDeviceButton.setOnClickListener { onPairNewDeviceClicked(it) }
+        pairNewDeviceButton.apply {
+            setOnClickListener { onPairNewDeviceClicked(it) }
+            accessibilityDelegate =
+                object : AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfo,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = Button::class.java.name
+                    }
+                }
+        }
         audioSharingButton.apply {
             setOnClickListener { onAudioSharingButtonClicked(it) }
             accessibilityDelegate =
@@ -272,6 +288,7 @@ constructor(
                     }
                 }
         }
+
         // If it's in the Compose-based detailed view, min and max height are set in the
         // `TileDetails`.
         if (isInDialog) {
@@ -404,7 +421,7 @@ constructor(
                                 // inactive one.
                                 entryBackgroundInactive
                             }
-                        deviceListView.invalidateItemDecorations()
+                        deviceItemAdapter.notifyDataSetChanged()
                     }
                     logger.logDeviceUiUpdate(lastUiUpdateMs - start, deviceItem)
                     listeners.forEach { it.onContentUpdated() }
@@ -419,9 +436,11 @@ constructor(
     ) {
         bluetoothToggle.apply {
             isChecked = isEnabled
-            setEnabled(true)
+            if (isInDialog) {
+                isClickable = true
+            }
         }
-        bluetoothToggleLayout?.isEnabled = true
+        bluetoothToggleLayout?.isClickable = true
         subtitleTextView?.text = contentView.context.getString(uiProperties.subTitleResId)
         autoOnToggleLayout.visibility = uiProperties.autoOnToggleVisibility
     }
@@ -457,11 +476,13 @@ constructor(
             mutableBluetoothStateToggle.value = isChecked
             // Disable toggle to prevent multiple clicks while state is changing.
             // It will be re-enabled in onBluetoothStateUpdated.
-            view.isEnabled = false
+            if (isInDialog) {
+                view.isClickable = false
+            }
             // The switch is disabled while waiting for the state update to avoid rapid clicks.
             // The layout (row) should also be disabled to match the behavior and prevent
             // interactions.
-            bluetoothToggleLayout?.isEnabled = false
+            bluetoothToggleLayout?.isClickable = false
             logger.logBluetoothState(BluetoothStateStage.USER_TOGGLED, isChecked.toString())
             uiEventLogger.log(BluetoothTileDialogUiEvent.BLUETOOTH_TOGGLE_CLICKED)
         }
@@ -479,66 +500,9 @@ constructor(
         deviceListView.apply {
             layoutManager = LinearLayoutManager(contentView.context)
             adapter = deviceItemAdapter
+            isFocusable = false
         }
-        if (!isInDialog) {
-            deviceListView.addItemDecoration(
-                object : RecyclerView.ItemDecoration() {
-                    override fun onDraw(
-                        c: Canvas,
-                        parent: RecyclerView,
-                        state: RecyclerView.State,
-                    ) {
-                        // `itemCount` represents the total number of items in your adapter's data
-                        // set, regardless of what's visible.
-                        val adapter = parent.adapter ?: return
-                        val itemCount = adapter.itemCount
-
-                        // `parent.childCount` is the number of child views currently visible on
-                        // screen. Often less than itemCount since RecyclerView recycles views that
-                        // scroll off-screen.
-                        for (i in 0 until parent.childCount) {
-                            val child = parent.getChildAt(i) ?: continue
-                            val adapterPosition = parent.getChildAdapterPosition(child)
-                            if (adapterPosition == RecyclerView.NO_POSITION) continue
-                            val background: Drawable?
-                            if (adapterPosition > lastConnectedDeviceIndex) {
-                                // Set up background for unconnected devices
-                                background =
-                                    when {
-                                        // Use the default inactive drawable, if there is only one
-                                        // unconnected device and no seeAllButton.
-                                        lastConnectedDeviceIndex + 1 == itemCount - 1 &&
-                                            !showSeeAll -> entryBackgroundInactive
-                                        // Use the start drawable, if this is the first unconnected
-                                        // device.
-                                        adapterPosition == lastConnectedDeviceIndex + 1 ->
-                                            entryBackgroundInactiveStart
-                                        // Use the end drawable, if this is the last unconnected
-                                        // device and no seeAllButton.
-                                        adapterPosition == itemCount - 1 && !showSeeAll ->
-                                            entryBackgroundInactiveEnd
-
-                                        else -> entryBackgroundInactiveMiddle
-                                    }
-                            } else {
-                                // Set up background for connected devices
-                                background =
-                                    when {
-                                        lastConnectedDeviceIndex == 0 -> entryBackgroundActive
-                                        adapterPosition == 0 -> entryBackgroundActiveStart
-                                        adapterPosition == lastConnectedDeviceIndex ->
-                                            entryBackgroundActiveEnd
-
-                                        else -> entryBackgroundActiveMiddle
-                                    }
-                            }
-                            background?.setBounds(child.left, child.top, child.right, child.bottom)
-                            background?.draw(c)
-                        }
-                    }
-                }
-            )
-        }
+        scrollViewContent.isFocusable = false
     }
 
     private fun showProgressBar() {
@@ -612,7 +576,7 @@ constructor(
 
         override fun onBindViewHolder(holder: DeviceItemViewHolder, position: Int) {
             val item = getItem(position)
-            holder.bind(item)
+            holder.bind(item, position)
         }
 
         internal fun getItem(position: Int) = asyncListDiffer.currentList[position]
@@ -632,15 +596,48 @@ constructor(
             private val actionIconView = view.requireViewById<View>(R.id.gear_icon)
             private val divider = view.requireViewById<View>(R.id.divider)
 
-            internal fun bind(item: DeviceItem) {
+            internal fun bind(item: DeviceItem, position: Int) {
                 val isDeviceConnected = isDeviceConnected(item)
                 container.apply {
                     isEnabled = item.isEnabled
                     if (isInDialog) {
                         background = item.background?.let { context.getDrawable(it) }
                     } else {
-                        // When !isInDialog, background is handled by ItemDecoration.
-                        background = null
+                        val adapterPosition = position
+                        val itemCount = itemCount
+                        val backgroundDrawable: Drawable?
+                        if (adapterPosition > lastConnectedDeviceIndex) {
+                            // Set up background for unconnected devices
+                            backgroundDrawable =
+                                when {
+                                    // Use the default inactive drawable, if there is only one
+                                    // unconnected device and no seeAllButton.
+                                    lastConnectedDeviceIndex + 1 == itemCount - 1 && !showSeeAll ->
+                                        entryBackgroundInactive
+                                    // Use the start drawable, if this is the first unconnected
+                                    // device.
+                                    adapterPosition == lastConnectedDeviceIndex + 1 ->
+                                        entryBackgroundInactiveStart
+                                    // Use the end drawable, if this is the last unconnected
+                                    // device and no seeAllButton.
+                                    adapterPosition == itemCount - 1 && !showSeeAll ->
+                                        entryBackgroundInactiveEnd
+
+                                    else -> entryBackgroundInactiveMiddle
+                                }
+                        } else {
+                            // Set up background for connected devices
+                            backgroundDrawable =
+                                when {
+                                    lastConnectedDeviceIndex == 0 -> entryBackgroundActive
+                                    adapterPosition == 0 -> entryBackgroundActiveStart
+                                    adapterPosition == lastConnectedDeviceIndex ->
+                                        entryBackgroundActiveEnd
+
+                                    else -> entryBackgroundActiveMiddle
+                                }
+                        }
+                        background = backgroundDrawable
                     }
                     setOnClickListener {
                         mutableDeviceItemClick.value =
@@ -657,8 +654,7 @@ constructor(
                             )
                         } else {
                             context.getColor(
-                                if (isDeviceConnected)
-                                    InternalR.color.materialColorOnPrimaryContainer
+                                if (isDeviceConnected) InternalR.color.materialColorOnPrimary
                                 else InternalR.color.materialColorOnSurface
                             )
                         }
@@ -736,10 +732,9 @@ constructor(
             view.resources.getDimensionPixelSize(R.dimen.tile_details_entry_start_padding)
 
         view.findViewById<ViewGroup>(R.id.bluetooth_device_row).apply {
-            layoutParams =
-                layoutParams.apply {
-                    height = resources.getDimensionPixelSize(R.dimen.tile_details_entry_height)
-                }
+            layoutParams = layoutParams.apply {
+                height = resources.getDimensionPixelSize(R.dimen.tile_details_entry_height)
+            }
 
             setPadding(deviceStartPadding, paddingTop, paddingEnd, paddingBottom)
         }
@@ -747,11 +742,10 @@ constructor(
         view.findViewById<ImageView>(R.id.bluetooth_device_icon).apply {
             val iconSize = resources.getDimensionPixelSize(R.dimen.tile_details_entry_icon_size)
 
-            layoutParams =
-                layoutParams.apply {
-                    width = iconSize
-                    height = iconSize
-                }
+            layoutParams = layoutParams.apply {
+                width = iconSize
+                height = iconSize
+            }
         }
 
         view.findViewById<TextView>(R.id.bluetooth_device_name).apply {
@@ -774,6 +768,28 @@ constructor(
 
     private fun isDeviceConnected(item: DeviceItem): Boolean {
         return item.isActive || item.type == DeviceItemType.CONNECTED_BLUETOOTH_DEVICE
+    }
+
+    /**
+     * Sets an [AccessibilityDelegate] on the toggle layout row so that accessibility services (e.g.
+     * TalkBack) announce it as a Switch widget with checkable state, matching the inner toggle.
+     */
+    private fun setToggleAccessibilityRole(layout: View?, toggle: CompoundButton) {
+        layout?.accessibilityDelegate =
+            object : AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(
+                    host: View,
+                    info: AccessibilityNodeInfo,
+                ) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Switch::class.java.name
+                    info.isCheckable = true
+                    info.setChecked(
+                        if (toggle.isChecked) AccessibilityNodeInfo.CHECKED_STATE_TRUE
+                        else AccessibilityNodeInfo.CHECKED_STATE_FALSE
+                    )
+                }
+            }
     }
 
     internal companion object {

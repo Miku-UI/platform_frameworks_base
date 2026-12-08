@@ -19,20 +19,24 @@ package com.android.systemui.notifications.intelligence.rules.data.repository
 import android.app.people.ConversationChannel
 import android.app.people.mockIPeopleManager
 import android.content.applicationContext
+import android.content.packageManager
+import android.content.pm.ApplicationInfo
 import android.content.pm.ParceledListSlice
 import android.content.pm.ShortcutInfo
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.shared.DisableNotificationRulesUi
+import com.android.systemui.notifications.intelligence.rules.shared.EnableNotificationRulesUi
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 @SmallTest
@@ -43,7 +47,7 @@ class ConversationPartnersRepositoryTest : SysuiTestCase() {
     private val Kosmos.underTest by Kosmos.Fixture { kosmos.realConversationPartnersRepository }
 
     @Test
-    @DisableFlags(NmContextualDisplayLaunch.FLAG_NAME)
+    @DisableNotificationRulesUi
     fun fetchRecentConversationPartners_flagOff_returnsEmptyList() =
         kosmos.runTest {
             whenever(mockIPeopleManager!!.recentConversations)
@@ -55,7 +59,7 @@ class ConversationPartnersRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(NmContextualDisplayLaunch.FLAG_NAME)
+    @EnableNotificationRulesUi
     fun fetchRecentConversationPartners_nullPeopleManager_returnsEmptyList() =
         kosmos.runTest {
             mockIPeopleManager = null
@@ -66,9 +70,20 @@ class ConversationPartnersRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(NmContextualDisplayLaunch.FLAG_NAME)
+    @EnableNotificationRulesUi
     fun fetchRecentConversationPartners_returnsAll() =
         kosmos.runTest {
+            val packageName = applicationContext.packageName
+            val appInfo =
+                mock<ApplicationInfo>().apply {
+                    whenever(this.loadLabel(eq(packageManager))).thenReturn("App 1")
+                    this.packageName = packageName
+                }
+            whenever(
+                    packageManager.getApplicationInfoAsUser(eq(packageName), any<Int>(), any<Int>())
+                )
+                .thenReturn(appInfo)
+
             whenever(mockIPeopleManager!!.recentConversations)
                 .thenReturn(
                     ParceledListSlice(
@@ -89,6 +104,32 @@ class ConversationPartnersRepositoryTest : SysuiTestCase() {
             assertThat(result[1].displayLabel).isEqualTo("Jolteon")
             assertThat(result[2].id).isEqualTo("id3")
             assertThat(result[2].displayLabel).isEqualTo("Vaporeon")
+        }
+
+    @Test
+    @EnableNotificationRulesUi
+    fun fetchRecentConversationPartners_fetchesAppModel() =
+        kosmos.runTest {
+            whenever(mockIPeopleManager!!.recentConversations)
+                .thenReturn(ParceledListSlice(listOf(createConversationChannel("id1", "Eevee"))))
+
+            val packageName = applicationContext.packageName
+            val appInfo =
+                mock<ApplicationInfo>().apply {
+                    whenever(this.loadLabel(eq(packageManager))).thenReturn("App 1")
+                    this.packageName = packageName
+                }
+            whenever(
+                    packageManager.getApplicationInfoAsUser(eq(packageName), any<Int>(), any<Int>())
+                )
+                .thenReturn(appInfo)
+
+            val result = underTest.fetchRecentConversationPartners()
+
+            assertThat(result).hasSize(1)
+            assertThat(result[0].displayLabel).isEqualTo("Eevee")
+            assertThat(result[0].app?.packageName).isEqualTo(packageName)
+            assertThat(result[0].app?.label).isEqualTo("App 1")
         }
 
     private fun Kosmos.createConversationChannel(

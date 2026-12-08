@@ -24,6 +24,7 @@ import static com.android.internal.logging.nano.MetricsProto.MetricsEvent.FIELD_
 import static com.android.internal.logging.nano.MetricsProto.MetricsEvent.FIELD_INSTANT_APP_RESOLUTION_DELAY_MS;
 import static com.android.internal.logging.nano.MetricsProto.MetricsEvent.FIELD_INSTANT_APP_RESOLUTION_STATUS;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -69,7 +70,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
-/** @hide */
+@Hide
 public abstract class InstantAppResolver {
     private static final boolean DEBUG_INSTANT = Build.IS_DEBUGGABLE;
     private static final String TAG = "PackageManager";
@@ -204,7 +205,7 @@ public abstract class InstantAppResolver {
 
         final PhaseTwoCallback callback = new PhaseTwoCallback() {
             @Override
-            void onPhaseTwoResolved(List<InstantAppResolveInfo> instantAppResolveInfoList,
+            void onPhaseTwoResolved(@Nullable List<InstantAppResolveInfo> instantAppResolveInfoList,
                     long startTime) {
                 final Intent failureIntent;
                 if (instantAppResolveInfoList != null && instantAppResolveInfoList.size() > 0) {
@@ -278,7 +279,7 @@ public abstract class InstantAppResolver {
             @Nullable ComponentName installFailureActivity,
             @Nullable String token,
             boolean needsPhaseTwo,
-            List<AuxiliaryResolveInfo.AuxiliaryFilter> filters) {
+            @Nullable List<AuxiliaryResolveInfo.AuxiliaryFilter> filters) {
         // Construct the intent that launches the instant installer
         int flags = origIntent.getFlags();
         final Intent intent = new Intent();
@@ -328,7 +329,6 @@ public abstract class InstantAppResolver {
                                             | PendingIntent.FLAG_IMMUTABLE,
                                     options.toBundle(), userId);
                     IntentSender failureSender = new IntentSender(failureIntentTarget);
-                    // TODO(b/72700831): remove populating old extra
                     intent.putExtra(Intent.EXTRA_INSTANT_APP_FAILURE, failureSender);
                 } catch (RemoteException ignore) { /* ignore; same process */ }
             }
@@ -474,7 +474,7 @@ public abstract class InstantAppResolver {
      */
     private static List<AuxiliaryResolveInfo.AuxiliaryFilter> computeResolveFilters(
             @NonNull Computer computer, @NonNull UserManagerService userManager, Intent origIntent,
-            String resolvedType, int userId, String packageName, String token,
+            String resolvedType, int userId, @Nullable String packageName, String token,
             InstantAppResolveInfo instantAppInfo) {
         if (instantAppInfo.shouldLetInstallerDecide()) {
             return Collections.singletonList(

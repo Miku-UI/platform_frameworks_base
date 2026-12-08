@@ -47,7 +47,6 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -86,6 +85,8 @@ interface SwipeToExpandCallback {
  */
 fun Modifier.swipeToExpandNotification(
     callback: SwipeToExpandCallback,
+    onGestureStarted: () -> Unit,
+    onGestureFinished: () -> Unit,
     overscrollEffect: OverscrollEffect,
     layoutCoordinatesProvider: () -> LayoutCoordinates?,
     allowStartGesture: () -> Boolean = { true },
@@ -95,6 +96,8 @@ fun Modifier.swipeToExpandNotification(
     this then
         SwipeToExpandNotificationElement(
             callback = callback,
+            onGestureStarted = onGestureStarted,
+            onGestureFinished = onGestureFinished,
             overscrollEffect = overscrollEffect,
             layoutCoordinatesProvider = layoutCoordinatesProvider,
             allowStartGestureCallback = allowStartGesture,
@@ -104,6 +107,8 @@ fun Modifier.swipeToExpandNotification(
 
 private data class SwipeToExpandNotificationElement(
     val callback: SwipeToExpandCallback,
+    val onGestureStarted: () -> Unit,
+    val onGestureFinished: () -> Unit,
     val overscrollEffect: OverscrollEffect,
     val layoutCoordinatesProvider: () -> LayoutCoordinates?,
     val allowStartGestureCallback: () -> Boolean,
@@ -113,6 +118,8 @@ private data class SwipeToExpandNotificationElement(
     override fun create(): SwipeToExpandNotificationNode {
         return SwipeToExpandNotificationNode(
             callback = callback,
+            onGestureStarted = onGestureStarted,
+            onGestureFinished = onGestureFinished,
             overscrollEffect = overscrollEffect,
             layoutCoordinatesProvider = layoutCoordinatesProvider,
             allowStartGestureCallback = allowStartGestureCallback,
@@ -124,6 +131,8 @@ private data class SwipeToExpandNotificationElement(
     override fun update(node: SwipeToExpandNotificationNode) {
         node.update(
             callback = callback,
+            onGestureStarted = onGestureStarted,
+            onGestureFinished = onGestureFinished,
             overscrollEffect = overscrollEffect,
             layoutCoordinatesProvider = layoutCoordinatesProvider,
             allowStartGestureCallback = allowStartGestureCallback,
@@ -141,6 +150,8 @@ private data class SwipeToExpandNotificationElement(
 
 private class SwipeToExpandNotificationNode(
     var callback: SwipeToExpandCallback,
+    var onGestureStarted: () -> Unit,
+    var onGestureFinished: () -> Unit,
     var overscrollEffect: OverscrollEffect,
     var layoutCoordinatesProvider: () -> LayoutCoordinates?,
     var allowStartGestureCallback: () -> Boolean,
@@ -148,11 +159,15 @@ private class SwipeToExpandNotificationNode(
     var distanceThresholdPx: Float,
 ) : DelegatingNode(), PointerInputModifierNode {
 
+    private var animating: Boolean = false
+
     private val pointerInputNode =
         delegate(SuspendingPointerInputModifierNode { swipeToExpandPointerInput() })
 
     fun update(
         callback: SwipeToExpandCallback,
+        onGestureStarted: () -> Unit,
+        onGestureFinished: () -> Unit,
         overscrollEffect: OverscrollEffect,
         layoutCoordinatesProvider: () -> LayoutCoordinates?,
         allowStartGestureCallback: () -> Boolean,
@@ -163,6 +178,8 @@ private class SwipeToExpandNotificationNode(
         val distanceChanged = this.distanceThresholdPx != distanceThresholdPx
 
         this.callback = callback
+        this.onGestureStarted = onGestureStarted
+        this.onGestureFinished = onGestureFinished
         this.overscrollEffect = overscrollEffect
         this.layoutCoordinatesProvider = layoutCoordinatesProvider
         this.allowStartGestureCallback = allowStartGestureCallback
@@ -188,124 +205,140 @@ private class SwipeToExpandNotificationNode(
 
     private suspend fun PointerInputScope.swipeToExpandPointerInput() {
         val velocityTracker = VelocityTracker()
-        var animationJob: Job? = null
 
         awaitEachGesture {
-            // Phase 1: Finding a target
-            val down = awaitFirstDown()
-            velocityTracker.resetTracking()
-            velocityTracker.addPointerInputChange(down)
-            animationJob?.cancel()
-            debugLog { "DOWN at ${down.position}" }
-
-            if (!allowStartGestureCallback()) {
-                debugLog { "Gesture not allowed.." }
-                return@awaitEachGesture
-            }
-
-            val targetView =
-                obtainExpandableTarget(down.position, callback, layoutCoordinatesProvider)
-                    ?: run {
-                        debugLog { "No target found." }
-                        return@awaitEachGesture
-                    }
-
             var isExpanding = false
-            var currentHeight = targetView.actualHeight.toFloat()
-            val collapsedHeight = targetView.collapsedHeight.toFloat()
-            val expandedHeight = targetView.maxContentHeight.toFloat()
+            try {
+                // Phase 1: Finding a target
+                val down = awaitFirstDown()
+                velocityTracker.resetTracking()
+                velocityTracker.addPointerInputChange(down)
+                debugLog { "DOWN at ${down.position}" }
 
-            /** Inline helper to handle the drag for an expansion. */
-            fun processDrag(dragAmount: Float) {
-                if (!isExpanding) {
-                    val movingDown = dragAmount > 0
-                    if (movingDown) {
-                        debugLog { "START expanding" }
-                        isExpanding = true
-                        callback.setUserSwipingToExpand(targetView, true)
-                        callback.expansionStateChanged(true)
-                        callback.playExpandStartHaptic()
-                    } else {
-                        debugLog { "Upward drag, not expanding yet" }
+                if (animating) {
+                    debugLog { "Still animating.." }
+                    return@awaitEachGesture
+                }
+
+                if (!allowStartGestureCallback()) {
+                    debugLog { "Gesture not allowed.." }
+                    return@awaitEachGesture
+                }
+
+                val targetView =
+                    obtainExpandableTarget(down.position, callback, layoutCoordinatesProvider)
+                        ?: run {
+                            debugLog { "No target found." }
+                            return@awaitEachGesture
+                        }
+
+                var currentHeight = targetView.actualHeight.toFloat()
+                val collapsedHeight = targetView.collapsedHeight.toFloat()
+                val expandedHeight = targetView.maxContentHeight.toFloat()
+
+                /** Inline helper to handle the drag for an expansion. */
+                fun processDrag(dragAmount: Float) {
+                    if (!isExpanding) {
+                        val movingDown = dragAmount > 0
+                        if (movingDown) {
+                            debugLog { "START expanding" }
+                            isExpanding = true
+                            onGestureStarted()
+                            callback.setUserSwipingToExpand(targetView, true)
+                            callback.expansionStateChanged(true)
+                            callback.playExpandStartHaptic()
+                        } else {
+                            debugLog { "Upward drag, not expanding yet" }
+                        }
+                    }
+
+                    if (isExpanding) {
+                        val dragDelta = Offset(0f, dragAmount)
+
+                        // Dispatch DRAG to OverscrollEffect
+                        overscrollEffect.applyToScroll(
+                            delta = dragDelta,
+                            source = NestedScrollSource.UserInput,
+                        ) { availableDelta ->
+                            val availableY = availableDelta.y
+                            // Theoretical new height based on the drag
+                            val rawHeight = currentHeight + availableY
+                            val newHeight = rawHeight.coerceIn(collapsedHeight, expandedHeight)
+                            val actualDelta = newHeight - currentHeight
+
+                            if (newHeight != currentHeight) {
+                                targetView.setFinalActualHeight(newHeight.toInt())
+                                currentHeight = newHeight
+                            }
+
+                            debugLog {
+                                "processDrag isExpanding:$isExpanding totalDrag:$dragAmount currentHeight:$currentHeight newHeight:$newHeight"
+                            }
+
+                            // Return exactly how much the expand/collapse consumed
+                            Offset(0f, actualDelta)
+                        }
                     }
                 }
 
+                // Phase 2: Vertical drag slop detection
+                // Wait for a vertical drag motion before doing anything.
+                var lastChange =
+                    awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                        velocityTracker.addPointerInputChange(change)
+                        processDrag(over)
+                        if (isExpanding) {
+                            // Consume all of the change during an expansion.
+                            change.consume()
+                        }
+                    }
+
+                // Phase 3: Drag
+                // Consume pointer input events, and handle drags in any directions.
+                while (lastChange != null && lastChange.pressed) {
+                    val change = awaitDragOrCancellation(lastChange.id)
+                    if (change != null && change.pressed) {
+                        velocityTracker.addPointerInputChange(change)
+                        processDrag(change.positionChange().y)
+                        if (isExpanding) {
+                            // Consume all of the change during an expansion.
+                            change.consume()
+                        }
+                    }
+                    lastChange = change
+                }
+
+                // Phase 4: Finish the expansion
+                // Animate the target to either collapsed or expanded.
                 if (isExpanding) {
-                    val dragDelta = Offset(0f, dragAmount)
-
-                    // Dispatch DRAG to OverscrollEffect
-                    overscrollEffect.applyToScroll(
-                        delta = dragDelta,
-                        source = NestedScrollSource.UserInput,
-                    ) { availableDelta ->
-                        val availableY = availableDelta.y
-                        // Theoretical new height based on the drag
-                        val rawHeight = currentHeight + availableY
-                        val newHeight = rawHeight.coerceIn(collapsedHeight, expandedHeight)
-                        val actualDelta = newHeight - currentHeight
-
-                        if (newHeight != currentHeight) {
-                            targetView.setFinalActualHeight(newHeight.toInt())
-                            currentHeight = newHeight
-                        }
-
-                        debugLog {
-                            "processDrag isExpanding:$isExpanding totalDrag:$dragAmount currentHeight:$currentHeight newHeight:$newHeight"
-                        }
-
-                        // Return exactly how much the expand/collapse consumed
-                        Offset(0f, actualDelta)
-                    }
-                }
-            }
-
-            // Phase 2: Vertical drag slop detection
-            // Wait for a vertical drag motion before doing anything.
-            var lastChange =
-                awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                    velocityTracker.addPointerInputChange(change)
-                    processDrag(over)
-                    if (isExpanding) {
-                        // Consume all of the change during an expansion.
-                        change.consume()
-                    }
-                }
-
-            // Phase 3: Drag
-            // Consume pointer input events, and handle drags in any directions.
-            while (lastChange != null && lastChange.pressed) {
-                val change = awaitDragOrCancellation(lastChange.id)
-                if (change != null && change.pressed) {
-                    velocityTracker.addPointerInputChange(change)
-                    processDrag(change.positionChange().y)
-                    if (isExpanding) {
-                        // Consume all of the change during an expansion.
-                        change.consume()
-                    }
-                }
-                lastChange = change
-            }
-
-            // Phase 4: Finish the expansion
-            // Animate the target to either collapsed or expanded.
-            if (isExpanding) {
-                val initialVelocity = velocityTracker.calculateVelocity().y
-                debugLog { "STOP expanding with velocity:$initialVelocity" }
-                animationJob =
+                    val initialVelocity = velocityTracker.calculateVelocity().y
+                    debugLog { "STOP expanding with velocity:$initialVelocity" }
+                    animating = true
+                    // Scope of the Node, which outlives the individual awaitEachGesture iterations,
+                    // and is tied to the lifecycle of the Node. Cancelled when the Node is
+                    // detached.
                     coroutineScope.launch {
-                        finishExpansion(
-                            view = targetView,
-                            callback = callback,
-                            overscrollEffect = overscrollEffect,
-                            currentHeight = currentHeight,
-                            collapsedHeight = collapsedHeight,
-                            expandedHeight = expandedHeight,
-                            initialVelocity = initialVelocity,
-                            velocityThresholdPx = velocityThresholdPx,
-                            distanceThresholdPx = distanceThresholdPx,
-                        )
+                        try {
+                            finishExpansion(
+                                view = targetView,
+                                callback = callback,
+                                overscrollEffect = overscrollEffect,
+                                currentHeight = currentHeight,
+                                collapsedHeight = collapsedHeight,
+                                expandedHeight = expandedHeight,
+                                initialVelocity = initialVelocity,
+                                velocityThresholdPx = velocityThresholdPx,
+                                distanceThresholdPx = distanceThresholdPx,
+                            )
+                        } finally {
+                            animating = false
+                        }
                     }
-                isExpanding = false
+                }
+            } finally {
+                if (isExpanding) {
+                    onGestureFinished()
+                }
             }
         }
     }
@@ -326,6 +359,7 @@ private fun obtainExpandableTarget(
 
     if (!callback.canChildBeExpanded(targetView)) return null
     if (targetView.intrinsicHeight == targetView.maxContentHeight) return null
+    if (targetView.collapsedHeight >= targetView.maxContentHeight) return null
 
     debugLog { "Obtained target ${(targetView as? ExpandableNotificationRow)?.key ?: targetView}" }
 
@@ -344,7 +378,17 @@ private suspend fun finishExpansion(
     distanceThresholdPx: Float,
 ) {
     val totalChange = expandedHeight - collapsedHeight
-    if (totalChange <= 0) return
+    if (totalChange <= 0) {
+        // We expect to hit this branch if a notification does not support
+        // expansion (i.e. collapsedHeight >= expandedHeight). This can occur
+        // if the item changes its intrinsic heights after being selected
+        // as an animation target.
+        // In this case, we skip the fling animation because there is
+        // no height delta to animate, and we immediately finalize
+        // the animation to cleanly reset the swiping state.
+        finalizeAnimation(view, callback, expanded = false)
+        return
+    }
 
     val progress = (currentHeight - collapsedHeight) / totalChange
 

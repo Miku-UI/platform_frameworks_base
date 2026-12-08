@@ -26,7 +26,10 @@ import static org.junit.Assert.fail;
 import android.accounts.Account;
 import android.content.ContentResolver;
 import android.content.flags.Flags;
+import android.os.BadParcelableException;
 import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.os.PersistableBundle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
@@ -224,6 +227,48 @@ public class SyncOperationTest {
 
     @Test
     @EnableFlags(Flags.FLAG_SYNCOPERATION_ENFORCE_BUNDLE_SANITIZATION)
+    public void testSanitizeExtras_keyConsistentAcrossPersistence() {
+        Bundle extras = new Bundle();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 200; i++) sb.append("a");
+        String longString = sb.toString();
+        extras.putString("key", longString);
+
+        SyncOperation op = new SyncOperation(mDummy, 0, 0, "package", 0, 0, mAuthority, extras,
+                false, ContentResolver.SYNC_EXEMPTION_NONE, true /* validateExtras */);
+
+        PersistableBundle pb = op.toJobInfoExtras();
+        SyncOperation reconstructed = SyncOperation.maybeCreateFromJobExtras(pb);
+        assertEquals(op.key, reconstructed.key);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNCOPERATION_ENFORCE_BUNDLE_SANITIZATION)
+    public void testSanitizeExtras_surrogatePairs() {
+        Bundle extras = new Bundle();
+        // 126 'a's followed by an emoji (surrogate pair) -> total length 128
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 126; i++) {
+            sb.append("a");
+        }
+        sb.append("\uD83D\uDE00"); // 😀
+        String stringEndingWithSurrogatePair = sb.toString();
+        extras.putString("key1", stringEndingWithSurrogatePair);
+        extras.putStringArray("key2", new String[]{stringEndingWithSurrogatePair});
+
+        SyncOperation op = new SyncOperation(mDummy, 0, 0, "package", 0, 0, mAuthority, extras,
+                false, ContentResolver.SYNC_EXEMPTION_NONE, true /* validateExtras */);
+
+        Bundle result = op.getClonedExtras();
+        // Since truncating at 127 would split the surrogate pair at index 126 (high surrogate),
+        // it must truncate to 126 to avoid leaving an invalid trailing high surrogate.
+        assertEquals(126, result.getString("key1").length());
+        assertFalse(Character.isHighSurrogate(result.getString("key1").charAt(125)));
+        assertEquals(126, result.getStringArray("key2")[0].length());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNCOPERATION_ENFORCE_BUNDLE_SANITIZATION)
     public void testSanitizeExtras_nestedBundle() {
         Bundle extras = new Bundle();
         extras.putBundle("nested", new Bundle());
@@ -279,7 +324,7 @@ public class SyncOperationTest {
         assertTrue(result.containsKey("nullValue"));
         assertNull(result.get("nullValue"));
 
-        assertEquals(acc, result.getParcelable("account"));
+        assertEquals(acc, result.getParcelable("account", Account.class));
         assertTrue(result.getBoolean("bool"));
         assertEquals(1, result.getInt("int"));
         assertEquals(1L, result.getLong("long"));
@@ -363,4 +408,109 @@ public class SyncOperationTest {
         // Should contain serializable
         assertTrue(result.containsKey("uuid"));
     }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNCOPERATION_ENFORCE_BUNDLE_SANITIZATION)
+    public void testSanitizeExtras_nullValues() {
+        Bundle extras = new Bundle();
+        extras.putParcelable("nullParcelable", null);
+        extras.putString("nullString", null);
+        extras.putSerializable("nullSerializable", null);
+        SyncOperation op = new SyncOperation(mDummy, 0, 0, "package", 0, 0, mAuthority, extras,
+                false, ContentResolver.SYNC_EXEMPTION_NONE, true /* validateExtras */);
+        Bundle result = op.getClonedExtras();
+        // Verify keys are preserved
+        assertTrue(result.containsKey("nullParcelable"));
+        assertTrue(result.containsKey("nullString"));
+        assertTrue(result.containsKey("nullSerializable"));
+        // Verify values are null and no ClassCastException when fetched as different types
+        assertNull(result.getParcelable("nullParcelable", Parcelable.class));
+        assertNull(result.getString("nullParcelable"));
+        assertNull(result.getParcelable("nullString", Parcelable.class));
+        assertNull(result.getString("nullString"));
+        assertNull(result.getSerializable("nullSerializable", java.io.Serializable.class));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SYNCOPERATION_ENFORCE_BUNDLE_SANITIZATION)
+    public void testSanitizeExtras_flagDisabled_withValidateExtras() {
+        Bundle extras = new Bundle();
+        extras.putBundle("nested", new Bundle());
+        SyncOperation op = new SyncOperation(mDummy, 0, 0, "package", 0, 0, mAuthority, extras,
+                false, ContentResolver.SYNC_EXEMPTION_NONE, true /* validateExtras */);
+        Bundle result = op.getClonedExtras();
+        // Since flag is disabled, nested Bundle is permitted and not validated
+        assertTrue(result.containsKey("nested"));
+    }
+
+    @Test
+    public void testSafeExtrasToString() {
+        // Null bundle
+        assertEquals("null", SyncOperation.safeExtrasToString(null));
+        // Bundle with values
+        Bundle bundle = new Bundle();
+        bundle.putString("stringKey", "secretValue");
+        bundle.putInt("intKey", 42);
+        bundle.putString("nullKey", null);
+        bundle.putParcelable("accountKey", new Account("accName", "accType"));
+        String result = SyncOperation.safeExtrasToString(bundle);
+        // Assert keys and types are logged
+        assertTrue(result.contains("stringKey:String"));
+        assertTrue(result.contains("intKey:Integer"));
+        assertTrue(result.contains("nullKey:null"));
+        assertTrue(result.contains("accountKey:Account"));
+        // Assert sensitive values are NOT logged
+        assertFalse(result.contains("secretValue"));
+        assertFalse(result.contains("42"));
+        assertFalse(result.contains("accName"));
+        // Assert format does not end with space before closing bracket
+        assertFalse(result.endsWith(" ]"));
+    }
+
+    /**
+     * Helper Parcelable implementation that throws a {@link BadParcelableException} during
+     * unparcelling. Used to test error handling in extra serialization/logging.
+     */
+    private static final class BadParcelable implements Parcelable {
+        @Override
+        public int describeContents() {
+            return 0;
+        }
+
+        @Override
+        public void writeToParcel(Parcel dest, int flags) {
+        }
+
+        public static final Parcelable.Creator<BadParcelable> CREATOR =
+                new Parcelable.Creator<BadParcelable>() {
+                    @Override
+                    public BadParcelable createFromParcel(Parcel source) {
+                        throw new BadParcelableException("Test unparceling exception");
+                    }
+
+                    @Override
+                    public BadParcelable[] newArray(int size) {
+                        return new BadParcelable[size];
+                    }
+                };
+    }
+
+    @Test
+    public void testSafeExtrasToString_handlesUnparcelingException() {
+        Bundle bundle = new Bundle();
+        bundle.putParcelable("badKey", new BadParcelable());
+        bundle.putString("goodKey", "goodVal");
+
+        Parcel parcel = Parcel.obtain();
+        bundle.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        Bundle unparceledBundle = parcel.readBundle();
+        parcel.recycle();
+
+        String result = SyncOperation.safeExtrasToString(unparceledBundle);
+        assertTrue(result.contains("Error unparceling extras")
+                || result.contains("badKey:<error>"));
+        assertFalse(result.endsWith(" ]"));
+    }
 }
+

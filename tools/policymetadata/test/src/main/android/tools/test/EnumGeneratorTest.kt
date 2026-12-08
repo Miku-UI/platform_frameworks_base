@@ -60,7 +60,7 @@ class EnumGeneratorTest {
             staticImports = listOf("test.package.PolicyContainer.MY_TEST_ENUM_POLICY"),
             code =
                 """
-                  policies.add(new EnumPolicyMetadata(
+                  new EnumPolicyMetadata(
                       /* id= */ MY_TEST_ENUM_POLICY,
                       /* allowedScopes= */ Set.of(
                           2
@@ -69,13 +69,49 @@ class EnumGeneratorTest {
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
                       /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ null,
                       /* allowedValues= */ Set.of(
                           1,
                           5,
                           7
-                      )
-                  ));
+                      ),
+                      /* defaultValue= */ 0
+                  )
+                """,
+        )
+    }
+
+    @Test
+    fun test_withDefault_outputMatches() {
+        val javaFile =
+            Generator.generate(
+                enumTestPolicy("test.package.PolicyContainer.MY_TEST_ENUM_POLICY", setOf(1, 5, 7))
+                    .apply { typeSpecificMetadataBuilder.enumMetadataBuilder.setDefaultValue(5) }
+            )
+
+        javaFile.assertContainsPolicy(
+            staticImports = listOf("test.package.PolicyContainer.MY_TEST_ENUM_POLICY"),
+            code =
+                """
+                  new EnumPolicyMetadata(
+                      /* id= */ MY_TEST_ENUM_POLICY,
+                      /* allowedScopes= */ Set.of(),
+                      /* affectedResource= */ 0,
+                      /* requiredPermission= */ null,
+                      /* requiredCrossUserPermission= */ null,
+                      /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
+                      /* resolutionMechanism= */ null,
+                      /* allowedValues= */ Set.of(
+                          1,
+                          5,
+                          7
+                      ),
+                      /* defaultValue= */ 5
+                  )
                 """,
         )
     }
@@ -105,7 +141,7 @@ class EnumGeneratorTest {
             includes = listOf("java.lang.Integer"),
             code =
                 """
-                  policies.add(new EnumPolicyMetadata(
+                  new EnumPolicyMetadata(
                       /* id= */ MY_TEST_ENUM_POLICY,
                       /* allowedScopes= */ Set.of(
                           2
@@ -114,6 +150,8 @@ class EnumGeneratorTest {
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
                       /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ new ResolutionMechanismMetadata.MostRestrictive<Integer>(
                           List.of(
                               new Integer(1),
@@ -125,8 +163,9 @@ class EnumGeneratorTest {
                           1,
                           5,
                           7
-                      )
-                  ));
+                      ),
+                      /* defaultValue= */ 0
+                  )
                 """,
         )
     }

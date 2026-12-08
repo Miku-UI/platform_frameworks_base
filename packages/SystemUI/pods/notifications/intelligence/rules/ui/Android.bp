@@ -20,13 +20,19 @@ package {
 java_library {
     name: "com.android.systemui.notifications.intelligence.rules.ui_api",
     defaults: ["sysui_api"],
-    static_libs: [
-        "androidx.compose.runtime_runtime",
-    ],
     libs: [
+        // go/keep-sorted start
         "androidx.compose.foundation_foundation",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-text",
         "com.android.systemui.lifecycle_api",
         "com.android.systemui.notifications.intelligence.rules_api",
+        // go/keep-sorted end
+    ],
+    static_libs: [
+        // go/keep-sorted start
+        "androidx.compose.runtime_runtime",
+        // go/keep-sorted end
     ],
 }
 
@@ -34,26 +40,49 @@ android_library {
     name: "com.android.systemui.notifications.intelligence.rules.ui_main",
     defaults: ["sysui_main"],
     manifest: "AndroidManifest.xml",
-    visibility: [
-        "//frameworks/base/packages/SystemUI/pods/bundle/phone",
-        "//frameworks/base/packages/SystemUI/notifications/intelligence/rules/ui",
-        "//vendor:__subpackages__",
-    ],
     static_libs: [
         // go/keep-sorted start
+        "PlatformAnimationLib",
         "PlatformComposeCore",
+        "SettingsLib",
         "SystemUI-res",
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
         "SystemUIPluginLib",
+        "SystemUISharedLib",
+        "androidx.activity_activity",
         "androidx.activity_activity-compose",
+        "androidx.annotation_annotation",
+        "androidx.compose.animation_animation-core",
         "androidx.compose.foundation_foundation",
         "androidx.compose.foundation_foundation-layout",
         "androidx.compose.material3_material3",
         "androidx.compose.material_material-icons-core",
         "androidx.compose.runtime_runtime",
+        "androidx.compose.runtime_runtime-annotation",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-text",
+        "androidx.compose.ui_ui-unit",
+        "androidx.compose.ui_ui-util",
+        "androidx.core_core",
+        "androidx.lifecycle_lifecycle-common",
+        "androidx.lifecycle_lifecycle-viewmodel",
+        "androidx.navigationevent_navigationevent",
+        "androidx.savedstate_savedstate",
         "com.android.systemui.lifecycle_api",
+        "com.android.systemui.notifications.content.icon_api",
         "com.android.systemui.notifications.intelligence.rules.ui_api",
         "com.android.systemui.notifications.intelligence.rules_api",
+        "com.android.systemui.user.useraware.ui_api",
+        "kotlinx_coroutines",
         // go/keep-sorted end
+    ],
+    visibility: [
+        "//frameworks/base/packages/SystemUI/pods/bundle/phone",
+        "//frameworks/base/packages/SystemUI/notifications/intelligence/rules/ui",
+        "//vendor:__subpackages__",
     ],
 }
 
@@ -61,9 +90,22 @@ java_library {
     name: "com.android.systemui.notifications.intelligence.rules.ui_dagger",
     defaults: ["sysui_dagger"],
     static_libs: [
-        "com.android.systemui.notifications.intelligence.rules_main",
-        "com.android.systemui.notifications.intelligence.rules_dagger",
+        // go/keep-sorted start
+        "androidx.activity_activity",
+        "androidx.core_core",
+        "androidx.lifecycle_lifecycle-common",
+        "androidx.lifecycle_lifecycle-viewmodel",
+        "androidx.navigationevent_navigationevent",
+        "androidx.savedstate_savedstate",
+        "com.android.systemui.lifecycle_api",
+        "com.android.systemui.notifications.intelligence.rules.ui_api",
         "com.android.systemui.notifications.intelligence.rules.ui_main",
+        "com.android.systemui.notifications.intelligence.rules_dagger",
+        "com.android.systemui.notifications.intelligence.rules_main",
+        // go/keep-sorted end
+    ],
+    visibility: [
+        "//visibility:public",
     ],
 }
 
@@ -71,8 +113,16 @@ java_library {
     name: "com.android.systemui.notifications.intelligence.rules.ui_testlib",
     defaults: ["sysui_testlib"],
     static_libs: [
+        // go/keep-sorted start
+        "SystemUIPluginLib",
+        "androidx.compose.runtime_runtime",
+        "androidx.core_core",
+        "com.android.systemui.lifecycle_api",
+        "com.android.systemui.notifications.content.icon_api",
         "com.android.systemui.notifications.intelligence.rules.ui_api",
         "com.android.systemui.notifications.intelligence.rules.ui_main",
+        "com.android.systemui.notifications.intelligence.rules_api",
+        // go/keep-sorted end
     ],
 }
 

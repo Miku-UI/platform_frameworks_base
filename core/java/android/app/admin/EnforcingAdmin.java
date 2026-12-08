@@ -33,8 +33,6 @@ import java.util.Objects;
 /**
  * Class containing info about the admin enforcing a certain policy, e.g. its {@code packageName}
  * and {@link Authority}.
- *
- * @hide
  */
 @SystemApi
 public final class EnforcingAdmin implements Parcelable {
@@ -43,11 +41,10 @@ public final class EnforcingAdmin implements Parcelable {
     private final UserHandle mUserHandle;
     private final ComponentName mComponentName;
 
-    /**
-     * Creates an enforcing admin with the given params.
-     */
+    /** Creates an enforcing admin with the given params. */
     public EnforcingAdmin(
-            @NonNull String packageName, @NonNull Authority authority,
+            @NonNull String packageName,
+            @NonNull Authority authority,
             @NonNull UserHandle userHandle) {
         mPackageName = Objects.requireNonNull(packageName);
         mAuthority = Objects.requireNonNull(authority);
@@ -55,15 +52,13 @@ public final class EnforcingAdmin implements Parcelable {
         mComponentName = null;
     }
 
-    /**
-     * Creates an enforcing admin with the given params.
-     *
-     * @hide
-     */
+    /** Creates an enforcing admin with the given params. */
     @TestApi
     public EnforcingAdmin(
-            @NonNull String packageName, @NonNull Authority authority,
-            @NonNull UserHandle userHandle, @Nullable ComponentName componentName) {
+            @NonNull String packageName,
+            @NonNull Authority authority,
+            @NonNull UserHandle userHandle,
+            @Nullable ComponentName componentName) {
         mPackageName = Objects.requireNonNull(packageName);
         mAuthority = Objects.requireNonNull(authority);
         mUserHandle = Objects.requireNonNull(userHandle);
@@ -73,10 +68,11 @@ public final class EnforcingAdmin implements Parcelable {
     private EnforcingAdmin(Parcel source) {
         mPackageName = Objects.requireNonNull(source.readString());
         mUserHandle = new UserHandle(source.readInt());
-        mAuthority = Objects.requireNonNull(
-                source.readParcelable(Authority.class.getClassLoader(), Authority.class));
-        mComponentName = source.readParcelable(ComponentName.class.getClassLoader(),
-                ComponentName.class);
+        mAuthority =
+                Objects.requireNonNull(
+                        source.readParcelable(Authority.class.getClassLoader(), Authority.class));
+        mComponentName =
+                source.readParcelable(ComponentName.class.getClassLoader(), ComponentName.class);
     }
 
     /**
@@ -87,25 +83,19 @@ public final class EnforcingAdmin implements Parcelable {
         return mAuthority;
     }
 
-    /**
-     * Returns the package name of the admin.
-     */
+    /** Returns the package name of the admin. */
     @NonNull
     public String getPackageName() {
         return mPackageName;
     }
 
-    /**
-     * Returns the {@link UserHandle} on which the admin is installed on.
-     */
+    /** Returns the {@link UserHandle} on which the admin is installed on. */
     @NonNull
     public UserHandle getUserHandle() {
         return mUserHandle;
     }
 
-    /**
-     * Returns the {@link ComponentName} of the admin if applicable.
-     */
+    /** Returns the {@link ComponentName} of the admin if applicable. */
     @FlaggedApi(FLAG_ENFORCING_ADMIN_GET_COMPONENT_NAME_ENABLED)
     @Nullable
     public ComponentName getComponentName() {
@@ -130,8 +120,15 @@ public final class EnforcingAdmin implements Parcelable {
 
     @Override
     public String toString() {
-        return "EnforcingAdmin { mPackageName= " + mPackageName + ", mAuthority= " + mAuthority
-                + ", mUserHandle= " + mUserHandle + ", mComponentName= " + mComponentName + " }";
+        return "EnforcingAdmin { mPackageName= "
+                + mPackageName
+                + ", mAuthority= "
+                + mAuthority
+                + ", mUserHandle= "
+                + mUserHandle
+                + ", mComponentName= "
+                + mComponentName
+                + " }";
     }
 
     @Override

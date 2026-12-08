@@ -26,6 +26,12 @@ import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
+import static android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT;
+import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_180;
+import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_270;
+import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_90;
+import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_AUTO;
+import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_NONE;
 import static android.view.Display.TYPE_EXTERNAL;
 import static android.view.Display.TYPE_INTERNAL;
 import static android.view.Display.TYPE_OVERLAY;
@@ -51,6 +57,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 import android.annotation.NonNull;
@@ -64,9 +72,11 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.Configuration.Orientation;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.os.Handler;
 import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.view.Surface;
 
@@ -503,6 +513,34 @@ public final class AppCompatCameraDisplayRotationPolicyTests extends WindowTests
         });
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    @DisableFlags(Flags.FLAG_CAMERA_COMPAT_UNIFY_CAMERA_POLICIES)
+    public void testActivityMigration_updatesDisplayMapping() {
+        runTestScenario((robot) -> {
+            robot.configureActivity(SCREEN_ORIENTATION_PORTRAIT);
+
+            robot.activity().createNewDisplay(TYPE_INTERNAL, true /* asSecondaryDisplay */);
+
+            final DisplayContent displayContentA = robot.activity().displayContent();
+            final DisplayContent displayContentB = robot.activity().secondaryDisplayContent();
+            spyOn(displayContentA);
+            spyOn(displayContentB);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.activity().moveTaskBetweenDisplays();
+
+            clearInvocations(displayContentA);
+            clearInvocations(displayContentB);
+
+            robot.onCameraClosed(CAMERA_ID_1);
+
+            verify(displayContentB).updateOrientation();
+            verify(displayContentA, never()).updateOrientation();
+        });
+    }
+
     /**
      * Runs a test scenario providing a Robot.
      */
@@ -517,6 +555,8 @@ public final class AppCompatCameraDisplayRotationPolicyTests extends WindowTests
         private final WindowTestsBase mWindowTestsBase;
 
         private CameraManager.AvailabilityCallback mCameraAvailabilityCallback;
+        private final CameraCharacteristics mMockCameraCharacteristics = mock(
+                CameraCharacteristics.class);
 
         AppCompatCameraDisplayRotationPolicyRobotTests(@NonNull WindowTestsBase windowTestsBase) {
             super(windowTestsBase);
@@ -543,6 +583,9 @@ public final class AppCompatCameraDisplayRotationPolicyTests extends WindowTests
         void onPostActivityCreation(@NonNull ActivityRecord activity) {
             super.onPostActivityCreation(activity);
             setupCameraManager();
+            // Disable BLASTSyncEngine timeout because setupHandler mocks postDelayed to execute
+            // synchronously, which could trigger BLASTSyncEngine timeout immediately.
+            mWindowTestsBase.disableBLASTSyncEngineTimeout();
             setupHandler();
             setupMockApplicationThread();
             setupFakeToasts();
@@ -573,12 +616,42 @@ public final class AppCompatCameraDisplayRotationPolicyTests extends WindowTests
 
             doReturn(mockCameraManager).when(mWindowTestsBase.mWm.mContext).getSystemService(
                     CameraManager.class);
+            setupSupportedRotateAndCropModes(new int[]{
+                    SCALER_ROTATE_AND_CROP_NONE,
+                    SCALER_ROTATE_AND_CROP_90,
+                    SCALER_ROTATE_AND_CROP_180,
+                    SCALER_ROTATE_AND_CROP_270,
+                    SCALER_ROTATE_AND_CROP_AUTO});
+            // Sensor orientations 0 and 180 are landscape, 90 and 270 are portrait.
+            setupCameraSensor(90);
+            setupCameraFacing(LENS_FACING_FRONT);
+            try {
+                doReturn(mMockCameraCharacteristics).when(mockCameraManager)
+                        .getCameraCharacteristics(anyString());
+            } catch (Exception e) {
+                throw new AssertionError("Unable to setup supported camera compat modes.", e);
+            }
+        }
+
+        private void setupSupportedRotateAndCropModes(int[] rotateAndCropModes) {
+            doReturn(rotateAndCropModes).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES);
+        }
+
+        private void setupCameraSensor(int sensorOrientation) {
+            doReturn(sensorOrientation).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.SENSOR_ORIENTATION);
+        }
+
+        private void setupCameraFacing(int cameraFacing) {
+            doReturn(cameraFacing).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.LENS_FACING);
         }
 
         private void setupHandler() {
             final Handler handler = activity().top().mWmService.mH;
             spyOn(handler);
-
+            // Executed synchronously because onCameraOpened/onCameraClosed may post with delay.
             doAnswer(invocation -> {
                 ((Runnable) invocation.getArgument(0)).run();
                 return null;

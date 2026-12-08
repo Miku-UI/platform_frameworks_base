@@ -16,8 +16,6 @@
 
 package com.android.systemui.inputmethod.ui.composable
 
-import android.platform.test.annotations.EnableFlags
-import android.view.inputmethod.Flags
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,7 +31,6 @@ import org.junit.runner.RunWith
 /** Tests for [ImeSwitcherMenuContent]. */
 @SmallTest
 @RunWith(AndroidJUnit4::class)
-@EnableFlags(Flags.FLAG_IME_SWITCHER_MENU_SYSTEMUI)
 class ImeSwitcherMenuContentTest : SysuiTestCase() {
 
     @get:Rule val composeTestRule = createComposeRule()
@@ -42,29 +39,35 @@ class ImeSwitcherMenuContentTest : SysuiTestCase() {
 
     /** Verifies that the settings footer is shown when a settings action is provided. */
     @Test
-    fun withSettingsAction_hasSettingsFooter() =
-        kosmos.runTest {
-            val viewModel = kosmos.imeSwitcherMenuViewModel
-            viewModel.settingsButtonAction.value = {}
+    fun withSettingsAction_hasSettingsFooter() = kosmos.runTest {
+        val viewModel = kosmos.imeSwitcherMenuViewModel
+        viewModel.settingsButtonAction.value = {}
 
-            composeTestRule.setContent {
-                ImeSwitcherMenuContent(viewModelFactory = { viewModel }, dismissAction = {})
-            }
-
-            composeTestRule.onNodeWithTag("settings_footer").assertExists()
+        composeTestRule.setContent {
+            ImeSwitcherMenuContent(
+                viewModelFactory = { viewModel },
+                testTag = "",
+                dismissAction = {},
+            )
         }
+
+        composeTestRule.onNodeWithTag("settings_footer").assertExists()
+    }
 
     /** Verifies that the settings footer is not shown when no settings action is provided. */
     @Test
-    fun withoutSettingsAction_noSettingsFooter() =
-        kosmos.runTest {
-            val viewModel = kosmos.imeSwitcherMenuViewModel
-            viewModel.settingsButtonAction.value = null
+    fun withoutSettingsAction_noSettingsFooter() = kosmos.runTest {
+        val viewModel = kosmos.imeSwitcherMenuViewModel
+        viewModel.settingsButtonAction.value = null
 
-            composeTestRule.setContent {
-                ImeSwitcherMenuContent(viewModelFactory = { viewModel }, dismissAction = {})
-            }
-
-            composeTestRule.onNodeWithTag("settings_footer").assertDoesNotExist()
+        composeTestRule.setContent {
+            ImeSwitcherMenuContent(
+                viewModelFactory = { viewModel },
+                testTag = "",
+                dismissAction = {},
+            )
         }
+
+        composeTestRule.onNodeWithTag("settings_footer").assertDoesNotExist()
+    }
 }

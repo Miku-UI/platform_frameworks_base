@@ -17,13 +17,14 @@
 package com.android.systemui.scene.ui.viewmodel
 
 import android.app.ActivityManager
-import android.content.Context
-import androidx.compose.ui.unit.IntRect
+import android.content.Intent
 import com.android.systemui.lifecycle.ExclusiveActivatable
+import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.DualShadeEducationInteractor
 import com.android.systemui.scene.domain.model.DualShadeEducationModel
-import com.android.systemui.scene.shared.model.DualShadeEducationElement
+import com.android.systemui.scene.shared.model.DualShadeEducationElement.Notifications
+import com.android.systemui.scene.shared.model.DualShadeEducationElement.QuickSettings
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -32,8 +33,8 @@ class DualShadeEducationalTooltipsViewModel
 @AssistedInject
 constructor(
     private val interactor: DualShadeEducationInteractor,
-    @Assisted private val context: Context,
     @Assisted private val ignoreTestHarness: Boolean,
+    private val activityStarter: ActivityStarter,
 ) : ExclusiveActivatable() {
 
     /**
@@ -41,8 +42,11 @@ constructor(
      * allowed, as the tooltip may interfere with test automation.
      */
     private val disableEducationTooltips =
-        (!ignoreTestHarness && ActivityManager.isRunningInUserTestHarness()) ||
-            context.resources.getBoolean(R.bool.config_disableDualShadeEducationalTooltips)
+        !ignoreTestHarness && ActivityManager.isRunningInUserTestHarness()
+
+    /** Whether the educational tooltips are important for accessibility. */
+    val isImportantForAccessibility: Boolean
+        get() = visibleTooltip != null && interactor.isImportantForAccessibility
 
     /**
      * The tooltip to show, or `null` if none should be shown.
@@ -52,54 +56,49 @@ constructor(
      * respectively.
      */
     val visibleTooltip: DualShadeEducationalTooltipViewModel?
-        get() =
+        get() {
             if (disableEducationTooltips) {
-                null
-            } else {
-                when (interactor.education) {
-                    DualShadeEducationModel.ForNotificationsShade -> notificationsTooltip()
-                    DualShadeEducationModel.ForQuickSettingsShade -> quickSettingsTooltip()
-                    else -> null
-                }
+                return null
             }
 
-    private fun notificationsTooltip(): DualShadeEducationalTooltipViewModel? {
-        val bounds =
-            interactor.elementBounds[DualShadeEducationElement.Notifications] ?: return null
+            return when (interactor.education) {
+                DualShadeEducationModel.ForNotificationsShade -> {
+                    val anchorBounds = interactor.elementBounds[Notifications] ?: return null
+                    DualShadeEducationalTooltipViewModel(
+                        message = R.string.dual_shade_educational_tooltip_notifs,
+                        illustration = R.raw.dual_shade_edu_open_notifications,
+                        anchorBounds = anchorBounds,
+                        onShown = interactor::recordNotificationsShadeTooltipImpression,
+                        onDismissed = interactor::dismissNotificationsShadeTooltip,
+                        onActionButtonClick = ::openShadeSettings,
+                    )
+                }
 
-        return object : DualShadeEducationalTooltipViewModel {
-            override val text: String =
-                context.getString(R.string.dual_shade_educational_tooltip_notifs)
+                DualShadeEducationModel.ForQuickSettingsShade -> {
+                    val anchorBounds = interactor.elementBounds[QuickSettings] ?: return null
+                    DualShadeEducationalTooltipViewModel(
+                        message = R.string.dual_shade_educational_tooltip_qs,
+                        illustration = R.raw.dual_shade_edu_open_quick_settings,
+                        anchorBounds = anchorBounds,
+                        onShown = interactor::recordQuickSettingsShadeTooltipImpression,
+                        onDismissed = interactor::dismissQuickSettingsShadeTooltip,
+                        onActionButtonClick = ::openShadeSettings,
+                    )
+                }
 
-            override val anchorBounds: IntRect = bounds
-
-            override val onShown: () -> Unit = interactor::recordNotificationsShadeTooltipImpression
-
-            override val onDismissed: () -> Unit = interactor::dismissNotificationsShadeTooltip
+                else -> null
+            }
         }
-    }
 
-    private fun quickSettingsTooltip(): DualShadeEducationalTooltipViewModel? {
-        val bounds =
-            interactor.elementBounds[DualShadeEducationElement.QuickSettings] ?: return null
-
-        return object : DualShadeEducationalTooltipViewModel {
-            override val text: String =
-                context.getString(R.string.dual_shade_educational_tooltip_qs)
-
-            override val anchorBounds: IntRect = bounds
-
-            override val onShown: () -> Unit = interactor::recordQuickSettingsShadeTooltipImpression
-
-            override val onDismissed: () -> Unit = interactor::dismissQuickSettingsShadeTooltip
-        }
+    private fun openShadeSettings() {
+        activityStarter.startActivity(
+            Intent("com.android.settings.SHADE_SETTINGS"),
+            /* dismissShade= */ true,
+        )
     }
 
     @AssistedFactory
     interface Factory {
-        fun create(
-            context: Context,
-            ignoreTestHarness: Boolean = false,
-        ): DualShadeEducationalTooltipsViewModel
+        fun create(ignoreTestHarness: Boolean = false): DualShadeEducationalTooltipsViewModel
     }
 }

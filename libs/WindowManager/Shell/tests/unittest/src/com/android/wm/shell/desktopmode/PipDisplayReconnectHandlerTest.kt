@@ -20,8 +20,8 @@ import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Rect
-import android.platform.test.annotations.EnableFlags
 import android.view.Display
 import android.view.Display.DEFAULT_DISPLAY
 import android.window.DisplayAreaInfo
@@ -29,7 +29,6 @@ import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.MockToken
-import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer.RootTaskDisplayAreaListener
 import com.android.wm.shell.ShellTaskOrganizer
@@ -60,7 +59,6 @@ import org.mockito.kotlin.mock
  *   desktop-specific.
  */
 @SmallTest
-@EnableFlags(Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_PIP)
 class PipDisplayReconnectHandlerTest : ShellTestCase() {
     private val keyguardManager = mock(KeyguardManager::class.java)
     private val displayController = mock(DisplayController::class.java)
@@ -96,6 +94,7 @@ class PipDisplayReconnectHandlerTest : ShellTestCase() {
         whenever(shellController.currentUserId).thenReturn(TEST_USER_ID)
         whenever(displayController.getDisplay(TEST_DISPLAY_ID)).thenReturn(mockDisplay)
         whenever(mockDisplay.uniqueId).thenReturn(TEST_UNIQUE_DISPLAY_ID)
+        whenever(mockDisplay.canHostTasks()).thenReturn(true)
         whenever(rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(TEST_DISPLAY_ID)).thenReturn(tda)
         whenever(shellTaskOrganizer.getRunningTasks(DEFAULT_DISPLAY)).thenReturn(runningTasks)
         addDisplay(DEFAULT_DISPLAY)
@@ -152,6 +151,26 @@ class PipDisplayReconnectHandlerTest : ShellTestCase() {
     }
 
     @Test
+    fun testHandlePotentialReconnect_onDisplayAreaChanged() {
+        val pipTask = setupTask(TEST_TASK_ID, isVisible = true)
+        val pipBounds = Rect(0, 0, 100, 100)
+        handler.preserveTask(
+            taskId = TEST_TASK_ID,
+            displayId = TEST_DISPLAY_ID,
+            userId = TEST_USER_ID,
+            pipBounds = pipBounds,
+        )
+        whenever(keyguardManager.isKeyguardLocked).thenReturn(false)
+
+        onRootTdaListenerCaptor.lastValue.onDisplayAreaInfoChanged(
+            createDisplayAreaInfo(TEST_DISPLAY_ID)
+        )
+
+        verify(pipDisplayTransferHandler)
+            .scheduleMovePipToDisplay(pipTask.displayId, TEST_DISPLAY_ID, pipBounds)
+    }
+
+    @Test
     fun testHandlePotentialReconnect_onUserChanged() {
         val newUserId = TEST_USER_ID + 1
         val pipTask = setupTask(TEST_TASK_ID, isVisible = true)
@@ -167,6 +186,26 @@ class PipDisplayReconnectHandlerTest : ShellTestCase() {
             .thenReturn(mapOf(TEST_UNIQUE_DISPLAY_ID to TEST_DISPLAY_ID))
 
         handler.onUserChanged(newUserId, context)
+
+        verify(pipDisplayTransferHandler)
+            .scheduleMovePipToDisplay(pipTask.displayId, TEST_DISPLAY_ID, pipBounds)
+    }
+
+    @Test
+    fun testHandlePotentialReconnect_onDisplayConfigurationChanged() {
+        val pipTask = setupTask(TEST_TASK_ID, isVisible = true)
+        val pipBounds = Rect(0, 0, 100, 100)
+        handler.preserveTask(
+            taskId = TEST_TASK_ID,
+            displayId = TEST_DISPLAY_ID,
+            userId = TEST_USER_ID,
+            pipBounds = pipBounds,
+        )
+        whenever(keyguardManager.isKeyguardLocked).thenReturn(false)
+        whenever(displayController.allDisplaysByUniqueId)
+            .thenReturn(mapOf(TEST_UNIQUE_DISPLAY_ID to TEST_DISPLAY_ID))
+
+        handler.onDisplayConfigurationChanged(TEST_DISPLAY_ID, Configuration())
 
         verify(pipDisplayTransferHandler)
             .scheduleMovePipToDisplay(pipTask.displayId, TEST_DISPLAY_ID, pipBounds)

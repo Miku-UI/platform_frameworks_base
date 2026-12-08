@@ -288,117 +288,282 @@ class LaunchParamsUtil {
         inOutBounds.offset(xOffset, yOffset);
     }
 
+    /**
+     * Resolves the preferred {@link TaskDisplayArea} to launch an activity on.
+     * First attempts to find a candidate display area, re-routes it if device or activity
+     * type constraints require compatibility redirection, and falls back to a default
+     * display area if no preferred display area is found.
+     */
     @NonNull
     static TaskDisplayArea getPreferredLaunchTaskDisplayArea(
-            @NonNull ActivityTaskSupervisor supervisor, @Nullable Task task,
+            @NonNull ActivityTaskManagerService atms, @Nullable Task task,
             @Nullable ActivityOptions options, @Nullable ActivityRecord source,
             @Nullable LaunchParamsController.LaunchParams currentParams,
             @Nullable ActivityRecord activityRecord, @Nullable ActivityStarter.Request request,
             @NonNull Consumer<String> logger) {
-        TaskDisplayArea taskDisplayArea = null;
-
-        final WindowContainerToken optionLaunchTaskDisplayAreaToken = options != null
-                ? options.getLaunchTaskDisplayArea() : null;
-        if (optionLaunchTaskDisplayAreaToken != null) {
-            taskDisplayArea = (TaskDisplayArea) WindowContainer.fromBinder(
-                    optionLaunchTaskDisplayAreaToken.asBinder());
-            logger.accept("display-area-token-from-option=" + taskDisplayArea);
+        final TaskDisplayArea taskDisplayArea = getPreferredDisplayAreaInner(atms, task, options,
+                source, currentParams, logger);
+        if (taskDisplayArea != null) {
+            return reRouteForCompatibilityIfNeeded(atms, activityRecord, taskDisplayArea, logger);
         }
+        return getFallbackDisplayAreaForActivity(activityRecord, request, atms, logger);
+    }
 
-        if (taskDisplayArea == null && options != null) {
-            final int launchTaskDisplayAreaFeatureId = options.getLaunchTaskDisplayAreaFeatureId();
-            if (launchTaskDisplayAreaFeatureId != FEATURE_UNDEFINED) {
-                final int launchDisplayId = options.getLaunchDisplayId() == INVALID_DISPLAY
-                        ? DEFAULT_DISPLAY : options.getLaunchDisplayId();
-                final DisplayContent dc = supervisor.mRootWindowContainer
-                        .getDisplayContent(launchDisplayId);
-                if (dc != null) {
-                    taskDisplayArea = dc.getItemFromTaskDisplayAreas(tda ->
-                            tda.mFeatureId == launchTaskDisplayAreaFeatureId ? tda : null);
-                    logger.accept("display-area-feature-from-option=" + taskDisplayArea);
-                }
-            }
-        }
-
-        // If task display area is not specified in options - try display id
-        if (taskDisplayArea == null) {
-            final int optionLaunchId =
-                    options != null ? options.getLaunchDisplayId() : INVALID_DISPLAY;
-            if (optionLaunchId != INVALID_DISPLAY) {
-                final DisplayContent dc = supervisor.mRootWindowContainer
-                        .getDisplayContent(optionLaunchId);
-                if (dc != null) {
-                    taskDisplayArea = dc.getDefaultTaskDisplayArea();
-                    logger.accept("display-from-option=" + optionLaunchId);
-                }
-            }
+    /**
+     * Resolves a targeted {@link TaskDisplayArea} based on options, source activity,
+     * recycled task, caller and current parameters, without compatibility checks or fallbacks.
+     */
+    @Nullable
+    private static TaskDisplayArea getPreferredDisplayAreaInner(
+            @NonNull ActivityTaskManagerService atms, @Nullable Task task,
+            @Nullable ActivityOptions options, @Nullable ActivityRecord source,
+            @Nullable LaunchParamsController.LaunchParams currentParams,
+            @NonNull Consumer<String> logger) {
+        TaskDisplayArea taskDisplayArea = getPreferredDisplayAreaFromOptions(atms, options, logger);
+        if (taskDisplayArea != null) {
+            return taskDisplayArea;
         }
 
         // If the source activity is a no-display activity, pass on the launch display area token
         // from source activity as currently preferred.
-        if (taskDisplayArea == null && source != null && source.isNoDisplay()) {
-            taskDisplayArea = source.mHandoverTaskDisplayArea;
-            if (taskDisplayArea != null) {
-                logger.accept("display-area-from-no-display-source=" + taskDisplayArea);
-            } else {
-                // Try handover display id
-                final int displayId = source.mHandoverLaunchDisplayId;
-                final DisplayContent dc =
-                        supervisor.mRootWindowContainer.getDisplayContent(displayId);
-                if (dc != null) {
-                    taskDisplayArea = dc.getDefaultTaskDisplayArea();
-                    logger.accept("display-from-no-display-source=" + displayId);
-                }
-            }
+        taskDisplayArea = getDisplayAreaFromNoDisplaySource(source);
+        if (taskDisplayArea != null) {
+            logger.accept("display-area-from-no-display-source=" + taskDisplayArea);
+            return taskDisplayArea;
         }
 
-        if (taskDisplayArea == null && source != null) {
-            if (!Flags.prioritizeVisibleTaskDisplayOverSource() || task == null
-                    || !task.isVisibleRequested()) {
-                final TaskDisplayArea sourceDisplayArea = source.getDisplayArea();
-                logger.accept("display-area-from-source=" + sourceDisplayArea);
-                taskDisplayArea = sourceDisplayArea;
-            }
+        // Try handover display id
+        taskDisplayArea = getDisplayFromNoDisplaySource(atms, source);
+        if (taskDisplayArea != null) {
+            logger.accept("display-from-no-display-source=" + source.mHandoverLaunchDisplayId);
+            return taskDisplayArea;
         }
 
-        if (taskDisplayArea == null && task != null) {
+        taskDisplayArea = getDisplayAreaFromSource(source, task);
+        if (taskDisplayArea != null) {
+            logger.accept("display-area-from-source=" + taskDisplayArea);
+            return taskDisplayArea;
+        }
+
+        taskDisplayArea = getDisplayFromTask(task);
+        if (taskDisplayArea != null) {
             logger.accept("display-from-task=" + task.getDisplayId());
-            taskDisplayArea = task.getDisplayArea();
+            return taskDisplayArea;
         }
 
-        if (taskDisplayArea == null && options != null) {
-            final int callerDisplayId = options.getCallerDisplayId();
-            final DisplayContent dc =
-                    supervisor.mRootWindowContainer.getDisplayContent(callerDisplayId);
+        taskDisplayArea = getDisplayFromCaller(atms, options);
+        if (taskDisplayArea != null) {
+            logger.accept("display-from-caller=" + options.getCallerDisplayId());
+            return taskDisplayArea;
+        }
+
+        taskDisplayArea = getDisplayAreaFromCurrentParams(currentParams);
+        if (taskDisplayArea != null) {
+            logger.accept("display-area-from-current-params=" + taskDisplayArea);
+            return taskDisplayArea;
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolves the requested {@link TaskDisplayArea} from the {@link ActivityOptions} provided
+     * by the caller of activity start.
+     */
+    @Nullable
+    static TaskDisplayArea getPreferredDisplayAreaFromOptions(
+            @NonNull ActivityTaskManagerService atms, @Nullable ActivityOptions options,
+            @NonNull Consumer<String> logger) {
+        TaskDisplayArea taskDisplayArea = getDisplayAreaFromOption(options);
+        if (taskDisplayArea != null) {
+            logger.accept("display-area-token-from-option=" + taskDisplayArea);
+            return taskDisplayArea;
+        }
+
+        taskDisplayArea = getDisplayAreaFeatureFromOption(atms, options);
+        if (taskDisplayArea != null) {
+            logger.accept("display-area-feature-from-option=" + taskDisplayArea);
+            return taskDisplayArea;
+        }
+
+        // If task display area is not specified in options - try display id
+        taskDisplayArea = getDisplayFromOption(atms, options);
+        if (taskDisplayArea != null) {
+            logger.accept("display-from-option=" + options.getLaunchDisplayId());
+            return taskDisplayArea;
+        }
+
+        return null;
+    }
+
+    // TODO(b/529702649): Mark {@link #getDisplayAreaFromOption}, {@link #getDisplayFromOption} and
+    // {@link #getDisplayAreaFromCurrentParams} private after
+    // {@link Flags#alignDisplayAreaResolution()} is fully rolled out.
+    /**
+     * Resolves the {@link TaskDisplayArea} from the window container token in the launch options.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayAreaFromOption(@Nullable ActivityOptions options) {
+        if (options == null) {
+            return null;
+        }
+        final WindowContainerToken token = options.getLaunchTaskDisplayArea();
+        if (token == null) {
+            return null;
+        }
+        return (TaskDisplayArea) WindowContainer.fromBinder(token.asBinder());
+    }
+
+    /**
+     * Resolves the {@link TaskDisplayArea} by feature ID and target display ID specified in
+     * options.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayAreaFeatureFromOption(@NonNull ActivityTaskManagerService atms,
+            @Nullable ActivityOptions options) {
+        if (options == null) {
+            return null;
+        }
+        final int launchTaskDisplayAreaFeatureId = options.getLaunchTaskDisplayAreaFeatureId();
+        if (launchTaskDisplayAreaFeatureId != FEATURE_UNDEFINED) {
+            final int launchDisplayId = options.getLaunchDisplayId() == INVALID_DISPLAY
+                    ? DEFAULT_DISPLAY : options.getLaunchDisplayId();
+            final DisplayContent dc = atms.mRootWindowContainer.getDisplayContent(launchDisplayId);
             if (dc != null) {
-                taskDisplayArea = dc.getDefaultTaskDisplayArea();
-                logger.accept("display-from-caller=" + callerDisplayId);
+                return dc.getItemFromTaskDisplayAreas(tda ->
+                        tda.mFeatureId == launchTaskDisplayAreaFeatureId ? tda : null);
             }
         }
+        return null;
+    }
 
-        if (taskDisplayArea == null && currentParams != null) {
-            taskDisplayArea = currentParams.mPreferredTaskDisplayArea;
-            logger.accept("display-area-from-current-params=" + taskDisplayArea);
+    /**
+     * Resolves the default {@link TaskDisplayArea} on the display ID specified in options.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayFromOption(@NonNull ActivityTaskManagerService atms,
+            @Nullable ActivityOptions options) {
+        if (options == null) {
+            return null;
         }
+        final int optionLaunchId = options.getLaunchDisplayId();
+        if (optionLaunchId != INVALID_DISPLAY) {
+            final DisplayContent dc = atms.mRootWindowContainer.getDisplayContent(optionLaunchId);
+            if (dc != null) {
+                return dc.getDefaultTaskDisplayArea();
+            }
+        }
+        return null;
+    }
 
+    /**
+     * Resolves the {@link TaskDisplayArea} of the launching source activity.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayAreaFromSource(@Nullable ActivityRecord source,
+            @Nullable Task task) {
+        if (source == null) {
+            return null;
+        }
+        if (!Flags.prioritizeVisibleTaskDisplayOverSource() || task == null
+                || !task.isVisibleRequested()) {
+            return source.getDisplayArea();
+        }
+        return null;
+    }
+
+    /**
+     * Resolves the {@link TaskDisplayArea} currently used by the activity's task.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayFromTask(@Nullable Task task) {
+        if (task == null) {
+            return null;
+        }
+        return task.getDisplayArea();
+    }
+
+    /**
+     * Resolves the default {@link TaskDisplayArea} on the display ID of the caller.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayFromCaller(@NonNull ActivityTaskManagerService atms,
+            @Nullable ActivityOptions options) {
+        if (options == null) {
+            return null;
+        }
+        final int callerDisplayId = options.getCallerDisplayId();
+        final DisplayContent dc = atms.mRootWindowContainer.getDisplayContent(callerDisplayId);
+        if (dc != null) {
+            return dc.getDefaultTaskDisplayArea();
+        }
+        return null;
+    }
+
+    /**
+     * Resolves the handover {@link TaskDisplayArea} from a launching no-display source activity.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayAreaFromNoDisplaySource(@Nullable ActivityRecord source) {
+        if (source == null || !source.isNoDisplay()) {
+            return null;
+        }
+        return source.mHandoverTaskDisplayArea;
+    }
+
+    /**
+     * Resolves the handover default {@link TaskDisplayArea} from the display ID of a launching
+     * no-display source activity.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayFromNoDisplaySource(@NonNull ActivityTaskManagerService atms,
+            @Nullable ActivityRecord source) {
+        if (source == null || !source.isNoDisplay()) {
+            return null;
+        }
+        final int displayId = source.mHandoverLaunchDisplayId;
+        final DisplayContent dc = atms.mRootWindowContainer.getDisplayContent(displayId);
+        if (dc == null) {
+            return null;
+        }
+        return dc.getDefaultTaskDisplayArea();
+    }
+
+    /**
+     * Resolves the preferred {@link TaskDisplayArea} preserved in the current launch parameters.
+     */
+    @Nullable
+    static TaskDisplayArea getDisplayAreaFromCurrentParams(
+            @Nullable LaunchParamsController.LaunchParams currentParams) {
+        if (currentParams == null) {
+            return null;
+        }
+        return currentParams.mPreferredTaskDisplayArea;
+    }
+
+    /**
+     * Re-routes the display area to the default display if the device does not support
+     * multi-display, or if starting a Home activity that cannot run on the targeted display area.
+     */
+    @NonNull
+    static TaskDisplayArea reRouteForCompatibilityIfNeeded(
+            @NonNull ActivityTaskManagerService atms, @Nullable ActivityRecord activityRecord,
+            @NonNull TaskDisplayArea taskDisplayArea, @NonNull Consumer<String> logger) {
         // Re-route to default display if the device didn't declare support for multi-display
-        if (taskDisplayArea != null && !supervisor.mService.mSupportsMultiDisplay
-                && taskDisplayArea.getDisplayId() != DEFAULT_DISPLAY) {
-            taskDisplayArea = supervisor.mRootWindowContainer.getDefaultTaskDisplayArea();
-            logger.accept("display-area-from-no-multidisplay=" + taskDisplayArea);
+        if (!atms.mSupportsMultiDisplay && taskDisplayArea.getDisplayId() != DEFAULT_DISPLAY) {
+            logger.accept("rerouted-to-default-no-multi-display");
+            return atms.mRootWindowContainer.getDefaultTaskDisplayArea();
         }
 
         // Re-route to default display if the home activity doesn't support multi-display
-        if (taskDisplayArea != null && activityRecord != null && activityRecord.isActivityTypeHome()
-                && !supervisor.mRootWindowContainer.canStartHomeOnDisplayArea(activityRecord.info,
+        if (activityRecord != null && activityRecord.isActivityTypeHome()
+                && !atms.mRootWindowContainer.canStartHomeOnDisplayArea(activityRecord.info,
                 taskDisplayArea, false /* allowInstrumenting */)) {
-            taskDisplayArea = supervisor.mRootWindowContainer.getDefaultTaskDisplayArea();
-            logger.accept("display-area-from-home=" + taskDisplayArea);
+            logger.accept("rerouted-to-default-unsupported-home");
+            return atms.mRootWindowContainer.getDefaultTaskDisplayArea();
         }
 
-        return (taskDisplayArea != null)
-                ? taskDisplayArea
-                : getFallbackDisplayAreaForActivity(activityRecord, request, supervisor, logger);
+        return taskDisplayArea;
     }
 
     /**
@@ -419,30 +584,27 @@ class LaunchParamsUtil {
     @NonNull
     private static TaskDisplayArea getFallbackDisplayAreaForActivity(
             @Nullable ActivityRecord activityRecord, @Nullable ActivityStarter.Request request,
-            @NonNull ActivityTaskSupervisor supervisor, @NonNull Consumer<String> logger) {
+            @NonNull ActivityTaskManagerService atms, @NonNull Consumer<String> logger) {
         if (activityRecord != null) {
-            final WindowProcessController controllerFromLaunchingRecord =
-                    supervisor.mService.getProcessController(
-                            activityRecord.launchedFromPid, activityRecord.launchedFromUid);
+            final WindowProcessController controllerFromLaunchingRecord = atms.getProcessController(
+                    activityRecord.launchedFromPid, activityRecord.launchedFromUid);
             if (controllerFromLaunchingRecord != null) {
                 final TaskDisplayArea taskDisplayAreaForLaunchingRecord =
                         controllerFromLaunchingRecord.getTopActivityDisplayArea();
                 if (canPlaceEntityOnDisplay(taskDisplayAreaForLaunchingRecord, activityRecord,
-                        request, supervisor)) {
+                        request, atms)) {
                     logger.accept("display-area-for-launching-record="
                             + taskDisplayAreaForLaunchingRecord);
                     return taskDisplayAreaForLaunchingRecord;
                 }
             }
 
-            final WindowProcessController controllerFromProcess =
-                    supervisor.mService.getProcessController(
-                            activityRecord.getProcessName(), activityRecord.getUid());
+            final WindowProcessController controllerFromProcess = atms.getProcessController(
+                    activityRecord.getProcessName(), activityRecord.getUid());
             if (controllerFromProcess != null) {
                 final TaskDisplayArea displayAreaForRecord =
                         controllerFromProcess.getTopActivityDisplayArea();
-                if (canPlaceEntityOnDisplay(displayAreaForRecord, activityRecord,
-                        request, supervisor)) {
+                if (canPlaceEntityOnDisplay(displayAreaForRecord, activityRecord, request, atms)) {
                     logger.accept("display-area-for-record=" + displayAreaForRecord);
                     return displayAreaForRecord;
                 }
@@ -450,14 +612,13 @@ class LaunchParamsUtil {
         }
 
         if (request != null) {
-            final WindowProcessController controllerFromRequest =
-                    supervisor.mService.getProcessController(
-                            request.realCallingPid, request.realCallingUid);
+            final WindowProcessController controllerFromRequest = atms.getProcessController(
+                    request.realCallingPid, request.realCallingUid);
             if (controllerFromRequest != null) {
                 final TaskDisplayArea displayAreaFromSourceProcess =
                         controllerFromRequest.getTopActivityDisplayArea();
                 if (canPlaceEntityOnDisplay(displayAreaFromSourceProcess, activityRecord,
-                        request, supervisor)) {
+                        request, atms)) {
                     logger.accept("display-area-source-process=" + displayAreaFromSourceProcess);
                     return displayAreaFromSourceProcess;
                 }
@@ -465,25 +626,25 @@ class LaunchParamsUtil {
         }
 
         // Select the TDA from the top focused display if possible.
-        final DisplayContent focusedDisplay =
-                supervisor.mRootWindowContainer.getTopFocusedDisplayContent();
-        final TaskDisplayArea defaultTaskDisplayArea;
-        if (canPlaceEntityOnDisplay(focusedDisplay.getDefaultTaskDisplayArea(), activityRecord,
-                request, supervisor)) {
-            defaultTaskDisplayArea = focusedDisplay.getDefaultTaskDisplayArea();
+        final RootWindowContainer rootWindowContainer = atms.mRootWindowContainer;
+        final TaskDisplayArea focusedDisplayArea =
+                rootWindowContainer.getTopFocusedDisplayContent().getDefaultTaskDisplayArea();
+        final TaskDisplayArea fallbackTaskDisplayArea;
+        if (canPlaceEntityOnDisplay(focusedDisplayArea, activityRecord, request, atms)) {
+            fallbackTaskDisplayArea = focusedDisplayArea;
         } else {
-            defaultTaskDisplayArea = supervisor.mRootWindowContainer.getDefaultTaskDisplayArea();
+            fallbackTaskDisplayArea = rootWindowContainer.getDefaultTaskDisplayArea();
         }
-        logger.accept("display-area-from-default-fallback=" + defaultTaskDisplayArea);
-        return defaultTaskDisplayArea;
+        logger.accept("display-area-from-default-fallback=" + fallbackTaskDisplayArea);
+        return fallbackTaskDisplayArea;
     }
 
     /**
      * Returns {@code true} if the given activity can be placed on the TaskDisplayArea.
      */
-    private static boolean canPlaceEntityOnDisplay(@Nullable TaskDisplayArea tda,
+    static boolean canPlaceEntityOnDisplay(@Nullable TaskDisplayArea tda,
             @Nullable ActivityRecord activity, @Nullable ActivityStarter.Request request,
-            @NonNull ActivityTaskSupervisor supervisor) {
+            @NonNull ActivityTaskManagerService atms) {
         if (tda == null) {
             return false;
         }
@@ -494,8 +655,9 @@ class LaunchParamsUtil {
         }
 
         if (request != null && request.activityInfo != null) {
-            return supervisor.canPlaceEntityOnDisplay(displayId, request.callingPid,
-                    request.callingUid, request.activityInfo);
+            return atms.mDisplayLaunchPermissionChecker
+                    .canPlaceEntityOnDisplay(displayId, request.callingPid,
+                            request.callingUid, request.callingUid, request.activityInfo);
         }
         return false;
     }

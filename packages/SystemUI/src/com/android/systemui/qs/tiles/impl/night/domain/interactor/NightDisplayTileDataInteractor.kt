@@ -56,8 +56,14 @@ constructor(
         }
 
     /** This checks resources and there fore does not make a binder call. */
-    override fun availability(user: UserHandle): Flow<Boolean> =
-        flowOf(ColorDisplayManager.isNightDisplayAvailable(context))
+    override fun availability(user: UserHandle): Flow<Boolean> {
+        if (user.identifier == UserHandle.USER_NULL) {
+            return flowOf(false)
+        }
+        val isAvailable = ColorDisplayManager.isNightDisplayAvailable(context)
+        val isNightLightButtonNextToSlider = nightDisplayRepository.isNightLightButtonNextToSlider
+        return flowOf(isAvailable && !isNightLightButtonNextToSlider)
+    }
 
     private fun generateModel(
         autoMode: Int,

@@ -16,11 +16,13 @@
 
 package android.media;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
+import android.util.Log;
 
 import com.android.internal.annotations.GuardedBy;
 
@@ -30,8 +32,8 @@ import java.util.ArrayList;
 /**
  * The AudioPortEventHandler handles AudioManager.OnAudioPortUpdateListener callbacks
  * posted from JNI
- * @hide
  */
+@Hide
 
 class AudioPortEventHandler {
     private Handler mHandler;
@@ -85,67 +87,81 @@ class AudioPortEventHandler {
                         }
                         // reset audio port cache if the event corresponds to a change coming
                         // from audio policy service or if mediaserver process died.
-                        if (msg.what == AUDIOPORT_EVENT_PORT_LIST_UPDATED ||
-                                msg.what == AUDIOPORT_EVENT_PATCH_LIST_UPDATED ||
-                                msg.what == AUDIOPORT_EVENT_SERVICE_DIED) {
+                        if (msg.what == AUDIOPORT_EVENT_PORT_LIST_UPDATED) {
+                            if (msg.arg1 == AudioPort.TYPE_DEVICE) {
+                                AudioManager.resetAudioDevicePortGeneration();
+                            } else {
+                                AudioManager.resetAudioMixPortGeneration();
+                            }
+                        }
+                        if (msg.what == AUDIOPORT_EVENT_SERVICE_DIED) {
                             AudioManager.resetAudioPortGeneration();
+                        }
+                        if (msg.what == AUDIOPORT_EVENT_PATCH_LIST_UPDATED) {
+                            AudioManager.resetAudioPatchPortGeneration();
                         }
 
                         if (listeners.isEmpty()) {
                             return;
                         }
 
-                        ArrayList<AudioPort> ports = new ArrayList<AudioPort>();
-                        ArrayList<AudioPatch> patches = new ArrayList<AudioPatch>();
-                        int status = AudioManager.updateAudioPortCache(ports, patches, null);
-                        if (status != AudioManager.SUCCESS) {
-                            // Since audio ports and audio patches are not null, the return
-                            // value could be ERROR due to inconsistency between port generation
-                            // and patch generation. In this case, we need to reschedule the
-                            // message to make sure the native callback is done.
-                            sendMessageDelayed(obtainMessage(msg.what, msg.obj),
-                                    RESCHEDULE_MESSAGE_DELAY_MS);
-                            return;
-                        }
 
                         switch (msg.what) {
-                        case AUDIOPORT_EVENT_NEW_LISTENER:
-                        case AUDIOPORT_EVENT_PORT_LIST_UPDATED:
-                            AudioPort[] portList = ports.toArray(new AudioPort[0]);
-                            for (int i = 0; i < listeners.size(); i++) {
-                                listeners.get(i).onAudioPortListUpdate(portList);
-                            }
-                            if (msg.what == AUDIOPORT_EVENT_PORT_LIST_UPDATED) {
+                            case AUDIOPORT_EVENT_NEW_LISTENER:
+                            case AUDIOPORT_EVENT_PORT_LIST_UPDATED: {
+                                ArrayList<AudioPort> ports = new ArrayList<AudioPort>();
+                                int status = AudioManager.updateAudioPortCache(ports, null,
+                                        msg.what == AUDIOPORT_EVENT_PORT_LIST_UPDATED
+                                                ? msg.arg1 : AudioPort.TYPE_NONE);
+                                if (status != AudioManager.SUCCESS) {
+                                    return;
+                                }
+                                AudioPort[] portList = ports.toArray(new AudioPort[0]);
+                                for (int i = 0; i < listeners.size(); i++) {
+                                    listeners.get(i).onAudioPortListUpdate(portList);
+                                }
+                                if (msg.what == AUDIOPORT_EVENT_PORT_LIST_UPDATED) {
+                                    break;
+                                }
+                            } // FALL THROUGH
+
+                            case AUDIOPORT_EVENT_PATCH_LIST_UPDATED: {
+                                ArrayList<AudioPatch> patches = new ArrayList<AudioPatch>();
+                                int status = AudioManager.updateAudioPatchCache(patches);
+                                if (status != AudioManager.SUCCESS) {
+                                    return;
+                                }
+                                AudioPatch[] patchList = patches.toArray(new AudioPatch[0]);
+                                for (int i = 0; i < listeners.size(); i++) {
+                                    listeners.get(i).onAudioPatchListUpdate(patchList);
+                                }
+                            } break;
+
+                            case AUDIOPORT_EVENT_SERVICE_DIED:
+                                for (int i = 0; i < listeners.size(); i++) {
+                                    listeners.get(i).onServiceDied();
+                                }
                                 break;
-                            }
-                            // FALL THROUGH
 
-                        case AUDIOPORT_EVENT_PATCH_LIST_UPDATED:
-                            AudioPatch[] patchList = patches.toArray(new AudioPatch[0]);
-                            for (int i = 0; i < listeners.size(); i++) {
-                                listeners.get(i).onAudioPatchListUpdate(patchList);
-                            }
-                            break;
-
-                        case AUDIOPORT_EVENT_SERVICE_DIED:
-                            for (int i = 0; i < listeners.size(); i++) {
-                                listeners.get(i).onServiceDied();
-                            }
-                            break;
-
-                        default:
-                            break;
+                            default:
+                                break;
                         }
                     }
                 };
-                native_setup(new WeakReference<AudioPortEventHandler>(this));
+                final int status = native_setup(new WeakReference<AudioPortEventHandler>(this));
+                if (status != AudioManager.SUCCESS) {
+                    Log.e(TAG, "init: native_setup failed with status " + status);
+                } else {
+                    Log.i(TAG, "init: AudioPortEventHandler successfully initialized");
+                }
             } else {
+                Log.e(TAG, "init: HandlerThread looper is null");
                 mHandler = null;
             }
         }
     }
 
-    private native void native_setup(Object module_this);
+    private native int native_setup(Object moduleThis);
 
     @Override
     protected void finalize() {
@@ -186,16 +202,26 @@ class AudioPortEventHandler {
             return;
         }
 
-        if (eventHandler != null) {
-            Handler handler = eventHandler.handler();
-            if (handler != null) {
-                Message m = handler.obtainMessage(what, arg1, arg2, obj);
-                if (what != AUDIOPORT_EVENT_NEW_LISTENER) {
-                    // Except AUDIOPORT_EVENT_NEW_LISTENER, we can only respect the last message.
+        Handler handler = eventHandler.handler();
+        if (handler != null) {
+            // For port list updates, attach the boxed port type (arg1) as the token.
+            // Integer.valueOf() is guaranteed by JLS (5.1.7) to return cached canonical
+            // instances for small ints (0..3), ensuring removeMessages(what, token) only
+            // coalesces events of the same port type (e.g. MIX updates will not drop pending
+            // DEVICE updates).
+            Object token = (what == AUDIOPORT_EVENT_PORT_LIST_UPDATED)
+                    ? Integer.valueOf(arg1) : obj;
+            Message m = handler.obtainMessage(what, arg1, arg2, token);
+            if (what != AUDIOPORT_EVENT_NEW_LISTENER) {
+                if (what == AUDIOPORT_EVENT_PORT_LIST_UPDATED) {
+                    handler.removeMessages(what, token);
+                } else {
+                    // Except AUDIOPORT_EVENT_NEW_LISTENER, we can only respect the
+                    // last message.
                     handler.removeMessages(what);
                 }
-                handler.sendMessage(m);
             }
+            handler.sendMessage(m);
         }
     }
 

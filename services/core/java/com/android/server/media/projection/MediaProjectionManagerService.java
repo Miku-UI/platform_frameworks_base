@@ -26,6 +26,7 @@ import static android.media.projection.IMediaProjectionManager.EXTRA_USER_REVIEW
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CANCEL;
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_DISPLAY;
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_TASK;
+import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_APP_CONTENT;
 import static android.media.projection.ReviewGrantedConsentResult.UNKNOWN;
 import static android.provider.Settings.Global.DISABLE_SCREEN_SHARE_PROTECTIONS_FOR_APPS_AND_NOTIFICATIONS;
 import static android.view.Display.DEFAULT_DISPLAY;
@@ -33,21 +34,29 @@ import static android.view.Display.INVALID_DISPLAY;
 
 import static com.android.server.media.projection.MediaProjectionStopController.STOP_REASON_DISPLAY_REMOVED;
 
+import static java.util.Objects.requireNonNull;
+
 import android.Manifest;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
+import android.app.Activity;
 import android.app.ActivityManagerInternal;
+import android.app.ActivityOptions;
 import android.app.ActivityOptions.LaunchCookie;
 import android.app.AppOpsManager;
-import android.app.IProcessObserver;
+import android.app.PendingIntent;
+import android.app.ProcessObserver;
 import android.app.compat.CompatChanges;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.content.ComponentName;
+import android.content.ContentProvider;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -67,7 +76,9 @@ import android.media.projection.MediaProjectionEvent;
 import android.media.projection.MediaProjectionInfo;
 import android.media.projection.MediaProjectionManager;
 import android.media.projection.ReviewGrantedConsentResult;
+import android.media.projection.ScreenRecordingConfig;
 import android.media.projection.StopReason;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -78,26 +89,41 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.Slog;
 import android.view.ContentRecordingSession;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
+import com.android.internal.util.NamedLock;
 import com.android.media.projection.flags.Flags;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.SystemService;
 import com.android.server.Watchdog;
+import com.android.server.media.projection.tracing.VideoFrameTracing;
+import com.android.server.uri.UriGrantsManagerInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
+import com.android.systemui.screencapture.record.control.ICallback;
+import com.android.systemui.screencapture.record.control.IScreenRecordingControlService;
+import com.android.systemui.screencapture.record.control.shared.model.BooleanSetting;
+import com.android.systemui.screencapture.record.control.shared.model.CallerParameters;
+import com.android.systemui.screencapture.record.control.shared.model.RecordingTarget;
+import com.android.systemui.screencapture.record.control.shared.model.RecordingUiParameters;
+import com.android.systemui.screencapture.record.control.shared.model.Status;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Manages MediaProjection sessions.
@@ -117,18 +143,22 @@ public final class MediaProjectionManagerService extends SystemService
      * user to re-grant consent.
      *
      * <p>Enabled after version 33 (Android T), so applies to target SDK of 34+ (Android U+).
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     @ChangeId
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     static final long MEDIA_PROJECTION_PREVENTS_REUSING_CONSENT = 266201607L; // buganizer id
 
-    // Protects access to state at service level & IMediaProjection level.
-    // Invocation order while holding locks must follow below to avoid deadlock:
-    // WindowManagerService -> MediaProjectionManagerService -> DisplayManagerService
-    // See mediaprojection.md
-    private final Object mLock = new Object();
+    /**
+     * Protects access to state at service level & IMediaProjection level.
+     * Invocation order while holding locks must follow below to avoid deadlock:
+     * WindowManagerService -> MediaProjectionManagerService -> DisplayManagerService
+     * See mediaprojection.md
+     */
+    @SystemServerLock(LockGuard.INDEX_MEDIA_PROJECTION)
+    private final Object mLock = NamedLock.create("MediaProjection");
+
     // A handler for posting tasks that must interact with a service holding another lock,
     // especially for services that will eventually acquire the WindowManager lock.
     @NonNull private final Handler mHandler;
@@ -151,10 +181,21 @@ public final class MediaProjectionManagerService extends SystemService
     private final MediaProjectionStopController mMediaProjectionStopController;
     private MediaRouter.RouteInfo mMediaRouteInfo;
 
+    private UriGrantsManagerInternal mUgmInternal;
+    @GuardedBy("mLock")
+    private IBinder mPermissionOwner;
+    private ActivityTaskManagerInternal mAtmInternal;
+    private ComponentName mDefaultScreenRecorderComponent;
+    @GuardedBy("mLock")
+    private ServiceConnection mActiveScreenRecordingConnection;
+
     @GuardedBy("mLock")
     private IBinder mProjectionToken;
     @GuardedBy("mLock")
     private MediaProjection mProjectionGrant;
+
+    @SuppressWarnings("unused")
+    private VideoFrameTracing mVideoFrameTracing;
 
     public MediaProjectionManagerService(Context context) {
         this(context, new Injector());
@@ -181,12 +222,26 @@ public final class MediaProjectionManagerService extends SystemService
         mMediaProjectionStopController = new MediaProjectionStopController(context,
                 this::maybeStopMediaProjection);
         Watchdog.getInstance().addMonitor(this);
+
+        mVideoFrameTracing = new VideoFrameTracing(mContext);
     }
 
     private void maybeStopMediaProjection(int reason) {
         synchronized (mLock) {
+            if (mProjectionGrant == null) {
+                Slog.d(TAG, "No MediaProjection to stop");
+                return;
+            }
+
             if (reason == STOP_REASON_DISPLAY_REMOVED) {
                 mProjectionGrant.stop(StopReason.STOP_TARGET_REMOVED);
+                return;
+            }
+            if (reason == MediaProjectionStopController.STOP_REASON_KEYGUARD
+                    && mMediaProjectionStopController.getLidState()
+                            == MediaProjectionStopController.LidState.CLOSED) {
+                Slog.d(TAG, "Stopping MediaProjection due to lid being closed on keyguard");
+                mProjectionGrant.stop(StopReason.STOP_DEVICE_LOCKED);
                 return;
             }
             if (mMediaProjectionStopController.isExemptFromStopping(mProjectionGrant, reason)) {
@@ -262,24 +317,11 @@ public final class MediaProjectionManagerService extends SystemService
         mMediaRouter.addCallback(MediaRouter.ROUTE_TYPE_REMOTE_DISPLAY, mMediaRouterCallback,
                 MediaRouter.CALLBACK_FLAG_PASSIVE_DISCOVERY);
         if (REQUIRE_FG_SERVICE_FOR_PROJECTION) {
-            mActivityManagerInternal.registerProcessObserver(new IProcessObserver.Stub() {
-                @Override
-                public void onForegroundActivitiesChanged(int pid, int uid, boolean fg) {
-                }
-
-                @Override
-                public void onProcessStarted(int pid, int processUid, int packageUid,
-                        String packageName, String processName) {
-                }
-
+            mActivityManagerInternal.registerProcessObserver(new ProcessObserver() {
                 @Override
                 public void onForegroundServicesChanged(int pid, int uid, int serviceTypes) {
                     MediaProjectionManagerService.this.handleForegroundServicesChanged(pid, uid,
                             serviceTypes);
-                }
-
-                @Override
-                public void onProcessDied(int pid, int uid) {
                 }
             });
         }
@@ -448,6 +490,18 @@ public final class MediaProjectionManagerService extends SystemService
      */
     @VisibleForTesting
     boolean setContentRecordingSession(@Nullable ContentRecordingSession incomingSession) {
+        if (incomingSession != null) {
+            synchronized (mLock) {
+                if (mProjectionGrant != null) {
+                    // Set recordingOwnerUid for WMS to evaluate recording app targeting
+                    // policy control.
+                    incomingSession.setRecordingOwnerUid(mProjectionGrant.uid);
+                } else {
+                    Slog.w(TAG, "No MediaProjection to set content recording session");
+                    return false;
+                }
+            }
+        }
         // NEVER lock while calling into WindowManagerService, since WindowManagerService is
         // ALWAYS locked when it invokes MediaProjectionManagerService.
         final boolean setSessionSucceeded = mWmInternal.setContentRecordingSession(incomingSession);
@@ -565,6 +619,11 @@ public final class MediaProjectionManagerService extends SystemService
     }
 
     @VisibleForTesting
+    void notifyShareScreenDisplaySelected(int hostUid) {
+        mMediaProjectionMetricsLogger.logShareScreenDisplaySelected(hostUid);
+    }
+
+    @VisibleForTesting
     void notifyWindowingModeChanged(int contentToRecord, int targetUid, int windowingMode) {
         synchronized (mLock) {
             if (mProjectionGrant == null) {
@@ -597,9 +656,12 @@ public final class MediaProjectionManagerService extends SystemService
     @VisibleForTesting
     void setUserReviewGrantedConsentResult(@ReviewGrantedConsentResult int consentResult,
             @Nullable IMediaProjection projection) {
+        ContentRecordingSession session = null;
+
         synchronized (mLock) {
             final boolean consentGranted =
-                    consentResult == RECORD_CONTENT_DISPLAY || consentResult == RECORD_CONTENT_TASK;
+                    consentResult == RECORD_CONTENT_DISPLAY || consentResult == RECORD_CONTENT_TASK
+                            || consentResult == RECORD_CONTENT_APP_CONTENT;
             if (consentGranted && !isCurrentProjection(
                     projection == null ? null : projection.asBinder())) {
                 Slog.v(TAG, "Reusing token: Ignore consent result of " + consentResult + " for a "
@@ -620,48 +682,46 @@ public final class MediaProjectionManagerService extends SystemService
             switch (consentResult) {
                 case UNKNOWN:
                 case RECORD_CANCEL:
-                    // Pass in null to stop mirroring.
-                    setReviewedConsentSessionLocked(/* session= */ null);
-                    // The grant may now be null if setting the session failed.
-                    if (mProjectionGrant != null) {
-                        // Always stop the projection.
-                        Slog.w(TAG, "Content Recording: Stopped MediaProjection due to user "
-                                + "consent result of CANCEL - "
-                                + "id= " + mProjectionGrant.getVirtualDisplayId());
-                        mProjectionGrant.stop(StopReason.STOP_ERROR);
-                    }
+                    // Stop mirroring.
+                    session = null;
                     break;
                 case RECORD_CONTENT_DISPLAY:
                     // TODO(270118861) The app may have specified a particular id in the virtual
                     //  display config. However - below will always return INVALID since it checks
                     //  that window manager mirroring is not enabled (it is always enabled for MP).
-                    setReviewedConsentSessionLocked(ContentRecordingSession.createDisplaySession(
-                            DEFAULT_DISPLAY));
+                    session = ContentRecordingSession.createDisplaySession(DEFAULT_DISPLAY);
+                    break;
+                case RECORD_CONTENT_APP_CONTENT:
+                    session = ContentRecordingSession.createAppContentSession();
+                    // Explicitly log App Content target; unlike Display/Task, it may not trigger
+                    // standard windowing/bounds events that record the target type.
+                    mMediaProjectionMetricsLogger.logTargetChanged(mProjectionGrant.uid,
+                            ContentRecordingSession.TARGET_UID_UNKNOWN, RECORD_CONTENT_APP_CONTENT);
                     break;
                 case RECORD_CONTENT_TASK:
                     IBinder taskWindowContainerToken =
                             mProjectionGrant.getLaunchCookie() == null ? null
                                     : mProjectionGrant.getLaunchCookie().binder;
-                    setReviewedConsentSessionLocked(
+                    session =
                             ContentRecordingSession.createTaskSession(
-                                    taskWindowContainerToken, mProjectionGrant.mTaskId));
+                                    taskWindowContainerToken, mProjectionGrant.mTaskId);
                     break;
             }
-        }
-    }
-
-    /**
-     * Updates the session after the user has reviewed consent. There must be a current session.
-     *
-     * @param session The new session details, or {@code null} to stop recording.
-     */
-    private void setReviewedConsentSessionLocked(@Nullable ContentRecordingSession session) {
-        if (session != null) {
-            session.setWaitingForConsent(false);
-            session.setVirtualDisplayId(mProjectionGrant.mVirtualDisplayId);
+            if (session != null) {
+                session.setWaitingForConsent(false);
+                session.setVirtualDisplayId(mProjectionGrant.mVirtualDisplayId);
+            } else {
+                // Always stop the projection.
+                Slog.w(TAG, "Content Recording: Stopped MediaProjection due to user "
+                        + "consent result of CANCEL - "
+                        + "id= " + mProjectionGrant.getVirtualDisplayId());
+                mProjectionGrant.stop(StopReason.STOP_ERROR);
+            }
         }
 
         Slog.v(TAG, "Reusing token: Processed consent so set the session " + session);
+
+        // This must be called without mLock held.
         if (!setContentRecordingSession(session)) {
             Slog.e(TAG, "Reusing token: Failed to set session for reused consent, so stop");
             // Do not need to invoke stop; updating the session does it for us.
@@ -718,16 +778,15 @@ public final class MediaProjectionManagerService extends SystemService
                 Slog.e(TAG, "Failed to notify IAppContentProjectionCallback", e);
             }
         }
-        synchronized (mLock) {
-            if (mProjectionGrant != null && mProjectionGrant.uid == uid
-                    && Objects.equals(mProjectionGrant.packageName, packageName)) {
-                mProjectionGrant.setAppContentCallback(callback);
-                return mProjectionGrant;
-            }
-        }
         MediaProjection projection = createProjectionInternal(uid, packageName,
                 MediaProjectionManager.TYPE_APP_CONTENT, false, DEFAULT_DISPLAY);
         projection.setAppContentCallback(callback);
+
+        // Explicitly log App Content target; unlike Display/Task, it may not trigger
+        // standard windowing/bounds events that record the target type.
+        mMediaProjectionMetricsLogger.logTargetChanged(uid,
+                ContentRecordingSession.TARGET_UID_UNKNOWN, RECORD_CONTENT_APP_CONTENT);
+
         return projection;
     }
 
@@ -773,26 +832,20 @@ public final class MediaProjectionManagerService extends SystemService
     }
 
     /**
-     * Verifies whether the calling package name matches the calling app uid.
-     *
-     * @param context the context
-     * @param callingPackage the calling application package name
-     * @return {@code true} if the package name matches {@link Binder#getCallingUid()}, or
-     *   {@code false} otherwise
+     * @return {@code true} if the package name matches the given UID, or {@code false} otherwise
      */
-    private static boolean validateCallingPackageName(Context context, String callingPackage) {
-        final int callingUid = Binder.getCallingUid();
+    private static boolean validatePackageName(Context context, int uid, String packageName) {
         final long token = Binder.clearCallingIdentity();
         try {
             int packageUid = context.getPackageManager()
-                    .getPackageUidAsUser(callingPackage, UserHandle.getUserId(callingUid));
-            if (packageUid != callingUid) {
-                Slog.e(TAG, "validatePackageName: App with package name " + callingPackage
-                        + " is UID " + packageUid + " but caller is " + callingUid);
+                    .getPackageUidAsUser(packageName, UserHandle.getUserId(uid));
+            if (packageUid != uid) {
+                Slog.e(TAG, "validatePackageName: App with package name " + packageName
+                        + " is UID " + packageUid + " but expected UID is " + uid);
                 return false;
             }
         } catch (PackageManager.NameNotFoundException e) {
-            Slog.e(TAG, "validatePackageName: App with package name " + callingPackage
+            Slog.e(TAG, "validatePackageName: App with package name " + packageName
                     + " does not exist");
             return false;
         } finally {
@@ -821,6 +874,19 @@ public final class MediaProjectionManagerService extends SystemService
 
         @Override // Binder call
         public boolean hasProjectionPermission(int processUid, String packageName) {
+            final int callingUid = Binder.getCallingUid();
+            if (callingUid != processUid
+                    && mContext.checkCallingOrSelfPermission(MANAGE_MEDIA_PROJECTION)
+                            != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException("processUid " + processUid
+                        + " does not match calling UID " + callingUid
+                        + " and caller does not hold MANAGE_MEDIA_PROJECTION");
+            }
+            if (!validatePackageName(mContext, processUid, packageName)) {
+                throw new SecurityException("Package " + packageName
+                        + " does not belong to UID " + processUid);
+            }
+
             final long token = Binder.clearCallingIdentity();
             boolean hasPermission = false;
             try {
@@ -1129,6 +1195,19 @@ public final class MediaProjectionManagerService extends SystemService
 
         @Override // Binder call
         @EnforcePermission(MANAGE_MEDIA_PROJECTION)
+        public void notifyShareScreenDisplaySelected(int hostProcessUid) {
+            notifyShareScreenDisplaySelected_enforcePermission();
+            final long token = Binder.clearCallingIdentity();
+            try {
+                MediaProjectionManagerService.this.notifyShareScreenDisplaySelected(
+                        hostProcessUid);
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
+        }
+
+        @Override // Binder call
+        @EnforcePermission(MANAGE_MEDIA_PROJECTION)
         public void notifyWindowingModeChanged(
                 int contentToRecord, int targetProcessUid, int windowingMode) {
             notifyWindowingModeChanged_enforcePermission();
@@ -1139,6 +1218,37 @@ public final class MediaProjectionManagerService extends SystemService
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
+        }
+
+        @Override
+        public void startScreenRecorder(ScreenRecordingConfig config) {
+            if (!Flags.screenRecordingAsAService()) {
+                return;
+            }
+            requireNonNull(config, "Screen recording config must not be null");
+            final int callingUid = Binder.getCallingUid();
+
+            if (!getAtmInternal().isUidForeground(callingUid)) {
+                throw new SecurityException("Background apps cannot start screen recording");
+            }
+
+            final ComponentName recorderComponent = getDefaultScreenRecorderComponent();
+            if (recorderComponent == null) {
+                throw new IllegalStateException(
+                        "Default screen recorder component not configured");
+            }
+
+            synchronized (mLock) {
+                if (mActiveScreenRecordingConnection != null) {
+                    throw new IllegalStateException("A screen recording session is already active");
+                }
+            }
+
+            final Uri outputUri = config.getCustomSaveLocationUri();
+            if (outputUri != null) {
+                grantOutputUriPermission(outputUri, callingUid, recorderComponent.getPackageName());
+            }
+            bindAndLaunchScreenRecorder(config, outputUri, callingUid, recorderComponent);
         }
 
         @Override // Binder call
@@ -1286,7 +1396,7 @@ public final class MediaProjectionManagerService extends SystemService
                     mCountStarts++;
                     return;
                 }
-                if (Flags.startUidCheck() && !validateCallingPackageName(mContext, packageName)) {
+                if (!validatePackageName(mContext, Binder.getCallingUid(), packageName)) {
                     throw new SecurityException(
                             "This MediaProjection session was not granted to this application.");
                 }
@@ -1448,14 +1558,13 @@ public final class MediaProjectionManagerService extends SystemService
             mTaskId = taskId;
         }
 
-        @android.annotation.EnforcePermission(android.Manifest.permission.MANAGE_MEDIA_PROJECTION)
+        @android.annotation.EnforcePermission(anyOf = {
+                android.Manifest.permission.MANAGE_MEDIA_PROJECTION,
+                android.Manifest.permission.REMOTE_DISPLAY_PROVIDER
+        })
         @Override // Binder call
         public void setRecordingOverlay(boolean isRecordingOverlay) {
             setRecordingOverlay_enforcePermission();
-            if (!Flags.recordingOverlay()) {
-                return;
-            }
-
             mIsRecordingOverlay = isRecordingOverlay;
 
         }
@@ -1524,6 +1633,8 @@ public final class MediaProjectionManagerService extends SystemService
         @Override
         public void notifyVirtualDisplayCreated(int displayId) {
             notifyVirtualDisplayCreated_enforcePermission();
+            ContentRecordingSession session = null;
+
             synchronized (mLock) {
                 if (mMediaProjectionStopController.isStartForbidden(mProjectionGrant)) {
                     Slog.w(TAG,
@@ -1534,17 +1645,19 @@ public final class MediaProjectionManagerService extends SystemService
                 }
                 mVirtualDisplayId = displayId;
 
+                if (mSession == null || mSession.getVirtualDisplayId() != INVALID_DISPLAY) {
+                    return;
+                }
                 // If prior session was does not have a valid display id, then update the display
                 // so recording can start.
-                if (mSession != null && mSession.getVirtualDisplayId() == INVALID_DISPLAY) {
-                    Slog.v(TAG, "Virtual display now created, so update session with the virtual "
-                            + "display id");
-                    mSession.setVirtualDisplayId(mVirtualDisplayId);
-                    if (!setContentRecordingSession(mSession)) {
-                        Slog.e(TAG, "Failed to set session for virtual display id");
-                        // Do not need to invoke stop; updating the session does it for us.
-                    }
-                }
+                Slog.v(TAG, "Virtual display now created, so update session with the virtual "
+                        + "display id");
+                mSession.setVirtualDisplayId(mVirtualDisplayId);
+                session = mSession;
+            }
+            if (!setContentRecordingSession(session)) {
+                Slog.e(TAG, "Failed to set session for virtual display id");
+                // Do not need to invoke stop; updating the session does it for us.
             }
         }
 
@@ -1586,10 +1699,14 @@ public final class MediaProjectionManagerService extends SystemService
                         try {
                             oldCallback.onSessionStopped();
                         } catch (RemoteException e) {
-                            throw new RuntimeException(e);
+                            Slog.w(TAG, "Failed to notify old callback of stop", e);
                         }
                     });
-                    mDeathEaters.remove(oldCallback.asBinder());
+                    IBinder oldToken = oldCallback.asBinder();
+                    IBinder.DeathRecipient deathRecipient = mDeathEaters.remove(oldToken);
+                    if (deathRecipient != null) {
+                        oldToken.unlinkToDeath(deathRecipient, 0);
+                    }
                 }
                 mAppContentCallback = callback;
             }
@@ -1604,9 +1721,10 @@ public final class MediaProjectionManagerService extends SystemService
                     if (mAppContentCallback != null && mAppContentCallback.asBinder() == binder) {
                         Slog.i(TAG, "AppContent callback died; cleaning up session");
                         if (mProjectionGrant != null) {
-                            stopProjectionLocked(mProjectionGrant, StopReason.STOP_TARGET_REMOVED);
+                            mProjectionGrant.stop(StopReason.STOP_TARGET_REMOVED);
                         }
                         mAppContentCallback = null;
+                        mDeathEaters.remove(binder);
                     }
                 }
             };
@@ -1917,6 +2035,297 @@ public final class MediaProjectionManagerService extends SystemService
                 Slog.w(TAG, "Failed to notify content recording session changed", e);
             }
         }
+    }
+
+    private ActivityTaskManagerInternal getAtmInternal() {
+        if (mAtmInternal == null) {
+            mAtmInternal = LocalServices.getService(ActivityTaskManagerInternal.class);
+        }
+        if (mAtmInternal == null) {
+            throw new IllegalStateException("ActivityTaskManagerInternal not available");
+        }
+        return mAtmInternal;
+    }
+
+    private UriGrantsManagerInternal getUgmInternal() {
+        if (mUgmInternal == null) {
+            mUgmInternal = LocalServices.getService(UriGrantsManagerInternal.class);
+        }
+        if (mUgmInternal == null) {
+            throw new IllegalStateException("UriGrantsManagerInternal not available");
+        }
+        return mUgmInternal;
+    }
+
+    private IBinder getPermissionOwner() {
+        synchronized (mLock) {
+            if (mPermissionOwner == null) {
+                mPermissionOwner = getUgmInternal().newUriPermissionOwner("media_projection");
+            }
+            if (mPermissionOwner == null) {
+                throw new IllegalStateException("UriPermissionOwner token creation failed");
+            }
+            return mPermissionOwner;
+        }
+    }
+
+    /**
+     * Returns the default screen recorder component configured via framework resource overlay
+     * ({@code R.string.config_defaultScreenRecorderComponent}).
+     */
+    private ComponentName getDefaultScreenRecorderComponent() {
+        if (mDefaultScreenRecorderComponent == null) {
+            final String componentStr = mContext.getResources().getString(
+                    R.string.config_defaultScreenRecorderComponent);
+            if (!TextUtils.isEmpty(componentStr)) {
+                mDefaultScreenRecorderComponent = ComponentName.unflattenFromString(componentStr);
+            }
+        }
+        return mDefaultScreenRecorderComponent;
+    }
+
+    /**
+     * Binds to the system screen recorder service, delegates UI configuration and callbacks,
+     * and handles session cleanup (URI permission revocation, unbinding, and completion intent).
+     *
+     * @param config the screen recording configuration
+     * @param outputUri optional custom destination URI for saving the recording
+     * @param callingUid the UID of the application initiating screen recording
+     * @param recorderComponent the target screen recorder service component to bind
+     * @throws IllegalStateException if binding to the screen recorder service fails
+     */
+    private void bindAndLaunchScreenRecorder(@NonNull ScreenRecordingConfig config,
+            @Nullable Uri outputUri, int callingUid, @NonNull ComponentName recorderComponent) {
+        final Intent serviceIntent = new Intent();
+        serviceIntent.setComponent(recorderComponent);
+
+        final ServiceConnection connection = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder service) {
+                final ServiceConnection currentConnection = this;
+                try {
+                    IScreenRecordingControlService controlService =
+                            IScreenRecordingControlService.Stub.asInterface(service);
+                    CallerParameters callerParameters = getRecordingCallerParameters(callingUid);
+                    RecordingUiParameters uiParameters =
+                            createScreenRecorderUiParameters(outputUri, callerParameters);
+                    controlService.showScreenRecordingUi(uiParameters, new ICallback.Stub() {
+                        @Override
+                        public void onStatusChanged(Status status) {
+                            Slog.d(TAG, "Screen Recording [" + recorderComponent.getPackageName()
+                                    + "]: Received status update: " + status);
+                            if (status.status == Status.STATUS_SAVED
+                                    || status.status == Status.STATUS_CANCELLED
+                                    || status.status == Status.STATUS_NOT_SAVED) {
+                                cleanupScreenRecorderSession(currentConnection, outputUri,
+                                        callingUid, recorderComponent.getPackageName());
+
+                                final PendingIntent completionIntent =
+                                        config.getCompletionIntent();
+                                if (status.status == Status.STATUS_SAVED) {
+                                    final Status.Saved savedStatus = (Status.Saved) status;
+                                    final Intent fillInIntent = new Intent();
+                                    if (savedStatus.uri != null) {
+                                        fillInIntent.setData(savedStatus.uri);
+                                    }
+                                    sendScreenRecorderCompletionIntent(completionIntent,
+                                            Activity.RESULT_OK, fillInIntent);
+                                } else {
+                                    sendScreenRecorderCompletionIntent(completionIntent,
+                                            Activity.RESULT_CANCELED, null);
+                                }
+                            }
+                        }
+                    });
+                } catch (RemoteException e) {
+                    Slog.e(TAG,
+                            "Failed to call showScreenRecordingUi on screen recorder service", e);
+                    cleanupScreenRecorderSession(currentConnection, outputUri, callingUid,
+                            recorderComponent.getPackageName());
+                    sendScreenRecorderCompletionIntent(config.getCompletionIntent(),
+                            Activity.RESULT_CANCELED, null);
+                }
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                Slog.w(TAG, "Screen recorder service disconnected unexpectedly: " + name);
+                cleanupScreenRecorderSession(this, outputUri, callingUid,
+                        recorderComponent.getPackageName());
+                sendScreenRecorderCompletionIntent(config.getCompletionIntent(),
+                        Activity.RESULT_CANCELED, null);
+            }
+
+            @Override
+            public void onBindingDied(ComponentName name) {
+                Slog.w(TAG, "Screen recorder service binding died: " + name);
+                cleanupScreenRecorderSession(this, outputUri, callingUid,
+                        recorderComponent.getPackageName());
+                sendScreenRecorderCompletionIntent(config.getCompletionIntent(),
+                        Activity.RESULT_CANCELED, null);
+            }
+        };
+
+        synchronized (mLock) {
+            mActiveScreenRecordingConnection = connection;
+        }
+
+        final long token = Binder.clearCallingIdentity();
+        try {
+            boolean bound = mContext.bindServiceAsUser(
+                    serviceIntent, connection, Context.BIND_AUTO_CREATE,
+                    UserHandle.SYSTEM);
+            if (!bound) {
+                synchronized (mLock) {
+                    if (mActiveScreenRecordingConnection == connection) {
+                        mActiveScreenRecordingConnection = null;
+                    }
+                }
+                Slog.e(TAG, "Failed to bind to screen recorder service: " + recorderComponent);
+                if (outputUri != null) {
+                    revokeOutputUriPermission(outputUri, callingUid,
+                            recorderComponent.getPackageName());
+                }
+                throw new IllegalStateException("Failed to bind to screen recorder service: "
+                        + recorderComponent);
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    private void sendScreenRecorderCompletionIntent(@Nullable PendingIntent completionIntent,
+            int resultCode, @Nullable Intent fillInIntent) {
+        if (completionIntent == null) return;
+        try {
+            ActivityOptions options = ActivityOptions.makeBasic();
+            options.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+            completionIntent.send(mContext, resultCode, fillInIntent, null, null, null,
+                    options.toBundle());
+        } catch (PendingIntent.CanceledException e) {
+            Slog.w(TAG, "Screen Recording completion intent canceled", e);
+        }
+    }
+
+    /**
+     * Unbinds the screen recorder service connection and revokes any output URI permission grant.
+     */
+    private void cleanupScreenRecorderSession(@NonNull ServiceConnection connection,
+            @Nullable Uri outputUri, int callingUid, @NonNull String recorderPackage) {
+        synchronized (mLock) {
+            if (mActiveScreenRecordingConnection == connection) {
+                mActiveScreenRecordingConnection = null;
+            }
+        }
+
+        try {
+            mContext.unbindService(connection);
+        } catch (Exception e) {
+            Slog.w(TAG, "Failed to unbind screen recorder service", e);
+        }
+
+        if (outputUri != null) {
+            revokeOutputUriPermission(outputUri, callingUid, recorderPackage);
+        }
+    }
+
+    /**
+     * Grants temporary write URI permission for {@code outputUri} to the target screen
+     * recorder package.
+     */
+    private void grantOutputUriPermission(@NonNull Uri outputUri, int callingUid,
+            @NonNull String recorderPackage) {
+        final int callingUserId = UserHandle.getUserId(callingUid);
+        final long token = Binder.clearCallingIdentity();
+        try {
+            getUgmInternal().grantUriPermissionFromOwner(
+                    getPermissionOwner(),
+                    callingUid,
+                    recorderPackage,
+                    ContentProvider.getUriWithoutUserId(outputUri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    ContentProvider.getUserIdFromUri(outputUri, callingUserId),
+                    callingUserId
+            );
+            Slog.d(TAG, "Screen Recording: Delegated URI permission to recorder package: "
+                    + recorderPackage);
+        } catch (SecurityException e) {
+            Slog.e(TAG, "Screen Recording: Failed to delegate URI permission. Does the "
+                    + "caller have write access to the provided URI?", e);
+            throw e;
+        } catch (Exception e) {
+            Slog.e(TAG, "Screen Recording: Failed to delegate URI permission", e);
+            throw new IllegalStateException("Failed to delegate URI permission", e);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    /**
+     * Revokes temporary write URI permission for {@code outputUri} from the target screen
+     * recorder package.
+     */
+    private void revokeOutputUriPermission(@NonNull Uri outputUri, int callingUid,
+            @NonNull String recorderPackage) {
+        final int callingUserId = UserHandle.getUserId(callingUid);
+        final long token = Binder.clearCallingIdentity();
+        try {
+            getUgmInternal().revokeUriPermissionFromOwner(
+                    getPermissionOwner(),
+                    ContentProvider.getUriWithoutUserId(outputUri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    ContentProvider.getUserIdFromUri(outputUri, callingUserId),
+                    recorderPackage,
+                    callingUserId);
+            Slog.d(TAG, "Screen Recording: Revoked URI permission from " + recorderPackage);
+        } catch (Exception e) {
+            Slog.w(TAG, "Failed to revoke URI permission", e);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    /**
+     * Creates {@link CallerParameters} containing the caller package name and user ID for
+     * screen recording UI customization.
+     *
+     * @param callingUid the UID of the application initiating screen recording
+     * @return the {@link CallerParameters} instance, or {@code null} if package name
+     *         cannot be resolved
+     */
+    private @Nullable CallerParameters getRecordingCallerParameters(int callingUid) {
+        final String[] packages = mContext.getPackageManager().getPackagesForUid(callingUid);
+        if (packages != null && packages.length > 0) {
+            final int callingUserId = UserHandle.getUserId(callingUid);
+            return new CallerParameters(new ComponentName(packages[0], ""), callingUserId);
+        }
+        return null;
+    }
+
+    /**
+     * Creates default {@link RecordingUiParameters} for system screen recording sessions
+     * requested via {@link #startScreenRecorder(ScreenRecordingConfig)}.
+     */
+    private static RecordingUiParameters createScreenRecorderUiParameters(
+            @Nullable Uri outputUri, @Nullable CallerParameters caller) {
+        BooleanSetting defaultBooleanSetting = new BooleanSetting();
+        BooleanSetting selfieSetting = new BooleanSetting(
+                /* isAllowed= */ true, /* isEnabled= */ true);
+        Set<Integer> recordingTargets = Set.of(
+                RecordingTarget.ENTIRE_SCREEN, RecordingTarget.SINGLE_APP);
+        return new RecordingUiParameters(
+                /* selfie= */ selfieSetting,
+                /* markup= */ defaultBooleanSetting,
+                /* touches= */ defaultBooleanSetting,
+                /* micAudio= */ defaultBooleanSetting,
+                /* deviceAudio= */ defaultBooleanSetting,
+                /* isScreenshotAllowed= */ false,
+                /* shouldShowPostRecording= */ false,
+                /* recordingTargets= */ recordingTargets,
+                /* defaultRecordingTarget= */ null,
+                /* caller= */ caller,
+                /* outputUri= */ outputUri);
     }
 
     private static String typeToString(int type) {

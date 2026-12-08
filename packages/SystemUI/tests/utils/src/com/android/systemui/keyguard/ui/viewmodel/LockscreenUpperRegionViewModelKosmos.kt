@@ -38,8 +38,8 @@ val Kosmos.lockscreenUpperRegionViewModelFactory by Fixture {
                 headsUpNotificationInteractor = headsUpNotificationInteractor,
                 keyguardMediaViewModelFactory = keyguardMediaViewModelFactory,
                 activeNotificationsInteractor = activeNotificationsInteractor,
-                desktopInteractor = desktopInteractor,
                 transitionInteractor = keyguardTransitionInteractor,
+                desktopInteractor = desktopInteractor,
             )
         }
     }

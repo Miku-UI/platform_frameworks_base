@@ -21,6 +21,7 @@ import com.android.launcher3.icons.BubbleIconFactory
 import com.android.wm.shell.bubbles.appinfo.BubbleAppInfoProvider
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView
 import com.android.wm.shell.bubbles.user.data.BubbleUserResolver
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
 import java.util.concurrent.Executor
 
 /** An implementation of [BubbleViewInfoTask.Factory] for testing. */
@@ -30,6 +31,7 @@ class FakeBubbleViewInfoTaskFactory(
     private val mainExecutor: Executor,
     private val backgroundExecutor: Executor,
     private val userResolver: BubbleUserResolver,
+    private val taskViewFactory: BubbleTaskViewFactory? = null,
 ) : BubbleViewInfoTask.Factory {
 
     override fun create(
@@ -47,7 +49,7 @@ class FakeBubbleViewInfoTaskFactory(
             b,
             context,
             expandedViewManager,
-            taskViewFactory,
+            this.taskViewFactory ?: taskViewFactory,
             stackView,
             layerView,
             iconFactory,
@@ -58,5 +60,6 @@ class FakeBubbleViewInfoTaskFactory(
             mainExecutor,
             backgroundExecutor,
             userResolver,
+            FakeBubbleFeatureConfig(),
         )
 }

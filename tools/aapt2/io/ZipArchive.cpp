@@ -28,7 +28,7 @@ using ::android::StringPiece;
 namespace aapt {
 namespace io {
 
-ZipFile::ZipFile(ZipArchiveHandle handle, const ZipEntry& entry, const android::Source& source)
+ZipFile::ZipFile(ZipArchiveHandle handle, const ZipEntry64& entry, const android::Source& source)
     : zip_handle_(handle), zip_entry_(entry), source_(source) {
 }
 
@@ -73,6 +73,35 @@ const android::Source& ZipFile::GetSource() const {
 
 bool ZipFile::WasCompressed() {
   return zip_entry_.method != kCompressStored;
+}
+
+bool ZipFile::UsesMaxCompression() {
+  if (zip_entry_.method == kCompressStored) {
+    return false;
+  }
+  int deflate_level = (zip_entry_.gpbf >> 1) & 0x3;
+  return (deflate_level == 1);
+}
+
+bool ZipFile::UsesMinCompression() {
+  if (zip_entry_.method == kCompressStored) {
+    return false;
+  }
+  int deflate_level = (zip_entry_.gpbf >> 1) & 0x3;
+  return (deflate_level == 3);
+}
+
+std::unique_ptr<IData> ZipFile::OpenAsRawData() {
+  if (zip_entry_.compressed_length == 0) {
+    return util::make_unique<EmptyData>();
+  }
+  int fd = GetFileDescriptor(zip_handle_);
+  android::FileMap file_map;
+  bool result = file_map.create(nullptr, fd, zip_entry_.offset, zip_entry_.compressed_length, true);
+  if (!result) {
+    return {};
+  }
+  return util::make_unique<MmappedData>(std::move(file_map));
 }
 
 bool ZipFile::GetModificationTime(struct tm* buf) const {
@@ -131,7 +160,7 @@ std::unique_ptr<ZipFileCollection> ZipFileCollection::Create(StringPiece path,
   IterationEnder iteration_ender(cookie, EndIteration);
 
   std::string zip_entry_path;
-  ZipEntry zip_data;
+  ZipEntry64 zip_data;
   while ((result = Next(cookie, &zip_data, &zip_entry_path)) == 0) {
     // Do not add folders to the file collection
     if (util::EndsWith(zip_entry_path, "/")) {

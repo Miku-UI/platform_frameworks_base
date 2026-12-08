@@ -43,6 +43,7 @@ import static android.util.TimeUtils.isTimeBetween;
 import static com.android.internal.util.FunctionalUtils.ignoreRemoteException;
 import static com.android.server.pm.UserManagerService.enforceCurrentUserIfVisibleBackgroundEnabled;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -118,6 +119,7 @@ import com.android.server.twilight.TwilightManager;
 import com.android.server.twilight.TwilightState;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
+import com.android.server.pm.UserManagerInternal;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -457,10 +459,6 @@ final class UiModeManagerService extends SystemService {
     };
 
     private void updateForceInvertStates() {
-        if (!android.view.accessibility.Flags.forceInvertColor()) {
-            return;
-        }
-
         synchronized (mLock) {
             for (int i = 0; i < mUiModeManagerCallbacks.size(); i++) {
                 int userId = mUiModeManagerCallbacks.keyAt(i);
@@ -475,10 +473,6 @@ final class UiModeManagerService extends SystemService {
     }
 
     private void updateForceInvertOverrideStates() {
-        if (!android.view.accessibility.Flags.forceInvertColor()) {
-            return;
-        }
-
         synchronized (mLock) {
             for (var i = 0; i < mUiModeManagerCallbacks.size(); i++) {
                 // We don't use the return value of `updateForceInvertOverrideStateLocked` here
@@ -564,15 +558,53 @@ final class UiModeManagerService extends SystemService {
 
     @Override
     public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
-        mCurrentUser = to.getUserIdentifier();
-        if (mNightMode.get() == MODE_NIGHT_AUTO) persistComputedNightMode(from.getUserIdentifier());
+        final int userId = to.getUserIdentifier();
+        if (mNightMode.get() == MODE_NIGHT_AUTO) {
+            persistComputedNightMode(from != null
+                    ? from.getUserIdentifier() : UserHandle.USER_SYSTEM);
+        }
+        if (isNeutralSpaceEnabled()
+                && mCurrentUser == UserHandle.USER_SYSTEM
+                && userId != UserHandle.USER_SYSTEM
+                && !LocalServices.getService(UserManagerInternal.class)
+                        .isUserUnlockingOrUnlocked(userId)) {
+            Slog.i(TAG, "Deferring user switch until unlock");
+            return;
+        }
+
+        handleUserChanged(userId);
+    }
+
+    @Override
+    public void onUserUnlocking(@NonNull TargetUser user) {
+        final int userId = user.getUserIdentifier();
+        if (isNeutralSpaceEnabled()
+                && mCurrentUser == UserHandle.USER_SYSTEM
+                && userId != UserHandle.USER_SYSTEM) {
+            Slog.i(TAG, "User unlocked: " + userId + ", updating current user.");
+            handleUserChanged(userId);
+        }
+    }
+
+    private void handleUserChanged(int newUser) {
+        mCurrentUser = newUser;
         getContext().getContentResolver().unregisterContentObserver(mSetupWizardObserver);
         verifySetupWizardCompleted();
         synchronized (mLock) {
             updateNightModeFromSettingsLocked(getContext(), getContext().getResources(),
-                    to.getUserIdentifier());
+                    mCurrentUser);
             updateLocked(0, 0);
         }
+    }
+
+    private boolean isNeutralSpaceEnabled() {
+        return android.multiuser.Flags.neutralSpace()
+                && getContext()
+                        .getResources()
+                        .getBoolean(
+                                com.android.internal.R.bool
+                                        .config_useSystemUserVisualAppearanceUntilUnlocked)
+                && mInjector.isHeadlessSystemUserMode();
     }
 
     @Override
@@ -599,20 +631,18 @@ final class UiModeManagerService extends SystemService {
                 context.getContentResolver()
                         .registerContentObserver(Secure.getUriFor(Secure.UI_NIGHT_MODE),
                                 false, mDarkThemeObserver, 0);
-                if (android.view.accessibility.Flags.forceInvertColor()) {
-                    context.getContentResolver()
-                            .registerContentObserver(
-                                    Secure.getUriFor(ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED),
-                                    false, mForceInvertStateObserver, UserHandle.USER_ALL);
-                    context.getContentResolver().registerContentObserver(
-                            Settings.System.getUriFor(
-                                    Settings.System.ACCESSIBILITY_FORCE_INVERT_COLOR_OVERRIDE_PACKAGES_TO_DISABLE),
-                            false, mForceInvertOverrideObserver, UserHandle.USER_ALL);
-                    context.getContentResolver().registerContentObserver(
-                            Settings.System.getUriFor(
-                                    Settings.System.ACCESSIBILITY_FORCE_INVERT_COLOR_OVERRIDE_PACKAGES_TO_ENABLE),
-                            false, mForceInvertOverrideObserver, UserHandle.USER_ALL);
-                }
+                context.getContentResolver()
+                        .registerContentObserver(
+                                Secure.getUriFor(ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED),
+                                false, mForceInvertStateObserver, UserHandle.USER_ALL);
+                context.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(Settings.System
+                                .ACCESSIBILITY_FORCE_INVERT_COLOR_OVERRIDE_PACKAGES_TO_DISABLE),
+                        false, mForceInvertOverrideObserver, UserHandle.USER_ALL);
+                context.getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(Settings.System
+                                .ACCESSIBILITY_FORCE_INVERT_COLOR_OVERRIDE_PACKAGES_TO_ENABLE),
+                        false, mForceInvertOverrideObserver, UserHandle.USER_ALL);
                 context.getContentResolver().registerContentObserver(
                         Secure.getUriFor(Secure.CONTRAST_LEVEL), false,
                         mContrastObserver, UserHandle.USER_ALL);
@@ -1563,8 +1593,7 @@ final class UiModeManagerService extends SystemService {
     @GuardedBy("mLock")
     @ForceInvertType
     private int getForceInvertStateLocked(int userId) {
-        int resolvedUserId = com.android.server.accessibility.Flags.fixEdtMultiuserManagement()
-                ? resolveUserId(userId) : userId;
+        int resolvedUserId = resolveUserId(userId);
         if (mForceInvertStates.indexOfKey(resolvedUserId) < 0 && mSystemReady) {
             updateForceInvertStateLocked(userId);
         }
@@ -1577,8 +1606,7 @@ final class UiModeManagerService extends SystemService {
      */
     @GuardedBy("mLock")
     private boolean updateForceInvertStateLocked(int userId) {
-        int resolvedUserId = com.android.server.accessibility.Flags.fixEdtMultiuserManagement()
-                ? resolveUserId(userId) : userId;
+        int resolvedUserId = resolveUserId(userId);
         int forceInvertState = getForceInvertStateInternal(resolvedUserId);
         if (mForceInvertStates.get(resolvedUserId, Integer.MIN_VALUE) != forceInvertState) {
             mForceInvertStates.put(resolvedUserId, forceInvertState);
@@ -1614,15 +1642,10 @@ final class UiModeManagerService extends SystemService {
      * to the user's system theme preference.</p>
      *
      * @return The current force invert state, represented by a {@code ForceDarkType} constant.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     int getForceInvertStateInternal(int userId) {
-        if (!android.view.accessibility.Flags.forceInvertColor()) {
-            return FORCE_INVERT_TYPE_OFF;
-        }
-
         if (!mComputedNightMode && !isPowerSaveNightModeOverrideNeeded()) {
             return FORCE_INVERT_TYPE_OFF;
         }
@@ -1761,8 +1784,9 @@ final class UiModeManagerService extends SystemService {
         int callingUserId = UserHandle.getUserId(callingUid);
         final long ident = Binder.clearCallingIdentity();
         try {
-            return getContext().getPackageManager().getPackageUidAsUser(packageName,
-                    callingUserId) == callingUid;
+            int packageUid = getContext().getPackageManager().getPackageUidAsUser(packageName,
+                    callingUserId);
+            return UserHandle.isSameAppIdWithPcc(packageUid, callingUid);
         } catch (PackageManager.NameNotFoundException e) {
             return false;
         } finally {
@@ -2753,7 +2777,7 @@ final class UiModeManagerService extends SystemService {
         }
     }
 
-    @VisibleForTesting(otherwise = VisibleForTesting.NONE)
+    @VisibleForTesting
     public static class Injector {
         public int getCallingUid() {
             return Binder.getCallingUid();
@@ -2761,6 +2785,10 @@ final class UiModeManagerService extends SystemService {
 
         public void startDreamWhenDockedIfAppropriate(Context context) {
             Sandman.startDreamWhenDockedIfAppropriate(context);
+        }
+
+        public boolean isHeadlessSystemUserMode() {
+            return UserManager.isHeadlessSystemUserMode();
         }
     }
 

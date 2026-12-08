@@ -123,6 +123,7 @@ flag {
 
 flag {
     name: "universal_clipboard"
+    is_exported: true
     namespace: "companion"
     description: "Enable Universal Clipboard feature"
     bug: "432068758"
@@ -165,4 +166,70 @@ flag {
     namespace: "companion"
     description: "Move the rest cmd optional args to options."
     bug: "478509624"
+}
+
+flag {
+    name: "start_cdm_sync_service"
+    namespace: "wear_frameworks"
+    description: "Start the CrossDeviceSync service in CDM"
+    bug: "485250240"
+}
+
+flag {
+    name: "message_receiver"
+    is_exported: true
+    namespace: "companion"
+    description: "Feature flag for CDM message receiver"
+    bug: "498612509"
+}
+
+flag {
+    name: "forward_compatible_secure_channel"
+    namespace: "companion"
+    description: "Controls if forward compatible secure channel is enabled"
+    bug: "517342954"
+}
+
+flag {
+    name: "use_talisman_attestation"
+    namespace: "companion"
+    description: "Controls whether to use Talisman for attestation"
+    bug: "512736767"
+}
+
+flag {
+    name: "universal_clipboard_file_transfer"
+    namespace: "companion"
+    description: "Allows Universal Clipboard to transfer files and images"
+    bug: "522868570"
+}
+
+flag {
+    name: "trust_pairing"
+    namespace: "companion"
+    is_exported: true
+    description: "CDM Trust Pairing Flow"
+    bug: "498232492"
+}
+
+flag {
+    name: "app_cast_fallback"
+    namespace: "companion"
+    description: "Fallback to App Casting for Handoff"
+    bug: "519640181"
+}
+
+flag {
+    name: "extend_trusted_roles"
+    namespace: "companion"
+    is_exported: true
+    description: "Extend trusted roles for trusted devices"
+    bug: "507098288"
+}
+
+flag {
+    name: "secure_channel_protocol_negotiation"
+    namespace: "companion"
+    description: "Controls whether to have a protocol negotiation stage in SecureChannel"
+    bug: "541066113"
 }

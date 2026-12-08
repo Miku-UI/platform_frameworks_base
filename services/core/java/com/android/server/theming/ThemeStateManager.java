@@ -16,30 +16,27 @@
 
 package com.android.server.theming;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.content.theming.ThemeStyle;
+import android.os.Trace;
 import android.os.UserHandle;
 import android.util.Slog;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.server.LocalServices;
-import com.android.server.pm.UserManagerInternal;
 
 import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme.Platform;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
+import java.util.concurrent.Future;
 
 /**
  * This class manages the application of theme overlays across the system for all users.
@@ -67,14 +64,11 @@ import java.util.stream.Collectors;
  * Verifying overlay application: It checks if the applied overlays match the current theme
  * settings and forces an update if necessary, especially during boot complete.
  * </ol>
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeStateManager {
     private static final String TAG = "ThemeStateManager";
-
-    protected static final long DEBOUNCE_MS = 50;
 
     private final Object mLock = new Object();
 
@@ -86,20 +80,19 @@ public class ThemeStateManager {
     private final SparseArray<ThemeStatePair> mThemeStates = new SparseArray<>();
 
     private final Context mContext;
-    private final ScheduledExecutorService mSchedulerExecutor;
+    private final ExecutorService mUpdateExecutor;
     private final ThemeEnvironment mEnvironment;
 
-    private UserManagerInternal mUserManager;
     private ThemeOverlayHelper mThemeOverlayHelper;
 
     ThemeStateManager(Context context, ThemeEnvironment environment) {
-        this(context, Executors.newSingleThreadScheduledExecutor(), environment);
+        this(context, Executors.newSingleThreadExecutor(), environment);
     }
 
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
-    ThemeStateManager(Context context, ScheduledExecutorService schedulerExecutor,
+    ThemeStateManager(Context context, ExecutorService updateExecutor,
             ThemeEnvironment environment) {
-        mSchedulerExecutor = schedulerExecutor;
+        mUpdateExecutor = updateExecutor;
         mContext = context;
         mEnvironment = environment;
     }
@@ -111,13 +104,26 @@ public class ThemeStateManager {
      * Initializes the necessary internal components.
      */
     void onServicesReady() {
-        mUserManager = LocalServices.getService(UserManagerInternal.class);
-
         if (mThemeOverlayHelper == null) {
             mThemeOverlayHelper = new ThemeOverlayHelper();
         }
 
         mCurrentUserId = mEnvironment.getCurrentUserId();
+    }
+
+    /**
+     * Resynchronizes the current user ID cache with the system state. This is necessary during
+     * early boot for HSUM devices, as initial user switch events are intentionally ignored by the
+     * event pipeline while booting.
+     *
+     * <p>Safe from races because {@code mEnvironment.isBooting()} acts as a strict boundary.
+     * {@link com.android.server.am.ActivityManagerService}` updates its state before firing
+     * events, so this either catches the early switch or normal event handling catches it later.
+     */
+    void resyncCurrentUserId() {
+        synchronized (mLock) {
+            mCurrentUserId = mEnvironment.getCurrentUserId();
+        }
     }
 
     @VisibleForTesting
@@ -129,34 +135,20 @@ public class ThemeStateManager {
      * Called when the wallpaper colors change or user chooses a preset.
      *
      * @param userId            The ID of the user updating the theme.
-     * @param seedColor         Seed color to generate palettes.
-     * @param fromForegroundApp Boolean indicating if the event came from a foreground app.
-     */
-    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public void onSeedColorChange(int userId, int seedColor, boolean fromForegroundApp) {
-        onSeedColorChange(userId, List.of(seedColor), fromForegroundApp);
-    }
-
-    /**
-     * Called when the wallpaper colors change or user chooses a preset.
-     *
-     * @param userId            The ID of the user updating the theme.
      * @param seedColors        Seed colors to generate palettes.
      * @param fromForegroundApp Boolean indicating if the event came from a foreground app.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public void onSeedColorChange(int userId, List<Integer> seedColors, boolean fromForegroundApp) {
+    public void onSeedColorChange(int userId, ThemeSeeds seedColors, boolean fromForegroundApp) {
         ThemeStatePair statePair = getState(userId);
 
         if (!fromForegroundApp && !mEnvironment.isDeviceLocked()) {
             statePair.setDeferUpdatesOnLock(true);
-            Slog.w(TAG, "Wallpaper changed from background app, deferring color change ["
-                    + seedColors.stream().map(Integer::toHexString).collect(
-                    Collectors.joining(", ")) + "]");
+            Slog.w(TAG,
+                    "Wallpaper changed from background app, deferring color change " + seedColors);
         } else if (statePair.areUpdatesDeferredOnLock()) {
-            Slog.d(TAG, "Foreground app explicitly changed color, clearing deferral. ["
-                    + seedColors.stream().map(Integer::toHexString).collect(
-                    Collectors.joining(", ")) + "]");
+            Slog.d(TAG,
+                    "Foreground app explicitly changed color, clearing deferral. " + seedColors);
             statePair.setDeferUpdatesOnLock(false);
         }
 
@@ -257,7 +249,7 @@ public class ThemeStateManager {
      * @param style      The initial style for the user's theme.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public void onUserLoad(int userId, boolean isSetup, List<Integer> seedColors, float contrast,
+    public void onUserLoad(int userId, boolean isSetup, ThemeSeeds seedColors, float contrast,
             @ThemeStyle.Type Integer style) {
         synchronized (mLock) {
             Integer parentId = mEnvironment.parentOf(userId);
@@ -278,10 +270,10 @@ public class ThemeStateManager {
                 Slog.w(TAG, "ThemeStatePair already exists for user " + userId);
             } else {
                 // CASE 3: userId is a new user
+                Slog.d(TAG, "New user " + userId + " loaded.");
                 ThemeStatePair newState = new ThemeStatePair(userId, isSetup, seedColors, contrast,
                         style, mEnvironment);
-                int[] profiles = Objects.requireNonNullElse(
-                        mUserManager.getProfileIds(userId, false), new int[0]);
+                int[] profiles = mEnvironment.getProfileIds(userId);
 
                 for (int profileId : profiles) {
                     if (profileId != userId) {
@@ -304,7 +296,7 @@ public class ThemeStateManager {
      * @param style      The initial style for the user's theme.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public void onUserStart(UserHandle userHandle, boolean isSetup, List<Integer> seedColors,
+    public void onUserStart(UserHandle userHandle, boolean isSetup, ThemeSeeds seedColors,
             float contrast, @ThemeStyle.Type Integer style) {
         // Ensure state is loaded. This is idempotent.
         onUserLoad(userHandle.getIdentifier(), isSetup, seedColors, contrast, style);
@@ -328,6 +320,21 @@ public class ThemeStateManager {
     }
 
     /**
+     * Called when a user stops.
+     *
+     * @param userId The ID of the user stopping.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void onUserStopped(int userId) {
+        synchronized (mLock) {
+            mThemeStates.remove(userId);
+            for (int i = 0; i < mThemeStates.size(); i++) {
+                mThemeStates.valueAt(i).removeProfile(userId);
+            }
+        }
+    }
+
+    /**
      * Checks if the applied overlays match the current theme settings for all users and forces
      * an update if necessary.
      *
@@ -340,6 +347,7 @@ public class ThemeStateManager {
         boolean shouldEvaluate = false;
 
         for (ThemeStatePair statePair : getPairsSnapshot()) {
+            Slog.d(TAG, "Evaluating user state: " + statePair);
             boolean colorsMatch = mThemeOverlayHelper.isColorSchemeApplied(mContext,
                     statePair.userId, statePair.getDarkScheme(), statePair.getLightScheme());
             boolean overlayEnabled = mThemeOverlayHelper.isOverlayEnabled(statePair.userId);
@@ -397,69 +405,77 @@ public class ThemeStateManager {
                 continue;
             }
 
-            ScheduledFuture<?> existingFuture = statePair.getFuture();
+            Future<?> existingFuture = statePair.getFuture();
             if (existingFuture != null) {
                 existingFuture.cancel(true);
                 Slog.d(TAG, "Debouncing update for user " + statePair.userId);
             }
 
-            ScheduledFuture<?> scheduled = mSchedulerExecutor.schedule(() -> {
+            Future<?> scheduled = mUpdateExecutor.submit(() -> {
                 applyUpdate(statePair);
-            }, DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+            });
 
             statePair.setFuture(scheduled);
         }
     }
 
     private void applyUpdate(ThemeStatePair statePair) {
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: applyUpdate");
         Slog.d(TAG, "Updating user " + statePair.userId);
         long beginT = System.currentTimeMillis();
 
-        ThemeStatePair.OverlaySnapshot overlaySnapshot =
-                statePair.commitAndGetOverlayData();
+        try {
+            ThemeStatePair.OverlaySnapshot overlaySnapshot =
+                    statePair.commitAndGetOverlayData();
 
-        if (overlaySnapshot == null) {
-            Slog.d(TAG, "Snapshot aborted for user " + statePair.userId);
-            statePair.clearTimer();
-            return;
+            if (overlaySnapshot == null) {
+                Slog.d(TAG, "Snapshot aborted for user " + statePair.userId);
+                statePair.clearTimer();
+                return;
+            }
+
+            // TODO: b/477901630 (Move this color spec to MCU)
+            ThemeStatePair.OverlaySnapshot effectiveSnapshot = overlaySnapshot;
+            if (mEnvironment.getConfig().platform() == Platform.WATCH) {
+                effectiveSnapshot = new ThemeStatePair.OverlaySnapshot(
+                        overlaySnapshot.userId(),
+                        overlaySnapshot.profiles(),
+                        overlaySnapshot.darkScheme(),
+                        overlaySnapshot.darkScheme(),
+                        overlaySnapshot.contentChanged()
+                );
+            }
+
+            int currentUserId;
+            synchronized (mLock) {
+                currentUserId = mCurrentUserId;
+            }
+
+            // Whether to update existing (register) overlays or just turn them on.
+            // We use contentChanged (which now includes forced updates) to drive registration.
+            // We also check if colors are already applied heuristic-wise as a fallback registration
+            // trigger.
+            boolean shouldRegister = overlaySnapshot.contentChanged()
+                    || !mThemeOverlayHelper.isOverlayRegistered(statePair.userId)
+                    || !mThemeOverlayHelper.isColorSchemeApplied(mContext, statePair.userId,
+                    statePair.getDarkScheme(), statePair.getLightScheme());
+
+            try {
+                mThemeOverlayHelper.applyCurrentStateOverlays(
+                        /*statePair     */ effectiveSnapshot,
+                        /*applyToSystem */ effectiveSnapshot.userId() == currentUserId,
+                        /*shouldRegister*/ shouldRegister);
+                Slog.d(TAG,
+                        "Overlay application for user " + statePair.userId + " completed in " + (
+                                System.currentTimeMillis() - beginT) + "ms");
+            } catch (java.util.concurrent.CancellationException e) {
+                Slog.d(TAG, "Overlay application cancelled for user " + statePair.userId);
+            } finally {
+                statePair.clearTimer();
+            }
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
-
-        // TODO: b/477901630 (Move this color spec to MCU)
-        ThemeStatePair.OverlaySnapshot effectiveSnapshot = overlaySnapshot;
-        if (mEnvironment.getConfig().platform() == Platform.WATCH) {
-            effectiveSnapshot = new ThemeStatePair.OverlaySnapshot(
-                    overlaySnapshot.userId(),
-                    overlaySnapshot.profiles(),
-                    overlaySnapshot.darkScheme(),
-                    overlaySnapshot.darkScheme(),
-                    overlaySnapshot.contentChanged()
-            );
-        }
-
-        int currentUserId;
-        synchronized (mLock) {
-            currentUserId = mCurrentUserId;
-        }
-
-        // Whether to update existing (register) overlays or just turn them on.
-        // We use contentChanged (which now includes forced updates) to drive registration.
-        // We also check if colors are already applied heuristic-wise as a fallback registration
-        // trigger.
-        boolean shouldRegister = overlaySnapshot.contentChanged()
-                || !mThemeOverlayHelper.isOverlayRegistered(statePair.userId)
-                || !mThemeOverlayHelper.isColorSchemeApplied(mContext, statePair.userId,
-                statePair.getDarkScheme(), statePair.getLightScheme());
-
-        mThemeOverlayHelper.applyCurrentStateOverlays(
-                /*statePair     */ effectiveSnapshot,
-                /*applyToSystem */ effectiveSnapshot.userId() == currentUserId,
-                /*shouldRegister*/ shouldRegister);
-
-        statePair.clearTimer();
-
-        Slog.d(TAG,
-                "Overlay application for user " + statePair.userId + " completed in " + (
-                        System.currentTimeMillis() - beginT) + "ms");
     }
 
     private List<ThemeStatePair> getPairsSnapshot() {

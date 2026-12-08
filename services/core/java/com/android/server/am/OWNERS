@@ -22,9 +22,13 @@ per-file appexitinfo.proto = file:/ACTIVITY_MANAGER_OWNERS
 per-file UidObserverController* = file:/ACTIVITY_MANAGER_OWNERS
 per-file App*StartInfo* = file:/PERFORMANCE_OWNERS
 per-file appstartinfo.proto = file:/PERFORMANCE_OWNERS
-per-file MemoryLimiter* = file:/PERFORMANCE_OWNERS
+per-file MemoryLimiter* = file:/MEMORY_BUDGET_OWNERS
+per-file MemoryBudget* = file:/MEMORY_BUDGET_OWNERS
+per-file ManifestMemoryBudgets* = file:/MEMORY_BUDGET_OWNERS
+per-file PmgdConfig* = file:/PERFORMANCE_OWNERS
 per-file ForegroundService* = file:/ACTIVITY_MANAGER_OWNERS
 per-file PowerManagerBatchProxy.java = file:/ACTIVITY_MANAGER_OWNERS
+per-file ProcStatsUpdater* = file:/ACTIVITY_MANAGER_OWNERS
 
 # Permissions & Packages
 per-file AccessCheckDelegateHelper.java = file:/core/java/android/permission/OWNERS
@@ -39,7 +43,8 @@ per-file *Assist* = file:/core/java/android/service/voice/OWNERS
 per-file *Voice* = file:/core/java/android/service/voice/OWNERS
 
 # Content Provider
-per-file ContentProvider* = yamasani@google.com, rajekumar@google.com
+per-file ContentProvider* = yamasani@google.com
+per-file ContentProvider* = rajekumar@google.com
 
 # Cached App Freezer
 per-file ProcessCachedOptimizerRecord.java = file:/PERFORMANCE_OWNERS
@@ -48,10 +53,16 @@ per-file Freezer.java = file:/PERFORMANCE_OWNERS
 
 # Multiuser
 per-file User* = file:/MULTIUSER_OWNERS
+per-file DesktopUserSwitchingDialog.java = file:/MULTIUSER_OWNERS
+per-file DesktopUserSwitchingDialog.java = rrsilva@google.com, hendrich@google.com
+per-file BaseUserSwitchingDialog.java = file:/MULTIUSER_OWNERS
+
 
 # Broadcasts
 per-file Broadcast* = file:/BROADCASTS_OWNERS
 per-file broadcasts_flags.aconfig = file:/BROADCASTS_OWNERS
+per-file ExcessivePendingBroadcastLogger*.java = file:/BROADCASTS_OWNERS
+per-file ExcessivePendingBroadcastLogger*.java = bojiandu@google.com
 
 # Permissions & Packages
 per-file *Permission* = patb@google.com
@@ -87,7 +98,9 @@ per-file MemoryUsageStats.java = file:/MEMORY_OWNERS
 
 # ANRs
 per-file *Anr*.java = file:/PERFORMANCE_OWNERS
-per-file TraceErrorLogger.java = file:/PERFORMANCE_OWNERS
+
+# Perfetto Data Sources
+per-file ProcessStateDataSource.java = file:/PERFETTO_OWNERS
 
 # Default
 yamasani@google.com #{LAST_RESORT_SUGGESTION}

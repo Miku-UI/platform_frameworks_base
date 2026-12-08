@@ -16,6 +16,7 @@
 
 package com.android.systemui.keyguard;
 
+import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_USER_ID;
 import static android.provider.Settings.Secure.LOCK_SCREEN_LOCK_AFTER_TIMEOUT;
 import static android.view.WindowManagerPolicyConstants.OFF_BECAUSE_OF_TIMEOUT;
 import static android.view.WindowManagerPolicyConstants.OFF_BECAUSE_OF_USER;
@@ -26,12 +27,12 @@ import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STR
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_NON_STRONG_BIOMETRICS_TIMEOUT;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN;
 import static com.android.systemui.Flags.FLAG_ANIMATION_LIBRARY_SHELL_MIGRATION;
-import static com.android.systemui.Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR;
-import static com.android.systemui.Flags.FLAG_SIM_PIN_BOUNCER_RESET;
 import static com.android.systemui.keyguard.KeyguardViewMediator.DELAYED_KEYGUARD_ACTION;
+import static com.android.systemui.keyguard.KeyguardViewMediator.USER_SWITCH_RETRY_INTERVAL;
 import static com.android.systemui.keyguard.KeyguardViewMediator.KEYGUARD_LOCK_AFTER_DELAY_DEFAULT;
 import static com.android.systemui.keyguard.KeyguardViewMediator.REBOOT_MAINLINE_UPDATE;
 import static com.android.systemui.keyguard.KeyguardViewMediator.SYS_BOOT_REASON_PROP;
+import static com.android.systemui.log.table.TableLogBufferHelperKt.logcatTableLogBuffer;
 
 import static kotlinx.coroutines.flow.FlowKt.emptyFlow;
 
@@ -67,6 +68,7 @@ import android.app.trust.TrustManager;
 import android.content.Context;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.PowerManager.WakeLock;
 import android.os.RemoteException;
@@ -117,7 +119,6 @@ import com.android.systemui.log.SessionTracker;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.scene.FakeWindowRootViewComponent;
-import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.ui.view.WindowRootView;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.NotificationShadeWindowControllerImpl;
@@ -308,34 +309,37 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
         when(mSelectedUserInteractor.getSelectedUserId()).thenReturn(mDefaultUserId);
         when(mProcessWrapper.isSystemUser()).thenReturn(true);
         when(mKeyguardInteractor.getDozeTimeTick()).thenReturn(emptyFlow());
-        mNotificationShadeWindowController = new NotificationShadeWindowControllerImpl(
-                mContext,
-                new FakeWindowRootViewComponent.Factory(mock(WindowRootView.class)),
-                mWindowManager,
-                mActivityManager,
-                mDozeParameters,
-                mStatusBarStateController,
-                mConfigurationController,
-                mViewMediator,
-                mKeyguardBypassController,
-                mUiMainExecutor,
-                mUiBgExecutor,
-                mColorExtractor,
-                mDumpManager,
-                mKeyguardStateController,
-                mAuthController,
-                () -> mShadeInteractor,
-                mShadeWindowLogger,
-                () -> mSelectedUserInteractor,
-                mock(UserTracker.class),
-                mKosmos.getNotificationShadeWindowModel(),
-                mKosmos::getCommunalSceneInteractor,
-                mKosmos.getShadeLayoutParams(),
-                mKosmos.getTopUiController(),
-                mKosmos.getKeyguardSurfaceBehindInteractor(),
-                mKosmos.getJavaAdapter());
+        mNotificationShadeWindowController =
+                new NotificationShadeWindowControllerImpl(
+                        mContext,
+                        new FakeWindowRootViewComponent.Factory(mock(WindowRootView.class)),
+                        mWindowManager,
+                        mActivityManager,
+                        mDozeParameters,
+                        mStatusBarStateController,
+                        mConfigurationController,
+                        mViewMediator,
+                        mKeyguardBypassController,
+                        mUiMainExecutor,
+                        mUiBgExecutor,
+                        mColorExtractor,
+                        mDumpManager,
+                        mKeyguardStateController,
+                        mAuthController,
+                        () -> mShadeInteractor,
+                        mShadeWindowLogger,
+                        () -> mSelectedUserInteractor,
+                        mock(UserTracker.class),
+                        mKosmos.getNotificationShadeWindowModel(),
+                        mKosmos::getCommunalSceneInteractor,
+                        mKosmos::getSceneInteractor,
+                        mKosmos.getShadeLayoutParams(),
+                        mKosmos.getTopUiController(),
+                        mKosmos.getKeyguardSurfaceBehindInteractor(),
+                        mKosmos.getJavaAdapter(),
+                        logcatTableLogBuffer(
+                                mKosmos.getClock(), "NotificationShadeWindowTableLog"));
         mFeatureFlags = new FakeFeatureFlags();
-        mSetFlagsRule.disableFlags(FLAG_KEYGUARD_WM_STATE_REFACTOR);
 
         DejankUtils.setImmediate(true);
 
@@ -719,6 +723,32 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void doKeyguardTimeout_waitsForUserSwitch_whenUserIdMismatch() {
+        mViewMediator.onSystemReady();
+        processAllMessagesAndBgExecutorMessages();
+        clearInvocations(mStatusBarKeyguardViewManager);
+
+        int targetUserId = 10;
+        int currentUserId = 11;
+        when(mSelectedUserInteractor.getSelectedUserId()).thenReturn(currentUserId);
+
+        Bundle options = new Bundle();
+        options.putInt(LOCK_ON_USER_SWITCH_USER_ID, targetUserId);
+
+        mViewMediator.doKeyguardTimeout(options);
+        processAllMessagesAndBgExecutorMessages();
+
+        verify(mStatusBarKeyguardViewManager, never()).show(any());
+
+        when(mSelectedUserInteractor.getSelectedUserId()).thenReturn(targetUserId);
+        TestableLooper.get(this).moveTimeForward(USER_SWITCH_RETRY_INTERVAL.toMillis());
+        processAllMessagesAndBgExecutorMessages();
+
+        verify(mStatusBarKeyguardViewManager).show(any());
+    }
+
+    @Test
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
     public void showKeyguardAfterKeyguardNotEnabled() {
         // GIVEN device provisioned
         when(mUpdateMonitor.isDeviceProvisioned()).thenReturn(true);
@@ -832,9 +862,19 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
     }
 
     @Test
-    public void testKeyguardGone_notGoingaway() {
+    @RequiresFlagsDisabled(com.android.systemui.Flags.FLAG_MOVE_KEYGUARD_GOING_AWAY)
+    public void testKeyguardGone_notGoingaway_flagDisabled() {
         mViewMediator.mViewMediatorCallback.keyguardGone();
         verify(mStatusBarKeyguardViewManager).setKeyguardGoingAwayState(eq(false));
+        verify(mKeyguardDisplayManager).hide();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.systemui.Flags.FLAG_MOVE_KEYGUARD_GOING_AWAY)
+    public void testKeyguardGone_notGoingaway_flagEnabled() {
+        mViewMediator.mViewMediatorCallback.keyguardGone();
+        verify(mStatusBarKeyguardViewManager, never()).setKeyguardGoingAwayState(anyBoolean());
+        verify(mKeyguardDisplayManager).hide();
     }
 
     @Test
@@ -942,7 +982,6 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
 
     @Test
     @TestableLooper.RunWithLooper(setAsMainLooper = true)
-    @EnableFlags(FLAG_SIM_PIN_BOUNCER_RESET)
     public void resetStateLocked_whenSimNotReadyAndWasLockedPrior() {
         // When showing and provisioned
         mViewMediator.onSystemReady();
@@ -1843,60 +1882,61 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
         mContext.getOrCreateTestableResources().addOverride(
                 com.android.internal.R.bool.config_orderUnlockAndWake, orderUnlockAndWake);
 
-        mViewMediator = new KeyguardViewMediator(mContext,
-                mUiEventLogger,
-                mSessionTracker,
-                mUserTracker,
-                mFalsingCollector,
-                mLockPatternUtils,
-                mBroadcastDispatcher,
-                () -> mStatusBarKeyguardViewManager,
-                mDismissCallbackRegistry,
-                mUpdateMonitor,
-                mDumpManager,
-                mUiBgExecutor,
-                mPowerManager,
-                mTrustManager,
-                mUserSwitcherController,
-                mDeviceConfig,
-                mNavigationModeController,
-                mKeyguardDisplayManager,
-                mDozeParameters,
-                mStatusBarStateController,
-                mKeyguardStateController,
-                () -> mKeyguardUnlockAnimationController,
-                mScreenOffAnimationController,
-                () -> mNotificationShadeDepthController,
-                mScreenOnCoordinator,
-                mKeyguardTransitions,
-                mKosmos.getInteractionJankMonitor(),
-                mDreamOverlayStateController,
-                mKosmos.getJavaAdapter(),
-                mWallpaperRepository,
-                () -> mShadeController,
-                () -> mNotificationShadeWindowController,
-                () -> mActivityTransitionAnimator,
-                () -> mScrimController,
-                mActivityTaskManagerService,
-                mStatusBarService,
-                mFeatureFlags,
-                mSecureSettings,
-                mSystemSettings,
-                mSystemClock,
-                mProcessWrapper,
-                mApplicationScope,
-                () -> mDreamViewModel,
-                () -> mCommunalTransitionViewModel,
-                mSystemPropertiesHelper,
-                () -> mock(WindowManagerLockscreenVisibilityManager.class),
-                mSelectedUserInteractor,
-                mKeyguardInteractor,
-                mKeyguardTransitionBootInteractor,
-                mKosmos::getCommunalSceneInteractor,
-                mKosmos::getCommunalSettingsInteractor,
-                mock(WindowManagerOcclusionManager.class),
-                Optional.of(mUiLatencyStatsManager),
-                () -> mock(SceneInteractor.class)) {
+        mViewMediator =
+                new KeyguardViewMediator(
+                        mContext,
+                        mUiEventLogger,
+                        mSessionTracker,
+                        mUserTracker,
+                        mFalsingCollector,
+                        mLockPatternUtils,
+                        mBroadcastDispatcher,
+                        () -> mStatusBarKeyguardViewManager,
+                        mDismissCallbackRegistry,
+                        mUpdateMonitor,
+                        mDumpManager,
+                        mUiBgExecutor,
+                        mPowerManager,
+                        mTrustManager,
+                        mUserSwitcherController,
+                        mDeviceConfig,
+                        mNavigationModeController,
+                        mKeyguardDisplayManager,
+                        mDozeParameters,
+                        mStatusBarStateController,
+                        mKeyguardStateController,
+                        () -> mKeyguardUnlockAnimationController,
+                        mScreenOffAnimationController,
+                        () -> mNotificationShadeDepthController,
+                        mScreenOnCoordinator,
+                        mKeyguardTransitions,
+                        mKosmos.getInteractionJankMonitor(),
+                        mDreamOverlayStateController,
+                        mKosmos.getJavaAdapter(),
+                        mWallpaperRepository,
+                        () -> mShadeController,
+                        () -> mNotificationShadeWindowController,
+                        () -> mActivityTransitionAnimator,
+                        () -> mScrimController,
+                        mActivityTaskManagerService,
+                        mStatusBarService,
+                        mFeatureFlags,
+                        mSecureSettings,
+                        mSystemSettings,
+                        mSystemClock,
+                        mProcessWrapper,
+                        mApplicationScope,
+                        () -> mDreamViewModel,
+                        () -> mCommunalTransitionViewModel,
+                        mSystemPropertiesHelper,
+                        () -> mock(WindowManagerLockscreenVisibilityManager.class),
+                        mSelectedUserInteractor,
+                        mKeyguardInteractor,
+                        mKeyguardTransitionBootInteractor,
+                        mock(WindowManagerOcclusionManager.class),
+                        Optional.of(mUiLatencyStatsManager),
+                        mKosmos::getSceneInteractor,
+                        mKosmos::getAlternateBouncerInteractor) {
 
                     @Override
                     void postAfterTraversal(Runnable runnable) {
@@ -1906,7 +1946,7 @@ public class KeyguardViewMediatorTest extends SysuiTestCase {
                             super.postAfterTraversal(runnable);
                         }
                     }
-            };
+                };
         mViewMediator.mUserChangedCallback = mUserTrackerCallback;
         mViewMediator.start();
 

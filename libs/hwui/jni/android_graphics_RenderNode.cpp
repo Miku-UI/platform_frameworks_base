@@ -21,6 +21,7 @@
 #include <Matrix.h>
 #include <RenderNode.h>
 #include <TreeInfo.h>
+#include <com_android_graphics_hwui_flags.h>
 #include <effects/StretchEffect.h>
 #include <gui/TraceUtils.h>
 #include <hwui/Paint.h>
@@ -97,7 +98,8 @@ static jboolean android_view_RenderNode_setLayerType(CRITICAL_JNI_PARAMS_COMMA j
 
 static jboolean android_view_RenderNode_setLayerPaint(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr, jlong paintPtr) {
     Paint* paint = reinterpret_cast<Paint*>(paintPtr);
-    return SET_AND_DIRTY(mutateLayerProperties().setFromPaint, paint, RenderNode::GENERIC);
+    return SET_AND_DIRTY(mutateLayerProperties().setFromPaint,
+                         paint ? &paint->toSkPaint() : nullptr, RenderNode::GENERIC);
 }
 
 static jboolean android_view_RenderNode_setStaticMatrix(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr, jlong matrixPtr) {
@@ -135,22 +137,25 @@ static jboolean android_view_RenderNode_setProjectionReceiver(CRITICAL_JNI_PARAM
     return SET_AND_DIRTY(setProjectionReceiver, shouldRecieve, RenderNode::GENERIC);
 }
 
-static jboolean android_view_RenderNode_setOutlineRoundRect(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr,
-        jint left, jint top, jint right, jint bottom, jfloat radius, jfloat alpha) {
+static jboolean android_view_RenderNode_setOutlineRoundRect(
+        CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr, jint left, jint top, jint right, jint bottom,
+        jfloat radius, jfloat alpha, jboolean outerShadowOnly) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
     if (renderNode->mutateStagingProperties().mutableOutline().setRoundRect(
-                left, top, right, bottom, radius, alpha)) {
+                left, top, right, bottom, radius, alpha, outerShadowOnly)) {
         renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
         return true;
     }
     return false;
 }
 
-static jboolean android_view_RenderNode_setOutlinePath(CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr,
-        jlong outlinePathPtr, jfloat alpha) {
+static jboolean android_view_RenderNode_setOutlinePath(
+        CRITICAL_JNI_PARAMS_COMMA jlong renderNodePtr, jlong outlinePathPtr, jfloat alpha,
+        jboolean outerShadowOnly) {
     RenderNode* renderNode = reinterpret_cast<RenderNode*>(renderNodePtr);
     SkPath* outlinePath = AsSkPath(outlinePathPtr);
-    if (renderNode->mutateStagingProperties().mutableOutline().setPath(outlinePath, alpha)) {
+    if (renderNode->mutateStagingProperties().mutableOutline().setPath(outlinePath, alpha,
+                                                                       outerShadowOnly)) {
         renderNode->setPropertyFieldsDirty(RenderNode::GENERIC);
         return true;
     }
@@ -602,27 +607,22 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
             if (CC_UNLIKELY(!mListener || !info.updateWindowPositions)) return;
 
             const RenderProperties& props = node.properties();
-            const bool enableClip = Properties::clipSurfaceViews;
 
             Matrix4 transform;
             SkIRect clipBounds;
             uirenderer::Rect initialClipBounds;
             // Disable auto clip if the RenderNode has an mParentCount greater than 1.
             bool shouldDisableClip = false;
-            if (enableClip) {
-                // SurfaceView never draws beyond its bounds regardless of if it can or not,
-                // so if clip-to-bounds is disabled just use the bounds as the starting point
-                // regardless
-                const auto clipFlags = props.getClippingFlags();
-                props.getClippingRectForFlags(clipFlags | CLIP_TO_BOUNDS, &initialClipBounds);
-                clipBounds = info.damageAccumulator
-                                     ->computeClipAndTransform(initialClipBounds.toSkRect(),
-                                                               &transform, &shouldDisableClip)
-                                     .roundOut();
-                clipBounds.intersect(initialClipBounds.toSkIRect());
-            } else {
-                info.damageAccumulator->computeCurrentTransform(&transform);
-            }
+            // SurfaceView never draws beyond its bounds regardless of if it can or not,
+            // so if clip-to-bounds is disabled just use the bounds as the starting point
+            // regardless
+            const auto clipFlags = props.getClippingFlags();
+            props.getClippingRectForFlags(clipFlags | CLIP_TO_BOUNDS, &initialClipBounds);
+            clipBounds = info.damageAccumulator
+                                 ->computeClipAndTransform(initialClipBounds.toSkRect(), &transform,
+                                                           &shouldDisableClip)
+                                 .roundOut();
+            clipBounds.intersect(initialClipBounds.toSkIRect());
             bool useStretchShader =
                     Properties::getStretchEffectBehavior() != StretchEffectBehavior::UniformScale;
             // Compute the transform bounds first before calculating the stretch
@@ -660,23 +660,25 @@ static void android_view_RenderNode_requestPositionUpdates(JNIEnv* env, jobject,
             // this callback is dispatched, then we lose the position
             // information for this frame.
             jboolean keepListening;
-            if (!enableClip) {
-                keepListening = env->CallStaticBooleanMethod(
-                        gPositionListener.clazz, gPositionListener.callPositionChanged, mListener,
-                        static_cast<jlong>(info.canvasContext.getFrameNumber()),
-                        static_cast<jint>(bounds.left), static_cast<jint>(bounds.top),
-                        static_cast<jint>(bounds.right), static_cast<jint>(bounds.bottom));
-            } else {
-                keepListening = env->CallStaticBooleanMethod(
-                        gPositionListener.clazz, gPositionListener.callPositionChanged2, mListener,
-                        static_cast<jlong>(info.canvasContext.getFrameNumber()),
-                        static_cast<jint>(bounds.left), static_cast<jint>(bounds.top),
-                        static_cast<jint>(bounds.right), static_cast<jint>(bounds.bottom),
-                        static_cast<jint>(clipBounds.fLeft), static_cast<jint>(clipBounds.fTop),
-                        static_cast<jint>(clipBounds.fRight), static_cast<jint>(clipBounds.fBottom),
-                        static_cast<jint>(props.getWidth()), static_cast<jint>(props.getHeight()),
-                        static_cast<jboolean>(shouldDisableClip));
+            bool boundsSwapped = false;
+            if (com::android::graphics::hwui::flags::rotated_clip_workaround_surfaceviews()) {
+                if ((transform.data[Matrix4::kSkewY] > 0.5f &&
+                     transform.data[Matrix4::kSkewX] < -0.5f) ||
+                    (transform.data[Matrix4::kSkewY] < -0.5f &&
+                     transform.data[Matrix4::kSkewX] > 0.5f)) {
+                    boundsSwapped = true;
+                }
             }
+
+            keepListening = env->CallStaticBooleanMethod(
+                    gPositionListener.clazz, gPositionListener.callPositionChanged2, mListener,
+                    static_cast<jlong>(info.canvasContext.getFrameNumber()),
+                    static_cast<jint>(bounds.left), static_cast<jint>(bounds.top),
+                    static_cast<jint>(bounds.right), static_cast<jint>(bounds.bottom),
+                    static_cast<jint>(clipBounds.fLeft), static_cast<jint>(clipBounds.fTop),
+                    static_cast<jint>(clipBounds.fRight), static_cast<jint>(clipBounds.fBottom),
+                    static_cast<jint>(props.getWidth()), static_cast<jint>(props.getHeight()),
+                    static_cast<jboolean>(shouldDisableClip), static_cast<jboolean>(boundsSwapped));
             if (!keepListening) {
                 env->DeleteGlobalRef(mListener);
                 mListener = nullptr;
@@ -813,8 +815,8 @@ static const JNINativeMethod gMethods[] = {
         {"nSetProjectBackwards", "(JZ)Z", (void*)android_view_RenderNode_setProjectBackwards},
         {"nSetProjectionReceiver", "(JZ)Z", (void*)android_view_RenderNode_setProjectionReceiver},
 
-        {"nSetOutlineRoundRect", "(JIIIIFF)Z", (void*)android_view_RenderNode_setOutlineRoundRect},
-        {"nSetOutlinePath", "(JJF)Z", (void*)android_view_RenderNode_setOutlinePath},
+        {"nSetOutlineRoundRect", "(JIIIIFFZ)Z", (void*)android_view_RenderNode_setOutlineRoundRect},
+        {"nSetOutlinePath", "(JJFZ)Z", (void*)android_view_RenderNode_setOutlinePath},
         {"nSetOutlineEmpty", "(J)Z", (void*)android_view_RenderNode_setOutlineEmpty},
         {"nSetOutlineNone", "(J)Z", (void*)android_view_RenderNode_setOutlineNone},
         {"nClearStretch", "(J)Z", (void*)android_view_RenderNode_clearStretch},
@@ -897,7 +899,7 @@ int register_android_view_RenderNode(JNIEnv* env) {
     gPositionListener.callPositionChanged = GetStaticMethodIDOrDie(
             env, clazz, "callPositionChanged", "(Ljava/lang/ref/WeakReference;JIIII)Z");
     gPositionListener.callPositionChanged2 = GetStaticMethodIDOrDie(
-            env, clazz, "callPositionChanged2", "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZ)Z");
+            env, clazz, "callPositionChanged2", "(Ljava/lang/ref/WeakReference;JIIIIIIIIIIZZ)Z");
     gPositionListener.callApplyStretch = GetStaticMethodIDOrDie(
             env, clazz, "callApplyStretch", "(Ljava/lang/ref/WeakReference;JFFFFFFFFFF)Z");
     gPositionListener.callPositionLost = GetStaticMethodIDOrDie(

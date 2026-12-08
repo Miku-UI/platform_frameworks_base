@@ -71,9 +71,10 @@ constructor(
         object : SurfaceControlBuilderFactory {},
     private val surfaceControlViewHostFactory: SurfaceControlViewHostFactory =
         object : SurfaceControlViewHostFactory {},
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
     taskInfo: RunningTaskInfo,
 ) {
-    private val decorThemeUtil = DecorThemeUtil(context)
+    private val decorThemeUtil = decorThemeUtilFactory.create(context)
     private val lightColors = dynamicLightColorScheme(context)
     private val darkColors = dynamicDarkColorScheme(context)
 
@@ -206,13 +207,14 @@ constructor(
         fadeIn: Boolean,
     ) {
         if (!isReady || isVisible) {
-            t.apply()
             return
         }
         val background = backgroundSurface
         val icon = iconSurface
         if (background == null || icon == null) return
-        updateTransactionWithShowVeil(t, parent, taskBounds, taskInfo, fadeIn)
+        // Fade-in is on its own schedule, so it can't ensure ordering with an existing transaction
+        val showVeilT = if (fadeIn) surfaceControlTransactionSupplier.get() else t
+        updateTransactionWithShowVeil(showVeilT, parent, taskBounds, taskInfo, fadeIn)
 
         // Give a11y focus to the veil to "park" it, to keep it from being lost during resize
         rootView.post { rootView.requestAccessibilityFocus() }
@@ -266,12 +268,10 @@ constructor(
                 }
 
             // Let the animators show it with the correct alpha value once the animation starts.
-            t.hide(icon).hide(background).apply()
+            showVeilT.hide(icon).hide(background).apply()
             veilAnimator?.start()
             iconAnimator?.start()
-        } else {
-            // Show the veil immediately.
-            t.apply()
+            showVeilT.close()
         }
     }
 
@@ -317,6 +317,7 @@ constructor(
         }
         val t = surfaceControlTransactionSupplier.get()
         showVeil(t, parentSurface, taskBounds, taskInfo, true /* fadeIn */)
+        t.apply()
     }
 
     /**
@@ -355,6 +356,7 @@ constructor(
         }
         val t = surfaceControlTransactionSupplier.get()
         updateResizeVeil(t, newBounds)
+        t.apply()
     }
 
     /**
@@ -367,7 +369,6 @@ constructor(
      */
     fun updateResizeVeil(t: SurfaceControl.Transaction, newBounds: Rect) {
         updateTransactionWithResizeVeil(t, newBounds)
-        t.apply()
     }
 
     fun updateTransactionWithResizeVeil(t: SurfaceControl.Transaction, newBounds: Rect) {

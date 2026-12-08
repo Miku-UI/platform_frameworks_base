@@ -16,6 +16,7 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -33,34 +34,28 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.Objects;
 
-/**
- * A class containing information about a pending system update.
- */
+/** A class containing information about a pending system update. */
 public final class SystemUpdateInfo implements Parcelable {
     private static final String TAG = "SystemUpdateInfo";
 
-    /**
-     * Represents it is unknown whether the system update is a security patch.
-     */
+    /** Represents it is unknown whether the system update is a security patch. */
     public static final int SECURITY_PATCH_STATE_UNKNOWN = 0;
 
-    /**
-     * Represents the system update is not a security patch.
-     */
+    /** Represents the system update is not a security patch. */
     public static final int SECURITY_PATCH_STATE_FALSE = 1;
 
-    /**
-     * Represents the system update is a security patch.
-     */
+    /** Represents the system update is a security patch. */
     public static final int SECURITY_PATCH_STATE_TRUE = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
-    @IntDef(prefix = { "SECURITY_PATCH_STATE_" }, value = {
-            SECURITY_PATCH_STATE_FALSE,
-            SECURITY_PATCH_STATE_TRUE,
-            SECURITY_PATCH_STATE_UNKNOWN
-    })
+    @IntDef(
+            prefix = {"SECURITY_PATCH_STATE_"},
+            value = {
+                SECURITY_PATCH_STATE_FALSE,
+                SECURITY_PATCH_STATE_TRUE,
+                SECURITY_PATCH_STATE_UNKNOWN
+            })
     public @interface SecurityPatchState {}
 
     private static final String ATTR_RECEIVED_TIME = "received-time";
@@ -69,8 +64,7 @@ public final class SystemUpdateInfo implements Parcelable {
     private static final String ATTR_ORIGINAL_BUILD = "original-build";
 
     private final long mReceivedTime;
-    @SecurityPatchState
-    private final int mSecurityPatchState;
+    @SecurityPatchState private final int mSecurityPatchState;
 
     private SystemUpdateInfo(long receivedTime, @SecurityPatchState int securityPatchState) {
         this.mReceivedTime = receivedTime;
@@ -82,23 +76,28 @@ public final class SystemUpdateInfo implements Parcelable {
         mSecurityPatchState = in.readInt();
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static SystemUpdateInfo of(long receivedTime) {
         return receivedTime == -1
-                ? null : new SystemUpdateInfo(receivedTime, SECURITY_PATCH_STATE_UNKNOWN);
+                ? null
+                : new SystemUpdateInfo(receivedTime, SECURITY_PATCH_STATE_UNKNOWN);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static SystemUpdateInfo of(long receivedTime, boolean isSecurityPatch) {
-        return receivedTime == -1 ? null : new SystemUpdateInfo(receivedTime,
-                isSecurityPatch ? SECURITY_PATCH_STATE_TRUE : SECURITY_PATCH_STATE_FALSE);
+        return receivedTime == -1
+                ? null
+                : new SystemUpdateInfo(
+                        receivedTime,
+                        isSecurityPatch ? SECURITY_PATCH_STATE_TRUE : SECURITY_PATCH_STATE_FALSE);
     }
 
     /**
-     * Gets time when the update was first available in milliseconds since midnight, January 1,
-     * 1970 UTC.
+     * Gets time when the update was first available in milliseconds since midnight, January 1, 1970
+     * UTC.
+     *
      * @return Time in milliseconds as given by {@link System#currentTimeMillis()}
      */
     public long getReceivedTime() {
@@ -107,8 +106,9 @@ public final class SystemUpdateInfo implements Parcelable {
 
     /**
      * Gets whether the update is a security patch.
-     * @return {@link #SECURITY_PATCH_STATE_FALSE}, {@link #SECURITY_PATCH_STATE_TRUE}, or
-     *         {@link #SECURITY_PATCH_STATE_UNKNOWN}.
+     *
+     * @return {@link #SECURITY_PATCH_STATE_FALSE}, {@link #SECURITY_PATCH_STATE_TRUE}, or {@link
+     *     #SECURITY_PATCH_STATE_UNKNOWN}.
      */
     @SecurityPatchState
     public int getSecurityPatchState() {
@@ -128,28 +128,26 @@ public final class SystemUpdateInfo implements Parcelable {
                 }
             };
 
-    /** @hide */
+    @Hide
     public void writeToXml(TypedXmlSerializer out, String tag) throws IOException {
         out.startTag(null, tag);
         out.attributeLong(null, ATTR_RECEIVED_TIME, mReceivedTime);
         out.attributeInt(null, ATTR_SECURITY_PATCH_STATE, mSecurityPatchState);
-        out.attribute(null, ATTR_ORIGINAL_BUILD , Build.FINGERPRINT);
+        out.attribute(null, ATTR_ORIGINAL_BUILD, Build.FINGERPRINT);
         out.endTag(null, tag);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static SystemUpdateInfo readFromXml(TypedXmlPullParser parser) {
         // If an OTA has been applied (build fingerprint has changed), discard stale info.
-        final String buildFingerprint = parser.getAttributeValue(null, ATTR_ORIGINAL_BUILD );
+        final String buildFingerprint = parser.getAttributeValue(null, ATTR_ORIGINAL_BUILD);
         if (!Build.FINGERPRINT.equals(buildFingerprint)) {
             return null;
         }
         try {
-            final long receivedTime =
-                    parser.getAttributeLong(null, ATTR_RECEIVED_TIME);
-            final int securityPatchState =
-                    parser.getAttributeInt(null, ATTR_SECURITY_PATCH_STATE);
+            final long receivedTime = parser.getAttributeLong(null, ATTR_RECEIVED_TIME);
+            final int securityPatchState = parser.getAttributeInt(null, ATTR_SECURITY_PATCH_STATE);
             return new SystemUpdateInfo(receivedTime, securityPatchState);
         } catch (XmlPullParserException e) {
             Log.w(TAG, "Load xml failed", e);
@@ -170,7 +168,8 @@ public final class SystemUpdateInfo implements Parcelable {
 
     @Override
     public String toString() {
-        return String.format("SystemUpdateInfo (receivedTime = %d, securityPatchState = %s)",
+        return String.format(
+                "SystemUpdateInfo (receivedTime = %d, securityPatchState = %s)",
                 mReceivedTime, securityPatchStateToString(mSecurityPatchState));
     }
 

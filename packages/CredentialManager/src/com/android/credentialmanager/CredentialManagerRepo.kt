@@ -32,7 +32,6 @@ import android.os.IBinder
 import android.os.Bundle
 import android.os.ResultReceiver
 import android.util.Log
-import android.view.autofill.AutofillManager
 import com.android.credentialmanager.createflow.DisabledProviderInfo
 import com.android.credentialmanager.createflow.EnabledProviderInfo
 import com.android.credentialmanager.createflow.RequestDisplayInfo
@@ -41,22 +40,25 @@ import com.android.credentialmanager.getflow.findAutoSelectEntry
 import com.android.credentialmanager.common.ProviderActivityState
 import com.android.credentialmanager.createflow.isFlowAutoSelectable
 import com.android.credentialmanager.getflow.findBiometricFlowEntry
-
+import com.android.credentialmanager.common.DialogState
+import com.android.credentialmanager.common.Constants.Constants.LOG_TAG
 /**
  * Client for interacting with Credential Manager. Also holds data inputs from it.
  *
- * IMPORTANT: instantiation of the object can fail if the data inputs aren't valid. Callers need
- * to be equipped to handle this gracefully.
+ * Note: If the data inputs aren't valid, the repository will be initialized with an error state
+ * (dialogState = DialogState.CANCELED_FOR_INITIALIZATION_ERROR). Callers should check the
+ * initial state and handle it gracefully.
  */
 class CredentialManagerRepo(
     private val context: Context,
     intent: Intent,
     isNewActivity: Boolean,
+    private val providerListParser: ProviderListParser = ProviderListParser.Default,
 ) {
     val requestInfo: RequestInfo?
     var isReqForAllOptions: Boolean = false
-    private val providerEnabledList: List<ProviderData>
-    private val providerDisabledList: List<DisabledProviderData>?
+    private var providerEnabledList: List<ProviderData> = emptyList()
+    private var providerDisabledList: List<DisabledProviderData>? = null
     val resultReceiver: ResultReceiver?
 
     var initialUiState: UiState
@@ -74,32 +76,6 @@ class CredentialManagerRepo(
             else -> null
         }
 
-        providerEnabledList = when (requestInfo?.type) {
-            RequestInfo.TYPE_CREATE ->
-                intent.extras?.getParcelableArrayList(
-                    ProviderData.EXTRA_ENABLED_PROVIDER_DATA_LIST,
-                    CreateCredentialProviderData::class.java
-                ) ?: emptyList()
-            RequestInfo.TYPE_GET ->
-                getEnabledProviderDataList(
-                    intent
-                ) ?: getEnabledProviderDataListFromAuthExtras(
-                    intent
-                ) ?: emptyList()
-            else -> {
-                Log.d(
-                    com.android.credentialmanager.common.Constants.LOG_TAG,
-                    "Unrecognized request type: ${requestInfo?.type}")
-                emptyList()
-            }
-        }
-
-        providerDisabledList =
-            intent.extras?.getParcelableArrayList(
-                ProviderData.EXTRA_DISABLED_PROVIDER_DATA_LIST,
-                DisabledProviderData::class.java
-            )
-
         resultReceiver = intent.getParcelableExtra(
             Constants.EXTRA_RESULT_RECEIVER,
             ResultReceiver::class.java
@@ -111,72 +87,94 @@ class CredentialManagerRepo(
             CancelUiRequestState(getAppLabel(context.getPackageManager(), it.packageName))
         }
 
-        initialUiState = when (requestInfo?.type) {
-            RequestInfo.TYPE_CREATE -> {
-                val providerEnableListUiState = getCreateProviderEnableListInitialUiState()
-                val providerDisableListUiState = getCreateProviderDisableListInitialUiState()
-                val requestDisplayInfoUiState =
-                    getCreateRequestDisplayInfoInitialUiState(originName)!!
-                val createCredentialUiState = CreateFlowUtils.toCreateCredentialUiState(
-                    enabledProviders = providerEnableListUiState,
-                    disabledProviders = providerDisableListUiState,
-                    defaultProviderIdPreferredByApp =
-                    requestDisplayInfoUiState.appPreferredDefaultProviderId,
-                    defaultProviderIdsSetByUser =
-                    requestDisplayInfoUiState.userSetDefaultProviderIds,
-                    requestDisplayInfo = requestDisplayInfoUiState,
-                )!!
-                val isFlowAutoSelectable = isFlowAutoSelectable(createCredentialUiState)
-                UiState(
-                    createCredentialUiState = createCredentialUiState,
-                    getCredentialUiState = null,
-                    cancelRequestState = cancelUiRequestState,
-                    isInitialRender = isNewActivity,
-                    isAutoSelectFlow = isFlowAutoSelectable,
-                    providerActivityState =
-                    if (isFlowAutoSelectable) ProviderActivityState.READY_TO_LAUNCH
-                    else ProviderActivityState.NOT_APPLICABLE,
-                    selectedEntry =
-                    if (isFlowAutoSelectable) createCredentialUiState.activeEntry?.activeEntryInfo
-                    else null,
-                )
-            }
-            RequestInfo.TYPE_GET -> {
-                var getCredentialInitialUiState = getCredentialInitialUiState(originName,
-                        isReqForAllOptions)!!
-                val autoSelectEntry =
-                    findAutoSelectEntry(getCredentialInitialUiState.providerDisplayInfo)
-                val biometricEntry = findBiometricFlowEntry(
-                    getCredentialInitialUiState.providerDisplayInfo,
-                    autoSelectEntry != null)
-                if (biometricEntry != null) {
-                    getCredentialInitialUiState = getCredentialInitialUiState.copy(
-                        activeEntry = biometricEntry)
-                }
-                UiState(
-                    createCredentialUiState = null,
-                    getCredentialUiState = getCredentialInitialUiState,
-                    selectedEntry = autoSelectEntry,
-                    providerActivityState =
-                    if (autoSelectEntry == null) ProviderActivityState.NOT_APPLICABLE
-                    else ProviderActivityState.READY_TO_LAUNCH,
-                    isAutoSelectFlow = autoSelectEntry != null,
-                    cancelRequestState = cancelUiRequestState,
-                    isInitialRender = isNewActivity,
-                )
-            }
-            else -> {
-                if (cancellationRequest != null) {
+        // The provider lists are read inside this try because deserializing them can
+        // throw. They are backed by a ParceledListSlice that lazily fetches its chunks
+        // over a Binder; on a stale / re-fired intent that read throws
+        // IllegalArgumentException("Attempt to transfer null list ...") (b/514933329).
+        // Any failure is caught below and degrades to a graceful cancel.
+        initialUiState = try {
+            providerEnabledList = providerListParser.readEnabled(intent, requestInfo)
+            providerDisabledList = providerListParser.readDisabled(intent)
+
+            when (requestInfo?.type) {
+                RequestInfo.TYPE_CREATE -> {
+                    val providerEnableListUiState = getCreateProviderEnableListInitialUiState()
+                    val providerDisableListUiState = getCreateProviderDisableListInitialUiState()
+
+                    val requestDisplayInfoUiState =
+                        getCreateRequestDisplayInfoInitialUiState(originName)
+                            ?: throw IllegalStateException("Failed to initialize display info.")
+                    val createCredentialUiState = CreateFlowUtils.toCreateCredentialUiState(
+                        enabledProviders = providerEnableListUiState,
+                        disabledProviders = providerDisableListUiState,
+                        defaultProviderIdPreferredByApp =
+                        requestDisplayInfoUiState.appPreferredDefaultProviderId,
+                        defaultProviderIdsSetByUser =
+                        requestDisplayInfoUiState.userSetDefaultProviderIds,
+                        requestDisplayInfo = requestDisplayInfoUiState,
+                    )!!
+                    val isFlowAutoSelectable = isFlowAutoSelectable(createCredentialUiState)
                     UiState(
-                        createCredentialUiState = null,
+                        createCredentialUiState = createCredentialUiState,
                         getCredentialUiState = null,
                         cancelRequestState = cancelUiRequestState,
                         isInitialRender = isNewActivity,
+                        isAutoSelectFlow = isFlowAutoSelectable,
+                        providerActivityState =
+                        if (isFlowAutoSelectable) ProviderActivityState.READY_TO_LAUNCH
+                        else ProviderActivityState.NOT_APPLICABLE,
+                        selectedEntry =
+                        if (isFlowAutoSelectable) createCredentialUiState.activeEntry?.activeEntryInfo
+                        else null,
                     )
-                } else {
-                    throw IllegalStateException("Unrecognized request type: ${requestInfo?.type}")
+                }
+                RequestInfo.TYPE_GET -> {
+                    var getCredentialInitialUiState = getCredentialInitialUiState(originName,
+                            isReqForAllOptions)
+                        ?: throw IllegalStateException("Failed to initialize display info.")
+                    val autoSelectEntry =
+                        findAutoSelectEntry(getCredentialInitialUiState.providerDisplayInfo)
+                    val biometricEntry = findBiometricFlowEntry(
+                        getCredentialInitialUiState.providerDisplayInfo,
+                        autoSelectEntry != null)
+                    if (biometricEntry != null) {
+                        getCredentialInitialUiState = getCredentialInitialUiState.copy(
+                            activeEntry = biometricEntry)
+                    }
+                    UiState(
+                        createCredentialUiState = null,
+                        getCredentialUiState = getCredentialInitialUiState,
+                        selectedEntry = autoSelectEntry,
+                        providerActivityState =
+                        if (autoSelectEntry == null) ProviderActivityState.NOT_APPLICABLE
+                        else ProviderActivityState.READY_TO_LAUNCH,
+                        isAutoSelectFlow = autoSelectEntry != null,
+                        cancelRequestState = cancelUiRequestState,
+                        isInitialRender = isNewActivity,
+                    )
+                }
+                else -> {
+                    if (cancellationRequest != null) {
+                        UiState(
+                            createCredentialUiState = null,
+                            getCredentialUiState = null,
+                            cancelRequestState = cancelUiRequestState,
+                            isInitialRender = isNewActivity,
+                        )
+                    } else {
+                        throw IllegalStateException("Unrecognized request type: ${requestInfo?.type}")
+                    }
                 }
             }
+        } catch (e: Exception) {
+            Log.e(LOG_TAG, "Failed to initialize Repo UiState", e)
+            UiState(
+                createCredentialUiState = null,
+                getCredentialUiState = null,
+                cancelRequestState = cancelUiRequestState,
+                isInitialRender = isNewActivity,
+                dialogState = DialogState.CANCELED_FOR_INITIALIZATION_ERROR
+            )
         }
     }
 
@@ -238,24 +236,6 @@ class CredentialManagerRepo(
                 isReqForAllOptions,
                 providerEnabledList,
                 requestDisplayInfo ?: return null
-        )
-    }
-
-    private fun getEnabledProviderDataList(intent: Intent): List<GetCredentialProviderData>? {
-        return intent.extras?.getParcelableArrayList(
-            ProviderData.EXTRA_ENABLED_PROVIDER_DATA_LIST,
-            GetCredentialProviderData::class.java
-        )
-    }
-
-    private fun getEnabledProviderDataListFromAuthExtras(
-        intent: Intent
-    ): List<GetCredentialProviderData>? {
-        return intent.getBundleExtra(
-            AutofillManager.EXTRA_AUTH_STATE
-        ) ?.getParcelableArrayList(
-            ProviderData.EXTRA_ENABLED_PROVIDER_DATA_LIST,
-            GetCredentialProviderData::class.java
         )
     }
 

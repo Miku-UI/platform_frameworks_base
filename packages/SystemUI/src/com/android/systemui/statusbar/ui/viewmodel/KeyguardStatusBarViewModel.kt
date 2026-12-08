@@ -22,7 +22,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.HydratedActivatable
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
@@ -38,13 +38,10 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 
 /**
  * A view model for the status bar displayed on keyguard (lockscreen).
@@ -59,29 +56,30 @@ class KeyguardStatusBarViewModel
 constructor(
     @Application scope: CoroutineScope,
     desktopInteractor: DesktopInteractor,
-    sceneInteractor: SceneInteractor,
+    sceneInteractor: LegacySceneInteractor,
     keyguardInteractor: KeyguardInteractor,
     keyguardStatusBarInteractor: KeyguardStatusBarInteractor,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
     darkIconInteractor: ShadeDarkIconInteractor,
     val statusBarIconBlockListInteractor: HomeStatusBarIconBlockListInteractor,
 ) : HydratedActivatable(enableEnqueuedActivations = true) {
+
+    val useDesktopStatusBar: Boolean by
+        desktopInteractor.useDesktopStatusBar.hydratedStateOf(initialValue = false)
+
     /** True if this view should be visible and false otherwise. */
-    val isVisible: StateFlow<Boolean> =
+    val isVisible: Flow<Boolean> =
         combine(
-                desktopInteractor.useDesktopStatusBar,
-                sceneInteractor.currentScene,
-                sceneInteractor.currentOverlays,
-                keyguardInteractor.isDozing,
-            ) { useDesktopStatusBar, currentScene, currentOverlays, isDozing ->
-                !useDesktopStatusBar &&
-                    (currentScene == Scenes.Lockscreen || currentScene == Scenes.Communal) &&
-                    Overlays.NotificationsShade !in currentOverlays &&
-                    Overlays.QuickSettingsShade !in currentOverlays &&
-                    Overlays.Bouncer !in currentOverlays &&
-                    !isDozing
-            }
-            .stateIn(scope, SharingStarted.WhileSubscribed(), false)
+            sceneInteractor.currentScene,
+            sceneInteractor.currentOverlays,
+            keyguardInteractor.isDozing,
+        ) { currentScene, currentOverlays, isDozing ->
+            (currentScene == Scenes.Lockscreen || currentScene == Scenes.Communal) &&
+                Overlays.NotificationsShade !in currentOverlays &&
+                Overlays.QuickSettingsShade !in currentOverlays &&
+                Overlays.Bouncer !in currentOverlays &&
+                !isDozing
+        }
 
     val isAreaDark: IsAreaDark by
         darkIconInteractor.isShadeAreaDark.hydratedStateOf(

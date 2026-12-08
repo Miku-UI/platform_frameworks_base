@@ -16,16 +16,20 @@
 
 package com.android.systemui.scene.ui.viewmodel
 
-import androidx.compose.runtime.Stable
+import androidx.annotation.RawRes
+import androidx.annotation.StringRes
 import androidx.compose.ui.unit.IntRect
 
-@Stable
-interface DualShadeEducationalTooltipViewModel {
-    val text: String
+data class DualShadeEducationalTooltipViewModel(
+    @param:StringRes val message: Int,
+    /** Resource ID of the educational Lottie illustration to show in this tooltip. */
+    @param:RawRes val illustration: Int,
     /** Bounds of the UI element underneath which the tooltip should be anchored. */
-    val anchorBounds: IntRect
+    val anchorBounds: IntRect,
     /** Notifies that the tooltip has been shown to the user. The UI should call this. */
-    val onShown: () -> Unit
+    val onShown: () -> Unit,
     /** Notifies that the tooltip has been dismissed by the user. The UI should call this. */
-    val onDismissed: () -> Unit
-}
+    val onDismissed: () -> Unit,
+    /** Notifies that the action button has been clicked by the user. The UI should call this. */
+    val onActionButtonClick: () -> Unit,
+)

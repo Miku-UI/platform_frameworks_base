@@ -19,11 +19,12 @@ package android.app.contextualsearch;
 import static android.Manifest.permission.ACCESS_CONTEXTUAL_SEARCH;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
-import android.annotation.SuppressLint;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.app.Activity;
 import android.app.contextualsearch.flags.Flags;
@@ -47,8 +48,6 @@ import java.util.Set;
  * configured Android devices. This involves capturing screenshots that the Contextual Search system
  * app presents to the user for interaction, such as selecting content on the screenshot to get a
  * search result or take an action such as calling a phone number or translating text.
- *
- * @hide
  */
 @SystemApi
 public final class ContextualSearchManager {
@@ -58,7 +57,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_ENTRYPOINT =
@@ -70,7 +68,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_FLAG_SECURE_FOUND =
@@ -81,7 +78,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_SCREENSHOT =
@@ -93,7 +89,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_IS_MANAGED_PROFILE_VISIBLE =
@@ -105,7 +100,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_VISIBLE_PACKAGE_NAMES =
@@ -119,8 +113,8 @@ public final class ContextualSearchManager {
      * TODO: un-hide in W
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
+    @Hide
     public static final String EXTRA_INVOCATION_TIME_MS =
             "android.app.contextualsearch.extra.INVOCATION_TIME_MS";
 
@@ -130,7 +124,6 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_TOKEN = "android.app.contextualsearch.extra.TOKEN";
@@ -140,9 +133,8 @@ public final class ContextualSearchManager {
      * Only supposed to be used with ACTION_LAUNCH_CONTEXTUAL_SEARCH.
      *
      * @see #ACTION_LAUNCH_CONTEXTUAL_SEARCH
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_IS_AUDIO_PLAYING =
             "android.app.contextualsearch.extra.IS_AUDIO_PLAYING";
 
@@ -151,8 +143,6 @@ public final class ContextualSearchManager {
      * experience must add this intent filter action to the activity it wants to be launched.
      * <br>
      * <b>Note</b> This activity must not be exported.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_LAUNCH_CONTEXTUAL_SEARCH =
@@ -160,81 +150,72 @@ public final class ContextualSearchManager {
 
     /**
      * System feature declaring that the device supports Contextual Search.
-     *
-     * @hide
      */
+    @Hide
     public static final String FEATURE_CONTEXTUAL_SEARCH =
             "com.google.android.feature.CONTEXTUAL_SEARCH";
 
     /**
      * Entrypoint to be used when a user long presses on the nav handle.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ENTRYPOINT_LONG_PRESS_NAV_HANDLE = 1;
 
-    /** Entrypoint to be used when a user long presses on the home button.
-     *
-     * @hide
+    /**
+     * Entrypoint to be used when a user long presses on the home button.
      */
     @SystemApi
     public static final int ENTRYPOINT_LONG_PRESS_HOME = 2;
 
-    /** Entrypoint to be used when a user long presses on the overview button.
-     *
-     * @hide
+    /**
+     * Entrypoint to be used when a user long presses on the overview button.
      */
     @SystemApi
     public static final int ENTRYPOINT_LONG_PRESS_OVERVIEW = 3;
 
     /**
      * Entrypoint to be used when a user presses the action button in overview.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ENTRYPOINT_OVERVIEW_ACTION = 4;
 
     /**
      * Entrypoint to be used when a user presses the context menu button in overview.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ENTRYPOINT_OVERVIEW_MENU = 5;
 
     /**
      * Entrypoint to be used by system actions like TalkBack, Accessibility etc.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ENTRYPOINT_SYSTEM_ACTION = 9;
 
     /**
      * Entrypoint to be used when a user long presses on the meta key.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ENTRYPOINT_LONG_PRESS_META = 10;
 
     /**
      * Entrypoint to be used by keyboard shortcuts.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_SEARCH_DESKTOP_ENTRYPOINTS)
     public static final int ENTRYPOINT_KEYBOARD_SHORTCUT = 11;
 
     /**
+     * Entrypoint to be used from Quick Settings tile.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_ENABLE_QS_CONTEXTUAL_SEARCH_TILE)
+    public static final int ENTRYPOINT_QUICK_SETTINGS_TILE = 12;
+
+    /**
      * The {@link Entrypoint} annotation is used to standardize the entrypoints supported by
      * {@link #startContextualSearch(int entrypoint)} method.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"ENTRYPOINT_"}, value = {
             ENTRYPOINT_LONG_PRESS_NAV_HANDLE,
             ENTRYPOINT_LONG_PRESS_HOME,
@@ -243,7 +224,8 @@ public final class ContextualSearchManager {
             ENTRYPOINT_OVERVIEW_MENU,
             ENTRYPOINT_SYSTEM_ACTION,
             ENTRYPOINT_LONG_PRESS_META,
-            ENTRYPOINT_KEYBOARD_SHORTCUT
+            ENTRYPOINT_KEYBOARD_SHORTCUT,
+            ENTRYPOINT_QUICK_SETTINGS_TILE
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface Entrypoint {}
@@ -256,7 +238,8 @@ public final class ContextualSearchManager {
             ENTRYPOINT_OVERVIEW_MENU,
             ENTRYPOINT_SYSTEM_ACTION,
             ENTRYPOINT_LONG_PRESS_META,
-            ENTRYPOINT_KEYBOARD_SHORTCUT
+            ENTRYPOINT_KEYBOARD_SHORTCUT,
+            ENTRYPOINT_QUICK_SETTINGS_TILE
     ));
 
     private static final String TAG = ContextualSearchManager.class.getSimpleName();
@@ -264,7 +247,7 @@ public final class ContextualSearchManager {
 
     private final IContextualSearchManager mService;
 
-    /** @hide */
+    @Hide
     public ContextualSearchManager() {
         if (DEBUG) Log.d(TAG, "ContextualSearchManager created");
         IBinder b = ServiceManager.getService(Context.CONTEXTUAL_SEARCH_SERVICE);
@@ -280,8 +263,6 @@ public final class ContextualSearchManager {
      *
      * @see #startContextualSearch(Activity, ContextualSearchConfig)
      * @return {@code true} if contextual search is currently available, {@code false} otherwise
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_CONFIG_PARAMETERS)
     @SystemApi
@@ -313,8 +294,6 @@ public final class ContextualSearchManager {
      * <p>This method will fail silently if Contextual Search is not available on the device.
      *
      * @param entrypoint the invocation entrypoint
-     *
-     * @hide
      */
     @RequiresPermission(ACCESS_CONTEXTUAL_SEARCH)
     @SystemApi
@@ -342,8 +321,6 @@ public final class ContextualSearchManager {
      * @param entrypoint the invocation entrypoint
      * @param config the invocation configuration parameters. If {@code null}, default configuration
      *               will be applied, including launching on {@link Display#DEFAULT_DISPLAY}.
-     *
-     * @hide
      */
     @RequiresPermission(ACCESS_CONTEXTUAL_SEARCH)
     @FlaggedApi(Flags.FLAG_CONFIG_PARAMETERS)
@@ -395,8 +372,6 @@ public final class ContextualSearchManager {
      *               will be applied, including launching the search on the same display as your
      *               activity.
      * @throws SecurityException if the caller does not have a foreground Activity
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_CONFIG_PARAMETERS)
     @SystemApi
@@ -432,8 +407,6 @@ public final class ContextualSearchManager {
      *               valid display ID.
      * @throws IllegalArgumentException if config is null or has an invalid display ID.
      * @throws SecurityException if the caller is not in the foreground.
-     *
-     * @hide
      */
     @SuppressLint("UnflaggedApi")
     @SystemApi

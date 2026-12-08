@@ -16,6 +16,7 @@
 
 package com.android.server.theming;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -29,9 +30,8 @@ import java.io.PrintWriter;
 
 /**
  * Interface for the internal implementation of the theme manager.
- *
- * @hide
  */
+@Hide
 public interface ThemeManagerInternal {
     /**
      * Generates dynamic overlays based on the current theme state of the user.
@@ -142,6 +142,20 @@ public interface ThemeManagerInternal {
      */
     @Nullable
     ThemeSettings getThemeSettingsOrDefault(@UserIdInt int userId);
+
+    /**
+     * Resets the theme settings for the specified user to the system default.
+     *
+     * @param userId The ID of a Full User to reset theme settings for.
+     */
+    void resetThemeSettings(@UserIdInt int userId);
+
+    /**
+     * Returns the ID of the current foreground user.
+     *
+     * @return The current user ID.
+     */
+    int getCurrentUserId();
 
     /**
      * Dumps the current state of the ThemeManager service.

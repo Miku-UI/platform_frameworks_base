@@ -16,10 +16,10 @@
 
 package com.android.keyguard.logging
 
+import android.app.ActivityManager.RunningTaskInfo
 import com.android.systemui.biometrics.AuthRippleController
 import com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController
-import com.android.systemui.keyguard.data.model.OcclusionEventModel
-import com.android.systemui.keyguard.data.model.ShowWhenLockedActivityInfoModel
+import com.android.systemui.keyguard.shared.format
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.dagger.KeyguardLog
@@ -34,7 +34,7 @@ private const val BIO_TAG = "KeyguardLog"
  * temporary logs or logs for smaller classes when creating whole new [LogBuffer] wrapper might be
  * an overkill.
  */
-class KeyguardLogger @Inject constructor(@KeyguardLog val buffer: LogBuffer) {
+class KeyguardLogger @Inject constructor(@param:KeyguardLog val buffer: LogBuffer) {
     @JvmOverloads
     fun log(tag: String, level: LogLevel, @CompileTimeConstant msg: String, ex: Throwable? = null) =
         buffer.log(tag, level, msg, ex)
@@ -215,20 +215,42 @@ class KeyguardLogger @Inject constructor(@KeyguardLog val buffer: LogBuffer) {
         )
     }
 
-    fun logOcclusionStateChange(
-        event: OcclusionEventModel,
-        oldState: ShowWhenLockedActivityInfoModel,
-        newState: ShowWhenLockedActivityInfoModel,
-    ) {
+    fun logOccludedFromWm(isOccluded: Boolean) {
+        buffer.log(
+            "KeyguardOcclusion",
+            LogLevel.DEBUG,
+            { bool1 = isOccluded },
+            { "Occluded from WM: $bool1" },
+        )
+    }
+
+    fun logOccludingTaskChanged(taskInfo: RunningTaskInfo?) {
+        buffer.log(
+            "KeyguardOcclusion",
+            LogLevel.DEBUG,
+            { str1 = taskInfo.format() },
+            { "Occluding task changed: $str1" },
+        )
+    }
+
+    fun logOccludingTaskNullIgnored(retainedTaskInfo: RunningTaskInfo?) {
+        buffer.log(
+            "KeyguardOcclusion",
+            LogLevel.DEBUG,
+            { str1 = retainedTaskInfo.format() },
+            { "Received null occluding task while occluded; retaining task: $str1" },
+        )
+    }
+
+    fun logOccludedFromRemoteAnimation(onTop: Boolean, taskInfo: RunningTaskInfo?) {
         buffer.log(
             "KeyguardOcclusion",
             LogLevel.DEBUG,
             {
-                str1 = event.toString()
-                str2 = oldState.toString()
-                str3 = newState.toString()
+                bool1 = onTop
+                str1 = taskInfo.format()
             },
-            { "Occlusion Event: $str1 | Transition: $str2 -> $str3" },
+            { "Occlusion changed by remote animation (onTop=$bool1, task=$str1)" },
         )
     }
 }

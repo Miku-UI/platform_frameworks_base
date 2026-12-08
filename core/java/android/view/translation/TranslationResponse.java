@@ -16,8 +16,10 @@
 
 package android.view.translation;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.SparseArray;
@@ -77,9 +79,9 @@ public final class TranslationResponse implements Parcelable {
     abstract static class BaseBuilder {
 
         /**
-         * @removed Use {@link Builder#Builder(int)}.
-         * @hide
+         * @deprecated Use {@link Builder#Builder(int)}.
          */
+        @RemovedFromApi
         @Deprecated
         public abstract Builder setTranslationStatus(@TranslationStatus int value);
 
@@ -156,7 +158,7 @@ public final class TranslationResponse implements Parcelable {
     //@formatter:off
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "TRANSLATION_STATUS_", value = {
         TRANSLATION_STATUS_SUCCESS,
         TRANSLATION_STATUS_UNKNOWN_ERROR,
@@ -166,9 +168,9 @@ public final class TranslationResponse implements Parcelable {
     @DataClass.Generated.Member
     public @interface TranslationStatus {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String translationStatusToString(@TranslationStatus int value) {
+    public static @NonNull String translationStatusToString(@TranslationStatus int value) {
         switch (value) {
             case TRANSLATION_STATUS_SUCCESS:
                     return "TRANSLATION_STATUS_SUCCESS";
@@ -199,11 +201,9 @@ public final class TranslationResponse implements Parcelable {
         }
 
         this.mTranslationResponseValues = translationResponseValues;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mTranslationResponseValues);
+        Objects.requireNonNull(mTranslationResponseValues);
         this.mViewTranslationResponses = viewTranslationResponses;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mViewTranslationResponses);
+        Objects.requireNonNull(mViewTranslationResponses);
         this.mFinalResponse = finalResponse;
 
         // onConstructed(); // You can define this method to get a callback
@@ -278,7 +278,7 @@ public final class TranslationResponse implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ TranslationResponse(@NonNull Parcel in) {
@@ -288,10 +288,8 @@ public final class TranslationResponse implements Parcelable {
         byte flg = in.readByte();
         boolean finalResponse = (flg & 0x8) != 0;
         int translationStatus = in.readInt();
-        SparseArray<TranslationResponseValue> translationResponseValues = in.readSparseArray(
-                TranslationResponseValue.class.getClassLoader(), TranslationResponseValue.class);
-        SparseArray<ViewTranslationResponse> viewTranslationResponses = in.readSparseArray(
-                ViewTranslationResponse.class.getClassLoader(), ViewTranslationResponse.class);
+        SparseArray<TranslationResponseValue> translationResponseValues = (SparseArray) in.readSparseArray(TranslationResponseValue.class.getClassLoader(), TranslationResponseValue.class);
+        SparseArray<ViewTranslationResponse> viewTranslationResponses = (SparseArray) in.readSparseArray(ViewTranslationResponse.class.getClassLoader(), ViewTranslationResponse.class);
 
         this.mTranslationStatus = translationStatus;
 
@@ -306,11 +304,9 @@ public final class TranslationResponse implements Parcelable {
         }
 
         this.mTranslationResponseValues = translationResponseValues;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mTranslationResponseValues);
+        Objects.requireNonNull(mTranslationResponseValues);
         this.mViewTranslationResponses = viewTranslationResponses;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mViewTranslationResponses);
+        Objects.requireNonNull(mViewTranslationResponses);
         this.mFinalResponse = finalResponse;
 
         // onConstructed(); // You can define this method to get a callback
@@ -368,10 +364,10 @@ public final class TranslationResponse implements Parcelable {
 
         /**
          * The translation result status code.
-         * @removed
          */
         @DataClass.Generated.Member
         @Override
+        @RemovedFromApi
         @Deprecated
         public @NonNull Builder setTranslationStatus(@TranslationStatus int value) {
             checkNotUsed();
@@ -449,10 +445,10 @@ public final class TranslationResponse implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1621972659130L,
+            time = 1783571631988L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/translation/TranslationResponse.java",
-            inputSignatures = "public static final  int TRANSLATION_STATUS_SUCCESS\npublic static final  int TRANSLATION_STATUS_UNKNOWN_ERROR\npublic static final  int TRANSLATION_STATUS_CONTEXT_UNSUPPORTED\nprivate final @android.view.translation.TranslationResponse.TranslationStatus int mTranslationStatus\nprivate final @android.annotation.NonNull android.util.SparseArray<android.view.translation.TranslationResponseValue> mTranslationResponseValues\nprivate final @android.annotation.NonNull android.util.SparseArray<android.view.translation.ViewTranslationResponse> mViewTranslationResponses\nprivate final  boolean mFinalResponse\nprivate static  android.util.SparseArray<android.view.translation.TranslationResponseValue> defaultTranslationResponseValues()\nprivate static  android.util.SparseArray<android.view.translation.ViewTranslationResponse> defaultViewTranslationResponses()\nprivate static  boolean defaultFinalResponse()\nclass TranslationResponse extends java.lang.Object implements [android.os.Parcelable]\npublic abstract @java.lang.Deprecated android.view.translation.TranslationResponse.Builder setTranslationStatus(int)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setTranslationResponseValue(int,android.view.translation.TranslationResponseValue)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setViewTranslationResponse(int,android.view.translation.ViewTranslationResponse)\nclass BaseBuilder extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genBuilder=true, genToString=true, genHiddenConstDefs=true)\npublic abstract @java.lang.Deprecated android.view.translation.TranslationResponse.Builder setTranslationStatus(int)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setTranslationResponseValue(int,android.view.translation.TranslationResponseValue)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setViewTranslationResponse(int,android.view.translation.ViewTranslationResponse)\nclass BaseBuilder extends java.lang.Object implements []")
+            inputSignatures = "public static final  int TRANSLATION_STATUS_SUCCESS\npublic static final  int TRANSLATION_STATUS_UNKNOWN_ERROR\npublic static final  int TRANSLATION_STATUS_CONTEXT_UNSUPPORTED\nprivate final @android.view.translation.TranslationResponse.TranslationStatus int mTranslationStatus\nprivate final @android.annotation.NonNull android.util.SparseArray<android.view.translation.TranslationResponseValue> mTranslationResponseValues\nprivate final @android.annotation.NonNull android.util.SparseArray<android.view.translation.ViewTranslationResponse> mViewTranslationResponses\nprivate final  boolean mFinalResponse\nprivate static  android.util.SparseArray<android.view.translation.TranslationResponseValue> defaultTranslationResponseValues()\nprivate static  android.util.SparseArray<android.view.translation.ViewTranslationResponse> defaultViewTranslationResponses()\nprivate static  boolean defaultFinalResponse()\nclass TranslationResponse extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genBuilder=true, genToString=true, genHiddenConstDefs=true)\npublic abstract @java.lang.Deprecated android.view.translation.TranslationResponse.Builder setTranslationStatus(int)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setTranslationResponseValue(int,android.view.translation.TranslationResponseValue)\npublic @android.annotation.NonNull @java.lang.SuppressWarnings android.view.translation.TranslationResponse.Builder setViewTranslationResponse(int,android.view.translation.ViewTranslationResponse)\nclass BaseBuilder extends java.lang.Object implements []")
     @Deprecated
     private void __metadata() {}
 

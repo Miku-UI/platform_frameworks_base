@@ -32,6 +32,7 @@ import static com.android.server.LocalManagerRegistry.ManagerNotFoundException;
 
 import android.accounts.IAccountManager;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
@@ -69,7 +70,6 @@ import android.content.pm.SharedLibraryInfo;
 import android.content.pm.SuspendDialogInfo;
 import android.content.pm.UserInfo;
 import android.content.pm.VersionedPackage;
-import android.content.pm.dex.DexMetadataHelper;
 import android.content.pm.dex.ISnapshotRuntimeProfileCallback;
 import android.content.pm.parsing.ApkLite;
 import android.content.pm.parsing.ApkLiteParseUtils;
@@ -92,6 +92,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.ParcelFileDescriptor.AutoCloseInputStream;
 import android.os.PersistableBundle;
 import android.os.Process;
+import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.ServiceSpecificException;
@@ -160,6 +161,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 class PackageManagerShellCommand extends ShellCommand {
     /** Path for streaming APK content */
@@ -216,7 +218,7 @@ class PackageManagerShellCommand extends ShellCommand {
     }
 
     @Override
-    public int onCommand(String cmd) {
+    public int onCommand(@Nullable String cmd) {
         if (cmd == null) {
             return handleDefaultCommands(cmd);
         }
@@ -407,12 +409,16 @@ class PackageManagerShellCommand extends ShellCommand {
                     return runGetDomainVerificationAgent();
                 case "get-developer-verification-policy":
                     return runGetDeveloperVerificationPolicy();
+                case "set-developer-verification-policy":
+                    return runSetDeveloperVerificationPolicy();
                 case "get-developer-verification-service-provider":
                     return runGetDeveloperVerificationServiceProvider();
                 case "set-developer-verification-result":
                     return runSetDeveloperVerificationResult();
                 case "clear-developer-verification-result":
                     return runClearDeveloperVerificationResult();
+                case "setup-fsv":
+                    return runSetupFsv();
                 default: {
                     if (ART_SERVICE_COMMANDS.contains(cmd)) {
                         return runArtServiceCommand();
@@ -569,7 +575,7 @@ class PackageManagerShellCommand extends ShellCommand {
         }
     }
 
-    private int uninstallSystemUpdates(String packageName) {
+    private int uninstallSystemUpdates(@Nullable String packageName) {
         final PrintWriter pw = getOutPrintWriter();
         boolean failedUninstalls = false;
         try {
@@ -804,6 +810,8 @@ class PackageManagerShellCommand extends ShellCommand {
                 return 0;
             case "initial-non-stopped-system-packages":
                 return runListInitialNonStoppedSystemPackages();
+            case "registered-app-stores":
+                return runListRegisteredAppStores();
         }
         pw.println("Error: unknown list type '" + type + "'");
         return -1;
@@ -828,6 +836,83 @@ class PackageManagerShellCommand extends ShellCommand {
             pw.println();
         }
 
+        return 0;
+    }
+
+    private int runListRegisteredAppStores() throws RemoteException {
+        int userId = UserHandle.USER_CURRENT;
+        boolean onlyInstalled = false;
+        boolean forceFetch = false;
+
+        String opt;
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--user":
+                    userId = UserHandle.parseUserArg(getNextArgRequired());
+                    break;
+                case "--only-installed":
+                    onlyInstalled = true;
+                    break;
+                case "--force-fetch":
+                    forceFetch = true;
+                    break;
+                default:
+                    getErrPrintWriter().println("Error: Unknown option " + opt);
+                    return -1;
+            }
+        }
+
+        final int translatedUserId = translateUserId(userId, UserHandle.USER_NULL,
+                "runListRegisteredAppStores");
+        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+        if (umi != null && umi.getUserInfo(translatedUserId) == null) {
+            getErrPrintWriter().println("Error: User " + translatedUserId + " does not exist");
+            return 1;
+        }
+        final PrintWriter pw = getOutPrintWriter();
+        final IPackageInstaller installer = mInterface.getPackageInstaller();
+        if (forceFetch) {
+            final CountDownLatch latch = new CountDownLatch(1);
+            final AtomicBoolean fetchSuccess = new AtomicBoolean(false);
+            final AtomicBoolean initPending = new AtomicBoolean(false);
+            RemoteCallback callback = new RemoteCallback(result -> {
+                if (result != null) {
+                    if (result.getBoolean(Intent.EXTRA_RETURN_RESULT, false)) {
+                        fetchSuccess.set(true);
+                    }
+                    if (result.getBoolean(
+                            RegisteredAppStoreController.EXTRA_INITIALIZATION_PENDING, false)) {
+                        initPending.set(true);
+                    }
+                }
+                latch.countDown();
+            });
+            try {
+                installer.retryRegisteredAppStoreAllowlist(translatedUserId, callback);
+                if (!latch.await(5, TimeUnit.SECONDS)) {
+                    getErrPrintWriter().println(
+                            "Warning: Force fetch timed out waiting for AllowlistManager");
+                } else if (initPending.get()) {
+                    getErrPrintWriter().println(
+                            "Warning: Waiting for RegisteredAppStoreController to be initialized");
+                } else if (!fetchSuccess.get()) {
+                    getErrPrintWriter().println(
+                            "Warning: Force fetch failed to query AllowlistManager");
+                }
+            } catch (InterruptedException e) {
+                getErrPrintWriter().println("Error: Interrupted during force fetch");
+                Thread.currentThread().interrupt();
+            }
+        }
+        final List<String> stores = installer.getRegisteredAppStores(translatedUserId);
+        for (int i = 0; i < stores.size(); i++) {
+            final String packageName = stores.get(i);
+            if (onlyInstalled && !mInterface.isPackageAvailable(packageName, translatedUserId)) {
+                continue;
+            }
+            pw.print("package:");
+            pw.println(packageName);
+        }
         return 0;
     }
 
@@ -1591,7 +1676,7 @@ class PackageManagerShellCommand extends ShellCommand {
             UserManagerInternal umi =
                     LocalServices.getService(UserManagerInternal.class);
             UserInfo userInfo = umi.getUserInfo(requestUserId);
-            if (userInfo == null) {
+            if (userInfo == null ||  userInfo.partial) {
                 pw.println("Failure [user " + requestUserId + " doesn't exist]");
                 return 1;
             }
@@ -2312,19 +2397,15 @@ class PackageManagerShellCommand extends ShellCommand {
 
     /** Returns an Admin user id, or USER_SYSTEM if no Admin can be found. */
     private @UserIdInt int getAdminUserId() {
-        if (!android.multiuser.Flags.hsuNotAdmin()) {
-            // Pre-flag behaviour used hardcoded USER_SYSTEM value.
-            return UserHandle.USER_SYSTEM;
-        }
         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
         final List<UserInfo> allUsers = umi.getUsers(true);
         for (UserInfo user : allUsers) {
             if (user.isAdmin()) {
                 return user.id;
             }
-            // We failed to find an Admin. Return the historical assumption of SYSTEM, but note
-            // that the SYSTEM user may not actually be an Admin (as in the case of HSUM).
         }
+        // We failed to find an Admin. Return the historical assumption of SYSTEM, but note
+        // that the SYSTEM user may not actually be an Admin (as in the case of HSUM).
         return UserHandle.USER_SYSTEM;
     }
 
@@ -2943,39 +3024,30 @@ class PackageManagerShellCommand extends ShellCommand {
     private String getPrivAppPermissionsString(@NonNull String packageName, boolean allowed) {
         final PermissionAllowlist permissionAllowlist =
                 SystemConfig.getInstance().getPermissionAllowlist();
-
-        final String apexPackageName = getApexPackageNameContainingPackage(packageName);
-        final String apexModuleName = apexPackageName != null
-                ? ApexManager.getInstance().getApexModuleNameForPackageName(apexPackageName)
-                : null;
-
-        if (apexModuleName != null && !(isVendorApp(packageName) || isSystemExtApp(packageName))) {
-            final ArrayMap<String, ArrayMap<String, Boolean>> apexAllowlistMap =
-                    permissionAllowlist.getApexPrivilegedAppAllowlists().get(apexModuleName);
-            if (apexAllowlistMap != null && apexAllowlistMap.get(packageName) != null) {
-                return formatPermissions(apexAllowlistMap.get(packageName), allowed);
+        // LINT.IfChange(privappPermissionsAllowlist)
+        ArrayMap<String, Boolean> permissions = null;
+        if (isApexApp(packageName) && !isVendorApp(packageName)) {
+            final String moduleName = ApexManager.getInstance().getApexModuleNameForPackageName(
+                    getApexPackageNameContainingPackage(packageName));
+            final ArrayMap<String, ArrayMap<String, Boolean>> privAppPermissions =
+                    permissionAllowlist.getApexPrivilegedAppAllowlists().get(moduleName);
+            permissions = privAppPermissions != null ? privAppPermissions.get(packageName) : null;
+        }
+        if (permissions == null) {
+            final ArrayMap<String, ArrayMap<String, Boolean>> privAppPermissions;
+            if (isVendorApp(packageName)) {
+                privAppPermissions = permissionAllowlist.getVendorPrivilegedAppAllowlist();
+            } else if (isProductApp(packageName)) {
+                privAppPermissions = permissionAllowlist.getProductPrivilegedAppAllowlist();
+            } else if (isSystemExtApp(packageName)) {
+                privAppPermissions = permissionAllowlist.getSystemExtPrivilegedAppAllowlist();
+            } else {
+                privAppPermissions = permissionAllowlist.getPrivilegedAppAllowlist();
             }
+            permissions = privAppPermissions != null ? privAppPermissions.get(packageName) : null;
         }
-
-        final ArrayMap<String, ArrayMap<String, Boolean>> privAppPermissions;
-        if (isVendorApp(packageName)) {
-            privAppPermissions = permissionAllowlist.getVendorPrivilegedAppAllowlist();
-        } else if (isProductApp(packageName)) {
-            privAppPermissions = permissionAllowlist.getProductPrivilegedAppAllowlist();
-        } else if (isSystemExtApp(packageName)) {
-            privAppPermissions = permissionAllowlist.getSystemExtPrivilegedAppAllowlist();
-        } else {
-            privAppPermissions = permissionAllowlist.getPrivilegedAppAllowlist();
-        }
-
-        final ArrayMap<String, Boolean> permissions = privAppPermissions != null
-                ? privAppPermissions.get(packageName) : null;
-
-        return formatPermissions(permissions, allowed);
-    }
-
-    @NonNull
-    private String formatPermissions(ArrayMap<String, Boolean> permissions, boolean allowed) {
+        // LINT.ThenChange(/services/permission/java/com/android/server/permission/access/permission
+        // /AppIdPermissionPolicy.kt:privappPermissionsAllowlist)
         if (permissions == null) {
             return "{}";
         }
@@ -3163,8 +3235,11 @@ class PackageManagerShellCommand extends ShellCommand {
             } else if ("--for-testing".equals(opt)) {
                 flags |= UserInfo.FLAG_FOR_TESTING;
             } else if ("--pre-create-only".equals(opt)) {
-                // TODO(b/282987119): preCreated users is deprecated, we should remove this option
-                // and/or explicitly throw when passed on
+                if (android.multiuser.Flags.disablePrecreatedUsers()) {
+                    // TODO(b/282987119) Remove preCreateOnly when the flag is fully enabled.
+                    getErrPrintWriter().println("Error: --pre-create-only is no longer supported");
+                    return 1;
+                }
                 preCreateOnly = true;
             } else if ("--user-type".equals(opt)) {
                 newUserType = getNextArgRequired();
@@ -3750,6 +3825,10 @@ class PackageManagerShellCommand extends ShellCommand {
                     sessionParams.installFlags |=
                             PackageManager.INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK;
                     break;
+                case "--allow-persistent":
+                    sessionParams.installFlags |=
+                            PackageManager.INSTALL_PERSISTENT_APP;
+                    break;
                 case "--ignore-dexopt-profile":
                     sessionParams.installFlags |= PackageManager.INSTALL_IGNORE_DEXOPT_PROFILE;
                     break;
@@ -3766,13 +3845,6 @@ class PackageManagerShellCommand extends ShellCommand {
                     break;
                 case "--force-verification":
                     sessionParams.setForceVerification();
-                    break;
-                case "--disable-auto-install-dependencies":
-                    if (!Flags.sdkDependencyInstallerDeprecation()) {
-                        sessionParams.setAutoInstallDependenciesEnabled(false);
-                    } else {
-                        throw new IllegalArgumentException("Unknown option " + opt);
-                    }
                     break;
                 default:
                     throw new IllegalArgumentException("Unknown option " + opt);
@@ -4098,7 +4170,7 @@ class PackageManagerShellCommand extends ShellCommand {
         }
     }
 
-    private static String checkAbiArgument(String abi) {
+    private static String checkAbiArgument(@Nullable String abi) {
         if (TextUtils.isEmpty(abi)) {
             throw new IllegalArgumentException("Missing ABI argument");
         }
@@ -4347,7 +4419,7 @@ class PackageManagerShellCommand extends ShellCommand {
         return 0;
     }
 
-    private Pair<ParcelFileDescriptor, Long> openInFile(String inPath, long sizeBytes)
+    private Pair<ParcelFileDescriptor, Long> openInFile(@Nullable String inPath, long sizeBytes)
             throws IOException {
         final ParcelFileDescriptor fd;
         if (STDIN_PATH.equals(inPath)) {
@@ -4459,18 +4531,6 @@ class PackageManagerShellCommand extends ShellCommand {
         try {
             session = new PackageInstaller.Session(
                     mInterface.getPackageInstaller().openSession(sessionId));
-            if (!com.android.art.flags.Flags.artManagedInstallFilesValidationApi()
-                    && !session.isMultiPackage()
-                    && !session.isStaged()) {
-                // Validity check that all .dm files match an apk.
-                // (The installer does not support standalone .dm files and will not process them.)
-                try {
-                    DexMetadataHelper.validateDexPaths(session.getNames());
-                } catch (IllegalStateException | IOException e) {
-                    pw.println(
-                            "Warning [Could not validate the dex paths: " + e.getMessage() + "]");
-                }
-            }
             final LocalIntentReceiver receiver = new LocalIntentReceiver();
             session.commit(receiver.getIntentSender());
             if (!session.isStaged()) {
@@ -4621,7 +4681,7 @@ class PackageManagerShellCommand extends ShellCommand {
         }
     }
 
-    private String loadText(PackageItemInfo pii, int res, CharSequence nonLocalized)
+    private String loadText(PackageItemInfo pii, int res, @Nullable CharSequence nonLocalized)
             throws RemoteException {
         if (nonLocalized != null) {
             return nonLocalized.toString();
@@ -4855,6 +4915,44 @@ class PackageManagerShellCommand extends ShellCommand {
         return 0;
     }
 
+    private int runSetDeveloperVerificationPolicy() throws RemoteException {
+        final PrintWriter pw = getOutPrintWriter();
+        int userId = UserHandle.USER_ALL;
+
+        String opt;
+        while ((opt = getNextOption()) != null) {
+            if (opt.equals("--user")) {
+                userId = UserHandle.parseUserArg(getNextArgRequired());
+                if (userId != UserHandle.USER_ALL && userId != UserHandle.USER_CURRENT) {
+                    UserManagerInternal umi =
+                            LocalServices.getService(UserManagerInternal.class);
+                    UserInfo userInfo = umi.getUserInfo(userId);
+                    if (userInfo == null) {
+                        pw.println("Failure [user " + userId + " doesn't exist]");
+                        return 1;
+                    }
+                }
+            } else {
+                pw.println("Error: Unknown option: " + opt);
+                return 1;
+            }
+        }
+        final int translatedUserId =
+                translateUserId(userId, UserHandle.USER_SYSTEM,
+                        "runGetDeveloperVerificationPolicy");
+
+        final int policy = parseDeveloperVerificationPolicy(getNextArgRequired());
+
+        try {
+            final IPackageInstaller installer = mInterface.getPackageInstaller();
+            installer.setDeveloperVerificationPolicy(policy,  translatedUserId);
+        } catch (Exception e) {
+            pw.println("Failure [" + e.getMessage() + "]");
+            return 1;
+        }
+        return 0;
+    }
+
     private int runGetDeveloperVerificationServiceProvider() {
         final PrintWriter pw = getOutPrintWriter();
         try {
@@ -4877,7 +4975,7 @@ class PackageManagerShellCommand extends ShellCommand {
         try {
             final IPackageInstaller installer = mInterface.getPackageInstaller();
             final String packageName = getNextArgRequired();
-            final int policy = Integer.parseInt(getNextArgRequired());
+            final int policy = parseDeveloperVerificationPolicy(getNextArgRequired());
             final int firstResult = Integer.parseInt(getNextArgRequired());
             final List<Integer> results = new ArrayList<>(1);
             results.add(firstResult);
@@ -4895,6 +4993,19 @@ class PackageManagerShellCommand extends ShellCommand {
             return 1;
         }
         return 0;
+    }
+
+    private int parseDeveloperVerificationPolicy(String policy) {
+        return switch (policy.toLowerCase()) {
+            case "none" -> PackageInstaller.DEVELOPER_VERIFICATION_POLICY_NONE;
+            case "open", "fail_open" ->
+                    PackageInstaller.DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_OPEN;
+            case "warn", "warning" ->
+                    PackageInstaller.DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_WARN;
+            case "closed", "fail_closed" ->
+                    PackageInstaller.DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_CLOSED;
+            default -> Integer.parseInt(policy);
+        };
     }
 
     private int runClearDeveloperVerificationResult() {
@@ -4988,6 +5099,15 @@ class PackageManagerShellCommand extends ShellCommand {
         pw.println("  list users");
         pw.println("    Prints all users.");
         pw.println("");
+        pw.println("  list registered-app-stores [--only-installed] [--force-fetch]");
+        pw.println("      [--user USER_ID]");
+        pw.println("    Prints all currently allowlisted registered app stores on the device.");
+        pw.println("    Options:");
+        pw.println("      --only-installed: filter to only show installed registered app stores");
+        pw.println("      --force-fetch: force re-querying the allowlist from AllowlistManager");
+        pw.println("          before listing");
+        pw.println("      --user USER_ID: specify user ID, defaults to current user");
+        pw.println("");
         pw.println("  resolve-activity [--brief] [--components] [--query-flags FLAGS]");
         pw.println("       [--user USER_ID] INTENT");
         pw.println("    Prints the activity that resolves to the given INTENT.");
@@ -5072,10 +5192,8 @@ class PackageManagerShellCommand extends ShellCommand {
                 + "#compiler_filters");
         pw.println("          or 'skip'");
         pw.println("      --force-verification: if set, enable the verification for this install");
-        if (!Flags.sdkDependencyInstallerDeprecation()) {
-            pw.println("      --disable-auto-install-dependencies: if set, any missing shared");
-            pw.println("          library dependencies will not be auto-installed");
-        }
+        pw.println("      --allow-persistent: allow updating persistent apps on userdebug/eng "
+                + "builds");
         pw.println("");
         pw.println("  install-existing [--user USER_ID|all|current]");
         pw.println("       [--instant] [--full] [--wait] [--restrict-permissions] PACKAGE");
@@ -5226,8 +5344,11 @@ class PackageManagerShellCommand extends ShellCommand {
         pw.println("  list users");
         pw.println("    Lists the current users.");
         pw.println("");
-        pw.println("  create-user [--profileOf USER_ID] [--managed] [--restricted] [--guest]");
-        pw.println("       [--user-type USER_TYPE] [--ephemeral] [--for-testing] [--pre-create-only]   USER_NAME");
+        pw.println("  create-user [--profileOf USER_ID] [--managed] [--restricted] [--guest] "
+                + "[--demo]");
+        pw.println("       [--user-type USER_TYPE] [--ephemeral] [--for-testing]"
+                + (android.multiuser.Flags.disablePrecreatedUsers() ? "" : " [--pre-create-only]")
+                +  "   USER_NAME");
         pw.println("    Create a new user with the given USER_NAME, printing the new user identifier");
         pw.println("    of the user.");
         // TODO(b/142482943): Consider fetching the list of user types from UMS.
@@ -5236,6 +5357,7 @@ class PackageManagerShellCommand extends ShellCommand {
         pw.println("      --managed is shorthand for '--user-type android.os.usertype.profile.MANAGED'.");
         pw.println("      --restricted is shorthand for '--user-type android.os.usertype.full.RESTRICTED'.");
         pw.println("      --guest is shorthand for '--user-type android.os.usertype.full.GUEST'.");
+        pw.println("      --demo is shorthand for '--user-type android.os.usertype.full.DEMO'.");
         pw.println("");
         pw.println("  remove-user [--set-ephemeral-if-in-use | --wait] USER_ID");
         pw.println("    Remove the user with the given USER_IDENTIFIER, deleting all data");
@@ -5355,6 +5477,17 @@ class PackageManagerShellCommand extends ShellCommand {
         pw.println("    all the future installation sessions");
         pw.println("      --user: show the policy of the given user (SYSTEM_USER if unspecified)");
         pw.println("");
+        pw.println("  set-developer-verification-policy [--user USER_ID] <POLICY>");
+        pw.println("    Sets the current verification enforcement policy which will be applied to");
+        pw.println("    all the future installation sessions. Note that the shell user typically");
+        pw.println("    does not have this permission.");
+        pw.println("      --user: show the policy of the given user (SYSTEM_USER if unspecified)");
+        pw.println("      The valid verification policy values are:");
+        pw.println("        0 [none]: Do not block installs, regardless of verification result.");
+        pw.println("        1 [open]: Only block installs when verification fails.");
+        pw.println("        2 [warning]: The same as fail open.");
+        pw.println("        3 [closed]: Block installs when verification fails or cannot perform.");
+        pw.println("");
         pw.println("  get-developer-verification-service-provider");
         pw.println("    Displays component name of developer verification service provider.");
         pw.println("      --user: show the policy of the given user (SYSTEM_USER if unspecified)");
@@ -5384,12 +5517,34 @@ class PackageManagerShellCommand extends ShellCommand {
         pw.println("    If the package name is not specified, clear all previously set");
         pw.println("    developer verification enforcement policy and results of future sessions");
         pw.println("");
+        pw.println("  setup-fsv PATH");
+        pw.println("    Manually enable fs-verity for the file at PATH using VerityUtils.");
+        pw.println("");
         pw.println("");
         printArtServiceHelp();
         pw.println("");
         mDomainVerificationShell.printHelp(pw);
         pw.println("");
         Intent.printIntentArgsHelp(pw, "");
+    }
+
+    private int runSetupFsv() {
+        final PrintWriter pw = getOutPrintWriter();
+        final String path = getNextArg();
+        if (path == null) {
+            pw.println("Error: no path specified");
+            return 1;
+        }
+
+        try {
+            com.android.internal.security.VerityUtils.setUpFsverity(path);
+            pw.println("Success: fs-verity enabled for " + path);
+            return 0;
+        } catch (java.io.IOException e) {
+            pw.println("Error: failed to set up fs-verity for " + path);
+            e.printStackTrace(pw);
+            return 1;
+        }
     }
 
     private void printArtServiceHelp() {

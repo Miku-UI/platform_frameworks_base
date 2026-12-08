@@ -16,6 +16,7 @@
 
 package com.android.server.locksettings;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -222,7 +223,12 @@ public class LockSettingsStorageTests {
                         }
                     } catch (InterruptedException | BrokenBarrierException e) {
                         failure.compareAndSet(null, e);
-                        return;
+                    } catch (Throwable e) {
+                        // On Ravenwood, even when a BG thread throws, the runtime may try to
+                        // recover from it, rather than crashing the whole process.
+                        // We reset the barrier to ensure the other threads wouldn't wait anymore.
+                        barrier.reset();
+                        throw e;
                     }
                 }
             });
@@ -294,7 +300,7 @@ public class LockSettingsStorageTests {
     }
 
     @Test
-    public void testProfileLock_ReadWriteChildProfileLock() {
+    public void testProfileLock_ReadWriteChildProfileLock() throws Exception {
         assertFalse(mStorage.hasChildProfileLock(20));
         mStorage.writeChildProfileLock(20, PASSWORD);
         assertArrayEquals(PASSWORD, mStorage.readChildProfileLock(20));
@@ -357,7 +363,7 @@ public class LockSettingsStorageTests {
     }
 
     @Test
-    public void testSyntheticPasswordState() {
+    public void testSyntheticPasswordState() throws Exception {
         final byte[] data = {1,2,3,4};
         mStorage.writeSyntheticPasswordState(10, 1234L, "state", data);
         assertArrayEquals(data, mStorage.readSyntheticPasswordState(10, 1234L, "state"));
@@ -465,7 +471,7 @@ public class LockSettingsStorageTests {
     }
 
     @Test
-    public void testRepairMode_writeGatekeeperPersistentData() {
+    public void testRepairMode_writeGatekeeperPersistentData() throws Exception {
         mStorage.writeRepairModePersistentData(
                 PersistentData.TYPE_SP_GATEKEEPER, SOME_USER_ID, PAYLOAD);
 
@@ -475,7 +481,7 @@ public class LockSettingsStorageTests {
     }
 
     @Test
-    public void testRepairMode_writeWeaverPersistentData() {
+    public void testRepairMode_writeWeaverPersistentData() throws Exception {
         mStorage.writeRepairModePersistentData(
                 PersistentData.TYPE_SP_WEAVER, SOME_USER_ID, PAYLOAD);
 

@@ -17,11 +17,12 @@
 package com.android.systemui.statusbar.notification.stack
 
 import android.util.IndentingPrintWriter
+import com.android.systemui.dump.util.printSection
+import com.android.systemui.dump.util.println
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent
+import com.android.systemui.statusbar.notification.stack.shared.model.NotificationShadeChildType
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState
-import com.android.systemui.util.printSection
-import com.android.systemui.util.println
 import java.util.function.Consumer
 
 /**
@@ -69,6 +70,15 @@ class ScrollViewFields {
      * tile from each edge in the QQS above notifications.
      */
     @JvmField var alignToInnerQqsTiles = false
+
+    /** Whether the NSSL should use accordion expansion during shade gesture. */
+    @JvmField var useAccordionExpansion = true
+
+    /**
+     * Set of logical child view types that should bypass the legacy NotificationStackScrollLayout
+     * clipping bounds.
+     */
+    @JvmField var unclippedChildTypes: Set<NotificationShadeChildType> = emptySet()
 
     /**
      * When internal NSSL expansion requires the stack to be scrolled (e.g. to keep an expanding
@@ -131,6 +141,7 @@ class ScrollViewFields {
             pw.println("interactive", interactive)
             pw.println("baseSidePadding", baseSidePadding)
             pw.println("alignToInnerQqsTiles", alignToInnerQqsTiles)
+            pw.println("useAccordionExpansion", useAccordionExpansion)
         }
     }
 }

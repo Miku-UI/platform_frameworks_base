@@ -16,13 +16,14 @@
 
 package com.android.systemui.qs.tiles
 
+import android.app.admin.flags.Flags
+import android.app.admin.policy.DeviceConnectivityManagement.MobileNetworks
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.internal.logging.MetricsLogger
 import com.android.settingslib.graph.SignalDrawable
 import com.android.systemui.animation.Expandable
@@ -37,7 +38,9 @@ import com.android.systemui.qs.QSHost
 import com.android.systemui.qs.QsEventLogger
 import com.android.systemui.qs.asQSTileIcon
 import com.android.systemui.qs.logging.QSLogger
+import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.tileimpl.QSTileImpl
+import com.android.systemui.qs.tiles.base.shared.logging.QSTileLogger
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfigProvider
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.dialog.InternetDetailsViewModel
@@ -46,6 +49,7 @@ import com.android.systemui.qs.tiles.impl.cell.domain.interactor.MobileDataTileU
 import com.android.systemui.qs.tiles.impl.cell.domain.model.MobileDataTileModel
 import com.android.systemui.qs.tiles.impl.cell.ui.mapper.MobileDataTileMapper
 import com.android.systemui.user.data.repository.UserRepository
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -68,6 +72,7 @@ constructor(
     private val tileMapper: MobileDataTileMapper,
     private val userActionInteractor: MobileDataTileUserActionInteractor,
     private val internetDetailsViewModelFactory: InternetDetailsViewModel.Factory,
+    private val qsTileLogger: QSTileLogger,
 ) :
     QSTileImpl<QSTile.State?>(
         host,
@@ -112,6 +117,10 @@ constructor(
         val model = arg as? MobileDataTileModel ?: return
         tileState = tileMapper.map(config, model)
 
+        if (Flags.policyStreamliningCellularDataUsage()) {
+            checkIfPolicyEnforcedByAdmin(state, MobileNetworks.CELLULAR_DATA_USAGE)
+        }
+
         state?.apply {
             this.state = tileState.activationState.legacyState
             icon =
@@ -139,10 +148,17 @@ constructor(
     }
 
     override fun isAvailable(): Boolean {
-        return dataInteractor.isTileSupported() && currentTileUser == userRepository.mainUserId
+        val isSupported = dataInteractor.isTileSupported()
+        val mainUser = userRepository.mainUserId
+        qsTileLogger.logInfo(
+            MobileDataTile.tileSpec,
+            "isAvailable: isSupported=$isSupported, currentTileUser=$currentTileUser, mainUserId=$mainUser",
+        )
+        return isSupported && currentTileUser == mainUser
     }
 
     companion object {
         const val TILE_SPEC = "cell"
+        val tileSpec = TileSpec.create(TILE_SPEC)
     }
 }

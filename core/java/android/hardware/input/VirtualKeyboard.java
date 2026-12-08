@@ -17,6 +17,7 @@
 package android.hardware.input;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
@@ -35,8 +36,6 @@ import java.util.Objects;
  *
  * <p>This registers an InputDevice that is interpreted like a physically-connected device and
  * dispatches received events to it.</p>
- *
- * @hide
  */
 @SystemApi
 public class VirtualKeyboard implements Closeable {
@@ -48,7 +47,7 @@ public class VirtualKeyboard implements Closeable {
 
     private final VirtualKeyboardConfig mConfig;
 
-    /** @hide */
+    @Hide
     public VirtualKeyboard(VirtualKeyboardConfig config, IVirtualKeyboard virtualKeyboard) {
         mConfig = config;
         mVirtualKeyboard = Objects.requireNonNull(virtualKeyboard);
@@ -80,7 +79,6 @@ public class VirtualKeyboard implements Closeable {
      *
      * @return The input device id of this device.
      * @see InputDevice#getId()
-     * @hide
      */
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_CREATE_VIRTUAL_KEYBOARD_API)
     @SystemApi
@@ -109,7 +107,6 @@ public class VirtualKeyboard implements Closeable {
 
     /**
      * @return The id of the {@link android.view.InputDevice} corresponding to this keyboard.
-     * @hide
      */
     // TODO(b/423975806): Remove once the system api is unflagged
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.

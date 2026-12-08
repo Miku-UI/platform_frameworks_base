@@ -16,15 +16,13 @@
 
 package android.app.supervision;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.os.PersistableBundle;
 
-/**
- * Local system service interface for {@link SupervisionService}.
- *
- * @hide Only for use within Android OS.
- */
+/** Local system service interface for {@link SupervisionService}. */
+@Hide
 public abstract class SupervisionManagerInternal {
     /**
      * Returns whether the app with given process uid is the active supervision app.

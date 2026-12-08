@@ -37,7 +37,6 @@ import static com.android.server.job.JobSchedulerService.sElapsedRealtimeClock;
 import static com.android.server.job.controllers.FlexibilityController.FLEXIBLE_CONSTRAINTS;
 import static com.android.server.job.controllers.FlexibilityController.FcConfig.DEFAULT_FALLBACK_FLEXIBILITY_DEADLINES;
 import static com.android.server.job.controllers.FlexibilityController.FcConfig.DEFAULT_UNSEEN_CONSTRAINT_GRACE_PERIOD_MS;
-import static com.android.server.job.controllers.FlexibilityController.FcConfig.KEY_APPLIED_CONSTRAINTS;
 import static com.android.server.job.controllers.FlexibilityController.FcConfig.KEY_DEADLINE_PROXIMITY_LIMIT;
 import static com.android.server.job.controllers.FlexibilityController.FcConfig.KEY_FALLBACK_FLEXIBILITY_DEADLINE;
 import static com.android.server.job.controllers.FlexibilityController.FcConfig.KEY_FALLBACK_FLEXIBILITY_DEADLINES;
@@ -48,7 +47,6 @@ import static com.android.server.job.controllers.FlexibilityController.SYSTEM_WI
 import static com.android.server.job.controllers.JobStatus.CONSTRAINT_BATTERY_NOT_LOW;
 import static com.android.server.job.controllers.JobStatus.CONSTRAINT_CHARGING;
 import static com.android.server.job.controllers.JobStatus.CONSTRAINT_CONNECTIVITY;
-import static com.android.server.job.controllers.JobStatus.CONSTRAINT_CONTENT_TRIGGER;
 import static com.android.server.job.controllers.JobStatus.CONSTRAINT_FLEXIBLE;
 import static com.android.server.job.controllers.JobStatus.CONSTRAINT_IDLE;
 import static com.android.server.job.controllers.JobStatus.NO_LATEST_RUNTIME;
@@ -56,6 +54,7 @@ import static com.android.server.job.controllers.JobStatus.NO_LATEST_RUNTIME;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -65,6 +64,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -83,9 +83,10 @@ import android.net.NetworkRequest;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.UserHandle;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
 import android.telephony.TelephonyManager;
-import android.telephony.UiccSlotMapping;
 import android.util.ArraySet;
 import android.util.EmptyArray;
 import android.util.SparseArray;
@@ -93,6 +94,7 @@ import android.util.SparseArray;
 import com.android.server.AppSchedulingModuleThread;
 import com.android.server.DeviceIdleInternal;
 import com.android.server.LocalServices;
+import com.android.server.job.Flags;
 import com.android.server.job.JobSchedulerInternal;
 import com.android.server.job.JobSchedulerService;
 import com.android.server.job.JobStore;
@@ -101,6 +103,7 @@ import libcore.junit.util.compat.CoreCompatChangeRule;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -114,12 +117,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 
+@EnableFlags(Flags.FLAG_FLEX_EVERYTHING)
+@SuppressWarnings("GuardedBy")
 public class FlexibilityControllerTest {
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     private static final String SOURCE_PACKAGE = "com.android.frameworks.mockingservicestests";
     private static final int SOURCE_USER_ID = 0;
     private static final long FROZEN_TIME = 100L;
@@ -207,7 +214,7 @@ public class FlexibilityControllerTest {
         JobSchedulerService.sElapsedRealtimeClock =
                 Clock.fixed(Instant.ofEpochMilli(FROZEN_TIME), ZoneOffset.UTC);
         // Set empty set of privileged apps.
-        setSimSlotMappings(null);
+        setActiveModemCount(0);
         setPowerWhitelistExceptIdle();
         // Initialize real objects.
         doReturn(Long.MAX_VALUE).when(mPrefetchController).getNextEstimatedLaunchTimeLocked(any());
@@ -215,6 +222,7 @@ public class FlexibilityControllerTest {
                 ArgumentCaptor.forClass(BroadcastReceiver.class);
         mFlexibilityController = new FlexibilityController(mJobSchedulerService,
                 mPrefetchController);
+        mFlexibilityController.startTrackingLocked();
         mFcConfig = mFlexibilityController.getFcConfig();
 
         mSourceUid = AppGlobals.getPackageManager().getPackageUid(SOURCE_PACKAGE, 0, 0);
@@ -226,7 +234,6 @@ public class FlexibilityControllerTest {
                         + ",200=50|60|70|80"
                         + ",100=50|60|70|80");
         setDeviceConfigLong(KEY_DEADLINE_PROXIMITY_LIMIT, 0L);
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, FLEXIBLE_CONSTRAINTS);
         waitForQuietModuleThread();
 
         verify(mContext).registerReceiver(receiverCaptor.capture(),
@@ -237,8 +244,14 @@ public class FlexibilityControllerTest {
 
     @After
     public void teardown() {
-        if (mMockingSession != null) {
-            mMockingSession.finishMocking();
+        try {
+            if (mMockingSession != null) {
+                mMockingSession.finishMocking();
+            }
+        } finally {
+            if (mJobStore != null) {
+                mJobStore.shutdownForTesting();
+            }
         }
     }
 
@@ -308,118 +321,6 @@ public class FlexibilityControllerTest {
             assertEquals(Integer.bitCount(FLEXIBLE_CONSTRAINTS),
                     defaultPercentsToDrop.valueAt(i).length);
         }
-    }
-
-    @Test
-    public void testAppliedConstraints() {
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, FLEXIBLE_CONSTRAINTS);
-
-        // Add connectivity to require 4 constraints
-        JobStatus connJs = createJobStatus("testAppliedConstraints",
-                createJob(0).setRequiredNetworkType(NETWORK_TYPE_ANY));
-        JobStatus nonConnJs = createJobStatus("testAppliedConstraints",
-                createJob(1).setRequiredNetworkType(NETWORK_TYPE_NONE));
-
-        mFlexibilityController.maybeStartTrackingJobLocked(connJs, null);
-        mFlexibilityController.maybeStartTrackingJobLocked(nonConnJs, null);
-
-        assertEquals(4, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(3, nonConnJs.getNumAppliedFlexibleConstraints());
-
-        mFlexibilityController.setConstraintSatisfied(
-                CONSTRAINT_BATTERY_NOT_LOW, true,
-                JobSchedulerService.sElapsedRealtimeClock.millis() - HOUR_IN_MILLIS);
-        mFlexibilityController.setConstraintSatisfied(
-                CONSTRAINT_CHARGING, false,
-                JobSchedulerService.sElapsedRealtimeClock.millis() - HOUR_IN_MILLIS);
-        mFlexibilityController.setConstraintSatisfied(
-                CONSTRAINT_IDLE, false,
-                JobSchedulerService.sElapsedRealtimeClock.millis() - HOUR_IN_MILLIS);
-        mFlexibilityController.setConstraintSatisfied(
-                CONSTRAINT_CONNECTIVITY, true,
-                JobSchedulerService.sElapsedRealtimeClock.millis() - HOUR_IN_MILLIS);
-        connJs.setTransportAffinitiesSatisfied(true);
-
-        synchronized (mFlexibilityController.mLock) {
-            assertFalse(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertFalse(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS,
-                CONSTRAINT_BATTERY_NOT_LOW | CONSTRAINT_CONNECTIVITY);
-        waitForQuietModuleThread();
-
-        // Only battery-not-low (which is satisfied) applies to the non-connectivity job, so it
-        // should be able to run.
-        assertEquals(2, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(1, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, CONSTRAINT_BATTERY_NOT_LOW);
-        waitForQuietModuleThread();
-
-        assertEquals(1, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(1, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, CONSTRAINT_CONNECTIVITY);
-        waitForQuietModuleThread();
-
-        // No constraints apply to the non-connectivity job, so it should be able to run.
-        assertEquals(1, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(0, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, CONSTRAINT_CHARGING);
-        waitForQuietModuleThread();
-
-        assertEquals(1, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(1, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertFalse(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertFalse(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, 0);
-        waitForQuietModuleThread();
-
-        // No constraints apply, so they should be able to run.
-        assertEquals(0, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(0, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-
-        // Invalid constraint to apply.
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, CONSTRAINT_CONTENT_TRIGGER);
-        waitForQuietModuleThread();
-
-        // No constraints apply, so they should be able to run.
-        assertEquals(0, connJs.getNumAppliedFlexibleConstraints());
-        assertEquals(0, nonConnJs.getNumAppliedFlexibleConstraints());
-        synchronized (mFlexibilityController.mLock) {
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(connJs));
-            assertTrue(mFlexibilityController.hasEnoughSatisfiedConstraintsLocked(nonConnJs));
-        }
-    }
-
-    @Test
-    public void testOnConstantsUpdated_AppliedConstraints() {
-        JobStatus js = createJobStatus("testDefaultFlexibilityConfig", createJob(0));
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, 0);
-        assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(js));
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, FLEXIBLE_CONSTRAINTS);
-        assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(js));
     }
 
     @Test
@@ -1175,11 +1076,7 @@ public class FlexibilityControllerTest {
         // initialization.
         setCarrierPrivilegedAppList(2, carrier2Pkg);
 
-        UiccSlotMapping sim1 = mock(UiccSlotMapping.class);
-        UiccSlotMapping sim2 = mock(UiccSlotMapping.class);
-        doReturn(1).when(sim1).getLogicalSlotIndex();
-        doReturn(2).when(sim2).getLogicalSlotIndex();
-        setSimSlotMappings(List.of(sim1, sim2));
+        setActiveModemCount(3);
 
         JobStatus jsHighC1P1 = createJobStatus("testCarrierPrivilegedAppBypass",
                 createJob(0).setPriority(JobInfo.PRIORITY_HIGH), carrier1Pkg1);
@@ -1278,7 +1175,7 @@ public class FlexibilityControllerTest {
         }
 
         // Remove a SIM slot. The relevant app's should no longer have exempted jobs.
-        setSimSlotMappings(List.of(sim1));
+        setActiveModemCount(2);
         synchronized (mFlexibilityController.mLock) {
             assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1P1));
             assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1P1));
@@ -1296,6 +1193,78 @@ public class FlexibilityControllerTest {
             assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultNCP));
             assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsLowNCP));
             assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsMinNCP));
+        }
+    }
+
+    @Test
+    public void testCarrierPrivilegesSlotTransitions() throws Exception {
+        mFlexibilityController.onSystemServicesReady();
+
+        final String carrierPkg1 = "com.test.carrier.1.pkg";
+        final String carrierPkg2 = "com.test.carrier.2.pkg";
+        setPackageUid(carrierPkg1, 101);
+        setPackageUid(carrierPkg2, 102);
+
+        JobStatus jsHighC1 = createJobStatus("testCarrierPrivilegesSlotTransitions",
+                createJob(0).setPriority(JobInfo.PRIORITY_HIGH), carrierPkg1);
+        JobStatus jsDefaultC1 = createJobStatus("testCarrierPrivilegesSlotTransitions",
+                createJob(0).setPriority(JobInfo.PRIORITY_DEFAULT), carrierPkg1);
+        JobStatus jsHighC2 = createJobStatus("testCarrierPrivilegesSlotTransitions",
+                createJob(0).setPriority(JobInfo.PRIORITY_HIGH), carrierPkg2);
+        JobStatus jsDefaultC2 = createJobStatus("testCarrierPrivilegesSlotTransitions",
+                createJob(0).setPriority(JobInfo.PRIORITY_DEFAULT), carrierPkg2);
+
+        // Start with 3 active modems with no carrier apps on any slot.
+        setActiveModemCount(3);
+
+        // Verify reducing modems from 3 to 1 when slots 1 and 2 had no packages registered
+        // does not throw a NullPointerException and cleans up properly.
+        setActiveModemCount(1);
+
+        synchronized (mFlexibilityController.mLock) {
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC2));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC2));
+        }
+
+        // Set carrier apps on slot 0
+        setCarrierPrivilegedAppList(0, carrierPkg1);
+        synchronized (mFlexibilityController.mLock) {
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC2));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC2));
+        }
+
+        // Increase active modems to 2
+        setActiveModemCount(2);
+        // Set carrier apps on slot 1
+        setCarrierPrivilegedAppList(1, carrierPkg2);
+        synchronized (mFlexibilityController.mLock) {
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC2));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC2));
+        }
+
+        // Remap / move carrierPkg2 to slot 0 and remove slot 1
+        setCarrierPrivilegedAppList(0, carrierPkg2);
+        setActiveModemCount(1);
+        synchronized (mFlexibilityController.mLock) {
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC2));
+            assertTrue(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC2));
+        }
+
+        // Reduce active modems to 0
+        setActiveModemCount(0);
+        synchronized (mFlexibilityController.mLock) {
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC1));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsHighC2));
+            assertFalse(mFlexibilityController.isFlexibilitySatisfiedLocked(jsDefaultC2));
         }
     }
 
@@ -1918,6 +1887,7 @@ public class FlexibilityControllerTest {
         doReturn(true).when(mPackageManager).hasSystemFeature(feature);
         mFlexibilityController =
                 new FlexibilityController(mJobSchedulerService, mPrefetchController);
+        mFlexibilityController.startTrackingLocked();
         assertFalse(mFlexibilityController.isEnabled());
 
         JobStatus js = createJobStatus("testUnsupportedDevice", createJob(0));
@@ -1925,14 +1895,43 @@ public class FlexibilityControllerTest {
         mFlexibilityController.maybeStartTrackingJobLocked(js, null);
         assertTrue(js.isConstraintSatisfied(CONSTRAINT_FLEXIBLE));
 
-        setDeviceConfigInt(KEY_APPLIED_CONSTRAINTS, FLEXIBLE_CONSTRAINTS);
-        assertFalse(mFlexibilityController.isEnabled());
-
         ArrayList<ArraySet<JobStatus>> jobs =
                 mFlexibilityController.mFlexibilityTracker.getArrayList();
         for (int i = 0; i < jobs.size(); i++) {
             assertEquals(0, jobs.get(i).size());
         }
+    }
+
+    @Test
+    public void testStartTrackingLocked() {
+        clearInvocations(mContext, mPrefetchController);
+
+        FlexibilityController fc =
+                new FlexibilityController(mJobSchedulerService, mPrefetchController);
+        // Receiver and listener should not be registered during instantiation
+        verify(mContext, never()).registerReceiver(any(), any());
+        verify(mPrefetchController, never()).registerPrefetchChangedListener(any());
+
+        // Receiver and listener should be registered after startTrackingLocked()
+        fc.startTrackingLocked();
+        verify(mContext).registerReceiver(any(),
+                ArgumentMatchers.argThat(filter ->
+                        filter.hasAction(PowerManager.ACTION_POWER_SAVE_WHITELIST_CHANGED)));
+        verify(mPrefetchController).registerPrefetchChangedListener(fc.mPrefetchChangedListener);
+    }
+
+    @Test
+    public void testStartTrackingLocked_disabledDoesNotRegister() {
+        clearInvocations(mContext, mPrefetchController);
+        doReturn(true).when(mPackageManager).hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE);
+
+        FlexibilityController fc =
+                new FlexibilityController(mJobSchedulerService, mPrefetchController);
+        assertFalse(fc.isEnabled());
+
+        fc.startTrackingLocked();
+        verify(mContext, never()).registerReceiver(any(), any());
+        verify(mPrefetchController, never()).registerPrefetchChangedListener(any());
     }
 
     private void setCarrierPrivilegedAppList(int logicalIndex, String... packages) {
@@ -1963,23 +1962,30 @@ public class FlexibilityControllerTest {
         }
     }
 
-    private void setSimSlotMappings(@Nullable Collection<UiccSlotMapping> simSlotMapping) {
+    private void setActiveModemCount(int numPhones) {
         clearInvocations(mTelephonyManager);
-        final Collection<UiccSlotMapping> returnedMapping = simSlotMapping == null
-                ? Collections.emptyList() : simSlotMapping;
-        doReturn(returnedMapping).when(mTelephonyManager).getSimSlotMapping();
+        doReturn(numPhones).when(mTelephonyManager).getActiveModemCount();
         if (mBroadcastReceiver != null) {
             final Intent intent = new Intent(TelephonyManager.ACTION_MULTI_SIM_CONFIG_CHANGED);
             mBroadcastReceiver.onReceive(mContext, intent);
             waitForQuietModuleThread();
         }
-        if (returnedMapping.size() > 0) {
+        if (numPhones < mCarrierPrivilegedCallbacks.size()) {
+            for (int i = mCarrierPrivilegedCallbacks.size() - 1; i >= numPhones; --i) {
+                final TelephonyManager.CarrierPrivilegesCallback callback =
+                        mCarrierPrivilegedCallbacks.get(i);
+                assertNotNull(callback);
+                verify(mTelephonyManager).unregisterCarrierPrivilegesCallback(callback);
+                mCarrierPrivilegedCallbacks.remove(i);
+            }
+        }
+        if (numPhones > 0) {
             ArgumentCaptor<TelephonyManager.CarrierPrivilegesCallback> callbackCaptor =
                     ArgumentCaptor.forClass(TelephonyManager.CarrierPrivilegesCallback.class);
             ArgumentCaptor<Integer> logicalIndexCaptor = ArgumentCaptor.forClass(Integer.class);
 
             final int minExpectedNewRegistrations = Math.max(0,
-                    returnedMapping.size() - mCarrierPrivilegedCallbacks.size());
+                    numPhones - mCarrierPrivilegedCallbacks.size());
             verify(mTelephonyManager, atLeast(minExpectedNewRegistrations))
                     .registerCarrierPrivilegesCallback(
                             logicalIndexCaptor.capture(), any(), callbackCaptor.capture());

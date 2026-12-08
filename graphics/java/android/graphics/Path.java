@@ -16,13 +16,11 @@
 
 package android.graphics;
 
-import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Size;
-
-import com.android.graphics.flags.Flags;
 
 import dalvik.annotation.optimization.CriticalNative;
 import dalvik.annotation.optimization.FastNative;
@@ -45,9 +43,7 @@ public class Path {
                         Path.class.getClassLoader(), nGetFinalizer());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final long mNativePath;
 
     /**
@@ -73,11 +69,7 @@ public class Path {
      * This does NOT change the fill-type setting.
      */
     public void reset() {
-        // We promised not to change this, so preserve it around the native
-        // call, which does now reset fill type.
-        final FillType fillType = getFillType();
         nReset(mNativePath);
-        setFillType(fillType);
     }
 
     /**
@@ -312,7 +304,6 @@ public class Path {
      *
      * @param bounds Returns the computed bounds of the path's control points.
      */
-    @FlaggedApi(Flags.FLAG_EXACT_COMPUTE_BOUNDS)
     public void computeBounds(@NonNull RectF bounds) {
         nComputeBounds(mNativePath, bounds);
     }
@@ -772,7 +763,7 @@ public class Path {
         nTransform(mNativePath, matrix.ni());
     }
 
-    /** @hide */
+    @Hide
     public final long readOnlyNI() {
         return mNativePath;
     }

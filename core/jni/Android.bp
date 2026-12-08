@@ -95,6 +95,7 @@ cc_defaults_for_libandroid_runtime {
         "android_util_StringBlock.cpp",
         "android_util_XmlBlock.cpp",
         "android_util_jar_StrictJarFile.cpp",
+        "android_view_BlurRegion.cpp",
         "android_view_InputDevice.cpp",
         "android_view_KeyCharacterMap.cpp",
         "android_view_KeyEvent.cpp",
@@ -112,6 +113,7 @@ cc_defaults_for_libandroid_runtime {
 
     include_dirs: [
         "external/skia/include/private",
+        "frameworks/av/services/audiopolicy/common/managerdefinitions/include",
         "frameworks/base/media/jni",
         "system/media/camera/include",
         "system/media/private/camera/include",
@@ -132,7 +134,7 @@ cc_defaults_for_libandroid_runtime {
 
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
-        "latest_android_media_audio_common_types_cpp_target_shared",
+        "system_android_media_audio_common_types_cpp_target_shared",
     ],
 
     target: {
@@ -164,6 +166,7 @@ cc_defaults_for_libandroid_runtime {
                 "android_graphics_GraphicBuffer.cpp",
                 "android_graphics_SurfaceTexture.cpp",
                 "android_view_CompositionSamplingListener.cpp",
+                "android_view_contentcapture_ContentCaptureNativeHelpers.cpp",
                 "android_view_DisplayEventReceiver.cpp",
                 "android_view_InputChannel.cpp",
                 "android_view_InputEventReceiver.cpp",
@@ -215,6 +218,7 @@ cc_defaults_for_libandroid_runtime {
                 "android_media_AudioTrack.cpp",
                 "android_media_AudioAttributes.cpp",
                 "android_media_AudioProductStrategies.cpp",
+                "android_media_AudioRoutingCache.cpp",
                 "android_media_AudioVolumeGroups.cpp",
                 "android_media_DeviceCallback.cpp",
                 "android_media_MediaMetricsJNI.cpp",
@@ -249,6 +253,7 @@ cc_defaults_for_libandroid_runtime {
                 "android_backup_BackupDataOutput.cpp",
                 "android_backup_FileBackupHelperBase.cpp",
                 "android_backup_BackupHelperDispatcher.cpp",
+                "android_app_MemoryBudgetManager.cpp",
                 "android_app_PropertyInvalidatedCache.cpp",
                 "android_app_backup_FullBackup.cpp",
                 "android_content_res_ObbScanner.cpp",
@@ -288,19 +293,10 @@ cc_defaults_for_libandroid_runtime {
                 "android_tracing_PerfettoDataSourceInstance.cpp",
                 "android_tracing_PerfettoProducer.cpp",
                 "com_android_internal_protolog.cpp",
-            ] + select(release_flag("RELEASE_NATIVE_FRAMEWORK_PROTOTYPE"), {
-                true: [
-                    "android_os_NativeZygoteProcess.cpp",
-                ],
-                default: [],
-            }),
+                "android_os_NativeZygoteProcess.cpp",
+            ],
 
-            cppflags: select(release_flag("RELEASE_NATIVE_FRAMEWORK_PROTOTYPE"), {
-                true: [
-                    "-DANDROID_NATIVE_FRAMEWORK_PROTOTYPE",
-                ],
-                default: [],
-            }) + select(release_flag("RELEASE_BUILD_EXECUTE_ONLY_MEMORY"), {
+            cppflags: select(release_flag("RELEASE_BUILD_EXECUTE_ONLY_MEMORY"), {
                 true: [
                     "-DBUILD_EXECUTE_ONLY_MEMORY",
                 ],
@@ -311,21 +307,17 @@ cc_defaults_for_libandroid_runtime {
                 "libasync_safe",
                 "libbinderthreadstateutils",
                 "libdmabufinfo",
+                "libelfpolicy",
+                "libflatbuffers-cpp",
                 "libgenfslabelsversion.ffi",
-                "libgui_window_info_static",
+                "libgui_aidl_static",
                 "libnativehelper_lazy",
                 "libseccomp_policy",
                 "libgrallocusage",
                 "libscrypt_static",
                 "libstatssocket_lazy",
-                "libskia",
                 "pw_status",
-            ] + select(release_flag("RELEASE_NATIVE_FRAMEWORK_PROTOTYPE"), {
-                true: [
-                    "libflatbuffers-cpp",
-                ],
-                default: [],
-            }) + select(release_flag("RELEASE_BUILD_EXECUTE_ONLY_MEMORY"), {
+            ] + select(release_flag("RELEASE_BUILD_EXECUTE_ONLY_MEMORY"), {
                 true: [
                     "libtracing_perfetto",
                 ],
@@ -334,9 +326,11 @@ cc_defaults_for_libandroid_runtime {
 
             shared_libs: [
                 "libbase",
+                "libelfutils",
                 "libharfbuzz_ng",
                 "liblog",
                 "libmediautils",
+                "libmemorybudgetmanager",
                 "libminikin",
                 "libz",
                 "libguiflags",
@@ -405,7 +399,7 @@ cc_defaults_for_libandroid_runtime {
                 "libaudiobase",
                 "libaudioclient",
                 "libaudioclient_aidl_conversion",
-                "libaudiofoundation",
+                "libaudiofoundation_system",
                 "libaudiopolicy",
                 "libusbhost",
                 "libpdfium",
@@ -429,7 +423,6 @@ cc_defaults_for_libandroid_runtime {
                 "libultrahdr",
                 "libperfetto_c",
                 "libtracing_perfetto",
-                "libperfetto_framework_jni",
                 "libprotolog",
                 "pw_allocator",
             ],
@@ -447,14 +440,11 @@ cc_defaults_for_libandroid_runtime {
                 "flatbuffer_headers",
                 "tensorflow_headers",
                 "bpf_prog_headers",
-            ] + select(release_flag("RELEASE_NATIVE_FRAMEWORK_PROTOTYPE"), {
-                true: [
-                    "libzygote_messages_schema_headers",
-                ],
-                default: [],
-            }),
+                "libzygote_messages_schema_headers",
+            ],
             runtime_libs: [
                 "libidmap2",
+                "libperfetto_framework_jni",
             ],
         },
         android_x86_64: {
@@ -508,6 +498,7 @@ cc_defaults_for_libandroid_runtime {
                 "android_util_Binder.cpp",
 
                 "android_util_FileObserver.cpp",
+                "com_android_internal_os_ApplicationSharedMemory.cpp",
             ],
             static_libs: [
                 "libbinderthreadstateutils",
@@ -603,6 +594,7 @@ cc_library_host_shared {
     visibility: ["//frameworks/base/ravenwood"],
     cflags: [
         "-D__RAVENWOOD__",
+        "-DNATIVE_HELPER_EMULATE_ART_UTF_CHARS=1",
     ],
     shared_libs: [
         "libaconfig_storage_read_api_cc",
@@ -702,4 +694,11 @@ cc_aconfig_library {
             enabled: true,
         },
     },
+}
+
+filegroup {
+    name: "lib_audioRoutingCache_native",
+    srcs: [
+        "android_media_AudioRoutingCache.cpp",
+    ],
 }

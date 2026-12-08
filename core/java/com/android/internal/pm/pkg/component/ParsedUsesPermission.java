@@ -19,6 +19,7 @@ package com.android.internal.pm.pkg.component;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.content.pm.PackageInfo;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -31,6 +32,7 @@ import java.util.Set;
  * @hide
  */
 //@SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
+@RavenwoodKeepWholeClass
 public interface ParsedUsesPermission {
 
     /**
@@ -47,12 +49,19 @@ public interface ParsedUsesPermission {
     int FLAG_ONLY_FOR_LOCATION_BUTTON = PackageInfo.REQUESTED_PERMISSION_ONLY_FOR_LOCATION_BUTTON;
 
     /**
+     * App-declared environment restriction that limits the permission to the Private Compute Core
+     * environment.
+     */
+    int FLAG_PRIVATE_COMPUTE_CORE_ONLY = PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY;
+
+    /**
      * @hide
      */
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_NEVER_FOR_LOCATION,
-            FLAG_ONLY_FOR_LOCATION_BUTTON
+            FLAG_ONLY_FOR_LOCATION_BUTTON,
+            FLAG_PRIVATE_COMPUTE_CORE_ONLY
     })
     @interface UsesPermissionFlags {}
 

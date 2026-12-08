@@ -20,8 +20,8 @@ import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaMuxer;
 import android.util.ArrayMap;
-import android.util.Log;
 import android.util.Pair;
+import android.util.Slog;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -46,7 +46,7 @@ public class ScreenRecordingMuxer {
         mFiles = inputFileNames;
         mOutFile = outfileName;
         mFormat = format;
-        Log.d(TAG, "out: " + mOutFile + " , in: " + mFiles[0]);
+        Slog.d(TAG, "out: " + mOutFile + " , in: " + mFiles[0]);
     }
 
     /**
@@ -60,15 +60,14 @@ public class ScreenRecordingMuxer {
             try {
                 extractor.setDataSource(file);
             } catch (IOException e) {
-                Log.e(TAG, "error creating extractor: " + file);
-                e.printStackTrace();
+                Slog.e(TAG, "error creating extractor: " + file, e);
                 continue;
             }
-            Log.d(TAG, file + " track count: " + extractor.getTrackCount());
+            Slog.d(TAG, file + " track count: " + extractor.getTrackCount());
             mExtractors.add(extractor);
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 int muxId = muxer.addTrack(extractor.getTrackFormat(i));
-                Log.d(TAG, "created extractor format" + extractor.getTrackFormat(i).toString());
+                Slog.d(TAG, "created extractor format" + extractor.getTrackFormat(i).toString());
                 mExtractorIndexToMuxerIndex.put(Pair.create(extractor, i), muxId);
             }
         }
@@ -79,9 +78,14 @@ public class ScreenRecordingMuxer {
 
         for (Pair<MediaExtractor, Integer> pair: mExtractorIndexToMuxerIndex.keySet()) {
             MediaExtractor extractor = pair.first;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                // extractor.selectTrack is cumulative, and we want only a single track to be
+                // selected at any point. Hence, we deselect everything before choosing a track
+                extractor.unselectTrack(i);
+            }
             extractor.selectTrack(pair.second);
             int muxId = mExtractorIndexToMuxerIndex.get(pair);
-            Log.d(TAG, "track format: " + extractor.getTrackFormat(pair.second));
+            Slog.d(TAG, "track format: " + extractor.getTrackFormat(pair.second));
             extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
             ByteBuffer buffer = ByteBuffer.allocate(BUFFER_SIZE);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();

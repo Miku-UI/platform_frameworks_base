@@ -17,45 +17,41 @@
 package com.android.systemui.scene.ui.viewmodel
 
 import android.annotation.StringRes
-import android.content.res.Resources
-import android.os.Build
 import android.view.MotionEvent
 import android.view.WindowInsetsController
-import androidx.compose.runtime.getValue
 import androidx.core.view.WindowInsetsCompat
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.scene.ContentKey
-import com.android.compose.animation.scene.DynamicSizeEdgeDetector
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
-import com.android.compose.animation.scene.SwipeSourceDetector
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
+import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
-import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
-import com.android.systemui.keyguard.ui.viewmodel.BurnInMovementState
 import com.android.systemui.keyguard.ui.viewmodel.LightRevealScrimViewModel
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.navigation.domain.interactor.NavigationInteractor
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.qs.panels.ui.viewmodel.AnimateQsTilesViewModel
 import com.android.systemui.res.R
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
+import com.android.systemui.scene.domain.interactor.NavigationBarVisibilityInteractor
 import com.android.systemui.scene.domain.interactor.OnBootTransitionInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.logger.SceneLogger
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.scene.shared.model.TransitionKeys
 import com.android.systemui.scene.ui.composable.Overlay
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
-import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.core.StatusBarForDesktop
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.NotificationContainerInteractor
@@ -76,9 +72,8 @@ import kotlinx.coroutines.launch
 class SceneContainerViewModel
 @AssistedInject
 constructor(
-    @ShadeDisplayAware private val resources: Resources,
-    @ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
-    private val sceneInteractor: SceneInteractor,
+    @param:ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
+    private val sceneInteractor: LegacySceneInteractor,
     desktopInteractor: DesktopInteractor,
     private val deviceUnlockedInteractor: DeviceUnlockedInteractor,
     private val falsingInteractor: FalsingInteractor,
@@ -87,20 +82,22 @@ constructor(
     private val shadeModeInteractor: ShadeModeInteractor,
     private val notificationContainerInteractor: NotificationContainerInteractor,
     private val remoteInputInteractor: RemoteInputInteractor,
+    private val navigationBarVisibilityInteractor: NavigationBarVisibilityInteractor,
     private val logger: SceneLogger,
     hapticsViewModelFactory: SceneContainerHapticsViewModel.Factory,
     val lightRevealScrim: LightRevealScrimViewModel,
     val wallpaperViewModel: WallpaperViewModel,
-    keyguardInteractor: KeyguardInteractor,
     keyguardTransitionInteractor: KeyguardTransitionInteractor,
-    val burnInMovementFactory: BurnInMovementState.Factory,
+    val preloadedResourcesViewModel: SceneContainerPreloadedResourcesViewModel,
     val dualShadeEducationalTooltipsViewModelFactory: DualShadeEducationalTooltipsViewModel.Factory,
     val animateQsTilesViewModelFactory: AnimateQsTilesViewModel.Factory,
     toBouncerTransitionViewModelFactory: ToBouncerTransitionViewModel.Factory,
     sceneTransitionBlurViewModelFactory: SceneTransitionBlurViewModel.Factory,
-    private val toastDisplayer: Lazy<SceneContainerToastDisplayer>,
     @Assisted private val motionEventHandlerReceiver: (MotionEventHandler?) -> Unit,
-    private val accessibilityInteractor: AccessibilityInteractor,
+    accessibilityInteractor: AccessibilityInteractor,
+    lockscreenNotificationsShadeViewModelFactory: LockscreenNotificationsShadeViewModel.Factory,
+    navigationInteractor: NavigationInteractor,
+    private val bouncerInteractor: Lazy<BouncerInteractor>,
 ) : HydratedActivatable() {
 
     /** The scene that should be rendered. */
@@ -109,6 +106,8 @@ constructor(
 
     val blurViewModel: SceneTransitionBlurViewModel = sceneTransitionBlurViewModelFactory.create()
     val toBouncerTransitionViewModel = toBouncerTransitionViewModelFactory.create()
+    val lockscreenNotificationsShadeViewModel =
+        lockscreenNotificationsShadeViewModelFactory.create()
 
     /** Whether the container is visible. */
     val isVisible: Boolean
@@ -116,12 +115,28 @@ constructor(
 
     val hapticsViewModel: SceneContainerHapticsViewModel = hapticsViewModelFactory.create()
 
-    val burnInMovementState: BurnInMovementState = burnInMovementFactory.create()
-
     val isAodOrDozing: Boolean by
         keyguardTransitionInteractor.startedKeyguardTransitionStep
             .map { it.to == KeyguardState.DOZING || it.to == KeyguardState.AOD }
-            .hydratedStateOf(false)
+            .hydratedStateOf(initialValue = false)
+
+    val isDeviceUnlocked: Boolean
+        get() = deviceUnlockedInteractor.isUnlocked
+
+    /** Whether the primary bouncer overlay is showing or transitioning to/from showing. */
+    val isBouncerShowing: Boolean
+        get() {
+            val transitionState = sceneInteractor.transitionState
+            val isShowing = sceneInteractor.currentOverlaysAsState.contains(Overlays.Bouncer)
+            val isTransitioning =
+                transitionState is TransitionState.Transition &&
+                    (transitionState.toContent == Overlays.Bouncer ||
+                        transitionState.fromContent == Overlays.Bouncer)
+            return isShowing || isTransitioning
+        }
+
+    val isGestureNavigation: Boolean by
+        navigationInteractor.isGesturalMode.hydratedStateOf(initialValue = true)
 
     /**
      * Whether to reject the transition to this ContentKey because the FalsingManager believes the
@@ -135,35 +150,16 @@ constructor(
      */
     private var lastNavigationBarVisibleRequest: Boolean? = null
 
-    private val dualShadeGestureSplitRatio =
-        resources.getFloat(R.dimen.config_invocationGestureSplitRatio)
-
-    private val statusBarHeightPx: Int by
-        systemBarUtilsState.statusBarHeight.hydratedStateOf(initialValue = 0)
-
-    private val dynamicSizeEdgeDetector = DynamicSizeEdgeDetector { statusBarHeightPx }
-
     /**
-     * The [SwipeSourceDetector] to use for defining which areas of the screen can be defined in the
-     * [UserAction]s for this container.
+     * Whether to use split gesture detection on the top edge (left, right regions) or treat the
+     * entire top edge as a single swipe source.
      */
-    val swipeSourceDetector: SwipeSourceDetector by
-        shadeModeInteractor.shadeMode
-            .map {
-                if (it is ShadeMode.Dual) {
-                    SceneContainerSwipeDetector(
-                        dynamicSizeEdgeDetector = dynamicSizeEdgeDetector,
-                        invocationGestureSplitRatio = dualShadeGestureSplitRatio,
-                    )
-                } else {
-                    dynamicSizeEdgeDetector
-                }
-            }
-            .hydratedStateOf(initialValue = dynamicSizeEdgeDetector)
+    val useSplitEdgeGestureDetection: Boolean
+        get() = shadeModeInteractor.isDualShade
 
-    /** Amount of color saturation for the Flexi🥃 ribbon. */
-    val ribbonColorSaturation: Float by
-        keyguardInteractor.dozeAmount.map { 1 - it }.hydratedStateOf(initialValue = 1f)
+    /** The height of the status bar, in pixels. */
+    val statusBarHeightPx: Int by
+        systemBarUtilsState.statusBarHeight.hydratedStateOf(initialValue = 0)
 
     private val accessibilityEnabled: Boolean by
         accessibilityInteractor.isEnabledFiltered.hydratedStateOf(initialValue = false)
@@ -172,8 +168,7 @@ constructor(
         @StringRes
         get() {
             if (accessibilityEnabled) {
-                val overlays = sceneInteractor.transitionState.currentOverlays
-                val topmostOverlay = if (overlays.isNotEmpty()) overlays.last() else null
+                val topmostOverlay = topmostCurrentOverlay
                 return when {
                     topmostOverlay == Overlays.NotificationsShade ->
                         R.string.accessibility_desc_notification_shade
@@ -195,6 +190,21 @@ constructor(
         desktopInteractor.useDesktopStatusBar
             .map { enabled -> enabled && StatusBarForDesktop.isEnabled }
             .hydratedStateOf(initialValue = false)
+
+    private val topmostCurrentOverlay: OverlayKey?
+        get() {
+            // We cannot just use currentOverlaysAsState.lastOrNull() because currentOverlaysAsState
+            // is a Set and does not guarantee preservation of z-order (especially if it's an
+            // ArraySet). Instead, we use allContentKeys to find the topmost overlay based on the
+            // defined z-order.
+            val unorderedOverlays = sceneInteractor.currentOverlaysAsState
+            return sceneInteractor.allContentKeys.findLast { it in unorderedOverlays }
+                as? OverlayKey
+        }
+
+    /** Whether the container is important for accessibility. */
+    val isImportantForAccessibility: Boolean
+        get() = topmostCurrentOverlay != Overlays.Bouncer
 
     override suspend fun onActivated() {
         // Sends a MotionEventHandler to the owner of the view-model so they can report
@@ -219,7 +229,9 @@ constructor(
             launch("SceneTransitionBlurViewModel") { blurViewModel.activate() }
             launch("SceneContainerHapticsViewModel") { hapticsViewModel.activate() }
             launch("NotificationContainerInteractor") { notificationContainerInteractor.activate() }
-            launch("BurnInMovementState") { burnInMovementState.activate() }
+            launch("LockscreenNotificationsShadeViewModel") {
+                lockscreenNotificationsShadeViewModel.activate()
+            }
         }
     }
 
@@ -290,11 +302,19 @@ constructor(
             shadeModeInteractor.isDualShade &&
                 isDesktopStatusBarEnabled &&
                 event.action == MotionEvent.ACTION_OUTSIDE &&
-                sceneInteractor.transitionState.currentOverlays.isNotEmpty() &&
+                sceneInteractor.currentOverlaysAsState.isNotEmpty() &&
                 sceneInteractor.transitionState.isIdle()
         ) {
-            sceneInteractor.transitionState.currentOverlays.forEach {
-                sceneInteractor.hideOverlay(it, "Empty space touch")
+            sceneInteractor.currentOverlaysAsState.forEach { overlay ->
+                if (overlay == Overlays.Bouncer) {
+                    bouncerInteractor.get().onBackgroundTap()
+                } else {
+                    sceneInteractor.hideOverlay(
+                        overlay,
+                        "Empty space touch",
+                        transitionKey = TransitionKeys.ClickTriggeredTransition,
+                    )
+                }
             }
         }
 
@@ -450,6 +470,7 @@ constructor(
         sceneKey: SceneKey,
         aodOrDozing: Boolean,
         hasAnyEnabledBackHandler: Boolean,
+        isGestureNavigation: Boolean,
     ) {
         if (windowInsetsController == null) {
             return
@@ -461,11 +482,14 @@ constructor(
             // showing and hiding navigation bars must be called from the main thread.
             launch {
                 val isNavigationBarVisible =
-                    hasBackAction ||
-                        hasAnyEnabledBackHandler ||
-                        sceneKey == Scenes.Gone ||
-                        sceneKey == Scenes.Communal ||
-                        (sceneKey == Scenes.Lockscreen && !aodOrDozing)
+                    navigationBarVisibilityInteractor.shouldBeVisible(
+                        hasBackAction,
+                        sceneKey,
+                        aodOrDozing,
+                        hasAnyEnabledBackHandler,
+                        isGestureNavigation,
+                    )
+
                 if (lastNavigationBarVisibleRequest != isNavigationBarVisible) {
                     lastNavigationBarVisibleRequest = isNavigationBarVisible
                     if (isNavigationBarVisible) {
@@ -478,8 +502,8 @@ constructor(
         }
     }
 
-    /** Immediately changes the initial scene if necessary. */
-    suspend fun onInitialComposition() {
+    /** Notifies that initial composition occurred. */
+    fun onInitialComposition() {
         onBootTransitionInteractor.maybeChangeInitialScene()
     }
 
@@ -504,7 +528,6 @@ constructor(
     private fun isFalsingAllowingContentChange(from: ContentKey?, to: ContentKey): Boolean {
         // Only false if the falsing check was for this transition
         if (falsingCheckRejectsTransitionToContent == to) {
-            showDebuggingToast("${to.debugName} rejected: false touch")
             logger.logContentChangeRejection(
                 from = from,
                 to = to,
@@ -523,7 +546,7 @@ constructor(
      * otherwise.
      */
     private fun isInteractionAllowedByFalsing(content: ContentKey): Boolean {
-        val interactionTypeOrNull =
+        val interactionType =
             when (content) {
                 Overlays.Bouncer -> Classifier.BOUNCER_SWIPE
                 Scenes.Communal -> Classifier.GLANCEABLE_HUB_SWIPE
@@ -532,28 +555,18 @@ constructor(
                 Overlays.NotificationsShade -> Classifier.NOTIFICATION_DRAG_DOWN
                 Scenes.QuickSettings,
                 Overlays.QuickSettingsShade,
-                Overlays.QuickActions -> Classifier.QUICK_SETTINGS
-                else -> null
+                Overlays.QuickAction -> Classifier.QUICK_SETTINGS
+                else -> return true
             }
 
-        return interactionTypeOrNull?.let { interactionType ->
-            // It's important that the falsing system is always queried, even if no enforcement
-            // will occur. This helps build up the right signal in the system.
-            val isFalseTouch = falsingInteractor.isFalseTouch(interactionType)
+        // It's important that the falsing system is always queried, even if no enforcement
+        // will occur. This helps build up the right signal in the system.
+        val isFalseTouch = falsingInteractor.isFalseTouch(interactionType)
 
-            // Only enforce falsing if moving from the lockscreen scene to new content.
-            val fromLockscreenScene = currentScene == Scenes.Lockscreen
+        // Only enforce falsing if moving from the lockscreen scene to new content.
+        val fromLockscreenScene = currentScene == Scenes.Lockscreen
 
-            !fromLockscreenScene || !isFalseTouch
-        } ?: true
-    }
-
-    private fun showDebuggingToast(text: String) {
-        if (!Build.IS_ENG && !Build.IS_USERDEBUG) {
-            return
-        }
-
-        toastDisplayer.get().displayToast(text)
+        return !fromLockscreenScene || !isFalseTouch
     }
 
     /** Defines interface for classes that can handle externally-reported [MotionEvent]s. */

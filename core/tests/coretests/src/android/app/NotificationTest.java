@@ -30,6 +30,8 @@ import static android.app.Notification.EXTRA_DECLINE_INTENT;
 import static android.app.Notification.EXTRA_HANG_UP_INTENT;
 import static android.app.Notification.EXTRA_LARGE_ICON;
 import static android.app.Notification.EXTRA_LARGE_ICON_BIG;
+import static android.app.Notification.EXTRA_MESSAGES;
+import static android.app.Notification.EXTRA_SMALL_ICON;
 import static android.app.Notification.EXTRA_MEDIA_REMOTE_INTENT;
 import static android.app.Notification.EXTRA_MEDIA_SESSION;
 import static android.app.Notification.EXTRA_MESSAGING_PERSON;
@@ -77,6 +79,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import android.annotation.Nullable;
+import android.app.Flags;
 import android.app.Notification.Metric.FixedInt;
 import android.app.Notification.Metric.TimeDifference;
 import android.compat.testing.PlatformCompatChangeRule;
@@ -116,9 +119,9 @@ import com.android.internal.R;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.internal.widget.NotificationProgressModel;
 
-import libcore.junit.util.compat.CoreCompatChangeRule;
-
 import junit.framework.Assert;
+
+import libcore.junit.util.compat.CoreCompatChangeRule;
 
 import org.junit.Before;
 import org.junit.Ignore;
@@ -133,6 +136,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 @SmallTest
 @Presubmit
@@ -153,7 +157,7 @@ public class NotificationTest {
     public void setUp() {
         mContext = InstrumentationRegistry.getContext();
         mRemoteViews = new RemoteViews(
-                mContext.getPackageName(), R.layout.notification_2025_template_header);
+                mContext.getPackageName(), R.layout.notification_template_header);
 
         mDefaultColors = new Notification.Colors();
         boolean nightMode = (mContext.getResources().getConfiguration().uiMode
@@ -163,6 +167,31 @@ public class NotificationTest {
         mPendingIntent = PendingIntent.getActivity(mContext, 0,
                 new Intent().setPackage(mContext.getPackageName()),
                 PendingIntent.FLAG_MUTABLE);
+    }
+
+    @Test
+    public void toString_noStyle_includesStyle() {
+        Notification n = new Notification.Builder(mContext, "test").build();
+        assertThat(n.toString()).contains("template=null");
+    }
+
+    @Test
+    public void toString_withStyle_includesStyle() {
+        Notification n = new Notification.Builder(mContext, "test")
+                .setStyle(new Notification.BigTextStyle())
+                .build();
+        assertThat(n.toString()).contains("template=android.app.Notification$BigTextStyle");
+    }
+
+    @Test
+    public void toString_withCallStyle_includesCallType() {
+        PendingIntent hangUpIntent = createPendingIntent("hangUp");
+        Person person = new Person.Builder().setName("A Caller").build();
+        Notification n = new Notification.Builder(mContext, "test")
+                .setStyle(Notification.CallStyle.forOngoingCall(person, hangUpIntent))
+                .build();
+
+        assertThat(n.toString()).contains("template=android.app.Notification$CallStyle callType=2");
     }
 
     @Test
@@ -723,6 +752,25 @@ public class NotificationTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_BRIDGED_NOTIFICATIONS)
+    public void testHasPromotableCharacteristics_optIn_bridged() {
+        Icon icon = Icon.createWithBitmap(
+                Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888));
+        BridgedNotificationMetadata metadata = new BridgedNotificationMetadata(
+                "test_display_name",
+                "test_package", "test_channel_id", icon);
+        Notification n = new Notification.Builder(mContext, "test")
+                .setSmallIcon(android.R.drawable.sym_def_app_icon)
+                .setStyle(new Notification.BigTextStyle().setBigContentTitle("BIG"))
+                .setColor(Color.WHITE)
+                .setOngoing(true)
+                .setRequestPromotedOngoing(true)
+                .setBridgedNotificationMetadata(metadata)
+                .build();
+        assertThat(n.hasPromotableCharacteristics()).isFalse();
+    }
+
+    @Test
     public void testGetShortCriticalText_noneSet() {
         Notification n = new Notification.Builder(mContext, "test")
                 .build();
@@ -923,6 +971,81 @@ public class NotificationTest {
 
         assertFalse(messagingStyle.isGroupConversation());
         assertTrue(notification.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NOTIFICATIONS_REDUCE_IMAGE_SIZES_PUT_EXTRAS)
+    public void testReduceImageSizes_updatesExtras() {
+        Bitmap largeBitmap = Bitmap.createBitmap(500, 500, Bitmap.Config.ARGB_8888);
+        Icon largeIcon = Icon.createWithBitmap(largeBitmap);
+        Icon smallIcon = Icon.createWithBitmap(Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888));
+
+        Notification n = new Notification.Builder(mContext, "channel")
+                .setSmallIcon(smallIcon)
+                .setLargeIcon(largeIcon)
+                .build();
+
+        // Builder.setLargeIcon puts it in extras, but setSmallIcon doesn't (it's added during reduction or by SysUI)
+        // For the sake of this test verifying the surgical update, we ensure it's there.
+        n.extras.putParcelable(EXTRA_SMALL_ICON, smallIcon);
+
+        // Verify initial state
+        assertThat((Icon) n.extras.getParcelable(EXTRA_SMALL_ICON)).isSameInstanceAs(smallIcon);
+        assertThat((Icon) n.extras.getParcelable(EXTRA_LARGE_ICON)).isSameInstanceAs(largeIcon);
+
+        n.reduceImageSizes(mContext);
+
+        // Verify that extras were updated with downscaled icons
+        Icon reducedSmall = n.extras.getParcelable(EXTRA_SMALL_ICON);
+        Icon reducedLarge = n.extras.getParcelable(EXTRA_LARGE_ICON);
+
+        assertThat(reducedSmall).isNotNull();
+        assertThat(reducedLarge).isNotNull();
+
+        // They should be different instances (or at least have smaller bitmaps)
+        // In our implementation, scaleDownIfNecessary on TYPE_BITMAP returns true and calls setBitmap
+        // which might copy the bitmap.
+
+        int maxSmall = mContext.getResources().getDimensionPixelSize(R.dimen.notification_small_icon_size);
+        int maxLarge = mContext.getResources().getDimensionPixelSize(R.dimen.notification_right_icon_size);
+
+        assertThat(reducedSmall.getBitmap().getWidth()).isAtMost(maxSmall);
+        assertThat(reducedSmall.getBitmap().getHeight()).isAtMost(maxSmall);
+        assertThat(reducedLarge.getBitmap().getWidth()).isAtMost(maxLarge);
+        assertThat(reducedLarge.getBitmap().getHeight()).isAtMost(maxLarge);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NOTIFICATIONS_REDUCE_IMAGE_SIZES_PUT_EXTRAS)
+    public void messagingStyle_reduceImageSizes_updatesExtras() {
+        Bitmap avatarBitmap = Bitmap.createBitmap(500, 500, Bitmap.Config.ARGB_8888);
+        Icon avatarIcon = Icon.createWithBitmap(avatarBitmap);
+        Person user = new Person.Builder().setName("User").setIcon(avatarIcon).build();
+
+        Notification.MessagingStyle style = new Notification.MessagingStyle(user)
+                .addMessage("Text", System.currentTimeMillis(), user);
+
+        Notification n = new Notification.Builder(mContext, "channel")
+                .setStyle(style)
+                .build();
+
+        n.reduceImageSizes(mContext);
+
+        // Verify messaging person in extras is updated
+        Person reducedUser = n.extras.getParcelable(EXTRA_MESSAGING_PERSON);
+        assertThat(reducedUser).isNotNull();
+
+        int maxAvatar = mContext.getResources().getDimensionPixelSize(R.dimen.notification_person_icon_max_size);
+        assertThat(reducedUser.getIcon().getBitmap().getWidth()).isAtMost(maxAvatar);
+        assertThat(reducedUser.getIcon().getBitmap().getHeight()).isAtMost(maxAvatar);
+
+        // Verify messages in extras are updated
+        Parcelable[] messages = n.extras.getParcelableArray(EXTRA_MESSAGES);
+        assertThat(messages).isNotNull();
+        assertThat(messages.length).isEqualTo(1);
+        Bundle messageBundle = (Bundle) messages[0];
+        Person reducedSender = messageBundle.getParcelable(KEY_SENDER_PERSON);
+        assertThat(reducedSender.getIcon().getBitmap().getWidth()).isAtMost(maxAvatar);
     }
 
     @Test

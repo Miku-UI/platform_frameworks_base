@@ -16,7 +16,9 @@
 
 package android.content.pm;
 
+import android.annotation.Hide;
 import android.os.Parcel;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 
 import java.util.ArrayList;
@@ -24,9 +26,9 @@ import java.util.HashMap;
 
 /**
  * Helper classes to read from and write to Parcel with pooled strings.
- *
- * @hide
  */
+@RavenwoodKeepWholeClass
+@Hide
 public class PackageParserCacheHelper {
     private PackageParserCacheHelper() {
     }

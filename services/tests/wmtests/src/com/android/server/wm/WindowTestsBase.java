@@ -64,6 +64,7 @@ import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 
 import android.annotation.IntDef;
@@ -86,15 +87,16 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.PersistableBundle;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.voice.IVoiceInteractionSession;
-import android.tools.function.Supplier;
 import android.util.DisplayMetrics;
 import android.util.MergedConfiguration;
 import android.util.SparseArray;
 import android.util.TypedValue;
+import android.view.AddWindowResult;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.Gravity;
@@ -115,7 +117,9 @@ import android.view.inputmethod.ImeTracker;
 import android.window.ActivityWindowInfo;
 import android.window.ClientWindowFrames;
 import android.window.ITaskFragmentOrganizer;
+import android.window.ITaskOrganizer;
 import android.window.ITransitionPlayer;
+import android.window.IWindowingLayerChangeCallback;
 import android.window.StartingWindowInfo;
 import android.window.StartingWindowRemovalInfo;
 import android.window.TaskCreationParams;
@@ -145,6 +149,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.BiFunction;
 
 /** Common base class for window manager unit test classes. */
 public class WindowTestsBase extends SystemServiceTestsBase {
@@ -305,6 +310,27 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 .setIsDisplayAspectRatioEnabledForFixedOrientationLetterbox(false);
 
         checkDeviceSpecificOverridesNotApplied();
+
+        // WindowManagerService#addWindow now returns an AddWindowResult containing a newly-opened
+        // InputChannel. In production, the client binder takes ownership of this channel and
+        // eventually disposes of it on the client's Looper thread. However, in server-side unit
+        // tests, addWindow is called directly in-process with a transient AddWindowResult, and the
+        // tests do not unpack and dispose of the returned channel. This causes the channel to leak,
+        // eventually triggering garbage collection on the FinalizerDaemon thread.
+        // Since InputConsumerNoResampling::stopProcessing asserts that it must be called on the
+        // main Looper thread, finalizing the undisposed channel asynchronously causes a fatal
+        // native process crash.
+        // To prevent this leak and native crash across the entire test suite without having to
+        // refactor hundreds of individual test cases, we intercept addWindow calls on the
+        // already-spied mWm instance and immediately dispose of any returned InputChannel
+        // synchronously on the test's main thread.
+        doAnswer(invocation -> {
+            final AddWindowResult result = (AddWindowResult) invocation.callRealMethod();
+            if (result != null && result.inputChannel != null) {
+                result.inputChannel.dispose();
+            }
+            return result;
+        }).when(mWm).addWindow(any(), any(), any(), anyInt(), anyInt(), anyInt(), anyInt());
     }
 
     /**
@@ -494,7 +520,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
     @NonNull
     private WindowToken createWindowToken(@NonNull DisplayContent dc, int windowingMode,
-            int activityType, @WindowManager.LayoutParams.WindowType int type) {
+            int activityType, @WindowManager.LayoutParams.WindowType int type, int uid) {
         if (type == TYPE_WALLPAPER) {
             return createWallpaperToken(dc);
         }
@@ -505,7 +531,9 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             return createTestWindowToken(type, dc);
         }
 
-        return createActivityRecord(dc, windowingMode, activityType);
+        final Task task = createTask(dc, windowingMode, activityType);
+        return new ActivityBuilder(dc.mWmService.mAtmService).setTask(task).setUid(uid)
+                .setOnTop(true).build();
     }
 
     @NonNull
@@ -555,6 +583,11 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         return statusBar;
     }
 
+    int nextPid() {
+        final int numPid = mAtm.mProcessMap.getPidMap().size();
+        return numPid > 0 ? mAtm.mProcessMap.getPidMap().keyAt(numPid - 1) + 1 : 1;
+    }
+
     Session getTestSession() {
         if (mTestSession != null) {
             return mTestSession;
@@ -563,10 +596,14 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         return mTestSession;
     }
 
-    private Session getTestSession(WindowToken token) {
+    private Session getTestSession(WindowToken token, Integer uid) {
         final ActivityRecord r = token.asActivityRecord();
         if (r == null || r.app == null) {
-            return getTestSession();
+            if (uid == null || uid.equals(WindowManagerService.MY_UID)) {
+                return getTestSession();
+            } else {
+                return createTestSession(mAtm, WindowManagerService.MY_PID, uid);
+            }
         }
         // If the activity has a process, let the window session belonging to activity use the
         // process of the activity.
@@ -574,8 +611,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         if (pid == 0) {
             // See SystemServicesTestRule#addProcess, pid 0 isn't added to the map. So generate
             // a non-zero pid to initialize it.
-            final int numPid = mAtm.mProcessMap.getPidMap().size();
-            pid = numPid > 0 ? mAtm.mProcessMap.getPidMap().keyAt(numPid - 1) + 1 : 1;
+            pid = nextPid();
             r.app.setPid(pid);
             mAtm.mProcessMap.put(pid, r.app);
         } else {
@@ -611,7 +647,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
     WindowState createDreamWindow(String name, int type) {
         final WindowToken token = createWindowToken(
-                mDisplayContent, WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_DREAM, type);
+                mDisplayContent, WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_DREAM, type, SYSTEM_UID);
         return newWindowBuilder(name, type).setWindowToken(token).build();
     }
 
@@ -837,12 +873,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
      * [Task] - [ActivityRecord]
      */
     static ActivityRecord createActivityRecord(DisplayContent dc, Task task) {
-        final ActivityRecord activity = new ActivityBuilder(dc.mWmService.mAtmService)
-                .setTask(task)
-                .setOnTop(true)
-                .build();
-        postCreateActivitySetup(activity, dc);
-        return activity;
+        return new ActivityBuilder(dc.mWmService.mAtmService).setTask(task).setOnTop(true).build();
     }
 
     /**
@@ -862,18 +893,13 @@ public class WindowTestsBase extends SystemServiceTestsBase {
      * [Task1] - [Task2] - [ActivityRecord]
      */
     static ActivityRecord createActivityRecordWithParentTask(Task parentTask) {
-        final ActivityRecord activity = new ActivityBuilder(parentTask.mAtmService)
-                .setParentTask(parentTask)
-                .setCreateTask(true)
-                .setOnTop(true)
-                .build();
-        postCreateActivitySetup(activity, parentTask.getDisplayContent());
-        return activity;
+        return new ActivityBuilder(parentTask.mAtmService).setParentTask(parentTask)
+                .setCreateTask(true).setOnTop(true).build();
     }
 
+    /** This is only used for an ActivityRecord created by ActivityBuilder without a task. */
     static void postCreateActivitySetup(ActivityRecord activity, DisplayContent dc) {
         activity.onDisplayChanged(dc);
-        activity.setOccludesParent(true);
         activity.setVisible(true);
         activity.setVisibleRequested(true);
     }
@@ -1024,6 +1050,10 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             public void setImeInputTargetRequestedVisibility(boolean visible,
                     @NonNull ImeTracker.Token statsToken) {
             }
+
+            @Override
+            public void onSwipeFromTop(int displayId) {
+            }
         };
     }
 
@@ -1038,6 +1068,14 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 // Disable timeout.
             }
         };
+    }
+
+    void disableBLASTSyncEngineTimeout() {
+        if (!Mockito.mockingDetails(mWm.mSyncEngine).isSpy()) {
+            spyOn(mWm.mSyncEngine);
+        }
+        doNothing().when(mWm.mSyncEngine).scheduleTimeout(
+                any(BLASTSyncEngine.SyncGroup.class), anyLong());
     }
 
     /** Sets up a simple implementation of transition player for shell transitions. */
@@ -1115,7 +1153,20 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
     static void setFieldValue(Object o, String fieldName, Object value) {
         try {
-            final Field field = o.getClass().getDeclaredField(fieldName);
+            Class<?> clazz = o.getClass();
+            Field field = null;
+            while (clazz != null) {
+                try {
+                    field = clazz.getDeclaredField(fieldName);
+                    break;
+                } catch (NoSuchFieldException e) {
+                    clazz = clazz.getSuperclass();
+                }
+            }
+            if (field == null) {
+                throw new NoSuchFieldException(
+                        "No field " + fieldName + " found in " + o.getClass());
+            }
             field.setAccessible(true);
             field.set(o, value);
         } catch (IllegalArgumentException | IllegalAccessException | NoSuchFieldException e) {
@@ -1283,6 +1334,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         private boolean mVisible = true;
         private String mRequiredDisplayCategory;
         private ActivityOptions mActivityOpts;
+        private PersistableBundle mPersistentState;
 
         ActivityBuilder(ActivityTaskManagerService service) {
             mService = service;
@@ -1435,6 +1487,11 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             return this;
         }
 
+        ActivityBuilder setPersistentState(PersistableBundle state) {
+            mPersistentState = state;
+            return this;
+        }
+
         ActivityBuilder setRequiredDisplayCategory(String requiredDisplayCategory) {
             mRequiredDisplayCategory = requiredDisplayCategory;
             return this;
@@ -1519,6 +1576,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                     .setIntent(intent)
                     .setActivityInfo(aInfo)
                     .setActivityOptions(options)
+                    .setPersistentState(mPersistentState)
                     .build();
 
             spyOn(activity);
@@ -1655,10 +1713,16 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         private boolean mShouldIgnoreInsets = false;
         private boolean mDisableAppCompatRoundedCorners = false;
         private boolean mRemoveWithTaskOrganizer = false;
+        private boolean mIsVisibilityBarrier = false;
 
         TaskBuilder(ActivityTaskSupervisor supervisor) {
             mSupervisor = supervisor;
             mTaskDisplayArea = mSupervisor.mRootWindowContainer.getDefaultTaskDisplayArea();
+        }
+
+        TaskBuilder setIsVisibilityBarrier(boolean isVisibilityBarrier) {
+            mIsVisibilityBarrier = isVisibilityBarrier;
+            return this;
         }
 
         /**
@@ -1788,6 +1852,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 mActivityInfo = new ActivityInfo();
                 mActivityInfo.applicationInfo = new ApplicationInfo();
                 mActivityInfo.applicationInfo.packageName = mPackage;
+                mActivityInfo.applicationInfo.uid = mUserId * UserHandle.PER_USER_RANGE;
             }
 
             if (mIntent == null) {
@@ -1801,10 +1866,12 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
             final Task.Builder builder = new Task.Builder(mSupervisor.mService)
                     .setTaskId(mTaskId >= 0 ? mTaskId : mTaskDisplayArea.getNextRootTaskId())
+                    .setUserId(mUserId)
                     .setWindowingMode(mWindowingMode)
                     .setActivityInfo(mActivityInfo)
                     .setIntent(mIntent)
                     .setRemoveWithTaskOrganizer(mRemoveWithTaskOrganizer)
+                    .setIsVisibilityBarrier(mIsVisibilityBarrier)
                     .setOnTop(mOnTop)
                     .setVoiceSession(mVoiceSession)
                     .setCreatedByOrganizer(mCreatedByOrganizer)
@@ -1821,7 +1888,6 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 mParentTask.moveToFront("build-task");
             }
             spyOn(task);
-            task.mUserId = mUserId;
             final Task rootTask = task.getRootTask();
             if (task != rootTask && !Mockito.mockingDetails(rootTask).isSpy()) {
                 spyOn(rootTask);
@@ -1864,21 +1930,23 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         private final int mType;
         private final WindowManagerService mWm;
         private final DisplayContent mDefaultTargetDisplay;
-        private final Supplier<WindowToken, Session> mSessionSupplier;
+        private final BiFunction<WindowToken, Integer, Session> mSessionSupplier;
         private final WindowTokenCreator mWindowTokenCreator;
 
         private int mActivityType = ACTIVITY_TYPE_STANDARD;
         private IWindow mClientWindow;
         private boolean mOwnerCanAddInternalSystemWindow = false;
-        private int mOwnerId = 0;
+        private int mOwnerId = WindowManagerService.MY_UID;
         private WindowState mParent;
         private DisplayContent mTargetDisplay;
         private int mWindowingMode = WINDOWING_MODE_FULLSCREEN;
         private WindowToken mWindowToken;
         private String mOwningPackage = "test";
+        private int mAppOp = OP_NONE;
 
         WindowStateBuilder(String name, int type, WindowManagerService windowManagerService,
-                DisplayContent dc, IWindow iWindow, Supplier<WindowToken, Session> sessionSupplier,
+                DisplayContent dc, IWindow iWindow,
+                BiFunction<WindowToken, Integer, Session> sessionSupplier,
                 WindowTokenCreator windowTokenCreator) {
             mName = name;
             mType = type;
@@ -1935,6 +2003,11 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             return this;
         }
 
+        WindowStateBuilder setAppOp(final int appOp) {
+            mAppOp = appOp;
+            return this;
+        }
+
         WindowState build() {
             SystemServicesTestRule.checkHoldsLock(mWm.mGlobalLock);
 
@@ -1950,19 +2023,19 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             if (mWindowToken == null) {
                 if (mTargetDisplay != null) {
                     mWindowToken = mWindowTokenCreator.createWindowToken(mTargetDisplay,
-                            mWindowingMode, mActivityType, mType);
+                            mWindowingMode, mActivityType, mType, mOwnerId);
                 } else if (mParent != null) {
                     mWindowToken = mParent.mToken;
                 } else {
                     // Use default mDisplayContent as window token.
                     mWindowToken = mWindowTokenCreator.createWindowToken(mDefaultTargetDisplay,
-                            mWindowingMode, mActivityType, mType);
+                            mWindowingMode, mActivityType, mType, mOwnerId);
                 }
             }
-
-            final WindowState w = new WindowState(mWm, mSessionSupplier.get(mWindowToken),
-                    mClientWindow, mWindowToken, mParent, OP_NONE, attrs, VISIBLE, mOwnerId,
-                    UserHandle.getUserId(mOwnerId), mOwnerCanAddInternalSystemWindow);
+            final Session session = mSessionSupplier.apply(mWindowToken, mOwnerId);
+            final WindowState w = new WindowState(mWm, session,
+                    mClientWindow, mWindowToken, mParent, mAppOp, attrs, VISIBLE,
+                    UserHandle.getUserId(session.mUid), mOwnerCanAddInternalSystemWindow);
             // TODO: Probably better to make this call in the WindowState ctor to avoid errors with
             // adding it to the token...
             mWindowToken.addWindow(w);
@@ -1971,7 +2044,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
         interface WindowTokenCreator {
             WindowToken createWindowToken(DisplayContent dc, int windowingMode, int activityType,
-                    int type);
+                    int type, int uid);
         }
     }
 
@@ -1988,6 +2061,11 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             mWMService = mAtm.mWindowManager;
             mAtm.mTaskOrganizerController.registerTaskOrganizer(this);
             mDisplayContent = displayContent;
+            if (StartingSurfaceController.isStartingWindowViaTransitionPlayer()) {
+                final TestTransitionPlayer testPlayer = new TestTransitionPlayer(
+                        mAtm.getTransitionController(), mAtm.mWindowOrganizerController);
+                testPlayer.mController.registerTransitionPlayer(testPlayer, null /* playerProc */);
+            }
         }
 
         @Override
@@ -1999,7 +2077,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 // WindowToken is already passed, windowTokenCreator is not needed here.
                 final WindowState window = new WindowTestsBase.WindowStateBuilder("Starting window",
                         TYPE_APPLICATION_STARTING, mWMService, mDisplayContent, iWindow,
-                        (unused) -> createTestSession(mAtm),
+                        (unusedToken, unusedUid) -> createTestSession(mAtm),
                         null /* windowTokenCreator */).setWindowToken(activity).build();
                 activity.mStartingWindow = window;
                 mAppWindowMap.put(info.appToken, window);
@@ -2263,7 +2341,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
 
         TestWindowState(WindowManagerService service, Session session, IWindow window,
                 WindowManager.LayoutParams attrs, WindowToken token) {
-            super(service, session, window, token, null, OP_NONE, attrs, 0, 0, 0,
+            super(service, session, window, token, null, OP_NONE, attrs, 0, 0,
                     false /* ownerCanAddInternalSystemWindow */);
         }
 
@@ -2307,6 +2385,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         Transition mLastTransit = null;
         TransitionRequestInfo mLastRequest = null;
         TransitionInfo mLastReady = null;
+        Transaction mLastTransaction = null;
 
         TestTransitionPlayer(@NonNull TransitionController controller,
                 @NonNull WindowOrganizerController organizer) {
@@ -2318,6 +2397,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
             mLastTransit = null;
             mLastReady = null;
             mLastRequest = null;
+            mLastTransaction = null;
         }
 
         void flush() {
@@ -2334,6 +2414,7 @@ public class WindowTestsBase extends SystemServiceTestsBase {
                 throws RemoteException {
             mLastTransit = Transition.fromBinder(transitToken);
             mLastReady = transitionInfo;
+            mLastTransaction = transaction;
         }
 
         @Override
@@ -2344,9 +2425,60 @@ public class WindowTestsBase extends SystemServiceTestsBase {
         }
 
         @Override
-        public void removeStartingWindow(StartingWindowRemovalInfo removalInfo) {
-            // Temporary method, do nothing
+        public void addStartingWindow(StartingWindowInfo info) {
+            final ITaskOrganizer organizer = mOrganizer.mTaskOrganizerController.getTaskOrganizer();
+            if (organizer instanceof TestStartingWindowOrganizer testOrganizer) {
+                testOrganizer.addStartingWindow(info);
+            }
         }
+
+        @Override
+        public void removeStartingWindow(StartingWindowRemovalInfo removalInfo) {
+            delegateToStartingWindowOrganizer(removalInfo);
+        }
+
+        @Override
+        public void copySplashScreenView(int taskId) {
+            final ITaskOrganizer organizer = mOrganizer.mTaskOrganizerController.getTaskOrganizer();
+            if (organizer instanceof TestStartingWindowOrganizer testOrganizer) {
+                testOrganizer.copySplashScreenView(taskId);
+            }
+        }
+
+        @Override
+        public void onAppSplashScreenViewRemoved(int taskId) {
+            final ITaskOrganizer organizer = mOrganizer.mTaskOrganizerController.getTaskOrganizer();
+            if (organizer instanceof TestStartingWindowOrganizer testOrganizer) {
+                testOrganizer.onAppSplashScreenViewRemoved(taskId);
+            }
+        }
+
+        @Override
+        public void onImeDrawnOnTask(int taskId) {
+            final ITaskOrganizer organizer = mOrganizer.mTaskOrganizerController.getTaskOrganizer();
+            if (organizer instanceof TestStartingWindowOrganizer testOrganizer) {
+                try {
+                    testOrganizer.onImeDrawnOnTask(taskId);
+                } catch (RemoteException e) {
+                    // Ignore
+                }
+            }
+        }
+
+        private void delegateToStartingWindowOrganizer(StartingWindowRemovalInfo removalInfo) {
+            final ITaskOrganizer organizer = mOrganizer.mTaskOrganizerController.getTaskOrganizer();
+            if (organizer instanceof TestStartingWindowOrganizer testOrganizer) {
+                testOrganizer.removeStartingWindow(removalInfo);
+            }
+        }
+
+        @Override
+        public void requestWindowingLayerChange(
+                IBinder transitionToken,
+                android.app.ActivityManager.RunningTaskInfo taskInfo,
+                TransitionRequestInfo.WindowingLayerChange change,
+                IWindowingLayerChangeCallback callback)
+                throws RemoteException {}
 
         void startTransition() {
             mOrganizer.startTransition(mLastTransit.getToken(), null);

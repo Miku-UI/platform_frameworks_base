@@ -45,7 +45,7 @@
     <style name="RequestComputerControlAccessDialogTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">20dp</item>
+        <item name="android:layout_marginTop">16dp</item>
         <item name="android:layout_marginBottom">16dp</item>
         <item name="android:gravity">center_horizontal</item>
         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.HeadlineSmall</item>
@@ -92,13 +92,18 @@
     <style name="AutomatedAppLaunchWarningDialogDescription" parent="@style/RequestComputerControlAccessDialogDescription">
     </style>
 
+    <style name="AutomatedAppLaunchWarningDialogOpenButton" parent="@style/RequestComputerControlAccessDialogButton">
+    </style>
+
     <style name="AutomatedAppLaunchWarningDialogWaitButton" parent="@style/RequestComputerControlAccessDialogButton">
+        <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
+        <item name="android:background">@drawable/button_background_outline</item>
+        <item name="backgroundTint">@color/settingslib_materialColorOutlineVariant</item>
     </style>
 
     <style name="AutomatedAppLaunchWarningDialogStopButton" parent="@style/RequestComputerControlAccessDialogButton">
         <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
-        <item name="android:background">@drawable/button_background_outline</item>
-        <item name="backgroundTint">@color/settingslib_materialColorOutlineVariant</item>
+        <item name="android:background">@android:color/transparent</item>
     </style>
 
     <!-- END AUTOMATED APP LAUNCH WARNING ACTIVITY DIALOG -->

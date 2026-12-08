@@ -18,6 +18,7 @@ package com.android.server.wm;
 
 import static android.view.WindowManager.transitTypeToString;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -85,8 +86,8 @@ public class ActionChain {
 
     /**
      * Types of chain links (ie. how is this action associated with the chain it is linked to).
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "TYPE_" }, value = {
             TYPE_NORMAL,
             TYPE_DEFAULT,
@@ -187,7 +188,7 @@ public class ActionChain {
         if (transition.mController.getCollectingTransition() != mTransition) {
             Slog.e(TAG, "Mismatch between current collecting ("
                     + transition.mController.getCollectingTransition() + ") and chain ("
-                    + transition + ")");
+                    + transition + ")", new Throwable());
             return null;
         }
         return transition;
@@ -198,7 +199,6 @@ public class ActionChain {
      * nothing if the chain isn't associated with a collecting transition.
      */
     void collect(@NonNull WindowContainer wc) {
-        if (!wc.mTransitionController.isShellTransitionsEnabled()) return;
         final Transition transition = expectCollecting();
         if (transition == null) return;
         transition.collect(wc);
@@ -208,9 +208,9 @@ public class ActionChain {
      * Collects a window container which will be removed or invisible.
      */
     void collectClose(@NonNull WindowContainer<?> wc) {
-        if (!wc.mTransitionController.isShellTransitionsEnabled()) return;
         final Transition transition = expectCollecting();
         if (Transition.allowsInvisibleExistenceChange(wc) || wc.isVisibleRequested()) {
+            if (transition == null) return;
             transition.collectExistenceChange(wc);
         } else {
             // Removing a non-visible window doesn't require a transition, but if there is one

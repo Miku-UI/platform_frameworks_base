@@ -30,12 +30,14 @@ import static android.app.ActivityManager.PROCESS_CAPABILITY_POWER_RESTRICTED_NE
 import static android.app.ActivityManager.PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK;
 import static android.app.ActivityManager.PROCESS_STATE_BOUND_FOREGROUND_SERVICE;
 import static android.app.ActivityManager.PROCESS_STATE_BOUND_TOP;
+import static android.app.ActivityManager.PROCESS_STATE_CACHED_ACTIVITY;
 import static android.app.ActivityManager.PROCESS_STATE_FOREGROUND_SERVICE;
 import static android.app.ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND;
 import static android.app.ActivityManager.PROCESS_STATE_PERSISTENT;
 import static android.app.ActivityManager.PROCESS_STATE_PERSISTENT_UI;
 import static android.app.ActivityManager.PROCESS_STATE_SERVICE;
 import static android.app.ActivityManager.PROCESS_STATE_TOP;
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_NONE;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
@@ -46,6 +48,13 @@ import static com.android.server.am.psc.OomAdjuster.ALL_CPU_TIME_CAPABILITIES;
 import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_ALLOW_LIST;
 import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_NONE;
 import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_OTHER;
+import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_TRANSMITTED;
+import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_TRANSMITTED_LEGACY;
+import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_FREEZE_DEBOUNCE;
+import static com.android.server.am.psc.OomAdjuster.IMPLICIT_CPU_TIME_REASON_NONE;
+import static com.android.server.am.psc.OomAdjuster.IMPLICIT_CPU_TIME_REASON_OTHER;
+import static com.android.server.am.psc.OomAdjuster.IMPLICIT_CPU_TIME_REASON_TRANSMITTED;
+import static com.android.server.am.psc.OomAdjuster.IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY;
 import static com.android.server.am.psc.OomAdjusterImpl.Connection.CPU_TIME_TRANSMISSION_LEGACY;
 import static com.android.server.am.psc.OomAdjusterImpl.Connection.CPU_TIME_TRANSMISSION_NONE;
 import static com.android.server.am.psc.OomAdjusterImpl.Connection.CPU_TIME_TRANSMISSION_NORMAL;
@@ -53,10 +62,12 @@ import static com.android.server.am.psc.OomAdjusterImpl.Connection.CPU_TIME_TRAN
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.mock;
 
 import android.annotation.NonNull;
 import android.app.ActivityManager.ProcessCapability;
 import android.app.ActivityManager.ProcessState;
+import android.content.Context;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
@@ -66,6 +77,10 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
 
 import com.android.server.am.Flags;
+import com.android.server.am.psc.ProcessGraph.GlobalArgs;
+import com.android.server.am.psc.ProcessGraph.GraphNode;
+import com.android.server.am.psc.ProcessGraph.ProcessEdge;
+import com.android.server.am.psc.ProcessGraph.ProcessNode;
 import com.android.server.am.psc.TestGraphElements.TestEdge;
 import com.android.server.am.psc.TestGraphElements.TestProcessNode;
 import com.android.server.am.psc.TestGraphElements.TestProviderBindingEdge;
@@ -95,10 +110,18 @@ public class CapabilityControllerTest {
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule(NULL_DEFAULT);
 
     private CapabilityController mCapabilityController;
+    private GlobalArgs mGlobalArgs;
 
     @Before
     public void setUp() {
-        mCapabilityController = new CapabilityController();
+        mGlobalArgs = createGlobalArgsForTest();
+        mCapabilityController = new CapabilityController(mGlobalArgs,
+                /*serviceLock=*/ new Object(), /*procLock=*/ new Object());
+    }
+
+    private GlobalArgs createGlobalArgsForTest() {
+        OomAdjuster.GlobalState globalState = mock(OomAdjuster.GlobalState.class);
+        return new GlobalArgs(globalState, new OomAdjuster.Constants());
     }
 
     @Test
@@ -106,7 +129,7 @@ public class CapabilityControllerTest {
         TestProcessNode node = new TestProcessNode.Builder().build();
         ProcessEdge edge = new ProcessEdge(node);
 
-        assertEquals(PROCESS_CAPABILITY_NONE, edge.evaluateCapabilityFilter());
+        assertEquals(PROCESS_CAPABILITY_NONE, edge.evaluateCapabilityFilter(mGlobalArgs));
         assertEquals(CPU_TIME_REASON_NONE, edge.getCpuTimeReasons());
     }
 
@@ -121,16 +144,93 @@ public class CapabilityControllerTest {
                 .build();
         ProcessEdge edge = new ProcessEdge(node);
 
-        assertEquals(PROCESS_CAPABILITY_NONE, edge.evaluateCapabilityFilter());
+        assertEquals(PROCESS_CAPABILITY_NONE, edge.evaluateCapabilityFilter(mGlobalArgs));
     }
 
     @Test
-    public void testEvaluateMaxAdjPolicy_MaxAdjForeground_GrantsAllCapabilities() {
-        TestProcessNode node = new TestProcessNode.Builder().withMaxAdj(FOREGROUND_APP_ADJ).build();
+    public void testEvaluateSpecialProcessEdge_MaxAdjForegroundProcStateBfgs_GrantsAll() {
+        TestProcessNode node = new TestProcessNode.Builder()
+                .withMaxAdj(FOREGROUND_APP_ADJ)
+                .withCurProcState(PROCESS_STATE_BOUND_FOREGROUND_SERVICE)
+                .build();
         ProcessEdge edge = new ProcessEdge(node);
 
-        assertEquals(PROCESS_CAPABILITY_ALL, edge.evaluateCapabilityFilter());
+        assertEquals(PROCESS_CAPABILITY_ALL, edge.evaluateCapabilityFilter(mGlobalArgs));
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
+    }
+
+    @Test
+    public void testEvaluateSpecialProcessEdge_MaxAdjForegroundProcStateImpf_RevokesCaps() {
+        TestProcessNode node = new TestProcessNode.Builder()
+                .withMaxAdj(FOREGROUND_APP_ADJ)
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        ProcessEdge edge = new ProcessEdge(node);
+
+        assertEquals(PROCESS_CAPABILITY_ALL & ~PROCESS_CAPABILITY_BFSL
+                        & ~PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL,
+                edge.evaluateCapabilityFilter(mGlobalArgs));
+        FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
+    }
+
+    @Test
+    public void testEvaluateSpecialProcessEdge_AttachingNoForegroundActivities_GrantsAllCpuTime() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withHasForegroundActivities(false)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(ALL_CPU_TIME_CAPABILITIES);
+        FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
+    }
+
+    @Test
+    public void testEvaluateSpecialProcessEdge_AttachingWithForegroundActivities_GrantsAll() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withHasForegroundActivities(true)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(PROCESS_CAPABILITY_ALL);
+        FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
+    }
+
+    @Test
+    public void testEvaluateSpecialProcessEdge_AttachingSystemProcess_GrantsAll() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withHasForegroundActivities(false)
+                .withMaxAdj(FOREGROUND_APP_ADJ)
+                .withCurProcState(PROCESS_STATE_BOUND_FOREGROUND_SERVICE)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        // When a process is both attaching and a system process, system process logic takes
+        // precedence, yielding PROCESS_CAPABILITY_ALL rather than ALL_CPU_TIME_CAPABILITIES.
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(PROCESS_CAPABILITY_ALL);
+        FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
+    }
+
+    @Test
+    public void testEvaluateSpecialProcessEdge_AttachingProcess_BypassesNormalPolicies() {
+        // Create an attaching process node (without foreground activities) that also satisfies
+        // normal policy conditions (e.g., has a regular non-short FGS).
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withHasForegroundActivities(false)
+                .withHasForegroundServices(true)
+                .withHasNonShortForegroundServices(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        // Capability filter is evaluated by evaluateSpecialProcessEdge, yielding
+        // ALL_CPU_TIME_CAPABILITIES. Note that PROCESS_CAPABILITY_BFSL is NOT granted because
+        // evaluateForegroundServicePolicy is bypassed for special process edges. Similarly, network
+        // capabilities are NOT granted because evaluateProcStatePolicy is bypassed.
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(ALL_CPU_TIME_CAPABILITIES);
     }
 
     @Test
@@ -138,10 +238,25 @@ public class CapabilityControllerTest {
         final TestProcessNode node = new TestProcessNode.Builder()
                 .withHasForegroundServices(true)
                 .withHasNonShortForegroundServices(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_BFSL);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_BFSL);
+    }
+
+    @Test
+    public void testEvaluateForegroundServicePolicy_RegularFgsProcStateImpf_DoesNotGrantBfsl() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withHasForegroundServices(true)
+                .withHasNonShortForegroundServices(true)
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasNotSet(PROCESS_CAPABILITY_BFSL);
     }
 
     @Test
@@ -152,7 +267,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasNotSet(PROCESS_CAPABILITY_BFSL);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasNotSet(PROCESS_CAPABILITY_BFSL);
     }
 
     @Test
@@ -161,11 +277,27 @@ public class CapabilityControllerTest {
         final TestServiceRecord service = new TestServiceRecord.Builder().build();
         final TestProcessNode node = new TestProcessNode.Builder()
                 .withHasForegroundServices(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
                 .addService(service)
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
+                PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.media.audio.Flags.FLAG_RO_FOREGROUND_AUDIO_CONTROL)
+    public void testEvaluateForegroundServicePolicy_ProcStateNotFgs_NoAudioControl() {
+        final TestServiceRecord service = new TestServiceRecord.Builder().build();
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withHasForegroundServices(true)
+                .withCurProcState(PROCESS_STATE_SERVICE)
+                .addService(service)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
                 PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL);
     }
 
@@ -180,7 +312,7 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
                 PROCESS_CAPABILITY_FOREGROUND_LOCATION);
     }
 
@@ -193,28 +325,13 @@ public class CapabilityControllerTest {
         final TestProcessNode node = new TestProcessNode.Builder()
                 .withHasForegroundServices(true)
                 .addService(service)
-                .withCachedCompatChangeCameraMicrophoneCapability(true)
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
                 PROCESS_CAPABILITY_FOREGROUND_CAMERA | PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
     }
 
-    @Test
-    public void testEvaluateForegroundServicePolicy_FgsWithCompatDisabled_GrantsCameraMic() {
-        // No specific FGS type, but compat change is off.
-        final TestServiceRecord service = new TestServiceRecord.Builder().build();
-        final TestProcessNode node = new TestProcessNode.Builder()
-                .withHasForegroundServices(true)
-                .addService(service)
-                .withCachedCompatChangeCameraMicrophoneCapability(false)
-                .build();
-        final ProcessEdge edge = new ProcessEdge(node);
-
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
-                PROCESS_CAPABILITY_FOREGROUND_CAMERA | PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
-    }
 
     @Test
     @RequiresFlagsEnabled(android.media.audio.Flags.FLAG_RO_FOREGROUND_AUDIO_CONTROL)
@@ -239,11 +356,10 @@ public class CapabilityControllerTest {
                 .addService(service1)
                 .addService(service2)
                 .addService(service3)
-                .withCachedCompatChangeCameraMicrophoneCapability(true)
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
                 PROCESS_CAPABILITY_FOREGROUND_LOCATION
                         | PROCESS_CAPABILITY_FOREGROUND_CAMERA
                         | PROCESS_CAPABILITY_FOREGROUND_MICROPHONE
@@ -251,13 +367,27 @@ public class CapabilityControllerTest {
     }
 
     @Test
-    public void testEvaluateProcStatePolicy_HasActiveInstrumentation_GrantsBfSl() {
+    public void testEvaluateProcStatePolicy_HasActiveInstrumentationFgs_GrantsBfSl() {
         final TestProcessNode node = new TestProcessNode.Builder()
                 .withHasActiveInstrumentation(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_BFSL);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_BFSL);
+    }
+
+    @Test
+    public void testEvaluateProcStatePolicy_HasActiveInstrumentationImpf_NoBfSl() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withHasActiveInstrumentation(true)
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasNotSet(PROCESS_CAPABILITY_BFSL);
     }
 
     @Test
@@ -276,7 +406,7 @@ public class CapabilityControllerTest {
             final ProcessEdge edge = new ProcessEdge(node);
 
             assertEquals(PROCESS_CAPABILITY_ALL,
-                    edge.evaluateCapabilityFilter());
+                    edge.evaluateCapabilityFilter(mGlobalArgs));
             assertEquals(CPU_TIME_REASON_OTHER, edge.getCpuTimeReasons());
         }
     }
@@ -295,10 +425,23 @@ public class CapabilityControllerTest {
                     state).build();
             final ProcessEdge edge = new ProcessEdge(node);
 
-            FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+            FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
                     PROCESS_CAPABILITY_CPU_TIME);
             assertEquals(CPU_TIME_REASON_OTHER, edge.getCpuTimeReasons());
         }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALIGN_PROCESS_FREEZE_EXECUTION)
+    public void testEvaluateCpuTimePolicy_isFreezeDebouncing_GrantsCpuTime() {
+        final TestProcessNode node = new TestProcessNode.Builder()
+                .withIsFreezeDebouncing(true)
+                .build();
+        final ProcessEdge edge = new ProcessEdge(node);
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
+                PROCESS_CAPABILITY_CPU_TIME);
+        assertEquals(CPU_TIME_REASON_FREEZE_DEBOUNCE, edge.getCpuTimeReasons());
     }
 
     @Test
@@ -315,7 +458,7 @@ public class CapabilityControllerTest {
                     state).build();
             final ProcessEdge edge = new ProcessEdge(node);
 
-            FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasNotSet(
+            FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
                     PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
         }
     }
@@ -327,7 +470,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_BFSL);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_BFSL);
     }
 
     @Test
@@ -338,7 +482,7 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter())
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
                 .hasSet(PROCESS_CAPABILITY_INSTRUMENTATION_DEFAULTS);
     }
 
@@ -350,7 +494,7 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter())
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
                 .hasSet(PROCESS_CAPABILITY_INSTRUMENTATION_DEFAULTS);
     }
 
@@ -374,7 +518,8 @@ public class CapabilityControllerTest {
                     .build();
             final ProcessEdge edge = new ProcessEdge(node);
 
-            FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(networkCapabilities);
+            FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                    .hasSet(networkCapabilities);
         }
 
         // Network capabilities should not be granted for other states.
@@ -383,7 +528,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasNotSet(networkCapabilities);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasNotSet(networkCapabilities);
     }
 
     @Test
@@ -391,7 +537,8 @@ public class CapabilityControllerTest {
         final TestProcessNode node = new TestProcessNode.Builder().withCurAllowListed(true).build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_ALLOW_LIST);
     }
 
@@ -402,7 +549,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
     }
 
@@ -413,7 +561,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
     }
 
@@ -424,7 +573,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
     }
 
@@ -435,7 +585,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
     }
 
@@ -446,7 +597,8 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(PROCESS_CAPABILITY_CPU_TIME);
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(PROCESS_CAPABILITY_CPU_TIME);
         FlagAssert.assertThat(edge.getCpuTimeReasons()).hasSet(CPU_TIME_REASON_OTHER);
     }
 
@@ -462,7 +614,7 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasNotSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
                 PROCESS_CAPABILITY_CPU_TIME);
         assertEquals(CPU_TIME_REASON_NONE, edge.getCpuTimeReasons());
     }
@@ -474,22 +626,98 @@ public class CapabilityControllerTest {
                 .build();
         final ProcessEdge edge = new ProcessEdge(node);
 
-        FlagAssert.assertThat(edge.evaluateCapabilityFilter()).hasSet(
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
                 PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
     }
 
     @Test
-    public void testDefaultProviderBindingEdge_GrantsOnlyBfslAndCpuTime() {
-        final TestProviderBindingEdge edge = new TestProviderBindingEdge();
+    public void testDefaultProviderBindingEdge_FgsTarget_GrantsOnlyBfslAndCpuTime() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final TestProviderBindingEdge edge = new TestProviderBindingEdge(source, target);
         assertEquals(PROCESS_CAPABILITY_BFSL | ALL_CPU_TIME_CAPABILITIES,
-                edge.evaluateCapabilityFilter());
+                edge.evaluateCapabilityFilter(mGlobalArgs));
     }
 
     @Test
-    public void testDefaultServiceBindingEdge_GrantsOnlyBfslAndAudioControl() {
-        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder().build();
+    public void testDefaultProviderBindingEdge_ImpfTarget_GrantsOnlyCpuTime() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final TestProviderBindingEdge edge = new TestProviderBindingEdge(source, target);
+        // BFSL is not granted.
+        assertEquals(ALL_CPU_TIME_CAPABILITIES, edge.evaluateCapabilityFilter(mGlobalArgs));
+    }
+
+    @Test
+    public void testEvaluateProviderBindingEdge_AttachingTarget_GrantsNoCapabilities() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final TestProviderBindingEdge edge = new TestProviderBindingEdge(source, target);
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(PROCESS_CAPABILITY_NONE);
+    }
+
+    @Test
+    public void testDefaultServiceBindingEdge_FgsTarget_GrantsOnlyBfslAndAudioControl() {
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withTarget(target)
+                .build();
         assertEquals(PROCESS_CAPABILITY_BFSL | PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL,
-                edge.evaluateCapabilityFilter());
+                edge.evaluateCapabilityFilter(mGlobalArgs));
+    }
+
+    @Test
+    public void testDefaultServiceBindingEdge_ImpfTarget_GrantsNoCapabilities() {
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withTarget(target)
+                .build();
+        assertEquals(PROCESS_CAPABILITY_NONE, edge.evaluateCapabilityFilter(mGlobalArgs));
+    }
+
+    @Test
+    public void testEvaluateServiceBindingEdge_AttachingTarget_GrantsNoCapabilities() {
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withIsPendingFinishAttach(true)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withTarget(target)
+                .withFlags(Context.BIND_INCLUDE_CAPABILITIES)
+                .build();
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(PROCESS_CAPABILITY_NONE);
+    }
+
+    @Test
+    public void testEvaluateServiceBindingEdge_WaivePriority_GrantsOnlyDefault() {
+        final TestProcessNode source = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_TOP)
+                .build();
+
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                // Context.BIND_INCLUDE_CAPABILITIES and network flags should have no effect.
+                .withFlags(Context.BIND_WAIVE_PRIORITY
+                        | Context.BIND_INCLUDE_CAPABILITIES
+                        | Context.BIND_BYPASS_POWER_NETWORK_RESTRICTIONS
+                        | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+                // The top source should have no effect.
+                .withSource(source)
+                .build();
+        final TestServiceBindingEdge defaultEdge = new TestServiceBindingEdge.Builder().build();
+
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs))
+                .isEqualTo(defaultEdge.evaluateCapabilityFilter(mGlobalArgs));
     }
 
     @Test
@@ -497,24 +725,133 @@ public class CapabilityControllerTest {
         final TestServiceBindingEdge edge1 = new TestServiceBindingEdge.Builder()
                 .withCpuTimeTransmissionType(CPU_TIME_TRANSMISSION_NORMAL)
                 .build();
-        FlagAssert.assertThat(edge1.evaluateCapabilityFilter()).hasSet(ALL_CPU_TIME_CAPABILITIES);
+        FlagAssert.assertThat(edge1.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(ALL_CPU_TIME_CAPABILITIES);
 
         final TestServiceBindingEdge edge2 = new TestServiceBindingEdge.Builder()
                 .withCpuTimeTransmissionType(CPU_TIME_TRANSMISSION_LEGACY)
                 .build();
-        FlagAssert.assertThat(edge2.evaluateCapabilityFilter()).hasSet(ALL_CPU_TIME_CAPABILITIES);
+        FlagAssert.assertThat(edge2.evaluateCapabilityFilter(mGlobalArgs))
+                .hasSet(ALL_CPU_TIME_CAPABILITIES);
 
         final TestServiceBindingEdge edge3 = new TestServiceBindingEdge.Builder()
                 .withCpuTimeTransmissionType(CPU_TIME_TRANSMISSION_NONE)
                 .build();
-        FlagAssert.assertThat(edge3.evaluateCapabilityFilter()).hasNotSet(
+        FlagAssert.assertThat(edge3.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
                 ALL_CPU_TIME_CAPABILITIES);
+    }
+
+    @Test
+    public void testEvaluateBindIncludeCapabilitiesPolicy_HasFlag_GrantsAll() {
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withFlags(Context.BIND_INCLUDE_CAPABILITIES)
+                .build();
+
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(PROCESS_CAPABILITY_ALL);
+    }
+
+    @Test
+    public void testEvaluateBindIncludeCapabilitiesPolicy_ImpfTarget_RevokesBfslAndAudio() {
+        final TestProcessNode target = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withFlags(Context.BIND_INCLUDE_CAPABILITIES)
+                .withTarget(target)
+                .build();
+
+        assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).isEqualTo(
+                PROCESS_CAPABILITY_ALL & ~PROCESS_CAPABILITY_BFSL
+                        & ~PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL);
+    }
+
+    @Test
+    public void testEvaluateNetworkPolicy_HasPowerNetworkFlag_GrantsPowerNetwork() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                .withFlags(Context.BIND_BYPASS_POWER_NETWORK_RESTRICTIONS)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
+                PROCESS_CAPABILITY_POWER_RESTRICTED_NETWORK);
+    }
+
+    @Test
+    public void testevaluateNetworkPolicy_NoPowerNetworkFlag_NoPowerNetwork() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
+                PROCESS_CAPABILITY_POWER_RESTRICTED_NETWORK);
+    }
+
+    @Test
+    public void testevaluateNetworkPolicy_ImportantSourceHasUserNetworkFlag_GrantsUserNetwork() {
+        final TestProcessNode source = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                .withFlags(Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
+                PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK);
+    }
+
+    @Test
+    public void testevaluateNetworkPolicy_UnimportantSource_NoUserNetwork() {
+        final TestProcessNode source = new TestProcessNode.Builder()
+                // CAC (16) > IMPF (6)
+                .withCurProcState(PROCESS_STATE_CACHED_ACTIVITY)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                // The flag should have no effect.
+                .withFlags(Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
+                PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK);
+    }
+
+    @Test
+    public void testevaluateNetworkPolicy_NoUserNetworkFlag_NoUserNetwork() {
+        final TestProcessNode source = new TestProcessNode.Builder()
+                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasNotSet(
+                PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK);
+    }
+
+    @Test
+    public void testevaluateNetworkPolicy_MultipleFlags_GrantsCombinedCapabilities() {
+        final TestProcessNode source = new TestProcessNode.Builder()
+                // FGS (4) < IMPF (6)
+                .withCurProcState(PROCESS_STATE_FOREGROUND_SERVICE)
+                .build();
+        final TestServiceBindingEdge edge = new TestServiceBindingEdge.Builder()
+                .withSource(source)
+                .withFlags(Context.BIND_BYPASS_POWER_NETWORK_RESTRICTIONS
+                        | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS)
+                .build();
+
+        FlagAssert.assertThat(edge.evaluateCapabilityFilter(mGlobalArgs)).hasSet(
+                PROCESS_CAPABILITY_POWER_RESTRICTED_NETWORK
+                        | PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK);
     }
 
     @Test
     public void testEvaluateOutputCapability_ProcessSource() {
         final TestProcessNode source = new TestProcessNode.Builder().build();
-        source.setCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA
+        source.addCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA
                 | PROCESS_CAPABILITY_FOREGROUND_LOCATION
                 | PROCESS_CAPABILITY_CPU_TIME);
         final TestProcessNode target = new TestProcessNode.Builder().build();
@@ -538,63 +875,134 @@ public class CapabilityControllerTest {
     }
 
     @Test
-    public void testEvaluateAttachingProcessCapability_NoForegroundActivities() {
-        final TestProcessNode node = new TestProcessNode.Builder()
-                .withHasForegroundActivities(false)
-                .build();
+    public void testGetTransmittedCpuTimeReasons_sourceNoCapability() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_NONE);
 
-        assertThat(CapabilityController.evaluateAttachingProcessCapability(node)).isEqualTo(
-                ALL_CPU_TIME_CAPABILITIES);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(CPU_TIME_REASON_NONE);
     }
 
     @Test
-    public void testEvaluateAttachingProcessCapability_WithForegroundActivities() {
-        final TestProcessNode node = new TestProcessNode.Builder()
-                .withHasForegroundActivities(true)
-                .build();
+    public void testGetTransmittedCpuTimeReasons_sourceReasonOther() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_CPU_TIME);
+        source.addCpuTimeReasons(CPU_TIME_REASON_OTHER);
 
-        assertThat(CapabilityController.evaluateAttachingProcessCapability(node)).isEqualTo(
-                PROCESS_CAPABILITY_ALL);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(CPU_TIME_REASON_TRANSMITTED);
+    }
+
+    @Test
+    public void testGetTransmittedCpuTimeReasons_sourceReasonLegacy() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_CPU_TIME);
+        source.addCpuTimeReasons(CPU_TIME_REASON_TRANSMITTED_LEGACY);
+
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(CPU_TIME_REASON_TRANSMITTED_LEGACY);
+    }
+
+    @Test
+    public void testGetTransmittedCpuTimeReasons_sourceReasonOtherAndLegacy() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_CPU_TIME);
+        source.addCpuTimeReasons(CPU_TIME_REASON_OTHER | CPU_TIME_REASON_TRANSMITTED_LEGACY);
+
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(
+                CPU_TIME_REASON_TRANSMITTED | CPU_TIME_REASON_TRANSMITTED_LEGACY);
+    }
+
+    @Test
+    public void testGetTransmittedImplicitCpuTimeReasons_sourceNoCapability() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_NONE);
+
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+    }
+
+    @Test
+    public void testGetTransmittedImplicitCpuTimeReasons_sourceReasonOther() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
+        source.addImplicitCpuTimeReasons(IMPLICIT_CPU_TIME_REASON_OTHER);
+
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(IMPLICIT_CPU_TIME_REASON_TRANSMITTED);
+    }
+
+    @Test
+    public void testGetTransmittedImplicitCpuTimeReasons_sourceReasonLegacy() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
+        source.addImplicitCpuTimeReasons(IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+    }
+
+    @Test
+    public void testGetTransmittedImplicitCpuTimeReasons_sourceReasonOtherAndLegacy() {
+        final TestProcessNode source = new TestProcessNode.Builder().build();
+        source.addCapability(PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
+        source.addImplicitCpuTimeReasons(
+                IMPLICIT_CPU_TIME_REASON_OTHER | IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NONE)).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_LEGACY)).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
+        assertThat(CapabilityController.getTransmittedImplicitCpuTimeReasons(source,
+                CPU_TIME_TRANSMISSION_NORMAL)).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED | IMPLICIT_CPU_TIME_REASON_TRANSMITTED_LEGACY);
     }
 
     @Test
     public void testUpdateTargetCapability_NoChange_ReturnsFalse() {
         final TestProcessNode target = new TestProcessNode.Builder().build();
         // Assume the target node has already got some capabilities.
-        target.setCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA
+        target.addCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA
                 | PROCESS_CAPABILITY_FOREGROUND_LOCATION);
         final TestProcessNode source = new TestProcessNode.Builder().build();
-        source.setCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
+        source.addCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
         // The edge does not bring any new capability to the target.
         final TestEdge edge = createTestEdge(source, target, PROCESS_CAPABILITY_FOREGROUND_CAMERA);
 
         assertThat(CapabilityController.updateTargetCapability(edge)).isFalse();
-    }
-
-    @Test
-    public void testUpdate_BfslRestriction() {
-        final TestProcessNode node1 = new TestProcessNode.Builder()
-                // BFSL allowed.
-                .withCurProcState(PROCESS_STATE_BOUND_FOREGROUND_SERVICE)
-                .build();
-        final TestProcessNode node2 = new TestProcessNode.Builder()
-                // IMPF (6) > BFGS (5), thus BFSL is not allowed on this node.
-                .withCurProcState(PROCESS_STATE_IMPORTANT_FOREGROUND)
-                .build();
-        final TestEdge edge1 = createTestEdge(new TestSystemNode(), node1, PROCESS_CAPABILITY_ALL);
-        final TestEdge edge2 = createTestEdge(new TestSystemNode(), node2, PROCESS_CAPABILITY_ALL);
-
-        final ArrayList<GraphEdge> edges = new ArrayList<>();
-        final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
-        edges.add(edge1);
-        edges.add(edge2);
-        reachableNodes.add(node1);
-        reachableNodes.add(node2);
-
-        mCapabilityController.update(edges, reachableNodes);
-
-        FlagAssert.assertThat(node1.getCapability()).hasSet(PROCESS_CAPABILITY_BFSL);
-        FlagAssert.assertThat(node2.getCapability()).hasNotSet(PROCESS_CAPABILITY_BFSL);
     }
 
     /**
@@ -605,20 +1013,65 @@ public class CapabilityControllerTest {
     public void testUpdate_ClearsAndInitializesCapabilities() {
         final TestProcessNode target = new TestProcessNode.Builder().build();
         // The node has a capability before the update.
-        target.setCapability(PROCESS_CAPABILITY_CPU_TIME);
+        target.addCapability(PROCESS_CAPABILITY_CPU_TIME);
         // The incoming edge grants a different capability to the target.
-        final TestEdge edge = createTestEdge(new TestSystemNode(), target,
-                PROCESS_CAPABILITY_FOREGROUND_LOCATION);
+        createTestEdge(new TestSystemNode(), target, PROCESS_CAPABILITY_FOREGROUND_LOCATION);
 
-        final ArrayList<GraphEdge> edges = new ArrayList<>();
         final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
-        edges.add(edge);
         reachableNodes.add(target);
 
-        mCapabilityController.update(edges, reachableNodes);
+        mCapabilityController.partialUpdate(reachableNodes, OOM_ADJ_REASON_NONE);
 
         // Target capabilities should be cleared, then updated from its incoming edge.
         assertThat(target.getCapability()).isEqualTo(PROCESS_CAPABILITY_FOREGROUND_LOCATION);
+    }
+
+    @Test
+    public void testUpdate_PropagatesCpuTimeReasons() {
+        // Graph structure:
+        //
+        //   System --(T|I)--> A --(T|I)--> B --(T)--> C
+        //
+        // Abbreviations:
+        // T: CPU_TIME
+        // I: IMPLICIT_CPU_TIME
+        final TestSystemNode system = new TestSystemNode();
+        final TestProcessNode nodeA = new TestProcessNode.Builder().build();
+        final TestProcessNode nodeB = new TestProcessNode.Builder().build();
+        final TestProcessNode nodeC = new TestProcessNode.Builder().build();
+
+        createTestEdge(system, nodeA,
+                PROCESS_CAPABILITY_CPU_TIME | PROCESS_CAPABILITY_IMPLICIT_CPU_TIME,
+                CPU_TIME_REASON_OTHER, IMPLICIT_CPU_TIME_REASON_OTHER);
+
+        createTestEdge(nodeA, nodeB,
+                PROCESS_CAPABILITY_CPU_TIME | PROCESS_CAPABILITY_IMPLICIT_CPU_TIME,
+                CPU_TIME_REASON_TRANSMITTED, IMPLICIT_CPU_TIME_REASON_TRANSMITTED);
+
+        createTestEdge(nodeB, nodeC, PROCESS_CAPABILITY_CPU_TIME,
+                CPU_TIME_REASON_TRANSMITTED, IMPLICIT_CPU_TIME_REASON_NONE);
+
+        final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
+        reachableNodes.add(nodeA);
+        reachableNodes.add(nodeB);
+        reachableNodes.add(nodeC);
+
+        mCapabilityController.partialUpdate(reachableNodes, OOM_ADJ_REASON_NONE);
+
+        assertThat(nodeA.getCapability()).isEqualTo(PROCESS_CAPABILITY_CPU_TIME
+                | PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
+        assertThat(nodeA.getCpuTimeReasons()).isEqualTo(CPU_TIME_REASON_OTHER);
+        assertThat(nodeA.getImplicitCpuTimeReasons()).isEqualTo(IMPLICIT_CPU_TIME_REASON_OTHER);
+
+        assertThat(nodeB.getCapability()).isEqualTo(PROCESS_CAPABILITY_CPU_TIME
+                | PROCESS_CAPABILITY_IMPLICIT_CPU_TIME);
+        assertThat(nodeB.getCpuTimeReasons()).isEqualTo(CPU_TIME_REASON_TRANSMITTED);
+        assertThat(nodeB.getImplicitCpuTimeReasons()).isEqualTo(
+                IMPLICIT_CPU_TIME_REASON_TRANSMITTED);
+
+        assertThat(nodeC.getCapability()).isEqualTo(PROCESS_CAPABILITY_CPU_TIME);
+        assertThat(nodeC.getCpuTimeReasons()).isEqualTo(CPU_TIME_REASON_TRANSMITTED);
+        assertThat(nodeC.getImplicitCpuTimeReasons()).isEqualTo(IMPLICIT_CPU_TIME_REASON_NONE);
     }
 
     @Test
@@ -637,24 +1090,17 @@ public class CapabilityControllerTest {
         final TestProcessNode nodeB = new TestProcessNode.Builder().build();
         final TestProcessNode nodeC = new TestProcessNode.Builder().build();
 
-        final TestEdge edgeSA = createTestEdge(system, nodeA, PROCESS_CAPABILITY_FOREGROUND_CAMERA);
-        final TestEdge edgeSB = createTestEdge(system, nodeB,
-                PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
-        final TestEdge edgeAC = createTestEdge(nodeA, nodeC, PROCESS_CAPABILITY_ALL);
-        final TestEdge edgeBC = createTestEdge(nodeB, nodeC, PROCESS_CAPABILITY_ALL);
-
-        final ArrayList<GraphEdge> edges = new ArrayList<>();
-        edges.add(edgeSA);
-        edges.add(edgeSB);
-        edges.add(edgeAC);
-        edges.add(edgeBC);
+        createTestEdge(system, nodeA, PROCESS_CAPABILITY_FOREGROUND_CAMERA);
+        createTestEdge(system, nodeB, PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
+        createTestEdge(nodeA, nodeC, PROCESS_CAPABILITY_ALL);
+        createTestEdge(nodeB, nodeC, PROCESS_CAPABILITY_ALL);
 
         final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
         reachableNodes.add(nodeA);
         reachableNodes.add(nodeB);
         reachableNodes.add(nodeC);
 
-        mCapabilityController.update(edges, reachableNodes);
+        mCapabilityController.partialUpdate(reachableNodes, OOM_ADJ_REASON_NONE);
 
         assertThat(nodeA.getCapability()).isEqualTo(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
         assertThat(nodeB.getCapability()).isEqualTo(PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
@@ -693,24 +1139,14 @@ public class CapabilityControllerTest {
         final TestProcessNode nodeC = new TestProcessNode.Builder().build();
         final TestProcessNode nodeD = new TestProcessNode.Builder().build();
 
-        final TestEdge edgeSA = createTestEdge(system, nodeA, capL | capC | capA);
-        final TestEdge edgeSB = createTestEdge(system, nodeB, capA);
-        final TestEdge edgeSC = createTestEdge(system, nodeC, capM);
-        final TestEdge edgeSD = createTestEdge(system, nodeD, capA);
-        final TestEdge edgeAB = createTestEdge(nodeA, nodeB, capL | capC | capM);
-        final TestEdge edgeBC = createTestEdge(nodeB, nodeC, capL | capC);
-        final TestEdge edgeCA = createTestEdge(nodeC, nodeA, capL | capC | capM);
-        final TestEdge edgeBD = createTestEdge(nodeB, nodeD, capM);
-
-        final ArrayList<GraphEdge> edges = new ArrayList<>();
-        edges.add(edgeSA);
-        edges.add(edgeSB);
-        edges.add(edgeSC);
-        edges.add(edgeSD);
-        edges.add(edgeAB);
-        edges.add(edgeBC);
-        edges.add(edgeCA);
-        edges.add(edgeBD);
+        createTestEdge(system, nodeA, capL | capC | capA);
+        createTestEdge(system, nodeB, capA);
+        createTestEdge(system, nodeC, capM);
+        createTestEdge(system, nodeD, capA);
+        createTestEdge(nodeA, nodeB, capL | capC | capM);
+        createTestEdge(nodeB, nodeC, capL | capC);
+        createTestEdge(nodeC, nodeA, capL | capC | capM);
+        createTestEdge(nodeB, nodeD, capM);
 
         final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
         reachableNodes.add(nodeA);
@@ -718,17 +1154,37 @@ public class CapabilityControllerTest {
         reachableNodes.add(nodeC);
         reachableNodes.add(nodeD);
 
-        mCapabilityController.update(edges, reachableNodes);
-
         // Expected final states:
         // A: L|C|M|A
         // B: L|C|M|A
         // C: L|C|M
         // D: M|A
-        assertThat(nodeA.getCapability()).isEqualTo(capL | capC | capM | capA);
-        assertThat(nodeB.getCapability()).isEqualTo(capL | capC | capM | capA);
-        assertThat(nodeC.getCapability()).isEqualTo(capL | capC | capM);
-        assertThat(nodeD.getCapability()).isEqualTo(capM | capA);
+        final @ProcessCapability int expectedCapA = capL | capC | capM | capA;
+        final @ProcessCapability int expectedCapB = capL | capC | capM | capA;
+        final @ProcessCapability int expectedCapC = capL | capC | capM;
+        final @ProcessCapability int expectedCapD = capM | capA;
+
+        mCapabilityController.partialUpdate(reachableNodes, OOM_ADJ_REASON_NONE);
+
+        // Verify partial update result.
+        assertThat(nodeA.getCapability()).isEqualTo(expectedCapA);
+        assertThat(nodeB.getCapability()).isEqualTo(expectedCapB);
+        assertThat(nodeC.getCapability()).isEqualTo(expectedCapC);
+        assertThat(nodeD.getCapability()).isEqualTo(expectedCapD);
+
+        // Reset all the nodes.
+        nodeA.clearCapability();
+        nodeB.clearCapability();
+        nodeC.clearCapability();
+        nodeD.clearCapability();
+
+        mCapabilityController.fullUpdate(system, OOM_ADJ_REASON_NONE);
+
+        // Verify full update result, which should be the same as partial update result.
+        assertThat(nodeA.getCapability()).isEqualTo(expectedCapA);
+        assertThat(nodeB.getCapability()).isEqualTo(expectedCapB);
+        assertThat(nodeC.getCapability()).isEqualTo(expectedCapC);
+        assertThat(nodeD.getCapability()).isEqualTo(expectedCapD);
     }
 
     /** Tests an update where only part of the graph is updated. */
@@ -748,22 +1204,16 @@ public class CapabilityControllerTest {
         final TestProcessNode nodeB = new TestProcessNode.Builder().build();
         final TestProcessNode nodeC = new TestProcessNode.Builder().build();
 
-        nodeA.setCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
-        final TestEdge edgeSB = createTestEdge(system, nodeB,
-                PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
-        final TestEdge edgeAC = createTestEdge(nodeA, nodeC, PROCESS_CAPABILITY_ALL);
-        final TestEdge edgeBC = createTestEdge(nodeB, nodeC, PROCESS_CAPABILITY_ALL);
-
-        final ArrayList<GraphEdge> edges = new ArrayList<>();
-        edges.add(edgeSB);
-        edges.add(edgeAC);
-        edges.add(edgeBC);
+        nodeA.addCapability(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
+        createTestEdge(system, nodeB, PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
+        createTestEdge(nodeA, nodeC, PROCESS_CAPABILITY_ALL);
+        createTestEdge(nodeB, nodeC, PROCESS_CAPABILITY_ALL);
 
         final ArrayList<ProcessNode> reachableNodes = new ArrayList<>();
         reachableNodes.add(nodeB);
         reachableNodes.add(nodeC);
 
-        mCapabilityController.update(edges, reachableNodes);
+        mCapabilityController.partialUpdate(reachableNodes, OOM_ADJ_REASON_NONE);
 
         assertThat(nodeA.getCapability()).isEqualTo(PROCESS_CAPABILITY_FOREGROUND_CAMERA);
         assertThat(nodeB.getCapability()).isEqualTo(PROCESS_CAPABILITY_FOREGROUND_MICROPHONE);
@@ -775,6 +1225,26 @@ public class CapabilityControllerTest {
             @NonNull TestProcessNode target, @ProcessCapability int capabilityFilter) {
         TestEdge edge = new TestEdge.Builder(source, target)
                 .withCapabilityFilter(capabilityFilter)
+                .build();
+        if (source instanceof TestSystemNode) {
+            ((TestSystemNode) source).addOutgoingEdge(edge);
+        } else if (source instanceof TestProcessNode) {
+            ((TestProcessNode) source).addOutgoingEdge(edge);
+        } else {
+            throw new IllegalArgumentException("Unknown source type");
+        }
+        target.addIncomingEdge(edge);
+        return edge;
+    }
+
+    private static @NonNull TestEdge createTestEdge(@NonNull GraphNode source,
+            @NonNull TestProcessNode target, @ProcessCapability int capabilityFilter,
+            @OomAdjuster.CpuTimeReasons int cpuTimeReasons,
+            @OomAdjuster.ImplicitCpuTimeReasons int implicitCpuTimeReasons) {
+        TestEdge edge = new TestEdge.Builder(source, target)
+                .withCapabilityFilter(capabilityFilter)
+                .withCpuTimeReasons(cpuTimeReasons)
+                .withImplicitCpuTimeReasons(implicitCpuTimeReasons)
                 .build();
         if (source instanceof TestSystemNode) {
             ((TestSystemNode) source).addOutgoingEdge(edge);

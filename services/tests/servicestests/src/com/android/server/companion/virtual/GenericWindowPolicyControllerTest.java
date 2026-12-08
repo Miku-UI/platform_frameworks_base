@@ -657,7 +657,8 @@ public class GenericWindowPolicyControllerTest {
                 /* isResultExpected= */ false, () -> intentSender)).isFalse();
 
         verify(mActivityListener, timeout(TIMEOUT_MILLIS))
-                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(BLOCKED_COMPONENT), eq(0));
+                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(BLOCKED_COMPONENT),
+                        eq(UserHandle.of(0)));
     }
 
     @Test
@@ -676,7 +677,8 @@ public class GenericWindowPolicyControllerTest {
                 /* isResultExpected= */ false, () -> intentSender)).isFalse();
 
         verify(mActivityListener, timeout(TIMEOUT_MILLIS))
-                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(NONBLOCKED_COMPONENT), anyInt());
+                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(NONBLOCKED_COMPONENT),
+                        any(UserHandle.class));
     }
 
     @Test
@@ -694,7 +696,42 @@ public class GenericWindowPolicyControllerTest {
                 /* isResultExpected= */ false, () -> intentSender)).isTrue();
 
         verify(mActivityListener, timeout(TIMEOUT_MILLIS))
-                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(NONBLOCKED_COMPONENT), eq(0));
+                .onActivityLaunchRequested(eq(DISPLAY_ID), eq(NONBLOCKED_COMPONENT),
+                        eq(UserHandle.of(0)));
+    }
+
+    /**
+     * Verifies that when the GWPC display ID is invalid, activity launch requests are disallowed
+     * immediately and no activity listener callbacks (requested or blocked) are triggered.
+     */
+    @Test
+    public void canActivityBeLaunched_invalidDisplay_returnsFalseAndNoCallbacks() {
+        GenericWindowPolicyController gwpc = createGwpcWithInvalidDisplay();
+        ActivityInfo activityInfo = getActivityInfo(
+                NONBLOCKED_APP_PACKAGE_NAME,
+                NONBLOCKED_APP_PACKAGE_NAME,
+                /* displayOnRemoteDevices= */ true,
+                /* requiredDisplayCategory= */ null);
+
+        // Attempt to launch an activity when displayId is INVALID_DISPLAY.
+        boolean canLaunch = gwpc.canActivityBeLaunched(
+                activityInfo,
+                /* intent= */ null,
+                WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
+                Display.INVALID_DISPLAY,
+                /* isNewTask= */ false,
+                /* isResultExpected= */ false,
+                /* intentSender= */ null);
+
+        // Assert that the launch is denied.
+        assertThat(canLaunch).isFalse();
+
+        // Verify that neither onActivityLaunchRequested nor onActivityLaunchBlocked were
+        // dispatched.
+        verify(mActivityListener, never())
+                .onActivityLaunchRequested(anyInt(), any(), any());
+        verify(mActivityListener, never())
+                .onActivityLaunchBlocked(anyInt(), any(), any());
     }
 
     @Test
@@ -989,6 +1026,24 @@ public class GenericWindowPolicyControllerTest {
                 /* customHomeComponent= */ null,
                 /* localDeviceOnly */ true);
         gwpc.setDisplayId(DISPLAY_ID, /* isSecureDisplay= */ false);
+        return gwpc;
+    }
+
+    private GenericWindowPolicyController createGwpcWithInvalidDisplay() {
+        var gwpc = new GenericWindowPolicyController(
+                AttributionSource.myAttributionSource(),
+                /* allowedUsers= */ new ArraySet<>(getCurrentUserId()),
+                /* activityLaunchAllowedByDefault= */ true,
+                /* activityPolicyExemptions= */ new ArraySet<>(),
+                /* activityPolicyPackageExemptions= */ new ArraySet<>(),
+                /* crossTaskNavigationAllowedByDefault= */ true,
+                /* crossTaskNavigationExemptions= */ new ArraySet<>(),
+                /* activityListener= */ mActivityListener,
+                /* displayCategories= */ new ArraySet<>(),
+                /* showTasksInHostDeviceRecents= */ true,
+                /* customHomeComponent= */ null,
+                /* localDeviceOnly */ false);
+        gwpc.setDisplayId(Display.INVALID_DISPLAY, /* isSecureDisplay= */ false);
         return gwpc;
     }
 

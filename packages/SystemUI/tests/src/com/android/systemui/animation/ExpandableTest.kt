@@ -21,14 +21,20 @@ import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.TestableLooper.RunWithLooper
 import android.view.View
+import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.headline.shared.EnableHeadline
+import com.android.systemui.kosmos.runTest
+import com.android.systemui.kosmos.useUnconfinedTestDispatcher
+import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
@@ -41,6 +47,7 @@ import org.mockito.kotlin.whenever
 @RunWith(AndroidJUnit4::class)
 @RunWithLooper
 class ExpandableTest : SysuiTestCase() {
+    private val kosmos = testKosmos().useUnconfinedTestDispatcher()
 
     private lateinit var expandable: Expandable
     private lateinit var source1: TransitionSource
@@ -49,25 +56,31 @@ class ExpandableTest : SysuiTestCase() {
     @Before
     fun setUp() {
         source1 = mock()
+        whenever(source1.priority).thenReturn(TransitionSource.Priority.LOW)
         source2 = mock()
-        expandable = Expandable()
+        whenever(source2.priority).thenReturn(TransitionSource.Priority.HIGH)
+        expandable = Expandable.empty()
     }
 
     @Test
     fun addSource_setsVisibilityAndCallback() {
-        expandable.addSource(source1)
+        kosmos.runTest {
+            expandable.addSource(source1)
 
-        verify(source1).isSourceVisible = true
-        verify(source1).onSourceVisibilityChanged = any()
-        assertThat(expandable.transitionSources).contains(source1)
+            verify(source1).isSourceVisible = true
+            verify(source1).onSourceVisibilityChanged = any()
+            assertThat(expandable.transitionSources).contains(source1)
+        }
     }
 
     @Test
     fun removeSource_removesFromSet() {
-        expandable.addSource(source1)
-        expandable.removeSource(source1)
+        kosmos.runTest {
+            expandable.addSource(source1)
+            expandable.removeSource(source1)
 
-        assertThat(expandable.transitionSources).doesNotContain(source1)
+            assertThat(expandable.transitionSources).doesNotContain(source1)
+        }
     }
 
     @Test
@@ -120,18 +133,163 @@ class ExpandableTest : SysuiTestCase() {
         assertThat(controller).isSameInstanceAs(mockController)
     }
 
+    @EnableFlags(Flags.FLAG_ANIMATION_LIBRARY_SHARED_CONTAINER)
+    @Test
+    fun containerTransitionController_returnsControllerFromSource() {
+        kosmos.runTest {
+            var started = false
+            var ended = false
+            val containerController =
+                FakeSharedContainerTransitionController(
+                    FrameLayout(context),
+                    onStart = { started = true },
+                    onEnd = { ended = true },
+                )
+            whenever(source1.containerTransitionController()).thenReturn(containerController)
+            expandable.addSource(source1)
+
+            val controller = expandable.containerTransitionController(isTarget = true)
+            assertThat(controller).isNotNull()
+
+            val internalController = controller!!.createTransitionController()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(started).isTrue()
+
+            internalController.onTransitionAnimationEnd(isExpandingFullyAbove = true)
+            assertThat(ended).isTrue()
+        }
+    }
+
+    @EnableFlags(Flags.FLAG_ANIMATION_LIBRARY_SHARED_CONTAINER)
+    @Test
+    fun containerTransitionController_setsPresent() {
+        kosmos.runTest {
+            val containerController = FakeSharedContainerTransitionController(FrameLayout(context))
+            whenever(source1.containerTransitionController()).thenReturn(containerController)
+            expandable.addSource(source1)
+            assertThat(expandable.shouldBePresent(default = true)).isTrue()
+            assertThat(expandable.shouldBePresent(default = false)).isFalse()
+
+            var controller = expandable.containerTransitionController(isTarget = false)
+            assertThat(expandable.shouldBePresent(default = false)).isTrue()
+            var internalController = controller!!.createTransitionController()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBePresent(default = false)).isTrue()
+            internalController.onTransitionAnimationEnd(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBePresent(default = false)).isFalse()
+
+            controller = expandable.containerTransitionController(isTarget = true)
+            assertThat(expandable.shouldBePresent(default = false)).isTrue()
+            internalController = controller!!.createTransitionController()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBePresent(default = false)).isTrue()
+            internalController.onTransitionAnimationEnd(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBePresent(default = false)).isFalse()
+        }
+    }
+
+    @EnableFlags(Flags.FLAG_ANIMATION_LIBRARY_SHARED_CONTAINER)
+    @Test
+    fun containerTransitionController_setsInvisible_onlyIfTarget() {
+        kosmos.runTest {
+            val containerController = FakeSharedContainerTransitionController(FrameLayout(context))
+            whenever(source1.containerTransitionController()).thenReturn(containerController)
+            expandable.addSource(source1)
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            assertThat(expandable.shouldBeVisible(default = false)).isFalse()
+
+            var controller = expandable.containerTransitionController(isTarget = false)
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            var internalController = controller!!.createTransitionController()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = false },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = true },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationEnd(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+
+            controller = expandable.containerTransitionController(isTarget = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+            internalController = controller!!.createTransitionController()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = false },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+            internalController.onTransitionAnimationProgress(
+                state =
+                    TransitionAnimator.State(
+                            left = 0,
+                            top = 0,
+                            right = 100,
+                            bottom = 100,
+                            topCornerRadius = 40f,
+                            bottomCornerRadius = 40f,
+                        )
+                        .apply { visible = true },
+                progress = 0.5f,
+                linearProgress = 0.5f,
+            )
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+            internalController.onTransitionAnimationStart(isExpandingFullyAbove = true)
+            assertThat(expandable.shouldBeVisible(default = true)).isTrue()
+        }
+    }
+
     @Test
     fun fromView_createsExpandableWithSource() {
-        val view = View(context)
-        val expandableFromView = Expandable.fromView(view)
+        kosmos.runTest {
+            val view = View(context)
+            val expandableFromView = Expandable.fromView(view)
 
-        assertThat(expandableFromView.transitionSources).hasSize(1)
+            assertThat(expandableFromView.transitionSources).hasSize(1)
+        }
     }
 
     @Test
     @DisableFlags(Flags.FLAG_ANIMATION_LIBRARY_DYNAMIC_TARGET_RESOLUTION)
     fun requiredTransitionSource_throwsIfEmptyAndFlagDisabled() {
-        val emptyExpandable = Expandable()
+        val emptyExpandable = Expandable.empty()
 
         // dialogTransitionController calls requiredTransitionSource internally
         try {
@@ -145,7 +303,7 @@ class ExpandableTest : SysuiTestCase() {
     @Test
     @EnableFlags(Flags.FLAG_ANIMATION_LIBRARY_DYNAMIC_TARGET_RESOLUTION)
     fun requiredTransitionSource_returnsNullIfEmptyAndFlagEnabled() {
-        val emptyExpandable = Expandable()
+        val emptyExpandable = Expandable.empty()
 
         assertThat(emptyExpandable.dialogTransitionController()).isNull()
     }
@@ -181,5 +339,131 @@ class ExpandableTest : SysuiTestCase() {
             )
 
         assertThat(controller).isSameInstanceAs(mockController)
+    }
+
+    @Test
+    fun activityTransitionController_prioritizesSources() {
+        kosmos.runTest {
+            val launchCujType = 10
+            val cookie = mock<ActivityTransitionAnimator.TransitionCookie>()
+            val component = ComponentName("pkg", "cls")
+            val returnCujType = 20
+            val isEphemeral = false
+
+            // Low priority source only
+            expandable.addSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source1)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // Low priority added first, high priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source2)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // High priority only
+            Mockito.clearInvocations(source1, source2)
+            expandable.removeSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+
+            // High priority added first, low priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source1)
+            expandable.activityTransitionController(
+                launchCujType,
+                cookie,
+                component,
+                returnCujType,
+                isEphemeral,
+            )
+            verify(source2)
+                .activityTransitionController(
+                    eq(launchCujType),
+                    eq(cookie),
+                    eq(component),
+                    eq(returnCujType),
+                    eq(isEphemeral),
+                )
+        }
+    }
+
+    @Test
+    fun dialogTransitionController_prioritizesSources() {
+        kosmos.runTest {
+            val cujType = mock<DialogCuj>()
+
+            // Low priority source only
+            expandable.addSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source1).dialogTransitionController(cujType)
+
+            // Low priority added first, high priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source2)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+
+            // High priority only
+            Mockito.clearInvocations(source1, source2)
+            expandable.removeSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+
+            // High priority added first, low priority added next
+            Mockito.clearInvocations(source1, source2)
+            expandable.addSource(source1)
+            expandable.dialogTransitionController(cujType)
+            verify(source2).dialogTransitionController(cujType)
+        }
+    }
+
+    @Test
+    @EnableHeadline
+    fun testVisibilityOverrides() = kosmos.runTest {
+        expandable.markWaitingToAnimateIn()
+        assertThat(expandable.shouldBeVisible(default = true)).isFalse()
+
+        expandable.resetVisibilityOverrides()
+        assertThat(expandable.shouldBeVisible(default = true)).isTrue()
     }
 }

@@ -25,10 +25,10 @@ import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Set;
 
-final class StringSetIntersection extends ResolutionMechanism<Set<String>> {
+final class StringSetIntersection implements ResolutionMechanism<Set<String>> {
 
     @Override
-    ResolvedPolicy<Set<String>> resolve(
+    public ResolvedPolicy<Set<String>> resolve(
             @NonNull LinkedHashMap<EnforcingAdmin, PolicyValue<Set<String>>> adminPolicies) {
         Objects.requireNonNull(adminPolicies);
         Set<String> intersectionOfPolicies = null;
@@ -44,14 +44,15 @@ final class StringSetIntersection extends ResolutionMechanism<Set<String>> {
         }
         // Note that the resulting set below may be empty, but that's fine:
         // particular policy should decide what is the meaning of an empty set.
-        return new ResolvedPolicy<>(new PackageSetPolicyValue(intersectionOfPolicies),
+        return new ResolvedPolicy<>(
+                new PackageSetPolicyValue(intersectionOfPolicies),
                 // All admins who set a value will be included in the enforcing admins list as
                 // the intersection value will contain the items that is set by all admins.
                 adminPolicies.keySet());
     }
 
     @Override
-    android.app.admin.StringSetIntersection getParcelableResolutionMechanism() {
+    public android.app.admin.StringSetIntersection getParcelableResolutionMechanism() {
         return new android.app.admin.StringSetIntersection();
     }
 

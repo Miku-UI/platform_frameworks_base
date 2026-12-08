@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.policy.ui.dialog.composable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,13 +32,17 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +106,7 @@ fun ModeTile(
             when {
                 viewModel.enabled -> MaterialTheme.colorScheme.primary
                 type == ModeTileType.DEFAULT -> MaterialTheme.colorScheme.surfaceVariant
-                else -> MaterialTheme.colorScheme.primaryContainer
+                else -> colorResource(com.android.internal.R.color.customColorSurfaceEffect1)
             }
         )
     val contentColor: Color by
@@ -114,10 +119,14 @@ fun ModeTile(
         )
 
     CompositionLocalProvider(LocalContentColor provides contentColor) {
-        Surface(color = tileColor, shape = TileShape.getTileShape(type), modifier = modifier) {
+        val tileShape = TileShape.getTileShape(type)
+        Surface(color = tileColor, shape = tileShape, modifier = modifier) {
             Row(
                 modifier =
-                    Modifier.combinedClickable(
+                    Modifier.clip(tileShape)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(focusRingShape = tileShape),
                             onClick = viewModel.onClick,
                             onLongClick = viewModel.onLongClick,
                             onLongClickLabel = viewModel.onLongClickLabel,

@@ -42,6 +42,7 @@ import android.gui.BoxShadowSettings;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.Trace;
+import android.text.TextUtils;
 import android.view.Display;
 import android.view.InsetsSource;
 import android.view.InsetsState;
@@ -57,6 +58,8 @@ import android.window.TaskConstants;
 import android.window.WindowContainerTransaction;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.jank.Cuj;
+import com.android.internal.jank.InteractionJankMonitor;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.common.BoxShadowHelper;
 import com.android.wm.shell.common.DisplayController;
@@ -66,10 +69,12 @@ import com.android.wm.shell.shared.annotations.ShellBackgroundThread;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalViewHostViewContainer;
+import com.android.wm.shell.windowdecor.caption.CaptionController;
 import com.android.wm.shell.windowdecor.caption.OccludingElement;
 import com.android.wm.shell.windowdecor.common.CaptionRegionHelper;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
+import com.android.wm.shell.windowdecor.dragresize.TaskDragResizer;
 import com.android.wm.shell.windowdecor.extension.InsetsStateKt;
 
 import java.util.ArrayList;
@@ -108,14 +113,6 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
      * repositioning.
      */
     static final int CAPTION_LAYER_Z_ORDER = -1;
-    /**
-     * The Z-order of the task input sink in {@link DragPositioningCallback}.
-     * <p>
-     * This task input sink is used to prevent undesired dispatching of motion events out of task
-     * bounds; by layering it behind the caption surface, we allow captions to handle
-     * input events first.
-     */
-    static final int INPUT_SINK_Z_ORDER = -2;
 
     /**
      * Invalid corner radius that signifies that corner radius should not be set.
@@ -251,6 +248,41 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
     }
 
     /**
+     * Creates an {@link InteractionJankMonitor.Configuration.Builder} for Jank tracking.
+     */
+    @Nullable
+    public InteractionJankMonitor.Configuration.Builder createJankConfigBuilder(
+            @Cuj.CujType int cujType, long timeoutMs, Handler handler) {
+        final View view = getRootView();
+        final SurfaceControl leash = getLeash();
+        InteractionJankMonitor.Configuration.Builder builder;
+        if (view != null) {
+            builder = InteractionJankMonitor.Configuration.Builder.withView(cujType, view);
+        } else if (leash != null && mDecorWindowContext != null) {
+            builder = InteractionJankMonitor.Configuration.Builder.withSurface(
+                    cujType, mDecorWindowContext, leash, handler);
+        } else {
+            return null;
+        }
+        if (mTaskInfo != null) {
+            final String tag = mTaskInfo.realActivity != null
+                    ? mTaskInfo.realActivity.getPackageName()
+                    : (mTaskInfo.baseActivity != null
+                            ? mTaskInfo.baseActivity.getPackageName() : null);
+            if (!TextUtils.isEmpty(tag)) {
+                builder.setTag(tag);
+            }
+        }
+        return builder.setTimeout(timeoutMs);
+    }
+
+    /** Returns the root view of this window decoration, or null if not inflated. */
+    @Nullable
+    View getRootView() {
+        return null;
+    }
+
+    /**
      * Used by {@link WindowDecoration} to trigger a new relayout because the requirements for a
      * relayout weren't satisfied are satisfied now.
      *
@@ -383,7 +415,8 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
                         outResult.mCaptionWidth,
                         outResult.mCaptionHeight,
                         TYPE_APPLICATION_CAPTION_BAR,
-                        FLAG_NOT_FOCUSABLE,
+                        android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()
+                                ? 0 : FLAG_NOT_FOCUSABLE,
                         PixelFormat.TRANSPARENT);
         lp.setTitle("Caption of Task=" + mTaskInfo.taskId);
         lp.setTrustedOverlay();
@@ -392,11 +425,11 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
             if (params.mApplyStartTransactionOnDraw) {
                 throw new IllegalArgumentException("Cannot use sync draw tx with async relayout");
             }
-            mViewHost.updateViewAsync(outResult.mRootView, lp, mTaskInfo.configuration,
-                    touchableRegion);
+            mViewHost.updateViewAsync(mTaskInfo.token, outResult.mRootView, lp,
+                    mTaskInfo.configuration, touchableRegion);
         } else {
-            mViewHost.updateView(outResult.mRootView, lp, mTaskInfo.configuration,
-                    touchableRegion, params.mApplyStartTransactionOnDraw ? startT : null);
+            mViewHost.updateView(mTaskInfo.token, outResult.mRootView, lp, mTaskInfo.configuration,
+                    touchableRegion, params.mApplyStartTransactionOnDraw ? startT : null, null);
         }
         Trace.endSection();
     }
@@ -513,7 +546,7 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
         final WindowDecorationInsets newInsets =
                 com.android.window.flags.Flags.improveFluidResizingPerformance()
                         ? new WindowDecorationInsets(
-                                mTaskInfo.token, mOwner, captionInsetsRect, taskBounds,
+                                mTaskInfo.token, mOwner, captionInsetsRect,
                                 Collections.emptyList(),
                                 // Caption bounding rectangles: these are optional, and are used to
                                 // present finer insets than traditional |Insets| to apps about
@@ -523,10 +556,9 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
                                         decorWindowContext,
                                         localCaptionBounds,
                                         params.mOccludingElementsCalculator.get()),
-                                params.mInsetSourceFlags, params.mIsInsetSource,
-                                params.mShouldSetAppBounds)
+                                params.mInsetSourceFlags, params.mIsInsetSource)
                         : new WindowDecorationInsets(
-                                mTaskInfo.token, mOwner, captionInsetsRect, taskBounds,
+                                mTaskInfo.token, mOwner, captionInsetsRect,
                                 // Caption bounding rectangles: these are optional, and are used to
                                 // present finer insets than traditional |Insets| to apps about
                                 // where their content is occluded.
@@ -536,8 +568,7 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
                                         localCaptionBounds,
                                         params.mOccludingElementsCalculator.get()),
                                 Collections.emptyList(),
-                                params.mInsetSourceFlags, params.mIsInsetSource,
-                                params.mShouldSetAppBounds);
+                                params.mInsetSourceFlags, params.mIsInsetSource);
         if (!newInsets.equals(mWindowDecorationInsets)) {
             // Add or update this caption as an insets source.
             mWindowDecorationInsets = newInsets;
@@ -586,12 +617,18 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
                 && outResult.mBorderSettings.strokeWidth > 0) {
             startT.setBorderSettings(mTaskSurface, outResult.mBorderSettings);
             finishT.setBorderSettings(mTaskSurface, outResult.mBorderSettings);
+        } else {
+            startT.setBorderSettings(mTaskSurface, new BorderSettings());
+            finishT.setBorderSettings(mTaskSurface, new BorderSettings());
         }
 
         if (outResult.mBoxShadowSettings != null
                 && outResult.mBoxShadowSettings.boxShadows.length > 0) {
             startT.setBoxShadowSettings(mTaskSurface, outResult.mBoxShadowSettings);
             finishT.setBoxShadowSettings(mTaskSurface, outResult.mBoxShadowSettings);
+        } else {
+            startT.setBoxShadowSettings(mTaskSurface, new BoxShadowSettings());
+            finishT.setBoxShadowSettings(mTaskSurface, new BoxShadowSettings());
         }
 
         if (outResult.mShadowRadius != INVALID_SHADOW_RADIUS) {
@@ -803,27 +840,6 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
         return addWindow(v, namePrefix, t, ssg, xPos, yPos, width, height);
     }
 
-    /**
-     * Adds caption inset source to a WCT
-     */
-    public void addCaptionInset(WindowContainerTransaction wct) {
-        final int captionHeight = getCaptionHeight(mTaskInfo.getWindowingMode());
-        if (captionHeight == 0 || !mIsCaptionVisible) {
-            return;
-        }
-
-        final Rect captionInsets = new Rect(0, 0, 0, captionHeight);
-        final WindowDecorationInsets newInsets = new WindowDecorationInsets(mTaskInfo.token,
-                mOwner, captionInsets, null  /* taskFrame */,
-                Collections.emptyList() /* boundingRects */,
-                Collections.emptyList() /* insetsBoundingRects */, 0 /* flags */,
-                true /* shouldAddCaptionInset */, false /* excludedFromAppBounds */);
-        if (!newInsets.equals(mWindowDecorationInsets)) {
-            mWindowDecorationInsets = newInsets;
-            mWindowDecorationInsets.update(wct);
-        }
-    }
-
     static class RelayoutParams {
         RunningTaskInfo mRunningTaskInfo;
         int mLayoutResId;
@@ -855,7 +871,6 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
         boolean mApplyStartTransactionOnDraw;
         boolean mSetTaskVisibilityPositionAndCrop;
         boolean mHasGlobalFocus;
-        boolean mShouldSetAppBounds;
         boolean mShouldSetBackground;
 
         boolean mInSyncWithTransition;
@@ -884,7 +899,6 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
             mWindowDecorConfig = null;
             mAsyncViewHost = false;
             mHasGlobalFocus = false;
-            mShouldSetAppBounds = false;
             mShouldSetBackground = false;
             mInSyncWithTransition = false;
         }

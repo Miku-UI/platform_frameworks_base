@@ -16,14 +16,19 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import android.platform.test.annotations.EnableFlags
 import android.service.quicksettings.Tile.STATE_UNAVAILABLE
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.MouseButton
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -31,8 +36,10 @@ import com.android.compose.animation.scene.SceneTransitionLayout
 import com.android.compose.animation.scene.TestScenes.SceneA
 import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutState
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.animation.Expandable
+import com.android.systemui.compose.modifiers.resIdToTestTag
 import com.android.systemui.haptics.msdl.tileHapticsViewModelFactory
 import com.android.systemui.plugins.qs.QSTile
 import com.android.systemui.qs.FakeQSTile
@@ -82,8 +89,7 @@ class TileTest : SysuiTestCase() {
     fun click_largeTile_shouldReceiveClick() {
         val tile = InteractableFakeQSTile()
         tile.fakeTile.changeState(QSTile.State().apply { label = "largeTile" })
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -102,8 +108,7 @@ class TileTest : SysuiTestCase() {
                 handlesSecondaryClick = true
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -117,8 +122,7 @@ class TileTest : SysuiTestCase() {
     fun click_smallTile_shouldReceiveClick() {
         val tile = InteractableFakeQSTile()
         tile.fakeTile.changeState(QSTile.State().apply { contentDescription = "smallTile" })
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -137,8 +141,7 @@ class TileTest : SysuiTestCase() {
                 handlesSecondaryClick = true
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -153,8 +156,7 @@ class TileTest : SysuiTestCase() {
     fun longClick_largeTile_shouldReceiveLongClick() {
         val tile = InteractableFakeQSTile()
         tile.fakeTile.changeState(QSTile.State().apply { label = "largeTile" })
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -173,8 +175,7 @@ class TileTest : SysuiTestCase() {
                 handlesSecondaryClick = true
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -188,8 +189,7 @@ class TileTest : SysuiTestCase() {
     fun longClick_smallTile_shouldReceiveLongClick() {
         val tile = InteractableFakeQSTile()
         tile.fakeTile.changeState(QSTile.State().apply { contentDescription = "smallTile" })
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -208,8 +208,7 @@ class TileTest : SysuiTestCase() {
                 handlesSecondaryClick = true
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -231,8 +230,7 @@ class TileTest : SysuiTestCase() {
                 handlesLongClick = false
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -254,8 +252,7 @@ class TileTest : SysuiTestCase() {
                 handlesLongClick = false
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -275,8 +272,7 @@ class TileTest : SysuiTestCase() {
                 handlesLongClick = false
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
@@ -296,8 +292,7 @@ class TileTest : SysuiTestCase() {
                 handlesLongClick = false
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = false) }
         composeRule.waitForIdle()
@@ -318,14 +313,172 @@ class TileTest : SysuiTestCase() {
                 state = STATE_UNAVAILABLE
             }
         )
-        val viewModel =
-            TileViewModel(tile.fakeTile, TileSpec.Companion.create("test"), Expandable())
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
 
         composeRule.setContent { TestTile(viewModel, iconOnly = true) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription("smallDualTargetTile").performTouchInput {
             longClick()
+        }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.LONG_CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mouseSecondaryClick_largeTile_shouldReceiveLongClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(QSTile.State().apply { label = "largeTile" })
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("largeTile").performMouseInput {
+            click(button = MouseButton.Secondary)
+        }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.LONG_CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mouseSecondaryClick_smallTile_shouldReceiveLongClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(QSTile.State().apply { contentDescription = "smallTile" })
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = true) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("smallTile").performMouseInput {
+            click(button = MouseButton.Secondary)
+        }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.LONG_CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mousePrimaryClick_largeTile_shouldReceiveClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(QSTile.State().apply { label = "largeTile" })
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("largeTile").performMouseInput {
+            click(button = MouseButton.Primary)
+        }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mousePrimaryClick_largeTile_dragOutOfBounds_shouldNotReceiveClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(QSTile.State().apply { label = "largeTile" })
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("largeTile").performMouseInput {
+            press(button = MouseButton.Primary)
+            moveTo(androidx.compose.ui.geometry.Offset(-10f, -10f))
+            release(button = MouseButton.Primary)
+        }
+
+        assertThat(tile.interactions).isEmpty()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mousePrimaryClick_largeDualTargetTile_clickIcon_shouldReceiveSecondaryClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(
+            QSTile.State().apply {
+                label = "largeDualTargetTile"
+                handlesSecondaryClick = true
+            }
+        )
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onNodeWithTag(resIdToTestTag("qs_tile_toggle_target"), useUnmergedTree = true)
+            .performMouseInput { click(button = MouseButton.Primary) }
+
+        assertThat(tile.interactions)
+            .containsExactly(InteractableFakeQSTile.Interaction.SECONDARY_CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mousePrimaryClick_largeDualTargetTile_clickLabel_shouldReceiveClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(
+            QSTile.State().apply {
+                label = "largeDualTargetTile"
+                handlesSecondaryClick = true
+            }
+        )
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("largeDualTargetTile").performMouseInput {
+            click(button = MouseButton.Primary)
+        }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mouseSecondaryClick_largeDualTargetTile_clickIcon_shouldReceiveLongClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(
+            QSTile.State().apply {
+                label = "largeDualTargetTile"
+                handlesSecondaryClick = true
+            }
+        )
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onNodeWithTag(resIdToTestTag("qs_tile_toggle_target"), useUnmergedTree = true)
+            .performMouseInput { click(button = MouseButton.Secondary) }
+
+        assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.LONG_CLICK)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_INTERCEPT_MOUSE_CLICKS)
+    fun mouseSecondaryClick_largeDualTargetTile_clickLabel_shouldReceiveLongClick() {
+        val tile = InteractableFakeQSTile()
+        tile.fakeTile.changeState(
+            QSTile.State().apply {
+                label = "largeDualTargetTile"
+                handlesSecondaryClick = true
+            }
+        )
+        val viewModel = TileViewModel(tile.fakeTile, TileSpec.create("test"), Expandable.empty())
+
+        composeRule.setContent { TestTile(viewModel, iconOnly = false) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("largeDualTargetTile").performMouseInput {
+            click(button = MouseButton.Secondary)
         }
 
         assertThat(tile.interactions).containsExactly(InteractableFakeQSTile.Interaction.LONG_CLICK)

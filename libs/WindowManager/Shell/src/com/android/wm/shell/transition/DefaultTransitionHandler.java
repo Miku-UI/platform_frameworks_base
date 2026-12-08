@@ -19,10 +19,8 @@ package com.android.wm.shell.transition;
 import static android.app.ActivityOptions.ANIM_CLIP_REVEAL;
 import static android.app.ActivityOptions.ANIM_CUSTOM;
 import static android.app.ActivityOptions.ANIM_FROM_STYLE;
-import static android.app.ActivityOptions.ANIM_NONE;
 import static android.app.ActivityOptions.ANIM_OPEN_CROSS_PROFILE_APPS;
 import static android.app.ActivityOptions.ANIM_SCALE_UP;
-import static android.app.ActivityOptions.ANIM_SCENE_TRANSITION;
 import static android.app.ActivityOptions.ANIM_THUMBNAIL_SCALE_DOWN;
 import static android.app.ActivityOptions.ANIM_THUMBNAIL_SCALE_UP;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
@@ -33,43 +31,35 @@ import static android.app.admin.DevicePolicyManager.EXTRA_RESOURCE_TYPE_DRAWABLE
 import static android.app.admin.DevicePolicyResources.Drawables.Source.PROFILE_SWITCH_ANIMATION;
 import static android.app.admin.DevicePolicyResources.Drawables.Style.OUTLINE;
 import static android.app.admin.DevicePolicyResources.Drawables.WORK_PROFILE_ICON;
+import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_UNSPECIFIED;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
-import static android.view.WindowManager.TRANSIT_KEYGUARD_UNOCCLUDE;
 import static android.view.WindowManager.TRANSIT_OPEN;
-import static android.view.WindowManager.TRANSIT_RELAUNCH;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
-import static android.window.TransitionInfo.FLAG_CROSS_PROFILE_OWNER_THUMBNAIL;
-import static android.window.TransitionInfo.FLAG_CROSS_PROFILE_WORK_THUMBNAIL;
 import static android.window.TransitionInfo.FLAG_DISPLAY_HAS_ALERT_WINDOWS;
 import static android.window.TransitionInfo.FLAG_FILLS_TASK;
 import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 import static android.window.TransitionInfo.FLAG_IS_BEHIND_STARTING_WINDOW;
 import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
-import static android.window.TransitionInfo.FLAG_IS_VOICE_INTERACTION;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
-import static android.window.TransitionInfo.FLAG_SHOW_WALLPAPER;
-import static android.window.TransitionInfo.FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
 import static com.android.internal.jank.Cuj.CUJ_DEFAULT_TASK_TO_TASK_ANIMATION;
-import static com.android.internal.policy.TransitionAnimation.MAX_ANIMATION_DURATION;
-import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_CHANGE;
-import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_CLOSE;
 import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_INTRA_CLOSE;
 import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_INTRA_OPEN;
 import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_NONE;
 import static com.android.internal.policy.TransitionAnimation.WALLPAPER_TRANSITION_OPEN;
-import static com.android.wm.shell.transition.DefaultSurfaceAnimator.buildWindowAnimation;
+import static com.android.wm.shell.transition.PlannerAnimationHelper.isOnlyTranslucent;
 import static com.android.wm.shell.transition.TransitionAnimationHelper.getTransitionBackgroundColorIfSet;
 import static com.android.wm.shell.transition.TransitionAnimationHelper.getTransitionTypeFromInfo;
+import static com.android.wm.shell.transition.TransitionAnimationHelper.isAnimationsDisabledForAnyDisplay;
 import static com.android.wm.shell.transition.TransitionAnimationHelper.isCoveredByOpaqueFullscreenChange;
-import static com.android.wm.shell.transition.TransitionAnimationHelper.loadAttributeAnimation;
+import static com.android.wm.shell.transition.TransitionAnimationHelper.loadAnimation;
 
 import android.animation.ValueAnimator;
 import android.annotation.ColorInt;
@@ -86,7 +76,6 @@ import android.graphics.Color;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
-import android.hardware.HardwareBuffer;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.UserHandle;
@@ -114,11 +103,14 @@ import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.DisplayLayout;
 import com.android.wm.shell.common.ShellExecutor;
+import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.TransitionUtil;
 import com.android.wm.shell.shared.animation.Interpolators;
 import com.android.wm.shell.sysui.ShellInit;
+
+import dagger.Lazy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -135,11 +127,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
     private final DisplayController mDisplayController;
     private final Context mContext;
     private final Handler mMainHandler;
+    private final Handler mAnimHandler;
     private final ShellExecutor mMainExecutor;
     private final ShellExecutor mAnimExecutor;
     private final TransitionAnimation mTransitionAnimation;
     private final DevicePolicyManager mDevicePolicyManager;
     private final TransitionAnimationHelper.RoundedContentTracker mRoundedContentBounds;
+    private final Lazy<Optional<DesktopTasksController>> mDesktopTasksController;
 
     /** Keeps track of the currently-running transitions and their window animations */
     private final ArrayMap<IBinder, ArrayList<WindowAnimation>>
@@ -175,14 +169,17 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             @NonNull TransactionPool transactionPool,
             @NonNull ShellExecutor mainExecutor, @NonNull Handler mainHandler,
             @NonNull ShellExecutor animExecutor,
+            @NonNull Handler animHandler,
             @NonNull RootTaskDisplayAreaOrganizer rootTDAOrganizer,
-            @NonNull InteractionJankMonitor interactionJankMonitor) {
+            @NonNull InteractionJankMonitor interactionJankMonitor,
+            @NonNull Lazy<Optional<DesktopTasksController>> desktopTasksController) {
         mDisplayController = displayController;
         mTransactionPool = transactionPool;
         mContext = context;
         mMainHandler = mainHandler;
         mMainExecutor = mainExecutor;
         mAnimExecutor = animExecutor;
+        mAnimHandler = animHandler;
         mTransitionAnimation = new TransitionAnimation(context, false /* debug */, Transitions.TAG);
         mCurrentUserId = UserHandle.myUserId();
         mDevicePolicyManager = mContext.getSystemService(DevicePolicyManager.class);
@@ -191,6 +188,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         mRoundedContentBounds = new TransitionAnimationHelper.RoundedContentTracker(
                 displayController, displayInsetsController);
         mInteractionJankMonitor = interactionJankMonitor;
+        mDesktopTasksController = desktopTasksController;
     }
 
     private void onInit() {
@@ -270,6 +268,14 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 } else if (isTopTask) {
                     allTasksSeamless = true;
                 }
+            } else if (com.android.window.flags.Flags.extendedSeamlessRotation()
+                    && change.hasFlags(TransitionInfo.FLAGS_IS_NON_APP_WINDOW)) {
+                // A non-activity window in the rotation transition suggests it is significant
+                // enough to fall back to regular animation to avoid an obvious jump-cut.
+                ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
+                        "  %s isn't seamless", change.getLeash());
+                rejectSeamless = true;
+                break;
             }
         }
 
@@ -334,6 +340,24 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 transition, info, startTransaction, finishTransaction, finishCallback);
     }
 
+    /**
+     * Make surface changes that make `t` appear to match the end-state of the transition (as if
+     * the animation completed).
+     */
+    private void jumpToEnd(@NonNull TransitionInfo info, SurfaceControl.Transaction t) {
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            if (!TransitionInfo.isIndependent(change, info)) continue;
+            // For now, just manage visibility.
+            if (TransitionUtil.isOpeningMode(change.getMode())) {
+                t.setAlpha(change.getLeash(), 1);
+                t.show(change.getLeash());
+            } else if (TransitionUtil.isClosingMode(change.getMode())) {
+                t.hide(change.getLeash());
+            }
+        }
+    }
+
     @Override
     public boolean startAnimation(@NonNull IBinder transition, @NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction startTransaction,
@@ -350,9 +374,15 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         }
 
         // Early check if the transition doesn't warrant an animation.
-        if (isAnimationsDisabledForAnyDisplay(info) || TransitionUtil.isAllNoAnimation(info)
+        if (isAnimationsDisabledForAnyDisplay(info, mDisplayController)
+                || TransitionUtil.isAllNoAnimation(info)
                 || TransitionUtil.isAllStationary(info)
                 || (info.getFlags() & WindowManager.TRANSIT_FLAG_INVISIBLE) != 0) {
+            // Some no-animations still potentially have visible changes (eg. some apps change
+            // content on pause -- eg. camera stops reading from sensor). To avoid flickers (due
+            // to snapshots being removed in startT), jump to the end of the "animation"
+            // immediately.
+            jumpToEnd(info, startTransaction);
             startTransaction.apply();
             // As a contract, finishTransaction should only be applied in Transitions#onFinish
             finishCallback.onTransitionFinished(null /* wct */);
@@ -377,7 +407,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         };
 
         @ColorInt int backgroundColorForTransition = 0;
-        final int wallpaperTransit = getWallpaperTransitType(info);
+        final int wallpaperTransit = TransitionAnimationHelper.getWallpaperTransitType(info);
         int animatingDisplayId = Integer.MIN_VALUE;
         final boolean isDreamTransition = TransitionUtil.isDreamTransition(info);
         final boolean isOnlyTranslucent = isOnlyTranslucent(info);
@@ -486,17 +516,22 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 }
 
                 // Rotation change of independent non display window container.
-                if (change.getParent() == null && !change.hasFlags(FLAG_IS_DISPLAY)
-                        && change.getStartRotation() != change.getEndRotation()) {
-                    startRotationAnimation(startTransaction, change, info,
-                            ROTATION_ANIMATION_ROTATE, 0 /* flags */,
-                            onAnimFinish)
-                            .ifPresent(animations::add);
-
-                    continue;
+                if (change.getParent() == null && !change.hasFlags(FLAG_IS_DISPLAY)) {
+                    int animHint = ROTATION_ANIMATION_UNSPECIFIED;
+                    if (Flags.animateNonTopRotationChange() && change.getEndFixedRotation() >= 0) {
+                        // Use crossfade animation for non-top visible activity when its rotation
+                        // is changed with top launching activity.
+                        animHint = ROTATION_ANIMATION_CROSSFADE;
+                    } else if (change.getStartRotation() != change.getEndRotation()) {
+                        animHint = ROTATION_ANIMATION_ROTATE;
+                    }
+                    if (animHint != ROTATION_ANIMATION_UNSPECIFIED) {
+                        startRotationAnimation(startTransaction, change, info, animHint,
+                                0 /* flags */, onAnimFinish).ifPresent(animations::add);
+                        continue;
+                    }
                 }
-
-                if (Flags.portWindowSizeAnimation() && isTask
+                if (isTask
                         && TransitionInfo.isIndependent(change, info)
                         && change.getSnapshot() != null) {
                     startBoundsChangeAnimation(startTransaction, change, onAnimFinish,
@@ -516,11 +551,19 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 continue;
             }
 
+            // Prevent default minimize animation for tasks changing displays that are
+            // being moved to the back.
+            if (change.isCrossDisplay() && mode == TRANSIT_TO_BACK) {
+                startTransaction.hide(change.getLeash());
+                continue;
+            }
+
             // Don't animate anything that isn't independent.
             if (!TransitionInfo.isIndependent(change, info)) continue;
 
             final int type = getTransitionTypeFromInfo(info);
-            Animation a = loadAnimation(type, info, change, wallpaperTransit, isDreamTransition);
+            Animation a = loadAnimation(type, info, change, wallpaperTransit, isDreamTransition,
+                    mTransitionAnimation, mRotator, mInsets, mTransitionAnimationScaleSetting);
             if (a != null) {
                 final int displayId = isTask ? change.getTaskInfo().displayId
                         : info.getRoot(TransitionUtil.rootIndexFor(change, info))
@@ -541,7 +584,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                             && allowBackground) {
                         // Use the overview background as the background for the animation
                         final Context uiContext = ActivityThread.currentActivityThread()
-                                .getSystemUiContext();
+                                .getSystemUiContext(displayId);
                         backgroundColorForTransition =
                                 uiContext.getColor(R.color.overview_background);
                     }
@@ -604,9 +647,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 clipRect.offsetTo(0, 0);
 
                 final TransitionInfo.Root animRoot = TransitionUtil.getRootFor(change, info);
-                final Rect boundsForOffset =
-                        com.android.window.flags.Flags.refineAncestorSearchAndBounds()
-                                && TransitionUtil.isClosingType(change.getMode())
+                final Rect boundsForOffset = TransitionUtil.isClosingType(change.getMode())
                                 ? change.getStartAbsBounds() : change.getEndAbsBounds();
                 final Point animRelOffset = new Point(
                         boundsForOffset.left - animRoot.getOffset().x,
@@ -619,6 +660,17 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     // always rely solely on endAbsBounds and need to also max with endRelOffset.
                     animRelOffset.x = Math.max(animRelOffset.x, change.getEndRelOffset().x);
                     animRelOffset.y = Math.max(animRelOffset.y, change.getEndRelOffset().y);
+
+                    if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+                        // Letterbox surfaces are now attached to the Activity leash but extend
+                        // outside its visual bounds (e.g., at negative coordinates). We must shift
+                        // the clipRect by the leash offset to ensure these negative-coordinate
+                        // surfaces are not clipped during the animation. For non-letterboxed apps,
+                        // this offset is 0 and acts as a safe no-op.
+                        final int dx = Math.max(0, change.getEndRelOffset().x);
+                        final int dy = Math.max(0, change.getEndRelOffset().y);
+                        clipRect.offset(-dx, -dy);
+                    }
                 }
                 if (!isTask && a.getExtensionEdges() != 0x0
                         && (change.hasFlags(FLAG_FILLS_TASK
@@ -652,17 +704,28 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                     leash.release();
                 }
 
-                WindowAnimation winAnim = buildWindowAnimation(a, change, change.getLeash(),
-                        onAnimFinish,
-                        mTransactionPool, mMainExecutor, animRelOffset, cornerRadius, clipRect,
-                        isTask || isActivity
-                                ? mRoundedContentBounds.forDisplay(change.getEndDisplayId())
-                                : null);
+                final TransitionAnimationHelper.RoundedContentPerDisplay roundedBounds =
+                        getRoundedContentBounds(change);
+
+                WindowAnimation winAnim = WindowAnimation.Builder
+                        .withAnimation(change, a, mTransactionPool, change.getLeash())
+                        .setEndBounds(animRelOffset, clipRect)
+                        .setCornerRadius(cornerRadius)
+                        .setRoundedBounds(roundedBounds)
+                        .setFinishCallback(onAnimFinish, mMainExecutor)
+                        .build();
+                if (com.android.window.flags.Flags.initTransformOfDefaultStartTx()) {
+                    winAnim.mAdapter.mTransaction = startTransaction;
+                    winAnim.mAdapter.applyTransformation(winAnim.getAnimator(), 0);
+                }
                 animations.add(winAnim);
 
                 final TransitionInfo.AnimationOptions options = change.getAnimationOptions();
                 if (options != null) {
-                    attachThumbnail(onAnimFinish, change, options, cornerRadius)
+                    TransitionAnimationHelper.attachThumbnail(onAnimFinish, change, options,
+                            cornerRadius, mTransitionAnimation, mContext,
+                            mEnterpriseThumbnailDrawable, mInsets, mTransactionPool, mMainExecutor,
+                            mTransitionAnimationScaleSetting, roundedBounds)
                             .ifPresent(animations::add);
                 }
             }
@@ -677,14 +740,13 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
 
         final boolean hasAnimations = !animations.isEmpty();
         if (hasAnimations) {
-            if (isTaskTransition) {
-                mInteractionJankMonitor.begin(info.getRoot(0).getLeash(), mContext,
-                        mMainHandler, CUJ_DEFAULT_TASK_TO_TASK_ANIMATION);
-            }
-
             // now start animations. they are started on another thread, so we have to post them
             // *after* applying the startTransaction
             mAnimExecutor.execute(() -> {
+                if (isTaskTransition) {
+                    mInteractionJankMonitor.begin(info.getRoot(0).getLeash(), mContext,
+                            mAnimHandler, CUJ_DEFAULT_TASK_TO_TASK_ANIMATION);
+                }
                 animations.forEach(WindowAnimation::start);
             });
         }
@@ -711,15 +773,6 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             info.releaseAllSurfaces();
         }
         finishCallback.onTransitionFinished(null /* wct */);
-    }
-
-    private boolean isAnimationsDisabledForAnyDisplay(@NonNull TransitionInfo info) {
-        boolean disabled = false;
-        int rootCount = info.getRootCount();
-        for (int i = 0; i < rootCount; i++) {
-            disabled |= mDisplayController.isAnimationsDisabled(info.getRoot(i).getDisplayId());
-        }
-        return disabled;
     }
 
     private void addBackgroundColor(@NonNull TransitionInfo info,
@@ -787,29 +840,6 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             hasClosingTask |= mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK;
         }
         return hasOpeningTask && hasClosingTask;
-    }
-
-    /**
-     * Does `info` only contain translucent visibility changes (CHANGEs are ignored). We select
-     * different animations and z-orders for these
-     */
-    private static boolean isOnlyTranslucent(@NonNull TransitionInfo info) {
-        int translucentOpen = 0;
-        int translucentClose = 0;
-        for (int i = info.getChanges().size() - 1; i >= 0; --i) {
-            final TransitionInfo.Change change = info.getChanges().get(i);
-            if (change.getMode() == TRANSIT_CHANGE) continue;
-            if (change.hasFlags(FLAG_TRANSLUCENT)) {
-                if (TransitionUtil.isOpeningType(change.getMode())) {
-                    translucentOpen += 1;
-                } else {
-                    translucentClose += 1;
-                }
-            } else {
-                return false;
-            }
-        }
-        return (translucentOpen + translucentClose) > 0;
     }
 
     /**
@@ -884,12 +914,11 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                         matrix);
                 startT.setAlpha(incomingChange.getLeash(), 1f);
             }
-
-            WindowAnimation newWinAnim = buildWindowAnimation(a, incomingChange,
-                    incomingChange.getLeash(),
-                    onAnimFinish, mTransactionPool, mMainExecutor, null /* position */,
-                    runningWindowAnimation.mCornerRadius,
-                    null /* clipRect */, null /* roundedBounds */);
+            WindowAnimation newWinAnim = WindowAnimation.Builder
+                    .withAnimation(incomingChange, a, mTransactionPool, incomingChange.getLeash())
+                    .setCornerRadius(runningWindowAnimation.getCornerRadius())
+                    .setFinishCallback(onAnimFinish, mMainExecutor)
+                    .build();
             newAnimations.add(newWinAnim);
             validConflictingChanges.add(incomingChange);
         }
@@ -960,7 +989,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
             @NonNull ShellExecutor mainExecutor) {
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, "displayMoveAnimation");
         final DisplayMoveAnimation displayMoveAnimation = new DisplayMoveAnimation(mTransactionPool,
-                mDisplayController);
+                mDisplayController, mDesktopTasksController.get());
         return displayMoveAnimation.startAnimation(startT, change, info, finishCallback,
             mainExecutor);
     }
@@ -977,10 +1006,10 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
                 (animation) -> { /* cleanups handled in sca.buildAnimator internally */ });
         va.setDuration(SIZE_CHANGE_ANIMATION_DURATION);
         va.setInterpolator(Interpolators.EMPHASIZED);
-        final WindowAnimation winAnim = new WindowAnimation(change, 0 /* cornerRadius */,
-                sca.getAnimation(), va);
-        winAnim.addFinishCallback(finishCallback, mainExecutor);
-        return Optional.of(winAnim);
+        return Optional.of(WindowAnimation.Builder
+                .withAnimation(change, va, sca.getAnimation())
+                .setFinishCallback(finishCallback, mainExecutor)
+                .build());
     }
 
     @Nullable
@@ -993,195 +1022,6 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
     @Override
     public void setAnimScaleSetting(float scale) {
         mTransitionAnimationScaleSetting = scale;
-    }
-
-    @Nullable
-    private Animation loadAnimation(@WindowManager.TransitionType int type,
-            @NonNull TransitionInfo info, @NonNull TransitionInfo.Change change,
-            int wallpaperTransit, boolean isDreamTransition) {
-        Animation a;
-
-        final int flags = info.getFlags();
-        final int changeMode = change.getMode();
-        final int changeFlags = change.getFlags();
-        final boolean isOpeningType = TransitionUtil.isOpeningType(type);
-        final boolean enter = TransitionUtil.isOpeningType(changeMode);
-        final boolean isTask = change.getTaskInfo() != null;
-        final TransitionInfo.AnimationOptions options = change.getAnimationOptions();
-        final int overrideType = options != null ? options.getType() : ANIM_NONE;
-        final int userId = options != null ? options.getUserId() : UserHandle.USER_CURRENT;
-        final Rect endBounds = TransitionUtil.isClosingType(changeMode)
-                ? mRotator.getEndBoundsInStartRotation(change)
-                : change.getEndAbsBounds();
-
-        if (info.isKeyguardGoingAway()) {
-            a = mTransitionAnimation.loadKeyguardExitAnimation(flags,
-                    (changeFlags & FLAG_SHOW_WALLPAPER) != 0);
-        } else if (type == TRANSIT_KEYGUARD_UNOCCLUDE) {
-            a = mTransitionAnimation.loadKeyguardUnoccludeAnimation(userId);
-        } else if ((changeFlags & FLAG_IS_VOICE_INTERACTION) != 0) {
-            if (isOpeningType) {
-                a = mTransitionAnimation.loadVoiceActivityOpenAnimation(enter, userId);
-            } else {
-                a = mTransitionAnimation.loadVoiceActivityExitAnimation(enter, userId);
-            }
-        } else if (changeMode == TRANSIT_CHANGE) {
-            // Apply end state directly by default.
-            return null;
-        } else if (type == TRANSIT_RELAUNCH) {
-            a = mTransitionAnimation.createRelaunchAnimation(endBounds, mInsets, endBounds);
-        } else if (overrideType == ANIM_CUSTOM
-                && (!isTask || options.getOverrideTaskTransition())) {
-            a = mTransitionAnimation.loadAnimationRes(options.getPackageName(), enter
-                    ? options.getEnterResId() : options.getExitResId(), userId);
-        } else if (overrideType == ANIM_OPEN_CROSS_PROFILE_APPS && enter) {
-            a = mTransitionAnimation.loadCrossProfileAppEnterAnimation(userId);
-        } else if (overrideType == ANIM_CLIP_REVEAL) {
-            a = mTransitionAnimation.createClipRevealAnimationLocked(type, wallpaperTransit, enter,
-                    endBounds, endBounds, options.getTransitionBounds());
-        } else if (overrideType == ANIM_SCALE_UP) {
-            a = mTransitionAnimation.createScaleUpAnimationLocked(type, wallpaperTransit, enter,
-                    endBounds, options.getTransitionBounds());
-        } else if (overrideType == ANIM_THUMBNAIL_SCALE_UP
-                || overrideType == ANIM_THUMBNAIL_SCALE_DOWN) {
-            final boolean scaleUp = overrideType == ANIM_THUMBNAIL_SCALE_UP;
-            a = mTransitionAnimation.createThumbnailEnterExitAnimationLocked(enter, scaleUp,
-                    endBounds, type, wallpaperTransit, options.getThumbnail(),
-                    options.getTransitionBounds());
-        } else if ((changeFlags & FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT) != 0 && isOpeningType) {
-            // This received a transferred starting window, so don't animate
-            return null;
-        } else if (overrideType == ANIM_SCENE_TRANSITION) {
-            // If there's a scene-transition, then jump-cut.
-            return null;
-        } else {
-            a = loadAttributeAnimation(
-                    type, info, change, wallpaperTransit, mTransitionAnimation, isDreamTransition);
-        }
-
-        if (a != null) {
-            if (!a.isInitialized()) {
-                final Rect animationRange = TransitionUtil.isClosingType(changeMode)
-                        ? change.getStartAbsBounds() : change.getEndAbsBounds();
-                a.initialize(animationRange.width(), animationRange.height(),
-                        endBounds.width(), endBounds.height());
-            }
-            a.restrictDuration(MAX_ANIMATION_DURATION);
-            a.scaleCurrentDuration(mTransitionAnimationScaleSetting);
-        }
-        return a;
-    }
-
-    private Optional<WindowAnimation> attachThumbnail(
-            @NonNull Consumer<WindowAnimation> finishCallback,
-            TransitionInfo.Change change, TransitionInfo.AnimationOptions options,
-            float cornerRadius) {
-        final boolean isOpen = TransitionUtil.isOpeningType(change.getMode());
-        final boolean isClose = TransitionUtil.isClosingType(change.getMode());
-        if (isOpen) {
-            if (options.getType() == ANIM_OPEN_CROSS_PROFILE_APPS) {
-                return attachCrossProfileThumbnailAnimation(finishCallback, change,
-                        cornerRadius);
-            } else if (options.getType() == ANIM_THUMBNAIL_SCALE_UP) {
-                return attachThumbnailAnimation(finishCallback, change, options,
-                        cornerRadius);
-            }
-        } else if (isClose && options.getType() == ANIM_THUMBNAIL_SCALE_DOWN) {
-            return attachThumbnailAnimation(finishCallback, change, options,
-                    cornerRadius);
-        }
-        return Optional.empty();
-    }
-
-    private Optional<WindowAnimation> attachCrossProfileThumbnailAnimation(
-            @NonNull Consumer<WindowAnimation> finishCallback,
-            TransitionInfo.Change change, float cornerRadius) {
-        final Rect bounds = change.getEndAbsBounds();
-        // Show the right drawable depending on the user we're transitioning to.
-        final Drawable thumbnailDrawable = change.hasFlags(FLAG_CROSS_PROFILE_OWNER_THUMBNAIL)
-                ? mContext.getDrawable(R.drawable.ic_account_circle)
-                : change.hasFlags(FLAG_CROSS_PROFILE_WORK_THUMBNAIL)
-                        ? mEnterpriseThumbnailDrawable : null;
-        if (thumbnailDrawable == null) {
-            return Optional.empty();
-        }
-        final HardwareBuffer thumbnail = mTransitionAnimation.createCrossProfileAppsThumbnail(
-                thumbnailDrawable, bounds);
-        if (thumbnail == null) {
-            return Optional.empty();
-        }
-        final Animation a =
-                mTransitionAnimation.createCrossProfileAppsThumbnailAnimationLocked(bounds);
-
-        return startThumbnailAnimation(finishCallback, change, cornerRadius, thumbnail, a);
-    }
-
-    private Optional<WindowAnimation> attachThumbnailAnimation(
-            @NonNull Consumer<WindowAnimation> finishCallback,
-            TransitionInfo.Change change, TransitionInfo.AnimationOptions options,
-            float cornerRadius) {
-        final Rect bounds = change.getEndAbsBounds();
-        final int orientation = mContext.getResources().getConfiguration().orientation;
-        final Animation a = mTransitionAnimation.createThumbnailAspectScaleAnimationLocked(bounds,
-                mInsets, options.getThumbnail(), orientation, null /* startRect */,
-                options.getTransitionBounds(), options.getType() == ANIM_THUMBNAIL_SCALE_UP);
-
-        return startThumbnailAnimation(finishCallback, change, cornerRadius,
-                options.getThumbnail(), a);
-    }
-
-    private Optional<WindowAnimation> startThumbnailAnimation(
-            @NonNull Consumer<WindowAnimation> finishCallback,
-            TransitionInfo.Change change, float cornerRadius,
-            HardwareBuffer thumbnail, Animation a) {
-        if (thumbnail == null || a == null) {
-            return Optional.empty();
-        }
-        final SurfaceControl.Transaction transaction = mTransactionPool.acquire();
-        final WindowThumbnail wt = WindowThumbnail.createAndAttach(
-                change.getLeash(), thumbnail, transaction);
-        final Consumer<WindowAnimation> finisher = (wAnim) -> {
-            wt.destroy(transaction);
-            mTransactionPool.release(transaction);
-            finishCallback.accept(wAnim);
-        };
-        a.restrictDuration(MAX_ANIMATION_DURATION);
-        a.scaleCurrentDuration(mTransitionAnimationScaleSetting);
-        return Optional.of(buildWindowAnimation(a, change, wt.getSurface(), finisher,
-                mTransactionPool, mMainExecutor, change.getEndRelOffset(), cornerRadius,
-                change.getEndAbsBounds(), getRoundedContentBounds(change)));
-    }
-
-    private static int getWallpaperTransitType(TransitionInfo info) {
-        boolean hasWallpaper = false;
-        boolean hasOpenWallpaper = false;
-        boolean hasCloseWallpaper = false;
-
-        for (int i = info.getChanges().size() - 1; i >= 0; --i) {
-            final TransitionInfo.Change change = info.getChanges().get(i);
-            if ((change.getFlags() & FLAG_SHOW_WALLPAPER) != 0
-                    || (change.getFlags() & FLAG_IS_WALLPAPER) != 0) {
-                hasWallpaper = true;
-                if (TransitionUtil.isOpeningType(change.getMode())) {
-                    hasOpenWallpaper = true;
-                } else if (TransitionUtil.isClosingType(change.getMode())) {
-                    hasCloseWallpaper = true;
-                }
-            }
-        }
-
-        if (hasOpenWallpaper && hasCloseWallpaper) {
-            return TransitionUtil.isOpeningType(info.getType())
-                    ? WALLPAPER_TRANSITION_INTRA_OPEN : WALLPAPER_TRANSITION_INTRA_CLOSE;
-        } else if (hasOpenWallpaper) {
-            return WALLPAPER_TRANSITION_OPEN;
-        } else if (hasCloseWallpaper) {
-            return WALLPAPER_TRANSITION_CLOSE;
-        } else if (hasWallpaper) {
-            return WALLPAPER_TRANSITION_CHANGE;
-        } else {
-            return WALLPAPER_TRANSITION_NONE;
-        }
     }
 
     /**

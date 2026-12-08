@@ -18,8 +18,6 @@ package com.android.server.personalcontext.notifications;
 
 import static android.app.NotificationManager.IMPORTANCE_DEFAULT;
 
-import static com.android.server.personalcontext.util.InsightUtils.fakePublishInsight;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -60,6 +58,7 @@ import androidx.test.filters.SmallTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.server.notification.NotificationManagerInternal;
+import com.android.server.personalcontext.InsightRenderParams;
 import com.android.server.personalcontext.notifications.ContextActionResolver.ActionType;
 import com.android.server.personalcontext.notifications.ContextActionResolver.ResolutionResult;
 
@@ -73,6 +72,7 @@ import org.mockito.MockitoAnnotations;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -117,7 +117,7 @@ public class NotificationActionRendererTest {
     public void testRender_notActionableInsight_noAction() {
         ContextInsight insight = new BundleInsight.Builder().build();
 
-        mRenderer.render(fakePublishInsight(insight), null);
+        mRenderer.render(new InsightRenderParams(UUID.randomUUID(), insight, null), null);
 
         verify(mNotificationManagerInternal, never()).requestSystemAdjustments(any());
     }
@@ -132,7 +132,7 @@ public class NotificationActionRendererTest {
         ActionableInsight insight =
                 new ActionableInsight.Builder(actionDetails, displayDetails).build();
 
-        mRenderer.render(fakePublishInsight(insight), null);
+        mRenderer.render(new InsightRenderParams(UUID.randomUUID(), insight, null), null);
 
         verify(mNotificationManagerInternal, never()).requestSystemAdjustments(any());
     }
@@ -234,7 +234,7 @@ public class NotificationActionRendererTest {
         when(mNotificationActionFactory.createNotificationAction(any(ActionableInsight.class)))
                 .thenReturn(null);
 
-        mRenderer.render(fakePublishInsight(insight), null);
+        mRenderer.render(new InsightRenderParams(UUID.randomUUID(), insight, null), null);
 
         verify(mNotificationManagerInternal, never()).requestSystemAdjustments(any());
     }
@@ -367,7 +367,7 @@ public class NotificationActionRendererTest {
                 new InsightCollection.Builder()
                         .addInsight(new BundleInsight.Builder().build())
                         .build();
-        mRenderer.render(fakePublishInsight(collection), null);
+        mRenderer.render(new InsightRenderParams(UUID.randomUUID(), collection, null), null);
         verify(mNotificationManagerInternal, never()).requestSystemAdjustments(any());
     }
 
@@ -486,7 +486,7 @@ public class NotificationActionRendererTest {
     }
 
     private List<Adjustment> renderAndCaptureAdjustments(ContextInsight insight) {
-        mRenderer.render(fakePublishInsight(insight), null);
+        mRenderer.render(new InsightRenderParams(UUID.randomUUID(), insight, null), null);
 
         ArgumentCaptor<List<Adjustment>> captor = ArgumentCaptor.forClass(List.class);
         verify(mNotificationManagerInternal).requestSystemAdjustments(captor.capture());

@@ -18,7 +18,10 @@ package android.view.autofill;
 
 import static android.view.autofill.Helper.sDebug;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.ravenwood.annotation.RavenwoodKeep;
+import android.ravenwood.annotation.RavenwoodKeepPartialClass;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.Slog;
@@ -38,9 +41,10 @@ import java.util.Set;
 
 /**
  * This class manages and stores the autofillable views fingerprints for use in relayout situations.
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+@RavenwoodKeepPartialClass(comment = "Only supports instantiation")
 public final class AutofillStateFingerprint {
 
     ArrayList<AutofillId> mPriorAutofillIds;
@@ -66,10 +70,12 @@ public final class AutofillStateFingerprint {
      * Returns an instance of this class
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    @RavenwoodKeep
     public static AutofillStateFingerprint createInstance() {
         return new AutofillStateFingerprint();
     }
 
+    @RavenwoodKeep
     private AutofillStateFingerprint() {
     }
 

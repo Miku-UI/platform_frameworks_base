@@ -17,8 +17,8 @@
 package com.android.systemui.bouncer.ui.viewmodel
 
 import android.content.Context
-import android.security.Flags.lockscreenLargerTimeoutTimeUnits
 import android.security.Flags.secureLockDevice
+import android.security.Flags.secureLockDeviceFlexiglass
 import android.util.PluralsMessageFormatter
 import android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
 import com.android.app.tracing.coroutines.launchTraced as launch
@@ -53,7 +53,6 @@ import com.android.systemui.util.kotlin.combine
 import com.android.systemui.util.time.SystemClock
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -121,6 +120,7 @@ constructor(
 
             launch { defaultBouncerMessageInitializer() }
             launch { listenForSimBouncerEvents() }
+            launch { listenForSimSubscriptionInfo() }
             launch { listenForBouncerEvents() }
             launch { listenForFaceMessages() }
             launch { listenForFingerprintMessages() }
@@ -171,6 +171,7 @@ constructor(
                             .isFingerprintCurrentlyAllowedOnBouncer,
                         deviceEntryBiometricsAllowedInteractor.isFaceCurrentlyAllowedOnBouncer,
                         secureLockDeviceInteractor.enrolledStrongBiometricModalities,
+                        secureLockDeviceInteractor.showConfirmBiometricAuthButton,
                         resetToDefault,
                     ) {
                         deviceEntryRestrictedReason,
@@ -178,13 +179,24 @@ constructor(
                         isFpAllowedOnBouncer,
                         isFaceAllowedOnBouncer,
                         enrolledStrongBiometricModalities,
+                        showConfirmButton,
                         _ ->
-                        lockoutMsg
-                            ?: deviceEntryRestrictedReason.toMessage(
-                                authMethod,
-                                isFpAllowedOnBouncer,
-                                enrolledStrongBiometricModalities,
-                            )
+                        when {
+                            secureLockDeviceFlexiglass() &&
+                                secureLockDeviceInteractor.suppressBouncerMessageUpdates.value ->
+                                message.value
+                            lockoutMsg != null -> lockoutMsg
+                            showConfirmButton && secureLockDeviceFlexiglass() ->
+                                BouncerMessageStrings
+                                    .pendingFaceAuthConfirmationForSecureLockDevice()
+                                    .toMessage()
+                            else ->
+                                deviceEntryRestrictedReason.toMessage(
+                                    authMethod,
+                                    isFpAllowedOnBouncer,
+                                    enrolledStrongBiometricModalities,
+                                )
+                        }
                     }
                 } else {
                     emptyFlow()
@@ -214,6 +226,18 @@ constructor(
             }
     }
 
+    /**
+     * When this changes, the user-facing message may need to be updated. Needed for multi-SIM
+     * scenarios.
+     */
+    private suspend fun listenForSimSubscriptionInfo() {
+        simBouncerInteractor.activeSubscriptionInfo.collect {
+            if (it != null) {
+                showDefaultMessage()
+            }
+        }
+    }
+
     private suspend fun listenForFaceMessages() {
         // Listen for any events from face authentication and update the message shown on the
         // bouncer.
@@ -231,6 +255,16 @@ constructor(
                     fingerprintAllowedOnBouncer,
                     faceAllowedOnBouncer,
                     isSecureLockDeviceEnabled) ->
+                if (
+                    isSecureLockDeviceEnabled &&
+                        secureLockDeviceFlexiglass() &&
+                        faceMessage is FaceFailureMessage &&
+                        (authMethod == AuthenticationMethodModel.Pin ||
+                            authMethod == AuthenticationMethodModel.Pattern ||
+                            authMethod == AuthenticationMethodModel.Password)
+                ) {
+                    return@collectLatest
+                }
                 val isFaceAuthStrong = faceAuthInteractor.isFaceAuthStrong()
                 val defaultMessage =
                     BouncerMessageStrings.defaultMessage(
@@ -319,6 +353,16 @@ constructor(
                     fingerprintAllowedOnBouncer,
                     faceAllowedOnBouncer,
                     isSecureLockDeviceEnabled) ->
+                if (
+                    isSecureLockDeviceEnabled &&
+                        secureLockDeviceFlexiglass() &&
+                        fingerprintMessage is FingerprintFailureMessage &&
+                        (authMethod == AuthenticationMethodModel.Pin ||
+                            authMethod == AuthenticationMethodModel.Pattern ||
+                            authMethod == AuthenticationMethodModel.Password)
+                ) {
+                    return@collectLatest
+                }
                 val defaultMessage =
                     BouncerMessageStrings.defaultMessage(
                         securityMode = authMethod,
@@ -392,10 +436,7 @@ constructor(
                             isSecureLockDeviceEnabled,
                             isDuplicate) ->
                         authenticationInteractor.lockoutEndTime?.let {
-                            if (
-                                !lockscreenLargerTimeoutTimeUnits() ||
-                                    it < clock.elapsedRealtime().milliseconds
-                            ) {
+                            if (it < clock.elapsedRealtime().milliseconds) {
                                 // Skip setting the message only when there is an active lockout,
                                 // since the countdown job should be handling it.
                                 return@let
@@ -450,7 +491,8 @@ constructor(
                 BouncerMessageStrings.class3AuthLockedOut(authMethod)
             DeviceEntryRestrictionReason.NonStrongFaceLockedOut ->
                 BouncerMessageStrings.faceLockedOut(authMethod, isFingerprintAllowedOnBouncer)
-            DeviceEntryRestrictionReason.NonStrongBiometricsSecurityTimeout ->
+            DeviceEntryRestrictionReason.NonStrongBiometricsSecurityTimeout,
+            DeviceEntryRestrictionReason.NonStrongBiometricsIdleTimeout ->
                 BouncerMessageStrings.nonStrongAuthTimeout(
                     authMethod,
                     isFingerprintAllowedOnBouncer,
@@ -516,11 +558,7 @@ constructor(
     private fun remainingLockoutSeconds(): Long {
         val endTime = authenticationInteractor.lockoutEndTime?.inWholeMilliseconds ?: 0
         val remainingMs = max(0, endTime - clock.elapsedRealtime())
-        return if (lockscreenLargerTimeoutTimeUnits()) {
-            (remainingMs + 999L) / 1000L
-        } else {
-            ceil(remainingMs / 1000f).toLong()
-        }
+        return (remainingMs + 999L) / 1000L
     }
 
     private fun Int.toPluralString(formatterArgs: Map<String, Any>): String =

@@ -16,7 +16,6 @@
 
 #include <SkBlendMode.h>
 #include <SkClipStack.h>
-#include <SkSurface_Base.h>
 #include <VectorDrawable.h>
 #include <gtest/gtest.h>
 #include <include/effects/SkImageFilters.h>
@@ -418,138 +417,6 @@ RENDERTHREAD_TEST(RenderNodeDrawable, emptyReceiver) {
     RenderNodeDrawable drawable(parent.get(), &canvas, true);
     canvas.drawDrawable(&drawable);
     EXPECT_EQ(2, canvas.getDrawCounter());
-}
-
-RENDERTHREAD_TEST(RenderNodeDrawable, projectionHwLayer) {
-    /* R is backward projected on B and C is a layer.
-                A
-               / \
-              B   C
-                  |
-                  R
-    */
-    static const int SCROLL_X = 5;
-    static const int SCROLL_Y = 10;
-    static const int CANVAS_WIDTH = 400;
-    static const int CANVAS_HEIGHT = 400;
-    static const int LAYER_WIDTH = 200;
-    static const int LAYER_HEIGHT = 200;
-    class ProjectionTestCanvas : public SkCanvas {
-    public:
-        ProjectionTestCanvas(int* drawCounter)
-                : SkCanvas(CANVAS_WIDTH, CANVAS_HEIGHT), mDrawCounter(drawCounter) {}
-        void onDrawArc(const SkRect&, SkScalar startAngle, SkScalar sweepAngle, bool useCenter,
-                       const SkPaint&) override {
-            EXPECT_EQ(0, (*mDrawCounter)++);  // part of painting the layer
-            EXPECT_EQ(SkRect::MakeLTRB(0, 0, LAYER_WIDTH, LAYER_HEIGHT),
-                      TestUtils::getClipBounds(this));
-        }
-        void onDrawRect(const SkRect& rect, const SkPaint& paint) override {
-            EXPECT_EQ(1, (*mDrawCounter)++);
-            EXPECT_EQ(SkRect::MakeLTRB(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT),
-                      TestUtils::getClipBounds(this));
-        }
-        void onDrawOval(const SkRect&, const SkPaint&) override {
-            EXPECT_EQ(2, (*mDrawCounter)++);
-            SkMatrix expectedMatrix;
-            expectedMatrix.setTranslate(100 - SCROLL_X, 100 - SCROLL_Y);
-            EXPECT_EQ(expectedMatrix, getTotalMatrix());
-            EXPECT_EQ(SkRect::MakeLTRB(-85, -80, 295, 300), TestUtils::getLocalClipBounds(this));
-        }
-        int* mDrawCounter;
-    };
-
-    class ProjectionLayer : public SkSurface_Base {
-    public:
-        ProjectionLayer(int* drawCounter)
-                : SkSurface_Base(SkImageInfo::MakeN32Premul(LAYER_WIDTH, LAYER_HEIGHT), nullptr)
-                , mDrawCounter(drawCounter) {}
-        virtual sk_sp<SkImage> onNewImageSnapshot(const SkIRect* bounds) override {
-            EXPECT_EQ(3, (*mDrawCounter)++);
-            EXPECT_EQ(SkRect::MakeLTRB(100 - SCROLL_X, 100 - SCROLL_Y, 300 - SCROLL_X,
-                                       300 - SCROLL_Y),
-                      TestUtils::getClipBounds(this->getCanvas()));
-            return nullptr;
-        }
-        SkCanvas* onNewCanvas() override { return new ProjectionTestCanvas(mDrawCounter); }
-        sk_sp<SkSurface> onNewSurface(const SkImageInfo&) override { return nullptr; }
-        bool onCopyOnWrite(ContentChangeMode) override { return true; }
-        int* mDrawCounter;
-        void onWritePixels(const SkPixmap&, int x, int y) {}
-    };
-
-    auto receiverBackground = TestUtils::createSkiaNode(
-            0, 0, CANVAS_WIDTH, CANVAS_HEIGHT,
-            [](RenderProperties& properties, SkiaRecordingCanvas& canvas) {
-                properties.setProjectionReceiver(true);
-                // scroll doesn't apply to background, so undone via translationX/Y
-                // NOTE: translationX/Y only! no other transform properties may be set for a proj
-                // receiver!
-                properties.setTranslationX(SCROLL_X);
-                properties.setTranslationY(SCROLL_Y);
-
-                canvas.drawRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT, Paint());
-            },
-            "B");  // B
-    auto projectingRipple = TestUtils::createSkiaNode(
-            0, 0, LAYER_WIDTH, LAYER_HEIGHT,
-            [](RenderProperties& properties, SkiaRecordingCanvas& canvas) {
-                properties.setProjectBackwards(true);
-                properties.setClipToBounds(false);
-                canvas.drawOval(100, 100, 300, 300, Paint());  // drawn mostly out of layer bounds
-            },
-            "R");  // R
-    auto child = TestUtils::createSkiaNode(
-            100, 100, 300, 300,
-            [&projectingRipple](RenderProperties& properties, SkiaRecordingCanvas& canvas) {
-                canvas.drawRenderNode(projectingRipple.get());
-                canvas.drawArc(0, 0, LAYER_WIDTH, LAYER_HEIGHT, 0.0f, 280.0f, true, Paint());
-            },
-            "C");  // C
-    auto parent = TestUtils::createSkiaNode(
-            0, 0, CANVAS_WIDTH, CANVAS_HEIGHT,
-            [&receiverBackground, &child](RenderProperties& properties,
-                                          SkiaRecordingCanvas& canvas) {
-                // Set a rect outline for the projecting ripple to be masked against.
-                properties.mutableOutline().setRoundRect(10, 10, 390, 390, 0, 1.0f);
-                canvas.translate(-SCROLL_X,
-                                 -SCROLL_Y);  // Apply scroll (note: bg undoes this internally)
-                canvas.drawRenderNode(receiverBackground.get());
-                canvas.drawRenderNode(child.get());
-            },
-            "A");  // A
-
-    // prepareTree is required to find, which receivers have backward projected nodes
-    ContextFactory contextFactory;
-    std::unique_ptr<CanvasContext> canvasContext(
-            CanvasContext::create(renderThread, false, parent.get(), &contextFactory, 0, 0));
-    TreeInfo info(TreeInfo::MODE_RT_ONLY, *canvasContext.get());
-    DamageAccumulator damageAccumulator;
-    info.damageAccumulator = &damageAccumulator;
-    parent->prepareTree(info);
-
-    int drawCounter = 0;
-    // set a layer after prepareTree to avoid layer logic there
-    child->animatorProperties().mutateLayerProperties().setType(LayerType::RenderLayer);
-    sk_sp<SkSurface> surfaceLayer1(new ProjectionLayer(&drawCounter));
-    child->setLayerSurface(surfaceLayer1);
-    Matrix4 windowTransform;
-    windowTransform.loadTranslate(100, 100, 0);
-    child->getSkiaLayer()->inverseTransformInWindow.loadInverse(windowTransform);
-
-    LayerUpdateQueue layerUpdateQueue;
-    layerUpdateQueue.enqueueLayerWithDamage(child.get(),
-                                            android::uirenderer::Rect(LAYER_WIDTH, LAYER_HEIGHT));
-    auto pipeline = std::make_unique<SkiaOpenGLPipeline>(renderThread);
-    pipeline->renderLayersImpl(layerUpdateQueue, true);
-    EXPECT_EQ(1, drawCounter);  // assert index 0 is drawn on the layer
-
-    RenderNodeDrawable drawable(parent.get(), surfaceLayer1->getCanvas(), true);
-    surfaceLayer1->getCanvas()->drawDrawable(&drawable);
-    EXPECT_EQ(4, drawCounter);
-
-    // clean up layer pointer, so we can safely destruct RenderNode
-    child->setLayerSurface(nullptr);
 }
 
 RENDERTHREAD_TEST(RenderNodeDrawable, projectionChildScroll) {
@@ -964,9 +831,6 @@ RENDERTHREAD_TEST(RenderNodeDrawable, simple) {
 }
 
 RENDERTHREAD_TEST(RenderNodeDrawable, forceInvertBitmapBarcodePalette) {
-    if (!view_accessibility_flags::force_invert_color()) {
-        GTEST_SKIP() << "Test only applies when force_invert_color flag is enabled";
-    }
     Properties::setIsForceInvertEnabled(true);
     static const int CANVAS_WIDTH = 100;
     static const int CANVAS_HEIGHT = 200;
@@ -1257,41 +1121,32 @@ RENDERTHREAD_TEST(SkiaRecordingCanvas, drawVectorDrawable) {
     EXPECT_EQ(2, canvas.mDrawCounter);
 }
 
-// Verify drawing logics for BackdropFilterDrawable
+// Verify drawing logic for BackdropFilterDrawable
 RENDERTHREAD_TEST(BackdropFilterDrawable, drawing) {
     static const int CANVAS_WIDTH = 100;
     static const int CANVAS_HEIGHT = 200;
     class SimpleTestCanvas : public TestCanvasBase {
     public:
-        SkRect mDstBounds;
+        int mSaveLayerCounter = 0;
+        SkRect mSaveLayerBounds;
+        uint8_t mSaveLayerAlpha = 255;
+
         SimpleTestCanvas() : TestCanvasBase(CANVAS_WIDTH, CANVAS_HEIGHT) {}
+
         void onDrawRect(const SkRect& rect, const SkPaint& paint) override {
             // did nothing.
         }
 
-        // called when BackdropFilterDrawable is drawn.
-        void onDrawImageRect2(const SkImage*, const SkRect& src, const SkRect& dst,
-                              const SkSamplingOptions&, const SkPaint*,
-                              SrcRectConstraint) override {
-            mDrawCounter++;
-            mDstBounds = dst;
+        SaveLayerStrategy getSaveLayerStrategy(const SaveLayerRec& rec) override {
+            mSaveLayerCounter++;
+            if (rec.fBounds) {
+                mSaveLayerBounds = *rec.fBounds;
+            }
+            if (rec.fPaint) {
+                mSaveLayerAlpha = rec.fPaint->getAlpha();
+            }
+            return kNoLayer_SaveLayerStrategy;
         }
-    };
-    class SimpleLayer : public SkSurface_Base {
-    public:
-        SimpleLayer()
-                : SkSurface_Base(SkImageInfo::MakeN32Premul(CANVAS_WIDTH, CANVAS_HEIGHT), nullptr) {
-        }
-        virtual sk_sp<SkImage> onNewImageSnapshot(const SkIRect* bounds) override {
-            SkBitmap bitmap;
-            bitmap.allocN32Pixels(CANVAS_WIDTH, CANVAS_HEIGHT);
-            bitmap.setImmutable();
-            return bitmap.asImage();
-        }
-        SkCanvas* onNewCanvas() override { return new SimpleTestCanvas(); }
-        sk_sp<SkSurface> onNewSurface(const SkImageInfo&) override { return nullptr; }
-        bool onCopyOnWrite(ContentChangeMode) override { return true; }
-        void onWritePixels(const SkPixmap&, int x, int y) {}
     };
 
     auto node = TestUtils::createSkiaNode(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT,
@@ -1300,33 +1155,26 @@ RENDERTHREAD_TEST(BackdropFilterDrawable, drawing) {
                                                               Paint());
                                           });
 
-    sk_sp<SkSurface> surface(new SimpleLayer());
-    auto* canvas = reinterpret_cast<SimpleTestCanvas*>(surface->getCanvas());
-    RenderNodeDrawable drawable(node.get(), canvas, true);
-    BackdropFilterDrawable backdropDrawable(node.get(), canvas);
-    canvas->drawDrawable(&drawable);
-    canvas->drawDrawable(&backdropDrawable);
+    SimpleTestCanvas canvas;
+    RenderNodeDrawable drawable(node.get(), &canvas, true);
+    BackdropFilterDrawable backdropDrawable(node.get(), &canvas);
+    canvas.drawDrawable(&drawable);
+    canvas.drawDrawable(&backdropDrawable);
     // no backdrop filter, skip drawing.
-    EXPECT_EQ(0, canvas->mDrawCounter);
+    EXPECT_EQ(0, canvas.mSaveLayerCounter);
 
     sk_sp<SkImageFilter> filter(SkImageFilters::Blur(3, 3, nullptr));
     node->animatorProperties().mutateLayerProperties().setBackdropImageFilter(filter.get());
-    canvas->drawDrawable(&drawable);
-    canvas->drawDrawable(&backdropDrawable);
+    canvas.drawDrawable(&drawable);
+    canvas.drawDrawable(&backdropDrawable);
     // backdrop filter is set, ok to draw.
-    EXPECT_EQ(1, canvas->mDrawCounter);
-    EXPECT_EQ(SkRect::MakeLTRB(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT), canvas->mDstBounds);
+    EXPECT_EQ(1, canvas.mSaveLayerCounter);
+    EXPECT_EQ(SkRect::MakeLTRB(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT), canvas.mSaveLayerBounds);
 
-    canvas->translate(30, 30);
-    canvas->drawDrawable(&drawable);
-    canvas->drawDrawable(&backdropDrawable);
-    // the drawable is still visible, ok to draw.
-    EXPECT_EQ(2, canvas->mDrawCounter);
-    EXPECT_EQ(SkRect::MakeLTRB(30, 30, CANVAS_WIDTH, CANVAS_HEIGHT), canvas->mDstBounds);
-
-    canvas->translate(CANVAS_WIDTH, CANVAS_HEIGHT);
-    canvas->drawDrawable(&drawable);
-    canvas->drawDrawable(&backdropDrawable);
-    // the drawable is invisible, skip drawing.
-    EXPECT_EQ(2, canvas->mDrawCounter);
+    node->animatorProperties().setAlpha(0.4f);
+    canvas.drawDrawable(&drawable);
+    canvas.drawDrawable(&backdropDrawable);
+    EXPECT_EQ(2, canvas.mSaveLayerCounter);
+    EXPECT_EQ(SkRect::MakeLTRB(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT), canvas.mSaveLayerBounds);
+    EXPECT_EQ(102, canvas.mSaveLayerAlpha);
 }

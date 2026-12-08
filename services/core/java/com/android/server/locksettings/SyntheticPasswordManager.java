@@ -19,10 +19,13 @@ package com.android.server.locksettings;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_NONE;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PASSWORD_OR_PIN;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PIN;
+import static com.android.internal.widget.LockPatternUtils.CURRENT_LSKF_BASED_PROTECTOR_ID_KEY;
 import static com.android.internal.widget.LockPatternUtils.PIN_LENGTH_UNAVAILABLE;
 import static com.android.internal.widget.LockPatternUtils.USER_FRP;
 import static com.android.internal.widget.LockPatternUtils.USER_REPAIR_MODE;
+import static com.android.internal.widget.LockPatternUtils.isSpecialUserId;
 import static com.android.internal.widget.LockPatternUtils.pinOrPasswordQualityToCredentialType;
+import static com.android.internal.widget.PreviousLockscreenCredentialStatus.STATUS_ACTIVE;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.encryptProfilePassword;
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.removeKeystoreProfileKey;
 
@@ -33,14 +36,10 @@ import android.annotation.UserIdInt;
 import android.app.admin.PasswordMetrics;
 import android.content.Context;
 import android.content.pm.UserInfo;
-import android.hardware.weaver.IWeaver;
-import android.hardware.weaver.WeaverConfig;
 import android.hardware.weaver.WeaverReadResponse;
 import android.hardware.weaver.WeaverReadStatus;
-import android.os.IBinder;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
-import android.os.ServiceManager;
 import android.os.ServiceSpecificException;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -53,6 +52,7 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Slog;
 
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.FrameworkStatsLog;
@@ -60,26 +60,29 @@ import com.android.internal.util.Preconditions;
 import com.android.internal.widget.ICheckCredentialProgressCallback;
 import com.android.internal.widget.IWeakEscrowTokenRemovedListener;
 import com.android.internal.widget.LockPatternUtils;
+import com.android.internal.widget.LockPatternUtils.CredentialType;
 import com.android.internal.widget.LockscreenCredential;
+import com.android.internal.widget.PreviousLockscreenCredentialStatus;
+import com.android.internal.widget.PreviousLockscreenCredentialStatus.Status;
 import com.android.internal.widget.VerifyCredentialResponse;
 import com.android.server.locksettings.LockSettingsStorage.PersistentData;
+import com.android.server.security.weaver.WeaverConnection;
 import com.android.server.utils.Slogf;
 
-import libcore.util.HexEncoding;
-
+import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.nio.ByteBuffer;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
-import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * A class that manages a user's synthetic password (SP) ({@link #SyntheticPassword}), along with a
@@ -127,8 +130,8 @@ import java.util.Set;
  *             key bound to the parent sid. Only exists for LSKF-based protectors tied to the
  *             parent. Doesn't exist when the LSKF is empty. Not used before Android 17. Replaces
  *             <code>/data/system/users/${userId}/gatekeeper.profile.key</code> from Android 17
- *             onward, migrating as necessary on the first unlock of the parent user if
- *             <code>gatekeeper.profile.key</code> exists.
+ *             onward, migrating as necessary on the first unlock of the parent user if <code>
+ *             gatekeeper.profile.key</code> exists.
  *         <li>PASSWORD_METRICS_NAME: Metrics about the LSKF, encrypted by a key derived from the
  *             SP. Only exists for LSKF-based protectors. Doesn't exist when the LSKF is empty,
  *             except in old protectors.
@@ -142,23 +145,28 @@ import java.util.Set;
  *         <li>FAILURE_COUNTER_NAME: Contains the failure counter for the software rate-limiter.
  *             Only exists for LSKF-based protectors. Does not affect the hardware rate-limiter
  *             which operates concurrently.
+ *         <li>PREVIOUS_PROTECTOR_NAME: Contains data about the previous LSKF-based protector, if
+ *             one exists or has expired. Stored as a serialized {@link
+ *             PreviousLskfBasedProtectorData}. Remains even after the previous protector's
+ *             expiration, to track the expiration reason and credential type.
  *       </ul>
  * </ul>
  */
 class SyntheticPasswordManager {
-    private static final String SP_BLOB_NAME = "spblob";
+    @VisibleForTesting static final String SP_BLOB_NAME = "spblob";
     private static final String SP_E0_NAME = "e0";
     private static final String SP_P1_NAME = "p1";
-    private static final String SP_HANDLE_NAME = "handle";
-    private static final String SECDISCARDABLE_NAME = "secdis";
+    @VisibleForTesting static final String SP_HANDLE_NAME = "handle";
+    @VisibleForTesting static final String SECDISCARDABLE_NAME = "secdis";
     private static final int SECDISCARDABLE_LENGTH = 16 * 1024;
-    private static final String PASSWORD_DATA_NAME = "pwd";
+    @VisibleForTesting static final String PASSWORD_DATA_NAME = "pwd";
     private static final String PROFILE_PASSWORD_NAME = "profile_pwd";
-    private static final String WEAVER_SLOT_NAME = "weaver";
-    private static final String PASSWORD_METRICS_NAME = "metrics";
+    @VisibleForTesting static final String WEAVER_SLOT_NAME = "weaver";
+    @VisibleForTesting static final String PASSWORD_METRICS_NAME = "metrics";
     private static final String VENDOR_AUTH_SECRET_NAME = "vendor_auth_secret";
     @VisibleForTesting static final String FAILURE_COUNTER_NAME = "failure_counter";
     @VisibleForTesting static final int FAILURE_COUNTER_FILE_SIZE = 2 * Integer.BYTES;
+    private static final String PREVIOUS_PROTECTOR_NAME = "previous";
 
     // used for files associated with the SP itself, not with a particular protector
     public static final long NULL_PROTECTOR_ID = 0L;
@@ -168,21 +176,11 @@ class SyntheticPasswordManager {
     private static final byte WEAVER_VERSION = 1;
     private static final int INVALID_WEAVER_SLOT = -1;
 
-    // Careful: the SYNTHETIC_PASSWORD_* version numbers are overloaded to identify both the version
-    // of the protector and the version of the synthetic password itself.  All a user's protectors
-    // must use a version that treats the synthetic password itself in a compatible way.
-    private static final byte SYNTHETIC_PASSWORD_VERSION_V1 = 1;
-    private static final byte SYNTHETIC_PASSWORD_VERSION_V2 = 2;
-    private static final byte SYNTHETIC_PASSWORD_VERSION_V3 = 3;
-
     private static final byte PROTECTOR_TYPE_LSKF_BASED = 0;
     private static final byte PROTECTOR_TYPE_STRONG_TOKEN_BASED = 1;
     private static final byte PROTECTOR_TYPE_WEAK_TOKEN_BASED = 2;
 
     private static final String PROTECTOR_KEY_ALIAS_PREFIX = "synthetic_password_";
-
-    // The security strength of the synthetic password, in bytes
-    private static final int SYNTHETIC_PASSWORD_SECURITY_STRENGTH = 256 / 8;
 
     /*
      * These scrypt parameters are chosen to keep the scrypt time below 50ms or so, even in the
@@ -206,22 +204,10 @@ class SyntheticPasswordManager {
     private static final String TAG = "SyntheticPasswordManager";
 
     private static final byte[] PERSONALIZATION_SECDISCARDABLE = "secdiscardable-transform".getBytes();
-    private static final byte[] PERSONALIZATION_KEY_STORE_PASSWORD = "keystore-password".getBytes();
     private static final byte[] PERSONALIZATION_USER_GK_AUTH = "user-gk-authentication".getBytes();
-    private static final byte[] PERSONALIZATION_SP_GK_AUTH = "sp-gk-authentication".getBytes();
-    private static final byte[] PERSONALIZATION_FBE_KEY = "fbe-key".getBytes();
-    private static final byte[] PERSONALIZATION_AUTHSECRET_KEY = "authsecret-hal".getBytes();
-    private static final byte[] PERSONALIZATION_AUTHSECRET_ENCRYPTION_KEY =
-            "vendor-authsecret-encryption-key".getBytes();
-    private static final byte[] PERSONALIZATION_SP_SPLIT = "sp-split".getBytes();
-    private static final byte[] PERSONALIZATION_PASSWORD_HASH = "pw-hash".getBytes();
-    private static final byte[] PERSONALIZATION_E0 = "e0-encryption".getBytes();
     private static final byte[] PERSONALIZATION_WEAVER_PASSWORD = "weaver-pwd".getBytes();
     private static final byte[] PERSONALIZATION_WEAVER_KEY = "weaver-key".getBytes();
     private static final byte[] PERSONALIZATION_WEAVER_TOKEN = "weaver-token".getBytes();
-    private static final byte[] PERSONALIZATION_PASSWORD_METRICS = "password-metrics".getBytes();
-    private static final byte[] PERSONALIZATION_CONTEXT =
-        "android-synthetic-password-personalization-context".getBytes();
 
     static class AuthenticationResult {
         // Non-null if password/token passes verification, null otherwise
@@ -233,170 +219,6 @@ class SyntheticPasswordManager {
         @Nullable public VerifyCredentialResponse response;
         // For unlockLskfBasedProtector() this is set to true if the protector uses Weaver.
         public boolean usedWeaver;
-    }
-
-    /**
-     * A synthetic password (SP) is the main cryptographic secret for a user.  The SP is used only
-     * as input to a Key Derivation Function (KDF) to derive other keys.
-     *
-     * SPs are created by {@link SyntheticPassword#create()} as the hash of two random values P0 and
-     * P1.  E0 (P0 encrypted by an SP-derived key) and P1 can then be stored on-disk.  This approach
-     * is used instead of direct random generation of the SP so that escrow token-based protectors
-     * can protect P0 instead of the SP itself.  This makes it possible to cryptographically disable
-     * the ability to create and use such protectors by deleting (or never storing) E0 and P1.
-     *
-     * When protecting the SP directly, use {@link SyntheticPassword#getSyntheticPassword()} to get
-     * the raw SP, and later {@link SyntheticPassword#recreateDirectly(byte[])} to re-create the SP.
-     * When protecting P0, use {@link SyntheticPassword#getEscrowSecret()} to get P0, and later
-     * {@link SyntheticPassword#setEscrowData(byte[], byte[])} followed by
-     * {@link SyntheticPassword#recreateFromEscrow()} to re-create the SP.
-     */
-    static class SyntheticPassword {
-        private final byte mVersion;
-        /**
-         * Here is the relationship between these fields:
-         * Generate two random block P0 and P1. P1 is recorded in mEscrowSplit1 but P0 is not.
-         * mSyntheticPassword = hash(P0 || P1)
-         * E0 = P0 encrypted under syntheticPassword, recorded in mEncryptedEscrowSplit0.
-         */
-        private @NonNull byte[] mSyntheticPassword;
-        private @Nullable byte[] mEncryptedEscrowSplit0;
-        private @Nullable byte[] mEscrowSplit1;
-
-        SyntheticPassword(byte version) {
-            mVersion = version;
-        }
-
-        /**
-         * Derives a subkey from the synthetic password. For v3 and later synthetic passwords the
-         * subkeys are 256-bit; for v1 and v2 they are 512-bit.
-         */
-        private byte[] deriveSubkey(byte[] personalization) {
-            if (mVersion == SYNTHETIC_PASSWORD_VERSION_V3) {
-                return (new SP800Derive(mSyntheticPassword))
-                    .withContext(personalization, PERSONALIZATION_CONTEXT);
-            } else {
-                return SyntheticPasswordCrypto.personalizedHash(personalization,
-                        mSyntheticPassword);
-            }
-        }
-
-        public byte[] deriveKeyStorePassword() {
-            return bytesToHex(deriveSubkey(PERSONALIZATION_KEY_STORE_PASSWORD));
-        }
-
-        public byte[] deriveGkPassword() {
-            return deriveSubkey(PERSONALIZATION_SP_GK_AUTH);
-        }
-
-        public byte[] deriveFileBasedEncryptionKey() {
-            return deriveSubkey(PERSONALIZATION_FBE_KEY);
-        }
-
-        public byte[] deriveVendorAuthSecret() {
-            return deriveSubkey(PERSONALIZATION_AUTHSECRET_KEY);
-        }
-
-        public byte[] derivePasswordHashFactor() {
-            return deriveSubkey(PERSONALIZATION_PASSWORD_HASH);
-        }
-
-        /** Derives key used to encrypt password metrics */
-        public byte[] deriveMetricsKey() {
-            return deriveSubkey(PERSONALIZATION_PASSWORD_METRICS);
-        }
-
-        public byte[] deriveVendorAuthSecretEncryptionKey() {
-            return deriveSubkey(PERSONALIZATION_AUTHSECRET_ENCRYPTION_KEY);
-        }
-
-        /**
-         * Assigns escrow data to this synthetic password. This is a prerequisite to call
-         * {@link SyntheticPassword#recreateFromEscrow}.
-         */
-        public void setEscrowData(@Nullable byte[] encryptedEscrowSplit0,
-                @Nullable byte[] escrowSplit1) {
-            mEncryptedEscrowSplit0 = encryptedEscrowSplit0;
-            mEscrowSplit1 = escrowSplit1;
-        }
-
-        /**
-         * Re-creates a synthetic password from the escrow secret (escrowSplit0, returned from
-         * {@link SyntheticPassword#getEscrowSecret}). Escrow data needs to be loaded
-         * by {@link #setEscrowData} before calling this.
-         */
-        public void recreateFromEscrow(byte[] escrowSplit0) {
-            Objects.requireNonNull(mEscrowSplit1);
-            Objects.requireNonNull(mEncryptedEscrowSplit0);
-            recreate(escrowSplit0, mEscrowSplit1);
-        }
-
-        /**
-         * Re-creates a synthetic password from its raw bytes.
-         */
-        public void recreateDirectly(byte[] syntheticPassword) {
-            this.mSyntheticPassword =
-                    ArrayUtils.copyOfArrayNonMovable(syntheticPassword, syntheticPassword.length);
-        }
-
-        /** Zeroizes a synthetic password. */
-        public void zeroize() {
-            ArrayUtils.zeroize(mSyntheticPassword);
-            mSyntheticPassword = null;
-        }
-
-        /**
-         * Generates a new random synthetic password with escrow data.
-         */
-        static SyntheticPassword create() {
-            SyntheticPassword result = new SyntheticPassword(SYNTHETIC_PASSWORD_VERSION_V3);
-            byte[] escrowSplit0 =
-                    SecureRandomUtils.randomBytes(SYNTHETIC_PASSWORD_SECURITY_STRENGTH);
-            byte[] escrowSplit1 =
-                    SecureRandomUtils.randomBytes(SYNTHETIC_PASSWORD_SECURITY_STRENGTH);
-            result.recreate(escrowSplit0, escrowSplit1);
-            byte[] encrypteEscrowSplit0 = SyntheticPasswordCrypto.encrypt(result.mSyntheticPassword,
-                    PERSONALIZATION_E0, escrowSplit0);
-            result.setEscrowData(encrypteEscrowSplit0,  escrowSplit1);
-            return result;
-        }
-
-        /**
-         * Re-creates synthetic password from both escrow splits. See javadoc for
-         * SyntheticPassword.mSyntheticPassword for details on what each block means.
-         */
-        private void recreate(byte[] escrowSplit0, byte[] escrowSplit1) {
-            mSyntheticPassword = bytesToHex(SyntheticPasswordCrypto.personalizedHash(
-                    PERSONALIZATION_SP_SPLIT, escrowSplit0, escrowSplit1));
-        }
-
-        /**
-         * Returns the escrow secret that can be used later to reconstruct this synthetic password
-         * from {@link #recreateFromEscrow(byte[])}. Only possible if escrow is not disabled
-         * (encryptedEscrowSplit0 known).
-         */
-        public byte[] getEscrowSecret() {
-            if (mEncryptedEscrowSplit0 == null) {
-                return null;
-            }
-            return SyntheticPasswordCrypto.decrypt(mSyntheticPassword, PERSONALIZATION_E0,
-                    mEncryptedEscrowSplit0);
-        }
-
-        /**
-         * Returns the raw synthetic password, for later use with {@link #recreateDirectly(byte[])}.
-         */
-        public byte[] getSyntheticPassword() {
-            return mSyntheticPassword;
-        }
-
-        /**
-         * Returns the version number of this synthetic password.  This version number determines
-         * the algorithm used to derive subkeys.
-         */
-        public byte getVersion() {
-            return mVersion;
-        }
     }
 
     static class PasswordData {
@@ -522,7 +344,11 @@ class SyntheticPasswordManager {
             return result;
         }
 
+        @Nullable
         public static SyntheticPasswordBlob fromBytes(byte[] data) {
+            if (data == null || data.length < 2) {
+                return null;
+            }
             SyntheticPasswordBlob result = new SyntheticPasswordBlob();
             result.mVersion = data[0];
             result.mProtectorType = data[1];
@@ -555,16 +381,16 @@ class SyntheticPasswordManager {
 
     private final Context mContext;
     private LockSettingsStorage mStorage;
-    private volatile IWeaver mWeaver;
-    private WeaverConfig mWeaverConfig;
+    private final WeaverConnection mWeaver;
 
-    // Lock that synchronizes getting the Weaver service. Locking order is
-    // this -> SoftwareRateLimiter -> mGetWeaverServiceLock.
+    // Lock that synchronizes initializing the Weaver connection. Locking order is
+    // this -> SoftwareRateLimiter -> mWeaverInitializationLock.
     // This separate lock is needed instead of just using 'this' because
     // getHardwareRateLimiterTimeout() can be called with only the SoftwareRateLimiter lock held.
-    private final Object mGetWeaverServiceLock = new Object();
+    private final Object mWeaverInitializationLock = new Object();
+    @GuardedBy("mWeaverInitializationLock")
+    private boolean mWeaverSlotsRefreshed;
 
-    private PasswordSlotManager mPasswordSlotManager;
     private final KeyStore mKeyStore;
 
     private final UserManager mUserManager;
@@ -572,17 +398,27 @@ class SyntheticPasswordManager {
     private final RemoteCallbackList<IWeakEscrowTokenRemovedListener> mListeners =
             new RemoteCallbackList<>();
 
+    private final Duration mPreviousCredentialValidityPeriod;
+    private final Supplier<Instant> mSystemTime;
+    private final Supplier<Duration> mTimeSinceBoot;
+
     SyntheticPasswordManager(
             Context context,
             LockSettingsStorage storage,
             UserManager userManager,
-            PasswordSlotManager passwordSlotManager,
-            KeyStore keyStore) {
+            WeaverConnection weaver,
+            KeyStore keyStore,
+            Duration previousCredentialValidityPeriod,
+            Supplier<Instant> systemTime,
+            Supplier<Duration> timeSinceBoot) {
         mContext = context;
         mStorage = storage;
         mUserManager = userManager;
-        mPasswordSlotManager = passwordSlotManager;
+        mWeaver = weaver;
         mKeyStore = keyStore;
+        mPreviousCredentialValidityPeriod = previousCredentialValidityPeriod;
+        mSystemTime = systemTime;
+        mTimeSinceBoot = timeSinceBoot;
     }
 
     private boolean isDeviceProvisioned() {
@@ -595,136 +431,20 @@ class SyntheticPasswordManager {
                 com.android.internal.R.bool.config_disableWeaverOnUnsecuredUsers);
     }
 
-    @VisibleForTesting
-    protected android.hardware.weaver.V1_0.IWeaver getWeaverHidlService() throws RemoteException {
-        try {
-            return android.hardware.weaver.V1_0.IWeaver.getService(/* retry */ true);
-        } catch (NoSuchElementException e) {
-            return null;
-        }
-    }
-
-    private class WeaverDiedRecipient implements IBinder.DeathRecipient {
-        // Not synchronized on the outer class, since setting the pointer to null is atomic, and we
-        // don't want to have to worry about any sort of deadlock here.
-        @Override
-        public void binderDied() {
-            // Weaver died.  Try to recover by setting mWeaver to null, which makes
-            // getWeaverService() look up the service again.  This is done only as a simple
-            // robustness measure; it should not be relied on.  If this triggers, the root cause is
-            // almost certainly a bug in the device's Weaver implementation, which must be fixed.
-            Slog.wtf(TAG, "Weaver service has died");
-            mWeaver.asBinder().unlinkToDeath(this, 0);
-            mWeaver = null;
-        }
-    }
-
-    @VisibleForTesting
-    @Nullable
-    protected IWeaver getWeaverAidlService() {
-        final IWeaver aidlWeaver;
-        try {
-            aidlWeaver =
-                    IWeaver.Stub.asInterface(
-                            ServiceManager.waitForDeclaredService(IWeaver.DESCRIPTOR + "/default"));
-        } catch (SecurityException e) {
-            Slog.w(TAG, "Does not have permissions to get AIDL weaver service");
-            return null;
-        }
-        if (aidlWeaver == null) {
-            return null;
-        }
-        final int aidlVersion;
-        try {
-            aidlVersion = aidlWeaver.getInterfaceVersion();
-        } catch (RemoteException e) {
-            Slog.e(TAG, "Cannot get AIDL weaver service version", e);
-            return null;
-        }
-        if (aidlVersion < 2) {
-            Slog.w(TAG,
-                    "Ignoring AIDL weaver service v"
-                            + aidlVersion
-                            + " because only v2 and later are supported");
-            return null;
-        }
-        Slog.i(TAG, "Found AIDL weaver service v" + aidlVersion);
-        return aidlWeaver;
-    }
-
-    private @Nullable IWeaver getWeaverServiceInternal() {
-        // Try to get the AIDL service first
-        IWeaver aidlWeaver = getWeaverAidlService();
-        if (aidlWeaver != null) {
-            Slog.i(TAG, "Using AIDL weaver service");
-            try {
-                aidlWeaver.asBinder().linkToDeath(new WeaverDiedRecipient(), 0);
-            } catch (RemoteException e) {
-                Slog.w(TAG, "Unable to register Weaver death recipient", e);
-            }
-            return aidlWeaver;
-        }
-
-        // If the AIDL service can't be found, look for the HIDL service
-        try {
-            android.hardware.weaver.V1_0.IWeaver hidlWeaver = getWeaverHidlService();
-            if (hidlWeaver != null) {
-                Slog.i(TAG, "Using HIDL weaver service");
-                return new WeaverHidlAdapter(hidlWeaver);
-            }
-        } catch (RemoteException e) {
-            Slog.w(TAG, "Failed to get HIDL weaver service.", e);
-        }
-        Slog.w(TAG, "Device does not support weaver");
-        return null;
-    }
-
-    // Uncomment this when android.security.Flags.enableWeaverGetTimeout() is made unconditional.
-    // @GuardedBy("mGetWeaverServiceLock")
-    private @Nullable IWeaver getWeaverServiceLocked() {
-        IWeaver weaver = mWeaver;
-        if (weaver != null) {
-            return weaver;
-        }
-
-        // Re-initialize weaver in case there was a transient error preventing access to it.
-        weaver = getWeaverServiceInternal();
-        if (weaver == null) {
-            return null;
-        }
-
-        final WeaverConfig weaverConfig;
-        try {
-            weaverConfig = weaver.getConfig();
-        } catch (RemoteException | ServiceSpecificException e) {
-            Slog.e(TAG, "Failed to get weaver config", e);
-            return null;
-        }
-        if (weaverConfig == null || weaverConfig.slots <= 0) {
-            Slog.e(TAG, "Invalid weaver config");
-            return null;
-        }
-
-        mWeaver = weaver;
-        mWeaverConfig = weaverConfig;
-        mPasswordSlotManager.refreshActiveSlots(getUsedWeaverSlots());
-        Slog.i(TAG, "Weaver service initialized");
-        return weaver;
-    }
-
     /**
-     * Returns a handle to the Weaver service, or null if Weaver is unavailable. Note that not all
-     * devices support Weaver.
+     * Returns an initialized Weaver connection object, or null if Weaver is unavailable. Note that
+     * not all devices support Weaver.
      */
-    private @Nullable IWeaver getWeaverService() {
-        if (android.security.Flags.enableWeaverGetTimeout()) {
-            synchronized (mGetWeaverServiceLock) {
-                return getWeaverServiceLocked();
+    private @Nullable WeaverConnection getWeaverService() {
+        synchronized (mWeaverInitializationLock) {
+            if (!mWeaver.initialize()) {
+                return null;
             }
-        } else {
-            synchronized (this) {
-                return getWeaverServiceLocked();
+            if (!mWeaverSlotsRefreshed) {
+                mWeaver.refreshActiveSlots(getUsedWeaverSlots());
+                mWeaverSlotsRefreshed = true;
             }
+            return mWeaver;
         }
     }
 
@@ -735,17 +455,18 @@ class SyntheticPasswordManager {
      *
      * @return the value stored in the weaver slot, or null if the operation fails
      */
-    private byte[] weaverEnroll(IWeaver weaver, int slot, byte[] key, @Nullable byte[] value) {
-        if (slot == INVALID_WEAVER_SLOT || slot >= mWeaverConfig.slots) {
+    private byte[] weaverEnroll(
+            WeaverConnection weaver, int slot, byte[] key, @Nullable byte[] value) {
+        if (slot == INVALID_WEAVER_SLOT || slot >= weaver.getNumSlots()) {
             throw new IllegalArgumentException("Invalid slot for weaver");
         }
         if (key == null) {
-            key = new byte[mWeaverConfig.keySize];
-        } else if (key.length != mWeaverConfig.keySize) {
+            key = new byte[weaver.getKeySize()];
+        } else if (key.length != weaver.getKeySize()) {
             throw new IllegalArgumentException("Invalid key size for weaver");
         }
         if (value == null) {
-            value = SecureRandomUtils.randomBytes(mWeaverConfig.valueSize);
+            value = SecureRandomUtils.randomBytes(weaver.getValueSize());
         }
         try {
             weaver.write(slot, key, value);
@@ -790,13 +511,13 @@ class SyntheticPasswordManager {
      * Tries to read from the given Weaver slot using the given key. Returns the resulting {@link
      * WeaverReadResponse}.
      */
-    private WeaverReadResponse weaverVerify(IWeaver weaver, int slot, byte[] key) {
-        if (slot == INVALID_WEAVER_SLOT || slot >= mWeaverConfig.slots) {
+    private WeaverReadResponse weaverVerify(WeaverConnection weaver, int slot, byte[] key) {
+        if (slot == INVALID_WEAVER_SLOT || slot >= weaver.getNumSlots()) {
             throw new IllegalArgumentException("Invalid slot for weaver");
         }
         if (key == null) {
-            key = new byte[mWeaverConfig.keySize];
-        } else if (key.length != mWeaverConfig.keySize) {
+            key = new byte[weaver.getKeySize()];
+        } else if (key.length != weaver.getKeySize()) {
             throw new IllegalArgumentException("Invalid key size for weaver");
         }
         WeaverReadResponse response;
@@ -890,27 +611,35 @@ class SyntheticPasswordManager {
 
     /**
      * Creates a new synthetic password (SP) for the given user.
-     * <p>
-     * Any existing SID for the user is cleared.
-     * <p>
-     * Also saves the escrow information necessary to re-generate the synthetic password under
-     * an escrow scheme. This information can be removed with {@link #destroyEscrowData} if
-     * password escrow should be disabled completely on the given user.
-     * <p>
-     * {@link syncState()} is not called yet; the caller should create a protector afterwards, which
-     * handles this.  This makes it so that all the user's initial SP state files, including the
-     * initial LSKF-based protector, are efficiently created with only a single {@link syncState()}.
+     *
+     * <p>Any existing SID for the user is cleared.
+     *
+     * <p>Also saves the escrow information necessary to re-generate the synthetic password under an
+     * escrow scheme. This information can be removed with {@link #destroyEscrowData} if password
+     * escrow should be disabled completely on the given user.
+     *
+     * <p>{@link #syncState} is not called yet; the caller should create a protector afterwards,
+     * which handles this. This makes it so that all the user's initial SP state files, including
+     * the initial LSKF-based protector, are efficiently created with only a single {@link
+     * #syncState}.
      */
     SyntheticPassword newSyntheticPassword(int userId) {
         clearSidForUser(userId);
         SyntheticPassword result = SyntheticPassword.create();
-        saveEscrowData(result, userId);
+        try {
+            saveEscrowData(result, userId);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to save escrow data", e);
+        }
         return result;
     }
 
     /**
      * Enroll a new password handle and SID for the given synthetic password and persist it on disk.
      * Used when the LSKF is changed from empty to nonempty.
+     *
+     * @throws IllegalStateException if Gatekeeper enrollment failed or the password handle failed
+     *     to be persisted to disk
      */
     public void newSidForUser(IGateKeeperService gatekeeper, SyntheticPassword sp, int userId) {
         GateKeeperResponse response;
@@ -923,7 +652,11 @@ class SyntheticPasswordManager {
             throw new IllegalStateException("Fail to create new SID for user " + userId
                     + " response: " + response.getResponseCode());
         }
-        saveSyntheticPasswordHandle(response.getPayload(), userId);
+        try {
+            saveSyntheticPasswordHandle(response.getPayload(), userId);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to write synthetic password handle file", e);
+        }
     }
 
     // Nuke the SP handle (and as a result, its SID) for the given user.
@@ -941,7 +674,7 @@ class SyntheticPasswordManager {
         return loadState(SP_HANDLE_NAME, NULL_PROTECTOR_ID, userId);
     }
 
-    private void saveSyntheticPasswordHandle(byte[] spHandle, int userId) {
+    private void saveSyntheticPasswordHandle(byte[] spHandle, int userId) throws IOException {
         saveState(SP_HANDLE_NAME, spHandle, NULL_PROTECTOR_ID, userId);
         syncState(userId);
     }
@@ -954,13 +687,13 @@ class SyntheticPasswordManager {
     }
 
     /**
-     * Saves the escrow data for the synthetic password.  The caller is responsible for calling
-     * {@link syncState()} afterwards, once the user's other initial synthetic password state files
+     * Saves the escrow data for the synthetic password. The caller is responsible for calling
+     * {@link #syncState} afterwards, once the user's other initial synthetic password state files
      * have been created.
      */
-    private void saveEscrowData(SyntheticPassword sp, int userId) {
-        saveState(SP_E0_NAME, sp.mEncryptedEscrowSplit0, NULL_PROTECTOR_ID, userId);
-        saveState(SP_P1_NAME, sp.mEscrowSplit1, NULL_PROTECTOR_ID, userId);
+    private void saveEscrowData(SyntheticPassword sp, int userId) throws IOException {
+        saveState(SP_E0_NAME, sp.getEncryptedEscrowSplit0(), NULL_PROTECTOR_ID, userId);
+        saveState(SP_P1_NAME, sp.getEscrowSplit1(), NULL_PROTECTOR_ID, userId);
     }
 
     public boolean hasEscrowData(int userId) {
@@ -995,10 +728,10 @@ class SyntheticPasswordManager {
     }
 
     /**
-     * Creates a file that stores the Weaver slot the protector is using.  The caller is responsible
-     * for calling {@link syncState()} afterwards, once all the protector's files have been created.
+     * Creates a file that stores the Weaver slot the protector is using. The caller is responsible
+     * for calling {@link #syncState} afterwards, once all the protector's files have been created.
      */
-    private void saveWeaverSlot(int slot, long protectorId, int userId) {
+    private void saveWeaverSlot(int slot, long protectorId, int userId) throws IOException {
         ByteBuffer buffer = ByteBuffer.allocate(Byte.BYTES + Integer.BYTES);
         buffer.put(WEAVER_VERSION);
         buffer.putInt(slot);
@@ -1009,7 +742,7 @@ class SyntheticPasswordManager {
         int slot = loadWeaverSlot(protectorId, userId);
         destroyState(WEAVER_SLOT_NAME, protectorId, userId);
         if (slot != INVALID_WEAVER_SLOT) {
-            final IWeaver weaver = getWeaverService();
+            final WeaverConnection weaver = getWeaverService();
             if (weaver == null) {
                 Slog.e(TAG, "Cannot erase Weaver slot because Weaver is unavailable");
                 return;
@@ -1018,11 +751,158 @@ class SyntheticPasswordManager {
             if (!usedSlots.contains(slot)) {
                 Slogf.i(TAG, "Erasing Weaver slot %d", slot);
                 weaverEnroll(weaver, slot, null, null);
-                mPasswordSlotManager.markSlotDeleted(slot);
+                weaver.markSlotDeleted(slot);
             } else {
                 Slogf.i(TAG, "Weaver slot %d was already reused; not erasing it", slot);
             }
         }
+    }
+
+    PreviousLockscreenCredentialStatus loadPreviousLockscreenCredentialStatus(
+            long protectorId, int userId) {
+        PreviousLskfBasedProtectorData prevData =
+                loadPreviousLskfBasedProtectorData(protectorId, userId);
+        if (prevData == null) {
+            return null;
+        }
+        return new PreviousLockscreenCredentialStatus(
+                userId,
+                prevData.credentialType,
+                prevData.status,
+                prevData.startedAsPrev.plus(mPreviousCredentialValidityPeriod),
+                // add the difference between the validity period and accumulated elapsed time to
+                // the current time in order to get the elapsedRealtime expiration time were the
+                // device to stay on until then.
+                mTimeSinceBoot
+                        .get()
+                        .plus(mPreviousCredentialValidityPeriod)
+                        .minus(prevData.elapsedAsPrev));
+    }
+
+    /**
+     * Stores data about the previous LSKF-based protector.
+     *
+     * @param protectorId the ID of the previous protector.
+     * @param credentialType the credential type of the previous protector.
+     * @param status the current status of the previous protector.
+     * @param startedAsPrev the time the previous protector started being a previous protector for
+     *     any protector. This may not be the current protector.
+     * @param elapsedAsPrev the accumulated time the previous protector has been a previous
+     *     protector for any protector. This may not be the current protector.
+     */
+    record PreviousLskfBasedProtectorData(
+            long protectorId,
+            @CredentialType int credentialType,
+            @Status int status,
+            Instant startedAsPrev,
+            Duration elapsedAsPrev) {
+        private static final int LENGTH =
+                Long.BYTES
+                        + Integer.BYTES
+                        + Integer.BYTES
+                        + Long.BYTES
+                        + Integer.BYTES
+                        + Long.BYTES
+                        + Integer.BYTES;
+
+        byte[] toBytes() {
+            ByteBuffer buffer = ByteBuffer.allocate(LENGTH);
+            buffer.putLong(protectorId);
+            buffer.putInt(credentialType);
+            buffer.putInt(status);
+            buffer.putLong(startedAsPrev.getEpochSecond());
+            buffer.putInt(startedAsPrev.getNano());
+            buffer.putLong(elapsedAsPrev.getSeconds());
+            buffer.putInt(elapsedAsPrev.getNano());
+            return buffer.array();
+        }
+
+        static @Nullable PreviousLskfBasedProtectorData fromBytes(byte[] data) {
+            if (data == null || data.length != LENGTH) {
+                return null;
+            }
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            PreviousLskfBasedProtectorData parsedData =
+                    new PreviousLskfBasedProtectorData(
+                            buffer.getLong(),
+                            buffer.getInt(),
+                            buffer.getInt(),
+                            Instant.ofEpochSecond(buffer.getLong(), buffer.getInt()),
+                            Duration.ofSeconds(buffer.getLong(), buffer.getInt()));
+            if (!parsedData.isValid()) {
+                // Fail closed by treating invalid persisted data as a missing previous credential.
+                return null;
+            }
+            return parsedData;
+        }
+
+        private boolean isValidCredentialType(@CredentialType int credentialType) {
+            return switch (credentialType) {
+                case LockPatternUtils.CREDENTIAL_TYPE_PATTERN,
+                        LockPatternUtils.CREDENTIAL_TYPE_PIN,
+                        LockPatternUtils.CREDENTIAL_TYPE_PASSWORD ->
+                        true;
+                default -> false;
+            };
+        }
+
+        private boolean isValidStatus(@Status int status) {
+            return switch (status) {
+                case PreviousLockscreenCredentialStatus.STATUS_ACTIVE,
+                        PreviousLockscreenCredentialStatus.STATUS_EXPIRED_TIME,
+                        PreviousLockscreenCredentialStatus.STATUS_EXPIRED_WRONG_GUESSES ->
+                        true;
+                default -> false;
+            };
+        }
+
+        private boolean isValid() {
+            if (protectorId == NULL_PROTECTOR_ID) {
+                Slogf.w(TAG, "Previous LSKF-based protector data has invalid null protector ID!");
+                return false;
+            }
+            if (!isValidCredentialType(credentialType)) {
+                Slogf.w(
+                        TAG,
+                        "Previous LSKF-based protector data with id [%016x] has invalid credential"
+                                + " type [%s]",
+                        protectorId,
+                        LockPatternUtils.credentialTypeToString(credentialType));
+                return false;
+            }
+            if (!isValidStatus(status)) {
+                Slogf.w(
+                        TAG,
+                        "Previous LSKF-based protector data with id [%016x] has invalid status"
+                                + " [%d]",
+                        protectorId,
+                        status);
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Retrieves data about the previous LSKF-based protector. Returns <code>null</code> if it
+     * cannot be found or is invalid.
+     */
+    PreviousLskfBasedProtectorData loadPreviousLskfBasedProtectorData(
+            long protectorId, int userId) {
+        byte[] data = loadState(PREVIOUS_PROTECTOR_NAME, protectorId, userId);
+        return PreviousLskfBasedProtectorData.fromBytes(data);
+    }
+
+    /**
+     * Creates a file that stores data about the previous LSKF-based protector such as its ID and
+     * the time it started being the previous protector. The caller is responsible for calling
+     * <code>syncState()</code> afterward.
+     */
+    @VisibleForTesting
+    void savePreviousLskfBasedProtectorData(
+            PreviousLskfBasedProtectorData prevProtectorData, long protectorId, int userId)
+            throws IOException {
+        saveState(PREVIOUS_PROTECTOR_NAME, prevProtectorData.toBytes(), protectorId, userId);
     }
 
     /**
@@ -1048,9 +928,9 @@ class SyntheticPasswordManager {
         return slots;
     }
 
-    private int getNextAvailableWeaverSlot() {
+    private int getNextAvailableWeaverSlot(WeaverConnection weaver) {
         Set<Integer> usedSlots = getUsedWeaverSlots();
-        usedSlots.addAll(mPasswordSlotManager.getUsedSlots());
+        usedSlots.addAll(weaver.getUsedSlots());
         // If the device is not yet provisioned, then the Weaver slot used by the FRP credential may
         // be still needed and must not be reused yet.  (This *should* instead check "has FRP been
         // resolved yet?", which would allow reusing the slot a bit earlier.  However, the
@@ -1062,7 +942,8 @@ class SyntheticPasswordManager {
                 usedSlots.add(slot);
             }
         }
-        for (int i = 0; i < mWeaverConfig.slots; i++) {
+        final int numSlots = weaver.getNumSlots();
+        for (int i = 0; i < numSlots; i++) {
             if (!usedSlots.contains(i)) {
                 return i;
             }
@@ -1070,105 +951,323 @@ class SyntheticPasswordManager {
         throw new IllegalStateException("Run out of weaver slots.");
     }
 
+    private long getCurrentLskfBasedProtectorId(int userId) {
+        return mStorage.getLong(CURRENT_LSKF_BASED_PROTECTOR_ID_KEY, NULL_PROTECTOR_ID, userId);
+    }
+
+    /**
+     * Determine the previous protector to use for a new LSKF-based protector. If one exists and is
+     * active, provide it. Otherwise, return null.
+     */
+    private PreviousLskfBasedProtectorData getActivePrevProtectorData(
+            long currentProtectorId, int userId) {
+        PreviousLskfBasedProtectorData prevProtectorData =
+                loadPreviousLskfBasedProtectorData(currentProtectorId, userId);
+        if (prevProtectorData == null || prevProtectorData.status != STATUS_ACTIVE) {
+            return null;
+        }
+
+        return prevProtectorData;
+    }
+
+    /**
+     * Provides both the new and previous protector IDs for a created LSKF-based protector.
+     *
+     * @param newProtectorId The ID of the created protector.
+     * @param previousProtectorId The ID of the created protector's previous protector. May be
+     *     {@link #NULL_PROTECTOR_ID} if the new protector is not eligible for a previous protector.
+     */
+    record CreatedLskfBasedProtectorIds(long newProtectorId, long previousProtectorId) {}
+
     /**
      * Creates a protector that protects the user's SP with the given LSKF (which may be empty).
      *
-     * This method only creates a new protector that isn't referenced by anything; it doesn't handle
-     * any higher-level tasks involved in changing the LSKF.
+     * <p>This method only creates a new protector that isn't referenced by anything; it doesn't
+     * handle any higher-level tasks involved in changing the LSKF.
      *
-     * @return the ID of the new protector
+     * @param gatekeeper The gatekeeper service to use if the protector cannot use Weaver, or if the
+     *     user is a child profile with tied lock.
+     * @param credential The LSKF to protect the SP.
+     * @param sp The user's synthetic password.
+     * @param userId The ID of the user.
+     * @param setupPrevCred Whether to attempt to set up a previous protector for the new protector.
+     * @param preservePrevCred Whether to preserve the current LSKF-based protector's previous
+     *     protector for the new protector. Only has effect when setupPrevCred is true.
+     * @return the ID of the new protector and the ID of the previous protector, if any. See {@link
+     *     CreatedLskfBasedProtectorIds} for details.
      * @throws IllegalStateException on failure
      */
-    public long createLskfBasedProtector(IGateKeeperService gatekeeper,
-            LockscreenCredential credential, SyntheticPassword sp, int userId) {
-        long protectorId = generateProtectorId();
+    public CreatedLskfBasedProtectorIds createLskfBasedProtector(
+            IGateKeeperService gatekeeper,
+            LockscreenCredential credential,
+            SyntheticPassword sp,
+            int userId,
+            boolean setupPrevCred,
+            boolean preservePrevCred) {
+        long newProtectorId = generateProtectorId();
         int pinLength = derivePinLength(credential.size(), credential.isPin(), userId);
         // There's no need to store password data about an empty LSKF.
-        PasswordData pwd = credential.isNone() ? null :
-                PasswordData.create(credential.getType(), pinLength);
+        PasswordData pwd =
+                credential.isNone() ? null : PasswordData.create(credential.getType(), pinLength);
         byte[] stretchedLskf = stretchLskf(credential, pwd);
         long sid = GateKeeper.INVALID_SECURE_USER_ID;
         final byte[] protectorSecret;
 
-        Slogf.i(TAG, "Creating LSKF-based protector %016x for user %d", protectorId, userId);
+        Slogf.i(TAG, "Creating LSKF-based protector %016x for user %d", newProtectorId, userId);
 
-        final IWeaver weaver;
+        final WeaverConnection weaver;
         if (credential.isNone() && isWeaverDisabledOnUnsecuredUsers()) {
             weaver = null;
             Slog.w(TAG, "Not using Weaver for unsecured user (disabled by config)");
         } else {
             weaver = getWeaverService();
         }
-        if (weaver != null) {
-            // Weaver is available, so make the protector use it to verify the LSKF.  Do this even
-            // if the LSKF is empty, as that gives us support for securely deleting the protector.
-            int weaverSlot = getNextAvailableWeaverSlot();
-            Slogf.i(TAG, "Enrolling LSKF for user %d into Weaver slot %d", userId, weaverSlot);
-            byte[] weaverSecret = weaverEnroll(weaver, weaverSlot,
-                    stretchedLskfToWeaverKey(stretchedLskf), null);
-            if (weaverSecret == null) {
-                throw new IllegalStateException(
-                        "Fail to enroll user password under weaver " + userId);
+        boolean success = false;
+        long previousProtectorId = NULL_PROTECTOR_ID;
+        try {
+            if (weaver != null) {
+                protectorSecret =
+                        setupWeaverSlotForLskf(weaver, stretchedLskf, newProtectorId, userId, pwd);
+                if (!credential.isNone()
+                        && !credential.isUnifiedProfilePassword()
+                        && setupPrevCred) {
+                    // Only support tracking previous credentials for Weaver-backed LSKF protectors.
+                    // LSS does not support atomic cutovers of the current LSKF-based protector to a
+                    // new Gatekeeper-backed LSKF.
+                    previousProtectorId =
+                            savePreviousProtectorDataIfNeeded(
+                                    newProtectorId, userId, preservePrevCred);
+                }
+            } else {
+                protectorSecret =
+                        setupGatekeeperAndSecdiscardableForLskf(
+                                gatekeeper, stretchedLskf, newProtectorId, userId, pwd);
+                if (pwd != null) {
+                    sid = sidFromPasswordHandle(pwd.passwordHandle);
+                }
             }
-            saveWeaverSlot(weaverSlot, protectorId, userId);
-            mPasswordSlotManager.markSlotInUse(weaverSlot);
-            // No need to pass in quality since the credential type already encodes sufficient info
-            synchronizeWeaverFrpPassword(pwd, 0, userId, weaverSlot);
-
-            protectorSecret = transformUnderWeaverSecret(stretchedLskf, weaverSecret);
-        } else {
-            // Weaver is unavailable, so make the protector use Gatekeeper (GK) to verify the LSKF.
-            //
-            // However, skip GK when the LSKF is empty.  There are two reasons for this, one
-            // performance and one correctness.  The performance reason is that GK wouldn't give any
-            // benefit with an empty LSKF anyway, since GK isn't expected to provide secure
-            // deletion.  The correctness reason is that it is unsafe to enroll a password in the
-            // 'fakeUserId' GK range on an FRP-protected device that is in the setup wizard with FRP
-            // not passed yet, as that may overwrite the enrollment used by the FRP credential.
             if (!credential.isNone()) {
-                // In case GK enrollment leaves persistent state around (in RPMB), this will nuke
-                // them to prevent them from accumulating and causing problems.
                 try {
-                    gatekeeper.clearSecureUserId(fakeUserId(userId));
-                } catch (RemoteException ignore) {
-                    Slog.w(TAG, "Failed to clear SID from gatekeeper");
+                    saveState(PASSWORD_DATA_NAME, pwd.toBytes(), newProtectorId, userId);
+                } catch (IOException e) {
+                    throw new IllegalStateException("Failed to write password data file", e);
                 }
-                Slogf.i(TAG, "Enrolling LSKF for user %d into Gatekeeper", userId);
-                GateKeeperResponse response;
                 try {
-                    response = gatekeeper.enroll(fakeUserId(userId), null, null,
-                            stretchedLskfToGkPassword(stretchedLskf));
-                } catch (RemoteException e) {
-                    throw new IllegalStateException("Failed to enroll LSKF for new SP protector"
-                            + " for user " + userId, e);
+                    savePasswordMetrics(credential, sp, newProtectorId, userId);
+                } catch (IOException e) {
+                    throw new IllegalStateException("Failed to write password metrics file", e);
                 }
-                if (response.getResponseCode() != GateKeeperResponse.RESPONSE_OK) {
-                    throw new IllegalStateException("Failed to enroll LSKF for new SP protector"
-                            + " for user " + userId);
+            }
+            try {
+                createSyntheticPasswordBlob(
+                        newProtectorId,
+                        PROTECTOR_TYPE_LSKF_BASED,
+                        sp,
+                        protectorSecret,
+                        sid,
+                        userId);
+            } catch (IOException e) {
+                throw new IllegalStateException("Failed to write spblob file", e);
+            }
+            if (credential.isUnifiedProfilePassword()) {
+                final UserInfo parent = mUserManager.getProfileParent(userId);
+                if (parent == null) {
+                    throw new IllegalStateException("User has no parent user");
                 }
-                pwd.passwordHandle = response.getPayload();
-                sid = sidFromPasswordHandle(pwd.passwordHandle);
+                try {
+                    tieProtectorToParent(gatekeeper, userId, newProtectorId, parent.id, credential);
+                } catch (IOException e) {
+                    throw new IllegalStateException("Failed to tie protector to parent user", e);
+                }
             }
-            protectorSecret = transformUnderSecdiscardable(stretchedLskf,
-                    createSecdiscardable(protectorId, userId));
-            // No need to pass in quality since the credential type already encodes sufficient info
-            synchronizeGatekeeperFrpPassword(pwd, 0, userId);
-        }
-        if (!credential.isNone()) {
-            saveState(PASSWORD_DATA_NAME, pwd.toBytes(), protectorId, userId);
-            savePasswordMetrics(credential, sp, protectorId, userId);
-        }
-        createSyntheticPasswordBlob(
-                protectorId, PROTECTOR_TYPE_LSKF_BASED, sp, protectorSecret, sid, userId);
-        if (credential.isUnifiedProfilePassword()) {
-            final UserInfo parent = mUserManager.getProfileParent(userId);
-            if (parent == null) {
-                throw new IllegalStateException("User has no parent user");
+            try {
+                syncState(userId); // ensure the new files are really saved to disk
+            } catch (IOException e) {
+                throw new IllegalStateException("Error syncing files to storage", e);
             }
-            tieProtectorToParent(gatekeeper, userId, protectorId, parent.id, credential);
+            success = true;
+        } finally {
+            if (android.security.Flags.checkForWriteErrorsToLocksettingsFiles() && !success) {
+                // Destroy the incomplete protector to reduce the chance of leaking a Weaver slot or
+                // other resources.
+                Slog.e(TAG, "Destroying incomplete LSKF-based protector!");
+                destroyLskfBasedProtector(newProtectorId, userId);
+            }
         }
-        syncState(userId); // ensure the new files are really saved to disk
-        return protectorId;
+        return new CreatedLskfBasedProtectorIds(newProtectorId, previousProtectorId);
+    }
+
+    private long savePreviousProtectorDataIfNeeded(
+            long newProtectorId, int userId, boolean preservePrevCred) {
+        // Child profiles are not eligible for storing previous protectors.
+        UserInfo userInfo = mUserManager.getUserInfo(userId);
+        if (userInfo != null && userInfo.isProfile()) {
+            Slogf.i(
+                    TAG,
+                    "User %d is a profile user, not setting a previous protector for new "
+                            + "protector %016x",
+                    userId,
+                    newProtectorId);
+            return NULL_PROTECTOR_ID;
+        }
+        try {
+            long currentProtectorId = getCurrentLskfBasedProtectorId(userId);
+            int currentCredentialType = getCredentialType(currentProtectorId, userId);
+            if (currentCredentialType == LockPatternUtils.CREDENTIAL_TYPE_NONE) {
+                Slogf.i(
+                        TAG,
+                        "Protector %016x is a none credential, not setting previous "
+                                + "protector for user %d, new protector %016x",
+                        currentProtectorId,
+                        userId,
+                        newProtectorId);
+                return NULL_PROTECTOR_ID;
+            }
+            PreviousLskfBasedProtectorData prevProtectorData = null;
+            if (preservePrevCred) {
+                prevProtectorData = getActivePrevProtectorData(currentProtectorId, userId);
+            }
+            if (prevProtectorData == null) {
+                // Snapshot the protector's credential type so that it is tracked with the new
+                // protector even after expiration of the previous credential.
+                Slogf.i(
+                        TAG,
+                        "Setting previous LSKF-based protector %016x "
+                                + "for user %d, new protector %016x",
+                        currentProtectorId,
+                        userId,
+                        newProtectorId);
+                prevProtectorData =
+                        new PreviousLskfBasedProtectorData(
+                                currentProtectorId,
+                                currentCredentialType,
+                                STATUS_ACTIVE,
+                                mSystemTime.get(),
+                                Duration.ZERO);
+            } else {
+                Slogf.i(
+                        TAG,
+                        "Keeping previous LSKF-based protector %016x "
+                                + "for user %d, new protector %016x",
+                        prevProtectorData.protectorId(),
+                        userId,
+                        newProtectorId);
+            }
+            savePreviousLskfBasedProtectorData(prevProtectorData, newProtectorId, userId);
+            return prevProtectorData.protectorId();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to write previous protector file", e);
+        }
+    }
+
+    /**
+     * Sets up a Weaver slot that maps a hash of the stretched LSKF to a randomly-generated, high
+     * entropy secret value.
+     *
+     * <p>This is done even if the credential is None (<code>pwd == null</code>), as it allows the
+     * protector to be securely deleted if/when a non-None credential is set later.
+     *
+     * <p>The returned <code>protectorSecret</code> is the concatenation of the stretched LSKF and a
+     * hash of the Weaver secret, ensuring that both must be known to unlock the protector.
+     *
+     * @throws IllegalStateException on failure
+     */
+    private byte[] setupWeaverSlotForLskf(
+            @NonNull WeaverConnection weaver,
+            byte[] stretchedLskf,
+            long protectorId,
+            int userId,
+            @Nullable PasswordData pwd) {
+        int weaverSlot = getNextAvailableWeaverSlot(weaver);
+        Slogf.i(TAG, "Enrolling LSKF for user %d into Weaver slot %d", userId, weaverSlot);
+        byte[] weaverSecret =
+                weaverEnroll(
+                        weaver, weaverSlot, stretchedLskfToWeaverKey(weaver, stretchedLskf), null);
+        if (weaverSecret == null) {
+            throw new IllegalStateException("Fail to enroll user password under weaver " + userId);
+        }
+        try {
+            saveWeaverSlot(weaverSlot, protectorId, userId);
+        } catch (IOException e) {
+            weaverEnroll(weaver, weaverSlot, null, null);
+            throw new IllegalStateException("Failed to write Weaver slot file", e);
+        }
+        weaver.markSlotInUse(weaverSlot);
+        // No need to pass in quality since the credential type already encodes sufficient info
+        synchronizeWeaverFrpPassword(pwd, 0, userId, weaverSlot);
+
+        return transformUnderWeaverSecret(stretchedLskf, weaverSecret);
+    }
+
+    /**
+     * This implements the portions of LSKF-based SP protector creation that are a fallback for when
+     * Weaver is unavailable.
+     *
+     * <p>If the credential isn't None (<code>pwd != null</code>), this mainly includes enrolling a
+     * hash of the stretched LSKF into Gatekeeper under <code>100000 + userId</code>. The resulting
+     * password handle is saved in <code>pwd.passwordHandle</code>.
+     *
+     * <p>A new SID is also generated, since an "untrusted re-enroll" is used. The caller must
+     * retrieve the new SID from the password handle using {@link #sidFromPasswordHandle()}, then
+     * encrypt the synthetic password using a Keystore key that is auth-bound to that SID.
+     *
+     * <p>Since Gatekeeper implementations might not support secure deletion, as a best-effort
+     * workaround this also unconditionally creates a "secdiscardable" file containing random bytes.
+     *
+     * <p>The returned <code>protectorSecret</code> is the concatenation of the stretched LSKF and a
+     * hash of the secdiscardable file, ensuring that both must be known to unlock the protector.
+     *
+     * @throws IllegalStateException on failure
+     */
+    private byte[] setupGatekeeperAndSecdiscardableForLskf(
+            IGateKeeperService gatekeeper,
+            byte[] stretchedLskf,
+            long protectorId,
+            int userId,
+            @Nullable PasswordData pwd) {
+        // Skip GK when the LSKF is empty. There are two reasons for this, one performance and one
+        // correctness. The performance reason is that GK wouldn't give any benefit with an empty
+        // LSKF anyway, since GK isn't expected to provide secure deletion. The correctness reason
+        // is that it is unsafe to enroll a password in the 'fakeUserId' GK range on an
+        // FRP-protected device that is in the setup wizard with FRP not passed yet, as that may
+        // overwrite the enrollment used by the FRP credential.
+        if (pwd != null) {
+            // In case GK enrollment leaves persistent state around (in RPMB), this will nuke them
+            // to prevent them from accumulating and causing problems.
+            try {
+                gatekeeper.clearSecureUserId(fakeUserId(userId));
+            } catch (RemoteException ignore) {
+                Slog.w(TAG, "Failed to clear SID from gatekeeper");
+            }
+            Slogf.i(TAG, "Enrolling LSKF for user %d into Gatekeeper", userId);
+            GateKeeperResponse response;
+            try {
+                response =
+                        gatekeeper.enroll(
+                                fakeUserId(userId),
+                                null,
+                                null,
+                                stretchedLskfToGkPassword(stretchedLskf));
+            } catch (RemoteException e) {
+                throw new IllegalStateException(
+                        "Failed to enroll LSKF for new SP protector" + " for user " + userId, e);
+            }
+            if (response.getResponseCode() != GateKeeperResponse.RESPONSE_OK) {
+                throw new IllegalStateException(
+                        "Failed to enroll LSKF for new SP protector" + " for user " + userId);
+            }
+            pwd.passwordHandle = response.getPayload();
+        }
+        final byte[] secdiscardable;
+        try {
+            secdiscardable = createSecdiscardable(protectorId, userId);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to write secdiscardable file", e);
+        }
+        byte[] protectorSecret = transformUnderSecdiscardable(stretchedLskf, secdiscardable);
+        // No need to pass in quality since the credential type already encodes sufficient info
+        synchronizeGatekeeperFrpPassword(pwd, 0, userId);
+        return protectorSecret;
     }
 
     /**
@@ -1181,7 +1280,8 @@ class SyntheticPasswordManager {
             int profileUserId,
             long protectorId,
             int parentUserId,
-            LockscreenCredential password) {
+            LockscreenCredential password)
+            throws IOException {
         Slogf.i(
                 TAG,
                 "Tying protector %016x of profile user %d to parent user %d",
@@ -1198,7 +1298,8 @@ class SyntheticPasswordManager {
     }
 
     void encryptAndSaveProfilePassword(
-            int userId, long protectorId, long parentSid, LockscreenCredential password) {
+            int userId, long protectorId, long parentSid, LockscreenCredential password)
+            throws IOException {
         byte[] encryptedPassword =
                 encryptProfilePassword(mKeyStore, userId, protectorId, parentSid, password);
         saveProfilePassword(userId, protectorId, encryptedPassword);
@@ -1232,7 +1333,7 @@ class SyntheticPasswordManager {
             }
             return VerifyCredentialResponse.fromGateKeeperResponse(response);
         } else if (persistentData.type == PersistentData.TYPE_SP_WEAVER) {
-            final IWeaver weaver = getWeaverService();
+            final WeaverConnection weaver = getWeaverService();
             if (weaver == null) {
                 Slog.e(TAG, "No weaver service to verify SP-based persistent data credential");
                 return VerifyCredentialResponse.OTHER_ERROR;
@@ -1242,7 +1343,8 @@ class SyntheticPasswordManager {
             int weaverSlot = persistentData.userId;
 
             WeaverReadResponse weaverResponse =
-                    weaverVerify(weaver, weaverSlot, stretchedLskfToWeaverKey(stretchedLskf));
+                    weaverVerify(
+                            weaver, weaverSlot, stretchedLskfToWeaverKey(weaver, stretchedLskf));
             return verifyCredentialResponseFromWeaverResponse(weaverResponse);
         } else {
             Slog.e(TAG, "persistentData.type must be TYPE_SP_GATEKEEPER or TYPE_SP_WEAVER, but is "
@@ -1251,9 +1353,8 @@ class SyntheticPasswordManager {
         }
     }
 
-
-    public void migrateFrpPasswordLocked(long protectorId, UserInfo userInfo,
-            int requestedQuality) {
+    public void migrateFrpPasswordLocked(
+            long protectorId, UserInfo userInfo, int requestedQuality) {
         if (mStorage.getPersistentDataBlockManager() != null
                 && LockPatternUtils.userOwnsFrpCredential(mContext, userInfo)
                 && getCredentialType(protectorId, userInfo.id) !=
@@ -1347,14 +1448,19 @@ class SyntheticPasswordManager {
         }
         Slogf.d(TAG, "Writing repair mode credential tied to user %d", userId);
         final int weaverSlot = loadWeaverSlot(protectorId, userId);
-        if (weaverSlot != INVALID_WEAVER_SLOT) {
-            // write weaver password
-            mStorage.writeRepairModePersistentData(
-                    PersistentData.TYPE_SP_WEAVER, weaverSlot, pwd.toBytes());
-        } else {
-            // write gatekeeper password
-            mStorage.writeRepairModePersistentData(
-                    PersistentData.TYPE_SP_GATEKEEPER, userId, pwd.toBytes());
+        try {
+            if (weaverSlot != INVALID_WEAVER_SLOT) {
+                // write weaver password
+                mStorage.writeRepairModePersistentData(
+                        PersistentData.TYPE_SP_WEAVER, weaverSlot, pwd.toBytes());
+            } else {
+                // write gatekeeper password
+                mStorage.writeRepairModePersistentData(
+                        PersistentData.TYPE_SP_GATEKEEPER, userId, pwd.toBytes());
+            }
+        } catch (IOException e) {
+            Slog.e(TAG, "Failed to write repair mode persistent data", e);
+            return false;
         }
         return true;
     }
@@ -1396,8 +1502,9 @@ class SyntheticPasswordManager {
         TokenData tokenData = new TokenData();
         tokenData.mType = type;
         final byte[] secdiscardable = SecureRandomUtils.randomBytes(SECDISCARDABLE_LENGTH);
-        if (getWeaverService() != null) {
-            tokenData.weaverSecret = SecureRandomUtils.randomBytes(mWeaverConfig.valueSize);
+        final WeaverConnection weaver = getWeaverService();
+        if (weaver != null) {
+            tokenData.weaverSecret = SecureRandomUtils.randomBytes(weaver.getValueSize());
             tokenData.secdiscardableOnDisk = SyntheticPasswordCrypto.encrypt(tokenData.weaverSecret,
                             PERSONALIZATION_WEAVER_TOKEN, secdiscardable);
         } else {
@@ -1426,6 +1533,7 @@ class SyntheticPasswordManager {
         return tokenMap.get(userId).remove(tokenHandle) != null;
     }
 
+    // TODO(b/537343745): callers of this method should check the return value.
     public boolean createTokenBasedProtector(long tokenHandle, SyntheticPassword sp, int userId) {
         if (!tokenMap.containsKey(userId)) {
             return false;
@@ -1439,21 +1547,58 @@ class SyntheticPasswordManager {
             return false;
         }
         Slogf.i(TAG, "Creating token-based protector %016x for user %d", tokenHandle, userId);
-        final IWeaver weaver = getWeaverService();
-        if (weaver != null) {
-            int slot = getNextAvailableWeaverSlot();
-            Slogf.i(TAG, "Using Weaver slot %d for new token-based protector", slot);
-            if (weaverEnroll(weaver, slot, null, tokenData.weaverSecret) == null) {
-                Slog.e(TAG, "Failed to enroll weaver secret when activating token");
+        boolean success = false;
+        try {
+            final WeaverConnection weaver = getWeaverService();
+            if (weaver != null) {
+                int slot = getNextAvailableWeaverSlot(weaver);
+                Slogf.i(TAG, "Using Weaver slot %d for new token-based protector", slot);
+                if (weaverEnroll(weaver, slot, null, tokenData.weaverSecret) == null) {
+                    Slog.e(TAG, "Failed to enroll weaver secret when activating token");
+                    return false;
+                }
+                try {
+                    saveWeaverSlot(slot, tokenHandle, userId);
+                } catch (IOException e) {
+                    weaverEnroll(weaver, slot, null, null);
+                    Slog.e(TAG, "Failed to write Weaver slot file", e);
+                    return false;
+                }
+                weaver.markSlotInUse(slot);
+            }
+            try {
+                saveSecdiscardable(tokenHandle, tokenData.secdiscardableOnDisk, userId);
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to write secdiscardable file", e);
                 return false;
             }
-            saveWeaverSlot(slot, tokenHandle, userId);
-            mPasswordSlotManager.markSlotInUse(slot);
+            try {
+                createSyntheticPasswordBlob(
+                        tokenHandle,
+                        getTokenBasedProtectorType(tokenData.mType),
+                        sp,
+                        tokenData.aggregatedSecret,
+                        0L,
+                        userId);
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to write spblob file", e);
+                return false;
+            }
+            try {
+                syncState(userId); // ensure the new files are really saved to disk
+            } catch (IOException e) {
+                Slog.e(TAG, "Error syncing files to storage", e);
+                return false;
+            }
+            success = true;
+        } finally {
+            if (android.security.Flags.checkForWriteErrorsToLocksettingsFiles() && !success) {
+                // Destroy the incomplete protector to reduce the chance of leaking a Weaver slot or
+                // other resources.
+                Slog.e(TAG, "Destroying incomplete token-based protector!");
+                destroyTokenBasedProtector(tokenHandle, userId);
+            }
         }
-        saveSecdiscardable(tokenHandle, tokenData.secdiscardableOnDisk, userId);
-        createSyntheticPasswordBlob(tokenHandle, getTokenBasedProtectorType(tokenData.mType), sp,
-                tokenData.aggregatedSecret, 0L, userId);
-        syncState(userId); // ensure the new files are really saved to disk
         tokenMap.get(userId).remove(tokenHandle);
         if (tokenData.mCallback != null) {
             tokenData.mCallback.onEscrowTokenActivated(tokenHandle, userId);
@@ -1463,11 +1608,17 @@ class SyntheticPasswordManager {
 
     /**
      * Creates a synthetic password blob, i.e. the file that stores the encrypted synthetic password
-     * (or encrypted escrow secret) for a protector.  The caller is responsible for calling
-     * {@link syncState()} afterwards, once all the protector's files have been created.
+     * (or encrypted escrow secret) for a protector. The caller is responsible for calling {@link
+     * #syncState()} afterwards, once all the protector's files have been created.
      */
-    private void createSyntheticPasswordBlob(long protectorId, byte protectorType,
-            SyntheticPassword sp, byte[] protectorSecret, long sid, int userId) {
+    private void createSyntheticPasswordBlob(
+            long protectorId,
+            byte protectorType,
+            SyntheticPassword sp,
+            byte[] protectorSecret,
+            long sid,
+            int userId)
+            throws IOException {
         final byte[] spSecret;
         if (protectorType == PROTECTOR_TYPE_STRONG_TOKEN_BASED
                 || protectorType == PROTECTOR_TYPE_WEAK_TOKEN_BASED) {
@@ -1479,11 +1630,13 @@ class SyntheticPasswordManager {
                 sid);
         /*
          * We can upgrade from v1 to v2 because that's just a change in the way that
-         * the SP is stored. However, we can't upgrade to v3 because that is a change
+         * the SP is stored. However, we can't upgrade to v3 or v4 because that is a change
          * in the way that passwords are derived from the SP.
          */
-        byte version = sp.mVersion == SYNTHETIC_PASSWORD_VERSION_V3
-                ? SYNTHETIC_PASSWORD_VERSION_V3 : SYNTHETIC_PASSWORD_VERSION_V2;
+        byte version = switch (sp.getVersion()) {
+            case SyntheticPassword.VERSION_3, SyntheticPassword.VERSION_4 -> sp.getVersion();
+            default -> SyntheticPassword.VERSION_2;
+        };
 
         SyntheticPasswordBlob blob = SyntheticPasswordBlob.create(version, protectorType, content);
         saveState(SP_BLOB_NAME, blob.toByte(), protectorId, userId);
@@ -1502,7 +1655,7 @@ class SyntheticPasswordManager {
                     userId);
             return;
         }
-        final IWeaver weaver = getWeaverService();
+        final WeaverConnection weaver = getWeaverService();
         if (weaver == null) {
             Slog.d(TAG, "Weaver service unavailable. Skipping Weaver warm-up.");
             return;
@@ -1574,13 +1727,13 @@ class SyntheticPasswordManager {
             if (weaverSlot != INVALID_WEAVER_SLOT) {
                 // Protector uses Weaver to verify the LSKF
                 result.usedWeaver = true;
-                final IWeaver weaver = getWeaverService();
+                final WeaverConnection weaver = getWeaverService();
                 if (weaver == null) {
                     Slog.e(TAG, "Protector uses Weaver, but Weaver is unavailable");
                     result.response = VerifyCredentialResponse.OTHER_ERROR;
                     return result;
                 }
-                weaverKey = stretchedLskfToWeaverKey(stretchedLskf);
+                weaverKey = stretchedLskfToWeaverKey(weaver, stretchedLskf);
                 WeaverReadResponse weaverResponse = weaverVerify(weaver, weaverSlot, weaverKey);
                 weaverSecret = weaverResponse.value;
                 if (weaverResponse.status != WeaverReadStatus.OK) {
@@ -1628,8 +1781,21 @@ class SyntheticPasswordManager {
                                 // Use the reenrollment opportunity to update credential type
                                 // (getting rid of CREDENTIAL_TYPE_PASSWORD_OR_PIN)
                                 pwd.credentialType = credential.getType();
-                                saveState(PASSWORD_DATA_NAME, pwd.toBytes(), protectorId, userId);
-                                syncState(userId);
+                                try {
+                                    saveState(
+                                            PASSWORD_DATA_NAME, pwd.toBytes(), protectorId, userId);
+                                    syncState(userId);
+                                } catch (IOException e) {
+                                    Slog.e(
+                                            TAG,
+                                            "Failed to write password data file (when re-enrolling"
+                                                    + " Gatekeeper password)",
+                                            e);
+                                    // This is a bad state. We've lost track of the current
+                                    // Gatekeeper password handle. Continue anyway, just in case the
+                                    // Gatekeeper implementation allows the old handle to continue
+                                    // to be used.
+                                }
                                 synchronizeGatekeeperFrpPassword(pwd, 0, userId);
                             } else {
                                 Slog.w(TAG, "Fail to re-enroll user password for user " + userId);
@@ -1673,14 +1839,29 @@ class SyntheticPasswordManager {
 
             // Perform verifyChallenge to refresh auth tokens for GK if user password exists.
             result.response = verifyChallenge(gatekeeper, result.syntheticPassword, 0L, userId);
+            if (result.response == null && !credential.isNone()) {
+                Slog.e(
+                        TAG,
+                        "Bad state: user has screen lock but no Gatekeeper password handle."
+                            + " Authentication-bound keystore keys won't work");
+                result.response = VerifyCredentialResponse.OK;
+            }
 
             // Upgrade case: store the metrics if the device did not have stored metrics before,
             // should only happen once on old protectors.
             if (result.syntheticPassword != null && !credential.isNone()
                     && !hasPasswordMetrics(protectorId, userId)) {
-                savePasswordMetrics(credential, result.syntheticPassword, protectorId, userId);
-                // Not strictly needed as the upgrade can be re-done, but be safe.
-                syncState(userId);
+                try {
+                    savePasswordMetrics(credential, result.syntheticPassword, protectorId, userId);
+                    // Not strictly needed as the upgrade can be re-attempted, but be safe.
+                    syncState(userId);
+                } catch (IOException e) {
+                    Slog.e(
+                            TAG,
+                            "Failed to write password metrics file (when upgrading old protector)",
+                            e);
+                    // Continue anyway, since the upgrade can be re-attempted.
+                }
             }
         } finally {
             ArrayUtils.zeroize(stretchedLskf);
@@ -1711,8 +1892,13 @@ class SyntheticPasswordManager {
                 passwordMetrics.credType == CREDENTIAL_TYPE_PIN, userId);
         if (pwd.pinLength != pinLength) {
             pwd.pinLength = pinLength;
-            saveState(PASSWORD_DATA_NAME, pwd.toBytes(), protectorId, userId);
-            syncState(userId);
+            try {
+                saveState(PASSWORD_DATA_NAME, pwd.toBytes(), protectorId, userId);
+                syncState(userId);
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to write password data file", e);
+                return false;
+            }
         }
         return true;
     }
@@ -1732,6 +1918,16 @@ class SyntheticPasswordManager {
             return result;
         }
         SyntheticPasswordBlob blob = SyntheticPasswordBlob.fromBytes(data);
+        if (blob == null) {
+            AuthenticationResult result = new AuthenticationResult();
+            result.response = VerifyCredentialResponse.OTHER_ERROR;
+            Slogf.e(
+                    TAG,
+                    "Invalid synthetic password blob for protector %016x, user %d",
+                    protectorId,
+                    userId);
+            return result;
+        }
         return unlockTokenBasedProtectorInternal(gatekeeper, protectorId, blob.mProtectorType,
                 token, userId);
     }
@@ -1768,7 +1964,7 @@ class SyntheticPasswordManager {
         }
         int slotId = loadWeaverSlot(protectorId, userId);
         if (slotId != INVALID_WEAVER_SLOT) {
-            final IWeaver weaver = getWeaverService();
+            final WeaverConnection weaver = getWeaverService();
             if (weaver == null) {
                 Slog.e(TAG, "Protector uses Weaver, but Weaver is unavailable");
                 result.response = VerifyCredentialResponse.OTHER_ERROR;
@@ -1805,24 +2001,55 @@ class SyntheticPasswordManager {
         return result;
     }
 
-    private SyntheticPassword unwrapSyntheticPasswordBlob(long protectorId,
-            byte expectedProtectorType, byte[] protectorSecret, long sid, int userId) {
+    /**
+     * Unwraps the spblob file of the specified protector to recover the synthetic password.
+     *
+     * @return the decrypted synthetic password, or null on failure. Callers don't gracefully handle
+     *     exceptions, so avoid throwing exceptions from within this; instead, log and return null.
+     */
+    @Nullable
+    private SyntheticPassword unwrapSyntheticPasswordBlob(
+            long protectorId,
+            byte expectedProtectorType,
+            byte[] protectorSecret,
+            long sid,
+            int userId) {
         byte[] data = loadState(SP_BLOB_NAME, protectorId, userId);
         if (data == null) {
+            Slogf.e(
+                    TAG,
+                    "spblob file is missing for protector %016x, user %d",
+                    protectorId,
+                    userId);
             return null;
         }
         SyntheticPasswordBlob blob = SyntheticPasswordBlob.fromBytes(data);
-        if (blob.mVersion != SYNTHETIC_PASSWORD_VERSION_V3
-                && blob.mVersion != SYNTHETIC_PASSWORD_VERSION_V2
-                && blob.mVersion != SYNTHETIC_PASSWORD_VERSION_V1) {
-            throw new IllegalArgumentException("Unknown blob version: " + blob.mVersion);
+        if (blob == null) {
+            Slogf.e(
+                    TAG,
+                    "Invalid synthetic password blob for protector %016x, user %d",
+                    protectorId,
+                    userId);
+            return null;
+        }
+        if (blob.mVersion != SyntheticPassword.VERSION_4
+                && blob.mVersion != SyntheticPassword.VERSION_3
+                && blob.mVersion != SyntheticPassword.VERSION_2
+                && blob.mVersion != SyntheticPassword.VERSION_1) {
+            Slogf.e(TAG, "Unknown synthetic password blob version: %d", blob.mVersion);
+            return null;
         }
         if (blob.mProtectorType != expectedProtectorType) {
-            throw new IllegalArgumentException("Invalid protector type: " + blob.mProtectorType);
+            Slogf.e(
+                    TAG,
+                    "Unexpected synthetic password protector type: %d (expected %d)",
+                    blob.mProtectorType,
+                    expectedProtectorType);
+            return null;
         }
         SyntheticPassword result = new SyntheticPassword(blob.mVersion);
         final byte[] spSecret;
-        if (blob.mVersion == SYNTHETIC_PASSWORD_VERSION_V1) {
+        if (blob.mVersion == SyntheticPassword.VERSION_1) {
             spSecret =
                     SyntheticPasswordCrypto.decryptBlobV1(
                             mKeyStore,
@@ -1835,7 +2062,14 @@ class SyntheticPasswordManager {
         }
         try {
             if (spSecret == null) {
-                Slog.e(TAG, "Fail to decrypt SP for user " + userId);
+                Slogf.e(
+                        TAG,
+                        "Failed to decrypt synthetic password for protector %016x, user %d, version"
+                                + " %d, type %d",
+                        protectorId,
+                        userId,
+                        blob.mVersion,
+                        blob.mProtectorType);
                 return null;
             }
             if (blob.mProtectorType == PROTECTOR_TYPE_STRONG_TOKEN_BASED
@@ -1851,12 +2085,20 @@ class SyntheticPasswordManager {
         } finally {
             ArrayUtils.zeroize(spSecret);
         }
-        if (blob.mVersion == SYNTHETIC_PASSWORD_VERSION_V1) {
+        if (blob.mVersion == SyntheticPassword.VERSION_1) {
             Slog.i(TAG, "Upgrading v1 SP blob for user " + userId + ", protectorType = "
                     + blob.mProtectorType);
-            createSyntheticPasswordBlob(protectorId, blob.mProtectorType, result, protectorSecret,
-                    sid, userId);
-            syncState(userId); // Not strictly needed as the upgrade can be re-done, but be safe.
+            try {
+                createSyntheticPasswordBlob(
+                        protectorId, blob.mProtectorType, result, protectorSecret, sid, userId);
+                // Since the Keystore key was changed, the new spblob file *must* be persisted.
+                syncState(userId);
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to upgrade spblob file", e);
+                // This is a bad state. We've replaced the original Keystore key, then failed to
+                // update the spblob file. Continue anyway just in case, but probably the spblob
+                // file won't be able to be decrypted anymore.
+            }
         }
         return result;
     }
@@ -1904,7 +2146,14 @@ class SyntheticPasswordManager {
                 }
                 if (response.getResponseCode() == GateKeeperResponse.RESPONSE_OK) {
                     spHandle = response.getPayload();
-                    saveSyntheticPasswordHandle(spHandle, userId);
+                    try {
+                        saveSyntheticPasswordHandle(spHandle, userId);
+                    } catch (IOException e) {
+                        Slog.e(TAG, "Failed to write synthetic password handle file", e);
+                        // This is a bad state. We've lost track of the current Gatekeeper password
+                        // handle. Continue anyway just in case the Gatekeeper implementation allows
+                        // the old handle to continue to be used.
+                    }
                     // Call self again to re-verify with updated handle
                     return verifyChallengeInternal(gatekeeper, gatekeeperPassword, challenge,
                             userId);
@@ -1932,8 +2181,17 @@ class SyntheticPasswordManager {
         Slogf.i(TAG, "Destroying token-based protector %016x for user %d", protectorId, userId);
         SyntheticPasswordBlob blob = SyntheticPasswordBlob.fromBytes(loadState(SP_BLOB_NAME,
                     protectorId, userId));
+
+        // Always try to clean up associated resources even if the blob itself is corrupt/missing
         destroyProtectorCommon(protectorId, userId);
-        if (blob.mProtectorType == PROTECTOR_TYPE_WEAK_TOKEN_BASED) {
+
+        if (blob == null) {
+            Slogf.e(
+                    TAG,
+                    "Invalid or missing spblob file for protector %016x, user %d",
+                    protectorId,
+                    userId);
+        } else if (blob.mProtectorType == PROTECTOR_TYPE_WEAK_TOKEN_BASED) {
             notifyWeakEscrowTokenRemovedListeners(protectorId, userId);
         }
     }
@@ -1945,6 +2203,14 @@ class SyntheticPasswordManager {
         for (long protectorId : protectorIds) {
             SyntheticPasswordBlob blob = SyntheticPasswordBlob.fromBytes(loadState(SP_BLOB_NAME,
                     protectorId, userId));
+            if (blob == null) {
+                Slogf.e(
+                        TAG,
+                        "Invalid or missing spblob file for protector %016x, user %d",
+                        protectorId,
+                        userId);
+                continue;
+            }
             if (blob.mProtectorType == PROTECTOR_TYPE_WEAK_TOKEN_BASED) {
                 destroyTokenBasedProtector(protectorId, userId);
             }
@@ -2001,21 +2267,22 @@ class SyntheticPasswordManager {
     }
 
     /**
-     * Generates and writes the secdiscardable file for the given protector.  The caller is
-     * responsible for calling {@link syncState()} afterwards, once all the protector's files have
+     * Generates and writes the secdiscardable file for the given protector. The caller is
+     * responsible for calling {@link #syncState} afterwards, once all the protector's files have
      * been created.
      */
-    private byte[] createSecdiscardable(long protectorId, int userId) {
+    private byte[] createSecdiscardable(long protectorId, int userId) throws IOException {
         byte[] data = SecureRandomUtils.randomBytes(SECDISCARDABLE_LENGTH);
         saveSecdiscardable(protectorId, data, userId);
         return data;
     }
 
     /**
-     * Writes the secdiscardable file for the given protector.  The caller is responsible for
-     * calling {@link syncState()} afterwards, once all the protector's files have been created.
+     * Writes the secdiscardable file for the given protector. The caller is responsible for calling
+     * {@link #syncState} afterwards, once all the protector's files have been created.
      */
-    private void saveSecdiscardable(long protectorId, byte[] secdiscardable, int userId) {
+    private void saveSecdiscardable(long protectorId, byte[] secdiscardable, int userId)
+            throws IOException {
         saveState(SECDISCARDABLE_NAME, secdiscardable, protectorId, userId);
     }
 
@@ -2065,11 +2332,12 @@ class SyntheticPasswordManager {
 
     /**
      * Creates the password metrics file: the file associated with the LSKF-based protector that
-     * contains the encrypted metrics about the LSKF.  The caller is responsible for calling
-     * {@link syncState()} afterwards if needed.
+     * contains the encrypted metrics about the LSKF. The caller is responsible for calling {@link
+     * #syncState()} afterwards if needed.
      */
-    private void savePasswordMetrics(LockscreenCredential credential, SyntheticPassword sp,
-            long protectorId, int userId) {
+    private void savePasswordMetrics(
+            LockscreenCredential credential, SyntheticPassword sp, long protectorId, int userId)
+            throws IOException {
         final byte[] metricsKey = sp.deriveMetricsKey();
         try {
             final byte[] encrypted = SyntheticPasswordCrypto.encrypt(metricsKey,
@@ -2096,16 +2364,17 @@ class SyntheticPasswordManager {
 
     /**
      * Persists the given synthetic password state for the given user ID and protector ID.
-     * <p>
-     * For performance reasons, this doesn't sync the user's synthetic password state directory.  As
-     * a result, it doesn't guarantee that the file will really be present after a crash.  If that
-     * is needed, call {@link syncState()} afterwards, preferably after batching up related updates.
+     *
+     * <p>For performance reasons, this doesn't sync the user's synthetic password state directory.
+     * As a result, it doesn't guarantee the file will really be present after a crash. If that is
+     * needed, call {@link #syncState} afterwards, preferably after batching up related updates.
      */
-    private void saveState(String stateName, byte[] data, long protectorId, int userId) {
+    private void saveState(String stateName, byte[] data, long protectorId, int userId)
+            throws IOException {
         mStorage.writeSyntheticPasswordState(userId, protectorId, stateName, data);
     }
 
-    private void syncState(int userId) {
+    private void syncState(int userId) throws IOException {
         mStorage.syncSyntheticPasswordState(userId);
     }
 
@@ -2113,6 +2382,7 @@ class SyntheticPasswordManager {
         mStorage.deleteSyntheticPasswordState(userId, protectorId, stateName);
     }
 
+    @Nullable
     private byte[] decryptSpBlob(String protectorKeyAlias, byte[] blob, byte[] protectorSecret) {
         return SyntheticPasswordCrypto.decryptBlob(
                 mKeyStore, protectorKeyAlias, blob, protectorSecret);
@@ -2142,7 +2412,8 @@ class SyntheticPasswordManager {
         return 100000 + userId;
     }
 
-    private String getProtectorKeyAlias(long protectorId) {
+    @VisibleForTesting
+    String getProtectorKeyAlias(long protectorId) {
         // Note, this arguably has a bug: %x should be %016x so that the protector ID is left-padded
         // with zeroes, like how the synthetic password state files are named.  It's too late to fix
         // this, though, and it doesn't actually matter.
@@ -2175,14 +2446,15 @@ class SyntheticPasswordManager {
                 stretchedLskf);
     }
 
-    private byte[] stretchedLskfToWeaverKey(byte[] stretchedLskf) {
+    private byte[] stretchedLskfToWeaverKey(WeaverConnection weaver, byte[] stretchedLskf) {
+        final int keySize = weaver.getKeySize();
         final byte[] key = SyntheticPasswordCrypto.personalizedHash(PERSONALIZATION_WEAVER_KEY,
                 stretchedLskf);
         try {
-            if (key.length < mWeaverConfig.keySize) {
+            if (key.length < keySize) {
                 throw new IllegalArgumentException("weaver key length too small");
             }
-            return ArrayUtils.copyOfArrayNonMovable(key, mWeaverConfig.keySize);
+            return ArrayUtils.copyOfArrayNonMovable(key, keySize);
         } finally {
             ArrayUtils.zeroize(key);
         }
@@ -2199,11 +2471,6 @@ class SyntheticPasswordManager {
     }
 
     private native long nativeSidFromPasswordHandle(byte[] handle);
-
-    @VisibleForTesting
-    static byte[] bytesToHex(byte[] bytes) {
-        return HexEncoding.encodeToString(bytes).getBytes();
-    }
 
     /**
      * Migrates all existing SP protector keys from uid 1000 app domain to LSS selinux domain.
@@ -2253,7 +2520,8 @@ class SyntheticPasswordManager {
     public void writeVendorAuthSecret(
             @NonNull final byte[] vendorAuthSecret,
             @NonNull final SyntheticPassword sp,
-            @UserIdInt final int userId) {
+            @UserIdInt final int userId)
+            throws IOException {
         final byte[] key = sp.deriveVendorAuthSecretEncryptionKey();
         try {
             final byte[] encrypted = SyntheticPasswordCrypto.encrypt(key, new byte[0],
@@ -2316,7 +2584,7 @@ class SyntheticPasswordManager {
     }
 
     /** Synchronously writes a failure counter. */
-    public void writeFailureCounter(LskfIdentifier id, int count) {
+    public void writeFailureCounter(LskfIdentifier id, int count) throws IOException {
         ByteBuffer buffer = ByteBuffer.allocate(FAILURE_COUNTER_FILE_SIZE);
         buffer.putInt(count);
         // Add redundancy by also storing a hash of the counter. This makes it possible to
@@ -2359,17 +2627,26 @@ class SyntheticPasswordManager {
      * under the {@link SoftwareRateLimiter} lock which is the inner lock.
      */
     public Duration getHardwareRateLimiterTimeout(LskfIdentifier id) {
-        if (!android.security.Flags.enableWeaverGetTimeout()) {
-            return Duration.ZERO;
-        }
+        int slot;
         if (id.isSpecialCredential()) {
-            return Duration.ZERO;
+            if (!android.security.Flags.enableGetLockoutEndTimeForSpecialUserIds()
+                    // Prepare to fail-open to a zero response since this response is informative,
+                    // instead of throwing an IllegalArgumentException on the next line.
+                    || !isSpecialUserId(id.userId)) {
+                return Duration.ZERO;
+            }
+            PersistentData persistentData = getSpecialUserPersistentData(id.userId);
+            if (persistentData.type != PersistentData.TYPE_SP_WEAVER) {
+                return Duration.ZERO;
+            }
+            slot = persistentData.userId;
+        } else {
+            slot = loadWeaverSlot(id.protectorId, id.userId);
         }
-        int slot = loadWeaverSlot(id.protectorId, id.userId);
         if (slot == INVALID_WEAVER_SLOT) {
             return Duration.ZERO;
         }
-        IWeaver weaver = getWeaverService();
+        WeaverConnection weaver = getWeaverService();
         if (weaver == null) {
             return Duration.ZERO;
         }
@@ -2377,7 +2654,12 @@ class SyntheticPasswordManager {
             long timeout = weaver.getTimeout(slot);
             return Duration.ofMillis(timeout);
         } catch (Exception e) {
-            Slogf.w(TAG, "Unable to get timeout of Weaver slot %d: %s", slot, e.getMessage());
+            Slogf.w(
+                    TAG,
+                    "Unable to get timeout of Weaver slot %d: %s. Continuing with zero timeout. UI"
+                        + " might show timeout smaller than actual one.",
+                    slot,
+                    e.getMessage());
             return Duration.ZERO;
         }
     }
@@ -2390,8 +2672,8 @@ class SyntheticPasswordManager {
      * Writes the profile_pwd file for the given protector. {@link #syncState(int)} must be called
      * afterward.
      */
-    private void saveProfilePassword(
-            int profileUserId, long protectorId, byte[] encryptedPassword) {
+    private void saveProfilePassword(int profileUserId, long protectorId, byte[] encryptedPassword)
+            throws IOException {
         saveState(PROFILE_PASSWORD_NAME, encryptedPassword, protectorId, profileUserId);
     }
 

@@ -16,17 +16,15 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
+import android.util.Log;
+
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import android.app.admin.IDeviceProvisioningCallback;
-import android.util.Log;
 
-/**
- * Helper class to wait for the completion of multiuser device provisioning.
- *
- * @hide
- */
+/** Helper class to wait for the completion of multiuser device provisioning. */
+@Hide
 public class MultiuserDeviceProvisioningCompletion extends IDeviceProvisioningCallback.Stub {
     private static final String TAG = "MultiuserDeviceProvisioningCompletion";
 

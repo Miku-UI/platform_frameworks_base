@@ -17,6 +17,7 @@
 package android.os.storage.operations;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,7 +37,6 @@ import java.util.List;
 import java.util.Objects;
 
 /** Represents the result of a file operation. */
-@FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public final class FileOperationResult implements Parcelable {
 
     /** Unknown status. */
@@ -54,7 +54,7 @@ public final class FileOperationResult implements Parcelable {
     /** The operation failed. */
     public static final int STATUS_FAILED = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"STATUS_"},
             value = {
@@ -117,7 +117,7 @@ public final class FileOperationResult implements Parcelable {
      */
     public static final int ERROR_DISK_FULL = 6;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"ERROR_"},
             value = {
@@ -269,7 +269,7 @@ public final class FileOperationResult implements Parcelable {
                 }
             };
 
-    /** @hide */
+    @Hide
     public static final class Builder {
         private final String mRequestId;
         private final OperationSource mSource;
@@ -279,7 +279,7 @@ public final class FileOperationResult implements Parcelable {
         @Nullable private String mErrorMessage;
         private List<String> mFailedPaths = new ArrayList<>();
 
-        /** @hide */
+        @Hide
         public Builder(@NonNull String requestId, @NonNull FileOperationRequest request) {
             mRequestId = requestId;
             mSource = request.getSource();
@@ -288,28 +288,28 @@ public final class FileOperationResult implements Parcelable {
             mErrorCode = ERROR_NONE;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setStatus(@Status int status) {
             mStatus = status;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setErrorCode(@ErrorCode int errorCode) {
             mErrorCode = errorCode;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setErrorMessage(@Nullable String errorMessage) {
             mErrorMessage = errorMessage;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setFailedPaths(@NonNull List<String> paths) {
             if (paths.size() > FileManager.getMaxReportedFailures()) {
@@ -322,7 +322,7 @@ public final class FileOperationResult implements Parcelable {
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public FileOperationResult build() {
             return new FileOperationResult(this);

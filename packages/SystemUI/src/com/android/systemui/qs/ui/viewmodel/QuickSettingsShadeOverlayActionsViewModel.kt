@@ -38,13 +38,12 @@ class QuickSettingsShadeOverlayActionsViewModel
 constructor(private val editModeViewModel: EditModeViewModel) : UserActionsViewModel() {
 
     override suspend fun hydrateActions(setActions: (Map<UserAction, UserActionResult>) -> Unit) {
-        editModeViewModel.isEditing
+        editModeViewModel.isEditingFlow
             .map { isEditing ->
                 val hideQuickSettings = HideOverlay(Overlays.QuickSettingsShade)
                 buildMap {
                     if (isEditing) {
                         // When editing, the back gesture is handled outside of this view-model.
-                        // TODO(b/418003378): Back should go back to the QS grid layout.
                         put(Swipe.Up(fromSource = BottomEdge), hideQuickSettings)
                     } else {
                         put(Back, hideQuickSettings)

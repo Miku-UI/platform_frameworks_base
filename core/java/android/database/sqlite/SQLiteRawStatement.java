@@ -16,6 +16,7 @@
 
 package android.database.sqlite;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -68,6 +69,7 @@ import java.util.Objects;
  *
  * @see <a href="http://sqlite.org/c3ref/stmt.html">sqlite3_stmt</a>
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class SQLiteRawStatement implements Closeable {
 
     private static final String TAG = "SQLiteRawStatement";
@@ -110,8 +112,8 @@ public final class SQLiteRawStatement implements Closeable {
 
     /**
      * The field types for SQLite columns.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(value = {
                 SQLITE_DATA_TYPE_INTEGER,
@@ -271,8 +273,8 @@ public final class SQLiteRawStatement implements Closeable {
      *
      * @return The native result code from the sqlite3_step() operation.
      * @throws IllegalStateException if the statement is closed or this is a foreign thread.
-     * @hide
      */
+    @Hide
     public int stepNoThrow() {
         throwIfInvalid();
         try {

@@ -17,6 +17,7 @@
 package com.android.printspooler.widget;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.support.v4.widget.ViewDragHelper;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
@@ -53,7 +54,6 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
     private View mDynamicContent;
 
     private View mDraggableContent;
-    private View mPrintButton;
     private View mActionRow;
     private View mMoreOptionsButton;
     private ViewGroup mOptionsContainer;
@@ -74,6 +74,7 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
     private int mOldDraggableHeight;
 
     private float mDragProgress;
+    private boolean mOptionsInitialized = false;
 
     public interface OptionsStateChangeListener {
         public void onOptionsOpened();
@@ -109,6 +110,11 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
         return mCurrentOptionsOffsetY == 0;
     }
 
+    public boolean shouldExpandOptionsByDefault() {
+        return Flags.expandOptionsByDefault()
+                && getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_PC);
+    }
+
     private boolean isOptionsClosed() {
         return mCurrentOptionsOffsetY == mClosedOptionsOffsetY;
     }
@@ -142,11 +148,7 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
         mSummaryContent = findViewById(R.id.summary_content);
         mDynamicContent = findViewById(R.id.dynamic_content);
         mDraggableContent = findViewById(R.id.draggable_content);
-        if (Flags.updatedButtonLayout()) {
-            mActionRow = findViewById(R.id.action_row);
-        } else {
-            mPrintButton = findViewById(R.id.print_button);
-        }
+        mActionRow = findViewById(R.id.action_row);
         mMoreOptionsButton = findViewById(R.id.more_options_button);
         mOptionsContainer = findViewById(R.id.options_container);
         mEmbeddedContentContainer = findViewById(R.id.embedded_content_container);
@@ -158,12 +160,20 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
         mExpandCollapseHandle.setOnClickListener(this);
         mSummaryContent.setOnClickListener(this);
 
-        // Make sure we start in a closed options state.
-        onDragProgress(1.0f);
+        // Make sure we start in correct options state based on flag.
+        initOptions(shouldExpandOptionsByDefault());
 
         // The framework gives focus to the frist focusable and we
         // do not want that, hence we will take focus instead.
         setFocusableInTouchMode(true);
+    }
+
+    private void initOptions(boolean expand) {
+        float targetProgress = expand ? 0.0f : 1.0f;
+        // Initialize to a value different from the target progress to ensure the first
+        // call to onDragProgress is not skipped.
+        mDragProgress = 1.0f - targetProgress;
+        onDragProgress(targetProgress);
     }
 
     @Override
@@ -238,11 +248,7 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
 
         measureChild(mDynamicContent, widthMeasureSpec, heightMeasureSpec);
 
-        if (Flags.updatedButtonLayout()) {
-            measureChild(mActionRow, widthMeasureSpec, heightMeasureSpec);
-        } else {
-            measureChild(mPrintButton, widthMeasureSpec, heightMeasureSpec);
-        }
+        measureChild(mActionRow, widthMeasureSpec, heightMeasureSpec);
 
         // The height of the draggable content may change and if that happens
         // we have to adjust the sliding area closed state offset.
@@ -250,7 +256,7 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
                 - mDraggableContent.getMeasuredHeight();
 
         if (mCurrentOptionsOffsetY == Integer.MIN_VALUE) {
-            mCurrentOptionsOffsetY = mClosedOptionsOffsetY;
+            mCurrentOptionsOffsetY = shouldExpandOptionsByDefault() ? 0 : mClosedOptionsOffsetY;
         }
 
         final int heightSize = MeasureSpec.getSize(heightMeasureSpec);
@@ -258,13 +264,13 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
         // The content host must be maximally large size that fits entirely
         // on the screen when the options are collapsed.
         ViewGroup.LayoutParams params = mEmbeddedContentContainer.getLayoutParams();
-        params.height =
-                heightSize
+        params.height = Math.max(0,
+                heightSize - mPaddingTop - mPaddingBottom
                         - mStaticContent.getMeasuredHeight()
                         - mSummaryContent.getMeasuredHeight()
                         - mDynamicContent.getMeasuredHeight()
-                        - (Flags.updatedButtonLayout() ? mActionRow.getMeasuredHeight() : 0)
-                        + mDraggableContent.getMeasuredHeight();
+                        - mActionRow.getMeasuredHeight()
+                        + mDraggableContent.getMeasuredHeight());
 
         // The height of the draggable content may change and if that happens
         // we have to adjust the current offset to ensure the sliding area is
@@ -276,8 +282,9 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
             mOldDraggableHeight = mDraggableContent.getMeasuredHeight();
         }
 
-        // The content host can grow vertically as much as needed - we will be covering it.
-        final int hostHeightMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        // Measure the content host with the exact calculated height that fits the screen.
+        final int hostHeightMeasureSpec = MeasureSpec.makeMeasureSpec(
+                params.height, MeasureSpec.EXACTLY);
         measureChild(mEmbeddedContentContainer, widthMeasureSpec, hostHeightMeasureSpec);
 
         setMeasuredDimension(resolveSize(MeasureSpec.getSize(widthMeasureSpec), widthMeasureSpec),
@@ -302,40 +309,17 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
 
         mDynamicContent.layout(childLeft, dynContentTop, childRight, dynContentBottom);
 
-        if (Flags.updatedButtonLayout()) {
-            MarginLayoutParams params = (MarginLayoutParams) mActionRow.getLayoutParams();
-            mActionRow.layout(
-                    childLeft,
-                    bottom - mPaddingBottom - mActionRow.getMeasuredHeight(),
-                    childRight,
-                    bottom - mPaddingBottom);
-        } else {
-            MarginLayoutParams params = (MarginLayoutParams) mPrintButton.getLayoutParams();
-
-            final int printButtonLeft;
-            if (getLayoutDirection() == View.LAYOUT_DIRECTION_LTR) {
-                printButtonLeft =
-                        childRight - mPrintButton.getMeasuredWidth() - params.getMarginStart();
-            } else {
-                printButtonLeft = childLeft + params.getMarginStart();
-            }
-            final int printButtonTop = dynContentBottom - mPrintButton.getMeasuredHeight() / 2;
-            final int printButtonRight = printButtonLeft + mPrintButton.getMeasuredWidth();
-            final int printButtonBottom = printButtonTop + mPrintButton.getMeasuredHeight();
-
-            mPrintButton.layout(
-                    printButtonLeft, printButtonTop, printButtonRight, printButtonBottom);
-        }
+        MarginLayoutParams params = (MarginLayoutParams) mActionRow.getLayoutParams();
+        mActionRow.layout(
+                childLeft,
+                bottom - mPaddingBottom - mActionRow.getMeasuredHeight(),
+                childRight,
+                bottom - mPaddingBottom);
 
         final int embContentTop = mPaddingTop
                 + mStaticContent.getMeasuredHeight()
                 + mClosedOptionsOffsetY + mDynamicContent.getMeasuredHeight();
-        final int embContentBottom =
-                Flags.updatedButtonLayout()
-                        ? bottom - mPaddingBottom - mActionRow.getMeasuredHeight()
-                        : (embContentTop
-                                + mEmbeddedContentContainer.getMeasuredHeight()
-                                - mPaddingBottom);
+        final int embContentBottom = bottom - mPaddingBottom - mActionRow.getMeasuredHeight();
 
         mEmbeddedContentContainer.layout(childLeft, embContentTop, childRight, embContentBottom);
     }
@@ -381,7 +365,11 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
             mExpandCollapseHandle.setContentDescription(
                     mContext.getString(R.string.collapse_handle));
             announceForAccessibility(mContext.getString(R.string.print_options_expanded));
-            mSummaryContent.setVisibility(View.GONE);
+            if (shouldExpandOptionsByDefault()) {
+                mSummaryContent.setVisibility(View.INVISIBLE);
+            } else {
+                mSummaryContent.setVisibility(View.GONE);
+            }
             mEmbeddedContentScrim.setOnClickListener(this);
             mExpandCollapseIcon.setBackgroundResource(R.drawable.ic_expand_less);
         } else {
@@ -443,10 +431,6 @@ public final class PrintContentView extends ViewGroup implements View.OnClickLis
             mCurrentOptionsOffsetY += dy;
             final float progress = ((float) top - getOpenedOptionsY())
                     / (getClosedOptionsY() - getOpenedOptionsY());
-
-            if (!Flags.updatedButtonLayout()) {
-                mPrintButton.offsetTopAndBottom(dy);
-            }
 
             mDraggableContent.notifySubtreeAccessibilityStateChangedIfNeeded();
 

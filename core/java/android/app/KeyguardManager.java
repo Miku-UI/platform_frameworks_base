@@ -19,6 +19,7 @@ package android.app;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -94,29 +95,29 @@ public class KeyguardManager {
 
     /**
      * Intent used to prompt user for device credentials.
-     * @hide
      */
+    @Hide
     public static final String ACTION_CONFIRM_DEVICE_CREDENTIAL =
             "android.app.action.CONFIRM_DEVICE_CREDENTIAL";
 
     /**
      * Intent used to prompt user for device credentials.
-     * @hide
      */
+    @Hide
     public static final String ACTION_CONFIRM_DEVICE_CREDENTIAL_WITH_USER =
             "android.app.action.CONFIRM_DEVICE_CREDENTIAL_WITH_USER";
 
     /**
      * Intent used to prompt user for factory reset credentials.
-     * @hide
      */
+    @Hide
     public static final String ACTION_CONFIRM_FRP_CREDENTIAL =
             "android.app.action.CONFIRM_FRP_CREDENTIAL";
 
     /**
      * Intent used to prompt user to to validate the credentials of a remote device.
-     * @hide
      */
+    @Hide
     public static final String ACTION_CONFIRM_REMOTE_DEVICE_CREDENTIAL =
             "android.app.action.CONFIRM_REMOTE_DEVICE_CREDENTIAL";
 
@@ -126,8 +127,8 @@ public class KeyguardManager {
      * needed to verify the credential again will be written to a location that
      * is available to repair mode. This makes it possible for repair mode to
      * require that the same credential be provided to exit repair mode.
-     * @hide
      */
+    @Hide
     public static final String ACTION_PREPARE_REPAIR_MODE_DEVICE_CREDENTIAL =
             "android.app.action.PREPARE_REPAIR_MODE_DEVICE_CREDENTIAL";
 
@@ -135,54 +136,54 @@ public class KeyguardManager {
      * Intent used to prompt user for device credential that is written by
      * {@link #ACTION_PREPARE_REPAIR_MODE_DEVICE_CREDENTIAL} for exiting
      * repair mode.
-     * @hide
      */
+    @Hide
     public static final String ACTION_CONFIRM_REPAIR_MODE_DEVICE_CREDENTIAL =
             "android.app.action.CONFIRM_REPAIR_MODE_DEVICE_CREDENTIAL";
 
     /**
      * A CharSequence dialog title to show to the user when used with a
      * {@link #ACTION_CONFIRM_DEVICE_CREDENTIAL}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_TITLE = "android.app.extra.TITLE";
 
     /**
      * A CharSequence description to show to the user when used with
      * {@link #ACTION_CONFIRM_DEVICE_CREDENTIAL}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_DESCRIPTION = "android.app.extra.DESCRIPTION";
 
     /**
      * A CharSequence description to show to the user on the alternate button when used with
      * {@link #ACTION_CONFIRM_FRP_CREDENTIAL}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_ALTERNATE_BUTTON_LABEL =
             "android.app.extra.ALTERNATE_BUTTON_LABEL";
 
     /**
      * A CharSequence label for the checkbox when used with
      * {@link #ACTION_CONFIRM_REMOTE_DEVICE_CREDENTIAL}
-     * @hide
      */
+    @Hide
     public static final String EXTRA_CHECKBOX_LABEL = "android.app.extra.CHECKBOX_LABEL";
 
     /**
      * A {@link RemoteLockscreenValidationSession} extra to be sent along with
      * {@link #ACTION_CONFIRM_REMOTE_DEVICE_CREDENTIAL} containing the data needed to prompt for
      * a remote device's lock screen.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_REMOTE_LOCKSCREEN_VALIDATION_SESSION =
             "android.app.extra.REMOTE_LOCKSCREEN_VALIDATION_SESSION";
 
     /**
      * A boolean indicating that credential confirmation activity should be a task overlay.
      * {@link #ACTION_CONFIRM_DEVICE_CREDENTIAL_WITH_USER}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_FORCE_TASK_OVERLAY =
             "android.app.KeyguardManager.FORCE_TASK_OVERLAY";
 
@@ -191,34 +192,37 @@ public class KeyguardManager {
      * {@link #createConfirmFactoryResetCredentialIntent} or
      * {@link #createConfirmDeviceCredentialForRemoteValidationIntent}
      * indicating that the user clicked the alternate button.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ALTERNATE = 1;
 
     /**
      *
      * If this is set, check device policy for allowed biometrics when the user is authenticating.
      * This should only be used in the context of managed profiles.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_DISALLOW_BIOMETRICS_IF_POLICY_EXISTS = "check_dpm";
 
     /**
      * When switching to a secure user, system server will expect a callback when the UI has
      * completed the switch.
-     *
-     * @hide
      */
+    @Hide
     public static final String LOCK_ON_USER_SWITCH_CALLBACK = "onSwitchCallback";
+
+    /**
+     * When switching to a secure user, system server will expect to show the keyguard for the
+     * target user. This field will carry that target user's id. And it will be used to cross-check
+     * with the internal state of the keyguard.
+     */
+    @Hide
+    public static final String LOCK_ON_USER_SWITCH_USER_ID = "onSwitchUserId";
 
 
     /**
      *
      * Password lock type, see {@link #setLock}
-     *
-     * @hide
      */
     @SystemApi
     public static final int PASSWORD = 0;
@@ -226,8 +230,6 @@ public class KeyguardManager {
     /**
      *
      * Pin lock type, see {@link #setLock}
-     *
-     * @hide
      */
     @SystemApi
     public static final int PIN = 1;
@@ -235,8 +237,6 @@ public class KeyguardManager {
     /**
      *
      * Pattern lock type, see {@link #setLock}
-     *
-     * @hide
      */
     @SystemApi
     public static final int PATTERN = 2;
@@ -321,9 +321,8 @@ public class KeyguardManager {
      * {@link android.app.Activity#RESULT_OK} if the user successfully completes the challenge.
      *
      * @return the intent for launching the activity or null if no password is required.
-     *
-     * @hide
      */
+    @Hide
     public Intent createConfirmDeviceCredentialIntent(
             CharSequence title, CharSequence description, int userId) {
         if (!isDeviceSecure(userId)) return null;
@@ -348,9 +347,8 @@ public class KeyguardManager {
      * disabled biometrics on the device. If biometrics are disabled, fall back to PIN/pattern/pass.
      *
      * @return the intent for launching the activity or null if no password is required.
-     *
-     * @hide
      */
+    @Hide
     public Intent createConfirmDeviceCredentialIntent(
             CharSequence title, CharSequence description, int userId,
             boolean disallowBiometricsIfPolicyExists) {
@@ -377,7 +375,6 @@ public class KeyguardManager {
      * @throws UnsupportedOperationException if the device does not support factory reset
      *                                       credentials
      * @throws IllegalStateException if the device has already been provisioned
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_SECURE_LOCK_SCREEN)
     @SystemApi
@@ -437,7 +434,6 @@ public class KeyguardManager {
      * @param alternateButtonLabel if not empty, a button is provided with the given label. Upon
      *                             clicking this button, the activity returns
      *                             {@link #RESULT_ALTERNATE}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CHECK_REMOTE_LOCKSCREEN)
@@ -472,7 +468,6 @@ public class KeyguardManager {
      *
      * @param allow secure notifications can be shown if {@code true},
      * secure notifications cannot be shown if {@code false}
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_SECURE_LOCK_SCREEN)
     @RequiresPermission(Manifest.permission.CONTROL_KEYGUARD_SECURE_NOTIFICATIONS)
@@ -491,7 +486,6 @@ public class KeyguardManager {
      *
      * @return {@code true} if secure notifications can be shown, {@code false} otherwise.
      * By default, private notifications are allowed.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_SECURE_LOCK_SCREEN)
     @RequiresPermission(Manifest.permission.CONTROL_KEYGUARD_SECURE_NOTIFICATIONS)
@@ -615,7 +609,6 @@ public class KeyguardManager {
      * Callback passed to
      * {@link KeyguardManager#addWeakEscrowToken}
      * to notify caller of state change.
-     * @hide
      */
     @SystemApi
     public interface WeakEscrowTokenActivatedListener {
@@ -632,7 +625,6 @@ public class KeyguardManager {
      * {@link KeyguardManager#registerWeakEscrowTokenRemovedListener} and
      * {@link KeyguardManager#unregisterWeakEscrowTokenRemovedListener}
      * to notify caller of an weak escrow token has been removed.
-     * @hide
      */
     @SystemApi
     public interface WeakEscrowTokenRemovedListener {
@@ -789,9 +781,8 @@ public class KeyguardManager {
 
     /**
      * Per-user version of {@link #isDeviceLocked()}.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public boolean isDeviceLocked(int userId) {
         return isDeviceLocked(userId, mContext.getDeviceId());
@@ -799,9 +790,8 @@ public class KeyguardManager {
 
     /**
      * Per-user per-device version of {@link #isDeviceLocked()}.
-     *
-     * @hide
      */
+    @Hide
     public boolean isDeviceLocked(@UserIdInt int userId, int deviceId) {
         try {
             return mTrustManager.isDeviceLocked(userId, deviceId);
@@ -832,9 +822,8 @@ public class KeyguardManager {
 
     /**
      * Per-user version of {@link #isDeviceSecure()}.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public boolean isDeviceSecure(int userId) {
         return isDeviceSecure(userId, mContext.getDeviceId());
@@ -842,9 +831,8 @@ public class KeyguardManager {
 
     /**
      * Per-user per-device version of {@link #isDeviceSecure()}.
-     *
-     * @hide
      */
+    @Hide
     public boolean isDeviceSecure(@UserIdInt int userId, int deviceId) {
         try {
             return mTrustManager.isDeviceSecure(userId, deviceId);
@@ -905,7 +893,6 @@ public class KeyguardManager {
      *                 or {@code null} if the caller isn't interested in knowing the result. The
      *                 callback will not be invoked if the activity was destroyed before the
      *                 callback was received.
-     * @hide
      */
     @RequiresPermission(Manifest.permission.SHOW_KEYGUARD_MESSAGE)
     @SystemApi
@@ -972,7 +959,7 @@ public class KeyguardManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public boolean checkInitialLockMethodUsage() {
         if (!hasPermission(Manifest.permission.SET_INITIAL_LOCK)) {
@@ -995,7 +982,6 @@ public class KeyguardManager {
     * @param complexity - complexity level imposed by the requester
     *        as defined in {@code DevicePolicyManager.PasswordComplexity}
     * @return {@code true} if the password is valid, false otherwise
-    * @hide
     */
     @RequiresPermission(Manifest.permission.SET_INITIAL_LOCK)
     @SystemApi
@@ -1021,7 +1007,6 @@ public class KeyguardManager {
     * @param complexity - complexity level imposed by the requester
     *        as defined in {@code DevicePolicyManager.PasswordComplexity}
     * @return minimum allowable password length
-    * @hide
     */
     @RequiresPermission(Manifest.permission.SET_INITIAL_LOCK)
     @SystemApi
@@ -1048,7 +1033,6 @@ public class KeyguardManager {
     * @param complexity - complexity level imposed by the requester
     *        as defined in {@code DevicePolicyManager.PasswordComplexity}
     * @return {@code true} if the lock is successfully set, false otherwise
-    * @hide
     */
     @RequiresPermission(Manifest.permission.SET_INITIAL_LOCK)
     @SystemApi
@@ -1094,7 +1078,6 @@ public class KeyguardManager {
      * be removed.
      *
      * @return a unique 64-bit token handle which is needed to refer to this token later.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1129,7 +1112,6 @@ public class KeyguardManager {
      *
      * @return {@code true} if the given handle refers to a valid weak token previously returned
      * from {@link #addWeakEscrowToken}, whether it's active or not. return false otherwise.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1141,7 +1123,6 @@ public class KeyguardManager {
 
     /**
      * Check if the given weak escrow token is active or not.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1153,7 +1134,6 @@ public class KeyguardManager {
 
     /**
      * Check if the given weak escrow token is validate.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1169,7 +1149,6 @@ public class KeyguardManager {
      * Register the given WeakEscrowTokenRemovedListener.
      *
      * @return {@code true} if the listener is registered successfully, return false otherwise.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1207,7 +1186,6 @@ public class KeyguardManager {
      * Unregister the given WeakEscrowTokenRemovedListener.
      *
      * @return {@code true} if the listener is unregistered successfully, return false otherwise.
-     * @hide
      */
     @RequiresFeature(PackageManager.FEATURE_AUTOMOTIVE)
     @RequiresPermission(Manifest.permission.MANAGE_WEAK_ESCROW_TOKEN)
@@ -1236,8 +1214,6 @@ public class KeyguardManager {
      *
      * @throws IllegalArgumentException if {@code newLockType} or {@code currentLockType}
      * is invalid.
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(anyOf = {
@@ -1270,8 +1246,6 @@ public class KeyguardManager {
      * @return {@code true} if credentials match
      *
      * @throws IllegalArgumentException if {@code lockType} is invalid.
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(anyOf = {
@@ -1289,7 +1263,8 @@ public class KeyguardManager {
         }
     }
 
-    /** Starts a session to verify lockscreen credentials provided by a remote device.
+    /**
+     * Starts a session to verify lockscreen credentials provided by a remote device.
      *
      * The session and corresponding public key will be removed when
      * {@code validateRemoteLockScreen} provides a correct guess or after 10 minutes of inactivity.
@@ -1299,8 +1274,6 @@ public class KeyguardManager {
      * short lived public key used to send encrypted guess and lock screen type.
      *
      * @throws IllegalStateException if lock screen is not set
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CHECK_REMOTE_LOCKSCREEN)
@@ -1317,8 +1290,6 @@ public class KeyguardManager {
      * and header set to {@code "encrypted_remote_credentials"} in UTF-8 encoding.
      *
      * @throws IllegalStateException if there was a decryption error.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CHECK_REMOTE_LOCKSCREEN)

@@ -35,8 +35,10 @@ import android.view.WindowlessWindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.window.DesktopExperienceFlags
+import android.window.TaskConstants
 import androidx.core.animation.doOnEnd
 import com.android.internal.annotations.VisibleForTesting
+import com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE
 import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.R
 import com.android.wm.shell.common.DisplayController
@@ -87,6 +89,7 @@ constructor(
         layout: DisplayLayout,
         taskInfo: ActivityManager.RunningTaskInfo,
         taskSurface: SurfaceControl,
+        shouldShowIndicatorAtStart: Boolean,
     ) {
         if (isReleased) return
         desktopExecutor.execute {
@@ -139,25 +142,43 @@ constructor(
                     "VisualIndicatorViewContainer",
                 )
             indicatorView?.let { indicatorViewHost?.setView(it, lp) }
-            showIndicator(taskSurface, leash)
+            setIndicatorLayer(
+                taskSurface,
+                leash,
+                /* crossDisplay= */ taskInfo.displayId != display.displayId,
+                shouldShowIndicatorAtStart,
+            )
         }
     }
 
-    /** Reparent the indicator to {@code newParent}. */
-    fun reparentLeash(t: SurfaceControl.Transaction, newParent: SurfaceControl) {
+    /** Shows and reparent the indicator to {@code newParent}. */
+    fun reparentAndShowLeash(t: SurfaceControl.Transaction, newParent: SurfaceControl) {
         val leash = indicatorLeash ?: return
+        t.show(leash)
         t.reparent(leash, newParent)
     }
 
-    private fun showIndicator(taskSurface: SurfaceControl, leash: SurfaceControl) {
+    @VisibleForTesting
+    fun setIndicatorLayer(
+        taskSurface: SurfaceControl,
+        leash: SurfaceControl,
+        crossDisplay: Boolean,
+        shouldShowIndicatorAtStart: Boolean,
+    ) {
         mainExecutor.execute {
             indicatorLeash = leash
             val t = SurfaceControl.Transaction()
-            t.show(indicatorLeash)
-            // We want this indicator to be behind the dragged task, but in front of all others.
-            // TODO(411292927): If the indicator is on a different display, this relative layer
-            // might not work as expected, but we'll address that in the functional CL.
-            t.setRelativeLayer(indicatorLeash, taskSurface, -1)
+            if (shouldShowIndicatorAtStart) {
+                t.show(leash)
+            }
+            if (!crossDisplay) {
+                // We want this indicator to be behind the dragged task, but in front of all others.
+                t.setRelativeLayer(leash, taskSurface, -1)
+            } else {
+                // Cross-display scenario: taskSurface is on a different display tree.
+                // Just set a high layer on the target display.
+                t.setLayer(leash, TaskConstants.TASK_CHILD_LAYER_RESIZE_VEIL - 1)
+            }
             syncQueue.runInSync { transaction: SurfaceControl.Transaction ->
                 transaction.merge(t)
                 t.close()

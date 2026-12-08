@@ -21,12 +21,21 @@ import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_GET_PROVIDER;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_REMOVE_PROVIDER;
 import static android.app.ProcessMemoryState.HOSTING_COMPONENT_TYPE_PROVIDER;
 import static android.content.ContentProvider.isAuthorityRedirectedForCloneProfile;
+import static android.os.PerfettoCategories.PROVIDER_STATE_CATEGORY;
+import static android.os.Process.INVALID_PID;
 import static android.os.Process.PROC_CHAR;
 import static android.os.Process.PROC_OUT_LONG;
 import static android.os.Process.PROC_PARENS;
 import static android.os.Process.PROC_SPACE_TERM;
 import static android.os.Process.SYSTEM_UID;
 
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.AUTHORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.CALLER_PID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.CALLER_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.IS_STABLE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.PID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidProviderStateChangedEvent.UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.PROVIDER_STATE_CHANGED_EVENT;
 import static com.android.internal.util.FrameworkStatsLog.GET_TYPE_ACCESSED_WITHOUT_PERMISSION;
 import static com.android.internal.util.FrameworkStatsLog.GET_TYPE_ACCESSED_WITHOUT_PERMISSION__LOCATION__AM_FRAMEWORK_PERMISSION;
 import static com.android.internal.util.FrameworkStatsLog.PROVIDER_ACQUISITION_EVENT_REPORTED;
@@ -44,6 +53,7 @@ import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
+import android.app.AnrTypes;
 import android.app.AppGlobals;
 import android.app.AppOpsManager;
 import android.app.ApplicationExitInfo;
@@ -86,8 +96,10 @@ import android.util.Slog;
 import android.util.SparseArray;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.LocalManagerRegistry;
@@ -109,6 +121,8 @@ import java.util.Objects;
  */
 public class ContentProviderHelper {
     private static final String TAG = "ContentProviderHelper";
+
+    private static final String PROVIDER_STATE_TRACK_NAME = "content_provider";
 
     private final ActivityManagerService mService;
 
@@ -133,7 +147,7 @@ public class ContentProviderHelper {
     }
 
     ContentProviderHolder getContentProvider(IApplicationThread caller, String callingPackage,
-            String name, int userId, boolean stable) {
+            String name, int userId, boolean stable, int callingUid, int callingPid) {
         mService.enforceNotIsolatedCaller("getContentProvider");
         if (caller == null) {
             String msg = "null IApplicationThread when getting content provider " + name;
@@ -142,36 +156,35 @@ public class ContentProviderHelper {
         }
         // The incoming user check is now handled in checkContentProviderPermissionLocked() to deal
         // with cross-user grant.
-        final int callingUid = Binder.getCallingUid();
         if (callingPackage != null && mService.mAppOpsService.checkPackage(
                 callingUid, callingPackage) != AppOpsManager.MODE_ALLOWED) {
             throw new SecurityException("Given calling package " + callingPackage
                     + " does not match caller's uid " + callingUid);
         }
-        return getContentProviderImpl(caller, name, null, callingUid, callingPackage,
-                null, stable, userId);
+        return getContentProviderImpl(
+                caller, name, null, callingUid, callingPid, callingPackage, null, stable, userId);
     }
 
     ContentProviderHolder getContentProviderExternal(
-            String name, int userId, IBinder token, String tag) {
+            String name, int userId, IBinder token, String tag, int callingUid, int callingPid) {
         mService.enforceCallingPermission(
                 android.Manifest.permission.ACCESS_CONTENT_PROVIDERS_EXTERNALLY,
                 "Do not have permission in call getContentProviderExternal()");
-        userId = mService.mUserController.handleIncomingUser(
-                Binder.getCallingPid(), Binder.getCallingUid(), userId,
-                false, ActivityManagerInternal.ALLOW_FULL_ONLY, "getContentProvider", null);
-        return getContentProviderExternalUnchecked(name, token, Binder.getCallingUid(),
-                tag != null ? tag : "*external*", userId);
+        userId = mService.mUserController.handleIncomingUser(callingPid,
+                callingUid, userId, false, ActivityManagerInternal.ALLOW_FULL_ONLY,
+                "getContentProvider", null);
+        return getContentProviderExternalUnchecked(name, token, callingUid,
+                callingPid, tag != null ? tag : "*external*", userId);
     }
 
-    ContentProviderHolder getContentProviderExternalUnchecked(String name,
-            IBinder token, int callingUid, String callingTag, int userId) {
-        return getContentProviderImpl(null, name, token, callingUid, null, callingTag,
-                true, userId);
+    ContentProviderHolder getContentProviderExternalUnchecked(String name, IBinder token,
+            int callingUid, int callingPid, String callingTag, int userId) {
+        return getContentProviderImpl(
+                null, name, token, callingUid, callingPid, null, callingTag, true, userId);
     }
 
-    private ContentProviderHolder getContentProviderImpl(IApplicationThread caller,
-            String name, IBinder token, int callingUid, String callingPackage, String callingTag,
+    private ContentProviderHolder getContentProviderImpl(IApplicationThread caller, String name,
+            IBinder token, int callingUid, int callingPid, String callingPackage, String callingTag,
             boolean stable, int userId) {
         ContentProviderRecord cpr = null;
         ContentProviderConnection conn = null;
@@ -238,6 +251,7 @@ public class ContentProviderHelper {
                     if (mService.isSingleton(
                             cpi.processName, cpi.applicationInfo, cpi.name, cpi.flags)
                                 && mService.isValidSingletonCall(
+                                        cpi.processName,
                                         r == null ? callingUid : r.uid, cpr.mUid)) {
                         userId = UserHandle.USER_SYSTEM;
                         checkCrossUser = false;
@@ -318,9 +332,9 @@ public class ContentProviderHelper {
                     checkTime(startTime, "getContentProviderImpl: incProviderCountLocked");
 
                     // Return the provider instance right away since it already exists.
-                    conn = incProviderCountLocked(r, cpr, token, callingUid, callingPackage,
-                            callingTag, stable, true, startTime, mService.mProcessList,
-                            expectedUserId);
+                    conn = incProviderCountLocked(r, cpr, token, callingUid, callingPid,
+                            callingPackage, callingTag, stable, true, startTime,
+                            mService.mProcessList, expectedUserId);
 
                     checkTime(startTime, "getContentProviderImpl: before updateOomAdj");
                     final int verifiedAdj = cpr.mProc.getVerifiedAdj();
@@ -397,10 +411,27 @@ public class ContentProviderHelper {
                 boolean singleton = mService.isSingleton(
                         cpi.processName, cpi.applicationInfo, cpi.name, cpi.flags)
                             && mService.isValidSingletonCall(
+                                    cpi.processName,
                                     r == null ? callingUid : r.uid, cpi.getUid());
                 if (singleton) {
                     userId = UserHandle.USER_SYSTEM;
                 }
+
+                // If the provider is a system user only provider, then we should not allow it to be
+                // used by other users.
+
+                // This check is done after resolving singleton and correcting the userId to SYSTEM
+                // for accidental (not recommended) cases where component has both systemUserOnly
+                // and singleton flags set.
+                if (android.multiuser.Flags.enableSystemUserOnlyForServicesAndProviders()
+                        && userId != UserHandle.USER_SYSTEM
+                        && mService.isSystemUserOnly(cpi.flags)) {
+                    Slog.w(TAG, "Content provider " + cpi.getComponentName().flattenToShortString()
+                            + " is only available for the SYSTEM user, target userId is: "
+                            + userId);
+                    return null; // Prevents the startProcessLocked() call that follows.
+                }
+
                 cpi.applicationInfo = mService.getAppInfoForUser(cpi.applicationInfo, userId);
                 checkTime(startTime, "getContentProviderImpl: got app info for user");
 
@@ -538,7 +569,7 @@ public class ContentProviderHelper {
                                     cpi.name, cpr)) {
                                 checkTime(startTime, "getContentProviderImpl: scheduling install");
                                 mService.unfreezeTemporarily(proc,
-                                        CachedAppOptimizer.UNFREEZE_REASON_GET_PROVIDER);
+                                        OOM_ADJ_REASON_GET_PROVIDER);
                                 try {
                                     thread.scheduleInstallProvider(cpi);
                                 } catch (RemoteException e) {
@@ -606,8 +637,9 @@ public class ContentProviderHelper {
                 }
 
                 mProviderMap.putProviderByName(name, cpr);
-                conn = incProviderCountLocked(r, cpr, token, callingUid, callingPackage, callingTag,
-                        stable, false, startTime, mService.mProcessList, expectedUserId);
+                conn = incProviderCountLocked(r, cpr, token, callingUid, callingPid, callingPackage,
+                        callingTag, stable, false, startTime, mService.mProcessList,
+                        expectedUserId);
                 if (conn != null) {
                     conn.waiting = true;
                 }
@@ -739,7 +771,8 @@ public class ContentProviderHelper {
         checkTime(startTime, "getContentProviderImpl: after checkContentProviderPermission");
     }
 
-    void publishContentProviders(IApplicationThread caller, List<ContentProviderHolder> providers) {
+    void publishContentProviders(IApplicationThread caller, List<ContentProviderHolder> providers,
+            int callingUid, int callingPid) {
         if (providers == null) {
             return;
         }
@@ -752,7 +785,7 @@ public class ContentProviderHelper {
             }
             if (r == null) {
                 throw new SecurityException("Unable to find app for caller " + caller
-                        + " (pid=" + Binder.getCallingPid()
+                        + " (pid=" + callingPid
                         + ") when publishing content providers");
             }
 
@@ -812,6 +845,20 @@ public class ContentProviderHelper {
                 if (hasProviderConnectionLocked(r)) {
                     r.mProfile.addHostingComponentType(HOSTING_COMPONENT_TYPE_PROVIDER);
                 }
+
+                PerfettoTrace.instant(PROVIDER_STATE_CATEGORY, "provider_published")
+                        .usingProcessNamedTrack(
+                                PROVIDER_STATE_TRACK_NAME.hashCode(), PROVIDER_STATE_TRACK_NAME)
+                        .beginProto()
+                        .beginNested(PROVIDER_STATE_CHANGED_EVENT)
+                        .addField(UID, r.uid)
+                        .addField(PID, r.getPid())
+                        .addField(AUTHORITY, dst.mProviderInfo.authority)
+                        .addField(CALLER_UID, callingUid)
+                        .addField(CALLER_PID, callingPid)
+                        .endNested()
+                        .endProto()
+                        .emit();
             }
 
             // update the app's oom adj value and each provider's usage stats
@@ -994,7 +1041,9 @@ public class ContentProviderHelper {
                                 proc.uid);
                 final long token = Binder.clearCallingIdentity();
                 try {
-                    mService.appDiedLocked(proc, "unstable content provider");
+                    mService.appDiedLocked(proc, "unstable content provider",
+                            ApplicationExitInfo.REASON_OTHER,
+                            ApplicationExitInfo.SUBREASON_PROVIDER_CLIENT_REPORTED_DEATH);
                 } finally {
                     Binder.restoreCallingIdentity(token);
                 }
@@ -1025,8 +1074,13 @@ public class ContentProviderHelper {
                 return;
             }
 
-            TimeoutRecord timeoutRecord = TimeoutRecord.forContentProvider(
-                    "ContentProvider not responding");
+            TimeoutRecordTracker recordTracker = LocalServices.getService(
+                    ActivityManagerInternal.class).getTimeoutRecordTracker();
+            TimeoutRecord timeoutRecord = recordTracker.getOrCreateTimeoutRecord(
+                    TimeoutRecord.NO_ORIGINATION_ID,
+                    AnrTypes.ANR_TYPE_CONTENT_PROVIDER_NOT_RESPONDING, SystemClock.uptimeMillis());
+            timeoutRecord.setReason("ContentProvider not responding");
+
             mService.mAnrHelper.appNotResponding(host, timeoutRecord);
         } finally {
             Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
@@ -1049,8 +1103,8 @@ public class ContentProviderHelper {
                 ? Binder.clearCallingIdentity() : 0;
         final ContentProviderHolder holder;
         try {
-            holder = getContentProviderExternalUnchecked(name, null /* token */, callingUid,
-                    "*getmimetype*", safeUserId);
+            holder = getContentProviderExternalUnchecked(
+                    name, null /* token */, callingUid, callingPid, "*getmimetype*", safeUserId);
         } finally {
             if (ident != 0) {
                 Binder.restoreCallingIdentity(ident);
@@ -1159,8 +1213,21 @@ public class ContentProviderHelper {
     String checkContentProviderAccess(String authority, int userId) {
         boolean checkUser = true;
         if (userId == UserHandle.USER_ALL) {
-            mService.mContext.enforceCallingOrSelfPermission(
-                    android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, TAG);
+            if (android.multiuser.Flags.singletonProcessPermissionFeature()) {
+                if (mService.mContext.checkCallingOrSelfPermission(
+                        android.Manifest.permission.INTERACT_ACROSS_USERS_FULL)
+                        != PackageManager.PERMISSION_GRANTED
+                        && mService.mContext.checkCallingOrSelfPermission(
+                        android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    throw new SecurityException("Permission Denial: " + TAG + " requires "
+                            + android.Manifest.permission.INTERACT_ACROSS_USERS_FULL + " or "
+                            + android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+                }
+            } else {
+                mService.mContext.enforceCallingOrSelfPermission(
+                        android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, TAG);
+            }
             userId = UserHandle.getCallingUserId();
         }
 
@@ -1213,10 +1280,11 @@ public class ContentProviderHelper {
         }
 
         final String name = uri.getAuthority();
+        final int callingPid = Binder.getCallingPid();
         final long ident = Binder.clearCallingIdentity();
         ContentProviderHolder holder = null;
         try {
-            holder = getContentProviderExternalUnchecked(name, null, callingUid,
+            holder = getContentProviderExternalUnchecked(name, null, callingUid, callingPid,
                     "*checkContentProviderUriPermission*", userId);
             if (holder != null) {
 
@@ -1326,25 +1394,46 @@ public class ContentProviderHelper {
                 app.addPackage(cpi.applicationInfo.packageName, cpi.applicationInfo.longVersionCode,
                         mService.mProcessStats);
             }
-            mService.notifyPackageUse(cpi.applicationInfo.packageName,
-                    PackageManager.NOTIFY_PACKAGE_USE_CONTENT_PROVIDER);
         }
         return providers.isEmpty() ? null : providers;
     }
 
-    private final class DevelopmentSettingsObserver extends ContentObserver {
-        private final Uri mUri = Settings.Global.getUriFor(
-                Settings.Global.DEVELOPMENT_SETTINGS_ENABLED);
+    final class DevelopmentSettingsObserver extends ContentObserver {
+        private final Uri mUri =
+                Settings.Global.getUriFor(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED);
 
-        private final ComponentName mBugreportStorageProvider = new ComponentName(
-                "com.android.shell", "com.android.shell.BugreportStorageProvider");
+        private final ComponentName mBugreportStorageProvider =
+                new ComponentName(
+                        "com.android.shell", "com.android.shell.BugreportStorageProvider");
 
         DevelopmentSettingsObserver() {
             super(mService.mHandler);
-            mService.mContext.getContentResolver().registerContentObserver(mUri, false, this,
-                    UserHandle.USER_ALL);
+            mService.mContext
+                    .getContentResolver()
+                    .registerContentObserver(mUri, false, this, UserHandle.USER_ALL);
             // Always kick once to ensure that we match current state
             onChange();
+
+            final UserManagerInternal umInternal =
+                    LocalServices.getService(UserManagerInternal.class);
+            if (umInternal != null) {
+                umInternal.addUserLifecycleListener(
+                        new UserManagerInternal.UserLifecycleListener() {
+                            @Override
+                            public void onUserCreated(UserInfo user, @Nullable Object token) {
+                                if (user != null && user.isFull() && !user.isGuest()) {
+                                    final boolean enabled =
+                                            Settings.Global.getInt(
+                                                            mService.mContext.getContentResolver(),
+                                                            Settings.Global
+                                                                    .DEVELOPMENT_SETTINGS_ENABLED,
+                                                            Build.IS_ENG ? 1 : 0)
+                                                    != 0;
+                                    updateBugreportStorageProvider(user.id, enabled);
+                                }
+                            }
+                        });
+            }
         }
 
         @Override
@@ -1355,13 +1444,37 @@ public class ContentProviderHelper {
         }
 
         private void onChange() {
-            final boolean enabled = Settings.Global.getInt(mService.mContext.getContentResolver(),
-                    Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, Build.IS_ENG ? 1 : 0) != 0;
-            mService.mContext.getPackageManager().setComponentEnabledSetting(
-                    mBugreportStorageProvider,
-                    enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                            : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-                    0);
+            final boolean enabled =
+                    Settings.Global.getInt(
+                                    mService.mContext.getContentResolver(),
+                                    Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+                                    Build.IS_ENG ? 1 : 0)
+                            != 0;
+            final UserManagerInternal umInternal =
+                    LocalServices.getService(UserManagerInternal.class);
+            if (umInternal != null) {
+                final int[] userIds = umInternal.getUserIds();
+                for (int userId : userIds) {
+                    final UserInfo userInfo = umInternal.getUserInfo(userId);
+                    if (userInfo != null && userInfo.isFull() && !userInfo.isGuest()) {
+                        updateBugreportStorageProvider(userId, enabled);
+                    }
+                }
+            }
+        }
+
+        private void updateBugreportStorageProvider(int userId, boolean enabled) {
+            final int newState =
+                    enabled
+                            ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+            try {
+                AppGlobals.getPackageManager()
+                        .setComponentEnabledSetting(
+                                mBugreportStorageProvider, newState, 0, userId, "am");
+            } catch (RemoteException e) {
+                Slog.w(TAG, "Failed to update BugreportStorageProvider for user " + userId, e);
+            }
         }
     }
 
@@ -1459,8 +1572,9 @@ public class ContentProviderHelper {
     @GuardedBy("mService")
     private ContentProviderConnection incProviderCountLocked(ProcessRecord r,
             final ContentProviderRecord cpr, IBinder externalProcessToken, int callingUid,
-            String callingPackage, String callingTag, boolean stable, boolean updateLru,
-            long startTime, ProcessList processList, @UserIdInt int expectedUserId) {
+            int callingPid, String callingPackage, String callingTag, boolean stable,
+            boolean updateLru, long startTime, ProcessList processList,
+            @UserIdInt int expectedUserId) {
         if (r == null) {
             cpr.addExternalProcessHandleLocked(externalProcessToken, callingUid, callingTag);
             return null;
@@ -1487,6 +1601,22 @@ public class ContentProviderHelper {
         mService.mProcessStateController.addProviderConnection(r, conn);
         mService.startAssociationLocked(r.uid, r.processName, r.getProcState(),
                 cpr.mUid, cpr.mAppInfo.longVersionCode, cpr.name, cpr.mProviderInfo.processName);
+
+        PerfettoTrace.instant(PROVIDER_STATE_CATEGORY, "provider_acquired")
+                .usingProcessNamedTrack(
+                        PROVIDER_STATE_TRACK_NAME.hashCode(), PROVIDER_STATE_TRACK_NAME)
+                .beginProto()
+                .beginNested(PROVIDER_STATE_CHANGED_EVENT)
+                .addField(UID, cpr.mUid)
+                .addField(PID, cpr.mProc == null ? INVALID_PID : cpr.mProc.getPid())
+                .addField(AUTHORITY, cpr.mProviderInfo.authority)
+                .addField(CALLER_UID, callingUid)
+                .addField(CALLER_PID, callingPid)
+                .addField(IS_STABLE, stable ? 1 : 0)
+                .endNested()
+                .endProto()
+                .emit();
+
         if (updateLru && cpr.mProc != null && r.getSetAdj() <= PERCEPTIBLE_LOW_APP_ADJ) {
             // If this is a perceptible app accessing the provider, make
             // sure to count it as being accessed and thus back up on
@@ -1566,6 +1696,25 @@ public class ContentProviderHelper {
                     cpr.mProc)) {
                 mService.updateOomAdjLocked(conn.provider.mProc, OOM_ADJ_REASON_REMOVE_PROVIDER);
             }
+
+            final int clientUid = conn.client.uid;
+            final int clientPid = conn.client.getPid();
+            final ContentProviderRecord targetCpr = conn.provider;
+
+            PerfettoTrace.instant(PROVIDER_STATE_CATEGORY, "provider_released")
+                    .usingProcessNamedTrack(
+                            PROVIDER_STATE_TRACK_NAME.hashCode(), PROVIDER_STATE_TRACK_NAME)
+                    .beginProto()
+                    .beginNested(PROVIDER_STATE_CHANGED_EVENT)
+                    .addField(UID, targetCpr.mUid)
+                    .addField(PID, targetCpr.mProc == null ? INVALID_PID : targetCpr.mProc.getPid())
+                    .addField(AUTHORITY, targetCpr.mProviderInfo.authority)
+                    .addField(CALLER_UID, clientUid)
+                    .addField(CALLER_PID, clientPid)
+                    .addField(IS_STABLE, stable ? 1 : 0)
+                    .endNested()
+                    .endProto()
+                    .emit();
         }
     }
 
@@ -1802,7 +1951,21 @@ public class ContentProviderHelper {
      * @return true if the given provider is in launching
      */
     boolean removeDyingProviderLocked(ProcessRecord proc, ContentProviderRecord cpr,
-            boolean always) {
+            boolean always, int callingUid, int callingPid) {
+        PerfettoTrace.instant(PROVIDER_STATE_CATEGORY, "provider_died")
+                .usingProcessNamedTrack(
+                        PROVIDER_STATE_TRACK_NAME.hashCode(), PROVIDER_STATE_TRACK_NAME)
+                .beginProto()
+                .beginNested(PROVIDER_STATE_CHANGED_EVENT)
+                .addField(UID, cpr.mUid)
+                .addField(PID, cpr.mProc == null ? INVALID_PID : cpr.mProc.getPid())
+                .addField(AUTHORITY, cpr.mProviderInfo.authority)
+                .addField(CALLER_UID, callingUid)
+                .addField(CALLER_PID, callingPid)
+                .endNested()
+                .endProto()
+                .emit();
+
         boolean inLaunching = mLaunchingProviders.contains(cpr);
         if (inLaunching && !always && ++cpr.mRestartCount > ContentProviderRecord.MAX_RETRY_COUNT) {
             // It's being launched but we've reached maximum attempts, force the removal
@@ -1909,6 +2072,8 @@ public class ContentProviderHelper {
         // the process or kill the client waiting for it if this process has
         // gone bad.
         boolean restart = false;
+        final int callingUid = mService.mInjector.getCallingUid();
+        final int callingPid = mService.mInjector.getCallingPid();
         for (int i = mLaunchingProviders.size() - 1; i >= 0; i--) {
             ContentProviderRecord cpr = mLaunchingProviders.get(i);
             if (cpr.mLaunchingApp != app) {
@@ -1922,7 +2087,7 @@ public class ContentProviderHelper {
             if (!alwaysBad && !app.mErrorState.isBad() && cpr.hasConnectionOrHandle()) {
                 restart = true;
             } else {
-                removeDyingProviderLocked(app, cpr, true);
+                removeDyingProviderLocked(app, cpr, true, callingUid, callingPid);
             }
         }
         return restart;

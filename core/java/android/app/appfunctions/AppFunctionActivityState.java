@@ -16,10 +16,9 @@
 
 package android.app.appfunctions;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
-import android.app.appfunctions.flags.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.ArraySet;
@@ -35,7 +34,6 @@ import java.util.Objects;
  *
  * @see AppFunctionState
  */
-@FlaggedApi(Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
 public final class AppFunctionActivityState implements Parcelable {
 
     @NonNull
@@ -60,8 +58,8 @@ public final class AppFunctionActivityState implements Parcelable {
      *
      * @param activityId The identifier for the activity.
      * @param functionNames The set of function names registered for this activity.
-     * @hide
      */
+    @Hide
     public AppFunctionActivityState(
             @NonNull AppFunctionActivityId activityId,
             @NonNull ArraySet<AppFunctionName> functionNames) {

@@ -17,7 +17,9 @@
 package com.android.server.personalcontext.component.client;
 
 
+import android.annotation.Hide;
 import android.annotation.PermissionManuallyEnforced;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
 import android.os.Handler;
@@ -26,9 +28,10 @@ import android.os.Looper;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.service.personalcontext.RenderToken;
+import android.service.personalcontext.insight.ContextInsight;
+import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.service.personalcontext.insight.InsightFilter;
 import android.service.personalcontext.insight.PublishedContextInsight;
-import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 import android.service.personalcontext.renderer.IGetFilterCallback;
 import android.service.personalcontext.renderer.IInsightRenderer;
 import android.util.Slog;
@@ -36,6 +39,8 @@ import android.util.Slog;
 import androidx.annotation.NonNull;
 
 import com.android.server.personalcontext.AccessController;
+import com.android.server.personalcontext.ContextSurface;
+import com.android.server.personalcontext.InsightRenderParams;
 import com.android.server.personalcontext.OperatingModeProvider;
 import com.android.server.personalcontext.component.Renderer;
 
@@ -45,9 +50,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Client for renderer services.
- *
- * @hide
  */
+@Hide
 public class ServiceClientRenderer
         extends BaseServiceClientComponent<IInsightRenderer> implements Renderer {
     private static final String TAG = "ServiceClientRenderer";
@@ -120,17 +124,58 @@ public class ServiceClientRenderer
     }
 
     @Override
-    protected void initializeClient(IInsightRenderer client) {
+    public boolean isInterestedInInsight(ContextInsight insight) {
+        return mFilter.isInterestedInInsight(insight);
     }
 
     @Override
-    public boolean isInterestedInInsight(PublishedContextInsight insight) {
-        return mFilter.isInterestedInInsight(insight.getInsight());
+    public void render(
+            @NonNull InsightRenderParams params,
+            @NonNull ContextSurface contextSurface) {
+        final ContextInsight insight = params.getInsight();
+        final PendingIntent feedbackActivity = params.getFeedbackActivity();
+        if (!isAllowed(
+                AccessController.ACCESS_PCC_OR_AUTO_COMPANION_ROLE
+                | AccessController.ACCESS_RECEIVE_INSIGHTS_PERMISSION
+                | AccessController.ACCESS_RECEIVE_INSIGHTS_ALLOWLIST)) {
+            Slog.w(TAG, getComponentName() + " is not allowed to receive insights.");
+            return;
+        }
+
+        if (!(contextSurface instanceof ContextSurface.RenderTokenContextSurface)) {
+            Slog.w(TAG, getComponentName() + " requires a RenderTokenContextSurface");
+            return;
+        }
+
+        final RenderToken renderToken =
+                ((ContextSurface.RenderTokenContextSurface) contextSurface).getRenderToken();
+
+        runWithScopedBinder((binder, opCallback) -> {
+            try {
+                binder.renderWithFeedback(getParcelComponentId(),
+                        new ContextInsightWrapper(insight),
+                        RenderToken.toApp(renderToken),
+                        feedbackActivity,
+                        opCallback);
+            } catch (RemoteException | UnsupportedOperationException e) {
+                Slog.d(TAG, "renderWithFeedback failed or not supported, falling back to render: "
+                        + e.getMessage());
+                try {
+                    binder.render(getParcelComponentId(),
+                            new ContextInsightWrapper(insight),
+                            RenderToken.toApp(renderToken),
+                            opCallback);
+                } catch (RemoteException ex) {
+                    Slog.e(TAG, "Failed to render insight", ex);
+                }
+            }
+        });
     }
 
     @Override
-    public void render(@NonNull PublishedContextInsight publishedContextInsight,
-            RenderToken renderToken) {
+    public void render(
+            @NonNull PublishedContextInsight insight,
+            @NonNull RenderToken renderToken) {
         if (!isAllowed(
                 AccessController.ACCESS_PCC_OR_AUTO_COMPANION_ROLE
                 | AccessController.ACCESS_RECEIVE_INSIGHTS_PERMISSION
@@ -142,11 +187,11 @@ public class ServiceClientRenderer
         runWithScopedBinder((binder, opCallback) -> {
             try {
                 binder.render(getParcelComponentId(),
-                        new PublishedContextInsightWrapper(publishedContextInsight),
-                        renderToken,
+                        new ContextInsightWrapper(insight.getInsight()),
+                        RenderToken.toApp(renderToken),
                         opCallback);
             } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to render insight", e);
+                Slog.e(TAG, "Failed to render legacy insight", e);
             }
         });
     }

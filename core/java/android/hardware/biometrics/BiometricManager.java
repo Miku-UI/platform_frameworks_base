@@ -23,13 +23,13 @@ import static android.Manifest.permission.USE_BIOMETRIC;
 import static android.Manifest.permission.USE_BIOMETRIC_INTERNAL;
 import static android.Manifest.permission.WRITE_DEVICE_CONFIG;
 import static android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME;
-import static android.hardware.biometrics.Flags.FLAG_ADD_FALLBACK;
-import static android.hardware.biometrics.Flags.FLAG_ADD_FALLBACK_ICONS;
+import static android.hardware.biometrics.Flags.FLAG_AGENT_AUTH_XDEVICE_TOKEN;
 
 import static com.android.internal.util.FrameworkStatsLog.AUTH_DEPRECATED_APIUSED__DEPRECATED_API__API_BIOMETRIC_MANAGER_CAN_AUTHENTICATE;
 
 import android.annotation.ElapsedRealtimeLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -95,8 +95,8 @@ public class BiometricManager {
 
     /**
      * Lockout error.
-     * @hide
      */
+    @Hide
     public static final int BIOMETRIC_ERROR_LOCKOUT =
             BiometricConstants.BIOMETRIC_ERROR_LOCKOUT;
 
@@ -139,13 +139,11 @@ public class BiometricManager {
     /**
      * Enroll reason extra that can be used by settings to understand where this request came
      * from.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_ENROLL_REASON = "enroll_reason";
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef({BIOMETRIC_SUCCESS,
             BIOMETRIC_ERROR_HW_UNAVAILABLE,
             BIOMETRIC_ERROR_NONE_ENROLLED,
@@ -158,7 +156,6 @@ public class BiometricManager {
 
     /**
      * Constant representing fingerprint.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_MOVE_FM_API_TO_BM)
@@ -166,7 +163,6 @@ public class BiometricManager {
 
     /**
      * Constant representing face.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_MOVE_FM_API_TO_BM)
@@ -174,8 +170,8 @@ public class BiometricManager {
 
     /**
      * An {@link IntDef} representing the biometric modalities.
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, value = {
             TYPE_FINGERPRINT,
             TYPE_FACE
@@ -188,8 +184,8 @@ public class BiometricManager {
     /**
      * An {@link IntDef} representing the different icon types that can be used in the biometric
      * prompt fallback options
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"ICON_TYPE_"}, value = {
             ICON_TYPE_PASSWORD,
             ICON_TYPE_QR_CODE,
@@ -206,51 +202,71 @@ public class BiometricManager {
     /**
      * An icon representing a password.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK)
     public static final int ICON_TYPE_PASSWORD = 0;
 
     /**
      * An icon representing a QR code.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK)
     public static final int ICON_TYPE_QR_CODE = 1;
 
     /**
      * An icon representing a user account.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK)
     public static final int ICON_TYPE_ACCOUNT = 2;
 
     /**
      * A generic icon.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK)
     public static final int ICON_TYPE_GENERIC = 3;
 
     /**
      * An icon representing settings (a gear).
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK)
     public static final int ICON_TYPE_SETTING = 4;
 
     /**
      * An icon representing a password reset.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK_ICONS)
     public static final int ICON_TYPE_RESET = 5;
 
     /**
      * An icon representing a message or chat option, such as to contact support or an
      * administrator.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK_ICONS)
     public static final int ICON_TYPE_MESSAGE = 6;
 
     /**
      * An icon representing a supervised account.
      */
-    @FlaggedApi(FLAG_ADD_FALLBACK_ICONS)
     public static final int ICON_TYPE_SUPERVISED = 7;
+
+    /**
+     * An {@link IntDef} representing the different authentication purposes that can be used in the
+     * biometric prompt to display custom sensor guidance messages.
+     */
+    @Hide
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef(
+            prefix = {"AUTHENTICATION_PURPOSE_"},
+            value = {
+                AUTHENTICATION_PURPOSE_UNKNOWN,
+                AUTHENTICATION_PURPOSE_PAYMENT,
+                AUTHENTICATION_PURPOSE_LOGIN,
+            })
+    @FlaggedApi(Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    public @interface AuthenticationPurpose {}
+
+    /** Unknown authentication purpose. */
+    @FlaggedApi(Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    public static final int AUTHENTICATION_PURPOSE_UNKNOWN = 0;
+
+    /** Authentication purpose representing a payment use case. */
+    @FlaggedApi(Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    public static final int AUTHENTICATION_PURPOSE_PAYMENT = 1;
+
+    /** Authentication purpose representing a login use case. */
+    @FlaggedApi(Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    public static final int AUTHENTICATION_PURPOSE_LOGIN = 2;
 
     // LINT.IfChange
 
@@ -270,9 +286,8 @@ public class BiometricManager {
          * An {@link IntDef} representing sensor strength types of {@link #BIOMETRIC_STRONG} or
          * greater that can be queried by select apps through methods like
          * {@link BiometricManager#getBiometricSensorStrengths}.
-         *
-         * @hide
          */
+        @Hide
         @FlaggedApi(Flags.FLAG_GET_BIOMETRIC_SENSOR_STRENGTHS)
         @IntDef(value = {
                 BIOMETRIC_STRONG,
@@ -284,8 +299,8 @@ public class BiometricManager {
 
         /**
          * An {@link IntDef} representing valid combinations of authenticator types.
-         * @hide
          */
+        @Hide
         @IntDef(flag = true, value = {
                 BIOMETRIC_STRONG,
                 BIOMETRIC_WEAK,
@@ -303,8 +318,6 @@ public class BiometricManager {
          * <p>This constant is intended for use by {@link android.provider.DeviceConfig} to adjust
          * the reported strength of a biometric sensor. It is not a valid parameter for any of the
          * public {@link android.hardware.biometrics} APIs.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(WRITE_DEVICE_CONFIG)
@@ -312,8 +325,8 @@ public class BiometricManager {
 
         /**
          * Placeholder for the theoretical strongest biometric security tier.
-         * @hide
          */
+        @Hide
         int BIOMETRIC_MAX_STRENGTH = 0x0001;
 
         /**
@@ -359,8 +372,6 @@ public class BiometricManager {
          * <p>This constant is intended for use by {@link android.provider.DeviceConfig} to adjust
          * the reported strength of a biometric sensor. It is not a valid parameter for any of the
          * public {@link android.hardware.biometrics} APIs.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(WRITE_DEVICE_CONFIG)
@@ -368,8 +379,8 @@ public class BiometricManager {
 
         /**
          * Placeholder for the theoretical weakest biometric security tier.
-         * @hide
          */
+        @Hide
         int BIOMETRIC_MIN_STRENGTH = 0x7FFF;
 
         /**
@@ -413,9 +424,8 @@ public class BiometricManager {
          * biometric. This bit should not be combined with any other authenticator.
          *
          * @see Authenticators#IDENTITY_CHECK
-         * @hide
          */
-        @FlaggedApi(Flags.FLAG_DOUBLE_AUTH)
+        @Hide
         int DEVICE_CREDENTIAL_AND_IDENTITY_CHECK = 1 << 17;
     }
 
@@ -425,9 +435,8 @@ public class BiometricManager {
 
     /**
      * Returns a string representation of an authenticator type.
-     *
-     * @hide
      */
+    @Hide
     @NonNull public static String authenticatorToStr(@Authenticators.Types int authenticatorType) {
         switch (authenticatorType) {
             case Authenticators.BIOMETRIC_STRONG:
@@ -569,11 +578,7 @@ public class BiometricManager {
     @NonNull private final Context mContext;
     @NonNull private final IAuthService mService;
 
-    /**
-     * @hide
-     * @param context
-     * @param service
-     */
+    @Hide
     public BiometricManager(@NonNull Context context, @NonNull IAuthService service) {
         mContext = context;
         mService = service;
@@ -581,7 +586,6 @@ public class BiometricManager {
 
     /**
      * @return A list of {@link SensorProperties}
-     * @hide
      */
     @TestApi
     @NonNull
@@ -602,7 +606,6 @@ public class BiometricManager {
 
     /**
      * Retrieves a test session for BiometricManager/BiometricPrompt.
-     * @hide
      */
     @TestApi
     @NonNull
@@ -619,11 +622,9 @@ public class BiometricManager {
 
     /**
      * Sets Identity Check status for testing purpose.
-     * @hide
      */
     @TestApi
     @RequiresPermission(TEST_BIOMETRIC)
-    @FlaggedApi(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void setIdentityCheckTestStatus(@NonNull IdentityCheckStatus identityCheckStatus) {
         try {
             Slog.d(TAG, "Identity Check status being set to "
@@ -637,7 +638,6 @@ public class BiometricManager {
 
     /**
      * Retrieves the package where BiometricPrompt's UI is implemented.
-     * @hide
      */
     @TestApi
     @NonNull
@@ -716,9 +716,7 @@ public class BiometricManager {
         return result;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     @BiometricError
     public int canAuthenticate(int userId, @Authenticators.Types int authenticators) {
@@ -760,8 +758,6 @@ public class BiometricManager {
      * enroll intent, when needed to allow users to enroll. That ensures that users are presented
      * with a consistent set of options across all of their apps and can be redirected to a
      * single system-managed settings surface.</p>
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(SET_BIOMETRIC_DIALOG_ADVANCED)
@@ -783,12 +779,12 @@ public class BiometricManager {
      * Returns a map of biometric modalities to their sensor security strengths.
      *
      * <p>Note that this API is intended exclusively for use by applications that hold a
-     * qualifying Android role (currently only {@link android.app.role.RoleManager#ROLE_WALLET} or
-     * {@link android.app.role.RoleManager#ROLE_DEVICE_POLICY_MANAGEMENT}) and are currently
+     * qualifying Android role (currently only {@code android.app.role.RoleManager#ROLE_WALLET} or
+     * {@code android.app.role.RoleManager#ROLE_DEVICE_POLICY_MANAGEMENT}) and are currently
      * running in the foreground.
      *
      * <p>The returned map links each biometric modality available on the device (e.g.,
-     * {@link #TYPE_FINGERPRINT} for fingerprint or {@link #TYPE_FACE} for face) to its
+     * {@code TYPE_FINGERPRINT} for fingerprint or {@code TYPE_FACE} for face) to its
      * corresponding sensor strength (e.g., {@link Authenticators#BIOMETRIC_STRONG} for Class-3
      * or {@link Authenticators#LESS_THAN_STRONG} for unknown/unexposed cases).
      */
@@ -810,10 +806,10 @@ public class BiometricManager {
     }
 
     /**
-     * @hide
      * @param userId
      * @return
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public boolean hasEnrolledBiometrics(int userId) {
         if (mService != null) {
@@ -831,8 +827,8 @@ public class BiometricManager {
     /**
      * Listens for changes to biometric eligibility on keyguard from user settings.
      * @param callback
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void registerEnabledOnKeyguardCallback(IBiometricEnabledOnKeyguardCallback callback) {
         if (mService != null) {
@@ -850,8 +846,8 @@ public class BiometricManager {
      * Registers listener for changes to biometric authentication state.
      * Only sends callbacks for events that occur after the callback has been registered.
      * @param listener Listener for changes to biometric authentication state
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void registerAuthenticationStateListener(AuthenticationStateListener listener) {
         if (mService != null) {
@@ -868,8 +864,8 @@ public class BiometricManager {
     /**
      * Unregisters listener for changes to biometric authentication state.
      * @param listener Listener for changes to biometric authentication state
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void unregisterAuthenticationStateListener(AuthenticationStateListener listener) {
         if (mService != null) {
@@ -886,8 +882,8 @@ public class BiometricManager {
     /**
      * Registers listener for changes to Identity Check state.
      * @param listener Listener for changes to Identity Check state
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void registerIdentityCheckStateListener(IIdentityCheckStateListener listener) {
         if (mService != null) {
@@ -904,8 +900,8 @@ public class BiometricManager {
     /**
      * Unregisters listener for changes to Identity Check state.
      * @param listener Listener for changes to Identity Check state
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void unregisterIdentityCheckStateListener(IIdentityCheckStateListener listener) {
         if (mService != null) {
@@ -927,8 +923,8 @@ public class BiometricManager {
      *
      * @param userId userId that the authenticatorId should be invalidated for
      * @param fromSensorId sensor that triggered the invalidation request
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void invalidateAuthenticatorIds(int userId, int fromSensorId,
             @NonNull IInvalidationCallback callback) {
@@ -945,8 +941,8 @@ public class BiometricManager {
      * Get a list of AuthenticatorIDs for biometric authenticators which have 1) enrolled templates,
      * and 2) meet the requirements for integrating with Keystore. The AuthenticatorIDs are known
      * in Keystore land as SIDs, and are used during key generation.
-     * @hide
      */
+    @Hide
     public long[] getAuthenticatorIds() {
         return getAuthenticatorIds(UserHandle.myUserId());
     }
@@ -957,9 +953,8 @@ public class BiometricManager {
      * in Keystore land as SIDs, and are used during key generation.
      *
      * @param userId Android user ID for user to look up.
-     *
-     * @hide
      */
+    @Hide
     public long[] getAuthenticatorIds(int userId) {
         if (mService != null) {
             try {
@@ -988,8 +983,8 @@ public class BiometricManager {
      *               should be applied to.
      * @param hardwareAuthToken A valid HAT generated upon successful biometric authentication. Note
      *                          that it is not necessary for the HAT to contain a challenge.
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void resetLockoutTimeBound(IBinder token, String opPackageName, int fromSensorId,
             int userId, byte[] hardwareAuthToken) {
@@ -1008,8 +1003,8 @@ public class BiometricManager {
      *
      * @param userId
      * @param hardwareAuthToken
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     public void resetLockout(int userId, byte[] hardwareAuthToken) {
         if (mService != null) {
@@ -1063,9 +1058,8 @@ public class BiometricManager {
     /**
      * Per-user variant of {@link BiometricManager#getLastAuthenticationTime(int)} for
      * internal system use.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_BIOMETRIC_INTERNAL)
     @ElapsedRealtimeLong
     public long getLastAuthenticationTime(@UserIdInt int userId,
@@ -1084,6 +1078,24 @@ public class BiometricManager {
             }
         } else {
             return BIOMETRIC_NO_AUTHENTICATION;
+        }
+    }
+
+    /**
+     * Sets the last authentication time returned by {@link #getLastAuthenticationTime(int)}
+     * for testing scenarios.
+     *
+     * @param timeMillis The last authentication time in milliseconds or a negative value to
+     *                   resume using the real last authentication time.
+     */
+    @TestApi
+    @RequiresPermission(TEST_BIOMETRIC)
+    @FlaggedApi(FLAG_AGENT_AUTH_XDEVICE_TOKEN)
+    public void setLastAuthenticationTimeForTest(@ElapsedRealtimeLong long timeMillis) {
+        try {
+            mService.setLastAuthenticationTimeForTest(timeMillis);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
         }
     }
 

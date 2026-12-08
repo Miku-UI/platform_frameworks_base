@@ -20,7 +20,6 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.truth.Truth.assertThat;
 
-import android.app.Flags;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Person;
@@ -34,7 +33,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
@@ -88,6 +86,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -108,8 +107,8 @@ public class NotificationVisitUrisTest extends UiServiceTestCase {
 
     // Types that we can't really produce. No methods receiving these parameters will be invoked.
     private static final ImmutableSet<Class<?>> UNUSABLE_TYPES =
-            ImmutableSet.of(Consumer.class, IBinder.class, MediaSession.Token.class, Parcel.class,
-                    PrintWriter.class, Resources.Theme.class, View.class,
+            ImmutableSet.of(Consumer.class, Function.class, IBinder.class, MediaSession.Token.class,
+                    Parcel.class, PrintWriter.class, Resources.Theme.class, View.class,
                     Notification.UserProfileBadgeProvider.class,
                     LayoutInflater.Factory2.class, ProtoOutputStream.class);
 
@@ -144,6 +143,10 @@ public class NotificationVisitUrisTest extends UiServiceTestCase {
                             // b/245950570: Tries to connect to service and will crash.
                             RemoteViews.class.getMethod("setRemoteAdapter",
                                     int.class, Intent.class))
+                    .put(RemoteViews.class,
+                            // b/535262004: setUri is just a proxy to setImageURI.
+                            RemoteViews.class.getMethod("setUri",
+                                    int.class, String.class, Uri.class))
                     .build();
         } catch (NoSuchMethodException e) {
             throw new RuntimeException(e);

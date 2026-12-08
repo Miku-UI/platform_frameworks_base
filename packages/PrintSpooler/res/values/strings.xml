@@ -207,6 +207,9 @@
     <!-- Template for the notification label for a printing print job. [CHAR LIMIT=25] -->
     <string name="printing_notification_title_template">Printing <xliff:g id="print_job_name" example="foo.jpg">%1$s</xliff:g></string>
 
+    <!-- Template for the notification label for a completed print job. [CHAR LIMIT=25] -->
+    <string name="completed_notification_title_template">Printed <xliff:g id="print_job_name" example="foo.jpg">%1$s</xliff:g></string>
+
     <!-- Template for the notification label for a cancelling print job. [CHAR LIMIT=25] -->
     <string name="cancelling_notification_title_template">Cancelling <xliff:g id="print_job_name" example="foo.jpg">%1$s</xliff:g></string>
 
@@ -221,6 +224,12 @@
 
     <!-- Label for the notification button for restarting a filed print job. [CHAR LIMIT=25] -->
     <string name="restart">Restart</string>
+
+    <!-- Status text shown when a print job completes successfully. [CHAR LIMIT=32] -->
+    <string name="print_completed">Print job completed</string>
+
+    <!-- Status text shown when a print job is canceled. [CHAR LIMIT=30] -->
+    <string name="print_canceled">Print canceled</string>
 
     <!-- Message that there is no connection to a printer. [CHAR LIMIT=40] -->
     <string name="no_connection_to_printer">No connection to printer</string>
@@ -281,6 +290,9 @@
 
     <!-- Message for the currently selected printer being unavailable. [CHAR LIMIT=100] -->
     <string name="print_error_printer_unavailable">This printer isn\'t available right now.</string>
+
+    <!-- Message for the currently selected printer requiring setup. [CHAR LIMIT=100] -->
+    <string name="print_error_printer_needs_setup">This printer can\'t be used until its setup is completed.</string>
 
     <!-- Message for the case when a preview of a page cannot be loaded because the printing app
          provided a broken print preview rendering for this page. [CHAR LIMIT=50] -->

@@ -17,15 +17,15 @@
 package android.hardware.display;
 
 
+import static android.Manifest.permission.MANAGE_DISPLAYS;
 import static android.app.PropertyInvalidatedCache.MODULE_SYSTEM;
 import static android.hardware.display.DisplayManager.EventType;
-import static android.Manifest.permission.MANAGE_DISPLAYS;
 import static android.view.Display.HdrCapabilities.HdrType;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
-import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.LongDef;
 import android.annotation.NonNull;
@@ -64,6 +64,7 @@ import android.view.Display;
 import android.view.DisplayAdjustments;
 import android.view.DisplayInfo;
 import android.view.Surface;
+import android.window.InputTransferToken;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
@@ -83,11 +84,8 @@ import java.util.function.Consumer;
 /**
  * Manager communication with the display manager service on behalf of
  * an application process.  You're probably looking for {@link DisplayManager}.
- *
- * @hide
  */
-@android.ravenwood.annotation.RavenwoodPartiallyAllowlisted
-@android.ravenwood.annotation.RavenwoodKeepPartialClass
+@Hide
 public final class DisplayManagerGlobal {
     private static final String TAG = "DisplayManager";
 
@@ -205,8 +203,8 @@ public final class DisplayManagerGlobal {
 
     @VisibleForTesting
     public DisplayManagerGlobal(IDisplayManager dm) {
-        if (Process.myUid() != Process.SYSTEM_UID // cache display IDs for non-system processes
-                && Flags.displayIdsCache()) {
+        // cache display IDs for non-system processes
+        if (Process.myUid() != Process.SYSTEM_UID) {
             mDisplayIdsCache = new DisplayIdsCache();
         } else {
             mDisplayIdsCache = null;
@@ -237,7 +235,7 @@ public final class DisplayManagerGlobal {
                             .maxEntries(8)
                             .api(CACHE_KEY_DISPLAY_INFO_API)
                             .isolateUids(false)
-                            .cacheNulls(Flags.enableNullDisplayInfoCache()),
+                            .cacheNulls(true),
                     CACHE_KEY_DISPLAY_INFO_API, null) {
 
                 @Override
@@ -253,14 +251,10 @@ public final class DisplayManagerGlobal {
     /**
      * Gets an instance of the display manager global singleton.
      *
-     * This method is actually unsupported on Ravenwood, however to support
-     * {@link android.app.ResourcesManager} we make this method always return null.
-     *
      * @return The display manager instance, may be null early in system startup
      * before the display manager has been fully initialized.
      */
     @UnsupportedAppUsage
-    @android.ravenwood.annotation.RavenwoodKeep
     public static DisplayManagerGlobal getInstance() {
         synchronized (DisplayManagerGlobal.class) {
             if (sInstance == null) {
@@ -408,6 +402,30 @@ public final class DisplayManagerGlobal {
     }
 
     /**
+     * Check if the specified UID has the right permissions to access private displays.
+     */
+    public boolean canAccessPrivateDisplays(int uid) {
+        try {
+            return mDm.canAccessPrivateDisplays(uid);
+        } catch (RemoteException ex) {
+            throw ex.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Resolves the logical display ID for the given host InputTransferToken
+     * and authorizes calling UID.
+     */
+    public int getDisplayIdForHostToken(@NonNull InputTransferToken inputTransferToken) {
+        Objects.requireNonNull(inputTransferToken, "inputTransferToken must not be null");
+        try {
+            return mDm.getDisplayIdForHostToken(inputTransferToken);
+        } catch (RemoteException ex) {
+            throw ex.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Gets information about a logical display.
      *
      * The display metrics may be adjusted to provide compatibility
@@ -542,9 +560,6 @@ public final class DisplayManagerGlobal {
      * Registers all the clients to INTERNAL_EVENT_FLAG_DISPLAY_REFRESH_RATE events if qualified
      */
     public void registerForRefreshRateChanges() {
-        if (!Flags.delayImplicitRrRegistrationUntilRrAccessed()) {
-            return;
-        }
         synchronized (mLock) {
             if (!mShouldImplicitlyRegisterRrChanges) {
                 mShouldImplicitlyRegisterRrChanges = true;
@@ -645,8 +660,7 @@ public final class DisplayManagerGlobal {
         final int numListeners = mDisplayListeners.size();
         for (int i = 0; i < numListeners; i++) {
             DisplayListenerDelegate displayListenerDelegate = mDisplayListeners.get(i);
-            if (!Flags.delayImplicitRrRegistrationUntilRrAccessed()
-                    || mShouldImplicitlyRegisterRrChanges) {
+            if (mShouldImplicitlyRegisterRrChanges) {
                 displayListenerDelegate.implicitlyRegisterForRRChanges();
             }
             mask |= displayListenerDelegate.internalEventFlagsMask;
@@ -755,8 +769,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Enable a connected display that is currently disabled.
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MANAGE_DISPLAYS")
     public void enableConnectedDisplay(int displayId) {
         try {
@@ -768,8 +782,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Disable a connected display that is currently enabled.
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MANAGE_DISPLAYS")
     public void disableConnectedDisplay(int displayId) {
         try {
@@ -780,13 +794,26 @@ public final class DisplayManagerGlobal {
     }
 
     /**
+     * Sets the app requested resolution switch to enabled or default for testing purposes.
+     * @param enabled true means always enabled, and false is default
+     */
+    @Hide
+    public void setAppRequestEnabledForTesting(boolean enabled) {
+        try {
+            mDm.setAppRequestEnabledForTesting(enabled);
+        } catch (RemoteException ex) {
+            Log.e(TAG, "Error trying to set app requested resolution enabled", ex);
+        }
+    }
+
+    /**
      * Request to power a display OFF or reset it to a power state it supposed to have.
      * @param displayId the id of the display
      * @param state one of {@link android.view.Display#STATE_UNKNOWN} (to reset the state to
      *  the one the display should have had now), {@link android.view.Display#STATE_OFF}.
      * @return true if successful, false otherwise
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MANAGE_DISPLAYS")
     public boolean requestDisplayPower(int displayId, int state) {
         try {
@@ -955,10 +982,8 @@ public final class DisplayManagerGlobal {
      *
      */
     public void resetImplicitRefreshRateCallbackStatus() {
-        if (Flags.delayImplicitRrRegistrationUntilRrAccessed()) {
-            synchronized (mLock) {
-                mShouldImplicitlyRegisterRrChanges = false;
-            }
+        synchronized (mLock) {
+            mShouldImplicitlyRegisterRrChanges = false;
         }
     }
 
@@ -1119,28 +1144,25 @@ public final class DisplayManagerGlobal {
      * Gets the preferred wide gamut color space for all displays.
      * The wide gamut color space is returned from composition pipeline
      * based on hardware capability.
-     *
-     * @hide
      */
+    @Hide
     public ColorSpace getPreferredWideGamutColorSpace() {
         return mWideColorSpace;
     }
 
     /**
      * Gets the overlay properties for all displays.
-     *
-     * @hide
      */
+    @Hide
     public OverlayProperties getOverlaySupport() {
         return mOverlayProperties;
     }
 
     /**
      * Sets the global brightness configuration for a given user.
-     *
-     * @hide
      */
-    public void setBrightnessConfigurationForUser(BrightnessConfiguration c, int userId,
+    @Hide
+    public void setBrightnessConfigurationForUser(@Nullable BrightnessConfiguration c, int userId,
             String packageName) {
         try {
             mDm.setBrightnessConfigurationForUser(c, userId, packageName);
@@ -1151,9 +1173,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Sets the brightness configuration for a given display.
-     *
-     * @hide
      */
+    @Hide
     public void setBrightnessConfigurationForDisplay(BrightnessConfiguration c,
             String uniqueDisplayId, int userId, String packageName) {
         try {
@@ -1165,9 +1186,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Gets the brightness configuration for a given display or null if one hasn't been set.
-     *
-     * @hide
      */
+    @Hide
     public BrightnessConfiguration getBrightnessConfigurationForDisplay(String uniqueDisplayId,
             int userId) {
         try {
@@ -1179,9 +1199,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Gets the global brightness configuration for a given user or null if one hasn't been set.
-     *
-     * @hide
      */
+    @Hide
     public BrightnessConfiguration getBrightnessConfigurationForUser(int userId) {
         try {
             return mDm.getBrightnessConfigurationForUser(userId);
@@ -1192,9 +1211,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Gets the default brightness configuration or null if one hasn't been configured.
-     *
-     * @hide
      */
+    @Hide
     public BrightnessConfiguration getDefaultBrightnessConfiguration() {
         try {
             return mDm.getDefaultBrightnessConfiguration();
@@ -1205,9 +1223,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Gets the last requested minimal post processing setting for the display with displayId.
-     *
-     * @hide
      */
+    @Hide
     public boolean isMinimalPostProcessingRequested(int displayId) {
         try {
             return mDm.isMinimalPostProcessingRequested(displayId);
@@ -1220,9 +1237,8 @@ public final class DisplayManagerGlobal {
      * Temporarily sets the brightness of the display.
      *
      * @param brightness The brightness value from 0.0f to 1.0f.
-     *
-     * @hide Requires signature permission.
      */
+    @Hide
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_BRIGHTNESS)
     public void setTemporaryBrightness(int displayId, float brightness) {
         try {
@@ -1240,8 +1256,8 @@ public final class DisplayManagerGlobal {
      *          - {@link android.provider.Settings.System#SCREEN_BRIGHTNESS_MODE_AUTOMATIC}
      *          - {@link android.provider.Settings.System#SCREEN_BRIGHTNESS_MODE_MANUAL}
      * @return whether the mode successfully changed.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.CONFIGURE_DISPLAY_BRIGHTNESS)
     public boolean setTemporaryBrightnessMode(int displayId, int brightnessMode) {
         try {
@@ -1252,12 +1268,29 @@ public final class DisplayManagerGlobal {
     }
 
     /**
+     * Sets the brightness range override for the display.
+     *
+     * @see DisplayManager#setBrightnessRangeOverride
+     * @param displayId The id of the display
+     * @param request   The brightness range override.
+     */
+    @Hide
+    @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_BRIGHTNESS)
+    public void setBrightnessRangeOverride(int displayId,
+            @NonNull BrightnessRangeOverrideRequest request) {
+        try {
+            mDm.setBrightnessRangeOverride(displayId, request, mToken);
+        } catch (RemoteException ex) {
+            throw ex.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Sets the brightness of the display.
      *
      * @param brightness The brightness value from 0.0f to 1.0f.
-     *
-     * @hide
      */
+    @Hide
     public void setBrightness(int displayId, float brightness) {
         try {
             mDm.setBrightness(displayId, brightness);
@@ -1283,9 +1316,8 @@ public final class DisplayManagerGlobal {
      * Report whether/how the display supports DISPLAY_DECORATION.
      *
      * @param displayId The display whose support is being queried.
-     *
-     * @hide
      */
+    @Hide
     public DisplayDecorationSupport getDisplayDecorationSupport(int displayId) {
         try {
             return mDm.getDisplayDecorationSupport(displayId);
@@ -1298,9 +1330,8 @@ public final class DisplayManagerGlobal {
      * Gets the brightness of the display.
      *
      * @param displayId The display from which to get the brightness
-     *
-     * @hide
      */
+    @Hide
     public float getBrightness(int displayId) {
         try {
             return mDm.getBrightness(displayId);
@@ -1327,9 +1358,8 @@ public final class DisplayManagerGlobal {
      * </p>
      *
      * @param adjustment The adjustment factor from -1.0 to 1.0.
-     *
-     * @hide Requires signature permission.
      */
+    @Hide
     public void setTemporaryAutoBrightnessAdjustment(float adjustment) {
         try {
             mDm.setTemporaryAutoBrightnessAdjustment(adjustment);
@@ -1374,8 +1404,8 @@ public final class DisplayManagerGlobal {
     /**
      * Sets the default display mode, according to the refresh rate and the resolution chosen by the
      * user. Persists selected mode.
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE")
     public void setUserPreferredDisplayMode(int displayId, Display.Mode mode) {
         setUserPreferredDisplayMode(displayId, mode, true);
@@ -1384,8 +1414,8 @@ public final class DisplayManagerGlobal {
     /**
      * Sets the default display mode, according to the refresh rate and the resolution chosen by the
      * user. Allows to set display mode without persisting.
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE")
     public void setUserPreferredDisplayMode(int displayId, Display.Mode mode, boolean storeMode) {
         try {
@@ -1397,8 +1427,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Resets the default display mode from persistence
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE")
     public void resetUserPreferredDisplayMode(int displayId) {
         try {
@@ -1504,9 +1534,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Sets the refresh rate switching type.
-     *
-     * @hide
      */
+    @Hide
     public void setRefreshRateSwitchingType(@DisplayManager.SwitchingType int newValue) {
         try {
             mDm.setRefreshRateSwitchingType(newValue);
@@ -1517,9 +1546,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Returns the refresh rate switching type.
-     *
-     * @hide
      */
+    @Hide
     @DisplayManager.SwitchingType
     public int getRefreshRateSwitchingType() {
         try {
@@ -1531,9 +1559,8 @@ public final class DisplayManagerGlobal {
 
     /**
      * Sets allowed display mode ids
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.permission.RESTRICT_DISPLAY_MODES")
     public void requestDisplayModes(int displayId, @Nullable int[] modeIds) {
         try {
@@ -1548,7 +1575,6 @@ public final class DisplayManagerGlobal {
      * @return The highest HDR/SDR ratio of the ratios defined in Display Device Config. If no
      * HDR/SDR map is defined, this always returns 1.
      */
-    @FlaggedApi(com.android.server.display.feature.flags.Flags.FLAG_HIGHEST_HDR_SDR_RATIO_API)
     public float getHighestHdrSdrRatio(int displayId) {
         try {
             return mDm.getHighestHdrSdrRatio(displayId);
@@ -2010,12 +2036,10 @@ public final class DisplayManagerGlobal {
     public void registerNativeChoreographerForRefreshRateCallbacks() {
         synchronized (mLock) {
             mDispatchNativeCallbacks = true;
-            if (Flags.delayImplicitRrRegistrationUntilRrAccessed()) {
-                if (!mShouldImplicitlyRegisterRrChanges) {
-                    Slog.i(TAG, "Choreographer implicitly registered for the refresh rate.");
-                }
-                mShouldImplicitlyRegisterRrChanges = true;
+            if (!mShouldImplicitlyRegisterRrChanges) {
+                Slog.i(TAG, "Choreographer implicitly registered for the refresh rate.");
             }
+            mShouldImplicitlyRegisterRrChanges = true;
             registerCallbackIfNeeded();
             updateCallbackIfNeededLocked();
             DisplayInfo display = getDisplayInfoInternal(Display.DEFAULT_DISPLAY);
@@ -2125,11 +2149,9 @@ public final class DisplayManagerGlobal {
             baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_CONNECTION_CHANGED;
         }
 
-        if (Flags.committedStateSeparateEvent()) {
-            if ((privateEventFlags
-                    & DisplayManager.PRIVATE_EVENT_TYPE_DISPLAY_COMMITTED_STATE_CHANGED) != 0) {
-                baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_COMMITTED_STATE_CHANGED;
-            }
+        if ((privateEventFlags
+                & DisplayManager.PRIVATE_EVENT_TYPE_DISPLAY_COMMITTED_STATE_CHANGED) != 0) {
+            baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_COMMITTED_STATE_CHANGED;
         }
         return baseEventMask;
     }
@@ -2152,10 +2174,8 @@ public final class DisplayManagerGlobal {
             baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_REFRESH_RATE;
         }
 
-        if (Flags.displayListenerPerformanceImprovements()) {
-            if ((eventFlags & DisplayManager.EVENT_TYPE_DISPLAY_STATE) != 0) {
-                baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_STATE;
-            }
+        if ((eventFlags & DisplayManager.EVENT_TYPE_DISPLAY_STATE) != 0) {
+            baseEventMask |= INTERNAL_EVENT_FLAG_DISPLAY_STATE;
         }
 
         if ((eventFlags & DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS) != 0) {
@@ -2177,9 +2197,8 @@ public final class DisplayManagerGlobal {
      * The cache must be first initialized with {@link #updateCacheLocked}.
      * The cache is possible to init only if it is enabled with
      * {@link #setConnectedCachingEnabledLocked} or {@link #setAddedCachingEnabledLocked}.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class DisplayIdsCache {
         // Mark a display id as controlled by the current process, but not yet received via

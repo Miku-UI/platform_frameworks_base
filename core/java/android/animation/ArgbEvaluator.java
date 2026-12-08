@@ -16,9 +16,11 @@
 
 package android.animation;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.Color;
 import android.graphics.ColorSpace;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.MathUtils;
 
 import androidx.annotation.ColorLong;
@@ -27,6 +29,7 @@ import androidx.annotation.ColorLong;
  * This evaluator can be used to perform type interpolation between integer
  * values that represent ARGB colors.
  */
+@RavenwoodKeepWholeClass
 public class ArgbEvaluator implements TypeEvaluator {
     private static final ArgbEvaluator sInstance = new ArgbEvaluator();
 
@@ -35,9 +38,8 @@ public class ArgbEvaluator implements TypeEvaluator {
      * {@link ValueAnimator#setEvaluator(TypeEvaluator)}. The same instance may
      * be used in multiple <code>Animator</code>s because it holds no state.
      * @return An instance of <code>ArgbEvalutor</code>.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static ArgbEvaluator getInstance() {
         return sInstance;
@@ -112,8 +114,8 @@ public class ArgbEvaluator implements TypeEvaluator {
      * @param endValue A 64-bit long {@link ColorLong} representing the end color.
      * @return A 64-bit long {@link ColorLong} representing the linearly interpolated
      *         result in the packed long format.
-     * @hide
      */
+    @Hide
     @ColorLong
     public static long evaluateColorLong(float fraction, @ColorLong long startValue,
             @ColorLong long endValue) {

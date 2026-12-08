@@ -16,8 +16,12 @@
 
 package com.android.server.theming;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +32,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.UserInfo;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.testing.TestableContext;
 import android.testing.TestableResources;
 
@@ -71,6 +76,8 @@ public class ThemeUserLifecycleTest {
     @Mock
     private UserManagerInternal mUserManagerInternal;
     @Mock
+    private UserManager mUserManagerPublic;
+    @Mock
     private UiModeManagerInternal mUiModeManagerInternal;
     @Mock
     private ActivityManagerInternal mActivityManagerInternal;
@@ -105,6 +112,11 @@ public class ThemeUserLifecycleTest {
         LocalServices.addService(WallpaperManagerInternal.class, mWallpaperManagerInternal);
 
         mContext.addMockSystemService(Context.KEYGUARD_SERVICE, mKeyguardManager);
+
+        mContext.addMockSystemService(Context.USER_SERVICE, mUserManagerPublic);
+
+        when(mUserManagerPublic.getProfileParent(eq(UserHandle.of(PROFILE_ID))))
+                .thenReturn(UserHandle.of(USER_ID_1));
 
         when(mUserManagerInternal.getProfileParentId(anyInt()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -153,10 +165,33 @@ public class ThemeUserLifecycleTest {
     }
 
     @Test
-    public void loadUserStateAndNotifyStateManager_callsImpl() {
-        mThemeUserLifecycle.loadUserStateAndNotifyStateManager(USER_ID_1);
+    public void onUserStopped_callsImpl() {
+        SystemService.TargetUser targetUser = new SystemService.TargetUser(
+                new UserInfo(USER_ID_1, "test", 0));
 
+        mThemeUserLifecycle.onUserStopped(targetUser);
+
+        verify(mThemeManagerImpl).onUserStopped(USER_ID_1);
+    }
+
+    @Test
+    public void loadUserStateAndNotifyStateManager_callsImpl() {
+        when(mThemeManagerImpl.isUserLoaded(USER_ID_1)).thenReturn(false, true);
+
+        boolean loaded = mThemeUserLifecycle.loadUserStateAndNotifyStateManager(USER_ID_1);
+
+        assertThat(loaded).isTrue();
         verify(mThemeManagerImpl).onUserStart(USER_ID_1);
+    }
+
+    @Test
+    public void loadUserStateAndNotifyStateManager_whenAlreadyLoaded_doesNotCallOnUserStart() {
+        when(mThemeManagerImpl.isUserLoaded(USER_ID_1)).thenReturn(true);
+
+        boolean loaded = mThemeUserLifecycle.loadUserStateAndNotifyStateManager(USER_ID_1);
+
+        assertThat(loaded).isTrue();
+        verify(mThemeManagerImpl, never()).onUserStart(USER_ID_1);
     }
 
     @Test

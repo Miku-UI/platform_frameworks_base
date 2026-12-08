@@ -32,6 +32,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,12 +46,19 @@ import android.accessibilityservice.IAccessibilityServiceClient;
 import android.app.Instrumentation;
 import android.app.PendingIntent;
 import android.app.RemoteAction;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
+import android.os.Looper;
 import android.os.RemoteException;
 import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.DisabledOnRavenwood;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
 
 import androidx.annotation.NonNull;
@@ -63,14 +71,18 @@ import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutT
 import com.android.internal.util.IntPair;
 import com.android.server.accessibility.test.MessageCapturingHandler;
 
+
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +93,8 @@ import java.util.concurrent.Executors;
  * Tests for the AccessibilityManager by mocking the backing service.
  */
 @RunWith(AndroidJUnit4.class)
+@DisabledOnRavenwood(blockedBy = AccessibilityManager.class,
+        reason = "Full accessibility support required")
 public class AccessibilityManagerTest {
     private static final boolean WITH_A11Y_ENABLED = true;
     private static final boolean WITH_A11Y_DISABLED = false;
@@ -97,6 +111,9 @@ public class AccessibilityManagerTest {
             TEST_PENDING_INTENT);
     private static final int DISPLAY_ID = 22;
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @Mock private IAccessibilityManager mMockService;
     private MessageCapturingHandler mHandler;
     private Instrumentation mInstrumentation;
@@ -105,6 +122,7 @@ public class AccessibilityManagerTest {
 
     @Before
     public void setUp() throws Exception {
+        resetAccessibilityManagerSingleton();
         MockitoAnnotations.initMocks(this);
         mHandler = new MessageCapturingHandler(null);
         mInstrumentation = InstrumentationRegistry.getInstrumentation();
@@ -115,8 +133,34 @@ public class AccessibilityManagerTest {
     }
 
     @After
-    public void tearDown() {
-        mHandler.removeAllMessages();
+    public void tearDown() throws Exception {
+        if (mHandler != null) {
+            mHandler.removeAllMessages();
+        }
+        resetAccessibilityManagerSingleton();
+    }
+
+    /**
+     * Resets the static singleton via Reflection to guarantee test isolation
+     * and prevent static state pollution across different flag configurations.
+     */
+    private void resetAccessibilityManagerSingleton() throws Exception {
+        Field sInstanceSyncField = AccessibilityManager.class.getDeclaredField("sInstanceSync");
+        sInstanceSyncField.setAccessible(true);
+        Object lock = sInstanceSyncField.get(null);
+        synchronized (lock) {
+            try {
+                Field sInstanceField = AccessibilityManager.class.getDeclaredField("sInstance");
+                sInstanceField.setAccessible(true);
+                AccessibilityManager instance = (AccessibilityManager) sInstanceField.get(null);
+                if (instance != null) {
+                    instance.removeClient();
+                }
+                sInstanceField.set(null, null);
+            } catch (Exception e) {
+                android.util.Log.e("AccessibilityManagerTest", "Failed to reset singleton", e);
+            }
+        }
     }
 
 
@@ -226,6 +270,73 @@ public class AccessibilityManagerTest {
                 assertEquals("Accessibility off. Did you forget to check that?", ise.getMessage());
             }
         });
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_BATCH_ACCESSIBILITY_EVENTS)
+    public void testSendAccessibilityEvent_Legacy() throws Exception {
+        AccessibilityEvent sentEvent = new AccessibilityEvent();
+        sentEvent.setEventType(AccessibilityEvent.TYPE_VIEW_CLICKED);
+
+        AccessibilityManager manager = createManager(WITH_A11Y_ENABLED);
+        mInstrumentation.runOnMainSync(() -> {
+            manager.sendAccessibilityEvent(sentEvent);
+        });
+
+        verify(mMockService).sendAccessibilityEvent(eq(sentEvent), eq(UserHandle.USER_CURRENT));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_BATCH_ACCESSIBILITY_EVENTS)
+    public void testSendAccessibilityEvent_Batched() throws Exception {
+        AccessibilityEvent event1 = new AccessibilityEvent();
+        event1.setEventType(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        AccessibilityEvent event2 = new AccessibilityEvent();
+        event2.setEventType(AccessibilityEvent.TYPE_VIEW_FOCUSED);
+
+        AccessibilityManager manager = createManager(WITH_A11Y_ENABLED);
+        mInstrumentation.runOnMainSync(() -> {
+            manager.sendAccessibilityEvent(event1);
+            manager.sendAccessibilityEvent(event2);
+            manager.flushBatchedEvents();
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ParceledListSlice<AccessibilityEvent>> captor =
+                ArgumentCaptor.forClass(ParceledListSlice.class);
+        verify(mMockService).sendAccessibilityEvents(
+                captor.capture(), eq(UserHandle.USER_CURRENT));
+        List<AccessibilityEvent> sentEvents = captor.getValue().getList();
+        assertThat(sentEvents).hasSize(2);
+        assertThat(sentEvents.get(0).getEventType()).isEqualTo(event1.getEventType());
+        assertThat(sentEvents.get(1).getEventType()).isEqualTo(event2.getEventType());
+        assertThat(sentEvents.get(0)).isNotSameInstanceAs(event1);
+        assertThat(sentEvents.get(1)).isNotSameInstanceAs(event2);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_BATCH_ACCESSIBILITY_EVENTS)
+    public void testSendAccessibilityEvent_Batched_copiesEvents() throws Exception {
+        AccessibilityEvent event = new AccessibilityEvent();
+        event.setEventType(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        event.setContentDescription("Original");
+
+        AccessibilityManager manager = createManager(WITH_A11Y_ENABLED);
+        mInstrumentation.runOnMainSync(() -> {
+            manager.sendAccessibilityEvent(event);
+            // Modify the event immediately after sending
+            event.setContentDescription("Modified");
+            manager.flushBatchedEvents();
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ParceledListSlice<AccessibilityEvent>> captor =
+                ArgumentCaptor.forClass(ParceledListSlice.class);
+        verify(mMockService).sendAccessibilityEvents(
+                captor.capture(), eq(UserHandle.USER_CURRENT));
+        List<AccessibilityEvent> sentEvents = captor.getValue().getList();
+        assertThat(sentEvents).hasSize(1);
+        assertThat(sentEvents.get(0).getContentDescription().toString()).isEqualTo("Original");
     }
 
     @Test
@@ -397,5 +508,115 @@ public class AccessibilityManagerTest {
         public void interrupt() {
 
         }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FILTER_ACCESSIBILITY_EVENTS)
+    public void testIsEventTypeRelevant_FlagEnabled() throws Exception {
+        AccessibilityManager manager = createManager(WITH_A11Y_ENABLED);
+        // Default relevant event types is TYPES_ALL_MASK
+        assertThat(manager.isEventTypeRelevant(AccessibilityEvent.TYPE_VIEW_CLICKED)).isTrue();
+
+        // Update relevant event types to only TYPE_VIEW_CLICKED
+        manager.getClient().setRelevantEventTypes(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        mHandler.sendAllMessages();
+
+        assertThat(manager.isEventTypeRelevant(AccessibilityEvent.TYPE_VIEW_CLICKED)).isTrue();
+        assertThat(manager.isEventTypeRelevant(
+                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)).isFalse();
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FILTER_ACCESSIBILITY_EVENTS)
+    public void testIsEventTypeRelevant_FlagDisabled() throws Exception {
+        AccessibilityManager manager = createManager(WITH_A11Y_ENABLED);
+        // Default relevant event types is TYPES_ALL_MASK
+        assertThat(manager.isEventTypeRelevant(AccessibilityEvent.TYPE_VIEW_CLICKED)).isTrue();
+
+        // Update relevant event types to only TYPE_VIEW_CLICKED
+        manager.getClient().setRelevantEventTypes(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        mHandler.sendAllMessages();
+
+        // Should return true for ALL event types because it behaves like isEnabled()
+        // when flag is disabled
+        assertThat(manager.isEventTypeRelevant(AccessibilityEvent.TYPE_VIEW_CLICKED)).isTrue();
+        assertThat(manager.isEventTypeRelevant(
+                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESTRICT_CROSS_USER_CURRENT_TO_SYSTEM_CONTEXTS)
+    public void testGetInstance_withInteractAcrossUsers_flagEnabled_returnsContextUserId()
+            throws Exception {
+        Context mockContext = Mockito.mock(Context.class);
+        when(mockContext.getMainLooper()).thenReturn(Looper.getMainLooper());
+        when(mockContext.getResources()).thenReturn(
+                mInstrumentation.getContext().getResources());
+        when(mockContext.getApplicationContext()).thenReturn(mockContext);
+        when(mockContext.getUserId()).thenReturn(10);
+        when(mockContext.checkCallingOrSelfPermission(anyString()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mockContext.checkCallingOrSelfPermission(
+                eq(android.Manifest.permission.INTERACT_ACROSS_USERS)))
+                        .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        AccessibilityManager manager = AccessibilityManager.getInstance(mockContext);
+
+        Field userIdField = AccessibilityManager.class.getDeclaredField("mUserId");
+        userIdField.setAccessible(true);
+        int assignedUserId = (int) userIdField.get(manager);
+
+        assertThat(assignedUserId).isEqualTo(10);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_RESTRICT_CROSS_USER_CURRENT_TO_SYSTEM_CONTEXTS)
+    public void testGetInstance_withInteractAcrossUsers_flagDisabled_fallsBackToUserCurrent()
+            throws Exception {
+        Context mockContext = Mockito.mock(Context.class);
+        when(mockContext.getMainLooper()).thenReturn(Looper.getMainLooper());
+        when(mockContext.getResources()).thenReturn(
+                mInstrumentation.getContext().getResources());
+        when(mockContext.getApplicationContext()).thenReturn(mockContext);
+        when(mockContext.getUserId()).thenReturn(10);
+        when(mockContext.checkCallingOrSelfPermission(anyString()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mockContext.checkCallingOrSelfPermission(
+                eq(android.Manifest.permission.INTERACT_ACROSS_USERS)))
+                        .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        AccessibilityManager manager = AccessibilityManager.getInstance(mockContext);
+
+        Field userIdField = AccessibilityManager.class.getDeclaredField("mUserId");
+        userIdField.setAccessible(true);
+        int assignedUserId = (int) userIdField.get(manager);
+
+        assertThat(assignedUserId).isEqualTo(UserHandle.USER_CURRENT);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESTRICT_CROSS_USER_CURRENT_TO_SYSTEM_CONTEXTS)
+    public void
+            testGetInstance_withInteractAcrossUsersAndSystem_flagEnabled_fallsBackToUserCurrent()
+            throws Exception {
+        Context mockContext = Mockito.mock(Context.class);
+        when(mockContext.getMainLooper()).thenReturn(Looper.getMainLooper());
+        when(mockContext.getResources()).thenReturn(
+                mInstrumentation.getContext().getResources());
+        when(mockContext.getApplicationContext()).thenReturn(mockContext);
+        when(mockContext.getUserId()).thenReturn(UserHandle.USER_SYSTEM);
+        when(mockContext.checkCallingOrSelfPermission(anyString()))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mockContext.checkCallingOrSelfPermission(
+                eq(android.Manifest.permission.INTERACT_ACROSS_USERS)))
+                        .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        AccessibilityManager manager = AccessibilityManager.getInstance(mockContext);
+
+        Field userIdField = AccessibilityManager.class.getDeclaredField("mUserId");
+        userIdField.setAccessible(true);
+        int assignedUserId = (int) userIdField.get(manager);
+
+        assertThat(assignedUserId).isEqualTo(UserHandle.USER_CURRENT);
     }
 }

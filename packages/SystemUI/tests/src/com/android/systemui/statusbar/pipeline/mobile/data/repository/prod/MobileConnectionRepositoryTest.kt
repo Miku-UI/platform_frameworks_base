@@ -21,8 +21,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.ConnectivityManager.NetworkCallback
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
+import android.net.Network
 import android.telephony.AccessNetworkConstants.TRANSPORT_TYPE_WLAN
 import android.telephony.AccessNetworkConstants.TRANSPORT_TYPE_WWAN
 import android.telephony.CarrierConfigManager.KEY_INFLATE_SIGNAL_STRENGTH_BOOL
@@ -73,7 +72,6 @@ import android.telephony.satellite.NtnSignalStrength.NTN_SIGNAL_STRENGTH_GREAT
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.settingslib.mobile.MobileMappings
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.flags.FakeFeatureFlagsClassic
@@ -792,7 +790,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_usesBroadcastInfo_returnsDerived() =
         testScope.runTest {
             var latest: NetworkNameModel? = null
@@ -810,25 +807,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_usesBroadcastInfo_returnsDerived_flagOff() =
-        testScope.runTest {
-            var latest: NetworkNameModel? = null
-            val job = underTest.networkName.onEach { latest = it }.launchIn(this)
-
-            val intent = spnIntent()
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            captor.lastValue.onReceive(context, intent)
-
-            // spnIntent() sets all values to true and test strings
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-            job.cancel()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_broadcastNotForThisSubId_keepsOldValue() =
         testScope.runTest {
             var latest: NetworkNameModel? = null
@@ -853,32 +831,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_broadcastNotForThisSubId_keepsOldValue_flagOff() =
-        testScope.runTest {
-            var latest: NetworkNameModel? = null
-            val job = underTest.networkName.onEach { latest = it }.launchIn(this)
-
-            val intent = spnIntent()
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            captor.lastValue.onReceive(context, intent)
-
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-            // WHEN an intent with a different subId is sent
-            val wrongSubIntent = spnIntent(subId = 101)
-
-            captor.lastValue.onReceive(context, wrongSubIntent)
-
-            // THEN the previous intent's name is still used
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-            job.cancel()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_broadcastHasNoData_updatesToDefault() =
         testScope.runTest {
             var latest: NetworkNameModel? = null
@@ -901,30 +853,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_broadcastHasNoData_updatesToDefault_flagOff() =
-        testScope.runTest {
-            var latest: NetworkNameModel? = null
-            val job = underTest.networkName.onEach { latest = it }.launchIn(this)
-
-            val intent = spnIntent()
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            captor.lastValue.onReceive(context, intent)
-
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-            val intentWithoutInfo = spnIntent(showSpn = false, showPlmn = false)
-
-            captor.lastValue.onReceive(context, intentWithoutInfo)
-
-            assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
-
-            job.cancel()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_usingEagerStrategy_retainsNameBetweenSubscribers() =
         testScope.runTest {
             // Use the [StateFlow.value] getter so we can prove that the collection happens
@@ -944,27 +872,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_usingEagerStrategy_retainsNameBetweenSubscribers_flagOff() =
-        testScope.runTest {
-            // Use the [StateFlow.value] getter so we can prove that the collection happens
-            // even when there is no [Job]
-
-            // Starts out default
-            assertThat(underTest.networkName.value).isEqualTo(DEFAULT_NAME_MODEL)
-
-            val intent = spnIntent()
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            captor.lastValue.onReceive(context, intent)
-
-            // The value is still there despite no active subscribers
-            assertThat(underTest.networkName.value)
-                .isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_allFieldsSet_prioritizesDataSpnOverSpn() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -985,7 +892,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_spnAndPlmn_fallbackToSpnWhenNullDataSpn() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1006,28 +912,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_allFieldsSet_flagOff() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.networkName)
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-
-            val intent =
-                spnIntent(
-                    subId = SUB_1_ID,
-                    showSpn = true,
-                    spn = SPN,
-                    dataSpn = DATA_SPN,
-                    showPlmn = true,
-                    plmn = PLMN,
-                )
-            captor.lastValue.onReceive(context, intent)
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNotNull_showSpn_spnNull_dataSpnNotNull() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1047,7 +931,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNotNull_showSpn_spnNotNull_dataSpnNull() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1064,26 +947,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
                 )
             captor.lastValue.onReceive(context, intent)
             assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$SPN"))
-        }
-
-    @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_showPlmn_plmnNotNull_showSpn_spnNull_dataSpnNotNull_flagOff() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.networkName)
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            val intent =
-                spnIntent(
-                    subId = SUB_1_ID,
-                    showSpn = true,
-                    spn = null,
-                    dataSpn = DATA_SPN,
-                    showPlmn = true,
-                    plmn = PLMN,
-                )
-            captor.lastValue.onReceive(context, intent)
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
         }
 
     @Test
@@ -1106,7 +969,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1126,7 +988,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn_dataSpnNull() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1146,7 +1007,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn_bothSpnNull() =
         testScope.runTest {
             val latest by collectLastValue(underTest.networkName)
@@ -1163,26 +1023,6 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
                 )
             captor.lastValue.onReceive(context, intent)
             assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
-        }
-
-    @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_showPlmn_plmnNull_showSpn_flagOff() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.networkName)
-            val captor = argumentCaptor<BroadcastReceiver>()
-            verify(context).registerReceiver(captor.capture(), any())
-            val intent =
-                spnIntent(
-                    subId = SUB_1_ID,
-                    showSpn = true,
-                    spn = SPN,
-                    dataSpn = DATA_SPN,
-                    showPlmn = true,
-                    plmn = null,
-                )
-            captor.lastValue.onReceive(context, intent)
-            assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$DATA_SPN"))
         }
 
     @Test
@@ -1407,6 +1247,63 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
         }
 
     @Test
+    fun hasPrioritizedCaps_multipleNetworks_trueWhenOneNetworkIsLostAndOneStillExists() =
+        testScope.runTest {
+            val latest by collectLastValue(underTest.hasPrioritizedNetworkCapabilities)
+
+            val net1 = testNetwork(netId = 1)
+            val net2 = testNetwork(netId = 2)
+
+            val callback: NetworkCallback =
+                withArgCaptor<NetworkCallback> {
+                    verify(connectivityManager).registerNetworkCallback(any(), capture())
+                }
+
+            // WHEN there are 2 networks that have prioritized capabilities
+            callback.onAvailable(net1)
+            callback.onAvailable(net2)
+
+            assertThat(latest).isTrue()
+
+            // WHEN one of them is lost
+            callback.onLost(net1)
+
+            // THEN we still track the remaining one
+            assertThat(latest).isTrue()
+        }
+
+    @Test
+    fun hasPrioritizedCaps_multipleNetworks_falseOnceAllNetworksAreLost() =
+        testScope.runTest {
+            val latest by collectLastValue(underTest.hasPrioritizedNetworkCapabilities)
+
+            val net1 = testNetwork(netId = 1)
+            val net2 = testNetwork(netId = 2)
+
+            val callback: NetworkCallback =
+                withArgCaptor<NetworkCallback> {
+                    verify(connectivityManager).registerNetworkCallback(any(), capture())
+                }
+
+            // WHEN there are 2 networks that have prioritized capabilities
+            callback.onAvailable(net1)
+            callback.onAvailable(net2)
+
+            assertThat(latest).isTrue()
+
+            // WHEN one of them is lost
+            callback.onLost(net1)
+
+            assertThat(latest).isTrue()
+
+            // WHEN the last network is lost
+            callback.onLost(net2)
+
+            // THEN we report false
+            assertThat(latest).isFalse()
+        }
+
+    @Test
     fun satelliteLevel_updatesWithCallback() =
         testScope.runTest {
             val latest by collectLastValue(underTest.satelliteLevel)
@@ -1447,6 +1344,9 @@ abstract class MobileConnectionRepositoryTest : SysuiTestCase() {
             putExtra(EXTRA_SHOW_PLMN, showPlmn)
             putExtra(EXTRA_PLMN, plmn)
         }
+
+    private fun testNetwork(netId: Int = 0) =
+        mock<Network>().also { whenever(it.netId).thenReturn(netId) }
 
     companion object {
         const val SUB_1_ID = 1

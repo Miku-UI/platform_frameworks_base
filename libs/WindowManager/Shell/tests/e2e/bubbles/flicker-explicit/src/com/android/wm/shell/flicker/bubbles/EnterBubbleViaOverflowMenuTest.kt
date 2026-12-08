@@ -18,14 +18,14 @@ package com.android.wm.shell.flicker.bubbles
 
 import android.platform.test.annotations.Presubmit
 import android.platform.test.annotations.RequiresFlagsDisabled
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.NavBar
 import android.tools.device.apphelpers.MessagingAppHelper
 import android.tools.traces.component.ComponentNameMatcher
 import android.tools.traces.component.ComponentNameMatcher.Companion.BUBBLE
 import android.tools.traces.component.ComponentNameMatcher.Companion.LAUNCHER
 import androidx.test.filters.RequiresDevice
-import com.android.wm.shell.Flags
+import com.android.wm.shell.Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING
+import com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_PINNING
 import com.android.wm.shell.Utils.testSetupRule
 import com.android.wm.shell.flicker.bubbles.testcase.MultipleBubbleExpandBubbleAppTestCases
 import com.android.wm.shell.flicker.bubbles.utils.BubbleFlickerTestHelper.dismissBubbleAppViaBubbleBarItem
@@ -35,6 +35,7 @@ import com.android.wm.shell.flicker.bubbles.utils.BubbleFlickerTestHelper.launch
 import com.android.wm.shell.flicker.bubbles.utils.RecordTraceWithTransitionRule
 import com.android.wm.shell.flicker.bubbles.utils.RunOncePerParameterRule
 import org.junit.FixMethodOrder
+import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,9 +64,10 @@ import org.junit.runners.Parameterized.Parameters
  * - [BubbleFlickerTestBase]
  * - [MultipleBubbleExpandBubbleAppTestCases]
  */
-// TODO(b/479182156) Remove this when bubbling is supported in desktop mode.
-@RequiresFlagsDisabled(Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING)
-@RequiresFlagsEnabled(Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE)
+// TODO(b/479182156) Remove FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING when bubbling is
+//  supported in desktop mode.
+// TODO(b/502625345) Migrate tests to execute with pinning enabled.
+@RequiresFlagsDisabled(FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING, FLAG_ENABLE_BUBBLE_PINNING)
 @RequiresDevice
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @Presubmit
@@ -81,7 +83,7 @@ class EnterBubbleViaOverflowMenuTest(navBar: NavBar) :
                 setUpBeforeTransition = {
                     // Launch and dismiss a bubble app to make it show in overflow.
                     launchBubbleViaBubbleMenu(testApp, tapl, wmHelper)
-                    if (tapl.isTablet) {
+                    if (tapl.launcherProcessInfo.isLargeScreen) {
                         dismissBubbleAppViaBubbleBarItem(testApp, wmHelper)
                     } else {
                         dismissBubbleAppViaFloatingBubbleView(testApp, wmHelper)
@@ -110,6 +112,8 @@ class EnterBubbleViaOverflowMenuTest(navBar: NavBar) :
     override val traceDataReader
         get() = recordTraceWithTransitionRule.reader
 
+    // TODO(b/497009985) - remove ignore annotation
+    @Ignore("Need to investigate")
     @Test
     override fun focusChanges() {
         focusEventSubject.focusChanges(

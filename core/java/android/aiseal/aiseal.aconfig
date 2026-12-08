@@ -8,3 +8,18 @@ flag {
   description: "Flag for enabling AiSeal API for host applications"
   bug: "419522842"
 }
+
+flag {
+  name: "aiseal_enable_ramdump"
+  namespace: "virtualization"
+  description: "Flag for enabling AiSeal ramdump"
+  bug: "487738306"
+}
+
+flag {
+  name: "aiseal_memory_sharing_api"
+  is_exported: true
+  namespace: "virtualization"
+  description: "Flag for enabling API for sharing memory to VM"
+  bug: "515750955"
+}

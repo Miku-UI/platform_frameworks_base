@@ -17,23 +17,30 @@
 package com.android.wm.shell.desktopmode
 
 import android.os.IBinder
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.SurfaceControl
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
+import android.view.WindowManager.TRANSIT_OPEN
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.StubTransaction
 import com.android.testing.wm.util.TransitionInfoBuilder
+import com.android.window.flags.Flags
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.desktopmode.multidesks.DesksTransitionObserver
+import com.android.wm.shell.desktopmode.trampolines.TrampolineLaunchTransitionObserver
 import com.android.wm.shell.transition.FocusTransitionObserver
 import java.util.Optional
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito
+import org.mockito.kotlin.any
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 
 /**
@@ -50,6 +57,8 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
     private val desktopImeHandler = mock<DesktopImeHandler>()
     private val desktopBackNavTransitionObserver = mock<DesktopBackNavTransitionObserver>()
     private val desktopModeLoggerTransitionObserver = mock<DesktopModeLoggerTransitionObserver>()
+    private val trampolineLaunchTransitionObserver = mock<TrampolineLaunchTransitionObserver>()
+    private val desktopTasksTransitionObserver = mock<DesktopTasksTransitionObserver>()
     private lateinit var transitionObserver: DesktopInOrderTransitionObserver
 
     @Before
@@ -62,10 +71,13 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
                 Optional.of(desktopImeHandler),
                 Optional.of(desktopBackNavTransitionObserver),
                 desktopModeLoggerTransitionObserver,
+                trampolineLaunchTransitionObserver,
+                Optional.of(desktopTasksTransitionObserver),
             )
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun onTransitionReady_forwardsToDesktopImmersiveController() {
         val transition = Mockito.mock(IBinder::class.java)
         val info = TransitionInfoBuilder(TRANSIT_CHANGE, 0).build()
@@ -78,6 +90,7 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun onTransitionMerged_forwardsToDesktopImmersiveController() {
         val merged = Mockito.mock(IBinder::class.java)
         val playing = Mockito.mock(IBinder::class.java)
@@ -88,6 +101,7 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun onTransitionStarting_forwardsToDesktopImmersiveController() {
         val transition = Mockito.mock(IBinder::class.java)
 
@@ -97,6 +111,7 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun onTransitionFinished_forwardsToDesktopImmersiveController() {
         val transition = Mockito.mock(IBinder::class.java)
 
@@ -135,6 +150,28 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_TRAMPOLINE_LAUNCH_TASK_CLEANUP)
+    fun onTransitionReady_trampolineFlagDisabled_doesntForwardToTrampolineTransitionObserver() {
+        val transition = Mockito.mock(IBinder::class.java)
+        val info = TransitionInfoBuilder(TRANSIT_OPEN, /* flags= */ 0).build()
+
+        transitionObserver.onTransitionReady(transition, info, StubTransaction(), StubTransaction())
+
+        verify(trampolineLaunchTransitionObserver, never()).onTransitionReady(any())
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TRAMPOLINE_LAUNCH_TASK_CLEANUP)
+    fun onTransitionReady_trampolineFlagEnabled_forwardToTrampolineTransitionObserver() {
+        val transition = Mockito.mock(IBinder::class.java)
+        val info = TransitionInfoBuilder(TRANSIT_OPEN, /* flags= */ 0).build()
+
+        transitionObserver.onTransitionReady(transition, info, StubTransaction(), StubTransaction())
+
+        verify(trampolineLaunchTransitionObserver).onTransitionReady(info)
+    }
+
+    @Test
     fun onTransitionReady_forwardsToDesktopModeLoggerTransitionObserver() {
         val transition = Mockito.mock(IBinder::class.java)
         val info = TransitionInfoBuilder(TRANSIT_CHANGE, /* flags= */ 0).build()
@@ -164,5 +201,29 @@ class DesktopInOrderTransitionObserverTest : ShellTestCase() {
         inorder
             .verify(desktopModeLoggerTransitionObserver)
             .onTransitionFinished(transition, aborted)
+    }
+
+    @Test
+    fun onTransitionReady_forwardsToDesktopTasksTransitionObserver() {
+        val transition = Mockito.mock(IBinder::class.java)
+        val info = TransitionInfoBuilder(TRANSIT_CHANGE, /* flags= */ 0).build()
+        val startT = mock<SurfaceControl.Transaction>()
+        val finishT = mock<SurfaceControl.Transaction>()
+
+        val inorder = inOrder(desktopBackNavTransitionObserver, desktopTasksTransitionObserver)
+
+        transitionObserver.onTransitionReady(transition, info, startT, finishT)
+
+        inorder.verify(desktopBackNavTransitionObserver).onTransitionReady(transition, info)
+        inorder.verify(desktopTasksTransitionObserver).onTransitionReady(transition, info)
+    }
+
+    @Test
+    fun onTransitionFinished_forwardsToDesktopTasksTransitionObserver() {
+        val transition = Mockito.mock(IBinder::class.java)
+
+        transitionObserver.onTransitionFinished(transition, /* aborted= */ false)
+
+        verify(desktopTasksTransitionObserver).onTransitionFinished(transition)
     }
 }

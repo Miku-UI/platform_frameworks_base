@@ -27,8 +27,11 @@
 #include <utils/RefBase.h>
 #include <utils/Timers.h>
 
+#include <chrono>
 #include <future>
 #include <mutex>
+
+#include "FrameProvider.h"
 
 namespace android {
 
@@ -52,10 +55,7 @@ public:
  */
 class AnimatedImageDrawable : public SkDrawable {
 public:
-    // bytesUsed includes the approximate sizes of the SkAnimatedImage and the SkPictures in the
-    // Snapshots.
-    AnimatedImageDrawable(sk_sp<SkAnimatedImage> animatedImage, size_t bytesUsed,
-                          SkEncodedImageFormat format);
+    AnimatedImageDrawable(std::unique_ptr<FrameProvider> frameProvider, size_t bytesUsed);
 
     /**
      * This updates the internal time and returns true if the image needs
@@ -82,7 +82,7 @@ public:
     // Draw to software canvas, and return time to next draw.
     // 0 means the animation is not running.
     // -1 means the animation advanced to the final frame.
-    int drawStaging(SkCanvas* canvas);
+    std::chrono::milliseconds drawStaging(SkCanvas* canvas);
 
     // Returns true if the animation was started; false otherwise (e.g. it was
     // already running)
@@ -91,31 +91,21 @@ public:
     // already stopped)
     bool stop();
     bool isRunning();
-    int getRepetitionCount() const { return mSkAnimatedImage->getRepetitionCount(); }
-    void setRepetitionCount(int count) { mSkAnimatedImage->setRepetitionCount(count); }
+    int getRepetitionCount() const { return mFrameProvider->getRepetitionCount(); }
+    void setRepetitionCount(int count) { mFrameProvider->setRepetitionCount(count); }
     // Returns true if the filter mode is set to linear sampling; false if it is
     // set to nearest neighbor sampling.
-    bool getFilterBitmap() const;
+    bool getFilterBitmap() const { return mFrameProvider->getFilterBitmap(); }
     // Returns true if the filter mode was changed; false otherwise.
-    bool setFilterBitmap(bool filterBitmap);
+    bool setFilterBitmap(bool filterBitmap) {
+        return mFrameProvider->setFilterBitmap(filterBitmap);
+    }
 
     void setOnAnimationEndListener(std::unique_ptr<OnAnimationEndListener> listener) {
         mEndListener = std::move(listener);
     }
 
     void setOnFrameRateHintListener(std::unique_ptr<OnFrameRateHintListener> listener);
-
-    struct Snapshot {
-        sk_sp<SkPicture> mPic;
-        int mDurationMS;
-
-        Snapshot() = default;
-
-        Snapshot(Snapshot&&) = default;
-        Snapshot& operator=(Snapshot&&) = default;
-
-        PREVENT_COPY_AND_ASSIGN(Snapshot);
-    };
 
     // These are only called on AnimatedImageThread.
     Snapshot decodeNextFrame();
@@ -127,9 +117,8 @@ protected:
     void onDraw(SkCanvas* canvas) override;
 
 private:
-    sk_sp<SkAnimatedImage> mSkAnimatedImage;
+    std::unique_ptr<FrameProvider> mFrameProvider;
     const size_t mBytesUsed;
-    const SkEncodedImageFormat mFormat;
 
     bool mRunning = false;
     bool mStarting = false;
@@ -154,9 +143,6 @@ private:
     // should be short.
     std::mutex mSwapLock;
 
-    // Locked when mSkAnimatedImage is being updated or drawn.
-    std::mutex mImageLock;
-
     struct Properties {
         int mAlpha = SK_AlphaOPAQUE;
         sk_sp<SkColorFilter> mColorFilter;
@@ -176,7 +162,6 @@ private:
 
     int mLastFrameDurationMs = -1;
 
-    int adjustFrameDuration(int);
     int currentFrameDuration();
 };
 

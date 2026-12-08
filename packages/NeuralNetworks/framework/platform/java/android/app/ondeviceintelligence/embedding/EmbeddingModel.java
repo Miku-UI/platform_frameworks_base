@@ -16,8 +16,10 @@
 
 package android.app.ondeviceintelligence.embedding;
 
+import com.android.internal.annotations.VisibleForTesting;
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.IntDef;
@@ -30,6 +32,7 @@ import android.app.ondeviceintelligence.DownloadCallback;
 import android.app.ondeviceintelligence.ModelDownloadCallback;
 import android.app.ondeviceintelligence.Feature;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceException;
+import android.app.ondeviceintelligence.BaseOnDeviceModel;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceManager;
 import android.app.ondeviceintelligence.OnDeviceModel;
 import android.app.ondeviceintelligence.FeatureDetails;
@@ -63,13 +66,12 @@ import java.util.stream.Collectors;
  *
  * <p>Embeddings are vector representations of data (e.g., text) that capture semantic meaning. They
  * are useful for applications such as semantic search, clustering, and similarity detection.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q2)
-public final class EmbeddingModel implements OnDeviceModel, Parcelable {
-    /** @hide */
+public final class EmbeddingModel extends BaseOnDeviceModel implements Parcelable {
+
+    @Hide
     @IntDef(value = {MODALITY_TEXT, MODALITY_IMAGE, MODALITY_AUDIO})
     @Retention(RetentionPolicy.SOURCE)
     @Target({ElementType.TYPE_USE, ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD})
@@ -127,7 +129,6 @@ public final class EmbeddingModel implements OnDeviceModel, Parcelable {
      *
      * <p>Note: This constructor was added internally in Android 17 release.
      *
-     * <p>// TODO:b/492256294 - Move to a builder pattern.
      *
      * @param feature The internal feature.
      * @param modelSignature The signature of the model.
@@ -137,10 +138,8 @@ public final class EmbeddingModel implements OnDeviceModel, Parcelable {
      * @param supportedLocales The list of supported locales.
      * @param releaseDate The release date of the model.
      * @param shutDownDate The shutdown date of the model.
-     *
-     * @hide
      */
-    @UnsupportedAppUsage
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public EmbeddingModel(
             @NonNull Feature feature,
             @NonNull String modelSignature,
@@ -163,11 +162,26 @@ public final class EmbeddingModel implements OnDeviceModel, Parcelable {
 
     /**
      * Sets the manager for this model.
-     *
-     * @hide
      */
+    @Hide
+    @Override
+    @VisibleForTesting
     public void setOnDeviceIntelligenceManager(@NonNull OnDeviceIntelligenceManager manager) {
         mManager = manager;
+    }
+
+    @Hide
+    @Override
+    @Nullable
+    public OnDeviceIntelligenceManager getManager() {
+        return mManager;
+    }
+
+    @Hide
+    @Override
+    @Nullable
+    public Feature getFeature() {
+        return mFeature;
     }
 
     /** Returns the unique signature of the model. */
@@ -225,10 +239,9 @@ public final class EmbeddingModel implements OnDeviceModel, Parcelable {
      * <p>Returns null if the release date is unknown or unset.
      *
      * <p>Note: This method was added internally in Android 17 release.
-     * @hide
      */
     @Nullable
-    @UnsupportedAppUsage
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
     public LocalDate getReleaseDate() {
         return mReleaseDate;
     }
@@ -260,11 +273,10 @@ public final class EmbeddingModel implements OnDeviceModel, Parcelable {
      * <p>Returns null if the shutdown date is unknown or unset.
      *
      * <p>Note: This method was added internally in Android 17 release.
-     * @hide
      */
     @Nullable
-    @UnsupportedAppUsage
-    public LocalDate getShutDownDate() {
+    @FlaggedApi(Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public LocalDate getShutdownDate() {
         return mShutDownDate;
     }
 

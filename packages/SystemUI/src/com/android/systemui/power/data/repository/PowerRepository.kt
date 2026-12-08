@@ -23,6 +23,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
 import com.android.app.tracing.coroutines.flow.traceAs
 import com.android.keyguard.UserActivityNotifier
 import com.android.systemui.Flags
@@ -54,6 +56,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Defines interface for classes that act as source of truth for power-related data. */
 interface PowerRepository {
@@ -107,6 +110,11 @@ interface PowerRepository {
     /** More granular display states, mainly for use in dozing. */
     val dozeScreenState: MutableStateFlow<DozeScreenStateModel>
 
+    /**
+     * Timestamp of the last user touch in uptimeMillis. Sourced from [SystemClock.uptimeMillis].
+     */
+    val lastUserTouchTime: StateFlow<Long>
+
     /** Wakes up the device. */
     fun wakeUp(why: String, @PowerManager.WakeReason wakeReason: Int)
 
@@ -146,14 +154,12 @@ interface PowerRepository {
             } else {
                 wakefulness.value.powerButtonLaunchGestureTriggered
             },
-        asleepOrWakingFromPreviouslyEnteredDevice: Boolean =
+        asleepFromPreviouslyEnteredDevice: Boolean =
             if (SceneContainerFlag.isEnabled) {
                 if (Flags.wakefulnessEventsSharedFlow()) {
-                    wakefulnessEvents.replayCache
-                        .first()
-                        .asleepOrWakingFromPreviouslyEnteredDevice()
+                    wakefulnessEvents.replayCache.first().asleepFromPreviouslyEnteredDevice()
                 } else {
-                    wakefulness.value.asleepOrWakingFromPreviouslyEnteredDevice()
+                    wakefulness.value.asleepFromPreviouslyEnteredDevice()
                 }
             } else {
                 false
@@ -162,6 +168,12 @@ interface PowerRepository {
 
     /** Updates the screen power state. */
     fun setScreenPowerState(state: ScreenPowerState)
+
+    /**
+     * Sets whether System UI will render the screen off animation. If false, then display manager
+     * will screenshot the display contents and fade to black.
+     */
+    fun setControlScreenOff(controlScreenOff: Boolean)
 
     /** Notifies the repository that a double tap power button launch gesture has been detected. */
     fun onPowerButtonLaunchEvent(event: PowerButtonLaunchEvent)
@@ -179,9 +191,13 @@ constructor(
     private val systemClock: SystemClock,
     dispatcher: BroadcastDispatcher,
     private val userActivityNotifier: UserActivityNotifier,
+    private val context: Context,
 ) : PowerRepository {
 
     override val dozeScreenState = MutableStateFlow(DozeScreenStateModel.UNKNOWN)
+
+    private val _lastUserTouchTime = MutableStateFlow(0L)
+    override val lastUserTouchTime = _lastUserTouchTime.asStateFlow()
 
     override val isInteractive: StateFlow<Boolean> =
         if (SceneContainerFlag.isEnabled) {
@@ -242,16 +258,16 @@ constructor(
         lastWakeReason: WakeSleepReason,
         lastSleepReason: WakeSleepReason,
         powerButtonLaunchGestureTriggered: Boolean,
-        asleepOrWakingFromPreviouslyEnteredDevice: Boolean,
+        asleepFromPreviouslyEnteredDevice: Boolean,
     ) {
-        if (Flags.wakefulnessEventsSharedFlow()) {
+        if (Flags.wakefulnessEventsSharedFlow() && SceneContainerFlag.isEnabled) {
             _wakefulnessEvents.tryEmit(
                 WakefulnessModel(
                     rawState,
                     lastWakeReason,
                     lastSleepReason,
                     powerButtonLaunchGestureTriggered,
-                    asleepOrWakingFromPreviouslyEnteredDevice,
+                    asleepFromPreviouslyEnteredDevice,
                 )
             )
         } else {
@@ -261,7 +277,7 @@ constructor(
                     lastWakeReason,
                     lastSleepReason,
                     powerButtonLaunchGestureTriggered,
-                    asleepOrWakingFromPreviouslyEnteredDevice,
+                    asleepFromPreviouslyEnteredDevice,
                 )
         }
     }
@@ -286,22 +302,43 @@ constructor(
         )
     }
 
+    override fun setControlScreenOff(controlScreenOff: Boolean) {
+        backgroundScope.launch {
+            if (controlScreenOff && getAnimationsDisabled()) {
+                Log.i(TAG, "setControlScreenOff(true), but animations are disabled.")
+            }
+
+            // Confusingly named method for controlling screen off. This doesn't actually set
+            // whether we doze. It's more setting whether we want it to do a screen off animation
+            // (or not) prior to dozing. If we want to control it, we pass false, saying doze
+            // sometime after "not playing a screen off animation". If we want to retain normal
+            // screen off behavior, we pass true, asking it to screen off and then doze afterward.
+            Log.i(TAG, "Setting control screen off = $controlScreenOff.")
+            manager.setDozeAfterScreenOff(!controlScreenOff)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     override fun userTouch(noChangeLights: Boolean) {
+        val now = systemClock.uptimeMillis()
+        _lastUserTouchTime.value = now
         val pmFlags = if (noChangeLights) PowerManager.USER_ACTIVITY_FLAG_NO_CHANGE_LIGHTS else 0
         if (Flags.bouncerUiRevamp()) {
             userActivityNotifier.notifyUserActivity(
-                timeOfActivity = systemClock.uptimeMillis(),
+                timeOfActivity = now,
                 event = PowerManager.USER_ACTIVITY_EVENT_TOUCH,
                 flags = pmFlags,
             )
         } else {
-            manager.userActivity(
-                systemClock.uptimeMillis(),
-                PowerManager.USER_ACTIVITY_EVENT_TOUCH,
-                pmFlags,
-            )
+            manager.userActivity(now, PowerManager.USER_ACTIVITY_EVENT_TOUCH, pmFlags)
         }
+    }
+
+    private fun getAnimationsDisabled(): Boolean {
+        return Settings.Global.getString(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+        ) == "0"
     }
 
     companion object {

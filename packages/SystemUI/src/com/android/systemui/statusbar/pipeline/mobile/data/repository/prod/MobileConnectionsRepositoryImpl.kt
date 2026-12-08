@@ -46,6 +46,7 @@ import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.AirplaneModeRepository
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
+import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.data.MobileInputLogger
 import com.android.systemui.statusbar.pipeline.mobile.data.model.NetworkNameModel
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
@@ -55,6 +56,7 @@ import com.android.systemui.statusbar.pipeline.mobile.util.SubscriptionManagerPr
 import com.android.systemui.statusbar.pipeline.shared.data.repository.ConnectivityRepository
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.WifiRepository
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
+import com.android.systemui.util.kotlin.mapDirect
 import com.android.systemui.util.kotlin.pairwise
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import java.io.PrintWriter
@@ -192,14 +194,14 @@ constructor(
     /** Eager flow to determine the device-based emergency calls only state */
     override val isDeviceEmergencyCallCapable: StateFlow<Boolean> =
         serviceStateChangedEvent
-            .mapLatest {
+            .mapDirect {
                 // TODO(b/400460777): check for hasSystemFeature only once
                 val hasRadioAccess: Boolean =
                     context.packageManager.hasSystemFeature(
                         PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS
                     )
                 if (!hasRadioAccess) {
-                    return@mapLatest false
+                    return@mapDirect false
                 }
 
                 val modems = telephonyManager.activeModemCount
@@ -307,7 +309,7 @@ constructor(
     override val defaultDataSubRatConfig: StateFlow<Config?> =
         merge(defaultDataSubId, carrierConfigChangedEvent)
             .onStart { emit(Unit) }
-            .mapLatest { Config.readConfig(context) }
+            .mapDirect { Config.readConfig(context) }
             .distinctUntilChanged()
             .onEach { logger.logDefaultDataSubRatConfig(it) }
             .stateIn(scope, SharingStarted.WhileSubscribed(), initialValue = null)
@@ -360,7 +362,11 @@ constructor(
         }
 
     override val mobileIsDefault: StateFlow<Boolean> =
-        connectivityRepository.defaultConnections
+        (if (NewSatelliteIcon.isEnabled) {
+                connectivityRepository.resolvedConnections
+            } else {
+                connectivityRepository.defaultConnections
+            })
             .map { it.mobile.isDefault }
             .distinctUntilChanged()
             .logDiffsForTable(
@@ -384,7 +390,11 @@ constructor(
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
     override val defaultConnectionIsValidated: StateFlow<Boolean> =
-        connectivityRepository.defaultConnections
+        (if (NewSatelliteIcon.isEnabled) {
+                connectivityRepository.resolvedConnections
+            } else {
+                connectivityRepository.defaultConnections
+            })
             .map { it.isValidated }
             .distinctUntilChanged()
             .logDiffsForTable(

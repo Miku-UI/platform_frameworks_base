@@ -45,14 +45,14 @@ import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.PackageManagerInternal;
 import android.content.res.Resources;
 import android.database.ContentObserver;
-import android.hardware.devicestate.DeviceState;
-import android.hardware.devicestate.DeviceStateManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.TriggerEvent;
 import android.hardware.TriggerEventListener;
+import android.hardware.devicestate.DeviceState;
+import android.hardware.devicestate.DeviceStateManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -1577,8 +1577,7 @@ public class DeviceIdleController extends SystemService
             mDefaultUseNonWakeUpDeepAlarms =
                     res.getBoolean(
                             com.android.internal.R.bool.device_idle_use_non_wakeup_deep_alarms)
-                            && isWatch() //  currently available only for watches.
-                            && Flags.allowNonWakeUpDeepAlarms();
+                            && isWatch(); //  currently available only for watches.
             FLEX_TIME_SHORT = mDefaultFlexTimeShort;
             LIGHT_IDLE_AFTER_INACTIVE_TIMEOUT = mDefaultLightIdleAfterInactiveTimeout;
             LIGHT_IDLE_TIMEOUT = mDefaultLightIdleTimeout;
@@ -3323,8 +3322,7 @@ public class DeviceIdleController extends SystemService
             ApplicationInfo ai = mPackageManager.getApplicationInfoAsUser(packageName, 0, userId);
             addPowerSaveTempWhitelistAppDirectInternal(
                     callingUid, ai.uid, durationMs, tempAllowListType, sync, reasonCode, reason);
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()
-                    && ai.pccUid != Process.INVALID_UID) {
+            if (ai.pccUid != Process.INVALID_UID) {
                 addPowerSaveTempWhitelistAppDirectInternal(
                         callingUid, ai.pccUid, durationMs, tempAllowListType,
                         sync, reasonCode, reason);
@@ -3399,8 +3397,7 @@ public class DeviceIdleController extends SystemService
             final ApplicationInfo ai = mPackageManager
                     .getApplicationInfoAsUser(packageName, 0, userId);
             removePowerSaveTempWhitelistAppDirectInternal(ai.uid);
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()
-                    && ai.pccUid != Process.INVALID_UID) {
+            if (ai.pccUid != Process.INVALID_UID) {
                 removePowerSaveTempWhitelistAppDirectInternal(ai.pccUid);
             }
         } catch (NameNotFoundException e) {
@@ -4500,16 +4497,14 @@ public class DeviceIdleController extends SystemService
     private void addAppAndPccIdLocked(
             String pkg, int appId, SparseBooleanArray outAppIds) {
         outAppIds.put(appId, true);
-        if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-            try {
-                ApplicationInfo ai =
-                        mPackageManager.getApplicationInfo(pkg, PackageManager.MATCH_ANY_USER);
-                if (ai.pccUid != Process.INVALID_UID) {
-                    outAppIds.put(ai.pccUid, true);
-                }
-            } catch (NameNotFoundException e) {
-                // Package not found or not initialized; ignore discovery for this build cycle.
+        try {
+            ApplicationInfo ai =
+                    mPackageManager.getApplicationInfo(pkg, PackageManager.MATCH_ANY_USER);
+            if (ai.pccUid != Process.INVALID_UID) {
+                outAppIds.put(ai.pccUid, true);
             }
+        } catch (NameNotFoundException e) {
+            // Package not found or not initialized; ignore discovery for this build cycle.
         }
     }
 

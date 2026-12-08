@@ -18,6 +18,7 @@ package com.android.server.pm;
 
 
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.content.ComponentName;
@@ -293,6 +294,11 @@ public interface Computer extends PackageDataSnapshot {
     boolean shouldFilterApplicationIncludingUninstalled(@NonNull SharedUserSetting sus,
             int callingUid, int userId);
     int checkUidPermission(String permName, int uid);
+
+    /**
+     * Returns the UID associated with the given package name.
+     */
+    @NonPccUidInt
     int getPackageUidInternal(String packageName, long flags, int userId, int callingUid);
 
     /**
@@ -331,32 +337,48 @@ public interface Computer extends PackageDataSnapshot {
 
     /**
      * Checks if the request is from the system or an app that has the appropriate cross-user
-     * permissions defined as follows:
+     * permissions, evaluating INTERACT_ACROSS_USERS_SINGLETON against the provided process ID,
+     * defined as follows:
      * <ul>
-     * <li>INTERACT_ACROSS_USERS_FULL if {@code requireFullPermission} is true.</li>
+     * <li>INTERACT_ACROSS_USERS_FULL (or INTERACT_ACROSS_USERS_SINGLETON) if
+     * {@code requireFullOrSingletonPermission} is true.</li>
      * <li>INTERACT_ACROSS_USERS if the given {@code userId} is in a different profile group
      * to the caller.</li>
      * <li>Otherwise, INTERACT_ACROSS_PROFILES if the given {@code userId} is in the same profile
      * group as the caller.</li>
      * </ul>
      *
+     * @param callingPid process ID of the caller used for
+     *        INTERACT_ACROSS_USERS_SINGLETON permission checks
+     * @param callingUid UID of the caller
+     * @param userId target user ID to access
+     * @param requireFullOrSingletonPermission whether INTERACT_ACROSS_USERS_FULL (or
+     *        INTERACT_ACROSS_USERS_SINGLETON) is required
      * @param checkShell whether to prevent shell from access if there's a debugging restriction
      * @param message the message to log on security exception
      */
-    void enforceCrossUserOrProfilePermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell, String message);
+    void enforceCrossUserOrProfilePermission(int callingPid, int callingUid,
+            @UserIdInt int userId, boolean requireFullOrSingletonPermission,
+            boolean checkShell, String message);
+
 
     /**
-     * Enforces the request is from the system or an app that has INTERACT_ACROSS_USERS
-     * or INTERACT_ACROSS_USERS_FULL permissions, if the {@code userId} is not for the caller.
+     * Enforces the request is from the system or an app that has INTERACT_ACROSS_USERS,
+     * INTERACT_ACROSS_USERS_FULL, or INTERACT_ACROSS_USERS_SINGLETON permissions,
+     * if the {@code userId} is not for the caller.
      *
+     * @param callingPid process ID of the caller used for singleton permission checks
+     * @param callingUid UID of the caller
+     * @param userId target user ID to access
+     * @param requireFullOrSingletonPermission whether INTERACT_ACROSS_USERS_FULL (or
+     *        INTERACT_ACROSS_USERS_SINGLETON) is required
      * @param checkShell whether to prevent shell from access if there's a debugging restriction
+     * @param requirePermissionWhenSameUser when {@code true}, still require cross-user permission
+     *        even if callingUid and userId match
      * @param message the message to log on security exception
      */
-    void enforceCrossUserPermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell, String message);
-    void enforceCrossUserPermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell,
+    void enforceCrossUserPermission(int callingPid, int callingUid, @UserIdInt int userId,
+            boolean requireFullOrSingletonPermission, boolean checkShell,
             boolean requirePermissionWhenSameUser, String message);
     SigningDetails getSigningDetails(@NonNull String packageName);
     SigningDetails getSigningDetails(int uid);
@@ -429,6 +451,18 @@ public interface Computer extends PackageDataSnapshot {
      */
     boolean isInstallDisabledForPackage(@NonNull String packageName, int uid,
             @UserIdInt int userId);
+
+    /**
+     * Returns true if the user restriction prevents an otherwise valid installer to complete the
+     * installation.
+     */
+    boolean isInstallDisabledByUserRestriction(@UserIdInt int userId, int uid);
+
+    /**
+     * Returns true if the external sources policy prevents an installer to complete the
+     * installation.
+     */
+    boolean isInstallDisabledByExternalSourcesPolicy(@NonNull String packageName, int uid);
 
     /**
      * Returns a Pair that contains a list of packages that depend on the target library and the
@@ -534,12 +568,12 @@ public interface Computer extends PackageDataSnapshot {
             @PackageManager.ComponentInfoFlagsBits long flags, @Nullable String metaDataKey);
 
     @Nullable
-    InstrumentationInfo getInstrumentationInfoAsUser(@NonNull ComponentName component, int flags,
+    InstrumentationInfo getInstrumentationInfoAsUser(@NonNull ComponentName component, long flags,
             int userId);
 
     @NonNull
     ParceledListSlice<InstrumentationInfo> queryInstrumentationAsUser(
-            @NonNull String targetPackage, int flags, int userId);
+            @NonNull String targetPackage, long flags, int userId);
 
     boolean getApplicationHiddenSettingAsUser(@NonNull String packageName, @UserIdInt int userId);
 
@@ -627,6 +661,10 @@ public interface Computer extends PackageDataSnapshot {
      */
     boolean canQueryPackage(int callingUid, @Nullable String targetPackageName);
 
+    /**
+     * Returns the UID associated with the given package name.
+     */
+    @NonPccUidInt
     int getPackageUid(@NonNull String packageName, @PackageManager.PackageInfoFlagsBits long flags,
             @UserIdInt int userId);
 
@@ -657,7 +695,8 @@ public interface Computer extends PackageDataSnapshot {
             @UserIdInt int sourceUserId, @UserIdInt int targetUserId);
 
     @NonNull
-    List<ApplicationInfo> getPersistentApplications(boolean safeMode, int flags);
+    List<ApplicationInfo> getPersistentApplications(boolean safeMode,
+            @PackageManager.ApplicationInfoFlagsBits long flags);
 
     @NonNull
     SparseArray<String> getAppsWithSharedUserIds();
@@ -683,6 +722,29 @@ public interface Computer extends PackageDataSnapshot {
     List<AndroidPackage> getPackagesForAppId(int appId);
 
     int getUidTargetSdkVersion(int uid);
+
+    /**
+     * Returns true if the system app installed-in-user behavior fix should be applied for the
+     * caller, given the package state and query flags.
+     *
+     * <p>Historically (legacy behavior), system apps were treated as installed across all users or
+     * returned when queried with flag {@link PackageManager#MATCH_UNINSTALLED_PACKAGES},
+     * even if the system app was uninstalled for the target user. When the fix is applied, queries
+     * for system apps will strictly respect the per-user installation state.
+     *
+     * <p>This behavior is gated behind the feature flag
+     * {@link android.content.pm.Flags#returnOnlySystemAppsInstalledInUser()} and applies to callers
+     * targeting an SDK version strictly greater than
+     * {@link android.os.Build.VERSION_CODES#CINNAMON_BUN}.
+     *
+     * @param ps the {@link PackageStateInternal} for the package being queried, or null if unknown
+     * @param flags the query flags passed by the caller (e.g.
+     *     {@link PackageManager#MATCH_UNINSTALLED_PACKAGES})
+     * @param callingUid the UID of the calling process
+     * @return {@code true} if the fixed behavior should be applied, {@code false} otherwise
+     */
+    boolean shouldFixSystemAppInstalledInUserBehavior(@Nullable PackageStateInternal ps,
+            long flags, int callingUid);
 
     /**
      * @see PackageManagerInternal#getProcessesForUid(int)

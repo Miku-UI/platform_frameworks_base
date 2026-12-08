@@ -17,10 +17,11 @@
 package com.android.server.am.psc;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ActivityManager.ProcessState;
 import android.os.Binder;
 
-import com.android.server.am.Flags;
+import com.android.server.am.psc.ProcessGraph.ProviderBindingEdge;
 
 /**
  * An abstract class encapsulating common internal properties for a link between a content provider
@@ -30,12 +31,9 @@ public abstract class ContentProviderConnectionInternal extends Binder implement
         OomAdjusterImpl.Connection {
     /**
      * The provider binding edge from the client to the content provider.
-     * This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true.
+     * This is {@code null} unless {@link ProcessGraph#isEnabled()} is true.
      */
-    private final ProviderBindingEdge mProviderBindingEdge;
-
-    /** Track the given proc state change. */
-    public abstract void trackProcState(@ProcessState int procState, int seq);
+    private final @Nullable ProviderBindingEdge mProviderBindingEdge;
 
     /** Returns the content provider in this connection. */
     public abstract ContentProviderRecordInternal getProvider();
@@ -44,15 +42,15 @@ public abstract class ContentProviderConnectionInternal extends Binder implement
     public abstract @NonNull ProcessRecordInternal getClient();
 
     public ContentProviderConnectionInternal() {
-        if (Flags.enableCapabilityControllerComputation()) {
+        if (ProcessGraph.isEnabled()) {
             mProviderBindingEdge = new ProviderBindingEdge(this);
         } else {
             mProviderBindingEdge = null;
         }
     }
 
-    /** This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true. */
-    final ProviderBindingEdge getProviderBindingEdge() {
+    /** This is {@code null} unless {@link ProcessGraph#isEnabled()} is true. */
+    final @Nullable ProviderBindingEdge getProviderBindingEdge() {
         return mProviderBindingEdge;
     }
 
@@ -63,8 +61,4 @@ public abstract class ContentProviderConnectionInternal extends Binder implement
         oomAdjuster.computeProviderHostOomAdjLSP(this, host, client, false);
     }
 
-    @Override
-    public boolean canAffectCapabilities() {
-        return false;
-    }
 }

@@ -21,6 +21,7 @@ import static android.accessibilityservice.util.AccessibilityUtils.loadSafeAnima
 import static android.content.pm.PackageManager.FEATURE_FINGERPRINT;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -413,8 +414,20 @@ public class AccessibilityServiceInfo implements Parcelable {
      */
     public static final int FLAG_INPUT_METHOD_EDITOR = 1 << 15;
 
-    /** @hide */
+    @Hide
     public static final int FLAG_FORCE_DIRECT_BOOT_AWARE = 1 << 16;
+
+    /**
+     * This flag requests that the system only start and bind the {@link AccessibilityService}
+     * when an associated shortcut is invoked.
+     * <p>
+     * If this flag is set, the service is expected to call
+     * {@link AccessibilityService#disableSelf()} when it is done with its task (e.g. after
+     * the user dismisses the UI).
+     * </p>
+     */
+    @Hide
+    public static final int FLAG_REQUIRE_SHORTCUT = 1 << 17;
 
     /**
      * The event types an {@link AccessibilityService} is interested in.
@@ -457,7 +470,7 @@ public class AccessibilityServiceInfo implements Parcelable {
     public String[] packageNames;
 
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FEEDBACK_" }, value = {
             FEEDBACK_AUDIBLE,
             FEEDBACK_GENERIC,
@@ -528,9 +541,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      * Whether or not the service has crashed and is awaiting restart. Only valid from {@link
      * android.view.accessibility.AccessibilityManager#getInstalledAccessibilityServiceList()},
      * because that is populated from the internal list of running services.
-     *
-     * @hide
      */
+    @Hide
     public boolean crashed;
 
     /**
@@ -618,16 +630,15 @@ public class AccessibilityServiceInfo implements Parcelable {
 
     /**
      * Whether the service is for accessibility.
-     *
-     * @hide
      */
+    @Hide
     private boolean mIsAccessibilityTool = false;
 
     /**
      * {@link InputDevice} sources which may send {@link android.view.MotionEvent}s.
      * @see #setMotionEventSources(int)
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = { "SOURCE_" }, value = {
             InputDevice.SOURCE_MOUSE,
             InputDevice.SOURCE_STYLUS,
@@ -700,9 +711,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      * @param context Context for accessing resources.
      * @throws XmlPullParserException If a XML parsing error occurs.
      * @throws IOException If a XML parsing error occurs.
-     *
-     * @hide
      */
+    @Hide
     public AccessibilityServiceInfo(ResolveInfo resolveInfo, Context context)
             throws XmlPullParserException, IOException {
         ServiceInfo serviceInfo = resolveInfo.serviceInfo;
@@ -757,6 +767,13 @@ public class AccessibilityServiceInfo implements Parcelable {
                     0);
             flags = asAttributes.getInt(
                     com.android.internal.R.styleable.AccessibilityService_accessibilityFlags, 0);
+
+            if (!android.view.accessibility.Flags.newShortcutLifecycle()
+                    && (flags & FLAG_REQUIRE_SHORTCUT) != 0) {
+                flags |= FLAG_REQUEST_ACCESSIBILITY_BUTTON;
+                flags &= ~FLAG_REQUIRE_SHORTCUT;
+            }
+
             mSettingsActivityName = asAttributes.getString(
                     com.android.internal.R.styleable.AccessibilityService_settingsActivity);
             if (asAttributes.getBoolean(com.android.internal.R.styleable
@@ -839,9 +856,8 @@ public class AccessibilityServiceInfo implements Parcelable {
 
     /**
      * Resets all dynamically configurable properties to their default values.
-     *
-     * @hide
      */
+    @Hide
     // LINT.IfChange(dynamic_property_reset)
     public void resetDynamicallyConfigurableProperties() {
         eventTypes = mDynamicPropertyDefaults.mEventTypesDefault;
@@ -872,9 +888,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      *
      * @param platformCompat The platform compat service to check the compatibility change.
      * @param other The info from which to update the properties.
-     *
-     * @hide
      */
+    @Hide
     // LINT.IfChange(dynamic_property_update)
     public void updateDynamicallyConfigurableProperties(IPlatformCompat platformCompat,
             AccessibilityServiceInfo other) {
@@ -912,23 +927,16 @@ public class AccessibilityServiceInfo implements Parcelable {
         return mResolveInfo.serviceInfo.applicationInfo.targetSdkVersion > Build.VERSION_CODES.Q;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setComponentName(@NonNull ComponentName component) {
         mComponentName = component;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setResolveInfo(@NonNull ResolveInfo resolveInfo) {
         mResolveInfo = resolveInfo;
     }
 
-    /**
-     * @hide
-     */
     @TestApi
     @NonNull
     public ComponentName getComponentName() {
@@ -984,9 +992,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      * Gets the animated image resource id.
      *
      * @return The animated image resource id.
-     *
-     * @hide
      */
+    @Hide
     public int getAnimatedImageRes() {
         return mAnimatedImageRes;
     }
@@ -1000,9 +1007,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      * </p>
      * @return The animated image drawable, or null if the resource is invalid or the image
      * exceed the screen size.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public Drawable loadAnimatedImage(@NonNull Context context)  {
         if (mAnimatedImageRes == /* invalid */ 0) {
@@ -1056,9 +1062,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      * @see #CAPABILITY_CAN_CONTROL_MAGNIFICATION
      * @see #CAPABILITY_CAN_PERFORM_GESTURES
      * @see #CAPABILITY_CAN_TAKE_SCREENSHOT
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void setCapabilities(int capabilities) {
         mCapabilities = capabilities;
@@ -1129,7 +1134,6 @@ public class AccessibilityServiceInfo implements Parcelable {
      * @see AccessibilityService#onMotionEvent
      * @see #MotionEventSources
      * @see #setMotionEventSources(int)
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_MOTION_EVENT_OBSERVING)
     @TestApi
@@ -1152,8 +1156,6 @@ public class AccessibilityServiceInfo implements Parcelable {
      * requested to listen to them using {@link #setMotionEventSources(int)}. Events from these
      * sources will be sent to the rest of the input pipeline without being consumed by
      * accessibility services. This service will still be able to see them.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_MOTION_EVENT_OBSERVING)
     @MotionEventSources
@@ -1250,9 +1252,8 @@ public class AccessibilityServiceInfo implements Parcelable {
      *    {@link AccessibilityService#SERVICE_META_DATA meta-data}.</strong>
      * </p>
      * @return The localized and restricted html description.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String loadHtmlDescription(@NonNull PackageManager packageManager) {
         if (mHtmlDescriptionRes == /* invalid */ 0) {
@@ -1322,7 +1323,7 @@ public class AccessibilityServiceInfo implements Parcelable {
         return mInteractiveUiTimeout;
     }
 
-    /** @hide */
+    @Hide
     public boolean isDirectBootAware() {
         return ((flags & FLAG_FORCE_DIRECT_BOOT_AWARE) != 0)
                 || mResolveInfo.serviceInfo.directBootAware;
@@ -1340,8 +1341,6 @@ public class AccessibilityServiceInfo implements Parcelable {
      * configurable by a standard {@link AccessibilityService} so it's not possible to update the
      * copy held by the system with this method.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public void setAccessibilityTool(boolean isAccessibilityTool) {
@@ -1364,7 +1363,7 @@ public class AccessibilityServiceInfo implements Parcelable {
         return 0;
     }
 
-    /** @hide */
+    @Hide
     public final boolean isWithinParcelableSize() {
         final Parcel parcel = Parcel.obtain();
         writeToParcel(parcel, 0);
@@ -1655,6 +1654,8 @@ public class AccessibilityServiceInfo implements Parcelable {
                 return "FLAG_REQUEST_SHORTCUT_WARNING_DIALOG_SPOKEN_FEEDBACK";
             case FLAG_INPUT_METHOD_EDITOR:
                 return "FLAG_INPUT_METHOD_EDITOR";
+            case FLAG_REQUIRE_SHORTCUT:
+                return "FLAG_REQUIRE_SHORTCUT";
             default:
                 return null;
         }
@@ -1690,19 +1691,19 @@ public class AccessibilityServiceInfo implements Parcelable {
     }
 
     /**
-     * @hide
      * @return The list of {@link CapabilityInfo} objects.
      * @deprecated The version that takes a context works better.
      */
+    @Hide
     public List<CapabilityInfo> getCapabilityInfos() {
         return getCapabilityInfos(null);
     }
 
     /**
-     * @hide
      * @param context A valid context
      * @return The list of {@link CapabilityInfo} objects.
      */
+    @Hide
     public List<CapabilityInfo> getCapabilityInfos(Context context) {
         if (mCapabilities == 0) {
             return Collections.emptyList();
@@ -1763,9 +1764,8 @@ public class AccessibilityServiceInfo implements Parcelable {
         return context.getPackageManager().hasSystemFeature(FEATURE_FINGERPRINT)
                 && context.getSystemService(FingerprintManager.class).isHardwareDetected();
     }
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final class CapabilityInfo {
         public final int capability;
         public final int titleResId;

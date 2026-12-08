@@ -16,40 +16,57 @@
 
 package com.android.server.companion.datatransfer.continuity;
 
-import static android.Manifest.permission.MODIFY_HANDOFF_SETTINGS;
-import static android.Manifest.permission.READ_HANDOFF_SETTINGS;
-import static android.Manifest.permission.READ_REMOTE_TASKS;
-import static android.Manifest.permission.REQUEST_TASK_HANDOFF;
-import static com.android.server.companion.utils.PermissionsUtils.enforceCallerIsSystemOrCanInteractWithUserId;
-
-import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
-import android.companion.datatransfer.continuity.IHandoffFeatureStateListener;
-import android.companion.datatransfer.continuity.IHandoffRequestCallback;
-import android.companion.datatransfer.continuity.IRemoteTaskListener;
-import android.companion.datatransfer.continuity.ITaskContinuityManager;
+import android.companion.Flags;
+import android.content.ClipData;
 import android.content.Context;
-import android.os.Binder;
-import com.android.server.SystemService;
-import com.android.server.companion.datatransfer.continuity.handoff.HandoffController;
-import com.android.server.companion.datatransfer.continuity.handoff.HandoffControllerCache;
-import com.android.server.companion.datatransfer.continuity.settings.HandoffPreferenceStore;
-import com.android.server.companion.datatransfer.continuity.settings.HandoffSettingsManager;
-import java.util.Objects;
 
-/**
- * Service to handle task continuity features
- *
- * @hide
- */
+import com.android.server.LocalServices;
+import com.android.server.SystemService;
+import com.android.server.clipboard.ClipboardManagerInternal;
+import com.android.server.companion.datatransfer.continuity.handoff.HandoffControllerCache;
+import com.android.server.companion.datatransfer.continuity.handoff.settings.HandoffPreferenceStore;
+import com.android.server.companion.datatransfer.continuity.handoff.settings.HandoffSettingsManager;
+import com.android.server.companion.datatransfer.continuity.internal.TaskContinuityManagerServiceInternal;
+import com.android.server.companion.datatransfer.continuity.internal.TaskContinuityManagerServiceInternalImpl;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.UniversalClipboardController;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.UniversalClipboardControllerCache;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.settings.UniversalClipboardSettingsManager;
+
+/** Service to handle task continuity features */
+@Hide
 public final class TaskContinuityManagerService extends SystemService {
 
     private static final String TAG = TaskContinuityManagerService.class.getSimpleName();
 
-    private final MultiUserResourceCache<HandoffController> mHandoffControllerCache;
+    private final HandoffControllerCache mHandoffControllerCache;
+    private final MultiUserResourceCache<UniversalClipboardController>
+            mUniversalClipboardControllerCache;
+    private UniversalClipboardSettingsManager mUniversalClipboardSettingsManager;
     private HandoffPreferenceStore mHandoffPreferenceStore;
     private HandoffSettingsManager mHandoffSettingsManager;
-    private TaskContinuityManagerServiceImpl mTaskContinuityManagerService;
+    private TaskContinuityManagerServiceImpl mTaskContinuityManagerServiceImpl;
+
+    private ClipboardManagerInternal mClipboardManagerInternal;
+
+    private final ClipboardManagerInternal.PrimaryClipListener mPrimaryClipListener =
+            new ClipboardManagerInternal.PrimaryClipListener() {
+                @Override
+                public void onPrimaryClipChanged(ClipData clip, int userId) {
+                    UniversalClipboardController controller =
+                            mUniversalClipboardControllerCache.getOrCreateResource(userId);
+                    controller.sendClip(clip);
+                }
+
+                @Override
+                public void onPrimaryClipAccessed(
+                        String packageName, int uid, int userId, int clipAccessFlags) {
+                    UniversalClipboardController controller =
+                            mUniversalClipboardControllerCache.getOrCreateResource(userId);
+                    controller.onPrimaryClipAccessed(packageName, clipAccessFlags);
+                }
+            };
 
     public TaskContinuityManagerService(Context context) {
         super(context);
@@ -57,116 +74,54 @@ public final class TaskContinuityManagerService extends SystemService {
         mHandoffPreferenceStore = new HandoffPreferenceStore();
         mHandoffSettingsManager = new HandoffSettingsManager(mHandoffPreferenceStore);
         mHandoffControllerCache = new HandoffControllerCache(context);
+        mUniversalClipboardControllerCache = new UniversalClipboardControllerCache(context);
+        mUniversalClipboardSettingsManager = new UniversalClipboardSettingsManager(context);
     }
 
     @Override
-    public void onUserUnlocked(TargetUser user) {
-        updateHandoffEnablementForUser(user.getUserIdentifier());
+    public void onBootPhase(@BootPhase int phase) {
+        if (phase == PHASE_SYSTEM_SERVICES_READY) {
+            if (android.companion.Flags.universalClipboard()) {
+                mClipboardManagerInternal =
+                        LocalServices.getService(ClipboardManagerInternal.class);
+                if (mClipboardManagerInternal != null) {
+                    mClipboardManagerInternal.addPrimaryClipListener(mPrimaryClipListener);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onUserUnlocked(@NonNull TargetUser user) {
+        if (mTaskContinuityManagerServiceImpl != null) {
+            mTaskContinuityManagerServiceImpl.updateHandoffEnablementForUser(
+                    user.getUserIdentifier());
+        }
+        if (Flags.universalClipboard()) {
+            int userId = user.getUserIdentifier();
+            if (mUniversalClipboardSettingsManager.isUniversalClipboardAllowed(userId)) {
+                mUniversalClipboardControllerCache.getOrCreateResource(userId).enable();
+            } else {
+                mUniversalClipboardControllerCache.getOrCreateResource(userId).disable();
+            }
+        }
+    }
+
+    @Override
+    public void onUserStopped(@NonNull TargetUser user) {
+        int userId = user.getUserIdentifier();
+        mHandoffControllerCache.removeResource(userId);
+        mUniversalClipboardControllerCache.removeResource(userId);
     }
 
     @Override
     public void onStart() {
-        mTaskContinuityManagerService = new TaskContinuityManagerServiceImpl();
-        publishBinderService(Context.TASK_CONTINUITY_SERVICE, mTaskContinuityManagerService);
-    }
-
-    private final class TaskContinuityManagerServiceImpl extends ITaskContinuityManager.Stub {
-        @Override
-        @EnforcePermission(READ_REMOTE_TASKS)
-        public void registerRemoteTaskListener(int userId, @NonNull IRemoteTaskListener listener) {
-            registerRemoteTaskListener_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-            mHandoffControllerCache
-                    .getOrCreateResource(userId)
-                    .registerTaskListener(Objects.requireNonNull(listener));
-        }
-
-        @Override
-        @EnforcePermission(READ_REMOTE_TASKS)
-        public void unregisterRemoteTaskListener(
-                int userId, @NonNull IRemoteTaskListener listener) {
-            unregisterRemoteTaskListener_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-            mHandoffControllerCache
-                    .getOrCreateResource(userId)
-                    .unregisterTaskListener(Objects.requireNonNull(listener));
-        }
-
-        @Override
-        @EnforcePermission(REQUEST_TASK_HANDOFF)
-        public void requestHandoff(
-                int userId,
-                int associationId,
-                int remoteTaskId,
-                @NonNull IHandoffRequestCallback callback) {
-            requestHandoff_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-
-            Objects.requireNonNull(callback);
-
-            final long ident = Binder.clearCallingIdentity();
-            try {
-                mHandoffControllerCache
-                        .getOrCreateResource(userId)
-                        .requestHandoff(associationId, remoteTaskId, callback);
-            } finally {
-                Binder.restoreCallingIdentity(ident);
-            }
-        }
-
-        @Override
-        @EnforcePermission(MODIFY_HANDOFF_SETTINGS)
-        public void setHandoffForDeviceEnabled(int userId, boolean enabled) {
-            setHandoffForDeviceEnabled_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-
-            final long ident = Binder.clearCallingIdentity();
-            try {
-                mHandoffSettingsManager.setHandoffEnabledForUser(userId, enabled);
-                updateHandoffEnablementForUser(userId);
-            } finally {
-                Binder.restoreCallingIdentity(ident);
-            }
-        }
-
-        @Override
-        @EnforcePermission(READ_HANDOFF_SETTINGS)
-        public void registerHandoffFeatureStateListener(
-                int userId, @NonNull IHandoffFeatureStateListener listener) {
-            registerHandoffFeatureStateListener_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-
-            final long ident = Binder.clearCallingIdentity();
-            try {
-                mHandoffSettingsManager.registerHandoffFeatureStateListener(
-                        userId, Objects.requireNonNull(listener));
-            } finally {
-                Binder.restoreCallingIdentity(ident);
-            }
-        }
-
-        @Override
-        @EnforcePermission(READ_HANDOFF_SETTINGS)
-        public void unregisterHandoffFeatureStateListener(
-                int userId, @NonNull IHandoffFeatureStateListener listener) {
-            unregisterHandoffFeatureStateListener_enforcePermission();
-            enforceCallerIsSystemOrCanInteractWithUserId(getContext(), userId);
-
-            final long ident = Binder.clearCallingIdentity();
-            try {
-                mHandoffSettingsManager.unregisterHandoffFeatureStateListener(
-                        userId, Objects.requireNonNull(listener));
-            } finally {
-                Binder.restoreCallingIdentity(ident);
-            }
-        }
-    }
-
-    private void updateHandoffEnablementForUser(int userId) {
-        if (mHandoffSettingsManager.isHandoffActiveForUser(userId)) {
-            mHandoffControllerCache.getOrCreateResource(userId).enable();
-        } else {
-            mHandoffControllerCache.getOrCreateResource(userId).disable();
-        }
+        mTaskContinuityManagerServiceImpl =
+                new TaskContinuityManagerServiceImpl(
+                        getContext(), mHandoffControllerCache, mHandoffSettingsManager);
+        publishBinderService(Context.TASK_CONTINUITY_SERVICE, mTaskContinuityManagerServiceImpl);
+        publishLocalService(
+                TaskContinuityManagerServiceInternal.class,
+                new TaskContinuityManagerServiceInternalImpl(mHandoffControllerCache));
     }
 }

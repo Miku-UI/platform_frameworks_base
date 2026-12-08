@@ -44,7 +44,13 @@ internal sealed class MuxNode<W, K, V, R>(
     var markedForCompaction = false
     var markedForEvaluation = false
 
-    val downstreamSet: DownstreamSet = DownstreamSet()
+    var scheduledEvalDepth = 0
+    var scheduledCompactDepth = 0
+
+    final override val isMarkedForEvaluation: Boolean
+        get() = markedForEvaluation
+
+    var downstream: SchedulableTarget? = null
 
     // TODO: inline DepthTracker? would need to be added to PushNode signature
     final override val depthTracker = DepthTracker()
@@ -64,30 +70,32 @@ internal sealed class MuxNode<W, K, V, R>(
     final override fun hasCurrentValue(logIndent: Int, evalScope: EvalScope): Boolean =
         hasCurrentValue(evalScope)
 
-    final override fun addDownstream(downstream: Schedulable) {
-        downstreamSet.add(downstream)
+    final override fun addDownstream(downstream: SchedulableTarget) {
+        check(this.downstream == null) {
+            "Cannot add downstream $downstream to $this: already connected to ${this.downstream}"
+        }
+        this.downstream = downstream
     }
 
-    final override fun removeDownstream(downstream: Schedulable) {
-        // TODO: return boolean?
-        downstreamSet.remove(downstream)
+    open fun die(evalScope: EvalScope) {}
+
+    final override fun removeDownstream(downstream: SchedulableTarget) {
+        check(this.downstream === downstream) {
+            "[$this] downstream mismatch: expected ${this.downstream}, got $downstream"
+        }
+        this.downstream = null
     }
 
     final override fun removeDownstreamAndDeactivateIfNeeded(
-        downstream: Schedulable,
+        downstream: SchedulableTarget,
         evalScope: EvalScope,
     ) {
-        downstreamSet.remove(downstream)
-        val deactivate = downstreamSet.isEmpty()
-        if (deactivate) {
-            doDeactivate(evalScope)
-        }
+        removeDownstream(downstream)
+        doDeactivate(evalScope)
     }
 
     final override fun deactivateIfNeeded(evalScope: EvalScope) {
-        if (downstreamSet.isEmpty()) {
-            doDeactivate(evalScope)
-        }
+        doDeactivate(evalScope)
     }
 
     /** visit this node from the scheduler (push eval) */
@@ -97,9 +105,7 @@ internal sealed class MuxNode<W, K, V, R>(
     protected abstract fun doDeactivate(evalScope: EvalScope)
 
     final override fun scheduleDeactivationIfNeeded(evalScope: EvalScope) {
-        if (downstreamSet.isEmpty()) {
-            evalScope.scheduleDeactivation(this)
-        }
+        evalScope.scheduleDeactivation(this)
     }
 
     fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int) {
@@ -115,7 +121,7 @@ internal sealed class MuxNode<W, K, V, R>(
         newDepth: Int,
     ) {
         if (
-            depthTracker.addDirectUpstream(oldDepth = null, newDepth) or
+            depthTracker.addDirectUpstream(oldDepth = -1, newDepth) or
                 depthTracker.removeIndirectUpstream(depth = oldIndirectDepth) or
                 depthTracker.updateIndirectRoots(removals = oldIndirectRoots)
         ) {
@@ -149,7 +155,7 @@ internal sealed class MuxNode<W, K, V, R>(
         newIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
     ) {
         if (
-            depthTracker.addIndirectUpstream(oldDepth = null, newDepth) or
+            depthTracker.addIndirectUpstream(oldDepth = -1, newDepth) or
                 depthTracker.removeDirectUpstream(oldDepth) or
                 depthTracker.updateIndirectRoots(
                     additions = newIndirectSet,
@@ -182,9 +188,9 @@ internal sealed class MuxNode<W, K, V, R>(
         }
     }
 
-    fun visitCompact(scheduler: Scheduler) {
+    fun visitCompact(evalScope: EvalScope, scheduler: Scheduler) {
         if (depthTracker.isDirty()) {
-            depthTracker.applyChanges(scheduler, downstreamSet, this@MuxNode)
+            depthTracker.applyChanges(evalScope, scheduler, downstream, this@MuxNode)
         }
     }
 
@@ -200,8 +206,6 @@ internal sealed class MuxNode<W, K, V, R>(
 
     /** An input branch of a mux node, associated with a key. */
     inner class BranchNode(val key: K) : SchedulableNode {
-
-        val schedulable = Schedulable.N(this)
 
         lateinit var upstream: NodeConnection<V>
 
@@ -276,7 +280,10 @@ internal class MuxLifecycle<W, K, V, R>(var lifecycleState: MuxLifecycleState<W,
 
     override fun toString(): String = "MuxLifecycle[$hashString][$lifecycleState]"
 
-    override fun activate(evalScope: EvalScope, downstream: Schedulable): ActivationResult<R>? =
+    override fun activate(
+        evalScope: EvalScope,
+        downstream: SchedulableTarget,
+    ): ActivationResult<R>? =
         when (val state = lifecycleState) {
             is MuxLifecycleState.Dead -> {
                 null
@@ -284,34 +291,44 @@ internal class MuxLifecycle<W, K, V, R>(var lifecycleState: MuxLifecycleState<W,
 
             is MuxLifecycleState.Active -> {
                 state.node.addDownstream(downstream)
+                val status =
+                    when {
+                        state.node.hasCurrentValue(evalScope) -> EvalStatus.HasResult
+                        state.node.isMarkedForEvaluation -> EvalStatus.Pending
+                        else -> EvalStatus.None
+                    }
                 ActivationResult(
                     connection = NodeConnection(state.node, state.node),
-                    needsEval = state.node.hasCurrentValue(evalScope),
+                    evalStatus = status,
+                    followUpWork = null,
                 )
             }
 
             is MuxLifecycleState.Inactive -> {
                 state.spec
                     .activate(evalScope, this@MuxLifecycle)
-                    .also { node ->
+                    .also { result ->
                         lifecycleState =
-                            if (node == null) {
+                            if (result == null) {
                                 MuxLifecycleState.Dead
                             } else {
-                                MuxLifecycleState.Active(node.first)
+                                result.first.downstream = downstream
+                                MuxLifecycleState.Active(result.first)
                             }
                     }
-                    ?.let { (node, postActivate) ->
-                        if (postActivate?.invoke() == false && node.switchedIn.isEmpty()) {
-                            lifecycleState = MuxLifecycleState.Dead
-                            null
-                        } else {
-                            node.addDownstream(downstream)
-                            ActivationResult(
-                                connection = NodeConnection(node, node),
-                                needsEval = false,
-                            )
+                    ?.let { (node, evalStatus, postActivate) ->
+                        val followUpWork = postActivate?.let {
+                            {
+                                if (!postActivate() && node.switchedIn.isEmpty()) {
+                                    lifecycleState = MuxLifecycleState.Dead
+                                }
+                            }
                         }
+                        ActivationResult(
+                            connection = NodeConnection(node, node),
+                            evalStatus = evalStatus,
+                            followUpWork = followUpWork,
+                        )
                     }
             }
         }
@@ -333,7 +350,7 @@ internal interface MuxActivator<W, K, V, R> {
     fun activate(
         evalScope: EvalScope,
         lifecycle: MuxLifecycle<W, K, V, R>,
-    ): Pair<MuxNode<W, K, V, R>, (() -> Boolean)?>?
+    ): Triple<MuxNode<W, K, V, R>, EvalStatus, (() -> Boolean)?>?
 }
 
 @Suppress("NOTHING_TO_INLINE")
@@ -347,17 +364,27 @@ internal fun <W, K, V, R> MuxNode<W, K, V, R>.initializeUpstream(
     evalScope: EvalScope,
     getStorage: EvalScope.() -> FastIterable<K, EventsImpl<V>>,
     storeFactory: MutableMapK.Factory<W, K>,
-) {
+): Pair<Boolean, (() -> Unit)?> {
     val storage = getStorage(evalScope)
+    var postWorkItems: MutableList<() -> Unit>? = null
+    var hasUpstreamPending = false
     val initUpstream = buildList {
         storage.forEach { key, events ->
             val branchNode = BranchNode(key)
             add(
-                events.activate(evalScope, branchNode.schedulable)?.let { (conn, needsEval) ->
+                events.activate(evalScope, branchNode)?.let { (conn, evalStatus, postWork) ->
+                    if (evalStatus == EvalStatus.Pending) {
+                        hasUpstreamPending = true
+                    }
+                    if (postWork != null) {
+                        (postWorkItems
+                                ?: run { mutableListOf<() -> Unit>().also { postWorkItems = it } })
+                            .add(postWork)
+                    }
                     Triple(
                         key,
                         branchNode.apply { upstream = conn },
-                        if (needsEval) conn.directUpstream else null,
+                        if (evalStatus == EvalStatus.HasResult) conn.directUpstream else null,
                     )
                 }
             )
@@ -371,6 +398,14 @@ internal fun <W, K, V, R> MuxNode<W, K, V, R>.initializeUpstream(
             upstream?.let { upstreamData[key] = upstream }
         }
     }
+    val postWork: (() -> Unit)? = postWorkItems?.let {
+        {
+            for (postWork in it) {
+                postWork()
+            }
+        }
+    }
+    return hasUpstreamPending to postWork
 }
 
 internal fun <W, K, V, R> MuxNode<W, K, V, R>.initializeDepth() {
@@ -378,12 +413,12 @@ internal fun <W, K, V, R> MuxNode<W, K, V, R>.initializeDepth() {
         val conn = branch.upstream
         if (conn.depthTracker.snapshotIsDirect) {
             depthTracker.addDirectUpstream(
-                oldDepth = null,
+                oldDepth = -1,
                 newDepth = conn.depthTracker.snapshotDirectDepth,
             )
         } else {
             depthTracker.addIndirectUpstream(
-                oldDepth = null,
+                oldDepth = -1,
                 newDepth = conn.depthTracker.snapshotIndirectDepth,
             )
             depthTracker.updateIndirectRoots(

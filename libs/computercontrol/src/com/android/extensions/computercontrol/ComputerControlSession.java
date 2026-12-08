@@ -18,6 +18,7 @@ package com.android.extensions.computercontrol;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.DurationMillisLong;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.SuppressLint;
@@ -25,7 +26,6 @@ import android.app.Activity;
 import android.app.AppInteractionAttribution;
 import android.app.Notification;
 import android.app.PendingIntent;
-import android.companion.DeviceId;
 import android.companion.virtual.computercontrol.InteractiveMirror;
 import android.content.ComponentName;
 import android.content.Context;
@@ -33,6 +33,7 @@ import android.content.Intent;
 import android.content.IntentSender;
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.OutcomeReceiver;
 import android.util.Size;
@@ -60,7 +61,9 @@ import java.util.concurrent.Executor;
  * the Android device.
  *
  * <p>Applications can be launched in the computer control session and can then be controlled by
- * injecting input events into the session.</p>
+ * injecting input events into the session using one of the session's interaction APIs, such as
+ * {@link #tap}. Interactions are all generally asynchronous in nature, and should be called
+ * serially, as concurrent interactions is not supported.</p>
  *
  * <p>When the session is no longer used it should be closed by calling {@link #close()} to clean up
  * resources and reduce the system-wide impact computer control sessions can have.</p>
@@ -95,15 +98,18 @@ public final class ComputerControlSession implements AutoCloseable {
             android.companion.virtual.computercontrol.ComputerControlSession.ERROR_DEVICE_LOCKED;
 
     /**
-     * Error code indicating that the caller does not have permission to create a session, which is
-     * possible if the user did not approve the creation of a new session, or if the caller does not
-     * have a visible non-toast window on any display.
+     * Error code indicating that the caller does not have permission to perform the operation.
+     *
+     * <p>This can occur if the user did not approve the creation of a new session. Starting from
+     * version 5, this is also possible if the user did not approve the addition of new packages,
+     * or if the caller does not have a visible non-toast window on any display or does not have a
+     * valid notification channel.</p>
      */
     public static final int ERROR_PERMISSION_DENIED =
             android.companion.virtual.computercontrol.ComputerControlSession
                     .ERROR_PERMISSION_DENIED;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "ERROR_", value = {
             ERROR_UNKNOWN,
@@ -151,7 +157,7 @@ public final class ComputerControlSession implements AutoCloseable {
             android.companion.virtual.computercontrol.ComputerControlSession
                     .CLOSE_REASON_SESSION_EMPTY;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "CLOSE_REASON_", value = {
             CLOSE_REASON_UNKNOWN,
@@ -193,13 +199,39 @@ public final class ComputerControlSession implements AutoCloseable {
             android.companion.virtual.computercontrol.ComputerControlSession
                     .BLOCK_REASON_CALLER_INITIATED;
 
-    /** @hide */
+    /**
+     * Reason indicating that the session was blocked due to the automation requiring biometric
+     * authentication.
+     */
+    public static final int BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED =
+            android.companion.virtual.computercontrol.ComputerControlSession
+                    .BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED;
+
+    /**
+     * Reason indicating that the session was suspended due to a {@link #notifySuspend()} request
+     * from the caller.
+     *
+     * <p>This is a special blocked state indicating that the caller has suspended the session.
+     * While suspended, the system may change to UI so that it no longer appears as though the
+     * caller is actively automating the target applications. It is intended to be used when the
+     * automation task for this session is complete and the caller is waiting for additional
+     * commands from the user.
+     *
+     * @see #notifySuspend()
+     */
+    public static final int BLOCK_REASON_SUSPENDED =
+            android.companion.virtual.computercontrol.ComputerControlSession
+                    .BLOCK_REASON_SUSPENDED;
+
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "BLOCK_REASON_", value = {
             BLOCK_REASON_UNKNOWN,
             BLOCK_REASON_SECURE_CONTENT,
             BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
             BLOCK_REASON_CALLER_INITIATED,
+            BLOCK_REASON_AUTHENTICATION_PROMPT_REQUESTED,
+            BLOCK_REASON_SUSPENDED,
     })
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     public @interface SessionBlockReason {
@@ -211,7 +243,7 @@ public final class ComputerControlSession implements AutoCloseable {
     public static final int ACTION_GO_BACK =
             android.companion.virtual.computercontrol.ComputerControlSession.ACTION_GO_BACK;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "ACTION_", value = {
             ACTION_GO_BACK,
@@ -231,11 +263,25 @@ public final class ComputerControlSession implements AutoCloseable {
      */
     public static final int UNSTABLE_REASON_CALLER_INTERACTION = 1;
 
-    /** @hide */
+    /**
+     * Reason indicating that there was a change in the session's insets.
+     *
+     * <p>Insets changes may cause the app's content to be resized and its layout to change in
+     * either subtle or significant ways, depending on both the inset changes and also on how
+     * the app handles insets.
+     *
+     * <p>The session may encounter insets changes when the session is being displayed through
+     * the {@link com.android.extensions.computercontrol.view.MirrorView}. The MirrorView will
+     * adjust the session's insets to optimize the app's layout for the viewing by the user.
+     */
+    public static final int UNSTABLE_REASON_INSETS_CHANGE = 2;
+
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "UNSTABLE_REASON_", value = {
             UNSTABLE_REASON_UNKNOWN,
             UNSTABLE_REASON_CALLER_INTERACTION,
+            UNSTABLE_REASON_INSETS_CHANGE,
     })
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     public @interface UnstableReason {
@@ -256,7 +302,10 @@ public final class ComputerControlSession implements AutoCloseable {
      *
      * @throws IllegalArgumentException if the package does not have a launcher activity.
      * @see Params#getTargetPackageNames()
+     * @deprecated Use {@link #startActivity(Intent, Bundle)} instead.
      */
+    @Hide
+    @Deprecated
     public void launchApplication(@NonNull String packageName) {
         mSession.launchApplication(packageName);
     }
@@ -266,9 +315,100 @@ public final class ComputerControlSession implements AutoCloseable {
      *
      * @throws IllegalArgumentException if the component is not a launcher activity.
      * @see Params#getTargetPackageNames()
+     * @deprecated Use {@link #startActivity(Intent, Bundle)} instead.
      */
+    @Hide
+    @Deprecated
     public void launchApplication(@NonNull ComponentName component) {
         mSession.launchApplication(component);
+    }
+
+    /**
+     * Starts an activity using the provided intent in the computer control
+     * session.
+     *
+     * @param intent the intent to launch. Must have a package or component set.
+     * @param options additional options for launching the activity, typically constructed
+     *                using {@link android.app.ActivityOptions} (e.g., via
+     *                {@link android.app.ActivityOptions#toBundle()}). Note that the launch
+     *                display will be overridden by the session.
+     *
+     * @throws IllegalArgumentException if the intent does not have a package or component set.
+     * @deprecated Instead, use
+     * {@link #startActivity(Intent, Bundle, CancellationSignal, Executor, OutcomeReceiver)}
+     */
+    @Deprecated
+    public void startActivity(@NonNull Intent intent, @Nullable Bundle options) {
+        mSession.startActivity(intent, options, null, null, null);
+    }
+
+    /**
+     * Starts an activity using the provided intent in the computer control
+     * session.
+     *
+     * @param intent             the intent to launch. Must have a package or component set.
+     * @param options            additional options for launching the activity,
+     *                           typically constructed using {@link android.app.ActivityOptions}
+     *                           (e.g., via {@link android.app.ActivityOptions#toBundle()}).
+     *                           Note that the launch display will be overridden by the session.
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     *
+     * @throws IllegalArgumentException if the intent does not have a package or component set.
+     */
+    public void startActivity(@NonNull Intent intent, @Nullable Bundle options,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.startActivity(intent, options, cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
+    }
+
+    /**
+     * Starts a shortcut in the computer control session.
+     *
+     * @param packageName the package name of the shortcut publisher.
+     * @param shortcutId the ID of the shortcut to launch.
+     * @param options additional options for launching the activity, typically constructed
+     *                using {@link android.app.ActivityOptions} (e.g., via
+     *                {@link android.app.ActivityOptions#toBundle()}). Note that the launch
+     *                display will be overridden by the session.
+     * @deprecated Instead, use
+     * {@link #startShortcut(String, String, Bundle, CancellationSignal, Executor, OutcomeReceiver)}
+     */
+    @Deprecated
+    public void startShortcut(@NonNull String packageName, @NonNull String shortcutId,
+            @Nullable Bundle options) {
+        mSession.startShortcut(packageName, shortcutId, options, null, null, null);
+    }
+
+    /**
+     * Starts a shortcut in the computer control session.
+     *
+     * @param packageName        the package name of the shortcut publisher.
+     * @param shortcutId         the ID of the shortcut to launch.
+     * @param options            additional options for launching the activity,
+     *                           typically constructed using {@link android.app.ActivityOptions}
+     *                           (e.g., via {@link android.app.ActivityOptions#toBundle()}).
+     *                           Note that the launch display will be overridden by the session.
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void startShortcut(@NonNull String packageName, @NonNull String shortcutId,
+            @Nullable Bundle options,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.startShortcut(packageName, shortcutId, options, cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
     }
 
     /**
@@ -277,10 +417,36 @@ public final class ComputerControlSession implements AutoCloseable {
      * <p>All of the applications currently automated in the session are moved from the session's
      * display to the user's default display. No further automation is possible on these tasks,
      * although the session remains active and new applications may be launched via
-     * {@link #launchApplication(String)}</p>
+     * {@link #startActivity(Intent, Bundle)}</p>
+     * @deprecated Instead, use
+     * {@link #handOverApplications(CancellationSignal, Executor, OutcomeReceiver)}
      */
+    @Deprecated
     public void handOverApplications() {
-        mSession.handOverApplications();
+        mSession.handOverApplications(null, null, null);
+    }
+
+    /**
+     * Hand over full control of the automation session to the user.
+     *
+     * <p>All of the applications currently automated in the session are moved from the session's
+     * display to the user's default display. No further automation is possible on these tasks,
+     * although the session remains active and new applications may be launched via
+     * {@link #startActivity(Intent, Bundle, CancellationSignal, Executor, OutcomeReceiver)}</p>
+     *
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void handOverApplications(
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.handOverApplications(cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
     }
 
     /**
@@ -299,6 +465,8 @@ public final class ComputerControlSession implements AutoCloseable {
      * @deprecated Use {@link #requestScreenshot(Executor, OutcomeReceiver, CancellationSignal)}
      *   instead.
      */
+    @Hide
+    @Deprecated
     @Nullable
     public Image getScreenshot() {
         return mSession.getScreenshot();
@@ -360,7 +528,7 @@ public final class ComputerControlSession implements AutoCloseable {
             return mErrorCode;
         }
 
-        /** @hide */
+        @Hide
         @IntDef(value = {
                 ERROR_UNKNOWN,
                 ERROR_TIMEOUT,
@@ -374,7 +542,7 @@ public final class ComputerControlSession implements AutoCloseable {
         public @interface ErrorCode {
         }
 
-        /** @hide */
+        @Hide
         public ScreenshotException(@ErrorCode int errorCode) {
             super("errorCode=" + errorCode);
             mErrorCode = errorCode;
@@ -418,10 +586,148 @@ public final class ComputerControlSession implements AutoCloseable {
     }
 
     /**
-     * Sends a tap event to the computer control session for the given coordinates.
+     * Requests a snapshot of the current UI structure of the screen asynchronously.
+     *
+     * @param executor The executor on which the callback will be invoked.
+     * @param receiver The outcome receiver callback to be invoked when the snapshot is available
+     *                 or encounters any issues.
+     * @param cancellationSignal Optional cancellation signal to cancel the request.
      */
+    @SuppressLint("SamShouldBeLast")
+    public void requestUiSnapshot(@NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<ComputerControlUiSnapshot, ScreenshotException> receiver,
+            @Nullable CancellationSignal cancellationSignal) {
+        mSession.requestUiSnapshot(executor, new OutcomeReceiver<>() {
+            @Override
+            public void onResult(android.companion.virtual.computercontrol
+                    .ComputerControlUiSnapshot result) {
+                receiver.onResult(new ComputerControlUiSnapshot(result));
+            }
+
+            @Override
+            public void onError(@NonNull android.companion.virtual.computercontrol
+                    .ComputerControlSession.ScreenshotException error) {
+                receiver.onError(new ScreenshotException(error.getErrorCode()));
+            }
+        }, cancellationSignal);
+    }
+
+    /**
+     * Exception used to indicate how an interaction request failed.
+     */
+    public static class InteractionException extends Exception {
+
+        /** An unknown error occurred when processing this interaction request. */
+        public static final int ERROR_UNKNOWN =
+                android.companion.virtual.computercontrol.ComputerControlSession
+                        .InteractionException.ERROR_UNKNOWN;
+
+        /** The interaction was canceled, as requested by the caller. */
+        public static final int ERROR_CANCELED =
+                android.companion.virtual.computercontrol.ComputerControlSession
+                        .InteractionException.ERROR_CANCELED;
+
+        /** The interaction failed. */
+        public static final int ERROR_FAILED =
+                android.companion.virtual.computercontrol.ComputerControlSession
+                        .InteractionException.ERROR_FAILED;
+
+        /** The interaction was not permitted in the current session state. */
+        public static final int ERROR_NOT_PERMITTED =
+                android.companion.virtual.computercontrol.ComputerControlSession
+                        .InteractionException.ERROR_NOT_PERMITTED;
+
+        @ErrorCode
+        private final int mErrorCode;
+
+        /**
+         * Get the error code that describes the failure mode.
+         */
+        @ErrorCode
+        public int getErrorCode() {
+            return mErrorCode;
+        }
+
+        @Hide
+        @IntDef({ERROR_UNKNOWN, ERROR_CANCELED, ERROR_FAILED, ERROR_NOT_PERMITTED})
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface ErrorCode {
+        }
+
+        @Hide
+        public InteractionException(@ErrorCode int errorCode) {
+            super("errorCode=" + errorCode);
+            mErrorCode = errorCode;
+        }
+    }
+
+    @Nullable
+    private OutcomeReceiver<Void, android.companion.virtual.computercontrol
+            .ComputerControlSession.InteractionException> wrapOutcomeReceiver(
+            @Nullable OutcomeReceiver<Void, InteractionException> receiver) {
+        if (receiver == null) {
+            return null;
+        }
+        return new OutcomeReceiver<>() {
+            @Override
+            public void onResult(Void result) {
+                receiver.onResult(null);
+            }
+
+            @Override
+            public void onError(
+                    @NonNull android.companion.virtual.computercontrol.ComputerControlSession
+                            .InteractionException error) {
+                receiver.onError(new InteractionException(error.getErrorCode()));
+            }
+        };
+    }
+
+    /**
+     * Sends a tap event to the computer control session for the given coordinates.
+     *
+     * @deprecated Instead, use
+     * {@link #tap(int, int, CancellationSignal, Executor, OutcomeReceiver)}
+     */
+    @Hide
+    @Deprecated
     public void tap(@IntRange(from = 0) int x, @IntRange(from = 0) int y) {
-        mSession.tap(x, y);
+        mSession.tap(x, y, null, null, null);
+    }
+
+    /**
+     * Sends a tap event to the computer control session for the given coordinates.
+     *
+     * @param x                  the x coordinate for the tap
+     * @param y                  the y coordinate for the tap
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void tap(@IntRange(from = 0) int x, @IntRange(from = 0) int y,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        mSession.tap(x, y, cancellationSignal, executor, wrapOutcomeReceiver(receiver));
+    }
+
+    /**
+     * Sends a swipe event to the computer control session for the given coordinates.
+     *
+     * <p>To avoid misinterpreting the swipe as a fling, the individual touches are throttled, so
+     * the entire action will take ~500ms. However, this is done in the background and this method
+     * returns immediately.</p>
+     *
+     * @deprecated Instead, use
+     * {@link #swipe(int, int, int, int, CancellationSignal, Executor, OutcomeReceiver)}
+     */
+    @Hide
+    @Deprecated
+    public void swipe(
+            @IntRange(from = 0) int fromX, @IntRange(from = 0) int fromY,
+            @IntRange(from = 0) int toX, @IntRange(from = 0) int toY) {
+        mSession.swipe(fromX, fromY, toX, toY, null, null, null);
     }
 
     /**
@@ -430,18 +736,56 @@ public final class ComputerControlSession implements AutoCloseable {
      * <p>To avoid misinterpreting the swipe as a fling, the individual touches are throttled, so
      * the entire action will take ~500ms. However, this is done in the background and this method
      * returns immediately. Any ongoing swipe will be canceled if a new swipe is requested.</p>
+     *
+     * @param fromX              x-coordinate of the start position
+     * @param fromY              y-coordinate of the start position
+     * @param toX                x-coordinate of the end position
+     * @param toY                y-coordinate of the end position
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
      */
-    public void swipe(
-            @IntRange(from = 0) int fromX, @IntRange(from = 0) int fromY,
-            @IntRange(from = 0) int toX, @IntRange(from = 0) int toY) {
-        mSession.swipe(fromX, fromY, toX, toY);
+    public void swipe(@IntRange(from = 0) int fromX, @IntRange(from = 0) int fromY,
+            @IntRange(from = 0) int toX, @IntRange(from = 0) int toY,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.swipe(fromX, fromY, toX, toY, cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
     }
 
     /**
      * Sends a long press event to the computer control session for the given coordinates.
+     *
+     * @deprecated Instead, use
+     * {@link #longPress(int, int, CancellationSignal, Executor, OutcomeReceiver)}
      */
+    @Hide
+    @Deprecated
     public void longPress(@IntRange(from = 0) int x, @IntRange(from = 0) int y) {
-        mSession.longPress(x, y);
+        mSession.longPress(x, y, null, null, null);
+    }
+
+    /**
+     * Sends a long press event to the computer control session for the given coordinates.
+     *
+     * @param x                  the x coordinate for the long press
+     * @param y                  the y coordinate for the long press
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void longPress(@IntRange(from = 0) int x, @IntRange(from = 0) int y,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.longPress(x, y, cancellationSignal, executor, wrapOutcomeReceiver(receiver));
     }
 
     /**
@@ -455,32 +799,89 @@ public final class ComputerControlSession implements AutoCloseable {
      * @param text to be inserted
      * @param replaceExisting whether the current text in the text field needs to be overwritten
      * @param commit whether the text should be submitted after insertion
+     *
+     * @deprecated Instead, use
+     * {@link #insertText(String, boolean, boolean, CancellationSignal, Executor, OutcomeReceiver)}
      */
+    @Hide
+    @Deprecated
     public void insertText(@NonNull String text, boolean replaceExisting, boolean commit) {
-        mSession.insertText(text, replaceExisting, commit);
+        mSession.insertText(text, replaceExisting, commit, null, null, null);
+    }
+
+    /**
+     * Inserts provided text into the currently active text field on the display associated with
+     * the {@link ComputerControlSession}.
+     *
+     * <p> This method expects a text field to be in focus with an active {@link InputConnection}.
+     * It inserts text at the current cursor position in the text field and moves the cursor to
+     * the end of inserted text. </p>
+     *
+     * @param text               to be inserted
+     * @param replaceExisting    whether the current text in the text field needs to be overwritten
+     * @param commit             whether the text should be submitted after insertion
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void insertText(@NonNull String text, boolean replaceExisting, boolean commit,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(receiver);
+        mSession.insertText(text, replaceExisting, commit, cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
     }
 
     /**
      * Perform provided action on the display associated with the {@link ComputerControlSession}.
+     *
+     * @deprecated Instead, use
+     * {@link #performAction(int, CancellationSignal, Executor, OutcomeReceiver)}
      */
+    @Hide
+    @Deprecated
     public void performAction(@Action int actionCode) {
-        mSession.performAction(actionCode);
+        mSession.performAction(actionCode, null, null, null);
+    }
+
+    /**
+     * Perform provided action on the display associated with the {@link ComputerControlSession}.
+     *
+     * @param actionCode         the code of the action to perform
+     * @param cancellationSignal a {@link CancellationSignal} to cancel the ongoing interaction.
+     * @param executor           the {@link Executor} to run the receiver on.
+     * @param receiver           the {@link OutcomeReceiver} to receive the result of the
+     *                           interaction.
+     */
+    public void performAction(@Action int actionCode,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OutcomeReceiver<Void, InteractionException> receiver) {
+        mSession.performAction(actionCode, cancellationSignal, executor,
+                wrapOutcomeReceiver(receiver));
     }
 
     /**
      * Returns A11y information for all windows on the display associated with the
      * {@link ComputerControlSession}, or an empty list if no information is currently available.
+     *
+     * @deprecated Use {@link #requestUiSnapshot(Executor, OutcomeReceiver, CancellationSignal)}
+     *             instead.
      */
+    @Hide
     @NonNull
+    @Deprecated
     public List<AccessibilityWindowInfo> getAccessibilityWindows() {
         return mSession.getAccessibilityWindows();
     }
 
     /**
      * Returns an {@link InteractiveMirror} which mirrors this {@link ComputerControlSession}.
-     *
-     * @hide
      */
+    @Hide
     public InteractiveMirror createInteractiveMirror(
             IResultReceiver a11yEmbeddedConnectionReceiver) {
         return mSession.createInteractiveMirror(a11yEmbeddedConnectionReceiver);
@@ -616,6 +1017,7 @@ public final class ComputerControlSession implements AutoCloseable {
      * {@link ComputerControlSession.Params.Builder#setNotificationParams(NotificationParams)}
      * instead.
      */
+    @Hide
     @Deprecated
     public void attachNotificationInfo(int notificationId, @Nullable String notificationTag) {
         mSession.attachNotificationInfo(notificationId, notificationTag);
@@ -642,15 +1044,143 @@ public final class ComputerControlSession implements AutoCloseable {
     }
 
     /**
-     * Attempts to exit the blocked state when the session is blocked for any reason. This should
-     * be called when the user explicitly chooses to end their control of the session.
-     * @hide
+     * Notifies the system that the caller has completed the task successfully and is waiting for
+     * additional commands from the user, so the caller is suspending the session. If the
+     * request is successful, the session will enter the blocked lifecycle state
+     * ({@link LifecycleCallback#onBlocked(int, String)}), with
+     * {@link #BLOCK_REASON_SUSPENDED}.
+     *
+     * <p>When the session is blocked due to this suspend request, the system will treat the target
+     * applications for this session as no longer being automated. For example, the user will be
+     * allowed to launch the target applications from the launcher without any warnings
+     * about the app being actively used by the caller.
      */
-    // TODO: b/479510954 - Determine if we want to commit this as an API to allow the client to
-    //  exit the Blocked state, or if we want to expose this functionality through platform-driven
-    //  UI in the MirrorView.
-    public void requestUnblock() {
-        mSession.requestUnblock();
+    public void notifySuspend() {
+        mSession.notifySuspend();
+    }
+
+    /**
+     * Attempts to resume the session when it is blocked or suspended.
+     *
+     * <p>If the user is interacting with the session through the interactive mirror view to
+     * resolve the blockage for session, this should be called when the user explicitly chooses
+     * to end their control of the session.
+     *
+     * <p>This should also be called to regain control of the session when needed if the session
+     * was previously suspended using {@link #notifySuspend()}.
+     *
+     * @return {@code true} if the session successfully resumed or changed its block reason;
+     *         {@code false} if the session was not blocked or if the blockage could not be
+     *         resolved and the session remained in the exact same blocked state.
+     */
+    public boolean requestResume() {
+        return mSession.requestResume();
+    }
+
+    /**
+     * Adds the package names of the applications that may be automated during this session.
+     *
+     * <p>Adding new packages to an ongoing session always requires user consent, irrespective of
+     * previous consent from the user for the same package.</p>
+     *
+     * <p>Any package names specified in the list that are already allowed in the session will be
+     * ignored. If all package names specified in the list are already allowed, the callback will
+     * be notified with success immediately.</p>
+     *
+     * <p>The caller app can use this before calling {@link #startActivity(Intent, Bundle)} API to
+     * launch a new application mid-way through the session or to unblock itself from unexpected
+     * app launches on the CC display. We send the package name of the blocking package in
+     * {@link LifecycleCallback#onBlocked(int, String)}, which the caller can add to target package
+     * list and subsequently call {@link #requestResume()} to resume automation of the newly opened
+     * application.</p>
+     *
+     * <p>If the user approves the request, all the specified package names will be added to the
+     * session. If the user denies the request for any of the packages, none of the package names
+     * will be added, and the session remains in its previous state.</p>
+     *
+     * @param packageNames list of package names to be added as target packages.
+     * @param executor executor to run the callback on.
+     * @param callback callback to be notified about the result of the operation.
+     * @throws Exception if any of the provided package names are invalid or if adding them would
+     *         exceed the maximum number of target packages.
+     */
+    public void addPackagesForAutomation(@NonNull List<String> packageNames,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull TargetPackagesAdditionCallback callback) {
+        Objects.requireNonNull(packageNames);
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(callback);
+        mSession.addPackagesForAutomation(packageNames, executor,
+                new android.companion.virtual.computercontrol.ComputerControlSession
+                        .TargetPackagesAdditionCallback() {
+                    @Override
+                    public void onTargetPackagesAdditionPending(
+                            @NonNull IntentSender intentSender) {
+                        callback.onTargetPackagesAdditionPending(intentSender);
+                    }
+
+                    @Override
+                    public void onTargetPackagesAdditionSuccess() {
+                        callback.onTargetPackagesAdditionSuccess();
+                    }
+
+                    @Override
+                    public void onTargetPackagesAdditionFailure(
+                            @TargetPackagesAdditionCallback.TargetPackagesAdditionError
+                                    int errorCode) {
+                        callback.onTargetPackagesAdditionFailure(errorCode);
+                    }
+                });
+    }
+
+    /**
+     * Callback for target packages addition operation
+     * (e.g. {@link #addPackagesForAutomation(List, Executor, TargetPackagesAdditionCallback)})
+     */
+    public interface TargetPackagesAdditionCallback {
+
+        @Hide
+        @Retention(RetentionPolicy.SOURCE)
+        @IntDef(prefix = "ERROR_", value = {
+                ERROR_UNKNOWN,
+                ERROR_PERMISSION_DENIED})
+        @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
+        @interface TargetPackagesAdditionError {
+        }
+
+        /**
+         * Unknown target packages addition error.
+         */
+        int ERROR_UNKNOWN =
+                android.companion.virtual.computercontrol.ComputerControlSession.ERROR_UNKNOWN;
+
+        /**
+         * Error code indicating that the caller does not have permission to perform the operation.
+         *
+         * <p>This can occur if the user did not approve the addition of new packages, or if the
+         * caller does not have a visible non-toast window on any display.</p>
+         */
+        int ERROR_PERMISSION_DENIED =
+                android.companion.virtual.computercontrol.ComputerControlSession
+                        .ERROR_PERMISSION_DENIED;
+
+        /**
+         * Called when the target packages addition request needs to be approved by the user.
+         *
+         * @param intentSender an {@link IntentSender} which applications should use to launch
+         *   the UI for the user to allow the change.
+         */
+        void onTargetPackagesAdditionPending(@NonNull IntentSender intentSender);
+
+        /** Called when the target packages have been successfully added. */
+        void onTargetPackagesAdditionSuccess();
+
+        /**
+         * Called when the target packages addition failed.
+         *
+         * @param errorCode the reason for failure.
+         */
+        void onTargetPackagesAdditionFailure(@TargetPackagesAdditionError int errorCode);
     }
 
     /**
@@ -662,17 +1192,23 @@ public final class ComputerControlSession implements AutoCloseable {
         mSession.close();
     }
 
+    @Hide
+    public void onMirrorInsetsChanged() {
+        mSession.onMirrorInsetsChanged();
+    }
+
     /**
      * Parameters for requesting a {@link ComputerControlSession}, using
      * {@link ComputerControlExtensions#requestSession}.
      */
     public static class Params {
+
         @NonNull private final Context mContext;
         @NonNull private final String mName;
         @NonNull private final List<String> mTargetPackageNames;
         @Nullable private final PendingIntent mPreviewIntent;
         @Nullable private final AppInteractionAttribution mAppInteractionAttribution;
-        @Nullable private final DeviceId mCompanionDeviceId;
+        @Nullable private final byte[] mRemoteDeviceAuthToken;
         @Nullable private final NotificationParams mNotificationParams;
 
         private Params(
@@ -681,14 +1217,14 @@ public final class ComputerControlSession implements AutoCloseable {
                 @NonNull List<String> targetPackageNames,
                 @Nullable PendingIntent previewIntent,
                 @Nullable AppInteractionAttribution appInteractionAttribution,
-                @Nullable DeviceId companionDeviceId,
+                @Nullable byte[] remoteDeviceAuthToken,
                 @Nullable NotificationParams notificationParams) {
             mContext = context;
             mName = name;
             mTargetPackageNames = targetPackageNames;
             mPreviewIntent = previewIntent;
             mAppInteractionAttribution = appInteractionAttribution;
-            mCompanionDeviceId = companionDeviceId;
+            mRemoteDeviceAuthToken = remoteDeviceAuthToken;
             mNotificationParams = notificationParams;
         }
 
@@ -724,8 +1260,8 @@ public final class ComputerControlSession implements AutoCloseable {
          * none is set.
          *
          * @see Builder#setPreviewIntent(PendingIntent)
-         * @hide
          */
+        @Hide
         @Nullable
         public PendingIntent getPreviewIntent() {
             return mPreviewIntent;
@@ -743,11 +1279,13 @@ public final class ComputerControlSession implements AutoCloseable {
         }
 
         /**
-         * Returns the companion device id of the device that is controlling this session.
+         * Returns the remote device authentication token, or null if none is set.
+         *
+         * @see Builder#setRemoteDeviceAuthToken(byte[])
          */
         @Nullable
-        public DeviceId getCompanionDeviceId() {
-            return mCompanionDeviceId;
+        public byte[] getRemoteDeviceAuthToken() {
+            return mRemoteDeviceAuthToken == null ? null : mRemoteDeviceAuthToken.clone();
         }
 
         /*
@@ -767,7 +1305,7 @@ public final class ComputerControlSession implements AutoCloseable {
             private List<String> mTargetPackageNames = Collections.emptyList();
             private PendingIntent mPreviewIntent;
             private AppInteractionAttribution mAppInteractionAttribution;
-            private DeviceId mCompanionDeviceId;
+            private byte[] mRemoteDeviceAuthToken;
             private NotificationParams mNotificationParams;
 
             /**
@@ -823,19 +1361,24 @@ public final class ComputerControlSession implements AutoCloseable {
             }
 
             /**
-             * Sets the companion device id of the device that is controlling this session.
+             * Sets the remote device authentication token, obtained via
+             * {@link android.security.authenticationpolicy.AuthenticationPolicyManager#createCrossDeviceAuthenticationRequest}
+             * on a remote device.
              */
             @NonNull
-            public Builder setCompanionDeviceId(@Nullable DeviceId companionDeviceId) {
-                mCompanionDeviceId = companionDeviceId;
+            public Builder setRemoteDeviceAuthToken(
+                    @Nullable byte[] remoteDeviceAuthToken) {
+                mRemoteDeviceAuthToken =
+                        remoteDeviceAuthToken == null ? null : remoteDeviceAuthToken.clone();
                 return this;
             }
 
             /**
              * Sets the notification parameters for this session.
              *
-             * <p>The notification gets posted when the session is created, and canceled when the
-             * session is closed. It cannot be dismissed by the user, or canceled by the caller.
+             * <p>The notification gets posted by the system on behalf of the caller when the
+             * session is created. It cannot be dismissed by the user, or canceled by the caller as
+             * long as the computer control session isn't closed.
              * However, the caller can update the contents of the notification at any time,
              * by using {@link android.app.NotificationManager#notify}. In fact, callers should
              * re-use the same notification for their own foreground service (if any), to avoid any
@@ -863,7 +1406,7 @@ public final class ComputerControlSession implements AutoCloseable {
                         mTargetPackageNames,
                         mPreviewIntent,
                         mAppInteractionAttribution,
-                        mCompanionDeviceId,
+                        mRemoteDeviceAuthToken,
                         mNotificationParams);
             }
         }

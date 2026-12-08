@@ -31,11 +31,8 @@ import android.view.ViewGroup;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.DateTimeView;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
-
-import androidx.annotation.Nullable;
 
 import com.android.app.animation.Interpolators;
 import com.android.internal.widget.CachingIconView;
@@ -43,12 +40,12 @@ import com.android.internal.widget.NotificationCloseButton;
 import com.android.internal.widget.NotificationExpandButton;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.TransformableView;
-import com.android.systemui.statusbar.ViewTransformationHelper;
 import com.android.systemui.statusbar.notification.CustomInterpolatorTransformation;
 import com.android.systemui.statusbar.notification.ImageTransformState;
 import com.android.systemui.statusbar.notification.Roundable;
 import com.android.systemui.statusbar.notification.RoundableState;
 import com.android.systemui.statusbar.notification.TransformState;
+import com.android.systemui.statusbar.notification.ViewTransformationHelper;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
 import com.android.systemui.statusbar.notification.shared.NotificationXButtonClipFix;
@@ -166,6 +163,7 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         if (!NotificationXButtonClipFix.isEnabled()) {
             mCloseButton = mView.findViewById(com.android.internal.R.id.close_button);
         }
+        applyFocusRing();
     }
 
     private ExpandableNotificationRow.DismissButtonTargetVisibilityListener mHoverListener = new
@@ -184,6 +182,9 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
     @Override
     public void setRemoved() {
         super.setRemoved();
+        if (mTransformationHelper != null) {
+            mTransformationHelper.cancelTransition();
+        }
 
         if (NotificationAddXOnHoverToDismiss.isEnabled()
                 && !NotificationXButtonClipFix.isEnabled()) {

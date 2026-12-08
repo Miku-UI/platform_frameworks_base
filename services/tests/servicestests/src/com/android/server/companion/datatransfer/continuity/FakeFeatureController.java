@@ -16,10 +16,13 @@
 
 package com.android.server.companion.datatransfer.continuity;
 
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestResultMessage;
-import com.android.server.companion.datatransfer.continuity.messages.TaskStackBroadcastMessage;
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.TaskStackBroadcastMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipChangedMessage;
+import com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipItemRequestResponseMessage;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -31,7 +34,12 @@ class FakeFeatureController extends FeatureController {
     public List<HandoffRequestMessage> mHandoffRequestMessages = new ArrayList<>();
     public List<HandoffRequestResultMessage> mHandoffRequestResultMessages = new ArrayList<>();
 
-    public FakeFeatureController(int userId, TaskContinuityMessenger messenger) {
+    public List<UniversalClipboardClipChangedMessage> mUniversalClipboardClipChangedMessages =
+            new ArrayList<>();
+    public List<UniversalClipboardClipItemRequestResponseMessage>
+            mUniversalClipboardClipItemRequestResponseMessages = new ArrayList<>();
+
+    public FakeFeatureController(int userId, SystemDataTransportMessenger messenger) {
         super(userId, messenger);
     }
 
@@ -66,5 +74,17 @@ class FakeFeatureController extends FeatureController {
     public void onHandoffRequestResultMessageReceived(
             int associationId, HandoffRequestResultMessage handoffRequestResultMessage) {
         mHandoffRequestResultMessages.add(handoffRequestResultMessage);
+    }
+
+    @Override
+    public void onUniversalClipboardClipChangedMessageReceived(
+            int associationId, UniversalClipboardClipChangedMessage clipChanged) {
+        mUniversalClipboardClipChangedMessages.add(clipChanged);
+    }
+
+    @Override
+    public void onUniversalClipboardClipItemRequestResponseMessageReceived(
+            int associationId, UniversalClipboardClipItemRequestResponseMessage message) {
+        mUniversalClipboardClipItemRequestResponseMessages.add(message);
     }
 }

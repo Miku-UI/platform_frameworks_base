@@ -16,6 +16,7 @@
 
 package android.telephony;
 
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.SdkConstant;
 import android.annotation.SystemApi;
@@ -68,34 +69,25 @@ public abstract class VisualVoicemailService extends Service {
     @SdkConstant(SdkConstant.SdkConstantType.SERVICE_ACTION)
     public static final String SERVICE_INTERFACE = "android.telephony.VisualVoicemailService";
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int MSG_ON_CELL_SERVICE_CONNECTED = 1;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MSG_ON_SMS_RECEIVED = 2;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MSG_ON_SIM_REMOVED = 3;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MSG_TASK_ENDED = 4;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MSG_TASK_STOPPED = 5;
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final String DATA_PHONE_ACCOUNT_HANDLE = "data_phone_account_handle";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String DATA_SMS = "data_sms";
 
     /**
@@ -160,22 +152,15 @@ public abstract class VisualVoicemailService extends Service {
                     .getParcelable(DATA_PHONE_ACCOUNT_HANDLE, android.telecom.PhoneAccountHandle.class);
             VisualVoicemailTask task = new VisualVoicemailTask(msg.replyTo, msg.arg1);
             switch (msg.what) {
-                case MSG_ON_CELL_SERVICE_CONNECTED:
-                    onCellServiceConnected(task, handle);
-                    break;
-                case MSG_ON_SMS_RECEIVED:
-                    VisualVoicemailSms sms = msg.getData().getParcelable(DATA_SMS, android.telephony.VisualVoicemailSms.class);
+                case MSG_ON_CELL_SERVICE_CONNECTED -> onCellServiceConnected(task, handle);
+                case MSG_ON_SMS_RECEIVED -> {
+                    VisualVoicemailSms sms = msg.getData().getParcelable(
+                            DATA_SMS, android.telephony.VisualVoicemailSms.class);
                     onSmsReceived(task, sms);
-                    break;
-                case MSG_ON_SIM_REMOVED:
-                    onSimRemoved(task, handle);
-                    break;
-                case MSG_TASK_STOPPED:
-                    onStopped(task);
-                    break;
-                default:
-                    super.handleMessage(msg);
-                    break;
+                }
+                case MSG_ON_SIM_REMOVED -> onSimRemoved(task, handle);
+                case MSG_TASK_STOPPED -> onStopped(task);
+                default -> super.handleMessage(msg);
             }
         }
     });
@@ -242,8 +227,6 @@ public abstract class VisualVoicemailService extends Service {
      *
      * @param phoneAccountHandle The account to apply the settings to.
      * @param settings The settings for the filter, or {@code null} to disable the filter.
-     *
-     * @hide
      */
     @SystemApi
     public static final void setSmsFilterSettings(Context context,
@@ -274,8 +257,6 @@ public abstract class VisualVoicemailService extends Service {
      *
      * @see SmsManager#sendDataMessage(String, String, short, byte[], PendingIntent, PendingIntent)
      * @see SmsManager#sendTextMessage(String, String, String, PendingIntent, PendingIntent)
-     *
-     * @hide
      */
     @SystemApi
     public static final void sendVisualVoicemailSms(Context context,

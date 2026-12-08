@@ -16,6 +16,8 @@
 
 package com.android.server.textclassifier;
 
+import static android.app.privatecompute.flags.Flags.implementBackoffOnPccServiceCrashV2;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -25,6 +27,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.IPackageManager;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ResolveInfo;
@@ -63,6 +66,7 @@ import android.view.textclassifier.TextLinks;
 import android.view.textclassifier.TextSelection;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.PackageMonitor;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FunctionalUtils;
@@ -81,6 +85,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * A manager for TextClassifier services.
@@ -189,8 +194,21 @@ public final class TextClassificationManagerService extends ITextClassifierServi
     private final MyPackageMonitor mPackageMonitor;
     private final PersonalContextBridge mPersonalContextBridge;
 
+    private final Supplier<Long> mElapsedRealtimeSupplier;
+    private final Supplier<IPackageManager> mPackageManagerSupplier;
+
     private TextClassificationManagerService(Context context) {
+        this(context, SystemClock::elapsedRealtime, AppGlobals::getPackageManager);
+    }
+
+    @VisibleForTesting
+    TextClassificationManagerService(
+            Context context,
+            Supplier<Long> elapsedRealtimeSupplier,
+            Supplier<IPackageManager> packageManagerSupplier) {
         mContext = Objects.requireNonNull(context);
+        mElapsedRealtimeSupplier = Objects.requireNonNull(elapsedRealtimeSupplier);
+        mPackageManagerSupplier = Objects.requireNonNull(packageManagerSupplier);
         mLock = new Object();
         mSettings = new TextClassificationConstants();
         mSettingsListener = new TextClassifierSettingsListener(mContext);
@@ -278,8 +296,9 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         Objects.requireNonNull(request.getSystemTextClassifierMetadata());
 
         final ITextClassifierCallback wrappedCallback =
-                (sessionId != null && PersonalContextBridge.isPersonalContextEnabled())
+                (sessionId != null && PersonalContextBridge.isPersonalContextEnabled(mContext))
                         ? mPersonalContextBridge.wrap(
+                                mContext,
                                 sessionId.getValue(),
                                 request,
                                 wrap(callback, Binder.getCallingUid()))
@@ -292,11 +311,15 @@ public final class TextClassificationManagerService extends ITextClassifierServi
                 service -> service.onClassifyText(sessionId, request, wrappedCallback),
                 "onClassifyText",
                 callback);
-        if (sessionId != null && PersonalContextBridge.isPersonalContextEnabled()) {
-            mPersonalContextBridge.trigger(
-                    request.getSystemTextClassifierMetadata().getUserId(),
-                    sessionId.getValue(),
-                    request);
+        if (sessionId != null && PersonalContextBridge.isPersonalContextEnabled(mContext)) {
+            // Since classifyText is called from the calling package, clear the calling identity
+            // so that the context is system.
+            Binder.withCleanCallingIdentity(() ->
+                    mPersonalContextBridge.trigger(
+                            request.getSystemTextClassifierMetadata().getUserId(),
+                            sessionId.getValue(),
+                            request)
+            );
         }
     }
 
@@ -504,6 +527,8 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         }
     }
 
+    // serviceState.shouldRejectNewRequestsLocked() is guarded by mLock
+    @SuppressWarnings("GuardedBy")
     private void handleRequest(
             @Nullable SystemTextClassifierMetadata sysTcMetadata,
             boolean verifyCallingPackage,
@@ -546,7 +571,9 @@ public final class TextClassificationManagerService extends ITextClassifierServi
                                     + ", enabled:" + serviceState.isEnabledLocked());
                 }
                 callback.onFailure();
-            } else if (attemptToBind && !serviceState.bindLocked()) {
+            } else if (attemptToBind
+                    && (serviceState.shouldRejectNewRequestsLocked()
+                            || !serviceState.bindLocked())) {
                 Slog.d(LOG_TAG, "Unable to bind TextClassifierService at " + methodName);
                 callback.onFailure();
             } else if (serviceState.isBoundLocked()) {
@@ -558,21 +585,18 @@ public final class TextClassificationManagerService extends ITextClassifierServi
                 }
                 consumeServiceNoExceptLocked(textClassifierServiceConsumer, serviceState.mService);
             } else {
-                if (com.android.server.textclassifier.Flags
-                        .textclassifierPendingRequestTimeoutEnabled()) {
-                    if (!serviceState.mBinding && serviceState.mLastDisconnectTime == 0) {
-                        serviceState.mLastDisconnectTime = SystemClock.elapsedRealtime();
-                    }
-                    if (serviceState.mLastDisconnectTime > 0
-                            && (SystemClock.elapsedRealtime() - serviceState.mLastDisconnectTime)
-                            > serviceState.PENDING_REQUEST_TIMEOUT_MS) {
-                        Slog.w(
-                                LOG_TAG, serviceState.mPackageName
-                                + " has been disconnected for too long. Failing request.");
-                        serviceState.handlePendingRequestsLocked();
-                        callback.onFailure();
-                        return;
-                    }
+                if (!serviceState.mBinding && serviceState.mLastDisconnectTime == 0) {
+                    serviceState.mLastDisconnectTime = mElapsedRealtimeSupplier.get();
+                }
+                if (serviceState.mLastDisconnectTime > 0
+                        && (mElapsedRealtimeSupplier.get() - serviceState.mLastDisconnectTime)
+                        > serviceState.PENDING_REQUEST_TIMEOUT_MS) {
+                    Slog.w(
+                            LOG_TAG, serviceState.mPackageName
+                            + " has been disconnected for too long. Failing request.");
+                    serviceState.handlePendingRequestsLocked();
+                    callback.onFailure();
+                    return;
                 }
                 serviceState.mPendingRequests.add(
                         new PendingRequest(
@@ -899,10 +923,16 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         }
 
         @GuardedBy("mLock")
+        @SuppressWarnings("GuardedBy")
+        // ErrorProne struggles with sibling inner class lock analysis
         void cleanupServiceLocked() {
             for (ServiceState serviceState : getAllServiceStatesLocked()) {
                 if (serviceState.mConnection != null) {
                     serviceState.mConnection.cleanupService();
+                    if (serviceState.mIsPccService && implementBackoffOnPccServiceCrashV2()) {
+                        serviceState.mLastDisconnectTime = 0; // Avoid cooldown on voluntary unbind
+                        serviceState.mLastCrashTime = 0;
+                    }
                 }
             }
         }
@@ -974,6 +1004,8 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         @NonNull
         final TextClassifierServiceConnection mConnection;
         final boolean mIsTrusted;
+        @GuardedBy("mLock")
+        boolean mIsPccService;
         @Context.BindServiceFlagsBits
         final int mBindServiceFlags;
         @NonNull
@@ -1001,6 +1033,8 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         boolean mEnabled;
         @GuardedBy("mLock")
         long mLastDisconnectTime = 0;
+        @GuardedBy("mLock")
+        long mLastCrashTime = 0;
 
         private ServiceState(
                 @UserIdInt int userId, @NonNull String packageName, boolean isTrusted) {
@@ -1011,6 +1045,7 @@ public final class TextClassificationManagerService extends ITextClassifierServi
             mBindServiceFlags = createBindServiceFlags(packageName);
             mInstalled = isPackageInstalledForUser();
             mEnabled = isServiceEnabledForUser();
+            mIsPccService = isPccServiceLocked();
         }
 
         @Context.BindServiceFlagsBits
@@ -1041,16 +1076,39 @@ public final class TextClassificationManagerService extends ITextClassifierServi
             return serviceInfo != null;
         }
 
+        private boolean isPccServiceLocked() {
+            ComponentName componentName = getTextClassifierServiceComponent();
+            if (componentName == null) {
+                return false;
+            }
+            try {
+                ServiceInfo serviceInfo = mPackageManagerSupplier.get()
+                        .getServiceInfo(
+                                componentName,
+                                mIsTrusted ? PackageManager.MATCH_SYSTEM_ONLY : 0,
+                                mUserId);
+                if (serviceInfo == null) {
+                    return false;
+                }
+                return (serviceInfo.flags & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX) != 0;
+            } catch (RemoteException e) {
+                Slog.e(LOG_TAG, "Error getting service info for " + componentName, e);
+                return false;
+            }
+        }
+
         @GuardedBy("mLock")
         @NonNull
         private void onPackageInstallStatusChangeLocked(boolean installed) {
             mInstalled = installed;
+            mIsPccService = isPccServiceLocked();
         }
 
         @GuardedBy("mLock")
         @NonNull
         private void onPackageModifiedLocked() {
             mEnabled = isServiceEnabledForUser();
+            mIsPccService = isPccServiceLocked();
         }
 
         @GuardedBy("mLock")
@@ -1058,6 +1116,7 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         private void updatePackageStateLocked() {
             mInstalled = isPackageInstalledForUser();
             mEnabled = isServiceEnabledForUser();
+            mIsPccService = isPccServiceLocked();
         }
 
         @GuardedBy("mLock")
@@ -1100,8 +1159,34 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         }
 
         @GuardedBy("mLock")
+        private boolean shouldRejectNewRequestsLocked() {
+            // This cooldown works in harmony with ActivityManager's automatic
+            // service restart backoff (triggered by BIND_AUTO_CREATE).
+            //
+            // 1. While the service is dead, we fail-fast/reject all incoming
+            //    requests during the cooldown window. This protects AMS's
+            //    scheduled restart delay, preventing client requests from
+            //    forcing immediate expedited binds.
+            // 2. Once AMS's restart delay expires and it reconnects the
+            //    service, isBoundLocked() becomes true, bypassing the cooldown
+            //    and resuming normal request processing.
+            // 3. Thus, the actual quarantine duration is the minimum of
+            //    AMS's backoff delay and this cooldown (which acts as a cap).
+            if (isBoundLocked() || mBinding) {
+                return false;
+            }
+            if (mLastCrashTime > 0 && mIsPccService && implementBackoffOnPccServiceCrashV2()) {
+                long timeSinceDisconnect = mElapsedRealtimeSupplier.get() - mLastCrashTime;
+                if (timeSinceDisconnect < mSettings.getStabilityCooldownDurationMs()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @GuardedBy("mLock")
         private boolean bindIfHasPendingRequestsLocked() {
-            return !mPendingRequests.isEmpty() && bindLocked();
+            return !mPendingRequests.isEmpty() && !shouldRejectNewRequestsLocked() && bindLocked();
         }
 
         @GuardedBy("mLock")
@@ -1110,6 +1195,10 @@ public final class TextClassificationManagerService extends ITextClassifierServi
                 Slog.v(LOG_TAG, "Unbinding " + mBoundComponentName + " for " + mUserId);
                 mContext.unbindService(mConnection);
                 mConnection.cleanupService();
+                if (mIsPccService && implementBackoffOnPccServiceCrashV2()) {
+                    mLastDisconnectTime = 0; // Avoid cooldown on voluntary unbind
+                    mLastCrashTime = 0;
+                }
             }
         }
 
@@ -1121,6 +1210,18 @@ public final class TextClassificationManagerService extends ITextClassifierServi
         private boolean bindLocked() {
             if (isBoundLocked() || mBinding) {
                 return true;
+            }
+
+            if (mIsPccService && implementBackoffOnPccServiceCrashV2()) {
+                // The stability cooldown has expired, so we are
+                // initiating a new bind. However, because more than PENDING_REQUEST_TIMEOUT_MS
+                // have passed since the crash, the framework's pending request timeout check
+                // would immediately fail this incoming request.
+                // To prevent this, we reset mLastDisconnectTime to now. This allows the triggering
+                // request to be safely queued, while starting a fresh 10s safety window for the
+                // active bind attempt.
+                mLastDisconnectTime = mElapsedRealtimeSupplier.get();
+                mLastCrashTime = 0;
             }
 
             // TODO: Handle bind timeout.
@@ -1237,7 +1338,8 @@ public final class TextClassificationManagerService extends ITextClassifierServi
             private void init(@Nullable ITextClassifierService service,
                     @Nullable ComponentName name) {
                 synchronized (mLock) {
-                    mLastDisconnectTime = (service != null) ? 0 : SystemClock.elapsedRealtime();
+                    mLastDisconnectTime = (service != null) ? 0 : mElapsedRealtimeSupplier.get();
+                    mLastCrashTime = (service != null) ? 0 : mElapsedRealtimeSupplier.get();
                     mService = service;
                     mBinding = false;
                     updateServiceInfoLocked(mUserId, name);

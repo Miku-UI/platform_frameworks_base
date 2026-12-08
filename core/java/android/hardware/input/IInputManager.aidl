@@ -18,7 +18,11 @@ package android.hardware.input;
 
 import android.graphics.PointF;
 import android.graphics.Rect;
+import android.hardware.input.AidlCustomizationTrigger;
 import android.hardware.input.AidlInputGestureData;
+import android.hardware.input.AidlPeripheralCustomizationData;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
 import android.hardware.input.HostUsiVersion;
 import android.hardware.input.InputDeviceIdentifier;
 import android.hardware.input.KeyboardLayout;
@@ -34,11 +38,12 @@ import android.hardware.input.ITabletModeChangedListener;
 import android.hardware.input.IVirtualGamepad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
+import android.hardware.input.IVirtualTouchpad;
 import android.hardware.input.KeyboardLayoutSelectionResult;
 import android.hardware.input.TouchCalibration;
 import android.hardware.input.VirtualGamepadConfig;
-import android.hardware.input.VirtualKeyboardConfig;
 import android.hardware.input.VirtualMouseConfig;
+import android.hardware.input.VirtualTouchpadConfig;
 import android.os.CombinedVibration;
 import android.hardware.input.IInputSensorEventListener;
 import android.hardware.input.IKeyEventActivityListener;
@@ -74,6 +79,9 @@ interface IInputManager {
     // Reports whether the hardware supports the given keys; returns true if successful
     boolean hasKeys(int deviceId, int sourceMask, in int[] keyCodes, out boolean[] keyExists);
 
+    // Returns a bitmask of all supported motion event buttons.
+    int getSupportedButtons(int deviceId, int sourceMask);
+
     // Returns the keyCode produced when pressing the key at the specified location, given the
     // active keyboard layout.
     int getKeyCodeForKeyLocation(int deviceId, in int locationKeyCode);
@@ -91,14 +99,17 @@ interface IInputManager {
     @UnsupportedAppUsage
     boolean injectInputEvent(in InputEvent ev, int mode);
 
+    @EnforcePermission("INJECT_EVENTS")
+    IVirtualTouchpad createVirtualTouchpad(in IBinder token, in VirtualTouchpadConfig config);
+
     @EnforcePermission(anyOf = {"INJECT_KEY_EVENTS", "INJECT_EVENTS"})
-    IVirtualKeyboard createVirtualKeyboard(in IBinder token, in VirtualKeyboardConfig config);
+    IVirtualKeyboard createVirtualKeyboard(in IBinder token, in AidlVirtualKeyboardConfig config);
 
     @EnforcePermission("INJECT_EVENTS")
     IVirtualGamepad createVirtualGamepad(in IBinder token, in VirtualGamepadConfig config);
 
     @EnforcePermission("INJECT_EVENTS")
-    IVirtualMouse createVirtualMouse(in IBinder token, in VirtualMouseConfig config);
+    IVirtualMouse createVirtualMouse(in IBinder token, in BaseVirtualInputDeviceConfig config);
 
     // Injects an input event into the system. The caller must have the INJECT_EVENTS permission.
     // The caller can target windows owned by a certain UID by providing a valid UID, or by
@@ -390,4 +401,42 @@ interface IInputManager {
     PointF getCursorPositionInPhysicalDisplay(int displayId);
 
     PointF getCursorPositionInLogicalDisplay(int displayId);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    void addPeripheralCustomization(in AidlPeripheralCustomizationData customization);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    void removePeripheralCustomization(int vendorId, int productId,
+            in AidlCustomizationTrigger trigger);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    void removeAllPeripheralCustomizations(int vendorId, int productId);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    boolean isKeyAllowedForCustomization(int vendorId, int productId, int keyCode);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    boolean isButtonAllowedForCustomization(int vendorId, int productId, int buttonCode);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    AidlPeripheralCustomizationData getPeripheralCustomization(int vendorId, int productId,
+            in AidlCustomizationTrigger trigger);
+
+    @EnforcePermission("MANAGE_PERIPHERAL_CUSTOMIZATION")
+            @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+                    + "android.Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)")
+    List<AidlPeripheralCustomizationData> getAllPeripheralCustomizations(int vendorId,
+            int productId);
 }

@@ -384,6 +384,25 @@ class PackageInstallerSessionTest {
             any(), anyInt(), any())
     }
 
+    @Test
+    fun testUserActionRequiredOnRestoredStagedSession() {
+        val session = createSession(staged = true, restoredOnReboot = true)
+        assertThat(session.userActionRequired).isFalse()
+    }
+
+    @Test
+    fun testUserActionRequiredOnRestoredNonStagedSession() {
+        val session = createSession(staged = false, restoredOnReboot = true)
+        assertThat(session.userActionRequired).isFalse()
+    }
+
+    @Test
+    fun testUserActionRequiredOnNewSession() {
+        val session = createSession(restoredOnReboot = false)
+        assertThat(session.userActionRequired).isFalse()
+    }
+
+
     private fun createSession(
         staged: Boolean = false,
         sessionId: Int = 123,
@@ -405,7 +424,8 @@ class PackageInstallerSessionTest {
 
         val installSource = InstallSource.create(
             "testInstallInitiator",
-            "testInstallOriginator", installerPackageName, -1, -1, "testUpdateOwner",
+            "testInstallOriginator", installerPackageName, -1, -1,
+            "testOriginalInstallerPackageName", "testUpdateOwner",
             "testAttributionTag", PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED
         )
 
@@ -443,7 +463,6 @@ class PackageInstallerSessionTest {
             /* VerifierController */ mMockDeveloperVerifierController,
             /* initialVerificationPolicy */ DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_OPEN,
             /* currentVerificationPolicy */ DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_CLOSED,
-            /* installDependencyHelper */ null,
             /* restoredOnReboot= */ restoredOnReboot
         )
     }
@@ -499,8 +518,7 @@ class PackageInstallerSessionTest {
                                 mTmpDir,
                                 mock(PackageSessionProvider::class.java),
                                 mock(SilentUpdatePolicy::class.java),
-                                mock(DeveloperVerifierController::class.java),
-                                mock(InstallDependencyHelper::class.java)
+                                mock(DeveloperVerifierController::class.java)
                             )
                             ret.add(session)
                         } catch (e: Exception) {
@@ -596,9 +614,17 @@ class PackageInstallerSessionTest {
         assertThat(expected.currentVerificationPolicy).isEqualTo(actual.currentVerificationPolicy)
     }
 
+    @Test
+    fun testSetSessionAllowedForUnknownSources() {
+        val session = createSession()
+        // Default should not throw
+        session.setSessionAllowedForUnknownSources()
+    }
+
     private fun assertInstallSourcesEquivalent(expected: InstallSource, actual: InstallSource) {
         assertThat(expected.mInstallerPackageName).isEqualTo(actual.mInstallerPackageName)
         assertThat(expected.mInitiatingPackageName).isEqualTo(actual.mInitiatingPackageName)
         assertThat(expected.mOriginatingPackageName).isEqualTo(actual.mOriginatingPackageName)
+        assertThat(expected.mOriginalInstallerPackageName).isEqualTo(actual.mOriginalInstallerPackageName)
     }
 }

@@ -20,6 +20,7 @@ package android.hardware.camera2.params;
 import static com.android.internal.util.Preconditions.*;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -123,32 +124,24 @@ public final class OutputConfiguration implements Parcelable {
 
     /**
      * Rotation constant: 0 degree rotation (no rotation)
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROTATION_0 = 0;
 
     /**
      * Rotation constant: 90 degree counterclockwise rotation.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROTATION_90 = 1;
 
     /**
      * Rotation constant: 180 degree counterclockwise rotation.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROTATION_180 = 2;
 
     /**
      * Rotation constant: 270 degree counterclockwise rotation.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROTATION_270 = 3;
@@ -161,17 +154,13 @@ public final class OutputConfiguration implements Parcelable {
      */
     public static final int SURFACE_GROUP_ID_NONE = -1;
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int MULTI_RES_OFF = 0;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MULTI_RES_ON = 1;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int MULTI_RES_ON_CONCURRENT = 2;
 
     /**
@@ -279,12 +268,11 @@ public final class OutputConfiguration implements Parcelable {
      * Timestamp is the start of readout in the same time domain as TIMESTAMP_BASE_SENSOR.
      *
      * <p>NOTE: do not use! Use setReadoutTimestampEnabled instead.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int TIMESTAMP_BASE_READOUT_SENSOR = 5;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"TIMESTAMP_BASE_"}, value =
         {TIMESTAMP_BASE_DEFAULT,
@@ -295,14 +283,14 @@ public final class OutputConfiguration implements Parcelable {
          TIMESTAMP_BASE_READOUT_SENSOR})
     public @interface TimestampBase {};
 
-    /** @hide */
+    @Hide
      @Retention(RetentionPolicy.SOURCE)
      @IntDef(prefix = {"SENSOR_PIXEL_MODE_"}, value =
          {CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT,
           CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION})
      public @interface SensorPixelMode {};
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"STREAM_USE_CASE_"}, value =
         {CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT,
@@ -343,7 +331,7 @@ public final class OutputConfiguration implements Parcelable {
      */
     public static final int MIRROR_MODE_V = 3;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"MIRROR_MODE_"}, value =
         {MIRROR_MODE_AUTO,
@@ -454,8 +442,8 @@ public final class OutputConfiguration implements Parcelable {
      *
      * @throws IllegalStateException If surface sharing is enabled via {@link #enableSurfaceSharing}
      *         call, or no non-negative group ID has been set.
-     * @hide
      */
+    @Hide
     public void setMultiResolutionOutput(MultiResolutionImageReader reader) {
         if (mIsShared) {
             throw new IllegalStateException("Multi-resolution output flag must not be set for " +
@@ -466,13 +454,9 @@ public final class OutputConfiguration implements Parcelable {
                     "surface with non-negative group ID");
         }
 
-        if (Flags.multiResolutionConcurrentReaders()) {
-            mMultiResolutionReader = reader;
-            mMultiResMode = (reader != null && reader.isConcurrencyEnabled()) ?
-                    MULTI_RES_ON_CONCURRENT : MULTI_RES_ON;
-        } else {
-            mMultiResMode = MULTI_RES_ON;
-        }
+        mMultiResolutionReader = reader;
+        mMultiResMode = (reader != null && reader.isConcurrencyEnabled())
+                ? MULTI_RES_ON_CONCURRENT : MULTI_RES_ON;
     }
 
     /**
@@ -517,8 +501,6 @@ public final class OutputConfiguration implements Parcelable {
      * When set, the colorSpace will override the default color spaces of the output targets,
      * or the color space implied by the dataSpace passed into an {@link ImageReader}'s
      * constructor.</p>
-     *
-     * @hide
      */
     @TestApi
     public void setColorSpace(@NonNull ColorSpace.Named colorSpace) {
@@ -527,8 +509,6 @@ public final class OutputConfiguration implements Parcelable {
 
     /**
      * Clear the color space, such that the default color space will be used.
-     *
-     * @hide
      */
     @TestApi
     public void clearColorSpace() {
@@ -561,7 +541,6 @@ public final class OutputConfiguration implements Parcelable {
      * Return the current color space.
      *
      * @return the currently set color space
-     * @hide
      */
     @TestApi
     @SuppressLint("MethodNameUnits")
@@ -589,7 +568,6 @@ public final class OutputConfiguration implements Parcelable {
      *          application should set rotation to {@code ROTATION_90} and make sure the
      *          corresponding Surface size is 720x1280. Note that {@link CameraDevice} might
      *          throw {@code IllegalArgumentException} if device cannot perform such rotation.
-     * @hide
      */
     @SystemApi
     public OutputConfiguration(@NonNull Surface surface, int rotation) {
@@ -615,7 +593,6 @@ public final class OutputConfiguration implements Parcelable {
      *          application should set rotation to {@code ROTATION_90} and make sure the
      *          corresponding Surface size is 720x1280. Note that {@link CameraDevice} might
      *          throw {@code IllegalArgumentException} if device cannot perform such rotation.
-     * @hide
      */
     @SystemApi
     public OutputConfiguration(int surfaceGroupId, @NonNull Surface surface, int rotation) {
@@ -643,9 +620,7 @@ public final class OutputConfiguration implements Parcelable {
         mTimestampBase = TIMESTAMP_BASE_DEFAULT;
         mMirrorMode = MIRROR_MODE_AUTO;
         mMirrorModeForSurfaces = new IntArray();
-        if (Flags.mirrorModeSharedSurfaces()) {
-            mMirrorModeForSurfaces.add(mMirrorMode);
-        }
+        mMirrorModeForSurfaces.add(mMirrorMode);
         mReadoutTimestampEnabled = false;
         mIsReadoutSensorTimestampBase = false;
         if (Flags.seamlessTransitions()) {
@@ -1241,8 +1216,8 @@ public final class OutputConfiguration implements Parcelable {
      *
      * <p>This returns true if the output configuration was for a physical camera making up a
      * logical multi camera via {@link OutputConfiguration#setPhysicalCameraId}.</p>
-     * @hide
      */
+    @Hide
     public boolean isForPhysicalCamera() {
         return (mPhysicalCameraId != null);
     }
@@ -1256,8 +1231,8 @@ public final class OutputConfiguration implements Parcelable {
      * the deferred surface is added later by {@link OutputConfiguration#addSurface}.</p>
      *
      * @return true if this configuration has deferred surface.
-     * @hide
      */
+    @Hide
     public boolean isDeferredConfiguration() {
         return mIsDeferredConfig;
     }
@@ -1268,9 +1243,8 @@ public final class OutputConfiguration implements Parcelable {
      * that references OutputConfiguration.
      * This is needed in order to update the cached surface size which may have changed
      * after OutputConfiguration's construction.
-     *
-     * @hide
      */
+    @Hide
     public void updateCachedSurfaceSize() {
        Surface surface = getSurface();
         if (surface != null) {
@@ -1356,9 +1330,7 @@ public final class OutputConfiguration implements Parcelable {
         }
 
         mSurfaces.add(surface);
-        if (Flags.mirrorModeSharedSurfaces()) {
-            mMirrorModeForSurfaces.add(mMirrorMode);
-        }
+        mMirrorModeForSurfaces.add(mMirrorMode);
         if (Flags.seamlessTransitions()) {
             mIsDeferredConfig = false;
         }
@@ -1396,9 +1368,7 @@ public final class OutputConfiguration implements Parcelable {
         }
 
         mSurfaces.remove(surfaceIndex);
-        if (Flags.mirrorModeSharedSurfaces()) {
-            mMirrorModeForSurfaces.remove(surfaceIndex);
-        }
+        mMirrorModeForSurfaces.remove(surfaceIndex);
     }
 
     /**
@@ -1590,7 +1560,6 @@ public final class OutputConfiguration implements Parcelable {
      *                                  OutputConfiguration, or the {@code mirrorMode} value is
      *                                  not valid.
      */
-    @FlaggedApi(Flags.FLAG_MIRROR_MODE_SHARED_SURFACES)
     public void setMirrorMode(@NonNull Surface surface, @MirrorMode int mirrorMode) {
         checkNotNull(surface, "Surface must not be null");
         // Verify that the value is in range
@@ -1620,7 +1589,6 @@ public final class OutputConfiguration implements Parcelable {
      *
      * @return The mirroring mode for the specified output surface
      */
-    @FlaggedApi(Flags.FLAG_MIRROR_MODE_SHARED_SURFACES)
     public @MirrorMode int getMirrorMode(@NonNull Surface surface) {
         checkNotNull(surface, "Surface must not be null");
 
@@ -1669,9 +1637,8 @@ public final class OutputConfiguration implements Parcelable {
      * instance.
      *
      * @param other Another {@link OutputConfiguration} instance to be copied.
-     *
-     * @hide
      */
+    @Hide
     public OutputConfiguration(@NonNull OutputConfiguration other) {
         if (other == null) {
             throw new IllegalArgumentException("OutputConfiguration shouldn't be null");
@@ -1819,8 +1786,6 @@ public final class OutputConfiguration implements Parcelable {
      *
      * @return the rotation associated with this {@link OutputConfiguration}.
      *         Value will be one of ROTATION_[0, 90, 180, 270]
-     *
-     * @hide
      */
     @SystemApi
     public int getRotation() {
@@ -1842,7 +1807,6 @@ public final class OutputConfiguration implements Parcelable {
      *
      * @return The configured size associated with this {@link OutputConfiguration}.
      */
-    @FlaggedApi(Flags.FLAG_OUTPUT_CONFIGURATION_GETTER)
     public @NonNull Size getConfiguredSize() {
         updateCachedSurfaceSize();
         return mConfiguredSize;
@@ -1860,7 +1824,6 @@ public final class OutputConfiguration implements Parcelable {
      * @return {@link android.graphics.ImageFormat} associated with this
      *         {@link OutputConfiguration}.
      */
-    @FlaggedApi(Flags.FLAG_OUTPUT_CONFIGURATION_GETTER)
     public @Format int getConfiguredFormat() {
         // The public facing configured format is the combination of internal
         // mConfiguredFormat and mConfiguredDataSpace.
@@ -1882,7 +1845,6 @@ public final class OutputConfiguration implements Parcelable {
      * @return The usage flag associated with this {@link OutputConfiguration}, as defined in
      *         {@link HardwareBuffer}.
      */
-    @FlaggedApi(Flags.FLAG_OUTPUT_CONFIGURATION_GET_USAGE)
     public @Usage long getUsage() {
         return mUsage;
     }
@@ -1891,9 +1853,8 @@ public final class OutputConfiguration implements Parcelable {
      * Get the sensor pixel modes associated with this {@link OutputConfiguration}.
      *
      * @return List of {@link #SensorPixelMode} associated with this {@link OutputConfiguration}.
-     *
-     * @hide
      */
+    @Hide
     public @NonNull List<Integer> getSensorPixelModes() {
         return mSensorPixelModesUsed;
     }
@@ -1902,9 +1863,8 @@ public final class OutputConfiguration implements Parcelable {
      * Get the sharing mode associated with this {@link OutputConfiguration}.
      *
      * @return true if surface sharing is enabled with this {@link OutputConfiguration}.
-     *
-     * @hide
      */
+     @Hide
     public boolean isShared() {
         return mIsShared;
     }
@@ -1915,9 +1875,8 @@ public final class OutputConfiguration implements Parcelable {
      *
      * @return true if this {@link OutputConfiguration} is for a multi-resolution output with a
      *              MultiResolutionImageReader.
-     *
-     * @hide
      */
+    @Hide
     public boolean isMultiResolution() {
         return mMultiResMode != MULTI_RES_OFF;
     }
@@ -1940,8 +1899,8 @@ public final class OutputConfiguration implements Parcelable {
      *
      * This function returns {@code null} if this OutputConfiguration is not associated with
      * a MultiResolutionImageReader.
-     * @hide
      */
+    @Hide
     public @Nullable MultiResolutionImageReader getMultiResolutionReader() {
         return mMultiResolutionReader;
     }
@@ -1951,13 +1910,9 @@ public final class OutputConfiguration implements Parcelable {
      * OutputConfiguration.
      *
      * @return The remote {@link IOnActiveOutputSurfaceCallback} or {@code null} if not set.
-     * @hide
      */
+    @Hide
     public @Nullable IOnActiveOutputSurfaceCallback getOnActiveOutputSurfaceCallback() {
-        if (!Flags.multiResolutionConcurrentReaders()) {
-            return null;
-        }
-
         return mOnActiveOutputSurfaceCallback;
     }
 
@@ -1966,14 +1921,10 @@ public final class OutputConfiguration implements Parcelable {
      * surface becomes active.
      *
      * @param onActiveOutputSurfaceCallback The callback to set.
-     * @hide
      */
+    @Hide
     public void setOnActiveOutputSurfaceCallback(
             @Nullable IOnActiveOutputSurfaceCallback onActiveOutputSurfaceCallback) {
-        if (!Flags.multiResolutionConcurrentReaders()) {
-            return;
-        }
-
         if (mMultiResolutionReader != null) {
             throw new IllegalStateException("MultiResolutionImageReader already set");
         }
@@ -2079,14 +2030,12 @@ public final class OutputConfiguration implements Parcelable {
                     return false;
                 }
             }
-            if (Flags.mirrorModeSharedSurfaces()) {
-                if (mMirrorModeForSurfaces.size() != other.mMirrorModeForSurfaces.size()) {
+            if (mMirrorModeForSurfaces.size() != other.mMirrorModeForSurfaces.size()) {
+                return false;
+            }
+            for (int j = 0; j < mMirrorModeForSurfaces.size(); j++) {
+                if (mMirrorModeForSurfaces.get(j) != other.mMirrorModeForSurfaces.get(j)) {
                     return false;
-                }
-                for (int j = 0; j < mMirrorModeForSurfaces.size(); j++) {
-                    if (mMirrorModeForSurfaces.get(j) != other.mMirrorModeForSurfaces.get(j)) {
-                        return false;
-                    }
                 }
             }
             int minLen = Math.min(mSurfaces.size(), other.mSurfaces.size());
@@ -2101,15 +2050,13 @@ public final class OutputConfiguration implements Parcelable {
             if (mColorSpace != other.mColorSpace) {
                 return false;
             }
-            if (Flags.multiResolutionConcurrentReaders()) {
-                if (!Objects.equals(mMultiResolutionReader, other.mMultiResolutionReader)) {
-                    return false;
-                }
+            if (!Objects.equals(mMultiResolutionReader, other.mMultiResolutionReader)) {
+                return false;
+            }
 
-                if (!Objects.equals(mOnActiveOutputSurfaceCallback,
-                        other.mOnActiveOutputSurfaceCallback)) {
-                    return false;
-                }
+            if (!Objects.equals(mOnActiveOutputSurfaceCallback,
+                    other.mOnActiveOutputSurfaceCallback)) {
+                return false;
             }
 
             return true;

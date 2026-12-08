@@ -73,8 +73,6 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.test.TestLooper;
 import android.os.vibrator.VibrationConfig;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.provider.Settings;
 
 import androidx.test.InstrumentationRegistry;
@@ -97,10 +95,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class VibrationSettingsTest {
-
-    @Rule
-    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
-
     private static final int USER_ID = 123;
     private static final int NON_SYSTEM_UID = USER_ID * 100_000 + 123;
     private static final int SECONDARY_USER_SYSTEM_UID = USER_ID * 100_000 + Process.SYSTEM_UID;
@@ -936,12 +930,93 @@ public class VibrationSettingsTest {
     }
 
     @Test
-    public void getFallbackEffect_returnsEffectsFromSettings() {
-        assertNotNull(mVibrationSettings.getFallbackEffect(VibrationEffect.EFFECT_TICK));
-        assertNotNull(mVibrationSettings.getFallbackEffect(VibrationEffect.EFFECT_TEXTURE_TICK));
-        assertNotNull(mVibrationSettings.getFallbackEffect(VibrationEffect.EFFECT_CLICK));
-        assertNotNull(mVibrationSettings.getFallbackEffect(VibrationEffect.EFFECT_HEAVY_CLICK));
-        assertNotNull(mVibrationSettings.getFallbackEffect(VibrationEffect.EFFECT_DOUBLE_CLICK));
+    public void getRampDownDuration_returnsValueFromConfig() {
+        int rampDownDuration = 123;
+        mVibrationConfigBuilder.setRampDownDurationMs(rampDownDuration);
+        createSystemReadyVibrationSettings();
+
+        assertEquals(rampDownDuration, mVibrationSettings.getRampDownDuration());
+    }
+
+    @Test
+    public void createEffectFromStringArray_validWaveform_returnsComposedEffect() {
+        String[] strings = new String[]{"waveform:255, 10", "waveform:0, 20"};
+        VibrationEffect effect = VibrationSettings.createEffectFromStringArray(strings);
+        assertNotNull(effect);
+        assertTrue(effect instanceof VibrationEffect.Composed);
+        VibrationEffect.Composed composed = (VibrationEffect.Composed) effect;
+        assertEquals(2, composed.getSegments().size());
+
+        android.os.vibrator.StepSegment step1 =
+                (android.os.vibrator.StepSegment) composed.getSegments().get(0);
+        assertEquals(1.0f, step1.getAmplitude(), 0.01f);
+        assertEquals(10, step1.getDuration());
+
+        android.os.vibrator.StepSegment step2 =
+                (android.os.vibrator.StepSegment) composed.getSegments().get(1);
+        assertEquals(0.0f, step2.getAmplitude(), 0.01f);
+        assertEquals(20, step2.getDuration());
+    }
+
+    @Test
+    public void createEffectFromStringArray_validBasicPwle_returnsComposedEffect() {
+        String[] strings = new String[]{
+                "basicPwle:0.5, 0.0, 0",
+                "basicPwle:1.0, 1.0, 50",
+                "basicPwle:0.0, 0.0, 50"
+        };
+        VibrationEffect effect = VibrationSettings.createEffectFromStringArray(strings);
+        assertNotNull(effect);
+        assertTrue(effect instanceof VibrationEffect.Composed);
+        VibrationEffect.Composed composed = (VibrationEffect.Composed) effect;
+        assertEquals(2, composed.getSegments().size());
+
+        android.os.vibrator.BasicPwleSegment segment1 =
+                (android.os.vibrator.BasicPwleSegment) composed.getSegments().get(0);
+        assertEquals(0.0f, segment1.getStartIntensity(), 0.01f);
+        assertEquals(1.0f, segment1.getEndIntensity(), 0.01f);
+        assertEquals(0.5f, segment1.getStartSharpness(), 0.01f);
+        assertEquals(1.0f, segment1.getEndSharpness(), 0.01f);
+        assertEquals(50, segment1.getDuration());
+
+        android.os.vibrator.BasicPwleSegment segment2 =
+                (android.os.vibrator.BasicPwleSegment) composed.getSegments().get(1);
+        assertEquals(1.0f, segment2.getStartIntensity(), 0.01f);
+        assertEquals(0.0f, segment2.getEndIntensity(), 0.01f);
+        assertEquals(1.0f, segment2.getStartSharpness(), 0.01f);
+        assertEquals(0.0f, segment2.getEndSharpness(), 0.01f);
+        assertEquals(50, segment2.getDuration());
+    }
+
+    @Test
+    public void createEffectFromStringArray_invalidFormat_returnsNull() {
+        String[] strings = new String[]{"invalid"};
+        VibrationEffect effect = VibrationSettings.createEffectFromStringArray(strings);
+        assertNull(effect);
+    }
+
+    @Test
+    public void createEffectFromStringArray_invalidInitialIntensity_returnsNull() {
+        String[] strings = new String[]{"basicPwle:0.5, 0.5, 0"};
+        VibrationEffect effect = VibrationSettings.createEffectFromStringArray(strings);
+        assertNull(effect);
+    }
+
+    @Test
+    public void createEffectFromStringArray_mixedTypes_returnsNull() {
+        String[] strings = new String[]{
+                "waveform:255, 10",
+                "basicPwle:0.5, 0.0, 0"
+        };
+        VibrationEffect effect = VibrationSettings.createEffectFromStringArray(strings);
+        assertNull(effect);
+
+        String[] strings2 = new String[]{
+                "basicPwle:0.5, 0.0, 0",
+                "waveform:255, 10"
+        };
+        VibrationEffect effect2 = VibrationSettings.createEffectFromStringArray(strings2);
+        assertNull(effect2);
     }
 
     private void assertVibrationIgnoredForUsage(@VibrationAttributes.Usage int usage,
@@ -1044,5 +1119,17 @@ public class VibrationSettingsTest {
         Intent batteryIntent = new Intent(Intent.ACTION_BATTERY_CHANGED);
         batteryIntent.putExtra(EXTRA_PLUGGED, extraPluggedValue);
         return batteryIntent;
+    }
+
+    @Test
+    public void shouldFallbackToOnOffDirectly_defaultFalse() {
+        assertFalse(mVibrationSettings.shouldFallbackToOnOffDirectly());
+    }
+
+    @Test
+    public void shouldFallbackToOnOffDirectly_reflectsConfig() {
+        mVibrationConfigBuilder.setHapticsFallbackToOnOffDirectly(true);
+        createSystemReadyVibrationSettings();
+        assertTrue(mVibrationSettings.shouldFallbackToOnOffDirectly());
     }
 }

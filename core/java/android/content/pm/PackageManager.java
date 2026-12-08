@@ -27,11 +27,14 @@ import android.annotation.CallbackExecutor;
 import android.annotation.CheckResult;
 import android.annotation.DrawableRes;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.LongDef;
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
@@ -94,6 +97,7 @@ import android.os.storage.VolumeInfo;
 import android.permission.PermissionManager;
 import android.ravenwood.annotation.RavenwoodKeep;
 import android.ravenwood.annotation.RavenwoodKeepPartialClass;
+import android.ravenwood.annotation.RavenwoodKeepStaticInitializer;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.ravenwood.annotation.RavenwoodSupported;
 import android.ravenwood.annotation.RavenwoodSupported.SupportType;
@@ -147,13 +151,14 @@ import java.util.function.Function;
  * </p>
  */
 @RavenwoodKeepPartialClass
+@RavenwoodKeepStaticInitializer
 public abstract class PackageManager {
     private static final String TAG = "PackageManager";
 
-    /** @hide */
+    @Hide
     public static final boolean APPLY_DEFAULT_TO_DEVICE_PROTECTED_STORAGE = true;
 
-    /** @hide */
+    @Hide
     public static final boolean ENABLE_SHARED_UID_MIGRATION = true;
 
     /**
@@ -250,9 +255,8 @@ public abstract class PackageManager {
      * will be rejected.
      *
      * <p>This should only be set by platform apps that know what they are doing.
-     *
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_NO_APP_DATA_STORAGE =
             "android.internal.PROPERTY_NO_APP_DATA_STORAGE";
 
@@ -303,6 +307,26 @@ public abstract class PackageManager {
 
     /**
      * Application level {@link android.content.pm.PackageManager.Property PackageManager
+     * .Property} for an app to inform the system that the app should be opted out from the
+     * compatibility override that overrides the lens facing of front camera to back camera.
+     *
+     * <p>With this property set to {@code false}, the lens facing override will not be applied.
+     *
+     * <p><b>Syntax:</b>
+     * <pre>
+     * &lt;application&gt;
+     *   &lt;property
+     *     android:name="android.camera.PROPERTY_COMPAT_OVERRIDE_LENS_FACING_FRONT"
+     *     android:value="true|false"/&gt;
+     * &lt;/application&gt;
+     * </pre>
+     */
+    @Hide
+    public static final String PROPERTY_COMPAT_OVERRIDE_LENS_FACING_FRONT =
+            "android.camera.PROPERTY_COMPAT_OVERRIDE_LENS_FACING_FRONT";
+
+    /**
+     * Application level {@link android.content.pm.PackageManager.Property PackageManager
      * .Property} for a privileged system installer to define a list of up to 500 packages that
      * should not have their updates owned by any installer. The list must be provided via a default
      * XML resource with the following format:
@@ -314,8 +338,8 @@ public abstract class PackageManager {
      *
      * <b>NOTE:</b> Installers that provide this property will not granted update ownership for any
      * packages that they request update ownership of.
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_LEGACY_UPDATE_OWNERSHIP_DENYLIST =
             "android.app.PROPERTY_LEGACY_UPDATE_OWNERSHIP_DENYLIST";
 
@@ -332,8 +356,8 @@ public abstract class PackageManager {
      *     android:resource="@raw/app-metadata"/&gt;
      * &lt;/application&gt;
      * </pre>
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_ANDROID_SAFETY_LABEL =
             "android.content.PROPERTY_ANDROID_SAFETY_LABEL";
 
@@ -376,6 +400,14 @@ public abstract class PackageManager {
             "android.app.PROPERTY_NATIVE_SERVICE_FUNCTION_NAME";
 
     /**
+     * Activity level {@link PackageManager.Property} tag specifying whether an activity is
+     * permitted to be shown on the login screen.
+     */
+    @FlaggedApi(android.multiuser.Flags.FLAG_LOGIN_SCREEN_ALLOWLIST_ACTIVITIES_PERMISSION)
+    public static final String PROPERTY_SHOW_ACTIVITY_ON_LOGIN_SCREEN =
+            "android.app.PROPERTY_SHOW_ACTIVITY_ON_LOGIN_SCREEN";
+
+    /**
      * A property value set within the manifest.
      * <p>
      * The value of a property will only have a single type, as defined by
@@ -385,6 +417,7 @@ public abstract class PackageManager {
      * In android version {@link Build.VERSION_CODES#VANILLA_ICE_CREAM} and earlier,
      * the {@code equals} and {@code hashCode} methods for this class may not function as expected.
      */
+    @RavenwoodKeepWholeClass
     public static final class Property implements Parcelable {
         private static final int TYPE_BOOLEAN = 1;
         private static final int TYPE_FLOAT = 2;
@@ -400,7 +433,7 @@ public abstract class PackageManager {
         private int mIntegerValue;
         private String mStringValue;
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public Property(@NonNull String name, int type,
                 @NonNull String packageName, @Nullable String className) {
@@ -412,32 +445,36 @@ public abstract class PackageManager {
             this.mPackageName = Objects.requireNonNull(packageName);
             this.mClassName = className;
         }
-        /** @hide */
+
+        @Hide
         public Property(@NonNull String name, boolean value,
                 String packageName, String className) {
             this(name, TYPE_BOOLEAN, packageName, className);
             mBooleanValue = value;
         }
-        /** @hide */
+
+        @Hide
         public Property(@NonNull String name, float value,
                 String packageName, String className) {
             this(name, TYPE_FLOAT, packageName, className);
             mFloatValue = value;
         }
-        /** @hide */
+
+        @Hide
         public Property(@NonNull String name, int value, boolean isResource,
                 String packageName, String className) {
             this(name, isResource ? TYPE_RESOURCE : TYPE_INTEGER, packageName, className);
             mIntegerValue = value;
         }
-        /** @hide */
+
+        @Hide
         public Property(@NonNull String name, String value,
                 String packageName, String className) {
             this(name, TYPE_STRING, packageName, className);
             mStringValue = value;
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public int getType() {
             return mType;
@@ -545,8 +582,8 @@ public abstract class PackageManager {
          * Adds a mapping from the given key to this property's value in the provided
          * {@link android.os.Bundle}. If the provided {@link android.os.Bundle} is
          * {@code null}, creates a new {@link android.os.Bundle}.
-         * @hide
          */
+        @Hide
         public Bundle toBundle(Bundle outBundle) {
             final Bundle b = outBundle == null || outBundle == Bundle.EMPTY
                     ? new Bundle() : outBundle;
@@ -704,8 +741,8 @@ public abstract class PackageManager {
          * @param packageName The package name to update the enabled setting.
          * @param newState The new enabled state.
          * @param flags The optional behavior flags.
-         * @hide
          */
+        @Hide
         public ComponentEnabledSetting(@NonNull String packageName,
                 @EnabledState int newState, @EnabledFlags int flags) {
             mPackageName = Objects.requireNonNull(packageName);
@@ -718,8 +755,8 @@ public abstract class PackageManager {
          * Returns the package name of the setting.
          *
          * @return the package name.
-         * @hide
          */
+        @Hide
         public @NonNull String getPackageName() {
             if (isComponent()) {
                 return mComponentName.getPackageName();
@@ -731,8 +768,8 @@ public abstract class PackageManager {
          * Returns the component class name of the setting.
          *
          * @return the class name.
-         * @hide
          */
+        @Hide
         public @Nullable String getClassName() {
             if (isComponent()) {
                 return mComponentName.getClassName();
@@ -744,8 +781,8 @@ public abstract class PackageManager {
          * Whether or not this is for the component level's enabled setting update.
          *
          * @return {@code true} if it's the component level enabled setting update.
-         * @hide
          */
+        @Hide
         public boolean isComponent() {
             return mComponentName != null;
         }
@@ -809,7 +846,7 @@ public abstract class PackageManager {
         @DataClass.Generated.Member
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         @SuppressWarnings({"unchecked", "RedundantCast"})
         @DataClass.Generated.Member
         /* package-private */ ComponentEnabledSetting(@NonNull Parcel in) {
@@ -825,11 +862,7 @@ public abstract class PackageManager {
             this.mPackageName = packageName;
             this.mComponentName = componentName;
             this.mEnabledState = enabledState;
-            com.android.internal.util.AnnotationValidations.validate(
-                    EnabledState.class, null, mEnabledState);
             this.mEnabledFlags = enabledFlags;
-            com.android.internal.util.AnnotationValidations.validate(
-                    EnabledFlags.class, null, mEnabledFlags);
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -849,12 +882,13 @@ public abstract class PackageManager {
         };
 
         @DataClass.Generated(
-                time = 1628668290863L,
+                time = 1783571587405L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/content/pm/PackageManager.java",
                 inputSignatures = "private final @android.annotation.Nullable java.lang.String mPackageName\nprivate final @android.annotation.Nullable android.content.ComponentName mComponentName\nprivate final @android.content.pm.PackageManager.EnabledState int mEnabledState\nprivate final @android.content.pm.PackageManager.EnabledFlags int mEnabledFlags\npublic @android.annotation.NonNull java.lang.String getPackageName()\npublic @android.annotation.Nullable java.lang.String getClassName()\npublic  boolean isComponent()\nclass ComponentEnabledSetting extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genConstructor=false)")
         @Deprecated
         private void __metadata() {}
+
 
         //@formatter:on
         // End of generated code
@@ -863,8 +897,6 @@ public abstract class PackageManager {
 
     /**
      * Listener for changes in permissions granted to a UID.
-     *
-     * @hide
      */
     @SystemApi
     public interface OnPermissionsChangedListener {
@@ -895,19 +927,25 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public static final int TYPE_UNKNOWN = 0;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_ACTIVITY = 1;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_RECEIVER = 2;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_SERVICE = 3;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_PROVIDER = 4;
-    /** @hide */
+
+    @Hide
     public static final int TYPE_APPLICATION = 5;
-    /** @hide */
+
+    @Hide
     @IntDef(prefix = { "TYPE_" }, value = {
             TYPE_UNKNOWN,
             TYPE_ACTIVITY,
@@ -918,7 +956,7 @@ public abstract class PackageManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ComponentType {}
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "TYPE_" }, value = {
             TYPE_UNKNOWN,
             TYPE_ACTIVITY,
@@ -941,7 +979,7 @@ public abstract class PackageManager {
      * state.
      */
 
-    /** @hide */
+    @Hide
     @LongDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_ACTIVITIES,
             GET_CONFIGURATIONS,
@@ -974,11 +1012,12 @@ public abstract class PackageManager {
             MATCH_DIRECT_BOOT_AWARE,
             MATCH_DIRECT_BOOT_UNAWARE,
             GET_ATTRIBUTIONS_LONG,
+            GET_MEMORY_BUDGETS,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PackageInfoFlagsBits {}
 
-    /** @hide */
+    @Hide
     @LongDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
             GET_SHARED_LIBRARY_FILES,
@@ -995,11 +1034,12 @@ public abstract class PackageManager {
             MATCH_APEX,
             MATCH_ARCHIVED_PACKAGES,
             GET_APP_LOCK_INFO,
+            GET_MEMORY_BUDGETS,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface ApplicationInfoFlagsBits {}
 
-    /** @hide */
+    @Hide
     @LongDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
             GET_SHARED_LIBRARY_FILES,
@@ -1024,7 +1064,7 @@ public abstract class PackageManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ComponentInfoFlagsBits {}
 
-    /** @hide */
+    @Hide
     @LongDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
             GET_RESOLVED_FILTER,
@@ -1050,28 +1090,28 @@ public abstract class PackageManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ResolveInfoFlagsBits {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             MATCH_ALL,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface InstalledModulesFlags {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PermissionInfoFlags {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PermissionGroupInfoFlags {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "GET_", "MATCH_" }, value = {
             GET_META_DATA,
     })
@@ -1295,7 +1335,6 @@ public abstract class PackageManager {
     /**
      * Internal {@link PackageInfo} flag: include only components on the system image.
      * This will not return information on any unbundled update to system components.
-     * @hide
      */
     @SystemApi
     public static final int MATCH_FACTORY_ONLY = 0x00200000;
@@ -1303,7 +1342,6 @@ public abstract class PackageManager {
     /**
      * Allows querying of packages installed for any user, not just the specific one. This flag
      * is only meant for use by apps that have INTERACT_ACROSS_USERS permission.
-     * @hide
      */
     @SystemApi
     public static final int MATCH_ANY_USER = 0x00400000;
@@ -1311,7 +1349,6 @@ public abstract class PackageManager {
     /**
      * Combination of MATCH_ANY_USER and MATCH_UNINSTALLED_PACKAGES to mean any known
      * package.
-     * @hide
      */
     @TestApi
     public static final int MATCH_KNOWN_PACKAGES = MATCH_UNINSTALLED_PACKAGES | MATCH_ANY_USER;
@@ -1319,7 +1356,6 @@ public abstract class PackageManager {
     /**
      * Internal {@link PackageInfo} flag: include components that are part of an
      * instant app. By default, instant app components are not matched.
-     * @hide
      */
     @SystemApi
     public static final int MATCH_INSTANT = 0x00800000;
@@ -1328,15 +1364,15 @@ public abstract class PackageManager {
      * Internal {@link PackageInfo} flag: include only components that are exposed to
      * instant apps. Matched components may have been either explicitly or implicitly
      * exposed.
-     * @hide
      */
+    @Hide
     public static final int MATCH_VISIBLE_TO_INSTANT_APP_ONLY = 0x01000000;
 
     /**
      * Internal {@link PackageInfo} flag: include only components that have been
      * explicitly exposed to instant apps.
-     * @hide
      */
+    @Hide
     public static final int MATCH_EXPLICITLY_VISIBLE_ONLY = 0x02000000;
 
     /**
@@ -1345,7 +1381,6 @@ public abstract class PackageManager {
      * of the lib they depend on. System/shell/root can access all shared
      * libs regardless of dependency but need to explicitly ask for them
      * via this flag.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final int MATCH_STATIC_SHARED_AND_SDK_LIBRARIES = 0x04000000;
@@ -1379,14 +1414,12 @@ public abstract class PackageManager {
      */
     public static final int MATCH_DIRECT_BOOT_AUTO = 0x10000000;
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static final int MATCH_DEBUG_TRIAGED_MISSING = MATCH_DIRECT_BOOT_AUTO;
 
     /**
      * @deprecated Use {@link #MATCH_CLONE_PROFILE_LONG} instead.
-     *
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -1395,7 +1428,6 @@ public abstract class PackageManager {
     /**
      * {@link PackageInfo} flag: include system apps that are in the uninstalled state and have
      * been set to be hidden until installed via {@link #setSystemAppState}.
-     * @hide
      */
     @SystemApi
     public static final int MATCH_HIDDEN_UNTIL_INSTALLED_COMPONENTS =  0x20000000;
@@ -1447,8 +1479,6 @@ public abstract class PackageManager {
      * This flag is used only for query and not resolution, the default behaviour would be to
      * restrict querying across clone profile. This flag would be honored only if caller have
      * permission {@link Manifest.permission#QUERY_CLONED_APPS}.
-     *
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_FIX_DUPLICATED_FLAGS)
     @SystemApi
@@ -1467,6 +1497,13 @@ public abstract class PackageManager {
     @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS)
     public static final long GET_APP_LOCK_INFO = 1L << 35;
 
+    /**
+     * {@link ApplicationInfo} flag: return the memory budgets associated with
+     * the application.
+     */
+    @Hide
+    public static final long GET_MEMORY_BUDGETS = 1L << 36;
+
     //-------------------------------------------------------------------------
     // End of GET_ and MATCH_ flags
     //-------------------------------------------------------------------------
@@ -1476,20 +1513,19 @@ public abstract class PackageManager {
      * resolving an intent that matches the {@code CrossProfileIntentFilter},
      * the current profile will be skipped. Only activities in the target user
      * can respond to the intent.
-     *
-     * @hide
      */
+    @Hide
     public static final int SKIP_CURRENT_PROFILE = 0x00000002;
 
     /**
      * Flag for {@link #addCrossProfileIntentFilter}: if this flag is set:
      * activities in the other profiles can respond to the intent only if no activity with
      * non-negative priority in current profile can respond to the intent.
-     * @hide
      */
+    @Hide
     public static final int ONLY_IF_NO_MATCH_FOUND = 0x00000004;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "MODULE_" }, value = {
             MODULE_APEX_NAME,
     })
@@ -1499,13 +1535,11 @@ public abstract class PackageManager {
     /**
      * Flag for {@link #getModuleInfo}: allow ModuleInfo to be retrieved using the apex module
      * name, rather than the package name.
-     *
-     * @hide
      */
     @SystemApi
     public static final int MODULE_APEX_NAME = 0x00000001;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "PERMISSION_" }, value = {
             PERMISSION_GRANTED,
             PERMISSION_DENIED
@@ -1525,7 +1559,7 @@ public abstract class PackageManager {
      */
     public static final int PERMISSION_DENIED = -1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "SIGNATURE_" }, value = {
             SIGNATURE_MATCH,
             SIGNATURE_NEITHER_SIGNED,
@@ -1573,7 +1607,7 @@ public abstract class PackageManager {
      */
     public static final int SIGNATURE_UNKNOWN_PACKAGE = -4;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "COMPONENT_ENABLED_STATE_" }, value = {
             COMPONENT_ENABLED_STATE_DEFAULT,
             COMPONENT_ENABLED_STATE_ENABLED,
@@ -1634,7 +1668,7 @@ public abstract class PackageManager {
      */
     public static final int COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED = 4;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "ROLLBACK_DATA_POLICY_" }, value = {
             ROLLBACK_DATA_POLICY_RESTORE,
@@ -1645,29 +1679,23 @@ public abstract class PackageManager {
 
     /**
      * User data will be backed up during install and restored during rollback.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_DATA_POLICY_RESTORE = 0;
 
     /**
      * User data won't be backed up during install but will be wiped out during rollback.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_DATA_POLICY_WIPE = 1;
 
     /**
      * User data won't be backed up during install and will remain unchanged during rollback.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_DATA_POLICY_RETAIN = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"ROLLBACK_USER_IMPACT_"}, value = {
             ROLLBACK_USER_IMPACT_LOW,
             ROLLBACK_USER_IMPACT_HIGH,
@@ -1679,8 +1707,6 @@ public abstract class PackageManager {
     /**
      * Rollback will be performed automatically in response to native crashes on startup or
      * persistent service crashes. More suitable for apps that do not store any user data.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_USER_IMPACT_LOW = 0;
@@ -1688,21 +1714,17 @@ public abstract class PackageManager {
     /**
      * Rollback will be performed automatically only when the device is found to be unrecoverable.
      * More suitable for apps that store user data and have higher impact on user.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_USER_IMPACT_HIGH = 1;
 
     /**
      * Rollback will not be performed automatically. It can be triggered externally.
-     *
-     * @hide
      */
     @SystemApi
     public static final int ROLLBACK_USER_IMPACT_ONLY_MANUAL = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "INSTALL_" }, value = {
             INSTALL_REPLACE_EXISTING,
             INSTALL_ALLOW_TEST,
@@ -1716,6 +1738,7 @@ public abstract class PackageManager {
             INSTALL_FORCE_PERMISSION_PROMPT,
             INSTALL_INSTANT_APP,
             INSTALL_DONT_KILL_APP,
+            INSTALL_PERSISTENT_APP,
             INSTALL_FULL_APP,
             INSTALL_ALLOCATE_AGGRESSIVE,
             INSTALL_VIRTUAL_PRELOAD,
@@ -1733,8 +1756,8 @@ public abstract class PackageManager {
 
     /**
      * Install flags that can only be used in development workflows (e.g. {@code adb install}).
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = { "INSTALL_DEVELOPMENT_" }, value = {
             INSTALL_DEVELOPMENT_FORCE_NON_STAGED_APEX_UPDATE,
     })
@@ -1744,9 +1767,8 @@ public abstract class PackageManager {
     /**
      * Flag parameter for {@link #installPackage} to indicate that you want to
      * replace an already installed package, if one exists.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static final int INSTALL_REPLACE_EXISTING = 0x00000002;
 
@@ -1754,32 +1776,29 @@ public abstract class PackageManager {
      * Flag parameter for {@link #installPackage} to indicate that you want to
      * allow test packages (those that have set android:testOnly in their
      * manifest) to be installed.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ALLOW_TEST = 0x00000004;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package
      * must be installed to internal storage.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_INTERNAL = 0x00000010;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this install
      * was initiated via ADB.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FROM_ADB = 0x00000020;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this install
      * should immediately be visible to all users.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ALL_USERS = 0x00000040;
 
     /**
@@ -1794,9 +1813,8 @@ public abstract class PackageManager {
      * <li>Or a build is debuggable.
      * <li>Or {@link #INSTALL_ALLOW_DOWNGRADE} is set.
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_REQUEST_DOWNGRADE = 0x00000080;
 
     /**
@@ -1806,104 +1824,99 @@ public abstract class PackageManager {
      * <p/>
      * If this flag is set, {@link SessionParams#setPermissionState(String, int)} should not be
      * called.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS = 0x00000100;
 
-    /** @hide */
+    @Hide
     public static final int INSTALL_FORCE_VOLUME_UUID = 0x00000200;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that we always want to force
      * the prompt for permission approval. This overrides any special behaviour for internal
      * components.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FORCE_PERMISSION_PROMPT = 0x00000400;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package is
      * to be installed as a lightweight "ephemeral" app.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_INSTANT_APP = 0x00000800;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package contains
      * a feature split to an existing application and the existing application should not
      * be killed during the installation process.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_DONT_KILL_APP = 0x00001000;
+
+    /**
+     * Flag parameter for {@link #installPackage} to allow the persistent app update for
+     * this install on userdebug / eng builds.
+     */
+    @Hide
+    public static final int INSTALL_PERSISTENT_APP = 0x00002000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package is
      * to be installed as a heavy weight app. This is fundamentally the opposite of
      * {@link #INSTALL_INSTANT_APP}.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FULL_APP = 0x00004000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package
      * is critical to system health or security, meaning the system should use
      * {@link StorageManager#FLAG_ALLOCATE_AGGRESSIVE} internally.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ALLOCATE_AGGRESSIVE = 0x00008000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package
      * is a virtual preload.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_VIRTUAL_PRELOAD = 0x00010000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package
      * is an APEX package
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_APEX = 0x00020000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that rollback
      * should be enabled for this install.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ENABLE_ROLLBACK = 0x00040000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that package verification should be
      * disabled for this package.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_DISABLE_VERIFICATION = 0x00080000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that
      * {@link #INSTALL_REQUEST_DOWNGRADE} should be allowed.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ALLOW_DOWNGRADE = 0x00100000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that this package
      * is being installed as part of a staged install.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_STAGED = 0x00200000;
 
     /**
@@ -1917,45 +1930,43 @@ public abstract class PackageManager {
      * more inclusive terminology when naming this API. Similar APIs added will
      * refrain from using the term "whitelist".
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS = 0x00400000;
 
     /**
      * Flag parameter for {@link #installPackage} to indicate that check whether given APEX can be
      * updated should be disabled for this install.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_DISABLE_ALLOWED_APEX_UPDATE_CHECK = 0x00800000;
 
     /**
      * Flag parameter for {@link #installPackage} to bypass the low targer sdk version block
      * for this install.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK = 0x01000000;
 
     /**
      * Flag parameter for {@link SessionParams} to indicate that the
      * update ownership enforcement is requested.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_REQUEST_UPDATE_OWNERSHIP = 1 << 25;
 
     /**
      * Flag parameter for {@link PackageInstaller.SessionParams} to indicate that this
      * session is from a managed user or profile.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FROM_MANAGED_USER_OR_PROFILE = 1 << 26;
 
     /**
      * Flag parameter for {@link PackageInstaller.SessionParams} to indicate that this
      * session is for archived package installation.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ARCHIVED = 1 << 27;
 
     /**
@@ -1965,9 +1976,8 @@ public abstract class PackageManager {
      *
      * This option does not affect later dexopt operations (e.g., background dexopt and manual `pm
      * compile` invocations).
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_IGNORE_DEXOPT_PROFILE = 1 << 28;
 
     /**
@@ -1975,29 +1985,26 @@ public abstract class PackageManager {
      * installer.
      *
      * @see PackageInstaller#requestUnarchive
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_UNARCHIVE_DRAFT = 1 << 29;
 
     /**
      * If set, then the {@link PackageInstaller.Session} is an unarchival.
      *
      * @see PackageInstaller#requestUnarchive
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_UNARCHIVE = 1 << 30;
 
     /**
      * Flag parameter for {@link #installPackage} to force a non-staged update of an APEX. This is
      * a development-only feature and should not be used on end user devices.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_DEVELOPMENT_FORCE_NON_STAGED_APEX_UPDATE = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, value = {
             DONT_KILL_APP,
             SYNCHRONOUS,
@@ -2022,7 +2029,7 @@ public abstract class PackageManager {
      */
     public static final int SYNCHRONOUS = 0x00000002;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, value = {
             FLAG_SUSPEND_QUARANTINED,
     })
@@ -2035,14 +2042,12 @@ public abstract class PackageManager {
      * Apps in this state not only appear suspended for all user visible purposes (eg, Launcher,
      * ShareSheet), but also individual components of the app can behave as disabled depending on
      * the importance of the calling app.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.content.pm.Flags.FLAG_QUARANTINED_ENABLED)
     public static final int FLAG_SUSPEND_QUARANTINED = 0x00000001;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "INSTALL_REASON_" }, value = {
             INSTALL_REASON_UNKNOWN,
             INSTALL_REASON_POLICY,
@@ -2081,12 +2086,11 @@ public abstract class PackageManager {
 
     /**
      * Code indicating that the package installation was a rollback initiated by RollbackManager.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_REASON_ROLLBACK = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "INSTALL_SCENARIO_" }, value = {
             INSTALL_SCENARIO_DEFAULT,
             INSTALL_SCENARIO_FAST,
@@ -2132,7 +2136,7 @@ public abstract class PackageManager {
      */
     public static final int INSTALL_SCENARIO_BULK_SECONDARY = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "UNINSTALL_REASON_" }, value = {
             UNINSTALL_REASON_UNKNOWN,
             UNINSTALL_REASON_USER_TYPE,
@@ -2142,27 +2146,23 @@ public abstract class PackageManager {
 
     /**
      * Code indicating that the reason for uninstalling this package is unknown.
-     * @hide
      */
+    @Hide
     public static final int UNINSTALL_REASON_UNKNOWN = 0;
 
     /**
      * Code indicating that this package was uninstalled due to the type of user.
      * See UserSystemPackageInstaller
-     * @hide
      */
+    @Hide
     public static final int UNINSTALL_REASON_USER_TYPE = 1;
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int INSTALL_UNKNOWN = 0;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * on success.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_SUCCEEDED = 1;
@@ -2170,8 +2170,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the package is already installed.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_ALREADY_EXISTS = -1;
@@ -2179,8 +2177,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the package archive file is invalid.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_INVALID_APK = -2;
@@ -2188,8 +2184,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the URI passed in is invalid.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_INVALID_URI = -3;
@@ -2198,8 +2192,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the package manager service found that the device didn't have enough storage space to
      * install the app.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_INSUFFICIENT_STORAGE = -4;
@@ -2207,8 +2199,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if a package is already installed with the same name.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_DUPLICATE_PACKAGE = -5;
@@ -2216,8 +2206,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the requested shared user does not exist.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_NO_SHARED_USER = -6;
@@ -2226,8 +2214,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if a previously installed package of the same name has a different signature than the new
      * package (and the old package's data was not removed).
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_UPDATE_INCOMPATIBLE = -7;
@@ -2236,8 +2222,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package is requested a shared user which is already installed on the device and
      * does not have matching signature.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_SHARED_USER_INCOMPATIBLE = -8;
@@ -2245,8 +2229,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package uses a shared library that is not available.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_MISSING_SHARED_LIBRARY = -9;
@@ -2255,8 +2237,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * when the package being replaced is a system app and the caller didn't provide the
      * {@link #DELETE_SYSTEM_APP} flag.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_REPLACE_COULDNT_DELETE = -10;
@@ -2265,8 +2245,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed while optimizing and validating its dex files, either because there
      * was not enough storage or the validation failed.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_DEXOPT = -11;
@@ -2275,8 +2253,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed because the current SDK version is older than that required by the
      * package.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_OLDER_SDK = -12;
@@ -2285,8 +2261,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed because it contains a content provider with the same authority as a
      * provider already installed in the system.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_CONFLICTING_PROVIDER = -13;
@@ -2295,8 +2269,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed because the current SDK version is newer than that required by the
      * package.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_NEWER_SDK = -14;
@@ -2305,8 +2277,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed because it has specified that it is a test-only package and the
      * caller has not supplied the {@link #INSTALL_ALLOW_TEST} flag.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_TEST_ONLY = -15;
@@ -2315,8 +2285,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the package being installed contains native code, but none that is compatible with the
      * device's CPU_ABI.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_CPU_ABI_INCOMPATIBLE = -16;
@@ -2324,19 +2292,16 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package uses a feature that is not available.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_MISSING_FEATURE = -17;
 
     // ------ Errors related to sdcard
+
     /**
      * Installation return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if a secure container mount point couldn't be
      * accessed on external media.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_CONTAINER_ERROR = -18;
@@ -2344,8 +2309,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package couldn't be installed in the specified install location.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_INVALID_INSTALL_LOCATION = -19;
@@ -2354,8 +2317,6 @@ public abstract class PackageManager {
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package couldn't be installed in the specified install location because the media
      * is not available.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_MEDIA_UNAVAILABLE = -20;
@@ -2363,8 +2324,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package couldn't be installed because the verification timed out.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_VERIFICATION_TIMEOUT = -21;
@@ -2372,8 +2331,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package couldn't be installed because the verification did not succeed.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_VERIFICATION_FAILURE = -22;
@@ -2381,8 +2338,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the package changed from what the calling program expected.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_PACKAGE_CHANGED = -23;
@@ -2390,25 +2345,21 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package is assigned a different UID than it previously held.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_UID_CHANGED = -24;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package has an older version code than the currently installed package.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_VERSION_DOWNGRADE = -25;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the old package has target SDK high enough to support runtime permission and the new
      * package has target SDK low enough to not support runtime permissions.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_PERMISSION_MODEL_DOWNGRADE = -26;
@@ -2416,8 +2367,6 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package attempts to downgrade the target sandbox version of the app.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_SANDBOX_VERSION_DOWNGRADE = -27;
@@ -2425,25 +2374,21 @@ public abstract class PackageManager {
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package requires at least one split and it was not provided.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_MISSING_SPLIT = -28;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package targets a deprecated SDK version.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_DEPRECATED_SDK_VERSION = -29;
 
     /**
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser was given a path that is not a
      * file, or does not end with the expected '.apk' extension.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_NOT_APK = -100;
@@ -2452,8 +2397,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser was unable to retrieve the
      * AndroidManifest.xml file.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_BAD_MANIFEST = -101;
@@ -2462,8 +2405,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser encountered an unexpected
      * exception.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_UNEXPECTED_EXCEPTION = -102;
@@ -2472,8 +2413,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser did not find any certificates in
      * the .apk.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_NO_CERTIFICATES = -103;
@@ -2482,8 +2421,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser found inconsistent certificates on
      * the files in the .apk.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES = -104;
@@ -2492,8 +2429,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser encountered a
      * CertificateEncodingException in one of the files in the .apk.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_CERTIFICATE_ENCODING = -105;
@@ -2502,8 +2437,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser encountered a bad or missing
      * package name in the manifest.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_BAD_PACKAGE_NAME = -106;
@@ -2512,8 +2445,6 @@ public abstract class PackageManager {
      * Installation parse return code: tthis is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser encountered a bad shared user id
      * name in the manifest.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_BAD_SHARED_USER_ID = -107;
@@ -2522,8 +2453,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser encountered some structural
      * problem in the manifest.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_MANIFEST_MALFORMED = -108;
@@ -2532,8 +2461,6 @@ public abstract class PackageManager {
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the parser did not find any actionable tags
      * (instrumentation or application) in the manifest.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_PARSE_FAILED_MANIFEST_EMPTY = -109;
@@ -2542,8 +2469,6 @@ public abstract class PackageManager {
      * Installation failed return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the system failed to install the package
      * because of system issues.
-     *
-     * @hide
      */
     @SystemApi
     public static final int INSTALL_FAILED_INTERNAL_ERROR = -110;
@@ -2552,9 +2477,8 @@ public abstract class PackageManager {
      * Installation failed return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the system failed to install the package
      * because the user is restricted from installing apps.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_USER_RESTRICTED = -111;
 
     /**
@@ -2567,89 +2491,80 @@ public abstract class PackageManager {
      * {@link PackageInstallObserver}, if any, as the {@link #EXTRA_FAILURE_EXISTING_PACKAGE} string
      * extra; and the name of the permission being redefined is passed in the
      * {@link #EXTRA_FAILURE_EXISTING_PERMISSION} string extra.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_DUPLICATE_PERMISSION = -112;
 
     /**
      * Installation failed return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the system failed to install the package
      * because its packaged native code did not match any of the ABIs supported by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_NO_MATCHING_ABIS = -113;
 
     /**
      * Internal return code for NativeLibraryHelper methods to indicate that the package
      * being processed did not contain any native code. This is placed here only so that
      * it can belong to the same value space as the other install failure codes.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static final int NO_NATIVE_LIBRARIES = -114;
 
-    /** @hide */
+    @Hide
     public static final int INSTALL_FAILED_ABORTED = -115;
 
     /**
      * Installation failed return code: install type is incompatible with some other
      * installation flags supplied for the operation; or other circumstances such as trying
      * to upgrade a system app via an Incremental or instant app install.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_SESSION_INVALID = -116;
 
     /**
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the dex metadata file is invalid or
      * if there was no matching apk file for a dex metadata file.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_BAD_DEX_METADATA = -117;
 
     /**
      * Installation parse return code: this is passed in the
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if there is any signature problem.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_BAD_SIGNATURE = -118;
 
     /**
      * Installation failed return code: a new staged session was attempted to be committed while
      * there is already one in-progress or new session has package that is already staged.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_OTHER_STAGED_SESSION_IN_PROGRESS = -119;
 
     /**
      * Installation failed return code: one of the child sessions does not match the parent session
      * in respect to staged or rollback enabled parameters.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_MULTIPACKAGE_INCONSISTENCY = -120;
 
     /**
      * Installation failed return code: the required installed version code
      * does not match the currently installed package version code.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_WRONG_INSTALLED_VERSION = -121;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package failed because it contains a request to use a process that was not
      * explicitly defined as part of its &lt;processes&gt; tag.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_PROCESS_NOT_DEFINED = -122;
 
     /**
@@ -2657,17 +2572,16 @@ public abstract class PackageManager {
      * installed is compressed or not aligned on a 4-byte boundary. Resource tables that cannot be
      * memory mapped exert excess memory pressure on the system and drastically slow down
      * construction of {@link Resources} objects.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_PARSE_FAILED_RESOURCES_ARSC_COMPRESSED = -124;
 
     /**
      * Installation failed return code: the package was skipped and should be ignored.
      *
      * The reason for the skip is undefined.
-     * @hide
      */
+    @Hide
     public static final int INSTALL_PARSE_FAILED_SKIPPED = -125;
 
     /**
@@ -2675,9 +2589,8 @@ public abstract class PackageManager {
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the system failed to install the package
      * because it is attempting to define a permission group that is already defined by some
      * existing package.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_DUPLICATE_PERMISSION_GROUP = -126;
 
     /**
@@ -2685,49 +2598,43 @@ public abstract class PackageManager {
      * {@link PackageInstaller#EXTRA_LEGACY_STATUS} if the system failed to install the package
      * because it is attempting to define a permission in a group that does not exists or that is
      * defined by an packages with an incompatible certificate.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_BAD_PERMISSION_GROUP = -127;
 
     /**
      * Installation failed return code: an error occurred during the activation phase of this
      * session.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_ACTIVATION_FAILED = -128;
 
     /**
      * Installation failed return code: requesting user pre-approval is currently unavailable.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_PRE_APPROVAL_NOT_AVAILABLE = -129;
 
     /**
      * Installation return code: this is passed in the {@link PackageInstaller#EXTRA_LEGACY_STATUS}
      * if the new package declares bad certificate digest for a shared library in the package
      * manifest.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_SHARED_LIBRARY_BAD_CERTIFICATE_DIGEST = -130;
 
     /**
      * Installation failed return code: if the system failed to install the package that
      * {@link android.R.attr#multiArch} is true in its manifest because its packaged
      * native code did not match all of the natively ABIs supported by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final int INSTALL_FAILED_MULTI_ARCH_NOT_MATCH_ALL_NATIVE_ABIS = -131;
 
     /**
      * App minimum aspect ratio set by the user which will override app-defined aspect ratio.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "USER_MIN_ASPECT_RATIO_" }, value = {
             USER_MIN_ASPECT_RATIO_UNSET,
             USER_MIN_ASPECT_RATIO_SPLIT_SCREEN,
@@ -2743,17 +2650,15 @@ public abstract class PackageManager {
 
     /**
      * No aspect ratio override has been set by user.
-     *
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_UNSET = 0;
 
     /**
      * Aspect ratio override code: user forces app to split screen aspect ratio. This is adjusted to
      * half of the screen without the split screen divider.
-     *
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_SPLIT_SCREEN = 1;
 
     /**
@@ -2761,33 +2666,32 @@ public abstract class PackageManager {
      * This will be the portrait aspect ratio of the device if the app has fixed portrait
      * orientation or the landscape aspect ratio of the device if the app has fixed landscape
      * orientation.
-     *
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_DISPLAY_SIZE = 2;
 
     /**
      * Aspect ratio override code: user forces app to 4:3 min aspect ratio
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_4_3 = 3;
 
     /**
      * Aspect ratio override code: user forces app to 16:9 min aspect ratio
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_16_9 = 4;
 
     /**
      * Aspect ratio override code: user forces app to 3:2 min aspect ratio
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_3_2 = 5;
 
     /**
      * Aspect ratio override code: user forces app to fullscreen
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_FULLSCREEN = 6;
 
     /**
@@ -2796,11 +2700,11 @@ public abstract class PackageManager {
      * per-app override {@link ActivityInfo#OVERRIDE_ANY_ORIENTATION_TO_USER}.
      * It is different from {@link #USER_MIN_ASPECT_RATIO_UNSET} as the latter may
      * apply the device manufacturer per-app orientation override if any,
-     * @hide
      */
+    @Hide
     public static final int USER_MIN_ASPECT_RATIO_APP_DEFAULT = 7;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "DELETE_" }, value = {
             DELETE_KEEP_DATA,
             DELETE_ALL_USERS,
@@ -2811,15 +2715,22 @@ public abstract class PackageManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface DeleteFlags {}
 
-    /** @hide Indicate that no user option has been set. System default should be used. */
+    /**
+     * Indicate that no user option has been set. System default should be used.
+     */
+    @Hide
     public static final int VIRTUAL_GAMEPAD_USER_OPTION_UNSET = 0;
-    /** @hide Indicate that user has chose to opt out from the virtual gamepad feature. */
+
+    /**
+     * Indicate that user has chose to opt out from the virtual gamepad feature.
+     */
+    @Hide
     public static final int VIRTUAL_GAMEPAD_USER_OPTION_OPT_OUT = 1;
+
     /**
      * User option for the virtual gamepad.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "VIRTUAL_GAMEPAD_USER_OPTION_" }, value = {
             VIRTUAL_GAMEPAD_USER_OPTION_UNSET,
             VIRTUAL_GAMEPAD_USER_OPTION_OPT_OUT,
@@ -2832,8 +2743,8 @@ public abstract class PackageManager {
      *
      * @see PersonalContextManager#isPersonalContextModeEnabled(String)
      * @see PersonalContextManager#setPersonalContextModeEnabled(String, boolean)
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"PERSONAL_CONTEXT_MODE_"},
             value = {
@@ -2847,30 +2758,25 @@ public abstract class PackageManager {
     /**
      * Value that indicates no user option has been set, meaning personal context data collection is
      * enabled for this package.
-     *
-     * @hide
      */
+    @Hide
     public static final int PERSONAL_CONTEXT_MODE_UNSET = 0;
 
     /**
      * Value that indicates the user turned off personal context data collection for a package.
-     *
-     * @hide
      */
+    @Hide
     public static final int PERSONAL_CONTEXT_MODE_USER_OFF = 1;
 
     /**
      * Value that indicates the user turned on personal context data collection for a package.
-     *
-     * @hide
      */
+    @Hide
     public static final int PERSONAL_CONTEXT_MODE_USER_ON = 2;
 
     /**
      * Flag parameter for {@link #deletePackage} to indicate that you don't want to delete the
      * package's data directory.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_KEEP_DATA = 0x00000001;
@@ -2878,8 +2784,6 @@ public abstract class PackageManager {
     /**
      * Flag parameter for {@link #deletePackage} to indicate that you want the
      * package deleted for all users.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_ALL_USERS = 0x00000002;
@@ -2890,18 +2794,16 @@ public abstract class PackageManager {
      * of uninstalling the update and rolling back to the older system version (which
      * needs to happen for all users); instead, just mark the app as uninstalled for
      * the current user.
-     *
-     * @hide
      */
+    @Hide
     public static final int DELETE_SYSTEM_APP = 0x00000004;
 
     /**
      * Flag parameter for {@link #deletePackage} to indicate that, if you are calling
      * uninstall on a package that is replaced to provide new feature splits, the
      * existing application should not be killed during the removal process.
-     *
-     * @hide
      */
+    @Hide
     public static final int DELETE_DONT_KILL_APP = 0x00000008;
 
     /**
@@ -2916,17 +2818,14 @@ public abstract class PackageManager {
     /**
      * Flag parameter for {@link #deletePackage} to indicate that package deletion
      * should be chatty.
-     *
-     * @hide
      */
+    @Hide
     public static final int DELETE_CHATTY = 0x80000000;
 
     /**
      * Return code for when package deletion succeeds. This is passed to the
      * {@link IPackageDeleteObserver} if the system succeeded in deleting the
      * package.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_SUCCEEDED = 1;
@@ -2935,8 +2834,6 @@ public abstract class PackageManager {
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * for an unspecified reason.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_FAILED_INTERNAL_ERROR = -1;
@@ -2945,8 +2842,6 @@ public abstract class PackageManager {
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * because it is the active DevicePolicy manager.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_FAILED_DEVICE_POLICY_MANAGER = -2;
@@ -2955,9 +2850,8 @@ public abstract class PackageManager {
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * since the user is restricted.
-     *
-     * @hide
      */
+    @Hide
     public static final int DELETE_FAILED_USER_RESTRICTED = -3;
 
     /**
@@ -2965,13 +2859,10 @@ public abstract class PackageManager {
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * because a profile or device owner has marked the package as
      * uninstallable.
-     *
-     * @hide
      */
     @SystemApi
     public static final int DELETE_FAILED_OWNER_BLOCKED = -4;
 
-    /** @hide */
     @SystemApi
     public static final int DELETE_FAILED_ABORTED = -5;
 
@@ -2979,108 +2870,99 @@ public abstract class PackageManager {
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * because the packge is a shared library used by other installed packages.
-     * @hide */
+     */
+    @Hide
     public static final int DELETE_FAILED_USED_SHARED_LIBRARY = -6;
 
     /**
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * because there is an app pinned.
-     *
-     * @hide
      */
+    @Hide
     public static final int DELETE_FAILED_APP_PINNED = -7;
 
     /**
      * Deletion failed return code: this is passed to the
      * {@link IPackageDeleteObserver} if the system failed to delete the package
      * for any child profile with {@link UserProperties#getDeleteAppWithParent()} as true.
-     * @hide
      */
+    @Hide
     public static final int DELETE_FAILED_FOR_CHILD_PROFILE = -8;
 
     /**
      * Return code that is passed to the {@link IPackageMoveObserver} when the
      * package has been successfully moved by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_SUCCEEDED = -100;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} when the
      * package hasn't been successfully moved by the system because of
      * insufficient memory on specified media.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_INSUFFICIENT_STORAGE = -1;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package doesn't exist.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_DOESNT_EXIST = -2;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package cannot be moved since its a system package.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_SYSTEM_PACKAGE = -3;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package cannot be moved to the specified location.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_INVALID_LOCATION = -5;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package cannot be moved to the specified location.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_INTERNAL_ERROR = -6;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package already has an operation pending in the queue.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_OPERATION_PENDING = -7;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if the
      * specified package cannot be moved since it contains a device admin.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_DEVICE_ADMIN = -8;
 
     /**
      * Error code that is passed to the {@link IPackageMoveObserver} if system does not allow
      * non-system apps to be moved to internal storage.
-     *
-     * @hide
      */
+    @Hide
     public static final int MOVE_FAILED_3RD_PARTY_NOT_ALLOWED_ON_INTERNAL = -9;
 
-    /** @hide */
+    @Hide
     public static final int MOVE_FAILED_LOCKED_USER = -10;
 
     /**
      * Flag parameter for {@link #movePackage} to indicate that
      * the package should be moved to internal storage if its
      * been installed on external media.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int MOVE_INTERNAL = 0x00000001;
@@ -3088,19 +2970,19 @@ public abstract class PackageManager {
     /**
      * Flag parameter for {@link #movePackage} to indicate that
      * the package should be moved to external media.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int MOVE_EXTERNAL_MEDIA = 0x00000002;
 
-    /** @hide */
+    @Hide
     public static final String EXTRA_MOVE_ID = "android.content.pm.extra.MOVE_ID";
 
     /**
      * Extra field name for notifying package change event. Currently, it is used by PackageMonitor.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_PACKAGE_MONITOR_CALLBACK_RESULT =
             "android.content.pm.extra.EXTRA_PACKAGE_MONITOR_CALLBACK_RESULT";
 
@@ -3109,9 +2991,8 @@ public abstract class PackageManager {
      * for {@link PackageManager#verifyPendingInstall} to indicate that it will
      * allow the installation to proceed without any of the optional verifiers
      * needing to vote.
-     *
-     * @hide
      */
+    @Hide
     public static final int VERIFICATION_ALLOW_WITHOUT_SUFFICIENT = 2;
 
     /**
@@ -3134,7 +3015,6 @@ public abstract class PackageManager {
      * IntentFilter Verifier confirms that the IntentFilter is verified.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3146,7 +3026,6 @@ public abstract class PackageManager {
      * IntentFilter Verifier confirms that the IntentFilter is NOT verified.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3156,7 +3035,6 @@ public abstract class PackageManager {
      * Internal status code to indicate that an IntentFilter verification result is not specified.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3169,7 +3047,6 @@ public abstract class PackageManager {
      * or more Intent resolved for the IntentFilter's domain(s).
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3183,7 +3060,6 @@ public abstract class PackageManager {
      * specified in the IntentFilter will also ALWAYS be used.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3197,7 +3073,6 @@ public abstract class PackageManager {
      * IntentFilter will also NEVER be presented to the User.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3213,7 +3088,6 @@ public abstract class PackageManager {
      * even if there is another candidate app with the 'always' state.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -3222,34 +3096,33 @@ public abstract class PackageManager {
 
     /**
      * Indicates that the app metadata does not exist or its source is unknown.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_ASL_IN_APK_APP_METADATA_SOURCE)
     @SystemApi
     public static final int APP_METADATA_SOURCE_UNKNOWN = 0;
+
     /**
      * Indicates that the app metadata is provided by the APK itself.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_ASL_IN_APK_APP_METADATA_SOURCE)
     @SystemApi
     public static final int APP_METADATA_SOURCE_APK = 1;
+
     /**
      * Indicates that the app metadata is provided by the installer that installed the app.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_ASL_IN_APK_APP_METADATA_SOURCE)
     @SystemApi
     public static final int APP_METADATA_SOURCE_INSTALLER = 2;
+
     /**
      * Indicates that the app metadata is provided as part of the system image.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_ASL_IN_APK_APP_METADATA_SOURCE)
     @SystemApi
     public static final int APP_METADATA_SOURCE_SYSTEM_IMAGE = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "APP_METADATA_SOURCE_" }, value = {
             APP_METADATA_SOURCE_UNKNOWN,
             APP_METADATA_SOURCE_APK,
@@ -3346,7 +3219,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device has at least one camera pointing in
-     * some direction, or can support an external camera being connected to it.
+     * some direction, or can support an external or a
+     * {@link android.companion.virtual.VirtualDevice virtual} camera being connected to it.
      */
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CAMERA_ANY = "android.hardware.camera.any";
@@ -3451,23 +3325,20 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device supports a Context Hub, used to expose the
      * functionalities in {@link android.hardware.location.ContextHubManager}.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CONTEXT_HUB = "android.hardware.context_hub";
 
-    /** @hide */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CTS = "android.software.cts";
 
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * is opted-in to render the application using Automotive App Host
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CAR_TEMPLATES_HOST =
             "android.software.car.templates_host";
@@ -3475,9 +3346,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * is opted-in to render the application using Automotive App Host for Media
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CAR_TEMPLATES_HOST_MEDIA =
             "android.software.car.templates_host.media";
@@ -3489,9 +3359,8 @@ public abstract class PackageManager {
      * perform multiple actions on different tasks simultaneously. Apps open in split screen mode
      * by default, instead of full screen. Unlike Android's multi-window mode, where users can
      * choose how to display apps, the device determines how apps are shown.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CAR_SPLITSCREEN_MULTITASKING =
             "android.software.car.splitscreen_multitasking";
@@ -3500,8 +3369,8 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: This device is capable of launching apps in automotive display
      * compatibility mode.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_CAR_DISPLAY_COMPATIBILITY =
             "android.software.car.display_compatibility";
@@ -3565,9 +3434,8 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device supports FeliCa communication, which is based on
      * ISO/IEC 18092 and JIS X 6319-4.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_FELICA = "android.hardware.felica";
 
@@ -3611,9 +3479,9 @@ public abstract class PackageManager {
      * based NFC card emulation.
      *
      * TODO remove when depending apps have moved to new constant.
-     * @hide
      * @deprecated
      */
+    @Hide
     @Deprecated
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_NFC_HCE = "android.hardware.nfc.hce";
@@ -3671,9 +3539,8 @@ public abstract class PackageManager {
      * {@link #hasSystemFeature}: The device supports any
      * one of the {@link #FEATURE_NFC}, {@link #FEATURE_NFC_HOST_CARD_EMULATION},
      * {@link #FEATURE_NFC_HOST_CARD_EMULATION_NFCF}, or {@link #FEATURE_NFC_CHARGING} features.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_NFC_ANY = "android.hardware.nfc.any";
 
@@ -3681,9 +3548,8 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device contains support for installing SDKs to a work
      * profile.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_SDK_SANDBOX_WORK_PROFILE_INSTALL =
             "android.software.sdksandbox.sdk_install_work_profile";
@@ -3737,8 +3603,6 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures()} and {@link #hasSystemFeature(String)}.
      * This feature indicates whether device supports
      * <a href="https://source.android.com/docs/core/virtualization">Android Virtualization Framework</a>.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -3855,7 +3719,6 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device includes broadcast radio tuner.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4024,8 +3887,8 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}:
      * The device supports a hardware mechanism for invoking an assist gesture.
      * @see android.provider.Settings.Secure#ASSIST_GESTURE_ENABLED
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_ASSIST_GESTURE = "android.hardware.sensor.assist";
 
@@ -4065,7 +3928,6 @@ public abstract class PackageManager {
      *
      * This feature should only be defined if {@link #FEATURE_TELEPHONY_SUBSCRIPTION}
      * has been defined.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4139,7 +4001,6 @@ public abstract class PackageManager {
      * </ul>
      * <p>
      * This feature should only be defined if {@link #FEATURE_TELEPHONY_IMS} is also defined.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4199,9 +4060,8 @@ public abstract class PackageManager {
      *
      * <p>This feature should only be defined if {@link #FEATURE_TELEPHONY_MESSAGING}
      * has been defined.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_TELEPHONY_SATELLITE = "android.hardware.telephony.satellite";
 
@@ -4417,24 +4277,21 @@ public abstract class PackageManager {
     public static final String FEATURE_CANT_SAVE_STATE = "android.software.cant_save_state";
 
     /**
-     * @hide
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device supports
      * {@link android.service.games.GameService}.
-     *
-     * @hide
      */
     @SdkConstant(SdkConstantType.FEATURE)
     @SystemApi
     public static final String FEATURE_GAME_SERVICE = "android.software.game_service";
 
     /**
-     * @hide
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device supports
      * {@link android.service.voice.VoiceInteractionService} and
      * {@link android.app.VoiceInteractor}.
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_VOICE_RECOGNIZERS = "android.software.voice_recognizers";
 
@@ -4531,8 +4388,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: The device supports LoWPAN networking.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_LOWPAN = "android.hardware.lowpan";
 
@@ -4672,9 +4529,9 @@ public abstract class PackageManager {
     public static final String FEATURE_MANAGED_USERS = "android.software.managed_users";
 
     /**
-     * @hide
      * TODO: Remove after dependencies updated b/17392243
      */
+    @Hide
     public static final String FEATURE_MANAGED_PROFILES = "android.software.managed_users";
 
     /**
@@ -4693,13 +4550,11 @@ public abstract class PackageManager {
     public static final String FEATURE_SECURELY_REMOVES_USERS
             = "android.software.securely_removes_users";
 
-    /** @hide */
     @TestApi
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_FILE_BASED_ENCRYPTION
             = "android.software.file_based_encryption";
 
-    /** @hide */
     @TestApi
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_ADOPTABLE_STORAGE
@@ -4723,7 +4578,6 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and
      * {@link #hasSystemFeature}: This device supports HDMI-CEC.
-     * @hide
      */
     @TestApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4861,8 +4715,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}:
      * The device does not have slices implementation.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_SLICES_DISABLED = "android.software.slices_disabled";
 
@@ -4871,8 +4725,8 @@ public abstract class PackageManager {
      * The device supports device-unique Keystore attestations.  Only available on devices that
      * also support {@link #FEATURE_STRONGBOX_KEYSTORE}, and can only be used by device owner
      * apps (see {@link android.app.admin.DevicePolicyManager#generateKeyPair}).
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_DEVICE_UNIQUE_ATTESTATION =
             "android.hardware.device_unique_attestation";
@@ -4885,7 +4739,6 @@ public abstract class PackageManager {
      *
      * @see DevicePolicyManager#isDeviceIdAttestationSupported
      */
-    @FlaggedApi(android.security.keystore2.Flags.FLAG_MAKE_ID_ATTESTATION_FEATURE_PUBLIC)
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_DEVICE_ID_ATTESTATION =
             "android.software.device_id_attestation";
@@ -4926,8 +4779,6 @@ public abstract class PackageManager {
      * the requisite hardware support to support reboot escrow of synthetic password for updates.
      *
      * <p>This feature implies that the device has the RebootEscrow HAL implementation.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4943,7 +4794,6 @@ public abstract class PackageManager {
      *
      * @see IncrementalManager#isFeatureEnabled
      * @see IncrementalManager#getVersion()
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4954,8 +4804,6 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * has the requisite kernel support for the EROFS filesystem present in 4.19 kernels as a
      * staging driver, which lacks 0padding and big pcluster support.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4965,8 +4813,6 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * has the requisite kernel support for the EROFS filesystem present in 5.10 kernels, which
      * has 0padding, big pcluster, and chunked index support.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.FEATURE)
@@ -4977,18 +4823,16 @@ public abstract class PackageManager {
      * The device has tuner hardware to support tuner operations.
      *
      * <p>This feature implies that the device has the tuner HAL implementation.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_TUNER = "android.hardware.tv.tuner";
 
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device has
      * the necessary changes to support app enumeration.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_APP_ENUMERATION = "android.software.app_enumeration";
 
@@ -5023,9 +4867,8 @@ public abstract class PackageManager {
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * is opted-in to receive per-app compatibility overrides that are applied in
      * {@link com.android.server.compat.overrides.AppCompatOverridesService}.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_APP_COMPAT_OVERRIDES =
             "android.software.app_compat_overrides";
@@ -5033,8 +4876,6 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * supports communal mode,
-     *
-     * @hide
      */
     @SdkConstant(SdkConstantType.FEATURE)
     @TestApi
@@ -5043,9 +4884,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device
      * supports dream overlay feature, which is an informational layer shown on top of dreams.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_DREAM_OVERLAY = "android.software.dream_overlay";
 
@@ -5085,9 +4925,8 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device has
      * the rotary encoder hardware to support rotating bezel on watch.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.FEATURE)
     public static final String FEATURE_ROTARY_ENCODER_LOW_RES =
             "android.hardware.rotaryencoder.lowres";
@@ -5095,9 +4934,8 @@ public abstract class PackageManager {
   /**
    * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: The device has
    * support for contextual search helper.
-   *
-   * @hide
    */
+  @Hide
   @SdkConstant(SdkConstantType.FEATURE)
   public static final String FEATURE_CONTEXTUAL_SEARCH_HELPER =
       "android.software.contextualsearch";
@@ -5162,8 +5000,6 @@ public abstract class PackageManager {
     /**
      * Feature for {@link #getSystemAvailableFeatures} and {@link #hasSystemFeature}: This device
      * has protected virtual machine for AI applications processing personal data.
-     *
-     * @hide
      */
     @FlaggedApi(android.aiseal.Flags.FLAG_AISEAL_HOST_APIS)
     @SystemApi
@@ -5179,14 +5015,13 @@ public abstract class PackageManager {
     public static final String FEATURE_NEURAL_PROCESSING_UNIT =
         "android.hardware.npu";
 
-    /** @hide */
+    @Hide
     public static final boolean APP_ENUMERATION_ENABLED_BY_DEFAULT = true;
 
     /**
      * Extra field name for the URI to a verification file. Passed to a package verifier.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_URI = "android.content.pm.extra.VERIFICATION_URI";
 
     /**
@@ -5199,35 +5034,31 @@ public abstract class PackageManager {
     /**
      * Extra field name for the package identifier which is trying to install
      * the package.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_INSTALLER_PACKAGE
             = "android.content.pm.extra.VERIFICATION_INSTALLER_PACKAGE";
 
     /**
      * Extra field name for the requested install flags for a package pending
      * verification. Passed to a package verifier.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_INSTALL_FLAGS
             = "android.content.pm.extra.VERIFICATION_INSTALL_FLAGS";
 
     /**
      * Extra field name for the uid of who is requesting to install
      * the package.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_INSTALLER_UID
             = "android.content.pm.extra.VERIFICATION_INSTALLER_UID";
 
     /**
      * Extra field name for the package name of a package pending verification.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_PACKAGE_NAME
             = "android.content.pm.extra.VERIFICATION_PACKAGE_NAME";
 
@@ -5242,24 +5073,24 @@ public abstract class PackageManager {
     /**
      * Extra field name for tracking whether user action
      * was requested for a particular install, either {@code true} or {@code false}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_USER_ACTION_REQUIRED
             = "android.content.pm.extra.USER_ACTION_REQUIRED";
 
     /**
      * Extra field name for the version code of a package pending verification.
      * @deprecated Use {@link #EXTRA_VERIFICATION_LONG_VERSION_CODE} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_VERIFICATION_VERSION_CODE
             = "android.content.pm.extra.VERIFICATION_VERSION_CODE";
 
     /**
      * Extra field name for the long version code of a package pending verification
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VERIFICATION_LONG_VERSION_CODE =
             "android.content.pm.extra.VERIFICATION_LONG_VERSION_CODE";
 
@@ -5275,7 +5106,6 @@ public abstract class PackageManager {
      * size. See the description of the
      * <a href="https://www.kernel.org/doc/html/latest/filesystems/fsverity.html#merkle-tree">fs-verity merkle-tree</a>
      * for more details.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final String EXTRA_VERIFICATION_ROOT_HASH =
@@ -5287,8 +5117,8 @@ public abstract class PackageManager {
      * {@link #verifyIntentFilter}
      *
      * @deprecated Use DomainVerificationManager APIs.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_INTENT_FILTER_VERIFICATION_ID
             = "android.content.pm.extra.INTENT_FILTER_VERIFICATION_ID";
@@ -5300,8 +5130,8 @@ public abstract class PackageManager {
      * Usually this is "https"
      *
      * @deprecated Use DomainVerificationManager APIs.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_INTENT_FILTER_VERIFICATION_URI_SCHEME
             = "android.content.pm.extra.INTENT_FILTER_VERIFICATION_URI_SCHEME";
@@ -5314,8 +5144,8 @@ public abstract class PackageManager {
      * This is a space delimited list of hosts.
      *
      * @deprecated Use DomainVerificationManager APIs.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_INTENT_FILTER_VERIFICATION_HOSTS
             = "android.content.pm.extra.INTENT_FILTER_VERIFICATION_HOSTS";
@@ -5327,17 +5157,16 @@ public abstract class PackageManager {
      * the intent filter.
      *
      * @deprecated Use DomainVerificationManager APIs.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_INTENT_FILTER_VERIFICATION_PACKAGE_NAME
             = "android.content.pm.extra.INTENT_FILTER_VERIFICATION_PACKAGE_NAME";
 
     /**
      * The action used to launch an activity for the user to set the App Lock state for an app.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_SET_APP_LOCK = "android.content.pm.action.SET_APP_LOCK";
 
     /**
@@ -5345,25 +5174,21 @@ public abstract class PackageManager {
      * after successful authentication and {@link #ACTION_PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED}
      * for the App Lock state that was just updated. This should be a boolean, where {@code true}
      * means App Lock should be enabled, and {@code false} means that App Lock should be disabled.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_APP_LOCK_NEW_STATE =
             "android.content.pm.extra.APP_LOCK_NEW_STATE";
 
     /**
      * Broadcast action: Package's App Lock enabled state has changed.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED =
             "android.content.pm.action.PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED";
 
     /**
      * The action used to request that the user approve a permission request
      * from the application.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_REQUEST_PERMISSIONS =
@@ -5373,8 +5198,6 @@ public abstract class PackageManager {
      * The action used to request that the user approve a permission request
      * from the application. Sent from an application other than the one whose permissions
      * will be granted. Can only be used by the system server.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_REQUEST_PERMISSIONS_FOR_OTHER =
@@ -5391,8 +5214,6 @@ public abstract class PackageManager {
      * <p>
      * A developer verifier service must be a privileged app and hold the
      * {@link android.Manifest.permission#DEVELOPER_VERIFICATION_AGENT} permission.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.content.pm.Flags.FLAG_VERIFICATION_SERVICE)
@@ -5405,8 +5226,6 @@ public abstract class PackageManager {
      * <p>
      * <strong>Type:</strong> String[]
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_REQUEST_PERMISSIONS_NAMES =
@@ -5418,8 +5237,6 @@ public abstract class PackageManager {
      * <p>
      * <strong>Type:</strong> int
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.permission.flags.Flags.FLAG_DEVICE_AWARE_PERMISSION_APIS_ENABLED)
@@ -5431,8 +5248,6 @@ public abstract class PackageManager {
      * <p>
      * <strong>Type:</strong> int[] of #PermissionResult
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_REQUEST_PERMISSIONS_RESULTS
@@ -5446,8 +5261,6 @@ public abstract class PackageManager {
      * <p>
      * <strong>Type:</strong> String[]
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_REQUEST_PERMISSIONS_LEGACY_ACCESS_PERMISSION_NAMES
@@ -5457,8 +5270,8 @@ public abstract class PackageManager {
      * String extra for {@link PackageInstallObserver} in the 'extras' Bundle in case of
      * {@link #INSTALL_FAILED_DUPLICATE_PERMISSION}.  This extra names the package which provides
      * the existing definition for the permission.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_FAILURE_EXISTING_PACKAGE
             = "android.content.pm.extra.FAILURE_EXISTING_PACKAGE";
 
@@ -5466,16 +5279,14 @@ public abstract class PackageManager {
      * String extra for {@link PackageInstallObserver} in the 'extras' Bundle in case of
      * {@link #INSTALL_FAILED_DUPLICATE_PERMISSION}.  This extra names the permission that is
      * being redundantly defined by the package being installed.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_FAILURE_EXISTING_PERMISSION
             = "android.content.pm.extra.FAILURE_EXISTING_PERMISSION";
 
    /**
     * Permission flag: The permission is set in its current state
     * by the user and apps can still request it at runtime.
-    *
-    * @hide
     */
     @SystemApi
     public static final int FLAG_PERMISSION_USER_SET = 1 << 0;
@@ -5484,8 +5295,6 @@ public abstract class PackageManager {
      * Permission flag: The permission is set in its current state
      * by the user and it is fixed, i.e. apps can no longer request
      * this permission.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_USER_FIXED =  1 << 1;
@@ -5494,8 +5303,6 @@ public abstract class PackageManager {
      * Permission flag: The permission is set in its current state
      * by device policy and neither apps nor the user can change
      * its state.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_POLICY_FIXED =  1 << 2;
@@ -5509,8 +5316,6 @@ public abstract class PackageManager {
      * the permission will be revoked in the upgrade process.
      *
      * @deprecated Renamed to {@link #FLAG_PERMISSION_REVOKED_COMPAT}.
-     *
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -5519,8 +5324,6 @@ public abstract class PackageManager {
     /**
      * Permission flag: The permission is set in its current state
      * because the app is a component that is a part of the system.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_SYSTEM_FIXED =  1 << 4;
@@ -5530,8 +5333,6 @@ public abstract class PackageManager {
      * enables app functionality that is expected to work out-of-the-box
      * for providing a smooth user experience. For example, the phone app
      * is expected to have the phone permission.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_GRANTED_BY_DEFAULT =  1 << 5;
@@ -5540,8 +5341,6 @@ public abstract class PackageManager {
      * Permission flag: If app targetSDK < M, then the permission has to be reviewed before any of
      * the app components can run. If app targetSDK >= M, then the system might need to show a
      * request dialog for this permission on behalf of an app.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_REVIEW_REQUIRED =  1 << 6;
@@ -5550,18 +5349,13 @@ public abstract class PackageManager {
      * Permission flag: The permission has not been explicitly requested by
      * the app but has been added automatically by the system. Revoke once
      * the app does explicitly request it.
-     *
-     * @hide
      */
-    @TestApi
     @SystemApi
     public static final int FLAG_PERMISSION_REVOKE_WHEN_REQUESTED =  1 << 7;
 
     /**
      * Permission flag: The permission's usage should be made highly visible to the user
      * when granted.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED =  1 << 8;
@@ -5569,8 +5363,6 @@ public abstract class PackageManager {
     /**
      * Permission flag: The permission's usage should be made highly visible to the user
      * when denied.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED =  1 << 9;
@@ -5579,8 +5371,6 @@ public abstract class PackageManager {
      * Permission flag: The permission is restricted but the app is exempt
      * from the restriction and is allowed to hold this permission in its
      * full form and the exemption is provided by the installer on record.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_RESTRICTION_INSTALLER_EXEMPT =  1 << 11;
@@ -5590,8 +5380,6 @@ public abstract class PackageManager {
      * from the restriction and is allowed to hold this permission in its
      * full form and the exemption is provided by the system due to its
      * permission policy.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_RESTRICTION_SYSTEM_EXEMPT =  1 << 12;
@@ -5602,8 +5390,6 @@ public abstract class PackageManager {
      * exemption is provided by the system when upgrading from an OS version
      * where the permission was not restricted to an OS version where the
      * permission is restricted.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_RESTRICTION_UPGRADE_EXEMPT =  1 << 13;
@@ -5614,16 +5400,12 @@ public abstract class PackageManager {
      * disabled the data protected by the permission should be protected
      * by a no-op (empty list, default error, etc) instead of crashing the
      * client.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_APPLY_RESTRICTION =  1 << 14;
 
     /**
      * Permission flag: The permission is granted because the application holds a role.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_GRANTED_BY_ROLE =  1 << 15;
@@ -5633,8 +5415,6 @@ public abstract class PackageManager {
      * compatibility. The data protected by the permission should be protected by a no-op (empty
      * list, default error, etc) instead of crashing the client. The permission will be revoked if
      * the app is upgraded to supports it.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_REVOKED_COMPAT =  FLAG_PERMISSION_REVOKE_ON_UPGRADE;
@@ -5642,16 +5422,12 @@ public abstract class PackageManager {
     /**
      * Permission flag: The permission is one-time and should be revoked automatically on app
      * inactivity
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_ONE_TIME = 1 << 16;
 
     /**
      * Permission flag: Whether permission was revoked by auto-revoke.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_AUTO_REVOKED = 1 << 17;
@@ -5661,16 +5437,12 @@ public abstract class PackageManager {
      * location accuracy.
      * Example: If this flag is set for ACCESS_FINE_LOCATION, FINE location is the selected location
      *          accuracy for location permissions.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_PERMISSION_SELECTED_LOCATION_ACCURACY =  1 << 19;
 
     /**
      * Permission flag: The user has seen trusted system component once in the application.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.permission.flags.Flags.FLAG_LOCATION_BUTTON_ENABLED)
@@ -5680,8 +5452,6 @@ public abstract class PackageManager {
      * Permission flag: The user has consented to using a trusted system component in the
      * application. When set, the system doesn't show the consent dialog for future
      * interactions.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.permission.flags.Flags.FLAG_LOCATION_BUTTON_ENABLED)
@@ -5691,7 +5461,6 @@ public abstract class PackageManager {
      * Permission flags: Reserved for use by the permission controller. The platform and any
      * packages besides the permission controller should not assume any definition about these
      * flags.
-     * @hide
      */
     @SystemApi
     public static final int FLAGS_PERMISSION_RESERVED_PERMISSION_CONTROLLER = 1 << 28 | 1 << 29
@@ -5700,8 +5469,8 @@ public abstract class PackageManager {
     /**
      * Permission flags: Bitwise or of all permission flags allowing an
      * exemption for a restricted permission.
-     * @hide
      */
+    @Hide
     public static final int FLAGS_PERMISSION_RESTRICTION_ANY_EXEMPT =
             FLAG_PERMISSION_RESTRICTION_INSTALLER_EXEMPT
                     | FLAG_PERMISSION_RESTRICTION_SYSTEM_EXEMPT
@@ -5709,8 +5478,6 @@ public abstract class PackageManager {
 
     /**
      * Mask for all permission flags.
-     *
-     * @hide
      *
      * @deprecated Don't use - does not capture all flags.
      */
@@ -5720,9 +5487,8 @@ public abstract class PackageManager {
 
     /**
      * Mask for all permission flags.
-     *
-     * @hide
      */
+    @Hide
     public static final int MASK_PERMISSION_FLAGS_ALL = FLAG_PERMISSION_USER_SET
             | FLAG_PERMISSION_USER_FIXED
             | FLAG_PERMISSION_POLICY_FIXED
@@ -5747,9 +5513,8 @@ public abstract class PackageManager {
 
     /**
      * Injected activity in app that forwards user to setting activity of that app.
-     *
-     * @hide
      */
+    @Hide
     public static final String APP_DETAILS_ACTIVITY_CLASS_NAME = AppDetailsActivity.class.getName();
 
     /**
@@ -5793,7 +5558,7 @@ public abstract class PackageManager {
      */
     public static final int FLAG_PERMISSION_WHITELIST_UPGRADE = 1 << 2;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"FLAG_PERMISSION_WHITELIST_"}, value = {
             FLAG_PERMISSION_WHITELIST_SYSTEM,
             FLAG_PERMISSION_WHITELIST_INSTALLER,
@@ -5806,14 +5571,12 @@ public abstract class PackageManager {
      * This is a library that contains components apps can invoke. For
      * example, a services for apps to bind to, or standard chooser UI,
      * etc. This library is versioned and backwards compatible. Clients
-     * should check its version via {@link android.ext.services.Version
-     * #getVersionCode()} and avoid calling APIs added in later versions.
+     * should check its version via {@code android.ext.services.Version#getVersionCode()}
+     * and avoid calling APIs added in later versions.
      * <p>
      * This shared library no longer exists since Android R.
      *
      * @see #getServicesSystemSharedLibraryPackageName()
-     *
-     * @hide
      */
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @TestApi
@@ -5823,92 +5586,12 @@ public abstract class PackageManager {
      * This is a library that contains components apps can dynamically
      * load. For example, new widgets, helper classes, etc. This library
      * is versioned and backwards compatible. Clients should check its
-     * version via {@link android.ext.shared.Version#getVersionCode()}
+     * version via {@code android.ext.shared.Version#getVersionCode()}
      * and avoid calling APIs added in later versions.
-     *
-     * @hide
      */
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @TestApi
     public static final String SYSTEM_SHARED_LIBRARY_SHARED = "android.ext.shared";
-
-    /** @hide */
-    @IntDef({
-            NOTIFY_PACKAGE_USE_ACTIVITY,
-            NOTIFY_PACKAGE_USE_SERVICE,
-            NOTIFY_PACKAGE_USE_FOREGROUND_SERVICE,
-            NOTIFY_PACKAGE_USE_BROADCAST_RECEIVER,
-            NOTIFY_PACKAGE_USE_CONTENT_PROVIDER,
-            NOTIFY_PACKAGE_USE_BACKUP,
-            NOTIFY_PACKAGE_USE_CROSS_PACKAGE,
-            NOTIFY_PACKAGE_USE_INSTRUMENTATION,
-    })
-    public @interface NotifyReason {
-    }
-
-    /**
-     * Used when starting a process for an Activity.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_ACTIVITY = 0;
-
-    /**
-     * Used when starting a process for a Service.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_SERVICE = 1;
-
-    /**
-     * Used when moving a Service to the foreground.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_FOREGROUND_SERVICE = 2;
-
-    /**
-     * Used when starting a process for a BroadcastReceiver.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_BROADCAST_RECEIVER = 3;
-
-    /**
-     * Used when starting a process for a ContentProvider.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_CONTENT_PROVIDER = 4;
-
-    /**
-     * Used when starting a process for a BroadcastReceiver.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_BACKUP = 5;
-
-    /**
-     * Used with Context.getClassLoader() across Android packages.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_CROSS_PACKAGE = 6;
-
-    /**
-     * Used when starting a package within a process for Instrumentation.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_INSTRUMENTATION = 7;
-
-    /**
-     * Total number of usage reasons.
-     *
-     * @hide
-     */
-    public static final int NOTIFY_PACKAGE_USE_REASONS_COUNT = 8;
-
     /**
      * Constant for specifying the highest installed package version code.
      */
@@ -5918,14 +5601,13 @@ public abstract class PackageManager {
      * Apps targeting Android R and above will need to declare the packages and intents they intend
      * to use to get details about other apps on a device. Such declarations must be made via the
      * {@code <queries>} tag in the manifest.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.R)
     public static final long FILTER_APPLICATION_QUERY = 135549675L;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SYSTEM_APP_STATE_"}, value = {
             SYSTEM_APP_STATE_HIDDEN_UNTIL_INSTALLED_HIDDEN,
             SYSTEM_APP_STATE_HIDDEN_UNTIL_INSTALLED_VISIBLE,
@@ -5938,7 +5620,6 @@ public abstract class PackageManager {
     /**
      * Constant for use with {@link #setSystemAppState} to mark a system app as hidden until
      * installation.
-     * @hide
      */
     @SystemApi
     public static final int SYSTEM_APP_STATE_HIDDEN_UNTIL_INSTALLED_HIDDEN = 0;
@@ -5946,14 +5627,12 @@ public abstract class PackageManager {
     /**
      * Constant for use with {@link #setSystemAppState} to mark a system app as not hidden until
      * installation.
-     * @hide
      */
     @SystemApi
     public static final int SYSTEM_APP_STATE_HIDDEN_UNTIL_INSTALLED_VISIBLE = 1;
 
     /**
      * Constant for use with {@link #setSystemAppState} to change a system app's state to installed.
-     * @hide
      */
     @SystemApi
     public static final int SYSTEM_APP_STATE_INSTALLED = 2;
@@ -5961,7 +5640,6 @@ public abstract class PackageManager {
     /**
      * Constant for use with {@link #setSystemAppState} to change a system app's state to
      * uninstalled.
-     * @hide
      */
     @SystemApi
     public static final int SYSTEM_APP_STATE_UNINSTALLED = 3;
@@ -5969,16 +5647,15 @@ public abstract class PackageManager {
     /**
      * A manifest property to control app's participation in {@code adb backup}. Should only
      * be used by system / privileged apps.
-     *
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_ALLOW_ADB_BACKUP = "android.backup.ALLOW_ADB_BACKUP";
 
     /**
      * Flags class that wraps around the bitmask flags used in methods that retrieve package or
      * application info.
-     * @hide
      */
+    @Hide
     @RavenwoodKeepWholeClass
     public static class Flags {
         final long mValue;
@@ -6047,7 +5724,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public int getUserId() {
         return UserHandle.myUserId();
     }
@@ -6148,8 +5825,8 @@ public abstract class PackageManager {
      *         deleted with {@code DELETE_KEEP_DATA} flag set).
      * @throws NameNotFoundException if no such package is available to the
      *             caller.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
     @UnsupportedAppUsage
@@ -6158,8 +5835,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #getPackageInfoAsUser(String, int, int)}
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
     @NonNull
     public PackageInfo getPackageInfoAsUser(@NonNull String packageName,
@@ -6229,9 +5906,8 @@ public abstract class PackageManager {
      * recognized.
      *
      * @see #getLaunchIntentSenderForPackage(String)
-     *
-     * @hide
      */
+    @Hide
     public @Nullable Intent getLaunchIntentForPackage(@NonNull String packageName,
             boolean includeDirectBootUnaware) {
         throw new UnsupportedOperationException(
@@ -6264,8 +5940,8 @@ public abstract class PackageManager {
      * @return Returns either a fully-qualified Intent that can be used to launch
      *         the main Car activity in the package, or null if the package
      *         does not contain such an activity.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract @Nullable Intent getCarLaunchIntentForPackage(@NonNull String packageName);
 
@@ -6352,12 +6028,14 @@ public abstract class PackageManager {
      * @throws NameNotFoundException if no such package is available to the
      *             caller.
      */
+    @NonPccUidInt
     public abstract int getPackageUid(@NonNull String packageName, int flags)
             throws NameNotFoundException;
 
     /**
      * See {@link #getPackageUid(String, int)}.
      */
+    @NonPccUidInt
     public int getPackageUid(@NonNull String packageName, @NonNull PackageInfoFlags flags)
             throws NameNotFoundException {
         throw new UnsupportedOperationException(
@@ -6376,20 +6054,22 @@ public abstract class PackageManager {
      * @return Returns an integer UID who owns the given package name.
      * @throws NameNotFoundException if no such package is available to the
      *             caller.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
+    @NonPccUidInt
     public abstract int getPackageUidAsUser(@NonNull String packageName, @UserIdInt int userId)
             throws NameNotFoundException;
 
     /**
      * See {@link #getPackageUidAsUser(String, PackageInfoFlags, int)}.
      * Use {@link #getPackageUidAsUser(String, PackageInfoFlags, int)} when long flags are needed.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
+    @NonPccUidInt
     public abstract int getPackageUidAsUser(@NonNull String packageName,
             int flags, @UserIdInt int userId) throws NameNotFoundException;
 
@@ -6406,10 +6086,10 @@ public abstract class PackageManager {
      * @return Returns an integer UID who owns the given package name.
      * @throws NameNotFoundException if no such package is available to the
      *             caller.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL)
+    @NonPccUidInt
     public int getPackageUidAsUser(@NonNull String packageName, @NonNull PackageInfoFlags flags,
             @UserIdInt int userId) throws NameNotFoundException {
         throw new UnsupportedOperationException(
@@ -6453,8 +6133,6 @@ public abstract class PackageManager {
      *
      * <p>The user usually grants and revokes permission-groups. If this option is set some
      * dangerous system permissions can be revoked/granted by the user separately from their group.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -6462,9 +6140,8 @@ public abstract class PackageManager {
 
     /**
      * Returns true if wireless consent mode is enabled
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract boolean isWirelessConsentModeEnabled();
 
@@ -6558,17 +6235,30 @@ public abstract class PackageManager {
     }
 
     /**
+     * Return the memory budgets for the application described by the given
+     * {@link ApplicationInfo}.
+     *
+     * @param info The {@link ApplicationInfo} of the application to query.
+     */
+    @NonNull
+    @FlaggedApi(android.app.Flags.FLAG_MEMORY_BUDGETS_ENABLED)
+    public List<MemoryBudgetInfo> getMemoryBudgets(@NonNull ApplicationInfo info) {
+        throw new UnsupportedOperationException(
+                "getMemoryBudgets not implemented in subclass");
+    }
+
+    /**
      * Use {@link #getApplicationInfoAsUser(String, ApplicationInfoFlags, int)} when long flags are
      * needed.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
     public abstract ApplicationInfo getApplicationInfoAsUser(@NonNull String packageName,
             int flags, @UserIdInt int userId) throws NameNotFoundException;
 
-    /** @hide */
+    @Hide
     @NonNull
     public ApplicationInfo getApplicationInfoAsUser(@NonNull String packageName,
             @NonNull ApplicationInfoFlags flags, @UserIdInt int userId)
@@ -6596,7 +6286,6 @@ public abstract class PackageManager {
      *         which had been deleted with {@code DELETE_KEEP_DATA} flag set).
      * @throws NameNotFoundException if a package with the given name cannot be
      *             found on the system.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -6609,7 +6298,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #getApplicationInfoAsUser(String, int, UserHandle)}.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -6809,7 +6497,6 @@ public abstract class PackageManager {
      *         In the case where a package does not have any metadata, an empty PersistableBundle is
      *         returned.
      * @throws NameNotFoundException if no such package is available to the caller.
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -6832,7 +6519,6 @@ public abstract class PackageManager {
      * @param packageName The package name for which to get the app metadata source.
      * @throws NameNotFoundException if no such package is available to the caller.
      * @throws SecurityException if the caller doesn't have the required permission.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_ASL_IN_APK_APP_METADATA_SOURCE)
     @SystemApi
@@ -6890,7 +6576,6 @@ public abstract class PackageManager {
      *         applications (which includes installed applications as well as
      *         applications with data directory i.e. applications which had been
      *         deleted with {@code DELETE_KEEP_DATA} flag set).
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -6901,7 +6586,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #getInstalledPackagesAsUser(int, int)}.
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -6957,12 +6641,9 @@ public abstract class PackageManager {
      * Gets the package name of the component controlling runtime permissions.
      *
      * @return the package name of the component controlling runtime permissions
-     *
-     * @hide
      */
     @NonNull
     @SystemApi
-    @TestApi
     @SuppressLint("UnflaggedApi") // Promoting from @SystemApi(MODULE_LIBRARIES)
     public String getPermissionControllerPackageName() {
         throw new RuntimeException("Not implemented. Must override in a subclass.");
@@ -6972,8 +6653,6 @@ public abstract class PackageManager {
      * Returns the package name of the component implementing sdk sandbox service.
      *
      * @return the package name of the component implementing sdk sandbox service
-     *
-     * @hide
      */
     @NonNull
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
@@ -7067,8 +6746,9 @@ public abstract class PackageManager {
     /**
      * Permission flags set when granting or revoking a permission.
      *
-     * @removed mistakenly exposed as system-api previously
+     * Removed as was mistakenly exposed as system-api previously.
      */
+    @RemovedFromApi
     @IntDef(prefix = { "FLAG_PERMISSION_" }, value = {
             FLAG_PERMISSION_USER_SET,
             FLAG_PERMISSION_USER_FIXED,
@@ -7113,8 +6793,6 @@ public abstract class PackageManager {
      * @param user The user for which to grant the permission.
      *
      * @see #revokeRuntimePermission(String, String, android.os.UserHandle)
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -7141,8 +6819,6 @@ public abstract class PackageManager {
      * @param user The user for which to revoke the permission.
      *
      * @see #grantRuntimePermission(String, String, android.os.UserHandle)
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -7170,8 +6846,6 @@ public abstract class PackageManager {
      * @param reason The reason for the revoke.
      *
      * @see #grantRuntimePermission(String, String, android.os.UserHandle)
-     *
-     * @hide
      */
     //@Deprecated
     @SystemApi
@@ -7188,8 +6862,6 @@ public abstract class PackageManager {
      * @param packageName The package name for which to get the flags.
      * @param user The user for which to get permission flags.
      * @return The permission flags.
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -7212,8 +6884,6 @@ public abstract class PackageManager {
      * @param flagMask The flags which to replace.
      * @param flagValues The flags with which to replace.
      * @param user The user for which to update the permission flags.
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -7483,9 +7153,8 @@ public abstract class PackageManager {
      *
      * @param permName A permission your app wants to request.
      * @return Whether you can show permission rationale UI.
-     *
-     * @hide
      */
+    @Hide
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
@@ -7512,9 +7181,8 @@ public abstract class PackageManager {
      * which prompts the user to grant permissions to this application.
      *
      * @throws NullPointerException if {@code permissions} is {@code null} or empty.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public Intent buildRequestPermissionsIntent(@NonNull String[] permissions) {
@@ -7600,8 +7268,6 @@ public abstract class PackageManager {
     /**
      * Retrieves the official names associated with each given uid.
      * @see #getNameForUid(int)
-     *
-     * @hide
      */
     @SuppressWarnings({"HiddenAbstractMethod", "NullableCollection"})
     @TestApi
@@ -7618,8 +7284,8 @@ public abstract class PackageManager {
      * @return Returns the UID associated with the shared user.
      * @throws NameNotFoundException if a package with the given name cannot be
      *             found on the system.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract int getUidForSharedUser(@NonNull String sharedUserName)
@@ -7655,6 +7321,7 @@ public abstract class PackageManager {
         throw new UnsupportedOperationException(
                 "getInstalledApplications not implemented in subclass");
     }
+
     /**
      * Return a List of all application packages that are installed on the
      * device, for a specific user. If flag GET_UNINSTALLED_PACKAGES has been
@@ -7676,7 +7343,6 @@ public abstract class PackageManager {
      *         applications (which includes installed applications as well as
      *         applications with data directory i.e. applications which had been
      *         deleted with {@code DELETE_KEEP_DATA} flag set).
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -7686,7 +7352,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #getInstalledApplicationsAsUser(int, int)}
-     * @hide
      */
     @NonNull
     @TestApi
@@ -7700,8 +7365,6 @@ public abstract class PackageManager {
      * Gets the instant applications the user recently used.
      *
      * @return The instant app list.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -7712,8 +7375,6 @@ public abstract class PackageManager {
      * Gets the icon for an instant application.
      *
      * @param packageName The app package name.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -7730,6 +7391,7 @@ public abstract class PackageManager {
      * @see #getInstantAppCookie()
      * @see #getInstantAppCookieMaxBytes()
      */
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ApplicationPackageManager")
     public abstract boolean isInstantApp();
 
     /**
@@ -7744,6 +7406,7 @@ public abstract class PackageManager {
      * @see #getInstantAppCookieMaxBytes()
      * @see #clearInstantAppCookie()
      */
+    @RavenwoodSupported(type = SupportType.SUBCLASS, subclass = "ApplicationPackageManager")
     public abstract boolean isInstantApp(@NonNull String packageName);
 
     /**
@@ -7762,8 +7425,8 @@ public abstract class PackageManager {
 
     /**
      * deprecated
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract int getInstantAppCookieMaxSize();
 
@@ -7819,9 +7482,7 @@ public abstract class PackageManager {
      */
     public abstract void updateInstantAppCookie(@Nullable byte[] cookie);
 
-    /**
-     * @removed
-     */
+    @RemovedFromApi
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract boolean setInstantAppCookie(@Nullable byte[] cookie);
 
@@ -7870,17 +7531,16 @@ public abstract class PackageManager {
      * @see #MATCH_KNOWN_PACKAGES
      * @see #MATCH_ANY_USER
      * @see #MATCH_UNINSTALLED_PACKAGES
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract @NonNull List<SharedLibraryInfo> getSharedLibrariesAsUser(int flags,
             @UserIdInt int userId);
 
     /**
      * See {@link #getSharedLibrariesAsUser(int, int)}.
-     * @hide
      */
+    @Hide
     public @NonNull List<SharedLibraryInfo> getSharedLibrariesAsUser(
             @NonNull PackageInfoFlags flags, @UserIdInt int userId) {
         throw new UnsupportedOperationException(
@@ -7895,8 +7555,6 @@ public abstract class PackageManager {
      * @param packageName the package name to query
      * @param flags the flags to filter packages
      * @return the shared library list
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -7910,7 +7568,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #getDeclaredSharedLibraries(String, int)}.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.ACCESS_SHARED_LIBRARIES)
@@ -7928,8 +7585,6 @@ public abstract class PackageManager {
      * that hosts for a bunch of updatable services that the system binds to.
      *
      * @return The library host package.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
@@ -7940,8 +7595,6 @@ public abstract class PackageManager {
      * Get the name of the package hosting the shared components shared library.
      *
      * @return The library host package.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
@@ -8068,8 +7721,8 @@ public abstract class PackageManager {
      *         matching activity was found. If multiple matching activities are
      *         found and there is no default set, returns a ResolveInfo object
      *         containing something else, such as the activity resolver.
-     * @hide
      */
+    @Hide
     @Nullable
     public ResolveInfo resolveActivityAsUser(@NonNull Intent intent,
             @Nullable String resolvedType, int flags, @UserIdInt int userId) {
@@ -8078,18 +7731,19 @@ public abstract class PackageManager {
 
     /**
      * See {@link #resolveActivityAsUser(Intent, String, int, int)}.
-     * @hide
      */
+    @Hide
     @Nullable
     public ResolveInfo resolveActivityAsUser(@NonNull Intent intent,
             @Nullable String resolvedType, @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
         throw new UnsupportedOperationException(
                 "resolveActivityAsUser not implemented in subclass");
     }
+
      /**
      * See {@link #resolveActivityAsUser(Intent, String, int, int)}.
-     * @hide
      */
+     @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     @UnsupportedAppUsage
@@ -8098,8 +7752,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #resolveActivityAsUser(Intent, String, int, int)}.
-     * @hide
      */
+    @Hide
     @Nullable
     public ResolveInfo resolveActivityAsUser(@NonNull Intent intent,
             @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8155,8 +7809,8 @@ public abstract class PackageManager {
      *         words, the first item is what would be returned by
      *         {@link #resolveActivity}. If there are no matching activities, an
      *         empty list is returned.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
@@ -8165,8 +7819,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentActivitiesAsUser(Intent, int, int)}.
-     * @hide
      */
+    @Hide
     @NonNull
     public List<ResolveInfo> queryIntentActivitiesAsUser(@NonNull Intent intent,
             @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8193,7 +7847,6 @@ public abstract class PackageManager {
      *         words, the first item is what would be returned by
      *         {@link #resolveActivity}. If there are no matching activities, an
      *         empty list is returned.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -8206,7 +7859,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentActivitiesAsUser(Intent, int, UserHandle)}.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -8296,7 +7948,6 @@ public abstract class PackageManager {
      * @return Returns a List of ResolveInfo objects containing one entry for
      *         each matching receiver, ordered from best to worst. If there are
      *         no matching receivers, returns an empty list.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -8309,7 +7960,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryBroadcastReceiversAsUser(Intent, int, UserHandle)}.
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -8320,10 +7970,10 @@ public abstract class PackageManager {
     }
 
     /**
-     * @hide
      * Use {@link #queryBroadcastReceiversAsUser(Intent, ResolveInfoFlags, int)} when long flags are
      * needed.
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
@@ -8332,8 +7982,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryBroadcastReceiversAsUser(Intent, int, int)}.
-     * @hide
      */
+    @Hide
     @NonNull
     public List<ResolveInfo> queryBroadcastReceiversAsUser(@NonNull Intent intent,
             @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8344,8 +7994,8 @@ public abstract class PackageManager {
 
     /**
      * @deprecated
-     * @hide
      */
+    @Hide
     @NonNull
     @Deprecated
     @UnsupportedAppUsage
@@ -8386,9 +8036,9 @@ public abstract class PackageManager {
     }
 
     /**
-     * @hide
      * Use {@link #resolveServiceAsUser(Intent, ResolveInfoFlags, int)} when long flags are needed.
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     public abstract ResolveInfo resolveServiceAsUser(@NonNull Intent intent,
@@ -8396,8 +8046,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #resolveServiceAsUser(Intent, int, int)}.
-     * @hide
      */
+    @Hide
     @Nullable
     public ResolveInfo resolveServiceAsUser(@NonNull Intent intent,
             @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8446,8 +8096,8 @@ public abstract class PackageManager {
      *         words, the first item is what would be returned by
      *         {@link #resolveService}. If there are no matching services,
      *         returns an empty list.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
@@ -8456,8 +8106,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentServicesAsUser(Intent, int, int)}.
-     * @hide
      */
+    @Hide
     @NonNull
     public List<ResolveInfo> queryIntentServicesAsUser(@NonNull Intent intent,
             @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8479,7 +8129,6 @@ public abstract class PackageManager {
      *         words, the first item is what would be returned by
      *         {@link #resolveService}. If there are no matching services,
      *         returns an empty list.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -8491,7 +8140,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentServicesAsUser(Intent, int, UserHandle)}.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -8500,6 +8148,7 @@ public abstract class PackageManager {
             @NonNull ResolveInfoFlags flags, @NonNull UserHandle user) {
         return queryIntentServicesAsUser(intent, flags, user.getIdentifier());
     }
+
     /**
      * Retrieve all providers that can match the given intent.
      *
@@ -8513,8 +8162,8 @@ public abstract class PackageManager {
      * @return Returns a List of ResolveInfo objects containing one entry for
      *         each matching provider, ordered from best to worst. If there are
      *         no matching services, returns an empty list.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
@@ -8523,8 +8172,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentContentProvidersAsUser(Intent, int, int)}.
-     * @hide
      */
+    @Hide
     @NonNull
     protected List<ResolveInfo> queryIntentContentProvidersAsUser(
             @NonNull Intent intent, @NonNull ResolveInfoFlags flags, @UserIdInt int userId) {
@@ -8545,7 +8194,6 @@ public abstract class PackageManager {
      * @return Returns a List of ResolveInfo objects containing one entry for
      *         each matching provider, ordered from best to worst. If there are
      *         no matching services, returns an empty list.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -8557,7 +8205,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryIntentContentProvidersAsUser(Intent, int, UserHandle)}.
-     * @hide
      */
     @NonNull
     @RequiresPermission(Manifest.permission.INTERACT_ACROSS_USERS)
@@ -8635,8 +8282,8 @@ public abstract class PackageManager {
      * @param userId The user id.
      * @return A {@link ProviderInfo} object containing information about the
      *         provider. If a provider was not found, returns null.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     @UnsupportedAppUsage
@@ -8645,8 +8292,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #resolveContentProviderAsUser(String, int, int)}.
-     * @hide
      */
+    @Hide
     @Nullable
     public ProviderInfo resolveContentProviderAsUser(@NonNull String providerName,
             @NonNull ComponentInfoFlags flags, @UserIdInt int userId) {
@@ -8661,7 +8308,6 @@ public abstract class PackageManager {
      * @param callingUid UID of the caller who's access to the content provider is to be checked
 
      * @return ProviderInfo of the resolved content provider.
-     * @hide
      */
     @Nullable
     @FlaggedApi(android.content.pm.Flags.FLAG_UID_BASED_PROVIDER_LOOKUP)
@@ -8722,9 +8368,8 @@ public abstract class PackageManager {
      *
      * Use {@link #queryContentProviders(String, int, ComponentInfoFlags, String)} when long flags
      * are needed.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public List<ProviderInfo> queryContentProviders(@Nullable String processName,
             int uid, int flags, String metaDataKey) {
@@ -8734,8 +8379,8 @@ public abstract class PackageManager {
 
     /**
      * See {@link #queryContentProviders(String, int, int, String)}.
-     * @hide
      */
+    @Hide
     @NonNull
     public List<ProviderInfo> queryContentProviders(@Nullable String processName,
             int uid, @NonNull ComponentInfoFlags flags, @Nullable String metaDataKey) {
@@ -8799,10 +8444,29 @@ public abstract class PackageManager {
             @Nullable ApplicationInfo appInfo);
 
     /**
+     * Retrieve an image from a package, with optional capping for icons.
+     *
+     * @param packageName The name of the package from which to load the resource.
+     * @param resid The resource identifier.
+     * @param appInfo ApplicationInfo of the target package.
+     * @param isIcon Whether the resource is an icon and should be capped.
+     * @return Drawable An object that can be used to draw this resource, or null.
+     */
+    @Hide
+    @Nullable
+    public Drawable getDrawableInternal(@NonNull String packageName, @DrawableRes int resid,
+            @Nullable ApplicationInfo appInfo, boolean isIcon) {
+        return getDrawable(packageName, resid, appInfo);
+    }
+
+    /**
      * Retrieve the icon associated with an activity.  Given the full name of
      * an activity, retrieves the information about it and calls
      * {@link ComponentInfo#loadIcon ComponentInfo.loadIcon()} to return its icon.
      * If the activity cannot be found, NameNotFoundException is thrown.
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link #getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param activityName Name of the activity whose icon is to be retrieved.
      *
@@ -8843,6 +8507,9 @@ public abstract class PackageManager {
      * an activity, retrieves the information about it and calls
      * {@link ComponentInfo#loadIcon ComponentInfo.loadIcon()} to return its
      * banner. If the activity cannot be found, NameNotFoundException is thrown.
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link #getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param activityName Name of the activity whose banner is to be retrieved.
      * @return Returns the image of the banner, or null if the activity has no
@@ -8887,6 +8554,10 @@ public abstract class PackageManager {
      * Retrieve the icon associated with an application.  If it has not defined
      * an icon, the default app icon is returned.  Does not return null.
      *
+     * <p>Note: The returned drawable's dimensions are capped to a maximum size of
+     * {@code 2048 x 2048} pixels. If the resource's intrinsic dimensions exceed this limit,
+     * it will be downsampled automatically, preserving its aspect ratio.</p>
+     *
      * @param info Information about application being queried.
      *
      * @return Returns the image of the icon, or the default application icon
@@ -8902,6 +8573,10 @@ public abstract class PackageManager {
      * application's package, retrieves the information about it and calls
      * getApplicationIcon() to return its icon. If the application cannot be
      * found, NameNotFoundException is thrown.
+     *
+     * <p>Note: The returned drawable's dimensions are capped to a maximum size of
+     * {@code 2048 x 2048} pixels. If the resource's intrinsic dimensions exceed this limit,
+     * it will be downsampled automatically, preserving its aspect ratio.</p>
      *
      * @param packageName Name of the package whose application icon is to be
      *                    retrieved.
@@ -8934,6 +8609,9 @@ public abstract class PackageManager {
      * getApplicationIcon() to return its banner. If the application cannot be
      * found, NameNotFoundException is thrown.
      *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link #getApplicationIcon(ApplicationInfo)}.</p>
+     *
      * @param packageName Name of the package whose application banner is to be
      *            retrieved.
      * @return Returns the image of the banner or null if the application has no
@@ -8951,6 +8629,9 @@ public abstract class PackageManager {
      * activity, retrieves the information about it and calls
      * {@link ComponentInfo#loadLogo ComponentInfo.loadLogo()} to return its
      * logo. If the activity cannot be found, NameNotFoundException is thrown.
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link #getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param activityName Name of the activity whose logo is to be retrieved.
      * @return Returns the image of the logo or null if the activity has no logo
@@ -9004,6 +8685,9 @@ public abstract class PackageManager {
      * application's package, retrieves the information about it and calls
      * getApplicationLogo() to return its logo. If the application cannot be
      * found, NameNotFoundException is thrown.
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link #getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param packageName Name of the package whose application logo is to be
      *                    retrieved.
@@ -9078,8 +8762,8 @@ public abstract class PackageManager {
      *         {@link android.util.DisplayMetrics#densityDpi}. If not provided
      *         the density of the current display is used.
      * @return the drawable or null if no drawable is required.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     @UnsupportedAppUsage
@@ -9097,8 +8781,8 @@ public abstract class PackageManager {
      *         {@link android.util.DisplayMetrics#densityDpi}. If not provided
      *         the density of the current display is used.
      * @return the drawable or null if no drawable is required.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     @UnsupportedAppUsage
@@ -9252,8 +8936,8 @@ public abstract class PackageManager {
      * @see {@link Context#getPackageManager()}
      * @see {@link android.content.pm.PackageManager#getResourcesForApplication(java.lang.String)}
      * TODO(b/170852794): mark maxTargetSdk as {@code Build.VERSION_CODES.S}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170928809,
@@ -9349,7 +9033,6 @@ public abstract class PackageManager {
     /**
      * If there is already an application with the given package name installed
      * on the system for other users, also install it for the calling user.
-     * @hide
      *
      * @deprecated use {@link PackageInstaller#installExistingPackage()} instead.
      */
@@ -9362,7 +9045,6 @@ public abstract class PackageManager {
     /**
      * If there is already an application with the given package name installed
      * on the system for other users, also install it for the calling user.
-     * @hide
      *
      * @deprecated use {@link PackageInstaller#installExistingPackage()} instead.
      */
@@ -9375,10 +9057,10 @@ public abstract class PackageManager {
     /**
      * If there is already an application with the given package name installed
      * on the system for other users, also install it for the specified user.
-     * @hide
      *
      * @deprecated use {@link PackageInstaller#installExistingPackage()} instead.
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Deprecated
     @RequiresPermission(anyOf = {
@@ -9463,7 +9145,6 @@ public abstract class PackageManager {
      *            INTENT_FILTER_VERIFICATION_AGENT permission.
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -9491,7 +9172,6 @@ public abstract class PackageManager {
      *              {@link #INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_UNDEFINED}
      *
      * @deprecated Use {@link DomainVerificationManager} APIs.
-     * @hide
      */
     @Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -9526,8 +9206,6 @@ public abstract class PackageManager {
      * {@link DomainVerificationManager#setDomainVerificationUserSelection(UUID, Set, boolean)},
      * passing in all of the domains returned inside
      * {@link DomainVerificationManager#getDomainVerificationUserState(String)}.
-     *
-     * @hide
      */
     @Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -9547,7 +9225,6 @@ public abstract class PackageManager {
      * @return a list of IntentFilterVerificationInfo for a specific package.
      *
      * @deprecated Use {@link DomainVerificationManager} instead.
-     * @hide
      */
     @Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -9564,8 +9241,6 @@ public abstract class PackageManager {
      *                    Otherwise, the list will be empty.
      *
      * @return a list of IntentFilter for a specific package.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
@@ -9579,8 +9254,6 @@ public abstract class PackageManager {
      *
      * @return the package name of the default Browser for the specified user. If the user id passed
      *         is -1 (all users) it will return a null value.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
@@ -9597,8 +9270,6 @@ public abstract class PackageManager {
      * @return true if the default Browser for the specified user has been set,
      *         otherwise return false. If the user id passed is -1 (all users) this call will not
      *         do anything and just return false.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -9626,7 +9297,6 @@ public abstract class PackageManager {
     public abstract void setInstallerPackageName(@NonNull String targetPackage,
             @Nullable String installerPackageName);
 
-    /** @hide */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
     @RequiresPermission(Manifest.permission.INSTALL_PACKAGES)
@@ -9646,8 +9316,8 @@ public abstract class PackageManager {
      *            {@link android.content.pm.IPackageDeleteObserver#packageDeleted}
      *            will be called when that happens. observer may be null to
      *            indicate that no callback is desired.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @RequiresPermission(Manifest.permission.DELETE_PACKAGES)
     @UnsupportedAppUsage
@@ -9667,8 +9337,8 @@ public abstract class PackageManager {
      *            will be called when that happens. observer may be null to
      *            indicate that no callback is desired.
      * @param userId The user Id
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @RequiresPermission(anyOf = {
             Manifest.permission.DELETE_PACKAGES,
@@ -9735,14 +9405,14 @@ public abstract class PackageManager {
      * {@link android.content.pm.IPackageDataObserver#onRemoveCompleted(String, boolean)}
      * will be called when that happens.  observer may be null to indicate that
      * no callback is desired.
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     @RequiresPermission(Manifest.permission.CLEAR_APP_USER_DATA)
     public abstract void clearApplicationUserData(@NonNull String packageName,
             @Nullable IPackageDataObserver observer);
+
     /**
      * Attempts to delete the cache files associated with an application.
      * Since this may take a little while, the result will
@@ -9756,9 +9426,8 @@ public abstract class PackageManager {
      * {@link android.content.pm.IPackageDataObserver#onRemoveCompleted(String, boolean)}
      * will be called when that happens.  observer may be null to indicate that
      * no callback is desired.
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void deleteApplicationCacheFiles(@NonNull String packageName,
@@ -9780,8 +9449,8 @@ public abstract class PackageManager {
      *            {@link android.content.pm.IPackageDataObserver#onRemoveCompleted(String, boolean)}
      *            will be called when that happens. observer may be null to indicate that no
      *            callback is desired.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void deleteApplicationCacheFilesAsUser(@NonNull String packageName,
@@ -9806,16 +9475,15 @@ public abstract class PackageManager {
      * of bytes if possible.
      * @param observer call back used to notify when
      * the operation is completed
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void freeStorageAndNotify(long freeStorageSize,
             @Nullable IPackageDataObserver observer) {
         freeStorageAndNotify(null, freeStorageSize, observer);
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void freeStorageAndNotify(@Nullable String volumeUuid, long freeStorageSize,
@@ -9841,15 +9509,14 @@ public abstract class PackageManager {
      * @param pi IntentSender call back used to
      * notify when the operation is completed.May be null
      * to indicate that no call back is desired.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void freeStorage(long freeStorageSize, @Nullable IntentSender pi) {
         freeStorage(null, freeStorageSize, pi);
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void freeStorage(@Nullable String volumeUuid, long freeStorageSize,
@@ -9872,8 +9539,8 @@ public abstract class PackageManager {
      * no callback is desired.
      *
      * @deprecated use {@link StorageStatsManager} instead.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Deprecated
     @UnsupportedAppUsage
@@ -9885,8 +9552,8 @@ public abstract class PackageManager {
      * returns the size for the calling user.
      *
      * @deprecated use {@link StorageStatsManager} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public void getPackageSizeInfo(@NonNull String packageName, IPackageStatsObserver observer) {
@@ -9965,7 +9632,6 @@ public abstract class PackageManager {
      * Same as {@link #addPreferredActivity(IntentFilter, int,
             ComponentName[], ComponentName)}, but with a specific userId to apply the preference
             to.
-     * @hide
      *
      * @deprecated This function no longer does anything. It is the platform's
      * responsibility to assign preferred activities and this cannot be modified
@@ -9974,6 +9640,7 @@ public abstract class PackageManager {
      * an app to be responsible for a particular role and to check current role
      * holders, see {@link android.app.role.RoleManager}.
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public void addPreferredActivityAsUser(@NonNull IntentFilter filter, int match,
@@ -9997,8 +9664,6 @@ public abstract class PackageManager {
      * @param activity The component name of the activity that is to be
      * preferred.
      *
-     * @hide
-     *
      * @deprecated This function no longer does anything. It is the platform's
      * responsibility to assign preferred activities and this cannot be modified
      * directly. To determine the activities resolved by the platform, use
@@ -10006,6 +9671,7 @@ public abstract class PackageManager {
      * an app to be responsible for a particular role and to check current role
      * holders, see {@link android.app.role.RoleManager}.
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Deprecated
     @UnsupportedAppUsage
@@ -10025,8 +9691,6 @@ public abstract class PackageManager {
      * @param set The set of activities that the user was picking from when this preference was
      *            made.
      * @param activity The component name of the activity that is to be preferred.
-     *
-     * @hide
      */
     @SystemApi
     public void replacePreferredActivity(@NonNull IntentFilter filter, int match,
@@ -10035,7 +9699,6 @@ public abstract class PackageManager {
     }
 
     /**
-     * @hide
      *
      * @deprecated This function no longer does anything. It is the platform's
      * responsibility to assign preferred activities and this cannot be modified
@@ -10044,6 +9707,7 @@ public abstract class PackageManager {
      * an app to be responsible for a particular role and to check current role
      * holders, see {@link android.app.role.RoleManager}.
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public void replacePreferredActivityAsUser(@NonNull IntentFilter filter, int match,
@@ -10073,8 +9737,8 @@ public abstract class PackageManager {
     /**
      * Same as {@link #addPreferredActivity(IntentFilter, int, ComponentName[], ComponentName)},
      * but removes all existing entries that match this filter.
-     * @hide
      */
+    @Hide
     public void addUniquePreferredActivity(@NonNull IntentFilter filter, int match,
             @Nullable ComponentName[] set, @NonNull ComponentName activity) {
         throw new UnsupportedOperationException(
@@ -10112,8 +9776,8 @@ public abstract class PackageManager {
     /**
      * Ask for the set of available 'home' activities and the current explicit
      * default, if any.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     @UnsupportedAppUsage
@@ -10181,8 +9845,6 @@ public abstract class PackageManager {
      *
      * @param packageName The package name of the app
      * @param enabled The new enabled state for the synthetic app details activity.
-     *
-     * @hide
      */
     @RequiresPermission(value = android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE,
             conditional = true)
@@ -10243,8 +9905,8 @@ public abstract class PackageManager {
      * is otherwise present when changing those settings.
      *
      * @param userId Ther userId of the user whose restrictions are to be flushed.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void flushPackageRestrictionsAsUser(@UserIdInt int userId);
@@ -10254,8 +9916,8 @@ public abstract class PackageManager {
      * making the package unavailable, but it doesn't remove the data or the actual
      * package file. Application can be unhidden by either resetting the hidden state
      * or by installing it, such as with {@link #installExistingPackage(String)}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean setApplicationHiddenSettingAsUser(@NonNull String packageName,
@@ -10264,8 +9926,8 @@ public abstract class PackageManager {
     /**
      * Returns the hidden state of a package.
      * @see #setApplicationHiddenSettingAsUser(String, boolean, UserHandle)
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean getApplicationHiddenSettingAsUser(@NonNull String packageName,
@@ -10284,7 +9946,6 @@ public abstract class PackageManager {
      *
      * @param packageName Package name of the app.
      * @param state State of the app.
-     * @hide
      */
     @SystemApi
     public void setSystemAppState(@NonNull String packageName, @SystemAppState int state) {
@@ -10300,8 +9961,6 @@ public abstract class PackageManager {
      * Adds a listener for permission changes for installed packages.
      *
      * @param listener The listener to add.
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -10314,8 +9973,6 @@ public abstract class PackageManager {
      * Remvoes a listener for permission changes for installed packages.
      *
      * @param listener The listener to remove.
-     *
-     * @hide
      */
     //@Deprecated
     @SuppressWarnings("HiddenAbstractMethod")
@@ -10330,16 +9987,17 @@ public abstract class PackageManager {
      *
      * @param alias The alias for a given {@link KeySet} as defined in the
      *        application's AndroidManifest.xml.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
     public abstract KeySet getKeySetByAlias(@NonNull String packageName, @NonNull String alias);
 
-    /** Return the signing {@link KeySet} for this application.
-     * @hide
+    /**
+     * Return the signing {@link KeySet} for this application.
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
@@ -10350,8 +10008,8 @@ public abstract class PackageManager {
      * of the keys specified by the {@link KeySet} ks.  This will return true if
      * the package has been signed by additional keys (a superset) as well.
      * Compare to {@link #isSignedByExactly(String packageName, KeySet ks)}.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isSignedBy(@NonNull String packageName, @NonNull KeySet ks);
@@ -10360,8 +10018,8 @@ public abstract class PackageManager {
      * Return whether the package denoted by packageName has been signed by all
      * of, and only, the keys specified by the {@link KeySet} ks. Compare to
      * {@link #isSignedBy(String packageName, KeySet ks)}.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isSignedByExactly(@NonNull String packageName, @NonNull KeySet ks);
@@ -10369,7 +10027,6 @@ public abstract class PackageManager {
     /**
      * Flag to denote no restrictions. This should be used to clear any restrictions that may have
      * been previously set for the package.
-     * @hide
      * @see #setDistractingPackageRestrictions(String[], int)
      */
     @SystemApi
@@ -10377,7 +10034,6 @@ public abstract class PackageManager {
 
     /**
      * Flag to denote that a package should be hidden from any suggestions to the user.
-     * @hide
      * @see #setDistractingPackageRestrictions(String[], int)
      */
     @SystemApi
@@ -10385,7 +10041,6 @@ public abstract class PackageManager {
 
     /**
      * Flag to denote that a package's notifications should be hidden.
-     * @hide
      * @see #setDistractingPackageRestrictions(String[], int)
      */
     @SystemApi
@@ -10395,8 +10050,6 @@ public abstract class PackageManager {
      * Mark a package as requiring a speedbump before launch.
      * When a package with this restriction is launched, a speedbump screen will be shown
      * to the user, who must confirm they want to proceed.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(com.android.window.flags.Flags.FLAG_ACTIVITY_START_INTERCEPTOR_SPEEDBUMPS)
@@ -10407,8 +10060,8 @@ public abstract class PackageManager {
      * These should help the user to restrict their usage of these apps.
      *
      * @see #setDistractingPackageRestrictions(String[], int)
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = {"RESTRICTION_"}, value = {
             RESTRICTION_NONE,
             RESTRICTION_HIDE_FROM_SUGGESTIONS,
@@ -10432,8 +10085,6 @@ public abstract class PackageManager {
      *                         restrictions.
      * @return A list of packages that could not have the {@code restrictionFlags} set. The system
      * may prevent restricting critical packages to preserve normal device function.
-     *
-     * @hide
      * @see #RESTRICTION_NONE
      * @see #RESTRICTION_HIDE_FROM_SUGGESTIONS
      * @see #RESTRICTION_HIDE_NOTIFICATIONS
@@ -10490,8 +10141,6 @@ public abstract class PackageManager {
      *
      * @deprecated use {@link #setPackagesSuspended(String[], boolean, PersistableBundle,
      * PersistableBundle, android.content.pm.SuspendDialogInfo)} instead.
-     *
-     * @hide
      */
     @SystemApi
     @Deprecated
@@ -10548,8 +10197,6 @@ public abstract class PackageManager {
      * @see SuspendDialogInfo
      * @see SuspendDialogInfo.Builder
      * @see Intent#ACTION_SHOW_SUSPENDED_APP_DETAILS
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(value=Manifest.permission.SUSPEND_APPS, conditional=true)
@@ -10607,8 +10254,6 @@ public abstract class PackageManager {
      * @see SuspendDialogInfo
      * @see SuspendDialogInfo.Builder
      * @see Intent#ACTION_SHOW_SUSPENDED_APP_DETAILS
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.content.pm.Flags.FLAG_QUARANTINED_ENABLED)
@@ -10640,7 +10285,6 @@ public abstract class PackageManager {
      *
      * @param packageNames The packages to check.
      * @return A list of packages that can not be currently suspended by the system.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SUSPEND_APPS)
@@ -10656,8 +10300,8 @@ public abstract class PackageManager {
      * @return {@code true} if the package is suspended or {@code false} if the package is not
      * suspended.
      * @throws IllegalArgumentException if the package was not found.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isPackageSuspendedForUser(@NonNull String packageName, int userId);
@@ -10736,8 +10380,8 @@ public abstract class PackageManager {
      * @return Name of the package that suspended the given package. Returns {@code null} if the
      * given package is not currently suspended and the platform package name - i.e.
      * {@code "android"} - if the package was suspended by a device admin.
-     * @hide
      */
+    @Hide
     public @Nullable String getSuspendingPackage(@NonNull String suspendedPackage) {
         throw new UnsupportedOperationException("getSuspendingPackage not implemented");
     }
@@ -10753,8 +10397,8 @@ public abstract class PackageManager {
      * system performs the following protections:
      * <ul>
      *   <li>Requires authentication using device credentials (e.g. PIN, pattern, or password) or
-     *   Class 3 biometrics, whenever the user attempts to open the app, share information to it
-     *   via the Sharesheet, or uninstall it.</li>
+     *   Class 3 biometrics, whenever the user attempts to open the app (including after
+     *   reinstallation), or share information to it via the Sharesheet.</li>
      *   <li>Redacts sensitive content of notifications sent by the app.</li>
      *   <li>Removes the app's widgets and shortcuts from the home screen.</li>
      *   <li>Displays a locked view of the app in Recents to prevent content leakage.</li>
@@ -10804,8 +10448,6 @@ public abstract class PackageManager {
      * @return true if App Lock was successfully set to the target state for the given package for
      *         the given context, false otherwise.
      * @throws SecurityException if the caller isn't system.
-     *
-     * @hide
      */
     @FlaggedApi(android.security.Flags.FLAG_APP_LOCK_APIS)
     @RequiresPermission(Manifest.permission.TEST_LOCK_APPS)
@@ -10818,14 +10460,14 @@ public abstract class PackageManager {
     /**
      * Check whether App Lock is enabled for a given package.
      *
-     * Only called by the system. This will do UID checks to verify the caller.
+     * <p>Only called by the system or platform-signed applications. This will do UID checks to
+     * verify the caller.
      *
      * @param packageName the package being queried for the App Lock state
      * @return True if App Lock is enabled for the given package and user, false otherwise
-     * @throws SecurityException if the caller isn't system.
-     *
-     * @hide
+     * @throws SecurityException if the caller isn't the system or a platform-signed application.
      */
+    @Hide
     public boolean isPackageAppLockEnabled(@NonNull String packageName) {
         throw new UnsupportedOperationException("isPackageAppLockEnabled has not been implemented");
     }
@@ -10870,54 +10512,59 @@ public abstract class PackageManager {
     public abstract void setApplicationCategoryHint(@NonNull String packageName,
             @ApplicationInfo.Category int categoryHint);
 
-    /** @hide */
+    @Hide
     public static boolean isMoveStatusFinished(int status) {
         return (status < 0 || status > 100);
     }
 
-    /** @hide */
+    @Hide
     public static abstract class MoveCallback {
         public void onCreated(int moveId, Bundle extras) {}
         public abstract void onStatusChanged(int moveId, int status, long estMillis);
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract int getMoveStatus(int moveId);
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void registerMoveCallback(@NonNull MoveCallback callback,
             @NonNull Handler handler);
-    /** @hide */
+
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void unregisterMoveCallback(@NonNull MoveCallback callback);
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public abstract int movePackage(@NonNull String packageName, @NonNull VolumeInfo vol);
-    /** @hide */
+
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public abstract @Nullable VolumeInfo getPackageCurrentVolume(@NonNull ApplicationInfo app);
-    /** @hide */
+
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public abstract List<VolumeInfo> getPackageCandidateVolumes(
             @NonNull ApplicationInfo app);
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract int movePrimaryStorage(@NonNull VolumeInfo vol);
-    /** @hide */
+
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract @Nullable VolumeInfo getPrimaryStorageCurrentVolume();
-    /** @hide */
+
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract @NonNull List<VolumeInfo> getPrimaryStorageCandidateVolumes();
 
@@ -10926,17 +10573,16 @@ public abstract class PackageManager {
      * device. This should not be used by anything other than a package verifier.
      *
      * @return identity that uniquely identifies current device
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     public abstract VerifierDeviceIdentity getVerifierDeviceIdentity();
 
     /**
      * Returns true if the device is upgrading, such as first boot after OTA.
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isUpgrade();
@@ -10965,7 +10611,6 @@ public abstract class PackageManager {
      * @param targetUserId The target user id.
      * @param flags The possible values are {@link #SKIP_CURRENT_PROFILE} and
      *            {@link #ONLY_IF_NO_MATCH_FOUND}.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
@@ -10982,8 +10627,8 @@ public abstract class PackageManager {
      * @param targetUserId The target user id.
      * @param flags        The possible values are {@link #SKIP_CURRENT_PROFILE} and
      *                     {@link #ONLY_IF_NO_MATCH_FOUND}.
-     * @hide
      */
+    @Hide
     public boolean removeCrossProfileIntentFilter(@NonNull IntentFilter filter,
             @UserIdInt int sourceUserId, @UserIdInt int targetUserId, int flags) {
         throw new UnsupportedOperationException(
@@ -10995,37 +10640,32 @@ public abstract class PackageManager {
      * as their source, and have been set by the app calling this method.
      *
      * @param sourceUserId The source user id.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     @TestApi
     public abstract void clearCrossProfileIntentFilters(@UserIdInt int sourceUserId);
 
-    /**
-     * @hide
-     */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
     public abstract Drawable loadItemIcon(@NonNull PackageItemInfo itemInfo,
             @Nullable ApplicationInfo appInfo);
 
-    /**
-     * @hide
-     */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @NonNull
     @UnsupportedAppUsage
     public abstract Drawable loadUnbadgedItemIcon(@NonNull PackageItemInfo itemInfo,
             @Nullable ApplicationInfo appInfo);
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isPackageAvailable(@NonNull String packageName);
 
-    /** @hide */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static String installStatusToString(int status, @Nullable String msg) {
@@ -11037,7 +10677,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public static String installStatusToString(int status) {
@@ -11098,7 +10738,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public static int installStatusToPublicStatus(int status) {
         switch (status) {
             case INSTALL_SUCCEEDED: return PackageInstaller.STATUS_SUCCESS;
@@ -11152,7 +10792,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String deleteStatusToString(int status, @Nullable String msg) {
         final String str = deleteStatusToString(status);
@@ -11163,7 +10803,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public static String deleteStatusToString(int status) {
@@ -11180,7 +10820,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public static int deleteStatusToPublicStatus(int status) {
         switch (status) {
             case DELETE_SUCCEEDED: return PackageInstaller.STATUS_SUCCESS;
@@ -11195,7 +10835,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String permissionFlagToString(int flag) {
         switch (flag) {
@@ -11223,7 +10863,7 @@ public abstract class PackageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public static class LegacyPackageDeleteObserver extends PackageDeleteObserver {
         private final IPackageDeleteObserver mLegacy;
 
@@ -11245,14 +10885,13 @@ public abstract class PackageManager {
      * A parcelable class to pass as an intent extra to the PackageInstaller. When an uninstall is
      * completed (both successfully or unsuccessfully), the result is sent to the uninstall
      * initiators.
-     *
-     * @hide
      */
     @SystemApi
+    @RavenwoodKeepWholeClass
     public static final class UninstallCompleteCallback implements Parcelable {
         private IPackageDeleteObserver2 mBinder;
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = { "DELETE_" }, value = {
                 DELETE_SUCCEEDED,
                 DELETE_FAILED_INTERNAL_ERROR,
@@ -11266,12 +10905,12 @@ public abstract class PackageManager {
         @Retention(RetentionPolicy.SOURCE)
         public @interface DeleteStatus{}
 
-        /** @hide */
+        @Hide
         public UninstallCompleteCallback(@NonNull IBinder binder) {
             mBinder = IPackageDeleteObserver2.Stub.asInterface(binder);
         }
 
-        /** @hide */
+        @Hide
         private UninstallCompleteCallback(Parcel in) {
             mBinder = IPackageDeleteObserver2.Stub.asInterface(in.readStrongBinder());
         }
@@ -11293,8 +10932,7 @@ public abstract class PackageManager {
          * @param packageName The name of the package being uninstalled.
          * @param resultCode Result code of the operation.
          * @param errorMessage Error message if any.
-         *
-         * @hide */
+         */
         @SystemApi
         public void onUninstallComplete(@NonNull String packageName, @DeleteStatus int resultCode,
                 @Nullable String errorMessage) {
@@ -11305,13 +10943,11 @@ public abstract class PackageManager {
             }
         }
 
-        /** @hide */
         @Override
         public int describeContents() {
             return 0;
         }
 
-        /** @hide */
         @Override
         public void writeToParcel(@NonNull Parcel dest, int flags) {
             dest.writeStrongBinder(mBinder.asBinder());
@@ -11327,7 +10963,6 @@ public abstract class PackageManager {
      * @param user The user for whom to retrieve the install reason
      * @return The install reason. If the package is not installed for the given
      *         user, {@code INSTALL_REASON_UNKNOWN} is returned.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @TestApi
@@ -11356,7 +10991,6 @@ public abstract class PackageManager {
      * resolver.
      *
      * @see {@link android.content.Intent#ACTION_INSTANT_APP_RESOLVER_SETTINGS}
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
@@ -11368,7 +11002,6 @@ public abstract class PackageManager {
      * applications.
      *
      * @see {@link android.content.Intent#ACTION_INSTALL_INSTANT_APP_PACKAGE}
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
@@ -11379,8 +11012,8 @@ public abstract class PackageManager {
      * Return the Android Id for a given Instant App.
      *
      * @see {@link android.provider.Settings.Secure#ANDROID_ID}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @Nullable
     public abstract String getInstantAppAndroidId(@NonNull String packageName,
@@ -11389,8 +11022,6 @@ public abstract class PackageManager {
     /**
      * Callback use to notify the callers of module registration that the operation
      * has finished.
-     *
-     * @hide
      */
     @SystemApi
     public static abstract class DexModuleRegisterCallback {
@@ -11407,8 +11038,6 @@ public abstract class PackageManager {
      * @param dexModulePath the absolute path of the dex module.
      * @param callback if not null, {@link DexModuleRegisterCallback#onDexModuleRegistered} will
      *                 be called once the registration finishes.
-     *
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -11417,8 +11046,6 @@ public abstract class PackageManager {
 
     /**
      * Returns the {@link ArtManager} associated with this package manager.
-     *
-     * @hide
      */
     @SystemApi
     public @NonNull ArtManager getArtManager() {
@@ -11435,8 +11062,6 @@ public abstract class PackageManager {
      * @param packageName The full name of the package to warn on.
      * @param warning A warning string to display to the user describing the threat posed by the
      *                application, or null to clear the warning.
-     *
-     * @hide
      */
     @RequiresPermission(Manifest.permission.SET_HARMFUL_APP_WARNINGS)
     @SystemApi
@@ -11446,9 +11071,8 @@ public abstract class PackageManager {
 
     /**
      * Set the page compat mode override for given package
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(android.content.pm.Flags.FLAG_APP_COMPAT_OPTION_16KB)
     public void setPageSizeAppCompatFlagsSettingsOverride(@NonNull String packageName,
             boolean enabled) {
@@ -11458,9 +11082,8 @@ public abstract class PackageManager {
 
     /**
      * Check whether page size app compat mode is enabled for given package
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(android.content.pm.Flags.FLAG_APP_COMPAT_OPTION_16KB)
     public boolean isPageSizeCompatEnabled(@NonNull String packageName) {
         throw new UnsupportedOperationException(
@@ -11469,9 +11092,8 @@ public abstract class PackageManager {
 
     /**
      * Get the page size app compat warning dialog to show at app launch time
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     @FlaggedApi(android.content.pm.Flags.FLAG_APP_COMPAT_OPTION_16KB)
     public String getPageSizeCompatWarningMessage(@NonNull String packageName) {
@@ -11483,8 +11105,6 @@ public abstract class PackageManager {
      * Returns the harmful app warning string for the given app, or null if there is none set.
      *
      * @param packageName The full name of the desired package.
-     *
-     * @hide
      */
     @RequiresPermission(Manifest.permission.SET_HARMFUL_APP_WARNINGS)
     @Nullable
@@ -11493,7 +11113,7 @@ public abstract class PackageManager {
         throw new UnsupportedOperationException("getHarmfulAppWarning not implemented in subclass");
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "CERT_INPUT_" }, value = {
             CERT_INPUT_RAW_X509,
             CERT_INPUT_SHA256
@@ -11616,8 +11236,6 @@ public abstract class PackageManager {
 
     /**
      * @return the default text classifier package name, or null if there's none.
-     *
-     * @hide
      */
     @Nullable
     @TestApi
@@ -11628,8 +11246,6 @@ public abstract class PackageManager {
 
     /**
      * @return the system defined text classifier package names, or null if there's none.
-     *
-     * @hide
      */
     @Nullable
     @TestApi
@@ -11640,9 +11256,8 @@ public abstract class PackageManager {
 
     /**
      * @return  attention service package name, or null if there's none.
-     *
-     * @hide
      */
+    @Hide
     public String getAttentionServicePackageName() {
         throw new UnsupportedOperationException(
                 "getAttentionServicePackageName not implemented in subclass");
@@ -11650,9 +11265,8 @@ public abstract class PackageManager {
 
     /**
      * @return rotation resolver service's package name, or null if there's none.
-     *
-     * @hide
      */
+    @Hide
     public String getRotationResolverPackageName() {
         throw new UnsupportedOperationException(
                 "getRotationResolverPackageName not implemented in subclass");
@@ -11660,8 +11274,6 @@ public abstract class PackageManager {
 
     /**
      * @return the wellbeing app package name, or null if it's not defined by the OEM.
-     *
-     * @hide
      */
     @Nullable
     @TestApi
@@ -11672,9 +11284,8 @@ public abstract class PackageManager {
 
     /**
      * @return the system defined app predictor package name, or null if there's none.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getAppPredictionServicePackageName() {
         throw new UnsupportedOperationException(
@@ -11683,9 +11294,8 @@ public abstract class PackageManager {
 
     /**
      * @return the system defined content capture service package name, or null if there's none.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getSystemCaptionsServicePackageName() {
         throw new UnsupportedOperationException(
@@ -11694,9 +11304,8 @@ public abstract class PackageManager {
 
     /**
      * @return the system defined setup wizard package name, or null if there's none.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getSetupWizardPackageName() {
         throw new UnsupportedOperationException(
@@ -11707,8 +11316,6 @@ public abstract class PackageManager {
      * @deprecated This function throws an {@link UnsupportedOperationException}. For pre-granting
      * permissions, instead of looking up the package that provides {@code ContentCaptureService},
      * use roles.
-     *
-     * @hide
      */
     // This function cannot yet be removed because it is referenced from GTS tests. The tests have
     // been updated to not rely on it when running on Android T and above, but in order to compile
@@ -11724,8 +11331,6 @@ public abstract class PackageManager {
     /**
      * @return the incident report approver app package name, or null if it's not defined
      * by the OEM.
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -11737,9 +11342,8 @@ public abstract class PackageManager {
     /**
      * @return whether a given package's state is protected, e.g. package cannot be disabled,
      *         suspended, hidden or force stopped.
-     *
-     * @hide
      */
+    @Hide
     public boolean isPackageStateProtected(@NonNull String packageName, @UserIdInt int userId) {
         throw new UnsupportedOperationException(
             "isPackageStateProtected not implemented in subclass");
@@ -11750,8 +11354,6 @@ public abstract class PackageManager {
      * been prepared and that it is time to refresh caches.
      *
      * @see android.content.Intent#ACTION_DEVICE_CUSTOMIZATION_READY
-     *
-     * @hide
      */
     @SystemApi
     public void sendDeviceCustomizationReadyBroadcast() {
@@ -11857,8 +11459,8 @@ public abstract class PackageManager {
      *
      * @throws NameNotFoundException if the given package is not installed on the calling user or
      * component does not exist or if the given property is not defined within the manifest.
-     * @hide
      */
+    @Hide
     @NonNull
     public Property getPropertyAsUser(@NonNull String propertyName, @NonNull String packageName,
             @Nullable String className, int userId) throws NameNotFoundException {
@@ -11973,8 +11575,8 @@ public abstract class PackageManager {
      * application {@code recipientUid}.
      *
      * @throws SecurityException when called by a package other than the contacts provider
-     * @hide
      */
+    @Hide
     public void makeProviderVisible(int recipientUid, String visibleAuthority) {
         try {
             ActivityThread.getPackageManager().makeProviderVisible(recipientUid, visibleAuthority);
@@ -11995,7 +11597,6 @@ public abstract class PackageManager {
      *                     visibleUid}
      * @param visibleUid The uid of the application that is becoming accessible to {@code
      *                   recipientAppId}
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.MAKE_UID_VISIBLE)
     @TestApi
@@ -12072,6 +11673,7 @@ public abstract class PackageManager {
         }
     }
 
+    @RavenwoodKeep
     private static String packageInfoApi() {
         return PropertyInvalidatedCache.apiFromProperty(
             PermissionManager.CACHE_KEY_PACKAGE_INFO_CACHE);
@@ -12080,7 +11682,7 @@ public abstract class PackageManager {
     // The maximum number of entries to keep in the packageInfo and applicationInfo caches.
     private final static int MAX_INFO_CACHE_ENTRIES = 2048;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final PropertyInvalidatedCache<ApplicationInfoQuery, ApplicationInfo>
             sApplicationInfoCache = new PropertyInvalidatedCache<>(
@@ -12095,7 +11697,7 @@ public abstract class PackageManager {
                 }
             };
 
-    /** @hide */
+    @Hide
     public static ApplicationInfo getApplicationInfoAsUserCached(
             String packageName, @ApplicationInfoFlagsBits long flags, int userId) {
         return sApplicationInfoCache.query(
@@ -12104,9 +11706,8 @@ public abstract class PackageManager {
 
     /**
      * Make getApplicationInfoAsUser() bypass the cache in this process.
-     *
-     * @hide
      */
+    @Hide
     public static void disableApplicationInfoCache() {
         sApplicationInfoCache.disableLocal();
     }
@@ -12179,7 +11780,7 @@ public abstract class PackageManager {
                 }
             };
 
-    /** @hide */
+    @Hide
     public static PackageInfo getPackageInfoAsUserCached(
             String packageName, @PackageInfoFlagsBits long flags, int userId) {
         return sPackageInfoCache.query(new PackageInfoQuery(packageName, flags, userId));
@@ -12187,42 +11788,38 @@ public abstract class PackageManager {
 
     /**
      * Make getPackageInfoAsUser() bypass the cache in this process.
-     * @hide
      */
+    @Hide
     public static void disablePackageInfoCache() {
         sPackageInfoCache.disableLocal();
     }
 
     /**
      * Inhibit package info cache invalidations when correct.
-     *
-     * @hide
      */
+    @Hide
     public static void corkPackageInfoCache() {
         sPackageInfoCache.corkInvalidations();
     }
 
     /**
      * Enable package info cache invalidations.
-     *
-     * @hide
      */
+    @Hide
     public static void uncorkPackageInfoCache() {
         sPackageInfoCache.uncorkInvalidations();
     }
 
     /**
      * Invalidate caches of package and permission information system-wide.
-     *
-     * @hide
      */
+    @Hide
     public static void invalidatePackageInfoCache() {
         sPackageInfoCache.invalidateCache();
     }
 
     /**
      * Returns the token to be used by the subsequent calls to holdLock().
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.INJECT_EVENTS)
     @TestApi
@@ -12239,7 +11836,6 @@ public abstract class PackageManager {
      * Intended for use by the tests that need to imitate lock contention.
      * The token should be obtained by
      * {@link android.content.pm.PackageManager#getHoldLockToken()}.
-     * @hide
      */
     @TestApi
     public void holdLock(IBinder token, int durationMs) {
@@ -12253,8 +11849,6 @@ public abstract class PackageManager {
     /**
      * Set a list of apps to keep around as APKs even if no user has currently installed it.
      * @param packageList List of package names to keep cached.
-     *
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.KEEP_UNINSTALLED_PACKAGES)
     @TestApi
@@ -12273,8 +11867,6 @@ public abstract class PackageManager {
      *
      * @param packageName Name of the package being uninstalled.
      * @param user UserHandle who's ability to uninstall a package is being checked.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -12285,8 +11877,6 @@ public abstract class PackageManager {
 
     /**
      * See {@link android.provider.Settings.Global#SHOW_NEW_APP_INSTALLED_NOTIFICATION_ENABLED}.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -12315,8 +11905,8 @@ public abstract class PackageManager {
      *
      * @param callback the callback to register for receiving the change events
      * @param userId The id of registered user
-     * @hide
      */
+    @Hide
     public void registerPackageMonitorCallback(@NonNull IRemoteCallback callback, int userId) {
         throw new UnsupportedOperationException(
                 "registerPackageMonitorCallback not implemented in subclass");
@@ -12327,8 +11917,8 @@ public abstract class PackageManager {
      *
      * @param callback the callback to unregister for receiving the change events
      * @see #registerPackageMonitorCallback(IRemoteCallback, int)
-     * @hide
      */
+    @Hide
     public void unregisterPackageMonitorCallback(@NonNull IRemoteCallback callback) {
         throw new UnsupportedOperationException(
                 "unregisterPackageMonitorCallback not implemented in subclass");
@@ -12417,8 +12007,8 @@ public abstract class PackageManager {
      * @param name    The name of the Xml metadata where the attributes are stored.
      * @param rootTag The root tag of the attributes.
      * @return A {@link TypedArray} of attributes if successful, {@code null} otherwise.
-     * @hide
      */
+    @Hide
     public TypedArray extractPackageItemInfoAttributes(PackageItemInfo info, String name,
             String rootTag, int[] attributes) {
         throw new UnsupportedOperationException(
@@ -12451,9 +12041,8 @@ public abstract class PackageManager {
     /**
      * As the generated feature count is useful for classes that may not be compiled in the same
      * annotation processing unit as PackageManager, we redeclare it here for visibility.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final int SDK_FEATURE_COUNT =
             com.android.internal.pm.SystemFeaturesMetadata.SDK_FEATURE_COUNT;
@@ -12465,8 +12054,8 @@ public abstract class PackageManager {
      * annotation processor for internal visibility.
      *
      * @return index in [0, {@link #SDK_FEATURECOUNT}) for PackageManager-defined features, else -1.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static int maybeGetSdkFeatureIndex(String featureName) {
         return com.android.internal.pm.SystemFeaturesMetadata.maybeGetSdkFeatureIndex(featureName);
@@ -12479,9 +12068,39 @@ public abstract class PackageManager {
      * @return The corresponding application UID, or {@link Process#INVALID_UID} if the
      *         provided UID is not a valid PCC UID or no mapping exists.
      */
-    @FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public int getAppUidForPrivateComputeCoreUid(int pccUid) {
         throw new UnsupportedOperationException(
                 "getAppUidForPrivateComputeCoreUid not implemented in subclass");
+    }
+    @Hide
+    @IntDef(prefix = { "REGISTERED_APP_STORE_STATUS_" }, value = {
+            REGISTERED_APP_STORE_STATUS_NO_CHANGE,
+            REGISTERED_APP_STORE_STATUS_GAIN,
+            REGISTERED_APP_STORE_STATUS_LOSS,
+            REGISTERED_APP_STORE_STATUS_LOSS_NO_PERMISSION
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface RegisteredAppStoreTransitionStatus {}
+
+    @Hide
+    public static final int REGISTERED_APP_STORE_STATUS_NO_CHANGE = 0;
+    @Hide
+    public static final int REGISTERED_APP_STORE_STATUS_GAIN = 1;
+    @Hide
+    public static final int REGISTERED_APP_STORE_STATUS_LOSS = 2;
+    @Hide
+    public static final int REGISTERED_APP_STORE_STATUS_LOSS_NO_PERMISSION = 3;
+
+    /**
+     * Checks if an installed package is eligible for holding {@code ROLE_REGISTERED_APP_STORE}.
+     *
+     * @param packageName The package name to check.
+     * @return true if the package is eligible for holding {@code ROLE_REGISTERED_APP_STORE}.
+     */
+    @FlaggedApi(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    @SystemApi
+    @RequiresPermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public boolean isQualifiedRegisteredAppStore(@NonNull String packageName) {
+        throw new UnsupportedOperationException();
     }
 }

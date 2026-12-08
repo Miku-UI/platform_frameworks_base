@@ -27,8 +27,8 @@ import android.content.pm.ShortcutInfo
 import android.graphics.drawable.Icon
 import android.os.Binder
 import android.os.UserHandle
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.FlagsParameterization
 import android.platform.test.flag.junit.SetFlagsRule
 import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
@@ -38,13 +38,13 @@ import android.widget.FrameLayout
 import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import com.android.internal.protolog.ProtoLog
 import com.android.testing.wm.util.MockToken
 import com.android.wm.shell.Flags
 import com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_ANYTHING
-import com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE
 import com.android.wm.shell.Flags.FLAG_LAUNCH_BUBBLE_ON_MAIN_DISPLAY
 import com.android.wm.shell.R
 import com.android.wm.shell.ShellTaskOrganizer
@@ -52,7 +52,6 @@ import com.android.wm.shell.bubbles.Bubbles.BubbleMetadataFlagListener
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
 import com.android.wm.shell.bubbles.util.BubbleTestUtils.verifyEnterBubbleTransaction
 import com.android.wm.shell.common.TestShellExecutor
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.taskview.TaskView
 import com.android.wm.shell.taskview.TaskViewController
 import com.android.wm.shell.taskview.TaskViewTaskController
@@ -73,8 +72,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4
-import platform.test.runner.parameterized.Parameters
 
 /**
  * Tests for [BubbleTaskViewListener].
@@ -84,10 +81,10 @@ import platform.test.runner.parameterized.Parameters
  * - atest WMShellMultivalentTestsOnDevice:BubbleTaskViewListenerTest (on device)
  */
 @SmallTest
-@RunWith(ParameterizedAndroidJunit4::class)
-class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
+@RunWith(AndroidJUnit4::class)
+class BubbleTaskViewListenerTest() {
 
-    @get:Rule val setFlagsRule = SetFlagsRule(flags)
+    @get:Rule val setFlagsRule = SetFlagsRule()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
@@ -269,9 +266,6 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
         assertThat(optionsCaptor.lastValue.isApplyActivityFlagsForBubbles).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.isApplyMultipleTaskFlagForShortcut).isTrue()
         assertThat(optionsCaptor.lastValue.launchDisplayId).isEqualTo(DEFAULT_DISPLAY)
-        if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-            assertThat(optionsCaptor.lastValue.taskAlwaysOnTop).isTrue()
-        }
     }
 
     @EnableFlags(FLAG_LAUNCH_BUBBLE_ON_MAIN_DISPLAY)
@@ -295,9 +289,6 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
         assertThat(optionsCaptor.lastValue.launchedFromBubble).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.isApplyActivityFlagsForBubbles).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.launchDisplayId).isEqualTo(DEFAULT_DISPLAY)
-        if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-            assertThat(optionsCaptor.lastValue.taskAlwaysOnTop).isTrue()
-        }
     }
 
     @EnableFlags(FLAG_LAUNCH_BUBBLE_ON_MAIN_DISPLAY)
@@ -321,9 +312,6 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
         assertThat(optionsCaptor.lastValue.launchedFromBubble).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.isApplyActivityFlagsForBubbles).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.launchDisplayId).isEqualTo(DEFAULT_DISPLAY)
-        if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-            assertThat(optionsCaptor.lastValue.taskAlwaysOnTop).isTrue()
-        }
     }
 
     @EnableFlags(FLAG_LAUNCH_BUBBLE_ON_MAIN_DISPLAY)
@@ -347,9 +335,38 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
         assertThat(optionsCaptor.lastValue.launchedFromBubble).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.isApplyActivityFlagsForBubbles).isFalse() // chat only
         assertThat(optionsCaptor.lastValue.launchDisplayId).isEqualTo(DEFAULT_DISPLAY)
-        if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-            assertThat(optionsCaptor.lastValue.taskAlwaysOnTop).isTrue()
-        }
+    }
+
+    @EnableFlags(Flags.FLAG_FIX_NOTES_BUBBLE_NEW_TASK)
+    @Test
+    fun onInitialized_noteBubble_withFixNotesBubbleNewTask() {
+        val b = createNoteBubble()
+        bubbleTaskViewListener.setBubble(b)
+
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onInitialized() }
+        getInstrumentation().waitForIdleSync()
+
+        val intentCaptor = argumentCaptor<Intent>()
+        val optionsCaptor = argumentCaptor<ActivityOptions>()
+        verify(taskViewController)
+            .startActivity(any(), any(), intentCaptor.capture(), optionsCaptor.capture(), any())
+        assertThat(optionsCaptor.lastValue.launchRootTask).isNull()
+    }
+
+    @DisableFlags(Flags.FLAG_FIX_NOTES_BUBBLE_NEW_TASK)
+    @Test
+    fun onInitialized_noteBubble_withFixNotesBubbleNewTaskDisabled() {
+        val b = createNoteBubble()
+        bubbleTaskViewListener.setBubble(b)
+
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onInitialized() }
+        getInstrumentation().waitForIdleSync()
+
+        val intentCaptor = argumentCaptor<Intent>()
+        val optionsCaptor = argumentCaptor<ActivityOptions>()
+        verify(taskViewController)
+            .startActivity(any(), any(), intentCaptor.capture(), optionsCaptor.capture(), any())
+        assertThat(optionsCaptor.lastValue.launchRootTask).isEqualTo(rootTaskToken)
     }
 
     @Test
@@ -481,7 +498,7 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
     }
 
     @Test
-    fun onTaskRemovalStarted() {
+    fun onTaskRemovalStarted_noReparent() {
         val mockTaskView = mock<TaskView> { on { controller } doReturn taskViewTaskController }
         val bubbleController = mock<BubbleController>()
         bubbleTaskView = BubbleTaskView(mockTaskView, mainExecutor, bubbleController)
@@ -508,11 +525,7 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
         bubbleHelper.stub { on { isAppBubbleTask(eq(taskInfo)) } doReturn true }
         getInstrumentation().runOnMainSync { bubbleTaskViewListener.onTaskRemovalStarted(taskId) }
 
-        if (Flags.fixVerifyBubbleTaskIdOnRemoval()) {
-            verify(expandedViewManager).removeBubble(b.key, taskId, Bubbles.DISMISS_TASK_FINISHED)
-        } else {
-            verify(expandedViewManager).removeBubble(b.key, Bubbles.DISMISS_TASK_FINISHED)
-        }
+        verify(expandedViewManager).removeBubble(b.key, taskId, Bubbles.DISMISS_TASK_FINISHED)
         verify(mockTaskView).release()
 
         // Capture the WCT used to clean up the task
@@ -521,15 +534,89 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
                 verify(taskOrganizer).applyTransaction(wctCaptor.capture())
                 wctCaptor.lastValue
             }
-        val change = wct.changes[taskViewTaskToken.asBinder()]!!
-        if (!com.android.window.flags.Flags.enableBubbleRootTask()) {
-            assertThat(change.interceptBackPressed).isFalse()
-        }
+        assertThat(wct.changes[taskViewTaskToken.asBinder()]).isNotNull()
         assertThat(parentView.lastRemovedView).isEqualTo(mockTaskView)
         assertThat(bubbleTaskViewListener.taskView).isNull()
     }
 
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
+    @Test
+    fun onTaskRemovalStarted_noReparent_chatBubble() {
+        val mockTaskView = mock<TaskView> { on { controller } doReturn taskViewTaskController }
+        val bubbleController = mock<BubbleController>()
+        bubbleTaskView = BubbleTaskView(mockTaskView, mainExecutor, bubbleController)
+
+        bubbleTaskViewListener =
+            BubbleTaskViewListener(
+                context,
+                bubbleTaskView,
+                parentView,
+                expandedViewManager,
+                listenerCallback,
+            )
+
+        val target = Intent(context, TestActivity::class.java)
+        val pendingIntent =
+            PendingIntent.getActivity(context, 0, target, PendingIntent.FLAG_MUTABLE)
+        val b = createChatBubble("key", pendingIntent)
+        bubbleTaskViewListener.setBubble(b)
+
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onInitialized() }
+        getInstrumentation().waitForIdleSync()
+
+        val taskId = 1
+        taskInfo.isRunning = true
+        taskInfo.token = taskViewTaskToken
+        bubbleHelper.stub { on { isAppBubbleTask(eq(taskInfo)) } doReturn false }
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onTaskRemovalStarted(taskId) }
+
+        verify(expandedViewManager).removeBubble(b.key, taskId, Bubbles.DISMISS_TASK_FINISHED)
+        verify(mockTaskView).release()
+
+        verify(taskOrganizer, never()).applyTransaction(any())
+        assertThat(parentView.lastRemovedView).isEqualTo(mockTaskView)
+        assertThat(bubbleTaskViewListener.taskView).isNull()
+    }
+
+    @Test
+    fun onTaskRemovalStarted_reparentedToAnotherRoot_skipsExitTransaction() {
+        val mockTaskView = mock<TaskView> { on { controller } doReturn taskViewTaskController }
+        val bubbleController = mock<BubbleController>()
+        bubbleTaskView = BubbleTaskView(mockTaskView, mainExecutor, bubbleController)
+
+        bubbleTaskViewListener =
+            BubbleTaskViewListener(
+                context,
+                bubbleTaskView,
+                parentView,
+                expandedViewManager,
+                listenerCallback,
+            )
+
+        val b = createAppBubble()
+        bubbleTaskViewListener.setBubble(b)
+
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onInitialized() }
+        getInstrumentation().waitForIdleSync()
+        verify(mockTaskView).startActivity(any(), anyOrNull(), any(), any())
+
+        taskInfo.isRunning = true
+        taskInfo.token = taskViewTaskToken
+        taskInfo.parentTaskId = 456
+        whenever(taskInfo.hasParentTask()).thenReturn(true)
+        bubbleHelper.stub {
+            on { isAppBubbleTask(eq(taskInfo)) } doReturn true
+            on { getAppBubbleRootTaskId() } doReturn 123
+        }
+
+        getInstrumentation().runOnMainSync { bubbleTaskViewListener.onTaskRemovalStarted(1) }
+
+        verify(expandedViewManager).removeBubble(b.key, 1, Bubbles.DISMISS_TASK_FINISHED)
+        verify(mockTaskView).release()
+        verify(taskOrganizer, never()).applyTransaction(any())
+        assertThat(parentView.lastRemovedView).isEqualTo(mockTaskView)
+        assertThat(bubbleTaskViewListener.taskView).isNull()
+    }
+
     @Test
     fun onTaskInfoChanged() {
         getInstrumentation().runOnMainSync { bubbleTaskViewListener.onTaskInfoChanged(taskInfo) }
@@ -613,10 +700,7 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
             whenever(pendingIntent.intent).thenReturn(target)
             return Bubble.createAppBubble(pendingIntent, mock<UserHandle>())
         }
-        bubbleHelper.stub {
-            on { getAppBubbleRootTaskToken() } doReturn
-                rootTaskToken.takeIf { BubbleFlagHelper.enableRootTaskForBubble() }
-        }
+        bubbleHelper.stub { on { getAppBubbleRootTaskToken() } doReturn rootTaskToken }
         return Bubble.createAppBubble(target, mock<UserHandle>(), mock<Icon>())
     }
 
@@ -683,12 +767,5 @@ class BubbleTaskViewListenerTest(flags: FlagsParameterization) {
             super.removeView(v)
             lastRemovedView = v
         }
-    }
-
-    companion object {
-        @JvmStatic
-        @Parameters(name = "{0}")
-        fun getParams() =
-            FlagsParameterization.allCombinationsOf(Flags.FLAG_FIX_VERIFY_BUBBLE_TASK_ID_ON_REMOVAL)
     }
 }

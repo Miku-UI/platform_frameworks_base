@@ -17,6 +17,7 @@
 package com.android.wm.shell.windowdecor.caption
 
 import android.app.ActivityManager
+import android.graphics.Rect
 import android.view.SurfaceControl
 import android.view.View
 import android.window.WindowContainerTransaction
@@ -24,7 +25,6 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.windowdecor.WindowDecorLinearLayout
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier
-import com.android.wm.shell.windowdecor.viewholder.WindowDecorationViewHolder
 import kotlinx.coroutines.CoroutineScope
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -36,27 +36,64 @@ class TestCaptionController(
     windowDecorViewHostSupplier: WindowDecorViewHostSupplier<WindowDecorViewHost> = mock(),
     taskOrganizer: ShellTaskOrganizer = mock(),
     testScope: CoroutineScope = mock(),
+    bgScope: CoroutineScope = testScope,
+    mainScopeImmediate: CoroutineScope = testScope,
 ) :
     CaptionController<WindowDecorLinearLayout>(
         taskInfo,
         windowDecorViewHostSupplier,
         taskOrganizer,
+        bgScope,
         testScope,
+        mainScopeImmediate,
     ) {
+
+    val testMainControllerScopeImmediate
+        get() = mainControllerScopeImmediate
+
+    val testMainControllerScope
+        get() = mainControllerScope
 
     override val occludingElements = listOf<OccludingElement>()
     var closed = false
+    var updateViewHolderCalled = false
+    var updateViewHolderParamHasGlobalFocus: Boolean = false
+    var updateViewHolderParamAnimatingTaskResizeOrReposition: Boolean = false
+    var onAnimatingTaskRepositioningOrResizeCalled = false
+    var shouldExcludeCaptionFromTaskSnapshotValue = true
+    var validDragArea: Rect? = null
+
+    override fun calculateValidDragArea(displayId: Int): Rect? {
+        return validDragArea
+    }
+
+    override fun shouldExcludeCaptionFromTaskSnapshot(): Boolean {
+        return shouldExcludeCaptionFromTaskSnapshotValue
+    }
 
     override fun createCaptionView(): TestWindowDecorationViewHolder {
         return TestWindowDecorationViewHolder()
     }
 
-    override fun getCaptionHeight(): Int {
+    public override fun getCaptionHeight(): Int {
         return TEST_CAPTION_HEIGHT
     }
 
-    override fun getCaptionWidth(): Int {
+    public override fun getCaptionWidth(): Int {
         return TEST_CAPTION_WIDTH
+    }
+
+    override fun updateViewHolder(
+        useFocusedStyle: Boolean,
+        animatingTaskResizeOrReposition: Boolean,
+    ) {
+        updateViewHolderCalled = true
+        updateViewHolderParamHasGlobalFocus = useFocusedStyle
+        updateViewHolderParamAnimatingTaskResizeOrReposition = animatingTaskResizeOrReposition
+    }
+
+    override fun onAnimatingTaskRepositioningOrResize(animatingTaskResizeOrReposition: Boolean) {
+        onAnimatingTaskRepositioningOrResizeCalled = true
     }
 
     override fun close(wct: WindowContainerTransaction, t: SurfaceControl.Transaction): Boolean {

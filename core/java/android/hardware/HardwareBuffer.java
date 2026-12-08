@@ -17,6 +17,7 @@
 package android.hardware;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.LongDef;
@@ -48,7 +49,8 @@ import java.lang.annotation.RetentionPolicy;
  * For more information, see the NDK documentation for <code>AHardwareBuffer</code>.
  */
 public final class HardwareBuffer implements Parcelable, AutoCloseable {
-    /** @hide */
+
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "RGB", "BLOB", "YCBCR_", "D_", "DS_", "S_" }, value = {
             RGBA_8888,
@@ -79,6 +81,7 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
             RGBA_14141414,
             BGRA_1010102,
             BGRX_1010102,
+            IMPLEMENTATION_DEFINED,
     })
     public @interface Format {
     }
@@ -98,6 +101,9 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
     public static final int RGBA_1010102 = 0x2b;
     /** Format: opaque format used for raw data transfer; must have a height of 1 */
     public static final int BLOB         = 0x21;
+    @Hide
+    /* Format: the choice of format is entirely up to the allocator. */
+    public static final int IMPLEMENTATION_DEFINED = 0x22;
     /** Format: Planar YCbCr 420; must have an even width and height */
     public static final int YCBCR_420_888 = 0x23;
     /** Format: 16 bits depth */
@@ -127,7 +133,6 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * followed by a WxH CbCr plane. Each sample is represented by a 16-bit
      * little-endian value, with the lower 6 bits set to zero.
      */
-    @FlaggedApi(android.media.codec.Flags.FLAG_P210_FORMAT_SUPPORT)
     public static final int YCBCR_P210    = 0x3c;
 
     /** Format: 8 bits red */
@@ -155,14 +160,12 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * unsigned integer that has 12 bits of R component in the top 12 bits
      * of the 16-bit word with the bottom 4 bits unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int R_12 = 0x3d;
      /**
      * 16 bit format with a single 14-bit component. The format is 16-bit
      * unsigned integer that has 14 bits of R component in the top 14 bits
      * of the 16-bit word with the bottom 2 bits unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int R_14 = 0x3e;
     /**
      * 32-bit format that has 12-bit R and G components, in that order,
@@ -172,7 +175,6 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * component in the top 12 bits of the word in bytes 2..3, with the
      * bottom 4 bits of each word unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int RG_1212 = 0x3f;
     /**
      * 32-bit format that has 14-bit R and G components, in that order,
@@ -182,7 +184,6 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * component in the top 14 bits of the word in bytes 2..3, with the
      * bottom 2 bits of each word unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int RG_1414 = 0x40;
     /**
      * 64-bit format that has 12-bit R, G, B, and A components, in that order,
@@ -194,7 +195,6 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * in the top 12 bits of the word in bytes 6..7, with the bottom 4 bits
      * of each word unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int RGBA_12121212 = 0x41;
     /**
      * 64-bit format that has 14-bit R, G, B, and A components, in that order,
@@ -206,7 +206,6 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
      * in the top 14 bits of the word in bytes 6..7, with the bottom 2 bits
      * of each word unused.
      */
-    @FlaggedApi(com.android.graphics.hwui.flags.Flags.FLAG_REQUESTED_FORMATS_12_14)
     public static final int RGBA_14141414 = 0x42;
 
 /**
@@ -241,7 +240,7 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 
     private final CloseGuard mCloseGuard = CloseGuard.get();
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @LongDef(flag = true, value = {USAGE_CPU_READ_RARELY, USAGE_CPU_READ_OFTEN,
             USAGE_CPU_WRITE_RARELY, USAGE_CPU_WRITE_OFTEN, USAGE_GPU_SAMPLED_IMAGE,
@@ -367,21 +366,19 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
     }
 
     /**
-     * @hide
      * Returns a <code>HardwareBuffer</code> instance from <code>GraphicBuffer</code>
      *
      * @param graphicBuffer A GraphicBuffer to be wrapped as HardwareBuffer
      * @return A <code>HardwareBuffer</code> instance.
      */
+    @Hide
     @NonNull
     public static HardwareBuffer createFromGraphicBuffer(@NonNull GraphicBuffer graphicBuffer) {
         long nativeObject = nCreateFromGraphicBuffer(graphicBuffer);
         return new HardwareBuffer(nativeObject);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     private static NativeAllocationRegistry getRegistry(long size) {
         final long func = nGetNativeFinalizer();
         final Class cls = HardwareBuffer.class;
@@ -472,9 +469,9 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
     }
 
     /**
-     * @hide
      * Sets SMPTE 2094-50 as a property of the HardwareBuffer.
      */
+    @Hide
     public void setSmpte2094_50(@NonNull byte[] metadata, int offset, int length) {
         checkClosed("setSmpte2094_50");
 
@@ -497,9 +494,9 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
     }
 
     /**
-     * @hide
      * Clears SMPTE 2094-50 as a property of the HardwareBuffer.
      */
+    @Hide
     public void clearSmpte2094_50() {
         checkClosed("setSmpte2094_50");
         nSetSmpte2094_50(mNativeObject, null, 0, 0);

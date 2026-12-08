@@ -23,6 +23,7 @@ import static android.app.admin.flags.Flags.FLAG_SPLIT_CREATE_MANAGED_PROFILE_EN
 
 import android.annotation.BroadcastBehavior;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -184,9 +185,10 @@ public class AccountManager {
     public static final int ERROR_CODE_BAD_REQUEST = 8;
     public static final int ERROR_CODE_BAD_AUTHENTICATION = 9;
 
-    /** @hide */
+    @Hide
     public static final int ERROR_CODE_USER_RESTRICTED = 100;
-    /** @hide */
+
+    @Hide
     public static final int ERROR_CODE_MANAGEMENT_DISABLED_FOR_ACCOUNT_TYPE = 101;
 
     /**
@@ -204,9 +206,8 @@ public class AccountManager {
     /**
      * Bundle key used for the account access id used for noting the
      * account was accessed when unmarshaled from a parcel.
-     *
-     * @hide
      */
+    @Hide
     public static final String KEY_ACCOUNT_ACCESS_ID = "accountAccessId";
 
     /**
@@ -272,8 +273,8 @@ public class AccountManager {
     /**
      * Boolean, if set and 'customTokens' the authenticator is responsible for
      * notifications.
-     * @hide
      */
+    @Hide
     public static final String KEY_NOTIFY_ON_FAILURE = "notifyOnAuthFailure";
 
     /**
@@ -296,7 +297,7 @@ public class AccountManager {
             "android.accounts.AccountAuthenticator";
     public static final String AUTHENTICATOR_ATTRIBUTES_NAME = "account-authenticator";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "VISIBILITY_" }, value = {
             VISIBILITY_UNDEFINED,
@@ -338,20 +339,15 @@ public class AccountManager {
     /**
      * Token type for the special case where a UID has access only to an account
      * but no authenticator specific auth token types.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACCOUNT_ACCESS_TOKEN_TYPE =
             "com.android.AccountManager.ACCOUNT_ACCESS_TOKEN_TYPE";
 
-    /**
-     * @hide
-    */
+    @Hide
     public static final String CACHE_KEY_ACCOUNTS_DATA_PROPERTY = "cache_key.system_server.accounts_data";
 
-    /**
-     * @hide
-    */
+    @Hide
     public static final int CACHE_ACCOUNTS_DATA_SIZE = 4;
 
     PropertyInvalidatedCache<UserPackage, Account[]> mAccountsForUserCache =
@@ -371,14 +367,10 @@ public class AccountManager {
         }
     };
 
-    /**
-     * @hide
-    */
+    @Hide
     public static final String CACHE_KEY_USER_DATA_PROPERTY = "cache_key.system_server.account_user_data";
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int CACHE_USER_DATA_SIZE = 32;
 
     private static final class AccountKeyData {
@@ -471,9 +463,8 @@ public class AccountManager {
      * when account visibility or account's credentials (saved password, etc) are changed.
      *
      * @see #addOnAccountsUpdatedListener
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_VISIBLE_ACCOUNTS_CHANGED =
         "android.accounts.action.VISIBLE_ACCOUNTS_CHANGED";
 
@@ -504,9 +495,7 @@ public class AccountManager {
     public static final String PACKAGE_NAME_KEY_LEGACY_NOT_VISIBLE =
             "android:accounts:key_legacy_not_visible";
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage
     public AccountManager(Context context, IAccountManager service) {
         mContext = context;
@@ -515,8 +504,9 @@ public class AccountManager {
     }
 
     /**
-     * @hide used for testing only
+     * used for testing only
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public AccountManager(Context context, IAccountManager service, Handler handler) {
         mContext = context;
@@ -525,8 +515,9 @@ public class AccountManager {
     }
 
     /**
-     * @hide for internal use only
+     * for internal use only
      */
+    @Hide
     public static Bundle sanitizeResult(Bundle result) {
         if (result != null) {
             if (result.containsKey(KEY_AUTHTOKEN)
@@ -632,18 +623,22 @@ public class AccountManager {
     }
 
     /**
-     * @hide
      * Lists the currently registered authenticators for a given user id.
      *
      * <p>It is safe to call this method from the main thread.
      *
-     * <p>The caller has to be in the same user or have the permission
-     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL}.
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
      *
      * @return An array of {@link AuthenticatorDescription} for every
      *     authenticator known to the AccountManager service.  Empty (never
      *     null) if no authenticators are known.
      */
+    @Hide
     public AuthenticatorDescription[] getAuthenticatorTypesAsUser(int userId) {
         try {
             return mService.getAuthenticatorTypes(userId);
@@ -686,30 +681,40 @@ public class AccountManager {
     }
 
     /**
-     * @hide
      * Lists all accounts visible to caller regardless of type for a given user id. Equivalent to
      * getAccountsByType(null).
      *
      * <p>
      * It is safe to call this method from the main thread.
      *
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
+     *
      * @return An array of {@link Account}, one for each account. Empty (never null) if no accounts
      *         have been added.
      */
+    @Hide
     @NonNull
     public Account[] getAccountsAsUser(int userId) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         UserPackage userAndPackage = UserPackage.of(userId, mContext.getOpPackageName());
         return mAccountsForUserCache.query(userAndPackage);
     }
 
     /**
-     * @hide
      * For use by internal activities. Returns the list of accounts that the calling package
      * is authorized to use, particularly for shared accounts.
      * @param packageName package name of the calling app.
      * @param uid the uid of the calling app.
      * @return the accounts that are available to this package and user.
      */
+    @Hide
     @NonNull
     public Account[] getAccountsForPackage(String packageName, int uid) {
         try {
@@ -803,10 +808,23 @@ public class AccountManager {
         return getAccountsByTypeAsUser(type, mContext.getUser());
     }
 
-    /** @hide Same as {@link #getAccountsByType(String)} but for a specific user. */
+    /**
+     * Same as {@link #getAccountsByType(String)} but for a specific user.
+     *
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
+     */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public Account[] getAccountsByTypeAsUser(String type, UserHandle userHandle) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         try {
             return mService.getAccountsAsUser(type, userHandle.getIdentifier(),
                     mContext.getOpPackageName());
@@ -824,8 +842,8 @@ public class AccountManager {
      * @param authTokenType The type of token whose permissions are being modified
      * @param uid The uid that identifies the app which is being granted or revoked permission.
      * @param value true is permission is being granted, false for revoked
-     * @hide
      */
+    @Hide
     public void updateAppPermission(Account account, String authTokenType, int uid, boolean value) {
         try {
             mService.updateAppPermission(account, authTokenType, uid, value);
@@ -841,8 +859,8 @@ public class AccountManager {
      * @param callback callback to invoke when the result is available. may be null.
      * @param handler the handler on which to invoke the callback, or null for the main thread
      * @return a future containing the label string
-     * @hide
      */
+    @Hide
     public AccountManagerFuture<String> getAuthTokenLabel(
             final String accountType, final String authTokenType,
             AccountManagerCallback<String> callback, Handler handler) {
@@ -892,6 +910,7 @@ public class AccountManager {
     public AccountManagerFuture<Boolean> hasFeatures(final Account account,
             final String[] features,
             AccountManagerCallback<Boolean> callback, Handler handler) {
+        // TODO: b/532048789 Update the annotation to include IAU_SINGLETON permission.
         return hasFeaturesAsUser(account, features, callback, handler, mContext.getUserId());
     }
 
@@ -1348,15 +1367,18 @@ public class AccountManager {
 
     /**
      * @see #removeAccount(Account, AccountManagerCallback, Handler)
-     * @hide
      * @deprecated use
      *     {@link #removeAccountAsUser(Account, Activity, AccountManagerCallback, Handler)}
      *     instead
      */
+    @Hide
     @Deprecated
     public AccountManagerFuture<Boolean> removeAccountAsUser(final Account account,
             AccountManagerCallback<Boolean> callback, Handler handler,
             final UserHandle userHandle) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         if (account == null) throw new IllegalArgumentException("account is null");
         if (userHandle == null) throw new IllegalArgumentException("userHandle is null");
         return new Future2Task<Boolean>(handler, callback) {
@@ -1376,11 +1398,21 @@ public class AccountManager {
 
     /**
      * @see #removeAccount(Account, Activity, AccountManagerCallback, Handler)
-     * @hide
+     *
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
      */
+    @Hide
     public AccountManagerFuture<Bundle> removeAccountAsUser(final Account account,
             final Activity activity, AccountManagerCallback<Bundle> callback, Handler handler,
             final UserHandle userHandle) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         if (account == null)
             throw new IllegalArgumentException("account is null");
         if (userHandle == null)
@@ -1961,12 +1993,22 @@ public class AccountManager {
 
     /**
      * @see #addAccount(String, String, String[], Bundle, Activity, AccountManagerCallback, Handler)
-     * @hide
+     *
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
      */
+    @Hide
     public AccountManagerFuture<Bundle> addAccountAsUser(final String accountType,
             final String authTokenType, final String[] requiredFeatures,
             final Bundle addAccountOptions, final Activity activity,
             AccountManagerCallback<Bundle> callback, Handler handler, final UserHandle userHandle) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         if (accountType == null) throw new IllegalArgumentException("accountType is null");
         if (userHandle == null) throw new IllegalArgumentException("userHandle is null");
         final Bundle optionsIn = new Bundle();
@@ -1992,8 +2034,8 @@ public class AccountManager {
      * authenticator.
      * @param parentUser parent user
      * @param user target user
-     * @hide
      */
+    @Hide
     public void addSharedAccountsFromParentUser(UserHandle parentUser, UserHandle user) {
         try {
             mService.addSharedAccountsFromParentUser(parentUser.getIdentifier(),
@@ -2014,7 +2056,6 @@ public class AccountManager {
      *     null for no callback
      * @return An {@link AccountManagerFuture} which resolves to a Boolean indicated whether it
      * succeeded.
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -2116,16 +2157,26 @@ public class AccountManager {
     }
 
     /**
-     * @hide
      * Same as {@link #confirmCredentials(Account, Bundle, Activity, AccountManagerCallback, Handler)}
      * but for the specified user.
+     *
+     * <p>The system process, callers in the same user, or callers holding the permission
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} or
+     * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_SINGLETON}
+     * (when running in a singleton process and the
+     * {@code android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE} flag is enabled)
+     * are authorized to make this call.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public AccountManagerFuture<Bundle> confirmCredentialsAsUser(final Account account,
             final Bundle options,
             final Activity activity,
             final AccountManagerCallback<Bundle> callback,
             final Handler handler, UserHandle userHandle) {
+        // TODO: b/532048789 This method is currently missing the @RequiresPermission annotation.
+        // After the flag rollout, fix this gap by adding the @RequiresPermission annotation
+        // to include both INTERACT_ACROSS_USERS_FULL and the new IAU_SINGLETON permissions.
         if (account == null) throw new IllegalArgumentException("account is null");
         final int userId = userHandle.getIdentifier();
         return new AmsTask(activity, handler, callback) {
@@ -2254,13 +2305,13 @@ public class AccountManager {
     }
 
     /**
-     * @hide
      * Checks if the given account exists on any of the users on the device.
      * Only the system process can call this method.
      *
      * @param account The account to check for existence.
      * @return whether any user has this account
      */
+    @Hide
     public boolean someUserHasAccount(@NonNull final Account account) {
         try {
             return mService.someUserHasAccount(account);
@@ -3324,7 +3375,6 @@ public class AccountManager {
 
     /**
      * @see #finishSession
-     * @hide
      */
     @SystemApi
     @RequiresPermission(INTERACT_ACROSS_USERS_FULL)
@@ -3334,6 +3384,8 @@ public class AccountManager {
             final UserHandle userHandle,
             AccountManagerCallback<Bundle> callback,
             Handler handler) {
+        // TODO: b/532048789 Update the RequiresPermission annotation
+        // to include IAU_SINGLETON permission.
         if (sessionBundle == null) {
             throw new IllegalArgumentException("sessionBundle is null");
         }
@@ -3409,9 +3461,8 @@ public class AccountManager {
      * @param packageName The package for which to check.
      * @param userHandle The user for which to check.
      * @return True if the package can access the account.
-     *
-     * @hide
      */
+    @Hide
     public boolean hasAccountAccess(@NonNull Account account, @NonNull String packageName,
             @NonNull UserHandle userHandle) {
         try {
@@ -3433,9 +3484,8 @@ public class AccountManager {
      * @param userHandle The user for which to request.
      * @return The intent to request account access or null if the package
      *     doesn't exist.
-     *
-     * @hide
      */
+    @Hide
     public IntentSender createRequestAccountAccessIntentSenderAsUser(@NonNull Account account,
             @NonNull String packageName, @NonNull UserHandle userHandle) {
         try {
@@ -3447,35 +3497,35 @@ public class AccountManager {
     }
 
     /**
-     * @hide
      * Calling this will invalidate Local Accounts Data Cache which
      * forces the next query in any process to recompute the cache
     */
+    @Hide
     public static void invalidateLocalAccountsDataCaches() {
         PropertyInvalidatedCache.invalidateCache(CACHE_KEY_ACCOUNTS_DATA_PROPERTY);
     }
 
     /**
-     * @hide
      * Calling this will disable account data caching.
     */
+    @Hide
     public void disableLocalAccountCaches() {
         mAccountsForUserCache.disableLocal();
     }
 
     /**
-     * @hide
      * Calling this will invalidate Local Account User Data Cache which
      * forces the next query in any process to recompute the cache
     */
+    @Hide
     public static void invalidateLocalAccountUserDataCaches() {
         PropertyInvalidatedCache.invalidateCache(CACHE_KEY_USER_DATA_PROPERTY);
     }
 
     /**
-     * @hide
      * Calling this will disable user info caching.
     */
+    @Hide
     public void disableLocalUserInfoCaches() {
         mUserDataCache.disableLocal();
     }

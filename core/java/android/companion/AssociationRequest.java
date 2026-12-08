@@ -18,11 +18,13 @@ package android.companion;
 
 import static android.Manifest.permission.ASSOCIATE_COMPANION_DEVICES;
 import static android.Manifest.permission.REQUEST_COMPANION_SELF_MANAGED;
+import static android.companion.CompanionResources.ALLOWED_EXTRA_PERMISSIONS;
 
 import static java.util.Objects.requireNonNull;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -137,10 +139,9 @@ public final class AssociationRequest implements Parcelable {
      * as a wearable sensing device.
      * <p>
      * This profile may only be used by the system.
-     *
-     * @hide
      * @see AssociationRequest.Builder#setDeviceProfile
      */
+    @Hide
     public static final String DEVICE_PROFILE_WEARABLE_SENSING =
             "android.companion.COMPANION_DEVICE_WEARABLE_SENSING";
 
@@ -220,7 +221,7 @@ public final class AssociationRequest implements Parcelable {
     public static final String DEVICE_PROFILE_COMPUTER =
             "android.app.role.COMPANION_DEVICE_COMPUTER";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(value = {DEVICE_PROFILE_WATCH, DEVICE_PROFILE_COMPUTER,
             DEVICE_PROFILE_AUTOMOTIVE_PROJECTION, DEVICE_PROFILE_APP_STREAMING,
@@ -231,9 +232,8 @@ public final class AssociationRequest implements Parcelable {
 
     /**
      * Defines the set of valid permission strings for extra permissions.
-     *
-     * @hide
      */
+    @Hide
     @Target(ElementType.TYPE_USE)
     @StringDef(
             prefix = {"PERMISSION_"},
@@ -301,58 +301,51 @@ public final class AssociationRequest implements Parcelable {
     /**
      * The app package name of the application the association will belong to.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private String mPackageName;
 
     /**
      * The UserId of the user the association will belong to.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @UserIdInt
     private int mUserId;
 
     /**
      * The user-readable description of the device profile's privileges.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private String mDeviceProfilePrivilegesDescription;
 
     /**
      * The time at which his request was created
-     *
-     * @hide
      */
+    @Hide
     private final long mCreationTime;
 
     /**
      * Whether the user-prompt may be skipped once the device is found.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     private boolean mSkipPrompt;
 
     /**
      * The device icon displayed in selfManaged association dialog.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private Icon mDeviceIcon;
 
     /**
      * Requested permissions for profile.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private List<Integer> mRequestedPerms = new ArrayList<>();
 
@@ -365,10 +358,6 @@ public final class AssociationRequest implements Parcelable {
     private final boolean mRemoteAiAgentSupported;
 
     private static final int DISPLAY_NAME_LENGTH_LIMIT = 1024;
-
-    private static final Set<String> ALLOWED_EXTRA_PERMISSIONS = Set.of(
-            PERMISSION_GROUP_NEARBY
-    );
 
     private AssociationRequest(Builder builder) {
         mSingleDevice = builder.mSingleDevice;
@@ -424,8 +413,6 @@ public final class AssociationRequest implements Parcelable {
 
     /**
      * Whether to skip the role grant, permission checks and consent dialog.
-     *
-     * @hide
      * @see Builder#setSkipRoleGrant(boolean)
      */
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
@@ -465,7 +452,7 @@ public final class AssociationRequest implements Parcelable {
         return mRemoteAiAgentSupported;
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public List<Integer> getRequestedPerms() {
         return mRequestedPerms;
@@ -482,43 +469,43 @@ public final class AssociationRequest implements Parcelable {
         return mExtraPermissions;
     }
 
-    /** @hide */
+    @Hide
     public void setPackageName(@NonNull String packageName) {
         mPackageName = packageName;
     }
 
-    /** @hide */
+    @Hide
     public void setUserId(@UserIdInt int userId) {
         mUserId = userId;
     }
 
-    /** @hide */
+    @Hide
     public void setSkipPrompt(boolean value) {
         mSkipPrompt = value;
     }
 
-    /** @hide */
+    @Hide
     public void setDisplayName(CharSequence displayName) {
         validateDisplayName(displayName);
         mDisplayName = displayName;
     }
 
-    /** @hide */
+    @Hide
     public void setAssociatedDevice(AssociatedDevice associatedDevice) {
         mAssociatedDevice = associatedDevice;
     }
 
-    /** @hide */
+    @Hide
     public void setDeviceIcon(Icon deviceIcon) {
         mDeviceIcon = deviceIcon;
     }
 
-    /** @hide */
+    @Hide
     public void setRequestedPerms(List<Integer> perms) {
         mRequestedPerms = perms;
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public List<DeviceFilter<?>> getDeviceFilters() {
@@ -527,9 +514,8 @@ public final class AssociationRequest implements Parcelable {
 
     /**
      * The device that was associated. Will be null for "self-managed" association.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public AssociatedDevice getAssociatedDevice() {
         return mAssociatedDevice;
@@ -538,9 +524,8 @@ public final class AssociationRequest implements Parcelable {
     /**
      * The app package name of the application the association will belong to.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getPackageName() {
         return mPackageName;
@@ -549,9 +534,8 @@ public final class AssociationRequest implements Parcelable {
     /**
      * The UserId of the user the association will belong to.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @UserIdInt
     public int getUserId() {
         return mUserId;
@@ -560,9 +544,8 @@ public final class AssociationRequest implements Parcelable {
     /**
      * The user-readable description of the device profile's privileges.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getDeviceProfilePrivilegesDescription() {
         return mDeviceProfilePrivilegesDescription;
@@ -570,9 +553,8 @@ public final class AssociationRequest implements Parcelable {
 
     /**
      * The time at which his request was created
-     *
-     * @hide
      */
+    @Hide
     public long getCreationTime() {
         return mCreationTime;
     }
@@ -580,9 +562,8 @@ public final class AssociationRequest implements Parcelable {
     /**
      * Whether the user-prompt may be skipped once the device is found.
      * Populated by the system.
-     *
-     * @hide
      */
+    @Hide
     public boolean isSkipPrompt() {
         return mSkipPrompt;
     }
@@ -681,7 +662,7 @@ public final class AssociationRequest implements Parcelable {
         return 0;
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("unchecked")
     AssociationRequest(@NonNull Parcel in) {
         int flg = in.readInt();
@@ -860,8 +841,6 @@ public final class AssociationRequest implements Parcelable {
          *
          * <p>Requires that the device not to have secure lock screen and that there no locked SIM
          * card. See {@link KeyguardManager#isKeyguardSecure()}</p>
-         *
-         * @hide
          */
         @RequiresPermission(ASSOCIATE_COMPANION_DEVICES)
         @SuppressLint("UnflaggedApi") // @TestApi without associated feature.

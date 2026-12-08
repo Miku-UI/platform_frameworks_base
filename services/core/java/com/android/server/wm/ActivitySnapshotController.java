@@ -54,6 +54,7 @@ class ActivitySnapshotController extends AbsAppSnapshotController<ActivityRecord
         ActivitySnapshotCache> {
     private static final boolean DEBUG = false;
     private static final String TAG = AbsAppSnapshotController.TAG;
+    private static final Rect EMPTY_RECT = new Rect();
     // Maximum persisted snapshot count on disk.
     static final int MAX_PERSIST_SNAPSHOT_COUNT = 20;
 
@@ -78,7 +79,6 @@ class ActivitySnapshotController extends AbsAppSnapshotController<ActivityRecord
     @VisibleForTesting
     final ArraySet<ActivityRecord> mPendingLoadActivity = new ArraySet<>();
 
-    private final ArraySet<ActivityRecord> mOnBackPressedActivities = new ArraySet<>();
 
     private final ArrayList<ActivityRecord> mTmpBelowActivities = new ArrayList<>();
     private final ArrayList<WindowContainer> mTmpTransitionParticipants = new ArrayList<>();
@@ -181,20 +181,6 @@ class ActivitySnapshotController extends AbsAppSnapshotController<ActivityRecord
         }
     }
 
-    void addOnBackPressedActivity(ActivityRecord ar) {
-        if (shouldDisableSnapshots()) {
-            return;
-        }
-        mOnBackPressedActivities.add(ar);
-    }
-
-    void clearOnBackPressedActivities() {
-        if (shouldDisableSnapshots()) {
-            return;
-        }
-        mOnBackPressedActivities.clear();
-    }
-
     /**
      * Prepare to collect any change for snapshots processing. Clear all temporary fields.
      */
@@ -212,10 +198,6 @@ class ActivitySnapshotController extends AbsAppSnapshotController<ActivityRecord
         if (shouldDisableSnapshots()) {
             return;
         }
-        for (int i = mOnBackPressedActivities.size() - 1; i >= 0; --i) {
-            handleActivityTransition(mOnBackPressedActivities.valueAt(i));
-        }
-        mOnBackPressedActivities.clear();
         mTmpTransitionParticipants.clear();
         postProcess();
     }
@@ -630,7 +612,7 @@ class ActivitySnapshotController extends AbsAppSnapshotController<ActivityRecord
     @Override
     protected Rect getLetterboxInsets(ActivityRecord topActivity) {
         // Do not capture letterbox for ActivityRecord
-        return Letterbox.EMPTY_RECT;
+        return EMPTY_RECT;
     }
 
     @NonNull

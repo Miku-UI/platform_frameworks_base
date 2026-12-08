@@ -75,6 +75,7 @@ import android.window.TaskFragmentOrganizer;
 import android.window.TaskSnapshot;
 import android.window.WindowOnBackInvokedDispatcher;
 
+import com.android.internal.os.BackgroundThread;
 import com.android.server.LocalServices;
 import com.android.window.flags.Flags;
 
@@ -509,7 +510,6 @@ public class BackNavigationControllerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
     public void isBackInterceptedByRootTask_taskOrganizerIntercepts_nonRootActivity() {
         // Setup: Task with 2 activities, organizer intercepts back.
         CrossActivityTestCase testCase = createTopTaskWithTwoActivities();
@@ -532,7 +532,6 @@ public class BackNavigationControllerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
     public void isBackInterceptedByRootTask_taskOrganizerIntercepts_rootActivity() {
         // Setup: Task with 1 activity (which is the root), organizer intercepts back.
         Task task = createTopTaskWithActivity();
@@ -771,6 +770,11 @@ public class BackNavigationControllerTests extends WindowTestsBase {
         dispatcher.unregisterOnBackInvokedCallback(appCallback);
         assertEquals(systemCallback, dispatcher.getTopCallback());
 
+        if (com.android.window.flags.Flags.offloadSetTopOnBackInvoked()) {
+            // Wait for BackgroundThread to finish posting callback updates to WindowManager
+            waitHandlerIdle(BackgroundThread.getHandler());
+        }
+
         // Verify that this has correctly been propagated to the server and that the
         // BackNavigationInfo object will contain the system callback
         BackNavigationInfo backNavigationInfo = startBackNavigation();
@@ -808,6 +812,7 @@ public class BackNavigationControllerTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_DELEGATE_EMBEDDED_WINDOW_FOCUS_TO_HOST)
     public void registerCallbackFromEmbeddedWindow() {
         final WindowState window = newWindowBuilder("TestWindow", TYPE_APPLICATION).build();
         addToWindowMap(window, true);
@@ -822,13 +827,14 @@ public class BackNavigationControllerTests extends WindowTestsBase {
 
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
         final Session mockSession = mock(Session.class);
+        final IBinder clientToken = mock(IBinder.class);
         final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
-                new EmbeddedWindowController.EmbeddedWindow(mockSession, mWm, mock(IBinder.class),
-                        null /* hostWindow */, 0 /* callingUid */,
-                        0 /* callingPid */, TYPE_APPLICATION_OVERLAY, 0 /* displayId */,
+                new EmbeddedWindowController.EmbeddedWindow(mockSession, mWm, clientToken,
+                        null /* hostWindow */, 0 /* callingUid */, 0 /* callingPid */,
+                        "" /* callingPackage */, TYPE_APPLICATION_OVERLAY, 0 /* displayId */,
                         inputTransferToken, "inputHandleName", true /* isFocusable */);
         InputChannel channel = embeddedWindow.openInputChannel();
-        mWm.mEmbeddedWindowController.add(mock(IBinder.class), embeddedWindow);
+        mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
 
         final IOnBackInvokedCallback embedCallback = createOnBackInvokedCallback();
         embeddedWindow.setOnBackInvokedCallbackInfo(
@@ -837,6 +843,8 @@ public class BackNavigationControllerTests extends WindowTestsBase {
                         OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                         /* isAnimationCallback = */ false, OVERRIDE_UNDEFINED));
         // Simulate embedded window grant input focus while the focus window remain unchange.
+        doReturn(true).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
         mWm.grantEmbeddedWindowFocus(mockSession, inputTransferToken, true /* grantFocus */);
         BackNavigationInfo backNavigationInfo1 = startBackNavigation();
         assertThat(backNavigationInfo1.getOnBackInvokedCallback()).isEqualTo(embedCallback);
@@ -848,17 +856,71 @@ public class BackNavigationControllerTests extends WindowTestsBase {
         // Simulate embedded window lost input focus while the focus window remain unchange.
         mWm.grantEmbeddedWindowFocus(mockSession, inputTransferToken, false /* grantFocus */);
         BackNavigationInfo backNavigationInfo2 = startBackNavigation();
+        assertThat(backNavigationInfo2).isNotNull();
         assertThat(backNavigationInfo2.getOnBackInvokedCallback()).isEqualTo(windowCallback);
+        mWm.mEmbeddedWindowController.remove(clientToken);
+        doReturn(false).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
         channel.dispose();
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_DELEGATE_EMBEDDED_WINDOW_FOCUS_TO_HOST)
+    public void startBackNavigation_standaloneEmbeddedWindow_windowNull() {
+        final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
+        final Session mockSession = mock(Session.class);
+        final IBinder clientToken = mock(IBinder.class);
+        final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                new EmbeddedWindowController.EmbeddedWindow(mockSession, mWm, clientToken,
+                        null /* hostWindow */, 0 /* callingUid */, 0 /* callingPid */,
+                        "" /* callingPackage */, TYPE_APPLICATION_OVERLAY, 0 /* displayId */,
+                        inputTransferToken, "inputHandleName", true /* isFocusable */);
+        InputChannel channel = embeddedWindow.openInputChannel();
+        mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
+
+        final IOnBackInvokedCallback embedCallback = createOnBackInvokedCallback();
+        embeddedWindow.setOnBackInvokedCallbackInfo(
+                new OnBackInvokedCallbackInfo(
+                        embedCallback,
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                        /* isAnimationCallback = */ false, OVERRIDE_UNDEFINED));
+
+        // When window is null and embedded window has focus, it should route to
+        // embedded window if transient recents transition is running.
+        doReturn(true).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
+        embeddedWindow.setIsFocused(true);
+        BackNavigationInfo backNavigationInfo = startBackNavigation();
+        assertThat(backNavigationInfo).isNotNull();
+        assertThat(backNavigationInfo.getOnBackInvokedCallback()).isEqualTo(embedCallback);
+
+        // When transient launch is not running, should return null even if focused.
+        backNavigationInfo.onBackNavigationFinished(false);
+        mBackNavigationController.clearBackAnimations(true);
+        doReturn(false).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
+        assertThat(startBackNavigation()).isNull();
+
+        // When embedded window loses focus while transient launch is running, return null.
+        doReturn(true).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
+        embeddedWindow.setIsFocused(false);
+        assertThat(startBackNavigation()).isNull();
+        mWm.mEmbeddedWindowController.remove(clientToken);
+        doReturn(false).when(mDefaultDisplay.mTransitionController).hasTransientLaunch(
+                mDefaultDisplay);
+        channel.dispose();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CLEAR_BACK_ANIMATIONS_ON_CANCELLED_NAVIGATION)
     public void testWindowFocusChangeCancelNavigation() {
         Task task = createTopTaskWithActivity();
         withSystemCallback(task);
         WindowState focusWindow = task.getTopVisibleAppMainWindow();
         final CountDownLatch navigationObserver = new CountDownLatch(1);
         startBackNavigation(navigationObserver);
+        assertTrue(mBackNavigationController.isMonitoringFinishTransition());
 
         mBackNavigationController.onFocusChanged(null);
         assertEquals("change focus to null, callback should not have been called",
@@ -872,6 +934,8 @@ public class BackNavigationControllerTests extends WindowTestsBase {
         mBackNavigationController.onFocusChanged(newWindow);
         assertEquals("Focus change, callback should have been called",
                 0, navigationObserver.getCount());
+        // Verify that clearBackAnimations() executed and cleared mObserver
+        assertFalse(mBackNavigationController.isMonitoringFinishTransition());
     }
 
     @Test
@@ -973,7 +1037,8 @@ public class BackNavigationControllerTests extends WindowTestsBase {
     private IOnBackInvokedCallback createOnBackInvokedCallback() {
         return new IOnBackInvokedCallback.Stub() {
             @Override
-            public void onBackStarted(BackMotionEvent backMotionEvent) {
+            public void onBackStarted(BackMotionEvent backMotionEvent,
+                    boolean appGenerateProgressAllowed) {
             }
 
             @Override
@@ -1041,6 +1106,7 @@ public class BackNavigationControllerTests extends WindowTestsBase {
         final Resources resourcesSpy = Mockito.spy(contextSpy.getResources());
 
         spyOn(mAtm.mTaskOrganizerController);
+        spyOn(mWm.mStartingSurfaceController);
         when(contextSpy.getResources()).thenReturn(resourcesSpy);
 
         MockitoSession mockitoSession = mockitoSession().mockStatic(BackNavigationController.class)
@@ -1076,7 +1142,7 @@ public class BackNavigationControllerTests extends WindowTestsBase {
                         task);
         assertTrue(toHomeBuilder.mIsLaunchBehind);
         toHomeBuilder.build();
-        verify(mAtm.mTaskOrganizerController, never()).addWindowlessStartingSurface(
+        verify(mWm.mStartingSurfaceController, never()).addWindowlessStartingSurface(
                 any(), any(), any(), any(), any(), any());
         animationHandler.clearBackAnimateTarget(true);
         openActivities.clear();
@@ -1097,10 +1163,10 @@ public class BackNavigationControllerTests extends WindowTestsBase {
         assertFalse(toActivityBuilder.mIsLaunchBehind);
         toActivityBuilder.build();
         if (preferWindowlessSurface) {
-            verify(mAtm.mTaskOrganizerController).addWindowlessStartingSurface(
+            verify(mWm.mStartingSurfaceController).addWindowlessStartingSurface(
                     any(), any(), any(), any(), any(), any());
         } else {
-            verify(mAtm.mTaskOrganizerController, never()).addWindowlessStartingSurface(
+            verify(mWm.mStartingSurfaceController, never()).addWindowlessStartingSurface(
                     any(), any(), any(), any(), any(),  any());
         }
     }

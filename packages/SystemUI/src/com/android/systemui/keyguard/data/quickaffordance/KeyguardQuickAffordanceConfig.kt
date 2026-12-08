@@ -18,6 +18,7 @@
 package com.android.systemui.keyguard.data.quickaffordance
 
 import android.app.AlertDialog
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -41,6 +42,9 @@ interface KeyguardQuickAffordanceConfig {
      * Used to populate the lock screen.
      */
     val lockScreenState: Flow<LockScreenState>
+
+    /** The package name where [pickerIconResourceId] is hosted. */
+    fun pickerIconPackageName(): String? = null
 
     /**
      * Returns a user-visible [String] that should be shown as the name for the option in the
@@ -70,45 +74,96 @@ interface KeyguardQuickAffordanceConfig {
 
         /** The picker shows the item for selecting this affordance as it normally would. */
         data class Default(
-            /** Optional [Intent] to use to start an activity to configure this affordance. */
-            val configureIntent: Intent? = null
-        ) : PickerScreenState()
+            /**
+             * Optional [Intent] to use to start an activity to configure this affordance. If this
+             * is supplied, this quick affordance is no longer "selectable"
+             */
+            val configureIntent: Intent? = null,
+            /**
+             * Optional title for deletion confirmation dialog. All deletion fields must be null or
+             * all must be non-null.
+             */
+            val deleteTitle: String? = null,
+            /**
+             * Optional description for deletion confirmation dialog. All deletion fields must be
+             * null or all must be non-null.
+             */
+            val deleteDescription: String? = null,
+            /**
+             * Optional [PendingIntent] to execute when deletion is confirmed. All deletion fields
+             * must be null or all must be non-null.
+             */
+            val deleteConfirmationActionIntent: PendingIntent? = null,
+        ) : PickerScreenState() {
+            init {
+                val allDeletionFieldsNull =
+                    deleteTitle == null &&
+                        deleteDescription == null &&
+                        deleteConfirmationActionIntent == null
+                val allDeletionFieldsNonNull =
+                    deleteTitle != null &&
+                        deleteDescription != null &&
+                        deleteConfirmationActionIntent != null
+                check(allDeletionFieldsNull || allDeletionFieldsNonNull) {
+                    """
+                    deleteTitle, deleteDescription, and deleteConfirmationActionIntent must either all be null or all be non-null!
+                    """
+                        .trimIndent()
+                }
+            }
+        }
 
         /**
          * The picker does not show an item for selecting this affordance as it is not supported on
-         * the device at all. For example, missing hardware requirements.
+         * the device at all. For example, missing hardware requirements. This can happen in the
+         * case of a severe misconfiguration, as well.
          */
         object UnavailableOnDevice : PickerScreenState()
 
         /**
          * The picker shows the item for selecting this affordance as disabled. Clicking on it will
-         * show the given instructions to the user. If [actionText] and [actionIntent] are provided
-         * (optional) a button will be shown to open an activity to help the user complete the steps
-         * described in the instructions.
+         * show the given instructions to the user. If [enablementActionText] and
+         * [enablementActionIntent] are provided (optional) a button will be shown to open an
+         * activity to help the user complete the steps described in the instructions.
          */
         data class Disabled(
-            /** Human-readable explanation as to why the quick affordance is current disabled. */
-            val explanation: String,
+            /**
+             * Optional title for a dialog that can be shown to the user when they click on the
+             * disabled affordance.
+             */
+            val enablementTitle: String? = null,
+            /**
+             * Human-readable explanation as to why the quick affordance is current disabled. Must
+             * not be empty.
+             */
+            val enablementExplanation: String,
             /**
              * Optional text to display on a button that the user can click to start a flow to go
-             * and set up the quick affordance and make it enabled.
+             * and set up the quick affordance and make it enabled. Must not be null/empty if
+             * [enablementActionIntent] is null/empty
              */
-            val actionText: String? = null,
+            val enablementActionText: String? = null,
             /**
              * Optional [Intent] that opens an `Activity` for the user to be able to set up the
-             * quick affordance and make it enabled.
+             * quick affordance and make it enabled. Must not be null/empty if
+             * [enablementActionText] is null/empty
              */
-            val actionIntent: Intent? = null,
+            val enablementActionIntent: Intent? = null,
+            /**
+             * Optional [Intent] that opens an `Activity` when the user cancels the enablement
+             * dialog.
+             */
+            val enablementCancelIntent: Intent? = null,
         ) : PickerScreenState() {
             init {
-                check(explanation.isNotEmpty()) { "Explanation must not be empty!" }
+                check(enablementExplanation.isNotEmpty()) { "Explanation must not be empty!" }
                 check(
-                    (actionText.isNullOrEmpty() && actionIntent == null) ||
-                        (!actionText.isNullOrEmpty() && actionIntent != null)
+                    (enablementActionText.isNullOrEmpty() && enablementActionIntent == null) ||
+                        (!enablementActionText.isNullOrEmpty() && enablementActionIntent != null)
                 ) {
                     """
-                        actionText and actionIntent must either both be null/empty or both be
-                        non-null and non-empty!
+                    enablementActionText and enablementActionIntent must either both be null/empty or both be
+                    non-null and non-empty!
                     """
                         .trimIndent()
                 }

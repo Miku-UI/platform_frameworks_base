@@ -17,9 +17,11 @@
 package android.service.personalcontext.hint;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.insight.ActionableInsight;
 import android.service.personalcontext.insight.ContextInsight;
@@ -29,12 +31,11 @@ import java.util.UUID;
 /**
  * A hint that contains a reference to a {@link ContextInsight}.
  *
- * <p>This is used when a component wants to signal that information is related to an insight that
- * was previously delivered.
+ * <p>An insight publisher may use this hint to signal that the details related to a previously
+ * published {@link ContextInsight} have changed.
  *
  * @see android.service.personalcontext.insight.interaction.ReturnHintReport
  * @see ActionableInsight#createReturnHintReport()
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -45,24 +46,38 @@ public final class InsightReferenceHint extends ContextHint {
 
     /**
      * Creates a new {@link InsightReferenceHint}.
-     *
-     * @hide
      */
+    @Hide
     public InsightReferenceHint(ContextInsight insight) {
-        super(new ConstructorParams.Builder().build());
+        this(new ConstructorParams.Builder().build(), insight.getInsightId());
+    }
 
-        mInsightId = insight.getInsightId();
+    /** Public to aid in conversions between service and app package types. */
+    @Hide
+    public InsightReferenceHint(ConstructorParams baseParams, UUID insightId) {
+        super(baseParams);
+
+        mInsightId = insightId;
     }
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     InsightReferenceHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
-        super(baseParams);
+        this(baseParams, UUID.fromString(bundle.getString(KEY_INSIGHT_ID)));
+    }
 
-        mInsightId = UUID.fromString(bundle.getString(KEY_INSIGHT_ID));
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    InsightReferenceHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                UUID.fromString(src.readString8()));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeString8(mInsightId.toString());
     }
 
     /** Get the {@link ContextInsight} contained in this hint. */
@@ -71,10 +86,9 @@ public final class InsightReferenceHint extends ContextHint {
         return mInsightId;
     }
 
-    /** @hide */
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_INSIGHT_REFERENCE;
     }
 

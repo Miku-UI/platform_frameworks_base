@@ -16,6 +16,7 @@
 
 package android.text.method;
 
+import android.annotation.Hide;
 import android.app.compat.CompatChanges;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -36,7 +37,6 @@ import android.view.KeyEvent;
 import android.view.View;
 
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.text.flags.Flags;
 
 import java.lang.ref.WeakReference;
 
@@ -124,9 +124,6 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
      * @return whether the character being inserted should be capitalized.
      */
     public static boolean shouldCap(Capitalize cap, CharSequence cs, int off) {
-        int i;
-        char c;
-
         if (cap == Capitalize.NONE) {
             return false;
         }
@@ -264,10 +261,10 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
                 if (mSystemObserver != null) {
                     context.getContentResolver().unregisterContentObserver(mSystemObserver);
                 }
-                if (mShowSecretsUnregisterRunnable != null) {
-                    mShowSecretsUnregisterRunnable.run();
-                }
                 mContextRef.clear();
+            }
+            if (mShowSecretsUnregisterRunnable != null) {
+                mShowSecretsUnregisterRunnable.run();
             }
             mSystemObserver = null;
             mShowSecretsUnregisterRunnable = null;
@@ -277,6 +274,19 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
     }
 
     private void initPrefs(Context context) {
+        if (mContextRef != null) {
+            if (mSystemObserver != null) {
+                Context oldContext = mContextRef.get();
+                Context ctxForUnregister = oldContext != null ? oldContext : context;
+                ctxForUnregister.getContentResolver().unregisterContentObserver(mSystemObserver);
+            }
+            if (mShowSecretsUnregisterRunnable != null) {
+                mShowSecretsUnregisterRunnable.run();
+            }
+            mSystemObserver = null;
+            mShowSecretsUnregisterRunnable = null;
+        }
+
         mContextRef = new WeakReference<>(context);
         final ContentResolver contentResolver = context.getContentResolver();
 
@@ -285,8 +295,7 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
             contentResolver.registerContentObserver(
                     Settings.System.CONTENT_URI, true, mSystemObserver);
         }
-        if (Flags.splitShowPasswordsToTouchAndPhysical()
-                && CompatChanges.isChangeEnabled(
+        if (CompatChanges.isChangeEnabled(
                         ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
             if (mShowSecretsUnregisterRunnable == null) {
                 mShowSecretsUnregisterRunnable =
@@ -331,8 +340,7 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
         boolean touch = false;
         boolean physical = false;
 
-        if (Flags.splitShowPasswordsToTouchAndPhysical()
-                && CompatChanges.isChangeEnabled(
+        if (CompatChanges.isChangeEnabled(
                         ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
             touch = ShowSecretsSetting.shouldShowTouchInput(context);
             physical = ShowSecretsSetting.shouldShowPhysicalInput(context);
@@ -347,11 +355,14 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
                         | (physical ? SHOW_PASSWORD_PHYSICAL : 0);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public int getPrefs(Context context) {
         synchronized (this) {
-            if (!mPrefsInited || mContextRef.refersTo(null)) {
+            if (!mPrefsInited
+                    || mContextRef == null
+                    || mContextRef.refersTo(null)
+                    || context != mContextRef.get()) {
                 initPrefs(context);
             }
         }

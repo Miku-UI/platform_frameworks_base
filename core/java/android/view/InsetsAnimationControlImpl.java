@@ -17,14 +17,6 @@
 package android.view;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_UNDEFINED;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.CURRENT_ALPHA;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.IS_CANCELLED;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.IS_FINISHED;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_ALPHA;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_FRACTION;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_INSETS;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.SHOWN_ON_FINISH;
-import static android.internal.perfetto.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.TMP_MATRIX;
 import static android.view.EventLogTags.IMF_IME_ANIM_CANCEL;
 import static android.view.EventLogTags.IMF_IME_ANIM_FINISH;
 import static android.view.EventLogTags.IMF_IME_ANIM_START;
@@ -45,8 +37,17 @@ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
 import static android.view.inputmethod.ImeTracker.DEBUG_IME_VISIBILITY;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.CURRENT_ALPHA;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.IS_CANCELLED;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.IS_FINISHED;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_ALPHA;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_FRACTION;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.PENDING_INSETS;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.SHOWN_ON_FINISH;
+import static com.android.internal.tracing.winscope.protos.Insetsanimationcontrolimpl.InsetsAnimationControlImplProto.TMP_MATRIX;
 
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.res.CompatibilityInfo;
@@ -79,9 +80,8 @@ import java.util.Objects;
  *
  * This class coordinates the leashes for the upstream caller by managing the translation and the
  * alpha during the insets animation. It also updates the {@link InsetsState} if requested.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class InsetsAnimationControlImpl implements InternalInsetsAnimationController,
         InsetsAnimationControlRunner {
@@ -204,6 +204,16 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
     private final ImeTracker.Token mStatsToken;
 
     /**
+     * Whether the animation was triggered by predictive back.
+     */
+    private final boolean mFromPredictiveBack;
+
+    /**
+     * Whether there was an animation callback registered when the animation was started.
+     */
+    private final boolean mHasAnimationCallback;
+
+    /**
      * The current insets values applied to the window.
      */
     @NonNull
@@ -273,7 +283,8 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
             @NonNull InsetsAnimationSpec insetsAnimationSpec, @AnimationType int animationType,
             @LayoutInsetsDuringAnimation int layoutInsetsDuringAnimation,
             @Nullable CompatibilityInfo.Translator translator,
-            @Nullable ImeTracker.Token statsToken) {
+            @Nullable ImeTracker.Token statsToken, boolean hasAnimationCallback,
+            boolean fromPredictiveBack) {
         mControls = controls;
         mListener = listener;
         mTypes = types;
@@ -316,6 +327,8 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
         mLayoutInsetsDuringAnimation = layoutInsetsDuringAnimation;
         mTranslator = translator;
         mStatsToken = statsToken;
+        mHasAnimationCallback = hasAnimationCallback;
+        mFromPredictiveBack = fromPredictiveBack;
         if (DEBUG_IME_VISIBILITY && (types & ime()) != 0) {
             EventLog.writeEvent(IMF_IME_ANIM_START,
                     mStatsToken != null ? mStatsToken.getTag() : ImeTracker.TOKEN_NONE,
@@ -420,10 +433,14 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
 
     @Override
     public boolean hasAnimationCallback() {
-        if (mListener instanceof InsetsController.InternalAnimationControlListener listener) {
-            return listener.hasAnimationCallbacks();
+        if (com.android.window.flags.Flags.predictiveBackSyncedImeAnimation()) {
+            return mHasAnimationCallback;
+        } else {
+            if (mListener instanceof InsetsController.InternalAnimationControlListener listener) {
+                return listener.hasAnimationCallbacks();
+            }
+            return false;
         }
-        return false;
     }
 
     @Override
@@ -436,6 +453,11 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
     @Nullable
     public ImeTracker.Token getStatsToken() {
         return mStatsToken;
+    }
+
+    @Override
+    public boolean isFromPredictiveBack() {
+        return mFromPredictiveBack;
     }
 
     @Override
@@ -490,6 +512,9 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
         updateLeashesForSide(SIDE_TOP, offset.top, params, outState, mPendingAlpha);
         updateLeashesForSide(SIDE_RIGHT, offset.right, params, outState, mPendingAlpha);
         updateLeashesForSide(SIDE_BOTTOM, offset.bottom, params, outState, mPendingAlpha);
+        if (com.android.window.flags.Flags.updateSideNoneLeashesDuringAnimation()) {
+            updateLeashesForSide(SIDE_NONE, 0, params, outState, mPendingAlpha);
+        }
 
         mSurfaceParamsApplier.applySurfaceParams(params.toArray(new SurfaceParams[0]));
         mCurrentInsets = mPendingInsets;

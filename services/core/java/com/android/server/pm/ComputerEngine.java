@@ -65,6 +65,7 @@ import static com.android.server.pm.resolution.ComponentResolver.RESOLVE_PRIORIT
 
 import android.Manifest;
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
@@ -481,6 +482,40 @@ public class ComputerEngine implements Computer {
         mService = args.service;
     }
 
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    ComputerEngine(com.android.server.pm.Settings settings, UserManagerService userManager,
+                   PackageManagerServiceInjector injector, AppsFilterSnapshot appsFilter,
+                   int version) {
+        mSettings = new Settings(settings);
+        mVersion = version;
+        mIsolatedOwners = new WatchedSparseIntArray();
+        mPackages = new WatchedArrayMap<String, AndroidPackage>();
+        mInstrumentation = new WatchedArrayMap<ComponentName, ParsedInstrumentation>();
+        mSharedLibraries = null;
+        mLocalResolveComponentName = null;
+        mResolveActivity = null;
+        mWebInstantAppsDisabled = new WatchedSparseBooleanArray();
+        mLocalInstantAppInstallerActivity = null;
+        mInstantAppInstallerInfo = null;
+        mInstantAppRegistry = null;
+        mLocalAndroidApplication = null;
+        mAppsFilter = appsFilter;
+        mFrozenPackages = new WatchedArrayMap<>();
+        mAppPredictionServicePackage = null;
+        mContext = injector != null ? injector.getContext() : null;
+        mUserManager = userManager;
+        mPermissionManager = null;
+        mApexManager = null;
+        mInjector = injector;
+        mComponentResolver = null;
+        mInstantAppResolverConnection = null;
+        mDefaultAppProvider = null;
+        mDomainVerificationManager = null;
+        mExternalSourcesPolicy = null;
+        mCrossProfileIntentResolverEngine = null;
+        mService = null;
+    }
+
     @Override
     public int getVersion() {
         return mVersion;
@@ -512,9 +547,9 @@ public class ComputerEngine implements Computer {
         flags |= PackageManager.MATCH_QUARANTINED_COMPONENTS;
 
         final String instantAppPkgName = getInstantAppPackageName(filterCallingUid);
-        enforceCrossUserPermission(Binder.getCallingUid(), userId,
+        enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
                 false /* requireFullPermission */, false /* checkShell */,
-                "query intent activities");
+                false /* requirePermissionWhenSameUser */, "query intent activities");
         final String pkgName = intent.getPackage();
         Intent originalIntent = null;
         ComponentName comp = intent.getComponent();
@@ -650,7 +685,7 @@ public class ComputerEngine implements Computer {
             int userId, int callingUid, int callingPid,
             boolean includeInstantApps, boolean resolveForStart) {
         if (!mUserManager.exists(userId)) return Collections.emptyList();
-        enforceCrossUserOrProfilePermission(Binder.getCallingUid(),
+        enforceCrossUserOrProfilePermission(Binder.getCallingPid(), Binder.getCallingUid(),
                 userId,
                 false /*requireFullPermission*/,
                 false /*checkShell*/,
@@ -903,9 +938,9 @@ public class ComputerEngine implements Computer {
         flags = updateFlagsForComponent(flags, userId);
 
         if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
-            enforceCrossUserPermission(Binder.getCallingUid(), userId,
+            enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
                     false /* requireFullPermission */, false /* checkShell */,
-                    "get activity info");
+                    false /* requirePermissionWhenSameUser */, "get activity info");
         }
 
         return getActivityInfoInternalBody(component, flags, filterCallingUid, userId);
@@ -928,8 +963,11 @@ public class ComputerEngine implements Computer {
                     ps, filterCallingUid, component, TYPE_ACTIVITY, userId)) {
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, filterCallingUid);
             return PackageInfoUtils.generateActivityInfo(pkg,
-                    a, flags, ps.getUserStateOrDefault(userId), userId, ps);
+                    a, flags, ps.getUserStateOrDefault(userId), userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
         if (resolveComponentName().equals(component)) {
             return PackageInfoUtils.generateDelegateActivityInfo(mResolveActivity,
@@ -966,14 +1004,17 @@ public class ComputerEngine implements Computer {
                 return null;
             }
             if (ps.getAndroidPackage() == null) {
-                final PackageInfo pInfo = generatePackageInfo(ps, flags, userId);
+                final PackageInfo pInfo = generatePackageInfo(ps, flags, userId, filterCallingUid);
                 if (pInfo != null) {
                     return pInfo.applicationInfo;
                 }
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, filterCallingUid);
             ApplicationInfo ai = PackageInfoUtils.generateApplicationInfo(ps.getPkg(),
-                    flags, ps.getUserStateOrDefault(userId), userId, ps);
+                    flags, ps.getUserStateOrDefault(userId), userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (ai != null) {
                 ai.packageName = resolveExternalPackageName(ps.getPkg());
             }
@@ -1000,9 +1041,9 @@ public class ComputerEngine implements Computer {
         flags = updateFlagsForApplication(flags, userId);
 
         if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
-            enforceCrossUserPermission(Binder.getCallingUid(), userId,
+            enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
                     false /* requireFullPermission */, false /* checkShell */,
-                    "get application info");
+                    false /* requirePermissionWhenSameUser */, "get application info");
         }
 
         return getApplicationInfoInternalBody(packageName, flags, filterCallingUid, userId);
@@ -1036,8 +1077,11 @@ public class ComputerEngine implements Computer {
                 return null;
             }
             // Note: isEnabledLP() does not apply here - always return info
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, filterCallingUid);
             ApplicationInfo ai = PackageInfoUtils.generateApplicationInfo(
-                    p, flags, ps.getUserStateOrDefault(userId), userId, ps);
+                    p, flags, ps.getUserStateOrDefault(userId), userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (ai != null) {
                 ai.packageName = resolveExternalPackageName(p);
             }
@@ -1484,11 +1528,15 @@ public class ComputerEngine implements Computer {
 
     public final PackageInfo generatePackageInfo(PackageStateInternal ps,
             @PackageManager.PackageInfoFlagsBits long flags, int userId) {
+        return generatePackageInfo(ps, flags, userId, Binder.getCallingUid());
+    }
+
+    public final PackageInfo generatePackageInfo(PackageStateInternal ps,
+            @PackageManager.PackageInfoFlagsBits long flags, int userId, int callingUid) {
         if (!mUserManager.exists(userId)) return null;
         if (ps == null) {
             return null;
         }
-        final int callingUid = Binder.getCallingUid();
         // Filter out ephemeral app metadata:
         //   * The system/shell/root can see metadata for any app
         //   * An installed app can see metadata for 1) other installed apps
@@ -1499,8 +1547,11 @@ public class ComputerEngine implements Computer {
             return null;
         }
 
-        if ((flags & MATCH_UNINSTALLED_PACKAGES) != 0
-                && ps.isSystem()) {
+        final boolean shouldFixSystemAppInstalledInUserBehavior =
+                shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
+
+        if (!shouldFixSystemAppInstalledInUserBehavior
+                && (flags & MATCH_UNINSTALLED_PACKAGES) != 0 && ps.isSystem()) {
             flags |= MATCH_ANY_USER;
         }
 
@@ -1521,7 +1572,8 @@ public class ComputerEngine implements Computer {
 
             PackageInfo packageInfo = PackageInfoUtils.generate(p, gids, flags,
                     state.getFirstInstallTimeMillis(), ps.getLastUpdateTime(), installedPermissions,
-                    grantedPermissions, state, userId, ps);
+                    grantedPermissions, state, userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
 
             if (packageInfo == null) {
                 return null;
@@ -1601,8 +1653,9 @@ public class ComputerEngine implements Computer {
             long flags, int filterCallingUid, int userId) {
         if (!mUserManager.exists(userId)) return null;
         flags = updateFlagsForPackage(flags, userId);
-        enforceCrossUserPermission(Binder.getCallingUid(), userId,
-                false /* requireFullPermission */, false /* checkShell */, "get package info");
+        enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "get package info");
 
         return getPackageInfoInternalBody(packageName, versionCode, flags, filterCallingUid,
                 userId);
@@ -1701,14 +1754,16 @@ public class ComputerEngine implements Computer {
 
     public final PackageInfoList getInstalledPackages(long flags, int userId) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         if (getInstantAppPackageName(callingUid) != null) {
             return PackageInfoList.emptyList();
         }
         if (!mUserManager.exists(userId)) return PackageInfoList.emptyList();
         final long updatedFlags = updateFlagsForPackage(flags, userId);
 
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "get installed packages");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "get installed packages");
 
         Slog.i(TAG, "getInstalledPackages: callingUid=" + callingUid + " flags=" + flags
                + " updatedFlags=" + updatedFlags + " userId=" + userId);
@@ -1752,7 +1807,7 @@ public class ComputerEngine implements Computer {
                 if (shouldFilterApplication(ps, callingUid, userId)) {
                     continue;
                 }
-                final PackageInfo pi = generatePackageInfo(ps, flags, userId);
+                final PackageInfo pi = generatePackageInfo(ps, flags, userId, callingUid);
                 if (pi != null) {
                     list.add(pi);
                 }
@@ -1780,7 +1835,7 @@ public class ComputerEngine implements Computer {
                 if (shouldFilterApplication(ps, callingUid, userId)) {
                     continue;
                 }
-                final PackageInfo pi = generatePackageInfo(ps, flags, userId);
+                final PackageInfo pi = generatePackageInfo(ps, flags, userId, callingUid);
                 if (pi != null) {
                     list.add(pi);
                 }
@@ -1829,8 +1884,9 @@ public class ComputerEngine implements Computer {
             @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
         if (!mUserManager.exists(userId)) return null;
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         flags = updateFlagsForComponent(flags, userId);
-        enforceCrossUserOrProfilePermission(callingUid, userId,
+        enforceCrossUserOrProfilePermission(callingPid, callingUid, userId,
                 false /* requireFullPermission */,
                 false /* checkShell */, "get service info");
         return getServiceInfoBody(component, flags, userId, callingUid);
@@ -1855,8 +1911,11 @@ public class ComputerEngine implements Computer {
                     ps, callingUid, component, TYPE_SERVICE, userId)) {
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
             return PackageInfoUtils.generateServiceInfo(pkg,
-                    s, flags, ps.getUserStateOrDefault(userId), userId, ps);
+                    s, flags, ps.getUserStateOrDefault(userId), userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
         return null;
     }
@@ -2224,26 +2283,47 @@ public class ComputerEngine implements Computer {
                 userId, flags);
     }
 
+    /**
+     * Internal helper to determine whether the calling process/UID has permission to access
+     * a target user ID.
+     *
+     * @param callingPid Process ID of the caller (used when checking
+     *        INTERACT_ACROSS_USERS_SINGLETON)
+     * @param callingUid UID of the caller
+     * @param callingUserId User ID derived from callingUid
+     * @param userId Target user ID to access
+     * @param requireFullOrSingletonPermission When {@code true}, requires
+     *        INTERACT_ACROSS_USERS_FULL, or INTERACT_ACROSS_USERS_SINGLETON (if feature enabled)
+     * @param requirePermissionWhenSameUser When {@code true}, still requires cross-user
+     *        permission even if callingUserId == userId
+     * @return {@code true} if cross-user permission is granted, {@code false} otherwise
+     */
     private boolean hasCrossUserPermission(
-            int callingUid, int callingUserId, int userId, boolean requireFullPermission,
-            boolean requirePermissionWhenSameUser) {
+            int callingPid, int callingUid, int callingUserId, int userId,
+            boolean requireFullOrSingletonPermission, boolean requirePermissionWhenSameUser) {
         if (!requirePermissionWhenSameUser && userId == callingUserId) {
             return true;
         }
         if (PackageManagerServiceUtils.isSystemOrRoot(callingUid)) {
             return true;
         }
-        boolean permissionGranted = requireFullPermission ? hasPermission(
-                Manifest.permission.INTERACT_ACROSS_USERS_FULL, callingUid)
-                : (hasPermission(
-                        android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, callingUid)
-                        || hasPermission(Manifest.permission.INTERACT_ACROSS_USERS, callingUid));
-        if (!permissionGranted) {
-            if (Process.isIsolatedUid(callingUid) && isKnownIsolatedComputeApp(callingUid)) {
-                return checkIsolatedOwnerHasPermission(callingUid, requireFullPermission);
-            }
+        if (hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, callingUid)) {
+            return true;
         }
-        return permissionGranted;
+        if (android.multiuser.Flags.singletonProcessPermissionFeature()
+                && hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON,
+                        callingPid, callingUid)) {
+            return true;
+        }
+        if (!requireFullOrSingletonPermission
+                && hasPermission(Manifest.permission.INTERACT_ACROSS_USERS, callingUid)) {
+            return true;
+        }
+        if (Process.isIsolatedUid(callingUid) && isKnownIsolatedComputeApp(callingUid)) {
+            return checkIsolatedOwnerHasPermission(callingPid, callingUid,
+                    requireFullOrSingletonPermission);
+        }
+        return false;
     }
 
     /**
@@ -2254,27 +2334,59 @@ public class ComputerEngine implements Computer {
         return resolveInfos.size() > 0 && resolveInfos.get(0).priority >= 0;
     }
 
-    private boolean hasPermission(String permission) {
-        return mContext.checkCallingOrSelfPermission(permission)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
+    /**
+     * Helper to check a permission for a specific UID using Process.INVALID_PID.
+     *
+     * @param permission The permission to check
+     * @param uid UID of the caller
+     * @return {@code true} if permission is granted, {@code false} otherwise
+     */
+    @SuppressWarnings("AndroidFrameworkRequiresPermission")
     private boolean hasPermission(String permission, int uid) {
         return mContext.checkPermission(permission, Process.INVALID_PID, uid)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
     /**
-     * Since isolated process cannot hold permissions, we check the permissions on the owner app
-     * for known isolated_compute_app cases because they belong to the same package.
+     * Helper to check a permission for a specific PID and UID pair.
+     *
+     * @param permission The permission to check
+     * @param pid Process ID of the caller
+     * @param uid UID of the caller
+     * @return {@code true} if permission is granted, {@code false} otherwise
      */
-    private boolean checkIsolatedOwnerHasPermission(int callingUid, boolean requireFullPermission) {
+    @SuppressWarnings("AndroidFrameworkRequiresPermission")
+    private boolean hasPermission(String permission, int pid, int uid) {
+        return mContext.checkPermission(permission, pid, uid)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Since isolated processes cannot hold permissions, we check the permissions on the owner app
+     * for known isolated_compute_app cases because they belong to the same package.
+     *
+     * @param callingPid Process ID of the caller
+     * @param callingUid UID of the isolated process
+     * @param requireFullOrSingletonPermission Whether full or singleton cross-user permission is
+     *        required
+     * @return {@code true} if owner has permission, {@code false} otherwise
+     */
+    private boolean checkIsolatedOwnerHasPermission(int callingPid, int callingUid,
+            boolean requireFullOrSingletonPermission) {
         int ownerUid = getIsolatedOwner(callingUid);
-        if (requireFullPermission) {
-            return hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, ownerUid);
+        if (hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, ownerUid)) {
+            return true;
         }
-        return hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL, ownerUid)
-                || hasPermission(Manifest.permission.INTERACT_ACROSS_USERS, ownerUid);
+        if (android.multiuser.Flags.singletonProcessPermissionFeature()
+                && hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON,
+                        callingPid, ownerUid)) {
+            return true;
+        }
+        if (!requireFullOrSingletonPermission
+                && hasPermission(Manifest.permission.INTERACT_ACROSS_USERS, ownerUid)) {
+            return true;
+        }
+        return false;
     }
 
     public final boolean isCallerSameApp(String packageName, int uid) {
@@ -2378,8 +2490,10 @@ public class ComputerEngine implements Computer {
 
     public final boolean isInstantApp(String packageName, int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
-                false /* checkShell */, "isInstantApp");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "isInstantApp");
 
         return isInstantAppInternal(packageName, userId, callingUid);
     }
@@ -2736,6 +2850,11 @@ public class ComputerEngine implements Computer {
         return mPermissionManager.checkUidPermission(uid, permName, Context.DEVICE_ID_DEFAULT);
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @NonPccUidInt
     public int getPackageUidInternal(String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, int userId, int callingUid) {
         return getPackageUidInternal(packageName, flags, userId, callingUid, /*forPcc*/ false);
@@ -2843,7 +2962,8 @@ public class ComputerEngine implements Computer {
         if ((flags & PackageManager.MATCH_ANY_USER) != 0) {
             // require the permission to be held; the calling uid and given user id referring
             // to the same user is not sufficient
-            enforceCrossUserPermission(Binder.getCallingUid(), userId, false, false,
+            enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                    false, false,
                     !isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId),
                     "MATCH_ANY_USER flag requires INTERACT_ACROSS_USERS permission");
         }
@@ -2899,21 +3019,28 @@ public class ComputerEngine implements Computer {
 
     /**
      * Checks if the request is from the system or an app that has the appropriate cross-user
-     * permissions defined as follows:
+     * permissions, evaluating INTERACT_ACROSS_USERS_SINGLETON against the provided process ID,
+     * defined as follows:
      * <ul>
-     * <li>INTERACT_ACROSS_USERS_FULL if {@code requireFullPermission} is true.</li>
+     * <li>INTERACT_ACROSS_USERS_FULL (or INTERACT_ACROSS_USERS_SINGLETON if feature enabled) if
+     * {@code requireFullOrSingletonPermission} is true.</li>
      * <li>INTERACT_ACROSS_USERS if the given {@code userId} is in a different profile group
      * to the caller.</li>
-     * <li>Otherwise,
-     *  INTERACT_ACROSS_PROFILES if the given {@code userId} is in the same profile
+     * <li>Otherwise, INTERACT_ACROSS_PROFILES if the given {@code userId} is in the same profile
      * group as the caller.</li>
      * </ul>
      *
-     * @param checkShell whether to prevent shell from access if there's a debugging restriction
-     * @param message the message to log on security exception
+     * @param callingPid Process ID of the caller used for singleton permission checks
+     * @param callingUid UID of the caller
+     * @param userId Target user ID to access
+     * @param requireFullOrSingletonPermission Whether full or singleton cross-user permission is
+     *        required
+     * @param checkShell Whether to prevent shell from access if there's a debugging restriction
+     * @param message The message to log on security exception
      */
-    public final void enforceCrossUserOrProfilePermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell, String message) {
+    public final void enforceCrossUserOrProfilePermission(int callingPid, int callingUid,
+            @UserIdInt int userId, boolean requireFullOrSingletonPermission, boolean checkShell,
+            String message) {
         if (userId < 0) {
             throw new IllegalArgumentException("Invalid userId " + userId);
         }
@@ -2923,8 +3050,8 @@ public class ComputerEngine implements Computer {
                     UserManager.DISALLOW_DEBUGGING_FEATURES, callingUid, userId);
         }
         final int callingUserId = UserHandle.getUserId(callingUid);
-        if (hasCrossUserPermission(callingUid, callingUserId, userId, requireFullPermission,
-                /*requirePermissionWhenSameUser= */ false)) {
+        if (hasCrossUserPermission(callingPid, callingUid, callingUserId, userId,
+                requireFullOrSingletonPermission, /*requirePermissionWhenSameUser= */ false)) {
             return;
         }
         final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, userId);
@@ -2938,63 +3065,54 @@ public class ComputerEngine implements Computer {
             return;
         }
         String errorMessage = buildInvalidCrossUserOrProfilePermissionMessage(
-                callingUid, userId, message, requireFullPermission, isSameProfileGroup);
+                callingUid, userId, message, requireFullOrSingletonPermission,
+                isSameProfileGroup);
         Slog.w(TAG, errorMessage);
         throw new SecurityException(errorMessage);
     }
 
     private static String buildInvalidCrossUserOrProfilePermissionMessage(int callingUid,
-            @UserIdInt int userId, String message, boolean requireFullPermission,
+            @UserIdInt int userId, String message, boolean requireFullOrSingletonPermission,
             boolean isSameProfileGroup) {
         StringBuilder builder = new StringBuilder();
         if (message != null) {
-            builder.append(message);
-            builder.append(": ");
+            builder.append(message).append(": ");
         }
-        builder.append("UID ");
-        builder.append(callingUid);
-        builder.append(" requires ");
+        builder.append("UID ").append(callingUid).append(" requires ");
         builder.append(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
-        if (!requireFullPermission) {
-            builder.append(" or ");
-            builder.append(android.Manifest.permission.INTERACT_ACROSS_USERS);
+        if (android.multiuser.Flags.singletonProcessPermissionFeature()) {
+            builder.append(" or ")
+                    .append(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        }
+        if (!requireFullOrSingletonPermission) {
+            builder.append(" or ").append(android.Manifest.permission.INTERACT_ACROSS_USERS);
             if (isSameProfileGroup) {
-                builder.append(" or ");
-                builder.append(android.Manifest.permission.INTERACT_ACROSS_PROFILES);
+                builder.append(" or ")
+                        .append(android.Manifest.permission.INTERACT_ACROSS_PROFILES);
             }
         }
-        builder.append(" to access user ");
-        builder.append(userId);
-        builder.append(".");
+        builder.append(" to access user ").append(userId).append(".");
         return builder.toString();
     }
 
-    /**
-     * Enforces the request is from the system or an app that has INTERACT_ACROSS_USERS
-     * or INTERACT_ACROSS_USERS_FULL permissions, if the {@code userId} is not for the caller.
-     *
-     * @param checkShell whether to prevent shell from access if there's a debugging restriction
-     * @param message the message to log on security exception
-     */
-    public final void enforceCrossUserPermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell, String message) {
-        enforceCrossUserPermission(callingUid, userId, requireFullPermission, checkShell, false,
-                message);
-    }
 
     /**
-     * Enforces the request is from the system or an app that has INTERACT_ACROSS_USERS
-     * or INTERACT_ACROSS_USERS_FULL permissions, if the {@code userId} is not for the caller.
+     * Enforces the request is from the system or an app that has INTERACT_ACROSS_USERS,
+     * INTERACT_ACROSS_USERS_FULL, or INTERACT_ACROSS_USERS_SINGLETON permissions,
+     * if the {@code userId} is not for the caller.
      *
-     * @param checkShell whether to prevent shell from access if there's a debugging restriction
+     * @param callingPid Process ID of the caller used for singleton permission checks
+     * @param callingUid UID of the caller
+     * @param userId Target user ID to access
+     * @param requireFullOrSingletonPermission Whether full or singleton cross-user permission is
+     *        required
+     * @param checkShell Whether to prevent shell from access if there's a debugging restriction
      * @param requirePermissionWhenSameUser When {@code true}, still require the cross user
-     *                                      permission to be held even if the callingUid and
-     * userId
-     *                                      reference the same user.
-     * @param message the message to log on security exception
+     *        permission to be held even if callingUid and userId reference the same user.
+     * @param message The message to log on security exception
      */
-    public final void enforceCrossUserPermission(int callingUid, @UserIdInt int userId,
-            boolean requireFullPermission, boolean checkShell,
+    public final void enforceCrossUserPermission(int callingPid, int callingUid,
+            @UserIdInt int userId, boolean requireFullOrSingletonPermission, boolean checkShell,
             boolean requirePermissionWhenSameUser, String message) {
         if (userId < 0) {
             throw new IllegalArgumentException("Invalid userId " + userId);
@@ -3006,35 +3124,20 @@ public class ComputerEngine implements Computer {
         }
         final int callingUserId = UserHandle.getUserId(callingUid);
         if (hasCrossUserPermission(
-                callingUid, callingUserId, userId, requireFullPermission,
+                callingPid, callingUid, callingUserId, userId, requireFullOrSingletonPermission,
                 requirePermissionWhenSameUser)) {
             return;
         }
         String errorMessage = buildInvalidCrossUserPermissionMessage(
-                callingUid, userId, message, requireFullPermission);
+                callingUid, userId, message, requireFullOrSingletonPermission);
         Slog.w(TAG, errorMessage);
         throw new SecurityException(errorMessage);
     }
 
     private static String buildInvalidCrossUserPermissionMessage(int callingUid,
-            @UserIdInt int userId, String message, boolean requireFullPermission) {
-        StringBuilder builder = new StringBuilder();
-        if (message != null) {
-            builder.append(message);
-            builder.append(": ");
-        }
-        builder.append("UID ");
-        builder.append(callingUid);
-        builder.append(" requires ");
-        builder.append(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
-        if (!requireFullPermission) {
-            builder.append(" or ");
-            builder.append(android.Manifest.permission.INTERACT_ACROSS_USERS);
-        }
-        builder.append(" to access user ");
-        builder.append(userId);
-        builder.append(".");
-        return builder.toString();
+            @UserIdInt int userId, String message, boolean requireFullOrSingletonPermission) {
+        return buildInvalidCrossUserOrProfilePermissionMessage(callingUid, userId, message,
+                requireFullOrSingletonPermission, false /* isSameProfileGroup */);
     }
 
     public SigningDetails getSigningDetails(@NonNull String packageName) {
@@ -3050,7 +3153,7 @@ public class ComputerEngine implements Computer {
         final Object obj = mSettings.getSettingBase(appId);
         if (obj != null) {
             if (obj instanceof SharedUserSetting) {
-                return ((SharedUserSetting) obj).signatures.mSigningDetails;
+                return ((SharedUserSetting) obj).signatures.getSigningDetails();
             } else if (obj instanceof PackageStateInternal) {
                 final PackageStateInternal ps = (PackageStateInternal) obj;
                 return ps.getSigningDetails();
@@ -3079,7 +3182,7 @@ public class ComputerEngine implements Computer {
             }
             final int clientAppUid = Process.getAppUidForSdkSandboxUid(uid);
             // Client app of this sdk sandbox process should be able to see it.
-            if (clientAppUid == uid) {
+            if (clientAppUid == callingUid) {
                 return false;
             }
             // Nobody else should be able to see the sdk sandbox process.
@@ -3680,8 +3783,10 @@ public class ComputerEngine implements Computer {
     public boolean isPackageAvailable(String packageName, int userId) {
         if (!mUserManager.exists(userId)) return false;
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-                false /*checkShell*/, "is package available");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /*requireFullPermission*/, false /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "is package available");
 
         final PackageStateInternal ps = getPackageStateInternal(packageName);
         if (ps != null && ps.getPkg() != null) {
@@ -3758,9 +3863,11 @@ public class ComputerEngine implements Computer {
             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return null;
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         flags = updateFlagsForPackage(flags, userId);
-        enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-                false /*checkShell*/, "getPackageGids");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /*requireFullPermission*/, false /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "getPackageGids");
 
         final PackageStateInternal ps = getPackageStateInternal(packageName);
         if (ps == null) {
@@ -3803,8 +3910,10 @@ public class ComputerEngine implements Computer {
             @NonNull ComponentName component, @NonNull Intent intent, String resolvedType,
             int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "activitySupportsIntentAsUser");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "activitySupportsIntentAsUser");
         if (component.equals(resolveComponentName)) {
             // The resolver supports EVERYTHING!
             return true;
@@ -3837,9 +3946,11 @@ public class ComputerEngine implements Computer {
             @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return null;
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         flags = updateFlagsForComponent(flags, userId);
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "get receiver info");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "get receiver info");
 
         ParsedActivity a = mComponentResolver.getReceiver(component);
         if (DEBUG_PACKAGE_INFO) Log.v(
@@ -3858,8 +3969,11 @@ public class ComputerEngine implements Computer {
             if (shouldFilterApplication(ps, callingUid, component, TYPE_RECEIVER, userId)) {
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
             return PackageInfoUtils.generateActivityInfo(ps.getPkg(),
-                    a, flags, ps.getUserStateOrDefault(userId), userId, ps);
+                    a, flags, ps.getUserStateOrDefault(userId), userId, ps,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
         return null;
     }
@@ -3912,7 +4026,7 @@ public class ComputerEngine implements Computer {
                             declaringPackage.getPackageName(),
                             declaringPackage.getLongVersionCode(),
                             flags | PackageManager.MATCH_STATIC_SHARED_AND_SDK_LIBRARIES,
-                            Binder.getCallingUid(), userId);
+                            callingUid, userId);
                     if (packageInfo == null) {
                         continue;
                     }
@@ -3972,23 +4086,65 @@ public class ComputerEngine implements Computer {
         return !isInstallDisabledForPackage(packageName, uid, userId);
     }
 
+
     /**
-     * Returns true if the system or user is explicitly preventing an otherwise valid installer to
-     * complete an install. This includes checks like unknown sources and user restrictions.
+     * Returns true if the user restriction prevents an otherwise valid installer to complete the
+     * installation.
      */
-    @Override
-    public final boolean isInstallDisabledForPackage(@NonNull String packageName, int uid,
-            @UserIdInt int userId) {
-        if (mUserManager.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, userId)
+    public boolean isInstallDisabledByUserRestriction(@UserIdInt int userId, int uid) {
+        if (android.permission.flags.Flags.registeredAppStore()) {
+            // 1. Strict restriction: blocks ALL installers, including registered app stores.
+            if (mUserManager.hasUserRestriction(
+                    UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+                    userId)) {
+                return true;
+            }
+            // 2. Registered app stores are exempt from standard unknown-sources restrictions
+            // and external source policy checks.
+            if (checkUidPermission(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                    uid) == PERMISSION_GRANTED) {
+                return false;
+            }
+        }
+        // 3. Standard unknown-sources user restrictions apply to non-registered installers.
+        if ((mUserManager.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, userId)
                 || mUserManager.hasUserRestriction(
-                UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, userId)) {
+                        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY, userId))) {
             return true;
         }
+        return false;
+    }
+
+    /**
+     * Returns true if the external sources policy prevents an installer to complete the
+     * installation.
+     */
+    public boolean isInstallDisabledByExternalSourcesPolicy(
+            @NonNull String packageName, int uid) {
+        if (android.permission.flags.Flags.registeredAppStore()) {
+            // Registered app stores are exempt from external source policy checks.
+            if (checkUidPermission(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                    uid) == PERMISSION_GRANTED) {
+                return false;
+            }
+        }
+
         if (mExternalSourcesPolicy != null) {
             int isTrusted = mExternalSourcesPolicy.getPackageTrustedToInstallApps(packageName, uid);
             return isTrusted != PackageManagerInternal.ExternalSourcesPolicy.USER_TRUSTED;
         }
         return false;
+    }
+
+    /**
+     * Returns true if the system or user is explicitly preventing an otherwise valid installer to
+     * complete the installation. This includes checks like unknown sources and user restrictions.
+     */
+    @Override
+    public final boolean isInstallDisabledForPackage(@NonNull String packageName, int uid,
+            @UserIdInt int userId) {
+        return isInstallDisabledByUserRestriction(userId, uid) ||
+                isInstallDisabledByExternalSourcesPolicy(packageName, uid);
     }
 
 
@@ -4070,8 +4226,10 @@ public class ComputerEngine implements Computer {
         mContext.enforceCallingOrSelfPermission(Manifest.permission.ACCESS_SHARED_LIBRARIES,
                 "getDeclaredSharedLibraries");
         int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
-                false /* checkShell */, "getDeclaredSharedLibraries");
+        int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "getDeclaredSharedLibraries");
 
         Preconditions.checkNotNull(packageName, "packageName cannot be null");
         Preconditions.checkArgumentNonnegative(userId, "userId must be >= 0");
@@ -4110,7 +4268,7 @@ public class ComputerEngine implements Computer {
                             declaringPackage.getPackageName(),
                             declaringPackage.getLongVersionCode(),
                             flags | PackageManager.MATCH_STATIC_SHARED_AND_SDK_LIBRARIES,
-                            Binder.getCallingUid(), userId);
+                            callingUid, userId);
                     if (packageInfo == null) {
                         continue;
                     }
@@ -4146,9 +4304,11 @@ public class ComputerEngine implements Computer {
             @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return null;
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         flags = updateFlagsForComponent(flags, userId);
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "get provider info");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "get provider info");
         ParsedProvider p = mComponentResolver.getProvider(component);
         if (DEBUG_PACKAGE_INFO) Log.v(
                 TAG, "getProviderInfo " + component + ": " + p);
@@ -4166,14 +4326,17 @@ public class ComputerEngine implements Computer {
                     ps, callingUid, component, TYPE_PROVIDER, userId)) {
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
             PackageUserStateInternal state = ps.getUserStateOrDefault(userId);
             final ApplicationInfo appInfo =
-                    PackageInfoUtils.generateApplicationInfo(ps.getPkg(), flags, state, userId, ps);
+                    PackageInfoUtils.generateApplicationInfo(ps.getPkg(), flags, state, userId, ps,
+                            shouldFixSystemAppInstalledInUserBehavior);
             if (appInfo == null) {
                 return null;
             }
             return PackageInfoUtils.generateProviderInfo(ps.getPkg(), p, flags, state, appInfo,
-                    userId, ps);
+                    userId, ps, shouldFixSystemAppInstalledInUserBehavior);
         }
         return null;
     }
@@ -4224,8 +4387,10 @@ public class ComputerEngine implements Computer {
     @Override
     public int checkSignatures(@NonNull String pkg1, @NonNull String pkg2, int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "checkSignatures");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "checkSignatures");
 
         final AndroidPackage p1 = mPackages.get(pkg1);
         final AndroidPackage p2 = mPackages.get(pkg2);
@@ -4260,12 +4425,15 @@ public class ComputerEngine implements Computer {
     @Override
     public int checkUidSignaturesForAllUsers(int uid1, int uid2) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final int userId1 = UserHandle.getUserId(uid1);
         final int userId2 = UserHandle.getUserId(uid2);
-        enforceCrossUserPermission(callingUid, userId1, false /* requireFullPermission */,
-                false /* checkShell */, "checkUidSignaturesForAllUsers");
-        enforceCrossUserPermission(callingUid, userId2, false /* requireFullPermission */,
-                false /* checkShell */, "checkUidSignaturesForAllUsers");
+        enforceCrossUserPermission(callingPid, callingUid, userId1,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "checkUidSignaturesForAllUsers");
+        enforceCrossUserPermission(callingPid, callingUid, userId2,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "checkUidSignaturesForAllUsers");
         final SigningDetails p1SigningDetails =
                 getSigningDetailsAndFilterAccess(uid1, callingUid, userId1);
         final SigningDetails p2SigningDetails =
@@ -4288,7 +4456,7 @@ public class ComputerEngine implements Computer {
             if (shouldFilterApplicationIncludingUninstalled(sus, callingUid, userId)) {
                 return null;
             }
-            return sus.signatures.mSigningDetails;
+            return sus.signatures.getSigningDetails();
         } else if (obj instanceof PackageSetting) {
             final PackageSetting ps = (PackageSetting) obj;
             if (shouldFilterApplicationIncludingUninstalled(ps, callingUid, userId)) {
@@ -4589,8 +4757,10 @@ public class ComputerEngine implements Computer {
     @Override
     public String[] getAppOpPermissionPackages(@NonNull String permissionName, int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "getAppOpPermissionPackages");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "getAppOpPermissionPackages");
         if (permissionName == null || getInstantAppPackageName(callingUid) != null
                 || !mUserManager.exists(userId)) {
             return EmptyArray.STRING;
@@ -4616,8 +4786,10 @@ public class ComputerEngine implements Computer {
             @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
         flags = updateFlagsForPackage(flags, userId);
-        enforceCrossUserPermission(Binder.getCallingUid(), userId, true /* requireFullPermission */,
-                false /* checkShell */, "get packages holding permissions");
+        enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */,
+                "get packages holding permissions");
         final boolean listUninstalled =
                 (flags & (MATCH_KNOWN_PACKAGES | MATCH_ARCHIVED_PACKAGES)) != 0;
 
@@ -4690,10 +4862,12 @@ public class ComputerEngine implements Computer {
 
         if (!forceAllowCrossUser) {
             enforceCrossUserPermission(
+                    Binder.getCallingPid(),
                     Binder.getCallingUid(),
                     userId,
                     false /* requireFullPermission */,
                     false /* checkShell */,
+                    false /* requirePermissionWhenSameUser */,
                     "get installed application info");
         }
 
@@ -4705,7 +4879,9 @@ public class ComputerEngine implements Computer {
             for (PackageStateInternal ps : packageStates.values()) {
                 ApplicationInfo ai;
                 long effectiveFlags = flags;
-                if (ps.isSystem()) {
+                final boolean shouldFixSystemAppInstalledInUserBehavior =
+                        shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
+                if (!shouldFixSystemAppInstalledInUserBehavior && ps.isSystem()) {
                     effectiveFlags |= PackageManager.MATCH_ANY_USER;
                 }
                 if (ps.getPkg() != null) {
@@ -4724,7 +4900,8 @@ public class ComputerEngine implements Computer {
                         continue;
                     }
                     ai = PackageInfoUtils.generateApplicationInfo(ps.getPkg(), effectiveFlags,
-                            ps.getUserStateOrDefault(userId), userId, ps);
+                            ps.getUserStateOrDefault(userId), userId, ps,
+                            shouldFixSystemAppInstalledInUserBehavior);
                     if (ai != null) {
                         ai.packageName = resolveExternalPackageName(ps.getPkg());
                     }
@@ -4754,8 +4931,11 @@ public class ComputerEngine implements Computer {
                 if (shouldFilterApplication(packageState, callingUid, userId)) {
                     continue;
                 }
+                final boolean shouldFixSystemAppInstalledInUserBehavior =
+                        shouldFixSystemAppInstalledInUserBehavior(packageState, flags, callingUid);
                 ApplicationInfo ai = PackageInfoUtils.generateApplicationInfo(pkg, flags,
-                        packageState.getUserStateOrDefault(userId), userId, packageState);
+                        packageState.getUserStateOrDefault(userId), userId, packageState,
+                        shouldFixSystemAppInstalledInUserBehavior);
                 if (ai != null) {
                     ai.packageName = resolveExternalPackageName(pkg);
                     list.add(ai);
@@ -4775,9 +4955,10 @@ public class ComputerEngine implements Computer {
                 "resolveContentProviderForUid");
 
         int callingUid = Binder.getCallingUid();
+        int callingPid = Binder.getCallingPid();
         int filterUserId = UserHandle.getUserId(filterCallingUid);
-        enforceCrossUserPermission(callingUid, filterUserId, false, false,
-                "resolveContentProviderForUid");
+        enforceCrossUserPermission(callingPid, callingUid, filterUserId, false, false,
+                false /* requirePermissionWhenSameUser */, "resolveContentProviderForUid");
 
         // Real callingUid should be able to see filterCallingUid
         if (filterAppAccess(filterCallingUid, callingUid)) {
@@ -4803,6 +4984,7 @@ public class ComputerEngine implements Computer {
     public ProviderInfo resolveContentProvider(@NonNull String name,
             @PackageManager.ResolveInfoFlagsBits long flags, @UserIdInt int userId,
             int callingUid) {
+        final int callingPid = Binder.getCallingPid();
         // Callers of this API may not always separate the userID and authority. Let's parse it
         // before resolving
         String authorityWithoutUserId = ContentProvider.getAuthorityWithoutUserId(name);
@@ -4837,8 +5019,8 @@ public class ComputerEngine implements Computer {
             }
 
             if (enforceCrossUser) {
-                enforceCrossUserPermission(callingUid, userId, false, false,
-                        "resolveContentProvider");
+                enforceCrossUserPermission(callingPid, callingUid, userId, false, false,
+                        false /* requirePermissionWhenSameUser */, "resolveContentProvider");
             }
         }
 
@@ -4917,10 +5099,12 @@ public class ComputerEngine implements Computer {
             int uid, @PackageManager.ComponentInfoFlagsBits long flags,
             @Nullable String metaDataKey) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final int userId = processName != null ? UserHandle.getUserId(uid)
                 : UserHandle.getCallingUserId();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "queryContentProviders");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "queryContentProviders");
         if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
         flags = updateFlagsForComponent(flags, userId);
         ArrayList<ProviderInfo> finalList = null;
@@ -4958,10 +5142,12 @@ public class ComputerEngine implements Computer {
     @Nullable
     @Override
     public InstrumentationInfo getInstrumentationInfoAsUser(@NonNull ComponentName component,
-            int flags, int userId) {
+            long flags, int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "getInstrumentationInfoAsUser");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "getInstrumentationInfoAsUser");
         if (!mUserManager.exists(userId)) return null;
         String packageName = component.getPackageName();
         final PackageStateInternal ps = mSettings.getPackage(packageName);
@@ -4971,18 +5157,23 @@ public class ComputerEngine implements Computer {
                 ps, callingUid, component, TYPE_UNKNOWN, userId)) {
             return null;
         }
+        final boolean shouldFixSystemAppInstalledInUserBehavior =
+                shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
         final ParsedInstrumentation i = mInstrumentation.get(component);
         final PackageUserStateInternal state = ps.getUserStateOrDefault(userId);
-        return PackageInfoUtils.generateInstrumentationInfo(i, pkg, flags, state, userId, ps);
+        return PackageInfoUtils.generateInstrumentationInfo(i, pkg, flags, state, userId, ps,
+                shouldFixSystemAppInstalledInUserBehavior);
     }
 
     @NonNull
     @Override
     public ParceledListSlice<InstrumentationInfo> queryInstrumentationAsUser(
-            @NonNull String targetPackage, int flags, int userId) {
+            @NonNull String targetPackage, long flags, int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "queryInstrumentationAsUser");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "queryInstrumentationAsUser");
         if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
         ArrayList<InstrumentationInfo> finalList = new ArrayList<>();
 
@@ -4998,9 +5189,12 @@ public class ComputerEngine implements Computer {
                         || shouldFilterApplication(pkgSetting, callingUid, userId)) {
                     continue;
                 }
+                final boolean shouldFixSystemAppInstalledInUserBehavior =
+                        shouldFixSystemAppInstalledInUserBehavior(pkgSetting, flags, callingUid);
                 final PackageUserStateInternal state = pkgSetting.getUserStateOrDefault(userId);
                 InstrumentationInfo ii = PackageInfoUtils.generateInstrumentationInfo(p,
-                        pkg, flags, state, userId, pkgSetting);
+                        pkg, flags, state, userId, pkgSetting,
+                        shouldFixSystemAppInstalledInUserBehavior);
                 if (ii != null) {
                     finalList.add(ii);
                 }
@@ -5019,8 +5213,11 @@ public class ComputerEngine implements Computer {
             @UserIdInt int userId) {
         mContext.enforceCallingOrSelfPermission(android.Manifest.permission.MANAGE_USERS, null);
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
-                false /* checkShell */, "getApplicationHidden for user " + userId);
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */,
+                "getApplicationHidden for user " + userId);
         final long callingId = Binder.clearCallingIdentity();
         try {
             PackageStateInternal ps = mSettings.getPackage(packageName);
@@ -5039,8 +5236,11 @@ public class ComputerEngine implements Computer {
     private PackageUserStateInternal getUserStateOrDefaultForUser(@NonNull String packageName,
             int userId) throws PackageManager.NameNotFoundException {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
-                false /* checkShell */, "when asking about packages for user " + userId);
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */,
+                "when asking about packages for user " + userId);
         final PackageStateInternal ps = mSettings.getPackage(packageName);
         if (ps == null || shouldFilterApplicationIncludingUninstalled(ps, callingUid, userId)) {
             throw new PackageManager.NameNotFoundException(packageName);
@@ -5161,13 +5361,16 @@ public class ComputerEngine implements Computer {
     public InstallSourceInfo getInstallSourceInfo(@NonNull String packageName,
             @UserIdInt int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "getInstallSourceInfo");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "getInstallSourceInfo");
 
         String installerPackageName;
         String initiatingPackageName;
         String originatingPackageName;
         String updateOwnerPackageName;
+        String originalInstallerPackageName;
 
         final InstallSource installSource = getInstallSource(packageName, callingUid, userId);
         if (installSource == null) {
@@ -5248,15 +5451,25 @@ public class ComputerEngine implements Computer {
         final SigningInfo initiatingPackageSigningInfo;
         final PackageSignatures signatures = installSource.mInitiatingPackageSignatures;
         if (initiatingPackageName != null && signatures != null
-                && signatures.mSigningDetails != SigningDetails.UNKNOWN) {
-            initiatingPackageSigningInfo = new SigningInfo(signatures.mSigningDetails);
+                && signatures.getSigningDetails() != SigningDetails.UNKNOWN) {
+            initiatingPackageSigningInfo = new SigningInfo(signatures.getSigningDetails());
         } else {
             initiatingPackageSigningInfo = null;
         }
 
+        if (Flags.getInstallSourceInfoForSession()
+                && checkUidPermission(Manifest.permission.INSTALL_PACKAGES, callingUid)
+                                == PackageManager.PERMISSION_GRANTED
+                && checkUidPermission(Manifest.permission.DEVELOPER_VERIFICATION_AGENT, callingUid)
+                        == PackageManager.PERMISSION_GRANTED) {
+            originalInstallerPackageName = installSource.mOriginalInstallerPackageName;
+        } else {
+            originalInstallerPackageName = null;
+        }
+
         return new InstallSourceInfo(initiatingPackageName, initiatingPackageSigningInfo,
                 originatingPackageName, installerPackageName, updateOwnerPackageName,
-                installSource.mPackageSource);
+                installSource.mPackageSource, originalInstallerPackageName);
     }
 
     @PackageManager.EnabledState
@@ -5264,8 +5477,10 @@ public class ComputerEngine implements Computer {
     public int getApplicationEnabledSetting(@NonNull String packageName, @UserIdInt int userId) {
         if (!mUserManager.exists(userId)) return COMPONENT_ENABLED_STATE_DISABLED;
         int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                false /* checkShell */, "get enabled");
+        int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /* requireFullPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */, "get enabled");
         try {
             if (shouldFilterApplicationIncludingUninstalled(
                     mSettings.getPackage(packageName), callingUid, userId)) {
@@ -5281,8 +5496,9 @@ public class ComputerEngine implements Computer {
     @Override
     public int getComponentEnabledSetting(@NonNull ComponentName component, int callingUid,
             @UserIdInt int userId) {
-        enforceCrossUserPermission(Binder.getCallingUid(), userId, false /*requireFullPermission*/,
-                false /*checkShell*/, "getComponentEnabled");
+        enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                false /*requireFullPermission*/, false /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "getComponentEnabled");
         return getComponentEnabledSettingInternal(component, callingUid, userId);
     }
 
@@ -5512,6 +5728,7 @@ public class ComputerEngine implements Computer {
     }
 
     @Override
+    @NonPccUidInt
     public int getPackageUid(@NonNull String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
         return getPackageUid(packageName, flags, userId, /*forPcc*/ false);
@@ -5523,9 +5740,11 @@ public class ComputerEngine implements Computer {
             boolean forPcc) {
         if (!mUserManager.exists(userId)) return -1;
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         flags = updateFlagsForPackage(flags, userId);
-        enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-                false /*checkShell*/, "getPackageUid");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /*requireFullPermission*/, false /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "getPackageUid");
         return getPackageUidInternal(packageName, flags, userId, callingUid, forPcc);
     }
 
@@ -5558,8 +5777,11 @@ public class ComputerEngine implements Computer {
     @Override
     public int getInstallReason(@NonNull String packageName, @UserIdInt int userId) {
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, true /* requireFullPermission */,
-                false /* checkShell */, "get install reason");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /* requireFullOrSingletonPermission */, false /* checkShell */,
+                false /* requirePermissionWhenSameUser */,
+                "get install reason");
         final PackageStateInternal ps = mSettings.getPackage(packageName);
         if (ps == null || shouldFilterApplicationIncludingUninstalled(ps, callingUid, userId)) {
             return PackageManager.INSTALL_REASON_UNKNOWN;
@@ -5577,8 +5799,10 @@ public class ComputerEngine implements Computer {
             return results;
         }
         final int callingUid = Binder.getCallingUid();
-        enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-                false /*checkShell*/, "can package query");
+        final int callingPid = Binder.getCallingPid();
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                false /*requireFullPermission*/, false /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "can package query");
 
         final PackageStateInternal sourceSetting = getPackageStateInternal(sourcePackageName);
         final PackageStateInternal[] targetSettings = new PackageStateInternal[targetSize];
@@ -5639,11 +5863,13 @@ public class ComputerEngine implements Computer {
 
     @NonNull
     @Override
-    public List<ApplicationInfo> getPersistentApplications(boolean safeMode, int flags) {
+    public List<ApplicationInfo> getPersistentApplications(boolean safeMode,
+            @PackageManager.ApplicationInfoFlagsBits long flags) {
         final ArrayList<ApplicationInfo> finalList = new ArrayList<>();
 
         final int numPackages = mPackages.size();
         final int userId = UserHandle.getCallingUserId();
+        final int callingUid = Binder.getCallingUid();
         for (int index = 0; index < numPackages; index++) {
             final AndroidPackage p = mPackages.valueAt(index);
             var packageState = mSettings.getPackage(p.getPackageName());
@@ -5658,8 +5884,11 @@ public class ComputerEngine implements Computer {
                     && (matchesUnaware || matchesAware)) {
                 PackageStateInternal ps = mSettings.getPackage(p.getPackageName());
                 if (ps != null) {
+                    final boolean shouldFixSystemAppInstalledInUserBehavior =
+                            shouldFixSystemAppInstalledInUserBehavior(ps, flags, callingUid);
                     ApplicationInfo ai = PackageInfoUtils.generateApplicationInfo(p, flags,
-                            ps.getUserStateOrDefault(userId), userId, ps);
+                            ps.getUserStateOrDefault(userId), userId, ps,
+                            shouldFixSystemAppInstalledInUserBehavior);
                     if (ai != null) {
                         finalList.add(ai);
                     }
@@ -5708,10 +5937,12 @@ public class ComputerEngine implements Computer {
     @Override
     public CharSequence getHarmfulAppWarning(@NonNull String packageName, @UserIdInt int userId) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final int callingAppId = UserHandle.getAppId(callingUid);
 
-        enforceCrossUserPermission(callingUid, userId, true /*requireFullPermission*/,
-                true /*checkShell*/, "getHarmfulAppInfo");
+        enforceCrossUserPermission(callingPid, callingUid, userId,
+                true /*requireFullOrSingletonPermission*/, true /*checkShell*/,
+                false /* requirePermissionWhenSameUser */, "getHarmfulAppInfo");
 
         if (!PackageManagerServiceUtils.isSystemOrRoot(callingAppId)
                 && checkUidPermission(SET_HARMFUL_APP_WARNINGS, callingUid) != PERMISSION_GRANTED) {
@@ -5814,7 +6045,25 @@ public class ComputerEngine implements Computer {
         return Build.VERSION_CODES.CUR_DEVELOPMENT;
     }
 
-    @Nullable
+    // Since CompatChanges.isChangeEnabled internally calls getApplicationInfo, we need to
+    // suppress the AndroidFrameworkCompatChange warning here and use the targetSdkVersion of
+    // the caller directly.
+    @SuppressWarnings({"AndroidFrameworkCompatChange", "AndroidFrameworkTargetSdk"})
+    @Override
+    public boolean shouldFixSystemAppInstalledInUserBehavior(
+            @Nullable PackageStateInternal ps, long flags, int callingUid) {
+        if (!PackageInfoUtils.matchUninstalledOrHidden(flags)) {
+            return false;
+        }
+        if (ps == null || !ps.isSystem()) {
+            return false;
+        }
+        if (!Flags.returnOnlySystemAppsInstalledInUser()) {
+            return false;
+        }
+        return getUidTargetSdkVersion(callingUid) > Build.VERSION_CODES.CINNAMON_BUN;
+    }
+
     @Override
     public ArrayMap<String, ProcessInfo> getProcessesForUid(int uid) {
         if (Process.isSdkSandboxUid(uid)) {

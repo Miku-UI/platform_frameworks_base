@@ -28,6 +28,8 @@ import android.hardware.biometrics.BiometricEnrollmentStatusInternal;
 import android.hardware.biometrics.StrongSensorStrengthInternal;
 import android.hardware.biometrics.PromptInfo;
 import android.hardware.biometrics.SensorPropertiesInternal;
+import android.os.Bundle;
+import android.view.SurfaceControlViewHost.SurfacePackage;
 
 /**
  * Communication channel from BiometricPrompt and BiometricManager to AuthService. The
@@ -45,6 +47,10 @@ interface IAuthService {
     @EnforcePermission("TEST_BIOMETRIC")
     void setIdentityCheckTestStatus(in IdentityCheckStatus identityCheckStatus);
 
+    // Sets the last authentication time for testing purpose
+    @EnforcePermission("TEST_BIOMETRIC")
+    void setLastAuthenticationTimeForTest(long timeMillis);
+
     // Retrieve static sensor properties for all biometric sensors
     @EnforcePermission("TEST_BIOMETRIC")
     List<SensorPropertiesInternal> getSensorProperties(String opPackageName);
@@ -58,6 +64,12 @@ interface IAuthService {
     // this operation.
     long authenticate(IBinder token, long sessionId, int userId,
             IBiometricServiceReceiver receiver, String opPackageName, in PromptInfo promptInfo);
+
+    // Updates client receiver.
+    void updateClientReceiver(IBinder token, IBiometricServiceReceiver receiver, long requestId);
+
+    // Gets the request id of the current authentication session.
+    long getCurrentAuthenticationRequestId();
 
     // Cancel authentication for the given requestId.
     void cancelAuthentication(IBinder token, String opPackageName, long requestId);
@@ -125,4 +137,26 @@ interface IAuthService {
     // Provides a localized string that may be shown as the title for an app setting that enables
     // biometric authentication.
     CharSequence getSettingName(int userId, String opPackageName, int authenticators);
+
+    // Sets the embedded content state for the given requestId.
+    void setEmbeddedContentState(long requestId, in Bundle state);
+
+    // Gets the embedded content state for the given requestId.
+    Bundle getEmbeddedContentState(long requestId);
+
+    // Called once the surface package for the given requestId is available
+    void onSurfacePackageAvailable(IBinder token, long requestId, in SurfacePackage surfacePackage,
+            int width, int height);
+
+    // Pauses biometric authentication for the given session.
+    oneway void pauseAuthentication(long sessionId);
+
+    // Activates delayed/paused biometric authentication for the given session.
+    oneway void resumeAuthentication(long sessionId);
+
+    // Sets whether authentication is delayed for the given session.
+    void setIsAuthenticationDelayed(long sessionId, boolean isDelayed);
+
+    // Updates the next translation offset for the given requestId.
+    void updateNextTranslationOffset(long requestId, int offset);
 }

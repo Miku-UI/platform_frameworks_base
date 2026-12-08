@@ -19,6 +19,7 @@ package com.android.server.wm;
 import static com.android.window.flags.Flags.ensureWallpaperDrawnOnDisplaySwitch;
 
 import android.annotation.Nullable;
+import android.hardware.display.DisplayManagerInternal.DisplayInfos;
 import android.os.Handler;
 import android.os.Message;
 import android.os.Trace;
@@ -28,7 +29,6 @@ import android.view.DisplayInfo;
 import androidx.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.server.wm.DisplayUpdater.DisplayInfos;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -114,16 +114,6 @@ class DisplayUnblocker {
 
         if (defaultPhysicalDisplayUpdated) {
             mPhysicalDisplayChangeTransition = transition;
-
-            final DisplayContent defaultDisplay = mRootWindowContainer.getDefaultDisplay();
-            final WindowState notificationShade =
-                    defaultDisplay.getDisplayPolicy().getNotificationShade();
-            if (notificationShade != null && notificationShade.isVisible()
-                    && defaultDisplay.mAtmService.mKeyguardController.isKeyguardOrAodShowing(
-                    defaultDisplay.mDisplayId)) {
-                Slog.i(TAG, notificationShade + " uses blast for display switch");
-                notificationShade.useBlastForNextSync();
-            }
 
             transition.addTransactionPresentedListener(() -> continueScreenUnblocking(transition));
         }

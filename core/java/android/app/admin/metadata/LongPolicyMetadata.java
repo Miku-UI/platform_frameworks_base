@@ -16,18 +16,15 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
-import android.app.admin.ResolutionMechanism;
 
 import java.util.Set;
 
-/**
- * Class that contains static information about a long policy.
- *
- * @hide
- */
+/** Class that contains static information about a long policy. */
+@Hide
 public class LongPolicyMetadata extends PolicyMetadata<Long> {
     private final long mMinValue;
     private final long mMaxValue;
@@ -39,6 +36,8 @@ public class LongPolicyMetadata extends PolicyMetadata<Long> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
             @Nullable ResolutionMechanismMetadata resolutionMechanism,
             long minValue,
             long maxValue) {
@@ -49,7 +48,10 @@ public class LongPolicyMetadata extends PolicyMetadata<Long> {
                 requiredPermission,
                 requiredCrossUserPermission,
                 allowedDpcTypes,
-                resolutionMechanism);
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                null);
         mMinValue = minValue;
         mMaxValue = maxValue;
     }

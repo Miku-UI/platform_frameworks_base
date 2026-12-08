@@ -43,12 +43,16 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.ContactsContract;
 import android.service.notification.StatusBarNotification;
 import android.text.SpannableString;
 import android.util.ArraySet;
 import android.util.LruCache;
 
+import androidx.annotation.Nullable;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
@@ -56,6 +60,7 @@ import com.android.server.UiServiceTestCase;
 import com.android.server.notification.ValidateNotificationPeople.LookupResult;
 import com.android.server.notification.ValidateNotificationPeople.PeopleRankingReconsideration;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -69,6 +74,7 @@ import java.util.concurrent.TimeUnit;
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class ValidateNotificationPeopleTest extends UiServiceTestCase {
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Test
     public void testNoExtra() throws Exception {
@@ -277,7 +283,7 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         //  LOOKUP_KEY: "testlookupkey"
         //  STARRED: 0
         //  HAS_PHONE_NUMBER: 0
-        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0);
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, null);
         when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
 
         // call searchContacts and then mergePhoneNumbers, make sure we never actually
@@ -309,7 +315,7 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         //  LOOKUP_KEY: "testlookupkey"
         //  STARRED: 0
         //  HAS_PHONE_NUMBER: 1
-        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 1);
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 1, null);
 
         // make sure to add some specifics so this cursor is only returned for the
         // contacts database lookup.
@@ -332,6 +338,373 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
                 contains(ContactsContract.Contacts.LOOKUP_KEY),
                 eq(new String[] { "testlookupkey" }),  // selection args
                 isNull());  // sort order
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS)
+    public void searchContacts_loadsColor() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "the color");
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("the color");
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS)
+    public void searchContacts_noColor_loadsNullColor() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, /* color= */ null);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isNull();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void searchContacts_messagingLightsEnabled_loadsColorFlags_both() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        int flags = ContactsContract.FLAG_COLOR_ENABLED_FOR_CALLS
+                | ContactsContract.FLAG_COLOR_ENABLED_FOR_MESSAGES;
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", flags);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("color");
+        assertThat(result.getEnableContactColorForCalls()).isTrue();
+        assertThat(result.getEnableContactColorForMessages()).isTrue();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void searchContacts_messagingLightsEnabled_loadsColorFlags_callsOnly() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        int flags = ContactsContract.FLAG_COLOR_ENABLED_FOR_CALLS;
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", flags);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("color");
+        assertThat(result.getEnableContactColorForCalls()).isTrue();
+        assertThat(result.getEnableContactColorForMessages()).isFalse();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void searchContacts_messagingLightsEnabled_loadsColorFlags_messagesOnly() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        int flags = ContactsContract.FLAG_COLOR_ENABLED_FOR_MESSAGES;
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", flags);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("color");
+        assertThat(result.getEnableContactColorForCalls()).isFalse();
+        assertThat(result.getEnableContactColorForMessages()).isTrue();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void searchContacts_messagingLightsEnabled_loadsColorFlags_neither() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", 0);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("color");
+        assertThat(result.getEnableContactColorForCalls()).isFalse();
+        assertThat(result.getEnableContactColorForMessages()).isFalse();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void searchContacts_messagingLightsEnabled_nullColorFlags_defaultsToBoth() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", null);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getColor()).isEqualTo("color");
+        assertThat(result.getEnableContactColorForCalls()).isTrue();
+        assertThat(result.getEnableContactColorForMessages()).isTrue();
+    }
+
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_MESSAGING_LIGHTS)
+    public void searchContacts_messagingLightsDisabled_defaultsToCallsOnly() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "color", 0);
+        when(mockContentResolver.query(any(), any(), any(), any(), any())).thenReturn(cursor);
+
+        LookupResult result = PeopleRankingReconsideration.searchContacts(mockContext, lookupUri);
+
+        assertThat(result.getEnableContactColorForCalls()).isTrue();
+        assertThat(result.getEnableContactColorForMessages()).isFalse();
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testValidatePeople_populatesContactColorFlags_fromCache() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        when(mockContext.getUserId()).thenReturn(1);
+        final NotificationUsageStats mockNotificationUsageStats =
+                mock(NotificationUsageStats.class);
+
+        String lookup = "lookup:contactinfohere";
+        String color = "red";
+
+        LruCache<String, LookupResult> cache = new LruCache<>(5);
+        LookupResult lr = mock(LookupResult.class);
+        when(lr.getAffinity()).thenReturn(0.5f);
+        when(lr.isExpired()).thenReturn(false);
+        when(lr.getColor()).thenReturn(color);
+        when(lr.getEnableContactColorForCalls()).thenReturn(true);
+        when(lr.getEnableContactColorForMessages()).thenReturn(false);
+        cache.put(ValidateNotificationPeople.getCacheKey(1, lookup), lr);
+
+        ValidateNotificationPeople vnp = new ValidateNotificationPeople();
+        vnp.initForTests(mockContext, mockNotificationUsageStats, cache);
+
+        NotificationRecord record = getNotificationRecord();
+        setNotificationPeople(record, new String[]{lookup});
+
+        RankingReconsideration rr = vnp.validatePeople(mockContext, record);
+        assertNull(rr);
+
+        assertEquals(color, record.getContactColor());
+        assertTrue(record.getEnableContactColorForCalls());
+        assertFalse(record.getEnableContactColorForMessages());
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testPeopleRankingReconsideration_populatesContactColorFlags() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        int flags = ContactsContract.FLAG_COLOR_ENABLED_FOR_MESSAGES;
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, "green", flags);
+        when(mockContentResolver.query(eq(lookupUri), any(), any(), any(), any()))
+                .thenReturn(cursor);
+
+        ValidateNotificationPeople vnp = new ValidateNotificationPeople();
+        vnp.initForTests(mockContext, mock(NotificationUsageStats.class), new LruCache<>(5));
+
+        NotificationRecord record = getNotificationRecord();
+        setNotificationPeople(record, new String[]{lookupUri.toString()});
+
+        RankingReconsideration rr = vnp.validatePeople(mockContext, record);
+        assertNotNull(rr);
+        assertThat(rr).isInstanceOf(PeopleRankingReconsideration.class);
+
+        PeopleRankingReconsideration prr = (PeopleRankingReconsideration) rr;
+        prr.work();
+
+        assertThat(prr.getColor()).isEqualTo("green");
+        assertThat(prr.getEnableContactColorForCalls()).isFalse();
+        assertThat(prr.getEnableContactColorForMessages()).isTrue();
+
+        prr.applyChangesLocked(record);
+        assertEquals("green", record.getContactColor());
+        assertFalse(record.getEnableContactColorForCalls());
+        assertTrue(record.getEnableContactColorForMessages());
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testValidatePeople_nullContactColor_populatesContactColorFlags_fromCache() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        when(mockContext.getUserId()).thenReturn(1);
+        final NotificationUsageStats mockNotificationUsageStats =
+                mock(NotificationUsageStats.class);
+
+        String lookup = "lookup:contactinfohere";
+
+        LruCache<String, LookupResult> cache = new LruCache<>(5);
+        LookupResult lr = mock(LookupResult.class);
+        when(lr.getAffinity()).thenReturn(0.5f);
+        when(lr.isExpired()).thenReturn(false);
+        when(lr.getColor()).thenReturn(null);
+        when(lr.getEnableContactColorForCalls()).thenReturn(false);
+        when(lr.getEnableContactColorForMessages()).thenReturn(true);
+        cache.put(ValidateNotificationPeople.getCacheKey(1, lookup), lr);
+
+        ValidateNotificationPeople vnp = new ValidateNotificationPeople();
+        vnp.initForTests(mockContext, mockNotificationUsageStats, cache);
+
+        NotificationRecord record = getNotificationRecord();
+        setNotificationPeople(record, new String[]{lookup});
+
+        RankingReconsideration rr = vnp.validatePeople(mockContext, record);
+        assertNull(rr);
+
+        assertNull(record.getContactColor());
+        assertFalse(record.getEnableContactColorForCalls());
+        assertTrue(record.getEnableContactColorForMessages());
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testPeopleRankingReconsideration_nullContactColor_populatesContactColorFlags() {
+        final Context mockContext = mock(Context.class);
+        final ContentResolver mockContentResolver = mock(ContentResolver.class);
+        when(mockContext.getContentResolver()).thenReturn(mockContentResolver);
+        int contactId = 1;
+        Uri lookupUri = Uri.withAppendedPath(
+                ContactsContract.Contacts.CONTENT_LOOKUP_URI, String.valueOf(contactId));
+
+        int flags = ContactsContract.FLAG_COLOR_ENABLED_FOR_MESSAGES;
+        Cursor cursor = makeMockCursor(1, "testlookupkey", 0, 0, null, flags);
+        when(mockContentResolver.query(eq(lookupUri), any(), any(), any(), any()))
+                .thenReturn(cursor);
+
+        ValidateNotificationPeople vnp = new ValidateNotificationPeople();
+        vnp.initForTests(mockContext, mock(NotificationUsageStats.class), new LruCache<>(5));
+
+        NotificationRecord record = getNotificationRecord();
+        setNotificationPeople(record, new String[]{lookupUri.toString()});
+
+        RankingReconsideration rr = vnp.validatePeople(mockContext, record);
+        assertNotNull(rr);
+        assertThat(rr).isInstanceOf(PeopleRankingReconsideration.class);
+
+        PeopleRankingReconsideration prr = (PeopleRankingReconsideration) rr;
+        prr.work();
+
+        assertThat(prr.getColor()).isNull();
+        assertThat(prr.getEnableContactColorForCalls()).isFalse();
+        assertThat(prr.getEnableContactColorForMessages()).isTrue();
+
+        prr.applyChangesLocked(record);
+        assertNull(record.getContactColor());
+        assertFalse(record.getEnableContactColorForCalls());
+        assertTrue(record.getEnableContactColorForMessages());
+    }
+
+    @Test
+    @EnableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testLookupProjection_bothFlagsEnabled() {
+        String[] projection = ValidateNotificationPeople.getLookupProjection();
+        assertThat(projection).asList().containsExactly(
+                ContactsContract.Contacts._ID,
+                ContactsContract.Contacts.LOOKUP_KEY,
+                ContactsContract.Contacts.STARRED,
+                ContactsContract.Contacts.HAS_PHONE_NUMBER,
+                ContactsContract.Contacts.COLOR,
+                ContactsContract.Contacts.COLOR_FLAGS);
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS)
+    @DisableFlags(android.app.Flags.FLAG_MESSAGING_LIGHTS)
+    public void testLookupProjection_onlyCallColorsEnabled() {
+        String[] projection = ValidateNotificationPeople.getLookupProjection();
+        assertThat(projection).asList().containsExactly(
+                ContactsContract.Contacts._ID,
+                ContactsContract.Contacts.LOOKUP_KEY,
+                ContactsContract.Contacts.STARRED,
+                ContactsContract.Contacts.HAS_PHONE_NUMBER,
+                ContactsContract.Contacts.COLOR);
+    }
+
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS)
+    @EnableFlags(android.app.Flags.FLAG_MESSAGING_LIGHTS)
+    public void testLookupProjection_onlyMessagingLightsEnabled() {
+        String[] projection = ValidateNotificationPeople.getLookupProjection();
+        assertThat(projection).asList().containsExactly(
+                ContactsContract.Contacts._ID,
+                ContactsContract.Contacts.LOOKUP_KEY,
+                ContactsContract.Contacts.STARRED,
+                ContactsContract.Contacts.HAS_PHONE_NUMBER,
+                ContactsContract.Contacts.COLOR_FLAGS);
+    }
+
+    @Test
+    @DisableFlags({android.app.Flags.FLAG_ENABLE_INCOMING_CALL_LIGHT_COLORS,
+            android.app.Flags.FLAG_MESSAGING_LIGHTS})
+    public void testLookupProjection_bothFlagsDisabled() {
+        String[] projection = ValidateNotificationPeople.getLookupProjection();
+        assertThat(projection).asList().containsExactly(
+                ContactsContract.Contacts._ID,
+                ContactsContract.Contacts.LOOKUP_KEY,
+                ContactsContract.Contacts.STARRED,
+                ContactsContract.Contacts.HAS_PHONE_NUMBER);
     }
 
     @Test
@@ -369,6 +742,7 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         String lookup = "lookup:contactinfohere";
         String lookupTel = "16175551234";
         float affinity = 0.7f;
+        String color = "a color";
 
         // Create a fake LookupResult for the data we'll pass in
         LruCache<String, LookupResult> cache = new LruCache<>(5);
@@ -376,6 +750,7 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         when(lr.getAffinity()).thenReturn(affinity);
         when(lr.getPhoneNumbers()).thenReturn(new ArraySet<>(new String[]{lookupTel}));
         when(lr.isExpired()).thenReturn(false);
+        when(lr.getColor()).thenReturn(color);
         cache.put(ValidateNotificationPeople.getCacheKey(1, lookup), lr);
 
         // Create validator with the established cache
@@ -390,8 +765,9 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         RankingReconsideration rr = vnp.validatePeople(mockContext, record);
         assertNull(rr);
 
-        // Confirm that the affinity & phone number made it into our record
+        // Confirm that the affinity & color & phone number made it into our record
         assertEquals(affinity, record.getContactAffinity(), 1e-8);
+        assertEquals(color, record.getContactColor());
         assertNotNull(record.getPhoneNumbers());
         assertTrue(record.getPhoneNumbers().contains(lookupTel));
     }
@@ -415,7 +791,13 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
 
     // Creates a cursor that points to one item of Contacts data with the specified
     // columns.
-    private Cursor makeMockCursor(int id, String lookupKey, int starred, int hasPhone) {
+    private Cursor makeMockCursor(int id, String lookupKey, int starred, int hasPhone,
+            @Nullable String color) {
+        return makeMockCursor(id, lookupKey, starred, hasPhone, color, null);
+    }
+
+    private Cursor makeMockCursor(int id, String lookupKey, int starred, int hasPhone,
+            @Nullable String color, @Nullable Integer colorFlags) {
         Cursor mockCursor = mock(Cursor.class);
         when(mockCursor.moveToFirst()).thenReturn(true);
         doAnswer(new Answer<Boolean>() {
@@ -447,6 +829,23 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
         when(mockCursor.getColumnIndex(ContactsContract.Contacts.HAS_PHONE_NUMBER)).thenReturn(3);
         when(mockCursor.getInt(3)).thenReturn(hasPhone);
 
+        when(mockCursor.getColumnIndex(ContactsContract.Contacts.COLOR)).thenReturn(-1);
+        if (android.app.Flags.enableIncomingCallLightColors()) {
+            when(mockCursor.getColumnIndex(ContactsContract.Contacts.COLOR)).thenReturn(4);
+            when(mockCursor.getString(4)).thenReturn(color);
+        }
+
+        when(mockCursor.getColumnIndex(ContactsContract.Contacts.COLOR_FLAGS)).thenReturn(-1);
+        if (android.app.Flags.messagingLights()) {
+            when(mockCursor.getColumnIndex(ContactsContract.Contacts.COLOR_FLAGS)).thenReturn(5);
+            if (colorFlags != null) {
+                when(mockCursor.isNull(5)).thenReturn(false);
+                when(mockCursor.getInt(5)).thenReturn(colorFlags);
+            } else {
+                when(mockCursor.isNull(5)).thenReturn(true);
+            }
+        }
+
         return mockCursor;
     }
 
@@ -464,8 +863,10 @@ public class ValidateNotificationPeopleTest extends UiServiceTestCase {
     }
 
     private void setNotificationPeople(NotificationRecord r, String[] people) {
-        Bundle extras = new Bundle();
-        extras.putObject(Notification.EXTRA_PEOPLE_LIST, people);
-        r.getSbn().getNotification().extras = extras;
+        if (r.getSbn().getNotification().extras == null) {
+            r.getSbn().getNotification().extras = new Bundle();
+        }
+        r.getSbn().getNotification().extras.putStringArrayList(Notification.EXTRA_PEOPLE_LIST,
+                new ArrayList<>(Arrays.asList(people)));
     }
 }

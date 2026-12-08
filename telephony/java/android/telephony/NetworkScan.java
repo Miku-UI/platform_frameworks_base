@@ -16,7 +16,9 @@
 
 package android.telephony;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
+import android.annotation.RemovedFromApi;
 import android.os.RemoteException;
 
 import com.android.internal.telephony.ITelephony;
@@ -40,8 +42,8 @@ public class NetworkScan {
 
     /**
      * Defines acceptable values of scan error code.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({ERROR_MODEM_ERROR, ERROR_INVALID_SCAN, ERROR_MODEM_UNAVAILABLE, ERROR_UNSUPPORTED,
             ERROR_RADIO_INTERFACE_ERROR, ERROR_INVALID_SCANID, ERROR_INTERRUPTED})
@@ -120,8 +122,8 @@ public class NetworkScan {
 
     /**
      * @deprecated Use {@link #stopScan()}
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public void stop() throws RemoteException {
         try {
@@ -136,8 +138,8 @@ public class NetworkScan {
      *
      * @param scanId The id of the scan
      * @param subId the id of the subscription
-     * @hide
      */
+    @Hide
     public NetworkScan(int scanId, int subId) {
         mScanId = scanId;
         mSubId = subId;

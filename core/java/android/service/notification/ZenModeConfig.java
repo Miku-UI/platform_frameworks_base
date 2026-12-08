@@ -48,6 +48,7 @@ import static android.service.notification.ZenPolicy.VISUAL_EFFECT_FULL_SCREEN_I
 import static android.service.notification.ZenPolicy.VISUAL_EFFECT_LIGHTS;
 import static android.service.notification.ZenPolicy.VISUAL_EFFECT_PEEK;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -106,9 +107,8 @@ import java.util.regex.Pattern;
 
 /**
  * Persisted configuration for zen mode.
- *
- * @hide
  */
+@Hide
 public class ZenModeConfig implements Parcelable {
     private static final String TAG = "ZenModeConfig";
 
@@ -404,7 +404,7 @@ public class ZenModeConfig implements Parcelable {
         sleeping.id = EVERY_NIGHT_DEFAULT_RULE_ID;
         sleeping.conditionId = toScheduleConditionId(scheduleInfo);
         sleeping.component = ComponentName.unflattenFromString(
-                "android/com.android.server.notification.ScheduleConditionProvider");
+                "android/com.android.server.modes.ScheduleConditionProvider");
         sleeping.enabled = false;
         sleeping.zenMode = ZEN_MODE_IMPORTANT_INTERRUPTIONS;
         sleeping.pkg = "android";
@@ -2235,6 +2235,11 @@ public class ZenModeConfig implements Parcelable {
         return IMPLICIT_RULE_ID_PREFIX + forPackage;
     }
 
+    /** Returns the {@link ComponentName} of the countdown condition provider. */
+    public static ComponentName getCountdownConditionProvider() {
+        return new ComponentName(SYSTEM_AUTHORITY, "CountdownConditionProvider");
+    }
+
     /** Returns whether the rule id corresponds to an implicit rule. */
     public static boolean isImplicitRuleId(@NonNull String ruleId) {
         return ruleId != null && ruleId.startsWith(IMPLICIT_RULE_ID_PREFIX);
@@ -2559,7 +2564,7 @@ public class ZenModeConfig implements Parcelable {
             };
         }
 
-        /** @hide */
+        @Hide
         // TODO: add configuration activity
         public void dumpDebug(ProtoOutputStream proto, long fieldId) {
             final long token = proto.start(fieldId);

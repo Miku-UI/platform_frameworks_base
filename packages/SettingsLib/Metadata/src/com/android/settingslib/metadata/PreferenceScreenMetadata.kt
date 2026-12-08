@@ -20,7 +20,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.AnyThread
+import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
+import com.android.settingslib.datastore.ApiContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -67,8 +69,10 @@ interface PreferenceScreenMetadata : PreferenceGroup {
      * all values from this bundle will be added independently to the resulting launch
      * intent's extras.
      */
-    val launchScreenExtra: Bundle?
-        get() = null
+    fun getLaunchScreenExtra(context: Context): Bundle? = null
+
+    /** Screens do not include introducedVersion in their tags by default. */
+    override fun tags(context: Context): Array<String> = arrayOf()
 
     /** The default sensitivity level of the screen. */
     override val sensitivityLevel: @SensitivityLevel Int
@@ -180,7 +184,7 @@ interface PreferenceScreenMetadata : PreferenceGroup {
     ): Intent =
         Intent(LAUNCH_SETTINGS_PAGES_ACTION).apply {
             setPackage("com.android.settings")
-            launchScreenExtra?.let { putExtra(EXTRA_LAUNCH_SCREEN, it) }
+            getLaunchScreenExtra(context)?.let { putExtra(EXTRA_LAUNCH_SCREEN, it) }
             putExtra(EXTRA_SCREEN_KEY, screenKey)
             putExtra(EXTRA_SCREEN_ARGS, keyParameters.toBundle())
             if (key != null) {
@@ -322,7 +326,7 @@ interface PreferenceScreenMetadataParameterizedFactory : PreferenceScreenMetadat
      * 2. In the [keyParameters] implementation, produce a parametersSchema.prepareEmpty() for the
      *    default case.
      */
-    fun keyParameters(context: Context): Flow<ValidatedKeyParameters>
+    fun keyParameters(context: Context, apiContext: ApiContext): Flow<ValidatedKeyParameters>
 
     /**
      * Defines the schema for the parameters in order to create an instance of the parameterized
@@ -340,4 +344,12 @@ interface ParameterizedPreferenceScreenArgumentsFactory {
 
     /** Returns all possible parameters to create a [PreferenceScreenMetadata]. */
     fun keyParameters(context: Context): Flow<ValidatedKeyParameters>
+}
+
+/** Interface to expose the menu category key to highlight. */
+interface HighlightMenuKeyProvider {
+    /**
+     * A string resource indicates the menu item that should be highlighted on settings home menu.
+     */
+    @get:StringRes val highlightMenuKey: Int
 }

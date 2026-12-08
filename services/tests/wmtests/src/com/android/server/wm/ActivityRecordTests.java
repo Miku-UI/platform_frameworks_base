@@ -18,7 +18,9 @@ package com.android.server.wm;
 
 import static android.app.AppOpsManager.MODE_ALLOWED;
 import static android.app.AppOpsManager.OP_PICTURE_IN_PICTURE;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_UNDEFINED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
@@ -29,6 +31,7 @@ import static android.content.pm.ActivityInfo.CONFIG_KEYBOARD_HIDDEN;
 import static android.content.pm.ActivityInfo.CONFIG_NAVIGATION;
 import static android.content.pm.ActivityInfo.CONFIG_ORIENTATION;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT;
+import static android.content.pm.ActivityInfo.FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES;
 import static android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE;
 import static android.content.pm.ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE;
 import static android.content.pm.ActivityInfo.CONFIG_TOUCHSCREEN;
@@ -46,6 +49,7 @@ import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSET;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+import static android.content.pm.ActivityInfo.SIZE_CONFIG_MASK;
 import static android.content.pm.ActivityInfo.SKIP_ACTIVITY_RECREATION_ON_CONFIG_CHANGE;
 import static android.content.pm.ApplicationInfo.CATEGORY_GAME;
 import static android.content.pm.ApplicationInfo.CATEGORY_SOCIAL;
@@ -99,7 +103,7 @@ import static com.android.server.wm.TaskFragment.TASK_FRAGMENT_VISIBILITY_INVISI
 import static com.android.server.wm.TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBLE;
 import static com.android.server.wm.TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBLE_BEHIND_TRANSLUCENT;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
-import static com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE;
+import static com.android.window.flags.Flags.FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -114,8 +118,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.never;
 
+import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.HandoffActivityData;
@@ -134,16 +140,23 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.IBinder;
 import android.os.PersistableBundle;
 import android.os.Process;
+import android.os.RemoteCallback;
 import android.os.RemoteException;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.provider.DeviceConfig;
 import android.util.MutableBoolean;
 import android.view.DisplayInfo;
@@ -156,6 +169,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.window.SplashScreenView;
 import android.window.TaskSnapshot;
+import android.window.TransitionInfo;
 
 import androidx.test.filters.MediumTest;
 
@@ -166,6 +180,7 @@ import com.android.server.wm.ActivityRecord.State;
 import com.android.server.wm.utils.StubOrganizer;
 import com.android.window.flags.Flags;
 
+import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
 import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
 
 import org.junit.Assert;
@@ -882,6 +897,28 @@ public class ActivityRecordTests extends WindowTestsBase {
     }
 
     @Test
+    public void testMakeActiveIfNeeded_Pause_UpdatesProcessInfo() {
+        final ActivityRecord activity = createActivityWithTask();
+        // Set state to STOPPED so it is eligible to be made active.
+        activity.setState(STOPPED, "test");
+        // Make the activity non-focusable so that shouldResumeActivity returns false
+        // and the execution flows into the shouldPauseActivity block.
+        doReturn(false).when(activity).isFocusable();
+
+        spyOn(activity.app);
+
+        activity.makeActiveIfNeeded(null /* activeActivity */);
+
+        // Verify that updateProcessInfo is called with the specific parameters
+        // defined in the new makeActiveIfNeeded logic.
+        verify(activity.app).updateProcessInfo(
+                false /* updateServiceConnectionActivities */,
+                true /* activityChange */,
+                true /* updateOomAdj */,
+                true /* addPendingTopUid */);
+    }
+
+    @Test
     public void testShouldResume_stackVisibility() {
         final ActivityRecord activity = createActivityWithTask();
         final Task task = activity.getTask();
@@ -1062,6 +1099,45 @@ public class ActivityRecordTests extends WindowTestsBase {
         assertThat(chooserActivity.canLaunchHomeActivity(NOBODY_UID, chooserActivity)).isTrue();
     }
 
+    @EnableFlags(com.android.window.flags.Flags.FLAG_DEFAULT_HOME_ACTIVITY_TYPE_CLASSIFICATION)
+    @Test
+    public void testIsDefaultHome() {
+        final ComponentName homeComponent = new ComponentName("com.test.home",
+                "com.test.home.HomeActivity");
+        doReturn(true).when(mRootWindowContainer).isDefaultHome(eq(homeComponent), anyInt());
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setComponent(
+                homeComponent).build();
+        assertTrue(activity.isDefaultHome());
+        assertEquals(ACTIVITY_TYPE_HOME, activity.getActivityType());
+    }
+
+    @Test
+    public void testCanLaunchHomeActivityFromIntentForwarder() {
+        final ComponentName forwarderComponent = new ComponentName("android",
+                com.android.internal.app.IntentForwarderActivity.FORWARD_INTENT_TO_PARENT);
+        final ActivityRecord forwarderActivity = new ActivityBuilder(mAtm).setComponent(
+                forwarderComponent).build();
+        assertThat(forwarderActivity.canLaunchHomeActivity(NOBODY_UID, forwarderActivity)).isTrue();
+    }
+
+    @Test
+    public void testIntentForwarderNotClassifiedAsHome() {
+        final ComponentName forwarderComponent = new ComponentName("android",
+                com.android.internal.app.IntentForwarderActivity.FORWARD_INTENT_TO_PARENT);
+        final Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        // Set the component in order to prevent NPE while building the ActivityRecord. This
+        // won't result in mComponentSpecified=true.
+        intent.setComponent(forwarderComponent);
+        final ActivityRecord forwarderActivity = new ActivityBuilder(mAtm)
+                .setIntent(intent)
+                .setComponent(forwarderComponent)
+                .build();
+        // Verifies that the Activity type is still undefined.
+        assertThat(forwarderActivity.getActivityType()).isEqualTo(ACTIVITY_TYPE_UNDEFINED);
+    }
+
     /**
      * Verify that an {@link ActivityRecord} reports that it has saved state after creation, and
      * that it is cleared after activity is resumed.
@@ -1149,7 +1225,6 @@ public class ActivityRecordTests extends WindowTestsBase {
      * to its' task.
      */
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void onRootActivityStopped_stateSavedToPackageUpdateManager() {
         final ActivityRecord activity = createActivityWithTask();
         activity.info.persistableMode = PERSIST_ACROSS_REBOOTS;
@@ -1163,11 +1238,10 @@ public class ActivityRecordTests extends WindowTestsBase {
         activity.activityStopped(savedState, persistentSavedState, null, "desc");
         assertTrue(activity.hasSavedState());
         assertEquals(persistentSavedState,
-                mAtm.mPackageUpdateManager.getPersistentStateForTask(activity.getTask()));
+                mAtm.mPackageUpdateManager.getPersistentStateForTask(activity.getTask(), activity));
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void onActivityStopped_shouldKillPackageAfterUpdateIsTrue_callsProcessToNotify() {
         final ActivityRecord activity = createActivityWithTask();
         final WindowProcessController wpc = mock(WindowProcessController.class);
@@ -1350,11 +1424,7 @@ public class ActivityRecordTests extends WindowTestsBase {
         activity.finishIfPossible("test", false /* oomAdj */);
 
         verify(activity).setVisibility(eq(false));
-        if (Flags.fallbackTransitionPlayer()) {
-            assertFalse(mAtm.getTransitionController().getCollectingTransition().allReady());
-        } else {
-            verify(activity.mDisplayContent, never()).executeAppTransition();
-        }
+        assertFalse(mAtm.getTransitionController().getCollectingTransition().allReady());
     }
 
     /**
@@ -1370,17 +1440,14 @@ public class ActivityRecordTests extends WindowTestsBase {
         activity.finishIfPossible("test", false /* oomAdj */);
 
         verify(activity, atLeast(1)).setVisibility(eq(false));
-        if (Flags.fallbackTransitionPlayer()) {
-            assertTrue(mAtm.getTransitionController().getCollectingTransition().allReady());
-        } else {
-            verify(activity.mDisplayContent).executeAppTransition();
-        }
+        assertTrue(mAtm.getTransitionController().getCollectingTransition().allReady());
     }
 
     /**
      * Verify that finish request for non-visible activity will not prepare any transitions.
      */
     @Test
+    @RequiresFlagsDisabled(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
     public void testFinishActivityIfPossible_nonVisibleNoAppTransition() {
         registerTestTransitionPlayer();
         spyOn(mRootWindowContainer.mTransitionController);
@@ -1405,6 +1472,84 @@ public class ActivityRecordTests extends WindowTestsBase {
         clearInvocations(mTransaction);
         waitUntilWindowAnimatorIdle();
         verify(mTransaction).setVisibility(bottomActivity.mSurfaceControl, true);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testFinishActivityIfPossible_nonVisibleAppTransition() {
+        final TestTransitionPlayer transitionPlayer = registerTestTransitionPlayer();
+        spyOn(mRootWindowContainer.mTransitionController);
+        mWm.mAnimator.ready();
+        final ActivityRecord bottomActivity = createActivityWithTask();
+        bottomActivity.setVisibility(false);
+        bottomActivity.setState(STOPPED, "test");
+        final ActivityRecord activity = createActivityWithTask();
+        activity.setVisibleRequested(false);
+        activity.setState(STOPPED, "test");
+
+        activity.finishIfPossible("test", false /* oomAdj */);
+
+        assertTrue(activity.inTransition());
+        assertTrue(activity.isRemovalRequested());
+
+        final Transition transition = mAtm.getTransitionController().getCollectingTransition();
+        assertNotNull(transition);
+        assertTrue(transition.allReady());
+        transitionPlayer.flush();
+
+        assertTrue(bottomActivity.isState(RESUMED));
+        assertTrue(bottomActivity.isVisible());
+
+        verify(mRootWindowContainer.mTransitionController, never())
+                .onVisibleWithoutCollectingTransition(eq(bottomActivity), any());
+    }
+
+    /**
+     * Verifies that when an application dies and all the activities in a task are slated for
+     * removal, the task's existence change is correctly assessed. This happens because activities
+     * pending removal are ignored when determining if the dying activity is the last in the task.
+     */
+    @Test
+    @EnableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testHandleAppDied_collectsTaskWhenLastActivity_ignoresRemovalRequested() {
+        testHandleAppDied_collectsTaskWhenLastActivity(WindowManager.TRANSIT_CLOSE);
+    }
+
+    /**
+     * Verifies the original behavior of previous test, when the flag is disabled:
+     * children pending removal are NOT ignored, so the task's change is marked as just a TO_BACK
+     * if there are multiple activities in the task being removed concurrently.
+     */
+    @Test
+    @DisableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testHandleAppDied_collectsTaskWhenLastActivity_doesNotIgnoreRemovalRequested() {
+        testHandleAppDied_collectsTaskWhenLastActivity(WindowManager.TRANSIT_TO_BACK);
+    }
+
+    private void testHandleAppDied_collectsTaskWhenLastActivity(
+            @TransitionInfo.TransitionMode int taskMode) {
+        final TestTransitionPlayer player = registerTestTransitionPlayer();
+        final Task task = new TaskBuilder(mSupervisor).build();
+        final ActivityRecord activity1 = new ActivityBuilder(mAtm).setTask(task).build();
+        final WindowManager.LayoutParams attrs = new WindowManager.LayoutParams(
+                TYPE_BASE_APPLICATION);
+        activity1.addWindow(createWindowState(attrs, activity1));
+        activity1.setSavedState(null /* savedState */);
+        final ActivityRecord activity2 = new ActivityBuilder(mAtm).setTask(task).build();
+        activity2.addWindow(createWindowState(attrs, activity2));
+        activity2.setSavedState(null /* savedState */);
+        // additional task for preventing test task from promoting to TDA
+        new ActivityBuilder(mAtm).setTask(createTask(mDisplayContent)).setVisible(true).build();
+
+        // activities die
+        activity1.handleAppDied();
+        activity2.handleAppDied();
+
+        player.start();
+        final TransitionInfo.Change taskChange = player.mLastReady.getChange(
+                task.mRemoteToken.toWindowContainerToken());
+        assertNotNull(taskChange);
+        assertEquals(taskMode, taskChange.getMode());
     }
 
     /**
@@ -1477,7 +1622,8 @@ public class ActivityRecordTests extends WindowTestsBase {
 
         clearInvocations(mClientLifecycleManager);
 
-        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */);
+        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
 
         verify(mClientLifecycleManager, atLeastOnce()).scheduleTransactionItem(
                 any(), any(ClientTransactionItem.class));
@@ -1496,11 +1642,12 @@ public class ActivityRecordTests extends WindowTestsBase {
         targetActivity.resultTo = resultToActivity;
 
         clearInvocations(mClientLifecycleManager);
-        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */);
+        targetActivity.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
         waitUntilHandlersIdle();
 
         verify(resultToActivity).sendResult(anyInt(), eq(null), anyInt(), anyInt(), any(), any(),
-                eq(null), anyBoolean());
+                eq(null), anyBoolean(), any());
     }
 
     /**
@@ -1853,6 +2000,20 @@ public class ActivityRecordTests extends WindowTestsBase {
         assertNotNull(activity.getAppCompatDisplayInsets());
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_RESET_FIRST_WINDOW_DRAWN_ON_STOPPING)
+    public void testResetFirstWindowDrawnOnStopping() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        activity.firstWindowDrawn = true;
+        activity.setState(RESUMED, "test");
+
+        activity.stopIfPossible();
+
+        assertEquals(STOPPING, activity.getState());
+        assertFalse("firstWindowDrawn should be reset when moving to STOPPING",
+                activity.firstWindowDrawn);
+    }
+
     /**
      * Verify destroy activity request completes successfully.
      */
@@ -1893,6 +2054,24 @@ public class ActivityRecordTests extends WindowTestsBase {
         verify(activity, never()).destroyImmediately(anyString());
         assertEquals(FINISHING, activity.getState());
         assertTrue(activity.mTaskSupervisor.mFinishingActivities.contains(activity));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testShouldDeferRemoval_waitsForAppToProcessOnDestroy() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+
+        activity.setState(DESTROYING, "test");
+        assertTrue(activity.shouldDeferRemoval());
+        activity.removeIfPossible();
+        // Since removal is deferred, the activity should not be removed from its parent.
+        assertNotNull(activity.getParent());
+
+        activity.setState(DESTROYED, "test");
+        assertFalse(activity.shouldDeferRemoval());
+        activity.removeIfPossible();
+        // Now it should be removed from its parent
+        assertNull(activity.getParent());
     }
 
     /**
@@ -1983,6 +2162,19 @@ public class ActivityRecordTests extends WindowTestsBase {
         assertEquals(DESTROYED, activity.getState());
         assertEquals(task, activity.getTask());
         assertEquals(1, task.getChildCount());
+    }
+
+    /**
+     * Test that the finishing activity will be slated for removal.
+     */
+    @Test
+    @RequiresFlagsEnabled(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testDestroyImmediately_finishing_isRemovalRequested() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.finishing = true;
+        activity.destroyImmediately("test");
+
+        assertTrue(activity.isRemovalRequested());
     }
 
     @Test
@@ -2761,6 +2953,8 @@ public class ActivityRecordTests extends WindowTestsBase {
     @Test
     public void testLandscapeSeascapeRotationByApp() {
         mDisplayContent.setIgnoreOrientationRequest(false);
+        mDisplayContent.getDisplayRotation().setFixedToUserRotation(
+                android.view.IWindowManager.FIXED_TO_USER_ROTATION_DISABLED);
         final Task task = new TaskBuilder(mSupervisor)
                 .setDisplay(mDisplayContent).setCreateActivity(true).build();
         final ActivityRecord activity = task.getTopNonFinishingActivity();
@@ -2933,7 +3127,7 @@ public class ActivityRecordTests extends WindowTestsBase {
         final WindowState closingWindow = newWindowBuilder("closingWindow",
                 FIRST_APPLICATION_WINDOW).build();
         closingWindow.mAnimatingExit = true;
-        closingWindow.mRemoveOnExit = true;
+        closingWindow.setRemovalRequested(true);
         closingWindow.mActivityRecord.commitVisibility(
                 false /* visible */, true /* performLayout */);
 
@@ -2988,8 +3182,26 @@ public class ActivityRecordTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableCompatChanges({
+            ActivityInfo.UNIVERSAL_RESIZABLE_BY_DEFAULT,
+            AppCompatOrientationOverrides.OVERRIDE_OPT_OUT_UNIVERSAL_RESIZABLE_ORIENTATION
+    })
+    public void testRespectOrientation_overrideOptOutUniversalResizable() {
+        makeDisplayLargeScreen(mDisplayContent);
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true)
+                .setScreenOrientation(SCREEN_ORIENTATION_LANDSCAPE)
+                .setComponent(getUniqueComponentName(mContext.getPackageName())).build();
+
+        assertEquals("OVERRIDE_OPT_OUT_UNIVERSAL_RESIZABLE_ORIENTATION should respect requested "
+                        + "fixed orientation even when UNIVERSAL_RESIZABLE_BY_DEFAULT is enabled",
+                SCREEN_ORIENTATION_LANDSCAPE, activity.getOrientation());
+    }
+
+    @Test
     public void testRespectTopFullscreenOrientation() {
         mDisplayContent.setIgnoreOrientationRequest(false);
+        mDisplayContent.getDisplayRotation().setFixedToUserRotation(
+                android.view.IWindowManager.FIXED_TO_USER_ROTATION_DISABLED);
         final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
         final Configuration displayConfig = activity.mDisplayContent.getConfiguration();
         final Configuration activityConfig = activity.getConfiguration();
@@ -3250,7 +3462,8 @@ public class ActivityRecordTests extends WindowTestsBase {
 
         // Make the top one invisible, and try transferring the starting window from the top to the
         // bottom one.
-        activityTop.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */);
+        activityTop.finishIfPossible(0, new Intent(), null, "test", false /* oomAdj */,
+                null /* resultCallerInfo */);
         waitUntilHandlersIdle();
 
         // Expect getFrozenInsetsState will be null when transferring the starting window.
@@ -3418,6 +3631,7 @@ public class ActivityRecordTests extends WindowTestsBase {
 
     @SetupWindows(addWindows = W_ACTIVITY)
     @Test
+    @EnableFlags(Flags.FLAG_SYNC_INVISIBLE_TO_CLIENT_IF_NO_WINDOW)
     public void testSetVisibility_visibleToInvisible() {
         final TestTransitionPlayer player = registerTestTransitionPlayer();
         final ActivityRecord activity = mAppWindow.mActivityRecord;
@@ -3441,13 +3655,19 @@ public class ActivityRecordTests extends WindowTestsBase {
         assertFalse(activity.isVisible());
         assertFalse("Reset draw state after committing invisible", mAppWindow.isDrawn());
         assertTrue("Set pending redraw hint", mAppWindow.setReportResizeHints());
-        if (WindowManager.useClientSurface()) {
-            // If the client updated to invisible, the redraw hint should be cleared to avoid extra
-            // resize when it becomes visible again.
-            mAppWindow.getWindowFrames().clearReportResizeHints();
-            mAppWindow.setViewVisibility(View.GONE);
-            assertFalse(mAppWindow.setReportResizeHints());
-        }
+
+        // If the client updated to invisible, the redraw hint should be cleared to avoid extra
+        // resize when it becomes visible again.
+        mAppWindow.getWindowFrames().clearReportResizeHints();
+        mAppWindow.setViewVisibility(View.GONE);
+        assertFalse(mAppWindow.setReportResizeHints());
+
+        // Verify that an activity without windows becomes client-invisible immediately.
+        final ActivityRecord noWindowApp = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        assertTrue(noWindowApp.isClientVisible());
+        requestTransition(noWindowApp, WindowManager.TRANSIT_CLOSE);
+        noWindowApp.setVisibility(false);
+        assertFalse(noWindowApp.isClientVisible());
     }
 
     @Test
@@ -3641,6 +3861,28 @@ public class ActivityRecordTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_HOME_FOCUS_WHILE_PEEKING)
+    public void testWindowsAreFocusable() {
+        final Task task = createTask(mDisplayContent);
+        final ActivityRecord ar = createActivityRecord(task);
+
+        // Standard state: focusable & attached -> windows are focusable
+        spyOn(ar);
+        doReturn(true).when(ar).isFocusable();
+        doReturn(true).when(ar).isAttached();
+        assertTrue(ar.windowsAreFocusable());
+
+        // Non-focusable -> windows are not focusable
+        doReturn(false).when(ar).isFocusable();
+        assertFalse(ar.windowsAreFocusable());
+
+        // Focusable but not attached -> windows are not focusable
+        doReturn(true).when(ar).isFocusable();
+        doReturn(false).when(ar).isAttached();
+        assertFalse(ar.windowsAreFocusable());
+    }
+
+    @Test
     public void testPauseConfigDispatch() throws RemoteException {
         final Task task = new TaskBuilder(mSupervisor)
                 .setDisplay(mDisplayContent).setCreateActivity(true).build();
@@ -3737,6 +3979,142 @@ public class ActivityRecordTests extends WindowTestsBase {
         ensureActivityConfiguration(activity);
 
         assertFalse(activity.isRelaunching());
+    }
+
+    /**
+     * Verifies that {@link ActivityInfo#SIZE_CONFIG_MASK} incorporates all expected size-related
+     * configuration flags: orientation, screen layout, screen size, and smallest screen size.
+     */
+    @Test
+    public void testSizeConfigMask_includesExpectedConfigs() {
+        final int expectedMask =
+                CONFIG_ORIENTATION
+                        | CONFIG_SCREEN_LAYOUT
+                        | CONFIG_SCREEN_SIZE
+                        | CONFIG_SMALLEST_SCREEN_SIZE;
+        assertEquals(expectedMask, SIZE_CONFIG_MASK);
+    }
+
+    /**
+     * Verifies that when {@link Flags#FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES} is disabled, {@link
+     * ActivityRecord#getHandledConfigChanges()} returns the raw configuration changes declared in
+     * the manifest without synthesizing size flags.
+     */
+    @Test
+    @DisableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    public void testHandledConfigChanges_consolidationDisabled_returnsRaw() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+        assertEquals(CONFIG_ORIENTATION, activity.getHandledConfigChanges());
+    }
+
+    /**
+     * Verifies that when size consolidation is enabled, declaring a single size-related flag (e.g.,
+     * {@link ActivityInfo#CONFIG_ORIENTATION}) causes {@link
+     * ActivityRecord#getHandledConfigChanges()} to synthesize handling for all flags in {@link
+     * ActivityInfo#SIZE_CONFIG_MASK}.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @EnableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testHandledConfigChanges_singleSizeFlag_synthesizesFullMask() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+        assertEquals(SIZE_CONFIG_MASK, activity.getHandledConfigChanges() & SIZE_CONFIG_MASK);
+    }
+
+    /**
+     * Verifies that when an activity explicitly opts out of size consolidation via manifest
+     * property {@link ActivityInfo#PROPERTY_COMPAT_CONSOLIDATE_SIZE_CONFIG_CHANGES}, {@link
+     * ActivityRecord#getHandledConfigChanges()} returns raw configuration changes.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @EnableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testHandledConfigChanges_manifestOptOut_returnsRaw() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+
+        AppCompatRecreateOnConfigChangePolicy policy =
+                activity.mAppCompatController.getRecreateOnConfigChangePolicy();
+        spyOn(policy);
+        doReturn(true).when(policy).isConsolidateSizeConfigChangesOptOut();
+
+        assertEquals(CONFIG_ORIENTATION, activity.getHandledConfigChanges());
+    }
+
+    /**
+     * Verifies the Safety Gate logic: when an activity declares zero size-related flags (e.g., only
+     * {@link ActivityInfo#CONFIG_LOCALE}), {@link ActivityRecord#getHandledConfigChanges()} skips
+     * consolidation and returns raw configuration changes.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @EnableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testHandledConfigChanges_noSizeFlags_returnsRaw() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.info.configChanges = ActivityInfo.CONFIG_LOCALE;
+        assertEquals(ActivityInfo.CONFIG_LOCALE, activity.getHandledConfigChanges());
+    }
+
+    /**
+     * Verifies that when {@link Flags#FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES} and {@link
+     * ActivityInfo#FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES} are enabled, an activity that only
+     * declared {@link ActivityInfo#CONFIG_ORIENTATION} will have its handled mask expanded to cover
+     * {@link ActivityInfo#SIZE_CONFIG_MASK}. Consequently, changes to {@code smallestScreenWidthDp}
+     * (such as unfolding a foldable device) will suppress activity relaunching and dispatch {@code
+     * onConfigurationChanged} instead.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @EnableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testShouldRelaunch_sizeConsolidated_suppressesRelaunch() {
+        final ComponentName component = ComponentName.createRelative(mContext,
+                ActivityRecordTests.class.getName());
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setComponent(component)
+                .setCreateTask(true).build();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+        activity.finishRelaunching();
+
+        final Task task = activity.getTask();
+        activity.setState(RESUMED, "Testing");
+
+        final Configuration newConfig = new Configuration(task.getConfiguration());
+        newConfig.smallestScreenWidthDp += 100;
+        task.onRequestedOverrideConfigurationChanged(newConfig);
+        ensureActivityConfiguration(activity);
+
+        assertFalse(activity.isRelaunching());
+    }
+
+    /**
+     * Verifies that when {@link Flags#FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES} is disabled, {@link
+     * ActivityRecord#getHandledConfigChanges()} skips consolidation and returns raw.
+     */
+    @Test
+    @DisableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @EnableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testHandledConfigChanges_flagDisabled_returnsRaw() {
+        final ComponentName component = ComponentName.createRelative(mContext,
+                ActivityRecordTests.class.getName());
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setComponent(component)
+                .setCreateTask(true).build();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+        assertEquals(CONFIG_ORIENTATION, activity.getHandledConfigChanges());
+    }
+
+    /**
+     * Verifies that when {@link ActivityInfo#FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES} is disabled,
+     * {@link ActivityRecord#getHandledConfigChanges()} skips consolidation and returns raw.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CONSOLIDATE_SIZE_CONFIG_CHANGES)
+    @DisableCompatChanges({FORCE_CONSOLIDATE_SIZE_CONFIG_CHANGES})
+    public void testHandledConfigChanges_compatChangeDisabled_returnsRaw() {
+        final ActivityRecord activity = createActivityWithTask();
+        activity.info.applicationInfo.packageName = mContext.getPackageName();
+        activity.info.configChanges = CONFIG_ORIENTATION;
+        assertEquals(CONFIG_ORIENTATION, activity.getHandledConfigChanges());
     }
 
     @Test
@@ -3855,5 +4233,153 @@ public class ActivityRecordTests extends WindowTestsBase {
         atoken.forAllWindows(windowState -> {
             assertFalse(windowState.getBaseType() == TYPE_APPLICATION_STARTING);
         }, true);
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_FIX_WM_DEADLOCK_IN_CONTENT_URI_PERMISSION_APIS)
+    public void testValidateAndAddPrecomputedInitialCallerInfo_addsCallerInfoToState() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setLaunchedFromUid(1000).build();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedInitialCallerInfo(callerInfo);
+
+        assertThat(activity.mCallerState.hasCaller(
+                activity.initialCallerInfoAccessToken)).isTrue();
+        assertThat(activity.mCallerState.getUid(
+                activity.initialCallerInfoAccessToken)).isEqualTo(1000);
+        assertThat(activity.mCallerState.getPackage(activity.initialCallerInfoAccessToken))
+                .isEqualTo("com.example.caller");
+        assertThat(activity.mCallerState.isShareIdentityEnabled(
+                activity.initialCallerInfoAccessToken)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_FIX_WM_DEADLOCK_IN_CONTENT_URI_PERMISSION_APIS)
+    public void testValidateAndAddPrecomputedInitialCallerInfo_uidMismatch_rejectsCaller() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setLaunchedFromUid(2000).build();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedInitialCallerInfo(callerInfo);
+
+        assertThat(activity.mCallerState.hasCaller(
+                activity.initialCallerInfoAccessToken)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_FIX_WM_DEADLOCK_IN_CONTENT_URI_PERMISSION_APIS)
+    public void testValidateAndAddPrecomputedCallerInfo_addsCallerInfoToState() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
+        final IBinder callerToken = new Binder();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller",
+                        true /* isShareIdentityEnabled */);
+
+        activity.validateAndAddPrecomputedCallerInfo(callerToken, callerInfo, new Intent(),
+                1000 /* callerUid */, true /* isShareIdentityEnabled */);
+
+        assertThat(activity.mCallerState.hasCaller(callerToken)).isTrue();
+        assertThat(activity.mCallerState.getUid(callerToken)).isEqualTo(1000);
+        assertThat(activity.mCallerState.getPackage(callerToken)).isEqualTo("com.example.caller");
+        assertThat(activity.mCallerState.isShareIdentityEnabled(callerToken)).isTrue();
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_FIX_WM_DEADLOCK_IN_CONTENT_URI_PERMISSION_APIS)
+    public void testValidateAndAddPrecomputedCallerInfo_uidMismatch_rejectsCaller() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
+        final IBinder callerToken = new Binder();
+        final ActivityCallerState.CallerInfo callerInfo =
+                new ActivityCallerState.CallerInfo(1000, "com.example.caller", false);
+
+        activity.validateAndAddPrecomputedCallerInfo(callerToken, callerInfo, new Intent(),
+                2000 /* callerUid */, false /* isShareIdentityEnabled */);
+
+        assertThat(activity.mCallerState.hasCaller(callerToken)).isFalse();
+    }
+
+    @Test
+    public void testSetTaskDescription_withoutBitmap_stripsWireIconFilename() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final ActivityManager.TaskDescription td = new ActivityManager.TaskDescription();
+        td.setIconFilename("/data/system_ce/0/recent_images/0_activity_icon_victim.png");
+
+        activity.setTaskDescription(td);
+
+        assertNull(activity.taskDescription.getIconFilename());
+    }
+
+    @Test
+    public void
+            testSetTaskDescription_withBitmap_overwritesWireIconFilenameWithServerAssignedPath() {
+        final RecentTasks recentTasks = mAtm.getRecentTasks();
+        spyOn(recentTasks);
+        doNothing().when(recentTasks).saveImage(any(), any());
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final String victimFilePath = "/data/system_ce/0/recent_images/0_activity_icon_victim.png";
+        final Bitmap iconBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        final Icon icon = Icon.createWithBitmap(iconBitmap);
+        final ActivityManager.TaskDescription td = new ActivityManager.TaskDescription();
+        td.setIconFilename(victimFilePath);
+        td.setIcon(icon);
+
+        activity.setTaskDescription(td);
+
+        final String serverAssignedPath = activity.taskDescription.getIconFilename();
+        assertNotNull(serverAssignedPath);
+        assertFalse(serverAssignedPath.equals(victimFilePath));
+        assertTrue(serverAssignedPath.contains(String.valueOf(activity.getTask().mTaskId)));
+        assertTrue(serverAssignedPath.contains(ActivityRecord.ACTIVITY_ICON_SUFFIX));
+    }
+
+    @Test
+    public void testStartInBgCompleteCallback_triggeredOnActivityStopped() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setCreateTask(true).build();
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        activity.mStartInBgCompleteCallback = callback;
+        activity.mPrewarming = true;
+        activity.setState(STOPPING, "test");
+
+        activity.activityStopped(null, null, null, null);
+
+        verify(callback).sendResult(eq(Bundle.EMPTY));
+        assertNull(activity.mStartInBgCompleteCallback);
+        assertFalse(activity.mPrewarming);
+    }
+
+    @Test
+    public void testStartInBgCompleteCallback_triggeredOnCleanUp() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setCreateTask(true).build();
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        activity.mStartInBgCompleteCallback = callback;
+        activity.mPrewarming = true;
+
+        activity.cleanUp(true /* cleanServices */, false /* setState */);
+
+        verify(callback).sendResult(null);
+        assertNull(activity.mStartInBgCompleteCallback);
+        assertFalse(activity.mPrewarming);
+    }
+
+    @Test
+    public void testStartInBgCompleteCallback_triggeredOnSetVisibleRequested() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setCreateTask(true).build();
+        activity.setVisibleRequested(false);
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        activity.mStartInBgCompleteCallback = callback;
+        activity.mPrewarming = true;
+
+        activity.setVisibleRequested(true);
+
+        verify(callback).sendResult(eq(Bundle.EMPTY));
+        assertNull(activity.mStartInBgCompleteCallback);
+        assertFalse(activity.mPrewarming);
     }
 }

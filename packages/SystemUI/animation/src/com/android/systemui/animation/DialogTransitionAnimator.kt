@@ -114,7 +114,7 @@ constructor(
      * A controller that takes care of applying the dialog launch and exit animations to the source
      * that triggered the animation.
      */
-    interface Controller {
+    interface Controller : WindowSyncTransitionController {
         /** The [ViewRootImpl] of this controller. */
         val viewRoot: ViewRootImpl?
 
@@ -131,22 +131,6 @@ constructor(
 
         /** The CUJ associated to this controller. */
         val cuj: DialogCuj?
-
-        /**
-         * Move the drawing of the source in the overlay of [viewGroup].
-         *
-         * Once this method is called, and until [stopDrawingInOverlay] is called, the source
-         * controlled by this Controller should be drawn in the overlay of [viewGroup] so that it is
-         * drawn above all other elements in the same [viewRoot].
-         */
-        fun startDrawingInOverlayOf(viewGroup: ViewGroup)
-
-        /**
-         * Move the drawing of the source back in its original location.
-         *
-         * @see startDrawingInOverlayOf
-         */
-        fun stopDrawingInOverlay()
 
         /**
          * Create the [TransitionAnimator.Controller] that will be called to animate the source
@@ -357,7 +341,7 @@ constructor(
                     " dialog",
             )
 
-            if (!(Flags.fixDialogAnimCollapseFlicker() && openedDialog.isDialogDismissing())) {
+            if (!openedDialog.isDialogDismissing()) {
                 dialog.show()
                 return true
             } else {
@@ -1143,18 +1127,20 @@ class AnimatedDialog(
                 }
             }
 
+        // TODO(b/502111122): generalize this solution to all launch/return animations (not just
+        //  dialogs) and figure out the best approach for a fully transparent background.
+        val backgroundColor =
+            if (Flags.animationLibraryOverrideDialogBackgroundOpacity()) {
+                originalDialogBackgroundColor.or(0xFF000000.toInt())
+            } else {
+                originalDialogBackgroundColor
+            }
         animation =
             transitionAnimator.startAnimation(
                 controller,
                 { endController.createAnimatorState() },
-                originalDialogBackgroundColor,
-                startVelocity =
-                    if (Flags.enableDialogSpringAnimation()) {
-                        // initial speed would be 0, if flag is set
-                        PointF(0f, 0f)
-                    } else {
-                        null
-                    },
+                windowBackgroundColor = backgroundColor,
+                startVelocity = PointF(0f, 0f),
                 springParams = if (isLaunching) LAUNCH_SPRING_PARAMS else COLLAPSE_SPRING_PARAMS,
                 useDynamicPivot = true,
             )

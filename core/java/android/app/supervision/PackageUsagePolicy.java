@@ -17,11 +17,13 @@
 package android.app.supervision;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.supervision.flags.Flags;
+import android.os.BadParcelableException;
 import android.os.Parcel;
 
 import java.lang.annotation.Retention;
@@ -44,11 +46,8 @@ import java.util.Objects;
  *       type was {@link #TYPE_BLOCKED}, the package is unhidden, and its usage is tracked and
  *       enforced. The package will be unusable once the time limit is reached.
  * </ul>
- *
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
 public final class PackageUsagePolicy extends Policy {
     /** Policy type for allowed package usage. */
     public static final int TYPE_ALLOWED = 0;
@@ -60,7 +59,7 @@ public final class PackageUsagePolicy extends Policy {
     @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_PACKAGE_USAGE_APIS)
     public static final int TYPE_TIME_LIMIT = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"TYPE_"},
             value = {
@@ -99,8 +98,8 @@ public final class PackageUsagePolicy extends Policy {
      * when unmarshalling a parcel.
      *
      * @param in the source parcel
-     * @hide
      */
+    @Hide
     PackageUsagePolicy(@NonNull Parcel in) {
         super(in);
         mPackageName = in.readString8();
@@ -137,6 +136,13 @@ public final class PackageUsagePolicy extends Policy {
         return mTimeLimit;
     }
 
+    @Hide
+    @NonNull
+    @Override
+    public Builder toBuilder() {
+        return new Builder(this);
+    }
+
     @Override
     public void writeToParcel(@NonNull Parcel parcel, @WriteFlags int flags) {
         super.writeToParcel(parcel, flags);
@@ -150,8 +156,11 @@ public final class PackageUsagePolicy extends Policy {
             new Creator<PackageUsagePolicy>() {
                 @Override
                 public PackageUsagePolicy createFromParcel(@NonNull Parcel in) {
-                    // drop the identifier since we know it's a package policy
-                    in.readString8();
+                    String identifier = in.readString8();
+                    if (!Policy.PACKAGE_POLICY_IDENTIFIER.equals(identifier)) {
+                        throw new BadParcelableException(
+                                "Unsupported policy identifier value for PackageUsagePolicy");
+                    }
                     return new PackageUsagePolicy(in);
                 }
 
@@ -166,7 +175,7 @@ public final class PackageUsagePolicy extends Policy {
         return 0;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public PolicyKey getPolicyKey() {
         return PolicyKey.builder().setType(getIdentifier()).setPackageName(mPackageName).build();
@@ -206,20 +215,15 @@ public final class PackageUsagePolicy extends Policy {
         return Objects.hash(getVersion(), mPackageName, mType, mTimeLimit);
     }
 
-    /** @hide */
+    @Hide
     public static boolean isTypeValid(int type) {
         return type == TYPE_ALLOWED
                 || type == TYPE_BLOCKED
                 || (Flags.enableSupervisionPackageUsageApis() && type == TYPE_TIME_LIMIT);
     }
 
-    /**
-     * Builder for {@link PackageUsagePolicy}.
-     *
-     * @hide
-     */
+    /** Builder for {@link PackageUsagePolicy}. */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     public static final class Builder extends Policy.Builder<PackageUsagePolicy, Builder> {
         private String mPackageName;
         private @Type int mType = -1;
@@ -294,8 +298,8 @@ public final class PackageUsagePolicy extends Policy {
          *
          * @return the built {@link PackageUsagePolicy}
          * @throws IllegalStateException if the required fields have not been set
-         * @hide
          */
+        @Hide
         @NonNull
         @Override
         PackageUsagePolicy performBuild() {

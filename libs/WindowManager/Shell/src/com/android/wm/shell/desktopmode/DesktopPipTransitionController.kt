@@ -22,7 +22,6 @@ import android.app.TaskInfo
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.app.WindowConfiguration.windowingModeToString
 import android.view.Display
-import android.window.DesktopExperienceFlags
 import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
 import androidx.annotation.VisibleForTesting
@@ -32,6 +31,7 @@ import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.pip.PipDesktopState
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterReason
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 
 /** Controller to perform extra handling to PiP transitions while in Desktop mode. */
@@ -41,6 +41,7 @@ class DesktopPipTransitionController(
     private val desktopUserRepositories: DesktopUserRepositories,
     private val pipDesktopState: PipDesktopState,
     private val displayController: DisplayController,
+    private val deskExitPolicy: DeskExitPolicy,
 ) {
     /**
      * This is called by [PipScheduler#scheduleExitPipViaExpand] before starting an expand PiP
@@ -67,7 +68,8 @@ class DesktopPipTransitionController(
                 if (isMultiActivityPip) parentTaskId else pipTask.taskId
             )
         if (taskInfo == null) {
-            logW(
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
                 "updateExpandWctForDesktop: Failed to find RunningTaskInfo for taskId=%d",
                 if (isMultiActivityPip) parentTaskId else pipTask.taskId,
             )
@@ -89,7 +91,8 @@ class DesktopPipTransitionController(
             displayId != pipDesktopState.getCurrentDisplayId() &&
                 !pipDesktopState.isDisplayDesktopFirst(Display.DEFAULT_DISPLAY)
         ) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "updateExpandWctForDesktop: expanding PiP which was in displayId=%d to a " +
                     "different display (id=%d), call moveToDisplay ",
                 pipDesktopState.getCurrentDisplayId(),
@@ -128,7 +131,8 @@ class DesktopPipTransitionController(
         }
 
         val targetWinMode = pipDesktopState.getOutPipWindowingMode(isMultiActivityChild = true)
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "maybeUpdateParentInWct: parentTaskId=%d parentWinMode=%s targetWinMode=%s",
             parentTask.taskId,
             windowingModeToString(parentTask.windowingMode),
@@ -158,29 +162,40 @@ class DesktopPipTransitionController(
     ): RunOnTransitStart? {
         val desktopRepository = desktopUserRepositories.getProfile(parentTask.userId)
         if (!desktopRepository.isActiveTask(parentTask.taskId)) {
-            logW(
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
                 "maybeAddMoveToFullscreenChanges: parentTask with id=%d is not active in any desk",
                 parentTask.taskId,
             )
             return null
         }
 
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "maybeAddMoveToFullscreenChanges: addMoveToFullscreenChanges, taskId=%d displayId=%d",
             parentTask.taskId,
             parentTask.displayId,
         )
+        val exitAction =
+            deskExitPolicy.getDeskExitAction(
+                triggerTaskId = parentTask.taskId,
+                deskId = desktopRepository.getDeskIdForTask(parentTask.taskId),
+                displayId = parentTask.displayId,
+                userId = parentTask.userId,
+                triggerSite = "DesktopPipTransitionController#maybeAddMoveToFullscreenChanges",
+                forceExitDesktop = true,
+            )
         return desktopTasksController.addMoveToFullscreenChanges(
             wct = wct,
             taskInfo = parentTask,
-            willExitDesktop = true,
+            exitAction = exitAction,
         )
     }
 
     /**
-     * If the PiP task is going to desktop mode, we need to reparent the task to the root
-     * desk. In addition, if we are expanding PiP at Home (as in with a Desktop-first display), we
-     * also need to activate the default desk.
+     * If the PiP task is going to desktop mode, we need to reparent the task to the root desk. In
+     * addition, if we are expanding PiP at Home (as in with a Desktop-first display), we also need
+     * to activate the default desk.
      *
      * @param wct WindowContainerTransaction that will apply these changes
      * @param taskInfo of the task that is exiting PiP (this is the parent task if it is a
@@ -197,14 +212,16 @@ class DesktopPipTransitionController(
         // Temporary workaround for b/409201669: We always expand to fullscreen if we're exiting PiP
         // in the middle of Recents animation from Desktop session, so don't reparent to the Desk.
         if (
-            !pipDesktopState.isDesktopWindowingPipEnabled() ||
-                pipDesktopState.isRecentsAnimating()
+            !pipDesktopState.isDesktopWindowingPipEnabled() || pipDesktopState.isRecentsAnimating()
         ) {
             return null
         }
 
         if (!pipDesktopState.isPipInDesktopMode()) {
-            logD("maybeReparentTaskToDesk: PiP transition is not in Desktop session")
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "maybeReparentTaskToDesk: PiP transition is not in Desktop session",
+            )
             return null
         }
 
@@ -215,7 +232,8 @@ class DesktopPipTransitionController(
         if (deskId == INVALID_DESK_ID) return null
 
         if (isMultiActivityPip && desktopRepository.isActiveTaskInDesk(taskId, deskId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "maybeReparentTaskToDesk: Multi-activity PiP with parent taskId=%d already " +
                     "in the Desk with id=%d, move parent task to front",
                 taskId,
@@ -225,9 +243,23 @@ class DesktopPipTransitionController(
             return null
         }
 
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "maybeReparentTaskToDesk: addMoveToDeskTaskChanges, taskId=%d deskId=%d",
+            taskId,
+            deskId,
+        )
+        val taskBounds =
+            desktopTasksController.addMoveToDeskTaskChanges(
+                wct = wct,
+                task = taskInfo,
+                deskId = deskId,
+            )
+
         val runOnTransitStart =
             if (!desktopRepository.isDeskActive(deskId)) {
-                logD(
+                ProtoLog.d(
+                    WM_SHELL_DESKTOP_MODE,
                     "maybeReparentTaskToDesk: addDeskActivationChanges, taskId=%d deskId=%d, " +
                         "displayId=%d",
                     taskId,
@@ -238,23 +270,47 @@ class DesktopPipTransitionController(
                     deskId = deskId,
                     wct = wct,
                     newTask = taskInfo,
+                    pendingTaskBounds = taskBounds,
                     displayId = displayId,
                     userId = desktopRepository.userId,
                     enterReason = EnterReason.EXIT_PIP,
                 )
             } else null
 
-        logD(
-            "maybeReparentTaskToDesk: addMoveToDeskTaskChanges, taskId=%d deskId=%d",
-            taskId,
-            deskId,
-        )
-        desktopTasksController.addMoveToDeskTaskChanges(wct = wct, task = taskInfo, deskId = deskId)
         // A Desk could be active but still behind the Wallpaper (and is therefore not visible).
         // When we expand PiP, we always want the Desk to be brought to front along with the task.
         wct.reorder(taskInfo.token, /* onTop= */ true, /* includingParents= */ true)
 
         return runOnTransitStart
+    }
+
+    /**
+     * This is called by [PipScheduler#augmentRemovePipWCT] when a transition
+     * involving PiP removal is detected, such as when Core removes PiP due to
+     * a TO_BACK transition for the task.
+     *
+     * @param wct WindowContainerTransaction that will apply necessary changes
+     * @param pipTaskId the task id of the PiP task
+     */
+    fun updateRemoveWctForDesktop(wct: WindowContainerTransaction, pipTaskId: Int) {
+        val taskInfo = shellTaskOrganizer.getRunningTaskInfo(pipTaskId) ?: return
+        val desktopRepository = desktopUserRepositories.getProfile(taskInfo.userId)
+        val taskId = taskInfo.taskId
+        val deskId = getDeskId(desktopRepository, pipDesktopState.getCurrentDisplayId())
+        if (deskId == INVALID_DESK_ID) return
+
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "updateRemoveWctForDesktop: addMoveToDeskTaskChanges, taskId=%d deskId=%d",
+            taskId,
+            deskId,
+        )
+        desktopTasksController.addMoveToDeskTaskChanges(
+            wct = wct,
+            task = taskInfo,
+            deskId = deskId,
+            minimized = true,
+        )
     }
 
     /**
@@ -270,7 +326,12 @@ class DesktopPipTransitionController(
         parentTask: RunningTaskInfo,
         deskId: Int,
     ) {
-        logD("moveParentTaskToFront: parentTaskId=%d deskId=%d", parentTask.taskId, deskId)
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "moveParentTaskToFront: parentTaskId=%d deskId=%d",
+            parentTask.taskId,
+            deskId,
+        )
         desktopTasksController.addMoveTaskToFrontChanges(
             wct = wct,
             deskId = deskId,
@@ -288,26 +349,37 @@ class DesktopPipTransitionController(
      */
     fun handleRemovePipTransition(wct: WindowContainerTransaction, token: WindowContainerToken) {
         if (!pipDesktopState.isPipInDesktopMode()) {
-            logD("handleRemovePipTransition: PiP transition is not in Desktop session")
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "handleRemovePipTransition: PiP transition is not in Desktop session",
+            )
             return
         }
         if (displayController.getDisplay(pipDesktopState.getCurrentDisplayId()) == null) {
             // Rather than remove the task, PipDisplayDisconnectHandler will reparent the task
             // so it is available on the internal display if the display was disconnected.
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "handleRemovePipTransition: In Desktop session on recently disconnected" +
-                    " display, will not remove PiP task entirely"
+                    " display, will not remove PiP task entirely",
             )
             return
         }
-        logD("handleRemovePipTransition: In Desktop session, removing PiP task entirely")
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "handleRemovePipTransition: In Desktop session, removing PiP task entirely",
+        )
         wct.removeTask(token)
     }
 
     private fun getDeskId(repository: DesktopRepository, displayId: Int): Int =
         repository.getActiveDeskId(displayId)
             ?: if (!pipDesktopState.isDisplayDesktopFirst(displayId)) {
-                logW("getDeskId: Active desk not found for display id %d", displayId)
+                ProtoLog.w(
+                    WM_SHELL_DESKTOP_MODE,
+                    "getDeskId: Active desk not found for display id %d",
+                    displayId,
+                )
                 INVALID_DESK_ID
             } else {
                 checkNotNull(repository.getDefaultDeskId(displayId)) {
@@ -315,18 +387,6 @@ class DesktopPipTransitionController(
                         "Expected a default desk to exist in display with id $displayId"
                 }
             }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     private companion object {
         private const val TAG = "DesktopPipTransitionController"

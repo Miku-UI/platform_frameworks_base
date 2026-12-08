@@ -16,6 +16,7 @@
 
 package android.media.tv;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.graphics.Rect;
@@ -37,9 +38,8 @@ import com.android.internal.os.SomeArgs;
 /**
  * Implements the internal ITvInputSession interface to convert incoming calls on to it back to
  * calls on the public TvInputSession interface, scheduling them on the main thread of the process.
- *
- * @hide
  */
+@Hide
 public class ITvInputSessionWrapper extends ITvInputSession.Stub implements HandlerCaller.Callback {
     private static final String TAG = "TvInputSessionWrapper";
 
@@ -83,6 +83,8 @@ public class ITvInputSessionWrapper extends ITvInputSession.Stub implements Hand
     private static final int DO_RESUME_PLAYBACK = 34;
     private static final int DO_SET_VIDEO_FROZEN = 35;
     private static final int DO_NOTIFY_AD_SESSION_DATA = 36;
+    private static final int DO_TIME_SHIFT_STOP = 37;
+    private static final int DO_SET_VIDEO_BOUNDS = 38;
 
     private final boolean mIsRecordingSession;
     private final HandlerCaller mCaller;
@@ -234,6 +236,10 @@ public class ITvInputSessionWrapper extends ITvInputSession.Stub implements Hand
                 mTvInputSessionImpl.timeShiftEnablePositionTracking((Boolean) msg.obj);
                 break;
             }
+            case DO_TIME_SHIFT_STOP: {
+                mTvInputSessionImpl.timeShiftStop();
+                break;
+            }
             case DO_START_RECORDING: {
                 SomeArgs args = (SomeArgs) msg.obj;
                 mTvInputRecordingSessionImpl.startRecording((Uri) args.arg1, (Bundle) args.arg2);
@@ -306,6 +312,12 @@ public class ITvInputSessionWrapper extends ITvInputSession.Stub implements Hand
             case DO_NOTIFY_AD_SESSION_DATA: {
                 SomeArgs args = (SomeArgs) msg.obj;
                 mTvInputSessionImpl.notifyTvAdSessionData((String) args.arg1, (Bundle) args.arg2);
+                args.recycle();
+                break;
+            }
+            case DO_SET_VIDEO_BOUNDS: {
+                SomeArgs args = (SomeArgs) msg.obj;
+                mTvInputSessionImpl.setVideoBounds((Rect) args.arg1, (Rect) args.arg2);
                 args.recycle();
                 break;
             }
@@ -455,6 +467,11 @@ public class ITvInputSessionWrapper extends ITvInputSession.Stub implements Hand
     }
 
     @Override
+    public void timeShiftStop() {
+        mCaller.executeOrSendMessage(mCaller.obtainMessage(DO_TIME_SHIFT_STOP));
+    }
+
+    @Override
     public void startRecording(@Nullable Uri programUri, @Nullable Bundle params) {
         mCaller.executeOrSendMessage(mCaller.obtainMessageOO(DO_START_RECORDING, programUri,
                 params));
@@ -504,6 +521,12 @@ public class ITvInputSessionWrapper extends ITvInputSession.Stub implements Hand
     @Override
     public void setVideoFrozen(boolean isFrozen) {
         mCaller.executeOrSendMessage(mCaller.obtainMessageO(DO_SET_VIDEO_FROZEN, isFrozen));
+    }
+
+    @Override
+    public void setVideoBounds(Rect sourceBound, Rect displayBound) {
+        mCaller.executeOrSendMessage(mCaller.obtainMessageOO(DO_SET_VIDEO_BOUNDS, sourceBound,
+                displayBound));
     }
 
     @Override

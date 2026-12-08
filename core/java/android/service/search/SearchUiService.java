@@ -18,9 +18,11 @@ package android.service.search;
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
 import android.annotation.CallSuper;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.app.Service;
 import android.app.search.ISearchCallback;
@@ -50,7 +52,6 @@ import java.util.function.Consumer;
  * To understand the lifecycle of search session and how a query get issued,
  *
  * @see SearchSession
- * @hide
  */
 @SystemApi
 public abstract class SearchUiService extends Service {
@@ -63,9 +64,8 @@ public abstract class SearchUiService extends Service {
      *
      * <p>The service must also require the {@link android.permission#MANAGE_SEARCH_UI}
      * permission.
-     *
-     * @hide
      */
+    @Hide
     public static final String SERVICE_INTERFACE =
             "android.service.search.SearchUiService";
 
@@ -147,12 +147,11 @@ public abstract class SearchUiService extends Service {
 
     /**
      * Creates a new search session.
-     *
-     * @removed
      * @deprecated this is method will be removed as soon as
      * {@link #onSearchSessionCreated(SearchContext, SearchSessionId)}
      * is adopted by the service.
      */
+    @RemovedFromApi
     @Deprecated
     public void onCreateSearchSession(@NonNull SearchContext context,
             @NonNull SearchSessionId sessionId) {

@@ -7,6 +7,26 @@ package {
     default_applicable_licenses: ["frameworks_base_license"],
 }
 
+apklite_parse_test_apks = [
+    ":CtsAdminApp",
+    ":CtsStaticSharedLibConsumerApp1",
+    ":CtsStaticSharedLibConsumerApp3",
+    ":CtsStaticSharedLibProviderApp1",
+    ":CtsInstallerCujTestRegisteredAppStoreApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingPermissionApp",
+    ":CtsInstallerCujTestRegisteredAppStoreLowTargetSdkApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingReceiverApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingLauncherApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingShowAppInfoApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingSessionDetailsApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingPostNotificationsApp",
+    ":CtsInstallerCujTestRegisteredAppStoreMissingInstallPermissionsApp",
+    ":HelloWorldSdk1",
+    ":HelloWorldUsingSdk1And2",
+    ":HelloWorldUsingSdk1AndSdk1",
+    ":HelloWorldUsingSdkMalformedNegativeVersion",
+]
+
 filegroup {
     name: "FrameworksCoreTests-aidl",
     srcs: [
@@ -30,8 +50,8 @@ filegroup {
     visibility: ["//visibility:private"],
 }
 
-java_defaults {
-    name: "FrameworksCoreTests-resources",
+android_test {
+    name: "FrameworksCoreTests",
     aaptflags: [
         "-0 .dat",
         "-0 .gld",
@@ -41,11 +61,6 @@ java_defaults {
     flags_packages: [
         "android.content.res.flags-aconfig",
     ],
-}
-
-android_test {
-    name: "FrameworksCoreTests",
-    defaults: ["FrameworksCoreTests-resources"],
 
     srcs: [
         ":FrameworksCoreTestDoubles-sources",
@@ -67,7 +82,9 @@ android_test {
         "android-common",
         "android.app.usage.flags-aconfig-java",
         "android.content.res.flags-aconfig-java",
+        "android.os.binder.flags-aconfig-java",
         "android.security.flags-aconfig-java",
+        "android.service.notification.flags-aconfig-java",
         "android.view.accessibility.flags-aconfig-java",
         "androidx.core_core",
         "androidx.core_core-ktx",
@@ -86,20 +103,21 @@ android_test {
         "cts-input-lib",
         "device-time-shell-utils",
         "flag-junit",
-        "flag-junit",
         "flickerlib-parsers",
         "frameworks-base-testutils",
+        "frameworks-base-tracing-test-protos",
         "frameworks-core-util-lib",
         "guava",
         "guava-android-testlib",
         "junit-params",
         "kotlin-test",
+        "kotlin-reflect",
         "mockito-kotlin2",
         "mockito-target-extended-minus-junit4",
         "mockito-target-minus-junit4",
         "mockwebserver",
-        "perfetto_trace_android_track_event_extension_java_protos",
         "perfetto_trace_java_protos",
+        "frameworks-base-tracing-winscope-lite-java-protos",
         "platform-compat-test-rules",
         "platform-parametric-runner-lib",
         "platform-test-annotations",
@@ -124,6 +142,7 @@ android_test {
     ],
     jni_libs: [
         "libAppOpsTest_jni",
+        "libblastBufferQueueTest_jni",
         "libpowermanagertest_jni",
         "libviewRootImplTest_jni",
         "libworksourceparceltest_jni",
@@ -139,7 +158,9 @@ android_test {
     certificate: "platform",
 
     resource_zips: [":FrameworksCoreTests_apks_as_resources"],
-    java_resources: [":FrameworksCoreTests_unit_test_cert_der"],
+    java_resources: [
+        ":FrameworksCoreTests_unit_test_cert_der",
+    ] + apklite_parse_test_apks,
 
     data: [
         ":AppThatCallsBinderMethods",
@@ -149,13 +170,6 @@ android_test {
         ":BinderFrozenStateChangeCallbackTestApp",
         ":BinderProxyCountingTestApp",
         ":BinderProxyCountingTestService",
-        ":CtsStaticSharedLibConsumerApp1",
-        ":CtsStaticSharedLibConsumerApp3",
-        ":CtsStaticSharedLibProviderApp1",
-        ":HelloWorldSdk1",
-        ":HelloWorldUsingSdk1And2",
-        ":HelloWorldUsingSdk1AndSdk1",
-        ":HelloWorldUsingSdkMalformedNegativeVersion",
         ":NoUpdateAppWidgetTestApp",
         ":com.android.cts.helpers.aosp",
         ":ResApkBadXml",
@@ -212,6 +226,7 @@ android_library {
         "androidx.test.rules",
         "androidx.test.runner",
         "mockito-target-minus-junit4",
+        "ravenwood-junit",
         "truth",
     ],
 
@@ -229,89 +244,29 @@ android_library {
 
 android_ravenwood_test {
     name: "FrameworksCoreTestsRavenwood",
-    defaults: ["FrameworksCoreTests-resources"],
-    build_resources: true,
-    libs: [
-        "android.test.base.stubs",
-        "android.test.mock.stubs",
-        "android.test.runner.stubs",
-        "android.view.flags-aconfig-java",
-        "ext",
-        "framework",
-        "frameworks-base-testutils",
-        "framework-res",
-        "libprotobuf-java-lite",
-        "org.apache.http.legacy.stubs",
+    import: {
+        name: "FrameworksCoreTests",
+    },
+}
+
+android_ravenwood_test {
+    name: "ApkLiteParseTestsRavenwood",
+    // Explicitly disable resource building so that we can actually test AndroidManifest.xml
+    // parsing without the ravenwood runtime itself parsing manifests.
+    build_resources: false,
+    srcs: [
+        "src/android/content/pm/parsing/ApkLiteParseUtilsTest.java",
     ],
     static_libs: [
+        "android.permission.flags-aconfig-java",
         "androidx.annotation_annotation",
-        "androidx.core_core",
-        "androidx.core_core-ktx",
         "androidx.test.ext.junit",
         "androidx.test.rules",
-        "androidx.test.uiautomator_uiautomator",
-        "compatibility-device-util-axt-ravenwood",
-        "core-test-rules", // for libcore.dalvik.system.CloseGuardSupport
+        "junit",
+        "truth",
         "flag-junit",
-        "perfetto_trace_android_track_event_extension_java_protos",
-        "perfetto_trace_java_protos",
-        "platform-compat-test-rules",
-        "platform-parametric-runner-lib",
-        "platform-test-annotations",
-        "ravenwood-junit",
-        "testng",
-        "TestParameterInjector",
     ],
-    srcs: [
-        "src/android/app/ActivityManagerTest.java",
-        "src/android/app/FullscreenRequestHandlerTest.java",
-        "src/android/app/PropertyInvalidatedCacheTests.java",
-        "src/android/app/QueuedWorkTest.java",
-        "src/android/colormodel/CamTest.java",
-        "src/android/content/ContextTest.java",
-        "src/android/content/ContentResolverUtilsTest.java",
-        "src/android/content/TestComponentCallbacks2.java",
-        "src/android/content/pm/PackageManagerTest.java",
-        "src/android/content/res/*.java",
-        "src/android/content/res/*.kt",
-        "src/android/database/CursorWindowTest.java",
-        "src/android/graphics/**/*.java",
-        "src/android/graphics/**/*.kt",
-        "src/android/os/**/*.java",
-        "src/android/telephony/PinResultTest.java",
-        "src/android/text/**/*.java",
-        "src/android/text/**/*.kt",
-        "src/android/util/**/*.java",
-        "src/android/view/DisplayAdjustmentsTests.java",
-        "src/android/view/DisplayInfoTest.java",
-        "src/android/view/DisplayTest.java",
-        "src/android/view/MotionEventTest.java",
-        "src/com/android/internal/logging/**/*.java",
-        "src/com/android/internal/os/**/*.java",
-        "src/com/android/internal/ravenwood/**/*.java",
-        "src/com/android/internal/util/**/*.java",
-
-        ":FrameworksCoreTestDoubles-sources",
-        ":FrameworksCoreTests-aidl",
-        ":FrameworksCoreTests-helpers",
-    ],
-    exclude_srcs: [
-        "src/android/content/res/FontScaleConverterActivityTest.java",
-        "src/android/graphics/GraphicsPerformanceTests.java",
-        "src/android/graphics/drawable/StateListDrawableTest.java",
-    ],
-    aidl: {
-        generate_get_transaction_name: true,
-        local_include_dirs: ["aidl"],
-    },
-    java_resources: [
-        "res/xml/power_profile_test.xml",
-        "res/xml/power_profile_test_cpu_legacy.xml",
-        "res/xml/power_profile_test_modem.xml",
-    ],
-    resource_zips: [":FrameworksCoreTests_apks_as_resources"],
-    sdk_version: "core_platform",
-    auto_gen_config: true,
+    java_resources: apklite_parse_test_apks,
 }
 
 test_module_config {
@@ -409,6 +364,21 @@ test_module_config {
 }
 
 test_module_config {
+    name: "FrameworksCoreTests_battery_state",
+    base: "FrameworksCoreTests",
+    test_suites: [
+        "automotive-tests",
+        "device-platinum-tests",
+        "device-tests",
+    ],
+    include_filters: ["android.os.BatteryStateTest"],
+    exclude_annotations: [
+        "androidx.test.filters.FlakyTest",
+        "org.junit.Ignore",
+    ],
+}
+
+test_module_config {
     name: "FrameworksCoreTests_environment",
     base: "FrameworksCoreTests",
     test_suites: [
@@ -417,6 +387,17 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["android.os.EnvironmentTest"],
+}
+
+test_module_config {
+    name: "FrameworksCoreTests_android_credentials_selection",
+    base: "FrameworksCoreTests",
+    test_suites: [
+        "automotive-tests",
+        "device-platinum-tests",
+        "device-tests",
+    ],
+    include_filters: ["android.credentials.selection.GetCredentialProviderDataTest"],
 }
 
 test_module_config {
@@ -455,7 +436,10 @@ test_module_config {
         "device-platinum-tests",
         "device-tests",
     ],
-    include_filters: ["android.util.apk.SourceStampVerifierTest"],
+    include_filters: [
+        "android.util.apk.SourceStampVerifierTest",
+        "android.util.apk.ZipUtilsTest",
+    ],
 }
 
 test_module_config {
@@ -480,7 +464,6 @@ test_module_config {
     ],
     include_filters: ["com.android.internal.app."],
     exclude_filters: [
-        "com.android.internal.app.IntentForwarderActivityTest",
         "com.android.internal.app.WindowDecorActionBarTest",
     ],
 }
@@ -528,6 +511,7 @@ test_module_config {
     ],
     include_filters: [
         "android.os.BinderDeathRecipientTest",
+        "android.os.BinderFrozenObjectErrorTest",
         "android.os.BinderFrozenStateChangeNotificationTest",
         "android.os.BinderProxyCountingTest",
         "android.os.BinderProxyTest",
@@ -593,6 +577,30 @@ test_module_config {
 }
 
 test_module_config {
+    name: "FrameworksCoreTests_android_app_personalcontext",
+    base: "FrameworksCoreTests",
+    team: "trendy_team_personal_context",
+    test_suites: [
+        "automotive-tests",
+        "device-platinum-tests",
+        "device-tests",
+    ],
+    include_filters: ["android.app.personalcontext"],
+    exclude_annotations: ["org.junit.Ignore"],
+}
+
+test_module_config {
+    name: "FrameworksCoreTests_android_appwidget",
+    base: "FrameworksCoreTests",
+    test_suites: [
+        "automotive-tests",
+        "device-platinum-tests",
+        "device-tests",
+    ],
+    include_filters: ["android.appwidget."],
+}
+
+test_module_config {
     name: "FrameworksCoreTests_content_capture_options",
     base: "FrameworksCoreTests",
     test_suites: [
@@ -612,6 +620,18 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["android.content.integrity."],
+}
+
+test_module_config {
+    name: "FrameworksCoreTests_android_content_broadcast",
+    base: "FrameworksCoreTests",
+    test_suites: [
+        "device-tests",
+    ],
+    include_filters: [
+        "android.content.BroadcastReceiverTests",
+        "android.content.RemoteReceiverFinishControllerTest",
+    ],
 }
 
 test_module_config {
@@ -827,6 +847,7 @@ test_module_config {
         "device-tests",
     ],
     include_filters: [
+        "com.android.internal.jank.CujTest",
         "com.android.internal.jank.FrameTrackerTest",
         "com.android.internal.jank.InteractionJankMonitorTest",
         "com.android.internal.util.LatencyTrackerTest",
@@ -876,4 +897,16 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["android.companion.virtual."],
+}
+
+test_module_config {
+    name: "FrameworksCoreTests_contexthub",
+    base: "FrameworksCoreTests",
+    team: "trendy_team_context_hub",
+    test_suites: [
+        "automotive-tests",
+        "device-platinum-tests",
+        "device-tests",
+    ],
+    include_filters: ["android.hardware.contexthub"],
 }

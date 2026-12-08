@@ -111,16 +111,6 @@ flag {
 }
 
 flag {
-  name: "use_focused_view_to_get_afm_in_view_root"
-  namespace: "autofill"
-  description: "Use focused view context to get autofill manager, for fixing dropdown suggestion blocking physical keyboard input"
-  bug: "329678461"
-  metadata {
-      purpose: PURPOSE_BUGFIX
-   }
-}
-
-flag {
   name: "get_autofill_view_id_from_autofill_manager"
   namespace: "autofill"
   description: "Use autofill manager to get autofill view id if view has non-activity context"
@@ -131,60 +121,40 @@ flag {
 }
 
 flag {
-  name: "use_candidate_save_value_when_update_save_assist_structure"
+  name: "fix_ghost_inline_suggestion_chips"
   namespace: "autofill"
-  description: "To fix app resetting field value before leaving page, use the candidate save value when creating assist structure for save"
-  bug: "419303541"
+  description: "Fix ghost inline suggestion chips that are blank and non-interactive on IME"
+  bug: "519746515"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
 }
 
 flag {
-  name: "return_when_window_destroyed"
+  name: "fix_inline_content_provider_memory_leak"
   namespace: "autofill"
-  description: "Check whether window is destroyed inside hide(). If it's destroyed, then hide() returns without throwing exception. This prevents exception from thrown"
-  bug: "392539682"
-  metadata {
-      purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "string_rebuild_persistent_masterseed"
-  namespace: "autofill"
-  description: "make string rebuild masterseeed persistent across reboots but different per user profile."
-  bug: "456535350"
+  description: "Avoid memory leak in InlineContentProviderImpl"
+  bug: "542416573"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
 }
 
 flag {
-  name: "add_dialog_presentation_check"
+  name: "destroy_augmented_autofill_on_destroy"
   namespace: "autofill"
-  description: "Add check for dialog presentation in when setting authentication inFillResponse."
-  bug: "486879419"
+  description: "Destroy mRemoteAugmentedAutofillService in destroyLocked() to prevent memory leaks."
+  bug: "523158745"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
 }
 
 flag {
-  name: "set_locale_for_text_view"
+  name: "add_accessibility_title_for_inline_suggestion"
   namespace: "autofill"
-  description: "Let TextView set the locale field when providing AssistStructure for autofill"
-  bug: "487046283"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "destroy_save_ui_before_showing_next_one"
-  namespace: "autofill"
-  description: "Destroy the current showing save dialog before showing the next one to fix device unresponsive issue"
-  bug: "484831460"
+  description: "Add accessibility title for autofill inline suggestion"
+  bug: "517027999"
   metadata {
     purpose: PURPOSE_BUGFIX
   }

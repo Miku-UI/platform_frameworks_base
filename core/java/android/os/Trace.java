@@ -19,6 +19,7 @@ package android.os;
 import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -48,71 +49,99 @@ public final class Trace {
 
     // These tags must be kept in sync with system/core/include/cutils/trace.h.
     // They should also be added to frameworks/native/cmds/atrace/atrace.cpp.
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_NEVER = 0;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_ALWAYS = 1L << 0;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_GRAPHICS = 1L << 1;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_INPUT = 1L << 2;
-    /** @hide */
+
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final long TRACE_TAG_VIEW = 1L << 3;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_WEBVIEW = 1L << 4;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_WINDOW_MANAGER = 1L << 5;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_ACTIVITY_MANAGER = 1L << 6;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_SYNC_MANAGER = 1L << 7;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_AUDIO = 1L << 8;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_VIDEO = 1L << 9;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_CAMERA = 1L << 10;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_HAL = 1L << 11;
-    /** @hide */
+
+    @Hide
     @UnsupportedAppUsage
     public static final long TRACE_TAG_APP = 1L << 12;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_RESOURCES = 1L << 13;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_DALVIK = 1L << 14;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_RS = 1L << 15;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_BIONIC = 1L << 16;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_POWER = 1L << 17;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_PACKAGE_MANAGER = 1L << 18;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_SYSTEM_SERVER = 1L << 19;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_DATABASE = 1L << 20;
-    /** @hide */
+
     @SystemApi(client = MODULE_LIBRARIES)
     public static final long TRACE_TAG_NETWORK = 1L << 21;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_ADB = 1L << 22;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_VIBRATOR = 1L << 23;
-    /** @hide */
+
     @SystemApi
     public static final long TRACE_TAG_AIDL = 1L << 24;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_NNAPI = 1L << 25;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_RRO = 1L << 26;
-    /** @hide */
+
+    @Hide
     public static final long TRACE_TAG_THERMAL = 1L << 27;
 
     private static final long TRACE_TAG_NOT_READY = 1L << 63;
-    /** @hide **/
+
+    @Hide
     public static final int MAX_SECTION_NAME_LEN = 127;
 
     // Must be volatile to avoid word tearing.
@@ -131,6 +160,8 @@ public final class Trace {
     private static native void nativeSetAppTracingAllowed(boolean allowed);
     @android.ravenwood.annotation.RavenwoodReplace
     private static native void nativeSetTracingEnabled(boolean allowed);
+    @android.ravenwood.annotation.RavenwoodReplace
+    /* package */ static native void nativeRegisterWithPerfetto();
 
     private static boolean nativeIsTagEnabled$ravenwood(long traceTag) {
         // Tracing currently completely disabled under Ravenwood
@@ -142,6 +173,10 @@ public final class Trace {
     }
 
     private static void nativeSetTracingEnabled$ravenwood(boolean allowed) {
+        // Tracing currently completely disabled under Ravenwood
+    }
+
+    /* package */ static void nativeRegisterWithPerfetto$ravenwood() {
         // Tracing currently completely disabled under Ravenwood
     }
 
@@ -174,8 +209,6 @@ public final class Trace {
      *
      * @param traceTag The trace tag to check.
      * @return True if the trace tag is valid.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -193,8 +226,6 @@ public final class Trace {
      * @param traceTag The trace tag.
      * @param counterName The counter name to appear in the trace.
      * @param counterValue The counter value.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -209,9 +240,8 @@ public final class Trace {
      *
      * Before, set whether application tracing is allowed for this process.  This is intended to be
      * set once at application start-up time based on whether the application is debuggable.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static void setAppTracingAllowed(boolean allowed) {
         nativeSetAppTracingAllowed(allowed);
@@ -219,8 +249,8 @@ public final class Trace {
 
     /**
      * Set whether tracing is enabled in this process.
-     * @hide
      */
+    @Hide
     public static void setTracingEnabled(boolean enabled, int debugFlags) {
         nativeSetTracingEnabled(enabled);
         sZygoteDebugFlags = debugFlags;
@@ -233,8 +263,6 @@ public final class Trace {
      *
      * @param traceTag The trace tag.
      * @param methodName The method name to appear in the trace.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -249,8 +277,6 @@ public final class Trace {
      * Must be called exactly once for each call to {@link #traceBegin} using the same tag.
      *
      * @param traceTag The trace tag.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -277,8 +303,6 @@ public final class Trace {
      * @param traceTag The trace tag.
      * @param methodName The method name to appear in the trace.
      * @param cookie Unique identifier for distinguishing simultaneous events
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -299,8 +323,6 @@ public final class Trace {
      * @param traceTag The trace tag.
      * @param methodName The method name to appear in the trace.
      * @param cookie Unique identifier for distinguishing simultaneous events
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @SystemApi(client = MODULE_LIBRARIES)
@@ -382,9 +404,8 @@ public final class Trace {
      * @param cookie Unique identifier used for nesting events on a single
      *               track. Events which overlap without nesting on the same
      *               track must have different values for cookie.
-     *
-     * @hide
      */
+    @Hide
     public static void asyncTraceForTrackBegin(long traceTag,
             @NonNull String trackName, @NonNull String methodName, int cookie) {
         if (isTagEnabled(traceTag)) {
@@ -406,7 +427,6 @@ public final class Trace {
      * @param cookie     Unique identifier used for nesting events on a single
      *                   track. Events which overlap without nesting on the same
      *                   track must have different values for cookie.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ASYNC_TRACE_FOR_TRACK)
@@ -429,9 +449,8 @@ public final class Trace {
      * @param cookie Unique identifier used for nesting events on a single
      *               track. Events which overlap without nesting on the same
      *               track must have different values for cookie.
-     *
-     * @hide
      */
+    @Hide
     public static void asyncTraceForTrackEnd(long traceTag,
             @NonNull String trackName, int cookie) {
         if (isTagEnabled(traceTag)) {
@@ -452,7 +471,6 @@ public final class Trace {
      * @param cookie    Unique identifier used for nesting events on a single
      *                  track. Events which overlap without nesting on the same
      *                  track must have different values for cookie.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ASYNC_TRACE_FOR_TRACK)
@@ -465,8 +483,8 @@ public final class Trace {
      *
      * @param traceTag The trace tag.
      * @param methodName The method name to appear in the trace.
-     * @hide
      */
+    @Hide
     public static void instant(long traceTag, String methodName) {
         if (isTagEnabled(traceTag)) {
             nativeInstant(traceTag, methodName);
@@ -479,8 +497,8 @@ public final class Trace {
      * @param traceTag The trace tag.
      * @param trackName The track where the event should appear in the trace.
      * @param methodName The method name to appear in the trace.
-     * @hide
      */
+    @Hide
     public static void instantForTrack(long traceTag, String trackName, String methodName) {
         if (isTagEnabled(traceTag)) {
             nativeInstantForTrack(traceTag, trackName, methodName);
@@ -576,8 +594,8 @@ public final class Trace {
      * @param traceTag The trace tag.
      * @param counterName The counter name to appear in the trace.
      * @param counterValue The counter value.
-     * @hide
      */
+    @Hide
     public static void setCounter(long traceTag, @NonNull String counterName, long counterValue) {
         if (isTagEnabled(traceTag)) {
             nativeTraceCounter(traceTag, counterName, counterValue);
@@ -588,14 +606,9 @@ public final class Trace {
      * Initialize the perfetto SDK. This must be called before any tracing
      * calls so that perfetto SDK can be used, otherwise libcutils would be
      * used.
-     *
-     * @hide
      */
+    @Hide
     public static void registerWithPerfetto() {
-        if (android.os.Flags.perfettoSdkTracingV3()) {
-            com.android.internal.dev.perfetto.sdk.PerfettoTrace.register(
-                    false /* isBackendInProcess */);
-            PerfettoCategories.registerCategories();
-        }
+        PerfettoCategories.registerCategories();
     }
 }

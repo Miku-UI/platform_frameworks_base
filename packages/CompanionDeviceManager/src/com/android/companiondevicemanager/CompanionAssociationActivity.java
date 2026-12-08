@@ -35,6 +35,7 @@ import static com.android.companiondevicemanager.CompanionDeviceDiscoveryService
 import static com.android.companiondevicemanager.CompanionDeviceDiscoveryService.sDiscoveryStarted;
 import static com.android.companiondevicemanager.CompanionDeviceResources.PROFILE_ICONS;
 import static com.android.companiondevicemanager.CompanionDeviceResources.PROFILE_NAMES;
+import static com.android.companiondevicemanager.CompanionDeviceResources.PROFILE_NAMES_POSSESSIVE;
 import static com.android.companiondevicemanager.CompanionDeviceResources.PROFILE_SUMMARIES;
 import static com.android.companiondevicemanager.CompanionDeviceResources.PROFILE_TITLES;
 import static com.android.companiondevicemanager.CompanionDeviceResources.SUPPORTED_PROFILES;
@@ -55,6 +56,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.StringRes;
 import android.annotation.SuppressLint;
+import android.companion.ActionResult;
 import android.companion.AssociatedDevice;
 import android.companion.AssociationInfo;
 import android.companion.AssociationRequest;
@@ -76,6 +78,7 @@ import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.text.Spanned;
 import android.util.Slog;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -96,6 +99,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.android.internal.util.CollectionUtils;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+
 
 /**
  *  A CompanionDevice activity response for showing the available
@@ -105,6 +111,16 @@ import java.util.List;
 public class CompanionAssociationActivity extends FragmentActivity implements
         CompanionVendorHelperDialogFragment.CompanionVendorHelperDialogListener {
     private static final String TAG = "CDM_CompanionDeviceActivity";
+
+    private static final Map<Integer, String> RESULT_CODE_TO_STRING = buildResultCodeToStringMap();
+
+    private static Map<Integer, String> buildResultCodeToStringMap() {
+        Map<Integer, String> result = new HashMap<>();
+        result.put(ActionResult.RESULT_ACTIVATED, "RESULT_ACTIVATED");
+        result.put(ActionResult.RESULT_DEACTIVATED, "RESULT_DEACTIVATED");
+        result.put(ActionResult.RESULT_FAILED_TO_ACTIVATE, "RESULT_FAILED_TO_ACTIVATE");
+        return result;
+    }
 
     private AssociationRequest mRequest;
     private IAssociationRequestCallback mAppCallback;
@@ -171,8 +187,24 @@ public class CompanionAssociationActivity extends FragmentActivity implements
     // onActivityResult() after the association is created.
     private @Nullable DeviceFilterPair<?> mSelectedDevice;
 
+    private boolean mEnterAnimationCompleted = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        boolean forceCancelDialog = getIntent().getBooleanExtra(EXTRA_FORCE_CANCEL_CONFIRMATION,
+                false);
+        if (forceCancelDialog) {
+            Slog.i(TAG, "The confirmation does not exist, skipping the cancel request");
+            finish();
+            return;
+        }
+
+        if (savedInstanceState != null) {
+            mEnterAnimationCompleted = true;
+        }
+
         final Intent intent = getIntent();
         mRequest = intent.getParcelableExtra(EXTRA_ASSOCIATION_REQUEST, AssociationRequest.class);
         mAppCallback = IAssociationRequestCallback.Stub.asInterface(
@@ -180,20 +212,27 @@ public class CompanionAssociationActivity extends FragmentActivity implements
         mCdmServiceReceiver = intent.getParcelableExtra(EXTRA_RESULT_RECEIVER,
                 ResultReceiver.class);
 
-        requireNonNull(mRequest);
-        requireNonNull(mAppCallback);
-        requireNonNull(mCdmServiceReceiver);
-
-        boolean forceCancelDialog = getIntent().getBooleanExtra(EXTRA_FORCE_CANCEL_CONFIRMATION,
-                false);
-        // Must handle the force cancel request in onNewIntent.
-        if (forceCancelDialog) {
-            Slog.i(TAG, "The confirmation does not exist, skipping the cancel request");
+        if (mRequest == null || mAppCallback == null || mCdmServiceReceiver == null) {
+            Slog.e(TAG, "A required extra is missing, skipping the request.");
             finish();
+            return;
         }
 
-        super.onCreate(savedInstanceState);
         getWindow().addSystemFlags(SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS);
+    }
+
+    @Override
+    public void onEnterAnimationComplete() {
+        super.onEnterAnimationComplete();
+        mEnterAnimationCompleted = true;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (!mEnterAnimationCompleted) {
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -329,7 +368,8 @@ public class CompanionAssociationActivity extends FragmentActivity implements
             case IN_PROGRESS_EXTENDED: {
                 final String deviceType = getString(R.string.device_type);
                 final String discoveryType = getString(getDiscoveryMethod());
-                final String profile = getString(PROFILE_NAMES.get(mRequest.getDeviceProfile()));
+                final String profile = getString(PROFILE_NAMES_POSSESSIVE
+                        .get(mRequest.getDeviceProfile()));
                 final Spanned message = getHtmlFromResources(this,
                         R.string.message_discovery_soft_timeout,
                         deviceType, discoveryType, profile);
@@ -447,7 +487,7 @@ public class CompanionAssociationActivity extends FragmentActivity implements
     private void setResultAndFinish(@Nullable AssociationInfo association, int resultCode) {
         Slog.i(TAG, "setResultAndFinish(), association="
                 + (association == null ? "null" : association)
-                + "resultCode=" + resultCode);
+                + ", resultCode=" + resultCodeToString(resultCode));
 
         final Intent data = new Intent();
         if (association != null) {
@@ -459,6 +499,14 @@ public class CompanionAssociationActivity extends FragmentActivity implements
         setResult(resultCode, data);
 
         finish();
+    }
+
+    private static String resultCodeToString(int resultCode) {
+        String result = RESULT_CODE_TO_STRING.get(resultCode);
+        if (result != null) {
+            return result;
+        }
+        return "UNKNOWN(" + resultCode + ")";
     }
 
     private void initUiForSelfManagedAssociation() {
@@ -617,7 +665,8 @@ public class CompanionAssociationActivity extends FragmentActivity implements
         // for the multiple devices dialog.
         // See AssociationRequestsProcessor#mayAssociateWithoutPrompt.
         final String deviceProfile = mRequest.getDeviceProfile();
-        if (deviceProfile == null || mRequest.isSkipPrompt()) {
+        final boolean hasPermissions = !CollectionUtils.isEmpty(mRequest.getRequestedPerms());
+        if ((deviceProfile == null && !hasPermissions) || mRequest.isSkipPrompt()) {
             onUserSelectedDevice(mSelectedDevice);
             return;
         }
@@ -713,8 +762,11 @@ public class CompanionAssociationActivity extends FragmentActivity implements
                     (LinearLayoutManager) mPermissionListRecyclerView.getLayoutManager();
             if (layoutManager == null) return;
 
-            int lastVisibleItemPosition = layoutManager.findLastCompletelyVisibleItemPosition();
-            int firstVisibleItemPosition = layoutManager.findFirstCompletelyVisibleItemPosition();
+            int lastVisibleItemPosition = layoutManager.findLastVisibleItemPosition();
+            int firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition();
+            if (lastVisibleItemPosition == -1 || firstVisibleItemPosition == -1) {
+                return;
+            }
             int scrollOffset = lastVisibleItemPosition - firstVisibleItemPosition;
             int numItems = mPermissionListRecyclerView.getAdapter().getItemCount();
 
@@ -881,4 +933,11 @@ public class CompanionAssociationActivity extends FragmentActivity implements
     public void onHelperDialogDismissed() {
         mAssociationConfirmationDialog.setVisibility(View.VISIBLE);
     }
+
+    @Override
+    public void onProvideAssistContent(android.app.assist.AssistContent outContent) {
+        super.onProvideAssistContent(outContent);
+        outContent.setDefaultIntent(new Intent());
+    }
 }
+

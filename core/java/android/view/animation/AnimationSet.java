@@ -16,10 +16,12 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.RectF;
 import android.os.Build;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 import android.view.WindowInsets;
 
@@ -50,6 +52,7 @@ import java.util.List;
  * <code>setDuration(500)</code> on an AnimationSet has the same effect as declaring
  * <code>android:duration="500"</code> in an XML resource for an AnimationSet object.</p>
  */
+@RavenwoodKeepWholeClass
 public class AnimationSet extends Animation {
     private static final int PROPERTY_FILL_AFTER_MASK         = 0x1;
     private static final int PROPERTY_FILL_BEFORE_MASK        = 0x2;
@@ -175,9 +178,7 @@ public class AnimationSet extends Animation {
         super.setStartOffset(startOffset);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean hasAlpha() {
         if (mDirty) {
@@ -332,9 +333,7 @@ public class AnimationSet extends Animation {
         return duration;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void initializeInvalidateRegion(int left, int top, int right, int bottom) {
         final RectF region = mPreviousRegion;
         region.set(left, top, right, bottom);
@@ -365,8 +364,8 @@ public class AnimationSet extends Animation {
      * component animations.
      *
      * @see android.view.animation.Animation#getTransformationAt
-     * @hide
      */
+    @Hide
     @Override
     public void getTransformationAt(float interpolatedTime, Transformation t) {
         final Transformation temp = mTempTransformation;
@@ -506,9 +505,7 @@ public class AnimationSet extends Animation {
         restoreChildrenStartOffset();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     void restoreChildrenStartOffset() {
         final long[] offsets = mStoredOffsets;
         if (offsets == null) return;
@@ -539,7 +536,7 @@ public class AnimationSet extends Animation {
         return (mFlags & PROPERTY_CHANGE_BOUNDS_MASK) == PROPERTY_CHANGE_BOUNDS_MASK;
     }
 
-    /** @hide */
+    @Hide
     @Override
     @WindowInsets.Side.InsetsSide
     public int getExtensionEdges() {

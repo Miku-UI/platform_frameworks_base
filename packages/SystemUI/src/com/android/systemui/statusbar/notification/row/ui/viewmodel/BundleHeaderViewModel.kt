@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,71 +17,42 @@
 package com.android.systemui.statusbar.notification.row.ui.viewmodel
 
 import android.graphics.drawable.Drawable
-import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.android.compose.animation.scene.MutableSceneTransitionLayoutState
-import com.android.systemui.lifecycle.HydratedActivatable
-import com.android.systemui.notifications.ui.composable.row.BundleHeader
-import com.android.systemui.statusbar.notification.row.dagger.BundleRowScope
-import com.android.systemui.statusbar.notification.row.domain.interactor.BundleInteractor
-import dagger.assisted.AssistedFactory
-import dagger.assisted.AssistedInject
+import com.android.systemui.statusbar.notification.collection.BundleIcon
+import com.android.systemui.statusbar.notification.collection.BundleTitle
 import kotlinx.coroutines.CoroutineScope
 
-class BundleHeaderViewModel @AssistedInject constructor(private val interactor: BundleInteractor) :
-    HydratedActivatable() {
+interface BundleHeaderViewModel {
 
-    val titleText: Int
-        get() = interactor.titleText
+    val titleText: BundleTitle
 
-    val summaryText: String? = interactor.summaryText
+    val summaryText: String?
 
     val numberOfChildren: Int?
-        get() = interactor.numberOfChildren
 
-    val bundleIcon: Int
-        get() = interactor.bundleIcon
+    val bundleIcon: BundleIcon
 
-    val previewIcons: List<Drawable> by
-        interactor.previewIcons.hydratedStateOf(initialValue = emptyList())
+    val previewIcons: List<Drawable>
 
-    var state: MutableSceneTransitionLayoutState? by interactor::state
+    var state: MutableSceneTransitionLayoutState?
 
-    var composeScope: CoroutineScope? by interactor::composeScope
+    var composeScope: CoroutineScope?
 
-    var backgroundDrawable by mutableStateOf<Drawable?>(null)
+    var backgroundDrawable: Drawable?
 
     val numberOfChildrenContentDescription: String
-        get() = interactor.numberOfChildrenContentDescription
 
     val headerContentDescription: String
-        get() = interactor.headerContentDescription
 
-    fun onHeaderClicked() {
-        val targetScene =
-            when (state?.currentScene) {
-                BundleHeader.Scenes.Collapsed -> BundleHeader.Scenes.Expanded
-                BundleHeader.Scenes.Expanded -> BundleHeader.Scenes.Collapsed
-                null -> {
-                    Log.e(TAG, "Unexpected scene: ${state?.currentScene}")
-                    return
-                }
-                else -> error("Unknown Scene.")
-            }
-        interactor.setTargetScene(targetScene)
-    }
+    var topRadius: Float
 
-    fun setExpansionState(isExpanded: Boolean) = interactor.setExpansionState(isExpanded)
+    var bottomRadius: Float
 
-    @AssistedFactory
-    @BundleRowScope
-    interface Factory {
-        fun create(): BundleHeaderViewModel
-    }
+    var shouldShowBlur: Boolean
 
-    companion object {
-        const val TAG = "BundleHeaderViewModel"
-    }
+    var blurAlpha: Float
+
+    fun onHeaderClicked()
+
+    fun setExpansionState(isExpanded: Boolean)
 }

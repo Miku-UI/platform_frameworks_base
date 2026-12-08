@@ -16,6 +16,7 @@
 
 package com.android.compose.gesture
 
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import androidx.compose.foundation.ScrollState
@@ -48,12 +49,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTrackpadInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeWithVelocity
@@ -73,6 +74,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import platform.test.compose.createComposeRule
 
 @RunWith(Parameterized::class)
 class NestedDraggableTest(override val orientation: Orientation) : OrientationAware {
@@ -82,7 +84,7 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
         fun orientations() = listOf(Orientation.Horizontal, Orientation.Vertical)
     }
 
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createComposeRule(useV2ComposeTestRule = false)
 
     @get:Rule val setFlagsRule = SetFlagsRule()
 
@@ -95,6 +97,7 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
                 Box(Modifier.fillMaxSize().nestedDraggable(draggable, orientation, effect))
             }
 
+        assertThat(draggable.shouldStartDragCalled).isFalse()
         assertThat(draggable.onDragStartedCalled).isFalse()
         assertThat(draggable.onDragCalled).isFalse()
         assertThat(draggable.onDragStoppedCalled).isFalse()
@@ -106,6 +109,7 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
             moveBy((touchSlop + 10f).toOffset())
         }
 
+        assertThat(draggable.shouldStartDragCalled).isTrue()
         assertThat(draggable.onDragStartedCalled).isTrue()
         assertThat(draggable.onDragCalled).isTrue()
         assertThat(draggable.onDragDelta).isEqualTo(10f)
@@ -1225,6 +1229,265 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
         assertThat(draggable.onDragStoppedCalled).isTrue()
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_NESTEDDRAGGABLE_GESTURE_PICKUP)
+    fun gesturePickup_ignoresZeroDeltaEvents() {
+        val draggable = TestDraggable()
+
+        val touchSlop =
+            rule.setContentWithTouchSlop {
+                Box(Modifier.fillMaxSize().nestedDraggable(draggable, orientation)) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .scrollable(rememberScrollableState { 0f }, orientation)
+                    )
+                }
+            }
+
+        rule.onRoot().performTouchInput {
+            down(center)
+            moveTo(center + (touchSlop + 10f).toOffset())
+        }
+
+        assertThat(draggable.onDragStartedCalled).isTrue()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+
+        // 0-delta event: move to the same position.
+        rule.onRoot().performTouchInput { moveTo(center + (touchSlop + 10f).toOffset()) }
+
+        // Continue drag.
+        rule.onRoot().performTouchInput { moveTo(center + (touchSlop + 20f).toOffset()) }
+
+        // It should still be started (not restarted, so onDragStoppedCalled should still be false).
+        assertThat(draggable.onDragStartedCalled).isTrue()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+
+        rule.onRoot().performTouchInput { up() }
+
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NESTEDDRAGGABLE_TOUCHPAD_PAN_DRAGS)
+    fun pan_simplePan() {
+        val draggable = TestDraggable()
+        val effect = TestOverscrollEffect(orientation) { 0f }
+        rule.setContent {
+            Box(
+                Modifier.fillMaxSize()
+                    .nestedDraggable(
+                        draggable = draggable,
+                        orientation = orientation,
+                        overscrollEffect = effect,
+                    )
+            )
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isFalse()
+        assertThat(draggable.onDragStartedCalled).isFalse()
+        assertThat(draggable.onDragCalled).isFalse()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+
+        rule.onRoot().performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+            panEnd()
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isTrue()
+
+        assertThat(draggable.onDragStartedCalled).isTrue()
+        assertThat(draggable.onDragStartedPointersDown).isEqualTo(1)
+        assertThat(draggable.onDragStartedSign).isEqualTo(1f)
+
+        assertThat(draggable.onDragCalled).isTrue()
+        assertThat(draggable.onDragDelta).isEqualTo(10f)
+
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NESTEDDRAGGABLE_TOUCHPAD_PAN_DRAGS)
+    fun pan_multiplePans() {
+        val draggable = TestDraggable()
+        val effect = TestOverscrollEffect(orientation) { 0f }
+        rule.setContent {
+            Box(
+                Modifier.fillMaxSize()
+                    .nestedDraggable(
+                        draggable = draggable,
+                        orientation = orientation,
+                        overscrollEffect = effect,
+                    )
+            )
+        }
+
+        rule.onRoot().performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+            panMoveBy(20f.toOffset())
+            panEnd()
+        }
+
+        assertThat(draggable.onDragCalled).isTrue()
+        assertThat(draggable.onDragDelta).isEqualTo(30f)
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NESTEDDRAGGABLE_TOUCHPAD_PAN_DRAGS)
+    fun pan_respectsShouldStartDrag() {
+        val draggable = TestDraggable()
+        val effect = TestOverscrollEffect(orientation) { 0f }
+        rule.setContent {
+            Box(
+                Modifier.fillMaxSize()
+                    .nestedDraggable(
+                        draggable = draggable,
+                        orientation = orientation,
+                        overscrollEffect = effect,
+                    )
+            )
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isFalse()
+        assertThat(draggable.onDragStartedCalled).isFalse()
+        assertThat(draggable.onDragCalled).isFalse()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+
+        draggable.shouldStartDrag = false
+
+        rule.onRoot().performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+            panEnd()
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isTrue()
+        assertThat(draggable.onDragStartedCalled).isFalse()
+
+        draggable.shouldStartDrag = true
+        draggable.shouldStartDragCalled = false
+
+        rule.onRoot().performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+            panEnd()
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isTrue()
+
+        assertThat(draggable.onDragStartedCalled).isTrue()
+        assertThat(draggable.onDragStartedPointersDown).isEqualTo(1)
+        assertThat(draggable.onDragStartedSign).isEqualTo(1f)
+
+        assertThat(draggable.onDragCalled).isTrue()
+        assertThat(draggable.onDragDelta).isEqualTo(10f)
+
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_NESTEDDRAGGABLE_TOUCHPAD_PAN_DRAGS)
+    fun pan_disabledIfFlagDisabled() {
+        val draggable = TestDraggable()
+        val effect = TestOverscrollEffect(orientation) { 0f }
+        rule.setContent {
+            Box(
+                Modifier.fillMaxSize()
+                    .nestedDraggable(
+                        draggable = draggable,
+                        orientation = orientation,
+                        overscrollEffect = effect,
+                    )
+            )
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isFalse()
+        assertThat(draggable.onDragStartedCalled).isFalse()
+        assertThat(draggable.onDragCalled).isFalse()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+
+        rule.onRoot().performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+            panEnd()
+        }
+
+        assertThat(draggable.shouldStartDragCalled).isFalse()
+        assertThat(draggable.onDragStartedCalled).isFalse()
+        assertThat(draggable.onDragCalled).isFalse()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NESTEDDRAGGABLE_TOUCHPAD_PAN_DRAGS)
+    fun gesturePickup_withPanScrolling() {
+        var showChildScrollable by mutableStateOf(true)
+        val draggable = TestDraggable()
+
+        val childScrollableTag = "childScrollable"
+        rule.setContent {
+            Box(Modifier.fillMaxSize().nestedDraggable(draggable, orientation)) {
+                if (showChildScrollable) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .testTag(childScrollableTag)
+                            // Return 0f so the scroll bubbles up to the parent NestedDraggable
+                            .scrollable(rememberScrollableState { 0f }, orientation)
+                    )
+                }
+            }
+        }
+
+        // 1. Start the gesture on the child scrollable. It propagates to the parent NestedDraggable
+        // through the NestedScrollConnection.
+        rule.onNodeWithTag(childScrollableTag).performTrackpadInput {
+            panStart()
+            panMoveBy(10f.toOffset())
+        }
+
+        assertThat(draggable.onDragStartedCalled).isTrue()
+        assertThat(draggable.onDragStoppedCalled).isFalse()
+        assertThat(draggable.onDragDelta).isEqualTo(10f)
+
+        // Reset the tracker so we can explicitly see the pickup happen.
+        draggable.onDragStartedCalled = false
+
+        // 2. Remove the child scrollable mid-gesture.
+        showChildScrollable = false
+        rule.waitForIdle()
+
+        // 3. Continue the gesture, the parent pointerInput loop picks up the raw touch events.
+        rule.onRoot().performTrackpadInput {
+            // Wakes up the Final pass loop.
+            panMoveBy(10f.toOffset())
+
+            // Evaluated by the pan motion detector
+            panMoveBy(10f.toOffset())
+        }
+
+        // Because the nested scroll node was removed, it cleanly aborts the nested scroll and calls
+        // onDragStopped on the parent.
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+        // Reset to verify the final stop
+        draggable.onDragStoppedCalled = false
+
+        // The parent starts a new drag.
+        assertThat(draggable.onDragStartedCalled).isTrue()
+
+        // There is no slop for trackpad pan drags, so the total seen onDragDelta on the parent is
+        // the sum of the drag deltas so far. Note that it is intentional that the deltas from
+        // before and during the parent picking up the gesture are part of this (10f before + 10f
+        // wake up + 10f after), to be consistent with the "touch drag" case.
+        assertThat(draggable.onDragDelta).isEqualTo(30f)
+
+        // 4. Finish the gesture normally
+        rule.onRoot().performTrackpadInput { panEnd() }
+
+        assertThat(draggable.onDragStoppedCalled).isTrue()
+    }
+
     private fun ComposeContentTestRule.setContentWithTouchSlop(
         content: @Composable () -> Unit
     ): Float {
@@ -1256,6 +1519,7 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
         private val autoStopNestedDrags: Boolean = false,
     ) : NestedDraggable {
         var shouldStartDrag = true
+        var shouldStartDragCalled = false
         var onDragStartedCalled = false
         var onDragCalled = false
         var onDragStoppedCalled = false
@@ -1266,7 +1530,10 @@ class NestedDraggableTest(override val orientation: Orientation) : OrientationAw
         var onDragStartedPointerType: PointerType? = null
         var onDragDelta = 0f
 
-        override fun shouldStartDrag(change: PointerInputChange): Boolean = shouldStartDrag
+        override fun shouldStartDrag(change: PointerInputChange): Boolean {
+            shouldStartDragCalled = true
+            return shouldStartDrag
+        }
 
         override fun onDragStarted(
             position: Offset,

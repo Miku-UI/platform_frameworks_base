@@ -17,9 +17,11 @@
 package android.content.pm;
 
 import android.annotation.AppIdInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.LongDef;
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
 import android.annotation.SpecialUsers;
 import android.annotation.SystemApi;
@@ -29,6 +31,7 @@ import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.content.pm.PackageManager.RegisteredAppStoreTransitionStatus;
 import android.content.pm.PackageManager.SignatureResult;
 import android.content.pm.SigningDetails.CertCapabilities;
 import android.content.pm.overlay.OverlayPaths;
@@ -38,6 +41,7 @@ import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.storage.StorageManager;
@@ -46,6 +50,7 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.SparseArray;
 
+import com.android.internal.annotations.Keep;
 import com.android.internal.pm.pkg.component.ParsedMainComponent;
 import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.pm.Installer;
@@ -53,7 +58,6 @@ import com.android.server.pm.KnownPackages;
 import com.android.server.pm.PackageArchiver;
 import com.android.server.pm.PackageList;
 import com.android.server.pm.PackageSetting;
-import com.android.server.pm.dex.DynamicCodeLogger;
 import com.android.server.pm.permission.LegacyPermissionSettings;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
@@ -66,15 +70,15 @@ import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
  * Package manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class PackageManagerInternal {
     @LongDef(flag = true, prefix = "RESOLVE_", value = {
             RESOLVE_NON_BROWSER_ONLY,
@@ -280,6 +284,11 @@ public abstract class PackageManagerInternal {
     public abstract void flushPackageRestrictions(int userId);
 
     /**
+     * Schedules writing of package restrictions for the specified user to disk in the background.
+     */
+    public abstract void scheduleWritePackageRestrictions(int userId);
+
+    /**
      * Get the name of the package that suspended the given package. Packages can be suspended by
      * device administrators or apps holding {@link android.Manifest.permission#MANAGE_USERS} or
      * {@link android.Manifest.permission#SUSPEND_APPS}.
@@ -304,7 +313,26 @@ public abstract class PackageManagerInternal {
     public abstract String[] setPackagesSuspendedByAdmin(
             @UserIdInt int userId, @NonNull String[] packageNames, boolean suspended);
 
-
+    /**
+     * Suspend or unsuspend packages upon system entity request.
+     *
+     * @param userId the user ID of the target user
+     * @param packageNames the package names for which to set the suspended status
+     * @param suspended whether the packages should be suspended or unsuspended
+     * @param systemEntity the identifier for the system entity that is setting the suspended
+     *     status. A system entity is an authority representing a system-level component or concept,
+     *     ensuring uniqueness when coexisting with other suspend authorities.
+     * @param dialogInfo an optional {@link SuspendDialogInfo} object describing the dialog to be
+     *     shown
+     * @return an array of package names for which the suspended status could not be set as
+     *     requested in this method
+     */
+    public abstract String[] setPackagesSuspendedBySystemEntity(
+            @UserIdInt int userId,
+            @NonNull String[] packageNames,
+            boolean suspended,
+            @NonNull String systemEntity,
+            @Nullable SuspendDialogInfo dialogInfo);
 
     /**
      * Unsuspends all packages that were previously suspended by a specific suspending package.
@@ -345,7 +373,21 @@ public abstract class PackageManagerInternal {
      * @see PackageManager#getPackageUidAsUser(String, int, int)
      * @return The app's uid, or < 0 if the package was not found in that user
      */
+    @NonPccUidInt
     public abstract int getPackageUid(String packageName,
+            @PackageManager.PackageInfoFlagsBits long flags, int userId);
+
+    /**
+     * Do a straight uid lookup for the given package/application in the given user, returning the
+     * PCC UID.
+     * @see PackageManager#getPackageUidAsUser(String, int, int)
+     * @param packageName The full name of the desired package.
+     * @param flags Additional option flags to modify the data returned.
+     * @param userId The user handle identifier to look up the package under.
+     * @return The app's pcc uid, or < 0 if the package was not found in that user, or no PCC UID
+     * exists for that package.
+     */
+    public abstract int getPccUidForPackage(String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, int userId);
 
     /**
@@ -689,6 +731,43 @@ public abstract class PackageManagerInternal {
     public abstract void removeIsolatedUid(int isolatedUid);
 
     /**
+     * Returns a Map from owner uid to a list of isolated uids.
+     */
+    @Keep
+    public abstract Map<Integer, List<Integer>> getIsolatedUids();
+
+    /**
+     * Returns the owner UID of the specified isolated UID. Returns {@link Process#INVALID_UID}
+     * if no owner is found.
+     */
+    @Keep
+    public abstract int getIsolatedUidOwner(int isolatedUid);
+
+    /**
+     * Listener to be notified when an isolated uid is added or removed.
+     */
+    @Keep
+    public interface IsolatedUidListener {
+        /** Called when an isolated uid is added. */
+        void onIsolatedUidAdded(int isolatedUid, int ownerUid);
+        /** Called when an isolated uid is removed. */
+        void onIsolatedUidRemoved(int isolatedUid);
+    }
+
+    /**
+     * Add a listener to be notified when an isolated uid is added or removed.
+     */
+    @Keep
+    public abstract void addIsolatedUidListener(@NonNull IsolatedUidListener listener,
+            @NonNull Executor executor);
+
+    /**
+     * Remove a listener to be notified when an isolated uid is added or removed.
+     */
+    @Keep
+    public abstract void removeIsolatedUidListener(@NonNull IsolatedUidListener listener);
+
+    /**
      * Return the taget SDK version for the app with the given UID.
      */
     public abstract int getUidTargetSdkVersion(int uid);
@@ -710,11 +789,6 @@ public abstract class PackageManagerInternal {
      * associated with an instant app. It may be kept after the instant app has been uninstalled.
      */
     public abstract boolean hasInstantApplicationMetadata(String packageName, int userId);
-
-    /**
-     * Updates a package last used time.
-     */
-    public abstract void notifyPackageUse(String packageName, int reason);
 
     /**
      * Notify the package is force stopped.
@@ -1420,8 +1494,6 @@ public abstract class PackageManagerInternal {
 
     public abstract void shutdown();
 
-    public abstract DynamicCodeLogger getDynamicCodeLogger();
-
     /**
      * Compare the signatures of two packages that are installed in different users.
      *
@@ -1517,8 +1589,8 @@ public abstract class PackageManagerInternal {
      * @param userId The user ID for which to check the package's installation state.
      * @return The final {@link AllowComponentAccessPolicyInfo} object, or null if the
      * package has not declared such a policy in its manifest.
-     * @hide
      */
+    @Hide
     @Nullable
     public abstract AllowComponentAccessPolicyInfo getAllowComponentAccessPolicyInfo(
             @NonNull String packageName, @UserIdInt int userId);
@@ -1626,4 +1698,46 @@ public abstract class PackageManagerInternal {
     public abstract void destroyAppDataSnapshot(
             String packageName, int userId, int rollbackId, int storageFlags)
             throws Installer.InstallerException;
+
+    /**
+     * Returns the transition status of a Registered App Store package for a user.
+     */
+    public abstract @RegisteredAppStoreTransitionStatus int getRegisteredAppStoreTransitionState(
+            @NonNull String packageName, int userId);
+
+    /**
+     * Clears the Registered App Store transition state for a package and user.
+     */
+    public abstract void clearRegisteredAppStoreTransitionState(
+            @NonNull String packageName, int userId);
+
+    /**
+     * Returns the RegisteredAppStoreInfo for an allowlisted package.
+     */
+    @Nullable
+    public abstract PackageInstaller.RegisteredAppStoreInfo getRegisteredAppStoreInfo(
+            @NonNull String packageName, int userId);
+
+    /**
+     * Returns a read-only ParcelFileDescriptor pointing to the SharedMemory region
+     * denoting the PermissionInvalidationCache to be used by native daemons.
+     */
+    public abstract ParcelFileDescriptor getPermissionInvalidationCacheFd() throws IOException;
+
+    /**
+     * Returns whether the given package is a compliant registered app store for the user.
+     */
+    public abstract boolean isCompliantRegisteredAppStore(
+            @NonNull String packageName, int userId);
+
+    /**
+     * Returns the UID of the installer of record for the given package and user,
+     * or {@link Process#INVALID_UID} if not installed or unknown.
+     */
+    public abstract int getPackageInstallerUid(@NonNull String packageName, int userId);
+
+    /**
+     * Returns whether the given UID is a registered app store.
+     */
+    public abstract boolean isUidRegisteredAppStore(int uid);
 }

@@ -16,16 +16,17 @@
 
 package android.view;
 
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.ID;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.TYPE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.SOURCE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.ARBITRARY_RECTANGLE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.FLAGS;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.INSETS_SIZE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.INSETS_SIZE_OVERRIDE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.MINIMAL_INSETS_SIZE_IN_DISPLAY_CUTOUT_SAFE;
-import static android.internal.perfetto.protos.Windowlayoutparams.InsetsFrameProviderProto.BOUNDING_RECTS;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.ID;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.TYPE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.SOURCE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.ARBITRARY_RECTANGLE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.FLAGS;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.INSETS_SIZE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.INSETS_SIZE_OVERRIDE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.MINIMAL_INSETS_SIZE_IN_DISPLAY_CUTOUT_SAFE;
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsFrameProviderProto.BOUNDING_RECTS;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -33,9 +34,12 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.tracing.changelogging.TrackedField;
 import android.util.proto.ProtoOutputStream;
 import android.view.InsetsSource.Flags;
 import android.view.WindowInsets.Type.InsetsType;
+
+import com.android.internal.tracing.winscope.protos.Windowlayoutparams.InsetsSizeOverrideProto;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -49,9 +53,8 @@ import java.util.Objects;
  * <p>The InsetsFrameProvider should be self-contained. Nothing describing the window itself, such
  * as contentInsets, visibleInsets, etc. won't affect the insets providing to other windows when
  * this is set.
- *
- * @hide
  */
+@Hide
 public class InsetsFrameProvider implements Parcelable {
 
     /**
@@ -80,17 +83,20 @@ public class InsetsFrameProvider implements Parcelable {
      */
     public static final int SOURCE_ATTACHED_CONTAINER_BOUNDS = 4;
 
+    @TrackedField(proto = ID)
     private final int mId;
 
     /**
      * The selection of the starting rectangle to be converted into source frame.
      */
+    @TrackedField(proto = SOURCE)
     private int mSource = SOURCE_FRAME;
 
     /**
      * This is used as the source frame only if SOURCE_ARBITRARY_RECTANGLE is applied.
      */
     @Nullable
+    @TrackedField(proto = ARBITRARY_RECTANGLE)
     private Rect mArbitraryRectangle;
 
     /**
@@ -102,6 +108,7 @@ public class InsetsFrameProvider implements Parcelable {
      * of the source frame with height of 50, i.e., (0, 150) - (100, 200).
      */
     @Nullable
+    @TrackedField(proto = INSETS_SIZE)
     private Insets mInsetsSize = null;
 
     /**
@@ -110,6 +117,7 @@ public class InsetsFrameProvider implements Parcelable {
      * @see Flags
      */
     @Flags
+    @TrackedField(proto = FLAGS)
     private int mFlags;
 
     /**
@@ -117,6 +125,7 @@ public class InsetsFrameProvider implements Parcelable {
      * element of some types, the insets reported to the window with that types will be overridden.
      */
     @Nullable
+    @TrackedField(proto = INSETS_SIZE_OVERRIDE)
     private InsetsSizeOverride[] mInsetsSizeOverrides = null;
 
     /**
@@ -131,6 +140,7 @@ public class InsetsFrameProvider implements Parcelable {
      * overridden.
      */
     @Nullable
+    @TrackedField(proto = MINIMAL_INSETS_SIZE_IN_DISPLAY_CUTOUT_SAFE)
     private Insets mMinimalInsetsSizeInDisplayCutoutSafe = null;
 
     /**
@@ -138,6 +148,7 @@ public class InsetsFrameProvider implements Parcelable {
      * to the source frame.
      */
     @Nullable
+    @TrackedField(proto = BOUNDING_RECTS)
     private Rect[] mBoundingRects = null;
 
     /**
@@ -470,7 +481,9 @@ public class InsetsFrameProvider implements Parcelable {
     public static class InsetsSizeOverride implements Parcelable {
 
         @WindowManager.LayoutParams.WindowType
+        @TrackedField(proto = InsetsSizeOverrideProto.WINDOW_TYPE)
         private final int mWindowType;
+        @TrackedField(proto = InsetsSizeOverrideProto.INSETS_SIZE)
         private final Insets mInsetsSize;
 
         protected InsetsSizeOverride(@NonNull Parcel in) {

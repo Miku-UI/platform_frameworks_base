@@ -31,7 +31,6 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
 import android.widget.RemoteViews.RemoteView;
-import android.widget.flags.Flags;
 
 /**
  * A user interface element the user can tap or click to perform an action.
@@ -198,7 +197,6 @@ public class Button extends TextView {
         return Button.class.getName();
     }
 
-    @FlaggedApi(FLAG_ENABLE_ARROW_ICON_ON_HOVER_WHEN_CLICKABLE)
     @Override
     public PointerIcon onResolvePointerIcon(MotionEvent event, int pointerIndex) {
         // By default the pointer icon is an arrow. More specifically, when the pointer icon is set
@@ -229,7 +227,7 @@ public class Button extends TextView {
     }
 
     private static boolean useWearMaterial3Style(Context context) {
-        return Flags.useWearMaterial3Ui() && CompatChanges.isChangeEnabled(WEAR_MATERIAL3_BUTTON)
+        return CompatChanges.isChangeEnabled(WEAR_MATERIAL3_BUTTON)
                 && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)
                 && context.getThemeResId() == com.android.internal.R.style.Theme_DeviceDefault;
     }

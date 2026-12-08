@@ -67,7 +67,7 @@ class DesktopTilingDividerWindowManager(
     private lateinit var viewHost: SurfaceControlViewHost
     private var tilingDividerView: TilingDividerView? = null
     private var dividerShown = false
-    private var handleRegionSize: Size =
+    private val handleRegionSize: Size =
         Size(
             displayContext.resources.getDimensionPixelSize(
                 R.dimen.split_divider_handle_region_height
@@ -141,8 +141,11 @@ class DesktopTilingDividerWindowManager(
      *
      * @param relativeLeash the task leash that the TilingDividerView should be shown on top of.
      */
-    fun generateViewHost(relativeLeash: SurfaceControl) {
-        logV("Generating tiling view host.")
+    fun generateViewHost(relativeLeash: SurfaceControl, showDivider: Boolean) {
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "Generating tiling view host.")
+        if (this::viewHost.isInitialized) {
+            viewHost.release()
+        }
         val surfaceControlViewHost =
             SurfaceControlViewHost(
                 displayContext,
@@ -159,36 +162,47 @@ class DesktopTilingDividerWindowManager(
         getDividerBounds(tmpDividerBounds)
         dividerView.setup(this, tmpDividerBounds, handleRegionSize, isDarkMode)
         val dividerAnimatorT = transactionSupplier.get()
-        runningAnimator =
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = DIVIDER_FADE_IN_ALPHA_DURATION
-                addUpdateListener {
-                    dividerAnimatorT.setAlpha(leash, animatedValue as Float).apply()
-                }
-                addListener(
-                    object : AnimatorListenerAdapter() {
-                        override fun onAnimationStart(animation: Animator) {
-                            dividerAnimatorT
-                                .setRelativeLayer(leash, relativeLeash, 1)
-                                .setPosition(
-                                    leash,
-                                    dividerBounds.left.toFloat() - maxRoundedCornerRadius,
-                                    dividerBounds.top.toFloat(),
-                                )
-                                .setAlpha(leash, 0f)
-                                .show(leash)
-                                .apply()
-                        }
-
-                        override fun onAnimationEnd(animation: Animator) {
-                            dividerAnimatorT.setAlpha(leash, 1f).apply()
-                            runningAnimator = null
-                        }
+        if (showDivider) {
+            runningAnimator =
+                ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = DIVIDER_FADE_IN_ALPHA_DURATION
+                    addUpdateListener {
+                        dividerAnimatorT.setAlpha(leash, animatedValue as Float).apply()
                     }
+                    addListener(
+                        object : AnimatorListenerAdapter() {
+                            override fun onAnimationStart(animation: Animator) {
+                                dividerAnimatorT
+                                    .setRelativeLayer(leash, relativeLeash, 1)
+                                    .setPosition(
+                                        leash,
+                                        dividerBounds.left.toFloat() - maxRoundedCornerRadius,
+                                        dividerBounds.top.toFloat(),
+                                    )
+                                    .setAlpha(leash, 0f)
+                                    .show(leash)
+                                    .apply()
+                            }
+
+                            override fun onAnimationEnd(animation: Animator) {
+                                dividerAnimatorT.setAlpha(leash, 1f).apply()
+                                runningAnimator = null
+                            }
+                        }
+                    )
+                }
+            runningAnimator?.start()
+        } else {
+            dividerAnimatorT
+                .setRelativeLayer(leash, relativeLeash, 1)
+                .setPosition(
+                    leash,
+                    dividerBounds.left.toFloat() - maxRoundedCornerRadius,
+                    dividerBounds.top.toFloat(),
                 )
-            }
-        runningAnimator?.start()
-        dividerShown = true
+                .apply()
+        }
+        dividerShown = showDivider
         viewHost = surfaceControlViewHost
         tilingDividerView = dividerView
         updateTouchRegion()
@@ -210,7 +224,7 @@ class DesktopTilingDividerWindowManager(
         if (!dividerShown) {
             return
         }
-        logD("Hiding tiling divider bar.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Hiding tiling divider bar.")
         cancelAnimation()
         val t = transactionSupplier.get()
         t.hide(leash)
@@ -227,7 +241,7 @@ class DesktopTilingDividerWindowManager(
     /** Shows the divider bar. */
     fun showDividerBar(isTilingVisibleAfterRecents: Boolean) {
         if (dividerShown || runningAnimator != null) return
-        logD("Showing tiling divider bar.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Showing tiling divider bar.")
         val dividerAnimatorT = transactionSupplier.get()
         val dividerAnimDuration =
             if (isTilingVisibleAfterRecents) {
@@ -267,7 +281,7 @@ class DesktopTilingDividerWindowManager(
     }
 
     override fun onDividerMoveStart(pos: Int, motionEvent: MotionEvent) {
-        logD("Tiling divider move start.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Tiling divider move start.")
         setSlippery(false)
         beginJankMonitoring()
         transitionHandler.onDividerHandleDragStart(motionEvent)
@@ -277,8 +291,10 @@ class DesktopTilingDividerWindowManager(
         val dividerView =
             tilingDividerView
                 ?: run {
-                    logE(
-                        "Attempting to monitor tiling jank without a tiling divider is not possible."
+                    ProtoLog.e(
+                        WM_SHELL_DESKTOP_MODE,
+                        "Attempting to monitor tiling jank without a tiling divider " +
+                            "is not possible.",
                     )
                     return
                 }
@@ -312,7 +328,7 @@ class DesktopTilingDividerWindowManager(
      * WindowContainerTransactions if the sizes of the tiled tasks changed.
      */
     override fun onDividerMovedEnd(pos: Int, motionEvent: MotionEvent) {
-        logD("Tiling divider move end.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Tiling divider move end.")
         setSlippery(true)
         endJankMonitoring()
         val t = transactionSupplier.get()
@@ -401,23 +417,5 @@ class DesktopTilingDividerWindowManager(
         // timing out in the middle of a resize or drag action.
         private val LONG_CUJ_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(10L)
         private val TAG = DesktopTilingDividerWindowManager::class.java.simpleName
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
     }
 }

@@ -17,9 +17,14 @@
 package com.android.systemui.haptics.msdl.dagger
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.os.Vibrator
+import android.os.multisensory.Flags.enableMultisensoryFeedback
+import android.os.multisensory.MultisensoryManager
+import com.android.systemui.Flags.useMultisensoryManagerFeedback
 import com.android.systemui.dagger.SysUISingleton
 import com.google.android.msdl.domain.MSDLPlayer
+import com.google.android.msdl.domain.PlatformMultisensoryDelegate
 import dagger.Module
 import dagger.Provides
 
@@ -28,5 +33,19 @@ object MSDLModule {
     @SuppressLint("NonInjectedService")
     @Provides
     @SysUISingleton
-    fun provideMSDLPlayer(vibrator: Vibrator?): MSDLPlayer = MSDLPlayer.createPlayer(vibrator)
+    fun provideMSDLPlayer(context: Context, vibrator: Vibrator?): MSDLPlayer {
+        val player: MSDLPlayer
+        if (enableMultisensoryFeedback() && useMultisensoryManagerFeedback()) {
+            val multisensoryManager = context.getSystemService(MultisensoryManager::class.java)
+            player =
+                if (multisensoryManager != null && vibrator != null) {
+                    PlatformMultisensoryDelegate(multisensoryManager, vibrator)
+                } else {
+                    MSDLPlayer.createPlayer(vibrator)
+                }
+        } else {
+            player = MSDLPlayer.createPlayer(vibrator)
+        }
+        return player
+    }
 }

@@ -76,6 +76,7 @@ import android.util.Log;
 import android.util.Pair;
 import android.util.Slog;
 import android.util.apk.ApkSignatureVerifier;
+import android.util.apk.InitAppScanMetrics;
 import android.util.jar.StrictJarFile;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -557,8 +558,8 @@ final class ScanPackageUtils {
      * </ul>
      */
     public static @PackageManagerService.ScanFlags int adjustScanFlagsWithPackageSetting(
-            @PackageManagerService.ScanFlags int scanFlags,
-            PackageSetting pkgSetting, PackageSetting disabledPkgSetting, UserHandle user) {
+            @PackageManagerService.ScanFlags int scanFlags, @Nullable PackageSetting pkgSetting,
+            @Nullable PackageSetting disabledPkgSetting, @Nullable UserHandle user) {
 
         // TODO(patb): Do away entirely with disabledPkgSetting here. PkgSetting will always contain
         // the correct isSystem value now that we don't disable system packages before scan.
@@ -944,9 +945,11 @@ final class ScanPackageUtils {
                     // non system apps can't have permission priority
                     .capPermissionPriorities();
         }
-        if ((scanFlags & SCAN_AS_PRIVILEGED) == 0) {
-            parsedPackage
-                    .markNotActivitiesAsNotExportedIfSingleUser();
+        if (!android.multiuser.Flags.singletonProcessPermissionFeature()) {
+            if ((scanFlags & SCAN_AS_PRIVILEGED) == 0) {
+                parsedPackage
+                        .markNotActivitiesAsNotExportedIfSingleUser();
+            }
         }
 
         parsedPackage.setApex((scanFlags & SCAN_AS_APEX) != 0);
@@ -987,7 +990,7 @@ final class ScanPackageUtils {
      * @return the list of code paths that belong to packages that had their ABIs adjusted.
      */
     public static List<String> applyAdjustedAbiToSharedUser(SharedUserSetting sharedUserSetting,
-            ParsedPackage scannedPackage, String adjustedAbi) {
+            @Nullable ParsedPackage scannedPackage, String adjustedAbi) {
         if (scannedPackage != null)  {
             scannedPackage.setPrimaryCpuAbi(adjustedAbi);
         }
@@ -1027,7 +1030,18 @@ final class ScanPackageUtils {
 
     public static void collectCertificatesLI(PackageSetting ps, ParsedPackage parsedPackage,
             Settings.VersionInfo settingsVersionForPackage, boolean forceCollect,
-            boolean skipVerify, boolean isPreNMR1Upgrade)
+            boolean skipVerify, java.util.function.Supplier<File> fsvMetaSupplier,
+            boolean isPreNMR1Upgrade)
+            throws PackageManagerException {
+        collectCertificatesLI(ps, parsedPackage, settingsVersionForPackage, forceCollect,
+                skipVerify, fsvMetaSupplier, isPreNMR1Upgrade, null /* metrics */);
+    }
+
+    public static void collectCertificatesLI(
+            @Nullable PackageSetting ps, ParsedPackage parsedPackage,
+            Settings.VersionInfo settingsVersionForPackage, boolean forceCollect,
+            boolean skipVerify, java.util.function.Supplier<File> fsvMetaSupplier,
+            boolean isPreNMR1Upgrade, InitAppScanMetrics metrics)
             throws PackageManagerException {
         // When upgrading from pre-N MR1, verify the package time stamp using the package
         // directory and not the APK file.
@@ -1062,7 +1076,7 @@ final class ScanPackageUtils {
             Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "collectCertificates");
             final ParseTypeImpl input = ParseTypeImpl.forDefaultParsing();
             final ParseResult<SigningDetails> result = ParsingPackageUtils.getSigningDetails(
-                    input, parsedPackage, skipVerify);
+                    input, parsedPackage, skipVerify, fsvMetaSupplier, metrics);
             if (result.isError()) {
                 throw new PackageManagerException(
                         result.getErrorCode(), result.getErrorMessage(), result.getException());

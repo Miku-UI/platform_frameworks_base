@@ -17,6 +17,7 @@
 package android.service.settings.preferences;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SuppressLint;
 import android.os.Parcel;
@@ -88,7 +89,7 @@ public final class SettingsPreferenceValue implements Parcelable {
         return (String) mValue;
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "TYPE_" }, value = {
             TYPE_BOOLEAN,
             TYPE_LONG,
@@ -135,7 +136,6 @@ public final class SettingsPreferenceValue implements Parcelable {
         }
     }
 
-    /** @hide */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mType);
@@ -152,7 +152,6 @@ public final class SettingsPreferenceValue implements Parcelable {
         }
     }
 
-    /** @hide */
     @Override
     public int describeContents() {
         return 0;

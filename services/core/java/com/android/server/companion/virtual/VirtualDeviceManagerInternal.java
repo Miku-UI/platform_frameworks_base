@@ -19,9 +19,8 @@ package com.android.server.companion.virtual;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
+import android.annotation.WorkerThread;
 import android.companion.virtual.IVirtualDevice;
-import android.companion.virtual.VirtualDevice;
-import android.companion.virtual.VirtualDeviceManager.VirtualDeviceListener;
 import android.companion.virtual.sensor.VirtualSensor;
 import android.content.Context;
 import android.content.Intent;
@@ -30,6 +29,7 @@ import android.os.LocaleList;
 import android.util.ArraySet;
 import android.window.DisplayWindowPolicyController;
 
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -109,9 +109,8 @@ public abstract class VirtualDeviceManagerInternal {
      * <p>A device association is valid when either of the following is true:
      *
      * <ul>
-     *   <li>The UID is "seen" on the virtual device, i.e. there's an activity running on one of
-     *       the device's displays. {@link #getDeviceIdForDisplayId(int)} will contain the device ID
-     *       for that UID.
+     *   <li>The UID is in the foreground on one of the device's displays.
+     *   <li>The UID is the owner of the virtual device.
      *   <li>There exists a service binding or provider use between the UID and the owner of the
      *       virtual device, with the virtual device owner being the client process.
      * </ul>
@@ -192,6 +191,18 @@ public abstract class VirtualDeviceManagerInternal {
      */
     public abstract int getDeviceIdForDisplayId(int displayId);
 
+    /**
+     * Returns the ID of the device which owns the given display for context association.
+     *
+     * <p>In case the virtual display ID is invalid or doesn't belong to a virtual device, or the
+     * device ID should not be associated with a {@link Context}, then
+     * {@link android.content.Context#DEVICE_ID_DEFAULT} is returned.</p>
+     *
+     * <p>The difference with {@link #getDeviceIdForDisplayId(int)} is that some virtual devices
+     * are hidden and should not have their ids exposed in Context's associated with them.</p>
+     */
+    public abstract int getContextDeviceIdForDisplayId(int displayId);
+
     /** Returns the dim duration for the displays of the device with the given ID. */
     public abstract long getDimDurationMillisForDeviceId(int deviceId);
 
@@ -215,25 +226,33 @@ public abstract class VirtualDeviceManagerInternal {
     public abstract @NonNull Set<String> getAllPersistentDeviceIds();
 
     /**
-     * Returns the details of the virtual device with the given ID, if any.
-     *
-     * <p>The returned object is a read-only representation of the virtual device that expose its
-     * properties.</p>
-     *
-     * <p>Note that if the virtual device is closed and becomes invalid, the returned object will
-     * not be updated and may contain stale values. Use a {@link VirtualDeviceListener} for real
-     * time updates of the availability of virtual devices.</p>
-     *
-     * @return the virtual device with the requested ID, or {@code null} if no such device exists or
-     *   it has already been closed.
-     */
-    @Nullable
-    public abstract VirtualDevice getVirtualDevice(int deviceId);
-
-    /**
      * Returns if the provided displayId is used for computer control session.
      */
     public abstract boolean isComputerControlDisplay(int displayId);
+
+    /**
+     * Returns the owner UID of the Computer Control session associated with the given display ID,
+     * or Process.INVALID_UID if not found.
+     */
+    public abstract int getComputerControlSessionOwnerForDisplay(int displayId);
+
+    /**
+     * Check if the specified virtual display is currently being actively automated by an agent.
+     *
+     * <p>This is used to enforce security and privacy policies (such as Autofill
+     * restrictions or camera blocking) that apply when an automated agent is in
+     * control, but should be relaxed when a user is interacting with the session via
+     * an interactive mirror.
+     *
+     * <p>Note that this should only be used in cases where the policy will be applied
+     * *immediately*, and should NOT be precomputed or cached, as the "active" status of the
+     * computer controlled display may change at any time.
+     *
+     * @param displayId The ID of the virtual display to check.
+     * @return {@code true} if the display is associated with an active computer control
+     *         automation session; {@code false} otherwise.
+     */
+    public abstract boolean isActiveComputerControlDisplay(int displayId);
 
     /**
      * Returns the intent to replace the original intent launching an application that is being
@@ -260,4 +279,90 @@ public abstract class VirtualDeviceManagerInternal {
     // ComputerControlSessionParams.
     public abstract boolean isComputerControlNotification(int notificationId,
             @Nullable String notificationTag, @NonNull String packageName);
+
+    /**
+     * Returns whether the given notification channel is associated with any active computer
+     * control session.
+     */
+    public abstract boolean isNotificationChannelAssociatedWithAnyComputerControlSession(
+            @NonNull String packageName, @UserIdInt int userId, @NonNull String channelId);
+
+    /**
+     * Interface for providing interactor and target package information for computer control
+     * automation.
+     */
+    public interface ComputerControlPackageManager {
+        /**
+         * Provides a list of installed packages that are approved to run automation. Returns
+         * {@code null} if the user is an invalid user for computer control.
+         *
+         * <p>Super agents (if installed) are included in the list of packages returned.
+         *
+         * @param userId the user ID to check for
+         */
+        @Nullable
+        @WorkerThread
+        List<String> getInteractorPackageNames(@UserIdInt int userId);
+
+        /**
+         * Provides a list of packages that can be automated by the given interactor. Returns
+         * {@code null} if the provided user id is an invalid user for computer control or the
+         * provided interactor package is an invalid interactor package.
+         *
+         * <p>If the provided interactor package is a super agent, we return all installed
+         * packages as valid targets, regardless of the target allowlist.
+         *
+         * @param interactorPackageName package name of the interactor
+         * @param userId the user ID to check for
+         */
+        @Nullable
+        @WorkerThread
+        List<String> getTargetPackageNamesForInteractor(
+                @NonNull String interactorPackageName, @UserIdInt int userId);
+
+        /**
+         * Provides a list of interactors that can automate the given target package. Returns
+         * {@code null} if the provided user id is an invalid user for computer control or the
+         * provided target package is an invalid target package.
+         *
+         * <p>If any super agent is installed, we consider all installed packages as valid
+         * targets, to ensure consistency in consent related UI. So, we would return the
+         * "super agent" in returned list of interactors, regardless of whether the provided
+         * target package is present in the target allowlist.
+         *
+         * @param targetPackageName package name of the target
+         * @param userId the user ID to check for
+         */
+        @Nullable
+        @WorkerThread
+        List<String> getInteractorPackageNamesForTarget(
+                @NonNull String targetPackageName, @UserIdInt int userId);
+    }
+
+    /** Returns the {@link VirtualDeviceManagerInternal.ComputerControlPackageManager} instance. */
+    @NonNull
+    public abstract ComputerControlPackageManager getComputerControlPackageManager();
+
+    /** Notifies that the top focused display ID has changed. */
+    public abstract void onTopFocusedDisplayChanged(int displayId);
+
+    /**
+     * Checks if an app op is restricted for a UID running in the context of a virtual device.
+     * The specific target resource owner {@code deviceId} may not always be a virtual device.
+     *
+     * @param uid The UID of the app.
+     * @param deviceId The ID of the target device for the resource.
+     * @param opCode The code of the app op to check.
+     * @return {@code true} if the app op should be restricted in the given context,
+     *      {@code false} otherwise.
+     */
+    public abstract boolean isAppOpRestricted(int uid, int deviceId, int opCode);
+
+    /**
+     * Sets whether the given app ops are restricted for the specified device.
+     * @param deviceId The ID of the target device for the resource.
+     * @param opCodes The codes of the app ops to restrict.
+     * @param restricted {@code true} to restrict the ops, {@code false} to allow.
+     */
+    public abstract void setAppOpsRestricted(int deviceId, int[] opCodes, boolean restricted);
 }

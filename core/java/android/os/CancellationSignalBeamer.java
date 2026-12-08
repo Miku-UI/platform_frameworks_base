@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -105,9 +106,9 @@ import java.util.HashMap;
  *  }
  *
  * </pre>
- *
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public class CancellationSignalBeamer {
 
     static final Cleaner sCleaner = SystemCleaner.cleaner();

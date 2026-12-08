@@ -17,6 +17,7 @@
 package android.telecom;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -35,8 +36,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Represents a voip call requested to stream to another device that the general streaming sender
  * app should present to the receiver.
- *
- * @hide
  */
 @SystemApi
 public final class StreamingCall implements Parcelable {
@@ -64,9 +63,7 @@ public final class StreamingCall implements Parcelable {
     @FlaggedApi(Flags.FLAG_CALL_DETAILS_ID_CHANGES)
     public static final String EXTRA_CALL_ID = "android.telecom.extra.CALL_ID";
 
-    /**
-     * @hide
-     */
+    @Hide
     private StreamingCall(@NonNull Parcel in) {
         mComponentName = in.readParcelable(ComponentName.class.getClassLoader(),
                 ComponentName.class);
@@ -103,9 +100,7 @@ public final class StreamingCall implements Parcelable {
         dest.writeInt(mState);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = { "STATE_" },
             value = {
                     STATE_STREAMING,
@@ -132,9 +127,7 @@ public final class StreamingCall implements Parcelable {
         mState = STATE_STREAMING;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setAdapter(StreamingCallAdapter adapter) {
         mAdapter = adapter;
     }

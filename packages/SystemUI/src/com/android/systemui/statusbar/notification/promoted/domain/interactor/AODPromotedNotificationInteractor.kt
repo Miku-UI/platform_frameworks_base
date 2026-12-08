@@ -16,19 +16,18 @@
 
 package com.android.systemui.statusbar.notification.promoted.domain.interactor
 
-import com.android.systemui.Flags.adaptiveLowFreqModeOnAod
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.dump.util.asIndenting
+import com.android.systemui.dump.util.println
 import com.android.systemui.keyguard.domain.interactor.BiometricUnlockInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel
 import com.android.systemui.statusbar.notification.promoted.AODLowFrequencyModeDelayMs
 import com.android.systemui.statusbar.notification.promoted.ShowPromotedNotificationsOnAOD
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
 import com.android.systemui.statusbar.policy.domain.interactor.SensitiveNotificationProtectionInteractor
-import com.android.systemui.util.asIndenting
 import com.android.systemui.util.kotlin.FlowDumperImpl
-import com.android.systemui.util.println
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlinx.coroutines.delay
@@ -79,8 +78,11 @@ constructor(
                     promotedNotificationsInteractor.aodPromotedNotification,
                     canShowPrivateNotificationContent,
                 ) { promotedContent, showPrivateContent ->
-                    if (showPrivateContent) promotedContent?.privateVersion
-                    else promotedContent?.publicVersion
+                    if (showPrivateContent) {
+                        promotedContent?.privateVersion
+                    } else {
+                        promotedContent?.publicVersion
+                    }
                 }
                 .distinctUntilNewInstance()
         }
@@ -92,23 +94,19 @@ constructor(
 
     /** Whether to use low frequency mode for Chronometers. */
     val useLowFrequencyMode: Flow<Boolean> =
-        if (!adaptiveLowFreqModeOnAod()) {
-            flowOf(true)
-        } else {
-            keyguardInteractor.isDozing
-                .flatMapLatest { isDozing ->
-                    if (isDozing) {
-                        flow {
-                            emit(false)
-                            delay(aodLowFrequencyModeDelayMs.value)
-                            emit(true)
-                        }
-                    } else {
-                        flowOf(false)
+        keyguardInteractor.isDozing
+            .flatMapLatest { isDozing ->
+                if (isDozing) {
+                    flow {
+                        emit(false)
+                        delay(aodLowFrequencyModeDelayMs.value)
+                        emit(true)
                     }
+                } else {
+                    flowOf(false)
                 }
-                .distinctUntilChanged()
-        }
+            }
+            .distinctUntilChanged()
 
     val isPresent: Flow<Boolean> = content.map { it != null }.dumpWhileCollecting("isPresent")
 

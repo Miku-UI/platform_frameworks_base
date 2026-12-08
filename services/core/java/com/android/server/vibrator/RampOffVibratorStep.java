@@ -17,7 +17,6 @@
 package com.android.server.vibrator;
 
 import android.annotation.NonNull;
-import android.os.SystemClock;
 import android.os.Trace;
 import android.util.Slog;
 
@@ -32,7 +31,8 @@ final class RampOffVibratorStep extends AbstractVibratorStep {
 
     RampOffVibratorStep(VibrationStepConductor conductor, long startTime, float amplitudeTarget,
             float amplitudeDelta, HalVibrator vibrator, long pendingVibratorOffDeadline) {
-        super(conductor, startTime, vibrator, pendingVibratorOffDeadline);
+        super(conductor, startTime, /* intendedStartTime= */ 0, vibrator,
+                pendingVibratorOffDeadline);
         mAmplitudeTarget = amplitudeTarget;
         mAmplitudeDelta = amplitudeDelta;
     }
@@ -45,7 +45,7 @@ final class RampOffVibratorStep extends AbstractVibratorStep {
     @NonNull
     @Override
     public List<Step> cancel() {
-        return Arrays.asList(new TurnOffVibratorStep(conductor, SystemClock.uptimeMillis(),
+        return Arrays.asList(new TurnOffVibratorStep(conductor, conductor.clock.uptimeMillis(),
                 vibrator, /* isCleanUp= */ true));
     }
 
@@ -55,7 +55,7 @@ final class RampOffVibratorStep extends AbstractVibratorStep {
         Trace.traceBegin(Trace.TRACE_TAG_VIBRATOR, "RampOffVibratorStep");
         try {
             if (VibrationThread.DEBUG) {
-                long latency = SystemClock.uptimeMillis() - startTime;
+                long latency = conductor.clock.uptimeMillis() - getStartTime();
                 Slog.d(VibrationThread.TAG, "Ramp down the vibrator amplitude, step with "
                         + latency + "ms latency.");
             }
@@ -78,7 +78,7 @@ final class RampOffVibratorStep extends AbstractVibratorStep {
             }
             return Arrays.asList(new RampOffVibratorStep(
                     conductor,
-                    startTime + STEP_DURATION_IN_MILLIS,
+                    getStartTime() + STEP_DURATION_IN_MILLIS,
                     newAmplitudeTarget, mAmplitudeDelta, vibrator,
                     mPendingVibratorOffDeadline));
         } finally {

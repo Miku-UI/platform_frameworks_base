@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
@@ -40,6 +41,7 @@ import static org.mockito.Mockito.when;
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioDeviceAttributes;
@@ -47,8 +49,10 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioSystem;
 import android.media.BluetoothProfileConnectionInfo;
-import android.platform.test.annotations.Presubmit;
+import android.media.audio.DeviceIdentity;
+import android.media.audio.IAudioModeSession;
 import android.os.PowerManager;
+import android.platform.test.annotations.Presubmit;
 import android.util.Log;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -86,7 +90,13 @@ public class AudioDeviceBrokerTest {
 
     @Before
     public void setUp() throws Exception {
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Context context = new android.content.ContextWrapper(
+                InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+            @Override
+            public void sendStickyBroadcastAsUser(Intent intent, android.os.UserHandle user) {
+                Log.i(TAG, "Suppressing sendStickyBroadcastAsUser for " + intent.getAction());
+            }
+        };
 
         mMockAudioService = mock(AudioService.class);
         SettingsAdapter mockAdapter = mock(SettingsAdapter.class);
@@ -339,12 +349,17 @@ public class AudioDeviceBrokerTest {
         assertNotNull("invalid null BT device", mFakeBtDevice);
 
         mAudioDeviceBroker.addAudioDeviceWithCategoryInInventoryIfNeeded(
-                mFakeBtDevice.getAddress(), AudioManager.AUDIO_DEVICE_CATEGORY_OTHER);
+                mFakeBtDevice.getAddress(), AudioManager.AUDIO_DEVICE_CATEGORY_OTHER, false);
 
         verify(mMockAudioService,
                 timeout(MAX_MESSAGE_HANDLING_DELAY_MS).atLeast(1)).onUpdatedAdiDeviceState(
                 ArgumentMatchers.argThat(devState -> devState.getAudioDeviceCategory()
                         == AudioManager.AUDIO_DEVICE_CATEGORY_OTHER), anyBoolean());
+
+        mAudioDeviceBroker.addAudioDeviceWithCategoryInInventoryIfNeeded(
+                mFakeBtDevice.getAddress(), AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES, true);
+        assertTrue(mAudioDeviceBroker.isBluetoothAudioDeviceCategoryFixed(
+                mFakeBtDevice.getAddress()));
     }
 
     private void doTestConnectionDisconnectionReconnection(int delayAfterDisconnection,
@@ -408,5 +423,202 @@ public class AudioDeviceBrokerTest {
         //        ArgumentMatchers.argThat(x -> x.equalTypeAddress(expected)),
         //        ArgumentMatchers.eq(AudioSystem.DEVICE_STATE_AVAILABLE),
         //        anyInt() /*codec*/);
+    }
+
+    // --- In-band ringtone (IBR) / Device Identity Tests ---
+
+    @Test
+    public void testCreateBtOutputIdentity_headset_createsScoDeviceIdentity() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+
+        assertNotNull(identity);
+        assertEquals(AudioDeviceAttributes.ROLE_OUTPUT, identity.role);
+        assertEquals(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, identity.type);
+        assertEquals("00:01:02:03:04:05", identity.address);
+    }
+
+    @Test
+    public void testCreateBtOutputIdentity_leAudio_createsBleHeadsetDeviceIdentity() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.LE_AUDIO);
+
+        assertNotNull(identity);
+        assertEquals(AudioDeviceAttributes.ROLE_OUTPUT, identity.role);
+        assertEquals(AudioDeviceInfo.TYPE_BLE_HEADSET, identity.type);
+        assertEquals("00:01:02:03:04:05", identity.address);
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_nonRingtoneModes_alwaysReturnsTrue() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.LE_AUDIO);
+        mAudioDeviceBroker.mBtInBandRingtonePolicyMap.put(identity, false);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_NORMAL));
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_IN_COMMUNICATION));
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_IN_CALL));
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_CALL_SCREENING));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_scoEligibilityPerMode() {
+        DeviceIdentity scoIdentity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+        IAudioModeSession.Route scoRoute = new IAudioModeSession.Route(scoIdentity, null);
+
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(scoRoute, AudioManager.MODE_NORMAL));
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(
+                scoRoute, AudioManager.MODE_IN_COMMUNICATION));
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(scoRoute, AudioManager.MODE_IN_CALL));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_ringtoneMode_unmappedDevice_defaultsToTrue() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_RINGTONE));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_ringtoneMode_ibrEnabled_returnsTrue() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+        assertNotNull(identity);
+        mAudioDeviceBroker.mBtInBandRingtonePolicyMap.put(identity, true);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_RINGTONE));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_ringtoneMode_ibrDisabled_returnsFalse() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+        assertNotNull(identity);
+        mAudioDeviceBroker.mBtInBandRingtonePolicyMap.put(identity, false);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_RINGTONE));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_disabledCallRoutingDevice_specificAddress() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.LE_AUDIO);
+        assertNotNull(identity);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        // Before adding to disabled list, all modes are eligible
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_IN_CALL));
+
+        mAudioDeviceBroker.addDisabledCallRoutingDevice(identity);
+
+        // MODE_NORMAL remains eligible
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_NORMAL));
+
+        // Call/communication modes are filtered out
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_IN_CALL));
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_IN_COMMUNICATION));
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_CALL_SCREENING));
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_RINGTONE));
+    }
+
+    @Test
+    public void testIsRouteEligibleForMode_disabledCallRoutingDevice_wildcardAddress() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.LE_AUDIO);
+        assertNotNull(identity);
+
+        IAudioModeSession.Route route = new IAudioModeSession.Route(identity, null);
+
+        // Disable entire device type by passing empty address
+        DeviceIdentity wildcardIdentity = new DeviceIdentity(
+                AudioDeviceAttributes.ROLE_OUTPUT, identity.type, "");
+        mAudioDeviceBroker.addDisabledCallRoutingDevice(wildcardIdentity);
+
+        // MODE_NORMAL remains eligible
+        assertTrue(mAudioDeviceBroker.isRouteEligibleForMode(route, AudioManager.MODE_NORMAL));
+
+        // Call/communication modes are filtered out by type wildcard match
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_IN_CALL));
+        assertFalse(mAudioDeviceBroker.isRouteEligibleForMode(
+                route, AudioManager.MODE_IN_COMMUNICATION));
+    }
+
+    @Test
+    public void testAddRemoveClearDisabledCallRoutingDevices() {
+        DeviceIdentity identity =
+                mAudioDeviceBroker.createBtOutputIdentity(mFakeBtDevice, BluetoothProfile.HEADSET);
+
+        assertTrue(mAudioDeviceBroker.getDisabledCallRoutingDevices().isEmpty());
+
+        mAudioDeviceBroker.addDisabledCallRoutingDevice(identity);
+        assertEquals(1, mAudioDeviceBroker.getDisabledCallRoutingDevices().size());
+
+        mAudioDeviceBroker.removeDisabledCallRoutingDevice(identity);
+        assertTrue(mAudioDeviceBroker.getDisabledCallRoutingDevices().isEmpty());
+
+        mAudioDeviceBroker.addDisabledCallRoutingDevice(identity);
+        mAudioDeviceBroker.clearDisabledCallRoutingDevices();
+        assertTrue(mAudioDeviceBroker.getDisabledCallRoutingDevices().isEmpty());
+    }
+
+    @Test
+    public void testPostBluetoothDeviceVolumeApplied_matchingSession_finalizesClose() {
+        AudioModeSession mockSession = mock(AudioModeSession.class);
+        when(mockSession.matchesLeAudioDevice(mFakeBtDevice)).thenReturn(true);
+
+        mAudioDeviceBroker.postModeSessionCloseTimeout(mockSession, 3000);
+        mAudioDeviceBroker.postBluetoothDeviceVolumeApplied(mFakeBtDevice, 100);
+
+        verify(mockSession, timeout(1000)).finalizeClose();
+    }
+
+    @Test
+    public void testPostBluetoothDeviceVolumeApplied_mismatchedSession_doesNotFinalizeClose() {
+        AudioModeSession mockSession = mock(AudioModeSession.class);
+        when(mockSession.matchesLeAudioDevice(mFakeBtDevice)).thenReturn(false);
+
+        mAudioDeviceBroker.postModeSessionCloseTimeout(mockSession, 3000);
+        mAudioDeviceBroker.postBluetoothDeviceVolumeApplied(mFakeBtDevice, 100);
+
+        verify(mockSession, after(300).never()).finalizeClose();
+    }
+
+    @Test
+    public void testPostBluetoothDeviceVolumeApplied_noWaitingSessions_noOp() {
+        mAudioDeviceBroker.postBluetoothDeviceVolumeApplied(mFakeBtDevice, 100);
+    }
+
+    @Test
+    public void testPostModeSessionCloseTimeout_timeoutFires_finalizesClose() {
+        AudioModeSession mockSession = mock(AudioModeSession.class);
+        when(mockSession.getShortId()).thenReturn("testSession");
+
+        mAudioDeviceBroker.postModeSessionCloseTimeout(mockSession, 50);
+
+        verify(mockSession, timeout(1000)).finalizeClose();
+    }
+
+    @Test
+    public void testIsBluetoothLeAudioActive() {
+        assertFalse(mAudioDeviceBroker.isBluetoothLeAudioActive());
+        assertFalse(mAudioDeviceBroker.isBluetoothBleHeadsetActive());
     }
 }

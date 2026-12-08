@@ -17,15 +17,17 @@
 package android.view;
 
 import static android.view.Display.Mode.INVALID_MODE_ID;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.APP_HEIGHT;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.APP_WIDTH;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.CUTOUT;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.FLAGS;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.LOGICAL_HEIGHT;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.LOGICAL_WIDTH;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.NAME;
-import static android.internal.perfetto.protos.Displayinfo.DisplayInfoProto.TYPE;
 
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.APP_HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.APP_WIDTH;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.CUTOUT;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.FLAGS;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.LOGICAL_HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.LOGICAL_WIDTH;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.NAME;
+import static com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto.TYPE;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WindowConfiguration;
@@ -38,13 +40,13 @@ import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.Process;
+import android.tracing.changelogging.TrackedField;
 import android.util.ArraySet;
 import android.util.DisplayMetrics;
 import android.util.SparseArray;
 import android.util.proto.ProtoOutputStream;
 
 import com.android.internal.display.BrightnessSynchronizer;
-import com.android.server.display.feature.flags.Flags;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -54,10 +56,11 @@ import java.util.Objects;
 
 /**
  * Describes the characteristics of a particular logical display.
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class DisplayInfo implements Parcelable {
+    private static final float TOLERANCE = 1e-8f;
     /**
      * The surface flinger layer stack associated with this logical display.
      */
@@ -66,11 +69,13 @@ public final class DisplayInfo implements Parcelable {
     /**
      * Display flags.
      */
+    @TrackedField(proto = FLAGS)
     public int flags;
 
     /**
      * Display type.
      */
+    @TrackedField(proto = TYPE)
     public int type;
 
     /**
@@ -99,6 +104,7 @@ public final class DisplayInfo implements Parcelable {
     /**
      * The human-readable name of the display.
      */
+    @TrackedField(proto = NAME)
     public String name;
 
     /**
@@ -110,12 +116,14 @@ public final class DisplayInfo implements Parcelable {
      * The width of the portion of the display that is available to applications, in pixels.
      * Represents the size of the display minus any system decorations.
      */
+    @TrackedField(proto = APP_WIDTH)
     public int appWidth;
 
     /**
      * The height of the portion of the display that is available to applications, in pixels.
      * Represents the size of the display minus any system decorations.
      */
+    @TrackedField(proto = APP_HEIGHT)
     public int appHeight;
 
     /**
@@ -152,6 +160,7 @@ public final class DisplayInfo implements Parcelable {
      * physical size when the system is emulating a smaller display.
      */
     @UnsupportedAppUsage
+    @TrackedField(proto = LOGICAL_WIDTH)
     public int logicalWidth;
 
     /**
@@ -160,16 +169,17 @@ public final class DisplayInfo implements Parcelable {
      * physical size when the system is emulating a smaller display.
      */
     @UnsupportedAppUsage
+    @TrackedField(proto = LOGICAL_HEIGHT)
     public int logicalHeight;
 
     /**
      * The {@link DisplayCutout} if present, otherwise {@code null}.
-     *
-     * @hide
      */
+    @Hide
     // Remark on @UnsupportedAppUsage: Display.getCutout should be used instead
     @Nullable
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P)
+    @TrackedField(proto = CUTOUT)
     public DisplayCutout displayCutout;
 
     /**
@@ -333,34 +343,34 @@ public final class DisplayInfo implements Parcelable {
     public float refreshRateOverride;
 
     /**
-     * @hide
      * Get current remove mode of the display - what actions should be performed with the display's
      * content when it is removed.
      *
      * @see Display#getRemoveMode()
      */
+    @Hide
     // TODO (b/114338689): Remove the flag and use IWindowManager#getRemoveContentMode
     public int removeMode = Display.REMOVE_MODE_MOVE_CONTENT_TO_PRIMARY;
 
     /**
-     * @hide
      * The current minimum brightness constraint of the display. Value between 0.0 and 1.0,
      * derived from the config constraints of the display device of this logical display.
      */
+    @Hide
     public float brightnessMinimum;
 
     /**
-     * @hide
      * The current maximum brightness constraint of the display. Value between 0.0 and 1.0,
      * derived from the config constraints of the display device of this logical display.
      */
+    @Hide
     public float brightnessMaximum;
 
     /**
-     * @hide
      * The current default brightness of the display. Value between 0.0 and 1.0,
      * derived from the configuration of the display device of this logical display.
      */
+    @Hide
     public float brightnessDefault;
 
     /**
@@ -390,6 +400,15 @@ public final class DisplayInfo implements Parcelable {
     @Nullable
     public SurfaceControl.RefreshRateRange layoutLimitedRefreshRate;
 
+
+
+    /**
+     * The app request render refresh rate range.
+     */
+    @Hide
+    @Nullable
+    public SurfaceControl.RefreshRateRange appRequestRenderRefreshRateRange;
+
     /**
      * The current hdr/sdr ratio for the display. If the display doesn't support hdr/sdr ratio
      * queries then this is NaN
@@ -415,9 +434,8 @@ public final class DisplayInfo implements Parcelable {
      * Indicates whether the display is eligible for hosting tasks.
      *
      * For example, if the display is used for mirroring, this will be {@code false}.
-     *
-     * @hide
      */
+    @Hide
     public boolean canHostTasks;
 
     public static final @android.annotation.NonNull Creator<DisplayInfo> CREATOR = new Creator<>() {
@@ -545,6 +563,7 @@ public final class DisplayInfo implements Parcelable {
         installOrientation = other.installOrientation;
         displayShape = other.displayShape;
         layoutLimitedRefreshRate = other.layoutLimitedRefreshRate;
+        appRequestRenderRefreshRateRange = other.appRequestRenderRefreshRateRange;
         hdrSdrRatio = other.hdrSdrRatio;
         thermalRefreshRateThrottling = other.thermalRefreshRateThrottling;
         thermalBrightnessThrottlingDataId = other.thermalBrightnessThrottlingDataId;
@@ -622,6 +641,8 @@ public final class DisplayInfo implements Parcelable {
         installOrientation = source.readInt();
         displayShape = source.readTypedObject(DisplayShape.CREATOR);
         layoutLimitedRefreshRate = source.readTypedObject(SurfaceControl.RefreshRateRange.CREATOR);
+        appRequestRenderRefreshRateRange = source.readTypedObject(
+                SurfaceControl.RefreshRateRange.CREATOR);
         hdrSdrRatio = source.readFloat();
         thermalRefreshRateThrottling = source.readSparseArray(null,
                 SurfaceControl.RefreshRateRange.class);
@@ -696,6 +717,7 @@ public final class DisplayInfo implements Parcelable {
         dest.writeInt(installOrientation);
         dest.writeTypedObject(displayShape, flags);
         dest.writeTypedObject(layoutLimitedRefreshRate, flags);
+        dest.writeTypedObject(appRequestRenderRefreshRateRange, flags);
         dest.writeFloat(hdrSdrRatio);
         dest.writeSparseArray(thermalRefreshRateThrottling);
         dest.writeString8(thermalBrightnessThrottlingDataId);
@@ -849,6 +871,9 @@ public final class DisplayInfo implements Parcelable {
     }
 
     public boolean isHdr() {
+        if (isForceSdr) {
+            return false;
+        }
         int[] types = hdrCapabilities != null ? hdrCapabilities.getSupportedHdrTypes() : null;
         return types != null && types.length > 0;
     }
@@ -1077,6 +1102,8 @@ public final class DisplayInfo implements Parcelable {
                 || !Objects.equals(frameRateCategoryRate, other.frameRateCategoryRate)
                 || !Objects.equals(frameRateVelocityMapping, other.frameRateVelocityMapping)
                 || !Objects.equals(layoutLimitedRefreshRate, other.layoutLimitedRefreshRate)
+                || !Objects.equals(appRequestRenderRefreshRateRange,
+                        other.appRequestRenderRefreshRateRange)
                 || !thermalRefreshRateThrottling.contentEquals(other.thermalRefreshRateThrottling)
                 || userPreferredModeId != other.userPreferredModeId
                 || !Arrays.equals(supportedModes, other.supportedModes)
@@ -1089,21 +1116,21 @@ public final class DisplayInfo implements Parcelable {
                 || !Objects.equals(hdrCapabilities, other.hdrCapabilities)
                 || !Arrays.equals(userDisabledHdrTypes, other.userDisabledHdrTypes)
                 || isForceSdr != other.isForceSdr
-                || brightnessMinimum != other.brightnessMinimum
-                || brightnessMaximum != other.brightnessMaximum
-                || brightnessDefault != other.brightnessDefault
-                || brightnessDim != other.brightnessDim
+                || !BrightnessSynchronizer.floatEquals(
+                        brightnessMinimum, other.brightnessMinimum, TOLERANCE)
+                || !BrightnessSynchronizer.floatEquals(
+                        brightnessMaximum, other.brightnessMaximum, TOLERANCE)
+                || !BrightnessSynchronizer.floatEquals(
+                        brightnessDefault, other.brightnessDefault, TOLERANCE)
+                || !BrightnessSynchronizer.floatEquals(
+                        brightnessDim, other.brightnessDim, TOLERANCE)
                 || !BrightnessSynchronizer.floatEquals(hdrSdrRatio, other.hdrSdrRatio)
                 || !Objects.equals(thermalBrightnessThrottlingDataId,
                 other.thermalBrightnessThrottlingDataId);
     }
 
     private boolean hasStateChanged(@NonNull DisplayInfo other) {
-        boolean stateChanged = state != other.state;
-        if (!Flags.committedStateSeparateEvent()) {
-            stateChanged |= (committedState != other.committedState);
-        }
-        return stateChanged;
+        return state != other.state;
     }
 
     // For debugging purposes
@@ -1216,6 +1243,8 @@ public final class DisplayInfo implements Parcelable {
         sb.append(Surface.rotationToString(installOrientation));
         sb.append(", layoutLimitedRefreshRate ");
         sb.append(layoutLimitedRefreshRate);
+        sb.append(", appRequestRenderRefreshRateRange ");
+        sb.append(appRequestRenderRefreshRateRange);
         sb.append(", hdrSdrRatio ");
         if (Float.isNaN(hdrSdrRatio)) {
             sb.append("not_available");
@@ -1235,7 +1264,7 @@ public final class DisplayInfo implements Parcelable {
     /**
      * Write to a protocol buffer output stream.
      * Protocol buffer message definition at
-     * {@link android.internal.perfetto.protos.Displayinfo.DisplayInfoProto}
+     * {@link com.android.internal.tracing.winscope.protos.Displayinfo.DisplayInfoProto}
      *
      * @param protoOutputStream Stream to write the Rect object to.
      * @param fieldId           Field Id of the DisplayInfoProto as defined in the parent message

@@ -18,56 +18,70 @@ package com.android.systemui.headline.ui.viewmodel
 
 import android.widget.ImageView
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.snapshots.SnapshotStateSet
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.util.fastAny
-import com.android.compose.animation.scene.HoistedSceneTransitionLayoutState
-import com.android.compose.animation.scene.SceneKey
-import com.android.systemui.headline.ui.viewmodel.HeadlineViewModel.Companion.GoneScene
+import com.android.systemui.animation.Expandable
+import com.android.systemui.headline.ui.model.HeadlineFormat
+import com.android.systemui.headline.ui.viewmodel.HeadlineItemViewModel.HeadlineBriefItemViewModel
+import com.android.systemui.headline.ui.viewmodel.HeadlineItemViewModel.HeadlineChipItemViewModel
+import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import javax.inject.Inject
 
 class MutableHeadlineViewModelImpl @Inject constructor() : MutableHeadlineViewModel {
-    override val state: HoistedSceneTransitionLayoutState =
-        HoistedSceneTransitionLayoutState(
-            initialScene = GoneScene,
-            canChangeScene = { scene -> !keysToPrune.contains(scene.toHeadlineItemKey()) },
-            onTransitionEnd = { pruneItems() },
-            onSnap = { pruneItems() },
-        )
-    private val _items: SnapshotStateList<HeadlineItem> = mutableStateListOf()
-    private val keysToPrune: SnapshotStateSet<HeadlineItemKey> = mutableStateSetOf()
-    override val items: List<HeadlineItem> = _items
+    override var chips: List<HeadlineChipItemViewModel> by mutableStateOf(emptyList())
+    override var briefs: List<HeadlineBriefItemViewModel> by mutableStateOf(emptyList())
+    override var hasVisibleHun: Boolean by mutableStateOf(false)
 
-    override fun updateItems(items: List<HeadlineItem>) {
-        val newKeys = items.map { it.key }.toSet()
+    override fun updateChips(newChips: List<HeadlineChipItemViewModel>) {
+        this.chips = newChips
+    }
 
-        // Find the items that are deleted but still composed
-        val composedDeletedItems =
-            _items.filter { !newKeys.contains(it.key) && willItemSceneBeComposed(it) }
+    override fun updateBriefs(newBriefs: List<HeadlineBriefItemViewModel>) {
+        this.briefs = newBriefs
+    }
 
-        _items.apply {
-            clear()
+    override fun updateHasVisibleHun(hasVisibleHun: Boolean) {
+        this.hasVisibleHun = hasVisibleHun
+    }
 
-            // Add all new items, which are sorted by priority
-            addAll(items)
-
-            // Add the deleted items while waiting for them to be pruned when safe to do so
-            addAll(composedDeletedItems)
+    override fun onItemClicked(item: HeadlineItemViewModel, expandable: Expandable?) {
+        when (val clickBehavior = item.clickBehavior) {
+            is OngoingActivityChipModel.ClickBehavior.HideHeadsUpNotification -> {
+                clickBehavior.onClick(expandable)
+            }
+            is OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification -> {
+                clickBehavior.onClick(expandable)
+            }
+            is OngoingActivityChipModel.ClickBehavior.ExpandAction -> {
+                clickBehavior.onClick(expandable)
+            }
+            OngoingActivityChipModel.ClickBehavior.None -> {}
         }
-        keysToPrune.addAll(composedDeletedItems.map { it.key })
-
-        // Transition to the first new item
-        animateOrSnapTo(items.firstOrNull()?.key?.toSceneKey() ?: GoneScene)
     }
 
-    override fun onItemClicked(item: HeadlineItem) {
-        animateOrSnapTo(item.key.toSceneKey())
+    override fun onItemLongClicked(item: HeadlineItemViewModel) {
+        when (val longClickBehavior = item.longClickBehavior) {
+            is OngoingActivityChipModel.ClickBehavior.ExpandAction -> {
+                longClickBehavior.onClick(null)
+            }
+            OngoingActivityChipModel.ClickBehavior.None -> {}
+            is OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification,
+            is OngoingActivityChipModel.ClickBehavior.HideHeadsUpNotification -> {
+                error("Unsupported long click behavior: $longClickBehavior")
+            }
+        }
     }
+
+    override fun onOverflowDotClicked() {
+        // Unsupported for this implementation
+    }
+
+    // Default value, actual format set in the display aware viewmodel
+    override val format: HeadlineFormat = HeadlineFormat.CAROUSEL
+
+    // Default value, actual format set in the display aware viewmodel
+    override val cameraProtectionBounds: android.graphics.Rect? = null
 
     override fun iconView(key: String): ImageView? {
         // Unsupported for this implementation
@@ -75,33 +89,4 @@ class MutableHeadlineViewModelImpl @Inject constructor() : MutableHeadlineViewMo
     }
 
     override var uiBounds: Rect by mutableStateOf(Rect.Zero)
-
-    private fun animateOrSnapTo(scene: SceneKey?) {
-        val targetScene = scene ?: GoneScene
-
-        val uiBoundState = state.uiBoundState
-        if (uiBoundState != null) {
-            uiBoundState.setTargetScene(targetScene)
-        } else {
-            state.snapTo(targetScene)
-        }
-    }
-
-    private fun pruneItems() {
-        // Clear items that are safe to remove
-        val keysSafeToPrune =
-            items
-                .filter { keysToPrune.contains(it.key) && !willItemSceneBeComposed(it) }
-                .map { it.key }
-                .toSet()
-
-        _items.removeAll { keysSafeToPrune.contains(it.key) }
-        keysToPrune.removeAll(keysSafeToPrune)
-    }
-
-    private fun willItemSceneBeComposed(item: HeadlineItem): Boolean {
-        val scene = item.key.toSceneKey()
-        return scene == state.currentScene ||
-            state.currentTransitions.fastAny { it.fromContent == scene || it.toContent == scene }
-    }
 }

@@ -24,7 +24,6 @@ import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION;
 
-import static com.android.wm.shell.Flags.enableFlexibleSplit;
 import static com.android.wm.shell.draganddrop.SplitDragPolicy.Target.TYPE_SPLIT_BOTTOM;
 import static com.android.wm.shell.draganddrop.SplitDragPolicy.Target.TYPE_SPLIT_LEFT;
 import static com.android.wm.shell.draganddrop.SplitDragPolicy.Target.TYPE_SPLIT_RIGHT;
@@ -55,12 +54,10 @@ import android.graphics.drawable.Drawable;
 import android.os.UserHandle;
 import android.view.DragEvent;
 import android.view.SurfaceControl;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowInsets.Type;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.window.WindowContainerToken;
 
@@ -70,6 +67,7 @@ import androidx.annotation.Nullable;
 import com.android.internal.logging.InstanceId;
 import com.android.internal.protolog.ProtoLog;
 import com.android.launcher3.icons.IconProvider;
+import com.android.wm.shell.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.bubbles.bar.DragToBubbleController;
 import com.android.wm.shell.common.split.SplitScreenUtils;
@@ -79,22 +77,15 @@ import com.android.wm.shell.shared.draganddrop.DragAndDropConstants;
 import com.android.wm.shell.splitscreen.SplitScreenController;
 
 import java.io.PrintWriter;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.function.BiConsumer;
 
 /**
  * Coordinates the visible drop targets for the current drag within a single display.
  */
 public class DragLayout extends LinearLayout
-        implements ViewTreeObserver.OnComputeInternalInsetsListener, DragLayoutProvider,
-        DragZoneAnimator{
+        implements ViewTreeObserver.OnComputeInternalInsetsListener, DragLayoutProvider {
 
-    static final boolean DEBUG_LAYOUT = false;
     // While dragging the status bar is hidden.
     private static final int HIDE_STATUS_BAR_FLAGS = StatusBarManager.DISABLE_NOTIFICATION_ICONS
             | StatusBarManager.DISABLE_NOTIFICATION_ALERTS
@@ -131,11 +122,6 @@ public class DragLayout extends LinearLayout
     // The last position that was handled by the drag layout
     private final Point mLastPosition = new Point();
 
-    // Used with enableFlexibleSplit() flag
-    private List<SplitDragPolicy.Target> mTargets;
-    private Map<SplitDragPolicy.Target, DropZoneView> mTargetDropMap = new HashMap<>();
-    private FrameLayout mAnimatingRootLayout;
-    // Used with enableFlexibleSplit() flag
 
     @SuppressLint("WrongConstant")
     public DragLayout(Context context,
@@ -146,7 +132,7 @@ public class DragLayout extends LinearLayout
         mSplitScreenController = splitScreenController;
         mIconProvider = iconProvider;
         mDragToBubbleController = dragToBubbleController;
-        mPolicy = new SplitDragPolicy(context, splitScreenController, this);
+        mPolicy = new SplitDragPolicy(context, splitScreenController);
         mStatusBarManager = context.getSystemService(StatusBarManager.class);
         mLastConfiguration.setTo(context.getResources().getConfiguration());
 
@@ -247,26 +233,11 @@ public class DragLayout extends LinearLayout
         boolean isLeftRightSplit = mSplitScreenController != null
                 && mSplitScreenController.isLeftRightSplit();
         if (isLeftRightSplit) {
-            if (enableFlexibleSplit()) {
-                mTargetDropMap.values().forEach(dzv -> dzv.setBottomInset(mInsets.bottom));
-            } else {
-                mDropZoneView1.setBottomInset(mInsets.bottom);
-                mDropZoneView2.setBottomInset(mInsets.bottom);
-            }
+            mDropZoneView1.setBottomInset(mInsets.bottom);
+            mDropZoneView2.setBottomInset(mInsets.bottom);
         } else {
-            if (enableFlexibleSplit()) {
-                Collection<DropZoneView> dropViews = mTargetDropMap.values();
-                final DropZoneView[] bottomView = {null};
-                dropViews.forEach(dropZoneView -> {
-                    bottomView[0] = dropZoneView;
-                    dropZoneView.setBottomInset(0);
-                });
-                // TODO(b/349828130): necessary? maybe with UI polish
-                //  bottomView[0].setBottomInset(mInsets.bottom);
-            } else {
-                mDropZoneView1.setBottomInset(0);
-                mDropZoneView2.setBottomInset(mInsets.bottom);
-            }
+            mDropZoneView1.setBottomInset(0);
+            mDropZoneView2.setBottomInset(mInsets.bottom);
         }
         return super.onApplyWindowInsets(insets);
     }
@@ -287,31 +258,17 @@ public class DragLayout extends LinearLayout
         final boolean themeChanged = (diff & CONFIG_ASSETS_PATHS) != 0
                 || (diff & CONFIG_UI_MODE) != 0;
         if (themeChanged) {
-            if (enableFlexibleSplit()) {
-                mTargetDropMap.values().forEach(DropZoneView::onThemeChange);
-            } else {
-                mDropZoneView1.onThemeChange();
-                mDropZoneView2.onThemeChange();
-            }
+            mDropZoneView1.onThemeChange();
+            mDropZoneView2.onThemeChange();
         }
         mLastConfiguration.setTo(newConfig);
         requestLayout();
     }
 
     private void updateContainerMarginsForSingleTask() {
-        if (enableFlexibleSplit()) {
-            DropZoneView firstDropZone = mTargetDropMap.values().stream().findFirst().get();
-            mTargetDropMap.values().stream()
-                    .filter(dropZoneView -> dropZoneView != firstDropZone)
-                    .forEach(dropZoneView -> dropZoneView.setContainerMargin(0, 0, 0, 0));
-            firstDropZone.setContainerMargin(
-                    mDisplayMargin, mDisplayMargin, mDisplayMargin, mDisplayMargin
-            );
-        } else {
-            mDropZoneView1.setContainerMargin(
-                    mDisplayMargin, mDisplayMargin, mDisplayMargin, mDisplayMargin);
-            mDropZoneView2.setContainerMargin(0, 0, 0, 0);
-        }
+        mDropZoneView1.setContainerMargin(
+                mDisplayMargin, mDisplayMargin, mDisplayMargin, mDisplayMargin);
+        mDropZoneView2.setContainerMargin(0, 0, 0, 0);
     }
 
     private void updateContainerMargins(boolean isLeftRightSplit) {
@@ -376,35 +333,19 @@ public class DragLayout extends LinearLayout
                 }
             }
         } else {
-            ActivityManager.RunningTaskInfo[] taskInfos = mSplitScreenController.getAllTaskInfos();
-            boolean anyTasksNull = Arrays.stream(taskInfos).anyMatch(Objects::isNull);
-            if (enableFlexibleSplit() && taskInfos != null && !anyTasksNull) {
-                int i = 0;
-                for (DropZoneView v : mTargetDropMap.values()) {
-                    if (i >= taskInfos.length) {
-                        // TODO(b/349828130) Support once we add 3 StageRoots
-                        continue;
-                    }
-                    ActivityManager.RunningTaskInfo task = taskInfos[i];
-                    v.setAppInfo(getResizingBackgroundColor(task),
-                            mIconProvider.getIcon(task.topActivityInfo));
-                    i++;
-                }
-            } else {
-                // We're already in split so get taskInfo from the controller to populate icon / color.
-                ActivityManager.RunningTaskInfo topOrLeftTask =
-                        mSplitScreenController.getTaskInfo(SPLIT_POSITION_TOP_OR_LEFT);
-                ActivityManager.RunningTaskInfo bottomOrRightTask =
-                        mSplitScreenController.getTaskInfo(SPLIT_POSITION_BOTTOM_OR_RIGHT);
-                if (topOrLeftTask != null && bottomOrRightTask != null) {
-                    Drawable topOrLeftIcon = mIconProvider.getIcon(topOrLeftTask.topActivityInfo);
-                    int topOrLeftColor = getResizingBackgroundColor(topOrLeftTask);
-                    Drawable bottomOrRightIcon = mIconProvider.getIcon(
-                            bottomOrRightTask.topActivityInfo);
-                    int bottomOrRightColor = getResizingBackgroundColor(bottomOrRightTask);
-                    mDropZoneView1.setAppInfo(topOrLeftColor, topOrLeftIcon);
-                    mDropZoneView2.setAppInfo(bottomOrRightColor, bottomOrRightIcon);
-                }
+            // We're already in split so get taskInfo from the controller to populate icon / color.
+            ActivityManager.RunningTaskInfo topOrLeftTask =
+                    mSplitScreenController.getTaskInfo(SPLIT_POSITION_TOP_OR_LEFT);
+            ActivityManager.RunningTaskInfo bottomOrRightTask =
+                    mSplitScreenController.getTaskInfo(SPLIT_POSITION_BOTTOM_OR_RIGHT);
+            if (topOrLeftTask != null && bottomOrRightTask != null) {
+                Drawable topOrLeftIcon = mIconProvider.getIcon(topOrLeftTask.topActivityInfo);
+                int topOrLeftColor = getResizingBackgroundColor(topOrLeftTask);
+                Drawable bottomOrRightIcon = mIconProvider.getIcon(
+                        bottomOrRightTask.topActivityInfo);
+                int bottomOrRightColor = getResizingBackgroundColor(bottomOrRightTask);
+                mDropZoneView1.setAppInfo(topOrLeftColor, topOrLeftIcon);
+                mDropZoneView2.setAppInfo(bottomOrRightColor, bottomOrRightIcon);
             }
 
             // Update the dropzones to match existing split sizes
@@ -501,13 +442,6 @@ public class DragLayout extends LinearLayout
     @NonNull
     @Override
     public void addDraggingView(ViewGroup rootView) {
-        if (enableFlexibleSplit()) {
-            removeAllViews();
-            mAnimatingRootLayout = new FrameLayout(getContext());
-            addView(mAnimatingRootLayout,
-                    new LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
-            ((LayoutParams) mAnimatingRootLayout.getLayoutParams()).weight = 1;
-        }
 
         rootView.addView(this, new ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT));
     }
@@ -527,23 +461,6 @@ public class DragLayout extends LinearLayout
             target.drawRegion.inset(mDisplayMargin, mDisplayMargin);
         }
 
-        if (enableFlexibleSplit()) {
-            mTargets = targets;
-            mTargetDropMap.clear();
-            for (int i = 0; i < mTargets.size(); i++) {
-                DropZoneView v = new DropZoneView(getContext());
-                SplitDragPolicy.Target t = mTargets.get(i);
-                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(t.drawRegion.width(),
-                        t.drawRegion.height());
-                mAnimatingRootLayout.addView(v, params);
-                v.setTranslationX(t.drawRegion.left);
-                v.setTranslationY(t.drawRegion.top);
-                mTargetDropMap.put(t, v);
-                if (DEBUG_LAYOUT) {
-                    v.setDebugIndex(t.index);
-                }
-            }
-        }
     }
 
     /**
@@ -579,14 +496,10 @@ public class DragLayout extends LinearLayout
                     animateSplitContainers(true, null /* animCompleteCallback */);
                     animateHighlight(target);
                 }
-            } else if (mCurrentTarget.type != target.type || enableFlexibleSplit()) {
+            } else if (mCurrentTarget.type != target.type) {
                 // Switching between targets
-                if (enableFlexibleSplit()) {
-                    animateHighlight(target);
-                } else {
-                    mDropZoneView1.animateSwitch();
-                    mDropZoneView2.animateSwitch();
-                }
+                mDropZoneView1.animateSwitch();
+                mDropZoneView2.animateSwitch();
                 // Announce for accessibility.
                 switch (target.type) {
                     case TYPE_SPLIT_LEFT:
@@ -627,9 +540,6 @@ public class DragLayout extends LinearLayout
     private void animateToNoTarget() {
         // Animating to no target
         animateSplitContainers(false, null /* animCompleteCallback */);
-        if (enableFlexibleSplit()) {
-            animateHighlight(null);
-        }
     }
 
     /**
@@ -658,9 +568,6 @@ public class DragLayout extends LinearLayout
         mDropZoneView2.setForceIgnoreBottomMargin(false);
         updateContainerMargins(mIsLeftRightSplit);
         mCurrentTarget = null;
-        if (enableFlexibleSplit()) {
-            mAnimatingRootLayout.removeAllViews();
-        }
     }
 
     /**
@@ -678,7 +585,8 @@ public class DragLayout extends LinearLayout
         } else if (mAllowBubbleTarget
                 && appData != null
                 && mIsOverBubblesDropZone) {
-            handleDropOnBubbleBar(appData, Objects.requireNonNull(mDragToBubbleController));
+            handleDropOnBubbleBar(mSession.getClipDescription(), appData,
+                    Objects.requireNonNull(mDragToBubbleController));
         }
         mIsOverBubblesDropZone = false;
 
@@ -690,15 +598,22 @@ public class DragLayout extends LinearLayout
         return handledDrop;
     }
 
-    private void handleDropOnBubbleBar(Intent appData,
+    private void handleDropOnBubbleBar(ClipDescription clipDescription, Intent appData,
             DragToBubbleController dragToBubbleController) {
-        ShortcutInfo shortcutInfo = appData.getParcelableExtra(
-                DragAndDropConstants.EXTRA_SHORTCUT_INFO,
-                ShortcutInfo.class
-        );
-        if (shortcutInfo != null) {
-            dragToBubbleController.onItemDropped(shortcutInfo);
-            return;
+        final boolean shouldValidateMime = Flags.enableAppBubbleDragMimeValidation();
+        final boolean isShortcutMime = !shouldValidateMime
+                || (clipDescription != null
+                && clipDescription.hasMimeType(ClipDescription.MIMETYPE_APPLICATION_SHORTCUT));
+
+        if (isShortcutMime) {
+            ShortcutInfo shortcutInfo = appData.getParcelableExtra(
+                    DragAndDropConstants.EXTRA_SHORTCUT_INFO,
+                    ShortcutInfo.class
+            );
+            if (shortcutInfo != null) {
+                dragToBubbleController.onItemDropped(shortcutInfo);
+                return;
+            }
         }
         UserHandle user = appData.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class);
         PendingIntent pendingIntent = appData.getParcelableExtra(
@@ -766,18 +681,9 @@ public class DragLayout extends LinearLayout
                 ? HIDE_STATUS_BAR_FLAGS
                 : DISABLE_NONE);
         Animator animator;
-        if (enableFlexibleSplit()) {
-            DropZoneView anyDropZoneView = null;
-            for (DropZoneView dz : mTargetDropMap.values()) {
-                dz.setShowingMargin(visible);
-                anyDropZoneView = dz;
-            }
-            animator = anyDropZoneView != null ? anyDropZoneView.getAnimator() : null;
-        } else {
-            mDropZoneView1.setShowingMargin(visible);
-            mDropZoneView2.setShowingMargin(visible);
-            animator = mDropZoneView1.getAnimator();
-        }
+        mDropZoneView1.setShowingMargin(visible);
+        mDropZoneView2.setShowingMargin(visible);
+        animator = mDropZoneView1.getAnimator();
 
         if (animCompleteCallback != null) {
             if (animator != null) {
@@ -794,24 +700,7 @@ public class DragLayout extends LinearLayout
         }
     }
 
-    @Override
-    public void animateDragTargets(
-            @NonNull List<? extends BiConsumer<SplitDragPolicy.Target, View>> viewsToAnimate) {
-        for (Map.Entry<SplitDragPolicy.Target, DropZoneView> entry : mTargetDropMap.entrySet()) {
-            viewsToAnimate.get(0).accept(entry.getKey(), entry.getValue());
-        }
-    }
-
     private void animateHighlight(SplitDragPolicy.Target target) {
-        if (enableFlexibleSplit()) {
-            for (Map.Entry<SplitDragPolicy.Target, DropZoneView> dzv : mTargetDropMap.entrySet()) {
-                // Highlight the view w/ the matching target, unhighlight the rest
-                dzv.getValue().setShowingHighlight(dzv.getKey() == target);
-            }
-            mPolicy.onHoveringOver(target);
-            return;
-        }
-
         if (target.type == TYPE_SPLIT_LEFT || target.type == TYPE_SPLIT_TOP) {
             mDropZoneView1.setShowingHighlight(true);
             mDropZoneView2.setShowingHighlight(false);

@@ -106,16 +106,6 @@ public abstract class MagnificationGestureHandler extends BaseEventStreamTransfo
          * @param mode The magnification mode
          */
         void onTemporaryModeEnd(int displayId, int mode);
-
-        /**
-         * Called when the magnification shortcut (e.g., Accessibility Button) is clicked,
-         * or when the user taps the screen to zoom after the shortcut is triggered.
-         *
-         * @param displayId The logical display id
-         * @param mode The magnification mode
-         * @param isShortcutTrigger True if initiated by a shortcut trigger, false otherwise.
-         */
-        void onShortcutTriggerChanged(int displayId, int mode, boolean isShortcutTrigger);
     }
 
     private final AccessibilityTraceManager mTrace;
@@ -176,7 +166,7 @@ public abstract class MagnificationGestureHandler extends BaseEventStreamTransfo
                         mCallback.onTouchInteractionEnd(mDisplayId, getMode());
                     }
                     // Return early: Do not dispatch event through normal eventing
-                    // flow, it has been fully consumed by the magnifier.
+                    // flow, it has been fully consumed by magnification.
                     return;
                 }
             } break;
@@ -254,4 +244,8 @@ public abstract class MagnificationGestureHandler extends BaseEventStreamTransfo
      * @see android.provider.Settings.Secure#ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW
      */
     public abstract int getMode();
+
+    protected boolean tripleTapExclusionRegionContains(float x, float y) {
+        return false;
+    }
 }

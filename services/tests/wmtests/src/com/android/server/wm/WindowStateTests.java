@@ -17,10 +17,12 @@
 package com.android.server.wm;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
+import static android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION;
+import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.permission.flags.Flags.FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION;
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.InsetsFrameProvider.SOURCE_ATTACHED_CONTAINER_BOUNDS;
 import static android.view.InsetsSource.ID_IME;
@@ -95,12 +97,14 @@ import android.app.AppOpsManager;
 import android.app.servertransaction.ClientTransaction;
 import android.app.servertransaction.WindowStateResizeItem;
 import android.content.ContentResolver;
+import android.content.pm.PackageManager;
 import android.content.res.CompatibilityInfo;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.gui.TouchOcclusionMode;
 import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
@@ -110,11 +114,11 @@ import android.permission.PermissionManager;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.provider.Settings;
 import android.util.ArraySet;
 import android.util.MergedConfiguration;
 import android.view.Display;
+import android.view.DisplayInfo;
 import android.view.Gravity;
 import android.view.IWindow;
 import android.view.InputDevice;
@@ -129,6 +133,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowRelayoutResult;
+import android.window.ActivityWindowInfo;
 import android.window.ClientWindowFrames;
 import android.window.ITaskFragmentOrganizer;
 import android.window.TaskFragmentOrganizer;
@@ -137,6 +142,8 @@ import androidx.test.filters.SmallTest;
 
 import com.android.compatibility.common.util.SystemUtil;
 import com.android.internal.R;
+import com.android.server.LocalServices;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.wm.SensitiveContentPackages.PackageInfo;
 import com.android.testing.wm.util.StubTransaction;
@@ -147,6 +154,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -163,6 +171,9 @@ import java.util.List;
 @Presubmit
 @RunWith(WindowTestRunner.class)
 public class WindowStateTests extends WindowTestsBase {
+
+    /** A non-system app UID used by the {@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} tests. */
+    private static final int ALERT_WINDOW_UID = 10123;
 
     @Before
     public void setUp() {
@@ -260,6 +271,18 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
+    public void testSubWindowHiddenWhenSuspended() {
+        final WindowState parent = newWindowBuilder("parent", TYPE_APPLICATION_OVERLAY).build();
+        final WindowState subWindow = spy(
+                newWindowBuilder("subWindow", TYPE_APPLICATION_PANEL).setParent(parent).build());
+
+        subWindow.setHiddenWhileSuspended(true);
+        verify(subWindow).hide(true /* doAnimation */, true /* requestAnim */);
+        subWindow.setHiddenWhileSuspended(false);
+        verify(subWindow).show(true /* doAnimation */, true /* requestAnim */);
+    }
+
+    @Test
     @EnableFlags(android.security.Flags.FLAG_APP_LOCK_CORE)
     public void testOverlayWindowHiddenWhenLockedByAppLock() {
         final WindowState overlayWindow = spy(
@@ -268,6 +291,19 @@ public class WindowStateTests extends WindowTestsBase {
         verify(overlayWindow).hide(false /* doAnimation */, true /* requestAnim */);
         overlayWindow.setHiddenWhileLockedByAppLock(false);
         verify(overlayWindow).show(true /* doAnimation */, true /* requestAnim */);
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_CORE)
+    public void testSubWindowHiddenWhenLockedByAppLock() {
+        final WindowState parent = newWindowBuilder("parent", TYPE_APPLICATION_OVERLAY).build();
+        final WindowState subWindow = spy(
+                newWindowBuilder("subWindow", TYPE_APPLICATION_PANEL).setParent(parent).build());
+
+        subWindow.setHiddenWhileLockedByAppLock(true);
+        verify(subWindow).hide(false /* doAnimation */, true /* requestAnim */);
+        subWindow.setHiddenWhileLockedByAppLock(false);
+        verify(subWindow).show(true /* doAnimation */, true /* requestAnim */);
     }
 
     @Test
@@ -668,6 +704,28 @@ public class WindowStateTests extends WindowTestsBase {
 
         // Make sure canBeImeLayeringTarget is false;
         assertFalse(appWindow.canBeImeLayeringTarget());
+
+        // Verify that window with INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH cannot be IME
+        // layering target.
+        appWindow.mAttrs.inputFeatures |=
+                WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+        assertFalse(appWindow.canBeImeLayeringTarget());
+
+        // Reset flag for subsequent checks
+        appWindow.mAttrs.inputFeatures &=
+                ~WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+    }
+
+    @Test
+    public void testGrantFocus() {
+        final WindowState win = newWindowBuilder("win", TYPE_APPLICATION).build();
+        win.setHasSurface(true);
+        spyOn(mDisplayContent);
+
+        win.grantFocus(true);
+
+        verify(mDisplayContent).setFocusedWindowLocked(
+                eq(win), eq(WindowManagerService.UPDATE_FOCUS_NORMAL), eq(true), any());
     }
 
     @Test
@@ -702,6 +760,7 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ATTACH_CLIENT_SURFACE_WITH_SYNC)
     public void testDestroySurface() {
         final WindowState win = newWindowBuilder("win", TYPE_APPLICATION).build();
         win.mHasSurface = win.mAnimatingExit = true;
@@ -722,6 +781,14 @@ public class WindowStateTests extends WindowTestsBase {
                 win.destroySurface(false /* cleanupOnResume */, true /* appStopped */));
         assertFalse(win.mDestroying);
         assertFalse(win.mHasSurface);
+
+        // Verifies that the pending state is set if the removal uses pending transaction. The
+        // state prevents misordering if sync transactions occur shortly after the removal.
+        final WindowState win2 = newWindowBuilder("win", TYPE_BASE_APPLICATION).build();
+        win2.mHasSurface = true;
+        win2.mInRelayout = true;
+        win2.destroySurfaceUnchecked();
+        assertEquals(WindowAnimator.PENDING_STATE_HAS_CHANGES, mWm.mAnimator.mPendingState);
     }
 
     @Test
@@ -805,13 +872,57 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    public void testCanAffectSystemUiFlags() {
+    public void testPrepareWindowToDisplayDuringRelayout_untrustedDisplay_doesNotWakeUp() {
+        final DisplayContent untrustedDisplay = createNewDisplay();
+        spyOn(untrustedDisplay);
+        doReturn(false).when(untrustedDisplay).isTrusted();
+
+        final WindowState nonActivityWindow = newWindowBuilder("nonActivityWindow",
+                TYPE_APPLICATION).setDisplay(untrustedDisplay).build();
+        nonActivityWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+
+        final var powerManager = mWm.mPowerManager;
+        clearInvocations(powerManager);
+        nonActivityWindow.prepareWindowToDisplayDuringRelayout(false /* wasVisible */);
+        verify(powerManager, never()).wakeUp(anyLong(), anyInt(), anyString(), anyInt());
+
+        final ActivityRecord activity = createActivityRecord(untrustedDisplay);
+        final WindowState activityWindow = newWindowBuilder("activityWindow", TYPE_APPLICATION)
+                .setWindowToken(activity)
+                .build();
+        activityWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+
+        clearInvocations(powerManager);
+        activityWindow.prepareWindowToDisplayDuringRelayout(false /* wasVisible */);
+        verify(powerManager, never()).wakeUp(anyLong(), anyInt(), anyString(), anyInt());
+    }
+
+    @DisableFlags(Flags.FLAG_AFFECT_SYSTEM_BAR_DURING_TRANSITION)
+    @Test
+    public void testCanAffectSystemUiFlags_visible() {
         final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
         app.mActivityRecord.setVisible(true);
         assertTrue(app.canAffectSystemUiFlags());
         app.mActivityRecord.setVisible(false);
         assertFalse(app.canAffectSystemUiFlags());
         app.mActivityRecord.setVisible(true);
+        app.mAttrs.alpha = 0.0f;
+        assertFalse(app.canAffectSystemUiFlags());
+    }
+
+    @EnableFlags(Flags.FLAG_AFFECT_SYSTEM_BAR_DURING_TRANSITION)
+    @Test
+    public void testCanAffectSystemUiFlags_visible_finishing() {
+        final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
+        app.mActivityRecord.setVisible(true);
+        assertTrue(app.canAffectSystemUiFlags());
+        app.mActivityRecord.setVisible(false);
+        assertFalse(app.canAffectSystemUiFlags());
+        app.mActivityRecord.setVisible(true);
+        app.mActivityRecord.finishing = true;
+        assertFalse(app.canAffectSystemUiFlags());
+        app.mActivityRecord.setVisible(true);
+        app.mActivityRecord.finishing = false;
         app.mAttrs.alpha = 0.0f;
         assertFalse(app.canAffectSystemUiFlags());
     }
@@ -898,6 +1009,13 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_UNIFY_DESTROY_SURFACE_ON_EXIT)
+    public void testOnExitAnimationDone_flagDisabled() {
+        testOnExitAnimationDone();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UNIFY_DESTROY_SURFACE_ON_EXIT)
     public void testOnExitAnimationDone() {
         final WindowState parent = newWindowBuilder("parent", TYPE_APPLICATION).build();
         final WindowState child = newWindowBuilder("child", TYPE_APPLICATION_PANEL).setParent(
@@ -905,8 +1023,13 @@ public class WindowStateTests extends WindowTestsBase {
         final SurfaceControl.Transaction t = parent.getPendingTransaction();
         child.startAnimation(t, mock(AnimationAdapter.class), false /* hidden */,
                 SurfaceAnimator.ANIMATION_TYPE_WINDOW_ANIMATION);
-        parent.mAnimatingExit = parent.mRemoveOnExit = parent.mWindowRemovalAllowed = true;
-        child.mAnimatingExit = child.mRemoveOnExit = child.mWindowRemovalAllowed = true;
+        parent.mAnimatingExit = true;
+        parent.mWindowRemovalAllowed = true;
+        parent.setRemovalRequested(true);
+
+        child.mAnimatingExit = true;
+        child.mWindowRemovalAllowed = true;
+        child.setRemovalRequested(true);
         final int[] numRemovals = new int[2];
         parent.registerWindowContainerListener(new WindowContainerListener() {
             @Override
@@ -924,7 +1047,7 @@ public class WindowStateTests extends WindowTestsBase {
         // parent onExitAnimationDone
         //   -> child onExitAnimationDone() -> no-op because isAnimating()
         //   -> parent destroySurface()
-        //     -> parent removeImmediately() because mDestroying+mRemoveOnExit
+        //     -> parent removeImmediately() because mDestroying+isRemovalRequested
         //       -> child removeImmediately() -> cancelAnimation()
         //       -> child onExitAnimationDone()
         //         -> child destroySurface() because animation is canceled
@@ -934,6 +1057,61 @@ public class WindowStateTests extends WindowTestsBase {
         verify(parent, atMost(1)).destroySurface(anyBoolean(), anyBoolean());
         assertEquals(1, numRemovals[0]);
         assertEquals(1, numRemovals[1]);
+    }
+
+    @Test
+    public void testPerformMoveAnimation() {
+        final WindowState win = newWindowBuilder("app", TYPE_APPLICATION).build();
+        win.onSurfaceShownChanged(true);
+        final WindowFrames wf = win.getWindowFrames();
+        wf.setContentChanged(true);
+
+        // Parent container moved from (0, 0) to (100, 100)
+        wf.mLastFrame.set(100, 100, 200, 200);
+        wf.mLastRelFrame.set(100, 100, 200, 200);
+
+        wf.mFrame.set(250, 250, 350, 350);
+        wf.mRelFrame.set(150, 150, 250, 250);
+
+        spyOn(win);
+        // relOffsetX = (250 - 150) - (100 - 100) = 100 - 0 = 100
+        // relOffsetY = (250 - 150) - (100 - 100) = 100 - 0 = 100
+        // lastLeft = mLastFrame.left + relOffsetX = 100 + 100 = 200
+        // lastTop = mLastFrame.top + relOffsetY = 100 + 100 = 200
+        win.performMoveAnimationIfNeeded();
+
+        // Verification of oldPosition = (200, 200), newPosition = (250, 250)
+        verify(win).transformFrameToSurfacePosition(eq(200), eq(200), any());
+        verify(win).transformFrameToSurfacePosition(eq(250), eq(250), any());
+        verify(win).startAnimation(any(), any(), anyBoolean(),
+                eq(SurfaceAnimator.ANIMATION_TYPE_WINDOW_ANIMATION));
+
+        // The conditions that don't need the move animation.
+        clearInvocations(win);
+        win.mAnimatingExit = true;
+        win.performMoveAnimationIfNeeded();
+        verify(win, never()).startAnimation(any(), any(), anyBoolean(), anyInt());
+
+        win.mAnimatingExit = false;
+        wf.setContentChanged(false);
+        win.performMoveAnimationIfNeeded();
+        verify(win, never()).startAnimation(any(), any(), anyBoolean(), anyInt());
+
+        win.mSyncState = SYNC_STATE_WAITING_FOR_DRAW;
+        win.performMoveAnimationIfNeeded();
+        verify(win, never()).startAnimation(any(), any(), anyBoolean(), anyInt());
+
+        win.mSyncState = WindowContainer.SYNC_STATE_NONE;
+        win.mWinAnimator.mDrawState = WindowStateAnimator.DRAW_PENDING;
+        win.fillClientWindowFramesAndConfiguration(new ClientWindowFrames(),
+                new MergedConfiguration(mAtm.getConfiguration(),
+                        win.getMergedOverrideConfiguration()), new ActivityWindowInfo(),
+                true /* useLatestConfig */, true /* visible */);
+        win.getMergedOverrideConfiguration().windowConfiguration.setRotation(
+                win.getWindowConfiguration().getRotation() + 1);
+        win.reportResized();
+        win.performMoveAnimationIfNeeded();
+        verify(win, never()).startAnimation(any(), any(), anyBoolean(), anyInt());
     }
 
     @Test
@@ -953,6 +1131,7 @@ public class WindowStateTests extends WindowTestsBase {
     @Test
     public void testInsetsNotifiedOnReparent() {
         final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
+        makeWindowVisible(app);
         spyOn(app);
         mDisplayContent.getDisplayPolicy().addWindowLw(mStatusBarWindow, mStatusBarWindow.mAttrs);
         mDisplayContent.getInsetsStateController().updateAboveInsetsState(
@@ -1268,6 +1447,47 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testComputeDragResizing_flagDisabled() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setTask(rootTask)
+                .build();
+        final WindowState win = newWindowBuilder("win", TYPE_APPLICATION)
+                .setWindowToken(activity)
+                .build();
+        win.mAttrs.width = MATCH_PARENT;
+        win.mAttrs.height = MATCH_PARENT;
+        rootTask.setDragResizing(true);
+        assertTrue(win.computeDragResizing());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testComputeDragResizing_flagEnabled() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        rootTask.setCanLeafTasksResizeFreely(true);
+        final Task leafTask = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setTask(leafTask)
+                .build();
+        final WindowState win = newWindowBuilder("win", TYPE_APPLICATION)
+                .setWindowToken(activity)
+                .build();
+        win.mAttrs.width = MATCH_PARENT;
+        win.mAttrs.height = MATCH_PARENT;
+        leafTask.setDragResizing(true);
+        assertTrue(win.computeDragResizing());
+    }
+
+    @Test
     public void testEmbeddedActivityResizing_clearAllDrawn() {
         final TaskFragmentOrganizer organizer = new TaskFragmentOrganizer(Runnable::run);
         registerTaskFragmentOrganizer(
@@ -1304,12 +1524,28 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_LEGACY_FOCUSABILITY_CLEANUP)
     public void testCantReceiveTouchWhenNotFocusable() {
         final WindowState win0 = newWindowBuilder("win0", TYPE_APPLICATION).build();
         final Task rootTask = win0.mActivityRecord.getRootTask();
         spyOn(rootTask);
         when(rootTask.shouldIgnoreInput()).thenReturn(true);
         assertFalse(win0.canReceiveTouchInput());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_LEGACY_FOCUSABILITY_CLEANUP)
+    public void testCanReceiveTouchWhenInPinnedMode() {
+        final WindowState win = newWindowBuilder("win", TYPE_APPLICATION).build();
+        assertTrue(win.canReceiveTouchInput());
+        win.getTask().setWindowingMode(WINDOWING_MODE_PINNED);
+        // PiP window remains touchable on standard form factors so it is reported
+        // to Accessibility (touches are intercepted by INPUT_CONSUMER_PIP instead).
+        mWm.mAtmService.mHasLeanbackFeature = false;
+        assertTrue(win.canReceiveTouchInput());
+        // TV PiP does not use INPUT_CONSUMER_PIP yet, so it cannot receive touch input.
+        mWm.mAtmService.mHasLeanbackFeature = true;
+        assertFalse(win.canReceiveTouchInput());
     }
 
     private boolean testFlag(int flags, int test) {
@@ -1492,6 +1728,28 @@ public class WindowStateTests extends WindowTestsBase {
         assertTrue(mAtm.mActiveUids.hasNonAppVisibleWindow(uid));
     }
 
+    @Test
+    public void testHasActiveVisibleWindow_untrustedDisplay_nonApp_returnsFalse() {
+        final int uid = ActivityBuilder.DEFAULT_FAKE_UID;
+
+        // Create an untrusted display
+        final DisplayContent untrustedDisplay = new TestDisplayContent.Builder(mAtm,
+                1000 /* width */, 1500 /* height */)
+                .build();
+        doReturn(false).when(untrustedDisplay).isTrusted();
+
+        // Create an overlay window on that display
+        final WindowState overlay = newWindowBuilder("overlay",
+                TYPE_APPLICATION_OVERLAY)
+                .setDisplay(untrustedDisplay)
+                .setOwnerId(uid)
+                .build();
+
+        overlay.onSurfaceShownChanged(true /* shown */);
+        // It should NOT make the UID active because it's on an untrusted display
+        assertFalse(mAtm.hasActiveVisibleWindow(uid));
+    }
+
     @SetupWindows(addWindows = { W_ACTIVITY, W_INPUT_METHOD })
     @Test
     public void testNeedsRelativeLayeringToIme_notAttached() {
@@ -1518,7 +1776,7 @@ public class WindowStateTests extends WindowTestsBase {
 
     @UseTestDisplay(addWindows = {W_ACTIVITY, W_INPUT_METHOD})
     @Test
-    public void testNeedsRelativeLayeringToIme_systemDialog() {
+    public void testNeedsRelativeLayeringToIme_systemDialogAboveIme() {
         WindowState systemDialogWindow = newWindowBuilder("SystemDialog",
                 TYPE_SECURE_SYSTEM_OVERLAY).setDisplay(
                 mDisplayContent).setOwnerCanAddInternalSystemWindow(true).build();
@@ -1526,7 +1784,21 @@ public class WindowStateTests extends WindowTestsBase {
         mAppWindow.getTask().setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
         makeWindowVisible(mImeWindow);
         systemDialogWindow.mAttrs.flags |= FLAG_ALT_FOCUSABLE_IM;
-        assertTrue(systemDialogWindow.needsRelativeLayeringToIme());
+        assertFalse(systemDialogWindow.needsRelativeLayeringToIme());
+    }
+
+    @UseTestDisplay(addWindows = {W_ACTIVITY, W_INPUT_METHOD})
+    @Test
+    public void testNeedsRelativeLayeringToIme_systemOverlayBelowIme() {
+        WindowState systemOverlayWindow = newWindowBuilder("SystemOverlay",
+                TYPE_APPLICATION_OVERLAY).setDisplay(
+                mDisplayContent).setOwnerCanAddInternalSystemWindow(true).build();
+        mDisplayContent.setImeLayeringTarget(mAppWindow);
+        mAppWindow.getTask().setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        makeWindowVisible(mImeWindow);
+        systemOverlayWindow.mAttrs.flags |= FLAG_ALT_FOCUSABLE_IM;
+        systemOverlayWindow.mAttrs.privateFlags |= PRIVATE_FLAG_TRUSTED_OVERLAY;
+        assertTrue(systemOverlayWindow.needsRelativeLayeringToIme());
     }
 
     @UseTestDisplay(addWindows = {W_INPUT_METHOD})
@@ -1548,7 +1820,7 @@ public class WindowStateTests extends WindowTestsBase {
     public void testSetFreezeInsetsState() {
         final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
         spyOn(app);
-        doReturn(true).when(app).isVisible();
+        makeWindowVisibleAndDrawn(app);
 
         // Set freezing the insets state to make the window ignore to dispatch insets changed.
         final InsetsState expectedState = new InsetsState(app.getInsetsState(),
@@ -1574,6 +1846,24 @@ public class WindowStateTests extends WindowTestsBase {
         assertFalse(overlay.isReadyToDispatchInsetsState());
         mDisplayContent.getInsetsStateController().notifyInsetsChanged();
         assertFalse(overlay.getWindowFrames().hasInsetsChanged());
+    }
+
+    @SetupWindows(addWindows = { W_INPUT_METHOD })
+    @Test
+    public void testGetTouchOcclusionModeOfImeWindow() {
+        final var app = newWindowBuilder("app", TYPE_APPLICATION).build();
+        makeWindowVisibleAndDrawn(mImeWindow);
+
+        final InsetsStateController controller = mDisplayContent.getInsetsStateController();
+        final ImeInsetsSourceProvider imeProvider = controller.getImeSourceProvider();
+        imeProvider.setWindow(mImeWindow, null, null);
+        imeProvider.updateControlForTarget(app, false, null);
+
+        app.setAnimatingTypes(0, null);
+        assertEquals(TouchOcclusionMode.BLOCK_UNTRUSTED, mImeWindow.getTouchOcclusionMode());
+
+        app.setAnimatingTypes(WindowInsets.Type.ime(), null);
+        assertEquals(TouchOcclusionMode.USE_OPACITY, mImeWindow.getTouchOcclusionMode());
     }
 
     @SetupWindows(addWindows = { W_INPUT_METHOD, W_ACTIVITY })
@@ -1773,6 +2063,40 @@ public class WindowStateTests extends WindowTestsBase {
         assertTrue(state.isSourceOrDefaultVisible(ID_IME, ime()));
     }
 
+    @SetupWindows(addWindows = { W_INPUT_METHOD })
+    @Test
+    public void testNotifyInsetsStateChange_pendingWhenInvisible() {
+        final InsetsStateController controller = mDisplayContent.getInsetsStateController();
+        final ImeInsetsSourceProvider imeInsetsSourceProvider = controller.getImeSourceProvider();
+        imeInsetsSourceProvider.setWindow(mImeWindow, null /* frameProvider */,
+                null /* overrideFrameProviders */);
+        final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
+        final WindowState overlay = newWindowBuilder("overlay", TYPE_APPLICATION_OVERLAY).build();
+        mWm.mWindowMap.put(overlay.mClient.asBinder(), overlay);
+        controller.notifyControlTargetChanged(app, imeInsetsSourceProvider);
+
+        // Initially visible IME.
+        app.setRequestedVisibleTypes(ime(), ime());
+        controller.onRequestedVisibleTypesChanged(app, WindowInsets.Type.ime(),
+                null /* statsToken */);
+        // Make window invisible.
+        overlay.setViewVisibility(View.GONE);
+        // Hide IME.
+        app.setRequestedVisibleTypes(0 /* visibleTypes */, ime());
+        controller.onRequestedVisibleTypesChanged(app, WindowInsets.Type.ime(),
+                null /* statsToken */);
+
+        assertTrue(overlay.mHasPendingInsetsStateChange);
+
+        spyOn(overlay);
+        // Make window visible.
+        mWm.relayoutWindow(overlay.mSession, overlay.mClient, overlay.mAttrs, 10, 10,
+                View.VISIBLE, 0, 1, 0, null, new SurfaceControl());
+
+        assertFalse(overlay.mHasPendingInsetsStateChange);
+        verify(overlay).notifyInsetsControlChanged(mDisplayContent.mDisplayId);
+    }
+
     @Test
     public void testRequestedVisibility() {
         final WindowState app = newWindowBuilder("app", TYPE_APPLICATION).build();
@@ -1786,6 +2110,29 @@ public class WindowStateTests extends WindowTestsBase {
 
         assertFalse(app.isVisible());
         assertTrue(app.isVisibleRequested());
+    }
+
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ADJUST_DIMMER_ON_VISIBLE_TOKEN)
+    @Test
+    public void testDimmerNotAdjustedOnInvisibleToken() {
+        final WindowState win = newWindowBuilder("win", TYPE_BASE_APPLICATION).build();
+        final ActivityRecord activity = win.mActivityRecord;
+        final Task task = win.getTask();
+        final Dimmer dimmer = task.mDimmer;
+        spyOn(dimmer);
+        win.mAttrs.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        makeWindowVisible(win);
+        spyOn(win.mWinAnimator);
+        doReturn(true).when(win.mWinAnimator).getShown();
+        activity.setVisibleRequested(false);
+        win.prepareSurfaces();
+
+        verify(dimmer, never()).adjustParent(any(), any());
+
+        activity.setVisibleRequested(true);
+        win.prepareSurfaces();
+
+        verify(dimmer).adjustParent(any(), any());
     }
 
     @Test
@@ -1916,8 +2263,7 @@ public class WindowStateTests extends WindowTestsBase {
         final Session session = getTestSession();
         final ClientWindowFrames outFrames = new ClientWindowFrames();
         final MergedConfiguration outConfig = new MergedConfiguration();
-        final SurfaceControl clientSurfaceControl = WindowManager.useClientSurface()
-                ? mWm.mSurfaceControlFactory.get().build() : new SurfaceControl();
+        final SurfaceControl clientSurfaceControl = mWm.mSurfaceControlFactory.get().build();
         final InsetsState outInsetsState = new InsetsState();
         final InsetsSourceControl.Array outControls = new InsetsSourceControl.Array();
         final WindowRelayoutResult outRelayoutResult = new WindowRelayoutResult(outFrames,
@@ -1928,9 +2274,8 @@ public class WindowStateTests extends WindowTestsBase {
         params.token = windowToken.token;
         params.flags = FLAG_NOT_FOCUSABLE | FLAG_ALT_FOCUSABLE_IM;
 
-        mWm.addWindow(session, client, params, View.VISIBLE, DEFAULT_DISPLAY,
-                0 /* userUd */, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
+        mWm.addWindow(session, client, params, View.VISIBLE,
+                DEFAULT_DISPLAY, 0 /* userId */, WindowInsets.Type.defaultVisible());
         mWm.relayoutWindow(session, client, params, 100, 200, View.VISIBLE, 0, 0, 0,
                 outRelayoutResult, clientSurfaceControl);
         waitHandlerIdle(mWm.mH);
@@ -2013,7 +2358,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
     public void testIsSecureLocked_sensitiveContentProtectionManagerEnabled() {
         String testPackage = "test";
         int ownerId1 = 20;
@@ -2037,7 +2381,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
     public void testIsSecureLocked_sensitiveContentBlockOrClearScreenCaptureForApp() {
         String testPackage = "test";
         int ownerId = 20;
@@ -2054,6 +2397,48 @@ public class WindowStateTests extends WindowTestsBase {
 
         mWm.mSensitiveContentPackages.removeBlockScreenCaptureForApps(blockedPackages);
         assertFalse(window.isSecureLocked());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testIsSecureLocked_dlpScreenCaptureDisallowed() throws Exception {
+        final WindowState window =
+                newWindowBuilder("window", TYPE_APPLICATION).setOwnerId(10001).build();
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.isScreenCaptureDisallowed(eq(10001)))
+                .thenReturn(true);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        final Field field = WindowManagerService.class.getDeclaredField("mDlpManagerInternal");
+        field.setAccessible(true);
+        field.set(mWm, dlpManager);
+        try {
+            assertTrue(window.isSecureLocked());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+            field.set(mWm, null);
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testIsSecureLocked_dlpScreenCaptureAllowed() throws Exception {
+        final WindowState window =
+                newWindowBuilder("window", TYPE_APPLICATION).setOwnerId(10001).build();
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.isScreenCaptureDisallowed(eq(10001)))
+                .thenReturn(false);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        final Field field = WindowManagerService.class.getDeclaredField("mDlpManagerInternal");
+        field.setAccessible(true);
+        field.set(mWm, dlpManager);
+        try {
+            assertFalse(window.isSecureLocked());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+            field.set(mWm, null);
+        }
     }
 
     @Test
@@ -2126,7 +2511,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.media.projection.flags.Flags.FLAG_RECORDING_OVERLAY)
     public void testIsWindowTrustedOverlay_recordingOverlay_isApplicationOverlay_hasOp() {
         AppOpsManager mAppOps = mContext.getSystemService(AppOpsManager.class);
         int originalState = mAppOps.unsafeCheckOpRawNoThrow(
@@ -2149,7 +2533,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.media.projection.flags.Flags.FLAG_RECORDING_OVERLAY)
     public void testIsWindowTrustedOverlay_recordingOverlay_isNotApplicationOverlay_hasOp() {
         AppOpsManager mAppOps = mContext.getSystemService(AppOpsManager.class);
         int originalState = mAppOps.unsafeCheckOpRawNoThrow(
@@ -2170,28 +2553,9 @@ public class WindowStateTests extends WindowTestsBase {
         }
     }
 
-    @Test
-    @DisableFlags(com.android.media.projection.flags.Flags.FLAG_RECORDING_OVERLAY)
-    public void testIsWindowTrustedOverlay_recordingOverlayDisabled_isApplicationOverlay_hasOp() {
-        AppOpsManager mAppOps = mContext.getSystemService(AppOpsManager.class);
-        int originalState = mAppOps.unsafeCheckOpRawNoThrow(
-                AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, android.os.Process.myUid(),
-                mContext.getPackageName());
-        try {
-            mAppOps.setMode(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, android.os.Process.myUid(),
-                    mContext.getPackageName(), AppOpsManager.MODE_ALLOWED);
-            final WindowState window = newWindowBuilder("window", TYPE_APPLICATION_OVERLAY).build();
-            window.mAttrs.privateFlags |= PRIVATE_FLAG_SYSTEM_APPLICATION_OVERLAY;
 
-            assertThat(window.isWindowTrustedOverlay()).isFalse();
-        } finally {
-            mAppOps.setMode(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, android.os.Process.myUid(),
-                    mContext.getPackageName(), originalState);
-        }
-    }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_DISPLAY_CAN_CREATE_SYSTEM_APPLICATION_OVERLAY)
     public void testIsWindowTrustedOverlay_privateFlagSystemApplicationOverlay_virtualDisplay_sameUid() {
         final DisplayContent virtualDisplay = createNewDisplay();
         Display display = virtualDisplay.getDisplay();
@@ -2207,7 +2571,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_DISPLAY_CAN_CREATE_SYSTEM_APPLICATION_OVERLAY)
     public void testIsWindowTrustedOverlay_privateFlagSystemApplicationOverlay_virtualDisplay_differentUid() {
         final DisplayContent virtualDisplay = createNewDisplay();
         Display display = virtualDisplay.getDisplay();
@@ -2230,7 +2593,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.media.projection.flags.Flags.FLAG_RECORDING_OVERLAY)
     public void
             testSessionCanCreateSystemApplicationOverlay_recordingOverlayEnabled_hasPermission() {
         PermissionManager permissionManager = mock(PermissionManager.class);
@@ -2244,21 +2606,9 @@ public class WindowStateTests extends WindowTestsBase {
         assertThat(window.mSession.canCreateSystemApplicationOverlay(window)).isTrue();
     }
 
-    @Test
-    @DisableFlags(com.android.media.projection.flags.Flags.FLAG_RECORDING_OVERLAY)
-    public void
-            testSessionCanCreateSystemApplicationOverlay_recordingOverlayDisabled_hasPermission() {
-        when(mWm.mContext.checkCallingOrSelfPermission(
-                Manifest.permission.SYSTEM_APPLICATION_OVERLAY))
-                .thenReturn(PermissionManager.PERMISSION_GRANTED);
-        getTestSession().updateCanCreateSystemApplicationOverlay(mWm.mPermissionManager);
-        final WindowState window = newWindowBuilder("window", TYPE_APPLICATION_OVERLAY).build();
 
-        assertThat(window.mSession.canCreateSystemApplicationOverlay(window)).isTrue();
-    }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_DISPLAY_CAN_CREATE_SYSTEM_APPLICATION_OVERLAY)
     public void testSessionCanCreateSystemApplicationOverlay_virtualDisplay_sameUid() {
         final DisplayContent virtualDisplay = createNewDisplay();
         Display display = virtualDisplay.getDisplay();
@@ -2273,7 +2623,6 @@ public class WindowStateTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_DISPLAY_CAN_CREATE_SYSTEM_APPLICATION_OVERLAY)
     public void testSessionCanCreateSystemApplicationOverlay_virtualDisplay_differentUid() {
         final DisplayContent virtualDisplay = createNewDisplay();
         Display display = virtualDisplay.getDisplay();
@@ -2286,4 +2635,283 @@ public class WindowStateTests extends WindowTestsBase {
         virtualDisplay.getDisplayInfo().ownerUid = getTestSession().mUid + 1;
         assertThat(window.mSession.canCreateSystemApplicationOverlay(window)).isFalse();
     }
+
+    @Test
+    public void testSetInitialSurfaceControlProperties_statusBar_setsCompositionFilterFlag() {
+        doReturn(mTransaction).when(mTransaction).setCompositionFilterFlag(any(), anyInt());
+
+        final WindowState statusBar = spy(newWindowBuilder("statusBar",
+                WindowManager.LayoutParams.TYPE_STATUS_BAR).build());
+
+        verify(mTransaction).setCompositionFilterFlag(eq(statusBar.mSurfaceControl),
+                eq(android.window.ScreenCapture.ScreenCaptureParams.FLAG_STATUS_BAR));
+    }
+
+    @Test
+    public void testSetInitialSurfaceControlProperties_ime_setsCompositionFilterFlag() {
+        doReturn(mTransaction).when(mTransaction).setCompositionFilterFlag(any(), anyInt());
+
+        final WindowState ime = spy(newWindowBuilder("ime",
+                WindowManager.LayoutParams.TYPE_INPUT_METHOD).build());
+
+        verify(mTransaction).setCompositionFilterFlag(eq(ime.mSurfaceControl),
+                eq(android.window.ScreenCapture.ScreenCaptureParams.FLAG_IME));
+    }
+
+    @Test
+    public void testReparentToUntrustedDisplay_cleansUpUidVisibility() {
+        final int uid = ActivityBuilder.DEFAULT_FAKE_UID;
+
+        // Create a trusted display (default display is trusted)
+        assertTrue(mDisplayContent.isTrusted());
+
+        // Create an untrusted display
+        final DisplayContent untrustedDisplay = new TestDisplayContent.Builder(mAtm,
+                1000 /* width */, 1500 /* height */)
+                .build();
+        doReturn(false).when(untrustedDisplay).isTrusted();
+
+        // Create an overlay window on trusted display
+        final WindowState overlay = newWindowBuilder("overlay",
+                TYPE_APPLICATION_OVERLAY)
+                .setDisplay(mDisplayContent)
+                .setOwnerId(uid)
+                .build();
+
+        // Show the window. It should mark the UID as active.
+        overlay.onSurfaceShownChanged(true /* shown */);
+        assertTrue(mAtm.hasActiveVisibleWindow(uid));
+
+        // Reparent the window to untrusted display
+        overlay.onDisplayChanged(untrustedDisplay);
+
+        // Verify that the UID is no longer active (because it was migrated to untrusted display)
+        assertFalse(mAtm.hasActiveVisibleWindow(uid));
+    }
+
+    @Test
+    public void testRemoveWindow_cleansUpUidVisibility() {
+        final int uid = ActivityBuilder.DEFAULT_FAKE_UID;
+
+        // Create an overlay window on trusted display
+        final WindowState overlay = newWindowBuilder("overlay",
+                TYPE_APPLICATION_OVERLAY)
+                .setDisplay(mDisplayContent)
+                .setOwnerId(uid)
+                .build();
+
+        // Show the window. It should mark the UID as active.
+        overlay.onSurfaceShownChanged(true /* shown */);
+        assertTrue(mAtm.hasActiveVisibleWindow(uid));
+
+        overlay.removeImmediately();
+
+        // Verify that the UID is no longer active
+        assertFalse(mAtm.hasActiveVisibleWindow(uid));
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_permissionDenied() {
+        denyAlertWindowEntitlements();
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final WindowState window = createAlertWindow();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+
+        // When OP_SYSTEM_ALERT_WINDOW is in MODE_DEFAULT and permission is denied,
+        // updateAppOpsState should revoke policy visibility.
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isFalse();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_permissionGranted() {
+        denyAlertWindowEntitlements();
+        grantAlertWindowPermission(Manifest.permission.SYSTEM_ALERT_WINDOW);
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final WindowState window = createAlertWindow();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+
+        // When OP_SYSTEM_ALERT_WINDOW is in MODE_DEFAULT and permission is granted,
+        // updateAppOpsState should preserve policy visibility.
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_systemApplicationOverlay() {
+        denyAlertWindowEntitlements();
+        grantAlertWindowPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY);
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final WindowState window = createAlertWindow();
+
+        // Regression test for b/557276352. A window admitted through
+        // SYSTEM_APPLICATION_OVERLAY (the launcher taskbar, for instance) is still tagged with
+        // OP_SYSTEM_ALERT_WINDOW, so it must not be hidden when an unrelated package's app op
+        // changes.
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_internalSystemWindow() {
+        // INTERNAL_SYSTEM_WINDOW is deliberately left granted here: that is what admitted the
+        // window, and it is recorded on the session when the session is created.
+        denyAlertWindowPermissions();
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final WindowState window = createAlertWindow();
+        assertThat(window.mSession.mCanAddInternalSystemWindow).isTrue();
+
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_virtualDeviceOwner() {
+        denyAlertWindowEntitlements();
+        grantAlertWindowPermission(Manifest.permission.CREATE_VIRTUAL_DEVICE);
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final DisplayInfo trustedDisplayInfo = new DisplayInfo();
+        trustedDisplayInfo.copyFrom(mDisplayInfo);
+        trustedDisplayInfo.flags |= Display.FLAG_TRUSTED;
+        final DisplayContent virtualDisplay = createNewDisplay(trustedDisplayInfo);
+        final int displayId = virtualDisplay.getDisplayId();
+        doReturn(true).when(mSupervisor).isDeviceOwnerUid(displayId, ALERT_WINDOW_UID);
+
+        final WindowState window = newWindowBuilder("overlay", TYPE_APPLICATION_OVERLAY)
+                .setDisplay(virtualDisplay)
+                .setAppOp(AppOpsManager.OP_SYSTEM_ALERT_WINDOW)
+                .setOwnerId(ALERT_WINDOW_UID)
+                .build();
+
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeIgnored_overridesEntitlement() {
+        denyAlertWindowEntitlements();
+        grantAlertWindowPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY);
+        setAlertWindowOpMode(AppOpsManager.MODE_IGNORED);
+
+        final WindowState window = createAlertWindow();
+        assertThat(window.isVisibleByPolicy()).isTrue();
+
+        // MODE_IGNORED is an explicit decision to deny, so it wins over every entitlement that
+        // could have admitted the window.
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isFalse();
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_hiddenWindowDoesNotStartOp() {
+        denyAlertWindowEntitlements();
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+
+        final WindowState window = createAlertWindow();
+        window.updateAppOpsState();
+        assertThat(window.isVisibleByPolicy()).isFalse();
+
+        clearInvocations(mWm.mAppOps);
+
+        // While hidden, every app op change retries the window through the restore branch.
+        // Passing startIfModeDefault=false prevents AppOpsService from starting the op in
+        // MODE_DEFAULT, keeping the window hidden with no started op to finish.
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isFalse();
+        verify(mWm.mAppOps).startOpNoThrow(eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW),
+                eq(ALERT_WINDOW_UID), anyString(), eq(false), any(), any());
+        verify(mWm.mAppOps, never()).finishOp(anyInt(), anyInt(), anyString(), any());
+    }
+
+    @Test
+    public void testUpdateAppOpsState_systemAlertWindow_modeDefault_restoresEntitledHiddenWindow() {
+        denyAlertWindowEntitlements();
+        grantAlertWindowPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY);
+        setAlertWindowOpMode(AppOpsManager.MODE_IGNORED);
+
+        final WindowState window = createAlertWindow();
+        window.updateAppOpsState();
+        assertThat(window.isVisibleByPolicy()).isFalse();
+
+        setAlertWindowOpMode(AppOpsManager.MODE_DEFAULT);
+        clearInvocations(mWm.mAppOps);
+
+        window.updateAppOpsState();
+
+        assertThat(window.isVisibleByPolicy()).isTrue();
+        verify(mWm.mAppOps).startOpNoThrow(eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW),
+                eq(ALERT_WINDOW_UID), anyString(), eq(true), any(), any());
+    }
+
+    private WindowState createAlertWindow() {
+        return newWindowBuilder("overlay", TYPE_APPLICATION_OVERLAY)
+                .setAppOp(AppOpsManager.OP_SYSTEM_ALERT_WINDOW)
+                .setOwnerId(ALERT_WINDOW_UID)
+                .build();
+    }
+
+    /**
+     * Makes {@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} report the given mode from both the
+     * check and the start path. Matches {@code AppOpsService#startOperationUnchecked}, which
+     * returns {@link AppOpsManager#MODE_ALLOWED} when starting in {@code MODE_DEFAULT} with
+     * {@code startIfModeDefault = true} and {@code MODE_DEFAULT} when declined with {@code false}.
+     */
+    private void setAlertWindowOpMode(int mode) {
+        doReturn(mode).when(mWm.mAppOps)
+                .checkOpNoThrow(eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString());
+        if (mode == AppOpsManager.MODE_DEFAULT) {
+            doReturn(AppOpsManager.MODE_ALLOWED).when(mWm.mAppOps).startOpNoThrow(
+                    eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString(), eq(true),
+                    any(), any());
+            doReturn(AppOpsManager.MODE_DEFAULT).when(mWm.mAppOps).startOpNoThrow(
+                    eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString(), eq(false),
+                    any(), any());
+        } else {
+            doReturn(mode).when(mWm.mAppOps).startOpNoThrow(
+                    eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString(), anyBoolean(),
+                    any(), any());
+        }
+    }
+
+    /** Revokes every entitlement that admits an alert window without consulting its app op. */
+    private void denyAlertWindowEntitlements() {
+        denyAlertWindowPermissions();
+        // Session#mCanAddInternalSystemWindow is final and is derived from this permission when
+        // the session is created, so this has to be stubbed before the window is built.
+        doReturn(PackageManager.PERMISSION_DENIED).when(mWm.mContext)
+                .checkCallingOrSelfPermission(Manifest.permission.INTERNAL_SYSTEM_WINDOW);
+    }
+
+    private void denyAlertWindowPermissions() {
+        setAlertWindowPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY,
+                PackageManager.PERMISSION_DENIED);
+        setAlertWindowPermission(Manifest.permission.SYSTEM_ALERT_WINDOW,
+                PackageManager.PERMISSION_DENIED);
+        setAlertWindowPermission(Manifest.permission.CREATE_VIRTUAL_DEVICE,
+                PackageManager.PERMISSION_DENIED);
+    }
+
+    private void grantAlertWindowPermission(String permission) {
+        setAlertWindowPermission(permission, PackageManager.PERMISSION_GRANTED);
+    }
+
+    private void setAlertWindowPermission(String permission, int result) {
+        doReturn(result).when(mWm.mContext).checkPermission(
+                eq(permission), anyInt(), eq(ALERT_WINDOW_UID));
+    }
 }
+

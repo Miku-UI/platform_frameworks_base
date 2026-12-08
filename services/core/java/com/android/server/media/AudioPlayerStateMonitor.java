@@ -29,7 +29,6 @@ import android.util.ArraySet;
 import android.util.Log;
 
 import com.android.internal.annotations.GuardedBy;
-import com.android.media.mediasession.flags.Flags;
 import com.android.server.SystemService;
 
 import java.io.PrintWriter;
@@ -41,16 +40,13 @@ import java.util.Set;
 /**
  * Monitors the state changes of audio players.
  */
-class AudioPlayerStateMonitor {
+public class AudioPlayerStateMonitor {
     private static final boolean DEBUG = MediaSessionService.DEBUG;
     private static String TAG = "AudioPlayerStateMonitor";
-
-    private static AudioPlayerStateMonitor sInstance;
-
     /**
      * Listener for handling the active state changes of audio players.
      */
-    interface OnAudioPlayerActiveStateChangedListener {
+    public interface OnAudioPlayerActiveStateChangedListener {
         /**
          * Called when the active state of audio player is changed.
          *
@@ -115,23 +111,14 @@ class AudioPlayerStateMonitor {
     /**
      * Static factory method.
      *
-     * <p>If {@link Flags#removeAudioplayerstatemonitorStaticMemoization()} is true then this method
-     * creates a new instance (and registers a new listener on {@link AudioManager}) each time it's
-     * called, so should only be called once per {@link SystemService} lifecycle.
+     * <p>This method creates a new instance (and registers a new listener on {@link AudioManager})
+     * each time it's called, so should only be called once per {@link SystemService} lifecycle.
      *
      * @param context A context.
      * @return The constructed instance.
      */
-    static AudioPlayerStateMonitor getInstance(Context context) {
-        if (Flags.removeAudioplayerstatemonitorStaticMemoization()) {
-            return getInstance(context, Set.of());
-        }
-        synchronized (AudioPlayerStateMonitor.class) {
-            if (sInstance == null) {
-                sInstance = new AudioPlayerStateMonitor(context, Set.of());
-            }
-            return sInstance;
-        }
+    public static AudioPlayerStateMonitor getInstance(Context context) {
+        return getInstance(context, Set.of());
     }
 
     /**
@@ -148,7 +135,7 @@ class AudioPlayerStateMonitor {
      *     AudioPlaybackConfiguration, boolean)}.
      * @return The constructed instance.
      */
-    static AudioPlayerStateMonitor getInstance(
+    public static AudioPlayerStateMonitor getInstance(
             Context context, Set<Integer> ignoredAudioUsageTypes) {
         return new AudioPlayerStateMonitor(context, ignoredAudioUsageTypes);
     }

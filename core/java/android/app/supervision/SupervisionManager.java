@@ -25,6 +25,7 @@ import static android.Manifest.permission.QUERY_USERS;
 import static android.permission.flags.Flags.FLAG_ENABLE_SYSTEM_SUPERVISION_ROLE_BEHAVIOR;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -44,14 +45,9 @@ import android.os.RemoteException;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * This class provides information about and manages supervision.
- *
- * @hide
- */
+/** This class provides information about and manages supervision. */
 @SystemService(Context.SUPERVISION_SERVICE)
 @SystemApi
-@FlaggedApi(Flags.FLAG_SUPERVISION_MANAGER_APIS)
 public class SupervisionManager {
 
     private static final int GET_POLICIES_CACHE_SIZE = 8;
@@ -62,11 +58,8 @@ public class SupervisionManager {
                     GET_POLICIES_CACHE_SIZE, IpcDataCache.MODULE_SYSTEM, GET_POLICIES_API);
     private final IpcDataCache<Integer, List<Policy>> mGetPoliciesCache;
 
-    /**
-     * Listener for supervision state changes.
-     *
-     * @hide
-     */
+    /** Listener for supervision state changes. */
+    @Hide
     public abstract static class SupervisionListener {
         protected final ISupervisionListener mListener =
                 new ISupervisionListener.Stub() {
@@ -81,9 +74,7 @@ public class SupervisionManager {
 
                     @Override
                     public void onPolicyChanged(Policy policy) {
-                        if (Flags.enableSupervisionManagerPolicyApis()) {
-                            SupervisionListener.this.onPolicyChanged(policy);
-                        }
+                        SupervisionListener.this.onPolicyChanged(policy);
                     }
                 };
 
@@ -91,24 +82,24 @@ public class SupervisionManager {
          * Called after supervision has been enabled for a given user.
          *
          * @param userId Int ID of the user for whom supervision was enabled.
-         * @hide
          */
+        @Hide
         public void onSupervisionEnabled(@UserIdInt int userId) {}
 
         /**
          * Called after supervision has been enabled for a given user.
          *
          * @param userId Int ID of the user for whom supervision was enabled.
-         * @hide
          */
+        @Hide
         public void onSupervisionDisabled(@UserIdInt int userId) {}
 
         /**
          * Called after a policy has been changed.
          *
          * @param policy the policy that has changed
-         * @hide
          */
+        @Hide
         public void onPolicyChanged(Policy policy) {}
     }
 
@@ -118,16 +109,13 @@ public class SupervisionManager {
     /**
      * Activity Action: Ask the user to confirm enabling supervision.
      *
-     * <p>The intent must be invoked via {@link Activity#startActivityForResult} to receive the
-     * result of whether or not the user approved the action. If approved, the result will be {@link
-     * Activity#RESULT_OK}.
+     * <p>The intent must be invoked via {@link android.app.Activity#startActivityForResult} to
+     * receive the result of whether or not the user approved the action. If approved, the result
+     * will be {@link android.app.Activity#RESULT_OK}.
      *
      * <p>If supervision is already enabled, the operation will return a failure result.
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SUPERVISION_MANAGER_APIS)
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_ENABLE_SUPERVISION =
             "android.app.supervision.action.ENABLE_SUPERVISION";
@@ -141,11 +129,8 @@ public class SupervisionManager {
      *
      * <p>If there are other apps that hold the role, then the role will still be removed from the
      * calling app, but supervision will remain enabled.
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SUPERVISION_MANAGER_APIS)
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_DISABLE_SUPERVISION =
             "android.app.supervision.action.DISABLE_SUPERVISION";
@@ -160,22 +145,36 @@ public class SupervisionManager {
      *
      * <p>A result code of {@link android.app.Activity#RESULT_OK} indicates successful supervision
      * approval confirmation.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_ENABLE_CONFIRM_SUPERVISION_APPROVAL_API)
     public static final String ACTION_CONFIRM_SUPERVISION_APPROVAL =
             "android.app.supervision.action.CONFIRM_SUPERVISION_APPROVAL";
 
     /**
+     * Optional intent extra indicating whether the additional approval methods should be restricted
+     * to those of the calling package.
+     *
+     * <p>Type: Boolean
+     *
+     * <p>When set to {@code true} by an app holding the {@link
+     * android.app.role.RoleManager#ROLE_SUPERVISION}, the user will only be presented with
+     * supervision approval methods provided by the platform and the role holder.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_ALLOW_RESTRICTED_APPROVAL_METHODS)
+    public static final String EXTRA_RESTRICT_APPROVAL_METHODS =
+            "android.app.supervision.extra.RESTRICT_APPROVAL_METHODS";
+
+    /**
      * SupervisionService's identifier for setting policies or restrictions in {@link
      * DevicePolicyManager}.
-     *
-     * @hide
      */
-    public static final String SUPERVISION_SYSTEM_ENTITY = SupervisionManager.class.getName();
+    @Hide public static final String SUPERVISION_SYSTEM_ENTITY = SupervisionManager.class.getName();
 
-    /** @hide */
+    @Hide
     public SupervisionManager(Context context, @Nullable ISupervisionManager service) {
         mContext = context;
         mService = service;
@@ -206,11 +205,8 @@ public class SupervisionManager {
      *
      * <p>A result code of {@link android.app.Activity#RESULT_OK} indicates successful verification
      * of the supervision credentials.
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SUPERVISION_MANAGER_APIS)
     @RequiresPermission(anyOf = {MANAGE_USERS, QUERY_USERS})
     @Nullable
     public Intent createConfirmSupervisionCredentialsIntent() {
@@ -230,24 +226,16 @@ public class SupervisionManager {
         return null;
     }
 
-    /**
-     * Returns whether supervision is enabled for the current user.
-     *
-     * @hide
-     */
+    /** Returns whether supervision is enabled for the current user. */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SUPERVISION_MANAGER_APIS)
     @RequiresPermission(anyOf = {MANAGE_USERS, QUERY_USERS})
     @UserHandleAware(requiresPermissionIfNotCaller = INTERACT_ACROSS_USERS)
     public boolean isSupervisionEnabled() {
         return isSupervisionEnabledForUser(mContext.getUserId());
     }
 
-    /**
-     * Returns whether supervision is enabled for the given user.
-     *
-     * @hide
-     */
+    /** Returns whether supervision is enabled for the given user. */
+    @Hide
     @RequiresPermission(anyOf = {MANAGE_USERS, QUERY_USERS})
     @UserHandleAware(requiresPermissionIfNotCaller = INTERACT_ACROSS_USERS)
     public boolean isSupervisionEnabledForUser(@UserIdInt int userId) {
@@ -261,22 +249,15 @@ public class SupervisionManager {
         return false;
     }
 
-    /**
-     * Sets whether the supervision is enabled for the current user.
-     *
-     * @hide
-     */
+    /** Sets whether the supervision is enabled for the current user. */
     @TestApi
     @UserHandleAware(requiresPermissionIfNotCaller = INTERACT_ACROSS_USERS)
     public void setSupervisionEnabled(boolean enabled) {
         setSupervisionEnabledForUser(mContext.getUserId(), enabled);
     }
 
-    /**
-     * Sets whether the supervision is enabled for the given user.
-     *
-     * @hide
-     */
+    /** Sets whether the supervision is enabled for the given user. */
+    @Hide
     @UserHandleAware(requiresPermissionIfNotCaller = INTERACT_ACROSS_USERS)
     public void setSupervisionEnabledForUser(@UserIdInt int userId, boolean enabled) {
         if (mService != null) {
@@ -292,10 +273,14 @@ public class SupervisionManager {
      * Returns the package name of the app that is acting as the active supervision app or null if
      * supervision is disabled.
      *
-     * @hide
+     * @deprecated Multiple applications can now hold the {@link
+     *     android.app.role.RoleManager#ROLE_SUPERVISION} role. To find all apps with this role,
+     *     please use {@link android.app.role.RoleManager#getRoleHolders(String)}.
      */
+    @Hide
     @UserHandleAware
     @Nullable
+    @Deprecated
     public String getActiveSupervisionAppPackage() {
         if (mService != null) {
             try {
@@ -310,7 +295,6 @@ public class SupervisionManager {
     /**
      * @return {@code true} if bypassing the qualification is allowed for the specified role based
      *     on the current state of the device.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_ENABLE_SYSTEM_SUPERVISION_ROLE_BEHAVIOR)
@@ -331,10 +315,8 @@ public class SupervisionManager {
      *
      * @param allowBypassing {@code true} if bypassing role qualification is allowed, {@code false}
      *     otherwise.
-     * @hide
      */
     @TestApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     @RequiresPermission(BYPASS_ROLE_QUALIFICATION)
     public void setShouldAllowBypassingSupervisionRoleQualification(boolean allowBypassing) {
         if (mService != null) {
@@ -346,11 +328,8 @@ public class SupervisionManager {
         }
     }
 
-    /**
-     * Sets the supervision recovery information.
-     *
-     * @hide
-     */
+    /** Sets the supervision recovery information. */
+    @Hide
     public void setSupervisionRecoveryInfo(SupervisionRecoveryInfo recoveryInfo) {
         if (mService != null) {
             try {
@@ -361,11 +340,8 @@ public class SupervisionManager {
         }
     }
 
-    /**
-     * Returns the supervision recovery information or null if recovery is not setup.
-     *
-     * @hide
-     */
+    /** Returns the supervision recovery information or null if recovery is not setup. */
+    @Hide
     @Nullable
     public SupervisionRecoveryInfo getSupervisionRecoveryInfo() {
         if (mService != null) {
@@ -378,11 +354,9 @@ public class SupervisionManager {
         return null;
     }
 
-    /**
-     * Returns whether supervision credentials are set up.
-     *
-     * @hide
-     */
+    /** Returns whether supervision credentials are set up. */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_ALLOW_RESTRICTED_APPROVAL_METHODS)
     @RequiresPermission(anyOf = {MANAGE_USERS, QUERY_USERS})
     public boolean hasSupervisionCredentials() {
         if (mService != null) {
@@ -399,8 +373,8 @@ public class SupervisionManager {
      * Registers a listener to be notified on supervision state changes for the current user .
      *
      * @param listener Listener to be registered. Can't be null.
-     * @hide
      */
+    @Hide
     public void registerSupervisionListener(@NonNull SupervisionListener listener) {
         registerSupervisionListenerForUser(mContext.getUserId(), listener);
     }
@@ -412,8 +386,8 @@ public class SupervisionManager {
      *
      * @param userId the int ID of the user to register the listener for.
      * @param listener Listener to be registered. Can't be null.
-     * @hide
      */
+    @Hide
     public void registerSupervisionListenerForUser(
             @UserIdInt int userId, @NonNull SupervisionListener listener) {
         if (mService != null) {
@@ -429,8 +403,8 @@ public class SupervisionManager {
      * Unregisters a listener that was previously registered.
      *
      * @param listener Listener to be unregistered. Can't be null.
-     * @hide
      */
+    @Hide
     public void unregisterSupervisionListener(@NonNull SupervisionListener listener) {
         if (mService != null) {
             try {
@@ -447,10 +421,8 @@ public class SupervisionManager {
      * @return the list of policies
      * @see Policy
      * @throws SecurityException if the caller does not hold the required permissions
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     @RequiresPermission(MANAGE_SUPERVISION)
     @NonNull
     public List<Policy> getPolicies() {
@@ -461,7 +433,7 @@ public class SupervisionManager {
         return new ArrayList<>();
     }
 
-    /** @hide */
+    @Hide
     public static void invalidateGetPoliciesCache() {
         sSupervisionManagerCache.invalidateCache();
     }
@@ -471,17 +443,30 @@ public class SupervisionManager {
      *
      * @param policy the supervision policy to set
      * @see Policy
-     * @throws IllegalStateException if the policy is invalid
+     * @throws IllegalStateException if the policy is invalid, or if supervision is disabled for the
+     *     calling user
      * @throws SecurityException if the caller does not hold the required permissions
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     @RequiresPermission(MANAGE_SUPERVISION)
     public void setPolicy(@NonNull Policy policy) {
         if (mService != null) {
             try {
                 mService.setPolicy(mContext.getUserId(), policy);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+    }
+
+    /** Sets a user restriction for the given user. */
+    @Hide
+    @RequiresPermission(MANAGE_USERS)
+    public void setUserRestrictionForUser(
+            @UserIdInt int userId, @NonNull String restriction, boolean enabled) {
+        if (mService != null) {
+            try {
+                mService.setUserRestrictionForUser(userId, restriction, enabled);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }

@@ -36,10 +36,8 @@ import com.android.wm.shell.hierarchy.containers.ViewOverlayContainer
 import com.android.wm.shell.hierarchy.modes.Mode
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.properties.RootContainerProperties
-import com.android.wm.shell.hierarchy.utils.HierarchyUtils
+import com.android.wm.shell.hierarchy.updates.HierarchyUpdateRequester
 import java.io.PrintWriter
-
-import com.android.wm.shell.hierarchy.modes.handheld.HandheldModeRequester
 
 /**
  * An example mode implementation for a non-trivial windowing feature.
@@ -50,66 +48,63 @@ import com.android.wm.shell.hierarchy.modes.handheld.HandheldModeRequester
 class MultiContainerMode(
     private val appContext: Context,
     private val hierarchy: ContainerHierarchy,
-    private val modeRequester: HandheldModeRequester,
+    private val hierarchyUpdateRequester: HierarchyUpdateRequester,
 ) : Mode {
     private val rootsPerDisplay = mutableMapOf<Int, Container>()
     private val rootChildren = mutableMapOf<Container, MutableList<Container>>()
     private val overlays = mutableMapOf<WindowContainerToken, ViewOverlayContainer>()
 
-    /** @see Mode.prepareForDisplay */
-    override fun prepareForDisplay(updateContext: Mode.UpdateContext, display: Container) {
+    /** @see Mode.onDisplayAdded */
+    override fun onDisplayAdded(updateModeParams: Mode.UpdateModeParams, display: Container) {
         val displayId = display.props<DisplayContainerProperties>().displayId
         // Create a root task
-        val params = TaskCreationParams.Builder()
-            .setName("MultiContainerMode_${displayId}")
-            .setDisplayId(displayId)
-            .setWindowingMode(WindowConfiguration.WINDOWING_MODE_FULLSCREEN)
-            .build()
-        val root = hierarchy.update.createTask(params, this)
+        val params =
+            TaskCreationParams.Builder()
+                .setName("MultiContainerMode_$displayId")
+                .setDisplayId(displayId)
+                .setWindowingMode(WindowConfiguration.WINDOWING_MODE_FULLSCREEN)
+                .build()
+        val root = hierarchyUpdateRequester.createTask(params, this)
 
         rootsPerDisplay[displayId] = root
         rootChildren[root] = mutableListOf()
 
         // Create an overlay that can launch tasks into this root
-        val overlay = ViewOverlayContainer(
-            WindowContainerToken.createProxy(":multi_container_mode_overlay"),
-            { context, _ ->
-                val rootView = FrameLayout(context)
+        val overlay =
+            ViewOverlayContainer(
+                WindowContainerToken.createProxy(":multi_container_mode_overlay"),
+                { context, _ ->
+                    val rootView = FrameLayout(context)
 
-                // Create two buttons in the root view that will add and remove sub containers
-                val button1 = FrameLayout(context)
-                button1.setLayoutParams(FrameLayout.LayoutParams(100, MATCH_PARENT))
-                button1.setBackgroundColor(Color.argb(128, 0, 255, 0))
-                button1.setOnClickListener {
-                    launchExampleAppIntoContainer(addContainer(displayId))
-                }
-                val button2 = FrameLayout(context)
-                button2.setBackgroundColor(Color.argb(128, 255, 0, 0))
-                button2.setLayoutParams(FrameLayout.LayoutParams(100, MATCH_PARENT).apply {
-                    leftMargin = 100
-                })
-                button2.setOnClickListener {
-                    removeLastContainer(displayId)
-                }
+                    // Create two buttons in the root view that will add and remove sub containers
+                    val button1 = FrameLayout(context)
+                    button1.setLayoutParams(FrameLayout.LayoutParams(100, MATCH_PARENT))
+                    button1.setBackgroundColor(Color.argb(128, 0, 255, 0))
+                    button1.setOnClickListener {
+                        launchExampleAppIntoContainer(addContainer(displayId))
+                    }
+                    val button2 = FrameLayout(context)
+                    button2.setBackgroundColor(Color.argb(128, 255, 0, 0))
+                    button2.setLayoutParams(
+                        FrameLayout.LayoutParams(100, MATCH_PARENT).apply { leftMargin = 100 }
+                    )
+                    button2.setOnClickListener { removeLastContainer(displayId) }
 
-                rootView.addView(button1)
-                rootView.addView(button2)
-                rootView
-            },
-            overrideWidth = 400,
-            overrideHeight = 200,
-        )
+                    rootView.addView(button1)
+                    rootView.addView(button2)
+                    rootView
+                },
+                overrideWidth = 400,
+                overrideHeight = 200,
+            )
         overlay.parent = root
         overlay.initialize(display.displayProps().createWindowContext(appContext))
 
         val newBounds = RectF(overlay.props.bounds)
         newBounds.offset(100f, 100f)
 
-        val tx = updateContext.preTransitionTx!!
-        overlay.surface
-            .setBounds(tx, newBounds)
-            .setLayer(tx, Integer.MAX_VALUE)
-            .show(tx)
+        val tx = updateModeParams.preTransitionTx
+        overlay.surface.setBounds(tx, newBounds).setLayer(tx, Integer.MAX_VALUE).show(tx)
         overlays[root.token] = overlay
     }
 
@@ -117,12 +112,13 @@ class MultiContainerMode(
         val root = rootsPerDisplay.getValue(displayId)
 
         // Create a child root task
-        val params = TaskCreationParams.Builder()
-            .setName("MultiContainerMode_Child_${displayId}")
-            .setDisplayId(displayId)
-            .setWindowingMode(WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW)
-            .build()
-        val childRoot = hierarchy.update.createTask(params)
+        val params =
+            TaskCreationParams.Builder()
+                .setName("MultiContainerMode_Child_$displayId")
+                .setDisplayId(displayId)
+                .setWindowingMode(WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW)
+                .build()
+        val childRoot = hierarchyUpdateRequester.createTask(params)
         val childRoots = rootChildren.getValue(root)
         childRoots.add(childRoot)
 
@@ -130,14 +126,12 @@ class MultiContainerMode(
         val wct = WindowContainerTransaction()
         wct.reparent(childRoot.token, root.token, true)
         layoutChildren(root.props.bounds, childRoots, wct)
-        hierarchy.update.wm("add child container", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("add child container", TRANSIT_CHANGE, wct)
         return childRoot.token
     }
 
     private fun launchExampleAppIntoContainer(token: WindowContainerToken) {
-        val opts = ActivityOptions.makeBasic().apply {
-            setLaunchRootTask(token)
-        }
+        val opts = ActivityOptions.makeBasic().apply { setLaunchRootTask(token) }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
         intent.setFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         appContext.startActivity(intent, opts.toBundle())
@@ -146,14 +140,12 @@ class MultiContainerMode(
     private fun layoutChildren(
         rootBounds: RectF,
         childRoots: List<Container>,
-        wct: WindowContainerTransaction
+        wct: WindowContainerTransaction,
     ) {
-        println("${childRoots} ${childRoots.size}")
-        println("${rootBounds}")
+        println("$childRoots ${childRoots.size}")
+        println("$rootBounds")
         // Layout all the children
-        val childBounds = Array(childRoots.size) {
-            Rect()
-        }
+        val childBounds = Array(childRoots.size) { Rect() }
         rootBounds.toRect().splitVertically(*childBounds)
         for ((i, container) in childRoots.withIndex()) {
             println("Child bounds: ${childBounds[i]}")
@@ -171,7 +163,7 @@ class MultiContainerMode(
 
         // Remove the last child root
         val lastChildRoot = childRoots.removeLast()
-        hierarchy.update.removeTask(lastChildRoot)
+        hierarchyUpdateRequester.removeTask(lastChildRoot)
 
         // Layout the children again
         val wct = WindowContainerTransaction()
@@ -180,29 +172,29 @@ class MultiContainerMode(
         } else {
             layoutChildren(root.props.bounds, childRoots, wct)
         }
-        hierarchy.update.wm("remove child container", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("remove child container", TRANSIT_CHANGE, wct)
     }
 
-    /** @see Mode.cleanupForDisplay */
-    override fun cleanupForDisplay(updateContext: Mode.UpdateContext, display: Container) {
+    /** @see Mode.onDisplayRemoved */
+    override fun onDisplayRemoved(updateModeParams: Mode.UpdateModeParams, display: Container) {
         val displayId = display.props<DisplayContainerProperties>().displayId
         val root = rootsPerDisplay.remove(displayId)
-        hierarchy.update.removeTask(root!!)
+        hierarchyUpdateRequester.removeTask(root!!)
 
         val overlay = overlays.remove(root.token)
         if (overlay != null) {
-            val tx = updateContext.preTransitionTx!!
+            val tx = updateModeParams.preTransitionTx
             overlay.release(tx)
             overlay.parent = null
         }
     }
 
-    /** @see Mode.displayChanging */
+    /** @see Mode.requestUpdateForDisplayChange */
     override fun requestUpdateForDisplayChange(
         directlyAssignedContainer: Container,
         curDisplayProps: DisplayContainerProperties,
         newDisplayProps: DisplayContainerProperties,
-        wct: WindowContainerTransaction
+        wct: WindowContainerTransaction,
     ) {
         val root = rootsPerDisplay.getValue(curDisplayProps.displayId)
         val childRoots = rootChildren.getValue(root)
@@ -213,19 +205,24 @@ class MultiContainerMode(
         layoutChildren(newDisplayProps.bounds, childRoots, wct)
     }
 
-    /** @see Mode.requestEnterMode */
-    override fun requestEnterMode(
-        task: Container,
-        request: Mode.EnterRequestContext,
-        wct: WindowContainerTransaction
-    ): Boolean {
+    /** @see Mode.createEnterModeTransaction */
+    override fun createEnterModeTransaction(
+        request: Mode.EnterModeParams
+    ): WindowContainerTransaction {
+        val task = request.tasks.first()
         val childRootToken = addContainer(request.displayId)
-        wct.reparent(task.token, childRootToken, true)
-        wct.reorder(childRootToken, true, true)
-        return true
+        return WindowContainerTransaction()
+            .reparent(task.token, childRootToken, true)
+            .reorder(childRootToken, true, true)
     }
 
-    /** @see Mode.requestEnterMode */
+    /** @see Mode.printShellCommandHelp */
+    override fun printShellCommandHelp(pw: PrintWriter, prefix: String) {
+        pw.println("${prefix}launch_new_activity")
+        pw.println("${prefix}move_focused_task")
+    }
+
+    /** @see Mode.onShellCommand */
     override fun onShellCommand(displayId: Int, args: MutableList<String>, pw: PrintWriter) {
         val action = args.removeFirst()
         when (action.lowercase()) {
@@ -241,17 +238,16 @@ class MultiContainerMode(
                     pw.println("No task with id=$taskId")
                     return
                 }
-                if (HierarchyUtils.getMode(task) == this) {
+                if (task.associatedModeOrNull() == this) {
                     pw.println("Task id=$taskId is already associated with ${getId()}")
                     return
                 }
 
-                val wct = WindowContainerTransaction()
-                requestEnterMode(task, Mode.EnterRequestContext(displayId), wct)
-                hierarchy.update.wm(
+                val wct = createEnterModeTransaction(Mode.EnterModeParams(displayId, listOf(task)))
+                hierarchyUpdateRequester.wm(
                     "Moving focused task $taskId into ${getId()}",
                     TRANSIT_CHANGE,
-                    wct
+                    wct,
                 )
             }
 

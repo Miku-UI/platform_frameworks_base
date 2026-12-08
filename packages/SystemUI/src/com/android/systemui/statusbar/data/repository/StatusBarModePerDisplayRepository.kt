@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.data.repository
 
-import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.InsetsFlags
 import android.view.ViewDebug
@@ -30,14 +29,12 @@ import com.android.internal.statusbar.LetterboxDetails
 import com.android.internal.view.AppearanceRegion
 import com.android.systemui.Dumpable
 import com.android.systemui.Flags
-import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.display.DisplayLifecycleListener
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.statusbar.CommandQueue
-import com.android.systemui.statusbar.StatusBarAlwaysUseRegionSampling
 import com.android.systemui.statusbar.core.StatusBarInitializer.StatusBarViewLifecycleListener
 import com.android.systemui.statusbar.data.model.StatusBarAppearance
 import com.android.systemui.statusbar.data.model.StatusBarMode
@@ -45,7 +42,6 @@ import com.android.systemui.statusbar.layout.BoundsPair
 import com.android.systemui.statusbar.layout.LetterboxAppearanceCalculator
 import com.android.systemui.statusbar.layout.StatusBarBoundsProvider
 import com.android.systemui.statusbar.phone.fragment.dagger.HomeStatusBarComponent
-import com.android.systemui.util.kotlin.combine
 import com.android.wm.shell.desktopmode.api.DesktopMode
 import java.io.PrintWriter
 import java.util.Optional
@@ -135,10 +131,10 @@ constructor(
     private val dumpManager: DumpManager,
     private val desktopMode: Optional<DesktopMode>,
     @Background private val bgExecutor: Executor,
-    @DisplayAware private val configurationInteractor: ConfigurationInteractor,
-) : StatusBarModePerDisplayRepository, SystemUIDisplaySubcomponent.LifecycleListener, Dumpable {
+) : StatusBarModePerDisplayRepository, DisplayLifecycleListener, Dumpable {
 
-    private val useOpaqueBackground =
+    // When true, enforces an opaque dark status bar regardless of the theme.
+    private val useOpaqueDarkBackground =
         if (Flags.opaqueStatusBar()) {
             callbackFlow {
                     val desktopScrimListener = { displayId: Int, applyLightOutEffect: Boolean ->
@@ -156,21 +152,6 @@ constructor(
                             it.removeDesktopScrimListener(desktopScrimListener)
                         }
                     }
-                }
-                .stateIn(scope, SharingStarted.WhileSubscribed(), initialValue = false)
-        } else {
-            flowOf(false)
-        }
-
-    // When the opaque status bar flag is disabled, isNightMode is not used to calculate the
-    // status bar mode. By returning a constant false value, we avoid subscribing to and
-    // collecting configuration changes unnecessarily.
-    private val isNightMode =
-        if (Flags.opaqueStatusBar()) {
-            configurationInteractor.configurationValues
-                .map {
-                    it.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                        Configuration.UI_MODE_NIGHT_YES
                 }
                 .stateIn(scope, SharingStarted.WhileSubscribed(), initialValue = false)
         } else {
@@ -227,6 +208,13 @@ constructor(
     private var statusBarBoundsProvider: StatusBarBoundsProvider? = null
     private var isStarted = false
 
+    private val boundsChangeListener =
+        object : StatusBarBoundsProvider.BoundsChangeListener {
+            override fun onStatusBarBoundsChanged(bounds: BoundsPair) {
+                _statusBarBounds.value = bounds
+            }
+        }
+
     private val dumpableName = "StatusBarModePerDisplayRepository(displayId=$thisDisplayId)"
 
     override fun start() {
@@ -251,17 +239,18 @@ constructor(
     private val _statusBarBounds = MutableStateFlow(BoundsPair(Rect(), Rect()))
 
     override fun onStatusBarViewInitialized(component: HomeStatusBarComponent) {
+        statusBarBoundsProvider?.removeChangeListener(boundsChangeListener)
+
         statusBarBoundsProvider = component.boundsProvider
-        val listener =
-            object : StatusBarBoundsProvider.BoundsChangeListener {
-                override fun onStatusBarBoundsChanged(bounds: BoundsPair) {
-                    _statusBarBounds.value = bounds
-                }
-            }
-        statusBarBoundsProvider?.addChangeListener(listener)
+        statusBarBoundsProvider?.addChangeListener(boundsChangeListener)
         if (isStarted) {
             statusBarBoundsProvider?.start()
         }
+    }
+
+    override fun onStatusBarViewDestroyed(component: HomeStatusBarComponent) {
+        statusBarBoundsProvider?.removeChangeListener(boundsChangeListener)
+        statusBarBoundsProvider = null
     }
 
     private val _ongoingProcessRequiresStatusBarVisible = MutableStateFlow(false)
@@ -297,10 +286,7 @@ constructor(
                     null
                 } else {
                     val originalAppearanceRegions =
-                        if (
-                            StatusBarAlwaysUseRegionSampling.isAnyRegionSamplingEnabled &&
-                                sampledAppearanceRegions.isNotEmpty()
-                        ) {
+                        if (sampledAppearanceRegions.isNotEmpty()) {
                             sampledAppearanceRegions
                         } else {
                             originalAttributes.appearanceRegions
@@ -328,15 +314,13 @@ constructor(
                 isTransientShown,
                 isInFullscreenMode,
                 _ongoingProcessRequiresStatusBarVisible,
-                useOpaqueBackground,
-                isNightMode,
+                useOpaqueDarkBackground,
             ) {
                 modifiedAttributes,
                 isTransientShown,
                 isInFullscreenMode,
                 hasOngoingCall,
-                useOpaqueBackground,
-                isNightMode ->
+                useOpaqueDarkBackground ->
                 if (modifiedAttributes == null) {
                     null
                 } else {
@@ -346,8 +330,7 @@ constructor(
                             isTransientShown,
                             isInFullscreenMode,
                             hasOngoingCall,
-                            useOpaqueBackground,
-                            isNightMode,
+                            useOpaqueDarkBackground,
                         )
                     StatusBarAppearance(
                         statusBarMode,
@@ -369,16 +352,10 @@ constructor(
         isTransientShown: Boolean,
         isInFullscreenMode: Boolean,
         hasOngoingCall: Boolean,
-        useOpaqueBackground: Boolean,
-        isNightMode: Boolean,
+        useOpaqueDarkBackground: Boolean,
     ): StatusBarMode {
         return when {
-            Flags.opaqueStatusBar() && useOpaqueBackground ->
-                if (isNightMode) {
-                    StatusBarMode.OPAQUE_DARK
-                } else {
-                    StatusBarMode.OPAQUE_LIGHT
-                }
+            Flags.opaqueStatusBar() && useOpaqueDarkBackground -> StatusBarMode.OPAQUE_DARK
             hasOngoingCall && isInFullscreenMode -> StatusBarMode.SEMI_TRANSPARENT
             isTransientShown -> StatusBarMode.SEMI_TRANSPARENT
             else -> appearance.toBarMode()

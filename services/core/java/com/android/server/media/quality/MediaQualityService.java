@@ -22,6 +22,8 @@ import static android.media.quality.AmbientBacklightEvent.AMBIENT_BACKLIGHT_EVEN
 import static android.media.quality.AmbientBacklightEvent.AMBIENT_BACKLIGHT_EVENT_INTERRUPTED;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -48,6 +50,10 @@ import android.media.quality.ActiveProcessingPicture;
 import android.media.quality.AmbientBacklightEvent;
 import android.media.quality.AmbientBacklightMetadata;
 import android.media.quality.AmbientBacklightSettings;
+import android.media.quality.DolbyAudioProcessingCapabilities;
+import android.media.quality.DolbyAudioProcessingSettings;
+import android.media.quality.DtsVirtualXCapabilities;
+import android.media.quality.DtsVirtualXSettings;
 import android.media.quality.EqualizerSettings;
 import android.media.quality.IActiveProcessingPictureListener;
 import android.media.quality.IAmbientBacklightCallback;
@@ -65,7 +71,6 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.Parcel;
 import android.os.PersistableBundle;
 import android.os.Process;
@@ -82,6 +87,7 @@ import android.view.SurfaceControlActivePicture;
 import android.view.SurfaceControlActivePictureListener;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.server.IoThread;
 import com.android.server.SystemService;
 import com.android.server.utils.Slogf;
 
@@ -97,6 +103,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -122,7 +129,7 @@ public class MediaQualityService extends SystemService {
     private final BiMap<Long, String> mPictureProfileTempIdMap;
     private final BiMap<Long, String> mSoundProfileTempIdMap;
     private final Map<String, Long> mPackageDefaultPictureProfileHandleMap = new HashMap<>();
-    private IMediaQuality mMediaQuality;
+    private volatile IMediaQuality mMediaQuality;
     private PictureProfileAdjustmentListenerImpl mPictureProfileAdjListener;
     private SoundProfileAdjustmentListenerImpl mSoundProfileAdjListener;
     private IPictureProfileChangedListener mPpChangedListener;
@@ -138,6 +145,7 @@ public class MediaQualityService extends SystemService {
     private MqDatabaseUtils mMqDatabaseUtils;
     private Handler mHandler;
     private SurfaceControlActivePictureListener mSurfaceControlActivePictureListener;
+    private final BinderService mBinderService = new BinderService();
 
     // A global lock for picture profile objects.
     private final Object mPictureProfileLock = new Object();
@@ -150,12 +158,20 @@ public class MediaQualityService extends SystemService {
 
     private final Map<Long, PictureProfile> mOriginalHandleToCurrentPictureProfile =
             new HashMap<>();
+
+    private final Map<Long, String> mActiveStreamStatusMap = new HashMap<>();
     private final BiMap<Long, Long> mCurrentPictureHandleToOriginal = new BiMap<>();
     private final Set<Long> mPictureProfileForHal = new HashSet<>();
-    private final HashMap<String, PictureProfile> mPendingProfiles = new HashMap<>();
     private final HashMap<String, PictureProfile> mBaseProfiles = new HashMap<>();
     private final HashMap<String, Runnable> mPendingUpdates = new HashMap<>();
     private static final int UPDATE_DELAY_MS = 1000; // Delay in milliseconds for debouncing
+    private static final int RETRY_DELAY_MS = 3000;
+    private static final int MAX_RETRY_COUNT = 5;
+
+    /** Returns {@code true} if the Media Quality HAL service is declared on this device. */
+    public static boolean isServiceDeclared() {
+        return ServiceManager.isDeclared(IMediaQuality.DESCRIPTOR + "/default");
+    }
 
     public MediaQualityService(Context context) {
         super(context);
@@ -172,7 +188,7 @@ public class MediaQualityService extends SystemService {
         mHalNotifier = new HalNotifier();
         mPictureProfileAdjListener = new PictureProfileAdjustmentListenerImpl();
         mSoundProfileAdjListener = new SoundProfileAdjustmentListenerImpl();
-        mHandler = new Handler(Looper.getMainLooper());
+        mHandler = new Handler(Objects.requireNonNull(IoThread.get().getLooper()));
 
         // The package info in the context isn't initialized in the way it is for normal apps,
         // so the standard, name-based context.getSharedPreferences doesn't work. Instead, we
@@ -188,16 +204,73 @@ public class MediaQualityService extends SystemService {
                 soundProfilePrefs, Context.MODE_PRIVATE);
     }
 
-    @GuardedBy("mPictureProfileLock")
-    @Override
-    public void onStart() {
+    private void connectAndRegisterHal(int retryCount) {
         IBinder binder = ServiceManager.getService(IMediaQuality.DESCRIPTOR + "/default");
         if (binder == null) {
-            Slogf.d(TAG, "Binder is null");
+            if (retryCount >= MAX_RETRY_COUNT) {
+                Slog.e(TAG, "Failed to connect to MediaQuality HAL after " + MAX_RETRY_COUNT
+                        + " retries. Giving up.");
+                return;
+            }
+            Slogf.d(TAG, "Binder is null, retrying in " + RETRY_DELAY_MS + "ms (attempt "
+                    + (retryCount + 1) + "/" + MAX_RETRY_COUNT + ")");
+            mHandler.postDelayed(() -> connectAndRegisterHal(retryCount + 1), RETRY_DELAY_MS);
             return;
         }
         Slogf.d(TAG, "Binder is not null");
 
+        try {
+            binder.linkToDeath(new IBinder.DeathRecipient() {
+                @Override
+                public void binderDied() {
+                    Slog.e(TAG, "MediaQuality HAL died! Attempting to reconnect...");
+                    binder.unlinkToDeath(this, 0);
+                    mMediaQuality = null;
+                    mHandler.post(() -> connectAndRegisterHal(0));
+                }
+            }, 0);
+
+            mMediaQuality = IMediaQuality.Stub.asInterface(binder);
+            mMediaQuality.setAmbientBacklightCallback(mHalAmbientBacklightCallback);
+            mPpChangedListener = mMediaQuality.getPictureProfileListener();
+            mSpChangedListener = mMediaQuality.getSoundProfileListener();
+            mMediaQuality.setPictureProfileAdjustmentListener(mPictureProfileAdjListener);
+            mMediaQuality.setSoundProfileAdjustmentListener(mSoundProfileAdjListener);
+
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
+                String selection = BaseParameters.PARAMETER_TYPE + " = ? AND ("
+                        + BaseParameters.PARAMETER_NAME + " = ? OR "
+                        + BaseParameters.PARAMETER_NAME + " = ?)";
+                String[] selectionArguments = {
+                        Integer.toString(PictureProfile.TYPE_SYSTEM),
+                        PictureProfile.NAME_DEFAULT,
+                        PictureProfile.NAME_DEFAULT + "/" + PictureProfile.STATUS_SDR
+                };
+                List<PictureProfile> packageDefaultPictureProfiles =
+                        mMqDatabaseUtils.getPictureProfilesBasedOnConditions(MediaQualityUtils
+                                .getPictureProfileColumns(false), selection, selectionArguments);
+                mPackageDefaultPictureProfileHandleMap.clear();
+                for (PictureProfile profile : packageDefaultPictureProfiles) {
+                    if (isPackageDefaultPictureProfile(profile)) {
+                        mPackageDefaultPictureProfileHandleMap.put(
+                                profile.getPackageName(), profile.getHandle().getId());
+                    }
+                }
+            }
+        } catch (RemoteException e) {
+            Slog.e(TAG, "Failed to register listeners, HAL might have died during setup.", e);
+            mMediaQuality = null;
+            if (retryCount < MAX_RETRY_COUNT) {
+                mHandler.postDelayed(() -> connectAndRegisterHal(retryCount + 1), RETRY_DELAY_MS);
+            } else {
+                Slog.e(TAG, "Max retries reached during listener registration. Giving up.");
+            }
+        }
+    }
+
+    @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+    @Override
+    public void onStart() {
         mSurfaceControlActivePictureListener = new SurfaceControlActivePictureListener() {
             @Override
             public void onActivePicturesChanged(SurfaceControlActivePicture[] activePictures) {
@@ -206,51 +279,65 @@ public class MediaQualityService extends SystemService {
         };
         mSurfaceControlActivePictureListener.startListening(); // TODO: stop listening
 
-        mMediaQuality = IMediaQuality.Stub.asInterface(binder);
-        if (mMediaQuality != null) {
-            try {
-                mMediaQuality.setAmbientBacklightCallback(mHalAmbientBacklightCallback);
+        connectAndRegisterHal(0);
 
-                mPpChangedListener = mMediaQuality.getPictureProfileListener();
-                mSpChangedListener = mMediaQuality.getSoundProfileListener();
+        publishBinderService(Context.MEDIA_QUALITY_SERVICE, mBinderService);
+    }
 
-                mMediaQuality.setPictureProfileAdjustmentListener(mPictureProfileAdjListener);
-                mMediaQuality.setSoundProfileAdjustmentListener(mSoundProfileAdjListener);
+    @SuppressWarnings("AndroidFrameworkRequiresPermission")
+    @Override
+    public void onBootPhase(int phase) {
+        if (phase == PHASE_BOOT_COMPLETED) {
+            mHandler.post(() -> {
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    try {
+                        PictureProfile defaultPictureProfile =
+                                mBinderService.getDefaultPictureProfile();
 
-                synchronized (mPictureProfileLock) {
-                    String selection = BaseParameters.PARAMETER_TYPE + " = ? AND ("
-                            + BaseParameters.PARAMETER_NAME + " = ? OR "
-                            + BaseParameters.PARAMETER_NAME + " = ?)";
-                    String[] selectionArguments = {
-                            Integer.toString(PictureProfile.TYPE_SYSTEM),
-                            PictureProfile.NAME_DEFAULT,
-                            PictureProfile.NAME_DEFAULT + "/" + PictureProfile.STATUS_SDR
-                    };
-                    List<PictureProfile> packageDefaultPictureProfiles =
-                            mMqDatabaseUtils.getPictureProfilesBasedOnConditions(MediaQualityUtils
-                                .getMediaProfileColumns(false), selection, selectionArguments);
-                    mPackageDefaultPictureProfileHandleMap.clear();
-                    for (PictureProfile profile : packageDefaultPictureProfiles) {
-                        if (isPackageDefaultPictureProfile(profile)) {
-                            mPackageDefaultPictureProfileHandleMap.put(
-                                    profile.getPackageName(), profile.getHandle().getId());
+                        if (defaultPictureProfile != null) {
+                            boolean succeed = mBinderService.setDefaultPictureProfile(
+                                    defaultPictureProfile.getProfileId(),
+                                    ActivityManager.getCurrentUser());
+                            if (!succeed) {
+                                Slog.e(TAG, "send default picture profile failed during on boot");
+                            }
+                        } else {
+                            Slog.w(TAG, "onBootPhase: Could not find "
+                                    + "global default picture profile");
                         }
+                    } catch (Exception e) {
+                        Slog.wtf(TAG, "Failed to restore default picture profile on boot", e);
                     }
                 }
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to set ambient backlight detector callback", e);
-            }
-        }
 
-        publishBinderService(Context.MEDIA_QUALITY_SERVICE, new BinderService());
+                synchronized (MediaQualityService.this.mSoundProfileLock) {
+                    try {
+                        SoundProfile defaultSoundProfile = mBinderService.getDefaultSoundProfile();
+
+                        if (defaultSoundProfile != null) {
+                            boolean succeed = mBinderService.setDefaultSoundProfile(
+                                    defaultSoundProfile.getProfileId(),
+                                    ActivityManager.getCurrentUser());
+                            if (!succeed) {
+                                Slog.e(TAG, "send default sound profile failed during on boot");
+                            }
+                        } else {
+                            Slog.w(TAG, "onBootPhase: Could not find global default sound profile");
+                        }
+                    } catch (Exception e) {
+                        Slog.wtf(TAG, "Failed to restore default sound profile on boot", e);
+                    }
+                }
+            });
+        }
     }
 
     private void handleOnActivePicturesChanged(SurfaceControlActivePicture[] scActivePictures) {
         if (DEBUG) {
             Slog.d(TAG, "handleOnActivePicturesChanged");
         }
-        synchronized (mPictureProfileLock) {
-        // TODO handle other users
+        synchronized (MediaQualityService.this.mPictureProfileLock) {
+            // TODO handle other users
             UserState userState = getOrCreateUserState(UserHandle.USER_SYSTEM);
             int n = userState.mActiveProcessingPictureCallbacks.beginBroadcast();
             for (int i = 0; i < n; ++i) {
@@ -295,7 +382,7 @@ public class MediaQualityService extends SystemService {
 
     private final class BinderService extends IMediaQualityManager.Stub {
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public void createPictureProfile(PictureProfile pp, int userId) {
             if (DEBUG) {
@@ -305,9 +392,17 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             mHandler.post(() -> {
-                if ((pp.getPackageName() != null && !pp.getPackageName().isEmpty()
-                            && !incomingPackageEqualsUidPackage(pp.getPackageName(), callingUid))
-                        && !hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                String targetPackage =
+                        (pp.getPackageName() == null || pp.getPackageName().isEmpty())
+                                ? getPackageOfUid(callingUid) : pp.getPackageName();
+                boolean isSystemOrNullInputId = pp.getProfileType() == PictureProfile.TYPE_SYSTEM
+                        || pp.getInputId() == null;
+                boolean hasGlobalPerm =
+                        hasGlobalPictureQualityServicePermission(callingUid, callingPid);
+                boolean isOwner = targetPackage != null
+                        && incomingPackageEqualsUidPackage(targetPackage, callingUid);
+
+                if (!hasGlobalPerm && (isSystemOrNullInputId || !isOwner)) {
                     mMqManagerNotifier.notifyOnPictureProfileError(
                             null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     Slog.e(TAG, "createPictureProfile: "
@@ -315,226 +410,258 @@ public class MediaQualityService extends SystemService {
                     return;
                 }
 
-                synchronized (mPictureProfileLock) {
-                    SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                ContentValues values = MediaQualityUtils.getContentValues(null,
+                        pp.getProfileType(), pp.getName(), targetPackage,
+                        pp.getInputId(), pp.getParameters(), pp.getStreamStatusVariants());
 
-                    ContentValues values = MediaQualityUtils.getContentValues(null,
-                            pp.getProfileType(), pp.getName(),
-                            pp.getPackageName() == null || pp.getPackageName().isEmpty()
-                                    ? getPackageOfUid(callingUid)
-                                    : pp.getPackageName(),
-                            pp.getInputId(), pp.getParameters());
+                if (DEBUG) {
+                    Slog.d(TAG, "insert " + pp.getName() + " to database");
+                }
+                SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                // id is auto-generated by SQLite upon successful insertion of row
+                Long id = db.insert(
+                        mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME, null, values);
 
-                    if (DEBUG) {
-                        Slog.d(TAG, "insert " + pp.getName() + " to database");
-                    }
-                    // id is auto-generated by SQLite upon successful insertion of row
-                    Long id = db.insert(
-                            mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME, null, values);
+                String value;
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
                     MediaQualityUtils.populateTempIdMap(mPictureProfileTempIdMap, id);
-                    String value = mPictureProfileTempIdMap.getValue(id);
-                    pp.setProfileId(value);
-                    mMqManagerNotifier.notifyOnPictureProfileAdded(
-                            value, pp, callingUid, callingPid);
+                    value = mPictureProfileTempIdMap.getValue(id);
                     if (isPackageDefaultPictureProfile(pp)) {
                         mPackageDefaultPictureProfileHandleMap.put(
                                 pp.getPackageName(), id);
                     }
                 }
+                pp.setProfileId(value);
+                mMqManagerNotifier.notifyOnPictureProfileAdded(
+                        value, pp, callingUid, callingPid);
             });
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public void updatePictureProfile(String id, PictureProfile pp, int userId) {
             if (DEBUG) {
-                Slog.d(TAG, "updatePictureProfile: "
-                        + "updatePictureProfile for " + pp.getName());
+                Slog.d(TAG, "updatePictureProfile for " + pp.getName());
             }
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             Long dbId = mPictureProfileTempIdMap.getKey(id);
-            if (dbId == null) {
-                mMqManagerNotifier.notifyOnPictureProfileError(
-                        id, PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
-                Slog.e(TAG, "updatePictureProfile: "
-                        + "dbId not found in mPictureProfileTempIdMap");
-                return;
-            }
-            synchronized (mPictureProfileLock) {
-                PictureProfile fromDb = mBaseProfiles.get(id);
-                if (fromDb == null) {
-                    fromDb = mMqDatabaseUtils.getPictureProfile(dbId, true);
-                    if (fromDb != null) {
-                        mBaseProfiles.put(id, fromDb);
-                    } else {
-                        mMqManagerNotifier.notifyOnPictureProfileError(
-                                id, PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
-                        Slog.e(TAG, "updatePictureProfile: Profile not found in database" + id);
-                        return;
-                    }
-                }
-                if (!hasPermissionToUpdatePictureProfile(fromDb, pp, callingUid, callingPid)) {
-                    mMqManagerNotifier.notifyOnPictureProfileError(
-                            id, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
-                    Slog.e(TAG, "updatePictureProfile: no permission to update picture profile");
-                    mBaseProfiles.remove(id);
+
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
+                if (dbId == null) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updatePictureProfile: dbId not found");
                     return;
                 }
 
-                Runnable oldTask = mPendingUpdates.remove(id);
-                if (oldTask != null) {
-                    mHandler.removeCallbacks(oldTask);
+                // 1. Fetch current accumulated state or DB baseline
+                PictureProfile currentBase = mBaseProfiles.getOrDefault(id,
+                        mMqDatabaseUtils.getPictureProfile(dbId));
+
+                if (currentBase == null) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updatePictureProfile: profile not found");
+                    return;
                 }
-                PictureProfile pendingProfile = mPendingProfiles.get(id);
-                PictureProfile baseProfile = fromDb;
-                final PictureProfile finalProfile;
 
-                if (pendingProfile == null) {
-                    if (baseProfile == null) {
-                        baseProfile = mMqDatabaseUtils.getPictureProfile(dbId, true);
-                        mBaseProfiles.put(id, baseProfile);
-                    }
-
-                    PersistableBundle dbParams =
-                            (baseProfile != null && baseProfile.getParameters() != null)
-                                    ? baseProfile.getParameters() : new PersistableBundle();
-                    PersistableBundle mergedParams = new PersistableBundle(dbParams);
-
-                    if (pp.getParameters() != null) {
-                        mergedParams.putAll(pp.getParameters());
-                    }
-                    finalProfile = new PictureProfile.Builder(pp)
-                            .setParameters(mergedParams).build();
-                } else {
-                    PersistableBundle dbParams =
-                            (baseProfile != null && baseProfile.getParameters() != null)
-                                    ? baseProfile.getParameters() : new PersistableBundle();
-                    PersistableBundle mergedParams =
-                            new PersistableBundle(pendingProfile.getParameters());
-                    PersistableBundle newParamsFromUI = pp.getParameters();
-
-                    if (newParamsFromUI != null) {
-                        for (String key : newParamsFromUI.keySet()) {
-                            Object newValue = newParamsFromUI.get(key);
-                            Object dbValue = dbParams.get(key);
-                            Object pendingValue = mergedParams.get(key);
-
-                            if (newValue != null && !newValue.equals(dbValue)) {
-                                if (newValue instanceof Integer) {
-                                    mergedParams.putInt(key, (Integer) newValue);
-                                } else if (newValue instanceof Long) {
-                                    mergedParams.putLong(key, (Long) newValue);
-                                } else if (newValue instanceof Double) {
-                                    mergedParams.putDouble(key, (Double) newValue);
-                                } else if (newValue instanceof String) {
-                                    mergedParams.putString(key, (String) newValue);
-                                } else if (newValue instanceof boolean[]) {
-                                    mergedParams.putBooleanArray(key, (boolean[]) newValue);
-                                } else if (newValue instanceof double[]) {
-                                    mergedParams.putDoubleArray(key, (double[]) newValue);
-                                } else if (newValue instanceof int[]) {
-                                    mergedParams.putIntArray(key, (int[]) newValue);
-                                } else if (newValue instanceof long[]) {
-                                    mergedParams.putLongArray(key, (long[]) newValue);
-                                } else if (newValue instanceof String[]) {
-                                    mergedParams.putStringArray(key, (String[]) newValue);
-                                }
-                            } else {
-                                Slog.d(TAG, "[COMPARE] - NO REAL CHANGE for key '" + key + "'. "
-                                        + "UI value is same as DB or null.");
-                            }
-                        }
-                    }
-                    finalProfile = new PictureProfile.Builder(pendingProfile)
-                            .setParameters(mergedParams).build();
+                // 2. Validate permissions
+                if (!hasPermissionToUpdatePictureProfile(
+                        currentBase, pp, callingUid, callingPid)) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                    mBaseProfiles.remove(id); // Safety cleanup
+                    return;
                 }
-                mPendingProfiles.put(id, finalProfile);
 
+                // 3. Accumulate changes and cache them
+                PictureProfile accumulatedProfile = new PictureProfile.Builder(currentBase)
+                        .setProfileId(id)
+                        .setParameters(pp.getParameters())
+                        .build();
+                mBaseProfiles.put(id, accumulatedProfile);
+
+                // 4. Synchronize the live memory cache immediately
+                syncMemoryCacheImmediateLocked(dbId, accumulatedProfile);
+
+                // 5. Notify HAL immediately
                 if (mPictureProfileForHal.contains(dbId)) {
-                    mHalNotifier.notifyHalOnPictureProfileChange(dbId,
-                            finalProfile.getParameters());
+                    mHalNotifier.notifyHalOnPictureProfileChange(
+                            dbId, accumulatedProfile.getParameters());
                 }
 
-                Runnable newTask = () -> {
-                    if (DEBUG) {
-                        Slog.d(TAG, "Executing update for PictureProfile ID: " + id);
-                    }
-                    synchronized (mPictureProfileLock) {
-                        mPendingProfiles.remove(id);
-                        mBaseProfiles.remove(id);
-                        mPendingUpdates.remove(id);
-                    }
-                    if (DEBUG) {
-                        Slog.d(TAG, "the dbId associated with id is " + dbId);
-                    }
-                    synchronized (mPictureProfileLock) {
-                        ContentValues values = MediaQualityUtils.getContentValues(dbId,
-                                finalProfile.getProfileType(),
-                                finalProfile.getName(),
-                                finalProfile.getPackageName(),
-                                finalProfile.getInputId(),
-                                finalProfile.getParameters());
-
-                        Slog.d(TAG, "update database");
-                        updateDatabaseOnPictureProfileAndNotifyManager(
-                                values, finalProfile, callingUid, callingPid,
-                                false);
-                        // Keep cache in sync with database, and check for profile id and handle
-                        // of the updated picture profile, because user might call this with a
-                        // picture profile without handle or profileId.
-                        Long originalHandle = mCurrentPictureHandleToOriginal.getValue(dbId);
-                        if (originalHandle != null) {
-                            PictureProfile cachedPp = mOriginalHandleToCurrentPictureProfile
-                                    .get(originalHandle);
-                            if (cachedPp != null) {
-                                if (finalProfile.getProfileId() == null
-                                        || finalProfile.getHandle() == PictureProfileHandle.NONE) {
-                                    cachedPp = new PictureProfile.Builder(cachedPp)
-                                            .setProfileId(cachedPp.getProfileId())
-                                            .setParameters(finalProfile.getParameters())
-                                            .build();
-                                    mOriginalHandleToCurrentPictureProfile
-                                            .put(originalHandle, cachedPp);
-                                } else {
-                                    mOriginalHandleToCurrentPictureProfile.put(originalHandle,
-                                            finalProfile);
-                                }
-                            }
-                        }
-
-                        if (isPackageDefaultPictureProfile(finalProfile)) {
-                            if (DEBUG) {
-                                Slog.d(TAG, "updatePictureProfile: updated picture profile is "
-                                        + "package default picture profile");
-                            }
-                            mPackageDefaultPictureProfileHandleMap.put(
-                                    finalProfile.getPackageName(), dbId);
-                        }
-                    }
-                };
-                mHandler.postDelayed(newTask, UPDATE_DELAY_MS);
-                mPendingUpdates.put(id, newTask);
+                // 6. Schedule the heavy DB write
+                scheduleDatabaseCommitLocked(id, dbId, callingUid, callingPid);
             }
+        }
+
+        @Override
+        public void updatePictureProfileVariant(
+                String id, String streamStatus, PersistableBundle params, int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "updatePictureProfileVariant for " + id + " variant: " + streamStatus);
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            Long dbId = mPictureProfileTempIdMap.getKey(id);
+
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
+                if (dbId == null) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updatePictureProfileVariant: dbId not found");
+                    return;
+                }
+
+                // 1. Fetch current accumulated state or DB baseline
+                PictureProfile currentBase = mBaseProfiles.getOrDefault(id,
+                        mMqDatabaseUtils.getPictureProfile(dbId));
+
+                if (currentBase == null) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updatePictureProfileVariant: profile not found");
+                    return;
+                }
+
+                // 2. Validate permissions
+                if (!hasPermissionToUpdatePictureProfile(
+                        currentBase, currentBase, callingUid, callingPid)) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(id,
+                            PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                    mBaseProfiles.remove(id); // Safety cleanup
+                    return;
+                }
+
+                // 3. Accumulate changes and cache them
+                PictureProfile accumulatedProfile = new PictureProfile.Builder(currentBase)
+                        .setProfileId(id)
+                        .addStreamStatusVariant(streamStatus, params)
+                        .build();
+                mBaseProfiles.put(id, accumulatedProfile);
+
+                // 4. Synchronize the live memory cache immediately
+                syncMemoryCacheVariantImmediateLocked(dbId, streamStatus, params);
+
+                // 5. Notify HAL immediately
+                if (mPictureProfileForHal.contains(dbId)) {
+                    mHalNotifier.notifyHalOnPictureProfileVariantChange(dbId, streamStatus, params);
+                }
+
+                // 6. Schedule the heavy DB write
+                scheduleDatabaseCommitLocked(id, dbId, callingUid, callingPid);
+            }
+        }
+
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+        private void syncMemoryCacheImmediateLocked(Long dbId, PictureProfile accumulatedProfile) {
+            Long originalHandle = mCurrentPictureHandleToOriginal.getValue(dbId);
+            if (originalHandle == null) return;
+
+            PictureProfile cachedPp = mOriginalHandleToCurrentPictureProfile.get(originalHandle);
+            if (cachedPp != null) {
+                PictureProfile updatedCachedPp;
+                if (accumulatedProfile.getProfileId() == null
+                        || accumulatedProfile.getHandle() == PictureProfileHandle.NONE) {
+                    updatedCachedPp = new PictureProfile.Builder(cachedPp)
+                            .setProfileId(cachedPp.getProfileId())
+                            .setParameters(accumulatedProfile.getParameters())
+                            .build();
+                } else {
+                    updatedCachedPp = accumulatedProfile;
+                }
+                mOriginalHandleToCurrentPictureProfile.put(originalHandle, updatedCachedPp);
+            }
+        }
+
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+        private void syncMemoryCacheVariantImmediateLocked(Long dbId, String streamStatus,
+                PersistableBundle params) {
+            Long originalHandle = mCurrentPictureHandleToOriginal.getValue(dbId);
+            if (originalHandle == null) return;
+
+            PictureProfile cachedPp = mOriginalHandleToCurrentPictureProfile.get(originalHandle);
+            if (cachedPp != null) {
+                PictureProfile updatedCachedPp = new PictureProfile.Builder(cachedPp)
+                        .setProfileId(cachedPp.getProfileId())
+                        .addStreamStatusVariant(streamStatus, params)
+                        .build();
+                mOriginalHandleToCurrentPictureProfile.put(originalHandle, updatedCachedPp);
+            }
+        }
+
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+        private void scheduleDatabaseCommitLocked(
+                String id, Long dbId, int callingUid, int callingPid) {
+            Runnable oldTask = mPendingUpdates.remove(id);
+            if (oldTask != null) {
+                mHandler.removeCallbacks(oldTask);
+            }
+
+            Runnable newTask = () -> {
+                PictureProfile finalProfileToWrite;
+                ContentValues values;
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    mPendingUpdates.remove(id);
+
+                    // Retrieve the CURRENT accumulated profile from cache without removing it yet
+                    finalProfileToWrite = mBaseProfiles.get(id);
+                    if (finalProfileToWrite == null) return;
+
+                    values = MediaQualityUtils.getContentValues(dbId,
+                            finalProfileToWrite.getProfileType(),
+                            finalProfileToWrite.getName(),
+                            finalProfileToWrite.getPackageName(),
+                            finalProfileToWrite.getInputId(),
+                            finalProfileToWrite.getParameters(),
+                            finalProfileToWrite.getStreamStatusVariants());
+                }
+
+                if (DEBUG) Slog.d(TAG, "UpdatePictureProfile: update database");
+                updateDatabaseOnPictureProfileAndNotifyManager(
+                        values, finalProfileToWrite, callingUid, callingPid, false);
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    // Only remove from cache if the cached object hasn't
+                    // been replaced by a newer update
+                    if (mBaseProfiles.get(id) == finalProfileToWrite) {
+                        mBaseProfiles.remove(id);
+                    }
+                    if (isPackageDefaultPictureProfile(finalProfileToWrite)) {
+                        mPackageDefaultPictureProfileHandleMap.put(
+                                finalProfileToWrite.getPackageName(), dbId);
+                    }
+                }
+            };
+            mHandler.postDelayed(newTask, UPDATE_DELAY_MS);
+            mPendingUpdates.put(id, newTask);
         }
 
         private boolean hasPermissionToUpdatePictureProfile(
                 PictureProfile fromDb, PictureProfile toUpdate, int uid, int pid) {
-            if (fromDb == null) {
-                Slog.e(TAG, "Failed to get picture profile from db");
+            if (fromDb == null || toUpdate == null) {
+                Slog.e(TAG, "Picture profile from db or to update is null");
                 return false;
             }
-            boolean isPackageOwner = fromDb.getPackageName().equals(getPackageOfUid(uid));
-            boolean isSystemAppWithPermission =
-                hasGlobalPictureQualityServicePermission(uid, pid)
-                    && fromDb.getProfileType() == PictureProfile.TYPE_SYSTEM;
-            return fromDb.getProfileType() == toUpdate.getProfileType()
-                    && fromDb.getName().equals(toUpdate.getName())
-                    && fromDb.getPackageName().equals(toUpdate.getPackageName())
-                    && (isPackageOwner || isSystemAppWithPermission);
+
+            if (fromDb.getProfileType() != toUpdate.getProfileType()
+                    || !java.util.Objects.equals(fromDb.getName(), toUpdate.getName())
+                    || !java.util.Objects.equals(
+                            fromDb.getPackageName(), toUpdate.getPackageName())) {
+                return false;
+            }
+
+            if (hasGlobalPictureQualityServicePermission(uid, pid)) {
+                return true;
+            }
+
+            boolean isPackageOwner = incomingPackageEqualsUidPackage(fromDb.getPackageName(), uid);
+            boolean isAppProfile = fromDb.getProfileType() == PictureProfile.TYPE_APPLICATION;
+
+            return isPackageOwner && isAppProfile;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public void removePictureProfile(String id, int userId) {
             if (DEBUG) {
@@ -543,8 +670,12 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             mHandler.post(() -> {
-                synchronized (mPictureProfileLock) {
-                    Long dbId = mPictureProfileTempIdMap.getKey(id);
+                Long dbId;
+                PictureProfile toDelete;
+                String tempId;
+
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    dbId = mPictureProfileTempIdMap.getKey(id);
                     if (dbId == null) {
                         mMqManagerNotifier.notifyOnPictureProfileError(
                                 id, PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
@@ -552,48 +683,64 @@ public class MediaQualityService extends SystemService {
                                 + "dbId not found in mPictureProfileTempIdMap");
                         return;
                     }
+                    tempId = mPictureProfileTempIdMap.getValue(dbId);
+                }
 
-                    PictureProfile toDelete = mMqDatabaseUtils.getPictureProfile(dbId);
-                    if (!hasPermissionToRemovePictureProfile(toDelete, callingUid)) {
-                        mMqManagerNotifier.notifyOnPictureProfileError(
-                                id, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
-                        Slog.e(TAG, "removePictureProfile: "
-                                + "no permission to remove picture profile");
+                toDelete = mMqDatabaseUtils.getPictureProfile(dbId);
+                if (!hasPermissionToRemovePictureProfile(toDelete, callingUid)) {
+                    mMqManagerNotifier.notifyOnPictureProfileError(
+                            id, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                    Slog.e(TAG, "removePictureProfile: "
+                            + "no permission to remove picture profile");
+                    return;
+                }
+
+                if (dbId != null) {
+                    SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                    String selection = BaseParameters.PARAMETER_ID + " = ?";
+                    String[] selectionArgs = {Long.toString(dbId)};
+                    int result = db.delete(mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
+                            selection, selectionArgs);
+                    if (result == 0) {
+                        mMqManagerNotifier.notifyOnPictureProfileError(id,
+                                PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                        Slog.e(TAG, "Failed to remove picture profile");
                         return;
                     }
+                }
 
-                    if (dbId != null) {
-                        SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
-                        String selection = BaseParameters.PARAMETER_ID + " = ?";
-                        String[] selectionArgs = {Long.toString(dbId)};
-                        int result = db.delete(mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
-                                selection, selectionArgs);
-                        if (result == 0) {
-                            mMqManagerNotifier.notifyOnPictureProfileError(id,
-                                    PictureProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
-                            Slog.e(TAG, "Failed to remove picture profile");
-                            return;
-                        } else {
-                            mMqManagerNotifier.notifyOnPictureProfileRemoved(
-                                    mPictureProfileTempIdMap.getValue(dbId), toDelete, callingUid,
-                                    callingPid);
-                            mPictureProfileTempIdMap.remove(dbId);
-                        }
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    // Cancel any pending updates to prevent resurrection of deleted profiles
+                    Runnable pendingTask = mPendingUpdates.remove(id);
+                    if (pendingTask != null) {
+                        mHandler.removeCallbacks(pendingTask);
                     }
-
-                    if (isPackageDefaultPictureProfile(toDelete)) {
+                    mBaseProfiles.remove(id);
+                    mPictureProfileTempIdMap.remove(dbId);
+                    if (toDelete != null && isPackageDefaultPictureProfile(toDelete)) {
                         mPackageDefaultPictureProfileHandleMap.remove(
                                 toDelete.getPackageName());
                     }
                 }
+
+                mMqManagerNotifier.notifyOnPictureProfileRemoved(
+                        tempId, toDelete, callingUid, callingPid);
             });
         }
 
         @Override
         public void changeStreamStatus(
                 @NonNull String profileId, @NonNull String newStatus, int userId) {
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "changeStreamStatus: no permission");
+                return;
+            }
             Long dbId = null;
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 dbId = mPictureProfileTempIdMap.getKey(profileId);
                 if (dbId == null) {
                     return;
@@ -610,12 +757,12 @@ public class MediaQualityService extends SystemService {
 
         private boolean hasPermissionToRemovePictureProfile(PictureProfile toDelete, int uid) {
             if (toDelete != null) {
-                return toDelete.getPackageName().equalsIgnoreCase(getPackageOfUid(uid));
+                return incomingPackageEqualsUidPackage(toDelete.getPackageName(), uid);
             }
             return false;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public PictureProfile getPictureProfile(int type, String name, boolean includeParams,
                 int userId) {
@@ -623,42 +770,11 @@ public class MediaQualityService extends SystemService {
                 Slog.d(TAG, "getPictureProfile: get " + name);
             }
             int callingUid = Binder.getCallingUid();
-            String selection = BaseParameters.PARAMETER_TYPE + " = ? AND "
-                    + BaseParameters.PARAMETER_NAME + " = ? AND "
-                    + BaseParameters.PARAMETER_PACKAGE + " = ? AND "
-                    + BaseParameters.PARAMETER_INPUT_ID + " IS NULL";
-            String[] selectionArguments = {
-                    Integer.toString(type), name, getPackageOfUid(callingUid)};
-
-            synchronized (mPictureProfileLock) {
-                try (
-                        Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
-                                mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
-                                MediaQualityUtils.getMediaProfileColumns(includeParams), selection,
-                                selectionArguments)
-                ) {
-                    int count = cursor.getCount();
-                    if (count == 0) {
-                        Slog.e(TAG, "getPictureProfile: "
-                                + "no picture profile found for " + name);
-                        return null;
-                    }
-                    if (count > 1) {
-                        Log.wtf(TAG,
-                                TextUtils.formatSimple("%d entries found for type=%d and name=%s "
-                                                       + "in %s. Should only ever be 0 or 1.",
-                                        count, type, name,
-                                        mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME));
-                        return null;
-                    }
-                    cursor.moveToFirst();
-                    return MediaQualityUtils.convertCursorToPictureProfileWithTempId(cursor,
-                            mPictureProfileTempIdMap);
-                }
-            }
+            return getPictureProfileInternal(
+                    type, name, includeParams, getPackageOfUid(callingUid));
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<PictureProfile> getPictureProfilesByPackage(
                 String packageName, boolean includeParams, int userId) {
@@ -682,16 +798,16 @@ public class MediaQualityService extends SystemService {
                 return new ArrayList<>();
             }
 
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 String selection = BaseParameters.PARAMETER_PACKAGE + " = ?";
                 String[] selectionArguments = {packageName};
                 return mMqDatabaseUtils.getPictureProfilesBasedOnConditions(MediaQualityUtils
-                                .getMediaProfileColumns(includeParams),
+                                .getPictureProfileColumns(includeParams),
                         selection, selectionArguments);
             }
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<PictureProfile> getAvailablePictureProfiles(boolean includeParams, int userId) {
             if (DEBUG) {
@@ -707,7 +823,6 @@ public class MediaQualityService extends SystemService {
             return new ArrayList<>();
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public PictureProfile getDefaultPictureProfile() {
             if (DEBUG) {
@@ -727,7 +842,7 @@ public class MediaQualityService extends SystemService {
                     -1
             );
             if (defaultPictureProfileId != -1) {
-                synchronized (mPictureProfileLock) {
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
                     PictureProfile currentDefaultPictureProfile =
                             mOriginalHandleToCurrentPictureProfile.get(defaultPictureProfileId);
                     if (currentDefaultPictureProfile != null) {
@@ -748,7 +863,6 @@ public class MediaQualityService extends SystemService {
             return null;
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public boolean setDefaultPictureProfile(String profileId, int userId) {
             if (DEBUG) {
@@ -770,42 +884,8 @@ public class MediaQualityService extends SystemService {
                         + "can not find the default picture profile");
                 return false;
             }
-
-            mPictureProfileForHal.add(longId);
-            SharedPreferences.Editor editor = mPictureProfileSharedPreference.edit();
-            editor.putLong(DEFAULT_PICTURE_PROFILE_ID, longId);
-            editor.apply();
-
-            PictureProfile pictureProfile = mMqDatabaseUtils.getPictureProfile(longId, true);
-            PersistableBundle params = pictureProfile.getParameters();
-
-            try {
-                if (mMediaQuality != null) {
-                    PictureParameters pp = new PictureParameters();
-                    // put ID in params for profile update in HAL
-                    // TODO: update HAL API for this case
-                    params.putLong(BaseParameters.PARAMETER_ID, longId);
-                    params.putBoolean("default_picture_profile", true);
-                    PictureParameter[] pictureParameters = MediaQualityUtils
-                            .convertPersistableBundleToPictureParameterList(params);
-
-                    Parcel parcel = Parcel.obtain();
-                    setVendorPictureParameters(pp, parcel, params);
-
-                    pp.pictureParameters = pictureParameters;
-
-                    mMediaQuality.sendDefaultPictureParameters(pp);
-                    if (mMediaQuality.getInterfaceVersion() > 1) {
-                        mMediaQuality.sendDefaultPictureProfile(
-                                mHalNotifier.convertToHalPictureProfile(longId, params));
-                    }
-                    parcel.recycle();
-                    return true;
-                }
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to set default picture profile", e);
-            }
-            return false;
+            Slog.d(TAG, "setDefaultPictureProfile id: " + longId);
+            return setDefaultPictureProfileInternal(longId);
         }
 
         @Override
@@ -855,6 +935,48 @@ public class MediaQualityService extends SystemService {
         }
 
         @Override
+        public boolean setPanelMute(boolean enabled, int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "setPanelMute: " + enabled);
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "setPanelMute: no permission");
+                return false;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    return mMediaQuality.setPanelMute(enabled);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to enable panel mute", e);
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean isPanelMuted(int userId) {
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "isPanelMuted: no permission");
+                return false;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    return mMediaQuality.isPanelMuted();
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to get panel mute state", e);
+                }
+            }
+            return false;
+        }
+
+        @Override
         public boolean usesDisplayTechnology(int panelTechnology, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "usesDisplayTechnology");
@@ -880,7 +1002,7 @@ public class MediaQualityService extends SystemService {
             return false;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<String> getPictureProfilePackageNames(int userId) {
             if (DEBUG) {
@@ -896,7 +1018,7 @@ public class MediaQualityService extends SystemService {
                 return new ArrayList<>();
             }
             String [] column = {BaseParameters.PARAMETER_PACKAGE};
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 List<PictureProfile> pictureProfiles =
                         mMqDatabaseUtils.getPictureProfilesBasedOnConditions(column, null, null);
                 return pictureProfiles.stream()
@@ -906,11 +1028,19 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<PictureProfileHandle> getPictureProfileHandle(String[] ids, int userId) {
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getPictureProfileHandle: no permission");
+                return new ArrayList<>();
+            }
             List<PictureProfileHandle> toReturn = new ArrayList<>();
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 for (String id : ids) {
                     Long key = mPictureProfileTempIdMap.getKey(id);
                     if (key != null) {
@@ -923,11 +1053,19 @@ public class MediaQualityService extends SystemService {
             return toReturn;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<PictureProfileHandle> getPictureProfileHandles(String[] ids, int userId) {
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getPictureProfileHandles: no permission");
+                return new ArrayList<>();
+            }
             List<PictureProfileHandle> toReturn = new ArrayList<>();
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 for (String id : ids) {
                     Long key = mPictureProfileTempIdMap.getKey(id);
                     if (key != null) {
@@ -940,13 +1078,13 @@ public class MediaQualityService extends SystemService {
             return toReturn;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public long getPictureProfileHandleValue(String id, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getPictureProfileHandleValue with id = " + id);
             }
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 Long value = mPictureProfileTempIdMap.getKey(id);
                 if (DEBUG) {
                     Collection<String> values = mPictureProfileTempIdMap.getValues();
@@ -967,14 +1105,14 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public long getDefaultPictureProfileHandleValue(int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getDefaultPictureProfileHandleValue");
             }
             int callingUid = Binder.getCallingUid();
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 String packageName = getPackageOfUid(callingUid);
 
                 Long value = null;
@@ -989,11 +1127,11 @@ public class MediaQualityService extends SystemService {
                         Long defaultPictureProfileId = mPictureProfileSharedPreference.getLong(
                                 DEFAULT_PICTURE_PROFILE_ID, -1);
                         if (defaultPictureProfileId != -1) {
-                          Log.v(TAG,
-                                  "Default picture profile handle value for " + packageName
-                                  + " not found. Fallback to return global default: "
-                                          + defaultPictureProfileId);
-                          value = defaultPictureProfileId;
+                            Log.v(TAG,
+                                    "Default picture profile handle value for " + packageName
+                                            + " not found. Fallback to return global default: "
+                                            + defaultPictureProfileId);
+                            value = defaultPictureProfileId;
                         }
                     }
 
@@ -1012,26 +1150,45 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public void notifyPictureProfileHandleSelection(long handle, int userId) {
-            if (DEBUG) {
-                Slog.d(TAG, "notifyPictureProfileHandleSelection with handle " + handle);
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "notifyPictureProfileHandleSelection: no permission");
+                return;
             }
-            PictureProfile profile = mMqDatabaseUtils.getPictureProfile(handle, true);
-            if (profile != null) {
+
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 if (DEBUG) {
-                    Slog.d(TAG, "the picture profile got from this handle is "
-                            + profile.getName());
+                    Slog.d(TAG, "notifyPictureProfileHandleSelection with handle " + handle);
                 }
-                mPictureProfileForHal.add(handle);
-                mHalNotifier.notifyHalOnPictureProfileChange(handle, profile.getParameters());
+                PictureProfile profile = mMqDatabaseUtils.getPictureProfile(handle, true);
+                if (profile != null) {
+                    if (DEBUG) {
+                        Slog.d(TAG, "the picture profile got from this handle is "
+                                + profile.getName());
+                    }
+                    mPictureProfileForHal.add(handle);
+                    mHalNotifier.notifyHalOnPictureProfileChange(handle, profile.getParameters());
+                }
             }
         }
 
         public long getPictureProfileForTvInput(String inputId, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getPictureProfileForTvInput for id " + inputId);
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getPictureProfileForTvInput: no permission");
+                return -1;
             }
             // TODO: cache profiles
             String[] columns = {BaseParameters.PARAMETER_ID};
@@ -1048,7 +1205,7 @@ public class MediaQualityService extends SystemService {
                     "%" + PictureProfile.NAME_DEFAULT + "/" + PictureProfile.STATUS_SDR,
                     inputId
             };
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 try (Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
                         mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
                         columns, selection, selectionArguments)) {
@@ -1072,11 +1229,13 @@ public class MediaQualityService extends SystemService {
                         if (DEBUG) {
                             Slog.d(TAG, "handle returned is " + current.getHandle().getId());
                         }
+                        mPictureProfileForHal.add(current.getHandle().getId());
                         return current.getHandle().getId();
                     }
                     if (DEBUG) {
                         Slog.d(TAG, "handle returned is " + handle);
                     }
+                    mPictureProfileForHal.add(handle);
                     return handle;
                 }
             }
@@ -1086,6 +1245,14 @@ public class MediaQualityService extends SystemService {
                 String inputId, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getCurrentPictureProfileHandleForTvInput for id " + inputId);
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getCurrentPictureProfileHandleForTvInput: no permission");
+                return PictureProfileHandle.NONE;
             }
             // TODO: cache profiles
             String[] columns = {BaseParameters.PARAMETER_ID};
@@ -1102,7 +1269,7 @@ public class MediaQualityService extends SystemService {
                     "%" + PictureProfile.NAME_DEFAULT + "/" + PictureProfile.STATUS_SDR,
                     inputId
             };
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 try (Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
                         mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
                         columns, selection, selectionArguments)) {
@@ -1127,11 +1294,13 @@ public class MediaQualityService extends SystemService {
                         if (DEBUG) {
                             Slog.d(TAG, "handle returned is " + current.getHandle().getId());
                         }
+                        mPictureProfileForHal.add(current.getHandle().getId());
                         return current.getHandle();
                     }
                     if (DEBUG) {
                         Slog.d(TAG, "handle returned is " + handle);
                     }
+                    mPictureProfileForHal.add(handle.getId());
                     return handle;
                 }
             }
@@ -1141,11 +1310,27 @@ public class MediaQualityService extends SystemService {
             if (DEBUG) {
                 Slog.d(TAG, "getCurrentPictureProfileForTvInput");
             }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalPictureQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnPictureProfileError(
+                        null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getCurrentPictureProfileForTvInput: no permission");
+                return null;
+            }
             long profileHandle = getPictureProfileForTvInput(inputId, userId);
             if (profileHandle == -1) {
                 return null;
             }
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
+                String profileId = mPictureProfileTempIdMap.getValue(profileHandle);
+                if (profileId != null && mBaseProfiles.containsKey(profileId)) {
+                    Slog.d(TAG, "getCurrentPictureProfileForTvInput: "
+                            + "serving from mBaseProfiles cache: " + profileId);
+                    return mBaseProfiles.get(profileId);
+                }
+                Slog.d(TAG, "getCurrentPictureProfileForTvInput: "
+                        + "serving from database baseline");
                 return mMqDatabaseUtils.getPictureProfile(profileHandle, true);
             }
         }
@@ -1164,7 +1349,8 @@ public class MediaQualityService extends SystemService {
                         + "no permission to get all picture profiles for tv input");
                 return new ArrayList<>();
             }
-            String[] columns = MediaQualityUtils.getMediaProfileColumns(/* includeParams= */ true);
+            String[] columns = MediaQualityUtils.getPictureProfileColumns(
+                    /* includeParams= */ true);
             String selection = BaseParameters.PARAMETER_TYPE + " = ? AND "
                     + BaseParameters.PARAMETER_INPUT_ID + " = ?";
             String[] selectionArguments = {
@@ -1172,7 +1358,7 @@ public class MediaQualityService extends SystemService {
                     inputId
             };
             List<PictureProfile> profiles = new ArrayList<>();
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 try (Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
                         mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
                         columns, selection, selectionArguments)) {
@@ -1191,14 +1377,22 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<SoundProfileHandle> getSoundProfileHandle(String[] ids, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getSoundProfileHandle");
             }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getSoundProfileHandle: no permission");
+                return new ArrayList<>();
+            }
             List<SoundProfileHandle> toReturn = new ArrayList<>();
-            synchronized (mSoundProfileLock) {
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
                 for (String id : ids) {
                     Long key = mSoundProfileTempIdMap.getKey(id);
                     if (key != null) {
@@ -1211,15 +1405,23 @@ public class MediaQualityService extends SystemService {
             return toReturn;
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<SoundProfileHandle> getSoundProfileHandles(
                 @NonNull String[] ids, int userId) {
             if (DEBUG) {
                 Slog.d(TAG, "getSoundProfileHandles");
             }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                Slog.e(TAG, "getSoundProfileHandles: no permission");
+                return new ArrayList<>();
+            }
             List<SoundProfileHandle> toReturn = new ArrayList<>();
-            synchronized (mSoundProfileLock) {
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
                 for (String id : ids) {
                     Long key = mSoundProfileTempIdMap.getKey(id);
                     if (key != null) {
@@ -1233,7 +1435,7 @@ public class MediaQualityService extends SystemService {
         }
 
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public void createSoundProfile(SoundProfile sp, int userId) {
             if (DEBUG) {
@@ -1242,37 +1444,43 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             mHandler.post(() -> {
-                if ((sp.getPackageName() != null && !sp.getPackageName().isEmpty()
-                            && !incomingPackageEqualsUidPackage(sp.getPackageName(), callingUid))
-                        && !hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                String targetPackage =
+                        (sp.getPackageName() == null || sp.getPackageName().isEmpty())
+                                ? getPackageOfUid(callingUid) : sp.getPackageName();
+                boolean isSystemOrNullInputId = sp.getProfileType() == SoundProfile.TYPE_SYSTEM
+                        || sp.getInputId() == null;
+                boolean hasGlobalPerm =
+                        hasGlobalSoundQualityServicePermission(callingUid, callingPid);
+                boolean isOwner = targetPackage != null
+                        && incomingPackageEqualsUidPackage(targetPackage, callingUid);
+
+                if (!hasGlobalPerm && (isSystemOrNullInputId || !isOwner)) {
                     mMqManagerNotifier.notifyOnSoundProfileError(
                             null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     Slog.e(TAG, "createSoundProfile: no permission to create sound profile");
                     return;
                 }
 
-                synchronized (mSoundProfileLock) {
-                    SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                ContentValues values = MediaQualityUtils.getContentValues(null,
+                        sp.getProfileType(), sp.getName(), targetPackage,
+                        sp.getInputId(), sp.getParameters());
 
-                    ContentValues values = MediaQualityUtils.getContentValues(null,
-                            sp.getProfileType(), sp.getName(),
-                            sp.getPackageName() == null || sp.getPackageName().isEmpty()
-                                    ? getPackageOfUid(callingUid)
-                                    : sp.getPackageName(),
-                            sp.getInputId(), sp.getParameters());
+                SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                // id is auto-generated by SQLite upon successful insertion of row
+                Long id = db.insert(mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
+                        null, values);
 
-                    // id is auto-generated by SQLite upon successful insertion of row
-                    Long id = db.insert(mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
-                            null, values);
+                String value;
+                synchronized (MediaQualityService.this.mSoundProfileLock) {
                     MediaQualityUtils.populateTempIdMap(mSoundProfileTempIdMap, id);
-                    String value = mSoundProfileTempIdMap.getValue(id);
-                    sp.setProfileId(value);
-                    mMqManagerNotifier.notifyOnSoundProfileAdded(value, sp, callingUid, callingPid);
+                    value = mSoundProfileTempIdMap.getValue(id);
                 }
+                sp.setProfileId(value);
+                mMqManagerNotifier.notifyOnSoundProfileAdded(value, sp, callingUid, callingPid);
             });
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public void updateSoundProfile(String id, SoundProfile sp, int userId) {
             if (DEBUG) {
@@ -1282,44 +1490,55 @@ public class MediaQualityService extends SystemService {
             int callingPid = Binder.getCallingPid();
             mHandler.post(() -> {
                 Long dbId = mSoundProfileTempIdMap.getKey(id);
-                if (!hasPermissionToUpdateSoundProfile(dbId, sp, callingUid, callingPid)) {
+                if (dbId == null) {
+                    mMqManagerNotifier.notifyOnSoundProfileError(id,
+                            SoundProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updateSoundProfile: dbId not found");
+                    return;
+                }
+
+                SoundProfile currentBase = mMqDatabaseUtils.getSoundProfile(dbId);
+                if (currentBase == null) {
+                    mMqManagerNotifier.notifyOnSoundProfileError(id,
+                            SoundProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                    Slog.e(TAG, "updateSoundProfile: profile not found in db");
+                    return;
+                }
+
+                if (!hasPermissionToUpdateSoundProfile(currentBase, sp, callingUid, callingPid)) {
                     mMqManagerNotifier.notifyOnSoundProfileError(
                             id, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     Slog.e(TAG, "updateSoundProfile: no permission to update sound profile");
                     return;
                 }
 
-                synchronized (mSoundProfileLock) {
-                    ContentValues values = MediaQualityUtils.getContentValues(dbId,
-                            sp.getProfileType(),
-                            sp.getName(),
-                            sp.getPackageName(),
-                            sp.getInputId(),
-                            sp.getParameters());
+                ContentValues values = MediaQualityUtils.getContentValues(dbId,
+                        sp.getProfileType(),
+                        sp.getName(),
+                        sp.getPackageName(),
+                        sp.getInputId(),
+                        sp.getParameters());
 
-                    updateDatabaseOnSoundProfileAndNotifyManager(
-                            values, sp.getParameters(), callingUid, callingPid, true);
-                }
+                updateDatabaseOnSoundProfileAndNotifyManager(
+                        values, sp.getParameters(), callingUid, callingPid, true);
             });
         }
 
         private boolean hasPermissionToUpdateSoundProfile(
-                Long dbId, SoundProfile toUpdate, int uid, int pid) {
-            SoundProfile fromDb = mMqDatabaseUtils.getSoundProfile(dbId);
-            if (fromDb == null) {
-                Slog.e(TAG, "Failed to get sound profile from db");
+                SoundProfile fromDb, SoundProfile toUpdate, int uid, int pid) {
+            if (fromDb == null || toUpdate == null) {
                 return false;
             }
-            boolean isPackageOwner = fromDb.getPackageName().equals(getPackageOfUid(uid));
+            boolean isPackageOwner = incomingPackageEqualsUidPackage(fromDb.getPackageName(), uid);
             boolean isSystemAppWithPermission = hasGlobalSoundQualityServicePermission(uid, pid)
                     && fromDb.getProfileType() == SoundProfile.TYPE_SYSTEM;
             return fromDb.getProfileType() == toUpdate.getProfileType()
-                    && fromDb.getName().equals(toUpdate.getName())
-                    && fromDb.getPackageName().equals(toUpdate.getPackageName())
+                    && java.util.Objects.equals(fromDb.getName(), toUpdate.getName())
+                    && java.util.Objects.equals(fromDb.getPackageName(), toUpdate.getPackageName())
                     && (isPackageOwner || isSystemAppWithPermission);
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public void removeSoundProfile(String id, int userId) {
             if (DEBUG) {
@@ -1328,45 +1547,62 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
             mHandler.post(() -> {
-                synchronized (mSoundProfileLock) {
-                    Long dbId = mSoundProfileTempIdMap.getKey(id);
-                    SoundProfile toDelete = mMqDatabaseUtils.getSoundProfile(dbId);
-                    if (!hasPermissionToRemoveSoundProfile(toDelete, callingUid)) {
+                Long dbId;
+                SoundProfile toDelete;
+                String tempId;
+
+                synchronized (MediaQualityService.this.mSoundProfileLock) {
+                    dbId = mSoundProfileTempIdMap.getKey(id);
+                    if (dbId == null) {
                         mMqManagerNotifier.notifyOnSoundProfileError(
-                                id, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                                id, SoundProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
                         Slog.e(TAG, "removeSoundProfile: "
-                                + "no permission to remove sound profile");
+                                + "dbId not found in mSoundProfileTempIdMap");
                         return;
                     }
-                    if (dbId != null) {
-                        SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
-                        String selection = BaseParameters.PARAMETER_ID + " = ?";
-                        String[] selectionArgs = {Long.toString(dbId)};
-                        int result = db.delete(mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
-                                selection,
-                                selectionArgs);
-                        if (result == 0) {
-                            mMqManagerNotifier.notifyOnSoundProfileError(id,
-                                    SoundProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
-                        } else {
-                            mMqManagerNotifier.notifyOnSoundProfileRemoved(
-                                    mSoundProfileTempIdMap.getValue(dbId), toDelete, callingUid,
-                                    callingPid);
-                            mSoundProfileTempIdMap.remove(dbId);
-                        }
+                    tempId = mSoundProfileTempIdMap.getValue(dbId);
+                }
+
+                toDelete = mMqDatabaseUtils.getSoundProfile(dbId);
+                if (!hasPermissionToRemoveSoundProfile(toDelete, callingUid)) {
+                    mMqManagerNotifier.notifyOnSoundProfileError(
+                            id, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                    Slog.e(TAG, "removeSoundProfile: "
+                            + "no permission to remove sound profile");
+                    return;
+                }
+
+                if (dbId != null) {
+                    SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
+                    String selection = BaseParameters.PARAMETER_ID + " = ?";
+                    String[] selectionArgs = {Long.toString(dbId)};
+                    int result = db.delete(mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
+                            selection,
+                            selectionArgs);
+                    if (result == 0) {
+                        mMqManagerNotifier.notifyOnSoundProfileError(id,
+                                SoundProfile.ERROR_INVALID_ARGUMENT, callingUid, callingPid);
+                        return;
                     }
                 }
+
+                synchronized (MediaQualityService.this.mSoundProfileLock) {
+                    mSoundProfileTempIdMap.remove(dbId);
+                }
+
+                mMqManagerNotifier.notifyOnSoundProfileRemoved(
+                        tempId, toDelete, callingUid, callingPid);
             });
         }
 
         private boolean hasPermissionToRemoveSoundProfile(SoundProfile toDelete, int uid) {
             if (toDelete != null) {
-                return toDelete.getPackageName().equalsIgnoreCase(getPackageOfUid(uid));
+                return incomingPackageEqualsUidPackage(toDelete.getPackageName(), uid);
             }
             return false;
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public SoundProfile getSoundProfile(int type, String name, boolean includeParams,
                 int userId) {
@@ -1374,39 +1610,10 @@ public class MediaQualityService extends SystemService {
                 Slog.d(TAG, "getSoundProfile: " + name);
             }
             int callingUid = Binder.getCallingUid();
-
-            String selection = BaseParameters.PARAMETER_TYPE + " = ? AND "
-                    + BaseParameters.PARAMETER_NAME + " = ? AND "
-                    + BaseParameters.PARAMETER_PACKAGE + " = ?";
-            String[] selectionArguments = {String.valueOf(type), name, getPackageOfUid(callingUid)};
-
-            synchronized (mSoundProfileLock) {
-                try (
-                        Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
-                                mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
-                                MediaQualityUtils.getMediaProfileColumns(includeParams), selection,
-                                selectionArguments)
-                ) {
-                    int count = cursor.getCount();
-                    if (count == 0) {
-                        Slog.e(TAG, "getSoundProfile: count is 0, no sound profile found");
-                        return null;
-                    }
-                    if (count > 1) {
-                        Log.wtf(TAG, TextUtils.formatSimple(String.valueOf(Locale.US), "%d "
-                                        + "entries found for name=%s in %s. Should only ever "
-                                        + "be 0 or 1.", String.valueOf(count), name,
-                                mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME));
-                        return null;
-                    }
-                    cursor.moveToFirst();
-                    return MediaQualityUtils.convertCursorToSoundProfileWithTempId(cursor,
-                            mSoundProfileTempIdMap);
-                }
-            }
+            return getSoundProfileInternal(type, name, includeParams, getPackageOfUid(callingUid));
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<SoundProfile> getSoundProfilesByPackage(
                 String packageName, boolean includeParams, int userId) {
@@ -1429,16 +1636,16 @@ public class MediaQualityService extends SystemService {
                 return new ArrayList<>();
             }
 
-            synchronized (mSoundProfileLock) {
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
                 String selection = BaseParameters.PARAMETER_PACKAGE + " = ?";
                 String[] selectionArguments = {packageName};
                 return mMqDatabaseUtils.getSoundProfilesBasedOnConditions(MediaQualityUtils
-                                .getMediaProfileColumns(includeParams),
+                                .getSoundProfileColumns(includeParams),
                         selection, selectionArguments);
             }
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<SoundProfile> getAvailableSoundProfiles(boolean includeParams, int userId) {
             if (DEBUG) {
@@ -1455,7 +1662,6 @@ public class MediaQualityService extends SystemService {
             return new ArrayList<>();
         }
 
-        @GuardedBy("mSoundProfileLock")
         @Override
         public SoundProfile getDefaultSoundProfile() {
             if (DEBUG) {
@@ -1480,7 +1686,6 @@ public class MediaQualityService extends SystemService {
             return null;
         }
 
-        @GuardedBy("mSoundProfileLock")
         @Override
         public boolean setDefaultSoundProfile(String profileId, int userId) {
             if (DEBUG) {
@@ -1501,41 +1706,11 @@ public class MediaQualityService extends SystemService {
                 Slog.e(TAG, "the longId is not found for profileId" + profileId);
                 return false;
             }
-
-            SharedPreferences.Editor editor = mSoundProfileSharedPreference.edit();
-            editor.putLong(DEFAULT_SOUND_PROFILE_ID, longId);
-            editor.apply();
-            SoundProfile soundProfile = mMqDatabaseUtils.getSoundProfile(longId);
-            PersistableBundle params = soundProfile.getParameters();
-
-            try {
-                if (mMediaQuality != null) {
-                    SoundParameters sp = new SoundParameters();
-                    // put ID in params for profile update in HAL
-                    // TODO: update HAL API for this case
-                    params.putLong(BaseParameters.PARAMETER_ID, longId);
-                    SoundParameter[] soundParameters =
-                            MediaQualityUtils.convertPersistableBundleToSoundParameterList(params);
-
-                    Parcel parcel = Parcel.obtain();
-                    setVendorSoundParameters(sp, parcel, params);
-                    sp.soundParameters = soundParameters;
-
-                    mMediaQuality.sendDefaultSoundParameters(sp);
-                    parcel.recycle();
-                    if (mMediaQuality.getInterfaceVersion() > 1) {
-                        mMediaQuality.sendDefaultSoundProfile(
-                                mHalNotifier.convertToHalSoundProfile(longId, params));
-                    }
-                    return true;
-                }
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to set default sound profile", e);
-            }
-            return false;
+            Slog.d(TAG, "setDefaultSoundProfile id: " + longId);
+            return setDefaultSoundProfileInternal(longId);
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<String> getSoundProfilePackageNames(int userId) {
             if (DEBUG) {
@@ -1549,12 +1724,12 @@ public class MediaQualityService extends SystemService {
                 Slog.e(TAG, "no permission to get sound profile package names");
                 return new ArrayList<>();
             }
-            String [] column = {BaseParameters.PARAMETER_NAME};
+            String [] column = {BaseParameters.PARAMETER_PACKAGE};
 
-            synchronized (mSoundProfileLock) {
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
                 List<SoundProfile> soundProfiles =
                         mMqDatabaseUtils.getSoundProfilesBasedOnConditions(column,
-                        null, null);
+                                null, null);
                 return soundProfiles.stream()
                         .map(SoundProfile::getPackageName)
                         .distinct()
@@ -1562,16 +1737,20 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        private String getPackageOfUid(int uid) {
-            String[] packageNames = mPackageManager.getPackagesForUid(uid);
-            if (packageNames != null && packageNames.length == 1 && !packageNames[0].isEmpty()) {
-                return packageNames[0];
-            }
-            return null;
-        }
-
         private boolean incomingPackageEqualsUidPackage(String incomingPackage, int uid) {
-            return incomingPackage.equalsIgnoreCase(getPackageOfUid(uid));
+            if (incomingPackage == null) {
+                return false;
+            }
+            String[] packages = mPackageManager.getPackagesForUid(uid);
+            if (packages == null) {
+                return false;
+            }
+            for (String pkg : packages) {
+                if (incomingPackage.equalsIgnoreCase(pkg)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private boolean hasReadColorZonesPermission(int uid, int pid) {
@@ -1587,7 +1766,8 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
 
-            UserState userState = getOrCreateUserState(UserHandle.USER_SYSTEM);
+            int callingUserId = UserHandle.getUserId(callingUid);
+            UserState userState = getOrCreateUserState(callingUserId);
             userState.mPictureProfileCallbackPidUidMap.put(callback,
                     Pair.create(callingPid, callingUid));
             userState.mPictureProfileCallbacks.register(callback);
@@ -1600,8 +1780,9 @@ public class MediaQualityService extends SystemService {
             }
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
+            int callingUserId = UserHandle.getUserId(callingUid);
 
-            UserState userState = getOrCreateUserState(UserHandle.USER_SYSTEM);
+            UserState userState = getOrCreateUserState(callingUserId);
             userState.mSoundProfileCallbackPidUidMap.put(callback,
                     Pair.create(callingPid, callingUid));
             userState.mSoundProfileCallbacks.register(callback);
@@ -1637,7 +1818,7 @@ public class MediaQualityService extends SystemService {
 
             String callingPackageName = getPackageOfUid(callingUid);
 
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 AmbientBacklightCallbackRecord record = mCallbackRecords.get(callingPackageName);
                 if (record != null) {
                     if (record.mCallback.asBinder().equals(callback.asBinder())) {
@@ -1663,7 +1844,7 @@ public class MediaQualityService extends SystemService {
                 //TODO: error handling
             }
 
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 for (AmbientBacklightCallbackRecord record : mCallbackRecords.values()) {
                     if (record.mCallback.asBinder().equals(callback.asBinder())) {
                         record.release();
@@ -1674,7 +1855,7 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mAmbientBacklightLock")
+        @GuardedBy("MediaQualityService.this.mAmbientBacklightLock")
         @Override
         public void setAmbientBacklightSettings(
                 AmbientBacklightSettings settings, int userId) {
@@ -1716,7 +1897,7 @@ public class MediaQualityService extends SystemService {
             }
         }
 
-        @GuardedBy("mAmbientBacklightLock")
+        @GuardedBy("MediaQualityService.this.mAmbientBacklightLock")
         @Override
         public void setAmbientBacklightEnabled(boolean enabled, int userId) {
             int callingUid = Binder.getCallingUid();
@@ -1748,7 +1929,7 @@ public class MediaQualityService extends SystemService {
             ParamCapability[] caps = new ParamCapability[byteArray.length];
             try {
                 mMediaQuality.getParamCaps(byteArray, caps);
-            } catch (RemoteException e) {
+            } catch (RemoteException | RuntimeException e) {
                 Slog.e(TAG, "Failed to get parameter capabilities", e);
             }
 
@@ -1781,7 +1962,7 @@ public class MediaQualityService extends SystemService {
                 try {
                     mMediaQuality.getVendorParamCaps(
                             vendorParamIdentifierArray, vendorParamCapabilities);
-                } catch (RemoteException e) {
+                } catch (RemoteException | RuntimeException e) {
                     Slog.e(TAG, "Failed to get vendor parameter capabilities", e);
                 }
             }
@@ -1839,7 +2020,7 @@ public class MediaQualityService extends SystemService {
             return pcList;
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public List<String> getPictureProfileAllowList(int userId) {
             if (DEBUG) {
@@ -1861,7 +2042,7 @@ public class MediaQualityService extends SystemService {
             return new ArrayList<>();
         }
 
-        @GuardedBy("mPictureProfileLock")
+        @GuardedBy("MediaQualityService.this.mPictureProfileLock")
         @Override
         public void setPictureProfileAllowList(List<String> packages, int userId) {
             if (DEBUG) {
@@ -1882,7 +2063,7 @@ public class MediaQualityService extends SystemService {
             });
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public List<String> getSoundProfileAllowList(int userId) {
             if (DEBUG) {
@@ -1904,7 +2085,7 @@ public class MediaQualityService extends SystemService {
             return new ArrayList<>();
         }
 
-        @GuardedBy("mSoundProfileLock")
+        @GuardedBy("MediaQualityService.this.mSoundProfileLock")
         @Override
         public void setSoundProfileAllowList(List<String> packages, int userId) {
             if (DEBUG) {
@@ -1930,7 +2111,6 @@ public class MediaQualityService extends SystemService {
             return mMediaQuality != null;
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public void setAutoPictureQualityEnabled(boolean enabled, int userId) {
             int callingUid = Binder.getCallingUid();
@@ -1941,12 +2121,12 @@ public class MediaQualityService extends SystemService {
                             null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     return;
                 }
-                synchronized (mPictureProfileLock) {
+                IMediaQuality localHal = mMediaQuality;
+
+                if (localHal != null) {
                     try {
-                        if (mMediaQuality != null) {
-                            if (mMediaQuality.isAutoPqSupported()) {
-                                mMediaQuality.setAutoPqEnabled(enabled);
-                            }
+                        if (localHal.isAutoPqSupported()) {
+                            localHal.setAutoPqEnabled(enabled);
                         }
                     } catch (RemoteException e) {
                         Slog.e(TAG, "Failed to set auto picture quality", e);
@@ -1955,24 +2135,21 @@ public class MediaQualityService extends SystemService {
             });
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public boolean isAutoPictureQualityEnabled(int userId) {
-            synchronized (mPictureProfileLock) {
+            IMediaQuality localHal = mMediaQuality;
+            if (localHal != null) {
                 try {
-                    if (mMediaQuality != null) {
-                        if (mMediaQuality.isAutoPqSupported()) {
-                            return mMediaQuality.getAutoPqEnabled();
-                        }
+                    if (localHal.isAutoPqSupported()) {
+                        return localHal.getAutoPqEnabled();
                     }
                 } catch (RemoteException e) {
                     Slog.e(TAG, "Failed to get auto picture quality", e);
                 }
-                return false;
             }
+            return false;
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public void setSuperResolutionEnabled(boolean enabled, int userId) {
             int callingUid = Binder.getCallingUid();
@@ -1983,12 +2160,11 @@ public class MediaQualityService extends SystemService {
                             null, PictureProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     return;
                 }
-                synchronized (mPictureProfileLock) {
+                IMediaQuality localHal = mMediaQuality;
+                if (localHal != null) {
                     try {
-                        if (mMediaQuality != null) {
-                            if (mMediaQuality.isAutoSrSupported()) {
-                                mMediaQuality.setAutoSrEnabled(enabled);
-                            }
+                        if (localHal.isAutoSrSupported()) {
+                            localHal.setAutoSrEnabled(enabled);
                         }
                     } catch (RemoteException e) {
                         Slog.e(TAG, "Failed to set super resolution", e);
@@ -1997,24 +2173,21 @@ public class MediaQualityService extends SystemService {
             });
         }
 
-        @GuardedBy("mPictureProfileLock")
         @Override
         public boolean isSuperResolutionEnabled(int userId) {
-            synchronized (mPictureProfileLock) {
+            IMediaQuality localHal = mMediaQuality;
+            if (localHal != null) {
                 try {
-                    if (mMediaQuality != null) {
-                        if (mMediaQuality.isAutoSrSupported()) {
-                            return mMediaQuality.getAutoSrEnabled();
-                        }
+                    if (localHal.isAutoSrSupported()) {
+                        return localHal.getAutoSrEnabled();
                     }
                 } catch (RemoteException e) {
                     Slog.e(TAG, "Failed to get super resolution", e);
                 }
-                return false;
             }
+            return false;
         }
 
-        @GuardedBy("mSoundProfileLock")
         @Override
         public void setAutoSoundQualityEnabled(boolean enabled, int userId) {
             int callingUid = Binder.getCallingUid();
@@ -2027,13 +2200,12 @@ public class MediaQualityService extends SystemService {
                             + "no permission to set auto sound quality enabled");
                     return;
                 }
+                IMediaQuality localHal = mMediaQuality;
 
-                synchronized (mSoundProfileLock) {
+                if (localHal != null) {
                     try {
-                        if (mMediaQuality != null) {
-                            if (mMediaQuality.isAutoAqSupported()) {
-                                mMediaQuality.setAutoAqEnabled(enabled);
-                            }
+                        if (localHal.isAutoAqSupported()) {
+                            localHal.setAutoAqEnabled(enabled);
                         }
                     } catch (RemoteException e) {
                         Slog.e(TAG, "Failed to set auto sound quality", e);
@@ -2042,21 +2214,19 @@ public class MediaQualityService extends SystemService {
             });
         }
 
-        @GuardedBy("mSoundProfileLock")
         @Override
         public boolean isAutoSoundQualityEnabled(int userId) {
-            synchronized (mSoundProfileLock) {
+            IMediaQuality localHal = mMediaQuality;
+            if (localHal != null) {
                 try {
-                    if (mMediaQuality != null) {
-                        if (mMediaQuality.isAutoAqSupported()) {
-                            return mMediaQuality.getAutoAqEnabled();
-                        }
+                    if (localHal.isAutoAqSupported()) {
+                        return localHal.getAutoAqEnabled();
                     }
                 } catch (RemoteException e) {
                     Slog.e(TAG, "Failed to get auto sound quality", e);
                 }
-                return false;
             }
+            return false;
         }
 
         @Override
@@ -2116,37 +2286,330 @@ public class MediaQualityService extends SystemService {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
 
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "setEqualizerSettings: no permission to set equalizer settings");
+                return;
+            }
+
+            if (settings == null) {
+                Slog.e(TAG, "setEqualizerSettings: provided detail is null");
+                return;
+            }
+
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
+                if (mMediaQuality != null) {
+                    try {
+                        android.hardware.tv.mediaquality.EqualizerDetail halDetail =
+                                MediaQualityUtils.convertToHalEqualizerDetail(settings);
+                        if (halDetail != null) {
+                            mMediaQuality.setEqualizerSettings(halDetail);
+                        }
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Failed to set equalizer settings to HAL", e);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public DolbyAudioProcessingCapabilities getDolbyAudioProcessingCapabilities(int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "getDolbyAudioProcessingCapabilities");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "getDolbyAudioProcessingCapabilities: "
+                        + "no permission to get dolby capabilities");
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                return null;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    android.hardware.tv.mediaquality.DolbyAudioProcessingCapabilities halCaps =
+                            mMediaQuality.getDolbyAudioProcessingCapabilities();
+                    return MediaQualityUtils
+                            .convertToFrameworkDolbyAudioProcessingCapabilities(halCaps);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to get dolby capabilities from HAL", e);
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public DolbyAudioProcessingSettings getDolbyAudioProcessingSettings(int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "getDolbyAudioProcessingSettings");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "getDolbyAudioProcessingSettings: no permission to get dolby settings");
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                return null;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    android.hardware.tv.mediaquality.DolbyAudioProcessing halSettings =
+                            mMediaQuality.getDolbyAudioProcessingSettings();
+                    return MediaQualityUtils
+                            .convertToFrameworkDolbyAudioProcessingSettings(halSettings);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to get dolby settings from HAL", e);
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public void setDolbyAudioProcessingSettings(
+                DolbyAudioProcessingSettings settings, int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "setDolbyAudioProcessingSettings");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "setDolbyAudioProcessingSettings: "
+                        + "no permission to set dolby settings");
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                return;
+            }
+
+            if (settings == null) {
+                Slog.e(TAG, "setDolbyAudioProcessingSettings: provided settings is null");
+                return;
+            }
+
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
+                if (mMediaQuality != null) {
+                    try {
+                        android.hardware.tv.mediaquality.DolbyAudioProcessing halSettings =
+                                MediaQualityUtils.convertToHalDolbyAudioProcessing(settings);
+                        if (halSettings != null) {
+                            mMediaQuality.setDolbyAudioProcessingSettings(halSettings);
+                        }
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Failed to set dolby settings to HAL", e);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public DtsVirtualXCapabilities getDtsVirtualXCapabilities(int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "getDtsVirtualXCapabilities");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "getDtsVirtualXCapabilities: "
+                        + "no permission to get dts capabilities");
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                return null;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    android.hardware.tv.mediaquality.DtsVirtualXCapabilities halCaps =
+                            mMediaQuality.getDtsVirtualXCapabilities();
+                    return MediaQualityUtils
+                            .convertToFrameworkDtsVirtualXCapabilities(halCaps);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to get dts capabilities from HAL", e);
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public DtsVirtualXSettings getDtsVirtualXSettings(int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "getDtsVirtualXSettings");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+            if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
+                Slog.e(TAG, "getDtsVirtualXSettings: no permission to get dts settings");
+                mMqManagerNotifier.notifyOnSoundProfileError(
+                        null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
+                return null;
+            }
+
+            if (mMediaQuality != null) {
+                try {
+                    android.hardware.tv.mediaquality.DtsVirtualX halSettings =
+                            mMediaQuality.getDtsVirtualXSettings();
+                    return MediaQualityUtils
+                            .convertToFrameworkDtsVirtualXSettings(halSettings);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to get dts settings from HAL", e);
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public void setDtsVirtualXSettings(DtsVirtualXSettings settings, int userId) {
+            if (DEBUG) {
+                Slog.d(TAG, "setDtsVirtualXSettings");
+            }
+            int callingUid = Binder.getCallingUid();
+            int callingPid = Binder.getCallingPid();
+
             mHandler.post(() -> {
                 if (!hasGlobalSoundQualityServicePermission(callingUid, callingPid)) {
-                    Slog.e(TAG, "setEqualizerSettings: no permission to set equalizer settings");
+                    Slog.e(TAG, "setDtsVirtualXSettings: "
+                            + "no permission to set dts settings");
+                    mMqManagerNotifier.notifyOnSoundProfileError(
+                            null, SoundProfile.ERROR_NO_PERMISSION, callingUid, callingPid);
                     return;
                 }
 
                 if (settings == null) {
-                    Slog.e(TAG, "setEqualizerSettings: provided detail is null");
+                    Slog.e(TAG, "setDtsVirtualXSettings: provided settings is null");
                     return;
                 }
 
-                synchronized (mSoundProfileLock) {
+                synchronized (MediaQualityService.this.mSoundProfileLock) {
                     if (mMediaQuality != null) {
                         try {
-                            android.hardware.tv.mediaquality.EqualizerDetail halDetail =
-                                    MediaQualityUtils.convertToHalEqualizerDetail(settings);
-                            if (halDetail != null) {
-                                mMediaQuality.setEqualizerSettings(halDetail);
+                            android.hardware.tv.mediaquality.DtsVirtualX halSettings =
+                                    MediaQualityUtils.convertToHalDtsVirtualX(settings);
+                            if (halSettings != null) {
+                                mMediaQuality.setDtsVirtualXSettings(halSettings);
                             }
                         } catch (RemoteException e) {
-                            Slog.e(TAG, "Failed to set equalizer settings to HAL", e);
+                            Slog.e(TAG, "Failed to set dts settings to HAL", e);
                         }
                     }
                 }
             });
         }
 
-        @GuardedBy("mAmbientBacklightLock")
+        @GuardedBy("MediaQualityService.this.mAmbientBacklightLock")
         @Override
         public boolean isAmbientBacklightEnabled(int userId) {
             return false;
+        }
+    }
+
+    @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+    private PictureProfile getPictureProfileInternal(int type, String name, boolean includeParams,
+            @Nullable String packageName) {
+        if (type == PictureProfile.TYPE_APPLICATION && packageName == null) {
+            return null;
+        }
+        synchronized (MediaQualityService.this.mPictureProfileLock) {
+            for (PictureProfile cachedProfile : mBaseProfiles.values()) {
+                if (cachedProfile.getProfileType() == type
+                        && TextUtils.equals(cachedProfile.getName(), name)
+                        && TextUtils.equals(cachedProfile.getPackageName(), packageName)
+                        && cachedProfile.getInputId() == null) {
+                    if (!includeParams) {
+                        return new PictureProfile.Builder(cachedProfile)
+                                .setParameters(new PersistableBundle())
+                                .build();
+                    }
+                    return cachedProfile;
+                }
+            }
+        }
+
+        StringBuilder selection = new StringBuilder();
+        selection.append(BaseParameters.PARAMETER_TYPE).append(" = ? AND ")
+                .append(BaseParameters.PARAMETER_NAME).append(" = ? AND ")
+                .append(BaseParameters.PARAMETER_INPUT_ID).append(" IS NULL");
+        List<String> selectionArguments = new ArrayList<>();
+        selectionArguments.add(Integer.toString(type));
+        selectionArguments.add(name);
+        if (packageName != null) {
+            selection.append(" AND ").append(BaseParameters.PARAMETER_PACKAGE).append(" = ?");
+            selectionArguments.add(packageName);
+        }
+
+        synchronized (MediaQualityService.this.mPictureProfileLock) {
+            try (
+                    Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
+                            mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
+                            MediaQualityUtils.getPictureProfileColumns(
+                                    includeParams),
+                            selection.toString(),
+                            selectionArguments.toArray(new String[0]))
+            ) {
+                int count = cursor.getCount();
+                if (count == 0) {
+                    Slog.e(TAG, "getPictureProfile: "
+                            + "no picture profile found for " + name
+                            + (packageName != null ? " and package " + packageName : ""));
+                    return null;
+                }
+                if (count > 1) {
+                    Log.wtf(TAG,
+                            TextUtils.formatSimple("%d entries found for type=%d and name=%s "
+                                            + "in %s. Should only ever be 0 or 1.",
+                                    count, type, name,
+                                    mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME));
+                    return null;
+                }
+                cursor.moveToFirst();
+                return MediaQualityUtils.convertCursorToPictureProfileWithTempId(cursor,
+                        mPictureProfileTempIdMap);
+            }
+        }
+    }
+
+    @GuardedBy("MediaQualityService.this.mSoundProfileLock")
+    private SoundProfile getSoundProfileInternal(int type, String name, boolean includeParams,
+            @Nullable String packageName) {
+        if (type == SoundProfile.TYPE_APPLICATION && packageName == null) {
+            return null;
+        }
+        StringBuilder selection = new StringBuilder();
+        selection.append(BaseParameters.PARAMETER_TYPE).append(" = ? AND ")
+                .append(BaseParameters.PARAMETER_NAME).append(" = ?");
+        List<String> selectionArguments = new ArrayList<>();
+        selectionArguments.add(String.valueOf(type));
+        selectionArguments.add(name);
+        if (packageName != null) {
+            selection.append(" AND ").append(BaseParameters.PARAMETER_PACKAGE).append(" = ?");
+            selectionArguments.add(packageName);
+        }
+
+        synchronized (MediaQualityService.this.mSoundProfileLock) {
+            try (
+                    Cursor cursor = mMqDatabaseUtils.getCursorAfterQuerying(
+                            mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
+                            MediaQualityUtils.getSoundProfileColumns(
+                                    includeParams),
+                            selection.toString(),
+                            selectionArguments.toArray(new String[0]))
+            ) {
+                int count = cursor.getCount();
+                if (count == 0) {
+                    Slog.e(TAG, "getSoundProfileInternal: count is 0, no sound profile found");
+                    return null;
+                }
+                if (count > 1) {
+                    Log.wtf(TAG, TextUtils.formatSimple(String.valueOf(Locale.US), "%d "
+                                    + "entries found for name=%s in %s. Should only ever "
+                                    + "be 0 or 1.", count, name,
+                            mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME));
+                    return null;
+                }
+                cursor.moveToFirst();
+                return MediaQualityUtils.convertCursorToSoundProfileWithTempId(cursor,
+                        mSoundProfileTempIdMap);
+            }
         }
     }
 
@@ -2154,40 +2617,39 @@ public class MediaQualityService extends SystemService {
         int callingUid = Binder.getCallingUid();
         int callingPid = Binder.getCallingPid();
         PictureProfile pp = mMqDatabaseUtils.getPictureProfile(dbId);
+
+        if (pp == null) {
+            Slog.w(TAG, "PictureProfile not found for HAL update on ID: " + dbId);
+            return;
+        }
+
+        PictureProfile updatedProfile = new PictureProfile.Builder(pp)
+                .setParameters(bundle)
+                .build();
+
         ContentValues values = MediaQualityUtils.getContentValues(dbId,
-                pp.getProfileType(),
-                pp.getName(),
-                pp.getPackageName(),
-                pp.getInputId(),
-                bundle);
+                updatedProfile.getProfileType(),
+                updatedProfile.getName(),
+                updatedProfile.getPackageName(),
+                updatedProfile.getInputId(),
+                updatedProfile.getParameters(),
+                updatedProfile.getStreamStatusVariants());
 
         updateDatabaseOnPictureProfileAndNotifyManager(
-                values, bundle, callingUid, callingPid, false);
+                values, updatedProfile, callingUid, callingPid, false);
     }
 
-    public void updateDatabaseOnPictureProfileAndNotifyManager(
-            ContentValues values, PersistableBundle bundle, int uid, int pid, boolean notifyHal) {
-        SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
-        db.replace(mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
-                null, values);
-        Long dbId = values.getAsLong(BaseParameters.PARAMETER_ID);
-        mMqManagerNotifier.notifyOnPictureProfileUpdated(mPictureProfileTempIdMap.getValue(dbId),
-                mMqDatabaseUtils.getPictureProfile(dbId, true), uid, pid);
-        if (notifyHal) {
-            mHalNotifier.notifyHalOnPictureProfileChange(dbId, bundle);
-        }
-    }
-    /**
-     * An overloaded version that avoids a redundant database query by accepting an
-     * in-memory PictureProfile object for notifications.
-     */
     public void updateDatabaseOnPictureProfileAndNotifyManager(
             ContentValues values, PictureProfile profile, int uid, int pid, boolean notifyHal) {
         SQLiteDatabase db = mMediaQualityDbHelper.getWritableDatabase();
         db.replace(mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
                 null, values);
         Long dbId = values.getAsLong(BaseParameters.PARAMETER_ID);
-        mMqManagerNotifier.notifyOnPictureProfileUpdated(mPictureProfileTempIdMap.getValue(dbId),
+        String tempId;
+        synchronized (MediaQualityService.this.mPictureProfileLock) {
+            tempId = mPictureProfileTempIdMap.getValue(dbId);
+        }
+        mMqManagerNotifier.notifyOnPictureProfileUpdated(tempId,
                 profile, uid, pid);
         if (notifyHal) {
             mHalNotifier.notifyHalOnPictureProfileChange(dbId, profile.getParameters());
@@ -2215,8 +2677,13 @@ public class MediaQualityService extends SystemService {
         db.replace(mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
                 null, values);
         Long dbId = values.getAsLong(BaseParameters.PARAMETER_ID);
-        mMqManagerNotifier.notifyOnSoundProfileUpdated(mSoundProfileTempIdMap.getValue(dbId),
-                mMqDatabaseUtils.getSoundProfile(dbId), uid, pid);
+        String tempId;
+        synchronized (MediaQualityService.this.mSoundProfileLock) {
+            tempId = mSoundProfileTempIdMap.getValue(dbId);
+        }
+        SoundProfile sp = mMqDatabaseUtils.getSoundProfile(dbId);
+        mMqManagerNotifier.notifyOnSoundProfileUpdated(tempId,
+                sp, uid, pid);
         if (notifyHal) {
             mHalNotifier.notifyHalOnSoundProfileChange(dbId, bundle);
         }
@@ -2226,7 +2693,7 @@ public class MediaQualityService extends SystemService {
             RemoteCallbackList<IPictureProfileCallback> {
         @Override
         public void onCallbackDied(IPictureProfileCallback callback) {
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 for (int i = 0; i < mUserStates.size(); i++) {
                     int userId = mUserStates.keyAt(i);
                     UserState userState = getOrCreateUserState(userId);
@@ -2240,7 +2707,7 @@ public class MediaQualityService extends SystemService {
             RemoteCallbackList<ISoundProfileCallback> {
         @Override
         public void onCallbackDied(ISoundProfileCallback callback) {
-            synchronized (mSoundProfileLock) {
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
                 for (int i = 0; i < mUserStates.size(); i++) {
                     int userId = mUserStates.keyAt(i);
                     UserState userState = getOrCreateUserState(userId);
@@ -2254,7 +2721,7 @@ public class MediaQualityService extends SystemService {
             RemoteCallbackList<IActiveProcessingPictureListener> {
         @Override
         public void onCallbackDied(IActiveProcessingPictureListener l) {
-            synchronized (mPictureProfileLock) {
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
                 for (int i = 0; i < mUserStates.size(); i++) {
                     int userId = mUserStates.keyAt(i);
                     UserState userState = getOrCreateUserState(userId);
@@ -2305,16 +2772,16 @@ public class MediaQualityService extends SystemService {
         UserState userState = getUserState(userId);
         if (userState == null) {
             userState = new UserState(mContext, userId);
-            synchronized (mUserStateLock) {
+            synchronized (MediaQualityService.this.mUserStateLock) {
                 mUserStates.put(userId, userState);
             }
         }
         return userState;
     }
 
-    @GuardedBy("mUserStateLock")
+    @GuardedBy("MediaQualityService.this.mUserStateLock")
     private UserState getUserState(int userId) {
-        synchronized (mUserStateLock) {
+        synchronized (MediaQualityService.this.mUserStateLock) {
             return mUserStates.get(userId);
         }
     }
@@ -2331,7 +2798,8 @@ public class MediaQualityService extends SystemService {
 
             try (Cursor cursor = getCursorAfterQuerying(
                     mMediaQualityDbHelper.PICTURE_QUALITY_TABLE_NAME,
-                    MediaQualityUtils.getMediaProfileColumns(includeParams), selection,
+                    MediaQualityUtils.getPictureProfileColumns(
+                            includeParams), selection,
                     selectionArguments)) {
                 int count = cursor.getCount();
                 if (count == 0) {
@@ -2373,7 +2841,8 @@ public class MediaQualityService extends SystemService {
 
             try (Cursor cursor = getCursorAfterQuerying(
                     mMediaQualityDbHelper.SOUND_QUALITY_TABLE_NAME,
-                    MediaQualityUtils.getMediaProfileColumns(includeParams), selection,
+                    MediaQualityUtils.getSoundProfileColumns(
+                            includeParams), selection,
                     selectionArguments)) {
                 int count = cursor.getCount();
                 if (count == 0) {
@@ -2464,6 +2933,8 @@ public class MediaQualityService extends SystemService {
             UserState userState = getOrCreateUserState(UserHandle.USER_SYSTEM);
             int n = userState.mPictureProfileCallbacks.beginBroadcast();
 
+            String profilePackageName = getPictureProfilePackageName(profileId, profile);
+
             for (int i = 0; i < n; ++i) {
                 IPictureProfileCallback callback =
                         userState.mPictureProfileCallbacks.getBroadcastItem(i);
@@ -2480,12 +2951,17 @@ public class MediaQualityService extends SystemService {
                         continue;
                     }
 
+                    boolean isPackageOwner = profilePackageName != null
+                            && profilePackageName.equalsIgnoreCase(getPackageOfUid(pidUid.second));
+
                     if ((pidUid.first == pid && pidUid.second == uid)
                             || (hasGlobalPictureQualityServicePermission(
-                                    pidUid.second, pidUid.first))) {
+                            pidUid.second, pidUid.first))
+                            || isPackageOwner) {
 
                         if (profile != null
-                                && profile.getProfileType() == PictureProfile.TYPE_SYSTEM) {
+                                && (profile.getProfileType() == PictureProfile.TYPE_SYSTEM
+                                        || isPackageOwner)) {
                             switch (mode) {
                                 case ProfileModes.ADD ->
                                         callback.onPictureProfileAdded(profileId, profile);
@@ -2566,6 +3042,8 @@ public class MediaQualityService extends SystemService {
             UserState userState = getOrCreateUserState(UserHandle.USER_SYSTEM);
             int n = userState.mSoundProfileCallbacks.beginBroadcast();
 
+            String profilePackageName = getSoundProfilePackageName(profileId, profile);
+
             for (int i = 0; i < n; ++i) {
                 ISoundProfileCallback callback =
                         userState.mSoundProfileCallbacks.getBroadcastItem(i);
@@ -2578,12 +3056,17 @@ public class MediaQualityService extends SystemService {
                         continue;
                     }
 
+                    boolean isPackageOwner = profilePackageName != null
+                            && profilePackageName.equalsIgnoreCase(getPackageOfUid(pidUid.second));
+
                     if ((pidUid.first == pid && pidUid.second == uid)
                             || (hasGlobalSoundQualityServicePermission(
-                                    pidUid.second, pidUid.first))) {
+                            pidUid.second, pidUid.first))
+                            || isPackageOwner) {
 
                         if (profile != null
-                                && profile.getProfileType() == SoundProfile.TYPE_SYSTEM) {
+                                && (profile.getProfileType() == SoundProfile.TYPE_SYSTEM
+                                        || isPackageOwner)) {
                             switch (mode) {
                                 case ProfileModes.ADD ->
                                         callback.onSoundProfileAdded(profileId, profile);
@@ -2617,6 +3100,54 @@ public class MediaQualityService extends SystemService {
             userState.mSoundProfileCallbacks.finishBroadcast();
         }
 
+        private String getPictureProfilePackageName(
+                String profileId, @Nullable PictureProfile profile) {
+            if (profile != null) {
+                return profile.getPackageName();
+            }
+            if (profileId == null) {
+                return null;
+            }
+            Long dbId;
+            synchronized (MediaQualityService.this.mPictureProfileLock) {
+                dbId = mPictureProfileTempIdMap.getKey(profileId);
+                if (dbId != null) {
+                    PictureProfile cachedProfile = mOriginalHandleToCurrentPictureProfile.get(dbId);
+                    if (cachedProfile != null) {
+                        return cachedProfile.getPackageName();
+                    }
+                }
+            }
+            if (dbId != null) {
+                PictureProfile dbProfile = mMqDatabaseUtils.getPictureProfile(dbId, true);
+                if (dbProfile != null) {
+                    return dbProfile.getPackageName();
+                }
+            }
+            return null;
+        }
+
+        private String getSoundProfilePackageName(
+                String profileId, @Nullable SoundProfile profile) {
+            if (profile != null) {
+                return profile.getPackageName();
+            }
+            if (profileId == null) {
+                return null;
+            }
+            Long dbId;
+            synchronized (MediaQualityService.this.mSoundProfileLock) {
+                dbId = mSoundProfileTempIdMap.getKey(profileId);
+            }
+            if (dbId != null) {
+                SoundProfile dbProfile = mMqDatabaseUtils.getSoundProfile(dbId, true);
+                if (dbProfile != null) {
+                    return dbProfile.getPackageName();
+                }
+            }
+            return null;
+        }
+
         private MqManagerNotifier() {
 
         }
@@ -2637,7 +3168,7 @@ public class MediaQualityService extends SystemService {
                                     + " value: " + value);
                         }
                     }
-                    synchronized (mPictureProfileLock) {
+                    synchronized (MediaQualityService.this.mPictureProfileLock) {
                         Long originalHandle = mCurrentPictureHandleToOriginal.getValue(dbId);
                         if (originalHandle != null) {
                             // the original id is used in HAL because of status change
@@ -2647,32 +3178,75 @@ public class MediaQualityService extends SystemService {
                             }
                         }
                     }
+                    PictureProfile profile = mMqDatabaseUtils.getPictureProfile(dbId, true);
+                    Map<String, PersistableBundle> variants = null;
+                    if (profile != null) {
+                        variants = profile.getStreamStatusVariants();
+                        if (params == null) {
+                            params = profile.getParameters();
+                        }
+                    }
                     mPpChangedListener.onPictureProfileChanged(convertToHalPictureProfile(idForHal,
-                            params));
+                            params, variants));
                 } catch (RemoteException e) {
                     Slog.e(TAG, "Failed to notify HAL on picture profile change.", e);
                 }
             }
         }
 
-        private android.hardware.tv.mediaquality.PictureProfile convertToHalPictureProfile(Long id,
+        private void notifyHalOnPictureProfileVariantChange(Long dbId, String streamStatus,
                 PersistableBundle params) {
+            if (mPpChangedListener != null) {
+                try {
+                    Long idForHal = dbId;
+                    synchronized (MediaQualityService.this.mPictureProfileLock) {
+                        Long originalHandle = mCurrentPictureHandleToOriginal.getValue(dbId);
+                        if (originalHandle != null) {
+                            idForHal = originalHandle;
+                        }
+                    }
+                    byte halStreamStatus = mPictureProfileAdjListener.toHalStatus(streamStatus);
+                    PictureParameters pictureParameters = new PictureParameters();
+                    int halVersion = 1;
+                    if (mMediaQuality != null) {
+                        halVersion = mMediaQuality.getInterfaceVersion();
+                    }
+                    pictureParameters.pictureParameters =
+                            MediaQualityUtils.convertPersistableBundleToPictureParameterList(
+                                    params, halVersion);
+                    setVendorPictureParameters(pictureParameters, params);
+                    mPpChangedListener.onPictureProfileVariantChanged(
+                            idForHal, halStreamStatus, pictureParameters);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to notify HAL on picture profile variant change.", e);
+                }
+            }
+        }
+
+        private android.hardware.tv.mediaquality.PictureProfile convertToHalPictureProfile(Long id,
+                PersistableBundle params, Map<String, PersistableBundle> variants) {
             PictureParameters pictureParameters = new PictureParameters();
+            int halVersion = 1;
+            try {
+                if (mMediaQuality != null) {
+                    halVersion = mMediaQuality.getInterfaceVersion();
+                }
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to get hal version", e);
+            }
             pictureParameters.pictureParameters =
                     MediaQualityUtils.convertPersistableBundleToPictureParameterList(
-                            params);
+                            params, halVersion);
 
-            Parcel parcel = Parcel.obtain();
-            if (params != null) {
-                setVendorPictureParameters(pictureParameters, parcel, params);
-            }
+            setVendorPictureParameters(pictureParameters, params);
 
             android.hardware.tv.mediaquality.PictureProfile toReturn =
                     new android.hardware.tv.mediaquality.PictureProfile();
             toReturn.pictureProfileId = id;
             toReturn.parameters = pictureParameters;
+            toReturn.streamStatusConfiguration = MediaQualityUtils
+                    .convertVariantsToStreamStatusConfiguration(variants, halVersion);
 
-            parcel.recycle();
             return toReturn;
         }
 
@@ -2691,20 +3265,24 @@ public class MediaQualityService extends SystemService {
         private android.hardware.tv.mediaquality.SoundProfile convertToHalSoundProfile(Long id,
                 PersistableBundle params) {
             SoundParameters soundParameters = new SoundParameters();
-            soundParameters.soundParameters =
-                    MediaQualityUtils.convertPersistableBundleToSoundParameterList(params);
-
-            Parcel parcel = Parcel.obtain();
-            if (params != null) {
-                setVendorSoundParameters(soundParameters, parcel, params);
+            int halVersion = 1;
+            try {
+                if (mMediaQuality != null) {
+                    halVersion = mMediaQuality.getInterfaceVersion();
+                }
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to get hal version", e);
             }
+            soundParameters.soundParameters = MediaQualityUtils
+                    .convertPersistableBundleToSoundParameterList(params, halVersion);
+
+            setVendorSoundParameters(soundParameters, params);
 
             android.hardware.tv.mediaquality.SoundProfile toReturn =
                     new android.hardware.tv.mediaquality.SoundProfile();
             toReturn.soundProfileId = id;
             toReturn.parameters = soundParameters;
 
-            parcel.recycle();
             return toReturn;
         }
 
@@ -2738,7 +3316,7 @@ public class MediaQualityService extends SystemService {
 
         @Override
         public void binderDied() {
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 mCallbackRecords.remove(mPackageName);
             }
         }
@@ -2759,7 +3337,7 @@ public class MediaQualityService extends SystemService {
                     for (android.hardware.tv.mediaquality.PictureParameter param : params) {
                         if (param.getTag() == PictureParameter.activeProfile
                                 && !param.getActiveProfile()) {
-                            synchronized (mPictureProfileLock) {
+                            synchronized (MediaQualityService.this.mPictureProfileLock) {
                                 mOriginalHandleToCurrentPictureProfile.remove(dbId);
                                 mCurrentPictureHandleToOriginal.removeValue(dbId);
                             }
@@ -2851,154 +3429,132 @@ public class MediaQualityService extends SystemService {
                         + " and status is " + streamStatus);
             }
             mHandler.post(() -> {
-                synchronized (mPictureProfileLock) {
-                    // get from map if exists
+                synchronized (MediaQualityService.this.mPictureProfileLock) {
+                    // Retrieve the previous profile from the in-memory map or database.
                     PictureProfile previous = mOriginalHandleToCurrentPictureProfile
                             .get(profileHandle);
                     if (previous == null) {
-                        Slog.d(TAG, "Previous profile not in the map");
-                        // get from DB if not exists
                         previous = mMqDatabaseUtils.getPictureProfile(profileHandle);
                         if (previous == null) {
-                            Slog.d(TAG, "Previous profile not in the database");
                             return;
                         }
                     }
+
+                    // Parse the profile name and identify the current active stream status.
                     String[] arr = splitNameAndStatus(previous.getName());
                     String profileName = arr[0];
-                    String profileStatus = arr[1];
-                    if (status != StreamStatus.SDR) {
-                        // TODO: merge SDR handling
-                        if (isSameStatus(profileStatus, status)) {
-                            Slog.d(TAG, "The current status is the same as new status");
-                            return;
-                        }
+                    String profileStatus = mActiveStreamStatusMap.getOrDefault(profileHandle,
+                            arr[1].isEmpty() ? PictureProfile.STATUS_SDR : arr[1]);
 
-                        // to new status
-                        String newStatus = toPictureProfileStatus(status);
-                        if (newStatus.isEmpty()) {
-                            Slog.d(TAG, "new status is not a supported status");
-                            return;
-                        }
-                        Slog.d(TAG, "The new status is " + newStatus);
-                        String selection = BaseParameters.PARAMETER_TYPE + " = ? AND "
-                                + BaseParameters.PARAMETER_PACKAGE + " = ? AND "
-                                + BaseParameters.PARAMETER_NAME + " = ?";
-                        List<String> selectionArguments = new ArrayList<>();
-                        selectionArguments.add(Integer.toString(previous.getProfileType()));
-                        selectionArguments.add(previous.getPackageName());
-                        selectionArguments.add(profileName + "/" + newStatus);
-                        if (previous.getInputId() != null) {
-                            if (DEBUG) {
-                                Slog.d(TAG, "onStreamStatusChanged: "
-                                        + "The input is not null for previous picture profile");
-                            }
-                            selection += " AND " + BaseParameters.PARAMETER_INPUT_ID + " = ?";
-                            selectionArguments.add(previous.getInputId());
-                        }
-                        if (DEBUG) {
-                            Slog.d(TAG, "onStreamStatusChanged: "
-                                    + "The selection is " + selection
-                                    + " The selection argument is " + selectionArguments);
-                        }
-                        List<PictureProfile> list =
-                                mMqDatabaseUtils.getPictureProfilesBasedOnConditions(
-                                        MediaQualityUtils.getMediaProfileColumns(true),
-                                        selection,
-                                        selectionArguments.toArray(new String[0]));
-                        if (list.isEmpty()) {
-                            if (DEBUG) {
-                                Slog.d(TAG, "The picture profile list is empty");
-                            }
-                            // Short term solution for b/422302653.
-                            // This has been fixed by b/442893627.
-                            // Signal the HAL when the request stream status is not created by the
-                            // APK.
-                            PictureProfile currentSdr = getSdrPictureProfile(profileName, previous);
-                            if (currentSdr == null) {
-                                Slog.d(TAG, "The current SDR profile is null");
-                                return;
-                            }
-                            PersistableBundle currentSdrParameter = currentSdr.getParameters();
-                            currentSdrParameter.putString(
-                                    STREAM_STATUS_NOT_CREATED, newStatus);
-                            // Add previous stream status information so that application can use
-                            // this flag to indicate that there is a onStreamStatusChange.
-                            currentSdrParameter.putString(PREVIOUS_STREAM_STATUS, profileStatus);
-                            // PREVIOUS_STREAM_STATUS is used for one time, so copy the current
-                            // profile
-                            PictureProfile currentCopy = PictureProfile.copyFrom(currentSdr);
-                            currentCopy.addStringParameter(PREVIOUS_STREAM_STATUS, profileStatus);
-                            putCurrentPictureProfile(profileHandle, currentSdr.getHandle().getId(),
-                                    currentSdr);
-                            mMqManagerNotifier.notifyOnPictureProfileUpdated(
-                                    currentCopy.getProfileId(), currentCopy, Process.INVALID_UID,
-                                    Process.INVALID_PID);
+                    // Convert HAL status to string. Ignore unsupported statuses.
+                    String newStatus = toPictureProfileStatus(status);
+                    if (newStatus.isEmpty()) {
+                        return;
+                    }
 
-                            mPictureProfileForHal.add(profileHandle);
-                            mPictureProfileForHal.add(currentSdr.getHandle().getId());
-                            mHalNotifier.notifyHalOnPictureProfileChange(profileHandle,
-                                    currentSdrParameter);
+                    // Skip transition if the status remains unchanged.
+                    if (isSameStatus(profileStatus, status)
+                            || (status == StreamStatus.SDR && isSdr(profileStatus))) {
+                        return;
+                    }
 
-                            Slog.d(TAG, "Picture profile not found for status: " + newStatus);
-                            return;
-                        }
-                        PictureProfile current = list.get(0);
-                        PersistableBundle currentProfileParameters = current.getParameters();
-                        // Add previous stream status information so that application can use this
-                        // flag to indicate that there is a onStreamStatusChange.
-                        currentProfileParameters.putString(PREVIOUS_STREAM_STATUS, profileStatus);
-                        // PREVIOUS_STREAM_STATUS is used for one time, so copy the current profile
-                        PictureProfile currentCopy = PictureProfile.copyFrom(current);
-                        currentCopy.addStringParameter(PREVIOUS_STREAM_STATUS, profileStatus);
-                        putCurrentPictureProfile(profileHandle, current.getHandle().getId(),
-                                current);
-                        // TODO: use package name to notify
-                        mMqManagerNotifier.notifyOnPictureProfileUpdated(
-                                currentCopy.getProfileId(), currentCopy, Process.INVALID_UID,
-                                Process.INVALID_PID);
+                    // The SDR profile acts as the base profile for HDR variants.
+                    PictureProfile currentSdr = getSdrPictureProfile(profileName, previous);
+                    if (currentSdr == null) {
+                        return;
+                    }
 
-                        mPictureProfileForHal.add(profileHandle);
-                        mPictureProfileForHal.add(current.getHandle().getId());
-                        mHalNotifier.notifyHalOnPictureProfileChange(profileHandle,
-                                currentProfileParameters);
+                    // Handle transitions back to SDR.
+                    if (status == StreamStatus.SDR) {
+                        Map<String, PersistableBundle> variants =
+                                currentSdr.getStreamStatusVariants();
+                        // If returning from a grouped variant, no HAL IPC is needed.
+                        boolean wasVariant = variants != null
+                                && variants.containsKey(profileStatus);
+                        notifyProfileUpdateForStreamStatus(profileHandle, currentSdr, profileStatus,
+                                newStatus, null, !wasVariant);
+                        return;
+                    }
+
+                    // Fallback for legacy profiles: Search the database for a fully separate
+                    // profile matching the new status.
+                    String selection = BaseParameters.PARAMETER_TYPE + " = ? AND "
+                            + BaseParameters.PARAMETER_PACKAGE + " = ? AND "
+                            + BaseParameters.PARAMETER_NAME + " = ?";
+                    List<String> selectionArguments = new ArrayList<>();
+                    selectionArguments.add(Integer.toString(previous.getProfileType()));
+                    selectionArguments.add(previous.getPackageName());
+                    selectionArguments.add(profileName + "/" + newStatus);
+                    if (previous.getInputId() != null) {
+                        selection += " AND " + BaseParameters.PARAMETER_INPUT_ID + " = ?";
+                        selectionArguments.add(previous.getInputId());
+                    }
+
+                    List<PictureProfile> legacyList = mMqDatabaseUtils
+                            .getPictureProfilesBasedOnConditions(
+                                    MediaQualityUtils.getPictureProfileColumns(true),
+                                    selection,
+                                    selectionArguments.toArray(new String[0]));
+
+                    if (!legacyList.isEmpty()) {
+                        // A legacy separate profile exists. Transition to it and notify HAL.
+                        notifyProfileUpdateForStreamStatus(profileHandle, legacyList.get(0),
+                                profileStatus, newStatus, null, true);
                     } else {
-                        if (DEBUG) {
-                            Slog.d(TAG, "Handle SDR change");
+                        // Otherwise, handle the transition using HDR grouped variants on the base
+                        // SDR profile.
+                        Map<String, PersistableBundle> variants =
+                                currentSdr.getStreamStatusVariants();
+                        if (variants != null && variants.containsKey(newStatus)) {
+                            // Apply the matched variant parameters. HAL is NOT notified since
+                            // variants are pre-loaded.
+                            PersistableBundle variantParams =
+                                    new PersistableBundle(variants.get(newStatus));
+                            notifyProfileUpdateForStreamStatus(profileHandle, currentSdr,
+                                    profileStatus, newStatus, variantParams, false);
+                        } else {
+                            // If no matching variant or legacy profile exists, signal HAL that the
+                            // requested stream status is missing.
+                            PersistableBundle notCreatedParams = currentSdr.getParameters();
+                            notCreatedParams.putString(STREAM_STATUS_NOT_CREATED, newStatus);
+                            notifyProfileUpdateForStreamStatus(profileHandle, currentSdr,
+                                    profileStatus, newStatus, notCreatedParams, true);
                         }
-                        if (isSdr(profileStatus)) {
-                            Slog.d(TAG, "Current status is already SDR");
-                            return;
-                        }
-
-                        // to SDR
-                        PictureProfile current = getSdrPictureProfile(profileName, previous);
-                        if (current == null) {
-                            Slog.e(TAG, "The current SDR profile is null");
-                            return;
-                        }
-                        PersistableBundle currentProfileParameters = current.getParameters();
-                        // Add previous stream status information so that application can use this
-                        // flag to indicate that there is a onStreamStatusChange.
-                        currentProfileParameters.putString(PREVIOUS_STREAM_STATUS, profileStatus);
-                        // PREVIOUS_STREAM_STATUS is used for one time, so copy the current profile
-                        PictureProfile currentCopy = PictureProfile.copyFrom(current);
-                        currentCopy.addStringParameter(PREVIOUS_STREAM_STATUS, profileStatus);
-                        putCurrentPictureProfile(profileHandle, current.getHandle().getId(),
-                                current);
-                        // TODO: use package name to notify
-                        mMqManagerNotifier.notifyOnPictureProfileUpdated(
-                                currentCopy.getProfileId(), currentCopy, Process.INVALID_UID,
-                                Process.INVALID_PID);
-
-                        mPictureProfileForHal.add(current.getHandle().getId());
-                        mPictureProfileForHal.add(profileHandle);
-                        mHalNotifier.notifyHalOnPictureProfileChange(profileHandle,
-                                currentProfileParameters);
                     }
                 }
             });
+        }
 
+        private void notifyProfileUpdateForStreamStatus(long profileHandle, PictureProfile profile,
+                String oldStatus, String newStatus, PersistableBundle customParams,
+                boolean notifyHal) {
+            // Inject the previous stream status so applications can identify the transition.
+            PersistableBundle paramsToUse =
+                    customParams != null ? customParams : profile.getParameters();
+            paramsToUse.putString(PREVIOUS_STREAM_STATUS, oldStatus);
+
+            PictureProfile currentCopy = PictureProfile.copyFrom(profile);
+            currentCopy.addStringParameter(PREVIOUS_STREAM_STATUS, oldStatus);
+
+            // Update the active profile mapping and internal state.
+            putCurrentPictureProfile(profileHandle, profile.getHandle().getId(), profile);
+            mActiveStreamStatusMap.put(profileHandle, newStatus);
+
+            // Notify observers (apps) about the profile change.
+            mMqManagerNotifier.notifyOnPictureProfileUpdated(
+                    currentCopy.getProfileId(), currentCopy, Process.INVALID_UID,
+                    Process.INVALID_PID);
+
+            // Only notify HAL if moving to a legacy profile, returning to base SDR from legacy,
+            // or notifying of missing status.
+            if (notifyHal) {
+                mPictureProfileForHal.add(profileHandle);
+                mPictureProfileForHal.add(profile.getHandle().getId());
+                mHalNotifier.notifyHalOnPictureProfileChange(profileHandle, paramsToUse);
+            } else {
+                Slog.d(TAG, "Stream status transition handled via grouped variant without "
+                        + "HAL IPC.");
+            }
         }
 
         @NonNull
@@ -3196,7 +3752,7 @@ public class MediaQualityService extends SystemService {
         }
 
         void handleAmbientBacklightInterrupted() {
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 if (mAmbientBacklightClientPackageName == null) {
                     Slog.e(TAG, "Invalid package name in interrupted event");
                     return;
@@ -3223,7 +3779,7 @@ public class MediaQualityService extends SystemService {
                     new AmbientBacklightEvent(
                             enabled ? AMBIENT_BACKLIGHT_EVENT_ENABLED :
                                     AMBIENT_BACKLIGHT_EVENT_DISABLED, null);
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 for (AmbientBacklightCallbackRecord record : mCallbackRecords.values()) {
                     try {
                         record.mCallback.onAmbientBacklightEvent(event);
@@ -3238,7 +3794,7 @@ public class MediaQualityService extends SystemService {
                 @NonNull android.hardware.tv.mediaquality.AmbientBacklightMetadata
                         halMetadata) {
             String halPackageName = mContext.getPackageManager()
-                                    .getNameForUid(halMetadata.settings.uid);
+                    .getNameForUid(halMetadata.settings.uid);
             if (!TextUtils.equals(mAmbientBacklightClientPackageName, halPackageName)) {
                 Slog.e(TAG, "Invalid package name in metadata event");
                 return;
@@ -3264,9 +3820,9 @@ public class MediaQualityService extends SystemService {
                     new AmbientBacklightEvent(
                             AMBIENT_BACKLIGHT_EVENT_METADATA_AVAILABLE, metadata);
 
-            synchronized (mCallbackRecords) {
+            synchronized (MediaQualityService.this.mCallbackRecords) {
                 AmbientBacklightCallbackRecord record = mCallbackRecords
-                                                .get(halPackageName);
+                        .get(halPackageName);
                 if (record == null) {
                     Slog.e(TAG, "Callback record not found for ambient backlight metadata");
                     return;
@@ -3285,7 +3841,7 @@ public class MediaQualityService extends SystemService {
                 android.hardware.tv.mediaquality.AmbientBacklightEvent halEvent) {
             synchronized (mLock) {
                 if (halEvent.getTag() == android.hardware.tv.mediaquality
-                                .AmbientBacklightEvent.Tag.enabled) {
+                        .AmbientBacklightEvent.Tag.enabled) {
                     boolean enabled = halEvent.getEnabled();
                     if (enabled) {
                         handleAmbientBacklightEnabled(true);
@@ -3293,7 +3849,7 @@ public class MediaQualityService extends SystemService {
                         handleAmbientBacklightEnabled(false);
                     }
                 } else if (halEvent.getTag() == android.hardware.tv.mediaquality
-                                    .AmbientBacklightEvent.Tag.metadata) {
+                        .AmbientBacklightEvent.Tag.metadata) {
                     handleAmbientBacklightMetadataEvent(halEvent.getMetadata());
                 } else {
                     Slog.e(TAG, "Invalid event type in ambient backlight event");
@@ -3314,26 +3870,129 @@ public class MediaQualityService extends SystemService {
 
     private void setVendorPictureParameters(
             PictureParameters pictureParameters,
-            Parcel parcel,
             PersistableBundle vendorPictureParameters) {
-        vendorPictureParameters.writeToParcel(parcel, 0);
-        byte[] vendorBundleToByteArray = parcel.marshall();
-        DefaultExtension defaultExtension = new DefaultExtension();
-        defaultExtension.bytes = Arrays.copyOf(
-                vendorBundleToByteArray, vendorBundleToByteArray.length);
-        pictureParameters.vendorPictureParameters.setParcelable(defaultExtension);
+        if (vendorPictureParameters == null) {
+            return;
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            vendorPictureParameters.writeToParcel(parcel, 0);
+            byte[] vendorBundleToByteArray = parcel.marshall();
+            DefaultExtension defaultExtension = new DefaultExtension();
+            defaultExtension.bytes = Arrays.copyOf(
+                    vendorBundleToByteArray, vendorBundleToByteArray.length);
+            pictureParameters.vendorPictureParameters.setParcelable(defaultExtension);
+        } finally {
+            parcel.recycle();
+        }
     }
 
     private void setVendorSoundParameters(
             SoundParameters soundParameters,
-            Parcel parcel,
             PersistableBundle vendorSoundParameters) {
-        vendorSoundParameters.writeToParcel(parcel, 0);
-        byte[] vendorBundleToByteArray = parcel.marshall();
-        DefaultExtension defaultExtension = new DefaultExtension();
-        defaultExtension.bytes = Arrays.copyOf(
-                vendorBundleToByteArray, vendorBundleToByteArray.length);
-        soundParameters.vendorSoundParameters.setParcelable(defaultExtension);
+        if (vendorSoundParameters == null) {
+            return;
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            vendorSoundParameters.writeToParcel(parcel, 0);
+            byte[] vendorBundleToByteArray = parcel.marshall();
+            DefaultExtension defaultExtension = new DefaultExtension();
+            defaultExtension.bytes = Arrays.copyOf(
+                    vendorBundleToByteArray, vendorBundleToByteArray.length);
+            soundParameters.vendorSoundParameters.setParcelable(defaultExtension);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @GuardedBy("MediaQualityService.this.mPictureProfileLock")
+    private boolean setDefaultPictureProfileInternal(Long longId) {
+        synchronized (MediaQualityService.this.mPictureProfileLock) {
+            PictureProfile pictureProfile = mMqDatabaseUtils.getPictureProfile(longId, true);
+            if (pictureProfile == null) {
+                Slog.e(TAG, "setDefaultPictureProfileInternal: "
+                        + "can not find the default picture profile in database");
+                return false;
+            }
+
+            mPictureProfileForHal.add(longId);
+            SharedPreferences.Editor editor = mPictureProfileSharedPreference.edit();
+            editor.putLong(DEFAULT_PICTURE_PROFILE_ID, longId);
+            editor.apply();
+            PersistableBundle params = pictureProfile.getParameters();
+
+            try {
+                if (mMediaQuality != null) {
+                    int halVersion = mMediaQuality.getInterfaceVersion();
+                    PictureParameters pp = new PictureParameters();
+                    // put ID in params for profile update in HAL
+                    // TODO: update HAL API for this case
+                    params.putLong(BaseParameters.PARAMETER_ID, longId);
+                    params.putBoolean("default_picture_profile", true);
+                    PictureParameter[] pictureParameters = MediaQualityUtils
+                            .convertPersistableBundleToPictureParameterList(params, halVersion);
+
+                    setVendorPictureParameters(pp, params);
+
+                    pp.pictureParameters = pictureParameters;
+
+                    mMediaQuality.sendDefaultPictureParameters(pp);
+                    if (halVersion > 1) {
+                        mMediaQuality.sendDefaultPictureProfile(
+                                mHalNotifier.convertToHalPictureProfile(longId, params,
+                                        pictureProfile.getStreamStatusVariants()));
+                    }
+                    return true;
+                }
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to set default picture profile", e);
+            }
+            return false;
+        }
+    }
+
+    @GuardedBy("MediaQualityService.this.mSoundProfileLock")
+    private boolean setDefaultSoundProfileInternal(Long longId) {
+        synchronized (MediaQualityService.this.mSoundProfileLock) {
+            SoundProfile soundProfile = mMqDatabaseUtils.getSoundProfile(longId, true);
+            if (soundProfile == null) {
+                Slog.e(TAG, "setDefaultSoundProfileInternal: "
+                        + "sound profile is null for id " + longId);
+                return false;
+            }
+
+            SharedPreferences.Editor editor = mSoundProfileSharedPreference.edit();
+            editor.putLong(DEFAULT_SOUND_PROFILE_ID, longId);
+            editor.apply();
+
+            PersistableBundle params = soundProfile.getParameters();
+
+            try {
+                if (mMediaQuality != null) {
+                    int halVersion = mMediaQuality.getInterfaceVersion();
+                    SoundParameters sp = new SoundParameters();
+                    // put ID in params for profile update in HAL
+                    // TODO: update HAL API for this case
+                    params.putLong(BaseParameters.PARAMETER_ID, longId);
+                    SoundParameter[] soundParameters = MediaQualityUtils
+                            .convertPersistableBundleToSoundParameterList(params, halVersion);
+
+                    setVendorSoundParameters(sp, params);
+                    sp.soundParameters = soundParameters;
+
+                    mMediaQuality.sendDefaultSoundParameters(sp);
+                    if (halVersion > 1) {
+                        mMediaQuality.sendDefaultSoundProfile(
+                                mHalNotifier.convertToHalSoundProfile(longId, params));
+                    }
+                    return true;
+                }
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to set default sound profile", e);
+            }
+            return false;
+        }
     }
 
     private boolean isPackageDefaultPictureProfile(PictureProfile pp) {
@@ -3345,9 +4004,10 @@ public class MediaQualityService extends SystemService {
         String[] arr = mPictureProfileAdjListener.splitNameAndStatus(pictureProfileName);
         String profileName = arr[0];
         String profileStatus = arr[1];
-        return profileName.equals(PictureProfile.NAME_DEFAULT)
-                && (MediaQualityUtils.isValidStreamStatus(profileStatus)
-                || profileStatus.isEmpty());
+        boolean isBaseStatus = profileStatus.isEmpty()
+                || profileStatus.equals(PictureProfile.STATUS_SDR);
+
+        return profileName.equals(PictureProfile.NAME_DEFAULT) && isBaseStatus;
     }
 
     private boolean hasGlobalPictureQualityServicePermission(int uid, int pid) {
@@ -3359,7 +4019,7 @@ public class MediaQualityService extends SystemService {
 
     private boolean hasGlobalSoundQualityServicePermission(int uid, int pid) {
         return mContext.checkPermission(
-                       android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE, pid, uid)
+                android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE, pid, uid)
                 == PackageManager.PERMISSION_GRANTED || uid == Process.SYSTEM_UID;
     }
 
@@ -3386,7 +4046,7 @@ public class MediaQualityService extends SystemService {
                 + " The selection argument is " + selectionArguments);
         List<PictureProfile> list =
                 mMqDatabaseUtils.getPictureProfilesBasedOnConditions(
-                        MediaQualityUtils.getMediaProfileColumns(true),
+                        MediaQualityUtils.getPictureProfileColumns(true),
                         selection,
                         selectionArguments.toArray(new String[0]));
         if (list.isEmpty()) {
@@ -3436,5 +4096,13 @@ public class MediaQualityService extends SystemService {
                 Log.d(TAG, "putParamCapDefaultValueIntoBundle: "
                         + "default value type is not supported for tag " + defaultValue.getTag());
         }
+    }
+
+    private String getPackageOfUid(int uid) {
+        String[] packageNames = mPackageManager.getPackagesForUid(uid);
+        if (packageNames != null && packageNames.length >= 1 && !packageNames[0].isEmpty()) {
+            return packageNames[0];
+        }
+        return null;
     }
 }

@@ -27,6 +27,7 @@ interface ImportsProvider {
     abstract val fileAst: CompilationUnit
 
     val NonNull: String get() { return classRef("android.annotation.NonNull") }
+    val Hide: String get() { return classRef("android.annotation.Hide") }
     val NonEmpty: String get() { return classRef("android.annotation.NonEmpty") }
     val Nullable: String get() { return classRef("android.annotation.Nullable") }
     val TextUtils: String get() { return classRef("android.text.TextUtils") }
@@ -48,6 +49,7 @@ interface ImportsProvider {
     val Parcelable: String get() { return classRef("android.os.Parcelable") }
     val Parcel: String get() { return classRef("android.os.Parcel") }
     val UnsupportedAppUsage: String get() { return classRef("android.compat.annotation.UnsupportedAppUsage") }
+    val TrackedField: String get() { return classRef("android.tracing.changelogging.TrackedField") }
 
     /**
      * Optionally shortens a class reference if there's a corresponding import present

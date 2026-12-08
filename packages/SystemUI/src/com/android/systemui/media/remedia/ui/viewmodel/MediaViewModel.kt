@@ -17,9 +17,6 @@
 package com.android.systemui.media.remedia.ui.viewmodel
 
 import android.content.Context
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import android.text.format.DateUtils
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -28,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import com.android.internal.logging.InstanceId
 import com.android.systemui.animation.Expandable
 import com.android.systemui.classifier.Classifier
 import com.android.systemui.common.shared.model.ContentDescription
@@ -38,6 +36,7 @@ import com.android.systemui.media.controls.util.MediaUiEventLogger
 import com.android.systemui.media.remedia.domain.interactor.MediaInteractor
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
+import com.android.systemui.media.remedia.shared.model.MediaAppIconModel
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.plugins.FalsingManager
@@ -45,10 +44,8 @@ import com.android.systemui.res.R
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
-import kotlin.time.Duration.Companion.milliseconds
 
 /** Models UI state for a media element. */
 class MediaViewModel
@@ -60,6 +57,7 @@ constructor(
     val mediaUiEventLogger: MediaUiEventLogger,
     @Assisted private val context: Context,
     @Assisted private val carouselVisibility: MediaCarouselVisibility,
+    @Assisted private val showOnlySession: InstanceId?,
 ) : HydratedActivatable() {
 
     /** Whether the user is actively moving the thumb of the seek bar. */
@@ -70,21 +68,41 @@ constructor(
     private val isGutsVisible: Boolean
         get() = interactor.isGutsVisible
 
-    /** The index of the currently-selected card. */
-    private var selectedCardIndex: Int by mutableIntStateOf(interactor.currentCarouselIndex)
+    /** Whether the settings gear in media visible or not. */
+    var canShowMediaSettings: Boolean by mutableStateOf(false)
         private set
 
     /** The index of the currently visible card across different locations of media carousel */
     val currentIndex: Int by derivedStateOf {
-        // allow update cards index on locations if the number of cards stays the same.
-        if (isVisible() || interactor.sessions.size == latestVersion.size) {
-            latestCurrentIndex = interactor.currentCarouselIndex
-        }
-        latestCurrentIndex
+        if (showOnlySession == null) indexFromInteractor
+        else maxOf(0, interactor.sessions.indexOfFirst { it.key == showOnlySession })
     }
 
+    /** The index of the currently-selected card. */
+    private var selectedCardIndex: Int by
+        mutableIntStateOf(
+            if (showOnlySession == null) {
+                interactor.currentCarouselIndex
+            } else {
+                maxOf(0, interactor.sessions.indexOfFirst { it.key == showOnlySession }).also {
+                    interactor.storeCurrentCarouselIndex(it)
+                }
+            }
+        )
+
+    private val indexFromInteractor: Int
+        get() {
+            // allow update cards index on locations if the number of cards stays the same.
+            if (isVisible() || interactor.sessions.size == latestVersion.size) {
+                latestCurrentIndex = interactor.currentCarouselIndex
+            }
+            return latestCurrentIndex
+        }
+
     /** Whether media carousel should scroll to the first card in the list after composition */
-    val scrollToFirst: Boolean by derivedStateOf { interactor.shouldScrollToFirst }
+    val scrollToFirst: Boolean by derivedStateOf {
+        showOnlySession == null && interactor.shouldScrollToFirst
+    }
 
     var cardMaxWidth: Int by mutableIntStateOf(0)
 
@@ -96,6 +114,12 @@ constructor(
     private val isOnLockscreen: Boolean by
         interactor.isOnLockscreen.hydratedStateOf(initialValue = true)
 
+    private val isAnimationAllowed: Boolean by
+        interactor.isAnimationAllowed.hydratedStateOf(initialValue = true)
+
+    val isTouchExplorationEnabled: Boolean by
+        interactor.isTouchExplorationEnabled.hydratedStateOf(initialValue = false)
+
     /** The current list of cards to show in the UI. */
     val cards: List<MediaCardViewModel> by derivedStateOf {
         interactor.sessions
@@ -104,7 +128,9 @@ constructor(
                 val isCurrentSessionAndScrubbing = isScrubbing && isCurrentSession
                 object : MediaCardViewModel {
                     override val key = session.key
-                    override val icon = session.appIcon
+                    override val appIconModel: MediaAppIconModel
+                        get() = session.appIconModel
+
                     override val background: Icon?
                         get() = session.background
 
@@ -157,26 +183,27 @@ constructor(
                                 MediaNavigationViewModel.Showing(
                                     progress =
                                         if (!isCurrentSessionAndScrubbing) {
-                                            session.positionMs.toFloat() / session.durationMs
+                                            if (session.durationMs > 0L)
+                                                session.positionMs.toFloat() / session.durationMs
+                                            else 0f
                                         } else {
                                             seekProgress
                                         },
                                     left = session.leftAction.toSecondaryActionViewModel(session),
                                     right = session.rightAction.toSecondaryActionViewModel(session),
                                     isSquiggly =
-                                        session.state != MediaSessionState.Paused &&
+                                        // Only animate the seekbar squiggle while the device is
+                                        // awake. This prevents battery drain during AOD (see
+                                        // b/537328390).
+                                        isAnimationAllowed &&
+                                            session.state != MediaSessionState.Paused &&
                                             !isCurrentSessionAndScrubbing,
                                     isScrubbing = isCurrentSessionAndScrubbing,
                                     onScrubChange =
                                         if (session.canBeScrubbed) onScrubChange else null,
                                     onScrubFinished =
                                         if (session.canBeScrubbed) onScrubFinished else null,
-                                    contentDescription =
-                                        context.getString(
-                                            R.string.controls_media_seekbar_description,
-                                            formatTimeContentDescription(session.positionMs),
-                                            formatTimeContentDescription(session.durationMs),
-                                        ),
+                                    contentDescription = session.seekbarContentDescription,
                                     progressText =
                                         if (isCurrentSessionAndScrubbing) {
                                             formatTimeLabel(
@@ -296,13 +323,21 @@ constructor(
                                             it.name,
                                         ),
                                     isConnecting = it.isInProgress,
-                                    onClick = { expandable ->
-                                        falsingSystem.runIfNotFalseTap(
-                                            FalsingManager.MODERATE_PENALTY
-                                        ) {
-                                            it.onClick(expandable)
-                                        }
-                                    },
+                                    onClick =
+                                        it.onClick?.let { clickListener ->
+                                            { expandable ->
+                                                falsingSystem.runIfNotFalseTap(
+                                                    FalsingManager.MODERATE_PENALTY
+                                                ) {
+                                                    mediaUiEventLogger.logTapDeviceSuggestionChip(
+                                                        session.uid,
+                                                        session.packageName,
+                                                        session.key,
+                                                    )
+                                                    clickListener(context, expandable)
+                                                }
+                                            }
+                                        },
                                     defaultDescription =
                                         context.getString(R.string.controls_media_output_chip),
                                 )
@@ -317,18 +352,21 @@ constructor(
                                     if (session.suggestedOutputDevice == null)
                                         session.outputDevice.name
                                     else null,
-                                onClick = { expandable ->
-                                    falsingSystem.runIfNotFalseTap(
-                                        FalsingManager.MODERATE_PENALTY
-                                    ) {
-                                        mediaUiEventLogger.logOpenOutputSwitcher(
-                                            session.uid,
-                                            session.packageName,
-                                            session.key,
-                                        )
-                                        session.outputDevice.onClick(expandable)
-                                    }
-                                },
+                                onClick =
+                                    session.outputDevice.onClick?.let { clickListener ->
+                                        { expandable ->
+                                            falsingSystem.runIfNotFalseTap(
+                                                FalsingManager.MODERATE_PENALTY
+                                            ) {
+                                                mediaUiEventLogger.logOpenOutputSwitcher(
+                                                    session.uid,
+                                                    session.packageName,
+                                                    session.key,
+                                                )
+                                                clickListener(context, expandable)
+                                            }
+                                        }
+                                    },
                                 defaultDescription =
                                     context.getString(R.string.controls_media_output_chip),
                             )
@@ -338,17 +376,20 @@ constructor(
                         get() {
                             return MediaSecondaryActionViewModel.Action(
                                 icon = session.outputDevice.icon,
-                                onClick = {
-                                    falsingSystem.runIfNotFalseTap(
-                                        FalsingManager.MODERATE_PENALTY
-                                    ) {
-                                        session.outputDevice.onClick(null)
-                                    }
-                                },
+                                onClick =
+                                    session.outputDevice.onClick?.let { clickListener ->
+                                        {
+                                            falsingSystem.runIfNotFalseTap(
+                                                FalsingManager.MODERATE_PENALTY
+                                            ) {
+                                                clickListener(context, null)
+                                            }
+                                        }
+                                    },
                             )
                         }
 
-                    override val onClick = { expandable: Expandable ->
+                    override val onClick = { expandable: Expandable? ->
                         falsingSystem.runIfNotFalseTap(FalsingManager.LOW_PENALTY) {
                             if (isCurrentSession) {
                                 mediaUiEventLogger.logTapContentView(
@@ -362,13 +403,9 @@ constructor(
                             }
                         }
                     }
-                    override val contentDescription =
-                        context.getString(
-                            R.string.controls_media_playing_item_description,
-                            session.title,
-                            session.subtitle,
-                            session.appName,
-                        )
+
+                    override val contentDescription = session.contentDescription
+
                     override val onLongClick = {
                         mediaUiEventLogger.logLongPressOpen(
                             session.uid,
@@ -382,7 +419,7 @@ constructor(
             .let {
                 if (isVisible()) {
                     if (latestVersion.size != it.size) {
-                        mediaLogger.logMediaCarouselSize(it.size)
+                        mediaLogger.logMediaCarouselInfo(currentIndex, it.size)
                     }
                     latestVersion = it
                 }
@@ -501,43 +538,6 @@ constructor(
         }
     }
 
-    /**
-     * Returns a time string suitable for content description, e.g. "12 minutes 34 seconds"
-     *
-     * Follows same logic as Chronometer#formatDuration
-     */
-    private fun formatTimeContentDescription(milliseconds: Long): String {
-        var seconds = milliseconds.milliseconds.inWholeSeconds
-
-        val hours =
-            if (seconds >= OneHourInSec) {
-                seconds / OneHourInSec
-            } else {
-                0
-            }
-        seconds -= hours * OneHourInSec
-
-        val minutes =
-            if (seconds >= OneMinuteInSec) {
-                seconds / OneMinuteInSec
-            } else {
-                0
-            }
-        seconds -= minutes * OneMinuteInSec
-
-        val measures = arrayListOf<Measure>()
-        if (hours > 0) {
-            measures.add(Measure(hours, MeasureUnit.HOUR))
-        }
-        if (minutes > 0) {
-            measures.add(Measure(minutes, MeasureUnit.MINUTE))
-        }
-        measures.add(Measure(seconds, MeasureUnit.SECOND))
-
-        return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.WIDE)
-            .formatMeasures(*measures.toTypedArray())
-    }
-
     /** Returns a time string suitable for display, e.g. "12:34" */
     private fun formatTimeLabel(milliseconds: Long): String {
         return DateUtils.formatElapsedTime(milliseconds / DateUtils.SECOND_IN_MILLIS)
@@ -551,14 +551,20 @@ constructor(
         return abs(x) >= abs(y)
     }
 
+    fun updateCanShowMediaSettings(canShow: Boolean) {
+        canShowMediaSettings = canShow
+    }
+
     @AssistedFactory
     interface Factory {
-        fun create(context: Context, carouselVisibility: MediaCarouselVisibility): MediaViewModel
+        fun create(
+            context: Context,
+            carouselVisibility: MediaCarouselVisibility,
+            showOnlySession: InstanceId? = null,
+        ): MediaViewModel
     }
 
     companion object {
-        private const val OneMinuteInSec = 60
-        private const val OneHourInSec = OneMinuteInSec * 60
         private const val MEDIA_PLAYER_ANIMATION_DELAY_MS = 334L
     }
 }

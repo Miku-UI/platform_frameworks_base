@@ -222,8 +222,7 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
         } else {
             initiallyVisible = false;
         }
-        if (android.view.inputmethod.Flags.unifySkipAnimationOnceWithInitiallyVisible()
-                && !initiallyVisible && target.getWindow() != null) {
+        if (!initiallyVisible && target.getWindow() != null) {
             final var targetWin = target.getWindow();
             final Task task = targetWin.getTask();
             // If the control target has a starting window, and its snapshot was captured while
@@ -250,25 +249,6 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
     @Override
     InsetsSourceControl getControl(@NonNull InsetsControlTarget target) {
         final InsetsSourceControl control = super.getControl(target);
-        final WindowState targetWin = target.getWindow();
-        if (!android.view.inputmethod.Flags.unifySkipAnimationOnceWithInitiallyVisible()
-                && control != null && targetWin != null) {
-            final Task task = targetWin.getTask();
-            // If the control target has a starting window, and its snapshot was captured while
-            // the IME was visible, skip the next IME show animation on the IME source control,
-            // to gracefully restore the IME visibility.
-            StartingData startingData = null;
-            if (task != null) {
-                startingData = targetWin.mActivityRecord.mStartingData;
-                if (startingData == null) {
-                    final WindowState startingWin = task.topStartingWindow();
-                    if (startingWin != null) {
-                        startingData = startingWin.mStartingData;
-                    }
-                }
-            }
-            control.setSkipAnimationOnce(startingData != null && startingData.hasImeSurface());
-        }
         if (control != null && control.getLeash() != null) {
             ImeTracker.Token statsToken = getAndClearStatsToken();
             if (statsToken == null) {
@@ -332,8 +312,7 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
         }
         mFrozen = frozen;
         if (!frozen) {
-            if (android.view.inputmethod.Flags.fixImeNotShowingInFloatingModeAfterUnlock()
-                    && !mServerVisible) {
+            if (!mServerVisible) {
                 mGivenInsetsReady = false;
             }
             // Unfreeze and process the pending IME insets states.
@@ -359,7 +338,7 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
 
     @Override
     void updateControlForTarget(@Nullable InsetsControlTarget target, boolean force,
-            @NonNull ImeTracker.Token statsToken) {
+            @Nullable ImeTracker.Token statsToken) {
         if (target != null && target.getWindow() != null) {
             // IME control target could be a different window.
             // Refer WindowState#getImeControlTarget().
@@ -384,7 +363,8 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
                 reportImeInputTargetStateToControlTarget(imeInputTarget, target,
                         statsToken);
             } else {
-                invokeOnImeRequestedChangedListener(target, statsToken);
+                invokeOnImeRequestedChangedListener(
+                        target, statsToken, SoftInputShowHideReason.ISP_UPDATE_CONTROL_FOR_TARGET);
             }
         } else {
             ProtoLog.w(WM_DEBUG_IME,
@@ -394,7 +374,6 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
         }
     }
 
-    // TODO(b/353463205) change statsToken to be NonNull, after the flag is permanently enabled
     @Override
     protected boolean updateClientVisibility(@NonNull InsetsTarget caller,
             @Nullable ImeTracker.Token statsToken) {
@@ -418,7 +397,10 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
         if (changed) {
             ImeTracker.forLogging().onProgress(statsToken,
                     ImeTracker.PHASE_SERVER_UPDATE_CLIENT_VISIBILITY);
-            invokeOnImeRequestedChangedListener(controlTarget, statsToken);
+            invokeOnImeRequestedChangedListener(
+                    controlTarget,
+                    statsToken,
+                    SoftInputShowHideReason.ISP_UPDATE_CLIENT_VISIBILITY);
         } else {
             // TODO(b/353463205) check cancelled / failed
             ImeTracker.forLogging().onCancelled(statsToken,
@@ -449,7 +431,10 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
                         && imeControlTarget.isRequestedVisible(WindowInsets.Type.ime());
                 if (imeVisible == controlTargetRequestedVisible && imeControlTarget != null) {
                     // Notifying request visibility is no-op, but we need to invoke the listener.
-                    invokeOnImeRequestedChangedListener(imeControlTarget, statsToken);
+                    invokeOnImeRequestedChangedListener(
+                            imeControlTarget,
+                            statsToken,
+                            SoftInputShowHideReason.NOT_SET);
                 } else {
                     reportImeInputTargetStateToControlTarget(imeInputTarget, imeControlTarget,
                             statsToken);
@@ -485,7 +470,7 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
                 // guaranteed that the IME will be started when the control target reports its
                 // requested visibility back. Thus, invoking the listener here.
                 invokeOnImeRequestedChangedListener((InsetsControlTarget) imeInputTarget,
-                        statsToken);
+                        statsToken, SoftInputShowHideReason.NOT_SET);
             } else {
                 ImeTracker.forLogging().onFailed(statsToken,
                         ImeTracker.PHASE_SERVER_SET_REMOTE_TARGET_IME_VISIBILITY);
@@ -493,9 +478,8 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
         }
     }
 
-    // TODO(b/353463205) check callers to see if we can make statsToken @NonNull
     private void invokeOnImeRequestedChangedListener(@NonNull InsetsControlTarget controlTarget,
-            @Nullable ImeTracker.Token statsToken) {
+            @Nullable ImeTracker.Token statsToken, @SoftInputShowHideReason int reason) {
         final var imeListener = mDisplayContent.mWmService.mOnImeRequestedChangedListener;
         if (imeListener != null) {
             final boolean imeAnimating =
@@ -507,7 +491,9 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
                     : ImeTracker.forLogging().onStart(
                             imeVisible ? ImeTracker.TYPE_SHOW : ImeTracker.TYPE_HIDE,
                             ImeTracker.ORIGIN_SERVER,
-                            SoftInputShowHideReason.IME_REQUESTED_CHANGED_LISTENER,
+                            reason != SoftInputShowHideReason.NOT_SET
+                                ? reason
+                                : SoftInputShowHideReason.IME_REQUESTED_CHANGED_LISTENER,
                             false /* fromUser */, UserHandle.USER_NULL,
                             mDisplayContent.getDisplayId());
 
@@ -521,13 +507,21 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
             } else {
                 windowToken = null;
             }
-            ImeTracker.forLogging().onProgress(finalStatsToken,
-                    ImeTracker.PHASE_SERVER_POSTING_CHANGED_IME_VISIBILITY);
-            mDisplayContent.mWmService.mH.post(() -> {
+
+            if (android.view.inputmethod.Flags
+                    .delayStartInputWhenWindowWithUnfocusedEditorLaunches()) {
                 ImeTracker.forLogging().onProgress(finalStatsToken,
                         ImeTracker.PHASE_SERVER_INVOKING_IME_REQUESTED_LISTENER);
                 imeListener.onImeRequestedChanged(windowToken, imeVisible, finalStatsToken);
-            });
+            } else {
+                ImeTracker.forLogging().onProgress(finalStatsToken,
+                        ImeTracker.PHASE_SERVER_POSTING_CHANGED_IME_VISIBILITY);
+                mDisplayContent.mWmService.mH.post(() -> {
+                    ImeTracker.forLogging().onProgress(finalStatsToken,
+                            ImeTracker.PHASE_SERVER_INVOKING_IME_REQUESTED_LISTENER);
+                    imeListener.onImeRequestedChanged(windowToken, imeVisible, finalStatsToken);
+                });
+            }
         } else {
             ImeTracker.forLogging().onFailed(statsToken,
                     ImeTracker.PHASE_SERVER_DISPATCH_IME_REQUESTED_CHANGED);
@@ -544,7 +538,12 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
                 && (caller.getAnimatingTypes() & WindowInsets.Type.ime()) == 0) {
             ImeTracker.forLogging().onProgress(statsToken,
                     ImeTracker.PHASE_SERVER_NOTIFY_HIDE_ANIMATION_FINISHED);
-            invokeOnImeRequestedChangedListener(caller, statsToken);
+            invokeOnImeRequestedChangedListener(
+                    caller,
+                    statsToken,
+                    statsToken == null
+                        ? SoftInputShowHideReason.ISP_ON_ANIMATING_TYPES_CHANGED
+                        : SoftInputShowHideReason.NOT_SET);
         } else {
             ImeTracker.forLogging().onCancelled(statsToken,
                     ImeTracker.PHASE_SERVER_NOTIFY_HIDE_ANIMATION_FINISHED);
@@ -584,7 +583,7 @@ final class ImeInsetsSourceProvider extends InsetsSourceProvider {
             return;
         }
         if (callerTask.isOrganized()) {
-            mWin.mWmService.mAtmService.mTaskOrganizerController.reportImeDrawnOnTask(callerTask);
+            mWin.mWmService.mStartingSurfaceController.onImeDrawnOnTask(callerTask);
         }
     }
 

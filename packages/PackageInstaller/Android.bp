@@ -39,7 +39,6 @@ java_defaults {
     srcs: [
         ":package-installer-source-kotlin",
         ":package-installer-source-java",
-        ":statslog-packageinstaller-java-gen",
     ],
 
     certificate: "platform",
@@ -49,6 +48,7 @@ java_defaults {
     rename_resources_package: false,
     static_libs: [
         "android.content.pm.flags-aconfig-java",
+        "android.permission.flags-aconfig-java",
         "android.multiuser.flags-aconfig-java",
         "android.os.flags-aconfig-java",
         "androidx.annotation_annotation",
@@ -58,9 +58,11 @@ java_defaults {
         "androidx.lifecycle_lifecycle-livedata",
         "com.google.android.material_material",
         "kotlin-parcelize-runtime",
+        "statslog-packageinstaller",
     ],
-
+    min_sdk_version: "36",
     lint: {
+        baseline_filename: "lint-baseline.xml",
         error_checks: ["Recycle"],
     },
     kotlin_plugins: ["kotlin-parcelize-compiler-plugin"],
@@ -109,9 +111,11 @@ android_app {
     aaptflags: ["--product tv"],
 }
 
-genrule {
-    name: "statslog-packageinstaller-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module packageinstaller --javaPackage com.android.packageinstaller.stats --javaClass PackageInstallerStatsLog",
-    out: ["com/android/packageinstaller/stats/PackageInstallerStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-packageinstaller",
+    module_name: "packageinstaller",
+    package_name: "com.android.packageinstaller.stats",
+    class_name: "PackageInstallerStatsLog",
+    sdk_version: "system_current",
+    min_sdk_version: "36",
 }

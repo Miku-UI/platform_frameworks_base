@@ -18,16 +18,21 @@
 package com.android.systemui.lifecycle
 
 import android.annotation.SuppressLint
+import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.annotation.MainThread
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.Flags
 import com.android.systemui.coroutines.newTracingContext
 import com.android.systemui.util.Assert
+import com.android.systemui.util.Compile
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
 import kotlin.coroutines.CoroutineContext
@@ -35,7 +40,9 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -49,8 +56,8 @@ import kotlinx.coroutines.flow.onStart
  * function, if the view was already attached), automatically canceling the work when the `View`
  * becomes detached.
  *
- * Only use from the main thread. (Unless you are sure that the view is freshly inflated and not
- * attached to a window, in which case you can pass `assertOnMainThread = false`.)
+ * Only use from the UI thread. (Unless you are sure that the view is freshly inflated and not
+ * attached to a window, in which case you can pass `assertOnUiThread = false`.)
  *
  * When [block] is run, it is run in the context of a [ViewLifecycleOwner] which the caller can use
  * to launch jobs, with confidence that the jobs will be properly canceled when the view is
@@ -64,24 +71,25 @@ import kotlinx.coroutines.flow.onStart
  *   invoked on.
  * @param block The block of code that should be run when the view becomes attached. It can end up
  *   being invoked multiple times if the view is reattached after being detached.
- * @param assertOnMainThread In general, callers should always be on the main thread. However, in
- *   some rare cases views are inflated on a background thread. If the caller knows that the view is
+ * @param assertOnUiThread In general, callers should always be on the UI thread. However, in some
+ *   rare cases views are inflated on a background thread. If the caller knows that the view is
  *   freshly inflated, they can choose to skip this assertion.
  * @return A [DisposableHandle] to invoke when the caller of the function destroys its [View] and is
- *   no longer interested in the [block] being run the next time its attached. Calling this is an
- *   optional optimization as the logic will be properly cleaned up and destroyed each time the view
- *   is detached. Using this is not *thread-safe* and should only be used on the main thread.
+ *   no longer interested in the [block] being run the next time its attached. Calling this is not
+ *   optional because it's the only way to make sure that the [View.OnAttachStateChangeListener]
+ *   that this logic adds on the [View] is removed. Using this is not *thread-safe* and should only
+ *   be used on the main thread.
  */
 @MainThread
 public fun View.repeatWhenAttached(
     coroutineContext: CoroutineContext = EmptyCoroutineContext,
-    assertOnMainThread: Boolean = true,
+    assertOnUiThread: Boolean = true,
     block: suspend LifecycleOwner.(View) -> Unit,
 ): DisposableHandle {
-    if (assertOnMainThread) {
-        Assert.isMainThread()
-    }
     val view = this
+    if (assertOnUiThread) {
+        view.assertOnUiThread()
+    }
     // The suspend block will run on the app's main thread unless the caller supplies a different
     // dispatcher to use. We don't want it to run on the Dispatchers.Default thread pool as
     // default behavior. Instead, we want it to run on the view's UI thread since the user will
@@ -91,9 +99,17 @@ public fun View.repeatWhenAttached(
     val onAttachListener =
         object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                Assert.isMainThread()
+                if (assertOnUiThread) {
+                    v.assertOnUiThread()
+                }
                 lifecycleOwner?.onDestroy()
-                lifecycleOwner = createLifecycleOwnerAndRun(view, lifecycleCoroutineContext, block)
+                lifecycleOwner =
+                    createLifecycleOwnerAndRun(
+                        view = view,
+                        coroutineContext = lifecycleCoroutineContext,
+                        block = block,
+                        useSeparateThreadUnsafe = !assertOnUiThread || view.isSeparateUiThread(),
+                    )
             }
 
             override fun onViewDetachedFromWindow(v: View) {
@@ -104,11 +120,19 @@ public fun View.repeatWhenAttached(
 
     addOnAttachStateChangeListener(onAttachListener)
     if (view.isAttachedToWindow) {
-        lifecycleOwner = createLifecycleOwnerAndRun(view, lifecycleCoroutineContext, block)
+        lifecycleOwner =
+            createLifecycleOwnerAndRun(
+                view = view,
+                coroutineContext = lifecycleCoroutineContext,
+                block = block,
+                useSeparateThreadUnsafe = !assertOnUiThread || view.isSeparateUiThread(),
+            )
     }
 
     return DisposableHandle {
-        Assert.isMainThread()
+        if (assertOnUiThread) {
+            view.assertOnUiThread()
+        }
 
         lifecycleOwner?.onDestroy()
         lifecycleOwner = null
@@ -116,16 +140,37 @@ public fun View.repeatWhenAttached(
     }
 }
 
+/**
+ * Runs the given [block] of code in the context of a [ViewLifecycleOwner].
+ *
+ * @param coroutineContext the [CoroutineContext] used as the dispatcher [block] is invoked on
+ * @param block The block of code that should be run
+ * @param useSeparateThreadUnsafe In general, callers should always be on the main thread. However,
+ *   in some cases, views are inflated on a separate thread. In these rare cases,
+ *   useSeparateThreadUnsafe can be set to true to avoid main thread assertions within the
+ *   [LifecycleRegistry].
+ */
 private fun createLifecycleOwnerAndRun(
     view: View,
     coroutineContext: CoroutineContext,
     block: suspend LifecycleOwner.(View) -> Unit,
+    useSeparateThreadUnsafe: Boolean = false,
 ): ViewLifecycleOwner {
-    return ViewLifecycleOwner(view).apply {
+    return ViewLifecycleOwner(view, useSeparateThreadUnsafe, coroutineContext).apply {
         onCreate()
-        // TODO(b/370595466): Refactor to support installing CoroutineTracingContext on the
-        //                    top-level CoroutineScope used as the lifecycleScope
-        lifecycleScope.launch(context = coroutineContext) { block(view) }
+        if (useSeparateThreadUnsafe) {
+            // androidx's lifecycleScope registers the lifecycle observer hardcoding the
+            // Main.immediate dispatcher, so from a background thread the registration can be
+            // delayed (e.g. while the main thread is busy). If the lifecycle turns to DESTROYED in
+            // the meantime we lose the event and the scope is never cancelled, leaking the block
+            // (see b/528692876). Launch on the owner's own [coroutineScope] instead.
+            // TODO(b/505277472): change sysuiLifecycleScope to support separate threads directly.
+            coroutineScope.launch { block(view) }
+        } else {
+            // TODO(b/370595466): Refactor to support installing CoroutineTracingContext on the
+            //                    top-level CoroutineScope used as the lifecycleScope
+            lifecycleScope.launch(context = coroutineContext) { block(view) }
+        }
     }
 }
 
@@ -154,8 +199,24 @@ private fun createLifecycleOwnerAndRun(
  * └───────────────┴───────────────────┴──────────────┴─────────────────┘
  * ```
  */
-public class ViewLifecycleOwner(private val view: View, useSeparateThreadUnsafe: Boolean = false) :
-    LifecycleOwner {
+public class ViewLifecycleOwner(
+    private val view: View,
+    private val useSeparateThreadUnsafe: Boolean = false,
+    private val coroutineContext: CoroutineContext = EmptyCoroutineContext,
+) : LifecycleOwner {
+
+    /**
+     * CoroutineScope bound to the thread that drives this owner, torn down deterministically in
+     * [onDestroy] on that same thread.
+     *
+     * Needed because androidx's [lifecycleScope] registers its auto-cancel observer on the main
+     * thread ([Dispatchers.Main.immediate]). For an owner driven off the main thread this races:
+     * the observer registration can be delayed on the main thread while the [ON_DESTROY] event
+     * arrives earlier, so the auto-cancel never fires and the block leaks (see b/528692876).
+     */
+    internal val coroutineScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + coroutineContext)
+    }
 
     private val windowVisibleListener =
         ViewTreeObserver.OnWindowVisibilityChangeListener { updateState() }
@@ -193,6 +254,11 @@ public class ViewLifecycleOwner(private val view: View, useSeparateThreadUnsafe:
         }
         observer = null
         registry.currentState = Lifecycle.State.DESTROYED
+        if (useSeparateThreadUnsafe) {
+            // Cancel on the owner's own thread; see [coroutineScope] for why we don't rely on
+            // lifecycleScope's main-bound auto-cancel.
+            coroutineScope.cancel()
+        }
     }
 
     public override val lifecycle: Lifecycle
@@ -224,7 +290,7 @@ public suspend fun View.repeatOnWindowLifecycle(
     block: suspend CoroutineScope.() -> Unit,
 ): Nothing {
     when (state) {
-        WindowLifecycleState.ATTACHED -> repeatWhenAttachedToWindow(block)
+        WindowLifecycleState.ATTACHED -> repeatWhenAttachedToWindow(block = block)
         WindowLifecycleState.VISIBLE -> repeatWhenWindowIsVisible(block)
         WindowLifecycleState.FOCUSED -> repeatWhenWindowHasFocus(block)
     }
@@ -235,15 +301,19 @@ public suspend fun View.repeatOnWindowLifecycle(
  * function, if the view was already attached), automatically canceling the work when the view
  * becomes detached.
  *
- * Only use from the main thread.
+ * Only use from the UI thread. (Unless you are sure that the view was added to the window from a
+ * different thread, in which case you can pass `assertOnUiThread = false`.)
  *
  * [block] may be run multiple times, running once per every time the view is attached.
  */
 @MainThread
 public suspend fun View.repeatWhenAttachedToWindow(
-    block: suspend CoroutineScope.() -> Unit
+    assertOnUiThread: Boolean = true,
+    block: suspend CoroutineScope.() -> Unit,
 ): Nothing {
-    Assert.isMainThread()
+    if (assertOnUiThread) {
+        assertOnUiThread()
+    }
     isAttached.collectLatest { if (it) coroutineScope { block() } }
     awaitCancellation() // satisfies return type of Nothing
 }
@@ -297,6 +367,20 @@ public enum class WindowLifecycleState {
      * and focused.
      */
     FOCUSED,
+}
+
+private fun View.assertOnUiThread() {
+    val h = this.handler
+    if (h != null) {
+        check(Looper.myLooper() == h.looper) { "Expected to be called on the view's UI thread" }
+    } else {
+        Assert.isMainThread()
+    }
+}
+
+private fun View.isSeparateUiThread(): Boolean {
+    val h = this.handler
+    return h != null && h.looper != Looper.getMainLooper()
 }
 
 private val View.isAttached
@@ -357,7 +441,58 @@ private val ViewTreeObserver.isWindowVisible
  * an extension function, and plumbing dagger-injected instances for static usage has little
  * benefit.
  */
-private val MAIN_DISPATCHER_SINGLETON = Dispatchers.Main + newTracingContext("RepeatWhenAttached")
+private val MAIN_DISPATCHER_SINGLETON by lazy {
+    // If Dispatchers.Main has been replaced by a test dispatcher (e.g. via Dispatchers.setMain),
+    // stay on Main to respect the test's clock/Looper.
+    val mainName = Dispatchers.Main.javaClass.name
+    val isTest =
+        Compile.IS_DEBUG &&
+            (mainName.contains("kotlinx.coroutines.test") || mainName.contains("Unconfined"))
+
+    if (isTest || !Flags.useAndroidUiDispatcher()) {
+        Dispatchers.Main
+    } else {
+        AndroidUiDispatcher.Main
+    } + newTracingContext("RepeatWhenAttached")
+}
+
+/**
+ * Calls [repeatOnLifecycle] if on the main thread, otherwise falls back to
+ * [coroutineScope]. [repeatOnLifecycle] is not thread-safe and crashes when
+ * observed from a non-main thread because it accesses [LifecycleRegistry]'s
+ * non-thread-safe observer list.
+ *
+ * A plain [coroutineScope] is sufficient for [Lifecycle.State.CREATED] because
+ * [ViewLifecycleOwner] never drops below CREATED while the view is attached —
+ * it only transitions to DESTROYED on detach, at which point [repeatWhenAttached]
+ * cancels the entire scope anyway. So the restart-on-reenter behavior of
+ * [repeatOnLifecycle] is unreachable and [coroutineScope] provides identical
+ * cancel-on-detach semantics.
+ *
+ * For [Lifecycle.State.STARTED], using [coroutineScope] means the block will
+ * keep running even when the window becomes invisible (where [repeatOnLifecycle]
+ * would cancel and restart it). This is an acceptable tradeoff since the
+ * alternative is crashing on a background thread.
+ *
+ * [Lifecycle.State.RESUMED] is not supported off the main thread because the
+ * block would silently lose restart-on-focus-change semantics, which is a more
+ * meaningful behavioral difference.
+ */
+public suspend inline fun LifecycleOwner.repeatOnLifecycleIfOnMainThread(
+    state: Lifecycle.State,
+    crossinline block: suspend CoroutineScope.() -> Unit,
+) {
+    if (Looper.getMainLooper() == Looper.myLooper()) {
+        repeatOnLifecycle(state) { block() }
+    } else {
+        check(state == Lifecycle.State.CREATED || state == Lifecycle.State.STARTED) {
+            "repeatOnLifecycleIfOnMainThread called off the main thread with" +
+                " state=$state. Only CREATED or STARTED are supported off the main thread."
+        }
+        coroutineScope { block() }
+    }
+}
+
 private const val DEFAULT_TRACE_NAME = "repeatWhenAttached"
 private const val CURRENT_CLASS_NAME = "com.android.systemui.lifecycle.RepeatWhenAttachedKt"
 private const val JAVA_ADAPTER_CLASS_NAME = "com.android.systemui.util.kotlin.JavaAdapterKt"

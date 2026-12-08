@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 
 /**
@@ -33,9 +34,8 @@ import android.annotation.IntDef;
  * The APIs defined in this class and UpdateEngineStableCallback class must be in sync with the ones
  * in {@code system/update_engine/stable/android/os/IUpdateEngineStable.aidl} and {@code
  * ssystem/update_engine/stable/android/os/IUpdateEngineStableCallback.aidl}.
- *
- * @hide
  */
+@Hide
 public class UpdateEngineStable {
     private static final String TAG = "UpdateEngineStable";
 
@@ -48,7 +48,8 @@ public class UpdateEngineStable {
      * UpdateEngineStableCallback#onPayloadApplicationComplete}. Values must agree with the ones in
      * {@code system/update_engine/common/error_code.h}.
      */
-    /** @hide */
+
+    @Hide
     @IntDef(
             value = {
                 UpdateEngine.ErrorCodeConstants.SUCCESS,
@@ -75,9 +76,8 @@ public class UpdateEngineStable {
 
     /**
      * Creates a new instance.
-     *
-     * @hide
      */
+    @Hide
     public UpdateEngineStable() {
         mUpdateEngineStable =
                 IUpdateEngineStable.Stub.asInterface(
@@ -91,10 +91,9 @@ public class UpdateEngineStable {
      * Prepares this instance for use. The callback will be notified on any status change, and when
      * the update completes. A handler can be supplied to control which thread runs the callback, or
      * null.
-     *
-     * @hide
      */
-    public boolean bind(final UpdateEngineStableCallback callback, final Handler handler) {
+    @Hide
+    public final boolean bind(final UpdateEngineStableCallback callback, final Handler handler) {
         synchronized (mUpdateEngineStableCallbackLock) {
             mUpdateEngineStableCallback =
                     new IUpdateEngineStableCallback.Stub() {
@@ -149,18 +148,16 @@ public class UpdateEngineStable {
 
     /**
      * Equivalent to {@code bind(callback, null)}.
-     *
-     * @hide
      */
-    public boolean bind(final UpdateEngineStableCallback callback) {
+    @Hide
+    public final boolean bind(final UpdateEngineStableCallback callback) {
         return bind(callback, null);
     }
 
     /**
      * Applies payload from given ParcelFileDescriptor. Usage is same as UpdateEngine#applyPayload
-     *
-     * @hide
      */
+    @Hide
     public void applyPayloadFd(
             ParcelFileDescriptor fd, long offset, long size, String[] headerKeyValuePairs) {
         try {
@@ -172,10 +169,9 @@ public class UpdateEngineStable {
 
     /**
      * Unbinds the last bound callback function.
-     *
-     * @hide
      */
-    public boolean unbind() {
+    @Hide
+    public final boolean unbind() {
         synchronized (mUpdateEngineStableCallbackLock) {
             if (mUpdateEngineStableCallback == null) {
                 return true;

@@ -152,7 +152,8 @@ public class DisplayWindowSettingsProviderTests extends WindowTestsBase {
 
     @Test
     public void testReadingDisplaySettingsFromStorage_UsePortAsId() {
-        mPrimaryDisplayInfo.address = DisplayAddress.fromPortAndModel(DISPLAY_PORT, DISPLAY_MODEL);
+        mPrimaryDisplayInfo.address = DisplayAddress.fromPhysicalDisplayId(
+            DISPLAY_MODEL, DISPLAY_PORT);
 
         final String displayIdentifier = "port:" + DISPLAY_PORT;
         prepareOverrideDisplaySettings(displayIdentifier, true /* usePortAsId */);
@@ -166,7 +167,7 @@ public class DisplayWindowSettingsProviderTests extends WindowTestsBase {
     public void testReadingDisplaySettingsFromStorage_UsePortAsId_IncorrectAddress() {
         prepareOverrideDisplaySettings(mPrimaryDisplayIdentifier, true /* usePortAsId */);
 
-        mPrimaryDisplayInfo.address = DisplayAddress.fromPhysicalDisplayId(123456);
+        mPrimaryDisplayInfo.address = DisplayAddress.fromPhysicalDisplayId(123456, 0);
 
         // Verify that the entry is not matched and default settings are returned instead.
         final SettingsEntry expectedSettings = new SettingsEntry();
@@ -207,6 +208,26 @@ public class DisplayWindowSettingsProviderTests extends WindowTestsBase {
         final SettingsEntry expectedSettings = new SettingsEntry();
         expectedSettings.mWindowingMode = WINDOWING_MODE_PINNED;
         assertExpectedSettings(provider, mSecondaryDisplay, expectedSettings);
+    }
+
+    @Test
+    public void testMergeOverrideSettings() throws Exception {
+        final String displayIdentifier = mSecondaryDisplayIdentifier;
+        prepareOverrideDisplaySettings(displayIdentifier);
+
+        final DisplayWindowSettingsXmlHelper.FileData payloadData =
+                new DisplayWindowSettingsXmlHelper.FileData();
+        final SettingsEntry payloadEntry = new SettingsEntry();
+        payloadEntry.mWindowingMode = WINDOWING_MODE_FULLSCREEN;
+        payloadEntry.mShouldShowSystemDecors = true;
+        payloadData.mSettings.put(displayIdentifier, payloadEntry);
+
+        mProvider.mergeOverrideSettings(mOverrideSettingsStorage, payloadData);
+
+        final SettingsEntry expectedSettings = new SettingsEntry();
+        expectedSettings.mWindowingMode = WINDOWING_MODE_PINNED;
+        expectedSettings.mShouldShowSystemDecors = null;
+        assertExpectedSettings(mProvider, mSecondaryDisplay, expectedSettings);
     }
 
     @Test
@@ -284,7 +305,8 @@ public class DisplayWindowSettingsProviderTests extends WindowTestsBase {
 
         // Store config to use port as identifier.
         final DisplayInfo secondaryDisplayInfo = mSecondaryDisplay.getDisplayInfo();
-        secondaryDisplayInfo.address = DisplayAddress.fromPortAndModel(DISPLAY_PORT, DISPLAY_MODEL);
+        secondaryDisplayInfo.address = DisplayAddress.fromPhysicalDisplayId(
+            DISPLAY_MODEL, DISPLAY_PORT);
 
         // Write some settings to storage.
         final DisplayWindowSettingsProvider provider = readDisplayWindowSettingsFromStorage();

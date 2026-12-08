@@ -19,6 +19,7 @@ package android.telephony;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -32,6 +33,7 @@ import android.telephony.ims.ImsReasonInfo;
 import android.telephony.ims.MediaQualityStatus;
 import android.telephony.ims.MediaThreshold;
 import android.telephony.satellite.NtnSignalStrength;
+import android.telephony.satellite.SatelliteEntitlementStatus;
 import android.util.ArraySet;
 import android.util.Log;
 
@@ -78,6 +80,7 @@ import java.util.stream.Collectors;
 @WeaklyReferencedCallback
 public class TelephonyCallback {
     private static final String LOG_TAG = "TelephonyCallback";
+
     /**
      * Experiment flag to set the per-pid registration limit for TelephonyCallback
      *
@@ -89,16 +92,16 @@ public class TelephonyCallback {
      * TelephonyRegistry runs under are exempt from this limit.
      *
      * If the value of the flag is less than 1, enforcement of the limit will be disabled.
-     * @hide
      */
+    @Hide
     public static final String FLAG_PER_PID_REGISTRATION_LIMIT =
             "phone_state_listener_per_pid_registration_limit";
 
     /**
      * Default value for the per-pid registration limit.
      * See {@link #FLAG_PER_PID_REGISTRATION_LIMIT}.
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_PER_PID_REGISTRATION_LIMIT = 50;
 
     /**
@@ -109,9 +112,8 @@ public class TelephonyCallback {
      * This limit is enforced via an {@link IllegalStateException} thrown from
      * {@link TelephonyManager#registerTelephonyCallback} when the offending process attempts to
      * register one too many callbacks.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     public static final long PHONE_STATE_LISTENER_LIMIT_CHANGE_ID = 150880553L;
 
@@ -126,9 +128,8 @@ public class TelephonyCallback {
      *
      * With this change enabled, re-registration of an already-registered listener will result in
      * an {@link IllegalStateException}.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     public static final long PREVENT_CALLBACK_REREGISTRATION = 433336412L;
 
@@ -139,8 +140,6 @@ public class TelephonyCallback {
      * <p>Requires {@link Manifest.permission#ACCESS_FINE_LOCATION} or {@link
      * Manifest.permission#ACCESS_COARSE_LOCATION} depending on the accuracy of the location info
      * listeners want to get.
-     *
-     * @hide
      * @see ServiceStateListener#onServiceStateChanged
      * @see ServiceState
      */
@@ -149,8 +148,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the network signal strength (cellular).
-     *
-     * @hide
      * @see SignalStrengthsListener#onSignalStrengthsChanged
      */
     @SystemApi
@@ -165,8 +162,6 @@ public class TelephonyCallback {
      * <p>
      * Example: The status bar uses this to determine when to display the
      * voicemail icon.
-     *
-     * @hide
      * @see MessageWaitingIndicatorListener#onMessageWaitingIndicatorChanged
      */
     @SystemApi
@@ -179,8 +174,6 @@ public class TelephonyCallback {
      * Requires Permission: {@link android.Manifest.permission#READ_PHONE_STATE} or that
      * the calling app has carrier privileges (see
      * {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see CallForwardingIndicatorListener#onCallForwardingIndicatorChanged
      */
     @SystemApi
@@ -195,8 +188,6 @@ public class TelephonyCallback {
      * the update interval or location precision, you can set up a callback
      * through the {@link android.location.LocationManager location manager}
      * instead.
-     *
-     * @hide
      * @see CellLocationListener#onCellLocationChanged
      */
     @SystemApi
@@ -211,15 +202,12 @@ public class TelephonyCallback {
      * Note: This is different from the legacy {@link #EVENT_LEGACY_CALL_STATE_CHANGED} listener
      * which can include the phone number of the caller.  We purposely do not include the phone
      * number as that information is not required for call state listeners going forward.
-     * @hide
      */
     @SystemApi
     public static final int EVENT_CALL_STATE_CHANGED = 6;
 
     /**
      * Event for changes to the data connection state (cellular).
-     *
-     * @hide
      * @see DataConnectionStateListener#onDataConnectionStateChanged
      */
     @SystemApi
@@ -231,8 +219,6 @@ public class TelephonyCallback {
      * <p>
      * Example: The status bar uses this to display the appropriate
      * data-traffic icon.
-     *
-     * @hide
      * @see DataActivityListener#onDataActivity
      */
     @SystemApi
@@ -243,8 +229,6 @@ public class TelephonyCallback {
      * <p>
      * Example: The status bar uses this to control the signal-strength
      * icon.
-     *
-     * @hide
      * @see SignalStrengthsListener#onSignalStrengthsChanged
      */
     @SystemApi
@@ -253,8 +237,6 @@ public class TelephonyCallback {
     /**
      * Event for changes of the network signal strengths (cellular) always reported from modem,
      * even in some situations such as the screen of the device is off.
-     *
-     * @hide
      * @see TelephonyManager#setSignalStrengthUpdateRequest
      */
     @SystemApi
@@ -262,8 +244,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to observed cell info.
-     *
-     * @hide
      * @see CellInfoListener#onCellInfoChanged
      */
     @SystemApi
@@ -279,8 +259,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see PreciseCallStateListener#onPreciseCallStateChanged
      */
     @SystemApi
@@ -293,8 +271,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see PreciseDataConnectionStateListener#onPreciseDataConnectionStateChanged
      */
     @SystemApi
@@ -303,8 +279,6 @@ public class TelephonyCallback {
 
     /**
      * Event for real time info for all data connections (cellular)).
-     *
-     * @hide
      * @see PhoneStateListener#onDataConnectionRealTimeInfoChanged(DataConnectionRealTimeInfo)
      * @deprecated Use {@link TelephonyManager#requestModemActivityInfo}
      */
@@ -315,8 +289,6 @@ public class TelephonyCallback {
 
     /**
      * Event for OEM hook raw event
-     *
-     * @hide
      * @see PhoneStateListener#onOemHookRawEvent
      */
     @SystemApi
@@ -325,8 +297,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the SRVCC state of the active call.
-     *
-     * @hide
      * @see SrvccStateListener#onSrvccStateChanged
      */
     @SystemApi
@@ -335,8 +305,6 @@ public class TelephonyCallback {
 
     /**
      * Event for carrier network changes indicated by a carrier app.
-     *
-     * @hide
      * @see android.service.carrier.CarrierService#notifyCarrierNetworkChange(boolean)
      * @see CarrierNetworkListener#onCarrierNetworkChange
      */
@@ -345,8 +313,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the sim voice activation state
-     *
-     * @hide
      * @see TelephonyManager#SIM_ACTIVATION_STATE_ACTIVATING
      * @see TelephonyManager#SIM_ACTIVATION_STATE_ACTIVATED
      * @see TelephonyManager#SIM_ACTIVATION_STATE_DEACTIVATED
@@ -363,8 +329,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the sim data activation state
-     *
-     * @hide
      * @see TelephonyManager#SIM_ACTIVATION_STATE_ACTIVATING
      * @see TelephonyManager#SIM_ACTIVATION_STATE_ACTIVATED
      * @see TelephonyManager#SIM_ACTIVATION_STATE_DEACTIVATED
@@ -380,8 +344,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the user mobile data state
-     *
-     * @hide
      * @see UserMobileDataStateListener#onUserMobileDataStateChanged
      */
     @SystemApi
@@ -389,8 +351,6 @@ public class TelephonyCallback {
 
     /**
      * Event for display info changed event.
-     *
-     * @hide
      * @see DisplayInfoListener#onDisplayInfoChanged
      */
     @SystemApi
@@ -398,8 +358,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the phone capability.
-     *
-     * @hide
      * @see PhoneCapabilityListener#onPhoneCapabilityChanged
      */
     @SystemApi
@@ -414,8 +372,6 @@ public class TelephonyCallback {
      *
      * <p>Requires permission {@link android.Manifest.permission#READ_PHONE_STATE} or the calling
      * app has carrier privileges (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see ActiveDataSubscriptionIdListener#onActiveDataSubscriptionIdChanged
      */
     @SystemApi
@@ -424,8 +380,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to the radio power state.
-     *
-     * @hide
      * @see RadioPowerStateListener#onRadioPowerStateChanged
      */
     @SystemApi
@@ -437,8 +391,6 @@ public class TelephonyCallback {
      *
      * <p>Requires permission {@link android.Manifest.permission#READ_PHONE_STATE} or the calling
      * app has carrier privileges (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see EmergencyNumberListListener#onEmergencyNumberListChanged
      */
     @SystemApi
@@ -452,8 +404,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see CallDisconnectCauseListener#onCallDisconnectCauseChanged
      */
     @SystemApi
@@ -466,8 +416,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see CallAttributesListener#onCallAttributesChanged
      */
     @SystemApi
@@ -481,8 +429,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see ImsCallDisconnectCauseListener#onImsCallDisconnectCauseChanged(ImsReasonInfo)
      */
     @SystemApi
@@ -491,8 +437,6 @@ public class TelephonyCallback {
 
     /**
      * Event for the emergency number placed from an outgoing call.
-     *
-     * @hide
      * @see OutgoingEmergencyCallListener#onOutgoingEmergencyCall
      */
     @SystemApi
@@ -501,8 +445,6 @@ public class TelephonyCallback {
 
     /**
      * Event for the emergency number placed from an outgoing SMS.
-     *
-     * @hide
      * @see OutgoingEmergencySmsListener#onOutgoingEmergencySms
      */
     @SystemApi
@@ -522,8 +464,6 @@ public class TelephonyCallback {
      * <p>Requires the {@link Manifest.permission#ACCESS_FINE_LOCATION} permission in case that
      * listener want to get location info in {@link CellIdentity} regardless of whether the calling
      * app has carrier privileges.
-     *
-     * @hide
      * @see RegistrationFailedListener#onRegistrationFailed
      */
     @SystemApi
@@ -542,8 +482,6 @@ public class TelephonyCallback {
      * <p>Requires the {@link Manifest.permission#ACCESS_FINE_LOCATION} permission in case that
      * listener want to get {@link BarringInfo} which includes location info in {@link CellIdentity}
      * regardless of whether the calling app has carrier privileges.
-     *
-     * @hide
      * @see BarringInfoListener#onBarringInfoChanged
      */
     @SystemApi
@@ -559,8 +497,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see PhysicalChannelConfigListener#onPhysicalChannelConfigChanged
      */
     @SystemApi
@@ -576,8 +512,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      * or the calling app has carrier privileges
      * (see {@link TelephonyManager#hasCarrierPrivileges}).
-     *
-     * @hide
      * @see DataEnabledListener#onDataEnabledChanged
      */
     @SystemApi
@@ -586,8 +520,6 @@ public class TelephonyCallback {
 
     /**
      * Event for changes to allowed network list based on all active subscriptions.
-     *
-     * @hide
      * @see AllowedNetworkTypesListener#onAllowedNetworkTypesChanged
      */
     @SystemApi
@@ -599,8 +531,6 @@ public class TelephonyCallback {
      * {@link PhoneStateListener#onCallStateChanged(int, String)}.  This listener variant is similar
      * to the new {@link CallStateListener#onCallStateChanged(int)} with the important distinction
      * that it CAN provide the phone number associated with a call.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_CALL_LOG)
@@ -613,8 +543,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      *
      * @see LinkCapacityEstimateChangedListener#onLinkCapacityEstimateChanged
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.READ_PRECISE_PHONE_STATE)
@@ -624,9 +552,8 @@ public class TelephonyCallback {
      * Event to norify the Anbr information from Radio to Ims.
      *
      * @see ImsCallSessionImplBase#callSessionNotifyAnbr.
-     *
-     * @hide
      */
+    @Hide
     public static final int EVENT_TRIGGER_NOTIFY_ANBR = 38;
 
     /**
@@ -635,8 +562,6 @@ public class TelephonyCallback {
      * <p>Requires permission {@link android.Manifest.permission#READ_PRECISE_PHONE_STATE}
      *
      * @see MediaQualityStatusChangedListener#onMediaQualityStatusChanged
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.READ_PRECISE_PHONE_STATE)
@@ -651,8 +576,6 @@ public class TelephonyCallback {
      * @see EmergencyCallbackModeListener#onCallbackModeStarted(int, Duration, int)
      * @see EmergencyCallbackModeListener#onCallbackModeRestarted(int, Duration, int)
      * @see EmergencyCallbackModeListener#onCallbackModeStopped(int, int, int)
-     *
-     * @hide
      */
     @RequiresPermission(Manifest.permission.READ_PRIVILEGED_PHONE_STATE)
     @SystemApi
@@ -662,8 +585,6 @@ public class TelephonyCallback {
      * Event for listening to changes in simultaneous cellular calling subscriptions.
      *
      * @see SimultaneousCellularCallingSupportListener
-     *
-     * @hide
      */
     @RequiresPermission(Manifest.permission.READ_PRIVILEGED_PHONE_STATE)
     @SystemApi
@@ -672,9 +593,7 @@ public class TelephonyCallback {
     /**
      * Event for listening to changes in carrier roaming non-terrestrial network mode.
      *
-     * @see CarrierRoamingNtnModeListener
-     *
-     * @hide
+     * @see CarrierRoamingNtnListener
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -684,7 +603,7 @@ public class TelephonyCallback {
     /**
      * Event for listening to changes in carrier roaming non-terrestrial network eligibility.
      *
-     * @see CarrierRoamingNtnModeListener#onCarrierRoamingNtnEligibleStateChanged(boolean)
+     * @see CarrierRoamingNtnListener#onCarrierRoamingNtnEligibleStateChanged(boolean)
      *
      * Device is eligible for satellite communication if all the following conditions are met:
      * <ul>
@@ -697,8 +616,6 @@ public class TelephonyCallback {
      * #KEY_CARRIER_SUPPORTED_SATELLITE_NOTIFICATION_HYSTERESIS_SEC_INT} is expired.
      * </li>
      * </ul>
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -708,15 +625,13 @@ public class TelephonyCallback {
     /**
      * Event for listening to changes in carrier roaming non-terrestrial network available services
      * via callback {@link
-     * CarrierRoamingNtnModeListener#onCarrierRoamingNtnAvailableServicesChanged(List)}
+     * CarrierRoamingNtnListener#onCarrierRoamingNtnAvailableServicesChanged(int[])}
      * This callback is triggered when the available services provided by the carrier roaming
      * satellite changes. The carrier roaming satellite is defined by the following conditions.
      * <ul>
      * <li>Subscription supports attaching to satellite which is defined by
      * {@link CarrierConfigManager#KEY_SATELLITE_ATTACH_SUPPORTED_BOOL} </li>
      * </ul>
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -726,10 +641,8 @@ public class TelephonyCallback {
     /**
      * Event for listening to carrier roaming non-terrestrial network signal strength changes.
      *
-     * @see CarrierRoamingNtnModeListener#onCarrierRoamingNtnSignalStrengthChanged(
+     * @see CarrierRoamingNtnListener#onCarrierRoamingNtnSignalStrengthChanged(
      * NtnSignalStrength)
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -739,8 +652,6 @@ public class TelephonyCallback {
     /**
      * Event for changes to mobile network ciphering algorithms.
      * See {@link SecurityAlgorithmsListener#onSecurityAlgorithmsChanged}
-     *
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)
     @SystemApi
@@ -749,8 +660,6 @@ public class TelephonyCallback {
      /**
       * Event for updates to sensitive device identifier disclosures (IMSI, IMEI, unciphered SUCI).
       * See {@link CellularIdentifierDisclosedListener#onCellularIdentifierDisclosedChanged}
-      *
-      * @hide
       */
     @RequiresPermission(android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)
     @SystemApi
@@ -758,9 +667,7 @@ public class TelephonyCallback {
 
     /**
      * Event for updates to network security events.
-     * See {@link NetworkSecurityEventListener#onNetworkSecurityEvents}
-     *
-     * @hide
+     * See {@link NetworkSecurityEventsListener#onNetworkSecurityEvents}
      */
     @FlaggedApi(Flags.FLAG_NETWORK_SECURITY_EVENT_INDICATIONS)
     @RequiresPermission(android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)
@@ -774,10 +681,8 @@ public class TelephonyCallback {
      *
      * @see DomainSelectionEmergencyModeListener#onEmergencyModeEntered(int, int, int)
      * @see DomainSelectionEmergencyModeListener#onEmergencyModeExited(int, int, int)
-     *
-     * @hide
      */
-    @FlaggedApi(Flags.FLAG_DOMAIN_SELECTION_EMERGENCY_MODE_NOTIFICATION)
+    @Hide
     @RequiresPermission(Manifest.permission.READ_BASIC_PHONE_STATE)
     public static final int EVENT_DOMAIN_SELECTION_EMERGENCY_MODE_CHANGED = 49;
 
@@ -785,15 +690,23 @@ public class TelephonyCallback {
      * Event for listening to satellite purchase mode changes.
      *
      * @see SatellitePurchaseModeListener
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    @RequiresPermission(Manifest.permission.READ_BASIC_PHONE_STATE)
     public static final int EVENT_SATELLITE_PURCHASE_MODE_CHANGED = 50;
 
     /**
-     * @hide
+     * Event for listening to satellite entitlement status updates.
+     *
+     * @see SatelliteEntitlementStatusListener#onSatelliteEntitlementStatusUpdated
      */
+    @Hide
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    @RequiresPermission(android.Manifest.permission.SATELLITE_COMMUNICATION)
+    public static final int EVENT_SATELLITE_ENTITLEMENT_STATUS_CHANGED = 51;
+
+    @Hide
     @IntDef(prefix = {"EVENT_"}, value = {
             EVENT_SERVICE_STATE_CHANGED,
             EVENT_SIGNAL_STRENGTH_CHANGED,
@@ -844,15 +757,14 @@ public class TelephonyCallback {
             EVENT_CELLULAR_IDENTIFIER_DISCLOSED_CHANGED,
             EVENT_NETWORK_SECURITY_EVENTS,
             EVENT_DOMAIN_SELECTION_EMERGENCY_MODE_CHANGED,
-            EVENT_SATELLITE_PURCHASE_MODE_CHANGED
+            EVENT_SATELLITE_PURCHASE_MODE_CHANGED,
+            EVENT_SATELLITE_ENTITLEMENT_STATUS_CHANGED
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface TelephonyEvent {
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     //TODO: The maxTargetSdk should be S if the build time tool updates it.
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public IPhoneStateListener callback;
@@ -860,9 +772,7 @@ public class TelephonyCallback {
     // Lock to prevent race conditions during registration/unregistration.
     private final Object mLock = new Object();
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void init(@NonNull @CallbackExecutor Executor executor) {
         Objects.requireNonNull(executor, "TelephonyCallback Executor must be non-null");
@@ -877,9 +787,7 @@ public class TelephonyCallback {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void close() {
         synchronized (mLock) {
@@ -1104,8 +1012,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for precise device call state listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface PreciseCallStateListener {
@@ -1204,8 +1110,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for Single Radio Voice Call Continuity listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface SrvccStateListener {
@@ -1227,8 +1131,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for SIM voice activation state listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface VoiceActivationStateListener {
@@ -1343,8 +1245,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for outgoing emergency call listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface OutgoingEmergencyCallListener {
@@ -1372,8 +1272,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for outgoing emergency sms listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface OutgoingEmergencySmsListener {
@@ -1393,8 +1291,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for phone capability listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface PhoneCapabilityListener {
@@ -1432,8 +1328,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for modem radio power state listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface RadioPowerStateListener {
@@ -1531,8 +1425,6 @@ public class TelephonyCallback {
     /**
      * Interface for the current allowed network type list listener. This list involves values of
      * allowed network type for each of reasons.
-     *
-     * @hide
      */
     @SystemApi
     public interface AllowedNetworkTypesListener {
@@ -1570,8 +1462,6 @@ public class TelephonyCallback {
     /**
      * Interface for listening to changes in the simultaneous cellular calling state for active
      * cellular subscriptions.
-     *
-     * @hide
      */
     @SystemApi
     public interface SimultaneousCellularCallingSupportListener {
@@ -1606,8 +1496,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for call attributes listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface CallAttributesListener {
@@ -1749,8 +1637,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for data enabled listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface DataEnabledListener {
@@ -1772,8 +1658,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for link capacity estimate changed listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface LinkCapacityEstimateChangedListener {
@@ -1792,8 +1676,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for media quality status changed listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface MediaQualityStatusChangedListener {
@@ -1816,8 +1698,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for the emergency callback mode listener.
-     *
-     * @hide
      */
     @SystemApi
     public interface EmergencyCallbackModeListener {
@@ -1938,7 +1818,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for CellularIdentifierDisclosedListener
-     * @hide
      */
     @SystemApi
     public interface CellularIdentifierDisclosedListener {
@@ -1955,7 +1834,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for SecurityAlgorithmsListener
-     * @hide
      */
     @SystemApi
     public interface SecurityAlgorithmsListener {
@@ -1972,7 +1850,6 @@ public class TelephonyCallback {
 
     /**
      * Interface for NetworkSecurityEventsListener
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_NETWORK_SECURITY_EVENT_INDICATIONS)
@@ -1992,10 +1869,8 @@ public class TelephonyCallback {
      * Note: This listener is only available when AP domain selection is enabled.
      * If the domain selection is not enabled, even if this listener is registered,
      * the callbacks will not be called when an emergency call/SMS is made.
-     *
-     * @hide
      */
-    @FlaggedApi(Flags.FLAG_DOMAIN_SELECTION_EMERGENCY_MODE_NOTIFICATION)
+    @Hide
     public interface DomainSelectionEmergencyModeListener {
         /**
          * Callback invoked when the device enters the emergency mode.
@@ -2057,9 +1932,8 @@ public class TelephonyCallback {
 
     /**
      * Interface for satellite purchase mode listener.
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
     public interface SatellitePurchaseModeListener {
         /**
@@ -2073,6 +1947,21 @@ public class TelephonyCallback {
          */
         void onSatellitePurchaseModeChanged(int subId, boolean isEnabled,
                 @TelephonyManager.SatellitePurchaseModeState int purchaseModeState);
+    }
+
+    /**
+     * Interface for satellite entitlement status listener.
+     */
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public interface SatelliteEntitlementStatusListener {
+        /**
+         * Callback invoked when satellite entitlement status updated.
+         *
+         * @param subId subscription ID.
+         * @param status Satellite entitlement status.
+         */
+        void onSatelliteEntitlementStatusUpdated(int subId,
+                @NonNull SatelliteEntitlementStatus status);
     }
 
     /**
@@ -2567,8 +2456,6 @@ public class TelephonyCallback {
         public void onDomainSelectionEmergencyModeEntered(
                 @TelephonyManager.DomainSelectionEmergencyType int type,
                 int slotIndex, int subscriptionId) {
-            if (!Flags.domainSelectionEmergencyModeNotification()) return;
-
             DomainSelectionEmergencyModeListener listener =
                     (DomainSelectionEmergencyModeListener) mTelephonyCallbackWeakRef.get();
             if (listener == null) return;
@@ -2581,8 +2468,6 @@ public class TelephonyCallback {
         public void onDomainSelectionEmergencyModeExited(
                 @TelephonyManager.DomainSelectionEmergencyType int type,
                 int slotIndex, int subscriptionId) {
-            if (!Flags.domainSelectionEmergencyModeNotification()) return;
-
             DomainSelectionEmergencyModeListener listener =
                     (DomainSelectionEmergencyModeListener) mTelephonyCallbackWeakRef.get();
             if (listener == null) return;
@@ -2603,6 +2488,19 @@ public class TelephonyCallback {
             Binder.withCleanCallingIdentity(() -> mExecutor.execute(
                     () -> listener.onSatellitePurchaseModeChanged(
                             subId, isEnabled, purchaseModeState)));
+        }
+
+        @Override
+        public void onSatelliteEntitlementStatusUpdated(int subId,
+                SatelliteEntitlementStatus status) {
+            if (!Flags.satelliteUpsell26q4()) return;
+
+            SatelliteEntitlementStatusListener listener =
+                    (SatelliteEntitlementStatusListener) mTelephonyCallbackWeakRef.get();
+            if (listener == null) return;
+
+            Binder.withCleanCallingIdentity(() -> mExecutor.execute(
+                    () -> listener.onSatelliteEntitlementStatusUpdated(subId, status)));
         }
     }
 }

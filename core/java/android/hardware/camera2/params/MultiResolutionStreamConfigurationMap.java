@@ -15,10 +15,11 @@
  */
 package android.hardware.camera2.params;
 
-import android.annotation.FlaggedApi;
+import static com.android.internal.util.Preconditions.*;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-
 import android.graphics.ImageFormat;
 import android.graphics.ImageFormat.Format;
 import android.graphics.PixelFormat;
@@ -32,14 +33,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Map;
 import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-
-import com.android.internal.camera.flags.Flags;
-
-import static com.android.internal.util.Preconditions.*;
+import java.util.Map;
 
 /**
  * Immutable class to store the information of the multi-resolution streams supported by
@@ -66,6 +61,7 @@ import static com.android.internal.util.Preconditions.*;
  * configurations returned by {@link #getInputInfo}.</p>
  */
 public final class MultiResolutionStreamConfigurationMap {
+
     /**
      * Create a new {@link MultiResolutionStreamConfigurationMap}.
      *
@@ -73,8 +69,8 @@ public final class MultiResolutionStreamConfigurationMap {
      *                       configurations supported by this camera device
      * @param concurrentReaderFormats an optional array of formats that support
      *                                concurrent streaming of internal readers
-     * @hide
      */
+    @Hide
     public MultiResolutionStreamConfigurationMap(
             @NonNull Map<String, StreamConfiguration[]> configurations,
             @Nullable int[] concurrentReaderFormats) {
@@ -128,9 +124,8 @@ public final class MultiResolutionStreamConfigurationMap {
      * Size comparator that compares the number of pixels two MultiResolutionStreamInfo size covers.
      *
      * <p>If two the areas of two sizes are same, compare the widths.</p>
-     *
-     * @hide
      */
+    @Hide
     public static class SizeComparator implements Comparator<MultiResolutionStreamInfo> {
         @Override
         public int compare(@NonNull MultiResolutionStreamInfo lhs,
@@ -233,7 +228,6 @@ public final class MultiResolutionStreamConfigurationMap {
      *
      * @return whether concurrent readers are supported.
      */
-    @FlaggedApi(Flags.FLAG_MULTI_RESOLUTION_CONCURRENT_READERS)
     public boolean isConcurrentReadersSupported(@Format int format) {
         if (Arrays.stream(mConcurrentReaderFormats).anyMatch(x -> x == format)) {
             return true;

@@ -52,6 +52,18 @@ object KeyGestureTestData {
                 isGestureHandlerRegistered = true,
             ),
             KeyGestureData(
+                "STEM_CROWN + STEM_PRIMARY -> Screenshot Chord",
+                intArrayOf(KeyEvent.KEYCODE_STEM_CROWN, KeyEvent.KEYCODE_STEM_PRIMARY),
+                KeyGestureEvent.KEY_GESTURE_TYPE_SCREENSHOT_CHORD,
+                intArrayOf(KeyEvent.KEYCODE_STEM_CROWN, KeyEvent.KEYCODE_STEM_PRIMARY),
+                0,
+                intArrayOf(
+                    KeyGestureEvent.ACTION_GESTURE_START,
+                    KeyGestureEvent.ACTION_GESTURE_COMPLETE,
+                ),
+                isGestureHandlerRegistered = true,
+            ),
+            KeyGestureData(
                 "VOLUME_DOWN + VOLUME_UP -> Accessibility Chord",
                 intArrayOf(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_UP),
                 KeyGestureEvent.KEY_GESTURE_TYPE_ACCESSIBILITY_SHORTCUT_CHORD,
@@ -170,18 +182,6 @@ object KeyGestureTestData {
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
             ),
             KeyGestureData(
-                "META + CTRL + W -> Quit focused desktop task",
-                intArrayOf(
-                    KeyEvent.KEYCODE_META_LEFT,
-                    KeyEvent.KEYCODE_CTRL_LEFT,
-                    KeyEvent.KEYCODE_W,
-                ),
-                KeyGestureEvent.KEY_GESTURE_TYPE_QUIT_FOCUSED_DESKTOP_TASK,
-                intArrayOf(KeyEvent.KEYCODE_W),
-                KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-            ),
-            KeyGestureData(
                 "META + [ -> Resizes a task to fit the left half of the screen",
                 intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_LEFT_BRACKET),
                 KeyGestureEvent.KEY_GESTURE_TYPE_SNAP_LEFT_FREEFORM_WINDOW,
@@ -235,6 +235,30 @@ object KeyGestureTestData {
                 KeyGestureEvent.KEY_GESTURE_TYPE_SWITCH_TO_NEXT_DESK,
                 intArrayOf(KeyEvent.KEYCODE_RIGHT_BRACKET),
                 KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
+            KeyGestureData(
+                "META + SHIFT + '[' -> Move focused task to previous desk",
+                intArrayOf(
+                    KeyEvent.KEYCODE_META_LEFT,
+                    KeyEvent.KEYCODE_SHIFT_LEFT,
+                    KeyEvent.KEYCODE_LEFT_BRACKET,
+                ),
+                KeyGestureEvent.KEY_GESTURE_TYPE_MOVE_FOCUSED_TASK_TO_PREVIOUS_DESK,
+                intArrayOf(KeyEvent.KEYCODE_LEFT_BRACKET),
+                KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
+            KeyGestureData(
+                "META + SHIFT + ']' -> Move focused task to next desk",
+                intArrayOf(
+                    KeyEvent.KEYCODE_META_LEFT,
+                    KeyEvent.KEYCODE_SHIFT_LEFT,
+                    KeyEvent.KEYCODE_RIGHT_BRACKET,
+                ),
+                KeyGestureEvent.KEY_GESTURE_TYPE_MOVE_FOCUSED_TASK_TO_NEXT_DESK,
+                intArrayOf(KeyEvent.KEYCODE_RIGHT_BRACKET),
+                KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON,
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
             ),
             KeyGestureData(
@@ -377,6 +401,22 @@ object KeyGestureTestData {
                 0,
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
             ),
+            KeyGestureData(
+                "CONTEXTUAL_QUERY -> Contextual Cursor",
+                intArrayOf(KeyEvent.KEYCODE_CONTEXTUAL_QUERY),
+                KeyGestureEvent.KEY_GESTURE_TYPE_LAUNCH_CONTEXTUAL_CURSOR,
+                intArrayOf(KeyEvent.KEYCODE_CONTEXTUAL_QUERY),
+                0,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
+            KeyGestureData(
+                "META + V -> Toggle Peek",
+                intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_V),
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_PEEK,
+                intArrayOf(KeyEvent.KEYCODE_V),
+                KeyEvent.META_META_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
         )
 
     // All Key gestures that can be captured by the focused window (and should not happen in
@@ -422,12 +462,40 @@ object KeyGestureTestData {
             ),
         )
 
+    val FALLBACK_KEY_GESTURES =
+        arrayOf(
+            KeyGestureData(
+                "CTRL + W -> Quit focused desktop task",
+                intArrayOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W),
+                KeyGestureEvent.KEY_GESTURE_TYPE_QUIT_FOCUSED_DESKTOP_TASK,
+                intArrayOf(KeyEvent.KEYCODE_W),
+                KeyEvent.META_CTRL_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
+            KeyGestureData(
+                "KEYCODE_CLOSE -> Quit focused desktop task",
+                intArrayOf(KeyEvent.KEYCODE_CLOSE),
+                KeyGestureEvent.KEY_GESTURE_TYPE_QUIT_FOCUSED_DESKTOP_TASK,
+                intArrayOf(KeyEvent.KEYCODE_CLOSE),
+                0,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
+        )
+
     // All Key gestures that can be captured by the focused window (and can also be handled in
     // INTERCEPT_UNHANDLED_SHORTCUT stage), should go in this list.
     // (i.e. Shortcuts and keys handled in INTERCEPT_SHORTCUTS_AFTER_KEY_CAPTURE stage or
     // INTERCEPT_UNHANDLED_SHORTCUT stage)
     val CAPTURABLE_SYSTEM_GESTURES =
         arrayOf(
+            KeyGestureData(
+                "META + W -> Quit focused desktop task",
+                intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_W),
+                KeyGestureEvent.KEY_GESTURE_TYPE_QUIT_FOCUSED_DESKTOP_TASK,
+                intArrayOf(KeyEvent.KEYCODE_W),
+                KeyEvent.META_META_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
             KeyGestureData(
                 "META + Space -> Launch Assistant",
                 intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_SPACE),
@@ -815,18 +883,6 @@ object KeyGestureTestData {
                 intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
             ),
             KeyGestureData(
-                "META + CTRL + N -> Launch note-taking app",
-                intArrayOf(
-                    KeyEvent.KEYCODE_META_LEFT,
-                    KeyEvent.KEYCODE_CTRL_LEFT,
-                    KeyEvent.KEYCODE_N,
-                ),
-                KeyGestureEvent.KEY_GESTURE_TYPE_OPEN_NOTES,
-                intArrayOf(KeyEvent.KEYCODE_N),
-                KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON,
-                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
-            ),
-            KeyGestureData(
                 "SYSRQ -> Take Screenshot",
                 intArrayOf(KeyEvent.KEYCODE_SYSRQ),
                 KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_SCREENSHOT,
@@ -854,10 +910,7 @@ object KeyGestureTestData {
             ),
             KeyGestureData(
                 "SHIFT + LANGUAGE_SWITCH -> Switch Language",
-                intArrayOf(
-                    KeyEvent.KEYCODE_SHIFT_LEFT,
-                    KeyEvent.KEYCODE_LANGUAGE_SWITCH,
-                ),
+                intArrayOf(KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_LANGUAGE_SWITCH),
                 KeyGestureEvent.KEY_GESTURE_TYPE_LANGUAGE_SWITCH,
                 intArrayOf(KeyEvent.KEYCODE_LANGUAGE_SWITCH),
                 KeyEvent.META_SHIFT_ON,
@@ -894,6 +947,18 @@ object KeyGestureTestData {
     // be added to the appropriate system gesture data list above.
     val TEST_BOOKMARKS_DATA =
         arrayOf(
+            KeyGestureData(
+                "META + CTRL + N -> Open Notes",
+                intArrayOf(
+                    KeyEvent.KEYCODE_META_LEFT,
+                    KeyEvent.KEYCODE_CTRL_LEFT,
+                    KeyEvent.KEYCODE_N,
+                ),
+                KeyGestureEvent.KEY_GESTURE_TYPE_OPEN_NOTES,
+                intArrayOf(KeyEvent.KEYCODE_N),
+                KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON,
+                intArrayOf(KeyGestureEvent.ACTION_GESTURE_COMPLETE),
+            ),
             KeyGestureData(
                 "META + B -> Launch Default Browser",
                 intArrayOf(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_B),

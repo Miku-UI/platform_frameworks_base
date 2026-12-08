@@ -8,11 +8,42 @@
 rename com/.*/nano/   devicenano/
 rename android/.*/nano/   devicenano/
 
+# Sample method call trace log.
+# - "package", "class" and "method" level logging works too.
+# - Use $RAVENWOOD_METHOD_TRACE_LOG to control the log level:
+#   - 0: No logging
+#   - 1: Enter log only
+#   - 2: Enter + exit log
+#   - 3: Enter + exit log w/ stacktrace
+s com.android.server.LocalServices.removeAllServicesForTest log
+
 # StatsD auto-generated
 class com.android.internal.util.FrameworkStatsLog keepclass  # no-pta
 
 # Auto generated
+class android.graphics.Insets_ChangeLogCompanion keepclass  # no-pta
+class android.graphics.Point_ChangeLogCompanion keepclass  # no-pta
+class android.graphics.Rect_ChangeLogCompanion keepclass  # no-pta
+class android.Manifest keepclass
 class android.content.AttributionSourceState keepclass # no-pta
+class android.text.internal.SystemFont keepclass # no-pta
+class android.text.internal.SystemFontFamily keepclass # no-pta
+class android.text.internal.SystemFontFamilyAlias keepclass # no-pta
+class android.text.internal.SystemFontFamilyLocaleFallback keepclass # no-pta
+class android.text.internal.SystemFontConfig keepclass # no-pta
+class android.text.internal.SystemNamedFamilyList keepclass # no-pta
+class android.app.EventLogTags keepclass  # no-pta
+class android.content.EventLogTags keepclass  # no-pta
+class android.net.EventLogTags keepclass  # no-pta
+class android.os.EventLogTags keepclass  # no-pta
+class android.speech.tts.EventLogTags keepclass  # no-pta
+class android.view.EventLogTags keepclass  # no-pta
+class android.webkit.EventLogTags keepclass  # no-pta
+class com.android.internal.app.EventLogTags keepclass  # no-pta
+class com.android.internal.jank.EventLogTags keepclass  # no-pta
+class com.android.internal.logging.EventLogTags keepclass  # no-pta
+class org.chromium.arc.EventLogTags keepclass  # no-pta
+class com.android.internal.pm.RoSystemFeatures keepclass  # no-pta
 
 # Included in module-utils; cannot use annotations
 class com.android.internal.util.FastXmlSerializer keepclass  # no-pta
@@ -64,6 +95,19 @@ class android.hardware.display.DisplayManagerInternal$AmbientLightSensorData kee
 # Experimental APIs
 #####################
 
+# Make sure the following packages won't be exposed as experimental APIs.
+package android.view.accessibility throw
+package com.android.internal.accessibility throw
+package android.accessibilityservice throw
+package android.transition throw
+package android.view.translation throw
+package com.android.internal.transition throw
+package android.tracing.inputmethod throw
+package android.view.inputmethod throw
+package com.android.internal.inputmethod throw
+package android.inputmethodservice throw
+package android.view.autofill throw
+
 # For testing experimental API
 class com.android.internal.ravenwood.RavenwoodHelperBridge
     method forExperimentalApiTest exp
@@ -74,9 +118,7 @@ package android.app exp
 package android.gesture exp
 package android.graphics.drawable exp
 package android.hardware exp
-package android.inputmethodservice exp
 package android.tracing exp
-package android.transition exp
 package android.util exp
 package android.view exp
 package android.widget exp
@@ -98,14 +140,24 @@ class android.app.admin.DevicePolicyManager throw
 # annotations. In order to override these annotations, we need to
 # set "exp" to individual classes and methods.
 
+class android.app.ResourcesManager
+    method getAdjustedDisplay exp
+
 class android.app.ContextImpl exp
     method registerReceiverInternal ignore
     method unregisterReceiver ignore
 
-class android.app.ActivityManager
-    method getService exp
+class android.app.appfunctions.AppFunctionManager exp
+    method unregisterAllAppFunctions (Ljava/lang/String;)V ignore
 
-class android.app.ApplicationPackageManager throw
+class android.app.ActivityManager exp
+
+class android.app.ActivityManager$MemoryInfo exp
+
+class android.app.ActivityTaskManager exp
+
+class android.app.ApplicationPackageManager exp
+    method checkPermission (Ljava/lang/String;Ljava/lang/String;)I redirect
     method getDefaultActivityIcon exp
 
 class android.content.Context exp
@@ -120,33 +172,136 @@ class android.app.ActivityThread exp
 class android.app.ActivityThread$H exp
 class android.app.Instrumentation exp
     method startActivitySync (Landroid/content/Intent;Landroid/os/Bundle;)Landroid/app/Activity; redirect
+    method setInTouchMode (Z)V exp
 
 class android.app.LoadedApk exp
 class android.hardware.display.DisplayManagerGlobal exp
 
-class android.view.animation.AnimationUtils exp
-
 class android.view.Display exp
 
-class android.os.UserManager exp
-class android.os.UserManagerCache exp
 class android.os.GraphicsEnvironment exp
 
-class android.content.UndoManager exp
-class android.content.UndoOwner exp
-class android.content.UndoOperation exp
+class android.os.StrictMode exp
+    method decrementExpectedActivityCount (Ljava/lang/Class;)V ignore
 
 class android.content.res.AssetManager
     method getLoaders exp # let it return an empty loader
 
-class android.view.SurfaceControl
+class android.view.SurfaceControl exp
     method nativeGetNativeSurfaceControlFinalizer i #experimental -- ignore native methods
     method nativeGetNativeTransactionFinalizer i    #experimental -- ignore native methods
     method nativeCreateTransaction i                #experimental -- ignore native methods
+    method nativeAddDisplayEventListener i #experimental -- ignore native methods
+    method nativeAddJankDataListener i #experimental -- ignore native methods
+    method nativeAddTransactionBarrier i #experimental -- ignore native methods
+    method nativeAddTransactionCommittedListener i #experimental -- ignore native methods
+    method nativeAddTransactionCompletedListener i #experimental -- ignore native methods
+    method nativeAddWindowInfosReportedListener i #experimental -- ignore native methods
+    method nativeApplyTransaction i #experimental -- ignore native methods
+    method nativeClearBootDisplayMode i #experimental -- ignore native methods
+    method nativeClearTransaction i #experimental -- ignore native methods
+    method nativeClearTrustedPresentationCallback i #experimental -- ignore native methods
+    method nativeDestroyDisplayEventListenerWrapper i #experimental -- ignore native methods
+    method nativeDisconnect i #experimental -- ignore native methods
+    method nativeEnableDebugLogCallPoints i #experimental -- ignore native methods
+    method nativeFlushJankData i #experimental -- ignore native methods
+    method nativeMergeTransaction i #experimental -- ignore native methods
+    method nativeNotifyShutdown i #experimental -- ignore native methods
+    method nativeRemoveCurrentInputFocus i #experimental -- ignore native methods
+    method nativeRemoveDisplayEventListener i #experimental -- ignore native methods
+    method nativeRemoveJankDataListener i #experimental -- ignore native methods
+    method nativeReparent i #experimental -- ignore native methods
+    method nativeSanitize i #experimental -- ignore native methods
+    method nativeSetAlpha i #experimental -- ignore native methods
+    method nativeSetAnimationTransaction i #experimental -- ignore native methods
+    method nativeSetAutoLowLatencyMode i #experimental -- ignore native methods
+    method nativeSetBackgroundBlurRadius i #experimental -- ignore native methods
+    method nativeSetBackgroundBlurScale i #experimental -- ignore native methods
+    method nativeSetBlurRegions i #experimental -- ignore native methods
+    method nativeSetBootDisplayMode i #experimental -- ignore native methods
+    method nativeSetBorderSettings i #experimental -- ignore native methods
+    method nativeSetBoxShadowSettings i #experimental -- ignore native methods
+    method nativeSetBuffer i #experimental -- ignore native methods
+    method nativeSetBufferTransform i #experimental -- ignore native methods
+    method nativeSetCachingHint i #experimental -- ignore native methods
+    method nativeSetCanOccludePresentation i #experimental -- ignore native methods
+    method nativeSetClientDrawnCornerRadius i #experimental -- ignore native methods
+    method nativeSetColor i #experimental -- ignore native methods
+    method nativeSetColorSpaceAgnostic i #experimental -- ignore native methods
+    method nativeSetColorTransform i #experimental -- ignore native methods
+    method nativeSetCompositionFilterFlag i #experimental -- ignore native methods
+    method nativeSetContentPriority i #experimental -- ignore native methods
+    method nativeSetCornerRadius i #experimental -- ignore native methods
+    method nativeSetCrop i #experimental -- ignore native methods
+    method nativeSetDamageRegion i #experimental -- ignore native methods
+    method nativeSetDataSpace i #experimental -- ignore native methods
+    method nativeSetDefaultApplyToken i #experimental -- ignore native methods
+    method nativeSetDefaultFrameRateCompatibility i #experimental -- ignore native methods
+    method nativeSetDesiredHdrHeadroom i #experimental -- ignore native methods
+    method nativeSetDesiredMaxHdrHeadroom i #experimental -- ignore native methods
+    method nativeSetDesiredPresentTimeNanos i #experimental -- ignore native methods
+    method nativeSetDestinationFrame i #experimental -- ignore native methods
+    method nativeSetDimmingEnabled i #experimental -- ignore native methods
+    method nativeSetDisplayExclusionMask i #experimental -- ignore native methods
+    method nativeSetDisplayFlags i #experimental -- ignore native methods
+    method nativeSetDisplayLayerStack i #experimental -- ignore native methods
+    method nativeSetDisplayPowerMode i #experimental -- ignore native methods
+    method nativeSetDisplayProjection i #experimental -- ignore native methods
+    method nativeSetDisplaySize i #experimental -- ignore native methods
+    method nativeSetDisplaySurface i #experimental -- ignore native methods
+    method nativeSetDropInputMode i #experimental -- ignore native methods
+    method nativeSetEarlyWakeupEnd i #experimental -- ignore native methods
+    method nativeSetEarlyWakeupStart i #experimental -- ignore native methods
+    method nativeSetEdgeExtensionEffect i #experimental -- ignore native methods
+    method nativeSetExtendedRangeBrightness i #experimental -- ignore native methods
+    method nativeSetFixedTransformHint i #experimental -- ignore native methods
+    method nativeSetFlags i #experimental -- ignore native methods
+    method nativeSetFocusedWindow i #experimental -- ignore native methods
+    method nativeSetFrameRateCategory i #experimental -- ignore native methods
+    method nativeSetFrameRate i #experimental -- ignore native methods
+    method nativeSetFrameRateSelectionPriority i #experimental -- ignore native methods
+    method nativeSetFrameRateSelectionStrategy i #experimental -- ignore native methods
+    method nativeSetFrameTimelineVsync i #experimental -- ignore native methods
+    method nativeSetGameContentType i #experimental -- ignore native methods
+    method nativeSetGeometry i #experimental -- ignore native methods
+    method nativeSetGlobalShadowSettings i #experimental -- ignore native methods
+    method nativeSetInputWindowInfo i #experimental -- ignore native methods
+    method nativeSetLayer i #experimental -- ignore native methods
+    method nativeSetLayerStack i #experimental -- ignore native methods
+    method nativeSetLuts i #experimental -- ignore native methods
+    method nativeSetMatrix i #experimental -- ignore native methods
+    method nativeSetMetadata i #experimental -- ignore native methods
+    method nativeSetPictureProfileId i #experimental -- ignore native methods
+    method nativeSetPosition i #experimental -- ignore native methods
+    method nativeSetPostProcess i #experimental -- ignore native methods
+    method nativeSetRelativeLayer i #experimental -- ignore native methods
+    method nativeSetScale i #experimental -- ignore native methods
+    method nativeSetShadowRadius i #experimental -- ignore native methods
+    method nativeSetStretchEffect i #experimental -- ignore native methods
+    method nativeSetSystemContentPriority i #experimental -- ignore native methods
+    method nativeSetTransformHint i #experimental -- ignore native methods
+    method nativeSetTransparentRegionHint i #experimental -- ignore native methods
+    method nativeSetTrustedOverlay i #experimental -- ignore native methods
+    method nativeSetTrustedPresentationCallback i #experimental -- ignore native methods
+    method nativeSetWindowCrop i #experimental -- ignore native methods
+    method nativeSurfaceFlushJankData i #experimental -- ignore native methods
+    method nativeToggleRoundedCornerOpt i #experimental -- ignore native methods
+    method nativeUnregisterShader i #experimental -- ignore native methods
+    method nativeUnsetBuffer i #experimental -- ignore native methods
+    method nativeUpdateDefaultBufferSize i #experimental -- ignore native methods
+    method nativeWriteToParcel i #experimental -- ignore native methods
+    method nativeWriteTransactionToParcel i #experimental -- ignore native methods
+    method nativeRelease i #experimental -- ignore native methods
+    method nativeGetTransactionId i #experimental -- ignore native methods
+
+    method nativeCreate @android.view.SurfaceControl_ravenwood.nativeCreate
+    method nativeGetHandle @android.view.SurfaceControl_ravenwood.nativeGetHandle
+    method nativeGetName @android.view.SurfaceControl_ravenwood.nativeGetName
+    method nativeGetLayerId @android.view.SurfaceControl_ravenwood.nativeGetLayerId
+    method nativeCopyFromSurfaceControl @android.view.SurfaceControl_ravenwood.nativeCopyFromSurfaceControl
 
 class android.graphics.HardwareRenderer exp
-    method nSetHighContrastText i   #experimental -- ignore native methods
-    method preInitBufferAllocator i #experimental -- ignore native methods
+    method nCreateHardwareBitmap @android.graphics.HardwareRenderer_ravenwood.nCreateHardwareBitmap
 
 class android.hardware.input.InputSettings
     method isStylusPointerIconEnabled exp
@@ -158,33 +313,85 @@ class android.tracing.perfetto.DataSource exp
 class android.tracing.perfetto.Producer exp
     method nativePerfettoProducerInit i #experimental -- ignore native methods
 
-class android.view.SurfaceControl exp
-    method nativeSetTransformHint i #experimental -- ignore native methods
+class android.media.AudioManager exp
+class android.os.SystemVibrator exp
 
-class android.view.accessibility.AccessibilityManager
-    method isEnabled i #experimental -- accessibility disabled
-
-# Hack, useClientSurfac e won't work, so disable it for now. Relevant CLs: ag/37597307 etc
 class android.view.WindowManager
-    method useClientSurface ignore
-# Probably we should look into the following methods to better handle it.
-#class android.view.ViewRootImpl
-#    method createSurfaceControl ignore
-#    method updateSurfaceControl ignore
+# Un-comment this line to disable "client surface", which is a deprecated mode but works for now. Comment out this line to enable "client surface"
+#     method useClientSurface ignore
 
-# Ignore native methods for Perfetto SDK
-class com.android.internal.dev.perfetto.sdk.PerfettoCategories keepclass
-class com.android.internal.dev.perfetto.sdk.PerfettoTrace keepclass
-    method native_get_process_track_uuid ignore
-    method native_get_thread_track_uuid ignore
-    method native_activate_trigger ignore
-    method native_register ignore
-    method native_start_session ignore
-    method native_stop_session @native_stop_session$ravenwood
-class com.android.internal.dev.perfetto.sdk.PerfettoTrace.Category keepclass
-    method native_init ignore
-    method native_delete ignore
-    method native_register ignore
-    method native_unregister ignore
-    method native_is_enabled ignore
-    method isEnabled ignore # return false
+
+class android.view.Surface
+    method nativeCreateFromSurfaceControl @android.view.Surface_ravenwood.nativeCreateFromSurfaceControl
+    method nativeGetFromBlastBufferQueue @android.view.Surface_ravenwood.nativeGetFromBlastBufferQueue
+    method nativeIsValid @android.view.Surface_ravenwood.nativeIsValid
+    method nativeLockCanvas @android.view.Surface_ravenwood.nativeLockCanvas
+    method nativeUnlockCanvasAndPost @android.view.Surface_ravenwood.nativeUnlockCanvasAndPost
+    method nativeRelease @android.view.Surface_ravenwood.nativeRelease
+    method nativeDestroy @android.view.Surface_ravenwood.nativeDestroy
+    method nativeGetWidth @android.view.Surface_ravenwood.nativeGetWidth
+    method nativeGetHeight @android.view.Surface_ravenwood.nativeGetHeight
+    method nativeGetNextFrameNumber i #experimental -- ignore native methods
+    method nativeForceScopedDisconnect i #experimental -- ignore native methods
+
+class android.graphics.BLASTBufferQueue
+    method nativeCreate @android.graphics.BLASTBufferQueue_ravenwood.nativeCreate
+    method nativeDestroy i #experimental -- ignore native methods
+    method nativeGetSurface @android.graphics.BLASTBufferQueue_ravenwood.nativeGetSurface
+    method nativeSyncNextTransaction i #experimental -- ignore native methods
+    method nativeStopContinuousSyncTransaction i #experimental -- ignore native methods
+    method nativeClearSyncTransaction i #experimental -- ignore native methods
+    method nativeUpdate i #experimental -- ignore native methods
+    method nativeMergeWithNextTransaction i #experimental -- ignore native methods
+    method nativeGetLastAcquiredFrameNum i #experimental -- ignore native methods
+    method nativeApplyPendingTransactions i #experimental -- ignore native methods
+    method nativeIsSameSurfaceControl i #experimental -- ignore native methods
+    method nativeGatherPendingTransactions i #experimental -- ignore native methods
+    method nativeSetTransactionHangCallback i #experimental -- ignore native methods
+    method nativeSetApplyToken i #experimental -- ignore native methods
+    method nativeSetWaitForBufferReleaseCallback i #experimental -- ignore native methods
+    method nativeSetCornerRadiiCallback i #experimental -- ignore native methods
+
+class com.android.internal.dev.perfetto.sdk.PerfettoCategories keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoTrace keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoTrace$Category keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoTrace$Session keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoNativeMemoryCleaner keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoTrackEventBuilder keepclass # no-pta
+class com.android.internal.dev.perfetto.sdk.PerfettoTrackEventExtra keepclass # no-pta
+
+# The following classes are in the "experimental" packages, but we don't
+# actually need them, so we want to set "throw".
+# However, if we actually set "throw", this policy would always win
+# even if the class owner adds a @RavenwoodKeepWholeClass on them, so
+# so we use "exp" with a special reason "tag", and handle them differently at runtime,
+# in RavenwoodExperimentalApiChecker.
+
+class android.app.DownloadManager exp #exp-but-throw
+class android.app.GrammaticalInflectionManager exp #exp-but-throw
+class android.app.NotificationManager exp #exp-but-throw
+class android.app.StatusBarManager exp #exp-but-throw
+class android.app.UiModeManager exp #exp-but-throw
+class android.app.UriGrantsManager exp #exp-but-throw
+class android.app.WallpaperManager exp #exp-but-throw
+class android.app.contentsuggestions.ContentSuggestionsManager exp #exp-but-throw
+class android.app.contextualsearch.ContextualSearchManager exp #exp-but-throw
+class android.app.people.PeopleManager exp #exp-but-throw
+class android.app.supervision.SupervisionManager exp #exp-but-throw
+class android.app.usage.UsageStatsManager exp #exp-but-throw
+class android.app.wearable.WearableSensingManager exp #exp-but-throw
+class android.hardware.SensorPrivacyManager exp #exp-but-throw
+class android.hardware.devicestate.DeviceStateManager exp #exp-but-throw
+class android.hardware.usb.UsbManager exp #exp-but-throw
+class android.media.ImageReader exp #exp-but-throw
+class android.media.MediaRouter exp #exp-but-throw
+class android.media.tv.tunerresourcemanager.TunerResourceManager exp #exp-but-throw
+class android.view.DragEvent exp #exp-but-throw
+class android.view.InsetsAnimationControlRunner$SurfaceParamsApplier exp #exp-but-throw
+class android.view.VelocityTracker exp #exp-but-throw
+class android.view.ViewRootImpl$NoPreloadHolder exp #exp-but-throw
+class android.view.contentcapture.ContentCaptureManager exp #exp-but-throw
+class android.view.selectiontoolbar.SelectionToolbarRequest exp #exp-but-throw
+class android.view.textservice.TextServicesManager exp #exp-but-throw
+class com.android.internal.os.BinderInternal exp #exp-but-throw
+

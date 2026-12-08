@@ -24,32 +24,62 @@ import static com.google.common.truth.Truth.assertThat;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.os.UserHandle;
+import android.platform.test.flag.junit.FlagsParameterization;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import android.service.personalcontext.Flags;
 import android.service.personalcontext.hint.NotificationEvent.NotificationEnqueuedEvent;
 import android.service.personalcontext.hint.NotificationEvent.NotificationRemovedEvent;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+
+import java.util.List;
 
 @SmallTest
-@RunWith(AndroidJUnit4.class)
+@RunWith(Parameterized.class)
 public class NotificationHintTest {
-    private static final StatusBarNotification STATUS_BAR_NOTIFICATION = new StatusBarNotification(
-            "pkg", "opPkg", 0, "tag", 0, 0, new Notification(), UserHandle.CURRENT, null, 0);
+    private static final StatusBarNotification STATUS_BAR_NOTIFICATION =
+            new StatusBarNotification(
+                    "pkg",
+                    "opPkg",
+                    0,
+                    "tag",
+                    0,
+                    0,
+                    new Notification(),
+                    UserHandle.CURRENT,
+                    null,
+                    0);
     private static final NotificationChannel NOTIFICATION_CHANNEL =
             new NotificationChannel(
                     "TEST_CHANNEL_ID", "NotificationHintTest channel", IMPORTANCE_DEFAULT);
     private static final NotificationListenerService.RankingMap RANKING_MAP =
             new NotificationListenerService.RankingMap(new NotificationListenerService.Ranking[0]);
 
+    @Parameterized.Parameters(name = "{0}")
+    public static List<FlagsParameterization> getFlags() {
+        return FlagsParameterization.allCombinationsOf(Flags.FLAG_HINT_SERIALIZATION_BY_PARCEL);
+    }
+
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
+    public NotificationHintTest(FlagsParameterization flags) {
+        mSetFlagsRule.setFlagsParameterization(flags);
+    }
+
     @Test
     public void testNotificationHint_enqueuedEvent_parcelUnparcel() {
-        final NotificationEnqueuedEvent enqueuedEvent = new NotificationEnqueuedEvent(
-                STATUS_BAR_NOTIFICATION, NOTIFICATION_CHANNEL, RANKING_MAP);
+        final NotificationDetails notificationDetails =
+                new NotificationDetails(STATUS_BAR_NOTIFICATION);
+        final NotificationEnqueuedEvent enqueuedEvent =
+                new NotificationEnqueuedEvent(
+                        notificationDetails, NOTIFICATION_CHANNEL, RANKING_MAP);
         final NotificationHint hint = new NotificationHint.Builder(enqueuedEvent).build();
 
         final ContextHint outputHint = assertParcelUnparcel(hint);
@@ -61,18 +91,45 @@ public class NotificationHintTest {
 
         final NotificationEnqueuedEvent outputEnqueuedEvent =
                 (NotificationEnqueuedEvent) outputEvent;
-        assertThat(outputEnqueuedEvent.getStatusBarNotification().getKey()).isEqualTo(
-                STATUS_BAR_NOTIFICATION.getKey());
-        assertThat(outputEnqueuedEvent.getNotificationChannel().getId()).isEqualTo(
-                NOTIFICATION_CHANNEL.getId());
+        assertThat(outputEnqueuedEvent.getNotificationDetails().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputEnqueuedEvent.getNotificationChannel().getId())
+                .isEqualTo(NOTIFICATION_CHANNEL.getId());
+        assertThat(outputEnqueuedEvent.getRankingMap()).isEqualTo(RANKING_MAP);
+    }
+
+    @Test
+    public void testNotificationHint_enqueuedEvent_deprecatedConstructor_parcelUnparcel() {
+        final NotificationEnqueuedEvent enqueuedEvent =
+                new NotificationEnqueuedEvent(
+                        STATUS_BAR_NOTIFICATION, NOTIFICATION_CHANNEL, RANKING_MAP);
+        final NotificationHint hint = new NotificationHint.Builder(enqueuedEvent).build();
+
+        final ContextHint outputHint = assertParcelUnparcel(hint);
+        assertThat(outputHint).isInstanceOf(NotificationHint.class);
+        final NotificationEvent outputEvent =
+                ((NotificationHint) outputHint).getNotificationEvent();
+        assertThat(outputEvent.getEventType()).isEqualTo(NotificationEvent.EVENT_TYPE_ENQUEUED);
+        assertThat(outputEvent).isInstanceOf(NotificationEnqueuedEvent.class);
+
+        final NotificationEnqueuedEvent outputEnqueuedEvent =
+                (NotificationEnqueuedEvent) outputEvent;
+        assertThat(outputEnqueuedEvent.getStatusBarNotification().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputEnqueuedEvent.getNotificationDetails().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputEnqueuedEvent.getNotificationChannel().getId())
+                .isEqualTo(NOTIFICATION_CHANNEL.getId());
         assertThat(outputEnqueuedEvent.getRankingMap()).isEqualTo(RANKING_MAP);
     }
 
     @Test
     public void testNotificationHint_removedEvent_parcelUnparcel() {
         final int reason = NotificationListenerService.REASON_LISTENER_CANCEL;
-        final NotificationRemovedEvent removedEvent = new NotificationRemovedEvent(
-                STATUS_BAR_NOTIFICATION, RANKING_MAP, reason);
+        final NotificationDetails notificationDetails =
+                new NotificationDetails(STATUS_BAR_NOTIFICATION);
+        final NotificationRemovedEvent removedEvent =
+                new NotificationRemovedEvent(notificationDetails, RANKING_MAP, reason);
         final NotificationHint hint = new NotificationHint.Builder(removedEvent).build();
 
         final ContextHint outputHint = assertParcelUnparcel(hint);
@@ -83,8 +140,31 @@ public class NotificationHintTest {
         assertThat(outputEvent).isInstanceOf(NotificationRemovedEvent.class);
 
         final NotificationRemovedEvent outputRemovedEvent = (NotificationRemovedEvent) outputEvent;
-        assertThat(outputRemovedEvent.getStatusBarNotification().getKey()).isEqualTo(
-                STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputRemovedEvent.getNotificationDetails().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputRemovedEvent.getReason()).isEqualTo(reason);
+        assertThat(outputRemovedEvent.getRankingMap()).isEqualTo(RANKING_MAP);
+    }
+
+    @Test
+    public void testNotificationHint_removedEvent_deprecatedConstructor_parcelUnparcel() {
+        final int reason = NotificationListenerService.REASON_LISTENER_CANCEL;
+        final NotificationRemovedEvent removedEvent =
+                new NotificationRemovedEvent(STATUS_BAR_NOTIFICATION, RANKING_MAP, reason);
+        final NotificationHint hint = new NotificationHint.Builder(removedEvent).build();
+
+        final ContextHint outputHint = assertParcelUnparcel(hint);
+        assertThat(outputHint).isInstanceOf(NotificationHint.class);
+        final NotificationEvent outputEvent =
+                ((NotificationHint) outputHint).getNotificationEvent();
+        assertThat(outputEvent.getEventType()).isEqualTo(NotificationEvent.EVENT_TYPE_REMOVED);
+        assertThat(outputEvent).isInstanceOf(NotificationRemovedEvent.class);
+
+        final NotificationRemovedEvent outputRemovedEvent = (NotificationRemovedEvent) outputEvent;
+        assertThat(outputRemovedEvent.getStatusBarNotification().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
+        assertThat(outputRemovedEvent.getNotificationDetails().getKey())
+                .isEqualTo(STATUS_BAR_NOTIFICATION.getKey());
         assertThat(outputRemovedEvent.getReason()).isEqualTo(reason);
         assertThat(outputRemovedEvent.getRankingMap()).isEqualTo(RANKING_MAP);
     }

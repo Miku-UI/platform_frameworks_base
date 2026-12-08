@@ -21,6 +21,7 @@ android_test {
         "mockito-target-minus-junit4",
         "truth",
         "platform-test-annotations",
+        "flag-junit",
         "flickerlib-parsers",
         "perfetto_trace_java_protos",
         "ravenwood-junit",
@@ -45,6 +46,7 @@ android_test {
         "androidx.test.rules",
         "platform-test-annotations",
         "truth",
+        "ravenwood-junit",
     ],
     manifest: "ApplicationSharedMemoryTest32/AndroidManifest.xml",
     test_config: "ApplicationSharedMemoryTest32/AndroidTest.xml",
@@ -55,16 +57,22 @@ android_test {
 
 android_ravenwood_test {
     name: "InternalTestsRavenwood",
+    import: {
+        name: "InternalTests",
+        include_classes: false,
+    },
     static_libs: [
         "androidx.annotation_annotation",
         "androidx.test.rules",
         "platform-test-annotations",
+        "truth",
     ],
     srcs: [
         "src/com/android/internal/graphics/ColorUtilsTest.java",
+        "src/com/android/internal/os/ApplicationSharedMemoryTest.java",
+        "src/com/android/internal/os/ApplicationSharedMemoryTestRule.java",
         "src/com/android/internal/util/ParcellingTests.java",
     ],
-    auto_gen_config: true,
 }
 
 java_test_helper_library {

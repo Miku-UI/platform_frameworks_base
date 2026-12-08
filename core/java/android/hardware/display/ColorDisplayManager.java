@@ -17,6 +17,8 @@
 package android.hardware.display;
 
 import android.Manifest;
+import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -43,16 +45,12 @@ import java.time.LocalTime;
 
 /**
  * Manages the display's color transforms and modes.
- *
- * @hide
  */
 @SystemApi
 @SystemService(Context.COLOR_DISPLAY_SERVICE)
 public final class ColorDisplayManager {
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({CAPABILITY_NONE, CAPABILITY_PROTECTED_CONTENT, CAPABILITY_HARDWARE_ACCELERATION_GLOBAL,
             CAPABILITY_HARDWARE_ACCELERATION_PER_APP})
@@ -60,38 +58,31 @@ public final class ColorDisplayManager {
 
     /**
      * The device does not support color transforms.
-     *
-     * @hide
      */
     @SystemApi
     public static final int CAPABILITY_NONE = 0x0;
+
     /**
      * The device can use GPU composition on protected content (layers whose buffers are protected
      * in the trusted memory zone).
-     *
-     * @hide
      */
     @SystemApi
     public static final int CAPABILITY_PROTECTED_CONTENT = 0x1;
+
     /**
      * The device's hardware can efficiently apply transforms to the entire display.
-     *
-     * @hide
      */
     @SystemApi
     public static final int CAPABILITY_HARDWARE_ACCELERATION_GLOBAL = 0x2;
+
     /**
      * The device's hardware can efficiently apply transforms to a specific Surface (window) so
      * that apps can be transformed independently of one another.
-     *
-     * @hide
      */
     @SystemApi
     public static final int CAPABILITY_HARDWARE_ACCELERATION_PER_APP = 0x4;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({ AUTO_MODE_DISABLED, AUTO_MODE_CUSTOM_TIME, AUTO_MODE_TWILIGHT })
     public @interface AutoMode {}
@@ -101,66 +92,59 @@ public final class ColorDisplayManager {
      * be activated manually via {@link #setNightDisplayActivated(boolean)}.
      *
      * @see #setNightDisplayAutoMode(int)
-     *
-     * @hide
      */
     @SystemApi
     public static final int AUTO_MODE_DISABLED = 0;
+
     /**
      * Auto mode value to automatically activate Night display at a specific start and end time.
      *
      * @see #setNightDisplayAutoMode(int)
      * @see #setNightDisplayCustomStartTime(LocalTime)
      * @see #setNightDisplayCustomEndTime(LocalTime)
-     *
-     * @hide
      */
     @SystemApi
     public static final int AUTO_MODE_CUSTOM_TIME = 1;
+
     /**
      * Auto mode value to automatically activate Night display from sunset to sunrise.
      *
      * @see #setNightDisplayAutoMode(int)
-     *
-     * @hide
      */
     @SystemApi
     public static final int AUTO_MODE_TWILIGHT = 2;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({COLOR_MODE_NATURAL, COLOR_MODE_BOOSTED, COLOR_MODE_SATURATED, COLOR_MODE_AUTOMATIC})
     public @interface ColorMode {}
 
     /**
      * Color mode with natural colors.
-     *
-     * @hide
      * @see #setColorMode(int)
      */
+    @Hide
     public static final int COLOR_MODE_NATURAL = 0;
+
     /**
      * Color mode with boosted colors.
-     *
-     * @hide
      * @see #setColorMode(int)
      */
+    @Hide
     public static final int COLOR_MODE_BOOSTED = 1;
+
     /**
      * Color mode with saturated colors.
-     *
-     * @hide
      * @see #setColorMode(int)
      */
+    @Hide
     public static final int COLOR_MODE_SATURATED = 2;
+
     /**
      * Color mode with automatic colors.
-     *
-     * @hide
      * @see #setColorMode(int)
      */
+    @Hide
     public static final int COLOR_MODE_AUTOMATIC = 3;
 
     /**
@@ -168,30 +152,25 @@ public final class ColorDisplayManager {
      * hardware/interfaces/graphics/common/1.1/types.hal. These are NOT directly related to (but ARE
      * mutually exclusive with) the {@link ColorMode} constants, but ARE directly related (and ARE
      * mutually exclusive with) the DISPLAY_COLOR_* constants in DisplayTransformManager.
-     *
-     * @hide
      */
+    @Hide
     public static final int VENDOR_COLOR_MODE_RANGE_MIN = 256; // 0x100
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int VENDOR_COLOR_MODE_RANGE_MAX = 511; // 0x1ff
 
     private final ColorDisplayManagerInternal mManager;
     private MetricsLogger mMetricsLogger;
 
-    /**
-     * @hide
-     */
+    @Hide
     public ColorDisplayManager() {
         mManager = ColorDisplayManagerInternal.getInstance();
     }
 
     /**
      * (De)activates the night display transform.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean setNightDisplayActivated(boolean activated) {
         return mManager.setNightDisplayActivated(activated);
@@ -199,18 +178,16 @@ public final class ColorDisplayManager {
 
     /**
      * Returns whether the night display transform is currently active.
-     *
-     * @hide
      */
+    @Hide
     public boolean isNightDisplayActivated() {
         return mManager.isNightDisplayActivated();
     }
 
     /**
      * Sets the color temperature of the night display transform.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean setNightDisplayColorTemperature(int temperature) {
         return mManager.setNightDisplayColorTemperature(temperature);
@@ -218,9 +195,8 @@ public final class ColorDisplayManager {
 
     /**
      * Gets the color temperature of the night display transform.
-     *
-     * @hide
      */
+    @Hide
     public int getNightDisplayColorTemperature() {
         return mManager.getNightDisplayColorTemperature();
     }
@@ -229,8 +205,6 @@ public final class ColorDisplayManager {
      * Returns the current auto mode value controlling when Night display will be automatically
      * activated. One of {@link #AUTO_MODE_DISABLED}, {@link #AUTO_MODE_CUSTOM_TIME}, or
      * {@link #AUTO_MODE_TWILIGHT}.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -241,9 +215,8 @@ public final class ColorDisplayManager {
     /**
      * Returns the current auto mode value, without validation, or {@code 1} if the auto mode has
      * never been set.
-     *
-     * @hide
      */
+    @Hide
     public int getNightDisplayAutoModeRaw() {
         return mManager.getNightDisplayAutoModeRaw();
     }
@@ -255,8 +228,6 @@ public final class ColorDisplayManager {
      *
      * @param autoMode the new auto mode to use
      * @return {@code true} if new auto mode was set successfully
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -278,9 +249,8 @@ public final class ColorDisplayManager {
     /**
      * Returns the local time when Night display will be automatically activated when using
      * {@link ColorDisplayManager#AUTO_MODE_CUSTOM_TIME}.
-     *
-     * @hide
      */
+    @Hide
     public @NonNull LocalTime getNightDisplayCustomStartTime() {
         return mManager.getNightDisplayCustomStartTime().getLocalTime();
     }
@@ -291,8 +261,6 @@ public final class ColorDisplayManager {
      *
      * @param startTime the local time to automatically activate Night display
      * @return {@code true} if the new custom start time was set successfully
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -310,9 +278,8 @@ public final class ColorDisplayManager {
     /**
      * Returns the local time when Night display will be automatically deactivated when using
      * {@link #AUTO_MODE_CUSTOM_TIME}.
-     *
-     * @hide
      */
+    @Hide
     public @NonNull LocalTime getNightDisplayCustomEndTime() {
         return mManager.getNightDisplayCustomEndTime().getLocalTime();
     }
@@ -323,8 +290,6 @@ public final class ColorDisplayManager {
      *
      * @param endTime the local time to automatically deactivate Night display
      * @return {@code true} if the new custom end time was set successfully
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -341,27 +306,24 @@ public final class ColorDisplayManager {
 
     /**
      * Sets the current display color mode.
-     *
-     * @hide
      */
+    @Hide
     public void setColorMode(int colorMode) {
         mManager.setColorMode(colorMode);
     }
 
     /**
      * Gets the current display color mode.
-     *
-     * @hide
      */
+    @Hide
     public int getColorMode() {
         return mManager.getColorMode();
     }
 
     /**
      * Returns whether the specified color mode is part of the standard set.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isStandardColorMode(int mode) {
         return mode == ColorDisplayManager.COLOR_MODE_NATURAL
                 || mode == ColorDisplayManager.COLOR_MODE_BOOSTED
@@ -371,9 +333,8 @@ public final class ColorDisplayManager {
 
     /**
      * Returns whether the device has a wide color gamut display.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean isDeviceColorManaged() {
         return mManager.isDeviceColorManaged();
@@ -384,7 +345,6 @@ public final class ColorDisplayManager {
      *
      * @param saturationLevel 0-100 (inclusive), where 100 is full saturation
      * @return whether the saturation level change was applied successfully
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -396,7 +356,6 @@ public final class ColorDisplayManager {
      * Gets whether or not a non-default saturation level is currently applied to the display.
      *
      * @return {@code true} if the display is not at full saturation
-     * @hide
      */
     @TestApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -410,7 +369,6 @@ public final class ColorDisplayManager {
      * @param packageName the package name of the app whose windows should be desaturated
      * @param saturationLevel 0-100 (inclusive), where 100 is full saturation
      * @return whether the saturation level change was applied successfully
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -421,9 +379,8 @@ public final class ColorDisplayManager {
 
     /**
      * Enables or disables display white balance.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean setDisplayWhiteBalanceEnabled(boolean enabled) {
         return mManager.setDisplayWhiteBalanceEnabled(enabled);
@@ -432,18 +389,16 @@ public final class ColorDisplayManager {
     /**
      * Returns whether display white balance is currently enabled. Even if enabled, it may or may
      * not be active, if another transform with higher priority is active.
-     *
-     * @hide
      */
+    @Hide
     public boolean isDisplayWhiteBalanceEnabled() {
         return mManager.isDisplayWhiteBalanceEnabled();
     }
 
     /**
      * Enables or disables reduce bright colors.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean setReduceBrightColorsActivated(boolean activated) {
         return mManager.setReduceBrightColorsActivated(activated);
@@ -451,9 +406,8 @@ public final class ColorDisplayManager {
 
     /**
      * Returns whether reduce bright colors is currently enabled.
-     *
-     * @hide
      */
+    @Hide
     public boolean isReduceBrightColorsActivated() {
         return mManager.isReduceBrightColorsActivated();
     }
@@ -463,8 +417,8 @@ public final class ColorDisplayManager {
      *
      * @param strength 0-100 (inclusive), where 100 is full strength
      * @return whether the change was applied successfully
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
     public boolean setReduceBrightColorsStrength(@IntRange(from = 0, to = 100) int strength) {
         return mManager.setReduceBrightColorsStrength(strength);
@@ -472,9 +426,8 @@ public final class ColorDisplayManager {
 
     /**
      * Gets the strength of the bright color reduction transform.
-     *
-     * @hide
      */
+    @Hide
     public int getReduceBrightColorsStrength() {
         return mManager.getReduceBrightColorsStrength();
     }
@@ -482,18 +435,16 @@ public final class ColorDisplayManager {
     /**
      * Gets the brightness impact of the bright color reduction transform, as in the factor by which
      * the current brightness (in nits) should be multiplied to obtain the brightness offset 'b'.
-     *
-     * @hide
      */
+    @Hide
     public float getReduceBrightColorsOffsetFactor() {
         return mManager.getReduceBrightColorsOffsetFactor();
     }
 
     /**
      * Returns {@code true} if Night Display is supported by the device.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isNightDisplayAvailable(Context context) {
         return context.getResources().getBoolean(R.bool.config_nightDisplayAvailable);
     }
@@ -501,9 +452,8 @@ public final class ColorDisplayManager {
     /**
      * Returns the minimum allowed color temperature (in Kelvin) to tint the display when
      * activated.
-     *
-     * @hide
      */
+    @Hide
     public static int getMinimumColorTemperature(Context context) {
         return context.getResources()
                 .getInteger(R.integer.config_nightDisplayColorTemperatureMin);
@@ -512,9 +462,8 @@ public final class ColorDisplayManager {
     /**
      * Returns the maximum allowed color temperature (in Kelvin) to tint the display when
      * activated.
-     *
-     * @hide
      */
+    @Hide
     public static int getMaximumColorTemperature(Context context) {
         return context.getResources()
                 .getInteger(R.integer.config_nightDisplayColorTemperatureMax);
@@ -522,9 +471,8 @@ public final class ColorDisplayManager {
 
     /**
      * Returns {@code true} if display white balance is supported by the device.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isDisplayWhiteBalanceAvailable(Context context) {
         return context.getResources().getBoolean(R.bool.config_displayWhiteBalanceAvailable);
     }
@@ -533,9 +481,8 @@ public final class ColorDisplayManager {
      * Returns {@code true} if reduce bright colors is supported by the device.
      * Will return false if even dimmer is enabled - since this is the successor to RBC and cannot
      * be run concurrently.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isReduceBrightColorsAvailable(Context context) {
         return context.getResources().getBoolean(R.bool.config_reduceBrightColorsAvailable)
                 && !context.getResources().getBoolean(
@@ -544,9 +491,8 @@ public final class ColorDisplayManager {
 
     /**
      * Returns the minimum allowed brightness reduction strength in percentage when activated.
-     *
-     * @hide
      */
+    @Hide
     public static int getMinimumReduceBrightColorsStrength(Context context) {
         return context.getResources()
                 .getInteger(R.integer.config_reduceBrightColorsStrengthMin);
@@ -554,28 +500,44 @@ public final class ColorDisplayManager {
 
     /**
      * Returns the maximum allowed brightness reduction strength in percentage when activated.
-     *
-     * @hide
      */
+    @Hide
     public static int getMaximumReduceBrightColorsStrength(Context context) {
         return context.getResources()
                 .getInteger(R.integer.config_reduceBrightColorsStrengthMax);
     }
 
     /**
+     * Returns the default intensity level in percentage (0-100) for the color filter when
+     * activated.
+     */
+    @Hide
+    public static int getDefaultColorFilterIntensity(Context context) {
+        return context.getResources()
+                .getInteger(R.integer.config_colorFilterDefaultIntensity);
+    }
+
+    /**
+     * Returns the default color (RGB) for the color filter when activated.
+     */
+    @Hide
+    @ColorInt
+    public static int getDefaultColorFilterColor(Context context) {
+        return context.getResources()
+                .getInteger(R.integer.config_colorFilterDefaultColor);
+    }
+
+    /**
      * Check if the color transforms are color accelerated. Some transforms are experimental only
      * on non-accelerated platforms due to the performance implications.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isColorTransformAccelerated(Context context) {
         return context.getResources().getBoolean(R.bool.config_setColorTransformAccelerated);
     }
 
     /**
      * Returns the available software and hardware color transform capabilities of this device.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.CONTROL_DISPLAY_COLOR_TRANSFORMS)
@@ -586,9 +548,8 @@ public final class ColorDisplayManager {
     /**
      * Returns whether accessibility transforms are currently enabled, which determines whether
      * color modes are currently configurable for this device.
-     *
-     * @hide
      */
+    @Hide
     public static boolean areAccessibilityTransformsEnabled(Context context) {
         final ContentResolver cr = context.getContentResolver();
         return Secure.getInt(cr, Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED, 0) == 1

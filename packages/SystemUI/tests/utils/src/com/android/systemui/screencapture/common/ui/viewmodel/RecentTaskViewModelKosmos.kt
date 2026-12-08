@@ -25,9 +25,9 @@ import com.android.systemui.screencapture.common.domain.model.ScreenCaptureRecen
 var Kosmos.recentTaskViewModelFactory by
     Kosmos.Fixture<RecentTaskViewModel.Factory> {
         object : RecentTaskViewModel.Factory {
-            override fun create(model: ScreenCaptureRecentTask): RecentTaskViewModel =
+            override fun create(captureItem: ScreenCaptureRecentTask): RecentTaskViewModel =
                 RecentTaskViewModel(
-                    model = model,
+                    initialCaptureItem = captureItem,
                     iconInteractor = screenCaptureIconInteractor,
                     labelInteractor = screenCaptureLabelInteractor,
                     thumbnailInteractor = screenCaptureThumbnailInteractor,

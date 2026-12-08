@@ -16,7 +16,7 @@
 
 package android.app.supervision;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SdkConstant;
@@ -24,7 +24,6 @@ import android.annotation.SdkConstant.SdkConstantType;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
 import android.app.Service;
-import android.app.supervision.flags.Flags;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.IBinder;
@@ -44,16 +43,12 @@ import android.os.Looper;
  *
  * <p>The service must be protected with the permission {@link
  * android.Manifest.permission#BIND_SUPERVISION_APP_SERVICE}.
- *
- * @hide
  */
 @SystemApi
 public class SupervisionAppService extends Service {
-    /**
-     * Service Action: Action for a service that a supervision role holder must extend.
-     *
-     * @hide
-     */
+
+    /** Service Action: Action for a service that a supervision role holder must extend. */
+    @Hide
     @SdkConstant(SdkConstantType.SERVICE_ACTION)
     public static final String ACTION_SUPERVISION_APP_SERVICE =
             "android.app.action.SUPERVISION_APP_SERVICE";
@@ -94,26 +89,15 @@ public class SupervisionAppService extends Service {
      * Called when the service is bound.
      *
      * <p>Used for testing since {@code onBind} is final.
-     *
-     * @hide
      */
     @TestApi
-    @SuppressWarnings("UnflaggedApi")
     public void onServiceBound(@Nullable Intent intent) {}
 
-    /**
-     * Called when supervision is enabled.
-     *
-     * @hide
-     */
+    /** Called when supervision is enabled. */
     @SystemApi
     public void onSupervisionEnabled() {}
 
-    /**
-     * Called when supervision is disabled.
-     *
-     * @hide
-     */
+    /** Called when supervision is disabled. */
     @SystemApi
     public void onSupervisionDisabled() {}
 
@@ -122,9 +106,7 @@ public class SupervisionAppService extends Service {
      *
      * @param policy the {@link Policy} that was changed
      * @see Policy
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     public void onPolicyChanged(@NonNull Policy policy) {}
 }

@@ -29,12 +29,16 @@ import static android.content.pm.Checksum.TYPE_WHOLE_SHA512;
 import static android.content.pm.PackageInfo.INSTALL_LOCATION_AUTO;
 import static android.content.pm.PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY;
 import static android.content.pm.PackageInfo.INSTALL_LOCATION_PREFER_EXTERNAL;
+import static android.content.pm.PackageManager.GET_SIGNATURES;
+import static android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
+import static com.android.internal.pm.pkg.parsing.ParsingPackageUtils.PARSE_COLLECT_CERTIFICATES;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.CurrentTimeMillisLong;
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -157,7 +161,7 @@ public class PackageInstaller {
     private static final String ACTION_WAIT_INSTALL_CONSTRAINTS =
             "android.content.pm.action.WAIT_INSTALL_CONSTRAINTS";
 
-    /** @hide */
+    @Hide
     public static final boolean ENABLE_REVOCABLE_FD =
             SystemProperties.getBoolean("fw.revocable_fd", false);
 
@@ -205,8 +209,6 @@ public class PackageInstaller {
     /**
      * Intent action to indicate that user action is required for current install. This action can
      * be used only by system apps.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL";
@@ -214,8 +216,6 @@ public class PackageInstaller {
     /**
      * Activity Action: Intent sent to the installer when a session for requesting
      * user pre-approval, and user needs to confirm the installation.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_CONFIRM_PRE_APPROVAL =
@@ -226,9 +226,7 @@ public class PackageInstaller {
      * {@link android.content.pm.dependencyinstaller.DependencyInstallerService}.
      *
      * @deprecated The automatic dependency installation feature is no longer supported.
-     * @hide
      */
-    @FlaggedApi(Flags.FLAG_SDK_DEPENDENCY_INSTALLER_DEPRECATION)
     @Deprecated
     @SystemApi
     public static final String ACTION_INSTALL_DEPENDENCY =
@@ -237,8 +235,6 @@ public class PackageInstaller {
     /**
      * Intent sent to the installer to indicate user action is required to proceed with the
      * developer verification.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
@@ -334,32 +330,29 @@ public class PackageInstaller {
     public static final String EXTRA_INSTALL_CONSTRAINTS_RESULT =
             "android.content.pm.extra.INSTALL_CONSTRAINTS_RESULT";
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static final String EXTRA_PACKAGE_NAMES = "android.content.pm.extra.PACKAGE_NAMES";
 
     /**
      * The status as used internally in the package manager. Refer to {@link PackageManager} for
      * a list of all valid legacy statuses.
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_LEGACY_STATUS = "android.content.pm.extra.LEGACY_STATUS";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_LEGACY_BUNDLE = "android.content.pm.extra.LEGACY_BUNDLE";
+
     /**
      * The callback to execute once an uninstall is completed (used for both successful and
      * unsuccessful uninstalls).
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_CALLBACK = "android.content.pm.extra.CALLBACK";
+
     /**
      * Key for passing extra delete flags during archiving.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.content.pm.Flags.FLAG_ARCHIVING)
@@ -373,7 +366,6 @@ public class PackageInstaller {
      * See the individual types documentation for details.
      *
      * @see Intent#getIntExtra(String, int)
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_DATA_LOADER_TYPE = "android.content.pm.extra.DATA_LOADER_TYPE";
@@ -382,8 +374,6 @@ public class PackageInstaller {
      * Path to the validated base APK for this session, which may point at an
      * APK inside the session (when the session defines the base), or it may
      * point at the existing base APK (when adding splits to an existing app).
-     *
-     * @hide
      * @deprecated Resolved base path of an install session should not be available to unauthorized
      * callers. Use {@link SessionInfo#getResolvedBaseApkPath()} instead.
      */
@@ -440,9 +430,8 @@ public class PackageInstaller {
 
     /**
      * A list of warnings that occurred during installation.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_WARNINGS = "android.content.pm.extra.WARNINGS";
 
     /**
@@ -531,8 +520,8 @@ public class PackageInstaller {
      * Caller should make sure DataLoader is able to prepare image and reinitiate the operation.
      *
      * @see #EXTRA_SESSION_ID
-     * @hide
      */
+    @Hide
     public static final int STATUS_PENDING_STREAMING = -2;
 
     /**
@@ -645,7 +634,6 @@ public class PackageInstaller {
      * Default value, non-streaming installation session.
      *
      * @see #EXTRA_DATA_LOADER_TYPE
-     * @hide
      */
     @SystemApi
     public static final int DATA_LOADER_TYPE_NONE = DataLoaderType.NONE;
@@ -654,7 +642,6 @@ public class PackageInstaller {
      * Streaming installation using data loader.
      *
      * @see #EXTRA_DATA_LOADER_TYPE
-     * @hide
      */
     @SystemApi
     public static final int DATA_LOADER_TYPE_STREAMING = DataLoaderType.STREAMING;
@@ -663,7 +650,6 @@ public class PackageInstaller {
      * Streaming installation using Incremental FileSystem.
      *
      * @see #EXTRA_DATA_LOADER_TYPE
-     * @hide
      */
     @SystemApi
     public static final int DATA_LOADER_TYPE_INCREMENTAL = DataLoaderType.INCREMENTAL;
@@ -672,7 +658,6 @@ public class PackageInstaller {
      * Target location for the file in installation session is /data/app/<packageName>-<id>.
      * This is the intended location for APKs.
      * Requires permission to install packages.
-     * @hide
      */
     @SystemApi
     public static final int LOCATION_DATA_APP = InstallationFileLocation.DATA_APP;
@@ -680,7 +665,6 @@ public class PackageInstaller {
     /**
      * Target location for the file in installation session is
      * /data/media/<userid>/Android/obb/<packageName>. This is the intended location for OBBs.
-     * @hide
      */
     @SystemApi
     public static final int LOCATION_MEDIA_OBB = InstallationFileLocation.MEDIA_OBB;
@@ -690,12 +674,11 @@ public class PackageInstaller {
      * /data/media/<userid>/Android/data/<packageName>.
      * This is the intended location for application data.
      * Can only be used by an app itself running under specific user.
-     * @hide
      */
     @SystemApi
     public static final int LOCATION_MEDIA_DATA = InstallationFileLocation.MEDIA_DATA;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "LOCATION_" }, value = {
             LOCATION_DATA_APP,
             LOCATION_MEDIA_OBB,
@@ -734,7 +717,7 @@ public class PackageInstaller {
      */
     public static final int PACKAGE_SOURCE_DOWNLOADED_FILE = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "PACKAGE_SOURCE_" }, value = {
             PACKAGE_SOURCE_UNSPECIFIED,
             PACKAGE_SOURCE_STORE,
@@ -748,8 +731,6 @@ public class PackageInstaller {
     /**
      * Indicate the user intervention is required when the installer attempts to commit the session.
      * This is the default case.
-     *
-     * @hide
      */
     @SystemApi
     public static final int REASON_CONFIRM_PACKAGE_CHANGE = 0;
@@ -760,7 +741,6 @@ public class PackageInstaller {
      *
      * @see PackageInstaller.SessionParams#setRequestUpdateOwnership
      * @see InstallSourceInfo#getUpdateOwnerPackageName
-     * @hide
      */
     @SystemApi
     public static final int REASON_OWNERSHIP_CHANGED = 1;
@@ -771,12 +751,11 @@ public class PackageInstaller {
      *
      * @see PackageInstaller.SessionParams#setRequestUpdateOwnership
      * @see InstallSourceInfo#getUpdateOwnerPackageName
-     * @hide
      */
     @SystemApi
     public static final int REASON_REMIND_OWNERSHIP = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "REASON_" }, value = {
             REASON_CONFIRM_PACKAGE_CHANGE,
             REASON_OWNERSHIP_CHANGED,
@@ -787,9 +766,8 @@ public class PackageInstaller {
 
     /**
      * The unarchival status is not set.
-     *
-     * @hide
      */
+    @Hide
     public static final int UNARCHIVAL_STATUS_UNSET = -1;
 
     /**
@@ -853,9 +831,8 @@ public class PackageInstaller {
     /**
      * The set of error types that can be set for
      * {@link #reportUnarchivalState}.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(value = {
             UNARCHIVAL_STATUS_UNSET,
             UNARCHIVAL_OK,
@@ -899,9 +876,7 @@ public class PackageInstaller {
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     public static final int DEVELOPER_VERIFICATION_FAILED_REASON_DEVELOPER_BLOCKED = 2;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(value = {
             DEVELOPER_VERIFICATION_FAILED_REASON_UNKNOWN,
             DEVELOPER_VERIFICATION_FAILED_REASON_NETWORK_UNAVAILABLE,
@@ -913,43 +888,41 @@ public class PackageInstaller {
 
     /**
      * Do not block installs, regardless of developer verification status.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_POLICY_NONE = 0; // platform default
+
     /**
      * Only block installations when the developer verification status says the developer is not
      * verified, and ask the user if they'd like to install anyway when the verification cannot
      * complete for any other reason. In case of a network issue, the user also has the option to
      * retry the verification.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_OPEN = 1;
+
     /**
      * Only block installations when the developer verification result says the developer is not
      * verified, and ask the user if they'd like to install anyway when the verification cannot
      * complete for any other reason. In case of a network issue, the user also has the option to
      * retry the verification.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_WARN = 2;
+
     /**
      * Block installations when the developer verification result says the developer is not verified
      * or when the verification cannot be conducted because of unknown reasons. In case of a network
      * issue, the user has the option to retry the verification.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_CLOSED = 3;
-    /**
-     * @hide
-     */
+
+    @Hide
     @IntDef(value = {
             DEVELOPER_VERIFICATION_POLICY_NONE,
             DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_OPEN,
@@ -963,38 +936,36 @@ public class PackageInstaller {
     /**
      * This response code indicates that there was some error while showing a user confirmation
      * dialog for developer verification.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_USER_RESPONSE_ERROR = 0;
+
     /**
      * This indicates that the user has confirmed not to proceed with the installation as a response
      * to the developer verification result.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_USER_RESPONSE_ABORT = 1;
+
     /**
      * For an incomplete developer verification with network error, the user has asked to retry the
      * verification if the developer verification policy for the session is fail_closed.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_USER_RESPONSE_RETRY = 2;
+
     /**
      * For an incomplete developer verification, the user has confirmed proceeding with the
      * installation anyway.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
     public static final int DEVELOPER_VERIFICATION_USER_RESPONSE_INSTALL_ANYWAY = 3;
-    /**
-     * @hide
-     */
+
+    @Hide
     @IntDef(value = {
             DEVELOPER_VERIFICATION_USER_RESPONSE_ERROR,
             DEVELOPER_VERIFICATION_USER_RESPONSE_ABORT,
@@ -1019,7 +990,7 @@ public class PackageInstaller {
 
     private final ArrayList<SessionCallbackDelegate> mDelegates = new ArrayList<>();
 
-    /** @hide */
+    @Hide
     public PackageInstaller(IPackageInstaller installer,
             String installerPackageName, String installerAttributionTag, int userId) {
         Objects.requireNonNull(installer, "installer cannot be null");
@@ -1131,6 +1102,27 @@ public class PackageInstaller {
     }
 
     /**
+     * This API marks a session as allowed for installers that are unknown sources, bypassing the
+     * need for the user to manually approve the installer to install packages in the
+     * "Unknown Sources" Settings page.
+     * <p>
+     * This does not automatically grant the installer the
+     * {@link android.app.AppOpsManager#OPSTR_REQUEST_INSTALL_PACKAGES} permission, and other
+     * sessions initiated or originated from the same installer would still require user
+     * confirmation to approve this installer as an unknown source.
+     */
+    @SystemApi
+    @FlaggedApi(android.content.pm.Flags.FLAG_USE_THREE_BUTTON_SIDELOADING_APP_SCREEN)
+    @RequiresPermission(android.Manifest.permission.ALLOW_TEMPORARY_INSTALL_UNKNOWN_SOURCES)
+    public void setSessionAllowedForUnknownSources(int sessionId) {
+        try {
+            mInstaller.setSessionAllowedForUnknownSources(sessionId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Return details for a specific session. Callers need to either declare &lt;queries&gt;
      * element with the specific package name in the app's manifest, have the
      * android.permission.QUERY_ALL_PACKAGES, or be the session owner to retrieve these details.
@@ -1152,8 +1144,6 @@ public class PackageInstaller {
      * when a user action is required.
      *
      * @return details for the requested session, or {@code null} if the session does not exist.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -1272,9 +1262,8 @@ public class PackageInstaller {
      * @param statusReceiver Where to deliver the result of the operation indicated by the extra
      *                       {@link #EXTRA_STATUS}. Refer to the individual status codes
      *                       on how to handle them.
-     *
-     * @hide
      */
+    @Hide
     public void uninstall(@NonNull String packageName, @DeleteFlags int flags,
             @NonNull IntentSender statusReceiver) {
         uninstall(new VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
@@ -1421,7 +1410,6 @@ public class PackageInstaller {
         }
     }
 
-    /** @hide */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.INSTALL_PACKAGES)
     public void setPermissionsResult(int sessionId, boolean accepted) {
@@ -1655,7 +1643,7 @@ public class PackageInstaller {
         public abstract void onFinished(int sessionId, boolean success);
     }
 
-    /** @hide */
+    @Hide
     static class SessionCallbackDelegate extends IPackageInstallerCallback.Stub {
         private static final int MSG_SESSION_CREATED = 1;
         private static final int MSG_SESSION_BADGING_CHANGED = 2;
@@ -1702,7 +1690,7 @@ public class PackageInstaller {
         }
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public void addSessionCallback(@NonNull SessionCallback callback) {
         registerSessionCallback(callback);
@@ -1716,7 +1704,7 @@ public class PackageInstaller {
         registerSessionCallback(callback, new Handler());
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public void addSessionCallback(@NonNull SessionCallback callback, @NonNull Handler handler) {
         registerSessionCallback(callback, handler);
@@ -1742,7 +1730,7 @@ public class PackageInstaller {
         }
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public void removeSessionCallback(@NonNull SessionCallback callback) {
         unregisterSessionCallback(callback);
@@ -1776,8 +1764,6 @@ public class PackageInstaller {
      *     <li> The package set by the system as the developer verification service policy delegate.
      *     </li>
      * </ul>
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -1800,7 +1786,6 @@ public class PackageInstaller {
      *     </li>
      * </ul>
      * @return whether the new policy was successfully set.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -1837,7 +1822,6 @@ public class PackageInstaller {
      *
      * @return the package name of the delegate, or null if the delegate app is not specified by
      * the system, or is not available to the caller.
-     * @hide
      */
     @FlaggedApi(android.content.pm.Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -1854,8 +1838,6 @@ public class PackageInstaller {
     /**
      * Set user's response to an incomplete developer verification, regarding proceeding with the
      * installation.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -1867,6 +1849,73 @@ public class PackageInstaller {
                     developerVerificationUserResponse);
         } catch (RemoteException e) {
             e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Checks if a session is installing a registered app store.
+     */
+    @FlaggedApi(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    @SystemApi
+    @RequiresPermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public boolean isInstallingRegisteredAppStore(int sessionId) {
+        try {
+            return mInstaller.isInstallingRegisteredAppStore(sessionId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Checks if a package being installed is a registered app store.
+     */
+    @FlaggedApi(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    @SystemApi
+    @RequiresPermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public boolean isInstallingRegisteredAppStore(@NonNull InstallInfo installInfo) {
+        Objects.requireNonNull(installInfo);
+        // Make a binder call to PackageInstallerService to check if the app being installed
+        // is a registered app store only if its manifest meets the criteria of
+        // being a registered app store.
+        if (!installInfo.isRegisteredAppStoreCandidate()) {
+            return false;
+        }
+        try {
+            return mInstaller.isInstallingRegisteredAppStorePackage(
+                    installInfo.getPackageName(), installInfo.mPkg.getSigningDetails());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Returns the detailed information regarding the registered app store, or null if the
+     * target package is not a registered app store.
+     * <p>
+     * Note: The caller must fetch the {@link PackageInfo} with the
+     * {@link PackageManager#GET_SIGNING_CERTIFICATES} flag to ensure signing certificates
+     * are populated.
+     *
+     * @param packageInfo The package info of the target package.
+     * @return The registered app store info, or null if not a registered app store.
+     * @throws IllegalArgumentException if {@code packageInfo.signingInfo} is null.
+     */
+    @FlaggedApi(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    @SystemApi
+    @RequiresPermission(android.Manifest.permission.GET_REGISTERED_APP_STORE_INFO)
+    public @Nullable RegisteredAppStoreInfo getRegisteredAppStoreInfo(
+            @NonNull PackageInfo packageInfo) {
+        Objects.requireNonNull(packageInfo);
+        if (packageInfo.signingInfo == null) {
+            throw new IllegalArgumentException(
+                    "PackageInfo.signingInfo is null. Ensure PackageInfo is retrieved with "
+                            + "GET_SIGNING_CERTIFICATES flag");
+        }
+        try {
+            return mInstaller.getRegisteredAppStoreInfo(
+                    packageInfo.packageName, packageInfo.signingInfo.getSigningDetails());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
         }
     }
 
@@ -1890,15 +1939,16 @@ public class PackageInstaller {
      * session will result in all child sessions being committed atomically.
      */
     public static class Session implements Closeable {
-        /** @hide */
+
+        @Hide
         protected final IPackageInstallerSession mSession;
 
-        /** @hide */
+        @Hide
         public Session(IPackageInstallerSession session) {
             mSession = session;
         }
 
-        /** @hide */
+        @Hide
         @Deprecated
         public void setProgress(float progress) {
             setStagingProgress(progress);
@@ -1921,7 +1971,7 @@ public class PackageInstaller {
             }
         }
 
-        /** @hide */
+        @Hide
         @UnsupportedAppUsage
         public void addProgress(float progress) {
             try {
@@ -1980,7 +2030,7 @@ public class PackageInstaller {
             }
         }
 
-        /** @hide */
+        @Hide
         public void write(@NonNull String name, long offsetBytes, long lengthBytes,
                 @NonNull ParcelFileDescriptor fd) throws IOException {
             try {
@@ -2004,9 +2054,8 @@ public class PackageInstaller {
          * Note No more bytes should be written to the file once the link is created successfully.
          *
          * @param target the path of the link target
-         *
-         * @hide
          */
+        @Hide
         public void stageViaHardLink(String target) throws IOException {
             try {
                 mSession.stageViaHardLink(target);
@@ -2108,7 +2157,6 @@ public class PackageInstaller {
 
         /**
          * @return data loader params or null if the session is not using one.
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.USE_INSTALLER_V2)
@@ -2148,8 +2196,6 @@ public class PackageInstaller {
          * @throws IllegalStateException if called for non-streaming session
          *
          * @see android.content.pm.InstallationFile
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.USE_INSTALLER_V2)
@@ -2173,7 +2219,6 @@ public class PackageInstaller {
          * @throws SecurityException if called after the session has been
          *             sealed or abandoned
          * @throws IllegalStateException if called for non-DataLoader session
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.USE_INSTALLER_V2)
@@ -2367,8 +2412,6 @@ public class PackageInstaller {
          * @throws IllegalArgumentException if the {@code statusReceiver} from an immutable
          *             {@link android.app.PendingIntent} when caller has a target SDK of API
          *             35 or above.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.INSTALL_PACKAGES)
@@ -2468,8 +2511,8 @@ public class PackageInstaller {
 
         /**
          * @return Session's {@link SessionParams#installFlags}.
-         * @hide
          */
+        @Hide
         public int getInstallFlags() {
             try {
                 return mSession.getInstallFlags();
@@ -2692,8 +2735,6 @@ public class PackageInstaller {
          * @throws SecurityException if called from an installer that is not the instant app
          *                           installer of the device, or if called after the session has
          *                           been committed or abandoned.
-         *
-         * @hide
          */
         @SystemApi
         @FlaggedApi(Flags.FLAG_SET_PRE_VERIFIED_DOMAINS)
@@ -2715,7 +2756,6 @@ public class PackageInstaller {
          * @throws SecurityException if called from an installer that is not the owner of the
          *                           session, or if called after the session has been committed or
          *                           abandoned.
-         * @hide
          */
         @SystemApi
         @FlaggedApi(Flags.FLAG_SET_PRE_VERIFIED_DOMAINS)
@@ -2736,15 +2776,18 @@ public class PackageInstaller {
      * the package wrapped in {@link InstallInfo}.
      * @throws PackageParsingException if the package source file(s) provided is(are) not valid,
      * or the parser isn't able to parse the supplied source(s).
-     * @hide
      */
     @SystemApi
     @NonNull
     public InstallInfo readInstallInfo(@NonNull File file, int flags)
             throws PackageParsingException {
+        int parseFlags = 0;
+        if ((flags & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES)) != 0) {
+            parseFlags |= PARSE_COLLECT_CERTIFICATES;
+        }
         final ParseTypeImpl input = ParseTypeImpl.forDefaultParsing();
         final ParseResult<PackageLite> result = ApkLiteParseUtils.parsePackageLite(
-                input.reset(), file, flags);
+                input.reset(), file, parseFlags);
         if (result.isError()) {
             throw new PackageParsingException(result.getErrorCode(), result.getErrorMessage());
         }
@@ -2756,16 +2799,21 @@ public class PackageInstaller {
      * the package wrapped in {@link InstallInfo}.
      * @throws PackageParsingException if the package source file(s) provided is(are) not valid,
      * or the parser isn't able to parse the supplied source(s).
-     * @hide
+     *
+     * @param flags PackageInfo flags, such as {@link PackageManager#GET_SIGNING_CERTIFICATES}.
      */
     @SystemApi
     @NonNull
     @FlaggedApi(Flags.FLAG_READ_INSTALL_INFO)
     public InstallInfo readInstallInfo(@NonNull ParcelFileDescriptor pfd,
             @Nullable String debugPathName, int flags) throws PackageParsingException {
+        int parseFlags = 0;
+        if ((flags & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES)) != 0) {
+            parseFlags |= PARSE_COLLECT_CERTIFICATES;
+        }
         final ParseTypeImpl input = ParseTypeImpl.forDefaultParsing();
         final ParseResult<PackageLite> result = ApkLiteParseUtils.parseMonolithicPackageLite(input,
-                pfd.getFileDescriptor(), debugPathName, flags);
+                pfd.getFileDescriptor(), debugPathName, parseFlags);
         if (result.isError()) {
             throw new PackageParsingException(result.getErrorCode(), result.getErrorMessage());
         }
@@ -2903,15 +2951,14 @@ public class PackageInstaller {
     // is a hidden class, and the consumers of this class. (e.g. InstallInstalling.java)
     // This is a part of an effort to remove dependency on hidden APIs and use SystemAPIs or
     // public APIs.
+
     /**
      * Install related details from an APK or a folder of APK(s).
-     *
-     * @hide
      */
     @SystemApi
     public static class InstallInfo {
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = { "INSTALL_LOCATION_" }, value = {
                 INSTALL_LOCATION_AUTO,
                 INSTALL_LOCATION_INTERNAL_ONLY,
@@ -2924,6 +2971,14 @@ public class PackageInstaller {
 
         InstallInfo(ParseResult<PackageLite> result) {
             mPkg = result.getResult();
+        }
+
+        /**
+         * @return {@code true} if the app is a registered app store candidate.
+         */
+        @Hide
+        public boolean isRegisteredAppStoreCandidate() {
+            return mPkg != null && mPkg.isRegisteredAppStoreCandidate();
         }
 
         /**
@@ -2971,14 +3026,12 @@ public class PackageInstaller {
 
     /**
      * Generic exception class for using with parsing operations.
-     *
-     * @hide
      */
     @SystemApi
     public static class PackageParsingException extends Exception {
         private final int mErrorCode;
 
-        /** @hide */
+        @Hide
         public PackageParsingException(int errorCode, @Nullable String detailedMessage) {
             super(detailedMessage);
             mErrorCode = errorCode;
@@ -2994,7 +3047,7 @@ public class PackageInstaller {
      */
     public static class SessionParams implements Parcelable {
 
-        /** @hide */
+        @Hide
         public static final int MODE_INVALID = -1;
 
         /**
@@ -3019,17 +3072,17 @@ public class PackageInstaller {
          */
         public static final @NonNull Set<String> RESTRICTED_PERMISSIONS_ALL = new ArraySet<>();
 
-        /** @hide */
+        @Hide
         public static final int UID_UNKNOWN = -1;
 
         /**
          * This value is derived from the maximum file name length. No package above this limit
          * can ever be successfully installed on the device.
-         * @hide
          */
+        @Hide
         public static final int MAX_PACKAGE_NAME_LENGTH = 255;
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = {"USER_ACTION_"}, value = {
                 USER_ACTION_UNSPECIFIED,
                 USER_ACTION_REQUIRED,
@@ -3058,7 +3111,7 @@ public class PackageInstaller {
          */
         public static final int USER_ACTION_NOT_REQUIRED = 2;
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = {"PERMISSION_STATE_"}, value = {
                 PERMISSION_STATE_DEFAULT,
                 PERMISSION_STATE_GRANTED,
@@ -3090,96 +3143,131 @@ public class PackageInstaller {
          */
         public static final int PERMISSION_STATE_DENIED = 2;
 
-        /** @hide */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public int mode = MODE_INVALID;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage
         public int installFlags = PackageManager.INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS;
-        /** @hide */
+
+        @Hide
         public int installLocation = PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY;
-        /** @hide */
+
+        @Hide
         public @InstallReason int installReason = PackageManager.INSTALL_REASON_UNKNOWN;
+
         /**
-         * @hide
          *
          * This flag indicates which installation scenario best describes this session.  The system
          * may use this value when making decisions about how to handle the installation, such as
          * prioritizing system health or user experience.
          */
+        @Hide
         public @InstallScenario int installScenario = PackageManager.INSTALL_SCENARIO_DEFAULT;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public long sizeBytes = -1;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public String appPackageName;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public Bitmap appIcon;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public String appLabel;
-        /** @hide */
+
+        @Hide
         public long appIconLastModified = -1;
-        /** @hide */
+
+        @Hide
         public Uri originatingUri;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public int originatingUid = UID_UNKNOWN;
-        /** @hide */
+
+        @Hide
         public Uri referrerUri;
-        /** @hide */
+
+        @Hide
         public String abiOverride;
-        /** @hide */
+
+        @Hide
         public String volumeUuid;
-        /** @hide */
+
+        @Hide
         public List<String> whitelistedRestrictedPermissions;
-        /** @hide */
+
+        @Hide
         public int autoRevokePermissionsMode = MODE_DEFAULT;
-        /** @hide */
+
+        @Hide
         public String installerPackageName;
-        /** @hide */
+
+        @Hide
         public boolean isMultiPackage;
-        /** @hide */
+
+        @Hide
         public int packageSource = PACKAGE_SOURCE_UNSPECIFIED;
-        /** @hide */
+
+        @Hide
         public boolean isStaged;
-        /** @hide */
+
+        @Hide
         public long requiredInstalledVersionCode = PackageManager.VERSION_CODE_HIGHEST;
-        /** @hide */
+
+        @Hide
         public DataLoaderParams dataLoaderParams;
-        /** @hide */
+
+        @Hide
         public int rollbackDataPolicy = PackageManager.ROLLBACK_DATA_POLICY_RESTORE;
-        /** @hide */
+
+        @Hide
         public long rollbackLifetimeMillis = 0;
-        /** @hide */
+
+        @Hide
         public int rollbackImpactLevel = PackageManager.ROLLBACK_USER_IMPACT_LOW;
-        /** @hide */
+
+        @Hide
         public boolean forceQueryableOverride;
-        /** @hide */
+
+        @Hide
         public int requireUserAction = USER_ACTION_UNSPECIFIED;
-        /** @hide */
+
+        @Hide
         public boolean applicationEnabledSettingPersistent = false;
-        /** @hide */
+
+        @Hide
         public int developmentInstallFlags = 0;
-        /** @hide */
+
+        @Hide
         public int unarchiveId = -1;
-        /** @hide */
+
+        @Hide
         public @Nullable String dexoptCompilerFilter = null;
-        /** @hide */
+
+        @Hide
         public boolean forceVerification;
-        /** @hide */
+
+        @Hide
         public boolean isAutoInstallDependenciesEnabled = true;
-        /** @hide */
+
+        @Hide
         @Nullable
         public PersistableBundle extensionParams;
 
         private final ArrayMap<String, Integer> mPermissionStates;
 
-        /** @hide */
+        @Hide
         public static final int MAX_URI_LENGTH = 2048;
-        /** @hide */
+
+        @Hide
         public static final int MAX_PERMISSION_STATES_SIZE = 16384;
 
         /**
@@ -3194,7 +3282,7 @@ public class PackageInstaller {
             mPermissionStates = new ArrayMap<>();
         }
 
-        /** @hide */
+        @Hide
         public SessionParams(Parcel source) {
             mode = source.readInt();
             installFlags = source.readInt();
@@ -3238,7 +3326,7 @@ public class PackageInstaller {
             extensionParams = source.readPersistableBundle();
         }
 
-        /** @hide */
+        @Hide
         public SessionParams copy() {
             SessionParams ret = new SessionParams(mode);
             ret.installFlags = installFlags;
@@ -3285,9 +3373,8 @@ public class PackageInstaller {
          * methods on {@link SessionInfo}.
          *
          * @return {@code true} if any hidden option is set.
-         *
-         * @hide
          */
+        @Hide
         public boolean areHiddenOptionsSet() {
             return (installFlags & (PackageManager.INSTALL_REQUEST_DOWNGRADE
                     | PackageManager.INSTALL_ALLOW_DOWNGRADE
@@ -3397,7 +3484,6 @@ public class PackageInstaller {
          *
          * @deprecated Prefer {@link #setPermissionState(String, int)} instead starting in
          * {@link Build.VERSION_CODES#UPSIDE_DOWN_CAKE}.
-         * @hide
          */
         @Deprecated
         @SystemApi
@@ -3485,7 +3571,7 @@ public class PackageInstaller {
             return totalLength <= MAX_PERMISSION_STATES_SIZE;
         }
 
-        /** @hide */
+        @Hide
         public void setPermissionStates(Collection<String> grantPermissions,
                 Collection<String> denyPermissions) {
             Set<String> newPermissions = new HashSet<>(grantPermissions);
@@ -3581,7 +3667,6 @@ public class PackageInstaller {
          *
          * @param enable set to {@code true} to enable, {@code false} to disable
          * @see SessionParams#setEnableRollback(boolean, int)
-         * @hide
          */
         @SystemApi
         public void setEnableRollback(boolean enable) {
@@ -3600,7 +3685,6 @@ public class PackageInstaller {
          *
          * @param enable set to {@code true} to enable, {@code false} to disable
          * @param dataPolicy the rollback data policy for this session
-         * @hide
          */
         @SystemApi
         public void setEnableRollback(boolean enable,
@@ -3625,7 +3709,6 @@ public class PackageInstaller {
          * @param lifetimeMillis period after which rollback expires
          * @throws IllegalArgumentException if lifetimeMillis is negative or rollback is not
          * enabled via setEnableRollback.
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MANAGE_ROLLBACKS)
@@ -3649,8 +3732,6 @@ public class PackageInstaller {
          *     <li>{@link PackageManager#ROLLBACK_USER_IMPACT_HIGH} (1)</li>
          *     <li>{@link PackageManager#ROLLBACK_USER_IMPACT_ONLY_MANUAL} (2)</li>
          * </ul>
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MANAGE_ROLLBACKS)
@@ -3664,7 +3745,6 @@ public class PackageInstaller {
 
         /**
          * @deprecated use {@link #setRequestDowngrade(boolean)}.
-         * @hide
          */
         @SystemApi
         @Deprecated
@@ -3672,7 +3752,6 @@ public class PackageInstaller {
             setRequestDowngrade(allowDowngrade);
         }
 
-        /** @hide */
         @SystemApi
         public void setRequestDowngrade(boolean requestDowngrade) {
             if (requestDowngrade) {
@@ -3688,14 +3767,13 @@ public class PackageInstaller {
          * the package installed on the device matches the given version code.
          * Use {@link * PackageManager#VERSION_CODE_HIGHEST} to allow
          * installation regardless of the currently installed package version.
-         *
-         * @hide
          */
+        @Hide
         public void setRequiredInstalledVersionCode(long versionCode) {
             requiredInstalledVersionCode = versionCode;
         }
 
-        /** @hide */
+        @Hide
         public void setInstallFlagsForcePermissionPrompt() {
             installFlags |= PackageManager.INSTALL_FORCE_PERMISSION_PROMPT;
         }
@@ -3719,7 +3797,6 @@ public class PackageInstaller {
             }
         }
 
-        /** @hide */
         @SystemApi
         public void setInstallAsInstantApp(boolean isInstantApp) {
             if (isInstantApp) {
@@ -3734,7 +3811,6 @@ public class PackageInstaller {
         /**
          * Sets the install as a virtual preload. Will only have effect when called
          * by the verifier.
-         * @hide
          */
         @SystemApi
         public void setInstallAsVirtualPreload() {
@@ -3757,7 +3833,6 @@ public class PackageInstaller {
             this.installReason = installReason;
         }
 
-        /** @hide */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.ALLOCATE_AGGRESSIVE)
         public void setAllocateAggressive(boolean allocateAggressive) {
@@ -3768,9 +3843,6 @@ public class PackageInstaller {
             }
         }
 
-        /**
-         * @hide
-         */
         @TestApi
         public void setInstallFlagAllowTest() {
             installFlags |= PackageManager.INSTALL_ALLOW_TEST;
@@ -3814,8 +3886,6 @@ public class PackageInstaller {
          *
          * <p>If the parent session is staged or has rollback enabled, all children sessions
          * must have the same properties.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.INSTALL_PACKAGES)
@@ -3825,8 +3895,6 @@ public class PackageInstaller {
 
         /**
          * Set this session to be installing an APEX package.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.INSTALL_PACKAGES)
@@ -3834,7 +3902,7 @@ public class PackageInstaller {
             installFlags |= PackageManager.INSTALL_APEX;
         }
 
-        /** @hide */
+        @Hide
         public boolean getEnableRollback() {
             return (installFlags & PackageManager.INSTALL_ENABLE_ROLLBACK) != 0;
         }
@@ -3845,8 +3913,6 @@ public class PackageInstaller {
          * staging folder.
          *
          * @see android.service.dataloader.DataLoaderService.DataLoader
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(allOf = {
@@ -3857,9 +3923,8 @@ public class PackageInstaller {
         }
 
         /**
-         *
-         * @hide
          */
+        @Hide
         public void setForceQueryable() {
             this.forceQueryableOverride = true;
         }
@@ -3898,6 +3963,10 @@ public class PackageInstaller {
          *              </li>
          *              <li>{@link android.os.Build.VERSION_CODES#UPSIDE_DOWN_CAKE API 34} or
          *              higher on Android B ({@link android.os.Build.VERSION_CODES#BAKLAVA API 36})
+         *              </li>
+         *              <li>{@link android.os.Build.VERSION_CODES#VANILLA_ICE_CREAM API 35} or
+         *              higher on Android C
+         *              ({@link android.os.Build.VERSION_CODES#CINNAMON_BUN API 37})
          *              </li>
          *          </ul>
          *     </li>
@@ -3988,18 +4057,18 @@ public class PackageInstaller {
             this.unarchiveId = unarchiveId;
         }
 
-        /** @hide */
+        @Hide
         public void setDexoptCompilerFilter(@Nullable String dexoptCompilerFilter) {
             this.dexoptCompilerFilter = dexoptCompilerFilter;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public ArrayMap<String, Integer> getPermissionStates() {
             return mPermissionStates;
         }
 
-        /** @hide */
+        @Hide
         @Nullable
         public String[] getLegacyGrantedRuntimePermissions() {
             if ((installFlags & PackageManager.INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS) != 0) {
@@ -4020,8 +4089,8 @@ public class PackageInstaller {
 
         /**
          * Used by adb installations to force enable the verification for this install.
-         * @hide
          */
+        @Hide
         public void setForceVerification() {
             this.forceVerification = true;
         }
@@ -4043,7 +4112,6 @@ public class PackageInstaller {
          * @deprecated The automatic dependency installation feature is no longer supported.
          */
         @Deprecated
-        @FlaggedApi(Flags.FLAG_SDK_DEPENDENCY_INSTALLER_DEPRECATION)
         public void setAutoInstallDependenciesEnabled(boolean enableAutoInstallDependencies) {
             isAutoInstallDependenciesEnabled = enableAutoInstallDependencies;
         }
@@ -4060,7 +4128,7 @@ public class PackageInstaller {
             this.extensionParams = extensionParams;
         }
 
-        /** @hide */
+        @Hide
         public void dump(IndentingPrintWriter pw) {
             pw.printPair("mode", mode);
             pw.printHexPair("installFlags", installFlags);
@@ -4172,7 +4240,8 @@ public class PackageInstaller {
          * A session ID that does not exist or is invalid.
          */
         public static final int INVALID_ID = -1;
-        /** @hide */
+
+        @Hide
         private static final int[] NO_SESSIONS = {};
 
         /**
@@ -4245,130 +4314,161 @@ public class PackageInstaller {
             }
         }
 
-        /** @hide */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public int sessionId;
-        /** @hide */
+
+        @Hide
         public int userId;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public String installerPackageName;
-        /** @hide */
+
+        @Hide
         public String installerAttributionTag;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public String resolvedBaseCodePath;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public float progress;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public boolean sealed;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public boolean active;
 
-        /** @hide */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public int mode;
-        /** @hide */
+
+        @Hide
         public @InstallReason int installReason;
-        /** @hide */
+
+        @Hide
         public @InstallScenario int installScenario;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public long sizeBytes;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public String appPackageName;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public Bitmap appIcon;
-        /** @hide */
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public CharSequence appLabel;
 
-        /** @hide */
+        @Hide
         public int installLocation;
-        /** @hide */
+
+        @Hide
         public Uri originatingUri;
-        /** @hide */
+
+        @Hide
         public int originatingUid;
-        /** @hide */
+
+        @Hide
         public Uri referrerUri;
-        /** @hide */
+
+        @Hide
         public String[] grantedRuntimePermissions;
-        /** @hide*/
+
+        @Hide
         public List<String> whitelistedRestrictedPermissions;
-        /** @hide*/
+
+        @Hide
         public int autoRevokePermissionsMode = MODE_DEFAULT;
-        /** @hide */
+
+        @Hide
         public int installFlags;
-        /** @hide */
+
+        @Hide
         public boolean isMultiPackage;
-        /** @hide */
+
+        @Hide
         public boolean isStaged;
-        /** @hide */
+
+        @Hide
         public boolean forceQueryable;
-        /** @hide */
+
+        @Hide
         public int parentSessionId = INVALID_ID;
-        /** @hide */
+
+        @Hide
         public int[] childSessionIds = NO_SESSIONS;
 
-        /** @hide */
+        @Hide
         public boolean isSessionApplied;
-        /** @hide */
+
+        @Hide
         public boolean isSessionReady;
-        /** @hide */
+
+        @Hide
         public boolean isSessionFailed;
         private int mSessionErrorCode;
         private String mSessionErrorMessage;
 
-        /** @hide */
+        @Hide
         public boolean isAutoInstallingDependenciesEnabled;
 
-        /** @hide */
+        @Hide
         public boolean isCommitted;
 
-        /** @hide */
+        @Hide
         public long createdMillis;
 
-        /** @hide */
+        @Hide
         public long updatedMillis;
 
-        /** @hide */
+        @Hide
         public int rollbackDataPolicy;
 
-        /** @hide */
+        @Hide
         public long rollbackLifetimeMillis;
 
-        /** @hide */
+        @Hide
         public int rollbackImpactLevel;
 
-        /** @hide */
+        @Hide
         public int requireUserAction;
 
-        /** @hide */
+        @Hide
         public int packageSource = PACKAGE_SOURCE_UNSPECIFIED;
 
-        /** @hide */
+        @Hide
         public int installerUid;
 
-        /** @hide */
+        @Hide
         public boolean isPreapprovalRequested;
 
-        /** @hide */
+        @Hide
         public boolean applicationEnabledSettingPersistent;
 
-        /** @hide */
+        @Hide
         public int pendingUserActionReason;
 
-        /** @hide */
+        @Hide
+        @Nullable
+        public InstallSourceInfo installSourceInfo;
+
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public SessionInfo() {
         }
 
-        /** @hide */
+        @Hide
         public SessionInfo(Parcel source) {
             sessionId = source.readInt();
             userId = source.readInt();
@@ -4421,6 +4521,7 @@ public class PackageInstaller {
             applicationEnabledSettingPersistent = source.readBoolean();
             pendingUserActionReason = source.readInt();
             isAutoInstallingDependenciesEnabled = source.readBoolean();
+            installSourceInfo = source.readTypedObject(InstallSourceInfo.CREATOR);
         }
 
         /**
@@ -4501,7 +4602,7 @@ public class PackageInstaller {
             return installReason;
         }
 
-        /** @hide */
+        @Hide
         @Deprecated
         public boolean isOpen() {
             return isActive();
@@ -4612,8 +4713,6 @@ public class PackageInstaller {
          * @return the path to the validated base APK for this session, which may point at an
          * APK inside the session (when the session defines the base), or it may
          * point at the existing base APK (when adding splits to an existing app).
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.READ_INSTALLED_SESSION_PATHS)
@@ -4624,8 +4723,6 @@ public class PackageInstaller {
 
         /**
          * Get the value set in {@link SessionParams#setGrantedRuntimePermissions(String[])}.
-         *
-         * @hide
          */
         @SystemApi
         public @Nullable String[] getGrantedRuntimePermissions() {
@@ -4636,8 +4733,6 @@ public class PackageInstaller {
          * Get the value set in {@link SessionParams#setWhitelistedRestrictedPermissions(Set)}.
          * Note that if all permissions are allowlisted this method returns {@link
          * SessionParams#RESTRICTED_PERMISSIONS_ALL}.
-         *
-         * @hide
          */
         @SystemApi
         public @NonNull Set<String> getWhitelistedRestrictedPermissions() {
@@ -4659,8 +4754,6 @@ public class PackageInstaller {
          * @see android.app.AppOpsManager#MODE_DEFAULT
          *
          * @return the status of auto-revoke for this package
-         *
-         * @hide
          */
         @SystemApi
         public int getAutoRevokePermissionsMode() {
@@ -4671,7 +4764,6 @@ public class PackageInstaller {
          * Get the value set in {@link SessionParams#setAllowDowngrade(boolean)}.
          *
          * @deprecated use {@link #getRequestDowngrade()}.
-         * @hide
          */
         @SystemApi
         @Deprecated
@@ -4681,8 +4773,6 @@ public class PackageInstaller {
 
         /**
          * Get the value set in {@link SessionParams#setRequestDowngrade(boolean)}.
-         *
-         * @hide
          */
         @SystemApi
         public boolean getRequestDowngrade() {
@@ -4697,6 +4787,20 @@ public class PackageInstaller {
         }
 
         /**
+         * Get the install source info for this session.
+         *
+         * @return The {@link InstallSourceInfo} representing the install source of the session.
+         */
+        @RequiresPermission(anyOf = {
+            Manifest.permission.DEVELOPER_VERIFICATION_AGENT,
+            Manifest.permission.INSTALL_PACKAGES})
+        @SystemApi
+        @FlaggedApi(Flags.FLAG_GET_INSTALL_SOURCE_INFO_FOR_SESSION)
+        public @Nullable InstallSourceInfo getInstallSourceInfo() {
+            return installSourceInfo;
+        }
+
+        /**
          * Get if this session is to be installed as Instant Apps.
          *
          * @param isInstantApp an unused parameter and is ignored.
@@ -4705,8 +4809,6 @@ public class PackageInstaller {
          * called.
          *
          * @see #getInstallAsFullApp
-         *
-         * @hide
          */
         @SystemApi
         public boolean getInstallAsInstantApp(boolean isInstantApp) {
@@ -4722,8 +4824,6 @@ public class PackageInstaller {
          * called.
          *
          * @see #getInstallAsInstantApp
-         *
-         * @hide
          */
         @SystemApi
         public boolean getInstallAsFullApp(boolean isInstantApp) {
@@ -4732,8 +4832,6 @@ public class PackageInstaller {
 
         /**
          * Get if {@link SessionParams#setInstallAsVirtualPreload()} was called.
-         *
-         * @hide
          */
         @SystemApi
         public boolean getInstallAsVirtualPreload() {
@@ -4742,8 +4840,6 @@ public class PackageInstaller {
 
         /**
          * Return whether rollback is enabled or disabled for the given upgrade.
-         *
-         * @hide
          */
         @SystemApi
         public boolean getEnableRollback() {
@@ -4752,8 +4848,6 @@ public class PackageInstaller {
 
         /**
          * Get the value set in {@link SessionParams#setAllocateAggressive(boolean)}.
-         *
-         * @hide
          */
         @SystemApi
         public boolean getAllocateAggressive() {
@@ -4761,7 +4855,7 @@ public class PackageInstaller {
         }
 
 
-        /** @hide */
+        @Hide
         @Deprecated
         public @Nullable Intent getDetailsIntent() {
             return createDetailsIntent();
@@ -4792,8 +4886,6 @@ public class PackageInstaller {
 
         /**
          * Return the data policy associated with the rollback for the given upgrade.
-         *
-         * @hide
          */
         @SystemApi
         @PackageManager.RollbackDataPolicy
@@ -4803,8 +4895,8 @@ public class PackageInstaller {
 
         /**
          * Returns true if this session is marked as forceQueryable
-         * @hide
          */
+        @Hide
         public boolean isForceQueryable() {
             return forceQueryable;
         }
@@ -4908,7 +5000,7 @@ public class PackageInstaller {
             return mSessionErrorMessage;
         }
 
-        /** @hide */
+        @Hide
         public void setSessionErrorCode(int errorCode, String errorMessage) {
             mSessionErrorCode = errorCode;
             mSessionErrorMessage = errorMessage;
@@ -4988,7 +5080,6 @@ public class PackageInstaller {
 
         /**
          * Return the reason for requiring the user action.
-         * @hide
          */
         @SystemApi
         public @UserActionReason int getPendingUserActionReason() {
@@ -5017,7 +5108,6 @@ public class PackageInstaller {
          * @deprecated The automatic dependency installation feature is no longer supported.
          */
         @Deprecated
-        @FlaggedApi(Flags.FLAG_SDK_DEPENDENCY_INSTALLER_DEPRECATION)
         public boolean isAutoInstallDependenciesEnabled() {
             return isAutoInstallingDependenciesEnabled;
         }
@@ -5076,6 +5166,7 @@ public class PackageInstaller {
             dest.writeBoolean(applicationEnabledSettingPersistent);
             dest.writeInt(pendingUserActionReason);
             dest.writeBoolean(isAutoInstallingDependenciesEnabled);
+            dest.writeTypedObject(installSourceInfo, flags);
         }
 
         public static final Parcelable.Creator<SessionInfo>
@@ -5094,8 +5185,6 @@ public class PackageInstaller {
 
     /**
      * Details about an incomplete or failed developer verification that requires user intervention.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
     @SystemApi
@@ -5126,9 +5215,7 @@ public class PackageInstaller {
         public static final int DEVELOPER_VERIFICATION_USER_ACTION_NEEDED_REASON_LITE_VERIFICATION =
                 3;
 
-        /**
-         * @hide
-         */
+        @Hide
         @IntDef(value = {
                 DEVELOPER_VERIFICATION_USER_ACTION_NEEDED_REASON_UNKNOWN,
                 DEVELOPER_VERIFICATION_USER_ACTION_NEEDED_REASON_NETWORK_UNAVAILABLE,
@@ -5246,8 +5333,8 @@ public class PackageInstaller {
          *   split APKs) related to the package to be installed.
          * @param packageName
          *   The package name of the app to be installed.
-         * @hide
          */
+        @Hide
         public PreapprovalDetails(
                 @Nullable Bitmap icon,
                 @NonNull CharSequence label,
@@ -5283,7 +5370,7 @@ public class PackageInstaller {
         @Override
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         /* package-private */ PreapprovalDetails(@NonNull Parcel in) {
             byte flg = in.readByte();
             final Bitmap icon = (flg & 0x1) == 0 ? null : Bitmap.CREATOR.createFromParcel(in);
@@ -5460,13 +5547,13 @@ public class PackageInstaller {
         }
 
         @DataClass.Generated(
-                time = 1676970504308L,
+                time = 1783571586366L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/content/pm/PackageInstaller.java",
-                inputSignatures = "private final @android.annotation.Nullable android.graphics.Bitmap mIcon\nprivate final @android.annotation.NonNull java.lang.CharSequence mLabel\nprivate final @android.annotation.NonNull android.icu.util.ULocale mLocale\nprivate final @android.annotation.NonNull java.lang.String mPackageName\npublic static final @android.annotation.NonNull android.os.Parcelable.Creator<android.content.pm.PackageInstaller.PreapprovalDetails> CREATOR\npublic @java.lang.Override void writeToParcel(android.os.Parcel,int)\npublic @java.lang.Override int describeContents()\nclass PreapprovalDetails extends java.lang.Object implements [android.os.Parcelable]\nprivate @android.annotation.Nullable android.graphics.Bitmap mIcon\nprivate @android.annotation.NonNull java.lang.CharSequence mLabel\nprivate @android.annotation.NonNull android.icu.util.ULocale mLocale\nprivate @android.annotation.NonNull java.lang.String mPackageName\nprivate  long mBuilderFieldsSet\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setIcon(android.graphics.Bitmap)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setLabel(java.lang.CharSequence)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setLocale(android.icu.util.ULocale)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setPackageName(java.lang.String)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails build()\nprivate  void checkNotUsed()\nclass Builder extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genConstructor=false, genToString=true)")
-
+                inputSignatures = "private final @android.annotation.Nullable android.graphics.Bitmap mIcon\nprivate final @android.annotation.NonNull java.lang.CharSequence mLabel\nprivate final @android.annotation.NonNull android.icu.util.ULocale mLocale\nprivate final @android.annotation.NonNull java.lang.String mPackageName\npublic static final @android.annotation.NonNull android.os.Parcelable.Creator<android.content.pm.PackageInstaller.PreapprovalDetails> CREATOR\npublic @java.lang.Override void writeToParcel(android.os.Parcel,int)\npublic @java.lang.Override int describeContents()\nclass PreapprovalDetails extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genConstructor=false, genToString=true)\nprivate @android.annotation.Nullable android.graphics.Bitmap mIcon\nprivate @android.annotation.NonNull java.lang.CharSequence mLabel\nprivate @android.annotation.NonNull android.icu.util.ULocale mLocale\nprivate @android.annotation.NonNull java.lang.String mPackageName\nprivate  long mBuilderFieldsSet\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setIcon(android.graphics.Bitmap)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setLabel(java.lang.CharSequence)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setLocale(android.icu.util.ULocale)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails.Builder setPackageName(java.lang.String)\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.PreapprovalDetails build()\nprivate  void checkNotUsed()\nclass Builder extends java.lang.Object implements []")
         @Deprecated
         private void __metadata() {}
+
 
         //@formatter:on
         // End of generated code
@@ -5511,8 +5598,8 @@ public class PackageInstaller {
          *
          * @param allConstraintsSatisfied
          *   True if all constraints are satisfied.
-         * @hide
          */
+        @Hide
         @DataClass.Generated.Member
         public InstallConstraintsResult(
                 boolean allConstraintsSatisfied) {
@@ -5536,7 +5623,7 @@ public class PackageInstaller {
         @DataClass.Generated.Member
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         @SuppressWarnings({"unchecked", "RedundantCast"})
         @DataClass.Generated.Member
         /* package-private */ InstallConstraintsResult(@NonNull Parcel in) {
@@ -5566,7 +5653,7 @@ public class PackageInstaller {
         };
 
         @DataClass.Generated(
-                time = 1676970504336L,
+                time = 1783571586390L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/content/pm/PackageInstaller.java",
                 inputSignatures = "private  boolean mAllConstraintsSatisfied\npublic  boolean areAllConstraintsSatisfied()\nclass InstallConstraintsResult extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genHiddenConstructor=true)")
@@ -5719,8 +5806,8 @@ public class PackageInstaller {
         /**
          * Creates a new InstallConstraints.
          *
-         * @hide
          */
+        @Hide
         @DataClass.Generated.Member
         public InstallConstraints(
                 boolean deviceIdleRequired,
@@ -5770,7 +5857,7 @@ public class PackageInstaller {
             // boolean fieldNameEquals(FieldType otherValue) { ... }
 
             if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
+            if (!(o instanceof InstallConstraints)) return false;
             @SuppressWarnings("unchecked")
             InstallConstraints that = (InstallConstraints) o;
             //noinspection PointlessBooleanExpression
@@ -5816,7 +5903,7 @@ public class PackageInstaller {
         @DataClass.Generated.Member
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         @SuppressWarnings({"unchecked", "RedundantCast"})
         @DataClass.Generated.Member
         /* package-private */ InstallConstraints(@NonNull Parcel in) {
@@ -5854,13 +5941,13 @@ public class PackageInstaller {
         };
 
         @DataClass.Generated(
-                time = 1676970504352L,
+                time = 1783571586401L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/core/java/android/content/pm/PackageInstaller.java",
-                inputSignatures = "public static final @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints GENTLE_UPDATE\nprivate final  boolean mDeviceIdleRequired\nprivate final  boolean mAppNotForegroundRequired\nprivate final  boolean mAppNotInteractingRequired\nprivate final  boolean mAppNotTopVisibleRequired\nprivate final  boolean mNotInCallRequired\nclass InstallConstraints extends java.lang.Object implements [android.os.Parcelable]\nprivate  boolean mDeviceIdleRequired\nprivate  boolean mAppNotForegroundRequired\nprivate  boolean mAppNotInteractingRequired\nprivate  boolean mAppNotTopVisibleRequired\nprivate  boolean mNotInCallRequired\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setDeviceIdleRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotForegroundRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotInteractingRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotTopVisibleRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setNotInCallRequired()\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints build()\nclass Builder extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genParcelable=true, genHiddenConstructor=true, genEqualsHashCode=true)")
-
+                inputSignatures = "public static final @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints GENTLE_UPDATE\nprivate final  boolean mDeviceIdleRequired\nprivate final  boolean mAppNotForegroundRequired\nprivate final  boolean mAppNotInteractingRequired\nprivate final  boolean mAppNotTopVisibleRequired\nprivate final  boolean mNotInCallRequired\nclass InstallConstraints extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genHiddenConstructor=true, genEqualsHashCode=true)\nprivate  boolean mDeviceIdleRequired\nprivate  boolean mAppNotForegroundRequired\nprivate  boolean mAppNotInteractingRequired\nprivate  boolean mAppNotTopVisibleRequired\nprivate  boolean mNotInCallRequired\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setDeviceIdleRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotForegroundRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotInteractingRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setAppNotTopVisibleRequired()\npublic @android.annotation.SuppressLint @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints.Builder setNotInCallRequired()\npublic @android.annotation.NonNull android.content.pm.PackageInstaller.InstallConstraints build()\nclass Builder extends java.lang.Object implements []")
         @Deprecated
         private void __metadata() {}
+
 
         //@formatter:on
         // End of generated code
@@ -5987,8 +6074,8 @@ public class PackageInstaller {
          * @param userActionIntent     Optional intent to start a follow up action required to
          *                             facilitate the unarchival flow
          *                             (e.g,. user needs to log in).
-         * @hide
          */
+        @Hide
         private UnarchivalState(
                 int unarchiveId,
                 @UnarchivalStatus int status,
@@ -6005,18 +6092,16 @@ public class PackageInstaller {
         /**
          * The ID provided by the system as part of the intent.action.UNARCHIVE broadcast with
          * EXTRA_UNARCHIVE_ID.
-         *
-         * @hide
          */
+        @Hide
         int getUnarchiveId() {
             return mUnarchiveId;
         }
 
         /**
          * Used for the system to provide the user with necessary follow-up steps or errors.
-         *
-         * @hide
          */
+        @Hide
         @UnarchivalStatus int getStatus() {
             return mStatus;
         }
@@ -6024,9 +6109,8 @@ public class PackageInstaller {
         /**
          * If the error is UNARCHIVAL_ERROR_INSUFFICIENT_STORAGE this field should be set to specify
          * how many additional bytes of storage are required to unarchive the app.
-         *
-         * @hide
          */
+        @Hide
         long getRequiredStorageBytes() {
             return mRequiredStorageBytes;
         }
@@ -6034,11 +6118,140 @@ public class PackageInstaller {
         /**
          * Optional intent to start a follow up action required to facilitate the unarchival flow
          * (e.g. user needs to log in).
-         *
-         * @hide
          */
+        @Hide
         @Nullable PendingIntent getUserActionIntent() {
             return mUserActionIntent;
         }
     }
-}
+
+    /**
+     * Data class used to communicate the metadata associated with a registered app store.
+     */
+    @SystemApi
+    @FlaggedApi(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    @DataClass(genParcelable = true, genHiddenConstructor = true)
+    public static final class RegisteredAppStoreInfo implements Parcelable {
+        /**
+         * The name of the registered app store developer or entity.
+         */
+        private final @NonNull String mDeveloperName;
+
+        /**
+         * The URI for the registered app store developer website or details.
+         */
+        private final @NonNull Uri mDeveloperUri;
+
+
+
+
+        // Code below generated by codegen v1.0.23.
+        //
+        // DO NOT MODIFY!
+        // CHECKSTYLE:OFF Generated code
+        //
+        // To regenerate run:
+        // $ codegen $ANDROID_BUILD_TOP/frameworks/base/core/java/android/content/pm/PackageInstaller.java
+        //
+        // To exclude the generated code from IntelliJ auto-formatting enable (one-time):
+        //   Settings > Editor > Code Style > Formatter Control
+        //@formatter:off
+
+
+        /**
+         * Creates a new RegisteredAppStoreInfo.
+         *
+         * @param developerName
+         *   The name of the registered app store developer or entity.
+         * @param developerUri
+         *   The URI for the registered app store developer website or details.
+         */
+        @Hide
+        @DataClass.Generated.Member
+        public RegisteredAppStoreInfo(
+                @NonNull String developerName,
+                @NonNull Uri developerUri) {
+            this.mDeveloperName = developerName;
+            Objects.requireNonNull(mDeveloperName);
+            this.mDeveloperUri = developerUri;
+            Objects.requireNonNull(mDeveloperUri);
+
+            // onConstructed(); // You can define this method to get a callback
+        }
+
+        /**
+         * The name of the registered app store developer or entity.
+         */
+        @DataClass.Generated.Member
+        public @NonNull String getDeveloperName() {
+            return mDeveloperName;
+        }
+
+        /**
+         * The URI for the registered app store developer website or details.
+         */
+        @DataClass.Generated.Member
+        public @NonNull Uri getDeveloperUri() {
+            return mDeveloperUri;
+        }
+
+        @Override
+        @DataClass.Generated.Member
+        public void writeToParcel(@NonNull Parcel dest, int flags) {
+            // You can override field parcelling by defining methods like:
+            // void parcelFieldName(Parcel dest, int flags) { ... }
+
+            dest.writeString(mDeveloperName);
+            dest.writeTypedObject(mDeveloperUri, flags);
+        }
+
+        @Override
+        @DataClass.Generated.Member
+        public int describeContents() { return 0; }
+
+        @Hide
+        @SuppressWarnings({"unchecked", "RedundantCast"})
+        @DataClass.Generated.Member
+        /* package-private */ RegisteredAppStoreInfo(@NonNull Parcel in) {
+            // You can override field unparcelling by defining methods like:
+            // static FieldType unparcelFieldName(Parcel in) { ... }
+
+            String developerName = in.readString();
+            Uri developerUri = (Uri) in.readTypedObject(Uri.CREATOR);
+
+            this.mDeveloperName = developerName;
+            Objects.requireNonNull(mDeveloperName);
+            this.mDeveloperUri = developerUri;
+            Objects.requireNonNull(mDeveloperUri);
+
+            // onConstructed(); // You can define this method to get a callback
+        }
+
+        @DataClass.Generated.Member
+        public static final @NonNull Parcelable.Creator<RegisteredAppStoreInfo> CREATOR
+                = new Parcelable.Creator<RegisteredAppStoreInfo>() {
+            @Override
+            public RegisteredAppStoreInfo[] newArray(int size) {
+                return new RegisteredAppStoreInfo[size];
+            }
+
+            @Override
+            public RegisteredAppStoreInfo createFromParcel(@NonNull Parcel in) {
+                return new RegisteredAppStoreInfo(in);
+            }
+        };
+
+        @DataClass.Generated(
+                time = 1783571586411L,
+                codegenVersion = "1.0.23",
+                sourceFile = "frameworks/base/core/java/android/content/pm/PackageInstaller.java",
+                inputSignatures = "private final @android.annotation.NonNull java.lang.String mDeveloperName\nprivate final @android.annotation.NonNull android.net.Uri mDeveloperUri\nclass RegisteredAppStoreInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genHiddenConstructor=true)")
+        @Deprecated
+        private void __metadata() {}
+
+
+        //@formatter:on
+        // End of generated code
+
+    }
+                        }

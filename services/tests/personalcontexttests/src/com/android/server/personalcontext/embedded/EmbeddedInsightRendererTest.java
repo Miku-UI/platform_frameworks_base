@@ -18,9 +18,9 @@ package com.android.server.personalcontext.embedded;
 
 import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
 
-import static com.android.server.personalcontext.util.InsightUtils.fakePublishInsight;
-
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -28,18 +28,21 @@ import static org.mockito.Mockito.when;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.os.Bundle;
 import android.os.RemoteException;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceClient;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.insight.BundleInsight;
-import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.ContextInsight;
 import android.view.View;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import com.android.server.personalcontext.AccessController;
+import com.android.server.personalcontext.ContextSurface;
+import com.android.server.personalcontext.InsightRenderParams;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -77,6 +80,38 @@ public class EmbeddedInsightRendererTest {
     }
 
     @Test
+    public void testRegisterInsightSurfaceClient_RemoteException_NoExceptionThrown()
+            throws RemoteException {
+        IInsightSurfaceClient mockClient = mock(IInsightSurfaceClient.class);
+        android.os.IBinder mockBinder = mock(android.os.IBinder.class);
+        when(mockClient.asBinder()).thenReturn(mockBinder);
+        doThrow(new RemoteException()).when(mockBinder).linkToDeath(any(), eq(0));
+
+        final InsightSurfaceClientInfo client = createClient(UUID.randomUUID(), mockClient);
+        mEmbeddedInsightRenderer.registerInsightSurfaceClient(client);
+    }
+
+    @Test
+    public void testClientDies_unregistersClient() throws RemoteException {
+        IInsightSurfaceClient mockClient = mock(IInsightSurfaceClient.class);
+        android.os.IBinder mockBinder = mock(android.os.IBinder.class);
+        when(mockClient.asBinder()).thenReturn(mockBinder);
+        ArgumentCaptor<android.os.IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(android.os.IBinder.DeathRecipient.class);
+
+        final InsightSurfaceClientInfo client = createClient(UUID.randomUUID(), mockClient);
+        mEmbeddedInsightRenderer.registerInsightSurfaceClient(client);
+
+        verify(mockBinder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
+        when(mClientRegistry.removeClient(client.getId())).thenReturn(client);
+
+        // Trigger the death notification.
+        deathRecipientCaptor.getValue().binderDied();
+
+        verify(mClientRegistry).removeClient(client.getId());
+    }
+
+    @Test
     public void testUnregisterInsightSurfaceClient() {
         final InsightSurfaceClientInfo client = createClient();
         when(mClientRegistry.removeClient(client.getId())).thenReturn(client);
@@ -94,9 +129,10 @@ public class EmbeddedInsightRendererTest {
         when(mClientRegistry.getClientForRenderToken(eq(renderToken))).thenReturn(client);
         when(mVisualizerRegistry.isEmpty()).thenReturn(false);
 
-        final PublishedContextInsight insight =
-                fakePublishInsight(new BundleInsight.Builder().build());
-        mEmbeddedInsightRenderer.render(insight, renderToken);
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        mEmbeddedInsightRenderer.render(
+                new InsightRenderParams(UUID.randomUUID(), insight, null),
+                new ContextSurface.RenderTokenContextSurface(renderToken));
 
         verify(mVisualizerRegistry).createVisualizationForClient(
                 eq(insight), eq(client), eq(renderToken));
@@ -145,6 +181,7 @@ public class EmbeddedInsightRendererTest {
                 Resources.ID_NULL,
                 "package.name",
                 new Configuration(),
+                Bundle.EMPTY,
                 client);
     }
 }

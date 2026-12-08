@@ -20,6 +20,7 @@ import android.animation.Animator;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Canvas;
@@ -27,16 +28,14 @@ import android.graphics.CanvasProperty;
 import android.graphics.Paint;
 import android.graphics.RecordingCanvas;
 import android.graphics.animation.RenderNodeAnimator;
-import android.view.animation.AnimationUtils;
+import android.os.SystemClock;
 import android.view.animation.Interpolator;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
 
 import java.util.function.Consumer;
 
-/**
- * @hide
- */
+@Hide
 public final class RippleAnimationSession {
     private static final String TAG = "RippleAnimationSession";
     private static final int ENTER_ANIM_DURATION = 450;
@@ -66,7 +65,7 @@ public final class RippleAnimationSession {
     }
 
     @NonNull RippleAnimationSession enter(Canvas canvas) {
-        mStartTime = AnimationUtils.currentAnimationTimeMillis();
+        mStartTime = SystemClock.uptimeMillis();
         if (useRTAnimations(canvas)) {
             enterHardware((RecordingCanvas) canvas);
         } else {
@@ -134,7 +133,7 @@ public final class RippleAnimationSession {
     }
 
     private long computeDelay() {
-        final long timePassed =  AnimationUtils.currentAnimationTimeMillis() - mStartTime;
+        final long timePassed = SystemClock.uptimeMillis() - mStartTime;
         return Math.max((long) ENTER_ANIM_DURATION - timePassed, 0);
     }
 

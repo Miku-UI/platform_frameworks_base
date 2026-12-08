@@ -18,8 +18,10 @@ package com.android.systemui.shade.domain.interactor
 
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.scene.shared.model.TransitionKeys
 import com.android.systemui.shade.display.domain.interactor.ShadeExpansionTargetDisplayInteractor
 import com.android.systemui.shade.domain.interactor.ShadeExpandedStateInteractor.ShadeElement
+import com.android.systemui.statusbar.quickactions.domain.interactor.QuickActionsInteractor
 import javax.inject.Inject
 
 /**
@@ -32,6 +34,7 @@ constructor(
     private val shadeInteractor: ShadeInteractor,
     private val shadeExpansionTargetDisplayInteractor: ShadeExpansionTargetDisplayInteractor,
     private val shadeDisplaysInteractor: ShadeDisplaysInteractor,
+    private val quickActionsInteractor: QuickActionsInteractor,
 ) {
 
     /**
@@ -52,25 +55,34 @@ constructor(
             when (shadeElement) {
                 is QSShadeElement -> toggleQuickSettingsShade()
                 is NotificationShadeElement -> toggleNotificationsShade()
+                is QuickActionsShadeElement -> toggleQuickActionsPanel(shadeElement)
             }
         } else {
             when (shadeElement) {
                 is QSShadeElement -> setExpansionIntentForQsElement(displayId)
                 is NotificationShadeElement -> setExpansionIntentForNotificationElement(displayId)
+                is QuickActionsShadeElement ->
+                    setExpansionIntentForQuickActionElement(displayId, shadeElement)
             }
         }
     }
 
     private fun toggleQuickSettingsShade() {
         shadeInteractor.toggleQuickSettingsShade(
-            loggingReason = "DisplayAwareShadeElementToggleInteractor.toggleQuickSettingsShade"
+            loggingReason = "DisplayAwareShadeElementToggleInteractor.toggleQuickSettingsShade",
+            transitionKey = TransitionKeys.ClickTriggeredTransition,
         )
     }
 
     private fun toggleNotificationsShade() {
         shadeInteractor.toggleNotificationsShade(
-            loggingReason = "DisplayAwareShadeElementToggleInteractor.toggleNotificationsShade"
+            loggingReason = "DisplayAwareShadeElementToggleInteractor.toggleNotificationsShade",
+            transitionKey = TransitionKeys.ClickTriggeredTransition,
         )
+    }
+
+    private fun toggleQuickActionsPanel(element: QuickActionsShadeElement) {
+        quickActionsInteractor.toggle(element.panel)
     }
 
     private fun setExpansionIntentForQsElement(displayId: Int) {
@@ -79,5 +91,16 @@ constructor(
 
     private fun setExpansionIntentForNotificationElement(displayId: Int) {
         shadeExpansionTargetDisplayInteractor.setExpansionIntentForNotificationElement(displayId)
+    }
+
+    private fun setExpansionIntentForQuickActionElement(
+        displayId: Int,
+        element: QuickActionsShadeElement,
+    ) {
+        quickActionsInteractor.setActivePanel(element.panel)
+        shadeExpansionTargetDisplayInteractor.setExpansionIntentForQuickActionElement(
+            element,
+            displayId,
+        )
     }
 }

@@ -16,7 +16,7 @@
 
 package android.inputmethodservice;
 
-import static android.internal.perfetto.protos.Softinputwindow.SoftInputWindowProto.WINDOW_STATE;
+import static com.android.internal.tracing.winscope.protos.Softinputwindow.SoftInputWindowProto.WINDOW_STATE;
 
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
@@ -29,6 +29,7 @@ import android.util.proto.ProtoOutputStream;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.Flags;
 
 import java.lang.annotation.Retention;
 
@@ -42,7 +43,7 @@ final class SoftInputWindow extends Dialog {
     private static final String TAG = "SoftInputWindow";
 
     private final KeyEvent.DispatcherState mDispatcherState;
-    private final InputMethodService mService;
+
 
     @Retention(SOURCE)
     @IntDef(value = {WindowState.TOKEN_PENDING, WindowState.TOKEN_SET,
@@ -135,7 +136,7 @@ final class SoftInputWindow extends Dialog {
     SoftInputWindow(InputMethodService service, int theme,
             KeyEvent.DispatcherState dispatcherState) {
         super(service, theme);
-        mService = service;
+
         mDispatcherState = dispatcherState;
     }
 
@@ -155,6 +156,13 @@ final class SoftInputWindow extends Dialog {
                 // Normal scenario.  Nothing to worry about.
                 try {
                     super.show();
+                    if (Flags.requestApplyInsetsOnShow()) {
+                        // The input view or candidates view might be created after WMS
+                        // dispatches the initial insets, causing them to miss the dispatch.
+                        // Explicitly requesting insets here ensures that the newly created view
+                        // hierarchy receives the latest cached insets when the window is shown.
+                        getWindow().getDecorView().requestApplyInsets();
+                    }
                     updateWindowState(WindowState.SHOWN_AT_LEAST_ONCE);
                 } catch (WindowManager.BadTokenException
                          | WindowManager.InvalidDisplayException e) {

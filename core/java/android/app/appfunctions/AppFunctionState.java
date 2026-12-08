@@ -16,16 +16,14 @@
 
 package android.app.appfunctions;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
-import android.app.appfunctions.flags.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
 
 import android.util.ArraySet;
-import java.util.ArrayList;
 import java.util.Objects;
 
 /**
@@ -39,7 +37,6 @@ import java.util.Objects;
  * constant until the providing package is updated. While {@link AppFunctionMetadata} defines
  * <em>what</em> a function is, the {@link AppFunctionState} defines its current operational status.
  */
-@FlaggedApi(Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
 public final class AppFunctionState implements Parcelable {
 
     @NonNull
@@ -66,8 +63,8 @@ public final class AppFunctionState implements Parcelable {
      * @param functionName The identifier for the app function.
      * @param isEnabled Whether this app function can be executed.
      * @param activityIds The {@link AppFunctionActivityId}s this app function is associated with.
-     * @hide
      */
+    @Hide
     public AppFunctionState(
             @NonNull AppFunctionName functionName,
             boolean isEnabled,

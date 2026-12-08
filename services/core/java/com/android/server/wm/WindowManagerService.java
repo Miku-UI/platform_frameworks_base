@@ -19,6 +19,7 @@ package com.android.server.wm;
 import static android.Manifest.permission.ACCESS_SURFACE_FLINGER;
 import static android.Manifest.permission.INPUT_CONSUMER;
 import static android.Manifest.permission.INTERNAL_SYSTEM_WINDOW;
+import static android.Manifest.permission.MANAGE_ACTIVITY_TASKS;
 import static android.Manifest.permission.MANAGE_APP_TOKENS;
 import static android.Manifest.permission.MODIFY_TOUCH_MODE_STATE;
 import static android.Manifest.permission.READ_FRAME_BUFFER;
@@ -37,15 +38,6 @@ import static android.content.pm.PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEME
 import static android.content.pm.PackageManager.FEATURE_PC;
 import static android.content.pm.PackageManager.FEATURE_WATCH;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.BACK_NAVIGATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_APP;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_DISPLAY_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_WINDOW;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.HARD_KEYBOARD_AVAILABLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.INPUT_METHOD_WINDOW;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.POLICY;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.ROOT_WINDOW_CONTAINER;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto.WINDOW_FRAMES_VALID;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE;
 import static android.os.PerfettoCategories.BIG_LOCKS_CATEGORY;
@@ -53,15 +45,11 @@ import static android.os.Process.SYSTEM_UID;
 import static android.os.Process.myPid;
 import static android.os.Process.myUid;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
-import static android.permission.flags.Flags.sensitiveContentImprovements;
-import static android.permission.flags.Flags.sensitiveContentMetricsBugfix;
-import static android.permission.flags.Flags.sensitiveContentRecentsScreenshotBugfix;
 import static android.provider.Settings.Global.DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT;
 import static android.provider.Settings.Global.DEVELOPMENT_ENABLE_NON_RESIZABLE_MULTI_WINDOW;
 import static android.provider.Settings.Global.DEVELOPMENT_FORCE_DESKTOP_MODE_ON_EXTERNAL_DISPLAYS;
 import static android.provider.Settings.Global.DEVELOPMENT_FORCE_RESIZABLE_ACTIVITIES;
 import static android.provider.Settings.Global.DEVELOPMENT_WM_DISPLAY_SETTINGS_PATH;
-import static android.service.dreams.Flags.dreamHandlesConfirmKeys;
 import static android.view.ContentRecordingSession.RECORD_CONTENT_TASK;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
@@ -128,7 +116,15 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SCREEN_ON;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STARTING_WINDOW;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_WINDOW_MOVEMENT;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_ERROR;
-import static com.android.internal.protolog.WmProtoLogGroups.WM_SHOW_TRANSACTIONS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.BACK_NAVIGATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_APP;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_DISPLAY_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.FOCUSED_WINDOW;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.HARD_KEYBOARD_AVAILABLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.INPUT_METHOD_WINDOW;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.POLICY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.ROOT_WINDOW_CONTAINER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto.WINDOW_FRAMES_VALID;
 import static com.android.internal.util.FrameworkStatsLog.SENSITIVE_NOTIFICATION_APP_PROTECTION_APPLIED;
 import static com.android.server.LockGuard.installLock;
 import static com.android.server.policy.PhoneWindowManager.TRACE_WAIT_FOR_ALL_WINDOWS_DRAWN_METHOD;
@@ -136,6 +132,7 @@ import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_W
 import static com.android.server.wm.ActivityTaskManagerService.DEMOTE_TOP_REASON_EXPANDED_NOTIFICATION_SHADE;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND_FLOATING;
+import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_OVERRIDE_UNSET;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_SOLID_COLOR;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_WALLPAPER;
 import static com.android.server.wm.RootWindowContainer.MATCH_ATTACHED_TASK_ONLY;
@@ -163,6 +160,7 @@ import android.Manifest;
 import android.Manifest.permission;
 import android.animation.ValueAnimator;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -177,12 +175,15 @@ import android.app.IActivityManager;
 import android.app.IApplicationThread;
 import android.app.IAssistDataReceiver;
 import android.app.WindowConfiguration;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdict;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdictBlock;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
@@ -209,7 +210,6 @@ import android.os.Debug;
 import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.IBinder;
-import android.os.IRemoteCallback;
 import android.os.InputConfig;
 import android.os.Looper;
 import android.os.Message;
@@ -239,6 +239,7 @@ import android.service.vr.IVrStateCallbacks;
 import android.sysprop.SurfaceFlingerProperties;
 import android.text.format.DateUtils;
 import android.tracing.TracingUtils;
+import android.tracing.changelogging.TrackedField;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.AtomicFile;
@@ -254,12 +255,12 @@ import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.util.proto.ProtoOutputStream;
+import android.view.AddWindowResult;
 import android.view.Choreographer;
 import android.view.ContentRecordingSession;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.Gravity;
-import android.view.IAppTransitionAnimationSpecsFuture;
 import android.view.ICrossWindowBlurEnabledListener;
 import android.view.IDecorViewGestureListener;
 import android.view.IDisplayChangeWindowController;
@@ -288,7 +289,6 @@ import android.view.InsetsState;
 import android.view.KeyEvent;
 import android.view.KeyboardShortcutGroup;
 import android.view.MagnificationSpec;
-import android.view.RemoteAnimationAdapter;
 import android.view.ScrollCaptureResponse;
 import android.view.Surface;
 import android.view.SurfaceControl;
@@ -364,10 +364,13 @@ import com.android.server.FgThread;
 import com.android.server.LocalServices;
 import com.android.server.LockGuard;
 import com.android.server.StorageManagerInternal;
+import com.android.server.SystemServiceManager;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.am.UserState;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
+import com.android.server.dataleakprevention.ScreenRecordingSessionState;
 import com.android.server.input.InputManagerService;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.pm.UserManagerInternal;
@@ -380,6 +383,7 @@ import com.android.window.flags.Flags;
 import dalvik.annotation.optimization.NeverCompile;
 
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -409,7 +413,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** @hide */
+@Hide
 public class WindowManagerService extends IWindowManager.Stub
         implements Watchdog.Monitor, WindowManagerPolicy.WindowManagerFuncs {
     private static final String TAG = TAG_WITH_CLASS_NAME ? "WindowManagerService" : TAG_WM;
@@ -670,6 +674,13 @@ public class WindowManagerService extends IWindowManager.Stub
             new ArrayMap<>());
 
     /**
+     * Mapping of displayId to its IME fallback displayId.
+     * Note that this can be accessed without holding the lock.
+     */
+    volatile Map<Integer, Integer> mDisplayImeFallbackDisplayCache = Collections.unmodifiableMap(
+            new ArrayMap<>());
+
+    /**
      * Windows whose surface should be destroyed.
      */
     final ArrayList<WindowState> mDestroySurface = new ArrayList<>();
@@ -735,6 +746,8 @@ public class WindowManagerService extends IWindowManager.Stub
     @NonNull
     final RootWindowContainer mRoot;
 
+    final FocusNavigator mFocusNavigator;
+
     final BLASTSyncEngine mSyncEngine;
 
     boolean mIsPc;
@@ -751,6 +764,7 @@ public class WindowManagerService extends IWindowManager.Stub
     public boolean mAlwaysSeqId;
 
     boolean mDisableTransitionAnimation;
+    boolean mDisableSynchronizedInsetsAnimation;
 
     final RotationWatcherController mRotationWatcherController;
     final WallpaperVisibilityListeners mWallpaperVisibilityListeners =
@@ -805,6 +819,7 @@ public class WindowManagerService extends IWindowManager.Stub
      */
     final Handler mAnimationHandler = new Handler(AnimationThread.getHandler().getLooper());
 
+    @TrackedField(proto = HARD_KEYBOARD_AVAILABLE)
     boolean mHardKeyboardAvailable;
     WindowManagerInternal.OnHardKeyboardStatusChangeListener mHardKeyboardStatusChangeListener;
     WindowManagerInternal.OnImeRequestedChangedListener mOnImeRequestedChangedListener;
@@ -823,6 +838,7 @@ public class WindowManagerService extends IWindowManager.Stub
 
     // The currently focused input target (window or embedded window) as reported from input
     private InputTarget mFocusedInputTarget;
+
 
     @VisibleForTesting
     final ContentRecordingController mContentRecordingController = new ContentRecordingController();
@@ -980,7 +996,8 @@ public class WindowManagerService extends IWindowManager.Stub
             mMaximumObscuringOpacityForTouch = Settings.Global.getFloat(resolver,
                     Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH,
                     InputSettings.DEFAULT_MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH);
-            if (mMaximumObscuringOpacityForTouch < 0.0f
+            if (Float.isNaN(mMaximumObscuringOpacityForTouch)
+                    || mMaximumObscuringOpacityForTouch < 0.0f
                     || mMaximumObscuringOpacityForTouch > 1.0f) {
                 mMaximumObscuringOpacityForTouch =
                         InputSettings.DEFAULT_MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH;
@@ -1140,7 +1157,10 @@ public class WindowManagerService extends IWindowManager.Stub
     @NonNull
     final InputManagerService mInputManager;
     final DisplayManagerInternal mDisplayManagerInternal;
+    @Nullable
+    final DataLeakPreventionManagerInternal mDlpManagerInternal;
     final DisplayManager mDisplayManager;
+    @TrackedField(isProtoInlined = true)
     @NonNull
     final ActivityTaskManagerService mAtmService;
 
@@ -1174,6 +1194,7 @@ public class WindowManagerService extends IWindowManager.Stub
     final ArrayList<WindowChangeListener> mWindowChangeListeners = new ArrayList<>();
     final ArrayList<WindowFocusChangeListener> mWindowFocusChangeListeners = new ArrayList<>();
     boolean mWindowsChanged = false;
+    final SharedSurfaceAnimationManager mSharedSurfaceAnimationManager;
 
     interface WindowChangeListener {
         /** Notify on windows changed */
@@ -1208,29 +1229,25 @@ public class WindowManagerService extends IWindowManager.Stub
      * Emits a trace event indicating the start of an attempt to acquire the main WMS lock.
      */
     public static void traceBeforeWmsLock() {
-        if (android.os.Flags.perfettoSdkTracingV3()) {
-            com.android.internal.dev.perfetto.sdk.PerfettoTrace.instant(BIG_LOCKS_CATEGORY,
-                    "wms_lock_acquire").emit();
-        }
+        com.android.internal.dev.perfetto.sdk.PerfettoTrace
+                .instant(BIG_LOCKS_CATEGORY, "wms_lock_acquire")
+                .emit();
     }
 
     /**
      * Emits a trace event indicating that the main WMS lock has been acquired and is now held.
      */
     public static void traceAfterWmsLock() {
-        if (android.os.Flags.perfettoSdkTracingV3()) {
-            com.android.internal.dev.perfetto.sdk.PerfettoTrace.begin(BIG_LOCKS_CATEGORY,
-                    "wms_lock_held").emit();
-        }
+        com.android.internal.dev.perfetto.sdk.PerfettoTrace
+                .begin(BIG_LOCKS_CATEGORY, "wms_lock_held")
+                .emit();
     }
 
     /**
      * Emits a trace event indicating the end of the critical section protected by the WMS lock.
      */
     public static void traceAfterWmsUnlock() {
-        if (android.os.Flags.perfettoSdkTracingV3()) {
-            com.android.internal.dev.perfetto.sdk.PerfettoTrace.end(BIG_LOCKS_CATEGORY).emit();
-        }
+        com.android.internal.dev.perfetto.sdk.PerfettoTrace.end(BIG_LOCKS_CATEGORY).emit();
     }
 
     SystemPerformanceHinter mSystemPerformanceHinter;
@@ -1284,9 +1301,18 @@ public class WindowManagerService extends IWindowManager.Stub
     @Nullable
     final AppLockController mAppLockController;
 
+    @VisibleForTesting
+    FocusCycler mFocusCycler = null;
+
+    final FocusNotificationController mFocusNotificationController;
+
+    final WindowManagerNativeService mWindowManagerNativeService;
+
     private final ScreenRecordingCallbackController mScreenRecordingCallbackController;
 
     private volatile boolean mDisableSecureWindows = false;
+
+    final DragResizingSynchronizer mDragResizingSynchronizer;
 
     /** Creates an instance of the WindowManagerService for the system server. */
     public static WindowManagerService main(@NonNull final Context context,
@@ -1341,6 +1367,7 @@ public class WindowManagerService extends IWindowManager.Stub
     @Override
     public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
             String[] args, ShellCallback callback, ResultReceiver result) {
+        Binder.enforceShellCommandUid(result);
         new WindowManagerShellCommand(this).exec(this, in, out, err, args, callback, result);
     }
 
@@ -1357,7 +1384,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mContext = context;
         mIsPc = mContext.getPackageManager().hasSystemFeature(FEATURE_PC);
         mAlwaysSeqId = mContext.getPackageManager().hasSystemFeature(FEATURE_WATCH)
-                ? Flags.alwaysSeqIdLayoutWear() : Flags.alwaysSeqIdLayout();
+                ? true : Flags.alwaysSeqIdLayout();
         mAllowBootMessages = showBootMsgs;
         mLimitedAlphaCompositing = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_sf_limitedAlpha);
@@ -1373,6 +1400,8 @@ public class WindowManagerService extends IWindowManager.Stub
                 com.android.internal.R.bool.config_deviceSupportsHighPerfTransitions);
         mDisableTransitionAnimation = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_disableTransitionAnimation);
+        mDisableSynchronizedInsetsAnimation = context.getResources().getBoolean(
+                com.android.internal.R.bool.config_disableSynchronizedInsetsAnimation);
         mPerDisplayFocusEnabled = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_perDisplayFocusEnabled);
         mAssistantOnTopOfDream = context.getResources().getBoolean(
@@ -1388,6 +1417,11 @@ public class WindowManagerService extends IWindowManager.Stub
 
         mInputManager = inputManager; // Must be before createDisplayContentLocked.
         mDisplayManagerInternal = LocalServices.getService(DisplayManagerInternal.class);
+        if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+            mDlpManagerInternal = LocalServices.getService(DataLeakPreventionManagerInternal.class);
+        } else {
+            mDlpManagerInternal = null;
+        }
         mPossibleDisplayInfoMapper = new PossibleDisplayInfoMapper(mDisplayManagerInternal);
 
         mSurfaceControlFactory = surfaceControlFactory;
@@ -1397,6 +1431,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mPolicy = policy;
         mAnimator = new WindowAnimator(this);
         mRoot = new RootWindowContainer(this);
+        mFocusNavigator = new FocusNavigator();
         mAppCompatCameraPolicy = new AppCompatCameraPolicy(this);
 
         final ContentResolver resolver = context.getContentResolver();
@@ -1546,6 +1581,11 @@ public class WindowManagerService extends IWindowManager.Stub
         mInternal = new LocalService();
         LocalServices.addService(WindowManagerInternal.class, mInternal);
         mEmbeddedWindowController = new EmbeddedWindowController(mAtmService, inputManager);
+        mFocusNotificationController = new FocusNotificationController(this);
+        mWindowManagerNativeService = new WindowManagerNativeService(this);
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            mFocusCycler = new FocusCycler(mContext, this);
+        }
 
         mDisplayAreaPolicyProvider = DisplayAreaPolicy.Provider.fromResources(
                 mContext.getResources());
@@ -1571,6 +1611,8 @@ public class WindowManagerService extends IWindowManager.Stub
             }
         }, mTransactionFactory);
         mSystemPerformanceHinter.mTraceTag = TRACE_TAG_WINDOW_MANAGER;
+        mSharedSurfaceAnimationManager = new SharedSurfaceAnimationManager(this);
+        mDragResizingSynchronizer = new DragResizingSynchronizer(this);
 
         LocalServices.addService(
                 ConfigurationChangeSetting.ConfigurationChangeSettingInternal.class,
@@ -1672,17 +1714,20 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
-    public int addWindow(Session session, IWindow client, LayoutParams attrs, int viewVisibility,
-            int displayId, int requestUserId, @InsetsType int requestedVisibleTypes,
-            InputChannel outInputChannel, WindowRelayoutResult result) {
-        result.activeControls.set(null, false /* copyControls */);
+    /**
+     * Attach the provided window to the WindowManager's hierarchy.
+     */
+    public AddWindowResult addWindow(Session session, IWindow client, LayoutParams attrs,
+            int viewVisibility, int displayId, int requestUserId,
+            @InsetsType int requestedVisibleTypes) {
+        final AddWindowResult result;
         int[] appOp = new int[1];
         final boolean isRoundedCornerOverlay = (attrs.privateFlags
                 & PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY) != 0;
-        int res = mPolicy.checkAddPermission(attrs.type, isRoundedCornerOverlay, attrs.packageName,
-                appOp, displayId);
-        if (res != ADD_OKAY) {
-            return res;
+        final int permissionCheckReturnCode = mPolicy.checkAddPermission(
+                attrs.type, isRoundedCornerOverlay, attrs.packageName, appOp, displayId);
+        if (permissionCheckReturnCode != ADD_OKAY) {
+            return errorAddWindowResult(permissionCheckReturnCode);
         }
 
         WindowState parentWindow = null;
@@ -1698,7 +1743,7 @@ public class WindowManagerService extends IWindowManager.Stub
             if (session.isClientDead()) {
                 ProtoLog.w(WM_ERROR, "Attempted to add window with a client %s "
                         + "that is dead. Aborting.", session);
-                return WindowManagerGlobal.ADD_APP_EXITING;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_APP_EXITING);
             }
 
             if (type >= FIRST_SUB_WINDOW && type <= LAST_SUB_WINDOW) {
@@ -1706,13 +1751,13 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (parentWindow == null) {
                     ProtoLog.w(WM_ERROR, "Attempted to add window with token that is not a window: "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_SUBWINDOW_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_SUBWINDOW_TOKEN);
                 }
                 if (parentWindow.mAttrs.type >= FIRST_SUB_WINDOW
                         && parentWindow.mAttrs.type <= LAST_SUB_WINDOW) {
                     ProtoLog.w(WM_ERROR, "Attempted to add window with token that is a sub-window: "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_SUBWINDOW_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_SUBWINDOW_TOKEN);
                 }
             }
             // Update whether the session should be able to add system application overlays for any
@@ -1728,37 +1773,37 @@ public class WindowManagerService extends IWindowManager.Stub
             if (displayContent == null) {
                 ProtoLog.w(WM_ERROR, "Attempted to add window to a display that does "
                         + "not exist: %d. Aborting.", displayId);
-                return WindowManagerGlobal.ADD_INVALID_DISPLAY;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_INVALID_DISPLAY);
             }
             if (!displayContent.hasAccess(session.mUid)) {
                 ProtoLog.w(WM_ERROR,
                         "Attempted to add window to a display for which the application "
                                 + "does not have access: %d.  Aborting.",
                         displayContent.getDisplayId());
-                return WindowManagerGlobal.ADD_INVALID_DISPLAY;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_INVALID_DISPLAY);
             }
 
             if (mWindowMap.containsKey(client.asBinder())) {
                 ProtoLog.w(WM_ERROR, "Window %s is already added", client);
-                return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_DUPLICATE_ADD);
             }
 
             if (type == TYPE_PRIVATE_PRESENTATION
                     && !mPresentationController.canPresent(null /*win*/, displayContent, type,
-                    callingUid)) {
+                    callingPid, callingUid)) {
                 ProtoLog.w(WM_ERROR,
                         "Attempted to add private presentation window to a non-private display.  "
                                 + "Aborting.");
-                return WindowManagerGlobal.ADD_PERMISSION_DENIED;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_PERMISSION_DENIED);
             }
 
             if (type == TYPE_PRESENTATION
                     && !mPresentationController.canPresent(null /*win*/, displayContent, type,
-                    callingUid)) {
+                    callingPid, callingUid)) {
                 ProtoLog.w(WM_ERROR,
                         "Attempted to add presentation window to a non-suitable display.  "
                                 + "Aborting.");
-                return WindowManagerGlobal.ADD_INVALID_DISPLAY;
+                return errorAddWindowResult(WindowManagerGlobal.ADD_INVALID_DISPLAY);
             }
 
             int userId = UserHandle.getUserId(session.mUid);
@@ -1769,7 +1814,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 } catch (Exception exp) {
                     ProtoLog.w(WM_ERROR, "Trying to add window with invalid user=%d",
                             requestUserId);
-                    return WindowManagerGlobal.ADD_INVALID_USER;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_INVALID_USER);
                 }
                 // It's fine to use this userId
                 userId = requestUserId;
@@ -1786,13 +1831,14 @@ public class WindowManagerService extends IWindowManager.Stub
             final int rootType = hasParent ? parentWindow.mAttrs.type : type;
 
             boolean addToastWindowRequiresToken = false;
+            boolean addedNewWindowToken = false;
 
             final IBinder windowContextToken = attrs.mWindowContextToken;
 
             if (token == null) {
                 if (!unprivilegedAppCanCreateTokenWith(parentWindow, callingUid, type,
                         rootType, attrs.token, attrs.packageName)) {
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
                 if (hasParent) {
                     // Use existing parent window token for child windows.
@@ -1809,6 +1855,7 @@ public class WindowManagerService extends IWindowManager.Stub
                             .setOptions(options)
                             .build();
                     displayContent.addWindowToken(token);
+                    addedNewWindowToken = true;
                 } else {
                     final IBinder binder = attrs.token != null ? attrs.token : client.asBinder();
                     token = new WindowToken.Builder(this, binder, type)
@@ -1816,6 +1863,7 @@ public class WindowManagerService extends IWindowManager.Stub
                             .setRoundedCornerOverlay(isRoundedCornerOverlay)
                             .build();
                     displayContent.addWindowToken(token);
+                    addedNewWindowToken = true;
                 }
             } else if (rootType >= FIRST_APPLICATION_WINDOW
                     && rootType <= LAST_APPLICATION_WINDOW) {
@@ -1823,47 +1871,47 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (activity == null) {
                     ProtoLog.w(WM_ERROR, "Attempted to add window with non-application token "
                             + ".%s Aborting.", token);
-                    return WindowManagerGlobal.ADD_NOT_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_NOT_APP_TOKEN);
                 } else if (activity.getParent() == null) {
                     ProtoLog.w(WM_ERROR, "Attempted to add window with exiting application token "
                             + ".%s Aborting.", token);
-                    return WindowManagerGlobal.ADD_APP_EXITING;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_APP_EXITING);
                 } else if (type == TYPE_APPLICATION_STARTING) {
                     if (activity.mStartingWindow != null) {
                         ProtoLog.w(WM_ERROR, "Attempted to add starting window to "
                                 + "token with already existing starting window");
-                        return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                        return errorAddWindowResult(WindowManagerGlobal.ADD_DUPLICATE_ADD);
                     }
                     if (activity.mStartingData == null) {
                         ProtoLog.w(WM_ERROR, "Attempted to add starting window to "
                                 + "token but already cleaned");
-                        return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                        return errorAddWindowResult(WindowManagerGlobal.ADD_DUPLICATE_ADD);
                     }
                 }
             } else if (rootType == TYPE_INPUT_METHOD) {
                 if (token.windowType != TYPE_INPUT_METHOD) {
                     ProtoLog.w(WM_ERROR, "Attempted to add input method window with bad token "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (rootType == TYPE_VOICE_INTERACTION) {
                 if (token.windowType != TYPE_VOICE_INTERACTION) {
                     ProtoLog.w(WM_ERROR, "Attempted to add voice interaction window with bad token "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (rootType == TYPE_WALLPAPER) {
                 if (token.windowType != TYPE_WALLPAPER) {
                     ProtoLog.w(WM_ERROR, "Attempted to add wallpaper window with bad token "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (rootType == TYPE_ACCESSIBILITY_OVERLAY) {
                 if (token.windowType != TYPE_ACCESSIBILITY_OVERLAY) {
                     ProtoLog.w(WM_ERROR,
                             "Attempted to add Accessibility overlay window with bad token "
                                     + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (type == TYPE_TOAST) {
                 // Apps targeting SDK above N MR1 cannot arbitrary add toast windows.
@@ -1872,13 +1920,13 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (addToastWindowRequiresToken && token.windowType != TYPE_TOAST) {
                     ProtoLog.w(WM_ERROR, "Attempted to add a toast window with bad token "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (type == TYPE_QS_DIALOG) {
                 if (token.windowType != TYPE_QS_DIALOG) {
                     ProtoLog.w(WM_ERROR, "Attempted to add QS dialog window with bad token "
                             + "%s.  Aborting.", attrs.token);
-                    return WindowManagerGlobal.ADD_BAD_APP_TOKEN;
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
             } else if (token.asActivityRecord() != null) {
                 ProtoLog.w(WM_ERROR, "Non-null activity for system window of rootType=%d",
@@ -1890,10 +1938,11 @@ public class WindowManagerService extends IWindowManager.Stub
                         .setOwnerCanManageAppTokens(session.mCanAddInternalSystemWindow)
                         .build();
                 displayContent.addWindowToken(token);
+                addedNewWindowToken = true;
             }
 
             final WindowState win = new WindowState(this, session, client, token, parentWindow,
-                    appOp[0], attrs, viewVisibility, session.mUid, userId,
+                    appOp[0], attrs, viewVisibility, userId,
                     session.mCanAddInternalSystemWindow);
             final DisplayPolicy displayPolicy = displayContent.getDisplayPolicy();
             displayPolicy.adjustWindowParamsLw(win, win.mAttrs);
@@ -1902,17 +1951,21 @@ public class WindowManagerService extends IWindowManager.Stub
                     callingUid, callingPid, win.isTrustedOverlay());
             win.setRequestedVisibleTypes(requestedVisibleTypes);
 
-            res = displayPolicy.validateAddingWindowLw(attrs, callingPid, callingUid);
-            if (res != ADD_OKAY) {
-                return res;
+            if (Flags.renderingHintLowPriority()
+                    && ((attrs.renderingHints
+                                    & WindowManager.LayoutParams.RENDERING_HINT_LOW_PRIORITY)
+                            != 0)) {
+                win.mSystemWindowPriorityScore =
+                        RenderingPrioritizationPolicy.SYSTEM_WINDOW_PRIORITY_LOW_OFFSET;
             }
 
-            final boolean openInputChannels = (outInputChannel != null
-                    && (attrs.inputFeatures & INPUT_FEATURE_NO_INPUT_CHANNEL) == 0);
-            if  (openInputChannels) {
-                final InputChannel channel = win.openInputChannel();
-                channel.copyTo(outInputChannel);
-                channel.dispose();
+            final int validationReturnCode =
+                    displayPolicy.validateAddingWindowLw(attrs, callingPid, callingUid);
+            if (validationReturnCode < ADD_OKAY) {
+                if (addedNewWindowToken) {
+                    token.removeIfPossible();
+                }
+                return errorAddWindowResult(validationReturnCode);
             }
 
             // If adding a toast requires a token for this app we always schedule hiding
@@ -1928,7 +1981,19 @@ public class WindowManagerService extends IWindowManager.Stub
             if (type == TYPE_TOAST) {
                 if (!displayContent.canAddToastWindowForUid(callingUid)) {
                     ProtoLog.w(WM_ERROR, "Adding more than one toast window for UID at a time.");
-                    return WindowManagerGlobal.ADD_DUPLICATE_ADD;
+                    if (addedNewWindowToken) {
+                        token.removeIfPossible();
+                    }
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_DUPLICATE_ADD);
+                }
+                // Because a WindowToken of TYPE_TOAST only allows one toast window, block the
+                // addition of any other toast window to this token.
+                if (addToastWindowRequiresToken && !token.isEmpty()) {
+                    ProtoLog.w(WM_ERROR, "Adding toast window with non-empty token.");
+                    if (addedNewWindowToken) {
+                        token.removeIfPossible();
+                    }
+                    return errorAddWindowResult(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
                 }
                 // Because a WindowToken of TYPE_TOAST only allows one toast window, block the
                 // addition of any other toast window to this token.
@@ -1944,7 +2009,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (addToastWindowRequiresToken
                         || (attrs.flags & FLAG_NOT_FOCUSABLE) == 0
                         || displayContent.mCurrentFocus == null
-                        || displayContent.mCurrentFocus.mOwnerUid != callingUid) {
+                        || displayContent.mCurrentFocus.getUid() != callingUid) {
                     mH.sendMessageDelayed(
                             mH.obtainMessage(H.WINDOW_HIDE_TIMEOUT, win),
                             win.mAttrs.hideTimeoutMilliseconds);
@@ -1969,7 +2034,10 @@ public class WindowManagerService extends IWindowManager.Stub
                     // but the WindowProviderService won't be associated with the window's
                     // WindowToken.
                     if (!isWindowProviderService(options)) {
-                        return WindowManagerGlobal.ADD_INVALID_TYPE;
+                        if (addedNewWindowToken) {
+                            token.removeIfPossible();
+                        }
+                        return errorAddWindowResult(WindowManagerGlobal.ADD_INVALID_TYPE);
                     }
                 } else {
                     mWindowContextListenerController.updateContainerForWindowContextListener(
@@ -2018,8 +2086,8 @@ public class WindowManagerService extends IWindowManager.Stub
                     newlyCreatedTransition = chain.getTransition();
                 }
                 chain.collect(win.mToken);
-                res |= addWindowInner(win, displayPolicy, activity, displayContent, client, attrs,
-                        callingUid, result);
+                result = addWindowInner(win, displayPolicy, activity, displayContent, client, attrs,
+                        callingUid);
                 // A presentation hides all activities behind on the same display.
                 win.mDisplayContent.ensureActivitiesVisible(/*starting=*/ null,
                         /*notifyClients=*/ true);
@@ -2034,22 +2102,23 @@ public class WindowManagerService extends IWindowManager.Stub
                             null /* remoteTransition */, null /* displayChange */);
                 }
             } else {
-                res |= addWindowInner(win, displayPolicy, activity, displayContent, client, attrs,
-                        callingUid, result);
+                result = addWindowInner(win, displayPolicy, activity, displayContent, client, attrs,
+                        callingUid);
             }
         }
 
         Binder.restoreCallingIdentity(origId);
 
-        return res;
+        return result;
     }
 
-    private int addWindowInner(@NonNull WindowState win, @NonNull DisplayPolicy displayPolicy,
-            @NonNull ActivityRecord activity, @NonNull DisplayContent displayContent,
-            @NonNull IWindow client, @NonNull LayoutParams attrs, int uid,
-            @NonNull WindowRelayoutResult result) {
-        result.usesSyncedInsetsAnimation = win.isSyncedInsetsAnimationEnabled();
-        int res = 0;
+    private AddWindowResult addWindowInner(@NonNull WindowState win,
+            @NonNull DisplayPolicy displayPolicy, @NonNull ActivityRecord activity,
+            @NonNull DisplayContent displayContent, @NonNull IWindow client,
+            @NonNull LayoutParams attrs, int uid) {
+        final AddWindowResult result = new AddWindowResult();
+        result.relayoutResult = new WindowRelayoutResult();
+        result.relayoutResult.usesSyncedInsetsAnimation = win.isSyncedInsetsAnimationEnabled();
         final int type = attrs.type;
         boolean imMayMove = true;
 
@@ -2106,12 +2175,8 @@ public class WindowManagerService extends IWindowManager.Stub
         winAnimator.mEnterAnimationPending = true;
         winAnimator.mEnteringAnimation = true;
 
-        if (displayContent.isInTouchMode()) {
-            res |= WindowManagerGlobal.ADD_FLAG_IN_TOUCH_MODE;
-        }
-        if (win.mActivityRecord == null || win.mActivityRecord.isClientVisible()) {
-            res |= WindowManagerGlobal.ADD_FLAG_APP_VISIBLE;
-        }
+        result.inTouchMode = displayContent.isInTouchMode();
+        result.appVisible = win.mActivityRecord == null || win.mActivityRecord.isClientVisible();
 
         displayContent.getInputMonitor().setUpdateInputWindowsNeededLw();
 
@@ -2128,14 +2193,14 @@ public class WindowManagerService extends IWindowManager.Stub
             displayContent.computeImeLayeringTarget(true /* update */);
             if (!com.android.window.flags.Flags.showImeLayeringTargetWhenAdding()) {
                 final WindowState imeWindow = displayContent.getImeWindow();
-                if (WindowManager.useClientSurface() && displayContent.getImeLayeringTarget() == win
+                if (displayContent.getImeLayeringTarget() == win
                         && imeWindow != null && imeWindow.isVisible()) {
                     displayContent.getPendingTransaction().show(win.mSurfaceControl);
                 }
             }
         }
         if (com.android.window.flags.Flags.showImeLayeringTargetWhenAdding()
-                && WindowManager.useClientSurface() && displayContent.getImeLayeringTarget() == win
+                && displayContent.getImeLayeringTarget() == win
                 && win.mLegacyPolicyVisibilityAfterAnim) {
             final WindowState imeWindow = displayContent.getImeWindow();
             if (imeWindow != null && imeWindow.isVisible()) {
@@ -2178,29 +2243,30 @@ public class WindowManagerService extends IWindowManager.Stub
         displayContent.getInsetsStateController().updateAboveInsetsState(
                 false /* notifyInsetsChanged */);
 
-        win.fillInsetsState(result.insetsState, true /* copySources */);
-        getInsetsSourceControls(win, result.activeControls);
+        win.fillAddWindowResult(result.relayoutResult);
 
-        if (win.mLayoutAttached) {
-            result.frames.attachedFrame = new Rect(win.getParentWindow().getFrame());
-            if (win.mInvGlobalScale != 1f) {
-                result.frames.attachedFrame.scale(win.mInvGlobalScale);
-            }
-        } else {
-            result.frames.attachedFrame = null;
-        }
-        result.frames.compatScale = win.getCompatScaleForClient();
-        result.syncSeqId = win.incrementSeqForRelayout();
         if (Trace.isTagEnabled(TRACE_TAG_WINDOW_MANAGER)) {
             Trace.instant(TRACE_TAG_WINDOW_MANAGER, "wm.addWindow_" + win.getWindowTag()
-                    + " id=" + result.syncSeqId);
+                    + " id=" + result.relayoutResult.syncSeqId);
         }
 
-        if (res >= ADD_OKAY && win.isPresentation()) {
+        if (result.returnCode >= ADD_OKAY && win.isPresentation()) {
             mPresentationController.onPresentationAdded(win, uid);
         }
 
-        return res;
+        final boolean openInputChannels =
+                (attrs.inputFeatures & INPUT_FEATURE_NO_INPUT_CHANNEL) == 0;
+        if (openInputChannels) {
+            result.inputChannel = win.openInputChannel();
+        }
+
+        return result;
+    }
+
+    private static AddWindowResult errorAddWindowResult(int returnCode) {
+        final AddWindowResult result = new AddWindowResult();
+        result.returnCode = returnCode;
+        return result;
     }
 
     private boolean unprivilegedAppCanCreateTokenWith(WindowState parentWindow,
@@ -2499,9 +2565,24 @@ public class WindowManagerService extends IWindowManager.Stub
         synchronized (mGlobalLock) {
             if (a11yControllerInternal.hasWindowManagerEventDispatcher()) {
                 WindowState window = mWindowMap.get(token);
-                if (window != null && window.isFocused()) {
-                    a11yControllerInternal.onRectangleOnScreenRequested(
-                            window.getDisplayId(), rectangle, source);
+                Rect screenRectangle = new Rect(rectangle);
+
+                if (window != null) {
+                    if (window.isFocused()) {
+                        a11yControllerInternal.onRectangleOnScreenRequested(
+                                window.getDisplayId(), screenRectangle, source);
+                    }
+                } else {
+                    final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                            mEmbeddedWindowController.getByWindowToken(token);
+                    if (embeddedWindow != null) {
+                        final Task task = embeddedWindow.getAttachedToTask();
+                        if (task != null && task.isFocused()) {
+                            screenRectangle.offset(task.getBounds().left, task.getBounds().top);
+                            a11yControllerInternal.onRectangleOnScreenRequested(
+                                    embeddedWindow.mDisplayId, screenRectangle, source);
+                        }
+                    }
                 }
             }
         }
@@ -2613,6 +2694,7 @@ public class WindowManagerService extends IWindowManager.Stub
             int attrChanges = 0;
             int flagChanges = 0;
             int privateFlagChanges = 0;
+            int inputFeaturesChanges = 0;
             if (attrs != null) {
                 displayPolicy.adjustWindowParamsLw(win, attrs);
                 attrs.privateFlags = sanitizePrivateFlags(attrs.privateFlags,
@@ -2669,6 +2751,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 }
 
                 final boolean wasTrustedOverlay = win.isWindowTrustedOverlay();
+                inputFeaturesChanges = win.mAttrs.inputFeatures ^ attrs.inputFeatures;
                 flagChanges = win.mAttrs.flags ^ attrs.flags;
                 privateFlagChanges = win.mAttrs.privateFlags ^ attrs.privateFlags;
                 attrChanges = win.mAttrs.copyFrom(attrs);
@@ -2727,14 +2810,6 @@ public class WindowManagerService extends IWindowManager.Stub
             }
             win.setWindowScale(win.mRequestedWidth, win.mRequestedHeight);
 
-            if (!WindowManager.useClientSurface()
-                    && (win.mAttrs.surfaceInsets.left != 0
-                    || win.mAttrs.surfaceInsets.top != 0
-                    || win.mAttrs.surfaceInsets.right != 0
-                    || win.mAttrs.surfaceInsets.bottom != 0)) {
-                winAnimator.setOpaqueLocked(false);
-            }
-
             final int oldVisibility = win.mViewVisibility;
 
             // If the window is becoming visible, visibleOrAdding may change which may in turn
@@ -2746,6 +2821,8 @@ public class WindowManagerService extends IWindowManager.Stub
                     || becameVisible;
             boolean focusMayChange = win.mViewVisibility != viewVisibility
                     || ((flagChanges & FLAG_NOT_FOCUSABLE) != 0)
+                    || ((inputFeaturesChanges
+                            & LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH) != 0)
                     || (!win.mRelayoutCalled);
 
             boolean wallpaperMayMove = win.mViewVisibility != viewVisibility
@@ -2766,8 +2843,7 @@ public class WindowManagerService extends IWindowManager.Stub
             if (becameVisible) {
                 onWindowVisible(win);
             }
-            if (WindowManager.useClientSurface() && viewVisibility == View.VISIBLE
-                    && outSurfaceControl != null) {
+            if (viewVisibility == View.VISIBLE && outSurfaceControl != null) {
                 win.setClientSurface(outSurfaceControl);
             }
 
@@ -2783,29 +2859,13 @@ public class WindowManagerService extends IWindowManager.Stub
             // If we are not currently running the exit animation, we need to see about starting
             // one.
             // This must be called before the call to performSurfacePlacement.
-            if (!shouldRelayout && winAnimator.hasSurface() && !win.mAnimatingExit) {
+            if (!shouldRelayout && win.mHasSurface && !win.mAnimatingExit) {
                 if (DEBUG_VISIBILITY) {
                     Slog.i(TAG_WM,
                             "Relayout invis " + win + ": mAnimatingExit=" + win.mAnimatingExit);
                 }
                 result |= RELAYOUT_RES_SURFACE_CHANGED;
                 tryStartExitingAnimation(win, winAnimator);
-            }
-
-            // Create surfaceControl before surface placement otherwise layout will be skipped
-            // (because WS.isGoneForLayout() is true when there is no surface.
-            if (shouldRelayout && outSurfaceControl != null && !WindowManager.useClientSurface()) {
-                try {
-                    result = createSurfaceControl(outSurfaceControl, result, win, winAnimator);
-                } catch (Exception e) {
-                    displayContent.getInputMonitor().updateInputWindowsLw(true /*force*/);
-
-                    ProtoLog.w(WM_ERROR,
-                            "Exception thrown when creating surface for client %s (%s). %s",
-                            client, win.mAttrs.getTitle(), e);
-                    Binder.restoreCallingIdentity(origId);
-                    return 0;
-                }
             }
 
             // We may be deferring layout passes at the moment, but since the client is interested
@@ -2846,28 +2906,6 @@ public class WindowManagerService extends IWindowManager.Stub
 
                 winAnimator.mEnterAnimationPending = false;
                 winAnimator.mEnteringAnimation = false;
-
-                if (outSurfaceControl != null && !WindowManager.useClientSurface()) {
-                    if (viewVisibility == View.VISIBLE && winAnimator.hasSurface()) {
-                        // We already told the client to go invisible, but the message may not be
-                        // handled yet, or it might want to draw a last frame. If we already have a
-                        // surface, let the client use that, but don't create new surface at this
-                        // point.
-                        Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "relayoutWindow: getSurface");
-                        winAnimator.getSurfaceControl(outSurfaceControl);
-                        Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-                    } else {
-                        if (DEBUG_VISIBILITY) Slog.i(TAG_WM, "Releasing surface in: " + win);
-
-                        try {
-                            Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "wmReleaseOutSurface_"
-                                    + win.mAttrs.getTitle());
-                            outSurfaceControl.release();
-                        } finally {
-                            Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-                        }
-                    }
-                }
 
                 Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
             }
@@ -2932,6 +2970,10 @@ public class WindowManagerService extends IWindowManager.Stub
 
             if (outInsetsState != null) {
                 win.fillInsetsState(outInsetsState, true /* copySources */);
+            } else if (becameVisible && win.mHasPendingInsetsStateChange
+                    && !displayContent.getInsetsStateController().hasPendingControls(win)) {
+                // Notify latest insets for async relayout on becoming visible.
+                win.notifyInsetsControlChanged(displayContent.mDisplayId);
             }
 
             ProtoLog.v(WM_DEBUG_FOCUS, "Relayout of %s: focusMayChange=%b",
@@ -2999,7 +3041,7 @@ public class WindowManagerService extends IWindowManager.Stub
         return result;
     }
 
-    private void getInsetsSourceControls(WindowState win, InsetsSourceControl.Array outArray) {
+    static void getInsetsSourceControls(WindowState win, InsetsSourceControl.Array outArray) {
         // We will leave the critical section before returning the leash to the client,
         // so we need to copy the leash to prevent others release the one that we are
         // about to return.
@@ -3038,7 +3080,7 @@ public class WindowManagerService extends IWindowManager.Stub
         // Do not mark as destroying if the activity is requested to be visible. This prevents a
         // late "relayout to invisible" request from making the window invisible when the app is
         // already being brought back to the foreground.
-        final boolean isReappearing = Flags.avoidIntermediateDestroyingState() && activity != null
+        final boolean isReappearing = activity != null
                 && activity.isVisibleRequested() && !activity.isVisible()
                 && win.mAttrs.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION
                 && win.mTransitionController.isCollecting(activity);
@@ -3058,33 +3100,6 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
-    private int createSurfaceControl(SurfaceControl outSurfaceControl, int result,
-            WindowState win, WindowStateAnimator winAnimator) {
-        if (!win.mHasSurface) {
-            result |= RELAYOUT_RES_SURFACE_CHANGED;
-        }
-
-        SurfaceControl surfaceControl;
-        try {
-            Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "createSurfaceControl");
-            surfaceControl = winAnimator.createSurfaceLocked();
-        } finally {
-            Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-        }
-        if (surfaceControl != null) {
-            winAnimator.getSurfaceControl(outSurfaceControl);
-            ProtoLog.i(WM_SHOW_TRANSACTIONS, "OUT SURFACE %s: copied", outSurfaceControl);
-
-        } else {
-            // For some reason there isn't a surface.  Clear the
-            // caller's object so they see the same state.
-            ProtoLog.w(WM_ERROR, "Failed to create surface control for %s", win);
-            outSurfaceControl.release();
-        }
-
-        return result;
-    }
-
     public boolean outOfMemoryWindow(Session session, IWindow client) {
         final long origId = Binder.clearCallingIdentity();
 
@@ -3101,10 +3116,20 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
+    boolean prepareFrame(Session session, IWindow window, int seqId) {
+        return mDragResizingSynchronizer.onFramePrepared(session, window, seqId);
+    }
+
     void finishDrawingWindow(Session session, IWindow client,
             @Nullable SurfaceControl.Transaction postDrawTransaction, int seqId) {
         if (postDrawTransaction != null) {
             postDrawTransaction.sanitize(Binder.getCallingPid(), Binder.getCallingUid());
+        }
+        if (mDragResizingSynchronizer.onClientWindowDrawn(
+                client, postDrawTransaction, seqId)) {
+            // mDragResizingSynchronizer will take care of the transaction. Set postDrawTransaction
+            // to null to prevent the rest logic from applying it.
+            postDrawTransaction = null;
         }
 
         final long origId = Binder.clearCallingIdentity();
@@ -3501,6 +3526,20 @@ public class WindowManagerService extends IWindowManager.Stub
                 packageName, userId);
     }
 
+    /**
+     * Determines whether an activity is permitted to bypass App Lock authentication.
+     *
+     * @see AppLockOverlayController#isActivityPermittedToBypassAppLock
+     */
+    @GuardedBy("mGlobalLock")
+    boolean isActivityPermittedToBypassAppLock(@Nullable Intent intent,
+            @Nullable ActivityInfo aInfo, @Nullable String resolvedType, int userId,
+            int displayId) {
+        return mAppLockController != null
+                && mAppLockController.isActivityPermittedToBypassAppLock(
+                        intent, aInfo, resolvedType, userId, displayId);
+    }
+
     /** Returns {@code true} if this binder is a registered window token. */
     @Override
     public boolean isWindowToken(IBinder binder) {
@@ -3612,24 +3651,6 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
-    @Override
-    public void overridePendingAppTransitionMultiThumbFuture(
-            IAppTransitionAnimationSpecsFuture specsFuture, IRemoteCallback callback,
-            boolean scaleUp, int displayId) {
-        // TODO(b/365884835): remove this method and callers.
-    }
-
-    @Override
-    public void overridePendingAppTransitionRemote(RemoteAnimationAdapter remoteAnimationAdapter,
-            int displayId) {
-        // TODO(b/365884835): remove this method and callers.
-    }
-
-    @Override
-    public void endProlongedAnimations() {
-        // TODO: Remove once clients are updated.
-    }
-
     // TODO(multi-display): remove when no default display use case.
     public void executeAppTransition() {
         if (!checkCallingPermission(MANAGE_APP_TOKENS, "executeAppTransition()")) {
@@ -3689,7 +3710,8 @@ public class WindowManagerService extends IWindowManager.Stub
 
     @Override
     public void moveDisplayToTopIfAllowed(int displayId) {
-        moveDisplayToTopIfAllowed(displayId, true /* waitForAnimations */);
+        final boolean waitForAnimations = !Flags.syncInputTransactionsWithoutWaitAnimation();
+        moveDisplayToTopIfAllowed(displayId, waitForAnimations);
     }
 
     boolean moveDisplayToTopIfAllowed(int displayId, boolean waitForAnimations) {
@@ -3701,13 +3723,23 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     /**
-     * Moves the given display to the top. If it cannot be moved to the top this method does
-     * nothing (e.g. if the display has the flag FLAG_STEAL_TOP_FOCUS_DISABLED set).
-     * @param displayId The display to move to the top.
-     *
-     * @return whether the move actually occurred.
+     * @see #moveDisplayToTopInternal(int, ActionChain)
      */
     boolean moveDisplayToTopInternal(int displayId) {
+        return moveDisplayToTopInternal(displayId, null /* chain */);
+    }
+
+    /**
+     * Moves the given display to the top. If it cannot be moved to the top this method does
+     * nothing (e.g. if the display has the flag FLAG_STEAL_TOP_FOCUS_DISABLED set).
+     *
+     * @param displayId The display to move to the top.
+     * @param chain The action chain to use for the transition. If non-null, the display transition
+     *              will be requested using this chain and combined with the caller's transition.
+     *              If null, a new action chain will be started and ended for this operation.
+     * @return whether the move actually occurred.
+     */
+    boolean moveDisplayToTopInternal(int displayId, @Nullable ActionChain chain) {
         synchronized (mGlobalLock) {
             final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
             if (displayContent != null && mRoot.getTopChild() != displayContent) {
@@ -3720,12 +3752,15 @@ public class WindowManagerService extends IWindowManager.Stub
                     return false;
                 }
 
-                final ActionChain chain = mAtmService.mChainTracker.startTransit("dispToTop");
+                final boolean ownChain = (chain == null);
+                final ActionChain actualChain = ownChain
+                        ? mAtmService.mChainTracker.startTransit("dispToTop")
+                        : chain;
                 Transition transition = null;
                 boolean transitionNewlyCreated = false;
                 transition = mAtmService.getTransitionController().requestTransitionIfNeeded(
                                 TRANSIT_TO_FRONT, 0 /* flags */, null /* trigger */,
-                                displayContent, chain);
+                                displayContent, actualChain);
                 if (transition != null) {
                     transitionNewlyCreated = true;
                 } else {
@@ -3738,9 +3773,11 @@ public class WindowManagerService extends IWindowManager.Stub
                 // Nothing prevented us from moving the display to the top. Let's do it!
                 displayContent.getParent().positionChildAt(WindowContainer.POSITION_TOP,
                         displayContent, true /* includingParents */);
-                mAtmService.mChainTracker.end();
-                if (transitionNewlyCreated) {
-                    transition.setReady(displayContent, true /* ready */);
+                if (ownChain) {
+                    mAtmService.mChainTracker.end();
+                    if (transitionNewlyCreated) {
+                        transition.setReady(displayContent, true /* ready */);
+                    }
                 }
             }
             return true;
@@ -3836,11 +3873,6 @@ public class WindowManagerService extends IWindowManager.Stub
         }
         synchronized (mGlobalLock) {
             final DisplayContent defaultDisplayContent = getDefaultDisplayContentLocked();
-            if (!dreamHandlesConfirmKeys()
-                    && defaultDisplayContent.getDisplayPolicy().isShowingDreamLw()) {
-                mAtmService.mTaskSupervisor.wakeUp(
-                        defaultDisplayContent.getDisplayId(), "leaveDream");
-            }
             mPolicy.dismissKeyguardLw(callback, message);
         }
     }
@@ -4202,17 +4234,19 @@ public class WindowManagerService extends IWindowManager.Stub
     public void startUserSwitchTransition(@UserIdInt int oldUserId, @UserIdInt int newUserId,
             UserState uss) {
         synchronized (mGlobalLock) {
-            mRoot.mTaskSupervisor.mStartingUsers.add(uss);
+            mRoot.mTaskSupervisor.markUserSwitchToFinishWhenActivityIdle(uss);
+            // In case something else already launched a HOME activity during the boot process
+            // and it's already idle, continue with the user switch instead of waiting for an
+            // activity to become idle.
+            mRoot.mTaskSupervisor.finishUserSwitchIfActivityIdleDuringBoot();
+
             final Runnable switchUserRunnable = () -> {
                 switchUserInternal(newUserId);
                 moveUserToForeground(newUserId, uss, "startUserSwitchTransition");
             };
 
             final TransitionController controller = mAtmService.getTransitionController();
-            if (!controller.isShellTransitionsEnabled()) {
-                switchUserRunnable.run();
-                return;
-            }
+
             final Transition transition = new Transition(TRANSIT_OPEN, 0 /* flags */,
                     controller, mAtmService.mWindowManager.mSyncEngine);
             controller.startCollectOrQueue(transition, (deferred) -> {
@@ -4264,6 +4298,11 @@ public class WindowManagerService extends IWindowManager.Stub
      */
     public void moveUserToForeground(@UserIdInt int newUserId, UserState uss, String reason) {
         boolean homeInFront = mAtmService.mInternal.switchUser(newUserId, uss);
+        if (!LocalServices.getService(SystemServiceManager.class).isBootCompleted()) {
+            Slog.i(TAG_WM, "#moveUserToForeground - Boot is not complete yet, returning early "
+                    + "to prevent duplicate HOME intent launch during HSUM boot.");
+            return;
+        }
         if (homeInFront) {
             mAtmService.mInternal.startHomeActivity(newUserId, reason);
         } else {
@@ -4411,6 +4450,17 @@ public class WindowManagerService extends IWindowManager.Stub
             if (!SurfaceControl.bootFinished()) {
                 ProtoLog.w(WM_ERROR, "performEnableScreen: bootFinished() failed.");
                 return;
+            }
+
+            // Apply maxUiWidth after bootanimation exits to avoid changing display projection
+            // while boot animation is running.
+            if (mMaxUiWidth > 0) {
+                mRoot.forAllDisplays(dc -> {
+                    if (dc.mDisplay.getType() == Display.TYPE_INTERNAL) {
+                        dc.setMaxUiWidth(mMaxUiWidth);
+                        dc.reconfigureDisplayLocked();
+                    }
+                });
             }
 
             EventLogTags.writeWmBootAnimationDone(SystemClock.uptimeMillis());
@@ -4710,7 +4760,9 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     @Override
+    @EnforcePermission(android.Manifest.permission.READ_FRAME_BUFFER)
     public SurfaceControl mirrorWallpaperSurface(int displayId) {
+        mirrorWallpaperSurface_enforcePermission();
         synchronized (mGlobalLock) {
             final DisplayContent dc = mRoot.getDisplayContent(displayId);
             return dc.mWallpaperController.mirrorWallpaperSurface();
@@ -4896,6 +4948,38 @@ public class WindowManagerService extends IWindowManager.Stub
                 return false;
             }
             return display.getIgnoreOrientationRequest();
+        }
+    }
+
+    @Override
+    @EnforcePermission(android.Manifest.permission.STATUS_BAR_SERVICE)
+    public boolean isSensitiveContentProtectionEnabled(int displayId) {
+        isSensitiveContentProtectionEnabled_enforcePermission();
+        final long origId = Binder.clearCallingIdentity();
+
+        try {
+            synchronized (mGlobalLock) {
+                final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
+                if (displayContent != null) {
+                    return mDisplayWindowSettings.isSensitiveContentProtectionEnabledLocked(
+                            displayContent);
+                }
+                final DisplayInfo displayInfo =
+                        mDisplayManagerInternal.getDisplayInfo(displayId);
+                if (displayInfo != null) {
+                    final boolean enabled = mDisplayWindowSettings
+                            .isSensitiveContentProtectionEnabledLocked(displayInfo);
+                    if (enabled) {
+                        Slog.d(TAG, "isSensitiveContentProtectionEnabled: "
+                                + "DisplayContent is null, using DisplayInfo fallback "
+                                + "for displayId=" + displayId);
+                    }
+                    return enabled;
+                }
+                return false;
+            }
+        } finally {
+            Binder.restoreCallingIdentity(origId);
         }
     }
 
@@ -5274,25 +5358,35 @@ public class WindowManagerService extends IWindowManager.Stub
         updateDisplayWindowRequestedVisibleTypes_enforcePermission();
         final long origId = Binder.clearCallingIdentity();
         try {
-            synchronized (mGlobalLock) {
-                final DisplayContent dc = mRoot.getDisplayContent(displayId);
-                if (dc == null || dc.mRemoteInsetsControlTarget == null) {
-                    ImeTracker.forLogging().onFailed(statsToken,
-                            ImeTracker.PHASE_SERVER_UPDATE_DISPLAY_WINDOW_REQUESTED_VISIBLE_TYPES);
-                    return;
-                }
-                ImeTracker.forLogging().onProgress(statsToken,
-                        ImeTracker.PHASE_SERVER_UPDATE_DISPLAY_WINDOW_REQUESTED_VISIBLE_TYPES);
-                final @InsetsType int changedTypes =
-                        dc.mRemoteInsetsControlTarget.updateRequestedVisibleTypes(
-                                visibleTypes, mask);
-                // TODO(b/353463205) the statsToken shouldn't be null as it is used later in the
-                //  IME provider. Check if we have to create a new request here, if null.
-                dc.getInsetsStateController().onRequestedVisibleTypesChanged(
-                        dc.mRemoteInsetsControlTarget, changedTypes, statsToken);
-            }
+            updateDisplayWindowRequestedVisibleTypesInternal(
+                    displayId,
+                    visibleTypes,
+                    mask,
+                    statsToken);
         } finally {
             Binder.restoreCallingIdentity(origId);
+        }
+    }
+
+    void updateDisplayWindowRequestedVisibleTypesInternal(int displayId,
+            @InsetsType int visibleTypes, @InsetsType int mask,
+            @Nullable ImeTracker.Token statsToken) {
+        synchronized (mGlobalLock) {
+            final DisplayContent dc = mRoot.getDisplayContent(displayId);
+            if (dc == null || dc.mRemoteInsetsControlTarget == null) {
+                ImeTracker.forLogging().onFailed(statsToken,
+                        ImeTracker.PHASE_SERVER_UPDATE_DISPLAY_WINDOW_REQUESTED_VISIBLE_TYPES);
+                return;
+            }
+            ImeTracker.forLogging().onProgress(statsToken,
+                    ImeTracker.PHASE_SERVER_UPDATE_DISPLAY_WINDOW_REQUESTED_VISIBLE_TYPES);
+            final @InsetsType int changedTypes =
+                    dc.mRemoteInsetsControlTarget.updateRequestedVisibleTypes(
+                            visibleTypes, mask);
+            // TODO(b/353463205) the statsToken shouldn't be null as it is used later in the
+            //  IME provider. Check if we have to create a new request here, if null.
+            dc.getInsetsStateController().onRequestedVisibleTypesChanged(
+                    dc.mRemoteInsetsControlTarget, changedTypes, statsToken);
         }
     }
 
@@ -6073,13 +6167,6 @@ public class WindowManagerService extends IWindowManager.Stub
 
     public void displayReady() {
         synchronized (mGlobalLock) {
-            if (mMaxUiWidth > 0) {
-                mRoot.forAllDisplays(dc -> {
-                    if (dc.mDisplay.getType() == Display.TYPE_INTERNAL) {
-                        dc.setMaxUiWidth(mMaxUiWidth);
-                    }
-                });
-            }
             applyForcedPropertiesForDefaultDisplay();
             mAnimator.ready();
             mDisplayReady = true;
@@ -6103,6 +6190,15 @@ public class WindowManagerService extends IWindowManager.Stub
         mRoot.forAllDisplayPolicies(DisplayPolicy::systemReady);
         mSnapshotController.systemReady();
         mAppCompatCameraPolicy.start();
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            mFocusCycler.systemReady();
+        }
+        if (com.android.hardware.input.Flags.enableHidApiInputReports()) {
+            // Expose the WindowManagerNativeService as a standalone "window_native" service
+            // to accommodate APIs that require native service clients.
+            android.os.ServiceManager.addService(
+                    WindowManagerNativeService.SERVICE_NAME, mWindowManagerNativeService);
+        }
         UiThread.getHandler().post(mSettingsObserver::loadSettings);
         IVrManager vrManager = IVrManager.Stub.asInterface(
                 ServiceManager.getService(Context.VR_SERVICE));
@@ -6173,10 +6269,14 @@ public class WindowManagerService extends IWindowManager.Stub
                 return;
             }
             mFocusedInputTarget = newTarget;
+            if (mFocusCycler != null) {
+                mFocusCycler.onFocusedInputTargetChanged(newTarget);
+            }
 
             mAccessibilityController.onFocusChanged(lastTarget, newTarget);
             ProtoLog.i(WM_DEBUG_FOCUS_LIGHT, "Focus changing: %s -> %s", lastTarget, newTarget);
             updateEmbeddedWindowFocusIfNeeded(lastTarget, newTarget);
+            mFocusNotificationController.onFocusChanged(lastTarget, newTarget);
         }
 
         // Call WindowState focus change observers
@@ -6697,14 +6797,17 @@ public class WindowManagerService extends IWindowManager.Stub
     public void setForcedDisplayDensityForUser(int displayId, int density, int userId) {
         setForcedDisplayDensityForUser_enforcePermission();
 
-        String[] packages = mContext.getPackageManager().getPackagesForUid(Binder.getCallingUid());
-        String packageName = packages == null ? null : packages[0];
+        int callingPid = Binder.getCallingPid();
+        int callingUid = Binder.getCallingUid();
+        String packageName = mAmInternal.getPackageNameByPid(callingPid);
         Slog.i(TAG,
                 "setForcedDisplayDensityForUser: displayId=" + displayId + ", density=" + density
-                        + ", userId=" + userId + ", packageName=" + packageName);
-        final int targetUserId = ActivityManager.handleIncomingUser(Binder.getCallingPid(),
-                Binder.getCallingUid(), userId, false, true, "setForcedDisplayDensityForUser",
+                        + ", userId=" + userId + ", packageName=" + packageName
+                        + ", callingUid=" + callingUid);
+        final int targetUserId = ActivityManager.handleIncomingUser(callingPid,
+                callingUid, userId, false, true, "setForcedDisplayDensityForUser",
                 null);
+
         final long ident = Binder.clearCallingIdentity();
         try {
             synchronized (mGlobalLock) {
@@ -6741,19 +6844,21 @@ public class WindowManagerService extends IWindowManager.Stub
     public void clearForcedDisplayDensityForUser(int displayId, int userId) {
         clearForcedDisplayDensityForUser_enforcePermission();
 
-        String[] packages = mContext.getPackageManager().getPackagesForUid(Binder.getCallingUid());
-        String packageName = packages == null ? null : packages[0];
+        int callingPid = Binder.getCallingPid();
+        int callingUid = Binder.getCallingUid();
+        String packageName = mAmInternal.getPackageNameByPid(callingPid);
         Slog.i(TAG,
                 "clearForcedDisplayDensityForUser: displayId=" + displayId + ", userId=" + userId
-                        + ", packageName=" + packageName);
-        final int callingUserId = ActivityManager.handleIncomingUser(Binder.getCallingPid(),
-                Binder.getCallingUid(), userId, false, true, "clearForcedDisplayDensityForUser",
+                        + ", packageName=" + packageName + ", callingUid=" + callingUid);
+        final int callingUserId = ActivityManager.handleIncomingUser(callingPid,
+                callingUid, userId, false, true, "clearForcedDisplayDensityForUser",
                 null);
+
         final long ident = Binder.clearCallingIdentity();
         try {
             synchronized (mGlobalLock) {
                 // Clear forced display density ratio
-                setForcedDisplayDensityRatioInternal(displayId, 0.0f, userId);
+                setForcedDisplayDensityRatioInternal(displayId, 0.0f, callingUserId);
 
                 // Clear forced display density
                 final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
@@ -6771,7 +6876,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 }
 
                 mDisplayWindowSettings.setForcedDensity(info, info.logicalDensityDpi,
-                        userId);
+                        callingUserId);
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
@@ -6782,14 +6887,22 @@ public class WindowManagerService extends IWindowManager.Stub
     @Override
     public void setForcedDisplayDensityRatio(int displayId, float ratio, int userId) {
         setForcedDisplayDensityRatio_enforcePermission();
-        String[] packages = mContext.getPackageManager().getPackagesForUid(Binder.getCallingUid());
-        String packageName = packages == null ? null : packages[0];
-        Slog.i(TAG, "setForcedDisplayDensityRatio: displayId=" + displayId + ", ratio=" + ratio
-                + ", userId=" + userId + ", packageName=" + packageName);
+
+        int callingPid = Binder.getCallingPid();
+        int callingUid = Binder.getCallingUid();
+        String packageName = mAmInternal.getPackageNameByPid(callingPid);
+        Slog.i(TAG, "setForcedDisplayDensityRatio: displayId=" + displayId
+                + ", ratio=" + ratio + ", userId=" + userId + ", packageName="
+                + packageName + ", callingUid=" + callingUid);
+        final int callingUserId = ActivityManager.handleIncomingUser(callingPid,
+                callingUid, userId, false, true, "setForcedDisplayDensityRatio",
+                null);
+
+
         final long ident = Binder.clearCallingIdentity();
         try {
             synchronized (mGlobalLock) {
-                setForcedDisplayDensityRatioInternal(displayId, ratio, userId);
+                setForcedDisplayDensityRatioInternal(displayId, ratio, callingUserId);
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
@@ -6921,7 +7034,7 @@ public class WindowManagerService extends IWindowManager.Stub
     @Nullable
     @GuardedBy("mGlobalLock")
     final WindowState windowForClient(@Nullable Session session, @NonNull IBinder client) {
-        WindowState win = mWindowMap.get(client);
+        WindowState win = windowForClient(client);
         if (DEBUG) Slog.v(TAG_WM, "Looking up client " + client + ": " + win);
         if (win == null) {
             ProtoLog.w(WM_ERROR, "Failed looking up window session=%s callers=%s", session,
@@ -6935,6 +7048,12 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         return win;
+    }
+
+    @Nullable
+    @GuardedBy("mGlobalLock")
+    final WindowState windowForClient(@NonNull IBinder client) {
+        return mWindowMap.get(client);
     }
 
     void checkDrawnWindowsLocked() {
@@ -7001,7 +7120,7 @@ public class WindowManagerService extends IWindowManager.Stub
     boolean updateFocusedWindowLocked(int mode, boolean updateInputWindows) {
         Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "wmUpdateFocus");
         boolean changed = mRoot.updateFocusedWindowLocked(mode, updateInputWindows);
-        if (changed && Flags.systemContentPriority()) {
+        if (changed) {
             DisplayContent dc = mRoot.getTopFocusedDisplayContent();
             if (dc != null && updateWindowInteractionHistoryByFocus(dc.mCurrentFocus)) {
                 scheduleAnimationLocked();
@@ -7098,8 +7217,11 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     @Override
+    @EnforcePermission(android.Manifest.permission.STATUS_BAR)
     public void updateStaticPrivacyIndicatorBounds(int displayId,
             Rect[] staticBounds) {
+        updateStaticPrivacyIndicatorBounds_enforcePermission();
+
         synchronized (mGlobalLock) {
             final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
             if (displayContent != null) {
@@ -7198,6 +7320,96 @@ public class WindowManagerService extends IWindowManager.Stub
         return mSafeMode;
     }
 
+    @NonNull
+    InputChannel prepareSurfaceForGestureMonitoringUnchecked(
+            @NonNull SurfaceControl spySurface, @NonNull String name, int displayId) {
+
+        Objects.requireNonNull(spySurface, "spySurface must not be null.");
+        Objects.requireNonNull(name, "name must not be null.");
+
+        if (!reparentSurfaceForGestureMonitor(spySurface, displayId)) {
+            // Not a binder method, we can throw upstream
+            throw new IllegalArgumentException(
+                    "Could not reparent surface for gesture monitoring on display: " + displayId);
+        }
+
+        final String inputChannelName = "[Gesture Monitor] " + name;
+        return mInputManager.createInputChannel(inputChannelName);
+    }
+
+    void removeGestureMonitorInputChannel(@NonNull IBinder token) {
+        mInputManager.removeInputChannel(token);
+    }
+
+    /**
+     * Reparents the given surface to the display's InputOverlay layer.
+     *
+     * @param spySurface The SurfaceControl for gesture monitoring.
+     * @param displayId The ID of the display.
+     * @return {@code true} if the surface was successfully reparented, {@code false} otherwise
+     *     (e.g., if the display or its input overlay layer couldn't be found).
+     */
+    private boolean reparentSurfaceForGestureMonitor(
+            @NonNull SurfaceControl spySurface, int displayId) {
+        synchronized (mGlobalLock) {
+            Slog.d(TAG, "Reparenting surface for gesture monitoring on display: " + displayId);
+
+            final DisplayContent dc = mRoot.getDisplayContent(displayId);
+            if (dc == null) {
+                Slog.e(
+                        TAG,
+                        "Failed to reparent the surface for gesture monitoring on display: "
+                                + displayId
+                                + " - DisplayContent not found.");
+                return false;
+            }
+            final SurfaceControl inputOverlay = dc.getInputOverlayLayer();
+            if (inputOverlay == null) {
+                Slog.e(
+                        TAG,
+                        "Failed to reparent the surface for gesture monitoring on display: "
+                                + displayId
+                                + " - Input overlay layer is not initialized.");
+                return false;
+            }
+
+            try (SurfaceControl.Transaction t = mTransactionFactory.get()) {
+                t.reparent(spySurface, inputOverlay).apply();
+            }
+            return true;
+        }
+    }
+
+    @Nullable
+    SurfaceControl createSurfaceForGestureMonitor(@NonNull String name, int displayId) {
+        synchronized (mGlobalLock) {
+            final DisplayContent dc = mRoot.getDisplayContent(displayId);
+            if (dc == null) {
+                Slog.e(
+                        TAG,
+                        "Failed to create a gesture monitor on display: "
+                                + displayId
+                                + " - DisplayContent not found.");
+                return null;
+            }
+            final SurfaceControl inputOverlay = dc.getInputOverlayLayer();
+            if (inputOverlay == null) {
+                Slog.e(
+                        TAG,
+                        "Failed to create a gesture monitor on display: "
+                                + displayId
+                                + " - Input overlay layer is not initialized.");
+                return null;
+            }
+            return makeSurfaceBuilder()
+                    .setContainerLayer()
+                    .setName(name)
+                    .setCallsite("WindowManagerService.createSurfaceForGestureMonitor")
+                    .setParent(inputOverlay)
+                    .build();
+        }
+    }
+
     @Override
     public boolean clearWindowContentFrameStats(IBinder token) {
         if (!checkCallingPermission(Manifest.permission.FRAME_STATS,
@@ -7285,7 +7497,7 @@ public class WindowManagerService extends IWindowManager.Stub
 
     /**
      * Write to a protocol buffer output stream. Protocol buffer message definition is at
-     * {@link android.internal.perfetto.protos.Windowmanagerservice.WindowManagerServiceDumpProto}.
+     * {@link com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerServiceDumpProto}.
      *
      * @param proto     Stream to write the WindowContainer object to.
      * @param logLevel  Determines the amount of data to be written to the Protobuf.
@@ -7418,7 +7630,8 @@ public class WindowManagerService extends IWindowManager.Stub
         pw.print("  mDisableSecureWindows="); pw.println(mDisableSecureWindows);
 
         mInputManagerCallback.dump(pw, "  ");
-        mSnapshotController.dump(pw, " ");
+        mSnapshotController.dump(pw, "  ");
+        mEmbeddedWindowController.dump(pw, "  ");
 
         dumpAccessibilityController(pw, /* force= */ false);
 
@@ -7818,7 +8031,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mH.post(() -> {
             synchronized (mGlobalLock) {
                 mAtmService.deferWindowLayout();
-                if (Flags.syncedDisplayModeUpdates()) {
+                if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
                     mRoot.forAllDisplays(dc -> dc.getDisplayPolicy().updateCurrentUserResources());
                     mRoot.mDisplayUpdater.updateDisplays(() -> mRoot.forAllDisplays(
                             dc -> dc.getDisplayPolicy().onResourcesUpdated()));
@@ -8266,6 +8479,20 @@ public class WindowManagerService extends IWindowManager.Stub
         return displayImePolicyCache.get(displayId);
     }
 
+    int getImeFallbackDisplayId(int displayId) {
+        // No need to check calling permission, since this API is currently internal only. If we
+        // make it public, we should also add checks for permission.
+        final Map<Integer, Integer> displayImeFallbackDisplayCache =
+                mDisplayImeFallbackDisplayCache;
+        if (!displayImeFallbackDisplayCache.containsKey(displayId)) {
+            ProtoLog.w(WM_ERROR,
+                    "Attempted to get IME fallback display of a display that does not exist: %d",
+                    displayId);
+            return INVALID_DISPLAY;
+        }
+        return displayImeFallbackDisplayCache.get(displayId);
+    }
+
     @Override
     public void setDisplayImePolicy(int displayId, @DisplayImePolicy int imePolicy) {
         if (!checkCallingPermission(INTERNAL_SYSTEM_WINDOW, "setDisplayImePolicy()")) {
@@ -8286,6 +8513,34 @@ public class WindowManagerService extends IWindowManager.Stub
                 }
 
                 mDisplayWindowSettings.setDisplayImePolicy(displayContent, imePolicy);
+
+                displayContent.reconfigureDisplayLocked();
+            }
+        } finally {
+            Binder.restoreCallingIdentity(origId);
+        }
+    }
+
+    void setFallbackDisplayForImeOnDisplay(int displayId, int fallbackDisplayId) {
+        if (!checkCallingPermission(INTERNAL_SYSTEM_WINDOW,
+                "setFallbackDisplayForImeOnDisplay()")) {
+            throw new SecurityException("Requires INTERNAL_SYSTEM_WINDOW permission");
+        }
+        final long origId = Binder.clearCallingIdentity();
+        try {
+            synchronized (mGlobalLock) {
+                final DisplayContent displayContent = getDisplayContentOrCreate(displayId, null);
+                if (displayContent == null) {
+                    ProtoLog.w(WM_ERROR, "Attempted to set IME fallback display to a display"
+                            + " that does not exist: %d", displayId);
+                    return;
+                }
+                if (!displayContent.isTrusted()) {
+                    throw new SecurityException("Attempted to set IME fallback display to an "
+                            + "untrusted virtual display: " + displayId);
+                }
+
+                displayContent.setImeFallbackDisplayId(fallbackDisplayId);
 
                 displayContent.reconfigureDisplayLocked();
             }
@@ -8430,6 +8685,13 @@ public class WindowManagerService extends IWindowManager.Stub
             }
         }
 
+        @Override
+        public IBinder getFocusedWindowToken(int displayId) {
+            synchronized (mGlobalLock) {
+                return mAccessibilityController.getFocusedWindowToken(displayId);
+            }
+        }
+
         // TODO (b/229837707): Delete this method after changing the solution.
         @Override
         public IBinder getFocusedWindowTokenFromWindowStates() {
@@ -8437,6 +8699,20 @@ public class WindowManagerService extends IWindowManager.Stub
                 final WindowState windowState = getFocusedWindowLocked();
                 if (windowState != null) {
                     return windowState.mClient.asBinder();
+                }
+                return null;
+            }
+        }
+
+        @Override
+        public IBinder getFocusedWindowTokenFromWindowStates(int displayId) {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                if (dc != null) {
+                    final WindowState windowState = dc.mCurrentFocus;
+                    if (windowState != null) {
+                        return windowState.mClient.asBinder();
+                    }
                 }
                 return null;
             }
@@ -8522,7 +8798,8 @@ public class WindowManagerService extends IWindowManager.Stub
                 return true;
             }
             if (displayId == INVALID_DISPLAY) {
-                final boolean useTransitionToUnblock = Flags.syncedDisplayModeUpdates() ?
+                final boolean useTransitionToUnblock =
+                        com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay() ?
                         mRoot.mDisplayUnblocker.waitForDefaultDisplayTransition(message)
                         : mRoot.getDefaultDisplay().mDisplayUpdater.waitForTransition(message);
                 if (useTransitionToUnblock) {
@@ -8613,14 +8890,6 @@ public class WindowManagerService extends IWindowManager.Stub
         @Override
         public void reportPasswordChanged(int userId) {
             mKeyguardDisableHandler.updateKeyguardEnabled(userId);
-        }
-
-        @Override
-        public int getInputMethodWindowVisibleHeight(int displayId) {
-            synchronized (mGlobalLock) {
-                final DisplayContent dc = mRoot.getDisplayContent(displayId);
-                return dc.getInputMethodWindowVisibleHeight();
-            }
         }
 
         @Override
@@ -8818,6 +9087,20 @@ public class WindowManagerService extends IWindowManager.Stub
 
         @Override
         public void restoreDisplayWindowSettings(int userId, byte[] payload) {
+            if (Flags.mergeDisplayWindowSettingsOnRestore()) {
+                DisplayWindowSettingsXmlHelper.FileData restoredData;
+                try (InputStream is = new ByteArrayInputStream(payload)) {
+                    restoredData = DisplayWindowSettingsXmlHelper.FileData.readSettings(is);
+                } catch (IOException e) {
+                    Slog.e(TAG, "Failed to parse payload for restoreDisplayWindowSettings", e);
+                    throw new RuntimeException(e);
+                }
+
+                synchronized (mGlobalLock) {
+                    mDisplayWindowSettingsProvider.mergeOverrideSettings(userId, restoredData);
+                }
+                return;
+            }
             final AtomicFile file =
                     DisplayWindowSettingsProvider.getOverrideSettingsFileForUser(userId);
             try (var oStream = new AtomicFileOutputStream(file)) {
@@ -9073,9 +9356,27 @@ public class WindowManagerService extends IWindowManager.Stub
         @Override
         public int getDisplayIdForWindow(IBinder windowToken) {
             synchronized (mGlobalLock) {
-                final WindowState window = mWindowMap.get(windowToken);
-                if (window != null) {
-                    return window.getDisplayContent().getDisplayId();
+                if (Flags.resolveEmbeddedWindowDisplay()) {
+                    final InputTarget target = getInputTargetFromWindowTokenLocked(windowToken);
+                    if (target != null && target.getDisplayContent() != null) {
+                        return target.getDisplayContent().getDisplayId();
+                    }
+                } else {
+                    final WindowState window = mWindowMap.get(windowToken);
+                    if (window != null) {
+                        return window.getDisplayContent().getDisplayId();
+                    }
+                }
+                return Display.INVALID_DISPLAY;
+            }
+        }
+
+        @Override
+        public int getDisplayIdForInputToken(IBinder inputToken) {
+            synchronized (mGlobalLock) {
+                final InputTarget target = getInputTargetFromToken(inputToken);
+                if (target != null && target.getDisplayContent() != null) {
+                    return target.getDisplayContent().getDisplayId();
                 }
                 return Display.INVALID_DISPLAY;
             }
@@ -9146,6 +9447,20 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         @Override
+        public void setCaptureLayersBelow(String displayUniqueId, int displayType,
+                IWindowId lowestExcludedLayer) {
+            final long origId = Binder.clearCallingIdentity();
+            try {
+                synchronized (mGlobalLock) {
+                    mDisplayWindowSettings.setLowestExcludedLayer(
+                            displayUniqueId, displayType, lowestExcludedLayer);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(origId);
+            }
+        }
+
+        @Override
         public boolean isHomeSupportedOnDisplay(int displayId) {
             synchronized (mGlobalLock) {
                 final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
@@ -9156,6 +9471,28 @@ public class WindowManagerService extends IWindowManager.Stub
                 }
                 return displayContent.isHomeSupported();
             }
+        }
+
+        @Override
+        public void setSensitiveContentProtectionEnabled(@NonNull String displayUniqueId,
+                int displayType, boolean enabled) {
+            final long origId = Binder.clearCallingIdentity();
+            try {
+                synchronized (mGlobalLock) {
+                    final DisplayInfo displayInfo = new DisplayInfo();
+                    displayInfo.uniqueId = displayUniqueId;
+                    displayInfo.type = displayType;
+                    mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(
+                            displayInfo, enabled);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(origId);
+            }
+        }
+
+        @Override
+        public boolean isSensitiveContentProtectionEnabled(int displayId) {
+            return WindowManagerService.this.isSensitiveContentProtectionEnabled(displayId);
         }
 
         @Override
@@ -9187,6 +9524,17 @@ public class WindowManagerService extends IWindowManager.Stub
         @Override
         public @DisplayImePolicy int getDisplayImePolicy(int displayId) {
             return WindowManagerService.this.getDisplayImePolicy(displayId);
+        }
+
+        @Override
+        public int getImeFallbackDisplayId(int displayId) {
+            return WindowManagerService.this.getImeFallbackDisplayId(displayId);
+        }
+
+        @Override
+        public void setFallbackDisplayForImeOnDisplay(int displayId, int fallbackDisplayId) {
+            WindowManagerService.this.setFallbackDisplayForImeOnDisplay(displayId,
+                    fallbackDisplayId);
         }
 
         @Override
@@ -9400,27 +9748,20 @@ public class WindowManagerService extends IWindowManager.Stub
         @Override
         public boolean setContentRecordingSession(
                 @Nullable ContentRecordingSession incomingSession) {
-            synchronized (mGlobalLock) {
-                // Allow the controller to handle teardown of a non-task session.
-                if (incomingSession == null
-                        || incomingSession.getContentToRecord() != RECORD_CONTENT_TASK) {
-                    mContentRecordingController.setContentRecordingSessionLocked(incomingSession,
+            // Allow the controller to handle teardown of a non-task session.
+            if (incomingSession == null) {
+                synchronized (mGlobalLock) {
+                    mContentRecordingController.setContentRecordingSessionLocked(null,
                             WindowManagerService.this);
                     return true;
                 }
-                // For a task session, find the activity identified by the launch cookie.
-                final WindowContainerInfo wci =
-                        getTaskWindowContainerInfoForRecordingSession(incomingSession);
-                if (wci == null) {
-                    Slog.w(TAG, "Handling a new recording session; unable to find the "
-                            + "WindowContainerToken");
-                    return false;
-                }
-                // Replace the launch cookie in the session details with the task's
-                // WindowContainerToken.
-                incomingSession.setTokenToRecord(wci.getToken().asBinder());
-                // Also replace the UNKNOWN target UID with the actual UID.
-                incomingSession.setTargetUid(wci.getUid());
+            }
+
+            if (!checkDataLeakPreventionPolicy(incomingSession)) {
+                return false;
+            }
+
+            synchronized (mGlobalLock) {
                 mContentRecordingController.setContentRecordingSessionLocked(incomingSession,
                         WindowManagerService.this);
                 return true;
@@ -9472,8 +9813,7 @@ public class WindowManagerService extends IWindowManager.Stub
         @Override
         public void setBlockScreenCaptureForAppsSessionId(long sessionId) {
             synchronized (mGlobalLock) {
-                if (sensitiveContentMetricsBugfix()
-                        && mSensitiveContentProtectionSessionId != sessionId) {
+                if (mSensitiveContentProtectionSessionId != sessionId) {
                     mSensitiveContentProtectionSessionId = sessionId;
                 }
             }
@@ -9486,23 +9826,20 @@ public class WindowManagerService extends IWindowManager.Stub
                         mSensitiveContentPackages.addBlockScreenCaptureForApps(packageInfos);
                 if (modified) {
                     WindowManagerService.this.refreshScreenCaptureDisabled();
-                    if (sensitiveContentImprovements()) {
-                        // TODO(b/331842561): Combine this traversal with the one inside
-                        // refreshScreenCaptureDisabled above.
-                        mRoot.forAllWindows((w) -> {
-                            if (w.isVisible()) {
-                                WindowManagerService.this.showToastIfBlockingScreenCapture(w);
-                            } else if (sensitiveContentRecentsScreenshotBugfix()
-                                    && shouldInvalidateSnapshot(w)) {
-                                final Task task = w.getTask();
-                                // preventing from showing up in starting window.
-                                mTaskSnapshotController.removeAndDeleteSnapshot(
-                                        task.mTaskId, task.mUserId);
-                                // Refresh TaskThumbnailCache
-                                task.onSnapshotReleased();
-                            }
-                        }, /* traverseTopToBottom= */ true);
-                    }
+                    // TODO(b/331842561): Combine this traversal with the one inside
+                    // refreshScreenCaptureDisabled above.
+                    mRoot.forAllWindows((w) -> {
+                        if (w.isVisible()) {
+                            WindowManagerService.this.showToastIfBlockingScreenCapture(w);
+                        } else if (shouldInvalidateSnapshot(w)) {
+                            final Task task = w.getTask();
+                            // preventing from showing up in starting window.
+                            mTaskSnapshotController.removeAndDeleteSnapshot(
+                                    task.mTaskId, task.mUserId);
+                            // Refresh TaskThumbnailCache
+                            task.onSnapshotReleased();
+                        }
+                    }, /* traverseTopToBottom= */ true);
                 }
             }
         }
@@ -9521,13 +9858,11 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (modified) {
                     WindowManagerService.this.refreshScreenCaptureDisabled();
                 }
-                if (sensitiveContentImprovements()) {
-                    for (int i = 0; i < packageInfos.size(); i++) {
-                        int uid = packageInfos.valueAt(i).getUid();
-                        if (mCaptureBlockedToastShownUids.contains(uid)) {
-                            mCaptureBlockedToastShownUids.remove(
-                                    mCaptureBlockedToastShownUids.indexOf(uid));
-                        }
+                for (int i = 0; i < packageInfos.size(); i++) {
+                    int uid = packageInfos.valueAt(i).getUid();
+                    if (mCaptureBlockedToastShownUids.contains(uid)) {
+                        mCaptureBlockedToastShownUids.remove(
+                                mCaptureBlockedToastShownUids.indexOf(uid));
                     }
                 }
             }
@@ -9540,9 +9875,7 @@ public class WindowManagerService extends IWindowManager.Stub
                 if (modified) {
                     WindowManagerService.this.refreshScreenCaptureDisabled();
                 }
-                if (sensitiveContentImprovements()) {
-                    mCaptureBlockedToastShownUids.clear();
-                }
+                mCaptureBlockedToastShownUids.clear();
             }
         }
 
@@ -9628,6 +9961,19 @@ public class WindowManagerService extends IWindowManager.Stub
                 }
             }
             WindowManagerService.this.requestAssistScreenshotInternal(receiver, displayId);
+        }
+
+        @Override
+        public boolean shouldPlacePrimaryHomeOnDisplay(int displayId) {
+            return mRoot.shouldPlacePrimaryHomeOnDisplay(displayId);
+        }
+
+        @Override
+        public boolean isRecordingContentTask(int displayId) {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                return dc != null && dc.isRecordingContentTask();
+            }
         }
     }
 
@@ -9742,14 +10088,10 @@ public class WindowManagerService extends IWindowManager.Stub
             // This could prevent if there is no container animation, we still have to apply the
             // pending transaction and exit waiting.
             mAnimator.mNotifyWhenNoAnimation = true;
-            boolean animateStarting = false;
             while (timeoutRemaining > 0) {
                 // Waiting until all starting windows has finished animating.
-                animateStarting = !mAtmService.getTransitionController().isShellTransitionsEnabled()
-                        && mRoot.forAllActivities(ActivityRecord::hasStartingWindow);
                 boolean isAnimating = mAnimator.isAnimationScheduled()
-                        || mRoot.isAnimating(CHILDREN, ANIMATION_TYPE_ALL)
-                        || animateStarting;
+                        || mRoot.isAnimating(CHILDREN, ANIMATION_TYPE_ALL);
                 if (!isAnimating) {
                     // isAnimating is a legacy transition query and will be removed, so also add
                     // a check for whether this is in a shell-transition when not using legacy.
@@ -9768,14 +10110,13 @@ public class WindowManagerService extends IWindowManager.Stub
 
             WindowContainer animatingContainer;
             animatingContainer = mRoot.getAnimatingContainer(CHILDREN, ANIMATION_TYPE_ALL);
-            if (mAnimator.isAnimationScheduled() || animatingContainer != null || animateStarting) {
+            if (mAnimator.isAnimationScheduled() || animatingContainer != null) {
                 Slog.w(TAG, "Timed out waiting for animations to complete,"
                         + " animatingContainer=" + animatingContainer
                         + " animationType=" + SurfaceAnimator.animationTypeToString(
                         animatingContainer != null
                                 ? animatingContainer.mSurfaceAnimator.getAnimationType()
-                                : SurfaceAnimator.ANIMATION_TYPE_NONE)
-                        + " animateStarting=" + animateStarting);
+                                : SurfaceAnimator.ANIMATION_TYPE_NONE));
             }
         }
     }
@@ -9794,9 +10135,16 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     private void onPointerDownOutsideFocusLocked(InputTarget t, boolean fromHandler) {
-        if (t == null || !t.receiveFocusFromTapOutside()) {
-            // If the window that received the input event cannot receive keys, don't move the
-            // display it's on to the top since that window won't be able to get focus anyway.
+        if (t == null) {
+            return;
+        }
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            // Even if the window that received the input event cannot receive keys
+            // (e.g. Navbar / Statusbar), focus should move to the display it's currently on,
+            // so that display focus shifts without forcing window focus onto the container.
+            moveDisplayToTopInternal(t.getDisplayId());
+        }
+        if (!t.receiveFocusFromTapOutside()) {
             return;
         }
 
@@ -9868,8 +10216,18 @@ public class WindowManagerService extends IWindowManager.Stub
         final boolean shouldDelayTouchForFreeform =
                 task != null && task.getWindowingMode() == WINDOWING_MODE_FREEFORM;
 
-        // If non of the above cases are true, handle the touch-outside event directly.
-        return shouldDelayTouchForEmbeddedActivity || shouldDelayTouchForFreeform;
+        // Delay handling the touch-outside event if we are touching Home while an app window
+        // is focused, to prevent shifting focus to Home during back gesture.
+        final ActivityRecord focusedActivity = mFocusedInputTarget.getActivityRecord();
+        final Task focusedTask = focusedActivity != null ? focusedActivity.getTask() : null;
+        final boolean shouldDelayTouchForHome =
+                com.android.window.flags.Flags.focusLauncherBehind()
+                && task != null && task.isActivityTypeHome()
+                && focusedTask != null;
+
+        // If none of the above cases are true, handle the touch-outside event directly.
+        return shouldDelayTouchForEmbeddedActivity || shouldDelayTouchForFreeform
+                || shouldDelayTouchForHome;
     }
 
     private void handlePointerDownOutsideFocus(InputTarget t, InputTarget focusedInputTarget) {
@@ -9922,15 +10280,29 @@ public class WindowManagerService extends IWindowManager.Stub
         // apps to go behind home. See b/117376413
         if (task.isActivityTypeHome()) {
             // Only ignore root home task if the requested focus home Task is in the same
-            // TaskDisplayArea or RootDisplayArea as the current focus window.
+            // TaskDisplayArea or RootDisplayArea as the current focus window or focused app.
             final WindowState curFocusedWindow = getFocusedWindow();
+            DisplayArea commonParent = null;
+
             if (curFocusedWindow != null) {
-                final DisplayArea commonParent = curFocusedWindow.isActivityWindow()
+                commonParent = curFocusedWindow.isActivityWindow()
                         ? curFocusedWindow.getDisplayArea()
                         : curFocusedWindow.getRootDisplayArea();
-                if (commonParent != null && task.isDescendantOf(commonParent)) {
-                    return;
+            } else {
+                final ActivityRecord focusedApp = mRoot.getTopFocusedDisplayContent().mFocusedApp;
+                if (focusedApp != null) {
+                    commonParent = focusedApp.getDisplayArea();
                 }
+            }
+
+            if (commonParent != null && task.isDescendantOf(commonParent)) {
+                if (Flags.focusLauncherBehind()) {
+                    ProtoLog.i(WM_DEBUG_FOCUS_LIGHT, "Setting focus to home");
+                    commonParent.getDisplayContent().setFocusedApp(touchedActivity);
+                    mAtmService.mWindowManager.updateFocusedWindowLocked(UPDATE_FOCUS_NORMAL,
+                            true /* updateInputWindows */);
+                }
+                return;
             }
         }
 
@@ -10053,6 +10425,30 @@ public class WindowManagerService extends IWindowManager.Stub
      */
     private int sanitizeInputFeatures(int inputFeatures, String windowName, int callingUid,
             int callingPid, boolean isTrustedOverlay) {
+        // Restrict setting INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH and
+        // INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH to callers with MANAGE_ACTIVITY_TASKS permission.
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            if ((inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH) != 0) {
+                if (!hasPermission(MANAGE_ACTIVITY_TASKS, callingPid, callingUid)) {
+                    throw new SecurityException(
+                            "Cannot set INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH from '"
+                                    + windowName + "' because it doesn't have "
+                                    + "MANAGE_ACTIVITY_TASKS permission");
+                }
+            }
+
+            if ((inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH) != 0) {
+                if (!hasPermission(MANAGE_ACTIVITY_TASKS, callingPid, callingUid)) {
+                    throw new SecurityException("Cannot set "
+                            + "INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH "
+                            + "from '" + windowName + "' because it doesn't have "
+                            + "MANAGE_ACTIVITY_TASKS permission");
+                }
+            }
+        }
+
         // You need MONITOR_INPUT permission to be able to set INPUT_FEATURE_SPY.
         if ((inputFeatures & INPUT_FEATURE_SPY) != 0) {
             final int permissionResult = mContext.checkPermission(
@@ -10126,7 +10522,7 @@ public class WindowManagerService extends IWindowManager.Stub
      * views.
      */
     InputChannel grantInputChannel(Session session, int callingUid, int callingPid,
-            @NonNull WindowInputChannelParams params) {
+            String callingPackage, @NonNull WindowInputChannelParams params) {
         final int sanitizedType = sanitizeWindowType(session, params.displayId, params.windowToken,
                 params.type);
         final InputApplicationHandle applicationHandle;
@@ -10139,9 +10535,11 @@ public class WindowManagerService extends IWindowManager.Stub
                     ? mInputToWindowMap.get(params.hostInputTransferToken.getToken()) : null;
             EmbeddedWindowController.EmbeddedWindow win =
                     new EmbeddedWindowController.EmbeddedWindow(session, this, params.clientToken,
-                            hostWindowState, callingUid, callingPid, sanitizedType,
+                            hostWindowState, callingUid, callingPid, callingPackage, sanitizedType,
                             params.displayId, params.inputTransferToken,
                             params.inputHandleName, (params.flags & FLAG_NOT_FOCUSABLE) == 0);
+            win.setInputFeatures(params.inputFeatures);
+            win.setAttachedToWindowContainer(params.attachedToToken);
             inputChannel = win.openInputChannel();
             mEmbeddedWindowController.add(inputChannel.getToken(), win);
             applicationHandle = win.getApplicationHandle();
@@ -10262,6 +10660,8 @@ public class WindowManagerService extends IWindowManager.Stub
             name = win.toString();
             applicationHandle = win.getApplicationHandle();
             win.setIsFocusable((params.flags & FLAG_NOT_FOCUSABLE) == 0);
+            win.setInputFeatures(params.inputFeatures);
+            win.setAttachedToWindowContainer(params.attachedToToken);
             WindowState hostWindowState = params.hostInputTransferToken != null
                     ? mInputToWindowMap.get(params.hostInputTransferToken.getToken()) : null;
             win.updateHost(hostWindowState);
@@ -10366,6 +10766,15 @@ public class WindowManagerService extends IWindowManager.Stub
         if (fromFragment.getAdjacentTaskFragments().size() > 2) {
             throw new IllegalStateException("Not yet support 3+ adjacent for non-Task TFs");
         }
+        if (com.android.window.flags.Flags.fixFocusMovedWhileDimmingTask()) {
+            final Task task = fromFragment.getTask();
+            if (task != null && fromFragment.isDimmingOnParentTask()
+                    && task.mDimmer.hasDimState()
+                    && fromFragment.hasVisibleDimmingWindow()) {
+                // Don't move the focus if the window is dimming the whole task.
+                return false;
+            }
+        }
         final TaskFragment[] tmpAdjacent = new TaskFragment[1];
         fromFragment.forOtherAdjacentTaskFragments(adjacentTF -> {
             tmpAdjacent[0] = adjacentTF;
@@ -10411,6 +10820,7 @@ public class WindowManagerService extends IWindowManager.Stub
         if (topRunningActivity == null) {
             return false;
         }
+        topRunningActivity.mFocusDirection = direction;
         moveFocusToActivity(topRunningActivity);
         return !fromWin.isFocused();
     }
@@ -10622,6 +11032,9 @@ public class WindowManagerService extends IWindowManager.Stub
     void updateEmbeddedWindowFocusIfNeeded(InputTarget lastTarget, InputTarget newTarget) {
         if (lastTarget instanceof EmbeddedWindowController.EmbeddedWindow ew) {
             ew.updatePotentialHostWhileFocus(null);
+            if (Flags.delegateEmbeddedWindowFocusToHost()) {
+                ew.setIsFocused(false);
+            }
         }
         if (newTarget instanceof EmbeddedWindowController.EmbeddedWindow ew) {
             final int displayId = ew.mDisplayId;
@@ -10629,6 +11042,9 @@ public class WindowManagerService extends IWindowManager.Stub
             WindowState focusWindow = displayContent == null
                     ? null : displayContent.mCurrentFocus;
             ew.updatePotentialHostWhileFocus(focusWindow);
+            if (Flags.delegateEmbeddedWindowFocusToHost()) {
+                ew.setIsFocused(true);
+            }
         }
     }
 
@@ -10650,6 +11066,17 @@ public class WindowManagerService extends IWindowManager.Stub
                 Slog.e(TAG, "Focus token found but input channel token not found");
                 return;
             }
+            // If the embedded window has a host window, request focus through the host
+            // window's focus transfer mechanism. This ensures focus can be transferred from host
+            // to embedded and back. If focus is temporarily moved to another window, and focus
+            // is later restored to the host window by WMS, focus can then be transferred to the
+            // embedded.
+            if (Flags.delegateEmbeddedWindowFocusToHost()
+                    && embeddedWindow.mHostWindowState != null) {
+                grantEmbeddedWindowFocus(embeddedWindow.mHostWindowState.mSession,
+                        embeddedWindow.mHostWindowState.mClient, inputTransferToken, grantFocus);
+                return;
+            }
             SurfaceControl.Transaction t = mTransactionFactory.get();
             final int displayId = embeddedWindow.mDisplayId;
             // Search for current focus window
@@ -10657,13 +11084,17 @@ public class WindowManagerService extends IWindowManager.Stub
             WindowState focusWindow = displayContent == null
                     ? null : displayContent.findFocusedWindow();
             embeddedWindow.updatePotentialHostWhileFocus(grantFocus ? focusWindow : null);
+            if (Flags.delegateEmbeddedWindowFocusToHost()) {
+                embeddedWindow.setIsFocused(grantFocus);
+            }
             if (grantFocus) {
-                t.setFocusedWindow(inputToken, embeddedWindow.toString(), displayId).apply();
+                t.setFocusedWindow(inputToken, embeddedWindow.toString(), displayId,
+                        View.FOCUS_UNDEFINED).apply();
                 EventLog.writeEvent(LOGTAG_INPUT_FOCUS,
                         "Focus request " + embeddedWindow, "reason=grantEmbeddedWindowFocus(true)");
             } else {
                 if (focusWindow == null) {
-                    t.setFocusedWindow(null, null, displayId).apply();
+                    t.setFocusedWindow(null, null, displayId, View.FOCUS_UNDEFINED).apply();
                     ProtoLog.v(WM_DEBUG_FOCUS, "grantEmbeddedWindowFocus win=%s"
                                     + " dropped focus so setting focus to null since no candidate"
                                     + " was found",
@@ -10671,11 +11102,14 @@ public class WindowManagerService extends IWindowManager.Stub
                     return;
                 }
                 t.setFocusedWindow(focusWindow.mInputChannelToken, focusWindow.getName(),
-                        displayId).apply();
+                        displayId, View.FOCUS_UNDEFINED).apply();
 
                 EventLog.writeEvent(LOGTAG_INPUT_FOCUS,
                         "Focus request " + focusWindow,
                         "reason=grantEmbeddedWindowFocus(false)");
+            }
+            if (displayContent != null) {
+                displayContent.getInputMonitor().updateInputWindowsLw(true);
             }
             ProtoLog.v(WM_DEBUG_FOCUS, "grantEmbeddedWindowFocus win=%s grantFocus=%b",
                     embeddedWindow, grantFocus);
@@ -10716,11 +11150,14 @@ public class WindowManagerService extends IWindowManager.Stub
                         "Transfer focus request " + hostWindow,
                         "reason=grantEmbeddedWindowFocus(false)");
             }
+            embeddedWindow.updatePotentialHostWhileFocus(grantFocus ? hostWindow : null);
+            if (Flags.delegateEmbeddedWindowFocusToHost()) {
+                embeddedWindow.setIsFocused(grantFocus);
+            }
             DisplayContent dc = mRoot.getDisplayContent(hostWindow.getDisplayId());
             if (dc != null) {
                 dc.getInputMonitor().updateInputWindowsLw(true);
             }
-            embeddedWindow.updatePotentialHostWhileFocus(grantFocus ? hostWindow : null);
             ProtoLog.v(WM_DEBUG_FOCUS, "grantEmbeddedWindowFocus win=%s grantFocus=%b",
                     embeddedWindow, grantFocus);
         }
@@ -10996,6 +11433,39 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     @Override
+    public void setLetterboxBackgroundTypeOverride(
+            @AppCompatConfiguration.LetterboxBackgroundType int backgroundType) {
+        if (!Flags.appCompatEnableBlurWallpaperInShell()) {
+            return;
+        }
+        mAtmService.enforceTaskPermission("setLetterboxBackgroundTypeOverride");
+        final long origId = Binder.clearCallingIdentity();
+        try {
+            synchronized (mGlobalLock) {
+                switch (backgroundType) {
+                    case LETTERBOX_BACKGROUND_OVERRIDE_UNSET:
+                        mAppCompatConfiguration.resetLetterboxBackgroundType();
+                        break;
+                    case LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND_FLOATING:
+                    case LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND:
+                    case LETTERBOX_BACKGROUND_WALLPAPER:
+                    case LETTERBOX_BACKGROUND_SOLID_COLOR:
+                        mAppCompatConfiguration.setLetterboxBackgroundTypeOverride(backgroundType);
+                        break;
+                    default:
+                        throw new IllegalArgumentException(
+                                "Unexpected letterbox background type: " + backgroundType);
+                }
+                mRoot.forAllActivities(activity -> {
+                    activity.updateLetterboxSurfaceIfNeeded(activity.findMainWindow());
+                });
+            }
+        } finally {
+            Binder.restoreCallingIdentity(origId);
+        }
+    }
+
+    @Override
     public void captureDisplay(
             int displayId,
             @Nullable ScreenCaptureInternal.CaptureArgs captureArgs,
@@ -11004,6 +11474,8 @@ public class WindowManagerService extends IWindowManager.Stub
         if (!checkCallingPermission(READ_FRAME_BUFFER, "captureDisplay()")) {
             throw new SecurityException("Requires READ_FRAME_BUFFER permission");
         }
+
+        checkDataLeakPreventionPolicy(displayId);
 
         ScreenCaptureInternal.LayerCaptureArgs layerCaptureArgs =
                 getCaptureArgs(displayId, captureArgs);
@@ -11014,6 +11486,128 @@ public class WindowManagerService extends IWindowManager.Stub
             // parcelling occurs in this case.
             layerCaptureArgs.release();
         }
+    }
+
+    /**
+     * Checks the Data Leak Prevention (DLP) policy for the specified display capture.
+     *
+     * <p>This method collects the UIDs of all visible windows on the display, maps them to user
+     * IDs, and checks if any of those users have DLP enabled. If so, it evaluates the full
+     * screen capture policy between the source windows and the capturing app.
+     *
+     * <p>If the policy verdict is {@link DataLeakPreventionVerdictBlock}, it aborts the capture
+     * by throwing a {@link SecurityException}.
+     *
+     * @param displayId the ID of the display being captured
+     * @throws SecurityException if the DLP policy blocks the screen capture
+     */
+    private void checkDataLeakPreventionPolicy(int displayId) {
+        if (mDlpManagerInternal == null) {
+            return;
+        }
+        final int callingUid = Binder.getCallingUid();
+        final List<Integer> sourceUids = new ArrayList<>();
+        synchronized (mGlobalLock) {
+            final DisplayContent dc = mRoot.getDisplayContent(displayId);
+            if (dc != null) {
+                dc.forAllWindows(w -> {
+                    if (w.isVisible()) {
+                        sourceUids.add(w.getOwningUid());
+                    }
+                }, true /* traverseTopToBottom */);
+            }
+        }
+        if (sourceUids.isEmpty()) {
+            return;
+        }
+        final List<Integer> userIds = new ArrayList<>();
+        for (int i = 0; i < sourceUids.size(); i++) {
+            userIds.add(UserHandle.getUserId(sourceUids.get(i)));
+        }
+        // If any of the visible window's user has DLP enabled, check the policy.
+        if (mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(userIds)) {
+            DataLeakPreventionVerdict verdict =
+                    mDlpManagerInternal.checkScreenCaptureAction(sourceUids, callingUid);
+            if (verdict instanceof DataLeakPreventionVerdictBlock) {
+                throw new SecurityException("Access denied to process: " + callingUid
+                        + " due to DLP policy restriction");
+            }
+        }
+    }
+
+    /**
+     * Checks the Data Leak Prevention (DLP) policy for a content recording session.
+     *
+     * <p>This method checks if the capturing application (owner of the session) is allowed to
+     * record the source content (either a display or a specific task) based on the active DLP
+     * policies.
+     *
+     * @param session the content recording session to check
+     * @return {@code true} if the session is allowed by DLP policy, {@code false} if it should be
+     *         blocked.
+     */
+    private boolean checkDataLeakPreventionPolicy(@NonNull ContentRecordingSession session) {
+        final int capturingUid = session.getRecordingOwnerUid();
+        if (capturingUid == android.os.Process.INVALID_UID && mDlpManagerInternal != null) {
+            Slog.w(TAG, "Content Recording: Missing recording owner UID in session: " + session);
+            return false;
+        }
+
+        final List<Integer> sourceUids = new ArrayList<>();
+        synchronized (mGlobalLock) {
+            if (session.getContentToRecord() == RECORD_CONTENT_TASK) {
+                final WindowContainerInfo wci =
+                        getTaskWindowContainerInfoForRecordingSession(session);
+                if (wci == null) {
+                    Slog.w(TAG, "Handling a new recording session; unable to find the "
+                            + "WindowContainerToken");
+                    return false;
+                }
+                // Replace the launch cookie in the session details with the task's
+                // WindowContainerToken.
+                session.setTokenToRecord(wci.getToken().asBinder());
+                // Also replace the UNKNOWN target UID with the actual UID.
+                session.setTargetUid(wci.getUid());
+
+                int sourceUid = session.getTargetUid();
+                if (sourceUid != ContentRecordingSession.TARGET_UID_UNKNOWN
+                        && sourceUid != ContentRecordingSession.TARGET_UID_FULL_SCREEN) {
+                    sourceUids.add(sourceUid);
+                }
+            } else if (session.getContentToRecord()
+                    == ContentRecordingSession.RECORD_CONTENT_DISPLAY) {
+                final DisplayContent dc = mRoot.getDisplayContent(session.getDisplayToRecord());
+                if (dc != null) {
+                    dc.forAllWindows(w -> {
+                        if (w.isVisible()) {
+                            sourceUids.add(w.getOwningUid());
+                        }
+                    }, true /* traverseTopToBottom */);
+                }
+            }
+        } // end synchronized
+
+        if (mDlpManagerInternal == null) {
+            return true;
+        }
+
+        if (sourceUids.isEmpty()) {
+            return true;
+        }
+
+        final List<Integer> userIds = new ArrayList<>();
+        for (int i = 0; i < sourceUids.size(); i++) {
+            userIds.add(UserHandle.getUserId(sourceUids.get(i)));
+        }
+        if (mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(userIds)) {
+            DataLeakPreventionVerdict verdict = mDlpManagerInternal.checkScreenRecordingAction(
+                    sourceUids, capturingUid,
+                    ScreenRecordingSessionState.SCREEN_RECORDING_SESSION_START);
+            if (verdict instanceof DataLeakPreventionVerdictBlock) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -11205,10 +11799,6 @@ public class WindowManagerService extends IWindowManager.Stub
     public void setDisplayEngagementMode(int displayId,
             @EngagementModeFlags int engagementModeFlags) {
         setDisplayEngagementMode_enforcePermission();
-        if (!Flags.deviceEngagementMode()) {
-            return;
-        }
-
         synchronized (mGlobalLock) {
             final DisplayContent dc = mRoot.getDisplayContent(displayId);
             if (dc == null) {
@@ -11227,10 +11817,6 @@ public class WindowManagerService extends IWindowManager.Stub
     @Override
     @EngagementModeFlags
     public int getDisplayEngagementMode(int displayId) {
-        if (!Flags.deviceEngagementMode()) {
-            return DisplayContent.DEFAULT_ENGAGEMENT_MODE;
-        }
-
         synchronized (mGlobalLock) {
             final DisplayContent dc = mRoot.getDisplayContent(displayId);
             if (dc == null) {
@@ -11312,7 +11898,7 @@ public class WindowManagerService extends IWindowManager.Stub
             final WindowToken wt = mRoot.getWindowToken(windowToken);
 
             // Validates against View tokens (w) OR unforgeable Context tokens (wt)
-            if ((w == null || w.mOwnerUid != callingUid) && wt == null) {
+            if ((w == null || w.getUid() != callingUid) && wt == null) {
                 Slog.w(TAG, "Attempted to dispatch engagement control for invalid token");
                 return;
             }
@@ -11522,8 +12108,7 @@ public class WindowManagerService extends IWindowManager.Stub
                         .show();
             });
             // If blocked due to notification protection (null window token) log protection applied
-            if (sensitiveContentMetricsBugfix()
-                    && mSensitiveContentPackages
+            if (mSensitiveContentPackages
                     .shouldBlockScreenCaptureForApp(w.getOwningPackage(), uid, null)) {
                 FrameworkStatsLog.write(
                         SENSITIVE_NOTIFICATION_APP_PROTECTION_APPLIED,

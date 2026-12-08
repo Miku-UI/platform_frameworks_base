@@ -33,6 +33,7 @@ import static android.view.WindowInsets.Type.indexOf;
 import static android.view.WindowInsets.Type.systemBars;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -150,9 +151,8 @@ public final class WindowInsets {
      * bar.
      *
      * <p>{@code null} type inset map indicates that the respective inset is fully consumed.
-     *
-     * @hide
      */
+    @Hide
     public WindowInsets(@Nullable Insets[] typeInsetsMap,
             @Nullable Insets[] typeMaxInsetsMap,
             @NonNull boolean[] typeVisibilityMap,
@@ -275,7 +275,7 @@ public final class WindowInsets {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public WindowInsets(@Nullable Rect systemWindowInsets) {
         this(createCompatTypeMap(systemWindowInsets), null, new boolean[TYPES.length], false, 0,
@@ -287,9 +287,8 @@ public final class WindowInsets {
      * Creates a indexOf(type) -> inset map for which the {@code insets} is just mapped to
      * {@link Type#statusBars()} and {@link Type#navigationBars()}, depending on the
      * location of the inset.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     @Nullable
     public static Insets[] createCompatTypeMap(@Nullable Rect insets) {
@@ -301,9 +300,7 @@ public final class WindowInsets {
         return typeInsetsMap;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public static void assignCompatInsets(@NonNull Insets[] typeInsetsMap, @NonNull Rect insets) {
         typeInsetsMap[indexOf(STATUS_BARS)] = Insets.of(0, insets.top, 0, 0);
@@ -311,9 +308,7 @@ public final class WindowInsets {
                 Insets.of(insets.left, 0, insets.right, insets.bottom);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     @NonNull
     private static boolean[] createCompatVisibilityMap(@Nullable Insets[] typeInsetsMap) {
@@ -333,10 +328,10 @@ public final class WindowInsets {
     /**
      * Used to provide a safe copy of the system window insets to pass through
      * to the existing fitSystemWindows method and other similar internals.
-     * @hide
      *
      * @deprecated use {@link #getSystemWindowInsets()} instead.
      */
+    @Hide
     @Deprecated
     @NonNull
     public Rect getSystemWindowInsetsAsRect() {
@@ -1040,24 +1035,18 @@ public final class WindowInsets {
         return this;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @InsetsType
     public int getForceConsumingTypes() {
         return mForceConsumingTypes;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean isForceConsumingOpaqueCaptionBar() {
         return mForceConsumingOpaqueCaptionBar;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @InsetsType
     public int getSuppressScrimTypes() {
         return mSuppressScrimTypes;
@@ -1165,8 +1154,8 @@ public final class WindowInsets {
      *
      * @see #inset(int, int, int, int)
      * @deprecated use {@link #inset(Insets)}
-     * @hide
      */
+    @Hide
     @Deprecated
     @NonNull
     public WindowInsets inset(Rect r) {
@@ -1249,8 +1238,8 @@ public final class WindowInsets {
 
     /**
      * @see #inset(int, int, int, int)
-     * @hide
      */
+    @Hide
     @NonNull
     public WindowInsets insetUnchecked(int left, int top, int right, int bottom) {
         return new WindowInsets(
@@ -1719,7 +1708,7 @@ public final class WindowInsets {
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setRoundedCorners(@Nullable RoundedCorners roundedCorners) {
             mRoundedCorners = roundedCorners != null
@@ -1742,7 +1731,7 @@ public final class WindowInsets {
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setPrivacyIndicatorBounds(@Nullable PrivacyIndicatorBounds bounds) {
             mPrivacyIndicatorBounds = bounds;
@@ -1775,28 +1764,28 @@ public final class WindowInsets {
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setRound(boolean round) {
             mIsRound = round;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setForceConsumingTypes(@InsetsType int forceConsumingTypes) {
             mForceConsumingTypes = forceConsumingTypes;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setForceConsumingOpaqueCaptionBar(boolean forceConsumingOpaqueCaptionBar) {
             mForceConsumingOpaqueCaptionBar = forceConsumingOpaqueCaptionBar;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setSuppressScrimTypes(@InsetsType int suppressScrimTypes) {
             mSuppressScrimTypes = suppressScrimTypes;
@@ -1887,6 +1876,12 @@ public final class WindowInsets {
 
     /**
      * Class that defines different types of sources causing window insets.
+     *
+     * <p>Each type is represented by an integer bit flag. Types can be combined using bitwise OR
+     * (e.g. {@code Type.statusBars() | Type.navigationBars()}) and passed to query methods such as
+     * {@link WindowInsets#getInsets(int)}, {@link WindowInsets#getInsetsIgnoringVisibility(int)},
+     * {@link WindowInsets#isVisible(int)}, {@link WindowInsets#getBoundingRects(int)}, or to
+     * {@link WindowInsetsController} methods to request showing or hiding system elements.</p>
      */
     public static final class Type {
 
@@ -1902,9 +1897,8 @@ public final class WindowInsets {
 
         /**
          * The array of all insets types.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public static final int[] TYPES = {
                 STATUS_BARS,
@@ -1931,9 +1925,8 @@ public final class WindowInsets {
          * Gets the index of the bit corresponding to the given type.
          *
          * @param type the type to get the bit index of.
-         *
-         * @hide
          */
+        @Hide
         public static int indexOf(@InsetsType int type) {
             switch (type) {
                 case STATUS_BARS:
@@ -1959,7 +1952,6 @@ public final class WindowInsets {
             }
         }
 
-        /** @hide */
         @TestApi
         @NonNull
         @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
@@ -2004,7 +1996,7 @@ public final class WindowInsets {
         private Type() {
         }
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(flag = true, value = {
                 STATUS_BARS,
@@ -2021,7 +2013,18 @@ public final class WindowInsets {
         }
 
         /**
-         * @return An insets type representing any system bars for displaying status.
+         * Returns an insets type representing any system bars displaying device status.
+         *
+         * <p>Status bars typically display persistent indicators such as the clock, battery level,
+         * signal strength, and notification icons.
+         *
+         * <p>This type of insets can be controlled dynamically via {@link WindowInsetsController}
+         * APIs.
+         *
+         * @see #systemBars()
+         * @see WindowInsetsController#show(int)
+         * @see WindowInsetsController#hide(int)
+         * @see WindowInsetsController#controlWindowInsetsAnimation
          */
         @InsetsType
         public static int statusBars() {
@@ -2029,7 +2032,18 @@ public final class WindowInsets {
         }
 
         /**
-         * @return An insets type representing any system bars for navigation.
+         * Returns an insets type representing any system bars for navigation.
+         *
+         * <p>Navigation bars provide affordances for the user to navigate to other screens or
+         * activities.
+         *
+         * <p>These insets can be controlled dynamically via {@link WindowInsetsController}
+         * APIs.
+         *
+         * @see #systemBars()
+         * @see WindowInsetsController#show(int)
+         * @see WindowInsetsController#hide(int)
+         * @see WindowInsetsController#controlWindowInsetsAnimation
          */
         @InsetsType
         public static int navigationBars() {
@@ -2037,7 +2051,19 @@ public final class WindowInsets {
         }
 
         /**
+         * Returns an insets type representing the window of a caption bar.
+         *
+         * <p>A caption bar represents the window header / title bar provided by the system for
+         * window decorations and management controls (such as minimize, maximize/restore, close,
+         * and title text).
+         *
+         * <p>Applications targeting desktop environments can use this inset alongside
+         * {@link WindowInsets#getBoundingRects(int)} to draw custom header content without
+         * colliding with system window control buttons.
+         *
          * @return An insets type representing the window of a caption bar.
+         * @see #systemBars()
+         * @see WindowInsets#getBoundingRects(int)
          */
         @InsetsType
         public static int captionBar() {
@@ -2045,7 +2071,27 @@ public final class WindowInsets {
         }
 
         /**
-         * @return An insets type representing the window of an {@link InputMethod}.
+         * Returns an insets type representing the window of an on-screen Input Method Editor (IME).
+         *
+         * <p>The IME inset represents the area occupied by the on-screen software keyboard when
+         * requested by an active text input field.
+         *
+         * <p><b>Floating & Undocked IMEs:</b> When the on-screen keyboard is configured in floating
+         * or undocked mode (such as on tablets, foldables, desktop environments, or when selected
+         * by the user), it floats above window content without docking to a screen edge. In
+         * floating mode, the keyboard does not produce window insets, and querying {@link
+         * WindowInsets#getInsets(int)} with {@code ime()} will return {@link Insets#NONE} (even
+         * while the keyboard is visible). Applications should note that floating keyboards may
+         * occlude underlying UI elements without causing the view hierarchy to inset or resize.
+         *
+         * <p><b>Note:</b> {@link WindowInsets#getInsetsIgnoringVisibility(int)} cannot be queried
+         * for {@code ime()} because the height of the IME is determined dynamically by the focused
+         * view's {@link EditorInfo} and the IME state; attempting to do so will throw an {@link
+         * IllegalArgumentException}.
+         *
+         * @see WindowInsetsController#show(int)
+         * @see WindowInsetsController#hide(int)
+         * @see WindowInsetsAnimation.Callback
          */
         @InsetsType
         public static int ime() {
@@ -2055,19 +2101,20 @@ public final class WindowInsets {
         /**
          * Returns an insets type representing the system gesture insets.
          *
-         * <p>The system gesture insets represent the area of a window where system gestures have
-         * priority and may consume some or all touch input, e.g. due to the a system bar
-         * occupying it, or it being reserved for touch-only gestures.
+         * <p>The system gesture insets represent the area of a window where system gestures (such
+         * as the edge-swipe back gesture or bottom-swipe home gesture) have priority and may
+         * consume touch input before it reaches the window.
          *
          * <p>Simple taps are guaranteed to reach the window even within the system gesture insets,
-         * as long as they are outside the {@link #getSystemWindowInsets() system window insets}.
+         * as long as they are outside the areas reported by {@link #getSystemWindowInsets()
+         * system window insets}.
          *
-         * <p>When {@link View#SYSTEM_UI_FLAG_LAYOUT_STABLE} is requested, an inset will be returned
-         * even when the system gestures are inactive due to
-         * {@link View#SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN} or
-         * {@link View#SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION}.
+         * <p>Apps can declare priority over non-mandatory system gestures in specific sub-regions
+         * using {@link View#setSystemGestureExclusionRects(List)}.
          *
-         * @see #getSystemGestureInsets()
+         * @see #mandatorySystemGestures()
+         * @see View#setSystemGestureExclusionRects(List)
+         * @see WindowInsets#getInsetsIgnoringVisibility(int)
          */
         @InsetsType
         public static int systemGestures() {
@@ -2075,7 +2122,14 @@ public final class WindowInsets {
         }
 
         /**
-         * @see #getMandatorySystemGestureInsets
+         * Returns an insets type representing the mandatory system gesture insets.
+         *
+         * <p>Mandatory system gesture insets represent the areas of a window where system gestures
+         * are critical and <b>cannot</b> be overridden or opted out of by the application using
+         * {@link View#setSystemGestureExclusionRects(List)}.
+         *
+         * @see #systemGestures()
+         * @see View#setSystemGestureExclusionRects(List)
          */
         @InsetsType
         public static int mandatorySystemGestures() {
@@ -2083,7 +2137,14 @@ public final class WindowInsets {
         }
 
         /**
-         * @see #getTappableElementInsets
+         * Returns an insets type representing the tappable element insets.
+         *
+         * <p>Apps should inset its tappable elements by at least this amount to ensure they can be
+         * tapped.
+         *
+         * <p>This inset is always at most the size of {@link #systemBars}. It may be smaller than
+         * the {@link #systemBars} inset if the system bars let through clean taps but not other
+         * kinds of gestures.
          */
         @InsetsType
         public static int tappableElement() {
@@ -2112,16 +2173,16 @@ public final class WindowInsets {
         }
 
         /**
-         * System overlays represent the insets caused by the system visible elements. Unlike
-         * {@link #navigationBars()} or {@link #statusBars()}, system overlays might not be
-         * hidden by the client.
+         * Returns an insets type representing persistent, non-dismissible system overlays.
          *
-         * <p>For compatibility reasons, this type is included in {@link #systemBars()}. In this
-         * way, views which fit {@link #systemBars()} fit {@link #systemOverlays()}.
+         * <p>System overlays represent insets caused by system-provided UI elements overlaid on the
+         * screen or window that cannot be hidden or controlled by client {@link
+         * WindowInsetsController} requests.
          *
-         * <p>Examples include climate controls, multi-tasking affordances, etc.
+         * <p>For compatibility reasons, this type is included in {@link #systemBars()}, ensuring
+         * views that fit {@link #systemBars()} automatically accommodate system overlays.
          *
-         * @return An insets type representing the system overlays.
+         * @see #systemBars()
          */
         @InsetsType
         public static int systemOverlays() {
@@ -2129,8 +2190,16 @@ public final class WindowInsets {
         }
 
         /**
-         * @return All system bars. Includes {@link #statusBars()}, {@link #captionBar()} as well as
-         *         {@link #navigationBars()}, {@link #systemOverlays()}, but not {@link #ime()}.
+         * Returns an aggregate insets type representing all system bars and persistent system
+         * decorations.
+         *
+         * <p>Includes {@link #statusBars()}, {@link #navigationBars()}, {@link #captionBar()}, and
+         * {@link #systemOverlays()}, but excludes {@link #ime()} and {@link #displayCutout()}.
+         *
+         * @see #statusBars()
+         * @see #navigationBars()
+         * @see #captionBar()
+         * @see #systemOverlays()
          */
         @InsetsType
         public static int systemBars() {
@@ -2139,9 +2208,8 @@ public final class WindowInsets {
 
         /**
          * @return Default visible types.
-         *
-         * @hide
          */
+        @Hide
         @InsetsType
         public static int defaultVisible() {
             return DEFAULT_VISIBLE;
@@ -2149,9 +2217,8 @@ public final class WindowInsets {
 
         /**
          * @return All inset types combined.
-         *
-         * @hide
          */
+        @Hide
         @InsetsType
         public static int all() {
             return ALL;
@@ -2159,9 +2226,8 @@ public final class WindowInsets {
 
         /**
          * @return System bars which can be controlled by {@link View.SystemUiVisibility}.
-         *
-         * @hide
          */
+        @Hide
         public static boolean hasCompatSystemBars(@InsetsType int types) {
             return (types & (STATUS_BARS | NAVIGATION_BARS)) != 0;
         }
@@ -2180,7 +2246,7 @@ public final class WindowInsets {
         private Side() {
         }
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(flag = true, value = {
                 LEFT,
@@ -2199,7 +2265,7 @@ public final class WindowInsets {
             return LEFT | TOP | RIGHT | BOTTOM;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public static String toString(@InsetsSide int sides) {
             final StringBuilder result = new StringBuilder();

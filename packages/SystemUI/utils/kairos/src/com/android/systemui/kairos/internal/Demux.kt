@@ -21,6 +21,7 @@ import com.android.systemui.kairos.internal.store.HashMapK
 import com.android.systemui.kairos.internal.store.MapHolderK
 import com.android.systemui.kairos.internal.store.MapK
 import com.android.systemui.kairos.internal.store.MutableMapK
+import com.android.systemui.kairos.internal.store.NoValue
 import com.android.systemui.kairos.internal.util.logDuration
 import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.forceInit
@@ -37,8 +38,6 @@ internal class DemuxNode<W, K, A>(
         nameData.forceInit()
     }
 
-    val schedulable = Schedulable.N(this)
-
     lateinit var upstreamConnection: NodeConnection<MapK<*, K, A>>
     private var epoch: Long = Long.MIN_VALUE
 
@@ -51,7 +50,7 @@ internal class DemuxNode<W, K, A>(
             }
         }
 
-    override fun schedule(logIndent: Int, evalScope: EvalScope) =
+    override fun schedule(logIndent: Int, evalScope: EvalScope) {
         logDuration(logIndent, { "DemuxNode.schedule" }) {
             val upstreamResult =
                 logDuration({ "upstream.getPushEvent" }) {
@@ -65,6 +64,7 @@ internal class DemuxNode<W, K, A>(
                 }
             }
         }
+    }
 
     override fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int) {
         branchNodeByKey.forEach { _, branchNode ->
@@ -146,7 +146,7 @@ internal class DemuxNode<W, K, A>(
         if (deactivate) {
             lifecycle.lifecycleState = DemuxLifecycleState.Inactive(spec)
             upstreamConnection.removeDownstreamAndDeactivateIfNeeded(
-                downstream = schedulable,
+                downstream = this,
                 evalScope = evalScope,
             )
         }
@@ -175,6 +175,9 @@ internal class DemuxNode<W, K, A>(
         override val depthTracker: DepthTracker
             get() = upstreamConnection.depthTracker
 
+        override val isMarkedForEvaluation: Boolean
+            get() = upstreamConnection.schedulerUpstream.isMarkedForEvaluation
+
         fun updateBranchEpoch(evalScope: EvalScope) {
             branchEpoch = evalScope.epoch
         }
@@ -185,16 +188,16 @@ internal class DemuxNode<W, K, A>(
         override fun getPushEvent(logIndent: Int, evalScope: EvalScope): A =
             getPushEvent(logIndent, evalScope, key)
 
-        override fun addDownstream(downstream: Schedulable) {
+        override fun addDownstream(downstream: SchedulableTarget) {
             downstreamSet.add(downstream)
         }
 
-        override fun removeDownstream(downstream: Schedulable) {
+        override fun removeDownstream(downstream: SchedulableTarget) {
             downstreamSet.remove(downstream)
         }
 
         override fun removeDownstreamAndDeactivateIfNeeded(
-            downstream: Schedulable,
+            downstream: SchedulableTarget,
             evalScope: EvalScope,
         ) {
             downstreamSet.remove(downstream)
@@ -227,9 +230,9 @@ internal class DemuxNode<W, K, A>(
     }
 }
 
-internal fun <K, A> demuxImpl(
+internal inline fun <K, A> demuxImpl(
     nameData: NameData,
-    upstream: EvalScope.() -> EventsImpl<Map<K, A>>,
+    crossinline upstream: EvalScope.() -> EventsImpl<Map<K, A>>,
     numKeys: Int?,
 ): DemuxImpl<K, A> =
     DemuxImpl(
@@ -258,15 +261,19 @@ internal class DemuxActivator<W, K, A>(
         nameData.forceInit()
     }
 
-    fun activate(evalScope: EvalScope, lifecycle: DemuxLifecycle<K, A>): DemuxNode<W, K, A>? {
+    fun activate(
+        evalScope: EvalScope,
+        lifecycle: DemuxLifecycle<K, A>,
+    ): Triple<DemuxNode<W, K, A>, EvalStatus, (() -> Unit)?>? {
         val demux = DemuxNode(nameData, storeFactory.create(numKeys), lifecycle, this)
-        return upstream.activate(evalScope, demux.schedulable)?.let { (conn, needsEval) ->
+        return upstream.activate(evalScope, demux)?.let { (conn, evalStatus, postWork) ->
             demux.apply {
                 upstreamConnection = conn
-                if (needsEval) {
+                if (evalStatus == EvalStatus.HasResult) {
                     updateEpoch(evalScope)
                 }
             }
+            Triple(demux, evalStatus, postWork)
         }
     }
 
@@ -278,11 +285,12 @@ internal class DemuxImpl<in K, out A>(
     private val dmux: DemuxLifecycle<K, A>,
 ) {
     fun eventsForKey(key: K): EventsImpl<A> = EventsImplCheap { downstream ->
-        dmux.activate(evalScope = this, key)?.let { branchNode ->
+        dmux.activate(evalScope = this, key)?.let { (branchNode, evalStatus, postWork) ->
             branchNode.addDownstream(downstream)
             ActivationResult(
                 connection = NodeConnection(branchNode, branchNode),
-                needsEval = branchNode.hasCurrentValue(0, evalScope = this),
+                evalStatus = evalStatus,
+                followUpWork = postWork,
             )
         }
     }
@@ -299,28 +307,54 @@ internal class DemuxLifecycle<K, A>(
         nameData.forceInit()
     }
 
-    fun activate(evalScope: EvalScope, key: K): DemuxNode<*, K, A>.BranchNode? =
+    var midActivation: Any? = NoValue
+
+    fun activate(
+        evalScope: EvalScope,
+        key: K,
+    ): Triple<DemuxNode<*, K, A>.BranchNode, EvalStatus, (() -> Unit)?>? =
         when (val state = lifecycleState) {
             is DemuxLifecycleState.Dead -> {
                 null
             }
 
             is DemuxLifecycleState.Active -> {
-                state.node.getAndMaybeAddDownstream(evalScope, key)
+                val branch = state.node.getAndMaybeAddDownstream(evalScope, key)
+                val status =
+                    when {
+                        branch.hasCurrentValue(0, evalScope) -> EvalStatus.HasResult
+                        branch.isMarkedForEvaluation -> EvalStatus.Pending
+                        else -> EvalStatus.None
+                    }
+                Triple(branch, status, null)
             }
 
             is DemuxLifecycleState.Inactive -> {
+                check(midActivation === NoValue) {
+                    "Cannot connect key $key to Demux $nameData: mid-activation with $midActivation"
+                }
+                midActivation = key
                 state.spec
                     .activate(evalScope, this@DemuxLifecycle)
                     .also { result ->
+                        midActivation = NoValue
                         lifecycleState =
                             if (result == null) {
                                 DemuxLifecycleState.Dead
                             } else {
-                                DemuxLifecycleState.Active(result)
+                                DemuxLifecycleState.Active(result.first)
                             }
                     }
-                    ?.getAndMaybeAddDownstream(evalScope, key)
+                    ?.let { (node, evalStatus, postWork) ->
+                        val branch = node.getAndMaybeAddDownstream(evalScope, key)
+                        val status =
+                            when {
+                                branch.hasCurrentValue(0, evalScope) -> EvalStatus.HasResult
+                                evalStatus == EvalStatus.Pending -> EvalStatus.Pending
+                                else -> EvalStatus.None
+                            }
+                        Triple(branch, status, postWork)
+                    }
             }
         }
 

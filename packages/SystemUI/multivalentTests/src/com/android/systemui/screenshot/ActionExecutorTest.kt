@@ -33,6 +33,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.clipboardoverlay.ClipboardListener.EXTRA_SUPPRESS_OVERLAY
+import com.android.systemui.screenshot.ui.ScreenshotSnackbarDialogs
 import com.android.systemui.user.data.repository.FakeUserRepository
 import com.android.systemui.user.data.repository.UserIconProvider
 import com.android.systemui.user.utils.UserScopedService
@@ -71,12 +72,14 @@ class ActionExecutorTest : SysuiTestCase() {
     private val pendingIntent = mock<PendingIntent>()
     private val fakeContext = mock<Context>()
     private val contentResolver = mock<ContentResolver>()
+    private val screenshotSnackbarDialogs = mock<ScreenshotSnackbarDialogs>()
 
     private lateinit var actionExecutor: ActionExecutor
 
     @Before
     fun setUp() {
-        userRepository = FakeUserRepository(UserIconProvider(context, userManager, mainDispatcher))
+        userRepository =
+            FakeUserRepository(context, UserIconProvider(context, userManager, mainDispatcher))
     }
 
     @Test
@@ -85,7 +88,7 @@ class ActionExecutorTest : SysuiTestCase() {
         whenever(fakeContext.displayId).thenReturn(17)
         whenever(window.context).thenReturn(fakeContext)
 
-        actionExecutor.startSharedTransition(Intent(Intent.ACTION_EDIT), UserHandle.CURRENT, true)
+        actionExecutor.startSharedTransition(Intent(Intent.ACTION_EDIT), UserHandle.CURRENT)
         scheduler.advanceUntilIdle()
 
         val intentCaptor = argumentCaptor<Intent>()
@@ -94,7 +97,6 @@ class ActionExecutorTest : SysuiTestCase() {
             launchIntent(
                 intentCaptor.capture(),
                 eq(UserHandle.CURRENT),
-                eq(true),
                 activityOptionsCaptor.capture(),
                 any(),
             )
@@ -120,6 +122,9 @@ class ActionExecutorTest : SysuiTestCase() {
         userRepository.setUserInfos(listOf(currentUser))
         whenever(fakeContext.contentResolver).thenReturn(contentResolver)
         whenever(clipboardManagerService.forUser(anyOrNull())).thenReturn(clipboardManager)
+        val display = mock<android.view.Display>()
+        whenever(fakeContext.display).thenReturn(display)
+        whenever(window.context).thenReturn(fakeContext)
         val uri = Uri.parse("content://media/external/images/media/123")
         actionExecutor = createActionExecutor()
 
@@ -128,6 +133,7 @@ class ActionExecutorTest : SysuiTestCase() {
         val clipDataArg = argumentCaptor<ClipData>()
         verify(clipboardManagerService).forUser(currentUser.userHandle)
         verify(clipboardManager).setPrimaryClip(clipDataArg.capture())
+        verify(screenshotSnackbarDialogs).showScreenshotCopied(display)
         verify(viewProxy).requestDismissal(null)
         assertThat(clipDataArg.firstValue.getItemAt(0).uri).isEqualTo(uri)
         assertThat(clipDataArg.firstValue.description.extras?.getBoolean(EXTRA_SUPPRESS_OVERLAY))
@@ -141,6 +147,7 @@ class ActionExecutorTest : SysuiTestCase() {
             userRepository,
             clipboardManagerService,
             testScope,
+            dagger.Lazy { screenshotSnackbarDialogs },
             window,
             viewProxy,
             onDismiss,

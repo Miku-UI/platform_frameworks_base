@@ -17,6 +17,7 @@
 package android.telephony;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -26,8 +27,6 @@ import android.annotation.TestApi;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.SparseArray;
-
-import com.android.internal.telephony.flags.Flags;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -44,9 +43,8 @@ public final class BarringInfo implements Parcelable {
 
     /**
      * Barring Service Type
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "BARRING_SERVICE_TYPE_", value = {
             BARRING_SERVICE_TYPE_CS_SERVICE,
@@ -101,10 +99,11 @@ public final class BarringInfo implements Parcelable {
 
     /** Describe the current barring configuration of a cell */
     public static final class BarringServiceInfo implements Parcelable {
+
         /**
          * Barring Type
-         * @hide
          */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(prefix = "BARRING_TYPE_", value =
                     {BARRING_TYPE_NONE,
@@ -132,12 +131,11 @@ public final class BarringInfo implements Parcelable {
         private final int mConditionalBarringFactor;
         private final int mConditionalBarringTimeSeconds;
 
-        /** @hide */
+        @Hide
         public BarringServiceInfo(@BarringType int type) {
             this(type, false, 0, 0);
         }
 
-        /** @hide */
         @TestApi
         public BarringServiceInfo(@BarringType int barringType, boolean isConditionallyBarred,
                 int conditionalBarringFactor, int conditionalBarringTimeSeconds) {
@@ -223,7 +221,7 @@ public final class BarringInfo implements Parcelable {
                     + ", mConditionalBarringTimeSeconds=" + mConditionalBarringTimeSeconds + "}";
         }
 
-        /** @hide */
+        @Hide
         public BarringServiceInfo(Parcel p) {
             mBarringType = p.readInt();
             mIsConditionallyBarred = p.readBoolean();
@@ -271,7 +269,6 @@ public final class BarringInfo implements Parcelable {
     // that describes the current barring status of that particular service.
     private SparseArray<BarringServiceInfo> mBarringServiceInfos;
 
-    /** @hide */
     @SystemApi
     public BarringInfo() {
         mBarringServiceInfos = new SparseArray<>();
@@ -279,8 +276,6 @@ public final class BarringInfo implements Parcelable {
 
     /**
      * Constructor for new BarringInfo instances.
-     *
-     * @hide
      */
     @TestApi
     public BarringInfo(@Nullable CellIdentity barringCellId,
@@ -308,16 +303,12 @@ public final class BarringInfo implements Parcelable {
      * Return the cell that reported the BarringInfo.
      *
      * @return the {@link CellIdentity} of the cell that is broadcasting this barring information.
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_CELL_IDENTITY_FOR_BARRING_INFO)
     public @Nullable CellIdentity getCellIdentity() {
         return mCellIdentity;
     }
 
-    /** @hide */
     @SystemApi
     public @NonNull BarringInfo createLocationInfoSanitizedCopy() {
         // The only thing that would need sanitizing is the CellIdentity
@@ -326,7 +317,7 @@ public final class BarringInfo implements Parcelable {
         return new BarringInfo(mCellIdentity.sanitizeLocationInfo(), mBarringServiceInfos);
     }
 
-    /** @hide */
+    @Hide
     public BarringInfo(Parcel p) {
         mCellIdentity = p.readParcelable(CellIdentity.class.getClassLoader(), android.telephony.CellIdentity.class);
         mBarringServiceInfos = p.readSparseArray(BarringServiceInfo.class.getClassLoader(), android.telephony.BarringInfo.BarringServiceInfo.class);

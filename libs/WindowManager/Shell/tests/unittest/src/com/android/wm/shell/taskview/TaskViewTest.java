@@ -20,9 +20,9 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_ADD_INSETS_FRAME_PROVIDER;
+import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_REMOVE_INSETS_FRAME_PROVIDER;
 
-import static com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK;
-import static com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE;
+import static com.android.wm.shell.Flags.FLAG_FIX_BUBBLE_TASK_VIEW_CAPTION_INSETS;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -50,8 +50,9 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.Looper;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.UsesFlags;
-import android.platform.test.flag.junit.FlagsParameterization;
+import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
@@ -68,7 +69,6 @@ import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.HandlerExecutor;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.common.SyncTransactionQueue.TransactionRunnable;
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.transition.Transitions;
 
 import org.junit.After;
@@ -81,10 +81,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.mockito.invocation.InvocationOnMock;
 
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
-import platform.test.runner.parameterized.Parameters;
-
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -101,17 +97,10 @@ import java.util.Optional;
  *  atest WMShellUnitTests:TaskViewTest
  */
 @SmallTest
-@RunWith(ParameterizedAndroidJunit4.class)
+@RunWith(AndroidTestingRunner.class)
 @TestableLooper.RunWithLooper(setAsMainLooper = true)
 @UsesFlags({com.android.window.flags.Flags.class, com.android.wm.shell.Flags.class})
 public class TaskViewTest extends ShellTestCase {
-
-    @Parameters(name = "{0}")
-    public static List<FlagsParameterization> getParams() {
-        return FlagsParameterization.progressionOf(
-                FLAG_ENABLE_CREATE_ANY_BUBBLE,
-                FLAG_ENABLE_BUBBLE_ROOT_TASK);
-    }
 
     @Mock
     private TaskView.Listener mViewListener;
@@ -144,10 +133,6 @@ public class TaskViewTest extends ShellTestCase {
     private TaskView mTaskView;
     private TaskViewTransitions mTaskViewTransitions;
     private TaskViewTaskController mTaskViewTaskController;
-
-    public TaskViewTest(FlagsParameterization flags) {
-        mSetFlagsRule.setFlagsParameterization(flags);
-    }
 
     @Before
     public void setUp() {
@@ -335,15 +320,9 @@ public class TaskViewTest extends ShellTestCase {
         mTaskViewTaskController.onTaskVanished(newTaskInfo);
 
         verify(mViewListener).onTaskRemovalStarted(taskId);
-        if (BubbleFlagHelper.enableCreateAnyBubble()) {
-            // Verify TaskViewBase and listener updates with new task info.
-            verify(mTaskViewBase).onTaskVanished(same(newTaskInfo));
-            assertThat(capturedTaskInfo[0]).isSameInstanceAs(newTaskInfo);
-        } else {
-            // Verify TaskViewBase and listener updates with old task info.
-            verify(mTaskViewBase).onTaskVanished(same(mTaskInfo));
-            assertThat(capturedTaskInfo[0]).isSameInstanceAs(mTaskInfo);
-        }
+        // Verify TaskViewBase and listener updates with new task info.
+        verify(mTaskViewBase).onTaskVanished(same(newTaskInfo));
+        assertThat(capturedTaskInfo[0]).isSameInstanceAs(newTaskInfo);
     }
 
     @Test
@@ -564,6 +543,31 @@ public class TaskViewTest extends ShellTestCase {
     }
 
     @Test
+    @EnableFlags(FLAG_FIX_BUBBLE_TASK_VIEW_CAPTION_INSETS)
+    public void testResetTaskInfo_withCaptionInsets_removesInsetsSource() {
+        mTaskView.surfaceCreated(mSurfaceHolder);
+        prepareOpenAnimation(true /* newTask */);
+        reset(mOrganizer);
+
+        final Rect insets = new Rect(0, 400, 0, 0);
+        mTaskView.setCaptionInsets(Insets.of(insets));
+        mTaskView.onComputeInternalInsets(new ViewTreeObserver.InternalInsetsInfo());
+
+        verify(mOrganizer).applyTransaction(mWctCaptor.capture());
+        assertThat(mWctCaptor.getValue().getHierarchyOps().stream()
+                .anyMatch(hop -> hop.getType() == HIERARCHY_OP_TYPE_ADD_INSETS_FRAME_PROVIDER)
+        ).isTrue();
+
+        reset(mOrganizer);
+        mTaskViewTaskController.onTaskVanished(mTaskInfo);
+
+        verify(mOrganizer).applyTransaction(mWctCaptor.capture());
+        assertThat(mWctCaptor.getValue().getHierarchyOps().stream()
+                .anyMatch(hop -> hop.getType() == HIERARCHY_OP_TYPE_REMOVE_INSETS_FRAME_PROVIDER)
+        ).isTrue();
+    }
+
+    @Test
     public void testReleaseInOnTaskRemoval_noNPE() {
         mTaskViewTaskController = spy(new TaskViewTaskController(mContext, mOrganizer,
                 mTaskViewTransitions, mSyncQueue));
@@ -669,6 +673,38 @@ public class TaskViewTest extends ShellTestCase {
         assertThat(taskViewState.mBounds).isEqualTo(newBounds);
     }
 
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ADD_BG_COLOR_FOR_TRANSPARENT_BUBBLES)
+    public void testPrepareOpenAnimation_withTransparentActivity_enablesBackground() {
+        mTaskViewTaskController.setTaskViewBase(mTaskViewBase);
+        mTaskInfo.isTopActivityTransparent = true;
+
+        mTaskViewTransitions.prepareOpenAnimation(
+                mTaskViewTaskController,
+                true /* newTask */,
+                new SurfaceControl.Transaction(),
+                new SurfaceControl.Transaction(),
+                mTaskInfo,
+                mLeash,
+                new WindowContainerTransaction(),
+                true /* showBackgroundForTopTransparentActivity */);
+
+        verify(mTaskViewBase).setBackgroundLayerEnabled(any(), eq(true));
+    }
+
+    @Test
+    public void onTaskInfoChanged_shouldUpdateTaskInfo() {
+        final ActivityManager.RunningTaskInfo newTaskInfo = new ActivityManager.RunningTaskInfo();
+        newTaskInfo.token = mTaskInfo.token;
+        newTaskInfo.taskId = 123;
+        newTaskInfo.taskDescription = mTaskInfo.taskDescription;
+        newTaskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+
+        mTaskViewTaskController.onTaskInfoChanged(newTaskInfo);
+
+        assertThat(mTaskView.getTaskInfo().taskId).isEqualTo(123);
+    }
+
     @NonNull
     private WindowContainerTransaction prepareOpenAnimation(boolean newTask) {
         final WindowContainerTransaction wct = new WindowContainerTransaction();
@@ -684,6 +720,7 @@ public class TaskViewTest extends ShellTestCase {
                 new SurfaceControl.Transaction(),
                 mTaskInfo,
                 mLeash,
-                wct);
+                wct,
+                false /* showBackgroundForTopTransparentActivity */);
     }
 }

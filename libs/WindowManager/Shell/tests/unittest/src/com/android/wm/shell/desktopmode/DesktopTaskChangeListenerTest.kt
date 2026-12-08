@@ -26,9 +26,11 @@ import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
 import androidx.test.filters.SmallTest
-import com.android.server.am.Flags.FLAG_PERCEPTIBLE_TASKS
 import com.android.testing.wm.util.MockToken
-import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION
+import com.android.window.flags.Flags.FLAG_BACKNAV_MINIMIZE_ON_CLOSE
+import com.android.window.flags.Flags.FLAG_ENABLE_DISCONNECT_RESIZE
+import com.android.window.flags.Flags.FLAG_ENABLE_SCRIM_UPDATE_ON_FULLSCREEN_TASK_LAUNCH
+import com.android.window.flags.Flags.FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestRunningTaskInfoBuilder
 import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFreeformTask
@@ -39,11 +41,13 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.sysui.ShellController
 import com.google.common.truth.Truth.assertThat
+import java.util.Optional
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -67,6 +71,7 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     private val shellController = mock<ShellController>()
     private val pinnedController = mock<PinnedLayerController>()
     private val desksOrganizer = mock<DesksOrganizer>()
+    private val desktopScrimController = mock<DesktopScrimController>()
     private val desktopState =
         FakeDesktopState().apply {
             canEnterDesktopMode = true
@@ -82,6 +87,8 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
                 shellController,
                 pinnedController,
                 desksOrganizer,
+                dagger.Lazy { desktopScrimController },
+                dagger.Lazy { Optional.empty() },
             )
 
         whenever(desktopUserRepositories.current).thenReturn(desktopRepository)
@@ -194,7 +201,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskOpening_freeformTask_enablePerceptibleTask() {
         val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = false }
@@ -203,7 +209,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskOpening_fullscreenTask_notEnablePerceptibleTask() {
         val task = createFullscreenTask().apply { isVisible = true }
@@ -288,7 +293,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskChanging_fullscreenTask_notEnablePerceptibleTask() {
         val task = createFullscreenTask().apply { isVisible = true }
@@ -297,7 +301,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskChanging_freeformTask_enablePerceptibleTask() {
         val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = true }
@@ -417,7 +420,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskMovingToFront_fullscreenTask_notEnablePerceptibleTask() {
         val task = createFullscreenTask().apply { isVisible = true }
@@ -426,7 +428,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskMovingToFront_freeformTask_enablePerceptibleTask() {
         val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = true }
@@ -478,6 +479,34 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
+    fun onTaskMovingToBack_nonActiveTaskInRepo_inDesk_addsTaskToRepo() {
+        val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = false }
+        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(false)
+        whenever(desksOrganizer.getDeskIdFromTaskInfo(task)).thenReturn(ACTIVE_DESK_ID)
+        whenever(desksOrganizer.isMinimizedInDesk(task.taskId, ACTIVE_DESK_ID)).thenReturn(false)
+
+        desktopTaskChangeListener.onTaskMovingToBack(task)
+
+        verify(desktopUserRepositories.current)
+            .addTaskToDesk(task.displayId, ACTIVE_DESK_ID, task.taskId, task.isVisible, TASK_BOUNDS)
+    }
+
+    @Test
+    fun onTaskMovingToBack_nonActiveTaskInRepo_minimizedInDesk_addsAndMinimizesTaskInDesk() {
+        val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = false }
+        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(false)
+        whenever(desksOrganizer.getDeskIdFromTaskInfo(task)).thenReturn(ACTIVE_DESK_ID)
+        whenever(desksOrganizer.isMinimizedInDesk(task.taskId, ACTIVE_DESK_ID)).thenReturn(true)
+
+        desktopTaskChangeListener.onTaskMovingToBack(task)
+
+        verify(desktopUserRepositories.current)
+            .addTaskToDesk(task.displayId, ACTIVE_DESK_ID, task.taskId, task.isVisible, TASK_BOUNDS)
+        verify(desktopUserRepositories.current)
+            .minimizeTaskInDesk(task.displayId, ACTIVE_DESK_ID, task.taskId)
+    }
+
+    @Test
     fun onTaskMovingToBack_desktopModeNotSupportedInDisplay_noOp() {
         val task = createFreeformTask(UNSUPPORTED_DISPLAY_ID)
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
@@ -494,7 +523,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION)
     fun onTaskClosing_backNavEnabled_removedFromRepo() {
         val task = createFreeformTask().apply { isVisible = true }
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
@@ -506,11 +534,24 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION)
+    @EnableFlags(FLAG_ENABLE_DISCONNECT_RESIZE)
+    fun onTaskClosing_disconnectResizeEnabled_removedKnownBoundsFromRepo() {
+        val task = createFreeformTask().apply { isVisible = true }
+        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
+        whenever(desktopUserRepositories.current.isClosingTask(task.taskId)).thenReturn(false)
+
+        desktopTaskChangeListener.onTaskClosing(task)
+
+        verify(desktopUserRepositories.current).removeKnownBounds(task.taskId)
+    }
+
+    @Test
     fun onTaskClosing_backNavEnabled_minimizedTask_notRemovedFromRepo() {
         val task = createFreeformTask().apply { isVisible = true }
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
         whenever(desktopUserRepositories.current.isMinimizedTask(task.taskId)).thenReturn(true)
+        whenever(desktopUserRepositories.current.shouldTaskIgnoreNextRemoval(task.taskId))
+            .thenReturn(true)
 
         desktopTaskChangeListener.onTaskClosing(task)
 
@@ -525,21 +566,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @DisableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION)
-    fun onTaskClosing_backNavDisabled_closingTask_removesTaskInRepo() {
-        val task = createFreeformTask().apply { isVisible = true }
-        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
-        whenever(desktopUserRepositories.current.isClosingTask(task.taskId)).thenReturn(true)
-
-        desktopTaskChangeListener.onTaskClosing(task)
-
-        verify(desktopUserRepositories.current, never()).minimizeTask(task.displayId, task.taskId)
-        verify(desktopUserRepositories.current).removeClosingTask(task.taskId)
-        verify(desktopUserRepositories.current).removeTask(task.taskId)
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION)
     fun onTaskClosing_backNavEnabled_closingTask_removesTaskFromRepo() {
         val task = createFreeformTask().apply { isVisible = true }
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
@@ -552,9 +578,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(
-        FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION,
-    )
     fun onTaskClosing_desktopModeNotSupportedInDisplay_noOp() {
         val task = createFreeformTask(UNSUPPORTED_DISPLAY_ID).apply { isVisible = true }
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
@@ -567,7 +590,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION, FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskClosing_backNavEnabled_disablePerceptibleTask() {
         val task = createFreeformTask().apply { isVisible = true }
@@ -580,7 +602,6 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION, FLAG_PERCEPTIBLE_TASKS)
     @DesktopTest(cujs = ["b/429989932"])
     fun onTaskClosing_backNavEnabled_minimizedTask_perceptibleTasks_noop() {
         val task = createFreeformTask().apply { isVisible = true }
@@ -589,26 +610,14 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
 
         whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
         whenever(desktopUserRepositories.current.isMinimizedTask(task.taskId)).thenReturn(true)
+        whenever(desktopUserRepositories.current.shouldTaskIgnoreNextRemoval(task.taskId))
+            .thenReturn(true)
         desktopTaskChangeListener.onTaskClosing(task)
         assertThat(desktopTaskChangeListener.isTaskPerceptible(task.taskId)).isTrue()
     }
 
     @Test
-    @EnableFlags(FLAG_PERCEPTIBLE_TASKS)
-    @DisableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION)
-    @DesktopTest(cujs = ["b/429989932"])
-    fun onTaskClosing_backNavDisabled_closingTask_disablePerceptibleTask() {
-        val task = createFreeformTask().apply { isVisible = true }
-        desktopTaskChangeListener.onTaskOpening(task)
-        assertThat(desktopTaskChangeListener.isTaskPerceptible(task.taskId)).isTrue()
-
-        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
-        whenever(desktopUserRepositories.current.isClosingTask(task.taskId)).thenReturn(true)
-        desktopTaskChangeListener.onTaskClosing(task)
-        assertThat(desktopTaskChangeListener.isTaskPerceptible(task.taskId)).isFalse()
-    }
-
-    @Test
+    @DisableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
     fun onNonTransitionTaskClosing_invisibleFreeformTask_removesTaskFromRepo() {
         val task = createFreeformTask().apply { isVisible = false }
         desktopTaskChangeListener.onTaskOpening(task)
@@ -618,6 +627,73 @@ class DesktopTaskChangeListenerTest : ShellTestCase() {
 
         verify(desktopUserRepositories.current, times(1)).removeClosingTask(task.taskId)
         verify(desktopUserRepositories.current, times(1)).removeTask(task.taskId)
+    }
+
+    @Test
+    @EnableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    fun onInvisibleTransitionTaskClosing_removesTaskFromRepo() {
+        val task = createFreeformTask().apply { isVisible = false }
+        desktopTaskChangeListener.onTaskOpening(task)
+
+        whenever(desktopUserRepositories.current.isVisibleTask(task.taskId)).thenReturn(false)
+        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
+        desktopTaskChangeListener.onTaskClosing(task)
+
+        verify(desktopUserRepositories.current, times(1)).removeClosingTask(task.taskId)
+        verify(desktopUserRepositories.current, times(1)).removeTask(task.taskId)
+    }
+
+    @Test
+    @DisableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2, FLAG_BACKNAV_MINIMIZE_ON_CLOSE)
+    fun onNonTransitionTaskClosing_markedAsMinimizeRemoval_flagDisabled_removesTask() {
+        val task = createFreeformTask().apply { isVisible = false }
+        desktopTaskChangeListener.onTaskOpening(task)
+        whenever(desktopUserRepositories.current.isVisibleTask(task.taskId)).thenReturn(false)
+        whenever(desktopUserRepositories.current.shouldTaskIgnoreNextRemoval(task.taskId))
+            .thenReturn(true)
+
+        desktopTaskChangeListener.onNonTransitionTaskClosing(task)
+
+        verify(desktopUserRepositories.current, times(1)).removeClosingTask(task.taskId)
+        verify(desktopUserRepositories.current, times(1)).removeTask(task.taskId)
+    }
+
+    @Test
+    @DisableFlags(FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    @EnableFlags(FLAG_BACKNAV_MINIMIZE_ON_CLOSE)
+    fun onNonTransitionTaskClosing_markedAsMinimizeRemoval_flagEnabled_marksMinimizeRemovalDone() {
+        val task = createFreeformTask().apply { isVisible = false }
+        desktopTaskChangeListener.onTaskOpening(task)
+        whenever(desktopUserRepositories.current.isVisibleTask(task.taskId)).thenReturn(false)
+        whenever(desktopUserRepositories.current.shouldTaskIgnoreNextRemoval(task.taskId))
+            .thenReturn(true)
+
+        desktopTaskChangeListener.onNonTransitionTaskClosing(task)
+
+        verify(desktopUserRepositories.current, times(1))
+            .setShouldTaskIgnoreNextRemoval(task.taskId, false)
+        verify(desktopUserRepositories.current, never()).removeClosingTask(task.taskId)
+        verify(desktopUserRepositories.current, never()).removeTask(task.taskId)
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_SCRIM_UPDATE_ON_FULLSCREEN_TASK_LAUNCH)
+    fun onTaskOpening_freeformTask_scrimUpdateTriggered() {
+        val task = createFreeformTask(bounds = TASK_BOUNDS).apply { isVisible = true }
+        whenever(desktopUserRepositories.current.isActiveTask(task.taskId)).thenReturn(true)
+        whenever(desksOrganizer.getDeskIdFromTaskInfo(task)).thenReturn(ACTIVE_DESK_ID)
+
+        desktopTaskChangeListener.onTaskOpening(task)
+
+        verify(desktopScrimController)
+            .updateDesktopScrimIfNeeded(
+                displayId = eq(task.displayId),
+                userId = eq(task.userId),
+                excludeTaskId = anyOrNull(),
+                targetDeskId = eq(ACTIVE_DESK_ID),
+                pendingTaskBounds = eq(TASK_BOUNDS),
+                ignoreVisibility = any(),
+            )
     }
 
     private fun createWallpaperTaskInfo(windowingMode: Int): RunningTaskInfo =

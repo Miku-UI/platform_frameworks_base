@@ -16,7 +16,10 @@
 
 package com.android.systemui.screencapture.common.domain.interactor
 
+import android.content.Context
 import android.media.projection.IAppContentProjectionCallback
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.mediaprojection.data.repository.MediaProjectionRepository
 import com.android.systemui.screencapture.common.ScreenCapture
 import com.android.systemui.screencapture.common.ScreenCaptureUiScope
 import com.android.systemui.screencapture.common.data.repository.ScreenCaptureAppContentRepository
@@ -45,9 +48,22 @@ data class SingleAppContent(
 class ScreenCaptureAppContentInteractor
 @Inject
 constructor(
+    @Application private val context: Context,
     private val repository: ScreenCaptureAppContentRepository,
     @ScreenCapture private val parameters: ScreenCaptureUiParameters,
+    private val mediaProjectionRepository: MediaProjectionRepository,
 ) {
+    /** Tracks the currently projected app content ID, if any. */
+    val projectedAppContentId: Int?
+        get() = mediaProjectionRepository.projectedAppContentId
+
+    /** Returns whether the given [packageName] declares a valid AppContentProjectionService. */
+    fun isServicePresent(packageName: String): Boolean =
+        repository.isServicePresent(
+            packageName,
+            (parameters as ScreenCaptureUiParameters.ShareScreen).hostAppUserHandle,
+        )
+
     /**
      * Fetch app content info for the given [packageName].
      *
@@ -72,9 +88,9 @@ constructor(
                 result.map { appContentResult ->
                     SingleAppContent(
                         contents =
-                            appContentResult.contents.map {
-                                ScreenCaptureAppContent(packageName, it)
-                            },
+                            appContentResult.contents
+                                .map { ScreenCaptureAppContent(context, packageName, it) }
+                                .sortedByDescending { it.contentId },
                         projectionCallback = appContentResult.projectionCallback,
                     )
                 }

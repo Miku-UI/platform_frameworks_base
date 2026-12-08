@@ -22,6 +22,7 @@ import static android.view.flags.Flags.viewVelocityApi;
 import android.annotation.ColorInt;
 import android.annotation.DrawableRes;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.TestApi;
 import android.app.ActivityThread;
@@ -97,7 +98,6 @@ import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.SurroundingText;
 import android.view.inspector.InspectableProperty;
 import android.view.inspector.InspectableProperty.EnumEntry;
-import android.widget.RemoteViews.InteractionHandler;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
@@ -123,8 +123,7 @@ import java.util.List;
  */
 public abstract class AbsListView extends AdapterView<ListAdapter> implements TextWatcher,
         ViewTreeObserver.OnGlobalLayoutListener, Filter.FilterListener,
-        ViewTreeObserver.OnTouchModeChangeListener,
-        RemoteViewsAdapter.RemoteAdapterConnectionCallback {
+        ViewTreeObserver.OnTouchModeChangeListener {
 
     @SuppressWarnings("UnusedDeclaration")
     private static final String TAG = "AbsListView";
@@ -266,6 +265,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
      */
     private final Thread mOwnerThread;
 
+    private boolean mIsTracingDrag = false;
+
     /**
      * Controls if/how the user may choose/check items in the list
      */
@@ -317,11 +318,6 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
      */
     @UnsupportedAppUsage
     ListAdapter mAdapter;
-
-    /**
-     * The remote adapter containing the data to be displayed by this view to be set
-     */
-    private RemoteViewsAdapter mRemoteAdapter;
 
     /**
      * If mAdapter != null, whenever this is true the adapter has stable IDs.
@@ -771,8 +767,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
      *
      * Even though this field is practically final, we cannot make it final because there are apps
      * setting it via reflection and they need to keep working until they target Q.
-     * @hide
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 123769408)
     @VisibleForTesting
@@ -783,8 +779,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
      *
      * Even though this field is practically final, we cannot make it final because there are apps
      * setting it via reflection and they need to keep working until they target Q.
-     * @hide
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 123768444)
     @VisibleForTesting
@@ -1567,8 +1563,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
     /**
      * If fast scroll is enabled, then don't draw the vertical scrollbar.
-     * @hide
      */
+    @Hide
     @Override
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     protected boolean isVerticalScrollBarHidden() {
@@ -1682,10 +1678,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
     /**
      * Set the listener that will receive notifications only when scroll state changes.
-     *
-     * @hide
      */
-    protected void setOnScrollStateChangeListener(OnScrollListener listener) {
+    @Hide
+    protected final void setOnScrollStateChangeListener(OnScrollListener listener) {
         mOnScrollStateChangeListener = listener;
     }
 
@@ -1699,7 +1694,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         return AbsListView.class.getName();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onInitializeAccessibilityNodeInfoInternal(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfoInternal(info);
@@ -1735,7 +1730,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean performAccessibilityActionInternal(int action, Bundle arguments) {
         if (super.performAccessibilityActionInternal(action, arguments)) {
@@ -2061,11 +2056,6 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
             ss.checkIdState = idState;
         }
         ss.checkedItemCount = mCheckedItemCount;
-
-        if (mRemoteAdapter != null) {
-            mRemoteAdapter.saveRemoteViewsCache();
-        }
-
         return ss;
     }
 
@@ -2364,9 +2354,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         mInLayout = false;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     protected boolean setFrame(int left, int top, int right, int bottom) {
         final boolean changed = super.setFrame(left, top, right, bottom);
@@ -2894,9 +2882,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         return (mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK ? 0 : mPaddingBottom;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     protected void internalSetPadding(int left, int top, int right, int bottom) {
         super.internalSetPadding(left, top, right, bottom);
@@ -2973,9 +2959,6 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
     }
 
-    /**
-     * @hide
-     */
     @TestApi
     public final boolean shouldDrawSelector() {
         return !mSelectorRect.isEmpty();
@@ -4048,9 +4031,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
-    protected boolean handleScrollBarDragging(MotionEvent event) {
+    protected final boolean handleScrollBarDragging(MotionEvent event) {
         // Doesn't support normal scroll bar dragging. Use FastScroller.
         return false;
     }
@@ -4167,6 +4150,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
                 mPositionScroller.stop();
             }
             mTouchMode = TOUCH_MODE_OVERSCROLL;
+            beginDragTrace();
             mMotionX = (int) ev.getX();
             mMotionY = (int) ev.getY();
             mLastY = mMotionY;
@@ -4183,6 +4167,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
                     // Stopped a fling. It is a scroll.
                     createScrollingCache();
                     mTouchMode = TOUCH_MODE_SCROLL;
+                    beginDragTrace();
                     mMotionCorrection = 0;
                     motionPosition = findMotionRow(y);
                     if (mFlingRunnable != null) {
@@ -4292,6 +4277,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
     }
 
     private void onTouchUp(MotionEvent ev) {
+        endDragTrace();
         switch (mTouchMode) {
             case TOUCH_MODE_DOWN:
             case TOUCH_MODE_TAP:
@@ -4548,6 +4534,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
     }
 
     private void onTouchCancel() {
+        endDragTrace();
         switch (mTouchMode) {
         case TOUCH_MODE_OVERSCROLL:
             if (mFlingRunnable == null) {
@@ -4982,6 +4969,22 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
     }
 
+    private void beginDragTrace() {
+        if (!mIsTracingDrag && mActivePointerId != INVALID_POINTER) {
+            Trace.asyncTraceBegin(
+                    Trace.TRACE_TAG_VIEW, "AbsListView#drag", System.identityHashCode(this));
+            mIsTracingDrag = true;
+        }
+    }
+
+    private void endDragTrace() {
+        if (mIsTracingDrag) {
+            Trace.asyncTraceEnd(
+                    Trace.TRACE_TAG_VIEW, "AbsListView#drag", System.identityHashCode(this));
+            mIsTracingDrag = false;
+        }
+    }
+
     /**
      * Fires an "on scroll state changed" event to the registered
      * {@link android.widget.AbsListView.OnScrollListener}, if any. The state change
@@ -4991,6 +4994,11 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
      */
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 123769710)
     void reportScrollStateChange(int newState) {
+        if (newState == OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) {
+            beginDragTrace();
+        } else {
+            endDragTrace();
+        }
         if (newState != mLastScrollState) {
             if (mOnScrollListener != null) {
                 mLastScrollState = newState;
@@ -6809,59 +6817,16 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
     /**
      * Sets up this AbsListView to use a remote views adapter which connects to a RemoteViewsService
-     * through the specified intent.
+     * through the specified intent. RemoteViews do not support intent based adapters anymore, so
+     * this method will not do anything.
      * @param intent the intent used to identify the RemoteViewsService for the adapter to connect to.
      */
-    public void setRemoteViewsAdapter(Intent intent) {
-        setRemoteViewsAdapter(intent, false);
-    }
-
-    /** @hide **/
-    public Runnable setRemoteViewsAdapterAsync(final Intent intent) {
-        return new RemoteViewsAdapter.AsyncRemoteAdapterAction(this, intent);
-    }
-
-    /** @hide **/
-    @Override
-    public void setRemoteViewsAdapter(Intent intent, boolean isAsync) {
-        // Ensure that we don't already have a RemoteViewsAdapter that is bound to an existing
-        // service handling the specified intent.
-        if (mRemoteAdapter != null) {
-            Intent.FilterComparison fcNew = new Intent.FilterComparison(intent);
-            Intent.FilterComparison fcOld = new Intent.FilterComparison(
-                    mRemoteAdapter.getRemoteViewsServiceIntent());
-            if (fcNew.equals(fcOld)) {
-                return;
-            }
-        }
-        mDeferNotifyDataSetChanged = false;
-        // Otherwise, create a new RemoteViewsAdapter for binding
-        mRemoteAdapter = new RemoteViewsAdapter(getContext(), intent, this, isAsync);
-        if (mRemoteAdapter.isDataReady()) {
-            setAdapter(mRemoteAdapter);
-        }
-    }
-
-    /**
-     * Sets up the onClickHandler to be used by the RemoteViewsAdapter when inflating RemoteViews
-     *
-     * @param handler The OnClickHandler to use when inflating RemoteViews.
-     *
-     * @hide
-     */
-    public void setRemoteViewsInteractionHandler(InteractionHandler handler) {
-        // Ensure that we don't already have a RemoteViewsAdapter that is bound to an existing
-        // service handling the specified intent.
-        if (mRemoteAdapter != null) {
-            mRemoteAdapter.setRemoteViewsInteractionHandler(handler);
-        }
-    }
+    public void setRemoteViewsAdapter(Intent intent) { }
 
     /**
      * This defers a notifyDataSetChanged on the pending RemoteViewsAdapter if it has not
      * connected yet.
      */
-    @Override
     public void deferNotifyDataSetChanged() {
         mDeferNotifyDataSetChanged = true;
     }
@@ -6869,42 +6834,19 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
     /**
      * Called back when the adapter connects to the RemoteViewsService.
      */
-    @Override
     public boolean onRemoteAdapterConnected() {
-        if (mRemoteAdapter != mAdapter) {
-            setAdapter(mRemoteAdapter);
-            if (mDeferNotifyDataSetChanged) {
-                mRemoteAdapter.notifyDataSetChanged();
-                mDeferNotifyDataSetChanged = false;
-            }
-            return false;
-        } else if (mRemoteAdapter != null) {
-            mRemoteAdapter.superNotifyDataSetChanged();
-            return true;
-        }
         return false;
     }
 
     /**
      * Called back when the adapter disconnects from the RemoteViewsService.
      */
-    @Override
     public void onRemoteAdapterDisconnected() {
         // If the remote adapter disconnects, we keep it around
         // since the currently displayed items are still cached.
         // Further, we want the service to eventually reconnect
         // when necessary, as triggered by this view requesting
         // items from the Adapter.
-    }
-
-    /**
-     * Hints the RemoteViewsAdapter, if it exists, about which views are currently
-     * being displayed by the AbsListView.
-     */
-    void setVisibleRangeHint(int start, int end) {
-        if (mRemoteAdapter != null) {
-            mRemoteAdapter.setVisibleRangeHint(start, end);
-        }
     }
 
     /**
@@ -7050,7 +6992,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
 
         ContentCaptureSession session = getContentCaptureSession();
-        if (session != null) {
+        if (session != null && session.isContentCaptureVersion1()) {
             ViewStructure structure = session.newViewStructure(this);
             onProvideContentCaptureStructure(structure, /* flags= */ 0);
             session.notifyViewAppeared(structure);
@@ -7193,8 +7135,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         /**
          * The position the view was removed from when pulled out of the
          * scrap heap.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         int scrappedFromPosition;
 
@@ -7223,7 +7165,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
             super(source);
         }
 
-        /** @hide */
+        @Hide
         @Override
         protected void encodeProperties(@NonNull ViewHierarchyEncoder encoder) {
             super.encodeProperties(encoder);
@@ -7855,7 +7797,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     protected void encodeProperties(@NonNull ViewHierarchyEncoder encoder) {
         super.encodeProperties(encoder);

@@ -18,6 +18,7 @@ package android.attention;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -40,15 +41,14 @@ import java.util.function.Consumer;
 /**
  * AttentionManager allows privileged system apps or services to set a listener to subscribe to the
  * user-activity events.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
 @SystemService(Context.ATTENTION_SERVICE)
 public final class AttentionManager {
+
     /**
      * An empty bit set of interaction types.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -56,7 +56,6 @@ public final class AttentionManager {
 
     /**
      * Key-press with any supporting device such as keyboard, gamepad, tv-remote etc.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -64,7 +63,6 @@ public final class AttentionManager {
 
     /**
      * Hover with any supporting device such as mouse, touchpad etc.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -72,7 +70,6 @@ public final class AttentionManager {
 
     /**
      * A touchscreen, mouse or touchpad gesture such as drag, fling, tap, click etc.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -80,7 +77,6 @@ public final class AttentionManager {
 
     /**
      * A bit set of all available interaction types.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -88,9 +84,7 @@ public final class AttentionManager {
 
     private final IAttentionManager mService;
 
-    /**
-     * @hide
-     */
+    @Hide
     public AttentionManager(@NonNull IAttentionManager service) {
         Objects.requireNonNull(service);
         mService = service;
@@ -112,7 +106,6 @@ public final class AttentionManager {
      * @param executor         executor to execute the listener on.
      * @param listener         the listener to be set.
      * @throws IllegalArgumentException if called from process with an existing listener.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -151,7 +144,6 @@ public final class AttentionManager {
     /**
      * Clear the listener that was previously set.
      * @throws IllegalArgumentException if no listener was set.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_ATTENTION_SERVICE_APIS)
@@ -164,9 +156,7 @@ public final class AttentionManager {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(flag = true, prefix = { "INTERACTION_TYPE_" }, value = {
             INTERACTION_TYPE_NONE,
             INTERACTION_TYPE_KEY,

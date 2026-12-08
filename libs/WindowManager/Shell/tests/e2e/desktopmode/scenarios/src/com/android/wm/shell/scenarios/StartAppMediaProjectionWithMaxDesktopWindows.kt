@@ -51,6 +51,9 @@ abstract class StartAppMediaProjectionWithMaxDesktopWindows : TestScenarioBase()
 
     @Before
     fun setup() {
+        if (mediaProjectionAppHelper.isComposeUI) {
+            targetApp.launchViaIntent(wmHelper)
+        }
         testApp.enterDesktopMode(wmHelper, device)
     }
 
@@ -65,11 +68,11 @@ abstract class StartAppMediaProjectionWithMaxDesktopWindows : TestScenarioBase()
 
     @After
     fun teardown() {
-        mailApp.exit(wmHelper)
-        simpleApp.exit(wmHelper)
-        newTasksApp.exit(wmHelper)
-        imeApp.exit(wmHelper)
-        targetApp.exit(wmHelper)
-        testApp.exit(wmHelper)
+        mailApp.exit()
+        simpleApp.exit()
+        newTasksApp.exit()
+        imeApp.exit()
+        targetApp.exit()
+        testApp.exit()
     }
 }

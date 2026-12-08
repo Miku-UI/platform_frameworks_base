@@ -1,10 +1,15 @@
 package com.android.systemui.biometrics.data.repository
 
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPromptStyleSpec
+import android.hardware.biometrics.Flags.promptAuthPurpose
 import android.hardware.biometrics.PromptInfo
+import android.os.IBinder
 import com.android.systemui.biometrics.shared.model.BiometricModalities
 import com.android.systemui.biometrics.shared.model.FallbackOptionModel
 import com.android.systemui.biometrics.shared.model.PromptKind
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Fake implementation of [PromptRepository] for tests. */
@@ -40,6 +45,10 @@ class FakePromptRepository : PromptRepository {
     private val _fallbackOptions: MutableStateFlow<List<FallbackOptionModel>> =
         MutableStateFlow(emptyList())
     override val fallbackOptions = _fallbackOptions.asStateFlow()
+
+    private val _authenticationPurpose =
+        MutableStateFlow(BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN)
+    override val authenticationPurpose: StateFlow<Int> = _authenticationPurpose.asStateFlow()
 
     override fun setPrompt(
         promptInfo: PromptInfo,
@@ -79,6 +88,12 @@ class FakePromptRepository : PromptRepository {
         _promptKind.value = kind
         _isConfirmationRequired.value = promptInfo.isConfirmationRequested || forceConfirmation
         _opPackageName.value = opPackageName
+        _authenticationPurpose.value =
+            if (promptAuthPurpose()) {
+                promptInfo.authenticationPurpose
+            } else {
+                BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN
+            }
     }
 
     override fun unsetPrompt(requestId: Long) {
@@ -91,6 +106,7 @@ class FakePromptRepository : PromptRepository {
             _promptKind.value = PromptKind.None
             _opPackageName.value = null
             _isConfirmationRequired.value = false
+            _authenticationPurpose.value = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN
         }
     }
 
@@ -101,4 +117,29 @@ class FakePromptRepository : PromptRepository {
     fun setFallbackOptions(options: List<FallbackOptionModel>) {
         _fallbackOptions.value = options
     }
+
+    override suspend fun sendDialogDismissed(reason: Int, credentialAttestation: ByteArray?) {}
+
+    override suspend fun sendTryAgainPressed() {}
+
+    override suspend fun sendDeviceCredentialPressed() {}
+
+    override suspend fun sendSystemEvent(event: Int) {}
+
+    override suspend fun sendDialogAnimatedIn(startFingerprintNow: Boolean) {}
+
+    override suspend fun sendStartFingerprintNow() {}
+
+    override suspend fun sendPauseAuthentication() {}
+
+    override suspend fun sendResumeAuthentication() {}
+
+    override suspend fun sendStyleUpdated(spec: BiometricPromptStyleSpec) {}
+
+    override suspend fun sendHostTokenAvailable(
+        hostDisplayId: Int,
+        hostToken: IBinder,
+        maxWidth: Int,
+        maxHeight: Int,
+    ) {}
 }

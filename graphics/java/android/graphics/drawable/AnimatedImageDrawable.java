@@ -16,9 +16,11 @@
 
 package android.graphics.drawable;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
 import android.content.res.Resources.Theme;
@@ -110,9 +112,10 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
      */
     public static final int REPEAT_INFINITE = -1;
 
-    /** @removed
+    /**
      * @deprecated Replaced with REPEAT_INFINITE to match other APIs.
      */
+    @RemovedFromApi
     @java.lang.Deprecated
     public static final int LOOP_INFINITE = REPEAT_INFINITE;
 
@@ -149,9 +152,10 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
         }
     }
 
-    /** @removed
+    /**
      * @deprecated Replaced with setRepeatCount to match other APIs.
      */
+    @RemovedFromApi
     @java.lang.Deprecated
     public void setLoopCount(int loopCount) {
         setRepeatCount(loopCount);
@@ -178,9 +182,10 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
         return mState.mRepeatCount;
     }
 
-    /** @removed
+    /**
      * @deprecated Replaced with getRepeatCount to match other APIs.
      */
+    @RemovedFromApi
     @java.lang.Deprecated
     public int getLoopCount(int loopCount) {
         return getRepeatCount();
@@ -285,11 +290,11 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
     }
 
     /**
-     * @hide
      * This should only be called by ImageDecoder.
      *
      * decoder is only non-null if it has a PostProcess
      */
+    @Hide
     public AnimatedImageDrawable(long nativeImageDecoder,
             @Nullable ImageDecoder decoder, int width, int height,
             long colorSpaceHandle, boolean extended, int srcDensity, int dstDensity,
@@ -463,7 +468,7 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
             throw new IllegalStateException("called start on empty AnimatedImageDrawable");
         }
 
-        if (Flags.animatedImageFrameRateHint() && Looper.myLooper() != null) {
+        if (Looper.myLooper() != null) {
             nSetOnFrameRateHintListener(mState.mNativePtr, new WeakReference<>(this));
         }
 
@@ -487,7 +492,7 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
         if (nStop(mState.mNativePtr)) {
             postOnAnimationEnd();
         }
-        if (Flags.animatedImageFrameRateHint() && Looper.myLooper() != null) {
+        if (Looper.myLooper() != null) {
             nSetOnFrameRateHintListener(mState.mNativePtr, null);
         }
     }
@@ -535,10 +540,6 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
 
     @Override
     public void setFilterBitmap(boolean filterBitmap) {
-        if (!Flags.animatedImageDrawableFilterBitmap()) {
-            super.setFilterBitmap(filterBitmap);
-            return;
-        }
         if (mState.mNativePtr == 0) {
             throw new IllegalStateException(
               "called setFilterBitmap on empty AnimatedImageDrawable"
@@ -551,9 +552,6 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
 
     @Override
     public boolean isFilterBitmap() {
-        if (!Flags.animatedImageDrawableFilterBitmap()) {
-            return super.isFilterBitmap();
-        }
         if (mState.mNativePtr == 0) {
             throw new IllegalStateException(
                 "called isFilterBitmap on empty AnimatedImageDrawable"
@@ -620,9 +618,6 @@ public class AnimatedImageDrawable extends Drawable implements Animatable2 {
     private static void callOnFrameRateHint(WeakReference<AnimatedImageDrawable> weakDrawable,
             float fps) {
 
-        if (!Flags.animatedImageFrameRateHint()) {
-            return;
-        }
         AnimatedImageDrawable drawable = weakDrawable.get();
         if (drawable != null) {
             final Callback cb = drawable.getCallback();

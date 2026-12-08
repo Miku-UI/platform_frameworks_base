@@ -16,12 +16,23 @@
 
 package android.app.memory.testhelper;
 
-import android.app.Activity;
 import android.os.Bundle;
 
-public class EmptyActivity extends Activity {
+import androidx.fragment.app.FragmentActivity;
+
+public class EmptyActivity extends FragmentActivity {
+    public EmptyActivity() {
+        super(R.layout.empty_activity);
+    }
     @Override
-    public void onCreate(Bundle icicle) {
+    protected void onCreate(Bundle icicle) {
         super.onCreate(icicle);
+        if (icicle == null) {
+            getSupportFragmentManager().beginTransaction()
+                    .setReorderingAllowed(true)
+                    .add(R.id.empty_activity, EmptyFragment.class, null)
+                    .add(R.id.empty_activity, TextFragment.class, null)
+                    .commit();
+        }
     }
 }

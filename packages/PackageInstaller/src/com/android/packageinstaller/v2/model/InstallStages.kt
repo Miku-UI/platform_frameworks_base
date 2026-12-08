@@ -24,6 +24,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_INTERNAL_ERROR
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_POLICY
+import java.net.URL
 
 sealed class InstallStage(val stageCode: Int) {
 
@@ -53,6 +54,8 @@ data class InstallUserActionRequired(
     val requestedUpdateOwnerPackageName: CharSequence? = null,
     val unknownSourcePackageName: String? = null,
     val verificationInfo: PackageInstaller.DeveloperVerificationUserConfirmationInfo? = null,
+    val registeredAppStoreInfo: PackageInstaller.RegisteredAppStoreInfo? = null,
+    val isInstallingRegisteredAppStore: Boolean = false,
 ) : InstallStage(STAGE_USER_ACTION_REQUIRED) {
 
     val appIcon: Drawable?
@@ -60,6 +63,12 @@ data class InstallUserActionRequired(
 
     val appLabel: String?
         get() = appSnippet?.let { appSnippet.label as String? }
+
+    val developerName: String?
+        get() = registeredAppStoreInfo?.developerName
+
+    val link: URL?
+        get() = registeredAppStoreInfo?.developerUri?.let { URL(it.toString()) }
 
     fun getExistingUpdateOwnerLabel(context: Context): String? {
         return existingUpdateOwnerPackageName?.let {
@@ -83,7 +92,8 @@ data class InstallUserActionRequired(
 
 data class InstallInstalling(
     val appSnippet: PackageUtil.AppSnippet,
-    val isAppUpdating: Boolean = false) :
+    val isAppUpdating: Boolean = false,
+    val isInstallingRegisteredAppStore: Boolean = false) :
     InstallStage(STAGE_INSTALLING) {
 
     val appIcon: Drawable?
@@ -106,6 +116,7 @@ data class InstallSuccess(
      * the newly installed / updated app if a launchable activity exists.
      */
     val resultIntent: Intent? = null,
+    val isInstallingRegisteredAppStore: Boolean = false,
 ) : InstallStage(STAGE_SUCCESS) {
 
     val appIcon: Drawable?
@@ -125,7 +136,9 @@ data class InstallFailed(
      * If the caller is requesting a result back, this will hold an Intent with
      * [Intent.EXTRA_INSTALL_RESULT] set to the [PackageInstaller.EXTRA_LEGACY_STATUS].
      */
-    val resultIntent: Intent? = null
+    val resultIntent: Intent? = null,
+    val isInstallingRegisteredAppStore: Boolean = false,
+    val isAppUpdating: Boolean = false,
 ) : InstallStage(STAGE_FAILED) {
 
     val appIcon: Drawable?
@@ -147,6 +160,8 @@ data class InstallAborted(
      * to display a support dialog when a feature was disabled by an admin. It will be
      * `null` if the feature is disabled by the system. In this case, the restriction name
      * will be set in [message]
+     * * If the abort reason is [ABORT_REASON_ECM_RESTRICTED], this holds the Intent to display the
+     * ECM-generated restriction dialog.
      * * If the abort reason is [ABORT_REASON_INTERNAL_ERROR], it **may** hold an
      * intent to be sent as a result to the calling activity.
      */
@@ -159,6 +174,7 @@ data class InstallAborted(
         const val ABORT_REASON_INTERNAL_ERROR = 0
         const val ABORT_REASON_POLICY = 1
         const val ABORT_REASON_DONE = 2
+        const val ABORT_REASON_ECM_RESTRICTED = 3
         const val DLG_NONE = 0
         const val DLG_PACKAGE_ERROR = 1
     }

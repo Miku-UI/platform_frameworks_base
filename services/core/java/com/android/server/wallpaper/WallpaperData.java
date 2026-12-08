@@ -16,6 +16,7 @@
 
 package com.android.server.wallpaper;
 
+import static android.app.Flags.dimByAppId;
 import static android.app.WallpaperManager.FLAG_LOCK;
 import static android.app.WallpaperManager.ORIENTATION_UNKNOWN;
 
@@ -119,9 +120,9 @@ class WallpaperData {
 
     /**
      * A map to keep track of the dimming set by different applications. The key is the calling
-     * UID and the value is the dim amount.
+     * appId and the value is the dim amount.
      */
-    SparseArray<Float> mUidToDimAmount = new SparseArray<>();
+    SparseArray<Float> mAppIdToDimAmount = new SparseArray<>();
 
     /**
      * Whether we need to extract the wallpaper colors again to calculate the dark hints
@@ -173,10 +174,6 @@ class WallpaperData {
     // be useful after the issue is resolved as well.
     BindSource mBindSource = BindSource.UNKNOWN;
 
-    // map of which -> File
-    private final SparseArray<File> mWallpaperFiles = new SparseArray<>();
-    private final SparseArray<File> mCropFiles = new SparseArray<>();
-
     /**
      * Mapping of {@link ScreenOrientation} -> crop hint. The crop hints are relative to the
      * original image stored in {@link #getWallpaperFile()}.
@@ -222,6 +219,9 @@ class WallpaperData {
         this.allowBackup = source.allowBackup;
         this.primaryColors = source.primaryColors;
         this.mWallpaperDimAmount = source.mWallpaperDimAmount;
+        if (dimByAppId()) {
+            this.mAppIdToDimAmount = source.mAppIdToDimAmount.clone();
+        }
         // NB: this is a shallow copy of the connection. The caller is responsible for updating
         // fields in the connection as needed, particularly its mWallpaper field. This is preferable
         // to updating mWallpaper here, which has side effects (see b/447140523).
@@ -231,21 +231,12 @@ class WallpaperData {
 
     File getWallpaperFile() {
         String fileName = mWhich == FLAG_LOCK ? WALLPAPER_LOCK_ORIG : WALLPAPER;
-        return getFile(mWallpaperFiles, fileName);
+        return new File(getWallpaperDir(userId), fileName);
     }
 
     File getCropFile() {
         String fileName = mWhich == FLAG_LOCK ? WALLPAPER_LOCK_CROP : WALLPAPER_CROP;
-        return getFile(mCropFiles, fileName);
-    }
-
-    private File getFile(SparseArray<File> map, String fileName) {
-        File result = map.get(mWhich);
-        if (result == null) {
-            result = new File(getWallpaperDir(userId), fileName);
-            map.put(userId, result);
-        }
-        return result;
+        return new File(getWallpaperDir(userId), fileName);
     }
 
     @NonNull

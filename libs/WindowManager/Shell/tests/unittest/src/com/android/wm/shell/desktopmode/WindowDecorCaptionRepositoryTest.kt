@@ -26,8 +26,8 @@ import android.view.Display.DEFAULT_DISPLAY
 import androidx.test.filters.SmallTest
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.apptoweb.AppToWebRepositoryImpl
-import com.android.wm.shell.windowdecor.viewholder.AppHandleIdentifier
-import com.android.wm.shell.windowdecor.viewholder.AppHandleIdentifier.AppHandleWindowingMode
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleIdentifier
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleIdentifier.AppHandleWindowingMode
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -64,7 +64,7 @@ class WindowDecorCaptionRepositoryTest : ShellTestCase() {
             CaptionState.AppHandle(
                 runningTaskInfo = taskInfo,
                 isHandleMenuExpanded = false,
-                globalAppHandleBounds =
+                globalAppHandleTouchBounds =
                     Rect(/* left= */ 0, /* top= */ 1, /* right= */ 2, /* bottom= */ 3),
                 appHandleIdentifier = createHandleIdentifier(taskInfo.taskId),
                 isFocused = true,

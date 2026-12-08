@@ -22,12 +22,12 @@ import com.android.systemui.accessibility.domain.interactor.AccessibilityInterac
 import com.android.systemui.biometrics.UdfpsUtils
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryForegroundViewModel
 import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
 import dagger.Lazy
@@ -47,7 +47,7 @@ constructor(
     accessibilityInteractor: AccessibilityInteractor,
     private val deviceEntryIconViewModel: DeviceEntryIconViewModel,
     private val deviceEntryFgIconViewModel: DeviceEntryForegroundViewModel,
-    sceneInteractor: Lazy<SceneInteractor>,
+    sceneInteractor: Lazy<LegacySceneInteractor>,
 ) :
     UdfpsAccessibilityOverlayViewModel(
         applicationContext,

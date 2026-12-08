@@ -20,9 +20,13 @@ import android.Manifest
 import android.content.Intent
 import android.content.packageManager
 import android.content.pm.PackageManager
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
 import android.view.accessibility.accessibilityManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.logging.uiEventLoggerFake
+import com.android.systemui.Flags.FLAG_SHARE_SCREEN_PRIVACY_INDICATOR
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.collectLastValue
@@ -32,6 +36,7 @@ import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.mediaprojection.data.model.MediaProjectionState
 import com.android.systemui.mediaprojection.data.repository.fakeMediaProjectionRepository
 import com.android.systemui.res.R
+import com.android.systemui.screencapture.sharescreen.shared.model.ShareScreenEvent
 import com.android.systemui.screenrecord.data.model.ScreenRecordModel
 import com.android.systemui.screenrecord.data.repository.screenRecordRepository
 import com.android.systemui.testKosmos
@@ -117,6 +122,7 @@ class ShareScreenPrivacyIndicatorInteractorTest : SysuiTestCase() {
         }
 
     @Test
+    @DisableFlags(FLAG_SHARE_SCREEN_PRIVACY_INDICATOR)
     fun isChipVisible_onMediaProjectionStarted_true() =
         kosmos.runTest {
             val isChipVisible by collectLastValue(underTest.isChipVisible)
@@ -132,6 +138,23 @@ class ShareScreenPrivacyIndicatorInteractorTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_SHARE_SCREEN_PRIVACY_INDICATOR)
+    fun isChipVisible_onMediaProjectionStarted_flagEnabled_false() =
+        kosmos.runTest {
+            val isChipVisible by collectLastValue(underTest.isChipVisible)
+            assertThat(isChipVisible).isFalse()
+
+            // Simulate media projection starting.
+            kosmos.fakeMediaProjectionRepository.mediaProjectionState.value =
+                MediaProjectionState.Projecting.EntireScreen(
+                    hostPackage = "test",
+                    hostDeviceName = null,
+                )
+            assertThat(isChipVisible).isFalse()
+        }
+
+    @Test
+    @DisableFlags(FLAG_SHARE_SCREEN_PRIVACY_INDICATOR)
     fun isChipVisible_onMediaProjectionStopped_false() =
         kosmos.runTest {
             // Start with a projecting state
@@ -170,6 +193,7 @@ class ShareScreenPrivacyIndicatorInteractorTest : SysuiTestCase() {
         }
 
     @Test
+    @DisableFlags(FLAG_SHARE_SCREEN_PRIVACY_INDICATOR)
     fun isChipVisible_whileRecording_false() =
         kosmos.runTest {
             val isChipVisible by collectLastValue(underTest.isChipVisible)
@@ -232,6 +256,7 @@ class ShareScreenPrivacyIndicatorInteractorTest : SysuiTestCase() {
         }
 
     @Test
+    @DisableFlags(FLAG_SHARE_SCREEN_PRIVACY_INDICATOR)
     fun stopShare_hidesChipAndStopsProjection() =
         kosmos.runTest {
             kosmos.fakeMediaProjectionRepository.mediaProjectionState.value =
@@ -251,5 +276,17 @@ class ShareScreenPrivacyIndicatorInteractorTest : SysuiTestCase() {
 
             assertThat(kosmos.fakeMediaProjectionRepository.stopProjectingInvoked).isTrue()
             assertThat(isChipVisible).isFalse()
+        }
+
+    @Test
+    fun stopShare_logsStopSharingEvent() =
+        kosmos.runTest {
+            underTest.stopShare()
+
+            assertThat(kosmos.uiEventLoggerFake.numLogs()).isEqualTo(1)
+            assertThat(kosmos.uiEventLoggerFake.eventId(0))
+                .isEqualTo(
+                    ShareScreenEvent.LARGE_SCREEN_SHARING_SESSION_ENDED_VIA_PRIVACY_INDICATOR.id
+                )
         }
 }

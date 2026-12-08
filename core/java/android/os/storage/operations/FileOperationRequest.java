@@ -17,6 +17,7 @@
 package android.os.storage.operations;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -37,7 +38,6 @@ import java.lang.annotation.RetentionPolicy;
  *
  * @see android.os.storage.FileManager#enqueueOperation(FileOperationRequest)
  */
-@FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public final class FileOperationRequest implements Parcelable {
 
     /**
@@ -61,7 +61,7 @@ public final class FileOperationRequest implements Parcelable {
      */
     public static final int OPERATION_COPY = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"OPERATION_"},
             value = {OPERATION_MOVE, OPERATION_COPY})

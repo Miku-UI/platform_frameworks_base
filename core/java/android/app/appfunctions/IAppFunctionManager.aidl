@@ -23,16 +23,12 @@ import android.app.appfunctions.IGetAppFunctionActivityStatesCallback;
 import android.app.appfunctions.IIsAppFunctionEnabledCallback;
 import android.app.appfunctions.ISetAppFunctionEnabledCallback;
 import android.app.appfunctions.IExecuteAppFunctionCallback;
-import android.app.appfunctions.IOnAppFunctionAccessChangeListener;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.IObserveAppFunctionChangesCallback;
 import android.app.appfunctions.IGetAppFunctionStatesCallback;
 import android.app.appfunctions.AppFunctionName;
 import android.os.ICancellationSignal;
 import android.os.UserHandle;
-import android.content.Intent;
-import android.content.pm.SignedPackage;
-import android.content.pm.SignedPackageParcel;
 
 import java.util.List;
 /**
@@ -85,48 +81,9 @@ interface IAppFunctionManager {
         in ISetAppFunctionEnabledCallback callback
     );
 
-    int getAccessRequestState(
-        in String agentPackageName,
-        int agentUserId,
-        in String targetPackageName,
-        int targetUserId
-    );
-
-    int getAccessFlags(
-        in String agentPackageName,
-        int agentUserId,
-        in String targetPackageName,
-        int targetUserId
-    );
-
-    boolean updateAccessFlags(
-        in String agentPackageName,
-        int agentUserId,
-        in String targetPackageName,
-        int targetUserId,
-        int flagMask,
-        int flags
-    );
-
     void registerAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor, in IBinder activityToken);
 
     void unregisterAppFunctions(in String packageName, in List<String> functionIds, in IAppFunctionExecutor executor);
-
-    void revokeSelfAccess(in String targetPackageName);
-
-    List<String> getValidAgents(
-        int userId
-    );
-
-    List<String> getValidTargets(
-        int targetUserId
-    );
-
-    Intent createRequestAccessIntent(in String targetPackageName);
-
-    void addOnAccessChangedListener(IOnAppFunctionAccessChangeListener listener, int userId);
-
-    void removeOnAccessChangedListener(IOnAppFunctionAccessChangeListener listener, int userId);
 
     void getAppFunctionStates(
         in List<AppFunctionName> appFunctionNames,

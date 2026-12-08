@@ -29,8 +29,6 @@ import android.annotation.UserIdInt;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.os.UserHandle;
-import android.text.TextUtils;
-import android.util.Log;
 import android.view.Display;
 import android.view.inputmethod.ImeTracker;
 
@@ -104,11 +102,10 @@ public final class ImeTrackerService extends IImeTracker.Stub {
     final Object mLock = new Object();
 
     ImeTrackerService(@NonNull Handler handler) {
-        // TODO (b/459507608): add userId and displayId to metrics and proto definitions
         this(new History(), handler, DEFAULT_TIMEOUT_MS,
                 entry -> FrameworkStatsLog.write(FrameworkStatsLog.IME_REQUEST_FINISHED,
                 entry.mUid, entry.mDuration, entry.mType, entry.mStatus, entry.mReason,
-                entry.mOrigin, entry.mPhase, entry.mFromUser));
+                entry.mOrigin, entry.mPhase, entry.mFromUser, entry.mUserId, entry.mDisplayId));
     }
 
     @VisibleForTesting
@@ -321,6 +318,106 @@ public final class ImeTrackerService extends IImeTracker.Stub {
     }
 
     /**
+     * Called when an IME request branches out and the new branch should be tracked with a separate
+     * token.
+     *
+     * @param parentToken the token associated with the request at the branching moment.
+     * @param childToken the new token.
+     * @param phase the phase at which request branching occurred.
+     * @param startWallTimeMs the wall time in milliseconds when the token was created.
+     * @param startTimestampMs the time since boot in milliseconds when the token was created.
+     */
+    @Override
+    public void onFork(
+            @Nullable ImeTracker.Token parentToken,
+            @NonNull ImeTracker.Token childToken,
+            int phase,
+            long startWallTimeMs,
+            long startTimestampMs) {
+        synchronized (mLock) {
+            if (childToken == null) {
+                return;
+            }
+
+            final long childId = childToken.getId();
+            final String childTag = childToken.getTag();
+
+            if (parentToken == null) {
+                log("%s: onFork stemming from null token", childTag);
+            }
+
+            final long parentId = parentToken != null ? parentToken.getId() : -1;
+            final String parentTag = parentToken != null ? parentToken.getTag() : "null token";
+            final var parentEntry = parentToken != null ? mHistory.getActive(parentId) : null;
+
+            if (parentToken != null && parentEntry == null) {
+                log("%s: onFork stemming from unknown token %s", childTag, parentTag);
+            }
+
+            final int parentUid = parentEntry != null ? parentEntry.mUid : -1;
+            final int parentType =
+                    parentEntry != null ? parentEntry.mType : ImeTracker.TYPE_NOT_SET;
+            final int parentUserId =
+                    parentEntry != null ? parentEntry.mUserId : UserHandle.USER_NULL;
+            final int parentDisplayId =
+                    parentEntry != null ? parentEntry.mDisplayId : Display.INVALID_DISPLAY;
+
+            final var childEntry = mHistory.getActive(childId);
+            if (childEntry != null) {
+                if (!childEntry.mTag.equals(childTag)) {
+                    log("%s: onFork on previously finished token", childTag);
+                }
+                if (childEntry.mStarted) {
+                    log(
+                            "%s: onFork on previously started and not finished token: %s",
+                            childTag,
+                            childEntry.mTag);
+                }
+
+                childEntry.onStart(
+                        childTag,
+                        parentUid,
+                        parentType,
+                        ImeTracker.ORIGIN_NOT_SET,
+                        SoftInputShowHideReason.NOT_SET,
+                        false,
+                        parentUserId,
+                        parentDisplayId,
+                        startWallTimeMs,
+                        startTimestampMs);
+                childEntry.mPhase = phase;
+
+                if (childEntry.mFinished) {
+                    complete(childId, childEntry);
+                }
+            } else {
+                if (mHistory.isActiveFull()) {
+                    log("%s: onFork while active entries are full, not tracking the request",
+                            childTag);
+                    return;
+                }
+
+                final var newEntry = new History.Entry();
+                newEntry.onStart(
+                        childTag,
+                        parentUid,
+                        parentType,
+                        ImeTracker.ORIGIN_NOT_SET,
+                        SoftInputShowHideReason.NOT_SET,
+                        false,
+                        parentUserId,
+                        parentDisplayId,
+                        startWallTimeMs,
+                        startTimestampMs);
+                newEntry.mPhase = phase;
+
+                mHistory.putActive(childId, newEntry);
+                registerTimeout(childId, newEntry);
+            }
+        }
+    }
+
+    /**
      * Called when the IME request is updated with new data available in IMMS.
      *
      * @param statsToken        the token tracking the request.
@@ -415,14 +512,10 @@ public final class ImeTrackerService extends IImeTracker.Stub {
         mHandler.postDelayed(() -> onTimeout(id, entry), entry /* token */, mTimeoutMs);
     }
 
-    private static void log(@NonNull String messageString, @NonNull Object... args) {
-        if (android.tracing.Flags.imetrackerProtolog()) {
-            ProtoLog.i(IME_TRACKER, messageString, args);
-        } else {
-            // Log only to logcat
-            final var message = TextUtils.formatSimple(messageString, args);
-            Log.i(TAG, message);
-        }
+    @SuppressWarnings("ProtoLogNonConstantFormat")
+    @VisibleForTesting
+    void log(@NonNull String messageString, @NonNull Object... args) {
+        ProtoLog.i(IME_TRACKER, messageString, args);
     }
 
     /**

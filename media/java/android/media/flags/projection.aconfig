@@ -43,20 +43,16 @@ flag {
 
 flag {
     namespace: "media_projection"
-    name: "recording_overlay"
-    description: "Allows overlay recordings via MediaProjection"
-    bug: "395054309"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
+    name: "recording_overlay_stop_at_layer"
+    description: "Allows specifying a layer to stop the recording overlay at via MediaProjection"
+    bug: "501462919"
+    is_exported: true
 }
 
 flag {
     namespace: "media_projection"
-    name: "start_uid_check"
-    description: "Improves permission model when starting MediaProjection session"
-    bug: "419269649"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
+    name: "screen_recording_as_a_service"
+    description: "Enable screen recording as a service"
+    bug: "515671633"
+    is_exported: true
 }

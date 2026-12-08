@@ -16,20 +16,20 @@
 
 package android.graphics;
 
-import static com.android.text.flags.Flags.FLAG_DEPRECATE_ELEGANT_TEXT_HEIGHT_API;
 import static com.android.text.flags.Flags.FLAG_FIX_LINE_HEIGHT_FOR_LOCALE;
 import static com.android.text.flags.Flags.FLAG_LETTER_SPACING_JUSTIFICATION;
 import static com.android.text.flags.Flags.FLAG_TYPEFACE_REDESIGN_READONLY;
-import static com.android.text.flags.Flags.FLAG_VERTICAL_TEXT_LAYOUT;
 
 import android.annotation.ColorInt;
 import android.annotation.ColorLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Px;
+import android.annotation.RemovedFromApi;
 import android.annotation.Size;
 import android.app.compat.CompatChanges;
 import android.compat.annotation.ChangeId;
@@ -47,7 +47,6 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.internal.annotations.GuardedBy;
-import com.android.text.flags.Flags;
 
 import dalvik.annotation.optimization.CriticalNative;
 import dalvik.annotation.optimization.FastNative;
@@ -117,25 +116,27 @@ public class Paint {
     @GuardedBy("sCacheLock")
     private static final HashMap<String, Integer> sMinikinLocaleListIdCache = new HashMap<>();
 
-    /**
-     * @hide
-     */
+    @Hide
     public  int         mBidiFlags = BIDI_DEFAULT_LTR;
 
-    static final Style[] sStyleArray = {
-        Style.FILL, Style.STROKE, Style.FILL_AND_STROKE
-    };
-    static final Cap[] sCapArray = {
-        Cap.BUTT, Cap.ROUND, Cap.SQUARE
-    };
-    static final Join[] sJoinArray = {
-        Join.MITER, Join.ROUND, Join.BEVEL
-    };
-    static final Align[] sAlignArray = {
-        Align.LEFT, Align.CENTER, Align.RIGHT
-    };
+    // Use a holder to defer enum init that might be sensitive to static init ordering and dex
+    // layout optimizations.
+    private static class ClassAttributesHolder {
+        static final Style[] sStyleArray = {
+            Style.FILL, Style.STROKE, Style.FILL_AND_STROKE
+        };
+        static final Cap[] sCapArray = {
+            Cap.BUTT, Cap.ROUND, Cap.SQUARE
+        };
+        static final Join[] sJoinArray = {
+            Join.MITER, Join.ROUND, Join.BEVEL
+        };
+        static final Align[] sAlignArray = {
+            Align.LEFT, Align.CENTER, Align.RIGHT
+        };
+    }
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, value = {
             ANTI_ALIAS_FLAG,
@@ -260,7 +261,11 @@ public class Paint {
     public static final int SUBPIXEL_TEXT_FLAG  = 0x80;
     /** Legacy Paint flag, no longer used. */
     public static final int DEV_KERN_TEXT_FLAG  = 0x100;
-    /** @hide bit mask for the flag enabling subpixel glyph rendering for text */
+
+    /**
+     * bit mask for the flag enabling subpixel glyph rendering for text
+     */
+    @Hide
     public static final int LCD_RENDER_TEXT_FLAG = 0x200;
     /**
      * Paint flag that enables the use of bitmap fonts when drawing text.
@@ -274,7 +279,11 @@ public class Paint {
      * @see #setFlags(int)
      */
     public static final int EMBEDDED_BITMAP_TEXT_FLAG = 0x400;
-    /** @hide bit mask for the flag forcing freetype's autohinter on for text */
+
+    /**
+     * bit mask for the flag forcing freetype's autohinter on for text
+     */
+    @Hide
     public static final int AUTO_HINTING_TEXT_FLAG = 0x800;
 
     /**
@@ -293,7 +302,6 @@ public class Paint {
      * class and its subclasses are designed for horizontal text only and does not work for vertical
      * text.
      */
-    @FlaggedApi(FLAG_VERTICAL_TEXT_LAYOUT)
     public static final int VERTICAL_TEXT_FLAG = 0x1000;
 
     /**
@@ -376,73 +384,67 @@ public class Paint {
 
     /**
      * Bidi flag to set LTR paragraph direction.
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_LTR = 0x0;
 
     /**
      * Bidi flag to set RTL paragraph direction.
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_RTL = 0x1;
 
     /**
      * Bidi flag to detect paragraph direction via heuristics, defaulting to
      * LTR.
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_DEFAULT_LTR = 0x2;
 
     /**
      * Bidi flag to detect paragraph direction via heuristics, defaulting to
      * RTL.
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_DEFAULT_RTL = 0x3;
 
     /**
      * Bidi flag to override direction to all LTR (ignore bidi).
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_FORCE_LTR = 0x4;
 
     /**
      * Bidi flag to override direction to all RTL (ignore bidi).
-     *
-     * @hide
      */
+    @Hide
     public static final int BIDI_FORCE_RTL = 0x5;
 
     /**
      * Maximum Bidi flag value.
-     * @hide
      */
+    @Hide
     private static final int BIDI_MAX_FLAG_VALUE = BIDI_FORCE_RTL;
 
     /**
      * Mask for bidi flags.
-     * @hide
      */
+    @Hide
     private static final int BIDI_FLAG_MASK = 0x7;
 
     /**
      * Flag for getTextRunAdvances indicating left-to-right run direction.
-     * @hide
      */
+    @Hide
     public static final int DIRECTION_LTR = 0;
 
     /**
      * Flag for getTextRunAdvances indicating right-to-left run direction.
-     * @hide
      */
+    @Hide
     public static final int DIRECTION_RTL = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "CURSOR_" }, value = {
         CURSOR_AFTER, CURSOR_AT_OR_AFTER, CURSOR_BEFORE, CURSOR_AT_OR_BEFORE
     })
@@ -491,7 +493,7 @@ public class Paint {
      */
     private static final int CURSOR_OPT_MAX_VALUE = CURSOR_AT;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "START_HYPHEN_EDIT_" }, value = {
         START_HYPHEN_EDIT_NO_EDIT,
         START_HYPHEN_EDIT_INSERT_HYPHEN,
@@ -515,7 +517,7 @@ public class Paint {
      */
     public static final int START_HYPHEN_EDIT_INSERT_ZWJ = 0x02;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "END_HYPHEN_EDIT_" }, value = {
         END_HYPHEN_EDIT_NO_EDIT,
         END_HYPHEN_EDIT_REPLACE_WITH_HYPHEN,
@@ -753,13 +755,9 @@ public class Paint {
         setTextLocales(LocaleList.getAdjustedDefault());
         resetElegantTextHeight();
         mFontFeatureSettings = null;
-        if (com.android.text.flags.Flags.fixPaintResetInconsistency()) {
-            setFontVariationSettings(null);
-            setFontVariationOverride(null);
-            setTypeface(null);
-        } else {
-            mFontVariationSettings = null;
-        }
+        setFontVariationSettings(null);
+        setFontVariationOverride(null);
+        setTypeface(null);
 
         mShadowLayerRadius = 0.0f;
         mShadowLayerDx = 0.0f;
@@ -810,7 +808,7 @@ public class Paint {
         mShadowLayerColor = paint.mShadowLayerColor;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public void setCompatibilityScaling(float factor) {
         if (factor == 1.0) {
@@ -831,9 +829,8 @@ public class Paint {
      * is not thread-hostile to multiple threads calling this method. It
      * is still unsafe to attempt to change the Shader/ColorFilter/Xfermode while
      * another thread attempts to access the native object.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public synchronized long getNativeInstance() {
         boolean filter = isFilterBitmap();
@@ -863,16 +860,16 @@ public class Paint {
      * Return the bidi flags on the paint.
      *
      * @return the bidi flags on the paint
-     * @hide
      */
+    @Hide
     public int getBidiFlags() {
         return mBidiFlags;
     }
 
     /**
      * Set the bidi flags on the paint.
-     * @hide
      */
+    @Hide
     public void setBidiFlags(int flags) {
         // only flag value is the 3-bit BIDI control setting
         flags &= BIDI_FLAG_MASK;
@@ -1166,7 +1163,7 @@ public class Paint {
      * @return the paint's style setting (Fill, Stroke, StrokeAndFill)
      */
     public Style getStyle() {
-        return sStyleArray[nGetStyle(mNativePaint)];
+        return ClassAttributesHolder.sStyleArray[nGetStyle(mNativePaint)];
     }
 
     /**
@@ -1335,7 +1332,7 @@ public class Paint {
      *         style is Stroke or StrokeAndFill.
      */
     public Cap getStrokeCap() {
-        return sCapArray[nGetStrokeCap(mNativePaint)];
+        return ClassAttributesHolder.sCapArray[nGetStrokeCap(mNativePaint)];
     }
 
     /**
@@ -1354,7 +1351,7 @@ public class Paint {
      * @return the paint's Join.
      */
     public Join getStrokeJoin() {
-        return sJoinArray[nGetStrokeJoin(mNativePaint)];
+        return ClassAttributesHolder.sJoinArray[nGetStrokeJoin(mNativePaint)];
     }
 
     /**
@@ -1610,8 +1607,8 @@ public class Paint {
      * @return         the paint's rasterizer (or null)
      *
      * @deprecated Rasterizer is not supported by either the HW or PDF backends.
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public Rasterizer getRasterizer() {
         return null;
@@ -1628,8 +1625,8 @@ public class Paint {
      * @return           rasterizer
      *
      * @deprecated Rasterizer is not supported by either the HW or PDF backends.
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public Rasterizer setRasterizer(Rasterizer rasterizer) {
         return rasterizer;
@@ -1687,8 +1684,8 @@ public class Paint {
      * Checks if the paint has a shadow layer attached
      *
      * @return true if the paint has a shadow layer attached and false otherwise
-     * @hide
      */
+    @Hide
     public boolean hasShadowLayer() {
         return nHasShadowLayer(mNativePaint);
     }
@@ -1750,7 +1747,7 @@ public class Paint {
      * @return the paint's Align value for drawing text.
      */
     public Align getTextAlign() {
-        return sAlignArray[nGetTextAlign(mNativePaint)];
+        return ClassAttributesHolder.sAlignArray[nGetTextAlign(mNativePaint)];
     }
 
     /**
@@ -1869,7 +1866,6 @@ public class Paint {
      * fonts designed with corresponding vertical metrics.
      */
     @Deprecated
-    @FlaggedApi(FLAG_DEPRECATE_ELEGANT_TEXT_HEIGHT_API)
     public boolean isElegantTextHeight() {
         return nGetElegantTextHeight(mNativePaint) != ELEGANT_TEXT_HEIGHT_DISABLED;
     }
@@ -1897,13 +1893,9 @@ public class Paint {
      * vertical metrics.
      */
     @Deprecated
-    @FlaggedApi(FLAG_DEPRECATE_ELEGANT_TEXT_HEIGHT_API)
     public void setElegantTextHeight(boolean elegant) {
-        if (Flags.deprecateElegantTextHeightApi() && !elegant
-                && CompatChanges.isChangeEnabled(DEPRECATE_UI_FONT_ENFORCE)) {
-            if (!elegant) {
-                Log.w(TAG, "The elegant text height cannot be turned off.");
-            }
+        if (!elegant && CompatChanges.isChangeEnabled(DEPRECATE_UI_FONT_ENFORCE)) {
+            Log.w(TAG, "The elegant text height cannot be turned off.");
             return;
         }
         nSetElegantTextHeight(mNativePaint,
@@ -1916,9 +1908,8 @@ public class Paint {
      * From API {@link Build.VERSION_CODES#VANILLA_ICE_CREAM}, the default value will be true by
      * default if the app has a target SDK of API {@link Build.VERSION_CODES#VANILLA_ICE_CREAM} or
      * later.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @NoLogging
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.VANILLA_ICE_CREAM)
@@ -1929,9 +1920,8 @@ public class Paint {
      *
      * From API 36, the elegant text height will not be able to be overridden and always true if the
      * app has a target SDK of API 36 or later.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledSince(targetSdkVersion = 36)
     public static final long DEPRECATE_UI_FONT_ENFORCE = 349519475L;
@@ -2691,7 +2681,7 @@ public class Paint {
         nGetFontMetricsInt(mNativePaint, metrics, true);
     }
 
-    /** @hide */
+    @Hide
     public static final class RunInfo {
         private int mClusterCount = 0;
 
@@ -3313,8 +3303,8 @@ public class Paint {
      * @param offset the cursor position to move from
      * @param cursorOpt how to move the cursor
      * @return the offset of the next position, or -1
-     * @hide
      */
+    @Hide
     public int getTextRunCursor(@NonNull String text, @IntRange(from = 0) int contextStart,
             @IntRange(from = 0) int contextEnd, boolean isRtl, @IntRange(from = 0) int offset,
             @CursorOption int cursorOpt) {
@@ -3597,8 +3587,8 @@ public class Paint {
      * @param drawBounds the output parameter for the bounding box of drawing text, optional
      * @param runInfo the output parameter for storing run information.
      * @return width measurement between start and offset
-     * @hide TODO: Reorganize APIs
      */
+    @Hide
     public float getRunCharacterAdvance(@NonNull char[] text, int start, int end, int contextStart,
             int contextEnd, boolean isRtl, int offset,
             @Nullable float[] advances, int advancesIndex, @Nullable RectF drawBounds,
@@ -3681,8 +3671,8 @@ public class Paint {
      * @param drawBounds the output parameter for the bounding box of drawing text, optional
      * @param runInfo an optional output parameter for filling run information.
      * @return width measurement between start and offset
-     * @hide  TODO: Reorganize APIs
      */
+    @Hide
     public float getRunCharacterAdvance(@NonNull CharSequence text, int start, int end,
             int contextStart, int contextEnd, boolean isRtl, int offset,
             @Nullable float[] advances, int advancesIndex, @Nullable RectF drawBounds,

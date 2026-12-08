@@ -16,17 +16,15 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcel;
 
 import java.util.Objects;
 
-/**
- * Class used to identify the authority of the {@link EnforcingAdmin} for system.
- *
- * @hide
- */
+/** Class used to identify the authority of the {@link EnforcingAdmin} for system. */
+@Hide
 public final class SystemAuthority extends Authority {
 
     private final String mSystemEntity;
@@ -35,8 +33,8 @@ public final class SystemAuthority extends Authority {
      * Creates an authority that represents a system entity.
      *
      * @param systemEntity String that uniquely identifies the system entity. Package name is a
-     *                     standard choice, if you need finer granularity, include a class name or
-     *                     some other suffix.
+     *     standard choice, if you need finer granularity, include a class name or some other
+     *     suffix.
      */
     public SystemAuthority(@NonNull String systemEntity) {
         Objects.requireNonNull(systemEntity, "systemEntity must not be null");

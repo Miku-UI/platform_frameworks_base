@@ -17,12 +17,16 @@
 package android.animation;
 
 import android.annotation.CallSuper;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.content.res.Resources;
 import android.graphics.Path;
 import android.graphics.PointF;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 import android.util.Property;
+import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
 
 /**
@@ -66,6 +70,7 @@ import android.view.animation.AccelerateDecelerateInterpolator;
  * @see #setPropertyName(String)
  *
  */
+@RavenwoodKeepWholeClass
 public final class ObjectAnimator extends ValueAnimator {
     private static final String LOG_TAG = "ObjectAnimator";
 
@@ -78,6 +83,7 @@ public final class ObjectAnimator extends ValueAnimator {
     private Property mProperty;
 
     private boolean mAutoCancel = false;
+    private String mCachedTraceName;
 
     /**
      * Sets the name of the property that will be animated. This name is used to derive
@@ -116,6 +122,7 @@ public final class ObjectAnimator extends ValueAnimator {
             mValuesMap.put(propertyName, valuesHolder);
         }
         mPropertyName = propertyName;
+        mCachedTraceName = null;
         // New property/values/target should cause re-initialization prior to starting
         mInitialized = false;
     }
@@ -140,6 +147,7 @@ public final class ObjectAnimator extends ValueAnimator {
         if (mProperty != null) {
             mPropertyName = property.getName();
         }
+        mCachedTraceName = null;
         mProperty = property;
         // New property/values/target should cause re-initialization prior to starting
         mInitialized = false;
@@ -181,9 +189,36 @@ public final class ObjectAnimator extends ValueAnimator {
         return propertyName;
     }
 
+    /**
+     * This is only evaluated if tracing is enabled, so the expensive string building
+     * and resource lookup only happen when necessary.
+     */
+    @Hide
     @Override
-    String getNameForTrace() {
-        return "animator:" + getPropertyName();
+    public String getNameForTrace() {
+        if (mCachedTraceName == null) {
+            Object target = getTarget();
+            mCachedTraceName = "animator:" + (target != null ? getTargetString(target) + ":" : "")
+                    + getPropertyName();
+        }
+        return mCachedTraceName;
+    }
+
+    private String getTargetString(Object target) {
+        String name = target.getClass().getSimpleName();
+        if (!(target instanceof View)) {
+            return name;
+        }
+        View view = (View) target;
+        int id = view.getId();
+        if (id == View.NO_ID) {
+            return name;
+        }
+        try {
+            return name + "(id/" + view.getResources().getResourceEntryName(id) + ")";
+        } catch (Resources.NotFoundException e) {
+            return name;
+        }
     }
 
     /**
@@ -924,6 +959,7 @@ public final class ObjectAnimator extends ValueAnimator {
                 cancel();
             }
             mTarget = target;
+            mCachedTraceName = null;
             // New target should cause re-initialization prior to starting
             mInitialized = false;
         }

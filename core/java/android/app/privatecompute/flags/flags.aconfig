@@ -1,24 +1,93 @@
 package: "android.app.privatecompute.flags"
 container: "system"
 
+
 flag {
-    name: "enable_pcc_framework_support"
+    name: "enable_pcc_wearable_sensing_service"
+    namespace: "private_compute"
+    description: "Enables the use of PCC framework components by the WearableSensingService"
+    bug: "498288895"
+}
+
+flag {
+    name: "enable_pcc_assistant_egress"
     is_exported: true
     namespace: "private_compute"
-    description: "Enable framework support for private compute core"
-    bug: "430201829"
+    description: "Enable egress routing support and consent validation for PCC sandbox"
+    bug: "507469257"
 }
 
 flag {
-    name: "adopt_pcc_framework_for_hotword_detection"
+    name: "enable_intent_classification"
+    is_exported: true
     namespace: "private_compute"
-    description: "Adopt PCC framework for hotword detection"
-    bug: "451580175"
+    description: "Enable egress query intent classification"
+    bug: "507469257"
 }
 
 flag {
-    name: "enable_allow_component_access"
+    name: "enable_pcc_framework_support_v2"
     namespace: "private_compute"
-    description: "Enables the <allow-component-access> manifest tag, which allows an application to define a specific set of other components it is permitted to associate with."
-    bug: "454054660"
+    description: "Enable framework support for private compute core features in 26 Q4"
+    bug: "507736524"
+}
+
+flag {
+    name: "enable_pcc_audit_log_pcc_to_pcs_logging"
+    namespace: "private_compute"
+    description: "Bugfix: Log PCC to PCS transactions in the Audit Log."
+    bug: "520392957"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+# Deprecated: Do not use. Superseded by implement_backoff_on_pcc_service_crash_v2.
+flag {
+    name: "implement_backoff_on_pcc_service_crash"
+    namespace: "private_compute"
+    description: "Defer unbinding private compute services on crash to allow auto-restart and backoff."
+    bug: "507736524"
+}
+
+flag {
+    name: "implement_backoff_on_pcc_service_crash_v2"
+    namespace: "private_compute"
+    description: "Defer unbinding private compute services on crash to allow auto-restart and backoff."
+    bug: "507736524"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_pcc_auditability_updates"
+    is_exported: true
+    namespace: "private_compute"
+    description: "Enable Audit mode changes to support Assistant Egress work, support a user-facing dashboard, and other fixes."
+    bug: "507469257"
+}
+
+flag {
+    name: "pcc_permission_changes_v2"
+    namespace: "private_compute"
+    description: "Support usesPermissionFlags=privateComputeCoreOnly"
+    is_exported: true
+    bug: "507736524"
+}
+
+flag {
+    name: "pcc_caller_checks_changes"
+    is_exported: true
+    namespace: "private_compute"
+    description: "Expose APIs needed for PCC caller checks as public APIs and flag guard related caller check fixes"
+    bug: "507736524"
+}
+
+flag {
+    name: "enable_pcc_data_directory_apis"
+    is_exported: true
+    namespace: "files"
+    description: "Expose Environment APIs for PCC data directories as @SystemApi"
+    bug: "491398745"
 }

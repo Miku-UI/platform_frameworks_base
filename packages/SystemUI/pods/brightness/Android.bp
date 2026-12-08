@@ -15,7 +15,6 @@
 
 package {
     default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
-    default_visibility: [":__subpackages__"],
 }
 
 java_library {
@@ -23,11 +22,13 @@ java_library {
     defaults: ["sysui_api"],
 
     static_libs: [
-        "androidx.annotation_annotation",
-        "kotlinx_coroutines",
-        "com.android.systemui.util.kotlin",
-        "com.android.systemui.util.policy-api",
+        // go/keep-sorted start
         "SettingsLibDisplayUtils",
+        "androidx.annotation_annotation",
+        "com.android.systemui.util.kotlin_api",
+        "com.android.systemui.util.policy_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
     ],
 }
 
@@ -36,13 +37,21 @@ java_library {
     defaults: ["sysui_main"],
 
     static_libs: [
+        // go/keep-sorted start
+        "SettingsLibDisplayUtils",
+        "SettingsLibRestrictedLockUtils",
+        "SystemUI-shared-utils",
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
+        "SystemUIPluginLib",
+        "SystemUISharedLib",
         "androidx.annotation_annotation",
         "com.android.systemui.brightness_api",
-        "com.android.systemui.user.data-api",
-        "com.android.systemui.util.kotlin",
-        "com.android.systemui.util.policy-api",
+        "com.android.systemui.user.data_api",
+        "com.android.systemui.util.kotlin_api",
+        "com.android.systemui.util.policy_api",
         "kotlinx_coroutines",
-        "SystemUISharedLib",
+        // go/keep-sorted end
     ],
 }
 
@@ -51,7 +60,9 @@ java_library {
     defaults: ["sysui_dagger"],
 
     static_libs: [
+        // go/keep-sorted start
         "com.android.systemui.brightness_main",
+        // go/keep-sorted end
     ],
 }
 
@@ -60,8 +71,20 @@ java_library {
     defaults: ["sysui_testlib"],
 
     static_libs: [
+        // go/keep-sorted start
+        "SettingsLibDisplayUtils",
+        "SettingsLibRestrictedLockUtils",
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
+        "SystemUIPluginLib",
+        "SystemUISharedLib",
+        "com.android.systemui.brightness_api",
         "com.android.systemui.brightness_main",
-        "com.android.systemui.log.table-api",
+        "com.android.systemui.log.table_api",
+        "com.android.systemui.user.data_api",
+        "com.android.systemui.util.policy_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
     ],
 }
 

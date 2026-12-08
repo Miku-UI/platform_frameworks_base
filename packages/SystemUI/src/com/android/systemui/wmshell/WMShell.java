@@ -23,11 +23,13 @@ import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_D
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_DISABLE_GESTURE_PIP_ANIMATING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_DISABLE_GESTURE_SPLIT_INVOCATION;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_FREEFORM_ACTIVE_IN_DESKTOP_MODE;
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_HOME_SCREEN_PEEKING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_ONE_HANDED_ACTIVE;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_SETTINGS_EXPANDED;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING_OCCLUDED;
+import static com.android.window.flags.Flags.enableHomeScreenPeeking;
 
 import android.content.Context;
 import android.content.pm.UserInfo;
@@ -64,6 +66,7 @@ import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.wm.shell.dagger.WMComponent;
 import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.desktopmode.data.DesktopRepository;
+import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekState;
 import com.android.wm.shell.onehanded.OneHanded;
 import com.android.wm.shell.onehanded.OneHandedEventCallback;
 import com.android.wm.shell.onehanded.OneHandedTransitionCallback;
@@ -511,6 +514,31 @@ public final class WMShell implements
                 desktopMode.moveFocusedTaskToStageSplit(displayId, leftOrTop);
             }
         });
+        if (enableHomeScreenPeeking()) {
+            desktopMode.addPeekStateListener(
+                    new DesktopHomeScreenPeekState.OnPeekStateChangeListener() {
+                        @Override
+                        public void onPeekStarted(int deskId) {
+                            updatePeekState(/* isPeeking= */ true);
+                        }
+
+                        @Override
+                        public void onUnpeekFinished(int deskId) {
+                            updatePeekState(/* isPeeking= */ false);
+                        }
+
+                        private void updatePeekState(boolean isPeeking) {
+                            // SysUiState updates only on the default display. Update if
+                            // onSystemUiStateChanged is updated in TISBinder.
+                            int displayId = mDisplayTracker.getDefaultDisplayId();
+                            SysUiState sysUiState = mPerDisplaySysUiStateRepository.get(displayId);
+                            if (sysUiState != null) {
+                                sysUiState.setFlag(SYSUI_STATE_HOME_SCREEN_PEEKING,
+                                        isPeeking).commitUpdate();
+                            }
+                        }
+                    });
+        }
     }
 
     @VisibleForTesting
@@ -534,7 +562,7 @@ public final class WMShell implements
         Log.d(TAG, "Dumping with args: " + String.join(", ", args));
 
         // Strip out the SysUI "dependency" arg before sending to WMShell
-        if (args[0].equals("dependency")) {
+        if (args.length > 0 && args[0].equals("dependency")) {
             args = Arrays.copyOfRange(args, 1, args.length);
         }
 

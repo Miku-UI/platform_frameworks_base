@@ -16,8 +16,10 @@
 
 package android.animation;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -99,6 +101,7 @@ import java.util.Map;
  * and CHANGE_DISAPPEARING animations to null, and setting the startDelay of the
  * other animations appropriately.</p>
  */
+@RavenwoodKeepWholeClass
 public class LayoutTransition {
 
     /**
@@ -1009,9 +1012,8 @@ public class LayoutTransition {
      * that this transition should be started. The parent informs its ViewAncestor, which then
      * starts the transition after the current layout/measurement phase, just prior to drawing
      * the view hierarchy.
-     *
-     * @hide
      */
+    @Hide
     public void startChangingAnimations() {
         LinkedHashMap<View, Animator> currentAnimCopy =
                 (LinkedHashMap<View, Animator>) currentChangingAnimations.clone();
@@ -1028,9 +1030,8 @@ public class LayoutTransition {
      * startChangingAnimations() which is called when the window the transition is playing in
      * is not visible. We need to make sure the animations put their targets in their end states
      * and that the transition finishes to remove any mid-process state (such as isRunning()).
-     *
-     * @hide
      */
+    @Hide
     public void endChangingAnimations() {
         LinkedHashMap<View, Animator> currentAnimCopy =
                 (LinkedHashMap<View, Animator>) currentChangingAnimations.clone();
@@ -1069,9 +1070,8 @@ public class LayoutTransition {
      * but end() the visibility animations. This is because this method is currently called
      * in the context of starting a new transition, so we want to move things from their mid-
      * transition positions, but we want them to have their end-transition visibility.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P)
     public void cancel() {
         if (currentChangingAnimations.size() > 0) {
@@ -1105,9 +1105,8 @@ public class LayoutTransition {
      * but end() the visibility animations. This is because this method is currently called
      * in the context of starting a new transition, so we want to move things from their mid-
      * transition positions, but we want them to have their end-transition visibility.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P)
     public void cancel(int transitionType) {
         switch (transitionType) {
@@ -1297,9 +1296,8 @@ public class LayoutTransition {
      * the CHANGE_APPEARING and CHANGE_DISAPPEARING transitions).
      *
      * @param parent The ViewGroup whose layout() method has been called.
-     *
-     * @hide
      */
+    @Hide
     public void layoutChange(ViewGroup parent) {
         if (parent.getWindowVisibility() != View.VISIBLE) {
             return;

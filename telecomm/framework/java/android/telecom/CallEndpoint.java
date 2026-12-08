@@ -16,6 +16,8 @@
 
 package android.telecom;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.os.Parcel;
@@ -33,12 +35,14 @@ import java.util.UUID;
  * Encapsulates the endpoint where call media can flow
  */
 public final class CallEndpoint implements Parcelable {
-    /** @hide */
+
+    @Hide
     public static final int ENDPOINT_OPERATION_SUCCESS = 0;
-    /** @hide */
+
+    @Hide
     public static final int ENDPOINT_OPERATION_FAILED = 1;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({TYPE_UNKNOWN, TYPE_EARPIECE, TYPE_BLUETOOTH, TYPE_WIRED_HEADSET, TYPE_SPEAKER,
             TYPE_STREAMING})
@@ -63,9 +67,17 @@ public final class CallEndpoint implements Parcelable {
     public static final int TYPE_STREAMING     = 5;
 
     /**
-     * Error message attached to IllegalArgumentException when the endpoint name or id is null.
-     * @hide
+     * Used to reset the previous request and go with the system default call endpoint.
      */
+    @FlaggedApi(android.telecom.flags.Flags.FLAG_RESET_CALL_ENDPOINT)
+    @NonNull
+    public static final CallEndpoint BASELINE_ENDPOINT =
+            new CallEndpoint("none", 0, new ParcelUuid(UUID.randomUUID()));
+
+    /**
+     * Error message attached to IllegalArgumentException when the endpoint name or id is null.
+     */
+    @Hide
     private static final String CALLENDPOINT_NAME_ID_NULL_ERROR =
             "CallEndpoint name cannot be null.";
 
@@ -99,12 +111,12 @@ public final class CallEndpoint implements Parcelable {
         this.mIdentifier = id;
     }
 
-    /** @hide */
+    @Hide
     public CallEndpoint(@NonNull CharSequence name, @EndpointType int type) {
         this(name, type, new ParcelUuid(UUID.randomUUID()));
     }
 
-    /** @hide */
+    @Hide
     public CallEndpoint(CallEndpoint endpoint) {
         // Ensure that endpoint name and id are non-null.
         if (endpoint.getEndpointName() == null || endpoint.getIdentifier() == null) {
@@ -179,11 +191,13 @@ public final class CallEndpoint implements Parcelable {
      *
      * @param endpointType to convert into a string.
      * @return String representation of the provided endpoint type.
-     * @hide
      */
+    @Hide
     @NonNull
     public static String endpointTypeToString(int endpointType) {
         switch (endpointType) {
+            case 0:
+                return "BASELINE";
             case TYPE_EARPIECE:
                 return "EARPIECE";
             case TYPE_BLUETOOTH:

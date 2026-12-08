@@ -120,7 +120,7 @@ class BubbleViewInfoTest : ShellTestCase() {
                 mock<UserManager>(),
                 mainExecutor,
             )
-        bubblePositioner = BubblePositioner(context, windowManager)
+        bubblePositioner = BubblePositioner(context, windowManager, featureConfig)
         val bubbleLogger = mock<BubbleLogger>()
         bubbleAppInfoProvider = PackageManagerBubbleAppInfoProvider()
         val bubbleData =
@@ -131,7 +131,6 @@ class BubbleViewInfoTest : ShellTestCase() {
                 BubbleEducationController(context),
                 bubbleAppInfoProvider,
                 mainExecutor,
-                bgExecutor,
             )
         val surfaceSynchronizer = { obj: Runnable -> obj.run() }
         userResolver = BubbleUserResolver { userId -> BubbleUserInfo(userId, userType) }
@@ -191,6 +190,7 @@ class BubbleViewInfoTest : ShellTestCase() {
                 bubbleController,
                 mainExecutor,
                 bubbleSessionTracker,
+                bubbleLogger,
             )
         bubbleBarLayerView =
             BubbleBarLayerView(

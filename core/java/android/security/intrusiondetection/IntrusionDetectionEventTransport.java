@@ -16,22 +16,14 @@
 
 package android.security.intrusiondetection;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
-import android.annotation.SystemApi;
 import android.annotation.SuppressLint;
-import android.content.ComponentName;
-import android.content.Context;
+import android.annotation.SystemApi;
 import android.os.IBinder;
-import android.util.CloseGuard;
-
-import android.security.Flags;
-import android.security.intrusiondetection.IntrusionDetectionEvent;
 import android.security.intrusiondetection.IIntrusionDetectionEventTransport;
 
 import com.android.internal.infra.AndroidFuture;
 
-import java.lang.AutoCloseable;
 import java.util.List;
 
 /**
@@ -54,11 +46,8 @@ import java.util.List;
  * - {@link IIntrusionDetectionEventTransport}: The underlying AIDL interface
  *     for interacting with transport implementations.
  * - {@link IntrusionDetectionEvent}: Represents a single event.
- *
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_AFL_API)
 @SuppressLint("NotCloseable")
 public class IntrusionDetectionEventTransport {
     IIntrusionDetectionEventTransport mBinderImpl = new TransportImpl();

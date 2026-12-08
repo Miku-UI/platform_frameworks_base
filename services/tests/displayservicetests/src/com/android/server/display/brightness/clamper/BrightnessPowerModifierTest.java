@@ -205,6 +205,75 @@ public class BrightnessPowerModifierTest {
     }
 
     @Test
+    public void testPowerThrottling_screenOffResetCap() throws RemoteException {
+        // Start with Temperature.THROTTLING_LIGHT
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestHandler.flush();
+
+        // update a new device config for power-throttling.
+        float powerQuota = 100f;
+        float avgPowerConsumed = 200f;
+        onDisplayChanged(
+                List.of(new ThrottlingLevel(PowerManager.THERMAL_STATUS_LIGHT, powerQuota)));
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(avgPowerConsumed);
+
+        float expectedBrightnessCap = (powerQuota / avgPowerConsumed) * DEFAULT_BRIGHTNESS;
+        mTestHandler.flush();
+
+        // Cap should be 0.3
+        assertModifierState(DEFAULT_BRIGHTNESS, expectedBrightnessCap, expectedBrightnessCap,
+                CUSTOM_ANIMATION_RATE, true);
+
+        // Screen goes off (brightness = 0.0)
+        DisplayBrightnessState.Builder stateBuilder = DisplayBrightnessState.builder();
+        stateBuilder.setBrightness(0.0f);
+        mModifier.apply(mMockRequest, stateBuilder);
+
+        // Trigger PMIC change, power is still under quota (e.g. 50f)
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(50f);
+        mTestHandler.flush();
+
+        // The cap should be reset to BRIGHTNESS_MAX (1.0) when the screen is off.
+        assertModifierState(0.0f, BRIGHTNESS_MAX, 0.0f, CUSTOM_ANIMATION_RATE_NOT_SET, false);
+    }
+
+    @Test
+    public void testPowerThrottling_underQuotaKeepCap() throws RemoteException {
+        // Start with Temperature.THROTTLING_LIGHT (quota 100)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestHandler.flush();
+
+        float powerQuota = 100f;
+        float avgPowerConsumed = 200f;
+        onDisplayChanged(
+                List.of(new ThrottlingLevel(PowerManager.THERMAL_STATUS_LIGHT, powerQuota)));
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(avgPowerConsumed);
+
+        float expectedBrightnessCap = (powerQuota / avgPowerConsumed) * DEFAULT_BRIGHTNESS;
+        mTestHandler.flush();
+
+        // Cap should be 0.3
+        assertModifierState(DEFAULT_BRIGHTNESS, expectedBrightnessCap, expectedBrightnessCap,
+                CUSTOM_ANIMATION_RATE, true);
+
+        // User dims screen manually below the cap (e.g. to 0.2f)
+        float userBrightness = 0.2f;
+        DisplayBrightnessState.Builder stateBuilder = DisplayBrightnessState.builder();
+        stateBuilder.setBrightness(userBrightness);
+        mModifier.apply(mMockRequest, stateBuilder);
+
+        // Trigger PMIC change, power is under quota (e.g. 80f)
+        // Calculated cap would be (100 / 80) * 0.2 = 0.25 (which is lower than previous cap 0.3).
+        // The cap should NOT shrink to 0.25, it should stay 0.3.
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(80f);
+        mTestHandler.flush();
+
+        // Cap should stay 0.3, not shrink to 0.25
+        assertModifierState(userBrightness, expectedBrightnessCap, userBrightness,
+                CUSTOM_ANIMATION_RATE_NOT_SET, true);
+    }
+
+    @Test
     public void testThermalThrottlingRemoveBrightnessCap() throws RemoteException {
         // Start with Temperature.THROTTLING_LIGHT
         mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
@@ -226,7 +295,7 @@ public class BrightnessPowerModifierTest {
                 CUSTOM_ANIMATION_RATE, true);
 
         // Get the listener and notify it back to Temperature.THROTTLING_NONE
-        BrightnessPowerModifier.ThermalLevelListener listener = mModifier.getThermalLevelListener();
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
         listener.notifyThrottling(
                 new Temperature(20f, Temperature.TYPE_SKIN, "test_skin_temp",
                         Temperature.THROTTLING_NONE));
@@ -235,6 +304,187 @@ public class BrightnessPowerModifierTest {
         // Modifier should not be active anymore, no throttling
         assertModifierState(DEFAULT_BRIGHTNESS,
                 BRIGHTNESS_MAX, DEFAULT_BRIGHTNESS, CUSTOM_ANIMATION_RATE_NOT_SET, false);
+    }
+
+    @Test
+    public void testPmicMonitorActivationDeactivation() {
+        // Start with Temperature.THROTTLING_NONE
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_NONE);
+        mTestHandler.flush();
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isTrue();
+
+        // Notify LIGHT throttling
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
+        listener.notifyThrottling(
+                new Temperature(30f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_LIGHT));
+        mTestHandler.flush();
+
+        // Verify PMIC monitor started
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isFalse();
+
+        // Notify NONE throttling
+        listener.notifyThrottling(
+                new Temperature(20f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_NONE));
+        mTestHandler.flush();
+
+        // Verify PMIC monitor stopped
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isTrue();
+    }
+
+    @Test
+    public void testNotifyThrottling_IgnoredBeforeStart() {
+        // Create a new modifier but don't flush the handler.
+        // The start() task is posted but not yet executed, so mStarted is false.
+        BrightnessPowerModifier modifier = new BrightnessPowerModifier(mTestInjector, mTestHandler,
+                mMockClamperChangeListener, ClamperTestUtilsKt.createDisplayDeviceData(
+                mMockDisplayDeviceConfig, mMockBinder, DISPLAY_ID, DisplayDeviceConfig.DEFAULT_ID,
+                DisplayDeviceConfig.DEFAULT_ID), DEFAULT_BRIGHTNESS);
+
+        ThermalStatusObserver listener = modifier.getThermalStatusObserver();
+
+        // Notify LIGHT throttling
+        listener.notifyThrottling(
+                new Temperature(30f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_LIGHT));
+
+        // Flush constructor's start() task
+        mTestHandler.flush();
+
+        // Verify PMIC monitor was NOT started because notifyThrottling returned early
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isTrue();
+    }
+
+    @Test
+    public void testNotifyThrottling_IgnoredAfterStop() {
+        // mModifier is already started in setUp()
+        mModifier.stop();
+        mTestHandler.flush();
+
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
+
+        // Notify LIGHT throttling after stop
+        listener.notifyThrottling(
+                new Temperature(30f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_LIGHT));
+        mTestHandler.flush();
+
+        // Verify PMIC monitor remains stopped
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isTrue();
+    }
+
+    @Test
+    public void testNotifyThrottling_ActiveWhenStarted() {
+        // Normal started state
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
+        listener.notifyThrottling(
+                new Temperature(30f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_LIGHT));
+        mTestHandler.flush();
+
+        // Verify PMIC monitor is started
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isFalse();
+    }
+
+    @Test
+    public void testNotifyThrottling_ResetsPowerWhenNone() {
+        // Start with LIGHT throttling
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
+        listener.notifyThrottling(
+                new Temperature(30f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_LIGHT));
+        mTestHandler.flush();
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isFalse();
+
+        // Transition to NONE
+        listener.notifyThrottling(
+                new Temperature(20f, Temperature.TYPE_SKIN, "test_skin_temp",
+                        Temperature.THROTTLING_NONE));
+        mTestHandler.flush();
+
+        // Verify PMIC monitor stopped and brightness cap is max
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isTrue();
+        assertModifierState(DEFAULT_BRIGHTNESS, BRIGHTNESS_MAX, DEFAULT_BRIGHTNESS,
+                CUSTOM_ANIMATION_RATE_NOT_SET, false);
+    }
+
+    @Test
+    public void testNotifyThrottling_RedundantActivationPrevention() {
+        ThermalStatusObserver listener = mModifier.getThermalStatusObserver();
+
+        // Send multiple LIGHT signals
+        listener.notifyThrottling(new Temperature(30f, Temperature.TYPE_SKIN, "t",
+                Temperature.THROTTLING_LIGHT));
+        listener.notifyThrottling(new Temperature(31f, Temperature.TYPE_SKIN, "t",
+                Temperature.THROTTLING_LIGHT));
+        listener.notifyThrottling(new Temperature(32f, Temperature.TYPE_SKIN, "t",
+                Temperature.THROTTLING_LIGHT));
+
+        mTestHandler.flush();
+
+        // Verify monitor is started (logic checks for stop state before posting,
+        // so redundant posts are avoided if monitor is already active)
+        assertThat(mTestInjector.mCapturedPmicMonitor.isStopped()).isFalse();
+    }
+
+    @Test
+    public void testThermalCapReleasedOnCapIncrease() {
+        onDisplayChanged(List.of(
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_LIGHT, 100f, 0.3f),
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_SEVERE, 10f, 0.1f)
+        ));
+
+        // 1. Enter severe throttling (cap = 0.1)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_SEVERE);
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(1000f);
+        mTestHandler.flush();
+
+        ModifiersAggregatedState state = new ModifiersAggregatedState();
+        mModifier.applyStateChange(state);
+        assertThat(state.mMaxBrightness).isEqualTo(0.1f);
+        assertThat(state.mThermalCapReleased).isFalse();
+
+        // 2. Transition to light throttling (cap increases 0.1 -> 0.3)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestHandler.flush();
+
+        ModifiersAggregatedState state2 = new ModifiersAggregatedState();
+        mModifier.applyStateChange(state2);
+        assertThat(state2.mMaxBrightness).isEqualTo(0.3f);
+        assertThat(state2.mThermalCapReleased).isTrue();
+
+        // 3. Next cycle without cap increase should reset one-shot flag
+        ModifiersAggregatedState state3 = new ModifiersAggregatedState();
+        mModifier.applyStateChange(state3);
+        assertThat(state3.mThermalCapReleased).isFalse();
+    }
+
+    @Test
+    public void testThermalCapNotReleasedOnCapDecrease() {
+        onDisplayChanged(List.of(
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_LIGHT, 100f, 0.3f),
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_SEVERE, 10f, 0.1f)
+        ));
+
+        // 1. Enter light throttling (cap = 0.3)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(1000f);
+        mTestHandler.flush();
+
+        ModifiersAggregatedState state = new ModifiersAggregatedState();
+        mModifier.applyStateChange(state);
+        assertThat(state.mMaxBrightness).isEqualTo(0.3f);
+        assertThat(state.mThermalCapReleased).isFalse();
+
+        // 2. Transition to severe throttling (cap decreases 0.3 -> 0.1)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_SEVERE);
+        mTestHandler.flush();
+
+        ModifiersAggregatedState state2 = new ModifiersAggregatedState();
+        mModifier.applyStateChange(state2);
+        assertThat(state2.mMaxBrightness).isEqualTo(0.1f);
+        assertThat(state2.mThermalCapReleased).isFalse();
     }
 
     private void onDisplayChanged(List<ThrottlingLevel> throttlingLevels) {
@@ -275,9 +525,64 @@ public class BrightnessPowerModifierTest {
         assertThat(stateBuilder.getCustomAnimationRate()).isEqualTo(customAnimationRate);
     }
 
+    @Test
+    public void testPowerThrottlingWithPerLevelBrightnessFloor() throws RemoteException {
+        // Setup throttling levels with per-level caps
+        // light: floor 0.3
+        // moderate: floor 0.2
+        // severe: floor not specified (should fall back to global floor 0.1)
+        onDisplayChanged(List.of(
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_LIGHT, 100f, 0.3f),
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_MODERATE, 50f, 0.2f),
+                new ThrottlingLevel(PowerManager.THERMAL_STATUS_SEVERE, 10f)
+        ));
+
+        // Scenario 1: LIGHT throttling, calculated cap is very low (0.03), should clamp to per-level floor (0.3)
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(2000f); // cap = (100/2000)*0.6 = 0.03 -> clamped to 0.3
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.3f, 0.3f, CUSTOM_ANIMATION_RATE, true);
+
+        // Scenario 2: Transition to MODERATE throttling.
+        // New quota = 50, old power = 2000 -> calculated cap = (50/2000)*0.6 = 0.015 -> clamped to moderate floor (0.2)
+        // Cap changes 0.3 -> 0.2, but already throttled, so should NOT set custom animation rate.
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_MODERATE);
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.2f, 0.2f, CUSTOM_ANIMATION_RATE_NOT_SET, true);
+
+        // Scenario 2b: Power updates to 1000f.
+        // Calculated cap = (50/1000)*0.6 = 0.03 -> clamped to 0.2.
+        // Cap does not change (remains 0.2), should NOT animate.
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(1000f);
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.2f, 0.2f, CUSTOM_ANIMATION_RATE_NOT_SET, true);
+
+        // Scenario 3: Transition to SEVERE throttling (no per-level floor, falls back to global floor 0.1)
+        // New quota = 10, old power = 1000 -> calculated cap = (10/1000)*0.6 = 0.006 -> clamped to global floor (0.1)
+        // Cap changes 0.2 -> 0.1, but already throttled, so should NOT set custom animation rate.
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_SEVERE);
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.1f, 0.1f, CUSTOM_ANIMATION_RATE_NOT_SET, true);
+
+        // Scenario 4: Transition back to LIGHT throttling.
+        // New quota = 100, old power = 1000 -> calculated cap = (100/1000)*0.6 = 0.06 -> clamped to light floor (0.3)
+        // Cap changes 0.1 -> 0.3, but already throttled, so should NOT set custom animation rate.
+        mTestInjector.mCapturedPmicMonitor.setThermalStatus(Temperature.THROTTLING_LIGHT);
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.3f, 0.3f, CUSTOM_ANIMATION_RATE_NOT_SET, true);
+
+        // Scenario 4b: Power decreases to 60f (under quota 100f, allows relaxing the cap)
+        // Calculated cap = (100/60)*0.3 = 0.5 -> should relax cap to 0.5.
+        // Cap changes 0.3 -> 0.5, but already throttled, so should NOT set custom animation rate.
+        mTestInjector.mCapturedPmicMonitor.setAvgPowerConsumed(60f);
+        mTestHandler.flush();
+        assertModifierState(DEFAULT_BRIGHTNESS, 0.5f, 0.5f, CUSTOM_ANIMATION_RATE_NOT_SET, true);
+    }
+
     private static class TestPmicMonitor extends PmicMonitor {
         private Temperature mCurrentTemperature;
         private float mCurrentAvgPower;
+        private boolean mIsStopped = true;
 
         private final PowerChangeListener mListener;
         TestPmicMonitor(PowerChangeListener listener,
@@ -293,6 +598,21 @@ public class BrightnessPowerModifierTest {
         public void setThermalStatus(@Temperature.ThrottlingStatus int status) {
             mCurrentTemperature = new Temperature(100, Temperature.TYPE_SKIN, "test_temp", status);
             mListener.onChanged(mCurrentAvgPower, mCurrentTemperature.getStatus());
+        }
+
+        @Override
+        public void start() {
+            mIsStopped = false;
+        }
+
+        @Override
+        public void stop() {
+            mIsStopped = true;
+        }
+
+        @Override
+        public boolean isStopped() {
+            return mIsStopped;
         }
     }
 

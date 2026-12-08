@@ -16,6 +16,7 @@
 
 package android.view.translation;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -64,12 +65,12 @@ public final class TranslationCapability implements Parcelable {
      * was dropped.</p>
      */
     public static final @ModelState int STATE_NOT_AVAILABLE = 4;
+
     /**
      * The translation between the source and target specs were removed from the system, but is
      * still available to be downloaded again.
-     *
-     * @hide
      */
+    @Hide
     public static final @ModelState int STATE_REMOVED_AND_AVAILABLE = 1000;
 
     /**
@@ -107,8 +108,6 @@ public final class TranslationCapability implements Parcelable {
 
     /**
      * Constructor for creating a {@link TranslationCapability}.
-     *
-     * @hide
      */
     @SystemApi
     public TranslationCapability(@ModelState int state, @NonNull TranslationSpec sourceSpec,
@@ -139,7 +138,7 @@ public final class TranslationCapability implements Parcelable {
     //@formatter:off
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "STATE_", value = {
         STATE_AVAILABLE_TO_DOWNLOAD,
         STATE_DOWNLOADING,
@@ -151,9 +150,9 @@ public final class TranslationCapability implements Parcelable {
     @DataClass.Generated.Member
     public @interface ModelState {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String modelStateToString(@ModelState int value) {
+    public static @NonNull String modelStateToString(@ModelState int value) {
         switch (value) {
             case STATE_AVAILABLE_TO_DOWNLOAD:
                     return "STATE_AVAILABLE_TO_DOWNLOAD";
@@ -207,7 +206,7 @@ public final class TranslationCapability implements Parcelable {
 
     /**
      * Translation flags for settings that are supported by the
-     * translation service between the {@link TranslationSpec}s
+     * {@link android.service.translation.TranslationService} between the {@link TranslationSpec}s
      * provided in this capability.
      */
     @DataClass.Generated.Member
@@ -249,7 +248,7 @@ public final class TranslationCapability implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ TranslationCapability(@NonNull android.os.Parcel in) {
@@ -280,15 +279,11 @@ public final class TranslationCapability implements Parcelable {
         }
 
         this.mSourceSpec = sourceSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSourceSpec);
+        Objects.requireNonNull(mSourceSpec);
         this.mTargetSpec = targetSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mTargetSpec);
+        Objects.requireNonNull(mTargetSpec);
         this.mUiTranslationEnabled = uiTranslationEnabled;
         this.mSupportedTranslationFlags = supportedTranslationFlags;
-        com.android.internal.util.AnnotationValidations.validate(
-                TranslationContext.TranslationFlag.class, null, mSupportedTranslationFlags);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -308,7 +303,7 @@ public final class TranslationCapability implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1629158466039L,
+            time = 1783571629386L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/translation/TranslationCapability.java",
             inputSignatures = "public static final @android.view.translation.TranslationCapability.ModelState int STATE_AVAILABLE_TO_DOWNLOAD\npublic static final @android.view.translation.TranslationCapability.ModelState int STATE_DOWNLOADING\npublic static final @android.view.translation.TranslationCapability.ModelState int STATE_ON_DEVICE\npublic static final @android.view.translation.TranslationCapability.ModelState int STATE_NOT_AVAILABLE\npublic static final @android.view.translation.TranslationCapability.ModelState int STATE_REMOVED_AND_AVAILABLE\nprivate final @android.view.translation.TranslationCapability.ModelState int mState\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mSourceSpec\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mTargetSpec\nprivate final  boolean mUiTranslationEnabled\nprivate final @android.view.translation.TranslationContext.TranslationFlag int mSupportedTranslationFlags\nclass TranslationCapability extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genHiddenConstDefs=true, genToString=true, genConstructor=false)")

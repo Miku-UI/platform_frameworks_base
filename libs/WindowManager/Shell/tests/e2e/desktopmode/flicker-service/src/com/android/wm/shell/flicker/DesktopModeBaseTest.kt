@@ -61,12 +61,13 @@ abstract class DesktopModeBaseTest(flicker: FlickerTest) : BaseBenchmarkTest(fli
                 .isDesktopModeSupportedOnDisplay(DEFAULT_DISPLAY)
         )
         tapl.expectedRotationCheckEnabled = false
-        tapl.setEnableRotation(true)
+        tapl.launcherProcessInfo.setEnableRotation(true)
         tapl.setExpectedRotation(flicker.scenario.startRotation.value)
         ChangeDisplayOrientationRule.setRotation(flicker.scenario.startRotation)
         device.executeShellCommand(
             "dumpsys activity service SystemUIService WMShell desktopmode removeAllDesks"
         )
+        device.executeShellCommand("settings put global force_hide_desktop_mode_education 1")
         Utils.clearAllRememberedDesktopBounds()
 
         val currentTestMethodName = testName.methodName

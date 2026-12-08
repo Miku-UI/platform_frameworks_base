@@ -18,13 +18,11 @@ package com.android.server.net;
 
 import static android.Manifest.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS;
 import static android.Manifest.permission.NETWORK_STACK;
-import static android.app.ActivityManager.MAX_PROCESS_STATE;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_ALL;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_NONE;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_POWER_RESTRICTED_NETWORK;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_USER_RESTRICTED_NETWORK;
 import static android.app.ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND;
-import static android.app.ActivityManager.PROCESS_STATE_LAST_ACTIVITY;
 import static android.app.ActivityManager.PROCESS_STATE_SERVICE;
 import static android.app.ActivityManager.PROCESS_STATE_TOP;
 import static android.net.ConnectivityManager.BLOCKED_METERED_REASON_DATA_SAVER;
@@ -169,15 +167,15 @@ import android.os.PowerSaveState;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SimpleClock;
-import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.telephony.CarrierConfigManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
@@ -266,6 +264,8 @@ import java.util.stream.Collectors;
 public class NetworkPolicyManagerServiceTest {
     private static final String TAG = "NetworkPolicyManagerServiceTest";
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
@@ -2166,8 +2166,7 @@ public class NetworkPolicyManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(Flags.FLAG_USE_DIFFERENT_DELAYS_FOR_BACKGROUND_CHAIN)
-    public void testBackgroundChainOnProcStateChangeSameDelay() throws Exception {
+    public void testBackgroundChainOnProcStateChange() throws Exception {
         // initialization calls setFirewallChainEnabled, so we want to reset the invocations.
         clearInvocations(mNetworkManager);
 
@@ -2194,55 +2193,6 @@ public class NetworkPolicyManagerServiceTest {
         assertTrue(mService.isUidNetworkingBlocked(UID_A, false));
     }
 
-    @Test
-    @RequiresFlagsEnabled(Flags.FLAG_USE_DIFFERENT_DELAYS_FOR_BACKGROUND_CHAIN)
-    public void testBackgroundChainOnProcStateChangeDifferentDelays() throws Exception {
-        // The app will be blocked when there is no prior proc-state.
-        assertTrue(mService.isUidNetworkingBlocked(UID_A, false));
-
-        // Tweak delays to avoid waiting too long in tests.
-        mService.mBackgroundRestrictionShortDelayMs = 50;
-        mService.mBackgroundRestrictionLongDelayMs = 1000;
-
-        int procStateSeq = 231; // Any arbitrary starting sequence.
-        for (int ps = BACKGROUND_THRESHOLD_STATE; ps <= MAX_PROCESS_STATE; ps++) {
-            clearInvocations(mNetworkManager);
-
-            // Make sure app is in correct process-state to access network.
-            callAndWaitOnUidStateChanged(UID_A, BACKGROUND_THRESHOLD_STATE - 1, procStateSeq++);
-            verify(mNetworkManager).setFirewallUidRule(FIREWALL_CHAIN_BACKGROUND, UID_A,
-                    FIREWALL_RULE_ALLOW);
-            assertFalse(mService.isUidNetworkingBlocked(UID_A, false));
-
-            // Now put the app into the background and test that it eventually loses network.
-            callAndWaitOnUidStateChanged(UID_A, ps, procStateSeq++);
-
-            final long uidStateChangeTime = SystemClock.uptimeMillis();
-            if (ps <= PROCESS_STATE_LAST_ACTIVITY) {
-                // Verify that the app is blocked after long delay but not after short delay.
-                waitForDelayedMessageOnHandler(mService.mBackgroundRestrictionShortDelayMs + 1);
-                verify(mNetworkManager, never()).setFirewallUidRule(FIREWALL_CHAIN_BACKGROUND,
-                        UID_A, FIREWALL_RULE_DEFAULT);
-                assertFalse(mService.isUidNetworkingBlocked(UID_A, false));
-
-                final long timeUntilLongDelay = uidStateChangeTime
-                        + mService.mBackgroundRestrictionLongDelayMs - SystemClock.uptimeMillis();
-                assertTrue("No time left to verify long delay in background transition",
-                        timeUntilLongDelay >= 0);
-
-                waitForDelayedMessageOnHandler(timeUntilLongDelay + 1);
-                verify(mNetworkManager).setFirewallUidRule(FIREWALL_CHAIN_BACKGROUND, UID_A,
-                        FIREWALL_RULE_DEFAULT);
-                assertTrue(mService.isUidNetworkingBlocked(UID_A, false));
-            } else {
-                // Verify that the app is blocked after short delay.
-                waitForDelayedMessageOnHandler(mService.mBackgroundRestrictionShortDelayMs + 1);
-                verify(mNetworkManager).setFirewallUidRule(FIREWALL_CHAIN_BACKGROUND, UID_A,
-                        FIREWALL_RULE_DEFAULT);
-                assertTrue(mService.isUidNetworkingBlocked(UID_A, false));
-            }
-        }
-    }
 
     @Test
     public void testBackgroundChainOnAllowlistChange() throws Exception {
@@ -2718,6 +2668,56 @@ public class NetworkPolicyManagerServiceTest {
                 actualPolicy.template.getSubscriberIds().size(), 0);
         assertEquals("Unexpected template meteredness in network policies",
                 METERED_NO, actualPolicy.template.getMeteredness());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESET_DATA_WARNING_ON_FACTORY_RESET)
+    @NetPolicyXml("network-policy-mobile.xml")
+    public void testFactoryReset_resetsWarningBytes() throws Exception {
+        NetworkPolicy[] policies = mService.getNetworkPolicies(
+                mServiceContext.getOpPackageName());
+        assertEquals(1, policies.length);
+        NetworkPolicy policy = policies[0];
+
+        // Set custom warning and limit bytes
+        policy.warningBytes = 5000L;
+        policy.limitBytes = 10000L;
+        mService.setNetworkPolicies(policies);
+
+        // Perform factory reset for subscriber
+        final String subscriberId = policy.template.getSubscriberIds().iterator().next();
+        mService.factoryResetInternal(subscriberId);
+
+        // Verify warningBytes is reset to platform default and limitBytes is disabled
+        policies = mService.getNetworkPolicies(mServiceContext.getOpPackageName());
+        assertEquals(1, policies.length);
+        assertEquals(LIMIT_DISABLED, policies[0].limitBytes);
+        assertEquals(mService.getPlatformDefaultWarningBytes(), policies[0].warningBytes);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_RESET_DATA_WARNING_ON_FACTORY_RESET)
+    @NetPolicyXml("network-policy-mobile.xml")
+    public void testFactoryReset_whenFlagDisabled_doesNotResetWarningBytes() throws Exception {
+        NetworkPolicy[] policies = mService.getNetworkPolicies(
+                mServiceContext.getOpPackageName());
+        assertEquals(1, policies.length);
+        NetworkPolicy policy = policies[0];
+
+        // Set custom warning and limit bytes
+        policy.warningBytes = 5000L;
+        policy.limitBytes = 10000L;
+        mService.setNetworkPolicies(policies);
+
+        // Perform factory reset for subscriber
+        final String subscriberId = policy.template.getSubscriberIds().iterator().next();
+        mService.factoryResetInternal(subscriberId);
+
+        // Verify warningBytes remains unchanged at 5000L and limitBytes is disabled
+        policies = mService.getNetworkPolicies(mServiceContext.getOpPackageName());
+        assertEquals(1, policies.length);
+        assertEquals(LIMIT_DISABLED, policies[0].limitBytes);
+        assertEquals(5000L, policies[0].warningBytes);
     }
 
     @Test

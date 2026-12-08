@@ -17,10 +17,13 @@
 package com.android.wm.shell.compatui.letterbox.lifecycle
 
 import android.app.TaskInfo
+import android.graphics.Point
 import android.graphics.Rect
+import android.os.IBinder
 import android.view.SurfaceControl
 import android.window.TransitionInfo.Change
 import android.window.WindowContainerToken
+import com.android.window.flags.Flags
 import com.android.wm.shell.compatui.letterbox.LetterboxKey
 import com.android.wm.shell.compatui.letterbox.lifecycle.LetterboxLifecycleEventType.CLOSE
 import com.android.wm.shell.compatui.letterbox.lifecycle.LetterboxLifecycleEventType.NONE
@@ -34,7 +37,11 @@ enum class LetterboxLifecycleEventType {
     CLOSE,
 }
 
-/** Encapsulate all the information required by a [LetterboxLifecycleController] */
+/**
+ * Encapsulate all the information required by a [LetterboxLifecycleController].
+ *
+ * Note: [activityOffset] represents the activity container position relative to the task.
+ */
 data class LetterboxLifecycleEvent(
     val type: LetterboxLifecycleEventType = NONE,
     val taskId: Int = -1,
@@ -43,6 +50,8 @@ data class LetterboxLifecycleEvent(
     val letterboxBounds: Rect? = null,
     val containerToken: WindowContainerToken? = null,
     val taskLeash: SurfaceControl? = null,
+    val activityToken: IBinder? = null,
+    val activityOffset: Point = Point(0, 0),
     val activityLeash: SurfaceControl? = null,
     val isBubble: Boolean = false,
     val isTranslucent: Boolean = false,
@@ -52,7 +61,16 @@ data class LetterboxLifecycleEvent(
 
 /** Extract the [LetterboxKey] from the [LetterboxLifecycleEvent]. */
 fun LetterboxLifecycleEvent.letterboxKey(): LetterboxKey =
-    LetterboxKey(displayId = displayId, taskId = taskId)
+    LetterboxKey(
+        displayId = displayId,
+        taskId = taskId,
+        activityToken =
+            if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+                activityToken
+            } else {
+                null
+            },
+    )
 
 /** Maps a [TransitionInfo.Change] mode in a [LetterboxLifecycleEventType]. */
 fun Change.asLetterboxLifecycleEventType() =
@@ -63,9 +81,15 @@ fun Change.asLetterboxLifecycleEventType() =
     }
 
 /**
- * Logic to skip a [Change] if not related to Letterboxing. We always skip changes about closing.
+ * Logic to skip a [Change] if not related to Letterboxing. We always skip changes about closing,
+ * unless per-activity letterboxing is enabled and the change is for an Activity.
  */
-fun Change.shouldSkipForLetterbox(): Boolean = isClosingType(mode)
+fun Change.shouldSkipForLetterbox(): Boolean =
+    if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+        !isActivityChange() && isClosingType(mode)
+    } else {
+        isClosingType(mode)
+    }
 
 /**
  * Returns [true] if the [Change] is about an [Activity] and so it contains a

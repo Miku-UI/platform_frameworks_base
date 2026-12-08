@@ -19,6 +19,7 @@ package android.os;
 import static android.os.Trace.TRACE_TAG_VIBRATOR;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -40,9 +41,8 @@ import java.util.concurrent.Executor;
 
 /**
  * VibratorManager implementation that controls the system vibrators.
- *
- * @hide
  */
+@Hide
 public class SystemVibratorManager extends VibratorManager {
     private static final String TAG = "VibratorManager";
 
@@ -54,6 +54,8 @@ public class SystemVibratorManager extends VibratorManager {
     @GuardedBy("mLock")
     private int[] mVibratorIds;
     @GuardedBy("mLock")
+    private int[] mTargetVibratorIds;
+    @GuardedBy("mLock")
     private int mCapabilities;
     @GuardedBy("mLock")
     private final SparseArray<Vibrator> mVibrators = new SparseArray<>();
@@ -63,8 +65,9 @@ public class SystemVibratorManager extends VibratorManager {
             OnVibratorStateChangedListenerDelegate> mListeners = new ArrayMap<>();
 
     /**
-     * @hide to prevent subclassing from outside of the framework
+     * to prevent subclassing from outside of the framework
      */
+    @Hide
     public SystemVibratorManager(Context context) {
         super(context);
         mContext = context;
@@ -85,6 +88,29 @@ public class SystemVibratorManager extends VibratorManager {
                     Log.w(TAG, "Failed to retrieve vibrator ids; no vibrator manager service.");
                 } else {
                     return mVibratorIds = mService.getVibratorIds();
+                }
+            } catch (RemoteException e) {
+                e.rethrowFromSystemServer();
+            }
+            return new int[0];
+        }
+    }
+
+    @NonNull
+    @Override
+    public int[] getTargetVibratorIds() {
+        synchronized (mLock) {
+            if (mTargetVibratorIds != null) {
+                return mTargetVibratorIds;
+            }
+            try {
+                if (mService == null) {
+                    Log.w(
+                            TAG,
+                            "Failed to retrieve target vibrator ids; no vibrator manager service.");
+                } else {
+                    mTargetVibratorIds = mService.getTargetVibratorIds();
+                    return mTargetVibratorIds;
                 }
             } catch (RemoteException e) {
                 e.rethrowFromSystemServer();

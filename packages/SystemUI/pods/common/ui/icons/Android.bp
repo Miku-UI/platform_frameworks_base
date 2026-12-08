@@ -15,11 +15,16 @@
 
 package {
     default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
-    default_visibility: [":__subpackages__"],
 }
 
 java_library {
     name: "com.android.systemui.common.ui.icons_api",
     defaults: ["sysui_api"],
-    libs: ["androidx.compose.ui_ui"],
+    libs: [
+        // go/keep-sorted start
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-unit",
+        // go/keep-sorted end
+    ],
 }

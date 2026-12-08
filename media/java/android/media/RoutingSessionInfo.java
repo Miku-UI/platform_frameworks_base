@@ -16,6 +16,7 @@
 
 package android.media;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -73,39 +74,34 @@ public final class RoutingSessionInfo implements Parcelable {
 
     /**
      * Indicates the transfer reason.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(value = {TRANSFER_REASON_FALLBACK, TRANSFER_REASON_SYSTEM_REQUEST, TRANSFER_REASON_APP})
     @Retention(RetentionPolicy.SOURCE)
     public @interface TransferReason {}
 
     /**
      * Indicates release is unsupported on the session.
-     *
-     * @hide
      */
+    @Hide
     public static final int RELEASE_UNSUPPORTED = 0;
 
     /**
      * Indicates the release type of the session is to stop casting.
-     *
-     * @hide
      */
+    @Hide
     public static final int RELEASE_TYPE_CASTING = 1;
 
     /**
      * Indicates the release type of the session is to stop audio sharing.
-     *
-     * @hide
      */
+    @Hide
     public static final int RELEASE_TYPE_SHARING = 2;
 
     /**
      * Indicates the release type of the session.
-     *
-     * @hide
      */
+    @Hide
     @IntDef({RELEASE_UNSUPPORTED, RELEASE_TYPE_CASTING, RELEASE_TYPE_SHARING})
     @Retention(RetentionPolicy.SOURCE)
     public @interface ReleaseType {}
@@ -268,9 +264,8 @@ public final class RoutingSessionInfo implements Parcelable {
      *
      * <p>This may be different from {@link #getId()}, which may convert this original id into a
      * unique one by adding information about the provider that created this session info.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public String getOriginalId() {
         return mOriginalId;
@@ -278,8 +273,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
     /**
      * Gets the package name of the session owner.
-     * @hide
      */
+    @Hide
     @Nullable
     public String getOwnerPackageName() {
         return mOwnerPackageName;
@@ -295,9 +290,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
     /**
      * Gets the provider ID of the session.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getProviderId() {
         return mProviderId;
@@ -421,12 +415,37 @@ public final class RoutingSessionInfo implements Parcelable {
     }
 
     /**
-     * Gets whether this session is in system media route provider.
-     * @hide
+     * Returns whether this is the system routing session.
+     *
+     * <p>The system routing session describes the routing of media samples fed to the system. For
+     * example, to {@link AudioTrack}. Other sessions are called {@link #isRemoteSession() remote
+     * sessions}. The system routing session can target routes (see {@link
+     * RoutingSessionInfo#getSelectedRoutes()}) managed entirely by the system (such as Bluetooth or
+     * a built-in speaker), but also routes managed by a {@link MediaRoute2ProviderService route
+     * provider service}, like in context of {@link MediaRoute2Info#ROUTING_TYPE_AUDIO_PROJECTION}.
+     *
+     * <p>The system session backs the {@link MediaRouter2#getSystemController() system routing
+     * controller}.
      */
-    @Nullable
+    @Hide
     public boolean isSystemSession() {
         return mIsSystemSession;
+    }
+
+    /**
+     * Returns whether this session is a remote session.
+     *
+     * <p>In remote sessions, playback generally happens on a different device, which is in charge
+     * of the playback, and the {@link #getClientPackageName() client app} acts as a remote control
+     * for said playback. However, the client app does not feed media samples to the system (see
+     * {@link #isSystemSession()}.
+     *
+     * <p>Remote sessions cannot back the {@link MediaRouter2#getSystemController system controller}
+     * and are found in positions 1 and greater in {@link MediaRouter2#getControllers()}.
+     */
+    @Hide
+    public boolean isRemoteSession() {
+        return !mIsSystemSession;
     }
 
     /** Returns the transfer reason for this routing session. */
@@ -435,13 +454,13 @@ public final class RoutingSessionInfo implements Parcelable {
         return mTransferReason;
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public UserHandle getTransferInitiatorUserHandle() {
         return mTransferInitiatorUserHandle;
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public String getTransferInitiatorPackageName() {
         return mTransferInitiatorPackageName;
@@ -449,9 +468,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
     /**
      * Returns the release type of the session.
-     *
-     * @hide
      */
+    @Hide
     @ReleaseType
     public int getReleaseType() {
         return mReleaseType;
@@ -488,9 +506,8 @@ public final class RoutingSessionInfo implements Parcelable {
      * Dumps current state of the instance. Use with {@code dumpsys}.
      *
      * <p>See {@link Binder#dump(FileDescriptor, PrintWriter, String[])}.
-     *
-     * @hide
      */
+    @Hide
     public void dump(@NonNull PrintWriter pw, @NonNull String prefix) {
         pw.println(prefix + "RoutingSessionInfo");
 
@@ -710,9 +727,8 @@ public final class RoutingSessionInfo implements Parcelable {
         /**
          * Builds upon the given {@code sessionInfo}, using the given {@link #getOriginalId()} for
          * the id.
-         *
-         * @hide
          */
+        @Hide
         public Builder(@NonNull RoutingSessionInfo sessionInfo, String originalId) {
             Objects.requireNonNull(sessionInfo, "sessionInfo must not be null");
 
@@ -757,9 +773,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
         /**
          * Sets the package name of the session owner. It is expected to be called by the system.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setOwnerPackageName(@Nullable String packageName) {
             mOwnerPackageName = packageName;
@@ -768,9 +783,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
         /**
          * Sets the client package name of the session.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setClientPackageName(@Nullable String packageName) {
             mClientPackageName = packageName;
@@ -779,9 +793,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
         /**
          * Sets the provider ID of the session.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setProviderId(@NonNull String providerId) {
             if (TextUtils.isEmpty(providerId)) {
@@ -958,8 +971,8 @@ public final class RoutingSessionInfo implements Parcelable {
 
         /**
          * Sets whether this session is in system media route provider.
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setSystemSession(boolean isSystemSession) {
             mIsSystemSession = isSystemSession;
@@ -982,9 +995,8 @@ public final class RoutingSessionInfo implements Parcelable {
          * Gets the release type of the current session.
          *
          * <p>By default the release type is set to {@link RoutingSessionInfo#RELEASE_TYPE_CASTING}.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setReleaseType(@ReleaseType int releaseType) {
             mReleaseType = releaseType;

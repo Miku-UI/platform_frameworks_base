@@ -16,24 +16,26 @@
 
 package com.android.server.accessibility.gestures;
 
+import static com.android.server.accessibility.Flags.enableConcurrentUiAutomation;
 import static com.android.server.accessibility.gestures.TouchExplorer.DEBUG;
 import static com.android.server.accessibility.gestures.TouchState.ALL_POINTER_ID_BITS;
 import static com.android.server.accessibility.gestures.TouchState.MAX_POINTER_COUNT;
 
 import android.content.Context;
 import android.graphics.Point;
+import android.os.UserHandle;
 import android.util.Slog;
 import android.view.MotionEvent;
 import android.view.MotionEvent.PointerCoords;
 import android.view.MotionEvent.PointerProperties;
+import android.view.WindowManagerPolicyConstants;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.server.accessibility.AccessibilityManagerService;
 import com.android.server.accessibility.AccessibilityMotionEventBuilder;
+import com.android.server.accessibility.AccessibilitySystemSupport;
 import com.android.server.accessibility.EventStreamTransformation;
-import com.android.server.policy.WindowManagerPolicy;
 
 /**
  * This class dispatches motion events and accessibility events relating to touch exploration and
@@ -55,7 +57,7 @@ public class EventDispatcher {
     private static final int CLICK_LOCATION_ACCESSIBILITY_FOCUS = 1;
     private static final int CLICK_LOCATION_LAST_TOUCH_EXPLORED = 2;
 
-    private final AccessibilityManagerService mAms;
+    private final AccessibilitySystemSupport mSystemSupport;
     private Context mContext;
     // The receiver of motion events.
     private EventStreamTransformation mReceiver;
@@ -80,12 +82,12 @@ public class EventDispatcher {
     EventDispatcher(
             Context context,
             int displayId,
-            AccessibilityManagerService ams,
+            AccessibilitySystemSupport systemSupport,
             EventStreamTransformation receiver,
             TouchState state) {
         mContext = context;
         mDisplayId = displayId;
-        mAms = ams;
+        mSystemSupport = systemSupport;
         mReceiver = receiver;
         mState = state;
     }
@@ -160,7 +162,7 @@ public class EventDispatcher {
         }
 
         // Make sure that the user will see the event.
-        policyFlags |= WindowManagerPolicy.FLAG_PASS_TO_USER;
+        policyFlags |= WindowManagerPolicyConstants.FLAG_PASS_TO_USER;
         if (mReceiver != null) {
             mReceiver.onMotionEvent(event, rawEvent, policyFlags);
         } else {
@@ -193,8 +195,10 @@ public class EventDispatcher {
     }
 
     AccessibilityEvent populateAccessibilityEvent(int type) {
+        final int userId = enableConcurrentUiAutomation()
+                ? mSystemSupport.getUserAssignedToDisplay(mDisplayId) : UserHandle.USER_CURRENT;
         AccessibilityEvent event = new AccessibilityEvent(type);
-        event.setWindowId(mAms.getActiveWindowId());
+        event.setWindowId(mSystemSupport.getActiveWindowId(userId));
         event.setDisplayId(mDisplayId);
         return event;
     }
@@ -483,6 +487,8 @@ public class EventDispatcher {
     }
 
     private int computeClickLocation(Point outLocation) {
+        final int userId = enableConcurrentUiAutomation()
+                ? mSystemSupport.getUserAssignedToDisplay(mDisplayId) : UserHandle.USER_CURRENT;
         if (mState.getLastInjectedHoverEventForClick() != null) {
             final int lastExplorePointerIndex =
                     mState.getLastInjectedHoverEventForClick().getActionIndex();
@@ -490,16 +496,17 @@ public class EventDispatcher {
                     (int) mState.getLastInjectedHoverEventForClick().getX(lastExplorePointerIndex);
             outLocation.y =
                     (int) mState.getLastInjectedHoverEventForClick().getY(lastExplorePointerIndex);
-            if (!mAms.accessibilityFocusOnlyInActiveWindow()
-                    || mState.getLastTouchedWindowId() == mAms.getActiveWindowId()) {
-                if (mAms.getAccessibilityFocusClickPointInScreen(outLocation)) {
+            if (!mSystemSupport.accessibilityFocusOnlyInActiveWindow(userId)
+                    || mState.getLastTouchedWindowId()
+                    == mSystemSupport.getActiveWindowId(userId)) {
+                if (mSystemSupport.getAccessibilityFocusClickPointInScreen(outLocation, userId)) {
                     return CLICK_LOCATION_ACCESSIBILITY_FOCUS;
                 } else {
                     return CLICK_LOCATION_LAST_TOUCH_EXPLORED;
                 }
             }
         }
-        if (mAms.getAccessibilityFocusClickPointInScreen(outLocation)) {
+        if (mSystemSupport.getAccessibilityFocusClickPointInScreen(outLocation, userId)) {
             return CLICK_LOCATION_ACCESSIBILITY_FOCUS;
         }
         return CLICK_LOCATION_NONE;

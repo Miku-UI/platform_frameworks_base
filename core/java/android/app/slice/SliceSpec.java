@@ -16,6 +16,7 @@
 
 package android.app.slice;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.Uri;
@@ -37,7 +38,7 @@ import android.os.Parcelable;
  * {@link #canRender}.
  *
  * @see Slice
- * @see SliceProvider#onBindSlice(Uri, Set)
+ * @see SliceProvider#onBindSlice(Uri, java.util.Set)
  * @deprecated Slice framework has been deprecated, it will not receive any updates from
  *          {@link android.os.Build.VANILLA_ICE_CREAM} and forward. If you are looking for a
  *          framework that sends displayable data from one app to another, consider using
@@ -54,9 +55,7 @@ public final class SliceSpec implements Parcelable {
         mRevision = revision;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public SliceSpec(Parcel source) {
         mType = source.readString();
         mRevision = source.readInt();

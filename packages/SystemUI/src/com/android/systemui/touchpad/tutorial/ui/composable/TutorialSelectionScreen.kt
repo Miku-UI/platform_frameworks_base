@@ -20,6 +20,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,7 +65,7 @@ fun TutorialSelectionScreen(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)? = null,
     onDoneButtonClicked: () -> Unit,
     lastSelectedScreen: Screen,
 ) {
@@ -94,7 +95,7 @@ fun TutorialSelectionScreen(
                         onHomeTutorialClicked = onHomeTutorialClicked,
                         onRecentAppsTutorialClicked = onRecentAppsTutorialClicked,
                         onSwitchAppsTutorialClicked = onSwitchAppsTutorialClicked,
-                        lastSelectedScreen,
+                        lastSelectedScreen = lastSelectedScreen,
                         modifier = Modifier.weight(1f).padding(padding),
                     )
                 else
@@ -103,7 +104,7 @@ fun TutorialSelectionScreen(
                         onHomeTutorialClicked = onHomeTutorialClicked,
                         onRecentAppsTutorialClicked = onRecentAppsTutorialClicked,
                         onSwitchAppsTutorialClicked = onSwitchAppsTutorialClicked,
-                        lastSelectedScreen,
+                        lastSelectedScreen = lastSelectedScreen,
                         modifier = Modifier.weight(1f).padding(padding),
                     )
             }
@@ -113,7 +114,7 @@ fun TutorialSelectionScreen(
                     onHomeTutorialClicked = onHomeTutorialClicked,
                     onRecentAppsTutorialClicked = onRecentAppsTutorialClicked,
                     onSwitchAppsTutorialClicked = onSwitchAppsTutorialClicked,
-                    lastSelectedScreen,
+                    lastSelectedScreen = lastSelectedScreen,
                     modifier = Modifier.weight(1f).padding(padding),
                 )
             }
@@ -131,7 +132,7 @@ private fun HorizontalSelectionButtons(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)?,
     lastSelectedScreen: Screen,
     modifier: Modifier = Modifier,
 ) {
@@ -152,7 +153,7 @@ private fun TwoByTwoTutorialButtons(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)?,
     lastSelectedScreen: Screen,
     modifier: Modifier = Modifier,
 ) {
@@ -169,7 +170,7 @@ private fun TwoByTwoTutorialButtons(
             else -> {} // No-Op.
         }
     }
-    Column {
+    Column(modifier = modifier) {
         Row(Modifier.weight(1f)) {
             TutorialButton(
                 text = stringResource(R.string.touchpad_tutorial_home_gesture_button),
@@ -177,7 +178,7 @@ private fun TwoByTwoTutorialButtons(
                 iconColor = MaterialTheme.colorScheme.onPrimary,
                 onClick = onHomeTutorialClicked,
                 backgroundColor = MaterialTheme.colorScheme.primary,
-                modifier = modifier.focusRequester(homeFocusRequester).focusable().fillMaxSize(),
+                modifier = Modifier.focusRequester(homeFocusRequester).focusable().fillMaxSize(),
             )
             Spacer(modifier = Modifier.size(16.dp))
             TutorialButton(
@@ -186,7 +187,7 @@ private fun TwoByTwoTutorialButtons(
                 iconColor = MaterialTheme.colorScheme.onTertiary,
                 onClick = onBackTutorialClicked,
                 backgroundColor = MaterialTheme.colorScheme.tertiary,
-                modifier = modifier.focusRequester(backFocusRequester).focusable().fillMaxSize(),
+                modifier = Modifier.focusRequester(backFocusRequester).focusable().fillMaxSize(),
             )
         }
         Spacer(modifier = Modifier.size(16.dp))
@@ -198,18 +199,32 @@ private fun TwoByTwoTutorialButtons(
                 onClick = onRecentAppsTutorialClicked,
                 backgroundColor = MaterialTheme.colorScheme.secondary,
                 modifier =
-                    modifier.focusRequester(recentAppsFocusRequester).focusable().fillMaxSize(),
+                    Modifier.focusRequester(recentAppsFocusRequester).focusable().fillMaxSize(),
             )
-            Spacer(modifier = Modifier.size(16.dp))
-            TutorialButton(
-                text = stringResource(R.string.touchpad_tutorial_switch_apps_gesture_button),
-                icon = ImageVector.vectorResource(id = R.drawable.touchpad_tutorial_apps_icon),
-                iconColor = MaterialTheme.colorScheme.primary,
-                onClick = onSwitchAppsTutorialClicked,
-                backgroundColor = MaterialTheme.colorScheme.onPrimary,
-                modifier =
-                    modifier.focusRequester(switchAppsFocusRequester).focusable().fillMaxSize(),
-            )
+            if (onSwitchAppsTutorialClicked != null) {
+                Spacer(modifier = Modifier.size(16.dp))
+                TutorialButton(
+                    text = stringResource(R.string.touchpad_tutorial_switch_apps_gesture_button),
+                    icon = ImageVector.vectorResource(id = R.drawable.touchpad_tutorial_apps_icon),
+                    iconColor = MaterialTheme.colorScheme.primary,
+                    onClick = onSwitchAppsTutorialClicked,
+                    backgroundColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier =
+                        Modifier.focusRequester(switchAppsFocusRequester).focusable().fillMaxSize(),
+                )
+            } else {
+                // Put a blank placeholder box when switch apps tutorial button is hidden.
+                Spacer(modifier = Modifier.size(16.dp))
+                Box(
+                    modifier =
+                        Modifier
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                shape = RoundedCornerShape(16.dp),
+                            )
+                            .fillMaxSize()
+                )
+            }
         }
     }
 }
@@ -219,7 +234,7 @@ private fun HorizontalCompactSelectionButtons(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)?,
     lastSelectedScreen: Screen,
     modifier: Modifier = Modifier,
 ) {
@@ -244,7 +259,7 @@ private fun VerticalSelectionButtons(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)?,
     lastSelectedScreen: Screen,
     modifier: Modifier = Modifier,
 ) {
@@ -269,7 +284,7 @@ private fun FourTutorialButtons(
     onBackTutorialClicked: () -> Unit,
     onHomeTutorialClicked: () -> Unit,
     onRecentAppsTutorialClicked: () -> Unit,
-    onSwitchAppsTutorialClicked: () -> Unit,
+    onSwitchAppsTutorialClicked: (() -> Unit)?,
     lastSelectedScreen: Screen,
     modifier: Modifier = Modifier,
 ) {
@@ -310,14 +325,16 @@ private fun FourTutorialButtons(
         backgroundColor = MaterialTheme.colorScheme.secondary,
         modifier = modifier.focusRequester(recentAppsFocusRequester).focusable(),
     )
-    TutorialButton(
-        text = stringResource(R.string.touchpad_tutorial_switch_apps_gesture_button),
-        icon = ImageVector.vectorResource(id = R.drawable.touchpad_tutorial_apps_icon),
-        iconColor = MaterialTheme.colorScheme.primary,
-        onClick = onSwitchAppsTutorialClicked,
-        backgroundColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = modifier.focusRequester(switchAppsFocusRequester).focusable(),
-    )
+    if (onSwitchAppsTutorialClicked != null) {
+        TutorialButton(
+            text = stringResource(R.string.touchpad_tutorial_switch_apps_gesture_button),
+            icon = ImageVector.vectorResource(id = R.drawable.touchpad_tutorial_apps_icon),
+            iconColor = MaterialTheme.colorScheme.primary,
+            onClick = onSwitchAppsTutorialClicked,
+            backgroundColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = modifier.focusRequester(switchAppsFocusRequester).focusable(),
+        )
+    }
 }
 
 @Composable

@@ -21,6 +21,8 @@ import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
 import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
 import android.graphics.Rect
 import android.os.Binder
+import android.os.UserManager
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.testing.AndroidTestingRunner
@@ -69,6 +71,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
@@ -98,6 +101,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
     private val mockDesktopModeEventLogger = mock<DesktopModeEventLogger>()
     private val mockDisplayController = mock<DisplayController>()
     private val mockDesktopHomeScreenPeekController = mock<DesktopHomeScreenPeekController>()
+    private val mockUserManager = mock<UserManager>()
     val testScope = TestScope()
 
     private lateinit var desktopUserRepositories: DesktopUserRepositories
@@ -113,6 +117,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
         desktopState = FakeDesktopState()
         desktopConfig = FakeDesktopConfig()
         whenever(mockShellController.currentUserId).thenReturn(USER_ID_1)
+        whenever(mockUserManager.isUserRunning(any<Int>())).thenReturn(true)
         desktopUserRepositories =
             DesktopUserRepositories(
                 ShellInit(TestShellExecutor()),
@@ -121,7 +126,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
                 /* repositoryInitializer= */ mock(),
                 testScope.backgroundScope,
                 testScope.backgroundScope,
-                /* userManager= */ mock(),
+                /* userManager= */ mockUserManager,
                 desktopState,
                 desktopConfig,
             )
@@ -136,6 +141,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
                 shellController = mockShellController,
                 displayController = mockDisplayController,
                 desktopHomeScreenPeekController = mockDesktopHomeScreenPeekController,
+                desktopState = desktopState,
             )
         whenever(mockDesksOrganizer.activateDesk(wct = any(), deskId = any(), skipReorder = any()))
             .thenAnswer { invocationOnMock ->
@@ -388,37 +394,36 @@ class DesksTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
-    fun onTransitionReady_activateDeskWithTask_updatesRepository() =
-        testScope.runTest {
-            val deskId = 5
-            val task = createFreeformTask(DEFAULT_DISPLAY).apply { isVisibleRequested = true }
-            val transition = Binder()
-            val change = Change(mock(), mock()).apply { taskInfo = task }
-            whenever(mockDesksOrganizer.isDeskChange(change, deskId = deskId)).thenReturn(true)
-            whenever(mockDesksOrganizer.getDeskAtEnd(change)).thenReturn(deskId)
-            val activateTransition =
-                DeskTransition.ActivateDeskWithTask(
-                    transition,
-                    userId = USER_ID_1,
-                    displayId = DEFAULT_DISPLAY,
-                    deskId = deskId,
-                    enterTaskId = task.taskId,
-                    enterReason = EnterReason.APP_FREEFORM_INTENT,
-                )
-            repository.addDesk(DEFAULT_DISPLAY, deskId = deskId)
-
-            observer.addPendingTransition(activateTransition)
-            observer.onTransitionReady(
-                transition = transition,
-                info = TransitionInfo(TRANSIT_TO_FRONT, /* flags= */ 0).apply { addChange(change) },
+    fun onTransitionReady_activateDeskWithTask_updatesRepository() = testScope.runTest {
+        val deskId = 5
+        val task = createFreeformTask(DEFAULT_DISPLAY).apply { isVisibleRequested = true }
+        val transition = Binder()
+        val change = Change(mock(), mock()).apply { taskInfo = task }
+        whenever(mockDesksOrganizer.isDeskChange(change, deskId = deskId)).thenReturn(true)
+        whenever(mockDesksOrganizer.getDeskAtEnd(change)).thenReturn(deskId)
+        val activateTransition =
+            DeskTransition.ActivateDeskWithTask(
+                transition,
+                userId = USER_ID_1,
+                displayId = DEFAULT_DISPLAY,
+                deskId = deskId,
+                enterTaskId = task.taskId,
+                enterReason = EnterReason.APP_FREEFORM_INTENT,
             )
+        repository.addDesk(DEFAULT_DISPLAY, deskId = deskId)
 
-            assertThat(repository.getActiveDeskId(DEFAULT_DISPLAY)).isEqualTo(deskId)
-            assertThat(repository.getActiveTaskIdsInDesk(deskId)).contains(task.taskId)
-            verify(mockDesktopModeEventLogger)
-                .logSessionEnter(eq(deskId), eq(EnterReason.APP_FREEFORM_INTENT))
-            verifyNoMoreInteractions(mockDesktopModeEventLogger)
-        }
+        observer.addPendingTransition(activateTransition)
+        observer.onTransitionReady(
+            transition = transition,
+            info = TransitionInfo(TRANSIT_TO_FRONT, /* flags= */ 0).apply { addChange(change) },
+        )
+
+        assertThat(repository.getActiveDeskId(DEFAULT_DISPLAY)).isEqualTo(deskId)
+        assertThat(repository.getActiveTaskIdsInDesk(deskId)).contains(task.taskId)
+        verify(mockDesktopModeEventLogger)
+            .logSessionEnter(eq(deskId), eq(EnterReason.APP_FREEFORM_INTENT))
+        verifyNoMoreInteractions(mockDesktopModeEventLogger)
+    }
 
     @Test
     fun onTransitionReady_activateDeskWithTask_trampolineTask_updatesRepositoryForDesk() =
@@ -459,34 +464,33 @@ class DesksTransitionObserverTest : ShellTestCase() {
         }
 
     @Test
-    fun onTransitionReady_activateDeskWithTask_runsActivationCallback() =
-        testScope.runTest {
-            val deskId = 5
-            val task = createFreeformTask(DEFAULT_DISPLAY).apply { isVisibleRequested = true }
-            val transition = Binder()
-            val callback: () -> Unit = mock()
-            val change = Change(mock(), mock()).apply { taskInfo = task }
-            whenever(mockDesksOrganizer.getDeskAtEnd(change)).thenReturn(deskId)
-            val activateTransition =
-                DeskTransition.ActivateDeskWithTask(
-                    transition,
-                    userId = USER_ID_1,
-                    displayId = DEFAULT_DISPLAY,
-                    deskId = deskId,
-                    enterTaskId = task.taskId,
-                    enterReason = EnterReason.UNKNOWN_ENTER,
-                    runOnTransitEnd = callback,
-                )
-            repository.addDesk(DEFAULT_DISPLAY, deskId = deskId)
-
-            observer.addPendingTransition(activateTransition)
-            observer.onTransitionReady(
-                transition = transition,
-                info = TransitionInfo(TRANSIT_TO_FRONT, /* flags= */ 0).apply { addChange(change) },
+    fun onTransitionReady_activateDeskWithTask_runsActivationCallback() = testScope.runTest {
+        val deskId = 5
+        val task = createFreeformTask(DEFAULT_DISPLAY).apply { isVisibleRequested = true }
+        val transition = Binder()
+        val callback: () -> Unit = mock()
+        val change = Change(mock(), mock()).apply { taskInfo = task }
+        whenever(mockDesksOrganizer.getDeskAtEnd(change)).thenReturn(deskId)
+        val activateTransition =
+            DeskTransition.ActivateDeskWithTask(
+                transition,
+                userId = USER_ID_1,
+                displayId = DEFAULT_DISPLAY,
+                deskId = deskId,
+                enterTaskId = task.taskId,
+                enterReason = EnterReason.UNKNOWN_ENTER,
+                runOnTransitEnd = callback,
             )
+        repository.addDesk(DEFAULT_DISPLAY, deskId = deskId)
 
-            verify(callback).invoke()
-        }
+        observer.addPendingTransition(activateTransition)
+        observer.onTransitionReady(
+            transition = transition,
+            info = TransitionInfo(TRANSIT_TO_FRONT, /* flags= */ 0).apply { addChange(change) },
+        )
+
+        verify(callback).invoke()
+    }
 
     @Test
     fun onTransitionReady_activateDesk_noTransitChange_updatesRepository() {
@@ -699,9 +703,10 @@ class DesksTransitionObserverTest : ShellTestCase() {
     @Test
     fun onTransitionReady_deactivateDesk_isPeekingHomeScreen_keepsDeskActiveInRepo() {
         val transition = Binder()
-        val deskChange = Change(mock(), mock())
+        val deskChange =
+            Change(mock(), mock()).apply { setDisplayId(DEFAULT_DISPLAY, DEFAULT_DISPLAY) }
         whenever(mockDesksOrganizer.isDeskChange(deskChange, deskId = 5)).thenReturn(true)
-        whenever(mockDesktopHomeScreenPeekController.isPeeking).thenReturn(true)
+        whenever(mockDesktopHomeScreenPeekController.isPeeking(DEFAULT_DISPLAY)).thenReturn(true)
         val deactivateTransition =
             DeskTransition.DeactivateDesk(
                 transition,
@@ -895,6 +900,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
     fun onTransitionReady_changeDeskDisplay_updatesAllRepositories() {
         desktopUserRepositories.onUserChanged(USER_ID_1, mock())
         desktopUserRepositories.getProfile(USER_ID_1)
@@ -950,34 +956,33 @@ class DesksTransitionObserverTest : ShellTestCase() {
     }
 
     @Test
-    fun independentDeskTransition_deskToFront_activatesSkippingReorder() =
-        testScope.runTest {
-            val deskId = 5
-            val displayId = DEFAULT_DISPLAY
-            val repository = desktopUserRepositories.getProfile(USER_ID_1)
-            repository.addDesk(displayId, deskId)
+    fun independentDeskTransition_deskToFront_activatesSkippingReorder() = testScope.runTest {
+        val deskId = 5
+        val displayId = DEFAULT_DISPLAY
+        val repository = desktopUserRepositories.getProfile(USER_ID_1)
+        repository.addDesk(displayId, deskId)
 
-            observer.onTransitionReady(
-                transition = Binder(),
-                info =
-                    buildTransitionInfo()
-                        .addDeskChange(
-                            deskId = deskId,
-                            mode = TRANSIT_TO_FRONT,
-                            userId = repository.userId,
-                            displayId = displayId,
-                        ),
-            )
-            runCurrent()
+        observer.onTransitionReady(
+            transition = Binder(),
+            info =
+                buildTransitionInfo()
+                    .addDeskChange(
+                        deskId = deskId,
+                        mode = TRANSIT_TO_FRONT,
+                        userId = repository.userId,
+                        displayId = displayId,
+                    ),
+        )
+        runCurrent()
 
-            val wctCaptor = argumentCaptor<WindowContainerTransaction>()
-            verify(mockDesksOrganizer)
-                .activateDesk(wct = wctCaptor.capture(), deskId = eq(5), skipReorder = eq(true))
-            assertThat(repository.getActiveDeskId(displayId)).isEqualTo(deskId)
-            verify(mockTransitions)
-                .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
-            verify(mockDesktopModeEventLogger).logSessionEnter(eq(5), eq(EnterReason.UNKNOWN_ENTER))
-        }
+        val wctCaptor = argumentCaptor<WindowContainerTransaction>()
+        verify(mockDesksOrganizer)
+            .activateDesk(wct = wctCaptor.capture(), deskId = eq(5), skipReorder = eq(true))
+        assertThat(repository.getActiveDeskId(displayId)).isEqualTo(deskId)
+        verify(mockTransitions)
+            .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
+        verify(mockDesktopModeEventLogger).logSessionEnter(eq(5), eq(EnterReason.UNKNOWN_ENTER))
+    }
 
     @Test
     fun independentDeskTransition_deskToTop_modeIsChangeWithTopFlag_activatesSkippingReorder() =
@@ -1011,45 +1016,41 @@ class DesksTransitionObserverTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_SKIP_DEACTIVATION_OF_DESK_WITH_NOTHING_IN_FRONT)
-    fun independentDeskTransition_deskToBack_deactivatesSkippingReorder() =
-        testScope.runTest {
-            val deskId = 5
-            val displayId = DEFAULT_DISPLAY
-            val repository = desktopUserRepositories.getProfile(USER_ID_1)
-            repository.addDesk(displayId, deskId)
-            repository.setActiveDesk(displayId, deskId)
+    fun independentDeskTransition_deskToBack_deactivatesSkippingReorder() = testScope.runTest {
+        val deskId = 5
+        val displayId = DEFAULT_DISPLAY
+        val repository = desktopUserRepositories.getProfile(USER_ID_1)
+        repository.addDesk(displayId, deskId)
+        repository.setActiveDesk(displayId, deskId)
 
-            observer.onTransitionReady(
-                transition = Binder(),
-                info =
-                    buildTransitionInfo()
-                        .addHomeChange(
-                            mode = TRANSIT_TO_FRONT,
-                            userId = repository.userId,
-                            displayId = displayId,
-                        )
-                        .addDeskChange(
-                            deskId = deskId,
-                            mode = TRANSIT_TO_BACK,
-                            userId = repository.userId,
-                            displayId = displayId,
-                        ),
-            )
-            runCurrent()
+        observer.onTransitionReady(
+            transition = Binder(),
+            info =
+                buildTransitionInfo()
+                    .addHomeChange(
+                        mode = TRANSIT_TO_FRONT,
+                        userId = repository.userId,
+                        displayId = displayId,
+                    )
+                    .addDeskChange(
+                        deskId = deskId,
+                        mode = TRANSIT_TO_BACK,
+                        userId = repository.userId,
+                        displayId = displayId,
+                    ),
+        )
+        runCurrent()
 
-            val wctCaptor = argumentCaptor<WindowContainerTransaction>()
-            verify(mockDesksOrganizer)
-                .deactivateDesk(wctCaptor.capture(), deskId = eq(5), skipReorder = eq(true))
-            assertThat(repository.getActiveDeskId(displayId)).isNull()
-            verify(mockTransitions)
-                .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
-            verify(mockDesktopModeEventLogger)
-                .logPendingSessionExit(eq(5), eq(ExitReason.UNKNOWN_EXIT))
-        }
+        val wctCaptor = argumentCaptor<WindowContainerTransaction>()
+        verify(mockDesksOrganizer)
+            .deactivateDesk(wctCaptor.capture(), deskId = eq(5), skipReorder = eq(true))
+        assertThat(repository.getActiveDeskId(displayId)).isNull()
+        verify(mockTransitions)
+            .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
+        verify(mockDesktopModeEventLogger).logPendingSessionExit(eq(5), eq(ExitReason.UNKNOWN_EXIT))
+    }
 
     @Test
-    @EnableFlags(Flags.FLAG_SKIP_DEACTIVATION_OF_DESK_WITH_NOTHING_IN_FRONT)
     fun independentDeskTransition_deskToBack_deskWithNonCurrentUserId_deactivatesCurrentUserDesk() =
         testScope.runTest {
             val deskId = 5
@@ -1215,15 +1216,127 @@ class DesksTransitionObserverTest : ShellTestCase() {
             runCurrent()
 
             // The desk root must be deactivated (without order) to clear the launch root.
-            val wctCaptor = argumentCaptor<WindowContainerTransaction>()
-            verify(mockDesksOrganizer)
-                .deactivateDesk(wctCaptor.capture(), deskId = eq(5), skipReorder = eq(true))
-            verify(mockTransitions)
-                .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
-            // Also mark it inactive in the repository
-            assertThat(repository.getActiveDeskId(displayId)).isNull()
-            verify(mockDesktopModeEventLogger)
-                .logPendingSessionExit(eq(5), eq(ExitReason.UNKNOWN_EXIT))
+            assertDeskDeactivatedWithoutReorder(repository, deskId = 5, displayId = displayId)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DEACTIVATE_DESK_ON_HOME_TOBACK)
+    fun independentDeskTransition_homeToBackWithoutDesk_deactivatesDeskWithoutOrder() =
+        testScope.runTest {
+            desktopState.shouldShowHomeBehindDesktop = true
+            val displayId = DEFAULT_DISPLAY
+            val repository = desktopUserRepositories.getProfile(USER_ID_1)
+            repository.addDesk(displayId, DESK_ID_1)
+            repository.setActiveDesk(displayId, DESK_ID_1)
+
+            observer.onTransitionReady(
+                transition = Binder(),
+                info =
+                    buildTransitionInfo()
+                        .addHomeChange(
+                            mode = TRANSIT_TO_BACK,
+                            userId = repository.userId,
+                            displayId = displayId,
+                        ),
+                // No desk change, as seen when the desk is empty.
+            )
+            runCurrent()
+
+            // The desk root must be deactivated (without order) to clear the launch root.
+            assertDeskDeactivatedWithoutReorder(
+                repository,
+                deskId = DESK_ID_1,
+                displayId = displayId,
+            )
+        }
+
+    @Test
+    @DisableFlags(Flags.FLAG_DEACTIVATE_DESK_ON_HOME_TOBACK)
+    fun independentDeskTransition_homeToBackWithoutDesk_flagDisabled_doesNotDeactivateDesk() =
+        testScope.runTest {
+            desktopState.shouldShowHomeBehindDesktop = true
+            val displayId = DEFAULT_DISPLAY
+            val repository = desktopUserRepositories.getProfile(USER_ID_1)
+            repository.addDesk(displayId, DESK_ID_1)
+            repository.setActiveDesk(displayId, DESK_ID_1)
+
+            observer.onTransitionReady(
+                transition = Binder(),
+                info =
+                    buildTransitionInfo()
+                        .addHomeChange(
+                            mode = TRANSIT_TO_BACK,
+                            userId = repository.userId,
+                            displayId = displayId,
+                        ),
+                // No desk change, as seen when the desk is empty.
+            )
+            runCurrent()
+
+            // The desk root must be deactivated (without order) to clear the launch root.
+            assertDeskNotDeactivated(repository, deskId = DESK_ID_1, displayId = displayId)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DEACTIVATE_DESK_ON_HOME_TOBACK)
+    fun independentDeskTransition_homeToBackWithoutDesk_shouldShowHomeFalse_doesNotDeactivateDesk() =
+        testScope.runTest {
+            desktopState.shouldShowHomeBehindDesktop = false
+            val displayId = DEFAULT_DISPLAY
+            val repository = desktopUserRepositories.getProfile(USER_ID_1)
+            repository.addDesk(displayId, DESK_ID_1)
+            repository.setActiveDesk(displayId, DESK_ID_1)
+
+            observer.onTransitionReady(
+                transition = Binder(),
+                info =
+                    buildTransitionInfo()
+                        .addHomeChange(
+                            mode = TRANSIT_TO_BACK,
+                            userId = repository.userId,
+                            displayId = displayId,
+                        ),
+                // No desk change, as seen when the desk is empty.
+            )
+            runCurrent()
+
+            assertDeskNotDeactivated(repository, deskId = DESK_ID_1, displayId = displayId)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DEACTIVATE_DESK_ON_HOME_TOBACK)
+    fun independentDeskTransition_homeAndWallpaperToBackWithoutDesk_deactivatesDeskWithoutOrder() =
+        testScope.runTest {
+            desktopState.shouldShowHomeBehindDesktop = true
+            val displayId = DEFAULT_DISPLAY
+            val repository = desktopUserRepositories.getProfile(USER_ID_1)
+            repository.addDesk(displayId, DESK_ID_1)
+            repository.setActiveDesk(displayId, DESK_ID_1)
+
+            observer.onTransitionReady(
+                transition = Binder(),
+                info =
+                    buildTransitionInfo()
+                        .addDesktopWallpaperChange(
+                            mode = TRANSIT_TO_BACK,
+                            userId = repository.userId,
+                            displayId = displayId,
+                        )
+                        .addHomeChange(
+                            mode = TRANSIT_TO_BACK,
+                            userId = repository.userId,
+                            displayId = displayId,
+                        ),
+                // No desk change, as seen when the desk is empty.
+            )
+            runCurrent()
+
+            // The desk root must be deactivated (without order) to clear the launch root.
+            assertDeskDeactivatedWithoutReorder(
+                repository,
+                deskId = DESK_ID_1,
+                displayId = displayId,
+            )
         }
 
     @Test
@@ -1729,6 +1842,32 @@ class DesksTransitionObserverTest : ShellTestCase() {
         assertThat(result?.toDeskId).isEqualTo(2)
     }
 
+    private fun assertDeskNotDeactivated(repo: DesktopRepository, deskId: Int, displayId: Int) {
+        verify(mockDesksOrganizer, never())
+            .deactivateDesk(any(), deskId = eq(deskId), skipReorder = any())
+        verify(mockTransitions, never())
+            .startTransition(eq(TRANSIT_CHANGE), /* wct= */ any(), /* handler= */ anyOrNull())
+        assertThat(repo.getActiveDeskId(displayId)).isNotNull()
+        verify(mockDesktopModeEventLogger, never())
+            .logPendingSessionExit(eq(deskId), eq(ExitReason.UNKNOWN_EXIT))
+    }
+
+    private fun assertDeskDeactivatedWithoutReorder(
+        repo: DesktopRepository,
+        deskId: Int,
+        displayId: Int,
+    ) {
+        val wctCaptor = argumentCaptor<WindowContainerTransaction>()
+        verify(mockDesksOrganizer)
+            .deactivateDesk(wctCaptor.capture(), deskId = eq(deskId), skipReorder = eq(true))
+        verify(mockTransitions)
+            .startTransition(TRANSIT_CHANGE, wctCaptor.firstValue, /* handler= */ null)
+        // Also mark it inactive in the repository
+        assertThat(repo.getActiveDeskId(displayId)).isNull()
+        verify(mockDesktopModeEventLogger)
+            .logPendingSessionExit(eq(deskId), eq(ExitReason.UNKNOWN_EXIT))
+    }
+
     private fun buildTransitionInfo(flags: Int = 0) = TransitionInfo(TRANSIT_CHANGE, flags)
 
     private fun TransitionInfo.addDeskChange(
@@ -1834,6 +1973,7 @@ class DesksTransitionObserverTest : ShellTestCase() {
         private const val DEFAULT_DISPLAY_UNIQUE_ID = "unique_id"
         private const val USER_ID_1 = 6
         private const val USER_ID_2 = 7
+        private const val DESK_ID_1 = 101
         private val DISPLAY_BOUNDS = Rect(0, 0, 1200, 1800)
     }
 }

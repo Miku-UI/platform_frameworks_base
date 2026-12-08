@@ -21,7 +21,7 @@ import com.android.systemui.log.core.LogLevel.ERROR
 import com.android.systemui.log.core.LogLevel.INFO
 import com.android.systemui.log.core.LogLevel.VERBOSE
 import com.android.systemui.log.dagger.NotificationHeadsUpLog
-import com.android.systemui.statusbar.notification.collection.NotificationEntry
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus
 import com.android.systemui.statusbar.notification.logKey
 import javax.inject.Inject
 
@@ -41,8 +41,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         buffer.log(TAG, INFO, { str1 = snoozeKey }, { "package snoozed when queried $str1" })
     }
 
-
-    fun logShowNotificationRequest(entry: NotificationEntry, isFromUserOpenAction: Boolean) {
+    fun logShowNotificationRequest(entry: AlertingAdapter, isFromUserOpenAction: Boolean) {
         buffer.log(
             TAG,
             INFO,
@@ -128,7 +127,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logShowNotification(entry: NotificationEntry, isFromUserOpenAction: Boolean) {
+    fun logShowNotification(entry: AlertingAdapter, isFromUserOpenAction: Boolean) {
         buffer.log(
             TAG,
             INFO,
@@ -140,7 +139,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logAutoRemoveScheduled(entry: NotificationEntry, delayMillis: Long, reason: String) {
+    fun logAutoRemoveScheduled(entry: AlertingAdapter, delayMillis: Long, reason: String) {
         buffer.log(
             TAG,
             INFO,
@@ -153,8 +152,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-
-    fun logAutoRemoveRescheduled(entry: NotificationEntry, delayMillis: Long, reason: String) {
+    fun logAutoRemoveRescheduled(entry: AlertingAdapter, delayMillis: Long, reason: String) {
         buffer.log(
             TAG,
             INFO,
@@ -167,8 +165,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-
-    fun logAutoRemoveCanceled(entry: NotificationEntry?, reason: String?) {
+    fun logAutoRemoveCanceled(entry: AlertingAdapter?, reason: String?) {
         buffer.log(
             TAG,
             INFO,
@@ -180,10 +177,9 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logAddToNext(entry: NotificationEntry?) {
+    fun logAddToNext(entry: AlertingAdapter?) {
         buffer.log(TAG, INFO, { str1 = entry?.logKey }, { "Add to next: $str1" })
     }
-
 
     fun logRemoveEntry(key: String, reason: String, isWaiting: Boolean) {
         buffer.log(
@@ -240,7 +236,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logNotificationActuallyRemoved(entry: NotificationEntry) {
+    fun logNotificationActuallyRemoved(entry: AlertingAdapter) {
         buffer.log(TAG, INFO, { str1 = entry.logKey }, { "notification removed $str1 " })
     }
 
@@ -270,11 +266,11 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
                 bool1 = hasEntry
                 str2 = requestedPinnedStatus.name
             },
-            { "update notification $str1. hasEntry: $bool2. requestedPinnedStatus: $str2" },
+            { "update notification $str1. hasEntry: $bool1. requestedPinnedStatus: $str2" },
         )
     }
 
-    fun logUpdateEntry(entry: NotificationEntry, updatePostTime: Boolean, reason: String?) {
+    fun logUpdateEntry(entry: AlertingAdapter, updatePostTime: Boolean, reason: String?) {
         buffer.log(
             TAG,
             INFO,
@@ -296,7 +292,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logSetEntryPinned(entry: NotificationEntry, pinnedStatus: PinnedStatus, reason: String) {
+    fun logSetEntryPinned(entry: AlertingAdapter, pinnedStatus: PinnedStatus, reason: String) {
         buffer.log(
             TAG,
             VERBOSE,
@@ -324,7 +320,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logRemoveEntryWhenReorderingAllowed(entry: NotificationEntry) {
+    fun logRemoveEntryWhenReorderingAllowed(entry: AlertingAdapter) {
         buffer.log(
             TAG,
             VERBOSE,
@@ -333,7 +329,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logRemoveEntryAfterExpand(entry: NotificationEntry) {
+    fun logRemoveEntryAfterExpand(entry: AlertingAdapter) {
         buffer.log(TAG, VERBOSE, { str1 = entry.logKey }, { "remove entry after expand: $str1" })
     }
 
@@ -341,7 +337,7 @@ constructor(@NotificationHeadsUpLog private val buffer: LogBuffer) {
         buffer.log(TAG, VERBOSE, { str1 = entryList }, { "[AC] dropped:\n $str1" })
     }
 
-    fun logNotifEntryMismatch(method: String, entry: NotificationEntry) {
+    fun logNotifEntryMismatch(method: String, entry: AlertingAdapter) {
         buffer.log(
             TAG,
             ERROR,

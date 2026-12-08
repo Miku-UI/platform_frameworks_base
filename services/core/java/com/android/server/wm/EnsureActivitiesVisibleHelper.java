@@ -144,13 +144,14 @@ class EnsureActivitiesVisibleHelper {
         }
 
         // Visibility should be updated by now, so let's update resumed state too.
-        if (Flags.allowDragAndDropWhenInteractiveBugfix() && mTaskFragment.asTask() != null) {
+        if (mTaskFragment.asTask() != null) {
             final Task task = mTaskFragment.asTask();
             // The task should 1) be visible; 2) an activity would resume if put into the task.
             final boolean isTaskResumed = canTopActivityResume && task.isVisibleRequested();
-            final Transition collecting = task.mTransitionController.getCollectingTransition();
-            task.mTransitionController.recordLifecycle(task);
-            task.setInteractive(isTaskResumed);
+            if (isTaskResumed != task.isInteractive()) {
+                task.mTransitionController.recordLifecycle(task);
+                task.setInteractive(isTaskResumed);
+            }
         }
     }
 
@@ -251,13 +252,28 @@ class EnsureActivitiesVisibleHelper {
         if (DEBUG_VISIBILITY) {
             Slog.v(TAG_VISIBILITY, "Start and freeze screen for " + r);
         }
-        if (!r.isVisibleRequested() || r.mLaunchTaskBehind) {
+        final boolean wasVisibleRequested = r.isVisibleRequested();
+        if (!wasVisibleRequested || r.mLaunchTaskBehind) {
             if (DEBUG_VISIBILITY) {
                 Slog.v(TAG_VISIBILITY, "Starting and making visible: " + r);
             }
             r.setVisibility(true);
         }
         if (r != starting && mNotifyClients) {
+            if (Flags.enableActivityEmbeddingVerticalAnimation() && !wasVisibleRequested) {
+                if (!r.mTaskSupervisor.mNoAnimActivities.contains(r)) {
+                    // If the activity was already requested to be visible, its animation options
+                    // were likely already handled by an earlier execution path (e.g.
+                    // resumeTopActivity). When transitioning from invisible to visible (such as
+                    // when launching an embedded activity in an adjacent TaskFragment), ensure
+                    // options animations are applied to the transition before starting the activity
+                    // via LaunchActivityItem or StartActivityItem, which calls
+                    // takeSceneTransitionInfo() and consumes the options.
+                    r.applyOptionsAnimation();
+                } else {
+                    r.abortAndClearOptionsAnimation();
+                }
+            }
             mTaskFragment.mTaskSupervisor.startSpecificActivity(r, andResume,
                     true /* checkConfig */);
         }

@@ -54,8 +54,8 @@ import kotlinx.coroutines.launch
 class DualShadeEducationInteractor
 @Inject
 constructor(
-    @Background private val backgroundScope: CoroutineScope,
-    private val sceneInteractor: SceneInteractor,
+    @param:Background private val backgroundScope: CoroutineScope,
+    private val sceneInteractor: LegacySceneInteractor,
     private val shadeModeInteractor: ShadeModeInteractor,
     private val selectedUserInteractor: SelectedUserInteractor,
     private val repository: DualShadeEducationRepository,
@@ -64,6 +64,16 @@ constructor(
     /** Whether an education tooltip is in progress. */
     var isEducationInProgress: Boolean by mutableStateOf(false)
         private set
+
+    /** Whether the educational tooltips are important for accessibility. */
+    val isImportantForAccessibility: Boolean
+        get() {
+            val topmostOverlay =
+                sceneInteractor.allContentKeys.findLast {
+                    it in sceneInteractor.currentOverlaysAsState
+                }
+            return topmostOverlay != Overlays.Bouncer
+        }
 
     /** The education that's still needed, regardless of the tooltip that needs to be shown. */
     var education: DualShadeEducationModel by mutableStateOf(DualShadeEducationModel.None)
@@ -202,7 +212,7 @@ constructor(
      */
     private suspend fun repeatWhenDualShadeMode(cancellable: suspend () -> Unit) {
         logD(TAG) { "Monitoring dual shade mode" }
-        shadeModeInteractor.shadeMode
+        shadeModeInteractor.shadeModeFlow
             .map { it == ShadeMode.Dual }
             .distinctUntilChanged()
             .collectLatest { isDualShade ->
@@ -318,7 +328,7 @@ constructor(
                     Overlays.QuickSettingsShade -> DualShadeEducationModel.ForQuickSettingsShade
                     else -> DualShadeEducationModel.None
                 }
-        } catch (e: CancellationException) {
+        } catch (_: CancellationException) {
             logD(TAG) {
                 "Canceled education for ${overlayToEducateAbout.debugName}, resetting state"
             }

@@ -17,8 +17,6 @@
 package com.android.systemui.statusbar;
 
 import static com.android.keyguard.BouncerPanelExpansionCalculator.aboutToShowBouncerProgress;
-import static com.android.systemui.Flags.notificationRowTransparency;
-import static com.android.systemui.Flags.physicalNotificationMovement;
 import static com.android.systemui.util.ColorUtilKt.hexColorString;
 
 import android.content.Context;
@@ -43,7 +41,9 @@ import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.animation.ShadeInterpolation;
+import com.android.systemui.dump.util.DumpUtilsKt;
 import com.android.systemui.res.R;
+import com.android.systemui.statusbar.notification.shared.DualShadePinnedHunFix;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.transition.LargeScreenShadeInterpolator;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
@@ -52,7 +52,6 @@ import com.android.systemui.statusbar.notification.SourceType;
 import com.android.systemui.statusbar.notification.row.ActivatableNotificationView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
-import com.android.systemui.statusbar.notification.shared.NotificationMinimalism;
 import com.android.systemui.statusbar.notification.shelf.NotificationShelfBackgroundView;
 import com.android.systemui.statusbar.notification.shelf.NotificationShelfIconContainer;
 import com.android.systemui.statusbar.notification.stack.AmbientState;
@@ -63,7 +62,6 @@ import com.android.systemui.statusbar.notification.stack.NotificationStackScroll
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm;
 import com.android.systemui.statusbar.notification.stack.ViewState;
 import com.android.systemui.statusbar.phone.NotificationIconContainer;
-import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
 
@@ -216,6 +214,12 @@ public class NotificationShelf extends ActivatableNotificationView {
                             AmbientState ambientState) {
         ExpandableView lastView = ambientState.getLastVisibleBackgroundChild();
         ShelfState viewState = (ShelfState) getViewState();
+        final boolean isCanceledLStoShadeTransition = SceneContainerFlag.isEnabled()
+                ? ambientState.isCurrentSceneLockscreen()
+                    && !isOnKeyguard()
+                    && !ambientState.isShadeExpanded()
+                : false;
+
         if (mShowNotificationShelf && lastView != null) {
             ExpandableViewState lastViewState = lastView.getViewState();
             viewState.copyFrom(lastViewState);
@@ -256,7 +260,8 @@ public class NotificationShelf extends ActivatableNotificationView {
             viewState.hidden = !mAmbientState.isShadeExpanded()
                     || mAmbientState.isPulsing()
                     || algorithmState.firstViewInShelf == null
-                    || (mAmbientState.isOnKeyguard() && mDisableNotificationShelfOnKeyguard);
+                    || (mAmbientState.isOnKeyguard() && mDisableNotificationShelfOnKeyguard)
+                    || isCanceledLStoShadeTransition;
 
             final int indexOfFirstViewInShelf = algorithmState.visibleChildren.indexOf(
                     algorithmState.firstViewInShelf);
@@ -286,8 +291,10 @@ public class NotificationShelf extends ActivatableNotificationView {
             // if the shelf is hidden, position it at the end of the stack (plus the clip
             // padding), such that when it appears animated, it will smoothly move in from the
             // bottom, without jump cutting any notifications
-            viewState.setYTranslation(stackBottom + mPaddingBetweenElements,
+            if (!isCanceledLStoShadeTransition) {
+                viewState.setYTranslation(stackBottom + mPaddingBetweenElements,
                     "NotificationShelf.updateState.hidden");
+            }
         } else {
             float yTranslation = stackBottom - viewState.height;
             ExpandableNotificationRow trackedHun = ambientState.getTrackedHeadsUpRow();
@@ -295,6 +302,21 @@ public class NotificationShelf extends ActivatableNotificationView {
                 ExpandableViewState hunState = trackedHun.getViewState();
                 float hunBottom = hunState.getYTranslation() + hunState.height;
                 yTranslation = Math.max(yTranslation, hunBottom + mPaddingBetweenElements);
+            }
+            if (DualShadePinnedHunFix.isEnabled()) {
+                // If there is a pinned HUN, the shelf must stay pushed down below it.
+                // This ensures that the HUN's alpha is not set to 0 by the StackScrollAlgorithm
+                // (which fades out views that are below the shelf).
+                //
+                // Note: A pinned HUN can also be tracked (e.g. when being dragged away).
+                // By taking the max yTranslation of both the tracked and pinned HUNs,
+                // we ensure the shelf is safely pushed down below whichever is lower.
+                ExpandableNotificationRow pinnedHun = ambientState.getTopHeadsUpRowIfPinned();
+                if (pinnedHun != null) {
+                    ExpandableViewState hunState = pinnedHun.getViewState();
+                    float hunBottom = hunState.getYTranslation() + hunState.height;
+                    yTranslation = Math.max(yTranslation, hunBottom + mPaddingBetweenElements);
+                }
             }
             viewState.setYTranslation(yTranslation, "NotificationShelf.updateState.visible");
         }
@@ -316,9 +338,6 @@ public class NotificationShelf extends ActivatableNotificationView {
     @Override
     public void setBackgroundWidth(int width) {
         super.setBackgroundWidth(width);
-        if (!NotificationMinimalism.isEnabled()) {
-            return;
-        }
         if (mBackgroundNormal != null) {
             mBackgroundNormal.setAlignToEnd(isAlignedToEnd());
         }
@@ -328,8 +347,7 @@ public class NotificationShelf extends ActivatableNotificationView {
     public void getBoundsOnScreen(Rect outRect, boolean clipToParent) {
         super.getBoundsOnScreen(outRect, clipToParent);
         final int actualWidth = getActualWidth();
-        final boolean alignedToRight = NotificationMinimalism.isEnabled() ? isAlignedToRight() :
-                isLayoutRtl();
+        final boolean alignedToRight = isAlignedToRight();
         if (alignedToRight) {
             outRect.left = outRect.right - actualWidth;
         } else {
@@ -378,15 +396,8 @@ public class NotificationShelf extends ActivatableNotificationView {
     public boolean pointInView(float localX, float localY, float slop) {
         final float left, right;
 
-        if (NotificationMinimalism.isEnabled()) {
-            left = getShelfLeftBound();
-            right = getShelfRightBound();
-        } else {
-            final float containerWidth = getWidth();
-            final float shelfWidth = getActualWidth();
-            left = isLayoutRtl() ? containerWidth - shelfWidth : 0;
-            right = isLayoutRtl() ? containerWidth : shelfWidth;
-        }
+        left = getShelfLeftBound();
+        right = getShelfRightBound();
 
         final float top = Math.max(mClipTopAmount, mTopOverlap);
         final float bottom = getActualHeight();
@@ -431,9 +442,7 @@ public class NotificationShelf extends ActivatableNotificationView {
      */
     @VisibleForTesting
     public boolean isAlignedToEnd() {
-        if (!NotificationMinimalism.isEnabled()) {
-            return false;
-        } else if (SceneContainerFlag.isEnabled()) {
+        if (SceneContainerFlag.isEnabled()) {
             return mAlignedToEnd;
         } else {
             return mAmbientState.getUseSplitShade();
@@ -555,7 +564,7 @@ public class NotificationShelf extends ActivatableNotificationView {
             }
         }
 
-        if (notificationRowTransparency() && needsToResetOverrideTint) {
+        if (needsToResetOverrideTint) {
             setTintColor(NO_COLOR);
             setOverrideTintColor(NO_COLOR, 0 /* overrideAmount */);
         }
@@ -591,22 +600,20 @@ public class NotificationShelf extends ActivatableNotificationView {
     }
 
     public int calcActualWidth(float numViewsInShelf) {
-        final float fractionToShade = SceneContainerFlag.isEnabled()
-                ? Interpolators.STANDARD.getInterpolation(mAmbientState.getLStoShadeProgress())
-                : Interpolators.STANDARD.getInterpolation(mAmbientState.getFractionToShade());
+        final float widthFraction =
+                SceneContainerFlag.isEnabled()
+                        ? mAmbientState.getShelfWidthFraction()
+                        : mAmbientState.isOnKeyguard() ? mAmbientState.getFractionToShade() : 1;
 
-        final boolean isOnLockscreen = SceneContainerFlag.isEnabled()
-                ? mAmbientState.isCurrentSceneLockscreen()
-                : mAmbientState.isOnKeyguard();
-
-        if (isOnLockscreen) {
-            float numViews = MathUtils.min(numViewsInShelf, mMaxIconsOnLockscreen + 1);
-            float shortestWidth = mShelfIcons.calculateWidthFor(numViews);
-            float actualWidth = MathUtils.lerp(shortestWidth, getWidth(), fractionToShade);
-            return (int) actualWidth;
-        } else {
+        if (widthFraction == 1) {
             return getWidth();
         }
+
+        float interpolatedWidthFraction = Interpolators.STANDARD.getInterpolation(widthFraction);
+        float numViews = MathUtils.min(numViewsInShelf, mMaxIconsOnLockscreen + 1);
+        float shortestWidth = mShelfIcons.calculateWidthFor(numViews);
+        float actualWidth = MathUtils.lerp(shortestWidth, getWidth(), interpolatedWidthFraction);
+        return (int) actualWidth;
     }
 
     private ExpandableView getHostLayoutChildAt(int index) {
@@ -963,9 +970,6 @@ public class NotificationShelf extends ActivatableNotificationView {
                 "shelf icon");
         boolean isAppearing = row.isDrawingAppearAnimation() && !row.isInShelf();
         iconState.hidden = isAppearing
-                || (!physicalNotificationMovement() && view instanceof ExpandableNotificationRow
-                && ((ExpandableNotificationRow) view).isMinimized()
-                && mShelfIcons.areIconsOverflowing())
                 || (transitionAmount == 0.0f && !iconState.isAnimating(icon))
                 || row.isAboveShelf()
                 || row.showingPulsing()

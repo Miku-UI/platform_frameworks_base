@@ -16,6 +16,7 @@
 
 package com.android.server.pm.test.parsing.parcelling.java;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcelable;
@@ -74,7 +75,7 @@ public class TestSuperClass implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     protected TestSuperClass(@NonNull android.os.Parcel in) {
@@ -104,7 +105,7 @@ public class TestSuperClass implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1624381019144L,
+            time = 1783571659657L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/services/tests/PackageManagerServiceTests/unit/src/com/android/server/pm/test/parsing/parcelling/java/TestSuperClass.java",
             inputSignatures = "private @android.annotation.Nullable java.lang.String superString\nclass TestSuperClass extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genGetters=true, genSetters=true, genBuilder=false, genAidl=false, genParcelable=true, genConstructor=false)")

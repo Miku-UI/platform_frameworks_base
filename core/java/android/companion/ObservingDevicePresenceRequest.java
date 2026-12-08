@@ -66,8 +66,9 @@ public final class ObservingDevicePresenceRequest implements Parcelable {
             mUuid = ParcelUuid.CREATOR.createFromParcel(in);
         }
 
-        if (in.readInt() == 1 && Flags.associationVerification()) {
-            mDeviceId = DeviceId.CREATOR.createFromParcel(in);
+        if (in.readInt() == 1) {
+            DeviceId deviceId = DeviceId.CREATOR.createFromParcel(in);
+            mDeviceId = Flags.associationVerification() ? deviceId : null;
         } else {
             mDeviceId = null;
         }
@@ -92,7 +93,6 @@ public final class ObservingDevicePresenceRequest implements Parcelable {
 
     /**
      * @return the device id for observing device presence.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -241,7 +241,6 @@ public final class ObservingDevicePresenceRequest implements Parcelable {
          * @see AssociationInfo#getDeviceId()
          * @see AssociationInfo#getId()
          * @see CompanionDeviceManager#createAndSetDeviceId(int, DeviceId)
-         * @hide
          */
         @NonNull
         @SystemApi

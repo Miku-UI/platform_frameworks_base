@@ -20,8 +20,7 @@ import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentat
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doReturn;
@@ -31,7 +30,6 @@ import static org.mockito.Mockito.verify;
 
 import android.content.Context;
 import android.graphics.Region;
-import android.os.Bundle;
 import android.platform.test.annotations.Presubmit;
 import android.util.Size;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -52,6 +50,7 @@ import java.util.List;
  * Build/Install/Run:
  *     atest FrameworksCoreTests:ViewGroupTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @SmallTest
 public class ViewGroupTest {
@@ -199,9 +198,9 @@ public class ViewGroupTest {
         final TestView viewGroup = new TestView(context, 200 /* right */);
 
         // viewA and viewC are autofillable. ViewB isn't.
-        final TestView viewA = spy(new AutofillableTestView(context, 100 /* right */));
-        final TestView viewB = spy(new NonAutofillableTestView(context, 200 /* right */));
-        final TestView viewC = spy(new AutofillableTestView(context, 300 /* right */));
+        final View viewA = spy(new AutofillableTestView(context, 100 /* right */));
+        final View viewB = spy(new NonAutofillableTestView(context, 200 /* right */));
+        final View viewC = spy(new AutofillableTestView(context, 300 /* right */));
 
         viewGroup.addView(viewA);
         viewGroup.addView(viewB);
@@ -294,9 +293,10 @@ public class ViewGroupTest {
         }
     }
 
-    public static class AutofillableTestView extends TestView {
+    public static class AutofillableTestView extends View {
         AutofillableTestView(Context context, int right) {
-            super(context, right);
+            super(context);
+            setFrame(0, 0, right, 1);
             setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_YES);
             // Need to set autofill id in such a way that the view is considered part of activity.
             setAutofillId(new AutofillId(LAST_APP_AUTOFILL_ID + 5));
@@ -308,9 +308,10 @@ public class ViewGroupTest {
         }
     }
 
-    public static class NonAutofillableTestView extends TestView {
+    public static class NonAutofillableTestView extends View {
         NonAutofillableTestView(Context context, int right) {
-            super(context, right);
+            super(context);
+            setFrame(0, 0, right, 1);
         }
 
         @Override
@@ -318,4 +319,69 @@ public class ViewGroupTest {
             return AUTOFILL_TYPE_NONE;
         }
     }
+
+    @Test
+    public void addChildrenForAccessibility_defaultStrategy_sortsSpatially() {
+        final Context context = getInstrumentation().getContext();
+        final TestView viewGroup = new TestView(context, 0, 0, 100, 100);
+
+        final View child1 = new TestAccessibilityView(context);
+        child1.layout(0, 20, 10, 30); // Spatially lower
+        final View child2 = new TestAccessibilityView(context);
+        child2.layout(0, 0, 10, 10);  // Spatially higher
+
+        // Added in XML order: child1, child2
+        viewGroup.addView(child1);
+        viewGroup.addView(child2);
+
+        final ArrayList<View> outChildren = new ArrayList<>();
+        viewGroup.addChildrenForAccessibility(outChildren);
+
+        // Spatial strategy (default) should sort them top-to-bottom
+        assertThat(outChildren).containsExactly(child2, child1).inOrder();
+    }
+
+    @Test
+    public void addChildrenForAccessibility_noneStrategy_keepsDeclarationOrder() {
+        final Context context = getInstrumentation().getContext();
+        final TestView viewGroup = new XmlSortedViewGroup(context);
+
+        final View child1 = new TestAccessibilityView(context);
+        child1.layout(0, 20, 10, 30); // Spatially lower
+        final View child2 = new TestAccessibilityView(context);
+        child2.layout(0, 0, 10, 10);  // Spatially higher
+
+        // Added in XML order: child1, child2
+        viewGroup.addView(child1);
+        viewGroup.addView(child2);
+
+        final ArrayList<View> outChildren = new ArrayList<>();
+        viewGroup.addChildrenForAccessibility(outChildren);
+
+        // NONE strategy should keep XML declaration order
+        assertThat(outChildren).containsExactly(child1, child2).inOrder();
+    }
+
+    private static class TestAccessibilityView extends View {
+        TestAccessibilityView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean includeForAccessibility() {
+            return true;
+        }
+    }
+
+    private static class XmlSortedViewGroup extends TestView {
+        XmlSortedViewGroup(Context context) {
+            super(context, 0, 0, 100, 100);
+        }
+
+        @Override
+        public int getAccessibilityChildSortStrategy() {
+            return ACCESSIBILITY_CHILD_SORT_NONE;
+        }
+    }
 }
+

@@ -16,7 +16,6 @@
 
 package com.android.systemui.shade.ui.motion
 
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.MotionTest
 import android.testing.TestableLooper.RunWithLooper
 import androidx.compose.runtime.Composable
@@ -24,8 +23,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import com.android.compose.snapshot.ObserveReadsRoot
 import com.android.compose.theme.PlatformTheme
-import com.android.keyguard.dagger.KeyguardStatusBarViewComponent
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.biometrics.authController
 import com.android.systemui.dream.ui.composable.DreamScene
@@ -34,15 +31,14 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.keyguard.ui.composable.LockscreenContent
 import com.android.systemui.keyguard.ui.composable.LockscreenScene
 import com.android.systemui.keyguard.ui.lockscreen.content.lockscreenContent
-import com.android.systemui.keyguard.ui.lockscreen.elementproviders.keyguardStatusBarViewComponentFactory
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenUserActionsViewModel
 import com.android.systemui.keyguard.ui.viewmodel.lockscreenUserActionsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.sceneContainerTransitions
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneTransitionsBuilder
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.sceneDataSourceDelegator
 import com.android.systemui.scene.ui.composable.SceneContainer
@@ -50,17 +46,15 @@ import com.android.systemui.scene.ui.view.sceneJankMonitorFactory
 import com.android.systemui.scene.ui.view.sceneTransitionLatencyMonitor
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
-import com.android.systemui.statusbar.phone.KeyguardStatusBarViewController
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import platform.test.motion.compose.ComposeRecordingSpec
 import platform.test.motion.compose.MotionControl
@@ -85,20 +79,8 @@ class DreamSceneToLockscreenSceneTest : SysuiTestCase() {
     private val dreamScene =
         DreamScene(actionsViewModelFactory = kosmos.dreamUserActionsViewModelFactory)
 
-    private val keyguardStatusBarViewComponentFactory: KeyguardStatusBarViewComponent.Factory =
-        kosmos.keyguardStatusBarViewComponentFactory
-
-    private val keyguardStatusBarViewComponent: KeyguardStatusBarViewComponent =
-        mock<KeyguardStatusBarViewComponent>()
-    private val keyguardStatusBarViewController: KeyguardStatusBarViewController =
-        mock<KeyguardStatusBarViewController>()
-
     @Before
     fun setup() {
-        whenever(keyguardStatusBarViewComponentFactory.build(any(), any()))
-            .thenReturn(keyguardStatusBarViewComponent)
-        whenever(keyguardStatusBarViewComponent.keyguardStatusBarViewController)
-            .thenReturn(keyguardStatusBarViewController)
         whenever(kosmos.authController.scaleFactor).thenReturn(1.5f)
     }
 
@@ -114,7 +96,6 @@ class DreamSceneToLockscreenSceneTest : SysuiTestCase() {
         )
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun dreamToLockscreenScene_recordingLockscreenAlpha() {
         motionTestRule.runTest(60.seconds) {
             kosmos.enableSingleShade()
@@ -163,9 +144,11 @@ class DreamSceneToLockscreenSceneTest : SysuiTestCase() {
                         sceneByKey =
                             mapOf(Scenes.Dream to dreamScene, Scenes.Lockscreen to lockscreenScene),
                         initialSceneKey = Scenes.Dream,
-                        transitionsBuilder = kosmos.sceneContainerTransitions,
+                        transitionsBuilder = kosmos.sceneTransitionsBuilder,
                         overlayByKey = mapOf(),
                         dataSourceDelegator = kosmos.sceneDataSourceDelegator,
+                        sharedNotificationContainerBinderNotifier =
+                            kosmos.sharedNotificationContainerBinderNotifier,
                         sceneJankMonitorFactory = kosmos.sceneJankMonitorFactory,
                         sceneTransitionLatencyMonitor = kosmos.sceneTransitionLatencyMonitor,
                         onTransitionStart = { _, _ -> },

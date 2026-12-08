@@ -19,7 +19,6 @@
 #include <android-base/thread_annotations.h>
 #include <android/gui/FrameTimelineInfo.h>
 #include <android/hardware_buffer.h>
-#include <android/ipcrenderbuffer/IPCRecordingCanvas.h>
 #include <android/ipcrenderbuffer/RenderBufferOps.h>
 #include <gui/FrameTimestamps.h>
 #include <gui/SurfaceComposerClient.h>
@@ -35,12 +34,7 @@
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "pipeline/skia/SkiaPipeline.h"
 
-namespace android {
-
-namespace uirenderer {
-class OoprClient;
-
-namespace skiapipeline {
+namespace android::uirenderer::skiapipeline {
 
 class SkiaIpcPipeline : public SkiaPipeline {
 public:
@@ -124,7 +118,6 @@ private:
                                   uint64_t frameNumber) REQUIRES(mLock);
 
     std::shared_ptr<IPCRecordingCanvas> mIPCRecordingCanvas;
-    IPCClientResourceCache mResourceCache;
     sp<SurfaceControl> mSurfaceControl;
     std::vector<std::tuple<uint64_t /* framenumber */, SurfaceComposerClient::Transaction>>
             mPendingTransactions GUARDED_BY(mLock);
@@ -132,11 +125,13 @@ private:
     SurfaceComposerClient::Transaction* mSyncTransaction GUARDED_BY(mLock) = nullptr;
     std::function<void(SurfaceComposerClient::Transaction*)> mTransactionReadyCallback
             GUARDED_BY(mLock);
+    gui::OoprTransaction mOoprTransaction;
 
     std::mutex mLock;
 
     uint64_t mWidth = 0;
     uint64_t mHeight = 0;
+    uint64_t mCurrentFrameId = 0;
 
     OoprClient* mOoprClient;
 
@@ -163,7 +158,4 @@ private:
     };
     std::shared_ptr<CallbackHandler> mCallbackHandler;
 };
-
-} /* namespace skiapipeline */
-} /* namespace uirenderer */
-} /* namespace android */
+} /* namespace android::uirenderer::skiapipeline */

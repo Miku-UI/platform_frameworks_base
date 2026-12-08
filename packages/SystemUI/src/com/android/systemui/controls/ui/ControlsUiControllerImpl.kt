@@ -71,14 +71,14 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.dump.util.asIndenting
+import com.android.systemui.dump.util.withIncreasedIndent
 import com.android.systemui.flags.FeatureFlags
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.policy.KeyguardStateController
-import com.android.systemui.util.asIndenting
 import com.android.systemui.util.concurrency.DelayableExecutor
-import com.android.systemui.util.withIncreasedIndent
 import com.android.systemui.utils.SafeIconLoader
 import com.android.wm.shell.taskview.TaskViewFactory
 import dagger.Lazy
@@ -180,23 +180,22 @@ constructor(
         return object : ControlsListingController.ControlsListingCallback {
             override fun onServicesUpdated(serviceInfos: List<ControlsServiceInfo>) {
                 val authorizedPanels = authorizedPanelsRepository.getAuthorizedPanels()
-                val lastItems =
-                    serviceInfos.map {
-                        val uid = it.serviceInfo.applicationInfo.uid
+                val lastItems = serviceInfos.map {
+                    val uid = it.serviceInfo.applicationInfo.uid
 
-                        SelectionItem(
-                            it.loadLabel(),
-                            "",
-                            it.loadIcon(),
-                            it.componentName,
-                            uid,
-                            if (it.componentName.packageName in authorizedPanels) {
-                                it.panelActivity
-                            } else {
-                                null
-                            },
-                        )
-                    }
+                    SelectionItem(
+                        it.loadLabel(),
+                        "",
+                        it.loadIcon(),
+                        it.componentName,
+                        uid,
+                        if (it.componentName.packageName in authorizedPanels) {
+                            it.panelActivity
+                        } else {
+                            null
+                        },
+                    )
+                }
                 uiExecutor.execute {
                     parent.removeAllViews()
                     if (lastItems.size > 0) {
@@ -289,6 +288,7 @@ constructor(
         fadeAnim.addListener(
             object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    controlViewsById.forEach { it.value.dismiss() }
                     controlViewsById.clear()
                     controlsById.clear()
 
@@ -410,6 +410,7 @@ constructor(
     }
 
     private fun showControlsView(items: List<SelectionItem>) {
+        controlViewsById.forEach { it.value.dismiss() }
         controlViewsById.clear()
 
         val (panels, structures) = items.partition { it.isPanel }
@@ -880,7 +881,9 @@ constructor(
     }
 
     private fun findSelectionItem(si: SelectedItem, items: List<SelectionItem>): SelectionItem? =
-        items.firstOrNull { it.matches(si) }
+        items.firstOrNull {
+            it.matches(si)
+        }
 
     override fun dump(pw: PrintWriter, args: Array<out String>) =
         pw.asIndenting().run {

@@ -26,9 +26,19 @@ import com.android.wm.shell.shared.GroupedTaskInfo;
 oneway interface IRecentTasksListener {
 
     /**
-     * Called when the set of recent tasks change.
+     * Bitwise flags representing aspects of recent tasks that have changed.
      */
-    void onRecentTasksChanged();
+    const int FLAG_TASK_ORDER = 1 << 0;
+    const int FLAG_FOCUS = 1 << 1;
+    const int FLAG_ROUNDED_CORNERS = 1 << 2;
+    const int FLAG_TASK_DESCRIPTION_CHANGED = 1 << 3;
+
+    /**
+     * Called when the set of recent tasks change.
+     *
+     * @param updatedFlags Additive bitwise flags indicating exactly what properties changed.
+     */
+    void onRecentTasksChanged(int updatedFlags);
 
     /**
      * Called when a running task appears.
@@ -47,6 +57,17 @@ oneway interface IRecentTasksListener {
 
     /** A task has moved to front. Only used if enableShellTopTaskTracking() is disabled. */
     void onTaskMovedToFront(in GroupedTaskInfo taskToFront);
+
+    /**
+     * A task has minimized. Only used if enableShellTopTaskTracking() is disabled.
+     *
+     * <p>This is a temporary workaround to a bug where launching Overview fails after tasks are
+     * minimized when the home behind desktop is enabled. Therefore, this method does nothing when
+     * the home behind desktop is disabled. A proper fix is WIP. See b/529376109 for more details.
+     *
+     * <p>TODO(b/549859591): Remove this workaround.
+     */
+    void onTaskMinimized(in RunningTaskInfo taskInfo);
 
     /** A task info has changed. Only used if enableShellTopTaskTracking() is disabled. */
     void onTaskInfoChanged(in RunningTaskInfo taskInfo);

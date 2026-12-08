@@ -16,6 +16,7 @@
 
 package com.android.systemui.screenshot.ui.binder
 
+import android.animation.LayoutTransition
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -28,10 +29,10 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
+import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screenshot.ScreenshotEvent
 import com.android.systemui.screenshot.ui.ScreenshotAnimationController
 import com.android.systemui.screenshot.ui.ScreenshotShelfView
@@ -40,13 +41,17 @@ import com.android.systemui.screenshot.ui.viewmodel.ActionButtonViewModel
 import com.android.systemui.screenshot.ui.viewmodel.AnimationState
 import com.android.systemui.screenshot.ui.viewmodel.ScreenshotViewModel
 import com.android.systemui.util.children
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
+import com.android.systemui.utils.lifecycle.sysuiLifecycleScope
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
-import com.android.app.tracing.coroutines.launchTraced as launch
 
 class ScreenshotShelfViewBinder
 @Inject
-constructor(private val buttonViewBinder: ActionButtonViewBinder) {
+constructor(
+    private val buttonViewBinder: ActionButtonViewBinder,
+    private val screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
+) {
     fun bind(
         view: ScreenshotShelfView,
         viewModel: ScreenshotViewModel,
@@ -72,13 +77,17 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
         previewView.clipToOutline = true
         previewViewBlur.clipToOutline = true
         val actionsContainer: LinearLayout = view.requireViewById(R.id.screenshot_actions)
+        val actionsContainerBackground: FrameLayout =
+            view.requireViewById(R.id.actions_container_background)
         val scrollingScrim: ImageView = view.requireViewById(R.id.screenshot_scrolling_scrim)
         val scrollablePreview: ImageView = view.requireViewById(R.id.screenshot_scrollable_preview)
         val badgeView = view.requireViewById<ImageView>(R.id.screenshot_badge)
 
+        actionsContainerBackground.layoutTransition.enableTransitionType(LayoutTransition.CHANGING)
+
         // use immediate dispatcher to ensure screenshot bitmap is set before animation
         view.repeatWhenAttached(Dispatchers.Main.immediate) {
-            lifecycleScope.launch {
+            sysuiLifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch {
                         viewModel.preview.collect { bitmap ->
@@ -130,9 +139,9 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                     }
                     launch {
                         viewModel.isAnimating.collect { isAnimating ->
-                            previewView.isClickable = !isAnimating
-                            for (child in actionsContainer.children) {
-                                child.isClickable = !isAnimating
+                            if (!isAnimating) {
+                                viewModel.pendingAction.value?.invoke()
+                                viewModel.setPendingAction(null)
                             }
                         }
                     }
@@ -168,13 +177,7 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
         layoutInflater: LayoutInflater,
     ) {
         val actionsContainer: LinearLayout = view.requireViewById(R.id.screenshot_actions)
-        val visibleActions =
-            actions.filter {
-                it.visible &&
-                    (animationState == AnimationState.ENTRANCE_COMPLETE ||
-                        animationState == AnimationState.ENTRANCE_REVEAL ||
-                        it.showDuringEntrance)
-            }
+        val visibleActions = actions.filter { it.visible }
 
         if (visibleActions.isNotEmpty()) {
             view.requireViewById<View>(R.id.actions_container_background).visibility = View.VISIBLE
@@ -202,6 +205,9 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
                 // mean that the new action must be inserted here.
                 val actionButton =
                     layoutInflater.inflate(R.layout.shelf_action_chip, actionsContainer, false)
+                (actionButton as ViewGroup)
+                    .layoutTransition
+                    .enableTransitionType(LayoutTransition.CHANGING)
                 actionsContainer.addView(actionButton, index)
                 buttonViewBinder.bind(actionButton, action)
             }
@@ -210,17 +216,33 @@ constructor(private val buttonViewBinder: ActionButtonViewBinder) {
 
     private fun setScreenshotBitmap(screenshotPreview: ImageView, bitmap: Bitmap) {
         screenshotPreview.setImageBitmap(bitmap)
-        val hasPortraitAspectRatio = bitmap.width < bitmap.height
-        val fixedSize = screenshotPreview.resources.getDimensionPixelSize(R.dimen.overlay_x_scale)
         val params: ViewGroup.LayoutParams = screenshotPreview.layoutParams
-        if (hasPortraitAspectRatio) {
-            params.width = fixedSize
-            params.height = FrameLayout.LayoutParams.WRAP_CONTENT
-            screenshotPreview.scaleType = ImageView.ScaleType.FIT_START
+        if (
+            screenCaptureRecordFeaturesInteractor.isLargeScreen &&
+                screenCaptureRecordFeaturesInteractor.isAutoCopyEnabled
+        ) {
+            params.width =
+                screenshotPreview.resources.getDimensionPixelSize(
+                    R.dimen.large_screen_screenshot_width
+                )
+            params.height =
+                screenshotPreview.resources.getDimensionPixelSize(
+                    R.dimen.large_screen_screenshot_height
+                )
+            screenshotPreview.scaleType = ImageView.ScaleType.CENTER_CROP
         } else {
-            params.width = FrameLayout.LayoutParams.WRAP_CONTENT
-            params.height = fixedSize
-            screenshotPreview.scaleType = ImageView.ScaleType.FIT_END
+            val fixedSize =
+                screenshotPreview.resources.getDimensionPixelSize(R.dimen.overlay_x_scale)
+            val hasPortraitAspectRatio = bitmap.width < bitmap.height
+            if (hasPortraitAspectRatio) {
+                params.width = fixedSize
+                params.height = FrameLayout.LayoutParams.WRAP_CONTENT
+                screenshotPreview.scaleType = ImageView.ScaleType.FIT_START
+            } else {
+                params.width = FrameLayout.LayoutParams.WRAP_CONTENT
+                params.height = fixedSize
+                screenshotPreview.scaleType = ImageView.ScaleType.FIT_END
+            }
         }
 
         screenshotPreview.layoutParams = params

@@ -48,8 +48,6 @@
 
     <!-- The color of the background in the grid of the Global Actions menu -->
     <color name="global_actions_grid_background">#F1F3F4</color>
-    <color name="global_actions_grid_background_blur">@color/customColorSurfaceEffect0</color>
-    <color name="global_actions_grid_background_blur_fallback">@android:color/system_accent1_200</color>
 
     <!-- Colors for Power Menu Lite -->
     <color name="global_actions_lite_button_background_focused">#808080</color>
@@ -189,17 +187,13 @@
     <color name="magnification_drag_corner_background">#E5FFFFFF</color>
     <color name="magnification_drag_handle_stroke">#000000</color>
     <color name="magnification_drag_handle_background_change">#111111</color>
-    <color name="accessibility_magnifier_bg">#FCFCFC</color>
-    <color name="accessibility_magnifier_bg_stroke">#E0E0E0</color>
-    <color name="accessibility_magnifier_icon_color">#252525</color>
-    <color name="accessibility_window_magnifier_icon_color">#FAFAFA</color>
-    <color name="accessibility_window_magnifier_corner_view_color">#0680FD</color>
+    <color name="accessibility_magnification_bg">#FCFCFC</color>
+    <color name="accessibility_magnification_bg_stroke">#E0E0E0</color>
+    <color name="accessibility_window_magnification_corner_view_color">#0680FD</color>
 
     <!-- Volume dialog colors -->
     <color name="volume_dialog_background_color">@android:color/transparent</color>
     <color name="volume_dialog_background_color_above_blur">@android:color/transparent</color>
-    <color name="volume_dialog_view_background_blur">@color/customColorSurfaceEffect0</color>
-    <color name="volume_dialog_view_background_blur_fallback">@android:color/system_accent1_200</color>
 
     <!-- media -->
     <color name="media_seamless_border">?android:attr/colorAccent</color>
@@ -295,4 +289,7 @@
         <item>#1AA64A</item>
         <item>#D37B00</item>
     </array>
+
+    <!-- The color of the scrim behind lockscreen which dims the wallpaper. -->
+    <color name="lockscreen_behind_scrim_color">@android:color/black</color>
 </resources>

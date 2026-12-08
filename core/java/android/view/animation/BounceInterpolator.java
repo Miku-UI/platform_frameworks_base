@@ -16,16 +16,19 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.graphics.animation.HasNativeInterpolator;
 import android.graphics.animation.NativeInterpolator;
 import android.graphics.animation.NativeInterpolatorFactory;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 
 /**
  * An interpolator where the change bounces at the end.
  */
 @HasNativeInterpolator
+@RavenwoodKeepWholeClass
 public class BounceInterpolator extends BaseInterpolator implements NativeInterpolator {
     public BounceInterpolator() {
     }
@@ -52,7 +55,7 @@ public class BounceInterpolator extends BaseInterpolator implements NativeInterp
         else return bounce(t - 1.0435f) + 0.95f;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public long createNativeInterpolator() {
         return NativeInterpolatorFactory.createBounceInterpolator();

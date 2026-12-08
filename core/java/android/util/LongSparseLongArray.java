@@ -16,12 +16,17 @@
 
 package android.util;
 
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.SuppressLint;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Parcel;
 
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.GrowingArrayUtils;
 import com.android.internal.util.Preconditions;
+
+import java.util.function.LongBinaryOperator;
 
 /**
  * Map of {@code long} to {@code long}. Unlike a normal array of longs, there
@@ -43,9 +48,8 @@ import com.android.internal.util.Preconditions;
  * <code>keyAt(int)</code> with ascending values of the index will return the
  * keys in ascending order, or the values corresponding to the keys in ascending
  * order in the case of <code>valueAt(int)</code>.</p>
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class LongSparseLongArray implements Cloneable {
     @UnsupportedAppUsage(maxTargetSdk = 28) // The type isn't even public.
@@ -152,6 +156,33 @@ public class LongSparseLongArray implements Cloneable {
             mValues = GrowingArrayUtils.insert(mValues, mSize, i, value);
             mSize++;
         }
+    }
+
+    /**
+     * Attempts to compute a new mapped value for the specified key based on its current mapped
+     * value (or 0 if there is no current mapping).
+     *
+     * @param key The key to compute the value for.
+     * @param function The function to compute the new value.
+     * @return The new mapped value.
+     */
+    @SuppressLint("UnflaggedApi")
+    public long compute(long key, @NonNull LongBinaryOperator function) {
+        int i = indexOfKey(key);
+
+        if (i >= 0) {
+            long newValue = function.applyAsLong(key, mValues[i]);
+            mValues[i] = newValue;
+            return newValue;
+        }
+
+        i = ~i;
+        long value = function.applyAsLong(key, 0L);
+        mKeys = GrowingArrayUtils.insert(mKeys, mSize, i, key);
+        mValues = GrowingArrayUtils.insert(mValues, mSize, i, value);
+        mSize++;
+
+        return value;
     }
 
     /**
@@ -285,9 +316,7 @@ public class LongSparseLongArray implements Cloneable {
         return buffer.toString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class Parcelling implements
             com.android.internal.util.Parcelling<LongSparseLongArray> {
         @Override

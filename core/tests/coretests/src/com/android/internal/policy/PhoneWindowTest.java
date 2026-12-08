@@ -57,6 +57,7 @@ import org.junit.runner.RunWith;
 /**
  * Tests {@link PhoneWindow}'s {@link ActionMode} related methods.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 @Presubmit
 @RunWith(AndroidJUnit4.class)
@@ -207,6 +208,16 @@ public final class PhoneWindowTest {
 
         ViewRootImpl viewRootImpl = decorView.getViewRootImpl();
         assertTrue(viewRootImpl.isFrameRatePowerSavingsBalanced());
+    }
+
+    /**
+     * Ensures that calling getInsetsController() won't cause any exception even before the decor
+     * view is installed.
+     */
+    @Test
+    public void testGetInsetsController() {
+        createPhoneWindowWithTheme(0);
+        mPhoneWindow.getInsetsController();
     }
 
     private void createPhoneWindowWithTheme(int theme) {

@@ -20,6 +20,7 @@ import static com.android.internal.util.Preconditions.checkCollectionElementsNot
 import static com.android.internal.util.Preconditions.checkCollectionNotEmpty;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SdkConstant;
@@ -31,14 +32,12 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
-import android.content.MimeTypeFilter;
 import android.content.pm.ResolveInfo;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.graphics.Point;
-import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -58,9 +57,7 @@ import com.android.internal.util.Preconditions;
 
 import dalvik.system.VMRuntime;
 
-import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -99,7 +96,7 @@ public final class DocumentsContract {
      */
     public static final String PROVIDER_INTERFACE = "android.content.action.DOCUMENTS_PROVIDER";
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static final String EXTRA_PACKAGE_NAME = Intent.EXTRA_PACKAGE_NAME;
 
@@ -107,13 +104,11 @@ public final class DocumentsContract {
      * The value is decide whether to show advance mode or not.
      * If the value is true, the local/device storage root must be
      * visible in DocumentsUI.
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_SHOW_ADVANCED = "android.provider.extra.SHOW_ADVANCED";
 
-    /** @hide */
+    @Hide
     public static final String EXTRA_TARGET_URI = "android.content.extra.TARGET_URI";
 
     /**
@@ -205,8 +200,6 @@ public final class DocumentsContract {
      * or
      * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} for the set user(s) to be
      * excluded.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.multiuser.Flags.FLAG_ENABLE_MOVING_CONTENT_INTO_PRIVATE_SPACE)
@@ -243,14 +236,12 @@ public final class DocumentsContract {
 
     /**
      * The action to manage document in Downloads root in DocumentsUI.
-     * @hide
      */
     @SystemApi
     public static final String ACTION_MANAGE_DOCUMENT = "android.provider.action.MANAGE_DOCUMENT";
 
     /**
      * The action to launch the settings of this root.
-     * @hide
      */
     @SystemApi
     public static final String
@@ -283,13 +274,11 @@ public final class DocumentsContract {
      * </pre>
      */
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
-    @FlaggedApi(Flags.FLAG_CATEGORY_APPROVED_DOCUMENT_HANDLER)
     public static final String CATEGORY_APPROVED_DOCUMENT_HANDLER =
             "android.provider.category.APPROVED_DOCUMENT_HANDLER";
 
     /**
      * External Storage Provider's authority string
-     * @hide
      */
     @SystemApi
     public static final String EXTERNAL_STORAGE_PROVIDER_AUTHORITY =
@@ -297,15 +286,14 @@ public final class DocumentsContract {
 
     /**
      * Download Manager's authority string
-     * @hide
      */
     @SystemApi
     public static final String DOWNLOADS_PROVIDER_AUTHORITY = Downloads.Impl.AUTHORITY;
 
-    /** @hide */
+    @Hide
     public static final String EXTERNAL_STORAGE_PRIMARY_EMULATED_ROOT_ID = "primary";
 
-    /** @hide */
+    @Hide
     public static final String PACKAGE_DOCUMENTS_UI = "com.android.documentsui";
 
     /**
@@ -733,6 +721,24 @@ public final class DocumentsContract {
 
         @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTS_TRASH_API)
         public static final int FLAG_SUPPORTS_RESTORE = 1 << 17;
+
+        /**
+         * Flag indicating this document supports subtree searching.
+         *
+         * <p>When set, this directory acts as a valid starting point for searches restricted to its
+         * descendants. This flag is only valid when {@link #COLUMN_MIME_TYPE} is {@link
+         * #MIME_TYPE_DIR}.
+         *
+         * <p>When set, the system will call {@link DocumentsProvider#querySearchDocuments(String,
+         * String[], Bundle, CancellationSignal)} when a user initiates a search within this
+         * document.
+         *
+         * @see #COLUMN_FLAGS
+         * @see DocumentsContract#buildSearchDocumentsUri(Uri, String)
+         * @see DocumentsProvider#querySearchDocuments(String, String[], Bundle, CancellationSignal)
+         */
+        @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTSPROVIDER_SEARCH_BY_DOCUMENT_API)
+        public static final int FLAG_SUPPORTS_SUBTREE_SEARCH = 1 << 18;
     }
 
     /**
@@ -892,12 +898,9 @@ public final class DocumentsContract {
          * Flag indicating that this root supports search.
          *
          * @see #COLUMN_FLAGS
-         * @see DocumentsContract#buildSearchDocumentsUri(String, String,
-         *      String)
-         * @see DocumentsProvider#querySearchDocuments(String, String,
-         *      String[])
-         * @see DocumentsProvider#querySearchDocuments(String, String[],
-         *      Bundle)
+         * @see DocumentsContract#buildSearchDocumentsUri(String, String, String)
+         * @see DocumentsProvider#querySearchDocuments(String, String, String[])
+         * @see DocumentsProvider#querySearchDocuments(String, String[], Bundle)
          */
         public static final int FLAG_SUPPORTS_SEARCH = 1 << 3;
 
@@ -938,7 +941,6 @@ public final class DocumentsContract {
          * users.
          *
          * @see #COLUMN_FLAGS
-         * @hide
          */
         @SystemApi
         public static final int FLAG_ADVANCED = 1 << 16;
@@ -948,7 +950,6 @@ public final class DocumentsContract {
          *
          * @see #COLUMN_FLAGS
          * @see DocumentsContract#ACTION_DOCUMENT_ROOT_SETTINGS
-         * @hide
          */
         @SystemApi
         public static final int FLAG_HAS_SETTINGS = 1 << 17;
@@ -957,7 +958,6 @@ public final class DocumentsContract {
          * Flag indicating that this root is on removable SD card storage.
          *
          * @see #COLUMN_FLAGS
-         * @hide
          */
         @SystemApi
         public static final int FLAG_REMOVABLE_SD = 1 << 18;
@@ -966,7 +966,6 @@ public final class DocumentsContract {
          * Flag indicating that this root is on removable USB storage.
          *
          * @see #COLUMN_FLAGS
-         * @hide
          */
         @SystemApi
         public static final int FLAG_REMOVABLE_USB = 1 << 19;
@@ -989,21 +988,25 @@ public final class DocumentsContract {
          * Operations such as open, copy and move, that require reading file contents, will be
          * disabled on files that do not have content available locally. Specifically, the following
          * conditions have to be met to disable these actions:
-         *    - the device does not have internet connection
-         *    - {@link Document#COLUMN_CONTENT_SYNC_STATE_FLAGS} is non-null and
+         * <ul>
+         *    <li>the device does not have internet connection
+         *    <li>{@link Document#COLUMN_CONTENT_SYNC_STATE_FLAGS} is non-null and
          *          {@link Document#SYNC_STATE_FLAG_AVAILABLE_LOCALLY} is not set
-         *    - {@link #FLAG_LIMITED_FUNCTIONALITY_WHEN_OFFLINE} is set
-         *    - {@link Document#FLAG_VIRTUAL_DOCUMENT} is not set
-         *    - {@link Document#COLUMN_MIME_TYPE} does not equal {@link Document#MIME_TYPE_DIR}
+         *    <li>{@link #FLAG_LIMITED_FUNCTIONALITY_WHEN_OFFLINE} is set
+         *    <li>{@link Document#FLAG_VIRTUAL_DOCUMENT} is not set
+         *    <li>{@link Document#COLUMN_MIME_TYPE} does not equal {@link Document#MIME_TYPE_DIR}
+         * </ul>
          *
          * Folder opens will be unaffected by the state of this flag to allow users to be able to
          * still navigate around the file system. However, other operations that require reading
          * file contents will be disabled on folders because they may contain files that don't have
          * content available locally. Specifically, the following conditions have to be met to
          * disable these actions:
-         *    - the device does not have internet connection
-         *    - {@link #FLAG_LIMITED_FUNCTIONALITY_WHEN_OFFLINE} is set
-         *    - {@link Document#COLUMN_MIME_TYPE} equals {@link Document#MIME_TYPE_DIR}
+         * <ul>
+         *    <li>the device does not have internet connection
+         *    <li>{@link #FLAG_LIMITED_FUNCTIONALITY_WHEN_OFFLINE} is set
+         *    <li>{@link Document#COLUMN_MIME_TYPE} equals {@link Document#MIME_TYPE_DIR}
+         * </ul>
          *
          * Operations such as rename and delete, that don't require reading file contents, will be
          * unaffected by the state of this flag.
@@ -1024,6 +1027,19 @@ public final class DocumentsContract {
          */
         @FlaggedApi(Flags.FLAG_ENABLE_SYNC_STATE)
         public static final int FLAG_LIMITED_FUNCTIONALITY_WHEN_OFFLINE = 1 << 21;
+
+        /**
+         * Flag indicating that this root is unmountable.
+         * <p>
+         * This flag is used to represent a connected storage volume that exists but cannot be
+         * read or mounted normally.
+         *
+         * @see #COLUMN_FLAGS
+         */
+        @SystemApi
+        @FlaggedApi(Flags.FLAG_ENABLE_FLAG_UNMOUNTABLE)
+        public static final int FLAG_UNMOUNTABLE = 1 << 22;
+
     }
 
     /**
@@ -1056,49 +1072,63 @@ public final class DocumentsContract {
 
     /**
      * Optional result (I'm thinking boolean) answer to a question.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_RESULT = "result";
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final String METHOD_CREATE_DOCUMENT = "android:createDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_RENAME_DOCUMENT = "android:renameDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_DELETE_DOCUMENT = "android:deleteDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_COPY_DOCUMENT = "android:copyDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_MOVE_DOCUMENT = "android:moveDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_IS_CHILD_DOCUMENT = "android:isChildDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_REMOVE_DOCUMENT = "android:removeDocument";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_EJECT_ROOT = "android:ejectRoot";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_FIND_DOCUMENT_PATH = "android:findDocumentPath";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_CREATE_WEB_LINK_INTENT = "android:createWebLinkIntent";
-    /** @hide */
+
+    @Hide
     public static final String METHOD_GET_DOCUMENT_METADATA = "android:getDocumentMetadata";
-    /** @hide */
+
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTS_TRASH_API)
     public static final String METHOD_TRASH_DOCUMENT = "android:trashDocument";
-    /** @hide */
+
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTS_TRASH_API)
     public static final String METHOD_RESTORE_DOCUMENT_FROM_TRASH =
             "android:restoreDocumentFromTrash";
 
-    /** @hide */
+    @Hide
     public static final String EXTRA_PARENT_URI = "parentUri";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_URI = "uri";
-    /** @hide */
+
+    @Hide
     public static final String EXTRA_URI_PERMISSIONS = "uriPermissions";
 
-    /** @hide */
+    @Hide
     public static final String EXTRA_OPTIONS = "options";
 
     private static final String PATH_ROOT = "root";
@@ -1191,8 +1221,6 @@ public final class DocumentsContract {
     /**
      * Builds URI as described in {@link #buildDocumentUri(String, String)}, but such that it will
      * be associated with the given user.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -1202,7 +1230,7 @@ public final class DocumentsContract {
                 buildDocumentUri(authority, documentId), user.getIdentifier());
     }
 
-    /** @hide */
+    @Hide
     public static Uri buildBaseDocumentUri(String authority) {
         return getBaseDocumentUriBuilder(authority).build();
     }
@@ -1242,7 +1270,7 @@ public final class DocumentsContract {
                 .appendPath(documentId).build();
     }
 
-    /** @hide */
+    @Hide
     public static Uri buildDocumentUriMaybeUsingTree(Uri baseUri, String documentId) {
         if (isTreeUri(baseUri)) {
             return buildDocumentUriUsingTree(baseUri, documentId);
@@ -1316,98 +1344,28 @@ public final class DocumentsContract {
     }
 
     /**
-     * Check if the values match the query arguments.
+     * Build URI representing a search for matching documents under a specific directory in a
+     * document provider. When queried, a provider will return zero or more rows with columns
+     * defined by {@link Document}.
      *
-     * @param queryArgs the query arguments
-     * @param displayName the display time to check against
-     * @param mimeType the mime type to check against
-     * @param lastModified the last modified time to check against
-     * @param size the size to check against
-     * @hide
+     * @param parentDocumentUri the document that search results should be restricted to, which must
+     *     be a directory with mime type of {@link Document#MIME_TYPE_DIR} and have {@link
+     *     Document#FLAG_SUPPORTS_SUBTREE_SEARCH} set.
+     * @param query string to match documents against.
+     * @see DocumentsProvider#querySearchDocuments(String, String[], Bundle, CancellationSignal)
+     * @see #getDocumentId(Uri)
+     * @see #getSearchDocumentsQuery(Uri)
      */
-    public static boolean matchSearchQueryArguments(Bundle queryArgs, String displayName,
-            String mimeType, long lastModified, long size) {
-        if (queryArgs == null) {
-            return true;
-        }
-
-        final String argDisplayName = queryArgs.getString(QUERY_ARG_DISPLAY_NAME, "");
-        if (!argDisplayName.isEmpty()) {
-            // TODO (118795812) : Enhance the search string handled in DocumentsProvider
-            if (!displayName.toLowerCase().contains(argDisplayName.toLowerCase())) {
-                return false;
-            }
-        }
-
-        final long argFileSize = queryArgs.getLong(QUERY_ARG_FILE_SIZE_OVER, -1 /* defaultValue */);
-        if (argFileSize != -1 && size < argFileSize) {
-            return false;
-        }
-
-        final long argLastModified = queryArgs.getLong(QUERY_ARG_LAST_MODIFIED_AFTER,
-                -1 /* defaultValue */);
-        if (argLastModified != -1 && lastModified < argLastModified) {
-            return false;
-        }
-
-        final String[] argMimeTypes = queryArgs.getStringArray(QUERY_ARG_MIME_TYPES);
-        if (argMimeTypes != null && argMimeTypes.length > 0) {
-            mimeType = Intent.normalizeMimeType(mimeType);
-            for (String type : argMimeTypes) {
-                if (MimeTypeFilter.matches(mimeType, Intent.normalizeMimeType(type))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        return true;
+    @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTSPROVIDER_SEARCH_BY_DOCUMENT_API)
+    public static @NonNull Uri buildSearchDocumentsUri(
+            @NonNull Uri parentDocumentUri, @Nullable String query) {
+        return parentDocumentUri
+                .buildUpon()
+                .appendPath(PATH_SEARCH)
+                .appendQueryParameter(PARAM_QUERY, query)
+                .build();
     }
 
-    /**
-     * Get the handled query arguments from the query bundle. The handled arguments are
-     * {@link DocumentsContract#QUERY_ARG_EXCLUDE_MEDIA},
-     * {@link DocumentsContract#QUERY_ARG_DISPLAY_NAME},
-     * {@link DocumentsContract#QUERY_ARG_MIME_TYPES},
-     * {@link DocumentsContract#QUERY_ARG_FILE_SIZE_OVER},
-     * {@link DocumentsContract#QUERY_ARG_LAST_MODIFIED_AFTER} and
-     * {@link ContentResolver#QUERY_ARG_LIMIT}.
-     *
-     * @param queryArgs the query arguments to be parsed.
-     * @return the handled query arguments
-     * @hide
-     */
-    public static String[] getHandledQueryArguments(Bundle queryArgs) {
-        if (queryArgs == null) {
-            return new String[0];
-        }
-
-        final ArrayList<String> args = new ArrayList<>();
-
-        if (queryArgs.keySet().contains(QUERY_ARG_EXCLUDE_MEDIA)) {
-            args.add(QUERY_ARG_EXCLUDE_MEDIA);
-        }
-
-        if (queryArgs.keySet().contains(QUERY_ARG_DISPLAY_NAME)) {
-            args.add(QUERY_ARG_DISPLAY_NAME);
-        }
-
-        if (queryArgs.keySet().contains(QUERY_ARG_FILE_SIZE_OVER)) {
-            args.add(QUERY_ARG_FILE_SIZE_OVER);
-        }
-
-        if (queryArgs.keySet().contains(QUERY_ARG_LAST_MODIFIED_AFTER)) {
-            args.add(QUERY_ARG_LAST_MODIFIED_AFTER);
-        }
-
-        if (queryArgs.keySet().contains(QUERY_ARG_MIME_TYPES)) {
-            args.add(QUERY_ARG_MIME_TYPES);
-        }
-
-        if (queryArgs.keySet().contains(ContentResolver.QUERY_ARG_LIMIT)) {
-            args.add(ContentResolver.QUERY_ARG_LIMIT);
-        }
-        return args.toArray(new String[0]);
-    }
 
     /**
      * Test if the given URI represents a {@link Document} backed by a
@@ -1449,7 +1407,7 @@ public final class DocumentsContract {
         return isRootUri(context, uri, 2 /* pathSize */);
     }
 
-    /** @hide */
+    @Hide
     public static boolean isContentUri(@Nullable Uri uri) {
         return uri != null && ContentResolver.SCHEME_CONTENT.equals(uri.getScheme());
     }
@@ -1535,21 +1493,12 @@ public final class DocumentsContract {
         return searchDocumentsUri.getQueryParameter(PARAM_QUERY);
     }
 
-    /**
-     * Extract the search query from a Bundle
-     * {@link #QUERY_ARG_DISPLAY_NAME}.
-     * @hide
-     */
-    public static String getSearchDocumentsQuery(@NonNull Bundle bundle) {
-        Preconditions.checkNotNull(bundle, "bundle can not be null");
-        return bundle.getString(QUERY_ARG_DISPLAY_NAME, "" /* defaultValue */);
-    }
+
 
     /**
      * Build URI that append the query parameter {@link PARAM_MANAGE} to
      * enable the manage mode.
      * @see DocumentsProvider#queryChildDocumentsForManage(String parentDocId, String[], String)
-     * @hide
      */
     @SystemApi
     public static @NonNull Uri setManageMode(@NonNull Uri uri) {
@@ -1560,7 +1509,6 @@ public final class DocumentsContract {
     /**
      * Extract the manage mode from a URI built by
      * {@link #setManageMode(Uri)}.
-     * @hide
      */
     @SystemApi
     public static boolean isManageMode(@NonNull Uri uri) {
@@ -1599,6 +1547,24 @@ public final class DocumentsContract {
     }
 
     /**
+     * Check if the authority of the {@code result} URI matches the authority of the {@code
+     * inputUri}. Providers should only ever return authorities that match the URI they have been
+     * called on to prevent cross-authority permission leaks.
+     *
+     * @param result the URI returned by the provider.
+     * @param inputUri the URI passed as an argument to the operation.
+     * @throws SecurityException if the authorities do not match.
+     */
+    private static void validateAuthority(@Nullable Uri result, @NonNull Uri inputUri) {
+        if (result != null
+                && !Objects.equals(
+                        ContentProvider.getAuthorityWithoutUserId(result.getAuthority()),
+                        ContentProvider.getAuthorityWithoutUserId(inputUri.getAuthority()))) {
+            throw new SecurityException("Provider returned URI with different authority");
+        }
+    }
+
+    /**
      * Create a new document with given MIME type and display name.
      *
      * @param parentDocumentUri directory with {@link Document#FLAG_DIR_SUPPORTS_CREATE}
@@ -1617,7 +1583,9 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(parentDocumentUri.getAuthority(),
                     METHOD_CREATE_DOCUMENT, null, in);
-            return out.getParcelable(DocumentsContract.EXTRA_URI, android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, parentDocumentUri);
+            return outUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to create document", e);
             rethrowIfNecessary(e);
@@ -1683,7 +1651,8 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(documentUri.getAuthority(),
                     METHOD_RENAME_DOCUMENT, null, in);
-            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, documentUri);
             return (outUri != null) ? outUri : documentUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to rename document", e);
@@ -1732,7 +1701,9 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(sourceDocumentUri.getAuthority(),
                     METHOD_COPY_DOCUMENT, null, in);
-            return out.getParcelable(DocumentsContract.EXTRA_URI, android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, sourceDocumentUri);
+            return outUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to copy document", e);
             rethrowIfNecessary(e);
@@ -1760,7 +1731,9 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(sourceDocumentUri.getAuthority(),
                     METHOD_MOVE_DOCUMENT, null, in);
-            return out.getParcelable(DocumentsContract.EXTRA_URI, android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, sourceDocumentUri);
+            return outUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to move document", e);
             rethrowIfNecessary(e);
@@ -1814,8 +1787,9 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(documentUri.getAuthority(),
                     METHOD_TRASH_DOCUMENT, null, in);
-            return out.getParcelable(DocumentsContract.EXTRA_URI,
-                    android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, documentUri);
+            return outUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to trash document", e);
             rethrowIfNecessary(e);
@@ -1847,8 +1821,9 @@ public final class DocumentsContract {
 
             final Bundle out = content.call(sourceDocumentUri.getAuthority(),
                     METHOD_RESTORE_DOCUMENT_FROM_TRASH, null, in);
-            return out.getParcelable(DocumentsContract.EXTRA_URI,
-                    android.net.Uri.class);
+            final Uri outUri = out.getParcelable(DocumentsContract.EXTRA_URI, Uri.class);
+            validateAuthority(outUri, sourceDocumentUri);
+            return outUri;
         } catch (Exception e) {
             Log.w(TAG, "Failed to restore document", e);
             rethrowIfNecessary(e);
@@ -2022,46 +1997,6 @@ public final class DocumentsContract {
         }
     }
 
-    /**
-     * Open the given image for thumbnail purposes, using any embedded EXIF
-     * thumbnail if available, and providing orientation hints from the parent
-     * image.
-     *
-     * @hide
-     */
-    public static AssetFileDescriptor openImageThumbnail(File file) throws FileNotFoundException {
-        final ParcelFileDescriptor pfd = ParcelFileDescriptor.open(
-                file, ParcelFileDescriptor.MODE_READ_ONLY);
-        try {
-            final ExifInterface exif = new ExifInterface(file.getAbsolutePath());
-
-            final long[] thumb = exif.getThumbnailRange();
-            if (thumb != null) {
-                // If we use thumb to decode, we need to handle the rotation by ourselves.
-                Bundle extras = null;
-                switch (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, -1)) {
-                    case ExifInterface.ORIENTATION_ROTATE_90:
-                        extras = new Bundle(1);
-                        extras.putInt(EXTRA_ORIENTATION, 90);
-                        break;
-                    case ExifInterface.ORIENTATION_ROTATE_180:
-                        extras = new Bundle(1);
-                        extras.putInt(EXTRA_ORIENTATION, 180);
-                        break;
-                    case ExifInterface.ORIENTATION_ROTATE_270:
-                        extras = new Bundle(1);
-                        extras.putInt(EXTRA_ORIENTATION, 270);
-                        break;
-                }
-
-                return new AssetFileDescriptor(pfd, thumb[0], thumb[1], extras);
-            }
-        } catch (IOException e) {
-        }
-
-        // Do full file decoding, we don't need to handle the orientation
-        return new AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH, null);
-    }
 
     private static void rethrowIfNecessary(Exception e) throws FileNotFoundException {
         // We only want to throw applications targetting O and above

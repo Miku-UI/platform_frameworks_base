@@ -102,9 +102,21 @@ class DreamSetupViewModel(
 
     private fun handleNotNow() {
         Log.d(TAG, "User clicked 'Not now'.")
-        uiEventLogger.log(DreamSetupUiEvent.DREAM_SETUP_SNOOZED)
         viewModelScope.launch {
-            contextualSetupRepository.snooze(UprightChargingSetupDefinition.FLOW_ID, snoozeDuration)
+            val count =
+                contextualSetupRepository.incrementFailureCount(
+                    UprightChargingSetupDefinition.FLOW_ID
+                )
+            if (count < maxDismissCount) {
+                uiEventLogger.log(DreamSetupUiEvent.DREAM_SETUP_SNOOZED)
+                contextualSetupRepository.snooze(
+                    UprightChargingSetupDefinition.FLOW_ID,
+                    snoozeDuration,
+                )
+            } else {
+                uiEventLogger.log(DreamSetupUiEvent.DREAM_SETUP_DISMISSED)
+                contextualSetupRepository.dismiss(UprightChargingSetupDefinition.FLOW_ID)
+            }
         }
     }
 
@@ -121,6 +133,9 @@ class DreamSetupViewModel(
     private fun handleSetUp() {
         Log.d(TAG, "User clicked 'Set up'.")
         uiEventLogger.log(DreamSetupUiEvent.DREAM_SETUP_TRIGGERED)
+        viewModelScope.launch {
+            contextualSetupRepository.complete(UprightChargingSetupDefinition.FLOW_ID)
+        }
         activityStarter.postStartActivityDismissingKeyguard(
             Intent(Settings.ACTION_DREAM_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

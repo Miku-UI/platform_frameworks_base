@@ -2,13 +2,6 @@ package: "android.view.contentcapture.flags"
 container: "system"
 
 flag {
-    name: "run_on_background_thread_enabled"
-    namespace: "machine_learning"
-    description: "Feature flag for running content capture tasks on background thread"
-    bug: "309411951"
-}
-
-flag {
     name: "ccapi_baklava_enabled"
     namespace: "machine_learning"
     description: "Feature flag for baklava content capture API"
@@ -84,4 +77,30 @@ flag {
     description: "Feature flag to enable content interaction API."
     bug: "460569434"
     is_exported: true
+}
+
+flag {
+    name: "ccapi_next_enabled"
+    namespace: "toolkit"
+    description: "Feature flag to enable the next iteration of Content Capture API and implementation."
+    bug: "483309078"
+    is_exported: true
+}
+
+flag {
+    name: "enable_content_capture_processing_service"
+    namespace: "private_compute"
+    description: "Enables new Content Capture Processing APIs and related internal behavior changes to enable processing."
+    bug: "508133031"
+    is_exported: true
+}
+
+flag {
+    name: "remove_ccapi_version_debug_property"
+    namespace: "toolkit"
+    description: "Remove the debug system property override for Content Capture versioning so that version selection is purely managed through allowlisting."
+    bug: "548336004"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }

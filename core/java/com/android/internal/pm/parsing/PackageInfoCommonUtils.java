@@ -44,6 +44,7 @@ import android.content.pm.ValidPurposeInfo;
 import android.os.Debug;
 import android.os.PatternMatcher;
 import android.os.UserHandle;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.DebugUtils;
 import android.util.Slog;
 
@@ -78,6 +79,7 @@ import java.util.List;
  * @hide
  **/
 // TODO(b/317215254): refactor coped code from PackageInfoUtils
+@RavenwoodKeepWholeClass
 public class PackageInfoCommonUtils {
 
     private static final String TAG = ParsingUtils.TAG;
@@ -173,6 +175,14 @@ public class PackageInfoCommonUtils {
                                     & ParsedUsesPermission.FLAG_ONLY_FOR_LOCATION_BUTTON) != 0) {
                         info.requestedPermissionsFlags[index] |=
                                 PackageInfo.REQUESTED_PERMISSION_ONLY_FOR_LOCATION_BUTTON;
+                    }
+                    if (android.app.privatecompute.flags.Flags.pccPermissionChangesV2()) {
+                        if ((usesPermission.getUsesPermissionFlags()
+                                        & ParsedUsesPermission
+                                                .FLAG_PRIVATE_COMPUTE_CORE_ONLY) != 0) {
+                            info.requestedPermissionsFlags[index] |=
+                                    PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY;
+                        }
                     }
                     if (pkg.getImplicitPermissions().contains(info.requestedPermissions[index])) {
                         info.requestedPermissionsFlags[index] |=

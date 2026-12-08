@@ -16,6 +16,7 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -30,11 +31,10 @@ import com.android.internal.util.DataClass;
  * For example, focus dispatched events would normally only go to the focused window on the
  * targeted display, but an {@code InputMonitor} will also receive a copy of that event if they're
  * registered to monitor that type of event on the targeted display.
- *
- * @hide
  * @deprecated See {@link android.hardware.input.InputManager#monitorGestureInput(String, int)}
  *             for more details.
  */
+@Hide
 @DataClass(genToString = true)
 @Deprecated
 public final class InputMonitor implements Parcelable {
@@ -102,14 +102,11 @@ public final class InputMonitor implements Parcelable {
             @NonNull IInputMonitorHost host,
             @NonNull SurfaceControl surface) {
         this.mInputChannel = inputChannel;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mInputChannel);
+        java.util.Objects.requireNonNull(mInputChannel);
         this.mHost = host;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mHost);
+        java.util.Objects.requireNonNull(mHost);
         this.mSurface = surface;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSurface);
+        java.util.Objects.requireNonNull(mSurface);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -157,7 +154,7 @@ public final class InputMonitor implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ InputMonitor(@NonNull Parcel in) {
@@ -169,14 +166,11 @@ public final class InputMonitor implements Parcelable {
         SurfaceControl surface = (SurfaceControl) in.readTypedObject(SurfaceControl.CREATOR);
 
         this.mInputChannel = inputChannel;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mInputChannel);
+        java.util.Objects.requireNonNull(mInputChannel);
         this.mHost = host;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mHost);
+        java.util.Objects.requireNonNull(mHost);
         this.mSurface = surface;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSurface);
+        java.util.Objects.requireNonNull(mSurface);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -196,7 +190,7 @@ public final class InputMonitor implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1720819824835L,
+            time = 1783571627509L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/InputMonitor.java",
             inputSignatures = "private static final  java.lang.String TAG\nprivate static final  boolean DEBUG\nprivate final @android.annotation.NonNull android.view.InputChannel mInputChannel\nprivate final @android.annotation.NonNull android.view.IInputMonitorHost mHost\nprivate final @android.annotation.NonNull android.view.SurfaceControl mSurface\npublic @java.lang.Deprecated void pilferPointers()\npublic  void dispose()\nclass InputMonitor extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true)")

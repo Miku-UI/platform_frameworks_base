@@ -20,6 +20,7 @@ import com.android.wm.shell.windowdecor.HandleMenu
 import org.mockito.ArgumentMatcher
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 
@@ -27,8 +28,10 @@ import org.mockito.kotlin.verify
  * Verifies a handle menu was created the given number of times matching the given [appToWebData]
  * matcher.
  */
-fun HandleMenu.HandleMenuFactory.verifyHandleMenuCreated(
+public fun HandleMenu.HandleMenuFactory.verifyHandleMenuCreated(
     times: Int = 1,
+    shouldShowNewWindowButton: Boolean? = null,
+    shouldShowManageWindowsButton: Boolean? = null,
     appToWebData: ArgumentMatcher<HandleMenu.AppToWebData> =
         ArgumentMatcher<HandleMenu.AppToWebData> { true },
 ) {
@@ -45,13 +48,15 @@ fun HandleMenu.HandleMenuFactory.verifyHandleMenuCreated(
             taskResourceLoader = any(),
             layoutResId = any(),
             splitScreenController = any(),
+            shouldShowAppPill = any(),
             shouldShowWindowingPill = any(),
-            shouldShowNewWindowButton = any(),
-            shouldShowManageWindowsButton = any(),
+            shouldShowNewWindowButton = shouldShowNewWindowButton?.let { eq(it) } ?: any(),
+            shouldShowManageWindowsButton = shouldShowManageWindowsButton?.let { eq(it) } ?: any(),
             shouldShowChangeAspectRatioButton = any(),
             shouldShowGameControlsButton = any(),
             shouldShowDesktopModeButton = any(),
             shouldShowRestartButton = any(),
+            shouldOffsetMenuBelowCaption = any(),
             appToWebData = argThat(appToWebData),
             desktopModeUiEventLogger = any(),
             captionView = any(),
@@ -60,6 +65,7 @@ fun HandleMenu.HandleMenuFactory.verifyHandleMenuCreated(
             captionX = any(),
             captionY = any(),
             decorThemeUtilFactory = any(),
+            bubbleFeatureConfig = any(),
             surfaceControlBuilderSupplier = any(),
             surfaceControlTransactionSupplier = any(),
             surfaceControlViewHostFactory = any(),

@@ -17,6 +17,7 @@
 package com.android.systemui.accessibility.floatingmenu;
 
 import static android.view.WindowInsets.Type.ime;
+import static android.view.WindowInsets.Type.navigationBars;
 
 import static androidx.core.view.WindowInsetsCompat.Type;
 
@@ -75,7 +76,7 @@ import com.android.systemui.Flags;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.res.R;
 import com.android.systemui.util.settings.SecureSettings;
-import com.android.wm.shell.bubbles.DismissViewUtils;
+import com.android.wm.shell.common.utils.DismissViewUtils;
 import com.android.wm.shell.shared.bubbles.DismissView;
 import com.android.wm.shell.shared.magnetictarget.MagnetizedObject;
 
@@ -112,7 +113,7 @@ class MenuViewLayer extends FrameLayout implements
     static final String TEX_METRIC_EDIT = "accessibility.value_fab_shortcut_edit";
 
     private final WindowManager mWindowManager;
-    private final MenuView mMenuView;
+    final MenuView mMenuView;
     private final MenuListViewTouchHandler mMenuListViewTouchHandler;
     private final MenuMessageView mMessageView;
     private final DismissView mDismissView;
@@ -135,7 +136,7 @@ class MenuViewLayer extends FrameLayout implements
             this::onMigrationTooltipVisibilityChanged;
     private final Observer<MenuPosition> mPositionObserver =
             this::onPositionChanged;
-    private final Rect mImeInsetsRect = new Rect();
+    private final Rect mCutoutInsetsRect = new Rect();
     private boolean mIsMigrationTooltipShowing;
     private boolean mShouldShowDockTooltip;
     private boolean mShouldLoopDockDemo;
@@ -475,8 +476,14 @@ class MenuViewLayer extends FrameLayout implements
     private WindowInsets onWindowInsetsApplied(WindowInsets insets) {
         final WindowMetrics windowMetrics = mWindowManager.getCurrentWindowMetrics();
         final WindowInsets windowInsets = windowMetrics.getWindowInsets();
-        final Rect imeInsetsRect = windowInsets.getInsets(ime()).toRect();
-        if (!imeInsetsRect.equals(mImeInsetsRect)) {
+        final int typeMask;
+        if (Flags.floatingMenuLayoutUpdate()) {
+            typeMask = ime() | navigationBars();
+        } else {
+            typeMask = ime();
+        }
+        final Rect imeInsetsRect = windowInsets.getInsets(typeMask).toRect();
+        if (!imeInsetsRect.equals(mCutoutInsetsRect)) {
             final Rect windowBounds = new Rect(windowMetrics.getBounds());
             final Rect systemBarsAndDisplayCutoutInsetsRect =
                     windowInsets.getInsetsIgnoringVisibility(
@@ -488,9 +495,13 @@ class MenuViewLayer extends FrameLayout implements
             mMenuViewAppearance.onImeVisibilityChanged(windowInsets.isVisible(ime()), imeTop);
 
             mMenuView.onEdgeChanged();
+            if (Flags.floatingMenuLayoutUpdate()) {
+                // Add this call to have the view adopt a circular shape while it's repositioning.
+                mMenuView.onDraggingStart();
+            }
             mMenuView.onPositionChanged(/* animateMovement = */ true);
 
-            mImeInsetsRect.set(imeInsetsRect);
+            mCutoutInsetsRect.set(imeInsetsRect);
         }
 
         return insets;

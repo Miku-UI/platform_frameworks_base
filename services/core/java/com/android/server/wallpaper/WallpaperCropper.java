@@ -28,6 +28,7 @@ import static com.android.server.wallpaper.WallpaperUtils.RECORD_LOCK_FILE;
 import static com.android.server.wallpaper.WallpaperUtils.WALLPAPER;
 import static com.android.server.wallpaper.WallpaperUtils.getWallpaperDir;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.WallpaperManager;
 import android.content.Context;
@@ -52,7 +53,6 @@ import libcore.io.IoUtils;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Locale;
@@ -60,8 +60,8 @@ import java.util.Locale;
 /**
  * Helper file for wallpaper cropping
  * Meant to have a single instance, only used internally by system_server
- * @hide
  */
+@Hide
 public class WallpaperCropper {
 
     private static final String TAG = WallpaperCropper.class.getSimpleName();
@@ -496,14 +496,12 @@ public class WallpaperCropper {
     /**
      * Generates a centered crop of the default wallpaper to the destination file,
      */
-    void generateDefaultWallpaperCrop(@NonNull Context context, @NonNull File dest, int which,
-            int targetWidth, int targetHeight) {
+    void generateDefaultWallpaperCrop(@NonNull Context context, @NonNull File dest, int targetWidth,
+            int targetHeight) {
         TimingsTraceAndSlog t = new TimingsTraceAndSlog(TAG);
         t.traceBegin("WPMS.generateDefaultWallpaperCrop");
 
-        try (InputStream is = WallpaperManager.openRawDefaultWallpaper(context, which);
-             FileOutputStream fos = new FileOutputStream(dest);
-             BufferedOutputStream bos = new BufferedOutputStream(fos, 64 * 1024)) {
+        try (InputStream is = WallpaperManager.openRawDefaultWallpaper(context)) {
             if (is == null) {
                 Slog.e(TAG, "generateDefaultWallpaperCrop: Default wallpaper stream is null");
                 return;
@@ -514,6 +512,7 @@ public class WallpaperCropper {
             ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(imageBytes));
 
             Bitmap cropped = ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                 int width = info.getSize().getWidth();
                 int height = info.getSize().getHeight();
 
@@ -536,13 +535,20 @@ public class WallpaperCropper {
             });
 
             if (cropped != null) {
-                cropped.compress(Bitmap.CompressFormat.JPEG, 90, bos);
-                bos.flush();
-                Slog.i(TAG, "generateDefaultWallpaperCrop: Success");
+                try (FileOutputStream fos = new FileOutputStream(dest);
+                        BufferedOutputStream bos = new BufferedOutputStream(fos, 64 * 1024)) {
+                    if (cropped.compress(Bitmap.CompressFormat.JPEG, 90, bos)) {
+                        bos.flush();
+                        Slog.i(TAG, "generateDefaultWallpaperCrop: Success");
+                    }
+                }
             }
-        } catch (IOException e) {
+        } catch (Throwable e) {
             Slog.e(TAG, "Failed to generate default wallpaper crop", e);
         } finally {
+            if (dest.exists() && dest.length() == 0) {
+                dest.delete();
+            }
             t.traceEnd();
         }
     }
@@ -956,12 +962,18 @@ public class WallpaperCropper {
         double maxDisplayToImageRatio = Math.max((double) displaySize.x / croppedImageBound.width(),
                 (double) displaySize.y / croppedImageBound.height());
         if (maxDisplayToImageRatio > CONNECTED_DISPLAY_MAX_DISPLAY_TO_IMAGE_RATIO) {
+            Slog.d(TAG, "Wallpaper display to image ratio not compatible for display " + displayId);
             return false;
         }
 
         // For displays in landscape, we only support images with an aspect ratio >= 11:13
         if (displayOrientation == ORIENTATION_LANDSCAPE) {
-            return ((double) wallpaperImageSize.x / wallpaperImageSize.y) >= 11.0 / 13;
+            boolean isCompatible =
+                    ((double) wallpaperImageSize.x / wallpaperImageSize.y) >= 11.0 / 13;
+            if (!isCompatible) {
+                Slog.d(TAG, "Wallpaper aspect ratio is not compatible for display " + displayId);
+            }
+            return isCompatible;
         }
 
         // For other orientations, we don't enforce any aspect ratio.

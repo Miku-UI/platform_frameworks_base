@@ -41,8 +41,9 @@ import com.android.systemui.bouncer.domain.interactor.PrimaryBouncerInteractor;
 import com.android.systemui.communal.domain.interactor.CommunalSceneInteractor;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.res.R;
-import com.android.systemui.scene.domain.interactor.SceneInteractor;
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.scene.shared.model.Overlays;
 import com.android.systemui.scene.shared.model.Scenes;
@@ -79,7 +80,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     private final NotificationShadeWindowController mNotificationShadeWindowController;
     private final UnlockedScreenOffAnimationController mUnlockedScreenOffAnimationController;
     private final ShadeInteractor mShadeInteractor;
-    private SceneInteractor mSceneInteractor = null;
+    private LegacySceneInteractor mLegacySceneInteractor = null;
     private final PrimaryBouncerInteractor mPrimaryBouncerInteractor;
     private final AlternateBouncerInteractor mAlternateBouncerInteractor;
     private final Provider<ShadeModeInteractor> mShadeModeInteractorProvider;
@@ -113,15 +114,14 @@ public final class ShadeTouchableRegionManager implements Dumpable {
             ConfigurationController configurationController,
             HeadsUpManager headsUpManager,
             ShadeInteractor shadeInteractor,
-            Provider<SceneInteractor> sceneInteractor,
+            Provider<LegacySceneInteractor> sceneInteractor,
             JavaAdapter javaAdapter,
             UnlockedScreenOffAnimationController unlockedScreenOffAnimationController,
             PrimaryBouncerInteractor primaryBouncerInteractor,
             AlternateBouncerInteractor alternateBouncerInteractor,
             CommunalSceneInteractor communalSceneInteractor,
             Provider<ShadeModeInteractor> shadeModeInteractor,
-            Provider<DesktopInteractor> desktopInteractor
-    ) {
+            Provider<DesktopInteractor> desktopInteractor) {
         mShadeModeInteractorProvider = shadeModeInteractor;
         mDesktopInteractorProvider = desktopInteractor;
         mContext = context;
@@ -142,7 +142,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         mHeadsUpManager.addListener(
                 new OnHeadsUpChangedListener() {
                     @Override
-                    public void onHeadsUpPinnedModeChanged(boolean hasPinnedNotification) {
+                    public void onHeadsUpPinnedModeChanged(PinnedStatus pinnedStatus) {
                         if (Log.isLoggable(TAG, Log.WARN)) {
                             Log.w(TAG, "onHeadsUpPinnedModeChanged");
                         }
@@ -172,15 +172,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         mUnlockedScreenOffAnimationController = unlockedScreenOffAnimationController;
 
         if (SceneContainerFlag.isEnabled()) {
-            mSceneInteractor = sceneInteractor.get();
+            mLegacySceneInteractor = sceneInteractor.get();
             javaAdapter.alwaysCollectFlow(
-                    mSceneInteractor.getTransitionStateFlow(),
+                    mLegacySceneInteractor.getTransitionStateFlow(),
                     this::onSceneContainerTransition);
             javaAdapter.alwaysCollectFlow(
-                    mSceneInteractor.isRemoteUserInteractionOngoing(),
+                    mLegacySceneInteractor.isRemoteUserInteractionOngoing(),
                     this::onRemoteUserInteractionOngoingChanged);
             if (StatusBarForDesktop.isEnabled()) {
-                javaAdapter.alwaysCollectFlow(shadeModeInteractor.get().getShadeMode(),
+                javaAdapter.alwaysCollectFlow(shadeModeInteractor.get().getShadeModeFlow(),
                         this::onShadeModeChanged);
                 javaAdapter.alwaysCollectFlow(desktopInteractor.get().getUseDesktopStatusBar(),
                         this::onDesktopStatusBarStateChanged);
@@ -190,8 +190,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                     shadeInteractor.isAnyExpanded(),
                     this::onShadeOrQsExpanded);
             javaAdapter.alwaysCollectFlow(
-                    communalSceneInteractor.isCommunalVisible(),
-                    this::onCommunalVisible);
+                    communalSceneInteractor.isCommunalVisible(), this::onCommunalVisible);
         }
 
         mPrimaryBouncerInteractor = primaryBouncerInteractor;
@@ -246,7 +245,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     private void onDesktopStatusBarStateChanged(boolean enabled) {
         final boolean isDualShadeEnabled =
                 mShadeModeInteractorProvider.get()
-                        .getShadeMode().getValue().equals(ShadeMode.dual());
+                        .getShadeMode().equals(ShadeMode.dual());
         final boolean desktopStatusBarEnabled =
                 StatusBarForDesktop.isEnabled() && enabled && isDualShadeEnabled;
         if (mIsDesktopStatusBarEnabled == desktopStatusBarEnabled) {
@@ -323,12 +322,10 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         if (mShadeBounds != null && mIsSceneGone) {
             touchableRects.add(mShadeBounds);
         } else if (!mIsSceneGone) {
-            touchableRects.add(
-                    new Rect(
-                            /* left= */ 0,
-                            /* top= */ mStatusBarHeight,
-                            /* right= */ mNotificationShadeWindowView.getWidth(),
-                            /* bottom= */ mNotificationShadeWindowView.getHeight()));
+            Rect rect = new Rect(0, mStatusBarHeight,
+                    mContext.getResources().getDisplayMetrics().widthPixels,
+                    mContext.getResources().getDisplayMetrics().heightPixels);
+            touchableRects.add(rect);
         }
 
         final Region headsUpTouchableRegion = mHeadsUpManager.getTouchableRegion();
@@ -450,11 +447,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         // underneath.
         return mIsAnyShadeExpanded
                 || (SceneContainerFlag.isEnabled()
-                    && (!mIsSceneContainerUiEmpty || mIsRemoteUserInteractionOngoing)
-                    // Allow touch events to fall through to the underlying Activities
-                    && (mSceneInteractor.getCurrentOverlays().getValue().contains(Overlays.Bouncer)
-                        || (!mSceneInteractor.getCurrentSceneAsState().equals(Scenes.Occluded)))
-                )
+                        && (!mIsSceneContainerUiEmpty || mIsRemoteUserInteractionOngoing)
+                        // Allow touch events to fall through to the underlying Activities
+                        && (mLegacySceneInteractor
+                                        .getCurrentOverlays()
+                                        .getValue()
+                                        .contains(Overlays.Bouncer)
+                                || (!mLegacySceneInteractor
+                                        .getCurrentSceneAsState()
+                                        .equals(Scenes.Occluded))))
                 || mPrimaryBouncerInteractor.isShowing().getValue()
                 || mAlternateBouncerInteractor.isVisibleState()
                 // The glanceable hub is a full-screen UI within the notification shade window. When

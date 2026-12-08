@@ -50,6 +50,7 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.ClassRule;
 import org.junit.Rule;
+import org.junit.rules.TestName;
 import org.mockito.Mockito;
 
 import java.io.File;
@@ -57,6 +58,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -104,7 +106,9 @@ public abstract class SysuiTestCase {
                     com.android.internal.telephony.flags.Flags.class,
                     com.android.server.notification.Flags.class,
                     com.android.systemui.Flags.class,
-                    com.android.window.flags.Flags.class);
+                    com.android.window.flags.Flags.class,
+                    com.android.server.display.feature.flags.Flags.class,
+                    com.android.hardware.input.Flags.class);
 
     // TODO(b/339471826): Fix Robolectric to execute the @ClassRule correctly
     @Rule public final SetFlagsRule mSetFlagsRule =
@@ -114,6 +118,14 @@ public abstract class SysuiTestCase {
 
     @Rule(order = 10)
     public final SceneContainerRule mSceneContainerRule = new SceneContainerRule();
+
+    @ClassRule
+    public static final InstrumentationPreservationRule sInstrumentationPreservationRule =
+            new InstrumentationPreservationRule();
+
+    @Rule
+    public final InstrumentationPreservationRule mInstrumentationPreservationRule =
+            sInstrumentationPreservationRule;
 
     @Rule
     public SysuiTestableContext mContext = createTestableContext();
@@ -147,16 +159,16 @@ public abstract class SysuiTestCase {
     @Rule(order = Integer.MAX_VALUE)
     public TestWithLooperRule mlooperRule = new TestWithLooperRule();
 
+    @Rule
+    public TestName mTestName = new TestName();
+
     public TestableDependency mDependency;
     private Instrumentation mRealInstrumentation;
     private SysuiTestDependency mSysuiDependency;
 
-    static {
-        waitUntilMockitoCanBeInitialized();
-    }
-
     @Before
     public void SysuiSetup() throws Exception {
+        waitUntilMockitoCanBeInitialized();
         ProtoLog.REQUIRE_PROTOLOGTOOL = false;
         mSysuiDependency = new SysuiTestDependency(mContext, shouldFailOnLeakedReceiver());
         mDependency = mSysuiDependency.install();
@@ -246,6 +258,8 @@ public abstract class SysuiTestCase {
         if (dispatcher != null) {
             dispatcher.cleanUpReceivers(this.getClass().getSimpleName());
         }
+
+        mContext.getResources().getConfiguration().setLocale(Locale.US);
     }
 
     @AfterClass
@@ -325,7 +339,11 @@ public abstract class SysuiTestCase {
     }
 
     public static boolean isRobolectricTest() {
-        return !isRavenwoodTest() && !System.getProperty("java.vm.name").equals("Dalvik");
+        return !isRavenwoodTest() && !isOnDevice();
+    }
+
+    public static boolean isOnDevice() {
+        return "Dalvik".equalsIgnoreCase(System.getProperty("java.vm.name"));
     }
 
     protected boolean isScreenshotTest() {

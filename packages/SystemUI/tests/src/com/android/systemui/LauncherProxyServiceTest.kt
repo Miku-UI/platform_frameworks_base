@@ -31,6 +31,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.internal.app.AssistUtils
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.LauncherProxyService.ACTION_QUICKSTEP
@@ -40,6 +41,7 @@ import com.android.systemui.display.data.repository.displayRepository
 import com.android.systemui.dump.dumpManager
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController
 import com.android.systemui.keyguard.WakefulnessLifecycle
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.ui.view.InWindowLauncherUnlockAnimationManager
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.assertLogsWtf
@@ -52,14 +54,20 @@ import com.android.systemui.navigationbar.views.NavigationBar
 import com.android.systemui.process.ProcessWrapper
 import com.android.systemui.recents.ScreenPinningRequest
 import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.settings.FakeDisplayTracker
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.shade.ShadeViewController
 import com.android.systemui.shade.display.StatusBarTouchShadeDisplayPolicy
 import com.android.systemui.shade.display.domain.interactor.ShadeExpansionTargetDisplayInteractor
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
+import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shared.recents.ILauncherProxy
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NAVIGATION_BAR_DISABLED
+import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED
+import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_SETTINGS_EXPANDED
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_WAKEFULNESS_MASK
 import com.android.systemui.shared.system.QuickStepContract.WAKEFULNESS_ASLEEP
 import com.android.systemui.shared.system.QuickStepContract.WAKEFULNESS_AWAKE
@@ -67,6 +75,7 @@ import com.android.systemui.shared.system.QuickStepContract.WAKEFULNESS_GOING_TO
 import com.android.systemui.shared.system.QuickStepContract.WAKEFULNESS_WAKING
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.NotificationShadeWindowController
+import com.android.systemui.statusbar.phone.StatusBarWindowCallback
 import com.android.systemui.unfold.progress.UnfoldTransitionProgressForwarder
 import com.android.systemui.user.domain.interactor.HeadlessSystemUserModeFake
 import com.android.systemui.util.mockito.mock
@@ -84,6 +93,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
@@ -133,12 +143,14 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     @Mock private lateinit var shellInterface: ShellInterface
     @Mock private lateinit var navBarController: NavigationBarController
     @Mock private lateinit var shadeViewController: ShadeViewController
+    @Mock private lateinit var shadeInteractor: ShadeInteractor
     @Mock private lateinit var sceneInteractor: SceneInteractor
     @Mock private lateinit var screenPinningRequest: ScreenPinningRequest
     @Mock private lateinit var navModeController: NavigationModeController
     @Mock private lateinit var statusBarWinController: NotificationShadeWindowController
     @Mock private lateinit var userTracker: UserTracker
     @Mock private lateinit var userManager: UserManager
+    @Mock private lateinit var keyguardInteractor: KeyguardInteractor
     @Mock private lateinit var uiEventLogger: UiEventLogger
     @Mock private lateinit var sysuiUnlockAnimationController: KeyguardUnlockAnimationController
     @Mock
@@ -196,7 +208,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun wakefulnessLifecycle_dispatchFinishedWakingUpSetsSysUIflagToAWAKE() {
         // WakefulnessLifecycle is initialized to AWAKE initially, and won't emit a noop.
         wakefulnessLifecycle.dispatchFinishedGoingToSleep()
@@ -212,7 +224,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun wakefulnessLifecycle_dispatchStartedWakingUpSetsSysUIflagToWAKING() {
         wakefulnessLifecycle.dispatchStartedWakingUp(PowerManager.WAKE_REASON_UNKNOWN)
 
@@ -224,7 +236,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun wakefulnessLifecycle_dispatchFinishedGoingToSleepSetsSysUIflagToASLEEP() {
         wakefulnessLifecycle.dispatchFinishedGoingToSleep()
 
@@ -236,7 +248,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun wakefulnessLifecycle_dispatchStartedGoingToSleepSetsSysUIflagToGOING_TO_SLEEP() {
         wakefulnessLifecycle.dispatchStartedGoingToSleep(
             PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON
@@ -262,10 +274,10 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun connectToLauncherService_primaryUserNoVisibleBgUsersSupported_expectBindService() {
         `when`(processWrapper.isSystemUser).thenReturn(true)
-        `when`(userManager.isVisibleBackgroundUsersSupported()).thenReturn(false)
+        `when`(userManager.isVisibleBackgroundFullUsersSupported()).thenReturn(false)
         val spyContext = spy(context)
         val ops = createLauncherProxyService(spyContext)
         ops.startConnectionToCurrentUser()
@@ -273,10 +285,10 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun connectToLauncherService_nonPrimaryUserNoVisibleBgUsersSupported_expectNoBindService() {
         `when`(processWrapper.isSystemUser).thenReturn(false)
-        `when`(userManager.isVisibleBackgroundUsersSupported()).thenReturn(false)
+        `when`(userManager.isVisibleBackgroundFullUsersSupported()).thenReturn(false)
         val spyContext = spy(context)
         val ops = assertLogsWtf { createLauncherProxyService(spyContext) }.result
         ops.startConnectionToCurrentUser()
@@ -284,10 +296,10 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun connectToLauncherService_nonPrimaryBgUserVisibleBgUsersSupported_expectBindService() {
         `when`(processWrapper.isSystemUser).thenReturn(false)
-        `when`(userManager.isVisibleBackgroundUsersSupported()).thenReturn(true)
+        `when`(userManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true)
         `when`(userManager.isUserForeground()).thenReturn(false)
         val spyContext = spy(context)
         val ops = createLauncherProxyService(spyContext)
@@ -296,10 +308,10 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun connectToLauncherService_nonPrimaryFgUserVisibleBgUsersSupported_expectNoBindService() {
         `when`(processWrapper.isSystemUser).thenReturn(false)
-        `when`(userManager.isVisibleBackgroundUsersSupported()).thenReturn(true)
+        `when`(userManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true)
         `when`(userManager.isUserForeground()).thenReturn(true)
         val spyContext = spy(context)
         val ops = assertLogsWtf { createLauncherProxyService(spyContext) }.result
@@ -308,7 +320,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun notifySysUiStateFlagsForAllDisplays_triggersUpdateInAllDisplays() =
         kosmos.testScope.runTest {
             kosmos.displayRepository.apply {
@@ -329,7 +341,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun updateSystemUiStateFlags_updatesAllNavBars() =
         kosmos.testScope.runTest {
             kosmos.displayRepository.apply {
@@ -349,11 +361,151 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_SCENE_CONTAINER,
-        Flags.FLAG_MEDIA_CONTROLS_IN_COMPOSE,
-        Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR,
-    )
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER)
+    fun onStatusBarStateChanged_sceneContainerEnabled_notifiesWithPanelExpandedFlag() {
+        kosmos.enableSingleShade()
+        val captor = ArgumentCaptor.forClass(StatusBarWindowCallback::class.java)
+        whenever(sceneInteractor.transitionState).thenReturn(TransitionState.Idle(Scenes.Shade))
+        verify(statusBarWinController).registerCallback(captor.capture())
+
+        clearInvocations(launcherProxy)
+
+        captor.value.onStateChanged(
+            /* keyguardShowing = */ false,
+            /* keyguardOccluded = */ false,
+            /* keyguardGoingAway = */ false,
+            /* bouncerShowing = */ false,
+            /* isDozing = */ false,
+            /* panelExpanded = */ true,
+            /* isDreaming = */ false,
+            /* communalShowing = */ false,
+        )
+
+        verify(launcherProxy)
+            .onSystemUiStateChanged(
+                longThat { (it and SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED) != 0L },
+                eq(Display.DEFAULT_DISPLAY),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER)
+    fun onStatusBarStateChanged_sceneContainerEnabled_idleOnQs_notifiesWithQsExpandedFlag() {
+        kosmos.enableSingleShade()
+        val captor = ArgumentCaptor.forClass(StatusBarWindowCallback::class.java)
+        verify(statusBarWinController).registerCallback(captor.capture())
+        whenever(sceneInteractor.transitionState)
+            .thenReturn(TransitionState.Idle(Scenes.QuickSettings))
+
+        clearInvocations(launcherProxy)
+
+        captor.value.onStateChanged(
+            /* keyguardShowing = */ false,
+            /* keyguardOccluded = */ false,
+            /* keyguardGoingAway = */ false,
+            /* bouncerShowing = */ false,
+            /* isDozing = */ false,
+            /* panelExpanded = */ true,
+            /* isDreaming = */ false,
+            /* communalShowing = */ false,
+        )
+
+        verify(launcherProxy)
+            .onSystemUiStateChanged(
+                longThat { (it and SYSUI_STATE_QUICK_SETTINGS_EXPANDED) != 0L },
+                eq(Display.DEFAULT_DISPLAY),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER)
+    fun onStatusBarStateChanged_sceneContainerEnabled_idleOnQsOverlay_notifiesWithQsExpandedFlag() {
+        val captor = ArgumentCaptor.forClass(StatusBarWindowCallback::class.java)
+        verify(statusBarWinController).registerCallback(captor.capture())
+        whenever(sceneInteractor.transitionState)
+            .thenReturn(TransitionState.Idle(Scenes.Gone, setOf(Overlays.QuickSettingsShade)))
+
+        clearInvocations(launcherProxy)
+
+        captor.value.onStateChanged(
+            /* keyguardShowing = */ false,
+            /* keyguardOccluded = */ false,
+            /* keyguardGoingAway = */ false,
+            /* bouncerShowing = */ false,
+            /* isDozing = */ false,
+            /* panelExpanded = */ true,
+            /* isDreaming = */ false,
+            /* communalShowing = */ false,
+        )
+
+        verify(launcherProxy)
+            .onSystemUiStateChanged(
+                longThat { (it and SYSUI_STATE_QUICK_SETTINGS_EXPANDED) != 0L },
+                eq(Display.DEFAULT_DISPLAY),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER)
+    fun onStatusBarStateChanged_sceneContainerEnabled_transitioningToQs_notifiesWithQsExpandedFlag() {
+        val captor = ArgumentCaptor.forClass(StatusBarWindowCallback::class.java)
+        verify(statusBarWinController).registerCallback(captor.capture())
+        val transitionState = mock<TransitionState>()
+        whenever(transitionState.isTransitioning(null, Scenes.QuickSettings)).thenReturn(true)
+        whenever(sceneInteractor.transitionState).thenReturn(transitionState)
+
+        clearInvocations(launcherProxy)
+
+        captor.value.onStateChanged(
+            /* keyguardShowing = */ false,
+            /* keyguardOccluded = */ false,
+            /* keyguardGoingAway = */ false,
+            /* bouncerShowing = */ false,
+            /* isDozing = */ false,
+            /* panelExpanded = */ true,
+            /* isDreaming = */ false,
+            /* communalShowing = */ false,
+        )
+
+        verify(launcherProxy)
+            .onSystemUiStateChanged(
+                longThat { (it and SYSUI_STATE_QUICK_SETTINGS_EXPANDED) != 0L },
+                eq(Display.DEFAULT_DISPLAY),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER)
+    fun onStatusBarStateChanged_sceneContainerEnabled_transitioningToQsShade_notifiesWithQsExpandedFlag() {
+        val captor = ArgumentCaptor.forClass(StatusBarWindowCallback::class.java)
+        verify(statusBarWinController).registerCallback(captor.capture())
+        val transitionState = mock<TransitionState>()
+        whenever(transitionState.isTransitioning(null, Overlays.QuickSettingsShade))
+            .thenReturn(true)
+        whenever(sceneInteractor.transitionState).thenReturn(transitionState)
+
+        clearInvocations(launcherProxy)
+
+        captor.value.onStateChanged(
+            /* keyguardShowing = */ false,
+            /* keyguardOccluded = */ false,
+            /* keyguardGoingAway = */ false,
+            /* bouncerShowing = */ false,
+            /* isDozing = */ false,
+            /* panelExpanded = */ true,
+            /* isDreaming = */ false,
+            /* communalShowing = */ false,
+        )
+
+        verify(launcherProxy)
+            .onSystemUiStateChanged(
+                longThat { (it and SYSUI_STATE_QUICK_SETTINGS_EXPANDED) != 0L },
+                eq(Display.DEFAULT_DISPLAY),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_MEDIA_CONTROLS_IN_COMPOSE)
     fun onStatusBarTrackpadEvent_callsOnStatusBarOrLauncherTouched() =
         kosmos.testScope.runTest {
             val shadeDisplayId = 1
@@ -379,11 +531,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_SCENE_CONTAINER,
-        Flags.FLAG_MEDIA_CONTROLS_IN_COMPOSE,
-        Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR,
-    )
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_MEDIA_CONTROLS_IN_COMPOSE)
     fun onStatusBarTouchEvent_withSceneFlag_callsOnStatusBarOrLauncherTouched() =
         kosmos.testScope.runTest {
             val shadeDisplayId = 1
@@ -403,7 +551,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun onStatusBarTouchEvent_withoutSceneFlag_onDifferentDisplayTouch_ignoresInput() =
         kosmos.testScope.runTest {
             val shadeDisplayId = 1
@@ -423,7 +571,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun onStatusBarTouchEvent_withoutSceneFlag_dispatchesToShadeDisplayPolicy() =
         kosmos.testScope.runTest {
             val shadeDisplayId = 1
@@ -443,7 +591,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     fun onStatusBarTouchEvent_withoutSceneFlag_onSameDisplayTouch_handlesInput() =
         kosmos.testScope.runTest {
             val shadeDisplayId = 0
@@ -464,6 +612,17 @@ class LauncherProxyServiceTest : SysuiTestCase() {
                 .setExpansionIntentForNotificationElement(eq(event.displayId))
         }
 
+    @Test
+    fun onOverviewShown_dualShade_collapsesShade() {
+        whenever(shadeModeInteractor.isDualShade).thenReturn(true)
+
+        subject.mSysUiProxy.onOverviewShown(Display.DEFAULT_DISPLAY)
+
+        TestableLooper.get(this).processAllMessages()
+
+        verify(shadeInteractor).collapseQuickSettingsShade("opening overview", null, true)
+    }
+
     private fun createLauncherProxyService(ctx: Context): LauncherProxyService {
         whenever(navBarController.canCreateNavBarOrTaskBar(anyInt())).thenReturn(true)
         return LauncherProxyService(
@@ -473,6 +632,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
             shellInterface,
             { navBarController },
             { shadeViewController },
+            { shadeInteractor },
             screenPinningRequest,
             navModeController,
             statusBarWinController,
@@ -497,6 +657,7 @@ class LauncherProxyServiceTest : SysuiTestCase() {
             desktopState,
             fakeHeadlessSystemUserMode,
             shadeModeInteractor,
+            keyguardInteractor,
         )
     }
 }

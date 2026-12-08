@@ -19,31 +19,26 @@ package com.android.server.job;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
 import static android.Manifest.permission.MANAGE_ACTIVITY_TASKS;
 import static android.app.job.JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
 import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static android.text.format.DateUtils.HOUR_IN_MILLIS;
 import static android.text.format.DateUtils.MINUTE_IN_MILLIS;
+
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 
 import android.Manifest;
 import android.annotation.EnforcePermission;
@@ -102,6 +97,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelDuration;
 import android.os.ParcelFileDescriptor;
+import android.os.PermissionEnforcer;
 import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
@@ -133,14 +129,17 @@ import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.IntPair;
+import com.android.internal.util.Preconditions;
 import com.android.modules.expresslog.Counter;
 import com.android.modules.expresslog.Histogram;
+import com.android.server.AppSchedulingModuleIoThread;
 import com.android.server.AppSchedulingModuleThread;
 import com.android.server.AppStateTracker;
 import com.android.server.AppStateTrackerImpl;
 import com.android.server.DeviceIdleInternal;
 import com.android.server.LocalServices;
 import com.android.server.StorageManagerInternal;
+import com.android.server.Watchdog;
 import com.android.server.job.JobSchedulerServiceDumpProto.PendingJob;
 import com.android.server.job.controllers.BackgroundJobsController;
 import com.android.server.job.controllers.BatteryController;
@@ -219,6 +218,14 @@ public class JobSchedulerService extends com.android.server.SystemService
     @GuardedBy("mLock")
     private final ArrayMap<String, SparseIntArray> mProxiedJobsCounts =
             new ArrayMap<>();
+
+    /**
+     * Indicates whether {@link #mProxiedJobsCounts} has been populated from persisted jobs
+     * via {@link #initializeProxiedJobCountsAtBoot()}. Used to suppress spurious warning/WTF logs
+     * when disk-loaded jobs are removed during early boot cleanup before the counts map is built.
+     */
+    @GuardedBy("mLock")
+    private boolean mProxiedJobsCountsInitialized;
 
     /**
      * Require the hosting job to specify a network constraint if the included
@@ -593,10 +600,9 @@ public class JobSchedulerService extends com.android.server.SystemService
                                 apiQuotaScheduleUpdated = true;
                             }
                             break;
-                        case Constants.KEY_MIN_READY_CPU_ONLY_JOBS_COUNT:
                         case Constants.KEY_MIN_READY_NON_ACTIVE_JOBS_COUNT:
-                        case Constants.KEY_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS:
                         case Constants.KEY_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS:
+                        case Constants.KEY_WEAR_CHARGING_JOB_BATCH_DELAY_MS:
                             mConstants.updateBatchingConstantsLocked();
                             break;
                         case Constants.KEY_HEAVY_USE_FACTOR:
@@ -701,14 +707,12 @@ public class JobSchedulerService extends com.android.server.SystemService
      */
     public static class Constants {
         // Key names stored in the settings value.
-        private static final String KEY_MIN_READY_CPU_ONLY_JOBS_COUNT =
-                "min_ready_cpu_only_jobs_count";
         private static final String KEY_MIN_READY_NON_ACTIVE_JOBS_COUNT =
                 "min_ready_non_active_jobs_count";
-        private static final String KEY_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS =
-                "max_cpu_only_job_batch_delay_ms";
         private static final String KEY_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS =
                 "max_non_active_job_batch_delay_ms";
+        private static final String KEY_WEAR_CHARGING_JOB_BATCH_DELAY_MS =
+                "wear_charging_job_batch_delay_ms";
         private static final String KEY_HEAVY_USE_FACTOR = "heavy_use_factor";
         private static final String KEY_MODERATE_USE_FACTOR = "moderate_use_factor";
 
@@ -781,12 +785,10 @@ public class JobSchedulerService extends com.android.server.SystemService
         private static final String KEY_MAX_NUM_PROXIED_JOBS_PER_APP =
                 "max_num_proxied_jobs_per_app";
 
-        private static final int DEFAULT_MIN_READY_CPU_ONLY_JOBS_COUNT =
-                Math.min(3, JobConcurrencyManager.DEFAULT_CONCURRENCY_LIMIT / 3);
         private static final int DEFAULT_MIN_READY_NON_ACTIVE_JOBS_COUNT =
                 Math.min(5, JobConcurrencyManager.DEFAULT_CONCURRENCY_LIMIT / 3);
-        private static final long DEFAULT_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS = 31 * MINUTE_IN_MILLIS;
         private static final long DEFAULT_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS = 31 * MINUTE_IN_MILLIS;
+        private static final long DEFAULT_WEAR_CHARGING_JOB_BATCH_DELAY_MS = 5 * MINUTE_IN_MILLIS;
         private static final float DEFAULT_HEAVY_USE_FACTOR = .9f;
         private static final float DEFAULT_MODERATE_USE_FACTOR = .5f;
         private static final long DEFAULT_MIN_LINEAR_BACKOFF_TIME_MS = JobInfo.MIN_BACKOFF_MILLIS;
@@ -845,21 +847,9 @@ public class JobSchedulerService extends com.android.server.SystemService
         static final int DEFAULT_MAX_NUM_PROXIED_JOBS_PER_APP = 150;
 
         /**
-         * Minimum # of jobs that have to be ready for JS to be happy running work.
-         * Only valid if {@link Flags#batchActiveBucketJobs()} is true.
-         */
-        int MIN_READY_CPU_ONLY_JOBS_COUNT = DEFAULT_MIN_READY_CPU_ONLY_JOBS_COUNT;
-
-        /**
          * Minimum # of non-ACTIVE jobs that have to be ready for JS to be happy running work.
          */
         int MIN_READY_NON_ACTIVE_JOBS_COUNT = DEFAULT_MIN_READY_NON_ACTIVE_JOBS_COUNT;
-
-        /**
-         * Don't batch a CPU-only job if it's been delayed due to force batching attempts for
-         * at least this amount of time.
-         */
-        long MAX_CPU_ONLY_JOB_BATCH_DELAY_MS = DEFAULT_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS;
 
         /**
          * Don't batch a non-ACTIVE job if it's been delayed due to force batching attempts for
@@ -1083,19 +1073,24 @@ public class JobSchedulerService extends com.android.server.SystemService
         */
         public int MAX_NUM_PROXIED_JOBS_PER_APP = DEFAULT_MAX_NUM_PROXIED_JOBS_PER_APP;
 
+        /** The maximum delay for jobs on Wear OS devices while they are charging. */
+        public long WEAR_CHARGING_JOB_BATCH_DELAY_MS = DEFAULT_WEAR_CHARGING_JOB_BATCH_DELAY_MS;
+
+        private final boolean mIsWatch;
+
+        /** Constructor for testing. */
+        @VisibleForTesting
         public Constants() {
+            mIsWatch = false;
+            copyTransportBatchThresholdDefaults();
+        }
+
+        public Constants(Context context) {
+            mIsWatch = context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH);
             copyTransportBatchThresholdDefaults();
         }
 
         private void updateBatchingConstantsLocked() {
-            // The threshold should be in the range
-            // [0, DEFAULT_CONCURRENCY_LIMIT / 3].
-            MIN_READY_CPU_ONLY_JOBS_COUNT =
-                    Math.max(0, Math.min(JobConcurrencyManager.DEFAULT_CONCURRENCY_LIMIT / 3,
-                            DeviceConfig.getInt(
-                                    DeviceConfig.NAMESPACE_JOB_SCHEDULER,
-                                    KEY_MIN_READY_CPU_ONLY_JOBS_COUNT,
-                                    DEFAULT_MIN_READY_CPU_ONLY_JOBS_COUNT)));
             // The threshold should be in the range
             // [0, DEFAULT_CONCURRENCY_LIMIT / 3].
             MIN_READY_NON_ACTIVE_JOBS_COUNT =
@@ -1104,14 +1099,14 @@ public class JobSchedulerService extends com.android.server.SystemService
                                     DeviceConfig.NAMESPACE_JOB_SCHEDULER,
                                     KEY_MIN_READY_NON_ACTIVE_JOBS_COUNT,
                                     DEFAULT_MIN_READY_NON_ACTIVE_JOBS_COUNT)));
-            MAX_CPU_ONLY_JOB_BATCH_DELAY_MS = DeviceConfig.getLong(
-                    DeviceConfig.NAMESPACE_JOB_SCHEDULER,
-                    KEY_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS,
-                    DEFAULT_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS);
             MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS = DeviceConfig.getLong(
                     DeviceConfig.NAMESPACE_JOB_SCHEDULER,
                     KEY_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS,
                     DEFAULT_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS);
+            WEAR_CHARGING_JOB_BATCH_DELAY_MS = DeviceConfig.getLong(
+                    DeviceConfig.NAMESPACE_JOB_SCHEDULER,
+                    KEY_WEAR_CHARGING_JOB_BATCH_DELAY_MS,
+                    DEFAULT_WEAR_CHARGING_JOB_BATCH_DELAY_MS);
         }
 
         private void updateUseFactorConstantsLocked() {
@@ -1340,13 +1335,12 @@ public class JobSchedulerService extends com.android.server.SystemService
         void dump(IndentingPrintWriter pw) {
             pw.println("Settings:");
             pw.increaseIndent();
-            pw.print(KEY_MIN_READY_CPU_ONLY_JOBS_COUNT, MIN_READY_CPU_ONLY_JOBS_COUNT).println();
             pw.print(KEY_MIN_READY_NON_ACTIVE_JOBS_COUNT,
                     MIN_READY_NON_ACTIVE_JOBS_COUNT).println();
-            pw.print(KEY_MAX_CPU_ONLY_JOB_BATCH_DELAY_MS,
-                    MAX_CPU_ONLY_JOB_BATCH_DELAY_MS).println();
             pw.print(KEY_MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS,
                     MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS).println();
+            pw.print(KEY_WEAR_CHARGING_JOB_BATCH_DELAY_MS,
+                    WEAR_CHARGING_JOB_BATCH_DELAY_MS).println();
             pw.print(KEY_HEAVY_USE_FACTOR, HEAVY_USE_FACTOR).println();
             pw.print(KEY_MODERATE_USE_FACTOR, MODERATE_USE_FACTOR).println();
 
@@ -1461,7 +1455,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             final int pkgUid = intent.getIntExtra(Intent.EXTRA_UID, Process.INVALID_UID);
             int pccUid = Process.INVALID_UID;
 
-            if (enablePccFrameworkSupport() && pkgUid != Process.INVALID_UID) {
+            if (pkgUid != Process.INVALID_UID) {
                 final int userIdFromPkgUid = UserHandle.getUserId(pkgUid);
                 if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(action)) {
                     pccUid = getPccUidFromCache(pkgName, userIdFromPkgUid);
@@ -1477,7 +1471,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                 synchronized (mPermissionCache) {
                     // Something changed. Better clear the cached permission set.
                     mPermissionCache.remove(pkgUid);
-                    if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                    if (pccUid != Process.INVALID_UID) {
                         mPermissionCache.remove(pccUid);
                     }
                 }
@@ -1541,7 +1535,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                             for (int c = mControllers.size() - 1; c >= 0; --c) {
                                 final StateController stateController = mControllers.get(c);
                                 stateController.reevaluateStateLocked(pkgUid);
-                                if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                                if (pccUid != Process.INVALID_UID) {
                                     stateController.reevaluateStateLocked(pccUid);
                                 }
                             }
@@ -1554,14 +1548,14 @@ public class JobSchedulerService extends com.android.server.SystemService
                 synchronized (mPermissionCache) {
                     // Something changed. Better clear the cached permission set.
                     mPermissionCache.remove(pkgUid);
-                    if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                    if (pccUid != Process.INVALID_UID) {
                         mPermissionCache.remove(pccUid);
                     }
                 }
                 if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
                     synchronized (mLock) {
                         mUidToPackageCache.remove(pkgUid);
-                        if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                        if (pccUid != Process.INVALID_UID) {
                             mUidToPackageCache.remove(pccUid);
                         }
                     }
@@ -1569,7 +1563,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             } else if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(action)) {
                 synchronized (mPermissionCache) {
                     mPermissionCache.remove(pkgUid);
-                    if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                    if (pccUid != Process.INVALID_UID) {
                         mPermissionCache.remove(pccUid);
                     }
                 }
@@ -1578,7 +1572,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                 }
                 synchronized (mLock) {
                     mUidToPackageCache.remove(pkgUid);
-                    if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                    if (pccUid != Process.INVALID_UID) {
                         mUidToPackageCache.remove(pccUid);
                         mUidBiasOverride.delete(pccUid);
                         mUidCapabilities.delete(pccUid);
@@ -1594,13 +1588,13 @@ public class JobSchedulerService extends com.android.server.SystemService
                     for (int c = 0; c < mControllers.size(); ++c) {
                         final StateController stateController = mControllers.get(c);
                         stateController.onAppRemovedLocked(pkgName, pkgUid);
-                        if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                        if (pccUid != Process.INVALID_UID) {
                             stateController.onAppRemovedLocked(pkgName, pccUid);
                         }
                     }
                     mDebuggableApps.remove(pkgName);
                     mConcurrencyManager.onAppRemovedLocked(pkgName, pkgUid);
-                    if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                    if (pccUid != Process.INVALID_UID) {
                         mConcurrencyManager.onAppRemovedLocked(pkgName, pccUid);
                     }
                 }
@@ -1647,7 +1641,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                     final ArraySet<JobStatus> jobsForUid = new ArraySet<>();
                     synchronized (mLock) {
                         mJobs.getJobsByUid(pkgUid, jobsForUid);
-                        if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+                        if (pccUid != Process.INVALID_UID) {
                             mJobs.getJobsByUid(pccUid, jobsForUid);
                         }
                     }
@@ -2030,73 +2024,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                         .logSampleWithUid(callingUid, jobStatus.getWorkCount());
             }
 
-            final int sourceUid = jobStatus.getSourceUid();
-            FrameworkStatsLog.write(FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED,
-                    jobStatus.isProxyJob()
-                            ? new int[]{sourceUid, callingUid} : new int[]{sourceUid},
-                    // Given that the source tag is set by the calling app, it should be connected
-                    // to the calling app in the attribution for a proxied job.
-                    jobStatus.isProxyJob()
-                            ? new String[]{null, jobStatus.getSourceTag()}
-                            : new String[]{jobStatus.getSourceTag()},
-                    jobStatus.getBatteryName(),
-                    FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED,
-                    JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN, jobStatus.getStandbyBucket(),
-                    jobStatus.getLoggingJobId(),
-                    jobStatus.hasChargingConstraint(),
-                    jobStatus.hasBatteryNotLowConstraint(),
-                    jobStatus.hasStorageNotLowConstraint(),
-                    jobStatus.hasTimingDelayConstraint(),
-                    jobStatus.hasDeadlineConstraint(),
-                    jobStatus.hasIdleConstraint(),
-                    jobStatus.hasConnectivityConstraint(),
-                    jobStatus.hasContentTriggerConstraint(),
-                    jobStatus.isRequestedExpeditedJob(),
-                    /* isRunningAsExpeditedJob */ false,
-                    JobProtoEnums.STOP_REASON_UNDEFINED,
-                    jobStatus.getJob().isPrefetch(),
-                    jobStatus.getJob().getPriority(),
-                    jobStatus.getEffectivePriority(),
-                    jobStatus.getNumPreviousAttempts(),
-                    jobStatus.getJob().getMaxExecutionDelayMillis(),
-                    /* isDeadlineConstraintSatisfied */ false,
-                    /* isChargingSatisfied */ false,
-                    /* batteryNotLowSatisfied */ false,
-                    /* storageNotLowSatisfied */false,
-                    /* timingDelayConstraintSatisfied */ false,
-                    /* isDeviceIdleSatisfied */ false,
-                    /* hasConnectivityConstraintSatisfied */ false,
-                    /* hasContentTriggerConstraintSatisfied */ false,
-                    /* jobStartLatencyMs */ 0,
-                    jobStatus.getJob().isUserInitiated(),
-                    /* isRunningAsUserInitiatedJob */ false,
-                    jobStatus.getJob().isPeriodic(),
-                    jobStatus.getJob().getMinLatencyMillis(),
-                    jobStatus.getEstimatedNetworkDownloadBytes(),
-                    jobStatus.getEstimatedNetworkUploadBytes(),
-                    jobStatus.getWorkCount(),
-                    ActivityManager.processStateAmToProto(mUidProcStates.get(jobStatus.getUid())),
-                    jobStatus.getNamespaceHash(),
-                    /* system_measured_source_download_bytes */0,
-                    /* system_measured_source_upload_bytes */ 0,
-                    /* system_measured_calling_download_bytes */0,
-                    /* system_measured_calling_upload_bytes */ 0,
-                    jobStatus.getJob().getIntervalMillis(),
-                    jobStatus.getJob().getFlexMillis(),
-                    jobStatus.hasFlexibilityConstraint(),
-                    /* isFlexConstraintSatisfied */ false,
-                    jobStatus.canApplyTransportAffinities(),
-                    jobStatus.getNumAppliedFlexibleConstraints(),
-                    jobStatus.getNumDroppedFlexibleConstraints(),
-                    jobStatus.getFilteredTraceTag(),
-                    jobStatus.getFilteredDebugTags(),
-                    jobStatus.getNumAbandonedFailures(),
-                    /* 0 is reserved for UNKNOWN_POLICY */
-                    jobStatus.getJob().getBackoffPolicy() + 1,
-                    shouldUseAggressiveBackoff(
-                            jobStatus.getNumAbandonedFailures(), jobStatus.getSourceUid()));
-
-            traceJobScheduledLocked(jobStatus);
+            logAndTraceJobScheduledLocked(jobStatus);
             // If the job is immediately ready to run, then we can just immediately
             // put it in the pending list and try to schedule it.  This is especially
             // important for jobs with a 0 deadline constraint, since they will happen a fair
@@ -2324,7 +2252,7 @@ public class JobSchedulerService extends com.android.server.SystemService
      * @return The PCC UID if found, otherwise {@link Process#INVALID_UID}.
      */
     private int getPccUid(@Nullable String packageName, @UserIdInt int userId) {
-        if (!enablePccFrameworkSupport() || packageName == null) {
+        if (packageName == null) {
             return Process.INVALID_UID;
         }
         final PackageStateInternal ps = mLocalPM.getPackageStateInternal(packageName);
@@ -2344,7 +2272,7 @@ public class JobSchedulerService extends com.android.server.SystemService
      * @return The PCC UID if found in the cache, otherwise {@link Process#INVALID_UID}.
      */
     private int getPccUidFromCache(@Nullable String pkgName, @UserIdInt int userId) {
-        if (!enablePccFrameworkSupport() || pkgName == null) {
+        if (pkgName == null) {
             return Process.INVALID_UID;
         }
         synchronized (mLock) {
@@ -2369,7 +2297,7 @@ public class JobSchedulerService extends com.android.server.SystemService
      * @return The PCC UID if found in the JobStore, otherwise {@link Process#INVALID_UID}.
      */
     private int getPccUidFromJobStore(@Nullable String pkgName, @UserIdInt int userId) {
-        if (!enablePccFrameworkSupport() || pkgName == null) {
+        if (pkgName == null) {
             return Process.INVALID_UID;
         }
         final int[] resultUid = { Process.INVALID_UID };
@@ -2399,7 +2327,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             mConcurrencyManager.markJobsForUserStopLocked(userId, packageName, debugReason);
             final ArraySet<JobStatus> jobs = new ArraySet<>();
             mJobs.getJobsByUid(packageUid, jobs);
-            if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+            if (pccUid != Process.INVALID_UID) {
                 mJobs.getJobsByUid(pccUid, jobs);
             }
             for (int i = jobs.size() - 1; i >= 0; i--) {
@@ -2473,13 +2401,13 @@ public class JobSchedulerService extends com.android.server.SystemService
         final ArraySet<JobStatus> jobsForUid = new ArraySet<>();
         if (includeSchedulingApp) {
             mJobs.getJobsByUid(pkgUid, jobsForUid);
-            if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+            if (pccUid != Process.INVALID_UID) {
                 mJobs.getJobsByUid(pccUid, jobsForUid);
             }
         }
         if (includeSourceApp) {
             mJobs.getJobsBySourceUid(pkgUid, jobsForUid);
-            if (enablePccFrameworkSupport() && pccUid != Process.INVALID_UID) {
+            if (pccUid != Process.INVALID_UID) {
                 mJobs.getJobsBySourceUid(pccUid, jobsForUid);
             }
         }
@@ -2586,73 +2514,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                 cancelled, reason, internalReasonCode, debugReason);
         // If the job was running, the JobServiceContext should log with state FINISHED.
         if (!wasRunning) {
-            final int sourceUid = cancelled.getSourceUid();
-            FrameworkStatsLog.write(FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED,
-                    cancelled.isProxyJob()
-                            ? new int[]{sourceUid, cancelled.getUid()} : new int[]{sourceUid},
-                    // Given that the source tag is set by the calling app, it should be connected
-                    // to the calling app in the attribution for a proxied job.
-                    cancelled.isProxyJob()
-                            ? new String[]{null, cancelled.getSourceTag()}
-                            : new String[]{cancelled.getSourceTag()},
-                    cancelled.getBatteryName(),
-                    FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__CANCELLED,
-                    internalReasonCode, cancelled.getStandbyBucket(),
-                    cancelled.getLoggingJobId(),
-                    cancelled.hasChargingConstraint(),
-                    cancelled.hasBatteryNotLowConstraint(),
-                    cancelled.hasStorageNotLowConstraint(),
-                    cancelled.hasTimingDelayConstraint(),
-                    cancelled.hasDeadlineConstraint(),
-                    cancelled.hasIdleConstraint(),
-                    cancelled.hasConnectivityConstraint(),
-                    cancelled.hasContentTriggerConstraint(),
-                    cancelled.isRequestedExpeditedJob(),
-                    /* isRunningAsExpeditedJob */ false,
-                    reason,
-                    cancelled.getJob().isPrefetch(),
-                    cancelled.getJob().getPriority(),
-                    cancelled.getEffectivePriority(),
-                    cancelled.getNumPreviousAttempts(),
-                    cancelled.getJob().getMaxExecutionDelayMillis(),
-                    cancelled.isConstraintSatisfied(JobStatus.CONSTRAINT_DEADLINE),
-                    cancelled.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_CHARGING),
-                    cancelled.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_BATTERY_NOT_LOW),
-                    cancelled.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_STORAGE_NOT_LOW),
-                    cancelled.isConstraintSatisfied(JobStatus.CONSTRAINT_TIMING_DELAY),
-                    cancelled.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_DEVICE_IDLE),
-                    cancelled.isConstraintSatisfied(JobStatus.CONSTRAINT_CONNECTIVITY),
-                    cancelled.isConstraintSatisfied(JobStatus.CONSTRAINT_CONTENT_TRIGGER),
-                    /* jobStartLatencyMs */ 0,
-                    cancelled.getJob().isUserInitiated(),
-                    /* isRunningAsUserInitiatedJob */ false,
-                    cancelled.getJob().isPeriodic(),
-                    cancelled.getJob().getMinLatencyMillis(),
-                    cancelled.getEstimatedNetworkDownloadBytes(),
-                    cancelled.getEstimatedNetworkUploadBytes(),
-                    cancelled.getWorkCount(),
-                    ActivityManager.processStateAmToProto(mUidProcStates.get(cancelled.getUid())),
-                    cancelled.getNamespaceHash(),
-                    /* system_measured_source_download_bytes */ 0,
-                    /* system_measured_source_upload_bytes */ 0,
-                    /* system_measured_calling_download_bytes */0,
-                    /* system_measured_calling_upload_bytes */ 0,
-                    cancelled.getJob().getIntervalMillis(),
-                    cancelled.getJob().getFlexMillis(),
-                    cancelled.hasFlexibilityConstraint(),
-                    cancelled.isConstraintSatisfied(JobStatus.CONSTRAINT_FLEXIBLE),
-                    cancelled.canApplyTransportAffinities(),
-                    cancelled.getNumAppliedFlexibleConstraints(),
-                    cancelled.getNumDroppedFlexibleConstraints(),
-                    cancelled.getFilteredTraceTag(),
-                    cancelled.getFilteredDebugTags(),
-                    cancelled.getNumAbandonedFailures(),
-                    /* 0 is reserved for UNKNOWN_POLICY */
-                    cancelled.getJob().getBackoffPolicy() + 1,
-                    shouldUseAggressiveBackoff(
-                            cancelled.getNumAbandonedFailures(), cancelled.getSourceUid()));
-
-            traceJobCancelledLocked(cancelled, reason, internalReasonCode);
+            logAndTraceJobCancelledLocked(cancelled, reason, internalReasonCode);
         }
         // If this is a replacement, bring in the new version of the job
         if (incomingJob != null) {
@@ -2765,27 +2627,36 @@ public class JobSchedulerService extends com.android.server.SystemService
         }
     }
 
-    private JobPerfettoTracer addCommonTraceFieldsLocked(JobPerfettoTracer tracer, JobStatus job) {
-        return tracer.addField(JOB_ID, job.getLoggingJobId())
-                .addField(SOURCE_UID, job.getSourceUid())
-                .addField(PROXY_UID, job.isProxyJob() ? job.getUid() : -1)
-                .addField(STANDBY_BUCKET, job.getStandbyBucket())
-                .addField(PROC_STATE,
-                        ActivityManager.processStateAmToProto(mUidProcStates.get(job.getUid())));
-    }
+    @GuardedBy("mLock")
+    private void logAndTraceJobScheduledLocked(JobStatus jobStatus) {
+        final long scheduledJobStateFlags = JobStatus.packStatesToBits(jobStatus)
+                & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_SCHEDULE;
+        final int procState = getUidProcState(jobStatus.getUid());
 
-    private void traceJobScheduledLocked(JobStatus jobStatus) {
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                scheduledJobStateFlags,
+                /* jobStartLatencyMs */ 0,
+                procState,
+                shouldUseAggressiveBackoff(
+                        jobStatus.getNumAbandonedFailures(), jobStatus.getSourceUid()),
+                /* systemMeasuredSourceDownloadBytes */ 0,
+                /* systemMeasuredSourceUploadBytes */ 0,
+                /* systemMeasuredCallingDownloadBytes */ 0,
+                /* systemMeasuredCallingUploadBytes */ 0);
+
         if (!mPerfettoTracer.isTraceEnabled()) {
             return;
         }
         final int scheduledState = FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED;
-        // For a newly scheduled job, satisfaction status is not meaningful yet.
-        // Set them to false to match what we do for FrameworkStatsLog.
-        long jobStateFlags = JobStatus.packStatesToBits(jobStatus);
-        jobStateFlags &= JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_SCHEDULE;
-
-        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(jobStatus.getBatteryName());
-        addCommonTraceFieldsLocked(tracer, jobStatus)
+        final String eventName = Flags.internJobNamesInPerfetto()
+                ? JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME
+                : jobStatus.getBatteryName();
+        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(eventName);
+        jobStatus.addCommonTraceFields(
+                tracer, scheduledState, procState)
             .addField(STATE, scheduledState)
             .addField(REQUESTED_PRIORITY, jobStatus.getJob().getPriority())
             .addField(EFFECTIVE_PRIORITY, jobStatus.getEffectivePriority())
@@ -2800,7 +2671,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             .addField(BACK_OFF_POLICY_TYPE, jobStatus.getJob().getBackoffPolicy() + 1)
             .addField(INTERNAL_STOP_REASON, JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN)
             .addField(PUBLIC_STOP_REASON, JobProtoEnums.STOP_REASON_UNDEFINED)
-            .addField(JOB_STATE_FLAGS, jobStateFlags)
+            .addField(JOB_STATE_FLAGS, scheduledJobStateFlags)
             .emit();
     }
 
@@ -2857,24 +2728,43 @@ public class JobSchedulerService extends com.android.server.SystemService
         // take a look at its job state for feedback purposes.
     }
 
-    private void traceJobCancelledLocked(JobStatus cancelled,
+    @GuardedBy("mLock")
+    private void logAndTraceJobCancelledLocked(JobStatus cancelled,
             @JobParameters.StopReason int reason, int internalReasonCode) {
+        final long cancelledJobStateFlags = JobStatus.packStatesToBits(cancelled)
+                & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_CANCEL;
+        final int procState = getUidProcState(cancelled.getUid());
+
+        cancelled.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__CANCELLED,
+                internalReasonCode,
+                reason,
+                cancelledJobStateFlags,
+                /* jobStartLatencyMs */ 0,
+                procState,
+                shouldUseAggressiveBackoff(
+                        cancelled.getNumAbandonedFailures(), cancelled.getSourceUid()),
+                /* systemMeasuredSourceDownloadBytes */ 0,
+                /* systemMeasuredSourceUploadBytes */ 0,
+                /* systemMeasuredCallingDownloadBytes */ 0,
+                /* systemMeasuredCallingUploadBytes */ 0);
+
         if (!mPerfettoTracer.isTraceEnabled()) {
             return;
         }
         final int cancelledState =
                 FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__CANCELLED;
-        // A cancelled job is not running.
-        long jobStateFlags = JobStatus.packStatesToBits(cancelled);
-        jobStateFlags &= JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_CANCEL;
+        final String eventName = Flags.internJobNamesInPerfetto()
+                ? JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME
+                : cancelled.getBatteryName();
+        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(eventName);
 
-        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(cancelled.getBatteryName());
-
-        addCommonTraceFieldsLocked(tracer, cancelled)
+        cancelled.addCommonTraceFields(
+                tracer, cancelledState, procState)
             .addField(STATE, cancelledState)
             .addField(INTERNAL_STOP_REASON, internalReasonCode)
             .addField(PUBLIC_STOP_REASON, reason)
-            .addField(JOB_STATE_FLAGS, jobStateFlags)
+            .addField(JOB_STATE_FLAGS, cancelledJobStateFlags)
             .emit();
     }
 
@@ -2902,11 +2792,15 @@ public class JobSchedulerService extends com.android.server.SystemService
                 LocalServices.getService(ActivityManagerInternal.class));
 
         mHandler = new JobHandler(AppSchedulingModuleThread.get().getLooper());
-        mConstants = new Constants();
+        mConstants = new Constants(context);
         mConstantsObserver = new ConstantsObserver();
         mJobSchedulerStub = new JobSchedulerStub();
 
         mConcurrencyManager = new JobConcurrencyManager(this);
+
+        mMaybeReadyPolicyApplier = mConstants.mIsWatch
+                ? new WearMaybeReadyJobQueuePolicyApplier()
+                : new MaybeReadyJobQueuePolicyApplier();
 
         // Set up the app standby bucketing tracker
         mStandbyTracker = new StandbyTracker();
@@ -2970,6 +2864,10 @@ public class JobSchedulerService extends com.android.server.SystemService
         mJobStoreLoadedLatch = new CountDownLatch(1);
         mJobs = jobStore == null ? JobStore.get(this) : jobStore;
         mJobs.initAsync(mJobStoreLoadedLatch);
+
+        if (jobStore == null && Flags.useSharedAppschedulingIoThread()) {
+            Watchdog.getInstance().addThread(AppSchedulingModuleIoThread.getHandler());
+        }
 
         mBatteryStateTracker = new BatteryStateTracker();
         mBatteryStateTracker.startTracking();
@@ -3237,7 +3135,7 @@ public class JobSchedulerService extends com.android.server.SystemService
 
         // Remove from store as well as controllers.
         final boolean removed = mJobs.remove(jobStatus, removeFromPersisted);
-        if (isSystemProxiedJob(jobStatus)) {
+        if (removed && isSystemProxiedJob(jobStatus)) {
             decrementProxiedJobCountLocked(
                 jobStatus.getSourceUid(), jobStatus.getSourcePackageName());
         }
@@ -3350,8 +3248,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                 || internalStopReason == JobParameters.INTERNAL_STOP_REASON_ANR
                 || stopReason == JobParameters.STOP_REASON_USER) {
             numFailures++;
-        } else if (android.app.job.Flags.handleAbandonedJobs()
-                && !CompatChanges.isChangeEnabled(OVERRIDE_HANDLE_ABANDONED_JOBS, uid)
+        } else if (!CompatChanges.isChangeEnabled(OVERRIDE_HANDLE_ABANDONED_JOBS, uid)
                 && internalStopReason == JobParameters.INTERNAL_STOP_REASON_TIMEOUT_ABANDONED) {
             numAbandonedFailures++;
             numFailures++;
@@ -3432,8 +3329,7 @@ public class JobSchedulerService extends com.android.server.SystemService
      *     should use an aggressive backoff policy.
      */
     public boolean shouldUseAggressiveBackoff(int numAbandonedFailures, int uid) {
-        return android.app.job.Flags.handleAbandonedJobs()
-                && !CompatChanges.isChangeEnabled(OVERRIDE_HANDLE_ABANDONED_JOBS, uid)
+        return !CompatChanges.isChangeEnabled(OVERRIDE_HANDLE_ABANDONED_JOBS, uid)
                 && numAbandonedFailures
                         > mConstants.ABANDONED_JOB_TIMEOUTS_BEFORE_AGGRESSIVE_BACKOFF;
     }
@@ -3543,9 +3439,8 @@ public class JobSchedulerService extends com.android.server.SystemService
     @VisibleForTesting
     void maybeProcessBuggyJob(@NonNull JobStatus jobStatus, int debugStopReason) {
         boolean jobTimedOut = debugStopReason == JobParameters.INTERNAL_STOP_REASON_TIMEOUT;
-        if (android.app.job.Flags.handleAbandonedJobs()
-                && !CompatChanges.isChangeEnabled(
-                        OVERRIDE_HANDLE_ABANDONED_JOBS, jobStatus.getSourceUid())) {
+        if (!CompatChanges.isChangeEnabled(
+                OVERRIDE_HANDLE_ABANDONED_JOBS, jobStatus.getSourceUid())) {
             jobTimedOut |= (debugStopReason
                 == JobParameters.INTERNAL_STOP_REASON_TIMEOUT_ABANDONED);
         }
@@ -3630,9 +3525,8 @@ public class JobSchedulerService extends com.android.server.SystemService
         // we stop it.
         final JobStatus rescheduledJob = needsReschedule
                 ? getRescheduleJobForFailureLocked(jobStatus, stopReason, debugStopReason) : null;
-        final boolean isStopReasonAbandoned = android.app.job.Flags.handleAbandonedJobs()
-                && !CompatChanges.isChangeEnabled(
-                        OVERRIDE_HANDLE_ABANDONED_JOBS, jobStatus.getSourceUid())
+        final boolean isStopReasonAbandoned = !CompatChanges.isChangeEnabled(
+                OVERRIDE_HANDLE_ABANDONED_JOBS, jobStatus.getSourceUid())
                 && (debugStopReason == JobParameters.INTERNAL_STOP_REASON_TIMEOUT_ABANDONED);
         if (rescheduledJob != null
                 && !rescheduledJob.shouldTreatAsUserInitiatedJob()
@@ -3978,16 +3872,15 @@ public class JobSchedulerService extends com.android.server.SystemService
      * The state of at least one job has changed. Here is where we could enforce various
      * policies on when we want to execute jobs.
      */
-    final class MaybeReadyJobQueueFunctor implements Consumer<JobStatus> {
+    @VisibleForTesting
+    class MaybeReadyJobQueuePolicyApplier {
         /**
          * Set of jobs that will be force batched, mapped by network. A {@code null} network is
          * reserved/intended for CPU-only (non-networked) jobs.
          * The set may include already running jobs.
          */
-        @VisibleForTesting
         final ArrayMap<Network, ArraySet<JobStatus>> mBatches = new ArrayMap<>();
         /** List of all jobs that could run if allowed. Already running jobs are excluded. */
-        @VisibleForTesting
         final List<JobStatus> runnableJobs = new ArrayList<>();
         /**
          * Convenience holder of all jobs ready to run that won't be force batched.
@@ -4001,12 +3894,42 @@ public class JobSchedulerService extends com.android.server.SystemService
          */
         final ArrayMap<Network, Integer> mUnbatchedJobCount = new ArrayMap<>();
 
-        public MaybeReadyJobQueueFunctor() {
+        MaybeReadyJobQueuePolicyApplier() {
             reset();
         }
 
-        @Override
-        public void accept(JobStatus job) {
+        // Functor is invoked synchronously under mLock by callers.
+        @SuppressWarnings("GuardedBy")
+        final void applyPolicyTo(JobStore jobs) {
+            preProcessLocked();
+            jobs.forEachJob(this::processJob);
+            postProcessLocked();
+        }
+
+        // Functor is invoked synchronously under mLock by callers.
+        @SuppressWarnings("GuardedBy")
+        final void applyPolicyTo(ArraySet<JobStatus> jobs) {
+            preProcessLocked();
+            for (int i = 0; i < jobs.size(); i++) {
+                this.processJob(jobs.valueAt(i));
+            }
+            postProcessLocked();
+        }
+
+        @GuardedBy("mLock")
+        protected void preProcessLocked() {
+        }
+
+        protected long getMaxBatchDelayMs(JobStatus job) {
+            if (Flags.batchConnectivityJobsPerNetwork() && job.hasConnectivityConstraint()) {
+                return mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS;
+            }
+            return mConstants.MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS;
+        }
+
+        // Functor is invoked synchronously under mLock by callers.
+        @SuppressWarnings("GuardedBy")
+        private void processJob(JobStatus job) {
             final boolean isRunning = isCurrentlyRunningLocked(job);
             if (isReadyToBeExecutedLocked(job, false)) {
                 if (mActivityManagerInternal.isAppStartModeDisabled(job.getUid(),
@@ -4049,6 +3972,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                     final long timeUntilDeadlineMs = job.hasDeadlineConstraint()
                             ? job.getLatestRunTimeElapsed() - nowElapsed
                             : Long.MAX_VALUE;
+                    final long maxDelayMs = getMaxBatchDelayMs(job);
                     // Differentiate behavior based on whether the job needs network or not.
                     if (Flags.batchConnectivityJobsPerNetwork()
                             && job.hasConnectivityConstraint()) {
@@ -4059,34 +3983,18 @@ public class JobSchedulerService extends com.android.server.SystemService
                         final boolean batchDelayExpired =
                                 job.getFirstForceBatchedTimeElapsed() > 0
                                         && nowElapsed - job.getFirstForceBatchedTimeElapsed()
-                                        >= mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS;
+                                        >= maxDelayMs;
                         shouldForceBatchJob = !batchDelayExpired
                                 && job.getEffectiveStandbyBucket() != EXEMPTED_INDEX
-                                && timeUntilDeadlineMs
-                                        > mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS / 2
+                                && timeUntilDeadlineMs > maxDelayMs / 2
                                 && !mConnectivityController.isNetworkInStateForJobRunLocked(job);
                     } else {
-                        final boolean batchDelayExpired;
-                        final boolean batchingEnabled;
-                        if (Flags.batchActiveBucketJobs()) {
-                            batchingEnabled = mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT > 1
-                                    && timeUntilDeadlineMs
-                                            > mConstants.MAX_CPU_ONLY_JOB_BATCH_DELAY_MS / 2
-                                    // Active UIDs' jobs were by default treated as in the ACTIVE
-                                    // bucket, so we must explicitly exclude them when batching
-                                    // ACTIVE jobs.
-                                    && !job.uidActive
-                                    && !job.getJob().isExemptedFromAppStandby();
-                            batchDelayExpired = job.getFirstForceBatchedTimeElapsed() > 0
-                                    && nowElapsed - job.getFirstForceBatchedTimeElapsed()
-                                            >= mConstants.MAX_CPU_ONLY_JOB_BATCH_DELAY_MS;
-                        } else {
-                            batchingEnabled = mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT > 1
-                                    && job.getEffectiveStandbyBucket() != ACTIVE_INDEX;
-                            batchDelayExpired = job.getFirstForceBatchedTimeElapsed() > 0
-                                    && nowElapsed - job.getFirstForceBatchedTimeElapsed()
-                                            >= mConstants.MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS;
-                        }
+                        final boolean batchingEnabled =
+                                mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT > 1
+                                        && job.getEffectiveStandbyBucket() != ACTIVE_INDEX;
+                        final boolean batchDelayExpired = job.getFirstForceBatchedTimeElapsed() > 0
+                                && nowElapsed - job.getFirstForceBatchedTimeElapsed()
+                                        >= maxDelayMs;
                         shouldForceBatchJob = batchingEnabled
                                 && job.getEffectiveStandbyBucket() != EXEMPTED_INDEX
                                 && !batchDelayExpired;
@@ -4154,8 +4062,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         }
 
         @GuardedBy("mLock")
-        @VisibleForTesting
-        void postProcessLocked() {
+        private void postProcessLocked() {
             final ArraySet<JobStatus> jobsToRun = mUnbatchedJobs;
 
             if (DEBUG) {
@@ -4223,9 +4130,6 @@ public class JobSchedulerService extends com.android.server.SystemService
 
             final ArraySet<JobStatus> batchedNonNetworkedJobs = mBatches.get(null);
             if (batchedNonNetworkedJobs != null) {
-                final int minReadyCount = Flags.batchActiveBucketJobs()
-                        ? mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT
-                        : mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT;
                 if (jobsToRun.size() > 0) {
                     // Some job is going to use the CPU anyway. Might as well run all the other
                     // CPU-only jobs.
@@ -4238,7 +4142,8 @@ public class JobSchedulerService extends com.android.server.SystemService
                                 + " non-network jobs");
                     }
                     jobsToRun.addAll(batchedNonNetworkedJobs);
-                } else if (batchedNonNetworkedJobs.size() >= minReadyCount) {
+                } else if (batchedNonNetworkedJobs.size()
+                        >= mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT) {
                     if (DEBUG) {
                         Slog.d(TAG, "maybeQueueReadyJobsForExecutionLocked: adding "
                                 + batchedNonNetworkedJobs.size() + " batched non-network jobs.");
@@ -4291,8 +4196,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             reset();
         }
 
-        @VisibleForTesting
-        void reset() {
+        private void reset() {
             runnableJobs.clear();
             mBatches.clear();
             mUnbatchedJobs.clear();
@@ -4300,7 +4204,29 @@ public class JobSchedulerService extends com.android.server.SystemService
         }
     }
 
-    private final MaybeReadyJobQueueFunctor mMaybeQueueFunctor = new MaybeReadyJobQueueFunctor();
+    @VisibleForTesting
+    class WearMaybeReadyJobQueuePolicyApplier extends MaybeReadyJobQueuePolicyApplier {
+        private boolean mIsWatchCharging;
+
+        @GuardedBy("mLock")
+        @Override
+        protected void preProcessLocked() {
+            mIsWatchCharging = Flags.wearChargingBatchDelay()
+                    && mConstants.mIsWatch
+                    && isBatteryCharging();
+        }
+
+        @Override
+        protected long getMaxBatchDelayMs(JobStatus job) {
+            if (mIsWatchCharging) {
+                return mConstants.WEAR_CHARGING_JOB_BATCH_DELAY_MS;
+            }
+            return super.getMaxBatchDelayMs(job);
+        }
+    }
+
+    @VisibleForTesting
+    final MaybeReadyJobQueuePolicyApplier mMaybeReadyPolicyApplier;
 
     @GuardedBy("mLock")
     private void maybeQueueReadyJobsForExecutionLocked() {
@@ -4313,8 +4239,7 @@ public class JobSchedulerService extends com.android.server.SystemService
 
         clearPendingJobQueue();
         stopNonReadyActiveJobsLocked();
-        mJobs.forEachJob(mMaybeQueueFunctor);
-        mMaybeQueueFunctor.postProcessLocked();
+        mMaybeReadyPolicyApplier.applyPolicyTo(mJobs);
     }
 
     @GuardedBy("mLock")
@@ -4327,8 +4252,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             return;
         }
 
-        mChangedJobList.forEach(mMaybeQueueFunctor);
-        mMaybeQueueFunctor.postProcessLocked();
+        mMaybeReadyPolicyApplier.applyPolicyTo(mChangedJobList);
         mChangedJobList.clear();
     }
 
@@ -5133,6 +5057,10 @@ public class JobSchedulerService extends com.android.server.SystemService
      * Binder stub trampoline implementation
      */
     final class JobSchedulerStub extends IJobScheduler.Stub {
+        JobSchedulerStub() {
+            super(PermissionEnforcer.fromContext(getContext()));
+        }
+
         // Enforce that only the app itself (or shared uid participant) can schedule a
         // job that runs one of the app's services, as well as verifying that the
         // named service properly requires the BIND_JOB_SERVICE permission
@@ -5149,8 +5077,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                 if (si == null) {
                     throw new IllegalArgumentException("No such service " + service);
                 }
-                final int serviceUid = enablePccFrameworkSupport() ? si.getUid() :
-                        si.applicationInfo.uid;
+                final int serviceUid = si.getUid();
                 if (serviceUid != uid) {
                     throw new IllegalArgumentException("uid " + uid +
                             " cannot schedule job in " + service.getPackageName());
@@ -5165,10 +5092,9 @@ public class JobSchedulerService extends com.android.server.SystemService
             }
             // If we get this far we're good to go; all we need to do now is check
             // whether the app is allowed to persist its scheduled work.
-            if (job.isPersisted() && !canPersistJobs(pid, uid)) {
-                throw new IllegalArgumentException("Requested job cannot be persisted without"
-                        + " holding android.permission.RECEIVE_BOOT_COMPLETED permission");
-            }
+            Preconditions.checkArgument(!job.isPersisted() || canPersistJobs(pid, uid),
+                    "Requested job cannot be persisted without"
+                            + " holding android.permission.RECEIVE_BOOT_COMPLETED permission");
             if (job.getRequiredNetwork() != null
                     && CompatChanges.isChangeEnabled(
                             REQUIRE_NETWORK_PERMISSIONS_FOR_CONNECTIVITY_JOBS, uid)) {
@@ -5188,10 +5114,19 @@ public class JobSchedulerService extends com.android.server.SystemService
                     // We can't throw the exception. Log the issue and modify the job to remove
                     // the invalid value.
                     Slog.w(TAG, "Uid " + uid + " set bias on its job");
-                    return new JobInfo.Builder(job)
+                    job = new JobInfo.Builder(job)
                             .setBias(JobInfo.BIAS_DEFAULT)
                             .build(false, false, false, false);
                 }
+            }
+
+            if (android.permission.flags.Flags.registeredAppStore()
+                    && job.getCategory() == JobInfo.CATEGORY_APP_UPDATES
+                    && !hasPermission(uid, pid,
+                            Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE)) {
+                throw new SecurityException("Apps may not schedule jobs with CATEGORY_APP_UPDATES"
+                        + " without "
+                        + Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE);
             }
 
             return job;
@@ -5304,10 +5239,8 @@ public class JobSchedulerService extends com.android.server.SystemService
                 if (job.isPersisted()) {
                     // Intent.saveToXml() doesn't persist everything, so just reject all
                     // JobWorkItems with Intents to be safe/predictable.
-                    if (jobWorkItem.getIntent() != null) {
-                        throw new IllegalArgumentException(
-                                "Cannot persist JobWorkItems with Intents");
-                    }
+                    Preconditions.checkArgument(jobWorkItem.getIntent() == null,
+                            "Cannot persist JobWorkItems with Intents");
                 }
             }
             return JobScheduler.RESULT_SUCCESS;
@@ -5317,13 +5250,9 @@ public class JobSchedulerService extends com.android.server.SystemService
         private String validateNamespace(@Nullable String namespace) {
             namespace = JobScheduler.sanitizeNamespace(namespace);
             if (namespace != null) {
-                if (namespace.isEmpty()) {
-                    throw new IllegalArgumentException("namespace cannot be empty");
-                }
-                if (namespace.length() > 1000) {
-                    throw new IllegalArgumentException(
-                            "namespace cannot be more than 1000 characters");
-                }
+                Preconditions.checkStringNotEmptyWithName(namespace, "namespace");
+                Preconditions.checkArgument(namespace.length() <= 1000,
+                        "namespace cannot be more than 1000 characters");
                 namespace = namespace.intern();
             }
             return namespace;
@@ -5404,9 +5333,7 @@ public class JobSchedulerService extends com.android.server.SystemService
             final int userId = UserHandle.getUserId(uid);
 
             enforceValidJobRequest(uid, pid, job);
-            if (work == null) {
-                throw new NullPointerException("work is null");
-            }
+            Objects.requireNonNull(work, "work is null");
 
             final int result = validateJob(job, uid, pid, -1, null, work);
             if (result != JobScheduler.RESULT_SUCCESS) {
@@ -5436,9 +5363,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                         + " on behalf of " + packageName + "/");
             }
 
-            if (packageName == null) {
-                throw new NullPointerException("Must specify a package for scheduleAsPackage()");
-            }
+            Objects.requireNonNull(packageName, "Must specify a package for scheduleAsPackage()");
 
             int mayScheduleForOthers = getContext().checkCallingOrSelfPermission(
                     android.Manifest.permission.UPDATE_DEVICE_STATS);
@@ -5506,6 +5431,27 @@ public class JobSchedulerService extends com.android.server.SystemService
 
             final long ident = Binder.clearCallingIdentity();
             try {
+                return JobSchedulerService.this.getPendingJob(
+                        uid, validateNamespace(namespace), jobId);
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
+        }
+
+        @Override
+        @EnforcePermission(Manifest.permission.DUMP)
+        public JobInfo getPendingJobForPackage(@UserIdInt int userId, String packageName,
+                String namespace, int jobId) {
+            super.getPendingJobForPackage_enforcePermission();
+
+            Objects.requireNonNull(packageName, "packageName cannot be null");
+
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                final int uid = mLocalPM.getPackageUid(packageName, 0, userId);
+                if (uid < 0) {
+                    return null;
+                }
                 return JobSchedulerService.this.getPendingJob(
                         uid, validateNamespace(namespace), jobId);
             } finally {
@@ -5645,7 +5591,7 @@ public class JobSchedulerService extends com.android.server.SystemService
                         return;
                     } else if ("-a".equals(arg)) {
                         // Ignore, we always dump all.
-                    } else if ("--proto".equals(arg)) {
+                    } else if (!Flags.removeProtoDumpsys() && "--proto".equals(arg)) {
                         proto = true;
                     } else if (arg.length() > 0 && arg.charAt(0) == '-') {
                         pw.println("Unknown option: " + arg);
@@ -5742,9 +5688,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         @EnforcePermission(allOf = {MANAGE_ACTIVITY_TASKS, INTERACT_ACROSS_USERS_FULL})
         public void registerUserVisibleJobObserver(@NonNull IUserVisibleJobObserver observer) {
             super.registerUserVisibleJobObserver_enforcePermission();
-            if (observer == null) {
-                throw new NullPointerException("observer");
-            }
+            Objects.requireNonNull(observer, "observer");
             mUserVisibleJobObservers.register(observer);
             mHandler.obtainMessage(MSG_INFORM_OBSERVER_OF_ALL_USER_VISIBLE_JOBS, observer)
                     .sendToTarget();
@@ -5754,9 +5698,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         @EnforcePermission(allOf = {MANAGE_ACTIVITY_TASKS, INTERACT_ACROSS_USERS_FULL})
         public void unregisterUserVisibleJobObserver(@NonNull IUserVisibleJobObserver observer) {
             super.unregisterUserVisibleJobObserver_enforcePermission();
-            if (observer == null) {
-                throw new NullPointerException("observer");
-            }
+            Objects.requireNonNull(observer, "observer");
             mUserVisibleJobObservers.unregister(observer);
         }
 
@@ -5765,9 +5707,7 @@ public class JobSchedulerService extends com.android.server.SystemService
         public void notePendingUserRequestedAppStop(@NonNull String packageName, int userId,
                 @Nullable String debugReason) {
             super.notePendingUserRequestedAppStop_enforcePermission();
-            if (packageName == null) {
-                throw new NullPointerException("packageName");
-            }
+            Objects.requireNonNull(packageName, "packageName");
             notePendingUserRequestedAppStopInternal(packageName, userId, debugReason);
         }
     }
@@ -5920,15 +5860,6 @@ public class JobSchedulerService extends com.android.server.SystemService
         }
 
         return 0;
-    }
-
-    // Shell command infrastructure: set flex policy
-    void setFlexPolicy(boolean override, int appliedConstraints) {
-        if (DEBUG) {
-            Slog.v(TAG, "setFlexPolicy(): " + override + "/" + appliedConstraints);
-        }
-
-        mFlexibilityController.setLocalPolicyForTesting(override, appliedConstraints);
     }
 
     void setMonitorBattery(boolean enabled) {
@@ -6265,10 +6196,16 @@ public class JobSchedulerService extends com.android.server.SystemService
 
     static void dumpHelp(PrintWriter pw) {
         pw.println("Job Scheduler (jobscheduler) dump options:");
-        pw.println("  [-h] [package] [--proto] ...");
+        if (Flags.removeProtoDumpsys()) {
+            pw.println("  [-h] [package] ...");
+        } else {
+            pw.println("  [-h] [package] [--proto] ...");
+        }
         pw.println("    -h: print this help");
         pw.println("  [package] is an optional package name to limit the output to.");
-        pw.println("    --proto: output dump in protocol buffer format.");
+        if (!Flags.removeProtoDumpsys()) {
+            pw.println("    --proto: output dump in protocol buffer format.");
+        }
     }
 
     /** Sort jobs by caller UID, then by Job ID. */
@@ -6330,8 +6267,9 @@ public class JobSchedulerService extends com.android.server.SystemService
         uidCounts.put(sourceUid, uidCounts.get(sourceUid, 0) + 1);
     }
 
+    @VisibleForTesting
     @GuardedBy("mLock")
-    private void decrementProxiedJobCountLocked(int sourceUid, String sourcePackageName) {
+    void decrementProxiedJobCountLocked(int sourceUid, String sourcePackageName) {
         if (!Flags.enforceProxiedJobsLimit()) {
             return;
         }
@@ -6339,12 +6277,24 @@ public class JobSchedulerService extends com.android.server.SystemService
         if (uidCounts != null) {
             final int uidIndex = uidCounts.indexOfKey(sourceUid);
             if (uidIndex >= 0) {
-                uidCounts.setValueAt(uidIndex, Math.max(uidCounts.valueAt(uidIndex) - 1, 0));
-            } else {
+                final int newCount = Math.max(uidCounts.valueAt(uidIndex) - 1, 0);
+                if (newCount <= 0) {
+                    uidCounts.removeAt(uidIndex);
+                    if (uidCounts.size() == 0) {
+                        mProxiedJobsCounts.remove(sourcePackageName);
+                    }
+                } else {
+                    uidCounts.setValueAt(uidIndex, newCount);
+                }
+            } else if (mProxiedJobsCountsInitialized) {
+                // Suppress warnings during early boot before initializeProxiedJobCountsAtBoot()
+                // runs, since disk-loaded jobs being removed won't be in the map yet.
                 Slog.w(TAG, "Decrementing count for non-tracked UID: " + sourceUid + " in package: "
                         + sourcePackageName);
             }
-        } else {
+        } else if (mProxiedJobsCountsInitialized) {
+            // Suppress WTF during early boot before initializeProxiedJobCountsAtBoot() runs,
+            // since disk-loaded jobs being removed won't be in the map yet.
             Slog.wtf(TAG, "Decrementing count for non-tracked package: " + sourcePackageName);
         }
     }
@@ -6353,17 +6303,48 @@ public class JobSchedulerService extends com.android.server.SystemService
         return job.getUid() == Process.SYSTEM_UID && job.getUid() != job.getSourceUid();
     }
 
-    private void initializeProxiedJobCountsAtBoot() {
+    @VisibleForTesting
+    void initializeProxiedJobCountsAtBoot() {
         // Initialize the proxied job counts with the jobs loaded from disk.
         // We don't need to persist mProxiedJobsCounts to disk, because we can
         // rebuild it on boot from the persisted jobs.
         synchronized (mLock) {
+            // Clear any counts from jobs scheduled during early boot phases to prevent double
+            // counting when we rebuild the counts from the current state of mJobs.
+            mProxiedJobsCounts.clear();
             mJobs.forEachJob((job) -> {
                 if (isSystemProxiedJob(job)) {
                     incrementProxiedJobCountLocked(
                             job.getSourceUid(), job.getSourcePackageName());
                 }
             });
+            mProxiedJobsCountsInitialized = true;
+        }
+    }
+
+    @VisibleForTesting
+    int getProxiedJobCount(int uid, @NonNull String packageName) {
+        synchronized (mLock) {
+            final SparseIntArray uidCounts = mProxiedJobsCounts.get(packageName);
+            if (uidCounts == null) {
+                return 0;
+            }
+            return uidCounts.get(uid, 0);
+        }
+    }
+
+    @VisibleForTesting
+    boolean isTrackingProxiedJobsForPackage(@NonNull String packageName) {
+        synchronized (mLock) {
+            return mProxiedJobsCounts.containsKey(packageName);
+        }
+    }
+
+    @VisibleForTesting
+    boolean isTrackingProxiedJobForUid(int uid, @NonNull String packageName) {
+        synchronized (mLock) {
+            final SparseIntArray uidCounts = mProxiedJobsCounts.get(packageName);
+            return uidCounts != null && uidCounts.indexOfKey(uid) >= 0;
         }
     }
 
@@ -6389,16 +6370,11 @@ public class JobSchedulerService extends com.android.server.SystemService
 
             pw.println("Aconfig flags:");
             pw.increaseIndent();
-            pw.print(Flags.FLAG_BATCH_ACTIVE_BUCKET_JOBS, Flags.batchActiveBucketJobs());
-            pw.println();
             pw.print(Flags.FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK,
                     Flags.batchConnectivityJobsPerNetwork());
             pw.println();
             pw.print(Flags.FLAG_DO_NOT_FORCE_RUSH_EXECUTION_AT_BOOT,
                     Flags.doNotForceRushExecutionAtBoot());
-            pw.println();
-            pw.print(android.app.job.Flags.FLAG_GET_PENDING_JOB_REASON_STATS_API,
-                    android.app.job.Flags.getPendingJobReasonStatsApi());
             pw.println();
             pw.decreaseIndent();
             pw.println();
@@ -6729,6 +6705,9 @@ public class JobSchedulerService extends com.android.server.SystemService
     }
 
     void dumpInternalProto(final FileDescriptor fd, int filterUid) {
+        if (Flags.removeProtoDumpsys()) {
+            return;
+        }
         ProtoOutputStream proto = new ProtoOutputStream(fd);
         final int filterAppId = UserHandle.getAppId(filterUid);
         final long now = sSystemClock.millis();

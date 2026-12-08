@@ -93,6 +93,7 @@ import android.graphics.Rect;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsDisabled;
@@ -104,6 +105,7 @@ import android.view.InsetsBoundingRect;
 import android.view.InsetsSource;
 import android.view.SurfaceControl;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.window.IDisplayAreaOrganizer;
 import android.window.ITaskFragmentOrganizer;
 import android.window.ITaskOrganizer;
@@ -182,6 +184,9 @@ public class WindowOrganizerTests extends WindowTestsBase {
         mWm.mAtmService.mTaskOrganizerController.registerTaskOrganizer(mMockTaskOrg);
         mMockRDOrg = registerDAOrganizer(FEATURE_ROOT);
         mMockTDAOrg = registerDAOrganizer(FEATURE_DEFAULT_TASK_CONTAINER);
+        mDisplayContent.setIgnoreOrientationRequest(false);
+        mDisplayContent.getDisplayRotation().setFixedToUserRotation(
+                android.view.IWindowManager.FIXED_TO_USER_ROTATION_DISABLED);
     }
 
     void unsetupOrganizers() {
@@ -226,6 +231,49 @@ public class WindowOrganizerTests extends WindowTestsBase {
         // Ensure events dispatch to organizer.
         mWm.mAtmService.mTaskOrganizerController.dispatchPendingEvents();
         verify(organizer).onTaskVanished(any());
+    }
+
+    @Test
+    public void testNoMigrationOnTaskRemoval() throws RemoteException {
+        final StubOrganizer organizer = new StubOrganizer();
+        mAtm.mTaskOrganizerController.registerTaskOrganizer(organizer);
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        task.setHasBeenVisible(true);
+        task.setTaskOrganizer(organizer);
+        mWm.mAtmService.mTaskOrganizerController.dispatchPendingEvents();
+
+        assertTrue(task.isOrganized());
+        assertTrue(task.mTaskAppearedSent);
+
+        // Spy on the task to check if migrateToNewSurfaceControl is called
+        spyOn(task);
+
+        // Remove the task. This should trigger removeTask in TaskOrganizerController.
+        task.removeImmediately();
+
+        // Verify that migrateToNewSurfaceControl was NOT called because mRemoving was true.
+        // This prevents leaking old leashes when the removal transaction is lost.
+        verify(task, never()).migrateToNewSurfaceControl(any());
+    }
+
+    @Test
+    public void testNoLifecycleEffectOnFailedLaunchTask() {
+        final int nonExistentTaskId = 999999;
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        wct.startTask(nonExistentTaskId, null /* options */);
+
+        spyOn(mAtm.mRootWindowContainer);
+
+        mAtm.mWindowOrganizerController.applyTransaction(wct);
+
+        // Lifecycle effect should NOT be set because the task launch failed.
+        // If it was set, ensureActivitiesVisible and resumeFocusedTasksTopActivities would be
+        // called.
+        verify(mAtm.mRootWindowContainer, never()).ensureActivitiesVisible(any(), anyBoolean());
+        verify(mAtm.mRootWindowContainer, never()).resumeFocusedTasksTopActivities(any(), any(),
+                any(), anyBoolean());
     }
 
     @Test
@@ -322,7 +370,7 @@ public class WindowOrganizerTests extends WindowTestsBase {
         rootTask.setTaskOrganizer(null);
         mWm.mAtmService.mTaskOrganizerController.dispatchPendingEvents();
 
-        verify(mWm.mAtmService).removeTask(eq(rootTask), any());
+        verify(mWm.mAtmService).removeTask(eq(rootTask), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -340,7 +388,7 @@ public class WindowOrganizerTests extends WindowTestsBase {
         rootTask.setTaskOrganizer(null);
         mWm.mAtmService.mTaskOrganizerController.dispatchPendingEvents();
 
-        verify(mWm.mAtmService, never()).removeTask(eq(rootTask), any());
+        verify(mWm.mAtmService, never()).removeTask(eq(rootTask), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -579,18 +627,27 @@ public class WindowOrganizerTests extends WindowTestsBase {
     public void testSetWindowingMode() {
         final Task rootTask = new TaskBuilder(mSupervisor)
                 .setWindowingMode(WINDOWING_MODE_FREEFORM).build();
-        testSetWindowingMode(rootTask);
+        testSetWindowingMode(rootTask, WINDOWING_MODE_FULLSCREEN);
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(rootTask).build();
+        testSetWindowingMode(rootTask, WINDOWING_MODE_UNDEFINED);
+        // The resolved windowing mode remains fullscreen (no-op), so Task#setWindowingModeInner
+        // should not add the activity to the no-animation list.
+        assertFalse(mAtm.mTaskSupervisor.mNoAnimActivities.contains(activity));
+        verify(activity, never()).abortAndClearOptionsAnimation();
 
         final DisplayArea displayArea = mDisplayContent.getDefaultTaskDisplayArea();
         displayArea.setWindowingMode(WINDOWING_MODE_FREEFORM);
-        testSetWindowingMode(displayArea);
+        testSetWindowingMode(displayArea, WINDOWING_MODE_FULLSCREEN);
     }
 
-    private void testSetWindowingMode(WindowContainer wc) {
+    private void testSetWindowingMode(WindowContainer wc, int windowingMode) {
         final WindowContainerTransaction t = new WindowContainerTransaction();
-        t.setWindowingMode(wc.mRemoteToken.toWindowContainerToken(), WINDOWING_MODE_FULLSCREEN);
+        t.setWindowingMode(wc.mRemoteToken.toWindowContainerToken(), windowingMode);
         mWm.mAtmService.mWindowOrganizerController.applyTransaction(t);
-        assertEquals(WINDOWING_MODE_FULLSCREEN, wc.getWindowingMode());
+        if (windowingMode != WINDOWING_MODE_UNDEFINED) {
+            assertEquals(windowingMode, wc.getWindowingMode());
+        }
     }
 
     @Test
@@ -823,7 +880,6 @@ public class WindowOrganizerTests extends WindowTestsBase {
     @Test
     public void testSetIgnoreOrientationRequest_taskDisplayArea() {
         removeGlobalMinSizeRestriction();
-        mDisplayContent.setIgnoreOrientationRequest(false);
         final TaskDisplayArea taskDisplayArea = mDisplayContent.getDefaultTaskDisplayArea();
         final Task rootTask = taskDisplayArea.createRootTask(
                 WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, false /* onTop */);
@@ -862,7 +918,6 @@ public class WindowOrganizerTests extends WindowTestsBase {
     @Test
     public void testSetIgnoreOrientationRequest_displayContent() {
         removeGlobalMinSizeRestriction();
-        mDisplayContent.setIgnoreOrientationRequest(false);
         final TaskDisplayArea taskDisplayArea = mDisplayContent.getDefaultTaskDisplayArea();
         final Task rootTask = taskDisplayArea.createRootTask(
                 WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, false /* onTop */);
@@ -1455,9 +1510,14 @@ public class WindowOrganizerTests extends WindowTestsBase {
         wct.removeTask(leafTask.mRemoteToken.toWindowContainerToken());
         mWm.mAtmService.mWindowOrganizerController.applyTransaction(wct);
 
-        verify(mWm.mAtmService.mTaskSupervisor).removeTask(leafTask, true, /* removeFromRecents= */
-                true,
-                "remove-task-through-hierarchyOp");
+        verify(mWm.mAtmService.mTaskSupervisor).removeTask(
+                eq(leafTask),
+                /* killProcess= */ eq(true),
+                /* removeFromRecents= */ eq(true),
+                eq("remove-task-through-hierarchyOp"),
+                anyInt(),
+                anyInt(),
+                any());
         assertThat(mWm.mAtmService.getRecentTasks().getRawTasks()).isEmpty();
     }
 
@@ -1476,9 +1536,14 @@ public class WindowOrganizerTests extends WindowTestsBase {
         wct.removeTask(leafTask.mRemoteToken.toWindowContainerToken(), false);
         mWm.mAtmService.mWindowOrganizerController.applyTransaction(wct);
 
-        verify(mWm.mAtmService.mTaskSupervisor).removeTask(leafTask, true, /* removeFromRecents= */
-                false,
-                "remove-task-through-hierarchyOp");
+        verify(mWm.mAtmService.mTaskSupervisor).removeTask(
+                eq(leafTask),
+                /* killProcess= */ eq(true),
+                /* removeFromRecents= */ eq(false),
+                eq("remove-task-through-hierarchyOp"),
+                anyInt(),
+                anyInt(),
+                any());
         assertThat(mWm.mAtmService.getRecentTasks().getRawTasks().get(0).mTaskId).isEqualTo(
                 leafTask.mTaskId);
     }
@@ -2424,26 +2489,6 @@ public class WindowOrganizerTests extends WindowTestsBase {
     }
 
     @Test
-    public void testSetReparentLeafTaskIfRelaunchFromHome() {
-        registerMockOrganizer();
-        final Task rootTask = mWm.mAtmService.mTaskOrganizerController.createTaskInner(
-                new TaskCreationParams.Builder()
-                        .setDisplayId(mDisplayContent.getDisplayId())
-                        .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
-                        .build());
-        final WindowContainerToken token = rootTask.mRemoteToken.toWindowContainerToken();
-
-        final WindowContainerTransaction wct = new WindowContainerTransaction();
-        wct.setReparentLeafTaskIfRelaunchFromHome(token, true);
-        mWm.mAtmService.mWindowOrganizerController.applyTransaction(wct);
-        assertTrue(rootTask.mReparentLeafTaskIfRelaunchFromHome);
-
-        wct.setReparentLeafTaskIfRelaunchFromHome(token, false);
-        mWm.mAtmService.mWindowOrganizerController.applyTransaction(wct);
-        assertFalse(rootTask.mReparentLeafTaskIfRelaunchFromHome);
-    }
-
-    @Test
     public void testConfigurationsAreEqualForOrganizer() {
         Configuration config1 = new Configuration();
         config1.smallestScreenWidthDp = 300;
@@ -2704,6 +2749,34 @@ public class WindowOrganizerTests extends WindowTestsBase {
         new TaskPropertiesRequest().setForceOpaque(true).setForceTranslucent(true);
     }
 
+    @Test(expected = UnsupportedOperationException.class)
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testTaskPropertiesRequest_setCanLeafTasksResizeFreely_flagDisabled() {
+        new TaskPropertiesRequest().setCanLeafTasksResizeFreely(true);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testTaskPropertiesRequest_setCanLeafTasksResizeFreely_flagEnabled() {
+        final TaskPropertiesRequest request = new TaskPropertiesRequest()
+                .setCanLeafTasksResizeFreely(true);
+        assertTrue(request.canLeafTasksResizeFreely());
+    }
+
+    @Test(expected = UnsupportedOperationException.class)
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testTaskPropertiesRequest_setIsTaskMoveAllowed_flagDisabled() {
+        new TaskPropertiesRequest().setIsTaskMoveAllowed(true);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testTaskPropertiesRequest_setIsTaskMoveAllowed_flagEnabled() {
+        final TaskPropertiesRequest request = new TaskPropertiesRequest()
+                .setIsTaskMoveAllowed(true);
+        assertTrue(request.isTaskMoveAllowed());
+    }
+
     @Test
     public void testBoundsChange_withWindowingModeChange_resetLeafTaskBoundsFromOptions() {
         final Task task = new TaskBuilder(mSupervisor)
@@ -2824,6 +2897,21 @@ public class WindowOrganizerTests extends WindowTestsBase {
 
         verify(activity1, never()).resetCompatConfiguration();
         verify(activity1, never()).restartProcessIfVisible();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void focusTopTask_applyTransaction_collectsTopTask() {
+        registerTestTransitionPlayer();
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final Transition transition = mWm.mAtmService.getTransitionController()
+                .createTransition(WindowManager.TRANSIT_OPEN);
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        wct.focusTopTask(mDisplayContent.mDisplayId);
+
+        mWm.mAtmService.mWindowOrganizerController.startTransition(transition.getToken(), wct);
+
+        assertTrue(transition.mParticipants.contains(task));
     }
 
     private TaskFragmentOrganizer createTaskFragmentOrganizer(

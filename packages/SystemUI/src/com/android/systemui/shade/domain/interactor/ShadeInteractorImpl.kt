@@ -25,7 +25,7 @@ import com.android.systemui.keyguard.shared.model.DozeStateModel
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.power.domain.interactor.PowerInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.statusbar.phone.DozeParameters
 import com.android.systemui.statusbar.policy.data.repository.UserSetupRepository
 import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
@@ -54,7 +54,7 @@ constructor(
     userSetupRepository: UserSetupRepository,
     userSwitcherInteractor: UserSwitcherInteractor,
     private val baseShadeInteractor: BaseShadeInteractor,
-    sceneInteractor: SceneInteractor,
+    sceneInteractor: LegacySceneInteractor,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
 ) : ShadeInteractor, BaseShadeInteractor by baseShadeInteractor {
 
@@ -78,16 +78,16 @@ constructor(
             .stateIn(scope, SharingStarted.Eagerly, initialValue = false)
 
     override val isShadeFullyExpanded: Flow<Boolean> =
-        baseShadeInteractor.shadeExpansion.map { it >= 1f }.distinctUntilChanged()
+        baseShadeInteractor.shadeExpansionFlow.map { it >= 1f }.distinctUntilChanged()
 
     override val isShadeAnyExpanded: StateFlow<Boolean> =
-        baseShadeInteractor.shadeExpansion
+        baseShadeInteractor.shadeExpansionFlow
             .map { it > 0 }
             .flowName("isShadeAnyExpanded")
             .stateIn(scope, SharingStarted.Eagerly, false)
 
     override val isShadeFullyCollapsed: Flow<Boolean> =
-        baseShadeInteractor.shadeExpansion.map { it <= 0f }.distinctUntilChanged()
+        baseShadeInteractor.shadeExpansionFlow.map { it <= 0f }.distinctUntilChanged()
 
     override val isUserInteracting: StateFlow<Boolean> =
         combine(

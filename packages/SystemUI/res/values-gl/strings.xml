@@ -49,6 +49,8 @@
     <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"Permitir sempre"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"Só esta vez"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"Cancelar"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"Dispositivo descoñecido de <xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"Dispositivo descoñecido [<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"Ver"</string>
     <string name="always_use_device" msgid="210535878779644679">"Abrir sempre <xliff:g id="APPLICATION">%1$s</xliff:g> cando se conecte <xliff:g id="USB_DEVICE">%2$s</xliff:g>"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"Abrir sempre <xliff:g id="APPLICATION">%1$s</xliff:g> cando se conecte <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>"</string>
@@ -67,12 +69,46 @@
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"Produto descoñecido (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"Permitir"</string>
     <string name="usb_authorization_deny" msgid="8156333001876101456">"Non permitir"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"Dispositivo de clase sen especificar"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"Dispositivo de clase de audio"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"Dispositivo de clase de comunicacións"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"Dispositivo de clase de entrada"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"Teclado"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"Rato"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"Dispositivo de clase física"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"Dispositivo de clase de imaxe"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"Dispositivo de clase de impresión"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"Dispositivo de clase de almacenamento masivo"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"Dispositivo de clase concentrador"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"Dispositivo de clase CDC-Data"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"Dispositivo de clase de tarxeta intelixente"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"Dispositivo de clase de seguranza de contido"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"Dispositivo de clase de vídeo"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"Cámara web"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"Dispositivo de clase de saúde persoal"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"Dispositivo de clase de audio ou vídeo"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"Dispositivo de clase Billboard"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"Dispositivo de clase de ponte USB tipo C"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"Dispositivo de clase I3C"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"Dispositivo de clase de diagnóstico"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"Dispositivo de clase de controlador sen fíos"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"Dispositivo de clase diversa"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"Dispositivo de clase específica da aplicación"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"Dispositivo de clase específica do provedor"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"Dispositivo USB composto"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"Dispositivo USB"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"Se fai clic na opción de permitir, inicie sesión en menos de 60 segundos para confiar totalmente neste dispositivo USB. Se non o fas, terás que desconectalo e conectalo de novo."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"Se fas clic na opción de permitir, inicia sesión en menos de 60 segundos para confiar totalmente nestes dispositivos USB. Se non o fas, terás que desconectalos e conectalos de novo."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"Queres permitir que <xliff:g id="APP_NAME">%1$s</xliff:g> acceda a un dispositivo de interface humana (HID)?"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"<xliff:g id="APP_NAME">%1$s</xliff:g> necesita acceso directo ao seguinte dispositivo de interface humana (HID). Asegúrate de que esta aplicación sexa de confianza. Ten en conta que só unha aplicación pode acceder ao teu HID de cada vez."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"Denegar"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"Só esta vez"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"Permitir sempre"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"Queres cambiar o idioma do sistema ao <xliff:g id="LANGUAGE">%1$s</xliff:g>?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"Outro dispositivo solicitou un cambio do idioma do sistema"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"Cambiar idioma"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"Manter idioma actual"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"Compartir wifi"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"Engadir rede"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"Queres permitir a depuración sen fíos nesta rede?"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"Nome de rede (SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nEnderezo wifi (BSSID)\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
     <string name="wifi_debugging_always" msgid="2968383799517975155">"Permitir sempre nesta rede"</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"Non se puido gardar a captura de pantalla"</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"A aplicación ou a túa organización non permite realizar capturas de pantalla"</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"O teu administrador de TI bloqueou a opción de facer capturas de pantalla"</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"Copiar"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"Botón para copiar a captura de pantalla no portapapeis"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"Copiar a captura de pantalla no portapapeis"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"Copiouse a captura"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"Editar"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"Botón para editar a captura de pantalla"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"Compartir"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"Botón para compartir a captura de pantalla"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"Editar a captura de pantalla"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"Vista previa de captura de pantalla"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"Compartir captura de pantalla"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"Capturar máis"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"Ignorar a captura de pantalla"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"Pechar a mensaxe do perfil de traballo"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"Ver"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"Botón para ver a captura de pantalla en Ficheiros"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"Ver a captura de pantalla en Files"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"Vista previa da captura de pantalla"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"Bordo superior: <xliff:g id="PERCENT">%1$d</xliff:g> %%"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"Bordo inferior: <xliff:g id="PERCENT">%1$d</xliff:g> %%"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"Gravar unha aplicación"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"Gravar esta pantalla"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"Gravar %s"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"<xliff:g id="APPNAME">%1$s</xliff:g> solicita permiso para capturar a túa pantalla. Cando gravas a pantalla completa, recóllese todo o que se mostra nela. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"<xliff:g id="APPNAME">%1$s</xliff:g> solicita permiso para capturar a túa pantalla. Cando gravas unha aplicación, recóllese todo o que se mostra ou reproduce nela. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"<xliff:g id="APPNAME_0">%1$s</xliff:g> solicita permiso para capturar a túa pantalla. Cando gravas a pantalla completa, recóllese todo o que se mostra nela. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo. <xliff:g id="APPNAME_1">%2$s</xliff:g> almacenará e xestionará o ficheiro da gravación da pantalla."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"<xliff:g id="APPNAME_0">%1$s</xliff:g> solicita permiso para capturar a túa pantalla. Cando gravas unha aplicación, recóllese todo o que se mostra ou reproduce nela. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo. <xliff:g id="APPNAME_1">%2$s</xliff:g> almacenará e xestionará o ficheiro da gravación da pantalla."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"Cando gravas a pantalla completa, recóllese todo o que se mostra nela. Recomendámosche que teñas coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como co contido de audio e de vídeo."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"Cando gravas unha aplicación, recóllese todo o que se mostra ou reproduce nela. Recomendámosche que teñas coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como co contido de audio e de vídeo."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"Gravar pantalla"</string>
@@ -167,6 +206,7 @@
     <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"Gravar son do micrófono"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"Imposible editar axustes de audio ao gravar"</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"Mostrar cámara de autofotos"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"Mostrar fondo da cámara"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"Mostrar toques"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"Escoller unha aplicación para gravar"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"Mostrar seguinte"</string>
@@ -179,7 +219,6 @@
     <string name="screen_record_undo" msgid="7942716736019800870">"Desfacer"</string>
     <string name="screen_record_take_another" msgid="5877933424208100617">"Nova"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"Editar"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"Eliminar"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"Queres eliminar esta gravación?"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"Se eliminas a gravación, eliminarase o ficheiro de vídeo do teu dispositivo."</string>
     <string name="screen_record_play" msgid="4732544724679889445">"Reproducir"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"Activar son"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> de <xliff:g id="DURATION">%2$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"Belisca, arrastra e toca a autofoto para axustala"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"Arrastra e belisca a autofoto para axustala"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"Arrastra a autofoto para cambiala de posición e belíscaa para modificar o tamaño."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"Toca a autofoto para cambiar a forma"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"Toca a autofoto para cambiar a forma do fondo."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"Quen se encarga da administración de TI bloqueou a opción de facer capturas de pantalla"</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"Facer captura de toda a pantalla"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"Gravar toda a pantalla"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"Elixe a pantalla que vas compartir"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"Compartir audio"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"Compartir a ventá da aplicación"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"Compartir a ventá da aplicación con <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"Compartir a pestana"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"Compartir a pestana con <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"Compartir toda a pantalla"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"Compartir toda a pantalla con <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"Se compartes unha aplicación, <xliff:g id="APP_NAME">%1$s</xliff:g> poderá ver todo o contido que apareza ou se reproduza nela. Recomendámosche que teñas coidado coa información confidencial."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"Se compartes unha pestana, <xliff:g id="APP_NAME">%1$s</xliff:g> poderá ver todo o contido que apareza nela. Recomendámosche que teñas coidado coa información confidencial."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"Se compartes a pantalla completa, <xliff:g id="APP_NAME">%1$s</xliff:g> poderá ver todo o contido que apareza nela. Recomendámosche que teñas coidado coa información confidencial."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"Deixouse de compartir a aplicación: <xliff:g id="APP_NAME">%1$s</xliff:g>. A pantalla non se comparte con ninguén."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"Deixouse de compartir a pestana: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. A pantalla non se comparte con ninguén."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"Deixouse de compartir a pantalla: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. A pantalla non se comparte con ninguén."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"Botón de pechar. Preme Introducir para pechar o cadro de diálogo previo ao uso compartido."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"Botón de uso compartido da pestana. Opción non seleccionada. Preme Introducir para compartila."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"Compartindo pestana. Navega para ver as pestanas dispoñibles."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"Botón para compartir aplicacións. Opción non seleccionada. Preme Introducir para compartir a aplicación."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"Compartindo aplicación. Navega para ver as aplicacións dispoñibles."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"Botón de pantalla completa. Opción non seleccionada. Preme Introducir para compartir a pantalla completa."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"Compartindo pantalla completa. Navega para ver as pantallas dispoñibles."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"Botón de compartir. Desactivado. Selecciona unha aplicación, pestana ou pantalla para compartir."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"Opción de compartir activada. Seleccionouse <xliff:g id="ITEM">%1$s</xliff:g>. Preme Introducir para comezar a compartir."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. Non seleccionado. Preme Introducir para seleccionalo."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"Seleccionouse <xliff:g id="ITEM_NAME">%1$s</xliff:g>. Vai ao botón de compartir para comezar a compartir."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"Audio da pestana activado"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"Audio da pestana desactivado"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"Facer unha captura de pantalla da ventá"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"Ventá de gravación"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"Facer unha captura da área seleccionada da pantalla"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"Abrir a gravación da pantalla no xestor de ficheiros"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"Eliminar a gravación da pantalla"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"Abre a gravación da pantalla na aplicación de visualización"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"Eliminar a captura de pantalla"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"Queres eliminar esta captura de pantalla?"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"Se eliminas esta captura de pantalla, eliminarase o ficheiro de imaxe do teu dispositivo."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"Eliminouse a captura"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"Mostrar clics e teclas"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"Audio do dispositivo"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"Micrófono"</string>
@@ -276,12 +313,16 @@
     <string name="issuerecord_title" msgid="286627115110121849">"Gravadora de problemas"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"Procesando gravación problema"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"Notificación de actividade en curso para unha sesión de rexistro dun problema"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"Gravación de problemas"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"Gravando problema"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"Compartir"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"Deter"</string>
     <string name="issuerecord_save_title" msgid="4161043023696751591">"Gardouse a gravación do problema"</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"Toca para ver o contido"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"Produciuse un erro ao gardar a gravación do problema"</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"Produciuse un erro ao iniciar a gravación do problema"</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"Gravando rastro do sistema"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"Gravación do problemas en curso"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"Vendo pantalla completa"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"Para saír, pasa o dedo cara abaixo desde a parte superior da pantalla"</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"Entendido"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"Analizando cara"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"Enviar"</string>
     <string name="cancel" msgid="1089011503403416730">"Cancelar"</string>
+    <string name="delete" msgid="935459247708791140">"Eliminar"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"Logotipo da aplicación"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"Confirmar"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"Confirmar para pagar"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"Confirmar para iniciar sesión"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"Continuar coa autenticación"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"Tentar de novo"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"Toca para cancelar a autenticación"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"Téntao de novo"</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"O contrasinal é incorrecto"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"Realizáronse demasiados intentos incorrectos.\nTéntao de novo en <xliff:g id="NUMBER">%d</xliff:g> segundos."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"Emerxencia"</string>
+    <string name="forget_password" msgid="1637384486265447431">"Esqueciches o contrasinal?"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"Téntao de novo. Intento <xliff:g id="ATTEMPTS_0">%1$d</xliff:g> de <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g>."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"Eliminaranse os teus datos"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"Se indicas un padrón incorrecto no seguinte intento, eliminaranse os datos deste dispositivo."</string>
@@ -354,10 +400,10 @@
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"Configura de novo o desbloqueo dactilar"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"Desbloqueo dactilar"</string>
     <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"Configura o desbloqueo dactilar"</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"Para configurar de novo o desbloqueo dactilar, eliminaranse os modelos e as imaxes actuais da impresión dixital.\n\nUnha vez eliminados, terás que volver configurar o desbloqueo dactilar para poder utilizar a impresión dixital a fin de desbloquear o teléfono ou verificar a túa identidade."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"Para configurar de novo o desbloqueo dactilar, eliminaranse o modelo e as imaxes actuais da impresión dixital.\n\nUnha vez eliminados, terás que volver configurar o desbloqueo dactilar para poder utilizar a impresión dixital a fin de desbloquear o teléfono ou verificar a túa identidade."</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"Non se puido configurar o desbloqueo dactilar. Para tentalo de novo, vai a Configuración."</string>
     <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"Toca o sensor de impresión dixital"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"Toca o sensor de impresión dixital para pagar"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"Toca o sensor de impresión dixital para iniciar sesión"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"Preme a icona de desbloquear para continuar"</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"Non se recoñeceu a cara. Usa a impresión dixital."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"Cámara en uso"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"Micrófono en uso"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"Cámara e micrófono en uso"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"Cámara en uso. A función de pantalla compartida está activada."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"Micrófono en uso. A función de pantalla compartida está activada."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"Cámara e micrófono en uso. A función de pantalla compartida está activada."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"Pausáronse os datos móbiles"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"Os datos están en pausa"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"Alcanzouse o límite de datos que fixaches. Xa non estás usando datos móbiles.\n\nSe os reactivas, pódense aplicar cargos polo seu uso."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"Notificacións"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"Asistente"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"Teclado"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"Escoller o método de introdución de texto"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"Teclado"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"Configuración"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"Configuración de idioma"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"seleccionar"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"pechar"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"<xliff:g id="NUMBER">%s</xliff:g> máis"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"Audiófonos"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"Activando…"</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"Xirar automaticamente"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"Pantallas externas"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"Escolle unha pantalla para ampliar a túa"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"Feito"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"Configuración"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"Suxestións"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"Pantallas"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"Estendendo"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"Conectando"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"Produciuse un erro coa conexión"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"Xirar pantalla automaticamente"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"Localización"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"Acceso á cámara"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"Cámara"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"Acceso ao micrófono"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"Dispoñible"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"Bloqueado"</string>
@@ -490,12 +552,14 @@
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"Buscando dispositivos..."</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"Non hai conexión Ethernet nin wifi"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"Desconectar"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"Audio"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"O micrófono actual é"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"Saída"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"Entrada"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"O volume do micrófono axustarase automaticamente"</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"Efectos"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"Brillo"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"Cadro de diálogo do brillo"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"Inversión da cor"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"Corrección da cor"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"Tamaño do tipo de letra"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"Activando…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"Aforro datos activo"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{# dispositivo}other{# dispositivos}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"Dispositivo desbloqueado. Tócao de novo para activar a zona wifi."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"Lanterna"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"Cámara en uso"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"Intensidade da lanterna"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"Iniciar"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"Deter"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"Informe de erros"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"Gravar entrada táctil, de rato e de teclado"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"Cal foi o problema na experiencia co dispositivo?"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"Selecciona o tipo de problema"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"Gravación de pant."</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"Ferramentas"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"Subtítulos instantáneos"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"Configuración"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"Nota"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"Notas"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"Teclado"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"Queres desbloquear o micrófono do dispositivo?"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"Queres desbloquear a cámara do dispositivo?"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"Queres desbloquear a cámara e o micrófono do dispositivo?"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"seleccionar widget"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"quitar o widget"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"colocar o widget seleccionado"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"Mover o widget á posición anterior"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"Mover o widget á posición seguinte"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"Widgets da pantalla de bloqueo"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"Calquera persoa poderá ver os widgets da túa pantalla de bloqueo, mesmo co dispositivo bloqueado."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"anular a selección do widget"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"Accede aos teus widgets e protectores de pantalla favoritos durante a carga."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"Vamos aló"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"Mostrar os teus protectores de pantalla favoritos durante a carga"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"Seleccionar soño"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"Escolle un protector de pantalla"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"Escolle un protector de pantalla"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"Editar <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"Acceder a <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"Máis protectores de pantalla"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"Abrir o menú de selección de soños"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"Máis protectores de pantalla"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"Abrir o menú de selección de protectores de pantalla"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"Cambiar usuario"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"menú despregable"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"Eliminaranse todas as aplicacións e datos desta sesión."</string>
@@ -731,7 +799,7 @@
     <string name="media_projection_dialog_warning" msgid="1303664408388363598">"<xliff:g id="APP_SEEKING_PERMISSION">%s</xliff:g> terá acceso a toda a información visible na pantalla ou reproducida desde o teu dispositivo mentres graves ou emitas contido. Isto inclúe datos como contrasinais, detalles de pago, fotos, mensaxes e o audio que reproduzas."</string>
     <string name="media_projection_sys_service_dialog_title" msgid="3751133258891897878">"Queres iniciar a gravación ou a emisión?"</string>
     <string name="media_projection_sys_service_dialog_warning" msgid="2443872865267330320">"O servizo que proporciona esta función terá acceso a toda a información visible na pantalla ou reproducida desde o teu dispositivo mentres graves ou emitas contido. Isto inclúe datos como contrasinais, detalles de pago, fotos, mensaxes e o audio que reproduzas."</string>
-    <string name="screen_share_generic_app_selector_title" msgid="8331515850599218288">"Compartir ou gravar unha aplicación"</string>
+    <string name="screen_share_generic_app_selector_title" msgid="8331515850599218288">"Comparte ou grava unha aplicación"</string>
     <string name="media_projection_entry_app_permission_dialog_title" msgid="4613857256721708062">"Queres compartir a pantalla con <xliff:g id="APP_SEEKING_PERMISSION">%s</xliff:g>?"</string>
     <string name="screen_share_permission_dialog_option_single_app" msgid="2974054871681567314">"Compartir unha aplicación"</string>
     <!-- no translation found for media_projection_entry_app_permission_dialog_option_text_single_app (2308901434964846084) -->
@@ -745,7 +813,7 @@
     <string name="media_projection_entry_app_permission_dialog_continue_entire_screen" msgid="1850848182344377579">"Compartir pantalla"</string>
     <string name="media_projection_entry_app_permission_dialog_single_app_disabled" msgid="8999903044874669995">"<xliff:g id="APP_NAME">%1$s</xliff:g> desactivou esta opción"</string>
     <string name="media_projection_entry_app_permission_dialog_single_app_not_supported" msgid="4860247304058870233">"A aplicación non admite esta función"</string>
-    <string name="media_projection_entry_share_app_selector_title" msgid="1419515119767501822">"Escoller unha aplicación para compartir"</string>
+    <string name="media_projection_entry_share_app_selector_title" msgid="1419515119767501822">"Escolle a aplicación que queres compartir"</string>
     <string name="media_projection_entry_cast_permission_dialog_title" msgid="752756942658159416">"Queres emitir a túa pantalla?"</string>
     <string name="media_projection_entry_cast_permission_dialog_option_text_single_app" msgid="6073353940838561981">"Emitir unha aplicación"</string>
     <string name="media_projection_entry_cast_permission_dialog_option_text_entire_screen" msgid="8389508187954155307">"Emitir pantalla completa"</string>
@@ -753,7 +821,7 @@
     <string name="media_projection_entry_cast_permission_dialog_warning_entire_screen" msgid="4040447861037324017">"Cando emites a pantalla enteira, pódese ver todo o que haxa nela. Xa que logo, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como co contido de audio e de vídeo."</string>
     <string name="media_projection_entry_cast_permission_dialog_warning_single_app" msgid="7487834861348460736">"Cando emites unha aplicación, pódese ver todo o que se mostre ou reproduza nela. Xa que logo, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como co contido de audio e de vídeo."</string>
     <string name="media_projection_entry_cast_permission_dialog_continue_entire_screen" msgid="3261124185304676483">"Emitir pantalla"</string>
-    <string name="media_projection_entry_cast_app_selector_title" msgid="6323062146661922387">"Escoller unha aplicación para emitir"</string>
+    <string name="media_projection_entry_cast_app_selector_title" msgid="6323062146661922387">"Escolle a aplicación que queres emitir"</string>
     <string name="media_projection_entry_generic_permission_dialog_title" msgid="4519802931547483628">"Queres comezar a compartir contido?"</string>
     <string name="media_projection_entry_generic_permission_dialog_warning_entire_screen" msgid="5407906851409410209">"Cando compartes, gravas ou emites contido, Android ten acceso a todo o que se vexa na pantalla ou se reproduza no teu dispositivo. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo."</string>
     <string name="media_projection_entry_generic_permission_dialog_warning_single_app" msgid="3454859977888159495">"Cando compartes, gravas ou emites unha aplicación, Android ten acceso a todo o que se vexa ou se reproduza nela. Polo tanto, debes ter coidado con determinada información, como os contrasinais, os detalles de pago, as mensaxes e as fotos, así como o contido de audio e de vídeo."</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"desactiva"</string>
     <string name="sound_settings" msgid="8874581353127418308">"Son e vibración"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"Configuración"</string>
+    <string name="volume_settings" msgid="827026192222493520">"Configuración do volume"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"Subtítulos instantáneos"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"O volume baixouse ata un nivel máis seguro"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"Usaches os auriculares cun volume alto durante máis tempo do recomendado"</string>
@@ -915,7 +984,7 @@
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"silenciouse"</string>
     <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"vibrar"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"Reproducindo <xliff:g id="LABEL">%s</xliff:g> en"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"Reproducirase en"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"O contido multimedia reproducirase en"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"Chamada en curso"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"Configurador da IU do sistema"</string>
     <string name="status_bar" msgid="4357390266055077437">"Barra de estado"</string>
@@ -926,7 +995,6 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"Alarma"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"<xliff:g id="MODENAME">%1$s</xliff:g> activado"</string>
     <string name="wallet_title" msgid="5369767670735827105">"Wallet"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"Configura un método de pago para comprar de xeito máis rápido e seguro co teléfono"</string>
     <string name="wallet_app_button_label" msgid="7123784239111190992">"Amosar todo"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"Toca para abrir"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"Actualizando"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"Só chamadas de emerxencia ou SOS"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"Redes de satélite"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"<xliff:g id="CARRIER_NAME">%1$s</xliff:g>, <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"Móbil"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"non hai cobertura"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"unha barra"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"dúas barras"</string>
@@ -982,24 +1051,26 @@
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"Podes obter resumos das túas conversas longas para ter unha idea do contido"</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"O teu dispositivo e as aplicacións agora poden resumir as conversas máis longas para ofrecerche resumos rápidos"</string>
     <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"O organizador de notificacións agrupa e silencia as notificacións de prioridade máis baixa. Engade máis categorías en Configuración."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"As notificacións de prioridade alta están destacadas."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{# notificación}other{# notificacións}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"<xliff:g id="NAME">%1$s</xliff:g>, <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"Feito"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"Aplicar"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"Desactivar"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"dispositivo de orixe"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"Abrir configuración do dispositivo (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>)"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"Sincronizado por <xliff:g id="BRIDGING_APP">%1$s</xliff:g>"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"teléfono"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"Configuración"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"Silenciadas"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"Configuración predeterminada"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"Automática"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"Esta notificación é do seguinte dispositivo: <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"Esta notificación está sincronizada"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"Sen son nin vibración"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"Sen son nin vibración, pero aínda aparece na sección de conversas"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"Poderían facer que o dispositivo soe ou vibre en función da súa configuración"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"Poderían facer que o dispositivo soe ou vibre en función da súa configuración. As conversas de <xliff:g id="APP_NAME">%1$s</xliff:g> móstranse en burbullas de forma predeterminada."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"Fai que o sistema determine se a notificación debe emitir un son ou unha vibración"</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"&lt;b&gt;Estado:&lt;/b&gt; ascendeuse a Predeterminada"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"A prioridade e a configuración das notificacións sincronizadas poden axustarse no teu dispositivo (<xliff:g id="DEVICE_NAME">%1$s</xliff:g>)"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"Podes xestionar as notificacións do dispositivo (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>) en Configuración"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"&lt;b&gt;Estado:&lt;/b&gt; o nivel diminuíuse a Silencioso"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"&lt;b&gt;Estado:&lt;/b&gt; clasificouse nun nivel superior"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"&lt;b&gt;Estado:&lt;/b&gt; clasificouse nun nivel inferior"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"Adiouse <xliff:g id="TIME_AMOUNT">%1$s</xliff:g>"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{# hora}=2{# horas}other{# horas}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{# minuto}other{# minutos}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"para abrir o menú de diminución de nivel"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"Ocultar"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"abrir o menú de diminuír nivel"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"Destaca as notificacións urxentes de <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"Aforro de batería"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"Botón <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"Inicio"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"Volver"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"Máis brillo"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"Menos brillo"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"Espazo"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Intro"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"Inicio"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"Fin"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"Inserir"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"Inserción rápida"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"Bloqueo numérico"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"Teclado numérico <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"Quitar anexo"</string>
@@ -1097,13 +1173,16 @@
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"Ver aplicacións recentes"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"Percorrer aplicacións recentes cara adiante"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"Percorrer aplicacións recentes cara atrás"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"Alternar o enfoque entre as ventás do sistema"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"Alternar o enfoque entre as ventás do sistema en orde inversa"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"Abrir lista de aplicacións"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"Abrir configuración"</string>
     <string name="group_system_access_google_assistant" msgid="3769929488906534254">"Abrir o asistente dixital"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"Busca contextual"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"Cursor contextual"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"Punteiro máxico"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"Pantalla de bloqueo"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"Crear nota"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"Abrir a axuda"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"Multitarefa"</string>
     <string name="system_multitasking_rhs" msgid="8779289852395243004">"Usar pantalla dividida coa aplicación na dereita"</string>
     <string name="system_multitasking_lhs" msgid="7348595296208696452">"Usar pantalla dividida coa aplicación na esquerda"</string>
@@ -1118,10 +1197,15 @@
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"Maximizar ventá"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"Minimizar ventá"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"Pechar a ventá actual"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"Mostrar ou ocultar escritorio"</string>
     <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"Alternar escritorios"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"Mover a ventá activa entre os escritorios"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"Entrada"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"Aumentar a retroiluminación do teclado"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"Atenuar a retroiluminación do teclado"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"Cambiar ao seguinte idioma"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"Cambiar ao idioma anterior"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"Activar ou desactivar o bloqueo de maiúsculas"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"Acceder aos emojis"</string>
     <string name="input_access_voice_typing" msgid="7291201476395326141">"Acceder á escritura por voz"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"Aplicacións"</string>
@@ -1181,11 +1265,14 @@
     <string name="left_icon" msgid="5036278531966897006">"Icona á esquerda"</string>
     <string name="right_icon" msgid="1103955040645237425">"Icona á dereita"</string>
     <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"Selecciona os atallos para reordenalos e cambiar o tamaño"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"Toca para quitar atallos"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"Cambia o tamaño do deseño e reordénao"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"Arrastrar para reordenar o deseño"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"Edición"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"Deseño"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"Reprodutor multimedia"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"Grade de bloques"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"Control desprazable do brillo"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"Tocar para colocar os atallos"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"Tocar para colocar o compoñente"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"Editar os atallos"</string>
     <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"Cambiar o tamaño dos atallos de Configuración rápida"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"Configuración"</string>
@@ -1203,14 +1290,18 @@
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"Mostrar iconas das notificacións que teñan baixa prioridade"</string>
     <string name="other" msgid="429768510980739978">"Outros"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"cambiar o tamaño do atallo"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"aumentar o tamaño do atallo <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"reducir o tamaño do atallo <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"Quitar o atallo"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"Colocar un atallo"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"activar ou desactivar o modo de posición"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"activar ou desactivar a selección"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"activar o modo de posición"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"desactivar o modo de posición"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"seleccionar"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"anular a selección"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"Engadir <xliff:g id="NAME">%1$s</xliff:g> á última posición"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"Posición <xliff:g id="POSITION">%1$d</xliff:g>"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"Atallo xa engadido"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"pequeno"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"grande"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"Engadiuse o atallo"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"Quitouse o atallo"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"Editor de configuración rápida."</string>
@@ -1234,6 +1325,14 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"Non activar"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"Activar atallo"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"O atallo de teclado para usar a inversión da cor é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Esta función escurece as pantallas claras. Tamén aclarea as pantallas escuras."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"Queres activar o atallo de teclado de teclas de rebote?"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"O atallo de teclado para usar as teclas de rebote é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Ao usalo, o dispositivo ignorará as pulsacións repetidas rapidamente da mesma tecla."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"Queres activar o atallo de teclado das teclas do rato?"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192">"O atallo de teclado para usar as teclas do rato é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Permíteche utilizar o teclado para controlar o cursor."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"Queres activar o atallo de teclado de teclas presas?"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201">"O atallo de teclado para usar as teclas fixas é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Permíteche pulsar unha tecla de cada vez para os atallos, en lugar de manter premidas varias."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"Queres activar o atallo de teclado de teclas lentas?"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243">"O atallo de teclado para usar as teclas lentas é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Permíteche cambiar o tempo que debes manter premida unha tecla antes de que se rexistre esa acción."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"O atallo do teclado para <xliff:g id="ID_1">%1$s</xliff:g> está activado"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645">"O atallo de teclado para usar <xliff:g id="ID_4">^4</xliff:g>, unha función de accesibilidade, é <xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>. Isto permíteche achegar a pantalla rapidamente para ter o contido a maior tamaño. Cando a ampliación estea activada, preme <xliff:g id="ID_5">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_6">^2</xliff:g> e \"+\" ou \"-\" para axustar o zoom."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"Desactivar atallo"</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"Control suxerido por <xliff:g id="APP">%s</xliff:g>"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"Disposit. bloqueado"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"Queres que se mostren dispositivos na pantalla de bloqueo e poder controlalos desde ela?"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"Podes engadir á pantalla de bloqueo controis para os dispositivos externos.\n\nÉ posible que a aplicación do dispositivo che permita controlar algúns dispositivos sen desbloquear o teléfono ou a tableta.\n\nPodes realizar cambios cando queiras en Configuración."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"Queres controlar dispositivos desde a pantalla de bloqueo?"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"Podes controlar algúns dispositivos sen desbloquear o teléfono ou a tableta. A aplicación do dispositivo determina os dispositivos que se poden controlar deste xeito."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"Non, grazas"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"Si"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"O PIN contén letras ou símbolos"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"Confirma o cambio para <xliff:g id="DEVICE">%s</xliff:g>"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"Pasar o dedo para ver máis"</string>
     <string name="retry_face" msgid="416380073082560186">"Tentar de novo a autenticación por recoñecemento facial"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"Tentar desbloqueo coa cara de novo"</string>
     <string name="controls_seeding_in_progress" msgid="3033855341410264148">"Cargando recomendacións"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"Multimedia"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"Queres ocultar este control multimedia para <xliff:g id="APP_NAME">%1$s</xliff:g>?"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"Non se pode ocultar esta sesión multimedia."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"Ocultar"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"Configuración"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"Configuración de contido multimedia"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"Estase reproducindo <xliff:g id="SONG_NAME">%1$s</xliff:g> desde <xliff:g id="APP_LABEL">%2$s</xliff:g>"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"Estase reproducindo <xliff:g id="SONG_NAME">%1$s</xliff:g>, de <xliff:g id="ARTIST_NAME">%2$s</xliff:g>, en <xliff:g id="APP_LABEL">%3$s</xliff:g>"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> de <xliff:g id="TOTAL_TIME">%2$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"<xliff:g id="APP_NAME">%1$s</xliff:g> estase executando"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"Conectando"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"Abrir a configuración de saída"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"Desfacer"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"Achega o dispositivo para reproducir o contido en: <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"Para reproducir o contido aquí, achégate ao dispositivo (<xliff:g id="DEVICENAME">%1$s</xliff:g>)"</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"Reproducindo contido noutro dispositivo (<xliff:g id="DEVICENAME">%1$s</xliff:g>)"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"Produciuse un erro. Téntao de novo."</string>
@@ -1483,10 +1581,12 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"Grupo"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"Conexión establecida"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"Non se puido realizar o cambio. Toca para tentalo de novo."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"Conectar dispositivo"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"Conectar dispositivo"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"Aplicación descoñecida"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"Deter emisión"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"Dispositivos dispoñibles para a saída de audio."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"Dispositivos dispoñibles para a entrada de audio."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"Dispositivos dispoñibles para a entrada e a saída de audio."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"Volume"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"<xliff:g id="PERCENTAGE">%1$d</xliff:g> %%"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"Para ver máis dispositivos, pode que teñas que conceder permisos para <xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>"</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"Toca para obter máis información"</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"Sen alarmas postas"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"introducir o bloqueo de pantalla"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"Toca o sensor de impresión dixital. É o botón máis pequeno no lateral do teléfono"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"poñer o PIN"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"poñer o contrasinal"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"poñer o padrón"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"Sensor de impresión dixital"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"autenticar"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"poñer o dispositivo"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"En curso"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"despregar a notificación"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"contraer a notificación"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"Notificación resumida:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"Etiqueta anterior"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"Seguinte etiqueta"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"Datos móbiles"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"Conectada"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"Conectada temporalmente"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"Para cambiar de rede, desconecta a Ethernet"</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"Para mellorar a experiencia que ofrece o dispositivo, as aplicacións e os servizos poden seguir buscando redes wifi en calquera momento, aínda que esta conexión estea desactivada. Podes cambiar esta opción na configuración da función Busca de redes wifi. "<annotation id="link">"Cambiar"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"Desactivar modo avión"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"Esquecer a rede wifi"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"<xliff:g id="APPNAME">%1$s</xliff:g> solicita a túa aprobación para engadir o seguinte atallo a Configuración rápida"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"<xliff:g id="APPNAME">%1$s</xliff:g> quere engadir un atallo a Configuración rápida. Selecciona un tamaño para continuar."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"Engadir atallo"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"O micrófono está desactivado"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{# notificación}other{# notificacións}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>, <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"Toma de notas"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"Toma de notas (<xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>)"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"Notas"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"Notas, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"Compartindo audio"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"Queres permitir que a aplicación <xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g> acceda a todos os rexistros do dispositivo?"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"Permitir acceso unha soa vez"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"Non permitir"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• Hai polo menos un dispositivo, ou panel de dispositivo, dispoñible"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"Selecciona unha aplicación de notas predeterminada para usar o atallo de tomar notas"</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"Seleccionar aplicación"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"Atallo da aplicación %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"Engadir novo"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"Hai demasiados atallos"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"Só podes ter un máximo de %1$d atallos da pantalla de bloqueo. Para engadir un novo, primeiro debes eliminar un que xa teñas manténdoo premido."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"Queres eliminar o atallo?"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"Seguro que queres eliminar %1$s?"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"Seguro que queres eliminar este atallo?"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"As aplicacións de notas instaladas poden permitir o acceso ás túas notas na pantalla de bloqueo"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"Aceptar"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"Notas na pantalla de bloqueo"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"Mantén premido o atallo"</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"Cancelar"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"Cambiar de pantalla agora"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"Dálle a volta ao teléfono para gozar dunha maior resolución"</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"Dispositivo pregable abríndose"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"Dispositivo pregable xirando"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"Activouse a pantalla dianteira"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"Pasa o dedo para usar a pantalla interior"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"Dálle a volta ao teléfono para usar a pantalla dianteira"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"Pasa o dedo para saír e usar a pantalla interior"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"dispositivo pregado"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"dispositivo despregado"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"%1$s/%2$s"</string>
@@ -1666,14 +1780,14 @@
     <string name="set_default_notes_app_toast_content" msgid="2812374329662610753">"Establece a aplicación de notas predeterminada en Configuración"</string>
     <string name="install_app" msgid="5066668100199613936">"Instalar aplicación"</string>
     <string name="dismissible_keyguard_swipe" msgid="8377597870094949432">"Pasa o dedo cara arriba para continuar"</string>
-    <string name="connected_display_dialog_start_mirroring" msgid="6237895789920854982">"Queres proxectar contido nunha pantalla externa?"</string>
+    <string name="connected_display_dialog_start_mirroring" msgid="6237895789920854982">"Queres duplicar contido nunha pantalla externa?"</string>
     <string name="connected_display_dialog_dual_display_stop_warning" msgid="4174707498892447947">"Proxectarase a pantalla interior. Desactivarase a pantalla frontal."</string>
-    <string name="mirror_display" msgid="2515262008898122928">"Proxectar pantalla"</string>
+    <string name="mirror_display" msgid="2515262008898122928">"Duplicar pantalla"</string>
     <string name="dismiss_dialog" msgid="2195508495854675882">"Pechar"</string>
     <string name="connected_display_dialog_title" msgid="307028192512988669">"Conectar á pantalla externa"</string>
     <string name="remember_choice" msgid="2063510191006325221">"Non preguntarme de novo"</string>
     <string name="start_desktop_mode" msgid="5459815912537830841">"Ordenador"</string>
-    <string name="start_mirroring" msgid="3611044878130481882">"Réplica"</string>
+    <string name="start_mirroring" msgid="3611044878130481882">"Duplicar"</string>
     <string name="connected_display_icon_desc" msgid="6373560639989971997">"Pantalla conectada"</string>
     <string name="connected_display_connection_text" msgid="6787771675124372815">"Pantalla externa conectada"</string>
     <string name="connected_display_removal_text" msgid="8270253839172935318">"Pantalla externa desconectada"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"ou"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"máis"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"barra oblicua"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"corchete de apertura"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"corchete de peche"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"punto"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"menos"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"Controlador de arrastre"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"Configuración do teclado"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"Definir atallo"</string>
@@ -1828,6 +1946,7 @@
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"Icona de suxestións de ambiente"</string>
     <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"Para abrir as notificacións, pasa o dedo desde a parte superior esquerda"</string>
     <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"Para abrir Configuración rápida, pasa o dedo desde a parte superior dereita"</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(nome de usuario)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"Volver"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"Iniciar sesión"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"Accesibilidade"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"Seguinte"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"vai á páxina seguinte"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"volver"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"atrás"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"autocompletar"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"despregar"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"Localización precisa"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"Cámara en uso"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"Micrófono en uso"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"Cámara e micrófono en uso"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"Compartindo pantalla"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"Cámara en uso; compartindo pantalla"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"Micrófono en uso; compartindo pantalla"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"Cámara e micrófono en uso; compartindo pantalla"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"Retoque facial"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"Micrófono"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"Cámara"</string>
@@ -1869,16 +1991,33 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"Retoque facial"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"Encadramento da cámara"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"Micrófono de estudio"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"Cancelación de ruído"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"Micrófono con calidade de estudio"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"Illamento de audio direccional"</string>
     <string name="av_studio_look" msgid="631085505786989852">"Imaxe de estudio"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d efectos"</string>
     <string name="av_blur" msgid="405131343487260171">"Desenfocar"</string>
     <string name="av_live_captions" msgid="802763867449401889">"Subtítulos instantáneos"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"É posible que algúns efectos non funcionen co teu micrófono."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"Volver"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"Batería: %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"Batería do esquerdo: %1$s    Batería do dereito: %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"Batería do esquerdo: %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"Batería do dereito: %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"Estado do dispositivo auditivo"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"Batería: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"Esquerdo: <xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • Dereito: <xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"Batería do lado esquerdo: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"Batería do dispositivo dereito: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"Control do dispositivo auditivo"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"Cambiar configuración predeterminada"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"Preconfiguracións do esquerda"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"Preconfiguracións do dereito"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"Opción predeterminada: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"Preconfiguración do esquerdo: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"Preconfiguración do dereito: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"Baixar volume da contorna"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"Subiuse o volume da contorna"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"Lado esquerdo"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"Lado dereito"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"Volume da contorna: <xliff:g id="VOLUME_LEVEL">%d</xliff:g> %%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"Volume da contorna esquerdo: <xliff:g id="VOLUME_LEVEL">%d</xliff:g> %%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"Volume da contorna dereito: <xliff:g id="VOLUME_LEVEL">%d</xliff:g> %%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"Editar"</string>
     <string name="more_options_move" msgid="2226159413422979066">"Mover"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"Quitar todos"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"Botón de configuración"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"Botón de Gústame"</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"Botón de Non me gusta"</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"Queres permitir que &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; use a &lt;b&gt;Asistencia proactiva&lt;/b&gt;?"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"Para mostrarche suxestións personalizadas no momento oportuno, <xliff:g id="APP_NAME">%1$s</xliff:g> debe usar a Asistencia proactiva, que pode acceder a información como a seguinte:"</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"O que aparece na túa pantalla"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"Notificacións"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"Localización"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"Permitir"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"Non permitir"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"Queres enviar comentarios a &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;?"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"Queres compartir comentarios con <xliff:g id="APP_NAME">%1$s</xliff:g> sobre esta suxestión?"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"Enviar comentarios"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"Non enviar"</string>
 </resources>

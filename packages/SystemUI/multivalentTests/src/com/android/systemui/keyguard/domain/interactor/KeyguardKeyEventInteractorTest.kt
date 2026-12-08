@@ -27,13 +27,16 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.back.domain.interactor.BackActionInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
 import com.android.systemui.flags.DisableSceneContainer
+import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.media.controls.util.MediaSessionLegacyHelperWrapper
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAsleepForTest
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAwakeForTest
-import com.android.systemui.power.domain.interactor.PowerInteractorFactory
+import com.android.systemui.power.domain.interactor.powerInteractor
+import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.shade.ShadeController
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager
@@ -82,7 +85,7 @@ class KeyguardKeyEventInteractorTest : SysuiTestCase() {
     fun setup() {
         whenever(mediaSessionLegacyHelperWrapper.getHelper(any()))
             .thenReturn(mediaSessionLegacyHelper)
-        powerInteractor = PowerInteractorFactory.create().powerInteractor
+        powerInteractor = kosmos.powerInteractor
 
         underTest =
             KeyguardKeyEventInteractor(
@@ -95,6 +98,7 @@ class KeyguardKeyEventInteractorTest : SysuiTestCase() {
                 deviceEntryInteractor,
                 powerInteractor,
                 kosmos.keyguardMediaKeyInteractor,
+                { kosmos.sceneInteractor },
             )
     }
 
@@ -202,6 +206,38 @@ class KeyguardKeyEventInteractorTest : SysuiTestCase() {
     }
 
     @Test
+    @DisableSceneContainer
+    @EnableFlags(Flags.FLAG_PRESS_ANY_KEY_TO_ACCESS_BOUNCER)
+    fun dispatchKeyEvent_shadeLocked_bouncerShowing_doesNotCollapseShade() {
+        powerInteractor.setAwakeForTest()
+        whenever(statusBarStateController.state).thenReturn(StatusBarState.SHADE_LOCKED)
+        whenever(statusBarKeyguardViewManager.isBouncerShowing()).thenReturn(true)
+
+        verifyActionsDoNothing(KeyEvent.KEYCODE_X)
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(Flags.FLAG_PRESS_ANY_KEY_TO_ACCESS_BOUNCER)
+    fun dispatchKeyEvent_shadeLocked_bouncerShowing_sceneContainer_doesNotCollapseShade() {
+        powerInteractor.setAwakeForTest()
+        whenever(statusBarStateController.state).thenReturn(StatusBarState.SHADE_LOCKED)
+        kosmos.sceneInteractor.showOverlay(Overlays.Bouncer, "test")
+
+        verifyActionsDoNothing(KeyEvent.KEYCODE_X)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_PRESS_ANY_KEY_TO_ACCESS_BOUNCER)
+    fun dispatchKeyEvent_tabActionUp_doesNothing() {
+        powerInteractor.setAwakeForTest()
+        whenever(statusBarStateController.state).thenReturn(StatusBarState.SHADE_LOCKED)
+
+        verifyActionsDoNothing(KeyEvent.KEYCODE_TAB)
+        verifyActionsDoNothing(KeyEvent.KEYCODE_VOLUME_UP)
+    }
+
+    @Test
     fun dispatchKeyEventPreIme_back_keyguard_onBackRequested() {
         whenever(statusBarStateController.state).thenReturn(StatusBarState.KEYGUARD)
         whenever(statusBarKeyguardViewManager.dispatchBackKeyEventPreIme()).thenReturn(true)
@@ -302,7 +338,7 @@ class KeyguardKeyEventInteractorTest : SysuiTestCase() {
         val actionUpMenuKeyEvent = KeyEvent(KeyEvent.ACTION_UP, keycode)
         assertThat(underTest.dispatchKeyEvent(actionUpMenuKeyEvent)).isTrue()
         if (SceneContainerFlag.isEnabled) {
-            verify(deviceEntryInteractor).attemptDeviceEntry(anyString(), isNull(), anyBoolean())
+            verify(deviceEntryInteractor).attemptDeviceEntry(anyString(), isNull(), eq(true))
         } else {
             verify(statusBarKeyguardViewManager)
                 .showPrimaryBouncer(

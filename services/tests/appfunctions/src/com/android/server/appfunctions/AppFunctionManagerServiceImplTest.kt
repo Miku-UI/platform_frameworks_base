@@ -16,8 +16,8 @@
 
 package com.android.server.appfunctions
 
+import android.app.AppInteractionManagerInternal
 import android.app.IUriGrantsManager
-import android.app.appfunctions.AppFunctionAccessServiceInterface
 import android.app.appfunctions.flags.Flags
 import android.content.pm.PackageManagerInternal
 import android.os.IBinder
@@ -63,8 +63,6 @@ class AppFunctionManagerServiceImplTest {
     val context: TestableContext =
         spy(TestableContext(ApplicationProvider.getApplicationContext(), null))
 
-    private val appFunctionAccessService = mock<AppFunctionAccessServiceInterface>()
-
     private val dynamicRegistry = mock<MultiUserDynamicAppFunctionRegistry>()
 
     private val appInteractionService = mock<AppInteractionService>()
@@ -73,7 +71,6 @@ class AppFunctionManagerServiceImplTest {
         AppFunctionManagerServiceImpl(
             context,
             mock<PackageManagerInternal>(),
-            appFunctionAccessService,
             mock<IUriGrantsManager>(),
             mock<UriGrantsManagerInternal>().apply {
                 whenever(this.newUriPermissionOwner(any())).thenReturn(mock<IBinder>())
@@ -84,6 +81,7 @@ class AppFunctionManagerServiceImplTest {
             mock<AppFunctionMetadataReader>(),
             mock<ActivityTaskManagerInternal>(),
             mock<AppFunctionAllowlistReader>(),
+            mock<AppInteractionManagerInternal>(),
         )
 
     @Test

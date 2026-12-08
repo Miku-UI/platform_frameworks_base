@@ -46,6 +46,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".AppToWebActivity"
+                  android:taskAffinity="com.android.server.wm.flicker.testapp.AppToWebActivity"
+                  android:label="AppToWebActivity"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".ImeActivity"
                   android:taskAffinity="com.android.server.wm.flicker.testapp.ImeActivity"
                   android:label="ImeActivity"
@@ -235,6 +244,16 @@
                   android:taskAffinity="com.android.server.wm.flicker.testapp.NotificationActivity"
                   android:configChanges="orientation|screenSize"
                   android:label="NotificationActivity"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".ShareActivity"
+                  android:taskAffinity="com.android.server.wm.flicker.testapp.ShareActivity"
+                  android:configChanges="orientation|screenSize"
+                  android:label="ShareActivity"
                   android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

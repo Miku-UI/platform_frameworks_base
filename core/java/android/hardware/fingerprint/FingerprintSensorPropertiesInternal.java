@@ -21,6 +21,7 @@ import static android.hardware.fingerprint.FingerprintSensorProperties.TYPE_STAN
 import static android.hardware.fingerprint.FingerprintSensorProperties.TYPE_UDFPS_OPTICAL;
 import static android.hardware.fingerprint.FingerprintSensorProperties.TYPE_UDFPS_ULTRASONIC;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.hardware.biometrics.ComponentInfoInternal;
@@ -33,8 +34,8 @@ import java.util.List;
 
 /**
  * Container for fingerprint sensor properties.
- * @hide
  */
+@Hide
 public class FingerprintSensorPropertiesInternal extends SensorPropertiesInternal {
     /**
      * See {@link FingerprintSensorProperties.SensorType}.
@@ -111,13 +112,10 @@ public class FingerprintSensorPropertiesInternal extends SensorPropertiesInterna
     }
 
     public boolean isAnyUdfpsType() {
-        switch (sensorType) {
-            case TYPE_UDFPS_OPTICAL:
-            case TYPE_UDFPS_ULTRASONIC:
-                return true;
-            default:
-                return false;
-        }
+        return switch (sensorType) {
+            case TYPE_UDFPS_OPTICAL, TYPE_UDFPS_ULTRASONIC -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -138,12 +136,10 @@ public class FingerprintSensorPropertiesInternal extends SensorPropertiesInterna
      * Returns if sensor type is side-FPS
      */
     public boolean isAnySidefpsType() {
-        switch (sensorType) {
-            case TYPE_POWER_BUTTON:
-                return true;
-            default:
-                return false;
-        }
+        return switch (sensorType) {
+            case TYPE_POWER_BUTTON -> true;
+            default -> false;
+        };
     }
 
     /**

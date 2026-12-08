@@ -18,9 +18,11 @@ package android.os;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SuppressAutoDoc;
 import android.annotation.SuppressLint;
@@ -75,7 +77,6 @@ public class Build {
      * The product name for attestation. In non-default builds (like the AOSP build) the value of
      * the 'PRODUCT' system property may be different to the one provisioned to KeyMint,
      * and Keymint attestation would still attest to the product name which was provisioned.
-     * @hide
      */
     @Nullable
     @TestApi
@@ -88,7 +89,6 @@ public class Build {
      * The device name for attestation. In non-default builds (like the AOSP build) the value of
      * the 'DEVICE' system property may be different to the one provisioned to KeyMint,
      * and Keymint attestation would still attest to the device name which was provisioned.
-     * @hide
      */
     @Nullable
     @TestApi
@@ -121,7 +121,6 @@ public class Build {
      * The manufacturer name for attestation. In non-default builds (like the AOSP build) the value
      * of the 'MANUFACTURER' system property may be different to the one provisioned to KeyMint,
      * and Keymint attestation would still attest to the manufacturer which was provisioned.
-     * @hide
      */
     @Nullable
     @TestApi
@@ -135,7 +134,6 @@ public class Build {
      * The product brand for attestation. In non-default builds (like the AOSP build) the value of
      * the 'BRAND' system property may be different to the one provisioned to KeyMint,
      * and Keymint attestation would still attest to the product brand which was provisioned.
-     * @hide
      */
     @Nullable
     @TestApi
@@ -148,7 +146,6 @@ public class Build {
      * The product model for attestation. In non-default builds (like the AOSP build) the value of
      * the 'MODEL' system property may be different to the one provisioned to KeyMint,
      * and Keymint attestation would still attest to the product model which was provisioned.
-     * @hide
      */
     @Nullable
     @TestApi
@@ -167,7 +164,6 @@ public class Build {
      * should be set to "unsupported".
      */
     @NonNull
-    @FlaggedApi(android.os.Flags.FLAG_STRONGBOX_PROPERTIES_API)
     public static final String STRONGBOX_MANUFACTURER =
             SystemProperties.get("ro.strongbox.manufacturer", "unsupported");
 
@@ -176,7 +172,6 @@ public class Build {
      * should be set to "unsupported".
      */
     @NonNull
-    @FlaggedApi(android.os.Flags.FLAG_STRONGBOX_PROPERTIES_API)
     public static final String STRONGBOX_MODEL =
             SystemProperties.get("ro.strongbox.model", "unsupported");
 
@@ -189,7 +184,6 @@ public class Build {
      * verification</a>. This field must match the value of the `rootOfTrust.verifiedBootKey` in the
      * <a href="https://source.android.com/docs/security/features/keystore/attestation#rootoftrust-fields">key
      * attestation certificate</a>.
-     * @hide
      */
     @NonNull
     @SuppressLint("UnflaggedApi")  // @TestApi without associated feature.
@@ -237,7 +231,6 @@ public class Build {
 
     /**
      * Whether this build was for an emulator device.
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -335,7 +328,6 @@ public class Build {
     public static final String[] SUPPORTED_64_BIT_ABIS =
             getStringList("ro.product.cpu.abilist64", ",");
 
-    /** @hide */
     @TestApi
     public static boolean is64BitAbi(String abi) {
         return VMRuntime.is64BitAbi(abi);
@@ -473,7 +465,6 @@ public class Build {
          * Possible values are defined in {@link Build.VERSION_CODES}.
          *
          * @see #SDK_INT
-         * @hide
          */
         @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
         @TestApi
@@ -514,8 +505,6 @@ public class Build {
          * instead use {@code PREVIEW_SDK_INT} or use reflection or other runtime checks to
          * detect the presence of an API or guard themselves against unexpected runtime
          * behavior.
-         *
-         * @hide
          */
         @SystemApi
         @NonNull public static final String PREVIEW_SDK_FINGERPRINT = SystemProperties.get(
@@ -536,8 +525,6 @@ public class Build {
          * <p>If a particular string is not present in this set, then it is either not a codename
          * or a codename for a future release. For example, during Android R development, "Tiramisu"
          * was not a known codename.
-         *
-         * @hide
          */
         @SystemApi
         @NonNull public static final Set<String> KNOWN_CODENAMES =
@@ -546,9 +533,6 @@ public class Build {
         private static final String[] ALL_CODENAMES
                 = getStringList("ro.build.version.all_codenames", ",");
 
-        /**
-         * @hide
-         */
         @UnsupportedAppUsage
         @TestApi
         public static final String[] ACTIVE_CODENAMES = "REL".equals(ALL_CODENAMES[0])
@@ -558,7 +542,6 @@ public class Build {
          * The SDK version to use when accessing resources.
          * Use the current SDK version code.  For every active development codename
          * we are operating under, we bump the assumed resource platform version by 1.
-         * @hide
          */
         @TestApi
         public static final int RESOURCES_SDK_INT = SDK_INT + ACTIVE_CODENAMES.length;
@@ -567,8 +550,8 @@ public class Build {
          * The SDK version to use when accessing resources, with minor version encoded.
          * Use the current SDK version code.  For every active development codename
          * we are operating under, we bump the assumed resource platform major version by 1.
-         * @hide
          */
+        @Hide
         public static final int RESOURCES_SDK_INT_FULL = SDK_INT_FULL
                 + (ACTIVE_CODENAMES.length * VERSION_CODES_FULL.SDK_INT_MULTIPLIER);
 
@@ -576,9 +559,8 @@ public class Build {
          * The current lowest supported value of app target SDK. Applications targeting
          * lower values may not function on devices running this SDK version. Its possible
          * values are defined in {@link Build.VERSION_CODES}.
-         *
-         * @hide
          */
+        @Hide
         public static final int MIN_SUPPORTED_TARGET_SDK_INT = SystemProperties.getInt(
                 "ro.build.version.min_supported_target_sdk", 0);
     }
@@ -974,8 +956,8 @@ public class Build {
 
         /**
          * Temporary until we completely switch to {@link #LOLLIPOP}.
-         * @hide
          */
+        @Hide
         public static final int L = 21;
 
         /**
@@ -1318,7 +1300,7 @@ public class Build {
         public static final int CINNAMON_BUN = 37;
     }
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     public @interface SdkIntFull {}
 
@@ -1543,6 +1525,20 @@ public class Build {
          */
         @SuppressLint("UnflaggedApi")
         public static final int CINNAMON_BUN = VERSION_CODES.CINNAMON_BUN * SDK_INT_MULTIPLIER;
+
+        /**
+         * Android 17, minor release 1.
+         */
+        @SuppressLint("UnflaggedApi")
+        public static final int CINNAMON_BUN_1 =
+                VERSION_CODES.CINNAMON_BUN * SDK_INT_MULTIPLIER + 1;
+
+        /**
+         * Android 17, minor release 2.
+         */
+        @SuppressLint("UnflaggedApi")
+        public static final int CINNAMON_BUN_2 =
+                VERSION_CODES.CINNAMON_BUN * SDK_INT_MULTIPLIER + 2;
     }
 
     /**
@@ -1572,9 +1568,8 @@ public class Build {
      * @param version the String to parse
      * @return an int encoding the major and minor version
      * @throws IllegalArgumentException if the string could not be converted into an int
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("FlaggedApi") // SDK_INT_MULTIPLIER is defined in this file
     @SuppressLint("InlinedApi")
     public static @SdkIntFull int parseFullVersion(@NonNull String version) {
@@ -1616,9 +1611,8 @@ public class Build {
      * @param version the int to convert to a string
      * @return a String representing the same major.minor version as the int passed in
      * @throws IllegalArgumentException if {@code version} is negative
-     *
-     * @hide
      */
+    @Hide
     public static String fullVersionToString(@SdkIntFull int version) {
         if (version < 0) {
             throw new IllegalArgumentException("failed to convert '" + version
@@ -1635,8 +1629,8 @@ public class Build {
      *
      * @see <a href="https://preview.source.android.com/docs/core/architecture/api-flags">Vendor API
      *     level</a>
-     * @hide
      */
+    @Hide
     public static final int VENDOR_API_2024_Q2 = 202404;
 
     /** The type of build, like "user" or "eng". */
@@ -1668,9 +1662,8 @@ public class Build {
 
     /**
      * The status of the backported fix for a known issue on this device.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"BACKPORTED_FIX_STATUS_"},
             value = {
@@ -1742,9 +1735,8 @@ public class Build {
      * Ensure that raw fingerprint system property is defined. If it was derived
      * dynamically by {@link #deriveFingerprint()} this is where we push the
      * derived value into the property service.
-     *
-     * @hide
      */
+    @Hide
     public static void ensureFingerprintProperty() {
         if (TextUtils.isEmpty(SystemProperties.get("ro.build.fingerprint"))) {
             try {
@@ -1761,9 +1753,8 @@ public class Build {
      * The intent is that products targeting software emulators that are orders of magnitude slower
      * than real hardware may set this to a large number. On real devices and hardware-accelerated
      * virtualized devices this should not be set.
-     *
-     * @hide
      */
+    @Hide
     public static final int HW_TIMEOUT_MULTIPLIER =
         SystemProperties.getInt("ro.hw_timeout_multiplier", 1);
 
@@ -1777,9 +1768,8 @@ public class Build {
      * 1) Checks that device fingerprint is defined and that it matches across
      *    various partitions.
      * 2) Verifies radio and bootloader partitions are those expected in the build.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isBuildConsistent() {
         // Don't care on eng builds.  Incremental build may trigger false negative.
         if (IS_ENG) return true;
@@ -1797,17 +1787,23 @@ public class Build {
     public static class Partition {
         /** The name identifying the system partition. */
         public static final String PARTITION_NAME_SYSTEM = "system";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_BOOTIMAGE = "bootimage";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_ODM = "odm";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_OEM = "oem";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_PRODUCT = "product";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_SYSTEM_EXT = "system_ext";
-        /** @hide */
+
+        @Hide
         public static final String PARTITION_NAME_VENDOR = "vendor";
 
         private final String mName;
@@ -1897,8 +1893,8 @@ public class Build {
      * Debuggable builds allow users to gain root access via local shell, attach debuggers to any
      * application regardless of whether they have the "debuggable" attribute set, or downgrade
      * selinux into "permissive" mode in particular.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static final boolean IS_DEBUGGABLE =
             SystemProperties.getInt("ro.debuggable", 0) == 1;
@@ -1909,7 +1905,6 @@ public class Build {
      * Debuggable builds allow users to gain root access via local shell, attach debuggers to any
      * application regardless of whether they have the "debuggable" attribute set, or downgrade
      * selinux into "permissive" mode in particular.
-     * @hide
      */
     @TestApi
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
@@ -1917,11 +1912,13 @@ public class Build {
         return IS_DEBUGGABLE;
     }
 
-    /** @hide */
+    @Hide
     public static final boolean IS_ENG = "eng".equals(TYPE);
-    /** @hide */
+
+    @Hide
     public static final boolean IS_USERDEBUG = "userdebug".equals(TYPE);
-    /** @hide */
+
+    @Hide
     public static final boolean IS_USER = "user".equals(TYPE);
 
     /**
@@ -1938,8 +1935,8 @@ public class Build {
      * system resources being restricted, and the fact that the host OS might
      * handle some features for us.
      * For higher-level behavior differences, other checks should be preferred.
-     * @hide
      */
+    @Hide
     public static final boolean IS_ARC =
             SystemProperties.getBoolean("ro.boot.container", false);
 
@@ -1949,10 +1946,8 @@ public class Build {
      * with targetSdkVersion < 23, i.e apps using the old permission model.
      * If review is not required, permissions are reviewed before the app
      * is installed.
-     *
-     * @hide
-     * @removed
      */
+    @RemovedFromApi
     @SystemApi
     public static final boolean PERMISSIONS_REVIEW_REQUIRED = true;
 

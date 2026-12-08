@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -47,6 +46,7 @@ import com.android.compose.animation.scene.TestScenes.SceneD
 import com.android.compose.animation.scene.TestScenes.SceneE
 import com.android.compose.animation.scene.TestScenes.SceneF
 import com.android.compose.animation.scene.TestScenes.SceneG
+import com.android.compose.animation.scene.util.ImmutableArraySet.Companion.immutableArraySetOf
 import com.android.compose.test.setContentAndCreateMainScope
 import com.android.compose.test.transition
 import com.google.common.truth.Truth.assertThat
@@ -55,10 +55,11 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.compose.createComposeRule
 
 @RunWith(AndroidJUnit4::class)
 class AnimatedSharedAsStateTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createComposeRule(useV2ComposeTestRule = false)
 
     private data class Values(val int: Int, val float: Float, val dp: Dp, val color: Color)
 
@@ -182,7 +183,7 @@ class AnimatedSharedAsStateTest {
         var lastValueInFrom = fromValues
         var lastValueInTo = toValues
 
-        val key = MovableElementKey("Foo", contents = setOf(SceneA, SceneB))
+        val key = MovableElementKey("Foo", contents = immutableArraySetOf(SceneA, SceneB))
 
         rule.testTransition(
             fromSceneContent = {
@@ -626,8 +627,8 @@ class AnimatedSharedAsStateTest {
         assertThat(targetValues[SceneF]?.value).isEqualTo(null) // not composed
     }
 
-    @Test
     // Regression test for b/432799675.
+    @Test
     fun animatedSharedValueInGraphicsLayer() {
         val lastGraphicsLayerRotationPerContent = mutableMapOf<ContentKey, Float>()
 

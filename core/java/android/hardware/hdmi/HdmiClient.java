@@ -1,6 +1,7 @@
 package android.hardware.hdmi;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
@@ -14,8 +15,6 @@ import java.util.concurrent.Executor;
 /**
  * Parent for classes of various HDMI-CEC device type used to access
  * the HDMI control system service. Contains methods and data used in common.
- *
- * @hide
  */
 @SystemApi
 public abstract class HdmiClient {
@@ -76,9 +75,7 @@ public abstract class HdmiClient {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     private static IHdmiControlCallback getCallbackWrapper(int logicalAddress,
             final Executor executor, final OnDeviceSelectedListener listener) {
         return new IHdmiControlCallback.Stub() {
@@ -127,9 +124,8 @@ public abstract class HdmiClient {
      *
      * @param keyCode key code to send. Defined in {@link android.view.KeyEvent}.
      * @param isPressed true if this is key press event
-     *
-     * @hide
      */
+    @Hide
     public void sendVolumeKeyEvent(int keyCode, boolean isPressed) {
         try {
             mService.sendVolumeKeyEvent(getDeviceType(), keyCode, isPressed);

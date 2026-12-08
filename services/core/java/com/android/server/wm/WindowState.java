@@ -20,50 +20,12 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.AppOpsManager.MODE_ALLOWED;
 import static android.app.AppOpsManager.MODE_DEFAULT;
 import static android.app.AppOpsManager.OP_NONE;
+import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.content.pm.ActivityInfo.CONFIG_WINDOW_CONFIGURATION;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.graphics.GraphicsProtos.dumpPointProto;
-import static android.internal.perfetto.protos.Animationadapter.AnimationSpecProto.MOVE;
-import static android.internal.perfetto.protos.Animationadapter.MoveAnimationSpecProto.DURATION_MS;
-import static android.internal.perfetto.protos.Animationadapter.MoveAnimationSpecProto.FROM;
-import static android.internal.perfetto.protos.Animationadapter.MoveAnimationSpecProto.TO;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.TITLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.USER_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.ANIMATING_EXIT;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.ANIMATING_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.ANIMATOR;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.ATTRIBUTES;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.BUFFER_SEQ_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.DESTROYING;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.DIM_BOUNDS;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.DISPLAY_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.FORCE_SEAMLESS_ROTATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.GIVEN_CONTENT_INSETS;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.GLOBAL_SCALE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.HAS_COMPAT_SCALE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.HAS_SURFACE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.IS_ON_SCREEN;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.IS_READY_FOR_DISPLAY;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.IS_VISIBLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.KEEP_CLEAR_AREAS;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.MERGED_LOCAL_INSETS_SOURCES;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.REMOVED;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.REMOVE_ON_EXIT;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.REQUESTED_HEIGHT;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.REQUESTED_VISIBLE_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.REQUESTED_WIDTH;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.STACK_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.SURFACE_INSETS;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.SURFACE_POSITION;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.SYNC_SEQ_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.UNRESTRICTED_KEEP_CLEAR_AREAS;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.VIEW_VISIBILITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.WINDOW_CONTAINER;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowStateProto.WINDOW_FRAMES;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.PowerManager.DRAW_WAKE_LOCK;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
@@ -154,6 +116,48 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STARTING_W
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SYNC_ENGINE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_WINDOW_INSETS;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_SHOW_TRANSACTIONS;
+import static com.android.internal.tracing.winscope.protos.Animationadapter.AnimationSpecProto.MOVE;
+import static com.android.internal.tracing.winscope.protos.Animationadapter.MoveAnimationSpecProto.DURATION_MS;
+import static com.android.internal.tracing.winscope.protos.Animationadapter.MoveAnimationSpecProto.FROM;
+import static com.android.internal.tracing.winscope.protos.Animationadapter.MoveAnimationSpecProto.TO;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.TITLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.USER_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.ANIMATING_EXIT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.ANIMATING_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.ANIMATOR;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.ATTRIBUTES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.BUFFER_SEQ_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.DESTROYING;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.DIM_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.DISPLAY_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.FORCE_SEAMLESS_ROTATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.GIVEN_CONTENT_INSETS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.GLOBAL_SCALE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.HAS_COMPAT_SCALE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.HAS_SURFACE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.IS_ON_SCREEN;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.IS_READY_FOR_DISPLAY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.IS_VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.KEEP_CLEAR_AREAS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.MERGED_LOCAL_INSETS_SOURCES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.REMOVED;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.REMOVE_ON_EXIT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.REQUESTED_HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.REQUESTED_VISIBLE_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.REQUESTED_WIDTH;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.STACK_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.SURFACE_INSETS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.SURFACE_POSITION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.SYNC_SEQ_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.UNRESTRICTED_KEEP_CLEAR_AREAS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.VIEW_VISIBILITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.WALLPAPER_OFFSET_X;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.WALLPAPER_OFFSET_Y;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.WALLPAPER_ZOOM_OUT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.WINDOW_CONTAINER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowStateProto.WINDOW_FRAMES;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_LAYOUT;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_WALLPAPER;
 import static com.android.server.policy.WindowManagerPolicy.TRANSIT_ENTER;
@@ -184,11 +188,13 @@ import static com.android.server.wm.WindowStateAnimator.HAS_DRAWN;
 import static com.android.server.wm.WindowStateAnimator.PRESERVED_SURFACE_LAYER;
 import static com.android.server.wm.WindowStateAnimator.READY_TO_SHOW;
 
+import android.Manifest;
 import android.annotation.CallSuper;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityTaskManager;
 import android.app.AppOpsManager;
+import android.app.WindowConfiguration;
 import android.app.admin.DevicePolicyCache;
 import android.app.servertransaction.WindowStateInsetsControlChangeItem;
 import android.app.servertransaction.WindowStateResizeItem;
@@ -208,13 +214,17 @@ import android.os.Build;
 import android.os.Debug;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.os.WorkSource;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.ArraySet;
 import android.util.DisplayMetrics;
 import android.util.MergedConfiguration;
@@ -240,6 +250,7 @@ import android.view.WindowInfo;
 import android.view.WindowInsets;
 import android.view.WindowInsets.Type.InsetsType;
 import android.view.WindowManager;
+import android.view.WindowRelayoutResult;
 import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
 import android.view.animation.Interpolator;
@@ -274,6 +285,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** A window in the window manager. */
+@TrackedType(entryPointProto = WINDOW, parentProto = WINDOW_CONTAINER)
 class WindowState extends WindowContainer<WindowState> implements WindowManagerPolicy.WindowState,
         InsetsControlTarget, InputTarget {
     static final String TAG = TAG_WITH_CLASS_NAME ? "WindowState" : TAG_WM;
@@ -296,12 +308,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     final Session mSession;
     final IWindow mClient;
     final int mAppOp;
-    // UserId and appId of the owner. Don't display windows of non-current user.
-    final int mOwnerUid;
     /**
-     * Requested userId, if this is not equals with the userId from mOwnerUid, then this window is
-     * created for secondary user.
-     * Use this member instead of get userId from mOwnerUid while query for visibility.
+     * Requested userId, if this does not equal the userId from {@link #getUid()}, then this window
+     * is created for showing in another user.
+     * Use this member instead of {@link #getUid()} while querying for visibility.
      */
     final int mShowUserId;
     /** The owner has {@link android.Manifest.permission#INTERNAL_SYSTEM_WINDOW} */
@@ -315,6 +325,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     // mAttrs.flags is tested in animation without being locked. If the bits tested are ever
     // modified they will need to be locked.
+    @TrackedField(proto = ATTRIBUTES)
     final WindowManager.LayoutParams mAttrs = new WindowManager.LayoutParams();
     private boolean mIsChildWindow;
     final int mBaseLayer;
@@ -322,7 +333,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     final boolean mLayoutAttached;
     final boolean mIsImWindow;
     final boolean mIsWallpaper;
-    private final boolean mIsFloatingLayer;
+    @TrackedField(proto = VIEW_VISIBILITY)
     int mViewVisibility;
 
     private String mName;
@@ -391,6 +402,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * the latest MSG_RESIZED or an earlier one. For a detailed discussion,
      * examine the git commit message introducing this comment and variable.2
      */
+    @TrackedField(proto = SYNC_SEQ_ID)
     int mSyncSeqId = 0;
 
     /**
@@ -403,7 +415,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * The latest (or future) seqId requiring a buffer from the client. If this is > mSyncSeqId, it
      * means that a BLAST sync is pending but hasn't been sent to client yet.
      */
+    @TrackedField(proto = BUFFER_SEQ_ID)
     int mBufferSeqId = 0;
+
+    private int mDragResizingSeqIdRequested = Integer.MIN_VALUE;
+    private int mDragResizingSeqIdPrepared = Integer.MIN_VALUE;
 
     /**
      * This is {@code true} when a client resize-request was queued (in WMS.mResizingWindows)
@@ -418,6 +434,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * transition, we un-rotate the window token such that the window appears as it did before the
      * rotation.
      */
+    @TrackedField(proto = FORCE_SEAMLESS_ROTATION)
     final boolean mForceSeamlesslyRotate;
 
     private RemoteCallbackList<IWindowFocusObserver> mFocusCallbacks;
@@ -426,7 +443,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * The window size that was requested by the application.  These are in
      * the application's coordinate space (without compatibility scale applied).
      */
+    @TrackedField(proto = REQUESTED_WIDTH)
     int mRequestedWidth;
+    @TrackedField(proto = REQUESTED_HEIGHT)
     int mRequestedHeight;
     private int mLastRequestedWidth;
     private int mLastRequestedHeight;
@@ -475,6 +494,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * windows behind it.
      * This is only applied to IME windows when corresponding process in DisplayPolicy executed.
      */
+    @TrackedField(proto = GIVEN_CONTENT_INSETS)
     final Rect mGivenContentInsets = new Rect();
 
     /**
@@ -497,6 +517,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     int mTouchableInsets = ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME;
 
     // Current transformation being applied.
+    @TrackedField(proto = GLOBAL_SCALE)
     float mGlobalScale = 1f;
     float mInvGlobalScale = 1f;
     float mCompatScale = 1f;
@@ -517,6 +538,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     final Matrix mTmpMatrix = new Matrix();
     final float[] mTmpMatrixArray = new float[9];
 
+    @TrackedField(proto = WINDOW_FRAMES)
     private final WindowFrames mWindowFrames = new WindowFrames();
 
     /**
@@ -530,12 +552,14 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      *
      * Coordinates are relative to the window's position.
      */
+    @TrackedField(proto = KEEP_CLEAR_AREAS)
     private final List<Rect> mKeepClearAreas = new ArrayList<>();
 
     /**
      * Like mKeepClearAreas, but the unrestricted ones can be trusted to behave nicely.
      * Floating windows (like Pip) will be moved away from them without applying restrictions.
      */
+    @TrackedField(proto = UNRESTRICTED_KEEP_CLEAR_AREAS)
     private final List<Rect> mUnrestrictedKeepClearAreas = new ArrayList<>();
 
     // 0 = left, 1 = right
@@ -544,14 +568,18 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     private final long[] mLastExclusionLogUptimeMillis = {0, 0};
 
     private boolean mLastShownChangedReported;
+    private boolean mNonAppSurfaceVisibilityReported;
 
     // If a window showing a wallpaper: the requested offset for the
     // wallpaper; if a wallpaper window: the currently applied offset.
+    @TrackedField(proto = WALLPAPER_OFFSET_X)
     float mWallpaperX = -1;
+    @TrackedField(proto = WALLPAPER_OFFSET_Y)
     float mWallpaperY = -1;
 
     // If a window showing a wallpaper: the requested zoom out for the
     // wallpaper; if a wallpaper window: the currently applied zoom.
+    @TrackedField(proto = WALLPAPER_ZOOM_OUT)
     float mWallpaperZoomOut = -1;
 
     // If a wallpaper window: whether the wallpaper should be scaled when zoomed, if set
@@ -594,18 +622,18 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     boolean mSurfacePlacementNeeded;
 
     /** Currently running an exit animation? */
+    @TrackedField(proto = ANIMATING_EXIT)
     boolean mAnimatingExit;
 
     /** Currently on the mDestroySurface list? */
+    @TrackedField(proto = DESTROYING)
     boolean mDestroying;
-
-    /** Completely remove from window manager after exit animation? */
-    boolean mRemoveOnExit;
 
     /** The time when the window was last requested to redraw for orientation change. */
     private long mOrientationChangeRedrawRequestTime;
 
     /** Is this window now (or just being) removed? */
+    @TrackedField(proto = REMOVED)
     boolean mRemoved;
 
     /**
@@ -631,9 +659,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     private CharSequence mLastTitle;
     private boolean mWasExiting;
 
+    @TrackedField(proto = ANIMATOR)
     final WindowStateAnimator mWinAnimator;
 
-    /** Whether the client surface is attached to this WindowState. */
+    /** Whether the client surface ({@code mWinAnimator.mSurfaceControl}) is attached. */
+    @TrackedField(proto = HAS_SURFACE)
     boolean mHasSurface = false;
 
     // Whether this window is being moved via the resize API
@@ -650,6 +680,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     private final Point mTmpPoint = new Point();
     private final Region mTmpRegion = new Region();
+    private final Rect mLastReportedBounds = new Rect();
 
     private final Transaction mTmpTransaction;
 
@@ -673,6 +704,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     /**
      * The insets state of sources provided by the overrides set on any parent up the hierarchy.
      */
+    @TrackedField(proto = MERGED_LOCAL_INSETS_SOURCES)
     SparseArray<InsetsSource> mMergedLocalInsetsSources = null;
 
     /**
@@ -689,6 +721,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     private boolean mDrawnStateEvaluated;
 
     /** The surface position relative to the parent container. */
+    @TrackedField(proto = SURFACE_POSITION)
     final Point mSurfacePosition = new Point();
 
     /**
@@ -734,8 +767,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     @Nullable
     private SparseArray<InsetsSourceProvider> mInsetsSourceProviders = null;
 
+    @TrackedField(proto = REQUESTED_VISIBLE_TYPES)
     private @InsetsType int mRequestedVisibleTypes = WindowInsets.Type.defaultVisible();
 
+    @TrackedField(proto = ANIMATING_TYPES)
     private @InsetsType int mAnimatingTypes = 0;
 
     /**
@@ -743,6 +778,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * (e.g app exiting transition)
      */
     private InsetsState mFrozenInsetsState;
+
+    /** Whether the insets state changed while this window was invisible. */
+    boolean mHasPendingInsetsStateChange;
 
     private KeyInterceptionInfo mKeyInterceptionInfo;
 
@@ -766,6 +804,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * score.
      */
     int mInteractionPriorityScore = 0;
+
+    /**
+     * A score contributing to the {@link mSystemContentPriority}. This score is set based on the
+     * rendering hint flag set by the system UI.
+     */
+    int mSystemWindowPriorityScore = 0;
 
     /**
      * This is the frame rate which is passed to SurfaceFlinger if the window set a
@@ -912,8 +956,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * {@link InsetsStateController#notifyInsetsChanged}.
      */
     boolean isReadyToDispatchInsetsState() {
-        if (mStartingData != null) {
-            // Starting window doesn't consider insets.
+        if (!mHasSurface && !mIsImWindow) {
+            // Postpone insets dispatch until the window has a surface (relayout to visible) to
+            // prevent layout with zero size frame. The IME window is excluded as the IME client
+            // may expect to receive the insets state before its surface is created.
             return false;
         }
         final boolean visible = mToken.shouldCheckTokenVisibleRequested()
@@ -1064,7 +1110,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     WindowState(WindowManagerService service, Session s, IWindow c, WindowToken token,
             WindowState parentWindow, int appOp, WindowManager.LayoutParams a, int viewVisibility,
-            int ownerId, int showUserId, boolean ownerCanAddInternalSystemWindow) {
+            int showUserId, boolean ownerCanAddInternalSystemWindow) {
         super(service);
         mTmpTransaction = service.mTransactionFactory.get();
         mSession = s;
@@ -1073,7 +1119,6 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         mToken = token;
         mDisplayContent = token.mDisplayContent;
         mActivityRecord = mToken.asActivityRecord();
-        mOwnerUid = ownerId;
         mShowUserId = showUserId;
         mOwnerCanAddInternalSystemWindow = ownerCanAddInternalSystemWindow;
         mWindowId = new WindowId(this);
@@ -1127,7 +1172,6 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                     || mAttrs.type == TYPE_INPUT_METHOD_DIALOG;
             mIsWallpaper = mAttrs.type == TYPE_WALLPAPER;
         }
-        mIsFloatingLayer = mIsImWindow || mIsWallpaper;
 
         if (mActivityRecord != null && mActivityRecord.mShowForAllUsers) {
             // Windows for apps that can show for all users should also show when the device is
@@ -1164,7 +1208,13 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     private boolean calculateUsesSyncedInsetsAnimation() {
-        if (mOwnerUid == android.os.Process.SYSTEM_UID) {
+        if (!com.android.window.flags.Flags.syncedInsetsAnimation()) {
+            return false;
+        }
+        if (mWmService.mDisableSynchronizedInsetsAnimation) {
+            return false;
+        }
+        if (getUid() == android.os.Process.SYSTEM_UID) {
             return true;
         }
 
@@ -1179,10 +1229,15 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 // Not found for activity, fallback to application
             }
         }
+
+        final String packageName = getOwningPackage();
+        if (packageName == null) {
+            return false;
+        }
         try {
             return mContext.getPackageManager().getPropertyAsUser(
                     WindowManager.PROPERTY_COMPAT_ALLOW_SYNCHRONIZED_INSETS_ANIMATION,
-                    getOwningPackage(), null, mShowUserId)
+                    packageName, null, mShowUserId)
                     .getBoolean();
         } catch (PackageManager.NameNotFoundException e) {
             // Not found for application either
@@ -1190,7 +1245,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
         return android.app.compat.CompatChanges.isChangeEnabled(
                 android.content.pm.ActivityInfo.ENABLE_SYNCHRONIZED_INSETS_ANIMATION,
-                getOwningPackage(), android.os.UserHandle.of(mShowUserId));
+                packageName, android.os.UserHandle.of(mShowUserId));
     }
 
     @Override
@@ -1201,6 +1256,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         // All apps should be considered as occluding when computing TrustedPresentation Thresholds.
         getPendingTransaction().setCanOccludePresentation(mSurfaceControl,
                 canOccludePresentation());
+
+        final int filterFlag = getCompositionFilterFlag();
+        if (filterFlag != 0) {
+            getPendingTransaction().setCompositionFilterFlag(mSurfaceControl, filterFlag);
+        }
     }
 
 
@@ -1222,7 +1282,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     boolean showSurfaceOnCreation() {
         // The visibility of WindowState's surface will be set by WindowStateAnimator if the client
         // owns its surface.
-        return !WindowManager.useClientSurface();
+        return false;
     }
 
     void updateTrustedOverlay() {
@@ -1250,10 +1310,20 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (WindowManager.LayoutParams.isSystemAlertWindowType(mAttrs.type)) {
             return TouchOcclusionMode.USE_OPACITY;
         }
-        if (isAnimating(PARENTS, ANIMATION_TYPE_ALL) || inTransition()) {
+        if (isAnimating(PARENTS, ANIMATION_TYPE_ALL) || inTransition() || inInsetsAnimation()) {
             return TouchOcclusionMode.USE_OPACITY;
         }
         return TouchOcclusionMode.BLOCK_UNTRUSTED;
+    }
+
+    private boolean inInsetsAnimation() {
+        if (mControllableInsetProvider != null) {
+            @InsetsType
+            final int insetsType = mControllableInsetProvider.getSource().getType();
+            final InsetsControlTarget target = mControllableInsetProvider.getControlTarget();
+            return target != null && (target.getAnimatingTypes() & insetsType) != 0;
+        }
+        return false;
     }
 
     void updateGlobalScale() {
@@ -1320,7 +1390,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     /** Returns the uid of the app that owns this window. */
     int getOwningUid() {
-        return mOwnerUid;
+        return getUid();
     }
 
     @Override
@@ -1592,7 +1662,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     @Override
-    void onDisplayChanged(DisplayContent dc) {
+    void onDisplayChanged(@NonNull DisplayContent dc) {
         if (mDisplayContent != null && dc != mDisplayContent) {
             if (mInsetsSourceProviders != null && mInsetsSourceProviders.size() > 0) {
                 boolean notifyInsetsChange = false;
@@ -1605,23 +1675,29 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 mDisplayContent.getInsetsStateController().updateAboveInsetsState(
                         notifyInsetsChange);
             }
-            if (dc != null) {
-                dc.getInsetsStateController().updateAboveInsetsState(
-                        // This window needs to be notified about the new insets (if there is any)
-                        // of the new display.
-                        true /* notifyInsetsChange */);
+            dc.getInsetsStateController().updateAboveInsetsState(
+                    // This window needs to be notified about the new insets (if there is any)
+                    // of the new display.
+                    true /* notifyInsetsChange */);
 
-                if (mDisplayContent.getImeInputTarget() == this) {
-                    dc.updateImeInputAndControlTarget(getImeInputTarget());
-                    mDisplayContent.setImeInputTarget(null /* target */);
-                }
+            if (mDisplayContent.getImeInputTarget() == this) {
+                dc.updateImeInputAndControlTarget(getImeInputTarget());
+                mDisplayContent.setImeInputTarget(null /* target */);
             }
         }
         updateClientHardwareRendererOutputState(mDisplayContent, dc);
         updateClientRenderingLimitationsState(mDisplayContent, dc);
         super.onDisplayChanged(dc);
+        if (mLastShownChangedReported) {
+            final boolean shouldBeVisible = isNonAppActiveVisibleWindow();
+            if (shouldBeVisible != mNonAppSurfaceVisibilityReported) {
+                mWmService.mAtmService.mActiveUids.onNonAppSurfaceVisibilityChanged(getUid(),
+                        mAttrs.type, shouldBeVisible);
+                mNonAppSurfaceVisibilityReported = shouldBeVisible;
+            }
+        }
         // Window was not laid out for this display yet, so make sure mLayoutSeq does not match.
-        if (dc != null && mInputWindowHandle.getDisplayId() != dc.getDisplayId()) {
+        if (mInputWindowHandle.getDisplayId() != dc.getDisplayId()) {
             mLayoutSeq = dc.mLayoutSeq - 1;
             mInputWindowHandle.setDisplayId(dc.getDisplayId());
         }
@@ -1737,6 +1813,18 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     @Override
     public WindowState getWindowState() {
         return this;
+    }
+
+    @Override
+    public void grantFocus(boolean focus) {
+        if (focus) {
+            final DisplayContent dc = getDisplayContent();
+            if (dc != null) {
+                dc.setFocusedWindowLocked(
+                        this, WindowManagerService.UPDATE_FOCUS_NORMAL, true, null);
+            }
+        }
+        // Do nothing if focus is false, as moving focus elsewhere will handle it.
     }
 
     @Override
@@ -1975,7 +2063,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             return true;
         }
 
-        return !DevicePolicyCache.getInstance().isScreenCaptureAllowed(mShowUserId);
+        if (mWmService.mDlpManagerInternal != null) {
+            return mWmService.mDlpManagerInternal.isScreenCaptureDisallowed(getOwningUid());
+        } else {
+            return !DevicePolicyCache.getInstance().isScreenCaptureAllowed(mShowUserId);
+        }
     }
 
     /**
@@ -2206,6 +2298,63 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         super.onResize();
     }
 
+    void performMoveAnimationIfNeeded() {
+        if (mAnimatingExit || !mLastShownChangedReported) {
+            // Only animate for non-exiting shown window.
+            return;
+        }
+        if (mControllableInsetProvider != null) {
+            // Controlled by insets control target.
+            return;
+        }
+        if ((mAttrs.privateFlags & PRIVATE_FLAG_NO_MOVE_ANIMATION) != 0 || mDragResizing) {
+            return;
+        }
+        if (mOrientationChangeRedrawRequestTime != 0) {
+            // Don't animate across different orientations.
+            return;
+        }
+        if (mSyncState != SYNC_STATE_NONE) {
+            // Handled by SyncSet (e.g. as part of a transition).
+            return;
+        }
+        if (!mWindowFrames.hasContentChanged()) {
+            // Parent frame (e.g. layout gravity) remains unchanged.
+            return;
+        }
+        final AsyncRotationController asyncRotationController =
+                mDisplayContent.getAsyncRotationController();
+        if (asyncRotationController != null && asyncRotationController.isTargetToken(mToken)) {
+            // Handled by token level.
+            return;
+        }
+
+        final WindowFrames wf = mWindowFrames;
+        int oldLeft = wf.mLastFrame.left;
+        int oldTop = wf.mLastFrame.top;
+        final int relOffsetX = (wf.mFrame.left - wf.mRelFrame.left)
+                - (wf.mLastFrame.left - wf.mLastRelFrame.left);
+        final int relOffsetY = (wf.mFrame.top - wf.mRelFrame.top)
+                - (wf.mLastFrame.top - wf.mLastRelFrame.top);
+        if (relOffsetX != 0 || relOffsetY != 0) {
+            // Apply offset if the parent is also moved.
+            oldLeft += relOffsetX;
+            oldTop += relOffsetY;
+        }
+        if (oldLeft == wf.mFrame.left && oldTop == wf.mFrame.top) {
+            return;
+        }
+        ProtoLog.v(WM_DEBUG_ANIM, "Start move animation on %s", this);
+        final Point oldPosition = new Point();
+        final Point newPosition = new Point();
+        transformFrameToSurfacePosition(oldLeft, oldTop, oldPosition);
+        transformFrameToSurfacePosition(wf.mFrame.left, wf.mFrame.top, newPosition);
+        final AnimationAdapter adapter = new LocalAnimationAdapter(
+                new MoveAnimationSpec(oldPosition.x, oldPosition.y, newPosition.x, newPosition.y),
+                mWmService.mSurfaceAnimationRunner);
+        startAnimation(getPendingTransaction(), adapter);
+    }
+
     /**
      * If the window has moved due to its containing content frame changing, then notify the
      * listeners and optionally animate it. Simply checking a change of position is not enough,
@@ -2362,6 +2511,14 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             return;
         }
 
+        // Ensure the active UID visibility state is cleaned up if the window is removed abruptly
+        // (e.g. app crash) without being hidden first.
+        if (mNonAppSurfaceVisibilityReported) {
+            mWmService.mAtmService.mActiveUids.onNonAppSurfaceVisibilityChanged(getUid(),
+                    mAttrs.type, false /* visible */);
+            mNonAppSurfaceVisibilityReported = false;
+        }
+
         mRemoved = true;
         if (mWmService.mAlwaysSeqId) {
             mPendingSyncResize = false;
@@ -2396,6 +2553,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         mOnBackInvokedCallbackInfo = null;
 
         mSession.onWindowRemoved(this);
+        mWmService.mDragResizingSynchronizer.onWindowRemoved(this);
         mWmService.postWindowRemoveCleanupLocked(this);
 
         consumeInsetsChange();
@@ -2457,10 +2615,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             mOnBackInvokedCallbackInfo = null;
 
             ProtoLog.v(WM_DEBUG_APP_TRANSITIONS,
-                    "Remove %s: mSurfaceControl=%s mAnimatingExit=%b mRemoveOnExit=%b "
-                            + "mHasSurface=%b surfaceShowing=%b animating=%b app-animation=%b "
-                            + "callers=%s",
-                    this, mWinAnimator.mSurfaceControl, mAnimatingExit, mRemoveOnExit,
+                    "Remove %s: mSurfaceControl=%s mAnimatingExit=%b "
+                            + "isRemovalRequested=%b mHasSurface=%b surfaceShowing=%b animating=%b "
+                            + "app-animation=%b callers=%s",
+                    this, mWinAnimator.mSurfaceControl, mAnimatingExit, isRemovalRequested(),
                     mHasSurface, mWinAnimator.getShown(),
                     isAnimating(PARENTS, ANIMATION_TYPE_ALL),
                     mActivityRecord != null && mActivityRecord.inTransition(),
@@ -2552,7 +2710,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 }
                 chain.collect(mToken);
                 mAnimatingExit = true;
-                mRemoveOnExit = true;
+                setRemovalRequested(true);
                 mToken.setVisibleRequested(false);
                 // A presentation hides all activities behind on the same display.
                 mDisplayContent.ensureActivitiesVisible(/*starting=*/ null,
@@ -2581,7 +2739,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     private void setupWindowForRemoveOnExit() {
-        mRemoveOnExit = true;
+        setRemovalRequested(true);
         setDisplayLayoutNeeded();
         getDisplayContent().getDisplayPolicy().removeWindowLw(this);
         // Request a focus update as this window's input channel is already gone. Otherwise
@@ -2604,6 +2762,14 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // IME windows can't be IME layering targets as these must be below the IME
             // windows and that wouldn't be possible if the IME window is its own target...silly.
             return false;
+        }
+
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            if ((mAttrs.inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH) != 0) {
+                // Disallow windows that skip focus during search from being IME layering targets.
+                return false;
+            }
         }
 
         if (inPinnedWindowingMode()) {
@@ -2727,7 +2893,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             setPolicyVisibilityFlag(VISIBLE_FOR_USER);
         } else {
             if (DEBUG_VISIBILITY) Slog.w(TAG_WM, "user changing, hiding " + this
-                    + ", attrs=" + mAttrs.type + ", belonging to " + mOwnerUid);
+                    + ", attrs=" + mAttrs.type + ", belonging to " + getUid());
             clearPolicyVisibilityFlag(VISIBLE_FOR_USER);
         }
     }
@@ -2850,9 +3016,6 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             }
             if (!isVisibleByPolicy()) {
                 mWinAnimator.hide(getPendingTransaction(), "checkPolicyVisibilityChange");
-                if (!WindowManager.useClientSurface() && mSurfaceControl != null) {
-                    getPendingTransaction().hide(mSurfaceControl);
-                }
                 if (isFocused()) {
                     ProtoLog.i(WM_DEBUG_FOCUS_LIGHT,
                             "setAnimationLocked: setting mFocusMayChange true");
@@ -2895,8 +3058,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             boolean allowTheaterMode = mWmService.mAllowTheaterModeWakeFromLayout
                     || Settings.Global.getInt(mWmService.mContext.getContentResolver(),
                             Settings.Global.THEATER_MODE_ON, 0) == 0;
-            boolean canTurnScreenOn = mActivityRecord == null || mActivityRecord.currentLaunchCanTurnScreenOn();
-
+            final boolean canTurnScreenOn =
+                    getDisplayContent() != null && getDisplayContent().isTrusted()
+                            && (mActivityRecord == null
+                                    || mActivityRecord.currentLaunchCanTurnScreenOn());
             if (allowTheaterMode && canTurnScreenOn
                     && (mWmService.mAtmService.isDreaming()
                             || !mWmService.mPowerManager.isInteractive(getDisplayId()))) {
@@ -2988,30 +3153,34 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         return "fromTouch= " + fromUserTouch
                 + " isVisibleRequestedOrAdding=" + isVisibleRequestedOrAdding()
                 + " mViewVisibility=" + mViewVisibility
-                + " mRemoveOnExit=" + mRemoveOnExit
+                + " isRemovalRequested=" + isRemovalRequested()
                 + " flags=" + mAttrs.flags
                 + " appWindowsAreFocusable="
                 + (mActivityRecord == null || mActivityRecord.windowsAreFocusable(fromUserTouch))
                 + " canReceiveTouchInput=" + canReceiveTouchInput()
                 + " displayIsOnTop=" + getDisplayContent().isOnTop()
                 + " displayIsTrusted=" + getDisplayContent().isTrusted()
-                + " transitShouldKeepFocus=" + (mActivityRecord != null
-                        && mTransitionController.shouldKeepFocus(mActivityRecord));
+                + (com.android.window.flags.Flags.legacyFocusabilityCleanup()
+                        ? ""
+                        : (" transitShouldKeepFocus=" + (mActivityRecord != null
+                              && mTransitionController.shouldKeepFocus(mActivityRecord))));
     }
 
     public boolean canReceiveKeys(boolean fromUserTouch) {
-        if (mActivityRecord != null && mTransitionController.shouldKeepFocus(mActivityRecord)) {
+        if (!com.android.window.flags.Flags.legacyFocusabilityCleanup() && mActivityRecord != null
+                && mTransitionController.shouldKeepFocus(mActivityRecord)) {
             // During transient launch, the transient-hide windows are not visibleRequested
             // or on-top but are kept focusable and thus can receive keys.
             return true;
         }
         final boolean canReceiveKeys = isVisibleRequestedOrAdding()
-                && (mViewVisibility == View.VISIBLE) && !mRemoveOnExit
+                && (mViewVisibility == View.VISIBLE) && !isRemovalRequested()
                 && ((mAttrs.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0)
                 && (mActivityRecord == null || mActivityRecord.windowsAreFocusable(fromUserTouch))
                 // can it receive touches
-                && (mActivityRecord == null || mActivityRecord.getTask() == null
-                        || !mActivityRecord.getTask().getRootTask().shouldIgnoreInput());
+                && (com.android.window.flags.Flags.legacyFocusabilityCleanup()
+                        || (mActivityRecord == null || mActivityRecord.getTask() == null
+                        || !mActivityRecord.getTask().getRootTask().shouldIgnoreInput()));
 
         if (!canReceiveKeys) {
             return false;
@@ -3043,24 +3212,37 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 null /* task */);
     }
 
-    /**
-     * @return {@code true} if this window can receive touches based on among other things,
-     * windowing state and recents animation state.
-     **/
+    /** Returns {@code true} if this window can receive touches based on windowing states. */
     boolean canReceiveTouchInput() {
-        if (mActivityRecord == null  || mActivityRecord.getTask() == null) {
-            return true;
-        }
-        // During transient launch, the transient-hide windows are not visibleRequested
-        // or on-top but are kept focusable and thus can receive touch input.
-        if (mTransitionController.shouldKeepFocus(mActivityRecord)) {
-            return true;
+        if (com.android.window.flags.Flags.legacyFocusabilityCleanup()) {
+            if (mActivityRecord == null) {
+                return true;
+            }
+            if (!mActivityRecord.isVisibleRequested()
+                    // TODO(b/434237438): Remove the workaround once TV's PiP handler uses
+                    //  INPUT_CONSUMER_PIP to intercept touch.
+                    || (mWmService.mAtmService.mHasLeanbackFeature && inPinnedWindowingMode())) {
+                return false;
+            }
+        } else {
+            if (mActivityRecord == null || mActivityRecord.getTask() == null) {
+                return true;
+            }
+            // During transient launch, the transient-hide windows are not visibleRequested
+            // or on-top but are kept focusable and thus can receive touch input.
+            if (mTransitionController.shouldKeepFocus(mActivityRecord)) {
+                return true;
+            }
         }
 
         // Do not allow back predictive animation target to receive touch, app can trigger an
         // unexpected transition so basically unable to polish it.
         if (mWmService.mAtmService.mBackNavigationController.shouldPauseTouch(mActivityRecord)) {
             return false;
+        }
+        if (com.android.window.flags.Flags.legacyFocusabilityCleanup()) {
+            // TODO(b/542470584): Remove Task#shouldIgnoreInput.
+            return true;
         }
         return !mActivityRecord.getTask().getRootTask().shouldIgnoreInput()
                 && mActivityRecord.isVisibleRequested();
@@ -3125,9 +3307,6 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         }
         setPolicyVisibilityFlag(LEGACY_POLICY_VISIBILITY);
         mLegacyPolicyVisibilityAfterAnim = true;
-        if (!WindowManager.useClientSurface() && mSurfaceControl != null) {
-            getPendingTransaction().show(mSurfaceControl);
-        }
         if (doAnimation) {
             mWinAnimator.applyAnimationLocked(TRANSIT_ENTER, true);
         }
@@ -3188,9 +3367,6 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                         "WindowState.hideLw: setting mFocusMayChange true");
                 mWmService.mFocusMayChange = true;
             }
-            if (!WindowManager.useClientSurface() && mSurfaceControl != null) {
-                getPendingTransaction().hide(mSurfaceControl);
-            }
         }
         if (mControllableInsetProvider != null) {
             mDisplayContent.pendingLayoutChanges |= FINISH_LAYOUT_REDO_LAYOUT;
@@ -3232,8 +3408,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     void setHiddenWhileSuspended(boolean hide) {
+        final int baseType = getBaseType();
         if (mOwnerCanAddInternalSystemWindow
-                || (!isSystemAlertWindowType(mAttrs.type) && mAttrs.type != TYPE_TOAST)) {
+                || (!isSystemAlertWindowType(baseType) && baseType != TYPE_TOAST)) {
             return;
         }
         if (mHiddenWhileSuspended == hide) {
@@ -3251,8 +3428,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (!android.security.Flags.appLockCore()) {
             return;
         }
+        final int baseType = getBaseType();
         if (mOwnerCanAddInternalSystemWindow
-                || (!isSystemAlertWindowType(mAttrs.type) && mAttrs.type != TYPE_TOAST)) {
+                || (!isSystemAlertWindowType(baseType) && baseType != TYPE_TOAST)) {
             return;
         }
         if (mHiddenWhileLockedByAppLock == hide) {
@@ -3315,18 +3493,76 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         if (mAppOpVisibility) {
             // There is a race between the check and the finish calls but this is fine
             // as this would mean we will get another change callback and will reconcile.
-            int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
-            if (mode != MODE_ALLOWED && mode != MODE_DEFAULT) {
+            final int mode = mWmService.mAppOps.checkOpNoThrow(mAppOp, uid, packageName);
+            if (!isAppOpAllowed(mode, isDefaultModeAllowed())) {
                 mWmService.mAppOps.finishOp(mAppOp, uid, packageName, null /* featureId */);
                 setAppOpVisibilityLw(false);
             }
         } else {
+            final boolean defaultModeAllowed = isDefaultModeAllowed();
             final int mode = mWmService.mAppOps.startOpNoThrow(mAppOp, uid, packageName,
-                    true /* startIfModeDefault */, null /* featureId */, "attempt-to-be-visible");
-            if (mode == MODE_ALLOWED || mode == MODE_DEFAULT) {
+                    defaultModeAllowed, null /* featureId */, "attempt-to-be-visible");
+            if (isAppOpAllowed(mode, defaultModeAllowed)) {
                 setAppOpVisibilityLw(true);
             }
         }
+    }
+
+    /**
+     * Returns whether this window may be visible while its app op is in the given mode.
+     */
+    private static boolean isAppOpAllowed(int mode, boolean defaultModeAllowed) {
+        return mode == MODE_ALLOWED || (mode == MODE_DEFAULT && defaultModeAllowed);
+    }
+
+    /**
+     * Returns whether this window is entitled to be visible when its app op is in
+     * {@link AppOpsManager#MODE_DEFAULT}.
+     *
+     * <p>{@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} defaults to
+     * {@link AppOpsManager#MODE_DEFAULT}, so in that mode the op carries no decision and the
+     * caller's entitlement has to be re-derived. {@code PhoneWindowManager#checkAddPermission}
+     * stamps the op on every alert window before testing its privileged branches, so a
+     * privileged caller that was admitted without the op ever being consulted is still tagged
+     * with it. Those branches are mirrored below; without them such a window would be hidden the
+     * first time any unrelated package's app op changed.
+     */
+    private boolean isDefaultModeAllowed() {
+        if (mAppOp != OP_SYSTEM_ALERT_WINDOW) {
+            // Other ops are not gated on a permission at admission time, so MODE_DEFAULT keeps
+            // meaning "allowed" for them.
+            return true;
+        }
+        final int uid = getOwningUid();
+        // Ordered cheapest-first: the first two terms are free, the permission checks hit
+        // PermissionManager's cache, and only the last one reaches out to another service.
+        return UserHandle.getAppId(uid) == Process.SYSTEM_UID
+                || mSession.mCanAddInternalSystemWindow
+                || hasPermission(Manifest.permission.SYSTEM_APPLICATION_OVERLAY, uid)
+                || hasPermission(Manifest.permission.SYSTEM_ALERT_WINDOW, uid)
+                || isVirtualDeviceOwnerOverlay(uid);
+    }
+
+    /**
+     * Mirrors the virtual device owner branch of
+     * {@code PhoneWindowManager#checkAddPermission}, which lets the owner of a trusted virtual
+     * display add overlays on the display it owns.
+     */
+    private boolean isVirtualDeviceOwnerOverlay(int uid) {
+        if (mDisplayContent.isDefaultDisplay) {
+            // A virtual device never owns the default display, so skip the cross-service call.
+            return false;
+        }
+        // DisplayContent#isTrusted is used instead of WindowManagerService#isDisplayTrusted
+        // because the latter re-acquires the global lock, which is already held here.
+        return mDisplayContent.isTrusted()
+                && hasPermission(Manifest.permission.CREATE_VIRTUAL_DEVICE, uid)
+                && mWmService.isCallerVirtualDeviceOwner(mDisplayContent.getDisplayId(), uid);
+    }
+
+    private boolean hasPermission(@NonNull String permission, int uid) {
+        return mWmService.mContext.checkPermission(permission, getPid(), uid)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     public void hidePermanentlyLw() {
@@ -3345,7 +3581,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 final CharSequence tag = getWindowTag();
                 mDrawLock = mWmService.mPowerManager.newWakeLock(DRAW_WAKE_LOCK, "Window:" + tag);
                 mDrawLock.setReferenceCounted(false);
-                mDrawLock.setWorkSource(new WorkSource(mOwnerUid, mAttrs.packageName));
+                mDrawLock.setWorkSource(new WorkSource(getUid(), mAttrs.packageName));
             }
             // Each call to acquire resets the timeout.
             if (DEBUG_POWER) {
@@ -3378,8 +3614,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         try {
             if (DEBUG_VISIBILITY) Slog.v(TAG,
                     "Setting visibility of " + this + ": " + clientVisible);
-            final int seqId = clientVisible
-                    && (!mLastConfigReportedToClient || !WindowManager.useClientSurface())
+            final int seqId = clientVisible && !mLastConfigReportedToClient
                     ? incrementSeqForRelayout() : -1;
             if (Trace.isTagEnabled(TRACE_TAG_WINDOW_MANAGER)) {
                 Trace.instant(TRACE_TAG_WINDOW_MANAGER, "wm.sendAppVis_" + getWindowTag()
@@ -3426,11 +3661,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             return;
         }
         if (mWinAnimator.mSurfaceControl != null) {
-            getPendingTransaction().remove(mWinAnimator.mSurfaceControl);
+            mWinAnimator.removeClientSurfaceWithSync(getPendingTransaction());
         }
         mWinAnimator.mSurfaceControl = isClientLocal()
                 ? new SurfaceControl(surface, "setClientSurface") : surface;
-        getPendingTransaction().reparent(surface, mSurfaceControl);
+        mWinAnimator.attachClientSurfaceWithSync(surface);
         mWinAnimator.resetDrawState();
         setHasSurface(true);
         mInputWindowHandle.forceChange();
@@ -3440,9 +3675,25 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             mLastConfigReportedToClient = true;
             // Because snapshot starting window finishes draw immediately, put the reparent in sync
             // transaction in case the transition starts before the pending transaction is applied.
-            if (mSyncState != SYNC_STATE_NONE) {
+            if (!com.android.window.flags.Flags.attachClientSurfaceWithSync()
+                    && mSyncState != SYNC_STATE_NONE) {
                 getSyncTransaction().reparent(surface, mSurfaceControl);
             }
+        }
+    }
+
+    /**
+     * Maps the window type (e.g. TYPE_STATUS_BAR, TYPE_INPUT_METHOD) to the corresponding
+     * composition filter flag.
+     */
+    private int getCompositionFilterFlag() {
+        switch (mAttrs.type) {
+            case TYPE_STATUS_BAR:
+                return android.window.ScreenCapture.ScreenCaptureParams.FLAG_STATUS_BAR;
+            case TYPE_INPUT_METHOD:
+                return android.window.ScreenCapture.ScreenCaptureParams.FLAG_IME;
+            default:
+                return 0;
         }
     }
 
@@ -3466,12 +3717,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             ProtoLog.e(WM_DEBUG_ADD_REMOVE, "win=%s"
                     + " destroySurfaces: appStopped=%b"
                     + " win.mWindowRemovalAllowed=%b"
-                    + " win.mRemoveOnExit=%b", this, appStopped,
-                    mWindowRemovalAllowed, mRemoveOnExit);
-            if (!cleanupOnResume || mRemoveOnExit) {
+                    + " win.isRemovalRequested=%b", this, appStopped,
+                    mWindowRemovalAllowed, isRemovalRequested());
+            if (!cleanupOnResume || isRemovalRequested()) {
                 destroySurfaceUnchecked();
             }
-            if (mRemoveOnExit) {
+            if (isRemovalRequested()) {
                 removeImmediately();
             }
             if (cleanupOnResume) {
@@ -3490,11 +3741,16 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     // various indicators of whether the client has released the surface.
     // This is in general unsafe, and most callers should use {@link #destroySurface}
     void destroySurfaceUnchecked() {
-        if (WindowManager.useClientSurface()
-                && (mInRelayout || mWmService.mAnimator.isAnimationScheduled())) {
+        if (mInRelayout || mWmService.mAnimator.isAnimationScheduled()) {
             // Use pending transaction if it will be applied with next vsync. This prevents the
             // same surface from being attached again due to pending reparent operations.
             mWinAnimator.destroySurfaceLocked(getPendingTransaction());
+            if (mActivityRecord != null) {
+                // Sync transaction order with ActivityRecord#commitFinishDrawing.
+                mWmService.mAnimator.mPendingState = mSyncState == SYNC_STATE_NONE
+                        ? WindowAnimator.PENDING_STATE_HAS_CHANGES
+                        : WindowAnimator.PENDING_STATE_NEED_APPLY;
+            }
         } else {
             mWinAnimator.destroySurfaceLocked(mTmpTransaction);
             mTmpTransaction.apply();
@@ -3518,24 +3774,38 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
         if (shown) {
             initExclusionRestrictions();
+            if (isNonAppActiveVisibleWindow()) {
+                mWmService.mAtmService.mActiveUids.onNonAppSurfaceVisibilityChanged(getUid(),
+                        mAttrs.type, true /* visible */);
+                mNonAppSurfaceVisibilityReported = true;
+            }
         } else {
             logExclusionRestrictions(EXCLUSION_LEFT);
             logExclusionRestrictions(EXCLUSION_RIGHT);
             getDisplayContent().removeImeScreenshotByTarget(this);
+            if (mNonAppSurfaceVisibilityReported) {
+                mWmService.mAtmService.mActiveUids.onNonAppSurfaceVisibilityChanged(getUid(),
+                        mAttrs.type, false /* visible */);
+                mNonAppSurfaceVisibilityReported = false;
+            }
         }
+    }
+
+    /**
+     * @return {@code true} if this is a non-app active visible window.
+     */
+    boolean isNonAppActiveVisibleWindow() {
         // Exclude toast because legacy apps may show toast window by themselves, so the misused
         // apps won't always be considered as foreground state.
         // Exclude private presentations as they can only be shown on private virtual displays and
         // shouldn't be the cause of an app be considered foreground.
         // Exclude presentations on virtual displays as they are not actually visible.
-        if (mAttrs.type >= FIRST_SYSTEM_WINDOW
+        // Exclude any non-app windows on untrusted displays.
+        return mAttrs.type >= FIRST_SYSTEM_WINDOW
                 && mAttrs.type != TYPE_TOAST
                 && mAttrs.type != TYPE_PRIVATE_PRESENTATION
                 && !(mAttrs.type == TYPE_PRESENTATION && isOnVirtualDisplay())
-        ) {
-            mWmService.mAtmService.mActiveUids.onNonAppSurfaceVisibilityChanged(mOwnerUid,
-                    mAttrs.type, shown);
-        }
+                && mDisplayContent.isTrusted();
     }
 
     boolean isPublicPresentation() {
@@ -3787,6 +4057,39 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     /**
+     * Fills the initial {@link WindowRelayoutResult} required for adding a window. This populates
+     * the insets, attached frames, and configuration (currently only for activity).
+     *
+     * @param outResult The result to be sent back to the client.
+     */
+    void fillAddWindowResult(@NonNull WindowRelayoutResult outResult) {
+        fillInsetsState(outResult.insetsState, true /* copySources */);
+        WindowManagerService.getInsetsSourceControls(this, outResult.activeControls);
+
+        if (mLayoutAttached) {
+            outResult.frames.attachedFrame = new Rect(getParentWindow().getFrame());
+            if (mInvGlobalScale != 1f) {
+                outResult.frames.attachedFrame.scale(mInvGlobalScale);
+            }
+        } else {
+            outResult.frames.attachedFrame = null;
+        }
+        outResult.frames.compatScale = getCompatScaleForClient();
+
+        if (com.android.window.flags.Flags.asyncRelayoutOnActivityLaunch()
+                && mActivityRecord != null) {
+            outResult.activityWindowInfo =
+                    new ActivityWindowInfo(mActivityRecord.getActivityWindowInfo());
+            final Configuration globalConfig = getProcessGlobalConfiguration();
+            final Configuration overrideConfig = getMergedOverrideConfiguration();
+            outResult.mergedConfiguration.setConfiguration(globalConfig, overrideConfig);
+            mLastConfigReportedToClient = true;
+        } else {
+            outResult.syncSeqId = incrementSeqForRelayout();
+        }
+    }
+
+    /**
      * Fills the given window frames and merged configuration for the client.
      *
      * @param outFrames The frames that will be sent to the client.
@@ -3859,6 +4162,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // No need to copy for the recorded.
             mLastReportedInsetsState.set(outInsetsState, false /* copySources */);
         }
+        mHasPendingInsetsStateChange = false;
     }
 
     void fillInsetsSourceControls(@NonNull InsetsSourceControl.Array outArray,
@@ -3899,18 +4203,42 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             ProtoLog.i(WM_DEBUG_ORIENTATION, "Resizing %s WITH DRAW PENDING", this);
         }
 
-        final int prevRotation = mLastReportedConfiguration
-                .getMergedConfiguration().windowConfiguration.getRotation();
+        final WindowConfiguration lastWinConfig = mLastReportedConfiguration
+                .getMergedConfiguration().windowConfiguration;
+        final int prevRotation = lastWinConfig.getRotation();
+        mLastReportedBounds.set(lastWinConfig.getBounds());
         fillClientWindowFramesAndConfiguration(mLastReportedFrames, mLastReportedConfiguration,
                 mLastReportedActivityWindowInfo, true /* useLatestConfig */,
                 false /* relayoutVisible */);
         fillInsetsState(mLastReportedInsetsState, false /* copySources */);
+        final boolean isDragResizeChanged = isDragResizeChanged();
+        if (isDragResizeChanged) {
+            setDragResizing();
+        }
+        final boolean isDragResizing = isDragResizing();
+        final boolean syncDragResizing;
+        final Task task = getTask();
+        if ((isDragResizing || isDragResizeChanged)
+                && DragResizingSynchronizer.shouldSynchronizeWithDragResizing(task, this)
+                && !mLastReportedBounds.equals(lastWinConfig.getBounds())) {
+            mWmService.mDragResizingSynchronizer.startSyncing(task, this);
+            syncDragResizing = true;
+            if (!mWmService.mAlwaysSeqId) {
+                mSyncSeqId++;
+            } else {
+                if (mBufferSeqId <= mSyncSeqId) {
+                    mBufferSeqId = mSyncSeqId + 1;
+                }
+            }
+        } else {
+            syncDragResizing = false;
+        }
         final boolean syncWithBuffers;
         final boolean reportDraw;
         final int seqIdToSend;
         if (!mWmService.mAlwaysSeqId) {
             final boolean syncRedraw = shouldSendRedrawForSync();
-            syncWithBuffers = syncRedraw && shouldSyncWithBuffers();
+            syncWithBuffers = syncRedraw && shouldSyncWithBuffers() || syncDragResizing;
             reportDraw = syncRedraw || drawPending;
             seqIdToSend = syncWithBuffers ? mSyncSeqId : -1;
         } else {
@@ -3943,20 +4271,17 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                         + " id=" + mSyncSeqId + " buf=" + syncWithBuffers);
             }
         }
-        final boolean isDragResizeChanged = isDragResizeChanged();
         final boolean forceRelayout = syncWithBuffers || isDragResizeChanged;
         final DisplayContent displayContent = getDisplayContent();
         final int displayId = displayContent.getDisplayId();
-
-        if (isDragResizeChanged) {
-            setDragResizing();
-        }
-        final boolean isDragResizing = isDragResizing();
 
         mDragResizingChangeReported = true;
         mWindowFrames.clearReportResizeHints();
         if (!mWmService.mAlwaysSeqId) {
             markRedrawForSyncReported();
+        }
+        if (syncDragResizing) {
+            mDragResizingSeqIdRequested = seqIdToSend;
         }
         getProcess().scheduleClientTransactionItem(
                 new WindowStateResizeItem(mClient, mLastReportedFrames, reportDraw,
@@ -3968,6 +4293,14 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             mLastConfigReportedToClient = true;
         }
         Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
+    }
+
+    void onFramePrepared(int seqId) {
+        mDragResizingSeqIdPrepared = seqId;
+    }
+
+    boolean isDragResizingFrameRequested() {
+        return mDragResizingSeqIdPrepared < mDragResizingSeqIdRequested;
     }
 
     private void onResizePostDispatched(boolean drawPending, int prevRotation, int displayId) {
@@ -4005,6 +4338,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      * Called when the insets state changed.
      */
     void notifyInsetsChanged() {
+        if (mStartingData != null) {
+            // Starting window doesn't consider insets.
+            return;
+        }
         ProtoLog.d(WM_DEBUG_WINDOW_INSETS, "notifyInsetsChanged for %s ", this);
         if (!mWindowFrames.hasInsetsChanged()) {
             mWindowFrames.setInsetsChanged(true);
@@ -4178,12 +4515,16 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         super.resetDragResizingChangeReported();
     }
 
-    private boolean computeDragResizing() {
+    /**
+     * Returns whether the window is currently in drag resizing mode.
+     */
+    @VisibleForTesting
+    boolean computeDragResizing() {
         final Task task = getTask();
         if (task == null) {
             return false;
         }
-        if (!inFreeformWindowingMode() && !task.getRootTask().mCreatedByOrganizer) {
+        if (!task.canResizeFreely() && !task.getRootTask().mCreatedByOrganizer) {
             return false;
         }
         // TODO(157912944): formalize drag-resizing so that exceptions aren't hardcoded like this
@@ -4246,7 +4587,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         proto.write(VIEW_VISIBILITY, mViewVisibility);
         proto.write(HAS_SURFACE, mHasSurface);
         proto.write(IS_READY_FOR_DISPLAY, isReadyForDisplay());
-        proto.write(REMOVE_ON_EXIT, mRemoveOnExit);
+        proto.write(REMOVE_ON_EXIT, isRemovalRequested());
         proto.write(DESTROYING, mDestroying);
         proto.write(REMOVED, mRemoved);
         proto.write(IS_ON_SCREEN, isOnScreen());
@@ -4280,6 +4621,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         } else {
             proto.write(BUFFER_SEQ_ID, mPrepareSyncSeqId);
         }
+        proto.write(WALLPAPER_OFFSET_X, mWallpaperX);
+        proto.write(WALLPAPER_OFFSET_Y, mWallpaperY);
+        proto.write(WALLPAPER_ZOOM_OUT, mWallpaperZoomOut);
         proto.end(token);
     }
 
@@ -4310,7 +4654,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         }
         pw.println(" mSession=" + mSession
                 + " mClient=" + mClient.asBinder());
-        pw.println(prefix + "mOwnerUid=" + mOwnerUid
+        pw.println(prefix + "mOwnerUid=" + getUid()
                 + " showForAllUsers=" + showForAllUsers()
                 + " package=" + mAttrs.packageName
                 + " appop=" + AppOpsManager.opToName(mAppOp));
@@ -4326,10 +4670,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             pw.println(prefix + "mParentWindow=" + getParentWindow()
                     + " mLayoutAttached=" + mLayoutAttached);
         }
-        if (mIsImWindow || mIsWallpaper || mIsFloatingLayer) {
+        if (mIsImWindow || mIsWallpaper) {
             pw.println(prefix + "mIsImWindow=" + mIsImWindow
-                    + " mIsWallpaper=" + mIsWallpaper
-                    + " mIsFloatingLayer=" + mIsFloatingLayer);
+                    + " mIsWallpaper=" + mIsWallpaper);
         }
         if (dumpAll) {
             pw.print(prefix); pw.print("mBaseLayer="); pw.print(mBaseLayer);
@@ -4401,9 +4744,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         super.dump(pw, prefix, dumpAll);
         pw.println(prefix + mWinAnimator + ":");
         mWinAnimator.dump(pw, prefix + "  ", dumpAll);
-        if (mAnimatingExit || mRemoveOnExit || mDestroying || mRemoved) {
+        if (mAnimatingExit || isRemovalRequested() || mDestroying || mRemoved) {
             pw.println(prefix + "mAnimatingExit=" + mAnimatingExit
-                    + " mRemoveOnExit=" + mRemoveOnExit
+                    + " isRemovalRequested=" + isRemovalRequested()
                     + " mDestroying=" + mDestroying
                     + " mRemoved=" + mRemoved);
         }
@@ -4447,6 +4790,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         pw.println(prefix + "isVisible=" + isVisible());
         pw.println(prefix + "keepClearAreas: restricted=" + mKeepClearAreas
                           + ", unrestricted=" + mUnrestrictedKeepClearAreas);
+        pw.println(prefix + "mExclusionRects=" + mExclusionRects);
         if (dumpAll) {
             if (mRequestedVisibleTypes != WindowInsets.Type.defaultVisible()) {
                 pw.println(prefix + "Requested non-default-visibility types: "
@@ -4470,7 +4814,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     CharSequence getWindowTag() {
         CharSequence tag = mAttrs.getTitle();
-        if (tag == null || tag.length() <= 0) {
+        if ((tag == null || tag.length() <= 0) && mAttrs.packageName != null) {
             tag = mAttrs.packageName;
         }
         return tag;
@@ -4586,7 +4930,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         }
 
         // When a new activity is showing, update dim in this transaction
-        if (Flags.updateDimsWhenWindowShown()) {
+        if (Flags.adjustDimmerOnVisibleToken() || Flags.updateDimsWhenWindowShown()) {
             final Dimmer dimmer = getDimController();
             final WindowContainer<?> dimParent = getDimParent();
             if (dimmer != null && dimParent != null) {
@@ -4605,7 +4949,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     // This must be called while inside a transaction.
     boolean performShowLocked() {
         if (!showToCurrentUser()) {
-            if (DEBUG_VISIBILITY) Slog.w(TAG, "hiding " + this + ", belonging to " + mOwnerUid);
+            if (DEBUG_VISIBILITY) Slog.w(TAG, "hiding " + this + ", belonging to " + getUid());
             clearPolicyVisibilityFlag(VISIBLE_FOR_USER);
             return false;
         }
@@ -4632,8 +4976,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
         // Force the show in the next prepareSurfaceLocked() call.
         mWinAnimator.mLastAlpha = -1;
-        if (com.android.window.flags.Flags.showImeLayeringTargetWhenAdding()
-                && WindowManager.useClientSurface()) {
+        if (com.android.window.flags.Flags.showImeLayeringTargetWhenAdding()) {
             // The alpha could be set to 0 when adding a window which is IME layering target.
             mWinAnimator.mAlpha = mAttrs.alpha;
         }
@@ -4990,7 +5333,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             }
             ProtoLog.v(WM_DEBUG_ANIM, "onExitAnimationDone in %s"
                             + ": exiting=%b remove=%b selfAnimating=%b anim=%s",
-                    this, mAnimatingExit, mRemoveOnExit, isAnimating(), sw);
+                    this, mAnimatingExit, isRemovalRequested(), isAnimating(), sw);
         }
 
         if (!mChildren.isEmpty()) {
@@ -5017,31 +5360,32 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         }
 
         ProtoLog.v(WM_DEBUG_ADD_REMOVE, "Exit animation finished in %s: remove=%b",
-                this, mRemoveOnExit);
+                this, isRemovalRequested());
 
         mDestroying = true;
-
-        final boolean hasSurface = mWinAnimator.hasSurface();
 
         // Use pendingTransaction here so hide is done the same transaction as the other
         // animations when exiting
         mWinAnimator.hide(getPendingTransaction(), "onExitAnimationDone");
 
-        // If we have an app token, we ask it to destroy the surface for us, so that it can take
-        // care to ensure the activity has actually stopped and the surface is not still in use.
-        // Otherwise we add the service to mDestroySurface and allow it to be processed in our next
-        // transaction.
-        if (mActivityRecord != null) {
-            if (mAttrs.type == TYPE_BASE_APPLICATION) {
-                mActivityRecord.destroySurfaces();
-            } else {
-                destroySurface(false /* cleanupOnResume */, mActivityRecord.mAppStopped);
-            }
+        // Destroy surface if removal is allowed or the activity has stopped.
+        // Otherwise, the surface will be destroyed when the activity stops.
+        if (com.android.window.flags.Flags.unifyDestroySurfaceOnExit()) {
+            final boolean appStopped = mActivityRecord == null || mActivityRecord.mAppStopped;
+            destroySurface(false /* cleanupOnResume */, appStopped);
         } else {
-            if (hasSurface) {
+            // TODO(b/551717171): Remove WindowManagerService#mDestroySurface.
+            if (mActivityRecord != null) {
+                if (mAttrs.type == TYPE_BASE_APPLICATION) {
+                    mActivityRecord.destroySurfaces();
+                } else {
+                    destroySurface(false /* cleanupOnResume */, mActivityRecord.mAppStopped);
+                }
+            } else if (mHasSurface) {
                 mWmService.mDestroySurface.add(this);
             }
         }
+
         mAnimatingExit = false;
         ProtoLog.d(WM_DEBUG_ANIM, "Clear animatingExit: reason=exitAnimationDone win=%s", this);
         getDisplayContent().mWallpaperController.hideWallpapers(this);
@@ -5049,8 +5393,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     @Override
     boolean handleCompleteDeferredRemoval() {
-        if (mRemoveOnExit && !isSelfAnimating(0 /* flags */, ANIMATION_TYPE_WINDOW_ANIMATION)) {
-            mRemoveOnExit = false;
+        if (isRemovalRequested()
+                && !isSelfAnimating(0 /* flags */, ANIMATION_TYPE_WINDOW_ANIMATION)) {
+            if (!com.android.window.flags.Flags.transitInvisibleExistenceChangeV2()) {
+                // skip removal request reset on actual removal
+                setRemovalRequested(false);
+            }
             removeImmediately();
         }
         return super.handleCompleteDeferredRemoval();
@@ -5106,8 +5454,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         result |= (!wasVisible || !isDrawn()) ? RELAYOUT_RES_FIRST_TIME : 0;
 
         if (mAnimatingExit) {
-            Slog.d(TAG, "relayoutVisibleWindow: " + this + " mAnimatingExit=true, mRemoveOnExit="
-                    + mRemoveOnExit + ", mDestroying=" + mDestroying);
+            Slog.d(TAG, "relayoutVisibleWindow: " + this + " mAnimatingExit=true"
+                    + ", isRemovalRequested=" + isRemovalRequested()
+                    + ", mDestroying=" + mDestroying);
 
             mAnimatingExit = false;
             // Cancel the existing exit animation for the next enter animation.
@@ -5366,7 +5715,10 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             if (isVisibleNow()) {
                 dimmer.adjustAppearance(this, dimAmount, blurRadius, dimColor);
             }
-            dimmer.adjustPosition(geometryParent, this /* relativeParent */);
+            if (!Flags.adjustDimmerOnVisibleToken() || !mToken.shouldCheckTokenVisibleRequested()
+                    || mToken.isVisibleRequested()) {
+                dimmer.adjustParent(geometryParent, this /* relativeParent */);
+            }
         }
     }
 
@@ -5439,7 +5791,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     private void updateSystemContentPriorityIfNeeded() {
-        int newPriority = mInteractionPriorityScore;
+        int newPriority = mInteractionPriorityScore + mSystemWindowPriorityScore;
         if (newPriority != mSystemContentPriority) {
             getPendingTransaction().setSystemContentPriority(mSurfaceControl, newPriority);
             mSystemContentPriority = newPriority;
@@ -5532,7 +5884,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 mLastSurfaceInsets.set(mAttrs.surfaceInsets);
             }
             final boolean surfaceResizedWithoutMoveAnimation = surfaceSizeChanged
-                    && mWinAnimator.getShown() && !canPlayMoveAnimation() && okToDisplay()
+                    && mWinAnimator.getShown()
+                    && (com.android.window.flags.Flags.simplifyWindowMovement()
+                        ? ((mAttrs.privateFlags & PRIVATE_FLAG_NO_MOVE_ANIMATION) != 0
+                              || mDragResizing)
+                        : !canPlayMoveAnimation())
+                    && okToDisplay()
                     && mSyncState == SYNC_STATE_NONE;
             final ActivityRecord activityRecord = getActivityRecord();
             // If this window belongs to an activity that is relaunching due to an orientation
@@ -5640,8 +5997,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // Check the current IME layering target so that it does not lift this window above the
             // IME if the Z-order of the current IME layering target is greater than it.
             final WindowState imeLayeringTarget = getImeLayeringTarget();
-            return imeLayeringTarget != null && imeLayeringTarget != this
+            final WindowState imeWindow = mDisplayContent.getImeWindow();
+            boolean isAboveImeLayeringTarget = imeLayeringTarget != null
                     && imeLayeringTarget.compareTo(this) <= 0;
+            boolean isBelowImeWindow = imeWindow != null && imeWindow.compareTo(this) >= 0;
+            return imeLayeringTarget != null && imeLayeringTarget != this
+                    && isAboveImeLayeringTarget && isBelowImeWindow;
         }
         return false;
     }
@@ -5742,13 +6103,13 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // relative layering of multiple APPLICATION_MEDIA/OVERLAY has never
             // been defined and so we can use static layers and leave it that way.
             if (w.mAttrs.type == TYPE_APPLICATION_MEDIA) {
-                if (mWinAnimator.hasSurface()) {
+                if (mWinAnimator.mSurfaceControl != null) {
                     w.assignRelativeLayer(t, mWinAnimator.mSurfaceControl, -2);
                 } else {
                     w.assignLayer(t, -2);
                 }
             } else if (w.mAttrs.type == TYPE_APPLICATION_MEDIA_OVERLAY) {
-                if (mWinAnimator.hasSurface()) {
+                if (mWinAnimator.mSurfaceControl != null) {
                     w.assignRelativeLayer(t, mWinAnimator.mSurfaceControl, -1);
                 } else {
                     w.assignLayer(t, -1);
@@ -5872,11 +6233,15 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         return mInsetsSourceProviders;
     }
 
+    @TrackedType(entryPointProto = MOVE)
     private final class MoveAnimationSpec implements AnimationSpec {
 
+        @TrackedField(proto = DURATION_MS)
         private final long mDuration;
         private final Interpolator mInterpolator;
+        @TrackedField(proto = FROM)
         private final Point mFrom = new Point();
+        @TrackedField(proto = TO)
         private final Point mTo = new Point();
 
         private MoveAnimationSpec(int fromX, int fromY, int toX, int toY) {
@@ -5935,7 +6300,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     void setViewVisibility(int viewVisibility) {
         mViewVisibility = viewVisibility;
 
-        if (WindowManager.useClientSurface() && viewVisibility != View.VISIBLE) {
+        if (viewVisibility != View.VISIBLE) {
             mWindowFrames.clearForceReportingResized();
         }
         if (isPublicPresentation()
@@ -6106,6 +6471,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             // Layout is not needed because the window will be hidden by the fade leash.
             postDrawTransaction = null;
             skipLayout = true;
+            if (syncActive) {
+                Slog.d(TAG, "Async rotated " + this + " with sync state");
+                layoutNeeded = onSyncFinishedDrawing();
+                skipLayout = false;
+            }
         } else if (syncActive) {
             // Currently in a Sync.
             if (mWmService.mAlwaysSeqId ? (syncSeqId >= mSyncSeqId && syncSeqId >= mBufferSeqId)
@@ -6288,7 +6658,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         mDrawHandlers.removeAll(consumedHandlers);
         mWmService.mH.removeMessages(WINDOW_STATE_BLAST_SYNC_TIMEOUT, this);
         if (applyHere) {
-            if (WindowManager.useClientSurface() && !mHasSurface && mSurfaceControl != null) {
+            if (!mHasSurface && mSurfaceControl != null) {
                 // This is consuming draw handlers when destroying client surface (from
                 // destroySurfaceUnchecked). Hide the container surface immediately to prevent old
                 // content from showing if the window becomes visible in a short time.
@@ -6336,6 +6706,12 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
     }
 
     public boolean receiveFocusFromTapOutside() {
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            if ((mAttrs.inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH) != 0) {
+                return false;
+            }
+        }
         return canReceiveKeys(true);
     }
 
@@ -6394,9 +6770,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
             return;
         }
         getPendingTransaction().setSecure(mSurfaceControl, isSecure);
-        if (mDisplayContent != null) {
-            mDisplayContent.refreshImeSecureFlag(getSyncTransaction());
-        }
+        mDisplayContent.refreshImeSecureFlag(getSyncTransaction());
         mWmService.scheduleAnimationLocked();
     }
 

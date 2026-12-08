@@ -19,10 +19,12 @@ package android.service.personalcontext.insight;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
@@ -37,16 +39,15 @@ import java.util.UUID;
  * An insight that contains information about a hint that should be invalidated.
  *
  * @see HintInvalidationHint
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 public final class HintInvalidationInsight extends ContextInsight {
     private final PublishedContextHint mInvalidationHint;
 
-    /** Private constructor used by {@link Builder}. */
-    private HintInvalidationInsight(
-            @NonNull ConstructorParams baseParams) {
+    /** Constructor to facilitate conversion between app and service counterparts. */
+    @Hide
+    HintInvalidationInsight(@NonNull ConstructorParams baseParams) {
         super(baseParams);
 
         final List<PublishedContextHint> hintList = new ArrayList<>(getOriginHints());
@@ -64,6 +65,18 @@ public final class HintInvalidationInsight extends ContextInsight {
      */
     HintInvalidationInsight(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         this(baseParams); // Origin hints provide the only necessary data.
+    }
+
+    /** Internal constructor only for use by {@link ContextInsight#readFromParcel}. */
+    HintInvalidationInsight(
+            @NonNull ContextInsight.ConstructorParams baseParams,
+            @NonNull Parcel src) {
+        this(baseParams);
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags, boolean includeHints) {
+        // Nothing to write.
     }
 
     @NonNull
@@ -84,14 +97,13 @@ public final class HintInvalidationInsight extends ContextInsight {
                 && mInvalidationHint.getOriginatingPackage().equals(hint.getOriginatingPackage());
     }
 
-    /** @hide */
     @Override
     @InsightType
-    public int getInsightType() {
+    int getInsightType() {
         return INSIGHT_TYPE_HINT_INVALIDATION;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void accept(@NonNull InsightVisitor visitor, int index) {
         visitor.visit(this, index);
@@ -110,10 +122,8 @@ public final class HintInvalidationInsight extends ContextInsight {
     /**
      * Builder for {@link HintInvalidationInsight}.
      *
-     * Only the built-in {@link com.android.server.personalcontext.HintInvalidationUnderstander} is
+     * Only the built-in {@code HintInvalidationUnderstander} is
      * allowed to create this.
-     *
-     * @hide
      */
     @TestApi
     @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -133,6 +143,16 @@ public final class HintInvalidationInsight extends ContextInsight {
             }
             mBaseBuilder = new ConstructorParams.Builder()
                     .addOriginHint(invalidationHint);
+        }
+
+        /**
+         * Creates a new builder for a {@link HintInvalidationInsight}.
+         *
+         * @param invalidationHint the hint with information about which hint to invalidate.
+         */
+        @Hide
+        public Builder(@NonNull HintInvalidationHint invalidationHint) {
+            this(new PublishedContextHint(invalidationHint));
         }
 
         /**

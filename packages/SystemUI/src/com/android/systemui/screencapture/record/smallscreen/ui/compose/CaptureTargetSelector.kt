@@ -40,10 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
@@ -80,9 +82,12 @@ fun <T> CaptureTargetSelector(
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier =
                 Modifier.height(itemHeight)
-                    .width(272.dp)
                     .onGloballyPositioned { buttonWidthPx = it.size.width }
-                    .semantics { role = Role.DropdownList },
+                    .semantics {
+                        role = Role.DropdownList
+                        testTagsAsResourceId = true
+                    }
+                    .testTag("captureTargetOptions"),
         ) {
             if (!items.isNullOrEmpty()) {
                 Text(
@@ -159,7 +164,8 @@ private fun Item(
         },
         onClick = onSelected,
         enabled = enabled,
-        trailingIcon =
+        shape = RoundedCornerShape(50),
+        trailingContent =
             if (selected) {
                 {
                     LoadingIcon(
@@ -177,7 +183,7 @@ private fun Item(
         colors =
             MenuDefaults.itemColors(
                 textColor = contentColor,
-                trailingIconColor = contentColor,
+                trailingContentColor = contentColor,
                 leadingIconColor = contentColor,
             ),
         modifier =

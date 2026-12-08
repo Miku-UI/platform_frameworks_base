@@ -17,23 +17,26 @@
 package com.android.systemui.statusbar.notification.stack.ui.viewbinder
 
 import android.view.LayoutInflater
-import androidx.lifecycle.lifecycleScope
 import com.android.app.tracing.TraceUtils.traceAsync
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.logging.MetricsLogger
 import com.android.internal.logging.nano.MetricsProto
+import com.android.systemui.animation.Expandable
 import com.android.systemui.common.ui.ConfigurationState
 import com.android.systemui.common.ui.view.setImportantForAccessibilityYesNo
 import com.android.systemui.dagger.qualifiers.AndroidUi
 import com.android.systemui.dagger.qualifiers.NotifInflation
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.repeatWhenAttachedToWindow
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
 import com.android.systemui.statusbar.NotificationShelf
 import com.android.systemui.statusbar.notification.Bundles
+import com.android.systemui.statusbar.notification.Highlights
 import com.android.systemui.statusbar.notification.NotificationActivityStarter
 import com.android.systemui.statusbar.notification.OnboardingAffordanceManager
 import com.android.systemui.statusbar.notification.Summarization
@@ -43,12 +46,13 @@ import com.android.systemui.statusbar.notification.emptyshade.ui.shared.flag.Sho
 import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeIconView
 import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeView
 import com.android.systemui.statusbar.notification.emptyshade.ui.viewbinder.EmptyShadeViewBinder
-import com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel.EmptyShadeViewModel
+import com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel.EmptyShadeFlowViewModel
 import com.android.systemui.statusbar.notification.footer.ui.view.FooterView
 import com.android.systemui.statusbar.notification.footer.ui.viewbinder.FooterViewBinder
 import com.android.systemui.statusbar.notification.footer.ui.viewmodel.FooterViewModel
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerShelfViewBinder
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView
+import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.notification.shelf.ui.viewbinder.NotificationShelfViewBinder
 import com.android.systemui.statusbar.notification.stack.DisplaySwitchNotificationsHiderTracker
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
@@ -57,6 +61,7 @@ import com.android.systemui.statusbar.notification.stack.OnboardingAffordanceVie
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationStatsLogger
 import com.android.systemui.statusbar.notification.stack.ui.viewbinder.HideNotificationsBinder.bindHideList
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.BundleOnboardingViewModel
+import com.android.systemui.statusbar.notification.stack.ui.viewmodel.HighlightOnboardingViewModel
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationListViewModel
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SummarizationOnboardingViewModel
 import com.android.systemui.statusbar.notification.ui.viewbinder.HeadsUpNotificationViewBinder
@@ -66,6 +71,7 @@ import com.android.systemui.util.ui.isAnimating
 import com.android.systemui.util.ui.stopAnimating
 import com.android.systemui.util.ui.value
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
+import com.android.systemui.utils.lifecycle.sysuiLifecycleScope
 import javax.inject.Inject
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
@@ -98,9 +104,12 @@ constructor(
     @SilentHeader private val silentHeaderController: SectionHeaderController,
     private val viewModel: NotificationListViewModel,
     private val systemClock: SystemClock,
+    private val shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
     private val bundleOnboardingBinder: Provider<BundleOnboardingViewBinder>,
+    private val highlightOnboardingBinder: Provider<HighlightOnboardingViewBinder>,
     private val summarizationOnboardingBinder: Provider<SummarizationOnboardingViewBinder>,
     @Bundles private val bundleOnboardingMgr: OnboardingAffordanceManager,
+    @Highlights private val highlightOnboardingMgr: OnboardingAffordanceManager,
     @Summarization private val summarizationOnboardingMgr: OnboardingAffordanceManager,
 ) {
 
@@ -119,7 +128,7 @@ constructor(
         view.repeatWhenAttached(
             if (SceneContainerFlag.isEnabled) androidUiDispatcher else EmptyCoroutineContext
         ) {
-            lifecycleScope.launch {
+            sysuiLifecycleScope.launch {
                 if (SceneContainerFlag.isEnabled) {
                     launch { hunBinder.bindHeadsUpNotifications(view) }
                 }
@@ -134,6 +143,23 @@ constructor(
                     }
                 }
 
+                if (StatusBarHeadline.isEnabled) {
+                    launch {
+                        shadeStatusBarComponentsInteractor.ongoingActivityChipsViewModel.collect {
+                            vm ->
+                            vm.chips.collect { chips ->
+                                val expandables = mutableMapOf<String, Expandable>()
+                                chips.active.forEach { item ->
+                                    val key = item.notificationKey
+                                    val value = item.expandable
+                                    if (key != null && value != null) expandables[key] = value
+                                }
+                                viewController.setChipExpandables(expandables)
+                            }
+                        }
+                    }
+                }
+
                 val hasNonClearableSilentNotifications: StateFlow<Boolean> =
                     viewModel.hasNonClearableSilentNotifications.stateIn(this)
                 launch {
@@ -143,7 +169,9 @@ constructor(
                         hasNonClearableSilentNotifications,
                     )
                 }
-                launch { reinflateAndBindEmptyShade(emptyShadeViewModel, view) }
+                if (!EmptyShadeInCompose.isEnabled) {
+                    launch { reinflateAndBindEmptyShade(emptyShadeViewModel, view) }
+                }
                 launch { bindSilentHeaderClickListener(view, hasNonClearableSilentNotifications) }
                 launch {
                     viewModel.isImportantForAccessibility.collect { isImportantForAccessibility ->
@@ -158,6 +186,8 @@ constructor(
                 }
 
                 launch { bindBundleOnboarding(view) }
+
+                launch { bindHighlightOnboarding(view) }
 
                 launch { bindSummarizationOnboarding(view) }
 
@@ -178,7 +208,7 @@ constructor(
         // The footer needs to be re-inflated every time the theme or the font size changes.
         configuration
             .inflateLayout<FooterView>(
-                R.layout.notification_2025_footer,
+                R.layout.notification_footer,
                 parentView,
                 attachToRoot = false,
             )
@@ -262,9 +292,10 @@ constructor(
     }
 
     private suspend fun reinflateAndBindEmptyShade(
-        emptyShadeViewModel: EmptyShadeViewModel,
+        emptyShadeViewModel: EmptyShadeFlowViewModel,
         parentView: NotificationStackScrollLayout,
     ) {
+        EmptyShadeInCompose.assertInLegacyMode()
         // The empty shade needs to be re-inflated every time the theme or the font size
         // changes.
         if (ShowIconInEmptyShade.isEnabled) {
@@ -300,7 +331,7 @@ constructor(
 
     private suspend fun bindEmptyShade(
         emptyShadeView: StackScrollerDecorView,
-        emptyShadeViewModel: EmptyShadeViewModel,
+        emptyShadeViewModel: EmptyShadeFlowViewModel,
     ): Unit = coroutineScope {
         launch {
             emptyShadeView.repeatWhenAttachedToWindow {
@@ -383,6 +414,30 @@ constructor(
                 bundleOnboardingMgr.setOnboardingAffordanceView(onboardingView)
                 onboardingView?.let {
                     bundleOnboardingBinder.get().bind(onboardingViewModel, onboardingView)
+                }
+            }
+    }
+
+    private suspend fun bindHighlightOnboarding(parentView: NotificationStackScrollLayout) {
+        val onboardingViewModel: HighlightOnboardingViewModel = viewModel.highlightOnboarding
+        onboardingViewModel.showAffordance
+            .flatMapLatestConflated { show ->
+                if (show) {
+                    configuration
+                        .inflateLayout<OnboardingAffordanceView>(
+                            R.layout.onboarding_highlights_affordance,
+                            parentView,
+                            attachToRoot = false,
+                        )
+                        .flowOn(inflationDispatcher)
+                } else {
+                    flowOf(null)
+                }
+            }
+            .collectLatest { onboardingView ->
+                highlightOnboardingMgr.setOnboardingAffordanceView(onboardingView)
+                onboardingView?.let {
+                    highlightOnboardingBinder.get().bind(onboardingViewModel, onboardingView)
                 }
             }
     }

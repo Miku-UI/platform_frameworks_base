@@ -9,32 +9,12 @@ flag {
 }
 
 flag {
-  name: "polite_notifications"
-  namespace: "systemui"
-  description: "This flag controls the polite notification feature"
-  bug: "270456865"
-}
-
-flag {
   name: "vibrate_while_unlocked"
   namespace: "systemui"
   description: "This flag controls the vibrate while unlocked setting of polite notifications"
   bug: "270456865"
 }
 
-flag {
-    name: "screenshare_notification_hiding"
-    namespace: "systemui"
-    description: "Enable hiding of notifications during screenshare"
-    bug: "312784809"
-}
-
-flag {
-  name: "notification_custom_view_uri_restriction"
-  namespace: "systemui"
-  description: "This flag enables memory restriction of notifications holding custom views with Uri Bitmaps"
-  bug: "270553691"
-}
 
 flag {
   name: "trace_cancel_events"
@@ -54,13 +34,6 @@ flag {
   metadata {
       purpose: PURPOSE_BUGFIX
   }
-}
-
-flag {
-  name: "use_ssm_user_switch_signal"
-  namespace: "systemui"
-  description: "This flag controls which signal is used to handle a user switch system event"
-  bug: "337077643"
 }
 
 flag {
@@ -98,22 +71,6 @@ flag {
   bug: "351975435"
 }
 
-flag {
-  name: "channel_vibration_ignore_invalid_pattern"
-  namespace: "notifications"
-  description: "Ignore invalid patterns (e.g. empty array) and fall back to default vibration instead of none"
-  bug: "447121175"
-}
-
-flag {
-  name: "prevent_zen_device_effects_while_driving"
-  namespace: "systemui"
-  description: "Don't apply certain device effects (such as grayscale) from active zen rules, if a rule of TYPE_DRIVING is active"
-  bug: "390389174"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
 
 flag {
   name: "strict_zen_rule_component_validation"
@@ -127,6 +84,16 @@ flag {
   namespace: "systemui"
   description: "Enables ManagedServices to support Concurrent multi user environment"
   bug: "380297485"
+}
+
+flag {
+  name: "managed_services_discard_zombie_callbacks"
+  namespace: "notifications"
+  description: "Ignore onServiceConnected if we have supposedly already called unbindService()"
+  bug: "434679743"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {

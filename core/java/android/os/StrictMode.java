@@ -20,21 +20,22 @@ import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 import static com.android.internal.util.FrameworkStatsLog.UNSAFE_INTENT_EVENT_REPORTED__EVENT_TYPE__EXPLICIT_INTENT_FILTER_UNMATCH;
 import static com.android.internal.util.FrameworkStatsLog.UNSAFE_INTENT_EVENT_REPORTED__EVENT_TYPE__INTERNAL_NON_EXPORTED_COMPONENT_MATCH;
 import static com.android.internal.util.FrameworkStatsLog.UNSAFE_INTENT_EVENT_REPORTED__EVENT_TYPE__NULL_ACTION_MATCH;
-import static com.android.window.flags.Flags.balStrictModeRo;
 
 import android.animation.ValueAnimator;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
 import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
 import android.app.ActivityThread;
+import android.app.IActivityLaunchStrictModeCallback;
 import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
-import android.app.IBackgroundActivityLaunchCallback;
 import android.app.IUnsafeIntentStrictModeCallback;
 import android.app.PendingIntent;
 import android.app.compat.CompatChanges;
@@ -72,6 +73,7 @@ import android.os.strictmode.NonSdkApiUsedViolation;
 import android.os.strictmode.ResourceMismatchViolation;
 import android.os.strictmode.ServiceConnectionLeakedViolation;
 import android.os.strictmode.SqliteObjectLeakedViolation;
+import android.os.strictmode.TaskTrampolineViolation;
 import android.os.strictmode.UnbufferedIoViolation;
 import android.os.strictmode.UnsafeIntentLaunchViolation;
 import android.os.strictmode.UntaggedSocketViolation;
@@ -90,6 +92,7 @@ import android.util.SparseLongArray;
 import android.view.IWindowManager;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.RuntimeInit;
 import com.android.internal.util.FastPrintWriter;
@@ -179,16 +182,14 @@ public final class StrictMode {
     /**
      * Boolean system property to disable strict mode checks outright. Set this to 'true' to force
      * disable; 'false' has no effect on other enable/disable policy.
-     *
-     * @hide
      */
+    @Hide
     public static final String DISABLE_PROPERTY = "persist.sys.strictmode.disable";
 
     /**
      * The boolean system property to control screen flashes on violations.
-     *
-     * @hide
      */
+    @Hide
     public static final String VISUAL_PROPERTY = "persist.sys.strictmode.visual";
 
     /**
@@ -223,8 +224,8 @@ public final class StrictMode {
     // of the Looper.
     private static final int MAX_OFFENSES_PER_LOOP = 10;
 
-    /** @hide */
-    @IntDef(flag = true, prefix = { "DETECT_THREAD_", "PENALTY_" }, value = {
+    @Hide
+    @IntDef(flag = true, prefix = { "DETECT_THREAD_", "PENALTY_", "BINDER_HINT_" }, value = {
             DETECT_THREAD_DISK_WRITE,
             DETECT_THREAD_DISK_READ,
             DETECT_THREAD_NETWORK,
@@ -241,31 +242,38 @@ public final class StrictMode {
             PENALTY_DEATH_ON_NETWORK,
             PENALTY_DEATH_ON_CLEARTEXT_NETWORK,
             PENALTY_DEATH_ON_FILE_URI_EXPOSURE,
+            BINDER_HINT_BLOCKING_MAIN_THREAD,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface ThreadPolicyMask {}
 
     // Thread policy: bits 0-15
 
-    /** @hide */
+    @Hide
     private static final int DETECT_THREAD_DISK_WRITE = 1 << 0;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_THREAD_DISK_READ = 1 << 1;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_THREAD_NETWORK = 1 << 2;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_THREAD_CUSTOM = 1 << 3;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_THREAD_RESOURCE_MISMATCH = 1 << 4;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_THREAD_UNBUFFERED_IO = 1 << 5;
-    /** @hide  */
+
+    @Hide
     private static final int DETECT_THREAD_EXPLICIT_GC = 1 << 6;
 
-    /** @hide */
+    @Hide
     private static final int DETECT_THREAD_ALL = 0x0000ffff;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "DETECT_THREAD_", "PENALTY_" }, value = {
             DETECT_VM_CURSOR_LEAKS,
             DETECT_VM_CLOSABLE_LEAKS,
@@ -283,6 +291,7 @@ public final class StrictMode {
             DETECT_VM_UNSAFE_INTENT_LAUNCH,
             DETECT_VM_BACKGROUND_ACTIVITY_LAUNCH_ABORTED,
             DETECT_VM_IMPLICIT_URI_PERMISSION_GRANT,
+            DETECT_VM_TASK_TRAMPOLINE,
             PENALTY_GATHER,
             PENALTY_LOG,
             PENALTY_DIALOG,
@@ -298,41 +307,59 @@ public final class StrictMode {
 
     // VM policy: bits 0-15
 
-    /** @hide */
+    @Hide
     private static final int DETECT_VM_CURSOR_LEAKS = 1 << 0;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_CLOSABLE_LEAKS = 1 << 1;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_ACTIVITY_LEAKS = 1 << 2;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_INSTANCE_LEAKS = 1 << 3;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_REGISTRATION_LEAKS = 1 << 4;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_FILE_URI_EXPOSURE = 1 << 5;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_CLEARTEXT_NETWORK = 1 << 6;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_CONTENT_URI_WITHOUT_PERMISSION = 1 << 7;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_UNTAGGED_SOCKET = 1 << 8;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_NON_SDK_API_USAGE = 1 << 9;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_IMPLICIT_DIRECT_BOOT = 1 << 10;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED = 1 << 11;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_INCORRECT_CONTEXT_USE = 1 << 12;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_UNSAFE_INTENT_LAUNCH = 1 << 13;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_BACKGROUND_ACTIVITY_LAUNCH_ABORTED = 1 << 14;
-    /** @hide */
+
+    @Hide
     private static final int DETECT_VM_IMPLICIT_URI_PERMISSION_GRANT = 1 << 15;
 
-    /** @hide */
-    private static final int DETECT_VM_ALL = 0x0000ffff;
+    @Hide
+    private static final int DETECT_VM_TASK_TRAMPOLINE = 1 << 16;
+
+    @Hide
+    private static final int DETECT_VM_ALL = 0x0001ffff;
 
     // Penalty policy: bits 16-31
 
@@ -342,36 +369,89 @@ public final class StrictMode {
      * offending stack traces to the caller to ultimately handle in the originating process.
      *
      * <p>This must be kept in sync with the constant in libs/binder/Parcel.cpp
-     *
-     * @hide
      */
+    @Hide
     public static final int PENALTY_GATHER = 1 << 31;
 
-    /** @hide */
+    @Hide
     public static final int PENALTY_LOG = 1 << 30;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DIALOG = 1 << 29;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DEATH = 1 << 28;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_FLASH = 1 << 27;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DROPBOX = 1 << 26;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DEATH_ON_NETWORK = 1 << 25;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DEATH_ON_CLEARTEXT_NETWORK = 1 << 24;
-    /** @hide */
+
+    @Hide
     public static final int PENALTY_DEATH_ON_FILE_URI_EXPOSURE = 1 << 23;
 
-    /** @hide */
-    public static final int PENALTY_ALL = 0xffff0000;
+    /**
+     * Non-public Binder hints which indicates the call is blocking the main thread.
+     *
+     * <p>This must be kept in sync with the constant in libs/binder/include/binder/IPCThreadState.h
+     */
+    @Hide
+    public static final int BINDER_HINT_BLOCKING_MAIN_THREAD = 1 << 22;
 
-    /** @hide */
+    /**
+     * Mask for the process state hint. This is a 3-bit enum, unlike the other single-bit flags.
+     *
+     * Bits 19-21 are reserved to encode a 3-bit integer representing the process state
+     * of the caller, which is set on the thread policy mask so that Binder transactions can
+     * automatically propagate the caller's process state to the receiver thread.
+     */
+    @Hide
+    public static final int BINDER_HINT_PROC_STATE_MASK = 0x00380000; // Bits 19-21
+
+    @Hide
+    public static final int BINDER_HINT_ALL_MASK = 0x00780000; // Bits 19-22
+
+    @Hide
+    private static final int PROC_STATE_SHIFT = 19;
+
+    @Hide
+    public static final int BINDER_HINT_PROC_STATE_UNKNOWN = 0 << PROC_STATE_SHIFT;
+
+    @Hide
+    // 001 (0x00080000)
+    public static final int BINDER_HINT_PROC_STATE_PERSISTENT = 1 << PROC_STATE_SHIFT;
+
+    @Hide
+    // 010 (0x00100000)
+    public static final int BINDER_HINT_PROC_STATE_FOREGROUND = 2 << PROC_STATE_SHIFT;
+
+    @Hide
+    // 011 (0x00180000)
+    public static final int BINDER_HINT_PROC_STATE_BACKGROUND = 3 << PROC_STATE_SHIFT;
+
+    @Hide
+    // 100 (0x00200000)
+    public static final int BINDER_HINT_PROC_STATE_CACHED = 4 << PROC_STATE_SHIFT;
+
+    @Hide
+    public static final int PENALTY_ALL = PENALTY_GATHER | PENALTY_LOG | PENALTY_DIALOG
+            | PENALTY_DEATH | PENALTY_FLASH | PENALTY_DROPBOX | PENALTY_DEATH_ON_NETWORK
+            | PENALTY_DEATH_ON_CLEARTEXT_NETWORK | PENALTY_DEATH_ON_FILE_URI_EXPOSURE;
+
+    @Hide
     public static final int NETWORK_POLICY_ACCEPT = 0;
-    /** @hide */
+
+    @Hide
     public static final int NETWORK_POLICY_LOG = 1;
-    /** @hide */
+
+    @Hide
     public static final int NETWORK_POLICY_REJECT = 2;
 
     /**
@@ -411,7 +491,6 @@ public final class StrictMode {
     /** The current VmPolicy in effect. */
     private static volatile VmPolicy sVmPolicy = VmPolicy.LAX;
 
-    /** @hide */
     @TestApi
     public interface ViolationLogger {
 
@@ -436,9 +515,6 @@ public final class StrictMode {
             new ThreadLocal<>();
     private static final ThreadLocal<Executor> sThreadViolationExecutor = new ThreadLocal<>();
 
-    private static final BackgroundActivityLaunchCallback BACKGROUND_ACTIVITY_LAUNCH_CALLBACK =
-            new BackgroundActivityLaunchCallback();
-
     /**
      * When #{@link ThreadPolicy.Builder#penaltyListener} is enabled, the listener is called on the
      * provided executor when a Thread violation occurs.
@@ -457,7 +533,6 @@ public final class StrictMode {
         void onVmViolation(Violation v);
     }
 
-    /** @hide */
     @TestApi
     public static void setViolationLogger(ViolationLogger listener) {
         if (listener == null) {
@@ -733,7 +808,7 @@ public final class StrictMode {
                 return this;
             }
 
-            /** @removed */
+            @RemovedFromApi
             public @NonNull Builder penaltyListener(
                     @NonNull OnThreadViolationListener listener, @NonNull Executor executor) {
                 return penaltyListener(executor, listener);
@@ -878,7 +953,7 @@ public final class StrictMode {
                 return enable(DETECT_VM_ACTIVITY_LEAKS);
             }
 
-            /** @hide */
+            @Hide
             public @NonNull Builder permitActivityLeaks() {
                 synchronized (StrictMode.class) {
                     sExpectedActivityInstanceCount.clear();
@@ -948,8 +1023,11 @@ public final class StrictMode {
                 if (targetSdk >= Build.VERSION_CODES.S) {
                     detectUnsafeIntentLaunch();
                 }
-                if (balStrictModeRo() && targetSdk > Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                if (targetSdk > Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                     detectBlockedBackgroundActivityLaunch();
+                }
+                if (com.android.window.flags.Flags.strictModeTaskTrampoline()) {
+                    detectTaskTrampoline();
                 }
                 if (android.security.Flags.strictModeViolationForImplicitUriGrantsEnabled()
                         && CompatChanges.isChangeEnabled(DETECT_IMPLICIT_URI_PERMISSION_GRANT)) {
@@ -1061,7 +1139,7 @@ public final class StrictMode {
                 return enable(DETECT_VM_UNTAGGED_SOCKET);
             }
 
-            /** @hide */
+            @Hide
             public @NonNull Builder permitUntaggedSockets() {
                 return disable(DETECT_VM_UNTAGGED_SOCKET);
             }
@@ -1084,7 +1162,7 @@ public final class StrictMode {
                 return enable(DETECT_VM_IMPLICIT_DIRECT_BOOT);
             }
 
-            /** @hide */
+            @Hide
             public @NonNull Builder permitImplicitDirectBoot() {
                 return disable(DETECT_VM_IMPLICIT_DIRECT_BOOT);
             }
@@ -1105,7 +1183,7 @@ public final class StrictMode {
                 return enable(DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED);
             }
 
-            /** @hide */
+            @Hide
             public @NonNull Builder permitCredentialProtectedWhileLocked() {
                 return disable(DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED);
             }
@@ -1128,8 +1206,6 @@ public final class StrictMode {
              * Disables detection of incorrect context use.
              *
              * @see #detectIncorrectContextUse()
-             *
-             * @hide
              */
             @TestApi
             public @NonNull Builder permitIncorrectContextUse() {
@@ -1226,6 +1302,24 @@ public final class StrictMode {
             }
 
             /**
+             * Detects when an activity launch is used as a task trampoline.
+             */
+            @SuppressWarnings("BuilderSetStyle")
+            @FlaggedApi(com.android.window.flags.Flags.FLAG_STRICT_MODE_TASK_TRAMPOLINE)
+            public @NonNull Builder detectTaskTrampoline() {
+                return enable(DETECT_VM_TASK_TRAMPOLINE);
+            }
+
+            /**
+             * Permits activity launches to act as task trampolines.
+             */
+            @SuppressWarnings("BuilderSetStyle")
+            @FlaggedApi(com.android.window.flags.Flags.FLAG_STRICT_MODE_TASK_TRAMPOLINE)
+            public @NonNull Builder permitTaskTrampoline() {
+                return disable(DETECT_VM_TASK_TRAMPOLINE);
+            }
+
+            /**
              * Detects when URI permissions are implicitly granted to your app, a behavior that
              * will be discontinued in Android 18 (API 38).
              *
@@ -1316,7 +1410,7 @@ public final class StrictMode {
                 return this;
             }
 
-            /** @removed */
+            @RemovedFromApi
             public @NonNull Builder penaltyListener(
                     @NonNull OnVmViolationListener listener, @NonNull Executor executor) {
                 return penaltyListener(executor, listener);
@@ -1393,7 +1487,7 @@ public final class StrictMode {
         sThreadViolationExecutor.set(policy.mCallbackExecutor);
     }
 
-    /** @hide */
+    @Hide
     @android.ravenwood.annotation.RavenwoodReplace
     public static void setThreadPolicyMask(@ThreadPolicyMask int threadPolicyMask) {
         // In addition to the Java-level thread-local in Dalvik's
@@ -1407,7 +1501,7 @@ public final class StrictMode {
         Binder.setThreadStrictModePolicy(threadPolicyMask);
     }
 
-    /** @hide */
+    @Hide
     public static void setThreadPolicyMask$ravenwood(@ThreadPolicyMask int threadPolicyMask) {
         // Ravenwood currently doesn't support any detection modes
         Preconditions.checkFlagsArgument(threadPolicyMask, 0);
@@ -1452,8 +1546,8 @@ public final class StrictMode {
      * Returns the bitmask of the current thread's policy.
      *
      * @return the bitmask of all the DETECT_* and PENALTY_* bits currently enabled
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     @android.ravenwood.annotation.RavenwoodIgnore
     public static @ThreadPolicyMask int getThreadPolicyMask() {
@@ -1494,7 +1588,7 @@ public final class StrictMode {
                 sThreadViolationExecutor.get());
     }
 
-    /** @hide */
+    @Hide
     @RavenwoodKeep
     public static @ThreadPolicyMask int allowThreadDiskWritesMask() {
         int oldPolicyMask = getThreadPolicyMask();
@@ -1520,7 +1614,7 @@ public final class StrictMode {
                 sThreadViolationExecutor.get());
     }
 
-    /** @hide */
+    @Hide
     @RavenwoodKeep
     public static @ThreadPolicyMask int allowThreadDiskReadsMask() {
         int oldPolicyMask = getThreadPolicyMask();
@@ -1531,14 +1625,14 @@ public final class StrictMode {
         return oldPolicyMask;
     }
 
-    /** @hide */
+    @Hide
     public static ThreadPolicy allowThreadViolations() {
         ThreadPolicy oldPolicy = getThreadPolicy();
         setThreadPolicyMask(0);
         return oldPolicy;
     }
 
-    /** @hide */
+    @Hide
     public static VmPolicy allowVmViolations() {
         VmPolicy oldPolicy = getVmPolicy();
         sVmPolicy = VmPolicy.LAX;
@@ -1554,9 +1648,8 @@ public final class StrictMode {
      * <p>Unbundled apps included in the system image are expected to detect and triage their own
      * {@link StrictMode} issues separate from the OS release process, which is why we don't enable
      * them here.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isBundledSystemApp(ApplicationInfo ai) {
         if (ai == null || ai.packageName == null) {
             // Probably system server
@@ -1585,9 +1678,8 @@ public final class StrictMode {
 
     /**
      * Initializes default {@link ThreadPolicy} for the current thread.
-     *
-     * @hide
      */
+    @Hide
     @android.ravenwood.annotation.RavenwoodIgnore
     public static void initThreadDefaults(ApplicationInfo ai) {
         final ThreadPolicy.Builder builder = new ThreadPolicy.Builder();
@@ -1621,9 +1713,8 @@ public final class StrictMode {
 
     /**
      * Initializes default {@link VmPolicy} for the current VM.
-     *
-     * @hide
      */
+    @Hide
     public static void initVmDefaults(ApplicationInfo ai) {
         final VmPolicy.Builder builder = new VmPolicy.Builder();
         final int targetSdkVersion =
@@ -1659,9 +1750,8 @@ public final class StrictMode {
 
     /**
      * Used by the framework to make file usage a fatal error.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static void enableDeathOnFileUriExposure() {
         sVmPolicy =
@@ -1677,9 +1767,8 @@ public final class StrictMode {
     /**
      * Used by lame internal apps that haven't done the hard work to get themselves off file:// Uris
      * yet.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static void disableDeathOnFileUriExposure() {
         sVmPolicy =
@@ -1697,9 +1786,8 @@ public final class StrictMode {
      * storage areas while the user is locked. Used by the system server to disable the
      * detection when it deletes user data files during user removal while the user is locked.
      * Returns whether it was enabled previously.
-     *
-     * @hide
      */
+    @Hide
     public static boolean getAndDisableCredentialProtectedWhileLocked() {
         synchronized (StrictMode.class) {
             final boolean previouslyEnabled =
@@ -1717,9 +1805,8 @@ public final class StrictMode {
     /**
      * Enable the detection of the access to filesystem paths stored in credential protected
      * storage areas while the user is locked.
-     *
-     * @hide
      */
+    @Hide
     public static void enableCredentialProtectedWhileLocked() {
         synchronized (StrictMode.class) {
             sVmPolicy =
@@ -2187,7 +2274,6 @@ public final class StrictMode {
         gatheredViolations.set(null);
     }
 
-    /** @hide */
     @UnsupportedAppUsage
     @TestApi
     public static void conditionallyCheckInstanceCounts() {
@@ -2303,25 +2389,40 @@ public final class StrictMode {
                 registerIntentMatchingRestrictionCallback();
             }
 
-            if ((sVmPolicy.mask & DETECT_VM_BACKGROUND_ACTIVITY_LAUNCH_ABORTED) != 0) {
-                registerBackgroundActivityLaunchCallback();
+            if ((sVmPolicy.mask & (DETECT_VM_BACKGROUND_ACTIVITY_LAUNCH_ABORTED
+                    | DETECT_VM_TASK_TRAMPOLINE)) != 0) {
+                registerActivityLaunchStrictModeCallback();
             }
 
             setBlockGuardVmPolicy(sVmPolicy.mask);
         }
     }
 
-    private static void registerBackgroundActivityLaunchCallback() {
-        try {
-            IActivityTaskManager service = ActivityTaskManager.getService();
-            if (service != null) {
-                service.registerBackgroundActivityStartCallback(
-                        BACKGROUND_ACTIVITY_LAUNCH_CALLBACK);
+    /** Each process should only have one singleton callback */
+    private static volatile ActivityLaunchStrictModeCallback sActivityLaunchStrictModeCallback;
+
+    private static void registerActivityLaunchStrictModeCallback() {
+        if (sActivityLaunchStrictModeCallback == null) {
+            synchronized (StrictMode.class) {
+                if (sActivityLaunchStrictModeCallback != null) {
+                    return;
+                }
+                sActivityLaunchStrictModeCallback = new ActivityLaunchStrictModeCallback();
             }
-        } catch (DeadObjectException e) {
-            // ignore
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException handling StrictMode violation", e);
+            // The remote call should not be part of the synchronized block
+            try {
+                IActivityTaskManager service = ActivityTaskManager.getService();
+                if (service != null) {
+                    service.registerActivityLaunchStrictModeCallback(
+                            sActivityLaunchStrictModeCallback);
+                }
+            } catch (DeadObjectException e) {
+                sActivityLaunchStrictModeCallback = null;
+                // ignore
+            } catch (RemoteException e) {
+                sActivityLaunchStrictModeCallback = null;
+                Log.e(TAG, "RemoteException handling StrictMode violation", e);
+            }
         }
     }
 
@@ -2349,12 +2450,21 @@ public final class StrictMode {
         }
     }
 
-    private static final class BackgroundActivityLaunchCallback
-            extends IBackgroundActivityLaunchCallback.Stub {
+    @Hide
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    public static final class ActivityLaunchStrictModeCallback
+            extends IActivityLaunchStrictModeCallback.Stub {
         @Override
-        public void onBackgroundActivityLaunchAborted(String message) {
+        public void onBackgroundActivityLaunchViolation(String message) {
             if (StrictMode.vmBackgroundActivityLaunchEnabled()) {
                 StrictMode.onBackgroundActivityLaunchAborted(message);
+            }
+        }
+
+        @Override
+        public void onTaskTrampolineViolation(String message) {
+            if (StrictMode.vmTaskTrampolineEnabled()) {
+                StrictMode.onTaskTrampolineDetected(message);
             }
         }
     }
@@ -2382,8 +2492,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmSqliteObjectLeaksEnabled() {
         return (sVmPolicy.mask & DETECT_VM_CURSOR_LEAKS) != 0;
     }
@@ -2392,8 +2502,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmClosableObjectLeaksEnabled() {
         return (sVmPolicy.mask & DETECT_VM_CLOSABLE_LEAKS) != 0;
     }
@@ -2402,8 +2512,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     @RavenwoodIgnore
     public static boolean vmRegistrationLeaksEnabled() {
         return (sVmPolicy.mask & DETECT_VM_REGISTRATION_LEAKS) != 0;
@@ -2413,8 +2523,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmFileUriExposureEnabled() {
         return (sVmPolicy.mask & DETECT_VM_FILE_URI_EXPOSURE) != 0;
     }
@@ -2423,8 +2533,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmCleartextNetworkEnabled() {
         return (sVmPolicy.mask & DETECT_VM_CLEARTEXT_NETWORK) != 0;
     }
@@ -2433,8 +2543,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmContentUriWithoutPermissionEnabled() {
         return (sVmPolicy.mask & DETECT_VM_CONTENT_URI_WITHOUT_PERMISSION) != 0;
     }
@@ -2443,8 +2553,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmUntaggedSocketEnabled() {
         return (sVmPolicy.mask & DETECT_VM_UNTAGGED_SOCKET) != 0;
     }
@@ -2453,8 +2563,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmImplicitDirectBootEnabled() {
         return (sVmPolicy.mask & DETECT_VM_IMPLICIT_DIRECT_BOOT) != 0;
     }
@@ -2463,8 +2573,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmCredentialProtectedWhileLockedEnabled() {
         return (sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) != 0;
     }
@@ -2473,8 +2583,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     @RavenwoodIgnore
     public static boolean vmIncorrectContextUseEnabled() {
         return (sVmPolicy.mask & DETECT_VM_INCORRECT_CONTEXT_USE) != 0;
@@ -2484,8 +2594,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     @RavenwoodIgnore
     public static boolean vmUnsafeIntentLaunchEnabled() {
         return (sVmPolicy.mask & DETECT_VM_UNSAFE_INTENT_LAUNCH) != 0;
@@ -2495,8 +2605,8 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @Hide
     public static boolean vmBackgroundActivityLaunchEnabled() {
         return (sVmPolicy.mask & DETECT_VM_BACKGROUND_ACTIVITY_LAUNCH_ABORTED) != 0;
     }
@@ -2505,34 +2615,46 @@ public final class StrictMode {
      * Note: This method should be used with caution. The value returned by this method is not
      * guaranteed to be consistent across multiple calls because the value is read from the VM
      * policy which can be changed by other threads.
-     * @hide
      */
+    @TestApi
+    @Hide
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_STRICT_MODE_TASK_TRAMPOLINE)
+    public static boolean vmTaskTrampolineEnabled() {
+        return (sVmPolicy.mask & DETECT_VM_TASK_TRAMPOLINE) != 0;
+    }
+
+    /**
+     * Note: This method should be used with caution. The value returned by this method is not
+     * guaranteed to be consistent across multiple calls because the value is read from the VM
+     * policy which can be changed by other threads.
+     */
+    @Hide
     public static boolean vmImplicitUriPermissionGrantEnabled() {
         return (sVmPolicy.mask & DETECT_VM_IMPLICIT_URI_PERMISSION_GRANT) != 0;
     }
 
-    /** @hide */
+    @Hide
     public static void onSqliteObjectLeaked(String message, Throwable originStack) {
         onVmPolicyViolation(new SqliteObjectLeakedViolation(message, originStack));
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public static void onWebViewMethodCalledOnWrongThread(Throwable originStack) {
         onVmPolicyViolation(new WebViewMethodCalledOnWrongThreadViolation(originStack));
     }
 
-    /** @hide */
+    @Hide
     public static void onIntentReceiverLeaked(Throwable originStack) {
         onVmPolicyViolation(new IntentReceiverLeakedViolation(originStack));
     }
 
-    /** @hide */
+    @Hide
     public static void onServiceConnectionLeaked(Throwable originStack) {
         onVmPolicyViolation(new ServiceConnectionLeakedViolation(originStack));
     }
 
-    /** @hide */
+    @Hide
     public static void onFileUriExposed(Uri uri, String location) {
         final String message = uri + " exposed beyond app through " + location;
         if ((sVmPolicy.mask & PENALTY_DEATH_ON_FILE_URI_EXPOSURE) != 0) {
@@ -2542,12 +2664,12 @@ public final class StrictMode {
         }
     }
 
-    /** @hide */
+    @Hide
     public static void onContentUriWithoutPermission(Uri uri, String location) {
         onVmPolicyViolation(new ContentUriWithoutPermissionViolation(uri, location));
     }
 
-    /** @hide */
+    @Hide
     public static void onCleartextNetworkDetected(byte[] firstPacket) {
         byte[] rawAddr = null;
         if (firstPacket != null) {
@@ -2576,17 +2698,17 @@ public final class StrictMode {
         onVmPolicyViolation(new CleartextNetworkViolation(msg.toString()), forceDeath);
     }
 
-    /** @hide */
+    @Hide
     public static void onUntaggedSocket() {
         onVmPolicyViolation(new UntaggedSocketViolation());
     }
 
-    /** @hide */
+    @Hide
     public static void onImplicitDirectBoot() {
         onVmPolicyViolation(new ImplicitDirectBootViolation());
     }
 
-    /** @hide */
+    @Hide
     @RavenwoodIgnore
     public static void onIncorrectContextUsed(String message, Throwable originStack) {
         onVmPolicyViolation(new IncorrectContextUseViolation(message, originStack));
@@ -2612,9 +2734,8 @@ public final class StrictMode {
      * @see android.view.ViewConfiguration#get(Context)
      * @see android.view.LayoutInflater#from(Context)
      * @see IncorrectContextUseViolation
-     *
-     * @hide
      */
+    @Hide
     @RavenwoodIgnore
     public static void assertConfigurationContext(@NonNull Context context,
             @NonNull String methodName) {
@@ -2640,9 +2761,8 @@ public final class StrictMode {
      *
      * @see Context#isUiContext()
      * @see IncorrectContextUseViolation
-     *
-     * @hide
      */
+    @Hide
     public static void assertUiContext(@NonNull Context context, @NonNull String methodName) {
         if (vmIncorrectContextUseEnabled() && !context.isUiContext()) {
             final String errorMessage = "Tried to access UI related API:" + methodName
@@ -2657,7 +2777,7 @@ public final class StrictMode {
         }
     }
 
-    /** @hide */
+    @Hide
     public static void onUnsafeIntentLaunch(Intent intent) {
         onVmPolicyViolation(new UnsafeIntentLaunchViolation(intent));
     }
@@ -2680,12 +2800,19 @@ public final class StrictMode {
         onVmPolicyViolation(new UnsafeIntentLaunchViolation(intent, msg + intent));
     }
 
-    /** @hide */
+    @Hide
     public static void onBackgroundActivityLaunchAborted(String message) {
         onVmPolicyViolation(new BackgroundActivityLaunchViolation(message));
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_STRICT_MODE_TASK_TRAMPOLINE)
+    public static void onTaskTrampolineDetected(@Nullable String message) {
+        onVmPolicyViolation(new TaskTrampolineViolation(message));
+    }
+
+    @Hide
     public static void onImplicitUriPermissionGrant(String message) {
         onVmPolicyViolation(new ImplicitUriPermissionGrantViolation(message));
     }
@@ -2721,7 +2848,7 @@ public final class StrictMode {
         return false;
     }
 
-    /** @hide */
+    @Hide
     private static void onCredentialProtectedPathAccess(String path, int userId) {
         // We can cache the unlocked state for the userId we're running as,
         // since any relocking of that user will always result in our
@@ -2764,12 +2891,12 @@ public final class StrictMode {
         // seems not worth it (saving some space immediately but they will be obsoleted soon anyway)
     }
 
-    /** @hide */
+    @Hide
     public static void onVmPolicyViolation(Violation originStack) {
         onVmPolicyViolation(originStack, false);
     }
 
-    /** @hide */
+    @Hide
     public static void onVmPolicyViolation(Violation violation, boolean forceDeath) {
         final VmPolicy vmPolicy = getVmPolicy();
         final boolean penaltyDropbox = (vmPolicy.mask & PENALTY_DROPBOX) != 0;
@@ -2903,9 +3030,8 @@ public final class StrictMode {
      *
      * <p>The object itself is a linked list node, to avoid any allocations during rapid span
      * entries and exits.
-     *
-     * @hide
      */
+    @Hide
     public static class Span {
         private String mName;
         private long mCreateMillis;
@@ -2927,9 +3053,8 @@ public final class StrictMode {
          * This can be called on any thread (even a different one from where the animation was
          * taking place), but that's only a defensive implementation measure. It really makes no
          * sense for you to call this on thread other than that where you created it.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public void finish() {
             ThreadSpanState state = mContainerState;
@@ -3020,9 +3145,8 @@ public final class StrictMode {
      * placeholder object on which the finish() method is a no-op.
      *
      * <p>TODO: add CloseGuard to this, verifying callers call finish.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static Span enterCriticalSpan(String name) {
         if (Build.IS_USER) {
@@ -3073,7 +3197,6 @@ public final class StrictMode {
         ((AndroidBlockGuardPolicy) policy).onCustomSlowCall(name);
     }
 
-    /** @hide */
     @SystemApi(client = MODULE_LIBRARIES)
     public static void noteUntaggedSocket() {
         if (vmUntaggedSocketEnabled()) onUntaggedSocket();
@@ -3085,8 +3208,8 @@ public final class StrictMode {
      * android.os.StrictMode.ThreadPolicy.Builder#detectResourceMismatches()} enabled.
      *
      * @param tag an object for the exception stack trace that's built if when this fires.
-     * @hide
      */
+    @Hide
     public static void noteResourceMismatch(Object tag) {
         BlockGuard.Policy policy = BlockGuard.getThreadPolicy();
         if (!(policy instanceof AndroidBlockGuardPolicy)) {
@@ -3096,7 +3219,7 @@ public final class StrictMode {
         ((AndroidBlockGuardPolicy) policy).onResourceMismatch(tag);
     }
 
-    /** @hide */
+    @Hide
     public static void noteUnbufferedIO() {
         BlockGuard.Policy policy = BlockGuard.getThreadPolicy();
         if (!(policy instanceof AndroidBlockGuardPolicy)) {
@@ -3106,7 +3229,7 @@ public final class StrictMode {
         policy.onUnbufferedIO();
     }
 
-    /** @hide */
+    @Hide
     public static void noteDiskRead() {
         BlockGuard.Policy policy = BlockGuard.getThreadPolicy();
         if (!(policy instanceof AndroidBlockGuardPolicy)) {
@@ -3116,7 +3239,7 @@ public final class StrictMode {
         policy.onReadFromDisk();
     }
 
-    /** @hide */
+    @Hide
     public static void noteDiskWrite() {
         BlockGuard.Policy policy = BlockGuard.getThreadPolicy();
         if (!(policy instanceof AndroidBlockGuardPolicy)) {
@@ -3132,15 +3255,14 @@ public final class StrictMode {
     /**
      * Returns an object that is used to track instances of activites. The activity should store a
      * reference to the tracker object in one of its fields.
-     *
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public static Object trackActivity(Object instance) {
         return new InstanceTracker(instance);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static void incrementExpectedActivityCount(Class klass) {
         if (klass == null) {
@@ -3160,7 +3282,7 @@ public final class StrictMode {
         }
     }
 
-    /** @hide */
+    @Hide
     public static void decrementExpectedActivityCount(Class klass) {
         if (klass == null) {
             return;
@@ -3212,8 +3334,6 @@ public final class StrictMode {
     /**
      * Parcelable that gets sent in Binder call headers back to callers to report violations that
      * happened during a cross-process call.
-     *
-     * @hide
      */
     @TestApi
     public static final class ViolationInfo implements Parcelable {
@@ -3319,8 +3439,6 @@ public final class StrictMode {
 
         /**
          * Optional message describing this violation.
-         *
-         * @hide
          */
         @TestApi
         public String getViolationDetails() {
@@ -3334,9 +3452,8 @@ public final class StrictMode {
         /**
          * Adds a {@link Throwable} from the current process that caused the underlying violation.
          * We only preserve the stack trace elements.
-         *
-         * @hide
          */
+        @Hide
         void addLocalStack(Throwable t) {
             mBinderStack.addFirst(t.getStackTrace());
         }

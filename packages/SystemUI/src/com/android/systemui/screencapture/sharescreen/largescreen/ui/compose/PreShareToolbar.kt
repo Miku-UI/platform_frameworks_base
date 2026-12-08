@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.common.shared.model.ScreenCaptureTarget
 import com.android.systemui.screencapture.common.ui.compose.PrimaryButton
@@ -51,13 +50,13 @@ fun PreShareToolbar(
     modifier: Modifier = Modifier,
     shareButtonEnabled: Boolean,
 ) {
-    val currentTargetsModel = shareScreenViewModel.currentTargetsModel
+    val currentCategoryViewModel = shareScreenViewModel.currentCategoryViewModel
     val (tabSelected, appSelected, fullscreenSelected) =
-        remember(currentTargetsModel) {
+        remember(currentCategoryViewModel) {
             Triple(
-                currentTargetsModel is AppContentsViewModel,
-                currentTargetsModel is RecentTasksViewModel,
-                currentTargetsModel is DisplaysViewModel,
+                currentCategoryViewModel is AppContentsViewModel,
+                currentCategoryViewModel is RecentTasksViewModel,
+                currentCategoryViewModel is DisplaysViewModel,
             )
         }
 
@@ -65,22 +64,19 @@ fun PreShareToolbar(
         loadIcon(
             viewModel = shareScreenViewModel,
             resId = R.drawable.ic_screen_capture_tab,
-            contentDescription =
-                ContentDescription.Resource(R.string.screen_share_tab_sharing_title),
+            contentDescription = null,
         )
     val windowIcon by
         loadIcon(
             viewModel = shareScreenViewModel,
             resId = R.drawable.ic_screen_capture_window,
-            contentDescription =
-                ContentDescription.Resource(R.string.screen_share_app_window_sharing_title),
+            contentDescription = null,
         )
     val fullscreenIcon by
         loadIcon(
             viewModel = shareScreenViewModel,
             resId = R.drawable.ic_screen_capture_fullscreen,
-            contentDescription =
-                ContentDescription.Resource(R.string.screen_share_entire_screen_sharing_title),
+            contentDescription = null,
         )
     val shareTargetButtonItems = buildList {
         if (shareScreenViewModel.isAppContentSharingEnabled) {
@@ -89,16 +85,13 @@ fun PreShareToolbar(
                     icon = tabIcon,
                     modifier = Modifier.testTag("ShareTabOption"),
                     isSelected = tabSelected,
-                    stateDescription =
-                        stringResource(
-                            if (tabSelected) R.string.screen_share_a11y_tab_button_selected
-                            else R.string.screen_share_a11y_tab_button_unselected
-                        ),
                     onClick = {
-                        shareScreenViewModel.setTargetViewModel(
+                        shareScreenViewModel.setCaptureCategoryViewModel(
                             ScreenCaptureTarget.AppContent(contentId = 0)
                         )
                     },
+                    contentDescription = stringResource(R.string.screen_share_tab_sharing_title),
+                    hasTooltip = true,
                 )
             )
         }
@@ -108,16 +101,14 @@ fun PreShareToolbar(
                     icon = windowIcon,
                     modifier = Modifier.testTag("ShareAppWindowOption"),
                     isSelected = appSelected,
-                    stateDescription =
-                        stringResource(
-                            if (appSelected) R.string.screen_share_a11y_app_button_selected
-                            else R.string.screen_share_a11y_app_button_unselected
-                        ),
                     onClick = {
-                        shareScreenViewModel.setTargetViewModel(
+                        shareScreenViewModel.setCaptureCategoryViewModel(
                             ScreenCaptureTarget.App(displayId = 0, taskId = 0)
                         )
                     },
+                    contentDescription =
+                        stringResource(R.string.screen_share_app_window_sharing_title),
+                    hasTooltip = true,
                 )
             )
         }
@@ -127,28 +118,20 @@ fun PreShareToolbar(
                     icon = fullscreenIcon,
                     modifier = Modifier.testTag("ShareEntireScreenOption"),
                     isSelected = fullscreenSelected,
-                    stateDescription =
-                        stringResource(
-                            if (fullscreenSelected)
-                                R.string.screen_share_a11y_fullscreen_button_selected
-                            else R.string.screen_share_a11y_fullscreen_button_unselected
-                        ),
                     onClick = {
-                        shareScreenViewModel.setTargetViewModel(
+                        shareScreenViewModel.setCaptureCategoryViewModel(
                             ScreenCaptureTarget.Fullscreen(displayId = 0)
                         )
                     },
+                    contentDescription =
+                        stringResource(R.string.screen_share_entire_screen_sharing_title),
+                    hasTooltip = true,
                 )
             )
         }
     }
 
-    Toolbar(
-        expanded = expanded,
-        onCloseClick = onCloseClick,
-        modifier = modifier,
-        closeButtonDescription = stringResource(R.string.screen_share_a11y_close_button),
-    ) {
+    Toolbar(expanded = expanded, onCloseClick = onCloseClick, modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RadioButtonGroup(items = shareTargetButtonItems)
 
@@ -158,17 +141,8 @@ fun PreShareToolbar(
                 loadIcon(
                     viewModel = shareScreenViewModel,
                     resId = R.drawable.ic_present_to_all,
-                    ContentDescription.Resource(R.string.screen_share_toolbar_share_button),
+                    contentDescription = null,
                 )
-
-            val selectedItemLabel =
-                currentTargetsModel.selectedTarget.value?.label?.getOrNull() ?: "item"
-            val shareButtonA11yDescription =
-                if (shareButtonEnabled) {
-                    stringResource(R.string.screen_share_a11y_share_button_on, selectedItemLabel)
-                } else {
-                    stringResource(R.string.screen_share_a11y_share_button_off)
-                }
 
             PrimaryButton(
                 icon = shareIcon,
@@ -176,7 +150,6 @@ fun PreShareToolbar(
                 onClick = { shareScreenViewModel.onShareClicked() },
                 enabled = shareButtonEnabled,
                 modifier = Modifier.testTag("ShareButton").heightIn(min = 40.dp),
-                contentDescription = shareButtonA11yDescription,
             )
         }
     }

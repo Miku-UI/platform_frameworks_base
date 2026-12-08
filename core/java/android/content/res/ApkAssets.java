@@ -15,6 +15,7 @@
  */
 package android.content.res;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,6 +37,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.ref.Cleaner;
 import java.util.Objects;
 
 /**
@@ -46,8 +48,8 @@ import java.util.Objects;
  *
  * Since the ApkAssets instance is immutable, it can be reused and shared across AssetManagers,
  * making the creation of AssetManagers very cheap.
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public final class ApkAssets {
     private static final boolean DEBUG = false;
@@ -122,6 +124,8 @@ public final class ApkAssets {
 
     @GuardedBy("this")
     private long mNativePtr;  // final, except cleared in finalizer.
+
+    private Cleaner.Cleanable mCleanable;
 
     @Nullable
     @GuardedBy("this")
@@ -319,6 +323,7 @@ public final class ApkAssets {
         this(format, flags, assets, path);
         Objects.requireNonNull(path, "path");
         mNativePtr = nativeLoad(format, path, flags, assets);
+        mCleanable = AssetManager.getCleaner().register(this, new Destroyer(mNativePtr));
         mStringBlock = new StringBlock(nativeGetStringBlock(mNativePtr), true /*useSparse*/);
     }
 
@@ -329,6 +334,7 @@ public final class ApkAssets {
         Objects.requireNonNull(fd, "fd");
         Objects.requireNonNull(friendlyName, "friendlyName");
         mNativePtr = nativeLoadFd(format, fd, friendlyName, flags, assets);
+        mCleanable = AssetManager.getCleaner().register(this, new Destroyer(mNativePtr));
         mStringBlock = new StringBlock(nativeGetStringBlock(mNativePtr), true /*useSparse*/);
     }
 
@@ -339,12 +345,14 @@ public final class ApkAssets {
         Objects.requireNonNull(fd, "fd");
         Objects.requireNonNull(friendlyName, "friendlyName");
         mNativePtr = nativeLoadFdOffsets(format, fd, friendlyName, offset, length, flags, assets);
+        mCleanable = AssetManager.getCleaner().register(this, new Destroyer(mNativePtr));
         mStringBlock = new StringBlock(nativeGetStringBlock(mNativePtr), true /*useSparse*/);
     }
 
     private ApkAssets(@PropertyFlags int flags, @Nullable AssetsProvider assets) {
         this(FORMAT_APK, flags, assets, "empty");
         mNativePtr = nativeLoadEmpty(flags, assets);
+        mCleanable = AssetManager.getCleaner().register(this, new Destroyer(mNativePtr));
         mStringBlock = null;
     }
 
@@ -363,7 +371,7 @@ public final class ApkAssets {
         }
     }
 
-    /** @hide */
+    @Hide
     public @NonNull String getDebugName() {
         synchronized (this) {
             return mNativePtr == 0 ? "<destroyed>" : nativeGetDebugName(mNativePtr);
@@ -419,7 +427,7 @@ public final class ApkAssets {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public OverlayableInfo getOverlayableInfo(String overlayableName) throws IOException {
         synchronized (this) {
@@ -427,7 +435,7 @@ public final class ApkAssets {
         }
     }
 
-    /** @hide */
+    @Hide
     public boolean definesOverlayable() throws IOException {
         synchronized (this) {
             return nativeDefinesOverlayable(mNativePtr);
@@ -488,10 +496,6 @@ public final class ApkAssets {
         return "ApkAssets{path=" + getDebugName() + "}";
     }
 
-    @Override
-    protected void finalize() throws Throwable {
-        close();
-    }
 
     /**
      * Closes this class and the contained {@link #mStringBlock}.
@@ -502,8 +506,23 @@ public final class ApkAssets {
                 if (mStringBlock != null) {
                     mStringBlock.close();
                 }
-                nativeDestroy(mNativePtr);
+                mCleanable.clean();
                 mNativePtr = 0;
+            }
+        }
+    }
+
+    private static final class Destroyer implements Runnable {
+        private final long mNativePtr;
+
+        Destroyer(long nativePtr) {
+            mNativePtr = nativePtr;
+        }
+
+        @Override
+        public void run() {
+            if (mNativePtr != 0) {
+                nativeDestroy(mNativePtr);
             }
         }
     }

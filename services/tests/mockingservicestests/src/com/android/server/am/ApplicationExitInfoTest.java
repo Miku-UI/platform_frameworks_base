@@ -25,7 +25,6 @@ import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHE
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE;
-import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT;
 import static android.os.Process.INVALID_UID;
 
 import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentation;
@@ -33,18 +32,27 @@ import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentat
 import static com.android.server.am.ActivityManagerService.Injector;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import android.annotation.CurrentTimeMillisLong;
+import android.app.ApplicationErrorReport;
 import android.app.ApplicationExitInfo;
+import android.app.RemoteServiceException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
@@ -53,6 +61,8 @@ import android.os.Debug;
 import android.os.FileUtils;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Message;
+import android.os.Parcel;
 import android.os.Process;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
@@ -62,12 +72,16 @@ import android.platform.test.flag.junit.SetFlagsRule;
 import android.system.OsConstants;
 import android.text.TextUtils;
 import android.util.Pair;
+import android.util.proto.ProtoInputStream;
+import android.util.proto.ProtoOutputStream;
 
 import com.android.internal.util.ArrayUtils;
 import com.android.server.LocalServices;
+import com.android.server.PackageWatchdog;
 import com.android.server.ServiceThread;
 import com.android.server.am.psc.MockUtils;
 import com.android.server.appop.AppOpsService;
+import com.android.server.compat.PlatformCompat;
 import com.android.server.wm.ActivityTaskManagerService;
 
 import org.junit.After;
@@ -120,6 +134,15 @@ public class ApplicationExitInfoTest {
     private Handler mHandler;
     private HandlerThread mHandlerThread;
 
+    private static final int PCC_UID = Process.FIRST_PCC_UID + 1;
+    private static final int PCC_PACKAGE_UID = Process.FIRST_APPLICATION_UID + 1;
+    private static final int PCC_PID = 12345;
+    private static final String PCC_PROCESS = "com.android.test.pcc:process";
+    private static final String PCC_PACKAGE = "com.android.test.pcc";
+    private static final long NOW = System.currentTimeMillis();
+    private static final int CONNECTION_GROUP = 0;
+    private static final int EXIT_STATUS = 0;
+
     @BeforeClass
     public static void setUpOnce() {
         System.setProperty("dexmaker.share_classloader", "true");
@@ -131,7 +154,15 @@ public class ApplicationExitInfoTest {
 
         mHandlerThread = new HandlerThread(TAG);
         mHandlerThread.start();
-        mHandler = new Handler(mHandlerThread.getLooper());
+        mHandler = new Handler(mHandlerThread.getLooper(), msg -> {
+            if (msg.what == ActivityManagerService.SHOW_ERROR_UI_MSG) {
+                if (mAms != null && mAms.mAppErrors != null) {
+                    mAms.mAppErrors.handleShowAppErrorUi(msg);
+                }
+                return true;
+            }
+            return false;
+        });
         mProcessList = spy(new ProcessList());
         ProcessList.sKillHandler = null;
         mAppExitInfoTracker = spy(new AppExitInfoTracker());
@@ -141,21 +172,41 @@ public class ApplicationExitInfoTest {
                 spy(mAppExitInfoTracker.new AppExitInfoExternalSource("zygote", null)));
         setFieldValue(AppExitInfoTracker.class, mAppExitInfoTracker, "mAppExitInfoSourceLmkd",
                 spy(mAppExitInfoTracker.new AppExitInfoExternalSource("lmkd",
-                ApplicationExitInfo.REASON_LOW_MEMORY)));
+                        ApplicationExitInfo.REASON_LOW_MEMORY)));
         setFieldValue(AppExitInfoTracker.class, mAppExitInfoTracker, "mAppTraceRetriever",
                 spy(mAppExitInfoTracker.new AppTraceRetriever()));
         setFieldValue(ProcessList.class, mProcessList, "mAppExitInfoTracker", mAppExitInfoTracker);
         mInjector = new TestInjector(mContext);
         mAms = new ActivityManagerService(mInjector, mServiceThreadRule.getThread());
+        AppErrors appErrors = spy(new AppErrors(mContext, mAms, mock(PackageWatchdog.class)));
+        doAnswer(invocation -> {
+            Message msg = invocation.getArgument(0);
+            AppErrorDialog.Data data = (AppErrorDialog.Data) msg.obj;
+            data.result.set(0);
+            return null;
+        }).when(appErrors).handleShowAppErrorUi(any());
+        setFieldValue(ActivityManagerService.class, mAms, "mAppErrors", appErrors);
         mAms.mActivityTaskManager = new ActivityTaskManagerService(mContext);
         mAms.mActivityTaskManager.initialize(null, null, mAms.mProcessStateController,
                 mContext.getMainLooper());
         mAms.mAtmInternal = spy(mAms.mActivityTaskManager.getAtmInternal());
+        doReturn(0).when(mAms.mAtmInternal).finishTopCrashedActivities(any(), anyString());
         mAms.mPackageManagerInt = mPackageManagerInt;
         doReturn(new ComponentName("", "")).when(mPackageManagerInt).getSystemUiServiceComponent();
         // Remove stale instance of PackageManagerInternal if there is any
         LocalServices.removeServiceForTest(PackageManagerInternal.class);
         LocalServices.addService(PackageManagerInternal.class, mPackageManagerInt);
+
+        mAppExitInfoTracker.clearProcessExitInfo(true);
+        mAppExitInfoTracker.mAppExitInfoLoaded.set(true);
+        mAppExitInfoTracker.mProcExitStoreDir = new File(mContext.getFilesDir(),
+                AppExitInfoTracker.APP_EXIT_STORE_DIR);
+        assertTrue(FileUtils.createDir(mAppExitInfoTracker.mProcExitStoreDir));
+        mAppExitInfoTracker.mProcExitInfoFile = new File(mAppExitInfoTracker.mProcExitStoreDir,
+                AppExitInfoTracker.APP_EXIT_INFO_FILE);
+
+        doNothing().when(mAppExitInfoTracker).schedulePersistProcessExitInfo(anyBoolean());
+        doReturn(/* toBeReturned */ true).when(mAppExitInfoTracker).isFresh(anyLong());
     }
 
     @After
@@ -199,24 +250,21 @@ public class ApplicationExitInfoTest {
     }
 
     @Test
-    @EnableFlags(android.os.Flags.FLAG_NATIVE_APP_ZYGOTE)
     public void testApplicationExitInfoNative() throws Exception {
         testApplicationExitInfoVariant(/*isNativeService=*/ true);
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testApplicationExitInfoPccFlagEnabled() throws Exception {
-        testApplicationExitInfoPccVariant(/*isPccFlagEnabled=*/ true);
+    @EnableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testAnomalyReasonToString() {
+        assertEquals("ANOMALY", ApplicationExitInfo.reasonCodeToString(
+                ApplicationExitInfo.REASON_ANOMALY));
+        assertEquals("GENERIC ANOMALY", ApplicationExitInfo.subreasonToString(
+        ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC));
     }
 
     @Test
-    @DisableFlags(FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testApplicationExitInfoPccFlagDisabled() throws Exception {
-        testApplicationExitInfoPccVariant(/*isPccFlagEnabled=*/ false);
-    }
-
-    private void testApplicationExitInfoPccVariant(boolean isPccFlagEnabled) {
+    public void testApplicationExitInfoPcc() throws Exception {
         mAppExitInfoTracker.clearProcessExitInfo(true);
         mAppExitInfoTracker.mAppExitInfoLoaded.set(true);
         mAppExitInfoTracker.mProcExitStoreDir = new File(mContext.getFilesDir(),
@@ -239,27 +287,39 @@ public class ApplicationExitInfoTest {
         final int pss = 1000;
         final int rss = 2000;
 
+        final byte[] pccData = {(byte) 0x01, (byte) 0x02, (byte) 0x03, (byte) 0x04};
+        mAppExitInfoTracker.setProcessStateSummary(PCC_UID, PCC_PID, pccData);
+
+        final File traceFile = new File(mContext.getFilesDir(), "anr_pcc.txt");
+        final int traceSize = 1024;
+        final int traceStart = 0;
+        final int traceEnd = 1024;
+        createRandomFile(traceFile, traceSize);
+        mAppExitInfoTracker.handleLogAnrTrace(PCC_PID, PCC_UID, new String[]{PCC_PACKAGE},
+                traceFile, traceStart, traceEnd);
+
         ProcessRecord app = makeProcessRecord(
-                pid,                         // pid
-                pccUid,                      // uid
-                packageUid,                  // packageUid
+                PCC_PID,                     // pid
+                PCC_UID,                     // uid
+                PCC_PACKAGE_UID,             // packageUid
                 null,                        // definingUid
-                connectionGroup,
+                CONNECTION_GROUP,
                 PROCESS_STATE_LAST_ACTIVITY, // procstate
                 pss,
                 rss,
-                processName,
-                packageName,
-                false);                     // isNativeService
+                PCC_PROCESS,
+                PCC_PACKAGE,
+                false);         // isNativeService
 
-        doReturn(new Pair<Long, Object>(now, makeExitStatus(0)))
+        doReturn(new Pair<Long, Object>(NOW,
+                Integer.valueOf(makeExitStatus(/* exitCode */ 0))))
                 .when(mAppExitInfoTracker.mAppExitInfoSourceZygote)
                 .remove(anyInt(), anyInt());
         doReturn(/* lmkdReportedRss */ null)
                 .when(mAppExitInfoTracker.mAppExitInfoSourceLmkd)
                 .remove(anyInt(), anyInt());
 
-        updateExitInfo(app, now);
+        updateExitInfo(app, NOW);
 
         ArrayList<ApplicationExitInfo> list = new ArrayList<>();
 
@@ -270,37 +330,389 @@ public class ApplicationExitInfoTest {
                 processName, connectionGroup, ApplicationExitInfo.REASON_EXIT_SELF,
                 /* subReason */ null, status, (long) pss, (long) rss, IMPORTANCE_CACHED,
                 /* description */ null);
+        ApplicationExitInfo info = list.get(0);
 
-        if (isPccFlagEnabled) {
-            // Should also be retrievable by package name and package UID
-            list.clear();
-            mAppExitInfoTracker.getExitInfo(packageName, packageUid, pid, 0, list);
-            assertEquals(1, list.size());
-            verifyApplicationExitInfo(list.get(0), now, pid, pccUid, packageUid,
-                    /* definingUid */ null, processName, connectionGroup,
-                    ApplicationExitInfo.REASON_EXIT_SELF, /* subReason */ null, status, (long) pss,
-                    (long) rss, IMPORTANCE_CACHED, /* description */ null);
-        } else {
-            // Should NOT be retrievable by package name and package UID when flag is disabled
-            list.clear();
-            mAppExitInfoTracker.getExitInfo(packageName, packageUid, pid, 0, list);
-            assertEquals(0, list.size());
+        // Trace file and processStateSummary should exist under pcc uid
+        assertTrue(ArrayUtils.equals(info.getProcessStateSummary(), pccData, pccData.length));
+        verifyTraceFile(traceFile, traceStart, info.getTraceFile(), /* traceStart */ 0,
+                /* length */ traceEnd - traceStart);
+        traceFile.delete();
+        info.getTraceFile().delete();
+
+        // Should also be retrievable by package name and package UID
+        list.clear();
+        mAppExitInfoTracker.getExitInfo(packageName, packageUid, pid, 0, list);
+        assertEquals(1, list.size());
+        info = list.get(0);
+        verifyApplicationExitInfo(info, now, pid, pccUid, packageUid,
+                /* definingUid */ null, processName, connectionGroup,
+                ApplicationExitInfo.REASON_EXIT_SELF, /* subReason */ null, status, (long) pss,
+                (long) rss, IMPORTANCE_CACHED, /* description */ null);
+        // Trace file and processStateSummary should not exist under package uid
+        assertNull(info.getProcessStateSummary());
+        assertNull(info.getTraceFile());
+    }
+
+    @Test
+    public void testApplicationExitInfoPccUpdate() throws Exception {
+        final int pss = 1000;
+        final int rss = 2000;
+
+        ProcessRecord app = makeProcessRecord(
+                PCC_PID,                     // pid
+                PCC_UID,                     // uid
+                PCC_PACKAGE_UID,
+                null,              // definingUid
+                CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, // procstate
+                pss,
+                rss,
+                PCC_PROCESS,
+                PCC_PACKAGE,
+                false);         // isNativeService
+
+        // 1. Create the records first via noteAppKill
+        noteAppKill(app, ApplicationExitInfo.REASON_OTHER,
+                ApplicationExitInfo.SUBREASON_UNKNOWN, "initial kill", NOW);
+
+        // 2. Mock Zygote info for later update
+        doReturn(new Pair<Long, Object>(NOW, makeExitStatus(0)))
+                .when(mAppExitInfoTracker.mAppExitInfoSourceZygote)
+                .remove(anyInt(), anyInt());
+        doReturn(null)
+                .when(mAppExitInfoTracker.mAppExitInfoSourceLmkd)
+                .remove(anyInt(), anyInt());
+
+        // 3. Update the exit info (this calls handleNoteProcessDiedLocked)
+        updateExitInfo(app, NOW);
+
+        ArrayList<ApplicationExitInfo> list = new ArrayList<>();
+
+        // Verify PCC UID info has updated reason
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_UID, PCC_PID, /* maxNum */ 0, list);
+        int expectedExitInfoListSize = 1;
+        assertEquals(expectedExitInfoListSize, list.size());
+        ApplicationExitInfo info = list.get(expectedExitInfoListSize - 1);
+        assertEquals(ApplicationExitInfo.REASON_EXIT_SELF, info.getReason());
+        list.clear();
+
+        // Verify package UID info has updated reason (REASON_EXIT_SELF because of Zygote status
+        // 0)
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_PACKAGE_UID, PCC_PID, /* maxNum */ 0,
+                list);
+        assertEquals(1, list.size());
+        info = list.get(0);
+        assertEquals(ApplicationExitInfo.REASON_EXIT_SELF, info.getReason());
+    }
+
+    @Test
+    public void testApplicationExitInfoPccLateUpdate() throws Exception {
+        final int pss = 1000;
+        final int rss = 2000;
+
+        ProcessRecord app = makeProcessRecord(
+                PCC_PID,                         // pid
+                PCC_UID,                         // uid
+                PCC_PACKAGE_UID,
+                null,                 // definingUid
+                CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY,    // procstate
+                pss,
+                rss,
+                PCC_PROCESS,
+                PCC_PACKAGE,
+                false);           // isNativeService
+
+        // 1. Create the records first via noteProcessDied
+        // This will create records with REASON_UNKNOWN because Zygote/Lmkd haven't reported yet
+        doReturn(/* zygoteReportedRss */ null)
+                .when(mAppExitInfoTracker.mAppExitInfoSourceZygote)
+                .remove(anyInt(), anyInt());
+        doReturn(/* lmkdReportedRss */ null)
+                .when(mAppExitInfoTracker.mAppExitInfoSourceLmkd)
+                .remove(anyInt(), anyInt());
+
+        mAppExitInfoTracker.handleNoteProcessDiedLocked(
+                mAppExitInfoTracker.obtainRawRecord(app, NOW));
+
+        ArrayList<ApplicationExitInfo> list = new ArrayList<ApplicationExitInfo>();
+
+        // Verify initial state: package record should be REASON_UNKNOWN
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_PACKAGE_UID, PCC_PID,
+                /* maxNum */ 0, list);
+        assertEquals(/* expected */ 1, list.size());
+        assertEquals(ApplicationExitInfo.REASON_UNKNOWN, list.get(0).getReason());
+        // Verify initial state: PCC record should be REASON_UNKNOWN
+        list.clear();
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_UID, PCC_PID, /* maxNum */ 0, list);
+        assertEquals(/* expected */ 1, list.size());
+        assertEquals(ApplicationExitInfo.REASON_UNKNOWN, list.get(0).getReason());
+
+        // 2. Late Zygote report (this calls updateExitInfoIfNecessaryLocked)
+        final int exitStatus = makeExitStatus(/* exitCode */ 0);
+        mAppExitInfoTracker.mAppExitInfoSourceZygote.onProcDied(PCC_PID, PCC_UID, exitStatus,
+                /* rssKb */ null);
+
+        // Verify package UID info has updated reason (REASON_EXIT_SELF because of Zygote
+        // status 0)
+        list.clear();
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_PACKAGE_UID, PCC_PID,
+                /* maxNum */ 0, list);
+        assertEquals(/* expected */ 1, list.size());
+        assertEquals(ApplicationExitInfo.REASON_EXIT_SELF, list.get(0).getReason());
+
+        // Verify PCC UID info ALSO has updated reason
+        list.clear();
+        mAppExitInfoTracker.getExitInfo(PCC_PACKAGE, PCC_UID, PCC_PID, /* maxNum */ 0,
+                list);
+        assertEquals(/* expected */ 1, list.size());
+        assertEquals(ApplicationExitInfo.REASON_EXIT_SELF, list.get(0).getReason());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testScheduleAppCrash_writesCustomCrashInfo() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(pid, app);
         }
+
+        mAms.mAppErrors.scheduleAppCrashLocked(
+                uid, pid, packageName, app.userId,
+                "Custom Anomaly Message",
+                /* force= */ false,
+                RemoteServiceException.AnomalyDetectedException.TYPE_ID,
+                /* extras= */ null,
+                ApplicationExitInfo.REASON_ANOMALY,
+                ApplicationExitInfo.SUBREASON_UNKNOWN);
+
+        assertEquals(ApplicationExitInfo.REASON_ANOMALY,
+                app.mErrorState.getPendingCrashReason());
+        assertEquals(ApplicationExitInfo.SUBREASON_UNKNOWN,
+                app.mErrorState.getPendingCrashSubReason());
+        assertEquals("Custom Anomaly Message",
+                app.mErrorState.getPendingCrashDescription());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testScheduleAppCrash_preservesCustomCrashInfoWhenForceKillApplication() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(pid, app);
+        }
+
+        Handler spyHandler = spy(mAms.mHandler);
+        doAnswer(invocation -> {
+            Runnable r = invocation.getArgument(0);
+            r.run();
+            return true;
+        }).when(spyHandler).postDelayed(any(Runnable.class), anyLong());
+        setFieldValue(ActivityManagerService.class, mAms, "mHandler", spyHandler);
+
+        mAms.mAppErrors.scheduleAppCrashLocked(
+                uid, pid, packageName, app.userId,
+                "Custom Anomaly Message",
+                /* force= */ true,
+                RemoteServiceException.AnomalyDetectedException.TYPE_ID,
+                /* extras= */ null,
+                ApplicationExitInfo.REASON_ANOMALY,
+                ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC);
+
+        verify(mProcessList).noteAppKill(
+                eq(app),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC),
+                eq("Custom Anomaly Message"),
+                any());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testScheduleAppCrash_preservesStandardCrashInfoWhenForceKillApplication() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(pid, app);
+        }
+
+        Handler spyHandler = spy(mAms.mHandler);
+        doAnswer(invocation -> {
+            Runnable r = invocation.getArgument(0);
+            r.run();
+            return true;
+        }).when(spyHandler).postDelayed(any(Runnable.class), anyLong());
+        setFieldValue(ActivityManagerService.class, mAms, "mHandler", spyHandler);
+
+        mAms.mAppErrors.scheduleAppCrashLocked(
+                uid, pid, packageName, app.userId,
+                /* message= */ "",
+                /* force= */ true,
+                RemoteServiceException.AnomalyDetectedException.TYPE_ID,
+                /* extras= */ null,
+                ApplicationExitInfo.REASON_CRASH,
+                ApplicationExitInfo.SUBREASON_UNKNOWN);
+
+        verify(mProcessList).noteAppKill(
+                eq(app),
+                eq(ApplicationExitInfo.REASON_OTHER),
+                eq(ApplicationExitInfo.SUBREASON_INVALID_STATE),
+                eq("killed for invalid state"),
+                any());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplicationInner_readsCustomCrashInfo() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        app.mErrorState.setPendingCrashReason(ApplicationExitInfo.REASON_ANOMALY);
+        app.mErrorState.setPendingCrashSubReason(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC);
+        app.mErrorState.setPendingCrashDescription("Custom Anomaly Message");
+
+        ApplicationErrorReport.CrashInfo crashInfo = new ApplicationErrorReport.CrashInfo();
+        crashInfo.exceptionClassName = "RemoteServiceException$AnomalyDetectedException";
+        crashInfo.exceptionMessage = "Custom Anomaly Message";
+
+        mAms.mAppErrors.crashApplication(app, crashInfo);
+
+        verify(mProcessList).noteAppKill(
+                eq(app),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC),
+                eq("Custom Anomaly Message"));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplicationInner_standardNativeCrashPreservesNativeReason() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        app.mErrorState.setPendingCrashReason(ApplicationExitInfo.REASON_CRASH);
+
+        ApplicationErrorReport.CrashInfo crashInfo = new ApplicationErrorReport.CrashInfo();
+        crashInfo.exceptionClassName = "Native crash";
+
+        mAms.mAppErrors.crashApplication(app, crashInfo);
+
+        verify(mProcessList).noteAppKill(
+                eq(app),
+                eq(ApplicationExitInfo.REASON_CRASH_NATIVE),
+                anyInt(),
+                anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testScheduleAppCrash_writesStandardCrashInfo() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(pid, app);
+        }
+
+        mAms.mAppErrors.scheduleAppCrashLocked(
+                uid, pid, packageName, app.userId,
+                "Custom Anomaly Message",
+                /* force= */ false,
+                RemoteServiceException.AnomalyDetectedException.TYPE_ID,
+                /* extras= */ null,
+                ApplicationExitInfo.REASON_ANOMALY,
+                ApplicationExitInfo.SUBREASON_UNKNOWN);
+
+        assertEquals(ApplicationExitInfo.REASON_CRASH, app.mErrorState.getPendingCrashReason());
+        assertNull(app.mErrorState.getPendingCrashDescription());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplicationInner_readsStandardCrashInfo() {
+        final int pid = 12345;
+        final int uid = 10123;
+        final String processName = "com.android.test.app";
+        final String packageName = "com.android.test.app";
+
+        ProcessRecord app = makeProcessRecord(
+                pid, uid, uid, null, CONNECTION_GROUP,
+                PROCESS_STATE_LAST_ACTIVITY, 1000, 2000,
+                processName, packageName, false);
+
+        app.mErrorState.setPendingCrashReason(ApplicationExitInfo.REASON_CRASH);
+        app.mErrorState.setPendingCrashSubReason(
+                ApplicationExitInfo.SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT);
+        app.mErrorState.setPendingCrashDescription("Excessive enqueued broadcasts");
+
+        ApplicationErrorReport.CrashInfo crashInfo = new ApplicationErrorReport.CrashInfo();
+        crashInfo.exceptionClassName =
+                "RemoteServiceException$ExcessiveEnqueuedBroadcastsException";
+        crashInfo.exceptionMessage = "Excessive enqueued broadcasts";
+
+        mAms.mAppErrors.crashApplication(app, crashInfo);
+
+        verify(mProcessList).noteAppKill(
+                eq(app),
+                eq(ApplicationExitInfo.REASON_CRASH),
+                eq(ApplicationExitInfo.SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT),
+                eq("Excessive enqueued broadcasts"));
     }
 
     private void testApplicationExitInfoVariant(boolean isNativeService) throws Exception {
-        mAppExitInfoTracker.clearProcessExitInfo(true);
-        mAppExitInfoTracker.mAppExitInfoLoaded.set(true);
-        mAppExitInfoTracker.mProcExitStoreDir = new File(mContext.getFilesDir(),
-                AppExitInfoTracker.APP_EXIT_STORE_DIR);
-        assertTrue(FileUtils.createDir(mAppExitInfoTracker.mProcExitStoreDir));
-        mAppExitInfoTracker.mProcExitInfoFile = new File(mAppExitInfoTracker.mProcExitStoreDir,
-                AppExitInfoTracker.APP_EXIT_INFO_FILE);
-
-        // Test application calls System.exit()
-        doNothing().when(mAppExitInfoTracker).schedulePersistProcessExitInfo(anyBoolean());
-        doReturn(true).when(mAppExitInfoTracker).isFresh(anyLong());
-
         final int app1Uid = 10123;
         final int app1Pid1 = 12345;
         final int app1Pid2 = 12346;
@@ -558,7 +970,7 @@ public class ApplicationExitInfoTest {
 
         // Since the exit info doesn't have HasShownUi flag set, we should get null.
         info = mAppExitInfoTracker.getLastExitInfoForUiProcess(
-            app1PackageName, app1UidUser2, app1ProcessName);
+                app1PackageName, app1UidUser2, app1ProcessName);
         assertNull(info);
 
         /*
@@ -1155,9 +1567,9 @@ public class ApplicationExitInfoTest {
     private AppExitInfoTracker.AppExitInfoContainer createBasicContainer() {
         AppExitInfoTracker.AppExitInfoContainer container =
                 mAppExitInfoTracker.new AppExitInfoContainer(3);
-        container.addExitInfoLocked(createExitInfo(10));
-        container.addExitInfoLocked(createExitInfo(30));
-        container.addExitInfoLocked(createExitInfo(20));
+        container.addExitInfoLocked(createExitInfo(10), /* fillAppStateAndTraceFile */ true);
+        container.addExitInfoLocked(createExitInfo(30), /* fillAppStateAndTraceFile */ true);
+        container.addExitInfoLocked(createExitInfo(20), /* fillAppStateAndTraceFile */ true);
         return container;
     }
 
@@ -1172,17 +1584,17 @@ public class ApplicationExitInfoTest {
     @SuppressWarnings("GuardedBy")
     public void testContainerRemovesOldestReports() throws Exception {
         AppExitInfoTracker.AppExitInfoContainer container = createBasicContainer();
-        container.addExitInfoLocked(createExitInfo(40));
+        container.addExitInfoLocked(createExitInfo(40), /* fillAppStateAndTraceFile */ true);
         checkPidsAre(container, Arrays.asList(40, 30, 20));
 
-        container.addExitInfoLocked(createExitInfo(50));
+        container.addExitInfoLocked(createExitInfo(50), /* fillAppStateAndTraceFile */ true);
         checkPidsAre(container, Arrays.asList(50, 40, 30));
 
-        container.addExitInfoLocked(createExitInfo(45));
+        container.addExitInfoLocked(createExitInfo(45), /* fillAppStateAndTraceFile */ true);
         checkPidsAre(container, Arrays.asList(50, 45, 40));
 
         // Adding an older report shouldn't remove the newer ones.
-        container.addExitInfoLocked(createExitInfo(15));
+        container.addExitInfoLocked(createExitInfo(15), /* fillAppStateAndTraceFile */ true);
         checkPidsAre(container, Arrays.asList(50, 45, 40));
     }
 
@@ -1211,32 +1623,32 @@ public class ApplicationExitInfoTest {
         ApplicationExitInfo exitInfo = createExitInfo(/* pid */ 10);
         exitInfo.setProcessName("process1");
         exitInfo.setHasShownUi(true);
-        container.addExitInfoLocked(exitInfo);
+        container.addExitInfoLocked(exitInfo, /* fillAppStateAndTraceFile */ true);
 
         exitInfo = createExitInfo(/* pid */ 30);
         exitInfo.setProcessName("process1");
-        container.addExitInfoLocked(exitInfo);
+        container.addExitInfoLocked(exitInfo, /* fillAppStateAndTraceFile */ true);
 
         exitInfo = createExitInfo(/* pid */ 20);
         exitInfo.setProcessName("process2");
-        container.addExitInfoLocked(exitInfo);
+        container.addExitInfoLocked(exitInfo, /* fillAppStateAndTraceFile */ true);
 
         exitInfo = container.getMostRecentExitInfoLocked(
-            /* processNameFilter */ "process1", /* hasShownUiFilter */ null);
+                /* processNameFilter */ "process1", /* hasShownUiFilter */ null);
         assertNotNull(exitInfo);
         assertEquals(30, exitInfo.getPid());
 
         exitInfo = container.getMostRecentExitInfoLocked(
-            /* processNameFilter */ "process1", /* hasShownUiFilter */ true);
+                /* processNameFilter */ "process1", /* hasShownUiFilter */ true);
         assertNotNull(exitInfo);
         assertEquals(10, exitInfo.getPid());
 
         exitInfo = container.getMostRecentExitInfoLocked(
-            /* processNameFilter */ "process2", /* hasShownUiFilter */ true);
+                /* processNameFilter */ "process2", /* hasShownUiFilter */ true);
         assertNull(exitInfo);
 
         exitInfo = container.getMostRecentExitInfoLocked(
-            /* processNameFilter */ "non existent", /* hasShownUiFilter */ null);
+                /* processNameFilter */ "non existent", /* hasShownUiFilter */ null);
         assertNull(exitInfo);
     }
 
@@ -1277,11 +1689,11 @@ public class ApplicationExitInfoTest {
         info2.setTimestamp(1337);
         info3.setTimestamp(31337);
 
-        container.addExitInfoLocked(info);
+        container.addExitInfoLocked(info, /* fillAppStateAndTraceFile */ true);
         assertEquals(1100, container.getLastExitInfoForPid(100).getTimestamp());
-        container.addExitInfoLocked(info2);
+        container.addExitInfoLocked(info2, /* fillAppStateAndTraceFile */ true);
         assertEquals(1337, container.getLastExitInfoForPid(100).getTimestamp());
-        container.addExitInfoLocked(info3);
+        container.addExitInfoLocked(info3, /* fillAppStateAndTraceFile */ true);
         assertEquals(31337, container.getLastExitInfoForPid(100).getTimestamp());
 
         checkPidsAre(container, Arrays.asList(100, 100, 100));
@@ -1337,6 +1749,54 @@ public class ApplicationExitInfoTest {
         }
     }
 
+    @Test
+    public void testStartSeqParcelingAndCopying() throws Exception {
+        ApplicationExitInfo info = new ApplicationExitInfo();
+        info.setPid(1234);
+        info.setStartSeq(987654321L);
+        assertEquals(987654321L, info.getStartSeq());
+
+        // Verify copy constructor preserves startSeq
+        ApplicationExitInfo copy = new ApplicationExitInfo(info);
+        assertEquals(987654321L, copy.getStartSeq());
+        assertEquals(info, copy);
+        assertEquals(info.hashCode(), copy.hashCode());
+
+        // Verify equals and hashCode differentiate by startSeq
+        ApplicationExitInfo diffSeq = new ApplicationExitInfo(info);
+        diffSeq.setStartSeq(111111L);
+        assertNotEquals(info, diffSeq);
+        assertNotEquals(info.hashCode(), diffSeq.hashCode());
+
+        // Verify toString includes startSeq
+        assertTrue(info.toString().contains("startSeq=987654321"));
+
+        // Verify Binder IPC Parceling preserves startSeq
+        Parcel parcel = Parcel.obtain();
+        try {
+            info.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            ApplicationExitInfo unparceled = ApplicationExitInfo.CREATOR.createFromParcel(parcel);
+            assertEquals(1234, unparceled.getPid());
+            assertEquals(987654321L, unparceled.getStartSeq());
+            assertEquals(info, unparceled);
+        } finally {
+            parcel.recycle();
+        }
+
+        // Verify Proto serialization and deserialization preserves startSeq
+        long fieldId = ProtoOutputStream.makeFieldId(1,
+                ProtoOutputStream.FIELD_TYPE_MESSAGE | ProtoOutputStream.FIELD_COUNT_SINGLE);
+        ProtoOutputStream protoOut = new ProtoOutputStream();
+        info.writeToProto(protoOut, fieldId);
+        ProtoInputStream protoIn = new ProtoInputStream(protoOut.getBytes());
+        protoIn.nextField();
+        ApplicationExitInfo fromProto = new ApplicationExitInfo();
+        fromProto.readFromProto(protoIn, fieldId);
+        assertEquals(1234, fromProto.getPid());
+        assertEquals(987654321L, fromProto.getStartSeq());
+    }
+
     private static int makeExitStatus(int exitCode) {
         return (exitCode << 8) & 0xff00;
     }
@@ -1368,8 +1828,8 @@ public class ApplicationExitInfoTest {
         assertTrue(traceFile.exists());
         assertTrue(originStart < originFile.length());
         try (GZIPInputStream traceIn = new GZIPInputStream(new FileInputStream(traceFile));
-            BufferedInputStream originIn = new BufferedInputStream(
-                    new FileInputStream(originFile))) {
+                BufferedInputStream originIn = new BufferedInputStream(
+                        new FileInputStream(originFile))) {
             assertEquals(traceStart, traceIn.skip(traceStart));
             assertEquals(originStart, originIn.skip(originStart));
             byte[] buf1 = new byte[8192];
@@ -1405,7 +1865,7 @@ public class ApplicationExitInfoTest {
             app.setHostingRecord(HostingRecord.byAppZygote(
                     HostingRecord.HOSTING_TYPE_BOUND_SERVICE,
                     new ComponentName(
-                    dummyPackageName, dummyClassName), "", definingUid, "",
+                            dummyPackageName, dummyClassName), "", definingUid, "",
                     isNativeService,
                     INVALID_UID /* callerUid */, null /* callerProcessName */));
         }
@@ -1484,6 +1944,11 @@ public class ApplicationExitInfoTest {
     private class TestInjector extends Injector {
         TestInjector(Context context) {
             super(context);
+        }
+
+        @Override
+        public PlatformCompat getPlatformCompat() {
+            return mock(PlatformCompat.class);
         }
 
         @Override

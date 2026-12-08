@@ -16,13 +16,12 @@
 
 package com.android.systemui.notifications.intelligence.rules.data.repository
 
-import android.app.NotificationManager
 import android.app.NotificationRule
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.MainThread
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshotFlow
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -30,16 +29,17 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.Logger
-import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleConversionHelper.toInternalModel
-import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleConversionHelper.validPrimaryActionValues
+import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleActionConversionHelper.toInternalModel
+import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleActionConversionHelper.validPrimaryActionValues
+import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleTimeConditionConversionHelper.toInternalModel
 import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleToExternalHelpers.toExternalRuleFormat
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
 import com.android.systemui.notifications.intelligence.rules.shared.NotificationRulesLog
+import com.android.systemui.notifications.intelligence.rules.shared.NotificationRulesUi
 import com.android.systemui.notifications.intelligence.rules.shared.model.ActionModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.AppsListModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel.Companion.toFullRule
 import com.android.systemui.notifications.intelligence.rules.shared.model.FilterModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.IncludedAppsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.KeywordsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PeopleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.ResponseModel
@@ -54,46 +54,73 @@ import kotlinx.coroutines.withContext
 class NotificationRulesRepositoryImpl
 @Inject
 constructor(
-    private val notificationManager: NotificationManager,
     private val freeformRuleRepository: FreeformRuleRepository,
     private val installedAppsRepository: InstalledAppsRepository,
     private val contactsRepository: ContactsRepository,
     private val conversationPartnersRepository: ConversationPartnersRepository,
-    private val contentResolver: ContentResolver,
+    private val perUserServicesRepository: PerUserServicesRepository,
     @Application private val applicationContext: Context,
     @Application private val applicationScope: CoroutineScope,
     @Main private val mainDispatcher: CoroutineDispatcher,
+    @Background private val backgroundScope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     @NotificationRulesLog logBuffer: LogBuffer,
 ) : NotificationRulesRepository, CoreStartable {
     private val logger = Logger(logBuffer, "RulesRepository")
 
     override var rules = mutableStateListOf<RuleModel>()
+        private set
 
-    private val availableRuleIds = mutableStateListOf<Int>().apply { addAll(RULE_ID_RANGE) }
+    private val availableRuleIds = mutableStateListOf<Int>()
 
     override fun start() {
-        if (!NmContextualDisplayLaunch.isEnabled) {
+        if (!NotificationRulesUi.isEnabled) {
+            return
+        }
+
+        backgroundScope.launch {
+            snapshotFlow { perUserServicesRepository.notificationManager }
+                .collect {
+                    // Re-fetch the rules any time NotificationManager changes
+                    fetchCurrentRules()
+                }
+        }
+    }
+
+    override fun fetchCurrentRules() {
+        if (!NotificationRulesUi.isEnabled) {
             return
         }
 
         applicationScope.launch {
-            // TODO: b/478225883 & b/493539998 - Don't fetch the rules until private storage is
-            // unlocked, since some information (like contact information) is only available after
-            // first unlock.
-            val initialRules = withContext(backgroundDispatcher) { fetchInitialRules() }
-            val initialRuleIds = initialRules.map { it.id }
+            val currentRules =
+                withContext(backgroundDispatcher) { fetchCurrentRulesFromNotificationManager() }
+            val currentRuleIds = currentRules.map { it.id }
 
-            // Modify `rules` on the main thread so order is guaranteed.
+            // Modify `rules` & `availableRuleIds` on the main thread so order is guaranteed.
             rules.clear()
-            rules.addAll(initialRules)
+            rules.addAll(currentRules)
 
-            availableRuleIds.removeAll(initialRuleIds)
+            val currentAvailableRuleIds: List<Int> =
+                mutableListOf<Int>().apply {
+                    addAll(RULE_ID_RANGE)
+                    removeAll(currentRuleIds)
+                }
+            availableRuleIds.clear()
+            availableRuleIds.addAll(currentAvailableRuleIds)
         }
     }
 
-    private suspend fun fetchInitialRules(): List<RuleModel> {
-        return notificationManager.notificationRules
+    private suspend fun fetchCurrentRulesFromNotificationManager(): List<RuleModel> {
+        NotificationRulesUi.expectInNewMode()
+
+        val currentNotificationManager = perUserServicesRepository.notificationManager
+        if (currentNotificationManager == null) {
+            logger.e({ "Null NotificationManager when trying to fetch rules" }) {}
+            return emptyList()
+        }
+
+        return currentNotificationManager.notificationRules
             .filter {
                 val isValidAction = validPrimaryActionValues.contains(it.action.primaryAction)
                 if (!isValidAction) {
@@ -110,11 +137,15 @@ constructor(
         action: ActionModel,
         text: String,
     ): ResponseModel<DraftRuleModel> {
+        NotificationRulesUi.expectInNewMode()
+
         return freeformRuleRepository.createDraftRuleFromFreeformText(action, text)
     }
 
     override suspend fun saveRule(rule: DraftRuleModel): Boolean {
-        NmContextualDisplayLaunch.expectInNewMode()
+        if (NotificationRulesUi.isUnexpectedlyInLegacyMode()) {
+            return false
+        }
 
         return when (rule) {
             is DraftRuleModel.New -> createNewRule(rule)
@@ -123,12 +154,19 @@ constructor(
     }
 
     private suspend fun createNewRule(newRule: DraftRuleModel.New): Boolean {
+        val currentNotificationManager = perUserServicesRepository.notificationManager
+        if (currentNotificationManager == null) {
+            logger.e({ "Null NotificationManager when trying to create rule" }) {}
+            return false
+        }
+
         val position = 0
         val formedRule = newRule.toFullRule(id = generateIdForNewRule())
         val externalRule = formedRule.toExternalRuleFormat()
         val savedRule =
             withContext(backgroundDispatcher) {
-                val createdRule = notificationManager.addNotificationRule(externalRule, position)
+                val createdRule =
+                    currentNotificationManager.addNotificationRule(externalRule, position)
                 createdRule?.toInternalModel()
             }
 
@@ -143,11 +181,17 @@ constructor(
     }
 
     private suspend fun updateExistingRule(updatedRule: DraftRuleModel.PreExisting): Boolean {
+        val currentNotificationManager = perUserServicesRepository.notificationManager
+        if (currentNotificationManager == null) {
+            logger.e({ "Null NotificationManager when trying to update rule" }) {}
+            return false
+        }
+
         val formedRule = updatedRule.toFullRule()
         val externalRule = formedRule.toExternalRuleFormat()
         val savedRule =
             withContext(backgroundDispatcher) {
-                val updatedRule = notificationManager.updateNotificationRule(externalRule)
+                val updatedRule = currentNotificationManager.updateNotificationRule(externalRule)
                 updatedRule?.toInternalModel()
             }
 
@@ -161,8 +205,43 @@ constructor(
         return savedRule != null
     }
 
+    override suspend fun deleteRule(ruleId: Int): Boolean {
+        NotificationRulesUi.expectInNewMode()
+
+        val currentNotificationManager = perUserServicesRepository.notificationManager
+        if (currentNotificationManager == null) {
+            logger.e({ "Null NotificationManager when trying to delete rule" }) {}
+            return false
+        }
+
+        val wasDeletedSuccessfully =
+            withContext(backgroundDispatcher) {
+                currentNotificationManager.removeNotificationRule(ruleId)
+            }
+        if (wasDeletedSuccessfully) {
+            withContext(mainDispatcher) {
+                val deletedInternally = rules.removeIf { it.id == ruleId }
+                if (deletedInternally) {
+                    logger.i({ "Successfully deleted rule with id=$int1" }) { int1 = ruleId }
+                } else {
+                    logger.w({
+                        "Rule with id=$int1 successfully deleted in NotificationManager " +
+                            "but was not present internally"
+                    }) {
+                        int1 = ruleId
+                    }
+                }
+            }
+        } else {
+            logger.e({ "Unable to delete rule with id=$int1" }) { int1 = ruleId }
+        }
+        return wasDeletedSuccessfully
+    }
+
     @MainThread // Keep on the main thread so that two rules can't take the same ID
     private fun generateIdForNewRule(): Int {
+        NotificationRulesUi.expectInNewMode()
+
         if (availableRuleIds.isEmpty()) {
             // TODO: b/478225883 - In the UI, don't allow a user to start creating a rule if they're
             //  already maxed out.
@@ -182,6 +261,8 @@ constructor(
                 } else {
                     null
                 },
+            conditions = this.conditions.toInternalModel(),
+            isSystemRule = NotificationRule.isSystemRule(this.id),
         )
     }
 
@@ -193,7 +274,8 @@ constructor(
                         contacts = this.contacts,
                         conversationPartnerIds = this.shortcutIds,
                     ),
-                includedApps = this.includedPackageUids.toIncludedAppsModel(),
+                includedApps = this.includedPackageUids.toAppsListModel(),
+                excludedApps = this.excludedPackageUids.toAppsListModel(),
                 keywords = this.keywords.toKeywordsModel(),
             )
         return if (filterModel.hasContent) {
@@ -205,9 +287,9 @@ constructor(
 
     private suspend fun createPeopleModel(
         contacts: List<Uri>,
-        conversationPartnerIds: List<String>,
+        conversationPartnerIds: List<NotificationRule.PerUserPackageIdentifier>,
     ): PeopleModel? {
-        val contacts = contacts.mapNotNull { contactsRepository.lookupContact(it, contentResolver) }
+        val contacts = contacts.mapNotNull { contactsRepository.lookupContact(it) }
         val conversationPartners =
             conversationPartnerIds.mapNotNull {
                 conversationPartnersRepository.lookupConversationPartner(it)
@@ -218,13 +300,12 @@ constructor(
         return PeopleModel(contacts + conversationPartners)
     }
 
-    private suspend fun List<Int>.toIncludedAppsModel(): IncludedAppsModel? {
-        val includedApps =
-            this.mapNotNull { installedAppsRepository.lookupApp(it, applicationContext) }
-        if (includedApps.isEmpty()) {
+    private suspend fun List<Int>.toAppsListModel(): AppsListModel? {
+        val apps = this.flatMap { installedAppsRepository.lookupApp(it, applicationContext) }
+        if (apps.isEmpty()) {
             return null
         }
-        return IncludedAppsModel(includedApps)
+        return AppsListModel(apps)
     }
 
     private fun List<String>.toKeywordsModel(): KeywordsModel? {

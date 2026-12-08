@@ -23,6 +23,11 @@ import androidx.annotation.VisibleForTesting
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
+import com.android.systemui.notifications.stack.shared.BUCKET_HEADS_UP
+import com.android.systemui.notifications.stack.shared.BUCKET_MEDIA_CONTROLS
+import com.android.systemui.notifications.stack.shared.BUCKET_TOP_ONGOING
+import com.android.systemui.notifications.stack.shared.BUCKET_TOP_UNSEEN
+import com.android.systemui.notifications.stack.shared.PriorityBucket
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -33,17 +38,16 @@ import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.notification.domain.interactor.SeenNotificationsInteractor
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
-import com.android.systemui.statusbar.notification.shared.NotificationMinimalism
 import com.android.systemui.statusbar.policy.SplitShadeStateController
 import com.android.systemui.util.Compile
 import com.android.systemui.util.children
+import com.android.systemui.util.kotlin.collectDirect
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.properties.Delegates.notNull
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val TAG = "NotifStackSizeCalc"
@@ -84,7 +88,7 @@ constructor(
 
     /** Whether we allow keyguard to show less important notifications above the shelf. */
     private val limitLockScreenToOneImportant
-        get() = NotificationMinimalism.isEnabled && minimalismSettingEnabled
+        get() = minimalismSettingEnabled
 
     /** Minimum space between two notifications, see [calculateGapAndDividerHeight]. */
     private var dividerHeight by notNull<Float>()
@@ -100,9 +104,7 @@ constructor(
 
     init {
         updateResources()
-        if (NotificationMinimalism.isEnabled) {
-            scope.launch { trackLockScreenNotificationMinimalismSettingChanges() }
-        }
+        scope.launch { trackLockScreenNotificationMinimalismSettingChanges() }
     }
 
     private fun allowedByPolicy(stackHeight: StackHeight): Boolean =
@@ -207,12 +209,17 @@ constructor(
         // TODO: Avoid making this split shade assumption by simply checking the stack for media
         val isMediaShowing = mediaDataManager.hasActiveMedia()
         val isSplitShade =
-            if (SceneContainerFlag.isEnabled) shadeModeInteractor.isSplitShade
-            else splitShadeStateController.shouldUseSplitNotificationShade(resources)
+            if (SceneContainerFlag.isEnabled) {
+                shadeModeInteractor.isSplitShade
+            } else {
+                splitShadeStateController.shouldUseSplitNotificationShade(resources)
+            }
         val isMediaShowingInStack = isMediaShowing && !isSplitShade
 
         log { "\tGet maxNotifWithoutSavingSpace ---" }
-        val maxNotifWithoutSavingSpace =
+        // stackHeightSequence has N+1 entries, so getting the last index ID is equivalent to
+        // getting the notification count.
+        val notifCountWithoutSavingSpace =
             stackHeightSequence.lastIndexWhile { heightResult ->
                 allowedByPolicy(heightResult) &&
                     canStackFitInSpace(
@@ -225,7 +232,7 @@ constructor(
         // How many notifications we can show at heightWithoutLockscreenConstraints
         val minCountAtHeightWithoutConstraints = if (isMediaShowingInStack) 2 else 1
         log {
-            "\t---maxNotifWithoutSavingSpace=$maxNotifWithoutSavingSpace " +
+            "\t---notifCountWithoutSavingSpace=$notifCountWithoutSavingSpace " +
                 "isMediaShowing=$isMediaShowing" +
                 "isMediaShowingInStack=$isMediaShowingInStack" +
                 "minCountAtHeightWithoutConstraints=$minCountAtHeightWithoutConstraints"
@@ -233,15 +240,21 @@ constructor(
         log { "\n" }
 
         var maxNotifications: Int
-        if (maxNotifWithoutSavingSpace >= minCountAtHeightWithoutConstraints) {
+        if (notifCountWithoutSavingSpace == stack.showableChildren().count()) {
             saveSpaceOnLockscreen = false
-            maxNotifications = maxNotifWithoutSavingSpace
+            maxNotifications = notifCountWithoutSavingSpace
+            log { "\tDo NOT save space. All notifications fit" }
+        } else if (notifCountWithoutSavingSpace >= minCountAtHeightWithoutConstraints) {
+            saveSpaceOnLockscreen = false
+            maxNotifications = notifCountWithoutSavingSpace
             log {
-                "\tDo NOT save space. maxNotifications=maxNotifWithoutSavingSpace=$maxNotifications"
+                "\tDo NOT save space. notifCountWithoutSavingSpace=$notifCountWithoutSavingSpace"
             }
         } else {
             log { "\tSAVE space ---" }
             saveSpaceOnLockscreen = true
+            // stackHeightSequence has N+1 entries, so getting the last index ID is equivalent to
+            // getting the notification count.
             maxNotifications =
                 stackHeightSequence.lastIndexWhile { heightResult ->
                     allowedByPolicy(heightResult) &&
@@ -335,23 +348,24 @@ constructor(
     }
 
     data class SpaceNeeded(
-        // Float height of spaceNeeded when showing heads up layout for FSI HUNs.
+        /** Float height of spaceNeeded when showing heads up layout for FSI HUNs. */
         val whenEnoughSpace: Float,
 
-        // Float height of space needed when showing collapsed layout for FSI HUNs.
+        /** Float height of space needed when showing collapsed layout for FSI HUNs. */
         val whenSavingSpace: Float,
     )
 
     private data class StackHeight(
-        // Float height with ith max notifications (not including shelf)
+        /** Float height with max notifications (not including shelf). */
         val notifsHeight: Float,
 
-        // Float height with ith max notifications
-        // (not including shelf, using collapsed layout for FSI HUN)
+        /** Float height with max notifications (not including shelf, using collapsed layout). */
         val notifsHeightSavingSpace: Float,
 
-        // Float height of shelf (0 if shelf is not showing), and space before the shelf that
-        // changes during the lockscreen <=> full shade transition.
+        /**
+         * Float height of shelf (0 if shelf is not showing), and space before the shelf that
+         * changes during the lockscreen <=> full shade transition.
+         */
         val shelfHeightWithSpaceBefore: Float,
 
         /** Whether the stack should actually be forced into the shelf before this height. */
@@ -359,8 +373,7 @@ constructor(
     )
 
     private suspend fun trackLockScreenNotificationMinimalismSettingChanges() {
-        if (NotificationMinimalism.isUnexpectedlyInLegacyMode()) return
-        seenNotificationsInteractor.isLockScreenNotificationMinimalismEnabled().collectLatest {
+        seenNotificationsInteractor.isLockScreenNotificationMinimalismEnabled().collectDirect {
             if (it != minimalismSettingEnabled) {
                 minimalismSettingEnabled = it
             }
@@ -446,7 +459,7 @@ constructor(
     fun updateResources() {
         maxKeyguardNotifications =
             infiniteIfNegative(resources.getInteger(R.integer.keyguard_max_notification_count))
-        maxNotificationsExcludesMedia = NotificationMinimalism.isEnabled
+        maxNotificationsExcludesMedia = true
 
         dividerHeight =
             max(1f, resources.getDimensionPixelSize(R.dimen.notification_divider_height).toFloat())

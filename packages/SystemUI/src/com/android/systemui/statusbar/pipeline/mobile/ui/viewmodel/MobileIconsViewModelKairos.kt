@@ -33,13 +33,13 @@ import com.android.systemui.kairos.allOf
 import com.android.systemui.kairos.buildSpec
 import com.android.systemui.kairos.combine
 import com.android.systemui.kairos.flatMap
-import com.android.systemui.kairos.flatten
 import com.android.systemui.kairos.map
 import com.android.systemui.kairos.mapValues
 import com.android.systemui.kairos.stateOf
 import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.TableLogBufferFactory
+import com.android.systemui.statusbar.connectivity.ui.MobileContextProvider
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos
@@ -53,13 +53,15 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconMod
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileViewLogger
 import com.android.systemui.statusbar.pipeline.mobile.ui.VerboseMobileViewLogger
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.MobileContentDescription
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.MobileContentDescriptionComponents
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.NetworkType
 import com.android.systemui.statusbar.pipeline.mobile.ui.view.ModernStatusBarMobileView
 import com.android.systemui.statusbar.pipeline.shared.ConnectivityConstants
 import com.android.systemui.statusbar.pipeline.shared.data.model.DataActivityModel
 import com.android.systemui.util.composable.kairos.toComposeState
-import com.android.systemui.util.lifecycle.kairos.KairosBuilder
+import com.android.systemui.util.lifecycle.kairos.BaseKairosActivatableWithBuilder
 import com.android.systemui.util.lifecycle.kairos.buildColdConflatedFlow
-import com.android.systemui.util.lifecycle.kairos.kairosBuilder
+import com.android.systemui.util.lifecycle.kairos.buildIncremental
 import dagger.Provides
 import dagger.multibindings.ElementsIntoSet
 import javax.inject.Inject
@@ -80,9 +82,10 @@ constructor(
     private val interactor: MobileIconsInteractorKairos,
     private val airplaneModeInteractor: AirplaneModeInteractor,
     private val constants: ConnectivityConstants,
+    private val mobileContextProvider: MobileContextProvider,
     private val logFactory: TableLogBufferFactory,
     private val context: Context,
-) : KairosBuilder by kairosBuilder() {
+) : BaseKairosActivatableWithBuilder() {
 
     val activeSubscriptionId: State<Int?> =
         interactor.activeDataIconInteractor.map { it?.subscriptionId }
@@ -92,29 +95,21 @@ constructor(
             subscriptions.map { it.subscriptionId }
         }
 
-    val icons: Incremental<Int, MobileIconViewModelKairos> = buildIncremental {
-        interactor.icons
-            .mapValues { (subId, icon) -> buildSpec { commonViewModel(subId, icon) } }
-            .applyLatestSpecForKey(name = nameTag("MobileIconsViewModelKairos.icons"))
-    }
-
-    /** Whether the mobile sub that's displayed first visually is showing its network type icon. */
-    val firstMobileSubShowingNetworkTypeIcon: State<Boolean> = buildState {
-        combine(subscriptionIds.map { it.lastOrNull() }, icons) { lastId, icons ->
-                icons[lastId]?.networkTypeIcon?.map { it != null } ?: stateOf(false)
-            }
-            .flatten()
-    }
-
-    private val iconsAreAllVisible: State<Boolean> =
-        icons.flatMap { icons ->
-            icons.map { (_, icon) -> icon.isVisible }.combine { visStates -> visStates.all { it } }
+    val icons: Incremental<Int, MobileIconViewModelKairos> =
+        builder.buildIncremental(name = "icons") {
+            interactor.icons
+                .mapValues { (subId, icon) -> buildSpec { commonViewModel(subId, icon) } }
+                .applyLatestSpecForKey(name = nameTag("MobileIconsViewModelKairos.icons"))
         }
+
+    private val iconsAreAllVisible: State<Boolean> = icons.flatMap { icons ->
+        icons.map { (_, icon) -> icon.isVisible }.combine { visStates -> visStates.all { it } }
+    }
 
     val isStackable: State<Boolean> = allOf(iconsAreAllVisible, interactor.isStackable)
 
     @SuppressLint("FlowExposedFromViewModel") // not consumed by compose
-    val isStackableFlow: Flow<Boolean> = buildColdConflatedFlow(isStackable)
+    val isStackableFlow: Flow<Boolean> = builder.buildColdConflatedFlow(isStackable)
 
     @Deprecated("Access view-models directly from \"icons\" property instead.")
     fun viewModelForSub(
@@ -142,7 +137,9 @@ constructor(
                 interactor.icons.map { it[subId] }
 
             fun <T> latest(default: T, block: MobileIconInteractorKairos.() -> State<T>): State<T> =
-                iconInteractorState.flatMap { it?.block() ?: stateOf(default) }
+                iconInteractorState.flatMap {
+                    it?.block() ?: stateOf(default)
+                }
 
             override val tableLogBuffer: TableLogBuffer =
                 logFactory.getOrCreate(tableBufferLogName(subId), MOBILE_CONNECTION_BUFFER_SIZE)
@@ -192,10 +189,15 @@ constructor(
             override val subscriptionId: Int = subId
             override val isVisible: State<Boolean> = latest(false) { isVisible }
             override val icon: State<SignalIconModel> = latest(SignalIconModel.DEFAULT) { icon }
+            override val contentDescriptionComponents: State<MobileContentDescriptionComponents?> =
+                latest(null) { contentDescriptionComponents }
             override val contentDescription: State<MobileContentDescription?> =
                 latest(null) { contentDescription }
             override val roaming: State<Boolean> = latest(false) { roaming }
-            override val networkTypeIcon: State<Icon.Resource?> = latest(null) { networkTypeIcon }
+            override val mobileContext by lazy {
+                mobileContextProvider.getMobileContextForSub(subId, context)
+            }
+            override val networkTypeIcon: State<NetworkType?> = latest(null) { networkTypeIcon }
             override val networkTypeBackground: State<Icon.Resource?> =
                 latest(null) { networkTypeBackground }
             override val activityInVisible: State<Boolean> = latest(false) { activityInVisible }
@@ -210,6 +212,8 @@ constructor(
                 subscriptionId = subId,
                 iconInteractor = iconInteractor,
                 airplaneModeInteractor = airplaneModeInteractor,
+                mobileContextProvider = mobileContextProvider,
+                applicationContext = context,
                 constants = constants,
             )
         }

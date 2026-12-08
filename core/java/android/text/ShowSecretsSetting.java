@@ -24,6 +24,7 @@ import android.annotation.SuppressLint;
 import android.annotation.TestApi;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
+import android.compat.annotation.Overridable;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
@@ -32,8 +33,6 @@ import android.os.Build;
 import android.os.UserHandle;
 import android.provider.Settings.Secure;
 
-import com.android.text.flags.Flags;
-
 import java.util.Objects;
 import java.util.concurrent.Executor;
 
@@ -41,7 +40,6 @@ import java.util.concurrent.Executor;
  * This is the API surface for interacting with the settings that determine whether characters in
  * password inputs or other secret fields are echoed briefly or hidden immediately.
  */
-@FlaggedApi(Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
 @SuppressLint("PackageLayering")
 public final class ShowSecretsSetting {
     private static final int SHOW = 1;
@@ -52,8 +50,6 @@ public final class ShowSecretsSetting {
     /**
      * If enabled system services and SDKs will use the new split settings instead of {@link
      * android.provider.Settings.System#TEXT_SHOW_PASSWORD}.
-     *
-     * @hide
      */
     @ChangeId
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
@@ -92,7 +88,6 @@ public final class ShowSecretsSetting {
      *
      * @param context The Context to access.
      * @param shouldShow Set to {@code true} if characters should be shown/echoed briefly.
-     * @hide
      */
     @TestApi
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
@@ -110,7 +105,6 @@ public final class ShowSecretsSetting {
      *
      * @param context The Context to access.
      * @param shouldShow Set to {@code true} if characters should be shown/echoed briefly.
-     * @hide
      */
     @TestApi
     @RequiresPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
@@ -126,19 +120,32 @@ public final class ShowSecretsSetting {
      * Registers a callback to be notified when show password settings change. The callback will be
      * invoked on the main thread.
      *
+     * <p>See {@link #registerCallback(Context, Executor, Runnable)} regarding context lifetime
+     * management.
+     *
      * @param context The context used to access settings.
      * @param callback The callback to invoke.
      * @return A runnable that unregisters the callback when run.
      */
     @SuppressLint("PairedRegistration")
     @NonNull
-    public static Runnable registerCallback(
-            @NonNull Context context, @NonNull Runnable callback) {
+    public static Runnable registerCallback(@NonNull Context context, @NonNull Runnable callback) {
         return registerCallback(context, context.getMainExecutor(), callback);
     }
 
     /**
      * Registers a callback to be notified when show password settings change.
+     *
+     * <p>Note: To avoid unintentionally extending the lifetime of the provided context, the actual
+     * observer registration is performed using the {@link Context#getApplicationContext()
+     * application context} (or a user-specific context derived from it), rather than holding a
+     * strong reference to the provided {@code context}. However, the user ID of the provided {@code
+     * context} is preserved to ensure the correct user's settings are monitored. As a fallback, if
+     * the application context is null (which typically only occurs in mocked contexts during tests
+     * or during very early process initialization), the provided context is used directly. Callers
+     * should ensure that in this fallback scenario, the provided context is not an Activity or
+     * other short-lived context, as it may result in extending its lifetime indefinitely if the
+     * returned runnable is kept alive.
      *
      * @param context The context used to access settings.
      * @param executor The executor on which to invoke the callback.
@@ -161,7 +168,18 @@ public final class ShowSecretsSetting {
                         executor.execute(callback);
                     }
                 };
-        ContentResolver resolver = context.getContentResolver();
+
+        Context appContext = context.getApplicationContext();
+        Context userAppContext = context;
+        if (appContext != null) {
+            if (appContext.getUser().equals(context.getUser())) {
+                userAppContext = appContext;
+            } else {
+                userAppContext = appContext.createContextAsUser(context.getUser(), 0);
+            }
+        }
+
+        ContentResolver resolver = userAppContext.getContentResolver();
         resolver.registerContentObserver(
                 Secure.getUriFor(Secure.TEXT_SHOW_PASSWORD_TOUCH), true, observer);
         resolver.registerContentObserver(

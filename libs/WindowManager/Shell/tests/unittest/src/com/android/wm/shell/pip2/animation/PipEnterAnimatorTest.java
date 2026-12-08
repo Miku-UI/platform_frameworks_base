@@ -32,7 +32,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Resources;
 import android.graphics.Matrix;
 import android.graphics.Rect;
-import android.platform.test.annotations.EnableFlags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.FlagsParameterization;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.TestableLooper;
@@ -44,7 +44,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.wm.shell.Flags;
 import com.android.wm.shell.pip2.PipSurfaceTransactionHelper;
-import com.android.wm.shell.pip2.phone.PipAppIconOverlay;
+import com.android.wm.shell.shared.pip.PipContentOverlay;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -63,7 +63,7 @@ import java.util.List;
  */
 @SmallTest
 @TestableLooper.RunWithLooper
-@EnableFlags(Flags.FLAG_ENABLE_PIP2)
+@RequiresFlagsEnabled(Flags.FLAG_ENABLE_PIP2)
 @RunWith(ParameterizedAndroidJunit4.class)
 public class PipEnterAnimatorTest {
     @Mock private Context mMockContext;
@@ -74,7 +74,7 @@ public class PipEnterAnimatorTest {
     @Mock private SurfaceControl.Transaction mMockFinishTransaction;
     @Mock private Runnable mMockStartCallback;
     @Mock private Runnable mMockEndCallback;
-    @Mock private PipAppIconOverlay mMockPipAppIconOverlay;
+    @Mock private PipContentOverlay mMockPipAppIconOverlay;
     @Mock private SurfaceControl mMockAppIconOverlayLeash;
     @Mock private ActivityInfo mMockActivityInfo;
 

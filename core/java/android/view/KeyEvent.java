@@ -20,6 +20,7 @@ import static android.os.IInputConstants.INPUT_EVENT_FLAG_IS_ACCESSIBILITY_EVENT
 import static android.view.Display.INVALID_DISPLAY;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -79,10 +80,6 @@ import java.util.concurrent.TimeUnit;
  * like {@link android.view.inputmethod.EditorInfo#IME_ACTION_DONE} if you need
  * specific interaction with the software keyboard, as it gives more visibility to
  * the user as to how your application will react to key presses.
- * </p><p>
- * When interacting with an IME, the framework may deliver key events
- * with the special action {@link #ACTION_MULTIPLE} that either specifies
- * that single repeated key code or a sequence of characters to insert.
  * </p><p>
  * In general, the framework cannot guarantee that the key events it delivers
  * to a view always constitute complete key sequences since some events may be dropped
@@ -1392,16 +1389,36 @@ public class KeyEvent extends InputEvent implements Parcelable {
      */
     @FlaggedApi(Flags.FLAG_ENABLE_NEW_26Q2_KEYCODES)
     public static final int KEYCODE_CONTEXTUAL_INSERT = 340;
+    /**
+     * Key code constant: Contextual Query key.
+     * <p>
+     * Introduced by HUTRR119, triggers contextual suggestions on active or
+     * hovered screen elements (e.g. an image or a paragraph) to discover
+     * available actions.
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_NEW_26Q3_KEYCODES)
+    public static final int KEYCODE_CONTEXTUAL_QUERY = 341;
+
+    /**
+     * Key code constant: Crown key on Wear devices.
+     * <p>
+     * This key is typically consumed by the system. However, foreground
+     * applications can intercept it and override its behavior if they have the
+     * {@link android.Manifest.permission#OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW}
+     * permission, which is only granted to platform-signed or privileged
+     * preinstalled system applications.
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_NEW_27Q2_KEYCODES)
+    public static final int KEYCODE_STEM_CROWN = 342;
 
     /**
      * Integer value of the last KEYCODE. Increases as new keycodes are added to KeyEvent.
-     * @hide
      */
     @TestApi
     @SuppressWarnings("FlaggedApi")
-    public static final int LAST_KEYCODE = KEYCODE_CONTEXTUAL_INSERT;
+    public static final int LAST_KEYCODE = KEYCODE_STEM_CROWN;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"KEYCODE_"}, value = {
             KEYCODE_UNKNOWN,
             KEYCODE_SOFT_LEFT,
@@ -1744,6 +1761,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
             KEYCODE_ACCESSIBILITY,
             KEYCODE_CONTEXTUAL_SEARCH,
             KEYCODE_CONTEXTUAL_INSERT,
+            KEYCODE_CONTEXTUAL_QUERY,
+            KEYCODE_STEM_CROWN,
     })
     @Retention(RetentionPolicy.SOURCE)
     @interface KeyCode {}
@@ -1831,7 +1850,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
     @Deprecated
     public static final int ACTION_MULTIPLE         = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"ACTION_"}, value = {
             ACTION_DOWN,
             ACTION_UP,
@@ -1843,24 +1862,24 @@ public class KeyEvent extends InputEvent implements Parcelable {
     /**
      * SHIFT key locked in CAPS mode.
      * Reserved for use by {@link MetaKeyKeyListener} for a published constant in its API.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int META_CAP_LOCKED = 0x100;
 
     /**
      * ALT key locked.
      * Reserved for use by {@link MetaKeyKeyListener} for a published constant in its API.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int META_ALT_LOCKED = 0x200;
 
     /**
      * SYM key locked.
      * Reserved for use by {@link MetaKeyKeyListener} for a published constant in its API.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int META_SYM_LOCKED = 0x400;
 
@@ -1868,8 +1887,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * Text is in selection mode.
      * Reserved for use by {@link MetaKeyKeyListener} for a private unpublished constant
      * in its API that is currently being retained for legacy reasons.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int META_SELECTING = 0x800;
 
@@ -2028,7 +2047,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      */
     public static final int META_SCROLL_LOCK_ON = 0x400000;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"META_"}, value = {
             META_CAP_LOCKED,
             META_ALT_LOCKED,
@@ -2171,35 +2190,33 @@ public class KeyEvent extends InputEvent implements Parcelable {
     /**
      * This flag indicates that this event was modified by or generated from an accessibility
      * service. Value = 0x800
-     * @hide
      */
     @TestApi
     public static final int FLAG_IS_ACCESSIBILITY_EVENT = INPUT_EVENT_FLAG_IS_ACCESSIBILITY_EVENT;
 
     /**
      * Signifies that the key is being predispatched.
-     * @hide
      */
+    @Hide
     public static final int FLAG_PREDISPATCH = 0x20000000;
 
     /**
      * Private control to determine when an app is tracking a key sequence.
-     * @hide
      */
+    @Hide
     public static final int FLAG_START_TRACKING = 0x40000000;
 
     /**
      * Private flag that indicates when the system has detected that this key event
      * may be inconsistent with respect to the sequence of previously delivered key events,
      * such as when a key up event is sent but the key was not down.
-     *
-     * @hide
      * @see #isTainted
      * @see #setTainted
      */
+    @Hide
     public static final int FLAG_TAINTED = IInputConstants.INPUT_EVENT_FLAG_TAINTED;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_WOKE_HERE,
             FLAG_SOFT_KEYBOARD,
@@ -2354,8 +2371,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
     /**
      * Create a new key event.
      *
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      */
     public KeyEvent(int action, int code) {
@@ -2371,8 +2387,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * at which this key code originally went down.
      * @param eventTime The time (in {@link android.os.SystemClock#uptimeMillis})
      * at which this event happened.
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      * @param repeat A repeat count for down events (> 0 if this is after the
      * initial down) or event count for multiple events.
@@ -2391,8 +2406,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * at which this key code originally went down.
      * @param eventTime The time (in {@link android.os.SystemClock#uptimeMillis})
      * at which this event happened.
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      * @param repeat A repeat count for down events (> 0 if this is after the
      * initial down) or event count for multiple events.
@@ -2411,8 +2425,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * at which this key code originally went down.
      * @param eventTime The time (in {@link android.os.SystemClock#uptimeMillis})
      * at which this event happened.
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      * @param repeat A repeat count for down events (> 0 if this is after the
      * initial down) or event count for multiple events.
@@ -2434,8 +2447,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * at which this key code originally went down.
      * @param eventTime The time (in {@link android.os.SystemClock#uptimeMillis})
      * at which this event happened.
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      * @param repeat A repeat count for down events (> 0 if this is after the
      * initial down) or event count for multiple events.
@@ -2458,8 +2470,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * at which this key code originally went down.
      * @param eventTime The time (in {@link android.os.SystemClock#uptimeMillis})
      * at which this event happened.
-     * @param action Action code: either {@link #ACTION_DOWN},
-     * {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * @param action Action code: either {@link #ACTION_DOWN} or {@link #ACTION_UP}.
      * @param code The key code.
      * @param repeat A repeat count for down events (> 0 if this is after the
      * initial down) or event count for multiple events.
@@ -2577,9 +2588,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Obtains a (potentially recycled) key event. Used by native code to create a Java object.
-     *
-     * @hide
      */
+    @Hide
     private static KeyEvent obtain(int id, long downTimeNanos, long eventTimeNanos, int action,
             int code, int repeat, int metaState,
             int deviceId, int scancode, int flags, int source, int displayId, @Nullable byte[] hmac,
@@ -2604,9 +2614,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Obtains a (potentially recycled) key event.
-     *
-     * @hide
      */
+    @Hide
     public static KeyEvent obtain(long downTime, long eventTime, int action,
             int code, int repeat, int metaState,
             int deviceId, int scanCode, int flags, int source, int displayId, String characters) {
@@ -2618,9 +2627,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Obtains a (potentially recycled) key event.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static KeyEvent obtain(long downTime, long eventTime, int action,
             int code, int repeat, int metaState,
@@ -2635,9 +2643,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Obtains a (potentially recycled) copy of another key event.
-     *
-     * @hide
      */
+    @Hide
     public static KeyEvent obtain(KeyEvent other) {
         KeyEvent ev = obtain();
         ev.mId = other.mId;
@@ -2657,7 +2664,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
         return ev;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public KeyEvent copy() {
         return obtain(this);
@@ -2667,9 +2674,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * Recycles a key event.
      * Key events should only be recycled if they are owned by the system since user
      * code expects them to be essentially immutable, "tracking" notwithstanding.
-     *
-     * @hide
      */
+    @Hide
     @Override
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public final void recycle() {
@@ -2685,13 +2691,13 @@ public class KeyEvent extends InputEvent implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final void recycleIfNeededAfterDispatch() {
         // Do nothing.
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int getId() {
         return mId;
@@ -2771,13 +2777,13 @@ public class KeyEvent extends InputEvent implements Parcelable {
         return event;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final boolean isTainted() {
         return (mFlags & FLAG_TAINTED) != 0;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final void setTainted(boolean tainted) {
         mFlags = tainted ? mFlags | FLAG_TAINTED : mFlags & ~FLAG_TAINTED;
@@ -2790,8 +2796,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * @return If the action is ACTION_DOWN, returns true; else false.
      *
      * @deprecated
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     @Deprecated public final boolean isDown() {
         return mAction == ACTION_DOWN;
@@ -2803,7 +2809,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
         return isSystemKey(mKeyCode);
     }
 
-    /** @hide */
+    @Hide
     public final boolean isWakeKey() {
         return isWakeKey(mKeyCode);
     }
@@ -2851,9 +2857,10 @@ public class KeyEvent extends InputEvent implements Parcelable {
         }
     }
 
-    /** Whether key will, by default, trigger a click on the focused view.
-     * @hide
+    /**
+     * Whether key will, by default, trigger a click on the focused view.
      */
+    @Hide
     @UnsupportedAppUsage
     public static final boolean isConfirmKey(int keyCode) {
         switch (keyCode) {
@@ -2903,9 +2910,10 @@ public class KeyEvent extends InputEvent implements Parcelable {
         return false;
     }
 
-    /** Is this a system key? System keys can not be used for menu shortcuts.
-     * @hide
+    /**
+     * Is this a system key? System keys can not be used for menu shortcuts.
      */
+    @Hide
     public static final boolean isSystemKey(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_MENU:
@@ -2947,13 +2955,15 @@ public class KeyEvent extends InputEvent implements Parcelable {
             case KeyEvent.KEYCODE_ACCESSIBILITY:
             case KeyEvent.KEYCODE_CONTEXTUAL_SEARCH:
             case KeyEvent.KEYCODE_CONTEXTUAL_INSERT:
+            case KeyEvent.KEYCODE_CONTEXTUAL_QUERY:
+            case KeyEvent.KEYCODE_STEM_CROWN:
                 return true;
         }
 
         return false;
     }
 
-    /** @hide */
+    @Hide
     public static final boolean isWakeKey(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_CAMERA:
@@ -2964,17 +2974,18 @@ public class KeyEvent extends InputEvent implements Parcelable {
             case KeyEvent.KEYCODE_STEM_3:
             case KeyEvent.KEYCODE_WAKEUP:
             case KeyEvent.KEYCODE_STEM_PRIMARY:
+            case KeyEvent.KEYCODE_STEM_CROWN:
                 return true;
         }
         return false;
     }
 
-    /** @hide */
+    @Hide
     public static final boolean isMetaKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_META_LEFT || keyCode == KeyEvent.KEYCODE_META_RIGHT;
     }
 
-    /** @hide */
+    @Hide
     public static final boolean isAltKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT;
     }
@@ -2983,9 +2994,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * Returns whether the key code passed as argument is allowed for visible background users.
      * Visible background users are expected to run on secondary displays with certain limitations
      * on system keys.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isVisibleBackgroundUserAllowedKey(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_POWER:
@@ -3023,14 +3033,12 @@ public class KeyEvent extends InputEvent implements Parcelable {
         mSource = source;
     }
 
-    /** @hide */
     @TestApi
     @Override
     public final int getDisplayId() {
         return mDisplayId;
     }
 
-    /** @hide */
     @TestApi
     @Override
     public final void setDisplayId(int displayId) {
@@ -3099,8 +3107,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * Modifies the flags of the event.
      *
      * @param newFlags New flags for the event, replacing the entire value.
-     * @hide
      */
+    @Hide
     public final void setFlags(int newFlags) {
         mFlags = newFlags;
     }
@@ -3501,10 +3509,10 @@ public class KeyEvent extends InputEvent implements Parcelable {
     }
 
     /**
-     * Retrieve the action of this key event.  May be either
-     * {@link #ACTION_DOWN}, {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
+     * Retrieve the action of this key event.
      *
-     * @return The event action: ACTION_DOWN, ACTION_UP, or ACTION_MULTIPLE.
+     * @return the event action: either {@link #ACTION_DOWN},
+     *         {@link #ACTION_UP}, or {@link #ACTION_MULTIPLE}.
      */
     public final int getAction() {
         return mAction;
@@ -3520,9 +3528,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Set {@link #FLAG_CANCELED} flag for the key event.
-     *
-     * @hide
      */
+    @Hide
     @Override
     public final void cancel() {
         mFlags |= FLAG_CANCELED;
@@ -3593,11 +3600,10 @@ public class KeyEvent extends InputEvent implements Parcelable {
     }
 
     /**
-     * Retrieve the repeat count of the event.  For key down events,
+     * Retrieve the repeat count of the event.  For {@link #ACTION_DOWN} events,
      * this is the number of times the key has repeated with the first
-     * down starting at 0 and counting up from there.  For key up events,
-     * this is always equal to zero. For multiple key events,
-     * this is the number of down/up pairs that have occurred.
+     * down starting at 0 and counting up from there.  For {@link #ACTION_UP} events,
+     * this is always 0.
      *
      * @return The number of times the key has repeated.
      */
@@ -3612,8 +3618,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      *                 event.
      * @param eventTime The new event time (in {@link android.os.SystemClock#uptimeMillis}) of the
      *                  event.
-     * @hide
      */
+    @Hide
     public final void setTime(long downTime, long eventTime) {
         mDownTime = TimeUnit.NANOSECONDS.convert(downTime, TimeUnit.MILLISECONDS);
         mEventTime = TimeUnit.NANOSECONDS.convert(eventTime, TimeUnit.MILLISECONDS);
@@ -3657,9 +3663,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      * @return Returns the time this event occurred,
      * in the {@link android.os.SystemClock#uptimeMillis} time base but with
      * nanosecond (instead of millisecond) precision.
-     *
-     * @hide
      */
+    @Hide
     @Override
     public final long getEventTimeNanos() {
         return mEventTime;
@@ -3667,10 +3672,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Renamed to {@link #getDeviceId}.
-     *
-     * @hide
      * @deprecated use {@link #getDeviceId()} instead.
      */
+    @Hide
     @Deprecated
     public final int getKeyboardDevice() {
         return mDeviceId;
@@ -3833,7 +3837,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
 
     /**
      * Deliver this key event to a {@link Callback} interface.  If this is
-     * an ACTION_MULTIPLE event and it is not handled, then an attempt will
+     * an {@link #ACTION_MULTIPLE} event and it is not handled, then an attempt will
      * be made to deliver a single normal event.
      *
      * @param receiver The Callback that will be given the event.
@@ -4016,7 +4020,6 @@ public class KeyEvent extends InputEvent implements Parcelable {
      *
      * @param action The action.
      * @return The symbolic name of the specified action.
-     * @hide
      */
     @TestApi
     public static String actionToString(int action) {
@@ -4090,8 +4093,8 @@ public class KeyEvent extends InputEvent implements Parcelable {
      *
      * @param metaState The meta state.
      * @return The symbolic name of the specified combined meta state flags.
-     * @hide
      */
+    @Hide
     public static String metaStateToString(int metaState) {
         if (metaState == 0) {
             return "0";
@@ -4132,7 +4135,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
         }
     };
 
-    /** @hide */
+    @Hide
     public static KeyEvent createFromParcelBody(Parcel in) {
         return new KeyEvent(in);
     }

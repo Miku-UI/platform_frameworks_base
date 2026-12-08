@@ -16,6 +16,7 @@
 
 package com.android.wm.shell.compatui.letterbox
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.view.SurfaceControl.Transaction
@@ -33,6 +34,7 @@ interface LetterboxController {
         transaction: Transaction,
         parentLeash: SurfaceControl,
         token: WindowContainerToken?,
+        taskLeash: SurfaceControl,
     )
 
     /** Invoked to destroy the surfaces for a letterbox session for given displayId/taskId. */
@@ -51,6 +53,7 @@ interface LetterboxController {
         transaction: Transaction,
         taskBounds: Rect,
         activityBounds: Rect,
+        activityOffset: Point,
     )
 
     /** Utility method to dump the current state. */

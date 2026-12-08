@@ -24,7 +24,11 @@ import com.android.modules.utils.TypedXmlSerializer;
 
 import java.io.IOException;
 
-public abstract class PolicySerializer<V> {
-    abstract void saveToXml(TypedXmlSerializer serializer, @NonNull V value) throws IOException;
-    abstract PolicyValue<V> readFromXml(TypedXmlPullParser parser);
+public interface PolicySerializer<V> {
+    void saveToXml(TypedXmlSerializer serializer, @NonNull V value) throws IOException;
+
+    PolicyValue<V> readFromXml(TypedXmlPullParser parser);
+
+    /** Returns a {@code PolicyValue} representing {@code value}. */
+    PolicyValue<V> makePolicyValue(V value);
 }

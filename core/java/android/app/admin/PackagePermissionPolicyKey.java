@@ -21,6 +21,7 @@ import static android.app.admin.PolicyUpdateReceiver.EXTRA_PERMISSION_NAME;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_BUNDLE_KEY;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_KEY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -38,10 +39,8 @@ import java.io.IOException;
 import java.util.Objects;
 
 /**
- * Class used to identify a policy that relates to a certain package and permission
- * (e.g. {@link DevicePolicyManager#setPermissionGrantState}).
- *
- * @hide
+ * Class used to identify a policy that relates to a certain package and permission (e.g. {@link
+ * DevicePolicyManager#setPermissionGrantState}).
  */
 @SystemApi
 public final class PackagePermissionPolicyKey extends PolicyKey {
@@ -51,11 +50,10 @@ public final class PackagePermissionPolicyKey extends PolicyKey {
     private final String mPackageName;
     private final String mPermissionName;
 
-    /**
-     * @hide
-     */
     @TestApi
-    public PackagePermissionPolicyKey(@NonNull String identifier, @NonNull String packageName,
+    public PackagePermissionPolicyKey(
+            @NonNull String identifier,
+            @NonNull String packageName,
             @NonNull String permissionName) {
         super(identifier);
         PolicySizeVerifier.enforceMaxPackageNameLength(packageName);
@@ -64,9 +62,7 @@ public final class PackagePermissionPolicyKey extends PolicyKey {
         mPermissionName = Objects.requireNonNull((permissionName));
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public PackagePermissionPolicyKey(@NonNull String identifier) {
         super(identifier);
         mPackageName = null;
@@ -79,25 +75,19 @@ public final class PackagePermissionPolicyKey extends PolicyKey {
         mPermissionName = source.readString();
     }
 
-    /**
-     * Returns the package name this policy relates to.
-     */
+    /** Returns the package name this policy relates to. */
     @NonNull
     public String getPackageName() {
         return mPackageName;
     }
 
-    /**
-     * Returns the permission name this policy relates to.
-     */
+    /** Returns the permission name this policy relates to. */
     @NonNull
     public String getPermissionName() {
         return mPermissionName;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void saveToXml(TypedXmlSerializer serializer) throws IOException {
         serializer.attribute(/* namespace= */ null, ATTR_POLICY_IDENTIFIER, getIdentifier());
@@ -105,23 +95,18 @@ public final class PackagePermissionPolicyKey extends PolicyKey {
         serializer.attribute(/* namespace= */ null, ATTR_PERMISSION_NAME, mPermissionName);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public PackagePermissionPolicyKey readFromXml(TypedXmlPullParser parser)
             throws XmlPullParserException, IOException {
-        String identifier = parser.getAttributeValue(
-                /* namespace= */ null, ATTR_POLICY_IDENTIFIER);
+        String identifier = parser.getAttributeValue(/* namespace= */ null, ATTR_POLICY_IDENTIFIER);
         String packageName = parser.getAttributeValue(/* namespace= */ null, ATTR_PACKAGE_NAME);
-        String permissionName = parser.getAttributeValue(
-                /* namespace= */ null, ATTR_PERMISSION_NAME);
+        String permissionName =
+                parser.getAttributeValue(/* namespace= */ null, ATTR_PERMISSION_NAME);
         return new PackagePermissionPolicyKey(identifier, packageName, permissionName);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void writeToBundle(Bundle bundle) {
         bundle.putString(EXTRA_POLICY_KEY, getIdentifier());
@@ -148,8 +133,13 @@ public final class PackagePermissionPolicyKey extends PolicyKey {
 
     @Override
     public String toString() {
-        return "PackagePermissionPolicyKey{mIdentifier= " + getIdentifier() + "; mPackageName= "
-                + mPackageName + "; mPermissionName= " + mPermissionName + "}";
+        return "PackagePermissionPolicyKey{mIdentifier= "
+                + getIdentifier()
+                + "; mPackageName= "
+                + mPackageName
+                + "; mPermissionName= "
+                + mPermissionName
+                + "}";
     }
 
     @Override

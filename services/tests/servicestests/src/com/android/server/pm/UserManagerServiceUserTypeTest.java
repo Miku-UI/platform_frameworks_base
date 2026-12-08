@@ -24,6 +24,12 @@ import static android.content.pm.UserInfo.FLAG_MANAGED_PROFILE;
 import static android.content.pm.UserInfo.FLAG_PROFILE;
 import static android.content.pm.UserInfo.FLAG_RESTRICTED;
 import static android.content.pm.UserInfo.FLAG_SYSTEM;
+import static android.os.UserManager.USER_TYPE_FULL_DEMO;
+import static android.os.UserManager.USER_TYPE_FULL_GUEST;
+import static android.os.UserManager.USER_TYPE_FULL_DEDICATED_TASK;
+import static android.os.UserManager.USER_TYPE_FULL_RESTRICTED;
+import static android.os.UserManager.USER_TYPE_FULL_SECONDARY;
+import static android.os.UserManager.USER_TYPE_FULL_SYSTEM;
 import static android.os.UserManager.USER_TYPE_SYSTEM_HEADLESS;
 
 import static org.junit.Assert.assertNotNull;
@@ -128,6 +134,89 @@ public class UserManagerServiceUserTypeTest {
     }
 
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_HSU_DENIED_LOCATION)
+    public void testUserTypeBuilder_systemHeadless_locationDenied() throws Exception {
+        UserTypeDetails type = UserTypeFactory.getUserTypes().get(USER_TYPE_SYSTEM_HEADLESS);
+
+        final Bundle restrictions = type.getDefaultRestrictions();
+        expect.withMessage("DISALLOW_MODIFY_ACCOUNTS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS)).isTrue();
+        expect.withMessage("DISALLOW_SHARE_LOCATION")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_SHARE_LOCATION)).isTrue();
+
+        final Bundle secureSettings = type.getDefaultSecureSettings();
+        expect.withMessage("LOCATION_MODE")
+                .that(secureSettings.getString(android.provider.Settings.Secure.LOCATION_MODE))
+                .isEqualTo(String.valueOf(android.provider.Settings.Secure.LOCATION_MODE_OFF));
+    }
+
+    /**
+     * Tests the basic configuration of the DedicatedTask full user type.
+     *
+     * <p>Note that user types can be customized, so in general, the same defaults may not be
+     * correct on all devices. But we test here values that are expected to be universal for this
+     * user type. It may need to be revised over time if new devices need to use this user type
+     * differently.
+     */
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_KIOSK_USER)
+    public void testUserTypeBuilder_fullDedicatedTask() {
+        UserTypeDetails type = UserTypeFactory.getUserTypes().get(USER_TYPE_FULL_DEDICATED_TASK);
+
+        expect.withMessage("getName()")
+                .that(type.getName())
+                .isEqualTo(USER_TYPE_FULL_DEDICATED_TASK);
+        expect.withMessage("isFull()").that(type.isFull()).isTrue();
+        expect.withMessage("isSubjectToSwitchableUserMax()")
+                .that(type.isSubjectToSwitchableUserMax()).isFalse();
+
+        final Bundle restrictions = type.getDefaultRestrictions();
+        expect.withMessage("DISALLOW_MODIFY_ACCOUNTS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS)).isTrue();
+        expect.withMessage("DISALLOW_OUTGOING_CALLS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_OUTGOING_CALLS)).isTrue();
+        expect.withMessage("DISALLOW_SMS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_SMS)).isTrue();
+        expect.withMessage("DISALLOW_CONFIG_WIFI_SHARED")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_CONFIG_WIFI_SHARED)).isTrue();
+        expect.withMessage("DISALLOW_INSTALL_UNKNOWN_SOURCES")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES))
+                .isTrue();
+        expect.withMessage("DISALLOW_CONFIG_CREDENTIALS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_CONFIG_CREDENTIALS)).isTrue();
+        expect.withMessage("DISALLOW_BLUETOOTH_SHARING")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_BLUETOOTH_SHARING)).isTrue();
+
+        expect.withMessage("areItemsRestrictedOnHomeScreen()")
+                .that(type.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen())
+                .isTrue();
+        expect.withMessage("getShowInUserSwitcher()")
+                .that(type.getDefaultUserPropertiesReference().getShowInUserSwitcher())
+                .isEqualTo(UserProperties.SHOW_IN_USER_SWITCHER_NO);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_HSU_DENIED_LOCATION)
+    public void testUserTypeBuilder_fullRestricted() {
+        UserTypeDetails type = UserTypeFactory.getUserTypes().get(USER_TYPE_FULL_RESTRICTED);
+
+        expect.withMessage("getName()").that(type.getName()).isEqualTo(USER_TYPE_FULL_RESTRICTED);
+        expect.withMessage("isFull()").that(type.isFull()).isTrue();
+
+        final Bundle restrictions = type.getDefaultRestrictions();
+        expect.withMessage("DISALLOW_MODIFY_ACCOUNTS")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS)).isTrue();
+        expect.withMessage("DISALLOW_SHARE_LOCATION")
+                .that(restrictions.getBoolean(UserManager.DISALLOW_SHARE_LOCATION)).isTrue();
+
+        final Bundle secureSettings = type.getDefaultSecureSettings();
+        expect.withMessage("LOCATION_MODE")
+                .that(secureSettings.getString(android.provider.Settings.Secure.LOCATION_MODE))
+                .isEqualTo(String.valueOf(android.provider.Settings.Secure.LOCATION_MODE_OFF));
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_ADD_USER_PROPERTY_ACCEPT_SHARED_TOKENS)
     public void testUserTypeBuilder_createUserType() {
         final Bundle restrictions = makeRestrictionsBundle("r1", "r2");
         final Bundle systemSettings = makeSettingsBundle("s1", "s2");
@@ -149,12 +238,14 @@ public class UserManagerServiceUserTypeTest {
                 .setShowInSettings(900)
                 .setShowInSharingSurfaces(20)
                 .setShowInQuietMode(30)
+                .setShowInUserSwitcher(42)
                 .setInheritDevicePolicy(340)
                 .setDeleteAppWithParent(true)
                 .setAlwaysVisible(true)
                 .setCrossProfileContentSharingStrategy(1)
                 .setProfileApiVisibility(34)
-                .setItemsRestrictedOnHomeScreen(true);
+                .setItemsRestrictedOnHomeScreen(true)
+                .setAcceptSharedTokens(true);
 
 
         final int activitiesAllowlistResId = 42;
@@ -263,6 +354,9 @@ public class UserManagerServiceUserTypeTest {
                 .isEqualTo(20);
         expect.withMessage("getShowInQuietMode()")
                 .that(type.getDefaultUserPropertiesReference().getShowInQuietMode()).isEqualTo(30);
+        expect.withMessage("getShowInUserSwitcher()")
+                .that(type.getDefaultUserPropertiesReference().getShowInUserSwitcher())
+                .isEqualTo(42);
         expect.withMessage("getInheritDevicePolicy()").that(type.getDefaultUserPropertiesReference()
                 .getInheritDevicePolicy()).isEqualTo(340);
         expect.withMessage("getDeleteAppWithParent()")
@@ -277,6 +371,9 @@ public class UserManagerServiceUserTypeTest {
                 .isEqualTo(34);
         expect.withMessage("areItemsRestrictedOnHomeScreen()")
                 .that(type.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen())
+                .isTrue();
+        expect.withMessage("getAcceptSharedTokens()")
+                .that(type.getDefaultUserPropertiesReference().getAcceptSharedTokens())
                 .isTrue();
 
         expect.withMessage("getBadgeLabel(0)").that(type.getBadgeLabel(0)).isEqualTo(23);
@@ -365,6 +462,8 @@ public class UserManagerServiceUserTypeTest {
         expect.withMessage("hasBadge()").that(type.hasBadge()).isFalse();
         expect.withMessage("getActivitiesAllowlist()")
                 .that(type.getActivitiesAllowlist()).isEqualTo(Resources.ID_NULL);
+        expect.withMessage("isSubjectToSwitchableUserMax()")
+                .that(type.isSubjectToSwitchableUserMax()).isFalse();
     }
 
     @Test
@@ -400,6 +499,33 @@ public class UserManagerServiceUserTypeTest {
                         .setIconBadge(1)
                         .setBadgeColors(2)
                         .createUserTypeDetails());
+    }
+
+    @Test
+    public void testIsSubjectToSwitchableUserMax() {
+        ArrayMap<String, UserTypeDetails> userTypes = UserTypeFactory.getUserTypes();
+
+        expect.withMessage("GUEST")
+                .that(userTypes.get(USER_TYPE_FULL_GUEST).isSubjectToSwitchableUserMax())
+                .isFalse();
+        expect.withMessage("DEMO")
+                .that(userTypes.get(USER_TYPE_FULL_DEMO).isSubjectToSwitchableUserMax())
+                .isFalse();
+        expect.withMessage("SECONDARY")
+                .that(userTypes.get(USER_TYPE_FULL_SECONDARY).isSubjectToSwitchableUserMax())
+                .isTrue();
+        expect.withMessage("SYSTEM")
+                .that(userTypes.get(USER_TYPE_FULL_SYSTEM).isSubjectToSwitchableUserMax())
+                .isTrue();
+        expect.withMessage("RESTRICTED")
+                .that(userTypes.get(USER_TYPE_FULL_RESTRICTED).isSubjectToSwitchableUserMax())
+                .isTrue();
+        if (android.multiuser.Flags.kioskUser()) {
+            expect.withMessage("DEDICATED_TASK")
+                    .that(userTypes.get(USER_TYPE_FULL_DEDICATED_TASK)
+                            .isSubjectToSwitchableUserMax())
+                    .isFalse();
+        }
     }
 
     @Test
@@ -447,6 +573,7 @@ public class UserManagerServiceUserTypeTest {
 
     /** Tests {@link UserTypeFactory#customizeBuilders} for a reasonable xml file. */
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_ADD_USER_PROPERTY_ACCEPT_SHARED_TOKENS)
     public void testUserTypeFactoryCustomize_profile() throws Exception {
         final String userTypeAosp1 = "android.test.1"; // Profile user that is not customized
         final String userTypeAosp2 = "android.test.2"; // Profile user that is customized
@@ -472,7 +599,8 @@ public class UserManagerServiceUserTypeTest {
                 .setAlwaysVisible(false)
                 .setCrossProfileContentSharingStrategy(1)
                 .setProfileApiVisibility(36)
-                .setItemsRestrictedOnHomeScreen(false);
+                .setItemsRestrictedOnHomeScreen(false)
+                .setAcceptSharedTokens(false);
 
         final ArrayMap<String, UserTypeDetails.Builder> builders = new ArrayMap<>();
         builders.put(userTypeAosp1, new UserTypeDetails.Builder()
@@ -557,6 +685,10 @@ public class UserManagerServiceUserTypeTest {
         expect.withMessage("areItemsRestrictedOnHomeScreen")
                 .that(aospType.getDefaultUserPropertiesReference()
                         .areItemsRestrictedOnHomeScreen())
+                .isFalse();
+        expect.withMessage("getAcceptSharedTokens")
+                .that(aospType.getDefaultUserPropertiesReference()
+                        .getAcceptSharedTokens())
                 .isFalse();
 
         // userTypeAosp2 should be modified.
@@ -663,6 +795,9 @@ public class UserManagerServiceUserTypeTest {
                 .isEqualTo(36);
         expect.withMessage("areItemsRestrictedOnHomeScreen")
                 .that(aospType.getDefaultUserPropertiesReference().areItemsRestrictedOnHomeScreen())
+                .isTrue();
+        expect.withMessage("getAcceptSharedTokens")
+                .that(aospType.getDefaultUserPropertiesReference().getAcceptSharedTokens())
                 .isTrue();
 
         // userTypeOem1 should be created.

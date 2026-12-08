@@ -35,22 +35,23 @@ import com.android.systemui.util.mockito.mock
 
 var Kosmos.mockPrimaryBouncerInteractor by Kosmos.Fixture { mock<PrimaryBouncerInteractor>() }
 
-val Kosmos.primaryBouncerInteractor by
-    Kosmos.Fixture {
-        PrimaryBouncerInteractor(
-            repository = keyguardBouncerRepository,
-            primaryBouncerView = mock<BouncerView>(),
-            mainHandler = mockExecutorHandler(executor = fakeExecutor),
-            keyguardStateController = mock<KeyguardStateControllerImpl>(),
-            keyguardSecurityModel = keyguardSecurityModel,
-            primaryBouncerCallbackInteractor = mock<PrimaryBouncerCallbackInteractor>(),
-            falsingCollector = falsingCollector,
-            dismissCallbackRegistry = mock<DismissCallbackRegistry>(),
-            context = applicationContext,
-            keyguardUpdateMonitor = keyguardUpdateMonitor,
-            trustRepository = trustRepository,
-            applicationScope = applicationCoroutineScope,
-            selectedUserInteractor = selectedUserInteractor,
-            deviceEntryFaceAuthInteractor = deviceEntryFaceAuthInteractor,
-        )
-    }
+var Kosmos.primaryBouncerView: BouncerView by Kosmos.Fixture { mock<BouncerView>() }
+
+val Kosmos.primaryBouncerInteractor by Kosmos.Fixture {
+    PrimaryBouncerInteractor(
+        repository = keyguardBouncerRepository,
+        primaryBouncerView = primaryBouncerView,
+        mainHandler = mockExecutorHandler(executor = fakeExecutor),
+        keyguardStateController = mock<KeyguardStateControllerImpl>(),
+        keyguardSecurityModel = keyguardSecurityModel,
+        primaryBouncerCallbackInteractor = mock<PrimaryBouncerCallbackInteractor>(),
+        falsingCollector = falsingCollector,
+        dismissCallbackRegistry = mock<DismissCallbackRegistry>(),
+        context = applicationContext,
+        keyguardUpdateMonitor = keyguardUpdateMonitor,
+        trustRepository = trustRepository,
+        applicationScope = applicationCoroutineScope,
+        selectedUserInteractor = selectedUserInteractor,
+        deviceEntryFaceAuthInteractor = deviceEntryFaceAuthInteractor,
+    )
+}

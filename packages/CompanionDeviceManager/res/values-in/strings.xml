@@ -18,38 +18,44 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_label" msgid="4470785958457506021">"Pengelola Perangkat Pendamping"</string>
     <string name="confirmation_title" msgid="2244241995958340998">"Izinkan aplikasi &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; mengakses &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="message_discovery_soft_timeout" msgid="473346859407859161">"Pastikan <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ini mengaktifkan <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g>, dan letakkan <xliff:g id="PROFILE_NAME">%3$s</xliff:g> di dekat Anda."</string>
+    <string name="message_discovery_soft_timeout" msgid="6412923886025453755">"Pastikan <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ini mengaktifkan <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g>, dan letakkan <xliff:g id="PROFILE_NAME_POSSESSIVE">%3$s</xliff:g> di dekat Anda."</string>
     <string name="message_discovery_hard_timeout" msgid="677514663495711424">"Perangkat tidak ditemukan. Coba lagi nanti."</string>
-    <string name="discovery_bluetooth" msgid="5693557668470016164">"Bluetooth"</string>
-    <string name="discovery_wifi" msgid="1551782459721758773">"Wi-Fi"</string>
-    <string name="discovery_mixed" msgid="7071466134150760127">"Bluetooth dan Wi-Fi"</string>
-    <string name="profile_name_watch" msgid="576290739483672360">"smartwatch"</string>
+    <string name="discovery_bluetooth" msgid="6829463461977970286">"Bluetooth dan Lokasi"</string>
+    <string name="discovery_wifi" msgid="203079717036368373">"Wi-Fi dan Lokasi"</string>
+    <string name="discovery_mixed" msgid="5090043863840050277">"Bluetooth, Wi-Fi, dan Lokasi"</string>
+    <string name="profile_name_watch" msgid="8908790865722968970">"smartwatch"</string>
+    <string name="profile_name_watch_possessive" msgid="9098859583374977853">"smartwatch Anda"</string>
     <string name="chooser_title_non_profile" msgid="6035023914517087400">"Pilih perangkat untuk dikelola oleh &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;"</string>
-    <string name="chooser_title" msgid="2235819929238267637">"Pilih <xliff:g id="PROFILE_NAME">%1$s</xliff:g> untuk disiapkan"</string>
-    <string name="single_device_title" msgid="4199861437545438606">"Mencari <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
+    <string name="chooser_title" msgid="7103215193250597865">"Pilih <xliff:g id="PROFILE_NAME">%1$s</xliff:g> untuk disiapkan"</string>
+    <string name="single_device_title" msgid="8323880259368823570">"Mencari <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
     <string name="summary_watch" msgid="8134580124808507407">"Aplikasi ini akan diizinkan menyinkronkan info, seperti nama penelepon, dan mengakses izin ini di <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> Anda"</string>
-    <string name="profile_name_fitness_tracker" msgid="3107192493390199691">"pelacak kebugaran"</string>
+    <string name="profile_name_fitness_tracker" msgid="7142684543012588220">"pelacak kebugaran"</string>
+    <string name="profile_name_fitness_tracker_possessive" msgid="2585639986464863858">"pelacak kebugaran Anda"</string>
     <string name="confirmation_title_glasses" msgid="8288346850537727333">"Izinkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; mengelola &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="profile_name_glasses" msgid="3506504967216601277">"perangkat"</string>
+    <string name="profile_name_glasses" msgid="8488394059007275998">"kacamata pintar"</string>
+    <string name="profile_name_glasses_possessive" msgid="893948226442469725">"kacamata Anda"</string>
     <string name="summary_glasses" msgid="5469208629679579157">"Aplikasi ini akan diizinkan mengakses izin ini di <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> Anda"</string>
-    <string name="profile_name_medical" msgid="5617160509499466400">"perangkat medis"</string>
+    <string name="profile_name_medical" msgid="2430189417021222794">"perangkat medis"</string>
+    <string name="profile_name_medical_possessive" msgid="5938871981810330748">"perangkat medis Anda"</string>
     <string name="title_app_streaming" msgid="237666000400427614">"Izinkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; melakukan streaming aplikasi dan fitur sistem antara <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> dan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberikan izin berikut:"</string>
+    <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberi izin berikut:"</string>
     <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta izin atas nama <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk melakukan streaming aplikasi dan fitur sistem antar-perangkat Anda"</string>
     <string name="title_automotive_projection" msgid="3296005598978412847"></string>
     <string name="summary_automotive_projection" msgid="8683801274662496164"></string>
     <string name="title_computer" msgid="5040395223341777259">"Izinkan &lt;strong&gt;<xliff:g id="DISPLAY_NAME">%3$s</xliff:g>&lt;/strong&gt; mengakses informasi ini dari <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> Anda"</string>
     <string name="helper_summary_computer" msgid="2298803016482139668">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta izin atas nama <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk mengakses foto, media, dan notifikasi <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> Anda"</string>
     <string name="title_nearby_device_streaming" msgid="5342768208699657581">"Izinkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; melakukan streaming aplikasi dan fitur sistem antara <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> dan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="summary_nearby_device_streaming" msgid="7940640272770197219">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberikan izin berikut:"</string>
+    <string name="summary_nearby_device_streaming" msgid="7940640272770197219">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberi izin berikut:"</string>
     <string name="helper_summary_nearby_device_streaming" msgid="4712712177819370967">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta izin atas nama <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk melakukan streaming aplikasi dari <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> Anda"</string>
     <string name="title_virtual_device" msgid="6556338763070329395">"Izinkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; melakukan streaming audio dan fitur sistem antara <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> dan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> akan diberikan izin berikut:"</string>
-    <string name="profile_name_generic" msgid="6851028682723034988">"perangkat"</string>
+    <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> akan diberi izin berikut:"</string>
+    <string name="profile_name_generic" msgid="9037971213437655561">"perangkat"</string>
+    <string name="profile_name_generic_possessive" msgid="2842026347988759159">"perangkat Anda"</string>
     <string name="summary_generic" msgid="1761976003668044801">"Aplikasi ini akan dapat menyinkronkan info, seperti nama penelepon, antara ponsel dan perangkat yang dipilih"</string>
     <string name="summary_generic_with_remote_ai_capability" msgid="5053633566439056634">"Izinkan &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; menyinkronkan info seperti info penelepon dan menjalankan tindakan smart dari <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> Anda"</string>
     <string name="summary_with_permissions_and_remote_ai_capability" msgid="5240771314596527096">"Beri &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; izin untuk menyinkronkan info seperti info penelepon dan menjalankan tindakan smart dari <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> Anda"</string>
     <string name="consent_yes" msgid="8344487259618762872">"Izinkan"</string>
+    <string name="consent_confirm" msgid="6864700274115125956">"Konfirmasi"</string>
     <string name="consent_no" msgid="2640796915611404382">"Jangan izinkan"</string>
     <string name="consent_cancel" msgid="5655005528379285841">"Batal"</string>
     <string name="consent_back" msgid="2560683030046918882">"Kembali"</string>
@@ -70,7 +76,7 @@
     <string name="permission_media_routing_control" msgid="5498639511586715253">"Mengubah output media"</string>
     <string name="permission_storage" msgid="6831099350839392343">"Foto dan media"</string>
     <string name="permission_notifications" msgid="4099418516590632909">"Notifikasi"</string>
-    <string name="permission_app_streaming" msgid="4488910074894929222">"Cerminkan layar &amp; stream apl"</string>
+    <string name="permission_app_streaming" msgid="4488910074894929222">"Berbagi layar dan aplikasi"</string>
     <string name="permission_create_virtual_device" msgid="1102905050922460040">"Streaming data ke <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> Anda"</string>
     <string name="permission_add_mirror_display" msgid="3743433250535606288">"Cerminkan layar Anda"</string>
     <string name="permission_add_trusted_display" msgid="9052824856626276723">"Streaming aplikasi"</string>
@@ -85,9 +91,9 @@
     <string name="permission_nearby_devices_summary" msgid="1306752848196464817">"Menemukan, meng­hu­bung­kan, dan menentukan posisi relatif dari perangkat di sekitar"</string>
     <string name="permission_notification_listener_access_summary" msgid="7856071768185367749">"Membaca semua notifikasi, termasuk informasi seperti kontak, pesan, dan foto"</string>
     <string name="permission_notifications_summary" msgid="7491920318334824691">"• Membaca semua notifikasi, termasuk informasi seperti kontak, pesan, dan foto&lt;br/&gt;• Mengirimi Anda notifikasi&lt;br/&gt;&lt;br/&gt;Anda dapat mengelola kemampuan aplikasi untuk membaca dan mengirim notifikasi kapan saja di Setelan › Notifikasi."</string>
-    <string name="permission_storage_summary" msgid="3779040306012319942">"Membagikan foto dan media ponsel Anda ke perangkat lain."</string>
+    <string name="permission_storage_summary" msgid="3779040306012319942">"Membagikan foto dan media ponsel ke perangkat Anda yang lain."</string>
     <string name="permission_post_notifications_summary" msgid="1099188848900200165">"Mengirimi Anda notifikasi"</string>
-    <string name="permission_app_streaming_summary" msgid="4114223538437344105">"Membagikan layar ponsel Anda, termasuk aplikasi, ke perangkat Anda. Perangkat Anda akan memiliki akses ke apa pun yang ditampilkan di ponsel Anda, termasuk audio, foto, info pembayaran, sandi, dan pesan, bahkan saat ponsel Anda terkunci.&lt;br/&gt;&lt;br/&gt;Memberikan data mikrofon, kamera, dan sensor lainnya dari perangkat Anda kembali ke ponsel Anda, termasuk interaksi seperti gestur sentuh dan klik mouse."</string>
+    <string name="permission_app_streaming_summary" msgid="4114223538437344105">"Membagikan layar ponsel, termasuk aplikasi, ke perangkat Anda yang lain. Perangkat akan dapat mengakses apa pun yang ditampilkan di ponsel, termasuk audio, foto, info pembayaran, sandi, dan pesan, bahkan saat ponsel terkunci.&lt;br/&gt;&lt;br/&gt;Memberikan data mikrofon, kamera, dan sensor lain dari perangkat kembali ke ponsel, termasuk interaksi seperti gestur sentuh dan klik mouse."</string>
     <string name="permission_create_virtual_device_summary" msgid="3570256456647725172">"Streaming mikrofon, kamera, dan data sensor lainnya dari &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt; ke <xliff:g id="DEVICE_TYPE">%2$s</xliff:g>."</string>
     <string name="permission_add_mirror_display_summary" msgid="1385423940454941534">"Merekam, mentransmisikan, atau membagikan layar <xliff:g id="DEVICE_TYPE_0">%2$s</xliff:g> ke &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;.&lt;br/&gt;&lt;br/&gt;<xliff:g id="APP_NAME">%1$s</xliff:g> akan memiliki akses ke apa pun yang ditampilkan atau diputar di <xliff:g id="DEVICE_TYPE_1">%2$s</xliff:g>, termasuk audio, foto, info pembayaran, sandi, dan pesan."</string>
     <string name="permission_add_trusted_display_summary" msgid="7399955172055281447">"Streaming aplikasi dari <xliff:g id="DEVICE_TYPE_0">%2$s</xliff:g> ke &lt;strong&gt;<xliff:g id="DEVICE_NAME_1">%3$s</xliff:g>&lt;/strong&gt;.&lt;br/&gt;&lt;br/&gt;<xliff:g id="APP_NAME">%1$s</xliff:g> akan memiliki akses ke apa pun yang ditampilkan atau diputar di <xliff:g id="DEVICE_NAME_2">%3$s</xliff:g>, termasuk audio, foto, info pembayaran, sandi, dan pesan, bahkan saat <xliff:g id="DEVICE_TYPE_3">%2$s</xliff:g> Anda terkunci."</string>
@@ -98,4 +104,13 @@
     <string name="device_type" product="tablet" msgid="5038791954983067774">"tablet"</string>
     <string name="device_type" product="tv" msgid="5355611506659405636">"tv"</string>
     <string name="device_type" product="device" msgid="1526125965802507189">"perangkat"</string>
+    <string name="trust_pairing_initiator_title" msgid="6995785610024053334">"Konfirmasi PIN di kedua perangkat untuk membuat koneksi tepercaya"</string>
+    <string name="trust_pairing_initiator_summary" msgid="5693485865983447589">"Langkah ini akan membuat koneksi tepercaya antara aplikasi &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; di perangkat ini dan &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_0">%2$s</xliff:g>&lt;/strong&gt; Anda.&lt;br/&gt;&lt;br/&gt;Dengan mengonfirmasi, Anda juga dapat menggunakan berbagai fitur berikut di &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_1">%2$s</xliff:g>&lt;/strong&gt; dan &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_2">%3$s</xliff:g>&lt;/strong&gt; Anda, meskipun saat &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_3">%3$s</xliff:g>&lt;/strong&gt; sedang terkunci."</string>
+    <string name="trust_pairing_responder_title" msgid="947071751976257015">"Konfirmasi PIN untuk membuat koneksi tepercaya dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt;"</string>
+    <string name="trust_type_screen_automation_title" msgid="3162987013628863592">"Otomatisasi layar"</string>
+    <string name="trust_type_screen_automation_summary" msgid="948382378574250478">"Asisten AI membantu Anda menyelesaikan tugas di ponsel, meskipun saat ponsel terkunci."</string>
+    <string name="trust_type_proactive_assistance_title" msgid="8411930040857806225">"Bantuan Proaktif"</string>
+    <string name="trust_type_proactive_assistance_summary" msgid="5398871081350575110">"Asisten AI menggunakan konten yang ada di layar, notifikasi, dan info dari aplikasi yang Anda pilih agar Anda dapat memperoleh saran."</string>
+    <string name="trust_type_cross_device_authentication_title" msgid="115725098586224919">"Autentikasi lintas perangkat"</string>
+    <string name="trust_type_cross_device_authentication_summary" msgid="19004228929414973">"Izinkan perangkat tepercaya untuk melakukan autentikasi dan membuka kunci perangkat ini."</string>
 </resources>

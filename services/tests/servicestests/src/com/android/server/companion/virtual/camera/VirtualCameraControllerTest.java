@@ -36,27 +36,26 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.companion.virtual.IVirtualDevice;
+import android.companion.virtual.camera.VirtualCamera;
 import android.companion.virtual.camera.VirtualCameraCallback;
 import android.companion.virtual.camera.VirtualCameraConfig;
 import android.companion.virtual.camera.VirtualCameraStreamConfig;
 import android.companion.virtualcamera.IVirtualCameraService;
 import android.companion.virtualcamera.VirtualCameraConfiguration;
 import android.companion.virtualcamera.VirtualCameraMetadata;
-import android.companion.virtualdevice.flags.Flags;
 import android.content.AttributionSource;
 import android.hardware.camera2.CameraCharacteristics;
 import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.Looper;
 import android.os.RemoteException;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.TestableLooper;
 
 import com.google.common.collect.Iterables;
@@ -73,7 +72,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.ArrayList;
 import java.util.List;
 
 @Presubmit
@@ -107,7 +105,6 @@ public class VirtualCameraControllerTest {
     private final HandlerExecutor mCallbackHandler =
             new HandlerExecutor(new Handler(Looper.getMainLooper()));
 
-    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Before
     public void setUp() throws Exception {
@@ -153,6 +150,17 @@ public class VirtualCameraControllerTest {
         mVirtualCameraController.unregisterCamera(config);
 
         verify(mVirtualCameraServiceMock).unregisterCamera(any());
+    }
+
+    @Test
+    public void closeVirtualCameraSession_closesSession() throws Exception {
+        VirtualCameraConfig config = createVirtualCameraConfig(
+                CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1, CAMERA_MAX_FPS_1, CAMERA_NAME_1,
+                CAMERA_SENSOR_ORIENTATION_1, CAMERA_LENS_FACING_1);
+
+        mVirtualCameraController.closeVirtualCameraSession(config);
+
+        verify(mVirtualCameraServiceMock).closeSession(config.getCallback().asBinder());
     }
 
     @Test
@@ -215,7 +223,7 @@ public class VirtualCameraControllerTest {
                         LENS_FACING_EXTERNAL), AttributionSource.myAttributionSource());
     }
 
-    @Parameters(method = "getFixedCamerasLensFacingDirections")
+    @Parameters(method = "getAllLensFacingDirections")
     @Test
     public void registerCamera_withDefaultCameraPolicy_throwsException(int lensFacing) {
         mVirtualCameraController.close();
@@ -227,32 +235,6 @@ public class VirtualCameraControllerTest {
                                 CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1, CAMERA_MAX_FPS_1,
                                 CAMERA_NAME_1, CAMERA_SENSOR_ORIENTATION_1, lensFacing),
                         AttributionSource.myAttributionSource()));
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_EXTERNAL_CAMERA_DEFAULT_POLICY)
-    public void registerCamera_withDefaultCameraPolicy_allowsMultipleExternal() {
-        mVirtualCameraController.close();
-        mVirtualCameraController = new VirtualCameraController(mVirtualCameraServiceMock,
-                DEVICE_POLICY_DEFAULT, DEVICE_ID);
-
-        mVirtualCameraController.registerCamera(
-                createVirtualCameraConfig(CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1,
-                        CAMERA_MAX_FPS_1, CAMERA_NAME_1, CAMERA_SENSOR_ORIENTATION_1,
-                        LENS_FACING_EXTERNAL), AttributionSource.myAttributionSource());
-
-        mVirtualCameraController.registerCamera(
-                createVirtualCameraConfig(CAMERA_WIDTH_2, CAMERA_HEIGHT_2, CAMERA_FORMAT_2,
-                        CAMERA_MAX_FPS_2, CAMERA_NAME_2, CAMERA_SENSOR_ORIENTATION_2,
-                        LENS_FACING_EXTERNAL), AttributionSource.myAttributionSource());
-    }
-
-
-
-    @Test
-    @DisableFlags(Flags.FLAG_EXTERNAL_CAMERA_DEFAULT_POLICY)
-    public void registerCamera_withDefaultCameraPolicy_throwsException_whenDefaultNotSupported() {
-        verifyRegisterDefaultPolicyCameraThrowsException();
     }
 
     public static void assertVirtualCameraConfigFromCharacteristics(VirtualCameraConfig config,
@@ -391,7 +373,6 @@ public class VirtualCameraControllerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_CAMERA_DIRECT_BLOB_TRANSFER)
     public void registerHeicCamera_succeeds()
             throws Exception {
         mVirtualCameraController.registerCamera(
@@ -413,7 +394,6 @@ public class VirtualCameraControllerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_VIRTUAL_CAMERA_DIRECT_BLOB_TRANSFER)
     public void registerJpegCamera_succeeds()
             throws Exception {
         mVirtualCameraController.registerCamera(
@@ -434,6 +414,20 @@ public class VirtualCameraControllerTest {
                 CAMERA_LENS_FACING_2);
     }
 
+    @Test
+    public void virtualCamera_notifyRequestError_callsVirtualDevice() throws Exception {
+        IVirtualDevice virtualDeviceMock = mock(IVirtualDevice.class);
+        VirtualCameraConfig config = createVirtualCameraConfig(
+                CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1, CAMERA_MAX_FPS_1, CAMERA_NAME_1,
+                CAMERA_SENSOR_ORIENTATION_1, CAMERA_LENS_FACING_1);
+        VirtualCamera virtualCamera = new VirtualCamera(virtualDeviceMock, "0", config);
+
+        final long requestErrorFrameId = 42L;
+        virtualCamera.notifyRequestError(requestErrorFrameId);
+
+        verify(virtualDeviceMock).notifyVirtualCameraRequestError(config, requestErrorFrameId);
+    }
+
     private void verifyRegisterCameraWithCharacteristicsConfig(VirtualCameraConfig config,
             int deviceId, int width, int height, int format, int maxFps) throws RemoteException {
         VirtualCameraConfiguration originalConfig = getServiceCameraConfiguration(config);
@@ -451,23 +445,6 @@ public class VirtualCameraControllerTest {
         assertVirtualCameraConfigurationWithCharacteristics(virtualCameraConfiguration,
                 width, height, format, maxFps, originalConfig.cameraCharacteristics);
     }
-
-    private void verifyRegisterDefaultPolicyCameraThrowsException() {
-        mVirtualCameraController.close();
-        mVirtualCameraController = new VirtualCameraController(mVirtualCameraServiceMock,
-                DEVICE_POLICY_DEFAULT, DEVICE_ID);
-
-        assertThrows(IllegalArgumentException.class, () -> mVirtualCameraController.registerCamera(
-                createVirtualCameraConfig(CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1,
-                        CAMERA_MAX_FPS_1, CAMERA_NAME_1, CAMERA_SENSOR_ORIENTATION_1,
-                        LENS_FACING_EXTERNAL), AttributionSource.myAttributionSource()));
-
-        assertThrows(IllegalArgumentException.class, () -> mVirtualCameraController.registerCamera(
-                createVirtualCameraConfig(CAMERA_WIDTH_1, CAMERA_HEIGHT_1, CAMERA_FORMAT_1,
-                        CAMERA_MAX_FPS_1, CAMERA_NAME_1, CAMERA_SENSOR_ORIENTATION_1,
-                        LENS_FACING_FRONT), AttributionSource.myAttributionSource()));
-    }
-
 
     @SuppressWarnings("unused") // Parameter for parametrized tests
     private static Integer[] getFixedCamerasLensFacingDirections() {

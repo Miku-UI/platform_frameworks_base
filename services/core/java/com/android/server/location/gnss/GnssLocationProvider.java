@@ -51,6 +51,7 @@ import static java.lang.Math.abs;
 import static java.lang.Math.max;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
+import android.annotation.Hide;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
 import android.content.BroadcastReceiver;
@@ -134,9 +135,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * A GNSS implementation of LocationProvider used by LocationManager.
- *
- * @hide
  */
+@Hide
 public class GnssLocationProvider extends AbstractLocationProvider implements
         InjectTimeCallback, GnssSatelliteBlocklistCallback, GnssNative.BaseCallbacks,
         GnssNative.LocationCallbacks, GnssNative.SvStatusCallbacks, GnssNative.AGpsCallbacks,
@@ -896,11 +896,9 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
         }
         mHandler.post(() -> {
             updateEnabled();
-            if (Flags.gnssRestartLocationRequestOnResume()) {
-                // When exiting suspended mode, if GPS is enabled, restart the location request.
-                if (isExitingSuspend && isGpsEnabled()) {
-                    restartLocationRequest();
-                }
+            // When exiting suspended mode, if GPS is enabled, restart the location request.
+            if (isExitingSuspend && isGpsEnabled()) {
+                restartLocationRequest();
             }
         });
     }

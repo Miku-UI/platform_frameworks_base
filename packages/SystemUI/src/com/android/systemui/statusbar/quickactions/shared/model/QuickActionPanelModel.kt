@@ -17,14 +17,14 @@
 package com.android.systemui.statusbar.quickactions.shared.model
 
 import android.graphics.RectF
-import com.android.systemui.statusbar.quickactions.popups.ui.viewmodel.StatusBarPopupViewModel
+import com.android.systemui.statusbar.quickactions.ui.viewmodel.QuickActionPopupViewModel
 
 /**
  * A Model representing the currently active quick action panel. QuickActionPanels are panels
- * anchored to a specific QuickActionChip in the status bar.
+ * anchored to a specific QuickActionPopupChip in the status bar.
  */
 data class QuickActionPanelModel(
     val chipId: QuickActionChipId,
     val anchorBounds: RectF,
-    val panelContentViewModelFactory: StatusBarPopupViewModel.Factory,
+    val panelContentViewModelFactory: QuickActionPopupViewModel.Factory,
 )

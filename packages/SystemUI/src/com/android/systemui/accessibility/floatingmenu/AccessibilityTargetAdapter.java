@@ -29,6 +29,7 @@ import android.view.ViewGroup;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -48,6 +49,7 @@ import com.android.systemui.res.R;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * An adapter which shows the set of accessibility targets that can be performed.
@@ -75,7 +77,8 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
     }
 
     private Context mContext;
-    private Magnification mMagnification;
+    @Nullable private final Magnification mMagnification;
+    @Nullable private final Function<Integer, Boolean> mIsMagnificationActivated;
 
     private Magnification.MagnificationActivationChangedListener mMagnificationEnabledListener =
             (displayId) -> {
@@ -99,19 +102,35 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
     public AccessibilityTargetAdapter(@NonNull List<AccessibilityTarget> targets,
             Context context,
             Magnification magnification) {
+        this(targets, context, magnification, null);
+    }
+
+    public AccessibilityTargetAdapter(@NonNull List<AccessibilityTarget> targets,
+            Context context,
+            Function<Integer, Boolean> isMagnificationActivated) {
+        this(targets, context, null, isMagnificationActivated);
+    }
+
+    private AccessibilityTargetAdapter(@NonNull List<AccessibilityTarget> targets,
+            Context context,
+            @Nullable Magnification magnification,
+            @Nullable Function<Integer, Boolean> isMagnificationActivated) {
         mTargets = targets;
         mContext = context;
         mMagnification = magnification;
+        mIsMagnificationActivated = isMagnificationActivated;
     }
 
     void show() {
-        if (Flags.floatingMenuMagnificationStatus()) {
+        if (mMagnification != null) {
             mMagnification.registerActivationChangedListener(mMagnificationEnabledListener);
         }
     }
 
     void hide() {
-        mMagnification.unregisterActivationChangedListener(mMagnificationEnabledListener);
+        if (mMagnification != null) {
+            mMagnification.unregisterActivationChangedListener(mMagnificationEnabledListener);
+        }
     }
 
     @NonNull
@@ -120,16 +139,6 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
         final View root = LayoutInflater.from(parent.getContext()).inflate(
                 R.layout.accessibility_floating_menu_item, parent,
                 /* attachToRoot= */ false);
-
-        if (!com.android.systemui.Flags.floatingMenuUniformPadding()) {
-            if (itemType == ItemType.FIRST_ITEM) {
-                return new TopViewHolder(root);
-            }
-
-            if (itemType == ItemType.LAST_ITEM) {
-                return new BottomViewHolder(root);
-            }
-        }
 
         return new ViewHolder(root);
     }
@@ -150,10 +159,13 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
             }
         }
         holder.mIconView.setBackground(icon);
+        holder.mIconView.setForeground(
+                holder.itemView.getContext().getDrawable(
+                        R.drawable.accessibility_floating_menu_item_focus_ring));
         holder.mRightBadgeView.setBackground(null);
         holder.mLeftBadgeView.setBackground(null);
         holder.updateIconSize(mIconWidthHeight);
-        holder.updateItemPadding(mItemPadding, getItemCount());
+        holder.updateItemPadding(mItemPadding);
         holder.itemView.setOnClickListener(view -> {
             if (target instanceof MoreOptionsTarget) {
                 if (mMoreOptionsClickListener != null) {
@@ -165,10 +177,16 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
         });
         holder.itemView.setContentDescription(target.getLabel());
 
-        if (Flags.floatingMenuMagnificationStatus()
-                && MAGNIFICATION_CONTROLLER_NAME.equals(target.getId())) {
+        if (MAGNIFICATION_CONTROLLER_NAME.equals(target.getId())) {
+            final boolean isActivated = Flags.floatingMenuMagnificationStatusLeakFix()
+                    ? (mIsMagnificationActivated != null
+                            && mIsMagnificationActivated.apply(mContext.getDisplayId()))
+                    : (mMagnification != null
+                            && mMagnification.isAnyMagnificationActivated(
+                                    mContext.getDisplayId()));
+
             final int statusResId =
-                    mMagnification.isAnyMagnificationActivated(mContext.getDisplayId())
+                    isActivated
                             ? com.android.internal.R.string
                             .accessibility_shortcut_menu_item_status_on
                             : com.android.internal.R.string
@@ -350,34 +368,7 @@ public class AccessibilityTargetAdapter extends Adapter<ViewHolder> {
             mLeftBadgeView.setLayoutParams(leftLayoutParams);
         }
 
-        void updateItemPadding(int padding, int size) {
-            if (com.android.systemui.Flags.floatingMenuUniformPadding()) {
-                itemView.setPaddingRelative(padding, padding, padding, padding);
-            } else {
-                itemView.setPaddingRelative(padding, padding, padding, 0);
-            }
-        }
-    }
-
-    static class TopViewHolder extends ViewHolder {
-        TopViewHolder(View itemView) {
-            super(itemView);
-        }
-
-        @Override
-        void updateItemPadding(int padding, int size) {
-            final int paddingBottom = size <= 1 ? padding : 0;
-            itemView.setPaddingRelative(padding, padding, padding, paddingBottom);
-        }
-    }
-
-    static class BottomViewHolder extends ViewHolder {
-        BottomViewHolder(View itemView) {
-            super(itemView);
-        }
-
-        @Override
-        void updateItemPadding(int padding, int size) {
+        void updateItemPadding(int padding) {
             itemView.setPaddingRelative(padding, padding, padding, padding);
         }
     }

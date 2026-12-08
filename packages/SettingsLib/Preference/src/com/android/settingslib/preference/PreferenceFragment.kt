@@ -124,7 +124,7 @@ open class PreferenceFragment :
             getPreferenceScreenCreator(context) ?: return createPreferenceScreenFromResource()
         val preferenceBindingFactory = screenCreator.preferenceBindingFactory
         val preferenceHierarchy = newPreferenceHierarchy(context, coroutineScope)
-        var storages = mutableMapOf<KeyValueStore, PreferenceDataStore>()
+        val storages = mutableMapOf<KeyValueStore, PreferenceDataStore>()
         val preferenceScreen =
             if (screenCreator.hasCompleteHierarchy()) {
                 Log.i(TAG, "Load screen " + screenCreator.bindingKey + " from hierarchy")
@@ -187,13 +187,13 @@ open class PreferenceFragment :
         val screenKey = getPreferenceScreenBindingKey(context)
 
         val preferenceScreenMetadata = if (CatalystFlagProviderFactory.catalystUseKeyParameters()) {
-            PreferenceScreenRegistry.createWithKeyParameters(
+            PreferenceScreenRegistry.createForUiWithKeyParameters(
                 context,
                 screenKey,
                 getPreferenceScreenBindingKeyParameters(context),
             )
         } else {
-            PreferenceScreenRegistry.create(
+            PreferenceScreenRegistry.createForUi(
                 context,
                 screenKey,
                 getPreferenceScreenBindingArgs(context),
@@ -218,7 +218,7 @@ open class PreferenceFragment :
         val screenKey = getPreferenceScreenBindingKey(context) ?: return null
         val arguments = arguments?.getBundle(EXTRA_BINDING_SCREEN_ARGS) ?: return null
 
-        val parametersSchema = PreferenceScreenRegistry.getScreenParametersSchema(screenKey) ?: return null
+        val parametersSchema = PreferenceScreenRegistry.getScreenParametersSchemaForUi(screenKey) ?: return null
 
         return parametersSchema.prepare(arguments)
     }

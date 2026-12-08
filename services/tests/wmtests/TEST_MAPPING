@@ -4,30 +4,6 @@
       "name": "WmTests-CatchAll"
     },
     {
-      "name": "WmTests-policy-DeferredKeyActionExecutorTests"
-    },
-    {
-      "name": "WmTests-policy-KeyGestureEventTests"
-    },
-    {
-      "name": "WmTests-policy-KeyGestureEventTvTests"
-    },
-    {
-      "name": "WmTests-policy-PhoneWindowManagerTests"
-    },
-    {
-      "name": "WmTests-policy-PowerKeyGestureTests"
-    },
-    {
-      "name": "WmTests-policy-SingleKeyGestureTests"
-    },
-    {
-      "name": "WmTests-policy-StemKeyGestureTests"
-    },
-    {
-      "name": "WmTests-policy-WindowWakeUpPolicyTests"
-    },
-    {
       "name": "WmTests-wm-ActivityInterceptorCallbackRegistryTest"
     },
     {
@@ -73,9 +49,6 @@
       "name": "WmTests-wm-AppCompatAspectRatioOverridesTest"
     },
     {
-      "name": "WmTests-wm-AppCompatCameraDisplayRotationPolicyTests"
-    },
-    {
       "name": "WmTests-wm-AppCompatCameraOverridesTest"
     },
     {
@@ -85,13 +58,7 @@
       "name": "WmTests-wm-AppCompatCameraRotationStateTests"
     },
     {
-      "name": "WmTests-wm-AppCompatCameraSimReqOrientationPolicyTests"
-    },
-    {
       "name": "WmTests-wm-AppCompatCameraStateSourceTests"
-    },
-    {
-      "name": "WmTests-wm-AppCompatCameraStateStrategyForPackageTests"
     },
     {
       "name": "WmTests-wm-AppCompatCameraStateStrategyForTaskTests"
@@ -104,9 +71,6 @@
     },
     {
       "name": "WmTests-wm-AppCompatDisplayCompatTests"
-    },
-    {
-      "name": "WmTests-wm-AppCompatDisplayOverridesTest"
     },
     {
       "name": "WmTests-wm-AppCompatFocusOverridesTest"
@@ -271,9 +235,6 @@
       "name": "WmTests-wm-DisplayWindowSettingsTests"
     },
     {
-      "name": "WmTests-wm-DisplayWindowSettingsXmlHelperTests"
-    },
-    {
       "name": "WmTests-wm-DragDropControllerTests"
     },
     {
@@ -292,9 +253,6 @@
       "name": "WmTests-wm-ImeInsetsSourceProviderTest"
     },
     {
-      "name": "WmTests-wm-InputMethodDialogWindowContextTest"
-    },
-    {
       "name": "WmTests-wm-InsetsPolicyTest"
     },
     {
@@ -311,12 +269,6 @@
     },
     {
       "name": "WmTests-wm-LaunchParamsPersisterTests"
-    },
-    {
-      "name": "WmTests-wm-LetterboxAttachInputTest"
-    },
-    {
-      "name": "WmTests-wm-LetterboxTest"
     },
     {
       "name": "WmTests-wm-LockTaskControllerTest"

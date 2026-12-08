@@ -25,6 +25,7 @@ import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.graphics.Region
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.UserHandle
@@ -70,6 +71,7 @@ import com.android.wm.shell.desktopmode.DesktopModeEventLogger
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopTasksLimiter
+import com.android.wm.shell.desktopmode.DesktopTransitionPlanner
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.FakeShellDesktopState
 import com.android.wm.shell.desktopmode.SnapController
@@ -80,7 +82,9 @@ import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.freeform.FreeformTaskTransitionStarter
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerUiState
-import com.android.wm.shell.recents.PerDisplayRecentsTransitionStateListener
+import com.android.wm.shell.recents.LayerPropertyTargetHelper
+import com.android.wm.shell.recents.RecentTasksController
+import com.android.wm.shell.recents.RecentsTransitionStateTracker
 import com.android.wm.shell.shared.desktopmode.FakeDesktopConfig
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.splitscreen.SplitScreenController
@@ -91,14 +95,19 @@ import com.android.wm.shell.transition.FocusTransitionObserver
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel.DesktopModeKeyguardChangeListener
 import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel.DesktopModeOnInsetsChangedListener
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleNotifier
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleViewHolder
+import com.android.wm.shell.windowdecor.caption.appheader.AppHeaderViewHolder
 import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier
+import com.android.wm.shell.windowdecor.dragresize.FluidTaskResizer
+import com.android.wm.shell.windowdecor.dragresize.MultiDisplayTaskMover
+import com.android.wm.shell.windowdecor.dragresize.TaskPositioner
+import com.android.wm.shell.windowdecor.dragresize.VeiledTaskResizer
 import com.android.wm.shell.windowdecor.tiling.DesktopTilingDecorViewModel
-import com.android.wm.shell.windowdecor.viewholder.AppHandleViewHolder
-import com.android.wm.shell.windowdecor.viewholder.AppHeaderViewHolder
 import java.util.Optional
 import java.util.function.Supplier
 import kotlinx.coroutines.CoroutineScope
@@ -131,12 +140,14 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
     protected val displayInsetsController = mock<DisplayInsetsController>()
     protected val mockSyncQueue = mock<SyncTransactionQueue>()
     protected val mockDesktopTasksController = mock<DesktopTasksController>()
+    protected val mockDesktopTransitionPlanner = mock<DesktopTransitionPlanner>()
     protected val mockDesktopImmersiveController = mock<DesktopImmersiveController>()
     protected val mockInputMonitor = mock<InputMonitor>()
     protected val mockTransitions = mock<Transitions>()
     internal val mockInputMonitorFactory =
         mock<DesktopModeWindowDecorViewModel.InputMonitorFactory>()
     protected val mockShellController = mock<ShellController>()
+    protected val mockAppHandleNotifier = mock<AppHandleNotifier>()
     protected val testShellExecutor = TestShellExecutor()
     protected val mockAppHeaderViewHolderFactory = mock<AppHeaderViewHolder.Factory>()
     protected val mockAppHandleViewHolderFactory = mock<AppHandleViewHolder.Factory>()
@@ -185,8 +196,9 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
     protected lateinit var shellDesktopState: FakeShellDesktopState
     protected lateinit var desktopConfig: FakeDesktopConfig
     private val mockUserProfileContexts = mock<UserProfileContexts>()
-    private val mockRecentsTransitionStateListener =
-        mock<PerDisplayRecentsTransitionStateListener>()
+    private val mockRecentTasksController = mock<RecentTasksController>()
+    protected val mockLayerPropertyTargetHelper = mock<LayerPropertyTargetHelper>()
+    private val mockRecentsTransitionStateTracker = mock<RecentsTransitionStateTracker>()
 
     protected val mockPinnedLayerController = mock<PinnedLayerController>()
     protected val mockPinnedLayerUiState = mock<PinnedLayerUiState>()
@@ -199,6 +211,7 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
         Supplier<SurfaceControl.Transaction> { SurfaceControl.Transaction() }
     private val decorThemeUtilFactory = DecorThemeUtil.Factory()
     protected val windowDecorByTaskIdSpy = spy(SparseArray<WindowDecorationWrapper>())
+    protected val createdTasks: MutableList<RunningTaskInfo> = mutableListOf()
 
     protected lateinit var mockitoSession: StaticMockitoSession
     protected lateinit var shellInit: ShellInit
@@ -236,6 +249,8 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
         whenever(mockUserProfileContexts[anyInt()]).thenReturn(spyContext)
         whenever(mockUserProfileContexts.getOrCreate(anyInt())).thenReturn(spyContext)
         whenever(mockLockTaskChangeListener.isTaskLocked).thenReturn(false)
+        whenever(bubbleHelper.isBubbleTask(any())).thenReturn(false)
+        whenever(bubbleController.bubbleHelper).thenReturn(bubbleHelper)
         desktopModeCompatPolicy = spy(DesktopModeCompatPolicy(spyContext))
         captionVisibilityHelper =
             CaptionVisibilityHelper(
@@ -245,6 +260,8 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
                 bubbleController = Optional.of(bubbleController),
                 lockTaskChangeListener = mockLockTaskChangeListener,
             )
+        whenever(mockRecentTasksController.deskLayerPropertyTargetHelper)
+            .thenReturn(mockLayerPropertyTargetHelper)
         desktopModeWindowDecorViewModel =
             DesktopModeWindowDecorViewModel(
                 spyContext,
@@ -263,11 +280,13 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
                 mockDesktopUserRepositories,
                 mockDisplayController,
                 mockShellController,
+                mockAppHandleNotifier,
                 displayInsetsController,
                 mockSyncQueue,
                 mockTransitions,
                 Optional.of(mockDesktopTasksController),
-                mockDesktopImmersiveController,
+                mockDesktopTransitionPlanner,
+                Optional.of(mockDesktopImmersiveController),
                 mockGenericLinksParser,
                 mockAppToWebRepository,
                 mockAssistContentRequester,
@@ -290,7 +309,8 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
                 desktopModeEventLogger,
                 mock<DesktopModeUiEventLogger>(),
                 mock<WindowDecorTaskResourceLoader>(),
-                mockRecentsTransitionStateListener,
+                Optional.of(mockRecentTasksController),
+                mockRecentsTransitionStateTracker,
                 desktopModeCompatPolicy,
                 mockTilingWindowDecoration,
                 mockMultiDisplayDragMoveIndicatorController,
@@ -307,6 +327,9 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
                 mockMultiDisplayTaskMover,
                 snapController,
                 decorThemeUtilFactory,
+                Optional.of(bubbleController),
+                mock(),
+                mock(),
             )
         desktopModeWindowDecorViewModel.setSplitScreenController(mockSplitScreenController)
         desktopModeWindowDecorViewModel.setFreeformTaskTransitionStarter(
@@ -362,6 +385,9 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
         whenever(displayLayout.getStableBounds(any())).thenAnswer { i ->
             (i.arguments.first() as Rect).set(STABLE_BOUNDS)
         }
+        whenever(displayLayout.getStableBoundsForDesktopMode(any())).thenAnswer { i ->
+            (i.arguments.first() as Rect).set(STABLE_BOUNDS)
+        }
         doReturn(HOME_LAUNCHER_PACKAGE_NAME)
             .whenever(desktopModeCompatPolicy)
             .getDefaultHomePackage(any())
@@ -372,6 +398,13 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
 
     @After
     fun tearDown() {
+        if (::desktopModeWindowDecorViewModel.isInitialized) {
+            desktopModeWindowDecorViewModel.destroy()
+        }
+        createdTasks.forEach { task ->
+            desktopModeWindowDecorViewModel.destroyWindowDecoration(task)
+        }
+        createdTasks.clear()
         mockitoSession.finishMocking()
     }
 
@@ -400,32 +433,63 @@ open class DesktopModeWindowDecorViewModelTestsBase : ShellTestCase() {
                 userId = context.userId
                 baseActivity = ComponentName(/* pkg= */ "", /* cls= */ "")
             }
+            .also { createdTasks.add(it) }
     }
 
     protected fun setUpMockDecorationForTask(task: RunningTaskInfo): WindowDecorationWrapper {
-        val decoration = Mockito.mock(WindowDecorationWrapper::class.java)
-        if (DesktopExperienceFlags.ENABLE_WINDOW_DECORATION_REFACTOR.isTrue) {
-            whenever(
-                    mockWindowDecorFactory.fromDefaultDecoration(
-                        argThat { decor -> decor != null && decor.taskInfo == task }
+        val validDragArea = Rect(0, 60, 2560, 1600)
+
+        val spyWrapper =
+            if (DesktopExperienceFlags.ENABLE_WINDOW_DECORATION_REFACTOR.isTrue) {
+                val mockDefaultDecor = Mockito.mock(DefaultWindowDecoration::class.java)
+                whenever(mockDefaultDecor.taskInfo).thenReturn(task)
+                whenever(mockDefaultDecor.user).thenReturn(mockUserHandle)
+                whenever(mockDefaultDecor.exclusionRegion).thenReturn(Region())
+                whenever(mockDefaultDecor.getValidDragArea(anyInt())).thenReturn(validDragArea)
+                whenever(mockDefaultDecor.isAppHeader).thenReturn(task.isFreeform)
+
+                val spyW =
+                    spy(WindowDecorationWrapper.Factory().fromDefaultDecoration(mockDefaultDecor))
+                whenever(
+                        mockWindowDecorFactory.fromDefaultDecoration(
+                            argThat { decor ->
+                                decor != null && decor.taskInfo.taskId == task.taskId
+                            }
+                        )
                     )
-                )
-                .thenReturn(decoration)
-        } else {
-            whenever(
-                    mockWindowDecorFactory.fromDesktopDecoration(
-                        argThat { decor -> decor != null && decor.mTaskInfo.equals(task) }
+                    .thenReturn(spyW)
+                spyW
+            } else {
+                val mockDesktopDecor = Mockito.mock(DesktopModeWindowDecoration::class.java)
+                mockDesktopDecor.mTaskInfo = task
+                whenever(mockDesktopDecor.user).thenReturn(mockUserHandle)
+                whenever(mockDesktopDecor.getValidDragArea(anyInt())).thenReturn(validDragArea)
+
+                val spyW =
+                    spy(WindowDecorationWrapper.Factory().fromDesktopDecoration(mockDesktopDecor))
+                whenever(
+                        mockWindowDecorFactory.fromDesktopDecoration(
+                            argThat { decor ->
+                                decor != null &&
+                                    decor.mTaskInfo != null &&
+                                    decor.mTaskInfo.taskId == task.taskId
+                            }
+                        )
                     )
-                )
-                .thenReturn(decoration)
-        }
-        whenever(decoration.taskInfo).thenReturn(task)
-        whenever(decoration.user).thenReturn(mockUserHandle)
+                    .thenReturn(spyW)
+                spyW
+            }
+
+        doReturn(Region()).whenever(spyWrapper).exclusionRegion
+        doNothing().whenever(spyWrapper).setCaptionListeners(any(), any(), any(), any())
+        doNothing().whenever(spyWrapper).removeOnTargetCornerRadiusChangedListener(any())
+        doNothing().whenever(spyWrapper).addOnTargetCornerRadiusChangedListener(any())
+        doNothing().whenever(spyWrapper).close()
+
         if (task.windowingMode == WINDOWING_MODE_MULTI_WINDOW) {
             whenever(mockSplitScreenController.isTaskInSplitScreen(task.taskId)).thenReturn(true)
         }
-        whenever(decoration.getValidDragArea()).thenReturn(Rect(0, 60, 2560, 1600))
-        return decoration
+        return spyWrapper
     }
 
     protected fun onTaskOpening(task: RunningTaskInfo, leash: SurfaceControl = SurfaceControl()) {

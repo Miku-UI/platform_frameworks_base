@@ -68,15 +68,15 @@ package android.app {
   }
 
   public final class SystemServiceRegistry {
-    method @FlaggedApi("android.webkit.update_service_ipc_wrapper") @Nullable public static Object getSystemServiceWithNoContext(@NonNull String);
-    method @FlaggedApi("android.webkit.update_service_ipc_wrapper") public static <TServiceClass> void registerForeverStaticService(@NonNull String, @NonNull Class<TServiceClass>, @NonNull android.app.SystemServiceRegistry.StaticServiceProducerWithBinder<TServiceClass>);
+    method @Nullable public static Object getSystemServiceWithNoContext(@NonNull String);
+    method public static <TServiceClass> void registerForeverStaticService(@NonNull String, @NonNull Class<TServiceClass>, @NonNull android.app.SystemServiceRegistry.StaticServiceProducerWithBinder<TServiceClass>);
   }
 
 }
 
 package android.app.admin {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class DevicePolicyManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class DevicePolicyManager {
     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.INTERACT_ACROSS_USERS}) public void acknowledgeNewUserDisclaimer();
     method @Nullable @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.INTERACT_ACROSS_USERS}) public android.os.UserHandle getLogoutUser();
     method public boolean hasManagedProfileCallerIdAccess(@NonNull android.os.UserHandle, @NonNull String);
@@ -94,20 +94,21 @@ package android.content {
   }
 
   public abstract class ContentResolver {
-    method @RequiresPermission(value=android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, conditional=true) public final void registerContentObserverAsUser(@NonNull android.net.Uri, boolean, @NonNull android.database.ContentObserver, @NonNull android.os.UserHandle);
+    method @RequiresPermission(anyOf={android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON}, conditional=true) public final void registerContentObserverAsUser(@NonNull android.net.Uri, boolean, @NonNull android.database.ContentObserver, @NonNull android.os.UserHandle);
   }
 
   public abstract class Context {
     method @NonNull public android.content.Context createContextForSdkInSandbox(@NonNull android.content.pm.ApplicationInfo, int) throws android.content.pm.PackageManager.NameNotFoundException;
     method @NonNull public android.os.IBinder getProcessToken();
     method @NonNull public android.os.UserHandle getUser();
-    field @FlaggedApi("android.os.profiling.anomaly.flags.anomaly_detector_core_c") public static final String ANOMALY_DETECTOR_SERVICE = "anomaly_detector";
+    field public static final String ANOMALY_DETECTOR_SERVICE = "anomaly_detector";
     field @FlaggedApi("android.app.ondeviceintelligence.flags.enable_on_device_intelligence_module") public static final int BIND_FOREGROUND_SERVICE = 67108864; // 0x4000000
     field public static final String PAC_PROXY_SERVICE = "pac_proxy";
+    field @FlaggedApi("com.android.telephony.flags.enable_ons_mainline_api") public static final String TELEPHONY_ONS_SERVICE = "ions";
     field public static final String TEST_NETWORK_SERVICE = "test_network";
     field @FlaggedApi("android.security.uprobestats_bridge_service") public static final String UPROBESTATS_BRIDGE_SERVICE = "uprobestats_bridge";
     field @FlaggedApi("android.os.mainline_vcn_platform_api") public static final String VCN_MANAGEMENT_SERVICE = "vcn_management";
-    field @FlaggedApi("android.webkit.update_service_ipc_wrapper") public static final String WEBVIEW_UPDATE_SERVICE = "webviewupdate";
+    field public static final String WEBVIEW_UPDATE_SERVICE = "webviewupdate";
   }
 
   public class Intent implements Cloneable android.os.Parcelable {
@@ -123,7 +124,7 @@ package android.content {
 package android.content.pm {
 
   public class ApplicationInfo extends android.content.pm.PackageItemInfo implements android.os.Parcelable {
-    method @FlaggedApi("android.security.conscrypt_network_security_config") @XmlRes public int getNetworkSecurityConfigResourceId();
+    method @XmlRes public int getNetworkSecurityConfigResourceId();
     method @FlaggedApi("android.content.pm.sdk_lib_independence") @NonNull public java.util.List<android.content.pm.SharedLibraryInfo> getOptionalSharedLibraryInfos();
     method @NonNull public java.util.List<android.content.pm.SharedLibraryInfo> getSharedLibraryInfos();
     field public static final int HIDDEN_API_ENFORCEMENT_DEFAULT = -1; // 0xffffffff
@@ -143,7 +144,7 @@ package android.content.pm {
 
 package android.hardware.usb {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class UsbManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class UsbManager {
     method @RequiresPermission(android.Manifest.permission.MANAGE_USB) public int getGadgetHalVersion();
     method @RequiresPermission(android.Manifest.permission.MANAGE_USB) public int getUsbHalVersion();
     field public static final int GADGET_HAL_NOT_SUPPORTED = -1; // 0xffffffff
@@ -182,20 +183,34 @@ package android.media {
     method @NonNull public java.util.List<android.bluetooth.BluetoothCodecConfig> getHwOffloadFormatsSupportedForA2dp();
     method @NonNull public java.util.List<android.bluetooth.BluetoothLeAudioCodecConfig> getHwOffloadFormatsSupportedForLeAudio();
     method @NonNull public java.util.List<android.bluetooth.BluetoothLeAudioCodecConfig> getHwOffloadFormatsSupportedForLeBroadcast();
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(android.Manifest.permission.MODIFY_PHONE_STATE) public int getModeSessionSupport();
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void handleBluetoothActiveDeviceChanged(@Nullable android.bluetooth.BluetoothDevice, @Nullable android.bluetooth.BluetoothDevice, @NonNull android.media.BluetoothProfileConnectionInfo);
     method @FlaggedApi("android.media.audio.bt_audio_disconnect_api") @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void handleBluetoothHfpAudioDisconnected(@NonNull android.bluetooth.BluetoothDevice, int);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setA2dpSuspended(boolean);
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public boolean setBluetoothAudioDeviceCategory(@NonNull String, int, boolean);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setBluetoothHeadsetProperties(@NonNull String, boolean, boolean);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setHfpEnabled(boolean);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setHfpSamplingRate(int);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setHfpVolume(int);
     method @RequiresPermission(android.Manifest.permission.BLUETOOTH_STACK) public void setLeAudioSuspended(boolean);
     method public void setStreamVolumeForUid(int, int, int, @NonNull String, int, int, int);
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(anyOf={android.Manifest.permission.MODIFY_PHONE_STATE, android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED, "android.permission.QUERY_AUDIO_STATE"}) public boolean shouldSonificationPlay(@NonNull android.media.AudioAttributes);
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_CARKIT = 4; // 0x4
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_GLASSES = 8; // 0x8
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_HEADPHONES = 3; // 0x3
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_HEARING_AID = 6; // 0x6
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_OTHER = 1; // 0x1
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_RECEIVER = 7; // 0x7
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_SPEAKER = 2; // 0x2
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_UNKNOWN = 0; // 0x0
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_WATCH = 5; // 0x5
     field public static final int FLAG_FROM_KEY = 4096; // 0x1000
     field @FlaggedApi("android.media.audio.bt_audio_disconnect_api") public static final int HFP_AUDIO_DISCONNECT_CODEC_NEGOTIATION_FAILED = 2; // 0x2
     field @FlaggedApi("android.media.audio.bt_audio_disconnect_api") public static final int HFP_AUDIO_DISCONNECT_INTERNAL_ERROR = 4; // 0x4
     field @FlaggedApi("android.media.audio.bt_audio_disconnect_api") public static final int HFP_AUDIO_DISCONNECT_PRECONDITION_FAILED = 3; // 0x3
     field @FlaggedApi("android.media.audio.bt_audio_disconnect_api") public static final int HFP_AUDIO_DISCONNECT_REMOTE_INITIATED = 1; // 0x1
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int MODE_SESSION_SUPPORT_CONCURRENT = 2; // 0x2
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int MODE_SESSION_SUPPORT_MULTI_DEVICE = 1; // 0x1
   }
 
   @FlaggedApi("android.media.audio.fused_telecom_route_api") public final class AudioModeSession implements AutoCloseable {
@@ -368,14 +383,14 @@ package android.net {
     method public static void setHttpProxyConfiguration(@Nullable android.net.ProxyInfo);
   }
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class VpnManager {
-    method @FlaggedApi("android.provider.expose_vpn_app_exclusion_settings") @Nullable @RequiresPermission(anyOf={android.Manifest.permission.NETWORK_SETTINGS, android.net.NetworkStack.PERMISSION_MAINLINE_NETWORK_STACK, android.Manifest.permission.NETWORK_STACK}) public java.util.List<String> getAppExclusionList(@NonNull android.os.UserHandle, @NonNull String);
-    method @FlaggedApi("android.provider.expose_vpn_app_exclusion_settings") @RequiresPermission(anyOf={android.Manifest.permission.NETWORK_SETTINGS, android.net.NetworkStack.PERMISSION_MAINLINE_NETWORK_STACK, android.Manifest.permission.NETWORK_STACK}) public boolean setAppExclusionList(@NonNull android.os.UserHandle, @NonNull String, @NonNull java.util.List<String>);
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class VpnManager {
+    method @Nullable @RequiresPermission(anyOf={android.Manifest.permission.NETWORK_SETTINGS, android.net.NetworkStack.PERMISSION_MAINLINE_NETWORK_STACK, android.Manifest.permission.NETWORK_STACK}) public java.util.List<String> getAppExclusionList(@NonNull android.os.UserHandle, @NonNull String);
+    method @RequiresPermission(anyOf={android.Manifest.permission.NETWORK_SETTINGS, android.net.NetworkStack.PERMISSION_MAINLINE_NETWORK_STACK, android.Manifest.permission.NETWORK_STACK}) public boolean setAppExclusionList(@NonNull android.os.UserHandle, @NonNull String, @NonNull java.util.List<String>);
     field public static final int TYPE_VPN_LEGACY = 3; // 0x3
     field public static final int TYPE_VPN_NONE = -1; // 0xffffffff
     field public static final int TYPE_VPN_OEM = 4; // 0x4
-    field @FlaggedApi("android.net.platform.flags.vpn_type_oem_service_and_legacy") public static final int TYPE_VPN_OEM_LEGACY = 6; // 0x6
-    field @FlaggedApi("android.net.platform.flags.vpn_type_oem_service_and_legacy") public static final int TYPE_VPN_OEM_SERVICE = 5; // 0x5
+    field public static final int TYPE_VPN_OEM_LEGACY = 6; // 0x6
+    field public static final int TYPE_VPN_OEM_SERVICE = 5; // 0x5
     field public static final int TYPE_VPN_PLATFORM = 2; // 0x2
     field public static final int TYPE_VPN_SERVICE = 1; // 0x1
   }
@@ -482,8 +497,8 @@ package android.os {
     method public void invalidateCache();
     method public static void invalidateCache(@NonNull String, @NonNull String);
     method @Nullable public Result query(@NonNull Query);
-    method @FlaggedApi("android.os.ipc_data_cache_testmode_apis") public static void setCacheTestMode(boolean);
-    field @FlaggedApi("android.os.ipc_data_cache_module_adservices") public static final String MODULE_ADSERVICES = "adservices";
+    method public static void setCacheTestMode(boolean);
+    field public static final String MODULE_ADSERVICES = "adservices";
     field public static final String MODULE_BLUETOOTH = "bluetooth";
   }
 
@@ -543,15 +558,16 @@ package android.os {
     method @FlaggedApi("android.permission.flags.enhanced_confirmation_mode_apis_enabled") @NonNull @RequiresPermission(android.Manifest.permission.MANAGE_ENHANCED_CONFIRMATION_STATES) public java.util.Set<android.content.pm.SignedPackage> getEnhancedConfirmationTrustedPackages();
   }
 
-  @FlaggedApi("android.telecom.flags.telecom_mainline_api") public class TelecomServiceManager {
+  public class TelecomServiceManager {
     method @NonNull public static android.os.TelecomServiceManager.ServiceRegisterer getTelecomServiceRegisterer();
   }
 
-  @FlaggedApi("android.telecom.flags.telecom_mainline_api") public static final class TelecomServiceManager.ServiceRegisterer {
+  public static final class TelecomServiceManager.ServiceRegisterer {
     method @Nullable public android.os.IBinder get();
   }
 
   @FlaggedApi("com.android.internal.telephony.flags.enable_phone_number_parsing_api") public final class TelephonyServiceManager {
+    method @FlaggedApi("com.android.telephony.flags.enable_ons_mainline_api") @NonNull public android.os.TelephonyServiceManager.ServiceRegisterer getOpportunisticNetworkServiceRegisterer();
     method @NonNull public android.os.TelephonyServiceManager.ServiceRegisterer getPhoneNumberServiceRegisterer();
   }
 
@@ -653,7 +669,7 @@ package android.provider {
     field public static final String BLE_SCAN_LOW_POWER_INTERVAL_MS = "ble_scan_low_power_interval_ms";
     field public static final String BLE_SCAN_LOW_POWER_WINDOW_MS = "ble_scan_low_power_window_ms";
     field public static final String BLUETOOTH_BTSNOOP_DEFAULT_MODE = "bluetooth_btsnoop_default_mode";
-    field public static final String BLUETOOTH_CLASS_OF_DEVICE = "bluetooth_class_of_device";
+    field @Deprecated @FlaggedApi("android.provider.deprecate_bluetooth_class_of_device") public static final String BLUETOOTH_CLASS_OF_DEVICE = "bluetooth_class_of_device";
     field public static final String BLUETOOTH_DISABLED_PROFILES = "bluetooth_disabled_profiles";
   }
 
@@ -710,6 +726,7 @@ package android.telephony {
 
   public class SubscriptionManager {
     method public void addSubscriptionInfoRecord(@NonNull String, @Nullable String, int, int);
+    method @FlaggedApi("com.android.telephony.flags.enable_ons_mainline_api") @RequiresPermission(android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE) public int getPreferredDataSubscriptionId();
     method public void removeSubscriptionInfoRecord(@NonNull String, int);
   }
 
@@ -818,11 +835,11 @@ package android.view.accessibility {
 
 package android.webkit {
 
-  @FlaggedApi("android.webkit.update_service_ipc_wrapper") public class WebViewBootstrapFrameworkInitializer {
+  public class WebViewBootstrapFrameworkInitializer {
     method public static void registerServiceWrappers();
   }
 
-  @FlaggedApi("android.webkit.update_service_ipc_wrapper") public final class WebViewProviderResponse implements android.os.Parcelable {
+  public final class WebViewProviderResponse implements android.os.Parcelable {
     ctor public WebViewProviderResponse(@Nullable android.content.pm.PackageInfo, int);
     method public int describeContents();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
@@ -835,12 +852,12 @@ package android.webkit {
     field public final int status;
   }
 
-  @FlaggedApi("android.webkit.update_service_ipc_wrapper") public final class WebViewUpdateManager {
+  public final class WebViewUpdateManager {
     method @Nullable @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public String changeProviderAndSetting(@NonNull String);
     method @NonNull public android.webkit.WebViewProviderInfo[] getAllWebViewPackages();
     method @Nullable public android.content.pm.PackageInfo getCurrentWebViewPackage();
     method @Nullable public String getCurrentWebViewPackageName();
-    method @FlaggedApi("android.webkit.update_service_v2") @NonNull public android.webkit.WebViewProviderInfo getDefaultWebViewPackage();
+    method @NonNull public android.webkit.WebViewProviderInfo getDefaultWebViewPackage();
     method @NonNull public static android.webkit.WebViewUpdateManager getInstance();
     method @NonNull @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS) public android.webkit.WebViewProviderInfo[] getValidWebViewPackages();
     method @NonNull public android.webkit.WebViewProviderResponse waitForAndGetProvider();

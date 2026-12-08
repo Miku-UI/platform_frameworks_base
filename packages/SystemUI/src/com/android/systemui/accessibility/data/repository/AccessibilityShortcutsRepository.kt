@@ -34,6 +34,7 @@ import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutT
 import com.android.internal.accessibility.dialog.AccessibilityServiceTarget
 import com.android.internal.accessibility.dialog.AccessibilityTarget
 import com.android.internal.accessibility.dialog.AccessibilityTargetHelper
+import com.android.internal.accessibility.util.AccessibilityUtils
 import com.android.internal.accessibility.util.FrameworkObjectProvider
 import com.android.internal.accessibility.util.ShortcutUtils
 import com.android.internal.accessibility.util.TtsPrompt
@@ -271,6 +272,10 @@ constructor(
                 )
             }
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION,
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS,
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS,
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS,
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS,
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION,
             KeyGestureEvent.KEY_GESTURE_TYPE_ACTIVATE_SELECT_TO_SPEAK,
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_VOICE_ACCESS -> {
@@ -472,6 +477,14 @@ constructor(
         return when (keyGestureType) {
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION ->
                 resources.getString(R.string.quick_settings_inversion_label)
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS ->
+                resources.getString(com.android.internal.R.string.bounce_keys_feature_name)
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS ->
+                resources.getString(com.android.internal.R.string.mouse_keys_feature_name)
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS ->
+                resources.getString(com.android.internal.R.string.sticky_keys_feature_name)
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS ->
+                resources.getString(com.android.internal.R.string.slow_keys_feature_name)
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION ->
                 resources.getString(
                     com.android.settingslib.R.string.accessibility_screen_magnification_title
@@ -484,21 +497,34 @@ constructor(
                     accessibilityManager
                         .getInstalledServiceInfoWithComponentName(componentName)
                         ?.resolveInfo
-                        ?.loadLabel(packageManager)
-                        ?.let { formatFeatureName(it) }
+                        ?.let {
+                            formatFeatureName(AccessibilityUtils.loadLabel(packageManager, it))
+                        }
                 }
             }
             else -> null
         }
     }
 
-    private suspend fun getDialogTitle(keyGestureType: Int, featureName: CharSequence): String? {
+    private fun getDialogTitle(keyGestureType: Int, featureName: CharSequence): String? {
         return when (keyGestureType) {
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION -> {
                 resources.getString(
                     R.string.accessibility_key_gesture_magnification_dialog_title,
                     featureName,
                 )
+            }
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS -> {
+                resources.getString(R.string.accessibility_key_gesture_bounce_keys_dialog_title)
+            }
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS -> {
+                resources.getString(R.string.accessibility_key_gesture_mouse_keys_dialog_title)
+            }
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS -> {
+                resources.getString(R.string.accessibility_key_gesture_sticky_keys_dialog_title)
+            }
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS -> {
+                resources.getString(R.string.accessibility_key_gesture_slow_keys_dialog_title)
             }
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION,
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SCREEN_READER,
@@ -524,6 +550,14 @@ constructor(
             when (keyGestureType) {
                 KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION ->
                     R.string.accessibility_key_gesture_color_inversion_dialog_content
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS ->
+                    R.string.accessibility_key_gesture_bounce_keys_dialog_content
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS ->
+                    R.string.accessibility_key_gesture_mouse_keys_dialog_content
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS ->
+                    R.string.accessibility_key_gesture_sticky_keys_dialog_content
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS ->
+                    R.string.accessibility_key_gesture_slow_keys_dialog_content
                 KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION ->
                     R.string.accessibility_key_gesture_magnification_dialog_content
                 KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SCREEN_READER ->
@@ -558,7 +592,9 @@ constructor(
             } ?: return null
 
         val featureName =
-            formatFeatureName(accessibilityServiceInfo.resolveInfo.loadLabel(packageManager))
+            formatFeatureName(
+                AccessibilityUtils.loadLabel(packageManager, accessibilityServiceInfo.resolveInfo)
+            )
 
         val intro = accessibilityServiceInfo.loadIntro(packageManager) ?: ""
 

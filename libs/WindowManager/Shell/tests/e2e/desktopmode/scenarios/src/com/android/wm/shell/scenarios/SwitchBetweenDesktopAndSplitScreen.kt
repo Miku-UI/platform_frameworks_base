@@ -16,10 +16,13 @@
 
 package com.android.wm.shell.scenarios
 
+import android.app.ActivityOptions
 import android.app.Instrumentation
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.tools.Rotation
 import android.tools.device.apphelpers.CalculatorAppHelper
 import android.tools.traces.parsers.WindowManagerStateHelper
+import android.view.Display.DEFAULT_DISPLAY
 import android.view.KeyEvent.KEYCODE_META_RIGHT
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -28,8 +31,11 @@ import com.android.server.wm.flicker.helpers.DesktopModeAppHelper
 import com.android.server.wm.flicker.helpers.KeyEventHelper
 import com.android.server.wm.flicker.helpers.MailAppHelper
 import com.android.server.wm.flicker.helpers.SimpleAppHelper
+import com.android.window.flags.Flags
+import com.android.wm.shell.Utils
 import com.android.wm.shell.flicker.utils.SplitScreenUtils
 import org.junit.After
+import org.junit.Assume
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
@@ -50,26 +56,38 @@ abstract class SwitchBetweenDesktopAndSplitScreen(val rotation: Rotation = Rotat
 
     @Before
     fun setup() {
+        // Entering split screen from fullscreen no longer works through app handle menu
+        // TODO(b/499840635): Update tests to check the new behavior
+        Assume.assumeFalse(
+            Utils.isInDesktopFirstMode(wmHelper, DEFAULT_DISPLAY) &&
+                Flags.enableFullscreenWindowControls()
+        )
         // Launch app in order to enter split screen
-        primaryApp.launchViaIntent(wmHelper)
+        primaryApp.launchViaIntent(
+            wmHelper,
+            options =
+                ActivityOptions.makeBasic().apply {
+                    launchWindowingMode = WINDOWING_MODE_FULLSCREEN
+                },
+        )
         primaryApp.enterSplitScreenFromAppHandleMenu(wmHelper, device)
         // Open allApps via keyboard shortcut
         keyEventHelper.press(KEYCODE_META_RIGHT)
-        tapl.allApps.getAppIcon(secondaryApp.appName).launch(secondaryApp.packageName)
+        tapl.allApps.getAppIcon(secondaryApp.appName).launchIntoSplitScreen()
         SplitScreenUtils.waitForSplitComplete(wmHelper, primaryApp, secondaryApp)
         desktopApp.enterDesktopMode(wmHelper, device)
     }
 
     @Test
     open fun switchToSplitScreenApps() {
-        tapl.launchedAppState.switchToOverview().apply { flingForward() }.currentTask.open()
+        Utils.switchToOverview(tapl, wmHelper).apply { flingForward() }.currentTask.open()
         SplitScreenUtils.waitForSplitComplete(wmHelper, primaryApp, secondaryApp)
     }
 
     @After
     fun teardown() {
-        primaryApp.exit(wmHelper)
-        secondaryApp.exit(wmHelper)
-        desktopApp.exit(wmHelper)
+        primaryApp.exit()
+        secondaryApp.exit()
+        desktopApp.exit()
     }
 }

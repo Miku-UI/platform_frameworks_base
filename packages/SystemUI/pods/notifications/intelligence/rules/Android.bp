@@ -21,7 +21,9 @@ java_library {
     name: "com.android.systemui.notifications.intelligence.rules_api",
     defaults: ["sysui_api"],
     libs: [
+        // go/keep-sorted start
         "com.android.systemui.flags_api",
+        // go/keep-sorted end
     ],
 }
 
@@ -30,12 +32,20 @@ java_library {
     defaults: ["sysui_main"],
     static_libs: [
         // go/keep-sorted start
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
         "SystemUISharedLib",
-        "com.android.systemui-api",
+        "androidx.annotation_annotation",
+        "androidx.compose.runtime_runtime",
+        "androidx.core_core",
+        "com.android.systemui.apps.data_api",
+        "com.android.systemui.apps_api",
         "com.android.systemui.graphics_api",
-        "com.android.systemui.notifications.content.icon_api",
+        "com.android.systemui.lifecycle_api",
         "com.android.systemui.notifications.intelligence.rules_api",
-        "com.android.systemui.user.data-api",
+        "com.android.systemui.user.data_api",
+        "com.android.systemui.user.domain_api",
+        "com.android.systemui_api",
         "kotlinx_coroutines",
         // go/keep-sorted end
     ],
@@ -49,20 +59,33 @@ java_library {
     name: "com.android.systemui.notifications.intelligence.rules_dagger",
     defaults: ["sysui_dagger"],
     static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.notifications.intelligence.rules_api",
         "com.android.systemui.notifications.intelligence.rules_main",
+        // go/keep-sorted end
     ],
-    visibility: [
-        "//frameworks/base/packages/SystemUI/pods/notifications/intelligence/rules/ui",
-    ],
+    visibility: ["//frameworks/base/packages/SystemUI/pods/notifications/intelligence/rules/ui"],
 }
 
 java_library {
     name: "com.android.systemui.notifications.intelligence.rules_testlib",
     defaults: ["sysui_testlib"],
     static_libs: [
+        // go/keep-sorted start
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
+        "androidx.compose.runtime_runtime",
+        "androidx.core_core",
+        "com.android.systemui.apps.data_api",
+        "com.android.systemui.apps_api",
+        "com.android.systemui.lifecycle_api",
         "com.android.systemui.notifications.intelligence.rules_api",
         "com.android.systemui.notifications.intelligence.rules_main",
-        "platform-test-annotations",
+        "com.android.systemui.user.data_api",
+        "com.android.systemui.user.domain_api",
+        "com.android.systemui_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
     ],
 }
 

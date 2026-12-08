@@ -16,14 +16,12 @@
 
 package android.telephony.data;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcel;
 import android.os.Parcelable;
-
-import com.android.internal.telephony.flags.Flags;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -45,7 +43,6 @@ import java.util.regex.Pattern;
 public final class TrafficDescriptor implements Parcelable {
 
     /**
-     * @hide
      * Constants defining the connection capabilities of the traffic.
      * These are defined in 3GPP TS 124.526 table 5.2.1.
      *   Bits
@@ -67,6 +64,7 @@ public final class TrafficDescriptor implements Parcelable {
      *   1 0 1 0 1 0 1 0 Time critical communications
      *   1 0 1 0 1 0 1 1 Low latency loss tolerant communications in unacknowledged mode
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "CONNECTION_CAPABILITY_" }, value = {
             CONNECTION_CAPABILITY_UNKNOWN,
@@ -90,7 +88,6 @@ public final class TrafficDescriptor implements Parcelable {
     public @interface ConnectionCapability {}
 
     /** Unknown connection capability. */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_UNKNOWN = 0b00000000;
 
     /**
@@ -98,53 +95,42 @@ public final class TrafficDescriptor implements Parcelable {
      * networks. Voice, Video and SMS over IMS DNN, as well as RCS (Rich Communication Services)
      * are included in this traffic category.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_IMS = 0b00000001;
 
     /** MMS (Multimedia Messaging Service) */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_MMS = 0b00000010;
 
     /** SUPL (Secure User Plane Location) */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_SUPL = 0b00000100;
 
     /**
      * Internet data traffic with wide availability but no critical requirements on latency or
      * data rates.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_INTERNET = 0b00001000;
 
     /** LCS user plane positioning */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_LCS_USER_PLANE_POSITIONING = 0b00010000;
 
     /** Delay-tolerant, low sustained data rate IoT traffic. */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_IOT_DELAY_TOLERANT = 0b10100001;
 
     /** Non-delay-tolerant, low sustained data rate IoT traffic */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_IOT_NON_DELAY_TOLERANT = 0b10100010;
 
     /** Downlink streaming, characterized as downlink high data rates content and low latency. */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_DOWNLINK_STREAMING = 0b10100011;
 
     /** Uplink streaming, characterized as uplink high data rates content and low latency */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_UPLINK_STREAMING = 0b10100100;
 
     /**
      * Vehicle-to-Everything (V2X) traffic comprising V2X messages,
      * characterized by low latency, high reliability, and high availability.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_VEHICULAR_COMMUNICATIONS = 0b10100101;
 
     /** Real time interactive traffic, for example, for gaming or AR/VR. */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_REAL_TIME_INTERACTIVE = 0b10100110;
 
     /**
@@ -152,7 +138,6 @@ public final class TrafficDescriptor implements Parcelable {
      * interface at the UE, for instance instant messaging, VoIP, and video collaboration through
      * the same application.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_UNIFIED_COMMUNICATIONS = 0b10100111;
 
     /**
@@ -161,21 +146,18 @@ public final class TrafficDescriptor implements Parcelable {
      * should/can be subject of scheduling (e.g., at specific time of day) by the
      * applications/networks.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_BACKGROUND = 0b10101000;
 
     /**
      * Mission-critical communications, may include MC-PTT, MC
      * video, and MC data.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_MISSION_CRITICAL_COMMUNICATIONS = 0b10101001;
 
     /**
      * Time Critical Communications, with bounded, low to very low
      * latency requirements, and high availability.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_TIME_CRITICAL_COMMUNICATIONS = 0b10101010;
 
     /**
@@ -183,14 +165,12 @@ public final class TrafficDescriptor implements Parcelable {
      * un-acknowledged mode at the Radio Link Control (RLC) layer. E.g., for certain real time
      * voice or video traffic.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public static final int CONNECTION_CAPABILITY_LOW_LATENCY_LOSS_TOLERANT_UNACK = 0b10101011;
 
     /**
      * The OS/App id
-     *
-     * @hide
      */
+    @Hide
     public static final class OsAppId {
         /**
          * OSId for "Android", using UUID version 5 with namespace ISO OSI.
@@ -360,11 +340,7 @@ public final class TrafficDescriptor implements Parcelable {
             osAppId = new OsAppId(osAppIdBytes);
         }
         mOsAppId = osAppId;
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            mConnectionCapability = in.readInt();
-        } else {
-            mConnectionCapability = CONNECTION_CAPABILITY_UNKNOWN;
-        }
+        mConnectionCapability = in.readInt();
 
         enforceAllowedIds();
     }
@@ -373,9 +349,8 @@ public final class TrafficDescriptor implements Parcelable {
      * Create a traffic descriptor, as defined in 3GPP TS 24.526 Section 5.2
      * @param dnn optional DNN, which must be used for traffic matching, if present
      * @param osAppIdRawBytes Raw bytes of OsId + osAppId of the traffic descriptor
-     *
-     * @hide
      */
+    @Hide
     public TrafficDescriptor(String dnn, @Nullable byte[] osAppIdRawBytes) {
         this(dnn, osAppIdRawBytes, CONNECTION_CAPABILITY_UNKNOWN);
     }
@@ -385,9 +360,8 @@ public final class TrafficDescriptor implements Parcelable {
      * @param dnn optional DNN, which must be used for traffic matching, if present
      * @param osAppIdRawBytes Raw bytes of OsId + osAppId of the traffic descriptor
      * @param connectionCapability The connection capability of the traffic.
-     *
-     * @hide
      */
+    @Hide
     private TrafficDescriptor(String dnn, @Nullable byte[] osAppIdRawBytes,
             @ConnectionCapability int connectionCapability) {
         mDnn = dnn;
@@ -396,11 +370,7 @@ public final class TrafficDescriptor implements Parcelable {
             osAppId = new OsAppId(osAppIdRawBytes);
         }
         mOsAppId = osAppId;
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            mConnectionCapability = connectionCapability;
-        } else {
-            mConnectionCapability = CONNECTION_CAPABILITY_UNKNOWN;
-        }
+        mConnectionCapability = connectionCapability;
 
         enforceAllowedIds();
     }
@@ -457,7 +427,6 @@ public final class TrafficDescriptor implements Parcelable {
      *         Returns {@link #CONNECTION_CAPABILITY_UNKNOWN} if not specified.
      * @see Builder#setConnectionCapability(int)
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
     public @ConnectionCapability int getConnectionCapability() {
         return mConnectionCapability;
     }
@@ -472,9 +441,7 @@ public final class TrafficDescriptor implements Parcelable {
         StringBuilder sb = new StringBuilder();
         sb.append("TrafficDescriptor={mDnn=").append(mDnn);
         sb.append(", mOsAppId=").append(mOsAppId);
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            sb.append(", mConnectionCapability=").append(mConnectionCapability);
-        }
+        sb.append(", mConnectionCapability=").append(mConnectionCapability);
         sb.append("}");
         return sb.toString();
     }
@@ -483,9 +450,7 @@ public final class TrafficDescriptor implements Parcelable {
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeString(mDnn);
         dest.writeByteArray(mOsAppId != null ? mOsAppId.getBytes() : null);
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            dest.writeInt(mConnectionCapability);
-        }
+        dest.writeInt(mConnectionCapability);
     }
 
     public static final @NonNull Parcelable.Creator<TrafficDescriptor> CREATOR =
@@ -506,22 +471,14 @@ public final class TrafficDescriptor implements Parcelable {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         TrafficDescriptor that = (TrafficDescriptor) o;
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            return Objects.equals(mDnn, that.mDnn)
-                    && Objects.equals(mOsAppId, that.mOsAppId)
-                    && mConnectionCapability == that.mConnectionCapability;
-        } else {
-            return Objects.equals(mDnn, that.mDnn) && Objects.equals(mOsAppId, that.mOsAppId);
-        }
+        return Objects.equals(mDnn, that.mDnn)
+                && Objects.equals(mOsAppId, that.mOsAppId)
+                && mConnectionCapability == that.mConnectionCapability;
     }
 
     @Override
     public int hashCode() {
-        if (Flags.enableTrafficDescriptorConnectionCapability()) {
-            return Objects.hash(mDnn, mOsAppId, mConnectionCapability);
-        } else {
-            return Objects.hash(mDnn, mOsAppId);
-        }
+        return Objects.hash(mDnn, mOsAppId, mConnectionCapability);
     }
 
     /**
@@ -578,7 +535,6 @@ public final class TrafficDescriptor implements Parcelable {
          * @param connectionCapability The connection capability constant to set.
          * @return The same instance of the builder.
          */
-        @FlaggedApi(Flags.FLAG_ENABLE_TRAFFIC_DESCRIPTOR_CONNECTION_CAPABILITY)
         @NonNull
         public Builder setConnectionCapability(@ConnectionCapability int connectionCapability) {
             this.mConnectionCapability = connectionCapability;
@@ -595,19 +551,13 @@ public final class TrafficDescriptor implements Parcelable {
          */
         @NonNull
         public TrafficDescriptor build() {
-            if (Flags.enableTrafficDescriptorConnectionCapability()) {
-                if (this.mDnn == null
-                        && this.mOsAppId == null
-                        && this.mConnectionCapability == CONNECTION_CAPABILITY_UNKNOWN) {
-                    throw new IllegalArgumentException(
-                            "DNN, OS App ID are null and Connection Capability is not set");
-                }
-                return new TrafficDescriptor(this.mDnn, this.mOsAppId, this.mConnectionCapability);
+            if (this.mDnn == null
+                    && this.mOsAppId == null
+                    && this.mConnectionCapability == CONNECTION_CAPABILITY_UNKNOWN) {
+                throw new IllegalArgumentException(
+                        "DNN, OS App ID are null and Connection Capability is not set");
             }
-            if (this.mDnn == null && this.mOsAppId == null) {
-                throw new IllegalArgumentException("DNN and OS App ID are null");
-            }
-            return new TrafficDescriptor(this.mDnn, this.mOsAppId);
+            return new TrafficDescriptor(this.mDnn, this.mOsAppId, this.mConnectionCapability);
         }
     }
 }

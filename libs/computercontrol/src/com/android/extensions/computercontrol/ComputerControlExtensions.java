@@ -18,10 +18,13 @@ package com.android.extensions.computercontrol;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.RequiresPermission;
 import android.app.role.RoleManager;
-import android.companion.virtual.CompanionDeviceId;
 import android.companion.virtual.VirtualDeviceManager;
+import android.companion.virtual.computercontrol.ComputerControlConsentManager;
+import android.companion.virtual.computercontrol.ComputerControlNotificationParams;
 import android.companion.virtual.computercontrol.ComputerControlSessionParams;
 import android.content.Context;
 import android.content.IntentSender;
@@ -32,6 +35,8 @@ import android.util.ArrayMap;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -41,9 +46,72 @@ import java.util.concurrent.Executor;
  *
  * <p>Internally relies on multiple system features that may be unavailable. Getting an instance via
  * {@link #getInstance(Context)} will enable the creation of new {@link ComputerControlSession}s
- * that enable inputs and outputs for computer control features.</p>
+ * that enable inputs and outputs for computer control features.
+ *
+ * <p>For a device to support the ComputerControl feature, the device needs to:
+ * <ul>
+ *   <li>Enable support for feature {@code android.software.activities_on_secondary_displays}
+ *   <li>Enable support for VirtualDeviceManager {@code config_enableVirtualDeviceManager}
+ *   <li>Preload the ComputerControl extensions library {@code com.android.extensions
+ *       .computercontrol}
+ *   <li>Preload the platform application {@code VirtualDeviceManager}
+ * </ul>
+ *
+ * <p>Devices that support the ComputerControl feature:
+ *
+ * <ul>
+ *   <li>MUST only allow applications to use the Computer Controls API if it is listed in the latest
+ *       version of the agent allowlist.
+ *   <li>MUST NOT allow a Computer Controls Agent to automate any target applications that:
+ *       <ul>
+ *         <li>Are not included in the latest version of the allowlist OR
+ *         <li>Are included in the latest version of the Computer Controls denylist OR
+ *         <li>Do not have explicit opt-in user consent for automation by the requesting Computer
+ *             Controls Agent
+ *       </ul>
+ *   <li>MAY remove applications from the Computer Controls allowlist, or MAY add applications to
+ *       the Computer Controls denylist, provided it results in a more restrictive set of
+ *       automatable applications
+ * </ul>
+ *
+ * <p>ComputerControl may only be used by agent applications holding the {@link
+ * android.Manifest.permission#ACCESS_COMPUTER_CONTROL} permission and meeting the relevant policy
+ * requirements. Only the current ASSISTANT role holder can use ComputerControl.
  */
 public class ComputerControlExtensions {
+    /**
+     * Consent state: Unknown
+     */
+    public static final int CONSENT_UNKNOWN = 0;
+
+    /**
+     * Consent state: The agent is allowed to automate the target app.
+     */
+    public static final int CONSENT_ALLOWED = ComputerControlConsentManager.ALLOWED;
+
+    /**
+     * Consent state: The agent's consent to automate the target app is not set and will invoke
+     * the user permission flow to request consent.
+     */
+    public static final int CONSENT_DEFAULT = ComputerControlConsentManager.DEFAULT;
+
+    /**
+     * Consent state: The agent is not allowed to automate the target app. Any attempt to start
+     * session targeting the app will fail until user explicitly changes the consent for the app
+     * in Settings.
+     */
+    public static final int CONSENT_NOT_ALLOWED = ComputerControlConsentManager.NOT_ALLOWED;
+
+    @Hide
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef(prefix = "CONSENT_", value = {
+            CONSENT_UNKNOWN,
+            CONSENT_ALLOWED,
+            CONSENT_DEFAULT,
+            CONSENT_NOT_ALLOWED})
+    public @interface ConsentState {
+    }
+
     private final ArrayMap<AutomatedPackageListener,
             android.companion.virtual.computercontrol.AutomatedPackageListener> mListeners =
             new ArrayMap<>();
@@ -71,9 +139,9 @@ public class ComputerControlExtensions {
      * unavailable.
      *
      * @deprecated with ComputerControl v5. Use {@link #getInstance(Context, int)} instead.
-     *
      */
     // TODO(b/489808412) force this method to getVersion() when finalizing v5
+    @Hide
     @Deprecated
     @Nullable
     public static ComputerControlExtensions getInstance(@NonNull Context context) {
@@ -120,16 +188,11 @@ public class ComputerControlExtensions {
         Objects.requireNonNull(executor, "Missing Executor");
         Objects.requireNonNull(callback, "Missing ComputerControlSession.Callback");
 
-        CompanionDeviceId companionDeviceId = null;
-        if (params.getCompanionDeviceId() != null) {
-            companionDeviceId = new CompanionDeviceId(params.getCompanionDeviceId());
-        }
-
         ComputerControlSession.NotificationParams notificationParams =
                 params.getNotificationParams();
-        ComputerControlSessionParams.NotificationParams systemNotificationParams =
+        ComputerControlNotificationParams systemNotificationParams =
                 notificationParams == null ? null
-                        : new ComputerControlSessionParams.NotificationParams.Builder(
+                        : new ComputerControlNotificationParams.Builder(
                                 notificationParams.getNotification(),
                                 notificationParams.getNotificationId())
                                 .setNotificationTag(notificationParams.getNotificationTag())
@@ -141,8 +204,9 @@ public class ComputerControlExtensions {
                         .setTargetPackageNames(params.getTargetPackageNames())
                         .setPreviewIntent(params.getPreviewIntent())
                         .setAppInteractionAttribution(params.getAppInteractionAttribution())
-                        .setCompanionDeviceId(companionDeviceId)
                         .setNotificationParams(systemNotificationParams)
+                        .setRemoteDeviceAuthToken(params.getRemoteDeviceAuthToken())
+                        .setDisplayId(params.getContext().getDisplayId())
                         .build();
 
         var sessionCallback =
@@ -177,6 +241,54 @@ public class ComputerControlExtensions {
     }
 
     /**
+     * Returns whether the given package is allowed to be automated by a computer control agent.
+     *
+     * @param context Context to fetch system features.
+     * @param packageName The package name of the target application.
+     * @return {@code true} if the package can be automated, {@code false} otherwise.
+     */
+    @RequiresPermission(Manifest.permission.ACCESS_COMPUTER_CONTROL)
+    public boolean isPackageTargetable(@NonNull Context context, @NonNull String packageName) {
+        VirtualDeviceManager vdm = context.getSystemService(VirtualDeviceManager.class);
+        if (vdm == null) {
+            return false;
+        }
+        return vdm.isPackageTargetableForComputerControlAutomation(
+                packageName, context.getUser().getIdentifier());
+    }
+
+    /**
+     * Returns the consent state to automate the target app.
+     *
+     * @param context Context to fetch system features.
+     * @param targetPackageName The package name of the target application.
+     * @return The current consent state.
+     */
+    @RequiresPermission(Manifest.permission.ACCESS_COMPUTER_CONTROL)
+    @ConsentState
+    public int getConsentStateForTarget(@NonNull Context context,
+            @NonNull String targetPackageName) {
+        VirtualDeviceManager vdm = context.getSystemService(VirtualDeviceManager.class);
+        if (vdm == null) {
+            return CONSENT_UNKNOWN;
+        }
+        ComputerControlConsentManager consentManager = vdm.getComputerControlConsentManager();
+        if (consentManager == null) {
+            return CONSENT_UNKNOWN;
+        }
+        int platformConsent = consentManager.getUserConsent(context.getApplicationInfo().uid,
+                context.getPackageName(), targetPackageName);
+        switch (platformConsent) {
+            case ComputerControlConsentManager.ALLOWED:
+                return CONSENT_ALLOWED;
+            case ComputerControlConsentManager.NOT_ALLOWED:
+                return CONSENT_NOT_ALLOWED;
+            default:
+                return CONSENT_DEFAULT;
+        }
+    }
+
+    /**
      * Registers a listener to receive notifications when the set of automated apps changes.
      *
      * @param context Context to fetch system features.
@@ -184,8 +296,8 @@ public class ComputerControlExtensions {
      * @param listener The listener to add.
      * @throws SecurityException if the caller does not hold the {@link RoleManager#ROLE_HOME} role.
      * @see #unregisterAutomatedPackageListener
-     * @hide
      */
+    @Hide
     public void registerAutomatedPackageListener(
             @NonNull Context context,
             @NonNull @CallbackExecutor Executor executor,
@@ -212,8 +324,8 @@ public class ComputerControlExtensions {
      * @param listener The listener to unregister.
      * @throws SecurityException if the caller does not hold the {@link RoleManager#ROLE_HOME} role.
      * @see #registerAutomatedPackageListener
-     * @hide
      */
+    @Hide
     public void unregisterAutomatedPackageListener(
             @NonNull Context context, @NonNull AutomatedPackageListener listener) {
         var platformListener = mListeners.remove(listener);
@@ -240,30 +352,18 @@ public class ComputerControlExtensions {
     /**
      * @return {@code true} if computer control functionality is available on the device and the
      * caller is allowed to access session creation functionality with the given {@link Context}.
-     *
-     * @deprecated with ComputerControl v5. Use {@link #isSessionCreationAvailable(Context, int)}
-     * instead.
      */
-    // TODO(b/489808412) remove this method to getVersion() when finalizing v5
-    // This method was only added in v5 technically, but used in Trunkfood hence keeping it
-    // to allow for migration.
-    @Deprecated
     public static boolean isSessionCreationAvailable(@NonNull Context context) {
-        // Hardcoded to 4 to ensure existing callers remain compatible
-        return isSessionCreationAvailable(context, 4);
-    }
-
-    /**
-     * @return {@code true} if computer control functionality is available on the device and the
-     * caller is allowed to access session creation functionality with the given {@link Context}
-     * and the given {@code targetComputerControlVersion}.
-     */
-    public static boolean isSessionCreationAvailable(@NonNull Context context,
-            int targetComputerControlVersion) {
         if (!isAvailable(context)) {
             return false;
         }
-        return context.getSystemService(VirtualDeviceManager.class).isComputerControlAvailable(
-                targetComputerControlVersion);
+        return context.getSystemService(VirtualDeviceManager.class).isComputerControlAvailable();
+    }
+
+    /**
+     * Returns the maximum number of target packages that can be automated during a session.
+     */
+    public int getMaxTargetPackages() {
+        return ComputerControlSessionParams.MAX_TARGET_PACKAGES;
     }
 }

@@ -16,10 +16,12 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.graphics.animation.HasNativeInterpolator;
 import android.graphics.animation.NativeInterpolator;
 import android.graphics.animation.NativeInterpolatorFactory;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 
 /**
@@ -27,6 +29,7 @@ import android.util.AttributeSet;
  * accelerates through the middle.
  */
 @HasNativeInterpolator
+@RavenwoodKeepWholeClass
 public class AccelerateDecelerateInterpolator extends BaseInterpolator
         implements NativeInterpolator {
     public AccelerateDecelerateInterpolator() {
@@ -40,7 +43,7 @@ public class AccelerateDecelerateInterpolator extends BaseInterpolator
         return (float)(Math.cos((input + 1) * Math.PI) / 2.0f) + 0.5f;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public long createNativeInterpolator() {
         return NativeInterpolatorFactory.createAccelerateDecelerateInterpolator();

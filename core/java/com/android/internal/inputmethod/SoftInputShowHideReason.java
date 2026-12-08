@@ -92,6 +92,11 @@ import java.lang.annotation.Retention;
         SoftInputShowHideReason.HIDE_WINDOW_LOST_FOCUS,
         SoftInputShowHideReason.IME_REQUESTED_CHANGED_LISTENER,
         SoftInputShowHideReason.HIDE_FOR_BUBBLES_WHEN_LOCKED,
+        SoftInputShowHideReason.ISP_UPDATE_CLIENT_VISIBILITY,
+        SoftInputShowHideReason.ISP_ON_ANIMATING_TYPES_CHANGED,
+        SoftInputShowHideReason.ISP_UPDATE_CONTROL_FOR_TARGET,
+        SoftInputShowHideReason.DISPLAY_SHOW_INSETS,
+        SoftInputShowHideReason.DISPLAY_HIDE_INSETS,
 })
 public @interface SoftInputShowHideReason {
     /** Default, undefined reason. */
@@ -197,10 +202,7 @@ public @interface SoftInputShowHideReason {
      */
     int HIDE_RECENTS_ANIMATION = ImeProtoEnums.REASON_HIDE_RECENTS_ANIMATION;
 
-    /**
-     * Hide soft input when {@link com.android.wm.shell.bubbles.BubbleController} is expanding,
-     * switching, or collapsing Bubbles.
-     */
+    /** Hide soft input when expanding, switching, or collapsing Bubbles. */
     int HIDE_BUBBLES = ImeProtoEnums.REASON_HIDE_BUBBLES;
 
     /**
@@ -422,4 +424,34 @@ public @interface SoftInputShowHideReason {
 
     /** When locking the screen while the IME is showing, Bubbles requests the IME to hide. */
     int HIDE_FOR_BUBBLES_WHEN_LOCKED = ImeProtoEnums.REASON_HIDE_FOR_BUBBLES_WHEN_LOCKED;
+
+    /**
+     * Show or hide soft input by {@link
+     * com.android.server.wm.ImeInsetsSourceProvider#updateClientVisibility}.
+     */
+    int ISP_UPDATE_CLIENT_VISIBILITY = ImeProtoEnums.REASON_ISP_UPDATE_CLIENT_VISIBILITY;
+
+    /**
+     * Show or hide soft input by {@link
+     * com.android.server.wm.ImeInsetsSourceProvider#onAnimatingTypesChanged}.
+     */
+    int ISP_ON_ANIMATING_TYPES_CHANGED = ImeProtoEnums.REASON_ISP_ON_ANIMATING_TYPES_CHANGED;
+
+    /**
+     * Show or hide soft input by {@link
+     * com.android.server.wm.ImeInsetsSourceProvider#updateControlForTarget}.
+     */
+    int ISP_UPDATE_CONTROL_FOR_TARGET = ImeProtoEnums.REASON_ISP_UPDATE_CONTROL_FOR_TARGET;
+
+    /**
+     * Show soft input by {@link
+     * com.android.wm.shell.common.DisplayImeController.PerDisplay#showInsets}.
+     */
+    int DISPLAY_SHOW_INSETS = ImeProtoEnums.REASON_DISPLAY_SHOW_INSETS;
+
+    /**
+     * Hide soft input by {@link
+     * com.android.wm.shell.common.DisplayImeController.PerDisplay#hideInsets}.
+     */
+    int DISPLAY_HIDE_INSETS = ImeProtoEnums.REASON_DISPLAY_HIDE_INSETS;
 }

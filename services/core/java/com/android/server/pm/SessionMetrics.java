@@ -31,6 +31,7 @@ import android.os.Handler;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.LocalServices;
 import com.android.server.pm.verify.developer.DeveloperVerificationStatusInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.util.Arrays;
 
@@ -115,6 +116,14 @@ final class SessionMetrics {
     private boolean mInstallerHasInstallSelfUpdatesPermission = false;
     private boolean mInstallerHasUpdatePackagesWithoutUserActionPermission = false;
 
+    private boolean mInstallerHasSessionAllowedForUnknownSourcePermission = false;
+    private boolean mInstallerHasInstallPackagesAsRegisteredAppStorePermission = false;
+    private boolean mIsInstallingRegisteredAppStore = false;
+    private boolean mIsReclaimedByRegisteredAppStore = false;
+    private final boolean mIsRequestingUpdateOwnership;
+    private boolean mIsCreatedInForeground = false;
+    private boolean mIsCompletedInForeground = false;
+
     SessionMetrics(Handler handler,
             int sessionId, int userId, int installerUid,
             PackageInstaller.SessionParams params, long createdMillis, long committedMillis,
@@ -154,6 +163,13 @@ final class SessionMetrics {
         mDefaultDeveloperVerificationPolicy = defaultDeveloperVerificationPolicy;
         mHasDeveloperVerificationExtensionParams =
                 params.extensionParams != null && !params.extensionParams.isEmpty();
+        mIsRequestingUpdateOwnership =
+                (params.installFlags & PackageManager.INSTALL_REQUEST_UPDATE_OWNERSHIP) != 0;
+        final ActivityTaskManagerInternal activityTaskManagerInternal =
+                LocalServices.getService(ActivityTaskManagerInternal.class);
+        if (activityTaskManagerInternal != null) {
+            mIsCreatedInForeground = activityTaskManagerInternal.isUidForeground(installerUid);
+        }
     }
 
     public void onPreapprovalSet() {
@@ -196,12 +212,17 @@ final class SessionMetrics {
         mInternalInstallationFinished = System.currentTimeMillis();
     }
 
-    public void onSessionFinished(int statusCode, String packageName) {
+    public void onSessionFinished(int statusCode, @Nullable String packageName) {
         mStatusCode = statusCode;
         mFinishedMillis = System.currentTimeMillis();
         if (statusCode == PackageManager.INSTALL_SUCCEEDED && packageName != null) {
             mUidOfPackageInstalled = mPackageManagerInternal.getPackageUid(
                     packageName, /* flags= */ 0, mUserId);
+        }
+        final ActivityTaskManagerInternal activityTaskManagerInternal =
+                LocalServices.getService(ActivityTaskManagerInternal.class);
+        if (activityTaskManagerInternal != null) {
+            mIsCompletedInForeground = activityTaskManagerInternal.isUidForeground(mInstallerUid);
         }
         reportStats();
     }
@@ -309,6 +330,22 @@ final class SessionMetrics {
         mInstallerHasUpdatePackagesWithoutUserActionPermission = hasPermission;
     }
 
+    public void onInstallerHasSessionAllowedForUnknownSourcePermission() {
+        mInstallerHasSessionAllowedForUnknownSourcePermission = true;
+    }
+
+    public void onInstallerHasInstallPackagesAsRegisteredAppStorePermission(boolean hasPermission) {
+        mInstallerHasInstallPackagesAsRegisteredAppStorePermission = hasPermission;
+    }
+
+    public void onInstallingRegisteredAppStore(boolean isInstallingRegisteredAppStore) {
+        mIsInstallingRegisteredAppStore = isInstallingRegisteredAppStore;
+    }
+
+    public void onReclaimedByRegisteredAppStore(boolean isReclaimedByRegisteredAppStore) {
+        mIsReclaimedByRegisteredAppStore = isReclaimedByRegisteredAppStore;
+    }
+
     private void reportStats() {
         final long sessionIdleDurationMillis = mCommittedMillis - mCreatedMillis;
         final long sessionCommitDurationMillis = mFinishedMillis - mCommittedMillis;
@@ -398,7 +435,14 @@ final class SessionMetrics {
                         mInstallerHasRequestInstallPackagesPermission, // 60
                         mInstallerHasInstallPackageUpdatesPermission, // 61
                         mInstallerHasInstallSelfUpdatesPermission, // 62
-                        mInstallerHasUpdatePackagesWithoutUserActionPermission // 63
+                        mInstallerHasUpdatePackagesWithoutUserActionPermission, // 63
+                        mInstallerHasSessionAllowedForUnknownSourcePermission, // 64
+                        mInstallerHasInstallPackagesAsRegisteredAppStorePermission, // 65
+                        mIsInstallingRegisteredAppStore, // 66
+                        mIsReclaimedByRegisteredAppStore, // 67
+                        mIsRequestingUpdateOwnership, // 68
+                        mIsCreatedInForeground, // 69
+                        mIsCompletedInForeground // 70
                         )
         );
     }
@@ -551,5 +595,29 @@ final class SessionMetrics {
             default ->
                     FrameworkStatsLog.PACKAGE_INSTALLER_SESSION_REPORTED__ADI_USER_RESPONSE__USER_RESPONSE_UNSPECIFIED;
         };
+    }
+
+    boolean getInstallerHasInstallPackagesAsRegisteredAppStorePermission() {
+        return mInstallerHasInstallPackagesAsRegisteredAppStorePermission;
+    }
+
+    boolean isInstallingRegisteredAppStore() {
+        return mIsInstallingRegisteredAppStore;
+    }
+
+    boolean isReclaimedByRegisteredAppStore() {
+        return mIsReclaimedByRegisteredAppStore;
+    }
+
+    boolean isRequestingUpdateOwnership() {
+        return mIsRequestingUpdateOwnership;
+    }
+
+    boolean isCreatedInForeground() {
+        return mIsCreatedInForeground;
+    }
+
+    boolean isCompletedInForeground() {
+        return mIsCompletedInForeground;
     }
 }

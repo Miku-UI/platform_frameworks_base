@@ -16,6 +16,7 @@
 
 package android.hardware.biometrics;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -24,8 +25,8 @@ import androidx.annotation.NonNull;
 
 /**
  * Contains information related to Identity Check.
- * @hide
  */
+@Hide
 public class IdentityCheckInfo implements Parcelable {
     //Values must match SysUiStatsLog#BIOMETRIC_PROMPT_STARTED__IdentityCheckDisableReason
     public static final int IDENTITY_CHECK_AUTHENTICATORS_INVALID = 1;
@@ -51,12 +52,8 @@ public class IdentityCheckInfo implements Parcelable {
     protected IdentityCheckInfo(Parcel in) {
         mIdentityCheckActive = in.readBoolean();
         mIdentityCheckInactiveReason = in.readInt();
-        if (Flags.clearFallbackOption()) {
-            mClearIdentityCheckFallbackOption = in.readBoolean();
-        }
-        if (Flags.doubleAuth()) {
-            mDeviceCredentialAndIdentityCheck = in.readBoolean();
-        }
+        mClearIdentityCheckFallbackOption = in.readBoolean();
+        mDeviceCredentialAndIdentityCheck = in.readBoolean();
     }
 
     public static final Creator<IdentityCheckInfo> CREATOR = new Creator<IdentityCheckInfo>() {
@@ -80,12 +77,8 @@ public class IdentityCheckInfo implements Parcelable {
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeBoolean(mIdentityCheckActive);
         dest.writeInt(mIdentityCheckInactiveReason);
-        if (Flags.clearFallbackOption()) {
-            dest.writeBoolean(mClearIdentityCheckFallbackOption);
-        }
-        if (Flags.doubleAuth()) {
-            dest.writeBoolean(mDeviceCredentialAndIdentityCheck);
-        }
+        dest.writeBoolean(mClearIdentityCheckFallbackOption);
+        dest.writeBoolean(mDeviceCredentialAndIdentityCheck);
     }
 
     public void setIdentityCheckActive(boolean identityCheckActive) {

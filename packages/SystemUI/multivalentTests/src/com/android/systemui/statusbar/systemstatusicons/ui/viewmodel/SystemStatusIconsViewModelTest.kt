@@ -30,8 +30,8 @@ import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.domain.startable.sceneContainerStartable
 import com.android.systemui.scene.shared.model.Scenes
-import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.data.repository.statusBarConfigIconSlotNames
+import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.flags.EnableSystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModelHelper.hideAirplaneMode
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModelHelper.showAirplaneMode
@@ -246,8 +246,9 @@ class SystemStatusIconsViewModelTest : SysuiTestCase() {
             kosmos.fakeAuthenticationRepository.setAuthenticationMethod(
                 AuthenticationMethodModel.None
             )
-            kosmos.fakeKeyguardRepository.setKeyguardEnabled(false)
+            kosmos.fakeKeyguardRepository.setKeyguardEnabledPerKeyguardService(false)
             kosmos.sceneInteractor.changeScene(Scenes.Gone, "SystemStatusIconsViewModelTest")
+            assertThat(underTest.activeSlotNames).isEmpty()
 
             showZenMode()
             showBluetooth()

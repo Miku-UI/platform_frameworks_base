@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Vyžadováno oprávnění"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Instalace byla zablokována"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Povolit zdroji &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; instalovat aplikace?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Probíhá příprava aplikace…"</string>
     <string name="title_install" msgid="6806728682404990326">"Nainstalovat tuto aplikaci?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Probíhá instalace…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> je zakázán"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"Aplikace <xliff:g id="INSTALLER_NAME">%1$s</xliff:g> není nainstalována"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Něco se pokazilo"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Nainstalovat tento obchod s aplikacemi?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Aktualizovat tento obchod s aplikacemi?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Tento obchod s aplikacemi je zaregistrován v systému Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Instalací tohoto obchodu mu umožníte instalovat a spravovat aplikace na vašem zařízení"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Tento obchod může instalovat a spravovat aplikace na vašem zařízení"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Veškeré kontroly, stahování a aktualizace aplikací spravuje vývojář <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Veškeré kontroly, stahování a aktualizace aplikací spravuje vývojář obchodu"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Zobrazit smluvní podmínky, zásady a podporu obchodu"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Další informace"</annotation>" o registrovaných obchodech s aplikacemi"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Obchod byl nainstalován"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Obchod byl aktualizován"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Obchod nebyl nainstalován"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Obchod nebyl aktualizován"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Tato aplikace obvykle dostává aktualizace ze zdroje &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Pokud ji aktualizujete pomocí jiného zdroje, budete v budoucnu do tabletu moci dostávat aktualizace z libovolného zdroje. Funkčnost aplikace se může změnit."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Tato aplikace obvykle dostává aktualizace ze zdroje &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Pokud ji aktualizujete pomocí jiného zdroje, budete v budoucnu do televize moci dostávat aktualizace z libovolného zdroje. Funkčnost aplikace se může změnit."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Tato aplikace obvykle dostává aktualizace ze zdroje &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Pokud ji aktualizujete pomocí jiného zdroje, budete v budoucnu do telefonu moci dostávat aktualizace z libovolného zdroje. Funkčnost aplikace se může změnit."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Z bezpečnostních důvodů momentálně není dovoleno do televize instalovat neznámé aplikace z tohoto zdroje. Změnit to můžete v Nastavení."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Z bezpečnostních důvodů momentálně není dovoleno do hodinek instalovat neznámé aplikace z tohoto zdroje. Změnit to můžete v Nastavení."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Z bezpečnostních důvodů momentálně není dovoleno do telefonu instalovat neznámé aplikace z tohoto zdroje. Změnit to můžete v Nastavení."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Zařízení momentálně není nakonfigurováno k instalaci aplikací z tohoto zdroje. Když tomuto zdroji povolíte instalovat aplikace, může to ohrozit vaše zařízení a data. Toto oprávnění můžete ovládat v <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Televize momentálně není nakonfigurována k instalaci aplikací z tohoto zdroje. Když tomuto zdroji povolíte instalovat aplikace, může to ohrozit vaše zařízení a data. Toto oprávnění můžete ovládat v <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Hodinky momentálně nejsou nakonfigurovány k instalaci aplikací z tohoto zdroje. Když tomuto zdroji povolíte instalovat aplikace, může to ohrozit vaše zařízení a data. Toto oprávnění můžete ovládat v <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Tablet momentálně není nakonfigurován k instalaci aplikací z tohoto zdroje. Když tomuto zdroji povolíte instalovat aplikace, může to ohrozit vaše zařízení a data. Toto oprávnění můžete ovládat v <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Telefon a osobní údaje jsou zranitelnější v případě útoku ze strany neznámých aplikací. Instalací této aplikace přijímáte odpovědnost za případné škody na telefonu nebo ztrátu dat, která může být používáním aplikace způsobena."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Tablet a osobní údaje jsou zranitelnější v případě útoku ze strany neznámých aplikací. Instalací této aplikace přijímáte odpovědnost za případné škody na tabletu nebo ztrátu dat, která může být používáním aplikace způsobena."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Televize a osobní údaje jsou zranitelnější v případě útoku ze strany neznámých aplikací. Instalací této aplikace přijímáte odpovědnost za případné škody na televizi nebo ztrátu dat, která může být používáním aplikace způsobena."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Obnovit"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Odinstalovat aktualizace"</string>
     <string name="button_settings" msgid="3837571366246132287">"Nastavení"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"nastavení"</string>
     <string name="button_retry" msgid="6736082260813816198">"Zkusit znovu"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Vždy povolit"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Pouze tentokrát"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Nepovolovat"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Klon <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>"</string>
 </resources>

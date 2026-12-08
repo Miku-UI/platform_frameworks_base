@@ -151,6 +151,11 @@
     <item msgid="4765607635752003190">"ပိတ်"</item>
     <item msgid="1697460731949649844">"ဖွင့်"</item>
   </string-array>
+  <string-array name="tile_states_camera">
+    <item msgid="6949637342333406150">"မရနိုင်ပါ"</item>
+    <item msgid="983125763410727962">"ပိတ်"</item>
+    <item msgid="3018538649233674095">"ဖွင့်"</item>
+  </string-array>
   <string-array name="tile_states_mictoggle">
     <item msgid="6895831614067195493">"မရနိုင်ပါ"</item>
     <item msgid="3296179158646568218">"ပိတ်"</item>
@@ -196,9 +201,19 @@
     <item msgid="6419996398343291862">"ပိတ်"</item>
     <item msgid="5908720590832378783">"ဖွင့်"</item>
   </string-array>
-  <string-array name="tile_states_desktopeffects">
-    <item msgid="6253480000354287321">"မရနိုင်ပါ"</item>
-    <item msgid="6641673879029894995">"ပိတ်"</item>
-    <item msgid="5806682401126108403">"ဖွင့်"</item>
+  <string-array name="tile_states_battery_charging">
+    <item msgid="7997022271404074195">"မရနိုင်ပါ"</item>
+    <item msgid="9200787142547749446">"ပိတ်"</item>
+    <item msgid="1965665798398064399">"ဖွင့်"</item>
+  </string-array>
+  <string-array name="tile_states_ime">
+    <item msgid="6561817736237563385">"မရနိုင်ပါ"</item>
+    <item msgid="1066087104657394367">"ပိတ်"</item>
+    <item msgid="176718350035680369">"ဖွင့်"</item>
+  </string-array>
+  <string-array name="tile_states_wireless_connected_displays">
+    <item msgid="4170106548524445911">"မရနိုင်ပါ"</item>
+    <item msgid="2531047695718710881">"ပိတ်"</item>
+    <item msgid="1806920602179573721">"ဖွင့်"</item>
   </string-array>
 </resources>

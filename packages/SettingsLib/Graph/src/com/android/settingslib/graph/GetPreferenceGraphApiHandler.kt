@@ -64,7 +64,7 @@ class GetPreferenceGraphApiHandler(
             val builder =
                 PreferenceGraphBuilder.of(application, callingPid, callingUid, request, this)
             if (request.screens.isEmpty()) {
-                val factories = PreferenceScreenRegistry.preferenceScreenMetadataFactories
+                val factories = PreferenceScreenRegistry.apiPreferenceScreenFactories
                 factories.forEachAsync { key, factory ->
                     runSafelyAsync(TAG, "addPreferenceScreen $key") {
                         builder.addPreferenceScreen(key, factory)
@@ -148,8 +148,16 @@ class GetPreferenceGraphRequestCodec : MessageCodec<GetPreferenceGraphRequest> {
 }
 
 class PreferenceGraphProtoCodec : MessageCodec<PreferenceGraphProto> {
-    override fun encode(data: PreferenceGraphProto): Bundle =
-        Bundle(1).apply { putByteArray(KEY_GRAPH, PreferenceGraphCompressor.shrink(data).toByteArray()) }
+    override fun encode(data: PreferenceGraphProto): Bundle {
+        val shrunken = PreferenceGraphCompressor.shrink(data)
+        val payload =
+            if (PreferenceGraphCompressor.isTrimToBudgetEnabled()) {
+                PreferenceGraphCompressor.trimToBudget(shrunken)
+            } else {
+                shrunken
+            }
+        return Bundle(1).apply { putByteArray(KEY_GRAPH, payload.toByteArray()) }
+    }
 
     override fun decode(data: Bundle): PreferenceGraphProto =
         PreferenceGraphCompressor.expand(PreferenceGraphProto.parseFrom(data.getByteArray(KEY_GRAPH)!!))

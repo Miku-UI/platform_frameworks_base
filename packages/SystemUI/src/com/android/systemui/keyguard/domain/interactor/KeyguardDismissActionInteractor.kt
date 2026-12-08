@@ -29,8 +29,8 @@ import com.android.systemui.keyguard.shared.model.KeyguardState.GONE
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.scene.data.model.contains
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
@@ -41,6 +41,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
@@ -59,7 +60,7 @@ constructor(
     @Application private val applicationScope: CoroutineScope,
     val deviceUnlockedInteractor: Lazy<DeviceUnlockedInteractor>,
     shadeInteractor: Lazy<ShadeInteractor>,
-    sceneInteractor: Lazy<SceneInteractor>,
+    sceneInteractor: Lazy<LegacySceneInteractor>,
     sceneBackInteractor: SceneBackInteractor,
     private val keyguardLogger: KeyguardLogger,
     private val primaryBouncerInteractor: PrimaryBouncerInteractor,
@@ -107,12 +108,11 @@ constructor(
     /** Emits when the keyguard is dismissed behind the shade. */
     private val unlockedWhileShadeOpen: Flow<Unit> =
         if (SceneContainerFlag.isEnabled) {
-            sceneBackInteractor.backStack
-                .map { !it.contains(Scenes.Lockscreen) }
-                .distinctUntilChanged()
-                .map { lockscreenGoneFromBackStack ->
-                    lockscreenGoneFromBackStack &&
-                        shadeInteractor.get().isAnyExpanded.value &&
+            combine(sceneBackInteractor.backStack, shadeInteractor.get().isAnyExpanded) {
+                    backStack,
+                    shadeExpanded ->
+                    !backStack.contains(Scenes.Lockscreen) &&
+                        shadeExpanded &&
                         deviceUnlockedInteractor.get().isUnlocked
                 }
                 .filter { it }
@@ -183,7 +183,9 @@ constructor(
             keyguardDoneTiming = dismissAction.onDismissAction.invoke()
             dismissInteractor.setKeyguardDone(keyguardDoneTiming)
             // onCancel should be run when complete as well
-            dismissAction.onCancelAction.run()
+            if (!com.android.systemui.Flags.dismissActionDoesNotRunCancelAction()) {
+                dismissAction.onCancelAction.run()
+            }
         }
         if (!SceneContainerFlag.isEnabled) {
             // This is required to reset some state flows in the repository which ideally should be

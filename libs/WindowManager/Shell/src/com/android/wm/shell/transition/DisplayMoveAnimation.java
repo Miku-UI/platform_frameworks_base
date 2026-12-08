@@ -17,10 +17,10 @@
 package com.android.wm.shell.transition;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
-import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 
 import android.animation.ValueAnimator;
 import android.annotation.NonNull;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Point;
 import android.graphics.PointF;
@@ -30,6 +30,7 @@ import android.window.TransitionInfo;
 import com.android.internal.policy.ScreenDecorationsUtils;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.ShellExecutor;
+import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.TransitionUtil;
 import com.android.wm.shell.shared.animation.Interpolators;
@@ -39,9 +40,9 @@ import java.util.function.Consumer;
 
 /**
  * Handles the animation of a task moving across physical displays.
- *  Throughout this implementation:
- *  - "SRC" refers to the display the task is moving FROM.
- *  - "DST" refers to the display the task is moving TO.
+ * Throughout this implementation:
+ * - "SRC" refers to the display the task is moving FROM.
+ * - "DST" refers to the display the task is moving TO.
  */
 class DisplayMoveAnimation {
     private static final int FADE_OUT_DURATION = 100;
@@ -53,11 +54,14 @@ class DisplayMoveAnimation {
 
     private final TransactionPool mTransactionPool;
     private final DisplayController mDisplayController;
+    private final Optional<DesktopTasksController> mDesktopTasksController;
 
     DisplayMoveAnimation(TransactionPool transactionPool,
-            DisplayController displayController) {
+            DisplayController displayController,
+            Optional<DesktopTasksController> desktopTasksController) {
         mTransactionPool = transactionPool;
         mDisplayController = displayController;
+        mDesktopTasksController = desktopTasksController;
     }
 
     /**
@@ -118,13 +122,16 @@ class DisplayMoveAnimation {
                 endPos.y - dstTranslationVector.y);
         startT.setAlpha(change.getLeash(), 0f);
 
-        // Round corners if it's fullscreen or not in freeform mode.
-        final float cornerRadius = isCornerRadiusApplicable(change) ? getCornerRadius(change) : 0;
+        final AnimatingSurfaceControl animatingSurfaceControl = new AnimatingSurfaceControl(
+                change.getLeash());
+
+        final float cornerRadius = getCornerRadius(change);
         if (cornerRadius > 0) {
-            startT.setCornerRadius(change.getLeash(), cornerRadius);
+            animatingSurfaceControl.setCornerRadius(cornerRadius, startT);
         }
 
         final ValueAnimator moveAnimation = ValueAnimator.ofFloat(0f, 1f);
+        moveAnimation.setTraceName("DisplayMoveAnimation#moveAnimation");
         moveAnimation.setDuration(dstAnimationDelay + TRANSLATION_DURATION);
         moveAnimation.addUpdateListener(animation -> {
             final long playTime = animation.getCurrentPlayTime();
@@ -132,9 +139,9 @@ class DisplayMoveAnimation {
             if (hasSrcAnimation) {
                 applyFadeOut(t, snapshotLeash, playTime);
             }
-            applyFadeIn(t, change.getLeash(), playTime, dstAnimationDelay);
-            applyTranslation(t, change.getLeash(), endPos, dstTranslationVector, playTime,
-                    dstAnimationDelay);
+            applyFadeIn(animatingSurfaceControl, playTime, dstAnimationDelay, t);
+            applyTranslation(animatingSurfaceControl, endPos, dstTranslationVector, playTime,
+                    dstAnimationDelay, t);
 
             t.apply();
             mTransactionPool.release(t);
@@ -152,9 +159,10 @@ class DisplayMoveAnimation {
             mainExecutor.execute(() -> finishCallback.accept(animation));
         };
 
-        final WindowAnimation winAnim = new WindowAnimation(change, cornerRadius, null,
-                moveAnimation);
-        winAnim.addFinishCallback(onFinish, mainExecutor);
+        final WindowAnimation winAnim = WindowAnimation.Builder
+                .withAnimatingSurfaceControl(change, moveAnimation, animatingSurfaceControl)
+                .setFinishCallback(onFinish, mainExecutor)
+                .build();
         return Optional.of(winAnim);
     }
 
@@ -164,19 +172,20 @@ class DisplayMoveAnimation {
         t.setAlpha(snapshotLeash, 1f - fraction);
     }
 
-    private void applyFadeIn(SurfaceControl.Transaction t, SurfaceControl leash,
-            long playTime, int delay) {
+    private void applyFadeIn(AnimatingSurfaceControl asc, long playTime, int delay,
+            SurfaceControl.Transaction t) {
         float fraction = Math.clamp((float) (playTime - delay) / FADE_IN_DURATION, 0f, 1f);
-        t.setAlpha(leash, fraction);
+        asc.setAlpha(fraction, t);
     }
 
-    private void applyTranslation(SurfaceControl.Transaction t, SurfaceControl leash,
-            Point endPos, PointF translationVector, long playTime, int delay) {
+    private void applyTranslation(AnimatingSurfaceControl asc, Point endPos,
+            PointF translationVector, long playTime, int delay, SurfaceControl.Transaction t) {
         float fraction = Math.clamp((float) (playTime - delay) / TRANSLATION_DURATION, 0f, 1f);
         float interpolated = Interpolators.EMPHASIZED_DECELERATE.getInterpolation(fraction);
         float posFraction = 1f - interpolated;
-        t.setPosition(leash, endPos.x - translationVector.x * posFraction,
-                endPos.y - translationVector.y * posFraction);
+        asc.setPosition(endPos.x - translationVector.x * posFraction,
+                endPos.y - translationVector.y * posFraction, t);
+        asc.updateAnimationState(System.nanoTime());
     }
 
     private PointF calculateTranslationVector(TransitionInfo.Change change) {
@@ -190,16 +199,19 @@ class DisplayMoveAnimation {
                 change.getEndDisplayId(), translationDirectionDp);
     }
 
-    private boolean isCornerRadiusApplicable(TransitionInfo.Change change) {
-        final int windowingMode = change.getTaskInfo() != null
-                ? change.getTaskInfo().getWindowingMode() : WINDOWING_MODE_UNDEFINED;
-        return windowingMode != WINDOWING_MODE_FREEFORM;
-    }
 
     private float getCornerRadius(TransitionInfo.Change change) {
         final Context destinationDisplayContext = mDisplayController.getDisplayContext(
                 change.getEndDisplayId());
-        return destinationDisplayContext == null ? 0
-                : ScreenDecorationsUtils.getWindowCornerRadius(destinationDisplayContext);
+        if (destinationDisplayContext == null) {
+            return 0;
+        }
+        final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+        if (taskInfo != null && taskInfo.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
+            return mDesktopTasksController.map(dtc -> Math.max(
+                    0f, dtc.getCornerRadius(taskInfo, destinationDisplayContext))
+            ).orElse(0f);
+        }
+        return ScreenDecorationsUtils.getWindowCornerRadius(destinationDisplayContext);
     }
 }

@@ -1,6 +1,7 @@
 
 # Remain no owner because multiple modules may touch this file.
 per-file ContextImpl.java = *
+per-file SystemServiceRegistry.java = *
 
 # ActivityManager
 per-file ActivityManager* = file:/ACTIVITY_MANAGER_OWNERS
@@ -28,7 +29,6 @@ per-file PendingIntent* = file:/ACTIVITY_MANAGER_OWNERS
 per-file *Process* = file:/ACTIVITY_MANAGER_OWNERS
 per-file ProfilerInfo* = file:/ACTIVITY_MANAGER_OWNERS
 per-file Service* = file:/ACTIVITY_MANAGER_OWNERS
-per-file SystemServiceRegistry.java = file:/ACTIVITY_MANAGER_OWNERS
 per-file *UserSwitchObserver* = file:/ACTIVITY_MANAGER_OWNERS
 per-file UidObserver* = file:/ACTIVITY_MANAGER_OWNERS
 
@@ -75,7 +75,7 @@ per-file *AppOp* = file:/core/java/android/permission/OWNERS
 per-file IBackupAgent.aidl = file:/services/backup/OWNERS
 
 # Broadcasts
-per-file Broadcast* = file:/BROADCASTS_OWNERS
+per-file *Broadcast* = file:/BROADCASTS_OWNERS
 per-file ReceiverInfo* = file:/BROADCASTS_OWNERS
 
 # ComponentCaller
@@ -96,6 +96,7 @@ per-file *Locale* = file:/services/core/java/com/android/server/locales/OWNERS
 
 # Multiuser
 per-file *User* = file:/MULTIUSER_OWNERS
+per-file *user* = file:/MULTIUSER_OWNERS
 
 # Notification, DND, Status bar, UiModeManager
 per-file *Notification* = file:/packages/SystemUI/OWNERS
@@ -118,6 +119,7 @@ per-file IInstantAppResolver.aidl = file:/services/core/java/com/android/server/
 per-file InstantAppResolveInfo.aidl = file:/services/core/java/com/android/server/pm/OWNERS
 
 # Performance
+per-file MemoryBudget* = file:/MEMORY_BUDGET_OWNERS
 per-file PropertyInvalidatedCache.java = file:/PERFORMANCE_OWNERS
 per-file *ApplicationStartInfo* = file:/PERFORMANCE_OWNERS
 per-file ApplicationExitInfo* = file:/PERFORMANCE_OWNERS

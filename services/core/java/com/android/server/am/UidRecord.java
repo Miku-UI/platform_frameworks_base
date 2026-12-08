@@ -34,6 +34,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.server.am.UidObserverController.ChangeRecord;
 import com.android.server.am.psc.Constants.OomAdjust;
 import com.android.server.am.psc.ProcessRecordInternal;
+import com.android.server.am.psc.UidChangeFlags;
 import com.android.server.am.psc.UidRecordInternal;
 
 import java.util.function.Consumer;
@@ -71,14 +72,14 @@ public final class UidRecord extends UidRecordInternal {
     /*
      * Change bitmask flags.
      */
-    public static final int CHANGE_GONE = 1 << 0;
-    public static final int CHANGE_IDLE = 1 << 1;
-    public static final int CHANGE_ACTIVE = 1 << 2;
-    public static final int CHANGE_CACHED = 1 << 3;
-    public static final int CHANGE_UNCACHED = 1 << 4;
-    public static final int CHANGE_CAPABILITY = 1 << 5;
-    public static final int CHANGE_PROCADJ = 1 << 6;
-    public static final int CHANGE_PROCSTATE = 1 << 31;
+    static final int CHANGE_GONE = UidChangeFlags.CHANGE_GONE;
+    static final int CHANGE_IDLE = UidChangeFlags.CHANGE_IDLE;
+    static final int CHANGE_ACTIVE = UidChangeFlags.CHANGE_ACTIVE;
+    static final int CHANGE_CACHED = UidChangeFlags.CHANGE_CACHED;
+    static final int CHANGE_UNCACHED = UidChangeFlags.CHANGE_UNCACHED;
+    static final int CHANGE_CAPABILITY = UidChangeFlags.CHANGE_CAPABILITY;
+    static final int CHANGE_PROCADJ = UidChangeFlags.CHANGE_PROCADJ;
+    static final int CHANGE_PROCSTATE = UidChangeFlags.CHANGE_PROCSTATE;
 
     // Keep the enum lists in sync
     private static int[] ORIG_ENUMS = new int[] {
@@ -247,7 +248,7 @@ public final class UidRecord extends UidRecordInternal {
     void dumpDebug(ProtoOutputStream proto, long fieldId) {
         long token = proto.start(fieldId);
         proto.write(UidRecordProto.UID, mUid);
-        proto.write(UidRecordProto.CURRENT, ProcessList.makeProcStateProtoEnum(mCurProcState));
+        proto.write(UidRecordProto.CURRENT, ActivityManager.processStateAmToProto(mCurProcState));
         proto.write(UidRecordProto.EPHEMERAL, mEphemeral);
         proto.write(UidRecordProto.FG_SERVICES, mHasForegroundServices);
         proto.write(UidRecordProto.WHILELIST, mCurAllowList);
@@ -275,7 +276,7 @@ public final class UidRecord extends UidRecordInternal {
         sb.append(' ');
         UserHandle.formatUid(sb, mUid);
         sb.append(' ');
-        sb.append(ProcessList.makeProcStateString(mCurProcState));
+        sb.append(ActivityManager.procStateToString(mCurProcState));
         if (mEphemeral) {
             sb.append(" ephemeral");
         }

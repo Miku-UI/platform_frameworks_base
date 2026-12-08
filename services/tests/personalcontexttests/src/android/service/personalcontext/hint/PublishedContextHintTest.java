@@ -19,15 +19,21 @@ package android.service.personalcontext.hint;
 import static com.google.common.truth.Truth.assertThat;
 
 import android.content.ComponentName;
+import android.os.Binder;
+import android.os.Bundle;
 import android.os.Parcel;
+import android.platform.test.flag.junit.FlagsParameterization;
+import android.platform.test.flag.junit.SetFlagsRule;
+import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.util.ArraySet;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
 import java.security.GeneralSecurityException;
 import java.util.HashSet;
@@ -38,9 +44,20 @@ import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 
 @SmallTest
-@RunWith(AndroidJUnit4.class)
+@RunWith(Parameterized.class)
 public class PublishedContextHintTest {
     private static final String SYSTEM_PACKAGE = "android";
+
+    @Parameterized.Parameters(name = "{0}")
+    public static List<FlagsParameterization> getFlags() {
+        return FlagsParameterization.allCombinationsOf(Flags.FLAG_HINT_SERIALIZATION_BY_PARCEL);
+    }
+
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
+    public PublishedContextHintTest(FlagsParameterization flags) {
+        mSetFlagsRule.setFlagsParameterization(flags);
+    }
 
     private static void checkPresence(PublishedContextHint signedHint,
             List<ContextHint> hints) {
@@ -69,6 +86,54 @@ public class PublishedContextHintTest {
         final BundleHint hint = new BundleHint.Builder().build();
         final BundleHint attributedHint1 = new BundleHint.Builder().build();
         final BundleHint attributedHint2 = new BundleHint.Builder().build();
+        final RenderToken renderToken1 = new RenderToken(UUID.randomUUID(), null);
+        final RenderToken renderToken2 = new RenderToken(UUID.randomUUID(), null);
+
+        final PublishedContextHint signedAttributedHint1 =
+                new PublishedContextHint.Builder(attributedHint1, key)
+                        .addRenderTokens(List.of(renderToken1, renderToken2))
+                        .build();
+
+        final PublishedContextHint signedAttributedHint2 =
+                new PublishedContextHint.Builder(attributedHint2, key)
+                        .addRenderTokens(List.of(renderToken1, renderToken2))
+                        .build();
+
+        final Parcel parcel = Parcel.obtain();
+        parcel.writeParcelable(new PublishedContextHintWrapper(
+                new PublishedContextHint.Builder(hint, key)
+                        .setOriginatingPackage(origin.getPackageName())
+                        .addRenderTokens(List.of(renderToken1, renderToken2))
+                        .addAttributionHint(signedAttributedHint1)
+                        .addAttributionHint(signedAttributedHint2)
+                        .build()), 0);
+
+        parcel.setDataPosition(0);
+
+        final PublishedContextHint signedHint =
+                parcel.readParcelable(/* loader= */ null, PublishedContextHintWrapper.class)
+                        .getPublishedContextHint();
+
+        parcel.recycle();
+
+        assertThat(signedHint.isSignatureValid(key)).isTrue();
+        assertThat(signedHint.getContextHint().getHintId()).isEqualTo(hint.getHintId());
+        assertThat(signedHint.getRenderTokens()).containsExactly(renderToken1, renderToken2);
+        assertThat(signedHint.getOriginatingPackage()).isEqualTo(origin.getPackageName());
+
+        checkPresence(signedHint, List.of(attributedHint1, attributedHint2));
+    }
+
+    @Test
+    public void testParcelAndUnparcelwithUnmarshallables() throws GeneralSecurityException {
+        final Bundle data = new Bundle();
+        data.putBinder("binder", new Binder());
+
+        final SecretKeySpec key = ContextHintTestUtils.generateSignedHintKey();
+        final ComponentName origin = new ComponentName("com.whatever", "com.whatever.Code");
+        final BundleHint hint = new BundleHint.Builder().setDataBundle(data).build();
+        final BundleHint attributedHint1 = new BundleHint.Builder().setDataBundle(data).build();
+        final BundleHint attributedHint2 = new BundleHint.Builder().setDataBundle(data).build();
         final RenderToken renderToken1 = new RenderToken(UUID.randomUUID(), null);
         final RenderToken renderToken2 = new RenderToken(UUID.randomUUID(), null);
 
@@ -213,45 +278,5 @@ public class PublishedContextHintTest {
         assertThat(signedHint.getRenderTokens()).containsExactly(renderToken);
         assertThat(signedHint.getOriginatingPackage()).isEqualTo(origin.getPackageName());
         assertThat(signedHint.getAttributionHints().size()).isEqualTo(0);
-    }
-
-    @Test
-    public void testSignatureWrongKey() throws GeneralSecurityException {
-        final BundleHint hint = new BundleHint.Builder().build();
-
-        final PublishedContextHint signedHint =
-                new PublishedContextHint.Builder(
-                        hint, ContextHintTestUtils.generateSignedHintKey()).build();
-
-        assertThat(signedHint.isSignatureValid(ContextHintTestUtils.generateSignedHintKey()))
-                .isFalse();
-    }
-
-    @Test
-    public void testSignatureBadHash() throws GeneralSecurityException {
-        final SecretKeySpec key = ContextHintTestUtils.generateSignedHintKey();
-        final BundleHint hint = new BundleHint.Builder().build();
-
-        final Parcel parcel = Parcel.obtain();
-        new PublishedContextHint.Builder(hint, key)
-                .build()
-                .writeToParcel(parcel, 0);
-
-        // Modify hash bytes in parcel.
-        parcel.setDataPosition(0);
-        final byte[] hash = parcel.createByteArray();
-
-        hash[0] ^= 1;
-
-        parcel.setDataPosition(0);
-        parcel.writeByteArray(hash);
-        parcel.setDataPosition(0);
-
-        // Re-read the parcel with a bad signature.
-        final PublishedContextHint signedHint = new PublishedContextHint(parcel);
-
-        parcel.recycle();
-
-        assertThat(signedHint.isSignatureValid(key)).isFalse();
     }
 }

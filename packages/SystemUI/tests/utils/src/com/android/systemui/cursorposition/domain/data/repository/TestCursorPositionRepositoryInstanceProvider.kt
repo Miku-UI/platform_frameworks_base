@@ -16,17 +16,23 @@
 
 package com.android.systemui.cursorposition.domain.data.repository
 
+import android.content.Context
+import android.hardware.input.InputManager
 import android.os.Handler
 import com.android.app.displaylib.PerDisplayInstanceProviderWithTeardown
 import com.android.systemui.cursorposition.data.repository.InputEventListenerBuilder
 import com.android.systemui.cursorposition.data.repository.InputMonitorBuilder
 import com.android.systemui.cursorposition.data.repository.SingleDisplayCursorPositionRepository
 import com.android.systemui.cursorposition.data.repository.SingleDisplayCursorPositionRepositoryImpl
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import org.mockito.Mockito.mock
 
 class TestCursorPositionRepositoryInstanceProvider(
     private val handler: Handler,
     private val listenerBuilder: InputEventListenerBuilder,
     private val inputMonitorBuilder: InputMonitorBuilder,
+    private val context: Context,
+    private val inputManager: InputManager? = null,
 ) : PerDisplayInstanceProviderWithTeardown<SingleDisplayCursorPositionRepository> {
 
     override fun destroyInstance(instance: SingleDisplayCursorPositionRepository) {
@@ -36,7 +42,11 @@ class TestCursorPositionRepositoryInstanceProvider(
     override fun createInstance(displayId: Int): SingleDisplayCursorPositionRepository {
         return SingleDisplayCursorPositionRepositoryImpl(
             displayId,
-            handler,
+            context,
+            handler.asCoroutineDispatcher(),
+            inputManager
+                ?: context.getSystemService(InputManager::class.java)
+                ?: mock(InputManager::class.java),
             listenerBuilder,
             inputMonitorBuilder,
         )

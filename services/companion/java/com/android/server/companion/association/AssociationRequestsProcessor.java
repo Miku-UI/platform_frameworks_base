@@ -31,6 +31,7 @@ import static android.companion.CompanionResources.PERMISSION_NOTIFICATIONS;
 import static android.companion.CompanionResources.PERMISSION_NOTIFICATION_LISTENER_ACCESS;
 import static android.companion.CompanionResources.RESULT_CODE_ASSOCIATION_APPROVED;
 import static android.companion.CompanionResources.RESULT_CODE_ASSOCIATION_CREATED;
+import static android.companion.CompanionResources.ALLOWED_EXTRA_PERMISSIONS;
 import static android.content.ComponentName.createRelative;
 import static android.content.pm.PackageManager.FEATURE_WATCH;
 
@@ -84,11 +85,14 @@ import com.android.server.companion.CompanionDeviceManagerService;
 import com.android.server.companion.transport.Transport;
 import com.android.server.companion.utils.PackageUtils;
 import com.android.server.companion.utils.PermissionsUtils;
+import com.android.server.pm.pkg.AndroidPackage;
+import android.content.pm.Signature;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Class responsible for handling incoming {@link AssociationRequest}s.
@@ -178,6 +182,11 @@ public class AssociationRequestsProcessor {
         }
         requireNonNull(packageName, "Package name MUST NOT be null");
         requireNonNull(callback, "Callback MUST NOT be null");
+
+        if (!request.getExtraPermissions().isEmpty()
+                && !ALLOWED_EXTRA_PERMISSIONS.containsAll(request.getExtraPermissions())) {
+            throw new IllegalArgumentException("Unsupported extra permissions.");
+        }
 
         final int packageUid = mPackageManagerInternal.getPackageUid(packageName, 0, userId);
         Slog.d(TAG, "processNewAssociationRequest() " + "request=" + request + ", " + "package=u"
@@ -332,6 +341,12 @@ public class AssociationRequestsProcessor {
             transportFlags |= Transport.FLAG_EXTEND_PATCH_DIFF;
         }
 
+        final AndroidPackage pkg = mPackageManagerInternal.getPackage(packageName);
+        final Signature[] signatures = pkg != null ? pkg.getSigningDetails().getSignatures() : null;
+        final String certDigest = signatures != null
+                ? android.util.PackageUtils.computeSignaturesSha256Digest(signatures)
+                : null;
+
         final AssociationInfo association =
                 new AssociationInfo.Builder(id, userId, packageName)
                         .setDeviceMacAddress(macAddress)
@@ -348,10 +363,12 @@ public class AssociationRequestsProcessor {
                         .setTransportFlags(transportFlags)
                         .setDeviceIcon(deviceIcon)
                         .setDeviceId(null)
+                        .setAssociationToken(UUID.randomUUID())
                         .setPackagesToNotify(null)
                         .setMetadata(new PersistableBundle())
                         .setExtraPermissions(extraPermissions)
                         .setRemoteAiAgentSupported(isRemoteAiAgentSupported)
+                        .setPackageCertificateDigest(certDigest)
                         .build();
 
         if (skipRoleGrant) {
@@ -407,8 +424,11 @@ public class AssociationRequestsProcessor {
      * Grants requested extra runtime permissions to the specified package for the given user.
      */
     public void grantExtraPermissionsForNonProfile(@NonNull AssociationInfo association) {
-        String packageName = association.getPackageName();
         Set<String> permissionSetKeys = association.getExtraPermissions();
+        if (CollectionUtils.isEmpty(permissionSetKeys)) {
+            return;
+        }
+        String packageName = association.getPackageName();
         int userId = association.getUserId();
         Set<String> individualPermissionsToGrant =
                 getIndividualPermissionsFromKeys(permissionSetKeys);

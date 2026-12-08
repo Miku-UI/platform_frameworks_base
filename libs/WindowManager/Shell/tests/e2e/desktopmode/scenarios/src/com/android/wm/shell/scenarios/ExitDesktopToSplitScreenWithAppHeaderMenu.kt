@@ -59,13 +59,13 @@ abstract class ExitDesktopToSplitScreenWithAppHeaderMenu(
         testApp.exitDesktopModeToSplitScreenWithDesktopLayoutMenu(wmHelper, device)
         // Open allApps via keyboard shortcut
         keyEventHelper.press(KEYCODE_META_RIGHT)
-        tapl.allApps.getAppIcon(calculatorApp.appName).launch(calculatorApp.packageName)
+        tapl.allApps.getAppIcon(calculatorApp.appName).launchIntoSplitScreen()
         SplitScreenUtils.waitForSplitComplete(wmHelper, testApp, calculatorApp)
     }
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
-        calculatorApp.exit(wmHelper)
+        testApp.exit()
+        calculatorApp.exit()
     }
 }

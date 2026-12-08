@@ -62,6 +62,7 @@ oneway interface ITvInputSession {
     void timeShiftSetPlaybackParams(in PlaybackParams params);
     void timeShiftSetMode(int mode);
     void timeShiftEnablePositionTracking(boolean enable);
+    void timeShiftStop();
 
     void resumePlayback();
     void stopPlayback(int mode);
@@ -86,6 +87,8 @@ oneway interface ITvInputSession {
 
     // For freezing video
     void setVideoFrozen(boolean isFrozen);
+
+    void setVideoBounds(in Rect sourceBound, in Rect displayBound);
 
     void notifyTvAdSessionData(in String type, in Bundle data);
 }

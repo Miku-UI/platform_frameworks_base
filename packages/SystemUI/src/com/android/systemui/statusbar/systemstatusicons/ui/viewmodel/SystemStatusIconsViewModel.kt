@@ -17,6 +17,11 @@
 package com.android.systemui.statusbar.systemstatusicons.ui.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import com.android.app.displaylib.PerDisplayRepository
+import com.android.internal.statusbar.StatusBarIcon
+import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel
@@ -35,6 +40,7 @@ import com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.Mobi
 import com.android.systemui.statusbar.systemstatusicons.profile.ui.viewmodel.ManagedProfileIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.MuteIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.VibrateIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.shared.SharedSystemStatusIconCache
 import com.android.systemui.statusbar.systemstatusicons.tty.ui.viewmodel.TtyIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.VpnIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.WifiIconViewModel
@@ -42,11 +48,7 @@ import com.android.systemui.statusbar.systemstatusicons.zenmode.ui.viewmodel.Zen
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
  * ViewModel for managing and displaying a list of system status icons.
@@ -57,6 +59,9 @@ import kotlinx.coroutines.launch
 interface SystemStatusIconsViewModel {
     /** A list of view models for all system status icons. Should be a hydrated value. */
     val iconViewModels: List<SystemStatusIconViewModel>
+
+    /** Cache for shared system status icons. */
+    val sharedSystemStatusIconCache: SharedSystemStatusIconCache
 
     interface Factory {
         fun create(
@@ -69,141 +74,108 @@ interface SystemStatusIconsViewModel {
 class SystemStatusIconsViewModelImpl
 @AssistedInject
 constructor(
-    @Assisted context: Context,
-    @Assisted val systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
-    orderedIconSlotNamesInteractor: OrderedIconSlotNamesInteractor,
-    externalSystemStatusIconInteractor: ExternalSystemStatusIconInteractor,
-    airplaneModeIconViewModelFactory: AirplaneModeIconViewModel.Factory,
-    bluetoothIconViewModelFactory: BluetoothIconViewModel.Factory,
-    connectedDisplayIconViewModelFactory: ConnectedDisplayIconViewModel.Factory,
-    dataSaverIconViewModelFactory: DataSaverIconViewModel.Factory,
-    deviceBasedSatelliteIconViewModelFactory: DeviceBasedSatelliteIconViewModel.Factory,
-    ethernetIconViewModelFactory: EthernetIconViewModel.Factory,
-    headsetIconsViewModelFactory: HeadsetIconViewModel.Factory,
-    hotspotIconViewModelFactory: HotspotIconViewModel.Factory,
-    managedProfileIconViewModelFactory: ManagedProfileIconViewModel.Factory,
-    mobileSystemStatusIconsViewModelFactory: MobileSystemStatusIconsViewModel.Factory,
-    muteIconViewModelFactory: MuteIconViewModel.Factory,
-    nextAlarmIconViewModelFactory: NextAlarmIconViewModel.Factory,
-    ttyIconViewModelFactory: TtyIconViewModel.Factory,
-    vibrateIconViewModelFactory: VibrateIconViewModel.Factory,
-    vpnIconViewModelFactory: VpnIconViewModel.Factory,
-    wifiIconViewModelFactory: WifiIconViewModel.Factory,
-    zenModeIconViewModelFactory: ZenModeIconViewModel.Factory,
+    private val perDisplaySubcomponentRepository: PerDisplayRepository<SystemUIDisplaySubcomponent>,
+    @Assisted private val context: Context,
+    @Assisted private val systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
+    private val orderedIconSlotNamesInteractor: OrderedIconSlotNamesInteractor,
+    private val externalSystemStatusIconInteractor: ExternalSystemStatusIconInteractor,
+    airplaneModeIconViewModel: AirplaneModeIconViewModel,
+    bluetoothIconViewModel: BluetoothIconViewModel,
+    connectedDisplayIconViewModel: ConnectedDisplayIconViewModel,
+    dataSaverIconViewModel: DataSaverIconViewModel,
+    deviceBasedSatelliteIconViewModel: DeviceBasedSatelliteIconViewModel,
+    ethernetIconViewModel: EthernetIconViewModel,
+    headsetIconViewModel: HeadsetIconViewModel,
+    hotspotIconViewModel: HotspotIconViewModel,
+    managedProfileIconViewModel: ManagedProfileIconViewModel,
+    mobileSystemStatusIconsViewModel: MobileSystemStatusIconsViewModel,
+    muteIconViewModel: MuteIconViewModel,
+    nextAlarmIconViewModel: NextAlarmIconViewModel,
+    ttyIconViewModel: TtyIconViewModel,
+    vibrateIconViewModel: VibrateIconViewModel,
+    vpnIconViewModel: VpnIconViewModel,
+    wifiIconViewModel: WifiIconViewModel,
+    zenModeIconViewModel: ZenModeIconViewModel,
 ) : HydratedActivatable(), SystemStatusIconsViewModel {
 
     init {
         SystemStatusIconsInCompose.expectInNewMode()
     }
 
-    private val airplaneModeIcon by lazy { airplaneModeIconViewModelFactory.create(context) }
-    private val bluetoothIcon by lazy { bluetoothIconViewModelFactory.create(context) }
-    private val connectedDisplayIcon by lazy {
-        connectedDisplayIconViewModelFactory.create(context)
-    }
-    private val dataSaverIcon by lazy { dataSaverIconViewModelFactory.create(context) }
-    private val deviceSatelliteIcon by lazy {
-        deviceBasedSatelliteIconViewModelFactory.create(context)
-    }
-    private val ethernetIcon by lazy { ethernetIconViewModelFactory.create(context) }
-    private val headsetIcon by lazy { headsetIconsViewModelFactory.create(context) }
-    private val hotspotIcon by lazy { hotspotIconViewModelFactory.create(context) }
-    private val managedProfileIcon by lazy { managedProfileIconViewModelFactory.create(context) }
-    private val mobileIcons by lazy { mobileSystemStatusIconsViewModelFactory.create(context) }
-    private val muteIcon by lazy { muteIconViewModelFactory.create(context) }
-    private val nextAlarmIcon by lazy { nextAlarmIconViewModelFactory.create(context) }
-    private val ttyIcon by lazy { ttyIconViewModelFactory.create(context) }
-    private val vibrateIcon by lazy { vibrateIconViewModelFactory.create(context) }
-    private val vpnIcon by lazy { vpnIconViewModelFactory.create(context) }
-    private val wifiIcon by lazy { wifiIconViewModelFactory.create(context) }
-    private val zenModeIcon by lazy { zenModeIconViewModelFactory.create(context) }
+    override val sharedSystemStatusIconCache: SharedSystemStatusIconCache
+        get() =
+            perDisplaySubcomponentRepository[context.displayId]?.sharedSystemStatusIconCache
+                ?: perDisplaySubcomponentRepository
+                    .getOrDefault(context.displayId)
+                    .sharedSystemStatusIconCache
 
-    private val externalIconViewModels: Flow<List<SystemStatusIconViewModel.External>> =
-        externalSystemStatusIconInteractor.icons.map { icons ->
-            icons.map { icon ->
-                object : SystemStatusIconViewModel.External {
-                    override val slotName = icon.slotName
-                    override val statusBarIcon = icon.icon
-                    override val visible = true
+    override val iconViewModels: List<SystemStatusIconViewModel> by derivedStateOf {
+        buildList(capacity = externalIcons.size + unOrderedIconViewModels.size) {
+            for (icon in externalIcons) {
+                if (icon.visible) add(icon)
+            }
+
+            for (viewModel in unOrderedIconViewModels) {
+                if (
+                    viewModel.visible &&
+                        viewModel.slotName !in slotNames &&
+                        viewModel.slotName !in blockedSlots
+                ) {
+                    add(viewModel)
+                }
+            }
+
+            for (slotName in slotNames) {
+                if (slotName in blockedSlots) {
+                    continue
+                }
+
+                val viewModel = viewModelMap[slotName]
+                if (viewModel?.visible == true) {
+                    add(viewModel)
                 }
             }
         }
+    }
 
-    private val unOrderedIconViewModels: List<SystemStatusIconViewModel> by lazy {
+    private val unOrderedIconViewModels: List<SystemStatusIconViewModel> =
         listOf(
-            airplaneModeIcon,
-            bluetoothIcon,
-            connectedDisplayIcon,
-            dataSaverIcon,
-            deviceSatelliteIcon,
-            ethernetIcon,
-            headsetIcon,
-            hotspotIcon,
-            managedProfileIcon,
-            mobileIcons,
-            muteIcon,
-            nextAlarmIcon,
-            ttyIcon,
-            vibrateIcon,
-            vpnIcon,
-            wifiIcon,
-            zenModeIcon,
+            airplaneModeIconViewModel,
+            bluetoothIconViewModel,
+            connectedDisplayIconViewModel,
+            dataSaverIconViewModel,
+            deviceBasedSatelliteIconViewModel,
+            ethernetIconViewModel,
+            headsetIconViewModel,
+            hotspotIconViewModel,
+            managedProfileIconViewModel,
+            mobileSystemStatusIconsViewModel,
+            muteIconViewModel,
+            nextAlarmIconViewModel,
+            ttyIconViewModel,
+            vibrateIconViewModel,
+            vpnIconViewModel,
+            wifiIconViewModel,
+            zenModeIconViewModel,
         )
-    }
 
-    private val viewModelMap: Map<String, SystemStatusIconViewModel> by lazy {
+    private val viewModelMap: Map<String, SystemStatusIconViewModel> =
         unOrderedIconViewModels.associateBy { it.slotName }
-    }
 
-    private val internalIconViewModels: Flow<List<SystemStatusIconViewModel>> =
-        combine(
-            orderedIconSlotNamesInteractor.orderedIconSlotNames,
-            systemStatusIconBlocklistInteractor.blockedIconSlots,
-        ) { slotNames, blockedSlots ->
-            sortViewModelsBySlotNames(slotNames.toSet()).filterNot { it.slotName in blockedSlots }
-        }
+    private val slotNames by
+        orderedIconSlotNamesInteractor.orderedIconSlotNames.hydratedStateOf(
+            initialValue = emptySet()
+        )
 
-    override val iconViewModels by
-        combine(externalIconViewModels, internalIconViewModels) { externalIcons, internalIcons ->
-                // Put external at the beginning because they're the lowest priority, so they
-                // should get ellipsized first.
-                externalIcons + internalIcons
-            }
+    private val blockedSlots by
+        systemStatusIconBlocklistInteractor.blockedIconSlots.hydratedStateOf(
+            initialValue = emptySet()
+        )
+
+    private val externalIcons by
+        externalSystemStatusIconInteractor.icons
+            .map { icons -> icons.map { ExternalIconViewModel(it.slotName, it.icon) } }
             .hydratedStateOf(initialValue = emptyList())
-
-    override suspend fun onActivated() {
-        coroutineScope {
-            launch { airplaneModeIcon.activate() }
-            launch { bluetoothIcon.activate() }
-            launch { connectedDisplayIcon.activate() }
-            launch { dataSaverIcon.activate() }
-            launch { deviceSatelliteIcon.activate() }
-            launch { ethernetIcon.activate() }
-            launch { headsetIcon.activate() }
-            launch { hotspotIcon.activate() }
-            launch { managedProfileIcon.activate() }
-            launch { mobileIcons.activate() }
-            launch { muteIcon.activate() }
-            launch { nextAlarmIcon.activate() }
-            launch { ttyIcon.activate() }
-            launch { vibrateIcon.activate() }
-            launch { vpnIcon.activate() }
-            launch { wifiIcon.activate() }
-            launch { zenModeIcon.activate() }
-        }
-    }
-
-    private fun sortViewModelsBySlotNames(
-        orderedSlotNames: Set<String>
-    ): List<SystemStatusIconViewModel> {
-        val orderedViewModels = orderedSlotNames.mapNotNull { slotName -> viewModelMap[slotName] }
-        val unorderedViewModels =
-            unOrderedIconViewModels.filter { viewModel -> viewModel.slotName !in orderedSlotNames }
-
-        // System Status icons which do not specify an ordered slot name should be placed at the
-        // start of the list. The highest priority icon is at the end of the list.
-        return unorderedViewModels + orderedViewModels
-    }
 
     @AssistedFactory
     interface Factory : SystemStatusIconsViewModel.Factory {
@@ -212,4 +184,10 @@ constructor(
             systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
         ): SystemStatusIconsViewModelImpl
     }
+
+    private data class ExternalIconViewModel(
+        override val slotName: String,
+        override val statusBarIcon: StatusBarIcon,
+        override val visible: Boolean = true,
+    ) : SystemStatusIconViewModel.External
 }

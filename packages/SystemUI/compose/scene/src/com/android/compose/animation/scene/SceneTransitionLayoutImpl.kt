@@ -19,7 +19,6 @@ package com.android.compose.animation.scene
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.foundation.OverscrollFactory
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
@@ -46,8 +46,7 @@ import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -61,6 +60,8 @@ import com.android.compose.animation.scene.UserActionResult.ShowOverlay.HideCurr
 import com.android.compose.animation.scene.content.Content
 import com.android.compose.animation.scene.content.Overlay
 import com.android.compose.animation.scene.content.Scene
+import com.android.compose.animation.scene.content.state.ContentState
+import com.android.compose.animation.scene.content.state.PhaseSafeStlState
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.debug.StateLogger
 import com.android.compose.animation.scene.debug.StlDebugConfig
@@ -69,8 +70,13 @@ import com.android.compose.animation.scene.debug.debugStl
 import com.android.compose.animation.scene.debug.logElementsOnTransitionChange
 import com.android.compose.animation.scene.debug.withoutReadObservation
 import com.android.compose.animation.scene.mechanics.UserActionGestureScope
+import com.android.compose.animation.scene.util.StlFlags
+import com.android.compose.animation.scene.util.fastForEach
+import com.android.compose.modifiers.clickableWithoutFocus
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.util.lerp
+import com.android.systemui.Flags as SysUiFlags
+import com.android.tunable.TunableRegistry
 import kotlinx.coroutines.CoroutineScope
 
 /** The type for the content of movable elements. */
@@ -97,6 +103,7 @@ internal class SceneTransitionLayoutImpl(
     internal var swipeDetector: SwipeDetector,
     internal var transitionInterceptionThreshold: Float,
     internal var decayAnimationSpec: DecayAnimationSpec<Float>,
+    internal var tunableRegistry: TunableRegistry,
     builder: SceneTransitionLayoutScope<InternalContentScope>.() -> Unit,
 
     /**
@@ -152,11 +159,7 @@ internal class SceneTransitionLayoutImpl(
     internal val lookaheadScope: LookaheadScope
         get() = _lookaheadScope!!
 
-    /**
-     * The map of [Scene]s.
-     *
-     * TODO(b/317014852): Make this a normal MutableMap instead.
-     */
+    /** The map of [Scene]s. */
     private val scenes = SnapshotStateMap<SceneKey, Scene>()
 
     /**
@@ -229,7 +232,34 @@ internal class SceneTransitionLayoutImpl(
     private var scenesToAlwaysCompose: MutableList<Scene>? = null
     private var overlaysToAlwaysCompose: MutableList<Overlay>? = null
 
+    private val currentTransitionStatesHolder =
+        if (
+            !Flags.redesignElementState() &&
+                SysUiFlags.stlNoTransitionReadDuringElementComposition()
+        ) {
+            // This state is properly initialized during the composition of [Content] below. We
+            // don't initialize here otherwise any instantiation of [SceneTransitionLayoutImpl] will
+            // subscribe to the current transitionStates.
+            mutableStateOf<List<List<TransitionState>>?>(null)
+        } else {
+            null
+        }
+
+    private val currentTransitionStates: () -> List<List<TransitionState>> =
+        if (currentTransitionStatesHolder != null) {
+            {
+                currentTransitionStatesHolder.value
+                    ?: error("currentTransitionStatesHolder was read before it was initialized")
+            }
+        } else {
+            { getAllNestedTransitionStates(layoutImpl = this) }
+        }
+
     init {
+        if (StlFlags.cacheElementState() && ancestors.isEmpty()) {
+            state.version = 0
+        }
+
         updateContents(builder, layoutDirection, defaultEffectFactory)
 
         // DraggableHandlerImpl must wait for the scenes to be initialized, in order to access the
@@ -308,7 +338,7 @@ internal class SceneTransitionLayoutImpl(
         }
 
         var overlay: Overlay? = null
-        currentOverlays.forEach { key ->
+        currentOverlays.fastForEach { key ->
             val previousZIndex = overlay?.zIndex
             val candidate = overlay(key)
             if (previousZIndex == null || candidate.zIndex > previousZIndex) {
@@ -370,6 +400,7 @@ internal class SceneTransitionLayoutImpl(
                             Scene(
                                 key,
                                 this@SceneTransitionLayoutImpl,
+                                currentTransitionStates,
                                 content,
                                 resolvedUserActions,
                                 zIndex.toFloat(),
@@ -424,6 +455,7 @@ internal class SceneTransitionLayoutImpl(
                             Overlay(
                                 key,
                                 this@SceneTransitionLayoutImpl,
+                                currentTransitionStates,
                                 content,
                                 resolvedUserActions,
                                 zIndex.toFloat(),
@@ -449,6 +481,49 @@ internal class SceneTransitionLayoutImpl(
 
         scenesToRemove.forEach { scenes.remove(it) }
         overlaysToRemove.forEach { overlays.remove(it) }
+
+        syncParentWithCurrentContents()
+    }
+
+    private fun syncParentWithCurrentContents() {
+        if (!Flags.redesignElementState()) return
+        if (ancestors.isEmpty()) return
+        val parent = ancestors.last()
+        val parentState = parent.layoutImpl.state
+        val contentState = parentState.contentState.getOrPut(parent.inContent) { ContentState() }
+
+        val parentNested = contentState.nestedContentToState
+
+        parentNested.entries.removeAll { entry ->
+            entry.value === state &&
+                !scenes.containsKey(entry.key) &&
+                !overlays.containsKey(entry.key)
+        }
+
+        scenes.keys.forEach { key -> parentNested[key] = state }
+        overlays.keys.forEach { key -> parentNested[key] = state }
+
+        if (
+            contentState.nestedContentToState.isEmpty() &&
+                contentState.nestedElementToState.isEmpty()
+        ) {
+            parentState.contentState.remove(parent.inContent)
+        }
+    }
+
+    internal fun removeFromParent() {
+        if (!Flags.redesignElementState()) return
+        if (ancestors.isEmpty()) return
+        val parent = ancestors.last()
+        val parentState = parent.layoutImpl.state
+        val contentState = parentState.contentState[parent.inContent] ?: return
+        contentState.nestedContentToState.entries.removeAll { entry -> entry.value === state }
+        if (
+            contentState.nestedContentToState.isEmpty() &&
+                contentState.nestedElementToState.isEmpty()
+        ) {
+            parentState.contentState.remove(parent.inContent)
+        }
     }
 
     private fun resolveUserActions(
@@ -494,13 +569,39 @@ internal class SceneTransitionLayoutImpl(
     }
 
     @Composable
-    internal fun Content(modifier: Modifier) {
+    internal fun Content(modifier: Modifier = Modifier) {
+        // Update currentTransitionStatesHolder with the current transitions. This State is read by
+        // Modifier.element() during layout and drawing, and we update it here during composition to
+        // ensure that composition sees new values of transitionStates before layout and drawing.
+        if (!Flags.redesignElementState() && currentTransitionStatesHolder != null) {
+            currentTransitionStatesHolder.value = getAllNestedTransitionStates(layoutImpl = this)
+        }
+
         val stateLogger =
             if (StlDebugConfig.logElements()) {
                 remember { StateLogger() }
             } else {
                 null
             }
+
+        if (Flags.redesignElementState()) {
+            if (StlFlags.cacheElementState()) {
+                if (state.phaseSafeTransitionStates !== state.transitionStates) {
+                    state.phaseSafeTransitionStates = state.transitionStates
+                    // We only increase the version when the state is actual changed to avoid
+                    // unnecessary cache invalidations when Content recomposes.
+                    // It is safe to write to a non-state variable from composition just in this
+                    // particular case because we don't mind if composition is canceled and the
+                    // version still increased as we don't rely on the version to be continuous.
+                    // In the worst case we only get an unnecessary cache invalidation, this is
+                    // less costly than scheduling this increment in a SideEffect.
+                    getRootStl().state.version++
+                }
+            } else {
+                state.phaseSafeTransitionStates = state.transitionStates
+            }
+        }
+
         Box(
             modifier
                 .nestedScroll(nestedScrollConnection, nestedScrollDispatcher)
@@ -612,14 +713,6 @@ internal class SceneTransitionLayoutImpl(
             return
         }
 
-        val hasModalOverlay = overlaysOrderedByZIndex.fastAny { it.overlay.isModal }
-        val closeOverlayActionLabel =
-            if (hasModalOverlay) stringResource(R.string.accessibility_close_overlay_action) else ""
-        val closeOverlayBoundingBoxDescription =
-            if (hasModalOverlay)
-                stringResource(R.string.accessibility_close_overlay_box_description)
-            else ""
-
         overlaysOrderedByZIndex.fastForEach { (overlay, isInvisible) ->
             val key = overlay.key
             key(key) {
@@ -637,18 +730,15 @@ internal class SceneTransitionLayoutImpl(
                         // prevent TalkBack from announcing elements from behind the overlay then.
                         Box(
                             Modifier.fillMaxSize()
-                                .clickable(
+                                .clickableWithoutFocus(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    onClickLabel = closeOverlayActionLabel,
                                 ) {
                                     if (state.canHideOverlay(key)) {
                                         state.hideOverlay(key, animationScope = animationScope)
                                     }
                                 }
-                                .semantics {
-                                    contentDescription = closeOverlayBoundingBoxDescription
-                                }
+                                .semantics { hideFromAccessibility() }
                         )
                     }
 
@@ -678,7 +768,7 @@ internal class SceneTransitionLayoutImpl(
             }
 
             if (transitions.isEmpty()) {
-                state.transitionState.currentOverlays.forEach { maybeAdd(it) }
+                state.transitionState.currentOverlays.fastForEach { maybeAdd(it) }
             } else {
                 transitions.fastForEach { transition ->
                     when (transition) {
@@ -694,7 +784,7 @@ internal class SceneTransitionLayoutImpl(
                 }
 
                 // Make sure that all current overlays are composed.
-                transitions.last().currentOverlays.forEach { maybeAdd(it) }
+                transitions.last().currentOverlays.fastForEach { maybeAdd(it) }
             }
 
             overlaysToAlwaysCompose?.fastForEach { maybeAdd(it.key, isInvisible = true) }
@@ -712,7 +802,7 @@ internal class SceneTransitionLayoutImpl(
 
         when (hide) {
             HideCurrentOverlays.None -> {}
-            HideCurrentOverlays.All -> HashSet(state.currentOverlays).forEach { maybeHide(it) }
+            HideCurrentOverlays.All -> state.currentOverlays.fastForEach { maybeHide(it) }
             is HideCurrentOverlays.Some -> hide.overlays.forEach { maybeHide(it) }
         }
     }
@@ -724,6 +814,14 @@ internal class SceneTransitionLayoutImpl(
     }
 
     @VisibleForTesting internal fun overlaysOrNullForTest(): Map<OverlayKey, Overlay>? = _overlays
+
+    fun getRootStl(): SceneTransitionLayoutImpl {
+        return ancestors.firstOrNull()?.layoutImpl ?: this
+    }
+
+    fun getPhaseSafeRootState(): PhaseSafeStlState {
+        return getRootStl().state
+    }
 }
 
 private data class LayoutElement(
@@ -785,7 +883,7 @@ private class LayoutNode(
             }
         }
 
-        return layout(width, height) { placeable.place(0, 0) }
+        return layout(width, height) { placeable.placeRelative(0, 0) }
     }
 }
 

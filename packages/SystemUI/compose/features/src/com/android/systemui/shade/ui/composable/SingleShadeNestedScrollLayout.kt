@@ -24,7 +24,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,13 +40,15 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
 import com.android.compose.animation.scene.ContentScope
-import com.android.compose.gesture.effect.OffsetOverscrollEffect
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.thenIf
 import com.android.compose.nestedscroll.PriorityNestedScrollConnection
+import com.android.compose.snapshot.ObserveReads
 import com.android.internal.jank.Cuj.CUJ_NOTIFICATION_SHADE_SCROLL_FLING
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.DejankUtils
 import com.android.systemui.notifications.ui.composable.notificationScrimNestedScrollConnection
+import com.android.systemui.notifications.ui.composable.trackScrolling
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.session.ui.composable.sessionCoroutineScope
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState
@@ -65,9 +66,8 @@ import kotlinx.coroutines.launch
  * @param shadeSession The session for this shade instance.
  * @param viewModel The view model for this placeholder.
  * @param contentScrollState The scroll state of the scrollable notification scrim content.
- * @param contentOverScrollEffect Overscroll effect of the scrollable notification scrim content.
  * @param jankMonitor To monitor jank.
- * @param statusBarHeader The composable for the status bar header (clock, icons, etc). This header
+ * @param statusBarHeader The composable for the status bar header (clock, icons, etc.). This header
  *   is always visible.
  * @param mediaAndQqsHeader The composable for the media and quick settings header. This header can
  *   be scrolled over.
@@ -81,8 +81,6 @@ fun ContentScope.SingleShadeNestedScrollLayout(
     shadeSession: SaveableSession,
     viewModel: NotificationsPlaceholderViewModel,
     contentScrollState: ScrollState,
-    scrollingContentOverscrollEffect: OffsetOverscrollEffect,
-    shortContentOverscrollEffect: OffsetOverscrollEffect,
     jankMonitor: InteractionJankMonitor,
     statusBarHeader: @Composable () -> Unit,
     mediaAndQqsHeader: @Composable () -> Unit,
@@ -93,7 +91,7 @@ fun ContentScope.SingleShadeNestedScrollLayout(
 ) {
     val coroutineScope = shadeSession.sessionCoroutineScope(key = "SingleShadeNestedScrollLayout")
     val composeViewRoot = LocalView.current
-    // The offset for the notifications scrim. Its upper bound is 0, and its lower bound is
+    // The offset for the NotificationsScrim. Its upper bound is 0, and its lower bound is
     // calculated in minScrimOffset. The scrim is the same height as the screen minus the
     // height of the Shade Header, and at rest (scrimOffset = 0) its top bound is at maxScrimStartY.
     // When fully expanded (scrimOffset = minScrimOffset), its top bound is at minScrimStartY,
@@ -116,37 +114,17 @@ fun ContentScope.SingleShadeNestedScrollLayout(
     // components could pollute the shared state with incorrect values. The cleanest way to prevent
     // this is to remove these side effects when the content is not visible.
     if (isAlwaysComposedContentVisible()) {
-        // whether the stack is moving due to a swipe or fling
-        val isScrollInProgress by remember {
-            derivedStateOf {
-                contentScrollState.isScrollInProgress ||
-                    scrollingContentOverscrollEffect.isInProgress ||
-                    shortContentOverscrollEffect.isInProgress ||
-                    scrimOffset.isRunning
-            }
-        }
+        ObserveReads {
+            val shadeScrollState =
+                ShadeScrollState(
+                    // we are not scrolled to the top unless the scroll position is zero,
+                    // and the scrim is at its maximum offset
+                    isScrolledToTop = scrimOffset.value >= 0f && contentScrollState.value == 0,
+                    scrollPosition = contentScrollState.value,
+                    maxScrollPosition = contentScrollState.maxValue,
+                )
 
-        LaunchedEffect(isScrollInProgress) {
-            if (isScrollInProgress) {
-                jankMonitor.begin(composeViewRoot, CUJ_NOTIFICATION_SHADE_SCROLL_FLING)
-                debugLog(viewModel) { "STACK scroll begins" }
-            } else {
-                debugLog(viewModel) { "STACK scroll ends" }
-                jankMonitor.end(CUJ_NOTIFICATION_SHADE_SCROLL_FLING)
-            }
-        }
-
-        LaunchedEffect(contentScrollState, scrimOffset) {
-            snapshotFlow {
-                    ShadeScrollState(
-                        // we are not scrolled to the top unless the scroll position is zero,
-                        // and the scrim is at its maximum offset
-                        isScrolledToTop = scrimOffset.value >= 0f && contentScrollState.value == 0,
-                        scrollPosition = contentScrollState.value,
-                        maxScrollPosition = contentScrollState.maxValue,
-                    )
-                }
-                .collect { shadeScrollState -> viewModel.setScrollState(shadeScrollState) }
+            viewModel.setScrollState(shadeScrollState)
         }
     }
 
@@ -200,6 +178,23 @@ fun ContentScope.SingleShadeNestedScrollLayout(
                             // When part of the gesture was used to scroll Notifications, don't
                             // allow Scene changes by swipes.
                             .disableSwipesWhenScrolling()
+                            .trackScrolling(
+                                onScrollStarted = {
+                                    DejankUtils.notifyRendererOfExpensiveFrame(
+                                        composeViewRoot,
+                                        "NotifsNestedScroll",
+                                    )
+                                    jankMonitor.begin(
+                                        composeViewRoot,
+                                        CUJ_NOTIFICATION_SHADE_SCROLL_FLING,
+                                    )
+                                    debugLog(viewModel) { "SCROLL START" }
+                                },
+                                onScrollFinished = {
+                                    debugLog(viewModel) { "SCROLL END" }
+                                    jankMonitor.end(CUJ_NOTIFICATION_SHADE_SCROLL_FLING)
+                                },
+                            )
                             // The glue between scrolling the content and offsetting the scrim.
                             .nestedScroll(
                                 remember(scrimOffset, flingBehavior) {
@@ -207,9 +202,6 @@ fun ContentScope.SingleShadeNestedScrollLayout(
                                         currentOffset = { scrimOffset.value },
                                         updateOffset = {
                                             coroutineScope.launch { scrimOffset.snapTo(it) }
-                                        },
-                                        animateOffset = {
-                                            coroutineScope.launch { scrimOffset.animateTo(it) }
                                         },
                                         collapsibleHeaderHeight = {
                                             overlappableHeaderHeight.intValue.toFloat()
@@ -302,7 +294,6 @@ fun ContentScope.SingleShadeNestedScrollLayout(
 private fun scrimNestedScrollConnection(
     currentOffset: () -> Float,
     updateOffset: (Float) -> Unit,
-    animateOffset: (Float) -> Unit,
     collapsibleHeaderHeight: () -> Float,
     canOverscrollContent: () -> Boolean,
     flingBehavior: FlingBehavior,
@@ -310,7 +301,6 @@ private fun scrimNestedScrollConnection(
     return notificationScrimNestedScrollConnection(
         scrimOffset = currentOffset,
         snapScrimOffset = updateOffset,
-        animateScrimOffset = animateOffset,
         minScrimOffset = { -collapsibleHeaderHeight() },
         maxScrimOffset = 0f,
         canOverscrollContent = { canOverscrollContent() },

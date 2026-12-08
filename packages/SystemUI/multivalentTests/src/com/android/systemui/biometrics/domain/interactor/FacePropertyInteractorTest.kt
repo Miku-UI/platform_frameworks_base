@@ -16,9 +16,11 @@
 
 package com.android.systemui.biometrics.domain.interactor
 
+import android.graphics.Point
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.biometrics.data.repository.CameraInfo
 import com.android.systemui.biometrics.data.repository.fakeFacePropertyRepository
 import com.android.systemui.biometrics.shared.model.FaceSensorInfo
 import com.android.systemui.biometrics.shared.model.SensorStrength
@@ -26,11 +28,13 @@ import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class FacePropertyInteractorTest : SysuiTestCase() {
@@ -40,13 +44,57 @@ class FacePropertyInteractorTest : SysuiTestCase() {
     private val repository by lazy { kosmos.fakeFacePropertyRepository }
 
     @Test
-    fun sensorInfo_updatesFromRepository() =
-        testScope.runTest {
-            val sensorInfo by collectLastValue(underTest.sensorInfo)
+    fun sensorInfo_updatesFromRepository() = testScope.runTest {
+        val sensorInfo by collectLastValue(underTest.sensorInfo)
 
-            repository.setSensorInfo(FaceSensorInfo(id = 0, strength = SensorStrength.STRONG))
-            runCurrent()
+        repository.setSensorInfo(FaceSensorInfo(id = 0, strength = SensorStrength.STRONG))
+        runCurrent()
 
-            assertThat(sensorInfo?.strength).isEqualTo(SensorStrength.STRONG)
-        }
+        assertThat(sensorInfo?.strength).isEqualTo(SensorStrength.STRONG)
+    }
+
+    @Test
+    fun sensorLocation_updatesFromRepository() = testScope.runTest {
+        val sensorLocation by collectLastValue(underTest.sensorLocation)
+
+        val expectedLocation = Point(100, 200)
+        repository.setSensorLocation(expectedLocation)
+        runCurrent()
+
+        assertThat(sensorLocation).isEqualTo(expectedLocation)
+    }
+
+    @Test
+    fun isSensorLocatedOnDisplay_true_whenLocationIsNotNull() = testScope.runTest {
+        val isSensorLocatedOnDisplay by collectLastValue(underTest.isSensorLocatedOnDisplay)
+
+        repository.setCameraInfo(
+            CameraInfo(cameraId = "1", cameraPhysicalId = "1", cameraLocation = Point(1, 2))
+        )
+        runCurrent()
+
+        assertThat(isSensorLocatedOnDisplay).isTrue()
+    }
+
+    @Test
+    fun isSensorLocatedOnDisplay_false_whenLocationIsNull() = testScope.runTest {
+        val isSensorLocatedOnDisplay by collectLastValue(underTest.isSensorLocatedOnDisplay)
+
+        repository.setCameraInfo(
+            CameraInfo(cameraId = "1", cameraPhysicalId = "1", cameraLocation = null)
+        )
+        runCurrent()
+
+        assertThat(isSensorLocatedOnDisplay).isFalse()
+    }
+
+    @Test
+    fun isSensorLocatedOnDisplay_false_whenCameraInfoIsNull() = testScope.runTest {
+        val isSensorLocatedOnDisplay by collectLastValue(underTest.isSensorLocatedOnDisplay)
+
+        repository.setCameraInfo(null)
+        runCurrent()
+
+        assertThat(isSensorLocatedOnDisplay).isFalse()
+    }
 }

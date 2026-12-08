@@ -306,7 +306,7 @@ public class NetworkManagerImpl implements NetworkManager {
             if (deviceChanged) {
                 updateDevicePresenceListenerLocked();
             }
-            forEachNetworkLocked(NetworkImpl::invalidateLocked);
+            forEachNetworkLocked(NetworkImpl::invalidate);
             // Process messages.
             processMessagesLocked();
         } finally {
@@ -354,9 +354,10 @@ public class NetworkManagerImpl implements NetworkManager {
                 idsWithTransport.add(id);
             }
             boolean changed = false;
+            long now = mClock.elapsedRealtime();
             for (RemoteDeviceImpl device : mRemoteDevices.values()) {
                 boolean hasTransport = idsWithTransport.contains(device.getAssociationId());
-                if (device.setHasTransport(hasTransport)) {
+                if (device.setHasTransport(hasTransport, now)) {
                     if (DEBUG) {
                         Log.d(
                                 TAG,
@@ -366,8 +367,7 @@ public class NetworkManagerImpl implements NetworkManager {
                                         + " transport");
                     }
                     changed = true;
-                    forEachNetworkLocked(
-                            n -> n.notifyDeviceChangedLocked(device.getAssociationId()));
+                    forEachNetworkLocked(n -> n.notifyDeviceChanged(device.getAssociationId()));
                 }
             }
             if (changed) {
@@ -417,7 +417,7 @@ public class NetworkManagerImpl implements NetworkManager {
                         }
                     };
             if (changed) {
-                forEachNetworkLocked(n -> n.notifyDeviceChangedLocked(device.getAssociationId()));
+                forEachNetworkLocked(n -> n.notifyDeviceChanged(device.getAssociationId()));
                 if (DEBUG) {
                     Log.d(TAG, "Device presence flag changed for " + device + ", event: " + event);
                 }
@@ -463,7 +463,7 @@ public class NetworkManagerImpl implements NetworkManager {
                 feature = network.getFeature();
                 // Always invalidate networks to ensure the network members are up-to-date.
                 invalidate(/* async= */ false);
-                if (network.notifyInboundMessageLocked(associationId, message)) {
+                if (network.notifyInboundMessage(associationId, message)) {
                     messageReceived = true;
                     Log.i(
                             TAG,
@@ -518,39 +518,64 @@ public class NetworkManagerImpl implements NetworkManager {
         }
     }
 
-    @GuardedBy("mLock")
-    private long enqueueMessageLocked(
+    private long enqueueMessage(
             Network network,
             byte[] message,
             Collection<Integer> targetAssociationIds,
             int flags,
             boolean isBroadcast) {
-        if (!mInitialized) {
-            Log.w(TAG, "enqueueMessage: ignore since not initialized");
-            return -1;
+        synchronized (mLock) {
+            if (!mInitialized) {
+                Log.w(TAG, "enqueueMessage: ignore since not initialized");
+                return -1;
+            }
+            long id = mNextMessageId++;
+            MessageRecord record =
+                    new MessageRecord(
+                            id,
+                            message,
+                            targetAssociationIds,
+                            flags,
+                            network.getUserId(),
+                            network.getNetworkId(),
+                            network.getFeature(),
+                            isBroadcast,
+                            mClock.elapsedRealtime());
+            mMessageRecords.put(id, record);
+            mFrameworkStatsLogProxy.logSyncEvent(
+                    CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_STARTED,
+                    network.getFeature());
+            invalidate(/* async= */ true);
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "enqueueMessage: queued message "
+                                + id
+                                + " with "
+                                + message.length
+                                + " bytes.");
+            }
+            return id;
         }
-        long id = mNextMessageId++;
-        MessageRecord record =
-                new MessageRecord(
-                        id,
-                        message,
-                        targetAssociationIds,
-                        flags,
-                        network.getUserId(),
-                        network.getNetworkId(),
-                        network.getFeature(),
-                        isBroadcast,
-                        mClock.elapsedRealtime());
-        mMessageRecords.put(id, record);
-        mFrameworkStatsLogProxy.logSyncEvent(
-                CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_STARTED, network.getFeature());
-        invalidate(/* async= */ true);
-        if (DEBUG) {
-            Log.d(
-                    TAG,
-                    "enqueueMessage: queued message " + id + " with " + message.length + " bytes.");
+    }
+
+    @Nullable
+    private MessageRecord getMessage(long id) {
+        synchronized (mLock) {
+            return mMessageRecords.get(id);
         }
-        return id;
+    }
+
+    @Nullable
+    private MessageRecord findMessage(Predicate<MessageRecord> predicate) {
+        synchronized (mLock) {
+            for (MessageRecord r : mMessageRecords.values()) {
+                if (predicate.test(r)) {
+                    return r;
+                }
+            }
+            return null;
+        }
     }
 
     @GuardedBy("mLock")
@@ -691,7 +716,7 @@ public class NetworkManagerImpl implements NetworkManager {
                         deliveryState.scanningSession = null;
                     }
                 });
-        if (!record.isLogged()) {
+        if (!record.isLogged() && record.hasDeliveryStates()) {
             if (record.isAllDelivered()) {
                 mFrameworkStatsLogProxy.logSyncEvent(
                         CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_FINISHED,
@@ -803,6 +828,11 @@ public class NetworkManagerImpl implements NetworkManager {
         }
 
         if (deliveryState.state == DeliveryState.DELIVERY_FAILED) {
+            if (device.hasTransport()
+                    && device.getLastTransportConnectedTimestamp()
+                            > deliveryState.lastStateChangeTimestamp) {
+                return Pair.create(DeliveryState.SENDING, "transport re-established");
+            }
             // Already failed while device is present. Stay in the failed state and retry when the
             // same device re-appear in the future.
             return Pair.create(deliveryState.state, deliveryState.reason);
@@ -924,7 +954,7 @@ public class NetworkManagerImpl implements NetworkManager {
                     Log.w(TAG, "broadcastMessage: network " + this + " is already destroyed");
                     return -1;
                 }
-                return enqueueMessageLocked(
+                return enqueueMessage(
                         this, message, mAssociationIds, flags, /* isBroadcast= */ true);
             }
         }
@@ -936,7 +966,7 @@ public class NetworkManagerImpl implements NetworkManager {
                     Log.w(TAG, "multicastMessage: network " + this + " is already destroyed");
                     return -1;
                 }
-                return enqueueMessageLocked(
+                return enqueueMessage(
                         this, message, associationIds, flags, /* isBroadcast= */ false);
             }
         }
@@ -947,7 +977,7 @@ public class NetworkManagerImpl implements NetworkManager {
                 if (mDestroyed) {
                     return false;
                 }
-                MessageRecord r = mMessageRecords.get(id);
+                MessageRecord r = getMessage(id);
                 return r != null && r.networkId.equals(mId) && r.userId == mUserId;
             }
         }
@@ -959,12 +989,12 @@ public class NetworkManagerImpl implements NetworkManager {
                     Log.w(TAG, "cancelMessage: network " + this + " is already destroyed");
                     return;
                 }
-                MessageRecord r = mMessageRecords.get(id);
+                MessageRecord r = getMessage(id);
                 if (r == null || !r.networkId.equals(mId) || r.userId != mUserId) {
                     return;
                 }
                 if (r.cancelAll()) {
-                    invalidate(/* async= */ true);
+                    NetworkManagerImpl.this.invalidate(/* async= */ true);
                 }
             }
         }
@@ -978,7 +1008,7 @@ public class NetworkManagerImpl implements NetworkManager {
                     return;
                 }
                 mListeners.add(Pair.create(executor, listener));
-                mAssociationIds.forEach(this::notifyDeviceChangedLocked);
+                mAssociationIds.forEach(this::notifyDeviceChanged);
             }
         }
 
@@ -994,33 +1024,34 @@ public class NetworkManagerImpl implements NetworkManager {
         }
 
         /** Re-evaluate devices in this network. */
-        @GuardedBy("mLock")
-        private void invalidateLocked() {
-            for (RemoteDeviceImpl device : mRemoteDevices.values()) {
-                int associationId = device.getAssociationId();
-                if (isAccessibleByUser(device.getUserId())
-                        && mDeviceCondition.test(device)
-                        && !device.isAssociationRemoved()) {
-                    if (mAssociationIds.add(associationId)) {
-                        Log.i(TAG, "Device " + device + " joined network " + this);
-                        notifyListenersLocked(l -> l.onDeviceChanged(device));
-                        mAdvertisingSessions.put(
-                                associationId,
-                                mAdvertiser.startAdvertising(associationId, "Network " + mId));
+        public void invalidate() {
+            synchronized (mLock) {
+                for (RemoteDeviceImpl device : mRemoteDevices.values()) {
+                    int associationId = device.getAssociationId();
+                    if (isAccessibleByUser(device.getUserId())
+                            && mDeviceCondition.test(device)
+                            && !device.isAssociationRemoved()) {
+                        if (mAssociationIds.add(associationId)) {
+                            Log.i(TAG, "Device " + device + " joined network " + this);
+                            notifyListenersLocked(l -> l.onDeviceChanged(device));
+                            mAdvertisingSessions.put(
+                                    associationId,
+                                    mAdvertiser.startAdvertising(associationId, "Network " + mId));
+                        }
+                    } else if (mAssociationIds.remove(associationId)) {
+                        notifyListenersLocked(l -> l.onDeviceRemoved(associationId));
+                        stopAdvertisingLocked(associationId);
+                        Log.i(TAG, "Device " + device + " left network " + this);
                     }
-                } else if (mAssociationIds.remove(associationId)) {
-                    notifyListenersLocked(l -> l.onDeviceRemoved(associationId));
-                    stopAdvertisingLocked(associationId);
-                    Log.i(TAG, "Device " + device + " left network " + this);
                 }
-            }
-            Set<Integer> set = new ArraySet<>(mAssociationIds);
-            mAssociationIds.retainAll(mRemoteDevices.keySet());
-            set.removeAll(mAssociationIds);
-            for (Integer removedId : set) {
-                Log.i(TAG, "Device with id " + removedId + " left network " + this);
-                notifyListenersLocked(l -> l.onDeviceRemoved(removedId));
-                stopAdvertisingLocked(removedId);
+                Set<Integer> set = new ArraySet<>(mAssociationIds);
+                mAssociationIds.retainAll(mRemoteDevices.keySet());
+                set.removeAll(mAssociationIds);
+                for (Integer removedId : set) {
+                    Log.i(TAG, "Device with id " + removedId + " left network " + this);
+                    notifyListenersLocked(l -> l.onDeviceRemoved(removedId));
+                    stopAdvertisingLocked(removedId);
+                }
             }
         }
 
@@ -1038,27 +1069,30 @@ public class NetworkManagerImpl implements NetworkManager {
                     pair -> pair.first.execute(() -> listenerConsumer.accept(pair.second)));
         }
 
-        @GuardedBy("mLock")
-        private void notifyDeviceChangedLocked(int associationId) {
-            if (mAssociationIds.contains(associationId)) {
-                RemoteDeviceImpl device = mRemoteDevices.get(associationId);
-                if (device == null) {
-                    Log.w(
-                            TAG,
-                            "notifyDeviceChangedLocked: device not found for id " + associationId);
-                    return;
+        public void notifyDeviceChanged(int associationId) {
+            synchronized (mLock) {
+                if (mAssociationIds.contains(associationId)) {
+                    RemoteDeviceImpl device = mRemoteDevices.get(associationId);
+                    if (device == null) {
+                        Log.w(
+                                TAG,
+                                "notifyDeviceChangedLocked: device not found for id "
+                                        + associationId);
+                        return;
+                    }
+                    notifyListenersLocked(l -> l.onDeviceChanged(device));
                 }
-                notifyListenersLocked(l -> l.onDeviceChanged(device));
             }
         }
 
-        @GuardedBy("mLock")
-        private boolean notifyInboundMessageLocked(int sourceAssociationId, byte[] message) {
-            if (mAssociationIds.contains(sourceAssociationId)) {
-                notifyListenersLocked(l -> l.onNetworkMessage(sourceAssociationId, message));
-                return true;
-            } else {
-                return false;
+        public boolean notifyInboundMessage(int sourceAssociationId, byte[] message) {
+            synchronized (mLock) {
+                if (mAssociationIds.contains(sourceAssociationId)) {
+                    notifyListenersLocked(l -> l.onNetworkMessage(sourceAssociationId, message));
+                    return true;
+                } else {
+                    return false;
+                }
             }
         }
 
@@ -1078,18 +1112,14 @@ public class NetworkManagerImpl implements NetworkManager {
                 }
                 mAdvertisingSessions.values().forEach(AdvertisingSession::close);
                 mAdvertisingSessions.clear();
-                maybeInvalidateMessagesLocked();
+                maybeInvalidateMessages();
                 Log.i(TAG, "Destroyed network " + this);
             }
         }
 
-        @GuardedBy("mLock")
-        private void maybeInvalidateMessagesLocked() {
-            for (MessageRecord r : mMessageRecords.values()) {
-                if (r.networkId.equals(mId) && r.userId == mUserId) {
-                    invalidate(/* async= */ true);
-                    return;
-                }
+        private void maybeInvalidateMessages() {
+            if (findMessage(r -> r.networkId.equals(mId) && r.userId == mUserId) != null) {
+                NetworkManagerImpl.this.invalidate(/* async= */ true);
             }
         }
 

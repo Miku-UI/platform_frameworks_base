@@ -19,10 +19,12 @@ package android.service.personalcontext.insight;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.ContextHint;
@@ -32,10 +34,15 @@ import android.service.personalcontext.insight.interaction.AttributionDetails;
 /**
  * An insight that stores arbitrary data in a {@link Bundle}. Should only be used if there is no
  * appropriate insight type already defined.
- * @hide
+ *
+ * <p>Publishing a {@link BundleInsight} requires the
+ * {@link android.Manifest.permission#PERSONAL_CONTEXT_PUBLISH_INSIGHTS} permission.
+ *
+ * @see android.service.personalcontext.PersonalContextManager for a description of the personal
+ * context service and the role that insights play in it.
  */
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 public final class BundleInsight extends ContextInsight {
     private static final String KEY_DATA = "data";
     private static final String KEY_TYPE = "type";
@@ -52,34 +59,57 @@ public final class BundleInsight extends ContextInsight {
             @NonNull Bundle bundle) {
         this(
                 baseParams,
-                requireNonNull(bundle.getBundle(KEY_DATA)),
-                requireNonNull(bundle.getString(KEY_TYPE)));
+                requireNonNull(bundle.getString(KEY_TYPE)),
+                requireNonNull(bundle.getBundle(KEY_DATA)));
     }
 
-    private BundleInsight(
+    /** Constructor to facilitate conversion between app and service counterparts. */
+    @Hide
+    BundleInsight(
             @NonNull ContextInsight.ConstructorParams baseParams,
-            @NonNull Bundle data,
-            @NonNull String insightTypeName) {
+            @NonNull String insightTypeName,
+            @NonNull Bundle data) {
         super(baseParams);
         mDataBundle = requireNonNull(data);
         mInsightTypeName = requireNonNull(insightTypeName);
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextInsight#readFromParcel}. */
+    BundleInsight(
+            @NonNull ContextInsight.ConstructorParams baseParams,
+            @NonNull Parcel src) {
+        this(
+                baseParams,
+                requireNonNull(src.readString()),
+                requireNonNull(src.readParcelable(null, Bundle.class)));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags, boolean includeHints) {
+        dest.writeString(mInsightTypeName);
+        dest.writeParcelable(mDataBundle, flags);
+    }
+
     @Override
     @InsightType
-    public int getInsightType() {
+    int getInsightType() {
         return INSIGHT_TYPE_BUNDLE;
     }
 
-    /** Provides the insightTypeName used when creating the BundleInsight. */
+    /**
+     * Provides the insightTypeName used when creating the BundleInsight.
+     *
+     * @deprecated insight type name should not be used when examining insights.
+     */
+    @Deprecated
+    @SystemApi
     @Override
     @NonNull
     public String getInsightTypeName() {
         return mInsightTypeName;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void accept(@NonNull InsightVisitor visitor, int index) {
         visitor.visit(this, index);
@@ -108,7 +138,7 @@ public final class BundleInsight extends ContextInsight {
     /**
      * Builder for {@link BundleInsight}.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     public static final class Builder {
         private final ConstructorParams.Builder mBaseBuilder = new ConstructorParams.Builder();
         private final Bundle mDataBundle = new Bundle();
@@ -126,8 +156,12 @@ public final class BundleInsight extends ContextInsight {
          * name for this insight. An {@link InsightFilter} can filter for {@link BundleInsight}s
          * without an explicit type name with
          * {@code InsightFilter.addInsightType(BundleInsight.class}.
+         *
+         * @deprecated insight type name should not be used to inspect insights.
          */
+        @Deprecated
         @NonNull
+        @SystemApi
         public Builder setInsightTypeName(@Nullable String insightTypeName) {
             mInsightTypeName = insightTypeName == null
                     ? BundleInsight.class.getCanonicalName() : insightTypeName;
@@ -141,7 +175,10 @@ public final class BundleInsight extends ContextInsight {
          * to determine how the insight was formulated (attribution).
          *
          * @param hint the origin {@link ContextHint} to add
+         * @deprecated origin hints will be removed in a future release
          */
+        @Deprecated
+        @SystemApi
         @NonNull
         public Builder addOriginHint(@NonNull PublishedContextHint hint) {
             mBaseBuilder.addOriginHint(requireNonNull(hint));
@@ -152,7 +189,10 @@ public final class BundleInsight extends ContextInsight {
          * Adds a token to the resulting {@link ContextInsight}.
          *
          * @param token the token to add
+         * @deprecated {@link Token} is no longer used
          */
+        @Deprecated
+        @SystemApi
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(requireNonNull(token));
@@ -171,6 +211,7 @@ public final class BundleInsight extends ContextInsight {
             return this;
         }
 
+
         /**
          * Sets the data in the given {@link Bundle} to the resulting {@link BundleInsight}'s data
          * bundle.
@@ -188,7 +229,7 @@ public final class BundleInsight extends ContextInsight {
         /** Create and return a new {@link BundleInsight}. */
         @NonNull
         public BundleInsight build() {
-            return new BundleInsight(mBaseBuilder.build(), mDataBundle, mInsightTypeName);
+            return new BundleInsight(mBaseBuilder.build(), mInsightTypeName, mDataBundle);
         }
     }
 }

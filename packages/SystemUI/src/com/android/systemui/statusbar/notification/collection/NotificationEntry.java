@@ -33,12 +33,12 @@ import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICAT
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK;
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR;
 
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_DYNAMIC_BUNDLE;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_NEWS;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_PROMO;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_RECS;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_SOCIAL;
 import static com.android.systemui.statusbar.notification.collection.NotifCollection.REASON_NOT_CANCELED;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_DYNAMIC_BUNDLE;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_NEWS;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_PROMO;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_RECS;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_SOCIAL;
 
 import static java.util.Objects.requireNonNull;
 
@@ -59,7 +59,6 @@ import android.service.notification.NotificationListenerService.Ranking;
 import android.service.notification.SnoozeCriterion;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
-import android.util.Log;
 import android.util.Pair;
 import android.util.Slog;
 import android.view.ContentInfo;
@@ -70,24 +69,26 @@ import androidx.annotation.Nullable;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.ContrastColorUtil;
+import com.android.systemui.notifications.content.shared.model.NotificationBriefContentModel;
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModels;
+import com.android.systemui.notifications.stack.shared.PriorityBucket;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.statusbar.InflationTask;
 import com.android.systemui.statusbar.notification.NmSummarizationAllFlag;
 import com.android.systemui.statusbar.notification.collection.NotifCollection.CancellationReason;
+import com.android.systemui.statusbar.notification.collection.coordinator.shared.AnyAnimatedNotificationBackgroundUi;
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifFilter;
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifPromoter;
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifDismissInterceptor;
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifLifetimeExtender;
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus;
 import com.android.systemui.statusbar.notification.icon.IconPack;
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel;
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModels;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRowController;
 import com.android.systemui.statusbar.notification.row.NotificationGuts;
 import com.android.systemui.statusbar.notification.row.shared.HeadsUpStatusBarModel;
 import com.android.systemui.statusbar.notification.row.shared.NotificationContentModel;
 import com.android.systemui.statusbar.notification.shared.LaunchNewFsiOnUpdate;
-import com.android.systemui.statusbar.notification.stack.PriorityBucket;
+import com.android.systemui.statusbar.notification.stack.shared.HighlightsSectionUi;
 
 import kotlinx.coroutines.flow.MutableStateFlow;
 import kotlinx.coroutines.flow.StateFlow;
@@ -207,9 +208,14 @@ public final class NotificationEntry extends ListEntry {
      */
     private boolean mIsDemoted = false;
 
-    // TODO(b/377565433): maybe store this in NotificationContentModel now that
+    /** Whether this notification is eligible to get an animated background. */
+    private boolean mIsEligibleForAnimatedBackground = false;
+
+
+    // TODO(b/377565433): maybe store these in NotificationContentModel now that
     //  NotificationRowContentBinderRefactor has been inlined.
-    private PromotedNotificationContentModels mPromotedNotificationContentModels;
+    @Nullable private PromotedNotificationContentModels mPromotedNotificationContentModels;
+    @Nullable private NotificationBriefContentModel mNotificationBriefContentModel;
 
     private static final boolean isFsiRequestedButDenied(StatusBarNotification sbn) {
         if (sbn == null) {
@@ -1047,6 +1053,22 @@ public final class NotificationEntry extends ListEntry {
         return mIsHeadsUpEntry;
     }
 
+    /** Returns whether this notification is eligible to get an animated background. */
+    public boolean isEligibleForAnimatedBackground() {
+        if (AnyAnimatedNotificationBackgroundUi.isEnabled()) {
+            return mIsEligibleForAnimatedBackground;
+        } else {
+            return false;
+        }
+    }
+
+    /** Sets whether this notification is eligible to get an animated background. */
+    public void setEligibleForAnimatedBackground(boolean eligible) {
+        if (AnyAnimatedNotificationBackgroundUi.isEnabled()) {
+            mIsEligibleForAnimatedBackground = eligible;
+        }
+    }
+
     /** Set whether this notification is currently used to animate a launch. */
     public void setExpandAnimationRunning(boolean expandAnimationRunning) {
         mExpandAnimationRunning = expandAnimationRunning;
@@ -1092,6 +1114,8 @@ public final class NotificationEntry extends ListEntry {
         HeadsUpStatusBarModel headsUpStatusBarModel = contentModel.getHeadsUpStatusBarModel();
         this.mHeadsUpStatusBarText.setValue(headsUpStatusBarModel.getPrivateText());
         this.mHeadsUpStatusBarTextPublic.setValue(headsUpStatusBarModel.getPublicText());
+        setPromotedNotificationContentModels(contentModel.getPromotedContent());
+        setNotificationBriefContentModel(contentModel.getBriefContent());
     }
 
     /**
@@ -1113,9 +1137,22 @@ public final class NotificationEntry extends ListEntry {
      * Sets the content needed to render this notification as a promoted notification on various
      * surfaces (like status bar chips and AOD).
      */
+    @VisibleForTesting
     public void setPromotedNotificationContentModels(
             @Nullable PromotedNotificationContentModels promotedNotificationContentModels) {
         this.mPromotedNotificationContentModels = promotedNotificationContentModels;
+    }
+
+    /** Gets the content needed to render this notification as a brief. */
+    public NotificationBriefContentModel getNotificationBriefContentModel() {
+        return mNotificationBriefContentModel;
+    }
+
+    /** Sets the content needed to render this notification as a brief. */
+    @VisibleForTesting
+    public void setNotificationBriefContentModel(
+            @Nullable NotificationBriefContentModel notificationBriefContentModel) {
+        this.mNotificationBriefContentModel = notificationBriefContentModel;
     }
 
     public @Nullable String getSummarization() {
@@ -1127,6 +1164,17 @@ public final class NotificationEntry extends ListEntry {
             summarization = getRanking() != null ? getRanking().getSummarization() : null;
         }
         return summarization != null ? summarization.toString() : null;
+    }
+
+    /**
+     * Gets the ID of the highest priority matching notification rule for this entry, or 0 if none
+     * exists (or if the feature is not enabled).
+     */
+    public int getHighestPriorityMatchingRule() {
+        if (HighlightsSectionUi.isEnabled()) {
+            return getRanking() != null ? getRanking().getHighestPriorityMatchingRule() : 0;
+        }
+        return 0;
     }
 
     /** Information about a suggestion that is being edited. */

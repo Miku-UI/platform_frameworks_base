@@ -16,6 +16,7 @@
 package android.app.backup;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -38,8 +39,6 @@ import java.util.Set;
  * <p>The populated DelayedRestoreRequest is registered with the {@link BackupManager} via {@link
  * BackupManager#scheduleDelayedRestore(DelayedRestoreRequest)}, which will trigger the delayed
  * restore flow once the specified condition is met.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_DELAYED_RESTORE_API)
@@ -64,7 +63,7 @@ public final class DelayedRestoreRequest implements Parcelable {
      */
     public static final int TYPE_MANAGED_PROFILE_PROVISIONED = 4;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"TYPE_"},

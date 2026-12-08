@@ -17,6 +17,7 @@
 package android.hardware.input;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.app.compat.CompatChanges;
@@ -38,8 +39,6 @@ import java.io.Closeable;
  *
  * <p>This registers an InputDevice that is interpreted like a physically-connected device and
  * dispatches received events to it.</p>
- *
- * @hide
  */
 @SystemApi
 @RavenwoodKeepWholeClass
@@ -60,7 +59,7 @@ public class VirtualMouse implements Closeable {
 
     private final VirtualMouseConfig mConfig;
 
-    /** @hide */
+    @Hide
     public VirtualMouse(VirtualMouseConfig config, IVirtualMouse virtualMouse) {
         mConfig = config;
         mVirtualMouse = virtualMouse;
@@ -71,7 +70,6 @@ public class VirtualMouse implements Closeable {
      *
      * @return The input device id of this device.
      * @see InputDevice#getId()
-     * @hide
      */
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_CREATE_VIRTUAL_KEYBOARD_API)
     @SystemApi

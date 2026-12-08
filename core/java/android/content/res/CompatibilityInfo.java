@@ -16,6 +16,7 @@
 
 package android.content.res;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -48,9 +49,8 @@ import java.util.Objects;
 /**
  * CompatibilityInfo class keeps the information about the screen compatibility mode that the
  * application is running under.
- *
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public class CompatibilityInfo implements Parcelable {
     private static final String TAG = "CompatibilityInfo";
@@ -451,8 +451,8 @@ public class CompatibilityInfo implements Parcelable {
 
     /**
      * A helper object to translate the screen and window coordinates back and forth.
-     * @hide
      */
+    @Hide
     public class Translator {
         @UnsupportedAppUsage
         final public float applicationScale;

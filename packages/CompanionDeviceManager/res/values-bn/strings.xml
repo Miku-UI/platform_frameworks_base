@@ -18,21 +18,25 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_label" msgid="4470785958457506021">"Companion Device Manager"</string>
     <string name="confirmation_title" msgid="2244241995958340998">"&lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt; অ্যাক্সেস করার জন্য &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; অ্যাপকে কি অনুমতি দিতে চান?"</string>
-    <string name="message_discovery_soft_timeout" msgid="473346859407859161">"<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>-এর <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> চালু আছে কিনা তা ভালোভাবে দেখে নিন এবং আপনার <xliff:g id="PROFILE_NAME">%3$s</xliff:g> কাছাকাছি রাখুন।"</string>
+    <string name="message_discovery_soft_timeout" msgid="6412923886025453755">"<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>-এর <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> চালু আছে কিনা তা ভালোভাবে দেখে নিন এবং <xliff:g id="PROFILE_NAME_POSSESSIVE">%3$s</xliff:g> কাছাকাছি রাখুন।"</string>
     <string name="message_discovery_hard_timeout" msgid="677514663495711424">"কোনও ডিভাইস খুঁজে পাওয়া যায়নি। পরে আবার চেষ্টা করুন।"</string>
-    <string name="discovery_bluetooth" msgid="5693557668470016164">"ব্লুটুথ"</string>
-    <string name="discovery_wifi" msgid="1551782459721758773">"ওয়াই-ফাই"</string>
-    <string name="discovery_mixed" msgid="7071466134150760127">"ব্লুটুথ ও ওয়াই-ফাই"</string>
-    <string name="profile_name_watch" msgid="576290739483672360">"ঘড়ি"</string>
+    <string name="discovery_bluetooth" msgid="6829463461977970286">"ব্লুটুথ ও লোকেশন"</string>
+    <string name="discovery_wifi" msgid="203079717036368373">"ওয়াই-ফাই ও লোকেশন"</string>
+    <string name="discovery_mixed" msgid="5090043863840050277">"ব্লুটুথ, ওয়াই-ফাই ও লোকেশন"</string>
+    <string name="profile_name_watch" msgid="8908790865722968970">"একটি স্মার্টওয়াচ"</string>
+    <string name="profile_name_watch_possessive" msgid="9098859583374977853">"আপনার ঘড়ি"</string>
     <string name="chooser_title_non_profile" msgid="6035023914517087400">"&lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; ম্যানেজ করা যাবে এমন একটি ডিভাইস বেছে নিন"</string>
-    <string name="chooser_title" msgid="2235819929238267637">"সেট-আপ করতে কোনও <xliff:g id="PROFILE_NAME">%1$s</xliff:g> বেছে নিন"</string>
-    <string name="single_device_title" msgid="4199861437545438606">"<xliff:g id="PROFILE_NAME">%1$s</xliff:g> খোঁজা হচ্ছে"</string>
+    <string name="chooser_title" msgid="7103215193250597865">"সেট-আপ করার জন্য <xliff:g id="PROFILE_NAME">%1$s</xliff:g> বেছে নিন"</string>
+    <string name="single_device_title" msgid="8323880259368823570">"<xliff:g id="PROFILE_NAME">%1$s</xliff:g> খোঁজা হচ্ছে"</string>
     <string name="summary_watch" msgid="8134580124808507407">"কল করছেন এমন কোনও ব্যক্তির নামের মতো তথ্য সিঙ্ক ও আপনার <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>-এ এইসব অনুমতি অ্যাক্সেস করার জন্য, এই অ্যাপকে অনুমতি দেওয়া হবে"</string>
-    <string name="profile_name_fitness_tracker" msgid="3107192493390199691">"ফিটনেস ট্র্যাকার"</string>
+    <string name="profile_name_fitness_tracker" msgid="7142684543012588220">"একটি ফিটনেস ট্র্যাকার"</string>
+    <string name="profile_name_fitness_tracker_possessive" msgid="2585639986464863858">"আপনার ফিটনেস ট্র্যাকার"</string>
     <string name="confirmation_title_glasses" msgid="8288346850537727333">"আপনি কি &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; ম্যানেজ করার জন্য &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;-কে অনুমতি দেবেন?"</string>
-    <string name="profile_name_glasses" msgid="3506504967216601277">"ডিভাইস"</string>
+    <string name="profile_name_glasses" msgid="8488394059007275998">"চশমা"</string>
+    <string name="profile_name_glasses_possessive" msgid="893948226442469725">"আপনার চশমা"</string>
     <string name="summary_glasses" msgid="5469208629679579157">"<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>-এ এইসব অনুমতি অ্যাক্সেস করার জন্য এই অ্যাপকে অনুমতি দেওয়া হবে"</string>
-    <string name="profile_name_medical" msgid="5617160509499466400">"মেডিকেল ডিভাইস"</string>
+    <string name="profile_name_medical" msgid="2430189417021222794">"একটি মেডিকেল ডিভাইস"</string>
+    <string name="profile_name_medical_possessive" msgid="5938871981810330748">"আপনার মেডিকেল ডিভাইস"</string>
     <string name="title_app_streaming" msgid="237666000400427614">"আপনার <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> ও &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;-এর মধ্যে অ্যাপ ও সিস্টেমের ফিচার স্ট্রিম করার জন্য &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;-কে অনুমতি দিতে চান?"</string>
     <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> অ্যাপকে নিম্নলিখিত অনুমতি দেওয়া হবে:"</string>
     <string name="helper_summary_app_streaming" msgid="160149899100957545">"আপনার বিভিন্ন ডিভাইসের মধ্যে অডিও ও সিস্টেমের ফিচার স্ট্রিম করার জন্য, <xliff:g id="DEVICE_NAME">%2$s</xliff:g>-এর হয়ে <xliff:g id="APP_NAME">%1$s</xliff:g> অনুমতি চাইছে"</string>
@@ -45,11 +49,13 @@
     <string name="helper_summary_nearby_device_streaming" msgid="4712712177819370967">"আপনার <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> থেকে অ্যাপ স্ট্রিম করার জন্য <xliff:g id="DEVICE_NAME">%2$s</xliff:g>-এর হয়ে <xliff:g id="APP_NAME">%1$s</xliff:g> অনুমতি চাইছে"</string>
     <string name="title_virtual_device" msgid="6556338763070329395">"আপনার <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> ও &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;-এর মধ্যে অডিও ও সিস্টেমের ফিচার স্ট্রিম করার জন্য &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;-কে অনুমতি দিতে চান?"</string>
     <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> অ্যাপকে নিম্নলিখিত অনুমতি দেওয়া হবে:"</string>
-    <string name="profile_name_generic" msgid="6851028682723034988">"ডিভাইস"</string>
+    <string name="profile_name_generic" msgid="9037971213437655561">"একটি ডিভাইস"</string>
+    <string name="profile_name_generic_possessive" msgid="2842026347988759159">"আপনার ডিভাইস"</string>
     <string name="summary_generic" msgid="1761976003668044801">"এই অ্যাপ, আপনার ফোন এবং বেছে নেওয়া ডিভাইসের মধ্যে তথ্য সিঙ্ক করতে পারবে, যেমন কোনও কলারের নাম"</string>
     <string name="summary_generic_with_remote_ai_capability" msgid="5053633566439056634">"আপনার <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> থেকে কলারের তথ্য সহ অন্যান্য তথ্য সিঙ্ক করতে এবং স্মার্ট অ্যাকশন রান করতে &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt;-কে অনুমতি দিন"</string>
     <string name="summary_with_permissions_and_remote_ai_capability" msgid="5240771314596527096">"আপনার <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> থেকে কলারের তথ্যের মতো নানা তথ্য সিঙ্ক করা এবং স্মার্ট অ্যাকশন রান করার জন্য &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt;-কে অনুমতি দিন"</string>
     <string name="consent_yes" msgid="8344487259618762872">"অনুমতি দিন"</string>
+    <string name="consent_confirm" msgid="6864700274115125956">"কনফার্ম করুন"</string>
     <string name="consent_no" msgid="2640796915611404382">"অনুমতি দেবেন না"</string>
     <string name="consent_cancel" msgid="5655005528379285841">"বাতিল করুন"</string>
     <string name="consent_back" msgid="2560683030046918882">"ফিরুন"</string>
@@ -98,4 +104,13 @@
     <string name="device_type" product="tablet" msgid="5038791954983067774">"ট্যাবলেট"</string>
     <string name="device_type" product="tv" msgid="5355611506659405636">"টিভি"</string>
     <string name="device_type" product="device" msgid="1526125965802507189">"ডিভাইস"</string>
+    <string name="trust_pairing_initiator_title" msgid="6995785610024053334">"বিশ্বস্ত কানেকশন তৈরি করতে দুটি ডিভাইসেই পিন কনফার্ম করুন"</string>
+    <string name="trust_pairing_initiator_summary" msgid="5693485865983447589">"এটি এই ডিভাইসে &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; অ্যাপ এবং আপনার &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_0">%2$s</xliff:g>&lt;/strong&gt;-এর মধ্যে একটি বিশ্বস্ত কানেকশন স্থাপন করে।&lt;br/&gt;&lt;br/&gt;কনফার্ম করলে, &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_3">%3$s</xliff:g>&lt;/strong&gt; লক করা থাকলেও, আপনার &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_1">%2$s</xliff:g>&lt;/strong&gt; এবং &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_2">%3$s</xliff:g>&lt;/strong&gt; জুড়ে নিম্নলিখিত ধরনের ফিচার ব্যবহার করতে পারবেন।"</string>
+    <string name="trust_pairing_responder_title" msgid="947071751976257015">"আপনার &lt;strong&gt;<xliff:g id="DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; ডিভাইসের সাথে বিশ্বস্ত কানেকশন তৈরি করতে পিন কনফার্ম করুন"</string>
+    <string name="trust_type_screen_automation_title" msgid="3162987013628863592">"স্ক্রিন অটোমেশন"</string>
+    <string name="trust_type_screen_automation_summary" msgid="948382378574250478">"আপনার AI অ্যাসিস্ট্যান্ট ফোন লক করা থাকলেও সেটিতে টাস্ক সম্পূর্ণ করতে সাহায্য করে।"</string>
+    <string name="trust_type_proactive_assistance_title" msgid="8411930040857806225">"প্রোঅ্যাক্টিভ অ্যাসিস্ট্যান্স"</string>
+    <string name="trust_type_proactive_assistance_summary" msgid="5398871081350575110">"আপনার AI অ্যাসিস্ট্যান্ট আপনার স্ক্রিনে যা আছে, আপনার বিজ্ঞপ্তি এবং আপনার বেছে নেওয়া অ্যাপ থেকে পাওয়া তথ্য ব্যবহার করে, যাতে আপনি সাজেশন পেতে পারেন।"</string>
+    <string name="trust_type_cross_device_authentication_title" msgid="115725098586224919">"ক্রস-ডিভাইস যাচাইকরণ"</string>
+    <string name="trust_type_cross_device_authentication_summary" msgid="19004228929414973">"এই ডিভাইস যাচাই ও আনলক করার জন্য কোনও বিশ্বস্ত ডিভাইসকে অনুমতি দিন।"</string>
 </resources>

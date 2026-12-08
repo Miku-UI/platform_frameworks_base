@@ -44,9 +44,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import com.android.systemui.common.ui.compose.SelectedUserAwareInputConnection
 import com.android.systemui.common.ui.compose.SelectedUserAwareLocalContext
 import com.android.systemui.res.R
+import com.android.systemui.user.useraware.ui.compose.SelectedUserAwareInputConnection
 import kotlinx.coroutines.launch
 
 @Composable
@@ -56,11 +56,11 @@ fun CredentialPasswordView(
     isVisible: Boolean,
     error: String = "",
     userId: Int,
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val state = remember { TextFieldState() }
 
     val scope = rememberCoroutineScope()
-    val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
@@ -124,7 +124,6 @@ fun CredentialPasswordView(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
                         ),
-                    isError = error.isNotEmpty(),
                     onKeyboardAction = { onSubmit() },
                     shape = RoundedCornerShape(28.dp),
                     colors =

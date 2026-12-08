@@ -97,6 +97,15 @@ flag {
     bug: "330326187"
 }
 
+# OWNER = zhenf
+flag {
+    name: "enable_people_contract"
+    is_exported: true
+    namespace: "contacts"
+    description: "Enable the People Contract"
+    bug: "325567389"
+}
+
 # OWNER=cassycc TARGET=26Q2
 flag {
     name: "enable_sync_state"
@@ -117,14 +126,6 @@ flag {
 
 
 flag {
-    name: "category_approved_document_handler"
-    is_exported: true
-    namespace: "documentsui"
-    description: "This flag enables the new intent category CATEGORY_APPROVED_DOCUMENT_HANDLER."
-    bug: "440464827"
-}
-
-flag {
     name: "enable_on_volume_record_changed_listener"
     is_exported: false
     namespace: "documentsui"
@@ -134,10 +135,65 @@ flag {
 
 #OWNER=pdxt
 flag {
-    name: "enable_redacted_value_for_readable"
+    name: "enable_redacted_value_for_readable_v2"
     namespace: "app_compat"
     description: "Allows returning a redacted value from Readable annotation"
-    bug: "440232200"
+    bug: "266606160"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+#OWNER=benreich TARGET=26Q3
+flag {
+    name: "enable_documentsprovider_search_by_document_api"
+    is_exported: true
+    namespace: "documentsui"
+    description: "Enable DocumentsProvider API to search within a document context"
+    bug: "488948336"
+}
+
+#OWNER=cschlosser TARGET=26Q4
+flag {
+    name: "deprecate_legacy_show_password"
+    namespace: "text"
+    description: "Feature flag gating the deprecation of the legacy Settings.System.TEXT_SHOW_PASSWORD setting."
+    bug: "534610152"
+    is_exported: true
+}
+
+#OWNER=jrdrake TARGET=26Q4
+flag {
+    name: "enable_flag_unmountable"
+    namespace: "documentsui"
+    description: "This flag enables the FLAG_UNMOUNTABLE API to identify unsupported storage roots."
+    bug: "522075975"
+    is_exported: true
+}
+
+# OWNER=grantmenke
+flag {
+    name: "prefix_phone_number_blocking"
+    namespace: "telecom"
+    description: "Gating prefix phone number blocking"
+    bug: "495861185"
+    is_exported: true
+}
+
+#OWNER=aarthibc TARGET=27Q2
+flag {
+    name: "deprecate_bluetooth_class_of_device"
+    namespace: "bluetooth"
+    description: "Feature flag gating the deprecation of the BLUETOOTH_CLASS_OF_DEVICE setting."
+    bug: "537457194"
+    is_exported: true
+}
+
+flag {
+    name: "concurrent_settings_cache"
+    namespace: "system_performance"
+    description: "Enable concurrent ConcurrentHashMap cache in Settings NameValueCache to prevent looper stalls."
+    bug: "538381664"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

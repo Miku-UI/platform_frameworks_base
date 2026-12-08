@@ -27,6 +27,9 @@
     <!-- The height of the PiP actions container in which the actions are vertically centered. -->
     <dimen name="pip_action_size">48dp</dimen>
 
+    <!-- The height and minimum width of the PiP UMO primary action button. -->
+    <dimen name="pip_umo_primary_action_height">48dp</dimen>
+
     <!-- The width and height of the PiP action asset drawn within the container. -->
     <dimen name="pip_action_inner_size">20dp</dimen>
 
@@ -46,6 +49,14 @@
     <!-- The corner radius for PiP window. -->
     <dimen name="pip_corner_radius">16dp</dimen>
 
+    <!-- Picture-in-Picture overlay action custom dimensions -->
+    <dimen name="pip_overlay_action_size">48dp</dimen>
+    <dimen name="pip_overlay_action_padding_horiz">12dp</dimen>
+    <dimen name="pip_overlay_action_corner_radius">16dp</dimen>
+    <dimen name="pip_overlay_compact_width_threshold">284dp</dimen>
+    <dimen name="pip_overlay_action_visual_size">32dp</dimen>
+    <dimen name="pip_overlay_action_text_padding">8dp</dimen>
+
     <!-- The bottom margin of the PIP drag to dismiss info text shown when moving a PIP. -->
     <dimen name="pip_dismiss_text_bottom_margin">24dp</dimen>
 
@@ -58,6 +69,18 @@
 
     <!-- The additional offset to apply to the IME animation to account for the input field. -->
     <dimen name="pip_ime_offset">48dp</dimen>
+
+    <!-- The minimum width of the PiP UMO scrubber. -->
+    <dimen name="pip_umo_scrubber_min_width">100dp</dimen>
+
+    <!-- Squiggly seekbar dimensions -->
+    <dimen name="pip_umo_seekbar_progress_wavelength">20dp</dimen>
+    <dimen name="pip_umo_seekbar_progress_amplitude">1.5dp</dimen>
+    <dimen name="pip_umo_seekbar_progress_phase">8dp</dimen>
+    <dimen name="pip_umo_seekbar_progress_stroke_width">2dp</dimen>
+    <dimen name="pip_umo_seekbar_track_height">2dp</dimen>
+    <dimen name="pip_umo_seekbar_height">48dp</dimen>
+
 
     <!-- The touchable/draggable edge size for PIP resize. -->
     <dimen name="pip_resize_edge_size">48dp</dimen>
@@ -105,6 +128,9 @@
     <dimen name="split_divider_bar_width">10dp</dimen>
     <dimen name="split_divider_corner_size">42dp</dimen>
 
+    <!-- The inner corner radius for split-screen tasks. -->
+    <dimen name="split_inner_corner_radius">12dp</dimen>
+
     <!-- The distance from the edge of the screen to invoke splitscreen when the user is dragging
          an intent that can be launched into split. -->
     <dimen name="drag_launchable_intent_edge_margin">48dp</dimen>
@@ -118,6 +144,8 @@
 
     <!-- How much each bubble is elevated. -->
     <dimen name="bubble_elevation">1dp</dimen>
+    <!-- How much each bubble is elevated when scrim is not enabled. -->
+    <dimen name="bubble_elevation_without_scrim">16dp</dimen>
     <!-- How much the bubble flyout text container is elevated. -->
     <dimen name="bubble_flyout_elevation">4dp</dimen>
     <!-- How much padding is around the left and right sides of the flyout text. -->
@@ -268,6 +296,11 @@
     <dimen name="bubble_bar_expanded_view_handle_width">80dp</dimen>
     <!-- Width of the expanded bubble bar view shown when the bubble is expanded. -->
     <dimen name="bubble_bar_expanded_view_width">412dp</dimen>
+    <!-- The minimum width of the bubble bar expanded view on screens at least 960dp wide. -->
+    <dimen name="bubble_bar_expanded_view_min_width">338dp</dimen>
+    <!-- The landscape width of a device for it to be considered large screen in the bubble bar
+     expanded view. -->
+    <dimen name="bubble_bar_expanded_view_landscape_screen_width_threshold">960dp</dimen>
     <!-- Offset of the expanded view when it starts sliding in as part of the switch animation -->
     <dimen name="bubble_bar_expanded_view_switch_offset">48dp</dimen>
     <!-- Minimum width of the bubble bar manage menu. -->
@@ -290,6 +323,8 @@
     <dimen name="bubble_bar_expanded_view_corner_radius">16dp</dimen>
     <!-- Corner radius for expanded view while it is being dragged -->
     <dimen name="bubble_bar_expanded_view_corner_radius_dragged">28dp</dimen>
+    <!-- Border width for expanded view when focused -->
+    <dimen name="bubble_bar_expanded_view_border_width">3dp</dimen>
     <!-- Corner radius for expanded view drop target -->
     <dimen name="bubble_bar_expanded_view_drop_target_corner">28dp</dimen>
     <dimen name="bubble_bar_expanded_view_drop_target_padding">24dp</dimen>
@@ -455,7 +490,7 @@
     <dimen name="app_menu_elevation">4dp</dimen>
 
     <!-- Height of desktop mode caption for fullscreen tasks. -->
-    <dimen name="desktop_mode_fullscreen_decor_caption_height">36dp</dimen>
+    <dimen name="desktop_mode_fullscreen_decor_caption_height">48dp</dimen>
 
     <!-- Width of desktop mode caption for fullscreen tasks.
         80 dp for handle + 20 dp for room to grow on the sides when hovered. -->
@@ -494,17 +529,17 @@
     <!-- When custom headers are requested, this is the width of the left-aligned region that is
          taken up by caption elements and extra margins. The customizable region starts at the
          end of this area. -->
-    <dimen name="desktop_mode_customizable_caption_margin_start">84dp</dimen>
+    <dimen name="desktop_mode_customizable_caption_margin_start">80dp</dimen>
 
     <!-- The width of the drag-only area of the app header, where apps are not allow to
          customize. -->
     <dimen name="desktop_mode_customizable_caption_drag_only_width">48dp</dimen>
 
-    <!-- The width or the right-aligned region that is taken by caption elements + safe margin. -->
-    <dimen name="desktop_mode_pinned_header_margin_start">76dp</dimen>
+    <!-- The width or the right-aligned region that is taken by caption elements. -->
+    <dimen name="desktop_mode_pinned_header_margin_start">48dp</dimen>
 
-    <!-- The width or the right-aligned region that is taken by window controls buttons + safe margin. -->
-    <dimen name="desktop_mode_pinned_header_margin_end">76dp</dimen>
+    <!-- The width or the right-aligned region that is taken by window controls buttons. -->
+    <dimen name="desktop_mode_pinned_header_margin_end">48dp</dimen>
 
     <!-- The height of the caption bar -->
     <dimen name="desktop_mode_pinned_header_height">48dp</dimen>
@@ -521,8 +556,6 @@
     <!-- The default minimum allowed window height when resizing a window in desktop mode. -->
     <dimen name="desktop_mode_minimum_window_height">352dp</dimen>
 
-    <!-- The padding of the layout menu in desktop mode. -->
-    <dimen name="desktop_mode_menu_padding">16dp</dimen>
 
     <!-- The height of the buttons in the layout menu. -->
     <dimen name="desktop_mode_layout_menu_button_height">52dp</dimen>
@@ -557,8 +590,8 @@
 
     <!-- The maximum height of the handle menu in desktop mode. Three pills at 52dp each,
          additional actions at 52dp each, plus 2dp spacing between them plus 4dp top padding.
-         52*3 + 52*6 + (6-1)*2 + 4 = 482 -->
-    <dimen name="desktop_mode_handle_menu_height">482dp</dimen>
+         52*3 + 52*7 + (7-1)*2 + 4 = 536 -->
+    <dimen name="desktop_mode_handle_menu_height">536dp</dimen>
 
     <!-- The elevation set on the handle menu pills. -->
     <dimen name="desktop_mode_handle_menu_pill_elevation">1dp</dimen>
@@ -566,8 +599,8 @@
     <!-- The padding added to account for the handle menu's pills' elevation. -->
     <dimen name="desktop_mode_handle_menu_pill_elevation_padding">2dp</dimen>
 
-    <!-- The height of the handle menu's "App Info" pill in desktop mode. -->
-    <dimen name="desktop_mode_handle_menu_app_info_pill_height">52dp</dimen>
+    <!-- The height of the handle menu's "App" pill in desktop mode. -->
+    <dimen name="desktop_mode_handle_menu_app_pill_height">52dp</dimen>
 
     <!-- The height of the handle menu's "Windowing" pill in desktop mode. -->
     <dimen name="desktop_mode_handle_menu_windowing_pill_height">52dp</dimen>
@@ -605,8 +638,14 @@
     <!-- The radius of the caption menu corners. -->
     <dimen name="desktop_mode_handle_menu_corner_radius">26dp</dimen>
 
-    <!-- The radius of the caption menu icon. -->
-    <dimen name="desktop_mode_caption_icon_radius">24dp</dimen>
+    <!-- The top margin of the manage windows menu in desktop mode. -->
+    <dimen name="desktop_mode_manage_windows_menu_margin_top">4dp</dimen>
+
+    <!-- The start margin of the manage window menu in desktop mode. -->
+    <dimen name="desktop_mode_manage_windows_menu_margin_start">4dp</dimen>
+
+    <!-- The width and height of the caption menu icon. -->
+    <dimen name="desktop_mode_caption_icon_size">24dp</dimen>
 
     <!-- The radius of the icon in the header menu's app info pill. -->
     <dimen name="desktop_mode_handle_menu_icon_radius">32dp</dimen>
@@ -617,8 +656,13 @@
     <!-- The size of the icon shown in the resize veil. -->
     <dimen name="desktop_mode_resize_veil_icon_size">96dp</dimen>
 
-    <!-- The width of the border outside the app task eligible for edge resizing. -->
+    <!-- The width of the border outside the app task eligible for edge resizing.
+         Used when the fix_cursor_resize_hitbox flag is disabled. -->
     <dimen name="freeform_edge_handle_outset">10dp</dimen>
+
+    <!-- The width of the border outside the app task eligible for edge resizing.
+         Used when the fix_cursor_resize_hitbox flag is enabled. -->
+    <dimen name="desktop_mode_edge_handle_outset">8dp</dimen>
 
     <!-- The size of the border inside the app task eligible for edge resizing. -->
     <dimen name="freeform_edge_handle_inset">2dp</dimen>
@@ -627,8 +671,14 @@
          appropriate. -->
     <dimen name="desktop_mode_corner_resize_large">48dp</dimen>
 
-    <!-- The size of the corner region for drag resizing with a cursor or a stylus. -->
+    <!-- The size of the corner region for drag resizing with a cursor or a stylus.
+         Used when the fix_cursor_resize_hitbox flag is disabled. -->
     <dimen name="freeform_resize_corner">44dp</dimen>
+
+    <!-- The size of the corner region for drag resizing with a cursor or a stylus.
+         A value of 0dp disables the corner hit-boxes, relying just on boundary-based detection.
+         Used when the fix_cursor_resize_hitbox flag is enabled. -->
+    <dimen name="desktop_mode_resize_corner">0dp</dimen>
 
     <!-- The thickness in dp for all desktop drag transition regions. -->
     <dimen name="desktop_mode_transition_region_thickness">44dp</dimen>
@@ -643,12 +693,8 @@
     <!-- The corner radius of a task that was dragged from fullscreen. -->
     <dimen name="desktop_mode_dragged_task_radius">28dp</dimen>
 
-    <!-- The corner radius of the app chip, maximize and close button's ripple drawable -->
-    <dimen name="desktop_mode_header_buttons_ripple_radius">16dp</dimen>
-    <!-- The vertical inset to apply to the app chip's ripple drawable -->
-    <dimen name="desktop_mode_header_app_chip_ripple_inset_vertical">4dp</dimen>
-    <!-- The vertical inset to apply to the app chip's ripple drawable in a large header -->
-    <dimen name="desktop_mode_header_app_chip_ripple_inset_vertical_large">8dp</dimen>
+    <!-- The vertical inset to apply to the app chip's ripple drawable in a header -->
+    <dimen name="desktop_mode_header_app_chip_ripple_inset_vertical">8dp</dimen>
 
      <!-- The corner radius of the windowing actions pill buttons's ripple drawable -->
      <dimen name="desktop_mode_handle_menu_icon_button_ripple_radius">24dp</dimen>
@@ -659,59 +705,36 @@
      actions pill edge buttons -->
      <dimen name="desktop_mode_handle_menu_icon_button_ripple_inset_shift">4dp</dimen>
 
-    <!-- The corner radius of the minimize button's ripple drawable -->
-    <dimen name="desktop_mode_header_minimize_ripple_radius">18dp</dimen>
-    <!-- The vertical inset to apply to the minimize button's ripple drawable -->
-    <dimen name="desktop_mode_header_minimize_ripple_inset_vertical">4dp</dimen>
-    <!-- The horizontal inset to apply to the minimize button's ripple drawable -->
-    <dimen name="desktop_mode_header_minimize_ripple_inset_horizontal">6dp</dimen>
-    <!-- The vertical inset to apply to the minimize button's ripple drawable in a large header -->
-    <dimen name="desktop_mode_header_minimize_ripple_inset_large">8dp</dimen>
+    <!-- The corner radius of the header's window control buttons' drawable -->
+    <dimen name="desktop_mode_header_window_control_button_ripple_radius">16dp</dimen>
+    <!-- The horizontal inset to apply to the header's window control buttons' ripple drawables. -->
+    <dimen name="desktop_mode_header_window_control_button_ripple_inset">8dp</dimen>
 
-    <!-- The corner radius of the maximize button's ripple drawable -->
-    <dimen name="desktop_mode_header_maximize_ripple_radius">18dp</dimen>
-    <!-- The vertical inset to apply to the maximize button's ripple drawable -->
-    <dimen name="desktop_mode_header_maximize_ripple_inset_vertical">4dp</dimen>
-    <!-- The horizontal inset to apply to the maximize button's ripple drawable -->
-    <dimen name="desktop_mode_header_maximize_ripple_inset_horizontal">6dp</dimen>
-    <!-- The horizontal inset to apply to the maximize button's ripple drawable in a large header -->
-    <dimen name="desktop_mode_header_maximize_ripple_inset_large">8dp</dimen>
-
-    <!-- The corner radius of the close button's ripple drawable -->
-    <dimen name="desktop_mode_header_close_ripple_radius">18dp</dimen>
-    <!-- The vertical inset to apply to the close button's ripple drawable -->
-    <dimen name="desktop_mode_header_close_ripple_inset_vertical">4dp</dimen>
-    <!-- The horizontal inset to apply to the close button's ripple drawable -->
-    <dimen name="desktop_mode_header_close_ripple_inset_horizontal">6dp</dimen>
-    <!-- The horizontal inset to apply to the close button's ripple drawable in a large header -->
-    <dimen name="desktop_mode_header_close_ripple_inset_large">8dp</dimen>
+    <!-- The stroke width of the focus ring for desktop mode caption buttons. -->
+    <dimen name="desktop_mode_button_focus_stroke_width">2dp</dimen>
 
     <!-- The max width of the app name shown on the app header -->
     <dimen name="desktop_mode_header_app_name_max_width">130dp</dimen>
-    <!-- The width of the expand menu error image on the app header -->
-    <dimen name="desktop_mode_header_expand_menu_error_image_width">16dp</dimen>
+    <!-- The width and height of the expand menu error image on the app header -->
+    <dimen name="desktop_mode_header_expand_menu_error_image_size">16dp</dimen>
     <!-- The margin added between app name and expand menu error image on the app header -->
     <dimen name="desktop_mode_header_expand_menu_error_image_margin">8dp</dimen>
 
-    <!-- The width of the header's window control buttons. -->
-    <dimen name="desktop_mode_header_window_control_button_width">40dp</dimen>
-    <!-- The height of the header's window control buttons. -->
-    <dimen name="desktop_mode_header_window_control_button_height">40dp</dimen>
-    <!-- The width of the header's window control buttons in a large header. -->
-    <dimen name="desktop_mode_header_window_control_button_width_large">48dp</dimen>
-    <!-- The height of the header's window control buttons in a large header. -->
-    <dimen name="desktop_mode_header_window_control_button_height_large">48dp</dimen>
-    <!-- The horizontal padding of the window control buttons of the app header. -->
-    <dimen name="desktop_mode_header_window_control_button_padding_horizontal">10dp</dimen>
-    <!-- The vertical padding of the window control buttons of the app header. -->
-    <dimen name="desktop_mode_header_window_control_button_padding_vertical">8dp</dimen>
-    <!-- The end padding of the window control buttons of the app header. -->
-    <dimen name="desktop_mode_header_window_control_button_padding_end">8dp</dimen>
-    <!-- The padding of the window control buttons of the large app header. -->
-    <dimen name="desktop_mode_header_window_control_button_padding_large">12dp</dimen>
+    <!-- The width and height of the header's window control buttons in an app header. -->
+    <dimen name="desktop_mode_header_window_control_button_size">48dp</dimen>
+     <!-- The padding of the window control buttons of the app header. -->
+    <dimen name="desktop_mode_header_window_control_button_padding">12dp</dimen>
+    <!-- The end margin of the window control buttons of the app header. -->
+    <dimen name="desktop_mode_header_window_control_button_margin_end">8dp</dimen>
+    <!-- The start margin of the open menu button in the app header. -->
+    <dimen name="desktop_mode_header_open_menu_button_margin_start">12dp</dimen>
+    <!-- The end margin of the open menu button in the app header. -->
+    <dimen name="desktop_mode_header_open_menu_button_margin_end">10dp</dimen>
 
     <!-- The padding added to all sides of windowing education tooltip -->
-    <dimen name="desktop_windowing_education_tooltip_padding">8dp</dimen>
+    <dimen name="desktop_windowing_education_tooltip_padding">16dp</dimen>
+    <!-- The spacing between education tooltip and application handle -->
+    <dimen name="application_handle_education_tooltip_spacing">4dp</dimen>
 
     <!-- The acceptable area ratio of fg icon area/bg icon area, i.e. (72 x 72) / (108 x 108) -->
     <item type="dimen" format="float" name="splash_icon_enlarge_foreground_threshold">0.44</item>

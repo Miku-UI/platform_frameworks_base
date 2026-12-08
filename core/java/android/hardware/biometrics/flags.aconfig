@@ -26,6 +26,13 @@ flag {
 }
 
 flag {
+    name: "compose_bp"
+    namespace: "biometrics_framework"
+    description: "Feature flag for the Compose-based BiometricPrompt."
+    bug: "288175645"
+}
+
+flag {
   name: "get_op_id_crypto_object"
   is_exported: true
   namespace: "biometrics_framework"
@@ -58,13 +65,6 @@ flag {
 }
 
 flag {
-  name: "private_space_bp"
-  namespace: "biometrics_framework"
-  description: "Feature flag for biometric prompt improvements in private space"
-  bug: "365554098"
-}
-
-flag {
   name: "effective_user_bp"
   namespace: "biometrics_framework"
   description: "Feature flag for using effective user in biometric prompt"
@@ -75,13 +75,11 @@ flag {
 }
 
 flag {
-  name: "external_bp"
-  namespace: "biometrics_framework"
-  description: "Bug fix flag for BP on external displays"
-  bug: "463284718"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
+    name: "prompt_auth_purpose"
+    namespace: "biometrics_framework"
+    description: "Feature flag for allowing apps to set authentication purpose in BiometricPrompt"
+    is_exported: true
+    bug: "524316578"
 }
 
 flag {
@@ -92,19 +90,7 @@ flag {
   bug: "323957939"
 }
 
-flag {
-  name: "identity_check_test_api"
-  namespace: "biometrics_framework"
-  description: "This flag is for test API changes related to Identity Check"
-  bug: "347123256"
-}
 
-flag {
-  name: "identity_check_watch"
-  namespace: "biometrics_framework"
-  description: "This flag is for the integration of Identity Check with Watch"
-  bug: "397954948"
-}
 
 flag {
   name: "clear_fallback_option"
@@ -112,13 +98,6 @@ flag {
   namespace: "biometrics_framework"
   description: "Feature flag for removing a framework-added fallback option"
   bug: "456265916"
-}
-
-flag {
-  name: "double_auth"
-  namespace: "biometrics_framework"
-  description: "Feature flag for adding double auth in biometric prompt for Identity Check"
-  bug: "442571994"
 }
 
 flag {
@@ -144,4 +123,30 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "agent_auth_xdevice_token"
+    namespace: "biometrics_framework"
+    description: "Feature flag for xdevice auth token APIs initially targeted at gating automation APIs"
+    is_exported: true
+    bug: "508627056"
+}
+
+flag {
+    name: "agent_auth_xdevice_token_no_cc_checks"
+    namespace: "biometrics_framework"
+    description: "Bug fix flag for disabling computer control checks in xdevice agent auth token"
+    bug: "552081175"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+  name: "embedded_bp_api"
+  namespace: "biometrics_framework"
+  description: "Feature flag for APIs for biometric prompt with embedded content"
+  is_exported: true
+  bug: "444269069"
 }

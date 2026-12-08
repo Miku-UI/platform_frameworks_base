@@ -16,325 +16,542 @@
 
 package com.android.systemui.media
 
+import android.content.applicationContext
+import android.content.pm.ActivityInfo
 import android.platform.test.annotations.DisableFlags
 import android.testing.TestableLooper
-import androidx.compose.runtime.Composable
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
-import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.test.swipeRight
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.TestContentScope
+import com.android.compose.snapshot.ObserveReadsRoot
 import com.android.compose.theme.PlatformTheme
-import com.android.systemui.Flags
+import com.android.internal.logging.InstanceId
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
-import com.android.systemui.SysuiTestCase
 import com.android.systemui.flags.EnableSceneContainer
+import com.android.systemui.headline.shared.EnableHeadline
 import com.android.systemui.integration.SystemUiIntegrationTest
-import com.android.systemui.jank.interactionJankMonitor
+import com.android.systemui.integration.compose.IntegrationTestBase
 import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
+import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.shared.model.MediaButton
 import com.android.systemui.media.remedia.data.repository.fakeActiveMediaData
 import com.android.systemui.media.remedia.data.repository.fakePausedMediaDataWithCustomActions
+import com.android.systemui.media.remedia.data.repository.mediaNextActionButton
+import com.android.systemui.media.remedia.data.repository.mediaPauseActionButton
 import com.android.systemui.media.remedia.data.repository.mediaPlayActionButton
+import com.android.systemui.media.remedia.data.repository.mediaPrevActionButton
+import com.android.systemui.media.remedia.data.repository.mediaRepository
 import com.android.systemui.media.remedia.data.repository.setFakeCurrentMediaData
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.notificationRulesParentViewModelFactory
+import com.android.systemui.media.remedia.domain.interactor.mediaInteractor
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
-import com.android.systemui.scene.session.shared.SessionStorage
-import com.android.systemui.scene.session.ui.composable.SaveableSession
-import com.android.systemui.scene.session.ui.composable.Session
+import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.scene.ui.composable.WithSceneContainerPreloadedResources
+import com.android.systemui.scene.ui.viewmodel.sceneContainerPreloadedResourcesViewModel
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.enableSplitShade
-import com.android.systemui.shade.ui.composable.ShadeScene
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
-import com.android.systemui.shade.ui.viewmodel.shadeSceneContentViewModelFactory
-import com.android.systemui.shade.ui.viewmodel.shadeUserActionsViewModelFactory
-import com.android.systemui.statusbar.notification.stack.ui.view.notificationScrollView
-import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
+import com.android.systemui.shade.ui.composable.shadeScene
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
-import com.android.systemui.testKosmos
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.LooperMode
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4
+import platform.test.runner.parameterized.Parameters
 
 @SmallTest
-@RunWith(AndroidJUnit4::class)
+@RunWith(ParameterizedAndroidJunit4::class)
 @TestableLooper.RunWithLooper
+@LooperMode(LooperMode.Mode.INSTRUMENTATION_TEST)
 @EnableSceneContainer
 @DisableFlags(FLAG_DUAL_SHADE)
-// TODO(b/494578600) Remove DisableFlags once fixed
-@DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
+@EnableHeadline
 @SystemUiIntegrationTest
-class MediaInShadeTest : SysuiTestCase() {
-    @get:Rule val composeTestRule = createComposeRule()
+class MediaInShadeTest(private val isSplitShade: Boolean, private val orientation: Int) :
+    IntegrationTestBase() {
 
-    private val kosmos = testKosmos()
-    private val shadeSession =
-        object : SaveableSession, Session by Session(SessionStorage()) {
-            @Composable
-            override fun <T : Any> rememberSaveableSession(
-                vararg inputs: Any?,
-                saver: Saver<T, out Any>,
-                key: String?,
-                init: () -> T,
-            ): T = rememberSession(key, inputs = inputs, init = init)
+    @Before
+    fun setUp() {
+        // Ensure that the testable context is properly themed.
+        context.setTheme(com.android.systemui.res.R.style.Theme_SystemUI)
+        kosmos.applicationContext = composeTestRule.activity
+
+        composeTestRule.activity.requestedOrientation = orientation
+        kosmos.usingMediaInComposeFragment = true
+        if (isSplitShade) {
+            kosmos.enableSplitShade()
+        } else {
+            kosmos.enableSingleShade()
         }
-    private val scene =
-        ShadeScene(
-            shadeSession = shadeSession,
-            notificationStackScrollView = { kosmos.notificationScrollView },
-            actionsViewModelFactory = kosmos.shadeUserActionsViewModelFactory,
-            contentViewModelFactory = kosmos.shadeSceneContentViewModelFactory,
-            notificationsPlaceholderViewModelFactory =
-                kosmos.notificationsPlaceholderViewModelFactory,
-            notificationRulesParentViewModelFactory =
-                kosmos.notificationRulesParentViewModelFactory,
-            jankMonitor = kosmos.interactionJankMonitor,
-        )
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun umoInSingleShade() =
-        kosmos.runTest {
-            setFakeCurrentMediaData(listOf(fakeActiveMediaData))
-            usingMediaInComposeFragment = true
-            enableSingleShade()
+    fun umoInShade() = kosmos.runTest {
+        setFakeCurrentMediaData(listOf(fakeActiveMediaData))
 
-            // Set the shade content.
-            composeTestRule.setContent {
+        // Set the shade content.
+        composeTestRule.setContent {
+            ObserveReadsRoot {
                 PlatformTheme {
-                    WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
-                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
+                    WithSceneContainerPreloadedResources(
+                        viewModel = sceneContainerPreloadedResourcesViewModel,
+                        sharedNotificationContainerBinderNotifier =
+                            sharedNotificationContainerBinderNotifier,
+                    ) {
+                        WithStatusIconContext(tintedIconManagerFactory) {
+                            with(shadeScene) {
+                                TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
+                            }
                         }
                     }
                 }
             }
-            runCurrent()
-            composeTestRule.waitForIdle()
-
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
         }
+        runCurrent()
+        composeTestRule.waitForIdle()
 
-    @Test
-    fun umoInSplitShade() =
-        kosmos.runTest {
-            setFakeCurrentMediaData(listOf(fakeActiveMediaData))
-            usingMediaInComposeFragment = true
-            enableSplitShade()
-
-            // Set the shade content.
-            composeTestRule.setContent {
-                PlatformTheme {
-                    WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
-                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
-                        }
-                    }
-                }
-            }
-            runCurrent()
-            composeTestRule.waitForIdle()
-
-            // Verify that the split shade qs exists.
-            composeTestRule.onNodeWithTag(SPLIT_SHADE_QS_TAG).assertExists()
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
-        }
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun multipleMediaInSingleShade() =
-        kosmos.runTest {
-            // Add a new media object to current media list.
-            setFakeCurrentMediaData(
-                listOf(fakeActiveMediaData, fakePausedMediaDataWithCustomActions)
+    fun multipleMediaInShade() = kosmos.runTest { testMultipleMediaInShade() }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun swipingBackAndForthBetweenMediaInShade() = kosmos.runTest {
+        testMultipleMediaInShade()
+
+        // Swipe back to see the first media.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
+            .performTouchInput { swipeRight() }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the first media exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists(
+                "The first media should be visible after swiping back from the second one."
             )
-            usingMediaInComposeFragment = true
-            enableSingleShade()
+        composeTestRule
+            .onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC)
+            .assertExists("The pause button on the first media should be visible.")
 
-            // Set the shade content.
-            composeTestRule.setContent {
-                PlatformTheme {
-                    WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
-                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
-                        }
-                    }
-                }
-            }
-            runCurrent()
-            composeTestRule.waitForIdle()
+        // Swipe back to the second media again.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .performTouchInput { swipeLeft() }
+        runCurrent()
+        composeTestRule.waitForIdle()
 
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
-
-            // Swipe to see the second media.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .performTouchInput { swipeLeft() }
-
-            runCurrent()
-            composeTestRule.waitForIdle()
-
-            // Verify that the second media exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
-                .assertExists()
-        }
+        // Verify that the second media exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
+            .assertExists(
+                "The second media should be visible after swiping back from the first one."
+            )
+        composeTestRule
+            .onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC)
+            .assertExists("The play button on the second media should be visible.")
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun testUpdateMedia() =
-        kosmos.runTest {
-            // Add a media object to current media list.
-            setFakeCurrentMediaData(mutableStateListOf(fakeActiveMediaData))
-            usingMediaInComposeFragment = true
-            enableSingleShade()
+    fun testUpdateMedia() = kosmos.runTest {
+        // Add a media object to current media list.
+        setFakeCurrentMediaData(mutableStateListOf(fakeActiveMediaData))
 
-            // Set the shade content.
-            composeTestRule.setContent {
+        // Set the shade content.
+        composeTestRule.setContent {
+            ObserveReadsRoot {
                 PlatformTheme {
                     WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
+                        with(shadeScene) {
                             TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
                         }
                     }
                 }
             }
-            runCurrent()
-            composeTestRule.waitForIdle()
+        }
+        runCurrent()
+        composeTestRule.waitForIdle()
 
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
-            // Verify that the pause button is displayed.
-            composeTestRule
-                .onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC)
-                .assertIsDisplayed()
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+        // Verify that the pause button is displayed.
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).assertIsDisplayed()
 
-            val updatedFakeMediaData =
+        val updatedFakeMediaData =
+            fakeActiveMediaData.copy(
+                semanticActions = MediaButton(playOrPause = mediaPlayActionButton),
+                isPlaying = false,
+            )
+
+        // Update media.
+        setFakeCurrentMediaData(mutableStateListOf(updatedFakeMediaData))
+        composeTestRule.waitForIdle()
+
+        // Verify that the play button is now displayed.
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun playAndPauseUmo() = kosmos.runTest {
+        val pauseIcon =
+            AppCompatResources.getDrawable(applicationContext, R.drawable.ic_media_pause_button)
+        val pauseBg =
+            AppCompatResources.getDrawable(
+                applicationContext,
+                R.drawable.ic_media_pause_button_container,
+            )
+        val playIcon =
+            AppCompatResources.getDrawable(applicationContext, R.drawable.ic_media_play_button)
+        val playBg =
+            AppCompatResources.getDrawable(
+                applicationContext,
+                R.drawable.ic_media_play_button_container,
+            )
+
+        fun updateMediaDataState(isPlaying: Boolean) {
+            val playOrPauseAction =
+                if (isPlaying) {
+                    // If playing, we show Pause button, clicking it pauses.
+                    MediaAction(
+                        icon = pauseIcon,
+                        action = Runnable { updateMediaDataState(false) },
+                        contentDescription = "Pause",
+                        background = pauseBg,
+                        rebindId = 1,
+                    )
+                } else {
+                    // If paused, we show Play button, clicking it plays.
+                    MediaAction(
+                        icon = playIcon,
+                        action = Runnable { updateMediaDataState(true) },
+                        contentDescription = "Play",
+                        background = playBg,
+                        rebindId = 1,
+                    )
+                }
+
+            val mediaData =
                 fakeActiveMediaData.copy(
-                    semanticActions = MediaButton(playOrPause = mediaPlayActionButton),
-                    isPlaying = false,
+                    isPlaying = isPlaying,
+                    semanticActions = MediaButton(playOrPause = playOrPauseAction),
                 )
 
-            // Update media.
-            setFakeCurrentMediaData(mutableStateListOf(updatedFakeMediaData))
-            composeTestRule.waitForIdle()
-
-            // Verify that the play button is now displayed.
-            composeTestRule
-                .onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC)
-                .assertIsDisplayed()
+            // Update repository immediately.
+            // We use mediaRepository directly to avoid calling runCurrent from main thread
+            // inside the Runnable.
+            mediaRepository.addCurrentUserMediaEntry(mediaData)
+            mediaInteractor.reorderMedia()
         }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun openGutsOnNonDismissibleMedia() =
-        kosmos.runTest {
-            setFakeCurrentMediaData(listOf(fakeActiveMediaData.copy(isClearable = false)))
-            usingMediaInComposeFragment = true
-            enableSingleShade()
+        // Initial state: Paused (so we expect Play button)
+        updateMediaDataState(false)
 
-            // Set the shade content.
-            composeTestRule.setContent {
+        // We need to run current to let the initial data load in repository.
+        runCurrent()
+
+        // Set the shade content.
+        composeTestRule.setContent {
+            ObserveReadsRoot {
                 PlatformTheme {
                     WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
+                        with(shadeScene) {
                             TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
                         }
                     }
                 }
             }
-            runCurrent()
-            composeTestRule.waitForIdle()
-
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
-
-            // Long press to trigger Guts.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .performTouchInput { longClick() }
-            composeTestRule.waitForIdle()
-
-            // Verify that the Hide button doesn't exist.
-            composeTestRule.onNodeWithText(HIDE_BUTTON_TEXT).assertDoesNotExist()
-
-            // Click the Cancel button.
-            composeTestRule.onNodeWithText(CANCEL_BUTTON_TEXT).performTouchInput { click() }
-            composeTestRule.waitForIdle()
-
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
-                .assertExists()
         }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+
+        // Initial verification: Play button should be displayed.
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).assertIsDisplayed()
+
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).performTouchInput {
+            click()
+        }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Should display pause button after clicking.
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).assertIsDisplayed()
+
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).performTouchInput {
+            click()
+        }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).assertIsDisplayed()
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun openGutsOnDismissibleMedia() =
-        kosmos.runTest {
-            setFakeCurrentMediaData(listOf(fakePausedMediaDataWithCustomActions))
-            usingMediaInComposeFragment = true
-            enableSingleShade()
+    fun openGutsOnNonDismissibleMedia() = kosmos.runTest {
+        setFakeCurrentMediaData(listOf(fakeActiveMediaData.copy(isClearable = false)))
 
-            // Set the shade content.
-            composeTestRule.setContent {
+        // Set the shade content.
+        composeTestRule.setContent {
+            ObserveReadsRoot {
                 PlatformTheme {
                     WithStatusIconContext(tintedIconManagerFactory) {
-                        with(scene) {
+                        with(shadeScene) {
                             TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
                         }
                     }
                 }
             }
-            runCurrent()
-            composeTestRule.waitForIdle()
-
-            // Verify that the UMO exists.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
-                .assertExists()
-
-            // Long press to trigger Guts.
-            composeTestRule
-                .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
-                .performTouchInput { longClick() }
-            composeTestRule.waitForIdle()
-
-            composeTestRule.onNodeWithText(HIDE_BUTTON_TEXT).assertIsDisplayed()
         }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+
+        // Long press to trigger Guts.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+
+        // Verify that the Hide button doesn't exist.
+        composeTestRule.onNodeWithText(HIDE_BUTTON_TEXT).assertDoesNotExist()
+
+        // Click the Cancel button.
+        composeTestRule.onNodeWithText(CANCEL_BUTTON_TEXT).performTouchInput { click() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun openGutsOnDismissibleMedia() = kosmos.runTest {
+        setFakeCurrentMediaData(listOf(fakePausedMediaDataWithCustomActions))
+
+        // Set the shade content.
+        composeTestRule.setContent {
+            ObserveReadsRoot {
+                PlatformTheme {
+                    WithStatusIconContext(tintedIconManagerFactory) {
+                        with(shadeScene) {
+                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
+                        }
+                    }
+                }
+            }
+        }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
+            .assertExists()
+
+        // Long press to trigger Guts. The clicking position sets to topCenter to avoid flaky on
+        // small devices.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
+            .performTouchInput { longClick(position = topCenter) }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(HIDE_BUTTON_TEXT).assertIsDisplayed()
+    }
+
+    @Test
+    fun carouselDidNotReorderWhileVisible() = kosmos.runTest {
+        val media1 =
+            fakeActiveMediaData.copy(
+                app = "app1",
+                artist = "Fake artist 1",
+                song = "Fake song 1",
+                notificationKey = "fake_notification_key_1",
+                instanceId = InstanceId.fakeInstanceId(1),
+            )
+        val media2 =
+            fakePausedMediaDataWithCustomActions.copy(
+                app = "app2",
+                artist = "Fake artist 2",
+                song = "Fake song 2",
+                semanticActions =
+                    MediaButton(
+                        playOrPause = mediaPlayActionButton,
+                        nextOrCustom = mediaNextActionButton,
+                        prevOrCustom = mediaPrevActionButton,
+                    ),
+                notificationKey = "fake_notification_key_2",
+                instanceId = InstanceId.fakeInstanceId(2),
+            )
+
+        setFakeCurrentMediaData(mutableStateListOf(media1, media2))
+        composeTestRule.setContent {
+            ObserveReadsRoot {
+                PlatformTheme {
+                    WithStatusIconContext(tintedIconManagerFactory) {
+                        with(shadeScene) {
+                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
+                        }
+                    }
+                }
+            }
+        }
+        runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify the media1 is displayed.
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 1", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).assertIsDisplayed()
+
+        // Swipe left to show media 2
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 1", substring = true)
+            .performTouchInput { swipeLeft() }
+
+        // Verify the media2 is displayed
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 2", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).assertIsDisplayed()
+
+        val updatedMedia1 =
+            media1.copy(
+                semanticActions =
+                    MediaButton(
+                        playOrPause = mediaPlayActionButton,
+                        nextOrCustom = mediaNextActionButton,
+                        prevOrCustom = mediaPrevActionButton,
+                    ),
+                isPlaying = false,
+            )
+        val updatedMedia2 =
+            media2.copy(
+                semanticActions =
+                    MediaButton(
+                        playOrPause = mediaPauseActionButton,
+                        nextOrCustom = mediaNextActionButton,
+                        prevOrCustom = mediaPrevActionButton,
+                    ),
+                isPlaying = true,
+            )
+
+        // Pause media1 and play media2
+        setFakeCurrentMediaData(mutableStateListOf(updatedMedia1, updatedMedia2))
+
+        // verify media 2 is displayed
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 2", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).assertIsDisplayed()
+
+        // Swipe right to show media 1
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 2", substring = true)
+            .performTouchInput { swipeRight() }
+
+        // Verify media 1 is displayed
+        composeTestRule
+            .onNodeWithContentDescription("Fake song 1", substring = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(PLAY_BUTTON_CONTENT_DESC).assertIsDisplayed()
+    }
+
+    private fun testMultipleMediaInShade() {
+        // Add a new media object to current media list.
+        kosmos.setFakeCurrentMediaData(
+            listOf(kosmos.fakeActiveMediaData, kosmos.fakePausedMediaDataWithCustomActions)
+        )
+
+        // Set the shade content.
+        composeTestRule.setContent {
+            PlatformTheme {
+                ObserveReadsRoot {
+                    WithStatusIconContext(kosmos.tintedIconManagerFactory) {
+                        with(kosmos.shadeScene) {
+                            TestContentScope(currentScene = Scenes.Shade) { Content(Modifier) }
+                        }
+                    }
+                }
+            }
+        }
+        kosmos.runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the UMO exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .assertExists()
+
+        // Swipe to see the second media.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_UMO_CONTENT_DESC, substring = true)
+            .performTouchInput { swipeLeft() }
+
+        kosmos.runCurrent()
+        composeTestRule.waitForIdle()
+
+        // Verify that the second media exists.
+        composeTestRule
+            .onNodeWithContentDescription(EXPECTED_SECOND_MEDIA_CONTENT_DESC, substring = true)
+            .assertExists()
+        // And the first media should not exist.
+        composeTestRule.onNodeWithContentDescription(PAUSE_BUTTON_CONTENT_DESC).assertDoesNotExist()
+    }
 
     private companion object {
-        const val SPLIT_SHADE_QS_TAG = "element:SplitShadeQuickSettings"
         const val EXPECTED_UMO_CONTENT_DESC = "Fake_Music_Player"
         const val EXPECTED_SECOND_MEDIA_CONTENT_DESC = "Fake_Audio_Player"
         const val PLAY_BUTTON_CONTENT_DESC = "Play"
         const val PAUSE_BUTTON_CONTENT_DESC = "Pause"
         const val HIDE_BUTTON_TEXT = "Hide"
         const val CANCEL_BUTTON_TEXT = "Cancel"
+
+        @Parameters(name = "isSplitShade={0}, orientation={1}")
+        @JvmStatic
+        fun getParams() =
+            listOf(
+                arrayOf<Any>(true, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+                arrayOf<Any>(true, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE),
+                arrayOf<Any>(false, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+                arrayOf<Any>(false, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE),
+            )
     }
 }

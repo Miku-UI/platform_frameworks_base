@@ -17,6 +17,7 @@
 package android.os;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -38,9 +39,8 @@ import java.util.concurrent.Executor;
 
 /**
  * Vibrator implementation that controls the main system vibrator.
- *
- * @hide
  */
+@Hide
 public class SystemVibrator extends Vibrator {
     private static final String TAG = "Vibrator";
 
@@ -57,7 +57,8 @@ public class SystemVibrator extends Vibrator {
     private final Object mLock = new Object();
     @GuardedBy("mLock")
     private VibratorInfo mVibratorInfo;
-    private int[] mVibratorIds;
+    @GuardedBy("mLock")
+    private int[] mTargetVibratorIds;
 
     @UnsupportedAppUsage
     public SystemVibrator(Context context) {
@@ -76,7 +77,7 @@ public class SystemVibrator extends Vibrator {
                 Log.w(TAG, "Failed to retrieve vibrator info; no vibrator manager.");
                 return VibratorInfo.EMPTY_VIBRATOR_INFO;
             }
-            int[] vibratorIds = getVibratorIds();
+            int[] vibratorIds = getTargetVibratorIds();
             if (vibratorIds == null) {
                 Log.w(TAG, "Failed to retrieve vibrator info; error retrieving vibrator ids.");
                 return VibratorInfo.EMPTY_VIBRATOR_INFO;
@@ -104,7 +105,7 @@ public class SystemVibrator extends Vibrator {
 
     @Override
     public boolean hasVibrator() {
-        int[] vibratorIds = getVibratorIds();
+        int[] vibratorIds = getTargetVibratorIds();
         if (vibratorIds == null) {
             Log.w(TAG, "Failed to check if vibrator exists; no vibrator manager.");
             return false;
@@ -114,7 +115,7 @@ public class SystemVibrator extends Vibrator {
 
     @Override
     public boolean isVibrating() {
-        int[] vibratorIds = getVibratorIds();
+        int[] vibratorIds = getTargetVibratorIds();
         if (vibratorIds == null) {
             Log.w(TAG, "Failed to vibrate; no vibrator manager.");
             return false;
@@ -147,7 +148,7 @@ public class SystemVibrator extends Vibrator {
             Log.w(TAG, "Failed to add vibrate state listener; no vibrator manager.");
             return;
         }
-        int[] vibratorIds = getVibratorIds();
+        int[] vibratorIds = getTargetVibratorIds();
         if (vibratorIds == null) {
             Log.w(TAG, "Failed to add vibrate state listener; error retrieving vibrator ids.");
             return;
@@ -211,7 +212,7 @@ public class SystemVibrator extends Vibrator {
             Log.w(TAG, "Failed to set always-on effect; no vibrator manager.");
             return false;
         }
-        CombinedVibration combinedEffect = CombinedVibration.createParallel(effect);
+        CombinedVibration combinedEffect = CombinedVibration.createDefault(effect);
         return mVibratorManager.setAlwaysOnEffect(uid, opPkg, alwaysOnId, combinedEffect, attrs);
     }
 
@@ -222,7 +223,7 @@ public class SystemVibrator extends Vibrator {
             Log.w(TAG, "Failed to vibrate; no vibrator manager.");
             return;
         }
-        CombinedVibration combinedEffect = CombinedVibration.createParallel(effect);
+        CombinedVibration combinedEffect = CombinedVibration.createDefault(effect);
         mVibratorManager.vibrate(uid, opPkg, combinedEffect, reason, attributes);
     }
 
@@ -275,7 +276,7 @@ public class SystemVibrator extends Vibrator {
                     () -> callback.onFinished(VendorVibrationSession.STATUS_UNKNOWN_ERROR));
             return;
         }
-        int[] vibratorIds = getVibratorIds();
+        int[] vibratorIds = getTargetVibratorIds();
         if (vibratorIds == null) {
             Log.w(TAG, "Failed to start vibration session; error retrieving vibrator ids.");
             executor.execute(
@@ -296,7 +297,7 @@ public class SystemVibrator extends Vibrator {
             executor.execute(() -> callback.onError(new IllegalStateException()));
             return;
         }
-        int[] vibratorIds = getVibratorIds();
+        int[] vibratorIds = getTargetVibratorIds();
         if (vibratorIds == null || vibratorIds.length == 0) {
             Log.w(TAG, "Failed to start haptic generator session; error retrieving vibrator ids.");
             executor.execute(() -> callback.onError(new IllegalStateException()));
@@ -311,16 +312,17 @@ public class SystemVibrator extends Vibrator {
     }
 
     @Nullable
-    private int[] getVibratorIds() {
+    private int[] getTargetVibratorIds() {
         synchronized (mLock) {
-            if (mVibratorIds != null) {
-                return mVibratorIds;
+            if (mTargetVibratorIds != null) {
+                return mTargetVibratorIds;
             }
             if (mVibratorManager == null) {
                 Log.w(TAG, "Failed to retrieve vibrator ids; no vibrator manager.");
                 return null;
             }
-            return mVibratorIds = mVibratorManager.getVibratorIds();
+            mTargetVibratorIds = mVibratorManager.getTargetVibratorIds();
+            return mTargetVibratorIds;
         }
     }
 
@@ -368,9 +370,8 @@ public class SystemVibrator extends Vibrator {
      *
      * <p>This registers a listener to all vibrators to merge the callbacks into a single state
      * that is set to true if any individual vibrator is also true, and false otherwise.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class MultiVibratorStateListener {
         private final Object mLock = new Object();

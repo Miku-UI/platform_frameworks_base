@@ -97,7 +97,7 @@ interface IWallpaperManager {
      *
      * @hide
      */
-    ParcelFileDescriptor getCroppedDefaultWallpaper(String callingPackage, int which, int displayId);
+    ParcelFileDescriptor getCroppedDefaultWallpaper(String callingPackage, int displayId);
 
     /**
      * For a given user and a list of display sizes, get a list of Rect representing the
@@ -203,11 +203,6 @@ interface IWallpaperManager {
      * Returns the name of the wallpaper. Private API.
      */
     String getName();
-
-    /**
-     * Informs the service that wallpaper settings have been restored. Private API.
-     */
-    void settingsRestored();
 
     /**
      * Check whether wallpapers are supported for the calling user.

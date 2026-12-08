@@ -16,34 +16,27 @@
 
 package android.os;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
-import android.annotation.TestApi;
-import android.location.flags.Flags;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 
 import com.android.internal.annotations.Immutable;
 
 import java.io.PrintWriter;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * A list of packages and associated attribution tags that supports easy membership checks. Supports
  * "wildcard" attribution tags (ie, matching any attribution tag under a package) in additional to
  * standard checks.
- *
- * @hide
  */
-@FlaggedApi(Flags.FLAG_CHANGE_GET_ADAS_ALLOWLIST_FROM_HIDDEN_TO_SYSTEM)
 @SystemApi
 @Immutable
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
@@ -77,9 +70,8 @@ public final class PackageTagsList implements Parcelable {
      * Returns true if the given attribution tag is found within this instance under any package.
      * Only returns true if the attribution tag literal is found, not if any package contains the
      * set of all attribution tags.
-     *
-     * @hide
      */
+    @Hide
     public boolean containsTag(@NonNull String attributionTag) {
         final int size = mPackageTags.size();
         for (int i = 0; i < size; i++) {
@@ -211,9 +203,7 @@ public final class PackageTagsList implements Parcelable {
         return mPackageTags.toString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void dump(PrintWriter pw) {
         int size = mPackageTags.size();
         for (int i = 0; i < size; i++) {
@@ -243,7 +233,6 @@ public final class PackageTagsList implements Parcelable {
     /**
      * Builder class for {@link PackageTagsList}.
      */
-    @FlaggedApi(Flags.FLAG_CHANGE_GET_ADAS_ALLOWLIST_FROM_HIDDEN_TO_SYSTEM)
     public static final class Builder {
 
         private final ArrayMap<String, ArraySet<String>> mPackageTags;
@@ -290,9 +279,8 @@ public final class PackageTagsList implements Parcelable {
 
         /**
          * Adds the specified package and set of attribution tags to the builder.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder add(@NonNull String packageName,
                 @NonNull Collection<String> attributionTags) {
@@ -340,9 +328,8 @@ public final class PackageTagsList implements Parcelable {
 
         /**
          * Removes all attribution tags under the specified package from the builder.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder remove(@NonNull String packageName) {
             mPackageTags.remove(packageName);
@@ -353,9 +340,8 @@ public final class PackageTagsList implements Parcelable {
          * Removes the specified package and attribution tag from the builder if and only if the
          * specified attribution tag is listed explicitly under the package. If the package contains
          * all possible attribution tags, then nothing will be removed.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder remove(@NonNull String packageName,
                 @Nullable String attributionTag) {
@@ -370,9 +356,8 @@ public final class PackageTagsList implements Parcelable {
          * Removes the specified package and set of attribution tags from the builder if and only if
          * the specified set of attribution tags are listed explicitly under the package. If the
          * package contains all possible attribution tags, then nothing will be removed.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder remove(@NonNull String packageName,
                 @NonNull Collection<String> attributionTags) {
@@ -392,9 +377,8 @@ public final class PackageTagsList implements Parcelable {
          * Removes the specified {@link PackageTagsList} from the builder. If a package contains all
          * possible attribution tags, it will only be removed if the package in the removed {@link
          * PackageTagsList} also contains all possible attribution tags.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder removeAll(@NonNull PackageTagsList packageTagsList) {
             return removeAll(packageTagsList.mPackageTags);
@@ -405,9 +389,8 @@ public final class PackageTagsList implements Parcelable {
          * attribution tags is interpreted to imply all attribution tags under that package. If a
          * package contains all possible attribution tags, it will only be removed if the package in
          * the removed map also contains all possible attribution tags.
-         *
-         * @hide
          */
+        @Hide
         @SuppressLint("MissingGetterMatchingBuilder")
         public @NonNull Builder removeAll(
                 @NonNull Map<String, ? extends Set<String>> packageTagsMap) {
@@ -426,9 +409,8 @@ public final class PackageTagsList implements Parcelable {
 
         /**
          * Clears the builder.
-         *
-         * @hide
          */
+        @Hide
         public @NonNull Builder clear() {
             mPackageTags.clear();
             return this;

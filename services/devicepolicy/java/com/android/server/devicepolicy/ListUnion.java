@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
  *
  * <p>Subclasses to store different value types are present as static variables.
  */
-public abstract class ListUnion<T> extends ResolutionMechanism<List<T>> {
+public abstract class ListUnion<T> implements ResolutionMechanism<List<T>> {
 
     public static final ListUnion<String> STRING =
             new ListUnion<String>() {
@@ -48,23 +48,8 @@ public abstract class ListUnion<T> extends ResolutionMechanism<List<T>> {
                 }
             };
 
-    // TODO(b/482394284): Change String to Package once the Package type is introduced.
-    public static final ListUnion<String> PACKAGE =
-            new ListUnion<String>() {
-
-                @Override
-                public PolicyValue<List<String>> createPolicyValue(@NonNull List<String> values) {
-                    return new ListOfStringPolicyValue(values);
-                }
-
-                @Override
-                public String toString() {
-                    return "ListUnion<Package> {}";
-                }
-            };
-
     @Override
-    ResolvedPolicy<List<T>> resolve(
+    public ResolvedPolicy<List<T>> resolve(
             @NonNull LinkedHashMap<EnforcingAdmin, PolicyValue<List<T>>> adminPolicies) {
         Objects.requireNonNull(adminPolicies);
         if (adminPolicies.isEmpty()) {
@@ -105,7 +90,7 @@ public abstract class ListUnion<T> extends ResolutionMechanism<List<T>> {
     }
 
     @Override
-    android.app.admin.ListUnion<T> getParcelableResolutionMechanism() {
+    public android.app.admin.ListUnion<T> getParcelableResolutionMechanism() {
         return android.app.admin.ListUnion.INSTANCE;
     }
 

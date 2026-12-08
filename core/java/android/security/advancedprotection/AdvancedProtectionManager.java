@@ -18,12 +18,14 @@ package android.security.advancedprotection;
 
 import static android.content.Intent.FLAG_ACTIVITY_NEW_TASK;
 import static android.os.UserManager.DISALLOW_CELLULAR_2G;
+import static android.os.UserManager.DISALLOW_DEBUGGING_FEATURES;
 import static android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY;
 import static android.os.UserManager.DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICE;
 
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -67,9 +69,8 @@ public final class AdvancedProtectionManager {
     /**
      * Advanced Protection's identifier for setting policies or restrictions in {@link
      * DevicePolicyManager}.
-     *
-     * @hide
      */
+    @Hide
     public static final String ADVANCED_PROTECTION_SYSTEM_ENTITY =
             "android.security.advancedprotection";
 
@@ -77,7 +78,6 @@ public final class AdvancedProtectionManager {
      * Feature identifier for disallowing connections to 2G networks.
      *
      * @see UserManager#DISALLOW_CELLULAR_2G
-     * @hide
      */
     @SystemApi public static final int FEATURE_ID_DISALLOW_CELLULAR_2G = 0;
 
@@ -85,22 +85,17 @@ public final class AdvancedProtectionManager {
      * Feature identifier for disallowing installs of apps from unknown sources.
      *
      * @see UserManager#DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY
-     * @hide
      */
     @SystemApi public static final int FEATURE_ID_DISALLOW_INSTALL_UNKNOWN_SOURCES = 1;
 
     /**
      * Feature identifier for disallowing USB connections.
-     *
-     * @hide
      */
     @SystemApi public static final int FEATURE_ID_DISALLOW_USB = 2;
 
     /**
      * Feature identifier for disallowing connections to Wi-Fi Wired Equivalent Privacy (WEP)
      * networks.
-     *
-     * @hide
      */
     @SystemApi public static final int FEATURE_ID_DISALLOW_WEP = 3;
 
@@ -110,14 +105,11 @@ public final class AdvancedProtectionManager {
      * performance cost overhead.
      *
      * @see DevicePolicyManager#setMtePolicy(int)
-     * @hide
      */
     @SystemApi public static final int FEATURE_ID_ENABLE_MTE = 4;
 
     /**
      * Feature identifier for disallowing autojoin to insecure Wi-Fi networks (open, WEP, OWE)
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
@@ -132,12 +124,29 @@ public final class AdvancedProtectionManager {
      * android.accessibilityservice.AccessibilityServiceInfo#isAccessibilityTool} are disabled and
      * blocked from running. Accessibility tools intended for users with disabilities are unaffected
      * by this restriction.
-     *
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public static final int FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES = 6;
+
+    /**
+     * Feature identifier for disabling debugging features when Advanced Protection Mode (AAPM) is
+     * enabled.
+     *
+     * <p>When this protection is active, debugging features such as {@code adb} are disabled.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_AAPM_FEATURE_DISABLE_DEBUGGING_FEATURES)
+    public static final int FEATURE_ID_DISALLOW_DEBUGGING_FEATURES = 7;
+
+    /**
+     * Feature identifier for disabling ADB's capability to change AAPM.
+     *
+     * <p>When this feature is provisioned, commands changing AAPM state, such as {@code adb shell
+     * cmd advanced_protection set-protection-enabled}, will be disabled.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_AAPM_ENTERPRISE_INTEGRATION)
+    public static final int FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB = 8;
 
     /**
      * Defines the set of integer identifiers for Advanced Protection features.
@@ -148,9 +157,8 @@ public final class AdvancedProtectionManager {
      * <p>When a feature is deprecated, its identifier must not be removed from this list or from
      * {@link #FEATURE_ID_TO_NAME} to maintain compatibility with older devices that might still
      * reference the deprecated ID.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"FEATURE_ID_"},
             value = {
@@ -161,13 +169,15 @@ public final class AdvancedProtectionManager {
                 FEATURE_ID_ENABLE_MTE,
                 FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN,
                 FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES,
+                FEATURE_ID_DISALLOW_DEBUGGING_FEATURES,
+                FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface FeatureId {}
 
     private static final ArrayMap<Integer, String> FEATURE_ID_TO_NAME = buildFeatureIdToNameMap();
 
-    /** @hide */
+    @Hide
     public static final Set<Integer> ALL_FEATURE_IDS = Set.copyOf(FEATURE_ID_TO_NAME.keySet());
 
     private static ArrayMap<Integer, String> buildFeatureIdToNameMap() {
@@ -177,14 +187,12 @@ public final class AdvancedProtectionManager {
         map.put(FEATURE_ID_DISALLOW_USB, "DISALLOW_USB");
         map.put(FEATURE_ID_DISALLOW_WEP, "DISALLOW_WEP");
         map.put(FEATURE_ID_ENABLE_MTE, "ENABLE_MTE");
-        if (Flags.aapmFeatureDisableInsecureWifiAutojoin()) {
-            map.put(FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN, "DISALLOW_INSECURE_WIFI_AUTOJOIN");
-        }
-        if (Flags.extendAapmToA11yServices()) {
-            map.put(
-                    FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES,
-                    "DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES");
-        }
+        map.put(FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN, "DISALLOW_INSECURE_WIFI_AUTOJOIN");
+        map.put(
+                FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES,
+                "DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES");
+        map.put(FEATURE_ID_DISALLOW_DEBUGGING_FEATURES, "DISALLOW_DEBUGGING_FEATURES");
+        map.put(FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB, "DISALLOW_STATE_CHANGE_VIA_ADB");
         return map;
     }
 
@@ -192,8 +200,8 @@ public final class AdvancedProtectionManager {
      * Returns the corresponding Advanced Protection feature string to an ID.
      *
      * @throws IllegalArgumentException if the feature ID is invalid
-     * @hide
      */
+    @Hide
     public static String featureIdToString(@FeatureId int featureId)
             throws IllegalArgumentException {
         if (FEATURE_ID_TO_NAME.containsKey(featureId)) {
@@ -206,8 +214,8 @@ public final class AdvancedProtectionManager {
      * Returns the corresponding Advanced Protection feature ID to a string.
      *
      * @throws IllegalArgumentException if the feature string is invalid
-     * @hide
      */
+    @Hide
     public static @FeatureId int featureStringToId(@NonNull String featureString)
             throws IllegalArgumentException {
         Objects.requireNonNull(featureString);
@@ -231,18 +239,16 @@ public final class AdvancedProtectionManager {
      * <p>{@link #EXTRA_SUPPORT_DIALOG_TYPE}: The type of the action.
      *
      * <p>Output: Nothing.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_SHOW_ADVANCED_PROTECTION_SUPPORT_DIALOG =
             "android.security.advancedprotection.action.SHOW_ADVANCED_PROTECTION_SUPPORT_DIALOG";
 
     /**
      * An int extra used with {@link #createSupportIntent} to identify the feature that needs to
      * show a support dialog explaining it was disabled by advanced protection.
-     *
-     * @hide
      */
+    @Hide
     @FeatureId
     public static final String EXTRA_SUPPORT_DIALOG_FEATURE =
             "android.security.advancedprotection.extra.SUPPORT_DIALOG_FEATURE";
@@ -250,9 +256,8 @@ public final class AdvancedProtectionManager {
     /**
      * An int extra used with {@link #createSupportIntent} to identify the type of the action that
      * needs to be explained in the support dialog.
-     *
-     * @hide
      */
+    @Hide
     @SupportDialogType
     public static final String EXTRA_SUPPORT_DIALOG_TYPE =
             "android.security.advancedprotection.extra.SUPPORT_DIALOG_TYPE";
@@ -260,28 +265,25 @@ public final class AdvancedProtectionManager {
     /**
      * Type for {@link #EXTRA_SUPPORT_DIALOG_TYPE} indicating an unknown action was blocked by
      * advanced protection, hence the support dialog should display a default explanation.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUPPORT_DIALOG_TYPE_UNKNOWN = 0;
 
     /**
      * Type for {@link #EXTRA_SUPPORT_DIALOG_TYPE} indicating a user performed an action that was
      * blocked by advanced protection.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUPPORT_DIALOG_TYPE_BLOCKED_INTERACTION = 1;
 
     /**
      * Type for {@link #EXTRA_SUPPORT_DIALOG_TYPE} indicating a user pressed on a setting toggle
      * that was disabled by advanced protection.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUPPORT_DIALOG_TYPE_DISABLED_SETTING = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"SUPPORT_DIALOG_TYPE_"},
             value = {
@@ -292,7 +294,7 @@ public final class AdvancedProtectionManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface SupportDialogType {}
 
-    /** @hide */
+    @Hide
     public static String supportDialogTypeToString(@SupportDialogType int type) {
         return switch (type) {
             case SUPPORT_DIALOG_TYPE_UNKNOWN -> "UNKNOWN";
@@ -316,7 +318,7 @@ public final class AdvancedProtectionManager {
 
     @NonNull private final IAdvancedProtectionService mService;
 
-    /** @hide */
+    @Hide
     public AdvancedProtectionManager(@NonNull IAdvancedProtectionService service) {
         mService = service;
     }
@@ -400,7 +402,6 @@ public final class AdvancedProtectionManager {
      * Enables or disables advanced protection on the device. Can only be called by an admin user.
      *
      * @param enabled {@code true} to enable advanced protection, {@code false} to disable it.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
@@ -423,11 +424,15 @@ public final class AdvancedProtectionManager {
      *
      * @return A list of {@link AdvancedProtectionFeature} objects representing the available
      *     features.
-     * @hide
      */
     @SystemApi
     @NonNull
-    @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @RequiresPermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
+    @FlaggedApi(android.security.Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
     public List<AdvancedProtectionFeature> getAdvancedProtectionFeatures() {
         try {
             return mService.getAdvancedProtectionFeatures(null);
@@ -448,12 +453,15 @@ public final class AdvancedProtectionManager {
      * @param featureIds The list of feature identifiers to query.
      * @return A list of {@link AdvancedProtectionFeature} objects corresponding to the requested
      *     IDs.
-     * @hide
      */
-    @FlaggedApi(android.security.Flags.FLAG_AAPM_API_V2)
+    @FlaggedApi(android.security.Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
     @SystemApi
     @NonNull
-    @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @RequiresPermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public List<AdvancedProtectionFeature> getAdvancedProtectionFeatures(
             @NonNull @FeatureId int[] featureIds) {
         try {
@@ -476,7 +484,6 @@ public final class AdvancedProtectionManager {
      * @param featuresToProvision The list of features to provision.
      * @param featuresToDeprovision The list of features to deprovision.
      * @return The list of advanced protection features passed in, with updated provisioning state.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
@@ -504,11 +511,14 @@ public final class AdvancedProtectionManager {
      * @param featureIds The list of feature identifiers to register the callback for.
      * @param executor The executor of where the callback will execute.
      * @param callback The {@link Consumer} object to register.
-     * @hide
      */
-    @FlaggedApi(android.security.Flags.FLAG_AAPM_API_V2)
+    @FlaggedApi(android.security.Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
     @SystemApi
-    @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @RequiresPermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public void registerAdvancedProtectionFeatureCallback(
             @NonNull @FeatureId int[] featureIds,
             @NonNull @CallbackExecutor Executor executor,
@@ -545,11 +555,14 @@ public final class AdvancedProtectionManager {
      * Unregister an existing {@link Consumer}.
      *
      * @param callback The {@link Consumer} object to unregister.
-     * @hide
      */
-    @FlaggedApi(android.security.Flags.FLAG_AAPM_API_V2)
+    @FlaggedApi(android.security.Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
     @SystemApi
-    @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @RequiresPermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public void unregisterAdvancedProtectionFeatureCallback(
             @NonNull Consumer<List<AdvancedProtectionFeature>> callback) {
         IAdvancedProtectionFeatureCallback delegate = mFeatureCallbackMap.get(callback);
@@ -580,8 +593,8 @@ public final class AdvancedProtectionManager {
      *     dialog or {@link #SUPPORT_DIALOG_TYPE_UNKNOWN} for default explanation.
      * @return Intent An intent to be used to start the dialog-activity that explains a feature was
      *     disabled by advanced protection.
-     * @hide
      */
+    @Hide
     public static @NonNull Intent createSupportIntent(
             @FeatureId int featureId, @SupportDialogType int type) {
         if (!ALL_FEATURE_IDS.contains(featureId)) {
@@ -619,8 +632,8 @@ public final class AdvancedProtectionManager {
      *     dialog or {@link #SUPPORT_DIALOG_TYPE_UNKNOWN} for default explanation.
      * @return Intent An intent to be used to start the dialog-activity that explains a feature was
      *     disabled by advanced protection.
-     * @hide
      */
+    @Hide
     public static @NonNull Intent createSupportIntentForPolicyIdentifierOrRestriction(
             @NonNull String identifier, @SupportDialogType int type) {
         Objects.requireNonNull(identifier);
@@ -646,14 +659,25 @@ public final class AdvancedProtectionManager {
                     (dialogType == SUPPORT_DIALOG_TYPE_UNKNOWN)
                             ? SUPPORT_DIALOG_TYPE_DISABLED_SETTING
                             : dialogType;
+        } else if (DISALLOW_DEBUGGING_FEATURES.equals(identifier)) {
+            featureId = FEATURE_ID_DISALLOW_DEBUGGING_FEATURES;
+            dialogType =
+                    (dialogType == SUPPORT_DIALOG_TYPE_UNKNOWN)
+                            ? SUPPORT_DIALOG_TYPE_DISABLED_SETTING
+                            : dialogType;
         } else {
             throw new UnsupportedOperationException("Unsupported identifier: " + identifier);
         }
         return createSupportIntent(featureId, dialogType);
     }
 
-    /** @hide */
-    @RequiresPermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @Hide
+    @RequiresPermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
+    @FlaggedApi(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
     public void logDialogShown(
             @FeatureId int featureId, @SupportDialogType int type, boolean learnMoreClicked) {
         try {

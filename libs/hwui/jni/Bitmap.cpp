@@ -1,6 +1,7 @@
 // #define LOG_NDEBUG 0
 #include "Bitmap.h"
 
+
 #include <android-base/unique_fd.h>
 #include <com_android_graphics_hwui_flags.h>
 #include <fcntl.h>
@@ -37,6 +38,7 @@
 #include "SkTypes.h"
 #ifdef __linux__  // Only Linux support parcel
 #include "android/binder_parcel.h"
+#include <cutils/ashmem.h>
 #endif
 #include "android_nio_utils.h"
 #include "perfetto/public/abi/track_event_abi.h"
@@ -50,6 +52,8 @@
 #define DEBUG_PARCEL 0
 
 static jclass   gBitmap_class;
+
+namespace hwui_flags = com::android::graphics::hwui::flags;
 
 namespace android {
 
@@ -256,7 +260,7 @@ jobject createBitmap(JNIEnv* env, Bitmap* bitmap, int bitmapCreateFlags, jbyteAr
                      jobject ninePatchInsets, int density) {
     static jmethodID gBitmap_constructorMethodID =
         GetMethodIDOrDie(env, gBitmap_class,
-            "<init>", "(JJIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V");
+            "<init>", "(JJJIIIZ[BLandroid/graphics/NinePatch$InsetStruct;Z)V");
 
     bool isMutable = bitmapCreateFlags & kBitmapCreateFlag_Mutable;
     bool isPremultiplied = bitmapCreateFlags & kBitmapCreateFlag_Premultiplied;
@@ -270,6 +274,7 @@ jobject createBitmap(JNIEnv* env, Bitmap* bitmap, int bitmapCreateFlags, jbyteAr
     }
     jobject obj = env->NewObject(gBitmap_class, gBitmap_constructorMethodID,
                                  static_cast<jlong>(bitmap->getId()),
+                                 static_cast<jlong>(bitmap->getSourceId()),
                                  reinterpret_cast<jlong>(bitmapWrapper), bitmap->width(),
                                  bitmap->height(), density, isPremultiplied, ninePatchChunk,
                                  ninePatchInsets, fromMalloc);
@@ -496,7 +501,9 @@ static Bitmap* Bitmap_copyAshmemImpl(JNIEnv* env, SkBitmap& src, SkColorType& ds
         return NULL;
     }
     auto bitmap = allocator.getStorageObjAndReset();
-    bitmap->setImmutable();
+    if (bitmap) {
+        bitmap->setImmutable();
+    }
     return bitmap;
 }
 
@@ -507,22 +514,18 @@ static jobject Bitmap_copyAshmem(JNIEnv* env, jobject, jlong srcHandle) {
     Bitmap& original = wrapper->bitmap();
 
     SkColorType dstCT = src.colorType();
-    traceSliceBegin("Bitmap_copyAshmemConfig", original.getId(), src.computeByteSize(), src.width(),
+    traceSliceBegin("Bitmap_copyAshmem", original.getId(), src.computeByteSize(), src.width(),
                     src.height(), 0, -1, !src.isImmutable(), (int32_t)original.pixelStorageType());
     auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
+    jobject ret = NULL;
+    if (bitmap) {
+        ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
+    }
     traceSliceEnd();
     return ret;
 }
 
-static jobject Bitmap_copyAshmemConfig(JNIEnv* env, jobject, jlong srcHandle, jint dstConfigHandle) {
-    SkBitmap src;
-    reinterpret_cast<BitmapWrapper*>(srcHandle)->getSkBitmap(&src);
-    SkColorType dstCT = GraphicsJNI::legacyBitmapConfigToColorType(dstConfigHandle);
-    auto bitmap = Bitmap_copyAshmemImpl(env, src, dstCT);
-    jobject ret = createBitmap(env, bitmap, getPremulBitmapCreateFlags(false));
-    return ret;
-}
+
 
 static jobject Bitmap_createEmptyAshmemBitmap(JNIEnv* env, jobject, jint width, jint height,
                                               jint configHandle, jlong colorSpacePtr) {
@@ -765,7 +768,10 @@ static binder_status_t readBlob(AParcel* parcel, T inPlaceCallback, U ashmemCall
     }
 }
 
+// LINT.IfChange(blob_inplace_limit)
 static constexpr size_t BLOB_INPLACE_LIMIT = 12 * 1024;
+// LINT.ThenChange(/graphics/java/android/graphics/Bitmap.java:blob_inplace_limit)
+
 // Fail fast if we can't use ashmem and the size exceeds this limit - the binder transaction
 // wouldn't go through, anyway
 // TODO: Can we get this from somewhere?
@@ -811,12 +817,7 @@ static binder_status_t writeBlob(AParcel* parcel, uint64_t bitmapId, const SkBit
                     // Disallow growing / shrinking.
                     F_SEAL_GROW | F_SEAL_SHRINK
                     // If immutable, disallow writing.
-                    // Use F_SEAL_FUTURE_WRITE instead of F_SEAL_WRITE to work around a bug in
-                    // pre-6.7 kernels.
-                    // There are no writable mappings made prior to this, so both seals are
-                    // functionally equivalent.
-                    // See: b/409846908#comment39
-                    | (immutable ? F_SEAL_FUTURE_WRITE : 0))) {
+                    | (immutable ? F_SEAL_WRITE : 0))) {
             return STATUS_UNKNOWN_ERROR;
         }
 
@@ -849,10 +850,11 @@ static constexpr auto BadParcelableException = "android/os/BadParcelableExceptio
 
 static bool validateImageInfo(const SkImageInfo& info, int32_t rowBytes) {
     // TODO: Can we avoid making a SkBitmap for this?
-    return SkBitmap().setInfo(info, rowBytes);
+    return rowBytes > 0 && SkBitmap().setInfo(info, rowBytes);
 }
 
-static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
+static jobject Bitmap_createFromParcelImpl(JNIEnv* env, jobject clazz, jobject parcel,
+                                           jlong sourceId, bool skip) {
 #ifdef __linux__ // Only Linux support parcel
     if (parcel == NULL) {
         jniThrowNullPointerException(env, "parcel cannot be null");
@@ -868,22 +870,34 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
     const auto optColorSpaceData = p.readData();
     if (optColorSpaceData) {
         const auto& colorSpaceData = *optColorSpaceData;
-        if (colorSpaceData->size() > kMaxColorSpaceSerializedBytes) {
+        if (colorSpaceData->size() > kMaxColorSpaceSerializedBytes && !skip) {
             ALOGD("Bitmap_createFromParcel: Serialized SkColorSpace is larger than expected: "
                   "%zu bytes (max: %zu)\n",
                   colorSpaceData->size(), kMaxColorSpaceSerializedBytes);
         }
-
-        colorSpace = SkColorSpace::Deserialize(colorSpaceData->data(), colorSpaceData->size());
+        if (!skip) {
+            colorSpace = SkColorSpace::Deserialize(colorSpaceData->data(), colorSpaceData->size());
+        }
     }
     const int32_t width = p.readInt32();
     const int32_t height = p.readInt32();
     const int32_t rowBytes = p.readInt32();
     const int32_t density = p.readInt32();
-    const int64_t sourceId = p.readInt64();
     const int64_t parcel_id = p.readInt64();
 
-    if (sourceId != UNDEFINED_BITMAP_ID) {
+    if (skip) {
+        binder_status_t error = readBlob(
+                p.get(), [](std::unique_ptr<int8_t[]> ptr, int32_t size) { return STATUS_OK; },
+                [](android::base::unique_fd fd, int32_t size) { return STATUS_OK; });
+
+        if (error != STATUS_OK) {
+            jniThrowExceptionFmt(env, BadParcelableException,
+                                 "Failed to skip from Parcel, error=%d", error);
+        }
+        return NULL;
+    }
+
+    if (sourceId != UNDEFINED_SOURCE_ID) {
         traceSliceBeginWithGlobalTerminatingFlow("Bitmap_createFromParcel", sourceId, rowBytes,
                                                  width, height, density, -1, false, -1, parcel_id);
     } else {
@@ -932,7 +946,18 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
             },
             // Ashmem callback
             [&](android::base::unique_fd fd, int32_t size) {
-                if (allocationSize > size) {
+                if (!ashmem_valid(fd.get())) {
+                    return STATUS_BAD_VALUE;
+                }
+                int32_t trueSize = ashmem_get_size_region(fd.get());
+                if (trueSize < 0) {
+                    return STATUS_BAD_VALUE;
+                }
+                if (size < 0 || size > trueSize) {
+                    android_errorWriteLog(0x534e4554, "213169612");
+                    return STATUS_BAD_VALUE;
+                }
+                if (allocationSize > static_cast<size_t>(size)) {
                     android_errorWriteLog(0x534e4554, "213169612");
                     return STATUS_BAD_VALUE;
                 }
@@ -947,7 +972,8 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
                     return STATUS_NO_MEMORY;
                 }
                 nativeBitmap = Bitmap::createFrom(imageInfo, rowBytes, fd.release(),
-                                                  addr, size, !isMutable);
+                                                  addr, size, !isMutable,
+                                                  UNDEFINED_BITMAP_ID, sourceId);
                 return STATUS_OK;
             });
 
@@ -962,7 +988,6 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
         return nullptr;
     }
 
-    nativeBitmap->setSourceId(sourceId);
     traceSliceEnd();
     return createBitmap(env, nativeBitmap.release(), getPremulBitmapCreateFlags(isMutable), nullptr,
                         nullptr, density);
@@ -970,6 +995,15 @@ static jobject Bitmap_createFromParcel(JNIEnv* env, jobject, jobject parcel) {
     jniThrowRuntimeException(env, "Cannot use parcels outside of Linux");
     return NULL;
 #endif
+}
+
+static jobject Bitmap_createFromParcel(JNIEnv* env, jobject clazz, jobject parcel,
+                                       jlong sourceId) {
+    return Bitmap_createFromParcelImpl(env, clazz, parcel, sourceId, false);
+}
+
+static void Bitmap_skipFromParcel(JNIEnv* env, jobject clazz, jobject parcel) {
+    Bitmap_createFromParcelImpl(env, clazz, parcel, UNDEFINED_SOURCE_ID, true);
 }
 
 #ifdef __linux__  // Only Linux support parcel
@@ -1008,7 +1042,7 @@ static jboolean Bitmap_writeToParcel(JNIEnv* env, jobject, jlong bitmapHandle, j
 
     auto bitmapWrapper = reinterpret_cast<BitmapWrapper*>(bitmapHandle);
     bitmapWrapper->getSkBitmap(&bitmap);
-    uint64_t id = bitmapWrapper->bitmap().getId();
+    uint64_t id = bitmapWrapper->bitmap().getSharedId();
 
     const bool asMutable = shouldParcelAsMutable(bitmap, p.get());
     p.writeInt32(asMutable);
@@ -1024,7 +1058,6 @@ static jboolean Bitmap_writeToParcel(JNIEnv* env, jobject, jlong bitmapHandle, j
     p.writeInt32(bitmap.height());
     p.writeInt32(bitmap.rowBytes());
     p.writeInt32(density);
-    p.writeInt64(id);
     const uint64_t parcel_id = getParcelId();
     p.writeInt64(parcel_id);
 
@@ -1084,7 +1117,7 @@ static jobject Bitmap_extractAlpha(JNIEnv* env, jobject clazz,
     SkBitmap dst;
     HeapAllocator allocator;
 
-    src.extractAlpha(&dst, paint, &allocator, &offset);
+    src.extractAlpha(&dst, paint ? &paint->toSkPaint() : nullptr, &allocator, &offset);
     // If Skia can't allocate pixels for destination bitmap, it resets
     // it, that is set its pixels buffer to NULL, and zero width and height.
     if (dst.getPixels() == NULL && src.getPixels() != NULL) {
@@ -1327,7 +1360,12 @@ static jobject Bitmap_wrapHardwareBufferBitmap(JNIEnv* env, jobject, jobject har
         ALOGW("failed to create hardware bitmap from hardware buffer");
         return NULL;
     }
-    return bitmap::createBitmap(env, bitmap.release(), getPremulBitmapCreateFlags(false));
+    int density = -1;
+    if (hwui_flags::wrap_hardware_buffer_no_density()) {
+        density = 0;
+    }
+    return bitmap::createBitmap(env, bitmap.release(), getPremulBitmapCreateFlags(false), nullptr,
+                                nullptr, density);
 #else
     return NULL;
 #endif
@@ -1394,18 +1432,6 @@ static void Bitmap_setGainmap(JNIEnv*, jobject, jlong bitmapHandle, jlong gainma
     bitmapHolder->bitmap().setGainmap(sp<uirenderer::Gainmap>::fromExisting(gainmap));
 }
 
-static jlong Bitmap_getSourceId(JNIEnv*, jobject, jlong bitmapHandle) {
-    LocalScopedBitmap bitmapHolder(bitmapHandle);
-    return bitmapHolder.valid() ? bitmapHolder->bitmap().getSourceId() : UNDEFINED_BITMAP_ID;
-}
-
-static void Bitmap_setSourceId(JNIEnv*, jobject, jlong bitmapHandle, jlong sourceId) {
-    LocalScopedBitmap bitmapHolder(bitmapHandle);
-    if (bitmapHolder.valid()) {
-        bitmapHolder->bitmap().setSourceId(sourceId);
-    }
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 
 static const JNINativeMethod gBitmapMethods[] = {
@@ -1414,7 +1440,6 @@ static const JNINativeMethod gBitmapMethods[] = {
         {"nativeCreateEmptyAshmemBitmap", "(IIIJ)Landroid/graphics/Bitmap;",
          (void*)Bitmap_createEmptyAshmemBitmap},
         {"nativeCopyAshmem", "(J)Landroid/graphics/Bitmap;", (void*)Bitmap_copyAshmem},
-        {"nativeCopyAshmemConfig", "(JI)Landroid/graphics/Bitmap;", (void*)Bitmap_copyAshmemConfig},
         {"nativeGetAshmemFD", "(J)I", (void*)Bitmap_getAshmemFd},
         {"nativeGetNativeFinalizer", "()J", (void*)Bitmap_getNativeFinalizer},
         {"nativeGetNativeNoop", "()J", (void*)Bitmap_getNativeNoop},
@@ -1431,8 +1456,9 @@ static const JNINativeMethod gBitmapMethods[] = {
         {"nativeSetPremultiplied", "(JZ)V", (void*)Bitmap_setPremultiplied},
         {"nativeHasMipMap", "(J)Z", (void*)Bitmap_hasMipMap},
         {"nativeSetHasMipMap", "(JZ)V", (void*)Bitmap_setHasMipMap},
-        {"nativeCreateFromParcel", "(Landroid/os/Parcel;)Landroid/graphics/Bitmap;",
+        {"nativeCreateFromParcel", "(Landroid/os/Parcel;J)Landroid/graphics/Bitmap;",
          (void*)Bitmap_createFromParcel},
+        {"nativeSkipFromParcel", "(Landroid/os/Parcel;)V", (void*)Bitmap_skipFromParcel},
         {"nativeWriteToParcel", "(JILandroid/os/Parcel;)Z", (void*)Bitmap_writeToParcel},
         {"nativeExtractAlpha", "(JJ[I)Landroid/graphics/Bitmap;", (void*)Bitmap_extractAlpha},
         {"nativeGenerationId", "(J)I", (void*)Bitmap_getGenerationId},
@@ -1461,8 +1487,6 @@ static const JNINativeMethod gBitmapMethods[] = {
         {"nativeSetImmutable", "(J)V", (void*)Bitmap_setImmutable},
         {"nativeExtractGainmap", "(J)Landroid/graphics/Gainmap;", (void*)Bitmap_extractGainmap},
         {"nativeSetGainmap", "(JJ)V", (void*)Bitmap_setGainmap},
-        {"nativeGetSourceId", "(J)J", (void*)Bitmap_getSourceId},
-        {"nativeSetSourceId", "(JJ)V", (void*)Bitmap_setSourceId},
 
         // ------------ @CriticalNative ----------------
         {"nativeIsImmutable", "(J)Z", (void*)Bitmap_isImmutable},

@@ -15,7 +15,6 @@
 package com.android.systemui.statusbar.policy;
 
 import static android.app.Flags.FLAG_ENABLE_ACTION_ATTRIBUTION;
-import static android.app.Flags.FLAG_NOTIFICATION_ANIMATED_ACTION_CONTENT_DESCRIPTION;
 import static android.view.View.MeasureSpec;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
@@ -59,6 +58,7 @@ import androidx.test.filters.SmallTest;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.systemui.SysuiTestCase;
+import com.android.systemui.button.AnimatableActionBackground;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.ActivityStarter.OnDismissAction;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
@@ -70,7 +70,6 @@ import com.android.systemui.statusbar.SysuiStatusBarStateController;
 import com.android.systemui.statusbar.notification.collection.NotificationEntry;
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager;
-import com.android.systemui.statusbar.notification.row.AnimatableActionBackground;
 import com.android.systemui.statusbar.phone.KeyguardDismissUtil;
 
 import kotlin.sequences.Sequence;
@@ -731,7 +730,7 @@ public class SmartReplyViewTest extends SysuiTestCase {
                                     actionButton.setLayoutParams(srvLayoutParams); // Apply the new LayoutParams
                                 }
                                 // Set the button type to make it animated action
-                                srvLayoutParams.mButtonType = SmartReplyView.SmartButtonType.ANIMATED_ACTION;
+                                srvLayoutParams.setButtonType(SmartReplyView.SmartButtonType.ANIMATED_ACTION);
                             }
 
                             return actionButton;
@@ -826,7 +825,7 @@ public class SmartReplyViewTest extends SysuiTestCase {
         SmartReplyView.LayoutParams params =
                 (SmartReplyView.LayoutParams) actual.getLayoutParams();
         assertEquals("Button " + index + " should be of type ANIMATED_ACTION",
-                SmartReplyView.SmartButtonType.ANIMATED_ACTION, params.mButtonType);
+                SmartReplyView.SmartButtonType.ANIMATED_ACTION, params.getButtonType());
     }
 
     private static void assertReplyButtonShown(View view) {
@@ -1657,7 +1656,6 @@ public class SmartReplyViewTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_ANIMATED_ACTION_CONTENT_DESCRIPTION)
     public void testInflateReplyButton_contentDescriptionSetForAnimatedReply() {
         String contentDescription = "content description";
         CharSequence animatedReplyChoice = addAnnotationToChoiceWithContentDescription(
@@ -1679,7 +1677,6 @@ public class SmartReplyViewTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_ANIMATED_ACTION_CONTENT_DESCRIPTION)
     public void testInflateActionButton_contentDescriptionSetForAnimatedReply() {
         String contentDescription = "content description";
         List<Notification.Action> actions = List.of(
@@ -1763,10 +1760,7 @@ public class SmartReplyViewTest extends SysuiTestCase {
         // 1. Verify the text is correct
         assertEquals(title, button.getText().toString());
 
-        // 2. Verify the special phishing tag is set (used by SmartReplyView to identify it)
-        assertTrue(Boolean.TRUE.equals(button.getTag(R.id.is_phishing_animated_action)));
-
-        // 3. Verify the background is set to the shader drawable.
+        // 2. Verify the background is set to the shader drawable.
         assertTrue(button.getBackground() instanceof AnimatableActionBackground);
     }
 

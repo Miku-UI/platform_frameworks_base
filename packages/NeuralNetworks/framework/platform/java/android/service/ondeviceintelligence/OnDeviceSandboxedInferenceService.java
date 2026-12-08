@@ -19,12 +19,15 @@ package android.service.ondeviceintelligence;
 import static android.app.ondeviceintelligence.OnDeviceIntelligenceManager.AUGMENT_REQUEST_CONTENT_BUNDLE_KEY;
 import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_25Q4;
 import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q2;
+import static android.app.ondeviceintelligence.flags.Flags.FLAG_ON_DEVICE_INTELLIGENCE_26Q4;
+import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_INTENT_CLASSIFICATION;
 
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
 import android.annotation.CallSuper;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -32,29 +35,34 @@ import android.annotation.SdkConstant;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.app.Service;
+import android.app.ondeviceintelligence.Content;
 import android.app.ondeviceintelligence.Feature;
-import android.app.ondeviceintelligence.InferenceInfo;
+import android.app.ondeviceintelligence.ILifecycleListener;
 import android.app.ondeviceintelligence.IProcessingSignal;
 import android.app.ondeviceintelligence.IResponseCallback;
 import android.app.ondeviceintelligence.IStreamingResponseCallback;
 import android.app.ondeviceintelligence.ITokenInfoCallback;
-import android.app.ondeviceintelligence.ILifecycleListener;
+import android.app.ondeviceintelligence.InferenceInfo;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceException;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceManager;
+import android.app.ondeviceintelligence.IInferenceInfoListCallback;
+import android.app.ondeviceintelligence.InferenceInfoList;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceManager.InferenceParams;
 import android.app.ondeviceintelligence.OnDeviceIntelligenceManager.StateParams;
 import android.app.ondeviceintelligence.ProcessingCallback;
-import android.app.ondeviceintelligence.Content;
 import android.app.ondeviceintelligence.ProcessingSignal;
 import android.app.ondeviceintelligence.StreamingProcessingCallback;
 import android.app.ondeviceintelligence.TokenInfo;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionRequest;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionResponse;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionCallback;
 import android.app.ondeviceintelligence.embedding.EmbeddingRequest;
 import android.app.ondeviceintelligence.embedding.EmbeddingResponse;
 import android.app.ondeviceintelligence.embedding.IEmbeddingCallback;
+import android.app.ondeviceintelligence.imagedescription.IImageDescriptionCallback;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionCallback;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionRequest;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionResponse;
-import android.app.ondeviceintelligence.imagedescription.IImageDescriptionCallback;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -108,16 +116,12 @@ import java.util.function.Consumer;
  *          android:isolatedProcess="true">
  * </service>}
  * </pre>
- *
- * @hide
  */
 @SystemApi
 public abstract class OnDeviceSandboxedInferenceService extends Service {
     private static final String TAG = OnDeviceSandboxedInferenceService.class.getSimpleName();
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final String INFERENCE_INFO_BUNDLE_KEY = "inference_info";
 
     /**
@@ -131,27 +135,22 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
             "android.service.ondeviceintelligence.OnDeviceSandboxedInferenceService";
 
     // TODO(339594686): make API
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String REGISTER_MODEL_UPDATE_CALLBACK_BUNDLE_KEY =
             "register_model_update_callback";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String MODEL_LOADED_BUNDLE_KEY = "model_loaded";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String MODEL_UNLOADED_BUNDLE_KEY = "model_unloaded";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String MODEL_LOADED_BROADCAST_INTENT =
         "android.service.ondeviceintelligence.MODEL_LOADED";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String MODEL_UNLOADED_BROADCAST_INTENT =
         "android.service.ondeviceintelligence.MODEL_UNLOADED";
 
@@ -161,8 +160,6 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
      * {@link PersistableBundle} containing the device config flags matching the
      * configured device-config namespace under
      * {@link com.android.internal.R.string#config_defaultOnDeviceIntelligenceDeviceConfigNamespace}.
-     *
-     * @hide
      */
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_25Q4)
     @SystemApi
@@ -171,15 +168,13 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
 
     /**
      * @deprecated Use {@link #KEY_DEVICE_CONFIG_UPDATE} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String DEPRECATED_KEY_DEVICE_CONFIG_UPDATE = "device_config_update";
 
     /**
      * Listener for inference service lifecycle events.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_25Q4)
@@ -192,7 +187,7 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
         int LIFECYCLE_EVENT_ATTEMPTING_MODEL_LOADING = 3;
 
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = {"LIFECYCLE_EVENT_"}, value = {
                 LIFECYCLE_EVENT_MODEL_LOADED,
                 LIFECYCLE_EVENT_MODEL_UNLOADED,
@@ -223,9 +218,6 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
         mHandler = new Handler(Looper.getMainLooper(), null /* callback */, true /* async */);
     }
 
-    /**
-     * @hide
-     */
     // TODO:b/493564722 - Add regression test for binder thread pool exhaustion.
     @Nullable
     @Override
@@ -454,6 +446,55 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
                                     CancellationSignal.fromTransport(transport),
                                     wrapTokenInfoCallback(tokenInfoCallback)));
                 }
+
+                @Override
+                public void onGetLatestInferenceInfo(int callerUid, long startTimeEpochMillis,
+                        IInferenceInfoListCallback callback) {
+                    Objects.requireNonNull(callback);
+                    mHandler.executeOrSendMessage(
+                            obtainMessage(
+                                    OnDeviceSandboxedInferenceService::onGetLatestInferenceInfo,
+                                    OnDeviceSandboxedInferenceService.this,
+                                    callerUid, startTimeEpochMillis,
+                                    wrapInferenceInfoListCallback(callback)));
+                }
+
+                @Override
+                public void scanContent(
+                        int callerUid,
+                        Feature feature,
+                        ContentProtectionRequest request,
+                        AndroidFuture cancellationSignalFuture,
+                        IContentProtectionCallback callback) {
+                    Objects.requireNonNull(feature);
+                    Objects.requireNonNull(request);
+                    Objects.requireNonNull(callback);
+                    ICancellationSignal transport = null;
+                    if (cancellationSignalFuture != null) {
+                        transport =
+                                new ICancellationSignal.Stub() {
+                                    @Override
+                                    public void cancel() {
+                                        // Handled by CancellationSignal.fromTransport
+                                    }
+                                };
+                        final ICancellationSignal finalTransportForFuture = transport;
+                        mHandler.post(() ->
+                                cancellationSignalFuture.complete(finalTransportForFuture));
+                    }
+                    final ICancellationSignal finalTransport = transport;
+                    mHandler.executeOrSendMessage(
+                            obtainMessage(
+                                    OnDeviceSandboxedInferenceService::onScanContent,
+                                    OnDeviceSandboxedInferenceService.this,
+                                    callerUid,
+                                    feature,
+                                    request,
+                                    cancellationSignalFuture != null
+                                            ? CancellationSignal.fromTransport(finalTransport)
+                                            : null,
+                                    wrapContentProtectionCallback(callback)));
+                }
             };
         }
         Slog.w(TAG, "Incorrect service interface, returning null.");
@@ -642,6 +683,30 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
                 "onGenerateImageDescription is not implemented."));
     }
 
+    /**
+     * Invoked when a caller provides a request to scan content for sensitivity.
+     *
+     * @param callerUid          UID of the caller that initiated this call chain.
+     * @param feature            The feature associated with the request.
+     * @param request            The scan request.
+     * @param cancellationSignal Cancellation Signal to receive cancellation events from the client.
+     * @param callback           The callback to populate with the {@link ProtectionResponse}
+     *                           or an {@link OnDeviceIntelligenceException} on failure.
+     */
+    @FlaggedApi(FLAG_ENABLE_INTENT_CLASSIFICATION)
+    public void onScanContent(
+            int callerUid,
+            @NonNull Feature feature,
+            @NonNull ContentProtectionRequest request,
+            @Nullable CancellationSignal cancellationSignal,
+            @NonNull
+                    OutcomeReceiver<ContentProtectionResponse, OnDeviceIntelligenceException>
+                            callback) {
+        callback.onError(new OnDeviceIntelligenceException(
+                OnDeviceIntelligenceException.PROCESSING_ERROR_SERVICE_UNAVAILABLE,
+                "onScanContent is not implemented."));
+    }
+
     private ImageDescriptionCallback wrapImageDescriptionCallback(
             IImageDescriptionCallback callback) {
         return new ImageDescriptionCallback() {
@@ -703,6 +768,31 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
         };
     }
 
+    private OutcomeReceiver<ContentProtectionResponse, OnDeviceIntelligenceException>
+            wrapContentProtectionCallback(IContentProtectionCallback callback) {
+        return new OutcomeReceiver<>() {
+            @Override
+            public void onResult(ContentProtectionResponse result) {
+                try {
+                    callback.onSuccess(result);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Error sending result: " + e);
+                }
+            }
+
+            @Override
+            public void onError(OnDeviceIntelligenceException exception) {
+                try {
+                    callback.onFailure(
+                            exception.getErrorCode(),
+                            exception.getMessage(),
+                            exception.getErrorParams());
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Error sending failure: " + e);
+                }
+            }
+        };
+    }
 
     /**
      * Overrides {@link Context#openFileInput} to read files with the given file names under the
@@ -1020,4 +1110,54 @@ public abstract class OnDeviceSandboxedInferenceService extends Service {
         };
     }
 
+    private OutcomeReceiver<List<InferenceInfo>, OnDeviceIntelligenceException>
+                    wrapInferenceInfoListCallback(IInferenceInfoListCallback callback) {
+        return new OutcomeReceiver<>() {
+            @Override
+            public void onResult(List<InferenceInfo> result) {
+                try {
+                    callback.onSuccess(new InferenceInfoList(result));
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Error sending result: " + e);
+                }
+            }
+
+            @Override
+            public void onError(OnDeviceIntelligenceException exception) {
+                try {
+                    callback.onFailure(exception.getErrorCode(), exception.getMessage(),
+                            exception.getErrorParams());
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Error sending failure: " + e);
+                }
+            }
+        };
+    }
+
+    /**
+     * Invoked when the system service requests the latest inference info events.
+     * The expectation from the implementation is that it should provide the list of all
+     * {@link InferenceInfo} in the {@link OutcomeReceiver#onResult}, that happened after the
+     * {@code startTimeEpochMillis}.
+     *
+     * <Note> This method is only invoked if the 26Q4 flag is enabled and the service is not running
+     * in an isolated process. Therefore the implementation should be implemented only in cases
+     * where the service is a regular Android Service. The implementation should ensure that all the
+     * required inference info are persisted and can be ideally retrieved even between service
+     * restarts.
+     *
+     *
+     * @param callerUid          UID of the caller that initiated this call chain.
+     * @param startTimeEpochMillis epoch millis used to filter the InferenceInfo events.
+     * @param callback           callback to populate failure or the inference info events.
+     */
+    @FlaggedApi(FLAG_ON_DEVICE_INTELLIGENCE_26Q4)
+    public void onGetLatestInferenceInfo(
+            int callerUid,
+            long startTimeEpochMillis,
+            @NonNull OutcomeReceiver<List<InferenceInfo>, OnDeviceIntelligenceException> callback) {
+        callback.onError(new OnDeviceIntelligenceException(
+                OnDeviceIntelligenceException.PROCESSING_ERROR_SERVICE_UNAVAILABLE,
+                "onGetLatestInferenceInfo is not implemented."));
+    }
 }

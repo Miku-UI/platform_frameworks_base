@@ -22,18 +22,20 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.EditText
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -42,7 +44,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -62,12 +63,20 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,6 +85,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isEditable
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
@@ -88,11 +98,14 @@ import com.android.compose.animation.Easings
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.keyguard.PinShapeAdapter
+import com.android.systemui.Flags.focusAnythingOnBouncer2
+import com.android.systemui.Flags.lazyLoadPinShapeAnimations
 import com.android.systemui.bouncer.shared.constants.PinBouncerConstants
 import com.android.systemui.bouncer.ui.viewmodel.EntryToken.Digit
 import com.android.systemui.bouncer.ui.viewmodel.PinBouncerViewModel
 import com.android.systemui.bouncer.ui.viewmodel.PinInputViewModel
 import com.android.systemui.res.R
+import com.android.systemui.util.icuMessageFormat
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -104,31 +117,65 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ContentScope.PinInputDisplay(viewModel: PinBouncerViewModel, modifier: Modifier = Modifier) {
+
+    if (focusAnythingOnBouncer2()) {
+        DisposableEffect(Unit) { onDispose { viewModel.onPinInputFocusChanged(false) } }
+    }
+
     val hintedPinLength: Int? by viewModel.hintedPinLength.collectAsStateWithLifecycle()
     val shapeAnimations = rememberShapeAnimations(viewModel.pinShapes)
 
     val isPinDisplayBorderVisible by
         viewModel.isPinDisplayBorderVisible.collectAsStateWithLifecycle(initialValue = false)
-    val borderColor = colorResource(R.color.bouncer_password_focus_color)
     val pinInputHeight = dimensionResource(id = R.dimen.keyguard_password_field_height)
     val pinInputWidth = dimensionResource(id = R.dimen.keyguard_password_field_width)
-    val roundedShape = remember { RoundedCornerShape(16.dp) }
+    val context = LocalContext.current
     val accessibilityLabel = stringResource(R.string.keyguard_accessibility_pin_area)
+    val enteredPinLength = viewModel.enteredPinLength
+    val pinStateDescription =
+        if (enteredPinLength > 0) {
+            icuMessageFormat(
+                context.resources,
+                R.string.keyguard_accessibility_pin_entered_digits,
+                enteredPinLength,
+            )
+        } else {
+            null
+        }
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
     val pinInputModifier =
         modifier
-            .thenIf(isPinDisplayBorderVisible) {
-                Modifier.border(width = 3.dp, color = borderColor, shape = roundedShape)
-                    .height(pinInputHeight)
-                    .width(pinInputWidth)
-                    .clip(roundedShape)
-            }
+            .then(
+                if (isPinDisplayBorderVisible) {
+                    Modifier.size(pinInputWidth, pinInputHeight).pinDisplayFocusBorder(isFocused)
+                } else {
+                    Modifier
+                }
+            )
             .semantics {
                 contentDescription = accessibilityLabel
                 text = AnnotatedString(PinInputBullet.repeat(viewModel.enteredPinLength))
-                accessibilityClassName = EditText::class.qualifiedName!!
-                isEditable = true
+                if (pinStateDescription != null) {
+                    stateDescription = pinStateDescription
+                }
+                accessibilityClassName = TextView::class.qualifiedName!!
+                isEditable = false
                 password()
             }
+            .thenIf(focusAnythingOnBouncer2()) {
+                Modifier.focusRequester(focusRequester)
+                    .onFocusChanged { viewModel.onPinInputFocusChanged(it.isFocused) }
+                    .focusable(interactionSource = interactionSource)
+            }
+
+    // Set the focus, so adb can send the key events for testing and the user can type the pin using
+    // a phyiscal keyboard.
+    if (focusAnythingOnBouncer2()) {
+        RequestFocus(focusRequester = focusRequester, viewModel = viewModel)
+    }
 
     // The display comes in two different flavors:
     // 1) hinting: shows a circle (◦) per expected pin input, and dot (●) per entered digit.
@@ -149,6 +196,43 @@ fun ContentScope.PinInputDisplay(viewModel: PinBouncerViewModel, modifier: Modif
             else -> HintingPinInputDisplay(viewModel, shapeAnimations, length, pinInputModifier)
         }
     }
+}
+
+@Composable
+private fun Modifier.pinDisplayFocusBorder(isFocused: Boolean): Modifier {
+    val borderRadius = 16.dp
+    val borderColor = MaterialTheme.colorScheme.secondary
+    val borderWidth by
+        animateDpAsState(
+            targetValue = if (isFocused) 3.dp else 0.dp,
+            animationSpec = tween(durationMillis = 150),
+            label = "PinDisplayBorderWidth",
+        )
+
+    return drawWithContent {
+            drawContent()
+            val strokeWidthPx = borderWidth.toPx()
+            if (strokeWidthPx > 0f) {
+                val radiusPx = borderRadius.toPx()
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(strokeWidthPx / 2, strokeWidthPx / 2),
+                    size = Size(size.width - strokeWidthPx, size.height - strokeWidthPx),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                    style = Stroke(width = strokeWidthPx),
+                )
+            }
+        }
+        .clip(RoundedCornerShape(borderRadius))
+}
+
+/** Represents the state of an individual slot in the hinting PIN input display. */
+private sealed interface PinSlotState {
+    /** An entered digit represented by a dot (●) using the shape animation at [position]. */
+    data class Dot(val position: Int) : PinSlotState
+
+    /** An empty slot placeholder represented by a circle (◦). */
+    data object Circle : PinSlotState
 }
 
 /**
@@ -178,13 +262,13 @@ private fun HintingPinInputDisplay(
     // This list is re-generated upon each pin entry, it is modelled as a  [MutableStateList] to
     // allow the clear-all animation to replace the shapes asynchronously, see LaunchedEffect below.
     // Note that when a [ClearAll] token is added to the input (and the clear-all animation plays)
-    // the [currentPinLength] does not change; the [pinEntryDrawable] is remembered until the
+    // the [currentPinLength] does not change; the [pinEntrySlots] is remembered until the
     // clear-all animation finishes and the [currentClearAll] state is manually advanced.
-    val pinEntryDrawable =
+    val pinEntrySlots =
         remember(currentPinLength) {
             buildList {
-                    repeat(currentPinLength) { add(shapeAnimations.getShapeToDot(it)) }
-                    repeat(hintedPinLength - currentPinLength) { add(shapeAnimations.dotToCircle) }
+                    repeat(currentPinLength) { add(PinSlotState.Dot(it)) }
+                    repeat(hintedPinLength - currentPinLength) { add(PinSlotState.Circle) }
                 }
                 .toMutableStateList()
         }
@@ -200,9 +284,9 @@ private fun HintingPinInputDisplay(
 
         // Staggered replace of all dot (●) shapes with an animation from dot (●) to circle (◦).
         for (index in 0 until hintedPinLength) {
-            if (!shapeAnimations.isDotShape(pinEntryDrawable[index])) break
+            if (pinEntrySlots[index] is PinSlotState.Circle) break
 
-            pinEntryDrawable[index] = shapeAnimations.dotToCircle
+            pinEntrySlots[index] = PinSlotState.Circle
             delay(shapeAnimations.dismissStaggerDelay)
         }
 
@@ -222,10 +306,23 @@ private fun HintingPinInputDisplay(
         horizontalArrangement = Arrangement.Center,
         modifier = modifier.height(shapeAnimations.shapeSize),
     ) {
-        pinEntryDrawable.forEachIndexed { index, loadableAnimation ->
-            // Key the loop by [index] and [loadableAnimation], so that updating a shape drawable at
+        pinEntrySlots.forEachIndexed { index, slotState ->
+            // Key the loop by [index] and [slotState], so that updating a shape drawable at
             // index will play the new animation (by remembering a new [atEnd]).
-            key(index, loadableAnimation) {
+            key(index, slotState) {
+                val loadableAnimation =
+                    when (slotState) {
+                        is PinSlotState.Circle -> shapeAnimations.dotToCircle
+                        is PinSlotState.Dot -> {
+                            if (lazyLoadPinShapeAnimations()) {
+                                rememberShapeAnimation(
+                                    shapeAnimations.getShapeResId(slotState.position)
+                                )
+                            } else {
+                                shapeAnimations.getShapeToDot(slotState.position)
+                            }
+                        }
+                    }
                 // [rememberAnimatedVectorPainter] requires a `atEnd` boolean to switch from `false`
                 // to `true` for the animation to play. This animation is suppressed when
                 // playAnimation is false, always rendering the end-state of the animation.
@@ -399,7 +496,7 @@ private class PinInputRow(val shapeAnimations: ShapeAnimations) {
     private val entries = mutableStateListOf<PinInputEntry>()
 
     @Composable
-    fun Content(modifier: Modifier) {
+    fun Content(modifier: Modifier = Modifier) {
 
         // Wrap PIN entry in a Box so it is visible to accessibility (even if empty).
         Box(
@@ -489,7 +586,6 @@ private class PinInputRow(val shapeAnimations: ShapeAnimations) {
 }
 
 private class PinInputEntry(val digit: Digit, val shapeAnimations: ShapeAnimations) {
-    private val shape = shapeAnimations.getShapeToDot(digit.sequenceNumber)
     // horizontal space occupied, used to shift contents as individual digits are animated in/out
     private val entryWidth =
         Animatable(shapeAnimations.shapeSize, Dp.VectorConverter, label = "Width of pin ($digit)")
@@ -533,6 +629,12 @@ private class PinInputEntry(val digit: Digit, val shapeAnimations: ShapeAnimatio
     fun Content() {
         val animatedShapeSize by shapeSize.asState()
         val animatedEntryWidth by entryWidth.asState()
+        val shape =
+            if (lazyLoadPinShapeAnimations()) {
+                rememberShapeAnimation(shapeAnimations.getShapeResId(digit.sequenceNumber))
+            } else {
+                shapeAnimations.getShapeToDot(digit.sequenceNumber)
+            }
 
         val dotColor = MaterialTheme.colorScheme.onSurface
         val shapeHeight = shapeAnimations.shapeSize
@@ -576,24 +678,23 @@ private class ShapeAnimations(
     val shapeSize: Dp,
     /** Transitions from the dot (●) to the circle (◦). Used for the hinting pin input only. */
     val dotToCircle: LoadableAnimation,
+    /** Resource IDs for animations transitioning from nothing via a shape to the dot (●). */
+    val shapes: List<Int>,
     /** Each of the animations transition from nothing via a shape to the dot (●). */
-    private val shapesToDot: List<LoadableAnimation>,
+    private val shapesToDot: List<LoadableAnimation>? = null,
 ) {
     /**
      * Returns a transition from nothing via shape to the dot (●)., specific to the input position.
      */
+    @Deprecated("Use getShapeResId when lazyLoadPinShapeAnimations is enabled")
     fun getShapeToDot(position: Int): LoadableAnimation {
-        return shapesToDot[position.mod(shapesToDot.size)]
+        val list = shapesToDot ?: error("shapesToDot not initialized")
+        return list[position.mod(list.size)]
     }
 
-    /**
-     * Whether the [shapeAnimation] is a image returned by [getShapeToDot], and thus is ending in
-     * the dot (●) shape.
-     *
-     * `false` if the shape's end state is the circle (◦).
-     */
-    fun isDotShape(shapeAnimation: LoadableAnimation): Boolean {
-        return shapeAnimation != dotToCircle
+    /** Returns the animation resource ID specific to the input [position]. */
+    fun getShapeResId(position: Int): Int {
+        return shapes[position.mod(shapes.size)]
     }
 
     // spec: http://shortn/_DEhE3Xl2bi
@@ -607,11 +708,16 @@ private class ShapeAnimations(
 @Composable
 private fun ContentScope.rememberShapeAnimations(pinShapes: PinShapeAdapter): ShapeAnimations {
     val dotToCircle: LoadableAnimation = rememberShapeAnimation(PinBouncerConstants.pinDotAvd)
-    val shapesToDot: List<LoadableAnimation> = pinShapes.shapes.map { rememberShapeAnimation(it) }
+    val shapesToDot: List<LoadableAnimation>? =
+        if (!lazyLoadPinShapeAnimations()) {
+            pinShapes.shapes.map { rememberShapeAnimation(it) }
+        } else {
+            null
+        }
     val shapeSize = dimensionResource(R.dimen.password_shape_size)
 
-    return remember(dotToCircle, shapesToDot, shapeSize) {
-        ShapeAnimations(shapeSize, dotToCircle, shapesToDot)
+    return remember(dotToCircle, pinShapes.shapes, shapesToDot, shapeSize) {
+        ShapeAnimations(shapeSize, dotToCircle, pinShapes.shapes, shapesToDot)
     }
 }
 
@@ -638,4 +744,20 @@ private fun ContentScope.rememberShapeAnimation(@DrawableRes resourceId: Int): L
     }
 
     return loadableAnimation
+}
+
+@Composable
+private fun rememberShapeAnimation(@DrawableRes resourceId: Int): LoadableAnimation {
+    val animation = AnimatedImageVector.animatedVectorResource(resourceId)
+    return remember(animation) { LoadableAnimation.Loaded(animation) }
+}
+
+@Composable
+private fun RequestFocus(focusRequester: FocusRequester, viewModel: PinBouncerViewModel) {
+    val isPinInputFocusRequested = viewModel.isPinInputFocusRequested
+    LaunchedEffect(isPinInputFocusRequested) {
+        if (isPinInputFocusRequested) {
+            focusRequester.requestFocus()
+        }
+    }
 }

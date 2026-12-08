@@ -16,6 +16,7 @@
 
 package android.view.translation;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -26,8 +27,6 @@ import com.android.internal.util.DataClass;
 
 /**
  * Specifications for configuring UI translation.
- *
- * @hide
  */
 @DataClass(
         genBuilder = true, genEqualsHashCode = true, genHiddenConstDefs = true, genToString = true)
@@ -115,7 +114,7 @@ public final class UiTranslationSpec implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof UiTranslationSpec)) return false;
         @SuppressWarnings("unchecked")
         UiTranslationSpec that = (UiTranslationSpec) o;
         //noinspection PointlessBooleanExpression
@@ -149,7 +148,7 @@ public final class UiTranslationSpec implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ UiTranslationSpec(@NonNull Parcel in) {
@@ -238,7 +237,7 @@ public final class UiTranslationSpec implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1620790033058L,
+            time = 1783571633807L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/translation/UiTranslationSpec.java",
             inputSignatures = "private  boolean mShouldPadContentForCompat\npublic  boolean shouldPadContentForCompat()\nclass UiTranslationSpec extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genBuilder=true, genEqualsHashCode=true, genHiddenConstDefs=true, genToString=true)")

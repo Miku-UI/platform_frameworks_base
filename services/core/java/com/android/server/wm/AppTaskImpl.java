@@ -21,8 +21,6 @@ import static android.Manifest.permission.USE_PINNED_WINDOWING_LAYER;
 import static android.app.ActivityManager.AppTask.WINDOWING_LAYER_NORMAL_APP;
 import static android.app.ActivityManager.AppTask.WINDOWING_LAYER_PINNED;
 import static android.app.AppOpsManager.MODE_ALLOWED;
-import static android.app.TaskInfo.SELF_MOVABLE_ALLOWED;
-import static android.app.TaskInfo.SELF_MOVABLE_DEFAULT;
 import static android.app.TaskMoveRequestHandler.REMOTE_CALLBACK_BOUNDS_KEY;
 import static android.app.TaskMoveRequestHandler.REMOTE_CALLBACK_DISPLAY_ID_KEY;
 import static android.app.TaskMoveRequestHandler.REMOTE_CALLBACK_RESULT_KEY;
@@ -34,7 +32,6 @@ import static android.app.TaskMoveRequestHandler.RESULT_FAILED_IMMOVABLE_TASK;
 import static android.app.TaskMoveRequestHandler.RESULT_FAILED_NONEXISTENT_DISPLAY;
 import static android.app.TaskMoveRequestHandler.RESULT_FAILED_NO_PERMISSIONS;
 import static android.app.TaskMoveRequestHandler.RESULT_FAILED_UNABLE_TO_PLACE_TASK;
-import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
@@ -46,6 +43,7 @@ import static com.android.server.wm.BackgroundActivityStartController.BalVerdict
 import static com.android.server.wm.RootWindowContainer.MATCH_ATTACHED_TASK_OR_RECENT_TASKS;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.ActivityManager.AppTask.WindowingLayer;
 import android.app.AppOpsManager;
@@ -67,11 +65,16 @@ import android.os.RemoteException;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.Slog;
+import android.view.SurfaceControl;
+import android.window.IWindowingLayerChangeCallback;
 import android.window.TransitionRequestInfo.WindowingLayerChange;
+import android.window.WindowContainerTransaction;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.window.flags.Flags;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * An implementation of IAppTask, that allows an app to manage its own tasks via
@@ -146,6 +149,8 @@ class AppTaskImpl extends IAppTask.Stub {
         checkCallerOrSystemOrRoot();
 
         synchronized (mService.mGlobalLock) {
+            final int callingPid = Binder.getCallingPid();
+            final int callingUid = Binder.getCallingUid();
             final long origId = Binder.clearCallingIdentity();
             try {
                 Task task = mService.mRootWindowContainer.anyTaskForId(mTaskId,
@@ -154,8 +159,10 @@ class AppTaskImpl extends IAppTask.Stub {
                     Slog.w(TAG, "Unable to find task ID " + mTaskId);
                     return null;
                 }
+                final boolean getTasksAllowed = mService.isGetTasksAllowed(
+                        "getTaskInfo", callingPid, callingUid);
                 return mService.getRecentTasks().createRecentTaskInfo(task,
-                        false /* stripExtras */, true /* getTasksAllowed */);
+                        false /* stripExtras */, getTasksAllowed);
             } finally {
                 Binder.restoreCallingIdentity(origId);
             }
@@ -326,8 +333,8 @@ class AppTaskImpl extends IAppTask.Stub {
             return RESULT_FAILED_NONEXISTENT_DISPLAY;
         }
 
-        if (!mService.mTaskSupervisor.canPlaceEntityOnDisplay(
-                displayId, origCallingPid, origCallingUid, task)) {
+        if (!mService.mDisplayLaunchPermissionChecker.canPlaceEntityOnDisplay(
+                displayId, origCallingPid, origCallingUid, origCallingUid, task)) {
             return RESULT_FAILED_UNABLE_TO_PLACE_TASK;
         }
 
@@ -343,16 +350,9 @@ class AppTaskImpl extends IAppTask.Stub {
             return RESULT_FAILED_BAD_BOUNDS;
         }
 
-        final int taskMovableState = task.getSelfMovable();
-        final boolean isTaskMovable = (taskMovableState == SELF_MOVABLE_ALLOWED
-                || (taskMovableState == SELF_MOVABLE_DEFAULT
-                && task.getWindowingMode() == WINDOWING_MODE_FREEFORM));
+        final boolean isTaskMovable = task.isSelfMovable();
         if (!isTaskMovable) {
             return RESULT_FAILED_IMMOVABLE_TASK;
-        }
-
-        if (!mService.getTransitionController().isShellTransitionsEnabled()) {
-            return RESULT_FAILED_BAD_STATE;
         }
 
         final WindowProcessController callerApp =
@@ -442,7 +442,7 @@ class AppTaskImpl extends IAppTask.Stub {
     public void requestWindowingLayer(@WindowingLayer int layer, IRemoteCallback callback) {
         checkCallerOrSystemOrRoot();
         Objects.requireNonNull(callback, "The callback provided is null.");
-        if (!com.android.window.flags.Flags.enableInteractivePictureInPicture()) {
+        if (!Flags.enableInteractivePictureInPicture()) {
             Slog.d(TAG, "Requesting windowing layer not enabled.");
             sendWindowingLayerResult(TaskWindowingLayerRequestHandler.RESULT_FAILED_BAD_STATE,
                     callback);
@@ -479,15 +479,57 @@ class AppTaskImpl extends IAppTask.Stub {
                 }
 
                 final TransitionController controller = mService.getTransitionController();
+
+                // If the task is already part of an open transition collection (e.g. app launch),
+                // instead of creating a new transition, we pause the active collection, query Shell
+                // to pre-calculate the custom layout WCT, and merge those changes directly into the
+                // ongoing collecting transition.
+                final Transition collecting = getCollectingOpenTransition(controller, task);
+                if (collecting != null) {
+                    if (controller.isFlushing()) {
+                        Slog.e(TAG, "Cannot request windowing layer change: transition "
+                                + "controller is flushing");
+                        sendWindowingLayerResult(
+                                TaskWindowingLayerRequestHandler.RESULT_FAILED_BAD_STATE,
+                                callback);
+                        collecting.abort();
+                        return;
+                    }
+                    final Transition.ReadyCondition requestProcessed =
+                            new Transition.ReadyCondition("PinnedLayerRequestProcessed");
+                    collecting.mReadyTracker.add(requestProcessed);
+
+                    try {
+                        controller.getTransitionPlayer().requestWindowingLayerChange(
+                                collecting.getToken(),
+                                task.getTaskInfo(),
+                                createWindowingLayerChange(collecting, task, layer, callback),
+                                new IWindowingLayerChangeCallback.Stub() {
+                                    @Override
+                                    public void onResult(WindowContainerTransaction wct) {
+                                        if (wct != null) {
+                                            mService.mWindowOrganizerController
+                                                    .applyTransaction(wct);
+                                        }
+                                        requestProcessed.meet();
+                                    }
+                                });
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Error requesting windowing layer change from Shell", e);
+                        requestProcessed.meet();
+                    }
+                    return;
+                }
+
                 final Transition transition = new Transition(TRANSIT_CHANGE, 0, controller,
                         mService.mWindowManager.mSyncEngine);
 
-                // todo(b/444174844): optimize for 1 transition
-                controller.startCollectOrQueue(transition,
+                controller.startCollectOrQueue(
+                        transition,
                         (deferred) -> {
                             if (deferred) {
-                                if (!isWindowingLayerRequestAllowed(layer,
-                                        origCallingPid, origCallingUid, packageName)) {
+                                if (!isWindowingLayerRequestAllowed(
+                                        layer, origCallingPid, origCallingUid, packageName)) {
                                     sendWindowingLayerResult(
                                             TaskWindowingLayerRequestHandler
                                                     .RESULT_FAILED_INSUFFICIENT_PERMISSIONS,
@@ -497,25 +539,10 @@ class AppTaskImpl extends IAppTask.Stub {
                                 }
                             }
 
-                            final int cookieTraceId = transition.getSyncId();
-                            // Normal layer is always approved, no room for rejecting by Shell.
-                            final ObservedRemoteCallback observedCallback =
-                                    layer == WINDOWING_LAYER_NORMAL_APP
-                                    ? null
-                                    : new ObservedRemoteCallback(callback);
-                            transition.addTransitionEndedListener(() -> {
-                                if (observedCallback != null) {
-                                    rejectRequestIfNotHandledAfterTimeout(observedCallback);
-                                } else {
-                                    sendWindowingLayerResult(
-                                            TaskWindowingLayerRequestHandler.RESULT_APPROVED,
-                                            callback);
-                                }
-                                Trace.endAsyncSection(TRACE_WINDOWING_LAYER_NAME, cookieTraceId);
-                            });
-                            Trace.beginAsyncSection(TRACE_WINDOWING_LAYER_NAME, cookieTraceId);
-                            controller.requestStartWindowingLayerTransition(transition, task,
-                                    new WindowingLayerChange(layer, observedCallback));
+                            controller.requestStartWindowingLayerTransition(
+                                    transition,
+                                    task,
+                                    createWindowingLayerChange(transition, task, layer, callback));
                             transition.setReady(task, true);
                         });
             }
@@ -563,5 +590,83 @@ class AppTaskImpl extends IAppTask.Stub {
                 // Client thrown an exception back to the server, ignoring it.
             }
         }, WINDOWING_LAYER_CALLBACK_INVOKE_TIMEOUT_MS);
+    }
+
+    /**
+     * Consumes the asynchronous result of a windowing layer request to update the trusted overlay
+     * state of the target task's surface. Only pinned layer allows the trusted overlay. If pinned
+     * windowing layer request is rejected or any other layer is approved the trusted overlay is
+     * unset.
+     */
+    private final class UpdateTrustedOverlayOnLayerResult implements Consumer<Bundle> {
+
+        private final Task mTask;
+        @WindowingLayer
+        private final int mWindowingLayerRequested;
+
+        private UpdateTrustedOverlayOnLayerResult(Task task, int windowingLayerRequested) {
+            this.mTask = task;
+            this.mWindowingLayerRequested = windowingLayerRequested;
+        }
+
+        @Override
+        public void accept(Bundle result) {
+            if (!Flags.enablePinnedWindowTrustedOverlay()) {
+                return;
+            }
+
+            final boolean isApproved = result != null
+                    && result.getInt(TaskWindowingLayerRequestHandler.REMOTE_CALLBACK_RESULT_KEY)
+                    == TaskWindowingLayerRequestHandler.RESULT_APPROVED;
+            final boolean shouldHaveTrustedOverlayIfApproved =
+                    mWindowingLayerRequested == WINDOWING_LAYER_PINNED;
+            final boolean isTrustedOverlay = isApproved && shouldHaveTrustedOverlayIfApproved;
+            synchronized (mService.mGlobalLock) {
+                final SurfaceControl sc = mTask.getSurfaceControl();
+                if (sc != null && sc.isValid()) {
+                    mService.mWindowManager.mTransactionFactory.get()
+                            .setTrustedOverlay(sc, isTrustedOverlay)
+                            .apply();
+                }
+            }
+        }
+    }
+
+    private WindowingLayerChange createWindowingLayerChange(
+            Transition transition, Task task, @WindowingLayer int layer, IRemoteCallback callback) {
+        final ObservedRemoteCallback observedCallback =
+                new ObservedRemoteCallback(
+                        callback, new UpdateTrustedOverlayOnLayerResult(task, layer));
+
+        final int cookieTraceId = transition.getSyncId();
+        transition.addTransitionEndedListener(
+                () -> {
+                    if (layer != WINDOWING_LAYER_NORMAL_APP) {
+                        rejectRequestIfNotHandledAfterTimeout(observedCallback);
+                    } else {
+                        sendWindowingLayerResult(
+                                TaskWindowingLayerRequestHandler.RESULT_APPROVED, observedCallback);
+                    }
+                    Trace.endAsyncSection(TRACE_WINDOWING_LAYER_NAME, cookieTraceId);
+                });
+        Trace.beginAsyncSection(TRACE_WINDOWING_LAYER_NAME, cookieTraceId);
+
+        final ObservedRemoteCallback propagatedCallback =
+                layer == WINDOWING_LAYER_NORMAL_APP ? null : observedCallback;
+        return new WindowingLayerChange(layer, propagatedCallback);
+    }
+
+    @Nullable
+    private Transition getCollectingOpenTransition(TransitionController controller, Task task) {
+        final Transition collecting = controller.getCollectingTransition();
+        if (collecting == null) {
+            return null;
+        }
+        // Check if the task is going from invisible to visible.
+        final Transition.ChangeInfo change = collecting.mChanges.get(task);
+        if (change != null && !change.mVisible) {
+            return collecting;
+        }
+        return null;
     }
 }

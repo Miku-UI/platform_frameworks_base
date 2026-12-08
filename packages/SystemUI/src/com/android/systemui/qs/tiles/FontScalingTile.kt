@@ -19,6 +19,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.widget.Button
+import com.android.internal.accessibility.common.ShortcutConstants
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.logging.MetricsLogger
 import com.android.systemui.accessibility.fontscaling.FontScalingDialogDelegate
@@ -34,6 +36,7 @@ import com.android.systemui.plugins.qs.QSTile
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.QSHost
 import com.android.systemui.qs.QsEventLogger
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.logging.QSLogger
 import com.android.systemui.qs.shared.QSSettingsPackageRepository
 import com.android.systemui.qs.tileimpl.QSTileImpl
@@ -42,6 +45,7 @@ import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import javax.inject.Inject
 import javax.inject.Provider
+import kotlin.jvm.java
 
 class FontScalingTile
 @Inject
@@ -126,6 +130,9 @@ constructor(
         state?.label = mContext.getString(R.string.quick_settings_font_scaling_label)
         state?.icon = icon
         state?.contentDescription = state?.label
+        if (QsTilesAccessibilityImprovements.isEnabled) {
+            state?.expandedAccessibilityClassName = Button::class.java.name
+        }
     }
 
     override fun getLongClickIntent(): Intent? {
@@ -138,7 +145,7 @@ constructor(
     }
 
     companion object {
-        const val TILE_SPEC = "font_scaling"
+        const val TILE_SPEC = ShortcutConstants.TILE_SPEC_FONT_SCALING
         private const val INTERACTION_JANK_TAG = "font_scaling"
     }
 }

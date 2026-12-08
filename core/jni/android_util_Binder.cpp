@@ -29,7 +29,9 @@
 #include <binder/Stability.h>
 #include <binder/internal/JavaBBinderBase.h>
 #include <binderthreadstate/CallerUtils.h>
-#include <com_android_base_core_jni_flags.h>
+#if defined(__ANDROID__)
+#include <android_os.h>
+#endif
 #include <fcntl.h>
 #include <inttypes.h>
 #include <log/log.h>
@@ -65,7 +67,6 @@
 #endif
 
 using namespace android;
-using namespace com::android::base::core::jni::flags;
 using android::binder::impl::SmallFunction;
 
 static const char* UNKNOWN_CODE = "#";
@@ -188,10 +189,8 @@ __attribute__((no_sanitize("unsigned-integer-overflow")))
 static void gcIfManyNewRefs(JNIEnv* env)
 {
     uint32_t totalRefs = gNumLocalRefsCreated.load(std::memory_order_relaxed)
-            + gNumDeathRefsCreated.load(std::memory_order_relaxed);
-    if (force_gc_after_many_frozen_state_callbacks()) {
-        totalRefs += gNumFrozenStateRefsCreated.load(std::memory_order_relaxed);
-    }
+            + gNumDeathRefsCreated.load(std::memory_order_relaxed)
+            + gNumFrozenStateRefsCreated.load(std::memory_order_relaxed);
     uint32_t collectedAtRefs = gCollectedAtRefs.load(std::memory_order_relaxed);
     // A bound on the number of threads that can have incremented gNum...RefsCreated before the
     // following check is executed. Effectively a bound on #threads. Almost any value will do.
@@ -363,8 +362,11 @@ public:
     void getFunctionName(uint32_t code,
                          const SmallFunction<void(const char*)>& callback) const override {
         JNIEnv* env = javavm_to_jnienv(mVM);
-        jstring functionName =
-                (jstring)env->CallObjectMethod(mObject, gBinderOffsets.mGetTransactionName, code);
+        ScopedLocalRef<jstring>
+                functionName(env,
+                             (jstring)env->CallObjectMethod(mObject,
+                                                            gBinderOffsets.mGetTransactionName,
+                                                            code));
 
         if (functionName == nullptr) {
             std::string unknown = UNKNOWN_CODE + std::to_string(code);
@@ -372,7 +374,7 @@ public:
             return;
         }
 
-        ScopedUtfChars str(env, functionName);
+        ScopedUtfChars str(env, functionName.get());
         callback(str.c_str());
     }
 
@@ -383,18 +385,22 @@ public:
 
             ALOGV("getInterfaceDescriptor() on %p calling object %p in env %p vm %p\n", this, mObject, env, mVM);
 
-            jstring descriptor = (jstring)env->CallObjectMethod(mObject, gBinderOffsets.mGetInterfaceDescriptor);
+            ScopedLocalRef<jstring>
+                    descriptor(env,
+                               (jstring)env
+                                       ->CallObjectMethod(mObject,
+                                                          gBinderOffsets.mGetInterfaceDescriptor));
 
-            if (descriptor == nullptr) {
+            if (descriptor.get() == nullptr) {
                 return;
             }
 
             static_assert(sizeof(jchar) == sizeof(char16_t), "");
-            const jchar* descriptorChars = env->GetStringChars(descriptor, nullptr);
+            const jchar* descriptorChars = env->GetStringChars(descriptor.get(), nullptr);
             const char16_t* rawDescriptor = reinterpret_cast<const char16_t*>(descriptorChars);
-            jsize rawDescriptorLen = env->GetStringLength(descriptor);
+            jsize rawDescriptorLen = env->GetStringLength(descriptor.get());
             mDescriptor = String16(rawDescriptor, rawDescriptorLen);
-            env->ReleaseStringChars(descriptor, descriptorChars);
+            env->ReleaseStringChars(descriptor.get(), descriptorChars);
         });
 
         return mDescriptor;
@@ -823,8 +829,8 @@ public:
         env->CallStaticVoidMethod(gBinderProxyOffsets.mClass, gBinderProxyOffsets.mSendDeathNotice,
                                   jRecipient.get(), jBinderProxy.get());
         if (env->ExceptionCheck()) {
-            jthrowable excep = env->ExceptionOccurred();
-            binder_report_exception(env, excep,
+            ScopedLocalRef<jthrowable> excep(env, env->ExceptionOccurred());
+            binder_report_exception(env, excep.get(),
                                     "*** Uncaught exception returned from death notification!");
         }
 
@@ -854,10 +860,8 @@ public:
     JavaFrozenStateChangeCallback(JNIEnv* env, jobject recipient /*a.k.a callback*/,
                                   const sp<RecipientList<IBinder::FrozenStateChangeCallback>>& list)
           : JavaRecipient(env, recipient, list, /*useWeakReference=*/true) {
-        if (force_gc_after_many_frozen_state_callbacks()) {
-            gNumFrozenStateRefsCreated.fetch_add(1, std::memory_order_relaxed);
-            gcIfManyNewRefs(env);
-        }
+        gNumFrozenStateRefsCreated.fetch_add(1, std::memory_order_relaxed);
+        gcIfManyNewRefs(env);
     }
 
     virtual ~JavaFrozenStateChangeCallback() {}
@@ -882,8 +886,8 @@ public:
                                   gBinderProxyOffsets.mInvokeFrozenStateChangeCallback,
                                   jCallback.get(), jBinderProxy.get(), state);
         if (env->ExceptionCheck()) {
-            jthrowable excep = env->ExceptionOccurred();
-            binder_report_exception(env, excep,
+            ScopedLocalRef<jthrowable> excep(env, env->ExceptionOccurred());
+            binder_report_exception(env, excep.get(),
                                     "*** Uncaught exception returned from frozen state change "
                                     "notification!");
         }
@@ -1139,6 +1143,27 @@ void signalExceptionForError(JNIEnv* env, jobject obj, status_t err,
             jniThrowException(env, canThrowRemoteException
                     ? "android/os/DeadObjectException"
                             : "java/lang/RuntimeException", NULL);
+            break;
+        case FROZEN_OBJECT:
+            // FrozenObjectException is a checked exception, only thrown from certain methods.
+#if defined(__ANDROID__)
+            if (android::os::enable_frozen_object_exception()) {
+                jniThrowException(env,
+                                  canThrowRemoteException ? "android/os/FrozenObjectException"
+                                                          : "java/lang/RuntimeException",
+                                  NULL);
+            } else {
+                jniThrowException(env,
+                                  canThrowRemoteException ? "android/os/DeadObjectException"
+                                                          : "java/lang/RuntimeException",
+                                  NULL);
+            }
+#else
+            jniThrowException(env,
+                              canThrowRemoteException ? "android/os/FrozenObjectException"
+                                                      : "java/lang/RuntimeException",
+                              NULL);
+#endif
             break;
         case UNKNOWN_TRANSACTION:
             jniThrowException(env, "java/lang/RuntimeException", "Unknown transaction code");
@@ -1458,11 +1483,7 @@ static void android_os_BinderInternal_setMaxThreads(JNIEnv* env,
 static void android_os_BinderInternal_handleGc(JNIEnv* env, jobject clazz)
 {
     ALOGV("Gc has executed, updating Refs count at GC");
-    if (force_gc_after_many_frozen_state_callbacks()) {
-        gCollectedAtRefs = gNumLocalRefsCreated + gNumDeathRefsCreated + gNumFrozenStateRefsCreated;
-    } else {
-        gCollectedAtRefs = gNumLocalRefsCreated + gNumDeathRefsCreated;
-    }
+    gCollectedAtRefs = gNumLocalRefsCreated + gNumDeathRefsCreated + gNumFrozenStateRefsCreated;
 }
 
 static void android_os_BinderInternal_proxyLimitCallback(int uid)
@@ -1826,11 +1847,6 @@ static jboolean android_os_BinderProxy_removeFrozenStateChangeCallback(JNIEnv* e
 
         if (err == NO_ERROR || err == DEAD_OBJECT) {
             res = JNI_TRUE;
-        } else {
-            jniThrowException(env, "java/util/NoSuchElementException",
-                              base::StringPrintf("Frozen state change callback does not exist (%s)",
-                                                 statusToString(err).c_str())
-                                      .c_str());
         }
     }
 

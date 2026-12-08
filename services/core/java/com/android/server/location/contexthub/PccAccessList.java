@@ -16,6 +16,7 @@
 
 package com.android.server.location.contexthub;
 
+import android.annotation.Hide;
 import android.hardware.contexthub.HubEndpointInfo;
 import android.os.Process;
 
@@ -26,9 +27,8 @@ import java.util.stream.Collectors;
 
 /**
  * A singleton class to manage an access list for Private Compute Core (PCC) clients.
- *
- * @hide
  */
+@Hide
 public class PccAccessList {
     private static volatile PccAccessList sInstance;
 
@@ -137,10 +137,7 @@ public class PccAccessList {
      * @return true if the given UID is a PCC UID.
      */
     private static boolean isPccUid(int uid) {
-        if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-            return Process.isPrivateComputeCoreUid(uid);
-        }
-        return false;
+        return Process.isPrivateComputeCoreUid(uid);
     }
 
     @Override

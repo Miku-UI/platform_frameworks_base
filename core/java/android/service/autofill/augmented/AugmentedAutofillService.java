@@ -21,6 +21,7 @@ import static android.util.TimeUtils.formatDuration;
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
 import android.annotation.CallSuper;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -67,8 +68,6 @@ import java.util.List;
 /**
  * A service used to augment the Autofill subsystem by potentially providing autofill data when the
  * "standard" workflow failed (for example, because the standard AutofillService didn't have data).
- *
- * @hide
  */
 @SystemApi
 public abstract class AugmentedAutofillService extends Service {
@@ -136,7 +135,6 @@ public abstract class AugmentedAutofillService extends Service {
         BaseBundle.setShouldDefuse(true);
     }
 
-    /** @hide */
     @Override
     public final IBinder onBind(Intent intent) {
         mServiceComponentName = intent.getComponent();
@@ -385,7 +383,7 @@ public abstract class AugmentedAutofillService extends Service {
         }
     }
 
-    /** @hide */
+    @Hide
     static final class AutofillProxy {
 
         static final int REPORT_EVENT_NO_RESPONSE = 1;

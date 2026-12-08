@@ -19,16 +19,19 @@ package android.view;
 import static android.graphics.PointProto.X;
 import static android.graphics.PointProto.Y;
 import static android.util.SequenceUtils.getInitSeq;
-import static android.internal.perfetto.protos.Insetssourcecontrol.InsetsSourceControlProto.LEASH;
-import static android.internal.perfetto.protos.Insetssourcecontrol.InsetsSourceControlProto.POSITION;
-import static android.internal.perfetto.protos.Insetssourcecontrol.InsetsSourceControlProto.TYPE_NUMBER;
 
+import static com.android.internal.tracing.winscope.protos.Insetssourcecontrol.InsetsSourceControlProto.LEASH;
+import static com.android.internal.tracing.winscope.protos.Insetssourcecontrol.InsetsSourceControlProto.POSITION;
+import static com.android.internal.tracing.winscope.protos.Insetssourcecontrol.InsetsSourceControlProto.TYPE_NUMBER;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Insets;
 import android.graphics.Point;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.tracing.changelogging.TrackedField;
 import android.util.proto.ProtoOutputStream;
 import android.view.WindowInsets.Type.InsetsType;
 import android.view.inputmethod.ImeTracker;
@@ -40,18 +43,19 @@ import java.util.function.Consumer;
 
 /**
  * Represents a parcelable object to allow controlling a single {@link InsetsSource}.
- *
- * @hide
  */
+@Hide
 public class InsetsSourceControl implements Parcelable {
 
     private final int mId;
     @InsetsType
+    @TrackedField(proto = TYPE_NUMBER)
     private final int mType;
     @Nullable
     private final SurfaceControl mLeash;
     private final boolean mInitiallyVisible;
     @NonNull
+    @TrackedField(proto = POSITION)
     private final Point mSurfacePosition;
 
     // This is used while playing an insets animation regardless of the relative frame. This would
@@ -232,8 +236,9 @@ public class InsetsSourceControl implements Parcelable {
 
     @Override
     public int hashCode() {
-        return Objects.hash(mId, mType, mLeash, mInitiallyVisible, mSurfacePosition, mInsetsHint,
-                mSkipAnimationOnce, mImeStatsToken);
+        final int leashHash = (mLeash != null) ? mLeash.getSurfaceHashCode() : 0;
+        return Objects.hash(mId, mType, leashHash, mInitiallyVisible, mSurfacePosition, mInsetsHint,
+                mSkipAnimationOnce);
     }
 
     @Override

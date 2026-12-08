@@ -18,10 +18,12 @@ package android.view.inputmethod;
 
 import android.Manifest;
 import android.annotation.AnyThread;
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
 import android.annotation.RequiresPermission;
 import android.os.RemoteException;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.view.IInputMethodManager;
 
@@ -29,9 +31,9 @@ import java.util.function.Consumer;
 
 /**
  * Defines a set of static methods that can be used globally by framework classes.
- *
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass(comment = "Delegate to IInputMethodManagerGlobalInvoker, which is noop")
 public class InputMethodManagerGlobal {
     /**
      * @return {@code true} if IME tracing is currently is available.

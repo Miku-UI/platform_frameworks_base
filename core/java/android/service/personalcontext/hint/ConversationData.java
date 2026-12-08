@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -30,19 +31,18 @@ import android.service.personalcontext.Flags;
 import android.view.autofill.AutofillId;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /**
  * A snapshot of a conversation's data at a specific moment in time.
  *
- * <p>This data originates from the Android Content Capture API and represents the state of a
- * conversation as displayed on-screen in a messaging application. It includes not only the visible
+ * <p>This data represents the state of a conversation as displayed on-screen in a messaging
+ * application. It includes not only the visible
  * {@link ChatMessageData chat messages}, but also contextual metadata about the conversation's UI,
  * such as the app's {@link ComponentName}, the conversation title, the text in the input box, and
- * whether the keyboard is visible. This comprehensive snapshot provides the necessary context for
- * on-device models.
- * @hide
+ * whether the keyboard is visible.
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -61,7 +61,7 @@ public final class ConversationData implements Parcelable {
     private final boolean mHasNewMessage;
     private final @NonNull List<ChatMessageData> mChatMessages;
 
-    private ConversationData(
+    ConversationData(
             @Nullable ActivityId activityId,
             @NonNull Instant processingStartTimestamp,
             @NonNull Instant processingEndTimestamp,
@@ -100,30 +100,52 @@ public final class ConversationData implements Parcelable {
         mChatMessages = in.createTypedArrayList(ChatMessageData.CREATOR);
     }
 
-    /**
-     * Returns the id of the activity that contains the conversation.
-     *
-     * @hide
-     */
-    @SystemApi
+    /** Returns the id of the activity that contains the conversation. */
     @Nullable
     public ActivityId getActivityId() {
         return mActivityId;
     }
 
     /**
-     * Returns the timestamp when Content Capture first saw the message and the processing of the
+     * Returns the timestamp when the message was first seen and the processing of the
      * conversation started.
+     *
+     * @deprecated Use {@link #getProcessingStartTimestampMillis()} instead.
      */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getProcessingStartTimestamp() {
         return mProcessingStartTimestamp;
     }
 
-    /** Returns the timestamp when Content Capture finished processing the conversation. */
+    /**
+     * Returns the timestamp when the message was first seen and the processing of the
+     * conversation started in milliseconds since epoch.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getProcessingStartTimestampMillis() {
+        return mProcessingStartTimestamp.toEpochMilli();
+    }
+
+    /**
+     * Returns the timestamp when the conversation processing ended.
+     *
+     * @deprecated Use {@link #getProcessingEndTimestampMillis()} instead.
+     */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getProcessingEndTimestamp() {
         return mProcessingEndTimestamp;
+    }
+
+    /**
+     * Returns the timestamp when the conversation finished processing in milliseconds since epoch.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getProcessingEndTimestampMillis() {
+        return mProcessingEndTimestamp.toEpochMilli();
     }
 
     /** Returns the component name of the activity that contains the conversation. */
@@ -135,8 +157,7 @@ public final class ConversationData implements Parcelable {
     /**
      * Returns the autofill id of the input box in the conversation.
      *
-     * <p>This may be null if Content Capture failed to find the input box or if autofill is
-     * disabled.
+     * <p>This may be null if the input box was not found or if autofill is disabled.
      */
     @Nullable
     public AutofillId getInputBoxAutofillId() {
@@ -156,9 +177,10 @@ public final class ConversationData implements Parcelable {
     }
 
     /**
-     * Returns whether the keyboard was shown at the time Content Capture parsed the conversation.
+     * Returns whether the keyboard was shown at the time the conversation was parsed.
      *
-     * <p>This can be used by the understander as a signal to decide what models to run.
+     * <p>An understander can use this signal to determine how to best present results to avoid
+     * overlapping the keyboard.
      */
     public boolean isKeyboardShown() {
         return mIsKeyboardShown;
@@ -178,7 +200,7 @@ public final class ConversationData implements Parcelable {
      * Returns the chat messages in the conversation.
      *
      * <p>The list will be sorted by order of earliest appearance in the conversation, matching what
-     * the user sees in the UI.
+     * the user sees in the UI. It is possible for this list to be empty.
      */
     @NonNull
     public List<ChatMessageData> getChatMessages() {
@@ -304,7 +326,7 @@ public final class ConversationData implements Parcelable {
         public Builder() {}
 
         /**
-         * Sets whether the keyboard was shown at the time Content Capture parsed the conversation.
+         * Sets whether the keyboard was shown at the time the conversation was parsed.
          *
          * <p>This can be used by the understander as a signal to decide what models to run. Since
          * this state may have changed since the hint was created, renderers should still check if
@@ -344,10 +366,7 @@ public final class ConversationData implements Parcelable {
          * Sets the id of the activity that contains the conversation.
          *
          * <p>This setter is not required to build the {@link ConversationData}.
-         *
-         * @hide
          */
-        @SystemApi
         @NonNull
         public Builder setActivityId(@Nullable ActivityId activityId) {
             mActivityId = activityId;
@@ -355,7 +374,7 @@ public final class ConversationData implements Parcelable {
         }
 
         /**
-         * Sets the timestamp when Content Capture first saw the message and the processing of the
+         * Sets the timestamp when the message was first seen and the processing of the
          * conversation started.
          *
          * <p>This is a required builder input.
@@ -367,7 +386,7 @@ public final class ConversationData implements Parcelable {
         }
 
         /**
-         * Sets the timestamp when Content Capture finished processing the conversation.
+         * Sets the timestamp when processing the conversation finished.
          *
          * <p>This is a required builder input.
          */
@@ -470,6 +489,56 @@ public final class ConversationData implements Parcelable {
                     requireNonNull(
                             mChatMessages, "ConversationData Builder: must use setChatMessages()"));
         }
+    }
+
+    /**
+     * Converts a {@link ConversationData} containing legacy {@link ChatMessageData}
+     * to one containing {@link ChatMessageContextData}.
+     */
+    @Hide
+    @NonNull
+    public ConversationData toContextConversationData() {
+        final List<ChatMessageData> convertedMessages = new ArrayList<>();
+        for (ChatMessageData msg : mChatMessages) {
+            convertedMessages.add(msg.toContextMessageData());
+        }
+        return new ConversationData(
+                mActivityId,
+                mProcessingStartTimestamp,
+                mProcessingEndTimestamp,
+                mComponentName,
+                mInputBoxAutofillId,
+                mInputBoxText,
+                mConversationTitle,
+                mIsKeyboardShown,
+                mIsLastMessageFromTheUser,
+                mHasNewMessage,
+                convertedMessages);
+    }
+
+    /**
+     * Converts a {@link ConversationData} containing {@link ChatMessageContextData}
+     * to legacy {@link ChatMessageData}.
+     */
+    @Hide
+    @NonNull
+    public ConversationData toContentCaptureConversationData() {
+        final List<ChatMessageData> convertedMessages = new ArrayList<>();
+        for (ChatMessageData msg : mChatMessages) {
+            convertedMessages.add(msg.toContentCaptureMessageData());
+        }
+        return new ConversationData(
+                mActivityId,
+                mProcessingStartTimestamp,
+                mProcessingEndTimestamp,
+                mComponentName,
+                mInputBoxAutofillId,
+                mInputBoxText,
+                mConversationTitle,
+                mIsKeyboardShown,
+                mIsLastMessageFromTheUser,
+                mHasNewMessage,
+                convertedMessages);
     }
 
     public static final @NonNull Creator<ConversationData> CREATOR =

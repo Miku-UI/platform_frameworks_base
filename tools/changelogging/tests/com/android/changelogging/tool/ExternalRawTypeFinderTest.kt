@@ -1,0 +1,447 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.changelogging.tool
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.After
+import org.junit.Test
+
+class ExternalRawTypeFinderTest : TestBase() {
+
+    @After
+    fun tearDown() {
+        cleanUpTestEnvironment()
+    }
+
+    @Test
+    fun findExternalTypesRecursively() {
+        val internalCode =
+            """
+            package com.example;
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalA;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                ExternalA mFieldA;
+            }
+        """
+
+        val externalA =
+            """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalB;
+
+            @TrackedType
+            class ExternalA {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_0)
+                ExternalB mFieldB;
+            }
+            """
+
+        val externalB =
+            """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType
+            class ExternalB {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_1)
+                int mFieldInt;
+            }
+            """
+
+        val expectedTypes =
+            listOf(RawType("com.external.ExternalA", isExternal = true, fields = emptyList()))
+
+        check(internalCode, listOf(externalA, externalB), expectedTypes)
+    }
+
+    @Test
+    fun findExternalParentType() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalParent;
+
+            @TrackedType
+            class Input extends ExternalParent {}
+        """
+
+        val externalCode =
+            listOf(
+                """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType
+            class ExternalParent {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_0)
+                int mParentField;
+            }
+        """
+            )
+
+        val expectedType =
+            RawType("com.external.ExternalParent", isExternal = true, fields = emptyList())
+
+        check(internalCode, externalCode, listOf(expectedType))
+    }
+
+    @Test
+    fun circularDependency() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalA;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                ExternalA mExternalA;
+            }
+        """
+
+        val externalA =
+            """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalB;
+
+            @TrackedType
+            class ExternalA {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_0)
+                ExternalB mFieldB;
+            }
+            """
+
+        val externalB =
+            """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalA;
+
+            @TrackedType
+            class ExternalB {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_1)
+                ExternalA mFieldA;
+            }
+            """
+
+        val expectedTypes =
+            listOf(RawType("com.external.ExternalA", isExternal = true, fields = emptyList()))
+
+        check(internalCode, listOf(externalA, externalB), expectedTypes)
+    }
+
+    @Test
+    fun createsDefaultTypeForUnannotatedExternalClass() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.Untracked;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                Untracked mUntracked;
+            }
+        """
+
+        val externalCode =
+            listOf(
+                """
+            package com.external;
+
+            // No @TrackedType and @TrackedField annotations
+            class Untracked {
+                int mField;
+            }
+        """
+            )
+
+        val expectedTypes =
+            listOf(
+                RawType(
+                    "com.external.Untracked",
+                    isExternal = true,
+                    isPolymorphic = false,
+                    fields = emptyList(),
+                )
+            )
+
+        check(internalCode, externalCode, expectedTypes)
+    }
+
+    @Test
+    fun findExternalTypeWithoutAnnotationsIfHardcodedFallbackIsAvailable() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                android.graphics.Rect mRect;
+
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                android.graphics.Point mPoint;
+
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                android.graphics.Insets mInsets;
+            }
+        """
+
+        val externalInsets =
+            """
+            package android.graphics;
+
+            // No @TrackedType or @TrackedField annotations
+            public class Insets {
+            }
+            """
+
+        val externalPoint =
+            """
+            package android.graphics;
+
+            // No @TrackedType or @TrackedField annotations
+            public class Point {
+            }
+            """
+
+        val externalRect =
+            """
+            package android.graphics;
+
+            // No @TrackedType or @TrackedField annotations
+            public class Rect {
+            }
+        """
+
+        val expectedTypes =
+            listOf(
+                RawType("android.graphics.Insets", isExternal = true),
+                RawType("android.graphics.Point", isExternal = true),
+                RawType("android.graphics.Rect", isExternal = true),
+            )
+
+        check(internalCode, listOf(externalInsets, externalPoint, externalRect), expectedTypes)
+    }
+
+    @Test
+    fun preferActualTypeOverHardcodedFallback() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import android.graphics.Insets;
+
+            @TrackedType
+            class Internal {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                Insets mRect;
+            }
+        """
+
+        val externalCode =
+            listOf(
+                """
+            package android.graphics;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType
+            public class Insets {
+                @TrackedField(proto = android.protos.WindowStateProto.SIMPLE_FIELD_0)
+                public int left;
+            }
+        """
+            )
+
+        val expectedTypes =
+            listOf(RawType("android.graphics.Insets", isExternal = true, fields = emptyList()))
+
+        check(internalCode, externalCode, expectedTypes)
+    }
+
+    @Test
+    fun findExternalTypeWithTransform() {
+        val internalCode =
+            """
+            package com.example;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalWithTransform;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                ExternalWithTransform mField;
+            }
+        """
+
+        val externalCode =
+            listOf(
+                """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType
+            public class ExternalWithTransform {
+                @TrackedField(
+                    proto = android.protos.WindowStateProto.SIMPLE_FIELD_0,
+                    transform = android.tracing.changelogging.TrackedField.Transform.IDENTITY_HASH
+                )
+                public Object mField;
+            }
+        """
+            )
+
+        val expectedTypes =
+            listOf(
+                RawType(
+                    "com.external.ExternalWithTransform",
+                    isExternal = true,
+                    fields = emptyList(),
+                )
+            )
+
+        check(internalCode, externalCode, expectedTypes)
+    }
+
+    @Test
+    fun findExternalTypesWithIdentityHashProto() {
+        val internalCode =
+            """
+            package com.example;
+            import android.tracing.changelogging.TrackedField;
+            import android.tracing.changelogging.TrackedType;
+            import com.external.ExternalA;
+
+            @TrackedType
+            class Input {
+                @TrackedField(proto = android.protos.WindowStateProto.NESTED_FIELD)
+                ExternalA mFieldA;
+            }
+            """
+
+        val externalCode =
+            listOf(
+                """
+            package com.external;
+
+            import android.tracing.changelogging.TrackedType;
+
+            @TrackedType(
+                identityHashProto = {
+                    android.protos.WindowStateProto.IDENTIFIER,
+                    android.protos.WindowStateProto.HASH_CODE
+                }
+            )
+            public class ExternalA {
+            }
+            """
+            )
+
+        val expectedTypes =
+            listOf(
+                RawType(
+                    "com.external.ExternalA",
+                    isExternal = true,
+                    identityHashProto = listOf("13L", "14L"),
+                )
+            )
+
+        check(internalCode, externalCode, expectedTypes)
+    }
+
+    @Test
+    fun crashOnMissingExternalType() {
+        val inputTypes =
+            listOf(
+                RawType(
+                    classFqn = "com.example.Input",
+                    fields =
+                        listOf(
+                            RawType.Field(
+                                "mMissing",
+                                "com.external.MissingType",
+                                isNested = true,
+                                nullable = true,
+                                proto = listOf("0L"),
+                            )
+                        ),
+                )
+            )
+
+        val internalCode = "package com.example; class Input {}"
+        val uutPsi = setUpTestEnvironment(internalCode, emptyList())
+        val externalFinder = ExternalRawTypeFinder(uutPsi.project)
+
+        try {
+            externalFinder.find(inputTypes)
+            org.junit.Assert.fail("Expected exception")
+        } catch (e: IllegalArgumentException) {
+            assertThat(e.message)
+                .contains("Cannot resolve external type 'com.external.MissingType'")
+        }
+    }
+
+    private fun check(
+        internalCode: String,
+        externalCode: List<String> = emptyList(),
+        expectedTypes: List<RawType>,
+    ) {
+        val uutPsi = setUpTestEnvironment(internalCode, externalCode)
+        val internalFinder = InternalRawTypeFinder()
+        val inputTypes = internalFinder.find(uutPsi)
+        val externalFinder = ExternalRawTypeFinder(uutPsi.project)
+        val actualTypes = externalFinder.find(inputTypes)
+        assertThat(actualTypes).containsExactlyElementsIn(expectedTypes)
+    }
+}

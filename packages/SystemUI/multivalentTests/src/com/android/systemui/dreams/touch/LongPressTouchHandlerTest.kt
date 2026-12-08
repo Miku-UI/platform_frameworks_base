@@ -17,11 +17,14 @@ package com.android.systemui.dreams.touch
 
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.logging.UiEventLogger
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.ambient.touch.TouchHandler
 import com.android.systemui.dreams.DreamOverlayContainerView
+import com.android.systemui.dreams.ui.metrics.DreamSwitcherUiEvent
 import com.android.systemui.dreams.ui.viewmodel.dreamDialogController
 import com.android.systemui.dreams.ui.viewmodel.fake
 import com.android.systemui.haptics.fake
@@ -29,6 +32,7 @@ import com.android.systemui.haptics.vibratorHelper
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
+import com.android.systemui.shared.system.InputChannelCompat
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -50,6 +54,11 @@ class LongPressTouchHandlerTest : SysuiTestCase() {
     private val Kosmos.containerView: DreamOverlayContainerView by
         Kosmos.Fixture { DreamOverlayContainerView(context, null) }
 
+    private val Kosmos.inputListenerCaptor by
+        Kosmos.Fixture { argumentCaptor<InputChannelCompat.InputEventListener>() }
+
+    private val Kosmos.uiEventLogger: UiEventLogger by Kosmos.Fixture { mock() }
+
     private val Kosmos.underTest: LongPressTouchHandler by
         Kosmos.Fixture {
             LongPressTouchHandler(
@@ -57,6 +66,7 @@ class LongPressTouchHandlerTest : SysuiTestCase() {
                 containerView,
                 dreamDialogController,
                 dreamTouchHandlerLogger,
+                uiEventLogger,
             )
         }
 
@@ -69,7 +79,35 @@ class LongPressTouchHandlerTest : SysuiTestCase() {
 
             // THEN a listener is registered
             verify(session).registerGestureListener(gestureListenerCaptor.capture())
+            verify(session).registerInputListener(inputListenerCaptor.capture())
             assertThat(gestureListenerCaptor.firstValue).isNotNull()
+            assertThat(inputListenerCaptor.firstValue).isNotNull()
+        }
+
+    @Test
+    fun onUp_popsSession() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+
+            // Up event
+            val upEvent = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, 0f, 0f, 0)
+            inputListenerCaptor.firstValue.onInputEvent(upEvent)
+
+            verify(session).pop()
+        }
+
+    @Test
+    fun onCancel_popsSession() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+
+            // Cancel event
+            val cancelEvent = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            inputListenerCaptor.firstValue.onInputEvent(cancelEvent)
+
+            verify(session).pop()
         }
 
     @Test
@@ -84,6 +122,9 @@ class LongPressTouchHandlerTest : SysuiTestCase() {
 
             // THEN the switcher is shown
             assertThat(dreamDialogController.fake.dialogShowing).isTrue()
+
+            // THEN the event is logged
+            verify(uiEventLogger).log(DreamSwitcherUiEvent.DREAM_SWITCHER_LONG_PRESS)
         }
 
     @Test

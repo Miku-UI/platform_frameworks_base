@@ -18,19 +18,26 @@ package com.android.systemui.screencapture.record.ui.compose
 
 import androidx.compose.animation.core.Transition
 import com.android.systemui.kosmos.Kosmos
-import com.android.systemui.screencapture.record.smallscreen.ui.compose.SmallScreenCaptureRecordContent
+import com.android.systemui.screencapture.record.domain.interactor.screenCaptureRecordFeaturesInteractor
+import com.android.systemui.screencapture.record.smallscreen.ui.compose.LegacySmallScreenCaptureRecordContent
+import com.android.systemui.screencapture.record.smallscreen.ui.compose.smallScreenCaptureRecordContent
 import com.android.systemui.screencapture.record.smallscreen.ui.viewmodel.smallScreenCaptureRecordViewModelFactory
 import com.android.systemui.screencapture.record.ui.viewmodel.screenCaptureRecordViewModelFactory
+import com.android.systemui.screencapture.ui.viewmodel.ScreenCaptureUiDialogVisibilityState
 
-fun Kosmos.screenCaptureRecordContent(transition: Transition<Boolean>): ScreenCaptureRecordContent =
+fun Kosmos.screenCaptureRecordContent(
+    transition: Transition<ScreenCaptureUiDialogVisibilityState>
+): ScreenCaptureRecordContent =
     ScreenCaptureRecordContent(
         screenCaptureRecordViewModelFactory = screenCaptureRecordViewModelFactory,
         largeScreenCaptureContent = { error("not yet implemented") },
-        smallScreenCaptureRecordContent = {
-            SmallScreenCaptureRecordContent(
+        screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
+        legacySmallScreenCaptureRecordContent = {
+            LegacySmallScreenCaptureRecordContent(
                 window = null,
                 visibilityTransition = transition,
                 viewModelFactory = smallScreenCaptureRecordViewModelFactory,
             )
         },
+        smallScreenCaptureRecordContent = { smallScreenCaptureRecordContent(transition) },
     )

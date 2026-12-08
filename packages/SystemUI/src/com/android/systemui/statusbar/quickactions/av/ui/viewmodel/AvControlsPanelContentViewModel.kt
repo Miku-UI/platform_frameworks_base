@@ -16,7 +16,9 @@
 
 package com.android.systemui.statusbar.quickactions.av.ui.viewmodel
 
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
+import android.content.Context
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.DisplayAwareStatusBar
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.DesktopEffectInteractor
@@ -39,8 +41,11 @@ constructor(
     val studioLookButtonViewModelFactory: StudioLookButtonViewModel.Factory,
     val blurButtonViewModelFactory: BlurButtonViewModel.Factory,
     val studioMicViewModelFactory: StudioMicViewModel.Factory,
+    val studioMicButtonViewModelFactory: StudioMicButtonViewModel.Factory,
     val liveCaptionsViewModelFactory: LiveCaptionsViewModel.Factory,
     val cameraFramingViewModelFactory: CameraFramingViewModel.Factory,
+    val privacyButtonsViewModelFactory: PrivacyButtonsViewModel.Factory,
+    @DisplayAwareStatusBar val context: Context,
     @Assisted val setCurrentPage: (PageType) -> Unit,
 ) : HydratedActivatable() {
 
@@ -55,7 +60,12 @@ constructor(
             avControlsChipInteractor.model.map { it.sensorActivityModel },
             desktopEffectInteractor.model.map { isEffectSupported(it) },
         ) { sensorActivityModel, supported ->
-            supported &&
+            val enableDesktopVCEffects =
+                context.resources.getBoolean(
+                    com.android.systemui.res.R.bool.config_enableDesktopVCEffects
+                )
+            enableDesktopVCEffects &&
+                supported &&
                 when (sensorActivityModel) {
                     is SensorActivityModel.Active ->
                         when (sensorActivityModel.sensors) {
@@ -89,8 +99,18 @@ constructor(
 
     /** True if live captions button should be displayed */
     val showLiveCaptionsButton: Boolean by
-        desktopEffectInteractor.model
-            .map { it.liveCaptionsSupported }
+        combine(
+                avControlsChipInteractor.model.map { it.sensorActivityModel },
+                desktopEffectInteractor.model.map { it.liveCaptionsSupported },
+            ) { sensorActivityModel, supported ->
+                val enableDesktopVCEffects =
+                    context.resources.getBoolean(
+                        com.android.systemui.res.R.bool.config_enableDesktopVCEffects
+                    )
+                enableDesktopVCEffects &&
+                    supported &&
+                    sensorActivityModel is SensorActivityModel.Active
+            }
             .hydratedStateOf(initialValue = false)
 
     /** A factory to be used to create view model instances. */

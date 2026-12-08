@@ -24,7 +24,6 @@ import static android.content.pm.PackageManager.DELETE_KEEP_DATA;
 import static android.content.pm.PackageManager.DELETE_SUCCEEDED;
 import static android.content.pm.PackageManager.MATCH_KNOWN_PACKAGES;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
-import static android.os.Process.SYSTEM_UID;
 import static android.os.UserHandle.USER_ALL;
 
 import static com.android.server.pm.PackageManagerService.DEBUG_COMPRESSION;
@@ -38,7 +37,6 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SpecialUsers.CanBeALL;
 import android.annotation.UserIdInt;
-import android.app.AppLockInternal;
 import android.app.AppOpsManager;
 import android.app.ApplicationExitInfo;
 import android.content.Intent;
@@ -68,7 +66,6 @@ import android.util.SparseBooleanArray;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.Preconditions;
-import com.android.server.LocalServices;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.ArchiveState;
 import com.android.server.pm.pkg.PackageStateInternal;
@@ -138,19 +135,30 @@ final class DeletePackageHelper {
         final SparseArray<TempUserState> priorUserStates;
 
         final boolean isInstallerPackage;
+        final boolean isUninstallingRegisteredAppStore;
         /** enabled state of the uninstalled application */
         synchronized (mPm.mLock) {
             final Computer computer = mPm.snapshotComputer();
             uninstalledPs = mPm.mSettings.getPackageLPr(packageName);
             if (uninstalledPs == null) {
                 Slog.w(TAG, "Not removing non-existent package " + packageName);
+                // Log failure: package does not exist on the device.
+                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
             }
+            final int userForUid = removeUser == USER_ALL ? UserHandle.USER_SYSTEM : userId;
+            final int uninstalledUid = UserHandle.getUid(userForUid, uninstalledPs.getAppId());
+            isUninstallingRegisteredAppStore =
+                    computer.checkUidPermission(
+                            Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                            uninstalledUid) == PackageManager.PERMISSION_GRANTED;
 
             if (versionCode != PackageManager.VERSION_CODE_HIGHEST
                     && uninstalledPs.getVersionCode() != versionCode) {
                 Slog.w(TAG, "Not removing package " + packageName + " with versionCode "
                         + uninstalledPs.getVersionCode() + " != " + versionCode);
+                // Log failure: requested version code does not match the installed version code.
+                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
             }
 
@@ -162,6 +170,10 @@ final class DeletePackageHelper {
                     Slog.w(TAG, "Not removing package " + packageName
                             + " as only admin user (or their profile) may downgrade system apps");
                     EventLog.writeEvent(0x534e4554, "170646036", -1, packageName);
+                    // Log failure: non-admin user (or profile) is restricted
+                    // from downgrading system apps.
+                    PackageMetrics.onUninstallFailed(
+                            packageName, uninstalledPs.getVersionCode(), userId);
                     return PackageManager.DELETE_FAILED_USER_RESTRICTED;
                 }
             }
@@ -218,6 +230,10 @@ final class DeletePackageHelper {
                                     + " hosting lib " + libraryInfo.getName() + " version "
                                     + libraryInfo.getLongVersion() + " used by " + libClientPackages
                                     + " for user " + currUserId);
+                            // Log failure: package is a shared library that
+                            // is currently used by other installed apps.
+                            PackageMetrics.onUninstallFailed(
+                                    packageName, uninstalledPs.getVersionCode(), userId);
                             return PackageManager.DELETE_FAILED_USED_SHARED_LIBRARY;
                         }
                     }
@@ -245,11 +261,14 @@ final class DeletePackageHelper {
 
             isInstallerPackage = mPm.mSettings.isInstallerPackage(packageName);
         }
+        mPm.maybeCacheAppLockState(packageName,
+                removeUser == USER_ALL ? allUsers : new int[]{userId});
 
         try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
             if (DEBUG_REMOVE) Slog.d(TAG, "deletePackageX: pkg=" + packageName + " user=" + userId);
             try (PackageFreezer freezer = mPm.freezePackageForDelete(packageName, freezeUser,
-                    deleteFlags, "deletePackageX", ApplicationExitInfo.REASON_OTHER)) {
+                    deleteFlags, "deletePackageX", ApplicationExitInfo.REASON_OTHER,
+                    ApplicationExitInfo.SUBREASON_PACKAGE_DELETED)) {
                 res = deletePackageLIF(packageName, UserHandle.of(removeUser), true, allUsers,
                         deleteFlags | PackageManager.DELETE_CHATTY, info, true, callingUid);
             }
@@ -273,12 +292,22 @@ final class DeletePackageHelper {
         }
 
         if (res) {
+            if (!info.mIsUpdate && info.mRemovedUsers != null) {
+                mPm.clearRegisteredAppStoreTransitionState(packageName, info.mRemovedUsers);
+            }
             final boolean killApp = (deleteFlags & PackageManager.DELETE_DONT_KILL_APP) == 0;
             final boolean isArchived = (deleteFlags & PackageManager.DELETE_ARCHIVE) != 0;
             mBroadcastHelper.sendPackageRemovedBroadcasts(info, mPm, killApp,
                     removedBySystem, isArchived);
             mBroadcastHelper.sendSystemPackageUpdatedBroadcasts(info);
-            PackageMetrics.onUninstallSucceeded(info, deleteFlags, removeUser);
+            PackageMetrics.onUninstallSucceeded(info, deleteFlags, removeUser,
+                    isUninstallingRegisteredAppStore, callingUid);
+        } else {
+            // Log failure: low-level package deletion (deletePackageLIF) failed.
+            PackageMetrics.onUninstallFailed(
+                    packageName,
+                    uninstalledPs != null ? uninstalledPs.getVersionCode() : 0L,
+                    userId);
         }
 
         // Force a gc to clear up things.
@@ -416,8 +445,8 @@ final class DeletePackageHelper {
      */
     @Nullable
     public static DeletePackageAction mayDeletePackageLocked(@NonNull PackageRemovedInfo outInfo,
-            PackageSetting ps, @Nullable PackageSetting disabledPs,
-            int flags, UserHandle user, int callingUid) {
+            @Nullable PackageSetting ps, @Nullable PackageSetting disabledPs,
+            int flags, @Nullable UserHandle user, int callingUid) {
         if (ps == null) {
             return null;
         }
@@ -655,7 +684,8 @@ final class DeletePackageHelper {
                     archiveState,
                     appLockEnablementState,
                     PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET,
-                    PackageManager.PERSONAL_CONTEXT_MODE_UNSET);
+                    PackageManager.PERSONAL_CONTEXT_MODE_UNSET,
+                    PackageManager.REGISTERED_APP_STORE_STATUS_NO_CHANGE);
 
             if (ps.isSystem()) {
                 PackageManagerServiceUtils.logCriticalInfo(Log.INFO,
@@ -734,28 +764,12 @@ final class DeletePackageHelper {
         final String packageName = versionedPackage.getPackageName();
         final long versionCode = versionedPackage.getLongVersionCode();
 
-        if (android.security.Flags.appLockApis() && android.security.Flags.appLockCore()) {
-            final boolean isAppLockEnabled = LocalServices.getService(AppLockInternal.class)
-                    .isPackageAppLockEnabled(packageName, userId);
-            if (isAppLockEnabled && callingUid != SYSTEM_UID) {
-                mPm.mHandler.post(() -> {
-                    try {
-                        Slog.w(TAG, "Not removing package " + packageName
-                                    + ": protected by App Lock");
-                        observer.onPackageDeleted(
-                                packageName, PackageManager.DELETE_FAILED_INTERNAL_ERROR,
-                                "protected by App Lock");
-                    } catch (RemoteException e) {
-                        // no-op
-                    }
-                });
-                return;
-            }
-        }
-
         try {
             if (mPm.mInjector.getLocalService(ActivityTaskManagerInternal.class)
                     .isBaseOfLockedTask(packageName)) {
+                // Log failure: package uninstallation is blocked because
+                // the app is currently pinned/locked.
+                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
                 observer.onPackageDeleted(
                         packageName, PackageManager.DELETE_FAILED_APP_PINNED, null);
                 EventLog.writeEvent(0x534e4554, "127605586", -1, "");
@@ -807,44 +821,71 @@ final class DeletePackageHelper {
             // uninstalled from that user, or from any users if DELETE_ALL_USERS flag is passed.
             for (int user : users) {
                 if (mPm.isPackageDeviceAdmin(packageName, user)) {
-                    mPm.mHandler.post(() -> {
-                        try {
-                            Slog.w(TAG, "Not removing package " + packageName
-                                    + ": has active device admin");
-                            observer.onPackageDeleted(packageName,
-                                    PackageManager.DELETE_FAILED_DEVICE_POLICY_MANAGER, null);
-                        } catch (RemoteException e) {
-                            // no-op
-                        }
-                    });
+                    mPm.mHandler.post(
+                            () -> {
+                                try {
+                                    Slog.w(
+                                            TAG,
+                                            "Not removing package "
+                                                    + packageName
+                                                    + ": has active device admin");
+                                    // Log failure: package has active device admin protection.
+                                    PackageMetrics.onUninstallFailed(
+                                            packageName, versionCode, userId);
+                                    observer.onPackageDeleted(
+                                            packageName,
+                                            PackageManager.DELETE_FAILED_DEVICE_POLICY_MANAGER,
+                                            null);
+                                } catch (RemoteException e) {
+                                    // no-op
+                                }
+                            });
                     return;
                 }
                 if (mPm.mProtectedPackages.isPackageDataProtected(user, packageName)) {
-                    mPm.mHandler.post(() -> {
-                        try {
-                            Slog.w(TAG, "Attempted to delete protected package: " + packageName);
-                            observer.onPackageDeleted(packageName,
-                                    PackageManager.DELETE_FAILED_INTERNAL_ERROR, null);
-                        } catch (RemoteException re) {
-                            // no-op
-                        }
-                    });
+                    mPm.mHandler.post(
+                            () -> {
+                                try {
+                                    Slog.w(
+                                            TAG,
+                                            "Attempted to delete protected package: "
+                                                    + packageName);
+                                    // Log failure: package is data-protected.
+                                    PackageMetrics.onUninstallFailed(
+                                            packageName, versionCode, userId);
+                                    observer.onPackageDeleted(
+                                            packageName,
+                                            PackageManager.DELETE_FAILED_INTERNAL_ERROR,
+                                            null);
+                                } catch (RemoteException re) {
+                                    // no-op
+                                }
+                            });
                     return;
                 }
 
-                if (Flags.protectSystemRequiredPackages()
-                        && mPm.isRequiredSystemPackageThatCallerCannotControl(
+                if (mPm.isRequiredSystemPackageThatCallerCannotControl(
                                 snapshot, packageName, callingUid)) {
-                    mPm.mHandler.post(() -> {
-                        try {
-                            Slog.w(TAG, "Attempted to delete system required package: "
-                                    + packageName + ", callingUid: " + callingUid);
-                            observer.onPackageDeleted(packageName,
-                                    PackageManager.DELETE_FAILED_INTERNAL_ERROR, null);
-                        } catch (RemoteException re) {
-                            // no-op
-                        }
-                    });
+                    mPm.mHandler.post(
+                            () -> {
+                                try {
+                                    Slog.w(
+                                            TAG,
+                                            "Attempted to delete system required package: "
+                                                    + packageName
+                                                    + ", callingUid: "
+                                                    + callingUid);
+                                    // Log failure: package is a required system package.
+                                    PackageMetrics.onUninstallFailed(
+                                            packageName, versionCode, userId);
+                                    observer.onPackageDeleted(
+                                            packageName,
+                                            PackageManager.DELETE_FAILED_INTERNAL_ERROR,
+                                            null);
+                                } catch (RemoteException re) {
+                                    // no-op
+                                }
+                            });
                     return;
                 }
             }
@@ -853,24 +894,32 @@ final class DeletePackageHelper {
         }
 
         if (mPm.isUserRestricted(userId, UserManager.DISALLOW_UNINSTALL_APPS)) {
-            mPm.mHandler.post(() -> {
-                try {
-                    observer.onPackageDeleted(packageName,
-                            PackageManager.DELETE_FAILED_USER_RESTRICTED, null);
-                } catch (RemoteException re) {
-                }
-            });
+            mPm.mHandler.post(
+                    () -> {
+                        try {
+                            // Log failure: user is restricted from uninstalling apps.
+                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
+                            observer.onPackageDeleted(
+                                    packageName,
+                                    PackageManager.DELETE_FAILED_USER_RESTRICTED,
+                                    null);
+                        } catch (RemoteException re) {
+                        }
+                    });
             return;
         }
 
         if (!deleteAllUsers && snapshot.getBlockUninstallForUser(internalPackageName, userId)) {
-            mPm.mHandler.post(() -> {
-                try {
-                    observer.onPackageDeleted(packageName,
-                            PackageManager.DELETE_FAILED_OWNER_BLOCKED, null);
-                } catch (RemoteException re) {
-                }
-            });
+            mPm.mHandler.post(
+                    () -> {
+                        try {
+                            // Log failure: uninstall is blocked for user by owner/admin.
+                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
+                            observer.onPackageDeleted(
+                                    packageName, PackageManager.DELETE_FAILED_OWNER_BLOCKED, null);
+                        } catch (RemoteException re) {
+                        }
+                    });
             return;
         }
 

@@ -18,6 +18,7 @@ package android.hardware.usb;
 
 import android.annotation.CheckResult;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,8 +37,6 @@ import java.util.List;
 
 /**
  * Describes the status of a USB port.
- *
- * @hide
  */
 @Immutable
 @SystemApi
@@ -141,9 +140,8 @@ public final class UsbPortStatus implements Parcelable {
      * <p> Implies that the port supports the {@link #POWER_ROLE_SOURCE} and
      * {@link #DATA_ROLE_HOST} combination of roles and the {@link #POWER_ROLE_SINK} and
      * {@link #DATA_ROLE_DEVICE} combination of roles (and possibly others as well).
-     *
-     * @hide
      */
+    @Hide
     public static final int MODE_DUAL = MODE_UFP | MODE_DFP;
 
     /**
@@ -158,61 +156,61 @@ public final class UsbPortStatus implements Parcelable {
 
    /**
      * Contaminant presence detection not supported by the device.
-     * @hide
      */
+   @Hide
     public static final int CONTAMINANT_DETECTION_NOT_SUPPORTED = 0;
 
     /**
      * Contaminant presence detection supported but disabled.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_DETECTION_DISABLED = 1;
 
     /**
      * Contaminant presence enabled but not detected.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_DETECTION_NOT_DETECTED = 2;
 
     /**
      * Contaminant presence enabled and detected.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_DETECTION_DETECTED = 3;
 
     /**
      * Contaminant protection - No action performed upon detection of
      * contaminant presence.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_PROTECTION_NONE = 0;
 
     /**
      * Contaminant protection - Port is forced to sink upon detection of
      * contaminant presence.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_PROTECTION_SINK = 1 << 0;
 
     /**
      * Contaminant protection - Port is forced to source upon detection of
      * contaminant presence.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_PROTECTION_SOURCE = 1 << 1;
 
     /**
      * Contaminant protection - Port is disabled upon detection of
      * contaminant presence.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_PROTECTION_FORCE_DISABLE = 1 << 2;
 
     /**
      * Contaminant protection - Port is disabled upon detection of
      * contaminant presence.
-     * @hide
      */
+    @Hide
     public static final int CONTAMINANT_PROTECTION_DISABLED = 1 << 3;
 
     /**
@@ -401,28 +399,24 @@ public final class UsbPortStatus implements Parcelable {
      * <b><Note:</b> The BC 1.2 specification can be found <a href="https://www.usb.org/document-library/battery-charging-v12-spec-and-adopters-agreement">here</a>
      *
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     public static final int BC12_TYPE_UNKNOWN = 0;
 
     /**
      * Indicates that the BC 1.2 charger type is a Standard Downstream Port (SDP) as defined by
      * the BC 1.2 specification.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     public static final int BC12_TYPE_SDP = 1;
 
     /**
      * Indicates that the BC 1.2 charger type is Charging Downstream Port (CDP) as defined by the
      * BC 1.2 specification.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     public static final int BC12_TYPE_CDP = 2;
 
     /**
      * Indicates that the BC 1.2 charger type is Dedicated Charging Port (DCP) as defined by the
      * BC 1.2 specification.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     public static final int BC12_TYPE_DCP = 3;
 
     @IntDef(prefix = { "CONTAMINANT_DETECTION_" }, value = {
@@ -478,7 +472,7 @@ public final class UsbPortStatus implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     @interface PlugState{}
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "DATA_STATUS_" }, flag = true, value = {
             DATA_STATUS_UNKNOWN,
             DATA_STATUS_ENABLED,
@@ -493,7 +487,7 @@ public final class UsbPortStatus implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     @interface UsbDataStatus{}
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "POWER_BRICK_STATUS_" }, value = {
             POWER_BRICK_STATUS_UNKNOWN,
             POWER_BRICK_STATUS_DISCONNECTED,
@@ -511,7 +505,7 @@ public final class UsbPortStatus implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     @interface Bc12Type{}
 
-    /** @hide */
+    @Hide
     public UsbPortStatus(Builder builder) {
         int portIndex;
         int partnerIndex;
@@ -556,7 +550,7 @@ public final class UsbPortStatus implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     public UsbPortStatus(int currentMode, int currentPowerRole, int currentDataRole,
             int supportedRoleCombinations, int contaminantProtectionStatus,
             int contaminantDetectionStatus, @UsbDataStatus int usbDataStatus,
@@ -600,7 +594,7 @@ public final class UsbPortStatus implements Parcelable {
         mPortSourcePowerProfileMatches = Collections.emptyList();
     }
 
-    /** @hide */
+    @Hide
     public UsbPortStatus(int currentMode, int currentPowerRole, int currentDataRole,
             int supportedRoleCombinations, int contaminantProtectionStatus,
             int contaminantDetectionStatus, @UsbDataStatus int usbDataStatus,
@@ -612,7 +606,7 @@ public final class UsbPortStatus implements Parcelable {
                 new int[] {}, PLUG_STATE_UNKNOWN, null);
     }
 
-    /** @hide */
+    @Hide
     public UsbPortStatus(int currentMode, int currentPowerRole, int currentDataRole,
             int supportedRoleCombinations, int contaminantProtectionStatus,
             int contaminantDetectionStatus) {
@@ -625,7 +619,7 @@ public final class UsbPortStatus implements Parcelable {
     /**
      * Returns true if there is anything connected to the port.
      *
-     * @return {@code true} iff there is anything connected to the port.
+     * @return {@code true} if there is anything connected to the port.
      */
     public boolean isConnected() {
         return mCurrentMode != 0;
@@ -701,18 +695,16 @@ public final class UsbPortStatus implements Parcelable {
 
     /**
      * Returns contaminant detection status.
-     *
-     * @hide
      */
+    @Hide
     public @ContaminantDetectionStatus int getContaminantDetectionStatus() {
         return mContaminantDetectionStatus;
     }
 
     /**
      * Returns contamiant protection status.
-     *
-     * @hide
      */
+    @Hide
     public @ContaminantProtectionStatus int getContaminantProtectionStatus() {
         return mContaminantProtectionStatus;
     }
@@ -776,9 +768,9 @@ public final class UsbPortStatus implements Parcelable {
     }
 
     /**
-     * Returns the DisplayPortInfo of the USB Port, if applicable.
+     * Returns the DisplayPortAltModeInfo of the USB Port, if applicable.
      *
-     * @return an instance of type DisplayPortInfo
+     * @return an instance of type DisplayPortAltModeInfo
      *         or null if not applicable.
      */
     @Nullable
@@ -794,7 +786,6 @@ public final class UsbPortStatus implements Parcelable {
      *          the USB port is capable of reporting the port partner BC 1.2 type,
      *          {@link #BC12_TYPE_UNKNOWN} otherwise.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     public @Bc12Type int getPartnerBc12Type() {
         return mPartnerBc12Type;
     }
@@ -807,7 +798,6 @@ public final class UsbPortStatus implements Parcelable {
      * corresponds to. The list will be empty if the USB port does not support reporting
      * power profiles, or if the USB port does not sink power over USB.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     @NonNull
     public List<PowerProfileInfo> getPortSinkPowerProfiles() {
         return Collections.unmodifiableList(mPortSinkPowerProfiles);
@@ -821,7 +811,6 @@ public final class UsbPortStatus implements Parcelable {
      * corresponds to. The list will be empty if the USB port does not support reporting
      * power profiles, or if the USB port does not source power over USB.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     @NonNull
     public List<PowerProfileInfo> getPortSourcePowerProfiles() {
         return Collections.unmodifiableList(mPortSourcePowerProfiles);
@@ -836,7 +825,6 @@ public final class UsbPortStatus implements Parcelable {
      * does not support reporting power profiles, or if the USB port partner does not sink
      * power over USB.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     @NonNull
     public List<PowerProfileInfo> getPartnerSinkPowerProfiles() {
         return Collections.unmodifiableList(mPartnerSinkPowerProfiles);
@@ -851,13 +839,12 @@ public final class UsbPortStatus implements Parcelable {
      * does not support reporting power profiles, or if the USB port partner does not source
      * power over USB.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
     @NonNull
     public List<PowerProfileInfo> getPartnerSourcePowerProfiles() {
         return Collections.unmodifiableList(mPartnerSourcePowerProfiles);
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public String getPowerProfileInfoString() {
         StringBuilder mString = new StringBuilder(" mPortSinkPowerProfiles={");
@@ -1031,9 +1018,8 @@ public final class UsbPortStatus implements Parcelable {
 
     /**
      * Builder is used to create {@link UsbPortStatus} objects.
-     *
-     * @hide
      */
+    @Hide
     public static final class Builder {
         private @UsbPortMode int mCurrentMode;
         private @UsbPowerRole int mCurrentPowerRole;
@@ -1183,7 +1169,7 @@ public final class UsbPortStatus implements Parcelable {
         }
 
         /**
-         * Sets the plug orientation of {@link UsbPortStatus}
+         * Sets the DisplayPort Alt Mode info of {@link UsbPortStatus}
          *
          * @return Instance of {@link Builder}
          */

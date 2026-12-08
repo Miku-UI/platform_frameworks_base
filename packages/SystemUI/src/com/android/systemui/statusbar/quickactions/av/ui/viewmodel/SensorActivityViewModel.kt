@@ -18,11 +18,12 @@ package com.android.systemui.statusbar.quickactions.av.ui.viewmodel
 
 import android.graphics.drawable.Drawable
 import androidx.compose.runtime.getValue
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
+import com.android.systemui.display.dagger.DisplayAware
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
 import com.android.systemui.statusbar.quickactions.av.shared.model.Sensor
+import com.android.systemui.statusbar.quickactions.domain.interactor.QuickActionsInteractor
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -46,6 +47,7 @@ class SensorActivityViewModel
 @AssistedInject
 constructor(
     @DisplayAware private val avControlsChipInteractor: AvControlsChipInteractor,
+    private val quickActionsInteractor: QuickActionsInteractor,
     @Assisted private val setCurrentPage: (PageType) -> Unit,
 ) : HydratedActivatable() {
 
@@ -60,16 +62,20 @@ constructor(
     private val sensorAccessList = avControlsChipInteractor.model.map { it.sensorAccessList }
 
     val showSensorAccessSection by
-        sensorAccessList.map { it.isNotEmpty() }.hydratedStateOf(initialValue = false)
+        avControlsChipInteractor.model
+            .map { it.sensorAccessList.isNotEmpty() || it.isScreenSharing }
+            .hydratedStateOf(initialValue = false)
 
     val activeAppsSensorSectionSummary: SensorAccessSummary? by
-        sensorAccessList
-            .map {
-                val apps = it.map { it.appName }.distinct()
+        avControlsChipInteractor.model
+            .map { chipModel ->
+                val apps = chipModel.sensorAccessList.map { it.appName }.toMutableSet()
+                chipModel.screenShareInfo?.let { apps.add(it.appName) }
+
                 when (apps.size) {
                     0 -> null
                     1 -> SensorAccessSummary.Simple(apps.first())
-                    2 -> SensorAccessSummary.Simple("${apps.first()}, ${apps[1]}")
+                    2 -> SensorAccessSummary.Simple("${apps.first()}, ${apps.elementAt(1)}")
                     else ->
                         SensorAccessSummary.WithCount(
                             prefix = apps.first(),
@@ -81,25 +87,33 @@ constructor(
             .hydratedStateOf(initialValue = null)
 
     val activeAppsSensorSectionSupportText: Int? by
-        sensorAccessList
-            .map {
-                val sensors = it.map { it.sensor }.distinct()
-                when (sensors.size) {
-                    0 -> null
-                    1 ->
-                        when (sensors.first()) {
-                            Sensor.CAMERA -> R.string.privacy_chip_camera_in_use
-                            Sensor.MICROPHONE -> R.string.privacy_chip_mic_in_use
-                        }
-                    else -> R.string.privacy_chip_camera_mic_in_use
+        avControlsChipInteractor.model
+            .map { chipModel ->
+                val sensors = chipModel.sensorAccessList.map { it.sensor }.toSet()
+                val hasCamera = sensors.contains(Sensor.CAMERA)
+                val hasMic = sensors.contains(Sensor.MICROPHONE)
+                val isScreenSharing = chipModel.isScreenSharing
+
+                when {
+                    hasCamera && hasMic && isScreenSharing ->
+                        R.string.privacy_chip_camera_mic_screen_in_use
+                    hasCamera && isScreenSharing -> R.string.privacy_chip_camera_screen_in_use
+                    hasMic && isScreenSharing -> R.string.privacy_chip_mic_screen_in_use
+                    isScreenSharing -> R.string.privacy_chip_screen_in_use
+                    hasCamera && hasMic -> R.string.privacy_chip_camera_mic_in_use
+                    hasCamera -> R.string.privacy_chip_camera_in_use
+                    hasMic -> R.string.privacy_chip_mic_in_use
+                    else -> null
                 }
             }
             .hydratedStateOf(initialValue = null)
 
     val activeAppsIconDrawable by
-        sensorAccessList
-            .map {
-                val icons = it.map { it.icon }.distinct()
+        avControlsChipInteractor.model
+            .map { chipModel ->
+                val icons = chipModel.sensorAccessList.mapNotNull { it.icon }.toMutableSet()
+                chipModel.screenShareInfo?.icon?.let { icons.add(it) }
+
                 when (icons.size) {
                     0 -> null
                     1 -> icons.first()
@@ -126,14 +140,23 @@ constructor(
             .hydratedStateOf(initialValue = emptyList())
 
     fun closeApp(packageName: String) {
+        // Close the panel immediately to provide responsive UI feedback before stopping the app
+        // process.
+        quickActionsInteractor.close()
         avControlsChipInteractor.closeApp(packageName)
     }
 
     fun manageApp(packageName: String) {
+        // Close the panel immediately to provide responsive UI feedback before navigating to app
+        // settings.
+        quickActionsInteractor.close()
         avControlsChipInteractor.manageApp(packageName)
     }
 
     fun openPrivacyDashboard() {
+        // Close the panel immediately to provide responsive UI feedback before navigating to the
+        // privacy dashboard.
+        quickActionsInteractor.close()
         avControlsChipInteractor.openPrivacyDashboard()
     }
 

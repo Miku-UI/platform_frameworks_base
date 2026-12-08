@@ -18,20 +18,24 @@ package com.android.server.companion.datatransfer.continuity;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import android.testing.AndroidTestingRunner;
 import android.platform.test.annotations.Presubmit;
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
+import android.testing.AndroidTestingRunner;
+
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.util.Map;
+
 @Presubmit
 @RunWith(AndroidTestingRunner.class)
 public class MultiUserResourceCacheTest {
 
-    @Mock private TaskContinuityMessenger mMockTaskContinuityMessenger;
+    @Mock private SystemDataTransportMessenger mMockSystemDataTransportMessenger;
 
     private class FakeMultiUserResourceCache extends MultiUserResourceCache<FakeFeatureController> {
 
@@ -40,7 +44,7 @@ public class MultiUserResourceCacheTest {
         @Override
         protected FakeFeatureController createResourceForUser(int userId) {
             mCreateFeatureControllerForUserCallCount++;
-            return new FakeFeatureController(userId, mMockTaskContinuityMessenger);
+            return new FakeFeatureController(userId, mMockSystemDataTransportMessenger);
         }
     }
 
@@ -68,5 +72,43 @@ public class MultiUserResourceCacheTest {
         FakeFeatureController featureController2 = cache.getOrCreateResource(userId2);
         assertThat(featureController1).isNotSameInstanceAs(featureController2);
         assertThat(cache.mCreateFeatureControllerForUserCallCount).isEqualTo(2);
+    }
+
+    @Test
+    public void testGetControllerStates_emptyCache() {
+        FakeMultiUserResourceCache cache = new FakeMultiUserResourceCache();
+        Map<Integer, Boolean> states = cache.getControllerStates();
+        assertThat(states).isEmpty();
+    }
+
+    @Test
+    public void testGetControllerStates_populatesCorrectly() {
+        int userId1 = 1;
+        int userId2 = 2;
+        FakeMultiUserResourceCache cache = new FakeMultiUserResourceCache();
+        FakeFeatureController controller1 = cache.getOrCreateResource(userId1);
+        FakeFeatureController controller2 = cache.getOrCreateResource(userId2);
+
+        controller1.enable();
+
+        Map<Integer, Boolean> states = cache.getControllerStates();
+
+        assertThat(states).hasSize(2);
+        assertThat(states.get(userId1)).isTrue();
+        assertThat(states.get(userId2)).isFalse();
+    }
+
+    @Test
+    public void testRemoveResource_removesAndDisablesResource() {
+        int userId = 1;
+        FakeMultiUserResourceCache cache = new FakeMultiUserResourceCache();
+        FakeFeatureController controller = cache.getOrCreateResource(userId);
+        controller.enable();
+        assertThat(controller.isEnabled()).isTrue();
+
+        cache.removeResource(userId);
+
+        assertThat(controller.isEnabled()).isFalse();
+        assertThat(cache.getControllerStates()).isEmpty();
     }
 }

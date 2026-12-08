@@ -69,6 +69,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.PowerManagerInternal;
 import android.os.PowerSaveState;
+import android.os.ServiceManager;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.DeviceConfig;
@@ -84,6 +85,7 @@ import com.android.server.AnimationThread;
 import com.android.server.DisplayThread;
 import com.android.server.LocalServices;
 import com.android.server.LockGuard;
+import com.android.server.SystemServiceManager;
 import com.android.server.UiModeManagerInternal;
 import com.android.server.UiThread;
 import com.android.server.Watchdog;
@@ -212,6 +214,7 @@ public class SystemServicesTestRule implements TestRule {
         mMockitoSession = mockitoSession()
                 .mockStatic(LocalServices.class, spyStubOnly)
                 .mockStatic(DeviceConfig.class, spyStubOnly)
+                .mockStatic(ServiceManager.class, spyStubOnly)
                 .mockStatic(UserManager.class, spyStubOnly)
                 .mockStatic(SurfaceControl.class, mockStubOnly)
                 .mockStatic(DisplayControl.class, mockStubOnly)
@@ -275,6 +278,10 @@ public class SystemServicesTestRule implements TestRule {
         doNothing().when(contentResolver)
                 .registerContentObserver(any(Uri.class), anyBoolean(), any(ContentObserver.class),
                         anyInt());
+
+        // Ignore explicit service additions (e.g. the 'window_native' one) as tests don't run
+        // under the system UID.
+        doNothing().when(() -> ServiceManager.addService(anyString(), any()));
     }
 
     private void setUpLocalServices() {
@@ -284,6 +291,11 @@ public class SystemServicesTestRule implements TestRule {
         // UriGrantsManagerInternal
         final UriGrantsManagerInternal ugmi = mock(UriGrantsManagerInternal.class);
         LocalServices.addService(UriGrantsManagerInternal.class, ugmi);
+
+        // SystemServiceManager
+        final SystemServiceManager ssm = mock(SystemServiceManager.class);
+        doReturn(true).when(ssm).isBootCompleted();
+        LocalServices.addService(SystemServiceManager.class, ssm);
 
         // AppOpsManager
         final AppOpsManager aom = mock(AppOpsManager.class);
@@ -402,7 +414,8 @@ public class SystemServicesTestRule implements TestRule {
 
         // AppCompatConfiguration
         mAppCompat = new AppCompatConfiguration(
-                ActivityThread.currentActivityThread().getSystemUiContext());
+                ActivityThread.currentActivityThread().getSystemUiContext(),
+                mock(PersisterQueue.class));
 
         // Create a fake WindowProcessController for the system process.
         final WindowProcessController wpc =
@@ -475,6 +488,10 @@ public class SystemServicesTestRule implements TestRule {
                 dc.getDisplayPolicy().release();
                 // Unregister SensorEventListener (foldable device may register for hinge angle).
                 dc.getDisplayRotation().onDisplayRemoved();
+                // Explicitly dispose the PointerEventDispatcher to release its native
+                // InputEventReceiver resources, preventing asynchronous finalizer thread crashes
+                // when this discarded DisplayContent instance is garbage collected.
+                dc.disposePointerEventDispatcher();
             }
             mWmService.mAppCompatCameraPolicy.dispose();
         }
@@ -512,6 +529,7 @@ public class SystemServicesTestRule implements TestRule {
         LocalServices.removeServiceForTest(ActivityManagerInternal.class);
         LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
         LocalServices.removeServiceForTest(PackageManagerInternal.class);
+        LocalServices.removeServiceForTest(SystemServiceManager.class);
         LocalServices.removeServiceForTest(UriGrantsManagerInternal.class);
         LocalServices.removeServiceForTest(PermissionPolicyInternal.class);
         LocalServices.removeServiceForTest(ColorDisplayService.ColorDisplayServiceInternal.class);

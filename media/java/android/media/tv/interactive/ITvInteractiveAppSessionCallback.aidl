@@ -21,7 +21,9 @@ import android.media.tv.AdBuffer;
 import android.media.tv.AdRequest;
 import android.media.tv.BroadcastInfoRequest;
 import android.media.tv.TvRecordingInfo;
+import android.media.tv.TvTrackInfo;
 import android.media.tv.interactive.ITvInteractiveAppSession;
+import android.media.tv.interactive.OperatorAppServiceInfo;
 import android.media.tv.interactive.TvInteractiveAppInfo;
 import android.media.tv.interactive.WebServiceClientInfo;
 import android.net.Uri;
@@ -45,7 +47,9 @@ oneway interface ITvInteractiveAppSessionCallback {
     void onCommandRequest(in String cmdType, in Bundle parameters);
     void onTimeShiftCommandRequest(in String cmdType, in Bundle parameters);
     void onSetVideoBounds(in Rect rect);
+    void onSetVideoBoundsSourceDisplay(in Rect sourceBound, in Rect displayBound);
     void onRequestCurrentVideoBounds();
+    void onRequestCurrentVideoBoundsWithTarget(int target);
     void onRequestCurrentChannelUri();
     void onRequestCurrentChannelLcn();
     void onRequestStreamVolume();
@@ -64,8 +68,27 @@ oneway interface ITvInteractiveAppSessionCallback {
     void onRequestTvRecordingInfo(in String recordingId);
     void onRequestTvRecordingInfoList(in int type);
     void onRequestSigning(in String id, in String algorithm, in String alias, in byte[] data);
-    void onRequestSigning2(in String id, in String algorithm, in String host, int port, in byte[] data);
+    void onRequestSigning2(in String id, in String algorithm, in String host, int port,
+            in byte[] data);
     void onRequestCertificate(in String host, int port);
     void onAdRequest(in AdRequest request);
     void onSendWebServiceClientList(in List<WebServiceClientInfo> clients);
+    void onInteractiveAppStreamingTracksChanged(in List<TvTrackInfo> tracks);
+    void onInteractiveAppStreamingTrackSelected(int type, in String trackId);
+    void onStreamingPlaybackStatusChanged(int status);
+
+    void onKeySetChanged(int value, in int[] otherKeys);
+    void onReplaceUiElements(in int[] elements);
+
+    void onRequestParentalControlApproval(int requestId, boolean challengeUser,
+            in Bundle keyValues);
+    void onCancelParentalControlApproval();
+    void onRequestVerifyParentalControlPin(int requestId, in String pcPin);
+    void onRequestParentalControlPinLength();
+    void onSetParentalControlPin(in String oldPcPin, in String newPcPin);
+
+    void onOperatorAppSupportedStatus(boolean supported);
+    void onOperatorAppUpdateRequest(in OperatorAppServiceInfo opAppInfo, boolean immediate);
+    void onOperatorAppStatusChanged(in OperatorAppServiceInfo opAppInfo, int status, in Bundle extra);
+    void onOperatorAppStateChanged(in OperatorAppServiceInfo opAppInfo, int state);
 }

@@ -28,8 +28,7 @@ import static android.service.notification.NotificationListenerService.REASON_PA
 import static android.service.notification.NotificationListenerService.REASON_PACKAGE_CHANGED;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
-import static com.android.server.notification.Flags.FLAG_SCREENSHARE_NOTIFICATION_HIDING;
-import static com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_BAR;
+import static com.android.systemui.log.table.TableLogBufferHelperKt.logcatTableLogBuffer;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -52,7 +51,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import android.app.ActivityManager;
@@ -106,7 +104,7 @@ import com.android.systemui.SysuiTestCase;
 import com.android.systemui.annotations.SlowerThanOneSecond;
 import com.android.systemui.biometrics.AuthController;
 import com.android.systemui.colorextraction.SysuiColorExtractor;
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor;
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.flags.FakeFeatureFlagsClassic;
 import com.android.systemui.flags.SceneContainerFlagParameterizationKt;
@@ -425,33 +423,36 @@ public class BubblesTest extends SysuiTestCase {
         mShadeInteractor = mKosmos.getShadeInteractor();
         mNotificationShadeWindowModel = mKosmos.getNotificationShadeWindowModel();
 
-        mNotificationShadeWindowController = new NotificationShadeWindowControllerImpl(
-                mContext,
-                new FakeWindowRootViewComponent.Factory(mNotificationShadeWindowView),
-                mWindowManager,
-                mActivityManager,
-                mDozeParameters,
-                mStatusBarStateController,
-                mConfigurationController,
-                mKeyguardViewMediator,
-                mKeyguardBypassController,
-                syncExecutor,
-                syncExecutor,
-                mColorExtractor,
-                mDumpManager,
-                mKeyguardStateController,
-                mAuthController,
-                () -> mShadeInteractor,
-                mShadeWindowLogger,
-                () -> mSelectedUserInteractor,
-                mUserTracker,
-                mNotificationShadeWindowModel,
-                mKosmos::getCommunalSceneInteractor,
-                mKosmos.getShadeLayoutParams(),
-                mKosmos.getTopUiController(),
-                mKosmos.getKeyguardSurfaceBehindInteractor(),
-                mKosmos.getJavaAdapter()
-        );
+        mNotificationShadeWindowController =
+                new NotificationShadeWindowControllerImpl(
+                        mContext,
+                        new FakeWindowRootViewComponent.Factory(mNotificationShadeWindowView),
+                        mWindowManager,
+                        mActivityManager,
+                        mDozeParameters,
+                        mStatusBarStateController,
+                        mConfigurationController,
+                        mKeyguardViewMediator,
+                        mKeyguardBypassController,
+                        syncExecutor,
+                        syncExecutor,
+                        mColorExtractor,
+                        mDumpManager,
+                        mKeyguardStateController,
+                        mAuthController,
+                        () -> mShadeInteractor,
+                        mShadeWindowLogger,
+                        () -> mSelectedUserInteractor,
+                        mUserTracker,
+                        mNotificationShadeWindowModel,
+                        mKosmos::getCommunalSceneInteractor,
+                        mKosmos::getSceneInteractor,
+                        mKosmos.getShadeLayoutParams(),
+                        mKosmos.getTopUiController(),
+                        mKosmos.getKeyguardSurfaceBehindInteractor(),
+                        mKosmos.getJavaAdapter(),
+                        logcatTableLogBuffer(
+                                mKosmos.getClock(), "NotificationShadeWindowTableLog"));
         mNotificationShadeWindowController.fetchWindowRootView();
         mNotificationShadeWindowController.attach();
 
@@ -474,7 +475,7 @@ public class BubblesTest extends SysuiTestCase {
         mPositioner.setMaxBubbles(5);
         mAppInfoProvider = new PackageManagerBubbleAppInfoProvider();
         mBubbleData = new BubbleData(mContext, mBubbleLogger, mPositioner, mEducationController,
-                mAppInfoProvider, syncExecutor, syncExecutor);
+                mAppInfoProvider, syncExecutor);
         int currentUserId = ActivityManager.getCurrentUser();
         UserInfo currentUserInfo = createUserInfo(currentUserId);
         when(mUserManager.getProfiles(currentUserId)).thenReturn(
@@ -531,7 +532,8 @@ public class BubblesTest extends SysuiTestCase {
                     boolean skipInflation, @Nullable BubbleViewInfoTask.Callback c) {
                 return new BubbleViewInfoTask(b, context, expandedViewManager, taskViewFactory,
                         stackView, layerView, factory, skipInflation, c, mPositioner,
-                        mAppInfoProvider, syncExecutor, syncExecutor, mBubbleUserResolver);
+                        mAppInfoProvider, syncExecutor, syncExecutor, mBubbleUserResolver,
+                        new FakeBubbleFeatureConfig());
             }
         };
 
@@ -630,6 +632,10 @@ public class BubblesTest extends SysuiTestCase {
 
     @After
     public void tearDown() throws Exception {
+        if (mBubbleController != null) {
+            mBubbleController.collapseStack();
+        }
+
         if (mBubbleData != null) {
             ArrayList<Bubble> bubbles = new ArrayList<>(mBubbleData.getBubbles());
             for (int i = 0; i < bubbles.size(); i++) {
@@ -2264,26 +2270,6 @@ public class BubblesTest extends SysuiTestCase {
         assertFalse("FLAG_NO_DISMISS Notifs should be non-dismissable", bubble.isDismissable());
     }
 
-    @DisableFlags(FLAG_ENABLE_BUBBLE_BAR)
-    @Test
-    public void registerBubbleBarListener_barDisabled_largeScreen_shouldBeIgnored() {
-        mPositioner.setIsLargeScreen(true);
-        mEntryListener.onEntryAdded(mEntry);
-        mBubbleController.updateBubble(mBubbleEntry);
-        assertTrue(mBubbleController.hasBubbles());
-
-        assertStackMode();
-
-        mBubbleController.setLauncherHasBubbleBar(true);
-        FakeBubbleStateListener bubbleStateListener = new FakeBubbleStateListener();
-        mBubbleController.registerBubbleStateListener(bubbleStateListener);
-
-        assertStackMode();
-
-        assertThat(mBubbleController.getStackView().getBubbleCount()).isEqualTo(1);
-    }
-
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void registerBubbleBarListener_barEnabled_smallScreen_shouldBeIgnored() {
         mPositioner.setIsLargeScreen(false);
@@ -2302,7 +2288,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getStackView().getBubbleCount()).isEqualTo(1);
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void registerBubbleBarListener_switchToBarAndBackToStack() {
         mPositioner.setIsLargeScreen(true);
@@ -2337,7 +2322,6 @@ public class BubblesTest extends SysuiTestCase {
         assertBubbleIsInflatedForStack(mBubbleData.getOverflow());
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void registerBubbleBarListener_switchToBarWhileExpanded() {
         mPositioner.setIsLargeScreen(true);
@@ -2365,27 +2349,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(layerView.isExpanded()).isTrue();
     }
 
-    @DisableFlags(FLAG_ENABLE_BUBBLE_BAR)
-    @Test
-    public void switchBetweenBarAndStack_noBubbles_shouldBeIgnored() {
-        mPositioner.setIsLargeScreen(true);
-        assertFalse(mBubbleController.hasBubbles());
-
-        assertNoBubbleContainerViews();
-
-        FakeBubbleStateListener bubbleStateListener = new FakeBubbleStateListener();
-        mBubbleController.setLauncherHasBubbleBar(true);
-        mBubbleController.registerBubbleStateListener(bubbleStateListener);
-
-        assertNoBubbleContainerViews();
-
-        mBubbleController.unregisterBubbleStateListener();
-        mBubbleController.setLauncherHasBubbleBar(false);
-
-        assertNoBubbleContainerViews();
-    }
-
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void bubbleBarBubbleExpandedAndCollapsed() {
         mPositioner.setIsLargeScreen(true);
@@ -2404,7 +2367,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getLayerView().isExpanded()).isFalse();
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void dragBubbleBarBubble_selectedBubble_expandedViewCollapsesDuringDrag() {
         mPositioner.setIsLargeScreen(true);
@@ -2433,7 +2395,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getLayerView().isExpanded()).isTrue();
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void dragBubbleBarBubble_unselectedBubble_expandedViewCollapsesDuringDrag() {
         mPositioner.setIsLargeScreen(true);
@@ -2462,7 +2423,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getLayerView().isExpanded()).isTrue();
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void dismissBubbleBarBubble_selected_selectsAndExpandsNext() {
         mPositioner.setIsLargeScreen(true);
@@ -2486,7 +2446,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getLayerView().isExpanded()).isTrue();
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void dismissBubbleBarBubble_unselected_selectionDoesNotChange() {
         mPositioner.setIsLargeScreen(true);
@@ -2510,19 +2469,11 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(mBubbleController.getLayerView().isExpanded()).isTrue();
     }
 
-    @DisableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
-    @Test
-    public void doesNotRegisterSensitiveStateListener() {
-        verifyNoMoreInteractions(mSensitiveNotificationProtectionController);
-    }
-
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     @Test
     public void registerSensitiveStateListener() {
         verify(mSensitiveNotificationProtectionController).registerSensitiveStateListener(any());
     }
 
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     @Test
     public void onSensitiveNotificationProtectionStateChanged() {
         verify(mSensitiveNotificationProtectionController, atLeastOnce())
@@ -2537,7 +2488,6 @@ public class BubblesTest extends SysuiTestCase {
         verify(mBubbleController).onSensitiveNotificationProtectionStateChanged(false);
     }
 
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void setBubbleBarLocation_listenerNotified() {
         mPositioner.setIsLargeScreen(true);
@@ -2550,19 +2500,6 @@ public class BubblesTest extends SysuiTestCase {
         assertThat(bubbleStateListener.mLastUpdate).isNotNull();
         assertThat(bubbleStateListener.mLastUpdate.bubbleBarLocation).isEqualTo(
                 BubbleBarLocation.LEFT);
-    }
-
-    @DisableFlags(FLAG_ENABLE_BUBBLE_BAR)
-    @Test
-    public void setBubbleBarLocation_barDisabled_shouldBeIgnored() {
-        mPositioner.setIsLargeScreen(true);
-
-        mBubbleController.setLauncherHasBubbleBar(true);
-        FakeBubbleStateListener bubbleStateListener = new FakeBubbleStateListener();
-        mBubbleController.registerBubbleStateListener(bubbleStateListener);
-        mBubbleController.setBubbleBarLocation(BubbleBarLocation.LEFT,
-                BubbleBarLocation.UpdateSource.DRAG_EXP_VIEW);
-        assertThat(bubbleStateListener.mStateChangeCalls).isEqualTo(0);
     }
 
     @EnableFlags(Flags.FLAG_ENABLE_OPTIONAL_BUBBLE_OVERFLOW)
@@ -2630,7 +2567,6 @@ public class BubblesTest extends SysuiTestCase {
     //  BubbleController that would eventually be called. We can remove this test from BubblesTest
     //  once we have something that validates entryListener#onEntryUpdated -> calls what's needed
     //  in BubbleController.
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     @Test
     public void testEventLogging_bubbleBar_updateBubble() {
         mPositioner.setIsLargeScreen(true);

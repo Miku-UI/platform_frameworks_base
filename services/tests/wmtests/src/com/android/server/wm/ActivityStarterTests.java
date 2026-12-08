@@ -56,6 +56,7 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.times;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
+import static com.android.window.flags.Flags.FLAG_SHELL_CONTROLLED_LAUNCH_PARAMS;
 import static com.android.server.wm.ActivityStarter.canEmbedActivity;
 import static com.android.server.wm.TaskFragment.EMBEDDING_ALLOWED;
 import static com.android.server.wm.TaskFragment.EMBEDDING_DISALLOWED_MIN_DIMENSION_VIOLATION;
@@ -64,7 +65,6 @@ import static com.android.server.wm.TaskFragment.EMBEDDING_DISALLOWED_UNTRUSTED_
 import static com.android.server.wm.WindowContainer.POSITION_BOTTOM;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.server.wm.WindowTestsBase.ActivityBuilder.DEFAULT_FAKE_UID;
-import static com.android.window.flags.Flags.FLAG_TRACK_LAUNCH_ORIGINATOR;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -80,10 +80,13 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 
+import android.app.ActivityManagerInternal;
 import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.IApplicationThread;
@@ -94,6 +97,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ActivityInfo.WindowLayout;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.SigningDetails;
 import android.graphics.Rect;
 import android.os.Binder;
@@ -114,12 +118,16 @@ import android.window.TaskFragmentOrganizerToken;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.internal.app.HeavyWeightSwitcherActivity;
+import com.android.server.am.PendingIntentController;
+import com.android.server.am.PendingIntentRecord;
 import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.wm.BackgroundActivityStartController.BalVerdict;
 import com.android.server.wm.LaunchParamsController.LaunchParams;
 import com.android.server.wm.LaunchParamsController.LaunchParamsModifier;
 import com.android.server.wm.utils.MockTracker;
+import com.android.window.flags.Flags;
 
 import org.junit.Test;
 
@@ -271,7 +279,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         if (containsConditions(preconditions, PRECONDITION_CANNOT_START_ANY_ACTIVITY)) {
             doReturn(false).when(service.mTaskSupervisor).checkStartAnyActivityPermission(
                     any(), any(), any(), anyInt(), anyInt(), anyInt(), any(), any(),
-                    anyBoolean(), anyBoolean(), any(), any(), any());
+                    anyBoolean(), anyBoolean(), any(), any());
         }
 
         try {
@@ -332,6 +340,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
      * Ensures that values specified at launch time are passed to {@link LaunchParamsModifier}
      * when we are laying out a new task.
      */
+    @EnableFlags(Flags.FLAG_USE_PREFERRED_DISPLAY_FOR_APP_COMPAT_ON_LAUNCH_BUGFIX)
     @Test
     public void testCreateTaskLayout() {
         // modifier for validating passed values.
@@ -362,9 +371,9 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                         options, Binder.getCallingPid(), Binder.getCallingUid()))
                 .execute();
 
-        // verify that values are passed to the modifier. Values are passed thrice -- two for
-        // setting initial state, another when task is created.
-        verify(modifier, times(3)).onCalculate(any(), eq(windowLayout), any(), any(), eq(options),
+        // verify that values are passed to the modifier. Values are passed four times -- two for
+        // setting initial state, one for the fallback display area, another when task is created.
+        verify(modifier, times(4)).onCalculate(any(), eq(windowLayout), any(), any(), eq(options),
                 any(), anyInt(), any(), any());
     }
 
@@ -647,6 +656,8 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         // window visibility
         doReturn(false).when(mAtm).hasActiveVisibleWindow(UNIMPORTANT_UID);
         doReturn(false).when(mAtm).hasActiveVisibleWindow(UNIMPORTANT_UID2);
+        doReturn(false).when(mAtm).hasActiveVisibleNotPinnedWindow(UNIMPORTANT_UID);
+        doReturn(false).when(mAtm).hasActiveVisibleNotPinnedWindow(UNIMPORTANT_UID2);
         // process importance
         mAtm.mActiveUids.onUidActive(UNIMPORTANT_UID, PROCESS_STATE_BOUND_TOP);
         mAtm.mActiveUids.onUidActive(UNIMPORTANT_UID2, PROCESS_STATE_BOUND_TOP);
@@ -663,7 +674,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         doReturn(callerApp).when(mAtm).getProcessController(caller);
         // caller is recents
         RecentTasks recentTasks = mock(RecentTasks.class);
-        mAtm.mTaskSupervisor.setRecentTasks(recentTasks);
+        mAtm.setRecentTasks(recentTasks);
         doReturn(false).when(recentTasks).isCallerRecents(UNIMPORTANT_UID);
         // caller is temp allowed
         // caller is instrumenting with background activity starts privileges
@@ -680,6 +691,9 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
 
         final ActivityRecord baseActivity = new ActivityBuilder(mAtm).setCreateTask(true).build();
         baseActivity.getRootTask().setWindowingMode(WINDOWING_MODE_PINNED);
+        if (baseActivity.app != null) {
+            baseActivity.app.computeProcessActivityState();
+        }
         doReturn(baseActivity).when(mRootWindowContainer).findTask(any(), any(), anyBoolean());
 
         ActivityOptions rawOptions = ActivityOptions.makeBasic()
@@ -1138,7 +1152,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
     @Test
     public void testFreezeTaskListActivityOption() {
         RecentTasks recentTasks = mock(RecentTasks.class);
-        mAtm.mTaskSupervisor.setRecentTasks(recentTasks);
+        mAtm.setRecentTasks(recentTasks);
         doReturn(true).when(recentTasks).isCallerRecents(anyInt());
 
         final ActivityStarter starter = prepareStarter(0 /* flags */);
@@ -1161,7 +1175,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
     @Test
     public void testFreezeTaskListActivityOptionFailedStart_expectResetFreezeTaskList() {
         RecentTasks recentTasks = mock(RecentTasks.class);
-        mAtm.mTaskSupervisor.setRecentTasks(recentTasks);
+        mAtm.setRecentTasks(recentTasks);
         doReturn(true).when(recentTasks).isCallerRecents(anyInt());
 
         final ActivityStarter starter = prepareStarter(0 /* flags */);
@@ -1296,7 +1310,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         intent.setComponent(ActivityBuilder.getDefaultComponent());
 
         doReturn(true).when(mMockPackageManager).isInstantAppInstallerComponent(any());
-        starter.setIntent(intent).mRequest.resolveActivity(mAtm.mTaskSupervisor);
+        starter.setIntent(intent).mRequest.resolveActivity(mAtm);
 
         // Make sure the client intent won't be modified.
         assertThat(intent.getComponent()).isNotNull();
@@ -1329,7 +1343,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                 .setUserId(10)
                 .build();
 
-        final int result = starter.recycleTask(task, null, null, null);
+        final int result = starter.recycleTask(task, null, null, null, null);
         assertThat(result == START_SUCCESS).isTrue();
         assertThat(starter.mAddingToTask).isTrue();
     }
@@ -1352,7 +1366,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         doReturn(launchRootTask).when(starter).getOrCreateRootTask(eq(starter.mStartActivity),
                 anyInt(), eq(task), any());
 
-        starter.recycleTask(task, topActivity, task, null);
+        starter.recycleTask(task, topActivity, task, null, null);
         assertThat(rootTask == task.getRootTask()).isTrue();
     }
 
@@ -1395,10 +1409,14 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         top.getRootTask().reparent(splitOrg.mPrimary, POSITION_BOTTOM);
         top.getRootTask().moveToFront("testTargetTaskInSplitScreen");
 
-        // Activity must land on split-screen-secondary when launch adjacent.
+        // Activity must land on split-screen-secondary when launch adjacent. Add the flag to the
+        // intent to make sure the activity is launched with the launch adjacent flag, as it may
+        // be removed during the initial launch above.
+        outActivity[0].intent.addFlags(FLAG_ACTIVITY_LAUNCH_ADJACENT);
         startActivityInner(starter, outActivity[0], top, options, null /* inTask */,
                 null /* taskFragment*/);
         assertThat(outActivity[0].inMultiWindowMode()).isTrue();
+        assertThat(outActivity[0].isDescendantOf(splitOrg.mSecondary)).isTrue();
     }
 
     @Test
@@ -1511,7 +1529,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
     @Test
     public void testActivityStart_expectAddedToRecentTask() {
         RecentTasks recentTasks = mock(RecentTasks.class);
-        mAtm.mTaskSupervisor.setRecentTasks(recentTasks);
+        mAtm.setRecentTasks(recentTasks);
         doReturn(true).when(recentTasks).isCallerRecents(anyInt());
 
         final ActivityStarter starter = prepareStarter(0 /* flags */);
@@ -1728,7 +1746,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
         startActivityInner(starter, targetRecord, sourceRecord, null /* options */,
                 null /* inTask */, null /* inTaskFragment */);
         verify(sourceRecord).sendResult(anyInt(), any(), anyInt(), eq(RESULT_CANCELED), any(),
-                any(), any());
+                any(), any(), any());
     }
 
     @Test
@@ -1787,7 +1805,7 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
     @Test
     public void testRecordActivityMovementBeforeDeliverToTop() {
         // Mock recents as task is only marked to be in recents
-        mAtm.mTaskSupervisor.setRecentTasks(mock(RecentTasks.class));
+        mAtm.setRecentTasks(mock(RecentTasks.class));
 
         final Task task = new TaskBuilder(mAtm.mTaskSupervisor).build();
         final ActivityRecord activityBot = new ActivityBuilder(mAtm).setTask(task).build();
@@ -2053,7 +2071,6 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
     }
 
     @Test
-    @EnableFlags(FLAG_TRACK_LAUNCH_ORIGINATOR)
     public void launchActivity_homeCallingUid_setsOriginalCallerUid() {
         final int homeUid = 51121;
         final Task homeTask = mRootWindowContainer.getDefaultTaskDisplayArea().getRootHomeTask();
@@ -2119,8 +2136,6 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                 eq(privilegedPackage), anyLong(), anyInt());
         doReturn(maliciousUid).when(mMockPackageManager).getPackageUid(
                 eq(maliciousPackage), anyLong(), anyInt());
-        doReturn(false).when(mMockPackageManager).isSameApp(eq(privilegedPackage),
-                eq(maliciousUid), anyInt());
         starter.setCallingPackage(maliciousPackage);
         starter.setCallingUid(maliciousUid);
 
@@ -2153,6 +2168,163 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                 maliciousUid, p2.launchedFromUid);
     }
 
+    /**
+     * Verifies that when an activity launch from a package with {@code cantSaveState="true"}
+     * conflicts with an existing heavy-weight process, {@link ActivityStarter} preserves the
+     * original app calling UID and PID in {@link ActivityStarter.Request} when rerouting the
+     * intent to {@link HeavyWeightSwitcherActivity}. Also verifies that {@code
+     * ignoreTargetSecurity} is set to permit starting the non-exported system activity while
+     * preventing untrusted background apps from bypassing BAL restrictions.
+     */
+    @Test
+    public void testHeavyWeightSwitcher_preservesCallingUid_setsFlag() {
+        mAtm.mHasHeavyWeightFeature = true;
+        final int heavyUid = 10001;
+        final int attackerUid = 10002;
+        final int attackerPid = 12346;
+        final String heavyPackage = "com.test.heavy";
+        final String attackerPackage = "com.test.attacker";
+
+        // Create an active heavy-weight process.
+        final WindowProcessController heavyWpc = mSystemServicesTestRule.addProcess(heavyPackage,
+                heavyPackage, 12345 /* pid */, heavyUid);
+        mAtm.mHeavyWeightProcess = heavyWpc;
+
+        // Mock PendingIntentController to prevent NPE when wrapping target in IntentSender.
+        mAtm.mPendingIntentController = mock(PendingIntentController.class);
+        doReturn(mock(PendingIntentRecord.class)).when(mAtm.mPendingIntentController)
+                .getIntentSender(anyInt(), any(), any(), anyInt(), anyInt(), any(), any(),
+                        anyInt(), any(), any(), anyInt(), any());
+
+        // Configure starter for an activity in a different package with cantSaveState.
+        final ActivityStarter starter = prepareStarter(0 /* launchFlags */);
+        starter.setCallingUid(attackerUid);
+        starter.setCallingPid(attackerPid);
+        starter.setCallingPackage(attackerPackage);
+        starter.setRealCallingUid(attackerUid);
+        starter.setRealCallingPid(attackerPid);
+
+        final ActivityInfo info = starter.mRequest.activityInfo;
+        info.packageName = attackerPackage;
+        info.processName = attackerPackage;
+        info.applicationInfo.packageName = attackerPackage;
+        info.applicationInfo.uid = attackerUid;
+        info.applicationInfo.privateFlags |= ApplicationInfo.PRIVATE_FLAG_CANT_SAVE_STATE;
+        info.name = "com.test.attacker.TargetActivity";
+
+        // Mock resolution and ActivityManagerInternal so HeavyWeightSwitcherActivity resolves.
+        final ResolveInfo switcherResolveInfo = new ResolveInfo();
+        final ActivityInfo switcherActivityInfo = new ActivityInfo();
+        switcherActivityInfo.name = HeavyWeightSwitcherActivity.class.getName();
+        switcherActivityInfo.packageName = "android";
+        switcherActivityInfo.applicationInfo = new ApplicationInfo();
+        switcherActivityInfo.applicationInfo.packageName = "android";
+        switcherActivityInfo.applicationInfo.uid = SYSTEM_UID;
+        switcherResolveInfo.activityInfo = switcherActivityInfo;
+        doReturn(switcherResolveInfo).when(mSupervisor).resolveIntent(
+                argThat(intent -> intent != null && intent.getComponent() != null
+                        && HeavyWeightSwitcherActivity.class.getName().equals(
+                                intent.getComponent().getClassName())),
+                any(), anyInt(), anyLong(), anyInt(), anyInt());
+        mAtm.mAmInternal = mock(ActivityManagerInternal.class);
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(mAtm.mAmInternal).getActivityInfoForUser(any(), anyInt());
+
+        final int result = starter.execute();
+
+        assertEquals(START_SUCCESS, result);
+        assertTrue(starter.mRequest.ignoreTargetSecurity);
+        assertEquals(attackerUid, starter.mRequest.callingUid);
+        assertEquals(attackerPid, starter.mRequest.callingPid);
+        assertEquals(HeavyWeightSwitcherActivity.class.getName(),
+                starter.mRequest.intent.getComponent().getClassName());
+    }
+
+    /**
+     * Verifies that when {@link ActivityStarter.Request#callingUid} is preserved for a
+     * heavy-weight switcher launch, if BAL evaluation blocks the background caller,
+     * {@link ActivityStarter} aborts the launch instead of allowing the non-exported activity
+     * to open.
+     */
+    @Test
+    public void testHeavyWeightSwitcher_blockedByBal_whenCallerInBackground() {
+        mAtm.mHasHeavyWeightFeature = true;
+        final int heavyUid = 10001;
+        final int attackerUid = 10002;
+        final int attackerPid = 12346;
+        final String heavyPackage = "com.test.heavy";
+        final String attackerPackage = "com.test.attacker";
+
+        // Create an active heavy-weight process.
+        final WindowProcessController heavyWpc = mSystemServicesTestRule.addProcess(heavyPackage,
+                heavyPackage, 12345 /* pid */, heavyUid);
+        mAtm.mHeavyWeightProcess = heavyWpc;
+
+        // Mock PendingIntentController to prevent NPE when wrapping target in IntentSender.
+        mAtm.mPendingIntentController = mock(PendingIntentController.class);
+        doReturn(mock(PendingIntentRecord.class)).when(mAtm.mPendingIntentController)
+                .getIntentSender(anyInt(), any(), any(), anyInt(), anyInt(), any(), any(),
+                        anyInt(), any(), any(), anyInt(), any());
+
+        doReturn(false).when(mAtm).isBackgroundActivityStartsEnabled();
+        final BackgroundActivityStartController balController =
+                mock(BackgroundActivityStartController.class);
+        doReturn(balController).when(mSupervisor).getBackgroundActivityLaunchController();
+        doReturn(BalVerdict.BLOCK).when(balController).checkBackgroundActivityStart(
+                anyInt(), anyInt(), any(), anyInt(), anyInt(), any(), any(), anyBoolean(),
+                any(), any(), any());
+
+        // Configure starter for an activity in a different package with cantSaveState.
+        final ActivityStarter starter = prepareStarter(0 /* launchFlags */);
+        starter.setCallingUid(attackerUid);
+        starter.setCallingPid(attackerPid);
+        starter.setCallingPackage(attackerPackage);
+        starter.setRealCallingUid(attackerUid);
+        starter.setRealCallingPid(attackerPid);
+
+        final ActivityInfo info = starter.mRequest.activityInfo;
+        info.packageName = attackerPackage;
+        info.processName = attackerPackage;
+        info.applicationInfo.packageName = attackerPackage;
+        info.applicationInfo.uid = attackerUid;
+        info.applicationInfo.privateFlags |= ApplicationInfo.PRIVATE_FLAG_CANT_SAVE_STATE;
+        info.name = "com.test.attacker.TargetActivity";
+
+        // Mock resolution and ActivityManagerInternal so HeavyWeightSwitcherActivity resolves.
+        final ResolveInfo switcherResolveInfo = new ResolveInfo();
+        final ActivityInfo switcherActivityInfo = new ActivityInfo();
+        switcherActivityInfo.name = HeavyWeightSwitcherActivity.class.getName();
+        switcherActivityInfo.packageName = "android";
+        switcherActivityInfo.applicationInfo = new ApplicationInfo();
+        switcherActivityInfo.applicationInfo.packageName = "android";
+        switcherActivityInfo.applicationInfo.uid = SYSTEM_UID;
+        switcherResolveInfo.activityInfo = switcherActivityInfo;
+        doReturn(switcherResolveInfo).when(mSupervisor).resolveIntent(
+                argThat(intent -> intent != null && intent.getComponent() != null
+                        && HeavyWeightSwitcherActivity.class.getName().equals(
+                                intent.getComponent().getClassName())),
+                any(), anyInt(), anyLong(), anyInt(), anyInt());
+        mAtm.mAmInternal = mock(ActivityManagerInternal.class);
+        doAnswer(invocation -> invocation.getArgument(0))
+                .when(mAtm.mAmInternal).getActivityInfoForUser(any(), anyInt());
+
+        final int result = starter.execute();
+
+        assertEquals(START_ABORTED, result);
+    }
+
+    @Test
+    @EnableFlags(FLAG_SHELL_CONTROLLED_LAUNCH_PARAMS)
+    public void testExecute_calculatesDisplay_usesLaunchParamsControllerV2() {
+        final ActivityStarter starter = prepareStarter(FLAG_ACTIVITY_NEW_TASK);
+        spyOn(mAtm.getLaunchParamsControllerV2());
+
+        starter.execute();
+
+        verify(mAtm.getLaunchParamsControllerV2(), atLeastOnce())
+                .calculateDisplay(any(LaunchArgs.class));
+    }
+
     private ActivityRecord createBubbledActivity() {
         final ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setTaskAlwaysOnTop(true);
@@ -2165,6 +2337,119 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                 .build();
     }
 
+    /**
+     * Verifies that launching a HOME activity originating from a secondary virtual display that
+     * does not support home tasks (e.g., Android Auto / VDM secondary display) returns {@link
+     * ActivityManager#START_CANCELED} and moves the calling task to back, preventing the HOME
+     * launcher from popping up on the primary display.
+     */
+    @Test
+    public void testStartHomeActivity_fromVirtualDisplayWithoutHomeSupport_returnsStartCanceled() {
+        // Create a secondary virtual display that cannot host home tasks.
+        final TestDisplayContent virtualDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500)
+                        .setType(Display.TYPE_VIRTUAL)
+                        .build();
+        final TaskDisplayArea virtualTda = virtualDisplay.getDefaultTaskDisplayArea();
+        spyOn(virtualTda);
+        doReturn(false).when(virtualTda).canHostHomeTask();
+
+        // Create a source activity and task running on this virtual display.
+        final Task virtualTask =
+                virtualTda.createRootTask(
+                        WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, true /* onTop */);
+        final ActivityRecord sourceRecord = new ActivityBuilder(mAtm).setTask(virtualTask).build();
+        spyOn(sourceRecord.getRootTask());
+
+        // Create a HOME intent activity record (triggered when an app on the secondary display
+        // receives an unhandled BACK key press).
+        final Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+        homeIntent.addCategory(Intent.CATEGORY_HOME);
+        homeIntent.setComponent(ActivityBuilder.getDefaultComponent());
+        final ActivityRecord homeRecord = new ActivityBuilder(mAtm).setIntent(homeIntent).build();
+
+        final ActivityStarter starter = prepareStarter(0);
+
+        // Attempt to start the HOME activity with sourceRecord originating from the virtual
+        // display.
+        final int result =
+                starter.startActivityInner(
+                        homeRecord,
+                        sourceRecord,
+                        null /* voiceSession */,
+                        null /* voiceInteractor */,
+                        0 /* startFlags */,
+                        null /* options */,
+                        null /* inTask */,
+                        null /* inTaskFragment */,
+                        BalVerdict.ALLOW_PRIVILEGED,
+                        null /* intentGrants */,
+                        -1 /* realCallingUid */,
+                        null /* resolvedCallerInfo */);
+
+        // Verify that starting HOME is canceled and the source task is moved to back instead of
+        // rerouting the HOME launcher onto the primary display.
+        assertEquals(START_ABORTED, result);
+        verify(sourceRecord.getRootTask()).moveToBack(anyString(), any());
+    }
+
+    /**
+     * Verifies that launching a HOME activity from a secondary virtual display is NOT blocked when
+     * an explicit target launch display ID is specified in {@link ActivityOptions}.
+     */
+    @Test
+    public void testStartHomeActivity_fromVirtualDisplayWithExplicitLaunchDisplay_allowed() {
+        // Create a secondary virtual display that cannot host home tasks.
+        final TestDisplayContent virtualDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500)
+                        .setType(Display.TYPE_VIRTUAL)
+                        .build();
+        final TaskDisplayArea virtualTda = virtualDisplay.getDefaultTaskDisplayArea();
+        spyOn(virtualTda);
+        doReturn(false).when(virtualTda).canHostHomeTask();
+
+        // Create a source activity and task running on this virtual display.
+        final Task virtualTask =
+                virtualTda.createRootTask(
+                        WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, true /* onTop */);
+        final ActivityRecord sourceRecord = new ActivityBuilder(mAtm).setTask(virtualTask).build();
+        spyOn(sourceRecord.getRootTask());
+
+        // Create a HOME intent activity record.
+        final Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+        homeIntent.addCategory(Intent.CATEGORY_HOME);
+        homeIntent.setComponent(ActivityBuilder.getDefaultComponent());
+        final ActivityRecord homeRecord = new ActivityBuilder(mAtm).setIntent(homeIntent).build();
+
+        final ActivityStarter starter = prepareStarter(0);
+        spyOn(starter);
+        doReturn(START_ABORTED).when(starter).isAllowedToStart(any(), anyBoolean(), any());
+
+        // Explicitly set launch display ID in options.
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
+
+        // Execute starter with options containing explicit launch display ID.
+        final int result =
+                starter.startActivityInner(
+                        homeRecord,
+                        sourceRecord,
+                        null /* voiceSession */,
+                        null /* voiceInteractor */,
+                        0 /* startFlags */,
+                        options /* options */,
+                        null /* inTask */,
+                        null /* inTaskFragment */,
+                        BalVerdict.ALLOW_PRIVILEGED,
+                        null /* intentGrants */,
+                        -1 /* realCallingUid */,
+                        null /* resolvedCallerInfo */);
+
+        // Verify that starting HOME is NOT canceled and source task is never moved to back.
+        assertNotEquals(START_CANCELED, result);
+        verify(sourceRecord.getRootTask(), never()).moveToBack(anyString(), any());
+    }
+
     private static void startActivityInner(ActivityStarter starter, ActivityRecord target,
             ActivityRecord source, ActivityOptions options, Task inTask,
             TaskFragment inTaskFragment) {
@@ -2172,6 +2457,6 @@ public final class ActivityStarterTests extends ActivityStarterTestBase {
                 null /* voiceInteractor */, 0 /* startFlags */,
                 options, inTask, inTaskFragment,
                 BalVerdict.ALLOW_PRIVILEGED,
-                null /* intentGrants */, -1 /* realCallingUid */);
+                null /* intentGrants */, -1 /* realCallingUid */, null /* resolvedCallerInfo */);
     }
 }

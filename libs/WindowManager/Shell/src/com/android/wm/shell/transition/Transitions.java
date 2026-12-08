@@ -38,20 +38,25 @@ import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static android.window.TransitionInfo.FLAG_NO_ANIMATION;
 import static android.window.TransitionInfo.FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT;
+import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
 import static com.android.window.flags.Flags.unifyShellBinders;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_TRANSITIONS;
 import static com.android.wm.shell.shared.TransitionUtil.FLAG_IS_DESKTOP_WALLPAPER_ACTIVITY;
-import static com.android.wm.shell.shared.TransitionUtil.isClosingType;
+import static com.android.wm.shell.shared.TransitionUtil.isOpeningMode;
 import static com.android.wm.shell.shared.TransitionUtil.isOpeningType;
 import static com.android.wm.shell.shared.TransitionUtil.setUpSurface;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
+import android.app.IApplicationThread;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
+import android.graphics.Rect;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -62,11 +67,12 @@ import android.provider.Settings;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.Pair;
-import android.util.SparseBooleanArray;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.window.ITransitionPlayer;
+import android.window.IWindowingLayerChangeCallback;
 import android.window.RemoteTransition;
+import android.window.StartingWindowInfo;
 import android.window.StartingWindowRemovalInfo;
 import android.window.TaskFragmentOrganizer;
 import android.window.TransitionFilter;
@@ -81,6 +87,7 @@ import androidx.annotation.BinderThread;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.jank.FrameTracker;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.protolog.ProtoLog;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
@@ -92,6 +99,7 @@ import com.android.wm.shell.common.RemoteCallable;
 import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.dagger.UsedDownstream;
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes;
+import com.android.wm.shell.desktopmode.DesktopTasksController;
 import com.android.wm.shell.desktopmode.DesktopWallpaperActivity;
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler;
 import com.android.wm.shell.shared.FocusTransitionListener;
@@ -101,18 +109,25 @@ import com.android.wm.shell.shared.IOverviewOverlayLeashInvalidationCallback;
 import com.android.wm.shell.shared.IShellTransitions;
 import com.android.wm.shell.shared.ShellTransitions;
 import com.android.wm.shell.shared.TransactionPool;
-import com.android.wm.shell.shared.TransitionUtil;
 import com.android.wm.shell.shared.annotations.ExternalThread;
+import com.android.wm.shell.shared.annotations.ShellMainThread;
+import com.android.wm.shell.sharedsurface.SharedSurfacePlanner;
+import com.android.wm.shell.sharedsurface.SharedSurfaceTransitionHandler;
+import com.android.wm.shell.startingsurface.StartingWindowController;
 import com.android.wm.shell.sysui.ShellCommandHandler;
 import com.android.wm.shell.sysui.ShellController;
 import com.android.wm.shell.sysui.ShellInit;
 import com.android.wm.shell.transition.tracing.PerfettoTransitionTracer;
 import com.android.wm.shell.transition.tracing.TransitionTracer;
 
+import dagger.Lazy;
+
 import java.io.PrintWriter;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 
 /**
@@ -154,6 +169,9 @@ public class Transitions implements RemoteCallable<Transitions>,
     public static final boolean ENABLE_SHELL_TRANSITIONS = true;
     public static final boolean SHELL_TRANSITIONS_ROTATION =
             SystemProperties.getBoolean("persist.wm.debug.shell_transit_rotate", false);
+
+    @VisibleForTesting
+    static final int TRANSITION_TIMEOUT_MS = 10000;
 
     /** Transition type for exiting PIP via the Shell, via pressing the expand button. */
     public static final int TRANSIT_EXIT_PIP = TRANSIT_FIRST_CUSTOM + 1;
@@ -229,9 +247,11 @@ public class Transitions implements RemoteCallable<Transitions>,
     private final Context mContext;
     private final ShellExecutor mMainExecutor;
     private final ShellExecutor mAnimExecutor;
+    private final Handler mAnimHandler;
     private final TransitionLeashManager mTransitionLeashManager;
     private final TransitionPlayerImpl mPlayerImpl;
     private final DefaultTransitionHandler mDefaultTransitionHandler;
+    private final SharedSurfaceTransitionHandler mSharedSurfaceTransitionHandler;
     private final RemoteTransitionHandler mRemoteTransitionHandler;
     private final DisplayController mDisplayController;
     private final ShellCommandHandler mShellCommandHandler;
@@ -242,15 +262,25 @@ public class Transitions implements RemoteCallable<Transitions>,
 
     private final TransactionPool mTransactionPool;
     private final TransitionMixpatcher mMixpatcher;
+    @Nullable
     private final ActivityPlanner mActivityPlanner;
+    @Nullable
+    private final TaskPlanner mTaskPlanner;
+    @Nullable
+    private final RotationPlanner mRotationPlanner;
+    @Nullable
+    private final DefaultPlanner mDefaultPlanner;
 
     /** List of possible handlers. Ordered by specificity (eg. tapped back to front). */
     private final ArrayList<TransitionHandler> mHandlers = new ArrayList<>();
 
-    private final ArrayList<TransitionObserver> mObservers = new ArrayList<>();
+    @ShellMainThread
+    private final TransitionObserverNotifier mObserverNotifier = new TransitionObserverNotifier();
 
     private HomeTransitionObserver mHomeTransitionObserver;
     private FocusTransitionObserver mFocusTransitionObserver;
+
+    @Nullable private WindowingLayerRequestHandler mWindowingLayerRequestHandler;
 
     /** List of {@link Runnable} instances to run when the last active transition has finished.  */
     private final ArrayList<Runnable> mRunWhenIdleQueue = new ArrayList<>();
@@ -266,7 +296,8 @@ public class Transitions implements RemoteCallable<Transitions>,
      * device. This needs to be pretty small because it is an allowance for each queued animation,
      * however it can't be too small since there is some potential IPC involved.
      */
-    private static final int SYNC_ALLOWANCE_MS = 120;
+    @VisibleForTesting
+    static final int SYNC_ALLOWANCE_MS = 120;
 
     /** For testing only. Disables the force-finish timeout on sync. */
     private boolean mDisableForceSync = false;
@@ -297,6 +328,10 @@ public class Transitions implements RemoteCallable<Transitions>,
 
         int getTrack() {
             return mInfo != null ? mInfo.getTrack() : -1;
+        }
+
+        boolean isTransient() {
+            return mInfo != null && (mInfo.getFlags() & WindowManager.TRANSIT_FLAG_IS_RECENTS) != 0;
         }
 
         @Override
@@ -333,12 +368,15 @@ public class Transitions implements RemoteCallable<Transitions>,
     private final ArrayList<ActiveTransition> mReadyDuringSync = new ArrayList<>();
 
     private final ArrayList<Track> mTracks = new ArrayList<>();
+    private StartingWindowController mStartingWindowController;
 
     private final MixpatchLegacyPlanner mMixpatchLegacyPlanner = new MixpatchLegacyPlanner(null);
     final MixpatchLegacyPrePlanner mMixpatchLegacyPrePlanner = new MixpatchLegacyPrePlanner();
     private final ArrayList<MixpatchAnimationWrapper> mMixpatchAnimations = new ArrayList<>();
-    private final WindowContainerToken mSleepOrKeyguardProxy =
-            WindowContainerToken.createProxy("LegacySleepOrKG");
+    private final WindowContainerToken mSleepProxy =
+            WindowContainerToken.createProxy("LegacySleep");
+    private final WindowContainerToken mRemoteProxy =
+            WindowContainerToken.createProxy("LegacyRemote");
 
     public Transitions(@NonNull Context context,
             @NonNull ShellInit shellInit,
@@ -350,14 +388,15 @@ public class Transitions implements RemoteCallable<Transitions>,
             @NonNull ShellExecutor mainExecutor,
             @NonNull Handler mainHandler,
             @NonNull ShellExecutor animExecutor,
+            @NonNull Handler animHandler,
             @NonNull TransitionLeashManager transitionLeashManager,
             @NonNull HomeTransitionObserver homeTransitionObserver,
             @NonNull FocusTransitionObserver focusTransitionObserver) {
         this(context, shellInit, new ShellCommandHandler(), shellController, organizer, pool,
                 displayController, displayInsetsController, mainExecutor, mainHandler, animExecutor,
-                transitionLeashManager,
+                animHandler, transitionLeashManager,
                 new RootTaskDisplayAreaOrganizer(mainExecutor, context, shellInit),
-                homeTransitionObserver, focusTransitionObserver);
+                homeTransitionObserver, focusTransitionObserver, () -> Optional.empty());
     }
 
     public Transitions(@NonNull Context context,
@@ -371,20 +410,26 @@ public class Transitions implements RemoteCallable<Transitions>,
             @NonNull ShellExecutor mainExecutor,
             @NonNull Handler mainHandler,
             @NonNull ShellExecutor animExecutor,
+            @NonNull Handler animHandler,
             @NonNull TransitionLeashManager transitionLeashManager,
             @NonNull RootTaskDisplayAreaOrganizer rootTDAOrganizer,
             @NonNull HomeTransitionObserver homeTransitionObserver,
-            @NonNull FocusTransitionObserver focusTransitionObserver) {
+            @NonNull FocusTransitionObserver focusTransitionObserver,
+            @NonNull Lazy<Optional<DesktopTasksController>> desktopTasksController) {
         mOrganizer = organizer;
         mContext = context;
         mMainExecutor = mainExecutor;
         mAnimExecutor = animExecutor;
+        mAnimHandler = animHandler;
         mTransitionLeashManager = transitionLeashManager;
         mDisplayController = displayController;
         mPlayerImpl = new TransitionPlayerImpl();
         mDefaultTransitionHandler = new DefaultTransitionHandler(context, shellInit,
                 displayController, displayInsetsController, pool, mainExecutor, mainHandler,
-                animExecutor, rootTDAOrganizer, InteractionJankMonitor.getInstance());
+                animExecutor, animHandler, rootTDAOrganizer, InteractionJankMonitor.getInstance(),
+                desktopTasksController);
+        mSharedSurfaceTransitionHandler = new SharedSurfaceTransitionHandler(mainExecutor,
+                animExecutor, pool, mDefaultTransitionHandler);
         mRemoteTransitionHandler =
                 new RemoteTransitionHandler(mMainExecutor, mTransitionLeashManager);
         mShellCommandHandler = shellCommandHandler;
@@ -392,6 +437,11 @@ public class Transitions implements RemoteCallable<Transitions>,
         // The very last handler (0 in the list) should be the default one.
         mHandlers.add(mDefaultTransitionHandler);
         ProtoLog.v(WM_SHELL_TRANSITIONS, "addHandler: Default");
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            // Next lowest priority is shared surface transitions.
+            mHandlers.add(mSharedSurfaceTransitionHandler);
+            ProtoLog.v(WM_SHELL_TRANSITIONS, "addHandler: Shared Surface");
+        }
         // Next lowest priority is remote transitions.
         mHandlers.add(mRemoteTransitionHandler);
         ProtoLog.v(WM_SHELL_TRANSITIONS, "addHandler: Remote");
@@ -400,18 +450,64 @@ public class Transitions implements RemoteCallable<Transitions>,
         mFocusTransitionObserver = focusTransitionObserver;
         mTransactionPool = pool;
 
+        if (com.android.window.flags.Flags.releaseAllTransitionSurfacesOnIdle()) {
+            // Enable copy because the surfaces may be released before FrameTracker finishes.
+            FrameTracker.setCopySurfaceControlEnabled(true);
+        }
+
         mTransitionTracer = new PerfettoTransitionTracer();
         if (com.android.window.flags.Flags.transitMixpatcherBase()) {
             mMixpatcher = new TransitionMixpatcher(mOrganizer, mMainExecutor);
             mMixpatcher.overridePrePlanner(mMixpatchLegacyPrePlanner);
             mActivityPlanner = new ActivityPlanner(context, pool,
-                    displayController, displayInsetsController, mainExecutor, animExecutor);
-
-            addPlanner(mMixpatchLegacyPlanner);
+                    displayController, displayInsetsController, mainExecutor,
+                    animExecutor);
+            mTaskPlanner = new TaskPlanner(context, pool,
+                    displayController, displayInsetsController, mainExecutor,
+                    animExecutor);
+            mRotationPlanner = new RotationPlanner(context, pool,
+                    displayController, mainExecutor, animExecutor);
+            mDefaultPlanner = new DefaultPlanner(context, pool,
+                    displayController, displayInsetsController, mainExecutor,
+                    animExecutor);
+            final SharedSurfacePlanner sharedSurfacePlanner =
+                    new SharedSurfacePlanner(mMainExecutor, mAnimExecutor, mTransactionPool);
+            addPlanner(mDefaultPlanner);
             addPlanner(mActivityPlanner);
+            addPlanner(mTaskPlanner);
+            addPlanner(mRotationPlanner);
+            addPlanner(mMixpatchLegacyPlanner);
+            addPlanner(sharedSurfacePlanner);
+
+            mHandlers.remove(mDefaultTransitionHandler);
+            // Add a fallback adapter to notify Mixpatcher if the legacy handlers did not consume
+            // the transition, allowing it to continue the planning phase.
+            mHandlers.add(0, new TransitionHandler(){
+                @Override
+                public boolean startAnimation(@NonNull IBinder transition,
+                        @NonNull TransitionInfo info,
+                        @NonNull SurfaceControl.Transaction startTransaction,
+                        @NonNull SurfaceControl.Transaction finishTransaction,
+                        @NonNull TransitionFinishCallback finishCallback) {
+                    mMixpatcher
+                            .setLegacySkipped(transition, mMixpatchLegacyPlanner, startTransaction);
+                    finishCallback.onTransitionFinished(null);
+                    return true;
+                }
+
+                @Nullable
+                @Override
+                public WindowContainerTransaction handleRequest(@NonNull IBinder transition,
+                        @NonNull TransitionRequestInfo request) {
+                    return null;
+                }
+            });
         } else {
             mMixpatcher = null;
             mActivityPlanner = null;
+            mTaskPlanner = null;
+            mRotationPlanner = null;
+            mDefaultPlanner = null;
         }
     }
 
@@ -443,6 +539,10 @@ public class Transitions implements RemoteCallable<Transitions>,
 
         mShellCommandHandler.addCommandCallback("transitions", this, this);
         mShellCommandHandler.addDumpCallback(this::dump, this);
+    }
+
+    public void initStartingWindow(StartingWindowController startingWindow) {
+        mStartingWindowController = startingWindow;
     }
 
     private float getTransitionAnimationScaleSetting() {
@@ -506,12 +606,37 @@ public class Transitions implements RemoteCallable<Transitions>,
         }
     }
 
+    /**
+     * Only to be used by the container hierarchy. This adds the given planner to mixpatcher to
+     * allow it to observe all transitions.
+     */
+    public void setHierarchyObserverPlanner(@NonNull ITransitionPlanner planner) {
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            throw new IllegalStateException("Only supported with mixpatcher");
+        }
+        ProtoLog.v(WM_SHELL_TRANSITIONS, "setHierarchyObserverPlanner: %s", planner.getDebugName());
+        mMixpatcher.setHierarchyObserverPlanner(planner);
+    }
+
     public ShellExecutor getMainExecutor() {
         return mMainExecutor;
     }
 
     public ShellExecutor getAnimExecutor() {
         return mAnimExecutor;
+    }
+
+    /** Sets the Keyguard handler in Mixpatcher */
+    public void setKeyguardTransitionHandler(KeyguardTransitionHandler handler) {
+        /*
+         * Skip this handler if we have Mixpatcher enabled so it's not handled twice and get all
+         * the changes.
+         */
+        if (mMixpatcher != null) {
+            mMixpatcher.setKeyguardTransitionHandler(handler);
+        } else {
+            this.addHandler(handler);
+        }
     }
 
     public TransitionLeashManager getLeashManager() {
@@ -569,19 +694,29 @@ public class Transitions implements RemoteCallable<Transitions>,
 
     /** Registers an observer on the lifecycle of transitions. */
     public void registerObserver(@NonNull TransitionObserver observer) {
-        mObservers.add(observer);
+        if (mMixpatcher != null) {
+            mMixpatcher.registerObserver(observer);
+        } else {
+            mObserverNotifier.addObserver(observer);
+        }
     }
 
     /** Unregisters the observer. */
     public void unregisterObserver(@NonNull TransitionObserver observer) {
-        mObservers.remove(observer);
+        if (mMixpatcher != null) {
+            mMixpatcher.unregisterObserver(observer);
+        } else {
+            mObserverNotifier.removeObserver(observer);
+        }
     }
 
     /** Boosts the process priority of remote animation player. */
-    public static void setRunningRemoteTransitionDelegate(IBinder transitionToken) {
+    public static void setRunningRemoteTransitionDelegate(IBinder transitionToken,
+            IApplicationThread delegate) {
         if (transitionToken == null) return;
         try {
-            ActivityTaskManager.getService().setRunningRemoteTransitionDelegate(transitionToken);
+            ActivityTaskManager.getService().setRunningRemoteTransitionDelegate(transitionToken,
+                    delegate);
         } catch (SecurityException e) {
             Log.e(TAG, "Unable to boost animation process. This should only happen"
                     + " during unit tests");
@@ -619,9 +754,10 @@ public class Transitions implements RemoteCallable<Transitions>,
     @VisibleForTesting
     static void setupStartState(@NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction t, @NonNull SurfaceControl.Transaction finishT) {
-        final SparseBooleanArray isRevealingOnDisplay = new SparseBooleanArray();
         for (int i = 0; i < info.getChanges().size(); ++i) {
             final TransitionInfo.Change change = info.getChanges().get(i);
+            final int mode = change.getMode();
+            final boolean animateOpening = shouldAnimateOpening(change, info);
             if (change.hasFlags(FLAGS_IS_NON_APP_WINDOW & ~FLAG_IS_WALLPAPER)) {
                 // Currently system windows are controlled by WindowState, so don't change their
                 // surfaces. Otherwise their surfaces could be hidden or cropped unexpectedly.
@@ -631,7 +767,6 @@ public class Transitions implements RemoteCallable<Transitions>,
                 continue;
             }
             final SurfaceControl leash = change.getLeash();
-            final int mode = change.getMode();
 
             if (mode == TRANSIT_TO_FRONT) {
                 // When the window is moved to front, make sure the crop is updated to prevent it
@@ -663,26 +798,11 @@ public class Transitions implements RemoteCallable<Transitions>,
                 }
                 continue;
             }
-            boolean isOpening;
-            if (com.android.window.flags.Flags.crossDisplayTransitionV2()) {
-                // If a window is closing or moving to another display, it reveals the content
-                // behind it.
-                if (isClosingType(mode) || change.getStartDisplayId() != change.getEndDisplayId()) {
-                    isRevealingOnDisplay.put(change.getStartDisplayId(), true);
-                }
-                // TODO(b/486224132): make predictive-back transitions consistent
-                // This prevents windows already being animated by a back navigation gesture from
-                // being incorrectly hidden at the start of the transition.
-                final boolean isExcluded =
-                        change.hasFlags(FLAG_MOVED_TO_TOP | FLAG_BACK_GESTURE_ANIMATED);
-                isOpening = !isRevealingOnDisplay.get(change.getEndDisplayId()) && isExcluded;
-            } else {
-                isOpening = isOpeningType(info.getType());
-            }
+
             if (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT) {
                 t.show(leash);
                 t.setMatrix(leash, 1, 0, 0, 1);
-                if (isOpening
+                if (animateOpening
                         // If this is a transferred starting window, we want it immediately visible.
                         && (change.getFlags() & FLAG_STARTING_WINDOW_TRANSFER_RECIPIENT) == 0) {
                     t.setAlpha(leash, 0.f);
@@ -690,7 +810,9 @@ public class Transitions implements RemoteCallable<Transitions>,
                 finishT.show(leash);
             } else if (mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK) {
                 finishT.hide(leash);
-            } else if (isOpening && mode == TRANSIT_CHANGE) {
+            } else if ((com.android.window.flags.Flags.crossDisplayTransitionV2()
+                    || com.android.window.flags.Flags.transitMixpatcherBase())
+                    && mode == TRANSIT_CHANGE && change.hasAnyFlag(FLAG_MOVED_TO_TOP)) {
                 // Just in case there is a race with another animation (eg. recents finish()).
                 // Changes are visible->visible so it's a problem if it isn't visible.
                 t.show(leash);
@@ -698,6 +820,9 @@ public class Transitions implements RemoteCallable<Transitions>,
                 // we may end up with TRANSIT_TO_BACK followed by a CHANGE (w/ flag MOVE_TO_TOP),
                 // but since we are hiding the leash in the finish transaction above, we should also
                 // update the finish transaction here to reflect the change in visibility
+                finishT.show(leash);
+            } else if (animateOpening && mode == TRANSIT_CHANGE) {
+                t.show(leash);
                 finishT.show(leash);
             }
         }
@@ -707,7 +832,7 @@ public class Transitions implements RemoteCallable<Transitions>,
      * Reparents all participants into a shared parent and orders them based on: the global transit
      * type, their transit mode, and their destination z-order.
      */
-    private static void setupAnimHierarchy(@NonNull TransitionInfo info,
+    static void setupAnimHierarchy(@NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction t) {
         for (int i = 0; i < info.getRootCount(); ++i) {
             t.show(info.getRoot(i).getLeash());
@@ -726,6 +851,74 @@ public class Transitions implements RemoteCallable<Transitions>,
         return -1;
     }
 
+    /**
+     * Returns {@code true} if the window should be treated as opening and have its alpha
+     * initialized to 0f at the start of the transition.
+     *
+     * @param change the change info of the window
+     * @param info the transition info details
+     */
+    private static boolean shouldAnimateOpening(TransitionInfo.Change change,
+            TransitionInfo info) {
+        final int mode = change.getMode();
+        final boolean isOpeningType = isOpeningType(info.getType());
+        if (!com.android.window.flags.Flags.crossDisplayTransitionV2()) {
+            return isOpeningType;
+        }
+        if (!isOpeningType && !com.android.window.flags.Flags.removeOpeningInfoTypeAlphaCase()) {
+            return false;
+        }
+        if (change.hasAllFlags(FLAG_IS_WALLPAPER)) {
+            return false;
+        }
+        if (isCoveredByOpaque(change, info)) {
+            return false;
+        }
+        // TODO(b/486224132): make predictive-back transitions consistent
+        // Handle opening new tasks we want to animate unless they are a target
+        // of a back navigation gesture. This prevents windows already being animated
+        // by a back navigation gesture to be hidden.
+        return isOpeningMode(mode) && !change.hasAnyFlag(FLAG_BACK_GESTURE_ANIMATED);
+    }
+
+    /**
+     * Returns {@code true} if the given change is fully covered by another opaque task change that
+     * sits above it in the Z-order within the same transition.
+     *
+     * @param change the change which is being checked.
+     * @param info the transition info containing all changes in the transition.
+     */
+    private static boolean isCoveredByOpaque(TransitionInfo.Change change,
+            TransitionInfo info) {
+        Rect targetBounds = change.getEndAbsBounds();
+        if (targetBounds.isEmpty()) {
+            targetBounds = change.getStartAbsBounds();
+        }
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change coveringChange = info.getChanges().get(i);
+            if (coveringChange == change) {
+                break;
+            }
+            if (coveringChange.getTaskInfo() == null) {
+                continue;
+            }
+            if (isOpeningMode(coveringChange.getMode())) {
+                continue;
+            }
+            if (change.getStartDisplayId() != coveringChange.getStartDisplayId()) {
+                continue;
+            }
+            if (coveringChange.hasAnyFlag(FLAG_TRANSLUCENT)) {
+                continue;
+            }
+            final Rect coveringStartBounds = coveringChange.getStartAbsBounds();
+            if (coveringStartBounds.contains(targetBounds)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Track getOrCreateTrack(int trackId) {
         while (trackId >= mTracks.size()) {
             mTracks.add(new Track());
@@ -737,6 +930,11 @@ public class Transitions implements RemoteCallable<Transitions>,
     public void onTransitionReady(@NonNull IBinder transitionToken, @NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction t, @NonNull SurfaceControl.Transaction finishT) {
         if (com.android.window.flags.Flags.transitMixpatcherBase()) {
+            // Update the global focus state first so that any observers processing this
+            // transition can query the correct, up-to-date focus state.
+            if (com.android.window.flags.Flags.enableDesktopFocusObserverPipelineFix()) {
+                mFocusTransitionObserver.updateFocusState(info);
+            }
             mMixpatcher.onTransitionReady(transitionToken, info, t, finishT);
             return;
         }
@@ -832,19 +1030,13 @@ public class Transitions implements RemoteCallable<Transitions>,
         final Track track = getOrCreateTrack(info.getTrack());
         track.mReadyTransitions.add(active);
 
-        for (int i = 0; i < mObservers.size(); ++i) {
-            final boolean useTrace = Trace.isTagEnabled(TRACE_TAG_WINDOW_MANAGER);
-            if (useTrace) {
-                Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER,
-                        mObservers.get(i).getClass().getSimpleName() + "#onTransitionReady: "
-                                + transitTypeToString(info.getType()));
-            }
-            mObservers.get(i).onTransitionReady(
-                    active.mToken, info, active.mStartT, active.mFinishT);
-            if (useTrace) {
-                Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-            }
+        // Update the global focus state first so that any observers processing this
+        // transition can query the correct, up-to-date focus state.
+        if (com.android.window.flags.Flags.enableDesktopFocusObserverPipelineFix()) {
+            mFocusTransitionObserver.updateFocusState(info);
         }
+        mObserverNotifier.onTransitionReady(
+                active.mToken, info, active.mStartT, active.mFinishT);
 
         /*
          * Some transitions we always need to report to keyguard even if they are empty.
@@ -874,10 +1066,11 @@ public class Transitions implements RemoteCallable<Transitions>,
             }
             if (!change.hasFlags(FLAG_IS_OCCLUDED)) {
                 allOccluded = false;
-            } else if (change.hasAllFlags(TransitionInfo.FLAGS_IS_OCCLUDED_NO_ANIMATION)) {
+            }
+            if (change.hasAllFlags(TransitionInfo.FLAGS_IS_OCCLUDED_NO_ANIMATION)
+                    || change.hasAllFlags(TransitionInfo.FLAG_INVISIBLE)) {
                 // Remove the change because it should be invisible in the animation.
                 info.getChanges().remove(i);
-                continue;
             }
         }
         // There does not need animation when:
@@ -900,7 +1093,9 @@ public class Transitions implements RemoteCallable<Transitions>,
             return true;
         }
 
-        setupStartState(active.mInfo, active.mStartT, active.mFinishT);
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            setupStartState(active.mInfo, active.mStartT, active.mFinishT);
+        }
 
         if (track.mReadyTransitions.size() > 1) {
             // There are already transitions waiting in the queue, so just return.
@@ -978,6 +1173,13 @@ public class Transitions implements RemoteCallable<Transitions>,
         final IBinder readyToken = ready.mToken;
 
         if (ready.mAborted) {
+            // An aborted transition consists non-visible changes. Applying its start transaction
+            // immediately will not disrupt the visible playing animation, and guarantees it is
+            // applied before followup transitions.
+            if (com.android.window.flags.Flags.applyStartTransactionIfAbort()
+                    && ready.mStartT != null) {
+                ready.mStartT.apply();
+            }
             // record as merged since it is no-op. Calls back into processReadyQueue
             onMerged(playingToken, readyToken);
             return;
@@ -1027,12 +1229,13 @@ public class Transitions implements RemoteCallable<Transitions>,
             playing.mMerged = new ArrayList<>();
         }
         playing.mMerged.add(merged);
+        // Notify the observers before consuming the merging transition (which can trigger finish)
+        // to ensure consistent observer callback order (onTransitionMerged(merge) before
+        // onTransitionFinished(playing))
+        mObserverNotifier.onTransitionMerged(merged.mToken, playing.mToken);
         // if it was aborted, then onConsumed has already been reported.
         if (merged.mHandler != null && !merged.mAborted) {
             merged.mHandler.onTransitionConsumed(merged.mToken, false /* abort */, merged.mFinishT);
-        }
-        for (int i = 0; i < mObservers.size(); ++i) {
-            mObservers.get(i).onTransitionMerged(merged.mToken, playing.mToken);
         }
         mTransitionTracer.logMerged(merged.mInfo.getDebugId(), playing.mInfo.getDebugId());
         // See if we should merge another transition.
@@ -1054,12 +1257,18 @@ public class Transitions implements RemoteCallable<Transitions>,
     private void playTransition(@NonNull ActiveTransition active) {
         ProtoLog.v(WM_SHELL_TRANSITIONS, "Playing animation for %s", active);
         final var token = active.mToken;
+        mObserverNotifier.onTransitionStarting(token);
 
-        for (int i = 0; i < mObservers.size(); ++i) {
-            mObservers.get(i).onTransitionStarting(token);
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            setupAnimHierarchy(active.mInfo, active.mStartT);
         }
 
-        setupAnimHierarchy(active.mInfo, active.mStartT);
+        if (com.android.window.flags.Flags.transitionTimeoutForNonTransient()
+                && !active.isTransient()) {
+            final WeakReference<ActiveTransition> weakActive = new WeakReference<>(active);
+            mMainExecutor.executeDelayed(
+                    () -> onTransitionTimeout(weakActive), TRANSITION_TIMEOUT_MS);
+        }
 
         // If a handler already chose to run this animation, try delegating to it first.
         if (active.mHandler != null) {
@@ -1083,6 +1292,41 @@ public class Transitions implements RemoteCallable<Transitions>,
         active.mHandler = dispatchTransition(token, active.mInfo, active.mStartT,
                 active.mFinishT, (wct) -> onFinish(token, wct), active.mHandler);
     }
+
+    private void onTransitionTimeout(@NonNull WeakReference<ActiveTransition> weakActive) {
+        final ActiveTransition active = weakActive.get();
+        if (active == null) {
+            return;
+        }
+        if (!mKnownTransitions.containsKey(active.mToken)) {
+            return;
+        }
+        final Track track = mTracks.get(active.getTrack());
+        if (track == null || track.mActiveTransition != active) {
+            return;
+        }
+        Log.wtf(TAG, "Transition" + active + " timed out, attempting to interrupt via SLEEP merge");
+
+        if (active.mHandler != null) {
+            final SurfaceControl.Transaction dummyT = new SurfaceControl.Transaction();
+            final TransitionInfo dummyInfo = new TransitionInfo(TRANSIT_SLEEP, 0 /* flags */);
+            active.mHandler.mergeAnimation(new Binder(), dummyInfo, dummyT, dummyT,
+                    active.mToken, (wct) -> {});
+        }
+
+        if (track.mActiveTransition == active) {
+            mMainExecutor.executeDelayed(() -> {
+                if (mKnownTransitions.containsKey(active.mToken)
+                        && track.mActiveTransition == active) {
+                    ProtoLog.e(WM_SHELL_TRANSITIONS, "Forcing transition to finish "
+                            + "after sleep merge timeout: %s", active);
+                    active.mAborted = true;
+                    onFinish(active.mToken, null);
+                }
+            }, SYNC_ALLOWANCE_MS);
+        }
+    }
+
 
     /**
      * Gives every handler (in order) a chance to animate until one consumes the transition.
@@ -1187,7 +1431,12 @@ public class Transitions implements RemoteCallable<Transitions>,
     private void releaseSurfaces(@Nullable TransitionInfo info) {
         if (info == null) return;
         info.releaseAnimSurfaces();
-        if (com.android.window.flags.Flags.releaseAllTransitionSurfacesOnIdle()) {
+
+        // Perform immediate release only if there is no pending sync/sleep transition (which would
+        // force-finish the playing transitions), because the animators may continue to run on the
+        // animation thread even after SYNC_ALLOWANCE_MS. In that case, let GC reclaim them instead.
+        if (com.android.window.flags.Flags.releaseAllTransitionSurfacesOnIdle()
+                && mReadyDuringSync.isEmpty()) {
             recordReleaseSurfaces(mCleanupSurfaces, info.getChanges());
         }
     }
@@ -1263,9 +1512,7 @@ public class Transitions implements RemoteCallable<Transitions>,
         }
         track.mActiveTransition = null;
 
-        for (int i = 0; i < mObservers.size(); ++i) {
-            mObservers.get(i).onTransitionFinished(active.mToken, active.mAborted);
-        }
+        mObserverNotifier.onTransitionFinished(active.mToken, active.mAborted);
         ProtoLog.v(WM_SHELL_TRANSITIONS, "Transition animation finished "
                 + "(aborted=%b), notifying core %s", active.mAborted, active);
         if (active.mStartT != null) {
@@ -1399,15 +1646,17 @@ public class Transitions implements RemoteCallable<Transitions>,
         }
         final boolean isOccludingKeyguard = request.getType() == TRANSIT_KEYGUARD_OCCLUDE
                 || ((request.getFlags() & TRANSIT_FLAG_KEYGUARD_OCCLUDING) != 0);
-        if (isOccludingKeyguard && request.getTriggerTask() != null
-                && request.getTriggerTask().getWindowingMode() == WINDOWING_MODE_FREEFORM) {
-            // This freeform task is on top of keyguard, so its windowing mode should be changed to
-            // fullscreen.
-            if (wct == null) {
-                wct = new WindowContainerTransaction();
+        if (!com.android.window.flags.Flags.showWhenLockedDesktopBugfix()) {
+            if (isOccludingKeyguard && request.getTriggerTask() != null
+                    && request.getTriggerTask().getWindowingMode() == WINDOWING_MODE_FREEFORM) {
+                // This freeform task is on top of keyguard, so its windowing mode should be changed
+                // to fullscreen.
+                if (wct == null) {
+                    wct = new WindowContainerTransaction();
+                }
+                wct.setWindowingMode(request.getTriggerTask().token, WINDOWING_MODE_FULLSCREEN);
+                wct.setBounds(request.getTriggerTask().token, null);
             }
-            wct.setWindowingMode(request.getTriggerTask().token, WINDOWING_MODE_FULLSCREEN);
-            wct.setBounds(request.getTriggerTask().token, null);
         }
         if (com.android.window.flags.Flags.transitMixpatcherBase()) {
             mMixpatcher.startTransition(transitionToken, request.getType(), wct,
@@ -1425,8 +1674,64 @@ public class Transitions implements RemoteCallable<Transitions>,
         mPendingTransitions.add(0, active);
     }
 
+    /**
+     * @see ITransitionPlayer#requestWindowingLayerChange
+     */
+    public void requestWindowingLayerChange(
+            @NonNull IBinder transitionToken,
+            @NonNull ActivityManager.RunningTaskInfo taskInfo,
+            @NonNull TransitionRequestInfo.WindowingLayerChange change,
+            @NonNull IWindowingLayerChangeCallback callback) {
+        ProtoLog.v(
+                WM_SHELL_TRANSITIONS,
+                "Windowing layer change requested: %s %s",
+                transitionToken,
+                change);
+        if (mWindowingLayerRequestHandler != null
+                && mWindowingLayerRequestHandler.handleWindowingLayerChange(
+                        transitionToken, taskInfo, change, callback)) {
+            return;
+        }
+        try {
+            callback.onResult(null);
+        } catch (RemoteException e) {
+            Log.e(TAG, "Failed to invoke callback for unhandled windowing layer change", e);
+        }
+    }
+
+    /** Sets standard handler for calculated windowing layer change calculations. */
+    public void setWindowingLayerRequestHandler(@Nullable WindowingLayerRequestHandler handler) {
+        mWindowingLayerRequestHandler = handler;
+    }
+
+    void addStartingWindow(StartingWindowInfo info) {
+        if (mStartingWindowController != null) {
+            mStartingWindowController.addStartingWindow(info);
+        }
+    }
+
     void removeStartingWindow(StartingWindowRemovalInfo removalInfo) {
-        mOrganizer.removeStartingWindow(removalInfo);
+        if (mStartingWindowController != null) {
+            mStartingWindowController.removeStartingWindow(removalInfo);
+        }
+    }
+
+    void copySplashScreenView(int taskId) {
+        if (mStartingWindowController != null) {
+            mStartingWindowController.copySplashScreenView(taskId);
+        }
+    }
+
+    void onAppSplashScreenViewRemoved(int taskId) {
+        if (mStartingWindowController != null) {
+            mStartingWindowController.onAppSplashScreenViewRemoved(taskId);
+        }
+    }
+
+    void onImeDrawnOnTask(int taskId) {
+        if (mStartingWindowController != null) {
+            mStartingWindowController.onImeDrawnOnTask(taskId);
+        }
     }
 
     /**
@@ -1434,6 +1739,7 @@ public class Transitions implements RemoteCallable<Transitions>,
      * @param handler if null, the transition will be dispatched to the registered set of transition
      *                handlers to be handled
      */
+    @NonNull
     public IBinder startTransition(@WindowManager.TransitionType int type,
             @NonNull WindowContainerTransaction wct, @Nullable TransitionHandler handler) {
         mMainExecutor.assertCurrentThread();
@@ -1447,7 +1753,7 @@ public class Transitions implements RemoteCallable<Transitions>,
             if (handler != null) {
                 interest = List.of(new MixpatchLegacyPlanner(handler));
             }
-            return mMixpatcher.startTransition(null /* token */, type, wct, interest);
+            return startMixpatcherTransition(type, wct, interest);
         }
 
         ProtoLog.v(WM_SHELL_TRANSITIONS, "Directly starting a new transition "
@@ -1463,6 +1769,27 @@ public class Transitions implements RemoteCallable<Transitions>,
         mKnownTransitions.put(active.mToken, active);
         mPendingTransitions.add(active);
         return active.mToken;
+    }
+
+    /**
+     * Start a new transition directly and route it to the Mixpatcher with an interested set of
+     * transition planners.
+     */
+    @NonNull
+    public IBinder startMixpatcherTransition(
+            @WindowManager.TransitionType int type,
+            @NonNull WindowContainerTransaction wct,
+            @Nullable List<ITransitionPlanner> interest) {
+        mMainExecutor.assertCurrentThread();
+        if (type < 0) {
+            throw new IllegalArgumentException(
+                    "Invalid transition type provided (" + type + "), type must be > 0");
+        }
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            throw new UnsupportedOperationException(
+                    "Mixpatcher starting transitions requires mixpatcher base flag enabled");
+        }
+        return mMixpatcher.startTransition(null /* token */, type, wct, interest);
     }
 
     /**
@@ -1576,6 +1903,18 @@ public class Transitions implements RemoteCallable<Transitions>,
     }
 
     /**
+     * Public call to the Mixpatcher for starting a Shell-only local animation that bypasses the
+     * Window Manager.
+     */
+    public IBinder startLocalAnimation(@NonNull TransitionInfo info,
+            @Nullable ITransitionAnimation animation) {
+        if (!com.android.window.flags.Flags.transitMixpatcherBase()) {
+            throw new IllegalStateException("Local animations not supported without Mixpatcher");
+        }
+        return mMixpatcher.startLocalAnimation(info, animation);
+    }
+
+    /**
      * Adapter which presents the handler-based dispatch to the Mixpatcher as if it was a planner.
      *
      * It basically "plans" for all animations to be handled by a singular wrapper around handler
@@ -1598,6 +1937,20 @@ public class Transitions implements RemoteCallable<Transitions>,
                 @NonNull TransitionInfo fullInfo, @NonNull IBinder transition,
                 @NonNull TransitionInfo info,
                 @NonNull SurfaceControl.Transaction startTransaction) {
+            // Interest wrapper is a separate instance and are for specific transitions. Sleep is
+            // not one of these specific transitions, so we only want to do sleep processing on the
+            // non-interest (base) wrapper.
+            if (mInterest == null && TransitionMixpatcher.isSleep(fullInfo)) {
+                // Creating a proxy change allows us to register the legacy animation with
+                // mixpatcher and thus be hooked into the animation process so we can "SYNC" all
+                // the ongoing legacy animations via the local onTransitionReadyInner flow.
+                final TransitionInfo.Change sleepChg = new TransitionInfo.Change(
+                        mSleepProxy,
+                        new SurfaceControl.Builder().setName("SleepLegacyProxy").build());
+                info.addChange(sleepChg);
+                ProtoLog.v(WM_SHELL_TRANSITIONS, "Build legacy sleep proxy for transition #%d",
+                        info.getDebugId());
+            }
             if (info.getChanges().isEmpty()) {
                 // This means that something else (in mixpatcher) claimed the animations or the
                 // transition was aborted. Either way, it means we need to forward this information
@@ -1623,9 +1976,10 @@ public class Transitions implements RemoteCallable<Transitions>,
             // Since direct transitions go through mixpatcher, we may need to hack-in the state now.
             final ActiveTransition active = ensureActive(Transitions.this, transition);
             if (active.mMixpatchWrapper == null) {
-                active.mMixpatchWrapper = new MixpatchAnimationWrapper(transition);
+                active.mMixpatchWrapper =
+                        new MixpatchAnimationWrapper(transition, startTransaction);
                 active.mStartT = active.mMixpatchWrapper.mStartT;
-                active.mStartT.merge(startTransaction);
+                plan.mLegacyAnimation = active.mMixpatchWrapper;
             }
             for (int i = 0; i < info.getChanges().size(); ++i) {
                 plan.setAnimation(info.getChanges().get(i).getContainer(), active.mMixpatchWrapper);
@@ -1663,29 +2017,7 @@ public class Transitions implements RemoteCallable<Transitions>,
                 @NonNull TransitionInfo fullInfo, @NonNull IBinder transition,
                 @NonNull TransitionInfo info,
                 @NonNull SurfaceControl.Transaction startTransaction) {
-            final boolean isSleepOrKeyguard =
-                    (info.getType() == TRANSIT_SLEEP
-                            || (info.getFlags() & TransitionInfo.FLAG_SYNC) != 0)
-                            || KeyguardTransitionHandler.handles(info);
-            if (!isSleepOrKeyguard && !TransitionUtil.isDreamTransition(info)) {
-                return;
-            }
-            // Synthesize a change for sleep/keyguard (in order to ensure at-least one
-            // animation record so that control returns).
-            final MixpatchAnimationWrapper next = new MixpatchAnimationWrapper(transition);
-            final TransitionInfo.Change sleepKgChg = new TransitionInfo.Change(
-                    mSleepOrKeyguardProxy,
-                    new SurfaceControl.Builder().setName("SleepKeyguardProxy").build());
-            info.addChange(sleepKgChg);
-            plan.setAnimation(sleepKgChg.getContainer(), next);
-            ProtoLog.v(WM_SHELL_TRANSITIONS, "Build sleep/keyguard proxy in transition #%d",
-                    info.getDebugId());
-            // Since direct transitions go through mixpather, we may need to hack-in the state now.
-            final ActiveTransition active = MixpatchLegacyPlanner.ensureActive(Transitions.this,
-                    transition);
-            active.mMixpatchWrapper = next;
-            active.mStartT = next.mStartT;
-            active.mStartT.merge(startTransaction);
+            // TODO: Evaluate whether ActivityOptions remote needs pre-planning
         }
 
         @Override
@@ -1697,12 +2029,14 @@ public class Transitions implements RemoteCallable<Transitions>,
     private class MixpatchAnimationWrapper implements ITransitionAnimation {
         final IBinder mTransition;
         TransitionInfo mInfo = null;
-        final SurfaceControl.Transaction mStartT = mTransactionPool.acquire();
+        final SurfaceControl.Transaction mStartT;
         final SurfaceControl.Transaction mFinishT = mTransactionPool.acquire();
         ITransitionAnimation.IFinishedCallback mFinishCB = null;
 
-        MixpatchAnimationWrapper(@NonNull IBinder transit) {
+        MixpatchAnimationWrapper(@NonNull IBinder transit,
+                @NonNull SurfaceControl.Transaction startT) {
             mTransition = transit;
+            mStartT = startT;
         }
 
         @Override
@@ -1729,14 +2063,31 @@ public class Transitions implements RemoteCallable<Transitions>,
         }
 
         @Override
+        public void end() {
+            // Do nothing here, since "starting" a sleep animation (via onTransitionReadyInner)
+            // will trigger finishForSync already.
+        }
+
+        @Override
         public void start(@NonNull TransitionInfo info,
                 @NonNull List<WindowAnimationState> from,
                 @NonNull ITransitionAnimation.IFinishedCallback onFinished) {
             mInfo = info;
             mFinishCB = onFinished;
             mMixpatchAnimations.add(this);
+            if (com.android.window.flags.Flags.updateStartBoundsLegacyTransitionAnimation()) {
+                for (int i = 0; i < info.getChanges().size(); ++i) {
+                    TransitionInfo.Change change = info.getChanges().get(i);
+                    if (change.getContainer() != null && from.get(i).bounds != null) {
+                        Rect startBounds = new Rect();
+                        from.get(i).bounds.round(startBounds);
+                        change.setStartAbsBounds(startBounds);
+                    }
+                }
+            }
             // Remove the proxy (for compatibility)
-            info.getChanges().removeIf(change -> change.getContainer() == mSleepOrKeyguardProxy);
+            info.getChanges().removeIf(change -> (change.getContainer() == mSleepProxy
+                    || change.getContainer() == mRemoteProxy));
             onTransitionReadyInner(mTransition, info, mStartT, mFinishT);
         }
 
@@ -2041,6 +2392,8 @@ public class Transitions implements RemoteCallable<Transitions>,
                 throws RemoteException {
             ProtoLog.v(WM_SHELL_TRANSITIONS, "onTransitionReady(transaction=%d)",
                     t.getId());
+            t.setDebugTag("startT_#" + transitionInfo.getDebugId());
+            finishT.setDebugTag("finishT_#" + transitionInfo.getDebugId());
             mMainExecutor.execute(() -> Transitions.this.onTransitionReady(
                     iBinder, transitionInfo, t, finishT));
         }
@@ -2052,8 +2405,40 @@ public class Transitions implements RemoteCallable<Transitions>,
         }
 
         @Override
+        public void addStartingWindow(StartingWindowInfo info) {
+            mMainExecutor.execute(() -> Transitions.this.addStartingWindow(info));
+        }
+
+        @Override
         public void removeStartingWindow(StartingWindowRemovalInfo removalInfo) {
             mMainExecutor.execute(() -> Transitions.this.removeStartingWindow(removalInfo));
+        }
+
+        @Override
+        public void copySplashScreenView(int taskId) {
+            mMainExecutor.execute(() -> Transitions.this.copySplashScreenView(taskId));
+        }
+
+        @Override
+        public void onAppSplashScreenViewRemoved(int taskId) {
+            mMainExecutor.execute(() -> Transitions.this.onAppSplashScreenViewRemoved(taskId));
+        }
+
+        @Override
+        public void onImeDrawnOnTask(int taskId) {
+            mMainExecutor.execute(() -> Transitions.this.onImeDrawnOnTask(taskId));
+        }
+
+        @Override
+        public void requestWindowingLayerChange(
+                IBinder transitionToken,
+                ActivityManager.RunningTaskInfo taskInfo,
+                TransitionRequestInfo.WindowingLayerChange change,
+                IWindowingLayerChangeCallback callback) {
+            mMainExecutor.execute(
+                    () ->
+                            Transitions.this.requestWindowingLayerChange(
+                                    transitionToken, taskInfo, change, callback));
         }
     }
 
@@ -2264,10 +2649,10 @@ public class Transitions implements RemoteCallable<Transitions>,
 
         mRemoteTransitionHandler.dump(pw, prefix);
 
-        pw.println(prefix + "Observers:");
-        for (TransitionObserver observer : mObservers) {
-            pw.print(innerPrefix);
-            pw.println(observer.getClass().getSimpleName());
+        if (mMixpatcher != null) {
+            mMixpatcher.dumpObservers(pw, prefix);
+        } else {
+            mObserverNotifier.dump(pw, prefix);
         }
 
         pw.println(prefix + "Pending Transitions:");

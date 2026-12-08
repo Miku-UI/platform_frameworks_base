@@ -18,10 +18,8 @@ package android.os;
 
 import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 
-import android.annotation.FlaggedApi;
 import android.annotation.SystemApi;
 import android.content.Context;
-import android.telecom.flags.Flags;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -31,11 +29,8 @@ import androidx.annotation.Nullable;
  * APEX service.
  *
  * <p>Only the telecom APEX module will be able to access an instance of this class.
- *
- * @hide
  */
 @SystemApi(client = MODULE_LIBRARIES)
-@FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_API)
 public class TelecomServiceManager {
     private TelecomServiceManager() {}
 

@@ -53,6 +53,7 @@ public class JankDataProcessorTest {
     private static String sActivityName;
     private static ActivityScenario<EmptyActivity> sEmptyActivityActivityScenario;
     private static final int APP_ID = 25;
+    private static final int VIEW_LAYER_ID = 1;
 
     @BeforeClass
     public static void classSetup() {
@@ -74,7 +75,7 @@ public class JankDataProcessorTest {
     @UiThreadTest
     public void setup() {
         mChoreographer = Choreographer.getInstance();
-        mStateTracker = new StateTracker(mChoreographer);
+        mStateTracker = new StateTracker(mChoreographer, VIEW_LAYER_ID);
         mJankDataProcessor = new JankDataProcessor(mStateTracker);
     }
 
@@ -326,6 +327,8 @@ public class JankDataProcessorTest {
                             NANOS_PER_MS * ((long) i),
                             NANOS_PER_MS * ((long) i),
                             /*delay*/ 0,
+                            /*actualPresentDelta*/
+                            NANOS_PER_MS * ((long) i),
                             /*score*/ 0.0));
         }
 
@@ -348,6 +351,8 @@ public class JankDataProcessorTest {
                             NANOS_PER_MS * ((long) i),
                             NANOS_PER_MS * ((long) i),
                             /*delay*/ 0,
+                            /*actualPresentDelta*/
+                            NANOS_PER_MS * ((long) i),
                             /*score*/ 0.0));
         }
 

@@ -48,15 +48,19 @@ import static java.util.Collections.emptyList;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.multiuser.Flags;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Slog;
 
 import com.android.modules.utils.testing.ExtendedMockitoRule;
 import com.android.modules.utils.testing.ExtendedMockitoRule.SpyStatic;
-import com.android.server.ExpectableTestCase;
 import com.android.server.pm.GenericAllowlist.AllowlistMode;
 import com.android.server.pm.GenericAllowlist.AllowlistStatus;
 
 import com.google.common.collect.ImmutableSet;
+import com.google.common.truth.Expect;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -75,14 +79,19 @@ import java.util.List;
  * @param <A> type of the class being test.
  * @param <E> type of the allowlist element.
  */
-abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
-        extends ExpectableTestCase {
+abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E> {
+
+    @Rule
+    public final Expect expect = Expect.create();
 
     private static final int UNKNOWN_MODE = 666;
 
     @Rule
     public final ExtendedMockitoRule extendedMockito =
             new ExtendedMockitoRule.Builder(this).build();
+
+    @Rule
+    public final SetFlagsRule setFlagsRule = new SetFlagsRule();
 
     private final Context mRealContext =
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
@@ -103,7 +112,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
         mPlural = pluralName;
     }
 
-    protected abstract A createAllowlist(@AllowlistMode int mode, String... configAllowlist);
+    protected abstract A createAllowlist(@AllowlistMode int mode, String... elementNames);
 
     /** Gets the statuses that can be passed to {@code overrideDisallowedStatus()}. */
     protected abstract ImmutableSet<Integer> getOverridingStatuses();
@@ -144,10 +153,18 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
     @Before
     public void assertFullAndShortElementsAreTheSame() {
-        expectWithMessage("getElementWithFullName()")
+        expect.withMessage("getElementWithFullName()")
                 .that(getElementWithFullName()).isEqualTo(getElementWithShortName());
-        expectWithMessage("getElementWithShortName()")
+        expect.withMessage("getElementWithShortName()")
                 .that(getElementWithShortName()).isEqualTo(getElementWithFullName());
+    }
+
+    @Test
+    public final void testConstructor_nullNormalizedEntries() {
+        var allowlist = createAllowlist(null, getPermanentName1(), null, getPermanentName2(), null);
+
+        expectAllowed(allowlist, getPermanentElement1(), getPermanentElement2());
+        expectEffectiveAllowlist(allowlist, getPermanentElement1(), getPermanentElement2());
     }
 
     @Test
@@ -165,7 +182,17 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
     public final void testIsAllowed_emptyConfig() throws Exception {
+        var allowlist = createAllowlist();
+
+        expectNotAllowed(allowlist, getPermanentElement1());
+        expectEffectiveAllowlist(allowlist);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
+    public final void testIsAllowed_emptyConfig_flagDisabled() throws Exception {
         var allowlist = createAllowlist();
 
         expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, getPermanentElement1());
@@ -230,7 +257,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     private void testIsAllowedWhenConstructorWithInvalidMode(int mode) throws Exception {
         var allowlist = createAllowlist(mode, getPermanentName1());
 
-        expectWithMessage("getMode()")
+        expect.withMessage("getMode()")
                 .that(allowlist.getMode())
                 .isEqualTo(ALLOWLIST_MODE_INVALID);
 
@@ -241,7 +268,19 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
     public final void testSetTemporaryAllowlist_fromEmptyConfig() throws Exception {
+        var allowlist = createAllowlist();
+
+        testSetAndResetTemporaryList(allowlist, () -> {
+            expectNotAllowed(allowlist, getNotAllowlistedElement());
+            expectEffectiveAllowlist(allowlist);
+        });
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
+    public final void testSetTemporaryAllowlist_fromEmptyConfig_flagDisabled() throws Exception {
         var allowlist = createAllowlist();
 
         testSetAndResetTemporaryList(allowlist, () -> {
@@ -353,46 +392,173 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    @DisableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
+    public final void
+            testSetWritablePermanentAllowlist_emptyReadOnlyList_emptyDisablesItFlagDisabled()
+                    throws Exception {
+        var writableElem1 = getPermanentElement1();
+        var writableElem2 = getPermanentElement2();
+        var nonWritableElem = getPermanentElement3();
+        var allowlist = createAllowlist();
+
+        // Initially empty config allows everything
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, writableElem1);
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, writableElem2);
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, nonWritableElem);
+        expectEffectiveAllowlist(allowlist); // NOTE: 2nd arg is empty array
+
+        // Set writable permanent allowlist
+        allowlist.setWritablePermanentAllowlist(asList(writableElem1, writableElem2));
+
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, writableElem1);
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, writableElem2);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, nonWritableElem);
+
+        // Writable is also ignored for getEffectiveAllowlist()
+        expectEffectiveAllowlist(allowlist, writableElem1, writableElem2);
+
+        // Reset it
+        allowlist.setWritablePermanentAllowlist(null);
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, writableElem1);
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, writableElem2);
+        expectAllowed(allowlist, STATUS_ALLOWED_PERMANENT_LIST_EMPTY, nonWritableElem);
+        expectEffectiveAllowlist(allowlist); // NOTE: 2nd arg is empty array
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION,
+            Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT
+    })
+    public final void testSetWritablePermanentAllowlist_nonEmptyReadOnlyList() throws Exception {
+        var readOnlyElem = getPermanentElement1();
+        var  writableElem = getPermanentElement2();
+        var  neverAllowedElem = getPermanentElement3();
+        var readOnlyName = getPermanentName1();
+        var  allowlist = createAllowlist(readOnlyName);
+
+        // Initially only read-only element is allowed
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, readOnlyElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, writableElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, neverAllowedElem);
+        expectEffectiveAllowlist(allowlist, readOnlyElem);
+
+        // Set writable permanent allowlist
+        allowlist.setWritablePermanentAllowlist(asList(writableElem));
+
+        // Both should be allowed now
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, readOnlyElem);
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, writableElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, neverAllowedElem);
+        expectEffectiveAllowlist(allowlist, readOnlyElem, writableElem);
+
+        // Reset it
+        allowlist.setWritablePermanentAllowlist(null);
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, readOnlyElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, writableElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, neverAllowedElem);
+        expectEffectiveAllowlist(allowlist, readOnlyElem);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    public final void testSetWritablePermanentAllowlist_nullElement() {
+        var allowlist = createAllowlist();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> allowlist.setWritablePermanentAllowlist(
+                        asList(getTemporaryElement1(), null)));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    public final void testSetWritableAllowlist_flagDisabled() throws Exception {
+        var readOnlyElem = getPermanentElement1();
+        var writableElem = getPermanentElement2();
+        var readOnlyName = getPermanentName1();
+        var allowlist = createAllowlist(readOnlyName);
+
+        allowlist.setWritablePermanentAllowlist(asList(writableElem));
+
+        // Should not be allowed even if in writable list
+        expectAllowed(allowlist, STATUS_ALLOWED_BY_PERMANENT_LIST, readOnlyElem);
+        expectNotAllowed(allowlist, STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST, writableElem);
+        expect.withMessage("writable allowlist").that(allowlist.getWritableAllowlist()).isNull();
+        expectEffectiveAllowlist(allowlist, readOnlyElem);
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION,
+            Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT
+    })
     public final void testDump_emptyConfig() throws Exception {
         var allowlist = createAllowlist();
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
-                .isEqualTo(String.format("""
-                      Dumpo:
-                        id: %s
-                        mode: 1 (ENABLED)
-                        DEBUG: %b
-                        %s allowlist status: disabled (empty permanent list)
-                        permanent %s allowlist is empty.
-                        temporary %s allowlist is not set.
-                           """,
-                           allowlist, DEBUG, mPlural, mPlural, mPlural));
-    }
-
-    @Test
-    public final void testDump_configWithOneElement() throws Exception {
-        var name1 = getPermanentName1();
-        var allowlist = createAllowlist(name1);
-
-        String dump = dump(allowlist);
-
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using permanent allowlist
-                        permanent %s allowlist has 1 %s:
-                          %s
+                        read-only permanent %s allowlist is empty.
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural));
+                           allowlist, DEBUG, mPlural, mPlural, mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    @DisableFlags(Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT)
+    public final void testDump_emptyConfig_flagDisabled() throws Exception {
+        var allowlist = createAllowlist();
+
+        String dump = dump(allowlist);
+
+        expect.withMessage("dump()").that(dump)
+                .isEqualTo(String.format("""
+                      Dumpo:
+                        id: %s
+                        mode: 1 (ENABLED)
+                        DEBUG: %b
+                        %s allowlist status: disabled (empty permanent list)
+                        read-only permanent %s allowlist is empty.
+                        writable permanent %s allowlist is not set.
+                        temporary %s allowlist is not set.
+                           """,
+                           allowlist, DEBUG, mPlural, mPlural, mPlural, mPlural));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    public final void testDump_configWithOneElement() throws Exception {
+        var name1 = getPermanentName1();
+        var allowlist = createAllowlist(name1);
+
+        String dump = dump(allowlist);
+
+        expect.withMessage("dump()").that(dump)
+                .isEqualTo(String.format("""
+                      Dumpo:
+                        id: %s
+                        mode: 1 (ENABLED)
+                        DEBUG: %b
+                        %s allowlist status: using permanent allowlist
+                        read-only permanent %s allowlist has 1 %s:
+                          %s
+                        writable permanent %s allowlist is not set.
+                        temporary %s allowlist is not set.
+                           """,
+                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural, mPlural));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithOneElement_overrideDisallowedStatus() throws Exception {
         var name1 = getPermanentName1();
         var allowlist = createAllowlist(name1);
@@ -400,42 +566,46 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: temporarily disabled (reason: ALLOWED_ALLOWLISTING_DISABLED_BY_SHELL_CMD)
-                        permanent %s allowlist has 1 %s:
+                        read-only permanent %s allowlist has 1 %s:
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural));
+                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithOneElement_disabled() throws Exception {
         var name1 = getPermanentName1();
         var allowlist = createAllowlist(ALLOWLIST_MODE_DISABLED, name1);
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 0 (DISABLED)
                         DEBUG: %b
                         %s allowlist status: disabled (by config)
-                        permanent %s allowlist has 1 %s:
+                        read-only permanent %s allowlist has 1 %s:
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural));
+                           allowlist, DEBUG, mPlural, mPlural, mSingular, name1, mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithMultipleElements() throws Exception {
         var name1 = getPermanentName1();
         var name2 = getPermanentName2();
@@ -443,41 +613,73 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using permanent allowlist
-                        permanent %s allowlist has 2 %s:
+                        read-only permanent %s allowlist has 2 %s:
                           %s
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                           """,
-                          allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2, mPlural));
+                          allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2,
+                          mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags({
+            Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION,
+            Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT
+    })
     public final void testDump_configWithOneInvalidElement() throws Exception {
         var allowlist = createAllowlist(getInvalidName());
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                         Dumpo:
                           id: %s
                           mode: 1 (ENABLED)
                           DEBUG: %b
-                          %s allowlist status: disabled (empty permanent list)
-                          permanent %s allowlist is empty.
+                          %s allowlist status: using permanent allowlist
+                          read-only permanent %s allowlist is empty.
+                          writable permanent activities allowlist is not set.
                           temporary %s allowlist is not set.
                              """,
                              allowlist, DEBUG, mPlural, mPlural, mPlural));
     }
 
     @Test
+    @DisableFlags({
+            Flags.FLAG_EMPTY_HSU_ACTIVITIES_ALLOWLIST_DOESNT_DISABLE_IT,
+            Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION
+    })
+    public final void testDump_configWithOneInvalidElement_flagsDisabled() throws Exception {
+        var allowlist = createAllowlist(getInvalidName());
+
+        String dump = dump(allowlist);
+
+        expect.withMessage("dump()").that(dump)
+                .isEqualTo(String.format("""
+                        Dumpo:
+                          id: %s
+                          mode: 1 (ENABLED)
+                          DEBUG: %b
+                          %s allowlist status: disabled (empty permanent list)
+                          read-only permanent %s allowlist is empty.
+                          writable permanent %s allowlist is disabled by flag.
+                          temporary %s allowlist is not set.
+                             """,
+                             allowlist, DEBUG, mPlural, mPlural, mPlural, mPlural));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithValidAndInvalidElements() throws Exception {
         var name1 = getPermanentName1();
         var name2 = getPermanentName2();
@@ -485,85 +687,96 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using permanent allowlist
-                        permanent %s allowlist has 2 %s:
+                        read-only permanent %s allowlist has 2 %s:
                           %s
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                           """,
-                          allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2, mPlural));
+                          allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2,
+                          mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithFullName() throws Exception {
         // It's created with full name, but should dump the "normalized" short name
         var allowlist = createAllowlist(getFullName());
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using permanent allowlist
-                        permanent %s allowlist has 1 %s:
+                        read-only permanent %s allowlist has 1 %s:
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                           """,
-                          allowlist, DEBUG, mPlural, mPlural, mSingular, getShortName(), mPlural));
+                          allowlist, DEBUG, mPlural, mPlural, mSingular, getShortName(),
+                          mPlural, mPlural));
     }
 
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_configWithShortAndFullNames() throws Exception {
         // Both are equivalent, so dump should only display the "normalized" one
         var allowlist = createAllowlist(getShortName(), getFullName());
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using permanent allowlist
-                        permanent %s allowlist has 1 %s:
+                        read-only permanent %s allowlist has 1 %s:
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is not set.
                           """,
-                          allowlist, DEBUG, mPlural, mPlural, mSingular, getShortName(), mPlural));
+                          allowlist, DEBUG, mPlural, mPlural, mSingular, getShortName(),
+                          mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_temporaryAllowlistEmpty_emptyConfig() throws Exception {
         var allowlist = createAllowlist();
         allowlist.setTemporaryAllowlist(emptyList());
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: disabled (empty temporary list)
-                        permanent %s allowlist is empty.
+                        read-only permanent %s allowlist is empty.
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is empty.
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mPlural));
+                           allowlist, DEBUG, mPlural, mPlural, mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_temporaryAllowlistEmpty_nonEmptyConfig() throws Exception {
         var name1 = getPermanentName1();
         var name2 = getPermanentName2();
@@ -572,22 +785,25 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: disabled (empty temporary list)
-                        permanent %s allowlist has 2 %s:
+                        read-only permanent %s allowlist has 2 %s:
                           %s
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist is empty.
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2, mPlural));
+                           allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2,
+                           mPlural, mPlural));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_temporaryAllowlistWithOne_emptyConfig() throws Exception {
         var allowlist = createAllowlist();
         var name1 = getPermanentName1();
@@ -595,21 +811,23 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using temporary allowlist
-                        permanent %s allowlist is empty.
+                        read-only permanent %s allowlist is empty.
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist has 1 %s:
                           %s
                            """,
-                           allowlist, DEBUG, mPlural, mPlural, mPlural, mSingular, name1));
+                           allowlist, DEBUG, mPlural, mPlural, mPlural, mPlural, mSingular, name1));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
     public final void testDump_temporaryAllowlistWithMultiple_nonEmptyConfig() throws Exception {
         var name1 = getPermanentName1();
         var name2 = getPermanentName2();
@@ -622,22 +840,81 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         String dump = dump(allowlist);
 
-        expectWithMessage("dump()").that(dump)
+        expect.withMessage("dump()").that(dump)
                 .isEqualTo(String.format("""
                       Dumpo:
                         id: %s
                         mode: 1 (ENABLED)
                         DEBUG: %b
                         %s allowlist status: using temporary allowlist
-                        permanent %s allowlist has 2 %s:
+                        read-only permanent %s allowlist has 2 %s:
                           %s
                           %s
+                        writable permanent %s allowlist is not set.
                         temporary %s allowlist has 2 %s:
                           %s
                           %s
                            """,
                            allowlist, DEBUG, mPlural, mPlural, mPlural, name1, name2, mPlural,
-                           mPlural, tmpName1, tmpName2));
+                           mPlural, mPlural, tmpName1, tmpName2));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    public final void testDump_writablePermanentAllowlist() throws Exception {
+        var writableName1 = getPermanentName1();
+        var writableName2 = getPermanentName2();
+        var readOnlyName = getPermanentName3();
+        var writableElem1 = getPermanentElement1();
+        var writableElem2 = getPermanentElement2();
+        var allowlist = createAllowlist(readOnlyName);
+        allowlist.setWritablePermanentAllowlist(asList(writableElem1, writableElem2));
+
+        String dump = dump(allowlist);
+
+        expect.withMessage("dump()").that(dump)
+                .isEqualTo(String.format("""
+                      Dumpo:
+                        id: %s
+                        mode: 1 (ENABLED)
+                        DEBUG: %b
+                        %s allowlist status: using permanent allowlist
+                        read-only permanent %s allowlist has 1 %s:
+                          %s
+                        writable permanent %s allowlist has 2 %s:
+                          %s
+                          %s
+                        temporary %s allowlist is not set.
+                           """,
+                           allowlist, DEBUG, mPlural, mPlural, mSingular, readOnlyName,
+                           mPlural, mPlural, writableName1, writableName2, mPlural));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_HSU_ACTIVITIES_ALLOWLIST_DEVICE_CONFIG_INTEGRATION)
+    public final void testDump_writablePermanentAllowlist_flagDisabled() throws Exception {
+        var writableElem1 = getPermanentElement1();
+        var writableElem2 = getPermanentElement2();
+        var readOnlyName = getPermanentName3();
+        var allowlist = createAllowlist(readOnlyName);
+        allowlist.setWritablePermanentAllowlist(asList(writableElem1, writableElem2));
+
+        String dump = dump(allowlist);
+
+        expect.withMessage("dump()").that(dump)
+                .isEqualTo(String.format("""
+                      Dumpo:
+                        id: %s
+                        mode: 1 (ENABLED)
+                        DEBUG: %b
+                        %s allowlist status: using permanent allowlist
+                        read-only permanent %s allowlist has 1 %s:
+                          %s
+                        writable permanent %s allowlist is disabled by flag.
+                        temporary %s allowlist is not set.
+                           """,
+                           allowlist, DEBUG, mPlural, mPlural, mSingular, readOnlyName,
+                           mPlural, mPlural));
     }
 
     @Test
@@ -647,9 +924,9 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
         String toString1 = allowlist1.toString();
         String toString2 = allowlist2.toString();
 
-        expectWithMessage("allowlist1.toString()").that(toString1).isNotEqualTo(toString2);
-        expectWithMessage("allowlist1.toString()").that(toString1).contains("" + allowlist1.mId);
-        expectWithMessage("allowlist2.toString()").that(toString2).contains("" + allowlist2.mId);
+        expect.withMessage("allowlist1.toString()").that(toString1).isNotEqualTo(toString2);
+        expect.withMessage("allowlist1.toString()").that(toString1).contains("" + allowlist1.mId);
+        expect.withMessage("allowlist2.toString()").that(toString2).contains("" + allowlist2.mId);
     }
 
     @Test
@@ -670,13 +947,13 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
     @Test
     public final void testAllowlistModeToString() {
-        expectWithMessage("allowlistModeToString(ALLOWLIST_MODE_DISABLED)")
+        expect.withMessage("allowlistModeToString(ALLOWLIST_MODE_DISABLED)")
                 .that(allowlistModeToString(ALLOWLIST_MODE_DISABLED)).isEqualTo("DISABLED");
-        expectWithMessage("allowlistModeToString(ALLOWLIST_MODE_ENABLED)")
+        expect.withMessage("allowlistModeToString(ALLOWLIST_MODE_ENABLED)")
                 .that(allowlistModeToString(ALLOWLIST_MODE_ENABLED)).isEqualTo("ENABLED");
-        expectWithMessage("allowlistModeToString(ALLOWLIST_MODE_INVALID)")
+        expect.withMessage("allowlistModeToString(ALLOWLIST_MODE_INVALID)")
                 .that(allowlistModeToString(ALLOWLIST_MODE_INVALID)).isEqualTo("INVALID");
-        expectWithMessage("allowlistModeToString(%s, which is an unknown value)", UNKNOWN_MODE)
+        expect.withMessage("allowlistModeToString(%s, which is an unknown value)", UNKNOWN_MODE)
                 .that(allowlistModeToString(UNKNOWN_MODE))
                 .isEqualTo("ALLOWLIST_MODE_" + UNKNOWN_MODE);
     }
@@ -697,57 +974,57 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     }
 
     private void expectStatusAllowed(@AllowlistStatus int status) {
-        expectWithMessage("GenericAllowlist.isAllowed(%s)", allowlistStatusToString(status))
+        expect.withMessage("GenericAllowlist.isAllowed(%s)", allowlistStatusToString(status))
                 .that(isAllowed(status))
                 .isTrue();
     }
 
     private void expectStatusNotAllowed(@AllowlistStatus int status) {
-        expectWithMessage("GenericAllowlist.isAllowed(%s)", allowlistStatusToString(status))
+        expect.withMessage("GenericAllowlist.isAllowed(%s)", allowlistStatusToString(status))
                 .that(isAllowed(status))
                 .isFalse();
     }
 
     @Test
     public final void testAllowlistStatusToString() {
-        expectWithMessage("allowlistStatusToString(DISALLOWED_NOT_IN_TEMPORARY_LIST)")
+        expect.withMessage("allowlistStatusToString(DISALLOWED_NOT_IN_TEMPORARY_LIST)")
                 .that(allowlistStatusToString(STATUS_DISALLOWED_NOT_IN_TEMPORARY_LIST))
                 .isEqualTo("DISALLOWED_NOT_IN_TEMPORARY_LIST");
-        expectWithMessage("allowlistStatusToString(DISALLOWED_NOT_IN_PERMANENT_LIST)")
+        expect.withMessage("allowlistStatusToString(DISALLOWED_NOT_IN_PERMANENT_LIST)")
                 .that(allowlistStatusToString(STATUS_DISALLOWED_NOT_IN_PERMANENT_LIST))
                 .isEqualTo("DISALLOWED_NOT_IN_PERMANENT_LIST");
-        expectWithMessage("allowlistStatusToString(ALLOWED_INVALID_MODE)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_INVALID_MODE)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_INVALID_MODE))
                 .isEqualTo("ALLOWED_INVALID_MODE");
-        expectWithMessage("allowlistStatusToString(ALLOWED_DISABLED_MODE)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_DISABLED_MODE)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_DISABLED_MODE))
                 .isEqualTo("ALLOWED_DISABLED_MODE");
-        expectWithMessage("allowlistStatusToString(ALLOWED_TEMPORARY_LIST_EMPTY)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_TEMPORARY_LIST_EMPTY)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_TEMPORARY_LIST_EMPTY))
                 .isEqualTo("ALLOWED_TEMPORARY_LIST_EMPTY");
-        expectWithMessage("allowlistStatusToString(ALLOWED_BY_TEMPORARY_LIST)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_BY_TEMPORARY_LIST)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_BY_TEMPORARY_LIST))
                 .isEqualTo("ALLOWED_BY_TEMPORARY_LIST");
-        expectWithMessage("allowlistStatusToString(ALLOWED_PERMANENT_LIST_EMPTY)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_PERMANENT_LIST_EMPTY)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_PERMANENT_LIST_EMPTY))
                 .isEqualTo("ALLOWED_PERMANENT_LIST_EMPTY");
-        expectWithMessage("allowlistStatusToString(ALLOWED_BY_PERMANENT_LIST)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_BY_PERMANENT_LIST)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_BY_PERMANENT_LIST))
                 .isEqualTo("ALLOWED_BY_PERMANENT_LIST");
-        expectWithMessage("allowlistStatusToString(ALLOWED_ALLOWLISTING_DISABLED_BY_SHELL_CMD)")
+        expect.withMessage("allowlistStatusToString(ALLOWED_ALLOWLISTING_DISABLED_BY_SHELL_CMD)")
                 .that(allowlistStatusToString(STATUS_ALLOWED_ALLOWLISTING_DISABLED_BY_SHELL_CMD))
                 .isEqualTo("ALLOWED_ALLOWLISTING_DISABLED_BY_SHELL_CMD");
-        expectWithMessage("allowlistStatusToString("
+        expect.withMessage("allowlistStatusToString("
                 + "ALLOWED_ALLOWLISTING_DISABLED_WHILE_DEVICE_IS_PROVISIONING)")
                         .that(allowlistStatusToString(
                                 STATUS_ALLOWED_ALLOWLISTING_DISABLED_WHILE_DEVICE_IS_PROVISIONING))
                         .isEqualTo("ALLOWED_ALLOWLISTING_DISABLED_WHILE_DEVICE_IS_PROVISIONING");
-        expectWithMessage("allowlistStatusToString("
+        expect.withMessage("allowlistStatusToString("
                 + "STATUS_DISALLOWED_FEATURE_DISABLED)")
                         .that(allowlistStatusToString(
                                 STATUS_DISALLOWED_FEATURE_DISABLED))
                         .isEqualTo("DISALLOWED_FEATURE_DISABLED");
-        expectWithMessage("allowlistStatusToString(666)")
+        expect.withMessage("allowlistStatusToString(666)")
                 .that(allowlistStatusToString(666))
                 .isEqualTo("STATUS_666");
     }
@@ -755,7 +1032,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     @Test
     public final void testSetGetMode() {
         var allowlist = createAllowlist(ALLOWLIST_MODE_ENABLED);
-        expectWithMessage("getMode() after constructor")
+        expect.withMessage("getMode() after constructor")
                 .that(allowlist.getMode())
                 .isEqualTo(ALLOWLIST_MODE_ENABLED);
 
@@ -765,7 +1042,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
     private void setAndAssertMode(A allowlist, @AllowlistMode int mode) {
         allowlist.setMode(mode);
-        expectWithMessage("getMode() after setMode(%s=%s)", mode, allowlistModeToString(mode))
+        expect.withMessage("getMode() after setMode(%s=%s)", mode, allowlistModeToString(mode))
                 .that(allowlist.getMode())
                 .isEqualTo(mode);
     }
@@ -776,7 +1053,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         assertThrows(IllegalArgumentException.class, () -> allowlist.setMode(UNKNOWN_MODE));
 
-        expectWithMessage("getMode() after setMode() with invalid value")
+        expect.withMessage("getMode() after setMode() with invalid value")
                 .that(allowlist.getMode())
                 .isEqualTo(ALLOWLIST_MODE_ENABLED);
     }
@@ -801,11 +1078,11 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
         var thrown = assertThrows(IllegalArgumentException.class,
                 () -> allowlist.overrideDisallowedStatus(status));
 
-        expectWithMessage("exception message").that(thrown)
+        expect.withMessage("exception message").that(thrown)
                 .hasMessageThat()
                 .contains(status + "(" + allowlistStatusToString(status) + ")");
 
-        expectWithMessage(
+        expect.withMessage(
                 "getOverriddenDisallowedStatus() after trying to set with invalid status (%s)",
                 status).that(allowlist.getOverriddenDisallowedStatus())
                         .isEqualTo(statusBefore);
@@ -821,7 +1098,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
         for (var overriddenStatus : overridableStatuses) {
             allowlist.overrideDisallowedStatus(overriddenStatus);
-            expectWithMessage("getOverriddenDisallowedStatus() after setting it")
+            expect.withMessage("getOverriddenDisallowedStatus() after setting it")
                     .that(allowlist.getOverriddenDisallowedStatus()).isEqualTo(overriddenStatus);
             expectGetallowlistStatus(allowlist,
                     " after calling overrideDisallowedStatus(" + overriddenStatus + ") ", element,
@@ -830,20 +1107,19 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
             verifyLogged(allowlist, originalStatus, overriddenStatus, getNotAllowlistedName());
 
             allowlist.overrideDisallowedStatus(null);
-            expectWithMessage("getOverriddenDisallowedStatus() after resetting it")
+            expect.withMessage("getOverriddenDisallowedStatus() after resetting it")
                     .that(allowlist.getOverriddenDisallowedStatus()).isNull();
             expectGetallowlistStatus(allowlist,
                     " after calling overrideDisallowedStatus(null) ", element,
                     originalStatus);
         }
     }
-
     // Asserts that originalElement is converted into expectedConvertedName (and returns the latter)
     private String testConversion(E originalElement, String expectedConvertedName) {
         A allowlist = createAllowlist();
 
         String convertedName = allowlist.toNormalizedName(originalElement);
-        expectWithMessage("toNormalizedName(%s)", originalElement)
+        expect.withMessage("toNormalizedName(%s)", originalElement)
                 .that(convertedName)
                 .isEqualTo(expectedConvertedName);
 
@@ -855,7 +1131,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
         A allowlist = createAllowlist();
 
         E convertedElement = allowlist.fromNormalizedName(originalName);
-        expectWithMessage("fromNormalizedName(%s)", originalName)
+        expect.withMessage("fromNormalizedName(%s)", originalName)
                 .that(convertedElement)
                 .isEqualTo(expectedConvertedElement);
 
@@ -872,15 +1148,14 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
         testConversion(convertedName, originalElement);
     }
 
-    private A createAllowlist(String... configAllowlist) {
-        return createAllowlist(ALLOWLIST_MODE_ENABLED, configAllowlist);
+    private A createAllowlist(String... elementNames) {
+        return createAllowlist(ALLOWLIST_MODE_ENABLED, elementNames);
     }
-
 
     @SafeVarargs
     private void expectNotAllowed(A allowlist, @AllowlistStatus int status, E... elements) {
         for (var element : elements) {
-            expectWithMessage("isAllowed(%s)", element)
+            expect.withMessage("isAllowed(%s)", element)
                     .that(allowlist.isAllowed(element))
                     .isFalse();
             expectGetallowlistStatus(allowlist, element, status);
@@ -896,7 +1171,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     @SafeVarargs
     private void expectAllowed(A allowlist, @AllowlistStatus int status, E... elements) {
         for (var element : elements) {
-            expectWithMessage("isAllowed(%s)", element)
+            expect.withMessage("isAllowed(%s)", element)
                     .that(allowlist.isAllowed(element))
                     .isTrue();
             expectGetallowlistStatus(allowlist, element, status);
@@ -916,7 +1191,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     private void expectGetallowlistStatus(A allowlist, String when, E element,
             @AllowlistStatus int expected) {
         int actual = allowlist.getAllowlistStatus(element);
-        expectWithMessage("getAllowlistStatus(%s)%s(where %s=%s and %s=%s)", element, when,
+        expect.withMessage("getAllowlistStatus(%s)%s(where %s=%s and %s=%s)", element, when,
                 expected, allowlistStatusToString(expected),
                 actual, allowlistStatusToString(actual))
                 .that(actual)
@@ -927,7 +1202,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     private void expectNotAllowedAfterSettingTemporaryList(A allowlist,
             Collection<E> temporaryAllowList, E...elements) {
         for (var element: elements) {
-            expectWithMessage("isAllowed(%s) after SetTemporaryAllowlist(%s)",
+            expect.withMessage("isAllowed(%s) after SetTemporaryAllowlist(%s)",
                     element, temporaryAllowList).that(allowlist.isAllowed(element)).isFalse();
             expectGetallowlistStatus(allowlist, element, STATUS_DISALLOWED_NOT_IN_TEMPORARY_LIST);
         }
@@ -935,7 +1210,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
 
     @SafeVarargs
     private void expectEffectiveAllowlist(A allowlist, E... elements) {
-        expectWithMessage("getEffectiveAllowlist()")
+        expect.withMessage("getEffectiveAllowlist()")
                 .that(allowlist.getEffectiveAllowlist())
                 .containsExactlyElementsIn(elements);
     }
@@ -944,7 +1219,7 @@ abstract class GenericAllowlistTestCase<A extends GenericAllowlist<E>, E>
     private void expectAllowedAfterSettingTemporaryList(A allowlist,
             Collection<E> temporaryAllowList, @AllowlistStatus int status, E... elements) {
         for (var element: elements) {
-            expectWithMessage("isAllowed(%s) after SetTemporaryAllowlist(%s)",
+            expect.withMessage("isAllowed(%s) after SetTemporaryAllowlist(%s)",
                     element, temporaryAllowList).that(allowlist.isAllowed(element)).isTrue();
             expectGetallowlistStatus(allowlist, element, status);
         }

@@ -95,6 +95,8 @@ public abstract class BaseServiceTest {
     private AppErrors mAppErrors;
     @Mock
     private IntentFirewall mIntentFirewall;
+    @Mock
+    private BatteryStatsService mBatteryStatsService;
 
     protected ActivityManagerService mAms;
     protected ProcessList mProcessList;
@@ -109,6 +111,8 @@ public abstract class BaseServiceTest {
     @SuppressWarnings("GuardedBy")
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
+
+        mCurrentCallingUid = myUid();
 
         mContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
@@ -132,6 +136,7 @@ public abstract class BaseServiceTest {
 
         final CachedAppOptimizer cachedAppOptimizer = spy(realAms.getCachedAppOptimizer());
         doReturn(true).when(cachedAppOptimizer).useFreezer();
+        doReturn(0L).when(cachedAppOptimizer).getFreezerDebounceTimeout();
         doNothing().when(cachedAppOptimizer).freezeAppAsyncAtEarliestLSP(any());
         doNothing().when(cachedAppOptimizer).freezeAppAsyncLSP(any());
         realAms.setCachedAppOptimizer(cachedAppOptimizer);
@@ -145,13 +150,10 @@ public abstract class BaseServiceTest {
         realAms.mProcessesReady = true;
         mAms = spy(realAms);
         realProcessList.mService = mAms;
+        setFieldValue(ActiveServices.class, mActiveServices, "mAm", mAms);
 
         doReturn(false).when(mPackageManagerInt).filterAppAccess(anyString(), anyInt(), anyInt());
-        // Necessary for calling package to match caller uid
-        doReturn(myUid()).when(mPackageManagerInt).getPackageUid(
-                eq(CALLING_PACKAGE_NAME), anyLong(), anyInt());
-        doReturn(true).when(mPackageManagerInt).isSameApp(
-                eq(CALLING_PACKAGE_NAME), anyLong(), eq(myUid()), anyInt());
+        setupCallingUid(CALLING_PACKAGE_NAME);
         doReturn(true).when(mIntentFirewall).checkService(any(), any(), anyInt(), anyInt(), any(),
                 any());
         doReturn(false).when(mAms.mAtmInternal).hasSystemAlertWindowPermission(anyInt(), anyInt(),
@@ -159,6 +161,12 @@ public abstract class BaseServiceTest {
         doNothing().when(mAms.mAppProfiler).updateLowMemStateLSP(anyInt(), anyInt(), anyLong());
         doReturn(true).when(mUserControllerInt).exists(anyInt());
         doReturn(true).when(mUserControllerInt).hasStartedUserState(anyInt());
+        doReturn(true).when(mAms).validateAssociationAllowedLocked(any(), anyInt(), any(), anyInt(),
+                anyInt(), any());
+        doReturn(android.app.ActivityManager.APP_START_MODE_NORMAL).when(mAms)
+                .appRestrictedInBackgroundLOSP(anyInt(), anyString(), anyInt());
+        doReturn(android.app.ActivityManager.APP_START_MODE_NORMAL).when(mAms)
+                .appServicesRestrictedInBackgroundLOSP(anyInt(), anyString(), anyInt());
     }
 
     /** Clean up anything that can affect subsequent tests. */
@@ -166,6 +174,18 @@ public abstract class BaseServiceTest {
         LocalServices.removeServiceForTest(DropBoxManagerInternal.class);
         LocalServices.removeServiceForTest(PackageManagerInternal.class);
         mHandlerThread.quit();
+    }
+
+    /**
+     * Set up mocking behavior so that calling package matches calling uid
+     *
+     * @param callingPackage the package that needs to match the current calling uid
+     */
+    protected final void setupCallingUid(String callingPackage) {
+        doReturn(mCurrentCallingUid).when(mPackageManagerInt).getPackageUid(
+                eq(callingPackage), anyLong(), anyInt());
+        doReturn(true).when(mPackageManagerInt).isSameApp(
+                eq(callingPackage), anyLong(), eq(mCurrentCallingUid), anyInt());
     }
 
     protected Intent createServiceIntent(String packageName, String serviceName, int serviceUid) {
@@ -236,6 +256,11 @@ public abstract class BaseServiceTest {
         @Override
         public IntentFirewall getIntentFirewall() {
             return mIntentFirewall;
+        }
+
+        @Override
+        public BatteryStatsService getBatteryStatsService() {
+            return mBatteryStatsService;
         }
     }
 

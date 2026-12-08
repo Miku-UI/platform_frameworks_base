@@ -46,7 +46,7 @@ abstract class OpenAppFromTaskbar(val rotation: Rotation = Rotation.ROTATION_0) 
     @Before
     fun setup() {
         testApp.enterDesktopMode(wmHelper, device)
-        tapl.showTaskbarIfHidden()
+        tapl.launcherProcessInfo.showTaskbarIfHidden()
     }
 
     @Test
@@ -56,7 +56,7 @@ abstract class OpenAppFromTaskbar(val rotation: Rotation = Rotation.ROTATION_0) 
 
     @After
     fun teardown() {
-        browserApp.exit(wmHelper)
-        testApp.exit(wmHelper)
+        browserApp.exit()
+        testApp.exit()
     }
 }

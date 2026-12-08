@@ -20,6 +20,7 @@ import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.RequiresPermission;
 import android.content.ComponentName;
 import android.graphics.Bitmap;
@@ -46,9 +47,8 @@ import java.util.function.IntConsumer;
  * <p>
  * Similar to {@link android.content.ContextWrapper}, it enables to customize behavior without
  * touching the original {@link WindowManager}.
- *
- * @hide
  */
+@Hide
 public class WindowManagerWrapper implements WindowManager {
 
     @NonNull
@@ -303,7 +303,6 @@ public class WindowManagerWrapper implements WindowManager {
         mBase.removeScreenRecordingCallback(callback);
     }
 
-    @FlaggedApi(com.android.window.flags.Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     @RequiresPermission(Manifest.permission.MANAGE_DISPLAYS)
     @Override
     public void setDisplayEngagementMode(
@@ -311,21 +310,18 @@ public class WindowManagerWrapper implements WindowManager {
         mBase.setDisplayEngagementMode(displayId, engagementModeFlags);
     }
 
-    @FlaggedApi(com.android.window.flags.Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     @Override
     @EngagementModeFlags
     public int getDisplayEngagementMode(int displayId) {
         return mBase.getDisplayEngagementMode(displayId);
     }
 
-    @FlaggedApi(com.android.window.flags.Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     @Override
     public void registerDisplayEngagementModeCallback(@NonNull Executor executor,
             @NonNull Consumer<DisplayEngagementModeState> callback) {
         mBase.registerDisplayEngagementModeCallback(executor, callback);
     }
 
-    @FlaggedApi(com.android.window.flags.Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     @Override
     public void unregisterDisplayEngagementModeCallback(
             @NonNull Consumer<DisplayEngagementModeState> callback) {

@@ -26,6 +26,7 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.notification.collection.NotificationEntry;
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 
@@ -36,6 +37,7 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
 
     public static final String TAG = "HeadsUpTouchHelper";
     private final HeadsUpManager mHeadsUpManager;
+    private final HeadsUpNotificationInteractor mHeadsUpNotificationInteractor;
     private final IStatusBarService mStatusBarService;
     private final Callback mCallback;
     private int mTrackingPointer;
@@ -59,16 +61,19 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
 
     public void setPickedChild(
             ExpandableNotificationRow pickedChild, String reason) {
-        debugLog( reason + " => setPicked");
+        debugLog(reason + " => setPicked");
         mPickedChild = pickedChild;
         mPickedReason = reason;
     }
 
-    public HeadsUpTouchHelper(HeadsUpManager headsUpManager,
+    public HeadsUpTouchHelper(
+            HeadsUpManager headsUpManager,
+            HeadsUpNotificationInteractor headsUpNotificationInteractor,
             IStatusBarService statusBarService,
             Callback callback,
             HeadsUpNotificationViewController notificationPanelView) {
         mHeadsUpManager = headsUpManager;
+        mHeadsUpNotificationInteractor = headsUpNotificationInteractor;
         mStatusBarService = statusBarService;
         mCallback = callback;
         mPanel = notificationPanelView;
@@ -100,7 +105,9 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                 mInitialTouchY = y;
                 mInitialTouchX = x;
 
-                setTrackingHeadsUp(false, "Intercept DOWN ");
+                if (!SceneContainerFlag.isEnabled()) {
+                    setTrackingHeadsUp(false, "Intercept DOWN ");
+                }
                 ExpandableView child = mCallback.getChildAtRawPosition(x, y);
                 mTouchingHeadsUpView = false;
                 if (child instanceof ExpandableNotificationRow) {
@@ -114,11 +121,14 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                 } else if (child == null && !mCallback.isExpanded()) {
                     // Over home screen:
                     // Touch was outside visible HUN but we still want to capture it.
-                    NotificationEntry topEntry = mHeadsUpManager.getTopEntry();
-                    if (topEntry != null && topEntry.isRowPinned()) {
-                        setPickedChild(topEntry.getRow(), "Intercept DOWN outside HUN");
-                        mTouchingHeadsUpView = true;
-                        eventStr += " outside HUN";
+                    final AlertModel topEntry = mHeadsUpManager.getTopEntry();
+                    if (topEntry != null) {
+                        final NotificationEntry notifEntry = topEntry.getEntry();
+                        if (notifEntry != null && notifEntry.isRowPinned()) {
+                            setPickedChild(notifEntry.getRow(), "Intercept DOWN outside HUN");
+                            mTouchingHeadsUpView = true;
+                            eventStr += " outside HUN";
+                        }
                     }
                 }
                 break;
@@ -146,6 +156,10 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                     if (!SceneContainerFlag.isEnabled()) {
                         setTrackingHeadsUp(true, "Intercept MOVE");
                         mCollapseSnoozes = h < 0;
+                        if (mCollapseSnoozes) {
+                            debugLog("Upward drag detected,"
+                                    + " mCollapseSnoozes set to true");
+                        }
                         mInitialTouchX = x;
                         mInitialTouchY = y;
                         int startHeight = (int) (mPickedChild.getActualHeight()
@@ -189,6 +203,8 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
     }
 
     private void setTrackingHeadsUp(boolean tracking, String reason) {
+        SceneContainerFlag.assertInLegacyMode();
+
         mTrackingHeadsUp = tracking;
         mHeadsUpManager.setTrackingHeadsUp(tracking);
         mPanel.setTrackedHeadsUp(tracking ? mPickedChild : null, reason
@@ -197,7 +213,8 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
 
     public void notifyFling(boolean collapse) {
         if (collapse && mCollapseSnoozes) {
-            mHeadsUpManager.snooze();
+            debugLog("Upward fling, calling mHeadsUpNotificationInteractor.snooze()");
+            mHeadsUpNotificationInteractor.snooze();
         }
         mCollapseSnoozes = false;
     }
@@ -243,7 +260,6 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                             + " movedEnough:" + movedEnough
                             + " downward:" + downward;
                     if (mTouchingHeadsUpView && movedEnough && downward) {
-                        setTrackingHeadsUp(true, "Touch MOVE");
                         mCollapseSnoozes = h < 0;
                         mInitialTouchX = x;
                         mInitialTouchY = y;
@@ -274,13 +290,11 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                         if (mHeadsUpManager.shouldSwallowClick(
                                 mPickedChild.getKey())) {
                             endMotion();
-                            setTrackingHeadsUp(false, "Touch UP ignore click");
                             debugLog("Touch => " + eventStr + " => TRUE");
                             return true;
                         }
                     }
                     endMotion();
-                    setTrackingHeadsUp(false," Touch UP complete");
                     debugLog("Touch => " + eventStr + " => FALSE");
                     return false;
             }
@@ -300,7 +314,7 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                         eventStr = "ACTION_UP";
                     }
                     endMotion();
-                    setTrackingHeadsUp(false," Touch UP swipe complete");
+                    setTrackingHeadsUp(false, " Touch UP swipe complete");
                     break;
             }
             debugLog("Touch => " + eventStr + " => TRUE");

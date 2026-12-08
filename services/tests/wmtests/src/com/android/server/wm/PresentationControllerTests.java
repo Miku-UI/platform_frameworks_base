@@ -16,13 +16,16 @@
 
 package com.android.server.wm;
 
+import static android.Manifest.permission.MANAGE_ACTIVITY_TASKS;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.FLAG_PRESENTATION;
 import static android.view.Display.FLAG_PRIVATE;
+import static android.view.Display.FLAG_REAR;
 import static android.view.Display.FLAG_TRUSTED;
 import static android.view.Display.TYPE_EXTERNAL;
+import static android.view.Display.TYPE_INTERNAL;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_WAKE;
@@ -32,27 +35,27 @@ import static android.view.WindowManager.LayoutParams.TYPE_PRIVATE_PRESENTATION;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
-import static com.android.window.flags.Flags.FLAG_ENABLE_PRESENTATION_STOPS_TOP_TASK_BUGFIX;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 
 import android.annotation.NonNull;
-import android.os.Binder;
+import android.content.pm.PackageManager;
+import android.os.Process;
 import android.os.UserHandle;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.view.AddWindowResult;
 import android.view.DisplayInfo;
 import android.view.IWindow;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
-import android.view.WindowRelayoutResult;
 
 import androidx.test.filters.SmallTest;
 
@@ -74,9 +77,10 @@ public class PresentationControllerTests extends WindowTestsBase {
     @Before
     public void setUp() {
         mPlayer = registerTestTransitionPlayer();
+        doReturn(PackageManager.PERMISSION_DENIED).when(mWm.mContext)
+                .checkPermission(eq(MANAGE_ACTIVITY_TASKS), anyInt(), anyInt());
     }
 
-    @EnableFlags(FLAG_ENABLE_PRESENTATION_STOPS_TOP_TASK_BUGFIX)
     @Test
     public void testPresentationShowAndHide() {
         final DisplayContent dc = createPresentationDisplay();
@@ -86,8 +90,15 @@ public class PresentationControllerTests extends WindowTestsBase {
         // Finish WAKE transition (adding task to empty display wakes it up)
         mPlayer.flush();
 
+        // Create a host task on the default display and ensure it has the global focus so it can
+        // start a presentation on the presentation display.
+        final int hostTaskUid = Process.myUid();
+        final ActivityRecord hostActivity = createActivityRecord(mDisplayContent);
+        hostActivity.getTask().effectiveUid = hostTaskUid;
+        assertEquals(hostActivity.getTask(), mWm.mRoot.getTopDisplayFocusedLeafTask());
+
         // Add a presentation window, which requests the activity to stop.
-        final WindowState window = addPresentationWindow(100000, dc.mDisplayId);
+        final WindowState window = addPresentationWindow(hostTaskUid, dc.mDisplayId);
         assertFalse(activity.isVisibleRequested());
         assertTrue(activity.isVisible());
         final Transition addTransition = window.mTransitionController.getCollectingTransition();
@@ -118,7 +129,7 @@ public class PresentationControllerTests extends WindowTestsBase {
     public void testPresentationCannotCoverFocusedHostTask() {
         forceAllowPresentationsOnDefaultDisplay();
 
-        int uid = Binder.getCallingUid();
+        int uid = Process.myUid();
         final DisplayContent presentationDisplay = createPresentationDisplay();
         final Task task = createTask(presentationDisplay);
         task.effectiveUid = uid;
@@ -145,7 +156,7 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     @Test
     public void testPresentationCannotCoverUnfocusedHostTask() {
-        int uid = Binder.getCallingUid();
+        int uid = Process.myUid();
         final DisplayContent presentationDisplay = createPresentationDisplay();
         final Task hostTask = createTask(presentationDisplay);
         hostTask.effectiveUid = uid;
@@ -171,10 +182,41 @@ public class PresentationControllerTests extends WindowTestsBase {
     }
 
     @Test
-    public void testPresentationCanLaunchWithUnfocusedHostTaskOnDifferentDisplay() {
-        // This test verifies that a presentation can be launched on a display when its host task
-        // is visible but not focused on a different display.
-        int uid = Binder.getCallingUid();
+    public void testPresentationCannotLaunchWithUnfocusedHostTaskOnDifferentDisplay() {
+        // This test verifies that a presentation cannot be launched on a task-hosting display
+        // when its host task is visible but not focused on a different display.
+        final int uid = Process.myUid();
+
+        // Create a host task on the default display.
+        final Task hostTask = createTask(mDefaultDisplay);
+        hostTask.effectiveUid = uid;
+        final ActivityRecord hostActivity = createActivityRecord(hostTask);
+        assertTrue(hostActivity.isVisible());
+
+        // Create another task on the default display to make the host task unfocused.
+        final Task taskFromAnotherApp = createTask(mDefaultDisplay.getDefaultTaskDisplayArea(),
+                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        taskFromAnotherApp.effectiveUid = uid + 1;
+        final ActivityRecord activityFromAnotherApp = createActivityRecord(taskFromAnotherApp);
+        assertTrue(hostActivity.isVisible());
+        assertTrue(activityFromAnotherApp.isVisible());
+        assertFalse(hostActivity.isFocusedActivityOnDisplay());
+        assertTrue(activityFromAnotherApp.isFocusedActivityOnDisplay());
+
+        // Create a separate display for the presentation (can host tasks by default).
+        final DisplayContent presentationDisplay = createPresentationDisplay();
+        assertTrue(presentationDisplay.getDisplay().canHostTasks());
+
+        // Adding a presentation window on the other display must fail because the host task
+        // is not focused.
+        assertAddPresentationWindowFails(uid, presentationDisplay.getDisplayId());
+    }
+
+    @Test
+    public void testPresentationCanLaunchWithUnfocusedHostTaskOnDifferentDisplayNotHostingTasks() {
+        // This test verifies that a presentation can be launched on a display that cannot host
+        // tasks, even when its host task is visible but not focused on a different display.
+        final int uid = Process.myUid();
 
         // Create a host task on the default display.
         final Task hostTask = createTask(mDefaultDisplay);
@@ -194,9 +236,50 @@ public class PresentationControllerTests extends WindowTestsBase {
 
         // Create a separate display for the presentation.
         final DisplayContent presentationDisplay = createPresentationDisplay();
+        doReturn(false).when(presentationDisplay.mDisplay).canHostTasks();
+        assertFalse(presentationDisplay.getDisplay().canHostTasks());
 
-        // Adding a presentation window on the other display must succeed, even with an unfocused
-        // host task.
+        // Adding a presentation window on the other display must succeed because the display
+        // cannot host tasks.
+        final WindowState window = addPresentationWindow(uid, presentationDisplay.getDisplayId());
+        final Transition addTransition = window.mTransitionController.getCollectingTransition();
+        completeTransition(addTransition, /*abortSync=*/ true);
+        assertTrue(window.isVisible());
+    }
+
+    @Test
+    public void testPresentationCanLaunchWithManageActivityTasksPermission() {
+        // This test verifies that a presentation can be launched on a task-hosting display
+        // when its host task is not focused, if the caller has the MANAGE_ACTIVITY_TASKS
+        // permission.
+        final int uid = Process.myUid();
+
+        // Create a host task on the default display.
+        final Task hostTask = createTask(mDefaultDisplay);
+        hostTask.effectiveUid = uid;
+        final ActivityRecord hostActivity = createActivityRecord(hostTask);
+        assertTrue(hostActivity.isVisible());
+
+        // Create another task on the default display to make the host task unfocused.
+        final Task taskFromAnotherApp = createTask(mDefaultDisplay.getDefaultTaskDisplayArea(),
+                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        taskFromAnotherApp.effectiveUid = uid + 1;
+        final ActivityRecord activityFromAnotherApp = createActivityRecord(taskFromAnotherApp);
+        assertTrue(hostActivity.isVisible());
+        assertTrue(activityFromAnotherApp.isVisible());
+        assertFalse(hostActivity.isFocusedActivityOnDisplay());
+        assertTrue(activityFromAnotherApp.isFocusedActivityOnDisplay());
+
+        // Create a separate display for the presentation (can host tasks by default).
+        final DisplayContent presentationDisplay = createPresentationDisplay();
+        assertTrue(presentationDisplay.getDisplay().canHostTasks());
+
+        // Grant MANAGE_ACTIVITY_TASKS permission.
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkPermission(eq(MANAGE_ACTIVITY_TASKS), anyInt(), eq(uid));
+
+        // Adding a presentation window on the other display must succeed because the caller has
+        // MANAGE_ACTIVITY_TASKS.
         final WindowState window = addPresentationWindow(uid, presentationDisplay.getDisplayId());
         final Transition addTransition = window.mTransitionController.getCollectingTransition();
         completeTransition(addTransition, /*abortSync=*/ true);
@@ -207,7 +290,7 @@ public class PresentationControllerTests extends WindowTestsBase {
     public void testPresentationCannotLaunchOnAllDisplays() {
         forceAllowPresentationsOnDefaultDisplay();
 
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final DisplayContent presentationDisplay = createPresentationDisplay();
         final Task task = createTask(presentationDisplay);
         task.effectiveUid = uid;
@@ -227,7 +310,7 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     @Test
     public void testInvisiblePresentationIsNotAllowed() {
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final Task task = createTask(mDefaultDisplay);
         task.effectiveUid = uid;
         final ActivityRecord activity = createActivityRecord(task);
@@ -253,7 +336,7 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     @Test
     public void testInvisiblePrivatePresentationIsAllowed() {
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final Task task = createTask(mDefaultDisplay);
         task.effectiveUid = uid;
         final ActivityRecord activity = createActivityRecord(task);
@@ -280,7 +363,7 @@ public class PresentationControllerTests extends WindowTestsBase {
     public void testPresentationCannotLaunchOnInternalDisplayWithoutHostHavingGlobalFocus() {
         forceAllowPresentationsOnDefaultDisplay();
 
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         // Adding a presentation window on an internal display requires a host task
         // with global focus on another display.
         assertAddPresentationWindowFails(uid, DEFAULT_DISPLAY);
@@ -310,7 +393,7 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     @Test
     public void testReparentingActivityToSameDisplayClosesPresentation() {
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final Task task = createTask(mDefaultDisplay);
         task.effectiveUid = uid;
         final ActivityRecord activity = createActivityRecord(task);
@@ -335,7 +418,7 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     @Test
     public void testPrivatePresentationDoesNotHaveHostTask() {
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final Task task = createTask(mDefaultDisplay);
         task.effectiveUid = uid;
         final ActivityRecord activity = createActivityRecord(task);
@@ -363,7 +446,7 @@ public class PresentationControllerTests extends WindowTestsBase {
     public void testPrivatePresentationCanCoverHostTask() {
         // This test verifies that a private presentation can be shown on the same display as its
         // host task, because host task policies do not apply to private displays.
-        final int uid = Binder.getCallingUid();
+        final int uid = Process.myUid();
         final DisplayContent privateDisplay = createPrivatePresentationDisplay();
         final Task task = createTask(privateDisplay);
         task.effectiveUid = uid;
@@ -384,14 +467,14 @@ public class PresentationControllerTests extends WindowTestsBase {
     public void testNewPresentationCannotShowOnPresentingDesk() {
         forceAllowPresentationsOnDefaultDisplay();
 
-        int uid = Binder.getCallingUid();
+        int uid = Process.myUid();
         final DisplayContent presentationDisplay = createPresentationDisplay();
 
         // Emulate the multi desk environment, where a desk task is created and have apps as child
         // tasks.
         final Task rootDeskTask = createTask(presentationDisplay);
         rootDeskTask.effectiveUid = uid + 1;
-        final Task leafTask = createTaskInRootTask(rootDeskTask, uid);
+        final Task leafTask = createTaskInRootTask(rootDeskTask, UserHandle.getUserId(uid));
         leafTask.effectiveUid = uid;
         final ActivityRecord activity = createActivityRecord(leafTask);
         assertTrue(activity.isVisible());
@@ -417,6 +500,40 @@ public class PresentationControllerTests extends WindowTestsBase {
         assertAddPresentationWindowFails(100000, mDefaultDisplay.getDisplayId());
     }
 
+    @Test
+    public void testAllowPresentationOnRearDisplay() {
+        final int uid = Process.myUid();
+        final DisplayContent rearDisplay = createRearDisplay(uid, false /* isPrivate */);
+        // Create a host task on the default display, but don't give it focus.
+        // Standard internal displays would require focus on a different display, but rear
+        // displays bypass this check.
+        final ActivityRecord hostActivity = createActivityRecord(createTask(mDefaultDisplay));
+        hostActivity.getTask().effectiveUid = uid;
+        assertTrue(hostActivity.isVisible());
+        mDefaultDisplay.setFocusedApp(null);
+
+        final WindowState window = addPresentationWindow(uid, rearDisplay.getDisplayId());
+        assertTrue(window.isVisible());
+    }
+
+    @Test
+    public void testDisallowPresentationOnRearDisplayWithoutPresentationFlag() {
+        final int uid = Process.myUid();
+        // Create a rear display WITHOUT FLAG_PRESENTATION.
+        final DisplayContent rearDisplay = createPresentationDisplayInner(false /* isPrivate */,
+                TYPE_INTERNAL, FLAG_REAR, false /* hasPresentationFlag */);
+
+        final Session session = createTestSession(mAtm, Process.myPid(), uid);
+        final IWindow clientWindow = new TestIWindow();
+        final AddWindowResult res = addPresentationWindowInner(uid, rearDisplay.getDisplayId(),
+                session, clientWindow);
+        assertEquals(WindowManagerGlobal.ADD_INVALID_DISPLAY, res.returnCode);
+    }
+
+    private DisplayContent createRearDisplay(int uid, boolean isPrivate) {
+        return createPresentationDisplayInner(isPrivate, TYPE_INTERNAL, FLAG_REAR);
+    }
+
     private WindowState addPresentationWindow(int uid, int displayId) {
         return addPresentationWindowInner(uid, displayId, false /* isPrivatePresentation */);
     }
@@ -427,35 +544,36 @@ public class PresentationControllerTests extends WindowTestsBase {
 
     private WindowState addPresentationWindowInner(int uid, int displayId,
             boolean isPrivatePresentation) {
-        final Session session = createTestSession(mAtm, 1234 /* pid */, uid);
+        final Session session = createTestSession(mAtm, Process.myPid(), uid);
         final int userId = UserHandle.getUserId(uid);
         doReturn(true).when(mWm.mUmInternal).isUserVisible(eq(userId), eq(displayId));
         final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 isPrivatePresentation ? TYPE_PRIVATE_PRESENTATION : TYPE_PRESENTATION);
         final IWindow clientWindow = new TestIWindow();
-        final int res = mWm.addWindow(session, clientWindow, params, View.VISIBLE, displayId,
-                userId, WindowInsets.Type.defaultVisible(), null, new WindowRelayoutResult());
-        assertTrue(res >= WindowManagerGlobal.ADD_OKAY);
+        final AddWindowResult result = mWm.addWindow(session, clientWindow, params,
+                View.VISIBLE, displayId, userId, WindowInsets.Type.defaultVisible());
+        assertTrue(result.returnCode >= WindowManagerGlobal.ADD_OKAY);
         final WindowState window = mWm.windowForClient(session, clientWindow);
         window.mHasSurface = true;
         return window;
     }
 
     private void assertAddPresentationWindowFails(int uid, int displayId) {
-        final Session session = createTestSession(mAtm, 1234 /* pid */, uid);
+        final Session session = createTestSession(mAtm, Process.myPid(), uid);
         final IWindow clientWindow = new TestIWindow();
-        final int res = addPresentationWindowInner(uid, displayId, session, clientWindow);
-        assertEquals(WindowManagerGlobal.ADD_INVALID_DISPLAY, res);
+        final AddWindowResult result = addPresentationWindowInner(
+                uid, displayId, session, clientWindow);
+        assertEquals(WindowManagerGlobal.ADD_INVALID_DISPLAY, result.returnCode);
     }
 
-    private int addPresentationWindowInner(int uid, int displayId, Session session,
+    private AddWindowResult addPresentationWindowInner(int uid, int displayId, Session session,
             IWindow clientWindow) {
         final int userId = UserHandle.getUserId(uid);
         doReturn(true).when(mWm.mUmInternal).isUserVisible(eq(userId), eq(displayId));
         final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.TYPE_PRESENTATION);
         return mWm.addWindow(session, clientWindow, params, View.VISIBLE, displayId, userId,
-                WindowInsets.Type.defaultVisible(), null, new WindowRelayoutResult());
+                WindowInsets.Type.defaultVisible());
     }
 
     private DisplayContent createPresentationDisplay() {
@@ -467,13 +585,28 @@ public class PresentationControllerTests extends WindowTestsBase {
     }
 
     private DisplayContent createPresentationDisplayInner(boolean isPrivateDisplay) {
+        return createPresentationDisplayInner(isPrivateDisplay, TYPE_EXTERNAL, 0 /* extraFlags */,
+                true /* hasPresentationFlag */);
+    }
+
+    private DisplayContent createPresentationDisplayInner(boolean isPrivateDisplay,
+            int type, int extraFlags) {
+        return createPresentationDisplayInner(isPrivateDisplay, type, extraFlags,
+                true /* hasPresentationFlag */);
+    }
+
+    private DisplayContent createPresentationDisplayInner(boolean isPrivateDisplay,
+            int type, int extraFlags, boolean hasPresentationFlag) {
         final DisplayInfo displayInfo = new DisplayInfo();
         displayInfo.copyFrom(mDisplayInfo);
-        displayInfo.flags = FLAG_PRESENTATION | FLAG_TRUSTED;
-        displayInfo.type = TYPE_EXTERNAL;
+        displayInfo.flags = FLAG_TRUSTED | extraFlags;
+        if (hasPresentationFlag) {
+            displayInfo.flags |= FLAG_PRESENTATION;
+        }
+        displayInfo.type = type;
         if (isPrivateDisplay) {
             displayInfo.flags |= FLAG_PRIVATE;
-            displayInfo.ownerUid = Binder.getCallingUid();
+            displayInfo.ownerUid = Process.myUid();
         }
         displayInfo.displayId = DEFAULT_DISPLAY + 1;
         final DisplayContent dc = createNewDisplay(displayInfo);

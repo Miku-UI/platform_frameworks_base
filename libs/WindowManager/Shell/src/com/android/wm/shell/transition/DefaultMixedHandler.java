@@ -20,20 +20,26 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
-import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_PIP;
 import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 
+import static com.android.wm.shell.desktopmode.DisplayDisconnectTransitionHandler.willHandleDisplayDisconnect;
 import static com.android.wm.shell.shared.TransitionUtil.isOpeningType;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_UNDEFINED;
+import static com.android.wm.shell.transition.DefaultMixedHandler.MixedTransition.TYPE_RECENTS_DURING_DESKTOP;
 import static com.android.wm.shell.transition.MixedTransitionHelper.getTopSplitStageToKeep;
+import static com.android.wm.shell.transition.Transitions.TRANSIT_EXIT_PIP;
+import static com.android.wm.shell.transition.Transitions.TRANSIT_REMOVE_PIP;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_SPLIT_DISMISS;
 
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
 import android.app.PendingIntent;
 import android.app.TaskInfo;
 import android.os.IBinder;
@@ -45,6 +51,7 @@ import android.view.WindowManager;
 import android.window.RemoteTransition;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
+import android.window.TransitionRequestInfo.DisplayChange;
 import android.window.WindowContainerToken;
 import android.window.WindowContainerTransaction;
 
@@ -56,6 +63,7 @@ import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions;
 import com.android.wm.shell.common.ComponentUtils;
 import com.android.wm.shell.desktopmode.DesktopTasksController;
+import com.android.wm.shell.desktopmode.DisplayDisconnectTransitionHandler;
 import com.android.wm.shell.desktopmode.NormalAppLayerHandler;
 import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler;
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler;
@@ -65,12 +73,14 @@ import com.android.wm.shell.pip2.phone.PipScheduler;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.recents.RecentsTransitionHandler;
 import com.android.wm.shell.shared.TransitionUtil;
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig;
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.shared.pip.PipFlags;
 import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.splitscreen.SplitScreenController;
 import com.android.wm.shell.splitscreen.StageCoordinator;
 import com.android.wm.shell.sysui.ShellInit;
+import com.android.wm.shell.taskview.TaskViewTransitions;
 import com.android.wm.shell.transition.DefaultMixedHandler.MixedTransition.MixedTransitionType;
 import com.android.wm.shell.unfold.UnfoldTransitionHandler;
 
@@ -104,9 +114,12 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
     private DesktopTasksTransitionHandler mDesktopTasksTransitionHandler;
     private BubbleTransitions mBubbleTransitions;
     private BubbleHelper mBubbleHelper;
+    private BubbleFeatureConfig mFeatureConfig;
+    private TaskViewTransitions mBubbleTaskViewTransitions;
     private UnfoldTransitionHandler mUnfoldHandler;
     private ActivityEmbeddingController mActivityEmbeddingController;
     private @Nullable PinnedLayerHandler mPinnedLayerHandler;
+    private @Nullable DisplayDisconnectTransitionHandler mDisplayDisconnectHandler;
     private @Nullable NormalAppLayerHandler mNormalAppLayerHandler;
 
     abstract static class MixedTransition {
@@ -173,6 +186,12 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         /** Entering Pip when another task is pinned. */
         static final int TYPE_ENTER_PIP_WITH_PINNED_LAYER_DISMISS = 18;
 
+        /** Displays are disconnecting and changing at the same time (added/updated/removed) */
+        static final int TYPE_DISPLAY_DISCONNECT_AND_CHANGE = 19;
+
+        /** A PiP window is closing at the same time another task is closing. */
+        static final int TYPE_MIXED_PIP_AND_CLOSE = 20;
+
         /**
          * Returns {@code true} if the given type is one of the mixed transition type for app
          * bubble transition.
@@ -204,6 +223,8 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                 TYPE_LAUNCH_OR_CONVERT_TO_BUBBLE_FROM_EXISTING_BUBBLE,
                 TYPE_LAUNCH_OR_CONVERT_DESKTOP_TASK_TO_BUBBLE,
                 TYPE_ENTER_PIP_WITH_PINNED_LAYER_DISMISS,
+                TYPE_DISPLAY_DISCONNECT_AND_CHANGE,
+                TYPE_MIXED_PIP_AND_CLOSE,
         })
         @Retention(RetentionPolicy.SOURCE)
         @interface MixedTransitionType {
@@ -239,6 +260,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         protected final PipTransitionController mPipHandler;
         protected final StageCoordinator mSplitHandler;
         protected final KeyguardTransitionHandler mKeyguardHandler;
+        protected final DisplayDisconnectTransitionHandler mDisplayDisconnectTransitionHandler;
         protected final BubbleTransitions mBubbleTransitions;
         protected final BubbleHelper mBubbleHelper;
         protected final @Nullable PinnedLayerHandler mPinnedLayerHandler;
@@ -266,6 +288,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         MixedTransition(@MixedTransitionType int type, IBinder transition, Transitions player,
                 MixedTransitionHandler mixedHandler, PipTransitionController pipHandler,
                 StageCoordinator splitHandler, KeyguardTransitionHandler keyguardHandler,
+                DisplayDisconnectTransitionHandler displayDisconnectTransitionHandler,
                 BubbleTransitions bubbleTransitions, BubbleHelper bubbleHelper,
                 PinnedLayerHandler pinnedLayerHandler) {
             mType = type;
@@ -275,6 +298,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             mPipHandler = pipHandler;
             mSplitHandler = splitHandler;
             mKeyguardHandler = keyguardHandler;
+            mDisplayDisconnectTransitionHandler = displayDisconnectTransitionHandler;
             mBubbleTransitions = bubbleTransitions;
             mBubbleHelper = bubbleHelper;
             mPinnedLayerHandler = pinnedLayerHandler;
@@ -313,7 +337,8 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             return true;
         }
 
-        private void onSubAnimationFinished(TransitionInfo info, WindowContainerTransaction wct) {
+        private void onSubAnimationFinished(TransitionInfo info,
+                @Nullable WindowContainerTransaction wct) {
             mInFlightSubAnimations--;
             if (mInfo != null) {
                 ProtoLog.d(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
@@ -328,7 +353,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             }
         }
 
-        void joinFinishArgs(WindowContainerTransaction wct) {
+        void joinFinishArgs(@Nullable WindowContainerTransaction wct) {
             if (wct != null) {
                 if (mFinishWCT == null) {
                     mFinishWCT = wct;
@@ -343,9 +368,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
          * handler cannot actually animate the transition when {@link #startAnimation}.
          */
         boolean canAnimateTransition(@NonNull IBinder transition, @NonNull TransitionInfo info) {
-            if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-                return true;
-            }
+
             if (MixedTransition.isAppBubbleTypeTransition(mType)) {
                 return mBubbleTransitions.canAnimateTransition(transition, info);
             } else {
@@ -376,8 +399,11 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             DesktopTasksTransitionHandler desktopTasksTransitionHandler,
             Optional<UnfoldTransitionHandler> unfoldHandler,
             Optional<ActivityEmbeddingController> activityEmbeddingController,
+            Optional<DisplayDisconnectTransitionHandler> displayDisconnectHandler,
             BubbleTransitions bubbleTransitions,
-            BubbleHelper bubbleHelper) {
+            BubbleHelper bubbleHelper,
+            BubbleFeatureConfig featureConfig,
+            TaskViewTransitions bubbleTaskViewTransitions) {
         mPlayer = player;
         mKeyguardHandler = keyguardHandler;
         mPipHandler = pipTransitionController;
@@ -402,8 +428,11 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             mDesktopTasksTransitionHandler = desktopTasksTransitionHandler;
             mUnfoldHandler = unfoldHandler.orElse(null);
             mActivityEmbeddingController = activityEmbeddingController.orElse(null);
+            mDisplayDisconnectHandler = displayDisconnectHandler.orElse(null);
             mBubbleTransitions = bubbleTransitions;
             mBubbleHelper = bubbleHelper;
+            mFeatureConfig = featureConfig;
+            mBubbleTaskViewTransitions = bubbleTaskViewTransitions;
             mPlayer.addHandler(this);
         }, this);
     }
@@ -412,6 +441,31 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
     @Override
     public Transitions.RequestResult handleRequestOnly(@NonNull IBinder transition,
             @NonNull TransitionRequestInfo request) {
+        if (mDisplayDisconnectHandler != null && willHandleDisplayDisconnect(request)
+                && com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+            // Send out display disconnect separately to the disconnect handler first and then
+            // to other handlers, this is needed because display disconnect handler might consume
+            // it before other handlers have a chance to process other display updates mixed into
+            // this transition
+            final MixedTransition mixed = createDefaultMixedTransition(
+                    MixedTransition.TYPE_DISPLAY_DISCONNECT_AND_CHANGE, transition);
+            mActiveTransitions.add(mixed);
+
+            final WindowContainerTransaction out = new WindowContainerTransaction();
+            final WindowContainerTransaction disconnectHandlerTransaction =
+                    mDisplayDisconnectHandler.handleRequest(transition, request);
+            if (disconnectHandlerTransaction != null) {
+                out.merge(disconnectHandlerTransaction, /* transfer= */ true);
+            }
+
+            final TransitionRequestInfo leftoverRequest = removeDisplayDisconnectChange(request);
+            final var dispatchResult = mPlayer.dispatchRequest(transition, leftoverRequest,
+                                mDisplayDisconnectHandler);
+            if (dispatchResult != null && dispatchResult.mWct != null) {
+                out.merge(dispatchResult.mWct, /* transfer= */ true);
+            }
+            return new Transitions.RequestResult(out, this);
+        }
         // Transitions involving a task that is being bubbled
         final ActivityManager.RunningTaskInfo task = request.getTriggerTask();
         if (requestHasBubbleEnter(request)) {
@@ -475,16 +529,14 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Got a Bubble-enter request "
                         + "from an app bubble or for an existing bubble");
                 WindowContainerTransaction out = new WindowContainerTransaction();
-                if (!BubbleFlagHelper.enableRootTaskForBubble()) {
-                    if (task != null && mBubbleHelper.isAppBubbleTask(task)) {
-                        int currentWindowingMode = task.getWindowingMode();
-                        if (currentWindowingMode != WINDOWING_MODE_MULTI_WINDOW) {
-                            ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
-                                    " Task windowingMode=%d when launching in bubble, update to %d",
-                                    currentWindowingMode, WINDOWING_MODE_MULTI_WINDOW);
-                            // Make sure the task launching in a bubble is uses multi-window
-                            out.setWindowingMode(task.token, WINDOWING_MODE_MULTI_WINDOW);
-                        }
+
+                if (BubbleFlagHelper.isBubbleTransitionPlannerEnabled()
+                        && mBubbleTransitions != null) {
+                    Transitions.RequestResult requestResult =
+                            mBubbleTransitions.handleSwitchToBubbleRequestOnly(
+                                    out, transition, request);
+                    if (requestResult != null && requestResult.hasInterestPlanners()) {
+                        return requestResult;
                     }
                 }
 
@@ -507,7 +559,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                 mPinnedLayerHandler.augmentRequestDismissPinnedTask(transition, request, out);
             }
             if (PipFlags.isPip2ExperimentEnabled() && mSplitHandler.isSplitScreenVisible()) {
-                mSplitHandler.removePipFromSplitIfNeeded(request, out);
+                mSplitHandler.removePipFromSplitIfNeeded(request, out, false);
             }
             mSplitHandler.addEnterOrExitForPipIfNeeded(request, out);
             if (TransitionUtil.isOpeningType(request.getType())
@@ -561,8 +613,9 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                         handler.mWct);
             }
             return new Transitions.RequestResult(handler.mWct, this);
-        } else if (mSplitHandler != null && mSplitHandler.isSplitScreenVisible()
-                && isOpeningType(request.getType()) && task != null
+        } else if (mSplitHandler != null && task != null
+                && mSplitHandler.isSplitScreenVisibleOnDisplay(task.displayId)
+                && isOpeningType(request.getType())
                 && task.getWindowingMode() == WINDOWING_MODE_FULLSCREEN
                 && task.getActivityType() == ACTIVITY_TYPE_HOME) {
             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Got a going-home request while "
@@ -633,7 +686,8 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         return null;
     }
 
-    private boolean isSplitToPip(@NonNull TransitionRequestInfo request) {
+    @VisibleForTesting
+    boolean isSplitToPip(@NonNull TransitionRequestInfo request) {
         if (mSplitHandler == null) {
             return false;
         }
@@ -674,12 +728,43 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         return mSplitHandler.hasEmptyStage();
     }
 
+    @VisibleForTesting
+    boolean isMixedPipAndClose(@NonNull TransitionInfo info) {
+        final int type = info.getType();
+        if (mPipHandler == null
+                || !(TransitionUtil.isClosingType(type)
+                        || type == TRANSIT_EXIT_PIP || type == TRANSIT_REMOVE_PIP)) {
+            return false;
+        }
+        boolean hasPipClose = false;
+        boolean hasNonPipClose = false;
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            if (!TransitionUtil.isClosingMode(change.getMode())
+                    || change.getTaskInfo() == null
+                    || change.getTaskInfo().taskId == ActivityTaskManager.INVALID_TASK_ID
+                    || (change.getFlags() & TransitionInfo.FLAG_IS_WALLPAPER) != 0) {
+                continue;
+            }
+            if (change.getTaskInfo().getWindowingMode() == WINDOWING_MODE_PINNED
+                    || mPipHandler.isTaskActiveInPip(change.getTaskInfo().taskId)) {
+                hasPipClose = true;
+            } else {
+                hasNonPipClose = true;
+            }
+            if (hasPipClose && hasNonPipClose) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private DefaultMixedTransition createDefaultMixedTransition(
             @MixedTransitionType int type, IBinder transition) {
         return new DefaultMixedTransition(
                 type, transition, mPlayer, this, mPipHandler, mSplitHandler, mKeyguardHandler,
                 mUnfoldHandler, mActivityEmbeddingController, mDesktopTasksController,
-                mBubbleTransitions, mBubbleHelper, mPinnedLayerHandler);
+                mDisplayDisconnectHandler, mBubbleTransitions, mBubbleHelper, mPinnedLayerHandler);
     }
 
     @Override
@@ -690,7 +775,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                 mDesktopTasksController != null && mDesktopTasksController.isAnyDeskActive(
                         displayId));
         if (mRecentsHandler != null) {
-            if (mSplitHandler != null && mSplitHandler.isSplitScreenVisible()) {
+            if (mSplitHandler != null && mSplitHandler.isSplitScreenVisibleOnDisplay(displayId)) {
                 return transition -> setRecentsTransitionDuringSplit(transition, displayId);
             } else if (mKeyguardHandler.isKeyguardShowing()
                     && !mKeyguardHandler.isKeyguardAnimating()) {
@@ -721,6 +806,22 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         }
     }
 
+    /**
+     * Creates a copy of TransitionRequestInfo but without display disconnect changes
+     */
+    private TransitionRequestInfo removeDisplayDisconnectChange(TransitionRequestInfo request) {
+        final TransitionRequestInfo newInfo = new TransitionRequestInfo(request);
+        final List<DisplayChange> newDisplayChanges = new ArrayList<>();
+        for (int i = 0; i < request.getDisplayChanges().size(); i++) {
+            final DisplayChange displayChange = request.getDisplayChanges().get(i);
+            final DisplayChange newDisplayChange = new DisplayChange(displayChange);
+            newDisplayChange.setDisconnectReparentDisplay(INVALID_DISPLAY);
+            newDisplayChanges.add(newDisplayChange);
+        }
+        newInfo.setDisplayChanges(newDisplayChanges);
+        return newInfo;
+    }
+
     private void setRecentsTransitionDuringSplit(IBinder transition, int displayId) {
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
                 " Got a recents request while Split-Screen is foreground, so treat it as Mixed.");
@@ -746,7 +847,9 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             IBinder transition, int displayId) {
         return new RecentsMixedTransition(type, transition, mPlayer, this, mPipHandler,
                 mSplitHandler, mKeyguardHandler, mRecentsHandler, mDesktopTasksController,
-                mBubbleTransitions, mBubbleHelper, mPinnedLayerHandler, displayId);
+                mDisplayDisconnectHandler, mBubbleTransitions, mBubbleHelper,
+                mBubbleTaskViewTransitions, mFeatureConfig, mPinnedLayerHandler,
+                displayId);
     }
 
     static TransitionInfo subCopy(@NonNull TransitionInfo info,
@@ -788,26 +891,24 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             mixed = null;
         }
 
-        if (BubbleFlagHelper.enableRootTaskForBubble()) {
-            if (mixed == null) {
-                // If there was no requested transition but the transition includes an opening
-                // bubble task, then handle it here now.
-                final List<Integer> openingAppBubbleChangeIndexes =
-                        getOpeningAppBubbleChangeIndexes(mBubbleHelper, info);
-                if (!openingAppBubbleChangeIndexes.isEmpty()) {
-                    if (mSplitHandler != null && mSplitHandler.requestImpliesSplitToBubble(
-                            info.getChanges().get(
-                                    openingAppBubbleChangeIndexes.getFirst()).getTaskInfo())) {
-                        // TODO: Handle from split
-                    } else {
-                        // Add a mixed transition
-                        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Got a Bubble-enter "
-                                + "transition from an app bubble or for an existing bubble");
-                        mixed = createDefaultMixedTransition(MixedTransition
-                                        .TYPE_LAUNCH_OR_CONVERT_TO_BUBBLE_FROM_EXISTING_BUBBLE,
-                                transition);
-                        mActiveTransitions.add(mixed);
-                    }
+        if (mixed == null) {
+            // If there was no requested transition but the transition includes an opening
+            // bubble task, then handle it here now.
+            final List<Integer> openingAppBubbleChangeIndexes =
+                    getOpeningAppBubbleChangeIndexes(mBubbleHelper, info);
+            if (!openingAppBubbleChangeIndexes.isEmpty()) {
+                if (mSplitHandler != null && mSplitHandler.requestImpliesSplitToBubble(
+                        info.getChanges().get(
+                                openingAppBubbleChangeIndexes.getFirst()).getTaskInfo())) {
+                    // TODO: Handle from split
+                } else {
+                    // Add a mixed transition
+                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Got a Bubble-enter "
+                            + "transition from an app bubble or for an existing bubble");
+                    mixed = createDefaultMixedTransition(MixedTransition
+                                    .TYPE_LAUNCH_OR_CONVERT_TO_BUBBLE_FROM_EXISTING_BUBBLE,
+                            transition);
+                    mActiveTransitions.add(mixed);
                 }
             }
         } else {
@@ -864,6 +965,14 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             } else if (mPipHandler != null) {
                 mPipHandler.syncPipSurfaceState(info, startTransaction, finishTransaction);
             }
+        }
+
+        if (mixed == null && isMixedPipAndClose(info)) {
+            ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
+                    " Got a mixed PiP and task close transition");
+            mixed = createDefaultMixedTransition(MixedTransition.TYPE_MIXED_PIP_AND_CLOSE,
+                    transition);
+            mActiveTransitions.add(mixed);
         }
 
         if (mixed == null) return false;
@@ -937,11 +1046,19 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             @NonNull Transitions.TransitionFinishCallback finishCallback) {
         final TransitionInfo everythingElse = subCopy(info, info.getType(), true /* withChanges */);
         final TransitionInfo displayPart = subCopy(info, TRANSIT_CHANGE, false /* withChanges */);
+        final int startDensity = mPlayer.getContext().getResources().getConfiguration().densityDpi;
+        boolean isEnteringSplitWithRotation = false;
+        if (com.android.window.flags.Flags.fixEnterSplitWithRotation()) {
+            isEnteringSplitWithRotation = isOpeningType(info.getType())
+                    && TransitionUtil.hasPureDisplayRotation(info, startDensity);
+        }
         for (int i = info.getChanges().size() - 1; i >= 0; --i) {
             TransitionInfo.Change change = info.getChanges().get(i);
             if (isWithinTask(info, change)) continue;
             displayPart.addChange(change);
-            everythingElse.getChanges().remove(i);
+            if (!isEnteringSplitWithRotation) {
+                everythingElse.getChanges().remove(i);
+            }
         }
         if (displayPart.getChanges().isEmpty()) return false;
         unlinkMissingParents(everythingElse);
@@ -950,8 +1067,6 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         mActiveTransitions.add(mixed);
         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Animation is a mix of display change "
                 + "and split change.");
-        // We need to split the transition into 2 parts: the split part and the display part.
-        mixed.mInFlightSubAnimations = 2;
 
         Transitions.TransitionFinishCallback finishCB = (wct) -> {
             --mixed.mInFlightSubAnimations;
@@ -961,16 +1076,36 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             finishCallback.onTransitionFinished(mixed.mFinishWCT);
         };
 
+        if (isEnteringSplitWithRotation) {
+            mixed.mInFlightSubAnimations++;
+            ProtoLog.v(ShellProtoLogGroup.WM_SHELL_TRANSITIONS, " Split enter animation with "
+                    + "rotation handled by split handler only.");
+            // If entering split with rotation, skip the display rotation animation and let the
+            // split handler finish the animation directly.
+            if (mSplitHandler.startPendingAnimation(transition, everythingElse, startT, finishT,
+                    finishCB)) {
+                return true;
+            } else {
+                finishCB.onTransitionFinished(null /* wct */);
+            }
+        }
+        // We need to split the transition into 2 parts: the split part and the display part.
+        mixed.mInFlightSubAnimations = 2;
         // Dispatch the display change. This will most-likely be taken by the default handler.
         // Do this first since the first handler used will apply the startT; the display change
         // needs to take a screenshot before that happens so we need it to be the first handler.
         mixed.mLeftoversHandler = mPlayer.dispatchTransition(mixed.mTransition, displayPart,
                 startT, finishT, finishCB, mSplitHandler);
 
-        // Note: at this point, startT has probably already been applied, so we are basically
-        // giving splitHandler an empty startT. This is currently OK because display-change will
-        // grab a screenshot and paste it on top anyways.
-        mSplitHandler.startPendingAnimation(transition, everythingElse, startT, finishT, finishCB);
+        // Note: at this point, startT has probably already been applied (if not using separate
+        // transaction), so we are basically giving splitHandler an empty startT. This is currently
+        // OK because display-change will grab a screenshot and paste it on top anyways
+        // (unless we use JUMPCUT).
+        if (!mSplitHandler.startPendingAnimation(transition, everythingElse, startT, finishT,
+                finishCB)) {
+            finishCB.onTransitionFinished(null /* wct */);
+        }
+
         return true;
     }
 
@@ -1158,8 +1293,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
      * bubbles transition.
      */
     public boolean requestHasBubbleEnter(@NonNull TransitionRequestInfo request) {
-        return BubbleFlagHelper.enableCreateAnyBubble()
-                && request.getTriggerTask() != null
+        return request.getTriggerTask() != null
                 && mBubbleTransitions.hasPendingEnterTransition(request);
     }
 
@@ -1169,8 +1303,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
      */
     public boolean requestHasBubbleEnterFromAppBubbleOrExistingBubble(
             @NonNull TransitionRequestInfo request) {
-        return BubbleFlagHelper.enableCreateAnyBubble()
-                && request.getTriggerTask() != null
+        return request.getTriggerTask() != null
                 && mBubbleHelper.isAppBubbleTask(request.getTriggerTask());
     }
 
@@ -1208,9 +1341,6 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
      */
     public TransitionInfo.Change transitionHasBubbleEnterFromAppBubbleOrExistingBubble(
             @NonNull TransitionInfo info) {
-        if (!BubbleFlagHelper.enableCreateAnyBubble()) {
-            return null;
-        }
         final TransitionInfo.Change change = mBubbleHelper.getEnterBubbleTask(info);
         return change != null && TransitionUtil.isOpeningMode(change.getMode()) ? change : null;
     }
@@ -1237,6 +1367,7 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
             @NonNull SurfaceControl.Transaction finishT,
             @NonNull IBinder mergeTarget,
             @NonNull Transitions.TransitionFinishCallback finishCallback) {
+        final boolean hasClosingType = hasClosingAlwaysOnTopTransition(info);
         for (int i = 0; i < mActiveTransitions.size(); ++i) {
             if (mActiveTransitions.get(i).mTransition != mergeTarget) continue;
 
@@ -1248,8 +1379,32 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
                 // Already done, so no need to end it.
                 return;
             }
+
+            // It is possible when going back to a desk in Overview, this causes a close
+            // transition coming from Core (e.g. one of the task into focus force closes its
+            // PiP since it cannot have both tasks open at the same time.)
+            // Since Recents (or any transient transition with a bookend) does not expect a
+            // transition between its start and end transition, this will cause unexpected behavior.
+            // Merging it here to prevent issues.
+            if (hasClosingType && mixed.mType == TYPE_RECENTS_DURING_DESKTOP) {
+                startT.apply();
+                finishCallback.onTransitionFinished(null /* wct */);
+                continue;
+            }
             mixed.mergeAnimation(transition, info, startT, finishT, mergeTarget, finishCallback);
         }
+    }
+
+    private boolean hasClosingAlwaysOnTopTransition(@NonNull TransitionInfo info) {
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+            if (taskInfo != null && taskInfo.configuration.windowConfiguration.isAlwaysOnTop()
+                    && TransitionUtil.isClosingType(change.getMode())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean shouldMergeSplitToBubbleTrampolineTransition(@NonNull MixedTransition mixed,
@@ -1281,6 +1436,11 @@ public class DefaultMixedHandler implements MixedTransitionHandler,
         }
         if (mixed != null) {
             mixed.onTransitionConsumed(transition, aborted, finishT);
+        }
+        if (com.android.wm.shell.Flags.fixPipWithBubbleTransition()
+                && aborted && mPipHandler != null
+                && mPipHandler.isBoundsChangeTransition(transition)) {
+            mPipHandler.onTransitionConsumed(transition, true, finishT);
         }
     }
 

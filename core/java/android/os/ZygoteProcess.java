@@ -19,6 +19,7 @@ package android.os;
 import static android.os.Process.ZYGOTE_POLICY_FLAG_LATENCY_SENSITIVE;
 import static android.os.Process.ZYGOTE_POLICY_FLAG_SYSTEM_PROCESS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -66,9 +67,8 @@ import java.util.UUID;
  * Maintains communication state with the zygote processes. This class is responsible
  * for the sockets opened to the zygotes and for starting processes on behalf of the
  * {@link android.os.Process} class.
- *
- * @hide
  */
+@Hide
 public class ZygoteProcess implements IZygoteProcess {
 
     private static final int ZYGOTE_CONNECT_TIMEOUT_MS = 60000;
@@ -304,7 +304,8 @@ public class ZygoteProcess implements IZygoteProcess {
     @Override
     public final Process.ProcessStartResult start(@NonNull final String processClass,
                                                   final String niceName,
-                                                  int uid, int gid, @Nullable int[] gids,
+                                                  int uid, int cgroupUid, int gid,
+                                                  @Nullable int[] gids,
                                                   int runtimeFlags, int mountExternal,
                                                   int targetSdkVersion,
                                                   @Nullable String seInfo,
@@ -333,7 +334,7 @@ public class ZygoteProcess implements IZygoteProcess {
         }
 
         try {
-            return startViaZygote(processClass, niceName, uid, gid, gids,
+            return startViaZygote(processClass, niceName, uid, cgroupUid, gid, gids,
                     runtimeFlags, mountExternal, targetSdkVersion, seInfo,
                     abi, instructionSet, appDataDir, invokeWith, /*startChildZygote=*/ false,
                     packageName, zygotePolicyFlags, isTopApp, disabledCompatChanges,
@@ -592,8 +593,8 @@ public class ZygoteProcess implements IZygoteProcess {
      */
     private Process.ProcessStartResult startViaZygote(@NonNull final String processClass,
                                                       @Nullable final String niceName,
-                                                      final int uid, final int gid,
-                                                      @Nullable final int[] gids,
+                                                      final int uid, final int cgroupUid,
+                                                      final int gid, @Nullable final int[] gids,
                                                       int runtimeFlags, int mountExternal,
                                                       int targetSdkVersion,
                                                       @Nullable String seInfo,
@@ -766,6 +767,8 @@ public class ZygoteProcess implements IZygoteProcess {
             argsForZygote.add(sb.toString());
         }
 
+        argsForZygote.add(Zygote.CGROUP_UID_ARG + cgroupUid);
+
         argsForZygote.add(processClass);
 
         if (extraArgs != null) {
@@ -917,8 +920,11 @@ public class ZygoteProcess implements IZygoteProcess {
         synchronized (mLock) {
             mApiDenylistExemptions = exemptions;
             boolean ok = maybeSetApiDenylistExemptions(primaryZygoteState, true);
-            if (ok) {
+            if (ok && mZygoteSecondarySocketAddress != null) {
                 ok = maybeSetApiDenylistExemptions(secondaryZygoteState, true);
+            }
+            if (ok && mUsapPoolEnabled) {
+                informZygotesOfUsapPoolStatus();
             }
             return ok;
         }
@@ -935,7 +941,12 @@ public class ZygoteProcess implements IZygoteProcess {
         synchronized (mLock) {
             mHiddenApiAccessLogSampleRate = rate;
             maybeSetHiddenApiAccessLogSampleRate(primaryZygoteState);
-            maybeSetHiddenApiAccessLogSampleRate(secondaryZygoteState);
+            if (mZygoteSecondarySocketAddress != null) {
+                maybeSetHiddenApiAccessLogSampleRate(secondaryZygoteState);
+            }
+            if (mUsapPoolEnabled) {
+                informZygotesOfUsapPoolStatus();
+            }
         }
     }
 
@@ -950,7 +961,12 @@ public class ZygoteProcess implements IZygoteProcess {
         synchronized (mLock) {
             mHiddenApiAccessStatslogSampleRate = rate;
             maybeSetHiddenApiAccessStatslogSampleRate(primaryZygoteState);
-            maybeSetHiddenApiAccessStatslogSampleRate(secondaryZygoteState);
+            if (mZygoteSecondarySocketAddress != null) {
+                maybeSetHiddenApiAccessStatslogSampleRate(secondaryZygoteState);
+            }
+            if (mUsapPoolEnabled) {
+                informZygotesOfUsapPoolStatus();
+            }
         }
     }
 
@@ -1047,6 +1063,7 @@ public class ZygoteProcess implements IZygoteProcess {
 
             maybeSetApiDenylistExemptions(primaryZygoteState, false);
             maybeSetHiddenApiAccessLogSampleRate(primaryZygoteState);
+            maybeSetHiddenApiAccessStatslogSampleRate(primaryZygoteState);
         }
     }
 
@@ -1062,6 +1079,7 @@ public class ZygoteProcess implements IZygoteProcess {
 
             maybeSetApiDenylistExemptions(secondaryZygoteState, false);
             maybeSetHiddenApiAccessLogSampleRate(secondaryZygoteState);
+            maybeSetHiddenApiAccessStatslogSampleRate(secondaryZygoteState);
         }
     }
 
@@ -1166,7 +1184,7 @@ public class ZygoteProcess implements IZygoteProcess {
      * Try connecting to the Zygote over and over again until we hit a time-out.
      * @param zygoteSocketName The name of the socket to connect to.
      */
-    public static void waitForConnectionToZygote(String zygoteSocketName) {
+    public static void waitForConnectionToZygote(String zygoteSocketName) throws IOException {
         final LocalSocketAddress zygoteSocketAddress =
                 new LocalSocketAddress(zygoteSocketName, LocalSocketAddress.Namespace.RESERVED);
         waitForConnectionToZygote(zygoteSocketAddress);
@@ -1176,7 +1194,8 @@ public class ZygoteProcess implements IZygoteProcess {
      * Try connecting to the Zygote over and over again until we hit a time-out.
      * @param zygoteSocketAddress The name of the socket to connect to.
      */
-    public static void waitForConnectionToZygote(LocalSocketAddress zygoteSocketAddress) {
+    public static void waitForConnectionToZygote(LocalSocketAddress zygoteSocketAddress)
+            throws IOException {
         waitForConnectionToZygote(zygoteSocketAddress, false);
     }
 
@@ -1184,12 +1203,13 @@ public class ZygoteProcess implements IZygoteProcess {
      * Try connecting to the Native Zygote over and over again until we hit a time-out.
      * @param zygoteSocketAddress The name of the socket to connect to.
      */
-    public static void waitForConnectionToNativeZygote(LocalSocketAddress zygoteSocketAddress) {
+    public static void waitForConnectionToNativeZygote(LocalSocketAddress zygoteSocketAddress)
+            throws IOException {
         waitForConnectionToZygote(zygoteSocketAddress, true);
     }
 
     private static void waitForConnectionToZygote(LocalSocketAddress zygoteSocketAddress,
-                                                  boolean isNativeZygote) {
+                                                  boolean isNativeZygote) throws IOException {
         int numRetries = ZYGOTE_CONNECT_TIMEOUT_MS / ZYGOTE_CONNECT_RETRY_DELAY_MS;
         for (int n = numRetries; n >= 0; n--) {
             try {
@@ -1211,8 +1231,9 @@ public class ZygoteProcess implements IZygoteProcess {
                 Thread.sleep(ZYGOTE_CONNECT_RETRY_DELAY_MS);
             } catch (InterruptedException ignored) { }
         }
-        Slog.wtf(LOG_TAG, "Failed to connect to Zygote through socket "
-                + zygoteSocketAddress.getName());
+        String msg = "Failed to connect to Zygote through socket " + zygoteSocketAddress.getName();
+        Slog.wtf(LOG_TAG, msg);
+        throw new IOException(msg);
     }
 
     /**
@@ -1279,7 +1300,12 @@ public class ZygoteProcess implements IZygoteProcess {
                                                String instructionSet,
                                                int uidRangeStart,
                                                int uidRangeEnd,
-                                               ApplicationInfo unused) {
+                                               ApplicationInfo unusedAppInfo,
+                                               String unusedNativePreloadLibrary,
+                                               String unusedNativePreloadInit,
+                                               long unusedNativeReservedAddress,
+                                               long unusedNativeReservedSize,
+                                               String unusedNativeLibraryRelroPath) {
         // Create an unguessable address in the global abstract namespace.
         final LocalSocketAddress serverAddress = new LocalSocketAddress(
                 processClass + "/" + UUID.randomUUID().toString());
@@ -1293,7 +1319,7 @@ public class ZygoteProcess implements IZygoteProcess {
         try {
             // We will bind mount app data dirs so app zygote can't access /data/data, while
             // we don't need to bind mount storage dirs as /storage won't be mounted.
-            result = startViaZygote(processClass, niceName, uid, gid,
+            result = startViaZygote(processClass, niceName, uid, uid, gid,
                     gids, runtimeFlags, 0 /* mountExternal */, 0 /* targetSdkVersion */, seInfo,
                     abi, instructionSet, null /* appDataDir */, null /* invokeWith */,
                     true /* startChildZygote */, null /* packageName */,

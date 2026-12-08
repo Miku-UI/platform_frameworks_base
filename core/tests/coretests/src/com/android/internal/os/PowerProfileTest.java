@@ -29,8 +29,6 @@ import static org.mockito.Mockito.when;
 
 import android.content.Context;
 import android.content.res.Resources;
-import android.platform.test.annotations.DisabledOnRavenwood;
-import android.platform.test.ravenwood.RavenwoodRule;
 import android.util.Xml;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -135,7 +133,6 @@ public class PowerProfileTest {
                 PowerProfile.POWER_BLUETOOTH_CONTROLLER_OPERATING_VOLTAGE));
     }
 
-    @DisabledOnRavenwood
     @Test
     public void configDefaults() throws XmlPullParserException {
         Resources mockResources = mock(Resources.class);
@@ -564,19 +561,10 @@ public class PowerProfileTest {
     }
 
     private XmlPullParser resolveParser(String resourceName) {
-        if (RavenwoodRule.isOnRavenwood()) {
-            try {
-                return Xml.resolvePullParser(getClass().getClassLoader()
-                        .getResourceAsStream("res/xml/" + resourceName + ".xml"));
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-        } else {
-            Context context = androidx.test.InstrumentationRegistry.getContext();
-            Resources resources = context.getResources();
-            int resId = resources.getIdentifier(resourceName, "xml", context.getPackageName());
-            return resources.getXml(resId);
-        }
+        Context context = androidx.test.InstrumentationRegistry.getContext();
+        Resources resources = context.getResources();
+        int resId = resources.getIdentifier(resourceName, "xml", context.getPackageName());
+        return resources.getXml(resId);
     }
 
     private void assertEquals(double expected, double actual) {

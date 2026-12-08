@@ -16,6 +16,7 @@
 
 package com.android.server.theming;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -23,6 +24,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Trace;
 import android.os.UserHandle;
 import android.util.Slog;
 
@@ -35,9 +37,8 @@ import com.android.server.SystemService;
  * <p>
  * This class listens for when users start, switch, or complete actions.
  * It then tells the ThemeStateManager to update the theme if needed.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeUserLifecycle {
     private static final String TAG = "ThemeUserLifecycle";
@@ -107,23 +108,45 @@ public class ThemeUserLifecycle {
     }
 
     /**
-     * Called during initialization to load all existing users' theme states.
+     * Called when a user stops.
+     *
+     * @param user The user that is stopping.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public void loadCurrentUser() {
+    public void onUserStopped(@NonNull SystemService.TargetUser user) {
+        int userId = user.getUserIdentifier();
+        Slog.d(TAG, "User: " + userId + " stopped, cleaning up state");
+        mDispatcher.onUserStopped(userId);
+    }
+
+    /**
+     * Called during initialization to load all existing users' theme states into memory.
+     *
+     * <p>Note: This only loads the settings data so it is ready for evaluation. It does
+     * not update the system's active foreground user tracker (which is handled separately).
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void loadCurrentUserData() {
         int userId = mEnvironment.getCurrentUserId();
         loadUserStateAndNotifyStateManager(userId);
     }
 
     /**
-     * Loads a user's theme state and notifies the state manager.
+     * Loads a user's theme state and notifies the state manager if not already loaded.
      *
      * @return true if the state manager has the state for the user.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public boolean loadUserStateAndNotifyStateManager(@UserIdInt int userId) {
-        mDispatcher.onUserStart(userId);
-        return true; // Simplified return, actual check in Impl/StateManager
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: loadUserState");
+        try {
+            if (!mDispatcher.isUserLoaded(userId)) {
+                mDispatcher.onUserStart(userId);
+            }
+            return mDispatcher.isUserLoaded(userId);
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     private void handleProfileAdded(Intent intent) {

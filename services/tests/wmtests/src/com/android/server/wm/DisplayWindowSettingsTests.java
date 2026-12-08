@@ -18,10 +18,12 @@ package com.android.server.wm;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+import static android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING;
 import static android.view.IWindowManager.FIXED_TO_USER_ROTATION_DEFAULT;
 import static android.view.IWindowManager.FIXED_TO_USER_ROTATION_DISABLED;
 import static android.view.IWindowManager.FIXED_TO_USER_ROTATION_ENABLED;
 import static android.view.WindowManager.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
+import static android.view.WindowManager.DISPLAY_IME_POLICY_HIDE;
 import static android.view.WindowManager.DISPLAY_IME_POLICY_LOCAL;
 import static android.view.WindowManager.REMOVE_CONTENT_MODE_DESTROY;
 import static android.view.WindowManager.REMOVE_CONTENT_MODE_MOVE_TO_PRIMARY;
@@ -44,12 +46,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import android.annotation.NonNull;
 import android.app.WindowConfiguration;
 import android.content.ContentResolver;
+import android.os.IBinder;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.provider.Settings;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.IWindowId;
 import android.view.Surface;
 
 import androidx.test.filters.SmallTest;
@@ -59,7 +63,6 @@ import com.android.server.UiThread;
 import com.android.server.notification.NotificationManagerInternal;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.wm.DisplayWindowSettings.SettingsProvider.SettingsEntry;
-import com.android.window.flags.Flags;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -134,55 +137,6 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testPrimaryDisplayDefaultToFullscreen_HasFreeformSupport_NonPc_NoDesktopMode() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mPrimaryDisplay);
-
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
-                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testPrimaryDisplayDefaultToFullscreen_HasFreeformSupport_NonPc_HasDesktopMode() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-        mWm.setForceDesktopModeOnExternalDisplays(true);
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mPrimaryDisplay);
-
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
-                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testPrimaryDisplayDefaultToFreeform_HasFreeformSupport_IsPc() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-        mWm.setIsPc(true);
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mPrimaryDisplay);
-
-        assertEquals(WINDOWING_MODE_FREEFORM,
-                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testPrimaryDisplayUpdateToFreeform_HasFreeformSupport_IsPc() {
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mPrimaryDisplay);
-
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-        mWm.setIsPc(true);
-
-        mDisplayWindowSettings.updateSettingsForDisplay(mPrimaryDisplay);
-
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FREEFORM,
-                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
     public void testSecondaryDisplayDefaultToFullscreen_NoFreeformSupport() {
         mDisplayWindowSettings.applySettingsToDisplayLocked(mSecondaryDisplay);
 
@@ -191,43 +145,6 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testSecondaryDisplayDefaultToFreeform_HasFreeformSupport_NonPc_NoDesktopMode() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mSecondaryDisplay);
-
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
-                mSecondaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @DisableFlags({FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT,
-            Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC})
-    public void testSecondaryDisplayDefaultToFreeform_HasFreeformSupport_NonPc_HasDesktopMode() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-        mWm.setForceDesktopModeOnExternalDisplays(true);
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mSecondaryDisplay);
-
-        assertEquals(WINDOWING_MODE_FREEFORM,
-                mSecondaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testSecondaryDisplayDefaultToFreeform_HasFreeformSupport_IsPc() {
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-        mWm.setIsPc(true);
-
-        mDisplayWindowSettings.applySettingsToDisplayLocked(mSecondaryDisplay);
-
-        assertEquals(WINDOWING_MODE_FREEFORM,
-                mSecondaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
     public void testPrimaryDisplayDefaultToFullscreen_HasFreeformSupport_IsPc() {
         mWm.mAtmService.mSupportsFreeformWindowManagement = true;
         mWm.setIsPc(true);
@@ -239,7 +156,6 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
     public void testPrimaryDisplayUpdateToFullscreen_HasFreeformSupport_IsPc() {
         mDisplayWindowSettings.applySettingsToDisplayLocked(mPrimaryDisplay);
 
@@ -253,7 +169,30 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
+    public void testPrimaryDisplayStickyFreeform_HasFreeformSupport_NonPc() {
+        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
+        mWm.setIsPc(false);
+        mPrimaryDisplay.getDefaultTaskDisplayArea().setWindowingMode(WINDOWING_MODE_FREEFORM);
+
+        mDisplayWindowSettings.updateSettingsForDisplay(mPrimaryDisplay);
+
+        assertEquals(WINDOWING_MODE_FREEFORM,
+                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
+    }
+
+    @Test
+    public void testPrimaryDisplayRevertToFullscreen_NoFreeformSupport_NonPc() {
+        mWm.mAtmService.mSupportsFreeformWindowManagement = false;
+        mWm.setIsPc(false);
+        mPrimaryDisplay.getDefaultTaskDisplayArea().setWindowingMode(WINDOWING_MODE_FREEFORM);
+
+        mDisplayWindowSettings.updateSettingsForDisplay(mPrimaryDisplay);
+
+        assertEquals(WINDOWING_MODE_FULLSCREEN,
+                mPrimaryDisplay.getDefaultTaskDisplayArea().getWindowingMode());
+    }
+
+    @Test
     public void testSecondaryDisplayDefaultToFullscreen_HasFreeformSupport_IsPc() {
         mWm.mAtmService.mSupportsFreeformWindowManagement = true;
         mWm.setIsPc(true);
@@ -553,7 +492,7 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
 
     @Test
     @DisableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
-    public void testShouldShowImeOnDisplayWithinForceDesktopMode() {
+    public void testImePolicy_explicitFallbackOverridesLegacyDesktopMode() {
         mWm.mAtmService.mSupportsFreeformWindowManagement = true;
         mWm.setForceDesktopModeOnExternalDisplays(true);
 
@@ -563,32 +502,141 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
         final DisplayContent dc = createMockSimulatedDisplay(settingsEntry);
         final WindowManagerInternal wmInternal = LocalServices.getService(
                 WindowManagerInternal.class);
-        // Make sure WindowManagerInter#getDisplayImePolicy is SHOW_IME_ON_DISPLAY is due to
-        // mForceDesktopModeOnExternalDisplays being SHOW_IME_ON_DISPLAY.
+
+        // Both DisplayWindowSettings and WindowManagerInternal#getDisplayImePolicy return
+        // DISPLAY_IME_POLICY_FALLBACK_DISPLAY because createMockSimulatedDisplay sets an explicit
+        // fallback override, which takes precedence over force desktop mode.
         assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
                 mWm.mDisplayWindowSettings.getImePolicyLocked(dc));
-        assertEquals(DISPLAY_IME_POLICY_LOCAL, wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
     }
 
     @Test
     @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
-    public void testShouldShowImeOnDisplayForDisplayWithEligibleForDesktopMode() {
+    public void testImePolicy_explicitFallbackOverridesDesktopMode() {
         mWm.mAtmService.mSupportsFreeformWindowManagement = true;
 
-        final DisplayContent mockDc = mock(DisplayContent.class);
-        doReturn(mDefaultDisplay.getDisplayId() + 1).when(mockDc).getDisplayId();
-        doReturn(true).when(mockDc).isSystemDecorationsSupported();
-        doReturn(true).when(mockDc).allowContentModeSwitch();
-        doReturn(false).when(mockDc).isPublicSecondaryDisplayWithDesktopModeForceEnabled();
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = Display.DEFAULT_DISPLAY + 11;
+        displayInfo.flags = (Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH | Display.FLAG_TRUSTED);
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm, displayInfo)
+                .setSystemDecorations(true)
+                .build();
+        mWm.mDisplayWindowSettings.setDisplayImePolicy(dc, DISPLAY_IME_POLICY_FALLBACK_DISPLAY);
 
-        final DisplayInfo displayInfo = new DisplayInfo();
-        displayInfo.displayId = mDefaultDisplay.getDisplayId() + 1;
-        displayInfo.uniqueId = "testid";
-        doReturn(displayInfo).when(mockDc).getDisplayInfo();
+        // Both DisplayWindowSettings and WindowManagerInternal#getDisplayImePolicy return
+        // DISPLAY_IME_POLICY_FALLBACK_DISPLAY because an explicit fallback override takes
+        // precedence over desktop-mode eligibility.
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                mWm.mDisplayWindowSettings.getImePolicyLocked(dc));
 
-        assertEquals(
-                DISPLAY_IME_POLICY_LOCAL,
-                mDisplayWindowSettings.getImePolicyLocked(mockDc));
+        final WindowManagerInternal wmInternal = LocalServices.getService(
+                WindowManagerInternal.class);
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
+    public void testImePolicy_desktopModeEligibleDefaultLocal() {
+        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
+
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = Display.DEFAULT_DISPLAY + 12;
+        displayInfo.flags = (Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH | Display.FLAG_TRUSTED);
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm, displayInfo)
+                .setSystemDecorations(true)
+                .build();
+
+        // A desktop-mode eligible display defaults to local IME policy when no explicit
+        // policy override is set.
+        assertEquals(DISPLAY_IME_POLICY_LOCAL,
+                mWm.mDisplayWindowSettings.getImePolicyLocked(dc));
+
+        final WindowManagerInternal wmInternal = LocalServices.getService(
+                WindowManagerInternal.class);
+        assertEquals(DISPLAY_IME_POLICY_LOCAL,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
+    public void testImePolicy_desktopModeIneligibleDefaultFallback() {
+        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
+
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = Display.DEFAULT_DISPLAY + 13;
+        displayInfo.flags = (Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH | Display.FLAG_TRUSTED);
+        // A display ineligible for desktop mode (no system decorations) defaults to fallback IME.
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm, displayInfo)
+                .setSystemDecorations(false)
+                .build();
+
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                mWm.mDisplayWindowSettings.getImePolicyLocked(dc));
+
+        final WindowManagerInternal wmInternal = LocalServices.getService(
+                WindowManagerInternal.class);
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
+    public void testImePolicy_toggleSystemDecorationsSupport_updatesCachedPolicy() {
+        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
+
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = Display.DEFAULT_DISPLAY + 14;
+        displayInfo.flags = (Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH | Display.FLAG_TRUSTED);
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm, displayInfo)
+                .setSystemDecorations(false)
+                .build();
+        final WindowManagerInternal wmInternal = LocalServices.getService(
+                WindowManagerInternal.class);
+
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+
+        // DisplayContent#isSystemDecorationsSupported is mocked in TestDisplayContent, so
+        // we need to mock it here.
+        doReturn(true).when(dc).isSystemDecorationsSupported();
+        mWm.mDisplayWindowSettings.setShouldShowSystemDecorsLocked(dc, /* shouldShow= */ true);
+        assertEquals(DISPLAY_IME_POLICY_LOCAL,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+
+        doReturn(false).when(dc).isSystemDecorationsSupported();
+        mWm.mDisplayWindowSettings.setShouldShowSystemDecorsLocked(dc, /* shouldShow= */ false);
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                wmInternal.getDisplayImePolicy(dc.getDisplayId()));
+    }
+
+    @Test
+    public void testDisplayRemoval_clearsImePolicyCache() {
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = Display.DEFAULT_DISPLAY + 15;
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm, displayInfo).build();
+
+        assertTrue(mWm.mDisplayImePolicyCache.containsKey(dc.getDisplayId()));
+
+        mRootWindowContainer.removeDisplayContent(dc);
+
+        assertFalse(mWm.mDisplayImePolicyCache.containsKey(dc.getDisplayId()));
+    }
+
+    @Test
+    public void testClearDisplaySettings_revertsImePolicyToDefault() {
+        mDisplayWindowSettings.setDisplayImePolicy(mSecondaryDisplay, DISPLAY_IME_POLICY_HIDE);
+        assertEquals(DISPLAY_IME_POLICY_HIDE,
+                mDisplayWindowSettings.getImePolicyLocked(mSecondaryDisplay));
+
+        // Clear settings should revert back to fallback (default).
+        mDisplayWindowSettings.clearDisplaySettings(
+                mSecondaryDisplay.getDisplayInfo().uniqueId,
+                mSecondaryDisplay.getDisplayInfo().type);
+        assertEquals(DISPLAY_IME_POLICY_FALLBACK_DISPLAY,
+                mDisplayWindowSettings.getImePolicyLocked(mSecondaryDisplay));
     }
 
     @Test
@@ -670,6 +718,81 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
         verify(mWm.mDisplayWindowSettingsProvider).clearDisplaySettings(info);
     }
 
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMirroredDisplaySensitiveContentProtectionTransient() {
+        final DisplayInfo info = mSecondaryDisplay.getDisplayInfo();
+
+        // Default is false
+        assertFalse(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(mSecondaryDisplay));
+
+        // Enable it
+        mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(info, true);
+        assertTrue(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(mSecondaryDisplay));
+
+        // Disable it
+        mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(info, false);
+        assertFalse(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(mSecondaryDisplay));
+
+        // Enable again to test clearing on remove
+        mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(info, true);
+        assertTrue(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(mSecondaryDisplay));
+
+        // Remove display should clear it
+        mDisplayWindowSettings.onDisplayRemoved(mSecondaryDisplay);
+        assertFalse(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(mSecondaryDisplay));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testIsSensitiveContentProtectionEnabledLockedWithDisplayInfo() {
+        final DisplayInfo info = mSecondaryDisplay.getDisplayInfo();
+
+        // Default is false
+        assertFalse(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(info));
+
+        // Enable it
+        mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(info, true);
+        assertTrue(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(info));
+
+        // Disable it
+        mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(info, false);
+        assertFalse(mDisplayWindowSettings
+                .isSensitiveContentProtectionEnabledLocked(info));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testLowestExcludedLayer() {
+        final IWindowId windowId = mock(IWindowId.class);
+        final IBinder binder = mock(IBinder.class);
+        doReturn(binder).when(windowId).asBinder();
+
+        final SettingsEntry settingsEntry = new SettingsEntry();
+        final DisplayInfo fullInfo = mSecondaryDisplay.getDisplayInfo();
+        mSettingsProvider.mOverrideSettingsCache.put(fullInfo, settingsEntry);
+
+        final DisplayInfo partialInfo = new DisplayInfo();
+        partialInfo.uniqueId = fullInfo.uniqueId;
+        partialInfo.type = fullInfo.type;
+        mSettingsProvider.mOverrideSettingsCache.put(partialInfo, settingsEntry);
+
+        mDisplayWindowSettings.setLowestExcludedLayer(
+                fullInfo.uniqueId,
+                fullInfo.type,
+                windowId);
+
+        assertEquals(windowId, mDisplayWindowSettings.getLowestExcludedLayer(
+                mSecondaryDisplay));
+    }
+
     public final class TestSettingsProvider implements DisplayWindowSettings.SettingsProvider {
         Map<DisplayInfo, SettingsEntry> mOverrideSettingsCache = new HashMap<>();
 
@@ -708,6 +831,10 @@ public class DisplayWindowSettingsTests extends WindowTestsBase {
         @Override
         public void clearDisplaySettings(@NonNull DisplayInfo info) {
             mOverrideSettingsCache.remove(info);
+            if (info.uniqueId != null) {
+                mOverrideSettingsCache.entrySet().removeIf(
+                        entry -> info.uniqueId.equals(entry.getKey().uniqueId));
+            }
         }
     }
 }

@@ -16,6 +16,9 @@
 
 package com.android.compose.animation.scene
 
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
+import android.platform.test.flag.junit.SetFlagsRule
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
@@ -57,7 +60,6 @@ import androidx.compose.ui.test.assertPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -80,8 +82,11 @@ import com.android.compose.animation.scene.transformation.CustomSharedPropertyTr
 import com.android.compose.animation.scene.transformation.InterpolatedSharedPropertyTransformation
 import com.android.compose.animation.scene.transformation.PropertyTransformation
 import com.android.compose.animation.scene.transformation.PropertyTransformationScope
-import com.android.compose.gesture.effect.OffsetOverscrollEffect
+import com.android.compose.animation.scene.util.ImmutableArraySet.Companion.immutableArraySetOf
+import com.android.compose.gesture.effect.RawDistance
+import com.android.compose.gesture.effect.TanhOverscrollDistanceConverter
 import com.android.compose.gesture.effect.rememberOffsetOverscrollEffectFactory
+import com.android.compose.test.assertPositionInRootIsEqualTo as assertPositionInRootWithTolerance
 import com.android.compose.test.assertSizeIsEqualTo
 import com.android.compose.test.setContentAndCreateMainScope
 import com.android.compose.test.transition
@@ -94,10 +99,12 @@ import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.compose.createComposeRule
 
 @RunWith(AndroidJUnit4::class)
 class ElementTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createComposeRule(useV2ComposeTestRule = false)
+    @get:Rule val setFlagsRule = SetFlagsRule()
 
     @Composable
     private fun ContentScope.Element(
@@ -597,7 +604,7 @@ class ElementTest {
     }
 
     @Test
-    @Ignore("b/341072461")
+    @EnableFlags(com.android.systemui.Flags.FLAG_STL_NO_TRANSITION_READ_DURING_ELEMENT_COMPOSITION)
     fun existingElementsDontRecomposeWhenTransitionStateChanges() {
         var fooCompositions = 0
 
@@ -624,7 +631,7 @@ class ElementTest {
     }
 
     @Test
-    // TODO(b/341072461): Remove this test.
+    @DisableFlags(com.android.systemui.Flags.FLAG_STL_NO_TRANSITION_READ_DURING_ELEMENT_COMPOSITION)
     fun layoutGetsCurrentTransitionStateFromComposition() {
         val state =
             rule.runOnUiThread {
@@ -660,7 +667,10 @@ class ElementTest {
 
     private fun expectedOffset(currentOffset: Dp, density: Density): Dp {
         return with(density) {
-            OffsetOverscrollEffect.computeOffset(density, currentOffset.toPx()).toDp()
+            with(TanhOverscrollDistanceConverter()) {
+                val rawDistance = RawDistance(currentOffset.toPx())
+                rawDistance.toVisual.value.toDp()
+            }
         }
     }
 
@@ -1314,11 +1324,11 @@ class ElementTest {
         rule.waitForIdle()
         rule
             .onNode(isElement(TestElements.Foo, SceneB))
-            .assertPositionInRootIsEqualTo(
+            .assertPositionInRootWithTolerance(
                 offsetInBToCWithInterruption.x,
                 offsetInBToCWithInterruption.y,
             )
-            .assertSizeIsEqualTo(sizeInBToCWithInterruption)
+            .assertSizeIsEqualTo(sizeInBToCWithInterruption, tolerance = 1.dp)
 
         assertThat(lastValues[SceneA]).isWithin(0.001f).of(valueInBToCWithInterruption)
         assertThat(lastValues[SceneB]).isWithin(0.001f).of(valueInBToCWithInterruption)
@@ -2092,7 +2102,7 @@ class ElementTest {
     @Test
     fun elementComposableShouldPropagateMinConstraints() {
         val contentTestTag = "content"
-        val movable = MovableElementKey("movable", contents = setOf(SceneA))
+        val movable = MovableElementKey("movable", contents = immutableArraySetOf(SceneA))
         rule.setContent {
             TestContentScope(currentScene = SceneA) {
                 Column {

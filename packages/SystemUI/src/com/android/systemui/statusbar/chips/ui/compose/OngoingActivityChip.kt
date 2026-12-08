@@ -41,10 +41,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -53,6 +55,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.android.compose.animation.Expandable
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.animation.Expandable
+import com.android.systemui.common.shared.model.Icon.Loaded as LoadedIcon
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -73,6 +76,7 @@ fun OngoingActivityChip(
         when (val icon = model.icon) {
             is OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon ->
                 icon.contentDescription.load()
+            is OngoingActivityChipModel.ChipIcon.AppIcon -> icon.contentDescription.load()
             is OngoingActivityChipModel.ChipIcon.SingleColorIcon,
             null -> null
         }
@@ -87,11 +91,11 @@ fun OngoingActivityChip(
             is OngoingActivityChipModel.ClickBehavior.ExpandAction -> { expandable: Expandable ->
                     clickBehavior.onClick(expandable)
                 }
-            is OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification -> { _ ->
-                    clickBehavior.onClick()
+            is OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification -> { expandable ->
+                    clickBehavior.onClick(expandable)
                 }
-            is OngoingActivityChipModel.ClickBehavior.HideHeadsUpNotification -> { _ ->
-                    clickBehavior.onClick()
+            is OngoingActivityChipModel.ClickBehavior.HideHeadsUpNotification -> { expandable ->
+                    clickBehavior.onClick(expandable)
                 }
             is OngoingActivityChipModel.ClickBehavior.None -> null
         }
@@ -117,6 +121,7 @@ fun OngoingActivityChip(
             modifier
                 .wrapContentSize()
                 .semantics {
+                    isTraversalGroup = true
                     if (contentDescription != null) {
                         this.contentDescription = contentDescription
                     }
@@ -145,6 +150,7 @@ fun OngoingActivityChip(
                             1f
                         }
                 ),
+        expandable = model.expandable,
         borderStroke = borderStroke,
         onClick = onClick,
         onClickLabel = onClickLabel,
@@ -209,8 +215,7 @@ private fun ChipBody(
             val context = LocalContext.current
             Box(
                 modifier =
-                    modifier
-                        .size(width = 24.dp, height = 16.dp)
+                    Modifier.size(width = 24.dp, height = 16.dp)
                         .background(
                             color = Color(it.colors.background(context).defaultColor),
                             shape = it.backgroundShape,
@@ -223,7 +228,7 @@ private fun ChipBody(
                 )
             }
 
-            Spacer(modifier.width(4.dp))
+            Spacer(Modifier.width(4.dp))
         }
     }
 }
@@ -254,6 +259,13 @@ private fun ChipIcon(
                     modifier.size(dimensionResource(id = R.dimen.ongoing_activity_chip_icon_size)),
             )
         }
+
+        is OngoingActivityChipModel.ChipIcon.AppIcon ->
+            Icon(
+                icon = LoadedIcon(viewModel.drawable, viewModel.contentDescription),
+                modifier =
+                    modifier.size(dimensionResource(id = R.dimen.ongoing_activity_chip_icon_size)),
+            )
     }
 }
 
@@ -269,7 +281,7 @@ private fun StatusBarIcon(
     val colorTintList = ColorStateList.valueOf(colors.text(context))
 
     val iconSizePx =
-        context.resources.getDimensionPixelSize(
+        LocalResources.current.getDimensionPixelSize(
             R.dimen.ongoing_activity_chip_embedded_padding_icon_size
         )
     AndroidView(

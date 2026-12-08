@@ -21,6 +21,7 @@ import static android.service.autofill.augmented.AugmentedAutofillService.sVerbo
 
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -30,7 +31,6 @@ import android.os.Looper;
 import android.os.RemoteException;
 import android.service.autofill.augmented.AugmentedAutofillService.AutofillProxy;
 import android.service.autofill.augmented.PresentationParams.Area;
-import android.service.autofill.Flags;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
@@ -62,8 +62,6 @@ import java.util.Objects;
  *   <li>Create a {@link FillResponse} with the {@link FillWindow}.
  *   <li>Pass such {@link FillResponse} to {@link FillCallback#onSuccess(FillResponse)}.
  * </ol>
- *
- * @hide
  */
 @SystemApi
 public final class FillWindow implements AutoCloseable {
@@ -162,7 +160,7 @@ public final class FillWindow implements AutoCloseable {
         }
     }
 
-    /** @hide */
+    @Hide
     void show() {
         // TODO(b/123100712): check if updated first / throw exception
         if (sDebug) Log.d(TAG, "show()");
@@ -193,13 +191,11 @@ public final class FillWindow implements AutoCloseable {
     private void hide() {
         if (sDebug) Log.d(TAG, "hide()");
         synchronized (mLock) {
-            if (Flags.returnWhenWindowDestroyed() && mDestroyed) {
+            if (mDestroyed) {
                 if (sDebug) {
                     Log.d(TAG, "hide(): returning when window has been destroyed");
                 }
                 return;
-            } else {
-                checkNotDestroyedLocked();
             }
             if (mWm == null || mFillView == null) {
                 throw new IllegalStateException("update() not called yet, or already destroyed()");
@@ -292,7 +288,7 @@ public final class FillWindow implements AutoCloseable {
         }
     }
 
-    /** @hide */
+    @Hide
     public void dump(@NonNull String prefix, @NonNull PrintWriter pw) {
         synchronized (this) {
             pw.print(prefix); pw.print("destroyed: "); pw.println(mDestroyed);
@@ -310,7 +306,6 @@ public final class FillWindow implements AutoCloseable {
         }
     }
 
-    /** @hide */
     @Override
     public void close() {
         destroy();

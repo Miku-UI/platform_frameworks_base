@@ -19,10 +19,9 @@ package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.flags.FakeFeatureFlagsClassic
-import com.android.systemui.flags.Flags
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.statusbar.connectivity.MobileIconCarrierIdOverridesFake
+import com.android.systemui.statusbar.connectivity.ui.mobileContextProvider
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.airplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.mobile.data.model.DataConnectionState
 import com.android.systemui.statusbar.pipeline.mobile.data.model.ResolvedNetworkType
@@ -35,8 +34,9 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIc
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.shared.ConnectivityConstants
 import com.android.systemui.statusbar.pipeline.shared.data.repository.FakeConnectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.connectivityInteractor
 import com.android.systemui.statusbar.policy.data.repository.FakeUserSetupRepository
-import com.android.systemui.testKosmos
+import com.android.systemui.testKosmosNew
 import com.android.systemui.util.CarrierConfigTracker
 import com.android.systemui.util.mockito.mock
 import com.google.common.truth.Truth.assertThat
@@ -55,7 +55,7 @@ import org.mockito.MockitoAnnotations
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
-    private val kosmos = testKosmos()
+    private val kosmos = testKosmosNew()
 
     private lateinit var commonImpl: MobileIconViewModelCommon
     private lateinit var homeIcon: HomeMobileIconViewModel
@@ -67,10 +67,6 @@ class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
     private lateinit var repository: FakeMobileConnectionRepository
 
     private val connectivityRepository = FakeConnectivityRepository()
-    private val flags =
-        FakeFeatureFlagsClassic().also {
-            it.set(Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS, true)
-        }
 
     @Mock private lateinit var constants: ConnectivityConstants
     private val tableLogBuffer =
@@ -98,17 +94,15 @@ class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
         connectionsRepository.activeMobileDataRepository.value = repository
 
         connectivityRepository.apply { setMobileConnected() }
-
         iconsInteractor =
             MobileIconsInteractorImpl(
                 connectionsRepository,
                 carrierConfigTracker,
                 tableLogBuffer,
-                connectivityRepository,
+                kosmos.connectivityInteractor,
                 FakeUserSetupRepository(),
                 testScope.backgroundScope,
                 context,
-                flags,
             )
 
         interactor =
@@ -126,6 +120,7 @@ class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
                 repository,
                 context,
                 MobileIconCarrierIdOverridesFake(),
+                connectivityInteractor = kosmos.connectivityInteractor,
             )
 
         commonImpl =
@@ -134,6 +129,8 @@ class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
                 interactor,
                 kosmos.airplaneModeInteractor,
                 constants,
+                kosmos.mobileContextProvider,
+                context,
                 testScope.backgroundScope,
             )
 
@@ -143,34 +140,33 @@ class LocationBasedMobileIconViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun locationBasedViewModelsReceiveSameIconIdWhenCommonImplUpdates() =
-        testScope.runTest {
-            var latestHome: SignalIconModel? = null
-            val homeJob = homeIcon.icon.onEach { latestHome = it }.launchIn(this)
+    fun locationBasedViewModelsReceiveSameIconIdWhenCommonImplUpdates() = testScope.runTest {
+        var latestHome: SignalIconModel? = null
+        val homeJob = homeIcon.icon.onEach { latestHome = it }.launchIn(this)
 
-            var latestQs: SignalIconModel? = null
-            val qsJob = qsIcon.icon.onEach { latestQs = it }.launchIn(this)
+        var latestQs: SignalIconModel? = null
+        val qsJob = qsIcon.icon.onEach { latestQs = it }.launchIn(this)
 
-            var latestKeyguard: SignalIconModel? = null
-            val keyguardJob = keyguardIcon.icon.onEach { latestKeyguard = it }.launchIn(this)
+        var latestKeyguard: SignalIconModel? = null
+        val keyguardJob = keyguardIcon.icon.onEach { latestKeyguard = it }.launchIn(this)
 
-            var expected = defaultSignal(level = 1)
+        var expected = defaultSignal(level = 1)
 
-            assertThat(latestHome).isEqualTo(expected)
-            assertThat(latestQs).isEqualTo(expected)
-            assertThat(latestKeyguard).isEqualTo(expected)
+        assertThat(latestHome).isEqualTo(expected)
+        assertThat(latestQs).isEqualTo(expected)
+        assertThat(latestKeyguard).isEqualTo(expected)
 
-            repository.setAllLevels(2)
-            expected = defaultSignal(level = 2)
+        repository.setAllLevels(2)
+        expected = defaultSignal(level = 2)
 
-            assertThat(latestHome).isEqualTo(expected)
-            assertThat(latestQs).isEqualTo(expected)
-            assertThat(latestKeyguard).isEqualTo(expected)
+        assertThat(latestHome).isEqualTo(expected)
+        assertThat(latestQs).isEqualTo(expected)
+        assertThat(latestKeyguard).isEqualTo(expected)
 
-            homeJob.cancel()
-            qsJob.cancel()
-            keyguardJob.cancel()
-        }
+        homeJob.cancel()
+        qsJob.cancel()
+        keyguardJob.cancel()
+    }
 
     companion object {
         private const val SUB_1_ID = 1

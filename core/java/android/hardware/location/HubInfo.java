@@ -16,6 +16,7 @@
 package android.hardware.location;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,8 +31,6 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * Union type for {@link ContextHubInfo} and {@link VendorHubInfo}
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_GET_HUBS_API)
 @SystemApi
@@ -50,12 +49,12 @@ public final class HubInfo implements Parcelable {
     @Nullable private final VendorHubInfo mVendorHubInfo;
     private final boolean mSupportsDataFlows;
 
-    /** @hide */
+    @Hide
     public HubInfo(long id, @NonNull ContextHubInfo contextHubInfo) {
         this(id, contextHubInfo, /* supportsDataFlows= */ false);
     }
 
-    /** @hide */
+    @Hide
     public HubInfo(long id, @NonNull ContextHubInfo contextHubInfo, boolean supportsDataFlows) {
         mId = id;
         mType = TYPE_CONTEXT_HUB;
@@ -64,12 +63,12 @@ public final class HubInfo implements Parcelable {
         mSupportsDataFlows = supportsDataFlows;
     }
 
-    /** @hide */
+    @Hide
     public HubInfo(long id, @NonNull VendorHubInfo vendorHubInfo) {
         this(id, vendorHubInfo, /* supportsDataFlows= */ false);
     }
 
-    /** @hide */
+    @Hide
     public HubInfo(long id, @NonNull VendorHubInfo vendorHubInfo, boolean supportsDataFlows) {
         mId = id;
         mType = TYPE_VENDOR_HUB;

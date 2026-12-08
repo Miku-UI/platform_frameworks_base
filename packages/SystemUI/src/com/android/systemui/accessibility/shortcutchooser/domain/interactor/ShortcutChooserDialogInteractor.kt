@@ -16,13 +16,13 @@
 
 package com.android.systemui.accessibility.shortcutchooser.domain.interactor
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.UserHandle
 import android.util.Log
 import android.view.Display.INVALID_DISPLAY
-import android.view.accessibility.Flags as AccessibilityFlags
 import com.android.internal.accessibility.common.ShortcutChooserDialogConstants
 import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType
 import com.android.internal.accessibility.util.AccessibilityUtils
@@ -136,6 +136,19 @@ constructor(
             ?.toSet()
             ?.let { repository.enableShortcutsForTargets(true, shortcutType, it) }
 
+    /**
+     * Disables (unassigns) shortcuts for all targets on the [shortcutType].
+     *
+     * @param shortcutType The shortcut type.
+     */
+    fun disableAllShortcutTargetsForType(@UserShortcutType shortcutType: Int) =
+        repository
+            .getSelectedAccessibilityTargetsInfo(shortcutType)
+            .takeIf { it.isNotEmpty() }
+            ?.map { it.targetName }
+            ?.toSet()
+            ?.let { repository.enableShortcutsForTargets(false, shortcutType, it) }
+
     fun performAccessibilityShortcut(
         displayId: Int,
         @UserShortcutType shortcutType: Int,
@@ -167,32 +180,53 @@ constructor(
     suspend fun setAccessibilityButtonTargetComponent(target: String) =
         repository.setAccessibilityButtonTargetComponent(target)
 
-    suspend private fun processShortcutChooserIntent(intent: Intent): DialogRequestModel? {
-        return DialogRequestModel(
-                shortcutType =
-                    intent.getIntExtra(
-                        ShortcutChooserDialogConstants.SHORTCUT_TYPE,
-                        UserShortcutType.DEFAULT,
-                    ),
-                displayId =
-                    intent.getIntExtra(ShortcutChooserDialogConstants.DISPLAY_ID, INVALID_DISPLAY),
+    private suspend fun processShortcutChooserIntent(intent: Intent): DialogRequestModel? {
+        var shortcutType =
+            intent.getIntExtra(
+                ShortcutChooserDialogConstants.SHORTCUT_TYPE,
+                UserShortcutType.DEFAULT,
             )
-            .run {
-                if (shortcutType == UserShortcutType.TOP_ROW_KEY && !isCompletedFullUser()) {
-                    // If the user is not logged in or hasn't completed OOBE setup, show the general
-                    // purpose Quick Access dialog instead.
-                    copy(shortcutType = UserShortcutType.QUICK_ACCESS)
-                } else {
-                    this
-                }
+
+        if (shortcutType == UserShortcutType.TOP_ROW_KEY) {
+            if (SystemUIFlags.accessibilityKeyLaunchSuwAssistiveOptionsInOobe() && isOOBE()) {
+                launchSetupWizardAssistiveOptions()
+                return null
             }
-            .takeIf {
-                when (it.shortcutType) {
-                    UserShortcutType.QUICK_ACCESS ->
-                        SystemUIFlags.launchAccessibilityQuickAccessDialogPermission()
-                    else -> AccessibilityFlags.enableA11yTopRowShortcut()
-                }
+
+            if (!isCompletedFullUser()) {
+                shortcutType = UserShortcutType.QUICK_ACCESS
             }
+        }
+
+        return createDialogRequest(shortcutType, intent)
+    }
+
+    private fun launchSetupWizardAssistiveOptions() {
+        setupWizardAssistiveOptionsActivity?.let { activity ->
+            val intent =
+                Intent(activity.className).apply {
+                    setPackage(activity.packageName)
+                    putExtra(SUW_EXTRA_FIRST_RUN, true)
+                    putExtra(SUW_EXTRA_IS_SETUP_FLOW, true)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            try {
+                applicationContext.startActivityAsUser(intent, UserHandle.CURRENT)
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Failed to launch Setup Wizard assistive options activity", e)
+            }
+        }
+    }
+
+    private fun createDialogRequest(
+        @UserShortcutType shortcutType: Int,
+        intent: Intent,
+    ): DialogRequestModel? {
+        return DialogRequestModel(
+            shortcutType = shortcutType,
+            displayId =
+                intent.getIntExtra(ShortcutChooserDialogConstants.DISPLAY_ID, INVALID_DISPLAY),
+        )
     }
 
     private fun isValidDialogRequest(dialogRequest: DialogRequestModel) =
@@ -213,10 +247,21 @@ constructor(
             else -> this
         }
 
+    private val setupWizardAssistiveOptionsActivity: ComponentName? by lazy {
+        val activityString =
+            applicationContext.resources.getString(
+                com.android.internal.R.string.config_setupWizardAssistiveOptionsActivity
+            )
+        ComponentName.unflattenFromString(activityString)
+    }
+
     companion object {
         private val TAG = ShortcutChooserDialogInteractor::class.simpleName
 
         private const val SHORTCUT_CHOOSER_PERMISSION =
             "com.android.systemui.permission.LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG"
+
+        private const val SUW_EXTRA_FIRST_RUN = "firstRun"
+        private const val SUW_EXTRA_IS_SETUP_FLOW = "isSetupFlow"
     }
 }

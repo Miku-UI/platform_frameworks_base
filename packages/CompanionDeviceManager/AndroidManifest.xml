@@ -40,6 +40,9 @@
         android:forceQueryable="true"
         android:supportsRtl="true">
 
+        <!-- Notice: When adding new activities or services to CompanionDeviceManager, ensure no new
+             activities or services are added to Wear OS if not needed. -->
+        <!-- LINT.IfChange -->
         <activity
             android:name=".CompanionAssociationActivity"
             android:exported="true"
@@ -58,9 +61,28 @@
             android:permission="android.permission.BIND_COMPANION_DEVICE_MANAGER_SERVICE"
             android:theme="@style/ChooserActivity"/>
 
+        <activity
+            android:name=".TrustPairingInitiatorActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_MANAGER_SERVICE"
+            android:theme="@style/ChooserActivity"/>
+
+        <activity
+            android:name=".TrustPairingResponderActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_MANAGER_SERVICE"
+            android:theme="@style/ChooserActivity"/>
+
         <service
             android:name=".CompanionDeviceDiscoveryService"
             android:exported="false" />
+        <!-- LINT.ThenChange(//vendor/google_clockwork/packages/CompanionDeviceManager/AndroidManifest.xml) -->
 
     </application>
 

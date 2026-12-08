@@ -20,17 +20,28 @@ package {
 java_library {
     name: "com.android.systemui.lifecycle_api",
     defaults: ["sysui_api"],
-    static_libs: [
-        "androidx.compose.runtime_runtime",
-    ],
     libs: [
-        "androidx.annotation_annotation",
-        "androidx.lifecycle_lifecycle-runtime-ktx",
-        "com.android.systemui.log.table-api",
-        "com.android.systemui.util.kotlin",
+        // go/keep-sorted start
         "//frameworks/libs/systemui:tracinglib-platform",
-        "kotlinx_coroutines",
+        "SystemUI-compile-constants",
         "SystemUI-shared-utils",
+        "SystemUICommon",
         "SystemUICustomizationLib",
+        "SystemUILogLib",
+        "SystemUISharedLib",
+        "androidx.annotation_annotation",
+        "androidx.lifecycle_lifecycle-common",
+        "androidx.lifecycle_lifecycle-runtime",
+        "com.android.systemui.log.table_api",
+        "com.android.systemui.util.kotlin_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
+    static_libs: [
+        // go/keep-sorted start
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "com_android_systemui_flags_lib",
+        // go/keep-sorted end
     ],
 }

@@ -22,6 +22,7 @@ import android.view.KeyEvent
 import android.view.KeyEvent.KEYCODE_META_RIGHT
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import androidx.test.uiautomator.UiDevice
+import com.android.hardware.input.Flags.FLAG_ENABLE_CLOSE_WINDOW_META_W_BUGFIX
 import com.android.launcher3.tapl.LauncherInstrumentation
 import com.android.server.wm.flicker.helpers.DesktopModeAppHelper
 import com.android.server.wm.flicker.helpers.ImmersiveAppHelper
@@ -35,7 +36,7 @@ import org.junit.Test
 /** Base scenario test for closing a split screen task via the keyboard shortcut. */
 @RequiresFlagsEnabled(
     Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
-    Flags.FLAG_CLOSE_FULLSCREEN_AND_SPLITSCREEN_KEYBOARD_SHORTCUT,
+    FLAG_ENABLE_CLOSE_WINDOW_META_W_BUGFIX,
 )
 abstract class CloseSplitScreenTaskViaKeyboardShortcut : TestScenarioBase() {
     private val tapl = LauncherInstrumentation()
@@ -54,25 +55,33 @@ abstract class CloseSplitScreenTaskViaKeyboardShortcut : TestScenarioBase() {
         primaryApp.exitDesktopModeToSplitScreenWithDesktopLayoutMenu(wmHelper, device)
         // Open allApps via keyboard shortcut
         keyEventHelper.press(KEYCODE_META_RIGHT)
-        tapl.allApps.getAppIcon(immersiveAppHelper.appName).launch(immersiveAppHelper.packageName)
+        tapl.allApps.getAppIcon(immersiveAppHelper.appName).launchIntoSplitScreen()
         SplitScreenUtils.waitForSplitComplete(wmHelper, primaryApp, secondaryApp)
 
         // Focus on the primary app.
         primaryApp.bringToFront(wmHelper, device)
 
-        keyEventHelper.press(KeyEvent.KEYCODE_W, KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON)
-        wmHelper.StateSyncBuilder().withWindowSurfaceDisappeared(primaryApp).waitForAndVerify()
+        keyEventHelper.press(KeyEvent.KEYCODE_W, KeyEvent.META_META_ON)
+        wmHelper
+            .StateSyncBuilder()
+            .withWindowSurfaceDisappeared(primaryApp)
+            .withActivityRemoved(primaryApp)
+            .waitForAndVerify()
 
         // Focus on the secondary app.
         secondaryApp.bringToFront(wmHelper, device)
 
-        keyEventHelper.press(KeyEvent.KEYCODE_W, KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON)
-        wmHelper.StateSyncBuilder().withWindowSurfaceDisappeared(secondaryApp).waitForAndVerify()
+        keyEventHelper.press(KeyEvent.KEYCODE_W, KeyEvent.META_META_ON)
+        wmHelper
+            .StateSyncBuilder()
+            .withWindowSurfaceDisappeared(secondaryApp)
+            .withActivityRemoved(secondaryApp)
+            .waitForAndVerify()
     }
 
     @After
     fun teardown() {
-        primaryApp.exit(wmHelper)
-        secondaryApp.exit(wmHelper)
+        primaryApp.exit()
+        secondaryApp.exit()
     }
 }

@@ -16,9 +16,12 @@
 
 package com.android.wm.shell.compatui.letterbox
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.window.WindowContainerToken
+import androidx.test.platform.app.InstrumentationRegistry
+import com.android.window.flags.Flags
 import com.android.wm.shell.compatui.letterbox.LetterboxMatchers.asAnyMode
 import org.mockito.kotlin.any
 import org.mockito.kotlin.clearInvocations
@@ -43,10 +46,14 @@ abstract class LetterboxControllerRobotTest {
     lateinit var letterboxController: LetterboxController
     val transaction: SurfaceControl.Transaction
     val parentLeash: SurfaceControl
+    val taskLeash: SurfaceControl
+
+    private val createdKeys = mutableSetOf<LetterboxKey>()
 
     init {
         transaction = getTransactionMock()
         parentLeash = mock<SurfaceControl>()
+        taskLeash = mock<SurfaceControl>()
     }
 
     fun initController() {
@@ -55,31 +62,72 @@ abstract class LetterboxControllerRobotTest {
 
     abstract fun buildController(): LetterboxController
 
+    private fun createKey(
+        displayId: Int,
+        taskId: Int,
+        activityToken: android.os.IBinder?,
+    ): LetterboxKey =
+        if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+            LetterboxKey(displayId, taskId, activityToken)
+        } else {
+            LetterboxKey(displayId, taskId)
+        }
+
     fun sendCreateSurfaceRequest(
         displayId: Int = DISPLAY_ID,
         taskId: Int = TASK_ID,
+        activityToken: android.os.IBinder? = null,
         token: WindowContainerToken? = TOKEN,
-    ) =
+    ) {
+        val key = createKey(displayId, taskId, activityToken)
+        createdKeys.add(key)
         letterboxController.createLetterboxSurface(
-            key = LetterboxKey(displayId, taskId),
+            key = key,
             transaction = transaction,
             parentLeash = parentLeash,
             token = token,
+            taskLeash = taskLeash,
         )
+    }
 
-    fun sendDestroySurfaceRequest(displayId: Int = DISPLAY_ID, taskId: Int = TASK_ID) =
-        letterboxController.destroyLetterboxSurface(
-            key = LetterboxKey(displayId, taskId),
-            transaction = transaction,
-        )
+    fun sendDestroySurfaceRequest(
+        displayId: Int = DISPLAY_ID,
+        taskId: Int = TASK_ID,
+        activityToken: android.os.IBinder? = null,
+    ) {
+        val key = createKey(displayId, taskId, activityToken)
+        createdKeys.remove(key)
+        letterboxController.destroyLetterboxSurface(key = key, transaction = transaction)
+    }
+
+    fun releaseController() {
+        createdKeys.forEach { key -> letterboxController.destroyLetterboxSurface(key, transaction) }
+        // When activity leash refactoring is enabled, createdKeys may contain keys with specific
+        // activity tokens. Some controllers (like LetterboxInputController) manage task-scoped
+        // resources and ignore destruction requests with non-null activity tokens. Explicitly
+        // trigger task-level destruction (activityToken = null) to ensure task-scoped resources
+        // (e.g., InputEventReceiver) are properly disposed.
+        if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+            val taskIds = createdKeys.map { it.taskId }.toSet()
+            taskIds.forEach { taskId ->
+                letterboxController.destroyLetterboxSurface(
+                    LetterboxKey(DISPLAY_ID, taskId, null),
+                    transaction,
+                )
+            }
+        }
+        createdKeys.clear()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
 
     fun sendUpdateSurfaceVisibilityRequest(
         displayId: Int = DISPLAY_ID,
         taskId: Int = TASK_ID,
+        activityToken: android.os.IBinder? = null,
         visible: Boolean,
     ) =
         letterboxController.updateLetterboxSurfaceVisibility(
-            key = LetterboxKey(displayId, taskId),
+            key = createKey(displayId, taskId, activityToken),
             transaction = transaction,
             visible = visible,
         )
@@ -87,14 +135,17 @@ abstract class LetterboxControllerRobotTest {
     fun sendUpdateSurfaceBoundsRequest(
         displayId: Int = DISPLAY_ID,
         taskId: Int = TASK_ID,
+        activityToken: android.os.IBinder? = null,
         taskBounds: Rect,
         activityBounds: Rect,
+        activityOffset: Point = Point(0, 0),
     ) =
         letterboxController.updateLetterboxSurfaceBounds(
-            key = LetterboxKey(displayId, taskId),
+            key = createKey(displayId, taskId, activityToken),
             transaction = transaction,
             taskBounds = taskBounds,
             activityBounds = activityBounds,
+            activityOffset = activityOffset,
         )
 
     fun invokeDump() {

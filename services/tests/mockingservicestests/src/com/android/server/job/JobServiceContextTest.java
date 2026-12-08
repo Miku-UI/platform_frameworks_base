@@ -16,40 +16,47 @@
 
 package com.android.server.job;
 
-import static android.app.job.Flags.FLAG_HANDLE_ABANDONED_JOBS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static android.text.format.DateUtils.MINUTE_IN_MILLIS;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doThrow;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
-import static com.android.server.job.Flags.FLAG_INCLUDE_JOB_NAME_IN_ANR_MESSAGE;
+import static com.android.internal.FrameworksBaseInternedDataOuterClass.FrameworksBaseInternedData.ANDROID_JOB_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_NAME_IID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_DURATIONS_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_REASONS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -57,6 +64,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.mockito.ArgumentCaptor;
 
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
@@ -69,6 +78,7 @@ import android.app.usage.UsageStatsManagerInternal;
 import android.compat.testing.PlatformCompatChangeRule;
 import android.content.ComponentName;
 import android.content.Context;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -80,6 +90,7 @@ import android.platform.test.flag.junit.SetFlagsRule;
 
 import com.android.internal.app.IBatteryStats;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.LocalServices;
 import com.android.server.job.JobServiceContext.JobCallback;
@@ -94,6 +105,7 @@ import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestRule;
+import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -117,6 +129,7 @@ public class JobServiceContextTest {
     private JobSchedulerService mMockJobSchedulerService;
     @Mock
     private ActivityManagerInternal mMockActivityManagerInternal;
+    private TimeoutRecordTracker mTimeoutRecordTracker;
     @Mock
     private JobConcurrencyManager mMockConcurrencyManager;
     @Mock
@@ -140,11 +153,14 @@ public class JobServiceContextTest {
     private TestLooperManager mTestLooperManager;
     private Object mLock;
     private int mSourceUid;
-    @Mock
+    // Use RETURNS_SELF to automatically return the mock instance for builder-like fluent methods.
+    @Mock(answer = Answers.RETURNS_SELF)
     private JobPerfettoTracer mMockPerfettoTracer;
     private ComponentName mComponentName;
+    private HandlerThread mTestHandlerThread;
 
     private static final int TEST_JOB_ID = 456;
+    private static final long THREAD_JOIN_TIMEOUT_MS = 2000L;
     private static final int ABANDONED_JOB_ID = 123;
     @Before
     public void setUp() throws Exception {
@@ -166,12 +182,19 @@ public class JobServiceContextTest {
         doReturn(mLock).when(mMockJobSchedulerService).getLock();
         doReturn(mMockActivityManagerInternal)
                 .when(() -> LocalServices.getService(ActivityManagerInternal.class));
+        mTimeoutRecordTracker = new TimeoutRecordTracker();
+        doReturn(mTimeoutRecordTracker).when(mMockActivityManagerInternal)
+                .getTimeoutRecordTracker();
         doReturn(mMockUsageStatsManagerInternal)
                 .when(() -> LocalServices.getService(UsageStatsManagerInternal.class));
         doReturn(ActivityManager.PROCESS_STATE_TOP)
                 .when(mMockJobSchedulerService)
                 .getUidProcState(anyInt());
-        mTestLooperManager = new TestLooperManager(Looper.getMainLooper());
+        mTestHandlerThread = new HandlerThread("JobServiceContextTestThread");
+        mTestHandlerThread.start();
+        Looper localLooper = mTestHandlerThread.getLooper();
+
+        mTestLooperManager = new TestLooperManager(localLooper);
         mJobServiceContext =
                 new JobServiceContext(
                         mMockJobSchedulerService,
@@ -179,7 +202,7 @@ public class JobServiceContextTest {
                         mMockNotificationCoordinator,
                         mMockBatteryStats,
                         mMockJobPackageTracker,
-                        Looper.getMainLooper(),
+                        localLooper,
                         mMockPerfettoTracer);
         spyOn(mJobServiceContext);
         mJobServiceContext.setJobParamsLockedForTest(mMockJobParameters);
@@ -191,20 +214,33 @@ public class JobServiceContextTest {
         doReturn(true).when(mMockContext).bindServiceAsUser(any(), any(), any(), any());
         doReturn(0L).when(mMockJobSchedulerService).getMinJobExecutionGuaranteeMs(any());
         doReturn(0L).when(mMockJobSchedulerService).getMaxJobExecutionTimeMs(any());
-
-        when(mMockPerfettoTracer.startEvent(anyString())).thenReturn(mMockPerfettoTracer);
-        when(mMockPerfettoTracer.addField(anyLong(), anyInt())).thenReturn(mMockPerfettoTracer);
-        when(mMockPerfettoTracer.addField(anyLong(), anyLong())).thenReturn(mMockPerfettoTracer);
-        doNothing().when(mMockPerfettoTracer).emit();
     }
 
     @After
     public void tearDown() throws Exception {
-        if (mTestLooperManager != null) {
-            mTestLooperManager.release();
-        }
-        if (mMockingSession != null) {
-            mMockingSession.finishMocking();
+        try {
+            if (mTestLooperManager != null) {
+                mTestLooperManager.release();
+            }
+        } finally {
+            try {
+                if (mTestHandlerThread != null) {
+                    mTestHandlerThread.quit();
+                    // join() throws InterruptedException, which will bubble up and fail the test
+                    mTestHandlerThread.join(THREAD_JOIN_TIMEOUT_MS);
+                    if (mTestHandlerThread.isAlive()) {
+                        fail("Failed to join on Looper HandlerThread after "
+                                + THREAD_JOIN_TIMEOUT_MS + "ms");
+                    }
+                }
+            } finally {
+                // finishMocking must happen after joining the handler thread to avoid
+                // races where the handler thread tries to access the Mockito mocks after
+                // they've been torn down.
+                if (mMockingSession != null) {
+                    mMockingSession.finishMocking();
+                }
+            }
         }
     }
 
@@ -217,15 +253,10 @@ public class JobServiceContextTest {
                 getAdvancedClock(JobSchedulerService.sElapsedRealtimeClock, incrementMs);
     }
 
-    /**
-     * Test that with the compat change disabled and the flag enabled, abandoned
-     * jobs that are timed out are stopped with the correct stop reason and the
-     * job is marked as abandoned.
-     */
+    /** Test that timed out abandoned jobs are stopped correctly when compat change is disabled. */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     @DisableCompatChanges({JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS})
-    public void testJobServiceContext_TimeoutAbandonedJob_EnableFlagDisableCompat() {
+    public void testJobServiceContext_TimeoutAbandonedJob_DisableCompat() {
         mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
         ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
         doNothing().when(mJobServiceContext).sendStopMessageLocked(captor.capture());
@@ -249,15 +280,10 @@ public class JobServiceContextTest {
                         "client timed out and maybe abandoned");
     }
 
-    /**
-     * Test that with the compat change enabled and the flag enabled, abandoned
-     * jobs that are timed out are stopped with the correct stop reason and the
-     * job is not marked as abandoned.
-     */
+    /** Test that timed out abandoned jobs are stopped correctly when compat change is enabled. */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     @EnableCompatChanges({JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS})
-    public void testJobServiceContext_TimeoutAbandonedJob_EnableFlagEnableCompat() {
+    public void testJobServiceContext_TimeoutAbandonedJob_EnableCompat() {
         mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
         ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
         doNothing().when(mJobServiceContext).sendStopMessageLocked(captor.capture());
@@ -282,44 +308,9 @@ public class JobServiceContextTest {
     }
 
     /**
-     * Test that with the compat change disabled and the flag disabled, abandoned
-     * jobs that are timed out are stopped with the correct stop reason and the
-     * job is not marked as abandoned.
-     */
-    @Test
-    @DisableFlags(FLAG_HANDLE_ABANDONED_JOBS)
-    @DisableCompatChanges({JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS})
-    public void testJobServiceContext_TimeoutAbandonedJob_DisableFlagDisableCompat() {
-        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        doNothing().when(mJobServiceContext).sendStopMessageLocked(captor.capture());
-
-        advanceElapsedClock(30 * MINUTE_IN_MILLIS); // 30 minutes
-        mJobServiceContext.setPendingStopReasonLockedForTest(JobParameters.STOP_REASON_UNDEFINED);
-
-        mJobServiceContext.setRunningJobLockedForTest(mMockJobStatus);
-        doReturn(true).when(mMockJobStatus).isAbandoned();
-        doReturn(mSourceUid).when(mMockJobStatus).getSourceUid();
-        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
-
-        synchronized (mLock) {
-            mJobServiceContext.handleOpTimeoutLocked();
-        }
-
-        String stopMessage = captor.getValue();
-        assertEquals("timeout while executing", stopMessage);
-        verify(mMockJobParameters)
-                .setStopReason(
-                        JobParameters.STOP_REASON_TIMEOUT,
-                        JobParameters.INTERNAL_STOP_REASON_TIMEOUT,
-                        "client timed out");
-    }
-
-    /**
      * Test that non-abandoned jobs that are timed out are stopped with the correct stop reason
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     @DisableCompatChanges({JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS})
     public void testJobServiceContext_TimeoutNoAbandonedJob() {
         mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
@@ -350,7 +341,6 @@ public class JobServiceContextTest {
      * receives a MSG_HANDLE_ABANDONED_JOB message
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     public void testJobServiceContext_HandleAbandonedJob() {
         final int jobId = ABANDONED_JOB_ID;
         mJobServiceContext.setRunningJobLockedForTest(mMockJobStatus);
@@ -369,7 +359,6 @@ public class JobServiceContextTest {
      * JobServiceContext is not running a job
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     public void testJobServiceContext_HandleAbandonedJob_notRunningJob() {
         final int jobId = ABANDONED_JOB_ID;
         mJobServiceContext.setRunningJobLockedForTest(null);
@@ -404,7 +393,6 @@ public class JobServiceContextTest {
      * JobServiceContext is running a job with a different jobId
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     public void testJobServiceContext_HandleAbandonedJob_differentJobId() {
         final int jobId = ABANDONED_JOB_ID;
         final int differentJobId = TEST_JOB_ID;
@@ -418,7 +406,18 @@ public class JobServiceContextTest {
     }
 
     @Test
+    @DisableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
     public void testPerfettoTracing_Execute() throws Exception {
+        runPerfettoTracing_ExecuteTest();
+    }
+
+    @Test
+    @EnableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
+    public void testPerfettoTracing_Execute_InterningEnabled() throws Exception {
+        runPerfettoTracing_ExecuteTest();
+    }
+
+    private void runPerfettoTracing_ExecuteTest() throws Exception {
         when(mMockPerfettoTracer.isTraceEnabled()).thenReturn(true);
         final int jobId = TEST_JOB_ID;
         final JobInfo job = createJobInfo(jobId, mComponentName).build();
@@ -433,7 +432,11 @@ public class JobServiceContextTest {
         mJobServiceContext.executeRunnableJob(jobStatus, JobConcurrencyManager.WORK_TYPE_NONE);
 
         // Verify execute trace.
-        verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).startEvent(eq(JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME));
+        } else {
+            verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        }
         verify(mMockPerfettoTracer).addField(eq((long) JOB_ID), eq(loggingId));
         verify(mMockPerfettoTracer)
                 .addField(eq((long) SOURCE_UID), eq((long) mSourceUid));
@@ -494,6 +497,18 @@ public class JobServiceContextTest {
                 .addField(
                         eq((long) BACK_OFF_POLICY_TYPE),
                         eq((long) job.getBackoffPolicy() + 1L));
+        ArgumentCaptor<int[]> reasonsCaptor = ArgumentCaptor.forClass(int[].class);
+        ArgumentCaptor<long[]> durationsCaptor = ArgumentCaptor.forClass(long[].class);
+        verify(mMockPerfettoTracer)
+                .addIntArrayField(eq((long) PENDING_REASONS), reasonsCaptor.capture());
+        verify(mMockPerfettoTracer)
+                .addLongArrayField(eq((long) PENDING_DURATIONS_MS), durationsCaptor.capture());
+        assertArrayEquals(
+                jobStatus.getPendingJobReasonLoggingStats().getReasons(),
+                reasonsCaptor.getValue());
+        assertArrayEquals(
+                jobStatus.getPendingJobReasonLoggingStats().getDurationsMs(),
+                durationsCaptor.getValue());
         verify(mMockPerfettoTracer)
                 .addField(
                         eq((long) INTERNAL_STOP_REASON),
@@ -506,11 +521,28 @@ public class JobServiceContextTest {
                 .addField(
                         eq((long) JOB_STATE_FLAGS),
                         eq(JobStatus.packStatesToBits(jobStatus)));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).addFieldWithInterning(
+                    eq((long) JOB_NAME_IID),
+                    eq(jobStatus.getBatteryName()),
+                    eq(ANDROID_JOB_NAME));
+        }
         verify(mMockPerfettoTracer).emit();
     }
 
     @Test
+    @DisableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
     public void testPerfettoTracing_Cleanup() throws Exception {
+        runPerfettoTracing_CleanupTest();
+    }
+
+    @Test
+    @EnableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
+    public void testPerfettoTracing_Cleanup_InterningEnabled() throws Exception {
+        runPerfettoTracing_CleanupTest();
+    }
+
+    private void runPerfettoTracing_CleanupTest() throws Exception {
         when(mMockPerfettoTracer.isTraceEnabled()).thenReturn(true);
         final int jobId = TEST_JOB_ID;
         final JobInfo job = createJobInfo(jobId, mComponentName).build();
@@ -536,7 +568,11 @@ public class JobServiceContextTest {
         mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
         mJobServiceContext.doJobFinished(cb, jobId, false);
 
-        verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).startEvent(eq(JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME));
+        } else {
+            verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        }
         verify(mMockPerfettoTracer).addField(eq((long) JOB_ID), eq(loggingId));
         verify(mMockPerfettoTracer)
                 .addField(eq((long) SOURCE_UID), eq((long) mSourceUid));
@@ -597,6 +633,10 @@ public class JobServiceContextTest {
                 .addField(
                         eq((long) BACK_OFF_POLICY_TYPE),
                         eq((long) job.getBackoffPolicy() + 1L));
+        verify(mMockPerfettoTracer, never())
+                .addIntArrayField(eq((long) PENDING_REASONS), any());
+        verify(mMockPerfettoTracer, never())
+                .addLongArrayField(eq((long) PENDING_DURATIONS_MS), any());
         verify(mMockPerfettoTracer)
                 .addField(
                         eq((long) INTERNAL_STOP_REASON),
@@ -609,13 +649,18 @@ public class JobServiceContextTest {
                 .addField(
                         eq((long) JOB_STATE_FLAGS),
                         eq(JobStatus.packStatesToBits(jobStatus)));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).addFieldWithInterning(
+                    eq((long) JOB_NAME_IID),
+                    eq(jobStatus.getBatteryName()),
+                    eq(ANDROID_JOB_NAME));
+        }
         verify(mMockPerfettoTracer).emit();
     }
 
     @Test
-    @EnableFlags(FLAG_INCLUDE_JOB_NAME_IN_ANR_MESSAGE)
     @EnableCompatChanges({JobServiceContext.ANR_PRE_UDC_APIS_ON_SLOW_RESPONSES})
-    public void testOnSlowAppResponseLocked_anrMessage_flagEnabled() {
+    public void testOnSlowAppResponseLocked_anrMessage() {
         mJobServiceContext.mVerb = JobServiceContext.VERB_STOPPING;
         final JobInfo job = createJobInfo(TEST_JOB_ID, mComponentName).build();
         final JobStatus jobStatus =
@@ -635,25 +680,150 @@ public class JobServiceContextTest {
     }
 
     @Test
-    @DisableFlags(FLAG_INCLUDE_JOB_NAME_IN_ANR_MESSAGE)
-    @EnableCompatChanges({JobServiceContext.ANR_PRE_UDC_APIS_ON_SLOW_RESPONSES})
-    public void testOnSlowAppResponseLocked_anrMessage_flagDisabled() {
-        mJobServiceContext.mVerb = JobServiceContext.VERB_STOPPING;
-        final JobInfo job = createJobInfo(TEST_JOB_ID, mComponentName).build();
-        final JobStatus jobStatus =
-                JobStatus.createFromJobInfo(job, mSourceUid, SOURCE_PACKAGE, 0, TAG, null);
-        jobStatus.serviceProcessName = "some.process";
-        mJobServiceContext.setRunningJobLockedForTest(jobStatus);
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_nullParamsAndJob_resetsActiveVerbAndReleasesResources() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
+        mJobServiceContext.setAvailableLockedForTest(false);
+        mJobServiceContext.setJobParamsLockedForTest(/* params= */ null);
+        mJobServiceContext.setRunningJobLockedForTest(/* job= */ null);
+
+        PowerManager.WakeLock mockWakeLock = mock(PowerManager.WakeLock.class);
+        mJobServiceContext.setWakeLockForTest(mockWakeLock);
+        mJobServiceContext.setRunningJobWorkTypeForTest(JobConcurrencyManager.WORK_TYPE_BG);
 
         mJobServiceContext.handleOpTimeoutLocked();
 
-        final ArgumentCaptor<TimeoutRecord> timeoutRecordCaptor =
-                ArgumentCaptor.forClass(TimeoutRecord.class);
-        verify(mMockActivityManagerInternal).appNotResponding(
-                eq(jobStatus.serviceProcessName), eq(jobStatus.getUid()),
-                timeoutRecordCaptor.capture());
-        assertThat(timeoutRecordCaptor.getValue().mReason).doesNotContain(
-                jobStatus.getBatteryName());
+        verify(mockWakeLock).release();
+        assertThat(mJobServiceContext.getWakeLockForTest()).isNull();
+        assertThat(mJobServiceContext.mVerb).isEqualTo(JobServiceContext.VERB_FINISHED);
+        assertThat(mJobServiceContext.isAvailableLocked()).isTrue();
+        assertThat(mJobServiceContext.getRunningJobLocked()).isNull();
+        assertThat(mJobServiceContext.getRunningJobWorkType())
+                .isEqualTo(JobConcurrencyManager.WORK_TYPE_NONE);
+        verify(mMockContext).unbindService(eq(mJobServiceContext));
+        verify(mMockNotificationCoordinator, never())
+                .removeNotificationAssociation(any(), anyInt(), any());
+        verify(mMockConcurrencyManager, never())
+                .onJobCompletedLocked(any(), any(), anyInt());
+        verify(mMockJobSchedulerService, never())
+                .onJobCompletedLocked(any(), anyInt(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_nullParamsNonNullJob_resetsActiveVerb() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
+        mJobServiceContext.setAvailableLockedForTest(false);
+        mJobServiceContext.setJobParamsLockedForTest(/* params= */ null);
+        mJobServiceContext.setRunningJobLockedForTest(mMockJobStatus);
+
+        PowerManager.WakeLock mockWakeLock = mock(PowerManager.WakeLock.class);
+        mJobServiceContext.setWakeLockForTest(mockWakeLock);
+        mJobServiceContext.setRunningJobWorkTypeForTest(JobConcurrencyManager.WORK_TYPE_TOP);
+
+        mJobServiceContext.handleOpTimeoutLocked();
+
+        verify(mockWakeLock).release();
+        assertThat(mJobServiceContext.getWakeLockForTest()).isNull();
+        assertThat(mJobServiceContext.mVerb).isEqualTo(JobServiceContext.VERB_FINISHED);
+        assertThat(mJobServiceContext.isAvailableLocked()).isTrue();
+        assertThat(mJobServiceContext.getRunningJobLocked()).isNull();
+        assertThat(mJobServiceContext.getRunningJobWorkType())
+                .isEqualTo(JobConcurrencyManager.WORK_TYPE_NONE);
+        verify(mMockNotificationCoordinator)
+                .removeNotificationAssociation(eq(mJobServiceContext),
+                        eq(JobParameters.STOP_REASON_UNDEFINED),
+                        eq(mMockJobStatus));
+        verify(mMockConcurrencyManager)
+                .onJobCompletedLocked(eq(mJobServiceContext), eq(mMockJobStatus),
+                        eq(JobConcurrencyManager.WORK_TYPE_TOP));
+        verify(mMockJobSchedulerService)
+                .onJobCompletedLocked(eq(mMockJobStatus),
+                        eq(JobParameters.STOP_REASON_UNDEFINED),
+                        eq(JobParameters.INTERNAL_STOP_REASON_TIMEOUT),
+                        eq(true));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_nullParamsUserVisibleJob_informsObservers() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
+        mJobServiceContext.setAvailableLockedForTest(false);
+        mJobServiceContext.setJobParamsLockedForTest(/* params= */ null);
+        mJobServiceContext.setRunningJobLockedForTest(mMockJobStatus);
+        doReturn(true).when(mMockJobStatus).isUserVisibleJob();
+
+        mJobServiceContext.handleOpTimeoutLocked();
+
+        verify(mMockJobSchedulerService)
+                .informObserversOfUserVisibleJobChange(
+                        eq(mJobServiceContext), eq(mMockJobStatus), eq(false));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_nonNullParamsNullJob_resetsActiveVerb() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_EXECUTING;
+        mJobServiceContext.setAvailableLockedForTest(false);
+        mJobServiceContext.setJobParamsLockedForTest(mock(JobParameters.class));
+        mJobServiceContext.setRunningJobLockedForTest(/* job= */ null);
+
+        PowerManager.WakeLock mockWakeLock = mock(PowerManager.WakeLock.class);
+        mJobServiceContext.setWakeLockForTest(mockWakeLock);
+        mJobServiceContext.setRunningJobWorkTypeForTest(JobConcurrencyManager.WORK_TYPE_BG);
+
+        mJobServiceContext.handleOpTimeoutLocked();
+
+        verify(mockWakeLock).release();
+        assertThat(mJobServiceContext.getWakeLockForTest()).isNull();
+        assertThat(mJobServiceContext.mVerb).isEqualTo(JobServiceContext.VERB_FINISHED);
+        assertThat(mJobServiceContext.isAvailableLocked()).isTrue();
+        assertThat(mJobServiceContext.getRunningJobLocked()).isNull();
+        assertThat(mJobServiceContext.getRunningJobWorkType())
+                .isEqualTo(JobConcurrencyManager.WORK_TYPE_NONE);
+        verify(mMockNotificationCoordinator, never())
+                .removeNotificationAssociation(any(), anyInt(), any());
+        verify(mMockConcurrencyManager, never())
+                .onJobCompletedLocked(any(), any(), anyInt());
+        verify(mMockJobSchedulerService, never())
+                .onJobCompletedLocked(any(), anyInt(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_unbindServiceThrowsException_resetsContextGracefully() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_BINDING;
+        mJobServiceContext.setAvailableLockedForTest(false);
+        mJobServiceContext.setJobParamsLockedForTest(/* params= */ null);
+        mJobServiceContext.setRunningJobLockedForTest(/* job= */ null);
+
+        doThrow(new IllegalArgumentException("Service not registered"))
+                .when(mMockContext).unbindService(any());
+
+        mJobServiceContext.handleOpTimeoutLocked();
+
+        assertThat(mJobServiceContext.mVerb).isEqualTo(JobServiceContext.VERB_FINISHED);
+        assertThat(mJobServiceContext.isAvailableLocked()).isTrue();
+        assertThat(mJobServiceContext.getRunningJobLocked()).isNull();
+        assertThat(mJobServiceContext.getRunningJobWorkType())
+                .isEqualTo(JobConcurrencyManager.WORK_TYPE_NONE);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testHandleOpTimeoutLocked_nullParams_alreadyFinished_noOp() {
+        mJobServiceContext.mVerb = JobServiceContext.VERB_FINISHED;
+        mJobServiceContext.setAvailableLockedForTest(true);
+        mJobServiceContext.setJobParamsLockedForTest(/* params= */ null);
+        mJobServiceContext.setRunningJobLockedForTest(/* job= */ null);
+
+        mJobServiceContext.handleOpTimeoutLocked();
+
+        assertThat(mJobServiceContext.mVerb).isEqualTo(JobServiceContext.VERB_FINISHED);
+        assertThat(mJobServiceContext.isAvailableLocked()).isTrue();
+        assertThat(mJobServiceContext.getRunningJobLocked()).isNull();
+        assertThat(mJobServiceContext.getRunningJobWorkType())
+                .isEqualTo(JobConcurrencyManager.WORK_TYPE_NONE);
     }
 
     private static JobInfo.Builder createJobInfo(int jobId, ComponentName componentName) {

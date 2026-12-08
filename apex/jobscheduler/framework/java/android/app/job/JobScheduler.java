@@ -16,13 +16,17 @@
 
 package android.app.job;
 
+import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.annotation.TestApi;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.usage.UsageStatsManager;
@@ -104,17 +108,17 @@ import java.util.Map;
  */
 @SystemService(Context.JOB_SCHEDULER_SERVICE)
 public abstract class JobScheduler {
+
     /**
      * Whether to throw an exception when an app doesn't properly implement all the necessary
      * data transfer APIs.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.TIRAMISU)
     public static final long THROW_ON_INVALID_DATA_TRANSFER_IMPLEMENTATION = 255371817L;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "RESULT_" }, value = {
             RESULT_FAILURE,
             RESULT_SUCCESS,
@@ -185,6 +189,11 @@ public abstract class JobScheduler {
      *
      * @see JobInfo.Builder#setRequiredNetwork(NetworkRequest)
      * @see JobInfo.Builder#setRequiredNetworkType(int)
+     *
+     * Starting from Android version {@link android.os.Build.VERSION_CODES#CINNAMON_BUN},
+     * the system will provide more specific pending reasons such as
+     * {@link #PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE}, and/or
+     * {@link #PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED}
      */
     public static final int PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY = 6;
     /**
@@ -269,7 +278,28 @@ public abstract class JobScheduler {
     @FlaggedApi(Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API)
     public static final int PENDING_JOB_REASON_DEVICE_STATE_BATTERY_SAVER = 18;
 
-    /** @hide */
+    /**
+     * The requested connectivity constraint is not satisfied because there is no active
+     * network on the device.
+     *
+     * @see JobInfo.Builder#setRequiredNetwork(NetworkRequest)
+     * @see JobInfo.Builder#setRequiredNetworkType(int)
+     */
+    @FlaggedApi(Flags.FLAG_CONNECTIVITY_ENHANCED_PENDING_AND_STOP_REASONS)
+    public static final int PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE = 19;
+
+    /**
+     * The requested connectivity constraint is not satisfied because the app is
+     * blocked by Data Saver or other background restrictions from using the available
+     * metered network.
+     *
+     * @see JobInfo.Builder#setRequiredNetwork(NetworkRequest)
+     * @see JobInfo.Builder#setRequiredNetworkType(int)
+     */
+    @FlaggedApi(Flags.FLAG_CONNECTIVITY_ENHANCED_PENDING_AND_STOP_REASONS)
+    public static final int PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED = 20;
+
+    @Hide
     @IntDef(prefix = {"PENDING_JOB_REASON_"}, value = {
             PENDING_JOB_REASON_UNDEFINED,
             PENDING_JOB_REASON_APP,
@@ -292,6 +322,8 @@ public abstract class JobScheduler {
             PENDING_JOB_REASON_CONSTRAINT_DEADLINE,
             PENDING_JOB_REASON_DEVICE_STATE_THERMAL,
             PENDING_JOB_REASON_DEVICE_STATE_BATTERY_SAVER,
+            PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE,
+            PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PendingJobReason {
@@ -323,7 +355,7 @@ public abstract class JobScheduler {
         throw new RuntimeException("Not implemented. Must override in a subclass.");
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static String sanitizeNamespace(@Nullable String namespace) {
         if (namespace == null) {
@@ -418,7 +450,6 @@ public abstract class JobScheduler {
      *                    used to track battery usage and appIdleState.
      * @param userId    User on behalf of whom this job is to be scheduled.
      * @param tag Debugging tag for dumps associated with this job (instead of the service class)
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -487,6 +518,33 @@ public abstract class JobScheduler {
      *     if the supplied job ID does not correspond to any job.
      */
     public abstract @Nullable JobInfo getPendingJob(int jobId);
+
+    /**
+     * Look up the description of a scheduled job belonging to a specific package/user.
+     *
+     * <p>This includes jobs that are currently executing as well as those that are waiting to run.
+     *
+     * <p>Job lookups are scoped to the UID associated with {@code packageName} (so packages
+     * sharing a UID share the same job namespace).
+     *
+     * @param userId The user ID of the target package owner.
+     * @param packageName Package name owning the job.
+     * @param namespace The namespace the job was scheduled under. Passing {@code null} queries
+     *                  jobs in the default (non-namespaced) scope. If the namespace is unknown
+     *                  or does not match the scheduled job's namespace, {@code null} is returned.
+     * @param jobId The job ID.
+     * @return The {@link JobInfo} description of the scheduled job, or {@code null} if not found.
+     * @throws IllegalArgumentException If {@code namespace} is an empty string (after trimming).
+     * @throws NullPointerException If {@code packageName} is null.
+     */
+    @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
+    @TestApi
+    @Nullable
+    @RequiresPermission(Manifest.permission.DUMP)
+    public JobInfo getPendingJobForPackage(@UserIdInt int userId, @NonNull String packageName,
+            @Nullable String namespace, int jobId) {
+        throw new RuntimeException("Not implemented. Must override in a subclass.");
+    }
 
     /**
      * Returns a reason why the job is pending and not currently executing. If there are multiple
@@ -579,7 +637,6 @@ public abstract class JobScheduler {
      * @see #getPendingJobReasons(int)
      * @see #getPendingJobReasonsHistory(int)
      */
-    @FlaggedApi(Flags.FLAG_GET_PENDING_JOB_REASON_STATS_API)
     @NonNull
     public Map<Integer, Duration> getPendingJobReasonStats(int jobId) {
         throw new UnsupportedOperationException("Not implemented by " + getClass());
@@ -598,10 +655,10 @@ public abstract class JobScheduler {
      * Returns {@code true} if the app currently holds the
      * {@link android.Manifest.permission#RUN_USER_INITIATED_JOBS} permission, allowing it to run
      * user-initiated jobs.
-     * @hide
      * TODO(255371817): consider exposing this to apps who could call
      * {@link #scheduleAsPackage(JobInfo, String, int, String)}
      */
+    @Hide
     public boolean hasRunUserInitiatedJobsPermission(@NonNull String packageName,
             @UserIdInt int userId) {
         return false;
@@ -610,8 +667,8 @@ public abstract class JobScheduler {
     /**
      * <b>For internal system callers only!</b>
      * Returns a list of all currently-executing jobs.
-     * @hide
      */
+    @Hide
     @Nullable
     public List<JobInfo> getStartedJobs() {
         return null;
@@ -622,25 +679,21 @@ public abstract class JobScheduler {
      * Returns a snapshot of the state of all jobs known to the system.
      *
      * <p class="note">This is a slow operation, so it should be called sparingly.
-     * @hide
      */
+    @Hide
     @Nullable
     public List<JobSnapshot> getAllJobSnapshots() {
         return null;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @RequiresPermission(allOf = {
             android.Manifest.permission.MANAGE_ACTIVITY_TASKS,
             android.Manifest.permission.INTERACT_ACROSS_USERS_FULL})
     public void registerUserVisibleJobObserver(@NonNull IUserVisibleJobObserver observer) {
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @RequiresPermission(allOf = {
             android.Manifest.permission.MANAGE_ACTIVITY_TASKS,
             android.Manifest.permission.INTERACT_ACROSS_USERS_FULL})
@@ -649,9 +702,7 @@ public abstract class JobScheduler {
 
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @RequiresPermission(allOf = {
             android.Manifest.permission.MANAGE_ACTIVITY_TASKS,
             android.Manifest.permission.INTERACT_ACROSS_USERS_FULL})

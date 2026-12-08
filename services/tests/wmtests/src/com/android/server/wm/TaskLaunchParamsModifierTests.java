@@ -47,12 +47,15 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Build;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.view.Gravity;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.server.wm.LaunchParamsController.LaunchParams;
+import com.android.window.flags.Flags;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -84,7 +87,7 @@ public class TaskLaunchParamsModifierTests extends
         mActivity.info.applicationInfo.targetSdkVersion = Build.VERSION_CODES.N_MR1;
         mActivity.info.applicationInfo.flags |= ApplicationInfo.FLAG_SUPPORTS_SCREEN_DENSITIES;
 
-        mTarget = new TaskLaunchParamsModifier(mSupervisor, mContext);
+        mTarget = new TaskLaunchParamsModifier(mContext, mAtm);
 
         mCurrent = new LaunchParams();
         mCurrent.reset();
@@ -204,6 +207,7 @@ public class TaskLaunchParamsModifierTests extends
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE)
     public void testUsesSourcesDisplayAreaIdPriorToTaskIfSet() {
         final TestDisplayContent freeformDisplay = createNewDisplayContent(
                 WINDOWING_MODE_FREEFORM);
@@ -221,6 +225,29 @@ public class TaskLaunchParamsModifierTests extends
                         .calculate());
 
         assertEquals(freeformDisplay.getDefaultTaskDisplayArea(),
+                mResult.mPreferredTaskDisplayArea);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE)
+    public void testUsesVisibleTaskDisplayAreaIdOverSource() {
+        final TestDisplayContent freeformDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FREEFORM);
+        final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+
+        mCurrent.mPreferredTaskDisplayArea = freeformDisplay.getDefaultTaskDisplayArea();
+        ActivityRecord reusableActivity = createSourceActivity(fullscreenDisplay);
+        reusableActivity.setVisibleRequested(true);
+        ActivityRecord source = createSourceActivity(freeformDisplay);
+
+        assertEquals(RESULT_CONTINUE,
+                new CalculateRequestBuilder()
+                        .setTask(reusableActivity.getTask())
+                        .setSource(source)
+                        .calculate());
+
+        assertEquals(fullscreenDisplay.getDefaultTaskDisplayArea(),
                 mResult.mPreferredTaskDisplayArea);
     }
 
@@ -684,27 +711,6 @@ public class TaskLaunchParamsModifierTests extends
     }
 
     @Test
-    public void testBubbleTaskDoesNotInheritFreeformModeFromSource() {
-        final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
-                WINDOWING_MODE_FULLSCREEN);
-        // Source activity is in a freeform trampoline task.
-        final ActivityRecord source = createSourceActivity(fullscreenDisplay);
-        source.getTask().setWindowingMode(WINDOWING_MODE_FREEFORM);
-        // The task to be launched is a bubble task
-        final Task bubbleTask = new TaskBuilder(mSupervisor)
-                .setTaskDisplayArea(fullscreenDisplay.getDefaultTaskDisplayArea())
-                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
-                .build();
-        bubbleTask.mLaunchNextToBubble = true;
-
-        assertEquals(RESULT_CONTINUE,
-                new CalculateRequestBuilder().setSource(source).setTask(bubbleTask).calculate());
-
-        assertEquivalentWindowingMode(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode,
-                WINDOWING_MODE_FULLSCREEN /* parentWindowingMode */);
-    }
-
-    @Test
     public void testInheritsSourceTaskWindowingModeWhenActivityIsInDifferentWindowingMode() {
         final TestDisplayContent fullscreenDisplay = createNewDisplayContent(
                 WINDOWING_MODE_FULLSCREEN);
@@ -1071,6 +1077,84 @@ public class TaskLaunchParamsModifierTests extends
                 new CalculateRequestBuilder().setSource(source).setTask(bubbleTask).calculate());
 
         assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_TASK_LPM_EXPLICIT_LAUNCH_ROOT_BUGFIX)
+    public void testInheritsWindowingModeIfLaunchRootIsSet() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchRootTask(rootTask.mRemoteToken.toWindowContainerToken());
+
+        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(null)
+                .setOptions(options).calculate());
+        assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_TASK_LPM_EXPLICIT_LAUNCH_ROOT_BUGFIX)
+    public void testExplicitLaunchRootWindowingModeNotOverriddenByCurrentParams() {
+        final TestDisplayContent freeformDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FREEFORM);
+        final Task rootTask = new TaskBuilder(mSupervisor).setDisplay(freeformDisplay)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchRootTask(rootTask.mRemoteToken.toWindowContainerToken());
+
+        mCurrent.mWindowingMode = WINDOWING_MODE_FULLSCREEN;
+
+        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(null)
+                .setOptions(options).calculate());
+        assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_TASK_LPM_EXPLICIT_LAUNCH_ROOT_BUGFIX)
+    public void testDoesNotInheritLaunchRootWindowingMode_flagDisabled() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchRootTask(rootTask.mRemoteToken.toWindowContainerToken());
+
+        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(null)
+                .setOptions(options).calculate());
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_TASK_LPM_EXPLICIT_LAUNCH_ROOT_BUGFIX)
+    public void testInheritsWindowingModeIfSourceHasLaunchRootTask() {
+        final TestDisplayContent defaultDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+        final Task rootTask = new TaskBuilder(mSupervisor).setDisplay(defaultDisplay)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        final ActivityRecord source = createSourceActivity(defaultDisplay);
+        source.mLaunchRootTask = rootTask.mRemoteToken.toWindowContainerToken();
+
+        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(null)
+                .setSource(source).calculate());
+        assertEquals(WINDOWING_MODE_MULTI_WINDOW, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_TASK_LPM_EXPLICIT_LAUNCH_ROOT_BUGFIX)
+    public void testDoesNotInheritSourceLaunchRootTaskOnDifferentDisplay() {
+        final TestDisplayContent primaryDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+        final TestDisplayContent secondaryDisplay = createNewDisplayContent(
+                WINDOWING_MODE_FULLSCREEN);
+        final Task rootTask = new TaskBuilder(mSupervisor).setDisplay(primaryDisplay)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        final ActivityRecord source = createSourceActivity(primaryDisplay);
+        source.mLaunchRootTask = rootTask.mRemoteToken.toWindowContainerToken();
+
+        final ActivityOptions options = ActivityOptions.makeBasic()
+                .setLaunchDisplayId(secondaryDisplay.getDisplayId());
+
+        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(null)
+                .setSource(source).setOptions(options).calculate());
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
     }
 
     // ================================

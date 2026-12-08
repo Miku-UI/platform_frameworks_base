@@ -20,6 +20,7 @@ import static android.telephony.TelephonyManager.PHONE_TYPE_CDMA;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -33,7 +34,6 @@ import android.os.Binder;
 import android.os.Build;
 import android.text.TextUtils;
 
-import com.android.internal.telephony.flags.Flags;
 import com.android.internal.telephony.GsmAlphabet;
 import com.android.internal.telephony.GsmAlphabet.TextEncodingDetails;
 import com.android.internal.telephony.Sms7BitEncodingTranslator;
@@ -42,6 +42,7 @@ import com.android.internal.telephony.SmsHeader;
 import com.android.internal.telephony.SmsMessageBase;
 import com.android.internal.telephony.SmsMessageBase.SubmitPduBase;
 import com.android.internal.telephony.cdma.sms.UserData;
+import com.android.internal.telephony.flags.Flags;
 import com.android.telephony.Rlog;
 
 import java.lang.annotation.Retention;
@@ -65,7 +66,7 @@ public class SmsMessage {
         UNKNOWN, CLASS_0, CLASS_1, CLASS_2, CLASS_3;
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "ENCODING_" }, value = {
             ENCODING_UNKNOWN,
             ENCODING_7BIT,
@@ -105,7 +106,7 @@ public class SmsMessage {
      */
     public static final int MAX_USER_DATA_SEPTETS_WITH_HEADER = 153;
 
-    /** @hide */
+    @Hide
     @StringDef(prefix = { "FORMAT_" }, value = {
             FORMAT_3GPP,
             FORMAT_3GPP2
@@ -125,33 +126,33 @@ public class SmsMessage {
      */
     public static final String FORMAT_3GPP2 = "3gpp2";
 
-    /** Contains actual SmsMessage. Only public for debugging and for framework layer.
-     *
-     * @hide
+    /**
+     * Contains actual SmsMessage. Only public for debugging and for framework layer.
      */
+    @Hide
     @UnsupportedAppUsage
     public SmsMessageBase mWrappedSmsMessage;
 
-    /** Indicates the subId
-     *
-     * @hide
+    /**
+     * Indicates the subId
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     private int mSubId = 0;
 
-    /** set Subscription information
-     *
-     * @hide
+    /**
+     * set Subscription information
      */
+    @Hide
     @UnsupportedAppUsage
     public void setSubId(int subId) {
         mSubId = subId;
     }
 
-    /** get Subscription information
-     *
-     * @hide
+    /**
+     * get Subscription information
      */
+    @Hide
     @UnsupportedAppUsage
     public int getSubId() {
         return mSubId;
@@ -170,9 +171,7 @@ public class SmsMessage {
                     + Arrays.toString(encodedMessage);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         protected SubmitPdu(SubmitPduBase spb) {
             this.encodedMessage = spb.encodedMessage;
             this.encodedScAddress = spb.encodedScAddress;
@@ -180,9 +179,7 @@ public class SmsMessage {
 
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public SmsMessage(SmsMessageBase smb) {
         mWrappedSmsMessage = smb;
     }
@@ -224,11 +221,31 @@ public class SmsMessage {
      * {@link android.provider.Telephony.Sms.Intents#SMS_RECEIVED_ACTION} intent
      */
     public static SmsMessage createFromPdu(byte[] pdu, String format) {
-        return createFromPdu(pdu, format, true);
+        return createFromPdu(pdu, format, true, null);
+    }
+
+    /**
+     * Create an SmsMessage from a raw PDU with the specified message format and network security
+     * event.
+     *
+     * @param pdu the message PDU from the
+     * {@link android.provider.Telephony.Sms.Intents#SMS_RECEIVED_ACTION} intent
+     * @param format the format extra from the
+     * {@link android.provider.Telephony.Sms.Intents#SMS_RECEIVED_ACTION} intent
+     * @param event The associated network security event. May be null.
+     * @return an SmsMessage object.
+     */
+    @Nullable
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SMS_NETWORK_SECURITY_EVENTS)
+    @RequiresPermission(android.Manifest.permission.RECEIVE_RADIO_NETWORK_SECURITY_EVENT)
+    public static SmsMessage createFromPdu(
+            @NonNull byte[] pdu, @NonNull String format, @Nullable NetworkSecurityEvent event) {
+        return createFromPdu(pdu, format, true, event);
     }
 
     private static SmsMessage createFromPdu(byte[] pdu, String format,
-            boolean fallbackToOtherFormat) {
+            boolean fallbackToOtherFormat, @Nullable NetworkSecurityEvent event) {
         if (pdu == null) {
             Rlog.i(LOG_TAG, "createFromPdu(): pdu is null");
             return null;
@@ -239,7 +256,8 @@ public class SmsMessage {
         if (SmsConstants.FORMAT_3GPP2.equals(format)) {
             wrappedMessage = com.android.internal.telephony.cdma.SmsMessage.createFromPdu(pdu);
         } else if (SmsConstants.FORMAT_3GPP.equals(format)) {
-            wrappedMessage = com.android.internal.telephony.gsm.SmsMessage.createFromPdu(pdu);
+            wrappedMessage = com.android.internal.telephony.gsm.SmsMessage.createFromPdu(pdu,
+                    event);
         } else {
             Rlog.e(LOG_TAG, "createFromPdu(): unsupported message format " + format);
             return null;
@@ -249,7 +267,7 @@ public class SmsMessage {
             return new SmsMessage(wrappedMessage);
         } else {
             if (fallbackToOtherFormat) {
-                return createFromPdu(pdu, otherFormat, false);
+                return createFromPdu(pdu, otherFormat, false, event);
             } else {
                 Rlog.e(LOG_TAG, "createFromPdu(): wrappedMessage is null");
                 return null;
@@ -263,9 +281,8 @@ public class SmsMessage {
      * @param index Index of SMS EF record.
      * @param data Record data.
      * @return An SmsMessage representing the record.
-     *
-     * @hide
      */
+    @Hide
     public static SmsMessage createFromEfRecord(int index, byte[] data) {
         return createFromEfRecord(index, data, SmsManager.getDefaultSmsSubscriptionId());
     }
@@ -277,9 +294,8 @@ public class SmsMessage {
      * @param data Record data.
      * @param subId Subscription Id associated with the record.
      * @return An SmsMessage representing the record.
-     *
-     * @hide
      */
+    @Hide
     public static SmsMessage createFromEfRecord(int index, byte[] data, int subId) {
         SmsMessageBase wrappedMessage;
 
@@ -302,8 +318,6 @@ public class SmsMessage {
      * @param data Message data.
      * @param isCdma Indicates weather the type of the SMS is CDMA.
      * @return An SmsMessage representing the message.
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -380,8 +394,8 @@ public class SmsMessage {
      *     SmsConstants). int[4] is the GSM national language table to use, or 0 for the default
      *     7-bit alphabet. int[5] The GSM national language shift table to use, or 0 for the default
      *     7-bit extension table.
-     * @hide
      */
+    @Hide
     public static int[] calculateLength(CharSequence msgBody, boolean use7bitOnly, int subId) {
         // this function is for MO SMS
         TextEncodingDetails ted =
@@ -406,8 +420,8 @@ public class SmsMessage {
      *
      * @param text text, must not be null.
      * @return an <code>ArrayList</code> of strings that, in order, comprise the original msg text.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static ArrayList<String> fragmentText(String text) {
         return fragmentText(text, SmsManager.getDefaultSmsSubscriptionId());
@@ -420,8 +434,8 @@ public class SmsMessage {
      * @param text text, must not be null.
      * @param subId Subscription to take SMS format.
      * @return an <code>ArrayList</code> of strings that, in order, comprise the original msg text.
-     * @hide
      */
+    @Hide
     public static ArrayList<String> fragmentText(String text, int subId) {
         // This function is for MO SMS
         final boolean isCdma = useCdmaFormatForMoSms(subId);
@@ -542,8 +556,8 @@ public class SmsMessage {
      * @return an int[4] with int[0] being the number of SMS's required, int[1] the number of code
      *     units used, and int[2] is the number of code units remaining until the next message.
      *     int[3] is the encoding type that should be used for the message.
-     * @hide
      */
+    @Hide
     public static int[] calculateLength(String messageBody, boolean use7bitOnly, int subId) {
         return calculateLength((CharSequence) messageBody, use7bitOnly, subId);
     }
@@ -599,8 +613,8 @@ public class SmsMessage {
      * @param subId subscription of the message.
      * @return a <code>SubmitPdu</code> containing the encoded SC address if applicable and the
      *         encoded message. Returns null on encode error.
-     * @hide
      */
+    @Hide
     public static SubmitPdu getSubmitPdu(String scAddress,
             String destinationAddress, String message, boolean statusReportRequested, int subId) {
         SubmitPduBase spb;
@@ -661,7 +675,6 @@ public class SmsMessage {
      * @param date the time stamp the message was received.
      * @return a <code>SubmitPdu</code> containing the encoded SC address if applicable and the
      *         encoded message. Returns null on encode error.
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -708,8 +721,6 @@ public class SmsMessage {
      * @param seqNumber sequence number of concatenated SMS, specified by 3GPP 23.040 9.2.3.24.1
      * @param msgCount count of messages of concatenated SMS, specified by 3GPP 23.040 9.2.3.24.2
      * @return a byte[] containing the encoded message
-     *
-     * @hide
      */
     @RequiresPermission(Manifest.permission.BLUETOOTH_PRIVILEGED)
     @SystemApi
@@ -1025,18 +1036,16 @@ public class SmsMessage {
      * Return the encoding type of a received SMS message, which is specified using ENCODING_*
      * GSM: defined in android.telephony.SmsConstants
      * CDMA: defined in android.telephony.cdma.UserData
-     *
-     * @hide
      */
+    @Hide
     public int getReceivedEncodingType() {
         return mWrappedSmsMessage.getReceivedEncodingType();
     }
 
     /**
      * Check if format of the message is 3GPP.
-     *
-     * @hide
      */
+    @Hide
     public boolean is3gpp() {
         return (mWrappedSmsMessage instanceof com.android.internal.telephony.gsm.SmsMessage);
     }
@@ -1095,8 +1104,8 @@ public class SmsMessage {
 
     /**
      * Decide if the carrier supports long SMS.
-     * @hide
      */
+    @Hide
     public static boolean hasEmsSupport() {
         if (!isNoEmsSupportConfigListExisted()) {
             return true;
@@ -1132,8 +1141,8 @@ public class SmsMessage {
 
     /**
      * Check where to add " x/y" in each SMS segment, begin or end.
-     * @hide
      */
+    @Hide
     public static boolean shouldAppendPageNumberAsPrefix() {
         if (!isNoEmsSupportConfigListExisted()) {
             return false;
@@ -1215,5 +1224,17 @@ public class SmsMessage {
     @FlaggedApi(Flags.FLAG_SUPPORT_SMS_OVER_IMS_APIS)
     public String getRecipientAddress() {
         return mWrappedSmsMessage.getRecipientAddress();
+    }
+
+    /**
+     * Returns the network security event associated with this SMS message.
+     *
+     * @return The {@link NetworkSecurityEvent}, or null if not present.
+     */
+    @SystemApi
+    @Nullable
+    @FlaggedApi(Flags.FLAG_SMS_NETWORK_SECURITY_EVENTS)
+    public NetworkSecurityEvent getNetworkSecurityEvent() {
+        return mWrappedSmsMessage.getNetworkSecurityEvent();
     }
 }

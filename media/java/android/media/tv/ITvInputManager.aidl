@@ -102,6 +102,7 @@ interface ITvInputManager {
     void timeShiftSetPlaybackParams(in IBinder sessionToken, in PlaybackParams params, int userId);
     void timeShiftSetMode(in IBinder sessionToken, int mode, int userId);
     void timeShiftEnablePositionTracking(in IBinder sessionToken, boolean enable, int userId);
+    void timeShiftStop(in IBinder sessionToken, int userId);
 
     List<TunedInfo> getCurrentTunedInfos(int userId);
 
@@ -153,6 +154,9 @@ interface ITvInputManager {
 
     // For freezing video playback
     void setVideoFrozen(in IBinder sessionToken, boolean isFrozen, int userId);
+
+    void setVideoBounds(in IBinder sessionToken, in Rect sourceBound, in Rect displayBound,
+            int userId);
 
     void notifyTvAdSessionData(in IBinder sessionToken, in String type, in Bundle data, int userId);
 }

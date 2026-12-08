@@ -7,15 +7,19 @@ import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentControl
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.net.wifi.WifiConfiguration;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.FlagsParameterization;
@@ -31,9 +35,14 @@ import com.android.systemui.SysuiTestCase;
 import com.android.systemui.flags.SceneContainerFlagParameterizationKt;
 import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.qs.flags.QsDetailedView;
+import com.android.systemui.qs.tiles.dialog.data.repository.TroubleshootingRepository;
+import com.android.systemui.qs.tiles.dialog.shared.model.EntryState;
+import com.android.systemui.qs.tiles.dialog.shared.model.TroubleshootingState;
+import com.android.systemui.qs.tiles.dialog.ui.viewmodel.TroubleshootingViewModel;
 import com.android.systemui.res.R;
 import com.android.wifitrackerlib.WifiEntry;
 
+import kotlinx.coroutines.flow.MutableStateFlow;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -83,6 +92,14 @@ public class InternetAdapterTest extends SysuiTestCase {
     private Drawable mLockIcon;
     @Mock
     private Drawable mSharedIcon;
+    @Mock
+    private MutableStateFlow<TroubleshootingState> mTroubleshootingStateFlow;
+    @Mock
+    private TroubleshootingRepository mTroubleshootingRepository;
+    @Mock
+    private InternetAdapter.WifiTroubleshootingClickListener mTroubleshootingClickListener;
+
+    private TroubleshootingViewModel mTroubleshootingViewModel;
 
     private TestableResources mTestableResources;
     private InternetAdapter mInternetAdapter;
@@ -127,9 +144,10 @@ public class InternetAdapterTest extends SysuiTestCase {
         mTestableResources.addOverride(SHARED_ICON_RES_ID, mSharedIcon);
 
         mKosmos = new KosmosJavaAdapter(this);
+        mTroubleshootingViewModel = spy(new TroubleshootingViewModel(mTroubleshootingRepository));
         mInternetAdapter = new InternetAdapter(mInternetDetailsContentController,
             mKosmos.getTestScope(), QsDetailedView.isEnabled(),
-            mKosmos.getFakeUserRepository());
+            mKosmos.getFakeUserRepository(), mTroubleshootingViewModel);
         mViewHolder = mInternetAdapter.onCreateViewHolder(new LinearLayout(mContext), 0);
         mInternetAdapter.setWifiEntries(Arrays.asList(mWifiEntry), 1 /* wifiEntriesCount */);
     }
@@ -304,6 +322,110 @@ public class InternetAdapterTest extends SysuiTestCase {
         verify(mInternetDetailsContentController).launchWifiDetailsSetting(anyString(), any());
     }
 
+    private InternetAdapter.InternetViewHolder createViewHolder(boolean isInDetailsView) {
+        InternetAdapter adapter = new InternetAdapter(
+                mInternetDetailsContentController,
+                mKosmos.getTestScope(),
+                isInDetailsView,
+                mKosmos.getFakeUserRepository(),
+                mTroubleshootingViewModel);
+        return adapter.onCreateViewHolder(new LinearLayout(mContext), 0);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    public void onBind_hasAdminRestrictionsInDetailsView_sets38PercentAlpha() {
+        InternetAdapter.InternetViewHolder viewHolder =
+                createViewHolder(true /* isInDetailsView */);
+        when(mWifiEntry.hasAdminRestrictions()).thenReturn(true);
+        when(mInternetDetailsContentController.getWifiDrawable(mWifiEntry))
+                .thenReturn(mWifiDrawable);
+        when(mWifiEntry.getSecurity()).thenReturn(WifiEntry.SECURITY_PSK);
+
+        viewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */);
+
+        assertThat(viewHolder.mWifiIcon.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mWifiTitleText.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mWifiSummaryText.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mFirstWifiEndIcon.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    public void onBind_hasAdminRestrictionsNotInDetailsView_sets38PercentAlpha() {
+        InternetAdapter.InternetViewHolder viewHolder =
+                createViewHolder(false /* isInDetailsView */);
+        when(mWifiEntry.hasAdminRestrictions()).thenReturn(true);
+        when(mInternetDetailsContentController.getWifiDrawable(mWifiEntry))
+                .thenReturn(mWifiDrawable);
+        when(mWifiEntry.getSecurity()).thenReturn(WifiEntry.SECURITY_PSK);
+
+        viewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */);
+
+        assertThat(viewHolder.mWifiIcon.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mWifiTitleText.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mWifiSummaryText.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+        assertThat(viewHolder.mFirstWifiEndIcon.getAlpha())
+                .isEqualTo(InternetAdapter.DISABLED_ALPHA);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    public void onBind_normalWifiInDetailsView_setsFullAlpha() {
+        InternetAdapter.InternetViewHolder viewHolder =
+                createViewHolder(true /* isInDetailsView */);
+        when(mWifiEntry.hasAdminRestrictions()).thenReturn(false);
+        when(mInternetDetailsContentController.getWifiDrawable(mWifiEntry))
+                .thenReturn(mWifiDrawable);
+        when(mWifiEntry.getSecurity()).thenReturn(WifiEntry.SECURITY_PSK);
+
+        viewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */);
+
+        assertThat(viewHolder.mWifiIcon.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiTitleText.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiSummaryText.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mFirstWifiEndIcon.getAlpha()).isEqualTo(1.0f);
+    }
+
+    @Test
+    public void onBind_normalWifiNotInDetailsView_setsFullAlpha() {
+        InternetAdapter.InternetViewHolder viewHolder =
+                createViewHolder(false /* isInDetailsView */);
+        when(mWifiEntry.hasAdminRestrictions()).thenReturn(false);
+        when(mInternetDetailsContentController.getWifiDrawable(mWifiEntry))
+                .thenReturn(mWifiDrawable);
+
+        viewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */);
+
+        assertThat(viewHolder.mWifiIcon.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiTitleText.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiSummaryText.getAlpha()).isEqualTo(1.0f);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    public void onBind_flagDisabled_hasAdminRestrictions_setsFullAlpha() {
+        InternetAdapter.InternetViewHolder viewHolder =
+                createViewHolder(true /* isInDetailsView */);
+        when(mWifiEntry.hasAdminRestrictions()).thenReturn(true);
+        when(mInternetDetailsContentController.getWifiDrawable(mWifiEntry))
+                .thenReturn(mWifiDrawable);
+
+        viewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */);
+
+        assertThat(viewHolder.mWifiIcon.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiTitleText.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mWifiSummaryText.getAlpha()).isEqualTo(1.0f);
+        assertThat(viewHolder.mFirstWifiEndIcon.getAlpha()).isEqualTo(1.0f);
+    }
+
     @Test
     public void viewHolderUpdateEndIcon_wifiConnected_updateGearIcon() {
         when(mInternetWifiEntry.getConnectedState()).thenReturn(
@@ -319,6 +441,67 @@ public class InternetAdapterTest extends SysuiTestCase {
                 .isEqualTo(mGearIcon);
         assertThat(mViewHolder.mSecondWifiEndIcon.getVisibility())
                 .isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void viewHolderUpdateEndIcon_wifiConnected_hsu_hideGearIcon() {
+        when(mInternetDetailsContentController.isHsuCommercial()).thenReturn(true);
+        when(mInternetWifiEntry.getConnectedState()).thenReturn(
+                WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mInternetWifiEntry.getSecurity()).thenReturn(
+                WifiEntry.SECURITY_PSK);
+
+        mViewHolder.updateEndIcons(
+                mInternetWifiEntry,
+                false /*mHasMultipleFullUsers*/);
+
+        assertThat(mViewHolder.mFirstWifiEndIcon.getVisibility())
+                .isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void onBindViewHolder_canHsuForgetNetwork_showsForgetButton() {
+        when(mInternetDetailsContentController.canHsuForgetNetwork(mWifiEntry)).thenReturn(true);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+
+        assertThat(mViewHolder.mWifiForgetLayout.getVisibility()).isEqualTo(View.VISIBLE);
+
+        mViewHolder.mWifiForgetButton.performClick();
+        verify(mInternetDetailsContentController).forget(mWifiEntry);
+    }
+
+    @Test
+    public void onBindViewHolder_cannotHsuForgetNetwork_hidesForgetButton() {
+        when(mInternetDetailsContentController.canHsuForgetNetwork(mWifiEntry)).thenReturn(false);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+
+        assertThat(mViewHolder.mWifiForgetLayout.getVisibility()).isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void onBindViewHolder_canHsuForgetNetwork_setsOnClickListener() {
+        when(mInternetDetailsContentController.canHsuForgetNetwork(mWifiEntry)).thenReturn(true);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+
+        assertThat(mViewHolder.mWifiForgetLayout.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(mViewHolder.mWifiForgetButton.hasOnClickListeners()).isTrue();
+    }
+
+    @Test
+    public void onBindViewHolder_rebindFromCanForgetToCannotForget_clearsListener() {
+        when(mInternetDetailsContentController.canHsuForgetNetwork(mWifiEntry)).thenReturn(true);
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+        assertThat(mViewHolder.mWifiForgetLayout.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(mViewHolder.mWifiForgetButton.hasOnClickListeners()).isTrue();
+
+        reset(mInternetDetailsContentController);
+        when(mInternetDetailsContentController.canHsuForgetNetwork(mWifiEntry)).thenReturn(false);
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+        assertThat(mViewHolder.mWifiForgetLayout.getVisibility()).isEqualTo(View.GONE);
+        assertThat(mViewHolder.mWifiForgetButton.hasOnClickListeners()).isFalse();
     }
 
     @Test
@@ -497,5 +680,102 @@ public class InternetAdapterTest extends SysuiTestCase {
         mInternetAdapter.setShowAllWifi();
         mInternetAdapter.setWifiEntries(mWifiEntries, wifiEntryCount);
         assertThat(mInternetAdapter.getItemCount()).isEqualTo(wifiEntryCount);
+    }
+
+    @Test
+    public void onBindViewHolder_wifiConnectedAndCanSignIn_launchSignIn() {
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mWifiEntry.canSignIn()).thenReturn(true);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+        mViewHolder.mWifiListLayout.performClick();
+
+        verify(mInternetDetailsContentController).launchSignIn(mWifiEntry);
+    }
+
+    @Test
+    public void onBindViewHolder_wifiConnectedAndCannotSignIn_launchWifiDetailsSetting() {
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mWifiEntry.canSignIn()).thenReturn(false);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+        mViewHolder.mWifiListLayout.performClick();
+
+        verify(mInternetDetailsContentController).launchWifiDetailsSetting(eq(WIFI_KEY),
+                any());
+    }
+
+    @Test
+    public void onBindViewHolder_wifiConnected_hsuCommercial_doesNotLaunchWifiDetailsSetting() {
+        when(mInternetDetailsContentController.isHsuCommercial()).thenReturn(true);
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mWifiEntry.canSignIn()).thenReturn(false);
+
+        mInternetAdapter.onBindViewHolder(mViewHolder, 0);
+        mViewHolder.mWifiListLayout.performClick();
+
+        verify(mInternetDetailsContentController, never())
+                .launchWifiDetailsSetting(anyString(), any());
+    }
+
+    @Test
+    @EnableFlags(com.android.settings.flags.Flags
+            .FLAG_RECEIVE_TROUBLESHOOTING_MESSAGE_ON_INTERNET_DIALOG)
+    public void onBind_wifiConnectedAndTroubleshootingVisible_showsEntryWithCorrectText() {
+        WifiConfiguration mockConfig = new WifiConfiguration();
+        mockConfig.networkId = 123;
+        String expectedTitle = "Fix Wi-Fi Connection";
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mWifiEntry.getWifiConfiguration()).thenReturn(mockConfig);
+        when(mWifiEntry.getTitle()).thenReturn(expectedTitle);
+
+
+        EntryState.Data wifiState = new EntryState.Data(true, expectedTitle);
+
+        mViewHolder.onBind(mWifiEntry, false /* hasMultipleFullUsers */, wifiState,
+                mTroubleshootingClickListener);
+
+        assertThat(mViewHolder.mWifiTroubleshootingEntry.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(mViewHolder.mWifiTroubleshootingEntry.getText().toString())
+                .isEqualTo(expectedTitle);
+
+        mViewHolder.mWifiTroubleshootingEntry.performClick();
+
+        verify(mTroubleshootingClickListener).onTroubleshootingClicked(
+                expectedTitle, 123, mViewHolder.mWifiTroubleshootingEntry);
+    }
+
+    @Test
+    @EnableFlags(com.android.settings.flags.Flags
+            .FLAG_RECEIVE_TROUBLESHOOTING_MESSAGE_ON_INTERNET_DIALOG)
+    public void onBind_wifiDisconnected_hidesTroubleshootingEntry() {
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_DISCONNECTED);
+        EntryState.Data wifiState = new EntryState.Data(true, "Show Me");
+        EntryState.Data mobileState = new EntryState.Data(false, "");
+        when(mTroubleshootingViewModel.getUiState()).thenReturn(mTroubleshootingStateFlow);
+        when(mTroubleshootingStateFlow.getValue())
+                .thenReturn(new TroubleshootingState(wifiState, mobileState));
+
+        mViewHolder.onBind(mWifiEntry, false, wifiState, mTroubleshootingClickListener);
+
+        assertThat(mViewHolder.mWifiTroubleshootingEntry.getVisibility()).isEqualTo(View.GONE);
+    }
+
+    @Test
+    @EnableFlags(com.android.settings.flags.Flags
+            .FLAG_RECEIVE_TROUBLESHOOTING_MESSAGE_ON_INTERNET_DIALOG)
+    public void onBind_stateIsHidden_hidesTroubleshootingEntry() {
+        when(mWifiEntry.getConnectedState()).thenReturn(WifiEntry.CONNECTED_STATE_CONNECTED);
+        when(mWifiEntry.getWifiConfiguration()).thenReturn(new WifiConfiguration());
+
+        EntryState.Data wifiState = new EntryState.Data(false, "hide");
+        EntryState.Data mobileState = new EntryState.Data(false, "");
+        when(mTroubleshootingViewModel.getUiState()).thenReturn(mTroubleshootingStateFlow);
+        when(mTroubleshootingStateFlow.getValue())
+                .thenReturn(new TroubleshootingState(wifiState, mobileState));
+
+        mViewHolder.onBind(mWifiEntry, false, wifiState, mTroubleshootingClickListener);
+
+        assertThat(mViewHolder.mWifiTroubleshootingEntry.getVisibility()).isEqualTo(View.GONE);
     }
 }

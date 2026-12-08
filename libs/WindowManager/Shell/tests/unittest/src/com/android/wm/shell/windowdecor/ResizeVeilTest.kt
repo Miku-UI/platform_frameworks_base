@@ -30,6 +30,7 @@ import com.android.wm.shell.TestRunningTaskInfoBuilder
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayController.OnDisplaysChangedListener
 import com.android.wm.shell.windowdecor.WindowDecoration.SurfaceControlViewHostFactory
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,6 +87,7 @@ class ResizeVeilTest : ShellTestCase() {
     @Mock private lateinit var mockTransaction: SurfaceControl.Transaction
     @Mock private lateinit var mockTaskResourceLoader: WindowDecorTaskResourceLoader
 
+    private val decorThemeUtilFactory = DecorThemeUtil.Factory()
     private val taskInfo = TestRunningTaskInfoBuilder().build()
 
     @Before
@@ -162,7 +164,7 @@ class ResizeVeilTest : ShellTestCase() {
         verify(mockTransaction).show(mockResizeVeilSurface)
         verify(mockTransaction).show(mockBackgroundSurface)
         verify(mockTransaction).show(mockIconSurface)
-        verify(mockTransaction).apply()
+        verify(mockTransaction, never()).apply()
         verify(mockTransaction, never()).setFrameTimeline(anyLong())
     }
 
@@ -175,7 +177,6 @@ class ResizeVeilTest : ShellTestCase() {
         verify(mockTransaction, never()).show(mockResizeVeilSurface)
         verify(mockTransaction, never()).show(mockBackgroundSurface)
         verify(mockTransaction, never()).show(mockIconSurface)
-        verify(mockTransaction).apply()
     }
 
     @Test
@@ -188,7 +189,6 @@ class ResizeVeilTest : ShellTestCase() {
         verify(mockTransaction, times(1)).show(mockResizeVeilSurface)
         verify(mockTransaction, times(1)).show(mockBackgroundSurface)
         verify(mockTransaction, times(1)).show(mockIconSurface)
-        verify(mockTransaction, times(2)).apply()
     }
 
     @Test
@@ -354,6 +354,7 @@ class ResizeVeilTest : ShellTestCase() {
             { mockTransaction },
             mockSurfaceControlBuilderFactory,
             mockSurfaceControlViewHostFactory,
+            decorThemeUtilFactory,
             taskInfo,
         )
     }

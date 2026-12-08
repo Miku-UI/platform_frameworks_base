@@ -76,8 +76,10 @@
     <string name="bubble_accessibility_action_collapse_menu" msgid="2975310870146231463">"мәзірді жию"</string>
     <string name="bubble_accessibility_action_move_bar_left" msgid="4803535120353716759">"Солға жылжыту"</string>
     <string name="bubble_accessibility_action_move_bar_right" msgid="7686542531917510421">"Оңға жылжыту"</string>
+    <string name="bubble_accessibility_pane_title" msgid="5551863063839759152">"<xliff:g id="APP_NAME">%1$s</xliff:g>, қалқыма терезе режимі"</string>
     <string name="bubbles_app_settings" msgid="3617224938701566416">"<xliff:g id="NOTIFICATION_TITLE">%1$s</xliff:g> параметрлері"</string>
     <string name="bubble_dismiss_text" msgid="8816558050659478158">"Қалқымалы хабарды жабу"</string>
+    <string name="bubble_minimize_text" msgid="2352447195893849380">"Қалқымалы терезені кішірейту"</string>
     <string name="bubble_fullscreen_text" msgid="1006758103218086231">"Толық экранға ауысу"</string>
     <string name="bubbles_dont_bubble_conversation" msgid="310000317885712693">"Әңгіменің қалқыма хабары көрсетілмесін"</string>
     <string name="bubbles_user_education_title" msgid="2112319053732691899">"Қалқыма хабарлар арқылы сөйлесу"</string>
@@ -99,7 +101,7 @@
     <string name="camera_compat_treatment_suggested_button_description" msgid="8103916969024076767">"Камерада қателер шықты ма?\nЖөндеу үшін түртіңіз."</string>
     <string name="camera_compat_treatment_applied_button_description" msgid="2944157113330703897">"Жөнделмеді ме?\nҚайтару үшін түртіңіз."</string>
     <string name="camera_compat_dismiss_button_description" msgid="2795364433503817511">"Камерада қателер шықпады ма? Жабу үшін түртіңіз."</string>
-    <string name="windowing_app_handle_education_tooltip" msgid="2929643449849791854">"Қолданба мәзірін осы жерден табуға болады."</string>
+    <string name="windowing_app_handle_education_tooltip" msgid="8458095842905841271">"Мәзір мен дисплей опцияларын пайдалану үшін тұтқаны түртіңіз."</string>
     <string name="windowing_desktop_mode_image_button_education_tooltip" msgid="7171915734817051666">"Бірнеше қолданбаны бірге ашу үшін компьютерлік терезелер режиміне кіріңіз."</string>
     <string name="windowing_desktop_mode_exit_education_tooltip" msgid="5225660258192054132">"Қолданба мәзірінен кез келген уақытта толық экранға оралыңыз."</string>
     <string name="letterbox_education_dialog_title" msgid="7739895354143295358">"Қосымша ақпаратты қарап, әрекеттер жасау"</string>
@@ -117,6 +119,7 @@
     <string name="restore_button_text" msgid="5377571986086775288">"<xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасын қалпына келтіру"</string>
     <string name="minimize_button_text" msgid="5213953162664451152">"<xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасын кішірейту"</string>
     <string name="exit_fullscreen_button_text" msgid="7970660979589417830">"<xliff:g id="APP_NAME">%1$s</xliff:g> үшін толық экраннан шығу"</string>
+    <string name="exit_immersive_button_text" msgid="1120212604281703292">"<xliff:g id="APP_NAME">%1$s</xliff:g> үшін иммерсивтік режимнен шығу"</string>
     <string name="close_button_text" msgid="4544839489310949894">"<xliff:g id="APP_NAME">%1$s</xliff:g> қолданбасын жабу"</string>
     <string name="back_button_text" msgid="1469718707134137085">"Артқа"</string>
     <string name="handle_text" msgid="4419667835599523257">"Қолданба идентификаторы"</string>
@@ -125,7 +128,7 @@
     <string name="desktop_text" msgid="9058641752519570266">"Компьютерлік терезелер режимі"</string>
     <string name="split_screen_text" msgid="1396336058129570886">"Экранды бөлу"</string>
     <string name="more_button_text" msgid="3655388105592893530">"Қосымша"</string>
-    <string name="float_button_text" msgid="9221657008391364581">"Қалқыма"</string>
+    <string name="float_button_text" msgid="5621391742015609792">"Көпіршік"</string>
     <string name="select_text" msgid="5139083974039906583">"Таңдау"</string>
     <string name="screenshot_text" msgid="1477704010087786671">"Скриншот"</string>
     <string name="open_in_browser_text" msgid="9181692926376072904">"Браузерден ашу"</string>
@@ -146,6 +149,9 @@
     <string name="desktop_mode_talkback_state_minimizing" msgid="7406911785134757827">"Қолданба терезесін кішірейту"</string>
     <string name="desktop_mode_talkback_state_focused" msgid="6287982923335568236">"<xliff:g id="APP_NAME">%1$s</xliff:g> (ерекшеленген)"</string>
     <string name="desktop_mode_talkback_state_not_focused" msgid="4640618691603218929">"<xliff:g id="APP_NAME">%1$s</xliff:g> (ерекшеленбеген)"</string>
+    <string name="desktop_mode_talkback_state_peeked" msgid="1505577054237541357">"Жұмыс үстелі көрсетілді."</string>
+    <string name="desktop_mode_talkback_state_unpeeked" msgid="4529710923449923317">"Жұмыс үстелі жасырылды."</string>
+    <string name="desktop_mode_peek_touch_region_description" msgid="1099017895958417037">"Жұмыс үстелін жасыру"</string>
     <string name="desktop_mode_layout_menu_immersive_button_text" msgid="9009888844507160172">"Әсерлі"</string>
     <string name="desktop_mode_layout_menu_immersive_restore_button_text" msgid="3110073879417912032">"Қалпына келтіру"</string>
     <string name="desktop_mode_layout_menu_maximize_button_text" msgid="5586863071181530250">"Ұлғайту"</string>
@@ -156,6 +162,8 @@
     <string name="desktop_mode_a11y_action_snap_right" msgid="4577032451624261787">"Қолданба терезесінің өлшемін оң жақтан өзгерту"</string>
     <string name="desktop_mode_a11y_action_maximize_restore" msgid="8026037983417986686">"Терезе өлшемін ұлғайту не қалпына келтіру"</string>
     <string name="desktop_mode_a11y_action_exit_fullscreen" msgid="1854054435132984004">"Толық экраннан шығу"</string>
+    <string name="desktop_mode_a11y_action_fullscreen" msgid="1318438318416995994">"Толық экран режиміне өту"</string>
+    <string name="desktop_mode_a11y_action_split_screen" msgid="1306212451867307795">"Бөлінген экранға кіру"</string>
     <string name="app_handle_chip_accessibility_announce" msgid="499881698947450536">"Мәзірді ашу"</string>
     <string name="app_handle_menu_accessibility_announce" msgid="7928858564852785398">"<xliff:g id="WINDOWING_MODE">%1$s</xliff:g> режиміне өту"</string>
     <string name="layout_menu_talkback_action_snap_left_text" msgid="8141501620544883986">"Терезе өлшемін сол жаққа өзгерту"</string>
@@ -169,6 +177,7 @@
     <string name="app_header_talkback_action_minimize_button_text" msgid="7491054416186901764">"Қолданба терезесін кішірейту"</string>
     <string name="app_header_talkback_action_close_button_text" msgid="5159612596378268926">"Қолданба терезесін жабу"</string>
     <string name="fullscreen_header_talkback_action_exit_fullscreen_button_text" msgid="5271884324741706388">"Толық экраннан шығу"</string>
+    <string name="fullscreen_header_talkback_action_exit_immersive_button_text" msgid="1351133215204470253">"Иммерсивтік режимнен шығу"</string>
     <string name="open_by_default_settings_text" msgid="2526548548598185500">"Әдепкісінше ашу параметрлері"</string>
     <string name="open_by_default_dialog_subheader_text" msgid="1729599730664063881">"Осы қолданбадағы веб-сілтемелерді ашу жолын таңдаңыз"</string>
     <string name="open_by_default_dialog_in_app_text" msgid="6978022419634199806">"Қолданбада"</string>
@@ -181,4 +190,6 @@
     <string name="open_by_default_splash_dialog_app_text" msgid="2680408983754147907">"Қолданбада қалу"</string>
     <string name="open_by_default_splash_dialog_ask_me_later_text" msgid="2706872945449736432">"Кейінірек сұралсын"</string>
     <string name="package_update_text" msgid="196015273357188152">"Жаңартылып жатыр..."</string>
+    <string name="enter_tablet_mode_text" msgid="2972588101152295979">"Планшет режиміне ауысты"</string>
+    <string name="exit_tablet_mode_text" msgid="832655976705458452">"Компьютер режиміне ауысты"</string>
 </resources>

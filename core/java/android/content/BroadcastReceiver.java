@@ -16,13 +16,12 @@
 
 package android.content;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.ActivityManager;
-import android.app.ActivityThread;
 import android.app.IActivityManager;
-import android.app.QueuedWork;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,7 +31,6 @@ import android.os.RemoteException;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.Log;
-import android.util.Slog;
 
 import com.android.internal.os.DebugStore;
 
@@ -59,9 +57,6 @@ public abstract class BroadcastReceiver {
     private PendingResult mPendingResult;
     private boolean mDebugUnregister;
 
-    private static final boolean DEBUG_STORE_ENABLED =
-            com.android.internal.os.Flags.debugStoreEnabled();
-
     /**
      * State for a result that is pending for a broadcast receiver.  Returned
      * by {@link BroadcastReceiver#goAsync() goAsync()}
@@ -78,11 +73,14 @@ public abstract class BroadcastReceiver {
      * for setting any results and finally calling {@link #finish()}.
      */
     public static class PendingResult {
-        /** @hide */
+
+        @Hide
         public static final int TYPE_COMPONENT = 0;
-        /** @hide */
+
+        @Hide
         public static final int TYPE_REGISTERED = 1;
-        /** @hide */
+
+        @Hide
         public static final int TYPE_UNREGISTERED = 2;
 
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
@@ -99,6 +97,14 @@ public abstract class BroadcastReceiver {
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         final int mFlags;
 
+        private ReceiverFinishController mFinishController =
+                RemoteReceiverFinishController.getInstance();
+
+        @Hide
+        public void setFinishController(@NonNull ReceiverFinishController controller) {
+            mFinishController = controller;
+        }
+
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         int mResultCode;
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
@@ -113,7 +119,7 @@ public abstract class BroadcastReceiver {
         final int mSentFromUid;
         final String mSentFromPackage;
 
-        /** @hide */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public PendingResult(int resultCode, String resultData, Bundle resultExtras, int type,
                 boolean ordered, boolean sticky, IBinder token, int userId, int flags) {
@@ -122,7 +128,7 @@ public abstract class BroadcastReceiver {
                     Process.INVALID_UID, null);
         }
 
-        /** @hide */
+        @Hide
         public PendingResult(int resultCode, String resultData, Bundle resultExtras, int type,
                 boolean ordered, boolean sticky, boolean assumeDelivered, IBinder token,
                 int userId, int flags, int sentFromUid, String sentFromPackage) {
@@ -140,7 +146,7 @@ public abstract class BroadcastReceiver {
             mSentFromPackage = sentFromPackage;
         }
 
-        /** @hide */
+        @Hide
         public static boolean guessAssumeDelivered(int type, boolean ordered) {
             // When a caller didn't provide a concrete way of knowing if we need
             // to report delivery, make a best-effort guess
@@ -262,55 +268,23 @@ public abstract class BroadcastReceiver {
                         "PendingResult#finish#ClassName:" + mReceiverClassName,
                         1);
             }
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordFinish(System.identityHashCode(this));
-            }
+            DebugStore.recordFinish(System.identityHashCode(this));
 
-            if (mType == TYPE_COMPONENT) {
-                final IActivityManager mgr = ActivityManager.getService();
-                if (QueuedWork.hasPendingWork()) {
-                    // If this is a broadcast component, we need to make sure any
-                    // queued work is complete before telling AM we are done, so
-                    // we don't have our process killed before that.  We now know
-                    // there is pending work; put another piece of work at the end
-                    // of the list to finish the broadcast, so we don't block this
-                    // thread (which may be the main thread) to have it finished.
-                    //
-                    // Note that we don't need to use QueuedWork.addFinisher() with the
-                    // runnable, since we know the AM is waiting for us until the
-                    // executor gets to it.
-                    QueuedWork.queue(new Runnable() {
-                        @Override public void run() {
-                            if (ActivityThread.DEBUG_BROADCAST) Slog.i(ActivityThread.TAG,
-                                    "Finishing broadcast after work to component " + mToken);
-                            sendFinished(mgr);
-                        }
-                    }, false);
-                } else {
-                    if (ActivityThread.DEBUG_BROADCAST) Slog.i(ActivityThread.TAG,
-                            "Finishing broadcast to component " + mToken);
-                    sendFinished(mgr);
-                }
-            } else {
-                if (ActivityThread.DEBUG_BROADCAST) Slog.i(ActivityThread.TAG,
-                        "Finishing broadcast to " + mToken);
-                final IActivityManager mgr = ActivityManager.getService();
-                sendFinished(mgr);
+            if (mFinishController != null) {
+                mFinishController.finishReceiver(this);
             }
         }
 
-        /** @hide */
+        @Hide
         public void setExtrasClassLoader(ClassLoader cl) {
             if (mResultExtras != null) {
                 mResultExtras.setClassLoader(cl);
             }
         }
 
-        /** @hide */
+        @Hide
         public void sendFinished(IActivityManager am) {
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordSendFinished(System.identityHashCode(this));
-            }
+            DebugStore.recordSendFinished(System.identityHashCode(this));
             synchronized (this) {
                 if (mFinished) {
                     throw new IllegalStateException("Broadcast already finished");
@@ -337,17 +311,17 @@ public abstract class BroadcastReceiver {
             }
         }
 
-        /** @hide */
+        @Hide
         public int getSendingUserId() {
             return mSendingUser;
         }
 
-        /** @hide */
+        @Hide
         public int getSentFromUid() {
             return mSentFromUid;
         }
 
-        /** @hide */
+        @Hide
         public String getSentFromPackage() {
             return mSentFromPackage;
         }
@@ -446,9 +420,7 @@ public abstract class BroadcastReceiver {
     public final PendingResult goAsync() {
         PendingResult res = mPendingResult;
         mPendingResult = null;
-        if (DEBUG_STORE_ENABLED) {
-            DebugStore.recordGoAsync(System.identityHashCode(res));
-        }
+        DebugStore.recordGoAsync(System.identityHashCode(res));
         if (res != null && Trace.isTagEnabled(Trace.TRACE_TAG_ACTIVITY_MANAGER)) {
             res.mReceiverClassName = getClass().getName();
             Trace.traceCounter(Trace.TRACE_TAG_ACTIVITY_MANAGER,
@@ -685,8 +657,8 @@ public abstract class BroadcastReceiver {
 
     /**
      * For internal use to set the result data that is active.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public final void setPendingResult(PendingResult result) {
         mPendingResult = result;
@@ -694,8 +666,8 @@ public abstract class BroadcastReceiver {
 
     /**
      * For internal use to set the result data that is active.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public final PendingResult getPendingResult() {
         return mPendingResult;
@@ -707,15 +679,13 @@ public abstract class BroadcastReceiver {
      * <p>It can be used in a receiver registered by
      * {@link Context#registerReceiverForAllUsers Context.registerReceiverForAllUsers()}
      * to determine on which user the broadcast was sent.
-     *
-     * @hide
      */
     @SystemApi
     public final @NonNull UserHandle getSendingUser() {
         return UserHandle.of(getSendingUserId());
     }
 
-    /** @hide */
+    @Hide
     public int getSendingUserId() {
         return mPendingResult.mSendingUser;
     }

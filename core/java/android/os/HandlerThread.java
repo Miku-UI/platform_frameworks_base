@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -97,22 +98,25 @@ public class HandlerThread extends Thread {
 
     /**
      * Constructs a HandlerThread.
-     * @param name
-     * @param priority The priority to run the thread at. The value supplied must be from
-     * {@link android.os.Process} and not from java.lang.Thread.
+     *
+     * @param name The name of the thread.
+     * @param linuxPriority A Linux priority (niceness) value from -20 to 19, such as the
+     *                      {@code THREAD_PRIORITY_*} constants in {@link android.os.Process}.
+     *                      Do not pass {@link java.lang.Thread} priorities (such as the
+     *                      inherited {@link #MIN_PRIORITY}), which use an incompatible scale.
      */
-    public HandlerThread(String name, int priority) {
+    public HandlerThread(String name, int linuxPriority) {
         super(name);
-        mPriority = priority;
+        mPriority = linuxPriority;
         onCreated();
     }
 
-    /** @hide */
+    @Hide
     @android.ravenwood.annotation.RavenwoodReplace
     protected void onCreated() {
     }
 
-    /** @hide */
+    @Hide
     protected void onCreated$ravenwood() {
         // Mark ourselves as daemon to enable tests to terminate quickly when finished, despite
         // any HandlerThread instances that may be lingering around
@@ -177,8 +181,8 @@ public class HandlerThread extends Thread {
 
     /**
      * @return a shared {@link Handler} associated with this thread
-     * @hide
      */
+    @Hide
     @NonNull
     public Handler getThreadHandler() {
         if (mHandler == null) {
@@ -189,10 +193,10 @@ public class HandlerThread extends Thread {
 
     /**
      * @return a shared {@link Executor} associated with this thread
-     * @hide
      */
+    @Hide
     @NonNull
-    public Executor getThreadExecutor() {
+    public final Executor getThreadExecutor() {
         if (mExecutor == null) {
             mExecutor = new HandlerExecutor(getThreadHandler());
         }

@@ -16,40 +16,55 @@
 
 package com.android.systemui.statusbar.layout.ui.viewmodel
 
-import android.graphics.Rect
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
+import android.graphics.Insets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.PerDisplaySingleton
+import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsChangedListener
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
-import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.onStart
 
 /** A recommended architecture version of [StatusBarContentInsetsProvider]. */
+@PerDisplaySingleton
 class StatusBarContentInsetsViewModel
 @Inject
 constructor(
-    @DisplayAware private val statusBarContentInsetsProvider: StatusBarContentInsetsProvider
-) {
-    /** Emits the status bar content area for the given rotation in absolute bounds. */
-    val contentArea: Flow<Rect> =
-        conflatedCallbackFlow {
-                val listener =
-                    object : StatusBarContentInsetsChangedListener {
-                        override fun onStatusBarContentInsetsChanged() {
-                            trySend(
-                                statusBarContentInsetsProvider
-                                    .getStatusBarContentAreaForCurrentRotation()
-                            )
-                        }
-                    }
-                statusBarContentInsetsProvider.addCallback(listener)
-                awaitClose { statusBarContentInsetsProvider.removeCallback(listener) }
+    @DisplayAware private val statusBarContentInsetsProvider: StatusBarContentInsetsProvider,
+    @DisplayAware private val displayId: Int,
+) : HydratedActivatable(traceName = "StatusBarContentInsetsViewModel[$displayId]") {
+    /** Holds the status bar content insets for the given rotation in absolute bounds. */
+    var contentInsets by mutableStateOf(Insets.of(0, 0, 0, 0))
+        private set
+
+    /**
+     * Should be invoked whenever this display's window insets change.
+     *
+     * Ideally, this class could listen to `ConfigurationInteractor.displayRotation` in
+     * `onActivated` to get notified whenever the rotation changes so that we can re-invoke
+     * `fetchContentInsets`. But, due to mystical powers beyond our comprehension, that flow does
+     * not emit on 90 <-> 270 rotation changes -- see b/549143900. Instead, we need to rely on the
+     * window insets changing to tell us to re-fetch the content insets.
+     */
+    fun onWindowInsetsChanged() {
+        fetchContentInsets()
+    }
+
+    private val listener =
+        object : StatusBarContentInsetsChangedListener {
+            override fun onStatusBarContentInsetsChanged() {
+                fetchContentInsets()
             }
-            .onStart {
-                emit(statusBarContentInsetsProvider.getStatusBarContentAreaForCurrentRotation())
-            }
-            .distinctUntilChanged()
+        }
+
+    override suspend fun onActivated() {
+        fetchContentInsets()
+        statusBarContentInsetsProvider.addCallback(listener)
+    }
+
+    private fun fetchContentInsets() {
+        contentInsets = statusBarContentInsetsProvider.getStatusBarContentInsetsForCurrentRotation()
+    }
 }

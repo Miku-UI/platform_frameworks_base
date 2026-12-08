@@ -23,7 +23,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.WindowManager
@@ -64,7 +63,6 @@ import org.mockito.kotlin.whenever
 /** Tests for [PackageUpdateController] */
 @SmallTest
 @RunWith(AndroidTestingRunner::class)
-@EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
 class PackageUpdateControllerTest : ShellTestCase() {
     private val transitions = mock<Transitions>()
     private val shellTaskOrganizer = mock<ShellTaskOrganizer>()
@@ -168,6 +166,22 @@ class PackageUpdateControllerTest : ShellTestCase() {
 
         assertThat(launchedIntent?.data).isEqualTo(task.baseIntent.data)
         assertThat(launchedIntent?.type).isNull()
+    }
+
+    @Test
+    fun onPackageUpdateFinished_launchesBaseIntent_ignoresFileDataUri() {
+        val task = createTaskInfo(1)
+        task.baseIntent.setDataAndType(Uri.parse("file:///sdcard/Video/dis_vt.mp4"), "video/mp4")
+
+        packageUpdateController.onPackageUpdateRequested(listOf(task))
+
+        packageUpdateController.onPackageUpdateFinished(listOf(task))
+
+        val wct = getLatestWct(type = TRANSIT_CHANGE)
+        val launchedIntent = wct.getLaunchedIntent()
+
+        assertThat(launchedIntent?.data).isNull()
+        assertThat(launchedIntent?.type).isEqualTo("video/mp4")
     }
 
     @Test

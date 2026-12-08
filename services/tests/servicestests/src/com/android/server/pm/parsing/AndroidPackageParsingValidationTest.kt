@@ -20,12 +20,14 @@ import android.content.res.Validator
 import android.os.Environment
 import android.os.SystemProperties.PROP_VALUE_MAX
 import android.platform.test.annotations.Postsubmit
+import android.platform.test.ravenwood.RavenwoodRule
 import com.android.internal.R
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils
 import com.android.server.pm.PackageManagerService
 import com.google.common.truth.Truth.assertThat
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
@@ -36,21 +38,77 @@ import org.xmlpull.v1.XmlPullParserFactory
 @Postsubmit
 class AndroidPackageParsingValidationTest {
     companion object {
-        private val parser2 = PackageParserUtils.forParsingFileWithDefaults()
-        private val apks = ((PackageManagerService.SYSTEM_PARTITIONS)
-                .flatMap {
-                    listOfNotNull(it.privAppFolder, it.appFolder, it.overlayFolder)
-                } + File(Environment.getRootDirectory(), "framework"))
-                .flatMap {
-                    it.walkTopDown()
-                            .filter { file -> file.name.endsWith(".apk") }
-                            .toList()
-                }
-                .distinct()
+        private val bundledSystemApkNames = listOf(
+            "framework-res.apk",
+            "BackupRestoreConfirmation.apk",
+            "CarrierDefaultApp.apk",
+            "CompanionDeviceManager.apk",
+            "CredentialManager.apk",
+            "CustomizationBackup.apk",
+            "DataLeakPreventionApp.apk",
+            "DynamicSystemInstallationService.apk",
+            "EasterEgg.apk",
+            "EncryptedLocalTransport.apk",
+            "ExtShared.apk",
+            "ExternalStorageProvider.apk",
+            "FakeOemFeatures.apk",
+            "FusedLocation.apk",
+            "InputDevices.apk",
+            "LocalTransport.apk",
+            "PackageInstaller.apk",
+            "PrintRecommendationService.apk",
+            "PrintSpooler.apk",
+            "SettingsProvider.apk",
+            "SharedStorageBackup.apk",
+            "Shell.apk",
+            "SimAppDialog.apk",
+            "SoundPicker.apk",
+            "StatementService.apk",
+            "SystemUI.apk",
+            "AccessibilityMenu.apk",
+            "VirtualDeviceManager.apk",
+            "VpnDialogs.apk",
+            "WAPPushManager.apk",
+            "WallpaperBackup.apk",
+            "WallpaperCropper.apk",
+            "CameraExtensionsProxy.apk",
+            "PacProcessor.apk",
+            "ProxyHandler.apk",
+        )
+
+        private val parser2 = if (RavenwoodRule.isOnRavenwood()) TestPackageParser2() else PackageParserUtils.forParsingFileWithDefaults()
+        private val apks = if (RavenwoodRule.isOnRavenwood()) getTargetApksRavenwood() else getTargetApks()
         private val pullParser: XmlPullParser = run {
             val factory = XmlPullParserFactory.newInstance()
             factory.isNamespaceAware = true
             factory.newPullParser()
+        }
+
+        private fun getTargetApks(): List<File> {
+            return ((PackageManagerService.SYSTEM_PARTITIONS)
+                .flatMap {
+                    listOfNotNull(it.privAppFolder, it.appFolder, it.overlayFolder)
+                } + File(Environment.getRootDirectory(), "framework"))
+                .flatMap {
+                    it.walkTopDown().filter { file -> file.name.endsWith(".apk") }.toList()
+                }.distinct()
+        }
+
+        private fun getTargetApksRavenwood(): List<File> {
+            val tempDir = Files.createTempDirectory("ravenwood_parsed_system_apks").toFile()
+            tempDir.deleteOnExit()
+            val extracted = mutableListOf<File>()
+            val classLoader = AndroidPackageParsingValidationTest::class.java.classLoader
+            for (apkName in bundledSystemApkNames) {
+                val stream = classLoader?.getResourceAsStream(apkName)
+                    ?: classLoader?.getResourceAsStream("/$apkName")
+                checkNotNull(stream) { "failed to load resource $apkName" }
+                val file = File(tempDir, apkName)
+                file.outputStream().use { out -> stream.copyTo(out) }
+                extracted.add(file)
+                file.deleteOnExit()
+            }
+            return extracted
         }
     }
 
@@ -158,6 +216,20 @@ class AndroidPackageParsingValidationTest {
         validateTagCount("activity-alias", 4000, tag)
         validateTagCount("provider", 8000, tag)
         validateTagCount("activity", 30000, tag)
+        validateTagCount("processes", 1, tag)
+    }
+
+    @Test
+    fun parseProcessesTag() {
+        val tag = "processes"
+        validateTagCount("process", 20, tag)
+    }
+
+    @Test
+    fun parseProcessTag() {
+        val tag = "process"
+        validateTagAttr(tag, "name", R.styleable.AndroidManifestProcess_name, 1024)
+        validateTagAttr(tag, "process", R.styleable.AndroidManifestProcess_process, 1024)
     }
 
     @Test
@@ -552,8 +624,8 @@ class AndroidPackageParsingValidationTest {
     fun totalMetadataValuesExceedMax_shouldFail() {
         val value = "x".repeat(8192)
         var tags = ""
-        repeat(32) { index ->
-            tags += "<meta-data name=\"name$index\" value=\"$value\" />"
+        repeat(31) { index ->
+            tags += "<meta-data name=\"%256d\" value=\"$value\" />".format(index)
         }
         var xml = "<application>$tags</application>"
         try {
@@ -570,7 +642,7 @@ class AndroidPackageParsingValidationTest {
                 "Failed to parse component meta-data when values have not exceeded max allowed"
             )
         }
-        tags += "<meta-data name=\"last\" value=\"x\" />"
+        tags += "<meta-data name=\"last\" value=\"%s\" />".format("x".repeat(253))
         xml = "<application>$tags</application>"
         var e = assertThrows(SecurityException::class.java) {
             parseXmlForMetadata(xml)
@@ -761,8 +833,9 @@ class AndroidPackageParsingValidationTest {
             val type = pullParser.next()
             validator.validate(pullParser)
             if (type == XmlPullParser.START_TAG && pullParser.getName().equals("meta-data")) {
-                val name = "value"
-                val value = pullParser.getAttributeValue("", name)
+                val name = pullParser.getAttributeValue("", "name")
+                val value = pullParser.getAttributeValue("", "value")
+                validator.validateStrAttr(pullParser, "name", name)
                 validator.validateStrAttr(pullParser, "value", value)
             }
         } while (type != XmlPullParser.END_DOCUMENT)
@@ -775,8 +848,13 @@ class AndroidPackageParsingValidationTest {
             val type = pullParser.next()
             validator.validate(pullParser)
             if (type == XmlPullParser.START_TAG && pullParser.getName().equals("meta-data")) {
-                val name = "value"
-                val value = pullParser.getAttributeValue("", name)
+                val name = pullParser.getAttributeValue("", "name")
+                val value = pullParser.getAttributeValue("", "value")
+                validator.validateResStrAttr(
+                    pullParser,
+                    R.styleable.AndroidManifestMetaData_name,
+                    name
+                )
                 validator.validateResStrAttr(
                     pullParser,
                     R.styleable.AndroidManifestMetaData_value,

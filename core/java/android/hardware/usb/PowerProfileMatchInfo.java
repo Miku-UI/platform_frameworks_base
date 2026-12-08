@@ -19,22 +19,19 @@ package android.hardware.usb;
 import static android.hardware.usb.PowerProfileInfo.POWER_PROFILE_ERROR_FIELD_NOT_SUPPORTED;
 
 import android.annotation.CheckResult;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
-import android.hardware.usb.flags.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
 
 /**
  * Describes PowerProfileMatchInfo
- *
- * @hide
  */
-@FlaggedApi(Flags.FLAG_ENABLE_POWER_PROFILE_REPORTING)
+@Hide
 public final class PowerProfileMatchInfo implements Parcelable {
     private final int mPortIndex;
     private final int mPartnerIndex;
@@ -44,7 +41,7 @@ public final class PowerProfileMatchInfo implements Parcelable {
     private final int mMaxCurrentMa;
     private final int mMaxPowerMw;
 
-    /** @hide */
+    @Hide
     public PowerProfileMatchInfo(Builder builder) {
         mPortIndex = builder.mPortIndex;
         mPartnerIndex = builder.mPartnerIndex;
@@ -55,37 +52,37 @@ public final class PowerProfileMatchInfo implements Parcelable {
         mMaxPowerMw = builder.mMaxPowerMw;
     }
 
-    /** @hide */
+    @Hide
     public int getPortIndex() {
         return mPortIndex;
     }
 
-    /** @hide */
+    @Hide
     public int getPartnerIndex() {
         return mPartnerIndex;
     }
 
-    /** @hide */
+    @Hide
     public int getMinVoltageMv() {
         return mMinVoltageMv;
     }
 
-    /** @hide */
+    @Hide
     public int getMaxVoltageMv() {
         return mMaxVoltageMv;
     }
 
-    /** @hide */
+    @Hide
     public int getMinCurrentMa() {
         return mMinCurrentMa;
     }
 
-    /** @hide */
+    @Hide
     public int getMaxCurrentMa() {
         return mMaxCurrentMa;
     }
 
-    /** @hide */
+    @Hide
     public int getMaxPowerMw() {
         return mMaxPowerMw;
     }
@@ -153,7 +150,7 @@ public final class PowerProfileMatchInfo implements Parcelable {
         return mString.toString();
     }
 
-    /** @hide */
+    @Hide
     public static final class Builder {
         private int mPortIndex;
         private int mPartnerIndex;

@@ -22,6 +22,9 @@ import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_CALLE
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_CALLED__API_STATUS__NO_TEMPERATURE;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_CALLED__API_STATUS__NO_TEMPERATURE_THRESHOLD;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_CALLED__API_STATUS__SUCCESS;
+import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__LISTENER_REGISTRATION;
+import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__TEMP_CHANGED;
+import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__THRESHOLD_CHANGED;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_INFO;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_THRESHOLDS;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_THRESHOLDS_CALLED__API_STATUS__FEATURE_NOT_SUPPORTED;
@@ -29,10 +32,8 @@ import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_THRES
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_THRESHOLDS_CALLED__API_STATUS__SUCCESS;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_STATUS_CALLED__API_STATUS__HAL_NOT_READY;
 import static com.android.internal.util.FrameworkStatsLog.THERMAL_STATUS_CALLED__API_STATUS__SUCCESS;
-import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__TEMP_CHANGED;
-import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__THRESHOLD_CHANGED;
-import static com.android.internal.util.FrameworkStatsLog.THERMAL_HEADROOM_LISTENER_DATA_REPORTED__CALLBACK_TYPE__LISTENER_REGISTRATION;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.StatsManager;
@@ -80,7 +81,6 @@ import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.EventLogTags;
 import com.android.server.FgThread;
-import com.android.server.LocalServices;
 import com.android.server.SystemService;
 
 import java.io.FileDescriptor;
@@ -99,9 +99,8 @@ import java.util.stream.Collectors;
 /**
  * This is a system service that listens to HAL thermal events and dispatch those to listeners.
  * <p>The service will also trigger actions based on severity of the throttling status.</p>
- *
- * @hide
  */
+@Hide
 public class ThermalManagerService extends SystemService {
     private static final String TAG = ThermalManagerService.class.getSimpleName();
 
@@ -501,7 +500,7 @@ public class ThermalManagerService extends SystemService {
         if (DEBUG) {
             Slog.d(TAG, "Temperature changed: " + temperature);
         }
-        if (sendCallback && Flags.allowThermalThresholdsCallback()
+        if (sendCallback
                 && temperature.getType() == Temperature.TYPE_SKIN) {
             synchronized (mLock) {
                 if (mThermalHeadroomListeners.getRegisteredCallbackCount() == 0) {
@@ -1347,10 +1346,8 @@ public class ThermalManagerService extends SystemService {
 
                     @Override
                     public void notifyThresholdChanged(TemperatureThreshold threshold) {
-                        if (Flags.allowThermalThresholdsCallback()) {
-                            if (threshold.type == TemperatureType.SKIN) {
-                                mCallback.onThresholdChanged(threshold);
-                            }
+                        if (threshold.type == TemperatureType.SKIN) {
+                            mCallback.onThresholdChanged(threshold);
                         }
                     }
 
@@ -2288,16 +2285,17 @@ public class ThermalManagerService extends SystemService {
                 }
                 if (threshold > 0) {
                     try {
-                        final float forecastTemperature =
-                                mHalWrapper.forecastSkinTemperature(forecastSeconds);
+                        final float normalizedForecastTemperature = normalizeTemperature(
+                                        mHalWrapper.forecastSkinTemperature(forecastSeconds),
+                                        threshold);
                         FrameworkStatsLog.write(THERMAL_HEADROOM_CALLED,
                                 /* uid= */ Binder.getCallingUid(),
                                 /* status= */ THERMAL_HEADROOM_CALLED__API_STATUS__SUCCESS,
-                                /* value= */ Float.NaN,
+                                /* value= */ normalizedForecastTemperature,
                                 /* forecastSeconds= */ forecastSeconds,
                                 /* isFromCache= */ false,
                                 /* isHalSkinForecastSupported= */ true);
-                        return normalizeTemperature(forecastTemperature, threshold);
+                        return normalizedForecastTemperature;
                     } catch (UnsupportedOperationException e) {
                         Slog.wtf(TAG, "forecastSkinTemperature returns unsupported");
                     } catch (Exception e) {
@@ -2335,8 +2333,6 @@ public class ThermalManagerService extends SystemService {
 
                 if (mCachedHeadrooms.contains(forecastSeconds)) {
                     float headroom = mCachedHeadrooms.get(forecastSeconds);
-                    // TODO(b/360486877): add new API status enum or a new atom field to
-                    //                    differentiate success from reading cache or not
                     FrameworkStatsLog.write(THERMAL_HEADROOM_CALLED,
                             /* uid= */ Binder.getCallingUid(),
                             /* status= */ THERMAL_HEADROOM_CALLED__API_STATUS__SUCCESS,
@@ -2370,8 +2366,6 @@ public class ThermalManagerService extends SystemService {
                     if (samples.size() < MINIMUM_SAMPLE_COUNT) {
                         if (mSamples.size() == 1 && mCachedHeadrooms.contains(0)) {
                             // if only one sensor name exists, then try reading the cache
-                            // TODO(b/360486877): add new API status enum or a new atom field to
-                            //                    differentiate success from reading cache or not
                             float headroom = mCachedHeadrooms.get(0);
                             FrameworkStatsLog.write(THERMAL_HEADROOM_CALLED,
                                     /* uid= */ Binder.getCallingUid(),

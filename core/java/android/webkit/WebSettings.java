@@ -17,8 +17,10 @@
 package android.webkit;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledAfter;
@@ -118,8 +120,9 @@ public abstract class WebSettings {
         }
 
         /**
-         * @hide Only for use by WebViewProvider implementations
+         * Only for use by WebViewProvider implementations
          */
+        @Hide
         public int getValue() {
             return value;
         }
@@ -127,7 +130,7 @@ public abstract class WebSettings {
         int value;
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "LOAD_" }, value = {
             LOAD_DEFAULT,
             LOAD_NORMAL,
@@ -144,8 +147,6 @@ public abstract class WebSettings {
      * appropriate.
      *
      * Refer to {@link #setAlgorithmicDarkeningAllowed} for detail.
-     *
-     * @hide
      */
     @ChangeId
     @EnabledSince(targetSdkVersion = android.os.Build.VERSION_CODES.TIRAMISU)
@@ -161,12 +162,9 @@ public abstract class WebSettings {
      *
      * See https://developers.google.com/privacy-sandbox/protections/user-agent
      * for details related to User-Agent Reduction.
-     *
-     * @hide
      */
     @ChangeId
     @EnabledAfter(targetSdkVersion = android.os.Build.VERSION_CODES.BAKLAVA)
-    @FlaggedApi(android.webkit.Flags.FLAG_USER_AGENT_REDUCTION)
     @SystemApi
     public static final long ENABLE_USER_AGENT_REDUCTION = 371034303L;
 
@@ -260,7 +258,7 @@ public abstract class WebSettings {
      */
     public static final int MIXED_CONTENT_COMPATIBILITY_MODE = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "FORCE_DARK_" }, value = {
             FORCE_DARK_OFF,
             FORCE_DARK_AUTO,
@@ -305,7 +303,6 @@ public abstract class WebSettings {
      * is {@code false}.
      *
      * @deprecated This method is now obsolete.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -318,7 +315,6 @@ public abstract class WebSettings {
      * @return whether dumping the navigation cache is enabled
      * @see #setNavDump
      * @deprecated This method is now obsolete.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -496,7 +492,6 @@ public abstract class WebSettings {
      * internal pattern. Default is {@code true}.
      *
      * @deprecated This method is now obsolete.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -509,7 +504,6 @@ public abstract class WebSettings {
      *
      * @see #setUseWebViewBackgroundForOverscrollBackground
      * @deprecated This method is now obsolete.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -582,7 +576,6 @@ public abstract class WebSettings {
     /**
      * Sets policy for third party cookies.
      * Developers should access this via {@link CookieManager#setShouldAcceptThirdPartyCookies}.
-     * @hide Internal API.
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -591,7 +584,6 @@ public abstract class WebSettings {
     /**
      * Gets policy for third party cookies.
      * Developers should access this via {@link CookieManager#getShouldAcceptThirdPartyCookies}.
-     * @hide Internal API
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -686,8 +678,8 @@ public abstract class WebSettings {
      * it now has no effect.
      *
      * @deprecated This setting now has no effect.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public void setUseDoubleTree(boolean use) {
@@ -699,8 +691,8 @@ public abstract class WebSettings {
      * it now has no effect.
      *
      * @deprecated This setting now has no effect.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public boolean getUseDoubleTree() {
@@ -719,7 +711,6 @@ public abstract class WebSettings {
      *
      * @param ua the integer code for the user-agent string
      * @deprecated Please use {@link #setUserAgentString} instead.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -738,7 +729,6 @@ public abstract class WebSettings {
      * @return the integer code for the user-agent string
      * @see #setUserAgent
      * @deprecated Please use {@link #getUserAgentString} instead.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR1}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -1110,7 +1100,6 @@ public abstract class WebSettings {
      * @param flag {@code true} if plugins should be enabled
      * @deprecated This method has been deprecated in favor of
      *             {@link #setPluginState}
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR2}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -1139,8 +1128,8 @@ public abstract class WebSettings {
      * @param pluginsPath a String path to the directory containing plugins
      * @deprecated This method is no longer used as plugins are loaded from
      *             their own APK via the system's package manager.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR2}
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public void setPluginsPath(String pluginsPath) {
@@ -1181,14 +1170,11 @@ public abstract class WebSettings {
      * {@link #setAppCachePath}.
      *
      * @param flag {@code true} if the WebView should enable Application Caches
-     * @deprecated The Application Cache API is deprecated and this method will
-     *             become a no-op on all Android versions once support is
-     *             removed in Chromium. Consider using Service Workers instead.
-     *             See https://web.dev/appcache-removal/ for more information.
-     * @removed The Application Cache API is no longer supported and this method
-     *          is a no-op on WebView 95 and later. Consider using Service Workers
-     *          instead. See https://web.dev/appcache-removal/ for more information.
+     * @deprecated The Application Cache API is deprecated and this method
+     *             is a no-op on WebView 95 and later. Consider using Service Workers
+     *             instead. See https://web.dev/appcache-removal/ for more information.
      */
+    @RemovedFromApi
     @Deprecated
     public void setAppCacheEnabled(boolean flag) {}
 
@@ -1201,14 +1187,11 @@ public abstract class WebSettings {
      * @param appCachePath a String path to the directory containing
      *                     Application Caches files.
      * @see #setAppCacheEnabled
-     * @deprecated The Application Cache API is deprecated and this method will
-     *             become a no-op on all Android versions once support is
-     *             removed in Chromium. Consider using Service Workers instead.
-     *             See https://web.dev/appcache-removal/ for more information.
-     * @removed The Application Cache API is no longer supported and this method
-     *          is a no-op on WebView 95 and later. Consider using Service Workers
-     *          instead. See https://web.dev/appcache-removal/ for more information.
+     * @deprecated The Application Cache API is deprecated and this method
+     *             is a no-op on WebView 95 and later. Consider using Service Workers
+     *             instead. See https://web.dev/appcache-removal/ for more information.
      */
+    @RemovedFromApi
     @Deprecated
     public void setAppCachePath(String appCachePath) {}
 
@@ -1222,8 +1205,8 @@ public abstract class WebSettings {
      *
      * @param appCacheMaxSize the maximum size in bytes
      * @deprecated Quota is managed automatically; this method is a no-op.
-     * @removed Quota is managed automatically; this method is a no-op.
      */
+    @RemovedFromApi
     @Deprecated
     public void setAppCacheMaxSize(long appCacheMaxSize) {}
 
@@ -1337,7 +1320,6 @@ public abstract class WebSettings {
      * @return {@code true} if plugins are enabled
      * @see #setPluginsEnabled
      * @deprecated This method has been replaced by {@link #getPluginState}
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR2}
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -1363,8 +1345,8 @@ public abstract class WebSettings {
      * @return an empty string
      * @deprecated This method is no longer used as plugins are loaded from
      * their own APK via the system's package manager.
-     * @hide Since API level {@link android.os.Build.VERSION_CODES#JELLY_BEAN_MR2}
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public String getPluginsPath() {
@@ -1537,7 +1519,6 @@ public abstract class WebSettings {
      * </ul>
      * This is not an exhaustive set of constraints and it may vary with new versions of the
      * WebView.
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -1548,7 +1529,6 @@ public abstract class WebSettings {
      *
      * @return {@code true} if WebView uses a video overlay for embedded encrypted video.
      * @see #setVideoOverlayForEmbeddedEncryptedVideoEnabled
-     * @hide
      */
     @SuppressWarnings("HiddenAbstractMethod")
     @SystemApi
@@ -1731,9 +1711,7 @@ public abstract class WebSettings {
         return false;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(flag = true, prefix = { "MENU_ITEM_" }, value = {
             MENU_ITEM_NONE,
             MENU_ITEM_SHARE,

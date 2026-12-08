@@ -16,9 +16,8 @@
 
 package android.app.appfunctions;
 
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER;
-
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.AppInteractionAttribution;
@@ -36,7 +35,6 @@ import java.util.Objects;
  * <p>Use {@link AppFunctionMetadata} to construct a {@link ExecuteAppFunctionRequest} that
  * correctly targets an app function.
  */
-@FlaggedApi(FLAG_ENABLE_APP_FUNCTION_MANAGER)
 public final class ExecuteAppFunctionRequest implements Parcelable {
     @NonNull
     public static final Creator<ExecuteAppFunctionRequest> CREATOR =
@@ -55,10 +53,8 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
                     if (Flags.enableAppInteractionApi()) {
                         attribution = parcel.readTypedObject(AppInteractionAttribution.CREATOR);
                     }
-                    AppFunctionActivityId activityId = null;
-                    if (Flags.enableDynamicAppFunctions()) {
-                        activityId = parcel.readTypedObject(AppFunctionActivityId.CREATOR);
-                    }
+                    AppFunctionActivityId activityId =
+                            parcel.readTypedObject(AppFunctionActivityId.CREATOR);
                     return new ExecuteAppFunctionRequest(
                             targetPackageName,
                             functionIdentifier,
@@ -167,9 +163,8 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
     /**
      * Returns a copy of this {@link ExecuteAppFunctionRequest} without the {@link
      * AppInteractionAttribution}.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public ExecuteAppFunctionRequest copyWithoutAttribution() {
         return new ExecuteAppFunctionRequest(
@@ -191,7 +186,6 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
      * <p>If this returns {@code null}, the request targets an app function that is not {@link
      * AppFunctionMetadata#SCOPE_ACTIVITY}.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
     @Nullable
     public AppFunctionActivityId getActivityId() {
         return mActivityId;
@@ -199,9 +193,8 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
 
     /**
      * Returns the size of the request in bytes.
-     *
-     * @hide
      */
+    @Hide
     public int getRequestDataSize() {
         return mTargetPackageName.getBytes().length
                 + mFunctionIdentifier.getBytes().length
@@ -218,9 +211,7 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
         if (Flags.enableAppInteractionApi()) {
             dest.writeTypedObject(mAttribution, flags);
         }
-        if (Flags.enableDynamicAppFunctions()) {
-            dest.writeTypedObject(mActivityId, flags);
-        }
+        dest.writeTypedObject(mActivityId, flags);
     }
 
     @Override
@@ -260,7 +251,6 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
          * @param appFunctionName The {@link AppFunctionName} of the target app function. See {@link
          *     AppFunctionMetadata#getName} for how to determine this value.
          */
-        @FlaggedApi(Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
         public Builder(@NonNull AppFunctionName appFunctionName) {
             Objects.requireNonNull(appFunctionName);
             mTargetPackageName = appFunctionName.getPackageName();
@@ -328,7 +318,6 @@ public final class ExecuteAppFunctionRequest implements Parcelable {
          *
          * @param activityId The activity identifier to associate with this request.
          */
-        @FlaggedApi(Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
         @NonNull
         public Builder setActivityId(@Nullable AppFunctionActivityId activityId) {
             mActivityId = activityId;

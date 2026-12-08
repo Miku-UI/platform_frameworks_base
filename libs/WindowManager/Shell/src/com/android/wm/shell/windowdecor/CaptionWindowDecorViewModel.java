@@ -24,7 +24,7 @@ import static android.content.pm.PackageManager.FEATURE_PC;
 import static android.provider.Settings.Global.DEVELOPMENT_FORCE_DESKTOP_MODE_ON_EXTERNAL_DISPLAYS;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 
-import static com.android.wm.shell.windowdecor.DragPositioningCallbackUtility.getInputMethodFromMotionEvent;
+import static com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility.getInputMethodFromMotionEvent;
 
 import android.annotation.NonNull;
 import android.app.ActivityManager.RunningTaskInfo;
@@ -74,6 +74,9 @@ import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallback;
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility;
+import com.android.wm.shell.windowdecor.dragresize.FluidResizeTaskPositioner;
 import com.android.wm.shell.windowdecor.extension.TaskInfoKt;
 
 /**
@@ -389,7 +392,11 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         private final int mDisplayId;
 
         private int mDragPointerId = -1;
+        // Tracks if user physically dragged past touch slop.
         private boolean mIsDragging;
+        // Tracks if WM drag session started. Can be true even if user hasn't moved
+        // (mIsDragging is false).
+        private boolean mDragPositioningStarted;
 
         private CaptionTouchEventListener(
                 RunningTaskInfo taskInfo,
@@ -406,7 +413,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
         public void onClick(View v) {
             final int id = v.getId();
             if (id == R.id.close_window) {
-                mTaskOperations.closeTask(mTaskToken);
+                mTaskOperations.closeTask(mTaskToken, mTaskId);
             } else if (id == R.id.back_button) {
                 mTaskOperations.injectBackKey(mDisplayId);
             } else if (id == R.id.minimize_window) {
@@ -502,6 +509,7 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                     mDragPositioningCallback.onDragPositioningStart(
                             0 /* ctrlType */, e.getDisplayId(), e.getRawX(0), e.getRawY(0),
                             getInputMethodFromMotionEvent(e));
+                    mDragPositioningStarted = true;
                     mIsDragging = false;
                     return false;
                 }
@@ -525,6 +533,10 @@ public class CaptionWindowDecorViewModel implements WindowDecorViewModel, FocusT
                         mDragPointerId = e.getPointerId(0);
                     }
                     final int dragPointerIdx = e.findPointerIndex(mDragPointerId);
+                    if (!mDragPositioningStarted) {
+                        return false;
+                    }
+                    mDragPositioningStarted = false;
                     final Rect newTaskBounds = mDragPositioningCallback.onDragPositioningEnd(
                             e.getDisplayId(),
                             e.getRawX(dragPointerIdx), e.getRawY(dragPointerIdx));

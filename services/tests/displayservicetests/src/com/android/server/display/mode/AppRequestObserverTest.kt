@@ -27,8 +27,6 @@ import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.internal.R
 import com.android.server.display.ModeRequestManager
-import com.android.server.display.feature.DisplayManagerFlags
-import com.android.server.display.feature.flags.Flags
 import com.android.server.display.mode.DisplayModeDirector.DisplayDeviceConfigProvider
 import com.android.server.display.mode.RefreshRateVote.RenderVote
 import com.android.server.testutils.TestHandler
@@ -49,7 +47,6 @@ class AppRequestObserverTest {
 
     private lateinit var context: Context
     private val mockInjector = mock<DisplayModeDirector.Injector>()
-    private val mockFlags = mock<DisplayManagerFlags>()
     private val mockDisplayDeviceConfigProvider = mock<DisplayDeviceConfigProvider>()
     private val mockModeRequestManager = mock<ModeRequestManager>()
 
@@ -65,14 +62,13 @@ class AppRequestObserverTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_CONFIGURE_APP_RESOLUTION_CHANGE)
     fun testAppRequestVotes(@TestParameter testCase: AppRequestTestCase) {
         mContext.getOrCreateTestableResources().addOverride(
             R.bool.config_appResolutionSwitchVoteDisabled,
             false
         )
         val displayModeDirector = DisplayModeDirector(
-            mContext, testHandler, mockInjector, mockFlags,
+            mContext, testHandler, mockInjector,
             mockDisplayDeviceConfigProvider, mockModeRequestManager)
         val modes = arrayOf(
             Display.Mode(1, 1000, 1000, 60f),
@@ -112,8 +108,12 @@ class AppRequestObserverTest {
 
     @Test
     fun testAppRequestVote_externalDisplay() {
+        mContext.getOrCreateTestableResources().addOverride(
+            com.android.internal.R.bool.config_appExternalDisplayBaseModeRefreshRateVoteEnabled,
+            true)
+
         val displayModeDirector = DisplayModeDirector(
-            context, testHandler, mockInjector, mockFlags,
+            mContext, testHandler, mockInjector,
             mockDisplayDeviceConfigProvider, mockModeRequestManager)
         val modes = arrayOf(
             Display.Mode(1, 1000, 1000, 60f),
@@ -145,13 +145,12 @@ class AppRequestObserverTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_CONFIGURE_APP_RESOLUTION_CHANGE)
     fun testAppResolutionSwitch_voteSizeAcknowledged_picksCorrectResolution() {
         mContext.getOrCreateTestableResources().addOverride(
             R.bool.config_appResolutionSwitchVoteDisabled,
             false)
         val displayModeDirector = DisplayModeDirector(
-            mContext, testHandler, mockInjector, mockFlags,
+            mContext, testHandler, mockInjector,
             mockDisplayDeviceConfigProvider, mockModeRequestManager)
         val modes = arrayOf(
             Display.Mode(1, 1000, 1000, 60f),
@@ -174,13 +173,12 @@ class AppRequestObserverTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_CONFIGURE_APP_RESOLUTION_CHANGE)
     fun testAppResolutionSwitch_voteSizeNotAcknowledged_appRequestIgnored() {
         mContext.getOrCreateTestableResources().addOverride(
             R.bool.config_appResolutionSwitchVoteDisabled,
             true)
         val displayModeDirector = DisplayModeDirector(
-            mContext, testHandler, mockInjector, mockFlags,
+            mContext, testHandler, mockInjector,
             mockDisplayDeviceConfigProvider, mockModeRequestManager)
         val modes = arrayOf(
             Display.Mode(1, 1000, 1000, 60f),
@@ -199,6 +197,44 @@ class AppRequestObserverTest {
         val sizeVote = displayModeDirector.getVote(Display.DEFAULT_DISPLAY,
             Vote.PRIORITY_APP_REQUEST_SIZE)
         assertThat(sizeVote).isNull()
+    }
+
+    @Test
+    fun testAppRequestVote_externalDisplay_refreshRateModeChangeIgnored() {
+        mContext.getOrCreateTestableResources().addOverride(
+            R.bool.config_appExternalDisplayBaseModeRefreshRateVoteEnabled,
+            false)
+
+        val displayModeDirector = DisplayModeDirector(
+            mContext, testHandler, mockInjector,
+            mockDisplayDeviceConfigProvider, mockModeRequestManager)
+        val modes = arrayOf(
+            Display.Mode(1, 1000, 1000, 60f),
+            Display.Mode(2, 1000, 1000, 90f),
+        )
+
+        displayModeDirector.injectSupportedModesByDisplay(
+            SparseArray<Array<Display.Mode>>().apply {
+                append(Display.DEFAULT_DISPLAY, modes)
+            })
+        displayModeDirector.injectDefaultModeByDisplay(SparseArray<Display.Mode>().apply {
+            append(Display.DEFAULT_DISPLAY, modes[0])
+        })
+        displayModeDirector.addExternalDisplayId(Display.DEFAULT_DISPLAY)
+
+        displayModeDirector.appRequestObserver.setAppRequest(Display.DEFAULT_DISPLAY, 1, 0f, 0f, 0f)
+
+        val baseModeVote = displayModeDirector.getVote(Display.DEFAULT_DISPLAY,
+            Vote.PRIORITY_APP_REQUEST_BASE_MODE_REFRESH_RATE)
+        assertThat(baseModeVote).isNull()
+
+        val sizeVote = displayModeDirector.getVote(Display.DEFAULT_DISPLAY,
+            Vote.PRIORITY_APP_REQUEST_SIZE)
+        assertThat(sizeVote).isNull()
+
+        val renderRateVote = displayModeDirector.getVote(Display.DEFAULT_DISPLAY,
+            Vote.PRIORITY_APP_REQUEST_RENDER_FRAME_RATE_RANGE)
+        assertThat(renderRateVote).isNull()
     }
 
     enum class AppRequestTestCase(

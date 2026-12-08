@@ -18,7 +18,9 @@ package com.android.wm.shell.shared;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.app.WindowConfiguration.ROTATION_UNDEFINED;
 import static android.view.RemoteAnimationTarget.MODE_CHANGING;
 import static android.view.RemoteAnimationTarget.MODE_CLOSING;
 import static android.view.RemoteAnimationTarget.MODE_OPENING;
@@ -34,6 +36,7 @@ import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TransitionInfo.FLAG_CHANGED_INTERACTIVE;
 import static android.window.TransitionInfo.FLAG_FIRST_CUSTOM;
+import static android.window.TransitionInfo.FLAG_INVISIBLE;
 import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
@@ -47,13 +50,16 @@ import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.app.WindowConfiguration;
+import android.graphics.PointF;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.util.ArrayMap;
 import android.util.SparseBooleanArray;
 import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.window.TransitionInfo;
+import android.window.WindowAnimationState;
 
 import java.util.List;
 import java.util.function.Predicate;
@@ -98,6 +104,13 @@ public class TransitionUtil {
     /** Returns {@code true} if the transition is closing mode. */
     public static boolean isClosingMode(@TransitionInfo.TransitionMode int mode) {
         return mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK;
+    }
+
+    /** Returns {@code true} if the container is visible at the end of the transition. */
+    public static boolean isVisibleAtEnd(@NonNull TransitionInfo.Change change) {
+        @TransitionInfo.TransitionMode final int mode = change.getMode();
+        return isOpeningMode(mode)
+                || (mode == TRANSIT_CHANGE && !change.hasAnyFlag(FLAG_INVISIBLE));
     }
 
     /** Returns {@code true} if the transition has a display change. */
@@ -160,8 +173,18 @@ public class TransitionUtil {
      * task's visual representation and don't need an animation, but do not prevent them either.
      */
     public static boolean isStationary(TransitionInfo.Change change) {
+        return isStationaryIgnoringFlags(change)
+                && (change.getFlags() & (FLAG_MOVED_TO_TOP | FLAG_CHANGED_INTERACTIVE)) != 0;
+    }
+
+    /**
+     * Returns `true` if a `change` is stationary, ignoring any Change flags.
+     *
+     * Stationary changes are those that do not change task's visual representation and don't need
+     * an animation, but do not prevent them either.
+     */
+    public static boolean isStationaryIgnoringFlags(TransitionInfo.Change change) {
         return change.getMode() == TRANSIT_CHANGE
-                && (change.getFlags() & (FLAG_MOVED_TO_TOP | FLAG_CHANGED_INTERACTIVE)) != 0
                 && change.getStartAbsBounds().equals(change.getEndAbsBounds())
                 && (change.getLastParent() == null
                 || change.getLastParent().equals(change.getParent()))
@@ -208,7 +231,16 @@ public class TransitionUtil {
     }
 
     /**
-     * Checks if the transition contains a change transitioning to the Home task on the
+     * Returns true if the task is Home or Recents.
+     */
+    public static boolean isHomeOrRecentsTask(@Nullable ActivityManager.RunningTaskInfo taskInfo) {
+        if (taskInfo == null) return false;
+        final int activityType = taskInfo.getActivityType();
+        return activityType == ACTIVITY_TYPE_HOME || activityType == ACTIVITY_TYPE_RECENTS;
+    }
+
+    /**
+     * Checks if the transition contains a change transitioning to the Home or Recents on the
      * specific display.
      *
      * <p>Note: In Shell, a "Go Home" transition from split-screen is often handled within
@@ -216,15 +248,15 @@ public class TransitionUtil {
      * transitions so split-screen can coordinate its state (like suppressing local dimming) during
      * the animation to Home.
      */
-    public static boolean isHomeTransitionEndingOnDisplay(@Nullable TransitionInfo info,
-            int displayId) {
+    public static boolean isHomeOrRecentsTransitionEndingOnDisplay(@Nullable TransitionInfo info,
+                    int displayId) {
         if (info == null || info.getChanges() == null) {
             return false;
         }
         for (int i = 0; i < info.getChanges().size(); ++i) {
             final TransitionInfo.Change change = info.getChanges().get(i);
-            if (change.getEndDisplayId() == displayId && change.getTaskInfo() != null
-                    && change.getTaskInfo().getActivityType() == ACTIVITY_TYPE_HOME) {
+            if (change.getEndDisplayId() == displayId
+                    && isHomeOrRecentsTask(change.getTaskInfo())) {
                 return true;
             }
         }
@@ -363,9 +395,7 @@ public class TransitionUtil {
                 return zSplitLine + numChanges - order;
             }
         } else if (mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK) {
-            if (isOpening || change.hasFlags(FLAG_IS_WALLPAPER)
-                    || (com.android.window.flags.Flags.keepShowWallpaperOnBottom()
-                    && change.hasFlags(FLAG_SHOW_WALLPAPER))) {
+            if (isOpening || change.hasAnyFlag(FLAG_IS_WALLPAPER | FLAG_SHOW_WALLPAPER)) {
                 // put on bottom and leave visible
                 return zSplitLine - order;
             } else {
@@ -658,5 +688,128 @@ public class TransitionUtil {
     public static TransitionInfo.Root getRootFor(@NonNull TransitionInfo.Change change,
             @NonNull TransitionInfo info) {
         return info.getRoot(rootIndexFor(change, info));
+    }
+
+    /**
+     * Finds the first display change in the transition info.
+     */
+    @Nullable
+    public static TransitionInfo.Change getFirstDisplayChange(@NonNull TransitionInfo info) {
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            if (change.hasFlags(FLAG_IS_DISPLAY)) {
+                return change;
+            }
+        }
+        return null;
+    }
+
+    /** Returns {@code true} if the change is a display rotation. */
+    public static boolean hasDisplayRotation(@NonNull TransitionInfo.Change change) {
+        return change.hasFlags(FLAG_IS_DISPLAY)
+                && change.getStartRotation() != ROTATION_UNDEFINED
+                && change.getEndRotation() != ROTATION_UNDEFINED
+                && change.getStartRotation() != change.getEndRotation();
+    }
+
+    /**
+     * Checks if there is a density change in any of the active tasks in the transition.
+     */
+    public static boolean hasDensityChange(@NonNull TransitionInfo info, int startDensity) {
+        for (int i = 0; i < info.getChanges().size(); ++i) {
+            final TransitionInfo.Change change = info.getChanges().get(i);
+            if (change.getTaskInfo() != null && !isClosingMode(change.getMode())) {
+                if (change.getTaskInfo().configuration.densityDpi != startDensity) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Checks if the physical size of the display changed (ignoring rotation). */
+    public static boolean isDisplayResized(@NonNull TransitionInfo.Change displayChange) {
+        final Rect start = displayChange.getStartAbsBounds();
+        final Rect end = displayChange.getEndAbsBounds();
+        return Math.min(start.width(), start.height()) != Math.min(end.width(), end.height())
+                || Math.max(start.width(), start.height()) != Math.max(end.width(), end.height());
+    }
+
+    /** Checks if there are any display property changes (rotation, resize, or density). */
+    public static boolean hasDisplayPropertyChange(@NonNull TransitionInfo info, int startDensity) {
+        final TransitionInfo.Change displayChange = getFirstDisplayChange(info);
+        if (displayChange == null || displayChange.getMode() != TRANSIT_CHANGE) {
+            return false;
+        }
+        return hasDisplayRotation(displayChange) || isDisplayResized(displayChange)
+                || hasDensityChange(info, startDensity) || displayChange.isCrossDisplay();
+    }
+
+    /**
+     * Checks if the transition is a "pure" display rotation on a specific display. This means:
+     * 1. It has a display rotation on the display.
+     * 2. It has NO display resize.
+     * 3. It has NO density change in active tasks.
+     */
+    public static boolean hasPureDisplayRotation(@NonNull TransitionInfo info, int startDensity) {
+        final TransitionInfo.Change displayChange = getFirstDisplayChange(info);
+        if (displayChange == null || displayChange.getMode() != TRANSIT_CHANGE
+                || displayChange.isCrossDisplay()) {
+            return false;
+        }
+        if (isDisplayResized(displayChange) || hasDensityChange(info, startDensity)) {
+            return false;
+        }
+        return hasDisplayRotation(displayChange);
+    }
+
+    /**
+     * @return true if the transition represents a focus-only adjustment.
+     */
+    public static boolean isFocusOnlyTransition(@NonNull TransitionInfo info) {
+        if (info.getType() != TRANSIT_TO_FRONT || info.getChanges().size() != 1) return false;
+        final LeafTaskFilter leafTaskFilter = new LeafTaskFilter(info);
+        final TransitionInfo.Change change = info.getChanges().getFirst();
+        return leafTaskFilter.test(change) && isStationaryIgnoringFlags(change);
+    }
+
+    /**
+     * Copies the content of {@code from} into {@code state}.
+     */
+    public static void copyState(@NonNull WindowAnimationState state,
+            @NonNull WindowAnimationState from) {
+        state.alpha = from.alpha;
+        state.bounds = new RectF(from.bounds);
+        state.topLeftRadius = from.topLeftRadius;
+        state.bottomLeftRadius = from.bottomLeftRadius;
+        state.topRightRadius = from.topRightRadius;
+        state.bottomRightRadius = from.bottomRightRadius;
+        state.timestamp = from.timestamp;
+        state.velocityPxPerMs = new PointF(from.velocityPxPerMs);
+        state.scale = from.scale;
+    }
+
+    /** Makes a new copy of {@code state}. */
+    @NonNull
+    public static WindowAnimationState copyOfState(@NonNull WindowAnimationState from) {
+        final WindowAnimationState state = new WindowAnimationState();
+        copyState(state, from);
+        return state;
+    }
+
+    /**
+     * Construct an anim state based on the starting state of {@code change}.
+     */
+    @NonNull
+    public static WindowAnimationState getStartAnimState(@NonNull TransitionInfo.Change change,
+            long timeMs) {
+        final WindowAnimationState state = new WindowAnimationState();
+        state.bounds = new RectF(change.getStartAbsBounds());
+        state.scale = 1.f;
+        state.velocityPxPerMs = new PointF(0.f, 0.f);
+        state.timestamp = timeMs;
+        // TODO: account for the reveal logic similar to setupStartState
+        state.alpha = isOpeningMode(change.getMode()) ? 0.f : 1.f;
+        return state;
     }
 }

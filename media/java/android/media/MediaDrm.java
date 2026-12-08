@@ -17,9 +17,11 @@
 package android.media;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.StringDef;
 import android.app.ActivityThread;
 import android.app.Application;
@@ -158,19 +160,17 @@ public final class MediaDrm implements AutoCloseable {
 
     /**
      * Specify no certificate type
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     public static final int CERTIFICATE_TYPE_NONE = 0;
 
     /**
      * Specify X.509 certificate type
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     public static final int CERTIFICATE_TYPE_X509 = 1;
 
-    /** @hide */
+    @Hide
     @IntDef({
         CERTIFICATE_TYPE_NONE,
         CERTIFICATE_TYPE_X509,
@@ -624,7 +624,7 @@ public final class MediaDrm implements AutoCloseable {
 
     }
 
-    /** @hide */
+    @Hide
     @IntDef({
         ErrorCodes.ERROR_NO_KEY,
         ErrorCodes.ERROR_KEY_EXPIRED,
@@ -676,16 +676,12 @@ public final class MediaDrm implements AutoCloseable {
         private final int mErrorCode, mVendorError, mOemError, mErrorContext;
         private final String mDiagnosticInfo;
 
-        /**
-         * @hide
-         */
+        @Hide
         public MediaDrmStateException(int errorCode, @Nullable String detailMessage) {
             this(detailMessage, errorCode, 0, 0, 0);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public MediaDrmStateException(String detailMessage, int errorCode,
                 int vendorError, int oemError, int errorContext) {
             super(detailMessage);
@@ -767,9 +763,7 @@ public final class MediaDrm implements AutoCloseable {
             this(detailMessage, errorCode, 0, 0, 0);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public SessionException(String detailMessage, int errorCode, int vendorError, int oemError,
                 int errorContext) {
             super(detailMessage);
@@ -796,7 +790,7 @@ public final class MediaDrm implements AutoCloseable {
          */
         public static final int ERROR_RESOURCE_CONTENTION = 1;
 
-        /** @hide */
+        @Hide
         @IntDef({
             ERROR_RESOURCE_CONTENTION,
         })
@@ -1069,7 +1063,7 @@ public final class MediaDrm implements AutoCloseable {
          */
         public static final int STATUS_USABLE_IN_FUTURE = 5;
 
-        /** @hide */
+        @Hide
         @IntDef({
             STATUS_USABLE,
             STATUS_EXPIRED,
@@ -1205,7 +1199,7 @@ public final class MediaDrm implements AutoCloseable {
      */
     public static final int EVENT_SESSION_RECLAIMED = 5;
 
-    /** @hide */
+    @Hide
     @IntDef({
         EVENT_PROVISION_REQUIRED,
         EVENT_KEY_REQUIRED,
@@ -1489,7 +1483,7 @@ public final class MediaDrm implements AutoCloseable {
      */
     public static final int KEY_TYPE_RELEASE = 3;
 
-    /** @hide */
+    @Hide
     @IntDef({
         KEY_TYPE_STREAMING,
         KEY_TYPE_OFFLINE,
@@ -1537,7 +1531,7 @@ public final class MediaDrm implements AutoCloseable {
          */
         public static final int REQUEST_TYPE_UPDATE = 4;
 
-        /** @hide */
+        @Hide
         @IntDef({
             REQUEST_TYPE_INITIAL,
             REQUEST_TYPE_RENEWAL,
@@ -1889,7 +1883,7 @@ public final class MediaDrm implements AutoCloseable {
      */
     public static final int OFFLINE_LICENSE_STATE_RELEASED = 2;
 
-    /** @hide */
+    @Hide
     @IntDef({
         OFFLINE_LICENSE_STATE_UNKNOWN,
         OFFLINE_LICENSE_STATE_USABLE,
@@ -2082,8 +2076,9 @@ public final class MediaDrm implements AutoCloseable {
      * {@link #HDCP_V2_2},
      * {@link #HDCP_V2_3}
      *
-     * @removed mistakenly exposed previously
+     * Removed as was mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Deprecated
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({HDCP_LEVEL_UNKNOWN, HDCP_NONE, HDCP_V1, HDCP_V2,
@@ -2187,8 +2182,9 @@ public final class MediaDrm implements AutoCloseable {
      * {@link #SECURITY_LEVEL_HW_SECURE_DECODE},
      * {@link #SECURITY_LEVEL_HW_SECURE_ALL}
      *
-     * @removed mistakenly exposed previously
+     * Removed as was mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Deprecated
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({SECURITY_LEVEL_UNKNOWN, SECURITY_LEVEL_SW_SECURE_CRYPTO,
@@ -2235,8 +2231,8 @@ public final class MediaDrm implements AutoCloseable {
      * Indicates that the maximum security level supported by the device should
      * be used when opening a session. This is the default security level
      * selected when a session is opened.
-     * @hide
      */
+    @Hide
     public static final int SECURITY_LEVEL_MAX = 6;
 
     /**
@@ -2287,7 +2283,7 @@ public final class MediaDrm implements AutoCloseable {
      */
     public static final String PROPERTY_ALGORITHMS = "algorithms";
 
-    /** @hide */
+    @Hide
     @StringDef(prefix = { "PROPERTY_" }, value = {
         PROPERTY_VENDOR,
         PROPERTY_VERSION,
@@ -2320,7 +2316,7 @@ public final class MediaDrm implements AutoCloseable {
      */
     public static final String PROPERTY_DEVICE_UNIQUE_ID = "deviceUniqueId";
 
-    /** @hide */
+    @Hide
     @StringDef(prefix = { "PROPERTY_" }, value = {
         PROPERTY_DEVICE_UNIQUE_ID,
     })
@@ -2501,9 +2497,8 @@ public final class MediaDrm implements AutoCloseable {
     /**
      * Contains the opaque data an app uses to request a certificate from a provisioning
      * server
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     public static final class CertificateRequest {
         private byte[] mData;
         private String mDefaultUrl;
@@ -2539,9 +2534,8 @@ public final class MediaDrm implements AutoCloseable {
      *
      * @param certAuthority is passed to the certificate server to specify
      * the chain of authority.
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public CertificateRequest getCertificateRequest(
@@ -2555,9 +2549,8 @@ public final class MediaDrm implements AutoCloseable {
     /**
      * Contains the wrapped private key and public certificate data associated
      * with a certificate.
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     public static final class Certificate {
         Certificate() {}
 
@@ -2610,9 +2603,8 @@ public final class MediaDrm implements AutoCloseable {
      *
      * @throws DeniedByServerException if the response indicates that the
      * server rejected the request
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public Certificate provideCertificateResponse(@NonNull byte[] response)
@@ -2633,9 +2625,8 @@ public final class MediaDrm implements AutoCloseable {
      * @param wrappedKey - the wrapped (encrypted) RSA private key obtained
      * from provideCertificateResponse
      * @param message the data for which a signature is to be computed
-     *
-     * @hide - not part of the public API at this time
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage
     public byte[] signRSA(
@@ -2717,7 +2708,7 @@ public final class MediaDrm implements AutoCloseable {
         }
     }
 
-    /** @hide */
+    @Hide
     public native final void native_release();
 
     private static native final void native_init();
@@ -3114,7 +3105,7 @@ public final class MediaDrm implements AutoCloseable {
         private final byte[] mSessionId;
         @NonNull private LogSessionId mLogSessionId = LogSessionId.LOG_SESSION_ID_NONE;
 
-        /** @hide */
+        @Hide
         public PlaybackComponent(byte[] sessionId) {
             mSessionId = sessionId;
         }

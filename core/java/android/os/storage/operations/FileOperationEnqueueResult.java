@@ -24,7 +24,6 @@ import android.os.Parcel;
 import android.os.Parcelable;
 
 /** Result of an operation enqueue request. */
-@FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public final class FileOperationEnqueueResult implements Parcelable {
     private final String mRequestId;
     private final int mErrorCode;
@@ -34,7 +33,6 @@ public final class FileOperationEnqueueResult implements Parcelable {
      * Creates a successful result.
      *
      * @param requestId The id that corresponds to the related {@link FileOperationRequest}.
-     * @hide
      */
     @TestApi
     public FileOperationEnqueueResult(@NonNull String requestId) {
@@ -47,7 +45,6 @@ public final class FileOperationEnqueueResult implements Parcelable {
      * Creates a failure result.
      *
      * @param errorCode The error code explaining why the enqueue failed.
-     * @hide
      */
     @TestApi
     public FileOperationEnqueueResult(int errorCode) {

@@ -16,11 +16,15 @@
 package android.app;
 
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
+import static android.platform.test.ravenwood.RavenwoodExperimentalApiChecker.onExperimentalApiCalledAutoDetectMethod;
 
 import android.content.Context;
 import android.content.IContentProvider;
+import android.content.Intent;
+import android.os.Bundle;
 import android.os.FileUtils;
 import android.os.SystemProperties;
+import android.os.UserManager.ContextIssueType;
 import android.platform.test.ravenwood.RavenwoodExperimentalApiChecker;
 import android.view.Display;
 
@@ -53,7 +57,8 @@ public class ContextImpl_ravenwood {
         return PERMISSION_DENIED;
     }
 
-    static File ensurePrivateDirExists(File file, int mode, int gid, String xattr) {
+    static File ensurePrivateDirExists(ContextImpl ctx, File file, int mode, int gid,
+            String xattr, @ContextIssueType int issueType) {
         if (!file.exists()) {
             final String path = file.getAbsolutePath();
             file.mkdirs();
@@ -64,6 +69,27 @@ public class ContextImpl_ravenwood {
             FileUtils.setPermissions(path, mode, -1, -1);
         }
         return file;
+    }
+
+    static File ensurePrivateDirExists(ContextImpl ctx, File file, int mode, int gid,
+            String xattr, @ContextIssueType int issueType, boolean logIssues) {
+        return ensurePrivateDirExists(ctx, file, mode, gid, xattr, issueType);
+    }
+
+    /**
+     * Handle {@link Context#startActivity} as experimental. Note it's missing some (or probably
+     * more like "a lot") of stuff done by the original API -- e.g. there's no
+     * `FLAG_ACTIVITY_NEW_TASK` check, etc.
+     */
+    static void startActivity(ContextImpl ctx, Intent intent) {
+        onExperimentalApiCalledAutoDetectMethod();
+        startActivity(ctx, intent, null);
+    }
+
+    /** See the javadoc on {@link #startActivity(ContextImpl, Intent)}   */
+    static void startActivity(ContextImpl ctx, Intent intent, Bundle options) {
+        onExperimentalApiCalledAutoDetectMethod();
+        Instrumentation_ravenwood.startActivitySyncInner(intent, options);
     }
 
     public static class ContentResolver {

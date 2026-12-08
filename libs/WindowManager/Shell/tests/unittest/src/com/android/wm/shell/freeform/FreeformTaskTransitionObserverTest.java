@@ -82,6 +82,7 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
     @Mock private DesksOrganizer mDesksOrganizer;
     @Mock private DesktopInOrderTransitionObserver mDesktopInOrderTransitionObserver;
     @Mock private FreeformFallbackTransitionObserver mFreeformFallbackTransitionObserver;
+
     private FakeDesktopState mDesktopState;
     private FreeformTaskTransitionObserver mTransitionObserver;
     private AutoCloseable mMocksInits = null;
@@ -193,6 +194,37 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
 
         verify(mWindowDecorViewModel, never())
                 .onTaskOpening(change.getTaskInfo(), change.getLeash(), startT, finishT);
+    }
+
+    @Test
+    public void openTransition_emptyBaseIntent_viewModelNotNotifiedOfChange() {
+        final TransitionInfo.Change change = createChange(TRANSIT_OPEN, 1, WINDOWING_MODE_FREEFORM);
+        change.getTaskInfo().baseIntent = new Intent(); // Set empty intent
+        final TransitionInfo info =
+                new TransitionInfoBuilder(TRANSIT_OPEN, 0).addChange(change).build();
+
+        final IBinder transition = mock(IBinder.class);
+        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        mTransitionObserver.onTransitionReady(transition, info, startT, finishT);
+
+        verify(mWindowDecorViewModel, never())
+                .onTaskOpening(any(), any(), any(), any());
+    }
+
+    @Test
+    public void openTransition_nonEmptyIntentWithNullComponent_viewModelNotNotifiedOfChange() {
+        final TransitionInfo.Change change = createChange(TRANSIT_OPEN, 1, WINDOWING_MODE_FREEFORM);
+        change.getTaskInfo().baseIntent =
+                new Intent(Intent.ACTION_MAIN); // Populate fields, keep component null
+        final TransitionInfo info =
+                new TransitionInfoBuilder(TRANSIT_OPEN, 0).addChange(change).build();
+        final IBinder transition = mock(IBinder.class);
+        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        mTransitionObserver.onTransitionReady(transition, info, startT, finishT);
+        verify(mWindowDecorViewModel, never())
+                .onTaskOpening(any(), any(), any(), any());
     }
 
     @Test
@@ -385,6 +417,34 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
     }
 
     @Test
+    public void transitionFinished_closesMergedWindowDecorationIntoNonTaskTransition() {
+        // The playing transition
+        final TransitionInfo info1 = new TransitionInfoBuilder(TRANSIT_OPEN, 0).build();
+
+        final IBinder transition1 = mock(IBinder.class);
+        final SurfaceControl.Transaction startT1 = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT1 = mock(SurfaceControl.Transaction.class);
+        mTransitionObserver.onTransitionReady(transition1, info1, startT1, finishT1);
+        mTransitionObserver.onTransitionStarting(transition1);
+
+        // The merged transition
+        final TransitionInfo.Change change2 =
+                createChange(TRANSIT_CLOSE, 2, WINDOWING_MODE_FREEFORM);
+        final TransitionInfo info2 =
+                new TransitionInfoBuilder(TRANSIT_CLOSE, 0).addChange(change2).build();
+
+        final IBinder transition2 = mock(IBinder.class);
+        final SurfaceControl.Transaction startT2 = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT2 = mock(SurfaceControl.Transaction.class);
+        mTransitionObserver.onTransitionReady(transition2, info2, startT2, finishT2);
+        mTransitionObserver.onTransitionMerged(transition2, transition1);
+
+        mTransitionObserver.onTransitionFinished(transition1, false);
+
+        verify(mWindowDecorViewModel).destroyWindowDecoration(change2.getTaskInfo());
+    }
+
+    @Test
     public void closeTransition_closesWindowDecorsOnTransitionMerge() throws Exception {
         // The playing transition
         final TransitionInfo.Change change1 =
@@ -432,7 +492,6 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_FREEFORM_FALLBACK_TRANSITION_OBSERVER)
     public void onTransitionReady_forwardsToFreeformFallbackTransitionObserver() {
         final IBinder transition = mock(IBinder.class);
         final TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN, /* flags= */ 0)
@@ -442,7 +501,7 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
 
         mTransitionObserver.onTransitionReady(transition, info, startT, finishT);
 
-        verify(mFreeformFallbackTransitionObserver).onTransitionReady(info);
+        verify(mFreeformFallbackTransitionObserver).onTransitionReady(transition, info);
     }
 
     @Test
@@ -496,7 +555,8 @@ public class FreeformTaskTransitionObserverTest extends ShellTestCase {
         final ActivityManager.RunningTaskInfo taskInfo = new ActivityManager.RunningTaskInfo();
         taskInfo.taskId = taskId;
         taskInfo.configuration.windowConfiguration.setWindowingMode(windowingMode);
-        taskInfo.baseIntent = new Intent();
+        taskInfo.baseIntent = new Intent().setComponent(
+                new android.content.ComponentName("test.pkg", "test.Activity"));
         taskInfo.configuration.windowConfiguration.setActivityType(ACTIVITY_TYPE_STANDARD);
 
         final TransitionInfo.Change change =

@@ -16,6 +16,7 @@
 
 package android.speech;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcelable;
 
@@ -67,8 +68,7 @@ public final class AlternativeSpans implements Parcelable {
     public AlternativeSpans(
             @NonNull List<AlternativeSpan> spans) {
         this.mSpans = spans;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSpans);
+        java.util.Objects.requireNonNull(mSpans);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -100,12 +100,12 @@ public final class AlternativeSpans implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof AlternativeSpans)) return false;
         @SuppressWarnings("unchecked")
         AlternativeSpans that = (AlternativeSpans) o;
         //noinspection PointlessBooleanExpression
         return true
-                && java.util.Objects.equals(mSpans, that.mSpans);
+                && mSpans.equals(that.mSpans);
     }
 
     @Override
@@ -115,7 +115,7 @@ public final class AlternativeSpans implements Parcelable {
         // int fieldNameHashCode() { ... }
 
         int _hash = 1;
-        _hash = 31 * _hash + java.util.Objects.hashCode(mSpans);
+        _hash = 31 * _hash + mSpans.hashCode();
         return _hash;
     }
 
@@ -132,7 +132,7 @@ public final class AlternativeSpans implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ AlternativeSpans(@NonNull android.os.Parcel in) {
@@ -140,11 +140,10 @@ public final class AlternativeSpans implements Parcelable {
         // static FieldType unparcelFieldName(Parcel in) { ... }
 
         List<AlternativeSpan> spans = new ArrayList<>();
-        in.readParcelableList(spans, AlternativeSpan.class.getClassLoader(), android.speech.AlternativeSpan.class);
+        in.readParcelableList(spans, AlternativeSpan.class.getClassLoader(), AlternativeSpan.class);
 
         this.mSpans = spans;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSpans);
+        java.util.Objects.requireNonNull(mSpans);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -164,7 +163,7 @@ public final class AlternativeSpans implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1656603476918L,
+            time = 1783571620639L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/speech/AlternativeSpans.java",
             inputSignatures = "private final @android.annotation.NonNull @com.android.internal.util.DataClass.PluralOf(\"span\") java.util.List<android.speech.AlternativeSpan> mSpans\nclass AlternativeSpans extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true, genParcelable=true, genToString=true)")

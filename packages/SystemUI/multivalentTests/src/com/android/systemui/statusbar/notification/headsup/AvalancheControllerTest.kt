@@ -17,25 +17,22 @@ package com.android.systemui.statusbar.notification.headsup
 
 import android.app.Notification
 import android.os.Handler
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.FlagsParameterization
 import android.platform.test.flag.junit.SetFlagsRule
 import android.testing.TestableLooper.RunWithLooper
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.logging.testing.UiEventLoggerFake
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.log.logcatLogBuffer
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus
 import com.android.systemui.plugins.statusbar.statusBarStateController
 import com.android.systemui.shade.domain.interactor.shadeInteractor
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
+import com.android.systemui.statusbar.notification.collection.provider.resetHeadsUpSuppressCommandProvider
 import com.android.systemui.statusbar.notification.collection.provider.visualStabilityProvider
-import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManagerImpl
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManagerTestUtil.createCallEntry
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManagerTestUtil.createFullScreenIntentEntry
-import com.android.systemui.statusbar.notification.shared.AvalancheReplaceHunWhenCritical
-import com.android.systemui.statusbar.notification.shared.NotificationThrottleHun
 import com.android.systemui.statusbar.phone.keyguardBypassController
 import com.android.systemui.statusbar.policy.AccessibilityManagerWrapper
 import com.android.systemui.statusbar.policy.configurationController
@@ -56,17 +53,11 @@ import org.mockito.Mockito
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4
-import platform.test.runner.parameterized.Parameters
 
 @SmallTest
 @RunWithLooper
-@RunWith(ParameterizedAndroidJunit4::class)
-@EnableFlags(NotificationThrottleHun.FLAG_NAME)
-class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase() {
-    init {
-        mSetFlagsRule.setFlagsParameterization(flags)
-    }
+@RunWith(AndroidJUnit4::class)
+class AvalancheControllerTest() : SysuiTestCase() {
 
     private val kosmos = testKosmos()
     @get:Rule val setFlagsRule = SetFlagsRule()
@@ -113,7 +104,6 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
                 mLogger,
                 kosmos.statusBarStateController,
                 kosmos.keyguardBypassController,
-                GroupMembershipManagerImpl(),
                 kosmos.visualStabilityProvider,
                 kosmos.configurationController,
                 mockExecutorHandler(mExecutor),
@@ -125,6 +115,7 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
                 kosmos.javaAdapter,
                 kosmos.shadeInteractor,
                 mAvalancheController,
+                kosmos.resetHeadsUpSuppressCommandProvider,
             )
     }
 
@@ -367,10 +358,8 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
         mAvalancheController.addToNext(nextEntry, runnableMock!!)
 
         // Next entry has lower priority
-        if (AvalancheReplaceHunWhenCritical.isEnabled) {
-            assertThat(showingEntry.getNextHunPriority(nextEntry))
-                .isInstanceOf(NextHunPriority.LowerPriority::class.java)
-        }
+        assertThat(showingEntry.getNextHunPriority(nextEntry))
+            .isInstanceOf(NextHunPriority.LowerPriority::class.java)
         assertThat(nextEntry.compareNonTimeFields(showingEntry)).isEqualTo(1)
 
         val durationMs = mAvalancheController.getDuration(showingEntry, autoDismissMsValue = 5000)
@@ -388,10 +377,8 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
         mAvalancheController.addToNext(nextEntry, runnableMock!!)
 
         // Next entry has same priority
-        if (AvalancheReplaceHunWhenCritical.isEnabled) {
-            assertThat(showingEntry.getNextHunPriority(nextEntry))
-                .isInstanceOf(NextHunPriority.SamePriority::class.java)
-        }
+        assertThat(showingEntry.getNextHunPriority(nextEntry))
+            .isInstanceOf(NextHunPriority.SamePriority::class.java)
         assertThat(nextEntry.compareNonTimeFields(showingEntry)).isEqualTo(0)
 
         val durationMs = mAvalancheController.getDuration(showingEntry, autoDismissMsValue = 5000)
@@ -399,24 +386,6 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
     }
 
     @Test
-    @DisableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
-    fun testGetDuration_nextEntryHigherPriority_500() {
-        // Entry is showing
-        val showingEntry = createHeadsUpEntry(id = 0)
-        mAvalancheController.headsUpEntryShowing = showingEntry
-
-        // There's another entry waiting to show next
-        val nextEntry = createFsiHeadsUpEntry(id = 1)
-        mAvalancheController.addToNext(nextEntry, runnableMock!!)
-
-        // Next entry has higher priority
-        assertThat(nextEntry.compareNonTimeFields(showingEntry)).isEqualTo(-1)
-        val durationMs = mAvalancheController.getDuration(showingEntry, autoDismissMsValue = 5000)
-        assertThat((durationMs as RemainingDuration.UpdatedDuration).duration).isEqualTo(500)
-    }
-
-    @Test
-    @EnableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
     fun testGetDuration_currentNotCritival_nextEntryFsi_hideImmediately() {
         // Normal HUN Entry is showing
         val showingEntry = createHeadsUpEntry(id = 0)
@@ -448,8 +417,7 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
     }
 
     @Test
-    @EnableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
-    fun testGetDuration_currentIsFsi_nextEntryIsCriticalCall_flagOn_hideImmediately() {
+    fun testGetDuration_currentIsFsi_nextEntryIsCriticalCall_hideImmediately() {
         // FSI HUN Entry is showing
         val showingEntry = createFsiHeadsUpEntry(id = 0)
         mAvalancheController.headsUpEntryShowing = showingEntry
@@ -467,8 +435,7 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
     }
 
     @Test
-    @EnableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
-    fun testGetDuration_currentIsFsi_nextEntryIsFsi_flagOn_hideImmediately() {
+    fun testGetDuration_currentIsFsi_nextEntryIsFsi_hideImmediately() {
         // FSI HUN Entry is showing
         val showingEntry = createFsiHeadsUpEntry(id = 0)
         mAvalancheController.headsUpEntryShowing = showingEntry
@@ -484,8 +451,7 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
     }
 
     @Test
-    @EnableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
-    fun testGetDuration_currentIsCall_nextEntryIsFsi_flagOn_hideImmediately() {
+    fun testGetDuration_currentIsCall_nextEntryIsFsi_hideImmediately() {
         // Call HUN Entry is showing
         val showingEntry = createCallHeadsUpEntry(id = 0)
         mAvalancheController.headsUpEntryShowing = showingEntry
@@ -501,8 +467,7 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
     }
 
     @Test
-    @EnableFlags(AvalancheReplaceHunWhenCritical.FLAG_NAME)
-    fun testGetDuration_currentIsCall_nextEntryIsCall_flagOn_hideImmediately() {
+    fun testGetDuration_currentIsCall_nextEntryIsCall_hideImmediately() {
         // Call HUN Entry is showing
         val showingEntry = createCallHeadsUpEntry(id = 0)
         mAvalancheController.headsUpEntryShowing = showingEntry
@@ -514,15 +479,5 @@ class AvalancheControllerTest(val flags: FlagsParameterization) : SysuiTestCase(
         // Then: should hide immediately
         val duration = mAvalancheController.getDuration(showingEntry, autoDismissMsValue = 5000)
         assertThat(duration).isEqualTo(RemainingDuration.HideImmediately)
-    }
-
-    companion object {
-        @JvmStatic
-        @Parameters(name = "{0}")
-        fun getParams(): List<FlagsParameterization> {
-            return FlagsParameterization.allCombinationsOf(
-                AvalancheReplaceHunWhenCritical.FLAG_NAME,
-            )
-        }
     }
 }

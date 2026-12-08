@@ -53,14 +53,6 @@ applications that come with the platform
         <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     </privapp-permissions>
 
-    <privapp-permissions package="com.android.launcher3">
-        <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
-        <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
-        <permission name="android.permission.READ_REMOTE_TASKS"/>
-        <permission name="android.permission.REQUEST_TASK_HANDOFF"/>
-        <permission name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
-    </privapp-permissions>
-
     <privapp-permissions package="com.android.location.fused">
         <permission name="android.permission.INSTALL_LOCATION_PROVIDER"/>
         <permission name="android.permission.UPDATE_DEVICE_STATS"/>
@@ -129,6 +121,7 @@ applications that come with the platform
         <permission name="android.permission.PACKAGE_USAGE_STATS"/>
         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
         <permission name="android.permission.RESOLVE_COMPONENT_FOR_UID"/>
+        <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
     </privapp-permissions>
 
     <privapp-permissions package="com.android.phone">
@@ -191,6 +184,9 @@ applications that come with the platform
         <permission name="android.permission.SEND_SAFETY_CENTER_UPDATE" />
         <permission name="android.permission.MONITOR_DEFAULT_SMS_PACKAGE"/>
         <permission name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE"/>
+        <permission name="android.permission.CONFIGURE_FACTORY_RESET_PROTECTION"/>
+        <permission name="android.permission.ACCESS_KEYGUARD_SECURE_STORAGE"/>
+        <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
     </privapp-permissions>
 
     <privapp-permissions package="com.android.privatespace">
@@ -223,6 +219,7 @@ applications that come with the platform
         <permission name="android.permission.USE_RESERVED_DISK"/>
         <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
         <permission name="android.permission.LOG_COMPAT_CHANGE" />
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND"/>
     </privapp-permissions>
 
     <privapp-permissions package="com.android.providers.downloads">
@@ -252,6 +249,7 @@ applications that come with the platform
     <privapp-permissions package="com.android.server.security.authenticationpolicy">
         <permission name="android.permission.INTERACT_ACROSS_USERS"/>
         <permission name="android.permission.MANAGE_SECURE_LOCK_DEVICE"/>
+        <permission name="android.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES" />
         <permission name="android.permission.SET_BIOMETRIC_DIALOG_ADVANCED"/>
         <permission name="android.permission.USE_BIOMETRIC"/>
         <permission name="android.permission.USE_BIOMETRIC_INTERNAL"/>
@@ -329,6 +327,8 @@ applications that come with the platform
         <permission name="android.permission.ACTIVITY_EMBEDDING"/>
         <permission name="android.permission.REQUEST_SYSTEM_MULTITASKING_CONTROLS" />
         <permission name="android.permission.FORCE_STOP_PACKAGES"/>
+        <permission name="com.android.tv.permission.COLLECT_TV_WATCHDOG_METRICS"/>
+        <permission name="com.android.tv.permission.CONTROL_TV_WATCHDOG_CONFIG"/>
         <permission name="android.permission.GET_APP_OPS_STATS"/>
         <permission name="android.permission.WATCH_APPOPS"/>
         <permission name="android.permission.INSTALL_DYNAMIC_SYSTEM"/>
@@ -350,10 +350,13 @@ applications that come with the platform
         <!-- Needed for CTS tests only -->
         <permission name="android.permission.INJECT_KEY_EVENTS"/>
         <permission name="android.permission.INTERACT_ACROSS_USERS"/>
+        <!-- Needed for CTS tests only -->
+        <permission name="android.permission.INTERACT_ACROSS_USERS_SINGLETON"/>
         <permission name="android.permission.QUERY_USERS"/>
         <permission name="android.permission.LOCAL_MAC_ADDRESS"/>
         <permission name="android.permission.MANAGE_ACCESSIBILITY"/>
         <permission name="android.permission.MANAGE_DEVICE_ADMINS"/>
+        <permission name="android.permission.MANAGE_MULTIUSER_DEVICE_PROVISIONING_STATE"/>
         <permission name="android.permission.ACCESS_FPS_COUNTER"/>
         <permission name="android.permission.MANAGE_GAME_MODE"/>
         <permission name="android.permission.MANAGE_GAME_ACTIVITY" />
@@ -363,6 +366,8 @@ applications that come with the platform
         <permission name="android.permission.MANAGE_USB"/>
         <!-- Permission required to test Launcher Apps APIs for hidden profiles -->
         <permission name="android.permission.ACCESS_HIDDEN_PROFILES_FULL" />
+        <!-- Permission required to test Launcher Apps APIs for basic shortcut info -->
+        <permission name="android.permission.ACCESS_BASIC_SHORTCUT_INFO" />
         <!-- Needed for tests only -->
         <permission name="android.permission.MANAGE_CLOUDSEARCH" />
         <permission name="android.permission.MANAGE_WALLPAPER_EFFECTS_GENERATION" />
@@ -394,6 +399,7 @@ applications that come with the platform
         <permission name="android.permission.READ_WIFI_CREDENTIAL"/>
         <permission name="android.permission.REAL_GET_TASKS"/>
         <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE"/>
+        <permission name="android.permission.RECEIVE_RADIO_NETWORK_SECURITY_EVENT"/>
         <permission name="android.permission.REGISTER_CALL_PROVIDER"/>
         <permission name="android.permission.REGISTER_CONNECTION_MANAGER"/>
         <permission name="android.permission.REGISTER_SIM_SUBSCRIPTION"/>
@@ -508,6 +514,7 @@ applications that come with the platform
         <!-- Permissions required for CTS test - TimeManagerTest -->
         <permission name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION" />
         <permission name="android.permission.SUGGEST_EXTERNAL_TIME" />
+        <permission name="android.permission.READ_HOME_TIME_ZONE" />
         <!-- Permissions required for CTS test - android.server.biometrics -->
         <permission name="android.permission.USE_BIOMETRIC" />
         <permission name="android.permission.SET_BIOMETRIC_DIALOG_ADVANCED" />
@@ -517,6 +524,7 @@ applications that come with the platform
         <permission name="android.permission.MANAGE_BIOMETRIC" />
         <!-- Permission required for CTS test - AuthenticationPolicyManagerTest -->
         <permission name="android.permission.MANAGE_SECURE_LOCK_DEVICE" />
+        <permission name="android.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES" />
         <!-- Permissions required for CTS test - CtsContactsProviderTestCases -->
         <permission name="android.contacts.permission.MANAGE_SIM_ACCOUNTS" />
         <!-- Permissions required for CTS test - CtsHdmiCecHostTestCases -->
@@ -570,10 +578,11 @@ applications that come with the platform
         <permission name="android.permission.MEDIA_RESOURCE_OVERRIDE_PID" />
         <!-- Permission required for CTS test - CtsAlarmManagerTestCases -->
         <permission name="android.permission.SCHEDULE_PRIORITIZED_ALARM" />
-        <!-- Permission required for CTS test - SystemMediaRouter2Test -->
+        <!-- Permission required for CTS test - CtsMediaRouterTestCases -->
         <permission name="android.permission.MEDIA_CONTENT_CONTROL"/>
         <permission name="android.permission.MODIFY_AUDIO_ROUTING"/>
         <permission name="android.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED"/>
+        <permission name="android.permission.REMOTE_DISPLAY_PROVIDER"/>
         <!-- Permission required for CTS test - MediaSessionTest -->
         <permission name="android.permission.OVERRIDE_MEDIA_SESSION_OWNER"/>
         <!-- Permission required for CTS test - CallAudioInterceptionTest -->
@@ -672,6 +681,7 @@ applications that come with the platform
         <!-- Permission required for CTS test - AdvancedProtectionManagerTest -->
         <permission name="android.permission.MANAGE_ADVANCED_PROTECTION_MODE" />
         <permission name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
+        <permission name="android.permission.QUERY_ADVANCED_PROTECTION_FEATURES" />
         <!-- Permissions required for CTS test - SettingsPreferenceServiceClientTest -->
         <permission name="android.permission.READ_SYSTEM_PREFERENCES" />
         <permission name="android.permission.WRITE_SYSTEM_PREFERENCES" />
@@ -695,6 +705,7 @@ applications that come with the platform
         <permission name="android.permission.OBSERVE_ROLE_HOLDERS"/>
         <!-- Permission required for CTS test - CtsRoleTestCases -->
         <permission name="android.permission.GET_ROLE_HOLDERS"/>
+        <permission name="android.permission.MANAGE_DEFAULT_SEARCH_ENGINE"/>
         <!-- Permission required for CTS test - CtsAnomalyDetectorTests -->
         <permission name="android.permission.CONFIGURE_ANOMALY_DETECTOR"/>
         <!-- Permission required for CTS test - CtsNpuManagerTestCases -->
@@ -719,12 +730,19 @@ applications that come with the platform
         <permission name="android.permission.MANAGE_CONTACTS_PICKER_SESSION" />
         <!-- Permission required for App Lock CTS tests -->
         <permission name="android.permission.TEST_LOCK_APPS"/>
-        <!-- Permissions required for personal context settings testing  -->
+        <!-- Permissions required for personal context testing  -->
         <permission name="android.permission.CHANGE_PERSONAL_CONTEXT_MODE" />
         <permission name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS" />
         <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS" />
+        <permission name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS" />
+        <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE" />
+        <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS" />
         <!-- Permission required for CTS test - CtsAttentionServiceDeviceTestCases -->
         <permission name="android.permission.ACCESS_ATTENTION_LISTENER" />
+        <!-- Permission required for CTS test - PowerManagerTest -->
+        <permission name="android.permission.ACQUIRE_SLEEP_LOCK" />
+        <!-- Permission required for Registered App Store tests -->
+        <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO" />
     </privapp-permissions>
 
     <privapp-permissions package="com.android.soundpicker">
@@ -779,6 +797,9 @@ applications that come with the platform
         <permission name="android.permission.WRITE_DEVICE_CONFIG"/>
         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
         <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
+        <permission name="android.permission.MODIFY_AUDIO_ROUTING"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
+        <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
     </privapp-permissions>
 
     <privapp-permissions package="com.android.bips">

@@ -34,6 +34,7 @@ cc_library_static {
         "tvinput/BufferProducerThread.cpp",
         "tvinput/JTvInputHal.cpp",
         "tvinput/TvInputHal_hidl.cpp",
+        "com_android_internal_os_BpfMapReader.cpp",
         "com_android_server_accessibility_BrailleDisplayConnection.cpp",
         "com_android_server_adb_AdbDebuggingManager.cpp",
         "com_android_server_am_BatteryStatsService.cpp",
@@ -66,14 +67,15 @@ cc_library_static {
         "com_android_server_UsbDeviceManager.cpp",
         "com_android_server_UsbDescriptorParser.cpp",
         "com_android_server_UsbHostManager.cpp",
-        "com_android_server_vibrator_VibratorController.cpp",
         "com_android_server_vibrator_VibratorManagerService.cpp",
+        "com_android_server_power_stats_attribution_PowerAttributionService.cpp",
         "com_android_server_pdb_PersistentDataBlockService.cpp",
         "com_android_server_am_LowMemDetector.cpp",
         "com_android_server_pm_PackageManagerShellCommandDataLoader.cpp",
         "com_android_server_sensor_SensorService.cpp",
         "com_android_server_utils_LongMethodTracer.cpp",
         "com_android_server_wm_TaskFpsCallbackController.cpp",
+        "com_android_server_wm_FocusNavigator.cpp",
         "onload.cpp",
         ":lib_cachedAppOptimizer_native",
         ":lib_freezer_native",
@@ -86,15 +88,18 @@ cc_library_static {
 
     include_dirs: [
         "frameworks/base/libs",
+        "frameworks/base/services/core/jni/include",
         "frameworks/native/services",
         "frameworks/native/libs/math/include",
         "frameworks/native/libs/ui/include",
+        "system/bpfprogs/include",
         "system/gatekeeper/include",
         "system/memory/libmeminfo/include",
     ],
 
     header_libs: [
         "bionic_libc_platform_headers",
+        "bpf_prog_headers",
     ],
 }
 
@@ -103,6 +108,8 @@ cc_defaults {
     defaults: [
         "android.hardware.graphics.common-ndk_shared",
         "android.hardware.power-ndk_shared",
+        "system_android_media_audio_common_types_ndk_shared",
+        "system_android_hardware_tv_input_ndk_shared",
     ],
     shared_libs: [
         "libadb_pairing_server",
@@ -138,7 +145,6 @@ cc_defaults {
         "libprocessgroup",
         "libutils",
         "libui",
-        "libvibratorservice",
         "libinput",
         "libinputflinger",
         "libinputservice",
@@ -159,8 +165,6 @@ cc_defaults {
         "libEGL",
         "libGLESv2",
         "libnetutils",
-        "libhidlbase",
-        "libutils",
         "libhwui",
         "libpsi",
         "libdataloader",
@@ -168,7 +172,6 @@ cc_defaults {
         "libvibrationflinger",
         "adb_jni_pairing_server_flags_cc_lib",
         "android.hardware.audio.common@2.0",
-        "android.media.audio.common.types-V5-ndk",
         "android.hardware.broadcastradio@1.0",
         "android.hardware.broadcastradio@1.1",
         "android.hardware.contexthub@1.0",
@@ -189,18 +192,18 @@ cc_defaults {
         "android.hardware.thermal@1.0",
         "android.hardware.thermal-V3-ndk",
         "android.hardware.tv.input@1.0",
-        "android.hardware.tv.input-V3-ndk",
-        "android.hardware.vibrator-V4-ndk",
+        "android.hardware.vibrator-V5-ndk",
         "android.hidl.token@1.0-utils",
         "android.frameworks.sensorservice@1.0",
         "android.frameworks.sensorservice-V1-ndk",
-        "android.frameworks.stats-V2-ndk",
+        "android.frameworks.stats-V3-ndk",
         "android.os.vibrator.flags-aconfig-cc",
         "aconfig_libgui_flags_c_lib",
         "android.system.suspend.control-V1-cpp",
         "android.system.suspend.control.internal-cpp",
         "android.system.suspend-V1-ndk",
         "attentionmanager_native_aidl-cpp",
+        "com.android.media.audio-aconfig-cc",
         "server_configurable_flags",
         "service.incremental",
     ],
@@ -274,5 +277,12 @@ filegroup {
     name: "lib_phantomProcessList_native",
     srcs: [
         "com_android_server_am_PhantomProcessList.cpp",
+    ],
+}
+
+filegroup {
+    name: "com_android_internal_os_BpfMapReader_native",
+    srcs: [
+        "com_android_internal_os_BpfMapReader.cpp",
     ],
 }

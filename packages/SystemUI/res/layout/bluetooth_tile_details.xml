@@ -45,6 +45,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="21dp"
         android:fillViewport="true"
+        android:focusable="false"
         app:layout_constrainedHeight="true"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -57,10 +58,9 @@
 
             <LinearLayout
                 android:id="@+id/bluetooth_toggle_layout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:background="?android:attr/selectableItemBackground"
+                style="@style/BluetoothDetails.Toggle"
+                android:focusable="true"
+                android:foreground="?android:attr/selectableItemBackground"
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent">
@@ -81,15 +81,15 @@
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/bluetooth_toggle"
-                    android:scaleX="0.77"
-                    android:scaleY="0.77"
+                    android:scaleX="@dimen/tile_details_switch_scale_factor"
+                    android:scaleY="@dimen/tile_details_switch_scale_factor"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="@dimen/bluetooth_details_toggle_row_margin_end"
                     android:layout_gravity="center_vertical"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:contentDescription="@string/turn_on_bluetooth"
+                    android:focusable="false"
+                    android:clickable="false"
+                    android:importantForAccessibility="no"
                     android:theme="@style/Theme.Material3.DynamicColors.DayNight"
                     style="@style/SettingslibSwitchStyle.Expressive"
                     tools:ignore="UseSwitchCompatOrMaterialXml" />
@@ -104,10 +104,9 @@
 
             <LinearLayout
                 android:id="@+id/bluetooth_auto_on_toggle_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:background="?android:attr/selectableItemBackground"
+                style="@style/BluetoothDetails.Toggle"
+                android:focusable="true"
+                android:foreground="?android:attr/selectableItemBackground"
                 app:layout_constraintTop_toBottomOf="@+id/bluetooth_toggle_layout"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent">
@@ -128,15 +127,15 @@
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/bluetooth_auto_on_toggle"
-                    android:scaleX="0.77"
-                    android:scaleY="0.77"
+                    android:scaleX="@dimen/tile_details_switch_scale_factor"
+                    android:scaleY="@dimen/tile_details_switch_scale_factor"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="@dimen/bluetooth_details_toggle_row_margin_end"
                     android:layout_gravity="center_vertical"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:contentDescription="@string/turn_on_bluetooth_auto_tomorrow"
+                    android:focusable="false"
+                    android:clickable="false"
+                    android:importantForAccessibility="no"
                     android:theme="@style/Theme.Material3.DynamicColors.DayNight"
                     style="@style/SettingslibSwitchStyle.Expressive"
                     tools:ignore="UseSwitchCompatOrMaterialXml" />
@@ -171,6 +170,7 @@
                 android:id="@+id/device_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:focusable="false"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toBottomOf="@+id/bluetooth_toggle_layout" />
@@ -212,6 +212,7 @@
                 app:layout_constraintTop_toBottomOf="@+id/see_all_button"
                 android:visibility="gone"
                 android:focusable="true"
+                android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/accessibility_bluetooth_device_settings_pair_new_device"
                 android:layout_marginTop="@dimen/tile_details_button_margin_vertical_corrected">
 
@@ -222,7 +223,7 @@
                     android:background="@drawable/settingslib_entry_bg_off"
                     android:gravity="center"
                     android:layout_gravity="center"
-                    android:duplicateParentState="false"
+                    android:duplicateParentState="true"
                     android:focusable="false"
                     android:clickable="false">
 

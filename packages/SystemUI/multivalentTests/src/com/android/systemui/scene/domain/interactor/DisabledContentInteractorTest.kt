@@ -17,6 +17,7 @@
 package com.android.systemui.scene.domain.interactor
 
 import android.app.StatusBarManager
+import android.platform.test.flag.junit.SetFlagsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.Swipe
@@ -34,12 +35,15 @@ import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class DisabledContentInteractorTest : SysuiTestCase() {
+
+    @get:Rule val setFlagsRule = SetFlagsRule()
 
     private val kosmos = testKosmos().useUnconfinedTestDispatcher()
 
@@ -66,6 +70,20 @@ class DisabledContentInteractorTest : SysuiTestCase() {
 
             fakeDisableFlagsRepository.disableFlags.value =
                 DisableFlagsModel(disable2 = StatusBarManager.DISABLE2_QUICK_SETTINGS)
+            assertThat(underTest.isDisabled(Overlays.QuickSettingsShade)).isTrue()
+        }
+
+    @Test
+    fun isDisabled_expandDisabled() =
+        kosmos.runTest {
+            fakeDisableFlagsRepository.disableFlags.value =
+                DisableFlagsModel(disable1 = StatusBarManager.DISABLE_NONE)
+            assertThat(underTest.isDisabled(Overlays.NotificationsShade)).isFalse()
+            assertThat(underTest.isDisabled(Overlays.QuickSettingsShade)).isFalse()
+
+            fakeDisableFlagsRepository.disableFlags.value =
+                DisableFlagsModel(disable1 = StatusBarManager.DISABLE_EXPAND)
+            assertThat(underTest.isDisabled(Overlays.NotificationsShade)).isTrue()
             assertThat(underTest.isDisabled(Overlays.QuickSettingsShade)).isTrue()
         }
 
@@ -109,7 +127,7 @@ class DisabledContentInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun filteredUserActions() =
+    fun filteredUserActions_flagEnabled() =
         kosmos.runTest {
             val map =
                 mapOf<UserAction, UserActionResult>(
@@ -140,6 +158,10 @@ class DisabledContentInteractorTest : SysuiTestCase() {
                         StatusBarManager.DISABLE2_NOTIFICATION_SHADE or
                             StatusBarManager.DISABLE2_QUICK_SETTINGS
                 )
+            assertThat(filtered).isEqualTo(emptyMap<UserAction, UserActionResult>())
+
+            fakeDisableFlagsRepository.disableFlags.value =
+                DisableFlagsModel(disable1 = StatusBarManager.DISABLE_EXPAND)
             assertThat(filtered).isEqualTo(emptyMap<UserAction, UserActionResult>())
         }
 }

@@ -20,7 +20,7 @@ import static android.Manifest.permission.MANAGE_INTRUSION_DETECTION_STATE;
 import static android.Manifest.permission.READ_INTRUSION_DETECTION_STATE;
 
 import android.annotation.CallbackExecutor;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -28,7 +28,6 @@ import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.content.Context;
 import android.os.RemoteException;
-import android.security.Flags;
 import android.util.Log;
 
 import java.lang.annotation.ElementType;
@@ -50,16 +49,13 @@ import java.util.function.Consumer;
  * <p>
  * The intrusion detection logs will be transferred to
  * {@link android.security.intrusiondetection.IntrusionDetectionEventTransport}.
- *
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_AFL_API)
 @SystemService(Context.INTRUSION_DETECTION_SERVICE)
 public class IntrusionDetectionManager {
     private static final String TAG = "IntrusionDetectionManager";
 
-    /** @hide */
+    @Hide
     @Target(ElementType.TYPE_USE)
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "STATE_" }, value = {
@@ -69,7 +65,7 @@ public class IntrusionDetectionManager {
     })
     public @interface IntrusionDetectionState {}
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "ERROR_" }, value = {
             ERROR_UNKNOWN,
@@ -128,8 +124,8 @@ public class IntrusionDetectionManager {
      * Constructor
      *
      * @param service A valid instance of IIntrusionDetectionService.
-     * @hide
      */
+    @Hide
     public IntrusionDetectionManager(IIntrusionDetectionService service) {
         mService = service;
     }

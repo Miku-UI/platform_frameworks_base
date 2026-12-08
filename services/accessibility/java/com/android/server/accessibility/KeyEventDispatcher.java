@@ -16,7 +16,6 @@
 
 package com.android.server.accessibility;
 
-import static com.android.server.accessibility.Flags.keyEventDispatcherFixFlushRaceCondition;
 
 import android.os.Binder;
 import android.os.Handler;
@@ -28,8 +27,7 @@ import android.util.Pools.Pool;
 import android.util.Slog;
 import android.view.InputEventConsistencyVerifier;
 import android.view.KeyEvent;
-
-import com.android.server.policy.WindowManagerPolicy;
+import android.view.WindowManagerPolicyConstants;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -170,10 +168,8 @@ public class KeyEventDispatcher implements Handler.Callback {
             }
             PendingKeyEvent pendingEvent = removeEventFromListLocked(pendingEventList, sequence);
             if (pendingEvent != null) {
-                if (keyEventDispatcherFixFlushRaceCondition()) {
-                    if (pendingEventList.isEmpty()) {
-                        mPendingEventsMap.remove(keyEventFilter);
-                    }
+                if (pendingEventList.isEmpty()) {
+                    mPendingEventsMap.remove(keyEventFilter);
                 }
                 if (handled && !pendingEvent.handled) {
                     pendingEvent.handled = handled;
@@ -220,10 +216,8 @@ public class KeyEventDispatcher implements Handler.Callback {
             for (int i = mPendingEventsMap.size() - 1; i >= 0; i--) {
                 ArrayList<PendingKeyEvent> listForService = mPendingEventsMap.valueAt(i);
                 if (listForService.remove(pendingKeyEvent)) {
-                    if (keyEventDispatcherFixFlushRaceCondition()) {
-                        if (listForService.isEmpty()) {
-                            mPendingEventsMap.removeAt(i);
-                        }
+                    if (listForService.isEmpty()) {
+                        mPendingEventsMap.removeAt(i);
                     }
                     if (removeReferenceToPendingEventLocked(pendingKeyEvent)) {
                         break;
@@ -283,7 +277,8 @@ public class KeyEventDispatcher implements Handler.Callback {
             if (mSentEventsVerifier != null) {
                 mSentEventsVerifier.onKeyEvent(pendingEvent.event, 0);
             }
-            int policyFlags = pendingEvent.policyFlags | WindowManagerPolicy.FLAG_PASS_TO_USER;
+            int policyFlags =
+                    pendingEvent.policyFlags | WindowManagerPolicyConstants.FLAG_PASS_TO_USER;
             mHandlerToSendKeyEventsToInputFilter
                     .obtainMessage(mMessageTypeForSendKeyEvent, policyFlags, 0, pendingEvent.event)
                     .sendToTarget();

@@ -27,21 +27,31 @@ import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
+import com.android.systemui.notifications.content.icon.mockAppIconProvider
+import com.android.systemui.notifications.intelligence.rules.data.repository.fakeNotificationRulesRepository
 import com.android.systemui.notifications.intelligence.rules.shared.model.ActionModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.AppModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.AppsListModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.ConditionsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftFilterModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.FilterModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.IncludedAppsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.KeywordsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PeopleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PersonModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.RuleModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.TimeModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.TimeOfDay
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
+import java.time.DayOfWeek
+import java.util.Locale
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
@@ -84,7 +94,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
         kosmos.runTest {
             val rule = RuleModel(id = ID, action = ActionModel.Highlight, filter = FilterModel())
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(1)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -106,7 +117,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     filter = FilterModel(people = PeopleModel(listOf(contact))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
 
@@ -127,7 +139,7 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     id = "skitty",
                     displayLabel = "Conversation with Skitty",
                     avatarIcon = Icon.createWithBitmap(createBitmap(10, 10)),
-                    appBadgeIcon = null,
+                    app = APP_POST_CAT,
                 )
             val rule =
                 RuleModel(
@@ -136,7 +148,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     filter = FilterModel(people = PeopleModel(listOf(conversationPartner))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
 
@@ -154,20 +167,16 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
     fun buildRuleText_singleApp() =
         kosmos.runTest {
             val app =
-                AppModel(
-                    packageName = "fake.app.messaging.cat",
-                    label = "Chat the Cat",
-                    icon = mock<Drawable>(),
-                    uid = 1000,
-                )
+                AppModel(packageName = "fake.app.messaging.cat", label = "Chat the Cat", uid = 1000)
             val rule =
                 RuleModel(
                     id = ID,
                     action = ActionModel.Highlight,
-                    filter = FilterModel(includedApps = IncludedAppsModel(listOf(app))),
+                    filter = FilterModel(includedApps = AppsListModel(listOf(app))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
 
@@ -197,7 +206,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     filter = FilterModel(people = PeopleModel(listOf(contact, CONTACT_CAT))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -217,7 +227,7 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     id = "persian",
                     displayLabel = "Conversation with Persian",
                     avatarIcon = Icon.createWithBitmap(createBitmap(10, 10)),
-                    appBadgeIcon = null,
+                    app = APP_CHAT_CAT,
                 )
             val rule =
                 RuleModel(
@@ -232,7 +242,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                         ),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -264,7 +275,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                         ),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -280,24 +292,19 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
     fun buildRuleText_threeApps() =
         kosmos.runTest {
             val app =
-                AppModel(
-                    packageName = "fake.app.crossword",
-                    label = "Puzzle the Cat",
-                    icon = mock<Drawable>(),
-                    uid = 2000,
-                )
+                AppModel(packageName = "fake.app.crossword", label = "Puzzle the Cat", uid = 2000)
             val rule =
                 RuleModel(
                     id = ID,
                     action = ActionModel.Highlight,
                     filter =
                         FilterModel(
-                            includedApps =
-                                IncludedAppsModel(listOf(app, APP_CHAT_CAT, APP_POST_CAT))
+                            includedApps = AppsListModel(listOf(app, APP_CHAT_CAT, APP_POST_CAT))
                         ),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(4)
 
@@ -321,7 +328,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     filter = FilterModel(keywords = KeywordsModel(listOf("cat"))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(3)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -340,13 +348,80 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                         FilterModel(keywords = KeywordsModel(listOf("cat", "dog", "pet", "animal"))),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(3)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
             assertThat(ruleDisplay.textChunks[1]).isEqualTo(TextChunk.BasicText(" that contain "))
             assertThat(ruleDisplay.textChunks[2])
                 .isEqualTo(TextChunk.FieldValueText("“cat” +3 more"))
+        }
+
+    @Test
+    fun buildRuleText_singleTime() =
+        kosmos.runTest {
+            val time =
+                TimeModel.Recurring(
+                    days = listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                    startTime = TimeOfDay(hour = 12, minute = 0),
+                    endTime = TimeOfDay(hour = 17, minute = 0),
+                )
+            val rule =
+                RuleModel(
+                    id = ID,
+                    action = ActionModel.Highlight,
+                    filter = null,
+                    conditions = ConditionsModel(times = listOf(time)),
+                )
+
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
+
+            assertThat(ruleDisplay.textChunks).hasSize(3)
+            assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
+            assertThat(ruleDisplay.textChunks[1]).isEqualTo(TextChunk.BasicText(" on "))
+            assertThat(ruleDisplay.textChunks[2])
+                .isEqualTo(
+                    TextChunk.FieldValueText("Mon, Wed, & Fri from 12:00\u202FPM to 5:00\u202FPM")
+                )
+        }
+
+    @Test
+    fun buildRuleText_multipleTimes() =
+        kosmos.runTest {
+            val time1 =
+                TimeModel.Recurring(
+                    days = listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                    startTime = TimeOfDay(hour = 12, minute = 0),
+                    endTime = TimeOfDay(hour = 17, minute = 0),
+                )
+            val time2 =
+                TimeModel.Recurring(
+                    days = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+                    startTime = TimeOfDay(hour = 9, minute = 0),
+                    endTime = TimeOfDay(hour = 11, minute = 0),
+                )
+            val rule =
+                RuleModel(
+                    id = ID,
+                    action = ActionModel.Highlight,
+                    filter = null,
+                    conditions = ConditionsModel(times = listOf(time1, time2)),
+                )
+
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
+
+            assertThat(ruleDisplay.textChunks).hasSize(3)
+            assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
+            assertThat(ruleDisplay.textChunks[1]).isEqualTo(TextChunk.BasicText(" on "))
+            assertThat(ruleDisplay.textChunks[2])
+                .isEqualTo(
+                    TextChunk.FieldValueText(
+                        "Mon, Wed, & Fri from 12:00\u202FPM to 5:00\u202FPM +1 more time periods"
+                    )
+                )
         }
 
     @Test
@@ -359,7 +434,8 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     filter = null,
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
             assertThat(ruleDisplay.textChunks).hasSize(6)
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
@@ -382,11 +458,12 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     photoUri = "mom-photo".toUri(),
                 )
             val app =
-                AppModel(
-                    packageName = "fake.app.crossword",
-                    label = "Puzzle the Cat",
-                    icon = mock<Drawable>(),
-                    uid = 2000,
+                AppModel(packageName = "fake.app.crossword", label = "Puzzle the Cat", uid = 2000)
+            val time =
+                TimeModel.Recurring(
+                    days = listOf(DayOfWeek.MONDAY),
+                    startTime = TimeOfDay(hour = 12, minute = 0),
+                    endTime = TimeOfDay(hour = 13, minute = 0),
                 )
             val rule =
                 RuleModel(
@@ -394,16 +471,17 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                     action = ActionModel.Bundle(name = "Demo Notifs", emojiIcon = "\uD83C\uDF81"),
                     filter =
                         FilterModel(
-                            includedApps =
-                                IncludedAppsModel(listOf(app, APP_CHAT_CAT, APP_POST_CAT)),
+                            includedApps = AppsListModel(listOf(app, APP_CHAT_CAT, APP_POST_CAT)),
                             people = PeopleModel(listOf(contact)),
                             keywords = KeywordsModel(listOf("cat", "dog", "pet", "animal")),
                         ),
+                    conditions = ConditionsModel(times = listOf(time)),
                 )
 
-            val ruleDisplay = underTest.buildRuleText(rule, applicationContext.resources)
+            val ruleDisplay =
+                underTest.buildRuleText(rule, applicationContext.resources, locale = DEFAULT_LOCALE)
 
-            assertThat(ruleDisplay.textChunks).hasSize(14)
+            assertThat(ruleDisplay.textChunks).hasSize(16)
 
             assertThat(ruleDisplay.textChunks[0]).isEqualTo(TextChunk.BasicText("Notifications"))
             assertThat(ruleDisplay.textChunks[1]).isEqualTo(TextChunk.BasicText(" from "))
@@ -425,17 +503,90 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
             assertThat(ruleDisplay.textChunks[8])
                 .isEqualTo(TextChunk.FieldValueText("“cat” +3 more"))
 
-            assertThat(ruleDisplay.textChunks[9]).isEqualTo(TextChunk.BasicText(" into "))
+            assertThat(ruleDisplay.textChunks[9]).isEqualTo(TextChunk.BasicText(" on "))
             assertThat(ruleDisplay.textChunks[10])
-                .isEqualTo(TextChunk.FieldValueText("“Demo Notifs”"))
-            assertThat(ruleDisplay.textChunks[11]).isEqualTo(TextChunk.BasicText(" bundle with "))
+                .isInstanceOf(TextChunk.FieldValueText::class.java)
+            val fieldValueChunkTime = ruleDisplay.textChunks[10] as TextChunk.FieldValueText
+            assertThat(fieldValueChunkTime.text).isEqualTo("Mon from 12:00\u202FPM to 1:00\u202FPM")
+
+            assertThat(ruleDisplay.textChunks[11]).isEqualTo(TextChunk.BasicText(" into "))
             assertThat(ruleDisplay.textChunks[12])
+                .isEqualTo(TextChunk.FieldValueText("“Demo Notifs”"))
+            assertThat(ruleDisplay.textChunks[13]).isEqualTo(TextChunk.BasicText(" bundle with "))
+            assertThat(ruleDisplay.textChunks[14])
                 .isEqualTo(TextChunk.FieldValueText("\uD83C\uDF81"))
-            assertThat(ruleDisplay.textChunks[13]).isEqualTo(TextChunk.BasicText(" emoji"))
+            assertThat(ruleDisplay.textChunks[15]).isEqualTo(TextChunk.BasicText(" emoji"))
+        }
+
+    @Test
+    fun deleteRule_success_ruleWithDeletionErrorStillNull() =
+        kosmos.runTest {
+            val rule = RuleModel(id = 101, action = ActionModel.Highlight, filter = null)
+            fakeNotificationRulesRepository.rules.add(rule)
+
+            fakeNotificationRulesRepository.deleteRuleSuccessfully = true
+            underTest.deleteRule(101)
+
+            assertThat(underTest.ruleWithDeletionError).isNull()
+        }
+
+    @Test
+    fun deleteRule_failure_ruleWithDeletionErrorUpdated() =
+        kosmos.runTest {
+            val rule = RuleModel(id = 101, action = ActionModel.Highlight, filter = null)
+            fakeNotificationRulesRepository.rules.add(rule)
+
+            fakeNotificationRulesRepository.deleteRuleSuccessfully = false
+            underTest.deleteRule(101)
+
+            assertThat(underTest.ruleWithDeletionError).isEqualTo(101)
+        }
+
+    @Test
+    fun deleteRule_twice_usesSecondRuleValue() =
+        kosmos.runTest {
+            val rule1 = RuleModel(id = 101, action = ActionModel.Highlight, filter = null)
+            val rule2 = RuleModel(id = 102, action = ActionModel.Block, filter = null)
+            fakeNotificationRulesRepository.rules.add(rule1)
+            fakeNotificationRulesRepository.rules.add(rule2)
+
+            fakeNotificationRulesRepository.deleteRuleSuccessfully = false
+            underTest.deleteRule(101)
+            assertThat(underTest.ruleWithDeletionError).isEqualTo(101)
+
+            // WHEN there's a second deletion that succeeds
+            fakeNotificationRulesRepository.deleteRuleSuccessfully = true
+            underTest.deleteRule(102)
+            // THEN `ruleWithDeletionError` is reset
+            assertThat(underTest.ruleWithDeletionError).isNull()
+        }
+
+    @Test
+    fun loadAppIcon_usesAppIconProvider() =
+        kosmos.runTest {
+            val drawable = mock<Drawable>()
+            whenever(
+                    mockAppIconProvider.getOrFetchAppIcon(
+                        eq(APP_CHAT_CAT.packageName),
+                        any(),
+                        any<String>(),
+                    )
+                )
+                .thenReturn(drawable)
+
+            val result = underTest.loadAppIcon(APP_CHAT_CAT)
+
+            assertThat(result).isEqualTo(drawable)
         }
 
     companion object {
         private const val ID = 10
+        private val DEFAULT_LOCALE = Locale.US
+
+        private val APP_CHAT_CAT =
+            AppModel(packageName = "fake.app.messaging.cat", label = "Chat the Cat", uid = 1000)
+        private val APP_POST_CAT =
+            AppModel(packageName = "fake.app.social", label = "Post the Cat", uid = 1001)
 
         private val CONTACT_CAT =
             PersonModel.Contact(
@@ -449,22 +600,7 @@ class NotificationRulesScreenViewModelTest : SysuiTestCase() {
                 id = "skitty",
                 displayLabel = "Conversation with Skitty",
                 avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                appBadgeIcon = null,
-            )
-
-        private val APP_CHAT_CAT =
-            AppModel(
-                packageName = "fake.app.messaging.cat",
-                label = "Chat the Cat",
-                icon = mock<Drawable>(),
-                uid = 1000,
-            )
-        private val APP_POST_CAT =
-            AppModel(
-                packageName = "fake.app.social",
-                label = "Post the Cat",
-                icon = mock<Drawable>(),
-                uid = 1001,
+                app = APP_POST_CAT,
             )
     }
 }

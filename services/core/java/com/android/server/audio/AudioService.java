@@ -59,12 +59,9 @@ import static android.media.audio.Flags.autoPublicVolumeApiHardening;
 import static android.media.audio.Flags.bleHearingAidDevice;
 import static android.media.audio.Flags.blePeripheralDevices;
 import static android.media.audio.Flags.concurrentAudioRecordBypassPermission;
-import static android.media.audio.Flags.dapInjectionStarveManagement;
-import static android.media.audio.Flags.deviceVolumeApis;
 import static android.media.audio.Flags.featureSpatialAudioHeadtrackingLowLatency;
 import static android.media.audio.Flags.focusFreezeTestApi;
-import static android.media.audio.Flags.manageAssistantAudioPermission;
-import static android.media.audio.Flags.registerVolumeCallbackApiHardening;
+import static android.media.audio.Flags.manageAssistantAudioPermissionSpecial;
 import static android.media.audio.Flags.roForegroundAudioControl;
 import static android.media.audio.Flags.scoManagedByAudio;
 import static android.media.audio.Flags.unifyAbsoluteVolumeManagement;
@@ -80,17 +77,23 @@ import static android.provider.Settings.Secure.VOLUME_HUSH_OFF;
 import static android.provider.Settings.Secure.VOLUME_HUSH_VIBRATE;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
+import static com.android.media.audio.Flags.absoluteVolumeRampOnStreamSwitch;
 import static com.android.media.audio.Flags.alarmMinVolumeZero;
+import static com.android.media.audio.Flags.ashaRingerVibrateFix;
+import static com.android.media.audio.Flags.audioServiceRoutingCacheSharedMemory;
 import static com.android.media.audio.Flags.audioStreamBtScoCleanup;
-import static com.android.media.audio.Flags.deferWearPermissionUpdates;
+import static com.android.media.audio.Flags.bleHearingAidDeviceImpl;
+import static com.android.media.audio.Flags.cameraShutterSound;
 import static com.android.media.audio.Flags.disablePrescaleAbsoluteVolume;
+import static com.android.media.audio.Flags.dropExtVolumeOnModeSwitch;
 import static com.android.media.audio.Flags.equalScoHaVcIndexRange;
-import static com.android.media.audio.Flags.equalScoLeaVcIndexRange;
+import static com.android.media.audio.Flags.muteNotAliasedPc;
 import static com.android.media.audio.Flags.optimizeBtDeviceSwitch;
 import static com.android.media.audio.Flags.ringMyCar;
 import static com.android.media.audio.Flags.ringerModeAffectsAlarm;
-import static com.android.media.audio.Flags.stereoSpatializationBinauralTransaural;
+import static com.android.media.audio.Flags.stickyMuteOnPc;
 import static com.android.media.audio.Flags.streamAssistantNotAliasedToMusic;
+import static com.android.media.audio.Flags.callCentralizationImpl;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_HARDENING_REPORTED__API_TYPE__AUDIO_HARDENING_API_TYPE_PLAYBACK;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_VOLUME;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_MUTE_STREAM;
@@ -102,16 +105,17 @@ import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_AP
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_BLUETOOTH_SCO;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_START_BLUETOOTH_SCO;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_MICROPHONE_MUTE;
-import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_PARAMETERS;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_SURROUND_FORMAT;
 import static com.android.media.flags.Flags.enableAudioInputDeviceRoutingAndVolumeControl;
 import static com.android.server.audio.SoundDoseHelper.ACTION_CHECK_MUSIC_ACTIVE;
 import static com.android.server.utils.EventLogger.Event.ALOGE;
 import static com.android.server.utils.EventLogger.Event.ALOGI;
 import static com.android.server.utils.EventLogger.Event.ALOGW;
+import static com.android.systemui.shared.Flags.notificationSoundEnabledPreference;
 
 import android.Manifest;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -122,7 +126,6 @@ import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
-import android.app.AlarmManager;
 import android.app.AppGlobals;
 import android.app.AppOpsManager;
 import android.app.BroadcastOptions;
@@ -142,6 +145,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.PermissionChecker;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -221,6 +225,7 @@ import android.media.Spatializer;
 import android.media.Utils;
 import android.media.VolumeInfo;
 import android.media.VolumePolicy;
+import android.media.audio.DeviceIdentity;
 import android.media.audiofx.AudioEffect;
 import android.media.audiopolicy.AudioMix;
 import android.media.audiopolicy.AudioMixingRule;
@@ -327,12 +332,14 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -341,6 +348,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collector;
@@ -356,21 +364,21 @@ import java.util.stream.IntStream;
  * volume and later persist to the database. Similarly, setting the ringer mode
  * will update the state and broadcast a change and in a separate thread later
  * persist the ringer mode.
- *
- * @hide
  */
+@Hide
 public class AudioService extends IAudioService.Stub
         implements AccessibilityManager.TouchExplorationStateChangeListener,
             AccessibilityManager.AccessibilityServicesStateChangeListener,
             AudioSystemAdapter.OnRoutingUpdatedListener,
             AudioSystemAdapter.OnVolRangeInitRequestListener {
 
-    private static final String TAG = "AS.AudioService";
+    private static final String TAG = "AudioSvc";
 
     private final AudioSystemAdapter mAudioSystem;
     private final SystemServerAdapter mSystemServer;
     private final SettingsAdapter mSettings;
     private final AudioPolicyFacade mAudioPolicy;
+    private final AudioStatsLogAdapter mAudioStatsLog;
 
     private final AudioServerPermissionProvider mPermissionProvider;
 
@@ -476,7 +484,8 @@ public class AudioService extends IAudioService.Stub
     }
 
     /** The controller for the volume UI. */
-    private final VolumeController mVolumeController = new VolumeController();
+    @VisibleForTesting
+    final VolumeController mVolumeController = new VolumeController();
 
     /** Used only for testing to enable/disable the long press timeout volume actions. */
     private final AtomicBoolean mVolumeControllerLongPressEnabled = new AtomicBoolean(true);
@@ -538,6 +547,8 @@ public class AudioService extends IAudioService.Stub
     private static final int MSG_UPDATE_CONTEXTUAL_VOLUMES = 56;
     private static final int MSG_PERSIST_VOLUME_MUTE = 57;
     private static final int MSG_PERSIST_VOLUME_GROUP_MUTE = 58;
+    private static final int MSG_UPDATE_CAMERA_SOUND_FORCED_METRICS = 59;
+    private static final int MSG_INIT_ROUTING_STRATEGY_DEFAULT = 60;
 
     /**
      * Messages handled by the {@link SoundDoseHelper}, do not exceed
@@ -842,11 +853,42 @@ public class AudioService extends IAudioService.Stub
     private final boolean mUseFixedVolume;
     private final boolean mRingerModeAffectsAlarm;
     private final boolean mUseVolumeGroupAliases;
+    private final boolean mShowNotificationSoundPreference;
 
     private final TvVolumeKeyBatchingState mTvVolumeKeyBatchingState;
 
     // If absolute volume is supported in AVRCP device
     private volatile boolean mAvrcpAbsVolSupported = false;
+
+    /**
+     * Total number of audio mode transitions that have occurred.
+     * Incremented when the audio mode changes (e.g., setMode). Used in conjunction with
+     * {@link #mAbsVolumeAppliedCount} and {@link #mLastModeChangeNs} to track active
+     * absolute volume stream transitions during mode changes.
+     */
+    private final AtomicInteger mModeChangeCount = new AtomicInteger(0);
+
+    /**
+     * Tracks the last value of {@link #mModeChangeCount} for which absolute volume settings
+     * were successfully applied. If this value does not match {@link #mModeChangeCount}, it
+     * indicates a volume update is pending following a mode transition.
+     */
+    private final AtomicInteger mAbsVolumeAppliedCount = new AtomicInteger(0);
+
+    /**
+     * Timestamp (in {@link SystemClock#elapsedRealtimeNanos()}) when the last audio mode
+     * change occurred. Used to evaluate transition timeouts.
+     */
+    private final AtomicLong mLastModeChangeNs = new AtomicLong(0);
+
+    /**
+     * Timeout duration in nanoseconds (1 second) for absolute volume updates to be applied
+     * during a mode transition. After this duration, the transition is timed out to prevent
+     * locking up volume adjustments indefinitely if an update does not complete.
+     */
+    private static final long MODE_TRANSITION_TIMEOUT_NS = 1_000_000_000L; // 1s
+
+    private final AbsoluteVolumeRampHelper mAbsoluteVolumeRampHelper;
 
     private final Object mCachedAbsVolDrivingStreamsLock = new Object();
     // Contains for all the device types which support absolute volume the current streams that
@@ -1057,6 +1099,7 @@ public class AudioService extends IAudioService.Stub
     // volume slider to change which volume is controlled by the volume keys. Is false
     // when mVolumeControlStream is -1.
     private boolean mUserSelectedVolumeControlStream = false;
+    private boolean mIsActiveStreamMutedByToggleMute = false;
     private final Object mForceControlStreamLock = new Object();
     // VolumePanel is currently the only client of forceVolumeControlStream() and runs in system
     // server process so in theory it is not necessary to monitor the client death.
@@ -1269,7 +1312,7 @@ public class AudioService extends IAudioService.Stub
             @Override
             protected boolean removeEldestEntry(Map.Entry eldest) {
                 if (size() <= MAX_ENTRIES) return false;
-                Log.w(TAG, "Parameter map exceeds "
+                Slog.w(TAG, "Parameter map exceeds "
                         + MAX_ENTRIES + " removing " + eldest.getKey()); // don't silently remove.
                 return true;
             }
@@ -1372,16 +1415,14 @@ public class AudioService extends IAudioService.Stub
 
     private final HardeningEnforcer mHardeningEnforcer;
 
+    private final CameraMetricsHelper mCameraMetricsHelper;
+
     private final AudioVolumeGroupHelperBase mAudioVolumeGroupHelper;
 
     private final Object mSupportedSystemUsagesLock = new Object();
     @GuardedBy("mSupportedSystemUsagesLock")
     private @AttributeSystemUsage int[] mSupportedSystemUsages =
-            new int[] {
-                AudioAttributes.USAGE_CALL_ASSISTANT,
-                AudioAttributes.USAGE_NOTIFICATION_VIBRATION,
-                AudioAttributes.USAGE_RINGTONE_VIBRATION
-            };
+            new int[]{AudioAttributes.USAGE_CALL_ASSISTANT};
 
     // Tracks the API/shell override of hardening enforcement used for debugging
     // When this is set to true, enforcement is on regardless of flag state and any specific
@@ -1412,6 +1453,7 @@ public class AudioService extends IAudioService.Stub
                               AudioSystemAdapter.getDefaultAdapter(),
                               SystemServerAdapter.getDefaultAdapter(context),
                               SettingsAdapter.getDefaultAdapter(),
+                              new AudioStatsLogAdapterImpl(Looper.getMainLooper()),
                               new AudioVolumeGroupHelper(),
                               audioPolicyFacade,
                               null,
@@ -1510,6 +1552,7 @@ public class AudioService extends IAudioService.Stub
     @RequiresPermission(Manifest.permission.READ_DEVICE_CONFIG)
     public AudioService(Context context, AudioSystemAdapter audioSystem,
             SystemServerAdapter systemServer, SettingsAdapter settings,
+            /* @NonNull */ AudioStatsLogAdapter audioStatsLogAdapter,
             AudioVolumeGroupHelperBase audioVolumeGroupHelper, AudioPolicyFacade audioPolicy,
             @Nullable Looper looper, AppOpsManager appOps, @NonNull PermissionEnforcer enforcer,
             /* @NonNull */ AudioServerPermissionProvider permissionProvider,
@@ -1522,6 +1565,7 @@ public class AudioService extends IAudioService.Stub
         mCurrentUserId = getCurrentUserId();
 
         mPermissionProvider = permissionProvider;
+        mAudioStatsLog = audioStatsLogAdapter;
         mAudioServerLifecycleExecutor = audioserverLifecycleExecutor;
 
         mAudioSystem = audioSystem;
@@ -1529,15 +1573,17 @@ public class AudioService extends IAudioService.Stub
         mAudioVolumeGroupHelper = audioVolumeGroupHelper;
         mSettings = settings;
 
+        mAbsoluteVolumeRampHelper = createAbsoluteVolumeRampHelper();
+
         mAudioPolicy = audioPolicy;
         mAudioPolicy.registerOnStartTask(() -> {
             mAudioPolicy.setHardeningOverride((byte) mHardeningOverride.get());
         });
         if (!mAudioPolicy.isServiceAvailable()) {
-            Log.e(TAG, "AudioPolicy not available on AudioService start!");
+            Slog.e(TAG, "AudioPolicy not available on AudioService start!");
         }
 
-        mPlatformType = AudioSystem.getPlatformType(context);
+        mPlatformType = mAudioSystem.getPlatformType(context);
 
         mBroadcastHandlerThread = new HandlerThread("AudioService Broadcast");
         mBroadcastHandlerThread.start();
@@ -1549,7 +1595,7 @@ public class AudioService extends IAudioService.Stub
         mDeviceBroker = new AudioDeviceBroker(mContext, this,
                 new AudioDeviceInventory(mAudioSystem,
                         audioSystem.getAudioProductStrategies(/* filterInternal= */ true)),
-                SystemServerAdapter.getDefaultAdapter(mContext), mAudioSystem, brokerWakeLock);
+                systemServer, mAudioSystem, brokerWakeLock);
 
         mIsSingleVolume = AudioSystem.isSingleVolume(context);
 
@@ -1580,6 +1626,10 @@ public class AudioService extends IAudioService.Stub
 
         mUseVolumeGroupAliases = mContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_handleVolumeAliasesUsingVolumeGroups);
+
+        mShowNotificationSoundPreference = notificationSoundEnabledPreference()
+                && mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_showNotificationSoundPreference);
 
         int tvLongPressVolumeKeysPerAdjustment = mContext.getResources().getInteger(
                 com.android.internal.R.integer.config_tvLongPressVolumeKeysPerAdjustment);
@@ -1677,10 +1727,10 @@ public class AudioService extends IAudioService.Stub
                 if (minAlarmVolume <= MAX_STREAM_VOLUME[AudioSystem.STREAM_ALARM]) {
                     MIN_STREAM_VOLUME[AudioSystem.STREAM_ALARM] = minAlarmVolume;
                 } else {
-                    Log.e(TAG, "Error min alarm volume greater than max alarm volume");
+                    Slog.e(TAG, "Error min alarm volume greater than max alarm volume");
                 }
             } catch (Resources.NotFoundException e) {
-                Log.e(TAG, "Error querying for alarm min volume ", e);
+                Slog.e(TAG, "Error querying for alarm min volume ", e);
             }
         }
         int defaultAlarmVolume = SystemProperties.getInt("ro.config.alarm_vol_default", -1);
@@ -1731,10 +1781,10 @@ public class AudioService extends IAudioService.Stub
                     throw new IllegalArgumentException("Invalid negative max volume for stream "
                             + streams[s]);
                 }
-                Log.i(TAG, "Stream " + streams[s] + ": using max vol of " + maxVol);
+                Slog.i(TAG, "Stream " + streams[s] + ": using max vol of " + maxVol);
                 MAX_STREAM_VOLUME[streams[s]] = maxVol;
             } catch (Resources.NotFoundException e) {
-                Log.e(TAG, "Error querying max vol for stream type " + streams[s], e);
+                Slog.e(TAG, "Error querying max vol for stream type " + streams[s], e);
             }
             try {
                 final int defaultVol = mContext.getResources().getInteger(defaultResId[s]);
@@ -1748,10 +1798,10 @@ public class AudioService extends IAudioService.Stub
                             + ") for stream " + streams[s] + ", lower than min volume of "
                             + MIN_STREAM_VOLUME[streams[s]]);
                 }
-                Log.i(TAG, "Stream " + streams[s] + ": using default vol of " + defaultVol);
+                Slog.i(TAG, "Stream " + streams[s] + ": using default vol of " + defaultVol);
                 AudioSystem.DEFAULT_STREAM_VOLUME[streams[s]] = defaultVol;
             } catch (Resources.NotFoundException e) {
-                Log.e(TAG, "Error querying default vol for stream type " + streams[s], e);
+                Slog.e(TAG, "Error querying default vol for stream type " + streams[s], e);
             }
         }
 
@@ -1837,6 +1887,8 @@ public class AudioService extends IAudioService.Stub
 
         mMusicFxHelper = new MusicFxHelper(mContext, mAudioHandler);
 
+        mCameraMetricsHelper = new CameraMetricsHelper(mContext);
+
         mHardeningEnforcer = new HardeningEnforcer(mContext, isPlatformAutomotive(),
                 mHardeningOverride,
                 mAppOps,
@@ -1850,7 +1902,7 @@ public class AudioService extends IAudioService.Stub
         boolean multiAudioFocusEnabledDefault =
                 audioFocusDesktop() && mContext.getResources().getBoolean(
                         com.android.internal.R.bool.config_multi_audio_focus_enabled_default);
-        return Settings.System.getIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+        return mSettings.getSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
                 multiAudioFocusEnabledDefault ? 1 : 0, cr.getUserId()) != 0;
     }
 
@@ -1886,6 +1938,10 @@ public class AudioService extends IAudioService.Stub
                     new String("AudioService ctor"),
                     0);
         }
+
+        // init routing cache before the stream states and volume group states are created such that
+        // new volumes can be written in the shared memory
+        initRoutingCache();
 
         createStreamStates();
 
@@ -1954,11 +2010,39 @@ public class AudioService extends IAudioService.Stub
                         System.INPUT_GAIN_INDEX_SETTINGS);
     }
 
+    /** Called by handling of MSG_INIT_ROUTING_STRATEGY_DEFAULT */
+    @android.annotation.RequiresPermission(anyOf = {
+            android.Manifest.permission.MODIFY_AUDIO_ROUTING,
+            android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED,
+            android.Manifest.permission.QUERY_AUDIO_STATE})
+    /*package*/ void onInitRoutingStrategyDefault() {
+        final boolean deprioritizeHdmi = mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_deprioritizeHdmiAudioDefault);
+        if (isPlatformTelevision() || !deprioritizeHdmi) {
+            return;
+        }
+        final AudioDeviceAttributes hdmiAda = new AudioDeviceAttributes(
+                AudioSystem.DEVICE_OUT_HDMI, /*address ignore*/ "");
+        final AudioAttributes mediaAa = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .build();
+        final AudioProductStrategy mediaAps =
+                AudioProductStrategy.getAudioProductStrategyForAudioAttributes(
+                        mediaAa, true);
+        if (mediaAps != null) {
+            mDeviceBroker.setDeviceAsNonDefaultForStrategySync(mediaAps.getId(), hdmiAda);
+        }
+    }
+
     private SubscriptionManager.OnSubscriptionsChangedListener mSubscriptionChangedListener =
             new SubscriptionManager.OnSubscriptionsChangedListener() {
                 @Override
                 public void onSubscriptionsChanged() {
-                    Log.i(TAG, "onSubscriptionsChanged()");
+                    Slog.i(TAG, "onSubscriptionsChanged()");
+                    if (cameraShutterSound()) {
+                        sendMsg(mAudioHandler, MSG_UPDATE_CAMERA_SOUND_FORCED_METRICS,
+                                SENDMSG_REPLACE, 0, 0, null, 0);
+                    }
                     sendMsg(mAudioHandler, MSG_CONFIGURATION_CHANGED, SENDMSG_REPLACE,
                             0, 0, null, 0);
                 }
@@ -2017,7 +2101,7 @@ public class AudioService extends IAudioService.Stub
         SubscriptionManager subscriptionManager = mContext.getSystemService(
                 SubscriptionManager.class);
         if (subscriptionManager == null) {
-            Log.e(TAG, "initExternalEventReceivers cannot create SubscriptionManager!");
+            Slog.e(TAG, "initExternalEventReceivers cannot create SubscriptionManager!");
         } else if (android.os.Process.myUid() == 1000) {
             subscriptionManager.addOnSubscriptionsChangedListener(mSubscriptionChangedListener);
         }
@@ -2077,8 +2161,33 @@ public class AudioService extends IAudioService.Stub
         AudioSystem.setVibratorInfos(vibrators);
     }
 
+    @VisibleForTesting
+    void setSystemReadyForTesting() {
+        mSystemReady = true;
+    }
+
+    private void initRoutingCache() {
+        if (audioServiceRoutingCacheSharedMemory()) {
+            mAudioSystem.clearSharedMemRoutingCache();
+            try {
+                // AudioRoutingCache (via SharedMemory) takes ownership of the ParcelFileDescriptor
+                android.os.ParcelFileDescriptor pfd =
+                        mAudioPolicy.getRoutingCacheFileDescriptor();
+                if (pfd != null) {
+                    mAudioSystem.setRoutingCache(pfd);
+                    Slog.i(TAG, "AudioRoutingCache initialized successfully");
+                } else {
+                    Slog.e(TAG, "Failed to get AudioRoutingCache ParcelFileDescriptor");
+                }
+            } catch (Exception e) {
+                Slog.e(TAG, "Error initializing AudioRoutingCache", e);
+            }
+        }
+    }
+
     public void onSystemReady() {
         mSystemReady = true;
+
         setupPermissionListener();
         scheduleLoadSoundEffects();
         mDeviceBroker.onSystemReady();
@@ -2133,6 +2242,12 @@ public class AudioService extends IAudioService.Stub
         synchronized (mSupportedSystemUsagesLock) {
             AudioSystem.setSupportedSystemUsages(mSupportedSystemUsages);
         }
+
+        // Dispatched asynchronously on mAudioHandler to avoid blocking system_server
+        // initialization during onSystemReady() and to ensure native AudioPolicyService
+        // product strategies are ready.
+        sendMsg(mAudioHandler, MSG_INIT_ROUTING_STRATEGY_DEFAULT,
+                SENDMSG_REPLACE, 0, 0, null, 0);
     }
 
     //-----------------------------------------------------------------
@@ -2154,7 +2269,7 @@ public class AudioService extends IAudioService.Stub
         }
         checkMuteAwaitConnection();
         if (DEBUG_VOL) {
-            Log.d(TAG, "Clear volume cache after routing update");
+            Slog.d(TAG, "Clear volume cache after routing update");
         }
         AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
     }
@@ -2275,9 +2390,11 @@ public class AudioService extends IAudioService.Stub
                     null, 500);
             return;
         }
-        Log.i(TAG, "Audioserver started.");
+        Slog.i(TAG, "Audioserver started.");
         sLifecycleLogger.enqueue(new EventLogger.StringEvent(
                 "onAudioServerDied() audioserver started"));
+
+        mAudioSystem.clearAudioProductStrategies();
 
         updateAudioHalPids();
 
@@ -2304,6 +2421,9 @@ public class AudioService extends IAudioService.Stub
                 ? AudioSystem.FORCE_SYSTEM_ENFORCED : AudioSystem.FORCE_NONE;
 
         mDeviceBroker.setForceUse_Async(AudioSystem.FOR_SYSTEM, forSys, "onAudioServerDied");
+
+        // Re-initialize routing cache
+        initRoutingCache();
 
         // Restore stream volumes
         onReinitVolumes("after audioserver restart");
@@ -2364,14 +2484,14 @@ public class AudioService extends IAudioService.Stub
                 final int status = policy.connectMixes();
                 if (status != AudioSystem.SUCCESS) {
                     // note that PERMISSION_DENIED may also indicate trouble getting to APService
-                    Log.e(TAG, "onAudioServerDied: error "
+                    Slog.e(TAG, "onAudioServerDied: error "
                             + AudioSystem.audioSystemErrorToString(status)
                             + " when connecting mixes for policy " + policy.toLogFriendlyString());
                     invalidProxies.add(policy);
                 } else {
                     final int deviceAffinitiesStatus = policy.setupDeviceAffinities();
                     if (deviceAffinitiesStatus != AudioSystem.SUCCESS) {
-                        Log.e(TAG, "onAudioServerDied: error "
+                        Slog.e(TAG, "onAudioServerDied: error "
                                 + AudioSystem.audioSystemErrorToString(deviceAffinitiesStatus)
                                 + " when connecting device affinities for policy "
                                 + policy.toLogFriendlyString());
@@ -2392,7 +2512,7 @@ public class AudioService extends IAudioService.Stub
                         entry.getKey(),
                         AudioAttributes.capturePolicyToFlags(entry.getValue(), 0x0));
                 if (result != AudioSystem.AUDIO_STATUS_OK) {
-                    Log.e(TAG, "Failed to restore capture policy, uid: "
+                    Slog.e(TAG, "Failed to restore capture policy, uid: "
                             + entry.getKey() + ", capture policy: " + entry.getValue()
                             + ", result: " + result);
                     // When restoring capture policy failed, set the capture policy as
@@ -2544,7 +2664,7 @@ public class AudioService extends IAudioService.Stub
         if (status != AudioSystem.AUDIO_STATUS_OK) {
             sLifecycleLogger.enqueue(new EventLogger.StringEvent(
                     caller + ": initStreamVolume failed with " + status + " will retry")
-                    .printLog(ALOGE, TAG));
+                    .printSlog(ALOGE, TAG));
             sendMsg(mAudioHandler, MSG_REINIT_VOLUMES, SENDMSG_NOOP, 0, 0,
                     caller /*obj*/, 2 * INDICATE_SYSTEM_READY_RETRY_DELAY_MS);
             return;
@@ -2573,7 +2693,7 @@ public class AudioService extends IAudioService.Stub
 
         // success
         sLifecycleLogger.enqueue(new EventLogger.StringEvent(
-                caller + ": initStreamVolume succeeded").printLog(ALOGI, TAG));
+                caller + ": initStreamVolume succeeded").printSlog(ALOGI, TAG));
     }
 
     /**
@@ -2610,7 +2730,7 @@ public class AudioService extends IAudioService.Stub
         if (!success) {
             sLifecycleLogger.enqueue(new EventLogger.StringEvent(
                     caller + ": initStreamVolume succeeded but invalid mix/max levels, will retry")
-                    .printLog(ALOGW, TAG));
+                    .printSlog(ALOGW, TAG));
             sendMsg(mAudioHandler, MSG_REINIT_VOLUMES, SENDMSG_NOOP, 0, 0,
                     caller /*obj*/, 2 * INDICATE_SYSTEM_READY_RETRY_DELAY_MS);
         }
@@ -2623,7 +2743,7 @@ public class AudioService extends IAudioService.Stub
                 try {
                     asdp.callback().dispatchAudioServerStateChange(state);
                 } catch (RemoteException e) {
-                    Log.w(TAG, "Could not call dispatchAudioServerStateChange()", e);
+                    Slog.w(TAG, "Could not call dispatchAudioServerStateChange()", e);
                 }
             }
         }
@@ -2643,7 +2763,7 @@ public class AudioService extends IAudioService.Stub
                     // Wait for mAudioHandler to be set by the other thread
                     wait();
                 } catch (InterruptedException e) {
-                    Log.e(TAG, "Interrupted while waiting on volume handler.");
+                    Slog.e(TAG, "Interrupted while waiting on volume handler.");
                 }
             }
         }
@@ -2922,7 +3042,7 @@ public class AudioService extends IAudioService.Stub
         updateDefaultVolumes();
 
         if (DEBUG_VOL) {
-            Log.d(TAG, "Clear volume cache after creating the stream states");
+            Slog.d(TAG, "Clear volume cache after creating the stream states");
         }
         AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
         AudioManager.clearVolumeCache(AudioManager.VOLUME_MIN_CACHING_API);
@@ -2969,7 +3089,7 @@ public class AudioService extends IAudioService.Stub
     private static int replaceBtScoStreamWithVoiceCall(int streamType, String caller) {
         if (streamType == AudioSystem.STREAM_BLUETOOTH_SCO) {
             if (DEBUG_VOL) {
-                Log.d(TAG,
+                Slog.d(TAG,
                         "Deprecating STREAM_BLUETOOTH_SCO, using STREAM_VOICE_CALL instead for "
                                 + "caller: " + caller);
             }
@@ -2984,12 +3104,16 @@ public class AudioService extends IAudioService.Stub
             throw new IllegalArgumentException("STREAM_BLUETOOTH_SCO is deprecated");
         }
         return streamType == AudioSystem.STREAM_VOICE_CALL
-                && mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_SCO;
+                && isCommScoDevice(mBtCommDeviceActive.get());
     }
 
     private boolean isStreamBluetoothComm(int streamType) {
         return (streamType == AudioSystem.STREAM_VOICE_CALL && mBtCommDeviceActive.get() != 0)
                 || streamType == AudioSystem.STREAM_BLUETOOTH_SCO;
+    }
+
+    private int getRingerModeAffectedStreamsForSingleVolume() {
+        return mShowNotificationSoundPreference ? (1 << AudioSystem.STREAM_NOTIFICATION) : 0;
     }
 
     private void dumpStreamStates(PrintWriter pw) {
@@ -3028,8 +3152,8 @@ public class AudioService extends IAudioService.Stub
 
     private void updateStreamVolumeAlias(boolean updateVolumes, String caller) {
         int dtmfStreamAlias;
-        final int a11yStreamAlias = sIndependentA11yVolume ?
-                AudioSystem.STREAM_ACCESSIBILITY : AudioSystem.STREAM_MUSIC;
+        final int a11yStreamAlias = (sIndependentA11yVolume || mUseVolumeGroupAliases)
+                ? AudioSystem.STREAM_ACCESSIBILITY : AudioSystem.STREAM_MUSIC;
         int assistantStreamAlias = mContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_useAssistantVolume) ?
                 AudioSystem.STREAM_ASSISTANT : AudioSystem.STREAM_MUSIC;
@@ -3064,7 +3188,7 @@ public class AudioService extends IAudioService.Stub
         }
 
         if (mIsSingleVolume) {
-            mRingerModeAffectedStreams = 0;
+            mRingerModeAffectedStreams = getRingerModeAffectedStreamsForSingleVolume();
         } else {
             if (isInCommunication()) {
                 dtmfStreamAlias = AudioSystem.STREAM_VOICE_CALL;
@@ -3140,7 +3264,7 @@ public class AudioService extends IAudioService.Stub
         final boolean masterMono = mSettings.getSystemIntForUser(
                 cr, System.MASTER_MONO, 0 /* default */, UserHandle.USER_CURRENT) == 1;
         if (DEBUG_VOL) {
-            Log.d(TAG, String.format("Master mono %b", masterMono));
+            Slog.d(TAG, String.format("Master mono %b", masterMono));
         }
         AudioSystem.setMasterMono(masterMono);
     }
@@ -3149,10 +3273,10 @@ public class AudioService extends IAudioService.Stub
         final float masterBalance = System.getFloatForUser(
                 cr, System.MASTER_BALANCE, 0.f /* default */, UserHandle.USER_CURRENT);
         if (DEBUG_VOL) {
-            Log.d(TAG, String.format("Master balance %f", masterBalance));
+            Slog.d(TAG, String.format("Master balance %f", masterBalance));
         }
         if (AudioSystem.setMasterBalance(masterBalance) != 0) {
-            Log.e(TAG, String.format("setMasterBalance failed for %f", masterBalance));
+            Slog.e(TAG, String.format("setMasterBalance failed for %f", masterBalance));
         }
     }
 
@@ -3184,7 +3308,7 @@ public class AudioService extends IAudioService.Stub
                 forceSetting = AudioSystem.FORCE_ENCODED_SURROUND_MANUAL;
                 break;
             default:
-                Log.e(TAG, "updateSurroundSoundSettings: illegal value "
+                Slog.e(TAG, "updateSurroundSoundSettings: illegal value "
                         + encodedSurroundMode);
                 break;
         }
@@ -3224,7 +3348,7 @@ public class AudioService extends IAudioService.Stub
             int status = AudioSystem.getSurroundFormats(surroundFormats);
             if (status != AudioManager.SUCCESS) {
                 // fail and bail!
-                Log.e(TAG, "getSurroundFormats failed:" + status);
+                Slog.e(TAG, "getSurroundFormats failed:" + status);
                 return new HashMap<>(); // Always return a map.
             }
             return surroundFormats;
@@ -3239,7 +3363,7 @@ public class AudioService extends IAudioService.Stub
             int status = AudioSystem.getReportedSurroundFormats(reportedSurroundFormats);
             if (status != AudioManager.SUCCESS) {
                 // fail and bail!
-                Log.e(TAG, "getReportedSurroundFormats failed:" + status);
+                Slog.e(TAG, "getReportedSurroundFormats failed:" + status);
                 return new ArrayList<>(); // Always return a list.
             }
             return reportedSurroundFormats;
@@ -3250,7 +3374,7 @@ public class AudioService extends IAudioService.Stub
     @Override
     public boolean isSurroundFormatEnabled(int audioFormat) {
         if (!isSurroundFormat(audioFormat)) {
-            Log.w(TAG, "audioFormat to enable is not a surround format.");
+            Slog.w(TAG, "audioFormat to enable is not a surround format.");
             return false;
         }
 
@@ -3272,7 +3396,7 @@ public class AudioService extends IAudioService.Stub
                 AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_SURROUND_FORMAT,
                 Binder.getCallingUid(), -1, false);
         if (!isSurroundFormat(audioFormat)) {
-            Log.w(TAG, "audioFormat to enable is not a surround format.");
+            Slog.w(TAG, "audioFormat to enable is not a surround format.");
             return false;
         }
         if (mContext.checkCallingOrSelfPermission(WRITE_SETTINGS)
@@ -3350,7 +3474,7 @@ public class AudioService extends IAudioService.Stub
                         .mapToInt(Integer::parseInt)
                         .forEach(formats::add);
             } catch (NumberFormatException e) {
-                Log.w(TAG, "ENCODED_SURROUND_OUTPUT_ENABLED_FORMATS misformatted.", e);
+                Slog.w(TAG, "ENCODED_SURROUND_OUTPUT_ENABLED_FORMATS misformatted.", e);
             }
         }
         return formats;
@@ -3430,7 +3554,7 @@ public class AudioService extends IAudioService.Stub
                     formats.add(audioFormat);
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Invalid enabled surround format:" + format);
+                Slog.e(TAG, "Invalid enabled surround format:" + format);
             }
         }
         // Set filtered surround formats to settings DB in case
@@ -3448,7 +3572,7 @@ public class AudioService extends IAudioService.Stub
             for (int surroundFormat : AudioFormat.SURROUND_SOUND_ENCODING) {
                 boolean enabled = enabledSurroundFormats.contains(surroundFormat);
                 int ret = AudioSystem.setSurroundFormatEnabled(surroundFormat, enabled);
-                Log.i(TAG, "enable surround format:"
+                Slog.i(TAG, "enable surround format:"
                         + surroundFormat + " " + enabled + " " + ret);
             }
         }
@@ -3493,7 +3617,7 @@ public class AudioService extends IAudioService.Stub
                 try {
                     assistantUid = pm.getPackageUidAsUser(packageName, getCurrentUserIdFromCache());
                 } catch (PackageManager.NameNotFoundException e) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "updateAssistantUId() could not find UID for package: " + packageName);
                 }
             }
@@ -3526,7 +3650,7 @@ public class AudioService extends IAudioService.Stub
         if (ringerMode != ringerModeFromSettings) {
             mSettings.putGlobalInt(cr, Settings.Global.MODE_RINGER, ringerMode);
         }
-        if (mUseFixedVolume || mIsSingleVolume) {
+        if (mUseFixedVolume || (mIsSingleVolume && !mShowNotificationSoundPreference)) {
             ringerMode = AudioManager.RINGER_MODE_NORMAL;
         }
         synchronized(mSettingsLock) {
@@ -3592,6 +3716,12 @@ public class AudioService extends IAudioService.Stub
         mVolumeController.loadSettings(cr);
     }
 
+    /** only public for mocking/spying, do not call outside of AudioService */
+    @VisibleForTesting
+    public void setMuteAffectedStreams(int muteAffectedStreams) {
+        mMuteAffectedStreams = muteAffectedStreams;
+    }
+
     private void updateUserMutableStreams() {
         mUserMutableStreams = mMuteAffectedStreams;
         mUserMutableStreams &= ~(1 << AudioSystem.STREAM_VOICE_CALL);
@@ -3626,7 +3756,7 @@ public class AudioService extends IAudioService.Stub
         mMicMuteFromRestrictions = mUserManagerInternal.getUserRestriction(
                 currentUser, UserManager.DISALLOW_UNMUTE_MICROPHONE);
         if (DEBUG_VOL) {
-            Log.d(TAG, String.format("Mic mute %b, user=%d", mMicMuteFromRestrictions,
+            Slog.d(TAG, String.format("Mic mute %b, user=%d", mMicMuteFromRestrictions,
                     currentUser));
         }
         setMicrophoneMuteNoCallerCheck(currentUser);
@@ -3641,7 +3771,7 @@ public class AudioService extends IAudioService.Stub
         if (volumeInfo.getVolumeIndex() == VolumeInfo.INDEX_NOT_SET
                 || volumeInfo.getMinVolumeIndex() == VolumeInfo.INDEX_NOT_SET
                 || volumeInfo.getMaxVolumeIndex() == VolumeInfo.INDEX_NOT_SET) {
-            Log.e(TAG, "rescaleIndex: volumeInfo has invalid index or range");
+            Slog.e(TAG, "rescaleIndex: volumeInfo has invalid index or range");
             return getVssForStreamOrDefault(dstStream).getMinIndex();
         }
         return rescaleIndex(volumeInfo.getVolumeIndex(),
@@ -3663,7 +3793,7 @@ public class AudioService extends IAudioService.Stub
                 dstMin, dstMax);
     }
 
-    private int rescaleIndex(int index, int srcStream, int dstStream) {
+    /*package*/ int rescaleIndex(int index, int srcStream, int dstStream) {
         final VolumeStreamState srcVss = getVssForStreamOrDefault(srcStream);
         final VolumeStreamState dstVss = getVssForStreamOrDefault(dstStream);
         int newIndex = rescaleIndex(index, srcVss.getMinIndex(), srcVss.getMaxIndex(),
@@ -3689,7 +3819,7 @@ public class AudioService extends IAudioService.Stub
         int srcRange = srcMax - srcMin;
         int dstRange = dstMax - dstMin;
         if (srcRange == 0) {
-            Log.e(TAG, "rescaleIndex : index range should not be zero");
+            Slog.e(TAG, "rescaleIndex : index range should not be zero");
             return dstMin;
         }
         return dstMin + ((index - srcMin) * dstRange + srcRange / 2) / srcRange;
@@ -3699,7 +3829,7 @@ public class AudioService extends IAudioService.Stub
         int srcRange = getIndexRange(srcStream);
         int dstRange = getIndexRange(dstStream);
         if (srcRange == 0) {
-            Log.e(TAG, "rescaleStep : index range should not be zero");
+            Slog.e(TAG, "rescaleStep : index range should not be zero");
             return 0;
         }
 
@@ -3727,16 +3857,16 @@ public class AudioService extends IAudioService.Stub
                 "setPreferredDevicesForStrategy u/pid:%d/%d strat:%d dev:%s",
                 Binder.getCallingUid(), Binder.getCallingPid(), strategy,
                 devices.stream().map(e -> e.toString()).collect(Collectors.joining(",")));
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
         if (devices.stream().anyMatch(device ->
                 device.getRole() == AudioDeviceAttributes.ROLE_INPUT)) {
-            Log.e(TAG, "Unsupported input routing in " + logString);
+            Slog.e(TAG, "Unsupported input routing in " + logString);
             return AudioSystem.ERROR;
         }
 
         final int status = mDeviceBroker.setPreferredDevicesForStrategySync(strategy, devices);
         if (status != AudioSystem.SUCCESS) {
-            Log.e(TAG, String.format("Error %d in %s)", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s)", status, logString));
         }
 
         return status;
@@ -3749,11 +3879,11 @@ public class AudioService extends IAudioService.Stub
 
         final String logString =
                 String.format("removePreferredDevicesForStrategy strat:%d", strategy);
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
 
         final int status = mDeviceBroker.removePreferredDevicesForStrategySync(strategy);
         if (status != AudioSystem.SUCCESS && status != AudioSystem.BAD_VALUE) {
-            Log.e(TAG, String.format("Error %d in %s)", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s)", status, logString));
         }
         return status;
     }
@@ -3789,15 +3919,15 @@ public class AudioService extends IAudioService.Stub
         final String logString = String.format(
                 "setDeviceAsNonDefaultForStrategy u/pid:%d/%d strat:%d dev:%s",
                 Binder.getCallingUid(), Binder.getCallingPid(), strategy, device.toString());
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
         if (device.getRole() == AudioDeviceAttributes.ROLE_INPUT) {
-            Log.e(TAG, "Unsupported input routing in " + logString);
+            Slog.e(TAG, "Unsupported input routing in " + logString);
             return AudioSystem.ERROR;
         }
 
         final int status = mDeviceBroker.setDeviceAsNonDefaultForStrategySync(strategy, device);
         if (status != AudioSystem.SUCCESS) {
-            Log.e(TAG, String.format("Error %d in %s)", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s)", status, logString));
         }
 
         return status;
@@ -3817,15 +3947,15 @@ public class AudioService extends IAudioService.Stub
 
         final String logString = String.format(
                 "removeDeviceAsNonDefaultForStrategy strat:%d dev:%s", strategy, device.toString());
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
         if (device.getRole() == AudioDeviceAttributes.ROLE_INPUT) {
-            Log.e(TAG, "Unsupported input routing in " + logString);
+            Slog.e(TAG, "Unsupported input routing in " + logString);
             return AudioSystem.ERROR;
         }
 
         final int status = mDeviceBroker.removeDeviceAsNonDefaultForStrategySync(strategy, device);
         if (status != AudioSystem.SUCCESS && status != AudioSystem.BAD_VALUE) {
-            Log.e(TAG, String.format("Error %d in %s)", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s)", status, logString));
         }
         return status;
     }
@@ -3845,7 +3975,7 @@ public class AudioService extends IAudioService.Stub
         }
 
         if (status != AudioSystem.SUCCESS) {
-            Log.e(TAG, String.format("Error %d in getNonDefaultDeviceForStrategy(%d)",
+            Slog.e(TAG, String.format("Error %d in getNonDefaultDeviceForStrategy(%d)",
                     status, strategy));
             return new ArrayList<AudioDeviceAttributes>();
         } else {
@@ -3916,10 +4046,10 @@ public class AudioService extends IAudioService.Stub
                 "setPreferredDevicesForCapturePreset u/pid:%d/%d source:%d dev:%s",
                 Binder.getCallingUid(), Binder.getCallingPid(), capturePreset,
                 devices.stream().map(e -> e.toString()).collect(Collectors.joining(",")));
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
         if (devices.stream().anyMatch(device ->
                 device.getRole() == AudioDeviceAttributes.ROLE_OUTPUT)) {
-            Log.e(TAG, "Unsupported output routing in " + logString);
+            Slog.e(TAG, "Unsupported output routing in " + logString);
             return AudioSystem.ERROR;
         }
 
@@ -3928,7 +4058,7 @@ public class AudioService extends IAudioService.Stub
         final int status = mDeviceBroker.setPreferredDevicesForCapturePresetSync(
                 capturePreset, devices);
         if (status != AudioSystem.SUCCESS) {
-            Log.e(TAG, String.format("Error %d in %s)", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s)", status, logString));
         }
 
         return status;
@@ -3941,11 +4071,11 @@ public class AudioService extends IAudioService.Stub
 
         final String logString = String.format(
                 "removePreferredDeviceForCapturePreset source:%d", capturePreset);
-        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+        sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
 
         final int status = mDeviceBroker.clearPreferredDevicesForCapturePresetSync(capturePreset);
         if (status != AudioSystem.SUCCESS && status != AudioSystem.BAD_VALUE) {
-            Log.e(TAG, String.format("Error %d in %s", status, logString));
+            Slog.e(TAG, String.format("Error %d in %s", status, logString));
         }
         return status;
     }
@@ -3967,7 +4097,7 @@ public class AudioService extends IAudioService.Stub
             Binder.restoreCallingIdentity(identity);
         }
         if (status != AudioSystem.SUCCESS) {
-            Log.e(TAG, String.format("Error %d in getPreferredDeviceForCapturePreset(%d)",
+            Slog.e(TAG, String.format("Error %d in getPreferredDeviceForCapturePreset(%d)",
                     status, capturePreset));
             return new ArrayList<AudioDeviceAttributes>();
         } else {
@@ -4132,7 +4262,8 @@ public class AudioService extends IAudioService.Stub
                 }
                 break;
             default:
-                Log.e(TAG, "Invalid key code " + event.getKeyCode() + " sent by " + callingPackage);
+                Slog.e(TAG, "Invalid key code " + event.getKeyCode()
+                        + " sent by " + callingPackage);
                 return; // not needed but added if code gets added below this switch statement
         }
     }
@@ -4163,7 +4294,7 @@ public class AudioService extends IAudioService.Stub
     private void adjustSuggestedStreamVolume(int direction, int suggestedStreamType, int flags,
             String callingPackage, String caller, int uid, int pid, boolean hasModifyAudioSettings,
             int keyEventMode) {
-        if (DEBUG_VOL) Log.d(TAG, "adjustSuggestedStreamVolume() stream=" + suggestedStreamType
+        if (DEBUG_VOL) Slog.d(TAG, "adjustSuggestedStreamVolume() stream=" + suggestedStreamType
                 + ", flags=" + flags + ", caller=" + caller
                 + ", volControlStream=" + mVolumeControlStream
                 + ", userSelect=" + mUserSelectedVolumeControlStream);
@@ -4221,7 +4352,7 @@ public class AudioService extends IAudioService.Stub
         ensureValidStreamType(streamType);
         final int resolvedStream = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound=*/-1);
         if (resolvedStream == -1) {
-            Log.e(TAG, "adjustSuggestedStreamVolume: no stream vol alias for stream type "
+            Slog.e(TAG, "adjustSuggestedStreamVolume: no stream vol alias for stream type "
                     + streamType);
             return;
         }
@@ -4240,7 +4371,7 @@ public class AudioService extends IAudioService.Stub
             direction = 0;
             flags &= ~AudioManager.FLAG_PLAY_SOUND;
             flags &= ~AudioManager.FLAG_VIBRATE;
-            if (DEBUG_VOL) Log.d(TAG, "Volume controller suppressed adjustment");
+            if (DEBUG_VOL) Slog.d(TAG, "Volume controller suppressed adjustment");
         }
 
         adjustStreamVolume(streamType, direction, flags, /*ada=*/null, callingPackage, caller, uid,
@@ -4293,7 +4424,7 @@ public class AudioService extends IAudioService.Stub
             return;
         }
         if ((streamType == AudioManager.STREAM_ACCESSIBILITY) && !canChangeAccessibilityVolume()) {
-            Log.w(TAG, "Trying to call adjustStreamVolume() for a11y without"
+            Slog.w(TAG, "Trying to call adjustStreamVolume() for a11y without"
                     + "CHANGE_ACCESSIBILITY_VOLUME / callingPackage=" + callingPackage);
             return;
         }
@@ -4318,8 +4449,8 @@ public class AudioService extends IAudioService.Stub
         }
         streamType = replaceBtScoStreamWithVoiceCall(streamType, "adjustStreamVolume");
 
-        if (DEBUG_VOL) Log.d(TAG, "adjustStreamVolume() stream=" + streamType + ", dir=" + direction
-                + ", flags=" + flags + ", caller=" + caller);
+        if (DEBUG_VOL) Slog.d(TAG, "adjustStreamVolume() stream=" + streamType
+                + ", dir=" + direction + ", flags=" + flags + ", caller=" + caller);
 
         ensureValidDirection(direction);
         ensureValidStreamType(streamType);
@@ -4329,7 +4460,7 @@ public class AudioService extends IAudioService.Stub
         // checkForRingerModeChange() in place of STREAM_RING or STREAM_NOTIFICATION)
         int streamTypeAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound=*/-1);
         if (streamTypeAlias == -1) {
-            Log.e(TAG,
+            Slog.e(TAG,
                     "adjustStreamVolume: no stream vol alias for stream type " + streamType);
         }
 
@@ -4354,7 +4485,7 @@ public class AudioService extends IAudioService.Stub
         if (isMuteAdjust && streamType == AudioSystem.STREAM_VOICE_CALL
                 && mContext.checkPermission(MODIFY_PHONE_STATE, pid, uid)
                     != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "MODIFY_PHONE_STATE Permission Denial: adjustStreamVolume from pid="
+            Slog.w(TAG, "MODIFY_PHONE_STATE Permission Denial: adjustStreamVolume from pid="
                     + Binder.getCallingPid() + ", uid=" + Binder.getCallingUid());
             return;
         }
@@ -4368,8 +4499,8 @@ public class AudioService extends IAudioService.Stub
                             == PackageManager.PERMISSION_GRANTED;
             if (!(hasPermission.test(MODIFY_AUDIO_ROUTING)
                     || hasPermission.test(MODIFY_AUDIO_SETTINGS_PRIVILEGED)
-                    || (manageAssistantAudioPermission() && hasPermission.test(
-                    MANAGE_ASSISTANT_AUDIO)))) {
+                    || canManageAssistantAudio(uid, pid, callingPackage, attributionTag,
+                    "adjustStreamVolume"))) {
                 Slog.w(TAG, "Permission Denial: adjustStreamVolume from pid="
                         + Binder.getCallingPid() + ", uid=" + Binder.getCallingUid()
                         + " requires permission MODIFY_AUDIO_ROUTING, "
@@ -4401,6 +4532,18 @@ public class AudioService extends IAudioService.Stub
                     "adjustStreamVolume with abs vol flag for non abs vol device: " + deviceAttr);
             return;
         }
+        if (dropExtVolumeOnModeSwitch()
+                && flagsContainsAbsoluteDevices(flags)
+                && isDrivingStreamMismatch(deviceType)
+                && isTransitionActive()) {
+            sVolumeLogger.enqueueAndSlog(
+                    "adjustStreamVolume: ignoring external volume event during absolute"
+                            + " volume stream transition for device: " + deviceAttr
+                            + " Mode count: " + mModeChangeCount.get()
+                            + " Vol count: " + mAbsVolumeAppliedCount.get(),
+                    ALOGW, TAG);
+            return;
+        }
 
         // If we are being called by the system (e.g. hardware keys) check for current user
         // so we handle user restrictions correctly.
@@ -4412,6 +4555,23 @@ public class AudioService extends IAudioService.Stub
         if (!checkNoteAppOp(
                 STREAM_VOLUME_OPS[streamTypeAlias], currentUid, callingPackage, attributionTag)) {
             return;
+        }
+
+        // Suppress UI if we are establishing ARC and haven't received actual audio status.
+        // This is needed because some devices do not support absolute volume (AVB), leading
+        // to a brief period where the internal volume defaults to a max value before syncing.
+        // mHdmiSystemAudioStatusReceived tracks if we have received the true volume via CEC.
+        // The timeout acts as a fail-safe for devices that cannot send correct CEC messages.
+        if ((deviceType == AudioSystem.DEVICE_OUT_HDMI_ARC
+                || deviceType == AudioSystem.DEVICE_OUT_HDMI_EARC)
+                && mHdmiSystemAudioSupported
+                && !mHdmiSystemAudioStatusReceived
+                && !isAbsoluteVolumeDevice
+                && (SystemClock.uptimeMillis() - mHdmiSystemAudioSupportedTime
+                < SYSTEM_AUDIO_UI_SUPPRESSION_TIMEOUT_MS)) {
+            Slog.w(TAG,
+                    "Temporarily disabling volume UI while ARC connection is being established");
+            flags &= ~AudioManager.FLAG_SHOW_UI;
         }
 
         mSoundDoseHelper.invalidatePendingVolumeCommand();
@@ -4503,11 +4663,25 @@ public class AudioService extends IAudioService.Stub
                 } else {
                     state = direction == AudioManager.ADJUST_MUTE;
                 }
-                muteAliasStreams(streamTypeAlias, state);
+                if (isPlatformPc() && muteNotAliasedPc()
+                        && streamType == getActiveStreamType(
+                        AudioManager.USE_DEFAULT_STREAM_TYPE)
+                        && mIsActiveStreamMutedByToggleMute
+                        && !state) {
+                    muteAllStreams(false);
+                } else if (isPlatformPc() && muteNotAliasedPc()
+                        && direction == AudioManager.ADJUST_TOGGLE_MUTE
+                        && (flags & AudioManager.FLAG_FROM_KEY) != 0
+                        && streamType == getActiveStreamType(
+                        AudioManager.USE_DEFAULT_STREAM_TYPE)) {
+                    muteAllStreams(state);
+                } else {
+                    muteAliasStreams(streamType, state);
+                }
             } else if ((direction == AudioManager.ADJUST_RAISE)
                     && mSoundDoseHelper.raiseVolumeDisplaySafeMediaVolume(streamTypeAlias,
                             aliasIndex + step, deviceType, flags)) {
-                Log.e(TAG, "adjustStreamVolume() safe volume index = " + oldIndex);
+                Slog.e(TAG, "adjustStreamVolume() safe volume index = " + oldIndex);
             } else if (!isFullVolumeDevice(deviceType)
                     && (streamState.adjustIndex(direction * step, deviceType,
                             caller, hasModifyAudioSettings)
@@ -4518,7 +4692,14 @@ public class AudioService extends IAudioService.Stub
                     // Unmute the stream if it was previously muted
                     if (direction == AudioManager.ADJUST_RAISE) {
                         // unmute immediately for volume up
-                        muteAliasStreams(streamTypeAlias, false);
+                        if (isPlatformPc() && muteNotAliasedPc()
+                                && streamType == getActiveStreamType(
+                                AudioManager.USE_DEFAULT_STREAM_TYPE)
+                                && mIsActiveStreamMutedByToggleMute) {
+                            muteAllStreams(false);
+                        } else {
+                            muteAliasStreams(streamType, false);
+                        }
                     } else if (direction == AudioManager.ADJUST_LOWER) {
                         if (mIsSingleVolume && !isPlatformPc()) {
                             sendMsg(mAudioHandler, MSG_UNMUTE_STREAM_ON_SINGLE_VOL_DEVICE,
@@ -4596,7 +4777,7 @@ public class AudioService extends IAudioService.Stub
                                         hdmiClient.sendVolumeKeyEvent(keyCode, false);
                                         break;
                                     default:
-                                        Log.e(TAG, "Invalid keyEventMode " + keyEventMode);
+                                        Slog.e(TAG, "Invalid keyEventMode " + keyEventMode);
                                 }
                             } finally {
                                 Binder.restoreCallingIdentity(ident);
@@ -4617,10 +4798,22 @@ public class AudioService extends IAudioService.Stub
     private boolean handleAbsoluteVolume(int streamType, int streamTypeAlias,
             @NonNull AudioDeviceAttributes ada, int newIndex, boolean muted, int flags,
             boolean hasModifyAudioSettings) {
+        return handleAbsoluteVolume(streamType, streamTypeAlias, ada, newIndex, muted, flags,
+                hasModifyAudioSettings, false /*isRampStep*/);
+    }
+
+    /*package*/ boolean handleAbsoluteVolume(int streamType, int streamTypeAlias,
+            @NonNull AudioDeviceAttributes ada, int newIndex, boolean muted, int flags,
+            boolean hasModifyAudioSettings, boolean isRampStep) {
         if (DEBUG_VOL) {
             Slog.d(TAG,
                     "handleAbsoluteVolume(): streamType=" + streamType + " alias=" + streamTypeAlias
-                            + " ada=" + ada + " newIndex=" + newIndex + " muted=" + muted);
+                            + " ada=" + ada + " newIndex=" + newIndex + " muted=" + muted
+                            + " isRampStep=" + isRampStep);
+        }
+        if (!isRampStep && mAbsoluteVolumeRampHelper.onAbsoluteVolumeCommand(
+                streamTypeAlias, ada, newIndex)) {
+            return true;
         }
         final int streamDrivesAbs = mCachedAbsVolDrivingStreams.getOrDefault(ada.getInternalType(),
                 AudioSystem.STREAM_DEFAULT);
@@ -4707,6 +4900,10 @@ public class AudioService extends IAudioService.Stub
             }
         }
 
+        if (volumeHandled) {
+            mAbsoluteVolumeRampHelper.updateLastSentVolume(newIndex, streamTypeAlias, ada);
+        }
+
         return volumeHandled;
     }
 
@@ -4716,29 +4913,66 @@ public class AudioService extends IAudioService.Stub
      * It prevents to unnecessary {@see AudioSystem#setStreamVolume} done for each stream
      * and aliases before mute change changed and after.
      */
-    private void muteAliasStreams(int streamAlias, boolean state) {
-        // Locking mSettingsLock to avoid inversion when calling doMute -> updateVolumeGroupIndex
+    private void muteAliasStreams(int streamType, boolean state) {
+        int streamAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound=*/streamType);
+        if (isPlatformPc() && muteNotAliasedPc()) {
+            muteStreamsInternal(
+                    vss -> vss.getStreamType() == streamType,
+                    state,
+                    "muteAliasStreams"
+            );
+        } else {
+            muteStreamsInternal(
+                    vss -> streamAlias == sStreamVolumeAlias.get(vss.getStreamType())
+                            && vss.isMutable(),
+                    state,
+                    "muteAliasStreams"
+            );
+        }
+    }
+
+    private void muteAllStreams(boolean state) {
+        mIsActiveStreamMutedByToggleMute = state;
+
+        muteStreamsInternal(
+                vss -> {
+                    if (!state && isStreamMutedByRingerOrZenMode(vss.getStreamType())) {
+                        return false;
+                    }
+                    return vss.isMutable();
+                },
+                state,
+                "muteAllStreams"
+        );
+    }
+
+    private void muteStreamsInternal(java.util.function.Predicate<VolumeStreamState> filterStreams,
+            boolean state, String event) {
         synchronized (mSettingsLock) {
             synchronized (mVolumeStateLock) {
-                List<Integer> streamsToMute = new ArrayList<>();
+                int[] affectedStreams = new int[mStreamStates.size()];
+                int affectedCount = 0;
                 for (int streamIdx = 0; streamIdx < mStreamStates.size(); streamIdx++) {
                     final VolumeStreamState vss = mStreamStates.valueAt(streamIdx);
-                    if (vss != null && streamAlias == sStreamVolumeAlias.get(vss.getStreamType())
-                            && vss.isMutable()) {
-                        if (!(mCameraSoundForced.get() && (vss.getStreamType()
+                    if (vss == null) {
+                        continue;
+                    }
+                    int streamType = vss.getStreamType();
+                    if (filterStreams.test(vss)) {
+                        if (!(mCameraSoundForced.get() && (streamType
                                 == AudioSystem.STREAM_SYSTEM_ENFORCED))) {
-                            boolean changed = vss.mute(state, /* apply= */ false,
-                                    "muteAliasStreams");
+                            boolean changed = vss.mute(state, /* apply= */ false, event);
                             if (changed) {
-                                streamsToMute.add(vss.getStreamType());
+                                affectedStreams[affectedCount++] = streamType;
                             }
                         }
                     }
                 }
-                streamsToMute.forEach(streamToMute -> {
-                    getVssForStreamOrDefault(streamToMute).doMute();
-                    broadcastMuteSetting(streamToMute, state);
-                });
+                for (int i = 0; i < affectedCount; i++) {
+                    int streamId = affectedStreams[i];
+                    getVssForStreamOrDefault(streamId).doMute();
+                    broadcastMuteSetting(streamId, state);
+                }
             }
         }
     }
@@ -4867,7 +5101,7 @@ public class AudioService extends IAudioService.Stub
             String caller, boolean hasModifyAudioSettings, boolean canChangeMute) {
         final int stream = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound=*/-1);
         if (stream == -1) {
-            Log.e(TAG, "onSetStreamVolume: no stream vol alias for stream type " + stream);
+            Slog.e(TAG, "onSetStreamVolume: no stream vol alias for stream type " + stream);
             return;
         }
         // setting volume on ui sounds stream type also controls silent mode
@@ -4885,8 +5119,20 @@ public class AudioService extends IAudioService.Stub
         // setting non-zero volume for a muted stream unmutes the stream and vice versa
         // except for BT SCO stream where only explicit mute is allowed to comply to BT requirements
         if (!isStreamBluetoothSco(streamType) && canChangeMute) {
-            // As adjustStreamVolume with muteAdjust flags mute/unmutes stream and aliased streams.
-            muteAliasStreams(stream, index == 0);
+            final boolean isPcMuteNotAliased = isPlatformPc() && muteNotAliasedPc();
+            final boolean isZeroVol = isPcMuteNotAliased
+                    ? getVssForStreamOrDefault(streamType).getIndex(device) == 0
+                    : index == 0;
+            if (isPcMuteNotAliased
+                    && streamType == getActiveStreamType(AudioManager.USE_DEFAULT_STREAM_TYPE)
+                    && mIsActiveStreamMutedByToggleMute
+                    && !isZeroVol) {
+                muteAllStreams(false);
+            } else {
+                // As adjustStreamVolume with muteAdjust flags mute/unmutes stream and aliased
+                // streams.
+                muteAliasStreams(streamType, isZeroVol);
+            }
         }
     }
 
@@ -4944,7 +5190,7 @@ public class AudioService extends IAudioService.Stub
             String callingPackage, String attributionTag) {
         super.setVolumeGroupVolumeIndex_enforcePermission();
         if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-            Log.e(TAG, ": no volume group found for id " + groupId);
+            Slog.e(TAG, ": no volume group found for id " + groupId);
             return;
         }
         VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -4959,7 +5205,7 @@ public class AudioService extends IAudioService.Stub
             try {
                 ensureValidStreamType(groupedStream);
             } catch (IllegalArgumentException e) {
-                Log.d(TAG, "volume group " + groupId + " has internal streams (" + groupedStream
+                Slog.d(TAG, "volume group " + groupId + " has internal streams (" + groupedStream
                         + "), do not change associated stream volume");
                 continue;
             }
@@ -4978,7 +5224,7 @@ public class AudioService extends IAudioService.Stub
         super.getVolumeGroupVolumeIndex_enforcePermission();
         synchronized (mVolumeStateLock) {
             if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-                Log.e(TAG, "No volume group for id " + groupId);
+                Slog.e(TAG, "No volume group for id " + groupId);
                 return 0;
             }
             VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -4995,7 +5241,7 @@ public class AudioService extends IAudioService.Stub
         super.getVolumeGroupMaxVolumeIndex_enforcePermission();
         synchronized (mVolumeStateLock) {
             if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-                Log.e(TAG, "No volume group for id " + groupId);
+                Slog.e(TAG, "No volume group for id " + groupId);
                 return 0;
             }
             VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -5010,7 +5256,7 @@ public class AudioService extends IAudioService.Stub
         super.getVolumeGroupMinVolumeIndex_enforcePermission();
         synchronized (mVolumeStateLock) {
             if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-                Log.e(TAG, "No volume group for id " + groupId);
+                Slog.e(TAG, "No volume group for id " + groupId);
                 return 0;
             }
             VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -5168,6 +5414,17 @@ public class AudioService extends IAudioService.Stub
                     + " is not registered as an absolute volume device");
             return;
         }
+        if (dropExtVolumeOnModeSwitch()
+                && isDrivingStreamMismatch(ada.getInternalType())
+                && isTransitionActive()) {
+            sVolumeLogger.enqueueAndSlog(
+                    "notifyAbsoluteVolumeChanged: ignoring external volume event during absolute"
+                            + " volume stream transition for device: " + ada
+                            + " Mode count: " + mModeChangeCount.get()
+                            + " Vol count: " + mAbsVolumeAppliedCount.get(),
+                    ALOGW, TAG);
+            return;
+        }
 
         int streamType = vi.getStreamType();
         if (vi.hasStreamType() && streamType == AudioManager.USE_DEFAULT_STREAM_TYPE) {
@@ -5223,12 +5480,12 @@ public class AudioService extends IAudioService.Stub
         // TODO(b/409634289): for now we only allow stream volume info commands, this needs to be
         //    adapted for volume groups.
         if (!vi.hasStreamType()) {
-            Log.e(TAG, "Unsupported non-stream type based VolumeInfo", new Exception());
+            Slog.e(TAG, "Unsupported non-stream type based VolumeInfo", new Exception());
             return false;
         }
 
         int index = vi.getVolumeIndex();
-        boolean hasMuteState = deviceVolumeApis() ? vi.hasMuteState() : vi.hasMuteCommand();
+        boolean hasMuteState = vi.hasMuteState();
         if (index == VolumeInfo.INDEX_NOT_SET && !hasMuteState && !forAdjust) {
             throw new IllegalArgumentException(
                     "changing device volume requires a volume index or mute command");
@@ -5244,7 +5501,7 @@ public class AudioService extends IAudioService.Stub
 
         // if a stream is not muted but the VolumeInfo is for muting, set the volume index
         // for the device to min volume
-        boolean hasMuteState = deviceVolumeApis() ? vi.hasMuteState() : vi.hasMuteCommand();
+        boolean hasMuteState = vi.hasMuteState();
         Slog.v(TAG,
                 "setDeviceVolumeInt from caller " + caller + " changeMute " + changeMute + " index "
                         + index + " muteState " + (hasMuteState ? vi.isMuted() : "no state")
@@ -5260,7 +5517,7 @@ public class AudioService extends IAudioService.Stub
                         changeMute);
                 return;
             }
-            if (deviceVolumeApis() && changeMute && vi.isMuted() != streamMuted) {
+            if (changeMute && vi.isMuted() != streamMuted) {
                 adjustStreamVolumeWithAttribution(streamType,
                         vi.isMuted() ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, flags,
                         getPackageNameForUid(Binder.getCallingUid()), /*attributionTag=*/null);
@@ -5320,7 +5577,7 @@ public class AudioService extends IAudioService.Stub
                 Binder.getCallingUid(), groupId, false);
         ensureValidDirection(direction);
         if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-            Log.e(TAG, ": no volume group found for id " + groupId);
+            Slog.e(TAG, ": no volume group found for id " + groupId);
             return;
         }
         VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -5330,7 +5587,7 @@ public class AudioService extends IAudioService.Stub
             try {
                 ensureValidStreamType(stream);
             } catch (IllegalArgumentException e) {
-                Log.d(TAG, "volume group " + groupId + " has internal streams (" + stream
+                Slog.d(TAG, "volume group " + groupId + " has internal streams (" + stream
                         + "), do not change associated stream volume");
                 continue;
             }
@@ -5360,7 +5617,7 @@ public class AudioService extends IAudioService.Stub
         super.getLastAudibleVolumeForVolumeGroup_enforcePermission();
         synchronized (mVolumeStateLock) {
             if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-                Log.e(TAG, ": no volume group found for id " + groupId);
+                Slog.e(TAG, ": no volume group found for id " + groupId);
                 return 0;
             }
             VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -5372,7 +5629,7 @@ public class AudioService extends IAudioService.Stub
     public boolean isVolumeGroupMuted(int groupId) {
         synchronized (mVolumeStateLock) {
             if (sVolumeGroupStates.indexOfKey(groupId) < 0) {
-                Log.e(TAG, ": no volume group found for id " + groupId);
+                Slog.e(TAG, ": no volume group found for id " + groupId);
                 return false;
             }
             VolumeGroupState vgs = sVolumeGroupStates.get(groupId);
@@ -5422,14 +5679,14 @@ public class AudioService extends IAudioService.Stub
                 "setStreamVolumeWithAttributionInt");
 
         if ((streamType == AudioManager.STREAM_ACCESSIBILITY) && !canChangeAccessibilityVolume()) {
-            Log.w(TAG, "Trying to call setStreamVolume() for a11y without"
+            Slog.w(TAG, "Trying to call setStreamVolume() for a11y without"
                     + " CHANGE_ACCESSIBILITY_VOLUME  callingPackage=" + callingPackage);
             return;
         }
         if ((streamType == AudioManager.STREAM_VOICE_CALL) && (index == 0)
                 && (mContext.checkCallingOrSelfPermission(MODIFY_PHONE_STATE)
                     != PackageManager.PERMISSION_GRANTED) && !isStreamBluetoothSco(streamType)) {
-            Log.w(TAG, "Trying to call setStreamVolume() for STREAM_VOICE_CALL and index 0 without"
+            Slog.w(TAG, "Trying to call setStreamVolume() for STREAM_VOICE_CALL and index 0 without"
                     + " MODIFY_PHONE_STATE  callingPackage=" + callingPackage);
             return;
         }
@@ -5439,8 +5696,8 @@ public class AudioService extends IAudioService.Stub
                             == PackageManager.PERMISSION_GRANTED;
             if (!(hasPermission.test(MODIFY_AUDIO_ROUTING)
                     || hasPermission.test(MODIFY_AUDIO_SETTINGS_PRIVILEGED)
-                    || (manageAssistantAudioPermission() && hasPermission.test(
-                    MANAGE_ASSISTANT_AUDIO)))) {
+                    || canManageAssistantAudio(Binder.getCallingUid(), Binder.getCallingPid(),
+                    callingPackage, attributionTag, "setStreamVolume"))) {
                 Slog.w(TAG, "Trying to call setStreamVolume() for STREAM_ASSISTANT without"
                         + " MODIFY_AUDIO_ROUTING, MODIFY_AUDIO_SETTINGS_PRIVILEGED or"
                         + "MANAGE_ASSISTANT_AUDIO from callingPackage=" + callingPackage);
@@ -5478,7 +5735,7 @@ public class AudioService extends IAudioService.Stub
             return mAudioPolicy.isHotwordStreamSupported(lookbackAudio);
         } catch (IllegalStateException e) {
             // Suppress connection failure to APM, since the method is purely informative
-            Log.e(TAG, "Suppressing exception calling into AudioPolicy", e);
+            Slog.e(TAG, "Suppressing exception calling into AudioPolicy", e);
             return false;
         }
     }
@@ -5502,13 +5759,61 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    private int adjustAbsoluteVolumeStream(int streamType, int deviceType, int targetMode) {
+        // on SCO in assistant mode we allow a different stream than voice call to drive
+        // the absolute volume
+        // TODO(b/430617085): Handle SCO stream type outside of lambda and remove following
+        //   check since it might be obsolete
+        if ((deviceType == AudioSystem.DEVICE_OUT_BLUETOOTH_SCO
+                || deviceType == AudioSystem.DEVICE_OUT_BLUETOOTH_SCO_HEADSET)
+                && targetMode != MODE_ASSISTANT_CONVERSATION) {
+            return AudioManager.STREAM_VOICE_CALL;
+        }
+        return streamType;
+    }
+
+    private boolean isDrivingStreamMismatch(int deviceType) {
+        int cachedDrivingStream;
+        synchronized (mCachedAbsVolDrivingStreamsLock) {
+            cachedDrivingStream = mCachedAbsVolDrivingStreams.getOrDefault(
+                    deviceType, AudioSystem.STREAM_DEFAULT);
+        }
+        if (cachedDrivingStream == AudioSystem.STREAM_DEFAULT) {
+            return false;
+        }
+        int targetMode = mMode.get();
+        int targetDrivingStream = adjustAbsoluteVolumeStream(
+                getBluetoothContextualVolumeStream(targetMode), deviceType, targetMode);
+        return cachedDrivingStream != targetDrivingStream;
+    }
+
+    private boolean isTransitionActive() {
+        int modeCount = mModeChangeCount.get();
+        int volCount = mAbsVolumeAppliedCount.get();
+        if (modeCount == volCount) {
+            return false;
+        }
+        long lastModeChange = mLastModeChangeNs.get();
+        long now = SystemClock.elapsedRealtimeNanos();
+        if ((now - lastModeChange) >= MODE_TRANSITION_TIMEOUT_NS) {
+            mAbsVolumeAppliedCount.accumulateAndGet(modeCount, Math::max);
+            sVolumeLogger.enqueueAndSlog(
+                    "Transition timeout expired, unblocking volume. Mode count: "
+                    + modeCount + ", Vol count: " + volCount,
+                    ALOGW, TAG);
+            return false;
+        }
+        return true;
+    }
+
     /** only public for mocking/spying, do not call outside of AudioService */
     @VisibleForTesting
     public int getBluetoothContextualVolumeStream() {
         return getBluetoothContextualVolumeStream(mMode.get());
     }
 
-    private int getBluetoothContextualVolumeStream(int mode) {
+    @VisibleForTesting
+    /*package*/ int getBluetoothContextualVolumeStream(int mode) {
         boolean voiceActivityCanOverride = true;
         switch (mode) {
             case AudioSystem.MODE_IN_COMMUNICATION:
@@ -5620,7 +5925,6 @@ public class AudioService extends IAudioService.Stub
                                  List<AudioRecordingConfiguration> recordConfigs) {
         synchronized (mDeviceBroker.mSetModeLock) {
             boolean updateAudioMode = false;
-            int existingMsgPolicy = SENDMSG_QUEUE;
             int delay = CHECK_MODE_FOR_UID_PERIOD_MS;
             for (SetModeDeathHandler h : mSetModeDeathHandlers) {
                 boolean wasActive = h.isActive();
@@ -5650,13 +5954,12 @@ public class AudioService extends IAudioService.Stub
                 if (wasActive != h.isActive()) {
                     updateAudioMode = true;
                     if (h.isActive() && h == getAudioModeOwnerHandler()) {
-                        existingMsgPolicy = SENDMSG_REPLACE;
                         delay = 0;
                     }
                 }
             }
             if (updateAudioMode) {
-                postUpdateAudioMode(existingMsgPolicy, AudioSystem.MODE_CURRENT,
+                postUpdateAudioMode(AudioSystem.MODE_CURRENT,
                         android.os.Process.myPid(), mContext.getPackageName(),
                         false /*signal*/, delay, false /* force */);
             }
@@ -5665,15 +5968,21 @@ public class AudioService extends IAudioService.Stub
 
     static class UpdateAudioModeInfo {
         UpdateAudioModeInfo(int mode, int pid, String packageName, boolean force) {
+            this(mode, pid, packageName, force, null);
+        }
+        UpdateAudioModeInfo(int mode, int pid, String packageName, boolean force,
+                CompletableFuture<Void> modeFuture) {
             mMode = mode;
             mPid = pid;
             mPackageName = packageName;
             mForce = force;
+            mModeFuture = modeFuture;
         }
         private final int mMode;
         private final int mPid;
         private final String mPackageName;
         private final boolean mForce;
+        private final CompletableFuture<Void> mModeFuture;
 
         int getMode() {
             return mMode;
@@ -5687,16 +5996,34 @@ public class AudioService extends IAudioService.Stub
         boolean getForce() {
             return mForce;
         }
+        CompletableFuture<Void> getModeFuture() {
+            return mModeFuture;
+        }
     }
 
-    void postUpdateAudioMode(int msgPolicy, int mode, int pid, String packageName,
+    /**
+     * Posts an audio mode update to {@link #mAudioHandler}. All mode updates are strictly queued
+     * in FIFO order ({@link #SENDMSG_QUEUE}) to guarantee execution order and prevent dropping
+     * pending {@link CompletableFuture} instances across coalesced requests.
+     */
+    void postUpdateAudioMode(int mode, int pid, String packageName,
             boolean signal, int delay, boolean force) {
+        postUpdateAudioModeWithFuture(mode, pid, packageName, signal, delay, force, null);
+    }
+
+    /**
+     * Posts an audio mode update with a completion future to {@link #mAudioHandler}.
+     */
+    void postUpdateAudioModeWithFuture(int mode, int pid, String packageName,
+            boolean signal, int delay, boolean force,
+            @Nullable CompletableFuture<Void> modeFuture) {
         synchronized (mAudioModeResetLock) {
             if (signal) {
                 mAudioModeResetCount++;
             }
             sendMsg(mAudioHandler, signal ? MSG_UPDATE_AUDIO_MODE_SIGNAL : MSG_UPDATE_AUDIO_MODE,
-                    msgPolicy, 0, 0, new UpdateAudioModeInfo(mode, pid, packageName, force), delay);
+                    SENDMSG_QUEUE, 0, 0,
+                    new UpdateAudioModeInfo(mode, pid, packageName, force, modeFuture), delay);
         }
     }
 
@@ -5730,8 +6057,6 @@ public class AudioService extends IAudioService.Stub
                 + assistantVolumeControl());
         pw.println("\tandroid.media.audio.autoPublicVolumeApiHardening:"
                 + autoPublicVolumeApiHardening());
-        pw.println("\tandroid.media.audio.dapInjectionStarveManagement:"
-                + dapInjectionStarveManagement());
         pw.println("\tandroid.media.audio.featureSpatialAudioHeadtrackingLowLatency:"
                 + featureSpatialAudioHeadtrackingLowLatency());
         pw.println("\tandroid.media.audio.focusFreezeTestApi:"
@@ -5745,18 +6070,23 @@ public class AudioService extends IAudioService.Stub
         pw.println("\tandroid.media.audio.scoManagedByAudio:"
                 + scoManagedByAudio());
         pw.println("\tcom.android.media.audio.absVolumeStreamAlwaysMax - reverted");
+        pw.println("\tcom.android.media.audio.audioServiceRoutingCacheSharedMemory:"
+                + audioServiceRoutingCacheSharedMemory());
         pw.println("\tcom.android.media.audio.audioStreamBtScoCleanup:"
                 + audioStreamBtScoCleanup());
         pw.println("\tcom.android.media.audio.equalScoHaVcIndexRange:"
                 + equalScoHaVcIndexRange());
-        pw.println("\tcom.android.media.audio.equalScoLeaVcIndexRange:"
-                + equalScoLeaVcIndexRange());
+        pw.println("\tcom.android.media.audio.persistModeAssistantVolumeCache - reverted");
+        pw.println("\tcom.android.media.audio.muteNotAliasedPc:"
+                + muteNotAliasedPc());
+        pw.println("\tcom.android.media.audio.stickyMuteOnPc:"
+                + stickyMuteOnPc());
         pw.println("\tcom.android.media.audio.ringMyCar:"
                 + ringMyCar());
         pw.println("\tcom.android.media.audio.streamAssistantNotAliasedToMusic:"
                 + streamAssistantNotAliasedToMusic());
-        pw.println("\tandroid.media.audio.manageAssistantAudioPermission:"
-                + manageAssistantAudioPermission());
+        pw.println("\tandroid.media.audio.manageAssistantAudioPermissionSpecial:"
+                + manageAssistantAudioPermissionSpecial());
         pw.println("\tandroid.media.audio.Flags.concurrentAudioRecordBypassPermission:"
                 + concurrentAudioRecordBypassPermission());
 
@@ -5764,22 +6094,25 @@ public class AudioService extends IAudioService.Stub
                 + optimizeBtDeviceSwitch());
         pw.println("\tandroid.media.audio.unifyAbsoluteVolumeManagement:"
                 + unifyAbsoluteVolumeManagement());
-        pw.println("\tandroid.media.audio.Flags.registerVolumeCallbackApiHardening:"
-                + registerVolumeCallbackApiHardening());
         pw.println("\tandroid.media.audiopolicy.Flags.multi_zone_audio:"
                 + multiZoneAudio());
-        pw.println("\tcom.android.media.audio.Flags.stereoSpatializationBinauralTransaural:"
-                + stereoSpatializationBinauralTransaural());
         pw.println("\tandroid.media.audio.Flags.bleHearingAidDevice:"
                 + bleHearingAidDevice());
         pw.println("\tandroid.media.audio.Flags.blePeripheralDevices:"
                 + blePeripheralDevices());
+        pw.println("\tcom.android.media.audio.Flags.bleHearingAidDeviceImpl:"
+                + bleHearingAidDeviceImpl());
+        pw.println("\tcom.android.media.audio.Flags.dropExtVolumeOnModeSwitch:"
+                + dropExtVolumeOnModeSwitch());
+        pw.println("\tcom.android.media.audio.Flags.absoluteVolumeRampOnStreamSwitch:"
+                + absoluteVolumeRampOnStreamSwitch());
     }
 
     private void dumpAudioMode(PrintWriter pw) {
         pw.println("## Audio mode: ");
         pw.println("- Requested mode = " + AudioSystem.modeToString(getMode()));
         pw.println("- Actual mode = " + AudioSystem.modeToString(mMode.get()));
+        pw.println("- Mode change count = " + mModeChangeCount.get());
         pw.println("- Mode owner: ");
         SetModeDeathHandler hdlr = getAudioModeOwnerHandler();
         if (hdlr != null) {
@@ -5824,98 +6157,120 @@ public class AudioService extends IAudioService.Stub
     // actual stream activity to take async playback stop into account
     private static final int UPDATE_CONTEXTUAL_VOLUME_DELAY_MS = 500;
 
-    /*package*/ void postUpdateContextualVolumes() {
+    @VisibleForTesting
+    protected void postUpdateContextualVolumes() {
         sendMsg(mAudioHandler, MSG_UPDATE_CONTEXTUAL_VOLUMES, SENDMSG_REPLACE,
                 /*arg1*/ 0, /*arg2*/ 0, TAG, UPDATE_CONTEXTUAL_VOLUME_DELAY_MS);
     }
 
     private void onUpdateContextualVolumes() {
-        final int streamType = getBluetoothContextualVolumeStream();
+        try {
+            final int targetMode = mMode.get();
+            final int streamType = getBluetoothContextualVolumeStream(targetMode);
 
-        Slog.i(TAG,
-                "onUpdateContextualVolumes: absolute volume driving streams " + streamType
-                + " avrcp supported: " + mAvrcpAbsVolSupported);
-        synchronized (mCachedAbsVolDrivingStreamsLock) {
-            mCachedAbsVolDrivingStreams.replaceAll((absDev, stream) -> {
-                boolean enabled = true;
-                if (absDev == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP) {
-                    enabled = mAvrcpAbsVolSupported;
-                    if (!enabled) {
-                        Slog.w(TAG, "Updating avrcp not supported in onUpdateContextualVolumes");
+            Map<Integer, Integer> oldDrivingStreams = null;
+            if (absoluteVolumeRampOnStreamSwitch()) {
+                synchronized (mCachedAbsVolDrivingStreamsLock) {
+                    oldDrivingStreams = new HashMap<>(mCachedAbsVolDrivingStreams);
+                }
+            }
+
+            Slog.i(TAG,
+                    "onUpdateContextualVolumes: absolute volume driving streams " + streamType
+                    + " avrcp supported: " + mAvrcpAbsVolSupported);
+            synchronized (mCachedAbsVolDrivingStreamsLock) {
+                mCachedAbsVolDrivingStreams.replaceAll((absDev, stream) -> {
+                    boolean enabled = true;
+                    if (absDev == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP) {
+                        enabled = mAvrcpAbsVolSupported;
+                        if (!enabled) {
+                            Slog.w(TAG,
+                                    "Updating avrcp not supported in onUpdateContextualVolumes");
+                        }
+                    }
+                    int newStreamType = adjustAbsoluteVolumeStream(streamType, absDev, targetMode);
+                    if (stream != newStreamType) {
+                        final int result = mAudioSystem.setDeviceAbsoluteVolumeEnabled(absDev,
+                                /*address=*/"", enabled, newStreamType);
+                        if (result != AudioSystem.AUDIO_STATUS_OK) {
+                            sVolumeLogger.enqueueAndSlog(
+                                    new VolumeEvent(VolumeEvent.VOL_ABS_DEVICE_ENABLED_ERROR,
+                                            result, absDev, enabled, newStreamType).eventToString(),
+                                    ALOGE, TAG);
+                        }
+                    }
+                    return newStreamType;
+                });
+            }
+
+            final Set<AudioDeviceAttributes> devices = getDeviceSetForStreamDirect(
+                    streamType);
+            Set<Integer> absVolumeDeviceTypes = new ArraySet<>(
+                    AudioSystem.DEVICE_OUT_ALL_A2DP_SET);
+            absVolumeDeviceTypes.addAll(mAbsVolumeMultiModeCaseDevices);
+            absVolumeDeviceTypes.add(AudioSystem.DEVICE_OUT_BLE_BROADCAST);
+            absVolumeDeviceTypes.addAll(AudioSystem.DEVICE_OUT_ALL_SCO_SET);
+
+            final Set<AudioDeviceAttributes> absVolumeDevices =
+                    AudioSystem.intersectionAudioDeviceTypes(absVolumeDeviceTypes, devices);
+            if (absVolumeDevices.isEmpty()) {
+                Slog.v(TAG, "No absolute volume devices");
+                return;
+            }
+            if (absVolumeDevices.size() > 1) {
+                Slog.w(TAG, "onUpdateContextualVolumes too many active devices: "
+                        + TextUtils.join(",", absVolumeDevices) + ", for stream: " + streamType);
+                return;
+            }
+
+            final AudioDeviceAttributes device = absVolumeDevices.toArray(
+                    new AudioDeviceAttributes[0])[0];
+            final Pair<Integer, Boolean> volumePair = getVolumeForDevice(streamType,
+                    device.getInternalType());
+            int index = (volumePair.first + 5) / 10;
+            final boolean muted = volumePair.second;
+
+            final int streamTypeAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound*/
+                    streamType);
+            if (streamType != streamTypeAlias) {
+                index = rescaleIndex(index, streamType, streamTypeAlias);
+            }
+            if (DEBUG_VOL) {
+                Slog.i(TAG, "onUpdateContextualVolumes streamType: " + streamType
+                        + ", streamTypeAlias: " + streamTypeAlias
+                        + ", device: " + device
+                        + ", index: " + index);
+            }
+
+            if (absoluteVolumeRampOnStreamSwitch()) {
+                int oldStreamType = oldDrivingStreams.getOrDefault(
+                        device.getInternalType(), AudioSystem.STREAM_DEFAULT);
+                if (oldStreamType != AudioSystem.STREAM_DEFAULT && oldStreamType != streamType) {
+                    // We only ramp if the transition involves STREAM_ASSISTANT, as this is
+                    // the primary case where we experience volume spikes due to contextual
+                    // volume changes.
+                    if (oldStreamType == AudioSystem.STREAM_ASSISTANT
+                            || streamType == AudioSystem.STREAM_ASSISTANT) {
+                        // Introduce a ramp if needed, otherwise we directly set the volume below.
+                        if (mAbsoluteVolumeRampHelper.triggerRamp(streamTypeAlias, device, muted)) {
+                            return;
+                        }
                     }
                 }
-                int newStreamType = streamType;
-                // on SCO in assistant mode we allow a different stream than voice call to drive
-                // the absolute volume
-                // TODO(b/430617085): Handle SCO stream type outside of lambda and remove following
-                //   check since it might be obsolete
-                if ((absDev == AudioSystem.DEVICE_OUT_BLUETOOTH_SCO
-                        || absDev == AudioSystem.DEVICE_IN_BLUETOOTH_SCO_HEADSET)
-                        && mMode.get() != MODE_ASSISTANT_CONVERSATION) {
-                    newStreamType = AudioManager.STREAM_VOICE_CALL;
-                }
-                if (stream != newStreamType) {
-                    final int result = mAudioSystem.setDeviceAbsoluteVolumeEnabled(absDev,
-                            /*address=*/"", enabled, newStreamType);
-                    if (result != AudioSystem.AUDIO_STATUS_OK) {
-                        sVolumeLogger.enqueueAndSlog(
-                                new VolumeEvent(VolumeEvent.VOL_ABS_DEVICE_ENABLED_ERROR,
-                                        result, absDev, enabled, newStreamType).eventToString(),
-                                ALOGE, TAG);
-                    }
-                }
-                return newStreamType;
-            });
-        }
+            }
 
-        final Set<AudioDeviceAttributes> devices = getDeviceSetForStreamDirect(
-                streamType);
-        Set<Integer> absVolumeDeviceTypes = new ArraySet<>(
-                AudioSystem.DEVICE_OUT_ALL_A2DP_SET);
-        absVolumeDeviceTypes.addAll(mAbsVolumeMultiModeCaseDevices);
-        absVolumeDeviceTypes.add(AudioSystem.DEVICE_OUT_BLE_BROADCAST);
-        absVolumeDeviceTypes.addAll(AudioSystem.DEVICE_OUT_ALL_SCO_SET);
+            if (!handleAbsoluteVolume(streamType, streamTypeAlias, device,
+                    index * 10, muted, /*flags=*/0,
+                    /*hasModifyAudioSettings=*/true)) {
+                return;
+            }
 
-        final Set<AudioDeviceAttributes> absVolumeDevices =
-                AudioSystem.intersectionAudioDeviceTypes(absVolumeDeviceTypes, devices);
-        if (absVolumeDevices.isEmpty()) {
-            Slog.v(TAG, "No absolute volume devices");
-            return;
+            sVolumeLogger.enqueue(new VolumeEvent(VolumeEvent.VOL_VOICE_ACTIVITY_CONTEXTUAL_VOLUME,
+                    mVoicePlaybackActive.get() || mAssistantPlaybackActive.get(), streamType, index,
+                    device.getInternalType()));
+        } finally {
+            mAbsVolumeAppliedCount.accumulateAndGet(mModeChangeCount.get(), Math::max);
         }
-        if (absVolumeDevices.size() > 1) {
-            Slog.w(TAG, "onUpdateContextualVolumes too many active devices: "
-                    + absVolumeDevices.stream().map(AudioDeviceAttributes::toString)
-                    .collect(Collectors.joining(",")) + ", for stream: " + streamType);
-            return;
-        }
-
-        final AudioDeviceAttributes device = absVolumeDevices.toArray(
-                new AudioDeviceAttributes[0])[0];
-        final Pair<Integer, Boolean> volumePair = getVolumeForDevice(streamType,
-                device.getInternalType());
-        int index = (volumePair.first + 5) / 10;
-        final boolean muted = volumePair.second;
-
-        final int streamTypeAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound*/
-                streamType);
-        if (streamType != streamTypeAlias) {
-            index = rescaleIndex(index, streamType, streamTypeAlias);
-        }
-        if (DEBUG_VOL) {
-            Slog.i(TAG, "onUpdateContextualVolumes streamType: " + streamType
-                    + ", streamTypeAlias: " + streamTypeAlias
-                    + ", device: " + device
-                    + ", index: " + index);
-        }
-
-        if (!handleAbsoluteVolume(streamType, streamTypeAlias, device, index * 10, muted, /*flags=*/
-                0, /*hasModifyAudioSettings=*/true)) {
-            return;
-        }
-
-        sVolumeLogger.enqueue(new VolumeEvent(VolumeEvent.VOL_VOICE_ACTIVITY_CONTEXTUAL_VOLUME,
-                mVoicePlaybackActive.get() | mAssistantPlaybackActive.get(), streamType, index,
-                device.getInternalType()));
     }
 
     private void setStreamVolume(int streamType, int index, int flags,
@@ -5925,7 +6280,7 @@ public class AudioService extends IAudioService.Stub
             boolean canChangeMuteAndUpdateController) {
 
         if (DEBUG_VOL) {
-            Log.d(TAG, "setStreamVolume(stream=" + streamType+", index=" + index
+            Slog.d(TAG, "setStreamVolume(stream=" + streamType+", index=" + index
                     + ", dev=" + ada
                     + ", calling=" + callingPackage + ")");
         }
@@ -5937,7 +6292,7 @@ public class AudioService extends IAudioService.Stub
         ensureValidStreamType(streamType);
         int streamTypeAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound*/-1);
         if (streamTypeAlias == -1) {
-            Log.e(TAG, "setStreamVolume: no stream vol alias for stream type " + streamType);
+            Slog.e(TAG, "setStreamVolume: no stream vol alias for stream type " + streamType);
             return;
         }
 
@@ -5966,6 +6321,18 @@ public class AudioService extends IAudioService.Stub
         if (!isAbsoluteVolumeDevice && flagsContainsAbsoluteDevices(flags)) {
             Slog.w(TAG,
                     "setStreamVolume with abs vol flag for non abs vol device: " + deviceAttr);
+            return;
+        }
+        if (dropExtVolumeOnModeSwitch()
+                && flagsContainsAbsoluteDevices(flags)
+                && isDrivingStreamMismatch(deviceType)
+                && isTransitionActive()) {
+            sVolumeLogger.enqueueAndSlog(
+                    "setStreamVolume: ignoring external volume event during absolute"
+                            + " volume stream transition for device: " + deviceAttr
+                            + " Mode count: " + mModeChangeCount.get()
+                            + " Vol count: " + mAbsVolumeAppliedCount.get(),
+                    ALOGW, TAG);
             return;
         }
 
@@ -6054,7 +6421,7 @@ public class AudioService extends IAudioService.Stub
                 deviceInfo.mCallback.dispatchDeviceVolumeChanged(deviceInfo.mDevice,
                         dispatchVolumeInfo);
             } catch (RemoteException e) {
-                Log.w(TAG, "Couldn't dispatch absolute volume behavior volume change");
+                Slog.w(TAG, "Couldn't dispatch absolute volume behavior volume change");
             }
         }
     }
@@ -6071,7 +6438,7 @@ public class AudioService extends IAudioService.Stub
                         direction,
                         mode);
             } catch (RemoteException e) {
-                Log.w(TAG, "Couldn't dispatch absolute volume behavior volume adjustment");
+                Slog.w(TAG, "Couldn't dispatch absolute volume behavior volume adjustment");
             }
         }
     }
@@ -6107,7 +6474,7 @@ public class AudioService extends IAudioService.Stub
 
         streamType = replaceBtScoStreamWithVoiceCall(streamType, "forceVolumeControlStream");
 
-        if (DEBUG_VOL) { Log.d(TAG, String.format("forceVolumeControlStream(%d)", streamType)); }
+        if (DEBUG_VOL) { Slog.d(TAG, String.format("forceVolumeControlStream(%d)", streamType)); }
         synchronized(mForceControlStreamLock) {
             if (mVolumeControlStream != -1 && streamType != -1) {
                 mUserSelectedVolumeControlStream = true;
@@ -6124,7 +6491,7 @@ public class AudioService extends IAudioService.Stub
                     mForceControlStreamClient = new ForceControlStreamClient(cb);
                 } else {
                     if (mForceControlStreamClient.getBinder() == cb) {
-                        Log.d(TAG, "forceVolumeControlStream cb:" + cb + " is already linked.");
+                        Slog.d(TAG, "forceVolumeControlStream cb:" + cb + " is already linked.");
                     } else {
                         mForceControlStreamClient.release();
                         mForceControlStreamClient = new ForceControlStreamClient(cb);
@@ -6143,7 +6510,7 @@ public class AudioService extends IAudioService.Stub
                     cb.linkToDeath(this, 0);
                 } catch (RemoteException e) {
                     // Client has died!
-                    Log.w(TAG, "ForceControlStreamClient() could not link to "+cb+" binder death");
+                    Slog.w(TAG, "ForceControlStreamClient() could not link to "+cb+" binder death");
                     cb = null;
                 }
             }
@@ -6152,9 +6519,9 @@ public class AudioService extends IAudioService.Stub
 
         public void binderDied() {
             synchronized(mForceControlStreamLock) {
-                Log.w(TAG, "SCO client died");
+                Slog.w(TAG, "SCO client died");
                 if (mForceControlStreamClient != this) {
-                    Log.w(TAG, "unregistered control stream client died");
+                    Slog.w(TAG, "unregistered control stream client died");
                 } else {
                     mForceControlStreamClient = null;
                     mVolumeControlStream = -1;
@@ -6233,7 +6600,7 @@ public class AudioService extends IAudioService.Stub
         if (multiZoneAudio()) {
             userId = getUserIdForZoneIdNoCheck(zoneId);
             if (DEBUG_VOL) {
-                Log.d(TAG, "getUidForZoneId user id " + userId + " for zone " + zoneId);
+                Slog.d(TAG, "getUidForZoneId user id " + userId + " for zone " + zoneId);
             }
             if (userId == UserHandle.USER_NULL) {
                 // It may be the case for secondary zones when no UserId explicitly assigned.
@@ -6340,7 +6707,7 @@ public class AudioService extends IAudioService.Stub
             try {
                 cb.linkToDeath(this, 0/*flags*/);
             } catch (RemoteException e) {
-                Log.e(TAG, "can't link to death", e);
+                Slog.e(TAG, "can't link to death", e);
             }
         }
 
@@ -6352,12 +6719,12 @@ public class AudioService extends IAudioService.Stub
             try {
                 mICallback.unlinkToDeath(this, 0/*flags*/);
             } catch (NoSuchElementException e) {
-                Log.e(TAG, "error unlinking to death", e);
+                Slog.e(TAG, "error unlinking to death", e);
             }
         }
 
         public void binderDied() {
-            Log.w(TAG, "Recorder with remote submix at full volume died " + mICallback);
+            Slog.w(TAG, "Recorder with remote submix at full volume died " + mICallback);
             forceRemoteSubmixFullVolume(false, mICallback);
         }
     }
@@ -6399,7 +6766,8 @@ public class AudioService extends IAudioService.Stub
         }
         if ((PackageManager.PERMISSION_GRANTED != mContext.checkCallingOrSelfPermission(
                         CAPTURE_AUDIO_OUTPUT))) {
-            Log.w(TAG, "Trying to call forceRemoteSubmixFullVolume() without CAPTURE_AUDIO_OUTPUT");
+            Slog.w(TAG, "Trying to call forceRemoteSubmixFullVolume() "
+                    + "without CAPTURE_AUDIO_OUTPUT");
             return;
         }
         synchronized(mRmtSbmxFullVolDeathHandlers) {
@@ -6455,7 +6823,7 @@ public class AudioService extends IAudioService.Stub
     private void setMasterMuteInternalNoCallerCheck(
             boolean mute, int flags, int userId, String eventSource) {
         if (DEBUG_VOL) {
-            Log.d(TAG, TextUtils.formatSimple("Master mute %s, flags 0x%x, userId=%d from %s",
+            Slog.d(TAG, TextUtils.formatSimple("Master mute %s, flags 0x%x, userId=%d from %s",
                     mute, flags, userId, eventSource));
         }
 
@@ -6660,7 +7028,7 @@ public class AudioService extends IAudioService.Stub
             try {
                 mStreamAliasingDispatchers.getBroadcastItem(i).dispatchStreamAliasingChanged();
             } catch (RemoteException e) {
-                Log.e(TAG, "Error on stream alias update dispatch", e);
+                Slog.e(TAG, "Error on stream alias update dispatch", e);
             }
         }
         mStreamAliasingDispatchers.finishBroadcast();
@@ -6869,7 +7237,7 @@ public class AudioService extends IAudioService.Stub
     public void setMicrophoneMuteFromSwitch(boolean on) {
         int callingUid = Binder.getCallingUid();
         if (callingUid != android.os.Process.SYSTEM_UID) {
-            Log.e(TAG, "setMicrophoneMuteFromSwitch() called from non system user!");
+            Slog.e(TAG, "setMicrophoneMuteFromSwitch() called from non system user!");
             return;
         }
         mMicMuteFromSwitch = on;
@@ -6911,7 +7279,7 @@ public class AudioService extends IAudioService.Stub
     private void setMicrophoneMuteNoCallerCheck(int userId) {
         final boolean muted = isMicrophoneSupposedToBeMuted();
         if (DEBUG_VOL) {
-            Log.d(TAG, String.format("Mic mute %b, user=%d", muted, userId));
+            Slog.d(TAG, String.format("Mic mute %b, user=%d", muted, userId));
         }
         // only mute for the current user or for the system user.
         if (getCurrentUserIdFromCache() == userId || userId == UserHandle.USER_SYSTEM) {
@@ -6924,7 +7292,7 @@ public class AudioService extends IAudioService.Stub
                 // update cache with the real state independently from what was set
                 mMicMuteFromSystemCached = mAudioSystem.isMicrophoneMuted();
                 if (ret != AudioSystem.AUDIO_STATUS_OK) {
-                    Log.e(TAG, "Error changing mic mute state to " + muted + " current:"
+                    Slog.e(TAG, "Error changing mic mute state to " + muted + " current:"
                             + mMicMuteFromSystemCached);
                 }
 
@@ -7047,7 +7415,9 @@ public class AudioService extends IAudioService.Stub
     }
 
     private void setRingerMode(int ringerMode, String caller, boolean external) {
-        if (mUseFixedVolume || mIsSingleVolume || mUseVolumeGroupAliases) {
+        if (mUseFixedVolume
+                || (mIsSingleVolume && !mShowNotificationSoundPreference)
+                || mUseVolumeGroupAliases) {
             return;
         }
         if (caller == null || caller.length() == 0) {
@@ -7107,7 +7477,15 @@ public class AudioService extends IAudioService.Stub
         broadcastRingerMode(AudioManager.RINGER_MODE_CHANGED_ACTION, ringerMode);
     }
 
-    /* package */ void updateRingerModeMutedStreams() {
+    @VisibleForTesting
+    protected void updateRingerModeMutedStreams() {
+        synchronized (mSettingsLock) {
+            updateStreamMuteFromRingerMode();
+        }
+    }
+
+    @VisibleForTesting
+    void updateStreamMuteFromRingerModeForTesting() {
         synchronized (mSettingsLock) {
             updateStreamMuteFromRingerMode();
         }
@@ -7126,15 +7504,16 @@ public class AudioService extends IAudioService.Stub
         }
 
         final int ringerMode = mRingerMode; // Read ringer mode as reading primitives is atomic
-        final boolean ringerModeMute = ringerMode == AudioManager.RINGER_MODE_VIBRATE
+        final boolean isVibrateMode = ringerMode == AudioManager.RINGER_MODE_VIBRATE;
+        final boolean ringerModeMute = isVibrateMode
                 || ringerMode == AudioManager.RINGER_MODE_SILENT;
-        final boolean shouldRingSco = ringerMode == AudioManager.RINGER_MODE_VIBRATE
-                && mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_SCO;
-        final boolean shouldRingBle =  ringerMode == AudioManager.RINGER_MODE_VIBRATE
-                && (mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_HEADSET
-                || mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER
-                || mBtCommDeviceActive.get() == BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID);
-        // Ask audio policy engine to force use Bluetooth SCO/BLE channel if needed
+        final boolean shouldRingSco = isVibrateMode
+                && isCommScoDevice(mBtCommDeviceActive.get());
+        final boolean shouldRingBle = isVibrateMode
+                && isCommBleDevice(mBtCommDeviceActive.get());
+        final boolean shouldRingAsha = isVibrateMode
+                && (ashaRingerVibrateFix() && isCommAshaDevice(mBtCommDeviceActive.get()));
+        // Ask audio policy engine to force use Bluetooth SCO/BLE/ASHA channel if needed
         final String eventSource =
                 "updateStreamMuteFromRingerMode() from u/pid:" + Binder.getCallingUid()
                         + "/" + Binder.getCallingPid();
@@ -7143,6 +7522,8 @@ public class AudioService extends IAudioService.Stub
             forceUse = AudioSystem.FORCE_BT_SCO;
         } else if (shouldRingBle) {
             forceUse = AudioSystem.FORCE_BT_BLE;
+        } else if (shouldRingAsha) {
+            forceUse = AudioSystem.FORCE_BT_ASHA;
         }
         sendMsg(mAudioHandler, MSG_SET_FORCE_USE, SENDMSG_QUEUE,
                 AudioSystem.FOR_VIBRATE_RINGING,
@@ -7155,7 +7536,7 @@ public class AudioService extends IAudioService.Stub
             }
             final boolean isMuted = isStreamMutedByRingerOrZenMode(streamType);
             final boolean muteAllowedBySco =
-                    !((shouldRingSco || shouldRingBle)
+                    !((shouldRingSco || shouldRingBle || shouldRingAsha)
                             && streamType == AudioSystem.STREAM_RING);
             final boolean shouldZenMute = isStreamAffectedByCurrentZen(streamType);
             final boolean shouldMute = shouldZenMute || (ringerModeMute
@@ -7187,6 +7568,10 @@ public class AudioService extends IAudioService.Stub
                     }
                 }
                 sRingerAndZenModeMutedStreams &= ~(1 << streamType);
+                if (isPlatformPc() && muteNotAliasedPc()
+                        && mIsActiveStreamMutedByToggleMute) {
+                    continue;
+                }
                 vss.mute(false, "updateStreamMuteFromRingerMode");
             } else {
                 // mute
@@ -7214,6 +7599,20 @@ public class AudioService extends IAudioService.Stub
 
     private boolean isSystem(int streamType) {
         return streamType == AudioSystem.STREAM_SYSTEM;
+    }
+
+    private boolean isCommScoDevice(int device) {
+        return device == BT_COMM_DEVICE_ACTIVE_SCO;
+    }
+
+    private boolean isCommBleDevice(int device) {
+        return device == BT_COMM_DEVICE_ACTIVE_BLE_HEADSET
+                || device == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER
+                || device == BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID;
+    }
+
+    private boolean isCommAshaDevice(int device) {
+        return device == BT_COMM_DEVICE_ACTIVE_HA;
     }
 
     private void setRingerModeInt(int ringerMode, boolean persist) {
@@ -7305,14 +7704,14 @@ public class AudioService extends IAudioService.Stub
 
         public void binderDied() {
             synchronized (mDeviceBroker.mSetModeLock) {
-                Log.w(TAG, "SetModeDeathHandler client died");
+                Slog.w(TAG, "SetModeDeathHandler client died");
                 int index = mSetModeDeathHandlers.indexOf(this);
                 if (index < 0) {
-                    Log.w(TAG, "unregistered SetModeDeathHandler client died");
+                    Slog.w(TAG, "unregistered SetModeDeathHandler client died");
                 } else {
                     SetModeDeathHandler h = mSetModeDeathHandlers.get(index);
                     mSetModeDeathHandlers.remove(index);
-                    postUpdateAudioMode(SENDMSG_QUEUE, AudioSystem.MODE_CURRENT,
+                    postUpdateAudioMode(AudioSystem.MODE_CURRENT,
                             android.os.Process.myPid(), mContext.getPackageName(),
                             false /*signal*/, 0, false /* force */);
                 }
@@ -7461,49 +7860,70 @@ public class AudioService extends IAudioService.Stub
         return 0;
     }
 
+    public CompletableFuture<Void> setModeForSession(
+            int mode, IBinder cb, AttributionSource attributionSource) {
+        CompletableFuture<Void> modeFuture = new CompletableFuture<>();
+        setModeInt(mode, cb, attributionSource.getPackageName(),
+                attributionSource.getPid(), attributionSource.getUid(),
+                true /* isForSession */, modeFuture);
+        return modeFuture;
+    }
+
     /** @see AudioManager#setMode(int) */
     public void setMode(int mode, IBinder cb, String callingPackage) {
-        int pid = Binder.getCallingPid();
-        int uid = Binder.getCallingUid();
+        int pid = getCallingPidForTest();
+        int uid = getCallingUidForTest();
         logDiscouragedApiUsage(AUDIO_DISCOURAGED_API_USAGE_REPORTED__API_CATEGORY__AUDIO_API_MODE,
                 uid, mode, false);
+        setModeInt(mode, cb, callingPackage, pid, uid, false /* isForSession */);
+    }
+
+    private void setModeInt(int mode, IBinder cb, String callingPackage, int pid, int uid,
+            boolean isForSession) {
+        setModeInt(mode, cb, callingPackage, pid, uid, isForSession, null);
+    }
+
+    private void setModeInt(int mode, IBinder cb, String callingPackage, int pid, int uid,
+            boolean isForSession, @Nullable CompletableFuture<Void> modeFuture) {
         if (DEBUG_MODE) {
-            Log.v(TAG, "setMode(mode=" + mode + ", pid=" + pid
+            Slog.v(TAG, "setMode(mode=" + mode + ", pid=" + pid
                     + ", uid=" + uid + ", caller=" + callingPackage + ")");
         }
 
-        if (!checkAudioSettingsPermission("setMode()")) {
+        if (!isForSession && !checkAudioSettingsPermission("setMode()")) {
             Slog.w(TAG, "Missing permission for setMode()");
+            if (modeFuture != null) {
+                modeFuture.complete(null);
+            }
             return;
         }
 
         if (mode == MODE_ASSISTANT_CONVERSATION) {
-            if (manageAssistantAudioPermission()) {
-                if (mContext.checkCallingOrSelfPermission(
-                        MANAGE_ASSISTANT_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    Log.w(TAG,
-                            "Missing Permission MANAGE_ASSISTANT_AUDIO for "
-                                    + "MODE_ASSISTANT_CONVERSATION: setMode() from pid="
-                                    + Binder.getCallingPid() + ", uid=" + Binder.getCallingUid());
-                    return;
+            if (!canManageAssistantAudio(uid, pid, callingPackage, /*attributionTag=*/null,
+                    "setMode")) {
+                Slog.w(TAG,
+                        "Missing Permission MANAGE_ASSISTANT_AUDIO for "
+                                + "MODE_ASSISTANT_CONVERSATION: setMode() from pid="
+                                + pid + ", uid=" + uid);
+                if (modeFuture != null) {
+                    modeFuture.complete(null);
                 }
-            } else {
-                if (!hasAudioSettingsPrivilegedOrAudioRoutingPermission(/*withSelf=*/false)) {
-                    Log.w(TAG,
-                            "MODIFY_AUDIO_SETTINGS_PRIVILEGED Permission Denial for "
-                                    + "MODE_ASSISTANT_CONVERSATION: setMode() from pid="
-                                    + Binder.getCallingPid() + ", uid=" + Binder.getCallingUid());
-                    return;
-                }
+                return;
             }
         }
 
         if (cb == null) {
-            Log.e(TAG, "setMode() called with null binder");
+            Slog.e(TAG, "setMode() called with null binder");
+            if (modeFuture != null) {
+                modeFuture.complete(null);
+            }
             return;
         }
         if (mode < AudioSystem.MODE_CURRENT || mode >= AudioSystem.NUM_MODES) {
-            Log.w(TAG, "setMode() invalid mode: " + mode);
+            Slog.w(TAG, "setMode() invalid mode: " + mode);
+            if (modeFuture != null) {
+                modeFuture.complete(null);
+            }
             return;
         }
 
@@ -7512,28 +7932,34 @@ public class AudioService extends IAudioService.Stub
         }
 
         if (mode == AudioSystem.MODE_CALL_SCREENING && !mIsCallScreeningModeSupported) {
-            Log.w(TAG, "setMode(MODE_CALL_SCREENING) not permitted "
+            Slog.w(TAG, "setMode(MODE_CALL_SCREENING) not permitted "
                     + "when call screening is not supported");
+            if (modeFuture != null) {
+                modeFuture.complete(null);
+            }
             return;
         }
 
-        final boolean hasModifyPhoneStatePermission = mContext.checkCallingOrSelfPermission(
-                MODIFY_PHONE_STATE)
-                == PackageManager.PERMISSION_GRANTED;
+        final boolean hasModifyPhoneStatePermission = isForSession
+                || mContext.checkPermission(MODIFY_PHONE_STATE, pid, uid)
+                        == PackageManager.PERMISSION_GRANTED;
         if ((mode == AudioSystem.MODE_IN_CALL
                 || mode == AudioSystem.MODE_CALL_REDIRECT
                 || mode == AudioSystem.MODE_COMMUNICATION_REDIRECT)
                 && !hasModifyPhoneStatePermission) {
-            Log.w(TAG, "MODIFY_PHONE_STATE Permission Denial: setMode("
+            Slog.w(TAG, "MODIFY_PHONE_STATE Permission Denial: setMode("
                     + AudioSystem.modeToString(mode) + ") from pid=" + pid
-                    + ", uid=" + Binder.getCallingUid());
+                    + ", uid=" + uid);
+            if (modeFuture != null) {
+                modeFuture.complete(null);
+            }
             return;
         }
 
         SetModeDeathHandler currentModeHandler = null;
         synchronized (mDeviceBroker.mSetModeLock) {
             for (SetModeDeathHandler h : mSetModeDeathHandlers) {
-                if (h.getPid() == pid) {
+                if (h.getBinder().equals(cb)) {
                     currentModeHandler = h;
                     break;
                 }
@@ -7550,19 +7976,19 @@ public class AudioService extends IAudioService.Stub
                     }
                     mSetModeDeathHandlers.remove(currentModeHandler);
                     if (DEBUG_MODE) {
-                        Log.v(TAG, "setMode(" + mode + ") removing hldr for pid: " + pid);
+                        Slog.v(TAG, "setMode(" + mode + ") removing hldr for pid: " + pid);
                     }
                     try {
                         currentModeHandler.getBinder().unlinkToDeath(currentModeHandler, 0);
                     } catch (NoSuchElementException e) {
-                        Log.w(TAG, "setMode link does not exist ...");
+                        Slog.w(TAG, "setMode link does not exist ...");
                     }
                 }
             } else {
                 if (currentModeHandler != null) {
                     currentModeHandler.setMode(mode);
                     if (DEBUG_MODE) {
-                        Log.v(TAG, "setMode(" + mode + ") updating hldr for pid: " + pid);
+                        Slog.v(TAG, "setMode(" + mode + ") updating hldr for pid: " + pid);
                     }
                 } else {
                     currentModeHandler = new SetModeDeathHandler(cb, pid, uid,
@@ -7572,12 +7998,15 @@ public class AudioService extends IAudioService.Stub
                         cb.linkToDeath(currentModeHandler, 0);
                     } catch (RemoteException e) {
                         // Client has died!
-                        Log.w(TAG, "setMode() could not link to " + cb + " binder death");
+                        Slog.w(TAG, "setMode() could not link to " + cb + " binder death");
+                        if (modeFuture != null) {
+                            modeFuture.complete(null);
+                        }
                         return;
                     }
                     mSetModeDeathHandlers.add(currentModeHandler);
                     if (DEBUG_MODE) {
-                        Log.v(TAG, "setMode(" + mode + ") adding handler for pid=" + pid);
+                        Slog.v(TAG, "setMode(" + mode + ") adding handler for pid=" + pid);
                     }
                 }
                 if (mode == AudioSystem.MODE_IN_COMMUNICATION) {
@@ -7597,9 +8026,9 @@ public class AudioService extends IAudioService.Stub
                     }
                 }
             }
-            postUpdateAudioMode(SENDMSG_REPLACE, mode, pid, callingPackage,
+            postUpdateAudioModeWithFuture(mode, pid, callingPackage,
                     hasModifyPhoneStatePermission && mode == AudioSystem.MODE_NORMAL, 0,
-                    previousModeOwnerUid != getModeOwnerUid() /* force */);
+                    previousModeOwnerUid != getModeOwnerUid() /* force */, modeFuture);
         }
     }
 
@@ -7621,14 +8050,21 @@ public class AudioService extends IAudioService.Stub
             token = currentModeHandler.getBinder();
         }
         if (DEBUG_MODE) {
-            Log.v(TAG, "onUpdateAudioMode() new mode: " + mode + ", current mode: "
+            Slog.v(TAG, "onUpdateAudioMode() new mode: " + mode + ", current mode: "
                     + mMode.get() + " requested mode: " + requestedMode + " signal: " + signal);
         }
         if (mode != mMode.get() || force) {
+            var statsToken = mAudioStatsLog.onModeChangeStart(requesterPackage, uid, mode);
             int status = AudioSystem.SUCCESS;
             final long identity = Binder.clearCallingIdentity();
             try {
                 status = mAudioSystem.setPhoneState(mode, uid);
+                if (status != AudioSystem.AUDIO_STATUS_OK
+                        && mode == AudioSystem.MODE_ASSISTANT_CONVERSATION) {
+                    Slog.i(TAG, "MODE_ASSISTANT_CONVERSATION not supported in native, status: "
+                            + status);
+                    status = mAudioSystem.setPhoneState(AudioSystem.MODE_NORMAL, uid);
+                }
             } finally {
                 Binder.restoreCallingIdentity(identity);
             }
@@ -7638,26 +8074,33 @@ public class AudioService extends IAudioService.Stub
             if (status == AudioSystem.AUDIO_STATUS_OK
                     || mode == AudioSystem.MODE_ASSISTANT_CONVERSATION) {
                 if (DEBUG_MODE) {
-                    Log.v(TAG, "onUpdateAudioMode: mode successfully set to " + mode);
+                    Slog.v(TAG, "onUpdateAudioMode: mode successfully set to " + mode);
                 }
                 sendMsg(mAudioHandler, MSG_DISPATCH_AUDIO_MODE, SENDMSG_REPLACE, mode, 0,
                         /*obj*/ null, /*delay*/ 0);
+                int currentMode = mMode.get();
+                boolean modeChanged = currentMode != mode;
+                if (modeChanged) {
+                    mModeChangeCount.incrementAndGet();
+                    mLastModeChangeNs.set(SystemClock.elapsedRealtimeNanos());
+                }
                 int previousMode = mMode.getAndSet(mode);
                 // Note: newModeOwnerPid is always 0 when actualMode is MODE_NORMAL
                 mModeLogger.enqueue(new PhoneStateEvent(requesterPackage, requesterPid,
                         requestedMode, pid, mode));
+                mAudioStatsLog.onModeChangeEnd(statsToken);
 
                 final int streamType = getActiveStreamType(AudioManager.USE_DEFAULT_STREAM_TYPE);
                 final int device = getDeviceForStream(streamType);
                 final int streamAlias = sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound=*/
                         -1);
                 if (streamAlias == -1) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "onUpdateAudioMode: no stream vol alias for stream type " + streamType);
                 }
 
                 if (DEBUG_MODE) {
-                    Log.v(TAG, "onUpdateAudioMode: streamType=" + streamType
+                    Slog.v(TAG, "onUpdateAudioMode: streamType=" + streamType
                             + ", streamAlias=" + streamAlias);
                 }
 
@@ -7674,10 +8117,11 @@ public class AudioService extends IAudioService.Stub
                 // connections not started by the application changing the mode when pid changes
                 mDeviceBroker.postSetModeOwner(mode, pid, uid, token, signal);
             } else {
+                mAudioStatsLog.onModeChangeCancel(statsToken);
                 // reset here to avoid sticky out of sync condition (would have been reset
                 // by AudioDeviceBroker processing MSG_L_SET_MODE_OWNER_SIGNAL message)
                 resetAudioModeResetCount();
-                Log.w(TAG, "onUpdateAudioMode: failed to set audio mode to: " + mode);
+                Slog.w(TAG, "onUpdateAudioMode: failed to set audio mode to: " + mode);
             }
         }
     }
@@ -7909,7 +8353,7 @@ public class AudioService extends IAudioService.Stub
                 try {
                     wait(SOUND_EFFECTS_LOAD_TIMEOUT_MS);
                 } catch (InterruptedException e) {
-                    Log.w(TAG, "Interrupted while waiting sound pool loaded.");
+                    Slog.w(TAG, "Interrupted while waiting sound pool loaded.");
                 }
             }
             return mStatus == SOUND_EFFECTS_LOADED;
@@ -7939,7 +8383,7 @@ public class AudioService extends IAudioService.Stub
         }
 
         if (effectType >= AudioManager.NUM_SOUND_EFFECTS || effectType < 0) {
-            Log.w(TAG, "AudioService effectType value " + effectType + " out of range");
+            Slog.w(TAG, "AudioService effectType value " + effectType + " out of range");
             return;
         }
 
@@ -8006,7 +8450,7 @@ public class AudioService extends IAudioService.Stub
                 }
             }
             if (DEBUG_VOL) {
-                Log.d(TAG,
+                Slog.d(TAG,
                         "Clear volume cache after possibly changing mute in readAudioSettings");
             }
             AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
@@ -8026,7 +8470,7 @@ public class AudioService extends IAudioService.Stub
         mSoundDoseHelper.enforceSafeMediaVolumeIfActive(TAG);
 
         if (DEBUG_VOL) {
-            Log.d(TAG, "Restoring device volume behavior");
+            Slog.d(TAG, "Restoring device volume behavior");
         }
         restoreDeviceVolumeBehavior();
     }
@@ -8061,7 +8505,7 @@ public class AudioService extends IAudioService.Stub
         if (ada != null) {
             device = AudioManager.getDeviceInfoFromTypeAndAddress(ada.getType(), ada.getAddress());
             if (device == null) {
-                Log.w(TAG, "setCommunicationDevice: invalid device " + ada);
+                Slog.w(TAG, "setCommunicationDevice: invalid device " + ada);
                 return false;
             }
             if (!AudioDeviceBroker.isValidCommunicationDevice(device)) {
@@ -8466,7 +8910,7 @@ public class AudioService extends IAudioService.Stub
             break;
         case RINGER_MODE_VIBRATE:
             if (!mHasVibrator) {
-                Log.e(TAG, "checkForRingerModeChange() current ringer mode is vibrate" +
+                Slog.e(TAG, "checkForRingerModeChange() current ringer mode is vibrate" +
                         "but no vibrator is present");
                 break;
             }
@@ -8509,7 +8953,7 @@ public class AudioService extends IAudioService.Stub
             result &= ~FLAG_ADJUST_VOLUME;
             break;
         default:
-            Log.e(TAG, "checkForRingerModeChange() wrong ringer mode: "+ringerMode);
+            Slog.e(TAG, "checkForRingerModeChange() wrong ringer mode: "+ringerMode);
             break;
         }
 
@@ -8604,6 +9048,13 @@ public class AudioService extends IAudioService.Stub
         return false;
     }
 
+    @VisibleForTesting
+    void updateRingerAndZenModeAffectedStreamsForTesting() {
+        synchronized (mSettingsLock) {
+            updateRingerAndZenModeAffectedStreams();
+        }
+    }
+
     @GuardedBy("mSettingsLock")
     private boolean updateRingerAndZenModeAffectedStreams() {
         boolean updatedZenModeAffectedStreams = updateZenModeAffectedStreams();
@@ -8613,7 +9064,7 @@ public class AudioService extends IAudioService.Stub
                  (1 << AudioSystem.STREAM_SYSTEM)|(1 << AudioSystem.STREAM_SYSTEM_ENFORCED)),
                  UserHandle.USER_CURRENT);
         if (mIsSingleVolume) {
-            ringerModeAffectedStreams = 0;
+            ringerModeAffectedStreams = getRingerModeAffectedStreamsForSingleVolume();
         } else if (mRingerModeDelegate != null) {
             ringerModeAffectedStreams = mRingerModeDelegate
                     .getRingerModeAffectedStreams(ringerModeAffectedStreams);
@@ -8732,24 +9183,24 @@ public class AudioService extends IAudioService.Stub
             if (isInCommunication()
                     || mAudioSystem.isStreamActive(AudioManager.STREAM_VOICE_CALL, 0)) {
                 if (DEBUG_VOL) {
-                    Log.v(TAG, "getActiveStreamType: Forcing STREAM_VOICE_CALL...");
+                    Slog.v(TAG, "getActiveStreamType: Forcing STREAM_VOICE_CALL...");
                 }
                 return AudioSystem.STREAM_VOICE_CALL;
             } else if (mMode.get() == AudioSystem.MODE_ASSISTANT_CONVERSATION
                     || mAudioSystem.isStreamActive(AudioManager.STREAM_ASSISTANT, 0)) {
                 if (DEBUG_VOL) {
-                    Log.v(TAG, "getActiveStreamType: Forcing STREAM_ASSISTANT...");
+                    Slog.v(TAG, "getActiveStreamType: Forcing STREAM_ASSISTANT...");
                 }
                 return AudioSystem.STREAM_ASSISTANT;
             } else if (suggestedStreamType == AudioManager.USE_DEFAULT_STREAM_TYPE) {
                 if (wasStreamActiveRecently(AudioSystem.STREAM_RING, sStreamOverrideDelayMs)) {
                     if (DEBUG_VOL)
-                        Log.v(TAG, "getActiveStreamType: Forcing STREAM_RING stream active");
+                        Slog.v(TAG, "getActiveStreamType: Forcing STREAM_RING stream active");
                     return AudioSystem.STREAM_RING;
                 } else if (wasStreamActiveRecently(
                         AudioSystem.STREAM_NOTIFICATION, sStreamOverrideDelayMs)) {
                         if (DEBUG_VOL) {
-                            Log.v(
+                            Slog.v(
                                     TAG,
                                     "getActiveStreamType: Forcing STREAM_NOTIFICATION stream"
                                             + " active");
@@ -8757,7 +9208,7 @@ public class AudioService extends IAudioService.Stub
                         return AudioSystem.STREAM_NOTIFICATION;
                 } else {
                     if (DEBUG_VOL) {
-                        Log.v(TAG, "getActiveStreamType: Forcing DEFAULT_VOL_STREAM_NO_PLAYBACK("
+                        Slog.v(TAG, "getActiveStreamType: Forcing DEFAULT_VOL_STREAM_NO_PLAYBACK("
                                 + DEFAULT_VOL_STREAM_NO_PLAYBACK + ") b/c default");
                     }
                     return DEFAULT_VOL_STREAM_NO_PLAYBACK;
@@ -8765,45 +9216,45 @@ public class AudioService extends IAudioService.Stub
             } else if (
                     wasStreamActiveRecently(AudioSystem.STREAM_NOTIFICATION, sStreamOverrideDelayMs)) {
                 if (DEBUG_VOL)
-                    Log.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION stream active");
+                    Slog.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION stream active");
                 return AudioSystem.STREAM_NOTIFICATION;
             } else if (wasStreamActiveRecently(AudioSystem.STREAM_RING, sStreamOverrideDelayMs)) {
                 if (DEBUG_VOL)
-                    Log.v(TAG, "getActiveStreamType: Forcing STREAM_RING stream active");
+                    Slog.v(TAG, "getActiveStreamType: Forcing STREAM_RING stream active");
                 return AudioSystem.STREAM_RING;
             }
         default:
             if (isInCommunication()
                     || mAudioSystem.isStreamActive(AudioManager.STREAM_VOICE_CALL, 0)) {
-                if (DEBUG_VOL)  Log.v(TAG, "getActiveStreamType: Forcing STREAM_VOICE_CALL");
+                if (DEBUG_VOL)  Slog.v(TAG, "getActiveStreamType: Forcing STREAM_VOICE_CALL");
                 return AudioSystem.STREAM_VOICE_CALL;
             } else if (mMode.get() == AudioSystem.MODE_ASSISTANT_CONVERSATION
                     || mAudioSystem.isStreamActive(AudioManager.STREAM_ASSISTANT, 0)) {
                 if (DEBUG_VOL) {
-                    Log.v(TAG, "getActiveStreamType: Forcing STREAM_ASSISTANT...");
+                    Slog.v(TAG, "getActiveStreamType: Forcing STREAM_ASSISTANT...");
                 }
                 return AudioSystem.STREAM_ASSISTANT;
             } else if (mAudioSystem.isStreamActive(
                     AudioSystem.STREAM_NOTIFICATION, sStreamOverrideDelayMs)) {
-                if (DEBUG_VOL) Log.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION");
+                if (DEBUG_VOL) Slog.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION");
                 return AudioSystem.STREAM_NOTIFICATION;
             } else if (mAudioSystem.isStreamActive(
                     AudioSystem.STREAM_RING, sStreamOverrideDelayMs)) {
-                if (DEBUG_VOL) Log.v(TAG, "getActiveStreamType: Forcing STREAM_RING");
+                if (DEBUG_VOL) Slog.v(TAG, "getActiveStreamType: Forcing STREAM_RING");
                 return AudioSystem.STREAM_RING;
             } else if (suggestedStreamType == AudioManager.USE_DEFAULT_STREAM_TYPE) {
                 if (mAudioSystem.isStreamActive(
                         AudioSystem.STREAM_NOTIFICATION, sStreamOverrideDelayMs)) {
-                    if (DEBUG_VOL) Log.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION");
+                    if (DEBUG_VOL) Slog.v(TAG, "getActiveStreamType: Forcing STREAM_NOTIFICATION");
                     return AudioSystem.STREAM_NOTIFICATION;
                 }
                 if (mAudioSystem.isStreamActive(
                         AudioSystem.STREAM_RING, sStreamOverrideDelayMs)) {
-                    if (DEBUG_VOL) Log.v(TAG, "getActiveStreamType: Forcing STREAM_RING");
+                    if (DEBUG_VOL) Slog.v(TAG, "getActiveStreamType: Forcing STREAM_RING");
                     return AudioSystem.STREAM_RING;
                 }
                 if (DEBUG_VOL) {
-                    Log.v(TAG, "getActiveStreamType: Forcing DEFAULT_VOL_STREAM_NO_PLAYBACK("
+                    Slog.v(TAG, "getActiveStreamType: Forcing DEFAULT_VOL_STREAM_NO_PLAYBACK("
                             + DEFAULT_VOL_STREAM_NO_PLAYBACK + ") b/c default");
                 }
                 return DEFAULT_VOL_STREAM_NO_PLAYBACK;
@@ -8814,7 +9265,7 @@ public class AudioService extends IAudioService.Stub
         suggestedStreamType = replaceBtScoStreamWithVoiceCall(suggestedStreamType,
                 "getActiveStreamType");
 
-        if (DEBUG_VOL) Log.v(TAG, "getActiveStreamType: Returning suggested type "
+        if (DEBUG_VOL) Slog.v(TAG, "getActiveStreamType: Returning suggested type "
                 + suggestedStreamType);
         return suggestedStreamType;
     }
@@ -8864,6 +9315,10 @@ public class AudioService extends IAudioService.Stub
 
     private static void sendMsg(Handler handler, int msg,
             int existingMsgPolicy, int arg1, int arg2, Object obj, int delay) {
+        if (handler == null) {
+            Slog.w(TAG, "sendMsg: null handler for msg " + msg);
+            return;
+        }
         if (existingMsgPolicy == SENDMSG_REPLACE) {
             handler.removeMessages(msg);
         } else if (existingMsgPolicy == SENDMSG_NOOP && handler.hasMessages(msg)) {
@@ -8876,6 +9331,10 @@ public class AudioService extends IAudioService.Stub
 
     private static void sendBundleMsg(Handler handler, int msg,
             int existingMsgPolicy, int arg1, int arg2, Object obj, Bundle bundle, int delay) {
+        if (handler == null) {
+            Slog.w(TAG, "sendBundleMsg: null handler for msg " + msg);
+            return;
+        }
         if (existingMsgPolicy == SENDMSG_REPLACE) {
             handler.removeMessages(msg);
         } else if (existingMsgPolicy == SENDMSG_NOOP && handler.hasMessages(msg)) {
@@ -8902,7 +9361,7 @@ public class AudioService extends IAudioService.Stub
         String msg = "Audio Settings Permission Denial: " + method + " from pid="
                 + Binder.getCallingPid()
                 + ", uid=" + Binder.getCallingUid();
-        Log.w(TAG, msg);
+        Slog.w(TAG, msg);
         return false;
     }
 
@@ -8944,9 +9403,6 @@ public class AudioService extends IAudioService.Stub
     }
 
     private void checkCallingAudioSettingsPrivilegedPermission() {
-        if (!registerVolumeCallbackApiHardening()) {
-            return;
-        }
         if (mContext.checkCallingPermission(MODIFY_AUDIO_SETTINGS_PRIVILEGED)
                 == PackageManager.PERMISSION_GRANTED) {
             return;
@@ -9090,7 +9546,7 @@ public class AudioService extends IAudioService.Stub
             @NonNull VolumeGroupState vgs) {
         int uid = getUidForZoneId(vgs.getZoneId());
         if (uid == Process.INVALID_UID) {
-            Log.e(TAG, "getDevicesForAttributes no zone/user mapping for group " + vgs.name());
+            Slog.e(TAG, "getDevicesForAttributes no zone/user mapping for group " + vgs.name());
             return new ArrayList<>();
         }
         return mAudioSystem.getDevicesForAttributes(vgs.getAudioAttributes(), uid,
@@ -9167,7 +9623,7 @@ public class AudioService extends IAudioService.Stub
                 }
             }
         }
-        Log.w(TAG, "selectOneAudioDevice returning null from invalid device combination "
+        Slog.w(TAG, "selectOneAudioDevice returning null from invalid device combination "
                 + AudioSystem.deviceSetToString(deviceSet));
         return new AudioDeviceAttributes(AudioManager.DEVICE_NONE, /*address=*/"");
     }
@@ -9366,7 +9822,7 @@ public class AudioService extends IAudioService.Stub
                 + AudioSystem.getOutputDeviceName(device.getInternalType()) + " addr:"
                 + Utils.anonymizeBluetoothAddress(device.getAddress()) + " behavior:"
                 + AudioDeviceVolumeManager.volumeBehaviorName(deviceVolumeBehavior)
-                + " pack:" + pkgName).printLog(TAG));
+                + " pack:" + pkgName).printSlog(ALOGI, TAG));
         if (pkgName == null) {
             pkgName = "";
         }
@@ -9616,10 +10072,10 @@ public class AudioService extends IAudioService.Stub
     }
 
     /**
-     * @hide
      * The states that can be used with AudioService.setBluetoothHearingAidDeviceConnectionState()
      * and AudioService.setBluetoothA2dpDeviceConnectionStateSuppressNoisyIntent()
      */
+    @Hide
     @IntDef({
             BluetoothProfile.STATE_DISCONNECTED,
             BluetoothProfile.STATE_CONNECTED,
@@ -9628,15 +10084,16 @@ public class AudioService extends IAudioService.Stub
     public @interface BtProfileConnectionState {}
 
     /**
-     * @hide
      * The profiles that can be used with AudioService.handleBluetoothActiveDeviceChanged()
      */
+    @Hide
     @IntDef({
             BluetoothProfile.HEARING_AID,
             BluetoothProfile.A2DP,
             BluetoothProfile.A2DP_SINK,
             BluetoothProfile.LE_AUDIO,
             BluetoothProfile.LE_AUDIO_BROADCAST,
+            BluetoothProfile.LE_AUDIO_BROADCAST_SINK,
             BluetoothProfile.LE_AUDIO_PERIPHERAL,
             BluetoothProfile.HAP_CLIENT,
     })
@@ -9661,14 +10118,15 @@ public class AudioService extends IAudioService.Stub
                 && profile != BluetoothProfile.LE_AUDIO_BROADCAST
                 && profile != BluetoothProfile.HEARING_AID
                 && !(mDeviceBroker.isScoManagedByAudio() && profile == BluetoothProfile.HEADSET)
-                && !(blePeripheralDevices() && profile == BluetoothProfile.LE_AUDIO_PERIPHERAL)) {
+                && !(blePeripheralDevices() && (profile == BluetoothProfile.LE_AUDIO_PERIPHERAL
+                        || profile == BluetoothProfile.LE_AUDIO_BROADCAST_SINK))) {
             throw new IllegalArgumentException("Illegal BluetoothProfile profile for device "
                     + previousDevice + " -> " + newDevice + ". Got: " + profile);
         }
 
         sDeviceLogger.enqueue(new EventLogger.StringEvent("BluetoothActiveDeviceChanged for "
                 + BluetoothProfile.getProfileName(profile) + ", device update " + previousDevice
-                + " -> " + newDevice).printLog(TAG));
+                + " -> " + newDevice).printSlog(ALOGI, TAG));
         mDeviceBroker.queueOnBluetoothActiveDeviceChanged(new AudioDeviceBroker.BtDeviceChangedData(
                 newDevice, previousDevice, info, "AudioService"));
     }
@@ -9714,8 +10172,12 @@ public class AudioService extends IAudioService.Stub
 
     private void onAccessoryPlugMediaUnmute(int newDevice) {
         if (DEBUG_VOL) {
-            Log.i(TAG, String.format("onAccessoryPlugMediaUnmute newDevice=%d [%s]",
+            Slog.i(TAG, String.format("onAccessoryPlugMediaUnmute newDevice=%d [%s]",
                     newDevice, AudioSystem.getOutputDeviceName(newDevice)));
+        }
+
+        if (isPlatformPc() && stickyMuteOnPc()) {
+            return;
         }
 
         if (mNm.getZenMode() != Settings.Global.ZEN_MODE_NO_INTERRUPTIONS
@@ -9726,7 +10188,7 @@ public class AudioService extends IAudioService.Stub
                 && getDeviceSetForStreamDirect(AudioSystem.STREAM_MUSIC).stream().anyMatch(
                         ada -> ada.getInternalType() == newDevice)) {
             if (DEBUG_VOL) {
-                Log.i(TAG, String.format("onAccessoryPlugMediaUnmute unmuting device=%d [%s]",
+                Slog.i(TAG, String.format("onAccessoryPlugMediaUnmute unmuting device=%d [%s]",
                         newDevice, AudioSystem.getOutputDeviceName(newDevice)));
             }
             muteAliasStreams(AudioSystem.STREAM_MUSIC, false);
@@ -9787,7 +10249,7 @@ public class AudioService extends IAudioService.Stub
                     // Volume Groups without attributes are not controllable through set/get volume
                     // using attributes. Do not append them.
                     if (DEBUG_VOL) {
-                        Log.d(TAG, "volume group " + avg.name() + " for internal policy needs");
+                        Slog.d(TAG, "volume group " + avg.name() + " for internal policy needs");
                     }
                 }
             }
@@ -9845,7 +10307,7 @@ public class AudioService extends IAudioService.Stub
         synchronized (mSettingsLock) {
             synchronized (mVolumeStateLock) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "readVolumeGroupsSettings userSwitch=" + userSwitch);
+                    Slog.d(TAG, "readVolumeGroupsSettings userSwitch=" + userSwitch);
                 }
                 for (int i = 0; i < sVolumeGroupStates.size(); i++) {
                     VolumeGroupState vgs = sVolumeGroupStates.valueAt(i);
@@ -9862,7 +10324,7 @@ public class AudioService extends IAudioService.Stub
     // Called upon crash of AudioServer
     private void restoreVolumeGroups() {
         if (DEBUG_VOL) {
-            Log.v(TAG, "restoreVolumeGroups");
+            Slog.v(TAG, "restoreVolumeGroups");
         }
 
         // need mSettingsLock for vgs.applyAllVolumes -> vss.setIndex which grabs this lock after
@@ -9898,7 +10360,7 @@ public class AudioService extends IAudioService.Stub
                         "Failed setMinVolumeIndexForGroup with status=" + status)
                         .printSlog(ALOGE, TAG));
             } else {
-                Log.e(TAG, "Failed to setMinVolumeIndexForGroup (" + status + ") for group "
+                Slog.e(TAG, "Failed to setMinVolumeIndexForGroup (" + status + ") for group "
                         + groupId);
             }
             return status;
@@ -9911,7 +10373,7 @@ public class AudioService extends IAudioService.Stub
                         "Failed setMaxVolumeIndexForGroup with status=" + status)
                         .printSlog(ALOGE, TAG));
             } else {
-                Log.e(TAG, "Failed to setMaxVolumeIndexForGroup (" + status + ") for group "
+                Slog.e(TAG, "Failed to setMaxVolumeIndexForGroup (" + status + ") for group "
                         + groupId);
             }
         }
@@ -9954,7 +10416,7 @@ public class AudioService extends IAudioService.Stub
         private VolumeGroupState(AudioVolumeGroup avg) {
             mAudioVolumeGroup = avg;
             if (DEBUG_VOL) {
-                Log.v(TAG, "VolumeGroupState for " + avg.toString());
+                Slog.v(TAG, "VolumeGroupState for " + avg.toString());
             }
             // mAudioAttributes is the default at this point
             for (AudioAttributes aa : avg.getAudioAttributes()) {
@@ -10094,7 +10556,7 @@ public class AudioService extends IAudioService.Stub
             if (!isMutable()) {
                 // Non mutable volume group
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "invalid mute on unmutable volume group " + name());
+                    Slog.d(TAG, "invalid mute on unmutable volume group " + name());
                 }
                 return false;
             }
@@ -10129,7 +10591,7 @@ public class AudioService extends IAudioService.Stub
                     if (isMuteAdjust(direction) && !isMutable()) {
                         // Non mutable volume group
                         if (DEBUG_VOL) {
-                            Log.d(TAG, "invalid mute on unmutable volume group " + name());
+                            Slog.d(TAG, "invalid mute on unmutable volume group " + name());
                         }
                         return;
                     }
@@ -10245,7 +10707,7 @@ public class AudioService extends IAudioService.Stub
                     / getVssForStreamOrDefault(mPublicStreamType).getIndexStepFactor());
 
             if (DEBUG_VOL) {
-                Log.d(TAG, "setVolumeIndexInt(" + mAudioVolumeGroup.getId() + ", " + index + ", "
+                Slog.d(TAG, "setVolumeIndexInt(" + mAudioVolumeGroup.getId() + ", " + index + ", "
                         + muted + ", " + device + ")");
             }
 
@@ -10253,7 +10715,7 @@ public class AudioService extends IAudioService.Stub
             if (volumeGroupManagementUpdate()) {
                 int uid = getUidForZoneId(getZoneId());
                 if (uid == Process.INVALID_UID) {
-                    Log.e(TAG, "setVolumeIndex no zone/user mapping for group " + name());
+                    Slog.e(TAG, "setVolumeIndex no zone/user mapping for group " + name());
                     return;
                 }
                 mAudioSystem.setVolumeIndexForGroup(getId(), uid, index, muted, device);
@@ -10322,7 +10784,7 @@ public class AudioService extends IAudioService.Stub
                         }
                         if (!synced) {
                             if (DEBUG_VOL) {
-                                Log.d(TAG, "applyAllVolumes: apply index " + index + ", group "
+                                Slog.d(TAG, "applyAllVolumes: apply index " + index + ", group "
                                         + mAudioVolumeGroup.name() + " and device "
                                         + AudioSystem.getOutputDeviceName(device));
                             }
@@ -10362,7 +10824,7 @@ public class AudioService extends IAudioService.Stub
                 }
                 if (!synced) {
                     if (DEBUG_VOL) {
-                        Log.d(TAG, "applyAllVolumes: apply default device index " + index
+                        Slog.d(TAG, "applyAllVolumes: apply default device index " + index
                                 + ", group " + mAudioVolumeGroup.name());
                     }
                     setVolumeIndexInt(
@@ -10370,7 +10832,7 @@ public class AudioService extends IAudioService.Stub
                 }
                 if (forceDeviceSync) {
                     if (DEBUG_VOL) {
-                        Log.d(TAG, "applyAllVolumes: forceDeviceSync index " + index
+                        Slog.d(TAG, "applyAllVolumes: forceDeviceSync index " + index
                                 + ", device " + AudioSystem.getOutputDeviceName(deviceForVolume)
                                 + ", group " + mAudioVolumeGroup.name());
                     }
@@ -10396,7 +10858,7 @@ public class AudioService extends IAudioService.Stub
             int userId = getUserForPersistency();
             synchronized (mVolumeStateLock) {
                 if (DEBUG_VOL) {
-                    Log.v(TAG,
+                    Slog.v(TAG,
                             "persistVolumeGroup: storing index " + getIndex(device) + " for group "
                                     + mAudioVolumeGroup.name()
                                     + ", device " + AudioSystem.getOutputDeviceName(device)
@@ -10417,7 +10879,7 @@ public class AudioService extends IAudioService.Stub
                             userId);
                 }
                 if (!success) {
-                    Log.e(TAG, "persistVolumeGroup failed for group " +  mAudioVolumeGroup.name());
+                    Slog.e(TAG, "persistVolumeGroup failed for group " +  mAudioVolumeGroup.name());
                 }
             }
         }
@@ -10429,7 +10891,7 @@ public class AudioService extends IAudioService.Stub
                 int userId = getUserIdForZoneIdNoCheck(getZoneId());
                 if (userId == UserHandle.USER_NULL) {
                     // No user already registered for secondary zone
-                    Log.e(TAG, "getUserForPersistency no valid user id found");
+                    Slog.e(TAG, "getUserForPersistency no valid user id found");
                     return UserHandle.USER_CURRENT;
                 }
                 return userId;
@@ -10472,7 +10934,7 @@ public class AudioService extends IAudioService.Stub
                         index = mIndexMax;
                     }
                     if (DEBUG_VOL) {
-                        Log.v(TAG, "readSettings: found stored index " + getValidIndex(index)
+                        Slog.v(TAG, "readSettings: found stored index " + getValidIndex(index)
                                  + " for group " + mAudioVolumeGroup.name() + ", device: " + name
                                  + ", User=" + userId);
                     }
@@ -10690,7 +11152,7 @@ public class AudioService extends IAudioService.Stub
                 super.put(key, value);
                 record("put", key, value);
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Clear volume cache after update index map");
+                    Slog.d(TAG, "Clear volume cache after update index map");
                 }
                 AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
             }
@@ -10699,7 +11161,7 @@ public class AudioService extends IAudioService.Stub
                 super.setValueAt(index, value);
                 record("setValueAt", keyAt(index), value);
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Clear volume cache after update index map");
+                    Slog.d(TAG, "Clear volume cache after update index map");
                 }
                 AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
             }
@@ -10767,31 +11229,18 @@ public class AudioService extends IAudioService.Stub
                         mIndexMax = MAX_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO] * 10;
                     }
 
-                    if (!equalScoLeaVcIndexRange() && !equalScoHaVcIndexRange()
-                            && isStreamBluetoothSco(mStreamType)) {
-                        // SCO devices have a different min index
-                        mIndexMin = MIN_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO] * 10;
-                        indexMinVolCurve = MIN_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
-                        indexMaxVolCurve = MAX_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
-                        mIndexStepFactor = 1.f;
-                    } else if ((equalScoLeaVcIndexRange() || equalScoHaVcIndexRange())
-                            && isStreamBluetoothComm(mStreamType)) {
+                    if (isStreamBluetoothComm(mStreamType)) {
                         final int btCommActiveDevice = mBtCommDeviceActive.get();
 
                         // For non SCO devices the stream state does not change the min index
-                        if (btCommActiveDevice == BT_COMM_DEVICE_ACTIVE_SCO) {
+                        if (isCommScoDevice(btCommActiveDevice)) {
                             mIndexMin = MIN_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO] * 10;
                             indexMinVolCurve = MIN_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
                             indexMaxVolCurve = MAX_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
                             mIndexStepFactor = 1.f;
-                        } else if ((equalScoHaVcIndexRange()
-                                && btCommActiveDevice == BT_COMM_DEVICE_ACTIVE_HA) || (
-                                equalScoLeaVcIndexRange() && (btCommActiveDevice
-                                        == BT_COMM_DEVICE_ACTIVE_BLE_HEADSET
-                                        || btCommActiveDevice
-                                        == BT_COMM_DEVICE_ACTIVE_BLE_SPEAKER
-                                        || btCommActiveDevice
-                                        == BT_COMM_DEVICE_ACTIVE_BLE_HEARING_AID))) {
+                        } else if ((equalScoHaVcIndexRange() && ashaRingerVibrateFix()
+                                && isCommAshaDevice(btCommActiveDevice))
+                                || isCommBleDevice(btCommActiveDevice)) {
                             mIndexMin = MIN_STREAM_VOLUME[mStreamType] * 10;
                             indexMaxVolCurve = MAX_STREAM_VOLUME[AudioSystem.STREAM_BLUETOOTH_SCO];
                             mIndexStepFactor = 1.f;
@@ -10816,7 +11265,7 @@ public class AudioService extends IAudioService.Stub
             }
             if (mStreamType == AudioSystem.STREAM_VOICE_CALL) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Clear min volume cache from updateIndexFactors");
+                    Slog.d(TAG, "Clear min volume cache from updateIndexFactors");
                 }
                 AudioManager.clearVolumeCache(AudioManager.VOLUME_MIN_CACHING_API);
             }
@@ -10869,12 +11318,12 @@ public class AudioService extends IAudioService.Stub
             boolean changedNoPermMinIndex = (index * 10) != mIndexMinNoPerm;
             mIndexMinNoPerm = index * 10;
             if (mIndexMinNoPerm < mIndexMin) {
-                Log.e(TAG, "Invalid mIndexMinNoPerm for stream " + mStreamType);
+                Slog.e(TAG, "Invalid mIndexMinNoPerm for stream " + mStreamType);
                 mIndexMinNoPerm = mIndexMin;
             }
             if (changedNoPermMinIndex) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Clear min volume cache from updateNoPermMinIndex");
+                    Slog.d(TAG, "Clear min volume cache from updateNoPermMinIndex");
                 }
                 AudioManager.clearVolumeCache(AudioManager.VOLUME_MIN_CACHING_API);
             }
@@ -10993,6 +11442,7 @@ public class AudioService extends IAudioService.Stub
                         index = mSettings.getSystemIntForUser(
                                 mContentResolver, getSettingNameForDevice(device), defaultIndex,
                                 getVolumePersistenceUserId());
+
                         if (isPlatformPc()) {
                             // TODO(b/475861305): apply mute only for PC until bug is fixed
                             isMuted = mSettings.getSystemIntForUser(
@@ -11036,7 +11486,7 @@ public class AudioService extends IAudioService.Stub
 
             boolean muted = ringMyCar() ? isFullyMuted() : false;
             if (DEBUG_VOL) {
-                Log.d(TAG, "setStreamVolumeIndexAS(streamType=" + mStreamType + ", index=" + index
+                Slog.d(TAG, "setStreamVolumeIndexAS(streamType=" + mStreamType + ", index=" + index
                         + ", muted=" + muted + ", device=" + device + ")");
             }
             mAudioSystem.setStreamVolumeIndexAS(mStreamType, index, muted, device);
@@ -11140,20 +11590,24 @@ public class AudioService extends IAudioService.Stub
                         final VolumeStreamState aliasStreamState = getVssForStream(streamType);
                         if (aliasStreamState != null && streamType != mStreamType
                                 && sStreamVolumeAlias.get(streamType, /*valueIfKeyNotFound*/-1)
-                                == mStreamType && (changed || !aliasStreamState.hasIndexForDevice(
-                                device))) {
+                                == mStreamType) {
                             final int scaledIndex =
                                     rescaleIndex(aliasIndex, mStreamType, streamType);
-                            boolean changedAlias = aliasStreamState.setIndex(scaledIndex, device,
-                                    caller, hasModifyAudioSettings);
-                            if (isCurrentDevice) {
-                                changedAlias |= aliasStreamState.setIndex(scaledIndex,
-                                        getDeviceForStream(streamType), caller,
-                                        hasModifyAudioSettings);
-                            }
-                            if (changedAlias) {
-                                aliasStreamIndexes.append(AudioSystem.streamToString(streamType))
-                                        .append(":").append((scaledIndex + 5) / 10).append(" ");
+                            if (changed || !aliasStreamState.hasIndexForDevice(device)
+                                    || (isPlatformPc() && muteNotAliasedPc()
+                                            && aliasStreamState.getIndex(device) != scaledIndex)) {
+                                boolean changedAlias = aliasStreamState.setIndex(
+                                        scaledIndex, device, caller, hasModifyAudioSettings);
+                                if (isCurrentDevice) {
+                                    changedAlias |= aliasStreamState.setIndex(scaledIndex,
+                                            getDeviceForStream(streamType), caller,
+                                            hasModifyAudioSettings);
+                                }
+                                if (changedAlias) {
+                                    aliasStreamIndexes.append(
+                                                    AudioSystem.streamToString(streamType))
+                                            .append(":").append((scaledIndex + 5) / 10).append(" ");
+                                }
                             }
                         }
                     }
@@ -11203,7 +11657,7 @@ public class AudioService extends IAudioService.Stub
                         if (sStreamVolumeAlias.get(mStreamType, /*valueIfKeyNotFound=*/-1)
                                 == mStreamType) {
                             if (caller == null) {
-                                Log.w(TAG, "No caller for volume_changed event", new Throwable());
+                                Slog.w(TAG, "No caller for volume_changed event", new Throwable());
                             }
                             EventLogTags.writeVolumeChanged(
                                     mStreamType, oldIndex, index, mIndexMax / 10, caller);
@@ -11363,9 +11817,14 @@ public class AudioService extends IAudioService.Stub
         // must be sync'd on mSettingsLock before mVolumeStateLock
         @GuardedBy("mVolumeStateLock")
         public void setAllIndexesToMax() {
-            for (int i = 0; i < mIndexMap.size(); i++) {
-                mIndexMap.put(mIndexMap.keyAt(i), mIndexMax);
+            mIsMuted = mIsMutedInternally = false;
+            final SparseIntArray map = mIndexMap.clone();
+            for (int i = 0; i < map.size(); i++) {
+                int device = map.keyAt(i);
+                mIndexMap.put(device, mIndexMax);
+                updateVolumeGroupIndex(device, false /*forceMuteState*/);
             }
+            applyAllVolumes();
         }
 
         // If associated to volume group, update group cache
@@ -11378,7 +11837,7 @@ public class AudioService extends IAudioService.Stub
                     if (mVolumeGroupState != null) {
                         int groupIndex = (getIndex(device) + 5) / 10;
                         if (DEBUG_VOL) {
-                            Log.d(TAG, "updateVolumeGroupIndex for stream " + mStreamType
+                            Slog.d(TAG, "updateVolumeGroupIndex for stream " + mStreamType
                                     + ", muted=" + mIsMuted + ", device=" + device + ", index="
                                     + getIndex(device) + ", group " + mVolumeGroupState.name()
                                     + " Muted=" + mVolumeGroupState.isMuted() + ", Index="
@@ -11387,7 +11846,7 @@ public class AudioService extends IAudioService.Stub
                         mVolumeGroupState.updateVolumeIndex(groupIndex, device);
                         // Only propage mute of stream when applicable
                         if (isMutable()) {
-                            if (deviceVolumeApis() && device != getDeviceForStream(mStreamType)) {
+                            if (device != getDeviceForStream(mStreamType)) {
                                 // only mute if the device is active
                                 return;
                             }
@@ -11395,7 +11854,8 @@ public class AudioService extends IAudioService.Stub
                             // 0
                             mVolumeGroupState.mute(
                                     forceMuteState ? mIsMuted :
-                                            (groupIndex == 0 && !isCallStream(mStreamType))
+                                            (groupIndex == 0 && !isCallStream(mStreamType)
+                                                    && !(isPlatformPc() && muteNotAliasedPc()))
                                                     || mIsMuted);
                         }
                     }
@@ -11487,7 +11947,7 @@ public class AudioService extends IAudioService.Stub
 
             if (changed) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Clear volume cache after changing mute state");
+                    Slog.d(TAG, "Clear volume cache after changing mute state");
                 }
                 AudioManager.clearVolumeCache(AudioManager.VOLUME_CACHING_API);
                 if (isPlatformPc()) {
@@ -11686,7 +12146,7 @@ public class AudioService extends IAudioService.Stub
 
         final VolumeStreamState streamState = getVssForStream(streamType);
         if (streamState == null) {
-            Log.w(TAG, "Invalid onSetVolumeIndexOnDevice for stream type " + streamType);
+            Slog.w(TAG, "Invalid onSetVolumeIndexOnDevice for stream type " + streamType);
             return;
         }
         if (update.hasVolumeIndex()) {
@@ -11890,7 +12350,7 @@ public class AudioService extends IAudioService.Stub
                     if (mSystemReady) {
                         mSfxHelper.loadSoundEffects(reply);
                     } else {
-                        Log.w(TAG, "[schedule]loadSoundEffects() called before boot complete");
+                        Slog.w(TAG, "[schedule]loadSoundEffects() called before boot complete");
                         if (reply != null) {
                             reply.run(false);
                         }
@@ -11908,7 +12368,7 @@ public class AudioService extends IAudioService.Stub
                     final int useCase = msg.arg1;
                     final int config = msg.arg2;
                     if (useCase == AudioSystem.FOR_MEDIA) {
-                        Log.wtf(TAG, "Invalid force use FOR_MEDIA in AudioService from "
+                        Slog.wtf(TAG, "Invalid force use FOR_MEDIA in AudioService from "
                                 + eventSource);
                         break;
                     }
@@ -12062,8 +12522,14 @@ public class AudioService extends IAudioService.Stub
                 case MSG_UPDATE_AUDIO_MODE_SIGNAL:
                     synchronized (mDeviceBroker.mSetModeLock) {
                         UpdateAudioModeInfo info = (UpdateAudioModeInfo) msg.obj;
-                        onUpdateAudioMode(info.getMode(), info.getPid(), info.getPackageName(),
-                                info.getForce(), msg.what == MSG_UPDATE_AUDIO_MODE_SIGNAL);
+                        try {
+                            onUpdateAudioMode(info.getMode(), info.getPid(), info.getPackageName(),
+                                    info.getForce(), msg.what == MSG_UPDATE_AUDIO_MODE_SIGNAL);
+                        } finally {
+                            if (info.getModeFuture() != null) {
+                                info.getModeFuture().complete(null);
+                            }
+                        }
                     }
                     break;
 
@@ -12116,6 +12582,14 @@ public class AudioService extends IAudioService.Stub
                     onUpdateContextualVolumes();
                     break;
 
+                case MSG_UPDATE_CAMERA_SOUND_FORCED_METRICS:
+                    mCameraMetricsHelper.updateCameraSoundForcedStatus();
+                    break;
+
+                case MSG_INIT_ROUTING_STRATEGY_DEFAULT:
+                    onInitRoutingStrategyDefault();
+                    break;
+
                 case MusicFxHelper.MSG_EFFECT_CLIENT_GONE:
                     mMusicFxHelper.handleMessage(msg);
                     break;
@@ -12131,7 +12605,7 @@ public class AudioService extends IAudioService.Stub
                     break;
 
                 default:
-                    Log.e(TAG, "Unsupported msgId " + msg.what);
+                    Slog.e(TAG, "Unsupported msgId " + msg.what);
             }
         }
     }
@@ -12167,6 +12641,12 @@ public class AudioService extends IAudioService.Stub
 
             mContentResolver.registerContentObserver(Settings.Secure.getUriFor(
                     Settings.Secure.VOICE_INTERACTION_SERVICE), false, this);
+
+            if (mShowNotificationSoundPreference) {
+                mContentResolver.registerContentObserver(Settings.System.getUriFor(
+                        Settings.System.NOTIFICATION_SOUND_ENABLED),
+                        false, this, UserHandle.USER_ALL);
+            }
         }
 
         @Override
@@ -12187,6 +12667,14 @@ public class AudioService extends IAudioService.Stub
                 readDockAudioSettings(mContentResolver);
                 updateMasterMono(mContentResolver);
                 updateMasterBalance(mContentResolver);
+                if (mShowNotificationSoundPreference) {
+                    boolean enabled = mSettings.getSystemIntForUser(mContentResolver,
+                            Settings.System.NOTIFICATION_SOUND_ENABLED,
+                            0, UserHandle.USER_CURRENT) != 0;
+                    setRingerModeInternal(enabled ? AudioManager.RINGER_MODE_NORMAL
+                                    : AudioManager.RINGER_MODE_SILENT,
+                            "NotificationSoundSetting");
+                }
             }
 
             synchronized (mSurroundLock) {
@@ -12220,13 +12708,14 @@ public class AudioService extends IAudioService.Stub
     private void avrcpSupportsAbsoluteVolume(String address, boolean support) {
         // address is not used for now, but may be used when multiple a2dp devices are supported
         sVolumeLogger.enqueue(new EventLogger.StringEvent("avrcpSupportsAbsoluteVolume addr="
-                + Utils.anonymizeBluetoothAddress(address) + " support=" + support).printLog(TAG));
+                + Utils.anonymizeBluetoothAddress(address) + " support=" + support)
+                .printSlog(ALOGI, TAG));
         mDeviceBroker.setAvrcpAbsoluteVolumeSupported(support);
         setAvrcpAbsoluteVolumeSupported(support);
     }
 
     private void setAvrcpAbsoluteVolumeSupported(boolean support, boolean updateDeviceVolume) {
-        Log.i(TAG, "setAvrcpAbsoluteVolumeSupported support " + support);
+        Slog.i(TAG, "setAvrcpAbsoluteVolumeSupported support " + support);
         VolumeStreamState vss;
         int a2dpDev = AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP;
         synchronized (mCachedAbsVolDrivingStreamsLock) {
@@ -12308,6 +12797,17 @@ public class AudioService extends IAudioService.Stub
         Objects.requireNonNull(callback);
 
         return mDeviceBroker.createAudioModeSession(request, callback);
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(android.Manifest.permission.MODIFY_PHONE_STATE)
+    public int getModeSessionSupport() {
+        super.getModeSessionSupport_enforcePermission();
+        int support = 0;
+        if (callCentralizationImpl()) {
+            support |= AudioManager.MODE_SESSION_SUPPORT_MULTI_DEVICE;
+        }
+        return support;
     }
 
     /** only public for mocking/spying, do not call outside of AudioService */
@@ -12527,7 +13027,7 @@ public class AudioService extends IAudioService.Stub
                         UserHandle.getUserId(uid),
                         "killBackgroundUserProcessesWithAudioRecordPermission");
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling killUid", e);
+                Slog.w(TAG, "Error calling killUid", e);
             }
         }
     }
@@ -12611,7 +13111,7 @@ public class AudioService extends IAudioService.Stub
                 try {
                     mWatcher.waitForChange();
                 } catch (InterruptedException e) {
-                    Log.wtf(TAG, "Unexpected Interrupt", e);
+                    Slog.wtf(TAG, "Unexpected Interrupt", e);
                     // We don't know why the exception occurred but keep running until told to
                     // stop.
                     continue;
@@ -12747,7 +13247,7 @@ public class AudioService extends IAudioService.Stub
         // permission checks
         if (aa != null && !isValidAudioAttributesUsage(aa)) {
             final String reason = "Request using unsupported usage";
-            Log.w(TAG, reason);
+            Slog.w(TAG, reason);
             mmi.set(MediaMetrics.Property.EARLY_RETURN, reason)
                     .record();
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
@@ -12762,7 +13262,7 @@ public class AudioService extends IAudioService.Stub
                 if (PackageManager.PERMISSION_GRANTED != mContext.checkCallingOrSelfPermission(
                             MODIFY_PHONE_STATE)) {
                     final String reason = "Invalid permission to (un)lock audio focus";
-                    Log.e(TAG, reason, new Exception());
+                    Slog.e(TAG, reason, new Exception());
                     mmi.set(MediaMetrics.Property.EARLY_RETURN, reason)
                             .record();
                     return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
@@ -12773,7 +13273,7 @@ public class AudioService extends IAudioService.Stub
                     if (!mAudioPolicies.containsKey(pcb.asBinder())) {
                         final String reason =
                                 "Invalid unregistered AudioPolicy to (un)lock audio focus";
-                        Log.e(TAG, reason);
+                        Slog.e(TAG, reason);
                         mmi.set(MediaMetrics.Property.EARLY_RETURN, reason)
                                 .record();
                         return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
@@ -12784,7 +13284,7 @@ public class AudioService extends IAudioService.Stub
 
         if (callingPackageName == null || clientId == null || aa == null) {
             final String reason = "Invalid null parameter to request audio focus";
-            Log.e(TAG, reason);
+            Slog.e(TAG, reason);
             mmi.set(MediaMetrics.Property.EARLY_RETURN, reason)
                     .record();
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
@@ -12796,7 +13296,7 @@ public class AudioService extends IAudioService.Stub
                     HardeningEnforcer.METHOD_AUDIO_MANAGER_REQUEST_AUDIO_FOCUS,
                     clientId, focusReqType, callingPackageName, attributionTag, sdk, aa)) {
                 final String reason = "Audio focus request blocked by hardening";
-                Log.w(TAG, reason);
+                Slog.w(TAG, reason);
                 mmi.set(MediaMetrics.Property.EARLY_RETURN, reason).record();
                 return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
             }
@@ -12823,7 +13323,7 @@ public class AudioService extends IAudioService.Stub
         }
         if (callingPackageName == null || clientId == null || aa == null) {
             final String reason = "Invalid null parameter to request audio focus";
-            Log.e(TAG, reason);
+            Slog.e(TAG, reason);
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
         }
         return getMediaFocusControlForEnvironment(focusEnvToken)
@@ -12840,7 +13340,7 @@ public class AudioService extends IAudioService.Stub
                 .set(MediaMetrics.Property.EVENT, "abandonAudioFocus");
 
         if (aa != null && !isValidAudioAttributesUsage(aa)) {
-            Log.w(TAG, "Request using unsupported usage.");
+            Slog.w(TAG, "Request using unsupported usage.");
             mmi.set(MediaMetrics.Property.EARLY_RETURN, "unsupported usage").record();
 
             return AudioManager.AUDIOFOCUS_REQUEST_FAILED;
@@ -12861,24 +13361,24 @@ public class AudioService extends IAudioService.Stub
                 long elapsed = 0;
                 while (mAudioModeResetCount > 0) {
                     if (DEBUG_MODE) {
-                        Log.i(TAG, "Abandon focus from Telecom, waiting for mode change");
+                        Slog.i(TAG, "Abandon focus from Telecom, waiting for mode change");
                     }
                     try {
                         mAudioModeResetLock.wait(
                                 AUDIO_MODE_RESET_TIMEOUT_MS - elapsed);
                     } catch (InterruptedException e) {
-                        Log.w(TAG, "Interrupted while waiting for audio mode reset");
+                        Slog.w(TAG, "Interrupted while waiting for audio mode reset");
                     }
                     elapsed = java.lang.System.currentTimeMillis() - start;
                     if (elapsed >= AUDIO_MODE_RESET_TIMEOUT_MS) {
-                        Log.e(TAG, "Timeout waiting for audio mode reset");
+                        Slog.e(TAG, "Timeout waiting for audio mode reset");
                         // reset count to avoid sticky out of sync state.
                         resetAudioModeResetCount();
                         break;
                     }
                 }
                 if (DEBUG_MODE && elapsed != 0) {
-                    Log.i(TAG, "Abandon focus from Telecom done waiting");
+                    Slog.i(TAG, "Abandon focus from Telecom done waiting");
                 }
             }
         }
@@ -12931,7 +13431,7 @@ public class AudioService extends IAudioService.Stub
             if (mAudioModeResetCount > 0) {
                 mAudioModeResetCount--;
             } else {
-                Log.w(TAG, "mAudioModeResetCount already 0");
+                Slog.w(TAG, "mAudioModeResetCount already 0");
             }
             mAudioModeResetLock.notify();
         }
@@ -12977,34 +13477,6 @@ public class AudioService extends IAudioService.Stub
                 .set(MediaMetrics.Property.EVENT, "abandonAudioFocus");
         mmi.record();
 
-        //delay abandon focus requests from Telecom if an audio mode reset from Telecom
-        // is still being processed
-        synchronized (mAudioModeResetLock) {
-            final long start = java.lang.System.currentTimeMillis();
-            long elapsed = 0;
-            while (mAudioModeResetCount > 0) {
-                if (DEBUG_MODE) {
-                    Log.i(TAG, "Abandon focus from Telecom, waiting for mode change");
-                }
-                try {
-                    mAudioModeResetLock.wait(
-                            AUDIO_MODE_RESET_TIMEOUT_MS - elapsed);
-                } catch (InterruptedException e) {
-                    Log.w(TAG, "Interrupted while waiting for audio mode reset");
-                }
-                elapsed = java.lang.System.currentTimeMillis() - start;
-                if (elapsed >= AUDIO_MODE_RESET_TIMEOUT_MS) {
-                    Log.e(TAG, "Timeout waiting for audio mode reset");
-                    // reset count to avoid sticky out of sync state.
-                    resetAudioModeResetCount();
-                    break;
-                }
-            }
-            if (DEBUG_MODE && elapsed != 0) {
-                Log.i(TAG, "Abandon focus from Telecom done waiting");
-            }
-        }
-
         return getMediaFocusControlForEnvironment(null)
                 .abandonAudioFocus(fd, clientId, aa, attrSource.getPackageName(), true);
     }
@@ -13040,7 +13512,7 @@ public class AudioService extends IAudioService.Stub
 
         synchronized (mFocusEnvironmentsLock) {
             if (mFocusEnvironmentsMap.containsKey(focusEnvToken)) {
-                Log.w(TAG, "Audio focus environment already exists for token: " + focusEnvToken);
+                Slog.w(TAG, "Audio focus environment already exists for token: " + focusEnvToken);
                 return false;
             }
             MediaFocusControl mfc = new MediaFocusControl(mPlaybackMonitor, isMultiFocus());
@@ -13055,7 +13527,7 @@ public class AudioService extends IAudioService.Stub
         }
 
         if (DEBUG_AP) {
-            Log.d(TAG, "createFocusEnvironment for focusEnvToken: " + focusEnvToken + " success.");
+            Slog.d(TAG, "createFocusEnvironment for focusEnvToken: " + focusEnvToken + " success.");
         }
         return true;
     }
@@ -13080,7 +13552,7 @@ public class AudioService extends IAudioService.Stub
     /** Internal helper to prevent deadlock and handle cleanup logic. */
     private boolean destroyAudioFocusEnvironmentInternal(@NonNull IBinder focusEnvToken) {
         if (DEBUG_AP) {
-            Log.d(TAG, "destroyFocusEnvironment with token: " + focusEnvToken);
+            Slog.d(TAG, "destroyFocusEnvironment with token: " + focusEnvToken);
         }
 
         MediaFocusControl mfc;
@@ -13097,7 +13569,7 @@ public class AudioService extends IAudioService.Stub
             return true;
         }
 
-        Log.w(TAG, "Focus environment with token: " + focusEnvToken + " not found to destroy!");
+        Slog.w(TAG, "Focus environment with token: " + focusEnvToken + " not found to destroy!");
         return false;
     }
 
@@ -13232,7 +13704,7 @@ public class AudioService extends IAudioService.Stub
                 Manifest.permission.QUERY_AUDIO_STATE)) {
             final String reason = "Doesn't have QUERY_AUDIO_STATE permission for "
                     + mssg + " test API";
-            Log.e(TAG, reason, new Exception());
+            Slog.e(TAG, reason, new Exception());
             return false;
         }
         return true;
@@ -13688,23 +14160,39 @@ public class AudioService extends IAudioService.Stub
     // camera sound is forced if any of the resources corresponding to one active SIM
     // demands it.
     private boolean readCameraSoundForced() {
-        if (SystemProperties.getBoolean("audio.camerasound.force", false)
-                || mContext.getResources().getBoolean(
-                        com.android.internal.R.bool.config_camera_sound_forced)) {
+        if (SystemProperties.getBoolean("audio.camerasound.force", false)) {
             return true;
         }
 
+        boolean hasActiveSims = false;
         SubscriptionManager subscriptionManager = mContext.getSystemService(
                 SubscriptionManager.class);
-        if (subscriptionManager == null) {
-            Log.e(TAG, "readCameraSoundForced cannot create SubscriptionManager!");
-            return false;
+        if (subscriptionManager != null) {
+            int[] subscriptionIds = subscriptionManager.getActiveSubscriptionIdList(false);
+            if (subscriptionIds != null && subscriptionIds.length > 0) {
+                hasActiveSims = true;
+                for (int subId : subscriptionIds) {
+                    if (SubscriptionManager.getResourcesForSubId(mContext, subId).getBoolean(
+                            com.android.internal.R.bool.config_camera_sound_forced)) {
+                        return true;
+                    }
+                }
+            }
+        } else {
+            Slog.e(TAG, "fails to get SubscriptionManager.");
         }
-        int[] subscriptionIds = subscriptionManager.getActiveSubscriptionIdList(false);
-        for (int subId : subscriptionIds) {
-            if (SubscriptionManager.getResourcesForSubId(mContext, subId).getBoolean(
-                    com.android.internal.R.bool.config_camera_sound_forced)) {
-                return true;
+
+        if (cameraShutterSound()) {
+            if (SystemProperties.getBoolean("audio.camerasound.locale.enabled", false)
+                    && !hasActiveSims) {
+                String language = Locale.getDefault().getLanguage();
+                String[] languageList = mContext.getResources()
+                        .getStringArray(
+                                com.android.internal.R.array.config_cameraSoundForcedLanguage);
+                if (Arrays.asList(languageList).contains(language)) {
+                    Slog.i(TAG, "force camera sound in case of no SIM");
+                    return true;
+                }
             }
         }
         return false;
@@ -13736,18 +14224,18 @@ public class AudioService extends IAudioService.Stub
         if (timeOutMs <= 0 || usages.length == 0) {
             throw new IllegalArgumentException("Invalid timeOutMs/usagesToMute");
         }
-        Log.i(TAG, "muteAwaitConnection dev:" + device + " timeOutMs:" + timeOutMs
+        Slog.i(TAG, "muteAwaitConnection dev:" + device + " timeOutMs:" + timeOutMs
                 + " usages:" + Arrays.toString(usages));
 
         if (mDeviceBroker.isDeviceConnected(ada)) {
             // not throwing an exception as there could be a race between a connection (server-side,
             // notification of connection in flight) and a mute operation (client-side)
-            Log.i(TAG, "muteAwaitConnection ignored, device (" + device + ") already connected");
+            Slog.i(TAG, "muteAwaitConnection ignored, device (" + device + ") already connected");
             return;
         }
         synchronized (mMuteAwaitConnectionLock) {
             if (mMutingExpectedDevice != null) {
-                Log.e(TAG, "muteAwaitConnection ignored, another in progress for device:"
+                Slog.e(TAG, "muteAwaitConnection ignored, another in progress for device:"
                         + mMutingExpectedDevice);
                 throw new IllegalStateException("muteAwaitConnection already in progress");
             }
@@ -13784,17 +14272,17 @@ public class AudioService extends IAudioService.Stub
 
         final AudioDeviceAttributes ada = retrieveBluetoothAddress(device);
 
-        Log.i(TAG, "cancelMuteAwaitConnection for device:" + device);
+        Slog.i(TAG, "cancelMuteAwaitConnection for device:" + device);
         final int[] mutedUsages;
         synchronized (mMuteAwaitConnectionLock) {
             if (mMutingExpectedDevice == null) {
                 // not throwing an exception as there could be a race between a timeout
                 // (server-side) and a cancel operation (client-side)
-                Log.i(TAG, "cancelMuteAwaitConnection ignored, no expected device");
+                Slog.i(TAG, "cancelMuteAwaitConnection ignored, no expected device");
                 return;
             }
             if (!ada.equalTypeAddress(mMutingExpectedDevice)) {
-                Log.e(TAG, "cancelMuteAwaitConnection ignored, got " + device
+                Slog.e(TAG, "cancelMuteAwaitConnection ignored, got " + device
                         + "] but expected device is" + mMutingExpectedDevice);
                 throw new IllegalStateException("cancelMuteAwaitConnection for wrong device");
             }
@@ -13869,7 +14357,7 @@ public class AudioService extends IAudioService.Stub
             if (!timedOutDevice.equals(mMutingExpectedDevice)) {
                 return;
             }
-            Log.i(TAG, "muteAwaitConnection timeout, clearing expected device "
+            Slog.i(TAG, "muteAwaitConnection timeout, clearing expected device "
                     + mMutingExpectedDevice);
             mutedUsages = mMutedUsagesAwaitingConnection;
             mMutingExpectedDevice = null;
@@ -13947,6 +14435,10 @@ public class AudioService extends IAudioService.Stub
      */
     private void onConfigurationChanged() {
         try {
+            if (cameraShutterSound()) {
+                sendMsg(mAudioHandler, MSG_UPDATE_CAMERA_SOUND_FORCED_METRICS,
+                        SENDMSG_REPLACE, 0, 0, null, 0);
+            }
             // reading new configuration "safely" (i.e. under try catch) in case anything
             // goes wrong.
             Configuration config = mContext.getResources().getConfiguration();
@@ -13989,7 +14481,7 @@ public class AudioService extends IAudioService.Stub
             }
             mVolumeController.setLayoutDirection(config.getLayoutDirection());
         } catch (Exception e) {
-            Log.e(TAG, "Error handling configuration change: ", e);
+            Slog.e(TAG, "Error handling configuration change: ", e);
         }
     }
 
@@ -14105,17 +14597,18 @@ public class AudioService extends IAudioService.Stub
     @Override
     @android.annotation.EnforcePermission(MODIFY_AUDIO_SETTINGS_PRIVILEGED)
     public boolean setBluetoothAudioDeviceCategory(@NonNull String address,
-            @AudioDeviceCategory int btAudioDeviceCategory) {
+            @AudioDeviceCategory int btAudioDeviceCategory, boolean isFixed) {
         super.setBluetoothAudioDeviceCategory_enforcePermission();
 
         final String addr = Objects.requireNonNull(address);
         if (isBluetoothAudioDeviceCategoryFixed(addr)) {
-            Log.w(TAG, "Cannot set fixed audio device type for address "
+            Slog.w(TAG, "Cannot set fixed audio device type for address "
                     + Utils.anonymizeBluetoothAddress(address));
             return false;
         }
 
-        mDeviceBroker.addAudioDeviceWithCategoryInInventoryIfNeeded(address, btAudioDeviceCategory);
+        mDeviceBroker.addAudioDeviceWithCategoryInInventoryIfNeeded(address, btAudioDeviceCategory,
+                isFixed);
 
         return true;
     }
@@ -14149,6 +14642,20 @@ public class AudioService extends IAudioService.Stub
                 deviceState.getAudioDeviceCategory() == AUDIO_DEVICE_CATEGORY_HEADPHONES);
     }
 
+    /**
+     * Returns whether the LE Audio group has multiple members.
+     * @param groupId the LE Audio group ID
+     * @return true if the group has been observed to have multiple members, false otherwise
+     */
+    @VisibleForTesting(visibility = PACKAGE)
+    public boolean hasGroupMultipleMembers(int groupId) {
+        return mDeviceBroker.hasGroupMultipleMembers(groupId);
+    }
+
+    /*package*/ void handleCsisConnectionState(AudioDeviceBroker.CsisConnectionState state) {
+        mSpatializerHelper.handleCsisConnectionState(state);
+    }
+
     //==========================================================================================
     // Hdmi CEC:
     // - System audio mode:
@@ -14165,7 +14672,7 @@ public class AudioService extends IAudioService.Stub
         if (!hasDeviceVolumeBehavior(AudioSystem.DEVICE_OUT_HDMI)) {
             if (hdmiCecSink) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "CEC sink: setting HDMI as full vol device");
+                    Slog.d(TAG, "CEC sink: setting HDMI as full vol device");
                 }
                 setDeviceVolumeBehaviorInternal(
                         new AudioDeviceAttributes(AudioSystem.DEVICE_OUT_HDMI, ""),
@@ -14173,7 +14680,7 @@ public class AudioService extends IAudioService.Stub
                         "AudioService.updateHdmiCecSinkLocked()");
             } else {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "TV, no CEC: setting HDMI as regular vol device");
+                    Slog.d(TAG, "TV, no CEC: setting HDMI as regular vol device");
                 }
                 // Android TV devices without CEC service apply software volume on
                 // HDMI output
@@ -14217,6 +14724,17 @@ public class AudioService extends IAudioService.Stub
     // Note that for CEC volume commands mHdmiCecVolumeControlEnabled will play a role on volume
     // commands
     private boolean mHdmiSystemAudioSupported = false;
+
+    // Timeout to prevent showing an incorrect max volume (e.g., "100") on the UI
+    // when ARC establishes, before we receive the actual volume from the AVR.
+    // We use a timeout as a fail-safe in case the AVR never sends the true volume.
+    private static final long SYSTEM_AUDIO_UI_SUPPRESSION_TIMEOUT_MS = 500;
+    private long mHdmiSystemAudioSupportedTime = 0;
+
+    // Tracks if we have received <Report Audio Status> from the AVR yet.
+    // If false, it means the TV is using an uninitialized/default volume level.
+    private boolean mHdmiSystemAudioStatusReceived = false;
+
     // Set only when device is tv.
     @GuardedBy("mHdmiClientLock")
     private HdmiTvClient mHdmiTvClient;
@@ -14250,12 +14768,14 @@ public class AudioService extends IAudioService.Stub
         synchronized (mHdmiClientLock) {
             if (mHdmiManager != null) {
                 if (mHdmiTvClient == null && mHdmiAudioSystemClient == null) {
-                    Log.w(TAG, "Only Hdmi-Cec enabled TV or audio system device supports"
+                    Slog.w(TAG, "Only Hdmi-Cec enabled TV or audio system device supports"
                             + "system audio mode.");
                     return device;
                 }
                 if (force || mHdmiSystemAudioSupported != on) {
                     mHdmiSystemAudioSupported = on;
+                    mHdmiSystemAudioStatusReceived = false;
+                    mHdmiSystemAudioSupportedTime = SystemClock.uptimeMillis();
                     final int config = on ? AudioSystem.FORCE_HDMI_SYSTEM_AUDIO_ENFORCED :
                         AudioSystem.FORCE_NONE;
                     mDeviceBroker.setForceUse_Async(AudioSystem.FOR_HDMI_SYSTEM_AUDIO, config,
@@ -14311,7 +14831,7 @@ public class AudioService extends IAudioService.Stub
         } else {
             sStreamOverrideDelayMs = DEFAULT_STREAM_TYPE_OVERRIDE_DELAY_MS;
         }
-        if (DEBUG_VOL) Log.d(TAG, "Touch exploration enabled=" + touchExploreEnabled
+        if (DEBUG_VOL) Slog.d(TAG, "Touch exploration enabled=" + touchExploreEnabled
                 + " stream override delay is now " + sStreamOverrideDelayMs + " ms");
     }
 
@@ -14328,9 +14848,9 @@ public class AudioService extends IAudioService.Stub
     }
 
     private void updateA11yVolumeAlias(boolean a11VolEnabled) {
-        if (DEBUG_VOL) Log.d(TAG, "Accessibility volume enabled = " + a11VolEnabled);
+        if (DEBUG_VOL) Slog.d(TAG, "Accessibility volume enabled = " + a11VolEnabled);
         if (mIsSingleVolume && !isPlatformPc()) {
-            if (DEBUG_VOL) Log.d(TAG, "Accessibility volume is not set on single volume device");
+            if (DEBUG_VOL) Slog.d(TAG, "Accessibility volume is not set on single volume device");
             return;
         }
         if (sIndependentA11yVolume != a11VolEnabled) {
@@ -14353,7 +14873,8 @@ public class AudioService extends IAudioService.Stub
     //==========================================================================================
 
     // cached value of com.android.internal.R.bool.config_camera_sound_forced
-    private AtomicBoolean mCameraSoundForced = new AtomicBoolean(false);
+    @VisibleForTesting
+    /*package*/ AtomicBoolean mCameraSoundForced = new AtomicBoolean(false);
 
     // called by android.hardware.Camera to populate CameraInfo.canDisableShutterSound
     public boolean isCameraSoundForced() {
@@ -14546,6 +15067,10 @@ public class AudioService extends IAudioService.Stub
         }
         pw.println();
 
+        if (mAbsoluteVolumeRampHelper != null) {
+            mAbsoluteVolumeRampHelper.dump(pw, "  ");
+        }
+
         mSoundDoseHelper.dump(pw);
 
         pw.println("## Loudness alignment");
@@ -14720,7 +15245,7 @@ public class AudioService extends IAudioService.Stub
         audioPolicy.registerOnStartTask(() -> {
             provider.onServiceStart(audioPolicy.getPermissionController());
             sLifecycleLogger.enqueue(new EventLogger.StringEvent(
-                    "Controller start task complete").printLog(ALOGI, TAG));
+                    "Controller start task complete").printSlog(ALOGI, TAG));
         });
 
         IntentFilter packageUpdateFilter = new IntentFilter();
@@ -14762,13 +15287,13 @@ public class AudioService extends IAudioService.Stub
             ActivityManager.getService().getMemoryInfo(info);
             totalMemory = info.totalMem;
         } catch (RemoteException e) {
-            Log.w(TAG, "Cannot obtain MemoryInfo from ActivityManager, assume low memory device");
+            Slog.w(TAG, "Cannot obtain MemoryInfo from ActivityManager, assume low memory device");
             isLowRamDevice = true;
         }
 
         final int status = AudioSystem.setLowRamDevice(isLowRamDevice, totalMemory);
         if (status != 0) {
-            Log.w(TAG, "AudioFlinger informed of device's low RAM attribute; status " + status);
+            Slog.w(TAG, "AudioFlinger informed of device's low RAM attribute; status " + status);
         }
     }
 
@@ -14780,39 +15305,15 @@ public class AudioService extends IAudioService.Stub
     @Override
     public void setVolumeController(final IVolumeController controller) {
         enforceVolumeController("set the volume controller");
-
-        // return early if things are not actually changing
-        if (mVolumeController.isSameBinder(controller)) {
-            return;
-        }
-
-        // dismiss the old volume controller
-        mVolumeController.postDismiss();
-        if (controller != null) {
-            // we are about to register a new controller, listen for its death
-            try {
-                controller.asBinder().linkToDeath(new DeathRecipient() {
-                    @Override
-                    public void binderDied() {
-                        if (mVolumeController.isSameBinder(controller)) {
-                            Log.w(TAG, "Current remote volume controller died, unregistering");
-                            setVolumeController(null);
-                        }
-                    }
-                }, 0);
-            } catch (RemoteException e) {
-                // noop
-            }
-        }
         mVolumeController.setController(controller);
-        if (DEBUG_VOL) Log.d(TAG, "Volume controller: " + mVolumeController);
+        if (DEBUG_VOL) Slog.d(TAG, "Volume controller: " + mVolumeController);
     }
 
     @Override
     @Nullable
     public IVolumeController getVolumeController() {
         enforceVolumeController("get the volume controller");
-        if (DEBUG_VOL) Log.d(TAG, "Volume controller: " + mVolumeController);
+        if (DEBUG_VOL) Slog.d(TAG, "Volume controller: " + mVolumeController);
 
         return mVolumeController.getController();
     }
@@ -14827,7 +15328,7 @@ public class AudioService extends IAudioService.Stub
         }
 
         mVolumeController.setVisible(visible);
-        if (DEBUG_VOL) Log.d(TAG, "Volume controller visible: " + visible);
+        if (DEBUG_VOL) Slog.d(TAG, "Volume controller visible: " + visible);
     }
 
     /** @see AudioManager#setVolumeControllerLongPressTimeoutEnabled(boolean) */
@@ -14836,7 +15337,7 @@ public class AudioService extends IAudioService.Stub
     public void setVolumeControllerLongPressTimeoutEnabled(boolean enable) {
         super.setVolumeControllerLongPressTimeoutEnabled_enforcePermission();
         mVolumeControllerLongPressEnabled.set(enable);
-        Log.i(TAG, "Volume controller long press timeout enabled: " + enable);
+        Slog.i(TAG, "Volume controller long press timeout enabled: " + enable);
     }
 
     @Override
@@ -14844,7 +15345,7 @@ public class AudioService extends IAudioService.Stub
         enforceVolumeController("set volume policy");
         if (policy != null && !policy.equals(mVolumePolicy)) {
             mVolumePolicy = policy;
-            if (DEBUG_VOL) Log.d(TAG, "Volume policy changed: " + mVolumePolicy);
+            if (DEBUG_VOL) Slog.d(TAG, "Volume policy changed: " + mVolumePolicy);
         }
     }
 
@@ -14864,20 +15365,72 @@ public class AudioService extends IAudioService.Stub
 
     /** Wrapper which encapsulates the {@link IVolumeController} functionality. */
     public class VolumeController implements ISafeHearingVolumeController {
-        private static final String TAG = "VolumeController";
+        private static final String TAG = "AudioSvc.VolController";
 
+        private final Object mLock = new Object();
+        @GuardedBy("mLock")
         private IVolumeController mController;
         private boolean mVisible;
         private long mNextLongPress;
         private int mLongPressTimeout;
 
+        private final IBinder.DeathRecipient mDeathRecipient = new IBinder.DeathRecipient() {
+            @Override
+            public void binderDied(IBinder who) {
+                synchronized (mLock) {
+                    if (!isSameBinder(who)) {
+                        return;
+                    }
+                    Slog.w(TAG, "Current remote volume controller died, unregistering");
+                    mController = null;
+                }
+                mVisible = false;
+            }
+
+            @Override
+            public void binderDied() {
+                // binderDied(IBinder) is preferred.
+            }
+        };
+
         public void setController(IVolumeController controller) {
-            mController = controller;
+            IVolumeController oldController = null;
+            synchronized (mLock) {
+                if (isSameBinder(controller)) {
+                    return;
+                }
+                oldController = mController;
+                if (oldController != null) {
+                    try {
+                        oldController.asBinder().unlinkToDeath(mDeathRecipient, 0);
+                    } catch (NoSuchElementException e) {
+                        // noop
+                    }
+                }
+                if (controller != null) {
+                    try {
+                        controller.asBinder().linkToDeath(mDeathRecipient, 0);
+                    } catch (RemoteException e) {
+                        Slog.w(TAG, "Error linking to death", e);
+                        controller = null;
+                    }
+                }
+                mController = controller;
+            }
             mVisible = false;
+            if (oldController != null) {
+                try {
+                    oldController.dismiss();
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "Error calling dismiss", e);
+                }
+            }
         }
 
         public IVolumeController getController() {
-            return mController;
+            synchronized (mLock) {
+                return mController;
+            }
         }
 
         public void loadSettings(ContentResolver cr) {
@@ -14904,7 +15457,7 @@ public class AudioService extends IAudioService.Stub
             // the volume when media is playing (whether by long press or repeated individual
             // presses), or to bring up the volume UI when media is not playing, in order to make
             // another change (e.g. switch ringer modes) without changing media volume.
-            if (resolvedStream == DEFAULT_VOL_STREAM_NO_PLAYBACK && mController != null) {
+            if (resolvedStream == DEFAULT_VOL_STREAM_NO_PLAYBACK && getController() != null) {
                 // never suppress media vol adjustement during media playback
                 if (resolvedStream == AudioSystem.STREAM_MUSIC
                         && mAudioSystem.isStreamActive(AudioSystem.STREAM_MUSIC, mLongPressTimeout))
@@ -14940,11 +15493,20 @@ public class AudioService extends IAudioService.Stub
         }
 
         public boolean isSameBinder(IVolumeController controller) {
-            return Objects.equals(asBinder(), binder(controller));
+            return isSameBinder(binder(controller));
+        }
+
+        /** Checks whether the given binder is the active volume controller's binder. */
+        public boolean isSameBinder(IBinder binder) {
+            synchronized (mLock) {
+                return Objects.equals(asBinder(), binder);
+            }
         }
 
         public IBinder asBinder() {
-            return binder(mController);
+            synchronized (mLock) {
+                return binder(mController);
+            }
         }
 
         private IBinder binder(IVolumeController controller) {
@@ -14958,77 +15520,90 @@ public class AudioService extends IAudioService.Stub
 
         @Override
         public void postDisplaySafeVolumeWarning(int flags) {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             flags = flags | AudioManager.FLAG_SHOW_UI;
             try {
-                mController.displaySafeVolumeWarning(flags);
+                controller.displaySafeVolumeWarning(flags);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling displaySafeVolumeWarning", e);
+                Slog.w(TAG, "Error calling displaySafeVolumeWarning", e);
             }
         }
 
         @Override
         public void postDisplayCsdWarning(
                 @AudioManager.CsdWarning int csdWarning, int displayDurationMs) {
-            if (mController == null) {
-                Log.e(TAG, "Unable to display CSD warning, no controller");
+            IVolumeController controller = getController();
+            if (controller == null) {
+                Slog.e(TAG, "Unable to display CSD warning, no controller");
                 return;
             }
             try {
-                mController.displayCsdWarning(csdWarning, displayDurationMs);
+                controller.displayCsdWarning(csdWarning, displayDurationMs);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling displayCsdWarning for warning " + csdWarning, e);
+                Slog.w(TAG, "Error calling displayCsdWarning for warning " + csdWarning, e);
             }
         }
 
         public void postVolumeChanged(int streamType, int flags) {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             try {
-                mController.volumeChanged(streamType, flags);
+                controller.volumeChanged(streamType, flags);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling volumeChanged", e);
+                Slog.w(TAG, "Error calling volumeChanged", e);
             }
         }
 
         public void postMasterMuteChanged(int flags) {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             try {
-                mController.masterMuteChanged(flags);
+                controller.masterMuteChanged(flags);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling masterMuteChanged", e);
+                Slog.w(TAG, "Error calling masterMuteChanged", e);
             }
         }
 
         public void setLayoutDirection(int layoutDirection) {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             try {
-                mController.setLayoutDirection(layoutDirection);
+                controller.setLayoutDirection(layoutDirection);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling setLayoutDirection", e);
+                Slog.w(TAG, "Error calling setLayoutDirection", e);
             }
         }
 
         public void postDismiss() {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             try {
-                mController.dismiss();
+                controller.dismiss();
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling dismiss", e);
+                Slog.w(TAG, "Error calling dismiss", e);
             }
         }
 
         public void setA11yMode(int a11yMode) {
-            if (mController == null)
+            IVolumeController controller = getController();
+            if (controller == null) {
                 return;
+            }
             try {
-                mController.setA11yMode(a11yMode);
+                controller.setA11yMode(a11yMode);
             } catch (RemoteException e) {
-                Log.w(TAG, "Error calling setA11Mode", e);
+                Slog.w(TAG, "Error calling setA11Mode", e);
             }
         }
     }
@@ -15215,7 +15790,7 @@ public class AudioService extends IAudioService.Stub
                         + " for virtual deviceId: " + attributionSource.getDeviceId()
                         + " isFocusPolicy:" + isFocusPolicy
                         + " isTestFocusPolicy:" + isTestFocusPolicy))
-                        .printLog(TAG));
+                        .printSlog(ALOGI, TAG));
 
                 regId = app.getRegistrationId();
                 mAudioPolicies.put(pcb.asBinder(), app);
@@ -15277,7 +15852,7 @@ public class AudioService extends IAudioService.Stub
                 String privilegedMediaCaptureError =
                         mix.canBeUsedForPrivilegedMediaCapture(mix.getFormat());
                 if (privilegedMediaCaptureError != null) {
-                    Log.e(TAG, privilegedMediaCaptureError);
+                    Slog.e(TAG, privilegedMediaCaptureError);
                     return false;
                 }
                 // and it must have CAPTURE_MEDIA_OUTPUT or CAPTURE_AUDIO_OUTPUT permission
@@ -15312,7 +15887,7 @@ public class AudioService extends IAudioService.Stub
         if (requireCaptureAudioOrMediaOutputPerm
                 && !callerHasPermission(CAPTURE_MEDIA_OUTPUT)
                 && !callerHasPermission(CAPTURE_AUDIO_OUTPUT)) {
-            Log.e(TAG, "Privileged audio capture requires CAPTURE_MEDIA_OUTPUT or "
+            Slog.e(TAG, "Privileged audio capture requires CAPTURE_MEDIA_OUTPUT or "
                       + "CAPTURE_AUDIO_OUTPUT system permission");
             return false;
         }
@@ -15320,7 +15895,7 @@ public class AudioService extends IAudioService.Stub
         if (voiceCommunicationCaptureMixes != null && voiceCommunicationCaptureMixes.size() > 0) {
             if (!callerHasPermission(
                     Manifest.permission.CAPTURE_VOICE_COMMUNICATION_OUTPUT)) {
-                Log.e(TAG, "Audio capture for voice communication requires "
+                Slog.e(TAG, "Audio capture for voice communication requires "
                         + "CAPTURE_VOICE_COMMUNICATION_OUTPUT system permission");
                 return false;
             }
@@ -15337,12 +15912,12 @@ public class AudioService extends IAudioService.Stub
 
         if (requireModifyRouting
                 && !callerHasPermission(MODIFY_AUDIO_ROUTING)) {
-            Log.e(TAG, "Can not capture audio without MODIFY_AUDIO_ROUTING");
+            Slog.e(TAG, "Can not capture audio without MODIFY_AUDIO_ROUTING");
             return false;
         }
 
         if (requireCallAudioInterception && !callerHasPermission(CALL_AUDIO_INTERCEPTION)) {
-            Log.e(TAG, "Can not capture audio without CALL_AUDIO_INTERCEPTION");
+            Slog.e(TAG, "Can not capture audio without CALL_AUDIO_INTERCEPTION");
             return false;
         }
 
@@ -15357,24 +15932,24 @@ public class AudioService extends IAudioService.Stub
     /** @return true if projection is a valid MediaProjection that can project audio. */
     private boolean canProjectAudio(IMediaProjection projection) {
         if (projection == null) {
-            Log.e(TAG, "MediaProjection is null");
+            Slog.e(TAG, "MediaProjection is null");
             return false;
         }
 
         IMediaProjectionManager projectionService = getProjectionService();
         if (projectionService == null) {
-            Log.e(TAG, "Can't get service IMediaProjectionManager");
+            Slog.e(TAG, "Can't get service IMediaProjectionManager");
             return false;
         }
 
         final long token = Binder.clearCallingIdentity();
         try {
             if (!projectionService.isCurrentProjection(projection)) {
-                Log.w(TAG, "App passed invalid MediaProjection token");
+                Slog.w(TAG, "App passed invalid MediaProjection token");
                 return false;
             }
         } catch (RemoteException e) {
-            Log.e(TAG, "Can't call .isCurrentProjection() on IMediaProjectionManager"
+            Slog.e(TAG, "Can't call .isCurrentProjection() on IMediaProjectionManager"
                     + projectionService.asBinder(), e);
             return false;
         } finally {
@@ -15383,11 +15958,11 @@ public class AudioService extends IAudioService.Stub
 
         try {
             if (!projection.canProjectAudio()) {
-                Log.w(TAG, "App passed MediaProjection that can not project audio");
+                Slog.w(TAG, "App passed MediaProjection that can not project audio");
                 return false;
             }
         } catch (RemoteException e) {
-            Log.e(TAG, "Can't call .canProjectAudio() on valid IMediaProjection"
+            Slog.e(TAG, "Can't call .canProjectAudio() on valid IMediaProjection"
                     + projection.asBinder(), e);
             return false;
         }
@@ -15429,7 +16004,7 @@ public class AudioService extends IAudioService.Stub
 
     private void unregisterAudioPolicyInt(@NonNull IAudioPolicyCallback pcb, String operationName) {
         mDynPolicyLogger.enqueue((new EventLogger.StringEvent(operationName + " for "
-                + pcb.asBinder()).printLog(TAG)));
+                + pcb.asBinder()).printSlog(ALOGI, TAG)));
         synchronized (mAudioPolicies) {
             AudioPolicyProxy app = mAudioPolicies.remove(pcb.asBinder());
             if (app == null) {
@@ -15476,14 +16051,16 @@ public class AudioService extends IAudioService.Stub
      * Retrieves all audioMixes registered with the AudioPolicyManager
      * @return list of registered audio mixes
      */
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
     public List<AudioMix> getRegisteredPolicyMixes() {
+        super.getRegisteredPolicyMixes_enforcePermission();
         synchronized (mAudioPolicies) {
             return mAudioSystem.getRegisteredPolicyMixes();
         }
     }
 
     public int addMixForPolicy(AudioPolicyConfig policyConfig, IAudioPolicyCallback pcb) {
-        if (DEBUG_AP) { Log.d(TAG, "addMixForPolicy for " + pcb.asBinder()
+        if (DEBUG_AP) { Slog.d(TAG, "addMixForPolicy for " + pcb.asBinder()
                 + " with config:" + policyConfig); }
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15497,7 +16074,7 @@ public class AudioService extends IAudioService.Stub
     }
 
     public int removeMixForPolicy(AudioPolicyConfig policyConfig, IAudioPolicyCallback pcb) {
-        if (DEBUG_AP) { Log.d(TAG, "removeMixForPolicy for " + pcb.asBinder()
+        if (DEBUG_AP) { Slog.d(TAG, "removeMixForPolicy for " + pcb.asBinder()
                 + " with config:" + policyConfig); }
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15542,13 +16119,13 @@ public class AudioService extends IAudioService.Stub
         Objects.requireNonNull(updatedMixingRules);
         Objects.requireNonNull(pcb);
         if (mixesToUpdate.length != updatedMixingRules.length) {
-            Log.e(TAG, "Provided list of audio mixes to update and corresponding mixing rules "
+            Slog.e(TAG, "Provided list of audio mixes to update and corresponding mixing rules "
                     + "have mismatching length (mixesToUpdate.length = " + mixesToUpdate.length
                     + ", updatedMixingRules.length = " + updatedMixingRules.length +  ").");
             return AudioManager.ERROR;
         }
         if (DEBUG_AP) {
-            Log.d(TAG, "updateMixingRules for " + pcb.asBinder() + "with mix rules: ");
+            Slog.d(TAG, "updateMixingRules for " + pcb.asBinder() + "with mix rules: ");
         }
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15565,7 +16142,7 @@ public class AudioService extends IAudioService.Stub
     public int setUidDeviceAffinity(IAudioPolicyCallback pcb, int uid,
             @NonNull int[] deviceTypes, @NonNull String[] deviceAddresses) {
         if (DEBUG_AP) {
-            Log.d(TAG, "setUidDeviceAffinity for " + pcb.asBinder() + " uid:" + uid);
+            Slog.d(TAG, "setUidDeviceAffinity for " + pcb.asBinder() + " uid:" + uid);
         }
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15584,7 +16161,7 @@ public class AudioService extends IAudioService.Stub
     public int setUserIdDeviceAffinity(IAudioPolicyCallback pcb, int userId,
             @NonNull int[] deviceTypes, @NonNull String[] deviceAddresses) {
         if (DEBUG_AP) {
-            Log.d(TAG, "setUserIdDeviceAffinity for " + pcb.asBinder() + " user:" + userId);
+            Slog.d(TAG, "setUserIdDeviceAffinity for " + pcb.asBinder() + " user:" + userId);
         }
 
         synchronized (mAudioPolicies) {
@@ -15603,7 +16180,7 @@ public class AudioService extends IAudioService.Stub
     /** see AudioPolicy.removeUidDeviceAffinity() */
     public int removeUidDeviceAffinity(IAudioPolicyCallback pcb, int uid) {
         if (DEBUG_AP) {
-            Log.d(TAG, "removeUidDeviceAffinity for " + pcb.asBinder() + " uid:" + uid);
+            Slog.d(TAG, "removeUidDeviceAffinity for " + pcb.asBinder() + " uid:" + uid);
         }
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15618,7 +16195,7 @@ public class AudioService extends IAudioService.Stub
     /** see AudioPolicy.removeUserIdDeviceAffinity() */
     public int removeUserIdDeviceAffinity(IAudioPolicyCallback pcb, int userId) {
         if (DEBUG_AP) {
-            Log.d(TAG, "removeUserIdDeviceAffinity for " + pcb.asBinder()
+            Slog.d(TAG, "removeUserIdDeviceAffinity for " + pcb.asBinder()
                     + " userId:" + userId);
         }
         synchronized (mAudioPolicies) {
@@ -15632,7 +16209,7 @@ public class AudioService extends IAudioService.Stub
     }
 
     public int setFocusPropertiesForPolicy(int duckingBehavior, IAudioPolicyCallback pcb) {
-        if (DEBUG_AP) Log.d(TAG, "setFocusPropertiesForPolicy() duck behavior=" + duckingBehavior
+        if (DEBUG_AP) Slog.d(TAG, "setFocusPropertiesForPolicy() duck behavior=" + duckingBehavior
                 + " policy " +  pcb.asBinder());
         synchronized (mAudioPolicies) {
             final AudioPolicyProxy app =
@@ -15799,7 +16376,7 @@ public class AudioService extends IAudioService.Stub
             } catch (NoSuchElementException e) {
                 // Ignore, the specified HAL interface is not found.
             } catch (RemoteException re) {
-                Log.e(TAG, "Remote exception when getting hardware audio service:", re);
+                Slog.e(TAG, "Remote exception when getting hardware audio service:", re);
             }
         }
         return null;
@@ -15831,14 +16408,14 @@ public class AudioService extends IAudioService.Stub
             final String logString = TextUtils.formatSimple(
                     "setPreferredMixerAttributes u/pid:%d/%d attr:%s mixerAttributes:%s portId:%d",
                     uid, pid, attributes.toString(), mixerAttributes.toString(), portId);
-            sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+            sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
 
             status = mAudioSystem.setPreferredMixerAttributes(
                     attributes, portId, uid, mixerAttributes);
             if (status == AudioSystem.SUCCESS) {
                 dispatchPreferredMixerAttributesChanged(attributes, portId, mixerAttributes);
             } else {
-                Log.e(TAG, TextUtils.formatSimple("Error %d in %s)", status, logString));
+                Slog.e(TAG, TextUtils.formatSimple("Error %d in %s)", status, logString));
             }
         } finally {
             Binder.restoreCallingIdentity(token);
@@ -15862,13 +16439,13 @@ public class AudioService extends IAudioService.Stub
             final String logString = TextUtils.formatSimple(
                     "clearPreferredMixerAttributes u/pid:%d/%d attr:%s",
                     uid, pid, attributes.toString());
-            sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printLog(TAG));
+            sDeviceLogger.enqueue(new EventLogger.StringEvent(logString).printSlog(ALOGI, TAG));
 
             status = mAudioSystem.clearPreferredMixerAttributes(attributes, portId, uid);
             if (status == AudioSystem.SUCCESS) {
                 dispatchPreferredMixerAttributesChanged(attributes, portId, null /*mixerAttr*/);
             } else {
-                Log.e(TAG, TextUtils.formatSimple("Error %d in %s)", status, logString));
+                Slog.e(TAG, TextUtils.formatSimple("Error %d in %s)", status, logString));
             }
         } finally {
             Binder.restoreCallingIdentity(token);
@@ -15892,7 +16469,7 @@ public class AudioService extends IAudioService.Stub
         if (status == AudioSystem.SUCCESS) {
             return mixerAttrList.isEmpty() ? null : mixerAttrList.get(0);
         } else {
-            Log.e(TAG, "Failed calling getPreferredMixerAttributes, status=" + status);
+            Slog.e(TAG, "Failed calling getPreferredMixerAttributes, status=" + status);
             return null;
         }
     }
@@ -15944,7 +16521,7 @@ public class AudioService extends IAudioService.Stub
                 mPrefMixerAttrDispatcher.getBroadcastItem(i)
                         .dispatchPrefMixerAttributesChanged(attr, deviceId, mixerAttr);
             } catch (RemoteException e) {
-                Log.e(TAG, "Can't call dispatchPrefMixerAttributesChanged() "
+                Slog.e(TAG, "Can't call dispatchPrefMixerAttributesChanged() "
                         + "IPreferredMixerAttributesDispatcher "
                         + mPrefMixerAttrDispatcher.getBroadcastItem(i).asBinder(), e);
             }
@@ -15985,13 +16562,13 @@ public class AudioService extends IAudioService.Stub
     private void setExtVolumeController(IAudioPolicyCallback apc) {
         if (!mContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_handleVolumeKeysInWindowManager)) {
-            Log.e(TAG, "Cannot set external volume controller: device not set for volume keys" +
+            Slog.e(TAG, "Cannot set external volume controller: device not set for volume keys" +
                     " handled in PhoneWindowManager");
             return;
         }
         synchronized (mExtVolumeControllerLock) {
             if (mExtVolumeController != null && !mExtVolumeController.asBinder().pingBinder()) {
-                Log.e(TAG, "Cannot set external volume controller: existing controller");
+                Slog.e(TAG, "Cannot set external volume controller: existing controller");
             }
             mExtVolumeController = apc;
         }
@@ -16033,7 +16610,7 @@ public class AudioService extends IAudioService.Stub
     };
 
     private void onDynPolicyMixStateUpdate(String regId, int state) {
-        if (DEBUG_AP) Log.d(TAG, "onDynamicPolicyMixStateUpdate("+ regId + ", " + state +")");
+        if (DEBUG_AP) Slog.d(TAG, "onDynamicPolicyMixStateUpdate("+ regId + ", " + state +")");
         synchronized (mAudioPolicies) {
             for (AudioPolicyProxy policy : mAudioPolicies.values()) {
                 for (AudioMix mix : policy.getMixes()) {
@@ -16041,7 +16618,7 @@ public class AudioService extends IAudioService.Stub
                         try {
                             policy.mPolicyCallback.notifyMixStateUpdate(regId, state);
                         } catch (RemoteException e) {
-                            Log.e(TAG, "Can't call notifyMixStateUpdate() on IAudioPolicyCallback "
+                            Slog.e(TAG, "Can't call notifyMixStateUpdate() on IAudioPolicyCallback "
                                     + policy.mPolicyCallback.asBinder(), e);
                         }
                         return;
@@ -16058,7 +16635,7 @@ public class AudioService extends IAudioService.Stub
 
     public void registerRecordingCallback(IRecordingConfigDispatcher rcdb) {
         final boolean isPrivileged =
-                (PackageManager.PERMISSION_GRANTED == mContext.checkCallingPermission(
+                (PackageManager.PERMISSION_GRANTED == mContext.checkCallingOrSelfPermission(
                         MODIFY_AUDIO_ROUTING));
         mRecordMonitor.registerRecordingCallback(rcdb, isPrivileged);
     }
@@ -16068,8 +16645,8 @@ public class AudioService extends IAudioService.Stub
     }
 
     public List<AudioRecordingConfiguration> getActiveRecordingConfigurations() {
-        final boolean isPrivileged = Binder.getCallingUid() == Process.SYSTEM_UID
-                || (PackageManager.PERMISSION_GRANTED == mContext.checkCallingPermission(
+        final boolean isPrivileged =
+                (PackageManager.PERMISSION_GRANTED == mContext.checkCallingOrSelfPermission(
                         MODIFY_AUDIO_ROUTING));
         return mRecordMonitor.getActiveRecordingConfigurations(isPrivileged);
     }
@@ -16193,7 +16770,10 @@ public class AudioService extends IAudioService.Stub
         try {
             synchronized (mPlaybackMonitor) {
                 int result = mAudioSystem.setAllowedCapturePolicy(callingUid, flags);
-                if (result == AudioSystem.AUDIO_STATUS_OK) {
+                if (result == AudioSystem.AUDIO_STATUS_OK
+                        || result == AudioSystem.AUDIO_STATUS_SERVER_DIED) {
+                    // We update the cache in both cases. If SERVER_DIED, onAudioServerDied()
+                    // should re-push this cached value once the server is back.
                     mPlaybackMonitor.setAllowedCapturePolicy(callingUid, capturePolicy);
                 }
                 return result;
@@ -16232,6 +16812,22 @@ public class AudioService extends IAudioService.Stub
     //======================
     private final AudioDeviceBroker mDeviceBroker;
 
+    /*package*/ void addDisabledCallRoutingDevice(@NonNull DeviceIdentity device) {
+        mDeviceBroker.addDisabledCallRoutingDevice(device);
+    }
+
+    /*package*/ void removeDisabledCallRoutingDevice(@NonNull DeviceIdentity device) {
+        mDeviceBroker.removeDisabledCallRoutingDevice(device);
+    }
+
+    /*package*/ @NonNull List<DeviceIdentity> getDisabledCallRoutingDevices() {
+        return mDeviceBroker.getDisabledCallRoutingDevices();
+    }
+
+    /*package*/ void clearDisabledCallRoutingDevices() {
+        mDeviceBroker.clearDisabledCallRoutingDevices();
+    }
+
     //======================
     // Audio policy proxy
     //======================
@@ -16249,7 +16845,7 @@ public class AudioService extends IAudioService.Stub
      * mixes of an AudioPolicy and their configurations.
      */
     public class AudioPolicyProxy extends AudioPolicyConfig implements IBinder.DeathRecipient {
-        private static final String TAG = "AudioPolicyProxy";
+        private static final String TAG = "AudioSvc.PolicyProxy";
         final IAudioPolicyCallback mPolicyCallback;
         final AttributionSource mAttributionSource;
         final boolean mHasFocusListener;
@@ -16332,7 +16928,7 @@ public class AudioService extends IAudioService.Stub
 
         public void binderDied() {
             mDynPolicyLogger.enqueue((new EventLogger.StringEvent("AudioPolicy "
-                    + mPolicyCallback.asBinder() + " died").printLog(TAG)));
+                    + mPolicyCallback.asBinder() + " died").printSlog(ALOGI, TAG)));
 
             List<String> addresses = new ArrayList<>();
             for (AudioMix mix : mMixes) {
@@ -16361,7 +16957,7 @@ public class AudioService extends IAudioService.Stub
                 try {
                     mProjection.unregisterCallback(mProjectionCallback);
                 } catch (RemoteException e) {
-                    Log.e(TAG, "Fail to unregister Audiopolicy callback from MediaProjection");
+                    Slog.e(TAG, "Fail to unregister Audiopolicy callback from MediaProjection");
                 }
             }
             if (mIsVolumeController) {
@@ -16416,10 +17012,12 @@ public class AudioService extends IAudioService.Stub
         }
 
         int addMixes(@NonNull ArrayList<AudioMix> mixes) {
+            final int virtualDeviceId = AudioPolicy.resolveAudioOwnerVirtualDeviceId(
+                    mContext, mAttributionSource.getDeviceId());
             synchronized (mMixes) {
                 for (AudioMix mix : mixes) {
                     setMixRegistration(mix);
-                    mix.setVirtualDeviceId(mAttributionSource.getDeviceId());
+                    mix.setVirtualDeviceId(virtualDeviceId);
                 }
 
                 int result = mAudioSystem.registerPolicyMixes(mixes, true);
@@ -16438,10 +17036,12 @@ public class AudioService extends IAudioService.Stub
         }
 
         @AudioSystem.AudioSystemError int connectMixes() {
+            final int virtualDeviceId = AudioPolicy.resolveAudioOwnerVirtualDeviceId(
+                    mContext, mAttributionSource.getDeviceId());
             final long identity = Binder.clearCallingIdentity();
             try {
                 for (AudioMix mix : mMixes) {
-                    mix.setVirtualDeviceId(mAttributionSource.getDeviceId());
+                    mix.setVirtualDeviceId(virtualDeviceId);
                 }
                 mAudioSystem.registerPolicyMixes(mMixes, false);
                 return mAudioSystem.registerPolicyMixes(mMixes, true);
@@ -16457,11 +17057,13 @@ public class AudioService extends IAudioService.Stub
             Objects.requireNonNull(mixesToUpdate);
             Objects.requireNonNull(updatedMixingRules);
 
+            final int virtualDeviceId = AudioPolicy.resolveAudioOwnerVirtualDeviceId(
+                    mContext, mAttributionSource.getDeviceId());
             for (AudioMix mix : mixesToUpdate) {
-                mix.setVirtualDeviceId(mAttributionSource.getDeviceId());
+                mix.setVirtualDeviceId(virtualDeviceId);
             }
             if (mixesToUpdate.length != updatedMixingRules.length) {
-                Log.e(TAG, "Provided list of audio mixes to update and corresponding mixing rules "
+                Slog.e(TAG, "Provided list of audio mixes to update and corresponding mixing rules "
                         + "have mismatching length (mixesToUpdate.length = " + mixesToUpdate.length
                         + ", updatedMixingRules.length = " + updatedMixingRules.length +  ").");
                 return AudioSystem.BAD_VALUE;
@@ -16487,7 +17089,7 @@ public class AudioService extends IAudioService.Stub
             final Integer Uid = new Integer(uid);
             if (mUidDeviceAffinities.remove(Uid) != null) {
                 if (removeUidDeviceAffinitiesFromSystem(uid) != AudioSystem.SUCCESS) {
-                    Log.e(TAG, "AudioSystem. removeUidDeviceAffinities(" + uid + ") failed, "
+                    Slog.e(TAG, "AudioSystem. removeUidDeviceAffinities(" + uid + ") failed, "
                             + " cannot call AudioSystem.setUidDeviceAffinities");
                     return AudioManager.ERROR;
                 }
@@ -16497,7 +17099,7 @@ public class AudioService extends IAudioService.Stub
                 mUidDeviceAffinities.put(Uid, deviceArray);
                 return AudioManager.SUCCESS;
             }
-            Log.e(TAG, "AudioSystem. setUidDeviceAffinities(" + uid + ") failed");
+            Slog.e(TAG, "AudioSystem. setUidDeviceAffinities(" + uid + ") failed");
             return AudioManager.ERROR;
         }
 
@@ -16507,7 +17109,7 @@ public class AudioService extends IAudioService.Stub
                     return AudioManager.SUCCESS;
                 }
             }
-            Log.e(TAG, "AudioSystem. removeUidDeviceAffinities failed");
+            Slog.e(TAG, "AudioSystem. removeUidDeviceAffinities failed");
             return AudioManager.ERROR;
         }
 
@@ -16536,7 +17138,7 @@ public class AudioService extends IAudioService.Stub
             final Integer UserId = new Integer(userId);
             if (mUserIdDeviceAffinities.remove(UserId) != null) {
                 if (removeUserIdDeviceAffinitiesFromSystem(userId) != AudioSystem.SUCCESS) {
-                    Log.e(TAG, "AudioSystem. removeUserIdDeviceAffinities("
+                    Slog.e(TAG, "AudioSystem. removeUserIdDeviceAffinities("
                             + UserId + ") failed, "
                             + " cannot call AudioSystem.setUserIdDeviceAffinities");
                     return AudioManager.ERROR;
@@ -16548,7 +17150,7 @@ public class AudioService extends IAudioService.Stub
                 mUserIdDeviceAffinities.put(UserId, audioDeviceArray);
                 return AudioManager.SUCCESS;
             }
-            Log.e(TAG, "AudioSystem.setUserIdDeviceAffinities(" + userId + ") failed");
+            Slog.e(TAG, "AudioSystem.setUserIdDeviceAffinities(" + userId + ") failed");
             return AudioManager.ERROR;
         }
 
@@ -16558,7 +17160,7 @@ public class AudioService extends IAudioService.Stub
                     return AudioManager.SUCCESS;
                 }
             }
-            Log.e(TAG, "AudioSystem.removeUserIdDeviceAffinities failed");
+            Slog.e(TAG, "AudioSystem.removeUserIdDeviceAffinities failed");
             return AudioManager.ERROR;
         }
 
@@ -16587,14 +17189,14 @@ public class AudioService extends IAudioService.Stub
             for (Map.Entry<Integer, AudioDeviceArray> uidEntry : mUidDeviceAffinities.entrySet()) {
                 int uidStatus = removeUidDeviceAffinitiesFromSystem(uidEntry.getKey());
                 if (uidStatus != AudioSystem.SUCCESS) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "setupDeviceAffinities failed to remove device affinity for uid "
                                     + uidEntry.getKey());
                     return uidStatus;
                 }
                 uidStatus = setUidDeviceAffinitiesOnSystem(uidEntry.getKey(), uidEntry.getValue());
                 if (uidStatus != AudioSystem.SUCCESS) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "setupDeviceAffinities failed to set device affinity for uid "
                                     + uidEntry.getKey());
                     return uidStatus;
@@ -16605,7 +17207,7 @@ public class AudioService extends IAudioService.Stub
                     mUserIdDeviceAffinities.entrySet()) {
                 int userIdStatus = removeUserIdDeviceAffinitiesFromSystem(userIdEntry.getKey());
                 if (userIdStatus != AudioSystem.SUCCESS) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "setupDeviceAffinities failed to remove device affinity for userId "
                                     + userIdEntry.getKey());
                     return userIdStatus;
@@ -16613,7 +17215,7 @@ public class AudioService extends IAudioService.Stub
                 userIdStatus = setUserIdDeviceAffinitiesOnSystem(userIdEntry.getKey(),
                                 userIdEntry.getValue());
                 if (userIdStatus != AudioSystem.SUCCESS) {
-                    Log.e(TAG,
+                    Slog.e(TAG,
                             "setupDeviceAffinities failed to set device affinity for userId "
                                     + userIdEntry.getKey());
                     return userIdStatus;
@@ -16736,11 +17338,13 @@ public class AudioService extends IAudioService.Stub
 
 
     /**
-     * @see AudioManager#shouldNotificationSoundPlay(AudioAttributes)
+     * @see AudioManager#shouldSonificationPlay(AudioAttributes)
      */
-    @android.annotation.EnforcePermission(QUERY_AUDIO_STATE)
-    public boolean shouldNotificationSoundPlay(@NonNull final AudioAttributes aa) {
-        super.shouldNotificationSoundPlay_enforcePermission();
+    @android.annotation.EnforcePermission(anyOf = {
+            MODIFY_PHONE_STATE, MODIFY_AUDIO_SETTINGS_PRIVILEGED, QUERY_AUDIO_STATE
+    })
+    public boolean shouldSonificationPlay(@NonNull final AudioAttributes aa) {
+        super.shouldSonificationPlay_enforcePermission();
         Objects.requireNonNull(aa);
 
         // don't play notifications if the stream volume associated with the
@@ -16760,13 +17364,13 @@ public class AudioService extends IAudioService.Stub
                 && (stream == AudioSystem.STREAM_RING)) {
             final boolean hasAlwaysRingDevice = mDeviceBroker.hasAlwaysRingDevice();
             if (hasAlwaysRingDevice) {
-                Slog.i(TAG, "shouldNotificationSoundPlay found always ring device");
+                Slog.i(TAG, "shouldSonificationPlay found always ring device");
             }
             maybeMutingFromVolume = !hasAlwaysRingDevice;
         }
 
         if (maybeMutingFromVolume) {
-            Slog.i(TAG, "shouldNotificationSoundPlay false: muted stream:" + stream
+            Slog.i(TAG, "shouldSonificationPlay false: muted stream:" + stream
                         + " attr:" + aa);
             return false;
         }
@@ -16780,7 +17384,7 @@ public class AudioService extends IAudioService.Stub
         // is the owner of GAIN_TRANSIENT_EXCLUSIVE focus also recording?
         final boolean mutingFromFocusAndRecording = mRecordMonitor.isRecordingActiveForUid(uid);
         if (mutingFromFocusAndRecording) {
-            Slog.i(TAG, "shouldNotificationSoundPlay false: exclusive focus owner recording "
+            Slog.i(TAG, "shouldSonificationPlay false: exclusive focus owner recording "
                         + " uid:" + uid + " attr:" + aa);
             return false;
         }
@@ -16931,7 +17535,7 @@ public class AudioService extends IAudioService.Stub
             boolean mafEnabled = mMediaFocusControl.getMultiAudioFocusEnabled();
             if (mafEnabled != enabled) {
                 final ContentResolver cr = mContext.getContentResolver();
-                Settings.System.putIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
+                mSettings.putSystemIntForUser(cr, Settings.System.MULTI_AUDIO_FOCUS_ENABLED,
                         enabled ? 1 : 0, cr.getUserId());
 
                 mMediaFocusControl.updateMultiAudioFocus(enabled);
@@ -16955,7 +17559,6 @@ public class AudioService extends IAudioService.Stub
     }
 
     /**
-     * @hide
      * Sets an additional audio output device delay in milliseconds.
      *
      * The additional output delay is a request to the output device to
@@ -16976,6 +17579,7 @@ public class AudioService extends IAudioService.Stub
      * @return true if successful, false if the device does not support output device delay
      *     or the delay is not in range of {@link #getMaxAdditionalOutputDeviceDelay()}.
      */
+    @Hide
     @Override
     //@RequiresPermission(MODIFY_AUDIO_ROUTING)
     public boolean setAdditionalOutputDeviceDelay(
@@ -16993,7 +17597,6 @@ public class AudioService extends IAudioService.Stub
     }
 
     /**
-     * @hide
      * Returns the current audio output device delay value of key in milliseconds.
      *
      * In aidl implementation, the param of getParameters is "key" and reply delay of all supported
@@ -17016,6 +17619,7 @@ public class AudioService extends IAudioService.Stub
      * @return the delay value of key. This is a non-negative number.
      *     {@code 0} is returned if unsupported.
      */
+    @Hide
     private long getDelayByKeyDevice(@NonNull String key, @NonNull AudioDeviceAttributes device) {
         long delayMillis = 0;
 
@@ -17041,14 +17645,13 @@ public class AudioService extends IAudioService.Stub
                 }
             }
         } catch (NullPointerException e) {
-            Log.w(TAG, "NullPointerException when getting delay for device " + device, e);
+            Slog.w(TAG, "NullPointerException when getting delay for device " + device, e);
         }
 
         return delayMillis;
     }
 
     /**
-     * @hide
      * Returns the current additional audio output device delay in milliseconds.
      *
      * @param deviceType
@@ -17056,6 +17659,7 @@ public class AudioService extends IAudioService.Stub
      * @return the additional output device delay. This is a non-negative number.
      *     {@code 0} is returned if unsupported.
      */
+    @Hide
     @Override
     @IntRange(from = 0)
     public long getAdditionalOutputDeviceDelay(@NonNull AudioDeviceAttributes device) {
@@ -17069,7 +17673,6 @@ public class AudioService extends IAudioService.Stub
     }
 
     /**
-     * @hide
      * Returns the maximum additional audio output device delay in milliseconds.
      *
      * @param deviceType
@@ -17079,6 +17682,7 @@ public class AudioService extends IAudioService.Stub
      *     representing the additional audio delay supported for the device.
      *     {@code 0} is returned if unsupported.
      */
+    @Hide
     @Override
     @IntRange(from = 0)
     public long getMaxAdditionalOutputDeviceDelay(@NonNull AudioDeviceAttributes device) {
@@ -17176,7 +17780,7 @@ public class AudioService extends IAudioService.Stub
                 } catch (CancellationException e) {
                     // Task completed
                 } catch (InterruptedException | ExecutionException e) {
-                    Log.wtf(TAG, "Exception which should never occur", e);
+                    Slog.wtf(TAG, "Exception which should never occur", e);
                 }
             }
         }
@@ -17342,7 +17946,7 @@ public class AudioService extends IAudioService.Stub
     private void persistDeviceVolumeBehavior(int deviceType,
             @AudioDeviceVolumeManager.DeviceVolumeBehavior int deviceVolumeBehavior) {
         if (DEBUG_VOL) {
-            Log.d(TAG, "Persisting Volume Behavior for DeviceType: " + deviceType);
+            Slog.d(TAG, "Persisting Volume Behavior for DeviceType: " + deviceType);
         }
         final long callingIdentity = Binder.clearCallingIdentity();
         try {
@@ -17366,12 +17970,12 @@ public class AudioService extends IAudioService.Stub
     private void restoreDeviceVolumeBehavior() {
         for (int deviceType : AudioSystem.DEVICE_OUT_ALL_SET) {
             if (DEBUG_VOL) {
-                Log.d(TAG, "Retrieving Volume Behavior for DeviceType: " + deviceType);
+                Slog.d(TAG, "Retrieving Volume Behavior for DeviceType: " + deviceType);
             }
             int deviceVolumeBehavior = retrieveStoredDeviceVolumeBehavior(deviceType);
             if (deviceVolumeBehavior == DEVICE_VOLUME_BEHAVIOR_UNSET) {
                 if (DEBUG_VOL) {
-                    Log.d(TAG, "Skipping Setting Volume Behavior for DeviceType: " + deviceType);
+                    Slog.d(TAG, "Skipping Setting Volume Behavior for DeviceType: " + deviceType);
                 }
                 continue;
             }
@@ -17394,7 +17998,7 @@ public class AudioService extends IAudioService.Stub
 
     private boolean addAudioSystemDeviceOutToFixedVolumeDevices(int audioSystemDeviceOut) {
         if (DEBUG_VOL) {
-            Log.d(TAG, "Adding DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
+            Slog.d(TAG, "Adding DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
                     + " to mFixedVolumeDevices");
         }
         return mFixedVolumeDevices.add(audioSystemDeviceOut);
@@ -17402,7 +18006,7 @@ public class AudioService extends IAudioService.Stub
 
     private boolean removeAudioSystemDeviceOutFromFixedVolumeDevices(int audioSystemDeviceOut) {
         if (DEBUG_VOL) {
-            Log.d(TAG, "Removing DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
+            Slog.d(TAG, "Removing DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
                     + " from mFixedVolumeDevices");
         }
         return mFixedVolumeDevices.remove(audioSystemDeviceOut);
@@ -17410,7 +18014,7 @@ public class AudioService extends IAudioService.Stub
 
     private boolean addAudioSystemDeviceOutToFullVolumeDevices(int audioSystemDeviceOut) {
         if (DEBUG_VOL) {
-            Log.d(TAG, "Adding DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
+            Slog.d(TAG, "Adding DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
                     + " to mFullVolumeDevices");
         }
         return mFullVolumeDevices.add(audioSystemDeviceOut);
@@ -17418,7 +18022,7 @@ public class AudioService extends IAudioService.Stub
 
     private boolean removeAudioSystemDeviceOutFromFullVolumeDevices(int audioSystemDeviceOut) {
         if (DEBUG_VOL) {
-            Log.d(TAG, "Removing DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
+            Slog.d(TAG, "Removing DeviceType: 0x" + Integer.toHexString(audioSystemDeviceOut)
                     + " from mFullVolumeDevices");
         }
         return mFullVolumeDevices.remove(audioSystemDeviceOut);
@@ -17427,13 +18031,13 @@ public class AudioService extends IAudioService.Stub
     private void addToAbsoluteVolumeDevices(AudioDeviceAttributes ada,
             AbsoluteVolumeDeviceInfo info) {
         if (info == null) {
-            Log.e(TAG, "Cannot add null absolute volume info for ada " + ada);
+            Slog.e(TAG, "Cannot add null absolute volume info for ada " + ada);
             return;
         }
 
         final AudioDeviceAttributes adaAsKey = ada.createFromTypeAndAddress();
         if (DEBUG_VOL) {
-            Log.d(TAG, "Adding device: " + adaAsKey
+            Slog.d(TAG, "Adding device: " + adaAsKey
                     + " to mAbsoluteVolumeDeviceInfoMap with behavior "
                     + AudioDeviceVolumeManager.volumeBehaviorName(info.mDeviceVolumeBehavior)
             );
@@ -17451,7 +18055,7 @@ public class AudioService extends IAudioService.Stub
             AudioDeviceAttributes ada) {
         final AudioDeviceAttributes deviceOut = ada.createFromTypeAndAddress();
         if (DEBUG_VOL) {
-            Log.d(TAG, "Removing device: " + deviceOut + " from mAbsoluteVolumeDeviceInfoMap");
+            Slog.d(TAG, "Removing device: " + deviceOut + " from mAbsoluteVolumeDeviceInfoMap");
         }
 
         if (ada.getType() == TYPE_BLUETOOTH_A2DP) {
@@ -17470,8 +18074,7 @@ public class AudioService extends IAudioService.Stub
 
     private boolean isAudioPermissionUpdatesAddtionallyDelayed() {
         //  Additional delays on low core devices in order to optimize app launch latencies
-        return deferWearPermissionUpdates()
-            && mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH);
+        return mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH);
     }
 
     //====================
@@ -17495,7 +18098,7 @@ public class AudioService extends IAudioService.Stub
                 return false;
             }
         } catch (Exception e) {
-            Log.e(TAG, "Error noting op:" + op + " on uid:" + uid + " for package:"
+            Slog.e(TAG, "Error noting op:" + op + " on uid:" + uid + " for package:"
                     + packageName, e);
             return false;
         }
@@ -17518,17 +18121,60 @@ public class AudioService extends IAudioService.Stub
         }
     }
 
+    private boolean canManageAssistantAudio(int uid, int pid, String packageName,
+            String attributionTag, String msg) {
+        if (manageAssistantAudioPermissionSpecial()) {
+            return PermissionChecker.checkPermissionForDataDelivery(mContext,
+                    MANAGE_ASSISTANT_AUDIO, pid, uid, packageName, attributionTag, msg)
+                    == PermissionChecker.PERMISSION_GRANTED;
+        } else {
+            return mContext.checkPermission(MANAGE_ASSISTANT_AUDIO, pid, uid)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+    }
+
     static @Nullable String anonymizeBluetoothAddress(@Nullable AudioDeviceAttributes ada) {
         if (ada == null) {
             return null;
         }
-        if (!AudioSystem.isBluetoothDevice(ada.getInternalType()) || ada.getAddress() == null) {
-            return ada.getAddress();
+        return anonymizeBluetoothAddress(ada.getInternalType(), ada.getAddress());
+    }
+
+    static @Nullable String anonymizeBluetoothAddress(int deviceType, @Nullable String address) {
+        if (address == null) {
+            return null;
         }
-        var address = ada.getAddress();
-        if (address.length() != "AA:BB:CC:DD:EE:FF".length()) {
+        if (!AudioSystem.isBluetoothDevice(deviceType)
+                || address.length() != "AA:BB:CC:DD:EE:FF".length()) {
             return address;
         }
         return "XX:XX:XX:XX" + address.substring("XX:XX:XX:XX".length());
+    }
+
+    protected AbsoluteVolumeRampHelper createAbsoluteVolumeRampHelper() {
+        return new AbsoluteVolumeRampHelper(this);
+    }
+
+    /*package*/ void postDelayedOnAudioHandler(Runnable r, long delayMs) {
+        mAudioHandler.postDelayed(r, delayMs);
+    }
+
+    /*package*/ void removeCallbacksOnAudioHandler(Runnable r) {
+        mAudioHandler.removeCallbacks(r);
+    }
+
+    @VisibleForTesting
+    /*package*/ AbsoluteVolumeRampHelper getAbsoluteVolumeRampHelper() {
+        return mAbsoluteVolumeRampHelper;
+    }
+
+    @VisibleForTesting
+    public int getCallingPidForTest() {
+        return Binder.getCallingPid();
+    }
+
+    @VisibleForTesting
+    public int getCallingUidForTest() {
+        return Binder.getCallingUid();
     }
 }

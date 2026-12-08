@@ -18,7 +18,6 @@ package com.android.systemui.dagger;
 
 import android.os.Handler;
 
-import com.android.internal.widget.LockPatternUtils;
 import com.android.systemui.BootCompleteCacheImpl;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.Dependency;
@@ -38,6 +37,7 @@ import com.android.systemui.statusbar.QsFrameTranslateModule;
 import com.android.systemui.statusbar.phone.ConfigurationForwarder;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.util.StartBinderLoggerModule;
+import com.android.systemui.util.kotlin.ComposeRoot;
 import com.android.systemui.wallpapers.dagger.WallpaperModule;
 import com.android.wm.shell.appzoomout.AppZoomOut;
 import com.android.wm.shell.back.BackAnimation;
@@ -54,10 +54,12 @@ import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.startingsurface.StartingSurface;
 import com.android.wm.shell.sysui.ShellInterface;
 import com.android.wm.shell.taskview.TaskViewFactory;
-import com.android.wm.shell.windowdecor.viewholder.AppHandles;
+import com.android.wm.shell.windowdecor.WindowDecorations;
 
 import dagger.BindsInstance;
 import dagger.Subcomponent;
+
+import kotlinx.coroutines.Job;
 
 import java.util.Map;
 import java.util.Optional;
@@ -138,10 +140,11 @@ public interface SysUIComponent {
         Builder setAppZoomOut(Optional<AppZoomOut> a);
 
         @BindsInstance
-        Builder setAppHandles(Optional<AppHandles> appHandles);
-
-        @BindsInstance
         Builder setScrollToTop(Optional<ScrollToTop> s);
+
+        /** Binds the {@link WindowDecorations} component. */
+        @BindsInstance
+        Builder setWindowDecorations(Optional<WindowDecorations> windowDecorations);
 
         SysUIComponent build();
     }
@@ -187,6 +190,13 @@ public interface SysUIComponent {
     Executor getMainExecutor();
 
     /**
+     * Compose root job.
+     */
+    @SysUISingleton
+    @ComposeRoot
+    Job getComposeRootJob();
+
+    /**
      * Main dependency providing module.
      */
     @SysUISingleton
@@ -217,10 +227,6 @@ public interface SysUIComponent {
      */
     @Dependencies Map<Class<?>, Set<Class<? extends CoreStartable>>> getStartableDependencies();
 
-    /**
-     * Returns a {@link LockPatternUtils}.
-     */
-    LockPatternUtils getLockPatternUtils();
 
     /**
      * Member injection into the supplied argument.

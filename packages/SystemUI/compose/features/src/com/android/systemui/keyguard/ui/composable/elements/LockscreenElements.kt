@@ -40,7 +40,7 @@ constructor(
     private val builder: LockscreenElementFactoryImpl.Builder,
     private val keyguardClockViewModel: KeyguardClockViewModel,
     private val elementProviders: Lazy<Set<@JvmSuppressWildcards LockscreenElementProvider>>,
-    @KeyguardBlueprintLog private val blueprintLog: LogBuffer,
+    @param:KeyguardBlueprintLog private val blueprintLog: LogBuffer,
 ) {
     private val logger = Logger(blueprintLog, LockscreenElements::class.simpleName!!)
 
@@ -59,7 +59,7 @@ constructor(
         content: @Composable LockscreenScope<ContentScope>.() -> Unit,
     ) {
         val elementFactory = rememberElementFactory()
-        with(LockscreenScopeImpl(this.layoutState, this, elementFactory, ctx)) { content() }
+        with(LockscreenScopeImpl(this, elementFactory, ctx)) { content() }
     }
 
     @Composable
@@ -82,6 +82,14 @@ constructor(
             builder.create(
                 buildMap {
                     for (element in elements) {
+                        // While this property is declared not nullable, R8 may force this property
+                        // to return null when it is declared in a plugin apk since it is unable to
+                        // see any usages when compiling those apks.
+                        if (element.key == null) {
+                            logger.e({ "$str1 has null key" }) { str1 = "$element" }
+                            continue
+                        }
+
                         val prevElement = this[element.key]
                         if (
                             prevElement != null &&

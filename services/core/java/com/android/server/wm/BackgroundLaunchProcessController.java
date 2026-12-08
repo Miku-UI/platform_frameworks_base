@@ -25,8 +25,8 @@ import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_DISALL
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_BOUND_BY_FOREGROUND;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_FOREGROUND;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_GRACE_PERIOD;
+import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_INSTRUMENTATION;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_NOTIFICATION_TOKEN;
-import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_PERMISSION;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_TOKEN;
 
 import static java.util.Objects.requireNonNull;
@@ -45,13 +45,12 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.util.ArrayMap;
+import android.util.IndentingPrintWriter;
 import android.util.IntArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.server.wm.BackgroundActivityStartController.BalVerdict;
-import com.android.window.flags.Flags;
 
-import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -136,7 +135,7 @@ class BackgroundLaunchProcessController {
             long lastActivityFinishTime) {
         // Allow if the proc is instrumenting with background activity starts privs.
         if (checkConfiguration.checkOtherExemptions && hasBackgroundActivityStartPrivileges) {
-            return new BalVerdict(BAL_ALLOW_PERMISSION, /*background*/
+            return new BalVerdict(BAL_ALLOW_INSTRUMENTATION, /*background*/
                     "process instrumenting with background activity starts privileges")
                     .allowNewTask();
         }
@@ -222,8 +221,8 @@ class BackgroundLaunchProcessController {
                     return new BalVerdict(BAL_ALLOW_TOKEN, "process allowed by token")
                             .allowNewTask();
                 }
-                if (!(Flags.balIgnoreCallback() && CompatChanges.isChangeEnabled(CALLBACK_IS_NOOP,
-                        packageName, UserHandle.getUserHandleForUid(uid)))) {
+                if (!CompatChanges.isChangeEnabled(CALLBACK_IS_NOOP,
+                        packageName, UserHandle.getUserHandleForUid(uid))) {
                     binderTokens.add(backgroundStartPrivileges.getOriginatingToken());
                 }
             }
@@ -280,16 +279,20 @@ class BackgroundLaunchProcessController {
     }
 
     void addBoundClientUid(int clientUid, String clientPackageName, long bindFlags) {
-        if (!CompatChanges.isChangeEnabled(
+        boolean isAllowed = (bindFlags & Context.BIND_ALLOW_ACTIVITY_STARTS) != 0
+                || !CompatChanges.isChangeEnabled(
                 DEFAULT_RESCIND_BAL_FG_PRIVILEGES_BOUND_SERVICE,
                 clientPackageName,
-                UserHandle.getUserHandleForUid(clientUid))
-                || (bindFlags & Context.BIND_ALLOW_ACTIVITY_STARTS) != 0) {
-            if (mBalOptInBoundClientUids == null) {
-                mBalOptInBoundClientUids = new IntArray();
-            }
-            if (mBalOptInBoundClientUids.indexOf(clientUid) == -1) {
-                mBalOptInBoundClientUids.add(clientUid);
+                UserHandle.getUserHandleForUid(clientUid));
+
+        if (isAllowed) {
+            synchronized (this) {
+                if (mBalOptInBoundClientUids == null) {
+                    mBalOptInBoundClientUids = new IntArray();
+                }
+                if (mBalOptInBoundClientUids.indexOf(clientUid) == -1) {
+                    mBalOptInBoundClientUids.add(clientUid);
+                }
             }
         }
     }
@@ -347,22 +350,20 @@ class BackgroundLaunchProcessController {
         }
     }
 
-    void dump(PrintWriter pw, String prefix) {
+    void dump(@NonNull IndentingPrintWriter pw) {
         synchronized (this) {
-            if (mBackgroundStartPrivileges != null
-                    && !mBackgroundStartPrivileges.isEmpty()) {
-                pw.print(prefix);
+            if (mBackgroundStartPrivileges != null && !mBackgroundStartPrivileges.isEmpty()) {
                 pw.println("Background activity start tokens (token: originating token):");
+                pw.increaseIndent();
                 for (int i = mBackgroundStartPrivileges.size() - 1; i >= 0; i--) {
-                    pw.print(prefix);
-                    pw.print("  - ");
+                    pw.print("- ");
                     pw.print(mBackgroundStartPrivileges.keyAt(i));
                     pw.print(": ");
                     pw.println(mBackgroundStartPrivileges.valueAt(i));
                 }
+                pw.decreaseIndent();
             }
             if (mBalOptInBoundClientUids != null && mBalOptInBoundClientUids.size() > 0) {
-                pw.print(prefix);
                 pw.print("BoundClientUids:");
                 pw.println(Arrays.toString(mBalOptInBoundClientUids.toArray()));
             }

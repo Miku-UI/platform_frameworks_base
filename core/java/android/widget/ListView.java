@@ -16,9 +16,11 @@
 
 package android.widget;
 
+import android.annotation.Hide;
 import android.annotation.IdRes;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.app.jank.AppJankStats;
 import android.app.jank.JankTracker;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -53,7 +55,6 @@ import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.inspector.InspectableProperty;
 import android.widget.RemoteViews.RemoteView;
-import android.widget.flags.Flags;
 
 import com.android.internal.R;
 
@@ -589,16 +590,6 @@ public class ListView extends AbsListView {
     }
 
     /**
-     * Sets up this AbsListView to use a remote views adapter which connects to a RemoteViewsService
-     * through the specified intent.
-     * @param intent the intent used to identify the RemoteViewsService for the adapter to connect to.
-     */
-    @android.view.RemotableViewMethod(asyncImpl="setRemoteViewsAdapterAsync")
-    public void setRemoteViewsAdapter(Intent intent) {
-        super.setRemoteViewsAdapter(intent);
-    }
-
-    /**
      * Sets the data behind this ListView.
      *
      * The adapter passed to this method may be wrapped by a {@link WrapperListAdapter},
@@ -856,7 +847,6 @@ public class ListView extends AbsListView {
             pos++;
         }
 
-        setVisibleRangeHint(mFirstPosition, mFirstPosition + getChildCount() - 1);
         return selectedView;
     }
 
@@ -891,7 +881,6 @@ public class ListView extends AbsListView {
         }
 
         mFirstPosition = pos + 1;
-        setVisibleRangeHint(mFirstPosition, mFirstPosition + getChildCount() - 1);
         return selectedView;
     }
 
@@ -1414,8 +1403,8 @@ public class ListView extends AbsListView {
     /**
      * @return True to recycle the views used to measure this ListView in
      *         UNSPECIFIED/AT_MOST modes, false otherwise.
-     * @hide
      */
+    @Hide
     @ViewDebug.ExportedProperty(category = "list")
     protected boolean recycleOnMeasure() {
         return true;
@@ -3902,9 +3891,11 @@ public class ListView extends AbsListView {
     }
 
     /**
+     * Removed as this is for internal use only. This should have been hidden.
+     *
      * @see android.view.View#findViewById(int)
-     * @removed For internal use only. This should have been hidden.
      */
+    @RemovedFromApi
     @Override
     protected <T extends View> T findViewTraversal(@IdRes int id) {
         // First look in our children, then in any header and footer views that
@@ -3945,9 +3936,11 @@ public class ListView extends AbsListView {
     }
 
     /**
+     * Removed as this is for internal use only. This should have been hidden.
+     *
      * @see android.view.View#findViewWithTag(Object)
-     * @removed For internal use only. This should have been hidden.
      */
+    @RemovedFromApi
     @Override
     protected <T extends View> T findViewWithTagTraversal(Object tag) {
         // First look in our children, then in any header and footer views that
@@ -3994,8 +3987,8 @@ public class ListView extends AbsListView {
      * be scrolled off.
      *
      * @see android.view.View#findViewByPredicate(Predicate)
-     * @hide
      */
+    @Hide
     @Override
     protected <T extends View> T findViewByPredicateTraversal(
             Predicate<View> predicate, View childToSkip) {
@@ -4158,7 +4151,7 @@ public class ListView extends AbsListView {
         return ListView.class.getName();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onInitializeAccessibilityNodeInfoInternal(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfoInternal(info);
@@ -4178,16 +4171,14 @@ public class ListView extends AbsListView {
                         .setColumnCount(CollectionInfo.UNDEFINED)
                         .setSelectionMode(getSelectionModeForAccessibility());
 
-        if (Flags.listViewCountForAccessibility()
-                && adapter != null
-                && adapter.areAllItemsEnabled()) {
+        if (adapter != null && adapter.areAllItemsEnabled()) {
             int count = getCount();
             builder.setRowCount(count).setColumnCount(1).setItemCount(count);
         }
         return builder.build();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean performAccessibilityActionInternal(int action, Bundle arguments) {
         if (super.performAccessibilityActionInternal(action, arguments)) {
@@ -4223,7 +4214,7 @@ public class ListView extends AbsListView {
         info.setCollectionItemInfo(itemInfo);
     }
 
-    /** @hide */
+    @Hide
     @Override
     protected void encodeProperties(@NonNull ViewHierarchyEncoder encoder) {
         super.encodeProperties(encoder);
@@ -4231,7 +4222,7 @@ public class ListView extends AbsListView {
         encoder.addProperty("recycleOnMeasure", recycleOnMeasure());
     }
 
-    /** @hide */
+    @Hide
     protected HeaderViewListAdapter wrapHeaderListAdapterInternal(
             ArrayList<ListView.FixedViewInfo> headerViewInfos,
             ArrayList<ListView.FixedViewInfo> footerViewInfos,
@@ -4239,12 +4230,12 @@ public class ListView extends AbsListView {
         return new HeaderViewListAdapter(headerViewInfos, footerViewInfos, adapter);
     }
 
-    /** @hide */
+    @Hide
     protected void wrapHeaderListAdapterInternal() {
         mAdapter = wrapHeaderListAdapterInternal(mHeaderViewInfos, mFooterViewInfos, mAdapter);
     }
 
-    /** @hide */
+    @Hide
     protected void dispatchDataSetObserverOnChangedInternal() {
         if (mDataSetObserver != null) {
             mDataSetObserver.onChanged();

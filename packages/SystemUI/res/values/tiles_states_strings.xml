@@ -272,6 +272,13 @@
         <item>On</item>
     </string-array>
 
+    <!-- State names for camera tile: unavailable, off, on. [CHAR LIMIT=32] -->
+    <string-array name="tile_states_camera">
+        <item>Unavailable</item>
+        <item>Off</item>
+        <item>On</item>
+    </string-array>
+
     <!-- State names for mictoggle tile: unavailable, off, on.
          This subtitle is shown when the tile is in that particular state but does not set its own
          subtitle, so some of these may never appear on screen. They should still be translated as
@@ -359,11 +366,31 @@
         <item>On</item>
     </string-array>
 
-    <!-- State names for desktop effects tile: unavailable, off, on.
+    <!-- State names for battery charging tile: unavailable, off, on.
      This subtitle is shown when the tile is in that particular state but does not set its own
      subtitle, so some of these may never appear on screen. They should still be translated as
      if they could appear. [CHAR LIMIT=32] -->
-    <string-array name="tile_states_desktopeffects">
+    <string-array name="tile_states_battery_charging">
+        <item>Unavailable</item>
+        <item>Off</item>
+        <item>On</item>
+    </string-array>
+
+    <!-- State names for ime tile: unavailable, off, on.
+     This subtitle is shown when the tile is in that particular state but does not set its own
+     subtitle, so some of these may never appear on screen. They should still be translated as
+     if they could appear. [CHAR LIMIT=32] -->
+    <string-array name="tile_states_ime">
+        <item>Unavailable</item>
+        <item>Off</item>
+        <item>On</item>
+    </string-array>
+
+    <!-- State names for wireless connected displays tile: unavailable, off, on.
+     This subtitle is shown when the tile is in that particular state but does not set its own
+     subtitle, so some of these may never appear on screen. They should still be translated as
+     if they could appear. [CHAR LIMIT=32] -->
+    <string-array name="tile_states_wireless_connected_displays">
         <item>Unavailable</item>
         <item>Off</item>
         <item>On</item>

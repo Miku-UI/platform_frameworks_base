@@ -32,6 +32,23 @@ flag {
 }
 
 flag {
+  name: "app_compat_properties_caching"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Cache app compat properties to improve WindowManager tracing performance."
+  bug: "426448544"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "camera_compat_connected_display_treatment_reenable"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Re-enable the compatibility treatment to sandbox the camera orientation when an app showing on external display but using an built-in camera."
+  bug: "498068211"
+}
+
+flag {
     name: "camera_compat_landscape_camera_support"
     namespace: "large_screen_experiences_app_compat"
     description: "Whether to support landscape cameras in camera compat."
@@ -43,6 +60,16 @@ flag {
     namespace: "large_screen_experiences_app_compat"
     description: "Whether to use simulate-requested-orientation camera compat treatment instead of a force-rotate one."
     bug: "432218134"
+}
+
+flag {
+    name: "camera_compat_landscape_opt_in"
+    namespace: "large_screen_experiences_app_compat"
+    description: "Whether to opt in to landscape camera compat."
+    bug: "495376944"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -103,6 +130,16 @@ flag {
 }
 
 flag {
+  name: "app_compat_restart_button_flicker"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Whether the workaround for restart button flicker is enabled"
+  bug: "467644920"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "letterbox_background_wallpaper"
   namespace: "large_screen_experiences_app_compat"
   description: "Whether the blurred letterbox wallpaper background is enabled by default"
@@ -138,4 +175,55 @@ flag {
   description: "Whether callers need CHANGE_MIN_ASPECT_RATIO permission to set min aspect ratio."
   bug: "414381398"
   is_fixed_read_only: true
+}
+
+flag {
+  name: "camera_compat_single_front_camera_treatment"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Whether compat treatments need to be done for devices with single front cameras."
+  bug: "490021436"
+}
+
+flag {
+  name: "transparent_policy_reachability_position"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Fix reachability position for translucent activities."
+  bug: "483264881"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "fix_split_screen_aspect_ratio_divider"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Fix multi-window pane geometry calculation to eliminate remainder rounding errors."
+  bug: "372430476"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "camera_compat_enable_simulate_requested_orientation_override"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Guard the camera compatibility target override OVERRIDE_CAMERA_COMPAT_ENABLE_SIMULATE_REQUESTED_ORIENTATION."
+  bug: "387235770"
+}
+
+flag {
+  name: "cleanup_letterbox_repository_on_task_removal"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Fix memory leak of WindowContainerTokens in LetterboxTaskInfoRepository on task removal."
+  bug: "539352634"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "display_compat_mode_per_app_override"
+  namespace: "large_screen_experiences_app_compat"
+  description: "Guard the per-app override for enabling display compat mode."
+  bug: "552173546"
 }

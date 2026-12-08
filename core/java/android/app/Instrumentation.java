@@ -17,6 +17,7 @@
 package android.app;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,6 +31,7 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManagerGlobal;
 import android.net.Uri;
@@ -53,6 +55,7 @@ import android.os.UserManager;
 import android.ravenwood.annotation.RavenwoodIgnore;
 import android.ravenwood.annotation.RavenwoodKeep;
 import android.ravenwood.annotation.RavenwoodKeepPartialClass;
+import android.ravenwood.annotation.RavenwoodKeepStaticInitializer;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.ravenwood.annotation.RavenwoodRedirect;
 import android.ravenwood.annotation.RavenwoodRedirectionClass;
@@ -68,6 +71,7 @@ import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.Window;
 import android.view.WindowManagerGlobal;
+import android.view.accessibility.Flags;
 
 import com.android.internal.content.ReferrerIntent;
 
@@ -77,6 +81,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.TimeoutException;
 
@@ -90,7 +95,11 @@ import com.android.internal.util.miku.PropsUtils;
  * implementation is described to the system through an AndroidManifest.xml's
  * &lt;instrumentation&gt; tag.
  */
+// Ravenwood note: This class is declared as "class-wide experimental" in the policy file,
+// so we keep using RavenwoodKeepPartialClass, rather than KeepWholeClasses with RavenwoodThrow,
+// which would require per-method "experimental" lines in the policy file.
 @RavenwoodKeepPartialClass
+@RavenwoodKeepStaticInitializer
 @RavenwoodRedirectionClass("Instrumentation_ravenwood")
 public class Instrumentation {
 
@@ -109,9 +118,7 @@ public class Instrumentation {
      */
     public static final String REPORT_KEY_STREAMRESULT = "stream";
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final String TAG = "Instrumentation";
 
     private static final long CONNECT_TIMEOUT_MILLIS = 60_000;
@@ -120,16 +127,14 @@ public class Instrumentation {
 
     /**
      * If set, will print the stack trace for activity starts within the process
-     * @hide
      */
+    @Hide
     public static final boolean DEBUG_START_ACTIVITY = Build.IS_DEBUGGABLE &&
             SystemProperties.getBoolean("persist.wm.debug.start_activity", false);
     static final boolean DEBUG_FINISH_ACTIVITY = Build.IS_DEBUGGABLE &&
             SystemProperties.getBoolean("persist.wm.debug.finish_activity", false);
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({0, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES,
             UiAutomation.FLAG_DONT_USE_ACCESSIBILITY})
@@ -180,9 +185,8 @@ public class Instrumentation {
 
     /**
      * Returns if it is being called in an instrumentation environment.
-     *
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public boolean isInstrumenting() {
         // Check if we have an instrumentation context, as init should only get called by
@@ -435,6 +439,7 @@ public class Instrumentation {
      *
      * @param inTouch Set to true to be in touch mode, false to be in focus mode.
      */
+    @RavenwoodRedirect(conditional = true, comment = "No-op for now")
     public void setInTouchMode(boolean inTouch) {
         try {
             IWindowManager.Stub.asInterface(
@@ -444,12 +449,19 @@ public class Instrumentation {
         }
     }
 
+    /** @return default in-touch mode */
+    @Hide
+    @RavenwoodKeep
+    public static boolean getDefaultInTouchMode(Resources resources) {
+        return resources.getBoolean(com.android.internal.R.bool.config_defaultInTouchMode);
+    }
+
     /**
      * Resets the {@link #setInTouchMode touch mode} to the device default.
      */
+    @RavenwoodKeep
     public void resetInTouchMode() {
-        final boolean defaultInTouchMode = getContext().getResources().getBoolean(
-                com.android.internal.R.bool.config_defaultInTouchMode);
+        final boolean defaultInTouchMode = getDefaultInTouchMode(getContext().getResources());
         setInTouchMode(defaultInTouchMode);
     }
 
@@ -667,6 +679,7 @@ public class Instrumentation {
      * activity, through the {@link #waitForActivity} method.  This will return
      * after a matching activity has been created with that activity object.
      */
+    @RavenwoodKeepWholeClass
     public static class ActivityMonitor {
         private final IntentFilter mWhich;
         private final String mClass;
@@ -842,8 +855,8 @@ public class Instrumentation {
          * implementation internally about started activities.
          *
          * @see #onStartActivity(Intent)
-         * @hide
          */
+        @Hide
         public ActivityResult onStartActivity(@NonNull Context who, @NonNull Intent intent,
                 @NonNull Bundle options) {
             return onStartActivity(intent);
@@ -874,8 +887,8 @@ public class Instrumentation {
          * @param result the result code that returns after starting an Activity.
          * @param bOptions the bundle generated from {@link ActivityOptions} that originally
          *                 being used to start the Activity.
-         * @hide
          */
+        @Hide
         public void onStartActivityResult(int result, @NonNull Bundle bOptions) {}
 
         final boolean match(Context who,
@@ -921,6 +934,7 @@ public class Instrumentation {
      * @see #addMonitor(IntentFilter, ActivityResult, boolean) 
      * @see #checkMonitorHit 
      */
+    @RavenwoodKeep
     public void addMonitor(ActivityMonitor monitor) {
         synchronized (mSync) {
             if (mActivityMonitors == null) {
@@ -947,6 +961,7 @@ public class Instrumentation {
      * @see #addMonitor(ActivityMonitor) 
      * @see #checkMonitorHit 
      */
+    @RavenwoodKeep
     public ActivityMonitor addMonitor(
         IntentFilter filter, ActivityResult result, boolean block) {
         ActivityMonitor am = new ActivityMonitor(filter, result, block);
@@ -970,6 +985,7 @@ public class Instrumentation {
      * @see #addMonitor(ActivityMonitor) 
      * @see #checkMonitorHit 
      */
+    @RavenwoodKeep
     public ActivityMonitor addMonitor(
         String cls, ActivityResult result, boolean block) {
         ActivityMonitor am = new ActivityMonitor(cls, result, block);
@@ -990,6 +1006,7 @@ public class Instrumentation {
      *  
      * @see #addMonitor 
      */
+    @RavenwoodKeep
     public boolean checkMonitorHit(ActivityMonitor monitor, int minHits) {
         waitForIdleSync();
         synchronized (mSync) {
@@ -1010,6 +1027,7 @@ public class Instrumentation {
      * 
      * @return The Activity object that matched the monitor.
      */
+    @RavenwoodKeep
     public Activity waitForMonitor(ActivityMonitor monitor) {
         Activity activity = monitor.waitForActivity();
         synchronized (mSync) {
@@ -1029,6 +1047,7 @@ public class Instrumentation {
      *
      * @return The Activity object that matched the monitor.
      */
+    @RavenwoodKeep
     public Activity waitForMonitorWithTimeout(ActivityMonitor monitor, long timeOut) {
         Activity activity = monitor.waitForActivityWithTimeout(timeOut);
         synchronized (mSync) {
@@ -1045,6 +1064,7 @@ public class Instrumentation {
      *  
      * @see #addMonitor 
      */
+    @RavenwoodKeep
     public void removeMonitor(ActivityMonitor monitor) {
         synchronized (mSync) {
             mActivityMonitors.remove(monitor);
@@ -1215,7 +1235,7 @@ public class Instrumentation {
     }
 
     private void setDisplayIfNeeded(KeyEvent event) {
-        if (!UserManager.isVisibleBackgroundUsersEnabled()) {
+        if (!UserManager.isVisibleBackgroundFullUsersEnabled()) {
             return;
         }
         // In devices that support visible background users visible, the display id must be set to
@@ -1509,6 +1529,7 @@ public class Instrumentation {
         }
     }
 
+    @RavenwoodKeep
     private void prePerformCreate(Activity activity) {
         if (mWaitingActivities != null) {
             synchronized (mSync) {
@@ -1525,6 +1546,7 @@ public class Instrumentation {
         }
     }
 
+    @RavenwoodKeep
     private void postPerformCreate(Activity activity) {
         if (mActivityMonitors != null) {
             synchronized (mSync) {
@@ -1544,6 +1566,7 @@ public class Instrumentation {
      * @param activity The activity being created.
      * @param icicle The previously frozen state (or null) to pass through to onCreate().
      */
+    @RavenwoodKeep
     public void callActivityOnCreate(Activity activity, Bundle icicle) {
         prePerformCreate(activity);
         activity.performCreate(icicle);
@@ -1557,6 +1580,7 @@ public class Instrumentation {
      * @param icicle The previously frozen state (or null) to pass through to
      * @param persistentState The previously persisted state (or null)
      */
+    @RavenwoodKeep
     public void callActivityOnCreate(Activity activity, Bundle icicle,
             PersistableBundle persistentState) {
         prePerformCreate(activity);
@@ -1564,6 +1588,7 @@ public class Instrumentation {
         postPerformCreate(activity);
     }
     
+    @RavenwoodKeep
     public void callActivityOnDestroy(Activity activity) {
       // TODO: the following block causes intermittent hangs when using startActivity
       // temporarily comment out until root cause is fixed (bug 2630683)
@@ -1591,6 +1616,7 @@ public class Instrumentation {
      * @param activity The activity being restored.
      * @param savedInstanceState The previously saved state being restored.
      */
+    @RavenwoodKeep
     public void callActivityOnRestoreInstanceState(@NonNull Activity activity,
             @NonNull Bundle savedInstanceState) {
         activity.performRestoreInstanceState(savedInstanceState);
@@ -1604,6 +1630,7 @@ public class Instrumentation {
      * @param savedInstanceState The previously saved state being restored (or null).
      * @param persistentState The previously persisted state (or null)
      */
+    @RavenwoodKeep
     public void callActivityOnRestoreInstanceState(@NonNull Activity activity,
             @Nullable Bundle savedInstanceState,
             @Nullable PersistableBundle persistentState) {
@@ -1618,6 +1645,7 @@ public class Instrumentation {
      * @param savedInstanceState The previously saved state (or null) to pass through to
      *               onPostCreate().
      */
+    @RavenwoodKeep
     public void callActivityOnPostCreate(@NonNull Activity activity,
             @Nullable Bundle savedInstanceState) {
         activity.onPostCreate(savedInstanceState);
@@ -1632,6 +1660,7 @@ public class Instrumentation {
      *               onPostCreate().
      * @param persistentState The previously persisted state (or null)
      */
+    @RavenwoodKeep
     public void callActivityOnPostCreate(@NonNull Activity activity,
             @Nullable Bundle savedInstanceState,
             @Nullable PersistableBundle persistentState) {
@@ -1645,6 +1674,7 @@ public class Instrumentation {
      * @param activity The activity receiving a new Intent.
      * @param intent The new intent being received.
      */
+    @RavenwoodKeep
     public void callActivityOnNewIntent(Activity activity, Intent intent) {
         if (android.security.Flags.contentUriPermissionApis()) {
             activity.performNewIntent(intent, new ComponentCaller(activity.getActivityToken(),
@@ -1663,21 +1693,22 @@ public class Instrumentation {
      * @param caller The {@link ComponentCaller} instance that launched the activity with the new
      *               intent.
      */
+    @RavenwoodKeep
     @FlaggedApi(android.security.Flags.FLAG_CONTENT_URI_PERMISSION_APIS)
     public void callActivityOnNewIntent(@NonNull Activity activity, @NonNull Intent intent,
             @NonNull ComponentCaller caller) {
         activity.performNewIntent(intent, caller);
     }
 
-    /**
-     * @hide
-     */
+    @RavenwoodKeep
+    @Hide
     @FlaggedApi(android.security.Flags.FLAG_CONTENT_URI_PERMISSION_APIS)
     public void callActivityOnNewIntent(Activity activity, ReferrerIntent intent,
             @NonNull ComponentCaller caller) {
         internalCallActivityOnNewIntent(activity, intent, caller);
     }
 
+    @RavenwoodKeep
     @FlaggedApi(android.security.Flags.FLAG_CONTENT_URI_PERMISSION_APIS)
     private void internalCallActivityOnNewIntent(Activity activity, ReferrerIntent intent,
             @NonNull ComponentCaller caller) {
@@ -1693,9 +1724,8 @@ public class Instrumentation {
         }
     }
 
-    /**
-     * @hide
-     */
+    @RavenwoodKeep
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void callActivityOnNewIntent(Activity activity, ReferrerIntent intent) {
         if (android.security.Flags.contentUriPermissionApis()) {
@@ -1720,6 +1750,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being started.
      */
+    @RavenwoodKeep
     public void callActivityOnStart(Activity activity) {
         activity.onStart();
     }
@@ -1730,6 +1761,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being restarted.
      */
+    @RavenwoodKeep
     public void callActivityOnRestart(Activity activity) {
         activity.onRestart();
     }
@@ -1740,6 +1772,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being resumed.
      */
+    @RavenwoodKeep
     public void callActivityOnResume(Activity activity) {
         activity.mResumed = true;
         activity.onResume();
@@ -1761,6 +1794,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being stopped.
      */
+    @RavenwoodKeep
     public void callActivityOnStop(Activity activity) {
         activity.onStop();
     }
@@ -1772,6 +1806,7 @@ public class Instrumentation {
      * @param activity The activity being saved.
      * @param outState The bundle to pass to the call.
      */
+    @RavenwoodKeep
     public void callActivityOnSaveInstanceState(@NonNull Activity activity,
             @NonNull Bundle outState) {
         activity.performSaveInstanceState(outState);
@@ -1784,6 +1819,7 @@ public class Instrumentation {
      * @param outState The bundle to pass to the call.
      * @param outPersistentState The persistent bundle to pass to the call.
      */
+    @RavenwoodKeep
     public void callActivityOnSaveInstanceState(@NonNull Activity activity,
             @NonNull Bundle outState, @NonNull PersistableBundle outPersistentState) {
         activity.performSaveInstanceState(outState, outPersistentState);
@@ -1795,6 +1831,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being paused.
      */
+    @RavenwoodKeep
     public void callActivityOnPause(Activity activity) {
         activity.performPause();
     }
@@ -1805,6 +1842,7 @@ public class Instrumentation {
      * 
      * @param activity The activity being notified that the user has navigated away
      */
+    @RavenwoodKeep
     public void callActivityOnUserLeaving(Activity activity) {
         activity.performUserLeaving();
     }
@@ -1815,6 +1853,7 @@ public class Instrumentation {
      *
      * @param activity The activity being notified that picture-in-picture is being requested.
      */
+    @RavenwoodKeep
     public void callActivityOnPictureInPictureRequested(@NonNull Activity activity) {
         activity.onPictureInPictureRequested();
     }
@@ -1899,6 +1938,7 @@ public class Instrumentation {
      * Description of a Activity execution result to return to the original
      * activity.
      */
+    @RavenwoodKeepWholeClass
     public static final class ActivityResult {
         /**
          * Create a new activity result.  See {@link Activity#setResult} for 
@@ -1972,9 +2012,8 @@ public class Instrumentation {
      *
      * @see Activity#startActivity(Intent)
      * @see Activity#startActivityForResult(Intent, int)
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public ActivityResult execStartActivity(
             Context who, IBinder contextThread, IBinder token, Activity target,
@@ -2037,9 +2076,8 @@ public class Instrumentation {
      * but accepts an array of activities to be started.  Note that active
      * {@link ActivityMonitor} objects only match against the first activity in
      * the array.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void execStartActivities(Context who, IBinder contextThread,
             IBinder token, Activity target, Intent[] intents, Bundle options) {
@@ -2056,9 +2094,8 @@ public class Instrumentation {
      * @return The corresponding flag {@link ActivityManager#START_CANCELED},
      *         {@link ActivityManager#START_SUCCESS} etc. indicating whether the launch was
      *         successful.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public int execStartActivitiesAsUser(Context who, IBinder contextThread,
             IBinder token, Activity target, Intent[] intents, Bundle options,
@@ -2148,9 +2185,8 @@ public class Instrumentation {
      *
      * @see Activity#startActivity(Intent)
      * @see Activity#startActivityForResult(Intent, int)
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public ActivityResult execStartActivity(
         Context who, IBinder contextThread, IBinder token, String target,
@@ -2228,9 +2264,8 @@ public class Instrumentation {
      *
      * @see Activity#startActivity(Intent)
      * @see Activity#startActivityForResult(Intent, int)
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public ActivityResult execStartActivity(
             Context who, IBinder contextThread, IBinder token, String resultWho,
@@ -2287,8 +2322,8 @@ public class Instrumentation {
 
     /**
      * Special version!
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public ActivityResult execStartActivityAsCaller(
             Context who, IBinder contextThread, IBinder token, Activity target,
@@ -2349,8 +2384,8 @@ public class Instrumentation {
 
     /**
      * Special version!
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void execStartActivityFromAppTask(
             Context who, IBinder contextThread, IAppTask appTask,
@@ -2427,9 +2462,8 @@ public class Instrumentation {
 
     /**
      * Initialize the minimam fields needed for Ravenwood.
-     *
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public final void basicInit(Context instrContext, Context appContext, UiAutomation ui) {
         mMainHandler = instrContext.getMainThreadHandler();
@@ -2439,7 +2473,7 @@ public class Instrumentation {
         mUiAutomation = ui;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public static void checkStartActivityResult(int res, Object intent) {
         if (!ActivityManager.isStartResultFatalError(res)) {
@@ -2502,7 +2536,7 @@ public class Instrumentation {
     }
 
     @RavenwoodKeep
-    private void validateNotAppThread() {
+    static void validateNotAppThread() {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             throw new RuntimeException(
                 "This method can not be called from the main application thread");
@@ -2582,6 +2616,7 @@ public class Instrumentation {
     public UiAutomation getUiAutomation(@UiAutomationFlags int flags) {
         boolean mustCreateNewAutomation = (mUiAutomation == null) || (mUiAutomation.isDestroyed());
 
+        Set<String> adoptedPermissions = null;
         if (mUiAutomationConnection != null) {
             if (!mustCreateNewAutomation && (mUiAutomation.getFlags() == flags)) {
                 return mUiAutomation;
@@ -2589,15 +2624,27 @@ public class Instrumentation {
             if (mustCreateNewAutomation) {
                 mUiAutomation = new UiAutomation(getTargetContext(), mUiAutomationConnection);
             } else {
+                // Backup adopted permissions. Disconnecting UiAutomation clears the adopted
+                // permissions in the system server. We need to backup and restore them to
+                // prevent clobbering permissions adopted by the test when switching flags.
+                if (Flags.cleanupUiAutomationPermissions()) {
+                    try {
+                        adoptedPermissions = mUiAutomation.getAdoptedShellPermissions();
+                    } catch (IllegalStateException e) {
+                        // Ignore if not connected
+                    }
+                }
                 mUiAutomation.disconnect();
             }
             if (getTargetContext().getApplicationInfo().targetSdkVersion <= Build.VERSION_CODES.R) {
                 mUiAutomation.connect(flags);
+                restoreAdoptedPermissions(mUiAutomation, adoptedPermissions);
                 return mUiAutomation;
             }
             final long startUptime = SystemClock.uptimeMillis();
             try {
                 mUiAutomation.connectWithTimeout(flags, CONNECT_TIMEOUT_MILLIS);
+                restoreAdoptedPermissions(mUiAutomation, adoptedPermissions);
                 return mUiAutomation;
             } catch (TimeoutException e) {
                 final long waited = SystemClock.uptimeMillis() - startUptime;
@@ -2607,6 +2654,23 @@ public class Instrumentation {
             }
         }
         return null;
+    }
+
+    /**
+     * Restores the adopted shell permissions after UiAutomation is reconnected.
+     */
+    private void restoreAdoptedPermissions(UiAutomation uiAutomation,
+            Set<String> adoptedPermissions) {
+        if (Flags.cleanupUiAutomationPermissions()) {
+            if (adoptedPermissions != null && !adoptedPermissions.isEmpty()) {
+                if (adoptedPermissions.equals(UiAutomation.ALL_PERMISSIONS)) {
+                    uiAutomation.adoptShellPermissionIdentity();
+                } else {
+                    uiAutomation.adoptShellPermissionIdentity(
+                            adoptedPermissions.toArray(new String[0]));
+                }
+            }
+        }
     }
 
     private UiAutomation getUiAutomation$ravenwood(@UiAutomationFlags int flags) {

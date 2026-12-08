@@ -19,6 +19,7 @@ package android.app.job;
 import static android.app.job.JobScheduler.THROW_ON_INVALID_DATA_TRANSFER_IMPLEMENTATION;
 
 import android.annotation.BytesLong;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Notification;
@@ -80,9 +81,6 @@ public abstract class JobServiceEngine {
     /** Message that the network to use has changed. */
     private static final int MSG_INFORM_OF_NETWORK_CHANGE = 8;
 
-    private static final boolean DEBUG_STORE_ENABLED =
-            com.android.internal.os.Flags.debugStoreEnabled();
-
     private final IJobService mBinder;
 
     /**
@@ -129,12 +127,10 @@ public abstract class JobServiceEngine {
             JobServiceEngine service = mService.get();
             if (service != null) {
                 Message m = Message.obtain(service.mHandler, MSG_EXECUTE_JOB, jobParams);
-                if (DEBUG_STORE_ENABLED) {
-                    DebugStore.recordScheduleStartJob(
-                            System.identityHashCode(m.obj),
-                            jobParams.getJobId(),
-                            jobParams.getJobNamespace());
-                }
+                DebugStore.recordScheduleStartJob(
+                        System.identityHashCode(m.obj),
+                        jobParams.getJobId(),
+                        jobParams.getJobNamespace());
                 m.sendToTarget();
             }
         }
@@ -154,12 +150,10 @@ public abstract class JobServiceEngine {
             JobServiceEngine service = mService.get();
             if (service != null) {
                 Message m = Message.obtain(service.mHandler, MSG_STOP_JOB, jobParams);
-                if (DEBUG_STORE_ENABLED) {
-                    DebugStore.recordScheduleStopJob(
-                            System.identityHashCode(m.obj),
-                            jobParams.getJobId(),
-                            jobParams.getJobNamespace());
-                }
+                DebugStore.recordScheduleStopJob(
+                        System.identityHashCode(m.obj),
+                        jobParams.getJobId(),
+                        jobParams.getJobNamespace());
                 m.sendToTarget();
             }
         }
@@ -168,8 +162,8 @@ public abstract class JobServiceEngine {
     /**
      * Runs on application's main thread - callbacks are meant to offboard work to some other
      * (app-specified) mechanism.
-     * @hide
      */
+    @Hide
     class JobHandler extends Handler {
         JobHandler(Looper looper) {
             super(looper);
@@ -181,10 +175,7 @@ public abstract class JobServiceEngine {
                 case MSG_EXECUTE_JOB: {
                     final JobParameters params = (JobParameters) msg.obj;
                     long debugStoreId = -1;
-                    if (DEBUG_STORE_ENABLED) {
-                            debugStoreId =
-                                    DebugStore.recordStartJob(System.identityHashCode(params));
-                    }
+                    debugStoreId = DebugStore.recordStartJob(System.identityHashCode(params));
                     try {
                         params.enableCleaner();
                         boolean workOngoing = JobServiceEngine.this.onStartJob(params);
@@ -196,18 +187,14 @@ public abstract class JobServiceEngine {
                         Log.e(TAG, "Error while executing job: " + params.getJobId());
                         throw new RuntimeException(e);
                     } finally {
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
                     }
                     break;
                 }
                 case MSG_STOP_JOB: {
                     final JobParameters params = (JobParameters) msg.obj;
                     long debugStoreId = -1;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId = DebugStore.recordStopJob(System.identityHashCode(params));
-                    }
+                    debugStoreId = DebugStore.recordStopJob(System.identityHashCode(params));
                     try {
                         boolean ret = JobServiceEngine.this.onStopJob(params);
                         ackStopMessage(params, ret);
@@ -215,9 +202,7 @@ public abstract class JobServiceEngine {
                         Log.e(TAG, "Application unable to handle onStopJob.", e);
                         throw new RuntimeException(e);
                     } finally {
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
                     }
                     break;
                 }
@@ -456,10 +441,9 @@ public abstract class JobServiceEngine {
 
     /**
      * Engine's request to get how much data has been downloaded.
-     *
-     * @hide
      * @see JobService#getTransferredDownloadBytes()
      */
+    @Hide
     @BytesLong
     public long getTransferredDownloadBytes(@NonNull JobParameters params,
             @Nullable JobWorkItem item) {
@@ -471,10 +455,9 @@ public abstract class JobServiceEngine {
 
     /**
      * Engine's request to get how much data has been uploaded.
-     *
-     * @hide
      * @see JobService#getTransferredUploadBytes()
      */
+    @Hide
     @BytesLong
     public long getTransferredUploadBytes(@NonNull JobParameters params,
             @Nullable JobWorkItem item) {

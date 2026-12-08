@@ -17,6 +17,8 @@
 package com.android.wm.shell.desktopmode
 
 import android.graphics.Rect
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
 import android.view.SurfaceControl
@@ -24,14 +26,18 @@ import android.view.WindowManager
 import android.window.TransitionInfo
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.StubTransaction
+import com.android.window.flags.Flags
 import com.android.wm.shell.ShellTestCase
+import com.android.wm.shell.transition.Transitions
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 
@@ -53,6 +59,7 @@ class DesktopModeMoveToDisplayTransitionHandlerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_REMOVE_MOVE_TO_DISPLAY_ANIMATION)
     fun startAnimation_changeWithinDisplay_returnsFalse() {
         val animates =
             handler.startAnimation(
@@ -74,6 +81,7 @@ class DesktopModeMoveToDisplayTransitionHandlerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_REMOVE_MOVE_TO_DISPLAY_ANIMATION)
     fun startAnimation_changeMoveToDisplay_returnsTrue() {
         val animates =
             handler.startAnimation(
@@ -95,6 +103,7 @@ class DesktopModeMoveToDisplayTransitionHandlerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_REMOVE_MOVE_TO_DISPLAY_ANIMATION)
     fun startAnimation_movingActivityEmbedding_shouldSetCorrectBounds() {
         val leashLeft = mock<SurfaceControl>()
         val leashRight = mock<SurfaceControl>()
@@ -165,5 +174,56 @@ class DesktopModeMoveToDisplayTransitionHandlerTest : ShellTestCase() {
         verify(startTransaction).setWindowCrop(leashLeft, 400, 600)
         verify(startTransaction).setWindowCrop(leashRight, 400, 600)
         verify(startTransaction).setWindowCrop(leashContainer, 800, 600)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMOVE_MOVE_TO_DISPLAY_ANIMATION)
+    fun startAnimation_removeAnimationFlagEnabled_returnsTrueAndFinishes() {
+        val closingLeash = mock<SurfaceControl>()
+        val changeLeash = mock<SurfaceControl>()
+        val startTransaction = spy(StubTransaction())
+        val finishTransaction = spy(StubTransaction())
+        val finishCallback = mock<Transitions.TransitionFinishCallback>()
+
+        val animates =
+            handler.startAnimation(
+                transition = mock(),
+                info =
+                    TransitionInfo(WindowManager.TRANSIT_CHANGE, /* flags= */ 0).apply {
+                        addChange(
+                            TransitionInfo.Change(mock(), mock()).apply {
+                                mode = WindowManager.TRANSIT_CLOSE
+                                this.leash = closingLeash
+                                setDisplayId(/* start= */ 1, /* end= */ 2)
+                                setEndAbsBounds(Rect(0, 0, 100, 100))
+                                setEndRelOffset(0, 0)
+                            }
+                        )
+                        addChange(
+                            TransitionInfo.Change(mock(), mock()).apply {
+                                mode = WindowManager.TRANSIT_CHANGE
+                                this.leash = changeLeash
+                                setDisplayId(/* start= */ 1, /* end= */ 2)
+                                setEndAbsBounds(Rect(0, 0, 100, 100))
+                                setEndRelOffset(0, 0)
+                            }
+                        )
+                    },
+                startTransaction = startTransaction,
+                finishTransaction = finishTransaction,
+                finishCallback = finishCallback,
+            )
+
+        assertTrue("Should return true for display change transition", animates)
+        verify(startTransaction).hide(closingLeash)
+        verify(startTransaction, never()).show(closingLeash)
+        verify(startTransaction, never()).setAlpha(closingLeash, 1f)
+
+        verify(startTransaction).show(changeLeash)
+        verify(startTransaction).setAlpha(changeLeash, 1f)
+        verify(startTransaction, never()).hide(changeLeash)
+
+        verify(startTransaction).apply()
+        verify(finishCallback).onTransitionFinished(anyOrNull())
     }
 }

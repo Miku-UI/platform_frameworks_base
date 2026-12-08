@@ -27,8 +27,10 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.systemui.CoreStartable;
 import com.android.systemui.animation.ActivityTransitionAnimator;
 import com.android.systemui.animation.DialogTransitionAnimator;
+import com.android.systemui.animation.SharedContainerTransitionAnimator;
 import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor;
 import com.android.systemui.camera.CameraNotifyWarmUpModule;
+import com.android.systemui.commandqueue.CommandQueuePodInterface;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -70,6 +72,8 @@ import dagger.Module;
 import dagger.Provides;
 import dagger.multibindings.ClassKey;
 import dagger.multibindings.IntoMap;
+
+import kotlin.coroutines.CoroutineContext;
 
 import java.util.concurrent.Executor;
 
@@ -124,12 +128,14 @@ public interface CentralSurfacesDependenciesModule {
             DumpManager dumpManager,
             NotificationVisibilityProvider visibilityProvider,
             IStatusBarService statusBarService,
-            NotificationClickNotifier clickNotifier) {
+            NotificationClickNotifier clickNotifier,
+            @Background Executor bgExecutor) {
         return new SmartReplyController(
                 dumpManager,
                 visibilityProvider,
                 statusBarService,
-                clickNotifier);
+                clickNotifier,
+                bgExecutor);
     }
 
 
@@ -152,6 +158,11 @@ public interface CentralSurfacesDependenciesModule {
     ) {
         return new CommandQueue(context, displayTracker, registry, dumpHandler, powerInteractor);
     }
+
+    /** */
+    @Binds
+    @SysUISingleton
+    CommandQueuePodInterface provideCommandQueuePodInterface(CommandQueue impl);
 
     /** */
     @Binds
@@ -252,5 +263,13 @@ public interface CentralSurfacesDependenciesModule {
             }
         };
         return new DialogTransitionAnimator(mainExecutor, callback, interactionJankMonitor);
+    }
+
+    /** */
+    @Provides
+    @SysUISingleton
+    static SharedContainerTransitionAnimator provideSharedContainerTransitionAnimator(
+            @Main Executor mainExecutor, @Main CoroutineContext mainContext) {
+        return new SharedContainerTransitionAnimator(mainExecutor, mainContext);
     }
 }

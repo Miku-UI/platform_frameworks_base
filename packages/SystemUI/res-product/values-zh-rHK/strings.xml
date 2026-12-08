@@ -25,6 +25,7 @@
     <string name="dock_alignment_not_charging" product="desktop" msgid="1650693501464120367">"請重新調整裝置位置以使用無線充電"</string>
     <string name="inattentive_sleep_warning_message" product="tv" msgid="6844464574089665063">"Android TV 裝置即將關閉，按下按鈕即可保持開啟。"</string>
     <string name="inattentive_sleep_warning_message" product="default" msgid="5693904520452332224">"裝置即將關閉，輕按即可保持開啟。"</string>
+    <string name="inattentive_sleep_warning_message" product="desktop" msgid="5693904520452332224">"裝置即將關閉，輕按即可保持開啟。"</string>
     <string name="keyguard_missing_sim_message" product="tablet" msgid="408124574073032188">"平板電腦中沒有 SIM 卡。"</string>
     <string name="keyguard_missing_sim_message" product="default" msgid="2605468359948247208">"手機中沒有 SIM 卡。"</string>
     <string name="keyguard_missing_sim_message" product="desktop" msgid="6678465505993388400">"裝置中沒有 SIM 卡。"</string>
@@ -127,4 +128,18 @@
     <string name="keyguard_face_successful_unlock_press_alt_1" product="desktop" msgid="1612731733090835687">"已使用面孔解鎖。按一下即可開啟。"</string>
     <string name="keyguard_face_successful_unlock" product="default" msgid="5544493091450184889">"已使用面孔解鎖"</string>
     <string name="keyguard_face_successful_unlock" product="desktop" msgid="5348626087316804379">"已使用面孔解鎖"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="default" msgid="8616552657290332929">"如要重新設定「指紋解鎖」，必須刪除目前的指紋圖片和模型。\n\n刪除後，你必須重新設定「指紋解鎖」，才能使用指紋解鎖手機或驗證身分。"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="desktop" msgid="1785574730772858727">"如要重新設定「指紋解鎖」，必須刪除目前的指紋圖片和模型。\n\n刪除後，你必須重新設定「指紋解鎖」，才能使用指紋解鎖裝置或驗證身分。"</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="default" msgid="8193784117226074218">"如要重新設定「指紋解鎖」，必須刪除目前的指紋圖片和模型。\n\n刪除後，你必須重新設定「指紋解鎖」，才能使用指紋解鎖手機或驗證身分。"</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="desktop" msgid="6907734329879181545">"如要重新設定「指紋解鎖」，必須刪除目前的指紋圖片和模型。\n\n刪除後，你必須重新設定「指紋解鎖」，才能使用指紋解鎖平板電腦或驗證身分。"</string>
+    <string name="wallet_empty_state_label" product="default" msgid="516492458001888407">"完成設定後即可透過手機更快速安全地購物"</string>
+    <string name="wallet_empty_state_label" product="desktop" msgid="4695130960406489618">"完成設定後即可透過裝置更快速安全地購物"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="default" msgid="4251233913751455329">"你可以在上鎖畫面新增外部裝置的控制項。\n\n裝置應用程式可能會讓你無需解鎖手機或平板電腦，也能控制部分裝置。\n\n你可隨時在「設定」中進行變更。"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="desktop" msgid="8120667096264928743">"你可以在上鎖畫面新增外部裝置的控制項。\n\n裝置應用程式可能會讓你無需解鎖裝置，也能控制部分裝置。\n\n你可隨時在「設定」中進行變更。"</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="default" msgid="2133309861715575655">"你無需解鎖手機或平板電腦，也能控制部分裝置。裝置應用程式決定哪些裝置可透過此方式控制。"</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="desktop" msgid="2887342684779044084">"你無需解鎖裝置，也能控制部分裝置。裝置應用程式決定哪些裝置可透過此方式控制。"</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="default" msgid="7369888280857798779">"輕輕掂下指紋感應器，即係手機側邊短啲嗰粒掣"</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="desktop" msgid="406271738901949923">"請輕觸指紋感應器，即裝置側面的按鈕"</string>
+    <string name="media_move_closer_to_start_cast" product="default" msgid="4572105582834476815">"如要在「<xliff:g id="DEVICENAME">%1$s</xliff:g>」上播放，請靠近一點"</string>
+    <string name="media_move_closer_to_start_cast" product="desktop" msgid="4572105582834476815">"如要在「<xliff:g id="DEVICENAME">%1$s</xliff:g>」上播放，請靠近一點"</string>
 </resources>

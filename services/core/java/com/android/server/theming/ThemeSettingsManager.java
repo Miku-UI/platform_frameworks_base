@@ -20,10 +20,10 @@ import static android.content.theming.FieldColorSource.VALUE_HOME_WALLPAPER;
 import static android.content.theming.FieldColorSource.VALUE_PRESET;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
-import android.app.WallpaperManager;
 import android.content.ContentResolver;
 import android.content.theming.FieldColor;
 import android.content.theming.FieldColorList;
@@ -33,6 +33,7 @@ import android.content.theming.ThemeSettings;
 import android.content.theming.ThemeSettingsField;
 import android.content.theming.ThemeStyle;
 import android.graphics.Color;
+import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -57,9 +58,8 @@ import java.util.Map;
  * Manages the loading, saving, and caching of theme settings.
  * This class handles the persistence of theme settings to and from the system settings,
  * and maintains an in-memory cache for quick access.
- *
- * @hide
  */
+@Hide
 @FlaggedApi(android.server.Flags.FLAG_ENABLE_THEME_SERVICE)
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeSettingsManager {
@@ -104,6 +104,14 @@ public class ThemeSettingsManager {
         if (mDeviceDefaultSettings != null) return;
         mDeviceDefaultSettings = resolveDeviceDefaultSettings();
         Slog.i(TAG, "Device default theme resolved: " + mDeviceDefaultSettings);
+    }
+
+    /**
+     * Invalidates the device default theme settings, forcing a re-resolution on next access.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void invalidateDefaults() {
+        mDeviceDefaultSettings = null;
     }
 
     /**
@@ -178,6 +186,31 @@ public class ThemeSettingsManager {
     }
 
     /**
+     * Resets the theme settings for the specified user by removing them from storage and cache.
+     *
+     * @param userId          The ID of the user.
+     * @param contentResolver The content resolver to use.
+     * @return true if the settings were successfully removed.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public boolean resetSettings(@UserIdInt int userId, @NonNull ContentResolver contentResolver) {
+        try {
+            boolean success = Settings.Secure.putStringForUser(contentResolver,
+                    Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES, null, userId);
+            if (success) {
+                synchronized (mLock) {
+                    mSettingsCache.remove(userId);
+                }
+            }
+            return success;
+        } catch (Exception e) {
+            Slog.w(TAG,
+                    "Error resetting theme settings for user " + userId + ": " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Invalidates the settings cache for a specific user.
      * This forces the next getSettings call to read from disk.
      */
@@ -188,19 +221,36 @@ public class ThemeSettingsManager {
         }
     }
 
+    /**
+     * Cleans up settings cache when a user stops.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void onUserStopped(@UserIdInt int userId) {
+        invalidateCache(userId);
+    }
+
     @Nullable
     private ThemeSettings readFromDisk(@UserIdInt int userId, ContentResolver contentResolver) {
         try {
             final String jsonString = Settings.Secure.getStringForUser(contentResolver,
                     Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES, userId);
+            Slog.d(TAG, "readFromDisk for user " + userId + ": raw JSON = " + jsonString);
             Pair<ThemeSettings, Boolean> result = fromJson(jsonString, userId);
-            if (result == null) return null;
+            if (result == null) {
+                Slog.d(TAG, "readFromDisk for user " + userId + " resulted in null settings.");
+                return null;
+            }
 
             if (result.second) {
                 // If the settings were migrated during read, persist them immediately.
                 writeToDisk(userId, contentResolver, result.first);
+                synchronized (mLock) {
+                    mSettingsCache.put(userId, result.first);
+                }
                 Slog.d(TAG, "Persisted migrated theme settings for user " + userId);
             }
+            Slog.d(TAG,
+                    "readFromDisk for user " + userId + " final parsed settings = " + result.first);
             return result.first;
         } catch (Exception e) {
             Slog.w(TAG, "Error loading theme settings for user " + userId + ": " + e);
@@ -235,27 +285,22 @@ public class ThemeSettingsManager {
         initializeDefaults();
 
         // If the device default is a fixed preset, we can share it across all users.
-        if (mDeviceDefaultSettings.colorSource().equals(VALUE_PRESET)) {
+        if (!mDeviceDefaultSettings.isWallpaperSeed()) {
             return mDeviceDefaultSettings;
         }
 
         // If the device default is "home_wallpaper", we MUST resolve the seed for this specific
         // user.
-        List<Integer> wallpaperSeeds = mWallpaperManager.getSeedColors(
-                mWallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM, userId), true);
+        ThemeSeeds.Wallpaper wallpaperSeeds = mWallpaperManager.getSeeds(userId);
+        List<Color> seeds = wallpaperSeeds.getSeedsForStyle(mDeviceDefaultSettings.themeStyle());
 
-        if (wallpaperSeeds.isEmpty()) {
+        if (seeds.isEmpty()) {
             // If wallpaper isn't ready, use the "stored" version (which uses hardcoded fallback)
             return mDeviceDefaultSettings;
         }
 
-        List<Color> paletteList = wallpaperSeeds.stream().map(Color::valueOf).toList();
-
-        return new ThemeSettings.Builder()
-                .setThemeStyle(mDeviceDefaultSettings.themeStyle())
-                .setColorSource(VALUE_HOME_WALLPAPER)
-                .setSeedColors(paletteList)
-                .build();
+        return ThemeSettings.createSettingsForService(Instant.now(),
+                mDeviceDefaultSettings.themeStyle(), true, seeds);
     }
 
     private ThemeSettings resolveDeviceDefaultSettings() {
@@ -307,38 +352,39 @@ public class ThemeSettingsManager {
 
     private ThemeSettings buildSettingsFromConfig(Pair<Integer, String> config,
             @UserIdInt int userId) {
-        @ThemeStyle.Type int style = config.first;
-        String colorSourceString = config.second;
-        List<Color> seedColors = new ArrayList<>();
-        String colorSource;
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: buildSettingsFromConfig");
+        try {
+            @ThemeStyle.Type int style = config.first;
+            String colorSourceString = config.second;
+            List<Color> seedColors = new ArrayList<>();
+            String colorSource;
 
-        if (colorSourceString.equals(VALUE_HOME_WALLPAPER)) {
-            List<Integer> wallpaperSeeds = mWallpaperManager.getSeedColors(
-                    mWallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM, userId),
-                    true);
-            if (wallpaperSeeds.isEmpty()) {
-                Slog.i(TAG, "User's " + userId + " Wallpaper colors not yet available. "
-                        + "Using fallback palette for HOME_WALLPAPER source.");
-                seedColors.addAll(mConfig.hardcodedFallback().seedColors());
-            } else {
-                for (int seed : wallpaperSeeds) {
-                    seedColors.add(Color.valueOf(seed));
+            if (colorSourceString.equals(VALUE_HOME_WALLPAPER)) {
+                ThemeSeeds.Wallpaper wallpaperSeeds = mWallpaperManager.getSeeds(userId);
+                List<Color> seeds = wallpaperSeeds.getSeedsForStyle(style);
+                if (seeds.isEmpty()) {
+                    Slog.i(TAG, "User's " + userId + " Wallpaper colors not yet available. "
+                            + "Using fallback palette for HOME_WALLPAPER source.");
+                    seedColors.addAll(mConfig.hardcodedFallback().seedColors());
+                } else {
+                    seedColors.addAll(seeds);
                 }
+                colorSource = VALUE_HOME_WALLPAPER;
+            } else {
+                for (String colorStr : colorSourceString.split(",")) {
+                    seedColors.add(Color.valueOf(Color.parseColor(colorStr.trim())));
+                }
+                colorSource = VALUE_PRESET;
             }
-            colorSource = VALUE_HOME_WALLPAPER;
-        } else {
-            String[] colorStrings = colorSourceString.split(",");
-            for (String colorStr : colorStrings) {
-                seedColors.add(Color.valueOf(Color.parseColor(colorStr.trim())));
-            }
-            colorSource = VALUE_PRESET;
-        }
 
-        return new ThemeSettings.Builder()
-                .setThemeStyle(style)
-                .setColorSource(colorSource)
-                .setSeedColors(seedColors)
-                .build();
+            return ThemeSettings.createSettingsForService(
+                    Instant.now(),
+                    style,
+                    VALUE_HOME_WALLPAPER.equals(colorSource),
+                    seedColors);
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     private static <T, J> T parseAndValidate(@NonNull JSONObject json, @NonNull String key,
@@ -381,15 +427,28 @@ public class ThemeSettingsManager {
             timestamp = Instant.EPOCH;
         }
 
+        boolean migrated = false;
+
+        // Ensure defaults are resolved so we can use them as fallbacks
+        initializeDefaults();
+
         int themeStyle = parseAndValidate(json, OVERLAY_CATEGORY_THEME_STYLE,
-                ThemeStyle.TONAL_SPOT);
+                mDeviceDefaultSettings.themeStyle());
+
+        if (!mConfig.systemWideStyles().contains(themeStyle)) {
+            themeStyle = mDeviceDefaultSettings.themeStyle();
+            migrated = true;
+        }
+
+        if (FieldColorSource.VALUE_LOCK_WALLPAPER.equals(json.optString(OVERLAY_COLOR_SOURCE))) {
+            migrated = true;
+        }
+
         String colorSource = parseAndValidate(json, OVERLAY_COLOR_SOURCE, VALUE_HOME_WALLPAPER);
 
         List<Color> seedColors = parseAndValidate(json, OVERLAY_SEED_COLOR_LIST, null);
         Color legacyPrimary = parseAndValidate(json, OVERLAY_CATEGORY_SYSTEM_PALETTE, null);
         Color legacySecondary = parseAndValidate(json, OVERLAY_CATEGORY_ACCENT_COLOR, null);
-
-        boolean migrated = false;
 
         // We don't have a list, we are migrating previous json format
         if (seedColors == null) {
@@ -404,17 +463,14 @@ public class ThemeSettingsManager {
             }
 
             if (legacyPrimary == null && VALUE_HOME_WALLPAPER.equals(colorSource)) {
-                List<Integer> seeds = mWallpaperManager.getSeedColors(
-                        mWallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM, userId),
-                        true);
+                ThemeSeeds.Wallpaper wallpaperSeeds = mWallpaperManager.getSeeds(userId);
+                List<Color> seeds = wallpaperSeeds.getSeedsForStyle(themeStyle);
                 if (!seeds.isEmpty()) {
-                    for (int seed : seeds) {
-                        seedColors.add(Color.valueOf(seed));
-                    }
+                    seedColors.addAll(seeds);
                 } else {
-                    legacyPrimary = mConfig.hardcodedFallback().seedColors().getFirst();
                     Slog.d(TAG, "Legacy settings for user " + userId + " missing palette. "
-                            + "Wallpaper color missing, using fallback.");
+                            + "Wallpaper color missing, leaving empty.");
+
                 }
             }
 
@@ -445,12 +501,11 @@ public class ThemeSettingsManager {
             }
         }
 
-        ThemeSettings settings = new ThemeSettings.Builder()
-                .setAppliedTimestamp(timestamp)
-                .setThemeStyle(themeStyle)
-                .setColorSource(colorSource)
-                .setSeedColors(seedColors)
-                .build();
+        ThemeSettings settings = ThemeSettings.createSettingsForService(
+                timestamp,
+                themeStyle,
+                VALUE_HOME_WALLPAPER.equals(colorSource),
+                seedColors);
 
         return new Pair<>(settings, migrated);
     }
@@ -471,19 +526,30 @@ public class ThemeSettingsManager {
             // Update the known fields with the current values.
             json.put(TIMESTAMP, settings.timeStamp().toEpochMilli());
             putSetting(json, OVERLAY_CATEGORY_THEME_STYLE, settings.themeStyle());
-            putSetting(json, OVERLAY_COLOR_SOURCE, settings.colorSource());
+            putSetting(json, OVERLAY_COLOR_SOURCE,
+                    settings.isWallpaperSeed() ? VALUE_HOME_WALLPAPER : VALUE_PRESET);
 
             List<Color> palettes = settings.seedColors();
-            putSetting(json, OVERLAY_SEED_COLOR_LIST, palettes);
+            if (!palettes.isEmpty()) {
+                putSetting(json, OVERLAY_SEED_COLOR_LIST, palettes);
 
-            Color primary = palettes.get(0);
-            putSetting(json, OVERLAY_CATEGORY_SYSTEM_PALETTE, primary);
+                Color primary = palettes.get(0);
+                putSetting(json, OVERLAY_CATEGORY_SYSTEM_PALETTE, primary);
 
-            // For backward compatibility, write accent_color as well if color source is preset,
-            if (settings.colorSource().equals(VALUE_PRESET)) {
-                // If we have a second seed, it goes to accent_color. Otherwise, primary.
-                Color secondary = palettes.size() > 1 ? palettes.get(1) : primary;
-                putSetting(json, OVERLAY_CATEGORY_ACCENT_COLOR, secondary);
+                // For backward compatibility, write accent_color as well if color source is preset,
+                if (!settings.isWallpaperSeed()) {
+                    // If we have a second seed, it goes to accent_color. Otherwise, primary.
+                    Color secondary = palettes.size() > 1 ? palettes.get(1) : primary;
+                    putSetting(json, OVERLAY_CATEGORY_ACCENT_COLOR, secondary);
+                } else {
+                    // If it is not a preset, we must remove the legacy accent color to prevent
+                    // it from being merged back into the seed color list during migration.
+                    putSetting(json, OVERLAY_CATEGORY_ACCENT_COLOR, null);
+                }
+            } else {
+                putSetting(json, OVERLAY_SEED_COLOR_LIST, null);
+                putSetting(json, OVERLAY_CATEGORY_SYSTEM_PALETTE, null);
+                putSetting(json, OVERLAY_CATEGORY_ACCENT_COLOR, null);
             }
 
             return json.toString();

@@ -20,6 +20,7 @@ package com.android.server.pm;
 import static android.os.Trace.TRACE_TAG_PACKAGE_MANAGER;
 
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
@@ -527,7 +528,7 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
     @Override
     @Deprecated
     public final InstrumentationInfo getInstrumentationInfoAsUser(@NonNull ComponentName component,
-            int flags, int userId) {
+            long flags, int userId) {
         return snapshot().getInstrumentationInfoAsUser(component, flags, userId);
     }
 
@@ -621,6 +622,7 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
 
     @Override
     @Deprecated
+    @NonPccUidInt
     public final int getPackageUid(@NonNull String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
         return snapshot().getPackageUid(packageName, flags, userId);
@@ -645,8 +647,9 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
     @Deprecated
     public final String[] getPackagesForUid(int uid) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final int userId = UserHandle.getUserId(uid);
-        snapshot().enforceCrossUserOrProfilePermission(callingUid, userId,
+        snapshot().enforceCrossUserOrProfilePermission(callingPid, callingUid, userId,
                 /* requireFullPermission */ false,
                 /* checkShell */ false, "getPackagesForUid");
         return snapshot().getPackagesForUid(uid);
@@ -670,7 +673,7 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
     @Override
     @Deprecated
     public final @NonNull
-    ParceledListSlice<ApplicationInfo> getPersistentApplications(int flags) {
+    ParceledListSlice<ApplicationInfo> getPersistentApplications(long flags) {
         final Computer snapshot = snapshot();
         if (snapshot.getInstantAppPackageName(Binder.getCallingUid()) != null) {
             return ParceledListSlice.emptyList();
@@ -710,8 +713,9 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
         Objects.requireNonNull(propertyName);
         Objects.requireNonNull(packageName);
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         final Computer snapshot = snapshot();
-        snapshot.enforceCrossUserOrProfilePermission(callingUid, userId,
+        snapshot.enforceCrossUserOrProfilePermission(callingPid, callingUid, userId,
                 /* requireFullPermission */ false,
                 /* checkShell */ false, "getPropertyAsUser");
         PackageStateInternal packageState = snapshot.getPackageStateForInstalledAndFiltered(
@@ -1022,7 +1026,7 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
     @Override
     @Deprecated
     public final ParceledListSlice<InstrumentationInfo> queryInstrumentationAsUser(
-            @NonNull String targetPackage, int flags, int userId) {
+            @NonNull String targetPackage, long flags, int userId) {
         return snapshot().queryInstrumentationAsUser(targetPackage, flags, userId);
     }
 
@@ -1061,8 +1065,9 @@ public abstract class IPackageManagerBase extends IPackageManager.Stub {
     ParceledListSlice<ResolveInfo> queryIntentServices(Intent intent,
             String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         return new ParceledListSlice<>(snapshot().queryIntentServicesInternal(
-                intent, resolvedType, flags, userId, callingUid, Process.INVALID_PID,
+                intent, resolvedType, flags, userId, callingUid, callingPid,
                 /*includeInstantApps*/ false, /*resolveForStart*/ false));
     }
 

@@ -23,10 +23,11 @@ import static android.content.pm.ActivityInfo.CONFIG_RESOURCES_UNUSED;
 import static android.content.pm.ActivityInfo.CONFIG_TOUCHSCREEN;
 import static android.content.pm.ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS;
 import static android.content.pm.ActivityInfo.OVERRIDE_AUTO_RESTART_ON_DISPLAY_MOVE;
+import static android.content.pm.ActivityInfo.OVERRIDE_ENABLE_DISPLAY_COMPAT_MODE;
+import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_DISPLAY_COMPAT_MODE;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
-import static com.android.window.flags.Flags.FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL;
 
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,13 +38,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.compat.testing.PlatformCompatChangeRule;
-import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.view.Display;
 
 import androidx.annotation.NonNull;
 import androidx.test.filters.MediumTest;
+
+import com.android.window.flags.Flags;
 
 import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
 import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
@@ -123,6 +125,47 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_DISPLAY_COMPAT_MODE_PER_APP_OVERRIDE)
+    @EnableCompatChanges({OVERRIDE_ENABLE_DISPLAY_COMPAT_MODE})
+    public void testDisplayCompatMode_nonGameWithOverrideDoesNotRestartWithDisplayMove() {
+        runTestScenario((robot) -> {
+            robot.activity().createSecondaryDisplay();
+            robot.activity().createActivityWithComponent();
+            robot.activity().setTopActivityResumed();
+            robot.activity().setTopActivityConfigChanges(CONFIG_MASK_FOR_DISPLAY_MOVE);
+            robot.checkRestartMenuVisibility(false);
+            robot.activity().clearInvocationsForActivity();
+
+            robot.activity().moveTaskBetweenDisplays();
+            robot.activity().checkTopActivityRelaunched(false);
+            robot.checkRestartMenuVisibility(true);
+
+            robot.activity().applyToTopActivity(ActivityRecord::restartProcessIfVisible);
+            robot.checkRestartMenuVisibility(false);
+        });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DISPLAY_COMPAT_MODE_PER_APP_OVERRIDE)
+    @DisableCompatChanges({OVERRIDE_ENABLE_DISPLAY_COMPAT_MODE})
+    public void testDisplayCompatMode_gameWithOptOutPropertyRestartsWithDisplayMove() {
+        runTestScenario((robot) -> {
+            robot.prop().disable(PROPERTY_COMPAT_ALLOW_DISPLAY_COMPAT_MODE);
+            robot.activity().createSecondaryDisplay();
+            robot.activity().createActivityWithComponent();
+            robot.activity().setTopActivityGame(true);
+            robot.activity().setTopActivityResumed();
+            robot.activity().setTopActivityConfigChanges(CONFIG_MASK_FOR_DISPLAY_MOVE);
+            robot.checkRestartMenuVisibility(false);
+            robot.activity().clearInvocationsForActivity();
+
+            robot.activity().moveTaskBetweenDisplays();
+            robot.activity().checkTopActivityRelaunched(true);
+            robot.checkRestartMenuVisibility(false);
+        });
+    }
+
+    @Test
     public void testSizeCompatMode_sizeCompatModeAppHasRestartMenuWithDisplayMove() {
         runTestScenario((robot) -> {
             robot.activity().createSecondaryDisplay();
@@ -172,7 +215,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_finishActivity() {
         runTestScenario((robot) -> {
@@ -181,7 +223,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_disconnectDisplay() {
         runTestScenario((robot) -> {
@@ -190,7 +231,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_finishAndRemoveTask() {
         runTestScenario((robot) -> {
@@ -202,7 +242,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_killProcess() {
         runTestScenario((robot) -> {
@@ -214,13 +253,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @DisableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
-    @Test
-    public void testSelfKillRecoveryOnDisplayMove_flagDisabled() {
-        runTestScenario(DisplayCompatRobotTest::selfKillOnDisplayMove);
-    }
-
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryNotOnDisplayMove() {
         runTestScenario((robot) -> {
@@ -229,7 +261,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_noActivityRelaunch() {
         runTestScenario((robot) -> {
@@ -238,7 +269,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_nonStandardTypeActivity() {
         runTestScenario((robot) -> {
@@ -247,7 +277,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_excludeFromRecents() {
         runTestScenario((robot) -> {
@@ -256,7 +285,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_multipleActivities() {
         runTestScenario((robot) -> {
@@ -268,7 +296,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_betweenInternalDisplays_flagEnabled() {
         runTestScenario((robot) -> {
@@ -281,7 +308,6 @@ public class AppCompatDisplayCompatTests extends WindowTestsBase {
         });
     }
 
-    @EnableFlags(FLAG_ENABLE_AUTO_RECOVERY_FROM_SELF_KILL)
     @Test
     public void testSelfKillRecoveryOnDisplayMove_betweenInternalDisplays_flagDisabled() {
         runTestScenario((robot) -> {

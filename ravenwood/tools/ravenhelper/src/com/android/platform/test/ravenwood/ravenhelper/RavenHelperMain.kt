@@ -22,17 +22,20 @@ package com.android.platform.test.ravenwood.ravenhelper
  */
 
 import com.android.hoststubgen.GeneralUserErrorException
+import com.android.hoststubgen.HostStubGenErrors
 import com.android.hoststubgen.LogLevel
 import com.android.hoststubgen.executableName
 import com.android.hoststubgen.log
 import com.android.hoststubgen.logOptions
 import com.android.hoststubgen.runMainWithBoilerplate
 import com.android.platform.test.ravenwood.ravenhelper.policytoannot.PtaProcessor
+import com.android.platform.test.ravenwood.ravenhelper.runtimecheck.RuntimeCheckHandler
 import com.android.platform.test.ravenwood.ravenhelper.sourcemap.MarkMethodHandler
 import com.android.platform.test.ravenwood.ravenhelper.stats.StatsHandler
+import com.android.platform.test.ravenwood.ravenhelper.trivialfinder.TrivialFinderHandler
 
 interface SubcommandHandler {
-    fun handle(args: List<String>)
+    fun handle(args: List<String>, errors: HostStubGenErrors)
 }
 
 fun usage() {
@@ -41,13 +44,18 @@ fun usage() {
           ravenhelper SUBCOMMAND options...
 
         Subcommands:
-          pta:        "policy-to-annotations" Convert policy file to annotations.
-                      (See the pta-framework.sh script for usage.)
+          pta:            "policy-to-annotations" Convert policy file to annotations.
+                          (See the pta-framework.sh script for usage.)
 
-          mm:         "mark methods" Used to add annotations (such as @DisabledOnRavenwood)
-                      to methods.
+          mm:             "mark methods" Used to add annotations (such as @DisabledOnRavenwood)
+                          to methods.
 
-          stats:      "generate stats" Generate several stats files.
+          stats:          "generate stats" Generate several stats files.
+
+          runtime-check:  Run integrity checks on classes.
+
+          trivial-finder: Find trivial candidate classes for Ravenwood support.
+                          (alias: "tf")
 
         """.trimIndent())
 }
@@ -56,12 +64,12 @@ fun main(args: Array<String>) {
     executableName = "RavenHelper"
     logOptions.setConsoleLogLevel(LogLevel.Info)
 
-    runMainWithBoilerplate {
+    runMainWithBoilerplate { errors ->
         log.i("$executableName started")
 
         if (args.size == 0) {
             usage()
-            return
+            return@runMainWithBoilerplate
         }
 
         // Find the subcommand handler.
@@ -70,6 +78,8 @@ fun main(args: Array<String>) {
             "pta" -> PtaProcessor()
             "mm" -> MarkMethodHandler()
             "stats" -> StatsHandler()
+            "runtime-check" -> RuntimeCheckHandler()
+            "trivial-finder", "tf" -> TrivialFinderHandler()
             else -> {
                 usage()
                 throw GeneralUserErrorException("Unknown subcommand '$subcommand'")
@@ -77,6 +87,6 @@ fun main(args: Array<String>) {
         }
 
         // Run the subcommand.
-        handler.handle(args.copyOfRange(1, args.size).toList())
+        handler.handle(args.copyOfRange(1, args.size).toList(), errors)
     }
 }

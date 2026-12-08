@@ -30,10 +30,14 @@ import android.app.assist.AssistStructure;
 import android.content.ComponentName;
 import android.graphics.Rect;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.RemoteException;
+import android.platform.test.flag.junit.FlagsParameterization;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.autofill.FillEventHistory;
+import android.service.personalcontext.Flags;
 import android.util.Size;
 import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillValue;
@@ -41,13 +45,14 @@ import android.view.autofill.IAugmentedAutofillManagerClient;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.widget.inline.InlinePresentationSpec;
 
-import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -55,16 +60,27 @@ import java.time.Instant;
 import java.util.List;
 
 @SmallTest
-@RunWith(AndroidJUnit4.class)
+@RunWith(Parameterized.class)
 public class AutofillInlineRequestHintTest {
 
     private static final InlinePresentationSpec INLINE_PRESENTATION_SPEC =
             new InlinePresentationSpec.Builder(new Size(100, 100), new Size(100, 100)).build();
     private static final Rect VIEW_RECT = new Rect(0, 0, 100, 100);
 
+    @Parameterized.Parameters(name = "{0}")
+    public static List<FlagsParameterization> getFlags() {
+        return FlagsParameterization.allCombinationsOf(Flags.FLAG_HINT_SERIALIZATION_BY_PARCEL);
+    }
+
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @Mock private IAugmentedAutofillManagerClient mAugmentedAutofillManagerClient;
     @Mock private AssistStructure.ViewNodeParcelable mViewNodeParcelable;
     @Mock private AssistStructure.ViewNode mViewNode;
+
+    public AutofillInlineRequestHintTest(FlagsParameterization flags) {
+        mSetFlagsRule.setFlagsParameterization(flags);
+    }
 
     private final IBinder mFakeBinder =
             new Binder() {
@@ -125,6 +141,8 @@ public class AutofillInlineRequestHintTest {
         assertThat(outputAutofillHint.getSessionId()).isEqualTo(sessionId);
         assertThat(outputAutofillHint.getTaskId()).isEqualTo(taskId);
         assertThat(outputAutofillHint.getRequestTimestamp()).isEqualTo(requestTimestamp);
+        assertThat(outputAutofillHint.getRequestTimestampMillis())
+                .isEqualTo(requestTimestamp.toEpochMilli());
         assertThat(outputAutofillHint.getActivityComponent()).isEqualTo(activityComponent);
         assertThat(outputAutofillHint.getFocusedId()).isEqualTo(focusedId);
         assertThat(outputAutofillHint.getAutofillValue()).isEqualTo(autofillValue);
@@ -183,6 +201,64 @@ public class AutofillInlineRequestHintTest {
         when(mAugmentedAutofillManagerClient.getViewNodeParcelable(any())).thenReturn(null);
         viewNode = outputAutofillHint.getAugmentedAutofillProxy().fetchFocusedViewNode(focusedId);
         assertThat(viewNode).isNull();
+    }
+
+    @Test
+    public void testAutofillInlineRequestHint_createCompatBundle() {
+        final int sessionId = 6;
+        final int taskId = 7;
+        final Instant requestTimestamp = Instant.ofEpochSecond(500);
+        final ComponentName activityComponent = new ComponentName("test_package", "class");
+        final AutofillId focusedId = new AutofillId(3);
+        final AutofillValue autofillValue = AutofillValue.forText("test");
+        final InlineSuggestionsRequest inlineSuggestionsRequest =
+                new InlineSuggestionsRequest.Builder(List.of(INLINE_PRESENTATION_SPEC)).build();
+        final FillEventHistory fillEventHistory = getFillEventHistory(focusedId, sessionId);
+
+        final AutofillInlineRequestHint hint =
+                new AutofillInlineRequestHint.Builder(
+                                sessionId,
+                                taskId,
+                                requestTimestamp,
+                                activityComponent,
+                                focusedId,
+                                autofillValue,
+                                inlineSuggestionsRequest,
+                                mFakeBinder)
+                        .setFillEventHistory(fillEventHistory)
+                        .build();
+
+        final Bundle compatBundle = hint.createCompatBundle();
+        assertThat(compatBundle.getParcelable("fill_event_history", FillEventHistory.class))
+                .isEqualTo(fillEventHistory);
+    }
+
+    @Test
+    public void testAutofillInlineRequestHint_createCompatBundle_null() {
+        final int sessionId = 6;
+        final int taskId = 7;
+        final Instant requestTimestamp = Instant.ofEpochSecond(500);
+        final ComponentName activityComponent = new ComponentName("test_package", "class");
+        final AutofillId focusedId = new AutofillId(3);
+        final AutofillValue autofillValue = AutofillValue.forText("test");
+        final InlineSuggestionsRequest inlineSuggestionsRequest =
+                new InlineSuggestionsRequest.Builder(List.of(INLINE_PRESENTATION_SPEC)).build();
+
+        final AutofillInlineRequestHint hint =
+                new AutofillInlineRequestHint.Builder(
+                                sessionId,
+                                taskId,
+                                requestTimestamp,
+                                activityComponent,
+                                focusedId,
+                                autofillValue,
+                                inlineSuggestionsRequest,
+                                mFakeBinder)
+                        .build();
+
+        final Bundle compatBundle = hint.createCompatBundle();
+        assertThat(compatBundle.getParcelable("fill_event_history", FillEventHistory.class))
+                .isNull();
     }
 
     private static FillEventHistory getFillEventHistory(AutofillId focusedId, int sessionId) {

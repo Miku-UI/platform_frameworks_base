@@ -71,8 +71,8 @@ public class UserManagerServiceShellCommand extends ShellCommand {
 
     private static final String LOG_TAG = "UserManagerServiceShellCommand";
 
-    private static final int RESULT_SUCCESS = 0;
-    private static final int RESULT_GENERIC_ERROR = -1;
+    static final int RESULT_SUCCESS = 0;
+    static final int RESULT_GENERIC_ERROR = -1;
 
     @NonNull
     private final UserManagerService mService;
@@ -126,6 +126,12 @@ public class UserManagerServiceShellCommand extends ShellCommand {
         pw.println("  is-headless-system-user-mode [-v | --verbose]");
         pw.println("    Checks whether the device uses headless system user mode.");
         pw.println();
+        if (android.multiuser.Flags.isHsuLoginTestApi()) {
+            pw.println("  is-headless-system-user-login-screen");
+            pw.println("    Checks whether the device is running in a headless system user "
+                    + "login screen.");
+            pw.println();
+        }
         pw.println("  is-visible-background-users-on-default-display-supported [-v | --verbose]");
         pw.println("    Checks whether the device allows users to be start visible on background "
                 + "in the default display.");
@@ -151,6 +157,9 @@ public class UserManagerServiceShellCommand extends ShellCommand {
         pw.println("  revoke-admin <USER_ID>");
         pw.println("    Revokes admin privileges from the given user (requires adb root)");
         pw.println();
+        pw.println("  set-quiet-mode <USER_ID> <true|false>");
+        pw.println("    Enables or disables quiet mode for the given user.");
+        pw.println();
         if (android.multiuser.Flags.hsuAllowlistActivities()
                 && isBuildDebuggable() && isCalledByRoot()) {
             showActivitiesAllowlistHelp(pw);
@@ -158,7 +167,7 @@ public class UserManagerServiceShellCommand extends ShellCommand {
     }
 
     @Override
-    public int onCommand(String cmd) {
+    public int onCommand(@Nullable String cmd) {
         if (cmd == null) {
             return handleDefaultCommands(null);
         }
@@ -173,6 +182,10 @@ public class UserManagerServiceShellCommand extends ShellCommand {
                     return runSetSystemUserModeEmulation();
                 case "is-headless-system-user-mode":
                     return runIsHeadlessSystemUserMode();
+                case "is-headless-system-user-login-screen":
+                    return android.multiuser.Flags.isHsuLoginTestApi()
+                            ? runIsHeadlessSystemUserLoginScreen()
+                            : handleDefaultCommands(cmd);
                 case "is-visible-background-users-supported":
                     return runIsVisibleBackgroundUserSupported();
                 case "is-visible-background-users-on-default-display-supported":
@@ -189,6 +202,8 @@ public class UserManagerServiceShellCommand extends ShellCommand {
                     return runGrantAdmin();
                 case "revoke-admin":
                     return runRevokeAdmin();
+                case "set-quiet-mode":
+                    return runSetQuietMode();
                 case "activities-allowlist":
                     return android.multiuser.Flags.hsuAllowlistActivities()
                             ? runActivitiesAllowlist()
@@ -528,6 +543,16 @@ public class UserManagerServiceShellCommand extends ShellCommand {
         return 0;
     }
 
+    private int runIsHeadlessSystemUserLoginScreen() {
+        try {
+            UserManager userManager = mContext.getSystemService(UserManager.class);
+            return printAndReturnSuccessfulMessage(
+                    Boolean.toString(userManager.isHeadlessSystemUserLoginScreen()));
+        } catch (IllegalStateException | UnsupportedOperationException e) {
+            return printAndReturnFailed(e.getMessage());
+        }
+    }
+
     private int runIsVisibleBackgroundUserSupported() {
         PrintWriter pw = getOutPrintWriter();
 
@@ -545,7 +570,7 @@ public class UserManagerServiceShellCommand extends ShellCommand {
             }
         }
 
-        boolean effective = UserManager.isVisibleBackgroundUsersEnabled();
+        boolean effective = UserManager.isVisibleBackgroundFullUsersEnabled();
         if (!verbose) {
             // NOTE: do not change output below, as it's used by ITestDevice
             // (it's ok to change the verbose option though)
@@ -574,7 +599,7 @@ public class UserManagerServiceShellCommand extends ShellCommand {
             }
         }
 
-        boolean effective = UserManager.isVisibleBackgroundUsersOnDefaultDisplayEnabled();
+        boolean effective = UserManager.isVisibleBackgroundFullUsersOnDefaultDisplayEnabled();
         if (!verbose) {
             // NOTE: do not change output below, as it's used by ITestDevice
             // (it's ok to change the verbose option though)
@@ -617,6 +642,29 @@ public class UserManagerServiceShellCommand extends ShellCommand {
 
     private int runRevokeAdmin() throws RemoteException {
         return grantOrRevokeAdmin(/* grant= */ false);
+    }
+
+    private int runSetQuietMode() throws RemoteException {
+        int userId = getRequiredUserIdNextArg();
+        if (userId == UserHandle.USER_NULL) {
+            return -1;
+        }
+        boolean quietMode = Boolean.parseBoolean(getNextArgRequired());
+        Slogf.i(LOG_TAG, "Calling requestQuietModeEnabled(userId=%d, quietMode=%b)",
+                userId, quietMode);
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            boolean success = mService.requestQuietModeEnabled("android", quietMode, userId,
+                    /* target= */ null, /* flags= */ 0);
+            if (success) {
+                return printAndReturnSuccess();
+            } else {
+                return printAndReturnFailed();
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     private int grantOrRevokeAdmin(boolean grant) {

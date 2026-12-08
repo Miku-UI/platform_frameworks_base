@@ -23,17 +23,23 @@ import android.annotation.Nullable;
 import android.app.ActivityManager.ProcessState;
 import android.app.AppLockInternal;
 import android.app.KeyguardManager;
+import android.app.admin.DevicePolicyManagerInternal;
+import android.app.supervision.SupervisionManagerInternal;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.UserInfo;
+import android.content.res.Resources;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Process;
+import android.os.RemoteCallbackList;
+import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.Trace;
 import android.os.UserHandle;
+import android.security.applock.IPackageLockedStateListener;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
@@ -46,10 +52,8 @@ import com.android.internal.content.PackageMonitor;
 import com.android.internal.os.BackgroundThread;
 import com.android.server.LocalServices;
 import com.android.server.pm.UserManagerInternal;
-import com.android.server.wm.ActivityAssistInfo;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -78,15 +82,16 @@ import java.util.Set;
  * service if needed.
  */
 // TODO(b/465408530): Move class its own directory
+// TODO(b/532193753): Unify for-loops to be more performant
 public final class AppLockLocalService implements AppLockInternal,
         KeyguardManager.DeviceLockedStateListener {
     private static final String TAG = "AppLockLocalService";
     private static final boolean DEBUG = Build.isDebuggable() && Log.isLoggable(TAG, Log.DEBUG);
-    // TODO(b/454308946): Update grace period to be configurable
-    private static final Duration DEFAULT_APP_LOCK_GRACE_PERIOD_MS = Duration.ofMillis(5000L);
+
+    private volatile long mAppLockGracePeriodMs;
+    private volatile Boolean mIsAppLockSupportedForDevice = null;
 
     private final Object mLock = new Object();
-
     // Array where indices are userId and values are (map of package name -> AppLockLockedState)
     //
     // To keep this up to date and remove obsolete entries, the following events will be monitored:
@@ -97,12 +102,16 @@ public final class AppLockLocalService implements AppLockInternal,
     private final SparseArray<ArrayMap<String, AppLockLockedState>> mAppLockLockedStatesForUser =
             new SparseArray<>();
 
+    private final RemoteCallbackList<IPackageLockedStateListener>
+            mRemotePackageLockedStateListeners = new RemoteCallbackList<>();
+
     @GuardedBy("mLock")
     private final ArrayList<PackageLockedStateListener> mPackageLockedStateListeners =
             new ArrayList<>();
-    private final ActivityManagerService mAmService;
+    private final Context mContext;
     private final ActivityTaskManagerInternal mAtmInternal;
     private final Injector mInjector;
+    @VisibleForTesting final ActivityManagerService mAmService;
     @VisibleForTesting
     final PackageMonitor mPackageMonitor = new AppLockPackageMonitor(this);
     // Note: PackageManagerInternal is not available at the time of construction. Use
@@ -116,6 +125,7 @@ public final class AppLockLocalService implements AppLockInternal,
     @VisibleForTesting
     AppLockLocalService(final ActivityManagerService service, Injector injector) {
         mAmService = service;
+        mContext = service.mContext;
         mAtmInternal = service.mAtmInternal;
         mInjector = injector;
     }
@@ -127,10 +137,21 @@ public final class AppLockLocalService implements AppLockInternal,
         Trace.beginSection(TAG + ".systemServicesReady");
         try {
             initAppLockLockedStates();
-            mPackageMonitor.register(mAmService.mContext, UserHandle.ALL,
-                    BackgroundThread.getHandler());
-            Context context = mAmService.mContext;
-            final KeyguardManager keyguardManager = context.getSystemService(KeyguardManager.class);
+
+            mAppLockGracePeriodMs = mInjector.getAppLockGracePeriodMs(mContext);
+            if (mAppLockGracePeriodMs < 0) {
+                Slog.w(TAG, "systemServicesReady: App Lock grace period is negative, setting it"
+                        + " to 0: " + mAppLockGracePeriodMs + " ms");
+                mAppLockGracePeriodMs = 0;
+            }
+            if (DEBUG) {
+                Slog.d(TAG, "systemServicesReady: active App Lock grace period: "
+                        + mAppLockGracePeriodMs + " ms");
+            }
+
+            mPackageMonitor.register(mContext, UserHandle.ALL, BackgroundThread.getHandler());
+            final KeyguardManager keyguardManager = mContext.getSystemService(
+                    KeyguardManager.class);
             keyguardManager.addDeviceLockedStateListener(BackgroundThread.getExecutor(),
                     /* listener= */ this);
         } finally {
@@ -205,6 +226,40 @@ public final class AppLockLocalService implements AppLockInternal,
     }
 
     @Override
+    public @NonNull Set<String> getAppLockEnabledPackagesForUser(int userId) {
+        synchronized (mLock) {
+            if (!mAppLockLockedStatesForUser.contains(userId)) {
+                return new ArraySet<>();
+            }
+            return new ArraySet<>(mAppLockLockedStatesForUser.get(userId).keySet());
+        }
+    }
+
+    /**
+     * Registers a remote listener to be notified of changes to the locked state of packages.
+     *
+     * <p>This is intended for listeners that communicate across process boundaries.
+     *
+     * @param listener The listener to register.
+     */
+    public void registerPackageLockedStateListener(
+            @NonNull IPackageLockedStateListener listener) {
+        Objects.requireNonNull(listener);
+        mRemotePackageLockedStateListeners.register(listener);
+    }
+
+    /**
+     * Unregisters a previously registered remote listener.
+     *
+     * @param listener The listener to unregister.
+     */
+    public void unregisterPackageLockedStateListener(
+            @NonNull IPackageLockedStateListener listener) {
+        Objects.requireNonNull(listener);
+        mRemotePackageLockedStateListeners.unregister(listener);
+    }
+
+    @Override
     public void registerPackageLockedStateListener(@NonNull PackageLockedStateListener listener) {
         Objects.requireNonNull(listener);
 
@@ -246,8 +301,8 @@ public final class AppLockLocalService implements AppLockInternal,
         return isPackageLocked(packageName, userId, /* respectGracePeriod= */ true);
     }
 
-    private boolean isPackageLocked(@NonNull String packageName, int userId,
-            boolean respectGracePeriod) {
+    @VisibleForTesting
+    boolean isPackageLocked(@NonNull String packageName, int userId, boolean respectGracePeriod) {
         Trace.beginSection(TAG + ".isPackageLocked");
         if (DEBUG) {
             Slog.d(TAG, "isPackageLocked for " + packageName + " and user: " + userId
@@ -285,35 +340,47 @@ public final class AppLockLocalService implements AppLockInternal,
                 return false;
             }
 
-            // 4. Check if the package has any visible tasks.
-            // TODO(b/462423789): Move the visible tasks logic in isPackageLocked into
-            //  WindowManager's AppLockController.
-            final List<ActivityAssistInfo> visibleAaInfoList =
-                    getVisibleActivityAssistInfosForPackage(packageName, userId);
-            if (!visibleAaInfoList.isEmpty()) {
-                // If there are visible tasks and any of them have showWhenLocked=false, the package
-                // is unlocked. showWhenLocked indicates that the activity should be shown even if
-                // the device is locked, so those activities should still be shown if the app is
-                // locked.
-                final int callingUid = mInjector.getCallingUid();
-                for (ActivityAssistInfo aaInfo : visibleAaInfoList) {
-                    final ActivityInfo info = getPackageManagerInternal().getActivityInfo(
-                            aaInfo.getComponentName(), PackageManager.MATCH_DIRECT_BOOT_AWARE
-                                    | PackageManager.MATCH_DIRECT_BOOT_UNAWARE, callingUid, userId);
-                    if (info != null && (info.flags & ActivityInfo.FLAG_SHOW_WHEN_LOCKED) == 0) {
-                        if (DEBUG) {
-                            Slog.d(TAG, "isPackageLocked: there are visible tasks with"
-                                    + " showWhenLocked=false, returning false");
-                        }
-                        return false;
+            // 4. Determine if the package is locked based on visible tasks containing an activity
+            //    belonging to that package:
+            //    - APP_LOCK_TASK_VISIBILITY_UNLOCKED: Sensitive content is visible without an
+            //      overlay, so the package is considered unlocked.
+            //    - APP_LOCK_TASK_VISIBILITY_ALL_HAVE_APP_LOCK_OVERLAY: All visible tasks are
+            //      covered by an authentication overlay, so the package is considered locked.
+            //    - APP_LOCK_TASK_VISIBILITY_ONLY_TASKS_WITH_INTERMEDIATE_ACTIVITIES: There are
+            //      visible tasks that contain activities belonging to the package, but they are
+            //      neither the owning package, nor the package of the top activity. We should not
+            //      lock these packages if they are already unlocked, nor should we unlock them
+            //      until they become visible (on top), so we respect the last sent locked state.
+            //    - APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED: Only activities
+            //      exempt from App Lock (e.g., showWhenLocked=true) are visible. These do not
+            //      trigger state changes, so we respect the last sent locked state.
+            //    - APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS: No tasks for this package are visible
+            //      so proceed to check the package's process state.
+            switch (mAtmInternal.getAppLockTaskVisibilityState(packageName, userId)) {
+                case ActivityTaskManagerInternal.APP_LOCK_TASK_VISIBILITY_UNLOCKED -> {
+                    return false;
+                }
+                case ActivityTaskManagerInternal
+                             .APP_LOCK_TASK_VISIBILITY_ALL_HAVE_APP_LOCK_OVERLAY -> {
+                    return true;
+                }
+                case ActivityTaskManagerInternal
+                             .APP_LOCK_TASK_VISIBILITY_ONLY_TASKS_WITH_INTERMEDIATE_ACTIVITIES,
+                     ActivityTaskManagerInternal
+                             .APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED -> {
+                    synchronized (mLock) {
+                        Boolean lastSentLockedState = getOrCreateAppLockLockedStateLocked(
+                                packageName, userId).mLastSentLockedState;
+                        // lastSentLockedState will only be null if an update was never sent for
+                        // this package. Since App Lock is enabled for the package (checked at step
+                        // 1), it defaults to locked (true).
+                        return lastSentLockedState == null || lastSentLockedState;
                     }
                 }
-                if (DEBUG) {
-                    Slog.d(TAG, "isPackageLocked: there are no visible tasks with"
-                            + " showWhenLocked=false, returning true");
+                case ActivityTaskManagerInternal.APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS -> {
+                    // No visible tasks, go to the next condition
                 }
-                // If all visible tasks have showWhenLocked=true, the package is locked.
-                return true;
+                default -> Slog.w(TAG, "Unhandled AppLockTaskVisibility state");
             }
 
             if (Thread.holdsLock(mLock)) {
@@ -324,10 +391,25 @@ public final class AppLockLocalService implements AppLockInternal,
             // 5. Check if the package is in the foreground: at least one process belonging to the
             //    package should have a PROCESS_STATE_TOP state (includes the notification shade
             //    being pulled down while the app is in the foreground).
+            //    Note: If the package is currently locked, having a process in the foreground does
+            //    not unlock it; user authentication is required.
+            synchronized (mLock) {
+                final Boolean lastSentLockedState = getOrCreateAppLockLockedStateLocked(
+                        packageName, userId).mLastSentLockedState;
+                if (lastSentLockedState == null || lastSentLockedState) {
+                    if (DEBUG) {
+                        Slog.d(TAG, "isPackageLocked: package has no visible tasks and is currently"
+                                + " locked, returning true");
+                    }
+                    return true;
+                }
+            }
+
             final boolean isPackageInBackground;
+            final int uid = getPackageManagerInternal().getPackageUid(packageName, /* flags= */ 0,
+                    userId);
             synchronized (mAmService) {
-                isPackageInBackground = !anyProcessInPackageIsInForegroundLocked(packageName,
-                        userId);
+                isPackageInBackground = !anyProcessInPackageIsInForegroundLocked(packageName, uid);
             }
             if (DEBUG) {
                 Slog.d(TAG, "isPackageLocked: returning isPackageInBackground="
@@ -342,33 +424,16 @@ public final class AppLockLocalService implements AppLockInternal,
     private boolean isLastAuthWithinGracePeriod(String packageName, int userId) {
         final long lastSuccessfulAuth = getLastSuccessfulAuthTimeForLockedPackage(packageName,
                 userId);
-        return lastSuccessfulAuth + DEFAULT_APP_LOCK_GRACE_PERIOD_MS.toMillis()
-                > System.currentTimeMillis()
+        return lastSuccessfulAuth + mAppLockGracePeriodMs > SystemClock.elapsedRealtime()
                 && lastSuccessfulAuth != AppLockLockedState.INVALID_AUTH_TIME_MS;
     }
 
     @GuardedBy("mAmService")
-    private boolean anyProcessInPackageIsInForegroundLocked(String packageName, int userId) {
-        final int uid = getPackageManagerInternal().getPackageUid(packageName, /* flags= */ 0,
-                userId);
+    private boolean anyProcessInPackageIsInForegroundLocked(String packageName, int uid) {
         final UidRecord uidRecord = mAmService.mProcessList.getUidRecordLOSP(uid);
 
         return uidRecord != null && uidRecord.anyProcessInPackageMatches(packageName,
                 process -> process.getProcState() <= PROCESS_STATE_TOP);
-    }
-
-    private ArrayList<ActivityAssistInfo> getVisibleActivityAssistInfosForPackage(
-            String packageName, int userId) {
-        final List<ActivityAssistInfo> aaInfoList = mAtmInternal.getTopVisibleActivities();
-        final ArrayList<ActivityAssistInfo> visibleAaInfoList = new ArrayList<>();
-        for (int i = 0; i < aaInfoList.size(); i++) {
-            final ActivityAssistInfo aaInfo = aaInfoList.get(i);
-            if (aaInfo.getUserId() == userId && aaInfo.getComponentName().getPackageName().equals(
-                    packageName)) {
-                visibleAaInfoList.add(aaInfo);
-            }
-        }
-        return visibleAaInfoList;
     }
 
     /**
@@ -441,8 +506,14 @@ public final class AppLockLocalService implements AppLockInternal,
                 // (unlocked) due to the authentication grace period. By ignoring it, we ensure
                 // that moving to the background correctly triggers handleLockedStateLocked to
                 // schedule the grace period lock.
-                final boolean isCurrentlyLocked = procState != PROCESS_STATE_TOP && isPackageLocked(
-                        packageName, userId, /* respectGracePeriod= */ false);
+                //
+                // Note: If the package is in PROCESS_STATE_TOP due to an activity permitted to
+                // bypass App Lock (e.g. ACTION_REVIEW_SECURE, see
+                // com.android.server.wm.AppLockOverlayController
+                // #isActivityPermittedToBypassAppLock), isPackageLocked will return the last sent
+                // locked state rather than forcing an unlocked state.
+                final boolean isCurrentlyLocked = isPackageLocked(packageName, userId,
+                        /* respectGracePeriod= */ false);
                 final ArrayList<PackageLockedStateListener> listenersToNotify;
                 synchronized (mLock) {
                     final Boolean lastSentLockedState = getOrCreateAppLockLockedStateLocked(
@@ -487,14 +558,103 @@ public final class AppLockLocalService implements AppLockInternal,
     }
 
     /**
+     * Handles changes in the visibility of a task associated with App Lock enabled packages.
+     *
+     * <p>This method is called when the visibility of a task changes. It updates the locked state
+     * of the affected packages based on whether their tasks are becoming visible or invisible.
+     *
+     * <ul>
+     *   <li><b>Task becomes invisible:</b> If a package's tasks are becoming invisible
+     *       ({@code isVisibleRequested} is false) and the package is determined to be in a locked
+     *       state, a delayed job is scheduled to lock the package after a grace period. This
+     *       provides a grace period for the user to switch back to the app before it actually
+     *       locks.</li>
+     *   <li><b>Task becomes visible:</b> If a package's tasks are becoming visible
+     *       ({@code isVisibleRequested} is true) and the package is not currently locked, any
+     *       pending lock jobs are canceled, and listeners are immediately notified that the package
+     *       is unlocked. This handles the case where a user returns to an app within the grace
+     *       period. If the package is already locked, becoming visible does not automatically
+     *       unlock it; an overlay will be shown for authentication.</li>
+     * </ul>
+     *
+     * @param packages The list of package names whose task visibility has changed.
+     * @param userId The user ID associated with the packages.
+     * @param isVisibleRequested {@code true} if the task for these packages are becoming visible,
+     *     {@code false} if they are becoming invisible.
+     */
+    @Override
+    public void handleTaskVisibilityChanged(List<String> packages, int userId,
+            boolean isVisibleRequested) {
+        Trace.beginSection(TAG + ".handleTaskVisibilityChanged");
+        try {
+            for (int i = 0; i < packages.size(); i++) {
+                final String packageName = packages.get(i);
+
+                if (!isPackageAppLockEnabled(packageName, userId)) {
+                    continue;
+                }
+                // Check if the package should be locked, ignoring any grace periods to get the
+                // true current state.
+                final boolean isCurrentlyLocked = isPackageLocked(packageName,
+                        userId, /* respectGracePeriod= */ false);
+                ArrayList<PackageLockedStateListener> listenersToNotify = null;
+                if (DEBUG) {
+                    Slog.d(TAG, "handleTaskVisibilityChanged: package: " + packageName
+                            + ", isVisibleRequested: " + isVisibleRequested
+                            + ", isCurrentlyLocked: " + isCurrentlyLocked);
+                }
+                synchronized (mLock) {
+                    if (!isVisibleRequested && isCurrentlyLocked) {
+                        // The task is becoming invisible, and the package should be locked.
+                        // Schedule a delayed lock job to respect the grace period.
+                        final Boolean lastSentLockedState = getOrCreateAppLockLockedStateLocked(
+                                packageName, userId).mLastSentLockedState;
+                        if (!Boolean.TRUE.equals(lastSentLockedState)) {
+                            if (DEBUG) {
+                                Slog.d(TAG,
+                                        "handleTaskVisibilityChanged: scheduleLockedStateLocked "
+                                                + "for package: " + packageName);
+                            }
+                            scheduleLockedStateLocked(packageName, userId);
+                        }
+                    } else if (isVisibleRequested && !isCurrentlyLocked) {
+                        // The task is becoming visible, and the package is not locked. This handles
+                        // the case where a user returns to an app within the grace period.
+                        // updatePackageLockedStateLocked will cancel any pending lock jobs.
+                        if (updatePackageLockedStateLocked(packageName, userId, /* locked= */
+                                false)) {
+                            listenersToNotify = copyPackageLockedStateListenersLocked();
+                        }
+                    }
+                    // If the task is becoming visible AND the package is already locked, we do
+                    // nothing. The AppLockOverlayController will handle showing the App Lock
+                    // overlay.
+                }
+                if (listenersToNotify != null) {
+                    if (DEBUG) {
+                        Slog.d(TAG,
+                                "handleTaskVisibilityChanged: dispatchPackageLockedStateChanged "
+                                        + "for package: " + packageName);
+                    }
+                    dispatchPackageLockedStateChanged(listenersToNotify, packageName, userId,
+                            /* locked= */ false);
+                }
+            }
+        } finally {
+            Trace.endSection();
+        }
+    }
+
+    /**
      * Updates the internal locked state for the given package and returns whether listeners should
      * be notified of a change. In the unlocked state, pending locked jobs are always canceled.
      *
      * @return {@code true} if the package's locked state has changed and listeners should be
      * notified, {@code false} otherwise.
      */
+    @VisibleForTesting
     @GuardedBy("mLock")
-    private boolean updatePackageLockedStateLocked(@NonNull String packageName, int userId,
+    boolean updatePackageLockedStateLocked(@NonNull String packageName, int userId,
             boolean locked) {
         Objects.requireNonNull(packageName);
 
@@ -549,7 +709,8 @@ public final class AppLockLocalService implements AppLockInternal,
         Objects.requireNonNull(listeners);
         Objects.requireNonNull(packageName);
 
-        if (listeners.isEmpty()) {
+        if (listeners.isEmpty()
+                && mRemotePackageLockedStateListeners.getRegisteredCallbackCount() == 0) {
             if (DEBUG) {
                 Slog.d(TAG, "dispatchPackageLockedStateChanged: no listeners");
             }
@@ -572,6 +733,12 @@ public final class AppLockLocalService implements AppLockInternal,
                         + " onPackageLockedStateChanged for " + packageName + " (user " + userId
                         + ") locked=" + locked);
             }
+
+            // 1. Notify remote listeners.
+            dispatchPackageLockedStateChangedForRemoteListeners(
+                    packageName, userId, locked);
+
+            // 2. Notify local listeners.
             for (int i = 0; i < listeners.size(); i++) {
                 final PackageLockedStateListener listener = listeners.get(i);
                 if (listener != null) {
@@ -579,6 +746,37 @@ public final class AppLockLocalService implements AppLockInternal,
                 }
             }
         });
+    }
+
+    /**
+     * Dispatches a package locked state change to the remote listeners.
+     *
+     * @param packageName The package whose locked state has changed.
+     * @param userId The user for whom the state has changed.
+     * @param locked The new locked state of the package.
+     */
+    private void dispatchPackageLockedStateChangedForRemoteListeners(
+            @NonNull String packageName, int userId, boolean locked) {
+        if (DEBUG) {
+            Slog.d(TAG, "dispatchPackageLockedStateChangedForRemoteListeners: "
+                    + packageName + " user " + userId + " locked=" + locked);
+        }
+        final int remoteListenerCount = mRemotePackageLockedStateListeners.beginBroadcast();
+        try {
+            for (int j = 0; j < remoteListenerCount; j++) {
+                try {
+                    mRemotePackageLockedStateListeners
+                            .getBroadcastItem(j)
+                            .onPackageLockedStateChanged(packageName, userId, locked);
+                } catch (RemoteException e) {
+                    // The RemoteCallbackList will take care of removing the dead listeners.
+                    Slog.i(TAG, "Failed to notify remote listener of package "
+                            + "locked state change", e);
+                }
+            }
+        } finally {
+            mRemotePackageLockedStateListeners.finishBroadcast();
+        }
     }
 
     /**
@@ -637,8 +835,7 @@ public final class AppLockLocalService implements AppLockInternal,
 
         getOrCreateAppLockLockedStateLocked(packageName, userId).mLockedUpdateRunnable =
                 setPackageLocked;
-        mInjector.getHandler().postDelayed(setPackageLocked,
-                DEFAULT_APP_LOCK_GRACE_PERIOD_MS.toMillis());
+        mInjector.getHandler().postDelayed(setPackageLocked, mAppLockGracePeriodMs);
     }
 
     @Override
@@ -662,6 +859,13 @@ public final class AppLockLocalService implements AppLockInternal,
                     for (int j = 0; j < userPackages.size(); j++) {
                         final String packageName = userPackages.keyAt(j);
                         final AppLockLockedState state = userPackages.valueAt(j);
+                        // When the device locks, unconditionally invalidate any prior
+                        // authentication timestamps so that unlocking the device requires
+                        // re-authenticating for App Lock.
+                        if (state != null) {
+                            state.mLastAuthTimeSinceDeviceUnlock =
+                                    AppLockLockedState.INVALID_AUTH_TIME_MS;
+                        }
                         // When the device locks, all apps should be immediately locked.
                         if (state != null && updatePackageLockedStateLocked(packageName, userId,
                                 /* locked= */ true)) {
@@ -669,8 +873,6 @@ public final class AppLockLocalService implements AppLockInternal,
                                 Slog.d(TAG, packageName
                                         + " has become locked due to the device locking");
                             }
-                            state.mLastAuthTimeSinceDeviceUnlock =
-                                    AppLockLockedState.INVALID_AUTH_TIME_MS;
                             if (!packagesByUserIdToNotify.contains(userId)) {
                                 packagesByUserIdToNotify.put(userId, new ArraySet<>());
                             }
@@ -737,7 +939,7 @@ public final class AppLockLocalService implements AppLockInternal,
                 // very short grace period, the functional impact is practically negligible due to
                 // the microsecond scale of loop operations vs. the millisecond or second scale of
                 // typical grace periods.
-                final long authTime = System.currentTimeMillis();
+                final long authTime = SystemClock.elapsedRealtime();
 
                 for (int i = 0; i < packagesToAuthenticate.size(); i++) {
                     final String packageToAuthenticate = packagesToAuthenticate.valueAt(i);
@@ -819,10 +1021,17 @@ public final class AppLockLocalService implements AppLockInternal,
     }
 
     @VisibleForTesting
+    long getAppLockGracePeriodMs() {
+        return mAppLockGracePeriodMs;
+    }
+
+    @VisibleForTesting
     interface Injector {
         Handler getHandler();
 
         int getCallingUid();
+
+        long getAppLockGracePeriodMs(Context context);
     }
 
     /**
@@ -880,6 +1089,7 @@ public final class AppLockLocalService implements AppLockInternal,
                     }
                     return;
                 }
+
                 final AppLockLockedState state = mService.getOrCreateAppLockLockedStateLocked(
                         mPackageName, mUserId);
                 if (Boolean.TRUE.equals(state.mLastSentLockedState)) {
@@ -933,6 +1143,39 @@ public final class AppLockLocalService implements AppLockInternal,
             if (DEBUG) {
                 Slog.d(TAG, "SetPackageLockedRunnable: completed");
             }
+        }
+    }
+
+    /**
+     * Called by the {@link ActivityManagerService} when a user is removed from the device.
+     */
+    void onUserRemoved(int userId) {
+        final ArraySet<String> packagesToUnlock;
+        final ArrayList<PackageLockedStateListener> listenersToNotify;
+        synchronized (mLock) {
+            if (!mAppLockLockedStatesForUser.contains(userId)) {
+                return;
+            }
+            packagesToUnlock = new ArraySet<>(mAppLockLockedStatesForUser.get(userId).keySet());
+            listenersToNotify = copyPackageLockedStateListenersLocked();
+
+            for (int i = packagesToUnlock.size() - 1; i >= 0; i--) {
+                if (!updatePackageLockedStateLocked(packagesToUnlock.valueAt(i),
+                        userId, /* locked= */ false)) {
+                    // Don't need to notify already unlocked packages
+                    packagesToUnlock.removeAt(i);
+                }
+            }
+            mAppLockLockedStatesForUser.remove(userId);
+        }
+
+        for (int i = packagesToUnlock.size() - 1; i >= 0; i--) {
+            final String packageName = packagesToUnlock.valueAt(i);
+            if (DEBUG) {
+                Slog.d(TAG, "onUserRemoved for " + packageName);
+            }
+            dispatchPackageLockedStateChanged(listenersToNotify, packageName, userId, /* locked= */
+                    false);
         }
     }
 
@@ -1026,6 +1269,83 @@ public final class AppLockLocalService implements AppLockInternal,
         }
     }
 
+    @Override
+    public boolean isAppLockSupportedForDevice() {
+        if (mIsAppLockSupportedForDevice != null) {
+            return mIsAppLockSupportedForDevice;
+        }
+        boolean isAppLockEnabledByConfig = false;
+        try {
+            isAppLockEnabledByConfig = mContext.getResources().getBoolean(
+                    com.android.internal.R.bool.config_enableAppLock);
+        } catch (Resources.NotFoundException e) {
+            // Fallback to false if the resource is missing
+        }
+        if (!isAppLockEnabledByConfig) {
+            mIsAppLockSupportedForDevice = false;
+            return false;
+        }
+        final PackageManager pm = mContext.getPackageManager();
+        mIsAppLockSupportedForDevice =
+                !pm.hasSystemFeature(PackageManager.FEATURE_WATCH)
+                        && !pm.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
+                        && !pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        return mIsAppLockSupportedForDevice;
+    }
+
+    @Override
+    public boolean isAppLockSupportedForUser(int userId) {
+        if (!isAppLockSupportedForDevice()) {
+            return false;
+        }
+
+        // App Lock is not supported for profile users.
+        if (!isFullUser(userId)) {
+            return false;
+        }
+
+        // App Lock is not supported on enterprise users.
+        if (isEnterpriseUser(userId)) {
+            return false;
+        }
+
+        // App Lock is not supported for supervised users.
+        if (isSupervisedUser(userId)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private boolean isFullUser(int userId) {
+        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+        if (umi == null) {
+            return false;
+        }
+        final UserInfo userInfo = umi.getUserInfo(userId);
+        return userInfo != null && userInfo.isFull();
+    }
+
+    private boolean isEnterpriseUser(int userId) {
+        final DevicePolicyManagerInternal dpmi = LocalServices.getService(
+                DevicePolicyManagerInternal.class);
+        return dpmi != null && dpmi.isUserOrganizationManaged(userId);
+    }
+
+    private boolean isSupervisedUser(int userId) {
+        final SupervisionManagerInternal smInternal = LocalServices.getService(
+                SupervisionManagerInternal.class);
+        if (smInternal == null) {
+            return false;
+        }
+        final long token = Binder.clearCallingIdentity();
+        try {
+            return smInternal.isSupervisionEnabledForUser(userId);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
     /**
      * Default implementation of {@link Injector}.
      */
@@ -1044,6 +1364,12 @@ public final class AppLockLocalService implements AppLockInternal,
         @Override
         public int getCallingUid() {
             return Binder.getCallingUid();
+        }
+
+        @Override
+        public long getAppLockGracePeriodMs(Context context) {
+            return context.getResources()
+                    .getInteger(com.android.internal.R.integer.config_appLockGracePeriodMs);
         }
     }
 }

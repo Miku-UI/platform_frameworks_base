@@ -16,6 +16,7 @@
 
 package android.text.method;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.icu.lang.UCharacter;
@@ -48,8 +49,7 @@ public class DigitsKeyListener extends NumberKeyListener
     private final boolean mSign;
     private final boolean mDecimal;
     private final boolean mStringMode;
-    @Nullable
-    private final Locale mLocale;
+
 
     private static final String DEFAULT_DECIMAL_POINT_CHARS = ".";
     private static final String DEFAULT_SIGN_CHARS = "-+";
@@ -157,7 +157,7 @@ public class DigitsKeyListener extends NumberKeyListener
         mSign = sign;
         mDecimal = decimal;
         mStringMode = false;
-        mLocale = locale;
+
         if (locale == null) {
             setToCompat();
             return;
@@ -211,7 +211,7 @@ public class DigitsKeyListener extends NumberKeyListener
         mSign = false;
         mDecimal = false;
         mStringMode = true;
-        mLocale = null;
+
         mAccepted = new char[accepted.length()];
         accepted.getChars(0, accepted.length(), mAccepted, 0);
         // Theoretically we may need advanced input, but for backward compatibility, we don't change
@@ -303,9 +303,8 @@ public class DigitsKeyListener extends NumberKeyListener
     /**
      * Returns a DigitsKeyListener based on an the settings of a existing DigitsKeyListener, with
      * the locale modified.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static DigitsKeyListener getInstance(
             @Nullable Locale locale,

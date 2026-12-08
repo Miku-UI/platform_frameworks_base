@@ -48,6 +48,9 @@ constexpr const static int kAppPackageId = 0x7f;
 
 namespace {
 
+constexpr size_t kMaxByNameTargetPackages = 10;
+constexpr size_t kMaxByNameEntriesPerTarget = 4096;
+
 // Builder that helps accumulate Type structs and then create a single
 // contiguous block of memory to store both the TypeSpec struct and
 // the Type structs.
@@ -101,12 +104,16 @@ static bool VerifyResTableType(incfs::map_ptr<ResTable_type> header) {
     return false;
   }
 
+  const uint8_t flags = header->flags;
+  if ((flags & ResTable_type::FLAG_SPARSE) != 0 && (flags & ResTable_type::FLAG_OFFSET16) != 0) {
+    LOG(ERROR) << "RES_TABLE_TYPE_TYPE cannot have both FLAG_SPARSE and FLAG_OFFSET16 set.";
+    return false;
+  }
+
   // Make sure that there is enough room for the entry offsets.
   const size_t offsets_offset = dtohs(header->header.headerSize);
   const size_t entries_offset = dtohl(header->entriesStart);
-  const size_t offsets_length = header->flags & ResTable_type::FLAG_OFFSET16
-                                    ? sizeof(uint16_t) * entry_count
-                                    : sizeof(uint32_t) * entry_count;
+  const size_t offsets_length = type_offset_size(header->flags) * entry_count;
 
   if (offsets_offset > entries_offset || entries_offset - offsets_offset < offsets_length) {
     LOG(ERROR) << "RES_TABLE_TYPE_TYPE entry offsets overlap actual entry data.";
@@ -167,12 +174,18 @@ VerifyResTableEntry(incfs::verified_map_ptr<ResTable_type> type, uint32_t entry_
     return base::unexpected(std::nullopt);
   }
 
+  if (UNLIKELY(entry->is_compact() && entry->is_complex())) {
+    LOG(ERROR) << "ResTable_entry at offset " << entry_offset
+               << " cannot be both compact and complex.";
+    return base::unexpected(std::nullopt);
+  }
+
   // If entry is compact, value is already encoded, and a compact entry
   // cannot be a map_entry, we are done verifying
   if (entry->is_compact())
     return entry.verified();
 
-  if (entry_size < sizeof(ResTable_map_entry)) {
+  if (!entry->is_complex()) {
     // There needs to be room for one Res_value struct.
     if (UNLIKELY(entry_offset + entry_size > chunk_size - sizeof(Res_value))) {
       LOG(ERROR) << "No room for Res_value after ResTable_entry at offset " << entry_offset
@@ -197,6 +210,12 @@ VerifyResTableEntry(incfs::verified_map_ptr<ResTable_type> type, uint32_t entry_
       return base::unexpected(std::nullopt);
     }
   } else {
+    if (UNLIKELY(entry_size < sizeof(ResTable_map_entry))) {
+      LOG(ERROR) << "ResTable_map_entry size " << entry_size << " at offset " << entry_offset
+                 << " is too small.";
+      return base::unexpected(std::nullopt);
+    }
+
     auto map = entry.convert<ResTable_map_entry>();
     if (UNLIKELY(!map)) {
       return base::unexpected(IOError::PAGES_MISSING);
@@ -335,7 +354,7 @@ LoadedPackage::GetEntryFromOffset(incfs::verified_map_ptr<ResTable_type> type_ch
 }
 
 base::expected<std::monostate, IOError> LoadedPackage::CollectConfigurations(
-    bool exclude_mipmap, std::set<ResTable_config>* out_configs) const {
+    bool exclude_mipmap, sorted_vector_set<ResTable_config>* out_configs) const {
   for (const auto& type_spec : type_specs_) {
     if (exclude_mipmap) {
       const int type_idx = type_spec.first - 1;
@@ -872,6 +891,94 @@ std::unique_ptr<const LoadedPackage> LoadedPackage::Load(const Chunk& chunk,
           }
       } break;
 
+      case RES_TABLE_BY_NAME_MAP_TYPE: {
+        if (!android::content::res::generate_external_resource_idmaps()) {
+          break;
+        }
+
+        const auto by_name_header = child_chunk.header<ResTable_by_name_map_header>();
+        if (!by_name_header) {
+          LOG(ERROR) << "RES_TABLE_BY_NAME_MAP_TYPE is too small.";
+          return {};
+        }
+
+        const size_t entry_count = dtohl(by_name_header->count);
+        if (entry_count > kMaxByNameEntriesPerTarget) {
+          LOG(ERROR) << StringPrintf(
+              "RES_TABLE_BY_NAME_MAP_TYPE has too many entries (%zu > %zu).", entry_count,
+              kMaxByNameEntriesPerTarget);
+          return {};
+        }
+
+        if (child_chunk.data_size() / sizeof(ResTable_by_name_map_entry) < entry_count) {
+          LOG(ERROR) << "RES_TABLE_BY_NAME_MAP_TYPE is too small to hold entries.";
+          return {};
+        }
+
+        const uint32_t target_pkg_str_idx = dtohl(by_name_header->targetPackageKeyPoolRef.index);
+        std::string target_package_name =
+            util::GetString(loaded_package->key_string_pool_, target_pkg_str_idx);
+        if (target_package_name.empty()) {
+          LOG(ERROR) << "Target package name in RES_TABLE_BY_NAME_MAP_TYPE is empty.";
+          return {};
+        }
+
+        auto target_map_it = std::find_if(
+            loaded_package->by_name_id_maps_.begin(), loaded_package->by_name_id_maps_.end(),
+            [&](const auto& pair) { return pair.first == target_package_name; });
+        if (target_map_it == loaded_package->by_name_id_maps_.end()) {
+          if (loaded_package->by_name_id_maps_.size() + 1 > kMaxByNameTargetPackages) {
+            LOG(ERROR) << StringPrintf(
+                "Too many target packages in RES_TABLE_BY_NAME_MAP_TYPE (max %zu).",
+                kMaxByNameTargetPackages);
+            return {};
+          }
+          loaded_package->by_name_id_maps_.emplace_back(std::move(target_package_name),
+                                                        ByNameEntryMap{});
+          target_map_it = std::prev(loaded_package->by_name_id_maps_.end());
+        }
+
+        auto& target_map = target_map_it->second;
+        if (target_map.size() + entry_count > kMaxByNameEntriesPerTarget) {
+          LOG(ERROR) << StringPrintf(
+              "Too many entries for target package '%s' in RES_TABLE_BY_NAME_MAP_TYPE (%zu > %zu).",
+              target_map_it->first.c_str(), target_map.size() + entry_count,
+              kMaxByNameEntriesPerTarget);
+          return {};
+        }
+        if (target_map.empty()) {
+          target_map.reserve(entry_count);
+        }
+
+        const auto entry_begin = child_chunk.data_ptr().convert<ResTable_by_name_map_entry>();
+        const auto entry_end = entry_begin + entry_count;
+        for (auto entry_iter = entry_begin; entry_iter != entry_end; ++entry_iter) {
+          if (!entry_iter) {
+            LOG(ERROR) << "NULL ResTable_by_name_map_entry record??";
+            return {};
+          }
+
+          const uint32_t compile_time_id = dtohl(entry_iter->compileTimeResId);
+          const uint32_t name_str_idx = dtohl(entry_iter->nameKeyPoolRef.index);
+
+          std::string resource_name =
+              util::GetString(loaded_package->key_string_pool_, name_str_idx);
+          if (resource_name.empty()) {
+            LOG(ERROR) << "Resource name in RES_TABLE_BY_NAME_MAP_TYPE is empty.";
+            return {};
+          }
+
+          auto [_, inserted] = target_map.emplace(compile_time_id, std::move(resource_name));
+          if (!inserted) {
+            LOG(ERROR) << StringPrintf(
+                "Duplicate compile-time resource ID 0x%08x for target package '%s' "
+                "in RES_TABLE_BY_NAME_MAP_TYPE.",
+                compile_time_id, target_map_it->first.c_str());
+            return {};
+          }
+        }
+      } break;
+
       default:
         LOG(WARNING) << StringPrintf("Unknown chunk type '%02x'.", chunk.type());
         break;
@@ -893,6 +1000,16 @@ std::unique_ptr<const LoadedPackage> LoadedPackage::Load(const Chunk& chunk,
   }
 
   return std::move(loaded_package);
+}
+
+const LoadedPackage::ByNameEntryMap* LoadedPackage::GetByNameMapForPackage(
+    std::string_view target_package_name) const {
+  for (const auto& [pkg_name, map] : by_name_id_maps_) {
+    if (pkg_name == target_package_name) {
+      return &map;
+    }
+  }
+  return nullptr;
 }
 
 bool LoadedArsc::LoadTable(const Chunk& chunk, const LoadedIdmap* loaded_idmap,

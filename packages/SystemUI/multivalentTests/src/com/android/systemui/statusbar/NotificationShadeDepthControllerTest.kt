@@ -25,10 +25,12 @@ import android.view.ViewRootImpl
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags
+import com.android.systemui.Flags.FLAG_DEPTH_CONTROLLER_CLEANUP
+import com.android.systemui.Flags.FLAG_DUAL_SHADE
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.concurrency.fakeExecutor
 import com.android.systemui.desktop.DesktopModeRepository
 import com.android.systemui.desktop.desktopModeRepository
+import com.android.systemui.desktop.fakeDesktopModeRepository
 import com.android.systemui.display.data.repository.FocusedDisplayRepository
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
@@ -49,12 +51,8 @@ import com.android.systemui.util.mockito.eq
 import com.android.systemui.wallpapers.domain.interactor.WallpaperInteractor
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import com.android.systemui.window.domain.interactor.windowRootViewBlurInteractor
-import com.android.wm.shell.desktopmode.api.DesktopMode
 import com.google.common.truth.Truth.assertThat
-import java.util.Optional
-import java.util.concurrent.Executor
 import java.util.function.Consumer
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Rule
@@ -80,13 +78,13 @@ import org.mockito.kotlin.atLeastOnce
 @RunWith(AndroidJUnit4::class)
 @RunWithLooper
 @SmallTest
+@DisableFlags(FLAG_DEPTH_CONTROLLER_CLEANUP)
 class NotificationShadeDepthControllerTest : SysuiTestCase() {
     private val kosmos = testKosmos()
 
     private val applicationScope = kosmos.testScope.backgroundScope
     private val shadeDisplayRepository = kosmos.fakeShadeDisplaysRepository
-    private val backgroundScope: CoroutineScope = kosmos.backgroundScope
-    private val backgroundExecutor: Executor = kosmos.fakeExecutor
+
     @Mock private lateinit var statusBarStateController: StatusBarStateController
     @Mock private lateinit var blurUtils: BlurUtils
     @Mock private lateinit var biometricUnlockController: BiometricUnlockController
@@ -107,7 +105,6 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     @Mock private lateinit var brightnessSpring: NotificationShadeDepthController.DepthAnimation
     @Mock private lateinit var listener: NotificationShadeDepthController.DepthListener
     @Mock private lateinit var dozeParameters: DozeParameters
-    @Mock private lateinit var desktopMode: DesktopMode
     @Captor private lateinit var scrimVisibilityCaptor: ArgumentCaptor<Consumer<Int>>
     @JvmField @Rule val mockitoRule = MockitoJUnit.rule()
 
@@ -124,8 +121,6 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
         // Constructs kosmos.windowRootViewBlurInteractor after test starts to avoid the error that
         // the locked flag is read outside of the test code.
         windowRootViewBlurInteractor = Mockito.spy(kosmos.windowRootViewBlurInteractor)
-        kosmos.desktopModeRepository =
-            DesktopModeRepository(backgroundExecutor, backgroundScope, Optional.of(desktopMode))
         desktopModeRepository = kosmos.desktopModeRepository
 
         `when`(root.viewRootImpl).thenReturn(viewRootImpl)
@@ -147,7 +142,8 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
         `when`(windowRootViewBlurInteractor.isBlurCurrentlySupported)
             .thenReturn(MutableStateFlow(true))
         `when`(keyguardInteractor.isDreaming).thenReturn(dreamingFlow)
-        `when`(desktopMode.isDisplayInDesktopMode(anyInt())).thenReturn(false)
+        kosmos.fakeDesktopModeRepository.setDesktopMode(0, false)
+        kosmos.fakeDesktopModeRepository.setDesktopMode(1, false)
 
         notificationShadeDepthController =
             NotificationShadeDepthController(
@@ -267,7 +263,6 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_NO_SHADE_BLUR_ON_DREAM_START)
     fun onStateChanged_noBlurEvaluation_ifShadeAndDreaming() {
         onPanelExpansionChanged_apliesBlur_ifShade()
         clearInvocations(choreographer)
@@ -304,7 +299,7 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK)
+    @DisableFlags(Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK, FLAG_DUAL_SHADE)
     fun expandPanel_inSplitShade_setsZoomToZero() {
         enableSplitShade()
 
@@ -326,12 +321,12 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
+    @DisableFlags(FLAG_DUAL_SHADE)
     fun expandPanel_splitShadeEnabledChanged_setsCorrectZoomValueAfterChange() {
         disableSplitShade()
         val rawFraction = 1f
         val expanded = true
         val tracking = false
-        val dragDownPxAmount = 0f
         val event = ShadeExpansionChangeEvent(rawFraction, expanded, tracking)
         val inOrder = Mockito.inOrder(wallpaperController)
 
@@ -357,10 +352,10 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK)
+    @EnableFlags(Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK, FLAG_DUAL_SHADE)
     fun expandPanel_inDesktopMode_setsZoomToZero() {
         `when`(brightnessSpring.ratio).thenReturn(0.5f)
-        `when`(desktopMode.isDisplayInDesktopMode(anyInt())).thenReturn(true)
+        kosmos.fakeDesktopModeRepository.setDesktopMode(1, true)
         shadeDisplayRepository.setDisplayId(1) // Force flow to update
 
         notificationShadeDepthController.onPanelExpansionChanged(
@@ -387,7 +382,10 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK)
+    @DisableFlags(
+        Flags.FLAG_CHECK_DESKTOP_MODE_FOR_SPACIAL_MODEL_APP_PUSHBACK,
+        Flags.FLAG_DUAL_SHADE,
+    )
     fun expandPanel_noSpatialModelInfo_inSplitShade_setsZoomToZero() {
         `when`(blurUtils.ratioOfBlurRadius(anyFloat())).thenReturn(0.5f)
         enableSplitShade()
@@ -515,15 +513,6 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_BOUNCER_UI_REVAMP, Flags.FLAG_GLANCEABLE_HUB_BLURRED_BACKGROUND)
-    fun ignoreShadeBlurUntilHidden_schedulesFrame() {
-        notificationShadeDepthController.blursDisabledForAppLaunch = true
-        verify(blurUtils).prepareBlur(anyInt())
-        verify(choreographer)
-            .postFrameCallback(eq(notificationShadeDepthController.updateBlurCallback))
-    }
-
-    @Test
     @EnableFlags(Flags.FLAG_BOUNCER_UI_REVAMP)
     fun ignoreShadeBlurUntilHidden_requestsBlur_windowBlurFlag() {
         notificationShadeDepthController.blursDisabledForAppLaunch = true
@@ -574,29 +563,6 @@ class NotificationShadeDepthControllerTest : SysuiTestCase() {
     fun brightnessMirrorVisible_whenHidden() {
         notificationShadeDepthController.brightnessMirrorVisible = false
         verify(brightnessSpring).animateTo(eq(0))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_BOUNCER_UI_REVAMP, Flags.FLAG_GLANCEABLE_HUB_BLURRED_BACKGROUND)
-    fun brightnessMirror_hidesShadeBlur_withAppPushback() {
-        // Brightness mirror is fully visible
-        `when`(brightnessSpring.ratio).thenReturn(1f)
-        // And shade is blurred
-        notificationShadeDepthController.onPanelExpansionChanged(
-            ShadeExpansionChangeEvent(fraction = 1f, expanded = true, tracking = false)
-        )
-        `when`(shadeAnimation.radius).thenReturn(maxBlur.toFloat())
-
-        notificationShadeDepthController.updateBlurCallback.doFrame(0)
-        verify(notificationShadeWindowController).setBackgroundBlurRadius(eq(0))
-        verify(blurUtils).prepareBlur(eq(0))
-        verify(blurUtils)
-            .applyBlur(
-                eq(viewRootImpl),
-                eq(0),
-                eq(false),
-                eq(notificationShadeDepthController.zoomOutAsScale(0f)),
-            )
     }
 
     @Test

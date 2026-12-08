@@ -16,6 +16,7 @@
 
 package com.android.codegentest;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -53,8 +54,7 @@ public class SampleWithNestedDataClasses {
         public NestedDataClass(
                 @NonNull String bar) {
             this.mBar = bar;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mBar);
+            java.util.Objects.requireNonNull(mBar);
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -72,12 +72,12 @@ public class SampleWithNestedDataClasses {
             // boolean fieldNameEquals(FieldType otherValue) { ... }
 
             if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
+            if (!(o instanceof NestedDataClass)) return false;
             @SuppressWarnings("unchecked")
             NestedDataClass that = (NestedDataClass) o;
             //noinspection PointlessBooleanExpression
             return true
-                    && java.util.Objects.equals(mBar, that.mBar);
+                    && mBar.equals(that.mBar);
         }
 
         @Override
@@ -87,7 +87,7 @@ public class SampleWithNestedDataClasses {
             // int fieldNameHashCode() { ... }
 
             int _hash = 1;
-            _hash = 31 * _hash + java.util.Objects.hashCode(mBar);
+            _hash = 31 * _hash + mBar.hashCode();
             return _hash;
         }
 
@@ -104,7 +104,7 @@ public class SampleWithNestedDataClasses {
         @DataClass.Generated.Member
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         @SuppressWarnings({"unchecked", "RedundantCast"})
         @DataClass.Generated.Member
         protected NestedDataClass(@NonNull Parcel in) {
@@ -114,8 +114,7 @@ public class SampleWithNestedDataClasses {
             String bar = in.readString();
 
             this.mBar = bar;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mBar);
+            java.util.Objects.requireNonNull(mBar);
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -135,7 +134,7 @@ public class SampleWithNestedDataClasses {
         };
 
         @DataClass.Generated(
-                time = 1616541545539L,
+                time = 1783571663398L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/tests/Codegen/src/com/android/codegentest/SampleWithNestedDataClasses.java",
                 inputSignatures = " @android.annotation.NonNull java.lang.String mBar\nclass NestedDataClass extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true)")
@@ -177,8 +176,6 @@ public class SampleWithNestedDataClasses {
             public NestedDataClass3(
                     @NonNull long baz2) {
                 this.mBaz2 = baz2;
-                com.android.internal.util.AnnotationValidations.validate(
-                        NonNull.class, null, mBaz2);
 
                 // onConstructed(); // You can define this method to get a callback
             }
@@ -196,7 +193,7 @@ public class SampleWithNestedDataClasses {
                 // boolean fieldNameEquals(FieldType otherValue) { ... }
 
                 if (this == o) return true;
-                if (o == null || getClass() != o.getClass()) return false;
+                if (!(o instanceof NestedDataClass3)) return false;
                 @SuppressWarnings("unchecked")
                 NestedDataClass3 that = (NestedDataClass3) o;
                 //noinspection PointlessBooleanExpression
@@ -228,7 +225,7 @@ public class SampleWithNestedDataClasses {
             @DataClass.Generated.Member
             public int describeContents() { return 0; }
 
-            /** @hide */
+            @Hide
             @SuppressWarnings({"unchecked", "RedundantCast"})
             @DataClass.Generated.Member
             protected NestedDataClass3(@NonNull Parcel in) {
@@ -238,8 +235,6 @@ public class SampleWithNestedDataClasses {
                 long baz2 = in.readLong();
 
                 this.mBaz2 = baz2;
-                com.android.internal.util.AnnotationValidations.validate(
-                        NonNull.class, null, mBaz2);
 
                 // onConstructed(); // You can define this method to get a callback
             }
@@ -259,7 +254,7 @@ public class SampleWithNestedDataClasses {
             };
 
             @DataClass.Generated(
-                    time = 1616541545548L,
+                    time = 1783571663408L,
                     codegenVersion = "1.0.23",
                     sourceFile = "frameworks/base/tests/Codegen/src/com/android/codegentest/SampleWithNestedDataClasses.java",
                     inputSignatures = " @android.annotation.NonNull long mBaz2\nclass NestedDataClass3 extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true)")
@@ -291,8 +286,7 @@ public class SampleWithNestedDataClasses {
         public NestedDataClass2(
                 @NonNull String baz) {
             this.mBaz = baz;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mBaz);
+            java.util.Objects.requireNonNull(mBaz);
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -310,12 +304,12 @@ public class SampleWithNestedDataClasses {
             // boolean fieldNameEquals(FieldType otherValue) { ... }
 
             if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
+            if (!(o instanceof NestedDataClass2)) return false;
             @SuppressWarnings("unchecked")
             NestedDataClass2 that = (NestedDataClass2) o;
             //noinspection PointlessBooleanExpression
             return true
-                    && java.util.Objects.equals(mBaz, that.mBaz);
+                    && mBaz.equals(that.mBaz);
         }
 
         @Override
@@ -325,7 +319,7 @@ public class SampleWithNestedDataClasses {
             // int fieldNameHashCode() { ... }
 
             int _hash = 1;
-            _hash = 31 * _hash + java.util.Objects.hashCode(mBaz);
+            _hash = 31 * _hash + mBaz.hashCode();
             return _hash;
         }
 
@@ -342,7 +336,7 @@ public class SampleWithNestedDataClasses {
         @DataClass.Generated.Member
         public int describeContents() { return 0; }
 
-        /** @hide */
+        @Hide
         @SuppressWarnings({"unchecked", "RedundantCast"})
         @DataClass.Generated.Member
         protected NestedDataClass2(@NonNull Parcel in) {
@@ -352,8 +346,7 @@ public class SampleWithNestedDataClasses {
             String baz = in.readString();
 
             this.mBaz = baz;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mBaz);
+            java.util.Objects.requireNonNull(mBaz);
 
             // onConstructed(); // You can define this method to get a callback
         }
@@ -373,7 +366,7 @@ public class SampleWithNestedDataClasses {
         };
 
         @DataClass.Generated(
-                time = 1616541545552L,
+                time = 1783571663411L,
                 codegenVersion = "1.0.23",
                 sourceFile = "frameworks/base/tests/Codegen/src/com/android/codegentest/SampleWithNestedDataClasses.java",
                 inputSignatures = " @android.annotation.NonNull java.lang.String mBaz\nclass NestedDataClass2 extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true)")

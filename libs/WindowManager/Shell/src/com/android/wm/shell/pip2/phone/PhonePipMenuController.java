@@ -20,9 +20,14 @@ import static android.view.WindowManager.SHELL_ROOT_LAYER_PIP;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.PendingIntent;
 import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.Handler;
@@ -32,9 +37,14 @@ import android.view.InsetsState;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewRootImpl;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.protolog.ProtoLog;
+import com.android.wm.shell.R;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.ImeListener;
@@ -44,10 +54,11 @@ import com.android.wm.shell.common.pip.PipBoundsState;
 import com.android.wm.shell.common.pip.PipDisplayLayoutState;
 import com.android.wm.shell.common.pip.PipMediaController;
 import com.android.wm.shell.common.pip.PipMediaController.ActionListener;
+import com.android.wm.shell.common.pip.PipMediaController.MetadataListener;
+import com.android.wm.shell.common.pip.PipMediaController.PlaybackStateListener;
 import com.android.wm.shell.common.pip.PipMenuController;
 import com.android.wm.shell.common.pip.PipUiEventLogger;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
-import com.android.wm.shell.shared.pip.PipFlags;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -101,6 +112,11 @@ public class PhonePipMenuController implements PipMenuController,
          * Called when the PIP requested to show the menu.
          */
         void onPipShowMenu();
+
+        /**
+         * Called when overlay actions change.
+         */
+        default void onOverlayActionsChanged(boolean hasOverlayActions) {}
     }
 
     private final Context mContext;
@@ -115,11 +131,27 @@ public class PhonePipMenuController implements PipMenuController,
 
     private List<RemoteAction> mAppActions;
     private RemoteAction mCloseAction;
+    private RemoteAction mPrimaryAction;
     private List<RemoteAction> mMediaActions;
 
-    private int mMenuState;
-
     private PipMenuView mPipMenuView;
+    @Nullable private PipOverlayMenuView mPipOverlayMenuView;
+
+    private final MetadataListener mMediaMetadataListener =
+            metadata -> {
+                if (mPipMenuView != null) {
+                    mPipMenuView.onMediaMetadataChanged(metadata);
+                }
+            };
+
+    private final PlaybackStateListener mMediaPlaybackStateListener =
+            state -> {
+                if (mPipMenuView != null) {
+                    mPipMenuView.onPlaybackStateChanged(state);
+                }
+            };
+
+    private int mMenuState;
 
     private final PipTaskListener mPipTaskListener;
 
@@ -132,11 +164,26 @@ public class PhonePipMenuController implements PipMenuController,
     @NonNull
     private final DisplayController mDisplayController;
 
-    private final SparseArray<ImeListener> mImeListenersPerDisplay = new SparseArray<>();
+    @VisibleForTesting
+    final SparseArray<ImeListener> mImeListenersPerDisplay = new SparseArray<>();
 
     private SurfaceControl mLeash;
 
     private boolean mIsImeVisible;
+
+    private static final String INTENT_ACTION_SHOW_PIP_MENU =
+            "com.android.wm.shell.pip.SHOW_PIP_MENU";
+
+    private final BroadcastReceiver mSystemActionReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (INTENT_ACTION_SHOW_PIP_MENU.equals(intent.getAction())) {
+                mMainExecutor.execute(() -> showMenu(MENU_STATE_FULL,
+                        mPipBoundsState.getBounds(), false /* allowMenuTimeout */,
+                        false /* willResizeMenu */));
+            }
+        }
+    };
 
     private ActionListener mMediaActionListener = new ActionListener() {
         @Override
@@ -172,11 +219,24 @@ public class PhonePipMenuController implements PipMenuController,
         mPipBoundsState.addOnPipComponentChangedListener(((oldPipComponent, newPipComponent) -> {
             if (mAppActions != null) mAppActions.clear();
             mCloseAction = null;
+            mPrimaryAction = null;
+            if (android.app.Flags.enablePipOverlayActions()) {
+                setOverlayActions(null, null);
+            }
         }));
         mPipTaskListener.addParamsChangedListener(new PipTaskListener.PipParamsChangedCallback() {
             @Override
-            public void onActionsChanged(List<RemoteAction> actions, RemoteAction closeAction) {
-                setAppActions(actions, closeAction);
+            public void onActionsChanged(List<RemoteAction> actions, RemoteAction closeAction,
+                    RemoteAction primaryAction) {
+                setAppActions(actions, closeAction, primaryAction);
+            }
+
+            @Override
+            public void onOverlayActionsChanged(List<RemoteAction> overlayActions,
+                    RemoteAction primaryOverlayAction) {
+                if (android.app.Flags.enablePipOverlayActions()) {
+                    setOverlayActions(overlayActions, primaryOverlayAction);
+                }
             }
         });
         displayInsetsController.addGlobalInsetsChangedListener(
@@ -204,6 +264,13 @@ public class PhonePipMenuController implements PipMenuController,
                     }
                 }
         );
+        mDisplayController.addDisplayWindowListener(
+                new DisplayController.OnDisplaysChangedListener() {
+                    @Override
+                    public void onDisplayRemoved(int displayId) {
+                        mImeListenersPerDisplay.remove(displayId);
+                    }
+                });
     }
 
     public boolean isMenuVisible() {
@@ -217,6 +284,7 @@ public class PhonePipMenuController implements PipMenuController,
     public void attach(SurfaceControl leash) {
         mLeash = leash;
         attachPipMenuView();
+        registerShowPipMenuAction();
     }
 
     /**
@@ -227,6 +295,7 @@ public class PhonePipMenuController implements PipMenuController,
         hideMenu();
         detachPipMenuView();
         mLeash = null;
+        unregisterShowPipMenuAction();
     }
 
     void attachPipMenuView() {
@@ -235,8 +304,13 @@ public class PhonePipMenuController implements PipMenuController,
             detachPipMenuView();
         }
         final Context uiContext = mPipDisplayLayoutState.getCurrentUiContext();
-        mPipMenuView = new PipMenuView(uiContext, this, mMainExecutor, mMainHandler,
-                mPipUiEventLogger);
+        if (android.app.Flags.enablePipUmoExperience() && mPrimaryAction != null) {
+            mPipMenuView = new PipUmoMenuView(uiContext, this, mMainExecutor, mMainHandler,
+                    mPipUiEventLogger);
+        } else {
+            mPipMenuView = new StandardPipMenuView(uiContext, this, mMainExecutor, mMainHandler,
+                    mPipUiEventLogger);
+        }
         mPipMenuView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
@@ -269,8 +343,21 @@ public class PhonePipMenuController implements PipMenuController,
 
         mSystemWindows.addView(mPipMenuView,
                 getPipMenuLayoutParams(uiContext, MENU_WINDOW_TITLE, 0 /* width */, 0 /* height */),
-                mPipDisplayLayoutState.getDisplayId(), SHELL_ROOT_LAYER_PIP);
+                mPipDisplayLayoutState.getDisplayId(), SHELL_ROOT_LAYER_PIP,
+                android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()
+                        ? mPipTransitionState.getPipTaskToken() : null);
         setShellRootAccessibilityWindow();
+
+        if (android.app.Flags.enablePipOverlayActions()) {
+            mPipOverlayMenuView = mPipMenuView.findViewById(R.id.pip_overlay_menu);
+            if (mPipOverlayMenuView != null) {
+                android.app.PictureInPictureParams params =
+                        mPipTaskListener.getPictureInPictureParams();
+                if (params != null) {
+                    setOverlayActions(params.getOverlayActions(), params.getPrimaryOverlayAction());
+                }
+            }
+        }
 
         // Make sure the initial actions are set
         updateMenuActions();
@@ -283,6 +370,7 @@ public class PhonePipMenuController implements PipMenuController,
 
         mSystemWindows.removeView(mPipMenuView);
         mPipMenuView = null;
+        mPipOverlayMenuView = null;
     }
 
     /**
@@ -291,6 +379,14 @@ public class PhonePipMenuController implements PipMenuController,
      */
     @Override
     public void updateMenuBounds(Rect destinationBounds) {
+        if (mPipMenuView == null || destinationBounds == null) return;
+        // Avoid unnecessary updateViewLayout call if bounds stays the same.
+        ViewGroup.LayoutParams lp = mPipMenuView.getLayoutParams();
+        if (lp != null
+                && lp.width == destinationBounds.width()
+                && lp.height == destinationBounds.height()) {
+            return;
+        }
         mSystemWindows.updateViewLayout(mPipMenuView,
                 getPipMenuLayoutParams(mContext, MENU_WINDOW_TITLE, destinationBounds.width(),
                         destinationBounds.height()));
@@ -320,6 +416,13 @@ public class PhonePipMenuController implements PipMenuController,
     }
 
     /**
+     * @return the {@link PipMediaController} associated with this controller.
+     */
+    public PipMediaController getMediaController() {
+        return mMediaController;
+    }
+
+    /**
      * When other components requests the menu controller directly to show the menu, we must
      * first fire off the request to the other listeners who will then propagate the call
      * back to the controller with the right parameters.
@@ -333,27 +436,27 @@ public class PhonePipMenuController implements PipMenuController,
      * Similar to {@link #showMenu(int, Rect, boolean, boolean)} but only show the menu
      * upon PiP window transition is finished.
      */
-    public void showMenuWithPossibleDelay(int menuState, Rect stackBounds, boolean allowMenuTimeout,
+    public void showMenuWithPossibleDelay(int menuState, Rect bounds, boolean allowMenuTimeout,
             boolean willResizeMenu) {
         if (willResizeMenu) {
             // hide all visible controls including close button and etc. first, this is to ensure
             // menu is totally invisible during the transition to eliminate unpleasant artifacts
             fadeOutMenu();
         }
-        showMenuInternal(menuState, stackBounds, allowMenuTimeout, willResizeMenu,
+        showMenuInternal(menuState, bounds, allowMenuTimeout, willResizeMenu,
                 willResizeMenu /* withDelay=willResizeMenu here */);
     }
 
     /**
      * Shows the menu activity immediately.
      */
-    public void showMenu(int menuState, Rect stackBounds, boolean allowMenuTimeout,
+    public void showMenu(int menuState, Rect bounds, boolean allowMenuTimeout,
             boolean willResizeMenu) {
-        showMenuInternal(menuState, stackBounds, allowMenuTimeout, willResizeMenu,
+        showMenuInternal(menuState, bounds, allowMenuTimeout, willResizeMenu,
                 false /* withDelay */);
     }
 
-    private void showMenuInternal(int menuState, Rect stackBounds, boolean allowMenuTimeout,
+    private void showMenuInternal(int menuState, Rect bounds, boolean allowMenuTimeout,
             boolean willResizeMenu, boolean withDelay) {
         if (DEBUG) {
             ProtoLog.d(ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
@@ -371,11 +474,11 @@ public class PhonePipMenuController implements PipMenuController,
         }
 
         // Sync the menu bounds before showing it in case it is out of sync.
-        movePipMenu(null /* pipLeash */, null /* transaction */, stackBounds,
+        movePipMenu(null /* pipLeash */, null /* transaction */, bounds,
                 PipMenuController.ALPHA_NO_CHANGE);
-        updateMenuBounds(stackBounds);
+        updateMenuBounds(bounds);
 
-        mPipMenuView.showMenu(menuState, stackBounds, allowMenuTimeout, willResizeMenu, withDelay);
+        mPipMenuView.showMenu(menuState, bounds, allowMenuTimeout, willResizeMenu, withDelay);
     }
 
     /**
@@ -484,7 +587,7 @@ public class PhonePipMenuController implements PipMenuController,
                     Debug.getCallers(5, "    "));
         }
         if (isMenuVisible) {
-            mPipMenuView.hideMenu(resize, animationType);
+            mPipMenuView.hideMenu(null, true, resize, animationType);
         }
     }
 
@@ -505,11 +608,66 @@ public class PhonePipMenuController implements PipMenuController,
     /**
      * Sets the menu actions to the actions provided by the current PiP menu.
      */
-    @Override
     public void setAppActions(List<RemoteAction> appActions, RemoteAction closeAction) {
+        setAppActions(appActions, closeAction, null);
+    }
+
+    /**
+     * Sets the menu actions to the actions provided by the current PiP menu.
+     */
+    @Override
+    public void setAppActions(List<RemoteAction> appActions, RemoteAction closeAction,
+            RemoteAction primaryAction) {
         mAppActions = appActions;
         mCloseAction = closeAction;
+        mPrimaryAction = primaryAction;
         updateMenuActions();
+    }
+
+    /**
+     * Sets the overlay actions on the overlay menu view.
+     */
+    public void setOverlayActions(@Nullable List<RemoteAction> overlayActions,
+            @Nullable RemoteAction primaryOverlayAction) {
+        if (!android.app.Flags.enablePipOverlayActions()) {
+            return;
+        }
+        if (mPipOverlayMenuView != null) {
+            mPipOverlayMenuView.setOverlayActions(overlayActions, primaryOverlayAction);
+        }
+        if (mPipMenuView != null) {
+            final boolean hasOverlayActions = hasOverlayActions();
+            mPipMenuView.onOverlayActionsChanged(hasOverlayActions);
+            setShellRootAccessibilityWindow();
+            if (hasOverlayActions) {
+                updateMenuBounds(mPipBoundsState.getBounds());
+            }
+            View settingsButton = mPipMenuView.findViewById(R.id.settings);
+            if (settingsButton != null) {
+                if (hasOverlayActions) {
+                    settingsButton.setVisibility(View.GONE);
+                } else {
+                    settingsButton.setVisibility(View.VISIBLE);
+                }
+            }
+            mListeners.forEach(l -> l.onOverlayActionsChanged(hasOverlayActions));
+        }
+    }
+
+    /**
+     * @return whether the overlay actions are present and active.
+     */
+    boolean hasOverlayActions() {
+        return android.app.Flags.enablePipOverlayActions()
+                && mPipOverlayMenuView != null
+                && mPipOverlayMenuView.hasOverlayActions();
+    }
+
+    /** Hides the overlay menu instantly. */
+    void hideOverlayMenu() {
+        if (hasOverlayActions() && mPipOverlayMenuView != null) {
+            mPipOverlayMenuView.setVisibility(View.GONE);
+        }
     }
 
     void onPipExpand() {
@@ -524,12 +682,6 @@ public class PhonePipMenuController implements PipMenuController,
      * @return the best set of actions to show in the PiP menu.
      */
     private List<RemoteAction> resolveMenuActions() {
-        // If UMO Experience is enabled, default to MediaSession actions if present.
-        // Note that mMediaActions can be pulled asynchronously, we use the active media session
-        // check here instead.
-        if (PipFlags.isPipUmoExperienceEnabled() && mMediaController.hasActiveMediaSession()) {
-            return mMediaActions;
-        }
         if (isValidActions(mAppActions)) {
             return mAppActions;
         }
@@ -541,8 +693,16 @@ public class PhonePipMenuController implements PipMenuController,
      */
     private void updateMenuActions() {
         if (mPipMenuView != null) {
-            mPipMenuView.setActions(mPipBoundsState.getBounds(), resolveMenuActions(),
-                    mCloseAction);
+            boolean useUmo = android.app.Flags.enablePipUmoExperience()
+                    && mPrimaryAction != null;
+            if (useUmo != (mPipMenuView instanceof PipUmoMenuView)) {
+                // attachPipMenuView will handle detaching the current view and creating the
+                // new one.
+                attachPipMenuView();
+                return;
+            }
+            mPipMenuView.setActions(mPipBoundsState.getBounds(),
+                    resolveMenuActions(), mCloseAction, mPrimaryAction);
         }
     }
 
@@ -550,7 +710,7 @@ public class PhonePipMenuController implements PipMenuController,
      * Returns whether the set of actions are valid.
      */
     private static boolean isValidActions(List<?> actions) {
-        return actions != null && actions.size() > 0;
+        return actions != null && !actions.isEmpty();
     }
 
     /**
@@ -571,10 +731,14 @@ public class PhonePipMenuController implements PipMenuController,
                 // Once visible, start listening for media action changes. This call will trigger
                 // the menu actions to be updated again.
                 mMediaController.addActionListener(mMediaActionListener);
+                mMediaController.addMetadataListener(mMediaMetadataListener);
+                mMediaController.addPlaybackStateListener(mMediaPlaybackStateListener);
             } else {
                 // Once hidden, stop listening for media action changes. This call will trigger
                 // the menu actions to be updated again.
                 mMediaController.removeActionListener(mMediaActionListener);
+                mMediaController.removeMetadataListener(mMediaMetadataListener);
+                mMediaController.removePlaybackStateListener(mMediaPlaybackStateListener);
             }
 
             // Do not grant focus if IME is visible, which can cause the focus being granted
@@ -597,6 +761,11 @@ public class PhonePipMenuController implements PipMenuController,
     }
 
     private void setShellRootAccessibilityWindow() {
+        if (hasOverlayActions()) {
+            mSystemWindows.setShellRootAccessibilityWindow(0, SHELL_ROOT_LAYER_PIP,
+                    mPipMenuView);
+            return;
+        }
         switch (mMenuState) {
             case MENU_STATE_NONE:
                 mSystemWindows.setShellRootAccessibilityWindow(0, SHELL_ROOT_LAYER_PIP, null);
@@ -611,15 +780,15 @@ public class PhonePipMenuController implements PipMenuController,
     /**
      * Handles a pointer event sent from pip input consumer.
      */
-    void handlePointerEvent(MotionEvent ev) {
+    boolean handlePointerEvent(MotionEvent ev) {
         if (mPipMenuView == null) {
-            return;
+            return false;
         }
 
         if (ev.isTouchEvent()) {
-            mPipMenuView.dispatchTouchEvent(ev);
+            return mPipMenuView.dispatchTouchEvent(ev);
         } else {
-            mPipMenuView.dispatchGenericMotionEvent(ev);
+            return mPipMenuView.dispatchGenericMotionEvent(ev);
         }
     }
 
@@ -630,19 +799,60 @@ public class PhonePipMenuController implements PipMenuController,
             case PipTransitionState.ENTERED_PIP:
                 attach(mPipTransitionState.getPinnedTaskLeash());
                 break;
+            case PipTransitionState.EXITING_PIP:
+                if (hasOverlayActions()) {
+                    mPipOverlayMenuView.setVisibility(View.GONE);
+                }
+                break;
             case PipTransitionState.EXITED_PIP:
                 detach();
                 break;
             case PipTransitionState.CHANGED_PIP_BOUNDS:
                 hideMenu();
+                if (hasOverlayActions()) {
+                    updateMenuBounds(mPipBoundsState.getBounds());
+                    if (mPipOverlayMenuView != null
+                            && mPipOverlayMenuView.getVisibility() != View.VISIBLE) {
+                        mPipOverlayMenuView.setAlpha(0f);
+                        mPipOverlayMenuView.setVisibility(View.VISIBLE);
+                        mPipOverlayMenuView.animate().alpha(1f).setDuration(250).start();
+                    }
+                }
                 break;
             case PipTransitionState.CHANGING_PIP_BOUNDS:
                 hideMenu();
+                if (mPipOverlayMenuView != null
+                        && hasOverlayActions()
+                        && isResizeTransition(extra)) {
+                    mPipOverlayMenuView.setVisibility(View.GONE);
+                }
                 break;
             case PipTransitionState.SCHEDULED_BOUNDS_CHANGE:
                 hideMenu();
+                if (mPipOverlayMenuView != null
+                        && hasOverlayActions()
+                        && isResizeTransition(extra)) {
+                    mPipOverlayMenuView.setVisibility(View.GONE);
+                }
                 break;
         }
+    }
+
+    private boolean isResizeTransition(@Nullable Bundle extra) {
+        if (extra == null) {
+            return false;
+        }
+        if (extra.getBoolean(PipTransition.PIP_IS_DISPLAY_CHANGE, false)) {
+            return true;
+        }
+        Rect destinationBounds = extra.getParcelable(
+                PipTransition.PIP_DESTINATION_BOUNDS, Rect.class);
+        if (destinationBounds == null) {
+            return false;
+        }
+        Rect currentBounds = mPipBoundsState.getBounds();
+        return destinationBounds.width() != currentBounds.width()
+                || destinationBounds.height() != currentBounds.height();
     }
 
     void dump(PrintWriter pw, String prefix) {
@@ -651,5 +861,52 @@ public class PhonePipMenuController implements PipMenuController,
         pw.println(innerPrefix + "mMenuState=" + mMenuState);
         pw.println(innerPrefix + "mPipMenuView=" + mPipMenuView);
         pw.println(innerPrefix + "mListeners=" + mListeners.size());
+    }
+
+    private void registerShowPipMenuAction() {
+        if (!android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            return;
+        }
+        mContext.registerReceiver(mSystemActionReceiver,
+                new IntentFilter(INTENT_ACTION_SHOW_PIP_MENU),
+                Context.RECEIVER_NOT_EXPORTED);
+
+        final Intent intent = new Intent(INTENT_ACTION_SHOW_PIP_MENU)
+                .setPackage(mContext.getPackageName());
+        final PendingIntent pendingIntent = PendingIntent.getBroadcast(
+                mContext, 0, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        final CharSequence label = mContext.getString(R.string.pip_menu_accessibility_title);
+        final RemoteAction showPipMenuAction = new RemoteAction(
+                Icon.createWithResource(mContext,
+                        com.android.internal.R.drawable.ic_info),
+                label,
+                label,
+                pendingIntent
+        );
+
+        final AccessibilityManager a11yManager = mContext.getSystemService(
+                AccessibilityManager.class);
+        if (a11yManager != null) {
+            a11yManager.registerSystemAction(showPipMenuAction, WindowManager.SYSTEM_ACTION_PIP);
+        }
+    }
+
+    private void unregisterShowPipMenuAction() {
+        if (!android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            return;
+        }
+        try {
+            mContext.unregisterReceiver(mSystemActionReceiver);
+        } catch (IllegalArgumentException e) {
+            // Receiver not registered, ignore
+        }
+
+        final AccessibilityManager a11yManager = mContext.getSystemService(
+                AccessibilityManager.class);
+        if (a11yManager != null) {
+            a11yManager.unregisterSystemAction(WindowManager.SYSTEM_ACTION_PIP);
+        }
     }
 }

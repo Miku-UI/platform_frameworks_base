@@ -17,11 +17,9 @@
 package com.android.server.broadcastradio.aidl;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.anyInt;
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.anyLong;
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.doAnswer;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 
 import android.annotation.Nullable;
-import android.app.compat.CompatChanges;
 import android.hardware.broadcastradio.Alert;
 import android.hardware.broadcastradio.AlertArea;
 import android.hardware.broadcastradio.AlertCategory;
@@ -47,7 +45,6 @@ import android.hardware.broadcastradio.Properties;
 import android.hardware.broadcastradio.Result;
 import android.hardware.broadcastradio.VendorKeyValue;
 import android.hardware.radio.Announcement;
-import android.hardware.radio.Flags;
 import android.hardware.radio.ProgramList;
 import android.hardware.radio.ProgramSelector;
 import android.hardware.radio.RadioAlert;
@@ -55,8 +52,6 @@ import android.hardware.radio.RadioManager;
 import android.hardware.radio.RadioMetadata;
 import android.hardware.radio.UniqueProgramIdentifier;
 import android.os.ServiceSpecificException;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -69,7 +64,6 @@ import com.google.common.truth.Expect;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
-import org.mockito.stubbing.Answer;
 
 import java.util.List;
 import java.util.Map;
@@ -260,47 +254,40 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
 
     @Override
     protected void initializeSession(StaticMockitoSessionBuilder builder) {
-        builder.spyStatic(CompatChanges.class);
+        builder.mockStatic(ConversionUtils.RadioVersionWrapper.class);
     }
 
     @Before
     public void setUp() {
-        doAnswer((Answer<Boolean>) invocationOnMock -> {
-                    long changeId = invocationOnMock.getArgument(0);
-                    int uid = invocationOnMock.getArgument(1);
-                    if (uid == V_APP_UID) {
-                        return changeId == ConversionUtils.RADIO_V_VERSION_REQUIRED
-                                || changeId == ConversionUtils.RADIO_U_VERSION_REQUIRED;
-                    } else if (uid == U_APP_UID) {
-                        return changeId == ConversionUtils.RADIO_U_VERSION_REQUIRED;
-                    }
-                    return false;
-                }
-        ).when(() -> CompatChanges.isChangeEnabled(anyLong(), anyInt()));
+        doReturn(false).when(() -> ConversionUtils.RadioVersionWrapper.isAtLeastU(anyInt()));
+        doReturn(false).when(() -> ConversionUtils.RadioVersionWrapper.isAtLeastV(anyInt()));
+        doReturn(true).when(() -> ConversionUtils.RadioVersionWrapper.isAtLeastV(V_APP_UID));
+        doReturn(true).when(() -> ConversionUtils.RadioVersionWrapper.isAtLeastU(V_APP_UID));
+        doReturn(true).when(() -> ConversionUtils.RadioVersionWrapper.isAtLeastU(U_APP_UID));
     }
 
     @Test
     public void isAtLeastU_withLowerSdkVersion_returnsFalse() {
         expect.withMessage("Target SDK version of T")
-                .that(ConversionUtils.isAtLeastU(T_APP_UID)).isFalse();
+                .that(ConversionUtils.RadioVersionWrapper.isAtLeastU(T_APP_UID)).isFalse();
     }
 
     @Test
     public void isAtLeastU_withUSdkVersion_returnsTrue() {
         expect.withMessage("Target SDK version of U")
-                .that(ConversionUtils.isAtLeastU(U_APP_UID)).isTrue();
+                .that(ConversionUtils.RadioVersionWrapper.isAtLeastU(U_APP_UID)).isTrue();
     }
 
     @Test
     public void isAtLeastV_withLowerSdkVersion_returnsFalse() {
         expect.withMessage("Target SDK version U lower than V")
-                .that(ConversionUtils.isAtLeastV(U_APP_UID)).isFalse();
+                .that(ConversionUtils.RadioVersionWrapper.isAtLeastV(U_APP_UID)).isFalse();
     }
 
     @Test
     public void isAtLeastV_withVSdkVersion_returnsTrue() {
         expect.withMessage("Target SDK version of V not lower than V")
-                .that(ConversionUtils.isAtLeastV(V_APP_UID)).isTrue();
+                .that(ConversionUtils.RadioVersionWrapper.isAtLeastV(V_APP_UID)).isTrue();
     }
 
     @Test
@@ -683,7 +670,6 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HD_RADIO_EMERGENCY_ALERT_SYSTEM)
     public void programInfoFromHalProgramInfo_withAlertMessageAndFlagEnabled() {
         android.hardware.broadcastradio.ProgramSelector halHdSelector =
                 AidlTestUtils.makeHalSelector(TEST_HAL_HD_STATION_EXT_ID,
@@ -698,24 +684,6 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
 
         expect.withMessage("Alert of converted HD program info with alert and enabled flag")
                 .that(programInfo.getAlert()).isEqualTo(TEST_ALERT);
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_HD_RADIO_EMERGENCY_ALERT_SYSTEM)
-    public void programInfoFromHalProgramInfo_withAlertMessageAndFlagDisabled() {
-        android.hardware.broadcastradio.ProgramSelector halHdSelector =
-                AidlTestUtils.makeHalSelector(TEST_HAL_HD_STATION_EXT_ID,
-                        new ProgramIdentifier[]{});
-        ProgramInfo halHdProgramInfo = AidlTestUtils.makeHalProgramInfo(halHdSelector,
-                TEST_HAL_HD_STATION_EXT_ID, TEST_HAL_HD_FM_FREQUENCY_ID, TEST_SIGNAL_QUALITY,
-                new ProgramIdentifier[]{}, new Metadata[]{});
-        halHdProgramInfo.emergencyAlert = TEST_HAL_ALERT;
-
-        RadioManager.ProgramInfo programInfo =
-                ConversionUtils.programInfoFromHalProgramInfo(halHdProgramInfo);
-
-        expect.withMessage("Alert of converted HD program info with alert and disabled flag")
-                .that(programInfo.getAlert()).isNull();
     }
 
     @Test
@@ -1084,7 +1052,6 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HD_RADIO_EMERGENCY_ALERT_SYSTEM)
     public void radioAlertFromHalAlert() {
         RadioAlert convertedAlert = ConversionUtils.radioAlertFromHalAlert(TEST_HAL_ALERT);
 
@@ -1093,7 +1060,6 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HD_RADIO_EMERGENCY_ALERT_SYSTEM)
     public void radioAlertFromHalAlert_withLowThanFourCoordinates() {
         Polygon invalidPolygon = createHalPolygon(List.of(
                 TEST_POLYGON_COORDINATE_START, new RadioAlert.Coordinate(38.34, -119.95),
@@ -1113,7 +1079,6 @@ public final class ConversionUtilsTest extends ExtendedRadioMockitoTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HD_RADIO_EMERGENCY_ALERT_SYSTEM)
     public void radioAlertFromHalAlert_withDifferentFirstAndLastCoordinate() {
         Polygon invalidPolygon = createHalPolygon(List.of(
                 TEST_POLYGON_COORDINATE_START, new RadioAlert.Coordinate(38.34, -119.95),

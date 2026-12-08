@@ -16,13 +16,9 @@
 
 package android.view;
 
-import static com.android.server.display.feature.flags.Flags.FLAG_FRAME_RATE_MAPPING_API;
-
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.os.Parcelable.Creator;
 
 import java.util.Objects;
 
@@ -32,7 +28,7 @@ import java.util.Objects;
  * For example, if the velocity is greater than 300 dp (density-independent pixels) per second,
  * then we need frame rate to be 120 to ensure the smoothness.
  */
-@FlaggedApi(FLAG_FRAME_RATE_MAPPING_API)
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class FrameRateVelocityPoint implements Parcelable {
     private final float mFramePerSecond;
     private final float mDpPerSecond;

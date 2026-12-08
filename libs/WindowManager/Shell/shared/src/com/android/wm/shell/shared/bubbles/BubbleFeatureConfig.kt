@@ -27,6 +27,21 @@ interface BubbleFeatureConfig {
      */
     fun areAppBubblesSupported(): Boolean
 
-    /** Returns {@code true} if the scrim can be shown. */
+    /**
+     * Returns {@code true} if the expanded bubble is pinned by default. When a bubble is pinned, it
+     * does not collapse when the user taps outside the bubble. Instead, the user must use an UI
+     * affordance to collapse the bubble. This allows the user to easily switch between a bubble and
+     * other windows without the bubble collapsing.
+     */
+    fun isPinningEnabled(displayId: Int): Boolean
+
+    /** Returns {@code true} if the scrim can be shown when the bubble is expanded. */
     fun isScrimEnabled(displayId: Int): Boolean
+
+    /**
+     * Returns {@code true} if the bubble bar expanded view should have a focus outline. The focus
+     * outline should be applied if the display supports desktop windowing and the scrim is not
+     * present.
+     */
+    fun isFocusOutlineEnabled(displayId: Int): Boolean
 }

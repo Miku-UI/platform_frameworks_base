@@ -67,6 +67,7 @@ import java.util.Map;
 /**
  * ResolverListController Test.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 public class ResolverListControllerTest {
 
@@ -293,8 +294,6 @@ public class ResolverListControllerTest {
     }
 
     @Test
-    @android.platform.test.annotations.RequiresFlagsEnabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testFilterIneligibleActivities_usesGetUid() {
         int pccUid = android.os.Process.FIRST_PCC_UID + 5;
         int appUid = android.os.Process.FIRST_APPLICATION_UID + 5;

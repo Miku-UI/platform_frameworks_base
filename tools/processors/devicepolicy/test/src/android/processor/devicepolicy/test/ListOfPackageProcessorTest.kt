@@ -19,6 +19,7 @@ package android.processor.devicepolicy.test
 import android.processor.devicepolicy.protos.PolicyMetadataList
 import android.processor.devicepolicy.protos.TypeSpecificPolicyMetadata.ListPolicyMetadata
 import com.google.common.truth.Truth.assertThat
+import com.google.protobuf.TextFormat
 import org.junit.Test
 
 class ListOfPackageProcessorTest {
@@ -26,7 +27,73 @@ class ListOfPackageProcessorTest {
     private val compiler = PolicyIdentifierCompiler()
 
     companion object {
-        const val ALLOWED_DPC_TYPES_SNIPPET = PolicyIdentifierCompiler.ALLOWED_DPC_TYPES_SNIPPET
+        const val ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET =
+            PolicyIdentifierCompiler.ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
+    }
+
+    @Test
+    fun test_simplePackageListPolicy_generatesCorrectProto() {
+        val generatedProto =
+            compiler.compileExpectSuccess(
+                """
+                    /** Test policy for Package List */
+                    @ListOfPackagePolicyDefinition(
+                            base = @PolicyDefinition(
+                                    allowedScopes = { 1 },
+                                    affectedResource = 1,
+                                    requiredPermission = "android.permission.MANAGE_POLICY_SIMPLE_PACKAGE_LIST",
+                                    requiredCrossUserPermission = "android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL",
+                                    allowedDpcTypes = @AllowedDpcTypes(
+                                            deviceOwner = ALLOWED,
+                                            managedProfileOwnerOfOrganizationOwnedDevice = DISALLOWED,
+                                            managedProfileOwnerOfPersonalOwnedDevice = DISALLOWED,
+                                            fullUserProfileOwner = DISALLOWED),
+                                    allowedRoles = @AllowedRoles(deviceController = DISALLOWED)
+                            ),
+                            emptyListAllowed = false,
+                            resolutionMechanism = @ListResolutionMechanism(custom = true)
+                    )
+                    public static final PolicyIdentifier<List<PackageIdentifier>> SIMPLE_PACKAGE_LIST_POLICY =
+                            new SimplePolicyIdentifier<>("SIMPLE_PACKAGE_LIST_POLICY");
+                """
+            )
+
+        val expectedProtoText =
+            """
+                policy_metadata {
+                  identifier {
+                    field_name: "SIMPLE_PACKAGE_LIST_POLICY"
+                    class_name: "PolicyIdentifier"
+                    package_name: "android.app.admin"
+                  }
+                  type {
+                    class_name: "List<android.app.admin.PackageIdentifier>"
+                    package_name: "java.util"
+                  }
+                  documentation: "Test policy for Package List"
+                  type_specific_metadata {
+                    list_metadata {
+                      package_metadata {
+                      }
+                      resolution_mechanism {
+                        custom: true
+                      }
+                      max_list_length: 10000
+                    }
+                  }
+                  allowed_scopes: POLICY_SCOPE_USER
+                  affected_resource: RESOURCE_DEVICE_WIDE
+                  required_permission: "android.permission.MANAGE_POLICY_SIMPLE_PACKAGE_LIST"
+                  required_cross_user_permission: "android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL"
+                  allowed_dpc_types: DPC_TYPE_DEVICE_OWNER
+                  apply_on_full_users_only: false
+                }
+            """
+
+        com.google.common.truth.extensions.proto.ProtoTruth.assertThat(
+                generatedProto.policyMetadataList
+            )
+            .isEqualTo(expectedProtoText.parsePolicyMetadataList())
     }
 
     @Test
@@ -38,7 +105,7 @@ class ListOfPackageProcessorTest {
                         base = @PolicyDefinition(
                             allowedScopes = { POLICY_SCOPE_USER },
                             affectedResource = RESOURCE_DEVICE_WIDE,
-                            $ALLOWED_DPC_TYPES_SNIPPET
+                            $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         resolutionMechanism = @ListResolutionMechanism(
                             custom=true,
@@ -46,7 +113,7 @@ class ListOfPackageProcessorTest {
                         )
                 )
                 public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "Only one resolution mechanism can be selected",
         )
@@ -61,12 +128,12 @@ class ListOfPackageProcessorTest {
                         base = @PolicyDefinition(
                             allowedScopes = { POLICY_SCOPE_USER },
                             affectedResource = RESOURCE_DEVICE_WIDE,
-                            $ALLOWED_DPC_TYPES_SNIPPET
+                            $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                         ),
                         resolutionMechanism = @ListResolutionMechanism()
                 )
                 public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
-                    new PolicyIdentifier<>("POLICY_KEY");
+                    new SimplePolicyIdentifier<>("POLICY_KEY");
             """,
             expectedError = "Resolution mechanism can not be empty",
         )
@@ -83,12 +150,12 @@ class ListOfPackageProcessorTest {
                                 base = @PolicyDefinition(
                                     allowedScopes = { POLICY_SCOPE_USER },
                                     affectedResource = RESOURCE_DEVICE_WIDE,
-                                    $ALLOWED_DPC_TYPES_SNIPPET
+                                    $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                                 ),
                                 resolutionMechanism = @ListResolutionMechanism(custom=true)
                         )
                         public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
-                            new PolicyIdentifier<>("POLICY_KEY");
+                            new SimplePolicyIdentifier<>("POLICY_KEY");
                     """
                 )
                 .getListResolutionMechanism()
@@ -110,12 +177,12 @@ class ListOfPackageProcessorTest {
                                 base = @PolicyDefinition(
                                     allowedScopes = { POLICY_SCOPE_USER },
                                     affectedResource = RESOURCE_DEVICE_WIDE,
-                                    $ALLOWED_DPC_TYPES_SNIPPET
+                                    $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
                                 ),
                                 resolutionMechanism = @ListResolutionMechanism(union=true)
                         )
                         public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
-                            new PolicyIdentifier<>("POLICY_KEY");
+                            new SimplePolicyIdentifier<>("POLICY_KEY");
                     """
                 )
                 .getListResolutionMechanism()
@@ -126,11 +193,63 @@ class ListOfPackageProcessorTest {
         assertThat(generatedResolutionMechanism).isEqualTo(expectedResolutionMechanism)
     }
 
+    @Test
+    fun test_maxListLength_addedToTextProto() {
+        val generatedMaxListLength =
+            compiler
+                .compileExpectSuccess(
+                    """
+                        /** maxListLength */
+                        @ListOfPackagePolicyDefinition(
+                                base = @PolicyDefinition(
+                                    allowedScopes = { POLICY_SCOPE_USER },
+                                    affectedResource = RESOURCE_DEVICE_WIDE,
+                                    $ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET
+                                ),
+                                resolutionMechanism = @ListResolutionMechanism(union=true),
+                                maxListLength = 10
+                        )
+                        public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
+                            new SimplePolicyIdentifier<>("POLICY_KEY");
+                    """
+                )
+                .getListMetadata()
+                ?.maxListLength
+
+        assertThat(generatedMaxListLength).isEqualTo(10)
+    }
+
+    @Test
+    fun test_defaultMaxListLength_is10000() {
+        val generatedMaxListLength =
+            compiler
+                .compileExpectSuccess(
+                    """
+                        /** Default max list length.  */
+                        @ListOfPackagePolicyDefinition(
+                                base = @PolicyDefinition(
+                                    allowedScopes = { POLICY_SCOPE_USER },
+                                    affectedResource = RESOURCE_DEVICE_WIDE,
+                                    ${ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET}
+                                ),
+                                resolutionMechanism = @ListResolutionMechanism(union=true)
+                        )
+                        public static final PolicyIdentifier<List<PackageIdentifier>> POLICY_KEY =
+                            new SimplePolicyIdentifier<>("POLICY_KEY");
+                    """
+                )
+                .getListMetadata()
+                ?.maxListLength
+
+        assertThat(generatedMaxListLength).isEqualTo(10000)
+    }
+
+    private fun PolicyMetadataList.getListMetadata(): ListPolicyMetadata? =
+        this.getPolicyMetadataList()?.getOrNull(0)?.getTypeSpecificMetadata()?.getListMetadata()
+
     private fun PolicyMetadataList.getListResolutionMechanism():
-        ListPolicyMetadata.ResolutionMechanism? =
-        this.getPolicyMetadataList()
-            ?.getOrNull(0)
-            ?.getTypeSpecificMetadata()
-            ?.getListMetadata()
-            ?.getResolutionMechanism()
+        ListPolicyMetadata.ResolutionMechanism? = this.getListMetadata()?.getResolutionMechanism()
+
+    private fun CharSequence.parsePolicyMetadataList() =
+        TextFormat.parse(this, PolicyMetadataList::class.java).policyMetadataList
 }

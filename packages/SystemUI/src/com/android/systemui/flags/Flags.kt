@@ -134,10 +134,6 @@ object Flags {
     // TODO(b/311222557): Tracking bug
     val ROAMING_INDICATOR_VIA_DISPLAY_INFO = releasedFlag("roaming_indicator_via_display_info")
 
-    // TODO(b/308138154): Tracking bug
-    val FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS =
-        releasedFlag("filter_provisioning_network_subscriptions")
-
     // TODO(b/293863612): Tracking Bug
     @JvmField
     val INCOMPATIBLE_CHARGING_BATTERY_ICON = releasedFlag("incompatible_charging_battery_icon")
@@ -161,12 +157,6 @@ object Flags {
 
     // TODO(b/293380347): Tracking Bug
     @JvmField val COLOR_FIDELITY = unreleasedFlag("color_fidelity")
-
-    // TODO(b/254512654): Tracking Bug
-    @JvmField val DREAM_MEDIA_COMPLICATION = unreleasedFlag("dream_media_complication")
-
-    // TODO(b/254512673): Tracking Bug
-    @JvmField val DREAM_MEDIA_TAP_TO_OPEN = unreleasedFlag("dream_media_tap_to_open")
 
     // 1000 - dock
     val SIMULATE_DOCK_THROUGH_CHARGING = releasedFlag("simulate_dock_through_charging")

@@ -16,11 +16,14 @@
 
 package android.app;
 
+import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemService;
+import android.annotation.WorkerThread;
 import android.content.Context;
 import android.content.om.FabricatedOverlay;
 import android.content.theming.IThemeChangedCallback;
@@ -29,14 +32,18 @@ import android.content.theming.IThemeSettingsCallback;
 import android.content.theming.ThemeInfo;
 import android.content.theming.ThemeSettings;
 import android.graphics.Color;
+import android.os.Binder;
 import android.os.FabricatedOverlayInternalEntry;
+import android.os.Looper;
 import android.os.RemoteException;
-import android.os.ServiceManager;
+import android.util.Log;
 import android.util.TypedValue;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
 
 /**
@@ -52,23 +59,91 @@ import java.util.Map;
  *
  * <p>To obtain an instance of this class, use {@link Context#getSystemService(Class)} with
  * {@link ThemeManager}.
- *
- * @hide
  */
+@Hide
 @SystemService(Context.THEME_SERVICE)
 @FlaggedApi(android.server.Flags.FLAG_ENABLE_THEME_SERVICE)
 public class ThemeManager {
     private final IThemeManager mService;
 
+    private final Map<OnThemeSettingsChangedListener, ThemeSettingsCallbackWrapper>
+            mSettingsCallbacks = new HashMap<>();
+    private final Map<OnThemeChangedListener, ThemeChangedCallbackWrapper>
+            mThemeCallbacks = new HashMap<>();
+
+    @Hide
+    public ThemeManager(IThemeManager service) {
+        mService = service;
+    }
+
     /**
-     * @hide
+     * Listener for monitoring changes to the theme settings.
      */
-    public ThemeManager() {
-        try {
-            mService = IThemeManager.Stub.asInterface(
-                    ServiceManager.getServiceOrThrow(Context.THEME_SERVICE));
-        } catch (ServiceManager.ServiceNotFoundException e) {
-            throw new RuntimeException(e);
+    @Hide
+    public interface OnThemeSettingsChangedListener {
+        /**
+         * Called when the theme settings have changed.
+         *
+         * @param oldSettings The previous theme settings.
+         * @param newSettings The new theme settings.
+         */
+        void onThemeSettingsChanged(@Nullable ThemeSettings oldSettings,
+                @Nullable ThemeSettings newSettings);
+    }
+
+    /**
+     * Listener for monitoring changes to the active theme info.
+     */
+    @Hide
+    public interface OnThemeChangedListener {
+        /**
+         * Called when the active theme has changed.
+         *
+         * @param themeInfo The new theme info.
+         */
+        void onThemeChanged(@NonNull ThemeInfo themeInfo);
+    }
+
+    private static class ThemeSettingsCallbackWrapper extends IThemeSettingsCallback.Stub {
+        private final Executor mExecutor;
+        private final OnThemeSettingsChangedListener mListener;
+
+        ThemeSettingsCallbackWrapper(@NonNull Executor executor,
+                @NonNull OnThemeSettingsChangedListener listener) {
+            mExecutor = executor;
+            mListener = listener;
+        }
+
+        @Override
+        public void onSettingsChanged(ThemeSettings oldSettings, ThemeSettings newSettings) {
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                mExecutor.execute(() -> mListener.onThemeSettingsChanged(oldSettings, newSettings));
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+    }
+
+    private static class ThemeChangedCallbackWrapper extends IThemeChangedCallback.Stub {
+        private final Executor mExecutor;
+        private final OnThemeChangedListener mListener;
+
+        ThemeChangedCallbackWrapper(@NonNull Executor executor,
+                @NonNull OnThemeChangedListener listener) {
+            mExecutor = executor;
+            mListener = listener;
+        }
+
+        @Override
+        public void onThemeChanged(ThemeInfo themeInfo) {
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                mExecutor.execute(() -> mListener.onThemeChanged(
+                        Objects.requireNonNull(themeInfo)));
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
         }
     }
 
@@ -84,13 +159,22 @@ public class ThemeManager {
      * {@code system_primary_dark} and {@code system_primary_light}) that enable the use of
      * dynamic colors like {@code ?attr/materialColorPrimary}.
      *
+     * <p><strong>Note:</strong> This method performs binder IPC and heavy resource
+     * generation. It can take several milliseconds to complete and must
+     * <strong>never</strong> be called on the Main (UI) thread.
+     *
      * @param options A {@link ThemeInfo} object containing properties to override the current
      *                user's theme. If a property is {@code null}, the value from the user's
      *                current theme settings is used.
      * @return A {@link FabricatedOverlay} object representing the generated color resources.
-     * @hide
      */
+    @Hide
+    @WorkerThread
     public FabricatedOverlay generateDynamicColorOverlay(ThemeInfo options) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.wtf("ThemeManager",
+                    "generateDynamicColorOverlay must not be called on the main thread");
+        }
         try {
             return new FabricatedOverlay(mService.generateDynamicColorOverlay(options));
         } catch (RemoteException e) {
@@ -103,8 +187,8 @@ public class ThemeManager {
      *
      * @return A {@link ThemeInfo} object with the current theme settings, or {@code null} if the
      * theming service is not yet fully initialized (e.g., during early boot).
-     * @hide
      */
+    @Hide
     @Nullable
     public ThemeInfo getUserThemeInfo() {
         try {
@@ -115,93 +199,127 @@ public class ThemeManager {
     }
 
     /**
-     * Registers a callback to receive notifications of theme settings changes.
+     * Adds a listener to receive notifications of theme settings changes.
      *
-     * <p>This method allows clients to register an {@link IThemeSettingsCallback}
-     * to be notified whenever the theme settings for the current user are changed.
-     *
-     * <p>If the service is not yet fully initialized (e.g., during early boot), the callback
-     * will be registered and will start receiving events once initialization is complete.
-     *
-     * @param callback The {@link IThemeSettingsCallback} to register.
-     * @return {@code true} if the callback was successfully registered, {@code false} otherwise.
-     * @hide
+     * @param executor The executor on which the listener will be called.
+     * @param listener The listener to register.
      */
-    public boolean registerThemeSettingsCallback(@NonNull IThemeSettingsCallback callback) {
-        try {
-            return mService.registerThemeSettingsCallback(callback);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
+    @Hide
+    public void addOnThemeSettingsChangedListener(
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OnThemeSettingsChangedListener listener) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(listener);
+        synchronized (mSettingsCallbacks) {
+            if (mSettingsCallbacks.containsKey(listener)) {
+                return;
+            }
+            ThemeSettingsCallbackWrapper wrapper =
+                    new ThemeSettingsCallbackWrapper(executor, listener);
+            try {
+                if (mService.registerThemeSettingsCallback(wrapper)) {
+                    mSettingsCallbacks.put(listener, wrapper);
+                }
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
         }
     }
 
     /**
-     * Unregisters a previously registered theme settings change callback.
+     * Removes a previously added theme settings change listener.
      *
-     * <p>This method allows clients to unregister an {@link IThemeSettingsCallback}
-     * that was previously registered using
-     * {@link #registerThemeSettingsCallback(IThemeSettingsCallback)}.
-     *
-     * @param callback The {@link IThemeSettingsCallback} to unregister.
-     * @return {@code true} if the callback was successfully unregistered, {@code false} otherwise.
+     * @param listener The listener to unregister.
      */
-    public boolean unregisterThemeSettingsCallback(@NonNull IThemeSettingsCallback callback) {
-        try {
-            return mService.unregisterThemeSettingsCallback(callback);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
+    @Hide
+    public void removeOnThemeSettingsChangedListener(
+            @NonNull OnThemeSettingsChangedListener listener) {
+        Objects.requireNonNull(listener);
+        synchronized (mSettingsCallbacks) {
+            ThemeSettingsCallbackWrapper wrapper = mSettingsCallbacks.remove(listener);
+            if (wrapper == null) {
+                return;
+            }
+            try {
+                mService.unregisterThemeSettingsCallback(wrapper);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
         }
     }
 
     /**
-     * Registers a callback for theme changed events.
+     * Adds a listener for theme changed events.
      *
-     * <p>If the service is not yet fully initialized (e.g., during early boot), the callback
-     * will be registered and will start receiving events once initialization is complete.
-     *
-     * @param callback The callback to add.
+     * @param executor The executor on which the listener will be called.
+     * @param listener The listener to add.
      */
-    public void registerThemeChangedCallback(@NonNull IThemeChangedCallback callback) {
-        try {
-            mService.registerThemeChangedCallback(callback);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
+    @Hide
+    public void addOnThemeChangedListener(
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull OnThemeChangedListener listener) {
+        Objects.requireNonNull(executor);
+        Objects.requireNonNull(listener);
+        synchronized (mThemeCallbacks) {
+            if (mThemeCallbacks.containsKey(listener)) {
+                return;
+            }
+            ThemeChangedCallbackWrapper wrapper =
+                    new ThemeChangedCallbackWrapper(executor, listener);
+            try {
+                mService.registerThemeChangedCallback(wrapper);
+                mThemeCallbacks.put(listener, wrapper);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
         }
     }
 
     /**
-     * Unregisters a callback for theme changed events.
+     * Removes a listener for theme changed events.
      *
-     * @param callback The callback to remove.
+     * @param listener The listener to remove.
      */
-    public void unregisterThemeChangedCallback(@NonNull IThemeChangedCallback callback) {
-        try {
-            mService.unregisterThemeChangedCallback(callback);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
+    @Hide
+    public void removeOnThemeChangedListener(@NonNull OnThemeChangedListener listener) {
+        Objects.requireNonNull(listener);
+        synchronized (mThemeCallbacks) {
+            ThemeChangedCallbackWrapper wrapper = mThemeCallbacks.remove(listener);
+            if (wrapper == null) {
+                return;
+            }
+            try {
+                mService.unregisterThemeChangedCallback(wrapper);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
         }
     }
+
+
 
     /**
      * Updates the theme settings for the current user.
      *
      * <p>This method allows clients to update the theme settings for the current user.
-     * The provided {@link ThemeSettings} object should contain the new theme settings.
-     * Any settings not explicitly set in the {@link ThemeSettings} object will remain unchanged.
-     * Specifically, any null properties within the provided {@link ThemeSettings} object
-     * will be skipped, and the corresponding existing theme settings will be preserved.
+     * The provided {@link ThemeSettings} object must contain the complete new theme settings.
+     * Use the {@link ThemeSettings#builder()} step-builder to construct valid
+     * {@link ThemeSettings} objects.
      *
-     * <p>It is recommended to use the {@link android.content.theming.ThemeSettings} to
-     * construct
-     * {@link ThemeSettings} objects, especially when only updating a subset of theme properties.
-     * This ensures that only the intended properties are modified, and avoids accidentally
-     * resetting other settings to default or null values.
+     * <p><strong>Note:</strong> This method performs binder IPC and triggers heavy
+     * resource rebuilding and process restarts. It can be very slow and must
+     * <strong>never</strong> be called on the Main (UI) thread.
      *
      * @param newSettings The {@link ThemeSettings} object containing the new theme settings.
-     * @hide
+     * @return {@code true} if the settings were successfully updated, {@code false} otherwise.
      */
+    @Hide
+    @WorkerThread
     @RequiresPermission(android.Manifest.permission.UPDATE_THEME_SETTINGS)
     public boolean updateThemeSettings(@NonNull ThemeSettings newSettings) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.wtf("ThemeManager", "updateThemeSettings must not be called on the main thread");
+        }
         try {
             return mService.updateThemeSettings(newSettings);
         } catch (RemoteException e) {
@@ -216,8 +334,8 @@ public class ThemeManager {
      *
      * @return The {@link ThemeSettings} object containing the current theme settings,
      * or {@code null} if an error occurs, no settings are found, or the service is not yet ready.
-     * @hide
      */
+    @Hide
     @Nullable
     public ThemeSettings getThemeSettings() {
         try {
@@ -236,8 +354,8 @@ public class ThemeManager {
      *
      * @return The non-null {@link ThemeSettings} object containing the current or default theme
      * settings.
-     * @hide
      */
+    @Hide
     @NonNull
     public ThemeSettings getThemeSettingsOrDefault() {
         try {
@@ -253,8 +371,8 @@ public class ThemeManager {
      * @param fabricatedOverlay A {@link FabricatedOverlay} to extract color names and values from
      * @return A map where keys are color resource names (e.g., "android:color/system_accent1_100")
      * and values are the corresponding {@link Color} objects.
-     * @hide
      */
+    @Hide
     public static Map<String, Color> extractColorPairs(FabricatedOverlay fabricatedOverlay) {
         final List<FabricatedOverlayInternalEntry> colorEntries = fabricatedOverlay.getEntries(
                 TypedValue.TYPE_INT_COLOR_ARGB8,

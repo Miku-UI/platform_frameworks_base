@@ -45,6 +45,8 @@ import com.android.systemui.statusbar.notification.collection.NotificationEntryB
 import com.android.systemui.statusbar.notification.collection.coordinator.RemoteInputCoordinator;
 import com.android.systemui.statusbar.notification.collection.notifcollection.InternalNotifUpdater;
 import com.android.systemui.statusbar.notification.collection.render.NotificationVisibilityProvider;
+import com.android.systemui.util.concurrency.FakeExecutor;
+import com.android.systemui.util.time.FakeSystemClock;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -71,6 +73,7 @@ public class SmartReplyControllerTest extends SysuiTestCase {
     @Mock private IStatusBarService mIStatusBarService;
     @Mock private NotificationClickNotifier mClickNotifier;
     @Mock private InternalNotifUpdater mInternalNotifUpdater;
+    private final FakeExecutor mExecutor = new FakeExecutor(new FakeSystemClock());
 
     @Before
     public void setUp() {
@@ -80,7 +83,8 @@ public class SmartReplyControllerTest extends SysuiTestCase {
                 mock(DumpManager.class),
                 mVisibilityProvider,
                 mIStatusBarService,
-                mClickNotifier);
+                mClickNotifier,
+                mExecutor);
         RemoteInputCoordinator remoteInputCoordinator = new RemoteInputCoordinator(
                 mock(DumpManager.class),
                 new RemoteInputNotificationRebuilder(mContext),
@@ -145,14 +149,19 @@ public class SmartReplyControllerTest extends SysuiTestCase {
 
     @Test
     public void testShowSmartSuggestions_logsToStatusBar() throws RemoteException {
-        final boolean generatedByAsssistant = true;
+        final boolean generatedByAssistant = true;
         final boolean editBeforeSending = true;
+        final int animatedReplyCount = 2;
+        final int animatedActionCount = 1;
         mSmartReplyController.smartSuggestionsAdded(mEntry.getKey(), TEST_CHOICE_COUNT,
-                TEST_ACTION_COUNT, generatedByAsssistant, editBeforeSending);
+                TEST_ACTION_COUNT, animatedReplyCount, animatedActionCount,
+                generatedByAssistant, editBeforeSending);
+        mExecutor.runAllReady();
 
         // Check we log the result to the status bar service.
         verify(mIStatusBarService).onNotificationSmartSuggestionsAdded(mSbn.getKey(),
-                TEST_CHOICE_COUNT, TEST_ACTION_COUNT, generatedByAsssistant, editBeforeSending);
+                TEST_CHOICE_COUNT, TEST_ACTION_COUNT, animatedReplyCount,
+                animatedActionCount, generatedByAssistant, editBeforeSending);
     }
 
     @Test

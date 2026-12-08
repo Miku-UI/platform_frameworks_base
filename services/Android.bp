@@ -31,6 +31,7 @@ java_defaults {
     },
     lint: {
         extra_check_modules: ["AndroidFrameworkLintChecker"],
+        error_checks: ["Recycle"],
     },
 }
 
@@ -63,7 +64,6 @@ system_optimized_java_defaults {
                 optimize: false,
                 shrink: true,
                 ignore_warnings: false,
-                proguard_compatibility: false,
                 proguard_flags_files: [
                     "proguard.flags",
                     // Ensure classes referenced in the framework-res manifest
@@ -103,7 +103,6 @@ filegroup {
     name: "services-main-sources",
     srcs: [
         "java/**/*.java",
-        "java/**/package.html",
     ],
     exclude_srcs: [
         "java/com/android/server/binder_observer/enabled/BinderObserverConfig.java",
@@ -119,8 +118,9 @@ filegroup {
         ":incremental_aidl",
         ":services.core-aidl-sources",
         ":services.core-sources",
-        ":services.core-sources-am-wm",
-        "core/java/com/android/server/am/package.html",
+        ":services.core.protolog-inputs",
+        ":services.core.psc-sources",
+        "core/java/com/android/server/am/package-info.java",
         ":services.accessibility-sources",
         ":services.appprediction-sources",
         ":services.appwidget-sources",
@@ -130,6 +130,7 @@ filegroup {
         ":services.contentcapture-sources",
         ":services.allowlist-sources",
         ":services.appfunctions-sources",
+        ":services.appinteraction-sources",
         ":services.contentrestriction-sources",
         ":services.contentsuggestions-sources",
         ":services.contextualsearch-sources",
@@ -162,7 +163,10 @@ filegroup {
         ":framework-pm-common-shared-srcs",
         ":framework-minus-apex-aconfig-srcjars",
     ],
-    visibility: ["//visibility:private"],
+    visibility: [
+        // To help detect shell commands -> API calls in xTS tests.
+        "//cts/tools/shell-api-extractor",
+    ],
 }
 
 java_library {
@@ -193,7 +197,10 @@ art_profile_java_defaults {
             art_wear_profile: {
                 dex_preopt: {
                     app_image: true,
-                    profile: "art-wear-profile",
+                    profile: select(release_flag("RELEASE_WEAR_BOOTIMG_PROFILE_WEAR_26Q4_ENABLED"), {
+                        true: "art-wear-profile-26q4",
+                        default: "art-wear-profile",
+                    }),
                 },
             },
             conditions_default: {
@@ -291,16 +298,6 @@ vintf_fragment {
 // ============================================================
 
 java_library {
-    name: "binder_observer_config_enabled",
-    srcs: ["java/com/android/server/binder_observer/enabled/BinderObserverConfig.java"],
-}
-
-java_library {
-    name: "binder_observer_config_disabled",
-    srcs: ["java/com/android/server/binder_observer/disabled/BinderObserverConfig.java"],
-}
-
-java_library {
     name: "services.impl",
     defaults: [
         "ondeviceintelligence_conditionally",
@@ -314,7 +311,6 @@ java_library {
 
     srcs: [
         ":services-main-sources",
-        ":statslog-privatecompute-java-gen",
     ],
 
     // The convention is to name each service module 'services.$(module_name)'
@@ -330,13 +326,13 @@ java_library {
         "services.contentrestriction",
         "services.allowlist",
         "services.appfunctions",
+        "services.appinteraction",
         "services.contentcapture",
         "services.contentsuggestions",
         "services.contextualsearch",
         "services.coverage",
         "services.credentials",
         "services.devicepolicy",
-        "services.flags",
         "services.files",
         "services.lskfreset",
         "services.midi",
@@ -364,12 +360,13 @@ java_library {
         "service-blobstore",
         "service-jobscheduler",
         "android.hidl.base-V1.0-java",
+        "statslog-privatecompute",
     ] + select(release_flag("RELEASE_ANOMALY_DETECTOR"), {
         true: ["services.signal-collectors"],
         default: [],
-    }) + select(release_flag("RELEASE_LIBBINDER_BINDER_OBSERVER"), {
-        true: ["binder_observer_config_enabled"],
-        default: ["binder_observer_config_disabled"],
+    }) + select(release_flag("RELEASE_SAFETY_EVALUATOR_EXTENSION"), {
+        true: ["services.safetyevaluator"],
+        default: [],
     }),
 
     libs: [
@@ -491,7 +488,6 @@ stubs_defaults {
     name: "services-stubs-default",
     installable: false,
     flags: [
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.SYSTEM_SERVER\\)",
         "--hide InternalClasses", // com.android.* classes are okay in this interface
         // TODO: remove the --hide options below
         "--hide DeprecationMismatch",
@@ -507,6 +503,8 @@ non_updatable_exportable_droidstubs {
     defaults: [
         "services-stubs-default",
     ],
+    aconfig_declarations: ["framework-minus-apex-aconfig-declarations"],
+    annotations_enabled: true,
     check_api: {
         // Use the compatibility check properties to supply the previously released API to which
         // flagged APIs can be reverted but disable the compatibility check as it is not required.

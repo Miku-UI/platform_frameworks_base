@@ -100,11 +100,9 @@ final class TrustTokenProvider {
             List<TrustTokenKey> keys,
             TrustTokenBatchAttestation attestation,
             OutcomeReceiver<Pair<TrustConfiguration, List<byte[]>>, Throwable> callback) {
-        var cancellationSignal = new CancellationSignal();
         var request =
                 new Request(
                         createRequest(keys, attestation),
-                        cancellationSignal,
                         new OutcomeReceiver<TrustTokenResponse, Throwable>() {
                             @Override
                             public void onResult(TrustTokenResponse response) {
@@ -128,43 +126,52 @@ final class TrustTokenProvider {
                                 callback.onError(throwable);
                             }
                         });
-        request.start();
-        return cancellationSignal;
+        return request.start();
     }
 
     private class Request implements ServiceConnection {
         private final TrustTokenRequest mRequest;
-        private final CancellationSignal mCancellationSignal;
+        private final CancellationSignal mCancellationSignal = new CancellationSignal();
         private final OutcomeReceiver<TrustTokenResponse, Throwable> mCallback;
         private boolean mStarted = false;
 
         Request(
                 TrustTokenRequest request,
-                CancellationSignal cancellationSignal,
                 OutcomeReceiver<TrustTokenResponse, Throwable> callback) {
             mRequest = request;
-            mCancellationSignal = cancellationSignal;
             mCallback = callback;
         }
 
-        void start() {
+        CancellationSignal start() {
             if (mStarted) {
                 throw new IllegalStateException("the request is already started");
             }
+            Slog.d(TAG, "Binding TrustTokenService: " + mProvider.toShortString());
             mStarted = true;
             var intent = new Intent(TrustTokenService.SERVICE_INTERFACE).setComponent(mProvider);
             if (!mContext.bindService(
                     intent, /* flags= */ Context.BIND_AUTO_CREATE, mExecutor, this)) {
                 mCallback.onError(new IllegalStateException("failed to bind TrustTokenService"));
             }
+            mCancellationSignal.setOnCancelListener(
+                    () -> {
+                        close();
+                    });
+            return mCancellationSignal;
         }
 
         private void close() {
-            mContext.unbindService(this);
+            try {
+                mContext.unbindService(this);
+            } catch (IllegalArgumentException e) {
+                Slog.d(TAG, "Service already unbonud");
+                // The service is already unbound.
+            }
         }
 
         @Override
         public void onServiceConnected(@NonNull ComponentName name, @NonNull IBinder binder) {
+            Slog.d(TAG, "TrustTokenService connected");
             var service = ITrustTokenService.Stub.asInterface(binder);
             try {
                 service.onRequestTrustTokens(
@@ -173,6 +180,7 @@ final class TrustTokenProvider {
                             @Override
                             @RequiresNoPermission
                             public void onSuccess(TrustTokenResponse response) {
+                                Slog.d(TAG, "Got callback onSuccess");
                                 close();
                                 mCallback.onResult(response);
                             }
@@ -180,17 +188,21 @@ final class TrustTokenProvider {
                             @Override
                             @RequiresNoPermission
                             public void onRemoteCancellationSignal(ICancellationSignal signal) {
+                                Slog.d(TAG, "Got callback onRemoteCancellationSignal");
                                 mCancellationSignal.setRemote(signal);
                             }
 
                             @Override
                             @RequiresNoPermission
                             public void onFailure(int code) {
+                                Slog.d(TAG, "Got callback onFailure");
                                 close();
                                 mCallback.onError(new ProviderError(code));
                             }
                         });
+                Slog.d(TAG, "onRequestTrustTokens sent");
             } catch (Exception e) {
+                close();
                 mCallback.onError(e);
             }
         }
@@ -206,6 +218,15 @@ final class TrustTokenProvider {
             Slog.e(TAG, "TrustTokenService dies");
             close();
             mCallback.onError(new IllegalStateException("TrustTokenService died"));
+        }
+
+        @Override
+        public void onNullBinding(@NonNull ComponentName name) {
+            Slog.e(TAG, "TrustTokenService returns null upon binding");
+            close();
+            mCallback.onError(
+                    new UnsupportedOperationException(
+                            "TrustTokenService returns null upon binding"));
         }
     }
 

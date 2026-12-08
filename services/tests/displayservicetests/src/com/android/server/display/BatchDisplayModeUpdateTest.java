@@ -19,6 +19,7 @@ package com.android.server.display;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -98,12 +99,13 @@ public class BatchDisplayModeUpdateTest {
         specsMap.put(overlayDevice, overlaySpecs);
 
         // We need to call the real method on the mock for applyBatchDisplayModeUpdatesLocked
-        doCallRealMethod().when(mLocalAdapter).applyBatchDisplayModeUpdatesLocked(any());
-        doCallRealMethod().when(mOverlayAdapter).applyBatchDisplayModeUpdatesLocked(any());
+        doCallRealMethod().when(mLocalAdapter).applyBatchDisplayModeUpdatesLocked(any(), any());
+        doCallRealMethod().when(mOverlayAdapter).applyBatchDisplayModeUpdatesLocked(any(), any());
 
+        android.os.IBinder token = mock(android.os.IBinder.class);
         // DMS calls this for each adapter
-        mLocalAdapter.applyBatchDisplayModeUpdatesLocked(specsMap);
-        mOverlayAdapter.applyBatchDisplayModeUpdatesLocked(specsMap);
+        mLocalAdapter.applyBatchDisplayModeUpdatesLocked(token, specsMap);
+        mOverlayAdapter.applyBatchDisplayModeUpdatesLocked(token, specsMap);
 
         // LocalDisplayAdapter should process localDevice and send a message
         verify(localDevice).getDisplayModeSpecs(localSpecs);
@@ -111,5 +113,30 @@ public class BatchDisplayModeUpdateTest {
 
         // OverlayDisplayAdapter should process overlayDevice
         verify(overlayDevice).applyDisplayModeUpdateLocked(overlaySpecs.baseModeId);
+    }
+
+    @Test
+    public void testBatch_filtersOutInvalidSpecs() {
+        LocalDisplayAdapter.LocalDisplayDevice localDevice =
+                mock(LocalDisplayAdapter.LocalDisplayDevice.class);
+        when(localDevice.getAdapterLocked()).thenReturn(mLocalAdapter);
+
+        DisplayModeDirector.DesiredDisplayModeSpecs invalidSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        invalidSpecs.baseModeId = 0;
+
+        // Returns null when specs are invalid or baseModeId == 0
+        when(localDevice.getDisplayModeSpecs(invalidSpecs)).thenReturn(null);
+
+        Map<DisplayDevice, DisplayModeDirector.DesiredDisplayModeSpecs> specsMap = new HashMap<>();
+        specsMap.put(localDevice, invalidSpecs);
+
+        doCallRealMethod().when(mLocalAdapter).applyBatchDisplayModeUpdatesLocked(any(), any());
+
+        android.os.IBinder token = mock(android.os.IBinder.class);
+        mLocalAdapter.applyBatchDisplayModeUpdatesLocked(token, specsMap);
+
+        // No message should be posted when localSpecs list is empty
+        verify(mHandler, never()).sendMessage(any(Message.class));
     }
 }

@@ -42,11 +42,10 @@ import android.view.KeyEvent.META_META_ON
 import android.view.KeyEvent.META_SHIFT_ON
 import android.view.KeyboardShortcutGroup
 import android.view.KeyboardShortcutInfo
+import android.view.flags.Flags.enableGlobalKeyboardWindowNavigation
 import com.android.hardware.input.Flags.enableContextualCursorDesktopEntrypoints
 import com.android.hardware.input.Flags.enableContextualSearchDesktopEntrypoints
-import com.android.hardware.input.Flags.enableNoteTakingKeyboardShortcut
-import com.android.hardware.input.Flags.enablePartialScreenshotKeyboardShortcut
-import com.android.hardware.input.Flags.enableQuickSettingsPanelShortcut
+import com.android.hardware.input.Flags.metaQuestionsShortcut
 import com.android.systemui.Flags.shortcutHelperKeyGlyph
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyboard.shortcut.data.model.shortcutInfo
@@ -179,6 +178,21 @@ constructor(
                 command(META_META_ON, KEYCODE_DPAD_LEFT)
             }
         )
+        // Cycle focus between sysui windows:
+        //  - Meta + Back
+        //  - Meta + Shift + Back
+        if (enableGlobalKeyboardWindowNavigation()) {
+            add(
+                shortcutInfo(resources.getString(R.string.group_system_cycle_sysui_focus)) {
+                    command(META_META_ON, KEYCODE_BACK)
+                }
+            )
+            add(
+                shortcutInfo(resources.getString(R.string.group_system_cycle_sysui_focus_reverse)) {
+                    command(META_META_ON or META_SHIFT_ON, KEYCODE_BACK)
+                }
+            )
+        }
         // Take a full screenshot:
         //  - Meta + S
         add(
@@ -186,17 +200,13 @@ constructor(
                 command(META_META_ON, KEYCODE_S)
             }
         )
-        // TODO(b/420714826) Determine if this shortcut should be displayed only for large screen
-        // devices.
         // Take a partial screenshot:
         //  - Meta + Ctrl + S
-        if (enablePartialScreenshotKeyboardShortcut()) {
-            add(
-                shortcutInfo(resources.getString(R.string.group_system_partial_screenshot)) {
-                    command(META_META_ON or META_CTRL_ON, KEYCODE_S)
-                }
-            )
-        }
+        add(
+            shortcutInfo(resources.getString(R.string.group_system_partial_screenshot)) {
+                command(META_META_ON or META_CTRL_ON, KEYCODE_S)
+            }
+        )
         // Access list of system / apps shortcuts:
         //  - Meta + /
         add(
@@ -213,15 +223,11 @@ constructor(
         )
         // Access quick settings panel:
         //  - Meta + Q
-        if (enableQuickSettingsPanelShortcut()) {
-            add(
-                shortcutInfo(
-                    resources.getString(R.string.group_system_access_quick_settings_panel)
-                ) {
-                    command(META_META_ON, KEYCODE_Q)
-                }
-            )
-        }
+        add(
+            shortcutInfo(resources.getString(R.string.group_system_access_quick_settings_panel)) {
+                command(META_META_ON, KEYCODE_Q)
+            }
+        )
         // Lock screen:
         //  - Meta + L
         add(
@@ -257,10 +263,7 @@ constructor(
         }
         // Pull up Notes app for quick memo:
         //  - Meta + Ctrl + N
-        if (
-            enableNoteTakingKeyboardShortcut() &&
-                roleManager.isRoleAvailable(RoleManager.ROLE_NOTES)
-        ) {
+        if (roleManager.isRoleAvailable(RoleManager.ROLE_NOTES)) {
             add(
                 shortcutInfo(resources.getString(R.string.group_system_quick_memo)) {
                     command(META_META_ON or META_CTRL_ON, KEYCODE_N)
@@ -271,8 +274,19 @@ constructor(
         // - Meta + G
         if (enableContextualCursorDesktopEntrypoints()) {
             add(
-                shortcutInfo(resources.getString(R.string.group_system_access_contextual_search)) {
+                shortcutInfo(resources.getString(R.string.group_system_access_contextual_cursor)) {
                     command(META_META_ON, KEYCODE_G)
+                }
+            )
+        }
+        val helpPackage =
+            resources.getString(com.android.internal.R.string.config_defaultHelpPackage)
+        if (metaQuestionsShortcut() && helpPackage.isNotEmpty()) {
+            // Open Help app:
+            // - Meta + Shift + /
+            add(
+                shortcutInfo(resources.getString(R.string.group_system_access_help)) {
+                    command(META_META_ON or META_SHIFT_ON, KEYCODE_SLASH)
                 }
             )
         }

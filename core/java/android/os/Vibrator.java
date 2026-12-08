@@ -18,6 +18,7 @@ package android.os;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -45,6 +46,7 @@ import android.view.HapticFeedbackConstants;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.time.Duration;
 import java.util.concurrent.Executor;
 
 /**
@@ -60,32 +62,24 @@ public abstract class Vibrator {
 
     /**
      * Vibration intensity: no vibrations.
-     *
-     * @hide
      */
     @TestApi
     public static final int VIBRATION_INTENSITY_OFF = 0;
 
     /**
      * Vibration intensity: low.
-     *
-     * @hide
      */
     @TestApi
     public static final int VIBRATION_INTENSITY_LOW = 1;
 
     /**
      * Vibration intensity: medium.
-     *
-     * @hide
      */
     @TestApi
     public static final int VIBRATION_INTENSITY_MEDIUM = 2;
 
     /**
      * Vibration intensity: high.
-     *
-     * @hide
      */
     @TestApi
     public static final int VIBRATION_INTENSITY_HIGH = 3;
@@ -113,7 +107,7 @@ public abstract class Vibrator {
      */
     public static final int VIBRATION_EFFECT_SUPPORT_NO = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"VIBRATION_EFFECT_SUPPORT_"}, value = {
             VIBRATION_EFFECT_SUPPORT_UNKNOWN,
@@ -122,7 +116,7 @@ public abstract class Vibrator {
     })
     public @interface VibrationEffectSupport {}
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"VIBRATION_INTENSITY_"}, value = {
             VIBRATION_INTENSITY_OFF,
@@ -145,8 +139,9 @@ public abstract class Vibrator {
     private VibratorEnvelopeEffectInfo mVibratorEnvelopeEffectInfo;
 
     /**
-     * @hide to prevent subclassing from outside of the framework
+     * to prevent subclassing from outside of the framework
      */
+    @Hide
     @UnsupportedAppUsage
     @android.ravenwood.annotation.RavenwoodKeep
     public Vibrator() {
@@ -155,8 +150,9 @@ public abstract class Vibrator {
     }
 
     /**
-     * @hide to prevent subclassing from outside of the framework
+     * to prevent subclassing from outside of the framework
      */
+    @Hide
     protected Vibrator(Context context) {
         mPackageName = context.getOpPackageName();
         mResources = context.getResources();
@@ -164,9 +160,8 @@ public abstract class Vibrator {
 
     /**
      * Get the info describing this vibrator.
-     *
-     * @hide
      */
+    @Hide
     public VibratorInfo getInfo() {
         return VibratorInfo.EMPTY_VIBRATOR_INFO;
     }
@@ -188,8 +183,6 @@ public abstract class Vibrator {
 
     /**
      * Get the default vibration intensity for given usage.
-     *
-     * @hide
      */
     @TestApi
     @VibrationIntensity
@@ -226,7 +219,6 @@ public abstract class Vibrator {
      *
      * @return True if the hardware can control the frequency of the vibrations independently of
      * the vibration amplitude, false otherwise.
-     * @hide
      */
     @TestApi
     public boolean hasFrequencyControl() {
@@ -248,9 +240,8 @@ public abstract class Vibrator {
      * @param effect the {@link VibrationEffect} to check if it is supported
      * @return {@code true} if the vibrator can play the given {@code effect} as intended,
      *         {@code false} otherwise.
-     *
-     * @hide
      */
+    @Hide
     public boolean areVibrationFeaturesSupported(@NonNull VibrationEffect effect) {
         return getInfo().areVibrationFeaturesSupported(effect);
     }
@@ -261,7 +252,6 @@ public abstract class Vibrator {
      * <p>Vendor vibration effects can be created via {@link VibrationEffect#createVendorEffect}.
      *
      * @return True if the hardware can play vendor-specific vibration effects, false otherwise.
-     * @hide
      */
     @SystemApi
     public boolean areVendorEffectsSupported() {
@@ -274,7 +264,6 @@ public abstract class Vibrator {
      * <p>Vendor vibration sessions can be started via {@link #startVendorSession}.
      *
      * @return True if the hardware can play vendor-specific vibration sessions, false otherwise.
-     * @hide
      */
     @SystemApi
     public boolean areVendorSessionsSupported() {
@@ -286,8 +275,8 @@ public abstract class Vibrator {
      * {@link IExternalVibratorService}.
      *
      * @return True if the hardware can be controlled by an external service, otherwise false.
-     * @hide
      */
+    @Hide
     public boolean hasExternalControl() {
         return getInfo().hasCapability(IVibrator.CAP_EXTERNAL_CONTROL);
     }
@@ -324,7 +313,6 @@ public abstract class Vibrator {
      * frequency control. If this vibrator is a composite of multiple physical devices then this
      * will return a profile supported in all devices, or null if the intersection is empty or not
      * available.
-     * @hide
      */
     @TestApi
     @SuppressLint("UnflaggedApi")
@@ -373,8 +361,8 @@ public abstract class Vibrator {
      *
      * @return a positive value representing the maximum absolute value the device can play signals
      * from audio haptic channels, or {@link Float#NaN NaN} if it's unknown.
-     * @hide
      */
+    @Hide
     public float getHapticChannelMaximumAmplitude() {
         return getConfig().getHapticChannelMaximumAmplitude();
     }
@@ -426,17 +414,15 @@ public abstract class Vibrator {
      *                   specify {@link VibrationAttributes#USAGE_ALARM} for alarm vibrations or
      *                   {@link VibrationAttributes#USAGE_RINGTONE} for vibrations associated with
      *                   incoming calls. May only be null when effect is null.
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.VIBRATE_ALWAYS_ON)
     public boolean setAlwaysOnEffect(int alwaysOnId, @Nullable VibrationEffect effect,
             @Nullable VibrationAttributes attributes) {
         return setAlwaysOnEffect(Process.myUid(), mPackageName, alwaysOnId, effect, attributes);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @RequiresPermission(android.Manifest.permission.VIBRATE_ALWAYS_ON)
     public boolean setAlwaysOnEffect(int uid, String opPkg, int alwaysOnId,
             @Nullable VibrationEffect effect, @Nullable VibrationAttributes attributes) {
@@ -617,8 +603,8 @@ public abstract class Vibrator {
      *                   {@link VibrationAttributes#USAGE_RINGTONE} for vibrations associated with
      *                   incoming calls.
      * @param reason     the reason for this vibration, used for debugging purposes.
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.VIBRATE)
     public void vibrate(@NonNull VibrationEffect vibe,
             @NonNull VibrationAttributes attributes, String reason) {
@@ -628,9 +614,8 @@ public abstract class Vibrator {
     /**
      * Like {@link #vibrate(VibrationEffect, VibrationAttributes)}, but allows the
      * caller to specify the vibration is owned by someone else and set a reason for vibration.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.VIBRATE)
     public abstract void vibrate(int uid, String opPkg, @NonNull VibrationEffect vibe,
             String reason, @NonNull VibrationAttributes attributes);
@@ -651,9 +636,8 @@ public abstract class Vibrator {
      * @param reason the reason for this haptic feedback.
      * @param flags Additional flags as per {@link HapticFeedbackConstants}.
      * @param privFlags Additional private flags as per {@link HapticFeedbackConstants}.
-     *
-     * @hide
      */
+    @Hide
     public void performHapticFeedback(int constant, @VibrationAttributes.Usage int usage,
             String reason, @HapticFeedbackConstants.Flags int flags,
             @HapticFeedbackConstants.PrivateFlags int privFlags) {
@@ -676,8 +660,8 @@ public abstract class Vibrator {
      * @param reason        the reason for this haptic feedback.
      * @param flags         Additional flags as per {@link HapticFeedbackConstants}.
      * @param privFlags     Additional private flags as per {@link HapticFeedbackConstants}.
-     * @hide
      */
+    @Hide
     public void performHapticFeedbackForInputDevice(
             int constant, int inputDeviceId, int inputSource, String reason,
             @HapticFeedbackConstants.Flags int flags,
@@ -815,6 +799,18 @@ public abstract class Vibrator {
     }
 
     /**
+     * Query whether the vibrator supports the given preset.
+     *
+     * @param presetId Which preset to query for.
+     * @return Whether the preset is supported.
+     */
+    @FlaggedApi(Flags.FLAG_COMPOSITION_API)
+    public boolean isPresetSupported(
+            @VibrationEffect.Preset.PresetType int presetId) {
+        return getInfo().isPresetSupported(presetId);
+    }
+
+    /**
      * Query the estimated durations of the given primitives.
      *
      * <p>The returned array will be the same length as the query array and the value at a given
@@ -839,6 +835,20 @@ public abstract class Vibrator {
     }
 
     /**
+     * Query the estimated duration of the given preset.
+     *
+     * @param presetId Which preset to query for.
+     * @return The duration of the preset as a {@link Duration}.
+     * @throws IllegalArgumentException if the preset is not supported.
+     */
+    @FlaggedApi(Flags.FLAG_COMPOSITION_API)
+    @NonNull
+    public Duration getPresetDuration(
+            @VibrationEffect.Preset.PresetType int presetId) {
+        return getInfo().getPresetDuration(presetId);
+    }
+
+    /**
      * Turn the vibrator off.
      */
     @RequiresPermission(android.Manifest.permission.VIBRATE)
@@ -849,8 +859,8 @@ public abstract class Vibrator {
      *
      * @param usageFilter The type of vibration to be cancelled, represented as a bitwise
      *                    combination of {@link VibrationAttributes.Usage} values.
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.VIBRATE)
     public abstract void cancel(int usageFilter);
 
@@ -858,7 +868,6 @@ public abstract class Vibrator {
      * Check whether the vibrator is vibrating.
      *
      * @return True if the hardware is vibrating, otherwise false.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ACCESS_VIBRATOR_STATE)
@@ -871,7 +880,6 @@ public abstract class Vibrator {
     *
     * @see #addVibratorStateListener
     * @see #removeVibratorStateListener
-    * @hide
     */
     @SystemApi
     public interface OnVibratorStateChangedListener  {
@@ -889,7 +897,6 @@ public abstract class Vibrator {
      * If the listener was previously added and not removed, this call will be ignored.
      *
      * @param listener listener to be added
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ACCESS_VIBRATOR_STATE)
@@ -902,7 +909,6 @@ public abstract class Vibrator {
      *
      * @param listener listener to be added
      * @param executor executor of listener
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ACCESS_VIBRATOR_STATE)
@@ -916,7 +922,6 @@ public abstract class Vibrator {
      * registered, this call will do nothing.
      *
      * @param listener listener to be removed
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ACCESS_VIBRATOR_STATE)
@@ -947,7 +952,6 @@ public abstract class Vibrator {
      * @param callback The {@link VendorVibrationSession.Callback} for the started session.
      *
      * @see VendorVibrationSession
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
@@ -982,7 +986,6 @@ public abstract class Vibrator {
      * @param executor The executor on which to invoke the callback.
      * @param callback The callback that will receive the {@link HapticGeneratorSession} on success,
      *                 or an {@link Exception} on failure.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_HAPTIC_PCM_GENERATION)
@@ -1001,7 +1004,6 @@ public abstract class Vibrator {
      * Checks whether the vibrator supports creating haptic generator sessions.
      *
      * @return {@code true} if the haptic generator is supported, {@code false} otherwise.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_HAPTIC_PCM_GENERATION)

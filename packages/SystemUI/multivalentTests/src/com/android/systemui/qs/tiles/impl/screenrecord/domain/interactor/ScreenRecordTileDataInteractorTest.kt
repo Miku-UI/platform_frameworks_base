@@ -25,7 +25,7 @@ import com.android.systemui.kosmos.runTest
 import com.android.systemui.qs.tiles.base.domain.model.DataUpdateTrigger
 import com.android.systemui.qs.tiles.impl.screenrecord.domain.model.ScreenRecordTileModel
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
-import com.android.systemui.screencapture.record.domain.interactor.screenCaptureRecordFeaturesInteractor
+import com.android.systemui.screencapture.domain.interactor.screenCaptureDeviceStateInteractor
 import com.android.systemui.screenrecord.data.model.ScreenRecordModel
 import com.android.systemui.screenrecord.data.repository.screenRecordingServiceRepository
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingParametersFactory
@@ -43,21 +43,19 @@ class ScreenRecordTileDataInteractorTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
     private val screenRecordRepo = kosmos.screenRecordingServiceRepository
     private val underTest: ScreenRecordTileDataInteractor =
-        ScreenRecordTileDataInteractor(
-            screenRecordRepo,
-            kosmos.screenCaptureRecordFeaturesInteractor,
-        )
+        ScreenRecordTileDataInteractor(screenRecordRepo, kosmos.screenCaptureDeviceStateInteractor)
 
     @Test
-    fun isAvailable_returnsTrue() =
+    fun isAvailable_returnsTrue() {
         kosmos.runTest {
             val availability by collectLastValue(underTest.availability(TEST_USER))
 
             assertThat(availability).isTrue()
         }
+    }
 
     @Test
-    fun dataMatchesRepo() =
+    fun dataMatchesRepo() {
         kosmos.runTest {
             val isRecording = ScreenRecordTileModel(ScreenRecordModel.Recording)
             val isDoingNothing = ScreenRecordTileModel(ScreenRecordModel.DoingNothing)
@@ -81,9 +79,10 @@ class ScreenRecordTileDataInteractorTest : SysuiTestCase() {
             screenRecordRepo.stopRecording(ScreenRecordingStatus.Stopped.STOP_REASON_NOT_STARTED)
             assertThat(lastModel).isEqualTo(isDoingNothing)
         }
+    }
 
     @Test
-    fun dataMatchesRepo_largeScreenRecordingEnabled() =
+    fun dataMatchesRepo_onLargeScreen_isLargeScreenIsTrue() {
         kosmos.runTest {
             kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
             val lastModel by
@@ -91,8 +90,44 @@ class ScreenRecordTileDataInteractorTest : SysuiTestCase() {
                     underTest.tileData(TEST_USER, flowOf(DataUpdateTrigger.InitialRequest))
                 )
 
-            assertThat(lastModel?.isLargeScreenRecordingEnabled).isTrue()
+            assertThat(lastModel?.isLargeScreen).isTrue()
         }
+    }
+
+    @Test
+    fun dataMatchesRepo_onSmallScreen_isLargeScreenIsFalse() {
+        kosmos.runTest {
+            kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(false)
+            val lastModel by
+                collectLastValue(
+                    underTest.tileData(TEST_USER, flowOf(DataUpdateTrigger.InitialRequest))
+                )
+
+            assertThat(lastModel?.isLargeScreen).isFalse()
+        }
+    }
+
+    @Test
+    fun dataMatchesRepo_updatesOnScreenSizeChange() {
+        kosmos.runTest {
+            val lastModel by
+                collectLastValue(
+                    underTest.tileData(TEST_USER, flowOf(DataUpdateTrigger.InitialRequest))
+                )
+
+            // Start small
+            kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(false)
+            assertThat(lastModel?.isLargeScreen).isFalse()
+
+            // Switch to large
+            kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+            assertThat(lastModel?.isLargeScreen).isTrue()
+
+            // Switch back to small
+            kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(false)
+            assertThat(lastModel?.isLargeScreen).isFalse()
+        }
+    }
 
     private companion object {
         val TEST_USER = UserHandle.of(1)!!

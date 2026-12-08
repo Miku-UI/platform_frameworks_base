@@ -18,6 +18,7 @@ package com.android.server.theming;
 
 import android.annotation.EnforcePermission;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -28,7 +29,10 @@ import android.content.theming.ThemeInfo;
 import android.content.theming.ThemeSettings;
 import android.os.Binder;
 import android.os.FabricatedOverlayInternal;
+import android.os.Process;
 import android.os.RemoteException;
+import android.os.ResultReceiver;
+import android.os.ShellCallback;
 import android.os.UserHandle;
 
 import java.io.FileDescriptor;
@@ -40,9 +44,8 @@ import java.io.PrintWriter;
  * <p>This class provides the public API for interacting with the theming service.
  * It handles incoming requests from other system services and applications,
  * delegating the actual theming operations to the {@link ThemeManagerInternal} class.
- *
- * @hide
  */
+@Hide
 @FlaggedApi(android.server.Flags.FLAG_ENABLE_THEME_SERVICE)
 public class ThemeBinderService extends IThemeManager.Stub {
     private final Context mContext;
@@ -55,71 +58,79 @@ public class ThemeBinderService extends IThemeManager.Stub {
 
     @Override
     public FabricatedOverlayInternal generateDynamicColorOverlay(ThemeInfo options) {
-        return mLocalService.generateDynamicColorOverlay(getCallingUserId(), options);
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.generateDynamicColorOverlay(userId, options));
     }
 
     @Override
     public ThemeInfo getUserThemeInfo() throws RemoteException {
-        return mLocalService.getUserThemeInfo(getCallingUserId());
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.getUserThemeInfo(userId));
     }
 
     @Override
     public boolean registerThemeSettingsCallback(@NonNull IThemeSettingsCallback callback) {
-        return mLocalService.registerThemeSettingsCallback(getCallingUserId(), callback);
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.registerThemeSettingsCallback(userId, callback));
     }
 
     @Override
     public boolean unregisterThemeSettingsCallback(@NonNull IThemeSettingsCallback callback) {
-        return mLocalService.unregisterThemeSettingsCallback(getCallingUserId(), callback);
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.unregisterThemeSettingsCallback(userId, callback));
     }
 
     @Override
     public boolean registerThemeChangedCallback(@NonNull IThemeChangedCallback callback) {
-        return mLocalService.registerThemeChangedCallback(getCallingUserId(), callback);
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.registerThemeChangedCallback(userId, callback));
     }
 
     @Override
     public boolean unregisterThemeChangedCallback(@NonNull IThemeChangedCallback callback) {
-        return mLocalService.unregisterThemeChangedCallback(getCallingUserId(), callback);
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.unregisterThemeChangedCallback(userId, callback));
     }
 
     @Override
     @EnforcePermission(android.Manifest.permission.UPDATE_THEME_SETTINGS)
     public boolean updateThemeSettings(@NonNull ThemeSettings newSettings) {
         updateThemeSettings_enforcePermission();
-        final int userId = getCallingUserId();
-        final long identity = Binder.clearCallingIdentity();
-        try {
-            return mLocalService.updateThemeSettings(userId, newSettings);
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.updateThemeSettings(userId, newSettings));
     }
 
     @Override
     public ThemeSettings getThemeSettings() {
-        final int userId = getCallingUserId();
-        final long identity = Binder.clearCallingIdentity();
-        try {
-            return mLocalService.getThemeSettings(userId);
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.getThemeSettings(userId));
     }
 
     @Override
     public ThemeSettings getThemeSettingsOrDefault() {
-        final int userId = getCallingUserId();
+        return executeWithClearCallingIdentity(
+                userId -> mLocalService.getThemeSettingsOrDefault(userId));
+    }
+
+    @Override
+    public void onShellCommand(FileDescriptor in, FileDescriptor out,
+            FileDescriptor err, String[] args, ShellCallback callback,
+            ResultReceiver resultReceiver) {
+        final int callingUid = Binder.getCallingUid();
+        if (callingUid != Process.SHELL_UID && callingUid != Process.ROOT_UID) {
+            if (resultReceiver != null) {
+                resultReceiver.send(-1, null);
+            }
+            return;
+        }
+
         final long identity = Binder.clearCallingIdentity();
         try {
-            return mLocalService.getThemeSettingsOrDefault(userId);
+            new ThemeShellCommand(mContext, mLocalService)
+                    .exec(this, in, out, err, args, callback, resultReceiver);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
-    }
-
-    private int getCallingUserId() {
-        return UserHandle.getUserId(Binder.getCallingUid());
     }
 
     @Override
@@ -134,5 +145,20 @@ public class ThemeBinderService extends IThemeManager.Stub {
         }
         super.dump(fd, pw, args);
         mLocalService.dump(pw);
+    }
+
+    @FunctionalInterface
+    private interface ThemeBinderCall<T> {
+        T run(int userId);
+    }
+
+    private <T> T executeWithClearCallingIdentity(@NonNull ThemeBinderCall<T> call) {
+        final int userId = UserHandle.getUserId(Binder.getCallingUid());
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            return call.run(userId);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 }

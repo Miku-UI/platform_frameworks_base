@@ -21,7 +21,9 @@ import static android.app.StatusBarManager.DISABLE_NONE;
 import static android.inputmethodservice.InputMethodService.BACK_DISPOSITION_DEFAULT;
 import static android.view.Display.INVALID_DISPLAY;
 
+import android.agenticon.AgentTaskUpdate;
 import android.annotation.Nullable;
+import android.annotation.UserIdInt;
 import android.app.ITransientNotificationCallback;
 import android.app.StatusBarManager;
 import android.app.StatusBarManager.Disable2Flags;
@@ -32,10 +34,7 @@ import android.app.motioncues.MotionCuesSettings;
 import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.drawable.Icon;
-import android.hardware.biometrics.BiometricAuthenticator.Modality;
 import android.hardware.biometrics.IBiometricContextListener;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
-import android.hardware.biometrics.PromptInfo;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
 import android.inputmethodservice.InputMethodService.BackDispositionMode;
 import android.inputmethodservice.InputMethodService.ImeWindowVisibility;
@@ -68,12 +67,16 @@ import com.android.internal.annotations.KeepForWeakReference;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.statusbar.DisableStates;
 import com.android.internal.statusbar.IAddTileResultCallback;
+import com.android.internal.statusbar.IAgentStateScreenLocationCallback;
+import com.android.internal.statusbar.IAgentTaskCallback;
 import com.android.internal.statusbar.IStatusBar;
 import com.android.internal.statusbar.IUndoMediaTransferCallback;
 import com.android.internal.statusbar.LetterboxDetails;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.util.GcUtils;
 import com.android.internal.view.AppearanceRegion;
+import com.android.systemui.commandqueue.CommandQueuePodCallback;
+import com.android.systemui.commandqueue.CommandQueuePodInterface;
 import com.android.systemui.dump.DumpHandler;
 import com.android.systemui.power.domain.interactor.PowerInteractor;
 import com.android.systemui.settings.DisplayTracker;
@@ -97,9 +100,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * thread, and calls onto Callbacks.  It also takes care of
  * coalescing these calls so they don't stack up.  For the calls
  * are coalesced, note that they are all idempotent.
+ *
+ * IMPORTANT: For any new callbacks, add the callbacks to {@link CommandQueuePodCallback} and NOT
+ * here. This will allow pods to listen to CommandQueue callbacks.
  */
 public class CommandQueue extends IStatusBar.Stub implements
-        CallbackController<Callbacks> {
+        CommandQueuePodInterface, CallbackController<Callbacks> {
     private static final String TAG = CommandQueue.class.getSimpleName();
 
     private static final int INDEX_MASK = 0xffff;
@@ -144,11 +150,6 @@ public class CommandQueue extends IStatusBar.Stub implements
     private static final int MSG_SHOW_SHUTDOWN_UI                  = 36 << MSG_SHIFT;
     private static final int MSG_SET_TOP_APP_HIDES_STATUS_BAR      = 37 << MSG_SHIFT;
     private static final int MSG_ROTATION_PROPOSAL                 = 38 << MSG_SHIFT;
-    private static final int MSG_BIOMETRIC_SHOW                    = 39 << MSG_SHIFT;
-    private static final int MSG_BIOMETRIC_AUTHENTICATED           = 40 << MSG_SHIFT;
-    private static final int MSG_BIOMETRIC_HELP                    = 41 << MSG_SHIFT;
-    private static final int MSG_BIOMETRIC_ERROR                   = 42 << MSG_SHIFT;
-    private static final int MSG_BIOMETRIC_HIDE                    = 43 << MSG_SHIFT;
     private static final int MSG_SHOW_CHARGING_ANIMATION           = 44 << MSG_SHIFT;
     private static final int MSG_SHOW_PINNING_TOAST_ENTER_EXIT     = 45 << MSG_SHIFT;
     private static final int MSG_SHOW_PINNING_TOAST_ESCAPE         = 46 << MSG_SHIFT;
@@ -195,6 +196,14 @@ public class CommandQueue extends IStatusBar.Stub implements
     private static final int MSG_END_MOTION_CUES = 89 << MSG_SHIFT;
     private static final int MSG_ON_DISPLAY_INFO_CHANGED = 90 << MSG_SHIFT;
     private static final int MSG_ON_CONFIGURATION_CHANGED = 91 << MSG_SHIFT;
+    private static final int MSG_SET_AGENT_TASK = 92 << MSG_SHIFT;
+    private static final int MSG_BIOMETRIC_RESUME_AUTHENTICATION = 93 << MSG_SHIFT;
+    private static final int MSG_BIOMETRIC_SET_IS_AUTHENTICATION_DELAYED = 94 << MSG_SHIFT;
+    private static final int MSG_BIOMETRIC_PAUSE_AUTHENTICATION = 95 << MSG_SHIFT;
+    private static final int MSG_BIOMETRIC_ON_SURFACE_PACKAGE_AVAILABLE = 96 << MSG_SHIFT;
+    private static final int MSG_BIOMETRIC_ON_NEXT_TRANSLATION_OFFSET_UPDATED = 97 << MSG_SHIFT;
+    private static final int MSG_GET_AGENT_STATE_SCREEN_LOCATION = 98 << MSG_SHIFT;
+    private static final int MSG_NOTE_PCC_EGRESS_FROM_APP = 99 << MSG_SHIFT;
 
     public static final int FLAG_EXCLUDE_NONE = 0;
     public static final int FLAG_EXCLUDE_SEARCH_PANEL = 1 << 0;
@@ -206,7 +215,8 @@ public class CommandQueue extends IStatusBar.Stub implements
     private static final String SHOW_IME_SWITCHER_KEY = "showImeSwitcherKey";
 
     private final Object mLock = new Object();
-    private final List<Callbacks> mCallbacks = new CopyOnWriteArrayList<Callbacks>();
+    private final List<Callbacks> mCallbacks = new CopyOnWriteArrayList<>();
+    private final List<CommandQueuePodCallback> mPodCallbacks = new CopyOnWriteArrayList<>();
     private final Handler mHandler = new H(Looper.getMainLooper());
     /** A map of display id - disable flag pair */
     private final SparseArray<Pair<Integer, Integer>> mDisplayDisabled = new SparseArray<>();
@@ -238,6 +248,9 @@ public class CommandQueue extends IStatusBar.Stub implements
 
     /**
      * These methods are called back on the main thread.
+     *
+     * IMPORTANT: For any new callbacks, add the callbacks to {@link CommandQueuePodCallback} and
+     * NOT here. This will allow pods to listen to CommandQueue callbacks.
      */
     public interface Callbacks {
         default void setIcon(String slot, StatusBarIcon icon) { }
@@ -392,28 +405,6 @@ public class CommandQueue extends IStatusBar.Stub implements
 
         default void onRotationProposal(int rotation, boolean isValid) { }
 
-        default void showAuthenticationDialog(PromptInfo promptInfo,
-                IBiometricSysuiReceiver receiver,
-                int[] sensorIds, boolean credentialAllowed,
-                boolean requireConfirmation, int userId, long operationId, String opPackageName,
-                long requestId) {
-        }
-
-        /** @see IStatusBar#onBiometricAuthenticated(int) */
-        default void onBiometricAuthenticated(@Modality int modality) {
-        }
-
-        /** @see IStatusBar#onBiometricHelp(int, String) */
-        default void onBiometricHelp(@Modality int modality, String message) {
-        }
-
-        /** @see IStatusBar#onBiometricError(int, int, int) */
-        default void onBiometricError(@Modality int modality, int error, int vendorCode) {
-        }
-
-        default void hideAuthenticationDialog(long requestId) {
-        }
-
         /**
          * @see IStatusBar#setBiometicContextListener(IBiometricContextListener)
          */
@@ -447,7 +438,7 @@ public class CommandQueue extends IStatusBar.Stub implements
         /**
          * @see IStatusBar#onRecentsAnimationStateChanged(boolean)
          */
-        default void onRecentsAnimationStateChanged(boolean running) { }
+        default void onRecentsAnimationStateChanged(int displayId, boolean running) { }
 
         /**
          * @see IStatusBar#onSystemBarAttributesChanged
@@ -623,6 +614,9 @@ public class CommandQueue extends IStatusBar.Stub implements
          * @see IStatusBar#onConfigurationChanged()
          */
         default void onConfigurationChanged() {}
+
+        // IMPORTANT: For any new callbacks, add the callbacks to {@link CommandQueuePodCallback}
+        // and NOT here. This will allow pods to listen to CommandQueue callbacks.
     }
 
     @VisibleForTesting
@@ -671,6 +665,16 @@ public class CommandQueue extends IStatusBar.Stub implements
     @Override
     public void removeCallback(@NonNull Callbacks callbacks) {
         mCallbacks.remove(callbacks);
+    }
+
+    @Override
+    public void addPodCallback(@NonNull CommandQueuePodCallback callback) {
+        mPodCallbacks.add(callback);
+    }
+
+    @Override
+    public void removePodCallback(@NonNull CommandQueuePodCallback callback) {
+        mPodCallbacks.remove(callback);
     }
 
     public void setIcon(String slot, StatusBarIcon icon) {
@@ -1109,9 +1113,6 @@ public class CommandQueue extends IStatusBar.Stub implements
 
     @Override
     public void showGlobalActionsMenu() {
-        if (!android.app.Flags.statusbarApiShowPowerMenu()) {
-            return;
-        }
         synchronized (mLock) {
             mHandler.removeMessages(MSG_SHOW_GLOBAL_ACTIONS);
             mHandler.obtainMessage(MSG_SHOW_GLOBAL_ACTIONS).sendToTarget();
@@ -1159,26 +1160,6 @@ public class CommandQueue extends IStatusBar.Stub implements
     }
 
     @Override
-    public void showAuthenticationDialog(PromptInfo promptInfo, IBiometricSysuiReceiver receiver,
-            int[] sensorIds, boolean credentialAllowed, boolean requireConfirmation,
-            int userId, long operationId, String opPackageName, long requestId) {
-        synchronized (mLock) {
-            SomeArgs args = SomeArgs.obtain();
-            args.arg1 = promptInfo;
-            args.arg2 = receiver;
-            args.arg3 = sensorIds;
-            args.arg4 = credentialAllowed;
-            args.arg5 = requireConfirmation;
-            args.argi1 = userId;
-            args.arg6 = opPackageName;
-            args.argl1 = operationId;
-            args.argl2 = requestId;
-            mHandler.obtainMessage(MSG_BIOMETRIC_SHOW, args)
-                    .sendToTarget();
-        }
-    }
-
-    @Override
     public void showToast(int uid, String packageName, IBinder token, CharSequence text,
             IBinder windowToken, int duration, @Nullable ITransientNotificationCallback callback,
             int displayId) {
@@ -1203,45 +1184,6 @@ public class CommandQueue extends IStatusBar.Stub implements
             args.arg1 = packageName;
             args.arg2 = token;
             mHandler.obtainMessage(MSG_HIDE_TOAST, args).sendToTarget();
-        }
-    }
-
-    @Override
-    public void onBiometricAuthenticated(@Modality int modality) {
-        synchronized (mLock) {
-            SomeArgs args = SomeArgs.obtain();
-            args.argi1 = modality;
-            mHandler.obtainMessage(MSG_BIOMETRIC_AUTHENTICATED, args).sendToTarget();
-        }
-    }
-
-    @Override
-    public void onBiometricHelp(@Modality int modality, String message) {
-        synchronized (mLock) {
-            SomeArgs args = SomeArgs.obtain();
-            args.argi1 = modality;
-            args.arg1 = message;
-            mHandler.obtainMessage(MSG_BIOMETRIC_HELP, args).sendToTarget();
-        }
-    }
-
-    @Override
-    public void onBiometricError(int modality, int error, int vendorCode) {
-        synchronized (mLock) {
-            SomeArgs args = SomeArgs.obtain();
-            args.argi1 = modality;
-            args.argi2 = error;
-            args.argi3 = vendorCode;
-            mHandler.obtainMessage(MSG_BIOMETRIC_ERROR, args).sendToTarget();
-        }
-    }
-
-    @Override
-    public void hideAuthenticationDialog(long requestId) {
-        synchronized (mLock) {
-            final SomeArgs args = SomeArgs.obtain();
-            args.argl1 = requestId;
-            mHandler.obtainMessage(MSG_BIOMETRIC_HIDE, args).sendToTarget();
         }
     }
 
@@ -1275,9 +1217,10 @@ public class CommandQueue extends IStatusBar.Stub implements
     }
 
     // This was previously called from WM, but is now called from WMShell
-    public void onRecentsAnimationStateChanged(boolean running) {
+    public void onRecentsAnimationStateChanged(int displayId, boolean running) {
         synchronized (mLock) {
-            mHandler.obtainMessage(MSG_RECENTS_ANIMATION_STATE_CHANGED, running ? 1 : 0, 0)
+            mHandler.obtainMessage(
+                            MSG_RECENTS_ANIMATION_STATE_CHANGED, displayId, running ? 1 : 0, 0)
                     .sendToTarget();
         }
     }
@@ -1310,7 +1253,7 @@ public class CommandQueue extends IStatusBar.Stub implements
             @BackDispositionMode int backDisposition, boolean showImeSwitcherButton) {
         if (displayId == INVALID_DISPLAY) return;
 
-        boolean isConcurrentMultiUserModeEnabled = UserManager.isVisibleBackgroundUsersEnabled()
+        boolean isConcurrentMultiUserModeEnabled = UserManager.isVisibleBackgroundFullUsersEnabled()
                 && mContext.getResources().getBoolean(android.R.bool.config_perDisplayFocusEnabled);
 
         if (!isConcurrentMultiUserModeEnabled
@@ -1614,6 +1557,47 @@ public class CommandQueue extends IStatusBar.Stub implements
         mHandler.obtainMessage(MSG_ON_CONFIGURATION_CHANGED).sendToTarget();
     }
 
+    @Override
+    public void setAgentTask(
+            @NonNull AgentTaskUpdate request,
+            @NonNull IAgentTaskCallback callback,
+            @NonNull String packageName,
+            @UserIdInt int userId) {
+        synchronized (mLock) {
+            final SomeArgs args = SomeArgs.obtain();
+            args.arg1 = request;
+            args.arg2 = callback;
+            args.arg3 = packageName;
+            args.argi1 = userId;
+            mHandler.obtainMessage(MSG_SET_AGENT_TASK, args).sendToTarget();
+        }
+    }
+
+    @Override
+    public void getAgentStateScreenLocation(
+            int displayId,
+            @NonNull IAgentStateScreenLocationCallback callback) {
+        synchronized (mLock) {
+            final SomeArgs args = SomeArgs.obtain();
+            args.argi1 = displayId;
+            args.arg1 = callback;
+            mHandler.obtainMessage(MSG_GET_AGENT_STATE_SCREEN_LOCATION, args).sendToTarget();
+        }
+    }
+
+    @Override
+    public void notePccEgressFromApp(
+            @NonNull String packageName,
+            @UserIdInt int userId
+    ) {
+        synchronized (mLock) {
+            final SomeArgs args = SomeArgs.obtain();
+            args.arg1 = packageName;
+            args.argi1 = userId;
+            mHandler.obtainMessage(MSG_NOTE_PCC_EGRESS_FROM_APP, args).sendToTarget();
+        }
+    }
+
     private final class H extends Handler {
         private H(Looper l) {
             super(l);
@@ -1853,64 +1837,6 @@ public class CommandQueue extends IStatusBar.Stub implements
                         callback.onRotationProposal(msg.arg1, msg.arg2 != 0);
                     }
                     break;
-                case MSG_BIOMETRIC_SHOW: {
-                    mHandler.removeMessages(MSG_BIOMETRIC_ERROR);
-                    mHandler.removeMessages(MSG_BIOMETRIC_HELP);
-                    mHandler.removeMessages(MSG_BIOMETRIC_AUTHENTICATED);
-                    SomeArgs someArgs = (SomeArgs) msg.obj;
-                    for (Callbacks callback : mCallbacks) {
-                        callback.showAuthenticationDialog(
-                                (PromptInfo) someArgs.arg1,
-                                (IBiometricSysuiReceiver) someArgs.arg2,
-                                (int[]) someArgs.arg3 /* sensorIds */,
-                                (boolean) someArgs.arg4 /* credentialAllowed */,
-                                (boolean) someArgs.arg5 /* requireConfirmation */,
-                                someArgs.argi1 /* userId */,
-                                someArgs.argl1 /* operationId */,
-                                (String) someArgs.arg6 /* opPackageName */,
-                                someArgs.argl2 /* requestId */);
-                    }
-                    someArgs.recycle();
-                    break;
-                }
-                case MSG_BIOMETRIC_AUTHENTICATED: {
-                    SomeArgs someArgs = (SomeArgs) msg.obj;
-                    for (Callbacks callback : mCallbacks) {
-                        callback.onBiometricAuthenticated(someArgs.argi1 /* modality */);
-                    }
-                    someArgs.recycle();
-                    break;
-                }
-                case MSG_BIOMETRIC_HELP: {
-                    SomeArgs someArgs = (SomeArgs) msg.obj;
-                    for (Callbacks callback : mCallbacks) {
-                        callback.onBiometricHelp(
-                                someArgs.argi1 /* modality */,
-                                (String) someArgs.arg1 /* message */);
-                    }
-                    someArgs.recycle();
-                    break;
-                }
-                case MSG_BIOMETRIC_ERROR: {
-                    SomeArgs someArgs = (SomeArgs) msg.obj;
-                    for (Callbacks callback : mCallbacks) {
-                        callback.onBiometricError(
-                                someArgs.argi1 /* modality */,
-                                someArgs.argi2 /* error */,
-                                someArgs.argi3 /* vendorCode */
-                        );
-                    }
-                    someArgs.recycle();
-                    break;
-                }
-                case MSG_BIOMETRIC_HIDE: {
-                    final SomeArgs someArgs = (SomeArgs) msg.obj;
-                    for (Callbacks callback : mCallbacks) {
-                        callback.hideAuthenticationDialog(someArgs.argl1 /* requestId */);
-                    }
-                    someArgs.recycle();
-                    break;
-                }
                 case MSG_SET_BIOMETRICS_LISTENER:
                     for (Callbacks callback : mCallbacks) {
                         callback.setBiometricContextListener(
@@ -1950,7 +1876,7 @@ public class CommandQueue extends IStatusBar.Stub implements
                     break;
                 case MSG_RECENTS_ANIMATION_STATE_CHANGED:
                     for (Callbacks callback : mCallbacks) {
-                        callback.onRecentsAnimationStateChanged(msg.arg1 > 0);
+                        callback.onRecentsAnimationStateChanged(msg.arg1, msg.arg2 > 0);
                     }
                     break;
                 case MSG_SYSTEM_BAR_CHANGED:
@@ -2186,6 +2112,38 @@ public class CommandQueue extends IStatusBar.Stub implements
                     for (Callbacks callback : mCallbacks) {
                         callback.onConfigurationChanged();
                     }
+                    break;
+                case MSG_SET_AGENT_TASK: {
+                    args = (SomeArgs) msg.obj;
+                    AgentTaskUpdate request = (AgentTaskUpdate) args.arg1;
+                    IAgentTaskCallback callback = (IAgentTaskCallback) args.arg2;
+                    String agentPackageName = (String) args.arg3;
+                    int agentUserId = args.argi1;
+                    for (CommandQueuePodCallback cb : mPodCallbacks) {
+                        cb.setAgentTask(request, callback, agentPackageName, agentUserId);
+                    }
+                    args.recycle();
+                    break;
+                }
+                case MSG_GET_AGENT_STATE_SCREEN_LOCATION: {
+                    args = (SomeArgs) msg.obj;
+                    int displayId = args.argi1;
+                    IAgentStateScreenLocationCallback callback =
+                            (IAgentStateScreenLocationCallback) args.arg1;
+                    for (CommandQueuePodCallback cb : mPodCallbacks) {
+                        cb.getAgentStateScreenLocation(displayId, callback);
+                    }
+                    args.recycle();
+                    break;
+                }
+                case MSG_NOTE_PCC_EGRESS_FROM_APP:
+                    args = (SomeArgs) msg.obj;
+                    String appPackageName = (String) args.arg1;
+                    int egressUserId = args.argi1;
+                    for (CommandQueuePodCallback cb : mPodCallbacks) {
+                        cb.notePccAppEgress(appPackageName, egressUserId);
+                    }
+                    args.recycle();
                     break;
             }
         }

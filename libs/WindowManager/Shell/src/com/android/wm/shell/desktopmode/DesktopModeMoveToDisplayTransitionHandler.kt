@@ -28,7 +28,9 @@ import android.window.TransitionRequestInfo
 import android.window.WindowContainerTransaction
 import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_MOVE_WINDOW_TO_DISPLAY
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.window.flags.Flags
 import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.shared.animation.Interpolators
 import com.android.wm.shell.transition.Transitions
 import kotlin.time.Duration.Companion.milliseconds
@@ -63,8 +65,24 @@ class DesktopModeMoveToDisplayTransitionHandler(
             startTransaction
                 .setPosition(change.leash, endPosition.x.toFloat(), endPosition.y.toFloat())
                 .setWindowCrop(change.leash, endBounds.width(), endBounds.height())
+            if (Flags.removeMoveToDisplayAnimation()) {
+                if (TransitionUtil.isClosingMode(change.mode)) {
+                    // Changing the display may result in reducing the number of ActivityEmbedding.
+                    // So the transition can contain "closing" changes which we don't want to
+                    // animate.
+                    startTransaction.hide(change.leash)
+                } else {
+                    startTransaction.show(change.leash)
+                    startTransaction.setAlpha(change.leash, 1f)
+                }
+            }
         }
         startTransaction.apply()
+
+        if (Flags.removeMoveToDisplayAnimation()) {
+            finishCallback.onTransitionFinished(null)
+            return true
+        }
 
         val animator = AnimatorSet()
         animator.playTogether(

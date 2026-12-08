@@ -24,6 +24,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.FallbackCategoryProvider
 import android.content.pm.FeatureInfo
+import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
 import android.content.pm.Signature
@@ -38,13 +39,13 @@ import android.os.SystemProperties
 import android.os.UserHandle
 import android.os.UserManager
 import android.os.incremental.IncrementalManager
+import android.os.storage.StorageManager
 import android.provider.DeviceConfig
 import android.util.ArrayMap
 import android.util.ArraySet
 import android.util.DisplayMetrics
 import android.util.EventLog
 import android.view.Display
-import com.android.dx.mockito.inline.extended.ExtendedMockito
 import com.android.dx.mockito.inline.extended.ExtendedMockito.any
 import com.android.dx.mockito.inline.extended.ExtendedMockito.anyBoolean
 import com.android.dx.mockito.inline.extended.ExtendedMockito.anyInt
@@ -54,7 +55,6 @@ import com.android.dx.mockito.inline.extended.ExtendedMockito.argThat
 import com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn
 import com.android.dx.mockito.inline.extended.ExtendedMockito.eq
 import com.android.dx.mockito.inline.extended.ExtendedMockito.spy
-import com.android.dx.mockito.inline.extended.StaticMockitoSession
 import com.android.dx.mockito.inline.extended.StaticMockitoSessionBuilder
 import com.android.internal.R
 import com.android.internal.content.InstallLocationUtils
@@ -71,7 +71,9 @@ import com.android.server.SystemConfig
 import com.android.server.SystemServerInitThreadPool
 import com.android.server.compat.PlatformCompat
 import com.android.server.extendedtestutils.wheneverStatic
-import com.android.server.pm.dex.DynamicCodeLogger
+import com.android.modules.utils.testing.TestableSystemProperties
+import com.android.modules.utils.testing.ExtendedMockitoRule
+import com.android.modules.utils.testing.StaticMockFixture
 import com.android.server.pm.permission.PermissionManagerServiceInternal
 import com.android.server.pm.pkg.AndroidPackage
 import com.android.server.pm.resolution.ComponentResolver
@@ -107,7 +109,7 @@ import org.mockito.quality.Strictness
  * Create one of these and call [stageNominalSystemState] as a basis for additional behavior in most
  * tests.
  */
-class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
+class MockSystem(private val withSession: (StaticMockitoSessionBuilder) -> Unit = {}) : StaticMockFixture {
     private val random = Random()
     val mocks = Mocks()
 
@@ -122,7 +124,7 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
     val frameworkSignature: SigningDetails = SigningDetails(arrayOf(generateSpySignature()), 3)
     val systemPartitions: List<ScanPartition> =
             redirectScanPartitions(PackageManagerService.SYSTEM_PARTITIONS)
-    val session: StaticMockitoSession
+    private val mSystemPropertiesFixture = TestableSystemProperties()
 
     /** Tracks temporary files created by this class during the running of a test.  */
     private val createdFiles = ArrayList<File>()
@@ -139,12 +141,10 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
     /** The shared libraries on the device */
     private lateinit var mSharedLibraries: SharedLibrariesImpl
 
-    init {
+    override fun setUpMockedClasses(builder: StaticMockitoSessionBuilder): StaticMockitoSessionBuilder {
         PropertyInvalidatedCache.disableForTestMode()
-        val apply = ExtendedMockito.mockitoSession()
-                .strictness(Strictness.LENIENT)
+        builder.strictness(Strictness.LENIENT)
                 .mockStatic(SaferIntentUtils::class.java)
-                .mockStatic(SystemProperties::class.java)
                 .mockStatic(SystemConfig::class.java)
                 .mockStatic(SELinuxMMAC::class.java)
                 .mockStatic(FallbackCategoryProvider::class.java)
@@ -161,8 +161,13 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
                 .mockStatic(DeveloperVerifierController::class.java)
                 .mockStatic(IoThread::class.java)
                 .mockStatic(InstallLocationUtils::class.java)
-                .apply(withSession)
-        session = apply.startMocking()
+        mSystemPropertiesFixture.setUpMockedClasses(builder)
+        builder.apply(withSession)
+        return builder
+    }
+
+    override fun setUpMockBehaviors() {
+        mSystemPropertiesFixture.setUpMockBehaviors()
         whenever(mocks.settings.insertPackageSettingLPw(
                 any(PackageSetting::class.java), any(AndroidPackage::class.java))) {
             val name: String = (getArgument<Any>(0) as PackageSetting).name
@@ -217,15 +222,15 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
         val appsFilter: AppsFilterImpl = mock {
             whenever(snapshot()) { appsFilterSnapshot }
         }
-        val dynamicCodeLogger: DynamicCodeLogger = mock()
         val installer: Installer = mock()
         val displayMetrics: DisplayMetrics = mock()
         val domainVerificationManagerInternal: DomainVerificationManagerInternal = mock()
+        val storageManager: StorageManager = mock()
+        val packageManager: PackageManager = mock()
         val handler = TestHandler(null)
         val defaultAppProvider: DefaultAppProvider = mock()
         val backgroundHandler = TestHandler(null)
         val packageInstallerService: PackageInstallerService = mock()
-        val installDependencyHelper: InstallDependencyHelper = mock()
         val updateOwnershipHelper: UpdateOwnershipHelper = mock()
     }
 
@@ -257,13 +262,13 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
      * Clean up any potentially dangling state. This should be run at the end of every test to
      * account for changes to static memory, such as [LocalServices]
      */
-    fun cleanup() {
+    override fun tearDown() {
         createdFiles.forEach(File::delete)
         createdFiles.clear()
         mSettingsMap.clear()
         mPendingPackageAdds.clear()
         mPreExistingSettings.clear()
-        session.finishMocking()
+        mSystemPropertiesFixture.tearDown()
     }
 
     /**
@@ -300,7 +305,6 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
         whenever(mocks.injector.settings).thenReturn(mocks.settings)
         whenever(mocks.injector.crossProfileIntentFilterHelper)
                 .thenReturn(mocks.crossProfileIntentFilterHelper)
-        whenever(mocks.injector.dynamicCodeLogger).thenReturn(mocks.dynamicCodeLogger)
         whenever(mocks.injector.systemConfig).thenReturn(mocks.systemConfig)
         whenever(mocks.injector.apexManager).thenReturn(mocks.apexManager)
         whenever(mocks.injector.scanningCachingPackageParser).thenReturn(mocks.packageParser)
@@ -320,6 +324,9 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
             mocks.packageInstallerService }
         whenever(mocks.injector.updateOwnershipHelper) { mocks.updateOwnershipHelper }
         whenever(mocks.injector.getSystemService(AppOpsManager::class.java)) { mocks.appOpsManager }
+        whenever(mocks.injector.getSystemService(StorageManager::class.java)) {
+            mocks.storageManager }
+        whenever(mocks.context.packageManager).thenReturn(mocks.packageManager)
         wheneverStatic { SystemConfig.getInstance() }.thenReturn(mocks.systemConfig)
         whenever(mocks.systemConfig.availableFeatures).thenReturn(DEFAULT_AVAILABLE_FEATURES_MAP)
         whenever(mocks.systemConfig.sharedLibraries).thenReturn(DEFAULT_SHARED_LIBRARIES_LIST)
@@ -328,8 +335,7 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
         whenever(mocks.systemConfig.appMetadataFilePaths).thenReturn(ArrayMap())
         whenever(mocks.systemConfig.oemDefinedUids).thenReturn(ArrayMap())
         whenever(mocks.systemConfig.preventUserDisablePackages).thenReturn(ArraySet())
-        wheneverStatic { SystemProperties.set(anyString(), anyString()) }.thenDoNothing()
-        wheneverStatic { SystemProperties.getBoolean("fw.free_cache_v2", true) }.thenReturn(true)
+        TestableSystemProperties.set("fw.free_cache_v2", "true")
         wheneverStatic { Environment.getApexDirectory() }.thenReturn(apexDirectory)
         wheneverStatic { Environment.getPackageCacheDirectory() }.thenReturn(packageCacheDirectory)
         wheneverStatic { SystemProperties.digestOf("ro.build.fingerprint") }.thenReturn("cacheName")
@@ -346,8 +352,6 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
             DEVICE_PROVISIONING_PACKAGE_NAME
         }
         whenever(mocks.apexManager.activeApexInfos).thenReturn(DEFAULT_ACTIVE_APEX_INFO_LIST)
-        whenever(mocks.packageInstallerService.installDependencyHelper).thenReturn(
-            mocks.installDependencyHelper)
         whenever(mocks.settings.packagesLocked).thenReturn(mSettingsMap)
         whenever(mocks.settings.internalVersion).thenReturn(DEFAULT_VERSION_INFO)
         whenever(mocks.settings.keySetManagerService).thenReturn(mocks.keySetManagerService)
@@ -465,7 +469,7 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
         pkg.signingDetails = signingDetails
         val result = ParseTypeImpl.forDefaultParsing().success(signingDetails)
         wheneverStatic { ParsingPackageUtils.getSigningDetails(
-                any(ParseTypeImpl::class.java), eq(pkg), anyBoolean()) }
+                any(ParseTypeImpl::class.java), eq(pkg), anyBoolean(), nullable(), nullable()) }
                 .thenReturn(result)
         pkg.versionCode = versionCode.toInt()
         pkg.versionCodeMajor = (versionCode shr 32).toInt()
@@ -575,7 +579,7 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
                 apk.parentFile.path) as PackageImpl
         val result = ParseTypeImpl.forDefaultParsing().success(frameworkSignature)
         wheneverStatic { ParsingPackageUtils.getSigningDetails(
-                any(ParseTypeImpl::class.java), eq(frameworkPkg), eq(true)) }
+                any(ParseTypeImpl::class.java), eq(frameworkPkg), eq(true), nullable(), nullable()) }
                 .thenReturn(result)
         stageParse(apk, frameworkPkg)
         stageSettingInsert("android",
@@ -738,18 +742,23 @@ class MockSystem(withSession: (StaticMockitoSessionBuilder) -> Unit = {}) {
  * test method and any [org.junit.Before] annotated methods. It can then be used to access the
  * MockSystem via the [system] method or the mocks directly via [mocks].
  */
-class MockSystemRule : TestRule {
+class MockSystemRule(private val withSession: (StaticMockitoSessionBuilder) -> Unit = {}) : TestRule {
     var mockSystem: MockSystem? = null
+    var extendedMockitoRule: ExtendedMockitoRule? = null
+
     override fun apply(base: Statement?, description: Description?) = object : Statement() {
         @Throws(Throwable::class)
         override fun evaluate() {
-            mockSystem = MockSystem()
+            mockSystem = MockSystem(withSession)
+            extendedMockitoRule = ExtendedMockitoRule.Builder()
+                    .addStaticMockFixtures({ mockSystem!! })
+                    .build()
+            val doubleWrappedStatement = extendedMockitoRule!!.apply(base, description)
             try {
-                base!!.evaluate()
+                doubleWrappedStatement.evaluate()
             } finally {
-                mockSystem?.cleanup()
                 mockSystem = null
-                Mockito.framework().clearInlineMocks()
+                extendedMockitoRule = null
             }
         }
     }

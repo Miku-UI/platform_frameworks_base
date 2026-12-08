@@ -32,6 +32,7 @@ interface ISupervisionManager {
     Intent createConfirmSupervisionCredentialsIntent(int userId);
     boolean isSupervisionEnabledForUser(int userId);
     void setSupervisionEnabledForUser(int userId, boolean enabled);
+    @JavaPassthrough(annotation="@Deprecated")
     String getActiveSupervisionAppPackage(int userId);
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.MANAGE_ROLE_HOLDERS)")
     boolean shouldAllowBypassingSupervisionRoleQualification();
@@ -48,4 +49,7 @@ interface ISupervisionManager {
     List<UserInfo> getUsersThatRequirePlatformCredential();
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.BYPASS_ROLE_QUALIFICATION)")
     void setShouldAllowBypassingSupervisionRoleQualification(boolean allowBypassing);
+    void setUserRestrictionForUser(int userId, String restriction, boolean enabled);
+    void startSupervisionSession(int userId, String sessionKey, IBinder token);
+    void stopAllSupervisionSessions(int userId);
 }

@@ -16,10 +16,12 @@
 
 package com.android.server.stats.pull;
 
+import static android.app.ActivityManager.PROCESS_STATE_UNKNOWN;
 import static android.app.AppOpsManager.OP_FLAG_SELF;
 import static android.app.AppOpsManager.OP_FLAG_TRUSTED_PROXIED;
 import static android.app.AppProtoEnums.HOSTING_COMPONENT_TYPE_EMPTY;
 import static android.bpfprogs.flags.Flags.kernelWakelockDuration;
+import static android.bpfprogs.flags.Flags.loadKernelTelemetryBpf;
 import static android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED;
 import static android.content.pm.PermissionInfo.PROTECTION_DANGEROUS;
 import static android.hardware.display.HdrConversionMode.HDR_CONVERSION_PASSTHROUGH;
@@ -49,9 +51,11 @@ import static android.telephony.TelephonyManager.UNKNOWN_CARRIER_ID;
 import static android.util.MathUtils.constrain;
 import static android.view.Display.HdrCapabilities.HDR_TYPE_INVALID;
 
+import static com.android.internal.os.MemcgProcMemoryUtil.isMemcgV2Supported;
 import static com.android.internal.os.MemcgProcMemoryUtil.readHighWaterMarkMemorySnapshot;
 import static com.android.internal.os.MemcgProcMemoryUtil.readMemcgMemorySnapshot;
 import static com.android.internal.os.MemcgProcMemoryUtil.readMemcgProcessStatSnapshot;
+import static com.android.internal.os.MemcgProcMemoryUtil.readMemcgUidStatSnapshot;
 import static com.android.internal.os.ProcfsMemoryUtil.DmaBufType;
 import static com.android.internal.os.ProcfsMemoryUtil.getProcessCmdlines;
 import static com.android.internal.os.ProcfsMemoryUtil.readDmabufFromProcfs;
@@ -62,7 +66,6 @@ import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT
 import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__QS_SHORTCUT_TYPE__QUICK_SETTINGS;
 import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_BUTTON;
 import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_FLOATING_MENU;
-import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_GESTURE;
 import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__TOP_ROW_KEY;
 import static com.android.internal.util.FrameworkStatsLog.ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__UNKNOWN_TYPE;
 import static com.android.internal.util.FrameworkStatsLog.DATA_USAGE_BYTES_TRANSFER__OPPORTUNISTIC_DATA_SUB__NOT_OPPORTUNISTIC;
@@ -72,19 +75,16 @@ import static com.android.internal.util.FrameworkStatsLog.PRESSURE_STALL_INFORMA
 import static com.android.internal.util.FrameworkStatsLog.PRESSURE_STALL_INFORMATION__PSI_RESOURCE__PSI_RESOURCE_IO;
 import static com.android.internal.util.FrameworkStatsLog.PRESSURE_STALL_INFORMATION__PSI_RESOURCE__PSI_RESOURCE_MEMORY;
 import static com.android.internal.util.FrameworkStatsLog.PRESSURE_STALL_INFORMATION__PSI_RESOURCE__PSI_RESOURCE_UNKNOWN;
+import static com.android.internal.util.FrameworkStatsLog.PROCESS_MEMORY_SNAPSHOT__HOSTING_ZYGOTE_VARIANT__HOSTING_ZYGOTE_VARIANT_UNKNOWN;
 import static com.android.internal.util.FrameworkStatsLog.SATELLITE_BYTES_TRANSFER;
 import static com.android.internal.util.FrameworkStatsLog.TIME_ZONE_DETECTOR_STATE__DETECTION_MODE__GEO;
 import static com.android.internal.util.FrameworkStatsLog.TIME_ZONE_DETECTOR_STATE__DETECTION_MODE__MANUAL;
 import static com.android.internal.util.FrameworkStatsLog.TIME_ZONE_DETECTOR_STATE__DETECTION_MODE__TELEPHONY;
 import static com.android.internal.util.FrameworkStatsLog.TIME_ZONE_DETECTOR_STATE__DETECTION_MODE__UNKNOWN;
-import static com.android.server.stats.Flags.addAdaptiveSuspendStatsPuller;
 import static com.android.server.stats.Flags.addKeystorePerUidPuller;
-import static com.android.server.stats.Flags.addMemcgMemoryInformationPuller;
 import static com.android.server.stats.Flags.addMobileBytesTransferByProcStatePuller;
 import static com.android.server.stats.Flags.addWebviewPinQuotaPuller;
 import static com.android.server.stats.pull.netstats.NetworkStatsUtils.fromPublicNetworkStats;
-import static com.android.server.stats.pull.netstats.NetworkStatsUtils.isAddEntriesSupported;
-import static com.android.server.stats.pull.netstats.NetworkStatsUtils.isTransportTypeSupported;
 
 import static libcore.io.IoUtils.closeQuietly;
 
@@ -92,9 +92,11 @@ import static java.lang.Math.min;
 import static java.util.concurrent.TimeUnit.HOURS;
 import static java.util.concurrent.TimeUnit.MICROSECONDS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
+import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.AppOpsManager;
 import android.app.AppOpsManager.HistoricalOp;
@@ -150,6 +152,7 @@ import android.os.IThermalEventListener;
 import android.os.IThermalService;
 import android.os.IVold;
 import android.os.OutcomeReceiver;
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.Parcelable;
 import android.os.RemoteException;
@@ -215,6 +218,7 @@ import com.android.internal.app.procstats.ProcessStats;
 import com.android.internal.app.procstats.StatsEventOutput;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.BinderCallsStats.ExportedCallStat;
+import com.android.internal.os.BpfMapReader;
 import com.android.internal.os.KernelAllocationStats;
 import com.android.internal.os.KernelCpuBpfTracking;
 import com.android.internal.os.KernelCpuThreadReader;
@@ -295,9 +299,8 @@ import java.util.function.Function;
 
 /**
  * SystemService containing PullAtomCallbacks that are registered with statsd.
- *
- * @hide
  */
+@Hide
 public class StatsPullAtomService extends SystemService {
     private static final String TAG = "StatsPullAtomService";
     private static final boolean DEBUG = false;
@@ -485,14 +488,9 @@ public class StatsPullAtomService extends SystemService {
     public static final boolean ENABLE_MOBILE_DATA_STATS_AGGREGATED_PULLER =
                 addMobileBytesTransferByProcStatePuller();
 
-    public static final boolean ENABLE_MEMCG_STATS_PULLER =
-                addMemcgMemoryInformationPuller();
 
     private static final boolean ENABLE_AGGREGATED_KERNEL_WAKELOCK_STATS_PULLER =
                 kernelWakelockDuration();
-
-    private static final boolean ENABLE_ADAPTIVE_SUSPEND_STATS_PULLER =
-                addAdaptiveSuspendStatsPuller();
 
     private static final boolean ENABLE_WEBVIEW_PIN_QUOTA_PULLER =
                 addWebviewPinQuotaPuller();
@@ -893,12 +891,20 @@ public class StatsPullAtomService extends SystemService {
                         return pullMemcgProcessHighMemoryHighWatermark(atomTag, data);
                     case FrameworkStatsLog.MEMCG_MEMORY_STAT_SNAPSHOT:
                         return pullMemcgProcessStatSnapshot(atomTag, data);
+                    case FrameworkStatsLog.MEMCG_UID_MEMORY_SNAPSHOT:
+                        return pullMemcgUidMemorySnapshot(atomTag, data);
                     case FrameworkStatsLog.ADAPTIVE_SUSPEND_STATS:
                         synchronized (mSuspendControlServiceInternalLock) {
                             return pullAdaptiveSuspendStats(atomTag, data);
                         }
                     case FrameworkStatsLog.SLAB_INFO:
                         return pullSlabInfoStats(atomTag, data);
+                    case FrameworkStatsLog.KSWAPD_LATENCY:
+                    case FrameworkStatsLog.DIRECT_RECLAIM_LATENCY:
+                    case FrameworkStatsLog.DMABUF_REQUEST_SIZES:
+                    case FrameworkStatsLog.CMA_ALLOCATION_LATENCY:
+                    case FrameworkStatsLog.COMPACTION_DURATION:
+                        return pullKernelTelemetry(atomTag, data);
                     default:
                         throw new UnsupportedOperationException("Unknown tagId=" + atomTag);
                 }
@@ -1104,15 +1110,17 @@ public class StatsPullAtomService extends SystemService {
         if (ENABLE_AGGREGATED_KERNEL_WAKELOCK_STATS_PULLER) {
             registerAggregatedKernelWakelockInfo();
         }
-        if (ENABLE_MEMCG_STATS_PULLER) {
+        if (isMemcgV2Supported()) {
             registerMemcgInformation();
             registerMemcgMemoryHighWaterMark();
+            registerMemcgMemoryStats();
+            registerMemcgUidMemorySnapshot();
         }
-        registerMemcgMemoryStats();
-        if (ENABLE_ADAPTIVE_SUSPEND_STATS_PULLER) {
-            registerAdaptiveSuspendStats();
-        }
+        registerAdaptiveSuspendStats();
         registerSlabInfoStats();
+        if (loadKernelTelemetryBpf()) {
+            registerKernelTelemetry();
+        }
     }
 
     private void initMobileDataStatsPuller() {
@@ -1174,12 +1182,10 @@ public class StatsPullAtomService extends SystemService {
                 mNetworkStatsBaselines.addAll(collectNetworkStatsSnapshotForAtomLocked(
                         FrameworkStatsLog.PROXY_BYTES_TRANSFER_BY_FG_BG));
             }
-            if (isTransportTypeSupported()) {
-                mNetworkStatsBaselines.addAll(
-                        collectNetworkStatsSnapshotForAtomLocked(ETHERNET_BYTES_TRANSFER));
-                mNetworkStatsBaselines.addAll(
-                        collectNetworkStatsSnapshotForAtomLocked(SATELLITE_BYTES_TRANSFER));
-            }
+            mNetworkStatsBaselines.addAll(
+                    collectNetworkStatsSnapshotForAtomLocked(ETHERNET_BYTES_TRANSFER));
+            mNetworkStatsBaselines.addAll(
+                    collectNetworkStatsSnapshotForAtomLocked(SATELLITE_BYTES_TRANSFER));
         }
 
         // Listen to subscription changes to record historical subscriptions that activated before
@@ -1201,10 +1207,8 @@ public class StatsPullAtomService extends SystemService {
         if (canQueryTypeProxy) {
             registerProxyBytesTransferBackground();
         }
-        if (isTransportTypeSupported()) {
-            registerEthernetBytesTransfer();
-            registerSatelliteBytesTransfer();
-        }
+        registerEthernetBytesTransfer();
+        registerSatelliteBytesTransfer();
     }
 
     private void registerMobileBytesTransferByProcState() {
@@ -1467,10 +1471,6 @@ public class StatsPullAtomService extends SystemService {
             }
             case ETHERNET_BYTES_TRANSFER:
             case SATELLITE_BYTES_TRANSFER: {
-                if (!isTransportTypeSupported()) {
-                    Log.wtf(TAG, "Ethernet/Satellite case reached without flag enabled!");
-                    break;
-                }
                 final int transportType = (atomTag == SATELLITE_BYTES_TRANSFER)
                         ? TRANSPORT_SATELLITE : TRANSPORT_ETHERNET;
                 final NetworkStats stats = getUidNetworkStatsSnapshotForTransportLocked(
@@ -1529,15 +1529,7 @@ public class StatsPullAtomService extends SystemService {
                 entries.add(e);
             }
         }
-        if (isAddEntriesSupported()) {
-            return new NetworkStats(0, entries.size()).addEntries(entries);
-        } else {
-            NetworkStats outputStats = new NetworkStats(0L, 1);
-            for (NetworkStats.Entry e : entries) {
-                outputStats = outputStats.addEntry(e);
-            }
-            return outputStats;
-        }
+        return new NetworkStats(0, entries.size()).addEntries(entries);
     }
 
     // absurdly long lines don't fit in addNetworkStats.
@@ -1592,11 +1584,6 @@ public class StatsPullAtomService extends SystemService {
                             subInfoisOpportunistic(statsExt.subInfo), isNR));
                 }
                 case ETHERNET_BYTES_TRANSFER -> {
-                    if (!isTransportTypeSupported()) {
-                        Log.wtf(TAG,
-                                "addNetworkStats for Ethernet without flag enabled!");
-                        return;
-                    }
                     if (UserHandle.isIsolated(entry.getUid())) {
                         // Skip individual isolated uids because they are recycled and quickly
                         // removed from the underlying data source.
@@ -1608,11 +1595,6 @@ public class StatsPullAtomService extends SystemService {
                             entry.getRxPackets(), entry.getTxBytes(), entry.getTxPackets()));
                 }
                 case SATELLITE_BYTES_TRANSFER -> {
-                    if (!isTransportTypeSupported()) {
-                        Log.wtf(TAG,
-                                "addNetworkStats for Satellite without flag enabled!");
-                        return;
-                    }
                     if (UserHandle.isIsolated(entry.getUid())) {
                         // Skip individual isolated uids because they are recycled and quickly
                         // removed from the underlying data source.
@@ -1699,10 +1681,6 @@ public class StatsPullAtomService extends SystemService {
                 break;
             case TRANSPORT_ETHERNET:
             case TRANSPORT_SATELLITE:
-                if (!isTransportTypeSupported()) {
-                    Log.wtf(TAG, "Attempted to call setTransportType without flag enabled!");
-                    break;
-                }
                 template =  new NetworkTemplate.Builder().setTransportType(transport).build();
                 break;
             default:
@@ -1775,20 +1753,16 @@ public class StatsPullAtomService extends SystemService {
         }
 
         // Use 0 for flags to avoid redundant polling, as forceUpdate() is already called above.
-        final android.app.usage.NetworkStats queryNonTaggedStats =
-                android.net.platform.flags.Flags.useNetstatsPerQueryFlags()
-                ? getNetworkStatsManager().querySummary(template, startTime, endTime, 0)
-                : getNetworkStatsManager().querySummary(template, startTime, endTime);
+        final android.app.usage.NetworkStats queryNonTaggedStats = getNetworkStatsManager()
+                .querySummary(template, startTime, endTime, 0);
 
         final NetworkStats nonTaggedStats =
                 fromPublicNetworkStats(queryNonTaggedStats);
         queryNonTaggedStats.close();
         if (!includeTags) return nonTaggedStats;
 
-        final android.app.usage.NetworkStats queryTaggedStats =
-                android.net.platform.flags.Flags.useNetstatsPerQueryFlags()
-                ? getNetworkStatsManager().queryTaggedSummary(template, startTime, endTime, 0)
-                : getNetworkStatsManager().queryTaggedSummary(template, startTime, endTime);
+        final android.app.usage.NetworkStats queryTaggedStats = getNetworkStatsManager()
+                .queryTaggedSummary(template, startTime, endTime, 0);
         final NetworkStats taggedStats =
                 fromPublicNetworkStats(queryTaggedStats);
         queryTaggedStats.close();
@@ -1918,15 +1892,7 @@ public class StatsPullAtomService extends SystemService {
         for (NetworkStats.Entry e : stats) {
             entries.add(slicer.apply(e));
         }
-        if (isAddEntriesSupported()) {
-            return new NetworkStats(0, entries.size()).addEntries(entries);
-        } else {
-            NetworkStats outputStats = new NetworkStats(0L, 1);
-            for (NetworkStats.Entry e : entries) {
-                outputStats = outputStats.addEntry(e);
-            }
-            return outputStats;
-        }
+        return new NetworkStats(0, entries.size()).addEntries(entries);
     }
 
     private void registerWifiBytesTransferBackground() {
@@ -2154,6 +2120,111 @@ public class StatsPullAtomService extends SystemService {
                     atomTag, name, kws.count, kws.version, kws.totalTimeUs));
         }
         return StatsManager.PULL_SUCCESS;
+    }
+
+    private void registerKernelTelemetry() {
+        int[] atoms = new int[] {
+                FrameworkStatsLog.CMA_ALLOCATION_LATENCY,
+                FrameworkStatsLog.COMPACTION_DURATION,
+                FrameworkStatsLog.DIRECT_RECLAIM_LATENCY,
+                FrameworkStatsLog.DMABUF_REQUEST_SIZES,
+                FrameworkStatsLog.KSWAPD_LATENCY,
+        };
+        for (int tagId : atoms) {
+            mStatsManager.setPullAtomCallback(tagId,
+                    /* PullAtomMetadata */ null, DIRECT_EXECUTOR, mStatsCallbackImpl);
+        }
+    }
+
+    private String resolveKernelTelemetryMapPath(int atomTag) {
+        return switch (atomTag) {
+            case FrameworkStatsLog.CMA_ALLOCATION_LATENCY ->
+                "/sys/fs/bpf/kernelstats/map_cmaAllocation_cma_alloc_latency_map";
+            case FrameworkStatsLog.COMPACTION_DURATION ->
+                "/sys/fs/bpf/kernelstats/map_compaction_compaction_latency_map";
+            case FrameworkStatsLog.DIRECT_RECLAIM_LATENCY ->
+                "/sys/fs/bpf/kernelstats/map_directReclaim_direct_reclaim_latency_map";
+            case FrameworkStatsLog.DMABUF_REQUEST_SIZES ->
+                "/sys/fs/bpf/kernelstats/map_dmabufStats_dmabuf_size_map";
+            case FrameworkStatsLog.KSWAPD_LATENCY ->
+                "/sys/fs/bpf/kernelstats/map_kswapdLatency_kswapd_latency_map";
+            default -> null;
+        };
+    }
+
+    private int pullKernelTelemetry(int atomTag, List<StatsEvent> pulledData) {
+        String mapPath = resolveKernelTelemetryMapPath(atomTag);
+        if (mapPath == null) {
+            return StatsManager.PULL_SKIP;
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            if (!BpfMapReader.pullBpfMap(mapPath, parcel)) {
+                return StatsManager.PULL_SKIP;
+            }
+            parcel.setDataPosition(0);
+            int totalCount = parcel.readInt();
+            int numBuckets = parcel.readInt();
+            int keyType = parcel.readInt();
+            for (int i = 0; i < totalCount; i++) {
+                switch (keyType) {
+                    case BpfMapReader.KEY_TYPE_STRING -> {
+                        String key = parcel.readString();
+                        int[] buckets = new int[numBuckets];
+                        for (int b = 0; b < numBuckets; b++) {
+                            buckets[b] = parcel.readInt();
+                        }
+                        // TODO: change to the following after first patchset submission
+                        // since Gerrit doesn't seem to generate the proper function signature
+                        // of buildStatsEvent(int, String, int[]). So do it manually to get
+                        // past presubmit
+                        // pulledData.add(FrameworkStatsLog.buildStatsEvent(atomTag, key, buckets));
+                        pulledData.add(StatsEvent.newBuilder()
+                                        .setAtomId(atomTag)
+                                        .writeString(key)
+                                        .writeIntArray(buckets)
+                                        .build());
+                    }
+                    case BpfMapReader.KEY_TYPE_INT64 -> {
+                        long key = parcel.readLong();
+                        int[] buckets = new int[numBuckets];
+                        for (int b = 0; b < numBuckets; b++) {
+                            buckets[b] = parcel.readInt();
+                        }
+                        pulledData.add(StatsEvent.newBuilder()
+                                        .setAtomId(atomTag)
+                                        .writeLong(key)
+                                        .writeIntArray(buckets)
+                                        .build());
+                    }
+                    case BpfMapReader.KEY_TYPE_INT32 -> {
+                        int key = parcel.readInt();
+                        int[] buckets = new int[numBuckets];
+                        for (int b = 0; b < numBuckets; b++) {
+                            buckets[b] = parcel.readInt();
+                        }
+                        pulledData.add(FrameworkStatsLog.buildStatsEvent(atomTag, key, buckets));
+                    }
+                    case BpfMapReader.KEY_TYPE_NO_KEY -> {
+                        int[] buckets = new int[numBuckets];
+                        for (int b = 0; b < numBuckets; b++) {
+                            buckets[b] = parcel.readInt();
+                        }
+                        pulledData.add(StatsEvent.newBuilder()
+                                        .setAtomId(atomTag)
+                                        .writeIntArray(buckets)
+                                        .build());
+                    }
+                    default -> {
+                        Slog.e(TAG, "Cannot pull kernel accumulator from: " + mapPath);
+                        return StatsManager.PULL_SKIP;
+                    }
+                }
+            }
+            return StatsManager.PULL_SUCCESS;
+        } finally {
+            parcel.recycle();
+        }
     }
 
     private void registerAggregatedKernelWakelockInfo() {
@@ -2703,9 +2774,14 @@ public class StatsPullAtomService extends SystemService {
                         .getMemoryStateForProcesses();
         KernelAllocationStats.ProcessGpuMem[] gpuAllocations =
                 KernelAllocationStats.getGpuAllocations();
-        SparseIntArray gpuMemPerPid = new SparseIntArray(gpuAllocations.length);
-        for (KernelAllocationStats.ProcessGpuMem processGpuMem : gpuAllocations) {
-            gpuMemPerPid.put(processGpuMem.pid, processGpuMem.gpuMemoryKb);
+        SparseIntArray gpuMemPerPid;
+        if (gpuAllocations == null) {
+            gpuMemPerPid = new SparseIntArray(0);
+        } else {
+            gpuMemPerPid = new SparseIntArray(gpuAllocations.length);
+            for (KernelAllocationStats.ProcessGpuMem processGpuMem : gpuAllocations) {
+                gpuMemPerPid.put(processGpuMem.pid, processGpuMem.gpuMemoryKb);
+            }
         }
         for (ProcessMemoryState managedProcess : managedProcessList) {
             final MemorySnapshot snapshot = readMemorySnapshotFromProcfs(managedProcess.pid);
@@ -2730,13 +2806,19 @@ public class StatsPullAtomService extends SystemService {
                             snapshot.rssShmemKilobytes,
                             managedProcess.mHostingComponentTypes,
                             managedProcess.mHistoricalHostingComponentTypes,
-                            dmaBufRssInKilobytes));
+                            dmaBufRssInKilobytes,
+                            ActivityManager.processStateAmToProto(managedProcess.procState),
+                            managedProcess.currentTimeInStateMs,
+                            managedProcess.totalProcessDurationMs,
+                            managedProcess.hostingZygoteVariant));
         }
         // Complement the data with native system processes. Given these measurements can be taken
         // in response to LMKs happening, we want to first collect the managed app stats (to
         // maximize the probability that a heavyweight process will be sampled before it dies).
         SparseArray<String> processCmdlines = getProcessCmdlines();
         managedProcessList.forEach(managedProcess -> processCmdlines.delete(managedProcess.pid));
+        final int unknownVariant =
+                PROCESS_MEMORY_SNAPSHOT__HOSTING_ZYGOTE_VARIANT__HOSTING_ZYGOTE_VARIANT_UNKNOWN;
         int size = processCmdlines.size();
         for (int i = 0; i < size; ++i) {
             int pid = processCmdlines.keyAt(i);
@@ -2762,7 +2844,11 @@ public class StatsPullAtomService extends SystemService {
                             // Native processes don't really have a hosting component type.
                             HOSTING_COMPONENT_TYPE_EMPTY,
                             HOSTING_COMPONENT_TYPE_EMPTY,
-                            dmaBufRssInKilobytes));
+                            dmaBufRssInKilobytes,
+                            ActivityManager.processStateAmToProto(PROCESS_STATE_UNKNOWN),
+                            0L,
+                            0L,
+                            unknownVariant));
         }
         return StatsManager.PULL_SUCCESS;
     }
@@ -3969,7 +4055,8 @@ public class StatsPullAtomService extends SystemService {
                     metricsState.isTelephonyTimeZoneFallbackSupported(),
                     metricsState.getDeviceTimeZoneId(),
                     metricsState.isEnhancedMetricsCollectionEnabled(),
-                    metricsState.getGeoDetectionRunInBackgroundEnabled()
+                    metricsState.getGeoDetectionRunInBackgroundEnabled(),
+                    metricsState.getLocationTimeZoneProviderUid()
             ));
         } catch (RuntimeException e) {
             Slog.e(TAG, "Getting time zone detection state failed: ", e);
@@ -5083,7 +5170,7 @@ public class StatsPullAtomService extends SystemService {
             pulledData.add(FrameworkStatsLog.buildStatsEvent(
                     FrameworkStatsLog.KEYSTORE2_KEY_CREATION_PER_UID, atom.uid, atom.security_level,
                     atom.algorithm, atom.user_auth_type, atom.attestation_requested,
-                    atomWrapper.count));
+                    atomWrapper.count, atom.auth_timeout));
         }
         return StatsManager.PULL_SUCCESS;
     }
@@ -5550,6 +5637,18 @@ public class StatsPullAtomService extends SystemService {
         );
     }
 
+    private void registerMemcgUidMemorySnapshot() {
+        int tagId = FrameworkStatsLog.MEMCG_UID_MEMORY_SNAPSHOT;
+        mStatsManager.setPullAtomCallback(
+                tagId,
+                new PullAtomMetadata.Builder()
+                        .setCoolDownMillis(MILLIS_PER_SEC)
+                        .build(),
+                DIRECT_EXECUTOR,
+                mStatsCallbackImpl
+        );
+    }
+
     int pullMemcgProcessMemoryInformation(int atomTag, List<StatsEvent> pulledData) {
         List<ProcessMemoryState> managedProcessList =
                 LocalServices.getService(ActivityManagerInternal.class)
@@ -5602,6 +5701,7 @@ public class StatsPullAtomService extends SystemService {
             if (snapshot == null) {
                 continue;
             }
+            int procStateProto = ActivityManager.processStateAmToProto(managedProcess.procState);
             pulledData.add(FrameworkStatsLog.buildStatsEvent(
                     atomTag,
                     managedProcess.uid,
@@ -5611,7 +5711,53 @@ public class StatsPullAtomService extends SystemService {
                     snapshot.totalKernelInKiloBytes,
                     snapshot.shmemInKiloBytes,
                     snapshot.fileMappedInKiloBytes,
-                    snapshot.memorySwapInKiloBytes
+                    snapshot.memorySwapInKiloBytes,
+                    procStateProto,
+                    snapshot.memoryHighCount,
+                    managedProcess.totalProcessDurationMs,
+                    managedProcess.currentTimeInStateMs
+            ));
+        }
+        return StatsManager.PULL_SUCCESS;
+    }
+
+    int pullMemcgUidMemorySnapshot(int atomTag, List<StatsEvent> pulledData) {
+        SparseIntArray uidProcStates = new SparseIntArray();
+        // system_server runs under SYSTEM_UID (Process.SYSTEM_UID = 1000) and is a
+        // persistent system process, but is not included in
+        // ActivityManagerInternal.getMemoryStateForProcesses() (which only tracks managed
+        // client/app processes). Pre-populate SYSTEM_UID as PERSISTENT so that
+        // system_server / core UID memcg stats are collected in this puller.
+        uidProcStates.put(SYSTEM_UID, ActivityManager.PROCESS_STATE_PERSISTENT);
+        List<ProcessMemoryState> managedProcessList =
+                LocalServices.getService(ActivityManagerInternal.class)
+                        .getMemoryStateForProcesses();
+        for (ProcessMemoryState managedProcess : managedProcessList) {
+            int uid = managedProcess.uid;
+            int curState = uidProcStates.get(uid, ActivityManager.PROCESS_STATE_NONEXISTENT);
+            if (managedProcess.procState != ActivityManager.PROCESS_STATE_UNKNOWN
+                    && managedProcess.procState < curState) {
+                uidProcStates.put(uid, managedProcess.procState);
+            }
+        }
+        for (int i = 0; i < uidProcStates.size(); i++) {
+            int uid = uidProcStates.keyAt(i);
+            int procState = uidProcStates.valueAt(i);
+            final MemcgMemoryStatSnapshot snapshot = readMemcgUidStatSnapshot(uid);
+            if (snapshot == null) {
+                continue;
+            }
+            pulledData.add(FrameworkStatsLog.buildStatsEvent(
+                    atomTag,
+                    uid,
+                    snapshot.anonInKiloBytes,
+                    snapshot.fileInKiloBytes,
+                    snapshot.totalKernelInKiloBytes,
+                    snapshot.shmemInKiloBytes,
+                    snapshot.fileMappedInKiloBytes,
+                    snapshot.memorySwapInKiloBytes,
+                    snapshot.memoryHighCount,
+                    ActivityManager.processStateAmToProto(procState)
             ));
         }
         return StatsManager.PULL_SUCCESS;
@@ -5836,8 +5982,6 @@ public class StatsPullAtomService extends SystemService {
                 return ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_BUTTON;
             case Settings.Secure.ACCESSIBILITY_BUTTON_MODE_FLOATING_MENU:
                 return ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_FLOATING_MENU;
-            case Settings.Secure.ACCESSIBILITY_BUTTON_MODE_GESTURE:
-                return ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__A11Y_GESTURE;
             default:
                 return ACCESSIBILITY_SHORTCUT_STATS__SOFTWARE_SHORTCUT_TYPE__UNKNOWN_TYPE;
         }

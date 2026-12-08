@@ -29,6 +29,7 @@ import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertTrue;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -56,9 +57,8 @@ import android.hardware.biometrics.BiometricConstants;
 import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.biometrics.BiometricStateListener;
 import android.hardware.biometrics.ComponentInfoInternal;
-import android.hardware.biometrics.Flags;
 import android.hardware.biometrics.IBiometricContextListener;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
+import android.hardware.biometrics.IBiometricSysuiCallback;
 import android.hardware.biometrics.PromptInfo;
 import android.hardware.biometrics.SensorProperties;
 import android.hardware.display.DisplayManager;
@@ -74,26 +74,36 @@ import android.os.Handler;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.TestableContext;
 import android.testing.TestableLooper;
 import android.testing.TestableLooper.RunWithLooper;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.Surface;
+import android.view.SurfaceControlViewHost;
 import android.view.WindowManager;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
+import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING;
+
 import com.android.internal.R;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.systemui.SysuiTestCase;
+import com.android.systemui.auth.biometrics.fingerprint.udfps.controller.UdfpsController;
+import com.android.systemui.model.SysUiState;
+import com.android.systemui.shared.Flags;
 import com.android.systemui.biometrics.domain.interactor.LogContextInteractor;
 import com.android.systemui.biometrics.domain.interactor.PromptSelectorInteractor;
+import com.android.systemui.biometrics.prompt.ui.AuthControllerUi;
+import com.android.systemui.biometrics.prompt.ui.FakeAuthControllerUiManager;
 import com.android.systemui.biometrics.ui.viewmodel.CredentialViewModel;
 import com.android.systemui.biometrics.ui.viewmodel.PromptFallbackViewModel;
 import com.android.systemui.biometrics.ui.viewmodel.PromptViewModel;
@@ -136,6 +146,8 @@ public class AuthControllerTest extends SysuiTestCase {
 
     @Rule public final MockitoRule mMockitoRule = MockitoJUnit.rule();
 
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
@@ -146,10 +158,10 @@ public class AuthControllerTest extends SysuiTestCase {
 
     @Mock private PackageManager mPackageManager;
     @Mock private PromptFallbackViewModel.Factory mFallbackViewModelFactory;
-    @Mock private IBiometricSysuiReceiver mReceiver;
+    @Mock private IBiometricSysuiCallback mReceiver;
     @Mock private IBiometricContextListener mContextListener;
-    @Mock private AuthContainerView mDialog1;
-    @Mock private AuthContainerView mDialog2;
+    @Mock private AuthControllerUi mDialog1;
+    @Mock private AuthControllerUi mDialog2;
     @Mock private CommandQueue mCommandQueue;
     @Mock private ActivityTaskManager mActivityTaskManager;
     @Mock private WindowManager mWindowManager;
@@ -167,6 +179,8 @@ public class AuthControllerTest extends SysuiTestCase {
     @Mock private CredentialViewModel mCredentialViewModel;
     @Mock private PromptViewModel mPromptViewModel;
     @Mock private UdfpsUtils mUdfpsUtils;
+
+    private FakeAuthControllerUiManager mAuthControllerUiManager;
 
     @Captor
     private ArgumentCaptor<IFingerprintAuthenticatorsRegisteredCallback>
@@ -187,6 +201,7 @@ public class AuthControllerTest extends SysuiTestCase {
     @Mock private KeyguardManager mKeyguardManager;
     @Mock private MSDLPlayer mMSDLPlayer;
     @Mock private WindowManagerProvider mWindowManagerProvider;
+    @Mock private SysUiState mSysUiState;
 
     private TestableContext mContextSpy;
     private Execution mExecution;
@@ -198,6 +213,7 @@ public class AuthControllerTest extends SysuiTestCase {
 
     @Before
     public void setup() throws RemoteException {
+        when(mSysUiState.setFlag(anyLong(), anyBoolean())).thenReturn(mSysUiState);
         mContextSpy = spy(mContext);
         mExecution = new FakeExecution();
         mTestableLooper = TestableLooper.get(this);
@@ -207,7 +223,7 @@ public class AuthControllerTest extends SysuiTestCase {
         when(mContextSpy.getPackageManager()).thenReturn(mPackageManager);
         when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_FACE)).thenReturn(true);
         when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)).thenReturn(true);
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(false);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(false);
 
         when(mDialog1.getOpPackageName()).thenReturn("Dialog1");
         when(mDialog2.getOpPackageName()).thenReturn("Dialog2");
@@ -263,7 +279,7 @@ public class AuthControllerTest extends SysuiTestCase {
                                 true /* supportsSelfIllumination */,
                                 true /* resetLockoutRequireHardwareAuthToken */));
         when(mFaceManager.getSensorPropertiesInternal()).thenReturn(mFaceProps);
-
+        mAuthControllerUiManager = new FakeAuthControllerUiManager(List.of(mDialog1, mDialog2));
         mAuthController = new TestableAuthController(mContextSpy);
 
         mAuthController.start();
@@ -380,7 +396,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_USER_CANCEL,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_USER_CANCEL),
@@ -393,7 +409,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_NEGATIVE,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_NEGATIVE),
@@ -406,7 +422,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRMED,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRMED),
@@ -419,7 +435,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRM_NOT_REQUIRED,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_BIOMETRIC_CONFIRM_NOT_REQUIRED),
@@ -432,7 +448,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_ERROR,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_ERROR),
@@ -445,7 +461,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_SERVER_REQUESTED,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_SERVER_REQUESTED),
@@ -462,7 +478,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_CREDENTIAL_CONFIRMED,
                 credentialAttestation,
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_CREDENTIAL_CONFIRMED),
@@ -475,7 +491,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_CONTENT_VIEW_MORE_OPTIONS,
                 null, /* credentialAttestation */
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_CONTENT_VIEW_MORE_OPTIONS),
@@ -654,19 +670,19 @@ public class AuthControllerTest extends SysuiTestCase {
     }
 
     @Test
-    public void testHideAuthenticationDialog_invokesDismissFromSystemServer() {
+    public void testHideAuthenticationDialog_invokesDismissWithAnimate() {
         showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
 
         mAuthController.hideAuthenticationDialog(REQUEST_ID + 1);
-        verify(mDialog1, never()).dismissFromSystemServer();
-        assertThat(mAuthController.mCurrentDialog).isSameInstanceAs(mDialog1);
+        verify(mDialog1, never()).dismiss(true /* animate */);
+        assertThat(mAuthControllerUiManager.getAuthControllerUi()).isSameInstanceAs(mDialog1);
 
         mAuthController.hideAuthenticationDialog(REQUEST_ID);
-        verify(mDialog1).dismissFromSystemServer();
+        verify(mDialog1).dismiss(true /* animate */);
 
         // In this case, BiometricService sends the error to the client immediately, without
         // doing a round trip to SystemUI.
-        assertNull(mAuthController.mCurrentDialog);
+        assertNull(mAuthControllerUiManager.getAuthControllerUi());
     }
 
     // Corner case tests
@@ -688,7 +704,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_CREDENTIAL_CONFIRMED,
                 credentialAttestation,
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_CREDENTIAL_CONFIRMED),
@@ -705,7 +721,7 @@ public class AuthControllerTest extends SysuiTestCase {
         showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
 
         // First dialog should be dismissed without animation
-        verify(mDialog1).dismissWithoutCallback(eq(false) /* animate */);
+        verify(mDialog1).dismiss(eq(false) /* animate */);
 
         // Second dialog should be shown without animation
         verify(mDialog2).show(mWindowManager);
@@ -718,9 +734,9 @@ public class AuthControllerTest extends SysuiTestCase {
 
         waitForIdleSync();
 
-        assertNull(mAuthController.mCurrentDialog);
+        assertNull(mAuthControllerUiManager.getAuthControllerUi());
         assertNull(mAuthController.mReceiver);
-        verify(mDialog1).dismissWithoutCallback(true /* animate */);
+        verify(mDialog1).dismiss(true /* animate */);
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_USER_CANCEL),
@@ -736,9 +752,9 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.mTaskStackListener.onTaskStackChanged();
         waitForIdleSync();
 
-        assertNull(mAuthController.mCurrentDialog);
+        assertNull(mAuthControllerUiManager.getAuthControllerUi());
         assertNull(mAuthController.mReceiver);
-        verify(mDialog1).dismissWithoutCallback(true /* animate */);
+        verify(mDialog1).dismiss(true /* animate */);
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_USER_CANCEL),
@@ -748,7 +764,7 @@ public class AuthControllerTest extends SysuiTestCase {
     @Test
     public void testDoesNotCrash_whenTryAgainPressedAfterDismissal() {
         showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
-        final long requestID = mAuthController.mCurrentDialog.getRequestId();
+        final long requestID = mAuthControllerUiManager.getAuthControllerUi().getRequestId();
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_USER_CANCEL,
                 null, /* credentialAttestation */
@@ -759,7 +775,7 @@ public class AuthControllerTest extends SysuiTestCase {
     @Test
     public void testDoesNotCrash_whenDeviceCredentialPressedAfterDismissal() {
         showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
-        final long requestID = mAuthController.mCurrentDialog.getRequestId();
+        final long requestID = mAuthControllerUiManager.getAuthControllerUi().getRequestId();
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_USER_CANCEL,
                 null /* credentialAttestation */,
@@ -774,9 +790,9 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.mBroadcastReceiver.onReceive(mContext, intent);
         waitForIdleSync();
 
-        assertNull(mAuthController.mCurrentDialog);
+        assertNull(mAuthControllerUiManager.getAuthControllerUi());
         assertNull(mAuthController.mReceiver);
-        verify(mDialog1).dismissWithoutCallback(true /* animate */);
+        verify(mDialog1).dismiss(true /* animate */);
         verify(mReceiver)
                 .onDialogDismissed(
                         eq(BiometricPrompt.DISMISSED_REASON_USER_CANCEL),
@@ -822,7 +838,7 @@ public class AuthControllerTest extends SysuiTestCase {
         mAuthController.onDismissed(
                 BiometricPrompt.DISMISSED_REASON_USER_CANCEL,
                 null /* credentialAttestation */,
-                mAuthController.mCurrentDialog.getRequestId());
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
 
         // THEN callback should be received
         verify(callback)
@@ -839,7 +855,8 @@ public class AuthControllerTest extends SysuiTestCase {
 
         // WHEN dialog is shown and then dismissed
         showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
-        mAuthController.hideAuthenticationDialog(mAuthController.mCurrentDialog.getRequestId());
+        mAuthController.hideAuthenticationDialog(
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
 
         // THEN callback should be received
         verify(callback)
@@ -1020,7 +1037,7 @@ public class AuthControllerTest extends SysuiTestCase {
                 "testPackage",
                 REQUEST_ID);
 
-        assertNull(mAuthController.mCurrentDialog);
+        assertNull(mAuthControllerUiManager.getAuthControllerUi());
         verify(mDialog1, never()).show(any());
     }
 
@@ -1042,7 +1059,7 @@ public class AuthControllerTest extends SysuiTestCase {
                 "testPackage",
                 REQUEST_ID);
 
-        assertNotNull(mAuthController.mCurrentDialog);
+        assertNotNull(mAuthControllerUiManager.getAuthControllerUi());
         verify(mDialog1).show(mWindowManager);
     }
 
@@ -1050,7 +1067,7 @@ public class AuthControllerTest extends SysuiTestCase {
     public void testShowDialog_visibleBackgroundUser() {
         int backgroundUserId = 1001;
         int backgroundDisplayId = 1001;
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(true);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true);
         WindowManager wm =
                 mockBackgroundUser(
                         backgroundUserId,
@@ -1070,7 +1087,7 @@ public class AuthControllerTest extends SysuiTestCase {
     @Test
     public void testShowDialog_invisibleBackgroundUser_defaultWM() {
         int backgroundUserId = 1001;
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(true);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true);
         mockBackgroundUser(
                 backgroundUserId,
                 INVALID_DISPLAY,
@@ -1091,7 +1108,7 @@ public class AuthControllerTest extends SysuiTestCase {
             throws RemoteException {
         int backgroundUserId = 1001;
         int backgroundDisplayId = 1001;
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(true);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true);
         mockBackgroundUser(
                 backgroundUserId,
                 backgroundDisplayId,
@@ -1115,7 +1132,7 @@ public class AuthControllerTest extends SysuiTestCase {
     public void testShowDialog_visibleBackgroundUser_invalidDisplayId_dismissError()
             throws RemoteException {
         int backgroundUserId = 1001;
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(true);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true);
         mockBackgroundUser(
                 backgroundUserId,
                 INVALID_DISPLAY,
@@ -1140,7 +1157,7 @@ public class AuthControllerTest extends SysuiTestCase {
             throws RemoteException {
         int backgroundUserId = 1001;
         int backgroundDisplayId = 1001;
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(true);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(true);
         mockBackgroundUser(
                 backgroundUserId,
                 backgroundDisplayId,
@@ -1161,7 +1178,6 @@ public class AuthControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_LARGE_SCREEN_BP, Flags.FLAG_EXTERNAL_BP})
     public void testShowDialog_usesFocusedDisplay_whenFeaturePC() {
         when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_PC)).thenReturn(true);
 
@@ -1173,24 +1189,23 @@ public class AuthControllerTest extends SysuiTestCase {
         Context mockDisplayContext = mock(Context.class);
         doReturn(mockDisplayContext).when(mContextSpy).createDisplayContext(mockDisplay);
         WindowManager mockSecondaryWM = mock(WindowManager.class);
-        when(mWindowManagerProvider.getWindowManager(mockDisplayContext)).thenReturn(
-                mockSecondaryWM);
+        when(mWindowManagerProvider.getWindowManager(mockDisplayContext))
+                .thenReturn(mockSecondaryWM);
 
-        showDialog(new int[]{1} /* sensorIds */, false /* credentialAllowed */);
+        showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
 
         verify(mDialog1).show(mockSecondaryWM);
         verify(mDialog1, never()).show(mWindowManager);
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_LARGE_SCREEN_BP, Flags.FLAG_EXTERNAL_BP})
     public void testShowDialog_usesDefaultDisplay_whenNotPC_evenIfFocusedDisplayChanges() {
         when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_PC)).thenReturn(false);
 
         int secondaryDisplayId = 2;
         mFocusedDisplayRepository.setDirectDisplayId(secondaryDisplayId);
 
-        showDialog(new int[]{1}, false);
+        showDialog(new int[] {1}, false);
 
         verify(mDialog1).show(mWindowManager);
     }
@@ -1324,68 +1339,168 @@ public class AuthControllerTest extends SysuiTestCase {
     }
 
     private final class TestableAuthController extends AuthController {
-        private int mBuildCount = 0;
-
         TestableAuthController(Context context) {
             super(
                     context,
-                    null /* applicationCoroutineScope */,
                     mExecution,
                     mCommandQueue,
                     mActivityTaskManager,
                     mWindowManager,
                     mFingerprintManager,
                     mFaceManager,
-                    Optional.empty(),
+                    Optional.empty() /* contextPlugins */,
                     () -> mUdfpsController,
                     mDisplayManager,
-                    mWakefulnessLifecycle,
                     mUserManager,
                     mLockPatternUtils,
                     () -> mUdfpsLogger,
                     () -> mLogContextInteractor,
-                    () -> mPromptSelectionInteractor,
-                    () -> mCredentialViewModel,
-                    () -> mPromptViewModel,
-                    mInteractionJankMonitor,
                     mHandler,
-                    mBackgroundExecutor,
                     mUdfpsUtils,
-                    mVibratorHelper,
                     mKeyguardManager,
-                    mMSDLPlayer,
                     mWindowManagerProvider,
-                    mFallbackViewModelFactory,
-                    mFocusedDisplayRepository);
+                    mFocusedDisplayRepository,
+                    mAuthControllerUiManager,
+                    mSysUiState);
         }
 
         @Override
-        protected AuthContainerView buildDialog(
-                DelayableExecutor bgExecutor,
+        public void showAuthenticationDialog(
                 PromptInfo promptInfo,
+                IBiometricSysuiCallback receiver,
+                int[] sensorIds,
+                boolean credentialAllowed,
                 boolean requireConfirmation,
                 int userId,
-                int[] sensorIds,
-                String opPackageName,
-                boolean skipIntro,
                 long operationId,
-                long requestId,
-                WakefulnessLifecycle wakefulnessLifecycle,
-                UserManager userManager,
-                LockPatternUtils lockPatternUtils,
-                PromptViewModel viewModel) {
-
-            AuthContainerView dialog;
-            if (mBuildCount == 0) {
-                dialog = mDialog1;
-            } else if (mBuildCount == 1) {
-                dialog = mDialog2;
-            } else {
-                dialog = null;
-            }
-            mBuildCount++;
-            return dialog;
+                String opPackageName,
+                long requestId) {
+            super.showAuthenticationDialog(
+                    promptInfo,
+                    receiver,
+                    sensorIds,
+                    credentialAllowed,
+                    requireConfirmation,
+                    userId,
+                    operationId,
+                    opPackageName,
+                    requestId);
+            waitForIdleSync();
         }
+
+        @Override
+        public void onBiometricAuthenticated(int modality) {
+            super.onBiometricAuthenticated(modality);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void onBiometricHelp(int modality, String message) {
+            super.onBiometricHelp(modality, message);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void onBiometricError(int modality, int error, int vendorCode) {
+            super.onBiometricError(modality, error, vendorCode);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void hideAuthenticationDialog(long requestId) {
+            super.hideAuthenticationDialog(requestId);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void onSurfacePackageAvailable(
+                long requestId,
+                SurfaceControlViewHost.SurfacePackage surfacePackage,
+                int width,
+                int height) {
+            super.onSurfacePackageAvailable(requestId, surfacePackage, width, height);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void resumeAuthentication(long sessionId) {
+            super.resumeAuthentication(sessionId);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void pauseAuthentication(long sessionId) {
+            super.pauseAuthentication(sessionId);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void setIsAuthenticationDelayed(long sessionId, boolean isDelayed) {
+            super.setIsAuthenticationDelayed(sessionId, isDelayed);
+            waitForIdleSync();
+        }
+
+        @Override
+        public void onNextTranslationOffsetUpdated(long requestId, int offset) {
+            super.onNextTranslationOffsetUpdated(requestId, offset);
+            waitForIdleSync();
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DISABLE_CTS_ON_BIOMETRIC_PROMPT)
+    public void testBiometricPrompt_updatesSysUiState_onDismissed() {
+        showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, true);
+
+        mAuthController.onDismissed(
+                BiometricPrompt.DISMISSED_REASON_USER_CANCEL,
+                null /* credentialAttestation */,
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DISABLE_CTS_ON_BIOMETRIC_PROMPT)
+    public void testBiometricPrompt_updatesSysUiState_hideAuthenticationDialog() {
+        showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, true);
+
+        mAuthController.hideAuthenticationDialog(
+                mAuthControllerUiManager.getAuthControllerUi().getRequestId());
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DISABLE_CTS_ON_BIOMETRIC_PROMPT)
+    public void testBiometricPrompt_updatesSysUiState_closeDialog() {
+        showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, true);
+
+        mAuthController.handleShowOrHideGlobalActionsMenu();
+        waitForIdleSync();
+
+        verify(mSysUiState).setFlag(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING, false);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_DISABLE_CTS_ON_BIOMETRIC_PROMPT)
+    public void testBiometricPrompt_flagDisabled_doesNotUpdateSysUiState() {
+        showDialog(new int[] {1} /* sensorIds */, false /* credentialAllowed */);
+        waitForIdleSync();
+
+        verify(mSysUiState, never())
+                .setFlag(eq(SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING), anyBoolean());
     }
 
     @Override

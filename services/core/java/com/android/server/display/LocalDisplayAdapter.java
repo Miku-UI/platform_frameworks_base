@@ -22,6 +22,7 @@ import static android.view.Display.Mode.INVALID_MODE_ID;
 
 import static com.android.server.display.BrightnessMappingStrategy.INVALID_NITS;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.app.ActivityThread;
 import android.content.Context;
@@ -59,7 +60,6 @@ import com.android.internal.display.BrightnessSynchronizer;
 import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.LocalServices;
 import com.android.server.display.color.ColorDisplayService;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.mode.DisplayModeDirector;
 import com.android.server.display.notifications.DisplayNotificationManager;
 import com.android.server.display.utils.DebugUtils;
@@ -106,29 +106,27 @@ final class LocalDisplayAdapter extends DisplayAdapter {
     private boolean mEvenDimmerEnabled = false;
     private ColorDisplayService.ColorDisplayServiceInternal mCdsi;
     private Spline mNitsToEvenDimmerStrength;
-    private final boolean mStableEdidsFlag;
     private final ModeRequestManager mModeRequestManager;
 
     // Called with SyncRoot lock held.
     LocalDisplayAdapter(DisplayManagerService.SyncRoot syncRoot, Context context,
-            Handler handler, Listener listener, DisplayManagerFlags flags,
-            DisplayNotificationManager displayNotificationManager, boolean stableEdidsFlag,
+                        Handler handler, Listener listener,
+                        DisplayNotificationManager displayNotificationManager,
                         ModeRequestManager modeRequestManager) {
-        this(syncRoot, context, handler, listener, flags, displayNotificationManager,
-                new Injector(), stableEdidsFlag, modeRequestManager);
+        this(syncRoot, context, handler, listener, displayNotificationManager,
+                new Injector(), modeRequestManager);
     }
 
     @VisibleForTesting
     LocalDisplayAdapter(DisplayManagerService.SyncRoot syncRoot, Context context, Handler handler,
-            Listener listener, DisplayManagerFlags flags,
+            Listener listener,
             DisplayNotificationManager displayNotificationManager,
-            Injector injector, boolean stableEdidsFlag, ModeRequestManager modeRequestManager) {
-        super(syncRoot, context, handler, listener, TAG, flags);
+            Injector injector, ModeRequestManager modeRequestManager) {
+        super(syncRoot, context, handler, listener, TAG);
         mDisplayNotificationManager = displayNotificationManager;
         mInjector = injector;
         mSurfaceControlProxy = mInjector.getSurfaceControlProxy();
         mIsBootDisplayModeSupported = mSurfaceControlProxy.getBootDisplayModeSupport();
-        mStableEdidsFlag = stableEdidsFlag;
         mModeRequestManager = modeRequestManager;
     }
 
@@ -193,9 +191,11 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                 device = new LocalDisplayDevice(displayToken, physicalDisplayId, staticInfo,
                         dynamicInfo, modeSpecs, isFirstDisplay);
                 mDevices.put(physicalDisplayId, device);
+                mModeRequestManager.onDisplayConnected(device.getUniqueId());
                 sendDisplayDeviceEventLocked(device, DISPLAY_DEVICE_EVENT_ADDED);
             } else if (device.updateDisplayPropertiesLocked(staticInfo, dynamicInfo,
                     modeSpecs)) {
+                mModeRequestManager.onDisplayConnected(device.getUniqueId());
                 sendDisplayDeviceEventLocked(device, DISPLAY_DEVICE_EVENT_CHANGED);
             }
         } else {
@@ -224,7 +224,14 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             SurfaceControl.DesiredDisplayModeSpecs[] modeSpecs) {
         // Do not lock when calling these SurfaceControl methods because they are sync
         // operations that may block for a while when setting display power mode.
-        mSurfaceControlProxy.setDesiredDisplayModeSpecs(applyToken, modeSpecs);
+        var result = mSurfaceControlProxy.setDesiredDisplayModeSpecs(applyToken, modeSpecs);
+
+        if (result == SurfaceControl.ModeSpecsUpdateResult.SUCCESS_MODES_UNCHANGED) {
+            mModeRequestManager.onDisplayModeChange(
+                    applyToken, SurfaceControl.ModeChangeResult.SUCCESS);
+        } else if (result == SurfaceControl.ModeSpecsUpdateResult.FAILURE) {
+            mModeRequestManager.startDowngrade();
+        }
     }
 
     final class LocalDisplayDevice extends DisplayDevice {
@@ -255,6 +262,7 @@ final class LocalDisplayAdapter extends DisplayAdapter {
         // device started or booted.
         private int mActiveSfDisplayModeAtStartId = INVALID_MODE_ID;
         private Display.Mode mUserPreferredMode;
+        private Display.Mode mDowngradedPreferredMode;
         private int mActiveModeId = INVALID_MODE_ID;
         private long mAppVsyncOffsetNanos;
         private long mPresentationDeadlineNanos;
@@ -306,8 +314,8 @@ final class LocalDisplayAdapter extends DisplayAdapter {
 
         /**
          * Returns the boot display mode of this display.
-         * @hide
          */
+        @Hide
         @Override
         public Display.Mode getActiveDisplayModeAtStartLocked() {
             return findMode(findMatchingModeIdLocked(mActiveSfDisplayModeAtStartId));
@@ -442,10 +450,12 @@ final class LocalDisplayAdapter extends DisplayAdapter {
 
             boolean activeModeChanged = false;
 
-            // Check whether SurfaceFlinger or the display device changed the active mode out from
-            // under us.
-            if (mActiveModeId != INVALID_MODE_ID
-                    && mActiveModeId != activeRecord.mMode.getModeId()) {
+            // Check whether we are booted and if SurfaceFlinger or the display device changed
+            // the active mode out from under us.
+            if (activeRecord != null && (
+                    (mActiveModeId == INVALID_MODE_ID && mDefaultModeId != INVALID_MODE_ID)
+                    || (mActiveModeId != INVALID_MODE_ID
+                            && mActiveModeId != activeRecord.mMode.getModeId()))) {
                 Slog.d(TAG, "The active mode was changed from SurfaceFlinger or the display"
                         + " device to " + activeRecord.mMode);
                 mActiveModeId = activeRecord.mMode.getModeId();
@@ -541,6 +551,12 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                             + " mode.");
                 }
                 mActiveModeId = getDefaultModeId();
+                if (mActiveModeId == INVALID_MODE_ID) {
+                    logDisplayDiagnosticsLocked("Active mode resolved to INVALID_MODE_ID"
+                                    + " during display update",
+                            mActiveSfDisplayMode != null
+                                    ? mActiveSfDisplayMode.id : INVALID_MODE_ID);
+                }
             }
 
             // Schedule traversals so that we apply pending changes.
@@ -602,7 +618,7 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             // Load display device config
             final Context context = getOverlayContext();
             mDisplayDeviceConfig = mInjector.createDisplayDeviceConfig(context, mPhysicalDisplayId,
-                    mPort, mIsFirstDisplay, getFeatureFlags());
+                    mPort, mIsFirstDisplay);
 
             // Load brightness HWC quirk
             mBacklightAdapter.setForceSurfaceControl(mDisplayDeviceConfig.hasQuirk(
@@ -693,9 +709,6 @@ final class LocalDisplayAdapter extends DisplayAdapter {
         }
 
         private boolean updateSupportedRefreshatesLocked(float[] supportedRefreshRates) {
-            if (!getFeatureFlags().enableGetSupportedRefreshRates()) {
-                return false;
-            }
             if (supportedRefreshRates == null) {
                 return false;
             }
@@ -797,7 +810,7 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                 mInfo.committedState = mCommittedState;
                 mInfo.uniqueId = getUniqueId();
                 final DisplayAddress displayAddress = DisplayAddress.fromPhysicalDisplayId(
-                        mPhysicalDisplayId, mPort, mStableEdidsFlag);
+                        mPhysicalDisplayId, mPort);
                 mInfo.address = displayAddress;
                 mInfo.densityDpi = getLogicalDensity();
                 mInfo.xDpi = mActiveSfDisplayMode.xDpi;
@@ -837,7 +850,8 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                     }
                 }
 
-                if (getFeatureFlags().isDisplayContentModeManagementEnabled()) {
+                if (com.android.server.display.feature.flags.Flags
+                        .enableDisplayContentModeManagement()) {
                     // Public display with FLAG_OWN_CONTENT_ONLY disabled is allowed to switch the
                     // content mode.
                     if (mIsFirstDisplay
@@ -1143,25 +1157,39 @@ final class LocalDisplayAdapter extends DisplayAdapter {
 
         @Override
         public boolean setUserPreferredDisplayModeLocked(Display.Mode mode) {
-            final int oldModeId = getPreferredModeId();
-            mUserPreferredMode = mode;
+            return updatePreferredModesLocked(mode, null);
+        }
+
+        @Override
+        public boolean setDowngradedPreferredModeLocked(Display.Mode mode) {
+            return updatePreferredModesLocked(mUserPreferredMode, mode);
+        }
+
+        private boolean updatePreferredModesLocked(
+                Display.Mode userPreferredMode, Display.Mode downgradedPreferredMode) {
+            int oldModeId = getPreferredModeId();
+            mUserPreferredMode = userPreferredMode;
+            mDowngradedPreferredMode = downgradedPreferredMode;
             // When clearing the user preferred mode we need to also reset the default mode. This is
             // used by DisplayModeDirector to determine the default resolution, so if we don't clear
             // it then the resolution won't reset to what it would've been prior to setting a user
             // preferred display mode.
-            if (mode == null && mSystemPreferredModeId != INVALID_MODE_ID) {
+            if (userPreferredMode == null && mSystemPreferredModeId != INVALID_MODE_ID) {
                 mDefaultModeId = mSystemPreferredModeId;
             }
-            if (mode != null && (mode.isRefreshRateSet() || mode.isResolutionSet())) {
-                Display.Mode matchingSupportedMode;
-                matchingSupportedMode = findMode(mode.getPhysicalWidth(),
-                        mode.getPhysicalHeight(), mode.getRefreshRate());
-                if (matchingSupportedMode != null) {
-                    mUserPreferredMode = matchingSupportedMode;
-                }
+            Display.Mode matchingSupportedMode = findMatchingSupportedMode(userPreferredMode);
+            if (matchingSupportedMode != null) {
+                mUserPreferredMode = matchingSupportedMode;
+            }
+            matchingSupportedMode = findMatchingSupportedMode(downgradedPreferredMode);
+            if (matchingSupportedMode != null) {
+                mDowngradedPreferredMode = matchingSupportedMode;
             }
 
-            mUserPreferredModeId = findUserPreferredModeIdLocked(mUserPreferredMode,
+            Display.Mode preferredMode = mDowngradedPreferredMode != null ? mDowngradedPreferredMode
+                    : mUserPreferredMode;
+
+            mUserPreferredModeId = findUserPreferredModeIdLocked(preferredMode,
                     getDisplayModes(mSupportedModes));
 
             if (oldModeId == getPreferredModeId()) {
@@ -1173,6 +1201,16 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                 updateBootDisplayMode();
             }
             return true;
+        }
+
+        private Display.Mode findMatchingSupportedMode(Display.Mode mode) {
+            if (mode != null && (mode.isRefreshRateSet() || mode.isResolutionSet())) {
+                Display.Mode matchingSupportedMode;
+                matchingSupportedMode = findMode(mode.getPhysicalWidth(),
+                        mode.getPhysicalHeight(), mode.getRefreshRate());
+                return matchingSupportedMode;
+            }
+            return null;
         }
 
         @Override
@@ -1200,8 +1238,13 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             }
             LocalDisplayAdapter adapter = (LocalDisplayAdapter) getAdapterLocked();
 
-            // if any of the supported modes are currently being applied bail
-            if (adapter.getModeRequestManager().isAnyModeInProgress(mSupportedModes)) {
+            // if any of the supported modes are currently being applied or will be applied soon as
+            // a part of a batch, bail
+            if (com.android.server.display.feature.flags.Flags.atomicModeSetAggregationEnabled()
+                    && Flags.modesetMultiDisplay()
+                    && SurfaceControl.getMultiDisplayModeSetSupport()
+                    && adapter.getModeRequestManager().shouldPostponeModeSpecsUpdate(
+                            mSupportedModes, this.getUniqueId())) {
                 return;
             }
 
@@ -1230,7 +1273,11 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                 mDisplayModeSpecsInvalid = false;
                 mDisplayModeSpecs.copyFrom(displayModeSpecs);
 
-                // TODO: Generate token for resolution switch and multi-display modeset.
+                if (mModeRequestManager.isRequestInProgress(this)) {
+                    // will be a part of a batch spec so bail now
+                    return;
+                }
+
                 IBinder applyToken = new Binder();
 
                 if (DEBUG) {
@@ -1251,10 +1298,24 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             }
         }
 
+        @Nullable
         SurfaceControl.DesiredDisplayModeSpecs getDisplayModeSpecs(
-                DisplayModeDirector.DesiredDisplayModeSpecs specs) {
+                @Nullable DisplayModeDirector.DesiredDisplayModeSpecs specs) {
+            if (specs == null || specs.baseModeId == 0) {
+                return null;
+            }
+            IBinder token = getDisplayTokenLocked();
+            if (token == null) {
+                return null;
+            }
+            int baseSfModeId = getBaseSfModeId(specs.baseModeId);
+            if (baseSfModeId < 0) {
+                Slog.w(TAG, "Ignoring batch mode-specs request because mode id is invalid: "
+                        + "sfModeId = " + baseSfModeId);
+                return null;
+            }
             return new SurfaceControl.DesiredDisplayModeSpecs(
-                            getDisplayTokenLocked(), getBaseSfModeId(specs.baseModeId),
+                            token, baseSfModeId,
                             specs.allowGroupSwitching,
                             specs.primary,
                             specs.appRequest,
@@ -1272,9 +1333,11 @@ final class LocalDisplayAdapter extends DisplayAdapter {
                 long appVsyncOffsetNanos, long presentationDeadlineNanos,
                 DisplayEventReceiver.FrameRateOverride[] overrides,
                 float[] supportedRefreshRates) {
-            if (updateActiveModeAndFrameOverrideChangedLocked(sfModeId,
+            boolean hasChanges = updateActiveModeAndFrameOverrideChangedLocked(sfModeId,
                     renderFrameRate, appVsyncOffsetNanos,
-                    presentationDeadlineNanos, overrides, supportedRefreshRates)) {
+                    presentationDeadlineNanos, overrides, supportedRefreshRates);
+            mModeRequestManager.onModeAndFrameRateOverridesChanged(this, hasChanges);
+            if (hasChanges) {
                 updateDeviceInfoLocked();
             }
         }
@@ -1301,8 +1364,12 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             mActiveSfDisplayMode = getModeById(mSfDisplayModes, activeSfModeId);
             mActiveModeId = findMatchingModeIdLocked(activeSfModeId);
             if (mActiveModeId == INVALID_MODE_ID) {
-                Slog.w(TAG, "In unknown mode after setting allowed modes"
-                        + ", activeModeId=" + activeSfModeId);
+                logDisplayDiagnosticsLocked("In unknown mode after setting allowed modes",
+                        activeSfModeId);
+                if (com.android.server.display.feature.flags.Flags
+                        .enableDisplayResolutionRecovery()) {
+                    return refreshDisplayPropertiesLocked();
+                }
             }
             mActiveRenderFrameRate = renderFrameRate;
             mAppVsyncOffsetNanos = appVsyncOffsetNanos;
@@ -1440,20 +1507,19 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             pw.println("mEvenDimmerEnabled=" + mEvenDimmerEnabled);
             pw.println("mEvenDimmerStrength=" + mEvenDimmerStrength);
             pw.println("mNitsToEvenDimmerStrength=" + mNitsToEvenDimmerStrength);
-            pw.println("mStableEdidsFlag=" + mStableEdidsFlag);
         }
 
         private int findSfDisplayModeIdLocked(Display.Mode mode, int modeGroup) {
-            int modeId = mode.getModeId();
-            if (mode.getParentModeId() != INVALID_MODE_ID) {
-                modeId = mode.getParentModeId();
-            }
-            return findSfDisplayModeIdLocked(modeId, modeGroup);
+            return findSfDisplayModeIdLocked(mode.getModeId(), modeGroup);
         }
 
         private int findSfDisplayModeIdLocked(int displayModeId, int modeGroup) {
             int matchingSfDisplayModeId = INVALID_MODE_ID;
             DisplayModeRecord record = mSupportedModes.get(displayModeId);
+            // For synthetic mode we shold use parent mode for finding corresponding sf mode
+            if (record != null && record.mMode.getParentModeId() != INVALID_MODE_ID) {
+                record = mSupportedModes.get(record.mMode.getParentModeId());
+            }
             if (record != null) {
                 for (SurfaceControl.DisplayMode mode : mSfDisplayModes) {
                     if (record.hasMatchingMode(mode)) {
@@ -1572,6 +1638,62 @@ final class LocalDisplayAdapter extends DisplayAdapter {
         public int getBaseSfModeId(int baseModeId) {
             return findSfDisplayModeIdLocked(baseModeId, mDefaultModeGroup);
         }
+
+        private boolean refreshDisplayPropertiesLocked() {
+            SurfaceControl.DynamicDisplayInfo dynamicInfo =
+                    mSurfaceControlProxy.getDynamicDisplayInfo(mPhysicalDisplayId);
+            if (dynamicInfo == null) {
+                Slog.w(TAG, "Failed to refresh display properties: DynamicDisplayInfo is null");
+                return false;
+            }
+            IBinder token = getDisplayTokenLocked();
+            if (token == null) {
+                Slog.w(TAG, "Failed to refresh display properties: Display token is null");
+                return false;
+            }
+            SurfaceControl.DesiredDisplayModeSpecs modeSpecs =
+                    mSurfaceControlProxy.getDesiredDisplayModeSpecs(token);
+            if (modeSpecs == null) {
+                Slog.w(TAG, "Failed to refresh display properties: "
+                        + "DesiredDisplayModeSpecs is null");
+                return false;
+            }
+
+            return updateDisplayPropertiesLocked(mStaticDisplayInfo, dynamicInfo, modeSpecs);
+        }
+
+        private void logDisplayDiagnosticsLocked(String message, int activeSfModeId) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Display Diagnostics (b/507177835): ").append(message);
+            sb.append(" activeSfModeId=").append(activeSfModeId);
+            sb.append(", mPhysicalDisplayId=").append(mPhysicalDisplayId);
+
+            // Print physical modes reported by SurfaceFlinger
+            sb.append(", mSfDisplayModes=[");
+            if (mSfDisplayModes != null) {
+                for (int i = 0; i < mSfDisplayModes.length; i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(mSfDisplayModes[i].id)
+                            .append(" (").append(mSfDisplayModes[i].width)
+                            .append("x").append(mSfDisplayModes[i].height)
+                            .append("@").append(mSfDisplayModes[i].peakRefreshRate).append("Hz)");
+                }
+            }
+            sb.append("]");
+
+            // Print logical modes mapped in DisplayManager
+            sb.append(", mSupportedModes=[");
+            for (int i = 0; i < mSupportedModes.size(); i++) {
+                if (i > 0) sb.append(", ");
+                Display.Mode logicalMode = mSupportedModes.valueAt(i).mMode;
+                sb.append(logicalMode.getModeId())
+                        .append(" (sfId=").append(logicalMode.getSfModeId())
+                        .append(", parent=").append(logicalMode.getParentModeId()).append(")");
+            }
+            sb.append("]");
+
+            Slog.d(TAG, sb.toString());
+        }
     }
 
     private static boolean hdrTypesEqual(int[] modeHdrTypes, int[] recordHdrTypes) {
@@ -1663,10 +1785,8 @@ final class LocalDisplayAdapter extends DisplayAdapter {
         }
 
         public DisplayDeviceConfig createDisplayDeviceConfig(Context context,
-                long physicalDisplayId, int port, boolean isFirstDisplay,
-                DisplayManagerFlags flags) {
-            return DisplayDeviceConfig.create(context, physicalDisplayId, port, isFirstDisplay,
-                    flags);
+                long physicalDisplayId, int port, boolean isFirstDisplay) {
+            return DisplayDeviceConfig.create(context, physicalDisplayId, port, isFirstDisplay);
         }
 
         public BacklightAdapter getBacklightAdapter(IBinder displayToken, boolean isFirstDisplay,
@@ -1812,6 +1932,7 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             return DisplayControl.getPhysicalDisplayIds();
         }
 
+        @Nullable
         public IBinder getPhysicalDisplayToken(long physicalDisplayId) {
             return DisplayControl.getPhysicalDisplayToken(physicalDisplayId);
         }
@@ -1825,7 +1946,7 @@ final class LocalDisplayAdapter extends DisplayAdapter {
             return SurfaceControl.getDesiredDisplayModeSpecs(displayToken);
         }
 
-        public boolean setDesiredDisplayModeSpecs(
+        public SurfaceControl.ModeSpecsUpdateResult setDesiredDisplayModeSpecs(
                 IBinder applyToken, SurfaceControl.DesiredDisplayModeSpecs[] specs) {
             return SurfaceControl.setDesiredDisplayModeSpecs(applyToken, specs);
         }

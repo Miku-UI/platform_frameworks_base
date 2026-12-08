@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,6 +33,7 @@ import static org.mockito.Mockito.when;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.AccessibilityTrace;
 import android.accessibilityservice.IAccessibilityServiceClient;
+import android.accessibilityservice.IAccessibilityServiceConnection;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
@@ -39,11 +41,14 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.hardware.display.DisplayManager;
 import android.os.IBinder;
+import android.os.RemoteException;
 import android.os.test.FakePermissionEnforcer;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
 
 import com.android.server.accessibility.test.MessageCapturingHandler;
 import com.android.server.wm.WindowManagerInternal;
@@ -61,20 +66,22 @@ import org.mockito.MockitoAnnotations;
  */
 public class UiAutomationManagerTest {
     static final int SERVICE_ID = 42;
+    private static final int TEST_USER_ID = 100;
 
-    final UiAutomationManager mUiAutomationManager = new UiAutomationManager(new Object());
+    final UiAutomationManager mUiAutomationManager =
+            new UiAutomationManager(new Object(), TEST_USER_ID);
 
     MessageCapturingHandler mMessageCapturingHandler;
 
     @Rule
-    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Mock Context mMockContext;
     @Mock AccessibilityServiceInfo mMockServiceInfo;
     @Mock ResolveInfo mMockResolveInfo;
     @Mock AccessibilitySecurityPolicy mMockSecurityPolicy;
     @Mock AccessibilityWindowManager mMockA11yWindowManager;
-    @Mock AbstractAccessibilityServiceConnection.SystemSupport mMockSystemSupport;
+    @Mock AccessibilitySystemSupport mMockSystemSupport;
     @Mock AccessibilityTrace mMockA11yTrace;
     @Mock WindowManagerInternal mMockWindowManagerInternal;
     @Mock SystemActionPerformer mMockSystemActionPerformer;
@@ -104,6 +111,7 @@ public class UiAutomationManagerTest {
                         DisplayManager.class));
 
         mMessageCapturingHandler = new MessageCapturingHandler(null);
+        when(mMockA11yWindowManager.areWindowsReadyForUser(anyInt())).thenReturn(true);
     }
 
     @After
@@ -184,7 +192,7 @@ public class UiAutomationManagerTest {
         verify(mMockOwner).linkToDeath(captor.capture(), anyInt());
         captor.getValue().binderDied();
         mMessageCapturingHandler.sendAllMessages();
-        verify(mMockSystemSupport).onClientChangeLocked(false);
+        verify(mMockSystemSupport).onClientChangeLocked(false, TEST_USER_ID);
     }
 
     @Test
@@ -192,7 +200,7 @@ public class UiAutomationManagerTest {
             throws Exception {
         register(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
         unregister();
-        verify(mMockSystemSupport).onClientChangeLocked(false);
+        verify(mMockSystemSupport).onClientChangeLocked(false, TEST_USER_ID);
     }
 
     @Test
@@ -223,9 +231,56 @@ public class UiAutomationManagerTest {
 
         // After advancing the handler we expect addWindowToken to have been called
         // by the UiAutomationService instance.
-        verify(mMockWindowManagerInternal).addWindowToken(
+        DisplayManager displayManager =
+                (DisplayManager) mMockContext.getSystemService(Context.DISPLAY_SERVICE);
+        int displayCount = displayManager.getDisplays().length;
+        verify(mMockWindowManagerInternal, times(displayCount)).addWindowToken(
                 any(), eq(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY),
                 anyInt(), eq(null));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void resolveCallingUserId_concurrentUiAutomationEnabled_returnsAssignedUser()
+            throws Exception {
+        IAccessibilityServiceConnection connection = registerAndGetConnection(0);
+        when(mMockSecurityPolicy.canGetAccessibilityNodeInfoLocked(anyInt(), any(), anyInt()))
+                .thenReturn(true);
+
+        connection.findAccessibilityNodeInfoByAccessibilityId(
+                1, 1, 1, mock(IAccessibilityInteractionConnectionCallback.class), 0, 1, null);
+
+        verify(mMockSecurityPolicy).canGetAccessibilityNodeInfoLocked(
+                eq(TEST_USER_ID), any(), anyInt());
+        verify(mMockA11yWindowManager).getConnectionLocked(eq(TEST_USER_ID), anyInt());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void resolveCallingUserId_concurrentUiAutomationDisabled_returnsCurrentUser()
+            throws Exception {
+        final int currentUser = 200;
+        when(mMockSystemSupport.getCurrentUserIdLocked()).thenReturn(currentUser);
+        IAccessibilityServiceConnection connection = registerAndGetConnection(0);
+        when(mMockSecurityPolicy.canGetAccessibilityNodeInfoLocked(anyInt(), any(), anyInt()))
+                .thenReturn(true);
+
+        connection.findAccessibilityNodeInfoByAccessibilityId(
+                1, 1, 1, mock(IAccessibilityInteractionConnectionCallback.class), 0, 1, null);
+
+        verify(mMockSecurityPolicy).canGetAccessibilityNodeInfoLocked(
+                eq(currentUser), any(), anyInt());
+        verify(mMockA11yWindowManager).getConnectionLocked(eq(currentUser), anyInt());
+    }
+
+    private IAccessibilityServiceConnection registerAndGetConnection(int flags)
+            throws RemoteException {
+        register(flags);
+        mMessageCapturingHandler.sendAllMessages();
+        ArgumentCaptor<IAccessibilityServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(IAccessibilityServiceConnection.class);
+        verify(mMockAccessibilityServiceClient).init(connectionCaptor.capture(), anyInt(), any());
+        return connectionCaptor.getValue();
     }
 
     private void register(int flags) {
@@ -239,5 +294,84 @@ public class UiAutomationManagerTest {
     private void unregister() {
         mUiAutomationManager.unregisterUiTestAutomationServiceLocked(
                 mMockAccessibilityServiceClient);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void connect_windowsNotReady_retriesAndSucceeds() throws Exception {
+        mMockServiceInfo.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        // Return false 3 times, then true
+        when(mMockA11yWindowManager.areWindowsReadyForUser(eq(TEST_USER_ID)))
+                .thenReturn(false)
+                .thenReturn(false)
+                .thenReturn(false)
+                .thenReturn(true);
+
+        register(0);
+
+        // 1st attempt: posts retry
+        assertTrue(mMessageCapturingHandler.hasMessages());
+        mMessageCapturingHandler.sendOneMessage();
+        verify(mMockAccessibilityServiceClient, never()).init(any(), anyInt(), any());
+
+        // 2nd attempt: posts retry
+        assertTrue(mMessageCapturingHandler.hasMessages());
+        mMessageCapturingHandler.sendOneMessage();
+        verify(mMockAccessibilityServiceClient, never()).init(any(), anyInt(), any());
+
+        // 3rd attempt: posts retry
+        assertTrue(mMessageCapturingHandler.hasMessages());
+        mMessageCapturingHandler.sendOneMessage();
+        verify(mMockAccessibilityServiceClient, never()).init(any(), anyInt(), any());
+
+        // 4th attempt: ready, calls init
+        assertTrue(mMessageCapturingHandler.hasMessages());
+        mMessageCapturingHandler.sendOneMessage();
+        verify(mMockAccessibilityServiceClient, times(1)).init(any(), anyInt(), any());
+
+        // No more retries
+        assertFalse(mMessageCapturingHandler.hasMessages());
+        verify(mMockA11yWindowManager, times(4)).areWindowsReadyForUser(eq(TEST_USER_ID));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void connect_windowsNotReady_timeout() throws Exception {
+        mMockServiceInfo.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        // Always return false
+        when(mMockA11yWindowManager.areWindowsReadyForUser(eq(TEST_USER_ID)))
+                .thenReturn(false);
+
+        register(0);
+
+        // Run all retries (should be 8 attempts total: 1 initial + 7 retries until mWaitTimeMs > 1000ms)
+        mMessageCapturingHandler.sendAllMessages();
+
+        // Should have completed connection anyway due to timeout
+        verify(mMockAccessibilityServiceClient, times(1)).init(any(), anyInt(), any());
+        verify(mMockA11yWindowManager, times(8)).areWindowsReadyForUser(eq(TEST_USER_ID));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void connect_flagDisabled_noRetry() throws Exception {
+        mMockServiceInfo.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        // Return false (not ready)
+        when(mMockA11yWindowManager.areWindowsReadyForUser(eq(TEST_USER_ID)))
+                .thenReturn(false);
+
+        register(0);
+
+        // Run the runnable. Since flag is disabled, it should connect immediately
+        // without posting retries.
+        assertTrue(mMessageCapturingHandler.hasMessages());
+        mMessageCapturingHandler.sendOneMessage();
+
+        // Should have completed connection immediately
+        verify(mMockAccessibilityServiceClient, times(1)).init(any(), anyInt(), any());
+        // Should not have checked areWindowsReadyForUser
+        verify(mMockA11yWindowManager, never()).areWindowsReadyForUser(anyInt());
+        // No more messages
+        assertFalse(mMessageCapturingHandler.hasMessages());
     }
 }

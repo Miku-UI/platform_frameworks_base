@@ -19,7 +19,7 @@ package com.android.server.wm;
 import static android.os.UserHandle.USER_NULL;
 import static android.os.UserHandle.USER_SYSTEM;
 import static android.os.UserManager.isHeadlessSystemUserMode;
-import static android.os.UserManager.isVisibleBackgroundUsersEnabled;
+import static android.os.UserManager.isVisibleBackgroundFullUsersEnabled;
 
 import android.annotation.NonNull;
 import android.annotation.UiThread;
@@ -33,6 +33,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.Flags;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManager.RegisteredAppStoreTransitionStatus;
+import android.content.pm.PackageManagerInternal;
 import android.content.pm.UserInfo;
 import android.content.res.Configuration;
 import android.os.Build;
@@ -105,6 +108,9 @@ class AppWarnings {
     private SparseArray<DeprecatedTargetSdkVersionDialog> mDeprecatedTargetSdkVersionDialogs;
     private SparseArray<DeprecatedAbiDialog> mDeprecatedAbiDialogs;
     private SparseArray<PageSizeMismatchDialog> mPageSizeMismatchDialogs;
+    private SparseArray<RegisteredAppStoreLostStatusDialog> mRegisteredAppStoreLostStatusDialogs;
+    private SparseArray<RegisteredAppStoreGainedStatusDialog>
+            mRegisteredAppStoreGainedStatusDialogs;
 
     /** @see android.app.ActivityManager#alwaysShowUnsupportedCompileSdkWarning */
     private final ArraySet<ComponentName> mAlwaysShowUnsupportedCompileSdkWarningActivities =
@@ -131,7 +137,7 @@ class AppWarnings {
         mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
         readConfigFromFileAmsThread();
 
-        if (!isVisibleBackgroundUsersEnabled()) {
+        if (!isVisibleBackgroundFullUsersEnabled()) {
             return;
         }
 
@@ -265,6 +271,10 @@ class AppWarnings {
         mUiHandler.showPageSizeMismatchDialog(r);
     }
 
+    private void showRegisteredAppStoreTransitionDialogIfNeeded(ActivityRecord r) {
+        mUiHandler.showRegisteredAppStoreTransitionDialog(r);
+    }
+
     /**
      * Called when an activity is being started.
      *
@@ -277,6 +287,9 @@ class AppWarnings {
         showDeprecatedAbiDialogIfNeeded(r);
         if (Flags.appCompatOption16kb()) {
             showPageSizeMismatchDialogIfNeeded(r);
+        }
+        if (android.permission.flags.Flags.registeredAppStore()) {
+            showRegisteredAppStoreTransitionDialogIfNeeded(r);
         }
     }
 
@@ -324,7 +337,7 @@ class AppWarnings {
         // background users.
         // To preserve existing behavior of the other devices, handle AppWarnings as a system user
         // regardless of the actual user.
-        if (!isVisibleBackgroundUsersEnabled()) {
+        if (!isVisibleBackgroundFullUsersEnabled()) {
             userId = USER_SYSTEM;
         } else {
             // If the userId is of a profile, use the parent user ID,
@@ -368,7 +381,7 @@ class AppWarnings {
      */
     @UiThread
     private void showUnsupportedDisplaySizeDialogUiThread(@NonNull ActivityRecord ar) {
-        final int userId = getUserIdForActivity(ar);
+        final int userId = getUserIdForPackageFlags(ar);
         UnsupportedDisplaySizeDialog unsupportedDisplaySizeDialog;
         if (mUnsupportedDisplaySizeDialogs != null) {
             unsupportedDisplaySizeDialog = mUnsupportedDisplaySizeDialogs.get(userId);
@@ -397,7 +410,7 @@ class AppWarnings {
      */
     @UiThread
     private void showUnsupportedCompileSdkDialogUiThread(@NonNull ActivityRecord ar) {
-        final int userId = getUserIdForActivity(ar);
+        final int userId = getUserIdForPackageFlags(ar);
         UnsupportedCompileSdkDialog unsupportedCompileSdkDialog;
         if (mUnsupportedCompileSdkDialogs != null) {
             unsupportedCompileSdkDialog = mUnsupportedCompileSdkDialogs.get(userId);
@@ -426,7 +439,7 @@ class AppWarnings {
      */
     @UiThread
     private void showDeprecatedTargetSdkDialogUiThread(@NonNull ActivityRecord ar) {
-        final int userId = getUserIdForActivity(ar);
+        final int userId = getUserIdForPackageFlags(ar);
         DeprecatedTargetSdkVersionDialog deprecatedTargetSdkVersionDialog;
         if (mDeprecatedTargetSdkVersionDialogs != null) {
             deprecatedTargetSdkVersionDialog = mDeprecatedTargetSdkVersionDialogs.get(userId);
@@ -455,7 +468,7 @@ class AppWarnings {
      */
     @UiThread
     private void showDeprecatedAbiDialogUiThread(@NonNull ActivityRecord ar) {
-        final int userId = getUserIdForActivity(ar);
+        final int userId = getUserIdForPackageFlags(ar);
         DeprecatedAbiDialog deprecatedAbiDialog;
         if (mDeprecatedAbiDialogs != null) {
             deprecatedAbiDialog = mDeprecatedAbiDialogs.get(userId);
@@ -485,7 +498,7 @@ class AppWarnings {
             return;
         }
 
-        final int userId = getUserIdForActivity(ar);
+        final int userId = getUserIdForPackageFlags(ar);
         PageSizeMismatchDialog pageSizeMismatchDialog;
         if (mPageSizeMismatchDialogs != null) {
             pageSizeMismatchDialog = mPageSizeMismatchDialogs.get(userId);
@@ -522,6 +535,96 @@ class AppWarnings {
                 mPageSizeMismatchDialogs = new SparseArray<>();
             }
             mPageSizeMismatchDialogs.put(userId, pageSizeMismatchDialog);
+        }
+    }
+
+    @UiThread
+    private void showRegisteredAppStoreTransitionDialogUiThread(@NonNull ActivityRecord ar) {
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return;
+        }
+        final int userId = ar.mUserId;
+        PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
+        if (pmi == null) {
+            return;
+        }
+
+        final @RegisteredAppStoreTransitionStatus int transitionState =
+                pmi.getRegisteredAppStoreTransitionState(ar.packageName, userId);
+        if (transitionState == PackageManager.REGISTERED_APP_STORE_STATUS_NO_CHANGE) {
+            return;
+        }
+
+        // Dismiss any existing transition dialogs for this user
+        if (mRegisteredAppStoreLostStatusDialogs != null) {
+            RegisteredAppStoreLostStatusDialog dialog =
+                    mRegisteredAppStoreLostStatusDialogs.get(userId);
+            if (dialog != null) {
+                dialog.dismiss();
+                mRegisteredAppStoreLostStatusDialogs.remove(userId);
+            }
+        }
+        if (mRegisteredAppStoreGainedStatusDialogs != null) {
+            RegisteredAppStoreGainedStatusDialog dialog =
+                    mRegisteredAppStoreGainedStatusDialogs.get(userId);
+            if (dialog != null) {
+                dialog.dismiss();
+                mRegisteredAppStoreGainedStatusDialogs.remove(userId);
+            }
+        }
+
+        final BaseDialog[] dialogRef = new BaseDialog[1];
+        Context context = getUiContextForActivity(ar);
+        context = new ContextThemeWrapper(context, context.getThemeResId()) {
+            @Override
+            public void startActivity(Intent intent) {
+                if (dialogRef[0] != null) {
+                    dialogRef[0].dismiss();
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                super.startActivity(intent);
+            }
+        };
+
+        switch (transitionState) {
+            case PackageManager.REGISTERED_APP_STORE_STATUS_LOSS:
+            case PackageManager.REGISTERED_APP_STORE_STATUS_LOSS_NO_PERMISSION: {
+                final boolean hasInstallPermission =
+                        transitionState == PackageManager.REGISTERED_APP_STORE_STATUS_LOSS;
+                RegisteredAppStoreLostStatusDialog dialog =
+                        new RegisteredAppStoreLostStatusDialog(
+                                AppWarnings.this,
+                                context,
+                                ar.packageName,
+                                userId,
+                                hasInstallPermission);
+                dialogRef[0] = dialog;
+                dialog.show();
+
+                if (mRegisteredAppStoreLostStatusDialogs == null) {
+                    mRegisteredAppStoreLostStatusDialogs = new SparseArray<>();
+                }
+                mRegisteredAppStoreLostStatusDialogs.put(userId, dialog);
+                break;
+            }
+            case PackageManager.REGISTERED_APP_STORE_STATUS_GAIN: {
+                RegisteredAppStoreGainedStatusDialog dialog =
+                        new RegisteredAppStoreGainedStatusDialog(
+                                AppWarnings.this,
+                                context,
+                                ar.packageName,
+                                userId);
+                dialogRef[0] = dialog;
+                dialog.show();
+
+                if (mRegisteredAppStoreGainedStatusDialogs == null) {
+                    mRegisteredAppStoreGainedStatusDialogs = new SparseArray<>();
+                }
+                mRegisteredAppStoreGainedStatusDialogs.put(userId, dialog);
+                break;
+            }
+            default:
+                break;
         }
     }
 
@@ -586,6 +689,26 @@ class AppWarnings {
                     && (name == null || name.equals(pageSizeMismatchDialog.mPackageName))) {
                 pageSizeMismatchDialog.dismiss();
                 mPageSizeMismatchDialogs.remove(userId);
+            }
+        }
+
+        // Hides the "registered app store transition" dialogs if necessary.
+        if (mRegisteredAppStoreLostStatusDialogs != null) {
+            RegisteredAppStoreLostStatusDialog dialog =
+                    mRegisteredAppStoreLostStatusDialogs.get(userId);
+            if (dialog != null
+                    && (name == null || name.equals(dialog.mPackageName))) {
+                dialog.dismiss();
+                mRegisteredAppStoreLostStatusDialogs.remove(userId);
+            }
+        }
+        if (mRegisteredAppStoreGainedStatusDialogs != null) {
+            RegisteredAppStoreGainedStatusDialog dialog =
+                    mRegisteredAppStoreGainedStatusDialogs.get(userId);
+            if (dialog != null
+                    && (name == null || name.equals(dialog.mPackageName))) {
+                dialog.dismiss();
+                mRegisteredAppStoreGainedStatusDialogs.remove(userId);
             }
         }
     }
@@ -657,7 +780,8 @@ class AppWarnings {
     }
 
     /**
-     * Returns the user ID for handling AppWarnings per user.
+     * Returns the user ID for handling package warning flags per user.
+     * <p>
      * Per-user AppWarnings only affects the behavior of the devices that enable
      * the visible background users.
      * If the device doesn't enable visible background users, it will return the system user ID
@@ -665,9 +789,15 @@ class AppWarnings {
      * to preserve existing behavior of the device.
      * Otherwise, it will return the main user (i.e., not a profile) that is assigned to the display
      * where the activity is launched.
+     * <p>
+     * Note: This user ID is specifically used for managing persistent package flags
+     * ({@link #mPackageFlags}, such as "Do not show again" preferences via
+     * {@link #hasPackageFlag}/{@link #setPackageFlag}). For warnings that do not use
+     * persistent suppression flags in {@link #mPackageFlags}, use
+     * {@link ActivityRecord#mUserId} directly.
      */
-    private @UserIdInt int getUserIdForActivity(@NonNull ActivityRecord ar) {
-        if (!isVisibleBackgroundUsersEnabled()) {
+    private @UserIdInt int getUserIdForPackageFlags(@NonNull ActivityRecord ar) {
+        if (!isVisibleBackgroundFullUsersEnabled()) {
             return USER_SYSTEM;
         }
 
@@ -690,7 +820,7 @@ class AppWarnings {
      * display.
      */
     private Context getUiContextForActivity(@NonNull ActivityRecord ar) {
-        if (!isVisibleBackgroundUsersEnabled()) {
+        if (!isVisibleBackgroundFullUsersEnabled()) {
             if (!isHeadlessSystemUserMode()) {
                 return mAtm.getUiContext();
             }
@@ -728,6 +858,7 @@ class AppWarnings {
         private static final int MSG_SHOW_DEPRECATED_TARGET_SDK_DIALOG = 5;
         private static final int MSG_SHOW_DEPRECATED_ABI_DIALOG = 6;
         private static final int MSG_SHOW_PAGE_SIZE_APP_MISMATCH_DIALOG = 7;
+        private static final int MSG_SHOW_REGISTERED_APP_STORE_TRANSITION_DIALOG = 8;
 
         public UiHandler(Looper looper) {
             super(looper, null, true);
@@ -764,6 +895,10 @@ class AppWarnings {
                     final ActivityRecord ar = (ActivityRecord) msg.obj;
                     showPageSizeMismatchDialogUiThread(ar);
                 } break;
+                case MSG_SHOW_REGISTERED_APP_STORE_TRANSITION_DIALOG: {
+                    final ActivityRecord ar = (ActivityRecord) msg.obj;
+                    showRegisteredAppStoreTransitionDialogUiThread(ar);
+                } break;
             }
         }
 
@@ -799,6 +934,11 @@ class AppWarnings {
         public void showPageSizeMismatchDialog(ActivityRecord r) {
             removeMessages(MSG_SHOW_PAGE_SIZE_APP_MISMATCH_DIALOG);
             obtainMessage(MSG_SHOW_PAGE_SIZE_APP_MISMATCH_DIALOG, r).sendToTarget();
+        }
+
+        public void showRegisteredAppStoreTransitionDialog(ActivityRecord r) {
+            removeMessages(MSG_SHOW_REGISTERED_APP_STORE_TRANSITION_DIALOG);
+            obtainMessage(MSG_SHOW_REGISTERED_APP_STORE_TRANSITION_DIALOG, r).sendToTarget();
         }
     }
 
@@ -956,7 +1096,7 @@ class AppWarnings {
                                         // file written from legacy logic(pre-V) which does not have
                                         // the flags per-user. (b/296334639)
                                         writeConfigToFileNeeded = true;
-                                        if (!isVisibleBackgroundUsersEnabled()) {
+                                        if (!isVisibleBackgroundFullUsersEnabled()) {
                                             // To preserve existing behavior of the devices that
                                             // doesn't enable visible background users, populate
                                             // the flags for a package as the system user.

@@ -18,6 +18,7 @@ package android.telecom;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SdkConstant;
 import android.annotation.SystemApi;
@@ -574,7 +575,6 @@ public abstract class InCallService extends Service {
      * @return The {@code Phone} object associated with this {@code InCallService}, or {@code null}
      *         if the {@code InCallService} is not in a state where it has an associated
      *         {@code Phone}.
-     * @hide
      * @deprecated Use direct methods on InCallService instead of {@link Phone}.
      */
     @SystemApi
@@ -607,8 +607,8 @@ public abstract class InCallService extends Service {
      * @return An object encapsulating the audio state. Returns null if the service is not
      *         fully initialized.
      * @deprecated Use {@link #getCallAudioState()} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
     public final AudioState getAudioState() {
         return mPhone == null ? null : mPhone.getAudioState();
@@ -708,7 +708,6 @@ public abstract class InCallService extends Service {
      * of the {@code InCallService}.
      *
      * @param phone The {@code Phone} object associated with this {@code InCallService}.
-     * @hide
      * @deprecated Use direct methods on InCallService instead of {@link Phone}.
      */
     @SystemApi
@@ -723,7 +722,6 @@ public abstract class InCallService extends Service {
      * call to {@link #onPhoneCreated(Phone)}.
      *
      * @param phone The {@code Phone} object associated with this {@code InCallService}.
-     * @hide
      * @deprecated Use direct methods on InCallService instead of {@link Phone}.
      */
     @SystemApi
@@ -736,8 +734,8 @@ public abstract class InCallService extends Service {
      *
      * @param audioState The new {@link AudioState}.
      * @deprecated Use {@link #onCallAudioStateChanged(CallAudioState) instead}.
-     * @hide
      */
+    @Hide
     @Deprecated
     public void onAudioStateChanged(AudioState audioState) {
     }
@@ -864,7 +862,7 @@ public abstract class InCallService extends Service {
      */
     public static abstract class VideoCall {
 
-        /** @hide */
+        @Hide
         @SuppressWarnings("HiddenAbstractMethod")
         public abstract void destroy();
 

@@ -31,12 +31,11 @@ import com.android.wm.shell.hierarchy.modes.Mode
 import com.android.wm.shell.hierarchy.properties.DisplayAreaContainerProperties
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.properties.TaskContainerProperties
-import com.android.wm.shell.hierarchy.utils.HierarchyUtils
 import com.android.wm.shell.sysui.ShellInit
 
 /**
- * Wrapper class to populate the initial state of the hierarchy.
- * NOTE: This entire class can be removed once b/463244413 is fixed
+ * Wrapper class to populate the initial state of the hierarchy. NOTE: This entire class can be
+ * removed once b/484367158 is fixed
  */
 class InitialHierarchyPopulator(
     private val shellTaskOrganizer: ShellTaskOrganizer,
@@ -47,21 +46,19 @@ class InitialHierarchyPopulator(
     shellInit: ShellInit,
 ) {
     init {
-        if (Flags.enableShellModes()) {
+        if (Flags.enableShellHierarchy() || Flags.enableShellModes()) {
             shellInit.addInitCallback(this::onInit, this)
         }
     }
 
     @VisibleForTesting
     fun onInit() {
-        val snapshot = HierarchySnapshot(hierarchy.toContainerList())
-
         // Populate the initial hierarchy in order
         addInitialRootDisplayAreas(rootDisplayAreaOrganizer.getInitialRootDisplayAreas())
         addInitialTaskDisplayAreas(taskDisplayAreaOrganizer.getInitialTaskDisplayAreas())
         addInitialTasks(shellTaskOrganizer.getInitialTasks())
 
-        updater.notifyModes(Mode.UpdateContext(reason = "Initial population"), snapshot)
+        updater.notifyModes(Mode.UpdateModeParams(reason = "Initial population"))
     }
 
     @VisibleForTesting
@@ -70,11 +67,9 @@ class InitialHierarchyPopulator(
             val daInfo = da.first
             val properties = DisplayContainerProperties(daInfo.displayId)
             properties.config = daInfo.configuration
-            val container = Container(
-                token = daInfo.token,
-                props = properties,
-            )
-            container.leash = da.second
+            val container = Container(token = daInfo.token, props = properties)
+            container.leash =
+                SurfaceControl(da.second, "InitialHierarchyPopulator.addInitialRootDisplayAreas")
             container.parent = hierarchy.root
         }
     }
@@ -85,12 +80,11 @@ class InitialHierarchyPopulator(
             val daInfo = da.first
             val properties = DisplayAreaContainerProperties(daInfo.featureId)
             properties.config = daInfo.configuration
-            val container = Container(
-                token = daInfo.token,
-                props = properties,
-            )
-            container.leash = da.second
+            val container = Container(token = daInfo.token, props = properties)
+            container.leash =
+                SurfaceControl(da.second, "InitialHierarchyPopulator.addInitialTaskDisplayAreas")
             container.parent = hierarchy.getDisplay(daInfo.displayId)
+            container.parent?.reorderChild(container, true)
         }
     }
 
@@ -102,11 +96,9 @@ class InitialHierarchyPopulator(
             val taskInfo = task.first
             val properties = TaskContainerProperties(taskInfo)
             properties.config = taskInfo.configuration
-            val container = Container(
-                token = taskInfo.token,
-                props = properties,
-            )
-            container.leash = task.second
+            val container = Container(token = taskInfo.token, props = properties)
+            container.leash =
+                SurfaceControl(task.second, "InitialHierarchyPopulator.addInitialTasks")
             tasks.add(container)
         }
 
@@ -118,8 +110,8 @@ class InitialHierarchyPopulator(
 
         for (container in tasks) {
             val displayId = container.taskProps().taskInfo.displayId
-            container.parent =
-                HierarchyUtils.resolveParentForContainer(hierarchy.root, container, null, displayId)
+            container.parent = updater.resolveParentForContainer(container, null, displayId)
+            container.parent?.reorderChild(container, true)
         }
     }
 }

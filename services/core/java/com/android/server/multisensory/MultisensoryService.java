@@ -20,32 +20,39 @@ import static android.Manifest.permission.REMOTE_MULTISENSORY_PLAYBACK;
 import static android.os.Trace.TRACE_TAG_VIBRATOR;
 
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
+import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
 import android.content.Context;
+import android.media.AudioManager;
+import android.os.Binder;
 import android.os.RemoteException;
 import android.os.Trace;
+import android.os.VibrationAttributes;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.os.multisensory.IMultisensoryPlayer;
 import android.os.multisensory.IMultisensoryService;
 import android.os.multisensory.MultisensoryContinuousEffectModifier;
+import android.util.IndentingPrintWriter;
 import android.util.Slog;
 
 import androidx.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.DumpUtils;
 import com.android.server.SystemService;
-import com.android.server.multisensory.playback.MultisensoryPlayerDefault;
 import com.android.server.multisensory.repository.MultisensoryRepository;
 
+import java.io.FileDescriptor;
+import java.io.PrintWriter;
 import java.util.List;
 
 /**
  * The Multisensory system service in charge of playing audio-haptic feedback in the Multisensory
  * Design System
- *
- * @hide
  */
+@Hide
 public class MultisensoryService extends IMultisensoryService.Stub {
 
     public static final String TAG = "MultisensoryService";
@@ -88,13 +95,13 @@ public class MultisensoryService extends IMultisensoryService.Stub {
         Trace.traceBegin(TRACE_TAG_VIBRATOR, "MultisensoryService#initialize");
         try {
             VibratorManager vibratorManager = mContext.getSystemService(VibratorManager.class);
+            AudioManager audioManager = mContext.getSystemService(AudioManager.class);
             Vibrator defaultVibrator = vibratorManager.getDefaultVibrator();
+            int defaultVibratorId = defaultVibrator.getId();
             mServiceScope =
                     new MultisensoryServiceScope(
-                            new MultisensoryRepository(),
-                            new MultisensoryPlayerDefault(defaultVibrator.getId()),
-                            defaultVibrator,
-                            mContext.getContentResolver());
+                            new MultisensoryRepository(), defaultVibratorId, audioManager);
+            mServiceScope.initialize(defaultVibrator, mContext.getContentResolver());
         } finally {
             Trace.traceEnd(TRACE_TAG_VIBRATOR);
         }
@@ -107,11 +114,13 @@ public class MultisensoryService extends IMultisensoryService.Stub {
 
     @Override
     @RequiresNoPermission
-    public void playToken(int tokenConstant) throws RemoteException {
+    public void playToken(
+            int tokenConstant, boolean withAudio, VibrationAttributes tokenVibrationAttributes)
+            throws RemoteException {
         Trace.traceBegin(TRACE_TAG_VIBRATOR, "MultisensoryService#playToken");
         try {
             if (isInitialized()) {
-                mServiceScope.playToken(tokenConstant);
+                mServiceScope.playToken(tokenConstant, withAudio, tokenVibrationAttributes);
             } else {
                 Slog.w(
                         TAG,
@@ -171,6 +180,25 @@ public class MultisensoryService extends IMultisensoryService.Stub {
             }
         } finally {
             Trace.traceEnd(TRACE_TAG_VIBRATOR);
+        }
+    }
+
+    @Override
+    @PermissionManuallyEnforced
+    protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
+        if (!DumpUtils.checkDumpPermission(mContext, TAG, pw)) return;
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            IndentingPrintWriter ipw = new IndentingPrintWriter(pw, "\t");
+            ipw.println("MULTISENSORY MANAGER SERVICE (dumpsys multisensory_manager)\n");
+            if (isInitialized()) {
+                mServiceScope.dump(ipw);
+            } else {
+                ipw.println("Service not initialized");
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
         }
     }
 }

@@ -17,11 +17,15 @@
 package com.android.server.security.authenticationpolicy;
 
 import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+import static android.Manifest.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES;
 import static android.Manifest.permission.MANAGE_SECURE_LOCK_DEVICE;
 import static android.Manifest.permission.TEST_BIOMETRIC;
 import static android.Manifest.permission.USE_BIOMETRIC_INTERNAL;
 import static android.hardware.biometrics.BiometricConstants.BIOMETRIC_ERROR_LOCKOUT;
 import static android.hardware.biometrics.BiometricConstants.BIOMETRIC_ERROR_LOCKOUT_PERMANENT;
+import static android.hardware.biometrics.Flags.agentAuthXdeviceToken;
+import static com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsStore.DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES;
+import static com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsStore.DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES;
 import static android.security.Flags.failedAuthLockToggle;
 import static android.security.Flags.secureLockDevice;
 import static android.security.Flags.secureLockdown;
@@ -30,15 +34,18 @@ import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRI
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_ADAPTIVE_AUTH_REQUEST;
 
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.companion.DeviceId;
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.hardware.biometrics.AuthenticationStateListener;
 import android.hardware.biometrics.BiometricManager;
-import android.hardware.biometrics.Flags;
 import android.hardware.biometrics.events.AuthenticationAcquiredInfo;
 import android.hardware.biometrics.events.AuthenticationErrorInfo;
 import android.hardware.biometrics.events.AuthenticationFailedInfo;
@@ -51,8 +58,11 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelUuid;
 import android.os.Message;
+import android.os.Parcel;
 import android.os.Process;
+import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.ShellCallback;
 import android.os.SystemClock;
@@ -60,13 +70,21 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.provider.Settings.SettingNotFoundException;
 import android.proximity.IProximityResultCallback;
+import android.proximity.ProximityResultCode;
 import android.security.authenticationpolicy.AuthenticationPolicyManager;
 import android.security.authenticationpolicy.AuthenticationPolicyManager.DisableSecureLockDeviceRequestStatus;
 import android.security.authenticationpolicy.AuthenticationPolicyManager.EnableSecureLockDeviceRequestStatus;
 import android.security.authenticationpolicy.AuthenticationPolicyManager.GetSecureLockDeviceAvailabilityRequestStatus;
+import android.security.authenticationpolicy.CrossDeviceAuthenticatedMessage;
+import android.security.authenticationpolicy.CrossDeviceAuthenticationException;
+import android.security.authenticationpolicy.extensions.CrossDeviceAuthenticationExtensions;
 import android.security.authenticationpolicy.DisableSecureLockDeviceParams;
 import android.security.authenticationpolicy.EnableSecureLockDeviceParams;
 import android.security.authenticationpolicy.IAuthenticationPolicyService;
+import android.security.authenticationpolicy.ICreateCrossDeviceAuthenticationCallback;
+import android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo;
+import android.security.authenticationpolicy.IDeserializeCrossDeviceAuthenticationCallback;
+import android.security.authenticationpolicy.IParseCrossDeviceAuthenticationCallback;
 import android.security.authenticationpolicy.ISecureLockDeviceStatusListener;
 import android.util.Slog;
 import android.util.SparseIntArray;
@@ -80,15 +98,16 @@ import com.android.server.SystemService;
 import com.android.server.locksettings.LockSettingsInternal;
 import com.android.server.locksettings.LockSettingsStateListener;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsInternal;
 import com.android.server.security.authenticationpolicy.agent.AgentAuthServiceInternal;
 import com.android.server.wm.WindowManagerInternal;
 
 import java.io.FileDescriptor;
+import java.time.Instant;
+import java.util.Arrays;
 import java.util.Objects;
 
-/**
- * @hide
- */
+@Hide
 public class AuthenticationPolicyService extends SystemService {
     private static final String TAG = "AuthenticationPolicyService";
     private static final boolean DEBUG = Build.IS_DEBUGGABLE;
@@ -106,14 +125,21 @@ public class AuthenticationPolicyService extends SystemService {
     private final LockSettingsInternal mLockSettings;
     private final BiometricManager mBiometricManager;
     private final KeyguardManager mKeyguardManager;
+    private final PackageManager mPackageManager;
     private final WindowManagerInternal mWindowManager;
     private final UserManagerInternal mUserManager;
     private final boolean mEnableFailedAuthLock;
     private final int mMaxAllowedFailedAuthAttempts;
     private final boolean mEnableFailedAuthLockToggle;
+
+    @Nullable
     private SecureLockDeviceServiceInternal mSecureLockDeviceService;
+    @Nullable
     private WatchRangingServiceInternal mWatchRangingService;
+    @Nullable
     private final AgentAuthServiceInternal mAgentAuthService;
+    private final AuthenticationPolicySettingsInternal mSettings;
+
     @VisibleForTesting
     final SparseIntArray mFailedAttemptsForUser = new SparseIntArray();
     private final SparseLongArray mLastLockedTimestamp = new SparseLongArray();
@@ -136,18 +162,23 @@ public class AuthenticationPolicyService extends SystemService {
         mWindowManager = Objects.requireNonNull(
                 LocalServices.getService(WindowManagerInternal.class));
         mUserManager = Objects.requireNonNull(LocalServices.getService(UserManagerInternal.class));
+        mSettings = agentAuthXdeviceToken() ? Objects.requireNonNull(
+                LocalServices.getService(AuthenticationPolicySettingsInternal.class)) : null;
+        mPackageManager = context.getPackageManager();
 
         // sub-services
         if (secureLockdown()) {
-            mSecureLockDeviceService = Objects.requireNonNull(
-                    LocalServices.getService(SecureLockDeviceServiceInternal.class));
+            mSecureLockDeviceService = LocalServices.getService(SecureLockDeviceServiceInternal.class);
+            if (!android.hardware.biometrics.Flags.agentAuthXdeviceToken()) {
+                Objects.requireNonNull(mSecureLockDeviceService);
+            }
         }
-        if (Flags.identityCheckWatch()) {
-            mWatchRangingService = Objects.requireNonNull(LocalServices.getService(
-                    WatchRangingServiceInternal.class));
+        mWatchRangingService = LocalServices.getService(WatchRangingServiceInternal.class);
+        if (!android.hardware.biometrics.Flags.agentAuthXdeviceToken()) {
+            Objects.requireNonNull(mWatchRangingService);
         }
-        mAgentAuthService = android.companion.Flags.supportAiAgent() ? Objects.requireNonNull(
-                LocalServices.getService(AgentAuthServiceInternal.class)) : null;
+        mAgentAuthService = android.companion.Flags.supportAiAgent() ?
+                LocalServices.getService(AgentAuthServiceInternal.class) : null;
 
         // settings / config for policy services
         mEnableFailedAuthLock = context.getResources().getBoolean(
@@ -313,7 +344,7 @@ public class AuthenticationPolicyService extends SystemService {
                     + isStrongBiometric + ", userId=" + userId);
         }
         if (secureLockDevice() && secureLockdown() && isStrongBiometric
-                && mSecureLockDeviceService.isSecureLockDeviceEnabled()) {
+                && mSecureLockDeviceService != null && mSecureLockDeviceService.isSecureLockDeviceEnabled()) {
             // After successful strong biometric auth during secure lock device, notify
             // SecureLockDeviceService
             mSecureLockDeviceService.onStrongBiometricAuthenticationSuccess(UserHandle.of(userId));
@@ -343,7 +374,7 @@ public class AuthenticationPolicyService extends SystemService {
                 || errorInfo.getErrCode() == BIOMETRIC_ERROR_LOCKOUT_PERMANENT;
 
         boolean secureLockDeviceEnabled = secureLockDevice() && secureLockdown()
-                && mSecureLockDeviceService.isSecureLockDeviceEnabled();
+                && mSecureLockDeviceService != null && mSecureLockDeviceService.isSecureLockDeviceEnabled();
         if (secureLockDeviceEnabled && isLockout) {
             // On biometric lockout when secure lock device is enabled, reset authentication
             // progress and return to step 1 of the two-factor authentication - credential
@@ -512,6 +543,10 @@ public class AuthenticationPolicyService extends SystemService {
             getSecureLockDeviceAvailability_enforcePermission();
             enforceCrossUserPermission(user, TAG + "#getSecureLockDeviceAvailability");
 
+            if (mSecureLockDeviceService == null) {
+                return AuthenticationPolicyManager.ERROR_UNSUPPORTED;
+            }
+
             // Required for internal service to acquire necessary system permissions
             final long identity = Binder.clearCallingIdentity();
             try {
@@ -536,6 +571,11 @@ public class AuthenticationPolicyService extends SystemService {
         public int enableSecureLockDevice(UserHandle user, EnableSecureLockDeviceParams params) {
             enableSecureLockDevice_enforcePermission();
             enforceCrossUserPermission(user, TAG + "#enableSecureLockDevice");
+
+            if (mSecureLockDeviceService == null) {
+                return AuthenticationPolicyManager.ERROR_UNSUPPORTED;
+            }
+
             // Required for internal service to acquire necessary system permissions
             final long identity = Binder.clearCallingIdentity();
             try {
@@ -561,6 +601,10 @@ public class AuthenticationPolicyService extends SystemService {
             disableSecureLockDevice_enforcePermission();
             enforceCrossUserPermission(user, TAG + "#disableSecureLockDevice");
 
+            if (mSecureLockDeviceService == null) {
+                return AuthenticationPolicyManager.ERROR_UNSUPPORTED;
+            }
+
             // Required for internal service to acquire necessary system permissions
             final long identity = Binder.clearCallingIdentity();
             try {
@@ -579,6 +623,11 @@ public class AuthenticationPolicyService extends SystemService {
         @EnforcePermission(MANAGE_SECURE_LOCK_DEVICE)
         public boolean isSecureLockDeviceEnabled() {
             isSecureLockDeviceEnabled_enforcePermission();
+
+            if (mSecureLockDeviceService == null) {
+                return false;
+            }
+
             // Required for internal service to acquire necessary system permissions
             final long identity = Binder.clearCallingIdentity();
             try {
@@ -603,6 +652,12 @@ public class AuthenticationPolicyService extends SystemService {
             registerSecureLockDeviceStatusListener_enforcePermission();
             enforceCrossUserPermission(user, TAG
                     + "#registerSecureLockDeviceStatusListener");
+
+            if (mSecureLockDeviceService == null) {
+                Slog.w(TAG, "registerSecureLockDeviceStatusListener: SecureLockDeviceService is null");
+                return;
+            }
+
             // Required for internal service to acquire necessary system permissions
             final long identity = Binder.clearCallingIdentity();
             try {
@@ -622,6 +677,12 @@ public class AuthenticationPolicyService extends SystemService {
                 @NonNull ISecureLockDeviceStatusListener listener
         ) {
             unregisterSecureLockDeviceStatusListener_enforcePermission();
+
+            if (mSecureLockDeviceService == null) {
+                Slog.w(TAG, "unregisterSecureLockDeviceStatusListener: SecureLockDeviceService is null");
+                return;
+            }
+
             final long identity = Binder.clearCallingIdentity();
             try {
                 mSecureLockDeviceService.unregisterSecureLockDeviceStatusListener(listener);
@@ -641,7 +702,10 @@ public class AuthenticationPolicyService extends SystemService {
         @EnforcePermission(TEST_BIOMETRIC)
         public void setSecureLockDeviceTestStatus(boolean isTestMode) {
             setSecureLockDeviceTestStatus_enforcePermission();
-            mSecureLockDeviceService.setSecureLockDeviceTestStatus(isTestMode);
+
+            if (mSecureLockDeviceService != null) {
+                mSecureLockDeviceService.setSecureLockDeviceTestStatus(isTestMode);
+            }
         }
 
         @Override
@@ -650,8 +714,17 @@ public class AuthenticationPolicyService extends SystemService {
                 @NonNull IProximityResultCallback proximityResultCallback) {
             startWatchRangingForIdentityCheck_enforcePermission();
 
-            mWatchRangingService.startWatchRangingForIdentityCheck(authenticationRequestId,
-                    proximityResultCallback);
+            if (mWatchRangingService != null) {
+                mWatchRangingService.startWatchRangingForIdentityCheck(authenticationRequestId,
+                        proximityResultCallback);
+            } else {
+                try {
+                    proximityResultCallback.onError(
+                        ProximityResultCode.PRIMARY_DEVICE_RANGING_NOT_SUPPORTED);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
+                }
+            }
         }
 
         @Override
@@ -659,7 +732,9 @@ public class AuthenticationPolicyService extends SystemService {
         public void cancelWatchRangingForRequestId(long authenticationRequestId) {
             cancelWatchRangingForRequestId_enforcePermission();
 
-            mWatchRangingService.cancelWatchRangingForRequestId(authenticationRequestId);
+            if (mWatchRangingService != null) {
+                mWatchRangingService.cancelWatchRangingForRequestId(authenticationRequestId);
+            }
         }
 
         @Override
@@ -668,77 +743,216 @@ public class AuthenticationPolicyService extends SystemService {
                 @NonNull IProximityResultCallback proximityResultCallback) {
             isWatchRangingAvailable_enforcePermission();
 
-            mWatchRangingService.isWatchRangingAvailable(proximityResultCallback);
-        }
-
-        @Override
-        @EnforcePermission(USE_BIOMETRIC_INTERNAL)
-        public boolean isAgentAuthorized(@NonNull UserHandle user, int deviceId,
-                @Nullable DeviceId companionDeviceId) {
-            isAgentAuthorized_enforcePermission();
-
-            if (android.companion.Flags.supportAiAgent()) {
-                return mAgentAuthService.isAgentAuthorized(
-                        user.getIdentifier(), deviceId, companionDeviceId);
+            if (mWatchRangingService != null) {
+                mWatchRangingService.isWatchRangingAvailable(proximityResultCallback);
             } else {
-                return false;
-            }
-        }
-
-        @Override
-        @EnforcePermission(USE_BIOMETRIC_INTERNAL)
-        public boolean isAgentAuthorizedByDeviceId(UserHandle user, int deviceId) {
-            isAgentAuthorizedByDeviceId_enforcePermission();
-
-            if (android.companion.Flags.supportAiAgent()) {
-                return mAgentAuthService.isAgentAuthorizedByDeviceId(
-                        user.getIdentifier(), deviceId);
-            } else {
-                return false;
-            }
-        }
-
-        @Override
-        @EnforcePermission(USE_BIOMETRIC_INTERNAL)
-        public boolean isAgentAuthorizedByAssociationId(UserHandle user, int associationId) {
-            isAgentAuthorizedByAssociationId_enforcePermission();
-
-            if (android.companion.Flags.supportAiAgent()) {
-                return mAgentAuthService.isAgentAuthorizedByAssociationId(
-                        user.getIdentifier(), associationId);
-            } else {
-                return false;
-            }
-        }
-
-        @Override
-        @EnforcePermission(USE_BIOMETRIC_INTERNAL)
-        public boolean setAgentAuthorizedByDeviceId(UserHandle user, int deviceId, boolean authorized) {
-            setAgentAuthorizedByDeviceId_enforcePermission();
-
-            if (Build.IS_DEBUGGABLE) {
-                if (android.companion.Flags.supportAiAgent()) {
-                    return mAgentAuthService.setOverrideForDeviceId(
-                            user.getIdentifier(), deviceId, authorized);
+                try {
+                    proximityResultCallback.onError(
+                        ProximityResultCode.PRIMARY_DEVICE_RANGING_NOT_SUPPORTED);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
                 }
             }
-
-            return false;
         }
 
         @Override
-        @EnforcePermission(USE_BIOMETRIC_INTERNAL)
-        public boolean setAgentAuthorizedByAssociationId(UserHandle user, int associationId, boolean authorized) {
-            setAgentAuthorizedByAssociationId_enforcePermission();
+        public void createCrossDeviceAuthenticationRequestForCaller(
+                ParcelUuid associationToken,
+                ICreateCrossDeviceAuthenticationCallback callback) {
+            final int callingUid = Binder.getCallingUid();
+            final int userId = UserHandle.getUserId(callingUid);
+            final String[] packages = mPackageManager.getPackagesForUid(callingUid);
+            if (packages == null || packages.length == 0) {
+                try {
+                    callback.onError(CrossDeviceAuthenticationException.ERROR_INVALID_PACKAGE,
+                            "Unknown calling package for UID " + callingUid);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
+                }
+                return;
+            }
+            if (packages.length > 1) {
+                Slog.w(TAG, "Multiple packages found for UID " + callingUid
+                        + ", using the first: " + packages[0]);
+            }
+            final String callingPackageName = packages[0];
 
-            if (Build.IS_DEBUGGABLE) {
-                if (android.companion.Flags.supportAiAgent()) {
-                    return mAgentAuthService.setOverrideForAssociationId(
-                            user.getIdentifier(), associationId, authorized);
+            if (mAgentAuthService != null) {
+                mAgentAuthService.createCrossDeviceAuthenticationRequest(
+                        userId, associationToken.getUuid(), callingPackageName, callback);
+            } else {
+                try {
+                    callback.onError(CrossDeviceAuthenticationException.ERROR_UNKNOWN,
+                            "AgentAuthService is not available");
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
                 }
             }
+        }
 
-            return false;
+        @Override
+        @EnforcePermission(MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES)
+        public void parseCrossDeviceAuthenticationRequest(
+                byte[] encryptedRequest,
+                String originatingPackage,
+                CrossDeviceAuthenticationExtensions extensions,
+                IParseCrossDeviceAuthenticationCallback callback) {
+            parseCrossDeviceAuthenticationRequest_enforcePermission();
+
+            final int callingUid = Binder.getCallingUid();
+            final int userId = UserHandle.getUserId(callingUid);
+
+            if (mAgentAuthService != null) {
+                mAgentAuthService.parseCrossDeviceAuthenticationRequest(
+                        userId, encryptedRequest, originatingPackage, extensions, callback);
+            } else {
+                try {
+                    callback.onError(CrossDeviceAuthenticationException.ERROR_UNKNOWN,
+                            "AgentAuthService is not available");
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
+                }
+            }
+        }
+
+        @Override
+        @EnforcePermission(allOf = {"MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES", "TEST_BIOMETRIC"})
+        public void createTestCrossDeviceAuthenticationRequest(
+                CrossDeviceAuthenticationSourceDeviceInfo deviceProps,
+                DeviceId deviceId,
+                boolean shouldSendToRemote,
+                ICreateCrossDeviceAuthenticationCallback callback) {
+            createTestCrossDeviceAuthenticationRequest_enforcePermission();
+
+            final int callingUid = Binder.getCallingUid();
+            final int userId = UserHandle.getUserId(callingUid);
+
+            if (mAgentAuthService != null) {
+                mAgentAuthService.createTestCrossDeviceAuthenticationRequest(
+                        userId, deviceProps, deviceId, shouldSendToRemote, callback);
+            } else {
+                try {
+                    callback.onError(CrossDeviceAuthenticationException.ERROR_UNKNOWN,
+                            "AgentAuthService is not available");
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to call callback onError", e);
+                }
+            }
+        }
+
+        @Override
+        @EnforcePermission(MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES)
+        public void setCrossDeviceMessageValidityIntervalMinutes(UserHandle user, int minutes) {
+            setCrossDeviceMessageValidityIntervalMinutes_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#setCrossDeviceMessageValidityIntervalMinutes");
+            if (minutes > AuthenticationPolicyManager.MAX_CROSS_DEVICE_MESSAGE_VALIDITY_MINUTES) {
+                throw new IllegalArgumentException("Interval must be at most "
+                        + AuthenticationPolicyManager.MAX_CROSS_DEVICE_MESSAGE_VALIDITY_MINUTES
+                        + " minutes");
+            }
+
+            if (minutes <= 0) {
+                minutes = DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES;
+            }
+            mSettings.setCrossDeviceMessageValidityIntervalMinutes(user, minutes);
+        }
+
+        @Override
+        @EnforcePermission(MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES)
+        public int getCrossDeviceMessageValidityIntervalMinutes(UserHandle user) {
+            getCrossDeviceMessageValidityIntervalMinutes_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#getCrossDeviceMessageValidityIntervalMinutes");
+            return mSettings.getCrossDeviceMessageValidityIntervalMinutes(user);
+        }
+
+        @Override
+        @EnforcePermission(MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES)
+        public void setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                UserHandle user, int minutes) {
+            setCrossDeviceLastStrongAuthenticationIntervalMinutes_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#setCrossDeviceLastStrongAuthenticationIntervalMinutes");
+            if (minutes > AuthenticationPolicyManager.MAX_CROSS_DEVICE_STRONG_AUTH_INTERVAL_MINUTES) {
+                throw new IllegalArgumentException("Interval must be at most "
+                        + AuthenticationPolicyManager.MAX_CROSS_DEVICE_STRONG_AUTH_INTERVAL_MINUTES
+                        + " minutes");
+            }
+
+            if (minutes <= 0) {
+                minutes = DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES;
+            }
+            mSettings.setCrossDeviceLastStrongAuthenticationIntervalMinutes(user, minutes);
+        }
+
+        @Override
+        @EnforcePermission(MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES)
+        public int getCrossDeviceLastStrongAuthenticationIntervalMinutes(UserHandle user) {
+            getCrossDeviceLastStrongAuthenticationIntervalMinutes_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#getCrossDeviceLastStrongAuthenticationIntervalMinutes");
+            return mSettings.getCrossDeviceLastStrongAuthenticationIntervalMinutes(user);
+        }
+
+        @Override
+        @EnforcePermission("android.permission.BACKUP")
+        public byte[] getBackupPayload(UserHandle user) {
+            getBackupPayload_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return null;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#getBackupPayload");
+            return mSettings.getBackupPayload(user);
+        }
+
+        @Override
+        @EnforcePermission("android.permission.BACKUP")
+        public void applyRestoredPayload(byte[] payload, UserHandle user) {
+            applyRestoredPayload_enforcePermission();
+
+            if (!agentAuthXdeviceToken()) {
+                return;
+            }
+            if (user == null) {
+                throw new IllegalArgumentException("user cannot be null");
+            }
+
+            enforceCrossUserPermission(user, TAG + "#applyRestoredPayload");
+            mSettings.applyRestoredPayload(payload, user);
         }
 
         @Override

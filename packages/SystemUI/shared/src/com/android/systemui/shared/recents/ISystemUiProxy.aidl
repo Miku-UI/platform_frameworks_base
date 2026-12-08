@@ -38,13 +38,6 @@ interface ISystemUiProxy {
     oneway void startScreenPinning(int taskId) = 1;
 
     /**
-     * Notifies SystemUI that Overview is shown.
-     *
-     * @deprecated use {@link #onOverviewShown(int displayId) instead.
-     */
-    oneway void onOverviewShownDeprecated(boolean fromHome) = 6;
-
-    /**
      * Proxies motion events from the homescreen UI to the status bar. Only called when
      * swipe down is detected on WORKSPACE. The sender guarantees the following order of events on
      * the tracking pointer.
@@ -207,5 +200,24 @@ interface ISystemUiProxy {
      */
     oneway void onOverviewHidden(int displayId) = 62;
 
-    // Next id = 63
+    /**
+     * Notifies SystemUI that the IME switcher button position has changed.
+     * @param buttonGravity Gravity value describing the position (e.g. Gravity.BOTTOM | Gravity.END).
+     */
+    oneway void notifyImeSwitcherButtonPositionChanged(int buttonGravity) = 63;
+
+    /**
+     * Notifies SystemUI whether the cue bar is showing or hidden.
+     *
+     * @param visible {@code true} if the cue bar is showing, {@code false} if hidden.
+     */
+    oneway void onCueBarVisibilityChanged(boolean visible) = 64;
+
+    /**
+     * Notifies SystemUI of a double tap to sleep gesture and the spatial coordinates of the origin.
+     */
+    oneway void notifyDoubleTapToSleep(int x, int y) = 65;
+
+    // Next id = 66
 }
+

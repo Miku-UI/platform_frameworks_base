@@ -29,11 +29,11 @@ import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,29 +53,25 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.DefaultAlpha
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -86,13 +83,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.android.compose.modifiers.fadedEndEdge
 import com.android.compose.modifiers.size
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.systemui.Flags
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.Icon
+import com.android.systemui.common.ui.compose.gestures.handleMouseClick
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.flags.DesktopSizing
@@ -104,9 +103,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileLabelBlurWidth
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
-import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
-import kotlin.math.abs
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -142,11 +139,13 @@ fun LargeTileContent(
         val animatedBackgroundColor by
             animateColorAsState(colors.iconBackground, label = "QSTileDualTargetBackgroundColor")
         val focusBorderColor = MaterialTheme.colorScheme.secondary
+        val interactionSource = remember { MutableInteractionSource() }
+        val currentToggleClick by rememberUpdatedState(toggleClick)
+        val currentOnLongClick by rememberUpdatedState(onLongClick)
         Box(
             modifier =
                 Modifier.size(CommonTileDefaults.ToggleTargetSize).thenIf(isDualTarget) {
-                    Modifier.borderOnFocus(color = focusBorderColor, iconShape.topEnd)
-                        .clip(iconShape)
+                    Modifier.clip(iconShape)
                         .drawBehind { drawRect(animatedBackgroundColor) }
                         // apply the squish effect after the bg is drawn
                         .verticalSquish(squishiness)
@@ -155,7 +154,17 @@ fun LargeTileContent(
                             onLongClick = onLongClick,
                             onLongClickLabel = longPressLabel,
                             hapticFeedbackEnabled = false, // Haptics handled separately
+                            interactionSource = interactionSource,
+                            indication = ripple(focusRingShape = iconShape),
                         )
+                        .thenIf(Flags.qsInterceptMouseClicks()) {
+                            Modifier.pointerInput(Unit) {
+                                handleMouseClick(
+                                    onPrimaryClick = { currentToggleClick?.invoke() },
+                                    onSecondaryClick = { currentOnLongClick?.invoke() },
+                                )
+                            }
+                        }
                         .thenIf(accessibilityUiState != null) {
                             Modifier.semantics {
                                     accessibilityUiState as AccessibilityUiState
@@ -168,13 +177,13 @@ fun LargeTileContent(
                                 }
                                 .sysuiResTag(TEST_TAG_TOGGLE)
                         }
-                }
+                },
+            contentAlignment = Alignment.Center,
         ) {
             SmallTileContent(
                 iconProvider = iconProvider,
                 color = colors.icon,
                 size = { CommonTileDefaults.LargeTileIconSize },
-                modifier = Modifier.align(Alignment.Center),
             )
         }
 
@@ -211,7 +220,7 @@ fun LargeTileLabels(
     val animatedLabelColor by animateColorAsState(colors.label, label = "QSTileLabelColor")
     val animatedSecondaryLabelColor by
         animateColorAsState(colors.secondaryLabel, label = "QSTileSecondaryLabelColor")
-    Column(verticalArrangement = Arrangement.Center, modifier = modifier.fillMaxHeight()) {
+    Column(verticalArrangement = Arrangement.Center, modifier = modifier) {
         TileLabel(
             text = label,
             style = MaterialTheme.typography.titleSmallEmphasized,
@@ -245,6 +254,7 @@ fun SmallTileContent(
     animateToEnd: Boolean = false,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val icon = iconProvider(context)
     val animatedColor by animateColorAsState(color, label = "QSTileIconColor")
     val sizeValue = size()
@@ -254,10 +264,10 @@ fun SmallTileContent(
             .sysuiResTag(TEST_TAG_TILE_ICON)
 
     val loadedDrawable =
-        remember(icon, context) {
+        remember(icon, resources, context.theme) {
             when (icon) {
                 is Icon.Loaded -> icon.drawable
-                is Icon.Resource -> context.getDrawable(icon.resId)
+                is Icon.Resource -> resources.getDrawable(icon.resId, context.theme)
             }
         }
 
@@ -319,7 +329,6 @@ private fun TileLabel(
     isVisible: () -> Boolean = { true },
 ) {
     var textSize by remember { mutableIntStateOf(0) }
-
     val iterations = if (isVisible()) TILE_MARQUEE_ITERATIONS else 0
 
     BasicText(
@@ -331,31 +340,10 @@ private fun TileLabel(
         modifier =
             modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    if (textSize > size.width) {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (textSize > size.width) {
-                        // Draw a blur over the end of the text
-                        val edgeWidthPx = TileLabelBlurWidth.toPx()
-                        if (layoutDirection == LayoutDirection.Rtl) {
-                            drawFadedEdge(
-                                startX = 0f,
-                                endX = edgeWidthPx,
-                                colors = listOf(Color.Transparent, Color.Black),
-                            )
-                        } else {
-                            drawFadedEdge(
-                                startX = size.width - edgeWidthPx,
-                                endX = size.width,
-                                colors = listOf(Color.Black, Color.Transparent),
-                            )
-                        }
-                    }
-                }
+                .fadedEndEdge(
+                    edgeWidth = TileLabelBlurWidth,
+                    showFade = { width -> textSize > width },
+                )
                 .basicMarquee(
                     iterations = iterations,
                     initialDelayMillis = TILE_INITIAL_DELAY_MILLIS,
@@ -378,15 +366,6 @@ fun Modifier.largeTilePadding(isDualTarget: Boolean = false): Modifier {
     return padding(
         start = CommonTileDefaults.StartPadding,
         end = if (isDualTarget) CommonTileDefaults.DualTargetEndPadding else TileEndPadding,
-    )
-}
-
-private fun DrawScope.drawFadedEdge(startX: Float, endX: Float, colors: List<Color>) {
-    drawRect(
-        topLeft = Offset(startX, 0f),
-        size = Size(abs(endX - startX), size.height),
-        brush = Brush.horizontalGradient(colors = colors, startX = startX, endX = endX),
-        blendMode = BlendMode.DstIn,
     )
 }
 

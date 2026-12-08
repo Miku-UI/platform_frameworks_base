@@ -80,7 +80,8 @@ public class RearDisplayPresentationRequestCallback implements DeviceStateReques
         @Override
         public void onDisplayAdded(int displayId) {
             Display display = mDisplayManager.getDisplay(displayId);
-            if (mWaitingForRearDisplay && (display.getFlags() & Display.FLAG_REAR) != 0) {
+            if (mWaitingForRearDisplay && display != null
+                    && (display.getFlags() & Display.FLAG_REAR) != 0) {
                 startRearDisplayPresentation(display);
             }
         }
@@ -91,7 +92,8 @@ public class RearDisplayPresentationRequestCallback implements DeviceStateReques
         @Override
         public void onDisplayChanged(int displayId) {
             Display display = mDisplayManager.getDisplay(displayId);
-            if (mWaitingForRearDisplay && (display.getFlags() & Display.FLAG_REAR) != 0) {
+            if (mWaitingForRearDisplay && display != null
+                    && (display.getFlags() & Display.FLAG_REAR) != 0) {
                 startRearDisplayPresentation(display);
             }
         }
@@ -113,6 +115,7 @@ public class RearDisplayPresentationRequestCallback implements DeviceStateReques
     private void registerDisplayListener(Context context) {
         mDisplayManager.registerDisplayListener(mRearDisplayListener,
                 context.getMainThreadHandler(), DisplayManager.EVENT_TYPE_DISPLAY_ADDED
-                        | DisplayManager.EVENT_TYPE_DISPLAY_CHANGED);
+                        | DisplayManager.EVENT_TYPE_DISPLAY_CHANGED
+                        | DisplayManager.EVENT_TYPE_DISPLAY_STATE);
     }
 }

@@ -22,8 +22,7 @@ import static com.android.server.wm.ActivityTaskManagerService.APP_SWITCH_DISALL
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_BOUND_BY_FOREGROUND;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_FOREGROUND;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_GRACE_PERIOD;
-import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_NOTIFICATION_TOKEN;
-import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_PERMISSION;
+import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_INSTRUMENTATION;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_ALLOW_TOKEN;
 import static com.android.server.wm.BackgroundActivityStartController.BAL_BLOCK;
 
@@ -33,15 +32,13 @@ import android.app.BackgroundStartPrivileges;
 import android.content.Context;
 import android.os.Binder;
 import android.os.IBinder;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
+import android.os.SystemClock;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.server.wm.BackgroundActivityStartController.BalVerdict;
-import com.android.window.flags.Flags;
 
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -49,6 +46,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -139,7 +138,7 @@ public class BackgroundLaunchProcessControllerTests {
                 mHasBackgroundActivityStartPrivileges,
                 mLastStopAppSwitchesTime, mLastActivityLaunchTime,
                 mLastActivityFinishTime);
-        assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_PERMISSION);
+        assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_INSTRUMENTATION);
     }
 
     @Test
@@ -161,24 +160,6 @@ public class BackgroundLaunchProcessControllerTests {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_BAL_IGNORE_CALLBACK)
-    public void testAllowedByToken() {
-        Binder token = new Binder();
-        mActivityStartAllowed.add(token);
-        mController.addOrUpdateAllowBackgroundStartPrivileges(token,
-                BackgroundStartPrivileges.allowBackgroundActivityStarts(token));
-        BalVerdict balVerdict = mController.areBackgroundActivityStartsAllowed(
-                mPid, mUid, mPackageName,
-                mAppSwitchState, mBalCheckConfiguration,
-                mHasActivityInVisibleTask, mInPinnedWindowMode,
-                mHasBackgroundActivityStartPrivileges,
-                mLastStopAppSwitchesTime, mLastActivityLaunchTime,
-                mLastActivityFinishTime);
-        assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_NOTIFICATION_TOKEN);
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_BAL_IGNORE_CALLBACK)
     public void testAllowedByTokenEnabledCallback() {
         Binder token = new Binder();
         mActivityStartAllowed.add(token);
@@ -194,24 +175,8 @@ public class BackgroundLaunchProcessControllerTests {
         assertThat(balVerdict.getCode()).isEqualTo(BAL_BLOCK);
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_BAL_IGNORE_CALLBACK)
-    public void testAllowedByNullToken() {
-        Binder token = new Binder();
-        mController.addOrUpdateAllowBackgroundStartPrivileges(token,
-                BackgroundStartPrivileges.ALLOW_BAL);
-        BalVerdict balVerdict = mController.areBackgroundActivityStartsAllowed(
-                mPid, mUid, mPackageName,
-                mAppSwitchState, mBalCheckConfiguration,
-                mHasActivityInVisibleTask, mInPinnedWindowMode,
-                mHasBackgroundActivityStartPrivileges,
-                mLastStopAppSwitchesTime, mLastActivityLaunchTime,
-                mLastActivityFinishTime);
-        assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_TOKEN);
-    }
 
     @Test
-    @EnableFlags(Flags.FLAG_BAL_IGNORE_CALLBACK)
     public void testAllowedByNullTokenEnabledCallback() {
         Binder token = new Binder();
         mController.addOrUpdateAllowBackgroundStartPrivileges(token,
@@ -289,10 +254,10 @@ public class BackgroundLaunchProcessControllerTests {
     @Test
     public void testGracePeriod() {
         mAppSwitchState = APP_SWITCH_ALLOW;
-        long now = System.currentTimeMillis();
-        mLastStopAppSwitchesTime = now - 10000;
-        mLastActivityLaunchTime = now - 9000;
-        mLastActivityFinishTime = now - 100;
+        Instant now = Instant.now(SystemClock.uptimeClock());
+        mLastStopAppSwitchesTime = now.minus(Duration.ofSeconds(10)).toEpochMilli();
+        mLastActivityLaunchTime = now.minus(Duration.ofSeconds(9)).toEpochMilli();
+        mLastActivityFinishTime = now.minus(Duration.ofMillis(100)).toEpochMilli();
         BalVerdict balVerdict = mController.areBackgroundActivityStartsAllowed(
                 mPid, mUid, mPackageName,
                 mAppSwitchState, mBalCheckConfiguration,
@@ -301,5 +266,47 @@ public class BackgroundLaunchProcessControllerTests {
                 mLastStopAppSwitchesTime, mLastActivityLaunchTime,
                 mLastActivityFinishTime);
         assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_GRACE_PERIOD);
+    }
+
+    @Test
+    public void testClearBalOptInBoundClientUids() {
+        // Arrange
+        mAppSwitchState = APP_SWITCH_ALLOW;
+        mController.addBoundClientUid(999, "visible.package", Context.BIND_ALLOW_ACTIVITY_STARTS);
+        mHasActiveVisibleWindow.add(999);
+
+        // Act
+        mController.clearBalOptInBoundClientUids();
+        BalVerdict balVerdict = mController.areBackgroundActivityStartsAllowed(
+                mPid, mUid, mPackageName,
+                mAppSwitchState, mFgsCheckConfiguration,
+                mHasActivityInVisibleTask, mInPinnedWindowMode,
+                mHasBackgroundActivityStartPrivileges,
+                mLastStopAppSwitchesTime, mLastActivityLaunchTime,
+                mLastActivityFinishTime);
+
+        // Assert
+        assertThat(balVerdict.getCode()).isEqualTo(BAL_BLOCK);
+    }
+
+    @Test
+    public void testMultipleBoundClientUids() {
+        // Arrange
+        mAppSwitchState = APP_SWITCH_ALLOW;
+        mController.addBoundClientUid(999, "visible.package", Context.BIND_ALLOW_ACTIVITY_STARTS);
+        mController.addBoundClientUid(888, "visible.package2", Context.BIND_ALLOW_ACTIVITY_STARTS);
+        mHasActiveVisibleWindow.add(888);
+
+        // Act
+        BalVerdict balVerdict = mController.areBackgroundActivityStartsAllowed(
+                mPid, mUid, mPackageName,
+                mAppSwitchState, mFgsCheckConfiguration,
+                mHasActivityInVisibleTask, mInPinnedWindowMode,
+                mHasBackgroundActivityStartPrivileges,
+                mLastStopAppSwitchesTime, mLastActivityLaunchTime,
+                mLastActivityFinishTime);
+
+        // Assert
+        assertThat(balVerdict.getCode()).isEqualTo(BAL_ALLOW_BOUND_BY_FOREGROUND);
     }
 }

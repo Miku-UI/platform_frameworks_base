@@ -24,6 +24,7 @@ import android.annotation.CallbackExecutor;
 import android.annotation.CheckResult;
 import android.annotation.ColorInt;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -59,8 +60,11 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.WindowManagerImpl;
+import android.view.WindowManagerWrapper;
 import android.view.accessibility.AccessibilityCache;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityInteractionClient;
@@ -276,17 +280,16 @@ public abstract class AccessibilityService extends Service {
      * The user has performed a touch-exploration gesture on the touch screen without ever
      * triggering gesture detection. This gesture is only dispatched when {@link
      * AccessibilityServiceInfo#FLAG_SEND_MOTION_EVENTS} is set.
-     *
-     * @hide
      */
+    @Hide
     public static final int GESTURE_TOUCH_EXPLORATION = -2;
 
     /**
      * The user has performed a passthrough gesture on the touch screen without ever triggering
      * gesture detection. This gesture is only dispatched when {@link
      * AccessibilityServiceInfo#FLAG_SEND_MOTION_EVENTS} is set.
-     * @hide
      */
+    @Hide
     public static final int GESTURE_PASSTHROUGH = -1;
 
     /**
@@ -643,8 +646,8 @@ public abstract class AccessibilityService extends Service {
     /**
      * Interface used by IAccessibilityServiceClientWrapper to call the service from its main
      * thread.
-     * @hide
      */
+    @Hide
     public interface Callbacks {
         void onAccessibilityEvent(AccessibilityEvent event);
         void onInterrupt();
@@ -678,8 +681,8 @@ public abstract class AccessibilityService extends Service {
 
     /**
      * Annotations for Soft Keyboard show modes so tools can catch invalid show modes.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "SHOW_MODE_" }, value = {
             SHOW_MODE_AUTO,
@@ -708,28 +711,28 @@ public abstract class AccessibilityService extends Service {
 
     /**
      * Mask used to cover the show modes supported in public API
-     * @hide
      */
+    @Hide
     public static final int SHOW_MODE_MASK = 0x03;
 
     /**
      * Bit used to hold the old value of the hard IME setting to restore when a service is shut
      * down.
-     * @hide
      */
+    @Hide
     public static final int SHOW_MODE_HARD_KEYBOARD_ORIGINAL_VALUE = 0x20000000;
 
     /**
      * Bit for show mode setting to indicate that the user has overridden the hard keyboard
      * behavior.
-     * @hide
      */
+    @Hide
     public static final int SHOW_MODE_HARD_KEYBOARD_OVERRIDDEN = 0x40000000;
 
     /**
      * Annotations for error codes of taking screenshot.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "TAKE_SCREENSHOT_" }, value = {
             ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR,
@@ -742,8 +745,8 @@ public abstract class AccessibilityService extends Service {
 
     /**
      * The status of taking screenshot is success.
-     * @hide
      */
+    @Hide
     public static final int TAKE_SCREENSHOT_SUCCESS = 0;
 
     /**
@@ -782,35 +785,33 @@ public abstract class AccessibilityService extends Service {
     /**
      * The interval time of calling
      * {@link AccessibilityService#takeScreenshot(int, Executor, Consumer)} API.
-     * @hide
      */
     @TestApi
     public static final int ACCESSIBILITY_TAKE_SCREENSHOT_REQUEST_INTERVAL_TIMES_MS = 333;
 
-    /** @hide */
+    @Hide
     public static final String KEY_ACCESSIBILITY_SCREENSHOT_STATUS =
             "screenshot_status";
 
-    /** @hide */
+    @Hide
     public static final String KEY_ACCESSIBILITY_SCREENSHOT_HARDWAREBUFFER =
             "screenshot_hardwareBuffer";
 
-    /** @hide */
+    @Hide
     public static final String KEY_ACCESSIBILITY_SCREENSHOT_COLORSPACE =
             "screenshot_colorSpace";
 
-    /** @hide */
+    @Hide
     public static final String KEY_ACCESSIBILITY_SCREENSHOT_TIMESTAMP =
             "screenshot_timestamp";
 
 
     /**
      * Annotations for result codes of attaching accessibility overlays.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
-    @FlaggedApi("android.view.accessibility.a11y_overlay_callbacks")
+    @FlaggedApi(Flags.FLAG_A11Y_OVERLAY_CALLBACKS)
     @IntDef(
             prefix = {"OVERLAY_RESULT_"},
             value = {
@@ -821,7 +822,7 @@ public abstract class AccessibilityService extends Service {
     public @interface AttachOverlayResult {}
 
     /** Result code indicating the overlay was successfully attached. */
-    @FlaggedApi("android.view.accessibility.a11y_overlay_callbacks")
+    @FlaggedApi(Flags.FLAG_A11Y_OVERLAY_CALLBACKS)
     public static final int OVERLAY_RESULT_SUCCESS = 0;
 
     /**
@@ -829,7 +830,7 @@ public abstract class AccessibilityService extends Service {
      * error and not
      * because of problems with the input.
      */
-    @FlaggedApi("android.view.accessibility.a11y_overlay_callbacks")
+    @FlaggedApi(Flags.FLAG_A11Y_OVERLAY_CALLBACKS)
     public static final int OVERLAY_RESULT_INTERNAL_ERROR = 1;
 
     /**
@@ -837,7 +838,7 @@ public abstract class AccessibilityService extends Service {
      * specified display or
      * window id was invalid.
      */
-    @FlaggedApi("android.view.accessibility.a11y_overlay_callbacks")
+    @FlaggedApi(Flags.FLAG_A11Y_OVERLAY_CALLBACKS)
     public static final int OVERLAY_RESULT_INVALID = 2;
 
     private int mConnectionId = AccessibilityInteractionClient.NO_ID;
@@ -849,6 +850,7 @@ public abstract class AccessibilityService extends Service {
     private IBinder mWindowToken;
 
     private WindowManager mWindowManager;
+    private WindowManagerImpl mWindowManagerImpl;
 
     /** List of magnification controllers, mapping from displayId -> MagnificationController. */
     private final SparseArray<MagnificationController> mMagnificationControllers =
@@ -907,6 +909,11 @@ public abstract class AccessibilityService extends Service {
         }
         if (mSoftKeyboardController != null) {
             mSoftKeyboardController.onServiceConnected();
+        }
+
+        if (Flags.newShortcutLifecycle()) {
+            AccessibilityInteractionClient.getInstance(this).reportServiceReady(
+                    getConnectionId());
         }
 
         // The client gets to handle service connection last, after we've set
@@ -1214,9 +1221,8 @@ public abstract class AccessibilityService extends Service {
      * @param displayId The logic display id, use {@link Display#DEFAULT_DISPLAY} for
      *                  default display.
      * @return the magnification controller
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public final MagnificationController getMagnificationController(int displayId) {
         synchronized (mLock) {
@@ -1400,7 +1406,7 @@ public abstract class AccessibilityService extends Service {
         getFingerprintGestureController().onGesture(gesture);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public int getConnectionId() {
         return mConnectionId;
@@ -2081,7 +2087,7 @@ public abstract class AccessibilityService extends Service {
         private ArrayMap<OnShowModeChangedListener, Handler> mListeners;
         private final Object mLock;
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef({
                 ENABLE_IME_SUCCESS,
@@ -2475,7 +2481,7 @@ public abstract class AccessibilityService extends Service {
         if (cache == null) {
             return false;
         }
-        cache.clear();
+        AccessibilityInteractionClient.getInstance(this).clearCache(mConnectionId);
         return true;
     }
 
@@ -2673,11 +2679,44 @@ public abstract class AccessibilityService extends Service {
         // Guarantee that we always return the same window manager instance.
         if (WINDOW_SERVICE.equals(name)) {
             if (mWindowManager == null) {
-                mWindowManager = (WindowManager) getBaseContext().getSystemService(name);
-                final WindowManagerImpl wm = (WindowManagerImpl) mWindowManager;
-                // Set e default token obtained from the connection to ensure client could use
-                // accessibility overlay.
-                wm.setDefaultToken(mWindowToken);
+                if (android.view.accessibility.Flags.fixBadTokenExceptionOnTeardown()) {
+                    final WindowManager delegate =
+                            (WindowManager) getBaseContext().getSystemService(name);
+                    if (delegate instanceof WindowManagerImpl) {
+                        mWindowManagerImpl = (WindowManagerImpl) delegate;
+                        // Set the default token obtained from the connection to ensure
+                        // client could use accessibility overlay.
+                        mWindowManagerImpl.setDefaultToken(mWindowToken);
+                    }
+
+                    mWindowManager = new WindowManagerWrapper(delegate) {
+                        @Override
+                        public void addView(View view, ViewGroup.LayoutParams params) {
+                            if (AccessibilityService.this.mWindowToken == null) {
+                                Log.w(LOG_TAG, "Ignoring addView because service is tearing down.");
+                                return;
+                            }
+                            super.addView(view, params);
+                        }
+
+                        @Override
+                        public void updateViewLayout(View view, ViewGroup.LayoutParams params) {
+                            if (AccessibilityService.this.mWindowToken == null) {
+                                Log.w(LOG_TAG,
+                                        "Ignoring updateViewLayout because service is tearing "
+                                                + "down.");
+                                return;
+                            }
+                            super.updateViewLayout(view, params);
+                        }
+                    };
+                } else {
+                    mWindowManager = (WindowManager) getBaseContext().getSystemService(name);
+                    final WindowManagerImpl wm = (WindowManagerImpl) mWindowManager;
+                    // Set the default token obtained from the connection to ensure client could use
+                    // accessibility overlay.
+                    wm.setDefaultToken(mWindowToken);
+                }
             }
             return mWindowManager;
         }
@@ -2819,9 +2858,15 @@ public abstract class AccessibilityService extends Service {
 
                 // The client may have already obtained the window manager, so
                 // update the default token on whatever manager we gave them.
-                if (mWindowManager != null) {
-                    final WindowManagerImpl wm = (WindowManagerImpl) mWindowManager;
-                    wm.setDefaultToken(mWindowToken);
+                if (android.view.accessibility.Flags.fixBadTokenExceptionOnTeardown()) {
+                    if (mWindowManagerImpl != null) {
+                        mWindowManagerImpl.setDefaultToken(mWindowToken);
+                    }
+                } else {
+                    if (mWindowManager != null) {
+                        final WindowManagerImpl wm = (WindowManagerImpl) mWindowManager;
+                        wm.setDefaultToken(mWindowToken);
+                    }
                 }
             }
 
@@ -2910,9 +2955,8 @@ public abstract class AccessibilityService extends Service {
     /**
      * Implements the internal {@link IAccessibilityServiceClient} interface to convert
      * incoming calls to it back to calls on an {@link AccessibilityService}.
-     *
-     * @hide
      */
+    @Hide
     public static class IAccessibilityServiceClientWrapper extends
             IAccessibilityServiceClient.Stub {
 
@@ -3276,7 +3320,7 @@ public abstract class AccessibilityService extends Service {
         private final @NonNull ColorSpace mColorSpace;
         private final long mTimestamp;
 
-        /** @hide */
+        @Hide
         public ScreenshotResult(@NonNull HardwareBuffer hardwareBuffer,
                 @NonNull ColorSpace colorSpace, long timestamp) {
             Preconditions.checkNotNull(hardwareBuffer, "hardwareBuffer cannot be null");

@@ -81,7 +81,6 @@ public abstract class SettingsPreferenceService extends Service {
     public static final String ACTION_PREFERENCE_SERVICE =
             "android.service.settings.preferences.action.PREFERENCE_SERVICE";
 
-    /** @hide */
     @NonNull
     @Override
     public final IBinder onBind(@Nullable Intent intent) {

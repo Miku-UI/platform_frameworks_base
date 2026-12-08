@@ -37,6 +37,7 @@ import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.shapes.RoundRectShape
 import android.os.Bundle
 import android.util.StateSet
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.MotionEvent.ACTION_HOVER_ENTER
@@ -54,7 +55,6 @@ import android.view.View.TRANSLATION_Y
 import android.view.View.TRANSLATION_Z
 import android.view.WindowManager
 import android.view.WindowlessWindowManager
-import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.Button
@@ -83,6 +83,7 @@ import com.android.wm.shell.desktopmode.common.ToggleTaskSizeInteraction.Ambiguo
 import com.android.wm.shell.desktopmode.isTaskMaximized
 import com.android.wm.shell.shared.animation.Interpolators.EMPHASIZED_DECELERATE
 import com.android.wm.shell.shared.animation.Interpolators.FAST_OUT_LINEAR_IN
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig
 import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalViewHostViewContainer
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
@@ -108,6 +109,8 @@ class LayoutMenu(
     private val transactionSupplier: Supplier<Transaction> = Supplier { Transaction() },
     private val desktopModeUiEventLogger: DesktopModeUiEventLogger,
     private val splitScreenController: SplitScreenController,
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
+    private val bubbleFeatureConfig: BubbleFeatureConfig,
 ) {
     private var layoutMenu: AdditionalViewHostViewContainer? = null
     private var layoutMenuView: LayoutMenuView? = null
@@ -116,7 +119,6 @@ class LayoutMenu(
     private val cornerRadius =
         loadDimensionPixelSize(R.dimen.desktop_mode_layout_menu_corner_radius).toFloat()
     private lateinit var menuPosition: Point
-    private val menuPadding = loadDimensionPixelSize(R.dimen.desktop_mode_menu_padding)
 
     /** Position the menu relative to the caption's position. */
     fun positionMenu(t: Transaction) {
@@ -133,6 +135,7 @@ class LayoutMenu(
         isTaskInImmersiveMode: Boolean,
         showImmersiveOption: Boolean,
         showSnapOptions: Boolean,
+        showSizeToggleOption: Boolean = true,
         onHoverListener: (Boolean) -> Unit,
         onOutsideTouchListener: () -> Unit,
         onLayoutMenuClickedListener: () -> Unit,
@@ -142,6 +145,7 @@ class LayoutMenu(
             isTaskInImmersiveMode = isTaskInImmersiveMode,
             showImmersiveOption = showImmersiveOption,
             showSnapOptions = showSnapOptions,
+            showSizeToggleOption = showSizeToggleOption,
             windowDecorationActions = windowDecorationActions,
             onHoverListener = onHoverListener,
             onOutsideTouchListener = onOutsideTouchListener,
@@ -170,11 +174,17 @@ class LayoutMenu(
         layoutMenuView = null
     }
 
+    /** Requests focus on the layout menu window. */
+    fun requestWindowFocus() {
+        layoutMenu?.requestWindowFocus()
+    }
+
     /** Create a layout menu that is attached to the display area. */
     private fun createLayoutMenu(
         isTaskInImmersiveMode: Boolean,
         showImmersiveOption: Boolean,
         showSnapOptions: Boolean,
+        showSizeToggleOption: Boolean,
         windowDecorationActions: WindowDecorationActions,
         onHoverListener: (Boolean) -> Unit,
         onOutsideTouchListener: () -> Unit,
@@ -204,7 +214,10 @@ class LayoutMenu(
                     desktopModeUiEventLogger = desktopModeUiEventLogger,
                     sizeToggleDirection = getSizeToggleDirection(),
                     immersiveConfig =
-                        if (showImmersiveOption) {
+                        if (
+                            !com.android.window.flags.Flags
+                                .disableDesktopWindowingFullImmersive() && showImmersiveOption
+                        ) {
                             LayoutMenuView.ImmersiveConfig.Visible(
                                 getImmersiveToggleDirection(isTaskInImmersiveMode)
                             )
@@ -212,8 +225,10 @@ class LayoutMenu(
                             LayoutMenuView.ImmersiveConfig.Hidden
                         },
                     showSnapOptions = showSnapOptions,
-                    menuPadding = menuPadding,
+                    showSizeToggleOption = showSizeToggleOption,
                     splitScreenController = splitScreenController,
+                    decorThemeUtilFactory = decorThemeUtilFactory,
+                    bubbleFeatureConfig = bubbleFeatureConfig,
                 )
                 .also { menuView ->
                     menuView.bind(taskInfo)
@@ -228,12 +243,29 @@ class LayoutMenu(
                             menuWidth,
                             menuHeight,
                             WindowManager.LayoutParams.TYPE_APPLICATION,
-                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                             PixelFormat.TRANSPARENT,
                         )
                     lp.title = "Maximize Menu for Task=" + taskInfo.taskId
                     lp.setTrustedOverlay()
+
+                    ViewCompat.addOnUnhandledKeyEventListener(menuView.rootView) { _, event ->
+                        if (
+                            event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
+                                event.action == KeyEvent.ACTION_UP
+                        ) {
+                            onOutsideTouchListener.invoke()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    menuView.rootView.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+                        if (!hasFocus) {
+                            onOutsideTouchListener.invoke()
+                        }
+                    }
+
                     viewHost.setView(menuView.rootView, lp)
                 }
 
@@ -288,9 +320,11 @@ class LayoutMenu(
         private val sizeToggleDirection: SizeToggleDirection,
         immersiveConfig: ImmersiveConfig,
         showSnapOptions: Boolean,
-        private val menuPadding: Int,
+        showSizeToggleOption: Boolean,
         private val splitScreenController: SplitScreenController,
-    ) : OnClickListener, OnTouchListener {
+        decorThemeUtilFactory: DecorThemeUtil.Factory,
+        bubbleFeatureConfig: BubbleFeatureConfig,
+    ) : OnClickListener, OnTouchListener, WindowDecorationMenuAnimator() {
         val rootView =
             LayoutInflater.from(context)
                 .inflate(
@@ -300,6 +334,10 @@ class LayoutMenu(
                     null, /* root */
                 ) as CaptionMenuLayout
         private val container = requireViewById(R.id.container)
+        private val containerPaddingLeft = container.paddingLeft
+        private val containerPaddingTop = container.paddingTop
+        private val containerPaddingRight = container.paddingRight
+        private val containerPaddingBottom = container.paddingBottom
         private val immersiveToggleContainer =
             requireViewById(R.id.layout_menu_immersive_toggle_container) as View
         private val immersiveToggleButtonText =
@@ -340,7 +378,7 @@ class LayoutMenu(
         private val menuButtons =
             listOf(snapLeftButton, snapRightButton, immersiveToggleButton, sizeToggleButton)
 
-        private val decorThemeUtil = DecorThemeUtil(context)
+        private val decorThemeUtil = decorThemeUtilFactory.create(context)
 
         private val outlineRadius =
             context.resources.getDimensionPixelSize(
@@ -394,7 +432,6 @@ class LayoutMenu(
             )
 
         private val hoverTempRect = Rect()
-        private var menuAnimatorSet: AnimatorSet? = null
         private lateinit var taskInfo: RunningTaskInfo
         private lateinit var style: MenuStyle
         /** The last input method used to interact with the menu's view. */
@@ -406,6 +443,28 @@ class LayoutMenu(
         var onOutsideTouchListener: (() -> Unit)? = null
         /** Invoked whenever a click occurs outside the menu */
         var onLayoutMenuClickedListener: (() -> Unit)? = null
+
+        private var menuAnimatorSet: AnimatorSet? = null
+        override val animatingContainers =
+            mutableListOf<View>(container).apply {
+                if (Flags.enableConsolidatedWindowOptions()) {
+                    this.add(requireWindowingPillView())
+                }
+            }
+        override val animatingControls =
+            mutableListOf<View>(
+                    sizeToggleButton,
+                    sizeToggleButtonText,
+                    immersiveToggleButton,
+                    immersiveToggleButtonText,
+                    snapButtonsLayout,
+                    snapWindowText,
+                )
+                .apply {
+                    if (Flags.enableConsolidatedWindowOptions()) {
+                        this.addAll(requireWindowingPillView().children.toList())
+                    }
+                }
 
         init {
             rootView.onInterceptHoverListener = { event ->
@@ -423,11 +482,10 @@ class LayoutMenu(
                 //  that can be added to avoid manual tracking. Also because these button
                 //  colors/state logic is only being applied on hover events, but there's pressed,
                 //  focused and selected states that should be responsive too.
-                val snapLayoutBoundsRelToOverlay =
-                    hoverTempRect.also { rect ->
-                        snapButtonsLayout.getDrawingRect(rect)
-                        rootView.offsetDescendantRectToMyCoords(snapButtonsLayout, rect)
-                    }
+                val snapLayoutBoundsRelToOverlay = hoverTempRect.also { rect ->
+                    snapButtonsLayout.getDrawingRect(rect)
+                    rootView.offsetDescendantRectToMyCoords(snapButtonsLayout, rect)
+                }
                 if (event.action == ACTION_HOVER_ENTER || event.action == ACTION_HOVER_MOVE) {
                     if (snapLayoutBoundsRelToOverlay.contains(event.x.toInt(), event.y.toInt())) {
                         // Hover is inside the snap layout, anything left of center is the left
@@ -445,9 +503,16 @@ class LayoutMenu(
                 }
             }
 
-            immersiveToggleContainer.isGone = immersiveConfig is ImmersiveConfig.Hidden
-            sizeToggleContainer.isVisible = true
-            snapContainer.isGone = !showSnapOptions
+            val hideImmersive = immersiveConfig is ImmersiveConfig.Hidden
+            val hideSizeToggle = !showSizeToggleOption
+            val hideSnap = !showSnapOptions
+
+            immersiveToggleContainer.isGone = hideImmersive
+            sizeToggleContainer.isGone = hideSizeToggle
+            snapContainer.isGone = hideSnap
+
+            val hideAllOptions = hideImmersive && hideSizeToggle && hideSnap
+            container.isGone = hideAllOptions
 
             menuButtons.forEach {
                 it.setOnClickListener(this)
@@ -634,7 +699,9 @@ class LayoutMenu(
                     .initialize(
                         windowDecorationActions,
                         desktopModeUiEventLogger,
-                        /* shouldShowDesktopModeButton= */ true,
+                        shouldShowDesktopModeButton = true,
+                        decorThemeUtilFactory,
+                        bubbleFeatureConfig,
                         onPillItemClicked = { onLayoutMenuClickedListener?.invoke() },
                     )
             }
@@ -698,8 +765,12 @@ class LayoutMenu(
         }
 
         /** Animate the opening of the menu */
-        fun animateOpenMenu(onEnd: () -> Unit) {
-            val animatingControls =
+        override fun animateOpenMenu(onEnd: (() -> Unit)?) {
+            if (Flags.enableHandleMenuBelowHeader()) {
+                super.animateOpenMenu(onEnd)
+                return
+            }
+            val animatingMenuControls =
                 mutableListOf<View>(
                     sizeToggleButton,
                     sizeToggleButtonText,
@@ -709,9 +780,9 @@ class LayoutMenu(
                     snapWindowText,
                 )
             if (Flags.enableConsolidatedWindowOptions()) {
-                animatingControls.addAll(requireWindowingPillView().children.toList())
+                animatingMenuControls.addAll(requireWindowingPillView().children.toList())
             }
-            animatingControls.forEach { view ->
+            animatingMenuControls.forEach { view ->
                 view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 // Alpha animation is delayed by [CONTROLS_ALPHA_OPEN_MENU_ANIMATION_DELAY_MS]. So
                 // we here reset the alpha value to 0, so that the animation can start from 0 and
@@ -728,8 +799,14 @@ class LayoutMenu(
                             // Animate padding so that controls stay pinned to the bottom of
                             // the menu.
                             val value = animatedValue as Float
-                            val topPadding = menuPadding - ((1 - value) * measureHeight()).toInt()
-                            container.setPadding(menuPadding, topPadding, menuPadding, menuPadding)
+                            val topPadding =
+                                containerPaddingTop - ((1 - value) * measureHeight()).toInt()
+                            container.setPadding(
+                                containerPaddingLeft,
+                                topPadding,
+                                containerPaddingRight,
+                                containerPaddingBottom,
+                            )
                         }
                     },
                     ValueAnimator.ofFloat(1 / STARTING_MENU_HEIGHT_SCALE, 1f).apply {
@@ -739,7 +816,7 @@ class LayoutMenu(
                             // Scale up the children of the layout menu so that the menu
                             // scale is cancelled out and only the background is scaled.
                             val value = animatedValue as Float
-                            animatingControls.forEach { view -> view.scaleY = value }
+                            animatingMenuControls.forEach { view -> view.scaleY = value }
                         }
                     },
                     ValueAnimator.ofFloat(0f, 1f).apply {
@@ -747,19 +824,19 @@ class LayoutMenu(
                         startDelay = CONTROLS_ALPHA_OPEN_MENU_ANIMATION_DELAY_MS
                         addUpdateListener {
                             val value = animatedValue as Float
-                            animatingControls.forEach { view -> view.alpha = value }
+                            animatingMenuControls.forEach { view -> view.alpha = value }
                         }
                     },
                 )
 
-            val animatingContainers = mutableListOf<View>()
+            val animatingMenuContainers = mutableListOf<View>()
             if (Flags.enableConsolidatedWindowOptions()) {
-                animatingContainers.add(container)
-                animatingContainers.add(requireWindowingPillView())
+                animatingMenuContainers.add(container)
+                animatingMenuContainers.add(requireWindowingPillView())
             } else {
-                animatingContainers.add(rootView)
+                animatingMenuContainers.add(rootView)
             }
-            animatingContainers.forEach { view ->
+            animatingMenuContainers.forEach { view ->
                 animators.add(
                     ObjectAnimator.ofFloat(view, SCALE_Y, STARTING_MENU_HEIGHT_SCALE, 1f).apply {
                         duration = OPEN_MENU_HEIGHT_ANIMATION_DURATION_MS
@@ -793,18 +870,22 @@ class LayoutMenu(
             menuAnimatorSet?.playTogether(animators)
             menuAnimatorSet?.addListener(
                 onEnd = {
-                    animatingControls.forEach { view ->
+                    animatingMenuControls.forEach { view ->
                         view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     }
-                    onEnd.invoke()
+                    onEnd?.invoke()
                 }
             )
             menuAnimatorSet?.start()
         }
 
         /** Animate the closing of the menu */
-        fun animateCloseMenu(onEnd: (() -> Unit)) {
-            val animatingControls =
+        override fun animateCloseMenu(onEnd: (() -> Unit)?) {
+            if (Flags.enableHandleMenuBelowHeader()) {
+                super.animateCloseMenu(onEnd)
+                return
+            }
+            val animatingMenuControls =
                 mutableListOf<View>(
                     sizeToggleButton,
                     sizeToggleButtonText,
@@ -814,9 +895,11 @@ class LayoutMenu(
                     snapWindowText,
                 )
             if (Flags.enableConsolidatedWindowOptions()) {
-                animatingControls.addAll(requireWindowingPillView().children.toList())
+                animatingMenuControls.addAll(requireWindowingPillView().children.toList())
             }
-            animatingControls.forEach { view -> view.setLayerType(View.LAYER_TYPE_HARDWARE, null) }
+            animatingMenuControls.forEach { view ->
+                view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
             cancelAnimation()
             menuAnimatorSet = AnimatorSet()
             val animators =
@@ -828,8 +911,14 @@ class LayoutMenu(
                             // Animate padding so that controls stay pinned to the bottom of
                             // the menu.
                             val value = animatedValue as Float
-                            val topPadding = menuPadding - ((1 - value) * measureHeight()).toInt()
-                            container.setPadding(menuPadding, topPadding, menuPadding, menuPadding)
+                            val topPadding =
+                                containerPaddingTop - ((1 - value) * measureHeight()).toInt()
+                            container.setPadding(
+                                containerPaddingLeft,
+                                topPadding,
+                                containerPaddingRight,
+                                containerPaddingBottom,
+                            )
                         }
                     },
                     ValueAnimator.ofFloat(1f, 1 / STARTING_MENU_HEIGHT_SCALE).apply {
@@ -839,26 +928,26 @@ class LayoutMenu(
                             // Scale up the children of the layout menu so that the menu
                             // scale is cancelled out and only the background is scaled.
                             val value = animatedValue as Float
-                            animatingControls.forEach { view -> view.scaleY = value }
+                            animatingMenuControls.forEach { view -> view.scaleY = value }
                         }
                     },
                     ValueAnimator.ofFloat(1f, 0f).apply {
                         duration = ALPHA_ANIMATION_DURATION_MS
                         addUpdateListener {
                             val value = animatedValue as Float
-                            animatingControls.forEach { view -> view.alpha = value }
+                            animatingMenuControls.forEach { view -> view.alpha = value }
                         }
                     },
                 )
 
-            val animatingContainers = mutableListOf<View>()
+            val animatingMenuContainers = mutableListOf<View>()
             if (Flags.enableConsolidatedWindowOptions()) {
-                animatingContainers.add(container)
-                animatingContainers.add(requireWindowingPillView())
+                animatingMenuContainers.add(container)
+                animatingMenuContainers.add(requireWindowingPillView())
             } else {
-                animatingContainers.add(rootView)
+                animatingMenuContainers.add(rootView)
             }
-            animatingContainers.forEach { view ->
+            animatingMenuContainers.forEach { view ->
                 animators.add(
                     ObjectAnimator.ofFloat(view, SCALE_Y, 1f, STARTING_MENU_HEIGHT_SCALE).apply {
                         duration = CLOSE_MENU_HEIGHT_ANIMATION_DURATION_MS
@@ -894,7 +983,7 @@ class LayoutMenu(
             menuAnimatorSet?.playTogether(animators)
             menuAnimatorSet?.addListener(
                 onEnd = {
-                    animatingControls.forEach { view ->
+                    animatingMenuControls.forEach { view ->
                         view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     }
                     onEnd?.invoke()
@@ -905,17 +994,53 @@ class LayoutMenu(
 
         /** Request that the accessibility service focus on the menu. */
         fun requestAccessibilityFocus() {
-            // Focus the first button in the menu by default.
-            if (immersiveToggleContainer.isVisible) {
-                immersiveToggleButton.post {
-                    immersiveToggleButton.sendAccessibilityEvent(
-                        AccessibilityEvent.TYPE_VIEW_FOCUSED
-                    )
+            when {
+                immersiveToggleContainer.isVisible -> {
+                    immersiveToggleButton.postIfNeeded {
+                        immersiveToggleButton.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                            null,
+                        )
+                    }
                 }
-                return
+                sizeToggleContainer.isVisible -> {
+                    sizeToggleButton.postIfNeeded {
+                        sizeToggleButton.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                            null,
+                        )
+                    }
+                }
+                snapContainer.isVisible -> {
+                    snapLeftButton.postIfNeeded {
+                        snapLeftButton.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                            null,
+                        )
+                    }
+                }
+                Flags.enableConsolidatedWindowOptions() && windowingPillView?.isVisible == true -> {
+                    val pill = requireWindowingPillView()
+                    pill.postIfNeeded { pill.requestButtonAccessibilityFocus() }
+                }
             }
-            sizeToggleButton.post {
-                sizeToggleButton.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        }
+
+        /**
+         * Runs the action on the main thread message queue if the view is attached, or
+         * synchronously if it is not.
+         *
+         * In production, the view is attached, and posting ensures the focus request runs on the
+         * next frame after the first layout pass completes.
+         *
+         * In tests, the view is not attached to a window, so we execute synchronously to allow
+         * testing without complex window lifecycle setup.
+         */
+        private fun View.postIfNeeded(action: () -> Unit) {
+            if (isAttachedToWindow) {
+                post(action)
+            } else {
+                action()
             }
         }
 
@@ -973,6 +1098,7 @@ class LayoutMenu(
                         activeStrokeColor = colorScheme.primary.toArgb(),
                         inactiveBackgroundColor = menuBackgroundColor,
                         activeBackgroundColor = colorScheme.primary.toArgb().withAlpha(OPACITY_12),
+                        focusedStrokeColor = colorScheme.onPrimary.toArgb(),
                     ),
             )
         }
@@ -1014,8 +1140,8 @@ class LayoutMenu(
                         style.snapOptions.inactiveSnapSideColor,
                     ),
                 )
-            snapLeftButton.background?.setTintList(snapSideColorList)
-            snapRightButton.background?.setTintList(snapSideColorList)
+            snapLeftButton.background = createSnapButtonDrawable(snapSideColorList)
+            snapRightButton.background = createSnapButtonDrawable(snapSideColorList)
             with(snapButtonsLayout) {
                 setBackgroundResource(R.drawable.desktop_mode_layout_menu_layout_background)
                 (background as GradientDrawable).apply {
@@ -1039,12 +1165,54 @@ class LayoutMenu(
             }
             if (activateLeft) {
                 // Highlight snap left button, partially highlight the other side.
-                snapLeftButton.background.setTint(style.snapOptions.activeSnapSideColor)
-                snapRightButton.background.setTint(style.snapOptions.semiActiveSnapSideColor)
+                snapLeftButton.background =
+                    createSnapButtonDrawable(
+                        ColorStateList.valueOf(style.snapOptions.activeSnapSideColor)
+                    )
+                snapRightButton.background =
+                    createSnapButtonDrawable(
+                        ColorStateList.valueOf(style.snapOptions.semiActiveSnapSideColor)
+                    )
             } else {
                 // Highlight snap right button, partially highlight the other side.
-                snapRightButton.background.setTint(style.snapOptions.activeSnapSideColor)
-                snapLeftButton.background.setTint(style.snapOptions.semiActiveSnapSideColor)
+                snapRightButton.background =
+                    createSnapButtonDrawable(
+                        ColorStateList.valueOf(style.snapOptions.activeSnapSideColor)
+                    )
+                snapLeftButton.background =
+                    createSnapButtonDrawable(
+                        ColorStateList.valueOf(style.snapOptions.semiActiveSnapSideColor)
+                    )
+            }
+        }
+
+        private fun createSnapButtonDrawable(colorStateList: ColorStateList): Drawable {
+            val radii = FloatArray(8) { outlineRadius.toFloat() }
+            val unfocusedDrawable =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadii = radii
+                    color = colorStateList
+                }
+            val focusedDrawable =
+                LayerDrawable(
+                        arrayOf(
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadii = radii
+                                color = colorStateList
+                            },
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadii = FloatArray(8) { outlineRadius.toFloat() }
+                                setStroke(2 * outlineStroke, style.snapOptions.focusedStrokeColor)
+                            },
+                        )
+                    )
+                    .apply { setLayerInset(1, 2) } // 2dp inset gap
+            return StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), focusedDrawable)
+                addState(android.util.StateSet.WILD_CARD, unfocusedDrawable)
             }
         }
 
@@ -1068,9 +1236,19 @@ class LayoutMenu(
                     backgroundMask = menuBackgroundColor,
                     fillPadding = fillPadding,
                 )
+            val focusedStroke = colorScheme.secondary.toArgb()
+            val focusedDrawable =
+                createMaximizeOrImmersiveButtonDrawable(
+                    strokeColor = focusedStroke,
+                    fillColor = activeStrokeAndFill,
+                    backgroundColor = activeBackground,
+                    backgroundMask = menuBackgroundColor,
+                    fillPadding = fillPadding,
+                    strokeWidth = 2 * outlineStroke,
+                )
             return StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_pressed), activeDrawable)
-                addState(intArrayOf(android.R.attr.state_focused), activeDrawable)
+                addState(intArrayOf(android.R.attr.state_focused), focusedDrawable)
                 addState(intArrayOf(android.R.attr.state_selected), activeDrawable)
                 addState(intArrayOf(android.R.attr.state_hovered), activeDrawable)
                 // Inactive drawable.
@@ -1093,6 +1271,7 @@ class LayoutMenu(
             @ColorInt backgroundColor: Int,
             @ColorInt backgroundMask: Int?,
             fillPadding: Rect,
+            strokeWidth: Int = outlineStroke,
         ): LayerDrawable {
             val layers = mutableListOf<Drawable>()
             // First (bottom) layer, effectively the button's border ring once its inner shape is
@@ -1155,7 +1334,7 @@ class LayoutMenu(
             return LayerDrawable(layers.toTypedArray()).apply {
                 when (numberOfLayers) {
                     3 -> {
-                        setLayerInset(1, outlineStroke)
+                        setLayerInset(1, strokeWidth)
                         setLayerInset(
                             2,
                             fillPadding.left,
@@ -1165,7 +1344,7 @@ class LayoutMenu(
                         )
                     }
                     4 -> {
-                        setLayerInset(intArrayOf(1, 2), outlineStroke)
+                        setLayerInset(intArrayOf(1, 2), strokeWidth)
                         setLayerInset(
                             3,
                             fillPadding.left,
@@ -1216,6 +1395,7 @@ class LayoutMenu(
                 @ColorInt val activeStrokeColor: Int,
                 @ColorInt val inactiveBackgroundColor: Int,
                 @ColorInt val activeBackgroundColor: Int,
+                @ColorInt val focusedStrokeColor: Int,
             )
         }
 
@@ -1273,6 +1453,8 @@ interface LayoutMenuFactory {
         transactionSupplier: Supplier<Transaction>,
         desktopModeUiEventLogger: DesktopModeUiEventLogger,
         splitScreenController: SplitScreenController,
+        decorThemeUtilFactory: DecorThemeUtil.Factory,
+        bubbleFeatureConfig: BubbleFeatureConfig,
     ): LayoutMenu
 }
 
@@ -1289,6 +1471,8 @@ object DefaultLayoutMenuFactory : LayoutMenuFactory {
         transactionSupplier: Supplier<Transaction>,
         desktopModeUiEventLogger: DesktopModeUiEventLogger,
         splitScreenController: SplitScreenController,
+        decorThemeUtilFactory: DecorThemeUtil.Factory,
+        bubbleFeatureConfig: BubbleFeatureConfig,
     ): LayoutMenu {
         return LayoutMenu(
             syncQueue,
@@ -1301,6 +1485,8 @@ object DefaultLayoutMenuFactory : LayoutMenuFactory {
             transactionSupplier,
             desktopModeUiEventLogger,
             splitScreenController,
+            decorThemeUtilFactory,
+            bubbleFeatureConfig,
         )
     }
 }

@@ -92,9 +92,10 @@ interface IMediaProjection {
      * Updates whether the projection should function as a recording overlay.
      * Can only be set by specific callers.
      */
-    @EnforcePermission("MANAGE_MEDIA_PROJECTION")
-    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission(android.Manifest"
-            + ".permission.MANAGE_MEDIA_PROJECTION)")
+    @EnforcePermission(anyOf = {"MANAGE_MEDIA_PROJECTION", "REMOTE_DISPLAY_PROVIDER"})
+    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission(anyOf = {"
+            + "android.Manifest.permission.MANAGE_MEDIA_PROJECTION, "
+            + "android.Manifest.permission.REMOTE_DISPLAY_PROVIDER})")
     void setRecordingOverlay(in boolean isRecordingOverlay);
 
     /**

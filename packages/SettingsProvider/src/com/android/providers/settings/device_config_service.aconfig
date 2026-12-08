@@ -9,14 +9,6 @@ flag {
 }
 
 flag {
-    name: "load_aconfig_defaults"
-    namespace: "core_experiments_team_internal"
-    description: "When enabled, loads aconfig default values into DeviceConfig on boot."
-    bug: "311155098"
-    is_fixed_read_only: true
-}
-
-flag {
     name: "use_new_storage_value"
     namespace: "core_experiments_team_internal"
     description: "When enabled, read the new storage value in aconfig codegen, and actually use it."
@@ -28,17 +20,6 @@ flag {
     namespace: "core_experiments_team_internal"
     description: "If this flag is detected as true on boot, writes a logfile to track storage migration correctness."
     bug: "328444881"
-}
-
-flag {
-    name: "ignore_xml_for_read_only_flags"
-    namespace: "core_experiments_team_internal"
-    description: "When enabled, ignore any flag in the SettingsProvider XML for RO flags."
-    bug: "345007098"
-    is_fixed_read_only: true
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -63,20 +44,40 @@ flag {
 }
 
 flag {
-    name: "support_local_overrides_sysprops"
-    namespace: "core_experiments_team_internal"
-    description: "When DeviceConfig overrides are deleted, delete new storage overrides too."
-    bug: "366022906"
+    name: "use_new_stay_on_while_plugged_in_default"
+    namespace: "desktop_pnp"
+    description: "Sets the default for def_stay_on_while_plugged_in to BATTERY_PLUGGED_ANY from BATTERY_PLUGGED_AC."
+    bug: "403621105"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
 flag {
-    name: "use_new_stay_on_while_plugged_in_default"
-    namespace: "desktop_pnp"
-    description: "Sets the default for def_stay_on_while_plugged_in to BATTERY_PLUGGED_ANY from BATTERY_PLUGGED_AC."
-    bug: "403621105"
+    name: "keep_default_location_mode_when_user_restriction_change"
+    namespace: "location"
+    description: "When enabled, do not change the default location mode when user restriction changes."
+    bug: "478337740"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "load_config_resources_from_user_context"
+    namespace: "multiuser"
+    description: "When enabled, uses a Context for the given user (instead of the system context) on DatabaseHelper."
+    bug: "522303280"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_restoring_preserved_settings_in_restore_anytime"
+    namespace: "onboarding"
+    description: "Do not skip preserved settings during Restore Anytime."
+    bug: "497787561"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

@@ -18,14 +18,20 @@ package com.android.systemui.keyboard.shortcut.data.source
 
 import android.content.res.Resources
 import android.hardware.input.InputManager
+import android.view.KeyEvent.KEYCODE_BRIGHTNESS_DOWN
+import android.view.KeyEvent.KEYCODE_BRIGHTNESS_UP
+import android.view.KeyEvent.KEYCODE_CONTEXTUAL_INSERT
 import android.view.KeyEvent.KEYCODE_EMOJI_PICKER
 import android.view.KeyEvent.KEYCODE_SPACE
 import android.view.KeyEvent.META_CTRL_ON
+import android.view.KeyEvent.META_FUNCTION_ON
+import android.view.KeyEvent.META_META_ON
 import android.view.KeyEvent.META_SHIFT_ON
 import android.view.KeyboardShortcutGroup
 import android.view.KeyboardShortcutInfo
 import android.view.WindowManager
 import android.view.WindowManager.KeyboardShortcutsReceiver
+import com.android.hardware.input.Flags.keyboardBacklightShortcuts
 import com.android.systemui.Flags.shortcutHelperKeyGlyph
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyboard.shortcut.data.model.shortcutInfo
@@ -47,9 +53,28 @@ constructor(
         listOf(
             KeyboardShortcutGroup(
                 resources.getString(R.string.shortcut_helper_category_input),
-                inputLanguageShortcuts() + hardwareShortcuts(deviceId),
+                backlightShortcuts() +
+                    inputLanguageShortcuts() +
+                    capsLockShortcut(deviceId) +
+                    hardwareShortcuts(deviceId),
             )
         )
+
+    private fun backlightShortcuts() =
+        if (keyboardBacklightShortcuts()) {
+            listOf(
+                /* Make keyboard brighter: Meta + Brightness Up */
+                shortcutInfo(resources.getString(R.string.group_input_make_keyboard_brighter)) {
+                    command(META_META_ON, KEYCODE_BRIGHTNESS_UP)
+                },
+                /* Dim keyboard: Meta + Brightness Down */
+                shortcutInfo(resources.getString(R.string.group_input_dim_keyboard)) {
+                    command(META_META_ON, KEYCODE_BRIGHTNESS_DOWN)
+                },
+            )
+        } else {
+            emptyList()
+        }
 
     private fun inputLanguageShortcuts() =
         listOf(
@@ -62,6 +87,21 @@ constructor(
                 command(META_CTRL_ON or META_SHIFT_ON, KEYCODE_SPACE)
             },
         )
+
+    private fun capsLockShortcut(deviceId: Int): List<KeyboardShortcutInfo> {
+        val hasQuickInsert =
+            shortcutHelperKeyGlyph() &&
+                inputManager.deviceHasKeys(deviceId, intArrayOf(KEYCODE_CONTEXTUAL_INSERT))[0]
+        return if (hasQuickInsert) {
+            listOf(
+                shortcutInfo(resources.getString(R.string.input_toggle_caps_lock)) {
+                    command(META_FUNCTION_ON, KEYCODE_CONTEXTUAL_INSERT)
+                }
+            )
+        } else {
+            emptyList()
+        }
+    }
 
     private fun hardwareShortcuts(deviceId: Int): List<KeyboardShortcutInfo> {
         if (shortcutHelperKeyGlyph()) {

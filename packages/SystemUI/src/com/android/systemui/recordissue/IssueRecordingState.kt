@@ -34,6 +34,9 @@ import com.android.traceur.PresetTraceConfigs
 import com.android.traceur.TraceConfig
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 @SysUISingleton
 class IssueRecordingState
@@ -64,6 +67,10 @@ constructor(
         get() = prefs.getBoolean(KEY_RECORD_SCREEN, false)
         set(value) = prefs.edit().putBoolean(KEY_RECORD_SCREEN, value).apply()
 
+    var recordInputEvents
+        get() = prefs.getBoolean(KEY_RECORD_INPUT_EVENTS, false)
+        set(value) = prefs.edit().putBoolean(KEY_RECORD_INPUT_EVENTS, value).apply()
+
     var hasUserApprovedScreenRecording
         get() = prefs.getBoolean(HAS_APPROVED_SCREEN_RECORDING, false)
         private set(value) = prefs.edit().putBoolean(HAS_APPROVED_SCREEN_RECORDING, value).apply()
@@ -84,7 +91,10 @@ constructor(
         }
 
     val traceConfig: TraceConfig
-        get() = ALL_ISSUE_TYPES[issueTypeRes] ?: customTraceState.traceConfig
+        get() =
+            TraceConfig.Builder(ALL_ISSUE_TYPES[issueTypeRes] ?: customTraceState.traceConfig)
+                .apply { recordInputEvents = this@IssueRecordingState.recordInputEvents }
+                .build()
 
     // The 1st part of the title before the ": " is the tag, and the 2nd part is the description
     var tagTitles: Set<String>
@@ -93,12 +103,19 @@ constructor(
 
     private val listeners = CopyOnWriteArrayList<Runnable>()
 
+    // MutableStateFlow to back the isRecordingFlow
+    private val _isRecordingFlow = MutableStateFlow(false)
+    val isRecordingFlow: StateFlow<Boolean> = _isRecordingFlow.asStateFlow()
+
     @VisibleForTesting
     val onRecordingChangeListener =
         object : ContentObserver(bgHandler) {
             override fun onChange(selfChange: Boolean) {
-                isRecording = globalSettings.getInt(KEY_ONGOING_ISSUE_RECORDING, 0) == 1
-                listeners.forEach(Runnable::run)
+                val newValue = globalSettings.getInt(KEY_ONGOING_ISSUE_RECORDING, 0) == 1
+                if (newValue != _isRecordingFlow.value) {
+                    _isRecordingFlow.value = newValue
+                    listeners.forEach(Runnable::run)
+                }
             }
         }
 
@@ -111,8 +128,11 @@ constructor(
     var isRecording = false
         @WorkerThread
         set(value) {
-            globalSettings.putInt(KEY_ONGOING_ISSUE_RECORDING, if (value) 1 else 0)
-            field = value
+            if (field != value) {
+                globalSettings.putInt(KEY_ONGOING_ISSUE_RECORDING, if (value) 1 else 0)
+                field = value
+                _isRecordingFlow.value = value
+            }
         }
 
     fun markUserApprovalForScreenRecording() {
@@ -145,6 +165,7 @@ constructor(
         private const val KEY_TAKE_BUG_REPORT = "key_takeBugReport"
         private const val HAS_APPROVED_SCREEN_RECORDING = "HasApprovedScreenRecord"
         private const val KEY_RECORD_SCREEN = "key_recordScreen"
+        private const val KEY_RECORD_INPUT_EVENTS = "key_recordInputEvents"
         private const val KEY_TAG_TITLES = "key_tagTitles"
         private const val KEY_ONGOING_ISSUE_RECORDING = "issueRecordingOngoing"
         const val KEY_ISSUE_TYPE_INDEX = "key_issueTypeIndex"

@@ -19,8 +19,9 @@ package com.android.server.devicepolicy.handlers;
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_DEVICE;
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_PARENT_USER;
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_USER;
-import static android.app.admin.PolicyIdentifier.MANAGED_ESIM_OUTGOING_TRANSFER_ALLOWED;
-import static android.app.admin.PolicyIdentifier.MANAGED_ESIM_OUTGOING_TRANSFER_DISALLOWED;
+import static android.app.admin.policy.DateTime.AUTO_TIME;
+import static android.app.admin.policy.DateTime.AUTO_TIME_ZONE;
+import static android.app.role.RoleManager.ROLE_DEVICE_CONTROLLER;
 import static android.app.role.RoleManager.ROLE_SYSTEM_FINANCED_DEVICE_CONTROLLER;
 import static android.app.role.RoleManager.ROLE_SYSTEM_SUPERVISION;
 
@@ -30,7 +31,6 @@ import static com.android.server.devicepolicy.PolicyDefinition.POLICY_FLAG_LOCAL
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.DevicePolicyIdentifiers;
-import android.app.admin.IntegerPolicyValue;
 import android.app.admin.NoArgsPolicyKey;
 import android.app.admin.PolicyIdentifier;
 import android.app.admin.PolicyValue;
@@ -38,10 +38,17 @@ import android.app.admin.metadata.EnumPolicyMetadata;
 import android.app.admin.metadata.GeneratedPolicyMetadata;
 import android.app.admin.metadata.IntegerPolicyMetadata;
 import android.app.admin.metadata.ListPolicyMetadata;
+import android.app.admin.metadata.LongPolicyMetadata;
 import android.app.admin.metadata.PackagePolicyMetadata;
 import android.app.admin.metadata.PolicyMetadata;
 import android.app.admin.metadata.ResolutionMechanismMetadata;
 import android.app.admin.metadata.StringPolicyMetadata;
+import android.app.admin.policy.AdvancedSecurityOverrides;
+import android.app.admin.policy.ApplicationManagement;
+import android.app.admin.policy.Branding;
+import android.app.admin.policy.DeviceConnectivityManagement;
+import android.app.admin.policy.Reporting;
+import android.app.admin.policy.SystemPolicies;
 import android.util.Pair;
 
 import androidx.annotation.VisibleForTesting;
@@ -51,8 +58,10 @@ import com.android.server.devicepolicy.IntegerPolicySerializer;
 import com.android.server.devicepolicy.LeastRecent;
 import com.android.server.devicepolicy.ListOfStringPolicySerializer;
 import com.android.server.devicepolicy.ListUnion;
+import com.android.server.devicepolicy.LongPolicySerializer;
 import com.android.server.devicepolicy.MostRecent;
 import com.android.server.devicepolicy.MostRestrictive;
+import com.android.server.devicepolicy.PackagePolicySerializer;
 import com.android.server.devicepolicy.PolicyDefinition;
 import com.android.server.devicepolicy.PolicyEnforcerCallbacks;
 import com.android.server.devicepolicy.PolicySerializer;
@@ -63,6 +72,7 @@ import com.android.server.devicepolicy.TopPriority;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -71,10 +81,11 @@ import java.util.stream.Collectors;
  */
 public class PolicyDefinitionFactory {
 
-    private interface Factory<T> {
+    @VisibleForTesting
+    public interface Factory<T> {
 
         @Nullable
-        public PolicyDefinition<T> build(@NonNull PolicyDefinition.Builder<T> builder);
+        public PolicyDefinition<T> build(@NonNull Supplier<PolicyDefinition.Builder<T>> builder);
     }
     ;
 
@@ -98,22 +109,16 @@ public class PolicyDefinitionFactory {
      * </ol>
      *
      * <p>Your factory method can return `null` when the policy is stored as a different type than
-     * the type used in the policy annotation. For example, pre-existing boolean policies are stored
-     * as a boolean but represented as an enum in the annotations.
+     * the type used in the policy annotation.
      */
     static {
+        // Keep the factories sorted
+        // go/keep-sorted start
+
         addFactory(
-                PolicyIdentifier.SCREEN_CAPTURE,
+                AUTO_TIME,
                 builder -> {
-                    // This (pre-existing) enum policy is stored as a boolean inside DPE, so return
-                    // null here and pass the pre-existing PolicyDefinition into the constructor
-                    // of `EnumStoredAsBooleanPolicyHandler`.
-                    return null;
-                });
-        addFactory(
-                PolicyIdentifier.AUTO_TIME,
-                builder -> {
-                    return builder
+                    return builder.get()
                             // Override the name so it matches the name previously used to store
                             // this policy inside DPE. This way no migration is needed.
                             .setKey(new NoArgsPolicyKey(DevicePolicyIdentifiers.AUTO_TIME_POLICY))
@@ -131,9 +136,9 @@ public class PolicyDefinitionFactory {
                             .build();
                 });
         addFactory(
-                PolicyIdentifier.AUTO_TIME_ZONE,
+                AUTO_TIME_ZONE,
                 builder -> {
-                    return builder
+                    return builder.get()
                             // Override the name so it matches the name previously used to store
                             // this policy inside DPE. This way no migration is needed.
                             .setKey(
@@ -153,70 +158,95 @@ public class PolicyDefinitionFactory {
                             .build();
                 });
         addFactory(
-                PolicyIdentifier.LOCKSCREEN_MESSAGE,
+                AdvancedSecurityOverrides.CONTENT_PROTECTION,
                 builder -> {
-                    return builder
+                    return builder.get()
+                            .setKey(
+                                    new NoArgsPolicyKey(
+                                            DevicePolicyIdentifiers.CONTENT_PROTECTION_POLICY))
+                            .setEnforcerCallback(
+                                    PolicyEnforcerCallbacks::setContentProtectionPolicy)
+                            .build();
+                });
+        addFactory(
+                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                builder ->
+                        builder.get()
+                                // Create the PolicyDefinition using pre-existing policy key
+                                // MEMORY_TAGGING_POLICY
+                                .setKey(
+                                        new NoArgsPolicyKey(
+                                                DevicePolicyIdentifiers.MEMORY_TAGGING_POLICY))
+                                .setResolutionMechanism(
+                                        new TopPriority<>(
+                                                List.of(
+                                                        EnforcingAdmin.getRoleAuthorityOf(
+                                                                ROLE_DEVICE_CONTROLLER),
+                                                        EnforcingAdmin.DPC_AUTHORITY)))
+                                .setEnforcerCallback(PolicyEnforcerCallbacks::setMtePolicy)
+                                .build());
+        addFactory(
+                ApplicationManagement.CONTENT_SAFETY_APPS,
+                builder -> {
+                    // This policy is stored as a list of package names inside DPE.
+                    return null;
+                });
+        addFactory(
+                Branding.LOCK_SCREEN_MESSAGE,
+                builder -> {
+                    return builder.get()
                             // TODO(b/457343029): Replace with DPC priority.
                             .setResolutionMechanism(new MostRecent<>())
                             .setEnforcerCallback(PolicyEnforcerCallbacks::setLockScreenInfoPolicy)
                             .build();
                 });
         addFactory(
-                PolicyIdentifier.MANAGED_ESIM_OUTGOING_TRANSFER_POLICY,
+                DeviceConnectivityManagement.MobileNetworks.CELLULAR_DATA_USAGE,
                 builder -> {
-                    return builder.setResolutionMechanism(
-                                    new MostRestrictive<>(
-                                            List.of(
-                                                    new IntegerPolicyValue(
-                                                            MANAGED_ESIM_OUTGOING_TRANSFER_DISALLOWED),
-                                                    new IntegerPolicyValue(
-                                                            MANAGED_ESIM_OUTGOING_TRANSFER_ALLOWED))))
+                    return builder.get()
+                            .setEnforcerCallback(
+                                    PolicyEnforcerCallbacks::setCellularDataUsagePolicy)
                             .build();
                 });
         addFactory(
-                PolicyIdentifier.CONTENT_RESTRICTION_APPS,
+                DeviceConnectivityManagement.MobileNetworks.PHYSICAL_SIM,
                 builder -> {
-                    return builder.setEnforcerCallback(
-                                    PolicyEnforcerCallbacks::setContentRestrictionApps)
+                    return builder.get()
+                            .setEnforcerCallback(PolicyEnforcerCallbacks::setPhysicalSimPolicy)
                             .build();
                 });
         addFactory(
-                PolicyIdentifier.APP_INSTALL,
+                Reporting.DEVICE_SECURITY_LOGGING,
                 builder -> {
-                    // This (pre-existing) enum policy is stored as a boolean inside DPE, so return
-                    // null here and pass the pre-existing PolicyDefinition into the constructor
-                    // of `EnumStoredAsBooleanPolicyHandler`.
-                    return null;
+                    return builder.get()
+                            .setEnforcerCallback(
+                                    PolicyEnforcerCallbacks::enforceDeviceSecurityLogging)
+                            .build();
                 });
         addFactory(
-                PolicyIdentifier.APP_UNINSTALL,
+                Reporting.NETWORK_LOGGING,
                 builder -> {
-                    // This (pre-existing) enum policy is stored as a boolean inside DPE, so return
-                    // null here and pass the pre-existing PolicyDefinition into the constructor
-                    // of `EnumStoredAsBooleanPolicyHandler`.
-                    return null;
+                    return builder.get()
+                            .setEnforcerCallback(PolicyEnforcerCallbacks::enforceNetworkLogging)
+                            .build();
                 });
         addFactory(
-                PolicyIdentifier.EASTER_EGGS,
+                Reporting.USER_SECURITY_LOGGING,
                 builder -> {
-                    // This (pre-existing) enum policy is stored as a boolean inside DPE, so return
-                    // null here and pass the pre-existing PolicyDefinition into the constructor
-                    // of `EnumStoredAsBooleanPolicyHandler`.
-                    return null;
+                    return builder.get()
+                            .setEnforcerCallback(
+                                    PolicyEnforcerCallbacks::enforceUserSecurityLogging)
+                            .build();
                 });
         addFactory(
-                PolicyIdentifier.FACTORY_RESET,
+                SystemPolicies.FIRST_USE_HINTS,
                 builder -> {
-                    return null;
+                    return builder.get()
+                            .setEnforcerCallback(PolicyEnforcerCallbacks::setFirstUseHints)
+                            .build();
                 });
-        addFactory(
-                PolicyIdentifier.BLUETOOTH_SHARING,
-                builder -> {
-                    // This (pre-existing) enum policy is stored as a boolean inside DPE, so return
-                    // null here and pass the pre-existing PolicyDefinition into the constructor
-                    // of `EnumStoredAsBooleanPolicyHandler`.
-                    return null;
-                });
+
+        // go/keep-sorted end
     }
 
     public static Map<PolicyIdentifier<?>, PolicyDefinition<?>> buildAll() {
@@ -234,13 +264,14 @@ public class PolicyDefinitionFactory {
 
     @Nullable
     private static <T> PolicyDefinition<T> build(@NonNull PolicyMetadata<T> metadata) {
-        return new Helper(metadata).build();
+        return new Helper(metadata, FACTORIES).build();
     }
 
     @VisibleForTesting
-    public static <T> PolicyDefinition.Builder<T> createPrePopulatedBuilder(
-            @NonNull PolicyMetadata<T> metadata) {
-        return new Helper(metadata).createPrePopulatedBuilder();
+    @Nullable
+    public static <T> PolicyDefinition<T> build(
+            @NonNull PolicyMetadata<T> metadata, Map<PolicyIdentifier, Factory> factories) {
+        return new Helper(metadata, factories).build();
     }
 
     private static <T> void addFactory(PolicyIdentifier<T> identifier, Factory<T> factory) {
@@ -250,26 +281,29 @@ public class PolicyDefinitionFactory {
     private static class Helper<T> {
         private @NonNull PolicyIdentifier<T> mIdentifier;
         private @NonNull PolicyMetadata<T> mMetadata;
+        private @NonNull final Map<PolicyIdentifier, Factory> mFactories;
 
-        Helper(@NonNull PolicyMetadata<T> metadata) {
+        Helper(
+                @NonNull PolicyMetadata<T> metadata,
+                @NonNull Map<PolicyIdentifier, Factory> factories) {
             this.mIdentifier = metadata.getId();
             this.mMetadata = metadata;
+            this.mFactories = factories;
         }
 
         public PolicyDefinition<T> build() {
-            var builder = createPrePopulatedBuilder();
-
-            if (FACTORIES.containsKey(mIdentifier)) {
-                return FACTORIES.get(mIdentifier).build(builder);
+            if (mFactories.containsKey(mIdentifier)) {
+                return mFactories.get(mIdentifier).build(() -> createPrePopulatedBuilder());
             }
 
-            return builder.build();
+            return createPrePopulatedBuilder().build();
         }
 
         public PolicyDefinition.Builder<T> createPrePopulatedBuilder() {
             var builder =
                     PolicyDefinition.<T>builder()
                             .setKey(new NoArgsPolicyKey(mIdentifier.getId()))
+                            .setPolicyIdentifier(mIdentifier)
                             .setEnforcerCallback(PolicyEnforcerCallbacks::noOp)
                             .setSerializer(getSerializer());
 
@@ -312,7 +346,10 @@ public class PolicyDefinitionFactory {
                 case ResolutionMechanismMetadata.ListUnion m -> getListUnionResolutionMechanism();
                 default ->
                         throw new UnsupportedOperationException(
-                                "Unsupported resolution mechanism: " + input.getClass());
+                                "Unsupported resolution mechanism: "
+                                        + input.getClass()
+                                        + " for policy "
+                                        + mIdentifier);
             };
         }
 
@@ -322,15 +359,21 @@ public class PolicyDefinitionFactory {
                         case ListPolicyMetadata l ->
                                 switch (l.getElementMetadata()) {
                                     case StringPolicyMetadata s -> ListUnion.STRING;
-                                    case PackagePolicyMetadata p -> ListUnion.PACKAGE;
+                                    case PackagePolicyMetadata p ->
+                                            throw new UnsupportedOperationException(
+                                                    "ListUnion is not supported on package list"
+                                                        + " policies. Please use"
+                                                        + " ListOfPackageIdentifierPolicyHandler in"
+                                                        + " the factory for policy "
+                                                            + mIdentifier);
                                     default ->
                                             throw new UnsupportedOperationException(
-                                                    "Unsupported list policy: " + l.getId());
+                                                    "Unsupported list policy: " + mIdentifier);
                                 };
                         default ->
                                 throw new UnsupportedOperationException(
                                         "ListUnion is only supported on list policies but got: "
-                                                + mMetadata.getId());
+                                                + mIdentifier);
                     };
         }
 
@@ -339,28 +382,40 @@ public class PolicyDefinitionFactory {
             return values.stream().map(v -> convertor.toPolicyValue(v)).toList();
         }
 
+        @Nullable
         private PolicySerializer<T> getSerializer() {
             // Cast is safe since metadata already checked the type when building.
             return (PolicySerializer<T>)
                     switch (mMetadata) {
                         case EnumPolicyMetadata e -> new IntegerPolicySerializer();
                         case IntegerPolicyMetadata e -> new IntegerPolicySerializer();
+                        case LongPolicyMetadata l -> new LongPolicySerializer();
                         case StringPolicyMetadata s -> new StringPolicySerializer();
+                        case PackagePolicyMetadata p -> new PackagePolicySerializer();
                         case ListPolicyMetadata l -> getListSerializer(l);
                         default ->
                                 throw new UnsupportedOperationException(
-                                        "Unsupported policy: " + mMetadata.getId());
+                                        "Unsupported policy: " + mIdentifier);
                     };
         }
 
+        @Nullable
         private PolicySerializer<List<T>> getListSerializer(ListPolicyMetadata<T> listPolicy) {
             // Cast is safe since metadata already checked the type when building.
             return (PolicySerializer)
                     switch (listPolicy.getElementMetadata()) {
                         case StringPolicyMetadata s -> new ListOfStringPolicySerializer();
+                        // No serializer for package lists. Should always use
+                        // ListOfPackageIdentifierPolicyHandler in the factory.
+                        case PackagePolicyMetadata p ->
+                                throw new UnsupportedOperationException(
+                                        "No serializer for package lists. Use"
+                                                + " ListOfPackageIdentifierPolicyHandler in the"
+                                                + " factory for policy "
+                                                + mIdentifier);
                         default ->
                                 throw new UnsupportedOperationException(
-                                        "Unsupported list policy: " + listPolicy.getId());
+                                        "Unsupported list policy: " + mIdentifier);
                     };
         }
     }

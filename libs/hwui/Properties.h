@@ -358,8 +358,6 @@ public:
 
     static float maxHdrHeadroomOn8bit;
 
-    static bool clipSurfaceViews;
-    static bool hdr10bitPlus;
     static bool skipTelemetry;
 
     static int timeoutMultiplier;
@@ -401,7 +399,6 @@ public:
     static void setDrawingEnabled(bool enable);
 
     static bool initializeGlAlways();
-    static bool resampleGainmapRegions();
 
 private:
     static StretchEffectBehavior stretchEffectBehavior;

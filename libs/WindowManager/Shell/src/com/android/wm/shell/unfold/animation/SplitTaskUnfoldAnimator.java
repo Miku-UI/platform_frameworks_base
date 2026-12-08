@@ -20,6 +20,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.view.Display.DEFAULT_DISPLAY;
 
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT;
+import static com.android.wm.shell.common.split.SplitScreenUtils.getSplitInnerCornerRadius;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_UNDEFINED;
 import static com.android.wm.shell.splitscreen.SplitScreen.STAGE_TYPE_MAIN;
 import static com.android.wm.shell.splitscreen.SplitScreen.STAGE_TYPE_UNDEFINED;
@@ -39,7 +40,6 @@ import android.view.SurfaceControl;
 import android.view.SurfaceControl.Transaction;
 import android.view.WindowInsets;
 
-import com.android.internal.policy.ScreenDecorationsUtils;
 import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.shared.split.SplitScreenConstants.SplitPosition;
 import com.android.wm.shell.splitscreen.SplitScreen;
@@ -103,7 +103,7 @@ public class SplitTaskUnfoldAnimator implements UnfoldTaskAnimator,
         mShellController = shellController;
         mUnfoldBackgroundController = unfoldBackgroundController;
         mSplitScreenController = splitScreenController;
-        mWindowCornerRadiusPx = ScreenDecorationsUtils.getWindowCornerRadius(context);
+        mWindowCornerRadiusPx = getSplitInnerCornerRadius(context);
     }
 
     /** Initializes the animator, this should be called only once */
@@ -116,7 +116,7 @@ public class SplitTaskUnfoldAnimator implements UnfoldTaskAnimator,
     @Override
     public void onConfigurationChanged(Configuration newConfiguration) {
         Trace.beginSection("SplitTaskUnfoldAnimator#onConfigurationChanged");
-        mWindowCornerRadiusPx = ScreenDecorationsUtils.getWindowCornerRadius(mContext);
+        mWindowCornerRadiusPx = getSplitInnerCornerRadius(mContext);
         Trace.endSection();
     }
 
@@ -176,7 +176,8 @@ public class SplitTaskUnfoldAnimator implements UnfoldTaskAnimator,
     }
 
     @Override
-    public void onSplitBoundsChanged(Rect rootBounds, Rect mainBounds, Rect sideBounds) {
+    public void onSplitBoundsChangeFinished(Rect rootBounds, Rect mainBounds, Rect sideBounds,
+            boolean changed) {
         mRootStageBounds.set(rootBounds);
         mMainStageBounds.set(mainBounds);
         mSideStageBounds.set(sideBounds);

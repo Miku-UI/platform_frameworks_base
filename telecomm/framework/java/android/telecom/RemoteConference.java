@@ -16,6 +16,9 @@
 
 package android.telecom;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.IntRange;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Bundle;
@@ -147,14 +150,24 @@ public final class RemoteConference {
     private int mConnectionCapabilities;
     private int mConnectionProperties;
     private Bundle mExtras;
+    private int mTelemetryId = -1;
 
-    /** @hide */
+    @Hide
     RemoteConference(String id, IConnectionService connectionService) {
         mId = id;
         mConnectionService = connectionService;
     }
 
-    /** @hide */
+    @Hide
+    RemoteConference(String id, IConnectionService connectionService, ConnectionRequest request) {
+        mId = id;
+        mConnectionService = connectionService;
+        if (request != null) {
+            mTelemetryId = request.getTelemetryId();
+        }
+    }
+
+    @Hide
     RemoteConference(DisconnectCause disconnectCause) {
         mId = "NULL";
         mConnectionService = null;
@@ -162,12 +175,12 @@ public final class RemoteConference {
         mDisconnectCause = disconnectCause;
     }
 
-    /** @hide */
+    @Hide
     String getId() {
         return mId;
     }
 
-    /** @hide */
+    @Hide
     void setDestroyed() {
         for (RemoteConnection connection : mChildConnections) {
             connection.setConference(null);
@@ -184,7 +197,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void setState(final int newState) {
         if (newState != Connection.STATE_ACTIVE &&
                 newState != Connection.STATE_HOLDING &&
@@ -210,7 +223,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void addConnection(final RemoteConnection connection) {
         if (!mChildConnections.contains(connection)) {
             mChildConnections.add(connection);
@@ -228,7 +241,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void removeConnection(final RemoteConnection connection) {
         if (mChildConnections.contains(connection)) {
             mChildConnections.remove(connection);
@@ -246,7 +259,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void setConnectionCapabilities(final int connectionCapabilities) {
         if (mConnectionCapabilities != connectionCapabilities) {
             mConnectionCapabilities = connectionCapabilities;
@@ -264,7 +277,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void setConnectionProperties(final int connectionProperties) {
         if (mConnectionProperties != connectionProperties) {
             mConnectionProperties = connectionProperties;
@@ -282,7 +295,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void setConferenceableConnections(List<RemoteConnection> conferenceableConnections) {
         mConferenceableConnections.clear();
         mConferenceableConnections.addAll(conferenceableConnections);
@@ -299,7 +312,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void setDisconnected(final DisconnectCause disconnectCause) {
         if (mState != Connection.STATE_DISCONNECTED) {
             mDisconnectCause = disconnectCause;
@@ -317,7 +330,7 @@ public final class RemoteConference {
         }
     }
 
-    /** @hide */
+    @Hide
     void putExtras(final Bundle extras) {
         if (extras == null) {
             return;
@@ -325,12 +338,22 @@ public final class RemoteConference {
         if (mExtras == null) {
             mExtras = new Bundle();
         }
-        mExtras.putAll(extras);
+        try {
+            if (extras.containsKey(Connection.EXTRA_TELEMETRY_ID)) {
+                if (mTelemetryId == -1) {
+                    mTelemetryId = extras.getInt(Connection.EXTRA_TELEMETRY_ID, -1);
+                }
+                extras.remove(Connection.EXTRA_TELEMETRY_ID);
+            }
+            mExtras.putAll(extras);
+        } catch (android.os.BadParcelableException e) {
+            Log.w(this, "putExtras: Exception unparceling extras: " + e);
+        }
 
         notifyExtrasChanged();
     }
 
-    /** @hide */
+    @Hide
     void removeExtras(List<String> keys) {
         if (mExtras == null || keys == null || keys.isEmpty()) {
             return;
@@ -399,7 +422,35 @@ public final class RemoteConference {
      * @return The extras for this connection.
      */
     public final Bundle getExtras() {
-        return mExtras;
+        Bundle extras = null;
+        if (mExtras != null) {
+            extras = new Bundle(mExtras);
+        }
+        int telemetryId = getTelemetryId();
+        if (telemetryId != -1) {
+            if (extras == null) {
+                extras = new Bundle();
+            }
+            extras.putInt(Connection.EXTRA_TELEMETRY_ID, telemetryId);
+        }
+        return extras;
+    }
+
+    /**
+     * Returns the telemetry ID associated with this remote conference.
+     * <p>
+     * This is not a globally unique identifier, but is used to associate calls in telemetry between
+     * the Telephony and Telecom stacks.
+     *
+     * @return The telemetry ID or -1 if the telephony ID is not available.
+     */
+    @FlaggedApi(android.telecom.flags.Flags.FLAG_CALL_METRICS_API)
+    public final @IntRange(from = -1, to = 2047) int getTelemetryId() {
+        if (mTelemetryId == -1 && mExtras != null
+                && mExtras.containsKey(Connection.EXTRA_TELEMETRY_ID)) {
+            mTelemetryId = mExtras.getInt(Connection.EXTRA_TELEMETRY_ID, -1);
+        }
+        return mTelemetryId;
     }
 
     /**
@@ -522,7 +573,6 @@ public final class RemoteConference {
      *
      * @see android.telecom.AudioState
      * @deprecated Use {@link #setCallAudioState(CallAudioState)} instead.
-     * @hide
      */
     @SystemApi
     @Deprecated
@@ -598,8 +648,8 @@ public final class RemoteConference {
      *
      * @param disconnectCause The disconnect cause.
      * @return a failed {@link RemoteConference}
-     * @hide
      */
+    @Hide
     public static RemoteConference failure(DisconnectCause disconnectCause) {
         return new RemoteConference(disconnectCause);
     }

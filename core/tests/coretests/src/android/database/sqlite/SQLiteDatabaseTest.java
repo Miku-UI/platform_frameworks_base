@@ -21,6 +21,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -32,7 +33,13 @@ import android.database.DefaultDatabaseErrorHandler;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.util.Log;
 import android.util.Printer;
+import android.system.Os;
+import android.system.ErrnoException;
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
@@ -45,9 +52,12 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Phaser;
@@ -69,6 +79,8 @@ public class SQLiteDatabaseTest {
 
     private SQLiteDatabase mDatabase;
     private File mDatabaseFile;
+    private WeakReference<SQLiteDatabase> mDbRef;
+    private WeakReference<SQLiteConnectionPool> mPoolRef;
     private static final String DATABASE_FILE_NAME = "database_test.db";
 
     @Before
@@ -710,5 +722,171 @@ public class SQLiteDatabaseTest {
             }
             assertTrue(found);
         }
+    }
+
+    @Test
+    public void testDatabaseLeakThroughThreadLocal() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        File dbFile = mContext.getDatabasePath("leak_test.db");
+        mContext.deleteDatabase("leak_test.db");
+
+        File dbFile2 = mContext.getDatabasePath("leak_test2.db");
+        mContext.deleteDatabase("leak_test2.db");
+
+        openAndQueryDatabase(dbFile, executor);
+
+        // Trigger GC to clear db1.
+        int dbGcCount = awaitGc(mDbRef);
+
+        // Now run a query on db2 on the same executor thread.
+        // This should access sThreadSessionMap and trigger expunge of the stale entry for db1.
+        {
+            SQLiteDatabase db2 = SQLiteDatabase.openOrCreateDatabase(dbFile2, null);
+            executor.submit(() -> {
+                db2.execSQL("CREATE TABLE t2 (i int);");
+                db2.execSQL("INSERT INTO t2 (i) VALUES (1);");
+            }).get();
+            db2.close();
+        }
+
+        // Trigger GC again. Now that the stale entry should have been expunged,
+        // the pool for db1 should be unreachable and thus GC'ed.
+        int poolGcCount = awaitGc(mPoolRef);
+
+        Log.i("SQLiteLeakTest", "GC count for DB: " + dbGcCount + ", Pool: " + poolGcCount);
+
+        assertThat(mDbRef.get()).isNull();
+        assertThat(mPoolRef.get()).isNull();
+
+        executor.shutdown();
+        assertTrue("Executor failed to terminate",
+                executor.awaitTermination(1, TimeUnit.SECONDS));
+        assertTrue("Failed to delete leak_test.db",
+                SQLiteDatabase.deleteDatabase(dbFile));
+        assertTrue("Failed to delete leak_test2.db",
+                SQLiteDatabase.deleteDatabase(dbFile2));
+    }
+
+    private int awaitGc(WeakReference<?> ref) {
+        long startTime = System.currentTimeMillis();
+        int iterations = 0;
+        while (ref.get() != null) {
+            if (iterations >= 50 || (System.currentTimeMillis() - startTime) > 5000) {
+                fail("WeakReference failed to be GC'ed in time: " + ref);
+            }
+            Runtime.getRuntime().gc();
+            System.runFinalization();
+            iterations++;
+            Thread.yield();
+        }
+        return iterations;
+    }
+
+    private void openAndQueryDatabase(File dbFile, ExecutorService executor) throws Exception {
+        SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(dbFile, null);
+        mDbRef = new WeakReference<>(db);
+
+        java.lang.reflect.Field poolField =
+                SQLiteDatabase.class.getDeclaredField("mConnectionPoolLocked");
+        poolField.setAccessible(true);
+        SQLiteConnectionPool pool = (SQLiteConnectionPool) poolField.get(db);
+        mPoolRef = new WeakReference<>(pool);
+
+        executor.submit(() -> {
+            db.execSQL("CREATE TABLE t1 (i int);");
+            db.execSQL("INSERT INTO t1 (i) VALUES (1);");
+        }).get();
+    }
+
+    /**
+     * Regression test for b/451655502.
+     * Verifies that when a SQLiteDatabase is garbage collected with active transactions,
+     * its connection pool is force-closed and FDs are not leaked.
+     */
+    @Test
+    @SmallTest
+    public void testDatabaseLeakClosesPool() throws Exception {
+        File dbFile = new File(mContext.getDir("leak_test", Context.MODE_PRIVATE), "leak.db");
+        if (dbFile.exists()) {
+            dbFile.delete();
+        }
+        try {
+            SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(dbFile.getPath(), null);
+            // Begin transaction to acquire a connection and keep it busy
+            db.beginTransaction();
+            db.execSQL("CREATE TABLE t1 (i int);");
+
+            assertTrue("Database file should be open", isFileOpen(dbFile));
+
+            ReferenceQueue<SQLiteDatabase> queue = new ReferenceQueue<>();
+            WeakReference<SQLiteDatabase> dbRef = new WeakReference<>(db, queue);
+            db = null;
+
+            // Force GC and wait for it to be enqueued.
+            // We loop and run GC to encourage the JVM.
+            // We use queue.remove(100) to wait up to 100ms for GC to happen.
+            // This is not a blind sleep; it returns immediately when GC occurs.
+            Reference<? extends SQLiteDatabase> releasedRef = null;
+            for (int i = 0; i < 50; i++) { // Try for up to 5 seconds
+                System.gc();
+                System.runFinalization();
+                releasedRef = queue.remove(100);
+                if (releasedRef != null) {
+                    break;
+                }
+            }
+
+            assertNotNull("Database should have been GCed", releasedRef);
+            assertNull("Database reference should be null", dbRef.get());
+
+            // Wait a bit for the Cleaner thread to run the cleanup action.
+            // Since Cleaner runs on a separate thread, there might be a small race.
+            // We poll isFileOpen with Thread.yield() to give cleaner thread CPU time.
+            long limit = System.currentTimeMillis() + 1000; // 1s timeout for cleaner
+            while (isFileOpen(dbFile) && System.currentTimeMillis() < limit) {
+                Thread.yield();
+            }
+
+            // If the leak exists, the file should STILL be open.
+            assertFalse("Database file should be closed after GC", isFileOpen(dbFile));
+        } finally {
+            SQLiteDatabase.deleteDatabase(dbFile);
+        }
+    }
+
+    private boolean isFileOpen(File file) {
+        try {
+            String canonicalPath = file.getCanonicalPath();
+            File fdDir = new File("/proc/self/fd");
+            File[] fds = fdDir.listFiles();
+            if (fds == null) {
+                Log.d(TAG, "No FDs found in /proc/self/fd");
+                return false;
+            }
+            Log.d(TAG, "Looking for canonical file: " + canonicalPath);
+            for (File fd : fds) {
+                try {
+                    String target = Os.readlink(fd.getPath());
+                    if (target.endsWith(" (deleted)")) {
+                        target = target.substring(0, target.length() - " (deleted)".length());
+                    }
+                    if (target.startsWith("/")) {
+                        String targetCanonical = new File(target).getCanonicalPath();
+                        Log.d(TAG, "Open FD " + fd.getName() + " -> " + target
+                                + " (canonical: " + targetCanonical + ")");
+                        if (canonicalPath.equals(targetCanonical)) {
+                            return true;
+                        }
+                    } else {
+                        Log.d(TAG, "Open FD " + fd.getName() + " -> " + target);
+                    }
+                } catch (Exception e) {
+                    // Ignore bad FDs
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error checking FDs", e);
+        }
+        return false;
     }
 }

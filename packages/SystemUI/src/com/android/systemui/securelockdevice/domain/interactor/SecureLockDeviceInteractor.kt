@@ -16,10 +16,13 @@
 
 package com.android.systemui.securelockdevice.domain.interactor
 
+import android.security.Flags.secureLockDeviceFlexiglass
 import android.security.authenticationpolicy.AuthenticationPolicyManager
 import android.security.authenticationpolicy.DisableSecureLockDeviceParams
 import com.android.internal.widget.LockPatternUtils
 import com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE
+import com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE
+import com.android.systemui.CoreStartable
 import com.android.systemui.biometrics.domain.interactor.FacePropertyInteractor
 import com.android.systemui.biometrics.domain.interactor.FingerprintPropertyInteractor
 import com.android.systemui.biometrics.shared.model.BiometricModalities
@@ -36,7 +39,9 @@ import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.dagger.SecureLockDeviceLog
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.securelockdevice.data.repository.SecureLockDeviceRepository
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import dagger.Lazy
@@ -68,7 +73,7 @@ import kotlinx.coroutines.launch
 class SecureLockDeviceInteractor
 @Inject
 constructor(
-    @Application applicationScope: CoroutineScope,
+    @Application private val applicationScope: CoroutineScope,
     @SecureLockDeviceLog private val logBuffer: LogBuffer,
     private val secureLockDeviceRepository: SecureLockDeviceRepository,
     biometricSettingsInteractor: DeviceEntryBiometricSettingsInteractor,
@@ -79,7 +84,8 @@ constructor(
     private val authenticationPolicyManager: AuthenticationPolicyManager?,
     private val selectedUserInteractor: SelectedUserInteractor,
     private val keyguardTransitionInteractor: Lazy<KeyguardTransitionInteractor>,
-) {
+    private val sceneInteractor: Lazy<LegacySceneInteractor>,
+) : CoreStartable {
     /** @see SecureLockDeviceRepository.isSecureLockDeviceEnabled */
     val isSecureLockDeviceEnabled: StateFlow<Boolean> =
         secureLockDeviceRepository.isSecureLockDeviceEnabled.stateIn(
@@ -112,9 +118,22 @@ constructor(
             false,
         )
 
+    private val isExiting = MutableStateFlow<Boolean>(false)
+
     private val _isBiometricAuthVisible = MutableStateFlow<Boolean>(false)
-    /** Whether the secure lock device biometric auth UI should be shown. */
+    /** Whether the secure lock device biometric auth has been requested. */
     val isBiometricAuthVisible: StateFlow<Boolean> = _isBiometricAuthVisible.asStateFlow()
+
+    /** Whether the secure lock device biometric auth UI should be shown. */
+    val shouldShowBiometricAuth: Flow<Boolean> =
+        combine(
+            isSecureLockDeviceEnabled,
+            requiresStrongBiometricAuthForSecureLockDevice,
+            isBiometricAuthVisible,
+            isExiting,
+        ) { isEnabled, requiresStrongBiometricAuth, isBiometricAuthVisible, isExiting ->
+            (isEnabled && requiresStrongBiometricAuth) || isBiometricAuthVisible || isExiting
+        }
 
     /**
      * The timestamp of the last strong face authentication success, or null otherwise. This is used
@@ -141,10 +160,15 @@ constructor(
     val isFullyUnlockedAndReadyToDismiss: StateFlow<Boolean> =
         _isFullyUnlockedAndReadyToDismiss.asStateFlow()
 
-    init {
-        if (!SceneContainerFlag.isEnabled) {
-            // TODO (b/427071498): remove when SceneContainerFlag is removed
-            applicationScope.launch {
+    override fun start() {
+        applicationScope.launch {
+            if (SceneContainerFlag.isEnabled && secureLockDeviceFlexiglass()) {
+                sceneInteractor.get().currentScene.collect { currentScene ->
+                    if (currentScene == Scenes.Gone && isSecureLockDeviceEnabled.value) {
+                        onGoneTransitionFinished()
+                    }
+                }
+            } else {
                 isFullyUnlockedAndReadyToDismiss
                     .filter { it }
                     .flatMapLatest {
@@ -364,10 +388,11 @@ constructor(
                 TAG,
                 LogLevel.DEBUG,
                 "User exited secure lock device biometric auth screen without " +
-                    "authenticating, set secure lock device strong auth flag.",
+                    "authenticating, set secure lock device strong auth flags.",
             )
             lockPatternUtils.requireStrongAuth(
-                PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE,
+                PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE or
+                    STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE,
                 selectedUserInteractor.getSelectedUserId(),
             )
             resetBiometricAuthState(isBiometricAuthRequested = false)
@@ -410,6 +435,12 @@ constructor(
     fun onDisappearAnimationFinished() {
         SceneContainerFlag.assertInLegacyMode()
         disappearAnimationFinishedRunnable?.run()
+    }
+
+    fun onExitStatusChanged(isExiting: Boolean) {
+        if (secureLockDeviceFlexiglass()) {
+            this.isExiting.value = isExiting
+        }
     }
 
     private fun getBiometricModalities(

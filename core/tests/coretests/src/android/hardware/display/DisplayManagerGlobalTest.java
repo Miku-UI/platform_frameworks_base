@@ -37,23 +37,25 @@ import android.content.Context;
 import android.hardware.display.DisplayManagerGlobal.DisplayIdsCache;
 import android.os.Handler;
 import android.os.RemoteException;
+import android.os.TestLooperManager;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsDisabled;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.window.InputTransferToken;
 
 import androidx.annotation.Nullable;
-import androidx.test.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.server.display.feature.flags.Flags;
+import com.android.server.testutils.TestUtils;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -76,6 +78,7 @@ import java.util.function.Consumer;
  * Build/Install/Run:
  *  atest FrameworksCoreTests:DisplayManagerGlobalTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -115,6 +118,7 @@ public class DisplayManagerGlobalTest {
     private DisplayManagerGlobal mDisplayManagerGlobal;
     private Handler mHandler;
     private Executor mExecutor;
+    private TestLooperManager mLooperManager;
 
     @Before
     public void setUp() throws RemoteException {
@@ -124,6 +128,14 @@ public class DisplayManagerGlobalTest {
         mHandler = mContext.getMainThreadHandler();
         mExecutor = mContext.getMainExecutor();
         mDisplayManagerGlobal = new DisplayManagerGlobal(mDisplayManager);
+        mLooperManager = InstrumentationRegistry.getInstrumentation()
+                .acquireLooperManager(mHandler.getLooper());
+    }
+
+    @After
+    public void tearDown() {
+        TestUtils.flushLoopers(mLooperManager);
+        mLooperManager.release();
     }
 
     @Test
@@ -164,7 +176,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DISPLAY_LISTENER_PERFORMANCE_IMPROVEMENTS)
     public void testDisplayListenerIsCalled_WhenDisplayPropertyChangeEventOccurs()
             throws RemoteException {
         mDisplayManagerGlobal.registerDisplayListener(mDisplayListener, mHandler,
@@ -191,10 +202,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({
-            Flags.FLAG_DISPLAY_LISTENER_PERFORMANCE_IMPROVEMENTS,
-            Flags.FLAG_COMMITTED_STATE_SEPARATE_EVENT
-    })
     public void testDisplayEventsAreHandledInCorrectOrder() throws RemoteException {
         testDisplayEventsAreHandledInCorrectOrderInternal();
     }
@@ -257,7 +264,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DELAY_IMPLICIT_RR_REGISTRATION_UNTIL_RR_ACCESSED)
     public void test_refreshRateRegistration_implicitRRCallbacksEnabled()
             throws RemoteException {
         DisplayManager.DisplayListener displayListener1 =
@@ -318,18 +324,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(Flags.FLAG_DELAY_IMPLICIT_RR_REGISTRATION_UNTIL_RR_ACCESSED)
-    public void test_refreshRateRegistration_implicitRRCallbacksDisabled()
-            throws RemoteException {
-        mDisplayManagerGlobal.registerDisplayListener(mDisplayListener, mHandler,
-                ALL_DISPLAY_EVENTS, /* packageName= */ null,
-                /* isEventFilterExplicit */ false);
-        Mockito.verify(mDisplayManager)
-                .registerCallbackWithEventMask(mCallbackCaptor.capture(), eq(ALL_DISPLAY_EVENTS
-                        | INTERNAL_EVENT_FLAG_DISPLAY_REFRESH_RATE));
-    }
-
-    @Test
     public void testDisplayListenerIsNotCalled_WhenClientIsNotSubscribed() throws RemoteException {
         // First we subscribe to all events in order to test that the subsequent calls to
         // registerDisplayListener will update the event mask.
@@ -380,7 +374,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DELAY_IMPLICIT_RR_REGISTRATION_UNTIL_RR_ACCESSED)
     public void test_registerNativeRefreshRateCallbacks_enablesRRImplicitRegistrations()
             throws RemoteException {
         // Registering the display listener without supplied events doesn't subscribe to RR events
@@ -487,7 +480,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DISPLAY_LISTENER_PERFORMANCE_IMPROVEMENTS)
     public void testMapFiltersToInternalEventFlag() {
         // Test public flags mapping
         assertEquals(DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_ADDED,
@@ -536,20 +528,9 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_COMMITTED_STATE_SEPARATE_EVENT)
-    public void test_mapPrivateEventCommittedStateChanged_flagEnabled() {
+    public void test_mapPrivateEventCommittedStateChanged() {
         // Test public flags mapping
         assertEquals(DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_COMMITTED_STATE_CHANGED,
-                mDisplayManagerGlobal
-                        .mapFiltersToInternalEventFlag(0,
-                                DisplayManager.PRIVATE_EVENT_TYPE_DISPLAY_COMMITTED_STATE_CHANGED));
-    }
-
-    @Test
-    @RequiresFlagsDisabled(Flags.FLAG_COMMITTED_STATE_SEPARATE_EVENT)
-    public void test_mapPrivateEventCommittedStateChanged_flagDisabled() {
-        // Test public flags mapping
-        assertEquals(0,
                 mDisplayManagerGlobal
                         .mapFiltersToInternalEventFlag(0,
                                 DisplayManager.PRIVATE_EVENT_TYPE_DISPLAY_COMMITTED_STATE_CHANGED));
@@ -664,7 +645,6 @@ public class DisplayManagerGlobalTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_NULL_DISPLAY_INFO_CACHE)
     public void getDisplayInfo_cachesNullResultsFromService() throws Exception {
         int testDisplayId = 123;
 
@@ -681,6 +661,28 @@ public class DisplayManagerGlobalTest {
         // no additional binder calls to getDisplayInfo
         verify(mDisplayManager, times(1)).getDisplayInfo(testDisplayId);
     }
+
+    @Test(expected = NullPointerException.class)
+    public void getDisplayIdForHostToken_nullToken_throwsException() {
+        mDisplayManagerGlobal.getDisplayIdForHostToken(null);
+    }
+
+    @Test
+    public void getDisplayIdForHostToken_invalidToken_returnsInvalidDisplay() throws Exception {
+        InputTransferToken token = new InputTransferToken();
+        doReturn(Display.INVALID_DISPLAY).when(mDisplayManager).getDisplayIdForHostToken(token);
+        assertEquals(
+                Display.INVALID_DISPLAY, mDisplayManagerGlobal.getDisplayIdForHostToken(token));
+    }
+
+    @Test
+    public void getDisplayIdForHostToken_validToken_returnsDisplayId() throws Exception {
+        InputTransferToken token = new InputTransferToken();
+        int testDisplayId = 123;
+        doReturn(testDisplayId).when(mDisplayManager).getDisplayIdForHostToken(token);
+        assertEquals(testDisplayId, mDisplayManagerGlobal.getDisplayIdForHostToken(token));
+    }
+
 
     private void assertExpectedCache(DisplayIdsCache cache, @Nullable int[] connectedIds,
             @Nullable int[] addedIds) {
@@ -709,7 +711,6 @@ public class DisplayManagerGlobalTest {
     }
 
     private void waitForHandler() {
-        mHandler.runWithScissors(() -> {
-        }, 0);
+        TestUtils.flushLoopers(mLooperManager);
     }
 }

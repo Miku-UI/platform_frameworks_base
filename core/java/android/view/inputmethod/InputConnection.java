@@ -19,6 +19,8 @@ package android.view.inputmethod;
 import static android.view.inputmethod.TextBoundsInfoResult.CODE_UNSUPPORTED;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -138,8 +140,10 @@ import java.util.function.IntConsumer;
  * The composing region and the selection are completely independent
  * of each other, and the IME may use them however they see fit.</p>
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public interface InputConnection {
-    /** @hide */
+
+    @Hide
     @IntDef(flag = true, prefix = { "GET_TEXT_" }, value = {
             GET_TEXT_WITH_STYLES,
     })
@@ -203,7 +207,7 @@ public interface InputConnection {
      */
     int HANDWRITING_GESTURE_RESULT_FALLBACK = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "HANDWRITING_GESTURE_RESULT_" }, value = {
             HANDWRITING_GESTURE_RESULT_UNKNOWN,
             HANDWRITING_GESTURE_RESULT_SUCCESS,
@@ -338,6 +342,8 @@ public interface InputConnection {
      * returned. May be either {@code 0} or {@link #GET_TEXT_WITH_STYLES}.
      * @return the text that is currently selected, if any, or {@code null} if no text is selected.
      */
+    @Nullable
+    @FlaggedApi(Flags.FLAG_ANNOTATE_NULLABLE_INPUT_CONNECTION_METHODS)
     CharSequence getSelectedText(int flags);
 
     /**
@@ -448,9 +454,9 @@ public interface InputConnection {
      * if the
      * {@link #GET_EXTRACTED_TEXT_MONITOR} flag is set, you should be
      * calling
-     * {@link InputMethodManager#updateExtractedText(View, int, ExtractedText)}
+     * {@link InputMethodManager#updateExtractedText(android.view.View, int, ExtractedText)}
      * whenever you call
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)}.</p>
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)}.</p>
      *
      * @param request Description of how the text should be returned.
      * {@link android.view.inputmethod.ExtractedTextRequest}
@@ -463,6 +469,8 @@ public interface InputConnection {
      * longer valid of the editor can't comply with the request for
      * some reason.
      */
+    @Nullable
+    @FlaggedApi(Flags.FLAG_ANNOTATE_NULLABLE_INPUT_CONNECTION_METHODS)
     ExtractedText getExtractedText(ExtractedTextRequest request, int flags);
 
     /**
@@ -503,7 +511,7 @@ public interface InputConnection {
      * indices to the size of the contents to avoid crashes. Since
      * this changes the contents of the editor, you need to make the
      * changes known to the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress.</p>
      *
@@ -578,7 +586,7 @@ public interface InputConnection {
      * working exactly as described above. Since this changes the
      * contents of the editor, you need to make the changes known to
      * the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress. Note that this method can set the cursor position
      * on either edge of the composing text or entirely outside it,
@@ -647,7 +655,7 @@ public interface InputConnection {
      * greater than end.</p>
      *
      * <p>Since this does not change the contents of the text, editors should not call
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)} and
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)} and
      * IMEs should not receive
      * {@link android.inputmethodservice.InputMethodService#onUpdateSelection(int, int, int, int,
      * int, int)}.</p>
@@ -718,7 +726,7 @@ public interface InputConnection {
      * int, int)} on the current IME after the batch input is over.
      * <strong>Editor authors</strong>, for this to happen you need to
      * make the changes known to the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress.</p>
      *
@@ -776,7 +784,7 @@ public interface InputConnection {
      *
      * <p><strong>Editor authors:</strong> if you never call
      * {@link InputMethodSession#displayCompletions(CompletionInfo[])} or
-     * {@link InputMethodManager#displayCompletions(View, CompletionInfo[])} then
+     * {@link InputMethodManager#displayCompletions(android.view.View, CompletionInfo[])} then
      * a well-behaved IME should never call this on your input
      * connection, but be ready to deal with misbehaving IMEs without
      * crashing.</p>
@@ -787,7 +795,7 @@ public interface InputConnection {
      * int, int)} on the current IME after the batch input is over.
      * <strong>Editor authors</strong>, for this to happen you need to
      * make the changes known to the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress.</p>
      *
@@ -806,7 +814,7 @@ public interface InputConnection {
      * int, int)} on the current IME after the batch input is over.
      * <strong>Editor authors</strong>, for this to happen you need to
      * make the changes known to the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress.</p>
      *
@@ -828,7 +836,7 @@ public interface InputConnection {
      * int, int)} on the current IME after the batch input is over.
      * <strong>Editor authors</strong>, for this to happen you need to
      * make the changes known to the input method by calling
-     * {@link InputMethodManager#updateSelection(View, int, int, int, int)},
+     * {@link InputMethodManager#updateSelection(android.view.View, int, int, int, int)},
      * but be careful to wait until the batch edit is over if one is
      * in progress.</p>
      *
@@ -1192,17 +1200,13 @@ public interface InputConnection {
      */
     int CURSOR_UPDATE_FILTER_TEXT_APPEARANCE = 1 << 6;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(value = {CURSOR_UPDATE_IMMEDIATE, CURSOR_UPDATE_MONITOR}, flag = true,
             prefix = { "CURSOR_UPDATE_" })
     @interface CursorUpdateMode{}
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(value = {CURSOR_UPDATE_FILTER_EDITOR_BOUNDS, CURSOR_UPDATE_FILTER_CHARACTER_BOUNDS,
             CURSOR_UPDATE_FILTER_INSERTION_MARKER, CURSOR_UPDATE_FILTER_VISIBLE_LINE_BOUNDS,

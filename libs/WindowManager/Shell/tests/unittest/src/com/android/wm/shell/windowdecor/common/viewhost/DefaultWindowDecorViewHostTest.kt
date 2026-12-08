@@ -15,11 +15,13 @@
  */
 package com.android.wm.shell.windowdecor.common.viewhost
 
+import android.graphics.Matrix
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper
 import android.view.SurfaceControl
 import android.view.View
 import android.view.WindowManager
+import android.window.WindowContainerToken
 import androidx.test.filters.SmallTest
 import com.android.wm.shell.ShellTestCase
 import com.google.common.truth.Truth.assertThat
@@ -49,10 +51,12 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
         val view = View(context)
 
         windowDecorViewHost.updateView(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = view,
             attrs = WindowManager.LayoutParams(100, 100),
             configuration = context.resources.configuration,
             onDrawTransaction = null,
+            onDrawCallback = null,
         )
 
         assertThat(windowDecorViewHost.viewHostAdapter.isInitialized()).isTrue()
@@ -69,6 +73,7 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
         val syncAttrs = WindowManager.LayoutParams(200, 200)
 
         windowDecorViewHost.updateViewAsync(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = asyncView,
             attrs = asyncAttrs,
             configuration = context.resources.configuration,
@@ -78,10 +83,12 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
         assertThat(windowDecorViewHost.viewHostAdapter.isInitialized()).isFalse()
 
         windowDecorViewHost.updateView(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = syncView,
             attrs = syncAttrs,
             configuration = context.resources.configuration,
             onDrawTransaction = null,
+            onDrawCallback = null,
         )
 
         // Would run coroutine if it hadn't been cancelled.
@@ -104,6 +111,7 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
         val attrs = WindowManager.LayoutParams(100, 100)
 
         windowDecorViewHost.updateViewAsync(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = view,
             attrs = attrs,
             configuration = context.resources.configuration,
@@ -123,12 +131,14 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
 
         val view = View(context)
         windowDecorViewHost.updateViewAsync(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = view,
             attrs = WindowManager.LayoutParams(100, 100),
             configuration = context.resources.configuration,
         )
         val otherView = View(context)
         windowDecorViewHost.updateViewAsync(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = otherView,
             attrs = WindowManager.LayoutParams(100, 100),
             configuration = context.resources.configuration,
@@ -141,15 +151,27 @@ class DefaultWindowDecorViewHostTest : ShellTestCase() {
     }
 
     @Test
+    fun setWindowMatrix_delegatesToViewHostAdapter() = runTest {
+        val windowDecorViewHost = createDefaultViewHost()
+        val matrix = Matrix()
+
+        windowDecorViewHost.setWindowMatrix(matrix)
+
+        verify(windowDecorViewHost.viewHostAdapter).setWindowMatrix(matrix)
+    }
+
+    @Test
     fun release() = runTest {
         val windowDecorViewHost = createDefaultViewHost()
 
         val view = View(context)
         windowDecorViewHost.updateView(
+            taskToken = WindowContainerToken.createProxy("test"),
             view = view,
             attrs = WindowManager.LayoutParams(100, 100),
             configuration = context.resources.configuration,
             onDrawTransaction = null,
+            onDrawCallback = null,
         )
 
         val t = mock(SurfaceControl.Transaction::class.java)

@@ -2,6 +2,8 @@ package com.android.systemui.privacy
 
 import android.app.ActivityManager
 import android.app.AppOpsManager
+import android.companion.virtual.VirtualDevice
+import android.companion.virtual.VirtualDeviceManager
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.location.flags.Flags
@@ -11,6 +13,7 @@ import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
+import com.google.common.truth.Truth.assertThat
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,15 +34,16 @@ class PermissionUsageHelperTest : SysuiTestCase() {
     @get:Rule val mocks = MockitoJUnit.rule()
 
     private val TEST_PKG = "com.test.pkg"
-    private val TEST_UID = 12345
+    private val TEST_UID = UserHandle.getUid(0, 12345)
     private val TEST_PKG_2 = "com.test.pkg2"
-    private val TEST_UID_2 = 54321
+    private val TEST_UID_2 = UserHandle.getUid(0, 54321)
     private val TEST_USER_HANDLE = UserHandle.getUserHandleForUid(TEST_UID)
     private val TEST_DEVICE_ID = "test_device_id"
 
     @Mock private lateinit var mAppOpsManager: AppOpsManager
     @Mock private lateinit var mActivityManager: ActivityManager
     @Mock private lateinit var mLocationManager: LocationManager
+    @Mock private lateinit var mVirtualDeviceManager: VirtualDeviceManager
     @Mock private lateinit var packageManager: PackageManager
 
     private lateinit var mHelper: PermissionUsageHelper
@@ -51,6 +55,13 @@ class PermissionUsageHelperTest : SysuiTestCase() {
         mContext.addMockSystemService(LocationManager::class.java, mLocationManager)
         mContext.setMockPackageManager(packageManager)
         mHelper = PermissionUsageHelper(mContext)
+
+        // Ensure it is a non-system app. A non-system app has no special permission flags.
+        `when`(packageManager.getPermissionFlags(any(), any(), any()))
+            .thenReturn(
+                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
+                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
+            )
     }
 
     @Test
@@ -73,13 +84,6 @@ class PermissionUsageHelperTest : SysuiTestCase() {
 
         `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
             .thenReturn(ops)
-
-        // Ensure it is a non-system app. A non-system app has no special permission flags.
-        `when`(packageManager.getPermissionFlags(any(), any(), any()))
-            .thenReturn(
-                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
-                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
-            )
 
         // Ensure it is a background app by setting the process importance to a background state.
         val processInfo = ActivityManager.RunningAppProcessInfo()
@@ -112,13 +116,6 @@ class PermissionUsageHelperTest : SysuiTestCase() {
 
         `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
             .thenReturn(ops)
-
-        // Ensure it is a non-system app. A non-system app has no special permission flags.
-        `when`(packageManager.getPermissionFlags(any(), any(), any()))
-            .thenReturn(
-                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
-                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
-            )
 
         // Ensure it is a background app by setting the process importance to a background state.
         val processInfo = ActivityManager.RunningAppProcessInfo()
@@ -155,13 +152,6 @@ class PermissionUsageHelperTest : SysuiTestCase() {
 
         `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
             .thenReturn(ops)
-
-        // Ensure it is a non-system app. A non-system app has no special permission flags.
-        `when`(packageManager.getPermissionFlags(any(), any(), any()))
-            .thenReturn(
-                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
-                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
-            )
 
         // Ensure it is a background app by setting the process importance to a background state.
         val processInfo = ActivityManager.RunningAppProcessInfo()
@@ -201,13 +191,6 @@ class PermissionUsageHelperTest : SysuiTestCase() {
 
         `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
             .thenReturn(ops)
-
-        // Ensure it is a non-system app. A non-system app has no special permission flags.
-        `when`(packageManager.getPermissionFlags(any(), any(), any()))
-            .thenReturn(
-                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
-                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
-            )
 
         // Ensure it is a foreground app.
         val processInfo = ActivityManager.RunningAppProcessInfo()
@@ -254,13 +237,6 @@ class PermissionUsageHelperTest : SysuiTestCase() {
         `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
             .thenReturn(listOf(locationPackageOps, micPackageOps))
 
-        // Ensure both are non-system apps
-        `when`(packageManager.getPermissionFlags(any(), any(), any()))
-            .thenReturn(
-                PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_GRANTED or
-                    PackageManager.FLAG_PERMISSION_USER_SENSITIVE_WHEN_DENIED
-            )
-
         // App 1 is background, app 2 is foreground
         val processInfo1 = ActivityManager.RunningAppProcessInfo()
         processInfo1.uid = TEST_UID
@@ -281,5 +257,139 @@ class PermissionUsageHelperTest : SysuiTestCase() {
 
         assertTrue("Mic usage should be present", micUsage != null)
         assertTrue("Mic usage should be active", micUsage!!.isActive())
+    }
+
+    @Test
+    @EnableFlags(
+        Flags.FLAG_LOCATION_INDICATORS_ENABLED,
+        Flags.FLAG_LOCATION_INDICATORS_CURRENT_PROFILE,
+    )
+    fun listContainsLocationForCurrentUserProfile() {
+        val attributedOpEntry = mock(AppOpsManager.AttributedOpEntry::class.java)
+        val recentAccessTime = System.currentTimeMillis() - 5000L
+        `when`(attributedOpEntry.getLastAccessTime(anyInt())).thenReturn(recentAccessTime)
+        `when`(attributedOpEntry.isRunning).thenReturn(false)
+
+        val opEntry =
+            AppOpsManager.OpEntry(
+                AppOpsManager.OP_FINE_LOCATION,
+                AppOpsManager.MODE_ALLOWED,
+                mapOf(null as String? to attributedOpEntry),
+            )
+
+        val packageOps = AppOpsManager.PackageOps(TEST_PKG, TEST_UID, listOf(opEntry))
+        `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
+            .thenReturn(listOf(packageOps))
+
+        val processInfo = ActivityManager.RunningAppProcessInfo()
+        processInfo.uid = TEST_UID
+        processInfo.importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        `when`(mActivityManager.runningAppProcesses).thenReturn(listOf(processInfo))
+
+        val usages = mHelper.getOpUsageDataForIndicatorsByDevice(true, TEST_DEVICE_ID)
+        assertFalse("Usage data should be included for current user profiles", usages.isEmpty())
+    }
+
+    private fun createRunningAudioPackageOps(
+        packageName: String,
+        uid: Int,
+    ): AppOpsManager.PackageOps {
+        val attributedOpEntry = mock(AppOpsManager.AttributedOpEntry::class.java)
+        `when`(attributedOpEntry.isRunning).thenReturn(true)
+        val opEntry =
+            AppOpsManager.OpEntry(
+                AppOpsManager.OP_RECORD_AUDIO,
+                AppOpsManager.MODE_ALLOWED,
+                mapOf(null as String? to attributedOpEntry),
+            )
+        return AppOpsManager.PackageOps(packageName, uid, listOf(opEntry))
+    }
+
+    private fun createProcessInfo(
+        uid: Int,
+        importance: Int = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
+    ): ActivityManager.RunningAppProcessInfo =
+        ActivityManager.RunningAppProcessInfo().apply {
+            this.uid = uid
+            this.importance = importance
+        }
+
+    @Test
+    fun getOpUsageDataForAllDevices_noVirtualDeviceManager_returnsDefaultDeviceUsage() {
+        val packageOps = createRunningAudioPackageOps(TEST_PKG, TEST_UID)
+        `when`(
+                mAppOpsManager.getPackagesForOps(
+                    any(Array<String>::class.java),
+                    eq(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT),
+                )
+            )
+            .thenReturn(listOf(packageOps))
+
+        `when`(mActivityManager.runningAppProcesses).thenReturn(listOf(createProcessInfo(TEST_UID)))
+
+        val usages = mHelper.getOpUsageDataForAllDevices(true)
+        assertThat(usages).hasSize(1)
+        assertThat(usages[0].packageName).isEqualTo(TEST_PKG)
+        assertThat(usages[0].persistentDeviceId)
+            .isEqualTo(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT)
+    }
+
+    @Test
+    fun getOpUsageDataForAllDevices_withVirtualDevices_returnsUsagesAcrossAllDevices() {
+        mContext.addMockSystemService(VirtualDeviceManager::class.java, mVirtualDeviceManager)
+        val virtualDevice = mock(VirtualDevice::class.java)
+        `when`(virtualDevice.persistentDeviceId).thenReturn(TEST_DEVICE_ID)
+        `when`(mVirtualDeviceManager.virtualDevices).thenReturn(listOf(virtualDevice))
+
+        val helper = PermissionUsageHelper(mContext)
+
+        val defaultPackageOps = createRunningAudioPackageOps(TEST_PKG, TEST_UID)
+        val virtualPackageOps = createRunningAudioPackageOps(TEST_PKG_2, TEST_UID_2)
+
+        `when`(
+                mAppOpsManager.getPackagesForOps(
+                    any(Array<String>::class.java),
+                    eq(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT),
+                )
+            )
+            .thenReturn(listOf(defaultPackageOps))
+        `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
+            .thenReturn(listOf(virtualPackageOps))
+
+        `when`(mActivityManager.runningAppProcesses)
+            .thenReturn(listOf(createProcessInfo(TEST_UID), createProcessInfo(TEST_UID_2)))
+
+        val usages = helper.getOpUsageDataForAllDevices(true)
+        assertThat(usages).hasSize(2)
+        assertThat(usages.map { it.packageName }).containsExactly(TEST_PKG, TEST_PKG_2)
+        assertThat(usages.map { it.persistentDeviceId })
+            .containsExactly(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT, TEST_DEVICE_ID)
+    }
+
+    @Test
+    fun getOpUsageDataForAllDevices_virtualDeviceWithNullPersistentDeviceId_ignored() {
+        mContext.addMockSystemService(VirtualDeviceManager::class.java, mVirtualDeviceManager)
+        val virtualDevice = mock(VirtualDevice::class.java)
+        `when`(virtualDevice.persistentDeviceId).thenReturn(null)
+        `when`(mVirtualDeviceManager.virtualDevices).thenReturn(listOf(virtualDevice))
+
+        val helper = PermissionUsageHelper(mContext)
+
+        val defaultPackageOps = createRunningAudioPackageOps(TEST_PKG, TEST_UID)
+        `when`(
+                mAppOpsManager.getPackagesForOps(
+                    any(Array<String>::class.java),
+                    eq(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT),
+                )
+            )
+            .thenReturn(listOf(defaultPackageOps))
+
+        `when`(mActivityManager.runningAppProcesses).thenReturn(listOf(createProcessInfo(TEST_UID)))
+
+        val usages = helper.getOpUsageDataForAllDevices(true)
+        assertThat(usages).hasSize(1)
+        assertThat(usages[0].packageName).isEqualTo(TEST_PKG)
+        assertThat(usages[0].persistentDeviceId)
+            .isEqualTo(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT)
     }
 }

@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -30,17 +31,20 @@ import java.util.Objects;
 
 /**
  * Additional data for a single message extracted from a message view by the Content Capture API.
- * @hide
+ *
+ * @deprecated Use {@link ChatMessageContextData} instead.
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+@Deprecated
 public final class ChatMessageContentCaptureData implements Parcelable {
 
     private final @NonNull String mRawTimeString;
     private final @NonNull String mRawDateString;
     private final @NonNull AutofillId mAutofillId;
 
-    private ChatMessageContentCaptureData(
+    @Hide
+    public ChatMessageContentCaptureData(
             @NonNull String rawTimeString,
             @NonNull String rawDateString,
             @NonNull AutofillId autofillId) {

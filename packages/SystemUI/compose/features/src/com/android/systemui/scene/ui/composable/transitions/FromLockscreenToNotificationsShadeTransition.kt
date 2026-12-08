@@ -19,14 +19,20 @@ package com.android.systemui.scene.ui.composable.transitions
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.reveal.ContainerRevealHaptics
 import com.android.mechanics.behavior.VerticalExpandContainerSpec
+import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 
 fun TransitionBuilder.lockscreenToNotificationsShadeTransition(
     durationScale: Double = 1.0,
     useSharedElementTransitions: Boolean,
     shadeExpansionMotion: VerticalExpandContainerSpec,
     revealHaptics: ContainerRevealHaptics,
+    hideLockscreenContents: Boolean,
 ) {
-    lockscreenFadeOutTransition(durationScale = durationScale)
+    if (hideLockscreenContents) {
+        lockscreenFadeOutTransition(durationScale = durationScale)
+    } else {
+        fractionRange(end = 0.05f) { fade(LockscreenElementKeys.StatusBar) }
+    }
     toNotificationsShadeTransition(
         durationScale = durationScale,
         enableSharedElements = useSharedElementTransitions,

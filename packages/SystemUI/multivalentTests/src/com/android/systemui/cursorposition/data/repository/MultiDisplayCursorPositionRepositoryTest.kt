@@ -16,7 +16,12 @@
 
 package com.android.systemui.cursorposition.data.repository
 
+import android.content.Context
+import android.graphics.PointF
+import android.hardware.input.InputManager
 import android.os.Handler
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
 import android.testing.TestableLooper
 import android.testing.TestableLooper.RunWithLooper
 import android.view.Display.DEFAULT_DISPLAY
@@ -27,6 +32,7 @@ import android.view.InputDevice.SOURCE_TOUCHPAD
 import android.view.MotionEvent
 import androidx.test.filters.SmallTest
 import com.android.app.displaylib.PerDisplayInstanceRepositoryImpl
+import com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.cursorposition.data.model.CursorPosition
 import com.android.systemui.cursorposition.data.repository.SingleDisplayCursorPositionRepositoryImpl.Companion.defaultInputEventListenerBuilder
@@ -52,6 +58,7 @@ import org.mockito.Mock
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
 import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import platform.test.runner.parameterized.ParameterizedAndroidJunit4
@@ -87,7 +94,9 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
         whenever(inputMonitor.getInputReceiver(any(), any(), any())).thenReturn(inputReceiver)
         displayLifecycleManager.displayIds.value = setOf(DEFAULT_DISPLAY, DISPLAY_2)
 
-        underTest = createMultiDisplayCursorPositionRepository { _: String, _: Int -> inputMonitor }
+        underTest = createMultiDisplayCursorPositionRepository { _: String, _: Int, _: Context ->
+            inputMonitor
+        }
     }
 
     private fun createMultiDisplayCursorPositionRepository(
@@ -104,6 +113,7 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
                             listener
                         },
                         inputMonitorBuilder,
+                        context,
                     ),
                 displayLifecycleManager,
                 kosmos.testDispatcher,
@@ -120,6 +130,7 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
     }
 
     @Test
+    @DisableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
     fun getCursorPositionFromDefaultDisplay() = setUpAndRunTest {
         val event = getMotionEvent(x, y, 0)
         listener.onInputEvent(event)
@@ -128,6 +139,17 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun getCursorPositionFromDefaultDisplayWithNewField() = setUpAndRunTest {
+        val event = getMotionEvent(x, y, 0)
+        listener.onInputEvent(event)
+
+        assertThat(emittedCursorPosition)
+            .isEqualTo(CursorPosition(x, y, 0, cursorEventSource, MotionEvent.ACTION_MOVE))
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
     fun getCursorPositionFromAdditionDisplay() = setUpAndRunTest {
         addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL)
 
@@ -138,6 +160,19 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun getCursorPositionFromAdditionDisplayWithNewField() = setUpAndRunTest {
+        addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL)
+
+        val event = getMotionEvent(x, y, DISPLAY_2)
+        listener.onInputEvent(event)
+
+        assertThat(emittedCursorPosition)
+            .isEqualTo(CursorPosition(x, y, DISPLAY_2, cursorEventSource, MotionEvent.ACTION_MOVE))
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
     fun noCursorPositionFromRemovedDisplay() = setUpAndRunTest {
         addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL)
         removeDisplay(DISPLAY_2)
@@ -149,6 +184,19 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun noCursorPositionFromRemovedDisplayWithNewField() = setUpAndRunTest {
+        addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL)
+        removeDisplay(DISPLAY_2)
+
+        val event = getMotionEvent(x, y, DISPLAY_2)
+        listener.onInputEvent(event)
+
+        assertThat(emittedCursorPosition).isEqualTo(null)
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
     fun disposeInputMonitorAndInputReceiver() = setUpAndRunTest {
         addDisplay(DISPLAY_2, TYPE_EXTERNAL)
         removeDisplay(DISPLAY_2)
@@ -158,8 +206,19 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun disposeInputMonitorAndInputReceiverWithNewField() = setUpAndRunTest {
+        addDisplay(DISPLAY_2, TYPE_EXTERNAL)
+        removeDisplay(DISPLAY_2)
+
+        verify(inputMonitor).dispose()
+        verify(inputReceiver).dispose()
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
     fun notThrowExceptionFromInputMonitorBuilder() {
-        val inputMonitorBuilder = InputMonitorBuilder { _: String, _: Int ->
+        val inputMonitorBuilder = InputMonitorBuilder { _: String, _: Int, _: Context ->
             throw IllegalArgumentException()
         }
         underTest = createMultiDisplayCursorPositionRepository(inputMonitorBuilder)
@@ -168,19 +227,50 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
         // No exception is thrown, otherwise it would fail the test
     }
 
-    private fun setUpAndRunTest(block: suspend () -> Unit) =
-        kosmos.runTest {
-            // Add default display before creating cursor repository
-            displayRepository.addDisplays(display(id = DEFAULT_DISPLAY, type = TYPE_INTERNAL))
-
-            backgroundScope.launch {
-                underTest.cursorPositions.collect { emittedCursorPosition = it }
-            }
-            // Run all tasks received by TestHandler to create input monitors
-            testableLooper.processAllMessages()
-
-            block()
+    @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun notThrowExceptionFromInputMonitorBuilderWithNewField() {
+        val inputMonitorBuilder = InputMonitorBuilder { _: String, _: Int, _: Context ->
+            throw IllegalArgumentException()
         }
+        underTest = createMultiDisplayCursorPositionRepository(inputMonitorBuilder)
+
+        setUpAndRunTest { addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL) }
+        // No exception is thrown, otherwise it would fail the test
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    fun propagatesActionDown() = setUpAndRunTest {
+        val event = getMotionEvent(x, y, 0, action = MotionEvent.ACTION_DOWN)
+        listener.onInputEvent(event)
+
+        assertThat(emittedCursorPosition?.action).isEqualTo(MotionEvent.ACTION_DOWN)
+    }
+
+    @Test
+    fun getCursorPositionFromInputManagerOnStart() {
+        val mockInputManager = mock<InputManager>()
+        context.addMockSystemService(InputManager::class.java, mockInputManager)
+        whenever(mockInputManager.getCursorPosition(DISPLAY_2)).thenReturn(PointF(x, y))
+
+        setUpAndRunTest {
+            addDisplay(id = DISPLAY_2, type = TYPE_EXTERNAL)
+            assertThat(emittedCursorPosition)
+                .isEqualTo(CursorPosition(x, y, DISPLAY_2, SOURCE_MOUSE))
+        }
+    }
+
+    private fun setUpAndRunTest(block: suspend () -> Unit) = kosmos.runTest {
+        // Add default display before creating cursor repository
+        displayRepository.addDisplays(display(id = DEFAULT_DISPLAY, type = TYPE_INTERNAL))
+
+        backgroundScope.launch { underTest.cursorPositions.collect { emittedCursorPosition = it } }
+        // Run all tasks received by TestHandler to create input monitors
+        testableLooper.processAllMessages()
+
+        block()
+    }
 
     private suspend fun addDisplay(id: Int, type: Int) {
         displayRepository.addDisplays(display(id = id, type = type))
@@ -192,9 +282,46 @@ class MultiDisplayCursorPositionRepositoryTest(private val cursorEventSource: In
         testableLooper.processAllMessages()
     }
 
-    private fun getMotionEvent(x: Float, y: Float, displayId: Int): MotionEvent {
-        val event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_MOVE, x, y, 0)
-        event.source = cursorEventSource
+    private fun getMotionEvent(
+        x: Float,
+        y: Float,
+        displayId: Int,
+        action: Int = MotionEvent.ACTION_MOVE,
+    ): MotionEvent {
+        val pointerProperties =
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                // Match the logic: FINGER -> TOUCHPAD, else MOUSE
+                toolType =
+                    if (cursorEventSource == SOURCE_TOUCHPAD) {
+                        MotionEvent.TOOL_TYPE_FINGER
+                    } else {
+                        MotionEvent.TOOL_TYPE_MOUSE
+                    }
+            }
+        val pointerCoords =
+            MotionEvent.PointerCoords().apply {
+                this.x = x
+                this.y = y
+            }
+
+        val event =
+            MotionEvent.obtain(
+                0,
+                0,
+                action,
+                1,
+                arrayOf(pointerProperties),
+                arrayOf(pointerCoords),
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                cursorEventSource,
+                0,
+            )
         event.displayId = displayId
         return event
     }

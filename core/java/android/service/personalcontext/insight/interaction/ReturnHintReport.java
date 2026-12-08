@@ -19,6 +19,7 @@ package android.service.personalcontext.insight.interaction;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.SystemApi;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -41,7 +42,6 @@ import java.util.List;
  * <p>Typically this is handed off to another piece of code that uses it to look up additional data.
  * Once the lookup is complete, the new data is encapsulated in one or more {@link ContextHint}s
  * and sent back via {@link PersonalContextManager#publishTriggeringHint(ReturnHintReport, List)}.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -49,10 +49,18 @@ public final class ReturnHintReport implements Parcelable {
     private final InsightReferenceHint mInsightReferenceHint;
     private final List<RenderToken> mRenderTokens;
 
-    /** @hide */
+    @Hide
     public ReturnHintReport(@NonNull ActionableInsight insight) {
         mInsightReferenceHint = new InsightReferenceHint(insight);
         mRenderTokens = new ArrayList<>(requireNonNull(insight.getRenderTokens()));
+    }
+
+    @Hide
+    public ReturnHintReport(
+            @NonNull InsightReferenceHint insightReferenceHint,
+            @NonNull List<RenderToken> renderTokens) {
+        mInsightReferenceHint = requireNonNull(insightReferenceHint);
+        mRenderTokens = new ArrayList<>(requireNonNull(renderTokens));
     }
 
     private ReturnHintReport(@NonNull Parcel in) {
@@ -87,12 +95,12 @@ public final class ReturnHintReport implements Parcelable {
         }
     };
 
-    /** @hide */
+    @Hide
     public InsightReferenceHint getInsightReferenceHint() {
         return mInsightReferenceHint;
     }
 
-    /** @hide */
+    @Hide
     public List<RenderToken> getRenderTokens() {
         return mRenderTokens;
     }

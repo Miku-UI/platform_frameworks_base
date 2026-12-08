@@ -17,6 +17,7 @@
 package android.view.inputmethod;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -79,6 +80,7 @@ import java.util.List;
  * @attr ref android.R.styleable#InputMethod_showInInputMethodPicker
  * @attr ref android.R.styleable#InputMethod_configChanges
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class InputMethodInfo implements Parcelable {
 
     /**
@@ -100,7 +102,6 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Maximal length of a component name
-     * @hide
      */
     @TestApi
     public static final int COMPONENT_NAME_MAX_LENGTH = 1000;
@@ -108,7 +109,6 @@ public final class InputMethodInfo implements Parcelable {
     /**
      * The maximum amount of IMEs that are loaded per package (in order).
      * If a package contains more IMEs, they will be ignored and cannot be enabled.
-     * @hide
      */
     @TestApi
     @SuppressLint("MinMaxConstant")
@@ -245,8 +245,8 @@ public final class InputMethodInfo implements Parcelable {
      *         {@link ComponentName#flattenToShortString()} for this purpose (and it is already
      *         unrealistic to switch to a different scheme as it is already implicitly assumed in
      *         many places).
-     * @hide
      */
+    @Hide
     public static String computeId(@NonNull ResolveInfo service) {
         final ServiceInfo si = service.serviceInfo;
         return new ComponentName(si.packageName, si.name).flattenToShortString();
@@ -271,8 +271,8 @@ public final class InputMethodInfo implements Parcelable {
      * @param service The ResolveInfo returned from the package manager about
      * this input method's component.
      * @param additionalSubtypes additional subtypes being added to this InputMethodInfo
-     * @hide
      */
+    @Hide
     public InputMethodInfo(Context context, ResolveInfo service,
             List<InputMethodSubtype> additionalSubtypes)
             throws XmlPullParserException, IOException {
@@ -510,9 +510,7 @@ public final class InputMethodInfo implements Parcelable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public InputMethodInfo(@NonNull InputMethodInfo source,
             @NonNull List<InputMethodSubtype> additionalSubtypes) {
         mId = source.mId;
@@ -590,7 +588,6 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Test API for creating a built-in input method to verify stylus handwriting.
-     * @hide
      */
     @TestApi
     @FlaggedApi(Flags.FLAG_CONNECTIONLESS_HANDWRITING)
@@ -611,7 +608,6 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Temporary API for creating a built-in input method for test.
-     * @hide
      */
     @TestApi
     public InputMethodInfo(@NonNull String packageName, @NonNull String className,
@@ -631,8 +627,8 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Temporary API for creating a built-in input method for test.
-     * @hide
      */
+    @Hide
     public InputMethodInfo(ResolveInfo ri, boolean isAuxIme,
             String settingsActivity, List<InputMethodSubtype> subtypes, int isDefaultResId,
             boolean forceDefault) {
@@ -648,8 +644,8 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Temporary API for creating a built-in input method for test.
-     * @hide
      */
+    @Hide
     public InputMethodInfo(ResolveInfo ri, boolean isAuxIme, String settingsActivity,
             List<InputMethodSubtype> subtypes, int isDefaultResId, boolean forceDefault,
             boolean supportsSwitchingToNextInputMethod, boolean isVrOnly) {
@@ -665,8 +661,8 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Temporary API for creating a built-in input method for test.
-     * @hide
      */
+    @Hide
     public InputMethodInfo(ResolveInfo ri, boolean isAuxIme, String settingsActivity,
             @Nullable String languageSettingsActivity, List<InputMethodSubtype> subtypes,
             int isDefaultResId, boolean forceDefault,
@@ -793,15 +789,14 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Returns true if IME supports VR mode only.
-     * @hide
      */
+    @Hide
     public boolean isVrOnly() {
         return mIsVrOnly;
     }
 
     /**
      * Returns true if IME supports only virtual devices.
-     * @hide
      */
     @SystemApi
     public boolean isVirtualDeviceOnly() {
@@ -835,8 +830,8 @@ public final class InputMethodInfo implements Parcelable {
 
     /**
      * Return whether or not this ime is a default ime or not.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public boolean isDefault(Context context) {
         if (mForceDefault) {
@@ -918,7 +913,7 @@ public final class InputMethodInfo implements Parcelable {
      * {@link android.R.styleable#InputMethod_languageSettingsActivity} is not defined, tries to
      * fall back to the IME general settings activity. If
      * {@link android.R.styleable#InputMethod_settingsActivity} is also not defined,
-     * returns {code null}.
+     * returns {@code null}.
      *
      * <p>To launch IME language settings, use this method to get the {@link Intent} to launch
      * the IME language settings activity.</p>
@@ -996,32 +991,30 @@ public final class InputMethodInfo implements Parcelable {
     }
 
     /**
-     * @hide
      * @return {@code true} if the IME is a trusted system component (e.g. pre-installed)
      */
+    @Hide
     public boolean isSystem() {
         return (mService.serviceInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean isAuxiliaryIme() {
         return mIsAuxIme;
     }
 
     /**
      * @return true if this input method supports ways to switch to a next input method.
-     * @hide
      */
+    @Hide
     public boolean supportsSwitchingToNextInputMethod() {
         return mSupportsSwitchingToNextInputMethod;
     }
 
     /**
      * @return true if this input method supports inline suggestions.
-     * @hide
      */
+    @Hide
     public boolean isInlineSuggestionsEnabled() {
         return mInlineSuggestionsEnabled;
     }
@@ -1029,8 +1022,8 @@ public final class InputMethodInfo implements Parcelable {
     /**
      * Returns {@code true} if this input method supports inline suggestions when touch exploration
      * is enabled.
-     * @hide
      */
+    @Hide
     public boolean supportsInlineSuggestionsWithTouchExploration() {
         return mSupportsInlineSuggestionsWithTouchExploration;
     }
@@ -1114,9 +1107,8 @@ public final class InputMethodInfo implements Parcelable {
      *     {@link MetadataReadBytesTracker} ensures that the cumulative size of all attributes
      *     does not exceed {@link #MAX_METADATA_SIZE_BYTES}.
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final class TypedArrayWrapper implements AutoCloseable {
         /** The underlying {@link TypedArray} to read from. */
@@ -1239,7 +1231,7 @@ public final class InputMethodInfo implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final class MetadataReadBytesTracker {
         private int mRemainingBytes = MAX_METADATA_SIZE_BYTES;

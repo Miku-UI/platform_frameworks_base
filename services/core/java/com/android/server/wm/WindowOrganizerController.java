@@ -55,7 +55,6 @@ import static android.window.WindowContainerTransaction.Change.CHANGE_FORCE_TRAN
 import static android.window.WindowContainerTransaction.Change.CHANGE_HANDLE_PACKAGE_UPDATE;
 import static android.window.WindowContainerTransaction.Change.CHANGE_HIDDEN;
 import static android.window.WindowContainerTransaction.Change.CHANGE_INTERCEPT_BACK_PRESSED;
-import static android.window.WindowContainerTransaction.Change.CHANGE_LAUNCH_NEXT_TO_BUBBLE;
 import static android.window.WindowContainerTransaction.Change.CHANGE_RELATIVE_BOUNDS;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_ADD_INSETS_FRAME_PROVIDER;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_ADD_TASK_FRAGMENT_OPERATION;
@@ -63,9 +62,8 @@ import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_CHILDREN_TASKS_REPARENT;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_CLEAR_ADJACENT_ROOTS;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_CONTINUE_PACKAGE_UPDATE;
-import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_BOUNDS_FOR_CHILDREN;
-import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_FINISH_ACTIVITY;
+import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_FOCUS_TOP_TASK;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_LAUNCH_TASK;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_MOVE_PIP_ACTIVITY_TO_PINNED_TASK;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_PENDING_INTENT;
@@ -86,7 +84,6 @@ import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_LAUNCH_ROOT;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_PRESERVE_LEAF_TASK_IF_RELAUNCH;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_REPARENT_LEAF_TASK_IF_RELAUNCH;
-import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_REPARENT_LEAF_TASK_IF_RELAUNCH_FROM_HOME;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_SAFE_REGION_BOUNDS;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_SYSTEM_BAR_VISIBILITY_OVERRIDE;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_START_SHORTCUT;
@@ -293,33 +290,12 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                  */
                 final BLASTSyncEngine.SyncGroup syncGroup = prepareSyncWithOrganizer(callback);
                 final int syncId = syncGroup.mSyncId;
-                if (mTransitionController.isShellTransitionsEnabled()) {
-                    mTransitionController.startLegacySyncOrQueue(syncGroup, (deferred) -> {
-                        applyTransaction(t, syncId, mService.mChainTracker.startLegacy(
-                                "applySyncLegacy"), caller, deferred);
-                        mService.mChainTracker.end();
-                        setSyncReady(syncId);
-                    });
-                } else {
-                    if (!mService.mWindowManager.mSyncEngine.hasActiveSync()) {
-                        mService.mWindowManager.mSyncEngine.startSyncSet(syncGroup);
-                        applyTransaction(t, syncId, mService.mChainTracker.startLegacy(
-                                "applySyncLegacy"), caller);
-                        mService.mChainTracker.end();
-                        setSyncReady(syncId);
-                    } else {
-                        // Because the BLAST engine only supports one sync at a time, queue the
-                        // transaction.
-                        mService.mWindowManager.mSyncEngine.queueSyncSet(
-                                () -> mService.mWindowManager.mSyncEngine.startSyncSet(syncGroup),
-                                () -> {
-                                    applyTransaction(t, syncId, mService.mChainTracker.startLegacy(
-                                            "applySyncLegacy"), caller);
-                                    mService.mChainTracker.end();
-                                    setSyncReady(syncId);
-                                });
-                    }
-                }
+                mTransitionController.startLegacySyncOrQueue(syncGroup, (deferred) -> {
+                    applyTransaction(t, syncId, mService.mChainTracker.startLegacy(
+                            "applySyncLegacy"), caller, deferred);
+                    mService.mChainTracker.end();
+                    setSyncReady(syncId);
+                });
                 return syncId;
             }
         } finally {
@@ -566,14 +542,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
         final CallerInfo caller = new CallerInfo();
         final long ident = Binder.clearCallingIdentity();
         try {
-            if (!mTransitionController.isShellTransitionsEnabled()) {
-                // No need to worry about transition when Shell transition is not enabled.
-                applyTransaction(wct, -1 /* syncId */,
-                        mService.mChainTracker.startLegacy("legacyTFTransact"), caller);
-                mService.mChainTracker.end();
-                return;
-            }
-
             // Currently, application of wct can span multiple looper loops (ie. waitAsyncStart),
             // so need a condition to ensure that it finishes applying.
             final Transition.ReadyCondition wctApplied = new Transition.ReadyCondition(
@@ -656,11 +624,17 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
      * that doesn't mean they should all be manipulable by other processes. This will filter out
      * (and warn about) any containers that are not organized.
      */
-    private void sanitizeTransaction(@NonNull WindowContainerTransaction t) {
+    private void sanitizeTransaction(
+            @NonNull WindowContainerTransaction t, @NonNull CallerInfo caller) {
         final Iterator<Map.Entry<IBinder, WindowContainerTransaction.Change>> entries =
                 t.getChanges().entrySet().iterator();
         while (entries.hasNext()) {
             final Map.Entry<IBinder, WindowContainerTransaction.Change> entry = entries.next();
+            final SurfaceControl.Transaction boundsChangeTx =
+                    entry.getValue().getBoundsChangeTransaction();
+            if (boundsChangeTx != null) {
+                boundsChangeTx.sanitize(caller.mPid, caller.mUid);
+            }
             final WindowContainer wc = WindowContainer.fromBinder(entry.getKey());
             if (wc == null || wc.isOrganized()) continue;
             final String report = "Attempting to externally change a non-organized container: "
@@ -704,7 +678,7 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
             @NonNull ActionChain chain, @NonNull CallerInfo caller) {
         int effects = TRANSACT_EFFECTS_NONE;
         ProtoLog.v(WM_DEBUG_WINDOW_ORGANIZER, "Apply window transaction, syncId=%d", syncId);
-        sanitizeTransaction(t);
+        sanitizeTransaction(t, caller);
         mService.deferWindowLayout();
         mService.mTaskSupervisor.beginDeferResume();
         boolean deferResume = true;
@@ -807,7 +781,7 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 }
 
                 int containerEffect = applyWindowContainerChange(wc, entry.getValue(),
-                        t.getErrorCallbackToken(), chain);
+                        t.getErrorCallbackToken(), chain, caller);
                 effects |= containerEffect;
 
                 if (forceHiddenForPip) {
@@ -832,16 +806,10 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
             if (transition != null && transition.applyDisplayContentClearIfNeeded()) {
                 effects |= TRANSACT_EFFECTS_LIFECYCLE;
             }
-            if (Flags.deferResumeEndBeforeEnsureActivityConfigurationBugfix()) {
-                mService.mTaskSupervisor.endDeferResume();
-                deferResume = false;
-            }
+            mService.mTaskSupervisor.endDeferResume();
+            deferResume = false;
             if ((effects & TRANSACT_EFFECTS_LIFECYCLE) != 0) {
                 mService.mTaskSupervisor.setDeferRootVisibilityUpdate(false /* deferUpdate */);
-                if (!Flags.deferResumeEndBeforeEnsureActivityConfigurationBugfix()) {
-                    mService.mTaskSupervisor.endDeferResume();
-                    deferResume = false;
-                }
                 // Already calls ensureActivityConfig
                 mService.mRootWindowContainer.ensureActivitiesVisible();
                 mService.mRootWindowContainer.resumeFocusedTasksTopActivities();
@@ -1037,12 +1005,19 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
     }
 
     private int applyTaskChanges(Task tr, WindowContainerTransaction.Change c,
-            @NonNull ActionChain chain) {
-        final SurfaceControl.Transaction t = c.getBoundsChangeTransaction();
+            @NonNull ActionChain chain, @NonNull CallerInfo caller) {
+        final SurfaceControl.Transaction bct = c.getBoundsChangeTransaction();
         // Check bounds change transaction at the beginning because it may pause updating window
         // surface position. Then the following changes won't apply intermediate position.
-        if (t != null) {
-            tr.setMainWindowSizeChangeTransaction(t);
+        if (bct != null) {
+            bct.sanitize(caller.mPid, caller.mUid);
+            tr.setMainWindowSizeChangeTransaction(bct);
+        }
+
+        final SurfaceControl.Transaction wdt = c.getWindowDecorationTransaction();
+        if (wdt != null) {
+            wdt.sanitize(caller.mPid, caller.mUid);
+            tr.mWmService.mDragResizingSynchronizer.onWindowDecorationDrawn(tr, c.getSeqId(), wdt);
         }
 
         int effects = applyChanges(tr, c);
@@ -1058,9 +1033,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
             }
         }
 
-        if ((c.getChangeMask() & CHANGE_LAUNCH_NEXT_TO_BUBBLE) != 0) {
-            tr.mLaunchNextToBubble = c.getLaunchNextToBubble();
-        }
 
         if ((c.getChangeMask() & WindowContainerTransaction.Change.CHANGE_DRAG_RESIZING) != 0) {
             tr.setDragResizing(c.getDragResizing());
@@ -1300,13 +1272,16 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 if (task.isVisibleRequested() || task.isVisible()) {
                     effects |= TRANSACT_EFFECTS_LIFECYCLE;
                 }
+                final int callingUid = caller.mUid;
+                final int callingPid = caller.mPid;
                 if (task.isLeafTask()) {
                     mService.mTaskSupervisor
                             .removeTask(task, killProcess,
                                     /* removeFromRecents= */ removeFromRecents,
-                                    "remove-task-through-hierarchyOp");
+                                    "remove-task-through-hierarchyOp",
+                                    callingUid, callingPid, null);
                 } else {
-                    mService.mTaskSupervisor.removeRootTask(task);
+                    mService.mTaskSupervisor.removeRootTask(task, callingUid, callingPid);
                 }
                 break;
             }
@@ -1322,7 +1297,8 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                     effects |= TRANSACT_EFFECTS_LIFECYCLE;
                 }
                 // Removes its leaves, but not itself.
-                mService.mTaskSupervisor.removeRootTask(task);
+                mService.mTaskSupervisor.removeRootTask(task, caller.mUid,
+                        caller.mPid);
                 // Now that the root has no leaves, remove it too. .
                 task.remove(true /* withTransition */, "remove-root-task-through-hierarchyOp");
                 break;
@@ -1403,9 +1379,12 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 launchOpts.remove(WindowContainerTransaction.HierarchyOp.LAUNCH_KEY_TASK_ID);
                 final SafeActivityOptions safeOptions =
                         SafeActivityOptions.fromBundle(launchOpts, caller.mPid, caller.mUid);
-                effects |= TRANSACT_EFFECTS_LIFECYCLE;
-                waitAsyncStart(() -> mService.mTaskSupervisor.startActivityFromRecents(
-                        caller.mPid, caller.mUid, taskId, safeOptions));
+                final int result = waitAsyncStart(() ->
+                        mService.mTaskSupervisor.startActivityFromRecents(
+                                caller.mPid, caller.mUid, taskId, safeOptions));
+                if (isStartResultSuccessful(result)) {
+                    effects |= TRANSACT_EFFECTS_LIFECYCLE;
+                }
                 break;
             }
             case HIERARCHY_OP_TYPE_APP_COMPAT_REACHABILITY: {
@@ -1747,26 +1726,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 task.setReparentLeafTaskIfRelaunch(hop.isReparentLeafTaskIfRelaunch());
                 break;
             }
-            case HIERARCHY_OP_TYPE_SET_REPARENT_LEAF_TASK_IF_RELAUNCH_FROM_HOME: {
-                final WindowContainer container = WindowContainer.fromBinder(hop.getContainer());
-                final Task task = container != null ? container.asTask() : null;
-                if (task == null || !task.isAttached()) {
-                    Slog.e(TAG, "Attempt to operate on unknown or detached container: "
-                            + container);
-                    break;
-                }
-                if (!task.mCreatedByOrganizer) {
-                    throw new UnsupportedOperationException(
-                            "Cannot set reparent leaf task flag on non-organized task : " + task);
-                }
-                if (!task.isRootTask()) {
-                    throw new UnsupportedOperationException(
-                            "Cannot set reparent leaf task flag on non-root task : " + task);
-                }
-                task.setReparentLeafTaskIfRelaunchFromHome(
-                        hop.isReparentLeafTaskIfRelaunchFromHome());
-                break;
-            }
             case HIERARCHY_OP_TYPE_SET_IS_TRIMMABLE: {
                 final WindowContainer container = WindowContainer.fromBinder(hop.getContainer());
                 final Task task = container != null ? container.asTask() : null;
@@ -1822,26 +1781,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 }
                 break;
             }
-            case HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_BOUNDS_FOR_CHILDREN: {
-                final WindowContainer<?> container = WindowContainer.fromBinder(hop.getContainer());
-                if (container == null || !container.isAttached()) {
-                    Slog.e(TAG, "Attempt to operate on unknown or detached container: "
-                            + container);
-                    break;
-                }
-                final Task task = container.asTask();
-                if (task == null) {
-                    Slog.e(TAG, "Cannot disallow override bounds for children on a non-task: "
-                            + container);
-                    break;
-                }
-
-                if (task.setDisallowOverrideBoundsForChildren(
-                        hop.getDisallowOverrideBoundsForChildren()) != BOUNDS_CHANGE_NONE) {
-                    effects |= TRANSACT_EFFECTS_LIFECYCLE;
-                }
-                break;
-            }
             case HIERARCHY_OP_TYPE_CONTINUE_PACKAGE_UPDATE: {
                 final WindowContainer container = WindowContainer.fromBinder(hop.getContainer());
                 final Task task = container != null ? container.asTask() : null;
@@ -1851,26 +1790,6 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                     break;
                 }
                 task.continuePackageUpdate();
-                break;
-            }
-            case HIERARCHY_OP_TYPE_DISALLOW_OVERRIDE_WINDOWING_MODE_FOR_CHILDREN: {
-                final WindowContainer<?> container = WindowContainer.fromBinder(hop.getContainer());
-                if (container == null || !container.isAttached()) {
-                    Slog.e(TAG, "Attempt to operate on unknown or detached container: "
-                            + container);
-                    break;
-                }
-                final Task task = container.asTask();
-                if (task == null) {
-                    Slog.e(TAG, "Cannot disallow override windowing mode for children on "
-                            + "a non-task: " + container);
-                    break;
-                }
-
-                if (task.setDisallowOverrideWindowingModeForChildren(
-                        hop.getDisallowOverrideWindowingModeForChildren())) {
-                    effects |= TRANSACT_EFFECTS_LIFECYCLE;
-                }
                 break;
             }
             case HIERARCHY_OP_TYPE_SET_ANIMATION_DELEGATE: {
@@ -1885,6 +1804,14 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                     break;
                 }
                 transition.mRemoteDelegate = IApplicationThread.Stub.asInterface(appThread);
+                break;
+            }
+            case HIERARCHY_OP_TYPE_FOCUS_TOP_TASK: {
+                if (Flags.fixFocusTopTaskLeak()) {
+                    final int displayId = hop.getDisplayId();
+                    mService.focusTopTask(displayId, chain.getTransition());
+                }
+                break;
             }
         }
         return effects;
@@ -2029,17 +1956,15 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 secondaryTaskFragment.setDelayLastActivityRemoval(adjacentParams != null
                         && adjacentParams.shouldDelaySecondaryLastActivityRemoval());
 
-                if (Flags.fixTfAdjacentFocus()) {
-                    final ActivityRecord focusedApp = taskFragment.getDisplayContent().mFocusedApp;
-                    final TaskFragment focusedTaskFragment = focusedApp != null
-                            ? focusedApp.getTaskFragment()
-                            : null;
-                    if (focusedTaskFragment == taskFragment
-                            || focusedTaskFragment == secondaryTaskFragment) {
-                        // The focused window may change due to this adjacency change.
-                        mService.mWindowManager.updateFocusedWindowLocked(UPDATE_FOCUS_NORMAL,
-                                true /*updateInputWindows*/);
-                    }
+                final ActivityRecord focusedApp = taskFragment.getDisplayContent().mFocusedApp;
+                final TaskFragment focusedTaskFragment = focusedApp != null
+                        ? focusedApp.getTaskFragment()
+                        : null;
+                if (focusedTaskFragment == taskFragment
+                        || focusedTaskFragment == secondaryTaskFragment) {
+                    // The focused window may change due to this adjacency change.
+                    mService.mWindowManager.updateFocusedWindowLocked(UPDATE_FOCUS_NORMAL,
+                            true /*updateInputWindows*/);
                 }
                 break;
             }
@@ -2065,7 +1990,7 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 if (wasFocusedInAdjacent) {
                     if (!focusedTaskFragment.shouldBeVisible(null /* starting */)) {
                         focusedTaskFragment.getDisplayContent().setFocusedApp(null /* newFocus */);
-                    } else if (Flags.fixTfAdjacentFocus()) {
+                    } else {
                         // The focused window may change due to this adjacency change.
                         mService.mWindowManager.updateFocusedWindowLocked(UPDATE_FOCUS_NORMAL,
                                 true /*updateInputWindows*/);
@@ -2214,30 +2139,28 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
                 break;
             }
             case OP_TYPE_SET_DECOR_SURFACE_BOOSTED: {
-                if (Flags.activityEmbeddingInteractiveDividerFlag()) {
-                    final Task task = taskFragment.getTask();
-                    if (task == null) {
-                        break;
-                    }
-                    final SurfaceControl.Transaction clientTransaction =
-                            operation.getSurfaceTransaction();
-                    if (clientTransaction != null) {
-                        // Sanitize the client transaction. sanitize() silently removes invalid
-                        // operations and does not throw or provide signal about whether there are
-                        // any invalid operations.
-                        clientTransaction.sanitize(caller.mPid, caller.mUid);
-                    }
-
-                    task.requestDecorSurfaceBoosted(
-                            taskFragment,
-                            operation.getBooleanValue() /* isBoosted */,
-                            clientTransaction);
-
-                    // The decor surface boost/unboost must be applied after the transition is
-                    // completed. Otherwise, the decor surface could be moved before Shell completes
-                    // the transition, causing flicker.
-                    runAfterTransition(chain.getTransition(), task::commitDecorSurfaceBoostedState);
+                final Task task = taskFragment.getTask();
+                if (task == null) {
+                    break;
                 }
+                final SurfaceControl.Transaction clientTransaction =
+                        operation.getSurfaceTransaction();
+                if (clientTransaction != null) {
+                    // Sanitize the client transaction. sanitize() silently removes invalid
+                    // operations and does not throw or provide signal about whether there are
+                    // any invalid operations.
+                    clientTransaction.sanitize(caller.mPid, caller.mUid);
+                }
+
+                task.requestDecorSurfaceBoosted(
+                        taskFragment,
+                        operation.getBooleanValue() /* isBoosted */,
+                        clientTransaction);
+
+                // The decor surface boost/unboost must be applied after the transition is
+                // completed. Otherwise, the decor surface could be moved before Shell completes
+                // the transition, causing flicker.
+                runAfterTransition(chain.getTransition(), task::commitDecorSurfaceBoostedState);
                 break;
             }
             case OP_TYPE_SET_PINNED: {
@@ -2654,12 +2577,12 @@ class WindowOrganizerController extends IWindowOrganizerController.Stub
 
     private int applyWindowContainerChange(WindowContainer wc,
             WindowContainerTransaction.Change c, @Nullable IBinder errorCallbackToken,
-            @NonNull ActionChain chain) {
+            @NonNull ActionChain chain, @NonNull CallerInfo caller) {
         sanitizeWindowContainer(wc);
         if (wc.asDisplayArea() != null) {
             return applyDisplayAreaChanges(wc.asDisplayArea(), c);
         } else if (wc.asTask() != null) {
-            return applyTaskChanges(wc.asTask(), c, chain);
+            return applyTaskChanges(wc.asTask(), c, chain, caller);
         } else if (wc.asTaskFragment() != null && wc.asTaskFragment().isEmbedded()) {
             return applyTaskFragmentChanges(wc.asTaskFragment(), c, errorCallbackToken);
         } else {

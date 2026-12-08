@@ -18,21 +18,25 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_label" msgid="4470785958457506021">"Xestor de dispositivos complementarios"</string>
     <string name="confirmation_title" msgid="2244241995958340998">"Queres permitir que a aplicación &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; acceda ao dispositivo &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="message_discovery_soft_timeout" msgid="473346859407859161">"Cómpre que este <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> teña activada a conexión <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> e que estea preto do <xliff:g id="PROFILE_NAME">%3$s</xliff:g>."</string>
+    <string name="message_discovery_soft_timeout" msgid="6412923886025453755">"Cómpre que este dispositivo (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>) teña activada a conexión <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> e que estea preto destoutro (<xliff:g id="PROFILE_NAME_POSSESSIVE">%3$s</xliff:g>)."</string>
     <string name="message_discovery_hard_timeout" msgid="677514663495711424">"Non se atopou ningún dispositivo. Téntao de novo máis tarde."</string>
-    <string name="discovery_bluetooth" msgid="5693557668470016164">"Bluetooth"</string>
-    <string name="discovery_wifi" msgid="1551782459721758773">"Wifi"</string>
-    <string name="discovery_mixed" msgid="7071466134150760127">"Bluetooth e wifi"</string>
-    <string name="profile_name_watch" msgid="576290739483672360">"reloxo"</string>
+    <string name="discovery_bluetooth" msgid="6829463461977970286">"Bluetooth e localización"</string>
+    <string name="discovery_wifi" msgid="203079717036368373">"Wifi e localización"</string>
+    <string name="discovery_mixed" msgid="5090043863840050277">"Bluetooth, wifi e localización"</string>
+    <string name="profile_name_watch" msgid="8908790865722968970">"un reloxo"</string>
+    <string name="profile_name_watch_possessive" msgid="9098859583374977853">"o teu reloxo"</string>
     <string name="chooser_title_non_profile" msgid="6035023914517087400">"Escolle un dispositivo para que o xestione a aplicación &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;"</string>
-    <string name="chooser_title" msgid="2235819929238267637">"Escolle o <xliff:g id="PROFILE_NAME">%1$s</xliff:g> que queiras configurar"</string>
-    <string name="single_device_title" msgid="4199861437545438606">"Buscando <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
+    <string name="chooser_title" msgid="7103215193250597865">"Escoller <xliff:g id="PROFILE_NAME">%1$s</xliff:g> para configuralo"</string>
+    <string name="single_device_title" msgid="8323880259368823570">"Buscando <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
     <string name="summary_watch" msgid="8134580124808507407">"Esta aplicación poderá sincronizar información (por exemplo, o nome de quen chama) e acceder a estes permisos do dispositivo (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>)"</string>
-    <string name="profile_name_fitness_tracker" msgid="3107192493390199691">"monitor de forma física"</string>
+    <string name="profile_name_fitness_tracker" msgid="7142684543012588220">"un monitor de actividade"</string>
+    <string name="profile_name_fitness_tracker_possessive" msgid="2585639986464863858">"o teu monitor de actividade"</string>
     <string name="confirmation_title_glasses" msgid="8288346850537727333">"Queres permitir que &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; xestione o dispositivo (&lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;)?"</string>
-    <string name="profile_name_glasses" msgid="3506504967216601277">"dispositivo"</string>
+    <string name="profile_name_glasses" msgid="8488394059007275998">"lentes"</string>
+    <string name="profile_name_glasses_possessive" msgid="893948226442469725">"as túas lentes"</string>
     <string name="summary_glasses" msgid="5469208629679579157">"Esta aplicación poderá acceder a estes permisos do dispositivo (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>)"</string>
-    <string name="profile_name_medical" msgid="5617160509499466400">"produto sanitario"</string>
+    <string name="profile_name_medical" msgid="2430189417021222794">"un dispositivo médico"</string>
+    <string name="profile_name_medical_possessive" msgid="5938871981810330748">"o teu dispositivo médico"</string>
     <string name="title_app_streaming" msgid="237666000400427614">"Queres permitir que &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; emita aplicacións e funcións do sistema entre o teu dispositivo (<xliff:g id="DEVICE_TYPE">%2$s</xliff:g>) e outro aparello &lt;strong&gt;(<xliff:g id="DEVICE_NAME">%3$s</xliff:g>)&lt;/strong&gt;?"</string>
     <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> dará os seguintes permisos:"</string>
     <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> solicita permiso en nome do dispositivo (<xliff:g id="DEVICE_NAME">%2$s</xliff:g>) para emitir aplicacións e funcións do sistema entre os teus aparellos"</string>
@@ -45,11 +49,13 @@
     <string name="helper_summary_nearby_device_streaming" msgid="4712712177819370967">"<xliff:g id="APP_NAME">%1$s</xliff:g> está solicitando permiso en nome dun dispositivo (<xliff:g id="DEVICE_NAME">%2$s</xliff:g>) para emitir aplicacións do seguinte aparello: <xliff:g id="DEVICE_TYPE">%3$s</xliff:g>"</string>
     <string name="title_virtual_device" msgid="6556338763070329395">"Queres permitir que &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; emita audio e funcións do sistema entre o teu dispositivo (<xliff:g id="DEVICE_TYPE">%3$s</xliff:g>) e outro aparello &lt;strong&gt;(<xliff:g id="DEVICE_NAME">%2$s</xliff:g>)&lt;/strong&gt;?"</string>
     <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> dará os seguintes permisos:"</string>
-    <string name="profile_name_generic" msgid="6851028682723034988">"dispositivo"</string>
+    <string name="profile_name_generic" msgid="9037971213437655561">"un dispositivo"</string>
+    <string name="profile_name_generic_possessive" msgid="2842026347988759159">"o teu dispositivo"</string>
     <string name="summary_generic" msgid="1761976003668044801">"Esta aplicación poderá sincronizar información (por exemplo, o nome de quen chama) entre o teléfono e o dispositivo escollido"</string>
     <string name="summary_generic_with_remote_ai_capability" msgid="5053633566439056634">"Permite que &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; sincronice información (por exemplo, a de quen chama) e execute accións intelixentes desde o teu dispositivo (<xliff:g id="DEVICE_TYPE">%2$s</xliff:g>)"</string>
     <string name="summary_with_permissions_and_remote_ai_capability" msgid="5240771314596527096">"Permite que &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; sincronice información (por exemplo, a de quen chama) e execute accións intelixentes desde o teu dispositivo (<xliff:g id="DEVICE_TYPE">%2$s</xliff:g>)"</string>
     <string name="consent_yes" msgid="8344487259618762872">"Permitir"</string>
+    <string name="consent_confirm" msgid="6864700274115125956">"Confirmar"</string>
     <string name="consent_no" msgid="2640796915611404382">"Non permitir"</string>
     <string name="consent_cancel" msgid="5655005528379285841">"Cancelar"</string>
     <string name="consent_back" msgid="2560683030046918882">"Atrás"</string>
@@ -70,9 +76,9 @@
     <string name="permission_media_routing_control" msgid="5498639511586715253">"Cambiar a saída multimedia"</string>
     <string name="permission_storage" msgid="6831099350839392343">"Fotos e contido multimedia"</string>
     <string name="permission_notifications" msgid="4099418516590632909">"Notificacións"</string>
-    <string name="permission_app_streaming" msgid="4488910074894929222">"Replicar a pantalla e reproducir aplicacións"</string>
+    <string name="permission_app_streaming" msgid="4488910074894929222">"Duplicar a pantalla e reproducir aplicacións"</string>
     <string name="permission_create_virtual_device" msgid="1102905050922460040">"Reproducir os datos en: <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
-    <string name="permission_add_mirror_display" msgid="3743433250535606288">"Replicar a túa pantalla"</string>
+    <string name="permission_add_mirror_display" msgid="3743433250535606288">"Duplicar a túa pantalla"</string>
     <string name="permission_add_trusted_display" msgid="9052824856626276723">"Reproducir as aplicacións"</string>
     <string name="permission_schedule_exact_alarm" msgid="5680932535987512225">"Fixar alarmas e recordatorios"</string>
     <string name="permission_bypass_dnd" msgid="1241123166903040347">"Sortear config. Non molestar"</string>
@@ -98,4 +104,13 @@
     <string name="device_type" product="tablet" msgid="5038791954983067774">"tableta"</string>
     <string name="device_type" product="tv" msgid="5355611506659405636">"televisión"</string>
     <string name="device_type" product="device" msgid="1526125965802507189">"dispositivo"</string>
+    <string name="trust_pairing_initiator_title" msgid="6995785610024053334">"Confirmar o PIN en ambos os dous dispositivos para establecer unha conexión de confianza"</string>
+    <string name="trust_pairing_initiator_summary" msgid="5693485865983447589">"Desta forma, establécese unha conexión de confianza entre a aplicación &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; deste dispositivo e o teu &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_0">%2$s</xliff:g>&lt;/strong&gt;.&lt;br/&gt;&lt;br/&gt;Se confirmas a acción, tamén poderás usar os seguintes tipos de funcións nos teus dispositivos &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_1">%2$s</xliff:g>&lt;/strong&gt; e &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_2">%3$s</xliff:g>&lt;/strong&gt;, mesmo cando &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_3">%3$s</xliff:g>&lt;/strong&gt; estea bloqueado."</string>
+    <string name="trust_pairing_responder_title" msgid="947071751976257015">"Confirma o PIN para establecer unha conexión de confianza co teu dispositivo &lt;strong&gt;<xliff:g id="DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt;"</string>
+    <string name="trust_type_screen_automation_title" msgid="3162987013628863592">"Automatización da pantalla"</string>
+    <string name="trust_type_screen_automation_summary" msgid="948382378574250478">"O teu asistente de IA axúdache a completar tarefas no teléfono mesmo cando está bloqueado."</string>
+    <string name="trust_type_proactive_assistance_title" msgid="8411930040857806225">"Asistencia proactiva"</string>
+    <string name="trust_type_proactive_assistance_summary" msgid="5398871081350575110">"O teu asistente de IA usa o contido da túa pantalla, as notificacións e a información das aplicacións que escollas para que poidas recibir suxestións."</string>
+    <string name="trust_type_cross_device_authentication_title" msgid="115725098586224919">"Autenticación multidispositivo"</string>
+    <string name="trust_type_cross_device_authentication_summary" msgid="19004228929414973">"Permite que un dispositivo de confianza autentique e desbloquee este aparello."</string>
 </resources>

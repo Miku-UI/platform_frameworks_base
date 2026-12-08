@@ -21,8 +21,8 @@ import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.scene.data.model.peek
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -33,6 +33,7 @@ import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_BOUNCER_
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_COMMUNAL_HUB_SHOWING
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_EXPANDED
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NOTIFICATION_PANEL_VISIBLE
+import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_ACTIONS_SHOWING
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_SETTINGS_EXPANDED
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING
 import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_STATUS_BAR_KEYGUARD_SHOWING_OCCLUDED
@@ -68,7 +69,7 @@ interface SceneContainerPlugin {
 class SceneContainerPluginImpl
 @Inject
 constructor(
-    private val sceneInteractor: Lazy<SceneInteractor>,
+    private val sceneInteractor: Lazy<LegacySceneInteractor>,
     private val sceneBackInteractor: Lazy<SceneBackInteractor>,
     private val shadeDisplaysRepository: Lazy<ShadeDisplaysRepository>,
     private val shadeModeInteractor: Lazy<ShadeModeInteractor>,
@@ -105,7 +106,7 @@ constructor(
         val idleTransitionStateOrNull = transitionState as? ObservableTransitionState.Idle
         if (idleTransitionStateOrNull != null) {
             val sceneBehind = sceneBackInteractor.get().backStack.value.peek()
-            val shadeMode = shadeModeInteractor.get().shadeMode.value
+            val shadeMode = shadeModeInteractor.get().shadeMode
             return idleTransitionStateOrNull.let { idleState ->
                 evaluator.invoke(
                     SceneContainerPlugin.SceneContainerPluginState(
@@ -126,6 +127,12 @@ constructor(
             // as soon at the notification shade (note: does not include QS) starts expanding
             return transitionState.toContent == Overlays.NotificationsShade ||
                 transitionState.toContent == Scenes.Shade
+        } else if (
+            flag == SYSUI_STATE_QUICK_SETTINGS_EXPANDED &&
+                transitionState is ObservableTransitionState.Transition
+        ) {
+            return transitionState.toContent == Overlays.QuickSettingsShade ||
+                transitionState.toContent == Scenes.QuickSettings
         }
         return null
     }
@@ -174,7 +181,8 @@ constructor(
                             !it.isVisible -> false
                             it.scene == Scenes.QuickSettings -> true
                             it.scene == Scenes.Shade && it.shadeMode is ShadeMode.Split -> true
-                            Overlays.QuickSettingsShade in it.overlays -> true
+                            Overlays.QuickSettingsShade in it.overlays ->
+                                it.shadeMode !is ShadeMode.Dual
                             else -> false
                         }
                     },
@@ -194,6 +202,10 @@ constructor(
                         it.scene.isOccluded() || it.sceneBehind?.isOccluded() == true
                     },
                 SYSUI_STATE_COMMUNAL_HUB_SHOWING to { it.isVisible && it.scene == Scenes.Communal },
+                SYSUI_STATE_QUICK_ACTIONS_SHOWING to
+                    {
+                        it.isVisible && Overlays.QuickAction in it.overlays
+                    },
             )
     }
 }

@@ -18,6 +18,7 @@ package android.hardware.camera2;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -159,7 +160,7 @@ public abstract class CameraDevice implements AutoCloseable {
      */
     public static final int TEMPLATE_MANUAL = 6;
 
-     /** @hide */
+     @Hide
      @Retention(RetentionPolicy.SOURCE)
      @IntDef(prefix = {"TEMPLATE_"}, value =
          {TEMPLATE_PREVIEW,
@@ -199,7 +200,7 @@ public abstract class CameraDevice implements AutoCloseable {
      public static final int AUDIO_RESTRICTION_VIBRATION_SOUND =
          ICameraDeviceUser.AudioRestriction.VIBRATION_SOUND;
 
-     /** @hide */
+     @Hide
      @Retention(RetentionPolicy.SOURCE)
      @IntDef(prefix = {"AUDIO_RESTRICTION_"}, value =
          {AUDIO_RESTRICTION_NONE,
@@ -393,9 +394,10 @@ public abstract class CameraDevice implements AutoCloseable {
      * released, continuous repeating requests stopped and any pending
      * multi-frame capture requests flushed.</p>
      *
-     * <p>Note that the CameraExtensionSession currently supports at most wo
-     * multi frame capture surface formats: ImageFormat.JPEG will be supported
-     * by all extensions and ImageFormat.YUV_420_888 may or may not be supported.
+     * <p>Note that the CameraExtensionSession currently supports multi-frame capture surface
+     * formats including ImageFormat.JPEG and ImageFormat.YUV_420_888, which may or may not be
+     * supported depending on the extension. Starting from API level 37.1, if an extension does
+     * not support still capture functionality, no multi-frame capture formats will be supported.
      * Clients must query the multi-frame capture format support using
      * {@link CameraExtensionCharacteristics#getExtensionSupportedSizes(int, int)}.
      * For repeating requests CameraExtensionSession supports only
@@ -437,7 +439,6 @@ public abstract class CameraDevice implements AutoCloseable {
      * Standard camera operation mode.
      *
      * @see #createCustomCaptureSession
-     * @hide
      */
     @SystemApi
     public static final int SESSION_OPERATION_MODE_NORMAL =
@@ -447,7 +448,6 @@ public abstract class CameraDevice implements AutoCloseable {
      * Constrained high-speed operation mode.
      *
      * @see #createCustomCaptureSession
-     * @hide
      */
     @SystemApi
     public static final int SESSION_OPERATION_MODE_CONSTRAINED_HIGH_SPEED =
@@ -457,7 +457,6 @@ public abstract class CameraDevice implements AutoCloseable {
      * Shared camera operation mode.
      *
      * @see #CameraSharedCaptureSession
-     * @hide
      */
     @SystemApi
     public static final int SESSION_OPERATION_MODE_SHARED =
@@ -467,13 +466,12 @@ public abstract class CameraDevice implements AutoCloseable {
      * First vendor-specific operating mode
      *
      * @see #createCustomCaptureSession
-     * @hide
      */
     @SystemApi
     public static final int SESSION_OPERATION_MODE_VENDOR_START =
             0x8000; // ICameraDeviceUser.VENDOR_MODE_START;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"SESSION_OPERATION_MODE"}, value =
             {SESSION_OPERATION_MODE_NORMAL,
@@ -510,7 +508,6 @@ public abstract class CameraDevice implements AutoCloseable {
      * @deprecated Please use {@link
      *      #createCaptureSession(android.hardware.camera2.params.SessionConfiguration)} for the
      *      full set of configuration options available.
-     * @hide
      */
     @SystemApi
     @Deprecated
@@ -1560,7 +1557,7 @@ public abstract class CameraDevice implements AutoCloseable {
          */
         public static final int ERROR_CAMERA_SERVICE = 5;
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(prefix = {"ERROR_"}, value =
             {ERROR_CAMERA_IN_USE,
@@ -1592,7 +1589,6 @@ public abstract class CameraDevice implements AutoCloseable {
          * @param camera the camera device that has become opened
          * @param isPrimaryClient true if the client opening the camera is currently the primary
          *                             client.
-         * @hide
          */
         @SystemApi
         public void onOpenedInSharedMode(@NonNull CameraDevice camera, boolean isPrimaryClient) {
@@ -1613,7 +1609,6 @@ public abstract class CameraDevice implements AutoCloseable {
          *                        false if another higher priority client also opened the
          *                        camera and is now the new primary client and this client is
          *                        now a secondary client.
-         * @hide
          */
         @SystemApi
         public void onClientSharedAccessPriorityChanged(@NonNull CameraDevice camera,
@@ -1908,8 +1903,8 @@ public abstract class CameraDevice implements AutoCloseable {
 
         /**
          * To be implemented by camera2 classes only.
-         * @hide
          */
+        @Hide
         public CameraDeviceSetup() {}
     }
 
@@ -1966,7 +1961,7 @@ public abstract class CameraDevice implements AutoCloseable {
 
     /**
      * To be inherited by android.hardware.camera2.* code only.
-     * @hide
      */
+    @Hide
     public CameraDevice() {}
 }

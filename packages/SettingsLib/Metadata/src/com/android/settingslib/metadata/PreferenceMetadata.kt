@@ -19,16 +19,18 @@ package com.android.settingslib.metadata
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.provider.Settings
 import androidx.annotation.AnyThread
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import com.android.settingslib.datastore.ApiContext
+import com.android.settingslib.metadata.IntroducedVersion.API_BAKLAVA
 import com.android.settingslib.metadata.preferencesapi.ApiPreference
 import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
+import com.android.settingslib.metadata.preferencesapi.Stability
 import com.android.settingslib.metadata.preferencesapi.preconditions.Allowed
 import com.android.settingslib.metadata.preferencesapi.preconditions.Disallowed
-import com.android.settingslib.metadata.preferencesapi.preconditions.PreconditionStability
+import com.android.settingslib.metadata.preferencesapi.preconditions.Precondition
 import com.android.settingslib.utils.applications.AppUtils
 
 /** Indicates how sensitive of the data. */
@@ -82,6 +84,14 @@ interface PreferenceMetadata {
 
     /** Preference key. */
     val key: String
+
+    /** Storage key. */
+    val storageKey: String
+        get() = key
+
+    /** Key of the preference this preference delegates to, if any. */
+    val delegateKey: String?
+        get() = null
 
     /**
      * The purpose of the preference. This string should be understandable in English without
@@ -151,6 +161,14 @@ interface PreferenceMetadata {
     fun extras(context: Context): Bundle? = null
 
     /**
+     * The Android version tag in which this preference was introduced (e.g., [IntroducedVersion.API_BAKLAVA]).
+     * For legacy implementation the default is set to [IntroducedVersion.API_BAKLAVA],
+     * as there will NOT be added any new preferences using this API.
+     */
+    val introducedVersion: String
+        get() = API_BAKLAVA
+
+    /**
      * Returns the tags associated with this preference.
      *
      * Unlike [extras], tags are exposed for external usage. The returned tag list must be constants
@@ -161,7 +179,7 @@ interface PreferenceMetadata {
      * - identify a specific preference
      * - identify a group of preferences related to network settings
      */
-    fun tags(context: Context): Array<String> = arrayOf()
+    fun tags(context: Context): Array<String> = arrayOf(introducedVersion)
 
     /**
      * Returns if the preference is available on condition, which indicates its availability could
@@ -202,7 +220,7 @@ interface PreferenceMetadata {
      *
      * It does not need to be set if [isEnabled] always returns `true`.
      */
-    fun getEnabledStability() : PreconditionStability? = PreconditionStability.STABLE_UNTIL_APK_UPDATE
+    fun getEnabledStability(): Stability? = Stability.STABLE_UNTIL_APK_UPDATE
 
     /**
      * Returns the keys of depended preferences.
@@ -227,53 +245,53 @@ interface PreferenceMetadata {
     fun intent(context: Context): Intent? = null
 }
 
-/**
- * If this metadata can be exposed to the user
- */
-fun PreferenceMetadata.isExposable(context: Context) : Boolean {
-    val showUiOnlyPreferences=
-        AppUtils.isDebuggable() && (Settings.Global.getInt(
-            context.contentResolver,
-            "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
-            1,
-        ) == 0)
+/** If this metadata can be exposed to the user */
+fun PreferenceMetadata.isExposable(context: Context): Boolean {
+    val showUiOnlyPreferences =
+        AppUtils.isDebuggable() &&
+            (Settings.Global.getInt(
+                context.contentResolver,
+                "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
+                1,
+            ) == 0)
     val showDoNotExposePreferences =
-        AppUtils.isDebuggable() && (Settings.Global.getInt(
-            context.contentResolver,
-            "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
-            0,
-        ) == 1)
-    return (this.isExposureAllowed() || showDoNotExposePreferences)
-            && (!this.isUiOnlyPreference(context) || showUiOnlyPreferences)
+        AppUtils.isDebuggable() &&
+            (Settings.Global.getInt(
+                context.contentResolver,
+                "com.android.settings.UNKNOWN_SENSITIVITY_IS_AVAILABLE",
+                0,
+            ) == 1)
+    return (this.isExposureAllowed() || showDoNotExposePreferences) &&
+        (!this.isUiOnlyPreference(context) || showUiOnlyPreferences)
 }
 
-/**
- * If this metadata object has a sensitivity which allows exposure
- */
-fun PreferenceMetadata.isExposureAllowed() : Boolean = listOf(
-    SensitivityLevel.NO_SENSITIVITY,
-    SensitivityLevel.MUST_PROVIDE_UNDO,
-    SensitivityLevel.REQUIRES_CONFIRMATION,
-    SensitivityLevel.DEEP_LINK_ONLY
-).contains(sensitivityLevel)
+/** If this metadata object has a sensitivity which allows exposure */
+fun PreferenceMetadata.isExposureAllowed(): Boolean =
+    listOf(
+            SensitivityLevel.NO_SENSITIVITY,
+            SensitivityLevel.MUST_PROVIDE_UNDO,
+            SensitivityLevel.REQUIRES_CONFIRMATION,
+            SensitivityLevel.DEEP_LINK_ONLY,
+        )
+        .contains(sensitivityLevel)
 
-/**
- * If this metadata is allowed to have a get value
- */
-fun PreferenceMetadata.isGetAllowed() : Boolean = listOf(
-    SensitivityLevel.NO_SENSITIVITY,
-    SensitivityLevel.MUST_PROVIDE_UNDO,
-    SensitivityLevel.REQUIRES_CONFIRMATION,
-    SensitivityLevel.DEEP_LINK_ONLY
-).contains(sensitivityLevel)
+/** If this metadata is allowed to have a get value */
+fun PreferenceMetadata.isGetAllowed(): Boolean =
+    listOf(
+            SensitivityLevel.NO_SENSITIVITY,
+            SensitivityLevel.MUST_PROVIDE_UNDO,
+            SensitivityLevel.REQUIRES_CONFIRMATION,
+            SensitivityLevel.DEEP_LINK_ONLY,
+        )
+        .contains(sensitivityLevel)
 
-/**
- * If this metadata is allowed to have a set value
- */
-fun PreferenceMetadata.isSetAllowed() : Boolean = listOf(
-    SensitivityLevel.NO_SENSITIVITY,
-    SensitivityLevel.MUST_PROVIDE_UNDO
-).contains(sensitivityLevel)
+/** If this metadata is allowed to have a set value */
+fun PreferenceMetadata.isSetAllowed(): Boolean =
+    listOf(
+            SensitivityLevel.NO_SENSITIVITY,
+            SensitivityLevel.MUST_PROVIDE_UNDO,
+        )
+        .contains(sensitivityLevel)
 
 /** Metadata of preference group. */
 @AnyThread
@@ -289,8 +307,9 @@ open class PreferenceCategory(
     override val key: String,
     override val purpose: Int,
     override val title: Int,
+    override val introducedVersion: String = API_BAKLAVA,
 ) : PreferenceGroup {
-    override fun tags(context: Context) = arrayOf(UI_ONLY_PREFERENCE)
+    override fun tags(context: Context) = arrayOf(UI_ONLY_PREFERENCE, introducedVersion)
 }
 
 /** Tag representing a preference that is ui only */
@@ -302,31 +321,32 @@ const val UI_ONLY_PREFERENCE = "ui_only_preference"
  * Marking a preference with this tag will prevent it from being bound to a UI object, thus allowing
  * for adding pure metadata objects in a fully migrated to the UI screen.
  */
-const val METADATA_IN_UI="metadata_in_ui"
+const val METADATA_IN_UI = "metadata_in_ui"
 
-/** Tag representing a preference that is considered `hero` and must be gettable*/
+/** Tag representing a preference that is considered `hero` and must be gettable */
 const val HERO = "hero"
 
-/** Tag representing a preference that is considered `hero` and must be gettable and settable*/
+/** Tag representing a preference that is considered `hero` and must be gettable and settable */
 const val HERO_SET = "hero_set"
 
-/** Tag representing a preference that is considered `must pass` and must be gettable*/
+/** Tag representing a preference that is considered `must pass` and must be gettable */
 const val MUSTPASS = "mustpass"
 
-/** Tag representing a preference that is considered `must pass` and must be gettable and settable*/
+/**
+ * Tag representing a preference that is considered `must pass` and must be gettable and settable
+ */
 const val MUSTPASS_SET = "mustpass_set"
 
 /** Returns a string describing the preconditions for accessing the preference. */
 fun PreferenceMetadata.accessPreconditionsAsString(context: Context): String? {
     val preconditions =
         if (this is ApiPreference<*, *>) {
-            listOfNotNull(
-                    screenPreconditions?.getDescription(context),
-                    preconditions?.getDescription(context),
-                )
-                .joinToString(", ")
+            val list = mutableListOf<String>()
+            list.addAll(screenPreconditions.map { it.getDescription(context) })
+            list.addAll(preconditions.map { it.getDescription(context) })
+            list.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: ""
         } else if (this is PreferencesApiScreen) {
-            screenPreconditions?.getDescription(context) ?: ""
+            screenPreconditions.map { it.getDescription(context) }.joinToString(", ")
         } else if (this is PreferenceScreenMetadata && getEnabledDescription() != null) {
             getEnabledDescription() ?: ""
         } else if (this is PreferenceAvailabilityProvider) {
@@ -338,120 +358,174 @@ fun PreferenceMetadata.accessPreconditionsAsString(context: Context): String? {
     return if (preconditions.isEmpty()) null else "Preconditions to accessing: $preconditions."
 }
 
-/** Returns a string describing the preconditions for accessing the preference as well as the status of them. */
-suspend fun PreferenceMetadata.resolvedAccessAndGetPreconditionsAsString(context: Context): String? {
+/**
+ * Returns a string describing the preconditions for accessing the preference as well as the status
+ * of them.
+ */
+suspend fun PreferenceMetadata.resolvedAccessAndGetPreconditionsAsString(
+    context: Context,
+    apiContext: ApiContext,
+): String? {
     return if (this is ApiPreference<*, *>) {
-            val operationContext = getApiOperationContext(context)
+        val operationContext = getApiOperationContext(context, apiContext)
 
-            val screenPreconditionsResult = screenPreconditions?.check(operationContext)
-            val preconditionsResult = preconditions?.check(operationContext)
-            val getPreconditionsResult = get?.preconditions?.check(operationContext)
+        val preconditionFailures = mutableListOf<String>()
+        val preconditionPasses = mutableListOf<String>()
 
-            val preconditionFailures = listOfNotNull(
-                if (screenPreconditionsResult is Disallowed) screenPreconditionsResult.getReason(context) else null,
-                if (preconditionsResult is Disallowed) preconditionsResult.getReason(context) else null,
-                if (getPreconditionsResult is Disallowed) getPreconditionsResult.getReason(context) else null,
-            )
+        suspend fun processPreconditions(configs: List<Precondition>) {
+            for (config in configs) {
+                val result = config.evaluate(operationContext)
+                if (result is Disallowed) {
+                    preconditionFailures.add(result.getReason(context))
+                } else if (result is Allowed) {
+                    preconditionPasses.add(config.getDescription(context))
+                }
+            }
+        }
 
-            val preconditionPasses = listOfNotNull(
-                if (screenPreconditionsResult is Allowed) screenPreconditions?.getDescription(context) else null,
-                if (preconditionsResult is Allowed) preconditions?.getDescription(context) else null,
-                if (getPreconditionsResult is Allowed) get?.preconditions?.getDescription(context) else null,
-            )
+        processPreconditions(screenPreconditions)
+        processPreconditions(preconditions)
+        processPreconditions(get.preconditions)
 
-            val preconditionFailuresString = if (preconditionFailures.isEmpty()) {
+        val preconditionFailuresString =
+            if (preconditionFailures.isEmpty()) {
                 null
             } else {
                 "Failing get preconditions: ${preconditionFailures.joinToString(", ")}"
             }
 
-            val preconditionPassesString = if (preconditionPasses.isEmpty()) {
+        val preconditionPassesString =
+            if (preconditionPasses.isEmpty()) {
                 null
             } else {
                 "Passing get preconditions: ${preconditionPasses.joinToString(", ")}"
             }
 
-            listOfNotNull(preconditionFailuresString, preconditionPassesString).joinToString(", ").takeIf { it.isNotEmpty() }
-        } else if (this is PreferencesApiScreen && screenPreconditions != null) {
-            val screenPreconditionsResult = evaluatePreconditions(context)
+        listOfNotNull(preconditionFailuresString, preconditionPassesString)
+            .joinToString(", ")
+            .takeIf { it.isNotEmpty() }
+    } else if (this is PreferencesApiScreen && screenPreconditions.isNotEmpty()) {
+        val screenPreconditionsResult = evaluatePreconditions(context, apiContext)
 
-            if (screenPreconditionsResult is Disallowed) "Failing screen access preconditions: ${screenPreconditionsResult.getReason(context)}"
-            else "Passing screen access preconditions: ${screenPreconditions?.getDescription(context)}"
-        } else if (this is PreferenceScreenMetadata && getEnabledDescription() != null) {
-            // For screens, enabled means accessible
-            if (isEnabled(context)) {
-                "Passing get preconditions: ${getEnabledDescription()}"
-            } else {
-                "Failing get preconditions: ${getEnabledDescription()}"
-            }
-        } else if (this is PreferenceAvailabilityProvider) {
-            if (isAvailable(context)) {
-                "Passing get preconditions: ${availabilityDescription}"
-            } else {
-                "Failing get preconditions: ${availabilityDescription}"
-            }
+        if (screenPreconditionsResult is Disallowed) {
+            "Failing screen access preconditions: ${screenPreconditionsResult.getReason(context)}"
         } else {
-            null
+            "Passing screen access preconditions: ${screenPreconditions.map { it.getDescription(
+                context
+            ) }.joinToString(", ")}"
         }
+    } else if (this is PreferenceScreenMetadata && getEnabledDescription() != null) {
+        // For screens, enabled means accessible
+        if (isEnabled(context)) {
+            "Passing get preconditions: ${getEnabledDescription()}"
+        } else {
+            "Failing get preconditions: ${getEnabledDescription()}"
+        }
+    } else if (this is PreferenceAvailabilityProvider) {
+        if (isAvailable(context)) {
+            "Passing get preconditions: $availabilityDescription"
+        } else {
+            "Failing get preconditions: $availabilityDescription"
+        }
+    } else {
+        null
+    }
 }
 
-/** Returns a string describing the preconditions for setting the preference as well as the status of them. */
-suspend fun PreferenceMetadata.resolvedSetPreconditionsAsString(context: Context): String? {
+/**
+ * Returns a string describing the preconditions for setting the preference as well as the status of
+ * them.
+ */
+suspend fun PreferenceMetadata.resolvedSetPreconditionsAsString(
+    context: Context,
+    apiContext: ApiContext,
+): String? {
     return if (this is ApiPreference<*, *>) {
-            val operationContext = getApiOperationContext(context)
-            val setPreconditionsResult = set?.preconditions?.check(operationContext)
-            if (setPreconditionsResult is Disallowed) "Failing set preconditions: ${setPreconditionsResult.getReason(context)}"
-            else if (setPreconditionsResult is Allowed) "Passing set preconditions: ${set?.preconditions?.getDescription(context)}"
-            else null
-        } else if (getEnabledDescription() != null && this !is PreferenceScreenMetadata) {
-            // Screens are not settable so no need to communicate set preconditions.
-            if (isEnabled(context)) {
-                "Passing set preconditions: ${getEnabledDescription()}"
-            } else {
-                "Failing set preconditions: ${getEnabledDescription()}"
-            }
+        val operationContext = getApiOperationContext(context, apiContext)
+        val setPreconditions = set?.preconditions ?: emptyList()
+        val results = setPreconditions.map { it.evaluate(operationContext) }
+        val failure = results.filterIsInstance<Disallowed>().firstOrNull()
+
+        if (failure != null) {
+            "Failing set preconditions: ${failure.getReason(context)}"
+        } else if (results.all { it is Allowed } && setPreconditions.isNotEmpty()) {
+            "Passing set preconditions: ${setPreconditions.map { it.getDescription(
+                context
+            ) }.joinToString(", ")}"
         } else {
             null
         }
+    } else if (getEnabledDescription() != null && this !is PreferenceScreenMetadata) {
+        // Screens are not settable so no need to communicate set preconditions.
+        if (isEnabled(context)) {
+            "Passing set preconditions: ${getEnabledDescription()}"
+        } else {
+            "Failing set preconditions: ${getEnabledDescription()}"
+        }
+    } else {
+        null
+    }
 }
 
-suspend fun PreferenceMetadata.stableAccessPreconditionFailuresAsString(context: Context): String? {
+suspend fun PreferenceMetadata.stableAccessPreconditionFailuresAsString(
+    context: Context,
+    apiContext: ApiContext,
+): String? {
     val preconditions =
         if (this is ApiPreference<*, *>) {
-            val failure = this.evaluatePreconditions(context, this.get.preconditions)
-            if (failure is Disallowed && failure.stability == PreconditionStability.STABLE_UNTIL_APK_UPDATE) {
+            val failure = this.evaluatePreconditions(context, apiContext, this.get.preconditions)
+            if (failure is Disallowed && failure.stability == Stability.STABLE_UNTIL_APK_UPDATE) {
                 failure.getReason(context)
-            } else ""
+            } else {
+                ""
+            }
         } else if (this is PreferencesApiScreen) {
-            val failure = this.evaluatePreconditions(context)
-            if (failure is Disallowed && failure.stability == PreconditionStability.STABLE_UNTIL_APK_UPDATE) {
+            val failure = this.evaluatePreconditions(context, apiContext)
+            if (failure is Disallowed && failure.stability == Stability.STABLE_UNTIL_APK_UPDATE) {
                 failure.getReason(context)
-            } else ""
-        } else if (this is PreferenceScreenMetadata && getEnabledDescription() != null && !isEnabled(context) && getEnabledStability() == PreconditionStability.STABLE_UNTIL_APK_UPDATE) {
+            } else {
+                ""
+            }
+        } else if (
+            this is PreferenceScreenMetadata &&
+                getEnabledDescription() != null &&
+                !isEnabled(context) &&
+                getEnabledStability() == Stability.STABLE_UNTIL_APK_UPDATE
+        ) {
             "Failed precondition: ${getEnabledDescription()}"
-        } else if (this is PreferenceAvailabilityProvider && getAvailabilityStability() == PreconditionStability.STABLE_UNTIL_APK_UPDATE && !isAvailable(context)) {
-                "Failed precondition: ${availabilityDescription}"
+        } else if (
+            this is PreferenceAvailabilityProvider &&
+                getAvailabilityStability() == Stability.STABLE_UNTIL_APK_UPDATE &&
+                !isAvailable(context)
+        ) {
+            "Failed precondition: $availabilityDescription"
         } else {
             ""
         }
-    return if (preconditions.isEmpty()) null else "This is permanently unavailable on this device due to: $preconditions."
+    return if (preconditions.isEmpty()) {
+        null
+    } else {
+        "This is permanently unavailable on this device due to: $preconditions."
+    }
 }
 
 /** Returns a string describing the preconditions for reading the preference. */
 fun PreferenceMetadata.getPreconditionsAsString(context: Context): String? {
-    return (this as? ApiPreference<*, *>)?.get?.preconditions?.getDescription(context)?.let {
-        "Preconditions to getting: $it."
+    val list = (this as? ApiPreference<*, *>)?.get?.preconditions ?: emptyList()
+    return if (list.isEmpty()) {
+        null
+    } else {
+        "Preconditions to getting: ${list.map { it.getDescription(context) }.joinToString(", ")}."
     }
 }
 
 /** Returns a string describing the preconditions for writing the preference. */
 fun PreferenceMetadata.setPreconditionsAsString(context: Context): String? {
     if (this is ApiPreference<*, *>) {
-        val preconditions = listOfNotNull(
-                set?.preconditions?.getDescription(context),
-                set?.valuePreconditions?.getDescription(context),
-            )
-            .joinToString(", ")
+        val list = mutableListOf<String>()
+        set?.preconditions?.map { it.getDescription(context) }?.let { list.addAll(it) }
+        set?.valuePreconditions?.map { it.getDescription(context) }?.let { list.addAll(it) }
+        val preconditions = list.joinToString(", ")
         return if (preconditions.isEmpty()) null else "Preconditions to setting: $preconditions."
     } else {
         if (this !is PreferenceScreenMetadata && getEnabledDescription() != null) {
@@ -462,60 +536,84 @@ fun PreferenceMetadata.setPreconditionsAsString(context: Context): String? {
     return null
 }
 
-suspend fun PreferenceMetadata.stableSetPreconditionFailuresAsString(context: Context): String? {
+suspend fun PreferenceMetadata.stableSetPreconditionFailuresAsString(
+    context: Context,
+    apiContext: ApiContext,
+): String? {
     val preconditions =
         if (this is ApiPreference<*, *>) {
-            val failure = this.evaluatePreconditions(context, this.set?.preconditions)
-            if (failure is Disallowed && failure.stability == PreconditionStability.STABLE_UNTIL_APK_UPDATE) {
+            val failure =
+                this.evaluatePreconditions(
+                    context,
+                    apiContext,
+                    this.set?.preconditions ?: emptyList(),
+                )
+            if (failure is Disallowed && failure.stability == Stability.STABLE_UNTIL_APK_UPDATE) {
                 failure.getReason(context)
-            } else ""
+            } else {
+                ""
+            }
         } else if (this !is PreferenceScreenMetadata && getEnabledDescription() != null) {
             // Screens are not settable so no need to communicate set preconditions.
-            if (getEnabledStability() == PreconditionStability.STABLE_UNTIL_APK_UPDATE && !isEnabled(context)) {
+            if (getEnabledStability() == Stability.STABLE_UNTIL_APK_UPDATE && !isEnabled(context)) {
                 "Failed precondition: ${getEnabledDescription()}"
-            } else ""
+            } else {
+                ""
+            }
         } else {
             ""
         }
-    return if (preconditions.isEmpty()) null else "Setting this preference is permanently unavailable on this device due to: $preconditions."
+    return if (preconditions.isEmpty()) {
+        null
+    } else {
+        "Setting this preference is permanently unavailable on this device due to: $preconditions."
+    }
 }
 
 /** Returns a string describing the warning for writing the preference. */
 fun PreferenceMetadata.setWarningAsString(context: Context): String? {
-    val warningInfo = when (this) {
-        is ApiPreference<*, *> -> {
-            this.set?.warning?.let { warningConfig ->
-                val warningMessage = warningConfig.getWarning(context)
+    val warningInfo =
+        when (this) {
+            is ApiPreference<*, *> -> {
+                this.set?.warning?.let { warningConfig ->
+                    val warningMessage = warningConfig.getWarning(context)
 
-                val preconditionsDescription = when {
-                    warningConfig.preconditions != null ->
-                        warningConfig.preconditions.getDescription(context)
+                    val preconditionsDescription =
+                        when {
+                            warningConfig.preconditions.isNotEmpty() ->
+                                warningConfig.preconditions
+                                    .map { it.getDescription(context) }
+                                    .joinToString(", ")
 
-                    warningConfig.valuePreconditions != null ->
-                        warningConfig.valuePreconditions.getDescription(context)
+                            warningConfig.valuePreconditions.isNotEmpty() ->
+                                warningConfig.valuePreconditions
+                                    .map { it.getDescription(context) }
+                                    .joinToString(", ")
 
-                    else -> null
+                            else -> null
+                        }
+
+                    WarningInfo(preconditionsDescription, warningMessage)
                 }
+            }
 
-                WarningInfo(preconditionsDescription, warningMessage)
+            is PreferenceSetWarningProvider -> {
+                this.setWarning
+            }
+
+            else -> {
+                null
             }
         }
-
-        is PreferenceSetWarningProvider -> {
-            this.setWarning
-        }
-
-        else -> {
-            null
-        }
-    }
 
     return warningInfo?.let { warning ->
         // Compute the set warning as a string message
         val conditionalText =
-            warning.preconditionsDescription?.takeIf { it.isNotBlank() }?.let { description ->
-                " (if preconditions are met: $description)"
-            } ?: ""
+            warning.preconditionsDescription
+                ?.takeIf { it.isNotBlank() }
+                ?.let { description ->
+                    " (if preconditions are met: $description)"
+                } ?: ""
 
         "[Must show to user]: ${warning.warningMessage}$conditionalText."
     }

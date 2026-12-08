@@ -21,14 +21,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
-import com.android.systemui.Flags
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardIndicationAreaViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.util.kotlin.DisposableHandles
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -59,6 +58,7 @@ object KeyguardIndicationAreaBinder {
         indicationController.indicationArea = view
         disposables += DisposableHandle {
             previous?.let { indicationController.indicationArea = it }
+            indicationController.dispose()
         }
 
         val indicationText: TextView = view.requireViewById(R.id.keyguard_indication_text)
@@ -117,9 +117,7 @@ object KeyguardIndicationAreaBinder {
                     launch("$TAG#viewModel.configurationChange") {
                         viewModel.configurationChange.collect {
                             configurationBasedDimensions.value = loadFromResources(view)
-                            if (Flags.indicationTextA11yFix()) {
-                                indicationController.onConfigurationChanged()
-                            }
+                            indicationController.onConfigurationChanged()
                         }
                     }
 

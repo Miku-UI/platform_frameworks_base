@@ -31,6 +31,7 @@ import static com.android.server.testutils.TestUtils.flushLoopers;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -47,6 +48,8 @@ import android.os.TestLooperManager;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.android.internal.util.function.QuadConsumer;
+import com.android.internal.util.function.TriConsumer;
 import com.android.server.display.DisplayAdapter;
 import com.android.server.display.DisplayDevice;
 
@@ -70,132 +73,131 @@ public class PersistentDataStoreTest {
 
     private static final String XML_CONTENTS = String.format("""
             <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-              <display-manager-state version="2">
+            <display-manager-state>
+              <remembered-wifi-displays>
+                <wifi-display deviceAddress="01:20:30:06:88:10" deviceName="someName1"
+                    deviceAlias="someAlias1" />
+                <wifi-display deviceAddress="08:02:00:10:00:22" deviceName="someName2"
+                    deviceAlias="someAlias2" />
+              </remembered-wifi-displays>
+              <stable-device-values>
+                <stable-display-width>1920</stable-display-width>
+                <stable-display-height>1080</stable-display-height>
+              </stable-device-values>
+              <brightness-nits-for-default-display>600</brightness-nits-for-default-display>
 
-                <remembered-wifi-displays>
-                  <wifi-display deviceAddress="01:20:30:06:88:10" deviceName="someName1"
-                      deviceAlias="someAlias1" />
-                  <wifi-display deviceAddress="08:02:00:10:00:22" deviceName="someName2"
-                      deviceAlias="someAlias2" />
-                </remembered-wifi-displays>
-                <stable-device-values>
-                  <stable-display-width>1920</stable-display-width>
-                  <stable-display-height>1080</stable-display-height>
-                </stable-device-values>
-                <brightness-nits-for-default-display>600</brightness-nits-for-default-display>
+              <user-states>
+                <user user-serial="%d">
+                  <brightness-configuration package-name="com.example" timestamp="1234">
+                    <brightness-curve description="some text">
+                      <brightness-point lux="0" nits="13.25"/>
+                      <brightness-point lux="20" nits="35.94"/>
+                    </brightness-curve>
+                    <brightness-corrections>
+                      <brightness-correction package-name="com.correction">
+                        <scale-and-translate-log scale="0.2" translate="0.3" />
+                      </brightness-correction>
+                      <brightness-correction package-name="com.correction2">
+                        <scale-and-translate-log scale="0.1" translate="0.2" />
+                      </brightness-correction>
+                      <brightness-correction category="2">
+                        <scale-and-translate-log scale="0.2" translate="0.3" />
+                      </brightness-correction>
+                    </brightness-corrections>
+                    <brightness-params collect-color="true" model-timeout="2000"
+                        model-lower-bound="0.2" model-upper-bound="0.8" />
+                  </brightness-configuration>
 
-                <user-states>
-                  <user user-serial="%d">
-                    <brightness-configuration package-name="com.example" timestamp="1234">
-                      <brightness-curve description="some text">
-                        <brightness-point lux="0" nits="13.25"/>
-                        <brightness-point lux="20" nits="35.94"/>
-                      </brightness-curve>
-                      <brightness-corrections>
-                        <brightness-correction package-name="com.correction">
-                          <scale-and-translate-log scale="0.2" translate="0.3" />
-                        </brightness-correction>
-                        <brightness-correction package-name="com.correction2">
-                          <scale-and-translate-log scale="0.1" translate="0.2" />
-                        </brightness-correction>
-                        <brightness-correction category="2">
-                          <scale-and-translate-log scale="0.2" translate="0.3" />
-                        </brightness-correction>
-                      </brightness-corrections>
-                      <brightness-params collect-color="true" model-timeout="2000"
-                          model-lower-bound="0.2" model-upper-bound="0.8" />
-                    </brightness-configuration>
+                  <display-states>
+                    <display unique-id="%s">
+                      <color-mode>2</color-mode>
+                      <brightness>0.23</brightness>
+                      <brightness-configuration package-name="com.example" timestamp="1234">
+                        <brightness-curve description="some text">
+                          <brightness-point lux="0" nits="13.25"/>
+                          <brightness-point lux="20" nits="35.94"/>
+                        </brightness-curve>
+                      </brightness-configuration>
+                      <display-mode>
+                        <resolution-width>1000</resolution-width>
+                        <resolution-height>500</resolution-height>
+                        <refresh-rate>70</refresh-rate>
+                      </display-mode>
+                      <connection-preference>1</connection-preference>
+                      <hdr-preference>2</hdr-preference>
+                    </display>
 
-                    <display-states>
-                      <display unique-id="%s">
-                        <color-mode>2</color-mode>
-                        <brightness>0.23</brightness>
-                        <brightness-configuration package-name="com.example" timestamp="1234">
-                          <brightness-curve description="some text">
-                            <brightness-point lux="0" nits="13.25"/>
-                            <brightness-point lux="20" nits="35.94"/>
-                          </brightness-curve>
-                        </brightness-configuration>
-                        <display-mode>
-                          <resolution-width>1000</resolution-width>
-                          <resolution-height>500</resolution-height>
-                          <refresh-rate>70</refresh-rate>
-                        </display-mode>
-                        <connection-preference>1</connection-preference>
-                        <hdr-preference>2</hdr-preference>
-                      </display>
+                    <display unique-id="%s">
+                      <color-mode>5</color-mode>
+                      <brightness>0.73</brightness>
+                      <brightness-configuration package-name="com.example2" timestamp="809">
+                        <brightness-curve description="some text 2">
+                          <brightness-point lux="0" nits="33.25"/>
+                          <brightness-point lux="30" nits="55.94"/>
+                          <brightness-point lux="50" nits="85.94"/>
+                        </brightness-curve>
+                        <brightness-corrections>
+                          <brightness-correction package-name="com.correction.display">
+                            <scale-and-translate-log scale="0.25" translate="0.35" />
+                          </brightness-correction>
+                          <brightness-correction package-name="com.correction.display2">
+                            <scale-and-translate-log scale="0.15" translate="0.25" />
+                          </brightness-correction>
+                          <brightness-correction category="3">
+                            <scale-and-translate-log scale="0.25" translate="0.35" />
+                          </brightness-correction>
+                        </brightness-corrections>
+                        <brightness-params collect-color="true" model-timeout="5000"
+                            model-lower-bound="0.25" model-upper-bound="0.85" />
+                      </brightness-configuration>
+                      <display-mode>
+                        <resolution-width>1200</resolution-width>
+                        <resolution-height>800</resolution-height>
+                        <refresh-rate>80</refresh-rate>
+                      </display-mode>
+                      <connection-preference>2</connection-preference>
+                      <hdr-preference>1</hdr-preference>
+                    </display>
+                  </display-states>
+                </user>
 
-                      <display unique-id="%s">
-                        <color-mode>5</color-mode>
-                        <brightness>0.73</brightness>
-                        <brightness-configuration package-name="com.example2" timestamp="809">
-                          <brightness-curve description="some text 2">
-                            <brightness-point lux="0" nits="33.25"/>
-                            <brightness-point lux="30" nits="55.94"/>
-                            <brightness-point lux="50" nits="85.94"/>
-                          </brightness-curve>
-                          <brightness-corrections>
-                            <brightness-correction package-name="com.correction.display">
-                              <scale-and-translate-log scale="0.25" translate="0.35" />
-                            </brightness-correction>
-                            <brightness-correction package-name="com.correction.display2">
-                              <scale-and-translate-log scale="0.15" translate="0.25" />
-                            </brightness-correction>
-                            <brightness-correction category="3">
-                              <scale-and-translate-log scale="0.25" translate="0.35" />
-                            </brightness-correction>
-                          </brightness-corrections>
-                          <brightness-params collect-color="true" model-timeout="5000"
-                              model-lower-bound="0.25" model-upper-bound="0.85" />
-                        </brightness-configuration>
-                        <display-mode>
-                          <resolution-width>1200</resolution-width>
-                          <resolution-height>800</resolution-height>
-                          <refresh-rate>80</refresh-rate>
-                        </display-mode>
-                        <connection-preference>2</connection-preference>
-                        <hdr-preference>1</hdr-preference>
-                      </display>
-                    </display-states>
-                  </user>
+                <user user-serial="%d">
+                  <brightness-configuration package-name="com.example" timestamp="1234">
+                    <brightness-curve description="some text">
+                      <brightness-point lux="0" nits="13.25"/>
+                      <brightness-point lux="20" nits="35.94"/>
+                    </brightness-curve>
+                  </brightness-configuration>
 
-                  <user user-serial="%d">
-                    <brightness-configuration package-name="com.example" timestamp="1234">
-                      <brightness-curve description="some text">
-                        <brightness-point lux="0" nits="13.25"/>
-                        <brightness-point lux="20" nits="35.94"/>
-                      </brightness-curve>
-                    </brightness-configuration>
+                  <display-states>
+                    <display unique-id="%s">
+                      <color-mode>2</color-mode>
+                      <brightness>0.25</brightness>
+                      <brightness-configuration package-name="com.example" timestamp="1234">
+                        <brightness-curve description="some text">
+                          <brightness-point lux="0" nits="13.25"/>
+                          <brightness-point lux="20" nits="35.94"/>
+                        </brightness-curve>
+                      </brightness-configuration>
+                      <display-mode>
+                        <resolution-width>1200</resolution-width>
+                        <resolution-height>600</resolution-height>
+                        <refresh-rate>100</refresh-rate>
+                      </display-mode>
+                      <connection-preference>4</connection-preference>
+                      <hdr-preference>0</hdr-preference>
+                    </display>
 
-                    <display-states>
-                      <display unique-id="%s">
-                        <color-mode>2</color-mode>
-                        <brightness>0.25</brightness>
-                        <brightness-configuration package-name="com.example" timestamp="1234">
-                          <brightness-curve description="some text">
-                            <brightness-point lux="0" nits="13.25"/>
-                            <brightness-point lux="20" nits="35.94"/>
-                          </brightness-curve>
-                        </brightness-configuration>
-                        <display-mode>
-                          <resolution-width>1200</resolution-width>
-                          <resolution-height>600</resolution-height>
-                          <refresh-rate>100</refresh-rate>
-                        </display-mode>
-                        <connection-preference>4</connection-preference>
-                        <hdr-preference>0</hdr-preference>
-                      </display>
-
-                      <display unique-id="%s">
-                        <color-mode>5</color-mode>
-                        <brightness>0.75</brightness>
-                        <connection-preference>2</connection-preference>
-                        <hdr-preference>1</hdr-preference>
-                      </display>
-                    </display-states>
-                  </user>
-                </user-states>
-              </display-manager-state>
+                    <display unique-id="%s">
+                      <color-mode>5</color-mode>
+                      <brightness>0.75</brightness>
+                      <connection-preference>2</connection-preference>
+                      <hdr-preference>1</hdr-preference>
+                    </display>
+                  </display-states>
+                </user>
+              </user-states>
+            </display-manager-state>
             """,
             USER_SERIALS[0], DISPLAY_UNIQUE_IDS[0], DISPLAY_UNIQUE_IDS[1],
             USER_SERIALS[1], DISPLAY_UNIQUE_IDS[0], DISPLAY_UNIQUE_IDS[1]);
@@ -203,7 +205,6 @@ public class PersistentDataStoreTest {
     private static final String XML_CONTENTS_BAD_NUMBER_FORMAT = String.format("""
             <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
               <display-manager-state version="2">
-
                 <stable-device-values>
                   <stable-display-width>bad</stable-display-width>
                   <stable-display-height>bad</stable-display-height>
@@ -234,7 +235,6 @@ public class PersistentDataStoreTest {
     private static final String XML_CONTENTS_ID_MISSING = """
             <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
               <display-manager-state version="2">
-
                 <remembered-wifi-displays>
                   <wifi-display deviceName="someName1"
                       deviceAlias="someAlias1" />
@@ -269,7 +269,6 @@ public class PersistentDataStoreTest {
     private static final String XML_CONTENTS_UNRECOGNIZED_KEY = String.format("""
             <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
               <display-manager-state version="2">
-
                 <unrecognized-key />
 
                 <user-states>
@@ -430,21 +429,34 @@ public class PersistentDataStoreTest {
     @Before
     public void setUp() {
         mMocksCloseable = MockitoAnnotations.openMocks(this);
-        mLooperManager = InstrumentationRegistry.getInstrumentation().acquireLooperManager(mLooper);
-        Handler handler = new Handler(mLooper);
-        mDataStore = new PersistentDataStore(mInjector, handler);
+        try {
+            mLooperManager =
+                    InstrumentationRegistry.getInstrumentation().acquireLooperManager(mLooper);
+            Handler handler = new Handler(mLooper);
+            mDataStore = new PersistentDataStore(mInjector, handler);
 
-        mDisplayDevices.put(DISPLAY_UNIQUE_IDS[0],
-                createTestDisplayDevice(mDisplayAdapter, DISPLAY_UNIQUE_IDS[0]));
-        mDisplayDevices.put(DISPLAY_UNIQUE_IDS[1],
-                createTestDisplayDevice(mDisplayAdapter, DISPLAY_UNIQUE_IDS[1]));
+            mDisplayDevices.put(DISPLAY_UNIQUE_IDS[0],
+                    createTestDisplayDevice(mDisplayAdapter, DISPLAY_UNIQUE_IDS[0]));
+            mDisplayDevices.put(DISPLAY_UNIQUE_IDS[1],
+                    createTestDisplayDevice(mDisplayAdapter, DISPLAY_UNIQUE_IDS[1]));
+        } catch (Throwable t) {
+            if (mLooperManager != null) {
+                mLooperManager.release();
+            }
+            throw t;
+        }
     }
 
     @After
     public void tearDown() throws Exception {
-        flushLoopers(mLooperManager);
-        mLooperManager.release();
-        mMocksCloseable.close();
+        try {
+            flushLoopers(mLooperManager);
+        } finally {
+            if (mLooperManager != null) {
+                mLooperManager.release();
+            }
+            mMocksCloseable.close();
+        }
     }
 
     @Test
@@ -692,58 +704,114 @@ public class PersistentDataStoreTest {
         loadStore();
 
         // Remove the values
-        Map<Integer, Map<Key<?>, Object>> userData = getUserData();
-        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : userData.entrySet()) {
-            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
-                Key key = entry.getKey();
-                boolean result = mDataStore.removeUserProperty(userEntry.getKey(), key);
-                assertTrue("Removing the property should return true: " + key.mName, result);
+        assertOnUserProperties((userSerial, key, value) -> {
+            if (mDataStore.getUserProperty(userSerial, key) == null) {
+                boolean result = mDataStore.removeUserProperty(userSerial, key);
+                assertFalse("Removing an absent value should return false: " + key.mName, result);
+            } else {
+                boolean result = mDataStore.removeUserProperty(userSerial, key);
+                assertTrue("Removing the user property should return true: " + key.mName, result);
             }
-        }
+        });
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            if (mDataStore.getDisplayProperty(userSerial, displayDevice, key) == null) {
+                boolean result = mDataStore.removeDisplayProperty(userSerial, displayDevice, key);
+                assertFalse("Removing an absent value should return false: " + key.mName, result);
+            } else {
+                boolean result = mDataStore.removeDisplayProperty(userSerial, displayDevice, key);
+                assertTrue("Removing the display property should return true: " + key.mName,
+                        result);
+            }
+        });
 
         PersistentDataStore newDataStore = saveAndLoadNewStore();
 
         // Verify the new store
-        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : userData.entrySet()) {
-            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
-                Key key = entry.getKey();
-                assertNull("The value should be removed from the existing store: " + key.mName,
-                        mDataStore.getUserProperty(userEntry.getKey(), key));
+        assertOnUserProperties((userSerial, key, value) -> {
+            assertNull("The value should be removed from the existing store: " + key.mName,
+                    mDataStore.getUserProperty(userSerial, key));
 
-                boolean result = mDataStore.removeUserProperty(userEntry.getKey(), key);
-                assertFalse("Removing an absent value return false: " + key.mName, result);
+            boolean result = mDataStore.removeUserProperty(userSerial, key);
+            assertFalse("Removing an absent value should return false: " + key.mName, result);
 
-                assertNull("The property should be unset after a save/load cycle: " + key.mName,
-                        newDataStore.getUserProperty(userEntry.getKey(), key));
-            }
-        }
+            assertNull("The property should be unset after a save/load cycle: " + key.mName,
+                    newDataStore.getUserProperty(userSerial, key));
+        });
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            assertNull("The value should be removed from the existing store: " + key.mName,
+                    mDataStore.getDisplayProperty(userSerial, displayDevice, key));
+
+            boolean result = mDataStore.removeDisplayProperty(userSerial, displayDevice, key);
+            assertFalse("Removing an absent value should return false: " + key.mName, result);
+
+            assertNull("The property should be unset after a save/load cycle: " + key.mName,
+                    newDataStore.getDisplayProperty(userSerial, displayDevice, key));
+        });
     }
 
     @Test
-    public void testDisplayPropertyReturnsNull() {
+    public void testGetDisplayPropertyNoUniqueIdProvided() {
         loadStore();
-        for (Map.Entry<Integer, Map<String, Map<Key<?>, Object>>> userEntry :
-                getDisplayData().entrySet()) {
-            for (Map.Entry<String, Map<Key<?>, Object>> displayEntry :
-                    userEntry.getValue().entrySet()) {
-                for (Map.Entry<Key<?>, Object> entry : displayEntry.getValue().entrySet()) {
-                    Object result = mDataStore.getDisplayProperty(
-                            userEntry.getKey(), /* displayDevice= */ null, entry.getKey());
-                    assertNull("Null should be returned if display device is null", result);
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            Object result = mDataStore.getDisplayProperty(userSerial, /* displayDevice= */ null,
+                    key);
+            assertNull("Null should be returned if display device is null: " + key.mName,
+                    result);
 
-                    result = mDataStore.getDisplayProperty(userEntry.getKey(),
-                            createTestDisplayDevice(mDisplayAdapter, /* uniqueId= */ null),
-                            entry.getKey());
-                    assertNull("Null should be returned if unique ID is null", result);
+            result = mDataStore.getDisplayProperty(userSerial,
+                    createTestDisplayDevice(mDisplayAdapter, /* uniqueId= */ null), key);
+            assertNull("Null should be returned if unique ID is null: " + key.mName, result);
 
-                    result = mDataStore.getDisplayProperty(userEntry.getKey(),
-                            createTestDisplayDevice(mDisplayAdapter,
-                                    displayEntry.getKey(), /* hasStableUniqueId= */ false),
-                            entry.getKey());
-                    assertNull("Null should be returned if no stable unique ID", result);
-                }
-            }
-        }
+            result = mDataStore.getDisplayProperty(userSerial,
+                    createTestDisplayDevice(mDisplayAdapter,
+                            displayDevice.getUniqueId(), /* hasStableUniqueId= */ false), key);
+            assertNull("Null should be returned if no stable unique ID: " + key.mName, result);
+        });
+    }
+
+    @Test
+    public void testSetDisplayPropertyNoUniqueIdProvided() {
+        loadStore();
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            DisplayDevice badDisplayDevice = null;
+            boolean result = mDataStore.setDisplayProperty(userSerial, badDisplayDevice, key,
+                    value);
+            assertFalse("False should be returned if display device is null: " + key.mName, result);
+
+            badDisplayDevice = createTestDisplayDevice(mDisplayAdapter, /* uniqueId= */ null);
+            result = mDataStore.setDisplayProperty(userSerial, badDisplayDevice, key, value);
+            assertFalse("False should be returned if unique ID is null: " + key.mName, result);
+            assertNotEquals(
+                    "The value should not have been set if unique ID was null: " + key.mName, value,
+                    mDataStore.getDisplayProperty(userSerial, displayDevice, key));
+
+            badDisplayDevice = createTestDisplayDevice(mDisplayAdapter,
+                    displayDevice.getUniqueId(), /* hasStableUniqueId= */ false);
+            result = mDataStore.setDisplayProperty(userSerial, badDisplayDevice, key, value);
+            assertFalse("False should be returned if no stable unique ID: " + key.mName, result);
+            assertNotEquals(
+                    "The value should not have been set if no stable unique ID: " + key.mName,
+                    value, mDataStore.getDisplayProperty(userSerial, badDisplayDevice, key));
+        });
+    }
+
+    @Test
+    public void testRemoveDisplayPropertyNoUniqueIdProvided() {
+        loadStore();
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            boolean result = mDataStore.removeDisplayProperty(userSerial, /* displayDevice= */ null,
+                    key);
+            assertFalse("False should be returned if display device is null: " + key.mName, result);
+
+            result = mDataStore.removeDisplayProperty(userSerial,
+                    createTestDisplayDevice(mDisplayAdapter, /* uniqueId= */ null), key);
+            assertFalse("False should be returned if unique ID is null: " + key.mName, result);
+
+            result = mDataStore.removeDisplayProperty(userSerial,
+                    createTestDisplayDevice(mDisplayAdapter,
+                            displayDevice.getUniqueId(), /* hasStableUniqueId= */ false), key);
+            assertFalse("False should be returned if no stable unique ID: " + key.mName, result);
+        });
     }
 
     @Test
@@ -768,15 +836,15 @@ public class PersistentDataStoreTest {
         mDataStore.removeUserData(userSerial);
 
         for (Map.Entry<Key<?>, Object> entry : userData.entrySet()) {
-            assertNull("User data should have been removed: " + entry.getKey(),
+            assertNull("User data should have been removed: " + entry.getKey().mName,
                     mDataStore.getUserProperty(userSerial, entry.getKey()));
         }
         for (Map.Entry<String, Map<Key<?>, Object>> displayEntry : getDisplayData().get(
                 userSerial).entrySet()) {
             for (Map.Entry<Key<?>, Object> entry : displayEntry.getValue().entrySet()) {
-                assertNull("User display-specific data should have been removed: " + entry.getKey(),
-                        mDataStore.getDisplayProperty(userSerial,
-                                mDisplayDevices.get(displayEntry.getKey()), entry.getKey()));
+                assertNull("User display-specific data should have been removed: "
+                        + entry.getKey().mName, mDataStore.getDisplayProperty(userSerial,
+                        mDisplayDevices.get(displayEntry.getKey()), entry.getKey()));
             }
         }
     }
@@ -812,32 +880,20 @@ public class PersistentDataStoreTest {
     }
 
     private void verifyStoreEmpty() {
-        for (Map.Entry<Key<?>, Object> entry : getGlobalData().entrySet()) {
-            assertNull("Initial data store should be empty",
-                    mDataStore.getGlobalProperty(entry.getKey()));
+        for (Key<?> key : getGlobalData().keySet()) {
+            assertNull("Initial data store should be empty: " + key.mName,
+                    mDataStore.getGlobalProperty(key));
         }
-        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : getUserData().entrySet()) {
-            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
-                assertNull("Initial data store should be empty",
-                        mDataStore.getUserProperty(userEntry.getKey(), entry.getKey()));
-            }
-        }
-        for (Map.Entry<Integer, Map<String, Map<Key<?>, Object>>> userEntry :
-                getDisplayData().entrySet()) {
-            for (Map.Entry<String, Map<Key<?>, Object>> displayEntry :
-                    userEntry.getValue().entrySet()) {
-                for (Key<?> key : displayEntry.getValue().keySet()) {
-                    assertNull("Initial data store should be empty",
-                            mDataStore.getDisplayProperty(userEntry.getKey(),
-                                    mDisplayDevices.get(displayEntry.getKey()), key));
-                }
-            }
-        }
+        assertOnUserProperties((userSerial, key, value) -> assertNull(
+                "Initial data store should be empty: " + key.mName,
+                mDataStore.getUserProperty(userSerial, key)));
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> assertNull(
+                "Initial data store should be empty: " + key.mName,
+                mDataStore.getDisplayProperty(userSerial, displayDevice, key)));
     }
 
     private void testSaveAndRestore() {
         // Set new values
-
         Map<Key<?>, Object> globalData = getGlobalData();
         for (Map.Entry<Key<?>, Object> entry : globalData.entrySet()) {
             Key key = entry.getKey();
@@ -846,39 +902,20 @@ public class PersistentDataStoreTest {
             assertTrue("Setting the property should return true: " + key.mName + " " + value,
                     result);
         }
-
-        Map<Integer, Map<Key<?>, Object>> userData = getUserData();
-        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : userData.entrySet()) {
-            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
-                Key key = entry.getKey();
-                Object value = entry.getValue();
-                boolean result = mDataStore.setUserProperty(userEntry.getKey(), key, value);
-                assertTrue("Setting the property should return true: " + key.mName + " " + value,
-                        result);
-            }
-        }
-
-        Map<Integer, Map<String, Map<Key<?>, Object>>> displayData = getDisplayData();
-        for (Map.Entry<Integer, Map<String, Map<Key<?>, Object>>> userEntry :
-                displayData.entrySet()) {
-            for (Map.Entry<String, Map<Key<?>, Object>> displayEntry :
-                    userEntry.getValue().entrySet()) {
-                for (Map.Entry<Key<?>, Object> entry : displayEntry.getValue().entrySet()) {
-                    Key key = entry.getKey();
-                    Object value = entry.getValue();
-                    boolean result = mDataStore.setDisplayProperty(userEntry.getKey(),
-                            mDisplayDevices.get(displayEntry.getKey()), key, value);
-                    assertTrue(
-                            "Setting the property should return true: " + key.mName + " " + value,
-                            result);
-                }
-            }
-        }
+        assertOnUserProperties((userSerial, key, value) -> {
+            boolean result = mDataStore.setUserProperty(userSerial, key, value);
+            assertTrue("Setting the property should return true: " + key.mName + " " + value,
+                    result);
+        });
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            boolean result = mDataStore.setDisplayProperty(userSerial, displayDevice, key, value);
+            assertTrue("Setting the property should return true: " + key.mName + " " + value,
+                    result);
+        });
 
         PersistentDataStore newDataStore = saveAndLoadNewStore();
 
         // Verify the new store
-
         for (Map.Entry<Key<?>, Object> entry : globalData.entrySet()) {
             Key key = entry.getKey();
             Object value = entry.getValue();
@@ -893,52 +930,31 @@ public class PersistentDataStoreTest {
                     "The new value should be restored after a save/load cycle: " + key.mName + " "
                             + value, value, newDataStore.getGlobalProperty(key));
         }
+        assertOnUserProperties((userSerial, key, value) -> {
+            assertEquals("The new value should be saved in the existing store: " + key.mName + " "
+                    + value, value, mDataStore.getUserProperty(userSerial, key));
 
-        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : userData.entrySet()) {
-            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
-                Key key = entry.getKey();
-                Object value = entry.getValue();
-                assertEquals(
-                        "The new value should be saved in the existing store: " + key.mName + " "
-                                + value, value,
-                        mDataStore.getUserProperty(userEntry.getKey(), key));
+            boolean result = mDataStore.setUserProperty(userSerial, key, value);
+            assertFalse("Setting the same value should return false: " + key.mName + " " + value,
+                    result);
 
-                boolean result = mDataStore.setUserProperty(userEntry.getKey(), key, value);
-                assertFalse(
-                        "Setting the same value should return false: " + key.mName + " " + value,
-                        result);
+            assertEquals(
+                    "The new value should be restored after a save/load cycle: " + key.mName + " "
+                            + value, value, newDataStore.getUserProperty(userSerial, key));
+        });
+        assertOnDisplayProperties((userSerial, displayDevice, key, value) -> {
+            assertEquals("The new value should be saved in the existing store: " + key.mName + " "
+                    + value, value, mDataStore.getDisplayProperty(userSerial, displayDevice, key));
 
-                assertEquals(
-                        "The new value should be restored after a save/load cycle: " + key.mName
-                                + " " + value, value,
-                        newDataStore.getUserProperty(userEntry.getKey(), key));
-            }
-        }
+            boolean result = mDataStore.setDisplayProperty(userSerial, displayDevice, key, value);
+            assertFalse("Setting the same value should return false: " + key.mName + " " + value,
+                    result);
 
-        for (Map.Entry<Integer, Map<String, Map<Key<?>, Object>>> userEntry :
-                displayData.entrySet()) {
-            for (Map.Entry<String, Map<Key<?>, Object>> displayEntry :
-                    userEntry.getValue().entrySet()) {
-                for (Map.Entry<Key<?>, Object> entry : displayEntry.getValue().entrySet()) {
-                    Key key = entry.getKey();
-                    Object value = entry.getValue();
-                    assertEquals("The new value should be saved in the existing store: " + key.mName
-                            + " " + value, value, mDataStore.getDisplayProperty(userEntry.getKey(),
-                            mDisplayDevices.get(displayEntry.getKey()), key));
-
-                    boolean result = mDataStore.setDisplayProperty(userEntry.getKey(),
-                            mDisplayDevices.get(displayEntry.getKey()), key, value);
-                    assertFalse("Setting the same value should return false: " + key.mName + " "
-                            + value, result);
-
-                    assertEquals(
-                            "The new value should be restored after a save/load cycle: " + key.mName
-                                    + " " + value, value,
-                            newDataStore.getDisplayProperty(userEntry.getKey(),
-                                    mDisplayDevices.get(displayEntry.getKey()), key));
-                }
-            }
-        }
+            assertEquals(
+                    "The new value should be restored after a save/load cycle: " + key.mName + " "
+                            + value, value,
+                    newDataStore.getDisplayProperty(userSerial, displayDevice, key));
+        });
     }
 
     private void loadStore() {
@@ -965,5 +981,27 @@ public class PersistentDataStoreTest {
         ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
         newInjector.setReadStream(bais);
         return newDataStore;
+    }
+
+    private void assertOnUserProperties(TriConsumer<Integer, Key, Object> assertion) {
+        for (Map.Entry<Integer, Map<Key<?>, Object>> userEntry : getUserData().entrySet()) {
+            for (Map.Entry<Key<?>, Object> entry : userEntry.getValue().entrySet()) {
+                assertion.accept(userEntry.getKey(), entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    private void assertOnDisplayProperties(
+            QuadConsumer<Integer, DisplayDevice, Key, Object> assertion) {
+        for (Map.Entry<Integer, Map<String, Map<Key<?>, Object>>> userEntry :
+                getDisplayData().entrySet()) {
+            for (Map.Entry<String, Map<Key<?>, Object>> displayEntry :
+                    userEntry.getValue().entrySet()) {
+                for (Map.Entry<Key<?>, Object> entry : displayEntry.getValue().entrySet()) {
+                    assertion.accept(userEntry.getKey(), mDisplayDevices.get(displayEntry.getKey()),
+                            entry.getKey(), entry.getValue());
+                }
+            }
+        }
     }
 }

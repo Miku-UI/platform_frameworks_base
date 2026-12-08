@@ -27,14 +27,12 @@ import android.os.Parcelable;
  * that they accept (match) any network specifier in requests.
  *
  * The class must never be used as part of a network request (those semantics aren't specified).
- *
- * @hide
  */
 @SystemApi
 public final class MatchAllNetworkSpecifier extends NetworkSpecifier implements Parcelable {
-    /** @hide */
+
     @Override
-    public boolean canBeSatisfiedBy(NetworkSpecifier other) {
+    public boolean canBeSatisfiedBy(@Nullable NetworkSpecifier other) {
         /*
          * The method is called by a NetworkRequest to see if it is satisfied by a proposed
          * network (e.g. as offered by a network factory). Since MatchAllNetweorkSpecifier must

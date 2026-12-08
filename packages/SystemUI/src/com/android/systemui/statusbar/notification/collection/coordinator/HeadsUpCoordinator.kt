@@ -22,6 +22,9 @@ import android.util.ArraySet
 import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.notifications.stack.shared.BUCKET_HEADS_UP
+import com.android.systemui.notifications.visualalerts.briefs.domain.interactor.NotificationBriefsInteractor
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus
 import com.android.systemui.statusbar.NotificationRemoteInputManager
 import com.android.systemui.statusbar.chips.notification.domain.interactor.StatusBarNotificationChipsInteractor
 import com.android.systemui.statusbar.chips.uievents.StatusBarChipsUiEventLogger
@@ -43,9 +46,9 @@ import com.android.systemui.statusbar.notification.collection.notifcollection.Up
 import com.android.systemui.statusbar.notification.collection.provider.LaunchFullScreenIntentProvider
 import com.android.systemui.statusbar.notification.collection.render.NodeController
 import com.android.systemui.statusbar.notification.dagger.IncomingHeader
+import com.android.systemui.statusbar.notification.headsup.AlertModel
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
 import com.android.systemui.statusbar.notification.headsup.OnHeadsUpChangedListener
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus
 import com.android.systemui.statusbar.notification.interruption.HeadsUpViewBinder
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionLogger
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionProvider
@@ -53,12 +56,9 @@ import com.android.systemui.statusbar.notification.interruption.VisualInterrupti
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionType
 import com.android.systemui.statusbar.notification.logKey
 import com.android.systemui.statusbar.notification.row.NotificationActionClickManager
-import com.android.systemui.statusbar.notification.shared.GroupHunAnimationFix
 import com.android.systemui.statusbar.notification.shared.LaunchNewFsiOnUpdate
-import com.android.systemui.statusbar.notification.stack.BUCKET_HEADS_UP
 import com.android.systemui.util.concurrency.DelayableExecutor
 import com.android.systemui.util.time.SystemClock
-import com.android.systemui.Flags.extendHunsPinnedByUser
 import java.util.function.Consumer
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 class HeadsUpCoordinator
 @Inject
 constructor(
-    @Application private val applicationScope: CoroutineScope,
+    @param:Application private val applicationScope: CoroutineScope,
     private val mLogger: HeadsUpCoordinatorLogger,
     private val mInterruptLogger: VisualInterruptionDecisionLogger,
     private val mSystemClock: SystemClock,
@@ -92,11 +92,12 @@ constructor(
     private val mVisualInterruptionDecisionProvider: VisualInterruptionDecisionProvider,
     private val mRemoteInputManager: NotificationRemoteInputManager,
     private val notificationActionClickManager: NotificationActionClickManager,
+    private val notificationBriefsInteractor: NotificationBriefsInteractor,
     private val mLaunchFullScreenIntentProvider: LaunchFullScreenIntentProvider,
     private val statusBarNotificationChipsInteractor: StatusBarNotificationChipsInteractor,
     private val statusBarChipsUiEventLogger: StatusBarChipsUiEventLogger,
-    @IncomingHeader private val mIncomingHeaderController: NodeController,
-    @Main private val mExecutor: DelayableExecutor,
+    @param:IncomingHeader private val mIncomingHeaderController: NodeController,
+    @param:Main private val mExecutor: DelayableExecutor,
 ) : Coordinator {
     private val mEntriesBindingUntil = ArrayMap<String, Long>()
     private val mEntriesUpdateTimes = ArrayMap<String, Long>()
@@ -107,8 +108,7 @@ constructor(
     private val mPostedEntries = LinkedHashMap<String, PostedEntry>()
 
     // notifs we've extended the lifetime for with cancellation callbacks
-    @VisibleForTesting
-    val mNotifsExtendingLifetime = ArrayMap<NotificationEntry, Runnable?>()
+    @VisibleForTesting val mNotifsExtendingLifetime = ArrayMap<NotificationEntry, Runnable?>()
 
     private fun checkForMismatchedEntry(location: String, entry: NotificationEntry) {
         if (mHeadsUpManager.hasMismatchedEntry(entry)) {
@@ -127,8 +127,15 @@ constructor(
         notificationActionClickManager.addActionClickListener(mActionPressListener)
 
         applicationScope.launch {
-            statusBarNotificationChipsInteractor.promotedNotificationChipTapEvent.collect {
-                onPromotedNotificationChipTapEvent(it)
+            launch {
+                statusBarNotificationChipsInteractor.promotedNotificationChipTapEvent.collect {
+                    onPromotedNotificationChipTapEvent(it)
+                }
+            }
+            launch {
+                notificationBriefsInteractor.briefClicked.collect {
+                    onNotificationBriefTapEvent(it)
+                }
             }
         }
     }
@@ -181,6 +188,43 @@ constructor(
         mExecutor.execute {
             mPostedEntries[entry.key] = posted
             mNotifPromoter.invalidateList("onPromotedNotificationChipTapEvent: ${entry.logKey}")
+        }
+    }
+
+    /**
+     * Updates the heads-up state based on which notification brief with the given [key] was tapped.
+     *
+     * Must be run on the main thread.
+     */
+    private fun onNotificationBriefTapEvent(key: String) {
+        val entry = notifCollection.getEntry(key)
+        if (entry == null) {
+            mLogger.logNotificationBriefForHeadsUpNotFound(key)
+            return
+        }
+
+        val isCurrentlyHeadsUp = mHeadsUpManager.isHeadsUpEntry(entry.key)
+        val isPinnedByUser = mHeadsUpManager.isPinnedByUser(entry.key)
+
+        // TODO(b/492209301): add metrics logging (see onPromotedNotificationChipTapEvent)
+        mLogger.logShowNotificationHeadsUpFromBrief(key)
+
+        val posted =
+            PostedEntry(
+                entry,
+                wasAdded = false,
+                wasUpdatedBy = null,
+                shouldHeadsUpEver = true,
+                shouldHeadsUpAgain = true,
+                isFromUserAction = true,
+                isHeadsUpEntry = isCurrentlyHeadsUp,
+                isPinnedByUser = isPinnedByUser,
+                isBinding = isEntryBinding(entry),
+            )
+
+        mExecutor.execute {
+            mPostedEntries[entry.key] = posted
+            mNotifPromoter.invalidateList("onNotificationBriefTapEvent: ${entry.logKey}")
         }
     }
 
@@ -499,7 +543,7 @@ constructor(
                 // NOTE: This might be because we're showing heads up (i.e. tracked by
                 // HeadsUpManager) OR it could be because we're binding, and that will affect the
                 // next step.
-                if (extendHunsPinnedByUser() && posted.isPinnedByUser && !posted.isFromUserAction) {
+                if (posted.isPinnedByUser && !posted.isFromUserAction) {
                     // If the notification is already pinned by the user, and we're not handling an
                     // update from a user action (user tapping the status bar chip to unpin), then
                     // we can just post an update to ensure the notification stays updated and
@@ -991,7 +1035,8 @@ constructor(
 
     private val mOnHeadsUpChangedListener =
         object : OnHeadsUpChangedListener {
-            override fun onHeadsUpStateChanged(entry: NotificationEntry, isHeadsUp: Boolean) {
+            override fun onHeadsUpStateChanged(alert: AlertModel, isHeadsUp: Boolean) {
+                val entry = alert.entry ?: return
                 if (!isHeadsUp) {
                     mExecutor.execute {
                         mNotifPromoter.invalidateList("headsUpEnded: ${entry.logKey}")
@@ -1001,7 +1046,8 @@ constructor(
                 }
             }
 
-            override fun onHeadsUpAnimatingAwayEnded(entry: NotificationEntry) {
+            override fun onHeadsUpAnimatingAwayEnded(alert: AlertModel) {
+                val entry = alert.entry ?: return
                 mExecutor.execute {
                     mNotifPromoter.invalidateList("headsUpAnimatingAwayEnded: ${entry.logKey}")
                 }
@@ -1024,7 +1070,6 @@ constructor(
             isHeadsUpAnimatingAway(entry)
 
     private fun isHeadsUpAnimatingAway(entry: PipelineEntry): Boolean {
-        if (!GroupHunAnimationFix.isEnabled) return false
         return entry.asListEntry()?.representativeEntry?.row?.isHeadsUpAnimatingAway ?: false
     }
 

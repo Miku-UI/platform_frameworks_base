@@ -17,6 +17,7 @@
 package com.android.server.devicepolicy.handlers;
 
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_DEVICE;
+import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_LOGIN_SCREEN;
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_PARENT_USER;
 import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_USER;
 import static android.app.admin.DevicePolicyManager.RESOURCE_DEVICE_WIDE;
@@ -31,14 +32,17 @@ import android.app.admin.DevicePolicyManager.PolicyScope;
 import android.app.admin.PolicyIdentifier;
 import android.app.admin.PolicyValue;
 import android.app.admin.PolicyValueTransport;
+import android.app.admin.flags.Flags;
 import android.app.admin.metadata.PolicyMetadata;
 import android.app.admin.metadata.PolicyTransportValueConvertor;
 
 import com.android.server.devicepolicy.CallerIdentity;
+import com.android.server.devicepolicy.EnforcingAdmin;
 import com.android.server.devicepolicy.IPermissionChecker;
 import com.android.server.devicepolicy.PolicyDefinition;
 
 import java.util.Collection;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -138,7 +142,7 @@ public class PolicyHandler<T> {
     }
 
     @NonNull
-    protected PolicyMetadata<T> getPolicyMetadata() {
+    public PolicyMetadata<T> getPolicyMetadata() {
         return mPolicyMetadata;
     }
 
@@ -176,13 +180,30 @@ public class PolicyHandler<T> {
             @NonNull CallerIdentity caller,
             @PolicyScope int scope,
             @Nullable PolicyValueTransport transportValue) {
+        validateFlag();
         validateScope(scope);
 
         T value = convertValue(transportValue);
 
+        validateApplyOnFullUsers(caller, scope);
         validateValue(caller, value);
 
         storePolicyValue(caller, scope, value);
+    }
+
+    private void validateApplyOnFullUsers(CallerIdentity caller, @PolicyScope int scope) {
+        if (Flags.policyStreamliningTheFeaturePack()
+                && getPolicyMetadata().getApplyOnFullUsersOnly()) {
+            int targetUserId = caller.getUserId();
+            // If the scope is parent user or device, the policy is targeting a full user
+            // (parent users are always full users in Android) or device-wide setting, so no
+            // validation is needed. We only validate explicit user targets (POLICY_SCOPE_USER).
+            if (scope == POLICY_SCOPE_USER && getDelegate().isProfileUser(targetUserId)) {
+                // the caller is in the wrong management mode
+                throw new SecurityException(
+                        "Policy " + getKey().getId() + " can only be set on full users.");
+            }
+        }
     }
 
     /**
@@ -193,11 +214,24 @@ public class PolicyHandler<T> {
      */
     public @Nullable PolicyValueTransport getPolicyUnchecked(
             @NonNull CallerIdentity caller, @PolicyScope int scope) {
+        validateFlag();
         validateScope(scope);
 
         T value = getPolicyValue(caller, scope);
 
         return convertValue(value);
+    }
+
+    /**
+     * Checks if the resolved per-user policy value is equal to the default value defined in the
+     * metadata.
+     */
+    public boolean isResolvedPerUserPolicyValueEqualToDefault(int userId) {
+        T value = getResolvedPerUserPolicyValue(userId);
+        if (value == null) {
+            return true;
+        }
+        return value.equals(mPolicyMetadata.getDefaultValue());
     }
 
     /** Read the resolved per-user policy value. */
@@ -207,6 +241,7 @@ public class PolicyHandler<T> {
 
     /** Retrieves the effective value of the per-user policy. Does not check permissions. */
     public PolicyValueTransport getResolvedPerUserPolicyUnchecked(int userId) {
+        validateFlag();
         if (getPolicyMetadata().getAffectedResource() != RESOURCE_PER_USER) {
             throw new IllegalArgumentException(
                     "Policy "
@@ -224,6 +259,7 @@ public class PolicyHandler<T> {
 
     /** Retrieves the effective value of the device-wide policy. Does not check permissions. */
     public PolicyValueTransport getResolvedDeviceWidePolicyUnchecked() {
+        validateFlag();
         if (getPolicyMetadata().getAffectedResource() != RESOURCE_DEVICE_WIDE) {
             throw new IllegalArgumentException(
                     "Policy "
@@ -232,6 +268,20 @@ public class PolicyHandler<T> {
         }
 
         return convertValue(getResolvedDeviceWidePolicyValue());
+    }
+
+    /** Retrieves the enforcing admins for the policy. */
+    @NonNull
+    public Set<EnforcingAdmin> getEnforcingAdminsForResolvedPolicyUnchecked(int userId) {
+        return getDelegate().getEnforcingAdminsForResolvedPolicy(getPolicyDefinition(), userId);
+    }
+
+    private void validateFlag() {
+        String flag = getPolicyMetadata().getFeatureFlag();
+        if (flag != null && !getDelegate().isFeatureFlagEnabled(flag)) {
+            throw new UnsupportedOperationException(
+                    "Policy " + getKey().getId() + " is disabled by feature flag.");
+        }
     }
 
     /**
@@ -339,11 +389,16 @@ public class PolicyHandler<T> {
 
         var hasQueryAdminPolicy =
                 permissionChecker.hasPermission(permission.QUERY_ADMIN_POLICY, caller);
+        var hasQueryAdminPolicyAcrossUsers =
+                hasQueryAdminPolicy
+                        && permissionChecker.hasPermission(
+                                permission.INTERACT_ACROSS_USERS, caller);
 
         checkPermissionInternal(
                 caller,
                 /* checkRequiredPermission= */ !hasQueryAdminPolicy,
-                /* checkRequiredCrossUserPermission= */ caller.getUserId() != userId);
+                /* checkRequiredCrossUserPermission= */ !hasQueryAdminPolicyAcrossUsers
+                        && caller.getUserId() != userId);
     }
 
     /**
@@ -359,11 +414,15 @@ public class PolicyHandler<T> {
 
         var hasQueryAdminPolicy =
                 permissionChecker.hasPermission(permission.QUERY_ADMIN_POLICY, caller);
+        var hasQueryAdminPolicyAcrossUsers =
+                hasQueryAdminPolicy
+                        && permissionChecker.hasPermission(
+                                permission.INTERACT_ACROSS_USERS, caller);
 
         checkPermissionInternal(
                 caller,
                 /* checkRequiredPermission= */ !hasQueryAdminPolicy,
-                /* checkRequiredCrossUserPermission= */ true);
+                /* checkRequiredCrossUserPermission= */ !hasQueryAdminPolicyAcrossUsers);
     }
 
     /**
@@ -414,6 +473,7 @@ public class PolicyHandler<T> {
             case POLICY_SCOPE_DEVICE -> "SCOPE_DEVICE";
             case POLICY_SCOPE_USER -> "SCOPE_USER";
             case POLICY_SCOPE_PARENT_USER -> "SCOPE_PARENT_USER";
+            case POLICY_SCOPE_LOGIN_SCREEN -> "SCOPE_LOGIN_SCREEN";
             default -> "INVALID_SCOPE_" + Integer.toString(scope);
         };
     }
@@ -484,9 +544,15 @@ public class PolicyHandler<T> {
 
     /** Helper class that provides access to helper methods used while processing policies. */
     public interface Delegate {
+        /** Returns if the given feature flag is enabled. */
+        boolean isFeatureFlagEnabled(String flag);
+
         /** Returns the DPC type of the given caller. */
         @DpcType
         int getDpcType(@NonNull CallerIdentity caller);
+
+        /** Returns if the given user is a profile. */
+        boolean isProfileUser(@UserIdInt int userId);
 
         /** Returns the permission checker that can be used to check permissions. */
         IPermissionChecker getPermissionChecker();
@@ -551,5 +617,14 @@ public class PolicyHandler<T> {
          */
         @Nullable
         <T> T getResolvedDeviceWidePolicy(@NonNull PolicyDefinition<T> key);
+
+        /*
+         * Returns the admins who has contributed to the resolved policy value for the
+         * given policy definition. Doesn't return the admin if the policy value set by the admin is
+         * not included in the resolved policy.
+         */
+        @NonNull
+        <T> Set<EnforcingAdmin> getEnforcingAdminsForResolvedPolicy(
+                @NonNull PolicyDefinition<T> definition, int userId);
     }
 }

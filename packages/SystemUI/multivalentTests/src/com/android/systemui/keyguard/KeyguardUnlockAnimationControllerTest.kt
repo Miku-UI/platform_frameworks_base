@@ -6,7 +6,6 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.PowerManager
-import android.platform.test.annotations.DisableFlags
 import android.testing.TestableLooper.RunWithLooper
 import android.view.SurfaceControl
 import android.view.SyncRtSurfaceTransactionApplier
@@ -18,7 +17,6 @@ import android.window.WindowAnimationState
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.keyguard.KeyguardViewController
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.flags.DisableSceneContainer
 import com.android.systemui.flags.FeatureFlags
@@ -95,6 +93,11 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
+        whenever(surfaceControl1.isValid).thenReturn(true)
+        whenever(surfaceControl2.isValid).thenReturn(true)
+        whenever(surfaceControlWp.isValid).thenReturn(true)
+        whenever(surfaceControlLockWp.isValid).thenReturn(true)
+
         keyguardUnlockAnimationController =
             object :
                 KeyguardUnlockAnimationController(
@@ -146,7 +149,7 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
      * surface, or the user will see the wallpaper briefly as the app animates in.
      */
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableSceneContainer
     fun noSurfaceAnimation_ifWakeAndUnlocking() {
         whenever(biometricUnlockController.isWakeAndUnlock).thenReturn(true)
 
@@ -347,8 +350,6 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     @Test
     fun manualUnlock_multipleWallpapers() {
         whenever(rootView.visibility).thenReturn(View.VISIBLE)
-        whenever(surfaceControlWp.isValid).thenReturn(true)
-        whenever(surfaceControlLockWp.isValid).thenReturn(true)
 
         var lastFadeInAlpha = -1f
         var lastFadeOutAlpha = -1f
@@ -395,10 +396,9 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
 
     /** If we are not wake and unlocking, we expect the unlock animation to play normally. */
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableSceneContainer
     fun surfaceAnimation_multipleTargets() {
         whenever(rootView.visibility).thenReturn(View.VISIBLE)
-        whenever(surfaceControlWp.isValid).thenReturn(true)
 
         keyguardUnlockAnimationController.notifyStartSurfaceBehindRemoteAnimation(
             arrayOf(animatedSurface1, animatedSurface2),
@@ -448,11 +448,10 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableSceneContainer
     fun surfaceBehindAlphaOverriddenTo0_ifNotInteractive() {
         whenever(powerManager.isInteractive).thenReturn(false)
         whenever(rootView.visibility).thenReturn(View.VISIBLE)
-        whenever(surfaceControlWp.isValid).thenReturn(true)
 
         keyguardUnlockAnimationController.notifyStartSurfaceBehindRemoteAnimation(
             animatedSurfaces,
@@ -489,11 +488,10 @@ class KeyguardUnlockAnimationControllerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableSceneContainer
     fun surfaceBehindAlphaNotOverriddenTo0_ifInteractive() {
         whenever(powerManager.isInteractive).thenReturn(true)
         whenever(rootView.visibility).thenReturn(View.VISIBLE)
-        whenever(surfaceControlWp.isValid).thenReturn(true)
 
         keyguardUnlockAnimationController.notifyStartSurfaceBehindRemoteAnimation(
             animatedSurfaces,

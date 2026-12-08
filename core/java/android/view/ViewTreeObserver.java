@@ -19,6 +19,7 @@ package android.view;
 import static android.view.flags.Flags.FLAG_ENABLE_DISPATCH_ON_SCROLL_CHANGED;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -26,6 +27,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.Build;
+import android.os.Trace;
 import android.util.Log;
 
 import java.util.ArrayList;
@@ -63,6 +65,7 @@ public final class ViewTreeObserver {
     private CopyOnWriteArray<OnScrollChangedListener> mOnScrollChangedListeners;
     private CopyOnWriteArray<OnPreDrawListener> mOnPreDrawListeners;
     private CopyOnWriteArray<Consumer<List<Rect>>> mGestureExclusionListeners;
+    private CopyOnWriteArray<WindowInsetsAnimationListener> mWindowInsetsAnimationListeners;
 
     // These listeners cannot be mutated during dispatch
     private boolean mInDispatchOnDraw;
@@ -218,8 +221,8 @@ public final class ViewTreeObserver {
      * Parameters used with OnComputeInternalInsetsListener.
      * 
      * We are not yet ready to commit to this API and support it, so
-     * @hide
      */
+    @Hide
     public final static class InternalInsetsInfo {
 
         @UnsupportedAppUsage
@@ -335,8 +338,8 @@ public final class ViewTreeObserver {
      * completed and the client can compute its interior insets.
      * 
      * We are not yet ready to commit to this API and support it, so
-     * @hide
      */
+    @Hide
     public interface OnComputeInternalInsetsListener {
         /**
          * Callback method to be invoked when layout has completed and the
@@ -350,11 +353,60 @@ public final class ViewTreeObserver {
         public void onComputeInternalInsets(InternalInsetsInfo inoutInfo);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public interface OnEnterAnimationCompleteListener {
         public void onEnterAnimationComplete();
+    }
+
+    /**
+     * Interface definition for a callback to be invoked when window insets animations prepare or
+     * end.
+     * <p>
+     * A window insets animation listener can be registered to observe when window insets
+     * animations are about to start (prepare) and when they end. These callbacks are executed on
+     * the UI thread.
+     * <p>
+     * Unlike {@link WindowInsetsAnimation.Callback}, which is designed for applications to
+     * synchronize their view layouts or draw frames with the animation on every frame, this
+     * listener only observes the preparation and completion of animations, but doesn't allow for
+     * frame-by-frame synchronization.
+     * <p>
+     * Because this listener does not perform frame-by-frame synchronization, registering only
+     * this listener without a corresponding {@link WindowInsetsAnimation.Callback} on the view
+     * hierarchy allows the window insets animation to run off-thread on the background animation
+     * thread. This avoids the performance overhead of running the animation on the main UI
+     * thread.
+     * <p>
+     * This listener does not have an equivalent to
+     * {@link WindowInsetsAnimation.Callback#onStart} or receive the animation bounds,
+     * because it is not intended for layout synchronization. To perform frame-synchronized layout
+     * changes or customize the animation bounds, register a {@link WindowInsetsAnimation.Callback}
+     * on the view hierarchy instead.
+     *
+     * @see WindowInsetsAnimation.Callback
+     */
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_INSETS_ANIMATION_LIFECYCLE_LISTENER)
+    public interface WindowInsetsAnimationListener {
+
+        /**
+         * Called when an insets animation is about to start and before the views have been laid out
+         * in the end state of the animation.
+         * <p>
+         * This is called before the final insets are dispatched to the view hierarchy via
+         * {@link View#onApplyWindowInsets} or {@link View.OnApplyWindowInsetsListener}.
+         *
+         * @param animation The animation that is about to start.
+         */
+        @FlaggedApi(com.android.window.flags.Flags.FLAG_INSETS_ANIMATION_LIFECYCLE_LISTENER)
+        default void onPrepare(@NonNull WindowInsetsAnimation animation) {}
+
+        /**
+         * Called after a window insets animation has ended.
+         *
+         * @param animation The animation that has ended.
+         */
+        @FlaggedApi(com.android.window.flags.Flags.FLAG_INSETS_ANIMATION_LIFECYCLE_LISTENER)
+        default void onEnd(@NonNull WindowInsetsAnimation animation) {}
     }
 
     /**
@@ -466,6 +518,14 @@ public final class ViewTreeObserver {
                 mGestureExclusionListeners.addAll(observer.mGestureExclusionListeners);
             } else {
                 mGestureExclusionListeners = observer.mGestureExclusionListeners;
+            }
+        }
+
+        if (observer.mWindowInsetsAnimationListeners != null) {
+            if (mWindowInsetsAnimationListeners != null) {
+                mWindowInsetsAnimationListeners.addAll(observer.mWindowInsetsAnimationListeners);
+            } else {
+                mWindowInsetsAnimationListeners = observer.mWindowInsetsAnimationListeners;
             }
         }
 
@@ -875,8 +935,8 @@ public final class ViewTreeObserver {
      * @throws IllegalStateException If {@link #isAlive()} returns false
      * 
      * We are not yet ready to commit to this API and support it, so
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void addOnComputeInternalInsetsListener(OnComputeInternalInsetsListener listener) {
         checkIsAlive();
@@ -899,8 +959,8 @@ public final class ViewTreeObserver {
      * @see #addOnComputeInternalInsetsListener(OnComputeInternalInsetsListener)
      * 
      * We are not yet ready to commit to this API and support it, so
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void removeOnComputeInternalInsetsListener(OnComputeInternalInsetsListener victim) {
         checkIsAlive();
@@ -910,9 +970,7 @@ public final class ViewTreeObserver {
         mOnComputeInternalInsetsListeners.remove(victim);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void addOnEnterAnimationCompleteListener(OnEnterAnimationCompleteListener listener) {
         checkIsAlive();
         if (mOnEnterAnimationCompleteListeners == null) {
@@ -922,9 +980,7 @@ public final class ViewTreeObserver {
         mOnEnterAnimationCompleteListeners.add(listener);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void removeOnEnterAnimationCompleteListener(OnEnterAnimationCompleteListener listener) {
         checkIsAlive();
         if (mOnEnterAnimationCompleteListeners == null) {
@@ -964,6 +1020,36 @@ public final class ViewTreeObserver {
         mGestureExclusionListeners.remove(listener);
     }
 
+    /**
+     * Register a callback to be invoked when window insets animations start or end.
+     *
+     * @param listener The callback to add
+     * @throws IllegalStateException If {@link #isAlive()} returns false
+     */
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_INSETS_ANIMATION_LIFECYCLE_LISTENER)
+    public void addWindowInsetsAnimationListener(@NonNull WindowInsetsAnimationListener listener) {
+        checkIsAlive();
+        if (mWindowInsetsAnimationListeners == null) {
+            mWindowInsetsAnimationListeners = new CopyOnWriteArray<WindowInsetsAnimationListener>();
+        }
+        mWindowInsetsAnimationListeners.add(listener);
+    }
+
+    /**
+     * Remove a previously installed window insets animation callback.
+     *
+     * @param victim The callback to remove
+     * @throws IllegalStateException If {@link #isAlive()} returns false
+     */
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_INSETS_ANIMATION_LIFECYCLE_LISTENER)
+    public void removeWindowInsetsAnimationListener(@NonNull WindowInsetsAnimationListener victim) {
+        checkIsAlive();
+        if (mWindowInsetsAnimationListeners == null) {
+            return;
+        }
+        mWindowInsetsAnimationListeners.remove(victim);
+    }
+
     private void checkIsAlive() {
         if (!mAlive) {
             throw new IllegalStateException("This ViewTreeObserver is not alive, call "
@@ -987,9 +1073,8 @@ public final class ViewTreeObserver {
     /**
      * Marks this ViewTreeObserver as not alive. After invoking this method, invoking
      * any other method but {@link #isAlive()} and {@link #kill()} will throw an Exception.
-     *
-     * @hide
      */
+    @Hide
     private void kill() {
         mAlive = false;
     }
@@ -1134,8 +1219,8 @@ public final class ViewTreeObserver {
     /**
      * @return the reason that the last call to dispatchOnPreDraw() returned true to cancel the
      *         current draw, or null if the last call did not cancel.
-     * @hide
      */
+    @Hide
     final String getLastDispatchOnPreDrawCanceledReason() {
         if (mLastDispatchOnPreDrawCanceledReason != null) {
             return mLastDispatchOnPreDrawCanceledReason.toString();
@@ -1233,9 +1318,7 @@ public final class ViewTreeObserver {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final void dispatchOnEnterAnimationComplete() {
         // NOTE: because of the use of CopyOnWriteArrayList, we *must* use an iterator to
         // perform the dispatching. The iterator is a safe guard against listeners that
@@ -1261,6 +1344,42 @@ public final class ViewTreeObserver {
                 }
             } finally {
                 listeners.end();
+            }
+        }
+    }
+
+    void dispatchOnWindowInsetsAnimationPrepare(@NonNull WindowInsetsAnimation animation) {
+        final CopyOnWriteArray<WindowInsetsAnimationListener> listeners =
+                mWindowInsetsAnimationListeners;
+        if (listeners != null && listeners.size() > 0) {
+            Trace.beginSection("VTO#dispatchOnWindowInsetsAnimationPrepare");
+            CopyOnWriteArray.Access<WindowInsetsAnimationListener> access = listeners.start();
+            try {
+                int count = access.size();
+                for (int i = 0; i < count; i++) {
+                    access.get(i).onPrepare(animation);
+                }
+            } finally {
+                listeners.end();
+                Trace.endSection();
+            }
+        }
+    }
+
+    void dispatchOnWindowInsetsAnimationEnd(@NonNull WindowInsetsAnimation animation) {
+        final CopyOnWriteArray<WindowInsetsAnimationListener> listeners =
+                mWindowInsetsAnimationListeners;
+        if (listeners != null && listeners.size() > 0) {
+            Trace.beginSection("VTO#dispatchOnWindowInsetsAnimationEnd");
+            CopyOnWriteArray.Access<WindowInsetsAnimationListener> access = listeners.start();
+            try {
+                int count = access.size();
+                for (int i = 0; i < count; i++) {
+                    access.get(i).onEnd(animation);
+                }
+            } finally {
+                listeners.end();
+                Trace.endSection();
             }
         }
     }

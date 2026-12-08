@@ -16,6 +16,7 @@
 
 package android.hardware.input;
 
+import android.annotation.Hide;
 import android.os.Parcelable;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
@@ -47,7 +48,7 @@ public final class HostUsiVersion implements Parcelable {
      */
     private final int mMinorVersion;
 
-    /** @hide */
+    @Hide
     public boolean isValid() {
         return mMajorVersion >= 0 && mMinorVersion >= 0;
     }
@@ -76,8 +77,8 @@ public final class HostUsiVersion implements Parcelable {
      * @param minorVersion
      *   The minor USI version supported by the input device.
      *   For example, if the device supports USI 2.0, this will return 0.
-     * @hide
      */
+    @Hide
     @DataClass.Generated.Member
     public HostUsiVersion(
             int majorVersion,
@@ -126,7 +127,7 @@ public final class HostUsiVersion implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof HostUsiVersion)) return false;
         @SuppressWarnings("unchecked")
         HostUsiVersion that = (HostUsiVersion) o;
         //noinspection PointlessBooleanExpression
@@ -161,7 +162,7 @@ public final class HostUsiVersion implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ HostUsiVersion(@android.annotation.NonNull android.os.Parcel in) {
@@ -192,7 +193,7 @@ public final class HostUsiVersion implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1673884256908L,
+            time = 1783571603622L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/hardware/input/HostUsiVersion.java",
             inputSignatures = "private final  int mMajorVersion\nprivate final  int mMinorVersion\npublic  boolean isValid()\nclass HostUsiVersion extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genHiddenConstructor=true, genToString=true, genEqualsHashCode=true)")

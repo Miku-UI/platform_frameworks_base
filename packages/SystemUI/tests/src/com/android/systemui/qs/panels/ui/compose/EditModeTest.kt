@@ -16,7 +16,12 @@
 
 package com.android.systemui.qs.panels.ui.compose
 
+import android.platform.test.flag.junit.FlagsParameterization
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.nonInteractiveScrollbar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
@@ -24,12 +29,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.res.booleanResource
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,17 +56,22 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
-import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.unit.dp
 import androidx.test.filters.SmallTest
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.compose.modifiers.resIdToTestTag
+import com.android.systemui.qs.panels.shared.flags.QsLayoutMode
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.DefaultEditTileGrid
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditAction
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.editModeLayoutTab
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.editModeTabs
 import com.android.systemui.qs.panels.ui.viewmodel.AvailableEditActions
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.editModeHapticsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.editModeLayoutTabViewModelFactory
 import com.android.systemui.qs.panels.ui.viewmodel.infiniteGridSnapshotViewModelFactory
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
@@ -62,11 +81,17 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4
+import platform.test.runner.parameterized.Parameters
 
 @OptIn(ExperimentalTestApi::class)
 @SmallTest
-@RunWith(AndroidJUnit4::class)
-class EditModeTest : SysuiTestCase() {
+@RunWith(ParameterizedAndroidJunit4::class)
+class EditModeTest(flags: FlagsParameterization) : SysuiTestCase() {
+
+    init {
+        mSetFlagsRule.setFlagsParameterization(flags)
+    }
 
     @get:Rule val composeRule = createComposeRule()
 
@@ -74,18 +99,54 @@ class EditModeTest : SysuiTestCase() {
     private val snapshotViewModelFactory = kosmos.infiniteGridSnapshotViewModelFactory
 
     @Composable
-    private fun EditTileGridUnderTest() {
-        val allTiles = remember { TestEditTiles.toMutableStateList() }
-        val largeTiles = remember { TestLargeTilesSpecs.toMutableStateList() }
+    private fun EditTileGridUnderTest(
+        testTiles: List<EditTileViewModel> = TestEditTiles,
+        initialLargeTiles: Set<TileSpec> = TestLargeTilesSpecs,
+        useSingleLineTopBar: Boolean = false,
+    ) {
+        val allTiles = remember { testTiles.toMutableStateList() }
+        val largeTiles = remember { initialLargeTiles.toMutableStateList() }
         val currentTiles = allTiles.filter { it.isCurrent }
         val listState = remember {
-            EditTileListState(currentTiles, TestLargeTilesSpecs, columns = 4, largeTilesSpan = 2)
+            EditTileListState(
+                currentTiles,
+                initialLargeTiles,
+                columns = 4,
+                largeTilesSpan = 2,
+                kosmos.editModeHapticsViewModel,
+            )
         }
         LaunchedEffect(currentTiles, largeTiles) {
             listState.updateTiles(currentTiles, largeTiles.toSet())
         }
 
         val snapshotViewModel = remember { snapshotViewModelFactory.create() }
+        val layoutTabViewModel = remember { kosmos.editModeLayoutTabViewModelFactory.create(false) }
+
+        val showDualShadeScrollbar =
+            booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
+        val scrollbarModifierFactory: (@Composable (ScrollState) -> Modifier)? =
+            if (showDualShadeScrollbar) {
+                { scrollState ->
+                    val scrollIndicatorState = scrollState.scrollIndicatorState
+                    if (scrollIndicatorState != null) {
+                        Modifier.nonInteractiveScrollbar(
+                            state = scrollIndicatorState,
+                            orientation = Orientation.Vertical,
+                        )
+                    } else {
+                        Modifier
+                    }
+                }
+            } else {
+                null
+            }
+        val topBarModifier =
+            if (showDualShadeScrollbar) {
+                Modifier.padding(horizontal = 16.dp)
+            } else {
+                Modifier
+            }
 
         PlatformTheme {
             DefaultEditTileGrid(
@@ -95,6 +156,12 @@ class EditModeTest : SysuiTestCase() {
                 snapshotViewModel = snapshotViewModel,
                 topBarActions = remember { mutableStateListOf() },
                 onStopEditing = {},
+                useSingleLineTopBar = useSingleLineTopBar,
+                layoutTabViewModel = layoutTabViewModel,
+                layoutTabComposer = kosmos.editModeLayoutTab,
+                editModeTabsComposer = kosmos.editModeTabs,
+                scrollbarModifierFactory = scrollbarModifierFactory,
+                topBarModifier = topBarModifier,
             ) { action ->
                 snapshotViewModel.takeSnapshot(
                     currentTiles.map { it.tileSpec },
@@ -146,7 +213,7 @@ class EditModeTest : SysuiTestCase() {
         composeRule.waitForIdle()
 
         // Select tile and click on the remove button
-        composeRule.onNodeWithContentDescription("tileA").performClick()
+        composeRule.onCurrentTile("tileA").performClick()
         composeRule.onNodeWithText("Remove").assertIsEnabled()
         composeRule.onNodeWithText("Remove").performClick()
 
@@ -162,10 +229,10 @@ class EditModeTest : SysuiTestCase() {
         composeRule.waitForIdle()
 
         // Double tap first "tileA", i.e. the one in the current grid
-        composeRule.onNodeWithContentDescription("tileA").performTouchInput { doubleClick() }
+        composeRule.onCurrentTile("tileA").performTouchInput { doubleClick() }
 
         // Tap on tileE to position tileA in its spot
-        composeRule.onNodeWithContentDescription("tileE").performClick()
+        composeRule.onCurrentTile("tileE").performClick()
 
         // Assert tileA moved to tileE's position
         composeRule.assertCurrentTilesGridContainsExactly(
@@ -180,11 +247,11 @@ class EditModeTest : SysuiTestCase() {
 
         // Tab over to the first tile and enter placement mode
         composeRule.onRoot().performKeyInput { pressKey(Key.Tab) }
-        composeRule.onNodeWithContentDescription("tileA").performKeyInput { pressKey(Key.M) }
+        composeRule.onCurrentTile("tileA").performKeyInput { pressKey(Key.M) }
 
         // Tab over to the next tile (tileB) and complete the move
         composeRule.onRoot().performKeyInput { pressKey(Key.Tab) }
-        composeRule.onNodeWithContentDescription("tileB").performKeyInput { pressKey(Key.Enter) }
+        composeRule.onCurrentTile("tileB").performKeyInput { pressKey(Key.Enter) }
 
         // Assert tileA moved to tileE's position
         composeRule.assertCurrentTilesGridContainsExactly(
@@ -197,22 +264,25 @@ class EditModeTest : SysuiTestCase() {
         composeRule.setContent { EditTileGridUnderTest() }
         composeRule.waitForIdle()
 
-        // Use the toggle size action
+        // Use the increase size action
         composeRule
-            .onNodeWithContentDescription("tileE")
+            .onCurrentTile("tileE")
             .performCustomAccessibilityActionWithLabel(
-                context.getString(R.string.accessibility_qs_edit_toggle_tile_size_action)
+                context.getString(R.string.accessibility_qs_edit_increase_tile_size_action, "tileE")
             )
 
         // Double tap "tileA" to enable placement mode
-        composeRule.onNodeWithContentDescription("tileA").performTouchInput { doubleClick() }
+        composeRule.onCurrentTile("tileA").performTouchInput { doubleClick() }
 
-        // Assert the toggle size action is missing
+        // Assert the increase size action is missing
         assertThrows(AssertionError::class.java) {
             composeRule
-                .onNodeWithContentDescription("tileE")
+                .onCurrentTile("tileE")
                 .performCustomAccessibilityActionWithLabel(
-                    context.getString(R.string.accessibility_qs_edit_toggle_tile_size_action)
+                    context.getString(
+                        R.string.accessibility_qs_edit_increase_tile_size_action,
+                        "tileE",
+                    )
                 )
         }
     }
@@ -222,23 +292,45 @@ class EditModeTest : SysuiTestCase() {
         composeRule.setContent { EditTileGridUnderTest() }
         composeRule.waitForIdle()
 
-        // Assert the placement action is missing
-        assertThrows(AssertionError::class.java) {
-            composeRule
-                .onNodeWithContentDescription("tileE")
-                .performCustomAccessibilityActionWithLabel(
-                    context.getString(R.string.accessibility_qs_edit_place_tile_action)
-                )
-        }
+        // Assert the missing actions
+        composeRule
+            .onCurrentTile("tileE")
+            .assertIsMissingAllCustomAccessibilityActions(
+                context.getString(R.string.accessibility_qs_edit_place_tile_action),
+                context.getString(R.string.accessibility_qs_edit_disable_placement_mode),
+            )
+
+        // Assert on available actions
+        composeRule
+            .onCurrentTile("tileE")
+            .assertHasCustomAccessibilityActions(
+                context.getString(
+                    R.string.accessibility_qs_edit_increase_tile_size_action,
+                    "tileE",
+                ),
+                context.getString(R.string.accessibility_qs_edit_enable_placement_mode),
+                context.getString(R.string.accessibility_qs_edit_select),
+            )
 
         // Double tap "tileA" to enable placement mode
-        composeRule.onNodeWithContentDescription("tileA").performTouchInput { doubleClick() }
-
-        // Use the placement action
         composeRule
-            .onNodeWithContentDescription("tileE")
+            .onCurrentTile("tileA")
             .performCustomAccessibilityActionWithLabel(
-                context.getString(R.string.accessibility_qs_edit_place_tile_action)
+                context.getString(R.string.accessibility_qs_edit_enable_placement_mode)
+            )
+
+        // Assert tile A and E have the same actions
+        composeRule
+            .onCurrentTile("tileE")
+            .assertHasCustomAccessibilityActions(
+                context.getString(R.string.accessibility_qs_edit_place_tile_action),
+                context.getString(R.string.accessibility_qs_edit_disable_placement_mode),
+            )
+        composeRule
+            .onCurrentTile("tileA")
+            .assertHasCustomAccessibilityActions(
+                context.getString(R.string.accessibility_qs_edit_place_tile_action),
+                context.getString(R.string.accessibility_qs_edit_disable_placement_mode),
             )
     }
 
@@ -272,7 +364,7 @@ class EditModeTest : SysuiTestCase() {
             .assertDoesNotExist()
 
         // Double tap "tileA" to enable placement mode
-        composeRule.onNodeWithContentDescription("tileA").performTouchInput { doubleClick() }
+        composeRule.onCurrentTile("tileA").performTouchInput { doubleClick() }
 
         // Assert the "Tap to position" string is showing
         composeRule
@@ -287,10 +379,10 @@ class EditModeTest : SysuiTestCase() {
         composeRule.waitForIdle()
 
         // Assert the available tiles are visible
-        composeRule.onNodeWithText("tileF").assertExists()
+        composeRule.onNodeWithTag(AVAILABLE_TILES_GRID_TEST_TAG).assertExists()
 
         // Double tap "tileA" to enable placement mode
-        composeRule.onNodeWithContentDescription("tileA").performTouchInput { doubleClick() }
+        composeRule.onCurrentTile("tileA").performTouchInput { doubleClick() }
 
         // Assert the available tiles are not visible
         composeRule.onNodeWithText("tileF").assertDoesNotExist()
@@ -314,6 +406,146 @@ class EditModeTest : SysuiTestCase() {
             .assertDoesNotExist()
     }
 
+    @Test
+    fun editTiles_dualShade() {
+        composeRule.setContent { EditTileGridUnderTest(useSingleLineTopBar = true) }
+        composeRule.waitForIdle()
+
+        // 1. Check subtitle is hidden
+        composeRule
+            .onNodeWithText(context.getString(R.string.select_to_rearrange_tiles))
+            .assertDoesNotExist()
+
+        // 2. Check spacer is absent
+        composeRule.onNodeWithTag("EditTabSpacer").assertDoesNotExist()
+
+        // 3. Check CenterAlignedTopAppBar is used
+        composeRule.onNodeWithTag("CenterAlignedTopAppBar").assertExists()
+    }
+
+    @Test
+    fun tile_unselectedSmall_hasCorrectCollectionItemInfo() {
+        composeRule.setContent { EditTileGridUnderTest() }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onCurrentTile("tileA")
+            .assert(
+                hasCollectionItemInfo(rowIndex = 1, rowSpan = 1, columnIndex = 0, columnSpan = 1)
+            )
+            .assert(hasStateDescription("small"))
+    }
+
+    @Test
+    fun tile_unselectedLarge_hasCorrectCollectionItemInfo() {
+        composeRule.setContent { EditTileGridUnderTest() }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onCurrentTile("tileD_large")
+            .assert(
+                hasCollectionItemInfo(rowIndex = 1, rowSpan = 1, columnIndex = 4, columnSpan = 1)
+            )
+            .assert(hasStateDescription("large"))
+    }
+
+    @Test
+    fun tile_selectedSmall_hasCorrectStates() {
+        composeRule.setContent { EditTileGridUnderTest() }
+        composeRule.waitForIdle()
+
+        // Double click tileA to enter placement mode (selecting tileA)
+        composeRule.onCurrentTile("tileA").performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onCurrentTile("tileA")
+            .assertIsSelected()
+            .assert(
+                hasCollectionItemInfo(rowIndex = 1, rowSpan = 1, columnIndex = 0, columnSpan = 1)
+            )
+            .assert(hasStateDescription("small"))
+    }
+
+    @Test
+    fun tile_selectedLarge_hasCorrectStates() {
+        composeRule.setContent { EditTileGridUnderTest() }
+        composeRule.waitForIdle()
+
+        // Double click tileD to enter placement mode (selecting tileD)
+        composeRule.onCurrentTile("tileD_large").performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+
+        composeRule
+            .onCurrentTile("tileD_large")
+            .assertIsSelected()
+            .assert(
+                hasCollectionItemInfo(rowIndex = 1, rowSpan = 1, columnIndex = 4, columnSpan = 1)
+            )
+            .assert(hasStateDescription("large"))
+    }
+
+    @Test
+    fun tile_hasCorrectContentDescription() {
+        composeRule.setContent {
+            EditTileGridUnderTest(
+                testTiles =
+                    listOf(
+                        createEditTile("specA"),
+                        createEditTile("specB", appName = "quicksettings"),
+                    )
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Assert the content description correctly contains the app name if provided
+        composeRule.onAllNodesWithContentDescription("specA").onFirst().assertExists()
+        composeRule
+            .onAllNodesWithContentDescription("specB, quicksettings")
+            .onFirst()
+            .assertExists()
+    }
+
+    private fun hasCollectionItemInfo(
+        rowIndex: Int,
+        rowSpan: Int,
+        columnIndex: Int,
+        columnSpan: Int,
+    ): SemanticsMatcher {
+        return SemanticsMatcher(
+            "has collection item info [row=$rowIndex, col=$columnIndex, span=$columnSpan]"
+        ) { node ->
+            val key = SemanticsProperties.CollectionItemInfo
+            if (key in node.config) {
+                val info = node.config[key]
+                info.rowIndex == rowIndex &&
+                    info.rowSpan == rowSpan &&
+                    info.columnIndex == columnIndex &&
+                    info.columnSpan == columnSpan
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun hasStateDescription(stateDescription: String): SemanticsMatcher {
+        return SemanticsMatcher("has state description $stateDescription") { node ->
+            val key = SemanticsProperties.StateDescription
+            key in node.config && node.config[key] == stateDescription
+        }
+    }
+
+    @Test
+    fun editTiles_showScrollbar() {
+        overrideResource(R.bool.config_enableScrollbarInDualShadeQSEditMode, true)
+        composeRule.setContent { EditTileGridUnderTest() }
+        composeRule.waitForIdle()
+
+        // Verify that it renders without crashing when scrollbar is enabled.
+        // Direct verification of custom drawing is not supported by standard Compose rules.
+        composeRule.onNodeWithTag(EDIT_MODE_ROOT_TEST_TAG).assertExists()
+    }
+
     private fun ComposeContentTestRule.assertCurrentTilesGridContainsExactly(specs: List<String>) =
         assertGridContainsExactly(CURRENT_TILES_GRID_TEST_TAG, specs)
 
@@ -323,15 +555,19 @@ class EditModeTest : SysuiTestCase() {
 
     private fun ComposeContentTestRule.scrollToAndClickSpec(spec: String) {
         onNodeWithTag(AVAILABLE_TILES_GRID_TEST_TAG)
-            .performScrollToNode(hasText(spec))
+            .performScrollToNode(hasContentDescription(spec))
             .performTouchInput {
                 // Perform additional scroll to make sure the tile is above the nav bar
                 swipeUp(startY = centerY, endY = top)
             }
-        onNodeWithText(spec).performClick()
+        onAllNodesWithContentDescription(spec).onLast().performClick()
     }
 
     companion object {
+
+        @Parameters(name = "{0}")
+        @JvmStatic
+        fun data() = FlagsParameterization.progressionOf(QsLayoutMode.FLAG_NAME)
 
         private val CURRENT_TILES_GRID_TEST_TAG = resIdToTestTag("CurrentTilesGrid")
         private val AVAILABLE_TILES_GRID_TEST_TAG = resIdToTestTag("AvailableTilesGrid")
@@ -339,6 +575,7 @@ class EditModeTest : SysuiTestCase() {
 
         private fun createEditTile(
             tileSpec: String,
+            appName: String? = null,
             isCurrent: Boolean = true,
             isRemovable: Boolean = true,
         ): EditTileViewModel {
@@ -348,7 +585,7 @@ class EditModeTest : SysuiTestCase() {
                     Icon.Resource(android.R.drawable.star_on, ContentDescription.Loaded(tileSpec)),
                 label = AnnotatedString(tileSpec),
                 inlinedLabel = null,
-                appName = null,
+                appName = appName?.let { AnnotatedString(appName) },
                 isCurrent = isCurrent,
                 isDualTarget = false,
                 availableEditActions =

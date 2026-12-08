@@ -16,7 +16,7 @@
 
 package android.hardware.biometrics;
 
-import android.annotation.FlaggedApi;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -25,10 +25,8 @@ import android.os.Parcelable;
 
 /**
  * A class that manages the status of Identity Check.
- * @hide
  */
 @TestApi
-@FlaggedApi(Flags.FLAG_IDENTITY_CHECK_TEST_API)
 public final class IdentityCheckStatus implements Parcelable {
     private final boolean mIsIdentityCheckValueForTestAvailable;
     private final boolean mIsIdentityCheckActive;

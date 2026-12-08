@@ -26,19 +26,21 @@ import static android.view.MotionEvent.ACTION_UP;
 import static com.android.app.tracing.TrackGroupUtils.trackGroup;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_NOTIFICATION_SHADE_SCROLL_FLING;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_SHADE_CLEAR_ALL;
+import static com.android.systemui.Flags.animateShadeLsAlpha;
+import static com.android.systemui.Flags.dualShadeNsslExpansionFix;
+import static com.android.systemui.Flags.notifFocusableWithQsOpen;
 import static com.android.systemui.Flags.notificationDebugDrawing;
-import static com.android.systemui.Flags.physicalNotificationMovement;
-import static com.android.systemui.Flags.widerLandscapeNotifications;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_NEWS;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_PROMO;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_RECS;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_SILENT;
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_SOCIAL;
+import static com.android.systemui.Flags.nsslUnclippedSinglePassRendering;
+import static com.android.systemui.dump.util.DumpUtilsKt.println;
+import static com.android.systemui.dump.util.DumpUtilsKt.visibilityString;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_NEWS;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_PROMO;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_RECS;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_SILENT;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_SOCIAL;
 import static com.android.systemui.statusbar.notification.stack.StackStateAnimator.ANIMATION_DURATION_SWIPE;
 import static com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent.SCROLL_DOWN;
 import static com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent.SCROLL_UP;
-import static com.android.systemui.util.DumpUtilsKt.println;
-import static com.android.systemui.util.DumpUtilsKt.visibilityString;
 
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
@@ -52,14 +54,18 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ComposeShader;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.os.Trace;
@@ -82,7 +88,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.AnimationUtils;
 import android.view.animation.Interpolator;
 import android.widget.OverScroller;
 import android.widget.ScrollView;
@@ -96,6 +101,10 @@ import com.android.keyguard.KeyguardSliceView;
 import com.android.systemui.Dependency;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
+import com.android.systemui.blur.RenderEffect;
+import com.android.systemui.dump.util.DumpUtilsKt;
+import com.android.systemui.headline.shared.StatusBarHeadline;
+import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch;
 import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -124,12 +133,13 @@ import com.android.systemui.statusbar.notification.row.ActivatableNotificationVi
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
-import com.android.systemui.statusbar.notification.shared.NmContextualDisplay;
-import com.android.systemui.statusbar.notification.shared.NotificationHeadsUpCycling;
-import com.android.systemui.statusbar.notification.shared.NotificationMinimalism;
-import com.android.systemui.statusbar.notification.shared.NotificationThrottleHun;
+import com.android.systemui.statusbar.notification.shared.AlphaPropagationHelper;
 import com.android.systemui.statusbar.notification.shared.NsslTouchDispatchFix;
+import com.android.systemui.statusbar.notification.shared.ParentAlphaListener;
+import com.android.systemui.statusbar.notification.shared.ScrollShadeOnBottomNotifExpand;
+import com.android.systemui.statusbar.notification.stack.shared.HighlightsSectionUi;
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent;
+import com.android.systemui.statusbar.notification.stack.shared.model.NotificationShadeChildType;
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds;
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape;
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState;
@@ -140,7 +150,6 @@ import com.android.systemui.statusbar.policy.ScrollAdapter;
 import com.android.systemui.statusbar.policy.SplitShadeStateController;
 import com.android.systemui.util.Assert;
 import com.android.systemui.util.ColorUtilKt;
-import com.android.systemui.util.DumpUtilsKt;
 import com.android.systemui.util.ListenerSet;
 import com.android.systemui.util.SystemUIBoostFramework;
 import com.android.systemui.util.state.DownstreamObservableState;
@@ -176,7 +185,7 @@ import java.util.function.Supplier;
  */
 public class NotificationStackScrollLayout
         extends ViewGroup
-        implements Dumpable, NotificationScrollView {
+        implements Dumpable, NotificationScrollView, ParentAlphaListener {
     public static final float BACKGROUND_ALPHA_DIMMED = 0.7f;
     private static final String TAG = "StackScroller";
     private static final boolean SPEW = Log.isLoggable(TAG, Log.VERBOSE);
@@ -196,7 +205,6 @@ public class NotificationStackScrollLayout
     private final ExpandHelper mExpandHelper;
     private NotificationSwipeHelper mSwipeHelper;
     private int mCurrentStackHeight = Integer.MAX_VALUE;
-    private boolean mHighPriorityBeforeSpeedBump;
 
     private float mExpandedHeight;
     private int mOwnScrollY;
@@ -215,6 +223,7 @@ public class NotificationStackScrollLayout
     private boolean mIsBeingDragged;
     private boolean mSendingTouchesToSceneFramework;
     private boolean mGestureReachedScroller;
+    private boolean mInterceptingDisabled;
     private int mLastMotionY;
     private int mDownX;
     private int mActivePointerId = INVALID_POINTER;
@@ -225,6 +234,21 @@ public class NotificationStackScrollLayout
 
     // Record the pointerId for the MotionEvents that's outside of drawBounds
     private int mOutBoundsEventId = -1;
+
+    @VisibleForTesting @Nullable SectionOverlay mSectionOverlay;
+    @VisibleForTesting @Nullable NotificationSection mOverlaySection;
+
+    private final Matrix mBottomSectionOverlayShaderMatrix = new Matrix();
+    private LinearGradient mSectionOverlayBottomFadeGradient;
+    private float mOverlayBottomFadeBoundary = -1f;
+
+    private final Matrix mTopSectionOverlayShaderMatrix = new Matrix();
+    private LinearGradient mSectionOverlayTopFadeGradient;
+    private float mOverlayTopFadeBoundary = -1f;
+
+    /** Shader combining the top and bottom fades. */
+    private ComposeShader mSectionOverlayFadeShader;
+    private float mSectionOverlayFadeDistance;
 
     private final boolean mDebugLines;
     private Paint mDebugPaint;
@@ -270,9 +294,6 @@ public class NotificationStackScrollLayout
     private boolean mChangePositionInProgress;
     private boolean mChildTransferInProgress;
 
-    private int mSpeedBumpIndex = -1;
-    private boolean mSpeedBumpIndexDirty = true;
-
     /**
      * The raw amount of the overScroll on the top, which is not rubber-banded.
      */
@@ -291,10 +312,12 @@ public class NotificationStackScrollLayout
     private Runnable mOnKeyguardTopLevelNotificationRemovedRunnable;
     private OnEmptySpaceClickListener mOnEmptySpaceClickListener;
     private boolean mNeedsAnimation;
+    private boolean mGeneratingAnimationEvents;
     private boolean mTopPaddingNeedsAnimation;
     private boolean mHideSensitiveNeedsAnimation;
     private boolean mActivateNeedsAnimation;
     private boolean mGoToFullShadeNeedsAnimation;
+    private boolean mShadeToLSNeedsAnimation;
     private boolean mIsExpanded = true;
     private boolean mChildrenUpdateRequested;
     private boolean mIsExpansionChanging;
@@ -551,7 +574,7 @@ public class NotificationStackScrollLayout
 
     /** Radius of the blur effect applied to the content of the NSSL. */
     private float mBlurRadius = 0f;
-    @Nullable private RenderEffect mBlurEffect = null;
+    @Nullable private android.graphics.RenderEffect mBlurEffect = null;
 
     /**
      * The clip Path used to clip the launching notification. This may be different
@@ -624,6 +647,7 @@ public class NotificationStackScrollLayout
      */
     private HeightSuppressionState mSuppressHeightState = HeightSuppressionState.None;
     private boolean mIsOnLockscreen;
+    private final AlphaPropagationHelper mAlphaPropagationHelper = new AlphaPropagationHelper(this);
 
     /** Pass splitShadeStateController to view and update split shade */
     public void passSplitShadeStateController(SplitShadeStateController splitShadeStateController) {
@@ -685,8 +709,23 @@ public class NotificationStackScrollLayout
         Resources res = getResources();
         mDebugLines = notificationDebugDrawing();
         mDebugRemoveAnimation = SPEW;
+
         mSectionsManager = Dependency.get(NotificationSectionsManager.class);
         mSectionsManager.initialize(this);
+        if (HighlightsSectionUi.isEnabled()) {
+            mSectionOverlay = mSectionsManager.getSectionOverlay();
+            if (mSectionOverlay != null) {
+                mSectionOverlay.getDrawable().setCallback(this);
+                mOverlaySection = mSectionsManager.getSection(mSectionOverlay.getBucket());
+                if (mOverlaySection == null) {
+                    Log.w(
+                            TAG,
+                            "Section associated with overlay was not found! Is the bucket "
+                                    + mSectionOverlay.getBucket()
+                                    + " valid?");
+                }
+            }
+        }
 
         mAmbientState = Dependency.get(AmbientState.class);
         int minHeight = res.getDimensionPixelSize(R.dimen.notification_min_height);
@@ -801,7 +840,7 @@ public class NotificationStackScrollLayout
         int height = row.getActualHeight();
         float remoteInputOffset = row.getRemoteInputActionsContainerExpandedOffset();
         float contentMargin = getResources().getDimensionPixelSize(
-                com.android.internal.R.dimen.notification_2025_margin);
+                com.android.internal.R.dimen.notification_margin);
         return topPosition + height + remoteInputOffset + contentMargin;
     }
 
@@ -931,13 +970,6 @@ public class NotificationStackScrollLayout
         canvas.drawText(label, /* x= */ 0, /* y= */ computeDebugYTextPosition(y), mDebugPaint);
     }
 
-    private void drawDebugInfo(Canvas canvas, RectF rect, int color, String label) {
-        mDebugPaint.setColor(color);
-        canvas.drawRect(rect, mDebugPaint);
-        canvas.drawText(label, /* x= */ 0, /* y= */ computeDebugYTextPosition((int) rect.top),
-                mDebugPaint);
-    }
-
     private int computeDebugYTextPosition(int lineY) {
         int textY = lineY;
         while (mDebugTextUsedYPositions.contains(textY)) {
@@ -991,6 +1023,38 @@ public class NotificationStackScrollLayout
         mHeadsUpInset = mStatusBarHeight + res.getDimensionPixelSize(
                 R.dimen.heads_up_status_bar_padding);
         mQsScrollBoundaryPosition = SystemBarUtils.getQuickQsOffsetHeight(mContext);
+
+        if (HighlightsSectionUi.isEnabled()) {
+            mSectionOverlayFadeDistance =
+                    res.getDimensionPixelSize(R.dimen.notification_overlay_fade_height);
+
+
+            // The shaders are allocated only once per view (re)initialization, afterward only
+            // the matrices are being modified.
+            // These act as an alpha mask that keeps the middle of the overlay completely
+            // opaque while smoothly fading out to transparent at the top and bottom edges.
+            mSectionOverlayBottomFadeGradient =
+                    new LinearGradient(
+                            0,
+                            0,
+                            0,
+                            mSectionOverlayFadeDistance,
+                            new int[] {0xFF000000, 0x00000000},
+                            new float[] {0.0f, 1.0f},
+                            Shader.TileMode.CLAMP);
+            mSectionOverlayTopFadeGradient =
+                    new LinearGradient(
+                            0,
+                            0,
+                            0,
+                            mSectionOverlayFadeDistance,
+                            new int[] {0x00000000, 0xFF000000},
+                            new float[] {0.0f, 1.0f},
+                            Shader.TileMode.CLAMP);
+            mSectionOverlayFadeShader = new ComposeShader(
+                    mSectionOverlayBottomFadeGradient, mSectionOverlayTopFadeGradient,
+                    PorterDuff.Mode.MULTIPLY);
+        }
     }
 
     void updateSidePadding(int viewWidth) {
@@ -1031,16 +1095,11 @@ public class NotificationStackScrollLayout
     }
 
     private int calculateExtraSidePaddingToAlignToTile(int innerWidth) {
-        if (widerLandscapeNotifications()) {
-            // We can fit 8 small QS tiles on the screen in landscape, plus the padding between
-            // them. We want our side padding to essentially be one small QS tile on each side, plus
-            // the minimum padding that also applies to the QS tiles.
-            final int smallQsTileWidth = (innerWidth + mQsTilePadding) / 8 - mQsTilePadding;
-            return smallQsTileWidth + mQsTilePadding;
-        } else {
-            final int qsTileWidth = (innerWidth - mQsTilePadding * 3) / 4;
-            return qsTileWidth + mQsTilePadding;
-        }
+        // We can fit 8 small QS tiles on the screen in landscape, plus the padding between
+        // them. We want our side padding to essentially be one small QS tile on each side, plus
+        // the minimum padding that also applies to the QS tiles.
+        final int smallQsTileWidth = (innerWidth + mQsTilePadding) / 8 - mQsTilePadding;
+        return smallQsTileWidth + mQsTilePadding;
     }
 
     @VisibleForTesting
@@ -1073,37 +1132,6 @@ public class NotificationStackScrollLayout
 
     public boolean isPulseExpanding() {
         return mAmbientState.isPulseExpanding();
-    }
-
-    public int getSpeedBumpIndex() {
-        if (mSpeedBumpIndexDirty) {
-            mSpeedBumpIndexDirty = false;
-            int speedBumpIndex = 0;
-            int currentIndex = 0;
-            final int n = getChildCount();
-            for (int i = 0; i < n; i++) {
-                View view = getChildAt(i);
-                if (view.getVisibility() == View.GONE
-                        || !(view instanceof ExpandableNotificationRow row)) {
-                    continue;
-                }
-                int bucket = row.getEntryAdapter().getSectionBucket();
-                boolean isAmbient = row.getEntryAdapter().isAmbient();
-                currentIndex++;
-                boolean beforeSpeedBump;
-                if (mHighPriorityBeforeSpeedBump) {
-                    beforeSpeedBump = bucket < BUCKET_SILENT;
-                } else {
-                    beforeSpeedBump = !isAmbient;
-                }
-                if (beforeSpeedBump) {
-                    speedBumpIndex = currentIndex;
-                }
-            }
-
-            mSpeedBumpIndex = speedBumpIndex;
-        }
-        return mSpeedBumpIndex;
     }
 
     private boolean mSuppressChildrenMeasureAndLayout = false;
@@ -1294,7 +1322,10 @@ public class NotificationStackScrollLayout
     @Override
     public void setPlaceholderAlpha(float alpha) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
-        mAmbientState.setPlaceholderAlpha(alpha);
+        if (mAmbientState.getPlaceholderAlpha() != alpha) {
+            mAmbientState.setPlaceholderAlpha(alpha);
+            requestChildrenUpdate();
+        }
     }
 
     @Override
@@ -1316,19 +1347,45 @@ public class NotificationStackScrollLayout
         mOutBoundsEventId = -1;
 
         mScrollViewFields.interactive = interactive;
-        setImportantForAccessibility(
-                mScrollViewFields.interactive ? View.IMPORTANT_FOR_ACCESSIBILITY_YES :
-                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        );
 
+        if (notifFocusableWithQsOpen()) {
+            updateChildrenFocusabilityAndA11y();
+        } else {
+            setImportantForAccessibility(
+                    mScrollViewFields.interactive
+                            ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                            : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
-        setDescendantFocusability(
-                mScrollViewFields.interactive ? FOCUS_AFTER_DESCENDANTS :
-                        FOCUS_BLOCK_DESCENDANTS
-        );
-        // We don't want the NSSL to be focusable unless both mScrollViewFields.interactive and
-        // mScrollable are true
-        setFocusable(mScrollViewFields.interactive && mScrollable);
+            setDescendantFocusability(
+                    mScrollViewFields.interactive
+                            ? FOCUS_AFTER_DESCENDANTS
+                            : FOCUS_BLOCK_DESCENDANTS);
+            // We don't want the NSSL to be focusable unless both mScrollViewFields.interactive and
+            // mScrollable are true
+            setFocusable(mScrollViewFields.interactive && mScrollable);
+        }
+    }
+
+    private void updateChildrenFocusabilityAndA11y() {
+        int numChildren = getChildCount();
+        for (int i = 0; i < numChildren; i++) {
+            ExpandableView child = getChildAtIndex(i);
+            // Pinned HUNs are always visible, thus should always be reachable.
+            boolean isPinnedHun = child instanceof ExpandableNotificationRow row && row.isPinned();
+            updateChildFocusabilityAndA11y(child, mScrollViewFields.interactive || isPinnedHun);
+        }
+    }
+
+    private void updateChildFocusabilityAndA11y(ExpandableView child, boolean childInteractive) {
+        child.setFocusable(childInteractive);
+        child.setDescendantFocusability(
+                childInteractive
+                        ? ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                        : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        child.setImportantForAccessibility(
+                childInteractive
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                        : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
 
     @Override
@@ -1394,7 +1451,7 @@ public class NotificationStackScrollLayout
     }
 
     @Override
-    public void setSyntheticScrollConsumer(@Nullable Consumer<Float> consumer) {
+    public void setSyntheticScrollEventConsumer(@Nullable Consumer<Float> consumer) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
         mScrollViewFields.setSyntheticScrollConsumer(consumer);
     }
@@ -1461,7 +1518,7 @@ public class NotificationStackScrollLayout
         mAmbientState.setCurrentScrollVelocity(mScroller.isFinished()
                 ? 0
                 : mScroller.getCurrVelocity());
-        mStackScrollAlgorithm.resetViewStates(mAmbientState, getSpeedBumpIndex());
+        mStackScrollAlgorithm.resetViewStates(mAmbientState);
         if (!isCurrentlyAnimating() && !mNeedsAnimation) {
             applyCurrentState();
         } else {
@@ -1485,9 +1542,6 @@ public class NotificationStackScrollLayout
      */
     @VisibleForTesting
     void avoidNotificationOverlaps() {
-        if (!physicalNotificationMovement()) {
-            return;
-        }
         createSortedNotificationLists(mTmpSortedChildren, mTmpNonOverlapChildren);
         // Now lets update the overlaps for the views, ensuring that we set the values for every
         // view, otherwise they might get stuck.
@@ -1719,6 +1773,12 @@ public class NotificationStackScrollLayout
                     trackGroup(/* groupName= */ "shade", /* trackName= */ "NSSLResultingAlpha"),
                     (int) (alpha * 100));
         }
+        mAlphaPropagationHelper.setSelfAlpha(alpha);
+    }
+
+    @Override
+    public void onParentAlphaChanged(float alpha) {
+        mAlphaPropagationHelper.setParentAlpha(alpha);
     }
 
     private boolean isCurrentlyAnimating() {
@@ -1883,6 +1943,9 @@ public class NotificationStackScrollLayout
 
     @VisibleForTesting
     float calculateInterpolatedStackHeight(float endHeight, float fraction) {
+        if (!mScrollViewFields.useAccordionExpansion && dualShadeNsslExpansionFix()) {
+            return Math.max(0f, endHeight);
+        }
         return MathUtils.lerp(endHeight * StackScrollAlgorithm.START_FRACTION,
                 endHeight, fraction);
     }
@@ -1922,12 +1985,6 @@ public class NotificationStackScrollLayout
             setCheckForLeaveBehind(false);
             onExpansionStopped();
         }
-    }
-
-    @Override
-    public void setLStoShadeProgress(float shadeProgress) {
-        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
-        mAmbientState.setLStoShadeProgress(shadeProgress);
     }
 
     @VisibleForTesting
@@ -2211,6 +2268,16 @@ public class NotificationStackScrollLayout
      */
     private int getLayoutHeight() {
         return Math.min(mMaxLayoutHeight, mCurrentStackHeight);
+    }
+
+    @Override
+    public void setUnclippedChildTypes(
+            @NonNull Set<NotificationShadeChildType> types) {
+        if (!nsslUnclippedSinglePassRendering()) {
+            return;
+        }
+        mScrollViewFields.unclippedChildTypes = types;
+        invalidate(); // Trigger a redraw to apply the new clipping rules
     }
 
     public void setQsHeaderBoundsProvider(QSHeaderBoundsProvider qsHeaderBoundsProvider) {
@@ -2754,8 +2821,8 @@ public class NotificationStackScrollLayout
     }
 
     private int getScrollRange() {
-        // TODO(b/360091533) Disable the usages of #getScrollRange() with SceneContainer enabled,
-        // because NSSL shouldn't control its own scrolling.
+        // NSSL does not control its own scrolling when SceneContainer is enabled.
+        // See b/360091533 for context.
         if (SceneContainerFlag.isEnabled()) {
             return 0;
         }
@@ -2810,8 +2877,14 @@ public class NotificationStackScrollLayout
         int childCount = getChildCount();
         for (int i = 0; i < childCount; i++) {
             View child = getChildAt(i);
-            if (child.getVisibility() == View.GONE) {
-                continue;
+            if (SceneContainerFlag.isEnabled()) {
+                if (child.getVisibility() != View.VISIBLE) {
+                    continue;
+                }
+            } else {
+                if (child.getVisibility() == View.GONE) {
+                    continue;
+                }
             }
             float rowTranslation = child.getTranslationY();
             if (rowTranslation >= translationY) {
@@ -3150,8 +3223,7 @@ public class NotificationStackScrollLayout
         // notification which becomes a child notification
         ExpandableView expandableView = (ExpandableView) child;
         if (!mChildTransferInProgress) {
-            if (NotificationMinimalism.isEnabled()
-                    && mAmbientState.isOnKeyguard()
+            if (mAmbientState.isOnKeyguard()
                     && this.mOnKeyguardTopLevelNotificationRemovedRunnable != null
                     && expandableView instanceof ExpandableNotificationRow
             ) {
@@ -3295,6 +3367,16 @@ public class NotificationStackScrollLayout
             mAddedHeadsUpChildren.remove(child);
             return false;
         }
+
+        // If the shared container animation is running or waiting to start, keep the transient
+        // view so it doesn't flicker out if it needs to fall back to the default animation.
+        if (child instanceof ExpandableNotificationRow row) {
+            if (row.isSharedContainerAnimationRunning()) {
+                mClearTransientViewsWhenFinished.add(child);
+                return true;
+            }
+        }
+
         // Skip adding animation for clicked heads up notifications when the
         // Shade is closed, because the animation event is generated in
         // generateHeadsUpAnimationEvents. Only report that an animation was
@@ -3456,6 +3538,24 @@ public class NotificationStackScrollLayout
         }
     }
 
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+
+        boolean isVisible = visibility == View.VISIBLE;
+        if (mShelf.isStackLayoutVisible() == isVisible) {
+            return;
+        }
+
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof ExpandableNotificationRow childRow) {
+                childRow.setIsStackLayoutVisible(isVisible);
+            }
+        }
+        mShelf.setIsStackLayoutVisible(isVisible);
+    }
+
     private void updateFirstAndLastBackgroundViews() {
         ExpandableView lastChild = getLastChildWithBackground();
         mSectionsManager.updateFirstAndLastViewsForAllSections(getChildrenWithBackground());
@@ -3473,6 +3573,7 @@ public class NotificationStackScrollLayout
             if (SceneContainerFlag.isEnabled()) {
                 row.setOnKeyguard(mIsOnLockscreen);
             }
+            row.setIsStackLayoutVisible(getVisibility() == View.VISIBLE);
         }
         generateAddAnimation(child, false /* fromMoreCard */);
         updateAnimationState(child);
@@ -3501,9 +3602,7 @@ public class NotificationStackScrollLayout
         if (!animationsEnabled) {
             mSwipedOutViews.clear();
             mChildrenToRemoveAnimated.clear();
-            clearTemporaryViewsInGroup(
-                    /* viewGroup = */ this,
-                    /* reason = */ "setAnimationsEnabled");
+            clearTemporaryViews();
         }
     }
 
@@ -3565,7 +3664,9 @@ public class NotificationStackScrollLayout
 
     boolean isAddOrRemoveAnimationPending() {
         return mNeedsAnimation
-                && (!mChildrenToAddAnimated.isEmpty() || !mChildrenToRemoveAnimated.isEmpty());
+                && (!mChildrenToAddAnimated.isEmpty()
+                    || !mChildrenToRemoveAnimated.isEmpty()
+                    || !mChildrenChangingPositions.isEmpty());
     }
 
     public void generateAddAnimation(ExpandableView child, boolean fromMoreCard) {
@@ -3625,6 +3726,7 @@ public class NotificationStackScrollLayout
         if (!mAnimationEvents.isEmpty() || isCurrentlyAnimating()) {
             setAnimationRunning(true);
             mStateAnimator.startAnimationForEvents(mAnimationEvents, mGoToFullShadeDelay);
+            processHunApparitionEvents();
             mAnimationEvents.clear();
             updateViewShadows();
         } else {
@@ -3633,18 +3735,53 @@ public class NotificationStackScrollLayout
         mGoToFullShadeDelay = 0;
     }
 
+    private void processHunApparitionEvents() {
+        if (!StatusBarHeadline.isEnabled()) {
+            return;
+        }
+
+        for (AnimationEvent event : mAnimationEvents) {
+            switch (event.animationType) {
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR:
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR:
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_IN:
+                    mController.addActiveHun((ExpandableNotificationRow) event.mChangingView);
+                    break;
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR:
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR:
+                case AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_OUT:
+                    mController.removeActiveHun(
+                            ((ExpandableNotificationRow) event.mChangingView).getKey());
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    @VisibleForTesting
+    protected List<AnimationEvent> getAnimationEvents() {
+        return mAnimationEvents;
+    }
+
     private void generateAllAnimationEvents() {
-        generateHeadsUpAnimationEvents();
-        generateChildRemovalEvents();
-        generateChildAdditionEvents();
-        generatePositionChangeEvents();
-        generateTopPaddingEvent();
-        generateActivateEvent();
-        generateHideSensitiveEvent();
-        generateGoToFullShadeEvent();
-        generateViewResizeEvent();
-        generateGroupExpansionEvent();
-        generateAnimateEverythingEvent();
+        mGeneratingAnimationEvents = true;
+        try {
+            generateHeadsUpAnimationEvents();
+            generateChildRemovalEvents();
+            generateChildAdditionEvents();
+            generatePositionChangeEvents();
+            generateTopPaddingEvent();
+            generateActivateEvent();
+            generateHideSensitiveEvent();
+            generateGoToFullShadeEvent();
+            generateViewResizeEvent();
+            generateGroupExpansionEvent();
+            generateShadeToLSEvent();
+            generateAnimateEverythingEvent();
+        } finally {
+            mGeneratingAnimationEvents = false;
+        }
     }
 
     private void generateHeadsUpAnimationEvents() {
@@ -3655,6 +3792,11 @@ public class NotificationStackScrollLayout
                 // For cases where we have a heads up showing and appearing again we shouldn't
                 // do the animations at all.
                 logHunSkippedForUnexpectedState(row, isHeadsUp, row.isHeadsUp());
+                // Remove the HUN from the active list now since no event will be created.
+                if (StatusBarHeadline.isEnabled() && !isHeadsUp) {
+                    mController.onOriginAnimationAborted(row, /* chip= */ null, /* cuj= */ null);
+                    mController.removeActiveHun(row.getKey());
+                }
                 continue;
             }
             int type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_OTHER;
@@ -3666,21 +3808,56 @@ public class NotificationStackScrollLayout
                     || (mKeyguardBypassEnabled && onKeyguard()
                     && mInHeadsUpPinnedMode);
             if (performDisappearAnimation && !isHeadsUp) {
-                type = row.wasJustClicked()
-                        ? AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR_CLICK
-                        : AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR;
-                if (NotificationHeadsUpCycling.isEnabled()) {
-                    if (mStackScrollAlgorithm.isCyclingOut(row, mAmbientState)) {
-                        type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_OUT;
-                    }
+                if (StatusBarHeadline.isEnabled() && headsUpEvent.getHasStatusBarChip()) {
+                    // Need to keep the view around for the origin animation, and only move to the
+                    // new state once that's done. If it fails, fall back to the default disappear
+                    // animation.
+                    mController.performOriginDisappearAnimation(row, (success) -> {
+                        if (success) {
+                            int originDisappearType =
+                                    AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR;
+                            AnimationEvent event = new AnimationEvent(row, originDisappearType);
+                            event.headsUpFromBottom = false;
+                            event.headsUpHasStatusBarChip = true;
+                            mAnimationEvents.add(event);
+                            logHunAnimationEventAdded(row, originDisappearType);
+
+                            // Only trigger the animation if we're not already in the animation
+                            // pipeline. Otherwise, this callback might be called synchronously,
+                            // leading to infinite recursion.
+                            if (!mGeneratingAnimationEvents) {
+                                startAnimationToState();
+                            }
+                        } else {
+                            int disappearType = resolveDisappearAnimationType(row);
+                            if (disappearType == AnimationEvent.ANIMATION_TYPE_NONE) {
+                                return;
+                            }
+                            generateAnimationEventFromHeadsUpEvent(
+                                    headsUpEvent, row, disappearType, /* onBottom */ false,
+                                    /* isHeadsUp */ false);
+
+                            // Only trigger the animation if we're not already in the animation
+                            // pipeline. Otherwise, this callback might be called synchronously,
+                            // leading to infinite recursion.
+                            if (!mGeneratingAnimationEvents) {
+                                startAnimationToState();
+                            }
+                        }
+                    });
+
+                    continue;
                 }
-                if (row.isChildInGroup()) {
-                    // We can otherwise get stuck in there if it was just isolated
-                    row.setHeadsUpAnimatingAway(false);
-                    logHunAnimationSkipped(row, "row is child in group");
+
+                type = resolveDisappearAnimationType(row);
+                if (type == AnimationEvent.ANIMATION_TYPE_NONE) {
                     continue;
                 }
             } else {
+                if (StatusBarHeadline.isEnabled() && !isHeadsUp) {
+                    mController.onOriginAnimationAborted(row, /* chip= */ null, /* cuj= */ null);
+                }
+
                 ExpandableViewState viewState = row.getViewState();
                 if (viewState == null) {
                     // A view state was never generated for this view, so we don't need to animate
@@ -3690,41 +3867,86 @@ public class NotificationStackScrollLayout
                 }
                 boolean shouldHunAppearFromTheBottom =
                         mStackScrollAlgorithm.shouldHunAppearFromBottom(mAmbientState, viewState);
-                if (isHeadsUp && (mAddedHeadsUpChildren.contains(row) || pinnedAndClosed)) {
-                    if (pinnedAndClosed || shouldHunAppearFromTheBottom) {
-                        // Our custom add animation
-                        type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR;
-                        if (NotificationHeadsUpCycling.isEnabled()) {
+                boolean hasAnimatedBackground =
+                        row instanceof ExpandableNotificationRow enr
+                                && enr.usingAnimatedBackground();
+                if (isHeadsUp) {
+                    boolean hasTriggeredOriginAnimation = false;
+                    if (StatusBarHeadline.isEnabled() && headsUpEvent.getHasStatusBarChip()) {
+                        hasTriggeredOriginAnimation = mController.performOriginAppearAnimation(row);
+                        if (hasTriggeredOriginAnimation) {
+                            type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR;
+                        }
+                    }
+
+                    if (!hasTriggeredOriginAnimation
+                            && (mAddedHeadsUpChildren.contains(row) || pinnedAndClosed)) {
+                        if (pinnedAndClosed
+                                || shouldHunAppearFromTheBottom || hasAnimatedBackground) {
+                            // Our custom add animation
+                            type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR;
                             if (mStackScrollAlgorithm.isCyclingIn(row, mAmbientState)) {
                                 type = AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_IN;
                             }
+                        } else {
+                            // Normal add animation
+                            type = AnimationEvent.ANIMATION_TYPE_ADD;
                         }
-                    } else {
-                        // Normal add animation
-                        type = AnimationEvent.ANIMATION_TYPE_ADD;
+                        onBottom = !pinnedAndClosed;
                     }
-                    onBottom = !pinnedAndClosed;
                 }
             }
-            AnimationEvent event = new AnimationEvent(row, type);
-            event.headsUpFromBottom = onBottom;
-
-            boolean hasStatusBarChip = headsUpEvent.getHasStatusBarChip();
-            event.headsUpHasStatusBarChip = hasStatusBarChip;
-            // TODO(b/283084712) remove this and update the HUN filters at creation
-            event.filter.animateHeight = false;
-            mAnimationEvents.add(event);
-            if (SPEW) {
-                Log.v(TAG, "Generating HUN animation event: "
-                        + " isHeadsUp=" + isHeadsUp
-                        + " type=" + type
-                        + " onBottom=" + onBottom
-                        + " row=" + row.getKey());
-            }
-            logHunAnimationEventAdded(row, type);
+            generateAnimationEventFromHeadsUpEvent(headsUpEvent, row, type, onBottom, isHeadsUp);
         }
         mHeadsUpChangeAnimations.clear();
         mAddedHeadsUpChildren.clear();
+    }
+
+    /** Decides which type of animation to run based on the row state within the NSSL. */
+    private int resolveDisappearAnimationType(ExpandableNotificationRow row) {
+        if (row.isChildInGroup()) {
+            // We can otherwise get stuck in there if it was just isolated
+            row.setHeadsUpAnimatingAway(false);
+            logHunAnimationSkipped(row, "row is child in group");
+            // Remove the HUN from the active list now since no event will be created.
+            if (StatusBarHeadline.isEnabled()) {
+                mController.removeActiveHun(row.getKey());
+            }
+            return AnimationEvent.ANIMATION_TYPE_NONE;
+        }
+
+        if (mStackScrollAlgorithm.isCyclingOut(row, mAmbientState)) {
+            return AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_OUT;
+        } else if (row.wasJustClicked()) {
+            return AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR_CLICK;
+        } else {
+            return AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR;
+        }
+    }
+
+    /**
+     * Creates an animation event from a heads up animation event and its associated row, and adds
+     * it to the list of events to process.
+     */
+    private void generateAnimationEventFromHeadsUpEvent(
+            HeadsUpAnimationEvent headsUpEvent, ExpandableNotificationRow row, int type,
+            boolean onBottom, boolean isHeadsUp) {
+        AnimationEvent event = new AnimationEvent(row, type);
+        event.headsUpFromBottom = onBottom;
+
+        boolean hasStatusBarChip = headsUpEvent.getHasStatusBarChip();
+        event.headsUpHasStatusBarChip = hasStatusBarChip;
+        // TODO(b/283084712) remove this and update the HUN filters at creation
+        event.filter.animateHeight = false;
+        mAnimationEvents.add(event);
+        if (SPEW) {
+            Log.v(TAG, "Generating HUN animation event: "
+                    + " isHeadsUp=" + isHeadsUp
+                    + " type=" + type
+                    + " onBottom=" + onBottom
+                    + " row=" + row.getKey());
+        }
+        logHunAnimationEventAdded(row, type);
     }
 
     private void generateGroupExpansionEvent() {
@@ -3802,7 +4024,8 @@ public class NotificationStackScrollLayout
         mChildrenToRemoveAnimated.clear();
     }
 
-    private void generatePositionChangeEvents() {
+    @VisibleForTesting
+    protected void generatePositionChangeEvents() {
         for (ExpandableView child : mChildrenChangingPositions) {
             Integer duration = null;
             if (child instanceof ExpandableNotificationRow row) {
@@ -3811,11 +4034,17 @@ public class NotificationStackScrollLayout
                     row.getEntryAdapter().markForUserTriggeredMovement(false);
                 }
             }
-            AnimationEvent animEvent = duration == null
-                    ? new AnimationEvent(child, AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION)
-                    : new AnimationEvent(
-                    child, AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION, duration);
-            mAnimationEvents.add(animEvent);
+            // Do not animate notifications changing position on shade->LS transition
+            final boolean animatePositionChanges =
+                        animateShadeLsAlpha() ? !mShadeToLSNeedsAnimation
+                                : !mTopPaddingNeedsAnimation;
+            if (animatePositionChanges) {
+                AnimationEvent animEvent = duration == null
+                        ? new AnimationEvent(child, AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION)
+                        : new AnimationEvent(
+                                child, AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION, duration);
+                mAnimationEvents.add(animEvent);
+            }
         }
         mChildrenChangingPositions.clear();
     }
@@ -3836,7 +4065,7 @@ public class NotificationStackScrollLayout
     }
 
     private void generateTopPaddingEvent() {
-        if (mTopPaddingNeedsAnimation) {
+        if (mTopPaddingNeedsAnimation && !mShadeToLSNeedsAnimation) {
             AnimationEvent event;
             if (mAmbientState.isDozing()) {
                 event = new AnimationEvent(null /* view */,
@@ -3849,6 +4078,15 @@ public class NotificationStackScrollLayout
             mAnimationEvents.add(event);
         }
         mTopPaddingNeedsAnimation = false;
+    }
+
+    private void generateShadeToLSEvent() {
+        if (mShadeToLSNeedsAnimation) {
+            AnimationEvent event = new AnimationEvent(null /* view */,
+                    AnimationEvent.ANIMATION_TYPE_LS_CONTENT_REVEAL);
+            mAnimationEvents.add(event);
+        }
+        mShadeToLSNeedsAnimation = false;
     }
 
     private void generateActivateEvent() {
@@ -3875,7 +4113,8 @@ public class NotificationStackScrollLayout
         mHideSensitiveNeedsAnimation = false;
     }
 
-    private void generateGoToFullShadeEvent() {
+    @VisibleForTesting
+    void generateGoToFullShadeEvent() {
         if (mGoToFullShadeNeedsAnimation) {
             mAnimationEvents.add(
                     new AnimationEvent(null, AnimationEvent.ANIMATION_TYPE_GO_TO_FULL_SHADE));
@@ -4023,7 +4262,7 @@ public class NotificationStackScrollLayout
 
     /**
      * @param ev A MotionEvent that's dispatched to the NSSL.
-     * @return True when the NSSL actuall consumes the MotionEvent.
+     * @return True when the NSSL actually consumes the MotionEvent.
      */
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
@@ -4053,6 +4292,14 @@ public class NotificationStackScrollLayout
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (NsslTouchDispatchFix.isEnabled()) {
+            // Ensure state is clean before super.dispatchTouchEvent() is called, because it calls
+            // other overridden methods.
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                mSendingTouchesToSceneFramework = false;
+                mGestureReachedScroller = false;
+                mInterceptingDisabled = false;
+            }
+
             // IMPORTANT: Dispatch to super first to handle standard touch routing.
             // This triggers side effects on subsequent events (like ACTION_MOVE), potentially
             // mutating mGestureReachedScroller to true, or calling claimTouchFromSceneFramework.
@@ -4069,7 +4316,9 @@ public class NotificationStackScrollLayout
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     // Gesture ended: route the final event accordingly.
-                    if (mGestureReachedScroller && mSendingTouchesToSceneFramework) {
+                    if (mGestureReachedScroller
+                            && mSendingTouchesToSceneFramework
+                            && !mInterceptingDisabled) {
                         sendToSceneFramework(ev);
                     } else {
                         // Either a child consumed the gesture, or it was to short to consider it.
@@ -4085,13 +4334,16 @@ public class NotificationStackScrollLayout
                     mSendingTouchesToSceneFramework = false;
                     mGestureReachedScroller = false;
                     setIsBeingDragged(false);
-                    return handled;
+                    return TouchLogger.logDispatchTouch(TAG, ev, handled);
                 }
             }
-            if (mSendingTouchesToSceneFramework) {
+            // If a child disables our intercepts, we should not send them to the scene framework.
+            if (mInterceptingDisabled) {
+                claimTouchFromSceneFramework(ev);
+            } else if (mSendingTouchesToSceneFramework) {
                 sendToSceneFramework(ev);
             }
-            return handled;
+            return TouchLogger.logDispatchTouch(TAG, ev, handled);
         } else if (SceneContainerFlag.isEnabled()) {
             if (!isRootViewVisible()) {
                 debugShadeLog("NSSL's root view is not visible. Touch not dispatched.");
@@ -4666,6 +4918,7 @@ public class NotificationStackScrollLayout
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
         super.requestDisallowInterceptTouchEvent(disallowIntercept);
+        mInterceptingDisabled = disallowIntercept;
         if (disallowIntercept) {
             cancelLongPress();
         }
@@ -4795,7 +5048,10 @@ public class NotificationStackScrollLayout
     void setIsBeingDragged(boolean isDragged) {
         mIsBeingDragged = isDragged;
         if (isDragged) {
-            requestDisallowInterceptTouchEvent(true);
+            ViewParent parent = getParent();
+            if (parent != null) {
+                parent.requestDisallowInterceptTouchEvent(true);
+            }
             cancelLongPress();
             resetExposedMenuView(true /* animate */, true /* force */);
         } else if (!NsslTouchDispatchFix.isEnabled()) {
@@ -5041,6 +5297,10 @@ public class NotificationStackScrollLayout
                     resetAllSwipeState();
                 }
                 finalizeClearAllAnimation();
+                if (SceneContainerFlag.isEnabled()) {
+                    clearPendingAnimationRequests();
+                    clearTemporaryViews();
+                }
             }
             updateNotificationAnimationStates();
             updateChronometers();
@@ -5048,6 +5308,45 @@ public class NotificationStackScrollLayout
             updateUseRoundedRectClipping();
             updateDismissBehavior();
         }
+    }
+
+    /**
+     * Clear pending animation flags and collections when the panel is collapsed,
+     * preserving only animation requests that would be generated regardless of the shade expansion.
+     */
+    private void clearPendingAnimationRequests() {
+        mTopPaddingNeedsAnimation = false;
+        mEverythingNeedsAnimation = false;
+        mGoToFullShadeNeedsAnimation = false;
+        mChildrenChangingPositions.clear();
+
+        mChildrenToAddAnimated.removeIf(child -> !isPinnedHeadsUp(child));
+        if (mChildrenToAddAnimated.isEmpty()) {
+            mFromMoreCardAdditions.clear();
+        }
+
+        mChildrenToRemoveAnimated.removeIf(child -> {
+            boolean remove = !isPinnedHeadsUp(child) && !isHeadsUp(child);
+            if (remove) {
+                child.removeFromTransientContainer();
+            }
+            return remove;
+        });
+
+        if (!mInHeadsUpPinnedMode) {
+            mNeedViewResizeAnimation = false;
+        }
+
+        if (mExpandedGroupView != null && !mExpandedGroupView.isPinned()) {
+            mExpandedGroupView = null;
+        }
+
+        mNeedsAnimation = mNeedViewResizeAnimation
+                || !mChildrenToAddAnimated.isEmpty()
+                || !mChildrenToRemoveAnimated.isEmpty()
+                || !mHeadsUpChangeAnimations.isEmpty()
+                || mExpandedGroupView != null
+                || mHideSensitiveNeedsAnimation;
     }
 
     private void updateChronometers() {
@@ -5138,7 +5437,12 @@ public class NotificationStackScrollLayout
                         mScrollViewFields.sendSyntheticScroll(diff);
                     }
                     setOwnScrollY((int) (getOwnScrollY() + endPosition - layoutEnd));
-                    mDisallowScrollingInThisMotion = true;
+                    // When ScrollShadeOnBottomNotifExpand is enabled, we avoid setting
+                    // mDisallowScrollingInThisMotion = true so that the Compose
+                    // SwipeToExpandNotificationModifier can keep tracking the active swipe gesture.
+                    if (!ScrollShadeOnBottomNotifExpand.isEnabled()) {
+                        mDisallowScrollingInThisMotion = true;
+                    }
                 }
             }
         }
@@ -5196,17 +5500,19 @@ public class NotificationStackScrollLayout
     }
 
     private void clearTransient() {
-        for (ExpandableView view : mClearTransientViewsWhenFinished) {
+        final HashSet<ExpandableView> views = new HashSet<>(mClearTransientViewsWhenFinished);
+        mClearTransientViewsWhenFinished.clear();
+        for (ExpandableView view : views) {
             view.removeFromTransientContainer();
         }
-        mClearTransientViewsWhenFinished.clear();
     }
 
     private void runAnimationFinishedRunnables() {
-        for (Runnable runnable : mAnimationFinishedRunnables) {
+        final HashSet<Runnable> runnables = new HashSet<>(mAnimationFinishedRunnables);
+        mAnimationFinishedRunnables.clear();
+        for (Runnable runnable : runnables) {
             runnable.run();
         }
-        mAnimationFinishedRunnables.clear();
     }
 
     void updateSensitiveness(boolean animate, boolean hideSensitive) {
@@ -5227,6 +5533,9 @@ public class NotificationStackScrollLayout
     }
 
     private void applyCurrentState() {
+        if (notifFocusableWithQsOpen()) {
+            updateChildrenFocusabilityAndA11y();
+        }
         int numChildren = getChildCount();
         for (int i = 0; i < numChildren; i++) {
             ExpandableView child = getChildAtIndex(i);
@@ -5332,6 +5641,11 @@ public class NotificationStackScrollLayout
      * Requests an animation for the next stack height update, to animate from the constrained stack
      * displayed on the lock screen, to the scrollable stack displayed in the expanded shade.
      */
+    public void animateGoToFullShade() {
+        animateGoToFullShade(0);
+    }
+
+    /** @see #animateGoToFullShade(long)  */
     public void animateGoToFullShade(long delay) {
         mGoToFullShadeNeedsAnimation = true;
         mGoToFullShadeDelay = delay;
@@ -5606,20 +5920,17 @@ public class NotificationStackScrollLayout
     public void removeContainerView(View v) {
         Assert.isMainThread();
         removeView(v);
-        updateSpeedBumpIndex();
     }
 
     public void addContainerView(View v) {
         Assert.isMainThread();
         addView(v);
-        updateSpeedBumpIndex();
     }
 
     public void addContainerViewAt(View v, int index) {
         Assert.isMainThread();
         ensureRemovedFromTransientContainer(v);
         addView(v, index);
-        updateSpeedBumpIndex();
     }
 
     private void ensureRemovedFromTransientContainer(View v) {
@@ -5657,17 +5968,19 @@ public class NotificationStackScrollLayout
             boolean isHeadsUp,
             @Nullable RectF statusBarChipBounds) {
         // TODO(b/393369891): Use the chip bounds to animate the heads up animation from the chip.
-        boolean hasStatusBarChip = statusBarChipBounds != null;
+        // Chips are not used for animations on large screens, because chips and HUNs occupy
+        // opposite sides of the screen.
+        boolean hasStatusBarChip =
+                statusBarChipBounds != null
+                        && (!StatusBarHeadline.isEnabled() || !mController.isLargeScreen());
         boolean addAnimation =
                 mAnimationsEnabled && (isHeadsUp || mHeadsUpGoingAwayAnimationsAllowed);
         boolean hasBackingData = row.getEntryAdapter() != null;
         boolean isSeenInShade = hasBackingData
                 ? row.getEntryAdapter().isSeenInShade()
                 : false;
-        if (NotificationThrottleHun.isEnabled()) {
-            final boolean closedAndSeenInShade = !mIsExpanded && isSeenInShade;
-            addAnimation = addAnimation && !closedAndSeenInShade;
-        }
+        final boolean closedAndSeenInShade = !mIsExpanded && isSeenInShade;
+        addAnimation = addAnimation && !closedAndSeenInShade;
         if (SPEW) {
             Log.v(TAG, "generateHeadsUpAnimation:"
                     + " addAnimation=" + addAnimation
@@ -5677,6 +5990,16 @@ public class NotificationStackScrollLayout
                     + " mIsExpanded=" + mIsExpanded
                     + " isHeadsUp=" + isHeadsUp
                     + " hasStatusBarChip=" + hasStatusBarChip);
+        }
+
+        if (StatusBarHeadline.isEnabled()
+                        && hasStatusBarChip && !mIsExpanded && !isHeadsUp && addAnimation) {
+            // The actual start of the animation comes later, and requires waiting for both sources
+            // (origin and target) to become available. Meanwhile, the internal view state of the
+            // row has already been updated. For this reason, it needs to be marked as animation in
+            // progress now to avoid visual updates unrelated to the animation that would cause
+            // flickers.
+            row.setSharedContainerAnimationRunning(true);
         }
 
         if (addAnimation) {
@@ -5704,7 +6027,16 @@ public class NotificationStackScrollLayout
             }
             row.setHasStatusBarChipDuringHeadsUpAnimation(hasStatusBarChip);
             requestChildrenUpdate();
+        } else if (StatusBarHeadline.isEnabled() && !isHeadsUp) {
+            // Remove the HUN from the active list now since no event will be created.
+            mController.removeActiveHun(row.getKey());
         }
+    }
+
+    /** Update a heads up notification's state without performing a disappear animation. */
+    public void removeHeadsUpWithoutAnimation(String key) {
+        StatusBarHeadline.expectInNewMode();
+        mController.removeActiveHun(key);
     }
 
     /**
@@ -5730,6 +6062,18 @@ public class NotificationStackScrollLayout
 
     public void setTrackingHeadsUp(ExpandableNotificationRow row) {
         mAmbientState.setTrackedHeadsUpRow(row);
+    }
+
+    /**
+     * Sets the top heads up row if it's currently pinned.
+     * This is used by the notification shelf to determine
+     * if it should push itself down to stay below it.
+     *
+     * @param row The pinned heads up row, or null if none is pinned.
+     */
+    public void setTopHeadsUpRowIfPinned(ExpandableNotificationRow row) {
+        mAmbientState.setTopHeadsUpRowIfPinned(row);
+        requestChildrenUpdate();
     }
 
     public void forceNoOverlappingRendering(boolean force) {
@@ -5897,9 +6241,8 @@ public class NotificationStackScrollLayout
         return mNotificationStackSizeCalculator.computeMaxKeyguardNotifications(
                 /* stack = */ this,
                 /* space = */ availableSpace,
-                /* shelfHeight = */ shelfHeight,
-                /* extraShelfSpace = */ useExtraShelfSpace ? shelfHeight : 0
-        );
+                /* shelfSpace = */ useExtraShelfSpace ? shelfHeight : 0,
+                /* shelfHeight = */ shelfHeight);
     }
 
     @Override
@@ -5912,9 +6255,6 @@ public class NotificationStackScrollLayout
             if (SceneContainerFlag.isEnabled()) {
                 updateIntrinsicStackHeight();
                 updateStackEndHeightAndStackHeight(mAmbientState.getExpansionFraction());
-                if (maxDisplayedNotifications == -1) {
-                    animateGoToFullShade(0);
-                }
             } else {
                 updateContentHeight();
             }
@@ -5981,7 +6321,6 @@ public class NotificationStackScrollLayout
         if (!SceneContainerFlag.isEnabled()) {
             mShelf.setOnKeyguard(statusBarState == StatusBarState.KEYGUARD);
         }
-        updateSpeedBumpIndex();
         updateDismissBehavior();
     }
 
@@ -6003,9 +6342,16 @@ public class NotificationStackScrollLayout
     @Override
     public void setAlphaForLockscreenFadeIn(float alphaForLockscreenFadeIn) {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
-        mAmbientState.setLockscreenStackFadeInProgress(alphaForLockscreenFadeIn);
-        if (alphaForLockscreenFadeIn == 0f || alphaForLockscreenFadeIn == 1f) {
-            requestChildrenUpdate();
+        if (mAmbientState.getLockscreenStackFadeInProgress() != alphaForLockscreenFadeIn) {
+            mAmbientState.setLockscreenStackFadeInProgress(alphaForLockscreenFadeIn);
+            if (animateShadeLsAlpha()) {
+                mShadeToLSNeedsAnimation = true;
+                requestChildrenUpdate();
+            } else {
+                if (alphaForLockscreenFadeIn == 0f || alphaForLockscreenFadeIn == 1f) {
+                    onTopPaddingChanged(/* animate = */ true);
+                }
+            }
         }
     }
 
@@ -6151,6 +6497,17 @@ public class NotificationStackScrollLayout
             }
         });
         pw.println();
+        if (mSectionOverlay != null) {
+            pw.println("SectionOverlay:");
+            DumpUtilsKt.withIncreasedIndent(
+                    pw,
+                    () -> {
+                        mSectionOverlay.dump(pw, args);
+                        pw.println("topFadeBoundary=" + mOverlayTopFadeBoundary);
+                        pw.println("bottomFadeBoundary=" + mOverlayBottomFadeBoundary);
+                    });
+            pw.println();
+        }
         pw.println("Contents:");
         DumpUtilsKt.withIncreasedIndent(
                 pw,
@@ -6439,12 +6796,8 @@ public class NotificationStackScrollLayout
                             + view.getActualHeight() - mShelf.getIntrinsicHeight();
                 }
             } else if (!firstVisibleView) {
-                if (physicalNotificationMovement()) {
-                    PhysicsPropertyAnimator.setProperty(view, PhysicsPropertyAnimator.Y_TRANSLATION,
-                            wakeUplocation);
-                } else {
-                    view.setTranslationY(wakeUplocation);
-                }
+                PhysicsPropertyAnimator.setProperty(view, PhysicsPropertyAnimator.Y_TRANSLATION,
+                        wakeUplocation);
             }
         }
     }
@@ -6495,8 +6848,14 @@ public class NotificationStackScrollLayout
 
 
     void onSwipeBegin(View viewSwiped) {
-        if (!(viewSwiped instanceof ExpandableNotificationRow)) {
+        if (!(viewSwiped instanceof ExpandableNotificationRow row)) {
             return;
+        }
+        if (HighlightsSectionUi.isEnabled() && mSectionOverlay != null) {
+            // Hide the overlay while a notification in the section it applies to is being swiped.
+            if (mSectionsManager.isInSection(row, mSectionOverlay.getBucket())) {
+                mSectionOverlay.hide(/* animated= */ true);
+            }
         }
         mSectionsManager.updateFirstAndLastViewsForAllSections(
                 getChildrenWithBackground()
@@ -6509,6 +6868,11 @@ public class NotificationStackScrollLayout
     }
 
     void onSwipeEnd() {
+        if (HighlightsSectionUi.isEnabled() && mSectionOverlay != null) {
+            if (mOverlaySection != null && mOverlaySection.isNotEmpty()) {
+                mSectionOverlay.show(/* animated= */ true);
+            }
+        }
         updateFirstAndLastBackgroundViews();
         // Round bottom corners for notification right before shelf.
         mShelf.updateAppearance();
@@ -6555,6 +6919,10 @@ public class NotificationStackScrollLayout
         return mIsBeingDragged;
     }
 
+    public boolean isTrackingHeadsUp() {
+        return mAmbientState.isTrackedHeadsUpRow();
+    }
+
     boolean getExpandedInThisMotion() {
         return mExpandedInThisMotion;
     }
@@ -6581,10 +6949,6 @@ public class NotificationStackScrollLayout
 
     void setClearAllAnimationListener(ClearAllAnimationListener clearAllAnimationListener) {
         mClearAllAnimationListener = clearAllAnimationListener;
-    }
-
-    public void setHighPriorityBeforeSpeedBump(boolean highPriorityBeforeSpeedBump) {
-        mHighPriorityBeforeSpeedBump = highPriorityBeforeSpeedBump;
     }
 
     void setClearAllFinishedWhilePanelExpandedRunnable(Runnable runnable) {
@@ -6680,11 +7044,14 @@ public class NotificationStackScrollLayout
     }
 
     private void updateBlurEffect() {
+        String blurTrackName = "NotificationStackScrollLayout";
         if (mBlurRadius > 0) {
             mBlurEffect =
-                    RenderEffect.createBlurEffect(mBlurRadius, mBlurRadius, Shader.TileMode.CLAMP);
+                    RenderEffect.createBlurEffect(blurTrackName, mBlurRadius,
+                            mBlurRadius, Shader.TileMode.CLAMP);
             spewLog("Setting up blur RenderEffect for NotificationStackScrollLayout");
         } else {
+            RenderEffect.endTracing(blurTrackName);
             spewLog("Clearing the blur RenderEffect setup for NotificationStackScrollLayout");
             mBlurEffect = null;
         }
@@ -6746,25 +7113,32 @@ public class NotificationStackScrollLayout
         if (SceneContainerFlag.isEnabled()) return;
         boolean split = mSplitShadeStateController.shouldUseSplitNotificationShade(getResources());
         if (split != mShouldUseSplitNotificationShade) {
-            setSplitShade(split);
+            setFullWidthShade(!split);
         }
     }
 
     @Override
-    public void setSplitShade(boolean split) {
-        mShouldUseSplitNotificationShade = split;
+    public void setFullWidthShade(boolean enabled) {
+        mShouldUseSplitNotificationShade = !enabled;
         mShouldSkipTopPaddingAnimationAfterFold = true;
-        mAmbientState.setUseSplitShade(split);
+        mAmbientState.setUseSplitShade(!enabled);
         updateDismissBehavior();
         updateUseRoundedRectClipping();
         requestLayout();
     }
 
+    @Override
+    public void setUseAccordionExpansion(boolean useAccordion) {
+        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        mScrollViewFields.useAccordionExpansion = useAccordion;
+    }
+
     private void updateDismissBehavior() {
-        // On the split keyguard, dismissing with clipping without a visual boundary looks odd,
-        // so let's use the content dismiss behavior instead.
-        boolean dismissUsingRowTranslationX = !mShouldUseSplitNotificationShade
-                || (mStatusBarState != StatusBarState.KEYGUARD && mIsExpanded);
+        // On a wide-layout lock screen, dismissing with clipping without a visual boundary looks
+        // odd, so let's use the content dismiss behavior instead.
+        boolean dismissUsingRowTranslationX =
+                !mShouldUseSplitNotificationShade
+                        || (mStatusBarState != StatusBarState.KEYGUARD && mIsExpanded);
         if (mDismissUsingRowTranslationX != dismissUsingRowTranslationX) {
             mDismissUsingRowTranslationX = dismissUsingRowTranslationX;
             for (int i = 0; i < getChildCount(); i++) {
@@ -6865,6 +7239,80 @@ public class NotificationStackScrollLayout
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (mSectionOverlay != null) {
+            mSectionOverlay.hide(/* animated= */ false);
+        }
+    }
+
+    @Override
+    protected boolean verifyDrawable(@NonNull Drawable who) {
+        if (HighlightsSectionUi.isEnabled()) {
+            return super.verifyDrawable(who)
+                    || (mSectionOverlay != null && who == mSectionOverlay.getDrawable());
+        }
+        return super.verifyDrawable(who);
+    }
+
+    /**
+     * Determines if clipping should be evaluated on a per-child basis instead of globally.
+     */
+    private boolean shouldClipIndividually() {
+        return mLaunchingNotification
+                || !mScrollViewFields.unclippedChildTypes.isEmpty()
+                || hasHeadsUpNotifications();
+    }
+
+    /**
+     * Determines whether a specific child should be clipped by the NSSL bounds when individual
+     * clipping is active.
+     */
+    private boolean shouldClipChild(View child) {
+        if (child instanceof ExpandableNotificationRow row && row.isHeadsUpState()) {
+            // Do not clip HUNs
+            return false;
+        }
+
+        if (mLaunchingNotification && child instanceof ExpandableView) {
+            // Do not clip the specific expanding notification
+            ExpandableView expandableView = (ExpandableView) child;
+            if (expandableView.isExpandAnimationRunning() || expandableView.hasExpandingChild()) {
+                return false;
+            }
+        }
+
+        NotificationShadeChildType type = getShadeChildType(child);
+        if (type != null && mScrollViewFields.unclippedChildTypes.contains(type)) {
+            // Do not clip specific transition types requested by the ViewModel
+            return false;
+        }
+
+        return true;
+    }
+
+    @Nullable
+    private NotificationShadeChildType getShadeChildType(View view) {
+        if (view instanceof ExpandableNotificationRow) {
+            return NotificationShadeChildType.NotificationRow;
+        } else if (view instanceof NotificationShelf) {
+            return NotificationShadeChildType.Shelf;
+        } else if (view instanceof FooterView) {
+            return NotificationShadeChildType.Footer;
+        } else if (view instanceof EmptyShadeView || view instanceof EmptyShadeIconView) {
+            return NotificationShadeChildType.EmptyShade;
+        } else if (view instanceof SectionHeaderView) {
+            return NotificationShadeChildType.SectionHeader;
+        }
+        return null;
+    }
+
+    private boolean hasHeadsUpNotifications() {
+        return (mTopHeadsUpRow != null && mTopHeadsUpRow.isHeadsUpState())
+                || mHeadsUpAnimatingAway;
+    }
+
+    @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
@@ -6891,12 +7339,170 @@ public class NotificationStackScrollLayout
                 }
             }
         } else {
-            if (!mLaunchingNotification) {
-                // When launching notifications, we're clipping the children individually instead
-                //  of in dispatchDraw
-                applyClipToCanvas(canvas);
+            if (nsslUnclippedSinglePassRendering()) {
+                if (!shouldClipIndividually()) {
+                    applyClipToCanvas(canvas);
+                }
+            } else {
+                if (!mLaunchingNotification) {
+                    // When launching notifications, we're clipping the children individually
+                    // instead of in dispatchDraw
+                    applyClipToCanvas(canvas);
+                }
             }
             super.dispatchDraw(canvas);
+        }
+        applySectionOverlay(canvas);
+    }
+
+    private void applySectionOverlay(Canvas canvas) {
+        if (HighlightsSectionUi.isEnabled()) {
+            if (mSectionOverlay == null || mOverlaySection == null) {
+                return;
+            }
+
+            float expansion = mAmbientState.getExpansionFraction();
+            if (expansion <= 0.7f || mOverlaySection.isEmpty()) {
+                // If the shade is more than a third collapsed or section has no visible items,
+                // the overlay should disappear if it hasn't already.
+                mSectionOverlay.hide(/* animated= */ false);
+            } else if (expansion < 1f || mAmbientState.isDozing()) {
+                // If we're just starting to collapse the shade, or going to AOD, animate out.
+                mSectionOverlay.hide(/* animated= */ true);
+            } else if (!mSwipeHelper.isSwiping()) {
+                // TODO(b/540384426): Improve the timing of the glow re-appearance after swipes.
+                mSectionOverlay.show(/* animated= */ true);
+            }
+
+            if (!mSectionOverlay.isShowing()) {
+                // No need to draw anything
+                return;
+            }
+
+            if (drawSectionOverlay(canvas)) return;
+
+            Log.w(
+                    TAG,
+                    "Overlay section should be shown, but it wasn't drawn: section="
+                            + mOverlaySection
+                            + ", firstChild="
+                            + mOverlaySection.getFirstVisibleChild()
+                            + ", lastChild="
+                            + mOverlaySection.getLastVisibleChild()
+                            + ", overlay="
+                            + mSectionOverlay);
+
+            mSectionOverlay.hide(/* animated= */ false);
+        }
+    }
+
+    private boolean drawSectionOverlay(Canvas canvas) {
+        if (!HighlightsSectionUi.isEnabled()
+                || mSectionOverlay == null
+                || mOverlaySection == null) {
+            return false;
+        }
+
+        ExpandableView firstChild = mOverlaySection.getFirstVisibleChild();
+        ExpandableView lastChild = mOverlaySection.getLastVisibleChild();
+        // The section is visible if the children are not null. The children might also be the
+        // same if there's only one notification in the section.
+        if (firstChild != null && lastChild != null) {
+            // Clipping only affects the overlay bounds when the stack isn't scrollable, otherwise
+            // we apply a dynamic fade effect (see maybeFadeOverlay).
+            boolean useClipping = mAmbientState.isOnKeyguard();
+
+            int topClip = useClipping ? firstChild.getClipTopAmount() : 0;
+            float top = firstChild.getTranslationY() + topClip;
+
+            int bottomClip = useClipping ? lastChild.getClipBottomAmount() : 0;
+            float bottom = lastChild.getTranslationY() + lastChild.getActualHeight() - bottomClip;
+
+            if (bottom > top) {
+                float left = mSidePaddings;
+                float right = getWidth() - mSidePaddings;
+
+                Drawable drawable = mSectionOverlay.getDrawable();
+                drawable.setBounds((int) left, (int) top, (int) right, (int) bottom);
+
+                maybeFadeOverlay(top, bottom);
+
+                int saveCount = canvas.save();
+                applyClipToCanvas(canvas);
+                drawable.draw(canvas);
+                canvas.restoreToCount(saveCount);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * If the shelf is present and the section overlay is within a certain threshold of it, apply a
+     * fade effect near the shelf so that the overlay isn't displayed directly above it.
+     *
+     * <p>This essentially creates a ribbon of height {@code notification_overlay_fade_height}
+     * at the bottom of the visible overlay, where the alpha of the overlay decays from 1 to 0 along
+     * the y-axis, so that the overlay is completely invisible where the shelf starts.
+     *
+     * <p>The same mechanism is applied to the top of the overlay if there is a HUN present at the
+     * top, to avoid the glow overlapping the HUN.
+     *
+     * @param top    the top of the section overlay
+     * @param bottom the bottom of the section overlay
+     */
+    private void maybeFadeOverlay(float top, float bottom) {
+        if (mSectionOverlay == null) {
+            return;
+        }
+
+        boolean hasShelf = mShelf != null && mShelf.getVisibility() == VISIBLE;
+        float shelfTop = hasShelf
+                ? mShelf.getTranslationY()
+                : Float.MAX_VALUE;
+        // The top of the bottom fade, where alpha is 100% and will start decreasing
+        float bottomFadeStart = shelfTop - mSectionOverlayFadeDistance;
+
+        boolean hasHun = mTopHeadsUpRow != null && mTopHeadsUpRow.isHeadsUpState();
+        float hunBottom = hasHun
+                ? mTopHeadsUpRow.getTranslationY() + mTopHeadsUpRow.getActualHeight()
+                : -Float.MAX_VALUE;
+        // The bottom of the top fade, where alpha is back to 100% after increasing
+        float topFadeEnd = hunBottom + mSectionOverlayFadeDistance;
+
+        // The fade is meant to achieve a smoother transition when notifications are scrolled into
+        // the shelf or behind the HUN. We cannot scroll on the lockscreen even if the shelf or HUN
+        // is present, so the overlay can always be shown without a fade there.
+        boolean shouldFadeBottom = !mAmbientState.isOnKeyguard()
+                && hasShelf && bottom > bottomFadeStart;
+        boolean shouldFadeTop = !mAmbientState.isOnKeyguard()
+                && hasHun && top < topFadeEnd;
+
+        if (shouldFadeBottom || shouldFadeTop) {
+            if (shouldFadeBottom) {
+                mBottomSectionOverlayShaderMatrix.setTranslate(0f, bottomFadeStart);
+                mOverlayBottomFadeBoundary = bottomFadeStart;
+            } else {
+                mBottomSectionOverlayShaderMatrix.setTranslate(0f, Float.MAX_VALUE);
+                mOverlayBottomFadeBoundary = -1f;
+            }
+            mSectionOverlayBottomFadeGradient.setLocalMatrix(mBottomSectionOverlayShaderMatrix);
+
+            if (shouldFadeTop) {
+                mTopSectionOverlayShaderMatrix.setTranslate(0f, hunBottom);
+                mOverlayTopFadeBoundary = topFadeEnd;
+            } else {
+                mTopSectionOverlayShaderMatrix.setTranslate(0f, -Float.MAX_VALUE);
+                mOverlayTopFadeBoundary = -1f;
+            }
+            mSectionOverlayTopFadeGradient.setLocalMatrix(mTopSectionOverlayShaderMatrix);
+
+            mSectionOverlay.setCompositeShader(mSectionOverlayFadeShader);
+        } else {
+            mOverlayBottomFadeBoundary = -1f;
+            mOverlayTopFadeBoundary = -1f;
+            mSectionOverlay.setCompositeShader(null);
         }
     }
 
@@ -6915,6 +7521,10 @@ public class NotificationStackScrollLayout
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         boolean shouldUseClipping =
                 mShouldUseRoundedRectClipping || mShouldUseNegativeRoundedRectClipping;
+        boolean clipIndividually = nsslUnclippedSinglePassRendering()
+                ? shouldClipIndividually()
+                : mLaunchingNotification;
+
         if (mBlurEffect != null) {
             if (shouldSkipBlurForChild(child)) {
                 // skip drawing this child during the regular dispatchDraw pass
@@ -6924,32 +7534,44 @@ public class NotificationStackScrollLayout
                 // affected by clipping either
                 return super.drawChild(canvas, child, drawingTime);
             }
-        } else if (mLaunchingNotification && shouldUseClipping) {
-            // Let's clip children individually during notification launch
-            canvas.save();
-            ExpandableView expandableView = (ExpandableView) child;
-            Path clipPath;
-            Path clipOutPath;
-            if (expandableView.isExpandAnimationRunning()
-                    || ((ExpandableView) child).hasExpandingChild()) {
-                // When launching the notification, it is not clipped by this layout, but by the
-                // view itself. This is because the view is Translating in Z, where this clipPath
-                // wouldn't apply.
-                clipPath = null;
-                clipOutPath = null;
+        } else if (clipIndividually && shouldUseClipping) {
+            if (nsslUnclippedSinglePassRendering()) {
+                if (shouldClipChild(child)) {
+                    canvas.save();
+                    applyClipToCanvas(canvas);
+                    boolean result = super.drawChild(canvas, child, drawingTime);
+                    canvas.restore();
+                    return result;
+                } else {
+                    return super.drawChild(canvas, child, drawingTime);
+                }
             } else {
-                clipPath = mRoundedClipPath;
-                clipOutPath = mNegativeRoundedClipPath;
+                // Let's clip children individually during notification launch
+                canvas.save();
+                ExpandableView expandableView = (ExpandableView) child;
+                Path clipPath;
+                Path clipOutPath;
+                if (expandableView.isExpandAnimationRunning()
+                        || ((ExpandableView) child).hasExpandingChild()) {
+                    // When launching the notification, it is not clipped by this layout, but by
+                    // the view itself. This is because the view is Translating in Z, where this
+                    // clipPath wouldn't apply.
+                    clipPath = null;
+                    clipOutPath = null;
+                } else {
+                    clipPath = mRoundedClipPath;
+                    clipOutPath = mNegativeRoundedClipPath;
+                }
+                if (mShouldUseRoundedRectClipping && clipPath != null) {
+                    canvas.clipPath(clipPath);
+                }
+                if (mShouldUseNegativeRoundedRectClipping && clipOutPath != null) {
+                    canvas.clipOutPath(clipOutPath);
+                }
+                boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restore();
+                return result;
             }
-            if (mShouldUseRoundedRectClipping && clipPath != null) {
-                canvas.clipPath(clipPath);
-            }
-            if (mShouldUseNegativeRoundedRectClipping && clipOutPath != null) {
-                canvas.clipOutPath(clipOutPath);
-            }
-            boolean result = super.drawChild(canvas, child, drawingTime);
-            canvas.restore();
-            return result;
         } else {
             return super.drawChild(canvas, child, drawingTime);
         }
@@ -7000,6 +7622,13 @@ public class NotificationStackScrollLayout
         mStateAnimator.setLogger(logger);
     }
 
+    @Override
+    public void setShelfWidthFraction(float shelfWidthFraction) {
+        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return;
+        mAmbientState.setShelfWidthFraction(shelfWidthFraction);
+        requestChildrenUpdate();
+    }
+
     /**
      * A listener that is notified when the empty space below the notifications is clicked on
      */
@@ -7043,10 +7672,6 @@ public class NotificationStackScrollLayout
          * @param locations mapping of Notification keys to locations.
          */
         void onChildLocationsChanged(Callable<Map<String, Integer>> locations);
-    }
-
-    private void updateSpeedBumpIndex() {
-        mSpeedBumpIndexDirty = true;
     }
 
     private void resetAllSwipeState() {
@@ -7095,7 +7720,7 @@ public class NotificationStackScrollLayout
             case ROWS_HIGH_PRIORITY:
                 return bucket < BUCKET_SILENT;
             case ROWS_GENTLE:
-                if (NmContextualDisplay.isEnabled()) {
+                if (NmContextualDisplayLaunch.isEnabled()) {
                     return bucket == BUCKET_SILENT;
                 } else {
                     return bucket == BUCKET_SILENT
@@ -7114,50 +7739,27 @@ public class NotificationStackScrollLayout
         static AnimationFilter[] FILTERS = new AnimationFilter[]{
 
                 // ANIMATION_TYPE_ADD
-                physicalNotificationMovement()
-                        ? new AnimationFilter()
-                                .animateAlpha()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                        : new AnimationFilter()
-                                .animateAlpha()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                                .hasDelays(),
+                new AnimationFilter()
+                        .animateAlpha()
+                        .animateHeight()
+                        .animateTopInset()
+                        .animateY()
+                        .animateZ(),
 
                 // ANIMATION_TYPE_REMOVE
-                physicalNotificationMovement()
-                        ? new AnimationFilter()
-                                .animateAlpha()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                        : new AnimationFilter()
-                                .animateAlpha()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                                .hasDelays(),
+                new AnimationFilter()
+                        .animateAlpha()
+                        .animateHeight()
+                        .animateTopInset()
+                        .animateY()
+                        .animateZ(),
 
                 // ANIMATION_TYPE_REMOVE_SWIPED_OUT
-                physicalNotificationMovement()
-                        ? new AnimationFilter()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                        : new AnimationFilter()
-                                .animateHeight()
-                                .animateTopInset()
-                                .animateY()
-                                .animateZ()
-                                .hasDelays(),
+                new AnimationFilter()
+                        .animateHeight()
+                        .animateTopInset()
+                        .animateY()
+                        .animateZ(),
 
                 // ANIMATION_TYPE_TOP_PADDING_CHANGED
                 SceneContainerFlag.isEnabled()
@@ -7268,6 +7870,17 @@ public class NotificationStackScrollLayout
                         .animateY()
                         .animateZ()
                         .hasDelays(),
+
+                // ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR
+                new AnimationFilter(),
+
+                // ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR
+                new AnimationFilter(),
+
+                // ANIMATION_TYPE_SHADE_LS_TRANS
+                new AnimationFilter()
+                    .animateAlpha()
+                    .animateZ(),
         };
 
         static int[] LENGTHS = new int[]{
@@ -7325,8 +7938,18 @@ public class NotificationStackScrollLayout
 
                 // ANIMATION_TYPE_HEADS_UP_CYCLING_IN
                 StackStateAnimator.ANIMATION_DURATION_HEADS_UP_CYCLING,
+
+                // ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR
+                StackStateAnimator.ANIMATION_DURATION_HEADS_UP_ORIGIN,
+
+                // ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR
+                StackStateAnimator.ANIMATION_DURATION_HEADS_UP_ORIGIN,
+
+                // ANIMATION_TYPE_SHADE_LS_TRANS
+                StackStateAnimator.ANIMATION_DURATION_STANDARD,
         };
 
+        static final int ANIMATION_TYPE_NONE = -1;
         static final int ANIMATION_TYPE_ADD = 0;
         static final int ANIMATION_TYPE_REMOVE = 1;
         static final int ANIMATION_TYPE_REMOVE_SWIPED_OUT = 2;
@@ -7345,8 +7968,11 @@ public class NotificationStackScrollLayout
         static final int ANIMATION_TYPE_EVERYTHING = 15;
         static final int ANIMATION_TYPE_HEADS_UP_CYCLING_OUT = 16;
         static final int ANIMATION_TYPE_HEADS_UP_CYCLING_IN = 17;
+        static final int ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR = 18;
+        static final int ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR = 19;
+        // Content reveal animation finalizing Lockscreen to Shade transition
+        static final int ANIMATION_TYPE_LS_CONTENT_REVEAL = 20;
 
-        final long eventStartTime;
         final ExpandableView mChangingView;
         final int animationType;
         final AnimationFilter filter;
@@ -7368,7 +7994,6 @@ public class NotificationStackScrollLayout
         }
 
         AnimationEvent(ExpandableView view, int type, long length, AnimationFilter filter) {
-            eventStartTime = AnimationUtils.currentAnimationTimeMillis();
             mChangingView = view;
             animationType = type;
             this.length = length;

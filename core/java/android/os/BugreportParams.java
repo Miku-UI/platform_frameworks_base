@@ -16,9 +16,8 @@
 
 package android.os;
 
-import static android.os.Flags.FLAG_BLUETOOTH_BUGREPORT_MODE;
-
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
@@ -30,8 +29,6 @@ import java.util.concurrent.Executor;
 
 /**
  * Parameters that specify what kind of bugreport should be taken.
- *
- * @hide
  */
 @SystemApi
 public final class BugreportParams {
@@ -77,8 +74,8 @@ public final class BugreportParams {
 
     /**
      * Defines acceptable types of bugreports.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "BUGREPORT_MODE_" }, value = {
             BUGREPORT_MODE_FULL,
@@ -137,20 +134,18 @@ public final class BugreportParams {
      * Options for a lightweight bugreport that only includes a few sections related to
      * Bluetooth.
      */
-    @FlaggedApi(FLAG_BLUETOOTH_BUGREPORT_MODE)
     public static final int BUGREPORT_MODE_BLUETOOTH = IDumpstate.BUGREPORT_MODE_BLUETOOTH;
 
     /**
      * The maximum value of supported bugreport mode.
-     * @hide
      */
     @TestApi
     public static final int BUGREPORT_MODE_MAX_VALUE = BUGREPORT_MODE_BLUETOOTH;
 
     /**
      * Defines acceptable flags for customizing bugreport requests.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = { "BUGREPORT_FLAG_" }, value = {
             BUGREPORT_FLAG_USE_PREDUMPED_UI_DATA,
@@ -193,7 +188,6 @@ public final class BugreportParams {
     /**
      * Flag for taking screenshots of all displays.
      */
-    @FlaggedApi(android.os.Flags.FLAG_BUGREPORT_MULTI_DISPLAY_SCREENSHOT_ENABLED)
     public static final int BUGREPORT_FLAG_CAPTURE_MULTI_DISPLAY_SCREENSHOT =
             IDumpstate.BUGREPORT_FLAG_CAPTURE_MULTI_DISPLAY_SCREENSHOT;
 

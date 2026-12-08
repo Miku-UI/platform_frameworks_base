@@ -16,30 +16,33 @@
 
 package com.android.server.am;
 
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_FINISH_RECEIVER;
 import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_START_RECEIVER;
+import static android.os.PerfettoCategories.BROADCAST_CATEGORY;
+import static android.os.PerfettoCategories.BROADCAST_TRACK_NAME;
 import static android.os.Process.ZYGOTE_POLICY_FLAG_EMPTY;
 import static android.os.Process.ZYGOTE_POLICY_FLAG_LATENCY_SENSITIVE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.BROADCAST_EVENT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.ACTION_NAME;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_PID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.SENDER_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.SENDER_PID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.PROC_START_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.DISPATCH_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.RECEIVE_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.FINISH_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.PACKAGE_STOPPED_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.BROADCAST_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.DELIVERY_GROUP_POLICY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.INTENT_FLAGS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.FILTER_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.SENDER_PROCESS_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_PROCESS_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidBroadcastEvent.FIRST_LAUNCH;
-import static android.os.PerfettoCategories.BROADCASTS_CATEGORY;
 
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.ACTION_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.BROADCAST_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.DELIVERY_GROUP_POLICY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.DISPATCH_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.FILTER_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.FINISH_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.FIRST_LAUNCH;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.INTENT_FLAGS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.PACKAGE_STOPPED_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.PROC_START_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_PID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_PROCESS_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.RECEIVER_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.RECEIVE_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.SENDER_PID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.SENDER_PROCESS_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidBroadcastEvent.SENDER_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.BROADCAST_EVENT;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.SELF_BROADCAST_EVENT;
 import static com.android.internal.util.FrameworkStatsLog.BOOT_COMPLETED_BROADCAST_COMPLETION_LATENCY_REPORTED;
 import static com.android.internal.util.FrameworkStatsLog.BOOT_COMPLETED_BROADCAST_COMPLETION_LATENCY_REPORTED__EVENT__BOOT_COMPLETED;
 import static com.android.internal.util.FrameworkStatsLog.BOOT_COMPLETED_BROADCAST_COMPLETION_LATENCY_REPORTED__EVENT__LOCKED_BOOT_COMPLETED;
@@ -49,11 +52,12 @@ import static com.android.internal.util.FrameworkStatsLog.BROADCAST_DELIVERY_EVE
 import static com.android.internal.util.FrameworkStatsLog.BROADCAST_DELIVERY_EVENT_REPORTED__PROC_START_TYPE__PROCESS_START_TYPE_WARM;
 import static com.android.internal.util.FrameworkStatsLog.BROADCAST_DELIVERY_EVENT_REPORTED__RECEIVER_TYPE__MANIFEST;
 import static com.android.internal.util.FrameworkStatsLog.BROADCAST_DELIVERY_EVENT_REPORTED__RECEIVER_TYPE__RUNTIME;
+import static com.android.internal.util.FrameworkStatsLog.SELF_BROADCAST_REDIRECTED;
 import static com.android.internal.util.FrameworkStatsLog.SERVICE_REQUEST_EVENT_REPORTED__PACKAGE_STOPPED_STATE__PACKAGE_STATE_NORMAL;
 import static com.android.internal.util.FrameworkStatsLog.SERVICE_REQUEST_EVENT_REPORTED__PACKAGE_STOPPED_STATE__PACKAGE_STATE_STOPPED;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_BROADCAST;
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_PROCESSES;
 import static com.android.server.am.ActivityManagerDebugConfig.LOG_WRITER_INFO;
+import static com.android.server.am.BroadcastConstants.DEBUG_BROADCAST;
 import static com.android.server.am.BroadcastProcessQueue.insertIntoRunnableList;
 import static com.android.server.am.BroadcastProcessQueue.reasonToString;
 import static com.android.server.am.BroadcastProcessQueue.removeFromRunnableList;
@@ -77,7 +81,9 @@ import android.app.AnrTypes;
 import android.app.ApplicationExitInfo;
 import android.app.BroadcastOptions;
 import android.app.IApplicationThread;
+import android.app.ReceiverInfo;
 import android.app.RemoteServiceException;
+import android.app.SelfBroadcastData;
 import android.app.UidObserver;
 import android.app.usage.UsageEvents.Event;
 import android.compat.annotation.ChangeId;
@@ -110,17 +116,18 @@ import android.util.SparseBooleanArray;
 import android.util.TimeUtils;
 import android.util.proto.ProtoOutputStream;
 
+import com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidSelfBroadcastEvent;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import com.android.internal.dev.perfetto.sdk.PerfettoTrackEventBuilder;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.LocalServices;
 import com.android.server.am.BroadcastProcessQueue.BroadcastConsumer;
 import com.android.server.am.BroadcastProcessQueue.BroadcastPredicate;
-import com.android.server.am.BroadcastProcessQueue.BroadcastRecordConsumer;
 import com.android.server.am.BroadcastRecord.DeliveryState;
 import com.android.server.am.psc.Constants.SchedGroup;
 import com.android.server.pm.UserJourneyLogger;
@@ -166,6 +173,15 @@ import java.util.function.Predicate;
  * </ol>
  */
 class BroadcastQueueImpl extends BroadcastQueue {
+    /**
+     * Name of the trace event emitted when a standard broadcast is delivered to a receiver.
+     */
+    private static final String TRACE_EVENT_BROADCAST_DELIVERED = "broadcast_delivered";
+    /**
+     * Name of the trace event emitted when a self-broadcast is redirected to the client.
+     */
+    private static final String TRACE_EVENT_SELF_BROADCAST_DELIVERED = "self_broadcast_delivered";
+
     /**
      * Enforce a limit on the number of enqueued broadcasts per UID and terminate the
      * sender if this limit is exceeded.
@@ -473,7 +489,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
         }
 
         // If app isn't running, and there's nothing in the queue, clean up
-        if (queue.isEmpty() && queue.isOutgoingEmpty() && !queue.isActive()
+        if (queue.isEmpty() && !queue.isActive()
                 && !queue.isProcessWarm()) {
             removeProcessQueue(queue.processName, queue.uid);
         }
@@ -554,8 +570,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
 
             final boolean processWarm = queue.isProcessWarm();
             if (processWarm) {
-                mService.unfreezeTemporarily(queue.app,
-                        CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER);
+                mService.unfreezeTemporarily(queue.app, OOM_ADJ_REASON_START_RECEIVER);
                 // The process could be killed as part of unfreezing. So, check again if it
                 // is still warm.
                 if (!queue.isProcessWarm()) {
@@ -703,11 +718,15 @@ class BroadcastQueueImpl extends BroadcastQueue {
         // relevant per-process queue
         final BroadcastProcessQueue queue = getProcessQueue(app);
         if (queue != null) {
+            final ProcessRecord oldApp = queue.app;
+            if (Flags.cleanupOrphanedQueuesOnAttached()
+                    && oldApp != null && oldApp != app) {
+                logw("Process " + app + " attached to queue " + queue
+                        + " which is already associated with " + oldApp
+                        + ". Cleaning up old process.");
+                onApplicationCleanupLocked(oldApp);
+            }
             setQueueProcess(queue, app);
-            // Outgoing broadcasts should be cleared when the process dies but there have been
-            // issues due to AMS not always informing the BroadcastQueue of process deaths.
-            // So, clear them when a new process starts as well.
-            queue.clearOutgoingBroadcasts();
         }
 
         boolean didSomething = false;
@@ -782,7 +801,6 @@ class BroadcastQueueImpl extends BroadcastQueue {
                 demoteFromRunningLocked(queue);
             }
 
-            queue.clearOutgoingBroadcasts();
 
             // Skip any pending registered receivers, since the old process
             // would never be around to receive them
@@ -829,35 +847,26 @@ class BroadcastQueueImpl extends BroadcastQueue {
     @GuardedBy("mService")
     @Override
     public void enqueueBroadcastLocked(@NonNull BroadcastRecord r) {
-        // TODO: Apply delivery group policies and FLAG_REPLACE_PENDING to collapse the
-        // outgoing broadcasts.
-        // TODO: Add traces/logs for the enqueueing outgoing broadcasts logic.
-        if (Flags.deferOutgoingBroadcasts() && isProcessFreezable(r.callerApp)) {
-            final BroadcastProcessQueue queue = getOrCreateProcessQueue(
-                    r.callerApp.processName, r.callerApp.uid);
-            if (queue.getOutgoingBroadcastCount() >= mConstants.MAX_FROZEN_OUTGOING_BROADCASTS) {
-                r.callerApp.killLocked("Too many outgoing broadcasts in cached state",
-                        ApplicationExitInfo.REASON_OTHER,
-                        ApplicationExitInfo.SUBREASON_EXCESSIVE_OUTGOING_BROADCASTS_WHILE_CACHED,
-                        true /* noisy */);
+        r.applySingletonPolicy(mService);
+        final SparseArray<String> skipReasons = evaluateSkipPolicyAtEnqueueLocked(r);
+
+        if (r.isSelfBroadcast(skipReasons)) {
+            if (Flags.downgradeSelfBroadcasts()) {
+                redirectSelfBroadcastLocked(r, skipReasons);
                 return;
             }
-            queue.enqueueOutgoingBroadcast(r);
-            mHistory.onBroadcastFrozenLocked(r);
-            mService.getCachedAppOptimizer().freezeAppAsyncImmediateLSP(r.callerApp);
-            return;
         }
 
-        if (Flags.limitPendingBroadcastsPerSenderUid() && r.callerApp != null) {
+        if (r.callerApp != null) {
             final int numPending = mHistory.getPendingBroadcastCountForSenderProcess(
                     r.callingUid, r.callerApp.processName);
             // Calculating the recent pending broadcasts count would require iterating through the
             // pending broadcasts. So, only do it if the total pending are more than the limit.
-            if (numPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID) {
+            if (numPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS) {
                 final long sinceTime = SystemClock.uptimeMillis() - DateUtils.HOUR_IN_MILLIS;
                 final int numRecentPending = mHistory.getPendingBroadcastCountForSenderProcessSince(
                         r.callingUid, r.callerApp.processName, sinceTime);
-                if (numRecentPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID) {
+                if (numRecentPending >= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS) {
                     final StringBuilder sb = new StringBuilder();
                     sb.append("Too many enqueued broadcasts from ")
                             .append(r.callerApp.processName)
@@ -898,7 +907,6 @@ class BroadcastQueueImpl extends BroadcastQueue {
         if (r.options != null && r.options.getDebugReason() != null) {
             traceInstant("reason: " + r.options.getDebugReason());
         }
-        r.applySingletonPolicy(mService);
 
         applyDeliveryGroupPolicy(r);
 
@@ -921,17 +929,14 @@ class BroadcastQueueImpl extends BroadcastQueue {
 
         for (int i = 0; i < r.receivers.size(); i++) {
             final Object receiver = r.receivers.get(i);
-            final BroadcastProcessQueue queue = getOrCreateProcessQueue(
-                    getReceiverProcessName(receiver), getReceiverUid(receiver));
-
-            // If this receiver is going to be skipped, skip it now itself and don't even enqueue
-            // it.
-            final String skipReason = mSkipPolicy.shouldSkipAtEnqueueMessage(r, receiver);
+            final String skipReason = (skipReasons != null) ? skipReasons.get(i) : null;
             if (skipReason != null) {
                 setDeliveryState(null, null, r, i, receiver, BroadcastRecord.DELIVERY_SKIPPED,
                         "skipped by policy at enqueue: " + skipReason);
                 continue;
             }
+            final BroadcastProcessQueue queue = getOrCreateProcessQueue(
+                    getReceiverProcessName(receiver), getReceiverUid(receiver));
 
             enqueuedBroadcast = true;
             final BroadcastRecord replacedBroadcast = queue.enqueueOrReplaceBroadcast(
@@ -961,6 +966,24 @@ class BroadcastQueueImpl extends BroadcastQueue {
         }
 
         traceEnd(cookie);
+    }
+
+    @GuardedBy("mService")
+    @Nullable
+    @VisibleForTesting
+    SparseArray<String> evaluateSkipPolicyAtEnqueueLocked(@NonNull BroadcastRecord r) {
+        SparseArray<String> skipReasons = null;
+        for (int i = 0; i < r.receivers.size(); i++) {
+            final Object receiver = r.receivers.get(i);
+            final String skipReason = mSkipPolicy.shouldSkipAtEnqueueMessage(r, receiver);
+            if (skipReason != null) {
+                if (skipReasons == null) {
+                    skipReasons = new SparseArray<>();
+                }
+                skipReasons.append(i, skipReason);
+            }
+        }
+        return skipReasons;
     }
 
     /**
@@ -1280,11 +1303,13 @@ class BroadcastQueueImpl extends BroadcastQueue {
         if (r.options != null && r.options.getTemporaryAppAllowlistDuration() > 0) {
             if (r.options.getTemporaryAppAllowlistType()
                     == PowerExemptionManager.TEMPORARY_ALLOW_LIST_TYPE_APP_FREEZING_DELAYED) {
-                // Only delay freezer, don't add to any temp allowlist
-                // TODO: Add a unit test
-                mService.getCachedAppOptimizer().unfreezeTemporarily(app,
-                        CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER,
-                        r.options.getTemporaryAppAllowlistDuration());
+                if (!Flags.disableUnfreezeTemporarilyForDelayedFreezer()) {
+                    // Only delay freezer, don't add to any temp allowlist
+                    // TODO: Add a unit test
+                    mService.getCachedAppOptimizer().unfreezeTemporarily(app,
+                            CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER,
+                            r.options.getTemporaryAppAllowlistDuration());
+                }
             } else {
                 mService.tempAllowlistUidLocked(queue.uid,
                         r.options.getTemporaryAppAllowlistDuration(),
@@ -1366,8 +1391,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
         final ProcessRecord app = r.resultToApp;
         final IApplicationThread thread = (app != null) ? app.getOnewayThread() : null;
         if (thread != null) {
-            mService.unfreezeTemporarily(
-                    app, CachedAppOptimizer.UNFREEZE_REASON_FINISH_RECEIVER);
+            mService.unfreezeTemporarily(app, OOM_ADJ_REASON_FINISH_RECEIVER);
             if (r.shareIdentity && app.uid != r.callingUid) {
                 mService.mPackageManagerInt.grantImplicitAccess(r.userId, r.intent,
                         UserHandle.getAppId(app.uid), r.callingUid, true);
@@ -1414,7 +1438,8 @@ class BroadcastQueueImpl extends BroadcastQueue {
     private void handleAnrWarning(
             @NonNull BroadcastProcessQueue queue, int anrId, @UptimeMillisLong long elapsedTimeMs) {
         final long softTimeoutMs;
-        Intent logIntent;
+        String description;
+        final BroadcastRecord broadcastRecord;
         synchronized (mService) {
             if (!queue.isActive()) {
                 logw("Ignoring handleAnrWarning; no active broadcast for " + queue);
@@ -1422,25 +1447,57 @@ class BroadcastQueueImpl extends BroadcastQueue {
             }
 
             int index = queue.getActiveIndex();
-            final BroadcastRecord broadcastRecord = queue.getActive();
+            broadcastRecord = queue.getActive();
             final Object receiver = broadcastRecord.receivers.get(index);
 
             softTimeoutMs = calculateBroadcastTimeout(broadcastRecord);
 
-            logIntent =
-                    TimeoutRecord.createLogIntentForBroadcast(
-                            broadcastRecord.intent,
-                            getReceiverPackageName(receiver),
-                            getReceiverClassName(receiver));
+            description = getBroadcastReason(broadcastRecord.intent,
+                    getReceiverPackageName(receiver),
+                    getReceiverClassName(receiver));
         }
-        String description = "Broadcast of " + logIntent.toString();
-        mService.notifyAnrWarning(
+        TimeoutRecord timeoutRecord = mService.notifyAnrWarning(
                 queue.uid,
                 anrId,
                 AnrTypes.ANR_TYPE_BROADCAST_OF_INTENT,
                 elapsedTimeMs,
                 softTimeoutMs,
                 description);
+
+        // New id could be generated if empty or collisions with other ids occurred.
+        broadcastRecord.mOriginationAnrId = timeoutRecord.getOriginationId();
+    }
+
+    private static String getBroadcastReason(@NonNull Intent intent, @Nullable String packageName,
+            @Nullable String className) {
+        Intent logIntent = createLogIntentForBroadcast(
+                intent,
+                packageName,
+                className);
+
+        final StringBuilder reason = new StringBuilder("Broadcast of ");
+        logIntent.toString(reason);
+        return reason.toString();
+    }
+
+    /**
+     * Creates a new {@link Intent} object with the provided {@link Intent} based on the supplied
+     * package and class names.
+     */
+    private static Intent createLogIntentForBroadcast(
+            @NonNull Intent intent, @Nullable String packageName, @Nullable String className) {
+        if (packageName == null) {
+            return intent;
+        }
+
+        final Intent resultIntent = new Intent(intent);
+
+        if (className == null) {
+            resultIntent.setPackage(packageName);
+        } else {
+            resultIntent.setClassName(packageName, className);
+        }
+        return resultIntent;
     }
 
     private void deliveryTimeout(@NonNull BroadcastProcessQueue queue) {
@@ -1490,6 +1547,10 @@ class BroadcastQueueImpl extends BroadcastQueue {
         final BroadcastProcessQueue queue = getProcessQueue(app);
         if ((queue == null) || !queue.isActive()) {
             logw("Ignoring finishReceiverLocked; no active broadcast for " + queue);
+            return false;
+        } else if (Flags.validateBroadcastFinishReceiverCaller() && (queue.app != app)) {
+            logw("Ignoring finishReceiverLocked; caller " + app
+                    + " does not match current process for queue " + queue.app);
             return false;
         }
 
@@ -1588,10 +1649,13 @@ class BroadcastQueueImpl extends BroadcastQueue {
             if (app != null && !app.isDebugging()) {
                 final String packageName = getReceiverPackageName(receiver);
                 final String className = getReceiverClassName(receiver);
-                TimeoutRecord tr = TimeoutRecord.forBroadcastReceiver(r.intent, packageName,
-                        className);
+                TimeoutRecordTracker recordTracker = mService.getTimeoutRecordTracker();
+                TimeoutRecord tr = recordTracker.getOrCreateTimeoutRecord(r.mOriginationAnrId,
+                        AnrTypes.ANR_TYPE_BROADCAST_OF_INTENT, SystemClock.uptimeMillis());
+                tr.setReason(getBroadcastReason(r.intent, packageName, className));
                 mAnrTimer.accept(queue, tr);
                 mService.appNotResponding(queue.app, tr);
+                r.mOriginationAnrId = TimeoutRecord.NO_ORIGINATION_ID;
             } else {
                 mAnrTimer.discard(queue);
             }
@@ -1858,9 +1922,6 @@ class BroadcastQueueImpl extends BroadcastQueue {
         setDeliveryState(null, null, r, i, r.receivers.get(i), BroadcastRecord.DELIVERY_PENDING,
                 "mBroadcastConsumerDeferClear");
     };
-
-    @GuardedBy("mService")
-    final BroadcastRecordConsumer mBroadcastRecordConsumerEnqueue = this::enqueueBroadcastLocked;
 
     @GuardedBy("mService")
     private final BroadcastConsumer mBroadcastConsumerSkipDueToExcessiveCount = (r, i) -> {
@@ -2230,9 +2291,6 @@ class BroadcastQueueImpl extends BroadcastQueue {
             if (queue == null || queue.app == null || queue.app.getPid() != app.getPid()) {
                 return;
             }
-            if (!isProcessFreezable(app)) {
-                queue.enqueueOutgoingBroadcasts(mBroadcastRecordConsumerEnqueue);
-            }
             refreshProcessQueueLocked(queue);
         }
     }
@@ -2264,8 +2322,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
                 // No need to manually unfreeze, the update triggered in
                 // noteBroadcastDeliveryStarted should handle it.
             } else {
-                mService.unfreezeTemporarily(queue.app,
-                        CachedAppOptimizer.UNFREEZE_REASON_START_RECEIVER);
+                mService.unfreezeTemporarily(queue.app, OOM_ADJ_REASON_START_RECEIVER);
             }
 
             mService.mProcessStateController.noteBroadcastDeliveryStarted(queue.app,
@@ -2337,9 +2394,6 @@ class BroadcastQueueImpl extends BroadcastQueue {
                         r.userId, Event.APP_COMPONENT_USED);
             }
         }
-
-        mService.notifyPackageUse(receiverPackageName,
-                PackageManager.NOTIFY_PACKAGE_USE_BROADCAST_RECEIVER);
 
         mService.mPackageManagerInt.notifyComponentUsed(
                 receiverPackageName, r.userId, r.callerPackage, r.toString());
@@ -2429,6 +2483,12 @@ class BroadcastQueueImpl extends BroadcastQueue {
                     ? SERVICE_REQUEST_EVENT_REPORTED__PACKAGE_STOPPED_STATE__PACKAGE_STATE_STOPPED
                     : SERVICE_REQUEST_EVENT_REPORTED__PACKAGE_STOPPED_STATE__PACKAGE_STATE_NORMAL;
             final int broadcastType = r.calculateTypeForLogging();
+            final String receiverProcessName = BroadcastRecord.getReceiverProcessNameOrNull(
+                    receiver);
+            final String senderProcessName = (r.callerApp != null)
+                    ? r.callerApp.processName : null;
+            final boolean isSelfBroadcast = receiverProcessName != null
+                    && receiverProcessName.equals(senderProcessName);
             FrameworkStatsLog.write(BROADCAST_DELIVERY_EVENT_REPORTED, uid, senderUid, actionName,
                     receiverType, type, dispatchDelay, receiveDelay, finishDelay, packageState,
                     app != null ? app.info.packageName : null, r.callerPackage,
@@ -2436,46 +2496,48 @@ class BroadcastQueueImpl extends BroadcastQueue {
                     BroadcastRecord.getReceiverPriority(receiver),
                     ActivityManager.processStateAmToProto(r.callerProcState),
                     ActivityManager.processStateAmToProto(receiverProcessState),
-                    queue.getActiveFirstLaunch(), 0L /* TODO: stoppedDuration */);
-            if (android.os.Flags.perfettoSdkTracingV3()) {
-                PerfettoTrackEventBuilder builder = PerfettoTrace
-                        .instant(BROADCASTS_CATEGORY, "broadcast_delivered")
-                        .beginProto()
-                        .beginNested(BROADCAST_EVENT);
+                    queue.getActiveFirstLaunch(), 0L /* TODO: stoppedDuration */,
+                    receiverProcessName, senderProcessName, isSelfBroadcast,
+                    r.realCallingUid);
+            PerfettoTrackEventBuilder builder =
+                    PerfettoTrace.instant(BROADCAST_CATEGORY, TRACE_EVENT_BROADCAST_DELIVERED)
+                            .usingProcessNamedTrack(
+                                    BROADCAST_TRACK_NAME.hashCode(), BROADCAST_TRACK_NAME)
+                            .beginProto()
+                            .beginNested(BROADCAST_EVENT);
 
-                // Receiver Info
-                if (app != null) {
-                    builder = builder.addField(RECEIVER_PID, app.getPid());
-                }
-                builder.addField(ACTION_NAME, actionName)
-                        .addField(RECEIVER_UID, uid)
-                        .addField(RECEIVER_TYPE, receiverType)
-                        .addField(RECEIVER_PROCESS_STATE,
-                                  ActivityManager.processStateAmToProto(receiverProcessState))
-
-                        // Sender Info
-                        .addField(SENDER_UID, senderUid)
-                        .addField(SENDER_PID, r.callingPid)
-                        .addField(SENDER_PROCESS_STATE,
-                                  ActivityManager.processStateAmToProto(r.callerProcState))
-
-                        // Timing/Latency Info
-                        .addField(DISPATCH_DELAY_MS, dispatchDelay)
-                        .addField(RECEIVE_DELAY_MS, receiveDelay)
-                        .addField(FINISH_DELAY_MS, finishDelay)
-
-                        // Additional State
-                        .addField(PROC_START_TYPE, type)
-                        .addField(INTENT_FLAGS, r.intent.getFlags())
-                        .addField(PACKAGE_STOPPED_STATE, packageState)
-                        .addField(FIRST_LAUNCH, queue.getActiveFirstLaunch() ? 1 : 0)
-                        .addField(FILTER_PRIORITY, BroadcastRecord.getReceiverPriority(receiver))
-                        .addField(BROADCAST_TYPE, broadcastType)
-                        .addField(DELIVERY_GROUP_POLICY, r.getDeliveryGroupPolicy())
-                        .endNested()
-                        .endProto()
-                        .emit();
+            // Receiver Info
+            if (app != null) {
+                builder = builder.addField(RECEIVER_PID, app.getPid());
             }
+            builder.addField(ACTION_NAME, actionName)
+                    .addField(RECEIVER_UID, uid)
+                    .addField(RECEIVER_TYPE, receiverType)
+                    .addField(RECEIVER_PROCESS_STATE,
+                            ActivityManager.processStateAmToProto(receiverProcessState))
+
+                    // Sender Info
+                    .addField(SENDER_UID, senderUid)
+                    .addField(SENDER_PID, r.callingPid)
+                    .addField(SENDER_PROCESS_STATE,
+                            ActivityManager.processStateAmToProto(r.callerProcState))
+
+                    // Timing/Latency Info
+                    .addField(DISPATCH_DELAY_MS, dispatchDelay)
+                    .addField(RECEIVE_DELAY_MS, receiveDelay)
+                    .addField(FINISH_DELAY_MS, finishDelay)
+
+                    // Additional State
+                    .addField(PROC_START_TYPE, type)
+                    .addField(INTENT_FLAGS, r.intent.getFlags())
+                    .addField(PACKAGE_STOPPED_STATE, packageState)
+                    .addField(FIRST_LAUNCH, queue.getActiveFirstLaunch() ? 1 : 0)
+                    .addField(FILTER_PRIORITY, BroadcastRecord.getReceiverPriority(receiver))
+                    .addField(BROADCAST_TYPE, broadcastType)
+                    .addField(DELIVERY_GROUP_POLICY, r.getDeliveryGroupPolicy())
+                    .endNested()
+                    .endProto()
+                    .emit();
             // Reset the states after logging
             queue.setActiveFirstLaunch(false);
             queue.setActiveWasStopped(false);
@@ -2749,5 +2811,195 @@ class BroadcastQueueImpl extends BroadcastQueue {
         ipw.println(mUidForeground);
         ipw.decreaseIndent();
         ipw.println();
+    }
+
+    @GuardedBy("mService")
+    private void redirectSelfBroadcastLocked(@NonNull BroadcastRecord r,
+            @Nullable SparseArray<String> skipReasons) {
+        setSelfBroadcastTimestampsLocked(r);
+
+        final String[] receiverSkipReasons = new String[r.receivers.size()];
+        final SelfBroadcastData data = createSelfBroadcastDataLocked(r, skipReasons,
+                receiverSkipReasons);
+
+        boolean scheduledSuccessfully = false;
+        String failureReason = null;
+
+        final IApplicationThread thread = (r.callerApp != null)
+                ? r.callerApp.getOnewayThread() : null;
+        if (thread == null) {
+            failureReason = "missing IApplicationThread";
+            Slog.w(TAG, "Cannot redirect self-broadcast; callerApp thread is null: "
+                    + r.callerApp);
+        } else {
+            try {
+                thread.scheduleSelfBroadcast(data);
+                logSelfBroadcastRedirected(r, data);
+                scheduledSuccessfully = true;
+                if (DEBUG_BROADCAST) {
+                    Slog.i(TAG, "Redirected self-broadcast: " + r.intent + " to client "
+                            + r.callerApp);
+                }
+            } catch (Exception e) {
+                failureReason = "scheduleSelfBroadcast failed: " + e;
+                Slog.w(TAG, "Failed to redirect self-broadcast " + r + " on client "
+                        + r.callerApp, e);
+            }
+        }
+
+        updateSelfBroadcastDeliveryStatesLocked(r, receiverSkipReasons, scheduledSuccessfully,
+                failureReason);
+        mHistory.addSelfBroadcastToHistoryLocked(r);
+    }
+
+    /**
+     * Sets uptime, realtime, and wall-clock timestamps on the {@link BroadcastRecord}
+     * prior to self-broadcast dispatch.
+     */
+    @GuardedBy("mService")
+    private void setSelfBroadcastTimestampsLocked(@NonNull BroadcastRecord r) {
+        r.enqueueTime = SystemClock.uptimeMillis();
+        r.enqueueRealTime = SystemClock.elapsedRealtime();
+        r.enqueueClockTime = System.currentTimeMillis();
+        r.dispatchTime = r.enqueueTime;
+        r.dispatchRealTime = r.enqueueRealTime;
+        r.dispatchClockTime = r.enqueueClockTime;
+        r.finishTime = r.enqueueTime;
+    }
+
+    /**
+     * Constructs a {@link SelfBroadcastData} object for client-side dispatch and identifies any
+     * receivers that should be skipped (either due to enqueue policies or null receiver intents).
+     */
+    @GuardedBy("mService")
+    private @NonNull SelfBroadcastData createSelfBroadcastDataLocked(@NonNull BroadcastRecord r,
+            @Nullable SparseArray<String> skipReasons, @NonNull String[] receiverSkipReasonsOut) {
+        final int traceCookie = System.identityHashCode(r);
+        final SelfBroadcastData data = new SelfBroadcastData();
+        data.intent = r.intent;
+        data.ordered = r.ordered;
+        data.resultCode = r.resultCode;
+        data.resultData = r.resultData;
+        data.resultExtras = r.resultExtras;
+        data.resultTo = r.resultTo;
+        data.userId = r.userId;
+        data.traceCookie = traceCookie;
+
+        final ArrayList<ReceiverInfo> receiverInfos = new ArrayList<>();
+        for (int i = 0; i < r.receivers.size(); i++) {
+            final String skipReason = skipReasons != null ? skipReasons.get(i) : null;
+            if (skipReason != null) {
+                receiverSkipReasonsOut[i] = skipReason;
+                continue;
+            }
+            final Object receiver = r.receivers.get(i);
+            final ReceiverInfo receiverInfo = createReceiverInfoLocked(r, i, receiver);
+            if (receiverInfo == null) {
+                receiverSkipReasonsOut[i] = "getReceiverIntent";
+            } else {
+                receiverInfos.add(receiverInfo);
+            }
+        }
+        data.receivers = receiverInfos;
+        return data;
+    }
+
+    /**
+     * Updates the delivery state of each receiver in the {@link BroadcastRecord} based on skip
+     * reasons, successful dispatch, or IPC failures.
+     */
+    @GuardedBy("mService")
+    private void updateSelfBroadcastDeliveryStatesLocked(@NonNull BroadcastRecord r,
+            @NonNull String[] receiverSkipReasons, boolean scheduledSuccessfully,
+            @Nullable String failureReason) {
+        for (int i = 0; i < r.receivers.size(); i++) {
+            if (receiverSkipReasons[i] != null) {
+                boolean unused = r.setDeliveryState(i, BroadcastRecord.DELIVERY_SKIPPED,
+                        receiverSkipReasons[i], BroadcastRecord.UNSPECIFIED_QUEUE_INDEX);
+            } else if (scheduledSuccessfully) {
+                boolean unused = r.setDeliveryState(i, BroadcastRecord.DELIVERY_DELIVERED,
+                        "self-broadcast", BroadcastRecord.UNSPECIFIED_QUEUE_INDEX);
+            } else {
+                boolean unused = r.setDeliveryState(i, BroadcastRecord.DELIVERY_FAILURE,
+                        failureReason, BroadcastRecord.UNSPECIFIED_QUEUE_INDEX);
+            }
+        }
+    }
+
+    @GuardedBy("mService")
+    private @Nullable ReceiverInfo createReceiverInfoLocked(@NonNull BroadcastRecord r, int index,
+            @NonNull Object receiver) {
+        final Intent receiverIntent = r.getReceiverIntent(receiver);
+        if (receiverIntent == null) {
+            return null;
+        }
+        final ReceiverInfo info = new ReceiverInfo();
+        info.intent = receiverIntent;
+        info.assumeDelivered = r.isAssumedDelivered(index);
+        info.sendingUser = r.userId;
+        info.processState = r.callerApp.getReportedProcState();
+        info.resultCode = r.resultCode;
+        info.sendingUid = r.shareIdentity ? r.callingUid : Process.INVALID_UID;
+        info.sendingPackage = r.shareIdentity ? r.callerPackage : null;
+
+        if (receiver instanceof BroadcastFilter) {
+            final BroadcastFilter filter = (BroadcastFilter) receiver;
+            info.registered = true;
+            info.receiver = filter.receiverList.receiver;
+            info.ordered = r.ordered;
+            info.sticky = r.initialSticky;
+        } else {
+            final ResolveInfo resolveInfo = (ResolveInfo) receiver;
+            info.registered = false;
+            info.activityInfo = resolveInfo.activityInfo;
+            info.compatInfo = null;
+            info.sync = false;
+        }
+        return info;
+    }
+
+    private void logSelfBroadcastRedirected(@NonNull BroadcastRecord r,
+            @NonNull SelfBroadcastData data) {
+        final int uid = (r.callingUid == -1) ? Process.SYSTEM_UID : r.callingUid;
+        final String actionName = r.intent.getAction();
+        final int broadcastType = r.calculateTypeForLogging();
+        final int deliveryGroupPolicy = r.getDeliveryGroupPolicy();
+        final int intentFlags = r.intent.getFlags();
+        final int procState = ActivityManager.processStateAmToProto(r.callerProcState);
+        final String processName = (r.callerApp != null) ? r.callerApp.processName : null;
+
+        final int numReceivers = data.receivers.size();
+        int numManifest = 0;
+        int numRegistered = 0;
+        for (int i = 0; i < numReceivers; ++i) {
+            final ReceiverInfo receiverInfo = data.receivers.get(i);
+            if (receiverInfo.registered) {
+                numRegistered++;
+            } else {
+                numManifest++;
+            }
+        }
+
+        FrameworkStatsLog.write(SELF_BROADCAST_REDIRECTED,
+                uid, actionName, broadcastType, deliveryGroupPolicy,
+                intentFlags, procState, processName, numManifest, numRegistered);
+
+        PerfettoTrace.instant(BROADCAST_CATEGORY, TRACE_EVENT_SELF_BROADCAST_DELIVERED)
+                .usingProcessNamedTrack(BROADCAST_TRACK_NAME.hashCode(), BROADCAST_TRACK_NAME)
+                .beginProto()
+                .beginNested(SELF_BROADCAST_EVENT)
+                .addField(AndroidSelfBroadcastEvent.PID, r.callingPid)
+                .addField(AndroidSelfBroadcastEvent.UID, uid)
+                .addField(AndroidSelfBroadcastEvent.ACTION_NAME, actionName)
+                .addField(AndroidSelfBroadcastEvent.PROCESS_STATE, procState)
+                .addField(AndroidSelfBroadcastEvent.BROADCAST_TYPE, broadcastType)
+                .addField(AndroidSelfBroadcastEvent.INTENT_FLAGS, intentFlags)
+                .addField(AndroidSelfBroadcastEvent.REGISTERED_RECEIVER_COUNT, numRegistered)
+                .addField(AndroidSelfBroadcastEvent.MANIFEST_RECEIVER_COUNT, numManifest)
+                .addField(AndroidSelfBroadcastEvent.DELIVERY_GROUP_POLICY, deliveryGroupPolicy)
+                .addField(AndroidSelfBroadcastEvent.TRACE_COOKIE, data.traceCookie)
+                .endNested()
+                .endProto()
+                .emit();
     }
 }

@@ -173,7 +173,6 @@ public class AccessibilitySecurityPolicyTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_TYPE_SPEECH_STATE_CHANGE_ALLOWED)
     public void canDispatchAccessibilityEvent_alwaysDispatchEvents_returnTrue() {
         for (int i = 0; i < ALWAYS_DISPATCH_EVENTS.length; i++) {
             final AccessibilityEvent event = AccessibilityEvent.obtain(ALWAYS_DISPATCH_EVENTS[i]);
@@ -217,7 +216,7 @@ public class AccessibilitySecurityPolicyTest {
     public void canDispatchAccessibilityEvent_otherEvents_windowIdExist_returnTrue() {
         when(mMockA11yWindowManager.getActiveWindowId(TEST_USER_ID))
                 .thenReturn(WINDOWID2);
-        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(WINDOWID))
+        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(TEST_USER_ID, WINDOWID))
                 .thenReturn(AccessibilityWindowInfo.obtain());
         for (int i = 0; i < OTHER_EVENTS.length; i++) {
             final AccessibilityEvent event = AccessibilityEvent.obtain(OTHER_EVENTS[i]);
@@ -390,7 +389,7 @@ public class AccessibilitySecurityPolicyTest {
                 .thenReturn(AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT);
         when(mMockA11yWindowManager.getActiveWindowId(TEST_USER_ID))
                 .thenReturn(WINDOWID2);
-        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(WINDOWID))
+        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(TEST_USER_ID, WINDOWID))
                 .thenReturn(AccessibilityWindowInfo.obtain());
 
         assertThat(mA11ySecurityPolicy.canGetAccessibilityNodeInfoLocked(TEST_USER_ID,
@@ -541,6 +540,29 @@ public class AccessibilitySecurityPolicyTest {
                 UserHandle.USER_CURRENT_OR_SELF);
     }
 
+    @Test(expected = SecurityException.class)
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void resolveCallingUserId_callingParentNotCurrentUserAndNoAnyPerm_shouldException() {
+        final AccessibilitySecurityPolicy spySecurityPolicy = Mockito.spy(mA11ySecurityPolicy);
+        final int callingUserId = UserHandle.getUserId(Process.myUid());
+        final int callingParentId = 20;
+        final int currentUserId = 30;
+        when(mMockA11yUserManager.getCurrentUserIdLocked())
+                .thenReturn(currentUserId);
+        doReturn(callingParentId).when(spySecurityPolicy).resolveProfileParentLocked(
+                callingUserId);
+        mContext.getTestablePermissions().setPermission(Manifest.permission.INTERACT_ACROSS_USERS,
+                PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_FULL, PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON,
+                PackageManager.PERMISSION_DENIED);
+
+        spySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(
+                UserHandle.USER_CURRENT_OR_SELF);
+    }
+
     @Test
     public void resolveCallingUserId_anotherUserIdWithCrossUserPermission_returnUserId() {
         final AccessibilitySecurityPolicy spySecurityPolicy = Mockito.spy(mA11ySecurityPolicy);
@@ -577,6 +599,30 @@ public class AccessibilitySecurityPolicyTest {
                 .isEqualTo(wantedUserId);
     }
 
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void resolveCallingUserId_anotherUserIdWithCrossUserSingletonPermission_returnUserId() {
+        final AccessibilitySecurityPolicy spySecurityPolicy = Mockito.spy(mA11ySecurityPolicy);
+        final int callingUserId = UserHandle.getUserId(Process.myUid());
+        final int callingParentId = 20;
+        final int currentUserId = 30;
+        final int wantedUserId = 40;
+        when(mMockA11yUserManager.getCurrentUserIdLocked())
+                .thenReturn(currentUserId);
+        doReturn(callingParentId).when(spySecurityPolicy).resolveProfileParentLocked(
+                callingUserId);
+        mContext.getTestablePermissions().setPermission(Manifest.permission.INTERACT_ACROSS_USERS,
+                PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_FULL, PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON,
+                PackageManager.PERMISSION_GRANTED);
+
+        assertThat(spySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(wantedUserId))
+                .isEqualTo(wantedUserId);
+    }
+
     @Test(expected = SecurityException.class)
     public void resolveCallingUserId_anotherUserIdWithoutCrossUserPermission_shouldException() {
         final AccessibilitySecurityPolicy spySecurityPolicy = Mockito.spy(mA11ySecurityPolicy);
@@ -592,6 +638,29 @@ public class AccessibilitySecurityPolicyTest {
                 PackageManager.PERMISSION_DENIED);
         mContext.getTestablePermissions().setPermission(
                 Manifest.permission.INTERACT_ACROSS_USERS_FULL, PackageManager.PERMISSION_DENIED);
+
+        spySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(wantedUserId);
+    }
+
+    @Test(expected = SecurityException.class)
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void resolveCallingUserId_anotherUserIdWithoutAnyCrossUserPermission_shouldException() {
+        final AccessibilitySecurityPolicy spySecurityPolicy = Mockito.spy(mA11ySecurityPolicy);
+        final int callingUserId = UserHandle.getUserId(Process.myUid());
+        final int callingParentId = 20;
+        final int currentUserId = 30;
+        final int wantedUserId = 40;
+        when(mMockA11yUserManager.getCurrentUserIdLocked())
+                .thenReturn(currentUserId);
+        doReturn(callingParentId).when(spySecurityPolicy).resolveProfileParentLocked(
+                callingUserId);
+        mContext.getTestablePermissions().setPermission(Manifest.permission.INTERACT_ACROSS_USERS,
+                PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_FULL, PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON,
+                PackageManager.PERMISSION_DENIED);
 
         spySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(wantedUserId);
     }

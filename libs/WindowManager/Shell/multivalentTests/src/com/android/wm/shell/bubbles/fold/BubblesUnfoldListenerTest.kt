@@ -31,6 +31,7 @@ import com.android.wm.shell.bubbles.FakeBubbleFactory
 import com.android.wm.shell.bubbles.logging.BubbleLogger
 import com.android.wm.shell.common.TestShellExecutor
 import com.android.wm.shell.shared.bubbles.DeviceConfig
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
@@ -63,10 +64,9 @@ class BubblesUnfoldListenerTest {
                 isRtl = false,
                 insets = Insets.of(10, 20, 30, 40),
             )
-        bubblePositioner = BubblePositioner(context, deviceConfig)
+        bubblePositioner = BubblePositioner(context, deviceConfig, FakeBubbleFeatureConfig())
         bubbleLogger = BubbleLogger(UiEventLoggerFake())
         val mainExecutor = TestShellExecutor()
-        val backgroundExecutor = TestShellExecutor()
         bubbleData =
             BubbleData(
                 context,
@@ -75,7 +75,6 @@ class BubblesUnfoldListenerTest {
                 BubbleEducationController(context),
                 FakeBubbleAppInfoProvider(),
                 mainExecutor,
-                backgroundExecutor,
             )
         foldLockSettingsObserver = BubblesFoldLockSettingsObserver { isStayAwakeOnFold }
         unfoldListener =

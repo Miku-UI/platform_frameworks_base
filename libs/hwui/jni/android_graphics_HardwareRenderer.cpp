@@ -32,13 +32,13 @@
 #include <SkStream.h>
 #include <SkTypeface.h>
 #include <gui/TraceUtils.h>
-#include <include/encode/SkPngEncoder.h>
 #include <inttypes.h>
 #include <log/log.h>
 #include <media/NdkImage.h>
 #include <media/NdkImageReader.h>
 #include <nativehelper/JNIPlatformHelp.h>
 #ifdef __ANDROID__
+#include <android/ipcrenderbuffer/OoprClient.h>
 #include <pipeline/skia/PersistentGraphicsCache.h>
 #include <pipeline/skia/ShaderCache.h>
 #include <private/EGL/cache.h>
@@ -56,6 +56,7 @@
 #endif
 #include <com_android_graphics_hwui_flags.h>
 #include <utils/Color.h>
+#include <utils/PngEncoder.h>
 #include <utils/RefBase.h>
 #include <utils/StrongPointer.h>
 #include <utils/Timers.h>
@@ -177,6 +178,20 @@ static jint android_view_ThreadedRenderer_getRenderThreadTid(JNIEnv* env, jobjec
         jlong proxyPtr) {
     RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
     return proxy->getRenderThreadTid();
+}
+
+static jboolean android_view_ThreadedRenderer_isOoprEnabled(JNIEnv* env, jobject clazz) {
+#ifdef __ANDROID__
+    return android::OoprClient::getInstance() != nullptr ? JNI_TRUE : JNI_FALSE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+static void android_view_ThreadedRenderer_enableOopr(JNIEnv* env, jobject clazz) {
+#ifdef __ANDROID__
+    android::OoprClient::enableOutOfProcessRendering();
+#endif
 }
 
 static jlong android_view_ThreadedRenderer_createRootRenderNode(JNIEnv* env, jobject clazz) {
@@ -559,7 +574,7 @@ static void android_view_ThreadedRenderer_overrideProperty(JNIEnv* env, jobject 
     const char* valueCharArray = env->GetStringUTFChars(value, NULL);
     RenderProxy::overrideProperty(nameCharArray, valueCharArray);
     env->ReleaseStringUTFChars(name, nameCharArray);
-    env->ReleaseStringUTFChars(name, valueCharArray);
+    env->ReleaseStringUTFChars(value, valueCharArray);
 }
 
 static void android_view_ThreadedRenderer_fence(JNIEnv* env, jobject clazz,
@@ -575,9 +590,21 @@ static void android_view_ThreadedRenderer_stopDrawing(JNIEnv* env, jobject clazz
 }
 
 static void android_view_ThreadedRenderer_notifyFramePending(JNIEnv* env, jobject clazz,
-        jlong proxyPtr) {
+                                                             jlong proxyPtr, jint reason) {
     RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
-    proxy->notifyFramePending();
+    proxy->notifyFramePending(static_cast<HintSessionWrapper::CpuLoadResetReason>(reason));
+}
+
+static void android_view_ThreadedRenderer_notifyNoFrame(JNIEnv* env, jobject clazz,
+                                                        jlong proxyPtr) {
+    RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
+    proxy->notifyNoFrame();
+}
+
+static void android_view_ThreadedRenderer_notifyFrameVsyncId(JNIEnv* env, jobject clazz,
+                                                             jlong proxyPtr, jlong vsyncId) {
+    RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
+    proxy->notifyFrameVsyncId(vsyncId);
 }
 
 static void android_view_ThreadedRenderer_dumpProfileInfo(JNIEnv* env, jobject clazz,
@@ -724,7 +751,7 @@ public:
         if (img->isTextureBacked()) {
             return SkData::MakeEmpty();
         }
-        return SkPngEncoder::Encode(nullptr, img, {});
+        return android::uirenderer::EncodePng(nullptr, img, {});
     }
 
     void serialize(SkWStream* stream) const override {
@@ -1055,9 +1082,10 @@ static void android_view_ThreadedRenderer_setRtAnimationsEnabledForContext(
     proxy->setRtAnimationsEnabledForContext(enabled);
 }
 
-static void android_view_ThreadedRenderer_notifyCallbackPending(JNIEnv*, jclass, jlong proxyPtr) {
+static void android_view_ThreadedRenderer_notifyCallbackPending(JNIEnv*, jclass, jlong proxyPtr,
+                                                                jint reason) {
     RenderProxy* proxy = reinterpret_cast<RenderProxy*>(proxyPtr);
-    proxy->notifyCallbackPending();
+    proxy->notifyCallbackPending(static_cast<HintSessionWrapper::CpuLoadResetReason>(reason));
 }
 
 static void android_view_ThreadedRenderer_notifyExpensiveFrame(JNIEnv*, jclass, jlong proxyPtr) {
@@ -1172,6 +1200,8 @@ static const JNINativeMethod gMethods[] = {
         {"nSetProcessStatsBuffer", "(I)V",
          (void*)android_view_ThreadedRenderer_setProcessStatsBuffer},
         {"nGetRenderThreadTid", "(J)I", (void*)android_view_ThreadedRenderer_getRenderThreadTid},
+        {"nIsOoprEnabled", "()Z", (void*)android_view_ThreadedRenderer_isOoprEnabled},
+        {"nEnableOopr", "()V", (void*)android_view_ThreadedRenderer_enableOopr},
         {"nCreateRootRenderNode", "()J", (void*)android_view_ThreadedRenderer_createRootRenderNode},
         {"nCreateProxy", "(ZJZ)J", (void*)android_view_ThreadedRenderer_createProxy},
         {"nDeleteProxy", "(J)V", (void*)android_view_ThreadedRenderer_deleteProxy},
@@ -1222,7 +1252,9 @@ static const JNINativeMethod gMethods[] = {
          (void*)android_view_ThreadedRenderer_overrideProperty},
         {"nFence", "(J)V", (void*)android_view_ThreadedRenderer_fence},
         {"nStopDrawing", "(J)V", (void*)android_view_ThreadedRenderer_stopDrawing},
-        {"nNotifyFramePending", "(J)V", (void*)android_view_ThreadedRenderer_notifyFramePending},
+        {"nNotifyFramePending", "(JI)V", (void*)android_view_ThreadedRenderer_notifyFramePending},
+        {"nNotifyNoFrame", "(J)V", (void*)android_view_ThreadedRenderer_notifyNoFrame},
+        {"nNotifyFrameVsyncId", "(JJ)V", (void*)android_view_ThreadedRenderer_notifyFrameVsyncId},
         {"nDumpProfileInfo", "(JLjava/io/FileDescriptor;I)V",
          (void*)android_view_ThreadedRenderer_dumpProfileInfo},
         {"nDumpGlobalProfileInfo", "(Ljava/io/FileDescriptor;I)V",
@@ -1284,7 +1316,7 @@ static const JNINativeMethod gMethods[] = {
          (void*)android_view_ThreadedRenderer_setRtAnimationsEnabled},
         {"nSetRtAnimationsEnabledForContext", "(JZ)V",
          (void*)android_view_ThreadedRenderer_setRtAnimationsEnabledForContext},
-        {"nNotifyCallbackPending", "(J)V",
+        {"nNotifyCallbackPending", "(JI)V",
          (void*)android_view_ThreadedRenderer_notifyCallbackPending},
         {"nNotifyExpensiveFrame", "(J)V",
          (void*)android_view_ThreadedRenderer_notifyExpensiveFrame},

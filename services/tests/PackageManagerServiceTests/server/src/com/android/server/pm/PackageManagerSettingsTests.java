@@ -43,6 +43,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.Mockito.when;
 
 import android.annotation.NonNull;
+import android.app.AppLockInternal;
 import android.app.PropertyInvalidatedCache;
 import android.content.ComponentName;
 import android.content.Context;
@@ -52,6 +53,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.Flags;
 import android.content.pm.PackageManager;
 import android.content.pm.SharedLibraryInfo;
+import android.content.pm.SignedPackage;
 import android.content.pm.SuspendDialogInfo;
 import android.content.pm.UserInfo;
 import android.content.pm.UserPackage;
@@ -62,7 +64,6 @@ import android.os.Message;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.UserHandle;
-import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsEnabled;
@@ -114,8 +115,10 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -128,6 +131,10 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Presubmit
 @RunWith(AndroidJUnit4.class)
@@ -225,7 +232,7 @@ public class PackageManagerSettingsTests {
                 false /*isNative*/));
         ApplicationInfo appInfo1 = PackageInfoUtils.generateApplicationInfo(ps1.getAndroidPackage(),
                 0 /*flags*/, ps1.getUserStateOrDefault(0), 0 /*userId*/,
-                ps1);
+                ps1, false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertThat(appInfo1, notNullValue());
         assertThat(appInfo1.sharedLibraryInfos, notNullValue());
         assertThat(appInfo1.optionalSharedLibraryInfos, notNullValue());
@@ -252,7 +259,7 @@ public class PackageManagerSettingsTests {
                 false /*isNative*/));
         ApplicationInfo appInfo2 = PackageInfoUtils.generateApplicationInfo(ps2.getAndroidPackage(),
                 0 /*flags*/, ps2.getUserStateOrDefault(0), 0 /*userId*/,
-                ps2);
+                ps2, false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertThat(appInfo2, notNullValue());
         assertThat(appInfo2.sharedLibraryInfos, notNullValue());
         assertThat(appInfo2.optionalSharedLibraryInfos, nullValue());
@@ -284,7 +291,7 @@ public class PackageManagerSettingsTests {
                 false /*isNative*/));
         ApplicationInfo appInfo1 = PackageInfoUtils.generateApplicationInfo(ps1.getAndroidPackage(),
                 0 /*flags*/, ps1.getUserStateOrDefault(0), 0 /*userId*/,
-                ps1);
+                ps1, false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertThat(appInfo1, notNullValue());
         assertThat(appInfo1.sharedLibraryInfos, notNullValue());
         assertThat(appInfo1.optionalSharedLibraryInfos, nullValue());
@@ -665,7 +672,6 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
     public void testPackageRestrictions_appLockEnabledDefaultStateIsSet() {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
@@ -675,7 +681,6 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
     public void testPackageRestrictions_writeAppLockEnabledGetsRead() {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
@@ -686,7 +691,6 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
     public void testPackageRestrictions_appLockEnabledPersistsAfterBoot() {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
@@ -707,7 +711,27 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
+    public void testPackageRestrictions_rasTransitionStatePersistsAfterBoot() {
+        Settings settings = makeSettings();
+        final PackageSetting packageSettings = createPackageSetting(PACKAGE_NAME_1);
+        packageSettings.setAppId(Process.FIRST_APPLICATION_UID);
+        packageSettings.setPkg(PackageImpl.forTesting(PACKAGE_NAME_1).hideAsParsed().setUid(
+                packageSettings.getAppId()).hideAsFinal());
+        packageSettings.modifyUserState(0).setRegisteredAppStoreTransitionState(
+                PackageManager.REGISTERED_APP_STORE_STATUS_LOSS);
+        settings.mPackages.put(PACKAGE_NAME_1, packageSettings);
+        settings.writeLPr(computer, /*sync=*/ true);
+
+        // Reboot simulation
+        settings.mPackages.clear();
+
+        Truth.assertThat(settings.readLPw(computer, createFakeUsers())).isTrue();
+        Truth.assertThat(settings.getPackageLPr(PACKAGE_NAME_1)
+                .getRegisteredAppStoreTransitionState(0))
+                .isEqualTo(PackageManager.REGISTERED_APP_STORE_STATUS_LOSS);
+    }
+
+    @Test
     public void testPackageRestrictions_appLockEnabledStateFalseAfterUninstallAndReinstall() {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
@@ -737,84 +761,95 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
-    @DisableFlags({android.security.Flags.FLAG_APP_LOCK_APIS})
-    public void testPackageRestrictions_appLockEnabledNotSet_whenFeatureDisabled() {
+    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
+    public void generateApplicationInfo_noFlags_appLockSupportedStateFalse() throws Exception {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
-        final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
-        packageSetting.modifyUserState(0).setAppLockEnabled(true);
+        try (AutoCloseable ignored = mockAppLockSupportedOnDeviceAndUser()) {
+            final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
+            packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(
+                    PACKAGE_NAME_1).hideAsParsed())
+                    .setUid(packageSetting.getAppId())
+                    .setSystem(true)
+                    .hideAsFinal());
 
-        // Verify that App Lock remains disabled, because the feature flag is disabled
-        Truth.assertThat(packageSetting.getUserStateOrDefault(0).isAppLockEnabled()).isFalse();
+            ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
+                    packageSetting.getAndroidPackage(), /* flags= */ 0,
+                    packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting,
+                    false /*shouldFixSystemAppInstalledInUserBehavior*/);
+
+            Truth.assertThat(appInfo.isAppLockSupported).isFalse();
+        }
     }
 
     @Test
     @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
-    public void generateApplicationInfo_noFlags_appLockSupportedStateFalse() {
+    public void generateApplicationInfo_appLockFlag_headlessApp_appLockSupportedStateFalse()
+            throws Exception {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
-        final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
-        packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(
-                PACKAGE_NAME_1).hideAsParsed())
-                .setUid(packageSetting.getAppId())
-                .setSystem(true)
-                .hideAsFinal());
+        try (AutoCloseable ignored = mockAppLockSupportedOnDeviceAndUser()) {
+            final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
+            packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(
+                    PACKAGE_NAME_1).hideAsParsed())
+                    .setUid(packageSetting.getAppId())
+                    .setSystem(true)
+                    .hideAsFinal());
 
-        ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
-                packageSetting.getAndroidPackage(), /* flags= */ 0,
-                packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting);
+            ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
+                    packageSetting.getAndroidPackage(), PackageManager.GET_APP_LOCK_INFO,
+                    packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting,
+                    false /*shouldFixSystemAppInstalledInUserBehavior*/);
 
-        Truth.assertThat(appInfo.isAppLockSupported).isFalse();
+            Truth.assertThat(appInfo.isAppLockSupported).isFalse();
+        }
     }
 
     @Test
     @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
-    public void generateApplicationInfo_appLockFlag_headlessApp_appLockSupportedStateFalse() {
+    public void generateApplicationInfo_appLockFlag_appLockSupportedStateTrue() throws Exception {
         Assume.assumeTrue(shouldTestAppLock(
                 InstrumentationRegistry.getInstrumentation().getContext()));
-        final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
-        packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(
-                PACKAGE_NAME_1).hideAsParsed())
-                .setUid(packageSetting.getAppId())
-                .setSystem(true)
-                .hideAsFinal());
+        try (AutoCloseable ignored = mockAppLockSupportedOnDeviceAndUser()) {
+            // Create a fake activity with a launcher entry
+            final IntentFilter intentFilter = new IntentFilter(Intent.ACTION_MAIN);
+            intentFilter.addCategory(Intent.CATEGORY_LAUNCHER);
+            final ParsedIntentInfo intentInfo = Mockito.mock(ParsedIntentInfoImpl.class);
+            when(intentInfo.getIntentFilter()).thenReturn(intentFilter);
+            final List<ParsedIntentInfo> intentList = new ArrayList<>(1);
+            intentList.add(intentInfo);
+            final ParsedActivity parsedActivity = Mockito.mock(ParsedActivityImpl.class);
+            when(parsedActivity.isExported()).thenReturn(true);
+            when(parsedActivity.isEnabled()).thenReturn(true);
+            when(parsedActivity.getIntents()).thenReturn(intentList);
 
-        ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
-                packageSetting.getAndroidPackage(), PackageManager.GET_APP_LOCK_INFO,
-                packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting);
+            final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
+            packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(PACKAGE_NAME_1)
+                    .addActivity(parsedActivity).hideAsParsed())
+                    .setUid(packageSetting.getAppId())
+                    .setSystem(true)
+                    .hideAsFinal());
 
-        Truth.assertThat(appInfo.isAppLockSupported).isFalse();
+            ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
+                    packageSetting.getAndroidPackage(), PackageManager.GET_APP_LOCK_INFO,
+                    packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting,
+                    false /*shouldFixSystemAppInstalledInUserBehavior*/);
+
+            Truth.assertThat(appInfo.isAppLockSupported).isTrue();
+        }
     }
 
-    @Test
-    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
-    public void generateApplicationInfo_appLockFlag_appLockSupportedStateTrue() {
-        Assume.assumeTrue(shouldTestAppLock(
-                InstrumentationRegistry.getInstrumentation().getContext()));
-        // Create a fake activity with a launcher entry
-        final IntentFilter intentFilter = new IntentFilter(Intent.ACTION_MAIN);
-        intentFilter.addCategory(Intent.CATEGORY_LAUNCHER);
-        final ParsedIntentInfo intentInfo = Mockito.mock(ParsedIntentInfoImpl.class);
-        when(intentInfo.getIntentFilter()).thenReturn(intentFilter);
-        final List<ParsedIntentInfo> intentList = new ArrayList<>(1);
-        intentList.add(intentInfo);
-        final ParsedActivity parsedActivity = Mockito.mock(ParsedActivityImpl.class);
-        when(parsedActivity.isExported()).thenReturn(true);
-        when(parsedActivity.isEnabled()).thenReturn(true);
-        when(parsedActivity.getIntents()).thenReturn(intentList);
-
-        final PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
-        packageSetting.setPkg(((ParsedPackage) PackageImpl.forTesting(PACKAGE_NAME_1).addActivity(
-                parsedActivity).hideAsParsed())
-                .setUid(packageSetting.getAppId())
-                .setSystem(true)
-                .hideAsFinal());
-
-        ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
-                packageSetting.getAndroidPackage(), PackageManager.GET_APP_LOCK_INFO,
-                packageSetting.getUserStateOrDefault(0), /* userId= */ 0, packageSetting);
-
-        Truth.assertThat(appInfo.isAppLockSupported).isTrue();
+    private AutoCloseable mockAppLockSupportedOnDeviceAndUser() {
+        final AppLockInternal mockAppLockInternal = Mockito.mock(AppLockInternal.class);
+        when(mockAppLockInternal.isAppLockSupportedForDevice()).thenReturn(true);
+        when(mockAppLockInternal.isAppLockSupportedForUser(Mockito.anyInt())).thenReturn(true);
+        LocalServices.removeServiceForTest(AppLockInternal.class);
+        LocalServices.addService(AppLockInternal.class, mockAppLockInternal);
+        AppLockPackageHelper.resetAppLockInternalForTesting();
+        return () -> {
+            LocalServices.removeServiceForTest(AppLockInternal.class);
+            AppLockPackageHelper.resetAppLockInternalForTesting();
+        };
     }
 
     private void populateDefaultSettings(Settings settings) {
@@ -1570,6 +1605,33 @@ public class PackageManagerSettingsTests {
     }
 
     @Test
+    public void testWriteReadRegisteredAppStore() {
+        Settings settings = makeSettings();
+        PackageSetting packageSetting = createPackageSetting(PACKAGE_NAME_1);
+        packageSetting.setAppId(Process.FIRST_APPLICATION_UID);
+        packageSetting.setPkg(PackageImpl.forTesting(PACKAGE_NAME_1).hideAsParsed()
+                .setUid(packageSetting.getAppId())
+                .hideAsFinal());
+
+        SignedPackage appStore = SignedPackage.createWithCertificateDigestHistory(
+                "com.example.appstore", List.of(new byte[] { 1, 2, 3 }));
+        InstallSource installSource = new InstallSource.Builder()
+                .setRegisteredAppStore(appStore)
+                .setRegisteredAppStoreClaimedUpdateOwner(true)
+                .build();
+        packageSetting.setInstallSource(installSource);
+        settings.mPackages.put(PACKAGE_NAME_1, packageSetting);
+
+        settings.writeLPr(computer, /*sync=*/true);
+        settings.mPackages.clear();
+
+        assertThat(settings.readLPw(computer, createFakeUsers()), is(true));
+        InstallSource readSource = settings.getPackageLPr(PACKAGE_NAME_1).getInstallSource();
+        assertThat(readSource.mRegisteredAppStore, is(appStore));
+        assertThat(readSource.mRegisteredAppStoreClaimedUpdateOwner, is(true));
+    }
+
+    @Test
     public void testPackageRestrictionsDistractionFlagsDefault() {
         final PackageSetting defaultSetting = createPackageSetting(PACKAGE_NAME_1);
         assertThat(defaultSetting.getDistractionFlags(0), is(PackageManager.RESTRICTION_NONE));
@@ -1669,7 +1731,8 @@ public class PackageManagerSettingsTests {
                 new ArraySet<>(new String[]{"disabledComponent1"}), 0, 0, "harmfulAppWarning",
                 "splashScreenTheme", 1000L, PackageManager.USER_MIN_ASPECT_RATIO_UNSET, null,
                 false, PackageManager.VIRTUAL_GAMEPAD_USER_OPTION_UNSET,
-                PackageManager.PERSONAL_CONTEXT_MODE_UNSET);
+                PackageManager.PERSONAL_CONTEXT_MODE_UNSET,
+                PackageManager.REGISTERED_APP_STORE_STATUS_NO_CHANGE);
         final PersistableBundle appExtras1 = createPersistableBundle(
                 PACKAGE_NAME_1, 1L, 0.01, true, "appString1");
         final PersistableBundle launcherExtras1 = createPersistableBundle(
@@ -2826,10 +2889,15 @@ public class PackageManagerSettingsTests {
     }
 
     private Settings makeSettings() {
-        return new Settings(InstrumentationRegistry.getInstrumentation().getContext().getFilesDir(),
+        return makeSettings(new PackageManagerTracedLock());
+    }
+
+    private Settings makeSettings(PackageManagerTracedLock lock) {
+        return new Settings(
+                InstrumentationRegistry.getInstrumentation().getContext().getFilesDir(),
                 mRuntimePermissionsPersistence, mPermissionDataProvider,
                 mDomainVerificationManager, mHandler,
-                new PackageManagerTracedLock());
+                lock);
     }
 
     static void verifyKeySetMetaData(Settings settings)
@@ -2904,5 +2972,160 @@ public class PackageManagerSettingsTests {
             return false;
         }
         return true;
+    }
+
+    @Test
+    public void testWritePackageList_decoupledLocking() throws Exception {
+        final Settings settings = makeSettings();
+        final PackageSetting ps1 = createPackageSetting(PACKAGE_NAME_1);
+        ps1.setAppId(Process.FIRST_APPLICATION_UID);
+        ps1.setPkg(PackageImpl.forTesting(PACKAGE_NAME_1).hideAsParsed()
+                .setUid(ps1.getAppId())
+                .hideAsFinal());
+        final PackageSetting ps2 = createPackageSetting(PACKAGE_NAME_2);
+        ps2.setAppId(Process.FIRST_APPLICATION_UID + 1);
+        ps2.setPkg(PackageImpl.forTesting(PACKAGE_NAME_2).hideAsParsed()
+                .setUid(ps2.getAppId())
+                .hideAsFinal());
+        settings.mPackages.put(PACKAGE_NAME_1, ps1);
+        settings.mPackages.put(PACKAGE_NAME_2, ps2);
+
+        // Invoke writePackageListLPr to ensure it executes correctly with decoupled locking
+        settings.writePackageListLPr();
+
+        File packageListFile = new File(
+                InstrumentationRegistry.getInstrumentation().getContext().getFilesDir(),
+                "system/packages.list");
+        assertTrue(packageListFile.exists());
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(packageListFile))) {
+            List<String> lines = new ArrayList<>();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lines.add(line);
+            }
+            assertTrue(lines.size() >= 2);
+            boolean foundPkg1 = false;
+            boolean foundPkg2 = false;
+            for (String l : lines) {
+                if (l.startsWith(PACKAGE_NAME_1 + " ")) {
+                    foundPkg1 = true;
+                }
+                if (l.startsWith(PACKAGE_NAME_2 + " ")) {
+                    foundPkg2 = true;
+                }
+            }
+            assertTrue(foundPkg1);
+            assertTrue(foundPkg2);
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_OFFLOAD_SETTINGS_WRITE)
+    public void testWritePackageList_concurrencyStress() throws Exception {
+        final PackageManagerTracedLock lock = new PackageManagerTracedLock();
+        final Settings settings = makeSettings(lock);
+        for (int i = 0; i < 50; i++) {
+            settings.mPackages.put("com.android.testpkg" + i,
+                    createPackageSetting("com.android.testpkg" + i));
+        }
+
+        final int numThreads = 4;
+        final int iterationsPerThread = 20;
+        final ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        final CountDownLatch latch = new CountDownLatch(numThreads);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        for (int t = 0; t < numThreads; t++) {
+            final int threadId = t;
+            executor.execute(() -> {
+                try {
+                    for (int iter = 0; iter < iterationsPerThread; iter++) {
+                        if (threadId % 2 == 0) {
+                            settings.writePackageListLPr();
+                        } else {
+                            synchronized (lock) {
+                                String pkgName = "com.android.dynpkg_" + threadId + "_" + iter;
+                                settings.mPackages.put(pkgName, createPackageSetting(pkgName));
+                            }
+                        }
+                    }
+                } catch (Throwable th) {
+                    failure.compareAndSet(null, th);
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+
+        try {
+            assertTrue("Timed out waiting for concurrency test",
+                    latch.await(10, TimeUnit.SECONDS));
+            if (failure.get() != null) {
+                fail("Concurrency stress test failed with: " + failure.get().getMessage());
+            }
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_OFFLOAD_SETTINGS_WRITE)
+    public void testWriteSettings_concurrencyStress() throws Exception {
+        final PackageManagerTracedLock lock = new PackageManagerTracedLock();
+        final Settings settings = makeSettings(lock);
+        final Computer computer = Mockito.mock(Computer.class);
+        for (int i = 0; i < 30; i++) {
+            settings.mPackages.put("com.android.testpkg" + i,
+                    createPackageSetting("com.android.testpkg" + i));
+        }
+
+        final int numThreads = 4;
+        final int iterationsPerThread = 10;
+        final ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+        final CountDownLatch latch = new CountDownLatch(numThreads);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        for (int t = 0; t < numThreads; t++) {
+            final int threadId = t;
+            executor.execute(() -> {
+                try {
+                    for (int iter = 0; iter < iterationsPerThread; iter++) {
+                        if (threadId % 2 == 0) {
+                            settings.writeLPr(computer, /*sync=*/true);
+                        } else {
+                            synchronized (lock) {
+                                String pkgName = "com.android.dynpkg_s_" + threadId + "_" + iter;
+                                settings.mPackages.put(pkgName, createPackageSetting(pkgName));
+                            }
+                        }
+                    }
+                } catch (Throwable th) {
+                    failure.compareAndSet(null, th);
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+
+        try {
+            assertTrue("Timed out waiting for writeSettings concurrency test",
+                    latch.await(10, TimeUnit.SECONDS));
+            if (failure.get() != null) {
+                fail("WriteSettings concurrency stress test failed with: "
+                        + failure.get().getMessage());
+            }
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testWaitForInFlightWrites() {
+        Settings settings = makeSettings();
+        // Verifies that waiting for in-flight writes completes safely without deadlocks or errors.
+        settings.waitForInFlightWrites();
     }
 }

@@ -43,6 +43,9 @@ import java.util.Objects;
 
 @Keep // Used from JNI code.
 public class InteractionProviderServiceInternal extends InteractionProviderInternal {
+    private static final long POLL_DELAY_MILLIS = 100;
+    private static final long INACTIVITY_DELAY_MILLIS = 3000;
+
     private final Object mServiceLock = new Object();
 
     @GuardedBy("mInteractionProviders")
@@ -189,19 +192,37 @@ public class InteractionProviderServiceInternal extends InteractionProviderInter
                 mPidToInteractionListeners.remove(mPid);
             }
         }
+
+        @UptimeMillisLong
+        long getShortestExpirationTime(long systemUptimeMillis) {
+            long minExpirationTime = Long.MAX_VALUE;
+            for (int i = 0; i < mInteractionSessions.size(); ++i) {
+                InteractionSession session = mInteractionSessions.valueAt(i);
+                long expirationTime;
+                final long sessionLength = systemUptimeMillis - session.mSessionStartMillis;
+                if (sessionLength >= mDebounceTimeMills) {
+                    // Long session: will expire in next poll if no new interactions.
+                    expirationTime = systemUptimeMillis + POLL_DELAY_MILLIS;
+                } else {
+                    // Normal session: expires when inactive.
+                    expirationTime = session.mLastInteractionMillis + mDebounceTimeMills;
+                }
+                minExpirationTime = Math.min(minExpirationTime, expirationTime);
+            }
+            return minExpirationTime;
+        }
     }
 
     private final class AttentionServicePeriodicRunnable implements Runnable {
-        private static final long POLL_DELAY_MILLIS = 100;
-        private static final long INACTIVITY_DELAY_MILLIS = 3000;
-
         // latest interaction time by interaction-type.
         SparseArray<Long> mLatestInteractions = new SparseArray<>();
 
         @Override
         public void run() {
-            boolean isDeviceIdle = fetchInteractionData();
-            boolean hasActiveSessions = notifyListeners();
+            final long systemUptimeMillis = SystemClock.uptimeMillis();
+            boolean isDeviceIdle = fetchInteractionData(systemUptimeMillis);
+            long minExpirationTime = notifyListeners(systemUptimeMillis);
+            boolean hasActiveSessions = minExpirationTime != Long.MAX_VALUE;
             boolean pauseService = false;
             synchronized (mServiceLock) {
                 if (mIsServiceActive) {
@@ -211,7 +232,11 @@ public class InteractionProviderServiceInternal extends InteractionProviderInter
                         requestWakeBeforePause();
                         pauseServiceLocked();
                     } else {
-                        mHandler.postDelayed(this, POLL_DELAY_MILLIS);
+                        final long delay = hasActiveSessions
+                                ? Math.max(POLL_DELAY_MILLIS,
+                                        minExpirationTime - systemUptimeMillis)
+                                : POLL_DELAY_MILLIS;
+                        mHandler.postDelayed(this, delay);
                     }
                 }
             }
@@ -222,7 +247,7 @@ public class InteractionProviderServiceInternal extends InteractionProviderInter
          * Device is considered idle if there are no new interactions.
          * @return is device idle.
          */
-        private boolean fetchInteractionData() {
+        private boolean fetchInteractionData(long systemUptimeMillis) {
             synchronized (mInteractionProviders) {
                 long latestInteractionTimeMillis = 0L;
                 for (InteractionProvider provider : mInteractionProviders) {
@@ -241,7 +266,7 @@ public class InteractionProviderServiceInternal extends InteractionProviderInter
                     }
                 }
                 // Device is considered idle if there are no recent interactions.
-                return SystemClock.uptimeMillis() - latestInteractionTimeMillis
+                return systemUptimeMillis - latestInteractionTimeMillis
                         > INACTIVITY_DELAY_MILLIS;
             }
         }
@@ -258,25 +283,27 @@ public class InteractionProviderServiceInternal extends InteractionProviderInter
 
         /**
          * Notify applicable listeners of new interactions.
-         * @return true if there are active sessions remaining.
+         * @return the soonest expiration time across all listeners, or {@link Long#MAX_VALUE} if
+         * there are no active sessions.
          */
-        private boolean notifyListeners() {
-            boolean hasActiveSessions = false;
+        @UptimeMillisLong
+        private long notifyListeners(long systemUptimeMillis) {
+            long minExpirationTime = Long.MAX_VALUE;
             synchronized (mPidToInteractionListeners) {
                 for (int i = 0; i < mPidToInteractionListeners.size(); ++i) {
                     InteractionListenerRecord listenerRecord =
                             mPidToInteractionListeners.valueAt(i);
-                    notifyListenerLocked(listenerRecord);
-                    hasActiveSessions |= listenerRecord.mInteractionSessions.size() > 0;
+                    notifyListenerLocked(listenerRecord, systemUptimeMillis);
+                    minExpirationTime = Math.min(minExpirationTime,
+                            listenerRecord.getShortestExpirationTime(systemUptimeMillis));
                 }
             }
-            return hasActiveSessions;
+            return minExpirationTime;
         }
 
         @GuardedBy("mPidToInteractionListeners")
-        private void notifyListenerLocked(InteractionListenerRecord listenerRecord) {
-            final long systemUptimeMillis = SystemClock.uptimeMillis();
-
+        private void notifyListenerLocked(InteractionListenerRecord listenerRecord,
+                long systemUptimeMillis) {
             boolean stateChanged = false;
             for (int i = 0; i < mLatestInteractions.size(); ++i) {
                 final int interactionType = mLatestInteractions.keyAt(i);

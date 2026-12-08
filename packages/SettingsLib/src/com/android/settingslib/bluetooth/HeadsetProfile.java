@@ -31,26 +31,24 @@ import android.os.ParcelUuid;
 import android.util.Log;
 
 import com.android.settingslib.R;
+import com.android.settingslib.flags.Flags;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * HeadsetProfile handles Bluetooth HFP and Headset profiles.
- */
+/** HeadsetProfile handles Bluetooth HFP and Headset profiles. */
 public class HeadsetProfile implements LocalBluetoothProfile {
     private static final String TAG = "HeadsetProfile";
 
     private BluetoothHeadset mService;
-    private boolean mIsProfileReady;
+    private volatile boolean mIsProfileReady;
 
     private final CachedBluetoothDeviceManager mDeviceManager;
     private final LocalBluetoothProfileManager mProfileManager;
     private final BluetoothAdapter mBluetoothAdapter;
 
     static final ParcelUuid[] UUIDS = {
-        BluetoothUuid.HSP,
-        BluetoothUuid.HFP,
+        BluetoothUuid.HSP, BluetoothUuid.HFP,
     };
 
     static final String NAME = "HEADSET";
@@ -59,8 +57,7 @@ public class HeadsetProfile implements LocalBluetoothProfile {
     private static final int ORDINAL = 0;
 
     // These callbacks run on the main thread.
-    private final class HeadsetServiceListener
-            implements BluetoothProfile.ServiceListener {
+    private final class HeadsetServiceListener implements BluetoothProfile.ServiceListener {
 
         public void onServiceConnected(int profile, BluetoothProfile proxy) {
             mService = (BluetoothHeadset) proxy;
@@ -74,17 +71,16 @@ public class HeadsetProfile implements LocalBluetoothProfile {
                     Log.w(TAG, "HeadsetProfile found new device: " + nextDevice);
                     device = mDeviceManager.addDevice(nextDevice);
                 }
-                device.onProfileStateChanged(HeadsetProfile.this,
-                        BluetoothProfile.STATE_CONNECTED);
+                device.onProfileStateChanged(HeadsetProfile.this, BluetoothProfile.STATE_CONNECTED);
                 device.refresh();
             }
-            mIsProfileReady=true;
+            mIsProfileReady = true;
             mProfileManager.callServiceConnectedListeners();
         }
 
         public void onServiceDisconnected(int profile) {
+            mIsProfileReady = false;
             mProfileManager.callServiceDisconnectedListeners();
-            mIsProfileReady=false;
         }
     }
 
@@ -97,13 +93,15 @@ public class HeadsetProfile implements LocalBluetoothProfile {
         return BluetoothProfile.HEADSET;
     }
 
-    HeadsetProfile(Context context, CachedBluetoothDeviceManager deviceManager,
+    HeadsetProfile(
+            Context context,
+            CachedBluetoothDeviceManager deviceManager,
             LocalBluetoothProfileManager profileManager) {
         mDeviceManager = deviceManager;
         mProfileManager = profileManager;
         mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-        mBluetoothAdapter.getProfileProxy(context, new HeadsetServiceListener(),
-                BluetoothProfile.HEADSET);
+        mBluetoothAdapter.getProfileProxy(
+                context, new HeadsetServiceListener(), BluetoothProfile.HEADSET);
     }
 
     public boolean accessProfileEnabled() {
@@ -135,8 +133,8 @@ public class HeadsetProfile implements LocalBluetoothProfile {
         if (mBluetoothAdapter == null) {
             return null;
         }
-        final List<BluetoothDevice> activeDevices = mBluetoothAdapter
-                .getActiveDevices(BluetoothProfile.HEADSET);
+        final List<BluetoothDevice> activeDevices =
+                mBluetoothAdapter.getActiveDevices(BluetoothProfile.HEADSET);
         return (activeDevices.size() > 0) ? activeDevices.get(0) : null;
     }
 
@@ -185,9 +183,11 @@ public class HeadsetProfile implements LocalBluetoothProfile {
             return new ArrayList<BluetoothDevice>(0);
         }
         return mService.getDevicesMatchingConnectionStates(
-              new int[] {BluetoothProfile.STATE_CONNECTED,
-                         BluetoothProfile.STATE_CONNECTING,
-                         BluetoothProfile.STATE_DISCONNECTING});
+                new int[] {
+                    BluetoothProfile.STATE_CONNECTED,
+                    BluetoothProfile.STATE_CONNECTING,
+                    BluetoothProfile.STATE_DISCONNECTING
+                });
     }
 
     public String toString() {
@@ -217,6 +217,18 @@ public class HeadsetProfile implements LocalBluetoothProfile {
     }
 
     public int getDrawableResource(BluetoothClass btClass) {
+        if (Flags.enableBluetoothDeviceTypeIcon() && btClass != null) {
+            if (BluetoothUtils.BLUETOOTH_DEVICE_CLASS_WATCH.contains(
+                    btClass.getDeviceClass())) {
+                return R.drawable.ic_media_smartwatch;
+            }
+            if (BluetoothUtils.BLUETOOTH_DEVICE_CLASS_CAR.contains(btClass.getDeviceClass())) {
+                return R.drawable.ic_media_car;
+            }
+            if (BluetoothUtils.BLUETOOTH_DEVICE_CLASS_SPEAKER.contains(btClass.getDeviceClass())) {
+                return R.drawable.ic_media_speaker_device;
+            }
+        }
         return com.android.internal.R.drawable.ic_bt_headset_hfp;
     }
 
@@ -224,10 +236,10 @@ public class HeadsetProfile implements LocalBluetoothProfile {
         Log.d(TAG, "finalize()");
         if (mService != null) {
             try {
-                BluetoothAdapter.getDefaultAdapter().closeProfileProxy(BluetoothProfile.HEADSET,
-                                                                       mService);
+                BluetoothAdapter.getDefaultAdapter()
+                        .closeProfileProxy(BluetoothProfile.HEADSET, mService);
                 mService = null;
-            }catch (Throwable t) {
+            } catch (Throwable t) {
                 Log.w(TAG, "Error cleaning up HID proxy", t);
             }
         }

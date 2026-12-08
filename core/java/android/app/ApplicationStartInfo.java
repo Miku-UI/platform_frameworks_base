@@ -17,6 +17,7 @@
 package android.app;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -209,24 +210,30 @@ public final class ApplicationStartInfo implements Parcelable {
     /** Clock monotonic timestamp of surfaceflinger composition complete. */
     public static final int START_TIMESTAMP_SURFACEFLINGER_COMPOSITION_COMPLETE = 7;
 
+    /**
+     * Clock monotonic timestamp of the source event which triggered this start.
+     *
+     * The timestamp is in the {@link android.os.SystemClock#uptimeNanos} timebase.
+     *
+     * Timestamp will only be set when {@link #getStartComponent()} is equal to
+     * {@link #START_COMPONENT_ACTIVITY}.
+     */
+    @FlaggedApi(Flags.FLAG_APP_START_INFO_SOURCE_TIMESTAMP)
+    public static final int START_TIMESTAMP_SOURCE_EVENT = 8;
+
     /** Process was started for an activity component. */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public static final int START_COMPONENT_ACTIVITY = 1;
 
     /** Process was started for a broadcast component. */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public static final int START_COMPONENT_BROADCAST = 2;
 
     /** Process was started for a content provider component. */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public static final int START_COMPONENT_CONTENT_PROVIDER = 3;
 
     /** Process was started for a service component. */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public static final int START_COMPONENT_SERVICE = 4;
 
     /** Process was started not for one of the four standard components. */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public static final int START_COMPONENT_OTHER = 5;
 
     /**
@@ -243,6 +250,11 @@ public final class ApplicationStartInfo implements Parcelable {
      * @see #getPid
      */
     private int mPid;
+
+    /**
+     * @see #getStartSeq
+     */
+    private long mStartSeq;
 
     /**
      * @see #getRealUid
@@ -305,8 +317,9 @@ public final class ApplicationStartInfo implements Parcelable {
     private @StartComponent int mStartComponent;
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"STARTUP_STATE_"},
             value = {
@@ -318,8 +331,9 @@ public final class ApplicationStartInfo implements Parcelable {
     public @interface StartupState {}
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"START_REASON_"},
             value = {
@@ -340,8 +354,9 @@ public final class ApplicationStartInfo implements Parcelable {
     public @interface StartReason {}
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"START_TYPE_"},
             value = {
@@ -354,8 +369,9 @@ public final class ApplicationStartInfo implements Parcelable {
     public @interface StartType {}
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"LAUNCH_MODE_"},
             value = {
@@ -369,8 +385,9 @@ public final class ApplicationStartInfo implements Parcelable {
     public @interface LaunchMode {}
 
     /**
-     * @hide *
+     * *
      */
+    @Hide
     @IntDef(
             prefix = {"START_COMPONENT_"},
             value = {
@@ -385,72 +402,88 @@ public final class ApplicationStartInfo implements Parcelable {
 
     /**
      * @see #getStartupState
-     * @hide
      */
+    @Hide
     public void setStartupState(final @StartupState int startupState) {
         mStartupState = startupState;
     }
 
     /**
      * @see #getPid
-     * @hide
      */
+    @Hide
     public void setPid(final int pid) {
         mPid = pid;
     }
 
     /**
-     * @see #getRealUid
-     * @hide
+     * @see #getStartSeq
      */
+    @Hide
+    public void setStartSeq(final long startSeq) {
+        mStartSeq = startSeq;
+    }
+
+    /**
+     * @see #setStartSeq
+     */
+    @Hide
+    public long getStartSeq() {
+        return mStartSeq;
+    }
+
+    /**
+     * @see #getRealUid
+     */
+    @Hide
     public void setRealUid(final int uid) {
         mRealUid = uid;
     }
 
     /**
      * @see #getPackageUid
-     * @hide
      */
+    @Hide
     public void setPackageUid(final int uid) {
         mPackageUid = uid;
     }
 
     /**
      * @see #getDefiningUid
-     * @hide
      */
+    @Hide
     public void setDefiningUid(final int uid) {
         mDefiningUid = uid;
     }
 
     /**
      * @see #getPackageName
-     * @hide
      */
+    @Hide
     public void setPackageName(final String packageName) {
         mPackageName = intern(packageName);
     }
 
     /**
      * @see #getProcessName
-     * @hide
      */
+    @Hide
     public void setProcessName(final String processName) {
         mProcessName = intern(processName);
     }
 
     /**
      * @see #getReason
-     * @hide
      */
+    @Hide
     public void setReason(@StartReason int reason) {
         mReason = reason;
     }
 
     /**
      * @see #getStartupTimestamps
-     * @hide
      */
+    @Hide
     public void addStartupTimestamp(int key, long timestampNs) {
         if (key < 0 || key > START_TIMESTAMP_RESERVED_RANGE_DEVELOPER) {
             return;
@@ -463,8 +496,8 @@ public final class ApplicationStartInfo implements Parcelable {
 
     /**
      * @see #getStartType
-     * @hide
      */
+    @Hide
     public void setStartType(@StartType int startType) {
         mStartType = startType;
     }
@@ -475,9 +508,8 @@ public final class ApplicationStartInfo implements Parcelable {
      * <p class="note"> Note: This method will clone the provided intent and ensure that the cloned
      * intent doesn't contain any large objects like bitmaps in its extras by stripping it in the
      * least aggressive acceptable way for the individual intent.</p>
-     *
-     * @hide
      */
+    @Hide
     public void setIntent(Intent startIntent) {
         if (startIntent != null) {
             if (startIntent.canStripForHistory()) {
@@ -504,8 +536,8 @@ public final class ApplicationStartInfo implements Parcelable {
 
     /**
      * @see #getLaunchMode
-     * @hide
      */
+    @Hide
     public void setLaunchMode(@LaunchMode int launchMode) {
         mLaunchMode = launchMode;
     }
@@ -513,16 +545,16 @@ public final class ApplicationStartInfo implements Parcelable {
     /**
      * @see #wasForceStopped()
      * @param wasForceStopped whether the app had been force-stopped in the past
-     * @hide
      */
+    @Hide
     public void setForceStopped(boolean wasForceStopped) {
         mWasForceStopped = wasForceStopped;
     }
 
     /**
      * @see #getStartComponent()
-     * @hide
      */
+    @Hide
     public void setStartComponent(@StartComponent int startComponent) {
         mStartComponent = startComponent;
     }
@@ -541,9 +573,8 @@ public final class ApplicationStartInfo implements Parcelable {
 
     /**
      * Monotonic elapsed time persisted across reboots.
-     *
-     * @hide
      */
+    @Hide
     public long getMonotonicCreationTimeMs() {
         return mMonotonicCreationTimeMs;
     }
@@ -596,9 +627,8 @@ public final class ApplicationStartInfo implements Parcelable {
 
     /**
      * Name of first package running in this process;
-     *
-     * @hide
      */
+    @Hide
     public String getPackageName() {
         return mPackageName;
     }
@@ -723,7 +753,6 @@ public final class ApplicationStartInfo implements Parcelable {
      *
      * <p class="note"> Note: field will be set for any {@link #getStartupState} value.</p>
      */
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     public @StartComponent int getStartComponent() {
         return mStartComponent;
     }
@@ -738,17 +767,43 @@ public final class ApplicationStartInfo implements Parcelable {
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mStartupState);
         dest.writeInt(mPid);
+        dest.writeLong(mStartSeq);
         dest.writeInt(mRealUid);
         dest.writeInt(mPackageUid);
         dest.writeInt(mDefiningUid);
         dest.writeString(mPackageName);
         dest.writeString(mProcessName);
         dest.writeInt(mReason);
-        dest.writeInt(mStartupTimestampsNs == null ? 0 : mStartupTimestampsNs.size());
-        if (mStartupTimestampsNs != null) {
-            for (int i = 0; i < mStartupTimestampsNs.size(); i++) {
-                dest.writeInt(mStartupTimestampsNs.keyAt(i));
-                dest.writeLong(mStartupTimestampsNs.valueAt(i));
+        if (Flags.appStartInfoTimestampNpeFix()) {
+            // Verify that only non-null key and timestamp pairs are written to the parcel to avoid
+            // a potential NPE.
+            int count = 0;
+            if (mStartupTimestampsNs != null) {
+                for (int i = 0; i < mStartupTimestampsNs.size(); i++) {
+                    if (mStartupTimestampsNs.keyAt(i) != null
+                            && mStartupTimestampsNs.valueAt(i) != null) {
+                        count++;
+                    }
+                }
+            }
+            dest.writeInt(count);
+            if (count > 0) {
+                for (int i = 0; i < mStartupTimestampsNs.size(); i++) {
+                    Integer key = mStartupTimestampsNs.keyAt(i);
+                    Long val = mStartupTimestampsNs.valueAt(i);
+                    if (key != null && val != null) {
+                        dest.writeInt(key);
+                        dest.writeLong(val);
+                    }
+                }
+            }
+        } else {
+            dest.writeInt(mStartupTimestampsNs == null ? 0 : mStartupTimestampsNs.size());
+            if (mStartupTimestampsNs != null) {
+                for (int i = 0; i < mStartupTimestampsNs.size(); i++) {
+                    dest.writeInt(mStartupTimestampsNs.keyAt(i));
+                    dest.writeLong(mStartupTimestampsNs.valueAt(i));
+                }
             }
         }
         dest.writeInt(mStartType);
@@ -760,15 +815,16 @@ public final class ApplicationStartInfo implements Parcelable {
     }
     // LINT.ThenChange(:read_parcel)
 
-    /** @hide */
+    @Hide
     public ApplicationStartInfo(long monotonicCreationTimeMs) {
         mMonotonicCreationTimeMs = monotonicCreationTimeMs;
     }
 
-    /** @hide */
+    @Hide
     public ApplicationStartInfo(ApplicationStartInfo other) {
         mStartupState = other.mStartupState;
         mPid = other.mPid;
+        mStartSeq = other.mStartSeq;
         mRealUid = other.mRealUid;
         mPackageUid = other.mPackageUid;
         mDefiningUid = other.mDefiningUid;
@@ -784,12 +840,13 @@ public final class ApplicationStartInfo implements Parcelable {
         mStartComponent = other.mStartComponent;
     }
 
-    /** @hide */
+    @Hide
     // LINT.IfChange(read_parcel)
     @VisibleForTesting
     public ApplicationStartInfo(@NonNull Parcel in) {
         mStartupState = in.readInt();
         mPid = in.readInt();
+        mStartSeq = in.readLong();
         mRealUid = in.readInt();
         mPackageUid = in.readInt();
         mDefiningUid = in.readInt();
@@ -841,8 +898,8 @@ public final class ApplicationStartInfo implements Parcelable {
      *
      * @param proto Stream to write the ApplicationStartInfo object to.
      * @param fieldId Field Id of the ApplicationStartInfo as defined in the parent message
-     * @hide
      */
+    @Hide
     // LINT.IfChange(write_proto)
     public void writeToProto(ProtoOutputStream proto, long fieldId,
             ByteArrayOutputStream byteArrayOutputStream, ObjectOutputStream objectOutputStream,
@@ -855,6 +912,7 @@ public final class ApplicationStartInfo implements Parcelable {
         proto.write(ApplicationStartInfoProto.PROCESS_NAME, mProcessName);
         proto.write(ApplicationStartInfoProto.STARTUP_STATE, mStartupState);
         proto.write(ApplicationStartInfoProto.REASON, mReason);
+        proto.write(ApplicationStartInfoProto.START_SEQ, mStartSeq);
         if (mStartupTimestampsNs != null && mStartupTimestampsNs.size() > 0) {
             byteArrayOutputStream = new ByteArrayOutputStream();
             objectOutputStream = new ObjectOutputStream(byteArrayOutputStream);
@@ -903,8 +961,8 @@ public final class ApplicationStartInfo implements Parcelable {
      *
      * @param proto Stream to read the ApplicationStartInfo object from.
      * @param fieldId Field Id of the ApplicationStartInfo as defined in the parent message
-     * @hide
      */
+    @Hide
     // LINT.IfChange(read_proto)
     public void readFromProto(ProtoInputStream proto, long fieldId,
             ByteArrayInputStream byteArrayInputStream, ObjectInputStream objectInputStream,
@@ -915,6 +973,9 @@ public final class ApplicationStartInfo implements Parcelable {
             switch (proto.getFieldNumber()) {
                 case (int) ApplicationStartInfoProto.PID:
                     mPid = proto.readInt(ApplicationStartInfoProto.PID);
+                    break;
+                case (int) ApplicationStartInfoProto.START_SEQ:
+                    mStartSeq = proto.readLong(ApplicationStartInfoProto.START_SEQ);
                     break;
                 case (int) ApplicationStartInfoProto.REAL_UID:
                     mRealUid = proto.readInt(ApplicationStartInfoProto.REAL_UID);
@@ -996,7 +1057,7 @@ public final class ApplicationStartInfo implements Parcelable {
     }
     // LINT.ThenChange(:write_proto)
 
-    /** @hide */
+    @Hide
     public void dump(@NonNull PrintWriter pw, @Nullable String prefix, @Nullable String seqSuffix,
             @NonNull SimpleDateFormat sdf) {
         StringBuilder sb = new StringBuilder();
@@ -1006,6 +1067,7 @@ public final class ApplicationStartInfo implements Parcelable {
                 .append(" monotonicCreationTimeMs=").append(mMonotonicCreationTimeMs)
                 .append('\n')
                 .append(" pid=").append(mPid)
+                .append(" startSeq=").append(mStartSeq)
                 .append(" realUid=").append(mRealUid)
                 .append(" packageUid=").append(mPackageUid)
                 .append(" definingUid=").append(mDefiningUid)
@@ -1017,10 +1079,8 @@ public final class ApplicationStartInfo implements Parcelable {
                 .append(" reason=").append(reasonToString(mReason))
                 .append(" startType=").append(startTypeToString(mStartType))
                 .append(" launchMode=").append(mLaunchMode)
-                .append(" wasForceStopped=").append(mWasForceStopped);
-        if (Flags.appStartInfoComponent()) {
-            sb.append(" startComponent=").append(startComponentToString(mStartComponent));
-        }
+                .append(" wasForceStopped=").append(mWasForceStopped)
+                .append(" startComponent=").append(startComponentToString(mStartComponent));
         sb.append('\n');
         if (mStartIntent != null) {
             sb.append(" intent=").append(mStartIntent.toString())
@@ -1065,7 +1125,6 @@ public final class ApplicationStartInfo implements Parcelable {
         };
     }
 
-    @FlaggedApi(Flags.FLAG_APP_START_INFO_COMPONENT)
     private static String startComponentToString(@StartComponent int startComponent) {
         return switch (startComponent) {
             case START_COMPONENT_ACTIVITY -> "ACTIVITY";
@@ -1077,7 +1136,6 @@ public final class ApplicationStartInfo implements Parcelable {
         };
     }
 
-    /** @hide */
     @Override
     public boolean equals(@Nullable Object other) {
         if (other == null || !(other instanceof ApplicationStartInfo)) {
@@ -1095,6 +1153,7 @@ public final class ApplicationStartInfo implements Parcelable {
 
 
         return mPid == o.mPid
+                && mStartSeq == o.mStartSeq
                 && mRealUid == o.mRealUid
                 && mPackageUid == o.mPackageUid
                 && mDefiningUid == o.mDefiningUid
@@ -1113,10 +1172,9 @@ public final class ApplicationStartInfo implements Parcelable {
 
     @Override
     public int hashCode() {
-        return Objects.hash(mPid, mRealUid, mPackageUid, mDefiningUid, mReason, mStartupState,
-                mStartType, mLaunchMode, mPackageName, mProcessName, mStartupTimestampsNs,
-                mMonotonicCreationTimeMs, mStartComponent,
-                mStartIntent);
+        return Objects.hash(mPid, mStartSeq, mRealUid, mPackageUid, mDefiningUid, mReason,
+                mStartupState, mStartType, mLaunchMode, mPackageName, mProcessName,
+                mStartupTimestampsNs, mMonotonicCreationTimeMs, mStartComponent, mStartIntent);
     }
 
     private boolean timestampsEquals(@NonNull ApplicationStartInfo other) {

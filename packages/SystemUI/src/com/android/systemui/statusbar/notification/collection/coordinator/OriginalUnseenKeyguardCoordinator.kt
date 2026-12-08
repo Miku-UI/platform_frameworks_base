@@ -22,11 +22,12 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.Dumpable
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.dump.util.asIndenting
 import com.android.systemui.keyguard.data.repository.KeyguardRepository
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.plugins.statusbar.StatusBarStateController
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.statusbar.expansionChanges
@@ -39,8 +40,9 @@ import com.android.systemui.statusbar.notification.collection.notifcollection.No
 import com.android.systemui.statusbar.notification.collection.notifcollection.UpdateSource
 import com.android.systemui.statusbar.notification.domain.interactor.SeenNotificationsInteractor
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
-import com.android.systemui.statusbar.notification.headsup.headsUpEvents
-import com.android.systemui.util.asIndenting
+import com.android.systemui.statusbar.notification.headsup.allNotificationAlerts
+import com.android.systemui.statusbar.notification.headsup.headsUpNotificationEvents
+import com.android.systemui.statusbar.notification.headsup.isRowPinned
 import com.android.systemui.util.indentIfPossible
 import java.io.PrintWriter
 import javax.inject.Inject
@@ -78,7 +80,7 @@ constructor(
     @Application private val scope: CoroutineScope,
     private val seenNotificationsInteractor: SeenNotificationsInteractor,
     private val statusBarStateController: StatusBarStateController,
-    private val sceneInteractor: SceneInteractor,
+    private val sceneInteractor: LegacySceneInteractor,
 ) : Coordinator, Dumpable {
 
     private val unseenNotifications = mutableSetOf<NotificationEntry>()
@@ -143,7 +145,7 @@ constructor(
      */
     private suspend fun trackSeenNotificationsWhileLocked(
         notificationsSeenWhileLocked: MutableSet<NotificationEntry>
-    ) = coroutineScope {
+    ): Unit = coroutineScope {
         // Remove removed notifications from the set
         launch {
             unseenEntryRemoved.collect { entry ->
@@ -168,7 +170,7 @@ constructor(
      */
     private suspend fun trackSeenNotificationsWhileLockedAndNotDozing(
         notificationsSeenWhileLocked: MutableSet<NotificationEntry>
-    ) = coroutineScope {
+    ): Unit = coroutineScope {
         // All child tracking jobs will be cancelled automatically when this is cancelled.
         val trackingJobsByEntry = mutableMapOf<NotificationEntry, Job>()
 
@@ -187,13 +189,14 @@ constructor(
         }
 
         /** Stop any unseen tracking when a notification is removed. */
-        suspend fun stopTrackingRemovedNotifs(): Nothing =
+        suspend fun stopTrackingRemovedNotifs() {
             unseenEntryRemoved.collect { entry ->
                 trackingJobsByEntry.remove(entry)?.let {
                     it.cancel()
                     logger.logStopTrackingLockscreenSeenDuration(entry)
                 }
             }
+        }
 
         /** Start tracking new notifications when they are posted. */
         suspend fun trackNewUnseenNotifs(): Nothing = coroutineScope {
@@ -240,10 +243,10 @@ constructor(
     }
 
     private suspend fun markHeadsUpNotificationsAsSeen() {
-        headsUpManager.allEntries
+        headsUpManager.allNotificationAlerts
             .filter { it.isRowPinned }
-            .forEach { unseenNotifications.remove(it) }
-        headsUpManager.headsUpEvents.collect { (entry, isHun) ->
+            .forEach { unseenNotifications.remove(it.entry) }
+        headsUpManager.headsUpNotificationEvents.collect { (entry, isHun) ->
             if (isHun) {
                 logger.logUnseenHun(entry.key)
                 unseenNotifications.remove(entry)

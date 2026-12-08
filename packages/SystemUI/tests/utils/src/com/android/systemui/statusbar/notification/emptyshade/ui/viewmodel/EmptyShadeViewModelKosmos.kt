@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2024 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,31 +16,28 @@
 
 package com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel
 
-import android.content.applicationContext
-import com.android.systemui.common.ui.domain.interactor.configurationInteractor
 import com.android.systemui.dump.dumpManager
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.shared.notifications.domain.interactor.notificationSettingsInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.seenNotificationsInteractor
+import com.android.systemui.statusbar.notification.mockNotificationActivityStarter
 import com.android.systemui.statusbar.policy.domain.interactor.zenModeInteractor
+import com.android.systemui.user.domain.interactor.fakeSelectedUserInteractor
 
-val Kosmos.emptyShadeViewModel by
+val Kosmos.emptyShadeViewModelFactory: EmptyShadeViewModelImpl.Factory by
     Kosmos.Fixture {
-        EmptyShadeViewModel(
-            applicationContext,
-            zenModeInteractor,
-            seenNotificationsInteractor,
-            notificationSettingsInteractor,
-            configurationInteractor,
-            testDispatcher,
-            dumpManager,
-        )
-    }
-
-val Kosmos.emptyShadeViewModelFactory: EmptyShadeViewModel.Factory by
-    Kosmos.Fixture {
-        object : EmptyShadeViewModel.Factory {
-            override fun create() = emptyShadeViewModel
+        object : EmptyShadeViewModelImpl.Factory {
+            override fun create(): EmptyShadeViewModelImpl {
+                return EmptyShadeViewModelImpl(
+                    zenModeInteractor,
+                    seenNotificationsInteractor,
+                    mockNotificationActivityStarter,
+                    notificationSettingsInteractor,
+                    fakeSelectedUserInteractor,
+                    testDispatcher,
+                    dumpManager,
+                )
+            }
         }
     }

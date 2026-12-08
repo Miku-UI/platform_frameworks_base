@@ -14,11 +14,20 @@
  * limitations under the License.
  */
 
+#include <com_android_server_display_feature_flags.h>
 #include <flag_macros.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <input/PointerController.h>
+#include <input/ScopedFlagOverride.h>
 #include <input/SpriteController.h>
+
+#define SCOPED_DISPLAY_FLAG_OVERRIDE(NAME, VALUE)                \
+    android::ReadFlagValueFunction read##NAME =                  \
+            com::android::server::display::feature::flags::NAME; \
+    android::WriteFlagValueFunction write##NAME =                \
+            com::android::server::display::feature::flags::NAME; \
+    android::ScopedFlagOverride override##NAME(read##NAME, write##NAME, (VALUE))
 
 #include <atomic>
 #include <thread>
@@ -145,22 +154,18 @@ void MockPointerControllerPolicyInterface::loadPointerIconForType(SpriteIcon* ic
 
 class TestPointerController : public PointerController {
 public:
-    TestPointerController(sp<android::gui::WindowInfosListener>& registeredListener,
-                          sp<PointerControllerPolicyInterface> policy, const sp<Looper>& looper,
+    TestPointerController(sp<PointerControllerPolicyInterface> policy, const sp<Looper>& looper,
                           SpriteController& spriteController)
-          : PointerController(
-                    policy, looper, spriteController,
-                    [&registeredListener](const sp<android::gui::WindowInfosListener>& listener)
-                            -> std::vector<gui::DisplayInfo> {
-                        // Register listener
-                        registeredListener = listener;
-                        return {};
-                    },
-                    [&registeredListener](const sp<android::gui::WindowInfosListener>& listener) {
-                        // Unregister listener
-                        if (registeredListener == listener) registeredListener = nullptr;
-                    }) {}
+          : PointerController(policy, looper, spriteController, /*initialDisplayInfos=*/{}) {}
     ~TestPointerController() override {}
+
+    void fade(PointerController::Transition transition) override {
+        if (transition == PointerController::Transition::GRADUAL) {
+            fadeGradualCalled = true;
+        }
+        PointerController::fade(transition);
+    }
+    bool fadeGradualCalled = false;
 };
 
 class PointerControllerTest : public Test {
@@ -186,7 +191,6 @@ protected:
     sp<MockPointerControllerPolicyInterface> mPolicy;
     std::unique_ptr<MockSpriteController> mSpriteController;
     std::shared_ptr<PointerController> mPointerController;
-    sp<android::gui::WindowInfosListener> mRegisteredListener;
     sp<MyLooper> mLooper;
 
 private:
@@ -203,8 +207,8 @@ PointerControllerTest::PointerControllerTest()
     EXPECT_CALL(*mSpriteController, createSprite())
             .WillOnce(Return(mPointerSprite));
 
-    mPointerController = std::make_unique<TestPointerController>(mRegisteredListener, mPolicy,
-                                                                 mLooper, *mSpriteController);
+    mPointerController =
+            std::make_unique<TestPointerController>(mPolicy, mLooper, *mSpriteController);
 }
 
 PointerControllerTest::~PointerControllerTest() {
@@ -233,7 +237,7 @@ void PointerControllerTest::addDisplay(ui::LogicalDisplayId displayId, int32_t l
     displayInfo.logicalHeight = logicalHeight;
     displayInfo.transform.set(ui::Transform::toRotationFlags(rotation), logicalHeight,
                               logicalWidth);
-    mRegisteredListener->onWindowInfosChanged({{}, {displayInfo}, 0, 0});
+    mPointerController->onDisplayInfosChanged({displayInfo});
 }
 
 void PointerControllerTest::loopThread() {
@@ -257,6 +261,56 @@ TEST_F(PointerControllerTest, getPosition) {
     vec2 logicalPosition = mPointerController->getPositionInLogicalDisplay();
     EXPECT_EQ(100, logicalPosition.x);
     EXPECT_EQ(200, logicalPosition.y);
+}
+
+TEST_F(PointerControllerTest, inactivityTimeout_OFF_byDefaultDoesNotFade) {
+    ensureDisplayViewportIsSet();
+    mPointerController->unfade(PointerController::Transition::IMMEDIATE);
+
+    // Initial state: pointer is visible and alpha is 1.0.
+    EXPECT_CALL(*mPointerSprite, setVisible(true)).Times(testing::AnyNumber());
+    EXPECT_CALL(*mPointerSprite, setAlpha(1.0f)).Times(testing::AnyNumber());
+
+    // Movement should not trigger an automatic fade when timeout is OFF.
+    EXPECT_CALL(*mPointerSprite, setVisible(false)).Times(0);
+    EXPECT_CALL(*mPointerSprite, setAlpha(testing::Lt(1.0f))).Times(0);
+
+    mPointerController->move(10, 10);
+
+    // Verify that the fading mechanism itself is still functional.
+    // Manual triggers (e.g., from system events) should still hide the pointer,
+    // proving that OFF only disables the timer, not the capability to fade.
+    EXPECT_CALL(*mPointerSprite, setVisible(false)).Times(1);
+    mPointerController->fade(PointerController::Transition::IMMEDIATE);
+}
+
+// Verify that the inactivity timeout mechanism still works if explicitly
+// enabled.
+
+TEST_F(PointerControllerTest, inactivityTimeout_canBeEnabledExplicitly) {
+    ensureDisplayViewportIsSet();
+    mPointerController->setInactivityTimeout(InactivityTimeout::SHORT);
+    mPointerController->unfade(PointerController::Transition::IMMEDIATE);
+
+    // Initial state: pointer is visible and alpha is 1.0.
+    EXPECT_CALL(*mPointerSprite, setVisible(true)).Times(testing::AnyNumber());
+    EXPECT_CALL(*mPointerSprite, setAlpha(1.0f)).Times(testing::AnyNumber());
+
+    // We still expect setVisible(false) when we later complete the fade.
+    EXPECT_CALL(*mPointerSprite, setVisible(false)).Times(1);
+
+    mPointerController->move(10, 10);
+
+    // Simulate the inactivity timeout.
+    mPointerController->doInactivityTimeout();
+
+    // Verify that a gradual fade was initiated by the timeout.
+    auto testController = static_cast<TestPointerController*>(mPointerController.get());
+    EXPECT_TRUE(testController->fadeGradualCalled);
+
+    // In this test environment, we use an immediate transition to verify
+    // the end state because gradual animations require vsync events.
+    mPointerController->fade(PointerController::Transition::IMMEDIATE);
 }
 
 TEST_F(PointerControllerTest, getPosition_withDisplayRotation) {
@@ -373,7 +427,8 @@ TEST_F(PointerControllerTest, doesNotGetResourcesBeforeSettingViewport) {
     ensureDisplayViewportIsSet();
 }
 
-TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots) {
+TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots_FlagOff) {
+    SCOPED_DISPLAY_FLAG_OVERRIDE(show_cursor_on_secure_mirrors, false);
     ensureDisplayViewportIsSet();
 
     PointerCoords testSpotCoords;
@@ -388,7 +443,7 @@ TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots) {
 
     // By default sprite is not marked secure
     EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testSpotSprite));
-    EXPECT_CALL(*testSpotSprite, setSkipScreenshot).With(testing::Args<0>(false));
+    EXPECT_CALL(*testSpotSprite, setSkipScreenshot(false));
 
     // Update spots to sync state with sprite
     mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
@@ -397,7 +452,7 @@ TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots) {
 
     // Marking the display to skip screenshot should update sprite as well
     mPointerController->setSkipScreenshotFlagForDisplay(ui::LogicalDisplayId::DEFAULT);
-    EXPECT_CALL(*testSpotSprite, setSkipScreenshot).With(testing::Args<0>(true));
+    EXPECT_CALL(*testSpotSprite, setSkipScreenshot(true));
 
     // Update spots to sync state with sprite
     mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
@@ -406,7 +461,80 @@ TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots) {
 
     // Reset flag and verify again
     mPointerController->clearSkipScreenshotFlags();
-    EXPECT_CALL(*testSpotSprite, setSkipScreenshot).With(testing::Args<0>(false));
+    EXPECT_CALL(*testSpotSprite, setSkipScreenshot(false));
+    mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
+                                 ui::LogicalDisplayId::DEFAULT);
+    testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
+}
+
+TEST_F(PointerControllerTest, updatesSkipScreenshotFlagForTouchSpots_FlagOn) {
+    SCOPED_DISPLAY_FLAG_OVERRIDE(show_cursor_on_secure_mirrors, true);
+    ensureDisplayViewportIsSet();
+
+    PointerCoords testSpotCoords;
+    testSpotCoords.clear();
+    testSpotCoords.setAxisValue(AMOTION_EVENT_AXIS_X, 1);
+    testSpotCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, 1);
+    BitSet32 testIdBits;
+    testIdBits.markBit(0);
+    std::array<uint32_t, MAX_POINTER_ID + 1> testIdToIndex;
+
+    sp<MockSprite> testSpotSprite(new NiceMock<MockSprite>);
+
+    EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testSpotSprite));
+    EXPECT_CALL(*testSpotSprite, setSkipScreenshot).Times(0);
+
+    // Update spots to sync state with sprite
+    mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
+                                 ui::LogicalDisplayId::DEFAULT);
+    testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
+
+    EXPECT_CALL(*testSpotSprite, setSkipScreenshot).Times(0);
+
+    // Marking the display to skip screenshot should not update spot sprite when flag is ON
+    mPointerController->setSkipScreenshotFlagForDisplay(ui::LogicalDisplayId::DEFAULT);
+
+    // Update spots to sync state with sprite
+    mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
+                                 ui::LogicalDisplayId::DEFAULT);
+    testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
+}
+
+TEST_F(PointerControllerTest, updatesSkipOnUnsecureMirroredDisplayFlagForTouchSpots) {
+    ensureDisplayViewportIsSet();
+
+    PointerCoords testSpotCoords;
+    testSpotCoords.clear();
+    testSpotCoords.setAxisValue(AMOTION_EVENT_AXIS_X, 1);
+    testSpotCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, 1);
+    BitSet32 testIdBits;
+    testIdBits.markBit(0);
+    std::array<uint32_t, MAX_POINTER_ID + 1> testIdToIndex;
+
+    sp<MockSprite> testSpotSprite(new NiceMock<MockSprite>);
+
+    // By default sprite is not marked to skip on unsecure mirrored
+    EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testSpotSprite));
+    EXPECT_CALL(*testSpotSprite, setSkipOnUnsecureMirroredDisplay(false));
+
+    // Update spots to sync state with sprite
+    mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
+                                 ui::LogicalDisplayId::DEFAULT);
+    testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
+
+    // Marking the display to skip on unsecure mirrored should update sprite as well
+    mPointerController->setSkipOnUnsecureMirroredDisplayFlagForDisplay(
+            ui::LogicalDisplayId::DEFAULT);
+    EXPECT_CALL(*testSpotSprite, setSkipOnUnsecureMirroredDisplay(true));
+
+    // Update spots to sync state with sprite
+    mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
+                                 ui::LogicalDisplayId::DEFAULT);
+    testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
+
+    // Reset flag and verify again
+    mPointerController->clearSkipOnUnsecureMirroredDisplayFlags();
+    EXPECT_CALL(*testSpotSprite, setSkipOnUnsecureMirroredDisplay(false));
     mPointerController->setSpots(&testSpotCoords, testIdToIndex.cbegin(), testIdBits,
                                  ui::LogicalDisplayId::DEFAULT);
     testing::Mock::VerifyAndClearExpectations(testSpotSprite.get());
@@ -416,17 +544,18 @@ class PointerControllerSkipScreenshotFlagTest
       : public PointerControllerTest,
         public testing::WithParamInterface<PointerControllerInterface::ControllerType> {};
 
-TEST_P(PointerControllerSkipScreenshotFlagTest, updatesSkipScreenshotFlag) {
+TEST_P(PointerControllerSkipScreenshotFlagTest, updatesSkipScreenshotFlag_FlagOff) {
+    SCOPED_DISPLAY_FLAG_OVERRIDE(show_cursor_on_secure_mirrors, false);
     sp<MockSprite> testPointerSprite(new NiceMock<MockSprite>);
     EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testPointerSprite));
 
     // Create a pointer controller
-    mPointerController =
-            PointerController::create(mPolicy, mLooper, *mSpriteController, GetParam());
+    mPointerController = PointerController::create(mPolicy, mLooper, *mSpriteController, GetParam(),
+                                                   /*initialDisplayInfos=*/{});
     ensureDisplayViewportIsSet(ui::LogicalDisplayId::DEFAULT);
 
     // By default skip screenshot flag is not set for the sprite
-    EXPECT_CALL(*testPointerSprite, setSkipScreenshot).With(testing::Args<0>(false));
+    EXPECT_CALL(*testPointerSprite, setSkipScreenshot(false));
 
     // Update pointer to sync state with sprite
     mPointerController->setPosition(100, 100);
@@ -434,7 +563,7 @@ TEST_P(PointerControllerSkipScreenshotFlagTest, updatesSkipScreenshotFlag) {
 
     // Marking the controller to skip screenshot should update pointer sprite
     mPointerController->setSkipScreenshotFlagForDisplay(ui::LogicalDisplayId::DEFAULT);
-    EXPECT_CALL(*testPointerSprite, setSkipScreenshot).With(testing::Args<0>(true));
+    EXPECT_CALL(*testPointerSprite, setSkipScreenshot(true));
 
     // Update pointer to sync state with sprite
     mPointerController->move(10, 10);
@@ -442,13 +571,80 @@ TEST_P(PointerControllerSkipScreenshotFlagTest, updatesSkipScreenshotFlag) {
 
     // Reset flag and verify again
     mPointerController->clearSkipScreenshotFlags();
-    EXPECT_CALL(*testPointerSprite, setSkipScreenshot).With(testing::Args<0>(false));
+    EXPECT_CALL(*testPointerSprite, setSkipScreenshot(false));
+    mPointerController->move(10, 10);
+    testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
+}
+
+TEST_P(PointerControllerSkipScreenshotFlagTest, updatesSkipScreenshotFlag_FlagOn) {
+    SCOPED_DISPLAY_FLAG_OVERRIDE(show_cursor_on_secure_mirrors, true);
+    sp<MockSprite> testPointerSprite(new NiceMock<MockSprite>);
+    EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testPointerSprite));
+
+    // Create a pointer controller
+    mPointerController = PointerController::create(mPolicy, mLooper, *mSpriteController, GetParam(),
+                                                   /*initialDisplayInfos=*/{});
+    ensureDisplayViewportIsSet(ui::LogicalDisplayId::DEFAULT);
+
+    EXPECT_CALL(*testPointerSprite, setSkipScreenshot).Times(0);
+
+    // Update pointer to sync state with sprite
+    mPointerController->setPosition(100, 100);
+    testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
+
+    EXPECT_CALL(*testPointerSprite, setSkipScreenshot).Times(0);
+
+    mPointerController->setSkipScreenshotFlagForDisplay(ui::LogicalDisplayId::DEFAULT);
+
+    // Update pointer to sync state with sprite
     mPointerController->move(10, 10);
     testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
 }
 
 INSTANTIATE_TEST_SUITE_P(PointerControllerSkipScreenshotFlagTest,
                          PointerControllerSkipScreenshotFlagTest,
+                         testing::Values(PointerControllerInterface::ControllerType::MOUSE,
+                                         PointerControllerInterface::ControllerType::STYLUS));
+
+class PointerControllerSkipOnUnsecureMirroredDisplayFlagTest
+      : public PointerControllerTest,
+        public testing::WithParamInterface<PointerControllerInterface::ControllerType> {};
+
+TEST_P(PointerControllerSkipOnUnsecureMirroredDisplayFlagTest,
+       updatesSkipOnUnsecureMirroredDisplayFlag) {
+    sp<MockSprite> testPointerSprite(new NiceMock<MockSprite>);
+    EXPECT_CALL(*mSpriteController, createSprite).WillOnce(Return(testPointerSprite));
+
+    // Create a pointer controller
+    mPointerController = PointerController::create(mPolicy, mLooper, *mSpriteController, GetParam(),
+                                                   /*initialDisplayInfos=*/{});
+    ensureDisplayViewportIsSet(ui::LogicalDisplayId::DEFAULT);
+
+    // By default skip flag is not set for the sprite
+    EXPECT_CALL(*testPointerSprite, setSkipOnUnsecureMirroredDisplay(false));
+
+    // Update pointer to sync state with sprite
+    mPointerController->setPosition(100, 100);
+    testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
+
+    // Marking the controller to skip should update pointer sprite
+    mPointerController->setSkipOnUnsecureMirroredDisplayFlagForDisplay(
+            ui::LogicalDisplayId::DEFAULT);
+    EXPECT_CALL(*testPointerSprite, setSkipOnUnsecureMirroredDisplay(true));
+
+    // Update pointer to sync state with sprite
+    mPointerController->move(10, 10);
+    testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
+
+    // Reset flag and verify again
+    mPointerController->clearSkipOnUnsecureMirroredDisplayFlags();
+    EXPECT_CALL(*testPointerSprite, setSkipOnUnsecureMirroredDisplay(false));
+    mPointerController->move(10, 10);
+    testing::Mock::VerifyAndClearExpectations(testPointerSprite.get());
+}
+
+INSTANTIATE_TEST_SUITE_P(PointerControllerSkipOnUnsecureMirroredDisplayFlagTest,
+                         PointerControllerSkipOnUnsecureMirroredDisplayFlagTest,
                          testing::Values(PointerControllerInterface::ControllerType::MOUSE,
                                          PointerControllerInterface::ControllerType::STYLUS));
 
@@ -461,7 +657,8 @@ protected:
         // create a mouse pointer controller
         mPointerController =
                 PointerController::create(mPolicy, mLooper, *mSpriteController,
-                                          PointerControllerInterface::ControllerType::MOUSE);
+                                          PointerControllerInterface::ControllerType::MOUSE,
+                                          /*initialDisplayInfos=*/{});
 
         // set display viewport
         DisplayViewport viewport;
@@ -580,24 +777,5 @@ INSTANTIATE_TEST_SUITE_P(PointerControllerViewportTransitionTest,
                                                                  {-3.0f, 3.0f},
                                                                  {0.0f, 4.0f},
                                                                  {-1.0f, 1.0f}}));
-
-class PointerControllerWindowInfoListenerTest : public Test {};
-
-TEST_F(PointerControllerWindowInfoListenerTest,
-       doesNotCrashIfListenerCalledAfterPointerControllerDestroyed) {
-    sp<Looper> looper = new Looper(false);
-    auto spriteController = NiceMock<MockSpriteController>(looper);
-    sp<android::gui::WindowInfosListener> registeredListener;
-    sp<android::gui::WindowInfosListener> localListenerCopy;
-    sp<MockPointerControllerPolicyInterface> policy = new MockPointerControllerPolicyInterface();
-    {
-        TestPointerController pointerController(registeredListener, policy, looper,
-                                                spriteController);
-        ASSERT_NE(nullptr, registeredListener) << "WindowInfosListener was not registered";
-        localListenerCopy = registeredListener;
-    }
-    EXPECT_EQ(nullptr, registeredListener) << "WindowInfosListener was not unregistered";
-    localListenerCopy->onWindowInfosChanged({{}, {}, 0, 0});
-}
 
 }  // namespace android

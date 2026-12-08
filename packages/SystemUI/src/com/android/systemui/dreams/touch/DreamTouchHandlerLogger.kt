@@ -22,7 +22,7 @@ import com.android.systemui.log.dagger.CommunalTouchLog
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
-class DreamTouchHandlerLogger @Inject constructor(@CommunalTouchLog private val buffer: LogBuffer) {
+class DreamTouchHandlerLogger @Inject constructor(@param:CommunalTouchLog private val buffer: LogBuffer) {
     fun logEdgeSwipeDown(
         x: Float,
         y: Float,
@@ -51,8 +51,7 @@ class DreamTouchHandlerLogger @Inject constructor(@CommunalTouchLog private val 
     fun logEdgeSwipeIgnoredNonEdge(
         x: Float,
         y: Float,
-        edgeWidthLeft: Float,
-        edgeWidthRight: Float,
+        edgeWidth: Float,
         width: Int,
     ) {
         buffer.log(
@@ -61,14 +60,12 @@ class DreamTouchHandlerLogger @Inject constructor(@CommunalTouchLog private val 
             {
                 int1 = x.roundToInt()
                 int2 = y.roundToInt()
-                long1 = edgeWidthLeft.roundToInt().toLong()
-                long2 = edgeWidthRight.roundToInt().toLong()
+                long1 = edgeWidth.roundToInt().toLong()
                 double1 = width.toDouble()
             },
             {
                 "onDown: ignored non-edge swipe (x=$int1, y=$int2, " +
-                    "edgeWidthLeft=$long1, " +
-                    "edgeWidthRight=$long2, " +
+                    "edgeWidth=$long1, " +
                     "containerView.width=${double1.toInt()})"
             },
         )
@@ -109,6 +106,14 @@ class DreamTouchHandlerLogger @Inject constructor(@CommunalTouchLog private val 
 
     fun logLongPressIgnored() {
         buffer.log(TAG, LogLevel.DEBUG, "long press ignored")
+    }
+
+    fun logMouseRightClickDetected() {
+        buffer.log(TAG, LogLevel.DEBUG, "mouse right click detected")
+    }
+
+    fun logMouseRightClickIgnored() {
+        buffer.log(TAG, LogLevel.DEBUG, "mouse right click ignored")
     }
 
     private companion object {

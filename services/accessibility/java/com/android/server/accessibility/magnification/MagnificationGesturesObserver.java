@@ -25,11 +25,7 @@ import android.util.Slog;
 import android.view.MotionEvent;
 
 import com.android.server.accessibility.AccessibilityLogUtil;
-import com.android.server.accessibility.Flags;
 import com.android.server.accessibility.gestures.GestureMatcher;
-
-import java.util.LinkedList;
-import java.util.List;
 
 /**
  * Observes multiple {@link GestureMatcher} via {@link GesturesObserver}. In the observing duration,
@@ -67,7 +63,7 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
          * @see MagnificationGestureMatcher#GESTURE_TWO_FINGERS_DOWN_OR_SWIPE
          */
         void onGestureCompleted(@GestureId int gestureId, long lastDownEventTime,
-                List<MotionEventInfo> delayedEventQueue, MotionEvent event);
+                MotionEventInfo delayedEventQueue, MotionEvent event);
 
         /**
          * Called with the following conditions:
@@ -81,10 +77,10 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
          * @param lastEvent The last event received before all matchers cancelling detection.
          */
         void onGestureCancelled(long lastDownEventTime,
-                List<MotionEventInfo> delayedEventQueue, MotionEvent lastEvent);
+                MotionEventInfo delayedEventQueue, MotionEvent lastEvent);
     }
 
-    @Nullable private List<MotionEventInfo> mDelayedEventQueue;
+    @Nullable private MotionEventInfo mDelayedEventQueue;
     private MotionEvent mLastEvent;
     private long mLastDownEventTime = 0;
     private final Callback mCallback;
@@ -110,20 +106,13 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
         if (DEBUG) {
             Slog.d(LOG_TAG, "DetectGesture: event = " + event);
         }
-        if (Flags.fixWindowMagnificationInactiveDoubleTap()) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                mLastDownEventTime = event.getDownTime();
-            }
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            mLastDownEventTime = event.getDownTime();
         }
         cacheDelayedMotionEvent(event, rawEvent, policyFlags);
         if (mCallback.shouldStopDetection(event)) {
             notifyDetectionCancel();
             return false;
-        }
-        if (!Flags.fixWindowMagnificationInactiveDoubleTap()) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                mLastDownEventTime = event.getDownTime();
-            }
         }
         return mGesturesObserver.onMotionEvent(event, rawEvent, policyFlags);
     }
@@ -135,7 +124,7 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
             Slog.d(LOG_TAG, "onGestureCompleted: " + MagnificationGestureMatcher.gestureIdToString(
                     gestureId) + " event = " + event);
         }
-        final List<MotionEventInfo> delayEventQueue = mDelayedEventQueue;
+        final MotionEventInfo delayEventQueue = mDelayedEventQueue;
         mDelayedEventQueue = null;
         mCallback.onGestureCompleted(gestureId, mLastDownEventTime, delayEventQueue,
                 event);
@@ -151,7 +140,7 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
     }
 
     private void notifyDetectionCancel() {
-        final List<MotionEventInfo> delayEventQueue = mDelayedEventQueue;
+        final MotionEventInfo delayEventQueue = mDelayedEventQueue;
         mDelayedEventQueue = null;
         mCallback.onGestureCancelled(mLastDownEventTime, delayEventQueue,
                 mLastEvent);
@@ -163,17 +152,12 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
      */
     private void clear() {
         if (DEBUG) {
-            Slog.d(LOG_TAG, "clear:" + mDelayedEventQueue);
+            Slog.d(LOG_TAG, "clear:" + MotionEventInfo.dumpToString(mDelayedEventQueue));
         }
         recycleLastEvent();
         mLastDownEventTime = 0;
-        if (mDelayedEventQueue != null) {
-            for (MotionEventInfo eventInfo2: mDelayedEventQueue) {
-                eventInfo2.recycle();
-            }
-            mDelayedEventQueue.clear();
-            mDelayedEventQueue = null;
-        }
+        MotionEventInfo.clear(mDelayedEventQueue);
+        mDelayedEventQueue = null;
     }
 
     private void recycleLastEvent() {
@@ -187,18 +171,13 @@ class MagnificationGesturesObserver implements GesturesObserver.Listener {
     private void cacheDelayedMotionEvent(MotionEvent event, MotionEvent rawEvent,
             int policyFlags) {
         mLastEvent = MotionEvent.obtain(event);
-        MotionEventInfo info =
-                MotionEventInfo.obtain(event, rawEvent,
-                        policyFlags);
-        if (mDelayedEventQueue == null) {
-            mDelayedEventQueue = new LinkedList<>();
-        }
-        mDelayedEventQueue.add(info);
+        MotionEventInfo info = MotionEventInfo.obtain(event, rawEvent, policyFlags);
+        mDelayedEventQueue = MotionEventInfo.appendOrCreate(mDelayedEventQueue, info);
     }
 
     @Override
     public String toString() {
         return "MagnificationGesturesObserver{"
-                + "mDelayedEventQueue=" + mDelayedEventQueue + '}';
+                + "mDelayedEventQueue=" + MotionEventInfo.dumpToString(mDelayedEventQueue) + '}';
     }
 }

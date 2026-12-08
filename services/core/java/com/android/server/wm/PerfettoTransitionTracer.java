@@ -16,11 +16,9 @@
 
 package com.android.server.wm;
 
-import static android.tracing.perfetto.DataSourceParams.PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_STALL_AND_DROP;
+import static android.tracing.perfetto.DataSourceParams.PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_DROP;
 
 import android.annotation.NonNull;
-import android.internal.perfetto.protos.ShellTransitionOuterClass.ShellTransition;
-import android.internal.perfetto.protos.TracePacketOuterClass.TracePacket;
 import android.os.SystemClock;
 import android.os.Trace;
 import android.tracing.TracingUtils;
@@ -30,6 +28,9 @@ import android.tracing.perfetto.Producer;
 import android.tracing.transition.TransitionDataSource;
 import android.util.proto.ProtoOutputStream;
 import android.window.TransitionInfo;
+
+import com.android.internal.tracing.winscope.protos.FrameworksBaseWinscope.FrameworksBaseWinscopeTracePacket;
+import com.android.internal.tracing.winscope.protos.ShellTransitionOuterClass.ShellTransition;
 
 import java.io.PrintWriter;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -45,7 +46,7 @@ class PerfettoTransitionTracer implements TransitionTracer {
         DataSourceParams params =
                 new DataSourceParams.Builder()
                         .setBufferExhaustedPolicy(
-                                PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_STALL_AND_DROP)
+                                PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_DROP)
                         .build();
         mDataSource.register(params);
     }
@@ -80,7 +81,7 @@ class PerfettoTransitionTracer implements TransitionTracer {
         mDataSource.trace((ctx) -> {
             final ProtoOutputStream os = ctx.newTracePacket();
 
-            final long token = os.start(TracePacket.SHELL_TRANSITION);
+            final long token = os.start(FrameworksBaseWinscopeTracePacket.SHELL_TRANSITION);
 
             os.write(ShellTransition.ID, transition.getSyncId());
             os.write(ShellTransition.CREATE_TIME_NS,
@@ -126,7 +127,7 @@ class PerfettoTransitionTracer implements TransitionTracer {
         mDataSource.trace((ctx) -> {
             final ProtoOutputStream os = ctx.newTracePacket();
 
-            final long token = os.start(TracePacket.SHELL_TRANSITION);
+            final long token = os.start(FrameworksBaseWinscopeTracePacket.SHELL_TRANSITION);
             os.write(ShellTransition.ID, transition.getSyncId());
             os.write(ShellTransition.FINISH_TIME_NS,
                     transition.mLogger.mFinishTimeNs);
@@ -159,7 +160,7 @@ class PerfettoTransitionTracer implements TransitionTracer {
         mDataSource.trace((ctx) -> {
             final ProtoOutputStream os = ctx.newTracePacket();
 
-            final long token = os.start(TracePacket.SHELL_TRANSITION);
+            final long token = os.start(FrameworksBaseWinscopeTracePacket.SHELL_TRANSITION);
             os.write(ShellTransition.ID, transition.getSyncId());
             os.write(ShellTransition.WM_ABORT_TIME_NS,
                     transition.mLogger.mAbortTimeNs);
@@ -186,7 +187,7 @@ class PerfettoTransitionTracer implements TransitionTracer {
         mDataSource.trace((ctx) -> {
             final ProtoOutputStream os = ctx.newTracePacket();
 
-            final long token = os.start(TracePacket.SHELL_TRANSITION);
+            final long token = os.start(FrameworksBaseWinscopeTracePacket.SHELL_TRANSITION);
             os.write(ShellTransition.ID, startingData.mTransitionId);
             os.write(ShellTransition.STARTING_WINDOW_REMOVE_TIME_NS,
                     SystemClock.elapsedRealtimeNanos());

@@ -17,6 +17,7 @@ package android.app.modes;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -58,7 +59,6 @@ import java.util.function.Consumer;
  * @see ContextualMode
  * @see ContextualModesMutation
  * @see ContextualModeListener
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_DND_SYNC)
@@ -78,7 +78,7 @@ public final class ContextualModeManager {
     @Nullable private volatile IContextualModeManager mService;
     @Nullable private Boolean mModeSyncSupported;
 
-    /** @hide */
+    @Hide
     public ContextualModeManager(Context context) {
         mContext = context;
     }
@@ -91,7 +91,6 @@ public final class ContextualModeManager {
      * capabilities to support this feature.
      *
      * @return {@code true} if mode synchronization is supported, {@code false} otherwise
-     * @hide
      */
     @SystemApi
     public boolean isModeSyncSupported() {
@@ -118,7 +117,6 @@ public final class ContextualModeManager {
      *
      * @return {@code true} if the user has enabled mode sync, {@code false} otherwise
      * @see #setModeSyncEnabled(boolean)
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -133,8 +131,8 @@ public final class ContextualModeManager {
      *
      * @param userHandle the handle of a user to check
      * @return {@code true} if the user has enabled mode sync, {@code false} otherwise
-     * @hide
      */
+    @Hide
     @RequiresPermission(value = Manifest.permission.INTERACT_ACROSS_USERS, conditional = true)
     public boolean isModeSyncEnabled(UserHandle userHandle) {
         try {
@@ -152,7 +150,6 @@ public final class ContextualModeManager {
      * @param enabled {@code true} to enable mode synchronization, {@code false} to disable it
      * @see #isModeSyncEnabled()
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -169,8 +166,8 @@ public final class ContextualModeManager {
      * @param userHandle the handle of a user whose preference will be set
      * @param enabled {@code true} to enable mode synchronization, {@code false} to disable it
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
+    @Hide
     @RequiresPermission(
             allOf = {
                 Manifest.permission.WRITE_SECURE_SETTINGS,
@@ -195,7 +192,6 @@ public final class ContextualModeManager {
      * @param executor the {@link Executor} on which to invoke the listener
      * @param listener a {@link Consumer} that will be called with the new enablement state
      * @see #unregisterModeSyncEnabledListener(Consumer)
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -212,8 +208,8 @@ public final class ContextualModeManager {
      * @param userHandle the handle of a user to listen for changes on
      * @param executor the {@link Executor} on which to invoke the listener
      * @param listener a {@link Consumer} that will be called with the new enablement state
-     * @hide
      */
+    @Hide
     @RequiresPermission(value = Manifest.permission.INTERACT_ACROSS_USERS, conditional = true)
     public void registerModeSyncEnabledListener(
             UserHandle userHandle,
@@ -243,7 +239,6 @@ public final class ContextualModeManager {
      *
      * @param listener the listener to unregister, must be the same object that was passed to the
      *     registration method
-     * @hide
      */
     @SystemApi
     public void unregisterModeSyncEnabledListener(@NonNull Consumer<Boolean> listener) {
@@ -278,7 +273,6 @@ public final class ContextualModeManager {
      *
      * @return a non-null, possibly empty, list of {@link ContextualMode}
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
     @TestApi
     @UserHandleAware
@@ -296,8 +290,8 @@ public final class ContextualModeManager {
      * @param userHandle the handle of a user to query
      * @return a non-null, possibly empty, list of {@link ContextualMode}
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
+    @Hide
     @RequiresPermission(
             allOf = {
                 Manifest.permission.MANAGE_CONTEXTUAL_MODES,
@@ -321,7 +315,6 @@ public final class ContextualModeManager {
      *
      * @param mutation a {@link ContextualModesMutation} object containing the desired changes
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
     @TestApi
     @UserHandleAware
@@ -338,8 +331,8 @@ public final class ContextualModeManager {
      * @param userHandle the handle of a user whose modes will be mutated
      * @param mutation a {@link ContextualModesMutation} object containing the desired changes
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
+    @Hide
     @RequiresPermission(
             allOf = {
                 Manifest.permission.MANAGE_CONTEXTUAL_MODES,
@@ -364,7 +357,6 @@ public final class ContextualModeManager {
      * @param listener the {@link ContextualModeListener} to register
      * @throws SecurityException if the caller does not have the required permission
      * @see #unregisterModeListener(ContextualModeListener)
-     * @hide
      */
     @TestApi
     @UserHandleAware
@@ -383,8 +375,8 @@ public final class ContextualModeManager {
      * @param executor the {@link Executor} on which to invoke the listener's callbacks
      * @param listener the {@link ContextualModeListener} to register
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
+    @Hide
     @RequiresPermission(
             allOf = {
                 Manifest.permission.MANAGE_CONTEXTUAL_MODES,
@@ -419,7 +411,6 @@ public final class ContextualModeManager {
      * @param listener the listener to unregister, must be the same object that was passed to {@link
      *     #registerModeListener(Executor, ContextualModeListener)}
      * @throws SecurityException if the caller does not have the required permission
-     * @hide
      */
     @TestApi
     @RequiresPermission(Manifest.permission.MANAGE_CONTEXTUAL_MODES)
@@ -463,7 +454,6 @@ public final class ContextualModeManager {
      * A listener interface for receiving callbacks about changes to contextual modes.
      *
      * @see #registerModeListener(Executor, ContextualModeListener)
-     * @hide
      */
     @TestApi
     public interface ContextualModeListener {

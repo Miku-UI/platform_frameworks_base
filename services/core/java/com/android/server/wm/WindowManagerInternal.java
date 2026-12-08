@@ -19,6 +19,7 @@ package com.android.server.wm;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -43,6 +44,7 @@ import android.view.Display;
 import android.view.IInputFilter;
 import android.view.IRemoteAnimationFinishedCallback;
 import android.view.IWindow;
+import android.view.IWindowId;
 import android.view.MagnificationSpec;
 import android.view.RemoteAnimationTarget;
 import android.view.Surface;
@@ -55,21 +57,18 @@ import android.window.ScreenCaptureInternal.ScreenshotHardwareBuffer;
 
 import com.android.internal.os.IResultReceiver;
 import com.android.internal.policy.KeyInterceptionInfo;
-import com.android.server.input.InputManagerService;
 import com.android.server.wm.SensitiveContentPackages.PackageInfo;
 
 import java.lang.annotation.Retention;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
  * Window manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class WindowManagerInternal {
 
     /**
@@ -135,6 +134,16 @@ public abstract class WindowManagerInternal {
          * @param callbacks The callbacks to invoke.
          */
         void setUiChangesForAccessibilityCallbacks(UiChangesForAccessibilityCallbacks callbacks);
+
+        /**
+         * Sets the window token that is authorized to begin an accessibility drag.
+         */
+        void setAccessibilityDragWindowToken(IBinder windowToken);
+
+        /**
+         * Sets the window token that is authorized to perform an accessibility drop.
+         */
+        void setAccessibilityDropWindowToken(IBinder windowToken);
 
         /**
          * This interface is used by window manager to dispatch some ui change events which may
@@ -218,6 +227,13 @@ public abstract class WindowManagerInternal {
          * @param imeRegion the current region taken by TYPE_INPUT_METHOD window(s).
          */
         void onImeRegionChanged(Region imeRegion);
+
+        /**
+         * Called when the region used by TYPE_NAVIGATION_BAR_PANEL windows changes.
+         *
+         * @param region the current region taken by TYPE_NAVIGATION_BAR_PANEL window(s).
+         */
+        void onNavigationBarPanelRegionChanged(Region region);
 
         /**
          * Called when an application requests a rectangle on the screen to allow
@@ -379,14 +395,6 @@ public abstract class WindowManagerInternal {
      * An interface to customize drag and drop behaviors.
      */
     public interface IDragDropCallback {
-        default CompletableFuture<Boolean> registerInputChannel(
-                DragState state, Display display, InputManagerService service,
-                IBinder sourceInputChannelToken) {
-            return state.register(display)
-                .thenApply(unused ->
-                    service.startDragAndDrop(sourceInputChannelToken, state.getInputToken()));
-        }
-
         /**
          * Called when drag operation is starting.
          */
@@ -517,12 +525,29 @@ public abstract class WindowManagerInternal {
     public abstract IBinder getFocusedWindowToken();
 
     /**
+     * Gets the token of the window that has input focus on the specified display.
+     *
+     * @param displayId The display Id.
+     * @return The token.
+     */
+    public abstract IBinder getFocusedWindowToken(int displayId);
+
+    /**
      * Gets the token of the window that has input focus. It is from the focused
      * {@link WindowState}.
      *
      * @return The token.
      */
     public abstract IBinder getFocusedWindowTokenFromWindowStates();
+
+    /**
+     * Gets the token of the window that has input focus on the specified display. It is from the
+     * focused {@link WindowState} on that display.
+     *
+     * @param displayId The display Id.
+     * @return The token.
+     */
+    public abstract IBinder getFocusedWindowTokenFromWindowStates(int displayId);
 
     /**
      * Moves the given display to the top.
@@ -701,11 +726,6 @@ public abstract class WindowManagerInternal {
     public abstract void reportPasswordChanged(int userId);
 
     /**
-     * Retrieves a height of input method window for given display.
-     */
-    public abstract int getInputMethodWindowVisibleHeight(int displayId);
-
-    /**
      * Notifies WindowManagerService that the expected back-button behavior might have changed.
      *
      * <p>Only {@link com.android.server.inputmethod.InputMethodManagerService} is the expected and
@@ -870,6 +890,11 @@ public abstract class WindowManagerInternal {
     public abstract int getDisplayIdForWindow(IBinder windowToken);
 
     /**
+     * Return the display Id for the given input token.
+     */
+    public abstract int getDisplayIdForInputToken(IBinder inputToken);
+
+    /**
      * @return The top focused display ID.
      */
     public abstract int getTopFocusedDisplayId();
@@ -917,6 +942,17 @@ public abstract class WindowManagerInternal {
             @NonNull String displayUniqueId, int displayType, boolean supported);
 
     /**
+     * Sets the lowest window layer in Z-order excluded from recording on this display.
+     *
+     * All windows at or above the specified window in the z-order will be excluded from the
+     * mirrored output. Windows below the specified window (even if they share the same window type
+     * or layer) will still be captured.
+     */
+    public abstract void setCaptureLayersBelow(
+            @NonNull String displayUniqueId, int displayType,
+            @Nullable IWindowId lowestExcludedLayer);
+
+    /**
      * Checks if this display is configured and allowed to show home activity and wallpaper.
      *
      * <p>This is implied for displays that have {@link Display#FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS}
@@ -951,6 +987,19 @@ public abstract class WindowManagerInternal {
      * @return The policy for how the display should show IME.
      */
     public abstract @DisplayImePolicy int getDisplayImePolicy(int displayId);
+
+    /**
+     * Get the fallback display to use for the IME when
+     * DISPLAY_IME_POLICY_FALLBACK_DISPLAY is used on the target display.
+     */
+    public abstract int getImeFallbackDisplayId(int displayId);
+
+    /**
+     * Set the fallback display to use for the IME when
+     * DISPLAY_IME_POLICY_FALLBACK_DISPLAY is used on the target display.
+     */
+    public abstract void setFallbackDisplayForImeOnDisplay(int displayId,
+            int imeFallbackDisplayId);
 
     /**
      * Called by UiModeManager when the UI mode for the given display has changed.
@@ -1139,7 +1188,8 @@ public abstract class WindowManagerInternal {
      * {@link RootWindowContainer#onDisplayChanged} is invoked for the new {@link VirtualDisplay}.
      * Must be invoked for a valid MediaProjection session.
      *
-     * @param incomingSession the nullable incoming content recording session
+     * @param incomingSession the nullable incoming content recording session; requires
+     *                        {@code recordingOwnerUid} to be set for app-targeting policy checks.
      * @return {@code true} if successfully set the session, or {@code false} if the session
      * could not be prepared and the session needs to be torn down.
      */
@@ -1394,4 +1444,32 @@ public abstract class WindowManagerInternal {
      * @param ready True if the theme is ready, false otherwise.
      */
     public abstract void setThemeReady(boolean ready);
+
+    /**
+     * Checks if the primary home should be placed on that display.
+     */
+    public abstract boolean shouldPlacePrimaryHomeOnDisplay(int displayId);
+
+    /**
+     * Returns {@code true} if the display is currently recording a task.
+     */
+    public abstract boolean isRecordingContentTask(int displayId);
+
+    /**
+     * Sets whether sensitive content protection is enabled for a display.
+     *
+     * @param displayUniqueId The unique ID of the display.
+     * @param displayType The type of the display, e.g. {@link Display#TYPE_VIRTUAL}.
+     * @param enabled Whether sensitive content protection is enabled.
+     */
+    public abstract void setSensitiveContentProtectionEnabled(@NonNull String displayUniqueId,
+            int displayType, boolean enabled);
+
+    /**
+     * Checks if sensitive content protection is enabled for a display.
+     *
+     * @param displayId The ID of the display.
+     * @return {@code true} if sensitive content protection is enabled.
+     */
+    public abstract boolean isSensitiveContentProtectionEnabled(int displayId);
 }

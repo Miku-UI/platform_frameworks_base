@@ -16,12 +16,13 @@
 
 package android.os;
 
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.SENDING_THREAD_NAME;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.MESSAGE_QUEUE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.SENDING_THREAD_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.MESSAGE_QUEUE;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.compat.CompatChanges;
@@ -29,8 +30,6 @@ import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.compat.annotation.Overridable;
 import android.compat.annotation.UnsupportedAppUsage;
-import android.ravenwood.annotation.RavenwoodRedirect;
-import android.ravenwood.annotation.RavenwoodRedirectionClass;
 import android.util.Log;
 import android.util.Printer;
 import android.util.Slog;
@@ -71,7 +70,6 @@ import java.util.Objects;
   *  }</pre>
   */
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
-@RavenwoodRedirectionClass("Looper_ravenwood")
 public final class Looper {
     /*
      * API Implementation Note:
@@ -84,6 +82,8 @@ public final class Looper {
      */
 
     private static final String TAG = "Looper";
+
+    private static volatile boolean sIsLooperClearsThreadInterruptedEnabled;
 
     private static class NoImagePreloadHolder {
         // Enable/Disable verbose logging with a system prop. e.g.
@@ -130,9 +130,8 @@ public final class Looper {
      * When enabled, tasks don't propagate and pollute each other's interrupted state.
      * When disabled, the backwards-compatible behavior is kept,
      * preserving the legacy behavior and any associated app bugs.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledSince(targetSdkVersion = android.os.Build.VERSION_CODES.CINNAMON_BUN)
     @Overridable // Can be overridden on user builds
@@ -185,9 +184,8 @@ public final class Looper {
     /**
      * Force the application's main looper to the given value.  The main looper is typically
      * configured automatically by the OS, so this capability is only intended to enable testing.
-     *
-     * @hide
      */
+    @Hide
     public static void setMainLooperForTest(@NonNull Looper looper) {
         synchronized (Looper.class) {
             sMainLooper = Objects.requireNonNull(looper);
@@ -197,9 +195,8 @@ public final class Looper {
     /**
      * Clear the application's main looper to be undefined.  The main looper is typically
      * configured automatically by the OS, so this capability is only intended to enable testing.
-     *
-     * @hide
      */
+    @Hide
     public static void clearMainLooperForTest() {
         synchronized (Looper.class) {
             sMainLooper = null;
@@ -208,18 +205,10 @@ public final class Looper {
 
     /**
      * Set the transaction observer for all Loopers in this process.
-     *
-     * @hide
      */
+    @Hide
     public static void setObserver(@Nullable Observer observer) {
         sObserver = observer;
-    }
-
-    // On Ravenwood, compat-IDs may not be initialized when it's called,
-    // so we have a separate check in Looper_ravenwood.
-    @RavenwoodRedirect(bug = 470164731)
-    private static boolean isLooperClearsThreadInterruptedEnabled() {
-        return CompatChanges.isChangeEnabled(LOOPER_CLEARS_THREAD_INTERRUPTED);
     }
 
     /**
@@ -235,7 +224,7 @@ public final class Looper {
             return false;
         }
 
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             final long messageDelayMs = Math.max(0L, msg.when - SystemClock.uptimeMillis());
             com.android.internal.dev.perfetto.sdk.PerfettoTrace
                     .begin(PerfettoCategories.MQ_CATEGORY, "message_queue_receive")
@@ -255,7 +244,7 @@ public final class Looper {
         final Printer logging = me.mLogging;
         if (logging != null) {
             logging.println(">>>>> Dispatching to " + msg.target + " "
-                    + msg.callback + ": " + msg.what);
+                    + callbackToString(msg.callback) + ": " + msg.what);
         }
         // Make sure the observer won't change while processing a transaction.
         final Observer observer = sObserver;
@@ -294,7 +283,7 @@ public final class Looper {
         }
         try {
             msg.target.dispatchMessage(msg);
-            if (isLooperClearsThreadInterruptedEnabled()) {
+            if (sIsLooperClearsThreadInterruptedEnabled) {
                 // Clear the interrupted state of the thread after dispatching the message.
                 // This ensures that a new message dispatch starts with a clean interrupted state.
                 Thread.interrupted();
@@ -340,7 +329,8 @@ public final class Looper {
         }
 
         if (logging != null) {
-            logging.println("<<<<< Finished to " + msg.target + " " + msg.callback);
+            logging.println(
+                    "<<<<< Finished to " + msg.target + " " + callbackToString(msg.callback));
         }
 
         // Make sure that during the course of dispatching the
@@ -351,9 +341,9 @@ public final class Looper {
                     + Long.toHexString(ident) + " to 0x"
                     + Long.toHexString(newIdent) + " while dispatching to "
                     + msg.target.getClass().getName() + " "
-                    + msg.callback + " what=" + msg.what);
+                    + callbackToString(msg.callback) + " what=" + msg.what);
         }
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             com.android.internal.dev.perfetto.sdk.PerfettoTrace.end(PerfettoCategories.MQ_CATEGORY)
                     .emit();
         }
@@ -387,6 +377,9 @@ public final class Looper {
         Binder.clearCallingIdentity();
         final long ident = Binder.clearCallingIdentity();
 
+        sIsLooperClearsThreadInterruptedEnabled =
+                CompatChanges.isChangeEnabled(LOOPER_CLEARS_THREAD_INTERRUPTED);
+
         // Allow overriding a threshold with a system prop. e.g.
         // adb shell 'setprop log.looper.1000.main.slow 1 && stop && start'
         final int thresholdOverride = getThresholdOverride();
@@ -400,7 +393,6 @@ public final class Looper {
         }
     }
 
-    @android.ravenwood.annotation.RavenwoodRedirect
     private static int getThresholdOverride() {
         // Allow overriding the threshold for all processes' main looper with a system prop.
         // e.g. adb shell 'setprop log.looper.any.main.slow 1 && stop && start'
@@ -472,7 +464,7 @@ public final class Looper {
         Slog.w(TAG, "Slow " + what + " took " + actualTime + "ms "
                 + Thread.currentThread().getName() + " app=" + name
                 + " main=" + isMain + " group=" + threadGroup
-                + " h=" + msg.target.getClass().getName() + " c=" + msg.callback
+                + " h=" + msg.target.getClass().getName() + " c=" + callbackToString(msg.callback)
                 + " m=" + msg.what);
         return true;
     }
@@ -525,7 +517,7 @@ public final class Looper {
         mLogging = printer;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public void setTraceTag(long traceTag) {
         mTraceTag = traceTag;
@@ -533,8 +525,8 @@ public final class Looper {
 
     /**
      * Set a thresholds for slow dispatch/delivery log.
-     * @hide
      */
+    @Hide
     public void setSlowLogThresholdMs(long slowDispatchThresholdMs, long slowDeliveryThresholdMs) {
         mSlowDispatchThresholdMs = slowDispatchThresholdMs;
         mSlowDeliveryThresholdMs = slowDeliveryThresholdMs;
@@ -620,9 +612,8 @@ public final class Looper {
      *
      * This method is NOT thread-safe. It must be called ideally at most once, and never
      * concurrently on the same looper instance.
-     *
-     * @hide
      */
+    @Hide
     public void setLooperDoctor(LooperDoctor d) {
         if (mLooperDoctor == null) {
             mAlarm = d.notifyLooperStartedLooping(mThread);
@@ -633,9 +624,8 @@ public final class Looper {
 
     /**
      * Clear the Looper Doctor for this Looper.
-     *
-     * @hide
      */
+    @Hide
     public void clearLooperDoctor() {
         LooperDoctor doctor = mLooperDoctor;
         if (doctor != null && sLooperDoctor.compareAndSet(this, doctor, null)) {
@@ -661,14 +651,14 @@ public final class Looper {
      * @param pw A printer to receive the contents of the dump.
      * @param prefix A prefix to prepend to each line which is printed.
      * @param handler Only dump messages for this Handler.
-     * @hide
      */
+    @Hide
     public void dump(@NonNull Printer pw, @NonNull String prefix, Handler handler) {
         pw.println(prefix + toString());
         mQueue.dump(pw, prefix + "  ", handler);
     }
 
-    /** @hide */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {
         final long looperToken = proto.start(fieldId);
         proto.write(LooperProto.THREAD_NAME, mThread.getName());
@@ -685,7 +675,14 @@ public final class Looper {
                 + ") {" + Integer.toHexString(System.identityHashCode(this)) + "}";
     }
 
-    /** @hide */
+    private static String callbackToString(Runnable r) {
+        if (r == null) {
+            return "null";
+        }
+        return r.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(r));
+    }
+
+    @Hide
     public interface Observer {
         /**
          * Called right before a message is dispatched.

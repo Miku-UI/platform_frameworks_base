@@ -17,6 +17,11 @@
 package com.android.server.companion.devicepresence;
 
 import static android.companion.AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION;
+import static android.companion.CompanionDeviceManager.PROTOCOL_ANY;
+import static android.companion.CompanionDeviceManager.PROTOCOL_BLE;
+import static android.companion.CompanionDeviceManager.PROTOCOL_BT;
+import static android.companion.CompanionDeviceManager.PROTOCOL_SELF_MANAGED_APPEARED;
+import static android.companion.CompanionDeviceManager.PROTOCOL_SELF_MANAGED_NEARBY;
 import static android.companion.DevicePresenceEvent.EVENT_ASSOCIATION_REMOVED;
 import static android.companion.DevicePresenceEvent.EVENT_BLE_APPEARED;
 import static android.companion.DevicePresenceEvent.EVENT_BLE_DISAPPEARED;
@@ -77,6 +82,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
@@ -122,19 +128,19 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
     // companion applications, while at the same be connected via BT, or detected nearby by BLE
     // scanner)
     @NonNull
-    private final Set<Integer> mConnectedBtDevices = new HashSet<>();
+    private final Set<Integer> mConnectedBtDevices = ConcurrentHashMap.newKeySet();
     @NonNull
-    private final Set<Integer> mNearbyBleDevices = new HashSet<>();
+    private final Set<Integer> mNearbyBleDevices = ConcurrentHashMap.newKeySet();
     @NonNull
-    private final Set<Integer> mConnectedSelfManagedDevices = new HashSet<>();
+    private final Set<Integer> mConnectedSelfManagedDevices = ConcurrentHashMap.newKeySet();
     @NonNull
-    private final Set<ParcelUuid> mConnectedUuidDevices = new HashSet<>();
+    private final Set<ParcelUuid> mConnectedUuidDevices = ConcurrentHashMap.newKeySet();
     @NonNull
     @GuardedBy("mBtDisconnectedDevices")
     private final Set<Integer> mBtDisconnectedDevices = new HashSet<>();
 
     @NonNull
-    private final Set<Integer> mSelfManagedNearByDevices = new HashSet<>();
+    private final Set<Integer> mSelfManagedNearByDevices = ConcurrentHashMap.newKeySet();
 
     @NonNull
     // A map of each presence state set to its corresponding event type.
@@ -148,7 +154,7 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
             new SparseBooleanArray();
 
     // Tracking "simulated" presence. Used for debugging and testing only.
-    private final @NonNull Set<Integer> mSimulated = new HashSet<>();
+    private final @NonNull Set<Integer> mSimulated = ConcurrentHashMap.newKeySet();
     private final SimulatedDevicePresenceSchedulerHelper mSchedulerHelper =
             new SimulatedDevicePresenceSchedulerHelper();
 
@@ -277,7 +283,7 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
                 return;
             }
 
-            mAssociationStore.updateAssociation(associationId,
+            mAssociationStore.updateAssociationByDeviceId(userId, deviceId,
                     a -> (new AssociationInfo.Builder(a))
                             .setPackagesToNotify(packagesToNotify)
                             .build());
@@ -390,17 +396,22 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
                 );
             }
 
-            final List<String> packagesToNotify =
-                    new ArrayList<>(associationInfo.getPackagesToNotify());
-            if (packagesToNotify != null && packagesToNotify.contains(packageName)) {
+            List<String> packagesToNotify;
+            if (associationInfo.getPackagesToNotify() != null) {
+                packagesToNotify = new ArrayList<>(associationInfo.getPackagesToNotify());
+            } else {
+                packagesToNotify = new ArrayList<>();
+            }
+
+            if (packagesToNotify.contains(packageName)) {
                 packagesToNotify.remove(packageName);
                 if (packagesToNotify.isEmpty()) {
-                    mAssociationStore.updateAssociation(associationInfo.getId(),
+                    mAssociationStore.updateAssociationByDeviceId(userId, deviceId,
                             a -> (new AssociationInfo.Builder(a))
                                     .setPackagesToNotify(null)
                                     .build());
                 } else {
-                    mAssociationStore.updateAssociation(associationInfo.getId(),
+                    mAssociationStore.updateAssociationByDeviceId(userId, deviceId,
                             a -> (new AssociationInfo.Builder(a))
                                     .setPackagesToNotify(packagesToNotify)
                                     .build());
@@ -425,13 +436,15 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
                     a -> (new AssociationInfo.Builder(a))
                             .setNotifyOnDeviceNearby(false)
                             .build());
+
+            resetPresenceStateOnStopObserving(associationId);
         }
 
         Slog.i(TAG, "Unregistered device presence listener.");
 
         // If last listener is unregistered, then unbind application.
         if (!shouldBindPackage(userId, packageName)) {
-            mCompanionAppBinder.unbindCompanionApp(userId, packageName);
+            unbindAndRemoveExemptionForApp(userId, packageName);
         }
     }
 
@@ -637,6 +650,23 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
     }
 
     /**
+     * @return whether the associated companion device is present matching the specified protocol.
+     */
+    public boolean isDevicePresent(int associationId, int protocol) {
+        return switch (protocol) {
+            case PROTOCOL_ANY -> isDevicePresent(associationId);
+            case PROTOCOL_BT -> isBtConnected(associationId);
+            case PROTOCOL_BLE -> isBlePresent(associationId);
+            case PROTOCOL_SELF_MANAGED_APPEARED -> isSelfManagedAppeared(associationId);
+            case PROTOCOL_SELF_MANAGED_NEARBY -> isSelfManagedNearby(associationId);
+            default -> {
+                Slog.w(TAG, "Unsupported presence protocol: " + protocol);
+                yield false;
+            }
+        };
+    }
+
+    /**
      * @return whether the current uuid to be observed is present.
      */
     public boolean isDeviceUuidPresent(ParcelUuid uuid) {
@@ -663,6 +693,20 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
      */
     public boolean isSimulatePresent(int associationId) {
         return mSimulated.contains(associationId);
+    }
+
+    /**
+     * @return whether the current device is reported appeared by the self-managed application.
+     */
+    public boolean isSelfManagedAppeared(int associationId) {
+        return mConnectedSelfManagedDevices.contains(associationId);
+    }
+
+    /**
+     * @return whether the current device is reported nearby by the self-managed application.
+     */
+    public boolean isSelfManagedNearby(int associationId) {
+        return mSelfManagedNearByDevices.contains(associationId);
     }
 
     /**
@@ -766,7 +810,7 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
     public void onBleCompanionDeviceLost(int associationId, int userId) {
         Slog.i(TAG, "onBleCompanionDeviceLost " + "associationId( " + associationId + " )");
         if (!mUserManager.isUserUnlockingOrUnlocked(userId)) {
-            onDeviceLocked(associationId, userId, EVENT_BLE_APPEARED, /* ParcelUuid */ null);
+            onDeviceLocked(associationId, userId, EVENT_BLE_DISAPPEARED, /* ParcelUuid */ null);
             return;
         }
 
@@ -1080,6 +1124,11 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
      */
     public void notifySelfManagedDevicePresenceEvent(int associationId, boolean isAppeared) {
         Slog.i(TAG, "notifySelfManagedDeviceAppeared() id=" + associationId);
+        final AssociationInfo association = mAssociationStore.getAssociationById(associationId);
+        if (association == null) {
+            Slog.w(TAG, "Presence event for non-existent association: " + associationId);
+            return;
+        }
         mAssociationStore.getAssociationWithCallerChecks(associationId);
 
         final int eventType = isAppeared
@@ -1222,23 +1271,27 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
     @Override
     public void onAssociationRemoved(@NonNull AssociationInfo association) {
         final int id = association.getId();
+        final int userId = association.getUserId();
+        final String packageName = association.getPackageName();
 
-        if (association.isNotifyOnDeviceNearby() && Flags.notifyAssociationRemoved()) {
-            final int userId = association.getUserId();
-            final String packageName = association.getPackageName();
-            final DevicePresenceEvent event = new DevicePresenceEvent(
-                    id, EVENT_ASSOCIATION_REMOVED, /* uuid */ null);
-            // Notify and unbind for the original package that created this association.
-            processNotifyAssociationRemoved(userId, packageName, event,
-                    association.getDeviceProfile(), association.isSelfManaged());
-            // Notify and unbind for non companion app.
-            if (Flags.associationVerification() && association.getPackagesToNotify() != null) {
-                for (String packageToNotify : association.getPackagesToNotify()) {
-                    if (!packageToNotify.equals(packageName)) {
-                        processNotifyAssociationRemoved(userId, packageToNotify, event,
-                                association.getDeviceProfile(), association.isSelfManaged());
+        if (Flags.notifyAssociationRemoved()) {
+            if (association.isNotifyOnDeviceNearby()) {
+                final DevicePresenceEvent event = new DevicePresenceEvent(
+                        id, EVENT_ASSOCIATION_REMOVED, /* uuid */ null);
+                // Notify and unbind for the original package that created this association.
+                processNotifyAssociationRemoved(userId, packageName, event,
+                        association.getDeviceProfile(), association.isSelfManaged());
+                // Notify and unbind for non companion app.
+                if (Flags.associationVerification() && association.getPackagesToNotify() != null) {
+                    for (String packageToNotify : association.getPackagesToNotify()) {
+                        if (!packageToNotify.equals(packageName)) {
+                            processNotifyAssociationRemoved(userId, packageToNotify, event,
+                                    association.getDeviceProfile(), association.isSelfManaged());
+                        }
                     }
                 }
+            } else if (!shouldBindPackage(userId, packageName)) {
+                mCompanionAppBinder.unbindCompanionApp(userId, packageName);
             }
         }
         // Remove the association from all presence sets.
@@ -1265,6 +1318,21 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
         synchronized (mBtDisconnectedDevices) {
             mBtDisconnectedDevices.remove(id);
             mBtDisconnectedDevicesBlePresence.delete(id);
+        }
+
+        // Unconditionally re-evaluate exemptions for the owner and every
+        // packagesToNotify entry now that the association (and its presence
+        // record) is gone. shouldBindPackage() reflects post-removal state
+        // here because the AssociationStore mutation precedes listener dispatch.
+        if (!shouldBindPackage(userId, packageName)) {
+            unbindAndRemoveExemptionForApp(userId, packageName);
+        }
+        if (association.getPackagesToNotify() != null) {
+            for (String p : association.getPackagesToNotify()) {
+                if (!shouldBindPackage(userId, p)) {
+                    unbindAndRemoveExemptionForApp(userId, p);
+                }
+            }
         }
 
         // Do NOT call mCallback.onDeviceDisappeared()!
@@ -1557,6 +1625,33 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
         notifyDevicePresenceEvent(userId, packageName, associationInfo.getDeviceProfile(), event);
     }
 
+    private void resetPresenceStateOnStopObserving(int associationId) {
+        if (mConnectedBtDevices.remove(associationId)) {
+            Slog.i(TAG, "Resetting BT presence state for associationId " + associationId);
+            final DevicePresenceEvent event = new DevicePresenceEvent.Builder()
+                    .setAssociationId(associationId)
+                    .setEvent(EVENT_BT_DISCONNECTED)
+                    .build();
+            broadcastDevicePresenceEvents(event);
+        }
+
+        if (mNearbyBleDevices.remove(associationId)) {
+            Slog.i(TAG, "Resetting BLE presence state for associationId " + associationId);
+            mBleDeviceDisappearedScheduler.unScheduleDeviceDisappeared(associationId);
+            final DevicePresenceEvent event = new DevicePresenceEvent.Builder()
+                    .setAssociationId(associationId)
+                    .setEvent(EVENT_BLE_DISAPPEARED)
+                    .build();
+            broadcastDevicePresenceEvents(event);
+        }
+
+        synchronized (mBtDisconnectedDevices) {
+            mBtDisconnectedDevices.remove(associationId);
+            mBtDisconnectedDevicesBlePresence.delete(associationId);
+        }
+        mSimulated.remove(associationId);
+    }
+
     private void unbindAndRemoveExemptionForApp(int userId, String packageName) {
         mCompanionAppBinder.unbindCompanionApp(userId, packageName);
         mCompanionExemptionProcessor.exemptPackage(userId, packageName, false);
@@ -1568,7 +1663,7 @@ public class DevicePresenceProcessor implements AssociationStore.OnChangeListene
         notifyDevicePresenceEvent(userId, packageName, deviceProfile, event);
 
         if (!shouldBindPackage(userId, packageName)) {
-            mCompanionAppBinder.unbindCompanionApp(userId, packageName);
+            unbindAndRemoveExemptionForApp(userId, packageName);
         } else {
             Slog.i(TAG, "Not unbinding package " + packageName
                     + " as other associations are still present.");

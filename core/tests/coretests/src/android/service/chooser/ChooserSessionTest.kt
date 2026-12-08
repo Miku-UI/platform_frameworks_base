@@ -23,17 +23,12 @@ import android.graphics.Rect
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
-import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.SetFlagsRule
 import android.service.chooser.ChooserSession.StateListener
-import android.service.chooser.Flags.FLAG_INTERACTIVE_CHOOSER
-import android.service.chooser.Flags.FLAG_INTERACTIVE_CHOOSER_DEFAULT_BOUNDS
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
-import org.junit.Rule
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
@@ -43,14 +38,13 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
 
+@android.platform.test.annotations.DisabledOnRavenwood
 class ChooserSessionTest {
-    @get:Rule val mSetFlagsRule: SetFlagsRule = SetFlagsRule()
 
     private val context = mock<Context>()
     private val chooserController =
         mock<IChooserController.Stub> { on { asBinder() } doReturn this.mock }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserControllerRegistered_sessionStateUpdated() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -72,7 +66,6 @@ class ChooserSessionTest {
         assertThat(session.state).isEqualTo(ChooserSession.STATE_STARTED)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_deadChooserControllerRegistered_sessionStateUpdated() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -87,7 +80,6 @@ class ChooserSessionTest {
         assertThat(session.state).isEqualTo(ChooserSession.STATE_CLOSED)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserConnectsToClosedSession_chooserInstructedToClose() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -101,7 +93,6 @@ class ChooserSessionTest {
         verify(chooserController) { 1 * { updateIntent(null) } }
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserBoundsChanged_boundsReported() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -127,7 +118,6 @@ class ChooserSessionTest {
         assertThat(boundsUpdates).containsExactlyElementsIn(bounds).inOrder()
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER, FLAG_INTERACTIVE_CHOOSER_DEFAULT_BOUNDS)
     @Test
     fun test_chooserBoundsChanged_defaultBoundsReported() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -169,7 +159,6 @@ class ChooserSessionTest {
         assertThat(restingBoundsUpdates[3]).isEqualTo(defaultUpdated)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserClosesSession_sessionGetsClosed() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -206,7 +195,6 @@ class ChooserSessionTest {
         assertThat(invocationCounter.get()).isEqualTo(1)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserProcessDies_sessionGetsClosed() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -241,7 +229,6 @@ class ChooserSessionTest {
         assertThat(session.state).isEqualTo(ChooserSession.STATE_CLOSED)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_chooserUpdates() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -257,7 +244,6 @@ class ChooserSessionTest {
         verify(chooserController) { 1 * { setTargetsEnabled(false) } }
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_stateListenerUnsubscribes_stopsReceiveUpdates() {
         val (session, controllerCallback) = prepareChooserSession()
@@ -292,13 +278,11 @@ class ChooserSessionTest {
         assertThat(secondListenerBounds).containsExactly(secondBounds)
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_setMinimizedThrowsDeadObjectException_sessionGetsClosed() {
         testSessionClosedOnDeadObjectException { setMinimized(true) }
     }
 
-    @EnableFlags(FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_setTargetsEnabledThrowsDeadObjectException_sessionGetsClosed() {
         testSessionClosedOnDeadObjectException { setTargetsEnabled(false) }

@@ -16,14 +16,18 @@
 
 #include "RenderNodeDrawable.h"
 
+#include <SkCanvas.h>
+#include <SkData.h>
 #include <SkPaint.h>
 #include <SkPaintFilterCanvas.h>
 #include <SkPoint.h>
 #include <SkRRect.h>
 #include <SkRect.h>
+#include <SkRefCnt.h>
 #include <gui/TraceUtils.h>
 #include <include/effects/SkImageFilters.h>
 #ifdef __ANDROID__
+#include <android/ipcrenderbuffer/OoprClient.h>
 #include <include/gpu/ganesh/SkImageGanesh.h>
 #endif
 
@@ -33,11 +37,14 @@
 #include "SkiaDisplayList.h"
 #include "StretchMask.h"
 #include "TransformCanvas.h"
-#include "hwui/OutOfProcessRendering.h"
 
 namespace android {
 namespace uirenderer {
 namespace skiapipeline {
+
+static thread_local float gAccumulatedAlpha = 1.0f;
+static thread_local bool gInBackdropPass = false;
+static thread_local bool gInHolePunchPass = false;
 
 RenderNodeDrawable::RenderNodeDrawable(RenderNode* node, SkCanvas* canvas, bool composeLayer,
                                        bool inReorderingSection)
@@ -208,7 +215,13 @@ static bool layerNeedsPaint(const LayerProperties& properties, float alphaMultip
 
 class AlphaFilterCanvas : public SkPaintFilterCanvas {
 public:
-    AlphaFilterCanvas(SkCanvas* canvas, float alpha) : SkPaintFilterCanvas(canvas), mAlpha(alpha) {}
+    AlphaFilterCanvas(SkCanvas* canvas, float alpha) : SkPaintFilterCanvas(canvas), mAlpha(alpha) {
+        mPreviousAlpha = RenderNodeDrawable::getAccumulatedAlpha();
+        float nextAlpha = mPreviousAlpha * alpha;
+        RenderNodeDrawable::setAccumulatedAlpha(nextAlpha);
+    }
+
+    ~AlphaFilterCanvas() override { RenderNodeDrawable::setAccumulatedAlpha(mPreviousAlpha); }
 
 protected:
     bool onFilter(SkPaint& paint) const override {
@@ -224,7 +237,52 @@ protected:
 
 private:
     float mAlpha;
+    float mPreviousAlpha;
 };
+
+class BackdropPassCanvas : public SkPaintFilterCanvas {
+public:
+    BackdropPassCanvas(SkCanvas* canvas) : SkPaintFilterCanvas(canvas) {
+        mPreviousInBackdrop = RenderNodeDrawable::isInBackdropPass();
+        RenderNodeDrawable::setInBackdropPass(true);
+    }
+
+    ~BackdropPassCanvas() override { RenderNodeDrawable::setInBackdropPass(mPreviousInBackdrop); }
+
+protected:
+    bool onFilter(SkPaint& paint) const override { return false; }
+
+    void onDrawDrawable(SkDrawable* drawable, const SkMatrix* matrix) override {
+        drawable->draw(this, matrix);
+    }
+
+private:
+    bool mPreviousInBackdrop;
+};
+
+bool RenderNodeDrawable::isInBackdropPass() {
+    return gInBackdropPass;
+}
+
+float RenderNodeDrawable::getAccumulatedAlpha() {
+    return gAccumulatedAlpha;
+}
+
+void RenderNodeDrawable::setAccumulatedAlpha(float alpha) {
+    gAccumulatedAlpha = alpha;
+}
+
+void RenderNodeDrawable::setInBackdropPass(bool inBackdropPass) {
+    gInBackdropPass = inBackdropPass;
+}
+
+bool RenderNodeDrawable::isInHolePunchPass() {
+    return gInHolePunchPass;
+}
+
+void RenderNodeDrawable::setInHolePunchPass(bool inHolePunchPass) {
+    gInHolePunchPass = inHolePunchPass;
+}
 
 void RenderNodeDrawable::drawContent(SkCanvas* canvas) const {
     RenderNode* renderNode = mRenderNode.get();
@@ -250,24 +308,20 @@ void RenderNodeDrawable::drawContent(SkCanvas* canvas) const {
         SkiaDisplayList* displayList = renderNode->getDisplayList().asSkiaDl();
         const LayerProperties& layerProperties = properties.layerProperties();
         // composing a hardware layer
-        if (renderNode->getLayerSurface() && mComposeLayer) {
+        if (renderNode->getLayerSurface() && mComposeLayer && !isInBackdropPass()) {
             SkASSERT(properties.effectiveLayerType() == LayerType::RenderLayer);
 
-            const auto& backdropRegions = renderNode->getActiveBackdropRegions();
-            const auto* selfBackdropFilter = layerProperties.getBackdropImageFilter();
-            for (const auto& region : backdropRegions) {
-                if (selfBackdropFilter && selfBackdropFilter == region.filter.get()) {
-                    continue;
-                }
-                if (region.filter && !region.bounds.isEmpty()) {
-                    SkRect skiaFilterBounds = region.bounds.toSkRect();
-                    if (canvas->quickReject(skiaFilterBounds)) {
-                        continue;
-                    }
-                    SkAutoCanvasRestore acr(canvas, true);
-                    canvas->clipPath(region.path, true);
-                    SkCanvas::SaveLayerRec rec(&skiaFilterBounds, nullptr, region.filter.get(), 0);
-                    canvas->saveLayer(rec);
+            // Need to do the filter pass in order to project the backdrop filters through the
+            // hardware layer and apply backdrop filters with the correct canvas state.
+            if (renderNode->containsBackdropFilters() && !isInHolePunchPass()) {
+                SkAutoCanvasRestore acr(canvas, true);
+                BackdropPassCanvas backdropCanvas(canvas);
+                float parentAlpha = properties.getAlpha() * (layerProperties.alpha() / 255.0f);
+                if (parentAlpha < 1.0f) {
+                    AlphaFilterCanvas alphaCanvas(&backdropCanvas, parentAlpha);
+                    displayList->draw(&alphaCanvas);
+                } else {
+                    displayList->draw(&backdropCanvas);
                 }
             }
             SkPaint paint;
@@ -287,9 +341,10 @@ void RenderNodeDrawable::drawContent(SkCanvas* canvas) const {
                 snapshotImage = renderNode->getLayerSurface()->makeImageSnapshot();
                 if (imageFilter) {
                     auto subset = SkIRect::MakeWH(srcBounds.width(), srcBounds.height());
-
 #ifdef __ANDROID__
-                    if (recordingContext) {
+                    if (OoprClient::getInstance()) {
+                        paint.setImageFilter(sk_ref_sp(imageFilter));
+                    } else if (recordingContext) {
                         snapshotImage = SkImages::MakeWithFilter(
                                 recordingContext, snapshotImage, imageFilter, subset,
                                 clipBounds.roundOut(), &srcBounds, &offset);
@@ -436,24 +491,25 @@ void RenderNodeDrawable::setViewProperties(const RenderNode* renderNode, SkCanva
         if (isLayer && !ignoreLayer) {
             clipFlags &= ~CLIP_TO_BOUNDS;  // bounds clipping done by layer
         }
-        if (CC_LIKELY(isLayer || !properties.getHasOverlappingRendering()) || ignoreLayer) {
+        if (CC_LIKELY(isLayer || !properties.getHasOverlappingRendering()) || ignoreLayer ||
+            isInBackdropPass()) {
             *alphaMultiplier = properties.getAlpha();
+            if (isLayer && isInBackdropPass()) {
+                *alphaMultiplier *= (properties.layerProperties().alpha() / 255.0f);
+            }
         } else {
-            const auto& backdropRegions = renderNode->getActiveBackdropRegions();
-            const auto* selfBackdropFilter = properties.layerProperties().getBackdropImageFilter();
-            for (const auto& region : backdropRegions) {
-                if (selfBackdropFilter && selfBackdropFilter == region.filter.get()) {
-                    continue;
-                }
-                if (region.filter && !region.bounds.isEmpty()) {
-                    SkRect skiaFilterBounds = region.bounds.toSkRect();
-                    if (canvas->quickReject(skiaFilterBounds)) {
-                        continue;
+            if (renderNode->containsBackdropFilters() && !isInHolePunchPass()) {
+                SkAutoCanvasRestore acr(canvas, true);
+                applyViewClips(properties, canvas, clipFlags);
+                BackdropPassCanvas backdropCanvas(canvas);
+                float parentAlpha = properties.getAlpha();
+                if (const auto* displayList = renderNode->getDisplayList().asSkiaDl()) {
+                    if (parentAlpha < 1.0f) {
+                        AlphaFilterCanvas alphaCanvas(&backdropCanvas, parentAlpha);
+                        displayList->draw(&alphaCanvas);
+                    } else {
+                        displayList->draw(&backdropCanvas);
                     }
-                    SkAutoCanvasRestore acr(canvas, true);
-                    canvas->clipPath(region.path, true);
-                    SkCanvas::SaveLayerRec rec(&skiaFilterBounds, nullptr, region.filter.get(), 0);
-                    canvas->saveLayer(rec);
                 }
             }
 

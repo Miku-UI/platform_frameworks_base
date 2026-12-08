@@ -39,6 +39,7 @@ import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractorI
 import com.android.systemui.common.ui.view.ChoreographerUtils
 import com.android.systemui.common.ui.view.ChoreographerUtilsImpl
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.display.data.repository.DisplayTypeRepository
 import com.android.systemui.display.data.repository.ShadeDisplayTypeRepository
 import com.android.systemui.display.domain.interactor.DisplayTypeInteractor
@@ -53,6 +54,7 @@ import com.android.systemui.shade.data.repository.ShadeDisplaysRepositoryImpl
 import com.android.systemui.shade.display.ShadeDisplayPolicyModule
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractorImpl
+import com.android.systemui.shade.domain.interactor.ShadeDialogDismissInteractor
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysDialogInteractor
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractor
 import com.android.systemui.shade.domain.interactor.ShadeDisplaysInteractorImpl
@@ -70,6 +72,7 @@ import dagger.Provides
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import javax.inject.Qualifier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -201,8 +204,9 @@ object ShadeDisplayAwareModule {
         factory: ConfigurationRepositoryImpl.Factory,
         @ShadeDisplayAware configurationController: ConfigurationController,
         @ShadeDisplayAware context: Context,
+        @Application applicationScope: CoroutineScope,
     ): ConfigurationRepository {
-        return factory.create(context, configurationController)
+        return factory.create(context, configurationController, applicationScope)
     }
 
     @SysUISingleton
@@ -276,6 +280,12 @@ object ShadeDisplayAwareModule {
     @IntoMap
     @ClassKey(ShadeDisplaysDialogInteractor::class)
     fun provideShadeDisplayDialogInteractor(impl: ShadeDisplaysDialogInteractor): CoreStartable =
+        impl
+
+    @Provides
+    @IntoMap
+    @ClassKey(ShadeDialogDismissInteractor::class)
+    fun provideShadeDialogDismissInteractor(impl: ShadeDialogDismissInteractor): CoreStartable =
         impl
 
     @Provides

@@ -31,16 +31,13 @@ import static android.provider.Settings.Secure.SEARCH_CONTENT_FILTERS_ENABLED;
 
 import static com.android.internal.util.Preconditions.checkCallAuthorization;
 
-import android.annotation.CallbackExecutor;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
 import android.app.KeyguardManager;
-import android.app.Notification;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.StatsManager;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
@@ -55,6 +52,7 @@ import android.app.supervision.SupervisionManager;
 import android.app.supervision.SupervisionManagerInternal;
 import android.app.supervision.SupervisionRecoveryInfo;
 import android.app.supervision.flags.Flags;
+import android.app.usage.UsageStatsManagerInternal;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -64,9 +62,9 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ResolveInfo;
+import android.content.pm.SuspendDialogInfo;
 import android.content.pm.UserInfo;
 import android.os.Binder;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.PersistableBundle;
@@ -78,38 +76,39 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.util.ArrayMap;
-import android.util.SparseArray;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.PackageMonitor;
-import com.android.internal.notification.SystemNotificationChannels;
 import com.android.internal.util.ConcurrentUtils;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.FunctionalUtils.RemoteExceptionIgnoringConsumer;
 import com.android.internal.util.IndentingPrintWriter;
 import com.android.server.LocalServices;
+import com.android.server.LockGuard;
 import com.android.server.ServiceThread;
 import com.android.server.SystemService;
+import com.android.server.SystemService.TargetUser;
 import com.android.server.appbinding.AppBindingService;
 import com.android.server.appbinding.AppServiceConnection;
 import com.android.server.appbinding.finders.SupervisionAppServiceFinder;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.pm.UserRestrictionsUtils;
 import com.android.server.supervision.SupervisionUserData.PolicyData;
 import com.android.server.utils.Slogf;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.NoSuchElementException;
 import java.util.Set;
-import java.util.concurrent.Executor;
 
 /** Service for handling system supervision. */
 public class SupervisionService extends ISupervisionManager.Stub {
@@ -131,27 +130,62 @@ public class SupervisionService extends ISupervisionManager.Stub {
     static final List<String> SYSTEM_ENTITIES =
             List.of(SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
 
-    // TODO(b/362756788): Does this need to be a LockGuard lock?
-    private final Object mLockDoNoUseDirectly = new Object();
+    @VisibleForTesting static final long LIMIT_REACHED_MS = 0;
+    @VisibleForTesting static final long WARNING_THRESHOLD_MS = Duration.ofMinutes(5).toMillis();
+    private static final long SESSION_TIMEOUT_MS = Duration.ofMinutes(10).toMillis();
+
+    @SystemServerLock(LockGuard.INDEX_SUPERVISION)
+    private final Object mLockDoNoUseDirectly =
+            Flags.appBindingServiceRefinement()
+                    ? LockGuard.installNewLock(LockGuard.INDEX_SUPERVISION)
+                    : new Object();
 
     private final Injector mInjector;
-    private final RoleObserver mRoleObserver;
     final SupervisionManagerInternal mInternal = new SupervisionManagerInternalImpl();
+
+    private PackageManager mPackageManager;
+    private PackageManagerInternal mPackageManagerInternal;
+    private RoleManager mRoleManager;
+    private UserManagerInternal mUserManagerInternal;
+    private AppBindingService mAppBindingService;
+    private DevicePolicyManagerInternal mDpmInternal;
+    private KeyguardManager mKeyguardManager;
+    private NotificationManager mNotificationManager;
+    private StatsManager mStatsManager;
+    private DevicePolicyManager mDevicePolicyManager;
+    private UsageStatsManagerInternal mUsageStatsManagerInternal;
+    private SupervisionNotificationHelper mNotificationHelper;
 
     @GuardedBy("getLockObject()")
     final ArrayMap<IBinder, SupervisionListenerRecord> mSupervisionListeners = new ArrayMap<>();
 
+    @GuardedBy("getLockObject()")
+    private final ArrayMap<SessionKey, SupervisionSession> mActiveSupervisionSessions =
+            new ArrayMap<>();
+
     // We need to create a new background thread here because the AppBindingService uses the
     // BackgroundThread for its connection callbacks. Using the same thread would block while
     // waiting for those callbacks, preventing the new connections from being perceived.
-    final Handler mServiceThreadHandler;
+    private final Handler mServiceThreadHandler;
+
+    @VisibleForTesting
     final SupervisionPackageMonitor mPackageMonitor = new SupervisionPackageMonitor();
+
+    private final RoleObserver mRoleObserver = new RoleObserver();
+    private final UserLifecycleListener mUserLifecycleListener = new UserLifecycleListener();
+    private final UsageStatsManagerInternal.AppUsageLimitListener mAppUsageLimitListener =
+            new SupervisionAppUsageLimitListener();
+
     public static final boolean DEBUG = false; // DO NOT SUBMIT WITH TRUE
 
     @GuardedBy("getLockObject()")
     final SupervisionSettings mSupervisionSettings = SupervisionSettings.getInstance();
 
     private boolean mAllowBypassingSupervisionRoleQualification = false;
+    private volatile boolean mServiceReady = false;
+
+    private final ScreenOffBroadcastReceiver mScreenOffReceiver = new ScreenOffBroadcastReceiver();
+    private boolean mScreenOffReceiverRegistered = false;
 
     public SupervisionService(Context context) {
         this(new Injector(context.createAttributionContext(SupervisionLog.TAG)));
@@ -160,10 +194,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @VisibleForTesting
     SupervisionService(Injector injector) {
         mInjector = injector;
-        mServiceThreadHandler = injector.getServiceThreadHandler();
-        mInjector.getUserManagerInternal().addUserLifecycleListener(new UserLifecycleListener());
-        mRoleObserver = new RoleObserver();
-        mRoleObserver.register();
+        mServiceThreadHandler = mInjector.getServiceThreadHandler();
     }
 
     /**
@@ -189,15 +220,15 @@ public class SupervisionService extends ISupervisionManager.Stub {
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
         }
+
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
         setSupervisionEnabledForUserInternal(userId, enabled, getSystemSupervisionPackage());
     }
 
     private void registerStatsPullAtomCallback() {
-        StatsManager statsManager = mInjector.context.getSystemService(StatsManager.class);
-        if (statsManager == null) {
-            return;
-        }
-        statsManager.setPullAtomCallback(
+        mStatsManager.setPullAtomCallback(
                 FrameworkStatsLog.SUPERVISION_STATE,
                 null, // metadata
                 ConcurrentUtils.DIRECT_EXECUTOR,
@@ -229,9 +260,14 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
     /**
      * Returns the package name of the active supervision app or null if supervision is disabled.
+     *
+     * @deprecated Multiple applications can now hold the {@link
+     *     android.app.role.RoleManager#ROLE_SUPERVISION} role. To find all apps with this role,
+     *     please use {@link android.app.role.RoleManager#getRoleHolders(String)}.
      */
     @Override
     @Nullable
+    @Deprecated
     public String getActiveSupervisionAppPackage(@UserIdInt int userId) {
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
@@ -260,6 +296,9 @@ public class SupervisionService extends ISupervisionManager.Stub {
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
         }
+        if (!areAllRequiredServicesAvailable()) {
+            return null;
+        }
 
         return Binder.withCleanCallingIdentity(
                 () -> {
@@ -280,6 +319,9 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @Override
     public void setSupervisionRecoveryInfo(SupervisionRecoveryInfo recoveryInfo) {
         checkCallAuthorization(isCallerSystem());
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
 
         synchronized (getLockObject()) {
             mSupervisionSettings.saveRecoveryInfo(recoveryInfo);
@@ -302,6 +344,10 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @RequiresPermission(MANAGE_ROLE_HOLDERS)
     public boolean shouldAllowBypassingSupervisionRoleQualification() {
         enforcePermission(MANAGE_ROLE_HOLDERS);
+        if (!areAllRequiredServicesAvailable()) {
+            return false;
+        }
+
         if (!Flags.enableSupervisionManagerPolicyApis()) {
             return shouldAllowBypassingSupervisionRoleQualificationBasedOnState();
         }
@@ -312,6 +358,126 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
         synchronized (getLockObject()) {
             return mAllowBypassingSupervisionRoleQualification;
+        }
+    }
+
+    @Override
+    public void setUserRestrictionForUser(
+            @UserIdInt int userId, @NonNull String restriction, boolean enabled) {
+        if (!Flags.enableSupervisionSettingsSessionUpdates()) {
+            return;
+        }
+        checkCallAuthorization(isCallerSystem());
+
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
+
+        setUserRestrictionInternal(userId, restriction, enabled);
+    }
+
+    @Override
+    public void startSupervisionSession(
+            @UserIdInt int userId, @NonNull String sessionKey, @NonNull IBinder token) {
+        if (!Flags.enableSupervisionSettingsSessionUpdates()) {
+            return;
+        }
+        checkCallAuthorization(isCallerSystem());
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
+        synchronized (getLockObject()) {
+            requireSupervisionEnabledLocked(userId);
+            SessionKey key = new SessionKey(userId, sessionKey);
+            if (mActiveSupervisionSessions.containsKey(key)) {
+                return;
+            }
+            // If the session key is a restriction managed by supervision, lift the restriction
+            // for the duration of the session.
+            if (UserRestrictionsUtils.getDefaultSupervisionRestrictions().contains(sessionKey)) {
+                setUserRestrictionInternal(userId, sessionKey, false);
+                // By default, DISALLOW_GRANT_ADMIN prevents supervised users from elevating
+                // other users to admin status. However, when DISALLOW_ADD_USER is temporarily
+                // lifted to allow new user creation, both restrictions must be lifted to let the
+                // creator configure the new user's admin privilege level during the setup flow.
+                if (UserManager.DISALLOW_ADD_USER.equals(sessionKey)) {
+                    setUserRestrictionInternal(userId, UserManager.DISALLOW_GRANT_ADMIN, false);
+                }
+            }
+            Runnable timeoutRunnable =
+                    () -> {
+                        synchronized (getLockObject()) {
+                            SupervisionSession session = mActiveSupervisionSessions.remove(key);
+                            if (session != null) {
+                                Slogf.i(
+                                        SupervisionLog.TAG,
+                                        "Supervision session timed out for user %d, restriction %s",
+                                        userId,
+                                        sessionKey);
+                                session.unlink();
+                                reapplyRestrictionIfRequired(userId, sessionKey);
+                            }
+                            if (mActiveSupervisionSessions.isEmpty()) {
+                                unregisterScreenOffReceiver();
+                            }
+                        }
+                    };
+            SupervisionSession session = new SupervisionSession(key, token, timeoutRunnable);
+            mActiveSupervisionSessions.put(key, session);
+            executeOnServiceThreadDelayed(timeoutRunnable, SESSION_TIMEOUT_MS);
+            if (mActiveSupervisionSessions.size() == 1) {
+                registerScreenOffReceiver();
+            }
+        }
+    }
+
+    @Override
+    public void stopAllSupervisionSessions(@UserIdInt int userId) {
+        if (!Flags.enableSupervisionSettingsSessionUpdates()) {
+            return;
+        }
+        checkCallAuthorization(isCallerSystem());
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
+
+        synchronized (getLockObject()) {
+            List<SessionKey> keysToRemove = new ArrayList<>();
+            for (SessionKey key : mActiveSupervisionSessions.keySet()) {
+                if (key.userId == userId) {
+                    keysToRemove.add(key);
+                }
+            }
+            for (SessionKey key : keysToRemove) {
+                SupervisionSession session = mActiveSupervisionSessions.remove(key);
+                if (session != null) {
+                    mServiceThreadHandler.removeCallbacks(session.mTimeoutRunnable);
+                    session.unlink();
+                    reapplyRestrictionIfRequired(userId, key.key);
+                }
+            }
+            if (mActiveSupervisionSessions.isEmpty()) {
+                unregisterScreenOffReceiver();
+            }
+        }
+    }
+
+    @GuardedBy("getLockObject()")
+    private void reapplyRestrictionIfRequired(@UserIdInt int userId, @NonNull String sessionKey) {
+        if (!getUserDataLocked(userId).supervisionEnabled) {
+            return;
+        }
+        if (UserRestrictionsUtils.getDefaultSupervisionRestrictions().contains(sessionKey)) {
+            Slogf.i(
+                    SupervisionLog.TAG,
+                    "Re-applying restriction %s for user %d",
+                    sessionKey,
+                    userId);
+            setUserRestrictionInternal(userId, sessionKey, true);
+            // If we reapply DISALLOW_ADD_USER, also reapply DISALLOW_GRANT_ADMIN.
+            if (UserManager.DISALLOW_ADD_USER.equals(sessionKey)) {
+                setUserRestrictionInternal(userId, UserManager.DISALLOW_GRANT_ADMIN, true);
+            }
         }
     }
 
@@ -345,13 +511,16 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @Override
     public boolean hasSupervisionCredentials() {
         enforceAnyPermission(QUERY_USERS, MANAGE_USERS);
+        if (!areAllRequiredServicesAvailable()) {
+            return false;
+        }
 
         // Verify the supervising user profile exists and has a secure credential set.
-        final int supervisingUserId = mInjector.getUserManagerInternal().getSupervisingProfileId();
+        final int supervisingUserId = mUserManagerInternal.getSupervisingProfileId();
         final long token = Binder.clearCallingIdentity();
         try {
             if (supervisingUserId == UserHandle.USER_NULL
-                    || !mInjector.getKeyguardManager().isDeviceSecure(supervisingUserId)) {
+                    || !mKeyguardManager.isDeviceSecure(supervisingUserId)) {
                 return false;
             }
         } finally {
@@ -361,9 +530,6 @@ public class SupervisionService extends ISupervisionManager.Stub {
     }
 
     private boolean hasAnySupervisionAppApprovalMethods(@UserIdInt int userId) {
-        if (!Flags.enableSupervisionSettingsUiUpdates()) {
-            return false;
-        }
         return !querySupervisionApprovalActivities(userId).isEmpty();
     }
 
@@ -373,6 +539,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
         if (listener == null) {
             return;
         }
+        enforceCallerCanRegisterListener();
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
         }
@@ -395,6 +562,11 @@ public class SupervisionService extends ISupervisionManager.Stub {
         if (listener == null) {
             return;
         }
+        enforceCallerCanRegisterListener();
+        removeSupervisionListener(listener);
+    }
+
+    private void removeSupervisionListener(@NonNull ISupervisionListener listener) {
         synchronized (getLockObject()) {
             SupervisionListenerRecord record = mSupervisionListeners.remove(listener.asBinder());
             if (record != null) {
@@ -408,7 +580,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
      */
     @Override
     public boolean canLaunchPinRecovery(int userId) {
-        if (!Flags.enableSupervisionSettingsUiUpdates()) {
+        if (!areAllRequiredServicesAvailable()) {
             return false;
         }
         List<ResolveInfo> activities = querySupervisionApprovalActivities(userId);
@@ -420,24 +592,33 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @Override
     public List<Policy> getPolicies(@UserIdInt int userId) {
         enforceCallerCanGetPolicies();
-        return mSupervisionSettings.getUserData(userId).policies.getPolicies();
+        synchronized (getLockObject()) {
+            return getUserDataLocked(userId).policies.getPolicies();
+        }
     }
 
     @Override
     public void setPolicy(@UserIdInt int userId, @NonNull Policy policy) {
         enforceCallerCanSetPolicy();
+        if (!areAllRequiredServicesAvailable()) {
+            return;
+        }
+        final Policy persistedPolicy;
         synchronized (getLockObject()) {
+            requireSupervisionEnabledLocked(userId);
             validatePolicyLocked(userId, policy);
-            policy.incrementVersion();
-            getUserDataLocked(userId).policies.add(policy);
+            persistedPolicy = policy.toBuilder().setVersion(policy.getVersion() + 1).build();
+            getUserDataLocked(userId).policies.add(persistedPolicy);
             mSupervisionSettings.saveUserData();
             SupervisionManager.invalidateGetPoliciesCache();
         }
 
         executeOnServiceThread(
                 () -> {
-                    applyPolicy(userId, policy);
-                    dispatchSupervisionEvent(userId, listener -> listener.onPolicyChanged(policy));
+                    applyPolicy(userId, persistedPolicy);
+                    handlePolicyUpdateNotification(userId, persistedPolicy);
+                    dispatchSupervisionEvent(
+                            userId, listener -> listener.onPolicyChanged(persistedPolicy));
                 });
     }
 
@@ -447,7 +628,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
      */
     @Override
     public boolean hasValidRecoveryMethod(int userId) {
-        if (!Flags.enableSupervisionSettingsUiUpdates()) {
+        if (!areAllRequiredServicesAvailable()) {
             return false;
         }
         List<ResolveInfo> activities = querySupervisionApprovalActivities(userId);
@@ -461,14 +642,36 @@ public class SupervisionService extends ISupervisionManager.Stub {
         if (!Flags.enableSupervisionManagerPolicyApis()) {
             return;
         }
+        final List<Policy> policiesToClear;
         synchronized (getLockObject()) {
             SupervisionUserData data = getUserDataLocked(userId);
             if (data.policies.isEmpty()) {
                 return;
             }
+            policiesToClear = data.policies.getPolicies();
             data.policies.clear();
             mSupervisionSettings.saveUserData();
             SupervisionManager.invalidateGetPoliciesCache();
+        }
+        if (Flags.enableSupervisionPackageUsageApis()) {
+            for (Policy policy : policiesToClear) {
+                switch (policy) {
+                    case PackageUsagePolicy pp -> clearPackageUsagePolicy(userId, pp);
+                    default -> {} // No teardown needed for other policy types.
+                }
+            }
+        }
+    }
+
+    private void clearPackageUsagePolicy(@UserIdInt int userId, PackageUsagePolicy policy) {
+        String packageName = policy.getPackageName();
+        int type = policy.getType();
+        switch (type) {
+            case PackageUsagePolicy.TYPE_TIME_LIMIT -> {
+                mUsageStatsManagerInternal.removeAppUsageLimit(
+                        userId, packageName, SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
+            }
+            default -> {} // Not needed for other package usage policy types.
         }
     }
 
@@ -486,24 +689,21 @@ public class SupervisionService extends ISupervisionManager.Stub {
             case PackageUsagePolicy.TYPE_BLOCKED -> {
                 if (Flags.enableSupervisionPackageUsageApis()) {
                     setPackageSuspendedForUser(userId, packageName, false);
+                    mUsageStatsManagerInternal.removeAppUsageLimit(
+                            userId, packageName, SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
                 }
                 setApplicationHiddenForUser(userId, packageName, true);
-                enablePendingNotificationStateLocked(userId, policy);
             }
             case PackageUsagePolicy.TYPE_ALLOWED -> {
                 if (Flags.enableSupervisionPackageUsageApis()) {
                     setPackageSuspendedForUser(userId, packageName, false);
+                    mUsageStatsManagerInternal.removeAppUsageLimit(
+                            userId, packageName, SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
                 }
                 setApplicationHiddenForUser(userId, packageName, false);
-                enablePendingNotificationStateLocked(userId, policy);
             }
-            case PackageUsagePolicy.TYPE_TIME_LIMIT -> {
-                if (Flags.enableSupervisionPackageUsageApis()) {
-                    setApplicationHiddenForUser(userId, packageName, false);
-                    // TODO(b/482425646): Only suspend the package when limit is reached.
-                    setPackageSuspendedForUser(userId, packageName, true);
-                }
-            }
+            case PackageUsagePolicy.TYPE_TIME_LIMIT ->
+                    applyTimeLimitPolicy(userId, packageName, policy);
             default ->
                     Slogf.w(
                             SupervisionLog.TAG,
@@ -513,8 +713,83 @@ public class SupervisionService extends ISupervisionManager.Stub {
         }
     }
 
-    private void enablePendingNotificationStateLocked(
-            @UserIdInt int userId, PackageUsagePolicy policy) {
+    private void applyTimeLimitPolicy(
+            @UserIdInt int userId, String packageName, PackageUsagePolicy policy) {
+        if (!Flags.enableSupervisionPackageUsageApis()) {
+            return;
+        }
+        setApplicationHiddenForUser(userId, packageName, false);
+        Duration timeLimit = policy.getTimeLimit();
+        if (timeLimit == null) {
+            setPackageSuspendedForUser(userId, packageName, false);
+            mUsageStatsManagerInternal.removeAppUsageLimit(
+                    userId, packageName, SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
+            return;
+        }
+
+        long timeLimitMillis = timeLimit.toMillis();
+        long dailyUsageMillis = mUsageStatsManagerInternal.getDailyUsageMillis(userId, packageName);
+        long remainingMillis = timeLimitMillis - dailyUsageMillis;
+
+        boolean limitReached = remainingMillis <= LIMIT_REACHED_MS;
+        boolean warningReached = !limitReached && remainingMillis <= WARNING_THRESHOLD_MS;
+
+        setPackageSuspendedForUser(userId, packageName, limitReached);
+
+        try {
+            if (limitReached) {
+                mUsageStatsManagerInternal.removeAppUsageLimit(
+                        userId, packageName, SupervisionManager.SUPERVISION_SYSTEM_ENTITY);
+            } else {
+                mUsageStatsManagerInternal.addAppUsageLimit(
+                        userId,
+                        packageName,
+                        timeLimitMillis,
+                        SupervisionManager.SUPERVISION_SYSTEM_ENTITY,
+                        timeLimitMillis > WARNING_THRESHOLD_MS
+                                ? new long[] {LIMIT_REACHED_MS, WARNING_THRESHOLD_MS}
+                                : new long[] {LIMIT_REACHED_MS});
+            }
+        } catch (IllegalArgumentException e) {
+            Slogf.e(SupervisionLog.TAG, "Failed to apply app usage limit", e);
+        }
+
+        if (warningReached) {
+            if (mNotificationHelper != null) {
+                mNotificationHelper.postApplicationTimeLimitWarningNotification(
+                        userId, packageName, Duration.ofMillis(remainingMillis));
+            }
+        }
+    }
+
+    private void handlePolicyUpdateNotification(@UserIdInt int userId, @NonNull Policy policy) {
+        switch (policy) {
+            case PackageUsagePolicy pp -> handlePackageUsagePolicyNotification(userId, pp);
+            default -> {} // No notification needed for other policy types.
+        }
+    }
+
+    private void handlePackageUsagePolicyNotification(
+            @UserIdInt int userId, @NonNull PackageUsagePolicy policy) {
+        int type = policy.getType();
+        switch (type) {
+            case PackageUsagePolicy.TYPE_BLOCKED, PackageUsagePolicy.TYPE_ALLOWED ->
+                    enablePendingNotificationState(userId, policy);
+            case PackageUsagePolicy.TYPE_TIME_LIMIT -> {
+                if (!Flags.enableSupervisionPackageUsageApis()) {
+                    return;
+                }
+                Duration timeLimit = policy.getTimeLimit();
+                if (timeLimit != null && mNotificationHelper != null) {
+                    mNotificationHelper.postApplicationTimeLimitSetNotification(
+                            userId, policy.getPackageName(), timeLimit);
+                }
+            }
+            default -> {}
+        }
+    }
+
+    private void enablePendingNotificationState(@UserIdInt int userId, PackageUsagePolicy policy) {
         synchronized (getLockObject()) {
             PolicyData policyData = getUserDataLocked(userId).policies.get(policy.getPolicyKey());
             if (policyData != null) {
@@ -526,20 +801,24 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @Override
     public List<ResolveInfo> querySupervisionApprovalActivities(int userId) {
         checkCallAuthorization(isCallerSystem());
-
         if (UserHandle.getUserId(Binder.getCallingUid()) != userId) {
             enforcePermission(INTERACT_ACROSS_USERS);
         }
 
+        if (!areAllRequiredServicesAvailable()) {
+            return List.of();
+        }
+
         UserHandle userHandle = UserHandle.of(userId);
 
+        // Use a user-scoped PackageManager to query activities available to the target user.
         PackageManager packageManager =
                 mInjector
                         .context
                         .createContextAsUser(userHandle, /* flags= */ 0)
                         .getPackageManager();
         List<String> supervisionPackages =
-                mInjector.getRoleHoldersAsUser(ROLE_SUPERVISION, userHandle);
+                mRoleManager.getRoleHoldersAsUser(ROLE_SUPERVISION, userHandle);
 
         Intent intent = new Intent(SupervisionManager.ACTION_CONFIRM_SUPERVISION_APPROVAL);
         List<ResolveInfo> availableMethods = new ArrayList<>();
@@ -551,28 +830,41 @@ public class SupervisionService extends ISupervisionManager.Stub {
             availableMethods.addAll(resolveInfo);
         }
 
-        // Sort alphabetically by label loaded using the user-specific package manager
-        availableMethods.sort(
-                Comparator.comparing(ri -> ri.loadLabel(packageManager), CharSequence::compare));
-
         return availableMethods;
     }
 
     private void setApplicationHiddenForUser(
             @UserIdInt int userId, String packageName, boolean hidden) {
-        DevicePolicyManagerInternal dpmi = mInjector.getDpmInternal();
-        if (dpmi != null) {
-            dpmi.setApplicationHiddenBySystem(
-                    SupervisionManager.SUPERVISION_SYSTEM_ENTITY, packageName, userId, hidden);
-        }
+        mDpmInternal.setApplicationHiddenBySystem(
+                SupervisionManager.SUPERVISION_SYSTEM_ENTITY, packageName, userId, hidden);
     }
 
     private void setPackageSuspendedForUser(
             @UserIdInt int userId, String packageName, boolean suspended) {
-        PackageManagerInternal pmi = mInjector.getPackageManagerInternal();
-        if (pmi != null) {
-            pmi.setPackagesSuspendedByAdmin(userId, new String[] {packageName}, suspended);
+        SuspendDialogInfo dialogInfo = null;
+        if (suspended) {
+            dialogInfo =
+                    new SuspendDialogInfo.Builder()
+                            .setTitle(
+                                    mInjector.context.getString(
+                                            R.string.supervision_suspended_app_dialog_title))
+                            .setMessage(
+                                    mInjector.context.getString(
+                                            R.string
+                                                    .supervision_suspended_app_time_limits_dialog_message))
+                            .setNeutralButtonAction(SuspendDialogInfo.BUTTON_ACTION_MORE_DETAILS)
+                            .setNeutralButtonText(
+                                    mInjector.context.getString(
+                                            R.string
+                                                    .supervision_suspended_app_time_limits_dialog_button))
+                            .build();
         }
+        mPackageManagerInternal.setPackagesSuspendedBySystemEntity(
+                userId,
+                new String[] {packageName},
+                suspended,
+                SupervisionManager.SUPERVISION_SYSTEM_ENTITY,
+                dialogInfo);
     }
 
     private void validatePolicyLocked(@UserIdInt int userId, @NonNull Policy policy) {
@@ -598,84 +890,14 @@ public class SupervisionService extends ISupervisionManager.Stub {
         }
     }
 
-    private void postApplicationHiddenNotification(
-            @UserIdInt int userId, String packageName, boolean hidden) {
-        String title = mInjector.context.getString(R.string.supervision_blocked_app_title);
-        CharSequence appLabel;
-        try {
-            PackageManager pm = mInjector.getPackageManager();
-            appLabel =
-                    pm.getApplicationInfoAsUser(
-                                    packageName,
-                                    PackageManager.MATCH_UNINSTALLED_PACKAGES,
-                                    UserHandle.of(userId))
-                            .loadLabel(pm);
-        } catch (PackageManager.NameNotFoundException e) {
-            Slogf.e(
-                    SupervisionLog.TAG,
-                    "postApplicationHiddenNotification: package not found " + packageName);
-            // Package is uninstalled, just skip the notification.
-            return;
-        }
-
-        String text =
-                mInjector.context.getString(
-                        hidden
-                                ? R.string.supervision_blocked_app_content
-                                : R.string.supervision_unblocked_app_content,
-                        appLabel);
-
-        final Intent intent =
-                hidden
-                        ? new Intent(Settings.ACTION_SUPERVISION_SETTINGS)
-                                .setPackage(SETTINGS_PACKAGE_NAME)
-                        : mInjector.getPackageManager().getLaunchIntentForPackage(packageName);
-
-        final Bundle extras = new Bundle();
-        extras.putString(
-                Notification.EXTRA_SUBSTITUTE_APP_NAME,
-                mInjector.context.getString(R.string.notification_channel_parental_controls));
-        final Notification notification =
-                new Notification.Builder(
-                                mInjector.context, SystemNotificationChannels.PARENTAL_CONTROLS)
-                        .setSmallIcon(R.drawable.ic_account_child_invert)
-                        .setTicker(title)
-                        .setColor(
-                                mInjector.context.getColor(
-                                        R.color.system_notification_accent_color))
-                        .setContentTitle(title)
-                        .setContentText(text)
-                        .setContentIntent(createActivityPendingIntent(intent, userId))
-                        .setExtras(extras)
-                        .build();
-        mInjector
-                .getNotificationManager()
-                .notifyAsUser(
-                        /* tag= */ packageName, /* id= */ 0, notification, UserHandle.of(userId));
-    }
-
-    private PendingIntent createActivityPendingIntent(Intent intent, int userId) {
-        if (intent == null) {
-            return null;
-        }
-        return PendingIntent.getActivityAsUser(
-                mInjector.context,
-                /* requestCode= */ 0,
-                intent,
-                PendingIntent.FLAG_IMMUTABLE,
-                /* options= */ null,
-                UserHandle.of(userId));
-    }
-
     @Override
     public List<UserInfo> getUsersThatRequirePlatformCredential() {
-        if (!Flags.enableSupervisionSettingsUiUpdates()) {
+        if (!areAllRequiredServicesAvailable()) {
             return List.of();
         }
         List<UserInfo> users =
-                mInjector
-                        .getUserManagerInternal()
-                        .getUsers(UserManagerInternal.USER_FILTER_WITH_ALL_COMPLETE_USERS);
+                mUserManagerInternal.getUsers(
+                        UserManagerInternal.USER_FILTER_WITH_ALL_COMPLETE_USERS);
         return users.stream().filter(this::doesUserRequirePlatformCredential).toList();
     }
 
@@ -690,7 +912,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
             return false;
         }
         List<String> roleHolders =
-                mInjector.getRoleHoldersAsUser(ROLE_SUPERVISION, UserHandle.of(userInfo.id));
+                mRoleManager.getRoleHoldersAsUser(ROLE_SUPERVISION, UserHandle.of(userInfo.id));
         List<String> packagesWithSupervisionApprovalActivities =
                 querySupervisionApprovalActivities(userInfo.id).stream()
                         .map(resolveInfo -> resolveInfo.activityInfo.packageName)
@@ -706,10 +928,11 @@ public class SupervisionService extends ISupervisionManager.Stub {
      * <p>This excludes the system and main user(s) as those users are created by default.
      */
     private boolean hasNonTestDefaultUsers() {
-        UserManagerInternal userManager = mInjector.getUserManagerInternal();
         // Headless system user mode has two default users: system and main/primary users.
-        int numOfDefaultUsers = userManager.isHeadlessSystemUserMode() ? 2 : 1;
-        List<UserInfo> users = userManager.getUsers(true);
+        int numOfDefaultUsers = mUserManagerInternal.isHeadlessSystemUserMode() ? 2 : 1;
+        List<UserInfo> users =
+                mUserManagerInternal.getUsers(
+                        UserManagerInternal.USER_FILTER_WITH_ALL_COMPLETE_USERS);
         return users.stream().filter(user -> !user.isForTesting()).count() > numOfDefaultUsers;
     }
 
@@ -741,11 +964,10 @@ public class SupervisionService extends ISupervisionManager.Stub {
                     "bypassingRoleQualification: " + mAllowBypassingSupervisionRoleQualification);
             pw.println();
 
-            List<UserInfo> users = mInjector.getUserManagerInternal().getUsers(false);
+            List<UserInfo> users =
+                    mUserManagerInternal.getUsers(UserManagerInternal.USER_FILTER_WITH_DYING_USERS);
             synchronized (getLockObject()) {
-                if (Flags.enableSupervisionManagerPolicyApis()) {
-                    mSupervisionSettings.dump(pw);
-                }
+                mSupervisionSettings.dump(pw);
                 for (var user : users) {
                     getUserDataLocked(user.id).dump(pw);
                     pw.println();
@@ -754,23 +976,15 @@ public class SupervisionService extends ISupervisionManager.Stub {
         }
     }
 
-    /**
-     * Upgrades supervision settings from an older version. This is a one-way migration.
-     *
-     * @return {@code true} if the upgrade was successful.
-     */
-    private boolean doUpgrade(int fromVersion, int toVersion) {
-        // Perform upgrade without holding the lock
-        if (!mInjector.areAllRequiredServicesAvailable()) {
-            Slogf.e(
-                    SupervisionLog.TAG,
-                    "Cannot perform upgrade, required services are not available.");
-            return false;
-        }
-
+    /** Upgrades supervision settings from an older version. This is a one-way migration. */
+    private void doUpgrade(int fromVersion, int toVersion) {
         final Context context = mInjector.context;
-        return new SupervisionPolicyMigrator(
-                        context, mInjector.getUserManagerInternal(), mInjector.getDpmInternal())
+        new SupervisionPolicyMigrator(
+                        context,
+                        mUserManagerInternal,
+                        mDpmInternal,
+                        mPackageManagerInternal,
+                        mRoleManager)
                 .upgrade(fromVersion, toVersion);
     }
 
@@ -781,34 +995,135 @@ public class SupervisionService extends ISupervisionManager.Stub {
      * date. It then registers listeners needed for supervision functionality.
      */
     private void onBootCompleted() {
-        final int fromVersion;
-        final int toVersion = SupervisionSettings.VERSION;
+        registerStatsPullAtomCallback();
+        if (Flags.enableSupervisionManagerPolicyApis()) {
+            final int fromVersion;
+            final int toVersion = SupervisionSettings.getTargetVersion();
 
-        synchronized (getLockObject()) {
-            fromVersion = mSupervisionSettings.getVersion();
-        }
+            synchronized (getLockObject()) {
+                fromVersion = mSupervisionSettings.getVersion();
+            }
 
-        if (fromVersion < toVersion) {
-            // The lock is released before calling doUpgrade and re-acquired after. This is a
-            // non-obvious but important pattern to avoid holding locks for long-running
-            // operations.
-            final boolean success = doUpgrade(fromVersion, toVersion);
-            if (success) {
+            if (fromVersion < toVersion) {
+                // The lock is released before calling doUpgrade and re-acquired after. This is a
+                // non-obvious but important pattern to avoid holding locks for long-running
+                // operations.
+                doUpgrade(fromVersion, toVersion);
                 synchronized (getLockObject()) {
                     mSupervisionSettings.setVersion(toVersion);
                     mSupervisionSettings.saveUserData();
                 }
             }
         }
+    }
 
+    private void onUserStarting(@NonNull TargetUser user) {
+        executeOnServiceThread(
+                () -> {
+                    updateSupervisionRoleHolders(user.getUserIdentifier());
+                    if (!user.isPreCreated()) {
+                        syncStateWithDevicePolicyManager(user.getUserIdentifier());
+                    }
+                    maybeApplyUserRestrictionsFor(user.getUserHandle());
+                });
+    }
+
+    private void onUserUnlocked(@NonNull TargetUser user) {
+        if (Flags.enableSupervisionPackageUsageApis()) {
+            executeOnServiceThread(
+                    () -> {
+                        Slogf.i(
+                                SupervisionLog.TAG,
+                                "[onUserUnlocked] Applying policies on user unlock for user %d",
+                                user.getUserIdentifier());
+                        checkAndApplyAppUsageForUser(user.getUserIdentifier());
+                    });
+        }
+    }
+
+    /** Returns true if all services that SupervisionService depends on are available. */
+    private boolean areAllRequiredServicesAvailable() {
+        if (!mServiceReady) {
+            Slogf.w(SupervisionLog.TAG, "Required services are not available.");
+        }
+        return mServiceReady;
+    }
+
+    /**
+     * Called when system services are ready.
+     *
+     * <p>This assigns the required services and registers listeners needed for supervision
+     * functionality.
+     */
+    private void onSystemServicesReady() {
+        mPackageManager = mInjector.getPackageManager();
+        mPackageManagerInternal = mInjector.getPackageManagerInternal();
+        mRoleManager = mInjector.getRoleManager();
+        mUserManagerInternal = mInjector.getUserManagerInternal();
+        mAppBindingService = mInjector.getAppBindingService();
+        mDpmInternal = mInjector.getDpmInternal();
+        mKeyguardManager = mInjector.getKeyguardManager();
+        mNotificationManager = mInjector.getNotificationManager();
+        mStatsManager = mInjector.getStatsManager();
+        mDevicePolicyManager = mInjector.getDevicePolicyManager();
+        mUsageStatsManagerInternal = mInjector.getUsageStatsManagerInternal();
+
+        if (mPackageManager != null
+                && mPackageManagerInternal != null
+                && mRoleManager != null
+                && mUserManagerInternal != null
+                && mAppBindingService != null
+                && mDpmInternal != null
+                && mKeyguardManager != null
+                && mNotificationManager != null
+                && mStatsManager != null
+                && mDevicePolicyManager != null
+                && mUsageStatsManagerInternal != null) {
+            mServiceReady = true;
+            mNotificationHelper =
+                    new SupervisionNotificationHelper(mInjector.context, mNotificationManager);
+            registerListenersOnServiceReady();
+            executeOnServiceThread(SupervisionManager::invalidateGetPoliciesCache);
+        } else {
+            Slogf.e(
+                    SupervisionLog.TAG,
+                    "Required services are not available after PHASE_SYSTEM_SERVICES_READY.");
+        }
+    }
+
+    /** Registers listeners that depend on other system services. */
+    private void registerListenersOnServiceReady() {
+        mRoleObserver.register();
+        mUserLifecycleListener.register();
         mPackageMonitor.register(
                 mInjector.context,
                 mServiceThreadHandler.getLooper(),
                 UserHandle.ALL,
                 /* externalStorage= */ false);
+
+        registerProfileOwnerListener();
+        if (Flags.enableSupervisionPackageUsageApis()) {
+            mUsageStatsManagerInternal.registerAppUsageLimitListener(
+                    SupervisionManager.SUPERVISION_SYSTEM_ENTITY, mAppUsageLimitListener);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void registerProfileOwnerListener() {
+        IntentFilter poIntentFilter = new IntentFilter();
+        poIntentFilter.addAction(DevicePolicyManager.ACTION_PROFILE_OWNER_CHANGED);
+        poIntentFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY);
+        mInjector.context.registerReceiverForAllUsers(
+                new ProfileOwnerBroadcastReceiver(),
+                poIntentFilter,
+                /* broadcastPermission= */ null,
+                /* scheduler= */ null);
     }
 
     private Object getLockObject() {
+        if (Flags.appBindingServiceRefinement()) {
+            LockGuard.guard(LockGuard.INDEX_SUPERVISION);
+        }
         return mLockDoNoUseDirectly;
     }
 
@@ -816,6 +1131,14 @@ public class SupervisionService extends ISupervisionManager.Stub {
     @GuardedBy("getLockObject()")
     SupervisionUserData getUserDataLocked(@UserIdInt int userId) {
         return mSupervisionSettings.getUserData(userId);
+    }
+
+    @GuardedBy("getLockObject()")
+    private void requireSupervisionEnabledLocked(@UserIdInt int userId) {
+        SupervisionUserData data = getUserDataLocked(userId);
+        if (!data.supervisionEnabled) {
+            throw new IllegalStateException("Supervision is disabled for user " + userId);
+        }
     }
 
     /**
@@ -843,7 +1166,8 @@ public class SupervisionService extends ISupervisionManager.Stub {
                     updateWebContentFilters(userId, true);
                     dispatchSupervisionEvent(
                             userId, listener -> listener.onSetSupervisionEnabled(userId, true));
-                    maybeApplyUserRestrictionsFor(UserHandle.of(userId));
+                    maybeApplyUserRestrictionsFor(
+                            UserHandle.of(userId), /* forceReapplyDevSettingsRestriction= */ true);
                 });
     }
 
@@ -855,19 +1179,16 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
         Binder.withCleanCallingIdentity(
                 () -> {
+                    stopAllSupervisionSessions(userId);
                     updateWebContentFilters(userId, false);
                     clearAllDevicePoliciesAndSuspendedPackages(userId);
                     dispatchSupervisionEvent(
                             userId,
                             new SupervisionAppEvent(
                                     listener -> listener.onSetSupervisionEnabled(userId, false),
-                                    packageName -> removeSupervisionRoleHolder(userId, packageName)
-                            ));
-                    AppBindingService abs = mInjector.getAppBindingService();
-                    if (abs != null) {
-                        abs.unbindAndRemoveInvalidConnections(
-                                userId, SupervisionAppServiceFinder.class);
-                    }
+                                    packageName ->
+                                            removeSupervisionRoleHolder(
+                                                    UserHandle.of(userId), packageName)));
                     clearAllPolicies(userId);
                 });
     }
@@ -878,11 +1199,8 @@ public class SupervisionService extends ISupervisionManager.Stub {
                     updateWebContentFilters(userId, false);
                     dispatchSupervisionEvent(
                             userId, listener -> listener.onSetSupervisionEnabled(userId, false));
-                    AppBindingService abs = mInjector.getAppBindingService();
-                    if (abs != null) {
-                        abs.unbindAndRemoveInvalidConnections(
-                                userId, SupervisionAppServiceFinder.class);
-                    }
+                    mAppBindingService.unbindAndRemoveInvalidConnections(
+                            userId, SupervisionAppServiceFinder.class);
                     clearAllDevicePoliciesAndSuspendedPackages(userId);
                     clearAllPolicies(userId);
                 });
@@ -890,6 +1208,10 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
     private void executeOnServiceThread(Runnable runnable) {
         mServiceThreadHandler.post(runnable);
+    }
+
+    private void executeOnServiceThreadDelayed(Runnable runnable, long delayMillis) {
+        mServiceThreadHandler.postDelayed(runnable, delayMillis);
     }
 
     private void dispatchSupervisionEvent(
@@ -915,22 +1237,16 @@ public class SupervisionService extends ISupervisionManager.Stub {
         listeners.forEach(action.event);
     }
 
-    private void dispatchSupervisionAppServiceEvent(@UserIdInt int userId,
-            SupervisionAppEvent action) {
-        AppBindingService abs = mInjector.getAppBindingService();
-        if (abs == null) {
-            Slogf.e(SupervisionLog.TAG, "AppBindingService is not available.");
-            return;
-        }
-
-        abs.dispatchAppServiceEvent(
+    private void dispatchSupervisionAppServiceEvent(
+            @UserIdInt int userId, SupervisionAppEvent action) {
+        mAppBindingService.dispatchAppServiceEvent(
                 SupervisionAppServiceFinder.class,
                 userId,
                 connection -> onAppServiceConnection(connection, action));
     }
 
-    private void onAppServiceConnection(AppServiceConnection connection,
-            SupervisionAppEvent action) {
+    private void onAppServiceConnection(
+            AppServiceConnection connection, SupervisionAppEvent action) {
         if (connection == null) {
             if (DEBUG) {
                 Slogf.i(SupervisionLog.TAG, "AppService connection is null.");
@@ -938,8 +1254,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
             return;
         }
 
-        ISupervisionListener binder =
-                (ISupervisionListener) connection.getServiceBinder();
+        ISupervisionListener binder = (ISupervisionListener) connection.getServiceBinder();
         String target = connection.getPackageName();
         if (binder == null) {
             if (DEBUG) {
@@ -950,10 +1265,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
             }
         } else {
             if (DEBUG) {
-                Slogf.i(
-                        SupervisionLog.TAG,
-                        "Connected to SupervisionAppService in %s",
-                        target);
+                Slogf.i(SupervisionLog.TAG, "Connected to SupervisionAppService in %s", target);
             }
             action.event.accept(binder);
         }
@@ -963,61 +1275,69 @@ public class SupervisionService extends ISupervisionManager.Stub {
     }
 
     private void clearAllDevicePoliciesAndSuspendedPackages(@UserIdInt int userId) {
-        if (!Flags.enableRemovePoliciesOnSupervisionDisable()) {
-            return;
-        }
-
         enforcePermission(MANAGE_ROLE_HOLDERS);
         UserHandle user = UserHandle.of(userId);
-        List<String> supervisionPackages = mInjector.getRoleHoldersAsUser(ROLE_SUPERVISION, user);
+        List<String> supervisionPackages =
+                mRoleManager.getRoleHoldersAsUser(ROLE_SUPERVISION, user);
         List<String> systemSupervisionPackage =
-                mInjector.getRoleHoldersAsUser(ROLE_SYSTEM_SUPERVISION, user);
+                mRoleManager.getRoleHoldersAsUser(ROLE_SYSTEM_SUPERVISION, user);
 
         Set<String> allSupervisionPackages = new HashSet<>(supervisionPackages);
         allSupervisionPackages.addAll(systemSupervisionPackage);
 
         clearSuspendedPackagesFor(userId, allSupervisionPackages);
+        if (Flags.enableSupervisionPackageUsageApis()) {
+            mPackageManagerInternal.unsuspendForSuspendingPackage(
+                    SupervisionManager.SUPERVISION_SYSTEM_ENTITY, userId, userId);
+        }
         if (!Flags.removeRoleAfterEventDispatch()) {
             removeSupervisionRoleHolders(user, supervisionPackages);
         }
 
-        DevicePolicyManagerInternal dpmi = mInjector.getDpmInternal();
-        if (dpmi != null) {
-            // Ideally all policy removals would be done atomically in a single call, but there
-            // isn't a good way to handle that right now so they will be done separately.
-            // It is currently safe to separate them because no restrictions are set by the
-            // system entity when supervision role holders are present anyway.
-            dpmi.removePoliciesForAdmins(userId, new ArrayList<>(allSupervisionPackages));
-            // We're only setting local policies for now, but if we ever were to add a global policy
-            // we should also clear that here, if there are no longer any users with supervision
-            // enabled.
-            dpmi.removeLocalPoliciesForSystemEntities(userId, SYSTEM_ENTITIES);
-        }
+        // Ideally all policy removals would be done atomically in a single call, but there
+        // isn't a good way to handle that right now so they will be done separately.
+        // It is currently safe to separate them because no restrictions are set by the
+        // system entity when supervision role holders are present anyway.
+        mDpmInternal.removePoliciesForAdmins(userId, new ArrayList<>(allSupervisionPackages));
+        // We're only setting local policies for now, but if we ever were to add a global policy
+        // we should also clear that here, if there are no longer any users with supervision
+        // enabled.
+        mDpmInternal.removeLocalPoliciesForSystemEntities(userId, SYSTEM_ENTITIES);
     }
 
     private void clearSuspendedPackagesFor(int userId, Collection<String> supervisionPackages) {
-        PackageManagerInternal pmi = mInjector.getPackageManagerInternal();
-        if (pmi != null) {
-            for (String packageName : supervisionPackages) {
-                pmi.unsuspendForSuspendingPackage(packageName, userId, userId);
-            }
+        for (String packageName : supervisionPackages) {
+            mPackageManagerInternal.unsuspendForSuspendingPackage(packageName, userId, userId);
         }
-    }
-
-    private void removeSupervisionRoleHolder(@UserIdInt int userId, String packageName) {
-        mInjector.removeRoleHoldersAsUser(ROLE_SUPERVISION, packageName,
-                UserHandle.of(userId));
     }
 
     private void removeSupervisionRoleHolders(UserHandle user, List<String> supervisionPackages) {
         for (String packageName : supervisionPackages) {
-            mInjector.removeRoleHoldersAsUser(ROLE_SUPERVISION, packageName, user);
+            removeSupervisionRoleHolder(user, packageName);
         }
+    }
+
+    private void removeSupervisionRoleHolder(UserHandle user, String packageName) {
+        mRoleManager.removeRoleHolderAsUser(
+                ROLE_SUPERVISION,
+                packageName,
+                RoleManager.MANAGE_HOLDERS_FLAG_DONT_KILL_APP,
+                user,
+                mInjector.context.getMainExecutor(),
+                success -> {
+                    if (!success) {
+                        Slogf.e(
+                                SupervisionLog.TAG,
+                                "Failed to remove role %s for %s",
+                                packageName,
+                                ROLE_SUPERVISION);
+                    }
+                });
     }
 
     private void maybeApplyUserRestrictions() {
         List<UserInfo> users =
-                mInjector.getUserManagerInternal().getUsers(/* excludeDying= */ false);
+                mUserManagerInternal.getUsers(UserManagerInternal.USER_FILTER_WITH_DYING_USERS);
 
         for (var user : users) {
             maybeApplyUserRestrictionsFor(user.getUserHandle());
@@ -1025,20 +1345,70 @@ public class SupervisionService extends ISupervisionManager.Stub {
     }
 
     private void maybeApplyUserRestrictionsFor(@NonNull UserHandle user) {
-        DevicePolicyManagerInternal dpmi = mInjector.getDpmInternal();
-        if (dpmi != null) {
-            boolean enabled = shouldApplyFactoryResetRestriction(user);
-            dpmi.setUserRestrictionForUser(
-                    SupervisionManager.SUPERVISION_SYSTEM_ENTITY,
-                    UserManager.DISALLOW_FACTORY_RESET,
-                    enabled,
-                    user.getIdentifier());
+        maybeApplyUserRestrictionsFor(user, /* forceReapplyDevSettingsRestriction= */ false);
+    }
+
+    /**
+     * Re-applies applicable default supervision user restrictions to the given user.
+     *
+     * <p>The Developer Options restriction is special in that it is sticky once released. It should
+     * only be re-applied if the user manually disables Developer Options or it is right after
+     * supervision is enabled.
+     */
+    private void maybeApplyUserRestrictionsFor(
+            @NonNull UserHandle user, boolean forceReapplyDevSettingsRestriction) {
+        if (!Flags.enableSupervisionSettingsSessionUpdates()) {
+            applyFactoryResetRestrictionFor(user);
+            return;
         }
+
+        int userId = user.getIdentifier();
+        boolean isSupervised = isSupervisionEnabledForUser(userId);
+        UserInfo userInfo = mUserManagerInternal.getUserInfo(userId);
+        boolean isAdmin = userInfo != null && userInfo.isAdmin();
+
+        for (String restriction : UserRestrictionsUtils.getDefaultSupervisionRestrictions()) {
+            boolean enabled = isSupervised;
+
+            if (UserManager.DISALLOW_FACTORY_RESET.equals(restriction)) {
+                enabled = enabled && hasValidRecoveryMethod(userId);
+            } else if (Flags.enableDevOptionsRestrictionOverride()
+                    && UserManager.DISALLOW_DEBUGGING_FEATURES.equals(restriction)) {
+                boolean isDevSettingsEnabled =
+                        Settings.Global.getInt(
+                                        mInjector.context.getContentResolver(),
+                                        Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+                                        0)
+                                != 0;
+                enabled = enabled && (forceReapplyDevSettingsRestriction || !isDevSettingsEnabled);
+            }
+
+            if (UserRestrictionsUtils.isMainUserOnly(restriction) && !isAdmin) {
+                continue;
+            }
+
+            setUserRestrictionInternal(userId, restriction, enabled);
+        }
+    }
+
+    private void applyFactoryResetRestrictionFor(@NonNull UserHandle user) {
+        boolean enabled = shouldApplyFactoryResetRestriction(user);
+        mDpmInternal.setUserRestrictionForUser(
+                SupervisionManager.SUPERVISION_SYSTEM_ENTITY,
+                UserManager.DISALLOW_FACTORY_RESET,
+                enabled,
+                user.getIdentifier());
+    }
+
+    private void setUserRestrictionInternal(
+            @UserIdInt int userId, @NonNull String restriction, boolean enabled) {
+        mDpmInternal.setUserRestrictionForUser(
+                SupervisionManager.SUPERVISION_SYSTEM_ENTITY, restriction, enabled, userId);
     }
 
     private boolean shouldApplyFactoryResetRestriction(@NonNull UserHandle user) {
         List<String> supervisionRoleHolders =
-                mInjector.getRoleHoldersAsUser(ROLE_SUPERVISION, user);
+                mRoleManager.getRoleHoldersAsUser(ROLE_SUPERVISION, user);
         @UserIdInt int userId = user.getIdentifier();
 
         synchronized (getLockObject()) {
@@ -1066,20 +1436,9 @@ public class SupervisionService extends ISupervisionManager.Stub {
     }
 
     private void updateContentFilterSetting(@UserIdInt int userId, boolean enabled, String key) {
-        try {
-            final ContentResolver contentResolver = mInjector.context.getContentResolver();
-            if (Flags.enableSupervisionSettingsUiUpdates()) {
-                if (!enabled) {
-                    Settings.Secure.putIntForUser(contentResolver, key, 0, userId);
-                }
-            } else {
-                final int value = Settings.Secure.getIntForUser(contentResolver, key, userId);
-                if (!enabled || value != 1) {
-                    Settings.Secure.putIntForUser(contentResolver, key, value * -1, userId);
-                }
-            }
-        } catch (Settings.SettingNotFoundException ignored) {
-            // Ignore the exception and do not change the value as no value has been set.
+        final ContentResolver contentResolver = mInjector.context.getContentResolver();
+        if (!enabled) {
+            Settings.Secure.putIntForUser(contentResolver, key, 0, userId);
         }
     }
 
@@ -1091,9 +1450,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
      * #setSupervisionEnabledForUser} method.
      */
     private void syncStateWithDevicePolicyManager(@UserIdInt int userId) {
-        final DevicePolicyManagerInternal dpmInternal = mInjector.getDpmInternal();
-        final ComponentName po =
-                dpmInternal != null ? dpmInternal.getProfileOwnerAsUser(userId) : null;
+        final ComponentName po = mDpmInternal.getProfileOwnerAsUser(userId);
 
         if (po != null && po.getPackageName().equals(getSystemSupervisionPackage())) {
             setSupervisionEnabledForUserInternal(userId, true, getSystemSupervisionPackage());
@@ -1167,6 +1524,13 @@ public class SupervisionService extends ISupervisionManager.Stub {
         checkCallAuthorization(isCallerSystem() || hasCallingPermission(MANAGE_SUPERVISION));
     }
 
+    private void enforceCallerCanRegisterListener() {
+        checkCallAuthorization(
+                isCallerSystem()
+                        || hasCallingPermission(QUERY_USERS)
+                        || hasCallingPermission(MANAGE_USERS));
+    }
+
     /**
      * Updates the cache of supervision role holders for a given user and returns the ones that were
      * removed.
@@ -1177,12 +1541,12 @@ public class SupervisionService extends ISupervisionManager.Stub {
     private List<String> updateSupervisionRoleHolders(@UserIdInt int userId) {
         List<String> allSupervisionRoleHolders =
                 new ArrayList<String>(
-                        mInjector.getRoleHoldersAsUser(
+                        mRoleManager.getRoleHoldersAsUser(
                                 ROLE_SYSTEM_SUPERVISION, UserHandle.of(userId)));
 
         List<String> supervisionRoleHolders =
                 new ArrayList<String>(
-                        mInjector.getRoleHoldersAsUser(ROLE_SUPERVISION, UserHandle.of(userId)));
+                        mRoleManager.getRoleHoldersAsUser(ROLE_SUPERVISION, UserHandle.of(userId)));
         allSupervisionRoleHolders.addAll(supervisionRoleHolders);
 
         synchronized (getLockObject()) {
@@ -1191,132 +1555,109 @@ public class SupervisionService extends ISupervisionManager.Stub {
             removedRoleHolders.removeAll(allSupervisionRoleHolders);
             data.supervisionRoleHolders.clear();
             data.supervisionRoleHolders.addAll(allSupervisionRoleHolders);
-            if (Flags.verifySupervisionRoleHoldersBeforeDestroyingEscrowToken()) {
-                data.escrowTokenRequired = !supervisionRoleHolders.isEmpty();
-            }
+            data.escrowTokenRequired = !supervisionRoleHolders.isEmpty();
             mSupervisionSettings.saveUserData();
             return removedRoleHolders;
         }
     }
 
+    private void checkAndApplyAppUsageForUser(@UserIdInt int userId) {
+        List<Policy> policiesToApply = new ArrayList<>();
+        synchronized (getLockObject()) {
+            SupervisionUserData data = getUserDataLocked(userId);
+            if (data.supervisionEnabled) {
+                for (Policy policy : data.policies.getPolicies()) {
+                    if (policy instanceof PackageUsagePolicy
+                            && ((PackageUsagePolicy) policy).getType()
+                                    == PackageUsagePolicy.TYPE_TIME_LIMIT) {
+                        policiesToApply.add(policy);
+                    }
+                }
+            }
+        }
+
+        for (Policy policy : policiesToApply) {
+            applyPolicy(userId, policy);
+        }
+    }
+
     /** Provides local services in a lazy manner. */
     static class Injector {
-        public Context context;
-
-        private AppBindingService mAppBindingService;
-        private DevicePolicyManagerInternal mDpmInternal;
-        private KeyguardManager mKeyguardManager;
-        private PackageManager mPackageManager;
-        private PackageManagerInternal mPackageManagerInternal;
-        private RoleManager mRoleManager;
-        private UserManagerInternal mUserManagerInternal;
-        private ServiceThread mServiceThread;
-        private Handler mServiceThreadHandler;
-        private NotificationManager mNotificationManager;
+        public final Context context;
+        private final Handler mServiceThreadHandler;
 
         Injector(Context context) {
             this.context = context;
-            mRoleManager = Objects.requireNonNull(context.getSystemService(RoleManager.class));
+            ServiceThread mServiceThread =
+                    new ServiceThread(SupervisionLog.TAG, Process.THREAD_PRIORITY_BACKGROUND, true);
+            mServiceThread.start();
+            mServiceThreadHandler = new Handler(mServiceThread.getLooper());
+        }
+
+        @VisibleForTesting
+        Injector(Context context, Handler serviceThreadHandler) {
+            this.context = context;
+            mServiceThreadHandler = serviceThreadHandler;
         }
 
         @Nullable
         AppBindingService getAppBindingService() {
-            if (mAppBindingService == null) {
-                mAppBindingService = LocalServices.getService(AppBindingService.class);
-            }
-            return mAppBindingService;
+            return LocalServices.getService(AppBindingService.class);
         }
 
         @Nullable
         DevicePolicyManagerInternal getDpmInternal() {
-            if (mDpmInternal == null) {
-                mDpmInternal = LocalServices.getService(DevicePolicyManagerInternal.class);
-            }
-            return mDpmInternal;
+            return LocalServices.getService(DevicePolicyManagerInternal.class);
         }
 
+        @Nullable
+        UsageStatsManagerInternal getUsageStatsManagerInternal() {
+            return LocalServices.getService(UsageStatsManagerInternal.class);
+        }
+
+        @Nullable
         KeyguardManager getKeyguardManager() {
-            if (mKeyguardManager == null) {
-                mKeyguardManager = context.getSystemService(KeyguardManager.class);
-            }
-            return mKeyguardManager;
+            return context.getSystemService(KeyguardManager.class);
         }
 
+        @Nullable
         PackageManager getPackageManager() {
-            if (mPackageManager == null) {
-                mPackageManager = context.getPackageManager();
-            }
-            return mPackageManager;
+            return context.getPackageManager();
         }
 
+        @Nullable
+        RoleManager getRoleManager() {
+            return context.getSystemService(RoleManager.class);
+        }
+
+        @Nullable
         UserManagerInternal getUserManagerInternal() {
-            if (mUserManagerInternal == null) {
-                mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
-            }
-            return mUserManagerInternal;
+            return LocalServices.getService(UserManagerInternal.class);
         }
 
+        @Nullable
         PackageManagerInternal getPackageManagerInternal() {
-            if (mPackageManagerInternal == null) {
-                mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
-            }
-            return mPackageManagerInternal;
+            return LocalServices.getService(PackageManagerInternal.class);
         }
 
+        @Nullable
         NotificationManager getNotificationManager() {
-            if (mNotificationManager == null) {
-                mNotificationManager = context.getSystemService(NotificationManager.class);
-            }
-            return mNotificationManager;
+            return context.getSystemService(NotificationManager.class);
         }
 
-        void addOnRoleHoldersChangedListenerAsUser(
-                @CallbackExecutor @NonNull Executor executor,
-                @NonNull OnRoleHoldersChangedListener listener,
-                @NonNull UserHandle user) {
-            mRoleManager.addOnRoleHoldersChangedListenerAsUser(executor, listener, user);
+        @Nullable
+        StatsManager getStatsManager() {
+            return context.getSystemService(StatsManager.class);
         }
 
-        @NonNull
-        List<String> getRoleHoldersAsUser(String roleName, UserHandle user) {
-            return mRoleManager.getRoleHoldersAsUser(roleName, user);
-        }
-
-        void removeRoleHoldersAsUser(String roleName, String packageName, UserHandle user) {
-            mRoleManager.removeRoleHolderAsUser(
-                    roleName,
-                    packageName,
-                    RoleManager.MANAGE_HOLDERS_FLAG_DONT_KILL_APP,
-                    user,
-                    context.getMainExecutor(),
-                    success -> {
-                        if (!success) {
-                            Slogf.e(
-                                    SupervisionLog.TAG,
-                                    "Failed to remove role %s for %s",
-                                    packageName,
-                                    roleName);
-                        }
-                    });
-        }
-
-        @NonNull
-        ServiceThread getServiceThread() {
-            if (mServiceThread == null) {
-                mServiceThread =
-                        new ServiceThread(
-                                SupervisionLog.TAG, Process.THREAD_PRIORITY_BACKGROUND, true);
-                mServiceThread.start();
-            }
-            return mServiceThread;
+        @Nullable
+        DevicePolicyManager getDevicePolicyManager() {
+            return context.getSystemService(DevicePolicyManager.class);
         }
 
         /** Returns the handler for the background service thread. */
         @NonNull
         Handler getServiceThreadHandler() {
-            if (mServiceThreadHandler == null) {
-                mServiceThreadHandler = new Handler(getServiceThread().getLooper());
-            }
             return mServiceThreadHandler;
         }
 
@@ -1326,49 +1667,43 @@ public class SupervisionService extends ISupervisionManager.Stub {
         int getCallingUid() {
             return Binder.getCallingUid();
         }
-
-        /**
-         * Checks if all services required for supervision are available.
-         *
-         * <p>The service needs to interact with user data, roles, and device policies to clear
-         * legacy settings.
-         *
-         * <p>This is used to avoid a crash loop in case of a crash during system server
-         * initialization.
-         */
-        boolean areAllRequiredServicesAvailable() {
-            if (getDpmInternal() == null
-                    || getUserManagerInternal() == null
-                    || context.getSystemService(RoleManager.class) == null
-                    || context.getSystemService(DevicePolicyManager.class) == null) {
-                Slogf.e(SupervisionLog.TAG, "Required services are not available.");
-                return false;
-            }
-            return true;
-        }
     }
 
+    /**
+     * Monitors package changes for the device.
+     *
+     * <p>Should only be registered after all required services are available.
+     */
     final class SupervisionPackageMonitor extends PackageMonitor {
         @Override
         public void onPackageAppeared(String packageName, int reason) {
-            handlePackageHiddenStateChange(packageName);
+            final int userId = getChangingUserId();
+            Policy policy = handlePackageHiddenStateChange(packageName, userId);
+            if (Flags.enableSupervisionPackageUsageApis()) {
+                if (policy != null) {
+                    applyPolicy(userId, policy);
+                }
+            }
         }
 
         @Override
         public void onPackageDisappeared(String packageName, int reason) {
-            handlePackageHiddenStateChange(packageName);
+            handlePackageHiddenStateChange(packageName, getChangingUserId());
         }
 
-        private void handlePackageHiddenStateChange(String packageName) {
-            final int userId = getChangingUserId();
+        private Policy handlePackageHiddenStateChange(String packageName, int userId) {
+            Policy policy = null;
             final boolean isHidden =
-                    mInjector
-                            .getPackageManager()
-                            .getApplicationHiddenSettingAsUser(packageName, UserHandle.of(userId));
+                    mPackageManager.getApplicationHiddenSettingAsUser(
+                            packageName, UserHandle.of(userId));
 
             boolean shouldPostNotification = false;
             synchronized (getLockObject()) {
                 final SupervisionUserData data = getUserDataLocked(userId);
+                if (Flags.enableSupervisionPackageUsageApis() && !data.supervisionEnabled) {
+                    return null;
+                }
+
                 final PolicyKey policyKey =
                         PolicyKey.builder()
                                 .setType(Policy.PACKAGE_POLICY_IDENTIFIER)
@@ -1377,7 +1712,7 @@ public class SupervisionService extends ISupervisionManager.Stub {
                 final PolicyData policyData = data.policies.get(policyKey);
 
                 if (policyData == null) {
-                    return;
+                    return null;
                 }
 
                 if (policyData.policy instanceof PackageUsagePolicy pp) {
@@ -1387,12 +1722,16 @@ public class SupervisionService extends ISupervisionManager.Stub {
                         policyData.hasPendingNotification = false;
                     }
                 }
+                policy = policyData.policy;
             }
 
             // Post the notification if needed, after releasing the lock.
-            if (shouldPostNotification) {
-                postApplicationHiddenNotification(userId, packageName, isHidden);
+            if (shouldPostNotification && mNotificationHelper != null) {
+                mNotificationHelper.postApplicationHiddenNotification(
+                        userId, packageName, isHidden);
             }
+
+            return policy;
         }
     }
 
@@ -1415,65 +1754,25 @@ public class SupervisionService extends ISupervisionManager.Stub {
         public void onStart() {
             publishLocalService(SupervisionManagerInternal.class, mSupervisionService.mInternal);
             publishBinderService(Context.SUPERVISION_SERVICE, mSupervisionService);
-            if (Flags.enableSyncWithDpm()) {
-                registerProfileOwnerListener();
-            }
         }
 
         @Override
         public void onBootPhase(int phase) {
             switch (phase) {
-                case SystemService.PHASE_SYSTEM_SERVICES_READY -> onSystemServicesReady();
-                case SystemService.PHASE_BOOT_COMPLETED -> onBootCompleted();
+                case SystemService.PHASE_SYSTEM_SERVICES_READY ->
+                        mSupervisionService.onSystemServicesReady();
+                case SystemService.PHASE_BOOT_COMPLETED -> mSupervisionService.onBootCompleted();
             }
-        }
-
-        private void onSystemServicesReady() {
-            mSupervisionService.executeOnServiceThread(
-                    SupervisionManager::invalidateGetPoliciesCache);
-        }
-
-        private void onBootCompleted() {
-            if (Flags.enableSupervisionSettingsUiUpdates()) {
-                mSupervisionService.registerStatsPullAtomCallback();
-            }
-            if (Flags.enableSupervisionManagerPolicyApis()) {
-                mSupervisionService.onBootCompleted();
-            }
-        }
-
-        @VisibleForTesting
-        @SuppressLint("MissingPermission")
-        void registerProfileOwnerListener() {
-            IntentFilter poIntentFilter = new IntentFilter();
-            poIntentFilter.addAction(DevicePolicyManager.ACTION_PROFILE_OWNER_CHANGED);
-            poIntentFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY);
-            getContext()
-                    .registerReceiverForAllUsers(
-                            new ProfileOwnerBroadcastReceiver(),
-                            poIntentFilter,
-                            /* broadcastPermission= */ null,
-                            /* scheduler= */ null);
         }
 
         @Override
         public void onUserStarting(@NonNull TargetUser user) {
-            mSupervisionService.executeOnServiceThread(
-                    () -> {
-                        mSupervisionService.updateSupervisionRoleHolders(user.getUserIdentifier());
-                        if (Flags.enableSyncWithDpm() && !user.isPreCreated()) {
-                            mSupervisionService.syncStateWithDevicePolicyManager(
-                                    user.getUserIdentifier());
-                        }
-                        mSupervisionService.maybeApplyUserRestrictionsFor(user.getUserHandle());
-                    });
+            mSupervisionService.onUserStarting(user);
         }
 
-        private final class ProfileOwnerBroadcastReceiver extends BroadcastReceiver {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                mSupervisionService.syncStateWithDevicePolicyManager(getSendingUserId());
-            }
+        @Override
+        public void onUserUnlocked(@NonNull TargetUser user) {
+            mSupervisionService.onUserUnlocked(user);
         }
     }
 
@@ -1481,18 +1780,34 @@ public class SupervisionService extends ISupervisionManager.Stub {
     private final class SupervisionManagerInternalImpl extends SupervisionManagerInternal {
         @Override
         public boolean isActiveSupervisionApp(int uid) {
+            if (!areAllRequiredServicesAvailable()) {
+                return false;
+            }
+            String[] packages = mPackageManager.getPackagesForUid(uid);
+            if (packages == null) {
+                return false;
+            }
             int userId = UserHandle.getUserId(uid);
+            if (Flags.useRoleHoldersForIsActiveSupervisionApp()) {
+                synchronized (getLockObject()) {
+                    SupervisionUserData data = getUserDataLocked(userId);
+                    for (var packageName : packages) {
+                        if (data.supervisionEnabled
+                                && data.supervisionRoleHolders.contains(packageName)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
             String supervisionAppPackage = getActiveSupervisionAppPackage(userId);
             if (supervisionAppPackage == null) {
                 return false;
             }
-
-            String[] packages = mInjector.getPackageManager().getPackagesForUid(uid);
-            if (packages != null) {
-                for (var packageName : packages) {
-                    if (supervisionAppPackage.equals(packageName)) {
-                        return true;
-                    }
+            for (var packageName : packages) {
+                if (supervisionAppPackage.equals(packageName)) {
+                    return true;
                 }
             }
             return false;
@@ -1528,21 +1843,112 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
         @Override
         public boolean isEscrowTokenRequired(@UserIdInt int userId) {
-            if (!Flags.verifySupervisionRoleHoldersBeforeDestroyingEscrowToken()) {
-                return false;
-            }
             synchronized (getLockObject()) {
                 return getUserDataLocked(userId).escrowTokenRequired;
             }
         }
     }
 
-    private final class RoleObserver implements OnRoleHoldersChangedListener {
-        RoleObserver() {}
+    private void handleAppUsageLimitReached(@UserIdInt int userId, @NonNull String packageName) {
+        PolicyKey policyKey =
+                PolicyKey.builder()
+                        .setType(Policy.PACKAGE_POLICY_IDENTIFIER)
+                        .setPackageName(packageName)
+                        .build();
+        Policy policy;
+        synchronized (getLockObject()) {
+            SupervisionUserData data = getUserDataLocked(userId);
+            if (!data.supervisionEnabled) {
+                return;
+            }
+            policy = data.policies.getPolicy(policyKey);
+        }
 
-        void register() {
-            mInjector.addOnRoleHoldersChangedListenerAsUser(
-                    mInjector.getServiceThread().getThreadExecutor(), this, UserHandle.ALL);
+        if (policy != null) {
+            applyPolicy(userId, policy);
+        } // else no policy, nothing to apply
+    }
+
+    @GuardedBy("getLockObject()")
+    private void registerScreenOffReceiver() {
+        if (!mScreenOffReceiverRegistered) {
+            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            // Register on the service thread handler to avoid blocking the main thread
+            mInjector.context.registerReceiver(
+                    mScreenOffReceiver, filter, null, mServiceThreadHandler);
+            mScreenOffReceiverRegistered = true;
+        }
+    }
+
+    @GuardedBy("getLockObject()")
+    private void unregisterScreenOffReceiver() {
+        if (mScreenOffReceiverRegistered) {
+            mInjector.context.unregisterReceiver(mScreenOffReceiver);
+            mScreenOffReceiverRegistered = false;
+        }
+    }
+
+    private final class SupervisionAppUsageLimitListener
+            implements UsageStatsManagerInternal.AppUsageLimitListener {
+        @Override
+        public void onUsageThresholdReached(
+                int userId,
+                @NonNull String packageName,
+                long usageConsumedMillis,
+                long usageRemainingMillis) {
+
+            executeOnServiceThread(
+                    () -> {
+                        synchronized (getLockObject()) {
+                            if (!getUserDataLocked(userId).supervisionEnabled) {
+                                return;
+                            }
+                        }
+
+                        if (usageRemainingMillis <= LIMIT_REACHED_MS) {
+                            handleAppUsageLimitReached(userId, packageName);
+
+                        } else if (usageRemainingMillis <= WARNING_THRESHOLD_MS) {
+                            mNotificationHelper.postApplicationTimeLimitWarningNotification(
+                                    userId, packageName, Duration.ofMillis(usageRemainingMillis));
+                        } else if (DEBUG) {
+                            Slogf.w(
+                                    SupervisionLog.TAG,
+                                    "Unexpected usage remaining millis: %d for package: %s",
+                                    usageRemainingMillis,
+                                    packageName);
+                        }
+                    });
+        }
+
+        @Override
+        public void onDailyUsageReset() {
+            executeOnServiceThread(
+                    () -> {
+                        List<Integer> userIds = new ArrayList<>();
+                        synchronized (getLockObject()) {
+                            mSupervisionSettings.forEachUserData(
+                                    (userId, data) -> userIds.add(userId));
+                        }
+
+                        for (int userId : userIds) {
+                            if (mUserManagerInternal.isUserRunning(userId)) {
+                                checkAndApplyAppUsageForUser(userId);
+                            }
+                        }
+                    });
+        }
+    }
+
+    /**
+     * Monitors role holder changes for the device.
+     *
+     * <p>Should only be registered after all required services are available.
+     */
+    private final class RoleObserver implements OnRoleHoldersChangedListener {
+        private void register() {
+            mRoleManager.addOnRoleHoldersChangedListenerAsUser(
+                    SupervisionService.this::executeOnServiceThread, this, UserHandle.ALL);
         }
 
         @Override
@@ -1559,8 +1965,16 @@ public class SupervisionService extends ISupervisionManager.Stub {
         }
     }
 
-    /** Deletes user data when the user gets removed. */
+    /**
+     * Deletes user data when the user gets removed.
+     *
+     * <p>Should only be registered after all required services are available.
+     */
     private final class UserLifecycleListener implements UserManagerInternal.UserLifecycleListener {
+        private void register() {
+            mUserManagerInternal.addUserLifecycleListener(this);
+        }
+
         @Override
         public void onUserRemoved(UserInfo user) {
             synchronized (getLockObject()) {
@@ -1568,6 +1982,38 @@ public class SupervisionService extends ISupervisionManager.Stub {
             }
         }
     }
+
+    private final class ProfileOwnerBroadcastReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            syncStateWithDevicePolicyManager(getSendingUserId());
+        }
+    }
+
+    private final class ScreenOffBroadcastReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                synchronized (getLockObject()) {
+                    if (mActiveSupervisionSessions.isEmpty()) {
+                        return;
+                    }
+                    List<SessionKey> keysToEnd =
+                            new ArrayList<>(mActiveSupervisionSessions.keySet());
+                    for (SessionKey key : keysToEnd) {
+                        SupervisionSession session = mActiveSupervisionSessions.remove(key);
+                        if (session != null) {
+                            mServiceThreadHandler.removeCallbacks(session.mTimeoutRunnable);
+                            session.unlink();
+                            reapplyRestrictionIfRequired(key.userId, key.key);
+                        }
+                    }
+                    unregisterScreenOffReceiver();
+                }
+            }
+        }
+    }
+    ;
 
     private final class SupervisionListenerRecord implements DeathRecipient {
         public final ISupervisionListener listener;
@@ -1586,12 +2032,56 @@ public class SupervisionService extends ISupervisionManager.Stub {
 
         @Override
         public void binderDied() {
-            unregisterSupervisionListener(listener);
+            removeSupervisionListener(listener);
+        }
+    }
+
+    private record SessionKey(int userId, String key) {}
+
+    /** Wraps a supervision session and listens for client process death. */
+    private final class SupervisionSession implements IBinder.DeathRecipient {
+        final SessionKey mKey;
+        final IBinder mToken;
+        final Runnable mTimeoutRunnable;
+
+        SupervisionSession(SessionKey key, IBinder token, Runnable timeoutRunnable) {
+            this.mKey = key;
+            this.mToken = token;
+            this.mTimeoutRunnable = timeoutRunnable;
+            try {
+                token.linkToDeath(this, 0);
+            } catch (RemoteException e) {
+                binderDied();
+            }
+        }
+
+        void unlink() {
+            try {
+                mToken.unlinkToDeath(this, 0);
+            } catch (NoSuchElementException e) {
+                // Ignore if already unlinked
+            }
+        }
+
+        @Override
+        public void binderDied() {
+            synchronized (getLockObject()) {
+                Slogf.w(
+                        SupervisionLog.TAG,
+                        "Client process died for supervision session: %s",
+                        mKey.key);
+                if (mActiveSupervisionSessions.remove(mKey) != null) {
+                    mServiceThreadHandler.removeCallbacks(mTimeoutRunnable);
+                    reapplyRestrictionIfRequired(mKey.userId, mKey.key);
+                }
+                if (mActiveSupervisionSessions.isEmpty()) {
+                    unregisterScreenOffReceiver();
+                }
+            }
         }
     }
 
     private record SupervisionAppEvent(
             @NonNull RemoteExceptionIgnoringConsumer<ISupervisionListener> event,
-            @Nullable RemoteExceptionIgnoringConsumer<String> onEventComplete
-    ) {}
+            @Nullable RemoteExceptionIgnoringConsumer<String> onEventComplete) {}
 }

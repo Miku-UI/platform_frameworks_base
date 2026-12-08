@@ -67,6 +67,7 @@ import android.content.IIntentReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.BundleMerger;
@@ -76,6 +77,7 @@ import android.os.SystemClock;
 import android.os.UserHandle;
 import android.util.IndentingPrintWriter;
 import android.util.Pair;
+import android.util.SparseArray;
 
 import androidx.test.filters.SmallTest;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -120,7 +122,7 @@ public final class BroadcastQueueImplTest extends BaseBroadcastQueueTest {
         mConstants.DELAY_URGENT_MILLIS = -120_000;
         mConstants.DELAY_NORMAL_MILLIS = 10_000;
         mConstants.DELAY_CACHED_MILLIS = 120_000;
-        mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID = 10;
+        mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS = 10;
 
         mImpl = new BroadcastQueueImpl(mAms, mHandlerThread.getThreadHandler(),
                 mConstants, mConstants, mSkipPolicy, mEmptyHistory);
@@ -149,11 +151,15 @@ public final class BroadcastQueueImplTest extends BaseBroadcastQueueTest {
      * Un-pause our handler to process pending events, wait for our queue to go
      * idle, and then re-pause the handler.
      */
+    @SuppressWarnings("GuardedBy")
     private void waitForIdle() throws Exception {
-        mLooper.release();
-        mImpl.waitForIdle(LOG_WRITER_INFO);
-        mLooper = Objects.requireNonNull(InstrumentationRegistry.getInstrumentation()
-                .acquireLooperManager(mHandlerThread.getLooper()));
+        releaseLooper();
+        try {
+            mImpl.waitForIdle(LOG_WRITER_INFO);
+        } finally {
+            mLooper = Objects.requireNonNull(InstrumentationRegistry.getInstrumentation()
+                    .acquireLooperManager(mHandlerThread.getLooper()));
+        }
     }
 
     private static void assertOrphan(BroadcastProcessQueue queue) {
@@ -1623,7 +1629,33 @@ public final class BroadcastQueueImplTest extends BaseBroadcastQueueTest {
                 eq(BROADCAST_DELIVERY_EVENT_REPORTED__PROC_START_TYPE__PROCESS_START_TYPE_COLD),
                 anyLong(), anyLong(), anyLong(), anyInt(), nullable(String.class),
                 anyString(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
-                anyBoolean(), anyLong()),
+                anyBoolean(), anyLong(), eq(PACKAGE_GREEN), eq(PACKAGE_ORANGE), eq(false),
+                anyInt()),
+                times(1));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testBroadcastDeliveryEventReported_SelfBroadcast() throws Exception {
+        final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastOptions optionsTimeTick = BroadcastOptions.makeBasic();
+        optionsTimeTick.setDeliveryGroupPolicy(BroadcastOptions.DELIVERY_GROUP_POLICY_MOST_RECENT);
+
+        final Object receiver = makeManifestReceiver(PACKAGE_ORANGE, CLASS_GREEN);
+        final BroadcastRecord record = makeBroadcastRecord(
+                timeTick, optionsTimeTick, List.of(receiver), false);
+
+        mImpl.enqueueBroadcastLocked(record);
+        waitForIdle();
+
+        verify(() -> FrameworkStatsLog.write(eq(BROADCAST_DELIVERY_EVENT_REPORTED),
+                eq(getUidForPackage(PACKAGE_ORANGE)), anyInt(), eq(Intent.ACTION_TIME_TICK),
+                eq(BROADCAST_DELIVERY_EVENT_REPORTED__RECEIVER_TYPE__MANIFEST),
+                eq(BROADCAST_DELIVERY_EVENT_REPORTED__PROC_START_TYPE__PROCESS_START_TYPE_COLD),
+                anyLong(), anyLong(), anyLong(), anyInt(), nullable(String.class),
+                anyString(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                anyBoolean(), anyLong(), eq(PACKAGE_ORANGE), eq(PACKAGE_ORANGE), eq(true),
+                anyInt()),
                 times(1));
     }
 
@@ -1843,5 +1875,53 @@ public final class BroadcastQueueImplTest extends BaseBroadcastQueueTest {
                 assertEquals(errMsg, expectedValue, actualValue);
             }
         }
+    }
+
+    @Test
+    public void testEvaluateSkipPolicyAtEnqueue_noSkips() {
+        final ResolveInfo greenReceiver = makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN);
+        final ResolveInfo blueReceiver = makeManifestReceiver(PACKAGE_BLUE, CLASS_BLUE);
+        final BroadcastRecord r = makeBroadcastRecord(makeMockIntent(),
+                List.of(greenReceiver, blueReceiver));
+
+        final SparseArray<String> skipReasons = mImpl.evaluateSkipPolicyAtEnqueueLocked(r);
+        assertThat(skipReasons).isNull();
+    }
+
+    @Test
+    public void testEvaluateSkipPolicyAtEnqueue_someSkips() {
+        final ResolveInfo greenReceiver = makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN);
+        final ResolveInfo blueReceiver = makeManifestReceiver(PACKAGE_BLUE, CLASS_BLUE);
+        final BroadcastRecord r = makeBroadcastRecord(makeMockIntent(),
+                List.of(greenReceiver, blueReceiver));
+
+        // Skip the second receiver (blueReceiver)
+        doReturn("skip_blue").when(mSkipPolicy).shouldSkipAtEnqueueMessage(eq(r), eq(blueReceiver));
+
+        final SparseArray<String> skipReasons = mImpl.evaluateSkipPolicyAtEnqueueLocked(r);
+        assertThat(skipReasons).isNotNull();
+        assertThat(skipReasons.size()).isEqualTo(1);
+        assertThat(skipReasons.get(1)).isEqualTo("skip_blue");
+        assertThat(skipReasons.get(0)).isNull();
+    }
+
+    @Test
+    public void testEvaluateSkipPolicyAtEnqueue_allSkips() {
+        final ResolveInfo greenReceiver = makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN);
+        final ResolveInfo blueReceiver = makeManifestReceiver(PACKAGE_BLUE, CLASS_BLUE);
+        final BroadcastRecord r = makeBroadcastRecord(makeMockIntent(),
+                List.of(greenReceiver, blueReceiver));
+
+        // Skip both receivers
+        doReturn("skip_green").when(mSkipPolicy)
+                .shouldSkipAtEnqueueMessage(eq(r), eq(greenReceiver));
+        doReturn("skip_blue").when(mSkipPolicy)
+                .shouldSkipAtEnqueueMessage(eq(r), eq(blueReceiver));
+
+        final SparseArray<String> skipReasons = mImpl.evaluateSkipPolicyAtEnqueueLocked(r);
+        assertThat(skipReasons).isNotNull();
+        assertThat(skipReasons.size()).isEqualTo(2);
+        assertThat(skipReasons.get(0)).isEqualTo("skip_green");
+        assertThat(skipReasons.get(1)).isEqualTo("skip_blue");
     }
 }

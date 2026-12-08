@@ -20,14 +20,19 @@ import android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD
 import android.window.WindowContainerTransaction
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
+import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.desktopmode.DesktopWallpaperActivity
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_TASK_ORG
+import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.windowdecor.extension.isFullscreen
+import java.util.Optional
 
 /** Transition handler that handles reparenting fullscreen tasks on display disconnect. */
 class FullscreenDisconnectHandler(
     private val shellTaskOrganizer: ShellTaskOrganizer,
     private val rootTaskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer,
     private val fullscreenReconnectHandler: FullscreenReconnectHandler,
+    private val splitScreenController: Optional<SplitScreenController>,
 ) {
 
     /**
@@ -37,16 +42,39 @@ class FullscreenDisconnectHandler(
     fun onDisplayDisconnect(
         disconnectedDisplayId: Int,
         reparentDisplay: Int,
+        focusedTaskId: Int,
     ): WindowContainerTransaction {
         val wct = WindowContainerTransaction()
         val taskDisplayArea =
             rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(reparentDisplay) ?: return wct
         for (task in shellTaskOrganizer.getRunningTasks(disconnectedDisplayId)) {
+            if (!task.isFullscreen) {
+                ProtoLog.w(WM_SHELL_TASK_ORG, "%s: Task %d is not fullscreen", TAG, task.taskId)
+                continue
+            }
+            if (task.activityType != ACTIVITY_TYPE_STANDARD) {
+                ProtoLog.w(
+                    WM_SHELL_TASK_ORG,
+                    "%s: Task %d is not a standard activity type",
+                    TAG,
+                    task.taskId
+                )
+                continue
+            }
+            if (DesktopWallpaperActivity.isWallpaperTask(task)) {
+                ProtoLog.w(WM_SHELL_TASK_ORG, "%s: Task %d is desktop wallpaper", TAG, task.taskId)
+                continue
+            }
             if (
-                !task.isFullscreen ||
-                    task.activityType != ACTIVITY_TYPE_STANDARD ||
-                    DesktopWallpaperActivity.isWallpaperTask(task)
+                splitScreenController.isPresent &&
+                    splitScreenController.get().isTaskRootOrStageRoot(task.taskId)
             ) {
+                ProtoLog.w(
+                    WM_SHELL_TASK_ORG,
+                    "%s: Task %d is a split screen root",
+                    TAG,
+                    task.taskId
+                )
                 continue
             }
             // TODO (b/434035592): Preserve display state for all users, not just current.
@@ -54,10 +82,18 @@ class FullscreenDisconnectHandler(
                 task.taskId,
                 disconnectedDisplayId,
                 task.userId,
-                task.isFocused,
+                task.isVisible,
             )
-            wct.reparent(task.token, taskDisplayArea.token, /* onTop= */ false)
+            wct.reparent(
+                task.token,
+                taskDisplayArea.token,
+                /* onTop= */ task.taskId == focusedTaskId,
+            )
         }
         return wct
+    }
+
+    companion object {
+        private const val TAG = "FullscreenDisconnectHandler"
     }
 }

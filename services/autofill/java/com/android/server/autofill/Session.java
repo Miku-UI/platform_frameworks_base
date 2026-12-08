@@ -114,6 +114,7 @@ import static com.android.server.autofill.SaveEventLogger.SAVE_UI_SHOWN_REASON_U
 import static com.android.server.wm.ActivityTaskManagerInternal.ASSIST_KEY_RECEIVER_EXTRAS;
 import static com.android.server.wm.ActivityTaskManagerInternal.ASSIST_KEY_STRUCTURE;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -205,11 +206,15 @@ import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.ArrayUtils;
 import com.android.server.LocalServices;
-import com.android.server.autofill.ui.AutoFillUI;
+import com.android.server.autofill.ui.AutofillUiPresenter;
+import com.android.server.autofill.ui.AutofillUiPresenterHelper;
 import com.android.server.autofill.ui.InlineFillUi;
 import com.android.server.autofill.ui.PendingUi;
+import com.android.server.autofill.ui.RemoteAutofillUiPresenter;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.wm.ActivityTaskManagerInternal;
+
+import com.google.errorprone.annotations.FormatMethod;
 
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
@@ -246,7 +251,7 @@ import java.util.function.Function;
 final class Session
         implements RemoteFillService.FillServiceCallbacks,
                 ViewState.Listener,
-                AutoFillUI.AutoFillUiCallback,
+                AutofillUiPresenter.PresenterCallback,
                 ValueFinder,
                 RemoteFieldClassificationService.FieldClassificationServiceCallbacks {
     private static final String TAG = "AutofillSession";
@@ -274,7 +279,7 @@ final class Session
 
     private final AutofillManagerServiceImpl mService;
     private final Handler mHandler;
-    private final AutoFillUI mUi;
+    private final AutofillUiPresenter mPresenter;
 
     /**
      * Context associated with the session, it has the same {@link Context#getDisplayId() displayId}
@@ -533,15 +538,15 @@ final class Session
      * on autofilling the app.
      */
     @GuardedBy("mLock")
-    private ArrayList<AutofillId> mAugmentedAutofillableIds;
+    private List<AutofillId> mAugmentedAutofillableIds;
 
     @NonNull final AutofillInlineSessionController mInlineSessionController;
 
     /** Receiver of assist data from the app's {@link Activity}. */
-    private final AssistDataReceiverImpl mAssistReceiver = new AssistDataReceiverImpl();
+    private final AssistDataReceiverImpl mAssistReceiver;
 
     /** Receiver of assist data for pcc purpose */
-    private final PccAssistDataReceiverImpl mPccAssistReceiver = new PccAssistDataReceiverImpl();
+    private final PccAssistDataReceiverImpl mPccAssistReceiver;
 
     private final ClassificationState mClassificationState = new ClassificationState();
 
@@ -599,7 +604,6 @@ final class Session
     private SessionCommittedEventLogger mSessionCommittedEventLogger;
 
     /** Fill dialog request would likely be sent slightly later. */
-    @NonNull
     @GuardedBy("mLock")
     private boolean mPreviouslyFillDialogPotentiallyStarted;
 
@@ -610,7 +614,6 @@ final class Session
      * <p>This is set to true when entering view - after FillDialog FillRequest or on plain user
      * tap.
      */
-    @NonNull
     @GuardedBy("mLock")
     private boolean mLogViewEntered;
 
@@ -724,7 +727,7 @@ final class Session
     }
 
     /** Collection of flags/booleans that helps determine Session behaviors. */
-    private final class SessionFlags {
+    private static final class SessionFlags {
         /** Whether autofill is disabled by the service */
         private boolean mAutofillDisabled;
 
@@ -751,7 +754,14 @@ final class Session
      * TODO(b/151867668): improve how asynchronous data dependencies are handled, without using
      * CountDownLatch.
      */
-    final class AssistDataReceiverImpl extends IAssistDataReceiver.Stub {
+    static final class AssistDataReceiverImpl extends IAssistDataReceiver.Stub {
+
+        private final WeakReference<Session> mSession;
+
+        AssistDataReceiverImpl(WeakReference<Session> session) {
+            mSession = session;
+        }
+
         @GuardedBy("mLock")
         private boolean mWaitForInlineRequest;
 
@@ -781,24 +791,30 @@ final class Session
             return null;
         }
 
+        @SuppressWarnings("GuardedBy")
         void handleInlineSuggestionRequest(
                 InlineSuggestionsRequest inlineSuggestionsRequest, ViewState viewState) {
+            final Session session = mSession.get();
+            if (session == null) {
+                return;
+            }
             if (sVerbose) {
                 Slog.v(TAG, "handleInlineSuggestionRequest(): inline suggestion request received");
             }
-            synchronized (mLock) {
+            synchronized (session.mLock) {
                 if (!mWaitForInlineRequest || mPendingInlineSuggestionsRequest != null) {
                     return;
                 }
                 mWaitForInlineRequest = inlineSuggestionsRequest != null;
                 mPendingInlineSuggestionsRequest = inlineSuggestionsRequest;
-                maybeRequestFillLocked();
+                maybeRequestFillLocked(session);
                 viewState.resetState(ViewState.STATE_PENDING_CREATE_INLINE_REQUEST);
             }
         }
 
         @GuardedBy("mLock")
-        void maybeRequestFillLocked() {
+        @SuppressWarnings("GuardedBy")
+        void maybeRequestFillLocked(Session session) {
             if (mPendingFillRequest == null) {
                 if (sVerbose) {
                     Slog.v(
@@ -808,7 +824,7 @@ final class Session
                 }
                 return;
             }
-            mFieldClassificationIdSnapshot = sIdCounterForPcc.get();
+            session.mFieldClassificationIdSnapshot = sIdCounterForPcc.get();
 
             if (mWaitForInlineRequest) {
                 if (mPendingInlineSuggestionsRequest == null) {
@@ -849,25 +865,23 @@ final class Session
             if (sDebug) {
                 Slog.d(TAG, "maybeRequestFillLocked(): sending fill request");
             }
-            if (shouldRequestSecondaryProvider(mPendingFillRequest.getFlags())
-                    && mSecondaryProviderHandler != null) {
+            if (session.shouldRequestSecondaryProvider(mPendingFillRequest.getFlags())
+                    && session.mSecondaryProviderHandler != null) {
                 Slog.v(TAG, "Requesting fill response to secondary provider.");
-                if (!mIsPrimaryCredential) {
-                    mPendingFillRequest =
-                            addCredentialManagerDataToClientState(
-                                    mPendingFillRequest, mPendingInlineSuggestionsRequest, id);
+                if (!session.mIsPrimaryCredential) {
+                    mPendingFillRequest = session.addCredentialManagerDataToClientState(
+                            mPendingFillRequest, mPendingInlineSuggestionsRequest, session.id);
                 }
-                mSecondaryProviderHandler.onFillRequest(
-                        mPendingFillRequest, mPendingFillRequest.getFlags(), mClient.asBinder());
-            } else if (mRemoteFillService != null) {
-                if (mIsPrimaryCredential) {
-                    mPendingFillRequest =
-                            addCredentialManagerDataToClientState(
-                                    mPendingFillRequest, mPendingInlineSuggestionsRequest, id);
-                    mRemoteFillService.onFillCredentialRequest(
-                            mPendingFillRequest, mClient.asBinder());
+                session.mSecondaryProviderHandler.onFillRequest(mPendingFillRequest,
+                        mPendingFillRequest.getFlags(), session.mClient.asBinder());
+            } else if (session.mRemoteFillService != null) {
+                if (session.mIsPrimaryCredential) {
+                    mPendingFillRequest = session.addCredentialManagerDataToClientState(
+                            mPendingFillRequest, mPendingInlineSuggestionsRequest, session.id);
+                    session.mRemoteFillService.onFillCredentialRequest(mPendingFillRequest,
+                            session.mClient.asBinder());
                 } else {
-                    mRemoteFillService.onFillRequest(mPendingFillRequest);
+                    session.mRemoteFillService.onFillRequest(mPendingFillRequest);
                 }
             }
             mPendingInlineSuggestionsRequest = null;
@@ -875,26 +889,31 @@ final class Session
             mPendingFillRequest = null;
 
             final long fillRequestSentRelativeTimestamp =
-                    SystemClock.elapsedRealtime() - mLatencyBaseTime;
-            mPresentationStatsEventLogger.maybeSetFillRequestSentTimestampMs(
+                    SystemClock.elapsedRealtime() - session.mLatencyBaseTime;
+            session.mPresentationStatsEventLogger.maybeSetFillRequestSentTimestampMs(
                     (int) (fillRequestSentRelativeTimestamp));
-            mFillRequestEventLogger.maybeSetLatencyFillRequestSentMillis(
+            session.mFillRequestEventLogger.maybeSetLatencyFillRequestSentMillis(
                     (int) (fillRequestSentRelativeTimestamp));
-            mFillRequestEventLogger.logAndEndEvent();
+            session.mFillRequestEventLogger.logAndEndEvent();
         }
 
+        @SuppressWarnings("GuardedBy")
         @Override
         public void onHandleAssistData(Bundle resultData) throws RemoteException {
-            if (mRemoteFillService == null) {
-                wtf(
+            final Session session = mSession.get();
+            if (session == null) {
+                return;
+            }
+            if (session.mRemoteFillService == null) {
+                session.wtf(
                         null,
                         "onHandleAssistData() called without a remote service. "
                                 + "mForAugmentedAutofillOnly: %s",
-                        mSessionFlags.mAugmentedAutofillOnly);
+                        session.mSessionFlags.mAugmentedAutofillOnly);
                 return;
             }
             // Keeps to prevent it is cleared on multiple threads.
-            final AutofillId currentViewId = mCurrentViewId;
+            final AutofillId currentViewId = session.mCurrentViewId;
             if (currentViewId == null) {
                 Slog.w(TAG, "No current view id - session might have finished");
                 return;
@@ -921,7 +940,7 @@ final class Session
             }
 
             final FillRequest request;
-            synchronized (mLock) {
+            synchronized (session.mLock) {
                 // TODO(b/35708678): Must fetch the data so it's available later on handleSave(),
                 // even if if the activity is gone by then, but structure .ensureData() gives a
                 // ONE_WAY warning because system_service could block on app calls. We need to
@@ -930,7 +949,7 @@ final class Session
                 try {
                     structure.ensureDataForAutofill();
                 } catch (RuntimeException e) {
-                    wtf(
+                    session.wtf(
                             e,
                             "Exception lazy loading assist structure for %s: %s",
                             structure.getActivityComponent(),
@@ -938,42 +957,42 @@ final class Session
                     return;
                 }
 
-                final ArrayList<AutofillId> ids =
+                final List<AutofillId> ids =
                         Helper.getAutofillIds(structure, /* autofillableOnly= */ false);
                 for (int i = 0; i < ids.size(); i++) {
-                    ids.get(i).setSessionId(Session.this.id);
+                    ids.get(i).setSessionId(session.id);
                 }
 
                 // Flags used to start the session.
                 int flags = structure.getFlags();
 
-                if (mCompatMode) {
+                if (session.mCompatMode) {
                     // Sanitize URL bar, if needed
                     final String[] urlBarIds =
-                            mService.getUrlBarResourceIdsForCompatMode(
-                                    mComponentName.getPackageName());
+                            session.mService.getUrlBarResourceIdsForCompatMode(
+                                    session.mComponentName.getPackageName());
                     if (sDebug) {
                         Slog.d(TAG, "url_bars in compat mode: " + Arrays.toString(urlBarIds));
                     }
                     if (urlBarIds != null) {
-                        mUrlBar = Helper.sanitizeUrlBar(structure, urlBarIds);
-                        if (mUrlBar != null) {
-                            final AutofillId urlBarId = mUrlBar.getAutofillId();
+                        session.mUrlBar = Helper.sanitizeUrlBar(structure, urlBarIds);
+                        if (session.mUrlBar != null) {
+                            final AutofillId urlBarId = session.mUrlBar.getAutofillId();
                             if (sDebug) {
                                 Slog.d(
                                         TAG,
                                         "Setting urlBar as id="
                                                 + urlBarId
                                                 + " and domain "
-                                                + mUrlBar.getWebDomain());
+                                                + session.mUrlBar.getWebDomain());
                             }
                             final ViewState viewState =
                                     new ViewState(
                                             urlBarId,
-                                            Session.this,
+                                            session,
                                             ViewState.STATE_URL_BAR,
-                                            mIsPrimaryCredential);
-                            mViewStates.put(urlBarId, viewState);
+                                            session.mIsPrimaryCredential);
+                            session.mViewStates.put(urlBarId, viewState);
                         }
                     }
                     flags |= FillRequest.FLAG_COMPATIBILITY_MODE_REQUEST;
@@ -984,53 +1003,48 @@ final class Session
                 }
 
                 AutofillNoiseInjector autofillNoiseInjector = null;
-                if (stringRebuildApi() && mNoiseInjectionMasterSeed != null) {
+                if (stringRebuildApi() && session.mNoiseInjectionMasterSeed != null) {
                     autofillNoiseInjector = new AutofillNoiseInjector(
-                            mNoiseInjectionMasterSeed, structure.getActivityComponent(), userId);
+                            session.mNoiseInjectionMasterSeed, structure.getActivityComponent(),
+                            session.userId);
                 }
                 structure.sanitizeForParceling(true, autofillNoiseInjector);
 
-                if (mContexts == null) {
-                    mContexts = new ArrayList<>(1);
+                if (session.mContexts == null) {
+                    session.mContexts = new ArrayList<>(1);
                 }
-                mContexts.add(new FillContext(requestId, structure, currentViewId));
+                session.mContexts.add(new FillContext(requestId, structure, currentViewId));
 
-                cancelCurrentRequestLocked();
+                session.cancelCurrentRequestLocked();
 
-                final int numContexts = mContexts.size();
+                final int numContexts = session.mContexts.size();
                 for (int i = 0; i < numContexts; i++) {
-                    fillContextWithAllowedValuesLocked(mContexts.get(i), flags);
+                    session.fillContextWithAllowedValuesLocked(session.mContexts.get(i), flags);
                 }
 
-                final ArrayList<FillContext> contexts =
-                        mergePreviousSessionLocked(/* forSave= */ false);
-                final List<String> hints = getTypeHintsForProvider();
+                final List<FillContext> contexts = session.mergePreviousSessionLocked(/* forSave= */
+                        false);
+                final List<String> hints = session.getTypeHintsForProvider();
 
-                Bundle sendBackClientState = mClientState;
-                if (Flags.multipleFillHistory()
-                        && mRequestId.isSecondaryProvider(requestId)) {
-                    sendBackClientState = mClientStateForSecondary;
+                Bundle sendBackClientState = session.mClientState;
+                if (Flags.multipleFillHistory() && RequestId.isSecondaryProvider(requestId)) {
+                    sendBackClientState = session.mClientStateForSecondary;
                 }
 
-                mDelayedFillPendingIntent = createPendingIntent(requestId);
-                request =
-                        new FillRequest(
-                                requestId,
-                                contexts,
-                                hints,
-                                sendBackClientState,
-                                flags,
-                                /* inlineSuggestionsRequest= */ null,
-                                /* delayedFillIntentSender= */ mDelayedFillPendingIntent == null
-                                        ? null
-                                        : mDelayedFillPendingIntent.getIntentSender());
+                session.mDelayedFillPendingIntent = session.createPendingIntent(requestId);
+                request = new FillRequest(requestId, contexts, hints, sendBackClientState, flags,
+                        /* inlineSuggestionsRequest= */ null,
+                        /* delayedFillIntentSender= */
+                        session.mDelayedFillPendingIntent == null ? null
+                                : session.mDelayedFillPendingIntent.getIntentSender());
 
                 mPendingFillRequest = request;
-                maybeRequestFillLocked();
+                maybeRequestFillLocked(session);
             }
 
-            if (mActivityToken != null) {
-                mService.sendActivityAssistDataToContentCapture(mActivityToken, resultData);
+            if (session.mActivityToken != null) {
+                session.mService.sendActivityAssistDataToContentCapture(session.mActivityToken,
+                        resultData);
             }
         }
 
@@ -1041,15 +1055,19 @@ final class Session
 
         @GuardedBy("mLock")
         void processDelayedFillLocked(int requestId, FillResponse response) {
+            final Session session = mSession.get();
+            if (session == null) {
+                return;
+            }
             if (mLastFillRequest != null && requestId == mLastFillRequest.getId()) {
                 Slog.v(
                         TAG,
                         "processDelayedFillLocked: "
                                 + "calling onFillRequestSuccess with new response");
-                onFillRequestSuccess(
+                session.onFillRequestSuccess(
                         requestId,
                         response,
-                        mService.getServicePackageName(),
+                        session.mService.getServicePackageName(),
                         mLastFillRequest.getFlags());
             }
         }
@@ -1101,30 +1119,21 @@ final class Session
     }
 
     /** Assist Data Receiver for PCC */
-    private final class PccAssistDataReceiverImpl extends IAssistDataReceiver.Stub {
+    private static final class PccAssistDataReceiverImpl extends IAssistDataReceiver.Stub {
 
-        @GuardedBy("mLock")
-        void maybeRequestFieldClassificationFromServiceLocked() {
-            if (mClassificationState.mPendingFieldClassificationRequest == null) {
-                Slog.w(TAG, "Received AssistData without pending classification request");
-                return;
-            }
+        private final WeakReference<Session> mSession;
 
-            RemoteFieldClassificationService remoteFieldClassificationService =
-                    mService.getRemoteFieldClassificationServiceLocked();
-            if (remoteFieldClassificationService != null) {
-                WeakReference<RemoteFieldClassificationService.FieldClassificationServiceCallbacks>
-                        fieldClassificationServiceCallbacksWeakRef =
-                                new WeakReference<>(Session.this);
-                remoteFieldClassificationService.onFieldClassificationRequest(
-                        mClassificationState.mPendingFieldClassificationRequest,
-                        fieldClassificationServiceCallbacksWeakRef);
-            }
-            mClassificationState.onFieldClassificationRequestSent();
+        PccAssistDataReceiverImpl(WeakReference<Session> session) {
+            mSession = session;
         }
 
+        @SuppressWarnings("GuardedBy")
         @Override
         public void onHandleAssistData(Bundle resultData) throws RemoteException {
+            final Session session = mSession.get();
+            if (session == null) {
+                return;
+            }
             // TODO: add a check if pcc field classification service is present
             final AssistStructure structure =
                     resultData.getParcelable(
@@ -1157,7 +1166,7 @@ final class Session
                                 + structure);
             }
 
-            synchronized (mLock) {
+            synchronized (session.mLock) {
                 // TODO(b/35708678): Must fetch the data so it's available later on handleSave(),
                 // even if the activity is gone by then, but structure .ensureData() gives a
                 // ONE_WAY warning because system_service could block on app calls. We need to
@@ -1166,7 +1175,7 @@ final class Session
                 try {
                     structure.ensureDataForAutofill();
                 } catch (RuntimeException e) {
-                    wtf(
+                    session.wtf(
                             e,
                             "Exception lazy loading assist structure for %s: %s",
                             structure.getActivityComponent(),
@@ -1174,15 +1183,14 @@ final class Session
                     return;
                 }
 
-                final ArrayList<AutofillId> ids =
+                final List<AutofillId> ids =
                         Helper.getAutofillIds(structure, /* autofillableOnly= */ false);
                 for (int i = 0; i < ids.size(); i++) {
-                    ids.get(i).setSessionId(Session.this.id);
+                    ids.get(i).setSessionId(session.id);
                 }
 
-                mClassificationState.onAssistStructureReceived(structure);
-
-                maybeRequestFieldClassificationFromServiceLocked();
+                session.mClassificationState.onAssistStructureReceived(structure);
+                session.maybeRequestFieldClassificationFromServiceLocked();
             }
         }
 
@@ -1190,6 +1198,26 @@ final class Session
         public void onHandleAssistScreenshot(Bitmap screenshot) {
             // Do nothing
         }
+    }
+
+    @GuardedBy("mLock")
+    @SuppressWarnings("GuardedBy")
+    void maybeRequestFieldClassificationFromServiceLocked() {
+        if (mClassificationState.mPendingFieldClassificationRequest == null) {
+            Slog.w(TAG, "Received AssistData without pending classification request");
+            return;
+        }
+
+        RemoteFieldClassificationService remoteFieldClassificationService =
+                mService.getRemoteFieldClassificationServiceLocked();
+        if (remoteFieldClassificationService != null) {
+            WeakReference<RemoteFieldClassificationService.FieldClassificationServiceCallbacks>
+                    fieldClassificationServiceCallbacksWeakRef = new WeakReference<>(this);
+            remoteFieldClassificationService.onFieldClassificationRequest(
+                    mClassificationState.mPendingFieldClassificationRequest,
+                    fieldClassificationServiceCallbacksWeakRef);
+        }
+        mClassificationState.onFieldClassificationRequestSent();
     }
 
     /** Creates {@link PendingIntent} for autofill service to send a delayed fill. */
@@ -1312,7 +1340,8 @@ final class Session
 
         // TODO(b/113281366): rather than explicitly look for previous session, it might be better
         // to merge the sessions when created (see note on mergePreviousSessionLocked())
-        final ArrayList<Session> previousSessions = mService.getPreviousSessionsLocked(this);
+        @SuppressWarnings("GuardedBy") // guarded by the same lock
+        final List<Session> previousSessions = mService.getPreviousSessionsLocked(this);
         if (previousSessions != null) {
             if (sDebug) {
                 Slog.d(
@@ -1651,6 +1680,7 @@ final class Session
                 Binder.restoreCallingIdentity(identity);
             }
         } catch (RemoteException e) {
+            Slog.w(TAG, "failed to request autofill data for " + mActivityToken, e);
         }
     }
 
@@ -1676,7 +1706,7 @@ final class Session
 
     Session(
             @NonNull AutofillManagerServiceImpl service,
-            @NonNull AutoFillUI ui,
+            @NonNull AutofillUiPresenter presenter,
             @NonNull Context context,
             @NonNull Handler handler,
             int userId,
@@ -1708,9 +1738,11 @@ final class Session
         this.uid = uid;
         mService = service;
         mLock = lock;
-        mUi = ui;
         mHandler = handler;
         mNoiseInjectionMasterSeed = noiseInjectionMasterSeed;
+        WeakReference<Session> sessionReference = new WeakReference<>(this);
+        mAssistReceiver = new AssistDataReceiverImpl(sessionReference);
+        mPccAssistReceiver = new PccAssistDataReceiverImpl(sessionReference);
 
         mCredentialAutofillService = getCredentialAutofillService(context);
 
@@ -1767,6 +1799,24 @@ final class Session
                 : Helper.getDisplayContext(context, displayId);
         mComponentName = componentName;
         mCompatMode = compatMode;
+
+        final boolean useDecoupledUi =
+                Flags.enableAutofillUiService() && Flags.autofillUiDecoupling();
+        final ComponentName uiServiceName = useDecoupledUi
+                ? AutofillUiPresenterHelper.getAutofillUiServiceNameIfAvailable(mContext)
+                : null;
+        if (useDecoupledUi && uiServiceName != null) {
+            if (sDebug) {
+                Slog.d(TAG, "Use RemoteAutofillUiPresenter: " + uiServiceName);
+            }
+            mPresenter = new RemoteAutofillUiPresenter(
+                    mContext,
+                    uiServiceName,
+                    sessionId,
+                    userId);
+        } else {
+            mPresenter = presenter;
+        }
         mSessionState = STATE_ACTIVE;
         // Initiate all loggers & counters.
         mStartTime = SystemClock.elapsedRealtime();
@@ -1891,9 +1941,9 @@ final class Session
                                         + " when saving="
                                         + mSessionFlags.mShowingSaveUi);
                         if (mSessionFlags.mShowingSaveUi) {
-                            mUi.hideFillUi(this);
+                            mPresenter.hideFillDropdown(this);
                         } else {
-                            mUi.destroyAll(mPendingSaveUi, this, false);
+                            mPresenter.destroyAllUi(mPendingSaveUi, this, false);
                         }
                     }
                 };
@@ -2370,8 +2420,8 @@ final class Session
      * populated in the provided container for them to be later merged with the PCC eligible
      * datasets based on preference strategy.
      *
-     * @param response
-     * @param container
+     * @param response the fill response containing provider datasets
+     * @param container the container to populate with computed datasets
      */
     private void computeDatasetsForProviderAndUpdateContainer(
             FillResponse response, DatasetComputationContainer container) {
@@ -2478,8 +2528,8 @@ final class Session
      * populated in the provided container for them to be later merged with the provider eligible
      * datasets based on preference strategy.
      *
-     * @param response
-     * @param container
+     * @param response the fill response containing PCC datasets
+     * @param container the container to populate with computed datasets
      */
     private void computeDatasetsForPccAndUpdateContainer(
             FillResponse response, DatasetComputationContainer container) {
@@ -2627,13 +2677,13 @@ final class Session
             Dataset dataset,
             int index,
             AutofillId autofillId,
-            ArrayList<AutofillId> fieldIds,
-            ArrayList<AutofillValue> fieldValues,
-            ArrayList<RemoteViews> fieldPresentations,
-            ArrayList<RemoteViews> fieldDialogPresentations,
-            ArrayList<InlinePresentation> fieldInlinePresentations,
-            ArrayList<InlinePresentation> fieldInlineTooltipPresentations,
-            ArrayList<Dataset.DatasetFieldFilter> fieldFilters) {
+            List<AutofillId> fieldIds,
+            List<AutofillValue> fieldValues,
+            List<RemoteViews> fieldPresentations,
+            List<RemoteViews> fieldDialogPresentations,
+            List<InlinePresentation> fieldInlinePresentations,
+            List<InlinePresentation> fieldInlineTooltipPresentations,
+            List<Dataset.DatasetFieldFilter> fieldFilters) {
         // copy over values
         fieldIds.add(autofillId);
         fieldValues.add(dataset.getFieldValues().get(index));
@@ -2736,7 +2786,7 @@ final class Session
         notifyUnavailableToClient(
                 AutofillManager.STATE_UNKNOWN_FAILED, /* autofillableIds= */ null);
         if (showMessage) {
-            getUiForShowing().showError(message, this);
+            getPresenterForShowing().showError(message, this);
         }
         removeFromService();
     }
@@ -2818,7 +2868,7 @@ final class Session
         mMetricsLogger.write(log);
 
         if (showMessage) {
-            getUiForShowing().showError(message, this);
+            getPresenterForShowing().showError(message, this);
         }
         removeFromService();
     }
@@ -2840,7 +2890,7 @@ final class Session
                                 + "would cause loss in logging.");
             }
             // TODO: Add autofill related logging; consider whether to log the index
-            fill(requestId, /* datasetIndex= */ -1, dataset, UI_TYPE_CREDMAN_BOTTOM_SHEET);
+            onFill(requestId, /* datasetIndex= */ -1, dataset, UI_TYPE_CREDMAN_BOTTOM_SHEET);
         } else {
             // TODO: Add logging to log this error case
             Slog.e(
@@ -2883,9 +2933,9 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
-    public void authenticate(
+    public void onAuthenticate(
             int requestId, int datasetIndex, IntentSender intent, Bundle extras, int uiType) {
         if (sDebug) {
             Slog.d(
@@ -2932,9 +2982,9 @@ final class Session
                         /* authenticateInline= */ uiType == UI_TYPE_INLINE));
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
-    public void fill(int requestId, int datasetIndex, Dataset dataset, int uiType) {
+    public void onFill(int requestId, int datasetIndex, Dataset dataset, int uiType) {
         synchronized (mLock) {
             if (mDestroyed) {
                 Slog.w(TAG, "Call to Session#fill() rejected - session: " + id + " destroyed");
@@ -2946,9 +2996,9 @@ final class Session
                         Session::autoFill, this, requestId, datasetIndex, dataset, true, uiType));
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
-    public void save() {
+    public void onSaveTriggered() {
         synchronized (mLock) {
             if (mDestroyed) {
                 Slog.w(TAG, "Call to Session#save() rejected - session: " + id + " destroyed");
@@ -2960,9 +3010,9 @@ final class Session
                 obtainMessage(AutofillManagerServiceImpl::handleSessionSave, mService, this));
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
-    public void cancelSave() {
+    public void onSaveCancelled() {
         synchronized (mLock) {
             mSessionFlags.mShowingSaveUi = false;
             if (mDestroyed) {
@@ -2975,7 +3025,7 @@ final class Session
         mHandler.sendMessage(obtainMessage(Session::removeFromService, this));
     }
 
-    // AutofillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void onShown(int uiType, int numDatasetsShown) {
         synchronized (mLock) {
@@ -3016,7 +3066,7 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void requestShowFillUi(
             AutofillId id, int width, int height, IAutofillWindowPresenter presenter) {
@@ -3051,7 +3101,7 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void dispatchUnhandledKey(AutofillId id, KeyEvent keyEvent) {
         synchronized (mLock) {
@@ -3081,7 +3131,7 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void requestHideFillUi(AutofillId id) {
         synchronized (mLock) {
@@ -3099,7 +3149,7 @@ final class Session
     }
 
     @Override
-    public void requestHideFillUiWhenDestroyed(AutofillId id) {
+    public void requestHideFillDropdownWhenDestroyed(AutofillId id) {
         synchronized (mLock) {
             // NOTE: We allow this call in a destroyed state as the UI is
             // asked to go away after we get destroyed, so let it do that.
@@ -3113,7 +3163,7 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void cancelSession() {
         synchronized (mLock) {
@@ -3121,13 +3171,13 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void startIntentSenderAndFinishSession(IntentSender intentSender) {
         startIntentSender(intentSender, null);
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void startIntentSender(IntentSender intentSender, Intent intent) {
         synchronized (mLock) {
@@ -3147,7 +3197,7 @@ final class Session
                 obtainMessage(Session::doStartIntentSender, this, intentSender, intent));
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void requestShowSoftInput(AutofillId id) {
         IAutoFillManagerClient client = getClient();
@@ -3160,7 +3210,7 @@ final class Session
         }
     }
 
-    // AutoFillUiCallback
+    // AutofillUiPresenter.PresenterCallback
     @Override
     public void requestFallbackFromFillDialog() {
         setFillDialogDisabled();
@@ -3771,8 +3821,8 @@ final class Session
     }
 
     private void logContextCommitted(
-            @Nullable ArrayList<AutofillId> detectedFieldIds,
-            @Nullable ArrayList<FieldClassification> detectedFieldClassifications,
+            @Nullable List<AutofillId> detectedFieldIds,
+            @Nullable List<FieldClassification> detectedFieldClassifications,
             @NoSaveReason int saveDialogNotShowReason,
             @AutofillCommitReason int commitReason) {
         synchronized (mLock) {
@@ -3786,8 +3836,8 @@ final class Session
 
     @GuardedBy("mLock")
     private void logContextCommittedLocked(
-            @Nullable ArrayList<AutofillId> detectedFieldIds,
-            @Nullable ArrayList<FieldClassification> detectedFieldClassifications,
+            @Nullable List<AutofillId> detectedFieldIds,
+            @Nullable List<FieldClassification> detectedFieldClassifications,
             @NoSaveReason int saveDialogNotShowReason,
             @AutofillCommitReason int commitReason) {
         if (sVerbose) {
@@ -3975,8 +4025,8 @@ final class Session
             } // else
         }
 
-        ArrayList<AutofillId> manuallyFilledFieldIds = null;
-        ArrayList<ArrayList<String>> manuallyFilledDatasetIds = null;
+        List<AutofillId> manuallyFilledFieldIds = null;
+        List<List<String>> manuallyFilledDatasetIds = null;
 
         // Must "flatten" the map to the parcelable collection primitives
         if (manuallyFilledIds != null) {
@@ -4098,8 +4148,8 @@ final class Session
             AutofillId[] autofillIds,
             String[] userValues,
             String[] categoryIds,
-            ArrayList<AutofillId> detectedFieldIds,
-            ArrayList<FieldClassification> detectedFieldClassifications) {
+            List<AutofillId> detectedFieldIds,
+            List<FieldClassification> detectedFieldClassifications) {
         if (result == null) {
             if (sDebug) Slog.d(TAG, "setFieldClassificationScore(): no results");
             logContextCommitted(null, null, saveDialogNotShowReason, commitReason);
@@ -4607,7 +4657,7 @@ final class Session
                             /* removeSession= */ true,
                             Event.NO_SAVE_UI_REASON_NONE);
                 }
-                getUiForShowing()
+                getPresenterForShowing()
                         .showSaveUi(
                                 serviceLabel,
                                 serviceIcon,
@@ -4788,21 +4838,19 @@ final class Session
                     continue;
                 }
 
-                if (Flags.useCandidateSaveValueWhenUpdateSaveAssistStructure()) {
-                    AutofillValue candidateSaveValue = viewState.getCandidateSaveValue();
-                    if (value.isText()
-                            && value.getTextValue().isEmpty()
-                            && candidateSaveValue != null
-                            && candidateSaveValue.isText()
-                            && !candidateSaveValue.isEmpty()) {
-                        if (sVerbose) {
-                            Slog.v(
-                                    TAG,
-                                    "updateValuesForSaveLocked(): current value is empty, update to"
-                                            + " use candidate save value in assist structure");
-                        }
-                        value = candidateSaveValue;
+                AutofillValue candidateSaveValue = viewState.getCandidateSaveValue();
+                if (value.isText()
+                        && value.getTextValue().isEmpty()
+                        && candidateSaveValue != null
+                        && candidateSaveValue.isText()
+                        && !candidateSaveValue.isEmpty()) {
+                    if (sVerbose) {
+                        Slog.v(
+                                TAG,
+                                "updateValuesForSaveLocked(): current value is empty, update to"
+                                        + " use candidate save value in assist structure");
                     }
+                    value = candidateSaveValue;
                 }
 
                 if (sVerbose) {
@@ -4876,7 +4924,7 @@ final class Session
         // Remove pending fill requests as the session is finished.
         cancelCurrentRequestLocked();
 
-        final ArrayList<FillContext> contexts = mergePreviousSessionLocked(/* forSave= */ true);
+        final List<FillContext> contexts = mergePreviousSessionLocked(/* forSave= */ true);
 
         FieldClassificationResponse fieldClassificationResponse =
                 mClassificationState.mLastFieldClassificationResponse;
@@ -4914,9 +4962,11 @@ final class Session
      *       previous sessions.
      * </ul>
      */
+    @GuardedBy("mLock")
     @NonNull
-    private ArrayList<FillContext> mergePreviousSessionLocked(boolean forSave) {
-        final ArrayList<Session> previousSessions = mService.getPreviousSessionsLocked(this);
+    private List<FillContext> mergePreviousSessionLocked(boolean forSave) {
+        @SuppressWarnings("GuardedBy") // guarded by the same lock
+        final List<Session> previousSessions = mService.getPreviousSessionsLocked(this);
         final ArrayList<FillContext> contexts;
         if (previousSessions != null) {
             if (sDebug) {
@@ -5205,7 +5255,7 @@ final class Session
         }
 
         switch (action) {
-            case ACTION_START_SESSION:
+            case ACTION_START_SESSION -> {
                 // View is triggering autofill.
                 mCurrentViewId = viewState.id;
                 mPreviousNonNullEnteredViewId = viewState.id;
@@ -5231,8 +5281,8 @@ final class Session
                 if (maybeRequestId.isPresent()) {
                     mPresentationStatsEventLogger.maybeSetRequestId(maybeRequestId.get());
                 }
-                break;
-            case ACTION_VALUE_CHANGED:
+            }
+            case ACTION_VALUE_CHANGED -> {
                 if (mCompatMode && (viewState.getState() & ViewState.STATE_URL_BAR) != 0) {
                     // Must cancel the session if the value of the URL bar changed
                     final String currentUrl =
@@ -5272,8 +5322,8 @@ final class Session
                     logIfViewClearedLocked(id, value, viewState);
                     updateViewStateAndUiOnValueChangedLocked(id, value, viewState, flags);
                 }
-                break;
-            case ACTION_VIEW_ENTERED:
+            }
+            case ACTION_VIEW_ENTERED -> {
                 mLatencyBaseTime = SystemClock.elapsedRealtime();
                 boolean wasPreviouslyFillDialog = mPreviouslyFillDialogPotentiallyStarted;
                 mPreviouslyFillDialogPotentiallyStarted = false;
@@ -5408,12 +5458,11 @@ final class Session
 
                 // If the ViewState is ready to be displayed, onReady() will be called.
                 viewState.update(value, virtualBounds, flags);
-                break;
-            case ACTION_VIEW_EXITED:
+            }
+            case ACTION_VIEW_EXITED -> {
                 if (Objects.equals(mCurrentViewId, viewState.id)) {
                     if (sVerbose) Slog.v(TAG, "Exiting view " + id);
-                    mUi.hideFillUi(this);
-                    mUi.hideFillDialog(this);
+                    mPresenter.hideAllFillUi(this);
                     hideAugmentedAutofillLocked(viewState);
                     // We don't send an empty response to IME so that it doesn't cause UI flicker
                     // on the IME side if it arrives before the input view is finished on the IME.
@@ -5438,9 +5487,8 @@ final class Session
                                 NOT_SHOWN_REASON_VIEW_FOCUS_CHANGED);
                     }
                 }
-                break;
-            default:
-                Slog.w(TAG, "updateLocked(): unknown action: " + action);
+            }
+            default -> Slog.w(TAG, "updateLocked(): unknown action: " + action);
         }
     }
 
@@ -5579,7 +5627,7 @@ final class Session
         }
 
         viewState.setState(ViewState.STATE_CHANGED);
-        getUiForShowing().filterFillUi(filterText, this);
+        getPresenterForShowing().setDropdownFilterText(filterText, this);
     }
 
     /**
@@ -5652,8 +5700,13 @@ final class Session
         final CharSequence serviceLabel;
         final Drawable serviceIcon;
         synchronized (this.mService.mLock) {
-            serviceLabel = mService.getServiceLabelLocked();
-            serviceIcon = mService.getServiceIconLocked();
+            final long token = Binder.clearCallingIdentity();
+            try {
+                serviceLabel = mService.getServiceLabelLocked();
+                serviceIcon = mService.getServiceIconLocked();
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
         }
         if (serviceLabel == null || serviceIcon == null) {
             wtf(null, "onFillReady(): no service label or icon");
@@ -5706,8 +5759,8 @@ final class Session
             }
         }
 
-        getUiForShowing()
-                .showFillUi(
+        getPresenterForShowing()
+                .showFillDropdown(
                         filledId,
                         response,
                         filterText,
@@ -5814,7 +5867,7 @@ final class Session
     }
 
     private void setFillDialogDisabledAndStartInput() {
-        if (getUiForShowing().isFillDialogShowing()) {
+        if (getPresenterForShowing().isFillDialogShowing()) {
             setFillDialogDisabled();
             final AutofillId id;
             synchronized (mLock) {
@@ -5940,8 +5993,8 @@ final class Session
             logger = mPresentationStatsEventLogger;
         }
 
-        getUiForShowing().showFillDialog(filledId, response, filterText,
-                mService.getServicePackageName(), mComponentName, serviceIcon, this,
+        getPresenterForShowing().showFillDialog(filledId, response, filterText,
+                mService.getServicePackageName(), mComponentName, serviceIcon, this, mContext,
                 id, mCompatMode, logger, mLock);
     }
 
@@ -5960,7 +6013,7 @@ final class Session
         // Try to get the custom Icon, if one was passed through FillResponse
         int iconResourceId = response.getIconResourceId();
         if (iconResourceId != 0) {
-            long token = Binder.clearCallingIdentity();
+            final long token = Binder.clearCallingIdentity();
             try {
                 serviceIcon =
                         mService.getMaster()
@@ -5975,7 +6028,12 @@ final class Session
 
         // Custom icon wasn't fetched, use the default package icon instead
         if (serviceIcon == null) {
-            serviceIcon = mService.getServiceIconLocked();
+            final long token = Binder.clearCallingIdentity();
+            try {
+                serviceIcon = mService.getServiceIconLocked();
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
         }
 
         return serviceIcon;
@@ -5996,7 +6054,7 @@ final class Session
         // Try to get the custom Service name, if one was passed through FillResponse
         int customServiceNameId = response.getServiceDisplayNameResourceId();
         if (customServiceNameId != 0) {
-            long token = Binder.clearCallingIdentity();
+            final long token = Binder.clearCallingIdentity();
             try {
                 serviceLabel =
                         mService.getMaster()
@@ -6013,7 +6071,12 @@ final class Session
 
         // Custom label wasn't fetched, use the default package name instead
         if (serviceLabel == null) {
-            serviceLabel = mService.getServiceLabelLocked();
+            final long token = Binder.clearCallingIdentity();
+            try {
+                serviceLabel = mService.getServiceLabelLocked();
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
         }
 
         return serviceLabel;
@@ -6063,7 +6126,7 @@ final class Session
                         new InlineFillUi.InlineSuggestionUiCallback() {
                             @Override
                             public void autofill(@NonNull Dataset dataset, int datasetIndex) {
-                                fill(
+                                onFill(
                                         response.getRequestId(),
                                         datasetIndex,
                                         dataset,
@@ -6072,7 +6135,7 @@ final class Session
 
                             @Override
                             public void authenticate(int requestId, int datasetIndex) {
-                                Session.this.authenticate(
+                                Session.this.onAuthenticate(
                                         response.getRequestId(),
                                         datasetIndex,
                                         response.getAuthentication(),
@@ -6193,7 +6256,7 @@ final class Session
     }
 
     private void notifyUnavailableToClient(
-            int sessionFinishedState, @Nullable ArrayList<AutofillId> autofillableIds) {
+            int sessionFinishedState, @Nullable List<AutofillId> autofillableIds) {
         synchronized (mLock) {
             if (mCurrentViewId == null) return;
             try {
@@ -6406,12 +6469,12 @@ final class Session
     private void processNullResponseLocked(int requestId, int flags) {
         unregisterDelayedFillBroadcastLocked();
         if ((flags & FLAG_MANUAL_REQUEST) != 0) {
-            getUiForShowing().showError(R.string.autofill_error_cannot_autofill, this);
+            getPresenterForShowing().showError(R.string.autofill_error_cannot_autofill, this);
         }
 
         final FillContext context = getFillContextByRequestIdLocked(requestId);
 
-        final ArrayList<AutofillId> autofillableIds;
+        final List<AutofillId> autofillableIds;
         if (context != null) {
             final AssistStructure structure = context.getStructure();
             autofillableIds = Helper.getAutofillIds(structure, /* autofillableOnly= */ true);
@@ -6726,8 +6789,8 @@ final class Session
      * If the session is null or has been destroyed, log the error msg, and return true. This is a
      * helper function intended to be called when de-referencing from a weak reference.
      *
-     * @param session
-     * @param logPrefix
+     * @param session session to check
+     * @param logPrefix prefix string to include in the log
      * @return true if the session is null, false otherwise.
      */
     private static boolean logIfSessionNull(Session session, String logPrefix) {
@@ -6820,7 +6883,7 @@ final class Session
             @NonNull FillResponse newResponse, @Nullable Bundle newClientState, int flags) {
         // Make sure we are hiding the UI which will be shown
         // only if handling the current response requires it.
-        mUi.hideAll(this);
+        mPresenter.hideAllUi(this);
 
         if ((newResponse.getFlags() & FillResponse.FLAG_DELAY_FILL) == 0) {
             Slog.d(TAG, "Service did not request to wait for delayed fill response.");
@@ -7130,9 +7193,8 @@ final class Session
 
     /**
      * The result of checking whether to show the save dialog, when session can be saved.
-     *
-     * @hide
      */
+    @Hide
     static final class SaveResult {
         /** Whether to record the save dialog has been shown. */
         private boolean mLogSaveShown;
@@ -7292,22 +7354,15 @@ final class Session
         @GuardedBy("mLock")
         private ArrayMap<String, Set<AutofillId>> mGroupHintsToAutofillIdMap;
 
-        @GuardedBy("mLock")
-        private String stateToString() {
-            switch (mState) {
-                case STATE_INITIAL:
-                    return "STATE_INITIAL";
-                case STATE_PENDING_ASSIST_REQUEST:
-                    return "STATE_PENDING_ASSIST_REQUEST";
-                case STATE_PENDING_REQUEST:
-                    return "STATE_PENDING_REQUEST";
-                case STATE_RESPONSE:
-                    return "STATE_RESPONSE";
-                case STATE_INVALIDATED:
-                    return "STATE_INVALIDATED";
-                default:
-                    return "UNKNOWN_CLASSIFICATION_STATE_" + mState;
-            }
+        private static String stateToString(int state) {
+            return switch (state) {
+                case STATE_INITIAL -> "STATE_INITIAL";
+                case STATE_PENDING_ASSIST_REQUEST -> "STATE_PENDING_ASSIST_REQUEST";
+                case STATE_PENDING_REQUEST -> "STATE_PENDING_REQUEST";
+                case STATE_RESPONSE -> "STATE_RESPONSE";
+                case STATE_INVALIDATED -> "STATE_INVALIDATED";
+                default -> "UNKNOWN_CLASSIFICATION_STATE_" + state;
+            };
         }
 
         /**
@@ -7411,11 +7466,12 @@ final class Session
         }
 
         @GuardedBy("mLock")
+        @SuppressWarnings("GuardedBy")
         @Override
         public String toString() {
             return "ClassificationState: ["
                     + "state="
-                    + stateToString()
+                    + stateToString(mState)
                     + ", mPendingFieldClassificationRequest="
                     + mPendingFieldClassificationRequest
                     + ", mLastFieldClassificationResponse="
@@ -7623,17 +7679,10 @@ final class Session
         pw.print(", TYPE=");
         final int type = log.getType();
         switch (type) {
-            case MetricsEvent.TYPE_SUCCESS:
-                pw.print("SUCCESS");
-                break;
-            case MetricsEvent.TYPE_FAILURE:
-                pw.print("FAILURE");
-                break;
-            case MetricsEvent.TYPE_CLOSE:
-                pw.print("CLOSE");
-                break;
-            default:
-                pw.print("UNSUPPORTED");
+            case MetricsEvent.TYPE_SUCCESS -> pw.print("SUCCESS");
+            case MetricsEvent.TYPE_FAILURE -> pw.print("FAILURE");
+            case MetricsEvent.TYPE_CLOSE -> pw.print("CLOSE");
+            default -> pw.print("UNSUPPORTED");
         }
         pw.print('(');
         pw.print(type);
@@ -7652,20 +7701,14 @@ final class Session
         if (authStatus != 0) {
             pw.print(", AUTH_STATUS=");
             switch (authStatus) {
-                case MetricsEvent.AUTOFILL_AUTHENTICATED:
-                    pw.print("AUTHENTICATED");
-                    break;
-                case MetricsEvent.AUTOFILL_DATASET_AUTHENTICATED:
-                    pw.print("DATASET_AUTHENTICATED");
-                    break;
-                case MetricsEvent.AUTOFILL_INVALID_AUTHENTICATION:
-                    pw.print("INVALID_AUTHENTICATION");
-                    break;
-                case MetricsEvent.AUTOFILL_INVALID_DATASET_AUTHENTICATION:
-                    pw.print("INVALID_DATASET_AUTHENTICATION");
-                    break;
-                default:
-                    pw.print("UNSUPPORTED");
+                case MetricsEvent.AUTOFILL_AUTHENTICATED -> pw.print("AUTHENTICATED");
+                case MetricsEvent.AUTOFILL_DATASET_AUTHENTICATED -> pw.print(
+                        "DATASET_AUTHENTICATED");
+                case MetricsEvent.AUTOFILL_INVALID_AUTHENTICATION -> pw.print(
+                        "INVALID_AUTHENTICATION");
+                case MetricsEvent.AUTOFILL_INVALID_DATASET_AUTHENTICATION -> pw.print(
+                        "INVALID_DATASET_AUTHENTICATION");
+                default -> pw.print("UNSUPPORTED");
             }
             pw.print('(');
             pw.print(authStatus);
@@ -7817,7 +7860,7 @@ final class Session
                         numOfViewsFiltered);
                 if (!ids.isEmpty()) {
                     if (waitingDatasetAuth) {
-                        mUi.hideFillUi(this);
+                        mPresenter.hideFillDropdown(this);
                     }
                     if (sVerbose) {
                         Slog.v(TAG, "Total views to be autofilled: " + ids.size());
@@ -7851,10 +7894,10 @@ final class Session
         mPresentationStatsEventLogger.maybeUpdateViewFillablesForRefillAttempt(ids);
     }
 
-    private AutoFillUI getUiForShowing() {
+    private AutofillUiPresenter getPresenterForShowing() {
         synchronized (mLock) {
-            mUi.setCallback(this);
-            return mUi;
+            mPresenter.setCallback(this);
+            return mPresenter;
         }
     }
 
@@ -7890,6 +7933,9 @@ final class Session
      * </ul>
      */
     @GuardedBy("mLock")
+    // ErrorProne wants mInlineSessionController.mLock for the destroyLocked() call below, but it is
+    // the same lock instance as mLock.
+    @SuppressWarnings("GuardedBy")
     RemoteFillService destroyLocked() {
         // Log unlogged events.
         if (sVerbose) {
@@ -7905,10 +7951,13 @@ final class Session
         unregisterDelayedFillBroadcastLocked();
 
         unlinkClientVultureLocked();
-        mUi.destroyAll(mPendingSaveUi, this, true);
-        mUi.clearCallback(this);
+        mPresenter.destroyAllUi(mPendingSaveUi, this, true);
+        mPresenter.clearCallback(this);
         if (mCurrentViewId != null) {
             mInlineSessionController.destroyLocked(mCurrentViewId);
+        } else if (Flags.fixGhostInlineSuggestionChips()) {
+            @SuppressWarnings("GuardedBy") // GuardedBy is satisfied as the same lock is used
+            Void unused = mInlineSessionController.destroyLocked();
         }
         final RemoteInlineSuggestionRenderService remoteRenderService =
                 mService.getRemoteInlineSuggestionRenderServiceLocked();
@@ -7986,7 +8035,7 @@ final class Session
         final boolean isPendingSaveUi = isSaveUiPendingLocked();
         mPendingSaveUi = null;
         removeFromServiceLocked();
-        mUi.destroyAll(mPendingSaveUi, this, false);
+        mPresenter.destroyAllUi(mPendingSaveUi, this, false);
         if (!isPendingSaveUi) {
             try {
                 mClient.setSessionFinished(clientState, /* autofillableIds= */ null);
@@ -8068,7 +8117,7 @@ final class Session
     }
 
     void onPendingSaveUi(int operation, @NonNull IBinder token) {
-        getUiForShowing().onPendingSaveUi(operation, token);
+        getPresenterForShowing().onPendingSaveUi(operation, token);
     }
 
     /**
@@ -8184,6 +8233,7 @@ final class Session
         return true;
     }
 
+    @FormatMethod
     private void wtf(@Nullable Exception e, String fmt, Object... args) {
         final String message = String.format(fmt, args);
         synchronized (mLock) {
@@ -8198,35 +8248,24 @@ final class Session
     }
 
     private static String actionAsString(int action) {
-        switch (action) {
-            case ACTION_START_SESSION:
-                return "START_SESSION";
-            case ACTION_VIEW_ENTERED:
-                return "VIEW_ENTERED";
-            case ACTION_VIEW_EXITED:
-                return "VIEW_EXITED";
-            case ACTION_VALUE_CHANGED:
-                return "VALUE_CHANGED";
-            case ACTION_RESPONSE_EXPIRED:
-                return "RESPONSE_EXPIRED";
-            default:
-                return "UNKNOWN_" + action;
-        }
+        return switch (action) {
+            case ACTION_START_SESSION -> "START_SESSION";
+            case ACTION_VIEW_ENTERED -> "VIEW_ENTERED";
+            case ACTION_VIEW_EXITED -> "VIEW_EXITED";
+            case ACTION_VALUE_CHANGED -> "VALUE_CHANGED";
+            case ACTION_RESPONSE_EXPIRED -> "RESPONSE_EXPIRED";
+            default -> "UNKNOWN_" + action;
+        };
     }
 
     private static String sessionStateAsString(@SessionState int sessionState) {
-        switch (sessionState) {
-            case STATE_UNKNOWN:
-                return "STATE_UNKNOWN";
-            case STATE_ACTIVE:
-                return "STATE_ACTIVE";
-            case STATE_FINISHED:
-                return "STATE_FINISHED";
-            case STATE_REMOVED:
-                return "STATE_REMOVED";
-            default:
-                return "UNKNOWN_SESSION_STATE_" + sessionState;
-        }
+        return switch (sessionState) {
+            case STATE_UNKNOWN -> "STATE_UNKNOWN";
+            case STATE_ACTIVE -> "STATE_ACTIVE";
+            case STATE_FINISHED -> "STATE_FINISHED";
+            case STATE_REMOVED -> "STATE_REMOVED";
+            default -> "UNKNOWN_SESSION_STATE_" + sessionState;
+        };
     }
 
     private int getAutofillServiceUid() {

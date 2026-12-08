@@ -258,6 +258,7 @@ public class SettingsBackupAgent extends BackupAgentHelper {
     private int mRestoredFromSdkInt;
 
     private boolean mIsShowPasswordsTouchRestored;
+    private boolean mIsKeyboardVibrationIntensityRestored;
 
     // The available font scale for the current device
     @Nullable
@@ -396,6 +397,7 @@ public class SettingsBackupAgent extends BackupAgentHelper {
 
         // Reset the flag before starting the restore process.
         mIsShowPasswordsTouchRestored = false;
+        mIsKeyboardVibrationIntensityRestored = false;
 
         Set<String> movedToGlobal = getMovedToGlobalSettings();
         Set<String> movedToSecure = getMovedToSecureSettings();
@@ -563,6 +565,7 @@ public class SettingsBackupAgent extends BackupAgentHelper {
         if (version <= FULL_BACKUP_VERSION) {
             // Reset the flag before starting the restore process.
             mIsShowPasswordsTouchRestored = false;
+            mIsKeyboardVibrationIntensityRestored = false;
 
             // Generate the moved-to-global lookup table
             Set<String> movedToGlobal = getMovedToGlobalSettings();
@@ -962,7 +965,7 @@ public class SettingsBackupAgent extends BackupAgentHelper {
             Set<String> settingsToPreserve,
             String settingsKey) {
         if (DEBUG) {
-            Log.i(TAG, "restoreSettings: " + contentUri);
+            Log.i(TAG, "restoreSettings: Starting restore pass for " + contentUri);
         }
 
         SettingsBackupAllowlist allowlist = getBackupAllowlist(contentUri);
@@ -977,6 +980,8 @@ public class SettingsBackupAgent extends BackupAgentHelper {
 
         int restoredSettingsCount = 0;
         boolean selectedSpellCheckerRestored = false;
+        boolean isRestoreAnytime = Flags.enableRestoringPreservedSettingsInRestoreAnytime()
+                && (Settings.Global.getInt(cr, Settings.Global.DEVICE_PROVISIONED, 0) == 1);
         for (String key : allowlist.mSettingsAllowlist) {
             boolean isBlockedBySystem = blockedSettings != null && blockedSettings.contains(key);
             if (isBlockedBySystem || isBlockedByDynamicList(dynamicBlockList, contentUri,  key)) {
@@ -998,8 +1003,11 @@ public class SettingsBackupAgent extends BackupAgentHelper {
             // Let it take part in restore process. See also b/244532342.
             boolean isSettingPreserved = settingsToPreserve.contains(
                     getQualifiedKeyForSetting(key, contentUri));
-            if (isSettingPreserved && !Settings.Secure.NAVIGATION_MODE.equals(key)) {
-                Log.w(TAG, "Skipping restore for setting " + key + " as it is marked as "
+            //TODO: b/526574186 -  Fix preserved check for moved settings.
+            if (isSettingPreserved  && !isRestoreAnytime
+                    && !Settings.Secure.NAVIGATION_MODE.equals(key)) {
+                String fullKey = contentUri + "/" + key;
+                Log.w(TAG, "Skipping restore for setting " + fullKey + " as it is marked as "
                         + "preserved");
                 mBackupRestoreEventLogger.logItemsRestoreFailed(
                         settingsKey, /* count= */ 1, ERROR_SKIPPED_PRESERVED);
@@ -1080,8 +1088,9 @@ public class SettingsBackupAgent extends BackupAgentHelper {
                         Settings.Secure.NAVIGATION_MODE_RESTORE);
                 contentValues.put(Settings.NameValueTable.VALUE, value);
                 cr.insert(destination, contentValues);
-                // Avoid restore original setting if it has been preserved.
-                if (isSettingPreserved) {
+                // Avoid restoring original setting if it has been preserved, unless
+                // this is a Restore Anytime.
+                if (isSettingPreserved && !isRestoreAnytime) {
                     Log.i(TAG, "Skipping restore for setting navigation_mode "
                         + "as it is marked as preserved");
                     mBackupRestoreEventLogger.logItemsRestoreFailed(
@@ -1165,8 +1174,7 @@ public class SettingsBackupAgent extends BackupAgentHelper {
                 Log.d(TAG, "Restored text cursor blink from: " + toRestore + " to " + value);
             }
 
-            if (com.android.text.flags.Flags.splitShowPasswordsToTouchAndPhysical()
-                    && CompatChanges.isChangeEnabled(
+            if (CompatChanges.isChangeEnabled(
                             ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
                 // Synchronize the legacy TEXT_SHOW_PASSWORD setting and the new
                 // TEXT_SHOW_PASSWORD_TOUCH setting.
@@ -1196,10 +1204,40 @@ public class SettingsBackupAgent extends BackupAgentHelper {
                 }
             }
 
+            if (Settings.System.KEYBOARD_VIBRATION_ENABLED.equals(key)) {
+                if (mIsKeyboardVibrationIntensityRestored) {
+                    // Skipping KEYBOARD_VIBRATION_INTENSITY derivation because it was
+                    // already restored.
+                } else {
+                    // Mirror the restoring toggle setting to the intensity setting.
+                    int enabled = Integer.parseInt(value);
+                    int defaultIntensity =
+                            getResources()
+                                    .getInteger(
+                                            com.android.internal.R.integer
+                                                    .config_defaultKeyboardVibrationIntensity);
+                    int intensity = (enabled == 1) ? defaultIntensity : 0;
+                    ContentValues intensityValues = new ContentValues(2);
+                    intensityValues.put(
+                            Settings.NameValueTable.NAME,
+                            Settings.System.KEYBOARD_VIBRATION_INTENSITY);
+                    intensityValues.put(Settings.NameValueTable.VALUE, String.valueOf(intensity));
+                    cr.insert(Settings.System.CONTENT_URI, intensityValues);
+                }
+            } else if (Settings.System.KEYBOARD_VIBRATION_INTENSITY.equals(key)) {
+                mIsKeyboardVibrationIntensityRestored = true;
+            }
+
             settingsHelper.restoreValue(this, cr, contentValues, destination, key, value,
                     mRestoredFromSdkInt);
 
-            Log.d(TAG, "Restored setting: " + destination + " : " + key + "=" + value);
+            StringBuilder sb = new StringBuilder();
+            sb.append("Restored setting: [").append(destination).append("] ").append(key)
+                    .append("=").append(value);
+            if (!contentUri.equals(destination)) {
+                sb.append(" (handled in ").append(contentUri).append(" pass)");
+            }
+            Log.d(TAG, sb.toString());
         }
 
     }
@@ -1765,10 +1803,6 @@ public class SettingsBackupAgent extends BackupAgentHelper {
             return new byte[0];
         }
 
-        if (!android.security.Flags.autoSimPinManagement()) {
-            return new byte[0];
-        }
-
         if (!isEncryptedOrDeviceToDevice) {
             Log.w(TAG, "Refusing to back up PINs to unencrypted backup");
             return new byte[0];
@@ -1808,10 +1842,6 @@ public class SettingsBackupAgent extends BackupAgentHelper {
                 || !packageManager.hasSystemFeature(
                 PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)) {
             Log.i(TAG, "Skipping restoring platform-managed PINs; no telephony feature.");
-            return;
-        }
-
-        if (!android.security.Flags.autoSimPinManagement()) {
             return;
         }
 

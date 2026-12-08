@@ -56,6 +56,7 @@ import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ArrayUtils;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.LaunchParamsController.LaunchParams;
+import com.android.window.flags.Flags;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -361,7 +362,20 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
         //
         // Displays with {@code mDontMoveToTop} property set to {@code true} won't be
         // allowed to top neither.
-        if ((!mDisplayContent.isTrusted() || mDisplayContent.mDontMoveToTop)
+        // Another scenario is to not move display to top when external display home launcher
+        // is the top activity and the external display supports desktop mode. In this case,
+        // displays are "connected" (either in projected / extended mode). Therefore focus
+        // should not jump from just starting a launcher.
+        // That said, if the home launcher received user actions (e.g. tap / click), display
+        // would be moved to top as a result of intentional action, and this check would be no-op.
+        final boolean preventSecondaryHomeMovingDisplayToTop =
+                Flags.preventSecondaryHomeMovingDisplayToTop()
+                        && child.isActivityTypeHome()
+                        && !mDisplayContent.isDefaultDisplay
+                        && mDisplayContent.isEligibleForDesktopMode();
+        if ((!mDisplayContent.isTrusted()
+                || mDisplayContent.mDontMoveToTop
+                || preventSecondaryHomeMovingDisplayToTop)
                 && !getParent().isOnTop()) {
             includingParents = false;
         }
@@ -391,7 +405,8 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
         }
 
         // Update the top resumed activity because the preferred top focusable task may be changed.
-        mAtmService.mTaskSupervisor.updateTopResumedActivityIfNeeded("positionChildTaskAt");
+        mAtmService.mTaskSupervisor
+                .updateTopResumedActivityIfNeeded("positionChildTaskDisplayAreaAt");
     }
 
     void onLeafTaskRemoved(int taskId) {
@@ -455,6 +470,10 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
     void onChildPositionChanged(WindowContainer child) {
         super.onChildPositionChanged(child);
         mRootWindowContainer.invalidateTaskLayers();
+
+        if (com.android.window.flags.Flags.restoreTaskStatePerDisplay()) {
+            mRootWindowContainer.mTaskRestorationController.trackBgUserVisibleTaskIfNeeded(this);
+        }
     }
 
     @Override
@@ -664,8 +683,7 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
     }
 
     void assignRootTaskOrdering(SurfaceControl.Transaction t) {
-        if (!mTransitionController.mBuildingTransitionLayers
-                && mTransitionController.isShellTransitionsEnabled()) {
+        if (!mTransitionController.mBuildingTransitionLayers) {
             // All root tasks can be organized, so handle them centrally by shell transitions.
             return;
         }
@@ -824,11 +842,7 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
                     options, sourceTask, launchFlags, candidateTask, originalCallerUid);
             final boolean reparentToTda = (options != null && options.getReparentLeafTaskToTda())
                     || candidateTask.getRootTask().mReparentLeafTaskIfRelaunch
-                    || forceReparentLeafTaskToTda
-                    // TODO(b/407669465): remove it once migrated to the new approach
-                    // Before using a root task to manage the bubble tasks, the launching bubble
-                    // task should be re-parented to TDA.
-                    || (sourceTask != null && sourceTask.mLaunchNextToBubble);
+                    || forceReparentLeafTaskToTda;
             if (launchParentTask != null) {
                 if (candidateTask.getParent() == null) {
                     launchParentTask.addChild(candidateTask, position);
@@ -862,6 +876,8 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
             }
             return candidateTask.getRootTask();
         }
+        ProtoLog.d(WM_DEBUG_TASKS, "Creating new root task: winMode=%d activityType=%d onTop=%b",
+                windowingMode, activityType, onTop);
         return new Task.Builder(mAtmService)
                 .setWindowingMode(windowingMode)
                 .setActivityType(activityType)
@@ -1069,9 +1085,9 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
         }
 
         // Select the same created-by-organizer root task from the source if possible.
-        final Task candidateLaunchRoot = getCandidateLaunchRootFromOrganizedSource(sourceTask,
-                candidateTask);
-        if (candidateLaunchRoot != null && candidateTask != null) {
+        final Task candidateSourceRoot = getCandidateLaunchRootFromOrganizedSource(sourceTask,
+                candidateTask, windowingMode, activityType);
+        if (candidateSourceRoot != null && candidateTask != null) {
             final Task preservedRootTask = candidateTask.getPreservedRootTaskIfEnabled();
             if (preservedRootTask != null) {
                 // Reuse the existing root task if it should be preserved.
@@ -1086,12 +1102,23 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
                 }
             }
         }
-        return candidateLaunchRoot;
+        if (com.android.window.flags.Flags.skipIncompatibleRootTaskFromSource()) {
+            // Only use the candidate launch root from the source if it's compatible with the
+            // launching windowing mode and activity type.
+            if (candidateSourceRoot != null &&
+                candidateSourceRoot.isCompatible(windowingMode, activityType)) {
+                return candidateSourceRoot;
+            } else {
+                return null;
+            }
+        } else {
+            return candidateSourceRoot;
+        }
     }
 
     @Nullable
     private Task getCandidateLaunchRootFromOrganizedSource(@Nullable Task sourceTask,
-            @Nullable Task candidateTask) {
+            @Nullable Task candidateTask, int windowingMode, int activityType) {
         if (sourceTask == null) {
             return null;
         }
@@ -1125,12 +1152,10 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
             }
             return sourceTask.getCreatedByOrganizerTask();
         }
-        if (com.android.window.flags.Flags.enableBubbleRootTask()) {
-            final Task parentTask = sourceTask.getParent().asTask();
-            if (parentTask != null && parentTask.mCreatedByOrganizer
-                    && parentTask.getTaskDisplayArea() == this) {
-                return parentTask;
-            }
+        final Task parentTask = sourceTask.getParent().asTask();
+        if (parentTask != null && parentTask.mCreatedByOrganizer
+                && parentTask.getTaskDisplayArea() == this) {
+            return parentTask;
         }
         return null;
     }
@@ -1522,6 +1547,11 @@ final class TaskDisplayArea extends DisplayArea<WindowContainer> {
                     continue;
                 }
                 final Task rootTask = mChildren.get(i).asTask();
+                if (rootTask != null
+                        && Flags.enablePerContainerVisibilityBarrier()
+                        && rootTask.isVisibilityBarrier()) {
+                    break;
+                }
                 // Only consider focusable root tasks other than the current focused one.
                 if (rootTask == focusedRootTask || !rootTask.isTopActivityFocusable()) {
                     continue;

@@ -17,6 +17,7 @@ package android.animation;
 
 import android.annotation.AnimatorRes;
 import android.annotation.AnyRes;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.Context;
 import android.content.pm.ActivityInfo.Config;
@@ -28,6 +29,7 @@ import android.content.res.Resources.Theme;
 import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
 import android.graphics.Path;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.PathParser;
@@ -56,6 +58,7 @@ import java.util.ArrayList;
  * it only works with an XmlPullParser returned from a compiled resource (R.
  * <em>something</em> file.)
  */
+@RavenwoodKeepWholeClass
 public class AnimatorInflater {
     private static final String TAG = "AnimatorInflater";
     /**
@@ -99,14 +102,14 @@ public class AnimatorInflater {
      * @param id The resource id of the animation to load
      * @return The animator object reference by the specified id
      * @throws android.content.res.Resources.NotFoundException when the animation cannot be loaded
-     * @hide
      */
+    @Hide
     public static Animator loadAnimator(Resources resources, Theme theme, int id)
             throws NotFoundException {
         return loadAnimator(resources, theme, id, 1);
     }
 
-    /** @hide */
+    @Hide
     public static Animator loadAnimator(Resources resources, Theme theme, int id,
             float pathErrorScale) throws NotFoundException {
         final ConfigurationBoundResourceCache<Animator> animatorCache = resources

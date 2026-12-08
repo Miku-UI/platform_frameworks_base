@@ -20,6 +20,7 @@ import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 import static android.media.AudioManager.AudioMode;
 import static android.media.audio.Flags.FLAG_FUSED_TELECOM_ROUTE_API;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,11 +31,13 @@ import android.media.audio.AudioModeSessionRequest;
 import android.media.audio.DeviceIdentity;
 import android.media.audio.IAudioModeSession;
 import android.os.RemoteException;
+import android.util.CloseGuard;
 
 import com.android.internal.util.ArrayUtils;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -62,13 +65,12 @@ import java.util.Objects;
  * <p> This API should be used in lieu of (and never in conjunction with) {@link
  * AudioManager#setMode}, {@link AudioManager#setCommunicationDevice}, and {@link
  * AudioManager#requestAudioFocus}
- *
- * @hide
  */
 @SystemApi(client = MODULE_LIBRARIES)
 @FlaggedApi(FLAG_FUSED_TELECOM_ROUTE_API)
 public final class AudioModeSession implements AutoCloseable {
 
+    private final CloseGuard mCloseGuard = new CloseGuard();
     private final IAudioModeSession mSession;
 
     /**
@@ -77,7 +79,7 @@ public final class AudioModeSession implements AutoCloseable {
     public static final class AudioRoute {
         private final IAudioModeSession.Route mRoute;
 
-        /** @hide */
+        @Hide
         /* package */ AudioRoute(@NonNull IAudioModeSession.Route route) {
             mRoute = route;
         }
@@ -164,18 +166,18 @@ public final class AudioModeSession implements AutoCloseable {
              */
             @NonNull
             public AudioRoute build() {
-                var r = new IAudioModeSession.Route();
-                r.output = new DeviceIdentity();
-                r.output.role = AudioDeviceAttributes.ROLE_OUTPUT;
-                r.output.type = mOutputDevice.getType();
-                r.output.address = mOutputDevice.getAddress();
+                var output = new DeviceIdentity(
+                        AudioDeviceAttributes.ROLE_OUTPUT,
+                        mOutputDevice.getType(),
+                        mOutputDevice.getAddress() != null ? mOutputDevice.getAddress() : "");
+                DeviceIdentity input = null;
                 if (mInputDevice != null) {
-                    r.input = new DeviceIdentity();
-                    r.input.role = AudioDeviceAttributes.ROLE_INPUT;
-                    r.input.type = mInputDevice.getType();
-                    r.input.address = mInputDevice.getAddress();
+                    input = new DeviceIdentity(
+                            AudioDeviceAttributes.ROLE_INPUT,
+                            mInputDevice.getType(),
+                            mInputDevice.getAddress() != null ? mInputDevice.getAddress() : "");
                 }
-                return new AudioRoute(r);
+                return new AudioRoute(new IAudioModeSession.Route(output, input));
             }
         }
     }
@@ -198,7 +200,7 @@ public final class AudioModeSession implements AutoCloseable {
      */
     public static final int ROUTING_RESULT_TIMED_OUT = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "ROUTING_RESULT_" }, value = {
             ROUTING_RESULT_SUCCESSFUL,
             ROUTING_RESULT_FAILED,
@@ -219,7 +221,7 @@ public final class AudioModeSession implements AutoCloseable {
             mParcelable = parcelable;
         }
 
-        /** @hide */
+        @Hide
         public AudioModeSessionRequest getParcelable() {
             return mParcelable;
         }
@@ -438,9 +440,10 @@ public final class AudioModeSession implements AutoCloseable {
         void onRoutingResult(int requestId, @Nullable AudioRoute route, @RoutingResult int status);
     }
 
-    /** @hide */
+    @Hide
     public AudioModeSession(@NonNull IAudioModeSession session) {
-        mSession = session;
+        mSession = Objects.requireNonNull(session);
+        mCloseGuard.open("close");
     }
 
     /**
@@ -551,11 +554,27 @@ public final class AudioModeSession implements AutoCloseable {
      * invalidated, and calls will have no effect. No subsequent callbacks will be received after
      * {@link Callback.onClosed}. This method is idempotent.
      */
+    @Override
     public void close() {
+        mCloseGuard.close();
         try {
             mSession.close();
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
+        }
+        Reference.reachabilityFence(this);
+    }
+
+    @Hide
+    @Override
+    protected void finalize() throws Throwable {
+        try {
+            if (mCloseGuard != null) {
+                mCloseGuard.warnIfOpen();
+            }
+            close();
+        } finally {
+            super.finalize();
         }
     }
 }

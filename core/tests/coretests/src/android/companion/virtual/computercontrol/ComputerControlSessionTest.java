@@ -16,15 +16,17 @@
 
 package android.companion.virtual.computercontrol;
 
-import static android.companion.virtual.computercontrol.ComputerControlSession.UNSTABLE_REASON_CALLER_INTERACTION;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -33,18 +35,20 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.testng.Assert.assertThrows;
 
+import android.companion.virtual.computercontrol.ComputerControlSession.InteractionException;
 import android.companion.virtual.computercontrol.ComputerControlSession.ScreenshotException;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.graphics.Canvas;
-import android.hardware.display.DisplayManagerGlobal;
-import android.hardware.display.IDisplayManager;
 import android.media.Image;
+import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.ICancellationSignal;
 import android.os.OutcomeReceiver;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Size;
-import android.view.DisplayInfo;
 import android.view.Surface;
 import android.view.accessibility.AccessibilityDisplayProxy;
 
@@ -52,6 +56,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -63,8 +68,12 @@ import org.mockito.MockitoAnnotations;
 import java.time.Duration;
 import java.util.concurrent.Executor;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 public class ComputerControlSessionTest {
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private static final int DISPLAY_ID = 42;
     private static final int WIDTH = 1920;
@@ -76,15 +85,15 @@ public class ComputerControlSessionTest {
     @Mock
     private IComputerControlSession mMockSession;
     @Mock
-    private IDisplayManager mDisplayManager;
-    @Mock
     private IInteractiveMirror mMockInteractiveMirror;
     @Mock
     private Runnable mMockOnClosedRunnable;
     @Mock
     private ComputerControlSession.StabilityListener mMockStabilityListener;
     @Mock
-    private ComputerControlSession.InjectedA11yManager mA11yManager;
+    private ICancellationSignal mCancellationSignal;
+    @Mock
+    private OutcomeReceiver<Void, InteractionException> mOutcomeReceiver;
 
     @Captor
     private ArgumentCaptor<AccessibilityDisplayProxy> mProxyCaptor;
@@ -92,6 +101,9 @@ public class ComputerControlSessionTest {
     private ArgumentCaptor<Surface> mSurfaceCaptor;
     @Captor
     private ArgumentCaptor<IComputerControlLifecycleCallback> mLifecycleCaptor;
+    @Captor
+    private ArgumentCaptor<IComputerControlSession.IInteractionResultReceiver>
+            mResultReceiverCaptor;
 
     private ComputerControlSession mSession;
     private IComputerControlLifecycleCallback mLifecycle;
@@ -104,13 +116,9 @@ public class ComputerControlSessionTest {
     @Before
     public void setUp() throws RemoteException {
         mMockitoSession = MockitoAnnotations.openMocks(this);
-        final DisplayInfo displayInfo = new DisplayInfo();
-        displayInfo.logicalWidth = WIDTH;
-        displayInfo.logicalHeight = HEIGHT;
-        when(mDisplayManager.getDisplayInfo(DISPLAY_ID)).thenReturn(displayInfo);
 
-        mSession = new ComputerControlSession(DISPLAY_ID, mMockSession, mA11yManager,
-                mMockOnClosedRunnable, new DisplayManagerGlobal(mDisplayManager));
+        mSession = new ComputerControlSession(DISPLAY_ID, WIDTH, HEIGHT, mMockSession,
+                mMockOnClosedRunnable);
 
         // Capture session initialization args from constructor.
         verify(mMockSession).initialize(mLifecycleCaptor.capture(), mSurfaceCaptor.capture());
@@ -128,14 +136,56 @@ public class ComputerControlSessionTest {
 
     @Test
     public void performAction_performsAction() throws RemoteException {
-        mSession.performAction(ComputerControlSession.ACTION_GO_BACK);
-        verify(mMockSession).performAction(eq(ComputerControlSession.ACTION_GO_BACK));
+        mSession.performAction(ComputerControlSession.ACTION_GO_BACK, null, mExecutor,
+                mOutcomeReceiver);
+        verify(mMockSession).performAction(eq(ComputerControlSession.ACTION_GO_BACK),
+                mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
     }
 
     @Test
     public void insertText_insertsText() throws RemoteException {
-        mSession.insertText("text", true, true);
-        verify(mMockSession).insertText(eq("text"), eq(true), eq(true));
+        mSession.insertText("text", true, true, null, null, null);
+        verify(mMockSession).insertText(eq("text"), eq(true), eq(true), any());
+    }
+
+    @Test
+    public void insertText_withOutcomeReceiver_success() throws RemoteException {
+        mSession.insertText("text", true, true, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).insertText(eq("text"), eq(true), eq(true),
+                mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+    }
+
+    @Test
+    public void insertText_withOutcomeReceiver_error() throws RemoteException {
+        mSession.insertText("text", true, true, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).insertText(eq("text"), eq(true), eq(true),
+                mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+        verify(mOutcomeReceiver).onError(
+                argThat(e -> e.getErrorCode() == InteractionException.ERROR_FAILED));
+    }
+
+    @Test
+    public void insertText_withCancellationSignal_cancels() throws RemoteException {
+        when(mMockSession.insertText(any(), anyBoolean(), anyBoolean(), any()))
+                .thenReturn(mCancellationSignal);
+
+        CancellationSignal localSignal = new CancellationSignal();
+        mSession.insertText("text", true, true, localSignal, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).insertText(eq("text"), eq(true), eq(true), any());
+
+        localSignal.cancel();
+        verify(mCancellationSignal).cancel();
     }
 
     @Test
@@ -170,93 +220,218 @@ public class ComputerControlSessionTest {
     }
 
     @Test
+    public void startActivity_startsActivityWithIntent()
+            throws RemoteException {
+        Intent intent = new Intent(Intent.ACTION_MAIN).setPackage(TARGET_PACKAGE);
+        mSession.startActivity(intent, null, null, mExecutor, mOutcomeReceiver);
+        verify(mMockSession).startActivity(eq(intent), eq(null), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+    }
+
+    @Test
+    public void startShortcut_startsShortcut() throws RemoteException {
+        Bundle options = new Bundle();
+        mSession.startShortcut(TARGET_PACKAGE, "shortcut_id", options, null, mExecutor,
+                mOutcomeReceiver);
+        verify(mMockSession).startShortcut(eq(TARGET_PACKAGE), eq("shortcut_id"), eq(options),
+                mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+    }
+
+    @Test
     public void handOverApplications_handsOverApplications() throws RemoteException {
-        mSession.handOverApplications();
-        verify(mMockSession).handOverApplications();
+        mSession.handOverApplications(null, mExecutor, mOutcomeReceiver);
+        verify(mMockSession).handOverApplications(mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
     }
 
     @Test
     public void tap_taps() throws RemoteException {
-        mSession.tap(1, 2);
-        verify(mMockSession).tap(eq(1), eq(2));
+        mSession.tap(1, 2, null, mExecutor, mOutcomeReceiver);
+        verify(mMockSession).tap(eq(1), eq(2), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
     }
 
     @Test
     public void tapNotInRange_throws() {
         // Negative coordinates
-        assertThrows(IllegalArgumentException.class, () -> mSession.tap(-1, 2));
-        assertThrows(IllegalArgumentException.class, () -> mSession.tap(1, -2));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.tap(-1, 2, null, mExecutor, mOutcomeReceiver));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.tap(1, -2, null, mExecutor, mOutcomeReceiver));
 
         // Coordinates outside of display bounds
-        assertThrows(IllegalArgumentException.class, () -> mSession.tap(WIDTH, 2));
-        assertThrows(IllegalArgumentException.class, () -> mSession.tap(1, HEIGHT));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.tap(WIDTH, 2, null, mExecutor, mOutcomeReceiver));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.tap(1, HEIGHT, null, mExecutor, mOutcomeReceiver));
     }
 
     @Test
     public void tap_atBounds_succeeds() throws RemoteException {
         // Top-left corner
-        mSession.tap(0, 0);
-        verify(mMockSession).tap(0, 0);
+        mSession.tap(0, 0, null, mExecutor, mOutcomeReceiver);
+        verify(mMockSession).tap(eq(0), eq(0), mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+
+        clearInvocations(mMockSession, mOutcomeReceiver);
 
         // Bottom-right corner
-        mSession.tap(WIDTH - 1, HEIGHT - 1);
-        verify(mMockSession).tap(WIDTH - 1, HEIGHT - 1);
+        mSession.tap(WIDTH - 1, HEIGHT - 1, null, mExecutor, mOutcomeReceiver);
+        verify(mMockSession).tap(eq(WIDTH - 1), eq(HEIGHT - 1), mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
     }
 
     @Test
     public void swipe_swipes() throws RemoteException {
-        mSession.swipe(1, 2, 3, 4);
-        verify(mMockSession).swipe(eq(1), eq(2), eq(3), eq(4));
+        mSession.swipe(1, 2, 3, 4, null, null, null);
+        verify(mMockSession).swipe(eq(1), eq(2), eq(3), eq(4), any());
+    }
+
+    @Test
+    public void swipe_withOutcomeReceiver_success() throws RemoteException {
+        mSession.swipe(1, 2, 3, 4, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).swipe(eq(1), eq(2), eq(3), eq(4), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+    }
+
+    @Test
+    public void swipe_withOutcomeReceiver_error() throws RemoteException {
+        mSession.swipe(1, 2, 3, 4, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).swipe(eq(1), eq(2), eq(3), eq(4), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.CANCELLED);
+        verify(mOutcomeReceiver).onError(
+                argThat(e -> e.getErrorCode() == InteractionException.ERROR_CANCELED));
+    }
+
+    @Test
+    public void swipe_withCancellationSignal_cancels() throws RemoteException {
+        when(mMockSession.swipe(anyInt(), anyInt(), anyInt(), anyInt(), any()))
+                .thenReturn(mCancellationSignal);
+
+        CancellationSignal localSignal = new CancellationSignal();
+        mSession.swipe(1, 2, 3, 4, localSignal, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).swipe(eq(1), eq(2), eq(3), eq(4), any());
+
+        localSignal.cancel();
+        verify(mCancellationSignal).cancel();
     }
 
     @Test
     public void swipeNotInRange_throws() {
         // Negative coordinates
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(-1, 2, 3, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, -2, 3, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, 2, -3, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, 2, 3, -4));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(-1, 2, 3, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, -2, 3, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, 2, -3, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, 2, 3, -4, null, null, null));
 
         // Coordinates outside of display bounds
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(WIDTH, 2, 3, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, HEIGHT, 3, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, 2, WIDTH, 4));
-        assertThrows(IllegalArgumentException.class, () -> mSession.swipe(1, 2, 3, HEIGHT));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(WIDTH, 2, 3, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, HEIGHT, 3, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, 2, WIDTH, 4, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.swipe(1, 2, 3, HEIGHT, null, null, null));
     }
 
     @Test
     public void swipe_atBounds_succeeds() throws RemoteException {
         // Swipe from top-left to bottom-right
-        mSession.swipe(0, 0, WIDTH - 1, HEIGHT - 1);
-        verify(mMockSession).swipe(0, 0, WIDTH - 1, HEIGHT - 1);
+        mSession.swipe(0, 0, WIDTH - 1, HEIGHT - 1, null, null, null);
+        verify(mMockSession).swipe(eq(0), eq(0), eq(WIDTH - 1), eq(HEIGHT - 1), any());
     }
 
     @Test
     public void longPress_longPresses() throws RemoteException {
-        mSession.longPress(1, 2);
-        verify(mMockSession).longPress(eq(1), eq(2));
+        mSession.longPress(1, 2, null, null, null);
+        verify(mMockSession).longPress(eq(1), eq(2), any());
+    }
+
+    @Test
+    public void longPress_withOutcomeReceiver_success() throws RemoteException {
+        mSession.longPress(1, 2, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).longPress(eq(1), eq(2), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+        verify(mOutcomeReceiver).onResult(null);
+    }
+
+    @Test
+    public void longPress_withOutcomeReceiver_error() throws RemoteException {
+        mSession.longPress(1, 2, null, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).longPress(eq(1), eq(2), mResultReceiverCaptor.capture());
+
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+        verify(mOutcomeReceiver).onError(
+                argThat(e -> e.getErrorCode() == InteractionException.ERROR_FAILED));
+    }
+
+    @Test
+    public void longPress_withCancellationSignal_cancels() throws RemoteException {
+        when(mMockSession.longPress(anyInt(), anyInt(), any()))
+                .thenReturn(mCancellationSignal);
+
+        CancellationSignal localSignal = new CancellationSignal();
+        mSession.longPress(1, 2, localSignal, Runnable::run, mOutcomeReceiver);
+        verify(mMockSession).longPress(eq(1), eq(2), any());
+
+        localSignal.cancel();
+        verify(mCancellationSignal).cancel();
     }
 
     @Test
     public void longPressNotInRange_throws() {
         // Negative coordinates
-        assertThrows(IllegalArgumentException.class, () -> mSession.longPress(-1, 2));
-        assertThrows(IllegalArgumentException.class, () -> mSession.longPress(1, -2));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.longPress(-1, 2, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.longPress(1, -2, null, null, null));
 
         // Coordinates outside of display bounds
-        assertThrows(IllegalArgumentException.class, () -> mSession.longPress(WIDTH, 2));
-        assertThrows(IllegalArgumentException.class, () -> mSession.longPress(1, HEIGHT));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.longPress(WIDTH, 2, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> mSession.longPress(1, HEIGHT, null, null, null));
     }
 
     @Test
     public void longPress_atBounds_succeeds() throws RemoteException {
         // Top-left corner
-        mSession.longPress(0, 0);
-        verify(mMockSession).longPress(0, 0);
+        mSession.longPress(0, 0, null, null, null);
+        verify(mMockSession).longPress(eq(0), eq(0), any());
 
         // Bottom-right corner
-        mSession.longPress(WIDTH - 1, HEIGHT - 1);
-        verify(mMockSession).longPress(WIDTH - 1, HEIGHT - 1);
+        mSession.longPress(WIDTH - 1, HEIGHT - 1, null, null, null);
+        verify(mMockSession).longPress(eq(WIDTH - 1), eq(HEIGHT - 1), any());
     }
 
     @Test
@@ -292,14 +467,7 @@ public class ComputerControlSessionTest {
         verify(mMockOnClosedRunnable).run();
     }
 
-    @Test
-    public void setStabilityListener_withDuration_succeeds() {
-        // Verifies that setting a stability listener with a valid duration, executor,
-        // and listener does not throw an exception.
-        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
 
-        mSession.clearStabilityListener();
-    }
 
     @Test
     public void setStabilityListener_nullDuration_throwsException() {
@@ -343,126 +511,17 @@ public class ComputerControlSessionTest {
     }
 
     @Test
-    public void setStabilityListener_waitsForFirstFrame() throws Exception {
-        mSession.setStabilityListener(Duration.ofMillis(0), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-
-        // Verify onSessionStable is NOT called initially
-        verify(mMockStabilityListener, Mockito.after(200).never()).onSessionStable();
-
-        drawFrame(mSurface);
-
-        verify(mMockStabilityListener, timeout(FRAME_PROCESSING_DELAY_MS)).onSessionStable();
+    public void setStabilityListener_afterSessionClosed_isNoOp() throws RemoteException {
+        mLifecycle.onClosed(ComputerControlSession.CLOSE_REASON_CALLER_INITIATED);
+        // This should not throw any exception or perform any action.
+        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
     }
 
     @Test
-    public void setStabilityListener_waitsForFirstFrame_afterAccessibilityEvent()
-            throws RemoteException {
-        mLifecycle.onActive();
-        verify(mA11yManager).registerDisplayProxy(mProxyCaptor.capture());
-        var a11yProxy = mProxyCaptor.getValue();
-        mSession.setStabilityListener(Duration.ofMillis(0), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-        verify(mMockStabilityListener, Mockito.after(100).never()).onSessionStable();
-
-        // Verify listener is NOT called after accessibility event
-        a11yProxy.onAccessibilityEvent(null);
-        verify(mMockStabilityListener, Mockito.after(100).never()).onSessionStable();
-
-        drawFrame(mSurface);
-
-        verify(mMockStabilityListener, timeout(FRAME_PROCESSING_DELAY_MS)).onSessionStable();
-    }
-
-    @Test
-    public void setStabilityListener_accessibilityEvent_extendsTimeout() throws RemoteException {
-        mLifecycle.onActive();
-        verify(mA11yManager).registerDisplayProxy(mProxyCaptor.capture());
-        var a11yProxy = mProxyCaptor.getValue();
-        drawFrame(mSurface);
-
-        mSession.setStabilityListener(Duration.ofMillis(100), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-
-        for (int i = 0; i < 4; i++) {
-            SystemClock.sleep(60);
-            a11yProxy.onAccessibilityEvent(null);
-        }
-        verify(mMockStabilityListener, never()).onSessionStable();
-
-        verify(mMockStabilityListener, timeout(2 * 100)).onSessionStable();
-    }
-
-    @Test
-    public void setStabilityListener_additionalInteractions_extendsTimeout() {
-        drawFrame(mSurface);
-
-        mSession.setStabilityListener(Duration.ofMillis(100), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-
-        for (int i = 0; i < 4; i++) {
-            SystemClock.sleep(60);
-            mSession.tap(0, 0);
-        }
-        verify(mMockStabilityListener, never()).onSessionStable();
-
-        verify(mMockStabilityListener, timeout(2 * 100)).onSessionStable();
-    }
-
-    @Test
-    public void setStabilityListener_frameAvailableWithNoInteractions_noCallback() {
-        mSession.setStabilityListener(Duration.ofMillis(0), mExecutor, mMockStabilityListener);
-
-        drawFrame(mSurface);
-        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-
-        verifyNoInteractions(mMockStabilityListener);
-    }
-
-    @Test
-    public void setStabilityListener_frameAlreadyAvailable_firesImmediately() throws Exception {
-        drawFrame(mSurface);
-        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-
-        mSession.setStabilityListener(Duration.ofMillis(0), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-        verify(mMockStabilityListener, timeout(100)).onSessionStable();
-    }
-
-    @Test
-    public void setStabilityListener_frameAlreadyAvailable_firesAfterAccessibilityEvent()
-            throws RemoteException {
-        mLifecycle.onActive();
-        verify(mA11yManager).registerDisplayProxy(mProxyCaptor.capture());
-        var a11yProxy = mProxyCaptor.getValue();
-        drawFrame(mSurface);
-        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-
-        mSession.setStabilityListener(Duration.ofMillis(100), mExecutor, mMockStabilityListener);
-        // Tap to reset the idle state.
-        mSession.tap(0, 0);
-        verify(mMockStabilityListener, timeout(100))
-                .onSessionUnstable(UNSTABLE_REASON_CALLER_INTERACTION);
-        a11yProxy.onAccessibilityEvent(null);
-
-        verify(mMockStabilityListener, timeout(2 * 100)).onSessionStable();
+    public void clearStabilityListener_afterSessionClosed_isNoOp() throws RemoteException {
+        mLifecycle.onClosed(ComputerControlSession.CLOSE_REASON_CALLER_INITIATED);
+        // This should not throw any exception or perform any action.
+        mSession.clearStabilityListener();
     }
 
     @Test
@@ -470,12 +529,14 @@ public class ComputerControlSessionTest {
         var callback = Mockito.mock(ScreenshotCallback.class);
         mLifecycle.onActive();
 
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+
         verify(mMockSession, never()).notifyScreenshotResult();
-        verify(callback, never()).onError(any());
+        verifyNoInteractions(callback);
     }
 
     @Test
@@ -483,12 +544,16 @@ public class ComputerControlSessionTest {
         var callback = Mockito.mock(ScreenshotCallback.class);
         mLifecycle.onBlocked(ComputerControlSession.BLOCK_REASON_UNKNOWN, "ABC");
 
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
-        verify(mMockSession, never()).notifyScreenshotResult();
-        verify(callback, never()).onError(any());
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+
+        drawFrame(mSurface);
+
+        verify(callback, timeout(FRAME_PROCESSING_DELAY_MS)).onResult(notNull());
+        verify(mMockSession).notifyScreenshotResult();
     }
 
     @Test
@@ -497,10 +562,9 @@ public class ComputerControlSessionTest {
         mSession.close();
         mLifecycle.onClosed(ComputerControlSession.CLOSE_REASON_CALLER_INITIATED);
 
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession, never()).requestScreenshot();
+        verify(mMockSession, never()).requestScreenshot(any());
         verify(mMockSession, never()).notifyScreenshotResult();
         verify(callback).onError(withCode(ScreenshotException.ERROR_PROHIBITED));
     }
@@ -508,12 +572,13 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_remoteRequestFails_fails() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(false);
 
         var callback = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
         verify(mMockSession, never()).notifyScreenshotResult();
         verify(callback).onError(withCode(ScreenshotException.ERROR_INTERNAL));
     }
@@ -521,12 +586,11 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_remoteRequestSucceeds_callbackPending() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
 
         var callback = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(any());
         verify(mMockSession, never()).notifyScreenshotResult();
         verifyNoInteractions(callback);
     }
@@ -534,7 +598,6 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_concurrentRequests_fails() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
 
         var callback1 = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback1, null);
@@ -544,14 +607,14 @@ public class ComputerControlSessionTest {
 
         verifyNoInteractions(callback1);
         verify(callback2).onError(withCode(ScreenshotException.ERROR_DUPLICATE_REQUEST));
-        verify(mMockSession, times(1)).requestScreenshot();
+        verify(mMockSession, times(1)).requestScreenshot(any());
         verify(mMockSession, never()).notifyScreenshotResult();
     }
 
     @Test
     public void requestScreenshot_remoteException_fails() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenThrow(new RemoteException());
+        doThrow(new RemoteException()).when(mMockSession).requestScreenshot(any());
         var callback = Mockito.mock(ScreenshotCallback.class);
 
         mSession.requestScreenshot(mExecutor, callback, null);
@@ -563,10 +626,13 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_imageAvailable_succeeds() throws Exception {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         var callback = Mockito.mock(ScreenshotCallback.class);
 
         mSession.requestScreenshot(mExecutor, callback, null);
+
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
 
         drawFrame(mSurface);
 
@@ -578,16 +644,19 @@ public class ComputerControlSessionTest {
     public void requestScreenshot_remoteRequestRacesImageAvailable_succeeds()
             throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenAnswer((inv) -> {
+        doAnswer((inv) -> {
+            IComputerControlSession.IInteractionResultReceiver receiver = inv.getArgument(0);
             drawFrame(mSurface);
             SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-            return true;
-        });
+            receiver.onInteractionResult(
+                    IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+            return null;
+        }).when(mMockSession).requestScreenshot(any());
 
         var callback = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(any());
         verify(mMockSession).notifyScreenshotResult();
         verify(callback).onResult(notNull());
     }
@@ -595,50 +664,59 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_multipleFramesDrawn_usesLatestImage() throws Exception {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenAnswer((inv) -> {
+        doAnswer((inv) -> {
+            IComputerControlSession.IInteractionResultReceiver receiver = inv.getArgument(0);
             // Draw multiple frames before the remote request completes
             drawFrame(mSurface);
             SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
             drawFrame(mSurface);
             SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-            return true;
-        });
+            receiver.onInteractionResult(
+                    IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+            return null;
+        }).when(mMockSession).requestScreenshot(any());
 
         var callback = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(any());
         verify(mMockSession).notifyScreenshotResult();
         verify(callback).onResult(notNull());
     }
 
     @Test
-    public void requestScreenshot_failedRemoteRequestRacesImageAvailable_succeeds()
+    public void requestScreenshot_failedRemoteRequestRacesImageAvailable_fails()
             throws RemoteException {
         mLifecycle.onActive();
         // Set up a situation where the remote request will fail and return false, but the
         // ImageReader still happens to get a new frame within that time.
-        when(mMockSession.requestScreenshot()).thenAnswer((inv) -> {
+        doAnswer((inv) -> {
+            IComputerControlSession.IInteractionResultReceiver receiver = inv.getArgument(0);
             drawFrame(mSurface);
             SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
-            return false;
-        });
+            receiver.onInteractionResult(
+                    IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+            return null;
+        }).when(mMockSession).requestScreenshot(any());
 
         var callback = Mockito.mock(ScreenshotCallback.class);
         mSession.requestScreenshot(mExecutor, callback, null);
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(any());
         verify(mMockSession, never()).notifyScreenshotResult();
-        verify(callback).onResult(notNull());
+        verify(callback).onError(withCode(ScreenshotException.ERROR_INTERNAL));
     }
 
     @Test
     public void getScreenshot_returnsImage() throws Exception {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
+            IComputerControlSession.IInteractionResultReceiver receiver = invocation.getArgument(0);
             drawFrame(mSurface);
-            return true;
-        });
+            receiver.onInteractionResult(
+                    IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+            return null;
+        }).when(mMockSession).requestScreenshot(any());
 
         Image image = mSession.getScreenshot();
         assertThat(image).isNotNull();
@@ -648,7 +726,12 @@ public class ComputerControlSessionTest {
     @Test
     public void getScreenshot_requestReturnsFalse_returnsNull() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(false);
+        doAnswer(invocation -> {
+            IComputerControlSession.IInteractionResultReceiver receiver = invocation.getArgument(0);
+            receiver.onInteractionResult(
+                    IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+            return null;
+        }).when(mMockSession).requestScreenshot(any());
 
         Image image = mSession.getScreenshot();
         assertThat(image).isNull();
@@ -657,22 +740,23 @@ public class ComputerControlSessionTest {
     @Test
     public void requestScreenshot_canBeCancelled() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         var callback = Mockito.mock(ScreenshotCallback.class);
         var canceller = new CancellationSignal();
 
         mSession.requestScreenshot(mExecutor, callback, canceller);
         canceller.cancel();
 
-        verify(mMockSession).requestScreenshot();
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.CANCELLED);
+
         verify(callback, timeout(100)).onError(withCode(ScreenshotException.ERROR_CANCELED));
-        verify(mMockSession).notifyScreenshotResult();
+        verify(mMockSession, never()).notifyScreenshotResult();
     }
 
     @Test
     public void requestScreenshot_afterCancelledRequest_succeeds() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         var callback = Mockito.mock(ScreenshotCallback.class);
         var canceller = new CancellationSignal();
 
@@ -681,29 +765,33 @@ public class ComputerControlSessionTest {
         verify(callback, timeout(100)).onError(withCode(ScreenshotException.ERROR_CANCELED));
         clearInvocations(callback);
 
-        mSession.requestScreenshot(mExecutor, callback, null);
+        var callback2 = Mockito.mock(ScreenshotCallback.class);
+        mSession.requestScreenshot(mExecutor, callback2, null);
 
+        verify(mMockSession, times(2)).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getAllValues().get(1).onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
         drawFrame(mSurface);
 
-        verify(callback, timeout(100)).onResult(notNull());
+        verify(callback2, timeout(100)).onResult(notNull());
     }
 
     @Test
     public void requestScreenshot_withCancelledRequest_fails() throws RemoteException {
         mLifecycle.onActive();
-        when(mMockSession.requestScreenshot()).thenReturn(true);
         var callback = Mockito.mock(ScreenshotCallback.class);
         var canceller = new CancellationSignal();
 
-        // Use an already-cancelled signal, and let the cancellation race the frame draw.
         canceller.cancel();
         mSession.requestScreenshot(mExecutor, callback, canceller);
         drawFrame(mSurface);
 
-        verify(mMockSession).requestScreenshot();
-        verify(mMockSession).notifyScreenshotResult();
+        verify(mMockSession).requestScreenshot(mResultReceiverCaptor.capture());
+        mResultReceiverCaptor.getValue().onInteractionResult(
+                IComputerControlSession.IInteractionResultReceiver.Result.CANCELLED);
+
         verify(callback, timeout(100)).onError(withCode(ScreenshotException.ERROR_CANCELED));
-        clearInvocations(callback);
+        verify(mMockSession, never()).notifyScreenshotResult();
     }
 
     private static void drawFrame(Surface surface) {
@@ -720,6 +808,11 @@ public class ComputerControlSessionTest {
     private interface ScreenshotCallback extends OutcomeReceiver<Image, ScreenshotException> {
     }
 
+    /** Type alias for UiSnapshotCallback. */
+    private interface UiSnapshotCallback
+            extends OutcomeReceiver<ComputerControlUiSnapshot, ScreenshotException> {
+    }
+
     /** Syntactic sugar for an error code matcher for ScreenshotExceptions. */
     private static ScreenshotException withCode(@ScreenshotException.ErrorCode int code) {
         return Mockito.argThat(exception -> exception.getErrorCode() == code);
@@ -733,5 +826,102 @@ public class ComputerControlSessionTest {
         public void execute(Runnable command) {
             command.run();
         }
+    }
+    @Test
+    public void setStabilityListener_systemOwned_delegatesToSession() throws RemoteException {
+        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
+
+        verify(mMockSession).addStabilityListener(eq(500L), any(IStabilityListener.class));
+    }
+
+    @Test
+    public void clearStabilityListener_systemOwned_delegatesToSession() throws RemoteException {
+        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
+        ArgumentCaptor<IStabilityListener> listenerCaptor =
+                ArgumentCaptor.forClass(IStabilityListener.class);
+        verify(mMockSession).addStabilityListener(eq(500L), listenerCaptor.capture());
+
+        mSession.clearStabilityListener();
+        verify(mMockSession).removeStabilityListener(eq(listenerCaptor.getValue()));
+    }
+
+    @Test
+    public void getAccessibilityWindows_systemOwned_returnsEmptyList() {
+        assertThat(mSession.getAccessibilityWindows()).isEmpty();
+    }
+
+    @Test
+    public void requestUiSnapshot_systemOwned_success() throws RemoteException {
+        var callback = Mockito.mock(UiSnapshotCallback.class);
+        mLifecycle.onActive();
+
+        ArgumentCaptor<IComputerControlSession.IUiSnapshotResultReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(IComputerControlSession.IUiSnapshotResultReceiver.class);
+
+        mSession.requestUiSnapshot(mExecutor, callback, null);
+
+        verify(mMockSession).requestUiSnapshot(receiverCaptor.capture());
+        ComputerControlUiSnapshot snapshot = ComputerControlUiSnapshot.fromAccessibilityWindowInfos(
+                java.util.Collections.emptyList());
+        receiverCaptor.getValue().onUiSnapshotResult(snapshot,
+                IComputerControlSession.IInteractionResultReceiver.Result.SUCCESS);
+
+        verify(callback).onResult(eq(snapshot));
+    }
+
+    @Test
+    public void requestUiSnapshot_systemOwned_failure() throws RemoteException {
+        var callback = Mockito.mock(UiSnapshotCallback.class);
+        mLifecycle.onActive();
+
+        ArgumentCaptor<IComputerControlSession.IUiSnapshotResultReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(IComputerControlSession.IUiSnapshotResultReceiver.class);
+
+        mSession.requestUiSnapshot(mExecutor, callback, null);
+
+        verify(mMockSession).requestUiSnapshot(receiverCaptor.capture());
+        receiverCaptor.getValue().onUiSnapshotResult(null,
+                IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+
+        verify(callback).onError(withCode(ScreenshotException.ERROR_INTERNAL));
+    }
+
+    @Test
+    public void requestUiSnapshot_systemOwned_cancellation() throws RemoteException {
+        var callback = Mockito.mock(UiSnapshotCallback.class);
+        mLifecycle.onActive();
+        var canceller = new CancellationSignal();
+
+        ArgumentCaptor<IComputerControlSession.IUiSnapshotResultReceiver> receiverCaptor =
+                ArgumentCaptor.forClass(IComputerControlSession.IUiSnapshotResultReceiver.class);
+
+        mSession.requestUiSnapshot(mExecutor, callback, canceller);
+        canceller.cancel();
+
+        verify(mMockSession).requestUiSnapshot(receiverCaptor.capture());
+        receiverCaptor.getValue().onUiSnapshotResult(null,
+                IComputerControlSession.IInteractionResultReceiver.Result.FAILED);
+
+        verify(callback).onError(withCode(ScreenshotException.ERROR_CANCELED));
+    }
+
+    @Test
+    public void onImageAvailable_systemOwned_notifiesFirstFrame() throws RemoteException {
+        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
+        drawFrame(mSurface);
+        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
+
+        verify(mMockSession).notifyFirstFrameReceived();
+    }
+
+    @Test
+    public void onImageAvailable_systemOwned_notifiesFirstFrameOnlyOnce() throws RemoteException {
+        mSession.setStabilityListener(Duration.ofMillis(500), mExecutor, mMockStabilityListener);
+        drawFrame(mSurface);
+        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
+        drawFrame(mSurface);
+        SystemClock.sleep(FRAME_PROCESSING_DELAY_MS);
+
+        verify(mMockSession, times(1)).notifyFirstFrameReceived();
     }
 }

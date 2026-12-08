@@ -23,22 +23,27 @@ import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Process
 import android.os.UserHandle
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.android.internal.logging.InstanceId
 import com.android.internal.logging.uiEventLoggerFake
-import com.android.systemui.Flags as SysuiFlags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.display.data.repository.display
+import com.android.systemui.display.data.repository.displayRepository
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
-import com.android.systemui.screenshot.ui.viewmodel.ActionButtonAppearance
+import com.android.systemui.screencapture.record.smallscreen.ui.PostRecordSnackbarDialogs
+import com.android.systemui.screencapture.ui.ConfirmDeletionDialogsFactory
+import com.android.systemui.screenshot.ui.viewmodel.ActionButton
 import com.android.systemui.screenshot.ui.viewmodel.PreviewAction
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
 import java.util.UUID
 import kotlin.test.Test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
@@ -60,8 +65,11 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
     private val actionExecutor = mock<ActionExecutor>()
     private val actionsCallback = mock<ScreenshotActionsController.ActionsCallback>()
+    private val viewProxy = mock<ScreenshotShelfViewProxy>()
+    private val sessionId = InstanceId.fakeInstanceId(19)
 
-    private val request = ScreenshotData.forTesting(userHandle = UserHandle.OWNER)
+    private val request =
+        ScreenshotData.forTesting(userHandle = UserHandle.OWNER, sessionId = sessionId)
     private val validResult =
         ScreenshotSavedResult(Uri.parse("test://uri"), Process.myUserHandle(), 0)
 
@@ -72,11 +80,11 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
         kosmos.uiEventLoggerFake.logs.clear()
         // Default to small screen.
         kosmos.fakeScreenCaptureDeviceStateRepository.setLargeScreen(false)
+        whenever(actionExecutor.viewProxy) doReturn viewProxy
     }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun previewActionAccessed_beforeScreenshotCompleted_doesNothing() =
+    fun previewActionAccessed_beforeScreenshotCompleted_doesNothing() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
@@ -85,48 +93,74 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             previewActionCaptor.firstValue.onClick.invoke()
             verifyNoMoreInteractions(actionExecutor)
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun actionButtonsAccessed_beforeScreenshotCompleted_doesNothing() =
+    fun actionButtonsAccessed_beforeScreenshotCompleted_doesNothing() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.allValues.forEach { it.invoke() }
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(2)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.allValues.forEach { it.onClick.invoke() }
+
             verifyNoMoreInteractions(actionExecutor)
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun actionAccessed_withResult_launchesIntent() =
+    fun actionLog_includesSessionId() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
             actionsProvider.setCompletedScreenshot(validResult)
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.firstValue.invoke()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(2)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.firstValue.onClick.invoke()
+
+            assertThat(uiEventLoggerFake.get(0).instanceId).isEqualTo(sessionId)
+        }
+    }
+
+    @Test
+    fun previewActionLog_includesSessionId() {
+        kosmos.runTest {
+            actionsProvider = createActionsProvider()
+
+            val previewActionCaptor = argumentCaptor<PreviewAction>()
+            verify(actionsCallback).providePreviewAction(previewActionCaptor.capture())
+            actionsProvider.setCompletedScreenshot(validResult)
+            previewActionCaptor.firstValue.onClick.invoke()
+
+            assertThat(uiEventLoggerFake.eventId(0))
+                .isEqualTo(ScreenshotEvent.SCREENSHOT_PREVIEW_TAPPED.id)
+            assertThat(uiEventLoggerFake.get(0).instanceId).isEqualTo(sessionId)
+        }
+    }
+
+    @Test
+    fun actionAccessed_withResult_launchesIntent() {
+        kosmos.runTest {
+            actionsProvider = createActionsProvider()
+
+            actionsProvider.setCompletedScreenshot(validResult)
+
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(2)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.firstValue.onClick.invoke()
 
             assertThat(uiEventLoggerFake.eventId(0))
                 .isEqualTo(ScreenshotEvent.SCREENSHOT_SHARE_TAPPED.id)
             val intentCaptor = argumentCaptor<Intent>()
             verify(actionExecutor)
-                .startSharedTransition(
-                    intentCaptor.capture(),
-                    eq(Process.myUserHandle()),
-                    eq(false),
-                )
+                .startSharedTransition(intentCaptor.capture(), eq(Process.myUserHandle()))
             assertThat(intentCaptor.firstValue.action).isEqualTo(Intent.ACTION_CHOOSER)
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun shareAction_includesAssistContentUri() =
+    fun shareAction_includesAssistContentUri() {
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
 
@@ -149,18 +183,13 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
 
             actionsProvider.onAssistContent(assistContent)
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.firstValue.invoke()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(4)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.firstValue.onClick.invoke()
 
             val intentCaptor = argumentCaptor<Intent>()
             verify(actionExecutor)
-                .startSharedTransition(
-                    intentCaptor.capture(),
-                    eq(Process.myUserHandle()),
-                    eq(false),
-                )
+                .startSharedTransition(intentCaptor.capture(), eq(Process.myUserHandle()))
             val innerIntent =
                 intentCaptor.lastValue.extras?.getParcelable(
                     Intent.EXTRA_INTENT,
@@ -168,10 +197,10 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
                 )
             assertThat(innerIntent?.getStringExtra(Intent.EXTRA_TEXT)).isEqualTo(uri.toString())
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun openInFilesAction_launchesIntent() =
+    fun openInFilesAction_launchesIntent() {
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
 
@@ -189,136 +218,81 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider = createActionsProvider()
             actionsProvider.setCompletedScreenshot(validResult)
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // Share, Copy, Open
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            // Share, Copy, Open, Delete
+            verify(actionsCallback, times(4)).provideActionButton(actionButtonCaptor.capture())
             // Third button is Open
-            actionButtonCaptor.lastValue.invoke()
+            actionButtonCaptor.thirdValue.onClick.invoke()
 
             assertThat(uiEventLoggerFake.eventId(0))
                 .isEqualTo(ScreenshotEvent.SCREENSHOT_OPEN_TAPPED.id)
             val intentCaptor = argumentCaptor<Intent>()
             verify(actionExecutor)
-                .startSharedTransition(
-                    intentCaptor.capture(),
-                    eq(Process.myUserHandle()),
-                    eq(false),
-                )
+                .startSharedTransition(intentCaptor.capture(), eq(Process.myUserHandle()))
             assertThat(intentCaptor.firstValue.action).isEqualTo(Intent.ACTION_VIEW)
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun actionAccessed_whilePending_launchesMostRecentAction() =
+    fun actionAccessed_whilePending_launchesMostRecentAction() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
             val previewActionCaptor = argumentCaptor<PreviewAction>()
             verify(actionsCallback).providePreviewAction(previewActionCaptor.capture())
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            verify(actionsCallback, times(2))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(2)).provideActionButton(actionButtonCaptor.capture())
 
-            actionButtonCaptor.firstValue.invoke()
+            actionButtonCaptor.firstValue.onClick.invoke()
             previewActionCaptor.firstValue.onClick.invoke()
-            actionButtonCaptor.secondValue.invoke()
+            actionButtonCaptor.secondValue.onClick.invoke()
             actionsProvider.setCompletedScreenshot(validResult)
 
             assertThat(uiEventLoggerFake.eventId(2))
                 .isEqualTo(ScreenshotEvent.SCREENSHOT_EDIT_TAPPED.id)
             val intentCaptor = argumentCaptor<Intent>()
             verify(actionExecutor)
-                .startSharedTransition(intentCaptor.capture(), eq(Process.myUserHandle()), eq(true))
+                .startSharedTransition(intentCaptor.capture(), eq(Process.myUserHandle()))
             assertThat(intentCaptor.firstValue.action).isEqualTo(Intent.ACTION_EDIT)
         }
+    }
 
     @Test
-    @DisableFlags(SysuiFlags.FLAG_DELETE_AFTER_SCROLL_CAPTURE)
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun scrollChipClicked_callsOnClick_legacy() =
-        kosmos.runTest {
-            actionsProvider = createActionsProvider()
-
-            val onScrollClick = mock<ScrollClickCallback>()
-            actionsProvider.onScrollChipReady(onScrollClick)
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
-
-            verify(onScrollClick).invoke(Uri.EMPTY)
-        }
-
-    @Test
-    @EnableFlags(
-        SysuiFlags.FLAG_DELETE_AFTER_SCROLL_CAPTURE,
-        SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-    )
-    fun scrollChipClicked_callsOnClick() =
+    fun scrollChipClicked_callsOnClick() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
             val onScrollClick = mock<ScrollClickCallback>()
             actionsProvider.onScrollChipReady(onScrollClick)
             actionsProvider.setCompletedScreenshot(validResult)
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, scroll
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.thirdValue.onClick.invoke()
 
             verify(onScrollClick).invoke(validResult.uri)
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun scrollChipClicked_afterInvalidate_doesNothing() =
+    fun scrollChipClicked_afterInvalidate_doesNothing() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
             val onScrollClick = mock<ScrollClickCallback>()
             actionsProvider.onScrollChipReady(onScrollClick)
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             actionsProvider.onScrollChipInvalidated()
             // share, edit, scroll
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.thirdValue.onClick.invoke()
 
             verify(onScrollClick, never()).invoke(any())
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    @DisableFlags(SysuiFlags.FLAG_DELETE_AFTER_SCROLL_CAPTURE)
-    fun scrollChipClicked_afterUpdate_runsNewAction_legacy() =
-        kosmos.runTest {
-            actionsProvider = createActionsProvider()
-
-            val onScrollClick = mock<ScrollClickCallback>()
-            val onScrollClick2 = mock<ScrollClickCallback>()
-
-            actionsProvider.onScrollChipReady(onScrollClick)
-            actionsProvider.onScrollChipInvalidated()
-            actionsProvider.onScrollChipReady(onScrollClick2)
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, edit, scroll
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
-
-            verify(onScrollClick2).invoke(Uri.EMPTY)
-            verify(onScrollClick, never()).invoke(any())
-        }
-
-    @Test
-    @EnableFlags(
-        SysuiFlags.FLAG_DELETE_AFTER_SCROLL_CAPTURE,
-        SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-    )
-    fun scrollChipClicked_afterUpdate_runsNewAction() =
+    fun scrollChipClicked_afterUpdate_runsNewAction() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
@@ -329,127 +303,223 @@ class DefaultScreenshotActionsProviderTest : SysuiTestCase() {
             actionsProvider.onScrollChipInvalidated()
             actionsProvider.onScrollChipReady(onScrollClick2)
             actionsProvider.setCompletedScreenshot(validResult)
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
             // share, edit, scroll
-            verify(actionsCallback, times(3))
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            actionButtonCaptor.thirdValue.invoke()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+            actionButtonCaptor.thirdValue.onClick.invoke()
 
             verify(onScrollClick2).invoke(validResult.uri)
             verify(onScrollClick, never()).invoke(any())
         }
+    }
 
     @Test
-    @DisableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun editAction_whenFeatureFlagDisabled_includesButton() =
+    fun scrollChipRemoved_beforeAdding_doesNothing() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
-
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
-            assertThat(buttonDescriptions)
-                .contains(context.getString(R.string.screenshot_edit_description))
+            actionsProvider.onScrollChipInvalidated(true)
+            verify(actionsCallback, never()).updateActionButtonVisibility(anyInt(), eq(false))
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun editAction_whenFeatureFlagEnabled_andSmallScreen_includesButton() =
+    fun scrollChipRemoved_afterAdding_removesScrollChip() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            actionsProvider.onScrollChipReady(mock<ScrollClickCallback>())
+            actionsProvider.onScrollChipInvalidated(true)
+            verify(actionsCallback).updateActionButtonVisibility(anyInt(), eq(false))
+        }
+    }
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+    @Test
+    fun editAction_whenFeatureFlagEnabled_andSmallScreen_includesButton() {
+        kosmos.runTest {
+            actionsProvider = createActionsProvider()
+
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
+
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .contains(context.getString(R.string.screenshot_edit_description))
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun editAction_whenFeatureFlagEnabled_andLargeScreen_doesNotIncludeButton() =
+    fun editAction_whenFeatureFlagEnabled_andLargeScreen_doesNotIncludeButton() {
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .doesNotContain(context.getString(R.string.screenshot_edit_description))
         }
+    }
 
     @Test
-    @DisableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun copyToClipboardAction_whenFeatureFlagDisabled_doesNotIncludeButton() =
+    fun copyToClipboardAction_whenFeatureFlagEnabled_andNotLargeScreen_doesNotIncludeButton() {
         kosmos.runTest {
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .doesNotContain(context.getString(R.string.screenshot_copy_description))
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun copyToClipboardAction_whenFeatureFlagEnabled_andNotLargeScreen_doesNotIncludeButton() =
-        kosmos.runTest {
-            actionsProvider = createActionsProvider()
-
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
-
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
-            assertThat(buttonDescriptions)
-                .doesNotContain(context.getString(R.string.screenshot_copy_description))
-        }
-
-    @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun copyToClipboardAction_whenFeatureFlagEnabled_andIsLargeScreen_includesButton() =
+    fun copyToClipboardAction_whenFeatureFlagEnabled_andIsLargeScreen_includesButton() {
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
             actionsProvider = createActionsProvider()
 
-            val actionButtonAppearanceCaptor = argumentCaptor<ActionButtonAppearance>()
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(actionButtonAppearanceCaptor.capture(), any(), any())
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
 
-            val buttonDescriptions = actionButtonAppearanceCaptor.allValues.map { it.description }
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
             assertThat(buttonDescriptions)
                 .contains(context.getString(R.string.screenshot_copy_description))
         }
+    }
 
     @Test
-    @EnableFlags(SysuiFlags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun copyToClipboardAction_copiesToClipboard() =
+    fun copyToClipboardAction_copiesToClipboard() {
         kosmos.runTest {
             fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
             actionsProvider = createActionsProvider()
             actionsProvider.setCompletedScreenshot(validResult)
 
-            val actionButtonCaptor = argumentCaptor<() -> Unit>()
-            // share, copy
-            verify(actionsCallback, atLeastOnce())
-                .provideActionButton(any(), any(), actionButtonCaptor.capture())
-            val copyAction = actionButtonCaptor.lastValue
-            copyAction.invoke()
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            // share, copy, delete
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
+            val copyAction = actionButtonCaptor.allValues[1]
+            copyAction.onClick.invoke()
 
             val uriCaptor = argumentCaptor<Uri>()
             verify(actionExecutor).copyScreenshotToClipboard(uriCaptor.capture())
             assertThat(uriCaptor.firstValue).isEqualTo(validResult.uri)
         }
+    }
+
+    @Test
+    fun deleteAction_whenFeatureFlagEnabled_andIsLargeScreen_logsDeleteTappedUiEvent() {
+        kosmos.runTest {
+            fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+            actionsProvider = createActionsProvider()
+            actionsProvider.setCompletedScreenshot(validResult)
+
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+
+            // Delete is the last button.
+            withContext(Dispatchers.Main) { actionButtonCaptor.lastValue.onClick.invoke() }
+
+            assertThat(uiEventLoggerFake.eventId(0))
+                .isEqualTo(ScreenshotEvent.SCREENSHOT_DELETE_TAPPED.id)
+            verify(viewProxy).requestDismissal(null)
+        }
+    }
+
+    @Test
+    fun deleteAction_whenFeatureFlagEnabled_andIsLargeScreen_includesButton() {
+        kosmos.runTest {
+            fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+            actionsProvider = createActionsProvider()
+
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, atLeastOnce()).provideActionButton(actionButtonCaptor.capture())
+
+            val buttonDescriptions = actionButtonCaptor.allValues.map { it.appearance.description }
+            assertThat(buttonDescriptions)
+                .contains(context.getString(R.string.screenshot_delete_description))
+        }
+    }
+
+    @Test
+    fun deleteAction_showsDialogOnCorrectDisplay_andShowsSnackbarOnCorrectDisplay() =
+        kosmos.runTest {
+            val targetDisplayId = 2
+            val targetDisplay = display(id = targetDisplayId)
+            kosmos.displayRepository.addDisplays(targetDisplay)
+
+            val mockDeletionDialogFactory =
+                mock<ConfirmDeletionDialogsFactory> {
+                    onBlocking { confirmScreenshotDelete(any(), eq(targetDisplay)) } doReturn true
+                }
+            val mockSnackbarDialogs = mock<PostRecordSnackbarDialogs>()
+
+            kosmos.set("confirmDeletionDialogsFactory", mockDeletionDialogFactory)
+            kosmos.set("postRecordSnackbarDialogs", mockSnackbarDialogs)
+
+            fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+
+            val requestWithDisplay = request.copy(displayId = targetDisplayId)
+            actionsProvider =
+                kosmos.screenshotActionsProviderFactory.create(
+                    UUID.randomUUID(),
+                    requestWithDisplay,
+                    actionExecutor,
+                    actionsCallback,
+                )
+            actionsProvider.setCompletedScreenshot(validResult)
+
+            val actionButtonCaptor = argumentCaptor<ActionButton>()
+            verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+
+            withContext(Dispatchers.Main) { actionButtonCaptor.lastValue.onClick.invoke() }
+            runCurrent()
+
+            verify(mockDeletionDialogFactory).confirmScreenshotDelete(any(), eq(targetDisplay))
+            verify(mockSnackbarDialogs)
+                .showScreenshotDeleted(eq(validResult.uri), eq(targetDisplay))
+        }
+
+    @Test
+    fun deleteAction_dialogCancelled_doesNotShowSnackbar() = kosmos.runTest {
+        val targetDisplayId = 2
+        val targetDisplay = display(id = targetDisplayId)
+        kosmos.displayRepository.addDisplays(targetDisplay)
+
+        val mockDeletionDialogFactory =
+            mock<ConfirmDeletionDialogsFactory> {
+                onBlocking { confirmScreenshotDelete(any(), eq(targetDisplay)) } doReturn false
+            }
+        val mockSnackbarDialogs = mock<PostRecordSnackbarDialogs>()
+
+        kosmos.set("confirmDeletionDialogsFactory", mockDeletionDialogFactory)
+        kosmos.set("postRecordSnackbarDialogs", mockSnackbarDialogs)
+
+        fakeScreenCaptureDeviceStateRepository.setLargeScreen(true)
+
+        val requestWithDisplay = request.copy(displayId = targetDisplayId)
+        actionsProvider =
+            kosmos.screenshotActionsProviderFactory.create(
+                UUID.randomUUID(),
+                requestWithDisplay,
+                actionExecutor,
+                actionsCallback,
+            )
+        actionsProvider.setCompletedScreenshot(validResult)
+
+        val actionButtonCaptor = argumentCaptor<ActionButton>()
+        verify(actionsCallback, times(3)).provideActionButton(actionButtonCaptor.capture())
+
+        withContext(Dispatchers.Main) { actionButtonCaptor.lastValue.onClick.invoke() }
+        runCurrent()
+
+        verify(mockDeletionDialogFactory).confirmScreenshotDelete(any(), eq(targetDisplay))
+        verify(mockSnackbarDialogs, never()).showScreenshotDeleted(any(), any())
+    }
 
     private fun createActionsProvider(): ScreenshotActionsProvider {
         return kosmos.screenshotActionsProviderFactory.create(

@@ -32,6 +32,7 @@ import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_BUBBLES_
 import static com.android.wm.shell.transition.TransitionDispatchState.CAPTURED_CHANGE_IN_WRONG_TRANSITION;
 import static com.android.wm.shell.transition.TransitionDispatchState.CAPTURED_UNRELATED_CHANGE;
 import static com.android.wm.shell.transition.TransitionDispatchState.LOST_RELEVANT_CHANGE;
+import static com.android.wm.shell.transition.Transitions.TRANSIT_PIP_BOUNDS_CHANGE;
 import static com.android.wm.shell.transition.Transitions.transitTypeToString;
 
 import android.annotation.NonNull;
@@ -62,7 +63,6 @@ import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.shared.TransitionUtil;
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
 import com.android.wm.shell.transition.TransitionDispatchState;
 import com.android.wm.shell.transition.Transitions;
@@ -72,11 +72,15 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
 
 /**
  * Handles Shell Transitions that involve TaskView tasks.
  */
 public class TaskViewTransitions implements Transitions.TransitionHandler, TaskViewController {
+
+    /** expiration time for pending transitions before they get cleared from the queue. */
+    private static final int TRANSITION_TIMEOUT_MS = 2000;
     static final String TAG = "TaskViewTransitions";
 
     private final TaskViewRepository mTaskViewRepo;
@@ -110,6 +114,9 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         final @NonNull TaskViewTaskController mTaskView;
         ExternalTransition mExternalTransition;
         IBinder mClaimed;
+        /** A cancellation token that is used to clear this transition if it times out. */
+        @Nullable
+        Runnable mOnTimeout;
 
         /**
          * This is needed because arbitrary activity launches can still "intrude" into any
@@ -132,9 +139,21 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         public void dump(PrintWriter pw, String prefix) {
             pw.print(prefix); pw.println("Pending transition:");
             pw.print(prefix); pw.println("  task view: " + mTaskView);
-            pw.print(prefix); pw.println("  transition type: " + mType);
+            pw.print(prefix); pw.println("  transition type: "
+                    + WindowManager.transitTypeToString(mType));
             pw.print(prefix); pw.println("  external transition: " + mExternalTransition);
             pw.print(prefix); pw.println("  claim token: " + mClaimed);
+        }
+
+        @Override
+        public String toString() {
+            return "PendingTransition{"
+                    + "type=" + WindowManager.transitTypeToString(mType)
+                    + ", tv=" + mTaskView
+                    + ", cookie=" + mLaunchCookie
+                    + ", claimed=" + mClaimed
+                    + ", external=" + mExternalTransition
+                    + "}";
         }
     }
 
@@ -174,7 +193,24 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.unregisterTaskView: taskView=%d",
                 tv.hashCode());
         mTaskViewRepo.remove(tv);
+        cleanUpPendingTransitions(tv);
+        if (Flags.fixTaskViewRotationRedirect()) {
+            if (mTaskViewRepo.isEmpty()) {
+                executePendingRedirectTransition();
+            }
+        }
         // Note: Don't unregister handler since this is a singleton with lifetime bound to Shell
+    }
+
+    private void cleanUpPendingTransitions(TaskViewTaskController tv) {
+        if (!Flags.taskViewClearPending()) return;
+
+        // When a task is unregistered, cancel any pending transition associated with it.
+        removePendingTransitions(pt -> {
+            if (pt.mTaskView != tv) return false;
+            BubbleLog.d("TaskViewTransitions.cleanUpPendingTransition removing= %s", pt);
+            return true;
+        });
     }
 
     /**
@@ -234,26 +270,8 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         }
         ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.onExternalDone(): taskView=%d "
                 + "transition=%s", pending.mTaskView.hashCode(), key);
-        mPending.remove(pending);
+        removePendingTransition(pending);
         startNextTransition();
-    }
-
-    /**
-     * Looks through the pending transitions for a opening transaction that matches the provided
-     * `taskView`.
-     *
-     * @param taskView the pending transition should be for this.
-     */
-    @VisibleForTesting
-    PendingTransition findPendingOpeningTransition(TaskViewTaskController taskView) {
-        for (int i = mPending.size() - 1; i >= 0; --i) {
-            if (mPending.get(i).mTaskView != taskView) continue;
-            if (mPending.get(i).mExternalTransition != null) continue;
-            if (TransitionUtil.isOpeningType(mPending.get(i).mType)) {
-                return mPending.get(i);
-            }
-        }
-        return null;
     }
 
     /**
@@ -261,16 +279,32 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
      *
      * @param taskView the pending transition should be for this.
      * @param type     the type of transition it's looking for
+     * @param includeExternal  true to include external transitions
      */
-    PendingTransition findPending(TaskViewTaskController taskView, int type) {
+    PendingTransition findPending(TaskViewTaskController taskView, int type,
+            boolean includeExternal) {
         for (int i = mPending.size() - 1; i >= 0; --i) {
             if (mPending.get(i).mTaskView != taskView) continue;
-            if (mPending.get(i).mExternalTransition != null) continue;
+            if (!includeExternal && mPending.get(i).mExternalTransition != null) continue;
             if (mPending.get(i).mType == type) {
                 return mPending.get(i);
             }
         }
         return null;
+    }
+
+    private boolean hasUnclaimed(TaskViewTaskController taskView) {
+        for (int i = 0; i < mPending.size(); ++i) {
+            final PendingTransition pending = mPending.get(i);
+            if (pending.mTaskView == taskView && pending.mClaimed == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    PendingTransition findPending(TaskViewTaskController taskView, int type) {
+        return findPending(taskView, type, false /* includeExternal */);
     }
 
     /** Looks through the pending transitions for one matching {@code claimed} */
@@ -288,13 +322,60 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         return !mPending.isEmpty();
     }
 
-    /** Removes all pending transitions for the given {@code taskView}. */
-    public void removePendingTransitions(TaskViewTaskController taskView) {
-        for (int i = mPending.size() - 1; i >= 0; --i) {
-            if (mPending.get(i).mTaskView != taskView) continue;
-            if (mPending.get(i).mExternalTransition != null) continue;
-            mPending.remove(i);
+    private void removePendingTransition(PendingTransition pendingTransition) {
+        mPending.remove(pendingTransition);
+        clearTransitionTimeoutHandler(pendingTransition);
+    }
+
+    private void removePendingTransitions(Predicate<PendingTransition> filter) {
+        mShellExecutor.execute(() -> {
+            for (int i = mPending.size() - 1; i >= 0; --i) {
+                PendingTransition pendingTransition = mPending.get(i);
+                if (filter.test(pendingTransition)) {
+                    mPending.remove(i);
+                    clearTransitionTimeoutHandler(pendingTransition);
+                }
+            }
+        });
+    }
+
+    private void clearTransitionTimeoutHandler(PendingTransition pendingTransition) {
+        if (!Flags.enableBubblesTaskViewTransitionsCleanup()) {
+            return;
         }
+        if (pendingTransition.mOnTimeout != null) {
+            mTransitions.getMainExecutor().removeCallbacks(pendingTransition.mOnTimeout);
+            pendingTransition.mOnTimeout = null;
+        }
+    }
+
+    private void registerTransitionTimeoutHandler(PendingTransition pendingTransition) {
+        if (!Flags.enableBubblesTaskViewTransitionsCleanup()) {
+            return;
+        }
+        if (pendingTransition.mOnTimeout != null) {
+            return;
+        }
+        pendingTransition.mOnTimeout = () -> handleTransitionTimeout(pendingTransition);
+        mTransitions.getMainExecutor().executeDelayed(
+                pendingTransition.mOnTimeout, TRANSITION_TIMEOUT_MS);
+    }
+
+    private void handleTransitionTimeout(PendingTransition pendingTransition) {
+        if (!Flags.enableBubblesTaskViewTransitionsCleanup()) {
+            return;
+        }
+        if (!mPending.contains(pendingTransition)) {
+            return;
+        }
+        BubbleLog.w("TaskViewTransitions.handleTransitionTimeout %s", pendingTransition);
+        removePendingTransition(pendingTransition);
+        startNextTransition();
+    }
+
+    /** Removes all unclaimed pending transitions for the given {@code taskView}. */
+    public void removePendingTransitions(TaskViewTaskController taskView) {
+        removePendingTransitions(pt -> pt.mTaskView == taskView && pt.mExternalTransition == null);
     }
 
     @Override
@@ -355,7 +436,8 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         mShellExecutor.execute(() -> {
             final WindowContainerTransaction wct = new WindowContainerTransaction();
             wct.startShortcut(context.getPackageName(), shortcut, options.toBundle());
-            startTaskView(wct, destination, options.getLaunchCookie());
+            startTaskView(wct, destination, options.getLaunchCookie() != null
+                    ? options.getLaunchCookie().binder : null);
         });
     }
 
@@ -369,7 +451,8 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         mShellExecutor.execute(() -> {
             WindowContainerTransaction wct = new WindowContainerTransaction();
             wct.sendPendingIntent(pendingIntent, fillInIntent, options.toBundle());
-            startTaskView(wct, destination, options.getLaunchCookie());
+            startTaskView(wct, destination, options.getLaunchCookie() != null
+                    ? options.getLaunchCookie().binder : null);
         });
     }
 
@@ -420,6 +503,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         final WindowContainerTransaction wct = new WindowContainerTransaction();
         wct.removeTask(token);
         updateVisibilityState(taskView, false /* visible */);
+        cleanUpPendingTransitions(taskView);
         mShellExecutor.execute(() -> {
             mPending.add(new PendingTransition(TRANSIT_CLOSE, wct, taskView, null /* cookie */));
             startNextTransition();
@@ -434,8 +518,13 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
                 taskView.hashCode());
         final WindowContainerTransaction wct;
         if (mBubbleHelper.isPresent()) {
-            wct = getExitBubbleTransaction(mBubbleHelper.get(), taskToken,
-                    taskView.getCaptionInsetsOwner());
+            boolean isApp = mBubbleHelper.get().isAppBubbleTask(taskView.getTaskInfo());
+            wct =
+                    getExitBubbleTransaction(
+                            mBubbleHelper.get(),
+                            taskToken,
+                            taskView.getCaptionInsetsOwner(),
+                            isApp);
         } else {
             // Not a Bubble TaskView, reset all overrides.
             wct = new WindowContainerTransaction();
@@ -502,12 +591,11 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
      * @param overrideTransaction The transaction that already contains a set of task hierarchy
      *                            operations. If this is non-null, this method won't apply any
      *                            hierarchy related operations to avoid conflicts.
-     * @throws IllegalStateException If the flag {@link FLAG_ENABLE_CREATE_ANY_BUBBLE} is not
-     *                               enabled.
      */
     public void setTaskViewVisible(TaskViewTaskController taskView, boolean visible,
             boolean reorder, boolean syncHiddenWithVisibilityOnReorder,
-            boolean nonBlockingIfPossible, WindowContainerTransaction overrideTransaction) {
+            boolean nonBlockingIfPossible,
+            @Nullable WindowContainerTransaction overrideTransaction) {
         final TaskViewRepository.TaskViewState state = mTaskViewRepo.byTaskView(taskView);
         if (state == null) return;
         if (state.mVisible == visible) return;
@@ -522,7 +610,6 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             wct = overrideTransaction;
         } else {
             wct = new WindowContainerTransaction();
-            updateTaskViewTaskBounds(wct, taskView.getTaskInfo(), state.mBounds);
             if (reorder && !syncHiddenWithVisibilityOnReorder) {
                 // Reset hidden state to fix corner case where surface was destroyed before task
                 // appeared in #prepareOpenAnimation.
@@ -536,6 +623,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
                 wct.reorder(taskView.getTaskInfo().token, visible /* onTop */);
             }
         }
+        updateTaskViewTaskBounds(wct, taskView.getTaskInfo(), state.mBounds);
 
         ProtoLog.d(WM_SHELL_BUBBLES, "Transitions.setTaskViewVisible(): taskView=%d "
                 + "visible=%b", taskView.hashCode(), visible);
@@ -605,6 +693,9 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         if (state == null || Objects.equals(boundsOnScreen, state.mBounds)) {
             ProtoLog.d(WM_SHELL_BUBBLES, "Transitions.setTaskBoundsInTransition(): "
                     + "Skipping, same bounds");
+            if (Flags.fixTaskViewRotationRedirect()) {
+                executePendingRedirectTransition();
+            }
             return;
         }
         state.mBounds.set(boundsOnScreen);
@@ -612,14 +703,49 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             // Task view isn't visible, the bounds will next visibility update.
             ProtoLog.d(WM_SHELL_BUBBLES, "Transitions.setTaskBoundsInTransition(): "
                     + "Skipping, not visible");
+            if (Flags.fixTaskViewRotationRedirect()) {
+                executePendingRedirectTransition();
+            }
             return;
         }
-        if (hasPending()) {
-            // There is already a transition in-flight, the window bounds will be set in
-            // prepareOpenAnimation.
-            ProtoLog.d(WM_SHELL_BUBBLES, "Transitions.setTaskBoundsInTransition(): "
-                    + "Skipping, pending transition");
-            return;
+        if (Flags.fixTaskViewRotationBounds()) {
+            PendingTransition pendingChange = findPending(taskView, TRANSIT_CHANGE);
+            if (pendingChange != null
+                    && pendingChange.mClaimed == null
+                    && taskView.getTaskInfo() != null) {
+                BubbleLog.d(
+                        "TaskViewTransitions.setTaskBoundsInTransition() Updating pending unclaimed"
+                                + " transition bounds to %s",
+                        boundsOnScreen);
+                updateTaskViewTaskBounds(
+                        pendingChange.mWct, taskView.getTaskInfo(), boundsOnScreen);
+                if (Flags.fixTaskViewRotationRedirect()) {
+                    executePendingRedirectTransition();
+                }
+                return;
+            }
+            if (hasUnclaimed(taskView)) {
+                BubbleLog.d(
+                        "TaskViewTransitions.setTaskBoundsInTransition() Skipping bounds update,"
+                                + " has unclaimed pending transition");
+                if (Flags.fixTaskViewRotationRedirect()) {
+                    executePendingRedirectTransition();
+                }
+                return;
+            }
+        } else {
+            if (hasPending()) {
+                // There is already a transition in-flight, the window bounds will be set in
+                // prepareOpenAnimation.
+                ProtoLog.d(
+                        WM_SHELL_BUBBLES,
+                        "Transitions.setTaskBoundsInTransition(): "
+                                + "Skipping, pending transition");
+                if (Flags.fixTaskViewRotationRedirect()) {
+                    executePendingRedirectTransition();
+                }
+                return;
+            }
         }
         ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.setTaskBoundsInTransition(): taskView=%d "
                         + "bounds=%s", taskView.hashCode(), boundsOnScreen);
@@ -637,6 +763,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             return;
         }
         final PendingTransition pending = mPending.get(0);
+        registerTransitionTimeoutHandler(pending);
         if (pending.mClaimed != null) {
             // Wait for this to start animating.
             ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.startNextTransition(): "
@@ -651,7 +778,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
                         + "taskView=%d starting the external transition returned a null claim "
                         + "token. it may have already finished. removing it so that it does not "
                         + "block other transitions.", pending.mTaskView.hashCode());
-                mPending.remove(pending);
+                removePendingTransition(pending);
                 startNextTransition();
                 return;
             }
@@ -665,13 +792,19 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
 
     @Override
     public void onTransitionConsumed(@NonNull IBinder transition, boolean aborted,
-            @NonNull SurfaceControl.Transaction finishTransaction) {
+            @Nullable SurfaceControl.Transaction finishTransaction) {
         final PendingTransition pending = findPending(transition);
-        if (pending == null) return;
-        ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.onTransitionConsumed(): taskView=%d "
-                + "consumed type=%s transition=%s aborted=%b", pending.mTaskView.hashCode(),
-                transitTypeToString(pending.mType), transition, aborted);
-        mPending.remove(pending);
+        if (!Flags.fixTaskViewRotationBounds() && pending == null) return;
+        if (pending != null) {
+            ProtoLog.d(WM_SHELL_BUBBLES_NOISY,
+                    "TaskViewTransitions.onTransitionConsumed() taskView=%d "
+                            + "consumed type=%s transition=%s aborted=%b",
+                    pending.mTaskView.hashCode(),
+                    transitTypeToString(pending.mType),
+                    transition,
+                    aborted);
+            removePendingTransition(pending);
+        }
         startNextTransition();
     }
 
@@ -692,7 +825,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             return pending != null && taskInfo.containsLaunchCookie(pending.mLaunchCookie);
         }
         if (isTaskViewTask(taskInfo)) {
-            if (!BubbleFlagHelper.enableRootTaskForBubble() || !taskInfo.hasParentTask()) {
+            if (!taskInfo.hasParentTask()) {
                 return true;
             }
             if (mBubbleHelper.isPresent() && mBubbleHelper.get().isAppBubbleTask(taskInfo)) {
@@ -718,8 +851,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
      * into TaskView (e.g task being moved into a bubble)
      */
     private boolean isTaskToTaskView(TransitionInfo.Change change, PendingTransition pending) {
-        return BubbleFlagHelper.enableCreateAnyBubble()
-                && change.getMode() == TRANSIT_TO_FRONT
+        return change.getMode() == TRANSIT_TO_FRONT
                 && pending.mTaskView.getPendingInfo() != null
                 && pending.mTaskView.getPendingInfo().taskId == change.getTaskInfo().taskId;
     }
@@ -744,11 +876,11 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         if (transitionInfo == null || transitionInfo.getChanges().isEmpty()) {
             PendingTransition pending = findPending(transition);
             if (pending != null) {
-                BubbleLog.e("TaskViewTransitions.startAnimation(): found a transition with "
+                BubbleLog.w("TaskViewTransitions.startAnimation(): found a transition with "
                                 + "no changes that is managed by TaskViewTransitions. taskView=%d "
                                 + "type=%s transition=%s", pending.mTaskView.hashCode(),
                         transitTypeToString(pending.mType), transition);
-                mPending.remove(pending);
+                removePendingTransition(pending);
                 startNextTransition();
             }
             return false;
@@ -758,7 +890,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             // Bubble switching transition should be handled by BubbleTransitions
             PendingTransition pending = findPending(transition);
             if (pending != null) {
-                mPending.remove(pending);
+                removePendingTransition(pending);
                 startNextTransition();
             }
             BubbleLog.d("TaskViewTransitions.startAnimation(): found a transition with "
@@ -766,10 +898,28 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             return false;
         }
 
-        if (!Flags.taskViewTransitionsRefactor() && !enableHandlersDebuggingMode()) {
-            return startAnimationLegacy(transition, transitionInfo, startTransaction,
-                    finishTransaction, finishCallback);
+        if (com.android.wm.shell.Flags.fixPipWithBubbleTransition()
+                && transitionInfo.getType() == TRANSIT_PIP_BOUNDS_CHANGE) {
+            for (int i = 0; i < transitionInfo.getChanges().size(); ++i) {
+                final TransitionInfo.Change change = transitionInfo.getChanges().get(i);
+                if (change.getTaskInfo() != null) {
+                    final TaskViewTaskController infoTv = findTaskView(change.getTaskInfo());
+                    if (infoTv != null) {
+                        BubbleLog.v(
+                                "Reparenting task %d to its TaskView in TRANSIT_PIP_BOUNDS_CHANGE",
+                                change.getTaskInfo().taskId);
+                        startTransaction.reparent(change.getLeash(), infoTv.getSurfaceControl())
+                                .setPosition(change.getLeash(), 0, 0);
+                        finishTransaction.reparent(change.getLeash(), infoTv.getSurfaceControl())
+                                .setPosition(change.getLeash(), 0, 0);
+                    }
+                }
+            }
+            BubbleLog.d("TaskViewTransitions.startAnimation(): found a PiP bounds change transition"
+                    + ", reparented TaskView tasks and leaving it to other handlers");
+            return false;
         }
+
         final boolean inDataCollectionModeOnly =
                 enableHandlersDebuggingMode() && transitionInfo == null;
         final TransitionInfo info = inDataCollectionModeOnly ? dispatchState.mInfo : transitionInfo;
@@ -779,7 +929,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
                     + "type=%s transition=%s", pending != null ? pending.mTaskView.hashCode() : -1,
                     pending != null ? transitTypeToString(pending.mType) : "unknown", transition);
         if (pending != null) {
-            mPending.remove(pending);
+            removePendingTransition(pending);
         }
         if (mTaskViewRepo.isEmpty()) {
             if (pending != null) {
@@ -927,168 +1077,18 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         if (changingDisplayId > -1) {
             // Wait for setTaskBoundsInTransition -> mergeAnimation to let DefaultTransitionHandler
             // run display level animation after the new bounds of TaskView is set.
-            mPendingRedirectTransition = new PendingRedirectTransition(() ->
-                    mTransitions.dispatchTransition(transition, info, startTransaction,
-                            finishTransaction, finishCallback, this), wct);
-            mTransitions.getMainExecutor().executeDelayed(() -> {
-                if (mPendingRedirectTransition != null) {
-                    Slog.w(TAG, "Timed out to wait for transition of setTaskBounds");
-                    executePendingRedirectTransition();
-                }
-            }, PendingRedirectTransition.TIMEOUT_MS);
-            return true;
-        }
-        // No animation, just show it immediately.
-        startTransaction.apply();
-        finishCallback.onTransitionFinished(wct);
-        startNextTransition();
-        return true;
-    }
-
-    private boolean startAnimationLegacy(@NonNull IBinder transition,
-            @NonNull TransitionInfo info,
-            @NonNull SurfaceControl.Transaction startTransaction,
-            @NonNull SurfaceControl.Transaction finishTransaction,
-            @NonNull Transitions.TransitionFinishCallback finishCallback) {
-        final PendingTransition pending = findPending(transition);
-        ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.startAnimation(): taskView=%d "
-                + "type=%s transition=%s", pending != null ? pending.mTaskView.hashCode() : -1,
-                pending != null ? transitTypeToString(pending.mType) : "unknown", transition);
-        if (pending != null) {
-            mPending.remove(pending);
-        }
-        if (mTaskViewRepo.isEmpty()) {
-            if (pending != null) {
-                Slog.e(TAG, "Pending taskview transition but no task-views");
-            }
-            return false;
-        }
-        boolean stillNeedsMatchingLaunch = pending != null && pending.mLaunchCookie != null;
-        ArrayList<TransitionInfo.Change> taskViewChanges = null;
-        int changingDisplayId = -1;
-        int changesHandled = 0;
-        WindowContainerTransaction wct = null;
-        for (int i = 0; i < info.getChanges().size(); ++i) {
-            final TransitionInfo.Change chg = info.getChanges().get(i);
-            if (chg.hasFlags(TransitionInfo.FLAG_IS_DISPLAY) && chg.getMode() == TRANSIT_CHANGE
-                    && mPendingRedirectTransition == null) {
-                changingDisplayId = chg.getEndDisplayId();
-                continue;
-            }
-            final ActivityManager.RunningTaskInfo taskInfo = chg.getTaskInfo();
-            if (taskInfo == null) continue;
-            if (TransitionUtil.isClosingType(chg.getMode())) {
-                final boolean isHide = chg.getMode() == TRANSIT_TO_BACK;
-                TaskViewTaskController tv = findTaskView(taskInfo);
-                if (tv == null && !isHide) {
-                    // TaskView can be null when closing
-                    changesHandled++;
-                    continue;
-                }
-                if (tv == null) {
-                    if (pending != null) {
-                        Slog.w(TAG, "Found a non-TaskView task in a TaskView Transition. This "
-                                + "shouldn't happen, so there may be a visual artifact: "
-                                + taskInfo.taskId);
-                    }
-                    continue;
-                }
-                if (isHide) {
-                    if (pending != null && pending.mType == TRANSIT_TO_BACK) {
-                        // TO_BACK is only used when setting the task view visibility immediately,
-                        // so in that case we can also hide the surface immediately
-                        startTransaction.hide(chg.getLeash());
-                    }
-                    tv.prepareHideAnimation(finishTransaction);
-                } else {
-                    tv.prepareCloseAnimation(chg.getLeash(), startTransaction);
-                }
-                changesHandled++;
-            } else if (TransitionUtil.isOpeningType(chg.getMode())) {
-                boolean isNewInTaskView = false;
-                TaskViewTaskController tv;
-                if (chg.getMode() == TRANSIT_OPEN) {
-                    isNewInTaskView = true;
-                    if (pending == null || !taskInfo.containsLaunchCookie(pending.mLaunchCookie)) {
-                        Slog.e(TAG, "Found a launching TaskView in the wrong transition. All "
-                                + "TaskView launches should be initiated by shell and in their "
-                                + "own transition: " + taskInfo.taskId);
-                        continue;
-                    }
-                    stillNeedsMatchingLaunch = false;
-                    tv = pending.mTaskView;
-                } else {
-                    tv = findTaskView(taskInfo);
-                    if (tv == null && pending != null) {
-                        if (BubbleFlagHelper.enableCreateAnyBubble()
-                                && chg.getMode() == TRANSIT_TO_FRONT
-                                && pending.mTaskView.getPendingInfo() != null
-                                && pending.mTaskView.getPendingInfo().taskId == taskInfo.taskId) {
-                            // In this case an existing task, not currently in TaskView, is
-                            // brought to the front to be moved into TaskView. This is still
-                            // "new" from TaskView's perspective. (e.g. task being moved into a
-                            // bubble)
-                            isNewInTaskView = true;
-                            stillNeedsMatchingLaunch = false;
-                            tv = pending.mTaskView;
-                        } else {
-                            Slog.w(TAG, "Found a non-TaskView task in a TaskView Transition. "
-                                    + "This shouldn't happen, so there may be a visual "
-                                    + "artifact: " + taskInfo.taskId);
-                        }
-                    }
-                    if (tv == null) continue;
-                }
-                if (wct == null) wct = new WindowContainerTransaction();
-                prepareOpenAnimation(tv, isNewInTaskView, startTransaction, finishTransaction,
-                        taskInfo, chg.getLeash(), wct);
-                changesHandled++;
-            } else if (chg.getMode() == TRANSIT_CHANGE) {
-                TaskViewTaskController tv = findTaskView(taskInfo);
-                if (tv == null) {
-                    if (pending != null) {
-                        Slog.w(TAG, "Found a non-TaskView task in a TaskView Transition. This "
-                                + "shouldn't happen, so there may be a visual artifact: "
-                                + taskInfo.taskId);
-                    }
-                    continue;
-                }
-                if (taskViewChanges == null) {
-                    taskViewChanges = new ArrayList<>();
-                }
-                taskViewChanges.add(chg);
-                final Rect boundsOnScreen = tv.prepareOpen(chg.getTaskInfo(), chg.getLeash());
-                if (boundsOnScreen != null) {
-                    if (wct == null) wct = new WindowContainerTransaction();
-                    updateBounds(tv, boundsOnScreen, startTransaction, finishTransaction,
-                            chg.getTaskInfo(), chg.getLeash(), wct);
-                } else {
-                    startTransaction.reparent(chg.getLeash(), tv.getSurfaceControl());
-                    finishTransaction.reparent(chg.getLeash(), tv.getSurfaceControl())
-                            .setPosition(chg.getLeash(), 0, 0);
-                }
-                changesHandled++;
-            }
-        }
-        if (stillNeedsMatchingLaunch) {
-            Slog.w(TAG, "Expected a TaskView launch in this transition but didn't get one, "
-                    + "cleaning up the task view");
-            // Didn't find a task so the task must have never launched
-            pending.mTaskView.setTaskNotFound();
-        } else if (wct == null && pending == null && changesHandled != info.getChanges().size()) {
-            // Just some house-keeping, let another handler animate.
-            return false;
-        }
-        if (changingDisplayId > -1 && taskViewChanges != null) {
-            BubbleLog.d("TaskViewTransitions.startAnimationLegacy() handle display change");
-            // Remove the change from TransitionInfo to avoid being handled by
-            // another TaskViewTransitions instance.
-            info.getChanges().removeAll(taskViewChanges);
-            // Wait for setTaskBoundsInTransition -> mergeAnimation to let DefaultTransitionHandler
-            // run display level animation after the new bounds of TaskView is set.
-            mPendingRedirectTransition = new PendingRedirectTransition(() ->
-                    mTransitions.dispatchTransition(transition, info, startTransaction,
-                            finishTransaction, finishCallback, this), wct);
+            mPendingRedirectTransition =
+                    new PendingRedirectTransition(
+                            () -> {
+                                mTransitions.dispatchTransition(
+                                        transition,
+                                        info,
+                                        startTransaction,
+                                        finishTransaction,
+                                        finishCallback,
+                                        this);
+                            },
+                            wct);
             mTransitions.getMainExecutor().executeDelayed(() -> {
                 if (mPendingRedirectTransition != null) {
                     Slog.w(TAG, "Timed out to wait for transition of setTaskBounds");
@@ -1124,6 +1124,32 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             SurfaceControl.Transaction finishTransaction,
             ActivityManager.RunningTaskInfo taskInfo, SurfaceControl leash,
             WindowContainerTransaction wct) {
+        return prepareOpenAnimation(taskView, newTask, startTransaction, finishTransaction,
+                taskInfo, leash, wct, false /* showBackgroundForTopTransparentActivity */);
+    }
+
+    /**
+     * Prepares the TaskView for an open animation.
+     *
+     * @param taskView the {@link TaskViewTaskController} for the TaskView being opened.
+     * @param newTask whether the task is considered new within this {@link TaskView}.
+     * @param startTransaction the transaction to apply before the animation starts.
+     * @param finishTransaction the transaction to apply after the animation finishes.
+     * @param taskInfo information about the running task to animate.
+     * @param leash the surface leash representing the task's surface.
+     * @param wct a {@link WindowContainerTransaction} to apply changes.
+     * @param showBackgroundForTopTransparentActivity whether to show background color when top
+     *                                                activity is transparent.
+     * @return {@code true} if the TaskView's surface is created and ready for animation,
+     * {@code false} if the surface was destroyed and the animation should be deferred.
+     */
+    public boolean prepareOpenAnimation(TaskViewTaskController taskView,
+            final boolean newTask,
+            SurfaceControl.Transaction startTransaction,
+            SurfaceControl.Transaction finishTransaction,
+            ActivityManager.RunningTaskInfo taskInfo, SurfaceControl leash,
+            WindowContainerTransaction wct,
+            boolean showBackgroundForTopTransparentActivity) {
         final Rect boundsOnScreen = taskView.prepareOpen(taskInfo, leash);
         ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "Transitions.prepareOpenAnimation(): taskView=%d "
                         + "newTask=%b bounds=%s", taskView.hashCode(), newTask, boundsOnScreen);
@@ -1149,6 +1175,12 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         if (taskInfo.taskDescription != null) {
             int backgroundColor = taskInfo.taskDescription.getBackgroundColor();
             taskView.setResizeBgColor(startTransaction, backgroundColor);
+        }
+
+        if (showBackgroundForTopTransparentActivity
+                && com.android.window.flags.Flags.addBgColorForTransparentBubbles()) {
+            taskView.setBackgroundLayerEnabled(startTransaction,
+                    taskInfo.isTopActivityTransparent);
         }
 
         // After the embedded task has appeared, set it to non-trimmable. This is important
@@ -1178,7 +1210,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             return false;
         }
 
-        mPending.remove(pendingTransition);
+        removePendingTransition(pendingTransition);
 
         updateSurface(leash, startTransaction, finishTransaction, taskView,
                 bounds.width(), bounds.height());
@@ -1212,13 +1244,15 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
         final SurfaceControl tvSurface = taskView.getSurfaceControl();
         // Surface is ready, so just reparent the task to this surface control
         startTransaction.reparent(leash, tvSurface)
+                .setWindowCrop(leash, boundsOnScreen.width(), boundsOnScreen.height())
+                .setPosition(leash, 0, 0)
                 .show(leash);
         // Also reparent on finishTransaction since the finishTransaction will reparent back
         // to its "original" parent by default.
         if (finishTransaction != null) {
             finishTransaction.reparent(leash, tvSurface)
                     .setPosition(leash, 0, 0);
-            if (!BubbleFlagHelper.enableRootTaskForBubble() || !taskInfo.hasParentTask()) {
+            if (!taskInfo.hasParentTask()) {
                 finishTransaction.setWindowCrop(leash, boundsOnScreen.width(),
                         boundsOnScreen.height());
             }
@@ -1237,13 +1271,27 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             @NonNull ActivityManager.RunningTaskInfo taskInfo, @NonNull Rect bounds) {
         final WindowContainerToken token;
         final ActivityManager.RunningTaskInfo rootTaskInfo = getRootTaskInfo();
-        if (!taskInfo.hasParentTask() || rootTaskInfo == null
-                || taskInfo.parentTaskId != rootTaskInfo.taskId) {
-            token = taskInfo.token;
+        boolean isBubble = false;
+        if (Flags.enableBubbleTaskBoundsUpdate()
+                && mBubbleHelper.isPresent()
+                && mBubbleHelper.get().isAppBubbleTask(taskInfo)) {
+            final WindowContainerToken bubbleRootTaskToken =
+                    mBubbleHelper.get().getAppBubbleRootTaskToken();
+            token = bubbleRootTaskToken != null ? bubbleRootTaskToken : taskInfo.token;
+            isBubble = true;
         } else {
-            token = rootTaskInfo.token;
+            if (!taskInfo.hasParentTask()
+                    || rootTaskInfo == null
+                    || taskInfo.parentTaskId != rootTaskInfo.taskId) {
+                token = taskInfo.token;
+            } else {
+                token = rootTaskInfo.token;
+            }
         }
         wct.setBounds(token, bounds);
+        if (isBubble && !Objects.equals(token, taskInfo.token)) {
+            wct.setBounds(taskInfo.token, bounds);
+        }
     }
 
     @Nullable
@@ -1265,7 +1313,7 @@ public class TaskViewTransitions implements Transitions.TransitionHandler, TaskV
             @NonNull Transitions.TransitionFinishCallback finishCallback) {
         final PendingTransition pending = findPending(transition);
         if (pending != null) {
-            mPending.remove(pending);
+            removePendingTransition(pending);
         }
         executePendingRedirectTransition();
         boolean hasHandledTaskView = false;

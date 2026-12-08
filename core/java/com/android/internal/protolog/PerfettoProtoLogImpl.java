@@ -17,35 +17,35 @@
 package com.android.internal.protolog;
 
 import static android.content.Context.PROTOLOG_CONFIGURATION_SERVICE;
-import static android.internal.perfetto.protos.InternedDataOuterClass.InternedData.PROTOLOG_STACKTRACE;
-import static android.internal.perfetto.protos.InternedDataOuterClass.InternedData.PROTOLOG_STRING_ARGS;
 import static android.internal.perfetto.protos.ProfileCommon.InternedString.IID;
 import static android.internal.perfetto.protos.ProfileCommon.InternedString.STR;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.BOOLEAN_PARAMS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.DOUBLE_PARAMS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.MESSAGE_ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.SINT64_PARAMS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.STACKTRACE_IID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogMessage.STR_PARAM_IIDS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.GROUPS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.TAG;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.LEVEL;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
 import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.INTERNED_DATA;
-import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.PROTOLOG_MESSAGE;
-import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.PROTOLOG_VIEWER_CONFIG;
 import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.SEQUENCE_FLAGS;
 import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.SEQ_INCREMENTAL_STATE_CLEARED;
 import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.SEQ_NEEDS_INCREMENTAL_STATE;
 import static android.internal.perfetto.protos.TracePacketOuterClass.TracePacket.TIMESTAMP;
 
+import static com.android.internal.FrameworksNativeInternedDataOuterClass.FrameworksNativeInternedData.PROTOLOG_STACKTRACE;
+import static com.android.internal.FrameworksNativeInternedDataOuterClass.FrameworksNativeInternedData.PROTOLOG_STRING_ARGS;
+import static com.android.internal.tracing.winscope.protos.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket.PROTOLOG_MESSAGE;
+import static com.android.internal.tracing.winscope.protos.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket.PROTOLOG_VIEWER_CONFIG;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.BOOLEAN_PARAMS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.DOUBLE_PARAMS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.MESSAGE_ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.SINT64_PARAMS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.STACKTRACE_IID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogMessage.STR_PARAM_IIDS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.GROUPS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.TAG;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.LEVEL;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.ShellCommand;
@@ -72,7 +72,9 @@ import com.android.internal.protolog.common.IProtoLogGroup;
 import com.android.internal.protolog.common.InvalidFormatStringException;
 import com.android.internal.protolog.common.LogDataType;
 import com.android.internal.protolog.common.LogLevel;
+import com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Arrays;
@@ -99,7 +101,8 @@ import java.util.stream.Stream;
 public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implements IProtoLog,
         ProtoLogTracingInstanceStartCallback,
         ProtoLogDataSource.Instance.ProtoLogTracingInstanceStopCallback,
-        DataSource.TracingInstanceFlushCallback {
+        DataSource.TracingInstanceFlushCallback,
+        ProtoLogNative.NativeDataSourceListener {
     private static final String LOG_TAG = "ProtoLog";
     public static final String NULL_STRING = "null";
     @VisibleForTesting
@@ -174,9 +177,23 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     protected PerfettoProtoLogImpl(
             @NonNull ProtoLogDataSource dataSource,
             @NonNull ProtoLogCacheUpdater cacheUpdater,
-            @NonNull IProtoLogGroup[] groups) {
+            @NonNull IProtoLogGroup[] groups,
+            @NonNull String threadName) {
         mSingleThreadedExecutor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-                mExecutorQueue, (r) -> new Thread(r, "ProtoLogBackground"));
+                mExecutorQueue, (r) -> new Thread(r, threadName));
+        mDataSource = dataSource;
+        mCacheUpdater = cacheUpdater;
+        mConfigurationService = null;
+
+        registerGroupsLocally(groups);
+    }
+
+    protected PerfettoProtoLogImpl(
+            @NonNull ProtoLogDataSource dataSource,
+            @NonNull ProtoLogCacheUpdater cacheUpdater,
+            @NonNull IProtoLogGroup[] groups,
+            @NonNull ExecutorService executorService) {
+        mSingleThreadedExecutor = executorService;
         mDataSource = dataSource;
         mCacheUpdater = cacheUpdater;
         mConfigurationService = null;
@@ -220,6 +237,7 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
         }
 
         if (android.tracing.Flags.javaNativeProtolog()) {
+            ProtoLogNative.registerListener(this);
             ProtoLogNative.init();
         }
 
@@ -282,7 +300,7 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
                 }
             }
 
-            if (async && !android.tracing.Flags.javaNativeProtolog()) {
+            if (async) {
                 // A datasource instance has 5 seconds to report starting before we process the
                 // rest of the queue. We block here because it's possible that a datasource instance
                 // is already running and takes a bit of time to report the onTracingInstanceStart,
@@ -318,9 +336,13 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             backgroundTasks.run();
         }
 
-        mDataSource.registerOnStartCallback(this::onTracingInstanceStart);
-        mDataSource.registerOnFlushCallback(this::onTracingFlush);
-        mDataSource.registerOnStopCallback(this::onTracingInstanceStop);
+        if (!android.tracing.Flags.javaNativeProtolog()) {
+            // Use native callbacks directly instead if this flag is enabled
+            mDataSource.registerOnStartCallback(this);
+            mDataSource.registerOnStopCallback(this);
+        }
+
+        mDataSource.registerOnFlushCallback(this);
     }
 
     @Override
@@ -397,6 +419,10 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             disconnectFromConfigurationServiceAsync();
         }
 
+        if (android.tracing.Flags.javaNativeProtolog()) {
+            ProtoLogNative.unregisterListener(this);
+        }
+
         mSingleThreadedExecutor.shutdown();
     }
 
@@ -430,17 +456,64 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     @Override
     public void log(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group, long messageHash,
             long paramsMask, @Nullable Object[] args) {
-        log(logLevel, group, new Message(messageHash, paramsMask), args);
+        log(null, logLevel, group, messageHash, paramsMask, args);
+    }
+
+    /**
+     * Main log method, do not call directly.
+     */
+    private static final Object[] EMPTY_OBJECT_ARRAY = new Object[0];
+
+    @VisibleForTesting
+    @Override
+    public void log(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull IProtoLogGroup group, long messageHash, long paramsMask,
+            @Nullable Object[] args) {
+        if (android.tracing.Flags.javaNativeProtolog()) {
+            if (ProtoLogNative.isProtoLogActive() || mAsyncInitInProgress) {
+                final int level = logLevel.nativeLevel;
+                final Object[] argsSafety = args == null ? EMPTY_OBJECT_ARRAY : args;
+                ProtoLogNative.log(tr, level, group.getTag(), messageHash, paramsMask, argsSafety);
+            }
+
+            if (group.isLogToLogcat()) {
+                logToLogcat(tr, group.getTag(), logLevel, new Message(messageHash, paramsMask),
+                            args);
+            }
+            return;
+        }
+
+        log(tr, logLevel, group, new Message(messageHash, paramsMask), args);
     }
 
     @Override
     public void log(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group,
             @NonNull String messageString, @NonNull Object... args) {
+        log(null, logLevel, group, messageString, args);
+    }
+
+    @Override
+    public void log(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull IProtoLogGroup group, @NonNull String messageString,
+            @NonNull Object... args) {
+        if (android.tracing.Flags.javaNativeProtolog()) {
+            if (ProtoLogNative.isProtoLogActive() || mAsyncInitInProgress) {
+                final int level = logLevel.nativeLevel;
+                final Object[] argsSafety = args == null ? EMPTY_OBJECT_ARRAY : args;
+                ProtoLogNative.log(tr, level, group.getTag(), messageString, argsSafety);
+            }
+
+            if (group.isLogToLogcat()) {
+                logToLogcat(tr, group.getTag(), logLevel, messageString, args);
+            }
+            return;
+        }
+
         try {
-            log(logLevel, group, new Message(messageString), args);
+            log(tr, logLevel, group, new Message(messageString), args);
         } catch (InvalidFormatStringException e) {
-            Slog.e(LOG_TAG, "Invalid protolog string format", e);
-            log(logLevel, group, new Message("INVALID MESSAGE"), new Object[0]);
+            Slog.wtf(LOG_TAG, "Invalid protolog string format", e);
+            log(tr, logLevel, group, new Message("INVALID MESSAGE"), EMPTY_OBJECT_ARRAY);
         }
     }
 
@@ -449,25 +522,50 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
      */
     @VisibleForTesting
     public void passToLogcat(
-            @NonNull String tag, @NonNull LogLevel level, @NonNull String message) {
+            @Nullable Throwable tr, @NonNull String tag, @NonNull LogLevel level,
+            @NonNull String message) {
         switch (level) {
             case DEBUG:
-                Slog.d(tag, message);
+                if (tr != null) {
+                    Slog.d(tag, message, tr);
+                } else {
+                    Slog.d(tag, message);
+                }
                 break;
             case VERBOSE:
-                Slog.v(tag, message);
+                if (tr != null) {
+                    Slog.v(tag, message, tr);
+                } else {
+                    Slog.v(tag, message);
+                }
                 break;
             case INFO:
-                Slog.i(tag, message);
+                if (tr != null) {
+                    Slog.i(tag, message, tr);
+                } else {
+                    Slog.i(tag, message);
+                }
                 break;
             case WARN:
-                Slog.w(tag, message);
+                if (tr != null) {
+                    Slog.w(tag, message, tr);
+                } else {
+                    Slog.w(tag, message);
+                }
                 break;
             case ERROR:
-                Slog.e(tag, message);
+                if (tr != null) {
+                    Slog.e(tag, message, tr);
+                } else {
+                    Slog.e(tag, message);
+                }
                 break;
             case WTF:
-                Slog.wtf(tag, message);
+                if (tr != null) {
+                    Slog.wtf(tag, message, tr);
+                } else {
+                    Slog.wtf(tag, message);
+                }
                 break;
         }
     }
@@ -575,6 +673,7 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     }
 
     protected void readyToLogToLogcat() {
+        Log.i(LOG_TAG, "ProtoLog ready to log to logcat");
         mLogcatReady = true;
     }
 
@@ -584,30 +683,22 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     @Deprecated
     public int onShellCommand(@NonNull ShellCommand shell) {
         PrintWriter pw = shell.getOutPrintWriter();
-        pw.println("Command deprecated. Please use 'cmd protolog_configuration' instead.");
+        pw.println("Command deprecated. Please use 'cmd protolog' instead.");
         return -1;
     }
 
-    private void log(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group,
-            @NonNull Message message, @Nullable Object[] args) {
-        if (android.tracing.Flags.javaNativeProtolog()) {
-            logToProtoNative(logLevel, group, message, args);
-
-            if (group.isLogToLogcat()) {
-                logToLogcat(group.getTag(), logLevel, message, args);
-            }
-
-            return;
-        }
-
+    private void log(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull IProtoLogGroup group, @NonNull Message message, @Nullable Object[] args) {
         if (isProtoEnabled() || mAsyncInitInProgress) {
             long tsNanos = SystemClock.elapsedRealtimeNanos();
-            final String stacktrace;
-            if (logLevel == LogLevel.WTF
-                    || mCollectStackTraceGroupCounts.getOrDefault(group.name(), 0) > 0) {
-                stacktrace = collectStackTrace();
+            final boolean isProvidedThrowable = tr != null;
+
+            final String stacktraceFromCollect;
+            if (!isProvidedThrowable && (logLevel == LogLevel.WTF
+                    || mCollectStackTraceGroupCounts.getOrDefault(group.name(), 0) > 0)) {
+                stacktraceFromCollect = collectStackTrace();
             } else {
-                stacktrace = null;
+                stacktraceFromCollect = null;
             }
 
             // This is to avoid passing args that are mutable to the background thread, which might
@@ -617,8 +708,16 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             }
 
             Runnable traceInBackground = () -> {
+                final String stacktrace;
+                if (isProvidedThrowable) {
+                    stacktrace = Log.getStackTraceString(tr);
+                } else {
+                    stacktrace = stacktraceFromCollect;
+                }
+
                 try {
-                    logToProto(logLevel, group, message, args, tsNanos, stacktrace);
+                    logToProto(logLevel, group, message, args, tsNanos, stacktrace,
+                        isProvidedThrowable);
                 } catch (RuntimeException e) {
                     // An error occurred during the logging process itself.
                     // Log this error along with information about the original log call.
@@ -647,19 +746,7 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             mSingleThreadedExecutor.execute(traceInBackground);
         }
         if (group.isLogToLogcat()) {
-            logToLogcat(group.getTag(), logLevel, message, args);
-        }
-    }
-
-    private void logToProtoNative(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group,
-            @NonNull Message message, @Nullable Object[] args) {
-        final int level = logLevel.ordinal() + 1;
-        final Object[] argsSafety = args == null ? new Object[0] : args;
-        if (message.mMessageHash != null) {
-            ProtoLogNative.log(level, group.getTag(), message.mMessageHash,
-                    message.getMessageMask(), argsSafety);
-        } else {
-            ProtoLogNative.log(level, group.getTag(), message.getMessage(), argsSafety);
+            logToLogcat(tr, group.getTag(), logLevel, message, args);
         }
     }
 
@@ -691,20 +778,20 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     @NonNull
     abstract String getLogcatMessageString(@NonNull Message message);
 
-    private void logToLogcat(@NonNull String tag, @NonNull LogLevel level, @NonNull Message message,
-            @Nullable Object[] args) {
+    private void logToLogcat(@Nullable Throwable tr, @NonNull String tag, @NonNull LogLevel level,
+            @NonNull Message message, @Nullable Object[] args) {
         if (!mLogcatReady) {
-            Log.w(LOG_TAG, "Trying to log a protolog message with hash "
-                    + message.getMessageHash() + " to logcat before the service is ready to accept "
-                    + "such requests.");
+            Log.w(LOG_TAG, "Trying to log a protolog message (tag=" + tag
+                    + ", hash=" + message.getMessageHash()
+                    + ") to logcat before the service is ready to accept such requests.");
             return;
         }
 
         String messageString = getLogcatMessageString(message);
-        logToLogcat(tag, level, messageString, args);
+        logToLogcat(tr, tag, level, messageString, args);
     }
 
-    private void logToLogcat(@NonNull String tag, @NonNull LogLevel level,
+    private void logToLogcat(@Nullable Throwable tr, @NonNull String tag, @NonNull LogLevel level,
             @NonNull String messageString, @Nullable Object[] args) {
         String message;
         if (args != null) {
@@ -713,17 +800,17 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             } catch (IllegalArgumentException e) {
                 message = "FORMAT_ERROR \"" + messageString + "\", args=("
                         + String.join(
-                        ", ", Arrays.stream(args).map(Object::toString).toList()) + ")";
+                        ", ", Arrays.stream(args).map(String::valueOf).toList()) + ")";
             }
         } else {
             message = messageString;
         }
-        passToLogcat(tag, level, message);
+        passToLogcat(tr, tag, level, message);
     }
 
     private void logToProto(@NonNull LogLevel level, @NonNull IProtoLogGroup logGroup,
             @NonNull Message message, @Nullable Object[] args, long tsNanos,
-            @Nullable String stacktrace) {
+            @Nullable String stacktrace, boolean alwaysLogStacktrace) {
         mDataSource.trace(ctx -> {
             // Ensures the message we are logging here was added to the execution queue after this
             // tracing instance was started and before it was stopped.
@@ -762,7 +849,9 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             }
 
             int internedStacktrace = 0;
-            if (tlsState.getShouldCollectStacktrace(logGroup.name())) {
+            boolean shouldGroupCollectStacktrace =
+                    tlsState.getShouldCollectStacktrace(logGroup.name());
+            if (stacktrace != null && (shouldGroupCollectStacktrace || alwaysLogStacktrace)) {
                 // Intern stackstraces before creating the trace packet for the proto message so
                 // that the interned stacktrace strings appear before in the trace to make the
                 // trace processing easier.
@@ -829,13 +918,13 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
                                 break;
                         }
                     } catch (ClassCastException ex) {
-                        Slog.e(LOG_TAG, "Invalid ProtoLog paramsMask", ex);
+                        Slog.wtf(LOG_TAG, "Invalid ProtoLog paramsMask", ex);
                     }
                     argIndex++;
                 }
             }
 
-            if (tlsState.getShouldCollectStacktrace(logGroup.name())) {
+            if (stacktrace != null && (shouldGroupCollectStacktrace || alwaysLogStacktrace)) {
                 os.write(STACKTRACE_IID, internedStacktrace);
             }
 
@@ -921,7 +1010,7 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
         return UUID.nameUUIDFromBytes(fullStringIdentifier.getBytes()).getMostSignificantBits();
     }
 
-    private static final int STACK_SIZE_TO_PROTO_LOG_ENTRY_CALL = 6;
+    private static final int STACK_SIZE_TO_PROTO_LOG_ENTRY_CALL = 7;
 
     @NonNull
     private String collectStackTrace() {
@@ -1017,6 +1106,9 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
             return -1;
         }
 
+        Log.i(LOG_TAG, "Setting logcat logging to " + value + " for groups: "
+                + Arrays.toString(groups));
+
         synchronized (mLogGroupsLock) {
             for (int i = 0; i < groups.length; i++) {
                 String group = groups[i];
@@ -1042,8 +1134,30 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     }
 
     @Override
+    public void onTracingInstanceStart(String dsName, int instanceIdx, byte[] config) {
+        if (!Objects.equals(dsName, mDataSource.name)) {
+            Log.d(LOG_TAG, "Discarding start callback. Expected: "
+                    + mDataSource.name + ", got: " + dsName);
+            return;
+        }
+
+        try {
+            final ProtoLogDataSource.ProtoLogConfig parsedConfig =
+                    ProtoLogDataSource.ProtoLogConfig.parseFrom(config);
+            onTracingInstanceStart(instanceIdx, parsedConfig);
+        } catch (IOException e) {
+            Log.wtf(LOG_TAG, "Failed to parse ProtoLogConfig from native", e);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Log.w(LOG_TAG,
+                    "Failed to queue tracing instance start, executor might be shut down", e);
+        }
+    }
+
+    @Override
     public void onTracingInstanceStart(
             int instanceIdx, @NonNull ProtoLogDataSource.ProtoLogConfig config) {
+        // NOTE: This method may be executed while holding native locks (g_callback_mutex).
+        // Do NOT add blocking operations or acquire other locks that might invert lock order.
         Log.d(LOG_TAG, "Executing onTracingInstanceStart");
 
         var writeLock = mConfigUpdaterLock.writeLock();
@@ -1108,17 +1222,31 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
     }
 
     @Override
-    public synchronized void onTracingInstanceStop(
-            int instanceIdx, @NonNull ProtoLogDataSource.ProtoLogConfig config) {
-        Log.d(LOG_TAG, "Executing onTracingInstanceStop");
+    public void onTracingInstanceStop(String dsName, int instanceIdx, byte[] config) {
+        if (!Objects.equals(dsName, mDataSource.name)) {
+            Log.d(LOG_TAG,
+                    "Discarding stop callback. Expected: " + mDataSource.name + ", got: " + dsName);
+            return;
+        }
 
-        // Similar to onTracingInstanceStart, it's crucial to remove the instanceIdx
-        // via the mSingleThreadedExecutor. This ensures that the removal happens
-        // *after* all log messages enqueued *before* this tracing instance was stopped
-        // have been processed and had a chance to be included in this trace.
-        // If we removed instanceIdx directly, log messages still in the queue that
-        // belong to this session might be dropped.
-        queueTracingInstanceRemoval(instanceIdx);
+        try {
+            final ProtoLogDataSource.ProtoLogConfig parsedConfig =
+                    ProtoLogDataSource.ProtoLogConfig.parseFrom(config);
+            onTracingInstanceStop(instanceIdx, parsedConfig);
+        } catch (IOException e) {
+            Log.wtf(LOG_TAG, "Failed to parse ProtoLogConfig from native", e);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Log.w(LOG_TAG,
+                    "Failed to queue tracing instance removal, executor might be shut down", e);
+        }
+    }
+
+    @Override
+    public void onTracingInstanceStop(
+            int instanceIdx, @NonNull ProtoLogDataSource.ProtoLogConfig config) {
+        // NOTE: This method may be executed while holding native locks (g_callback_mutex).
+        // Do NOT add blocking operations or acquire other locks that might invert lock order.
+        Log.d(LOG_TAG, "Executing onTracingInstanceStop");
 
         var writeLock = mConfigUpdaterLock.writeLock();
         writeLock.lock();
@@ -1127,6 +1255,14 @@ public abstract class PerfettoProtoLogImpl extends IProtoLogClient.Stub implemen
         } finally {
             writeLock.unlock();
         }
+
+        // Similar to onTracingInstanceStart, it's crucial to remove the instanceIdx
+        // via the mSingleThreadedExecutor. This ensures that the removal happens
+        // *after* all log messages enqueued *before* this tracing instance was stopped
+        // have been processed and had a chance to be included in this trace.
+        // If we removed instanceIdx directly, log messages still in the queue that
+        // belong to this session might be dropped.
+        queueTracingInstanceRemoval(instanceIdx);
 
         Log.d(LOG_TAG, "Finished onTracingInstanceStop");
     }

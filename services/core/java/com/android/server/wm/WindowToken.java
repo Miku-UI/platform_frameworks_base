@@ -17,16 +17,16 @@
 package com.android.server.wm;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW_TOKEN;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowTokenProto.CLIENT_VISIBLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowTokenProto.HASH_CODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowTokenProto.PAUSED;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowTokenProto.WINDOW_CONTAINER;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ADD_REMOVE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_APP_TRANSITIONS;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_FOCUS;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_WINDOW_MOVEMENT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW_TOKEN;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowTokenProto.CLIENT_VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowTokenProto.HASH_CODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowTokenProto.PAUSED;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowTokenProto.WINDOW_CONTAINER;
 import static com.android.server.wm.WindowManagerDebugConfig.TAG_WITH_CLASS_NAME;
 import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
 import static com.android.server.wm.WindowManagerService.UPDATE_FOCUS_NORMAL;
@@ -39,6 +39,8 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.IBinder;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.proto.ProtoOutputStream;
 import android.view.DisplayInfo;
 import android.view.InsetsState;
@@ -60,6 +62,10 @@ import java.util.Comparator;
  * which is the handle for an Activity that it uses to display windows. For nested windows, there is
  * a WindowToken created for the parent window to manage its children.
  */
+@TrackedType(
+        entryPointProto = WINDOW_TOKEN,
+        parentProto = WINDOW_CONTAINER,
+        identityHashProto = {HASH_CODE})
 class WindowToken extends WindowContainer<WindowState> {
     private static final String TAG = TAG_WITH_CLASS_NAME ? "WindowToken" : TAG_WM;
 
@@ -89,10 +95,8 @@ class WindowToken extends WindowContainer<WindowState> {
     String stringName;
 
     // Is key dispatching paused for this token?
+    @TrackedField(proto = PAUSED)
     boolean paused = false;
-
-    /** Whether this container should be removed when it no longer animates. */
-    boolean mIsExiting;
 
     /** The owner has {@link android.Manifest.permission#MANAGE_APP_TOKENS} */
     final boolean mOwnerCanManageAppTokens;
@@ -106,6 +110,7 @@ class WindowToken extends WindowContainer<WindowState> {
     private final boolean mFromClientToken;
 
     /** Have we told the window clients to show themselves? */
+    @TrackedField(proto = CLIENT_VISIBLE)
     private boolean mClientVisible;
 
     /**
@@ -231,24 +236,31 @@ class WindowToken extends WindowContainer<WindowState> {
 
     @Override
     void removeIfPossible() {
-        if (mTransitionController.isPlayingTarget(this)) {
-            // Defer removing this container until the transition is finished. So the removal can
-            // execute after the finish transaction (see Transition#buildFinishTransaction) which
-            // may reparent it to original parent.
-            mIsExiting = true;
+        if (shouldDeferRemoval()) {
+            setRemovalRequested(true);
             return;
         }
-        mIsExiting = false;
+        if (!com.android.window.flags.Flags.transitInvisibleExistenceChangeV2()) {
+            // skip removal request reset on actual removal
+            setRemovalRequested(false);
+        }
         removeAllWindowsIfPossible();
         removeImmediately();
     }
 
     @Override
     boolean handleCompleteDeferredRemoval() {
-        if (mIsExiting) {
+        if (isRemovalRequested()) {
             removeIfPossible();
         }
         return super.handleCompleteDeferredRemoval();
+    }
+
+    boolean shouldDeferRemoval() {
+        // Defer removing this container until the transition is finished. So the removal can
+        // execute after the finish transaction (see Transition#buildFinishTransaction) which
+        // may reparent it to original parent.
+        return mTransitionController.isPlayingTarget(this);
     }
 
     @Override
@@ -340,7 +352,7 @@ class WindowToken extends WindowContainer<WindowState> {
     }
 
     @Override
-    void onDisplayChanged(DisplayContent dc) {
+    void onDisplayChanged(@NonNull DisplayContent dc) {
         // This check is needed to break recursion, as DisplayContent#reparentWindowToken also
         // triggers a WindowToken#onDisplayChanged.
         if (dc.getWindowToken(token) == null) {
@@ -577,8 +589,7 @@ class WindowToken extends WindowContainer<WindowState> {
             // The window may be detached or detaching.
             return;
         }
-        if (mTransitionController.isShellTransitionsEnabled()
-                && asActivityRecord() != null && isVisible()) {
+        if (asActivityRecord() != null && isVisible()) {
             // Trigger an activity level rotation transition.
             final ActionChain chain =
                     mWmService.mAtmService.mChainTracker.startTransit("cancelFixedRot");
@@ -606,7 +617,6 @@ class WindowToken extends WindowContainer<WindowState> {
      */
     @Nullable
     SurfaceControl getOrCreateFixedRotationLeash(@NonNull SurfaceControl.Transaction t) {
-        if (!mTransitionController.isShellTransitionsEnabled()) return null;
         final int rotation = getRelativeDisplayRotation();
         if (rotation == Surface.ROTATION_0) return mFixedRotationTransformLeash;
         if (mFixedRotationTransformLeash != null) return mFixedRotationTransformLeash;
@@ -776,8 +786,8 @@ class WindowToken extends WindowContainer<WindowState> {
             pw.print("fixedRotationConfig=");
             pw.println(mFixedRotationTransformState.mRotatedOverrideConfiguration);
         }
-        if (mIsExiting) {
-            pw.print(prefix); pw.println("isExiting=true");
+        if (isRemovalRequested()) {
+            pw.print(prefix); pw.println("isRemovalRequested=true");
         }
     }
 

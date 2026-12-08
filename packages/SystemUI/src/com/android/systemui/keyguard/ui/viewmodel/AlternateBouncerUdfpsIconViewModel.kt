@@ -20,10 +20,9 @@ import android.content.Context
 import android.graphics.Rect
 import com.android.settingslib.Utils
 import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
-import com.android.systemui.biometrics.domain.interactor.FingerprintPropertyInteractor
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -48,13 +47,13 @@ constructor(
     deviceEntryUdfpsInteractor: DeviceEntryUdfpsInteractor,
     deviceEntryBackgroundViewModel: DeviceEntryBackgroundViewModel,
     udfpsOverlayInteractor: UdfpsOverlayInteractor,
-    alternateBouncerViewModel: AlternateBouncerViewModel,
+    alternateBouncerViewModel: AlternateBouncerViewModel.Factory,
     private val statusBarKeyguardViewManager: StatusBarKeyguardViewManager,
     private val accessibilityInteractor: AccessibilityInteractor,
 ) {
     private val isSupported: Flow<Boolean> = deviceEntryUdfpsInteractor.isUdfpsSupported
     val alpha: Flow<Float> =
-        alternateBouncerViewModel.transitionToAlternateBouncerProgress.map {
+        alternateBouncerViewModel.create().transitionToAlternateBouncerProgress.map {
             SceneContainerFlag.assertInLegacyMode()
             clamp(it * 2f, 0f, 1f)
         }
@@ -91,7 +90,7 @@ constructor(
         accessibilityInteractor.isEnabled.flatMapLatest { touchExplorationEnabled ->
             flowOf(
                 if (touchExplorationEnabled) {
-                    DeviceEntryIconView.AccessibilityHintType.BOUNCER
+                    DeviceEntryIconView.AccessibilityHintType.ENTER_SCREEN_LOCK
                 } else {
                     DeviceEntryIconView.AccessibilityHintType.NONE
                 }

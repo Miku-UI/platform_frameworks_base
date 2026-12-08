@@ -8,6 +8,9 @@
     { "name": "RavenwoodBivalentInstTest_self_inst_device" },
     { "name": "RavenwoodUiTest_device" },
 
+    // It's not actually a test, but let's make sure it's not broken.
+    { "name": "RavenwoodDeviceInfoDumper" },
+
     // The follwoing sysui tests should match these in this file:
     //     vendor/unbundled_google/packages/SystemUIGoogle/TEST_MAPPING
     // The reason why we have the SysUI device tests here is that, previously, when
@@ -44,19 +47,15 @@
       ]
     }
   ],
-  // LINT.IfChange
+  // When adding high-priority tests here, consider adding it to
+  // frameworks/base/ravenwood-framework-test-mapping/TEST_MAPPING too,
+  // which is included by frameworks/base/TEST_MAPPING.
+  // (But do not add low-priority tests.)
   "ravenwood-presubmit": [
-// TODO(b/440069724) these tests didn't get to run on presubmit somehow
-//    {
-//      "name": "CarSystemUIRavenTests",
-//      "keywords": ["automotive_code_coverage"],
-//      "host": true
-//    },
-//   {
-//     "name": "CarLibHostUnitTest",
-//     "keywords": ["automotive_code_coverage"],
-//     "host": true
-//   },
+    {
+      "name": "FrameworksAnimationTestsRavenwood_ravenwoodTemporaryTest",
+      "host": true
+    },
 
     // AUTO-GENERATED-START
     // DO NOT MODIFY MANUALLY
@@ -74,12 +73,24 @@
       "host": true
     },
     {
+      "name": "apimapper-helper-device-tests",
+      "host": true
+    },
+    {
+      "name": "ApkLiteParseTestsRavenwood",
+      "host": true
+    },
+    {
       "name": "AudioServiceTestsRavenwood",
       "host": true
     },
     {
       "name": "CarServiceHostUnitTest",
       "keywords": ["automotive_code_coverage"],
+      "host": true
+    },
+    {
+      "name": "compatibility-device-util-tests-axt-ravenwood",
       "host": true
     },
     {
@@ -119,6 +130,10 @@
       "host": true
     },
     {
+      "name": "CtsLibcoreTestCasesRavenwood",
+      "host": true
+    },
+    {
       "name": "CtsOsTestCasesRavenwood",
       "host": true
     },
@@ -143,6 +158,10 @@
       "host": true
     },
     {
+      "name": "FrameworksAnimationTestsRavenwood_ravenwoodTemporaryTest",
+      "host": true
+    },
+    {
       "name": "FrameworksCoreSystemPropertiesTestsRavenwood",
       "host": true
     },
@@ -151,7 +170,15 @@
       "host": true
     },
     {
+      "name": "FrameworksDataLeakPreventionTestsRavenwood",
+      "host": true
+    },
+    {
       "name": "FrameworksInputMethodSystemServerTestsRavenwood",
+      "host": true
+    },
+    {
+      "name": "FrameworksServicesTestsRavenwood_Am",
       "host": true
     },
     {
@@ -159,7 +186,15 @@
       "host": true
     },
     {
+      "name": "FrameworksServicesTestsRavenwood_PowerManager",
+      "host": true
+    },
+    {
       "name": "FrameworksServicesTestsRavenwood_ProcessStateController",
+      "host": true
+    },
+    {
+      "name": "FrameworksServicesTestsRavenwood_SystemConfig",
       "host": true
     },
     {
@@ -175,11 +210,31 @@
       "host": true
     },
     {
+      "name": "InputMethodCoreTestsRavenwood",
+      "host": true
+    },
+    {
+      "name": "InputTestsRavenwood",
+      "host": true
+    },
+    {
       "name": "InternalTestsRavenwood",
       "host": true
     },
     {
       "name": "LibnativehelperInternalTestCasesRavenwood",
+      "host": true
+    },
+    {
+      "name": "PackageManagerServiceUnitTestsRavenwood",
+      "host": true
+    },
+    {
+      "name": "PackageParserTestsRavenwood",
+      "host": true
+    },
+    {
+      "name": "PerfettoTraceTestRavenwood",
       "host": true
     },
     {
@@ -236,17 +291,24 @@
     }
     // AUTO-GENERATED-END
   ],
-  // When adding high-priority tests here, consider adding it to the following file,
-  // which is included by frameworks/base/TEST_MAPPING.
-  // (But do not add low-priority tests.)
-  // LINT.ThenChange(/ravenwood-framework-test-mapping/TEST_MAPPING)
-  "ravenwood-postsubmit": [
-    // We haven't maintained SystemUiRavenTests, and as a result, it's been demoted already.
-    // Disable it until we fix the issues: b/319647875
-    // {
-    //   "name": "SystemUiRavenTests",
-    //   "host": true
-    // }
+
+  // This must match http://ac/frameworks/base/packages/SystemUI/TEST_MAPPING
+  "ravenwood-presubmit": [
+    {
+      "name": "SystemUiRavenTests",
+      "host": true,
+      "options": [
+        {
+          "include-annotation": "com.android.systemui.ravenwood.SysUiRavenwoodPresubmit"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        },
+        {
+          "exclude-annotation": "android.platform.test.annotations.FlakyTest"
+        }
+      ]
+    }
   ],
 
   // "ravenwood-presubmit-nonblocking" runs in presubmit, but is non-blocking.
@@ -261,6 +323,10 @@
   // ensure when "RavenwoodUiTest_exp" is broken, it's because the exp-APIs
   // are broken, or something else.
   "ravenwood-presubmit-nonblocking": [
+    {
+      "name": "CtsViewTestCasesRavenwood_exp",
+      "host": true
+    },
     {
       "name": "RavenwoodUiTest_exp",
       "host": true

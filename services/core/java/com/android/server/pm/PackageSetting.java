@@ -24,9 +24,11 @@ import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
 
 import static com.android.server.pm.PackageManagerService.TAG;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.PccIdInt;
 import android.annotation.UserIdInt;
 import android.content.ComponentName;
 import android.content.Context;
@@ -92,9 +94,8 @@ import java.util.UUID;
 
 /**
  * Settings data for a particular package we know about.
- *
- * @hide
  */
+@Hide
 @DataClass(genGetters = true, genConstructor = false, genSetters = false, genBuilder = false)
 @DataClass.Suppress({"getSnapshot", "getBooleans"})
 public class PackageSetting extends SettingBase implements PackageStateInternal {
@@ -241,7 +242,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
      * - new package is being installed
      * - App is installed by adb
      */
-    private LibraryAlignmentInfo[] mUnalignedNativeLibraries;
+    @Nullable private LibraryAlignmentInfo[] mUnalignedNativeLibraries;
 
     @NonNull
     private final PackageStateUnserialized pkgState = new PackageStateUnserialized(this);
@@ -398,6 +399,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
     /**
      * @return The PCC app ID of this package if it has one, {@link Process.INVALID_UID} otherwise
      */
+    @PccIdInt
     public int getPccId() {
         return mPccId;
     }
@@ -423,7 +425,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
      */
     public PackageSetting setFirstInstallTimeFromReplaced(PackageStateInternal replacedPkgSetting,
             int[] userIds) {
-        for (int userId = 0; userId < userIds.length; userId++) {
+        for (int userId : userIds) {
             final long previousFirstInstallTime =
                     replacedPkgSetting.getUserStateOrDefault(userId).getFirstInstallTimeMillis();
             if (previousFirstInstallTime != 0) {
@@ -852,12 +854,12 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
     }
 
     public SigningDetails getSigningDetails() {
-        return signatures.mSigningDetails;
+        return signatures.getSigningDetails();
     }
 
     public PackageSetting setSigningDetails(SigningDetails signingDetails) {
         // TODO: Immutability
-        signatures.mSigningDetails = signingDetails;
+        signatures.setSigningDetails(signingDetails);
         onChanged();
         return this;
     }
@@ -1003,6 +1005,10 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
 
     boolean isAppLockEnabled(int userId) {
         return readUserState(userId).isAppLockEnabled();
+    }
+
+    int getRegisteredAppStoreTransitionState(int userId) {
+        return readUserState(userId).getRegisteredAppStoreTransitionState();
     }
 
     /**
@@ -1199,7 +1205,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
                       String harmfulAppWarning, String splashScreenTheme,
                       long firstInstallTime, int aspectRatio, ArchiveState archiveState,
                       boolean appLockEnabled, int virtualGamepadUserOption,
-                      int personalContextMode) {
+                      int personalContextMode, int registeredAppStoreTransitionState) {
         modifyUserState(userId)
                 .setSuspendParams(suspendParams)
                 .setCeDataInode(ceDataInode)
@@ -1226,7 +1232,8 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
                 .setArchiveState(archiveState)
                 .setAppLockEnabled(appLockEnabled)
                 .setVirtualGamepadUserOption(virtualGamepadUserOption)
-                .setPersonalContextMode(personalContextMode);
+                .setPersonalContextMode(personalContextMode)
+                .setRegisteredAppStoreTransitionState(registeredAppStoreTransitionState);
         onChanged();
     }
 
@@ -1247,7 +1254,8 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
                 otherState.getHarmfulAppWarning(), otherState.getSplashScreenTheme(),
                 otherState.getFirstInstallTimeMillis(), otherState.getMinAspectRatio(),
                 otherState.getArchiveState(), otherState.isAppLockEnabled(),
-                otherState.getVirtualGamepadUserOption(), otherState.getPersonalContextMode());
+                otherState.getVirtualGamepadUserOption(), otherState.getPersonalContextMode(),
+                otherState.getRegisteredAppStoreTransitionState());
     }
 
     WatchedArraySet<String> getEnabledComponents(int userId) {
@@ -1270,13 +1278,13 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
         onChanged();
     }
 
-    void setEnabledComponentsCopy(WatchedArraySet<String> components, int userId) {
+    void setEnabledComponentsCopy(@Nullable WatchedArraySet<String> components, int userId) {
         modifyUserState(userId).setEnabledComponents(components != null
                 ? components.untrackedStorage() : null);
         onChanged();
     }
 
-    void setDisabledComponentsCopy(WatchedArraySet<String> components, int userId) {
+    void setDisabledComponentsCopy(@Nullable WatchedArraySet<String> components, int userId) {
         modifyUserState(userId).setDisabledComponents(components != null
                 ? components.untrackedStorage() : null);
         onChanged();
@@ -1464,7 +1472,8 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
         }
     }
 
-    private static void writeArchiveState(ProtoOutputStream proto, ArchiveState archiveState) {
+    private static void writeArchiveState(ProtoOutputStream proto,
+            @Nullable ArchiveState archiveState) {
         if (archiveState == null) {
             return;
         }
@@ -1639,7 +1648,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
 
     @NonNull
     public SigningInfo getSigningInfo() {
-        return new SigningInfo(signatures.mSigningDetails);
+        return new SigningInfo(signatures.getSigningDetails());
     }
 
     @NonNull
@@ -1965,7 +1974,8 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
         }
 
         int mask =
-                ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_ELF_NOT_ALIGNED
+                ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_LOAD_NOT_ALIGNED
+                        | ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_RELRO_NOT_ALIGNED
                         | ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_MANIFEST_OVERRIDE_ENABLED
                         | ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_SETTINGS_OVERRIDE_ENABLED;
         return (mPageSizeAppCompatFlags & mask) != 0;
@@ -1977,9 +1987,9 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
      */
     @Override
     public String getPageSizeCompatWarningMessage(Context context) {
-        boolean settingsOverrideEnabled =  (mPageSizeAppCompatFlags
+        boolean settingsOverrideEnabled = (mPageSizeAppCompatFlags
                 & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_SETTINGS_OVERRIDE_ENABLED) != 0;
-        boolean settingsOverrideDisabled =  (mPageSizeAppCompatFlags
+        boolean settingsOverrideDisabled = (mPageSizeAppCompatFlags
                 & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_SETTINGS_OVERRIDE_DISABLED) != 0;
         if (settingsOverrideEnabled || settingsOverrideDisabled) {
             return null;
@@ -1987,19 +1997,32 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
 
         boolean uncompressedLibsNotAligned = (mPageSizeAppCompatFlags
                 & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_UNCOMPRESSED_LIBS_NOT_ALIGNED) != 0;
-        boolean elfNotAligned = (mPageSizeAppCompatFlags
-                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_ELF_NOT_ALIGNED) != 0;
+        boolean elfLoadNotAligned = (mPageSizeAppCompatFlags
+                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_LOAD_NOT_ALIGNED) != 0;
+        boolean elfRelroNotAligned = (mPageSizeAppCompatFlags
+                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_RELRO_NOT_ALIGNED) != 0;
 
         // On 4 KB device, show a warning to fix compatibility.
         boolean is4kbDevice = Os.sysconf(OsConstants._SC_PAGESIZE) == 4096;
         StringBuilder fullMessage = new StringBuilder();
 
-        String message = getWarningMessage(context, uncompressedLibsNotAligned, elfNotAligned,
-                is4kbDevice);
+        // 1. Dynamically prepend the unified common prefix to ensure
+        // complete symmetry and escape safety.
+        fullMessage.append(context.getString(
+                com.android.internal.R.string.page_size_compat_prefix));
+
+        // 2. Retrieve the main diagnostic warning message title head
+        String message = getWarningMessage(context, uncompressedLibsNotAligned, elfLoadNotAligned,
+                elfRelroNotAligned, is4kbDevice);
         if (message == null) {
             return null;
         }
         fullMessage.append(message);
+
+        // 3. Dynamically append the unified common explanation suffix
+        fullMessage.append(context.getString(is4kbDevice
+                ? com.android.internal.R.string.page_size_compat_common_explanation_4kb
+                : com.android.internal.R.string.page_size_compat_common_explanation));
 
         if (mUnalignedNativeLibraries != null) {
             for (LibraryAlignmentInfo info : mUnalignedNativeLibraries) {
@@ -2012,23 +2035,49 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
     }
 
     private String getWarningMessage(@NonNull Context context, boolean uncompressedLibsNotAligned,
-            boolean elfNotAligned, boolean is4kbDevice) {
-        if (uncompressedLibsNotAligned && elfNotAligned) {
+            boolean elfLoadNotAligned, boolean elfRelroNotAligned, boolean is4kbDevice) {
+        if (uncompressedLibsNotAligned && elfLoadNotAligned && elfRelroNotAligned) {
             return context.getString(is4kbDevice
-                            ? com.android.internal.R.string.page_size_compat_apk_and_elf_warning_4kb
-                            : com.android.internal.R.string.page_size_compat_apk_and_elf_warning);
+                    ? com.android.internal.R.string
+                            .page_size_compat_apk_load_and_relro_warning_4kb
+                    : com.android.internal.R.string
+                            .page_size_compat_apk_load_and_relro_warning);
         }
-
+        if (uncompressedLibsNotAligned && elfLoadNotAligned) {
+            return context.getString(is4kbDevice
+                    ? com.android.internal.R.string
+                            .page_size_compat_apk_and_load_warning_4kb
+                    : com.android.internal.R.string
+                            .page_size_compat_apk_and_load_warning);
+        }
+        if (uncompressedLibsNotAligned && elfRelroNotAligned) {
+            return context.getString(is4kbDevice
+                    ? com.android.internal.R.string
+                            .page_size_compat_apk_and_relro_warning_4kb
+                    : com.android.internal.R.string
+                            .page_size_compat_apk_and_relro_warning);
+        }
+        if (elfLoadNotAligned && elfRelroNotAligned) {
+            return context.getString(is4kbDevice
+                    ? com.android.internal.R.string
+                            .page_size_compat_load_and_relro_warning_4kb
+                    : com.android.internal.R.string
+                            .page_size_compat_load_and_relro_warning);
+        }
         if (uncompressedLibsNotAligned) {
             return context.getString(is4kbDevice
-                            ? com.android.internal.R.string.page_size_compat_apk_warning_4kb
-                            : com.android.internal.R.string.page_size_compat_apk_warning);
+                    ? com.android.internal.R.string.page_size_compat_apk_warning_4kb
+                    : com.android.internal.R.string.page_size_compat_apk_warning);
         }
-
-        if (elfNotAligned) {
+        if (elfLoadNotAligned) {
             return context.getString(is4kbDevice
-                            ? com.android.internal.R.string.page_size_compat_elf_warning_4kb
-                            : com.android.internal.R.string.page_size_compat_elf_warning);
+                    ? com.android.internal.R.string.page_size_compat_load_warning_4kb
+                    : com.android.internal.R.string.page_size_compat_load_warning);
+        }
+        if (elfRelroNotAligned) {
+            return context.getString(is4kbDevice
+                    ? com.android.internal.R.string.page_size_compat_relro_warning_4kb
+                    : com.android.internal.R.string.page_size_compat_relro_warning);
         }
         return null;
     }
@@ -2036,22 +2085,38 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
     private String getErrorMessageForLib(Context context, String name, int errorCode) {
         boolean uncompressedLibsNotAligned = (errorCode
                 & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_UNCOMPRESSED_LIBS_NOT_ALIGNED) != 0;
-        boolean elfNotAligned = (errorCode
-                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_ELF_NOT_ALIGNED) != 0;
+        boolean elfLoadNotAligned = (errorCode
+                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_LOAD_NOT_ALIGNED) != 0;
+        boolean elfRelroNotAligned = (errorCode
+                & ApplicationInfo.PAGE_SIZE_APP_COMPAT_FLAG_RELRO_NOT_ALIGNED) != 0;
 
-        if (uncompressedLibsNotAligned && elfNotAligned) {
-            return context.getString(
-                    com.android.internal.R.string.page_size_compat_apk_and_elf_not_aligned, name);
+        if (uncompressedLibsNotAligned && elfLoadNotAligned && elfRelroNotAligned) {
+            return context.getString(com.android.internal.R.string
+                    .page_size_compat_apk_load_and_relro_not_aligned, name);
         }
-
+        if (uncompressedLibsNotAligned && elfLoadNotAligned) {
+            return context.getString(com.android.internal.R.string
+                    .page_size_compat_apk_and_load_not_aligned, name);
+        }
+        if (uncompressedLibsNotAligned && elfRelroNotAligned) {
+            return context.getString(com.android.internal.R.string
+                    .page_size_compat_apk_and_relro_not_aligned, name);
+        }
+        if (elfLoadNotAligned && elfRelroNotAligned) {
+            return context.getString(com.android.internal.R.string
+                    .page_size_compat_load_and_relro_not_aligned, name);
+        }
         if (uncompressedLibsNotAligned) {
             return context.getString(
                     com.android.internal.R.string.page_size_compat_apk_not_aligned, name);
         }
-
-        if (elfNotAligned) {
+        if (elfLoadNotAligned) {
             return context.getString(
-                    com.android.internal.R.string.page_size_compat_elf_not_aligned, name);
+                    com.android.internal.R.string.page_size_compat_load_not_aligned, name);
+        }
+        if (elfRelroNotAligned) {
+            return context.getString(
+                    com.android.internal.R.string.page_size_compat_relro_not_aligned, name);
         }
         return context.getString(com.android.internal.R.string.page_size_compat_unknown, name);
     }
@@ -2060,6 +2125,7 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
             @Nullable DeveloperVerificationStatusInternal internalStatus) {
         mDeveloperVerificationStatusInternal = internalStatus;
     }
+
 
 
     // Code below generated by codegen v1.0.23.
@@ -2187,6 +2253,18 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
         return categoryOverride;
     }
 
+    /**
+     * This array will be populated during scanning when all the following are true for the app
+     * - Developer mode is unlocked
+     * - app is debuggable
+     * - new package is being installed
+     * - App is installed by adb
+     */
+    @DataClass.Generated.Member
+    public @Nullable LibraryAlignmentInfo[] getUnalignedNativeLibraries() {
+        return mUnalignedNativeLibraries;
+    }
+
     @DataClass.Generated.Member
     public @NonNull PackageStateUnserialized getPkgState() {
         return pkgState;
@@ -2223,10 +2301,10 @@ public class PackageSetting extends SettingBase implements PackageStateInternal 
     }
 
     @DataClass.Generated(
-            time = 1750101521074L,
+            time = 1783571654039L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/services/core/java/com/android/server/pm/PackageSetting.java",
-            inputSignatures = "private  int mBooleans\nprivate  int mSharedUserAppId\nprivate @android.annotation.Nullable java.util.Map<java.lang.String,java.util.Set<java.lang.String>> mimeGroups\nprivate @android.annotation.Nullable java.lang.String[] usesSdkLibraries\nprivate @android.annotation.Nullable long[] usesSdkLibrariesVersionsMajor\nprivate @android.annotation.Nullable boolean[] usesSdkLibrariesOptional\nprivate @android.annotation.Nullable java.lang.String[] usesStaticLibraries\nprivate @android.annotation.Nullable long[] usesStaticLibrariesVersions\nprivate @android.annotation.Nullable @java.lang.Deprecated java.lang.String legacyNativeLibraryPath\nprivate @android.annotation.NonNull java.lang.String mName\nprivate @android.annotation.Nullable java.lang.String mRealName\nprivate  int mAppId\nprivate @android.annotation.Nullable com.android.internal.pm.parsing.pkg.AndroidPackageInternal pkg\nprivate @android.annotation.NonNull java.io.File mPath\nprivate @android.annotation.NonNull java.lang.String mPathString\nprivate @android.annotation.Nullable java.util.LinkedHashSet<java.io.File> mOldPaths\nprivate  float mLoadingProgress\nprivate  long mLoadingCompletedTime\nprivate @android.annotation.Nullable java.lang.String mPrimaryCpuAbi\nprivate @android.annotation.Nullable java.lang.String mSecondaryCpuAbi\nprivate @android.annotation.Nullable java.lang.String mCpuAbiOverride\nprivate  long mLastModifiedTime\nprivate  long lastUpdateTime\nprivate  long versionCode\nprivate @android.annotation.NonNull com.android.server.pm.PackageSignatures signatures\nprivate @android.annotation.NonNull com.android.server.pm.PackageKeySetData keySetData\nprivate final @android.annotation.NonNull android.util.SparseArray<com.android.server.pm.pkg.PackageUserStateImpl> mUserStates\nprivate @android.annotation.NonNull com.android.server.pm.InstallSource installSource\nprivate @android.annotation.Nullable java.lang.String volumeUuid\nprivate  int categoryOverride\nprivate  int mPageSizeAppCompatFlags\nprivate final @android.annotation.NonNull com.android.server.pm.pkg.PackageStateUnserialized pkgState\nprivate @android.annotation.NonNull java.util.UUID mDomainSetId\nprivate @android.annotation.Nullable java.lang.String mAppMetadataFilePath\nprivate  int mAppMetadataSource\nprivate  int mTargetSdkVersion\nprivate @android.annotation.Nullable byte[] mRestrictUpdateHash\nprivate @android.annotation.Nullable java.lang.String[] mSplitNames\nprivate @android.annotation.Nullable int[] mSplitRevisionCodes\nprivate  int mBaseRevisionCode\nprivate @android.annotation.Nullable com.android.server.pm.verify.developer.DeveloperVerificationStatusInternal mDeveloperVerificationStatusInternal\nprivate final @android.annotation.NonNull com.android.server.utils.SnapshotCache<com.android.server.pm.PackageSetting> mSnapshot\nprivate  void setBoolean(int,boolean)\nprivate  boolean getBoolean(int)\nprivate  com.android.server.utils.SnapshotCache<com.android.server.pm.PackageSetting> makeCache()\npublic  com.android.server.pm.PackageSetting snapshot()\npublic  void dumpDebug(android.util.proto.ProtoOutputStream,long,java.util.List<android.content.pm.UserInfo>,com.android.server.pm.permission.LegacyPermissionDataProvider)\npublic  com.android.server.pm.PackageSetting setAppId(int)\npublic  com.android.server.pm.PackageSetting setCpuAbiOverride(java.lang.String)\npublic  com.android.server.pm.PackageSetting setFirstInstallTimeFromReplaced(com.android.server.pm.pkg.PackageStateInternal,int[])\npublic  com.android.server.pm.PackageSetting setFirstInstallTime(long,int)\npublic  com.android.server.pm.PackageSetting setForceQueryableOverride(boolean)\npublic  com.android.server.pm.PackageSetting setInstallerPackage(java.lang.String,int)\npublic  com.android.server.pm.PackageSetting setUpdateOwnerPackage(java.lang.String)\npublic  com.android.server.pm.PackageSetting setInstallSource(com.android.server.pm.InstallSource)\n  com.android.server.pm.PackageSetting removeInstallerPackage(java.lang.String)\npublic  com.android.server.pm.PackageSetting setIsOrphaned(boolean)\npublic  com.android.server.pm.PackageSetting setKeySetData(com.android.server.pm.PackageKeySetData)\npublic  com.android.server.pm.PackageSetting setLastModifiedTime(long)\npublic  com.android.server.pm.PackageSetting setLastUpdateTime(long)\npublic  com.android.server.pm.PackageSetting setLongVersionCode(long)\npublic  boolean setMimeGroup(java.lang.String,android.util.ArraySet<java.lang.String>)\npublic  com.android.server.pm.PackageSetting setPkg(com.android.server.pm.pkg.AndroidPackage)\npublic  com.android.server.pm.PackageSetting setPkgStateLibraryFiles(java.util.Collection<java.lang.String>)\npublic  com.android.server.pm.PackageSetting setPrimaryCpuAbi(java.lang.String)\npublic  com.android.server.pm.PackageSetting setSecondaryCpuAbi(java.lang.String)\npublic  com.android.server.pm.PackageSetting setSignatures(com.android.server.pm.PackageSignatures)\npublic  com.android.server.pm.PackageSetting setVolumeUuid(java.lang.String)\npublic @java.lang.Override boolean isExternalStorage()\npublic  com.android.server.pm.PackageSetting setUpdateAvailable(boolean)\npublic  com.android.server.pm.PackageSetting setSharedUserAppId(int)\npublic  com.android.server.pm.PackageSetting setTargetSdkVersion(int)\npublic  com.android.server.pm.PackageSetting setRestrictUpdateHash(byte[])\npublic @java.lang.Override int getSharedUserAppId()\npublic @java.lang.Override boolean hasSharedUser()\npublic  com.android.server.pm.PackageSetting setPendingRestore(boolean)\npublic @java.lang.Override boolean isPendingRestore()\npublic  com.android.server.pm.PackageSetting setDebuggable(boolean)\npublic @java.lang.Override boolean isDebuggable()\npublic  com.android.server.pm.PackageSetting setLeavingSharedUser(boolean)\npublic @java.lang.Override boolean isLeavingSharedUser()\npublic  com.android.server.pm.PackageSetting setBaseRevisionCode(int)\npublic  int getBaseRevisionCode()\npublic  com.android.server.pm.PackageSetting setSplitNames(java.lang.String[])\npublic @android.annotation.NonNull java.lang.String[] getSplitNames()\npublic  com.android.server.pm.PackageSetting setSplitRevisionCodes(int[])\npublic @android.annotation.NonNull int[] getSplitRevisionCodes()\npublic @java.lang.Override java.lang.String toString()\nprivate  void copyMimeGroups(java.util.Map<java.lang.String,java.util.Set<java.lang.String>>)\npublic  void updateFrom(com.android.server.pm.PackageSetting)\n  com.android.server.pm.PackageSetting updateMimeGroups(java.util.Set<java.lang.String>)\npublic @java.lang.Deprecated @java.lang.Override com.android.server.pm.permission.LegacyPermissionState getLegacyPermissionState()\npublic  com.android.server.pm.PackageSetting setInstallPermissionsFixed(boolean)\npublic  boolean isPrivileged()\npublic  boolean isOem()\npublic  boolean isVendor()\npublic  boolean isProduct()\npublic @java.lang.Override boolean isRequiredForSystemUser()\npublic  boolean isSystemExt()\npublic  boolean isOdm()\npublic  boolean isSystem()\npublic  boolean isRequestLegacyExternalStorage()\npublic  boolean isUserDataFragile()\npublic  android.content.pm.SigningDetails getSigningDetails()\npublic  com.android.server.pm.PackageSetting setSigningDetails(android.content.pm.SigningDetails)\npublic  void copyPackageSetting(com.android.server.pm.PackageSetting,boolean)\n @com.android.internal.annotations.VisibleForTesting com.android.server.pm.pkg.PackageUserStateImpl modifyUserState(int)\npublic  com.android.server.pm.pkg.PackageUserStateImpl getOrCreateUserState(int)\npublic @android.annotation.NonNull com.android.server.pm.pkg.PackageUserStateInternal readUserState(int)\n  void setEnabled(int,int,java.lang.String)\n  int getEnabled(int)\n  void setInstalled(boolean,int)\n  void setArchiveState(com.android.server.pm.pkg.ArchiveState,int)\n  boolean getInstalled(int)\n  boolean isArchived(int)\n  boolean isArchivedOnAnyUser(int[])\n  int getInstallReason(int)\n  void setInstallReason(int,int)\n  int getUninstallReason(int)\n  void setUninstallReason(int,int)\n @android.annotation.NonNull android.content.pm.overlay.OverlayPaths getOverlayPaths(int)\n  boolean setOverlayPathsForLibrary(java.lang.String,android.content.pm.overlay.OverlayPaths,int)\n  boolean isInstalledOnAnyOtherUser(int[],int)\n  boolean hasDataOnAnyOtherUser(int[],int)\n  int[] queryInstalledUsers(int[],boolean)\n  int[] queryUsersInstalledOrHasData(int[])\n  long getCeDataInode(int)\n  long getDeDataInode(int)\n  void setCeDataInode(long,int)\n  void setDeDataInode(long,int)\n  boolean getStopped(int)\n  void setStopped(boolean,int)\npublic  com.android.server.pm.PackageSetting setScannedAsStoppedSystemApp(boolean)\n  boolean getNotLaunched(int)\n  void setNotLaunched(boolean,int)\n  boolean getHidden(int)\n  void setHidden(boolean,int)\n  int getDistractionFlags(int)\n  void setDistractionFlags(int,int)\npublic  boolean getInstantApp(int)\n  void setInstantApp(boolean,int)\n  boolean getVirtualPreload(int)\n  void setVirtualPreload(boolean,int)\n  void setUserState(int,long,long,int,boolean,boolean,boolean,boolean,int,android.util.ArrayMap<android.content.pm.UserPackage,com.android.server.pm.pkg.SuspendParams>,boolean,boolean,java.lang.String,android.util.ArraySet<java.lang.String>,android.util.ArraySet<java.lang.String>,int,int,java.lang.String,java.lang.String,long,int,com.android.server.pm.pkg.ArchiveState)\n  void setUserState(int,com.android.server.pm.pkg.PackageUserStateInternal)\n  com.android.server.utils.WatchedArraySet<java.lang.String> getEnabledComponents(int)\n  com.android.server.utils.WatchedArraySet<java.lang.String> getDisabledComponents(int)\n  void setEnabledComponents(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setDisabledComponents(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setEnabledComponentsCopy(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setDisabledComponentsCopy(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  com.android.server.pm.pkg.PackageUserStateImpl modifyUserStateComponents(int,boolean,boolean)\n  void addDisabledComponent(java.lang.String,int)\n  void addEnabledComponent(java.lang.String,int)\n  boolean enableComponentLPw(java.lang.String,int)\n  boolean disableComponentLPw(java.lang.String,int)\n  boolean restoreComponentLPw(java.lang.String,int)\n  void restoreComponentSettings(int)\n  int getCurrentEnabledStateLPr(java.lang.String,int)\n  void removeUser(int)\npublic  int[] getNotInstalledUserIds()\n  void writePackageUserPermissionsProto(android.util.proto.ProtoOutputStream,long,java.util.List<android.content.pm.UserInfo>,com.android.server.pm.permission.LegacyPermissionDataProvider)\nprotected  void writeUsersInfoToProto(android.util.proto.ProtoOutputStream,long)\nprivate static  void writeArchiveState(android.util.proto.ProtoOutputStream,com.android.server.pm.pkg.ArchiveState)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting setPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting addOldPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting removeOldPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting boolean overrideNonLocalizedLabelAndIcon(android.content.ComponentName,java.lang.String,java.lang.Integer,int)\npublic  void resetOverrideComponentLabelIcon(int)\npublic @android.annotation.Nullable java.lang.String getSplashScreenTheme(int)\npublic  boolean isIncremental()\npublic  boolean isLoading()\npublic  com.android.server.pm.PackageSetting setLoadingProgress(float)\npublic  com.android.server.pm.PackageSetting setLoadingCompletedTime(long)\npublic  com.android.server.pm.PackageSetting setAppMetadataFilePath(java.lang.String)\npublic  com.android.server.pm.PackageSetting setAppMetadataSource(int)\npublic @android.annotation.NonNull @java.lang.Override long getVersionCode()\npublic @android.annotation.Nullable @java.lang.Override java.util.Map<java.lang.String,java.util.Set<java.lang.String>> getMimeGroups()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String getPackageName()\npublic @android.annotation.Nullable @java.lang.Override com.android.server.pm.pkg.AndroidPackage getAndroidPackage()\npublic @android.annotation.NonNull android.content.pm.SigningInfo getSigningInfo()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String[] getUsesSdkLibraries()\npublic @android.annotation.NonNull @java.lang.Override long[] getUsesSdkLibrariesVersionsMajor()\npublic @android.annotation.NonNull @java.lang.Override boolean[] getUsesSdkLibrariesOptional()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String[] getUsesStaticLibraries()\npublic @android.annotation.NonNull @java.lang.Override long[] getUsesStaticLibrariesVersions()\npublic @android.annotation.NonNull @java.lang.Override java.util.List<com.android.server.pm.pkg.SharedLibrary> getSharedLibraryDependencies()\npublic @android.annotation.NonNull com.android.server.pm.PackageSetting addUsesLibraryInfo(android.content.pm.SharedLibraryInfo)\npublic @android.annotation.NonNull @java.lang.Override java.util.List<java.lang.String> getUsesLibraryFiles()\npublic @android.annotation.NonNull com.android.server.pm.PackageSetting addUsesLibraryFile(java.lang.String)\npublic @java.lang.Override boolean isHiddenUntilInstalled()\npublic @android.annotation.NonNull @java.lang.Override long[] getLastPackageUsageTime()\npublic @java.lang.Override boolean isUpdatedSystemApp()\npublic @java.lang.Override boolean isApkInUpdatedApex()\npublic @android.annotation.Nullable @java.lang.Override java.lang.String getApexModuleName()\npublic  com.android.server.pm.PackageSetting setDomainSetId(java.util.UUID)\npublic  com.android.server.pm.PackageSetting setCategoryOverride(int)\npublic  com.android.server.pm.PackageSetting setPageSizeAppCompatFlags(int)\npublic  int getPageSizeAppCompatFlags()\npublic  com.android.server.pm.PackageSetting setLegacyNativeLibraryPath(java.lang.String)\npublic  com.android.server.pm.PackageSetting setMimeGroups(java.util.Map<java.lang.String,java.util.Set<java.lang.String>>)\npublic  com.android.server.pm.PackageSetting setUsesSdkLibraries(java.lang.String[])\npublic  com.android.server.pm.PackageSetting setUsesSdkLibrariesVersionsMajor(long[])\npublic  com.android.server.pm.PackageSetting setUsesSdkLibrariesOptional(boolean[])\npublic  com.android.server.pm.PackageSetting setUsesStaticLibraries(java.lang.String[])\npublic  com.android.server.pm.PackageSetting setUsesStaticLibrariesVersions(long[])\npublic  com.android.server.pm.PackageSetting setApexModuleName(java.lang.String)\npublic @android.annotation.NonNull @java.lang.Override com.android.server.pm.pkg.PackageStateUnserialized getTransientState()\npublic @android.annotation.NonNull android.util.SparseArray<? extends PackageUserStateInternal> getUserStates()\npublic  com.android.server.pm.PackageSetting addMimeTypes(java.lang.String,java.util.Set<java.lang.String>)\npublic @android.annotation.NonNull @java.lang.Override com.android.server.pm.pkg.PackageUserState getStateForUser(android.os.UserHandle)\npublic @android.annotation.Nullable java.lang.String getPrimaryCpuAbi()\npublic @android.annotation.Nullable java.lang.String getSecondaryCpuAbi()\npublic @android.annotation.Nullable @java.lang.Override java.lang.String getSeInfo()\npublic @android.annotation.Nullable java.lang.String getPrimaryCpuAbiLegacy()\npublic @android.annotation.Nullable java.lang.String getSecondaryCpuAbiLegacy()\npublic @android.content.pm.ApplicationInfo.HiddenApiEnforcementPolicy @java.lang.Override int getHiddenApiEnforcementPolicy()\npublic @java.lang.Override boolean isApex()\npublic @java.lang.Override boolean isForceQueryableOverride()\npublic @java.lang.Override boolean isUpdateAvailable()\npublic @java.lang.Override boolean isInstallPermissionsFixed()\npublic @java.lang.Override boolean isDefaultToDeviceProtectedStorage()\npublic @java.lang.Override boolean isPersistent()\npublic @java.lang.Override boolean isScannedAsStoppedSystemApp()\npublic @java.lang.Override boolean isPageSizeAppCompatEnabled()\npublic @java.lang.Override java.lang.String getPageSizeCompatWarningMessage(android.content.Context)\nclass PackageSetting extends com.android.server.pm.SettingBase implements [com.android.server.pm.pkg.PackageStateInternal]\nprivate static final  int INSTALL_PERMISSION_FIXED\nprivate static final  int UPDATE_AVAILABLE\nprivate static final  int FORCE_QUERYABLE_OVERRIDE\nprivate static final  int SCANNED_AS_STOPPED_SYSTEM_APP\nprivate static final  int PENDING_RESTORE\nprivate static final  int DEBUGGABLE\nprivate static final  int IS_LEAVING_SHARED_USER\nclass Booleans extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genGetters=true, genConstructor=false, genSetters=false, genBuilder=false)")
+            inputSignatures = "private  int mBooleans\nprivate  int mSharedUserAppId\nprivate @android.annotation.Nullable java.util.Map<java.lang.String,java.util.Set<java.lang.String>> mimeGroups\nprivate @android.annotation.Nullable java.lang.String[] usesSdkLibraries\nprivate @android.annotation.Nullable long[] usesSdkLibrariesVersionsMajor\nprivate @android.annotation.Nullable boolean[] usesSdkLibrariesOptional\nprivate @android.annotation.Nullable java.lang.String[] usesStaticLibraries\nprivate @android.annotation.Nullable long[] usesStaticLibrariesVersions\nprivate @android.annotation.Nullable @java.lang.Deprecated java.lang.String legacyNativeLibraryPath\nprivate @android.annotation.NonNull java.lang.String mName\nprivate @android.annotation.Nullable java.lang.String mRealName\nprivate  int mAppId\nprivate  int mPccId\nprivate @android.annotation.Nullable com.android.internal.pm.parsing.pkg.AndroidPackageInternal pkg\nprivate @android.annotation.NonNull java.io.File mPath\nprivate @android.annotation.NonNull java.lang.String mPathString\nprivate @android.annotation.Nullable java.util.LinkedHashSet<java.io.File> mOldPaths\nprivate  float mLoadingProgress\nprivate  long mLoadingCompletedTime\nprivate @android.annotation.Nullable java.lang.String mPrimaryCpuAbi\nprivate @android.annotation.Nullable java.lang.String mSecondaryCpuAbi\nprivate @android.annotation.Nullable java.lang.String mCpuAbiOverride\nprivate  long mLastModifiedTime\nprivate  long lastUpdateTime\nprivate  long versionCode\nprivate @android.annotation.NonNull com.android.server.pm.PackageSignatures signatures\nprivate @android.annotation.NonNull com.android.server.pm.PackageKeySetData keySetData\nprivate final @android.annotation.NonNull android.util.SparseArray<com.android.server.pm.pkg.PackageUserStateImpl> mUserStates\nprivate @android.annotation.NonNull com.android.server.pm.InstallSource installSource\nprivate @android.annotation.Nullable java.lang.String volumeUuid\nprivate  int categoryOverride\nprivate  int mPageSizeAppCompatFlags\nprivate @android.annotation.Nullable com.android.internal.content.LibraryAlignmentInfo[] mUnalignedNativeLibraries\nprivate final @android.annotation.NonNull com.android.server.pm.pkg.PackageStateUnserialized pkgState\nprivate @android.annotation.NonNull java.util.UUID mDomainSetId\nprivate @android.annotation.Nullable java.lang.String mAppMetadataFilePath\nprivate  int mAppMetadataSource\nprivate  int mTargetSdkVersion\nprivate @android.annotation.Nullable byte[] mRestrictUpdateHash\nprivate @android.annotation.Nullable java.lang.String[] mSplitNames\nprivate @android.annotation.Nullable int[] mSplitRevisionCodes\nprivate  int mBaseRevisionCode\nprivate @android.annotation.Nullable com.android.server.pm.verify.developer.DeveloperVerificationStatusInternal mDeveloperVerificationStatusInternal\nprivate final @android.annotation.NonNull com.android.server.utils.SnapshotCache<com.android.server.pm.PackageSetting> mSnapshot\nprivate  void setBoolean(int,boolean)\nprivate  boolean getBoolean(int)\nprivate  com.android.server.utils.SnapshotCache<com.android.server.pm.PackageSetting> makeCache()\npublic  com.android.server.pm.PackageSetting snapshot()\npublic  void dumpDebug(android.util.proto.ProtoOutputStream,long,java.util.List<android.content.pm.UserInfo>,com.android.server.pm.permission.LegacyPermissionDataProvider)\npublic  com.android.server.pm.PackageSetting setAppId(int)\npublic @android.annotation.PccIdInt int getPccId()\npublic  com.android.server.pm.PackageSetting setPccId(int)\npublic  com.android.server.pm.PackageSetting setCpuAbiOverride(java.lang.String)\npublic  com.android.server.pm.PackageSetting setFirstInstallTimeFromReplaced(com.android.server.pm.pkg.PackageStateInternal,int[])\npublic  com.android.server.pm.PackageSetting setFirstInstallTime(long,int)\npublic  com.android.server.pm.PackageSetting setForceQueryableOverride(boolean)\npublic  com.android.server.pm.PackageSetting setInstallerPackage(java.lang.String,int)\npublic  com.android.server.pm.PackageSetting setUpdateOwnerPackage(java.lang.String)\npublic  com.android.server.pm.PackageSetting setInstallSource(com.android.server.pm.InstallSource)\n  com.android.server.pm.PackageSetting removeInstallerPackage(java.lang.String)\npublic  com.android.server.pm.PackageSetting setIsOrphaned(boolean)\npublic  com.android.server.pm.PackageSetting setKeySetData(com.android.server.pm.PackageKeySetData)\npublic  com.android.server.pm.PackageSetting setLastModifiedTime(long)\npublic  com.android.server.pm.PackageSetting setLastUpdateTime(long)\npublic  com.android.server.pm.PackageSetting setLongVersionCode(long)\npublic  boolean setMimeGroup(java.lang.String,android.util.ArraySet<java.lang.String>)\npublic  com.android.server.pm.PackageSetting setPkg(com.android.server.pm.pkg.AndroidPackage)\npublic  com.android.server.pm.PackageSetting setPkgStateLibraryFiles(java.util.Collection<java.lang.String>)\npublic  com.android.server.pm.PackageSetting setPrimaryCpuAbi(java.lang.String)\npublic  com.android.server.pm.PackageSetting setSecondaryCpuAbi(java.lang.String)\npublic  com.android.server.pm.PackageSetting setSignatures(com.android.server.pm.PackageSignatures)\npublic  com.android.server.pm.PackageSetting setVolumeUuid(java.lang.String)\npublic @java.lang.Override boolean isExternalStorage()\npublic  com.android.server.pm.PackageSetting setUpdateAvailable(boolean)\npublic  com.android.server.pm.PackageSetting setSharedUserAppId(int)\npublic  com.android.server.pm.PackageSetting setTargetSdkVersion(int)\npublic  com.android.server.pm.PackageSetting setRestrictUpdateHash(byte[])\npublic @java.lang.Override int getSharedUserAppId()\npublic @java.lang.Override boolean hasSharedUser()\npublic  com.android.server.pm.PackageSetting setPendingRestore(boolean)\npublic @java.lang.Override boolean isPendingRestore()\npublic  com.android.server.pm.PackageSetting setDebuggable(boolean)\npublic @java.lang.Override boolean isDebuggable()\npublic  com.android.server.pm.PackageSetting setLeavingSharedUser(boolean)\npublic @java.lang.Override boolean isLeavingSharedUser()\npublic  com.android.server.pm.PackageSetting setShouldVerifyCompilationArtifacts(boolean)\npublic @java.lang.Override boolean shouldVerifyCompilationArtifacts()\npublic  com.android.server.pm.PackageSetting setBaseRevisionCode(int)\npublic  int getBaseRevisionCode()\npublic  com.android.server.pm.PackageSetting setSplitNames(java.lang.String[])\npublic @android.annotation.NonNull java.lang.String[] getSplitNames()\npublic  com.android.server.pm.PackageSetting setSplitRevisionCodes(int[])\npublic @android.annotation.NonNull int[] getSplitRevisionCodes()\npublic @java.lang.Override java.lang.String toString()\nprivate  void copyMimeGroups(java.util.Map<java.lang.String,java.util.Set<java.lang.String>>)\npublic  void updateFrom(com.android.server.pm.PackageSetting)\n  com.android.server.pm.PackageSetting updateMimeGroups(java.util.Set<java.lang.String>)\npublic @java.lang.Deprecated @java.lang.Override com.android.server.pm.permission.LegacyPermissionState getLegacyPermissionState()\npublic  com.android.server.pm.PackageSetting setInstallPermissionsFixed(boolean)\npublic  boolean isPrivileged()\npublic  boolean isOem()\npublic  boolean isVendor()\npublic  boolean isProduct()\npublic @java.lang.Override boolean isRequiredForSystemUser()\npublic  boolean isSystemExt()\npublic  boolean isOdm()\npublic  boolean isSystem()\npublic  boolean isRequestLegacyExternalStorage()\npublic  boolean isUserDataFragile()\npublic  boolean isAudioPlaybackCaptureAllowed()\npublic  android.content.pm.SigningDetails getSigningDetails()\npublic  com.android.server.pm.PackageSetting setSigningDetails(android.content.pm.SigningDetails)\npublic  void copyPackageSetting(com.android.server.pm.PackageSetting,boolean)\n @com.android.internal.annotations.VisibleForTesting com.android.server.pm.pkg.PackageUserStateImpl modifyUserState(int)\npublic  com.android.server.pm.pkg.PackageUserStateImpl getOrCreateUserState(int)\npublic @android.annotation.NonNull com.android.server.pm.pkg.PackageUserStateInternal readUserState(int)\n  void setEnabled(int,int,java.lang.String)\n  int getEnabled(int)\n  void setInstalled(boolean,int)\n  void setArchiveState(com.android.server.pm.pkg.ArchiveState,int)\n  void setAppLockEnabled(boolean,int)\n  boolean getInstalled(int)\n  boolean isArchived(int)\n  boolean isAppLockEnabled(int)\n  boolean isArchivedOnAnyUser(int[])\n  int getInstallReason(int)\n  void setInstallReason(int,int)\n  int getUninstallReason(int)\n  void setUninstallReason(int,int)\n @android.annotation.NonNull android.content.pm.overlay.OverlayPaths getOverlayPaths(int)\n  boolean setOverlayPathsForLibrary(java.lang.String,android.content.pm.overlay.OverlayPaths,int)\n  boolean isInstalledOnAnyOtherUser(int[],int)\n  boolean hasDataOnAnyOtherUser(int[],int)\n  int[] queryInstalledUsers(int[],boolean)\n  int[] queryUsersInstalledOrHasData(int[])\n  long getCeDataInode(int)\n  long getDeDataInode(int)\n  void setCeDataInode(long,int)\n  void setDeDataInode(long,int)\n  long getPccCeDataInode(int)\n  long getPccDeDataInode(int)\n  void setPccCeDataInode(long,int)\n  void setPccDeDataInode(long,int)\n  boolean getStopped(int)\n  void setStopped(boolean,int)\npublic  com.android.server.pm.PackageSetting setScannedAsStoppedSystemApp(boolean)\n  boolean getNotLaunched(int)\n  void setNotLaunched(boolean,int)\n  boolean getHidden(int)\n  void setHidden(boolean,int)\n  int getDistractionFlags(int)\n  void setDistractionFlags(int,int)\npublic  boolean getInstantApp(int)\n  void setInstantApp(boolean,int)\n  boolean getVirtualPreload(int)\n  void setVirtualPreload(boolean,int)\n  void setUserState(int,long,long,long,long,int,boolean,boolean,boolean,boolean,int,android.util.ArrayMap<android.content.pm.UserPackage,com.android.server.pm.pkg.SuspendParams>,boolean,boolean,java.lang.String,android.util.ArraySet<java.lang.String>,android.util.ArraySet<java.lang.String>,int,int,java.lang.String,java.lang.String,long,int,com.android.server.pm.pkg.ArchiveState,boolean,int,int)\n  void setUserState(int,com.android.server.pm.pkg.PackageUserStateInternal)\n  com.android.server.utils.WatchedArraySet<java.lang.String> getEnabledComponents(int)\n  com.android.server.utils.WatchedArraySet<java.lang.String> getDisabledComponents(int)\n  void setEnabledComponents(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setDisabledComponents(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setEnabledComponentsCopy(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  void setDisabledComponentsCopy(com.android.server.utils.WatchedArraySet<java.lang.String>,int)\n  com.android.server.pm.pkg.PackageUserStateImpl modifyUserStateComponents(int,boolean,boolean)\n  void addDisabledComponent(java.lang.String,int)\n  void addEnabledComponent(java.lang.String,int)\n  boolean enableComponentLPw(java.lang.String,int)\n  boolean disableComponentLPw(java.lang.String,int)\n  boolean restoreComponentLPw(java.lang.String,int)\n  void restoreComponentSettings(int)\n  int getCurrentEnabledStateLPr(java.lang.String,int)\n  void removeUser(int)\npublic  int[] getNotInstalledUserIds()\n  void writePackageUserPermissionsProto(android.util.proto.ProtoOutputStream,long,java.util.List<android.content.pm.UserInfo>,com.android.server.pm.permission.LegacyPermissionDataProvider)\nprotected  void writeUsersInfoToProto(android.util.proto.ProtoOutputStream,long)\nprivate static  void writeArchiveState(android.util.proto.ProtoOutputStream,com.android.server.pm.pkg.ArchiveState)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting setPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting addOldPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting removeOldPath(java.io.File)\npublic @com.android.internal.annotations.VisibleForTesting com.android.server.pm.PackageSetting clearOldPaths()\npublic @com.android.internal.annotations.VisibleForTesting boolean overrideNonLocalizedLabelAndIcon(android.content.ComponentName,java.lang.String,java.lang.Integer,int)\npublic  void resetOverrideComponentLabelIcon(int)\npublic @android.annotation.Nullable java.lang.String getSplashScreenTheme(int)\npublic  boolean isIncremental()\npublic  boolean isLoading()\npublic  com.android.server.pm.PackageSetting setLoadingProgress(float)\npublic  com.android.server.pm.PackageSetting setLoadingCompletedTime(long)\npublic  com.android.server.pm.PackageSetting setAppMetadataFilePath(java.lang.String)\npublic  com.android.server.pm.PackageSetting setAppMetadataSource(int)\npublic @android.annotation.NonNull @java.lang.Override long getVersionCode()\npublic @android.annotation.Nullable @java.lang.Override java.util.Map<java.lang.String,java.util.Set<java.lang.String>> getMimeGroups()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String getPackageName()\npublic @android.annotation.Nullable @java.lang.Override com.android.server.pm.pkg.AndroidPackage getAndroidPackage()\npublic @android.annotation.NonNull android.content.pm.SigningInfo getSigningInfo()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String[] getUsesSdkLibraries()\npublic @android.annotation.NonNull @java.lang.Override long[] getUsesSdkLibrariesVersionsMajor()\npublic @android.annotation.NonNull @java.lang.Override boolean[] getUsesSdkLibrariesOptional()\npublic @android.annotation.NonNull @java.lang.Override java.lang.String[] getUsesStaticLibraries()\npublic @android.annotation.NonNull @java.lang.Override long[] getUsesStaticLibrariesVersions()\npublic @android.annotation.NonNull @java.lang.Override java.util.List<com.android.server.pm.pkg.SharedLibrary> getSharedLibraryDependencies()\npublic @android.annotation.NonNull com.android.server.pm.PackageSetting addUsesLibraryInfo(android.content.pm.SharedLibraryInfo)\npublic @android.annotation.NonNull @java.lang.Override java.util.List<java.lang.String> getUsesLibraryFiles()\npublic @android.annotation.NonNull com.android.server.pm.PackageSetting addUsesLibraryFile(java.lang.String)\npublic @java.lang.Override boolean isHiddenUntilInstalled()\npublic @java.lang.Override boolean isUpdatedSystemApp()\npublic @java.lang.Override boolean isApkInUpdatedApex()\npublic @android.annotation.Nullable @java.lang.Override java.lang.String getApexModuleName()\npublic  com.android.server.pm.PackageSetting setDomainSetId(java.util.UUID)\npublic  com.android.server.pm.PackageSetting setCategoryOverride(int)\npublic  com.android.server.pm.PackageSetting clearPageSizeAppCompatFlags()\npublic  com.android.server.pm.PackageSetting setPageSizeAppCompatFlags(int)\npublic  int getPageSizeAppCompatFlags()\npublic  com.android.server.pm.PackageSetting setLibraryAlignmentInfo(com.android.internal.content.LibraryAlignmentInfo[])\npublic  com.android.server.pm.PackageSetting setLegacyNativeLibraryPath(java.lang.String)\npublic  com.android.server.pm.PackageSetting setMimeGroups(java.util.Map<java.lang.String,java.util.Set<java.lang.String>>)\npublic  com.android.server.pm.PackageSetting setUsesSdkLibraries(java.lang.String[])\npublic  com.android.server.pm.PackageSetting setUsesSdkLibrariesVersionsMajor(long[])\npublic  com.android.server.pm.PackageSetting setUsesSdkLibrariesOptional(boolean[])\npublic  com.android.server.pm.PackageSetting setUsesStaticLibraries(java.lang.String[])\npublic  com.android.server.pm.PackageSetting setUsesStaticLibrariesVersions(long[])\npublic  com.android.server.pm.PackageSetting setApexModuleName(java.lang.String)\npublic @android.annotation.NonNull @java.lang.Override com.android.server.pm.pkg.PackageStateUnserialized getTransientState()\npublic @android.annotation.NonNull android.util.SparseArray<? extends PackageUserStateInternal> getUserStates()\npublic  com.android.server.pm.PackageSetting addMimeTypes(java.lang.String,java.util.Set<java.lang.String>)\npublic @android.annotation.NonNull @java.lang.Override com.android.server.pm.pkg.PackageUserState getStateForUser(android.os.UserHandle)\npublic @android.annotation.Nullable java.lang.String getPrimaryCpuAbi()\npublic @android.annotation.Nullable java.lang.String getSecondaryCpuAbi()\npublic @android.annotation.Nullable @java.lang.Override java.lang.String getSeInfo()\npublic @android.annotation.Nullable java.lang.String getPrimaryCpuAbiLegacy()\npublic @android.annotation.Nullable java.lang.String getSecondaryCpuAbiLegacy()\npublic @android.content.pm.ApplicationInfo.HiddenApiEnforcementPolicy @java.lang.Override int getHiddenApiEnforcementPolicy()\npublic @java.lang.Override boolean isApex()\npublic @java.lang.Override boolean isForceQueryableOverride()\npublic @java.lang.Override boolean isUpdateAvailable()\npublic @java.lang.Override boolean isInstallPermissionsFixed()\npublic @java.lang.Override boolean isDefaultToDeviceProtectedStorage()\npublic @java.lang.Override boolean isPersistent()\npublic @java.lang.Override boolean isScannedAsStoppedSystemApp()\npublic @java.lang.Override boolean isPageSizeAppCompatEnabled()\npublic @java.lang.Override java.lang.String getPageSizeCompatWarningMessage(android.content.Context)\nprivate  java.lang.String getWarningMessage(android.content.Context,boolean,boolean,boolean,boolean)\nprivate  java.lang.String getErrorMessageForLib(android.content.Context,java.lang.String,int)\npublic  void setDeveloperVerificationStatusInternal(com.android.server.pm.verify.developer.DeveloperVerificationStatusInternal)\nclass PackageSetting extends com.android.server.pm.SettingBase implements [com.android.server.pm.pkg.PackageStateInternal]\n@com.android.internal.util.DataClass(genGetters=true, genConstructor=false, genSetters=false, genBuilder=false)")
     @Deprecated
     private void __metadata() {}
 

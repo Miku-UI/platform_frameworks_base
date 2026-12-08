@@ -16,19 +16,26 @@
 
 package com.android.server.companion.transport;
 
+import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_COMPUTER_CONTROL_CROSS_DEVICE_PAYLOAD;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_CROSS_DEVICE_SYNC;
+import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_CROSS_DEVICE_TRUST;
+import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_CROSS_DEVICE_TRUST_OOB_RANGING;
+import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_INITIATE_CROSS_DEVICE_AUTHENTICATION;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_FROM_WEARABLE;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_PCC;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_PING;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_TASK_CONTINUITY;
 import static android.companion.CompanionDeviceManager.MESSAGE_ONEWAY_TO_WEARABLE;
+import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_TRUST_PAIRING;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_CONTEXT_SYNC;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_METADATA_UPDATE;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_PERMISSION_RESTORE;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_PING;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_REMOTE_AUTHENTICATION;
 import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_TRUSTED_DEVICE;
+import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_TRUST_RESUMPTION;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.companion.AssociationRequest;
@@ -84,7 +91,7 @@ public abstract class Transport {
 
     protected final MessageQueue mMessageQueue;
 
-    /** @hide */
+    @Hide
     @IntDef(value = {
             SUCCESSFUL_CONNECTION,
             ERROR_UPDATE_REQUIRED,
@@ -202,6 +209,13 @@ public abstract class Transport {
      * @return the session role. Null if transport does not have a session.
      */
     public abstract String getSessionRole();
+
+    /**
+     * Returns whether the transport is a secure channel.
+     *
+     * @return true if secure channel is established.
+     */
+    public abstract boolean isSecure();
 
     public int getAssociationId() {
         return mAssociationId;
@@ -364,6 +378,9 @@ public abstract class Transport {
                 }
             });
         }
+        if (event == SUCCESSFUL_CONNECTION && mOnTransportConnected != null) {
+            mOnTransportConnected.onConnected(this);
+        }
     }
 
     @TransportEvent
@@ -378,7 +395,11 @@ public abstract class Transport {
             case MESSAGE_ONEWAY_FROM_WEARABLE:
             case MESSAGE_ONEWAY_TO_WEARABLE:
             case MESSAGE_ONEWAY_TASK_CONTINUITY:
-            case MESSAGE_ONEWAY_CROSS_DEVICE_SYNC: {
+            case MESSAGE_ONEWAY_CROSS_DEVICE_SYNC:
+            case MESSAGE_ONEWAY_CROSS_DEVICE_TRUST:
+            case MESSAGE_ONEWAY_CROSS_DEVICE_TRUST_OOB_RANGING:
+            case MESSAGE_ONEWAY_COMPUTER_CONTROL_CROSS_DEVICE_PAYLOAD:
+            case MESSAGE_ONEWAY_INITIATE_CROSS_DEVICE_AUTHENTICATION: {
                 callback(message, data);
                 break;
             }
@@ -406,6 +427,8 @@ public abstract class Transport {
                 }
                 break;
             }
+            case MESSAGE_REQUEST_TRUST_PAIRING:
+            case MESSAGE_REQUEST_TRUST_RESUMPTION:
             case MESSAGE_REQUEST_TRUSTED_DEVICE:
             case MESSAGE_REQUEST_CONTEXT_SYNC:
             case MESSAGE_REQUEST_REMOTE_AUTHENTICATION:
@@ -480,5 +503,17 @@ public abstract class Transport {
     @FunctionalInterface
     interface OnTransportClosedListener {
         void onClosed(Transport transport);
+    }
+
+    private OnTransportConnectedListener mOnTransportConnected;
+
+    void setOnTransportConnectedListener(OnTransportConnectedListener callback) {
+        this.mOnTransportConnected = callback;
+    }
+
+    // Interface to pass transport to the transport manager to notify when connected.
+    @FunctionalInterface
+    interface OnTransportConnectedListener {
+        void onConnected(Transport transport);
     }
 }

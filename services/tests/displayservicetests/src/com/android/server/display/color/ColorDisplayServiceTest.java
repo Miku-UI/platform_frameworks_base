@@ -44,28 +44,27 @@ import android.os.Handler;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.provider.Settings.System;
 import android.test.mock.MockContentResolver;
 import android.view.Display;
-import android.view.accessibility.AccessibilityManager;
-import android.view.accessibility.AccessibilityManager;
+
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.internal.R;
 import com.android.internal.util.test.FakeSettingsProvider;
 import com.android.internal.util.test.LocalServiceKeeperRule;
+import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.accessibility.Flags;
 import com.android.server.twilight.TwilightListener;
 import com.android.server.twilight.TwilightManager;
 import com.android.server.twilight.TwilightState;
-import org.mockito.MockedStatic;
 
 import org.junit.After;
 import org.junit.Before;
@@ -85,6 +84,8 @@ import java.util.concurrent.TimeUnit;
 
 @RunWith(AndroidJUnit4.class)
 public class ColorDisplayServiceTest {
+
+    private static final long TIMEOUT_MILLIS = 1000L;
 
     private Context mContext;
     private int mUserId;
@@ -157,7 +158,7 @@ public class ColorDisplayServiceTest {
     @After
     public void tearDown() {
         // synchronously cancel all animations
-        mCds.mHandler.runWithScissors(() -> mCds.cancelAllAnimators(), /* timeout */ 1000);
+        runOnServiceHandlerSync(() -> mCds.cancelAllAnimators());
         mCds = null;
 
         mTwilightManager = null;
@@ -991,6 +992,22 @@ public class ColorDisplayServiceTest {
     }
 
     @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void accessibility_colorFilter_transformActivated() {
+        if (!mContext.getResources().getConfiguration().isScreenWideColorGamut()) {
+            return;
+        }
+
+        setAccessibilityColorFilterEnabled(true);
+        setColorMode(ColorDisplayManager.COLOR_MODE_NATURAL);
+
+        startService();
+        assertUserColorMode(ColorDisplayManager.COLOR_MODE_NATURAL);
+        assertActiveColorMode(mContext.getResources().getInteger(
+                R.integer.config_accessibilityColorMode));
+    }
+
+    @Test
     public void accessibility_all_transformActivated() {
         if (!mContext.getResources().getConfiguration().isScreenWideColorGamut()) {
             return;
@@ -1191,9 +1208,8 @@ public class ColorDisplayServiceTest {
 
         // When Color Mode changes, RBC needs to re-setup
         // onDisplayColorModeChanged cancels animations, and should be called in handler thread
-        mCds.mHandler.runWithScissors(
-                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL),
-                1000);
+        runOnServiceHandlerSync(
+                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL));
         verify(mRbcSpy, times(1)).setUp(eq(mContext), anyBoolean());
     }
 
@@ -1218,9 +1234,8 @@ public class ColorDisplayServiceTest {
         Settings.Secure.putInt(mContext.getContentResolver(),
                 Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, 90);
         // update
-        mCds.mHandler.runWithScissors(
-                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL),
-                1000);
+        runOnServiceHandlerSync(
+                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL));
         // verify this:
         assertEquals(90, Settings.Secure.getInt(mContext.getContentResolver(),
                         Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, 0));
@@ -1233,9 +1248,8 @@ public class ColorDisplayServiceTest {
         Settings.Secure.putInt(mContext.getContentResolver(),
                 Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, 101);
         // update
-        mCds.mHandler.runWithScissors(
-                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL),
-                1000);
+        runOnServiceHandlerSync(
+                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL));
         // verify this:
         assertEquals(101, Settings.Secure.getInt(mContext.getContentResolver(),
                 Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, 0));
@@ -1248,9 +1262,8 @@ public class ColorDisplayServiceTest {
         Settings.Secure.putInt(mContext.getContentResolver(),
                 Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, -1);
         // update
-        mCds.mHandler.runWithScissors(
-                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL),
-                1000);
+        runOnServiceHandlerSync(
+                () -> mCds.onDisplayColorModeChanged(ColorDisplayManager.COLOR_MODE_NATURAL));
         // verify this, setting will stay the same, strength should set to default?:
         assertEquals(-1, Settings.Secure.getInt(mContext.getContentResolver(),
                 Settings.Secure.REDUCE_BRIGHT_COLORS_LEVEL, 0));
@@ -1259,21 +1272,19 @@ public class ColorDisplayServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_COLOR_INVERSION_IN_SUW)
     public void onUserChanged_whenUserNotSetupAndInversionEnabledInSuw_registersObserver() {
         Secure.putIntForUser(mContext.getContentResolver(), Secure.USER_SETUP_COMPLETE, 0,
                 mUserId);
         doReturn(true).when(mResourcesSpy).getBoolean(
                 R.bool.config_enableColorInversionInSetupWizard);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertAccessibilityObserverRegistered(
                 mUserId, Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED);
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_COLOR_INVERSION_IN_SUW)
     public void
         onUserChanged_whenUserNotSetupAndInversionDisabledInSuwByConfig_doesNotRegisterObserver() {
         Secure.putIntForUser(mContext.getContentResolver(), Secure.USER_SETUP_COMPLETE, 0,
@@ -1281,26 +1292,12 @@ public class ColorDisplayServiceTest {
         doReturn(false).when(mResourcesSpy).getBoolean(
                 R.bool.config_enableColorInversionInSetupWizard);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertAccessibilityObserverNotRegistered(
                 mUserId, Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED);
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_ENABLE_COLOR_INVERSION_IN_SUW)
-    public void
-        onUserChanged_whenUserNotSetupAndInversionDisabledInSuwByFlag_doesNotRegisterObserver() {
-        Secure.putIntForUser(mContext.getContentResolver(), Secure.USER_SETUP_COMPLETE, 0,
-                mUserId);
-        doReturn(true).when(mResourcesSpy).getBoolean(
-                R.bool.config_enableColorInversionInSetupWizard);
-
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
-
-        assertAccessibilityObserverNotRegistered(
-                mUserId, Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED);
-    }
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_COLOR_DALTONIZER_IN_SUW)
@@ -1310,7 +1307,7 @@ public class ColorDisplayServiceTest {
                 .when(mResourcesSpy)
                 .getBoolean(R.bool.config_enableColorDaltonizerInSetupWizard);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertAccessibilityObserverRegistered(
                 mUserId, Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED);
@@ -1325,7 +1322,7 @@ public class ColorDisplayServiceTest {
                 .when(mResourcesSpy)
                 .getBoolean(R.bool.config_enableColorDaltonizerInSetupWizard);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertAccessibilityObserverNotRegistered(
                 mUserId, Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED);
@@ -1340,7 +1337,7 @@ public class ColorDisplayServiceTest {
                 .when(mResourcesSpy)
                 .getBoolean(R.bool.config_enableColorDaltonizerInSetupWizard);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertAccessibilityObserverNotRegistered(
                 mUserId, Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED);
@@ -1359,7 +1356,7 @@ public class ColorDisplayServiceTest {
                 .getBoolean(R.bool.config_enableColorDaltonizerInSetupWizard);
         setAccessibilityColorCorrection(true);
 
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
 
         assertActiveColorMode(ColorDisplayManager.COLOR_MODE_NATURAL);
     }
@@ -1381,6 +1378,78 @@ public class ColorDisplayServiceTest {
 
         assertActiveColorMode(
                 mContext.getResources().getInteger(R.integer.config_accessibilityColorMode));
+    }
+
+    @Test
+    public void getNightDisplayCustomStartTime_whenUserNull_returnsDefault() {
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(UserHandle.USER_NULL));
+
+        final int defaultStartTimeValue = mContext.getResources().getInteger(
+                R.integer.config_defaultNightDisplayCustomStartTime);
+        final LocalTime expectedTime = LocalTime.ofSecondOfDay(defaultStartTimeValue / 1000);
+
+        final Time startTime = mBinderService.getNightDisplayCustomStartTime();
+        assertThat(startTime).isNotNull();
+        assertThat(startTime.getLocalTime()).isEqualTo(expectedTime);
+    }
+
+    @Test
+    public void getNightDisplayCustomEndTime_whenUserNull_returnsDefault() {
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(UserHandle.USER_NULL));
+
+        final int defaultEndTimeValue = mContext.getResources().getInteger(
+                R.integer.config_defaultNightDisplayCustomEndTime);
+        final LocalTime expectedTime = LocalTime.ofSecondOfDay(defaultEndTimeValue / 1000);
+
+        final Time endTime = mBinderService.getNightDisplayCustomEndTime();
+        assertThat(endTime).isNotNull();
+        assertThat(endTime.getLocalTime()).isEqualTo(expectedTime);
+    }
+
+    @Test
+    public void getNightDisplayAutoMode_whenUserNull_returnsDefault() {
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(UserHandle.USER_NULL));
+
+        final int defaultAutoMode = mContext.getResources().getInteger(
+                R.integer.config_defaultNightDisplayAutoMode);
+
+        final int autoMode = mBinderService.getNightDisplayAutoMode();
+        assertThat(autoMode).isEqualTo(defaultAutoMode);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void startService_registersAccessibilityColorFilterObservers() {
+        startService();
+        assertAccessibilityObserverRegistered(mUserId, Secure.ACCESSIBILITY_COLOR_FILTER);
+        assertAccessibilityObserverRegistered(mUserId, Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void colorFilter_enabled_appliesColorMatrix() {
+        Secure.putIntForUser(mContext.getContentResolver(),
+                Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED, 1, mUserId);
+        startService();
+        verify(mDisplayTransformManager).setColorMatrix(
+                eq(DisplayTransformManager.LEVEL_COLOR_MATRIX_COLOR_FILTER), any());
+    }
+
+    private void runOnServiceHandlerSync(Runnable runnable) {
+        final CountDownLatch latch = new CountDownLatch(1);
+        mCds.mHandler.post(() -> {
+            try {
+                runnable.run();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            assertThat(latch.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
     }
 
     /**
@@ -1434,6 +1503,55 @@ public class ColorDisplayServiceTest {
                 Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED, state ? 1 : 0, mUserId);
     }
 
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void colorFilter_enabled_calculatesAdjustedBrightnessNits() {
+        // Red color with 50% intensity (intensity = 50%, R = 255, G = 0, B = 0)
+        // Relative luminance L = 0.2126 * 1.0 + 0.7152 * 0.5 + 0.0722 * 0.5 = 0.6063
+        // For 100 nits, effective = 60.63 nits -> adjusted = (100 - 60.63) + 100 = 139.37 nits
+        final int redWith50PercentIntensity = makeColorFilterInt(
+                /* intensityPercent= */ 50, /* r= */ 255, /* g= */ 0, /* b= */ 0);
+        Secure.putIntForUser(mContext.getContentResolver(),
+                Secure.ACCESSIBILITY_COLOR_FILTER, redWith50PercentIntensity, mUserId);
+        Secure.putIntForUser(mContext.getContentResolver(),
+                Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED, 1, mUserId);
+        startService();
+        mCds.mHandler.runWithScissors(() -> {}, 1000);
+
+        ColorDisplayService.ColorDisplayServiceInternal cdsi = LocalServices.getService(
+                ColorDisplayService.ColorDisplayServiceInternal.class);
+        final float requestedBrightnessNits = 100f;
+        final float expectedAdjustedNits = 139.37f;
+        assertThat(cdsi.getColorFilterAdjustedBrightnessNits(requestedBrightnessNits))
+                .isWithin(0.01f).of(expectedAdjustedNits);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void colorFilter_disabled_calculatesAdjustedBrightnessNitsReturnsOriginal() {
+        Secure.putIntForUser(mContext.getContentResolver(),
+                Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED, 0, mUserId);
+        startService();
+        mCds.mHandler.runWithScissors(() -> {}, 1000);
+
+        ColorDisplayService.ColorDisplayServiceInternal cdsi = LocalServices.getService(
+                ColorDisplayService.ColorDisplayServiceInternal.class);
+        final float requestedBrightnessNits = 100f;
+        assertThat(cdsi.getColorFilterAdjustedBrightnessNits(requestedBrightnessNits))
+                .isEqualTo(requestedBrightnessNits);
+    }
+
+    /**
+     * Helper to construct a packed ARGB color integer.
+     * Alpha byte stores intensity percentage (0-100), RGB store color channels (0-255).
+     */
+    private static int makeColorFilterInt(int intensityPercent, int r, int g, int b) {
+        return ((intensityPercent & 0xFF) << 24)
+                | ((r & 0xFF) << 16)
+                | ((g & 0xFF) << 8)
+                | (b & 0xFF);
+    }
+
     /**
      * Configures the Accessibility color inversion setting state.
      *
@@ -1442,6 +1560,16 @@ public class ColorDisplayServiceTest {
     private void setAccessibilityColorInversion(boolean state) {
         Secure.putIntForUser(mContext.getContentResolver(),
                 Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED, state ? 1 : 0, mUserId);
+    }
+
+    /**
+     * Configures the Accessibility color filter setting state.
+     *
+     * @param state {@code true} if color filter should be activated
+     */
+    private void setAccessibilityColorFilterEnabled(boolean state) {
+        Secure.putIntForUser(mContext.getContentResolver(),
+                Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED, state ? 1 : 0, mUserId);
     }
 
     /**
@@ -1486,7 +1614,7 @@ public class ColorDisplayServiceTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(
                 () -> mCds.onBootPhase(SystemService.PHASE_BOOT_COMPLETED));
         // onUserChanged cancels running animations, and should be called in handler thread
-        mCds.mHandler.runWithScissors(() -> mCds.onUserChanged(mUserId), 1000);
+        runOnServiceHandlerSync(() -> mCds.onUserChanged(mUserId));
     }
 
     /**

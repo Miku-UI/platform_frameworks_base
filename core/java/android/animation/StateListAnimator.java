@@ -16,8 +16,10 @@
 
 package android.animation;
 
+import android.annotation.Hide;
 import android.content.pm.ActivityInfo.Config;
 import android.content.res.ConstantState;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.StateSet;
 import android.view.View;
 
@@ -46,6 +48,7 @@ import java.util.ArrayList;
  * @attr ref android.R.styleable#DrawableStates_state_pressed
  * @attr ref android.R.styleable#StateListAnimatorItem_animation
  */
+@RavenwoodKeepWholeClass
 public class StateListAnimator implements Cloneable {
 
     private ArrayList<Tuple> mTuples = new ArrayList<Tuple>();
@@ -91,23 +94,21 @@ public class StateListAnimator implements Cloneable {
      * change.
      *
      * @return The currently running Animator or null if no Animator is running
-     * @hide
      */
+    @Hide
     public Animator getRunningAnimator() {
         return mRunningAnimator;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public View getTarget() {
         return mViewRef == null ? null : mViewRef.get();
     }
 
     /**
      * Called by View
-     * @hide
      */
+    @Hide
     public void setTarget(View view) {
         final View current = getTarget();
         if (current == view) {
@@ -158,8 +159,8 @@ public class StateListAnimator implements Cloneable {
 
     /**
      * Called by View
-     * @hide
      */
+    @Hide
     public void setState(int[] state) {
         Tuple match = null;
         final int count = mTuples.size();
@@ -195,9 +196,7 @@ public class StateListAnimator implements Cloneable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public ArrayList<Tuple> getTuples() {
         return mTuples;
     }
@@ -222,8 +221,8 @@ public class StateListAnimator implements Cloneable {
      * {@link android.content.pm.ActivityInfo}.
      *
      * @see android.content.pm.ActivityInfo
-     * @hide
      */
+    @Hide
     public @Config int getChangingConfigurations() {
         return mChangingConfigurations;
     }
@@ -236,8 +235,8 @@ public class StateListAnimator implements Cloneable {
      * defined by {@link android.content.pm.ActivityInfo}.
      *
      * @see android.content.pm.ActivityInfo
-     * @hide
      */
+    @Hide
     public void setChangingConfigurations(@Config int configs) {
         mChangingConfigurations = configs;
     }
@@ -246,8 +245,8 @@ public class StateListAnimator implements Cloneable {
      * Sets the changing configurations value to the union of the current changing configurations
      * and the provided configs.
      * This method is called while loading the animator.
-     * @hide
      */
+    @Hide
     public void appendChangingConfigurations(@Config int configs) {
         mChangingConfigurations |= configs;
     }
@@ -264,15 +263,13 @@ public class StateListAnimator implements Cloneable {
      * @return The {@link android.content.res.ConstantState} associated to this Animator.
      * @see android.content.res.ConstantState
      * @see #clone()
-     * @hide
      */
+    @Hide
     public ConstantState<StateListAnimator> createConstantState() {
         return new StateListAnimatorConstantState(this);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class Tuple {
 
         final int[] mSpecs;
@@ -284,16 +281,12 @@ public class StateListAnimator implements Cloneable {
             mAnimator = animator;
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public int[] getSpecs() {
             return mSpecs;
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public Animator getAnimator() {
             return mAnimator;
         }

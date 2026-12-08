@@ -15,9 +15,7 @@
  */
 package com.android.settingslib.dream;
 
-
 import static android.service.dreams.Flags.FLAG_DREAMS_SWITCHER;
-import static android.service.dreams.Flags.FLAG_USER_SELECTABLE_METADATA;
 
 import static com.android.settingslib.dream.DreamBackend.COMPLICATION_TYPE_DATE;
 import static com.android.settingslib.dream.DreamBackend.COMPLICATION_TYPE_HOME_CONTROLS;
@@ -27,34 +25,33 @@ import static com.android.settingslib.dream.DreamBackend.WHILE_CHARGING_OR_DOCKE
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
-
-import android.platform.test.flag.junit.SetFlagsRule;
-import com.android.internal.R;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
+import android.content.pm.ComponentInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
-import android.os.Bundle;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.service.dreams.DreamService;
 import android.service.dreams.IDreamManager;
+
+import com.android.internal.R;
 
 import org.junit.After;
 import org.junit.Before;
@@ -65,8 +62,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
-import org.robolectric.annotation.Implementation;
-import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowServiceManager;
 import org.robolectric.shadows.ShadowSettings;
 
@@ -332,9 +327,8 @@ public final class DreamBackendTest {
     }
 
     @Test
-    @EnableFlags(FLAG_USER_SELECTABLE_METADATA)
     @DisableFlags(FLAG_DREAMS_SWITCHER)
-    public void testGetDreamInfos_filtersNonUserSelectable_whenFlagEnabled() {
+    public void testGetDreamInfos_filtersNonUserSelectable() {
         // arrange
         setupAllDreamInfos();
 
@@ -344,20 +338,6 @@ public final class DreamBackendTest {
         // assert
         assertThat(dreamInfos).hasSize(1);
         assertThat(dreamInfos.get(0).caption.toString()).isEqualTo(SELECTABLE_DREAM_LABEL);
-    }
-
-    @Test
-    @DisableFlags(FLAG_USER_SELECTABLE_METADATA)
-    @DisableFlags(FLAG_DREAMS_SWITCHER)
-    public void testGetDreamInfos_doesNotFilterNonUserSelectable_whenFlagDisabled() {
-        // arrange
-        setupAllDreamInfos();
-
-        // act
-        final List<DreamBackend.DreamInfo> dreamInfos = mBackend.getDreamInfos();
-
-        // assert
-        assertThat(dreamInfos).hasSize(2);
     }
 
     @Test
@@ -465,6 +445,59 @@ public final class DreamBackendTest {
 
         assertThat(info3.isActive).isFalse();
         assertThat(info3.order).isEqualTo(DreamBackend.DreamInfo.ORDER_UNSELECTED);
+    }
+
+    @Test
+    public void testGetDreamInfos_handlesOutOfMemoryErrorOnGetDescription() {
+        ComponentName dreamComponent = new ComponentName("package", "name");
+        ResolveInfo resolveInfo = createResolveInfo(dreamComponent);
+        resolveInfo.serviceInfo.descriptionRes = 123;
+
+        when(mPackageManager.queryIntentServices(any(Intent.class), anyInt()))
+                .thenReturn(Collections.singletonList(resolveInfo));
+        when(mPackageManager.getText(eq("package"), eq(123), any()))
+                .thenThrow(new OutOfMemoryError("OOM loading description"));
+
+        List<DreamBackend.DreamInfo> dreamInfos = mBackend.getDreamInfos();
+
+        assertThat(dreamInfos).hasSize(1);
+        assertThat(dreamInfos.get(0).description).isNull();
+    }
+
+    @Test
+    public void testGetDreamInfos_handlesExceptionOnGetDescription() {
+        ComponentName dreamComponent = new ComponentName("package", "name");
+        ResolveInfo resolveInfo = createResolveInfo(dreamComponent);
+        resolveInfo.serviceInfo.descriptionRes = 123;
+
+        when(mPackageManager.queryIntentServices(any(Intent.class), anyInt()))
+                .thenReturn(Collections.singletonList(resolveInfo));
+        when(mPackageManager.getText(eq("package"), eq(123), any()))
+                .thenThrow(new Resources.NotFoundException("Resource not found"));
+
+        List<DreamBackend.DreamInfo> dreamInfos = mBackend.getDreamInfos();
+
+        assertThat(dreamInfos).hasSize(1);
+        assertThat(dreamInfos.get(0).description).isNull();
+    }
+
+    @Test
+    public void testGetDreamInfos_trimsLongDescription() {
+        ComponentName dreamComponent = new ComponentName("package", "name");
+        ResolveInfo resolveInfo = createResolveInfo(dreamComponent);
+        resolveInfo.serviceInfo.descriptionRes = 123;
+
+        String longDescription = "a".repeat(ComponentInfo.MAX_SAFE_DESCRIPTION_LENGTH + 1);
+        when(mPackageManager.queryIntentServices(any(Intent.class), anyInt()))
+                .thenReturn(Collections.singletonList(resolveInfo));
+        when(mPackageManager.getText(eq("package"), eq(123), any()))
+                .thenReturn(longDescription);
+
+        List<DreamBackend.DreamInfo> dreamInfos = mBackend.getDreamInfos();
+
+        assertThat(dreamInfos).hasSize(1);
+        assertThat(dreamInfos.get(0).description.length())
+                .isEqualTo(ComponentInfo.MAX_SAFE_DESCRIPTION_LENGTH);
     }
 
     private DreamBackend.DreamInfo findDreamInfo(

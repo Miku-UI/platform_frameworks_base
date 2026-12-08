@@ -120,6 +120,7 @@ class WifiTileTest : SysuiTestCase() {
             )
 
         underTest.initialize()
+        underTest.setTileSpec(WifiTile.TILE_SPEC)
         underTest.setListening(this, true)
         testableLooper.processAllMessages()
     }
@@ -152,12 +153,12 @@ class WifiTileTest : SysuiTestCase() {
     }
 
     @Test
-    fun secondaryClick_callsUserActionInteractor() {
+    fun secondaryClick_callsUserActionInteractor() = runTest {
         val expandable = mock(Expandable::class.java)
         underTest.secondaryClick(expandable)
         testableLooper.processAllMessages()
 
-        verify(userActionInteractor).handleSecondaryClick(expandable)
+        verify(userActionInteractor).handleSecondaryClick(tileDataFlow.value, expandable)
     }
 
     @Test

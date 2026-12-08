@@ -22,6 +22,7 @@ import static com.android.internal.annotations.VisibleForTesting.Visibility.PACK
 
 import static java.util.Objects.requireNonNull;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityClient;
@@ -55,9 +56,8 @@ import java.util.Objects;
 
 /**
  * Request to launch an activity.
- *
- * @hide
  */
+@Hide
 public class LaunchActivityItem extends ClientTransactionItem {
 
     @NonNull
@@ -273,32 +273,30 @@ public class LaunchActivityItem extends ClientTransactionItem {
 
     /** Reads from Parcel. */
     private LaunchActivityItem(@NonNull Parcel in) {
-        this(in.readStrongBinder() /* activityToken */,
-                in.readInt() /* ident */,
-                requireNonNull(in.readTypedObject(Configuration.CREATOR)) /* curConfig */,
-                requireNonNull(in.readTypedObject(Configuration.CREATOR)) /* overrideConfig */,
-                in.readInt() /* deviceId */,
-                in.readString() /* referrer */,
-                IVoiceInteractor.Stub.asInterface(in.readStrongBinder()) /* voiceInteractor */,
-                in.readInt() /* procState */,
-                in.readBundle(in.getClass().getClassLoader()) /* state */,
-                in.readPersistableBundle(in.getClass().getClassLoader()) /* persistentState */,
-                in.createTypedArrayList(ResultInfo.CREATOR) /* pendingResults */,
-                in.createTypedArrayList(ReferrerIntent.CREATOR) /* pendingNewIntents */,
-                in.readTypedObject(SceneTransitionInfo.CREATOR) /* sceneTransitionInfo */,
-                in.readBoolean() /* isForward */,
-                in.readTypedObject(ProfilerInfo.CREATOR) /* profilerInfo */,
-                in.readStrongBinder() /* assistToken */,
-                IActivityClientController.Stub.asInterface(
-                        in.readStrongBinder()) /* activityClientController */,
-                in.readStrongBinder() /* shareableActivityToken */,
-                in.readBoolean() /* launchedFromBubble */,
-                in.readStrongBinder() /* taskFragmentToken */,
-                in.readStrongBinder() /* initialCallerInfoAccessToken */,
-                requireNonNull(in.readTypedObject(ActivityWindowInfo.CREATOR))
-                /* activityWindowInfo */,
-                in.readInt() /* displayId */
-        );
+        mActivityToken = in.readStrongBinder();
+        mIdent = in.readInt();
+        mCurConfig = requireNonNull(in.readTypedObject(Configuration.CREATOR));
+        mOverrideConfig = requireNonNull(in.readTypedObject(Configuration.CREATOR));
+        mDeviceId = in.readInt();
+        mReferrer = in.readString();
+        mVoiceInteractor = IVoiceInteractor.Stub.asInterface(in.readStrongBinder());
+        mProcState = in.readInt();
+        mState = in.readBundle(in.getClass().getClassLoader());
+        mPersistentState = in.readPersistableBundle(in.getClass().getClassLoader());
+        mPendingResults = in.createTypedArrayList(ResultInfo.CREATOR);
+        mPendingNewIntents = in.createTypedArrayList(ReferrerIntent.CREATOR);
+        mSceneTransitionInfo = in.readTypedObject(SceneTransitionInfo.CREATOR);
+        mIsForward = in.readBoolean();
+        mProfilerInfo = in.readTypedObject(ProfilerInfo.CREATOR);
+        mAssistToken = in.readStrongBinder();
+        mActivityClientController = IActivityClientController.Stub.asInterface(
+                in.readStrongBinder());
+        mShareableActivityToken = in.readStrongBinder();
+        mLaunchedFromBubble = in.readBoolean();
+        mTaskFragmentToken = in.readStrongBinder();
+        mInitialCallerInfoAccessToken = in.readStrongBinder();
+        mActivityWindowInfo = requireNonNull(in.readTypedObject(ActivityWindowInfo.CREATOR));
+        mDisplayId = in.readInt();
         mIntent = in.readTypedObject(Intent.CREATOR);
         mInfo = in.readTypedObject(ActivityInfo.CREATOR);
     }

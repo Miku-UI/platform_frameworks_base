@@ -29,6 +29,7 @@ import com.android.systemui.Dumpable;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.notifications.visualalerts.headsup.data.repository.HeadsUpRepository;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.ShadeDisplayAware;
@@ -36,7 +37,6 @@ import com.android.systemui.shade.transition.LargeScreenShadeInterpolator;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.StatusBarState;
 import com.android.systemui.statusbar.notification.collection.NotificationEntry;
-import com.android.systemui.statusbar.notification.data.repository.HeadsUpRepository;
 import com.android.systemui.statusbar.notification.headsup.AvalancheController;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
@@ -103,7 +103,6 @@ public class AmbientState implements Dumpable {
     private boolean mApplyHunTranslation;
     private float mPlaceholderAlpha = 1.0f;
     private boolean mCurrentSceneLockscreen;
-    private float mLStoShadeProgress = 0f;
 
     /**
      * Sets whether HUN translation should be applied to viewState.yTranslation
@@ -147,6 +146,7 @@ public class AmbientState implements Dumpable {
 
     private Runnable mOnPulseHeightChangedListener;
     private ExpandableNotificationRow mTrackedHeadsUpRow;
+    private ExpandableNotificationRow mTopHeadsUpRowIfPinned;
     private float mAppearFraction;
     private float mOverExpansion;
     private int mStackTopMargin;
@@ -265,7 +265,7 @@ public class AmbientState implements Dumpable {
      */
     public void setFlinging(boolean isFlinging) {
         SceneContainerFlag.assertInLegacyMode();
-        if (isOnKeyguard() && !isFlinging && mIsFlinging) {
+        if (!isFlinging && mIsFlinging) {
             // Just stopped flinging.
             mIsFlingRequiredAfterLockScreenSwipeUp = false;
         }
@@ -301,24 +301,9 @@ public class AmbientState implements Dumpable {
         return mQsExpansionFraction;
     }
 
-
-    /**
-     * @param shadeProgress Fraction of shade expansion when expanding shade from Lockscreen.
-     */
-    public void setLStoShadeProgress(float shadeProgress) {
-        mLStoShadeProgress = shadeProgress;
-    }
-
-    /**
-     * @return Fraction of shade expansion when expanding shade from Lockscreen.
-     */
-    public float getLStoShadeProgress() {
-        return mLStoShadeProgress;
-    }
-
     /**
      * @return Height of the notification content returned by {@link #getStackEndHeight()}, but
-     * interpolated by the shade expansion fraction.
+     *     interpolated by the shade expansion fraction.
      */
     public float getInterpolatedStackHeight() {
         return mStackHeight;
@@ -329,6 +314,27 @@ public class AmbientState implements Dumpable {
      */
     public void setInterpolatedStackHeight(float stackHeight) {
         mStackHeight = stackHeight;
+    }
+
+    /**
+     * @see #setShelfWidthFraction(float)
+     */
+    private float mShelfWidthFraction;
+
+    /**
+     * @param shelfWidthFraction Width fraction to apply to the Notifications shelf, in the range
+     *     [0..1]. 0 indicates the shelf width should be minimal (fitting up to 4 icons), 1
+     *     indicates the shelf should be as wide as the notification rows.
+     */
+    public void setShelfWidthFraction(float shelfWidthFraction) {
+        mShelfWidthFraction = shelfWidthFraction;
+    }
+
+    /**
+     * @see #setShelfWidthFraction(float)
+     */
+    public float getShelfWidthFraction() {
+        return mShelfWidthFraction;
     }
 
     @Inject
@@ -679,7 +685,7 @@ public class AmbientState implements Dumpable {
 
     public boolean isLockscreenStackFadingIn() {
         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return false;
-        return mLockscreenStackFadeInProgress > 0f && mLockscreenStackFadeInProgress < 1f;
+        return mLockscreenStackFadeInProgress >= 0f && mLockscreenStackFadeInProgress < 1f;
     }
 
     public float getLockscreenStackFadeInProgress() {
@@ -703,7 +709,7 @@ public class AmbientState implements Dumpable {
     }
 
     public void setStatusBarState(int statusBarState) {
-        if (mStatusBarState != StatusBarState.KEYGUARD) {
+        if (statusBarState != StatusBarState.KEYGUARD) {
             mIsFlingRequiredAfterLockScreenSwipeUp = false;
         }
         mStatusBarState = statusBarState;
@@ -860,6 +866,10 @@ public class AmbientState implements Dumpable {
         mTrackedHeadsUpRow = row;
     }
 
+    public boolean isTrackedHeadsUpRow() {
+        return mTrackedHeadsUpRow != null;
+    }
+
     /**
      * Returns the currently tracked heads up row, if there is one and it is currently above the
      * shelf (still appearing).
@@ -869,6 +879,14 @@ public class AmbientState implements Dumpable {
             return null;
         }
         return mTrackedHeadsUpRow;
+    }
+
+    public void setTopHeadsUpRowIfPinned(ExpandableNotificationRow row) {
+        mTopHeadsUpRowIfPinned = row;
+    }
+
+    public ExpandableNotificationRow getTopHeadsUpRowIfPinned() {
+        return mTopHeadsUpRowIfPinned;
     }
 
     public void setAppearFraction(float appearFraction) {
@@ -955,7 +973,10 @@ public class AmbientState implements Dumpable {
             pw.println("mStackBounds=" + mStackBounds);
             pw.println("mHeadsUpTop=" + mHeadsUpTop);
             pw.println("mPlaceholderAlpha=" + mPlaceholderAlpha);
-            pw.println("mLStoShadeProgress=" + mLStoShadeProgress);
+            pw.println("mShelfWidthFraction=" + mShelfWidthFraction);
+            pw.println("mShowingStackOnLockscreen=" + mShowingStackOnLockscreen);
+            pw.println("mLockscreenStackFadeInProgress=" + mLockscreenStackFadeInProgress);
+            pw.println("mCurrentSceneLockscreen=" + mCurrentSceneLockscreen);
         } else {
             // fields which will be removed with SceneContainer
             pw.println("mTopPadding=" + mTopPadding);
@@ -1000,5 +1021,7 @@ public class AmbientState implements Dumpable {
         pw.println("mZDistanceBetweenElements=" + mZDistanceBetweenElements);
         pw.println("mBaseZHeight=" + mBaseZHeight);
         pw.println("mIsClosing=" + mIsClosing);
+        pw.println("mApplyHunTranslation=" + mApplyHunTranslation);
+        pw.println("mUseSplitShade=" + mUseSplitShade);
     }
 }

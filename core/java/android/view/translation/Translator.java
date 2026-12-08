@@ -20,8 +20,10 @@ import static android.view.translation.TranslationManager.STATUS_SYNC_CALL_FAIL;
 import static android.view.translation.TranslationManager.SYNC_CALLS_TIMEOUT_MS;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Binder;
@@ -87,13 +89,14 @@ public class Translator {
 
     /**
      * Name of the {@link IResultReceiver} extra used to pass the binder interface to Translator.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SERVICE_BINDER = "binder";
+
     /**
      * Name of the extra used to pass the session id to Translator.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SESSION_ID = "sessionId";
 
     static class ServiceBinderReceiver extends IResultReceiver.Stub {
@@ -164,9 +167,8 @@ public class Translator {
 
     /**
      * Create the Translator.
-     *
-     * @hide
      */
+    @Hide
     public Translator(@NonNull Context context,
             @NonNull TranslationContext translationContext, int sessionId,
             @NonNull TranslationManager translationManager, @NonNull Handler handler,
@@ -190,9 +192,8 @@ public class Translator {
 
     /**
      * Create the Translator.
-     *
-     * @hide
      */
+    @Hide
     public Translator(@NonNull Context context,
             @NonNull TranslationContext translationContext, int sessionId,
             @NonNull TranslationManager translationManager, @NonNull Handler handler,
@@ -244,17 +245,17 @@ public class Translator {
         }
     }
 
-    /** @hide */
+    @Hide
     public TranslationContext getTranslationContext() {
         return mTranslationContext;
     }
 
-    /** @hide */
+    @Hide
     public int getTranslatorId() {
         return mId;
     }
 
-    /** @hide */
+    @Hide
     public void dump(@NonNull String prefix, @NonNull PrintWriter pw) {
         pw.print(prefix); pw.print("translationContext: "); pw.println(mTranslationContext);
     }
@@ -267,9 +268,10 @@ public class Translator {
      *
      * @throws IllegalStateException if this Translator session was destroyed when called.
      *
-     * @removed use {@link #translate(TranslationRequest, CancellationSignal,
+     * @deprecated use {@link #translate(TranslationRequest, CancellationSignal,
      *             Executor, Consumer)} instead.
      */
+    @RemovedFromApi
     @Deprecated
     @Nullable
     public void translate(@NonNull TranslationRequest request,
@@ -371,7 +373,8 @@ public class Translator {
     }
 
     // TODO: add methods for UI-toolkit case.
-    /** @hide */
+
+    @Hide
     public void requestUiTranslate(@NonNull TranslationRequest request,
             @NonNull Executor executor,
             @NonNull Consumer<TranslationResponse> callback) {

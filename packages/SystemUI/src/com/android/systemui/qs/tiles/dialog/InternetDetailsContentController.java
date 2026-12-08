@@ -16,6 +16,10 @@
 
 package com.android.systemui.qs.tiles.dialog;
 
+import static android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET;
+import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED;
+import static android.net.NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED;
+import static android.net.NetworkCapabilities.TRANSPORT_SATELLITE;
 import static android.telephony.SubscriptionManager.PROFILE_CLASS_PROVISIONING;
 
 import static com.android.settingslib.mobile.MobileMappings.getIconKey;
@@ -40,6 +44,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
@@ -56,8 +61,6 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyDisplayInfo;
 import android.telephony.TelephonyManager;
-import android.telephony.satellite.SatelliteManager;
-import android.telephony.satellite.SatelliteModemStateCallback;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
@@ -111,13 +114,12 @@ import com.android.wifitrackerlib.WifiEntry;
 import kotlinx.coroutines.CoroutineScope;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -165,29 +167,23 @@ public class InternetDetailsContentController implements AccessPointController.A
 
     static final int MAX_WIFI_ENTRY_COUNT = 3;
 
-    static final int SATELLITE_CONNECTED = 2;
-    static final int SATELLITE_STARTED = 1;
+    static final int SATELLITE_CONNECTED = 1;
     static final int SATELLITE_NOT_STARTED = 0;
 
     private final FeatureFlags mFeatureFlags;
 
-    //Should be accessible only to the main thread.
     @VisibleForTesting
     final Map<Integer, TelephonyDisplayInfo>
-            mSubIdTelephonyDisplayInfoMap = new HashMap<>();
-    //Should be accessible only to the main thread.
+            mSubIdTelephonyDisplayInfoMap = new ConcurrentHashMap<>();
     @VisibleForTesting
     final Map<Integer, TelephonyManager>
-            mSubIdTelephonyManagerMap = new HashMap<>();
-    // Should be accessible only to the main thread.
+            mSubIdTelephonyManagerMap = new ConcurrentHashMap<>();
     @VisibleForTesting
     final Map<Integer, TelephonyCallback>
-            mSubIdTelephonyCallbackMap = new HashMap<>();
+            mSubIdTelephonyCallbackMap = new ConcurrentHashMap<>();
     private final ShadeDialogContextInteractor mShadeDialogContextInteractor;
 
     private WifiManager mWifiManager;
-    @Nullable
-    private SatelliteManager mSatelliteManager;
     private Context mContext;
     private SubscriptionManager mSubscriptionManager;
     private TelephonyManager mTelephonyManager;
@@ -195,7 +191,8 @@ public class InternetDetailsContentController implements AccessPointController.A
     private CarrierConfigTracker mCarrierConfigTracker;
     private Handler mHandler;
     private Handler mWorkerHandler;
-    private MobileMappings.Config mConfig = null;
+    @VisibleForTesting
+    volatile MobileMappings.Config mConfig = null;
     private Executor mExecutor;
     private AccessPointController mAccessPointController;
     private IntentFilter mConnectionStateFilter;
@@ -206,7 +203,7 @@ public class InternetDetailsContentController implements AccessPointController.A
     private BroadcastDispatcher mBroadcastDispatcher;
     private KeyguardUpdateMonitor mKeyguardUpdateMonitor;
     private GlobalSettings mGlobalSettings;
-    private int mDefaultDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    private volatile int mDefaultDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     private ConnectivityManager.NetworkCallback mConnectivityManagerNetworkCallback;
     private WindowManager mWindowManager;
     private ToastFactory mToastFactory;
@@ -216,13 +213,13 @@ public class InternetDetailsContentController implements AccessPointController.A
     private DialogTransitionAnimator mDialogTransitionAnimator;
     private boolean mHasWifiEntries;
     private WifiStateWorker mWifiStateWorker;
-    private boolean mHasActiveSubIdOnDds;
-    private boolean mIsMobileDataEnabled = false;
+    private volatile boolean mHasActiveSubIdOnDds;
+    private volatile boolean mIsMobileDataEnabled = false;
     private UserRepository mUserRepository;
-    private boolean mHasMultipleFullUsers = false;
+    private boolean mHasMultipleNonProfileUsers = false;
 
     @VisibleForTesting
-    Map<Integer, ServiceState> mSubIdServiceState = new HashMap<>();
+    Map<Integer, ServiceState> mSubIdServiceState = new ConcurrentHashMap<>();
     @VisibleForTesting
     static final float TOAST_PARAMS_HORIZONTAL_WEIGHT = 1.0f;
     @VisibleForTesting
@@ -232,7 +229,8 @@ public class InternetDetailsContentController implements AccessPointController.A
     @VisibleForTesting
     protected ActivityStarter mActivityStarter;
     @VisibleForTesting
-    protected SubscriptionManager.OnSubscriptionsChangedListener mOnSubscriptionsChangedListener;
+    protected volatile SubscriptionManager.OnSubscriptionsChangedListener
+            mOnSubscriptionsChangedListener;
     @VisibleForTesting
     protected WifiUtils.InternetIconInjector mWifiIconInjector;
     @VisibleForTesting
@@ -248,24 +246,13 @@ public class InternetDetailsContentController implements AccessPointController.A
 
     int mCurrentSatelliteState = SATELLITE_NOT_STARTED;
 
-    final SatelliteModemStateCallback mSatelliteModemStateCallback =
-            new SatelliteModemStateCallback() {
-                @Override
-                public void onSatelliteModemStateChanged(int state) {
-                    mCurrentSatelliteState = switch (state) {
-                        case SatelliteManager.SATELLITE_MODEM_STATE_OFF,
-                             SatelliteManager.SATELLITE_MODEM_STATE_UNAVAILABLE,
-                             SatelliteManager.SATELLITE_MODEM_STATE_UNKNOWN ->
-                                SATELLITE_NOT_STARTED;
-                        case SatelliteManager.SATELLITE_MODEM_STATE_CONNECTED ->
-                                SATELLITE_CONNECTED;
-                        default -> SATELLITE_STARTED;
-                    };
-                    if (mCallback != null) {
-                        mCallback.onSatelliteModemStateChanged(state);
-                    }
-                }
-            };
+    private ConnectivityManager.NetworkCallback mSatelliteNetworkCallback;
+    private final NetworkRequest mSatelliteNetworkRequest =
+            new NetworkRequest.Builder()
+                    .addCapability(NET_CAPABILITY_INTERNET)
+                    .removeCapability(NET_CAPABILITY_NOT_RESTRICTED)
+                    .removeCapability(NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED)
+                    .build();
 
     private final KeyguardUpdateMonitorCallback mKeyguardUpdateCallback =
             new KeyguardUpdateMonitorCallback() {
@@ -297,7 +284,7 @@ public class InternetDetailsContentController implements AccessPointController.A
             UiEventLogger uiEventLogger, ActivityStarter starter,
             AccessPointController accessPointController, SubscriptionManager subscriptionManager,
             TelephonyManager telephonyManager, @Nullable WifiManager wifiManager,
-            ConnectivityManager connectivityManager, Optional<SatelliteManager> optSatelliteManager,
+            ConnectivityManager connectivityManager,
             @Main Handler handler, @Main Executor mainExecutor,
             BroadcastDispatcher broadcastDispatcher, KeyguardUpdateMonitor keyguardUpdateMonitor,
             GlobalSettings globalSettings, KeyguardStateController keyguardStateController,
@@ -319,7 +306,6 @@ public class InternetDetailsContentController implements AccessPointController.A
         mGlobalSettings = globalSettings;
         mWifiManager = wifiManager;
         mTelephonyManager = telephonyManager;
-        mSatelliteManager = optSatelliteManager.orElse(null);
         mConnectivityManager = connectivityManager;
         mSubscriptionManager = subscriptionManager;
         mCarrierConfigTracker = carrierConfigTracker;
@@ -334,6 +320,7 @@ public class InternetDetailsContentController implements AccessPointController.A
         mAccessPointController = accessPointController;
         mWifiIconInjector = new WifiUtils.InternetIconInjector(mContext);
         mConnectivityManagerNetworkCallback = new DataConnectivityListener();
+        mSatelliteNetworkCallback = new SatelliteNetworkCallback();
         mWindowManager = windowManager;
         mToastFactory = toastFactory;
         mSignalDrawable = new SignalDrawable(mContext);
@@ -355,40 +342,48 @@ public class InternetDetailsContentController implements AccessPointController.A
         mCallback = callback;
         mKeyguardUpdateMonitor.registerCallback(mKeyguardUpdateCallback);
         mAccessPointController.addAccessPointCallback(this);
+
         mBroadcastDispatcher.registerReceiver(mConnectionStateReceiver, mConnectionStateFilter,
                 mExecutor);
+
         // Listen the subscription changes
-        mOnSubscriptionsChangedListener = new InternetOnSubscriptionChangedListener();
-        refreshHasActiveSubIdOnDds();
-        mSubscriptionManager.addOnSubscriptionsChangedListener(mExecutor,
-                mOnSubscriptionsChangedListener);
-        mDefaultDataSubId = getDefaultDataSubscriptionId();
-        if (DEBUG) {
-            Log.d(TAG, "Init, SubId: " + mDefaultDataSubId);
-        }
-        mConfig = MobileMappings.Config.readConfig(mContext);
-        mTelephonyManager = mTelephonyManager.createForSubscriptionId(mDefaultDataSubId);
-        mSubIdTelephonyManagerMap.put(mDefaultDataSubId, mTelephonyManager);
-        registerInternetTelephonyCallback(mTelephonyManager, mDefaultDataSubId);
-        // Listen the connectivity changes
-        mConnectivityManager.registerDefaultNetworkCallback(mConnectivityManagerNetworkCallback);
+        final InternetOnSubscriptionChangedListener subscriptionListener =
+                new InternetOnSubscriptionChangedListener();
+        mOnSubscriptionsChangedListener = subscriptionListener;
+
+        final ConnectivityManager.NetworkCallback connectivityCallback =
+                mConnectivityManagerNetworkCallback;
+        final ConnectivityManager.NetworkCallback satelliteNetworkCallback =
+                mSatelliteNetworkCallback;
+        // Listen the connectivity and subscription changes on worker thread
+        mWorkerHandler.post(() -> {
+            mSubscriptionManager.addOnSubscriptionsChangedListener(mExecutor,
+                    subscriptionListener);
+            mDefaultDataSubId = getDefaultDataSubscriptionId();
+            mConfig = MobileMappings.Config.readConfig(mContext);
+            mTelephonyManager = mTelephonyManager.createForSubscriptionId(mDefaultDataSubId);
+            mSubIdTelephonyManagerMap.put(mDefaultDataSubId, mTelephonyManager);
+            final boolean isDataEnabled =
+                    SubscriptionManager.isUsableSubscriptionId(mDefaultDataSubId)
+                            && mTelephonyManager.isDataEnabled();
+            mIsMobileDataEnabled = isDataEnabled;
+            registerInternetTelephonyCallback(mTelephonyManager, mDefaultDataSubId);
+            refreshHasActiveSubIdOnDdsInternal();
+
+            mConnectivityManager.registerDefaultNetworkCallback(
+                    connectivityCallback, mHandler);
+            mConnectivityManager.registerBestMatchingNetworkCallback(
+                    mSatelliteNetworkRequest, satelliteNetworkCallback, mHandler);
+        });
+
         mCanConfigWifi = canConfigWifi;
         scanWifiAccessPoints();
 
-        if (mSatelliteManager != null) {
-            try {
-                mSatelliteManager.registerForModemStateChanged(mExecutor,
-                        mSatelliteModemStateCallback);
-            } catch (IllegalStateException e) {
-                Log.w(TAG, "Unable to register callback for modem state changes : " + e);
-            }
-        }
-
         JavaAdapterKt.collectFlow(
                 coroutineScope,
-                mUserRepository.getHasMultipleFullUsers(),
-                hasMultipleFullUsers -> {
-                    mHasMultipleFullUsers = hasMultipleFullUsers;
+                mUserRepository.getHasMultipleNonProfileUsers(),
+                hasMultipleNonProfileUsers -> {
+                    mHasMultipleNonProfileUsers = hasMultipleNonProfileUsers;
                     scanWifiAccessPoints();
                 }
         );
@@ -402,7 +397,8 @@ public class InternetDetailsContentController implements AccessPointController.A
         for (TelephonyManager tm : mSubIdTelephonyManagerMap.values()) {
             TelephonyCallback callback = mSubIdTelephonyCallbackMap.get(tm.getSubscriptionId());
             if (callback != null) {
-                tm.unregisterTelephonyCallback(callback);
+                final TelephonyManager currentTm = tm;
+                mWorkerHandler.post(() -> currentTm.unregisterTelephonyCallback(callback));
             } else if (DEBUG) {
                 Log.e(TAG, "Unexpected null telephony call back for Sub " + tm.getSubscriptionId());
             }
@@ -410,20 +406,29 @@ public class InternetDetailsContentController implements AccessPointController.A
         mSubIdTelephonyManagerMap.clear();
         mSubIdTelephonyCallbackMap.clear();
         mSubIdTelephonyDisplayInfoMap.clear();
-        mSubscriptionManager.removeOnSubscriptionsChangedListener(mOnSubscriptionsChangedListener);
+
+        final SubscriptionManager.OnSubscriptionsChangedListener subscriptionListener =
+                mOnSubscriptionsChangedListener;
+        mOnSubscriptionsChangedListener = null;
+
+        final ConnectivityManager.NetworkCallback connectivityCallback =
+                mConnectivityManagerNetworkCallback;
+        final ConnectivityManager.NetworkCallback satelliteNetworkCallback =
+                mSatelliteNetworkCallback;
+
+        mWorkerHandler.post(() -> {
+            if (subscriptionListener != null) {
+                mSubscriptionManager.removeOnSubscriptionsChangedListener(
+                        subscriptionListener);
+            }
+            mConnectivityManager.unregisterNetworkCallback(connectivityCallback);
+            mConnectivityManager.unregisterNetworkCallback(satelliteNetworkCallback);
+        });
+
         mAccessPointController.removeAccessPointCallback(this);
         mKeyguardUpdateMonitor.removeCallback(mKeyguardUpdateCallback);
-        mConnectivityManager.unregisterNetworkCallback(mConnectivityManagerNetworkCallback);
         mConnectedWifiInternetMonitor.unregisterCallback();
         mCallback = null;
-
-        if (mSatelliteManager != null) {
-            try {
-                mSatelliteManager.unregisterForModemStateChanged(mSatelliteModemStateCallback);
-            } catch (IllegalStateException e) {
-                Log.w(TAG, "Unable to unregister callback for modem state changes : " + e);
-            }
-        }
     }
 
     /**
@@ -439,7 +444,9 @@ public class InternetDetailsContentController implements AccessPointController.A
         }
         InternetTelephonyCallback telephonyCallback = new InternetTelephonyCallback(subId);
         mSubIdTelephonyCallbackMap.put(subId, telephonyCallback);
-        telephonyManager.registerTelephonyCallback(mExecutor, telephonyCallback);
+        mWorkerHandler.post(() -> {
+            telephonyManager.registerTelephonyCallback(mExecutor, telephonyCallback);
+        });
     }
 
     boolean isAirplaneModeEnabled() {
@@ -450,8 +457,27 @@ public class InternetDetailsContentController implements AccessPointController.A
         mConnectivityManager.setAirplaneMode(false);
     }
 
+    /**
+     * Performs a synchronous query (via {@link SubscriptionManager#getDefaultDataSubscriptionId()})
+     * to retrieve the active default data subscription ID over Binder IPC.
+     * <p>
+     * Note: Because this makes a synchronous across-process Binder transaction, callers on the main
+     * UI thread (such as during dialog construction or {@code onStart}) should prefer calling
+     * {@link #getCachedDefaultDataSubId()} to prevent UI jank or ANRs.
+     */
     protected int getDefaultDataSubscriptionId() {
         return mSubscriptionManager.getDefaultDataSubscriptionId();
+    }
+
+    /**
+     * Returns the cached default data subscription ID ({@code mDefaultDataSubId}).
+     * <p>
+     * This method reads the in-memory {@code volatile} field populated in the background by
+     * {@code mWorkerHandler}, safely allowing UI dialog controllers to retrieve the subscription ID
+     * without executing synchronous Telephony Binder IPCs on the main UI thread.
+     */
+    public int getCachedDefaultDataSubId() {
+        return mDefaultDataSubId;
     }
 
     @VisibleForTesting
@@ -490,8 +516,10 @@ public class InternetDetailsContentController implements AccessPointController.A
         }
 
         boolean isLocked = isDeviceLocked();
-        boolean isHsu = isHeadlessSystemUser();
-        if (isLocked || isHsu) {
+        boolean hideAllWifiForHsu =
+                isHeadlessSystemUser()
+                && !com.android.systemui.Flags.qsWifiCommercialNetworking();
+        if (isLocked || hideAllWifiForHsu) {
             // When the device is locked or in login page.
             // Sub-Title: Unlock to view networks
             if (DEBUG) {
@@ -841,6 +869,23 @@ public class InternetDetailsContentController implements AccessPointController.A
      */
     private String getNetworkTypeDescription(Context context, MobileMappings.Config config,
             int subId) {
+        if (isCarrierNetworkActive()) {
+            int resId = TelephonyIcons.CARRIER_MERGED_WIFI.dataContentDescription;
+            return resId != 0 ? SubscriptionManager.getResourcesForSubId(context, subId).getString(
+                    resId) : "";
+        } else if (mCarrierNetworkChangeMode) {
+            int resId = TelephonyIcons.CARRIER_NETWORK_CHANGE.dataContentDescription;
+            return resId != 0 ? SubscriptionManager.getResourcesForSubId(context, subId).getString(
+                    resId) : "";
+        }
+
+        if (config == null) {
+            if (DEBUG) {
+                Log.d(TAG, "The config of network type is null.");
+            }
+            return "";
+        }
+
         TelephonyDisplayInfo telephonyDisplayInfo = mSubIdTelephonyDisplayInfoMap.getOrDefault(
                 subId, DEFAULT_TELEPHONY_DISPLAY_INFO);
         if (DEBUG) {
@@ -849,23 +894,15 @@ public class InternetDetailsContentController implements AccessPointController.A
         }
         String iconKey = getIconKey(telephonyDisplayInfo);
 
-        if (mapIconSets(config) == null || mapIconSets(config).get(iconKey) == null) {
+        Map<String, SignalIcon.MobileIconGroup> iconLookup = mapIconSets(config);
+        if (iconLookup == null || iconLookup.get(iconKey) == null) {
             if (DEBUG) {
                 Log.d(TAG, "The description of network type is empty.");
             }
             return "";
         }
 
-        int resId = Objects.requireNonNull(mapIconSets(config).get(iconKey)).dataContentDescription;
-        SignalIcon.MobileIconGroup iconGroup;
-        if (isCarrierNetworkActive()) {
-            iconGroup = TelephonyIcons.CARRIER_MERGED_WIFI;
-            resId = iconGroup.dataContentDescription;
-        } else if (mCarrierNetworkChangeMode) {
-            iconGroup = TelephonyIcons.CARRIER_NETWORK_CHANGE;
-            resId = iconGroup.dataContentDescription;
-        }
-
+        int resId = Objects.requireNonNull(iconLookup.get(iconKey)).dataContentDescription;
         return resId != 0 ? SubscriptionManager.getResourcesForSubId(context, subId).getString(
                 resId) : "";
     }
@@ -933,6 +970,21 @@ public class InternetDetailsContentController implements AccessPointController.A
 
     void launchNetworkSetting(View view) {
         startActivity(getSettingsIntent(), view);
+    }
+
+    void launchSignIn(WifiEntry wifiEntry) {
+        if (wifiEntry == null) {
+            return;
+        }
+        if (mCallback != null) {
+            mCallback.dismissDialog();
+        }
+        mActivityStarter.executeRunnableDismissingKeyguard(() -> {
+            if (wifiEntry.canSignIn()) {
+                wifiEntry.signIn(null);
+            }
+        }, null /* cancelAction */, true /* dismissShade */,
+                false /* afterKeyguardGone */, false /* deferred */);
     }
 
     void launchWifiDetailsSetting(String key, View view) {
@@ -1090,30 +1142,50 @@ public class InternetDetailsContentController implements AccessPointController.A
     }
 
     private void refreshHasActiveSubIdOnDds() {
+        mWorkerHandler.post(this::refreshHasActiveSubIdOnDdsInternal);
+    }
+
+    @WorkerThread
+    private void refreshHasActiveSubIdOnDdsInternal() {
         if (mSubscriptionManager == null) {
             mHasActiveSubIdOnDds = false;
             Log.e(TAG, "SubscriptionManager is null, set mHasActiveSubId = false");
+            mHandler.post(() -> {
+                if (mCallback != null) {
+                    mCallback.onRefreshCarrierInfo();
+                }
+            });
             return;
         }
         int dds = getDefaultDataSubscriptionId();
         if (dds == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
             mHasActiveSubIdOnDds = false;
             Log.d(TAG, "DDS is INVALID_SUBSCRIPTION_ID");
+            mHandler.post(() -> {
+                if (mCallback != null) {
+                    mCallback.onRefreshCarrierInfo();
+                }
+            });
             return;
         }
         SubscriptionInfo ddsSubInfo = mSubscriptionManager.getActiveSubscriptionInfo(dds);
+        final boolean hasActiveSubIdOnDds;
         if (ddsSubInfo == null) {
-            mHasActiveSubIdOnDds = false;
+            hasActiveSubIdOnDds = false;
             Log.e(TAG, "Can't get DDS subscriptionInfo");
-            return;
         } else if (ddsSubInfo.isOnlyNonTerrestrialNetwork()) {
-            mHasActiveSubIdOnDds = false;
+            hasActiveSubIdOnDds = false;
             Log.d(TAG, "This is NTN, so do not show mobile data");
-            return;
+        } else {
+            hasActiveSubIdOnDds = isEmbeddedSubscriptionVisible(ddsSubInfo);
         }
-
-        mHasActiveSubIdOnDds = isEmbeddedSubscriptionVisible(ddsSubInfo);
+        mHasActiveSubIdOnDds = hasActiveSubIdOnDds;
         Log.i(TAG, "mHasActiveSubId:" + mHasActiveSubIdOnDds);
+        mHandler.post(() -> {
+            if (mCallback != null) {
+                mCallback.onRefreshCarrierInfo();
+            }
+        });
     }
 
     /**
@@ -1420,6 +1492,36 @@ public class InternetDetailsContentController implements AccessPointController.A
         }
     }
 
+    private class SatelliteNetworkCallback extends ConnectivityManager.NetworkCallback {
+        private boolean mIsSatellite = false;
+
+        @Override
+        @WorkerThread
+        public void onCapabilitiesChanged(@NonNull Network network,
+                @NonNull NetworkCapabilities capabilities) {
+            Log.d(TAG, "onCapabilitiesChanged: " + capabilities);
+            mIsSatellite = capabilities.hasTransport(TRANSPORT_SATELLITE);
+            if (mCallback != null && mIsSatellite) {
+                mCurrentSatelliteState = SATELLITE_CONNECTED;
+                mCallback.onSatelliteNetworkStateChanged(mCurrentSatelliteState);
+            }
+        }
+
+        @Override
+        @WorkerThread
+        public void onLost(@NonNull Network network) {
+            if (mCallback != null) {
+                mCurrentSatelliteState = SATELLITE_NOT_STARTED;
+                Log.d(TAG, "onLost: " + network
+                        + " mCurrentSatelliteState: " + mCurrentSatelliteState);
+                if (mIsSatellite) {
+                    mCallback.onSatelliteNetworkStateChanged(mCurrentSatelliteState);
+                }
+                mIsSatellite = false;
+            }
+        }
+    }
+
     private class DataConnectivityListener extends ConnectivityManager.NetworkCallback {
         @Override
         @WorkerThread
@@ -1521,36 +1623,63 @@ public class InternetDetailsContentController implements AccessPointController.A
     };
 
     private void updateListener() {
-        int defaultDataSubId = getDefaultDataSubscriptionId();
-        if (mDefaultDataSubId == getDefaultDataSubscriptionId()) {
-            if (DEBUG) {
-                Log.d(TAG, "DDS: no change");
+        final InternetDialogCallback currentCallback = mCallback;
+        if (currentCallback == null) return;
+        final TelephonyManager telephonyManager = mTelephonyManager;
+        final int defaultDataSubIdOnMain = mDefaultDataSubId;
+        mWorkerHandler.post(() -> {
+            final int defaultDataSubId = getDefaultDataSubscriptionId();
+            if (defaultDataSubIdOnMain == defaultDataSubId) {
+                if (DEBUG) {
+                    Log.d(TAG, "DDS: no change");
+                }
+                return;
             }
-            return;
-        }
-        if (DEBUG) {
-            Log.d(TAG, "DDS: defaultDataSubId:" + defaultDataSubId);
-        }
+            final TelephonyManager newTelephonyManager =
+                    SubscriptionManager.isUsableSubscriptionId(defaultDataSubId)
+                            ? telephonyManager.createForSubscriptionId(defaultDataSubId)
+                            : null;
+            final boolean isDataEnabled = newTelephonyManager != null
+                    && newTelephonyManager.isDataEnabled();
+            mHandler.post(() -> {
+                if (mCallback != currentCallback) return;
+                if (mDefaultDataSubId == defaultDataSubId) {
+                    if (DEBUG) {
+                        Log.d(TAG, "DDS: no change");
+                    }
+                    return;
+                }
+                if (DEBUG) {
+                    Log.d(TAG, "DDS: defaultDataSubId:" + defaultDataSubId);
+                }
+                final int oldDefaultDataSubId = mDefaultDataSubId;
+                mDefaultDataSubId = defaultDataSubId;
+                mIsMobileDataEnabled = isDataEnabled;
 
-        if (SubscriptionManager.isUsableSubscriptionId(defaultDataSubId)) {
-            // clean up old defaultDataSubId
-            TelephonyCallback oldCallback = mSubIdTelephonyCallbackMap.get(mDefaultDataSubId);
-            if (oldCallback != null) {
-                mTelephonyManager.unregisterTelephonyCallback(oldCallback);
-            } else if (DEBUG) {
-                Log.e(TAG, "Unexpected null telephony call back for Sub " + mDefaultDataSubId);
-            }
-            mSubIdTelephonyCallbackMap.remove(mDefaultDataSubId);
-            mSubIdTelephonyDisplayInfoMap.remove(mDefaultDataSubId);
-            mSubIdTelephonyManagerMap.remove(mDefaultDataSubId);
+                // clean up old defaultDataSubId
+                final TelephonyCallback oldCallback = mSubIdTelephonyCallbackMap.get(
+                        oldDefaultDataSubId);
+                if (oldCallback != null) {
+                    final TelephonyManager oldTelephonyManager = mTelephonyManager;
+                    mWorkerHandler.post(() -> oldTelephonyManager
+                            .unregisterTelephonyCallback(oldCallback));
+                } else if (DEBUG) {
+                    Log.e(TAG, "Unexpected null telephony call back for Sub "
+                            + oldDefaultDataSubId);
+                }
+                mSubIdTelephonyCallbackMap.remove(oldDefaultDataSubId);
+                mSubIdTelephonyDisplayInfoMap.remove(oldDefaultDataSubId);
+                mSubIdTelephonyManagerMap.remove(oldDefaultDataSubId);
 
-            // create for new defaultDataSubId
-            mTelephonyManager = mTelephonyManager.createForSubscriptionId(defaultDataSubId);
-            mSubIdTelephonyManagerMap.put(defaultDataSubId, mTelephonyManager);
-            registerInternetTelephonyCallback(mTelephonyManager, defaultDataSubId);
-            mCallback.onSubscriptionsChanged(defaultDataSubId);
-        }
-        mDefaultDataSubId = defaultDataSubId;
+                if (newTelephonyManager != null) {
+                    // use new defaultDataSubId
+                    mTelephonyManager = newTelephonyManager;
+                    mSubIdTelephonyManagerMap.put(defaultDataSubId, mTelephonyManager);
+                    registerInternetTelephonyCallback(mTelephonyManager, defaultDataSubId);
+                    mCallback.onSubscriptionsChanged(defaultDataSubId);
+                }
+            });
+        });
     }
 
     boolean mayLaunchShareWifiSettings(WifiEntry wifiEntry, View view) {
@@ -1593,7 +1722,7 @@ public class InternetDetailsContentController implements AccessPointController.A
 
         void onWifiScan(boolean isScan);
 
-        void onSatelliteModemStateChanged(int state);
+        void onSatelliteNetworkStateChanged(int state);
     }
 
     void makeOverlayToast(int stringId) {
@@ -1655,11 +1784,50 @@ public class InternetDetailsContentController implements AccessPointController.A
     }
 
     /** @return  true if the current user is at the login screen. */
-    @VisibleForTesting
     boolean isHeadlessSystemUser() {
-        int userId = mUserRepository.getSelectedUserInfo().id;
-        return UserManager.isHeadlessSystemUserMode()
-                && userId == UserHandle.USER_SYSTEM;
+        UserInfo userInfo = mUserRepository.getSelectedUserInfo();
+        return UserManager.isHeadlessSystemUserMode() && userInfo != null
+                && userInfo.id == UserHandle.USER_SYSTEM;
+    }
+
+    /** @return true if the commercial networking flag is enabled and the
+     * current user is at the login screen.
+    */
+    public boolean isHsuCommercial() {
+        return com.android.systemui.Flags.qsWifiCommercialNetworking()
+                && isHeadlessSystemUser();
+    }
+
+    /**
+     * Forgets the specified Wi-Fi network entry.
+     *
+     * @param wifiEntry the {@link WifiEntry} to forget
+     */
+    public void forget(@Nullable WifiEntry wifiEntry) {
+        if (wifiEntry != null && wifiEntry.canForget()) {
+            mWorkerHandler.post(() -> {
+                wifiEntry.forget(null /* callback */);
+            });
+        }
+    }
+
+    /**
+     * Returns whether the current user is HSU and can forget the specified
+     * Wi-Fi network.
+     *
+     * @param wifiEntry the {@link WifiEntry} to check
+     * @return true if the current user is HSU and the specified wifi entry
+     * is owned by HSU and unmanaged.
+     */
+    public boolean canHsuForgetNetwork(@Nullable WifiEntry wifiEntry) {
+        if (wifiEntry == null
+                || !isHsuCommercial()
+                || !wifiEntry.canForget()
+                || wifiEntry.isManaged()) {
+            return false;
+        }
+        WifiConfiguration config = wifiEntry.getWifiConfiguration();
+        return config != null && config.getCreatorUserId() == UserHandle.USER_SYSTEM;
     }
 
     /** @return  true if the current user is a guest. */
@@ -1675,7 +1843,7 @@ public class InternetDetailsContentController implements AccessPointController.A
 
         // Network is "owned" if it's a single-user device OR if the creator
         // matches the current user
-        return !mHasMultipleFullUsers || (currentUserId == creatorUserId);
+        return !mHasMultipleNonProfileUsers || (currentUserId == creatorUserId);
     }
 
     Intent getConfiguratorQrCodeGeneratorIntentOrNull(WifiEntry wifiEntry) {

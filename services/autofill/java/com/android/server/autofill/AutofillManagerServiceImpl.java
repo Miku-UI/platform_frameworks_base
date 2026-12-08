@@ -95,7 +95,7 @@ import com.android.server.LocalServices;
 import com.android.server.autofill.AutofillManagerService.AutofillCompatState;
 import com.android.server.autofill.AutofillManagerService.DisabledInfoCache;
 import com.android.server.autofill.RemoteAugmentedAutofillService.RemoteAugmentedAutofillServiceCallbacks;
-import com.android.server.autofill.ui.AutoFillUI;
+import com.android.server.autofill.ui.AutofillUiPresenter;
 import com.android.server.contentcapture.ContentCaptureManagerInternal;
 import com.android.server.infra.AbstractPerUserSystemService;
 import com.android.server.inputmethod.InputMethodManagerInternal;
@@ -123,7 +123,7 @@ final class AutofillManagerServiceImpl
     /** Minimum interval to prune abandoned sessions */
     private static final int MAX_ABANDONED_SESSION_MILLIS = 30_000;
 
-    private final AutoFillUI mUi;
+    private final AutofillUiPresenter mPresenter;
     private final MetricsLogger mMetricsLogger = new MetricsLogger();
 
     @GuardedBy("mLock")
@@ -221,15 +221,15 @@ final class AutofillManagerServiceImpl
     private final PackageManagerInternal mPmInternal;
 
     AutofillManagerServiceImpl(AutofillManagerService master, Object lock,
-            LocalLog uiLatencyHistory, LocalLog wtfHistory, int userId, AutoFillUI ui,
-            AutofillCompatState autofillCompatState,
+            LocalLog uiLatencyHistory, LocalLog wtfHistory, int userId,
+            AutofillUiPresenter presenter, AutofillCompatState autofillCompatState,
             boolean disabled, DisabledInfoCache disableCache) {
         super(master, lock, userId);
 
         mUiLatencyHistory = uiLatencyHistory;
         mWtfHistory = wtfHistory;
-        mUi = ui;
-        mDisplayContext = sSupportMultiUserMultiDisplay ? ui.getContext() : getContext();
+        mPresenter = presenter;
+        mDisplayContext = sSupportMultiUserMultiDisplay ? presenter.getContext() : getContext();
         mFieldClassificationStrategy = new FieldClassificationStrategy(getContext(), userId);
         mAutofillCompatState = autofillCompatState;
         mInputMethodManagerInternal = LocalServices.getService(InputMethodManagerInternal.class);
@@ -726,7 +726,7 @@ final class AutofillManagerServiceImpl
                 : mInfo.getServiceInfo().getComponentName();
         boolean isPrimaryCredential = (flags & FLAG_VIEW_REQUESTS_CREDMAN_SERVICE) != 0;
 
-        final Session newSession = new Session(this, mUi, mDisplayContext,
+        final Session newSession = new Session(this, mPresenter, mDisplayContext,
                 mHandler, mUserId, mLock,
                 sessionId, taskId, clientUid, clientActivityToken, clientCallback, hasCallback,
                 mUiLatencyHistory, mWtfHistory, serviceComponentName, noiseInjectionMasterSeed,
@@ -884,7 +884,7 @@ final class AutofillManagerServiceImpl
      */
     @Nullable
     @GuardedBy("mLock")
-    ArrayList<Session> getPreviousSessionsLocked(@NonNull Session session) {
+    List<Session> getPreviousSessionsLocked(@NonNull Session session) {
         final int size = mSessions.size();
         ArrayList<Session> previousSessions = null;
         for (int i = 0; i < size; i++) {
@@ -986,6 +986,10 @@ final class AutofillManagerServiceImpl
 
         resetExtServiceLocked();
 
+        if (Flags.destroyAugmentedAutofillOnDestroy()) {
+            destroyRemoteAugmentedAutofillServiceLocked();
+        }
+
         final int numSessions = mSessions.size();
         final ArraySet<RemoteFillService> remoteFillServices = new ArraySet<>(numSessions);
         for (int i = 0; i < numSessions; i++) {
@@ -1003,7 +1007,7 @@ final class AutofillManagerServiceImpl
             remoteFillServices.valueAt(i).destroy();
         }
 
-        sendStateToClients(/* resetclient=*/ true);
+        sendStateToClients(/* resetClient=*/ true);
         if (mClients != null) {
             mClients.kill();
             mClients = null;
@@ -1327,35 +1331,16 @@ final class AutofillManagerServiceImpl
         }
     }
 
-    /**
-     * Updates the last fill response when an autofill context is committed.
-     */
     @GuardedBy("mLock")
     void logContextCommittedLocked(int sessionId, @Nullable Bundle clientState,
-            @Nullable ArrayList<String> selectedDatasets,
+            @Nullable List<String> selectedDatasets,
             @Nullable ArraySet<String> ignoredDatasets,
-            @Nullable ArrayList<AutofillId> changedFieldIds,
-            @Nullable ArrayList<String> changedDatasetIds,
-            @Nullable ArrayList<AutofillId> manuallyFilledFieldIds,
-            @Nullable ArrayList<ArrayList<String>> manuallyFilledDatasetIds,
-            @NonNull ComponentName appComponentName, boolean compatMode, boolean shouldAdd) {
-        logContextCommittedLocked(sessionId, clientState, selectedDatasets, ignoredDatasets,
-                changedFieldIds, changedDatasetIds, manuallyFilledFieldIds,
-                manuallyFilledDatasetIds, /* detectedFieldIdsList= */ null,
-                /* detectedFieldClassificationsList= */ null, appComponentName, compatMode,
-                Event.NO_SAVE_UI_REASON_NONE, shouldAdd);
-    }
-
-    @GuardedBy("mLock")
-    void logContextCommittedLocked(int sessionId, @Nullable Bundle clientState,
-            @Nullable ArrayList<String> selectedDatasets,
-            @Nullable ArraySet<String> ignoredDatasets,
-            @Nullable ArrayList<AutofillId> changedFieldIds,
-            @Nullable ArrayList<String> changedDatasetIds,
-            @Nullable ArrayList<AutofillId> manuallyFilledFieldIds,
-            @Nullable ArrayList<ArrayList<String>> manuallyFilledDatasetIds,
-            @Nullable ArrayList<AutofillId> detectedFieldIdsList,
-            @Nullable ArrayList<FieldClassification> detectedFieldClassificationsList,
+            @Nullable List<AutofillId> changedFieldIds,
+            @Nullable List<String> changedDatasetIds,
+            @Nullable List<AutofillId> manuallyFilledFieldIds,
+            @Nullable List<List<String>> manuallyFilledDatasetIds,
+            @Nullable List<AutofillId> detectedFieldIdsList,
+            @Nullable List<FieldClassification> detectedFieldClassificationsList,
             @NonNull ComponentName appComponentName, boolean compatMode,
             @NoSaveReason int saveDialogNotShowReason,
             boolean shouldAdd) {
@@ -1625,7 +1610,7 @@ final class AutofillManagerServiceImpl
     void forceRemoveAllSessionsLocked() {
         final int sessionCount = mSessions.size();
         if (sessionCount == 0) {
-            mUi.destroyAll(null, null, false);
+            mPresenter.destroyAllUi(null, null, false);
             return;
         }
 
@@ -1663,7 +1648,7 @@ final class AutofillManagerServiceImpl
     }
 
     @GuardedBy("mLock")
-    void listSessionsLocked(ArrayList<String> output) {
+    void listSessionsLocked(List<String> output) {
         final int numSessions = mSessions.size();
         if (numSessions <= 0) return;
 
@@ -1794,6 +1779,19 @@ final class AutofillManagerServiceImpl
         return mRemoteAugmentedAutofillService;
     }
 
+    @GuardedBy("mLock")
+    private void destroyRemoteAugmentedAutofillServiceLocked() {
+        if (mRemoteAugmentedAutofillService != null) {
+            if (sVerbose) {
+                Slog.v(TAG,
+                        "destroyRemoteAugmentedAutofillServiceLocked(): destroying remote service");
+            }
+            mRemoteAugmentedAutofillService.unbind();
+            mRemoteAugmentedAutofillService = null;
+            mRemoteAugmentedAutofillServiceInfo = null;
+        }
+    }
+
     /**
      * Called when the {@link AutofillManagerService#mAugmentedAutofillResolver}
      * changed (among other places).
@@ -1801,14 +1799,8 @@ final class AutofillManagerServiceImpl
     void updateRemoteAugmentedAutofillService() {
         synchronized (mLock) {
             if (mRemoteAugmentedAutofillService != null) {
-                if (sVerbose) {
-                    Slog.v(TAG, "updateRemoteAugmentedAutofillService(): "
-                            + "destroying old remote service");
-                }
                 forceRemoveForAugmentedOnlySessionsLocked();
-                mRemoteAugmentedAutofillService.unbind();
-                mRemoteAugmentedAutofillService = null;
-                mRemoteAugmentedAutofillServiceInfo = null;
+                destroyRemoteAugmentedAutofillServiceLocked();
                 resetAugmentedAutofillWhitelistLocked();
             }
 
@@ -2195,6 +2187,29 @@ final class AutofillManagerServiceImpl
         return mRemoteFieldClassificationService;
     }
 
+    @GuardedBy("mLock")
+    void terminateSessionsOnDisplayLocked(int displayId) {
+        if (sDebug) {
+            Slog.d(TAG, "terminateSessionsOnDisplayLocked() for display " + displayId);
+        }
+
+        final int sessionCount = mSessions.size();
+        for (int i = sessionCount - 1; i >= 0; i--) {
+            final Session session = mSessions.valueAt(i);
+            if (session == null) continue;
+
+            final int sessionDisplayId = mActivityTaskManagerInternal.getDisplayId(
+                    session.getActivityTokenLocked());
+
+            if (sessionDisplayId == displayId) {
+                if (sDebug) {
+                    Slog.d(TAG, "Terminating session " + session.id
+                            + " on display " + displayId + " due to display restriction.");
+                }
+                session.forceRemoveFromServiceLocked();
+            }
+        }
+    }
 
     public boolean isPccClassificationEnabled() {
         boolean result = isPccClassificationEnabledInternal();

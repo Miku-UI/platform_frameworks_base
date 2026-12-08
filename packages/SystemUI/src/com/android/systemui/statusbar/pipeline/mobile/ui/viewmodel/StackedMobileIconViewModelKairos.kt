@@ -19,7 +19,6 @@ package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 import android.content.Context
 import androidx.compose.runtime.getValue
 import com.android.systemui.activateIn
-import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.kairos.KairosNetwork
 import com.android.systemui.kairos.State as KairosState
 import com.android.systemui.kairos.combine
@@ -30,7 +29,7 @@ import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.connectivity.ui.MobileContextProvider
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.DualSim
-import com.android.systemui.statusbar.pipeline.mobile.ui.model.MobileContentDescription
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.NetworkType
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.tryParseDualSim
 import com.android.systemui.util.composable.kairos.hydratedComposeStateOf
 import com.android.systemui.util.lifecycle.kairos.kairosBuilder
@@ -46,7 +45,7 @@ constructor(
     private val kairosNetwork: KairosNetwork,
 ) : StackedMobileIconViewModel, ExclusiveActivatable() {
 
-    private val builder = kairosBuilder()
+    private val builder = kairosBuilder("StackedMobileIconViewModelKairos")
 
     private val isStackable: Boolean by
         builder.hydratedComposeStateOf(
@@ -78,16 +77,34 @@ constructor(
         builder.hydratedComposeStateOf(
             "StackedMobileIconViewModelKairos.contentDescription",
             iconList.flatMap { icons ->
-                icons
-                    .map { it.contentDescription }
-                    .combine { contentDescriptions ->
-                        tryParseContentDescriptions(contentDescriptions)
+                if (icons.size != 2) {
+                    return@flatMap stateOf(null)
+                }
+                val primaryComponents =
+                    icons.firstOrNull()?.contentDescriptionComponents ?: stateOf(null)
+                val secondaryComponents =
+                    icons.getOrNull(1)?.contentDescriptionComponents ?: stateOf(null)
+                combine(primaryComponents, secondaryComponents) { comp1, comp2 ->
+                    val str1 =
+                        comp1
+                            ?.toMobileContentDescriptionForStackedIcons()
+                            ?.loadContentDescription(context)
+                    val str2 =
+                        comp2
+                            ?.toMobileContentDescriptionForStackedIcons()
+                            ?.loadContentDescription(context)
+
+                    if (str1 != null && str2 != null) {
+                        "$str1. $str2"
+                    } else {
+                        null
                     }
+                }
             },
             initialValue = null,
         )
 
-    override val networkTypeIcon: Icon.Resource? by
+    override val networkTypeIcon: NetworkType? by
         builder.hydratedComposeStateOf(
             "StackedMobileIconViewModelKairos.networkTypeIcon",
             iconList.flatMap { icons -> icons.firstOrNull()?.networkTypeIcon ?: stateOf(null) },
@@ -147,14 +164,6 @@ constructor(
 
     override suspend fun onActivated() {
         builder.activateIn(kairosNetwork)
-    }
-
-    private fun tryParseContentDescriptions(
-        contentDescriptions: List<MobileContentDescription?>
-    ): String? {
-        if (contentDescriptions.size != 2 || null in contentDescriptions) return null
-
-        return contentDescriptions.joinToString(" ") { it?.loadContentDescription(context) ?: "" }
     }
 
     @AssistedFactory

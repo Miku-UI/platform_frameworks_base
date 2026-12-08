@@ -16,6 +16,7 @@
 
 package com.android.settingslib;
 
+import static android.app.supervision.flags.Flags.FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES;
 import static android.security.advancedprotection.AdvancedProtectionManager.ADVANCED_PROTECTION_SYSTEM_ENTITY;
 
 import static com.android.settingslib.RestrictedLockUtils.EnforcedAdmin.createDefaultEnforcedAdminWithRestriction;
@@ -30,19 +31,24 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import android.app.Application;
 import android.app.admin.Authority;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyResourcesManager;
 import android.app.admin.DpcAuthority;
 import android.app.admin.EnforcingAdmin;
+import android.app.admin.PolicyEnforcementInfo;
 import android.app.admin.SystemAuthority;
 import android.app.admin.flags.Flags;
 import android.app.ecm.EnhancedConfirmationManager;
+import android.app.supervision.SupervisionManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Looper;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.View;
@@ -61,6 +67,8 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.shadows.ShadowApplication;
 
 @RunWith(RobolectricTestRunner.class)
 public class RestrictedSwitchPreferenceTest {
@@ -106,6 +114,9 @@ public class RestrictedSwitchPreferenceTest {
 
     @After
     public void tearDown() throws Exception {
+        if (mPreference != null) {
+            mPreference.onDetached();
+        }
         mMockCloseable.close();
     }
 
@@ -219,4 +230,158 @@ public class RestrictedSwitchPreferenceTest {
 
         assertThat(mPreference.getSummary().toString()).isEqualTo("test");
     }
+
+    @Test
+    public void setUserRestriction_notEnforced_preferenceRemainsEnabled() {
+        // Set a user restriction that is not currently enforced
+        mPreference.setUserRestriction("test_restriction");
+
+        // Verify the observable state reflects that the preference is still enabled
+        assertThat(mPreference.isEnabled()).isTrue();
+        assertThat(mPreference.isDisabledByAdmin()).isFalse();
+    }
+
+    @Test
+    public void checkRestrictionAndSetDisabled_notEnforced_preferenceRemainsEnabled() {
+        // Check a user restriction that is not currently enforced
+        mPreference.checkRestrictionAndSetDisabled("test_restriction");
+
+        // Verify the observable state reflects that the preference is still enabled
+        assertThat(mPreference.isEnabled()).isTrue();
+        assertThat(mPreference.isDisabledByAdmin()).isFalse();
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES)
+    public void onBindViewHolder_supervisionEnabled_addsSupervisionIcon() {
+        SupervisionManager mockSupervisionManager = mock(SupervisionManager.class);
+        doReturn(mockSupervisionManager).when(mContext).getSystemService(SupervisionManager.class);
+        when(mockSupervisionManager.isSupervisionEnabled()).thenReturn(true);
+
+        mPreference.setUserRestriction(UserManager.DISALLOW_FACTORY_RESET);
+        mPreference.onBindViewHolder(mViewHolder);
+
+        ViewGroup widgetFrame = (ViewGroup) mViewHolder.findViewById(android.R.id.widget_frame);
+        assertThat(widgetFrame.getVisibility()).isEqualTo(View.VISIBLE);
+
+        View supervisionIcon = widgetFrame.findViewWithTag(
+                RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+        assertThat(supervisionIcon).isNotNull();
+        assertThat(supervisionIcon.getVisibility()).isEqualTo(View.VISIBLE);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES)
+    public void onBindViewHolder_supervisionDisabled_removesSupervisionIcon() {
+        SupervisionManager mockSupervisionManager = mock(SupervisionManager.class);
+        doReturn(mockSupervisionManager).when(mContext).getSystemService(SupervisionManager.class);
+        when(mockSupervisionManager.isSupervisionEnabled()).thenReturn(false);
+
+        mPreference.setUserRestriction(UserManager.DISALLOW_FACTORY_RESET);
+        mPreference.onBindViewHolder(mViewHolder);
+
+        ViewGroup widgetFrame = (ViewGroup) mViewHolder.findViewById(android.R.id.widget_frame);
+        View supervisionIcon = widgetFrame.findViewWithTag(
+                RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+        assertThat(supervisionIcon).isNull();
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_POLICY_TRANSPARENCY_REFACTOR_ENABLED,
+            FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES
+    })
+    public void userRestrictionUpdateRegistryLifecycle() {
+        Intent intent = new Intent(UserManager.ACTION_USER_RESTRICTIONS_CHANGED);
+        ShadowApplication shadowApplication =
+                Shadows.shadowOf((Application) mContext.getApplicationContext());
+
+        // 1. Verify initially no receiver is registered
+        assertThat(shadowApplication.getReceiversForIntent(intent)).isEmpty();
+
+        // 2. Attach preference -> Verify receiver gets registered
+        mPreference.onAttached();
+        assertThat(shadowApplication.getReceiversForIntent(intent)).isNotEmpty();
+
+        // 3. Detach preference -> Verify receiver gets unregistered
+        mPreference.onDetached();
+        assertThat(shadowApplication.getReceiversForIntent(intent)).isEmpty();
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_POLICY_TRANSPARENCY_REFACTOR_ENABLED,
+            FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES
+    })
+    public void broadcastUserRestrictionRefresh_updatesIcon() {
+        mPreference.onAttached();
+
+        final String restriction = UserManager.DISALLOW_FACTORY_RESET;
+        mPreference.setUserRestriction(restriction);
+
+        // Bind initially - icon should not be present
+        mPreference.onBindViewHolder(mViewHolder);
+        ViewGroup widgetFrame = (ViewGroup) mViewHolder.findViewById(android.R.id.widget_frame);
+        View initialIcon = widgetFrame.findViewWithTag(
+                RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+        assertThat(initialIcon).isNull();
+
+        // Mock SupervisionManager
+        SupervisionManager mockSupervisionManager = mock(SupervisionManager.class);
+        doReturn(mockSupervisionManager).when(mContext)
+                .getSystemService(SupervisionManager.class);
+        when(mockSupervisionManager.isSupervisionEnabled()).thenReturn(true);
+
+        UserManager userManager = mContext.getSystemService(UserManager.class);
+        Shadows.shadowOf(userManager).setUserRestriction(
+                UserHandle.of(UserHandle.myUserId()), restriction, true);
+
+        // Send broadcast and idle looper
+        mContext.sendBroadcast(new Intent(UserManager.ACTION_USER_RESTRICTIONS_CHANGED));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        // Bind again and verify the supervision icon is added and visible
+        mPreference.onBindViewHolder(mViewHolder);
+        View supervisionIcon = widgetFrame.findViewWithTag(
+                RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+        assertThat(supervisionIcon).isNotNull();
+        assertThat(supervisionIcon.getVisibility()).isEqualTo(View.VISIBLE);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_TRANSPARENCY_REFACTOR_ENABLED,
+        FLAG_ENABLE_SUPERVISION_SETTINGS_SESSION_UPDATES
+    })
+    public void setSupervisionOverridable_updatesDisableState() {
+        SupervisionManager mockSupervisionManager = mock(SupervisionManager.class);
+        doReturn(mockSupervisionManager).when(mContext).getSystemService(SupervisionManager.class);
+        when(mockSupervisionManager.isSupervisionEnabled()).thenReturn(true);
+
+        EnforcingAdmin supervisionAdmin =
+                new EnforcingAdmin(
+                        "pkg.test",
+                        new SystemAuthority(SupervisionManager.SUPERVISION_SYSTEM_ENTITY),
+                        UserHandle.of(UserHandle.myUserId()),
+                        new ComponentName("admin", "adminclass"));
+        PolicyEnforcementInfo mockInfo = mock(PolicyEnforcementInfo.class);
+        when(mockInfo.isOnlyEnforcedBySupervisionSystemEntity()).thenReturn(true);
+        when(mockInfo.isOnlyEnforcedBySupervision()).thenReturn(true);
+        when(mDevicePolicyManager.getEnforcingAdminsForPolicy(any(), anyInt()))
+                .thenReturn(mockInfo);
+
+        mPreference.setSupervisionOverridable(false);
+        mPreference.checkRestrictionAndSetDisabled(
+                UserManager.DISALLOW_ADD_USER, UserHandle.myUserId());
+        mPreference.setDisabledByAdmin(supervisionAdmin);
+        assertThat(mPreference.isDisabledByAdmin()).isTrue();
+
+        mPreference.setSupervisionOverridable(true);
+        assertThat(mPreference.isDisabledByAdmin()).isFalse();
+
+        mPreference.setSupervisionOverridable(false);
+        assertThat(mPreference.isDisabledByAdmin()).isTrue();
+    }
 }
+
+

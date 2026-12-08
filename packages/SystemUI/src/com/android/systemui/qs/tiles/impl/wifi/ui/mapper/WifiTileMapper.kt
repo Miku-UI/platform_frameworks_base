@@ -18,8 +18,10 @@ package com.android.systemui.qs.tiles.impl.wifi.ui.mapper
 
 import android.content.Context
 import android.content.res.Resources
+import android.widget.Button
 import android.widget.Switch
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -40,24 +42,28 @@ constructor(
     override fun map(config: QSTileConfig, data: WifiTileModel): QSTileState =
         QSTileState.build(resources, theme, config.uiConfig) {
             label = resources.getString(R.string.quick_settings_wifi_label)
-            expandedAccessibilityClass = Switch::class
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                expandedAccessibilityClass = Button::class
+            } else {
+                expandedAccessibilityClass = Switch::class
+            }
 
-            secondaryLabel =
-                if (data.secondaryLabel != null) {
-                    data.secondaryLabel
-                } else {
-                    null
-                }
+            secondaryLabel = data.secondaryLabel
 
-            stateDescription = secondaryLabel
-            contentDescription = "$label,$secondaryLabel"
+            if (!QsTilesAccessibilityImprovements.isEnabled) {
+                stateDescription = secondaryLabel
+            }
+            contentDescription = "$label, $secondaryLabel"
+            val iconResId = data.icon.resId
 
-            icon =
-                Icon.Loaded(
-                    resources.getDrawable(data.icon.resId, theme),
-                    contentDescription = null,
-                    data.icon.resId,
-                )
+            if (iconResId != config.uiConfig.iconRes) {
+                icon =
+                    Icon.Loaded(
+                        resources.getDrawable(iconResId, theme),
+                        contentDescription = null,
+                        iconResId,
+                    )
+            }
 
             activationState =
                 if (data is WifiTileModel.Active) QSTileState.ActivationState.ACTIVE

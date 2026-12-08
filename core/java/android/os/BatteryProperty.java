@@ -15,6 +15,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -23,47 +24,47 @@ import android.os.Parcelable;
  * BatteryManager.getProperty()}
  */
 
-/**
- * @hide
- */
+@Hide
 public class BatteryProperty implements Parcelable {
     private long mValueLong;
     private String mValueString;
+    private boolean mValueBoolean;
 
-    /**
-     * @hide
-     */
+    @Hide
     public BatteryProperty() {
         mValueLong = Long.MIN_VALUE;
         mValueString = null;
+        mValueBoolean = false;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public long getLong() {
         return mValueLong;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public String getString() {
         return mValueString;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
+    public boolean getBoolean() {
+        return mValueBoolean;
+    }
+
+    @Hide
     public void setLong(long val) {
         mValueLong = val;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setString(String val) {
         mValueString = val;
+    }
+
+    @Hide
+    public void setBoolean(boolean val) {
+        mValueBoolean = val;
     }
 
     private BatteryProperty(Parcel p) {
@@ -73,11 +74,13 @@ public class BatteryProperty implements Parcelable {
     public void readFromParcel(Parcel p) {
         mValueLong = p.readLong();
         mValueString = p.readString8();
+        mValueBoolean = p.readBoolean();
     }
 
     public void writeToParcel(Parcel p, int flags) {
         p.writeLong(mValueLong);
         p.writeString8(mValueString);
+        p.writeBoolean(mValueBoolean);
     }
 
     public static final @android.annotation.NonNull Parcelable.Creator<BatteryProperty> CREATOR

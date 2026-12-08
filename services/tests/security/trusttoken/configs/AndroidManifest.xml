@@ -17,9 +17,21 @@
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="com.android.server.security.trusttoken">
+
+    <!-- Need to have external storage permissions to write Perfetto traces. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+
     <application android:debuggable="true">
         <service
             android:name=".MockTrustTokenService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.security.trusttoken.TrustTokenService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".NullTrustTokenService"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.security.trusttoken.TrustTokenService" />
@@ -29,6 +41,4 @@
     <instrumentation android:name="androidx.test.runner.AndroidJUnitRunner"
          android:targetPackage="com.android.server.security.trusttoken"
          android:label="TrustToken Tests"/>
-    <uses-permission android:name="android.permission.ACQUIRE_VERIFIED_DEVICE_TOKEN"/>
-    <uses-permission android:name="android.permission.SIGN_WITH_TRUST_TOKEN"/>
 </manifest>

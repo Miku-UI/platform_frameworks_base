@@ -16,7 +16,9 @@
 
 package com.android.server.pm;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.content.ComponentName;
 import android.content.pm.ArchivedPackageParcel;
 import android.content.pm.DataLoaderParams;
@@ -28,11 +30,7 @@ import android.os.ShellCommand;
 import android.service.dataloader.DataLoaderService;
 import android.util.Slog;
 import android.util.SparseArray;
-
 import com.android.internal.annotations.VisibleForTesting;
-
-import libcore.io.IoUtils;
-
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
@@ -42,6 +40,7 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.concurrent.atomic.AtomicLong;
+import libcore.io.IoUtils;
 
 /**
  * Callback data loader for PackageManagerShellCommand installations.
@@ -120,7 +119,7 @@ public class PackageManagerShellCommandDataLoader extends DataLoaderService {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static class Metadata {
         /**
@@ -158,13 +157,13 @@ public class PackageManagerShellCommandDataLoader extends DataLoaderService {
             return new Metadata(STDIN, fileId);
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public static Metadata forLocalFile(String filePath) {
             return new Metadata(LOCAL_FILE, filePath, nextGlobalSalt().toString());
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public static Metadata forArchived(ArchivedPackageParcel archivedPackage) {
             return new Metadata(ARCHIVED, writeArchivedPackageParcel(archivedPackage), null);
@@ -192,7 +191,7 @@ public class PackageManagerShellCommandDataLoader extends DataLoaderService {
             this.mSalt = salt;
         }
 
-        static Metadata fromByteArray(byte[] bytes) throws IOException {
+        static Metadata fromByteArray(@Nullable byte[] bytes) throws IOException {
             if (bytes == null || bytes.length < 5) {
                 return null;
             }
@@ -220,7 +219,7 @@ public class PackageManagerShellCommandDataLoader extends DataLoaderService {
             return new Metadata(mode, data, salt);
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public byte[] toByteArray() {
             final byte[] result;

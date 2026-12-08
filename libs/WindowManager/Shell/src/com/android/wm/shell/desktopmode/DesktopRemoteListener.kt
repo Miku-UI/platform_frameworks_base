@@ -19,12 +19,12 @@ package com.android.wm.shell.desktopmode
 import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SingleInstanceRemoteListener
-import com.android.wm.shell.common.transition.TransitionStateHolder
 import com.android.wm.shell.dagger.DynamicOverride
 import com.android.wm.shell.dagger.WMSingleton
 import com.android.wm.shell.desktopmode.data.DesktopRepository.DeskChangeListener
 import com.android.wm.shell.desktopmode.data.DesktopRepository.VisibleTasksListener
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.recents.RecentsTransitionStateTracker
 import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.sysui.ShellController
 import javax.inject.Inject
@@ -37,12 +37,28 @@ constructor(
     @param:ShellMainThread private val mainExecutor: ShellExecutor,
     @param:DynamicOverride private val userRepositories: DesktopUserRepositories,
     private val shellController: ShellController,
-    private val transitionStateHolder: TransitionStateHolder,
+    private val recentsTransitionStateTracker: RecentsTransitionStateTracker,
 ) {
 
     private var remoteListener:
         SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>? =
         null
+    private lateinit var deskChangeListener: DeskChangeListener
+    private val visibleTasksListener: VisibleTasksListener =
+        object : VisibleTasksListener {
+            override fun onTasksVisibilityChanged(displayId: Int, visibleTasksCount: Int) {
+                // protolog:skip-transform
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "$TAG: onVisibilityChanged display=%d visible=%d",
+                    displayId,
+                    visibleTasksCount,
+                )
+                remoteListener?.call { l ->
+                    l.onTasksVisibilityChanged(displayId, visibleTasksCount)
+                }
+            }
+        }
 
     /**
      * Registers the remote listener to receive desktop mode transition callbacks.
@@ -51,27 +67,29 @@ constructor(
      */
     fun register(
         remoteDesktopTaskListener:
-            SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>
+            SingleInstanceRemoteListener<DesktopTasksController, IDesktopTaskListener>,
+        userId: Int,
     ) {
         remoteListener = remoteDesktopTaskListener
         if (!::deskChangeListener.isInitialized) deskChangeListener = createDeskChangeListener()
-        with(userRepositories.current) {
+        with(userRepositories.getProfile(userId)) {
             addDeskChangeListener(deskChangeListener, mainExecutor)
             addVisibleTasksListener(visibleTasksListener, mainExecutor)
         }
     }
 
     /** Unregisters the current remote listener and stops further callbacks. */
-    fun unregister() {
+    fun unregister(userId: Int) {
+        val repository = userRepositories.getProfile(userId)
         if (::deskChangeListener.isInitialized) {
-            userRepositories.current.removeDeskChangeListener(deskChangeListener)
+            repository.removeDeskChangeListener(deskChangeListener)
         } else {
             ProtoLog.v(
                 WM_SHELL_DESKTOP_MODE,
-                "$TAG: unregister() invoked with uninitialized deskChangeListener",
+                "unregister() invoked with uninitialized deskChangeListener",
             )
         }
-        userRepositories.current.removeVisibleTasksListener(visibleTasksListener)
+        repository.removeVisibleTasksListener(visibleTasksListener)
         remoteListener = null
     }
 
@@ -83,7 +101,7 @@ constructor(
     fun onEnterDesktopModeTransitionStarted(transitionDuration: Int) {
         ProtoLog.v(
             WM_SHELL_DESKTOP_MODE,
-            "$TAG: onEnterDesktopModeTransitionStarted transitionTime=%d remoteListener running=%b",
+            "onEnterDesktopModeTransitionStarted transitionTime=%d remoteListener running=%b",
             transitionDuration,
             remoteListener != null,
         )
@@ -100,7 +118,7 @@ constructor(
     fun onExitDesktopModeTransitionStarted(transitionDuration: Int, shouldEndUpAtHome: Boolean) {
         ProtoLog.v(
             WM_SHELL_DESKTOP_MODE,
-            "$TAG: onExitDesktopModeTransitionStarted " +
+            "onExitDesktopModeTransitionStarted " +
                 "transitionTime=%d shouldEndUpAtHome=%b  remoteListener running=%b",
             transitionDuration,
             shouldEndUpAtHome,
@@ -118,7 +136,7 @@ constructor(
     fun onTaskbarCornerRoundingUpdate(hasTasksRequiringTaskbarRounding: Boolean, displayId: Int) {
         ProtoLog.v(
             WM_SHELL_DESKTOP_MODE,
-            "$TAG: onTaskbarCornerRoundingUpdate doesAnyTaskRequireTaskbarRounding=%b, displayId=%d",
+            "onTaskbarCornerRoundingUpdate doesAnyTaskRequireTaskbarRounding=%b, displayId=%d",
             hasTasksRequiringTaskbarRounding,
             displayId,
         )
@@ -128,14 +146,12 @@ constructor(
         }
     }
 
-    private lateinit var deskChangeListener: DeskChangeListener
-
     private fun createDeskChangeListener(): DeskChangeListener =
         object : DeskChangeListener {
             override fun onDeskAdded(displayId: Int, deskId: Int) {
                 ProtoLog.v(
                     WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onDeskAdded display=%d deskId=%d",
+                    "onDeskAdded display=%d deskId=%d",
                     displayId,
                     deskId,
                 )
@@ -145,7 +161,7 @@ constructor(
             override fun onDeskRemoved(displayId: Int, deskId: Int) {
                 ProtoLog.v(
                     WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onDeskRemoved display=%d deskId=%d",
+                    "onDeskRemoved display=%d deskId=%d",
                     displayId,
                     deskId,
                 )
@@ -159,7 +175,7 @@ constructor(
             ) {
                 ProtoLog.v(
                     WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onActiveDeskChanged display=%d new=%d old=%d",
+                    "onActiveDeskChanged display=%d new=%d old=%d",
                     displayId,
                     newActiveDeskId,
                     oldActiveDeskId,
@@ -169,10 +185,27 @@ constructor(
                 }
             }
 
+            override fun onDefaultDeskChanged(
+                displayId: Int,
+                newDefaultDeskId: Int,
+                oldDefaultDeskId: Int,
+            ) {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "onDefaultDeskChanged display=%d new=%d old=%d",
+                    displayId,
+                    newDefaultDeskId,
+                    oldDefaultDeskId,
+                )
+                remoteListener?.call { l ->
+                    l.onDefaultDeskChanged(displayId, newDefaultDeskId, oldDefaultDeskId)
+                }
+            }
+
             override fun onCanCreateDesksChanged(canCreateDesks: Boolean) {
                 ProtoLog.v(
                     WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onCanCreateDesksChanged canCreateDesks=%b",
+                    "onCanCreateDesksChanged canCreateDesks=%b",
                     canCreateDesks,
                 )
                 remoteListener?.call { l -> l.onCanCreateDesksChanged(canCreateDesks) }
@@ -180,31 +213,21 @@ constructor(
 
             override fun onTaskAppearingInDesk(taskId: Int, displayId: Int, deskId: Int) {
                 if (shellController.isOverviewVisible(displayId) != true) return
-                if (transitionStateHolder.isRecentsTransitionRunning() != false) return
+                if (
+                    recentsTransitionStateTracker
+                        .forDisplay(displayId)
+                        ?.isRecentsTransitionRunning() == true
+                )
+                    return
                 ProtoLog.v(
                     WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onTaskAppearingInDesk taskId=%d displayId=%d deskId=%d",
+                    "onTaskAppearingInDesk taskId=%d displayId=%d deskId=%d",
                     taskId,
                     displayId,
                     deskId,
                 )
                 remoteListener?.call { l ->
                     l.onTaskAppearingInDeskWithOverviewShowing(taskId, displayId, deskId)
-                }
-            }
-        }
-
-    private val visibleTasksListener: VisibleTasksListener =
-        object : VisibleTasksListener {
-            override fun onTasksVisibilityChanged(displayId: Int, visibleTasksCount: Int) {
-                ProtoLog.v(
-                    WM_SHELL_DESKTOP_MODE,
-                    "$TAG: onVisibilityChanged display=%d visible=%d",
-                    displayId,
-                    visibleTasksCount,
-                )
-                remoteListener?.call { l ->
-                    l.onTasksVisibilityChanged(displayId, visibleTasksCount)
                 }
             }
         }

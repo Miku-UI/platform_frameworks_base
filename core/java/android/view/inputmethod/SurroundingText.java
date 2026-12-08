@@ -16,6 +16,7 @@
 
 package android.view.inputmethod;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -28,6 +29,7 @@ import android.text.TextUtils;
  *
  * <p>This contains information about the text and the selection relative to the text. </p>
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class SurroundingText implements Parcelable {
     /**
      * The surrounding text around the cursor.
@@ -182,7 +184,7 @@ public final class SurroundingText implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     public boolean isEqualTo(@Nullable SurroundingText that) {
         if (that == null) return false;
         if (this == that) return true;

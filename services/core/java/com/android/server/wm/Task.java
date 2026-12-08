@@ -43,25 +43,6 @@ import static android.content.pm.ActivityInfo.RESIZE_MODE_FORCE_RESIZEABLE;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE_AND_PIPABLE_DEPRECATED;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.TITLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.USER_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.AFFINITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.BOUNDS;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.CREATED_BY_ORGANIZER;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.FILLS_PARENT;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.HAS_CHILD_PIP_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.LAST_NON_FULLSCREEN_BOUNDS;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.ORIG_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.REAL_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.RESIZE_MODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.RESUMED_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.ROOT_TASK_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.SURFACE_HEIGHT;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.SURFACE_WIDTH;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.TASK_FRAGMENT;
-import static android.internal.perfetto.protos.Windowmanagerservice.TaskProto.TASK_NAME;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.TASK;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.provider.Settings.Secure.USER_SETUP_COMPLETE;
 import static android.view.Display.DEFAULT_DISPLAY;
@@ -79,14 +60,33 @@ import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ADD_REMOVE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_LOCKTASK;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_PACKAGE_UPDATE;
-import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_RESIZE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_STATES;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_TASKS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.TITLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.USER_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.AFFINITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.BOUNDS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.CREATED_BY_ORGANIZER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.FILLS_PARENT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.HAS_CHILD_PIP_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.LAST_NON_FULLSCREEN_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.ORIG_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.REAL_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.RESIZE_MODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.RESUMED_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.ROOT_TASK_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.SURFACE_HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.SURFACE_WIDTH;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.TASK_FRAGMENT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto.TASK_NAME;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.TASK;
 import static com.android.server.wm.ActivityRecord.State.PAUSED;
 import static com.android.server.wm.ActivityRecord.State.PAUSING;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityRecord.State.STARTED;
 import static com.android.server.wm.ActivityRecord.TRANSFER_SPLASH_SCREEN_COPYING;
+import static com.android.server.wm.ActivityRecord.shouldSkipSavingToXml;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.DEBUG_RECENTS;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.DEBUG_SWITCH;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.DEBUG_TRANSITION;
@@ -112,6 +112,7 @@ import static com.android.server.wm.LockTaskController.LOCK_TASK_AUTH_PINNABLE;
 import static com.android.server.wm.WindowManagerDebugConfig.DEBUG_ROOT_TASK;
 import static com.android.server.wm.WindowManagerDebugConfig.DEBUG_TASK_MOVEMENT;
 import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
+import static com.android.wm.shell.Flags.enablePipOnAnyAppSwitch;
 
 import static java.lang.Integer.MAX_VALUE;
 
@@ -126,6 +127,7 @@ import android.app.ActivityManager.TaskDescription;
 import android.app.ActivityOptions;
 import android.app.ActivityTaskManager;
 import android.app.AppGlobals;
+import android.app.ApplicationExitInfo;
 import android.app.IActivityController;
 import android.app.PictureInPictureParams;
 import android.app.TaskInfo;
@@ -143,7 +145,6 @@ import android.content.res.Configuration;
 import android.graphics.Matrix;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.internal.perfetto.protos.Windowmanagerservice.TaskProto;
 import android.os.Binder;
 import android.os.Debug;
 import android.os.Handler;
@@ -157,6 +158,8 @@ import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.voice.IVoiceInteractionSession;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.BoostFramework;
 import android.util.DisplayMetrics;
 import android.util.Slog;
@@ -177,12 +180,12 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.IVoiceInteractor;
 import com.android.internal.protolog.ProtoLog;
+import com.android.internal.tracing.winscope.protos.Windowmanagerservice.TaskProto;
 import com.android.internal.util.XmlUtils;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.Watchdog;
 import com.android.server.am.ActivityManagerService;
-import com.android.server.am.AppTimeTracker;
 import com.android.server.uri.NeededUriGrants;
 import com.android.window.flags.Flags;
 
@@ -206,6 +209,7 @@ import java.util.function.Predicate;
  * can also be an entity that showing in the Recents Screen for a job that user interacted with.
  * A {@link Task} can also contain other {@link Task}s.
  */
+@TrackedType(entryPointProto = TASK, parentProto = TASK_FRAGMENT)
 class Task extends TaskFragment {
     private static final String TAG = TAG_WITH_CLASS_NAME ? "Task" : TAG_ATM;
     private static final String TAG_RECENTS = TAG + POSTFIX_RECENTS;
@@ -303,14 +307,10 @@ class Task extends TaskFragment {
      */
     boolean mIsEffectivelySystemApp;
 
-    /**
-     * Whether the new Tasks that are started from this Task should be a Bubble.
-     * Note: this should be migrated to a more hierarchical approach in the long-term.
-     */
-    boolean mLaunchNextToBubble;
 
     int mCurrentUser;
 
+    @TrackedField(proto = AFFINITY)
     String affinity;        // The affinity name for this task, or null; may change identity.
     String rootAffinity;    // Initial base affinity, or null; does not change from initial root.
     String mWindowLayoutAffinity; // Launch param affinity of this task or null. Used when saving
@@ -383,6 +383,9 @@ class Task extends TaskFragment {
      * components. This should only be set on a leaf task.
      */
     boolean mKillProcessesOnDestroyed;
+    int mRemovingReasonCode = ApplicationExitInfo.REASON_UNKNOWN;
+    int mRemovingSubReasonCode = ApplicationExitInfo.SUBREASON_UNKNOWN;
+    String mRemovingDescription = null;
 
     /** If original intent did not allow relinquishing task identity, save that information */
     private boolean mNeverRelinquishIdentity = true;
@@ -408,7 +411,7 @@ class Task extends TaskFragment {
     String mCallingFeatureId;
 
     // If the activity that started this task has caption insets excluded from its app bounds.
-    private boolean mIsCaptionInsetsExcluded;
+    private Boolean mIsCaptionInsetsExcluded;
 
     // The aspect ratio of the non-resizeable activity that started this task.
     private float mCompatAspectRatio = TaskInfo.PROPERTY_VALUE_UNSET;
@@ -416,6 +419,7 @@ class Task extends TaskFragment {
     // Last non-fullscreen bounds the task was launched in or resized to.
     // The information is persisted and used to determine the appropriate root task to launch the
     // task into on restore.
+    @TrackedField(proto = LAST_NON_FULLSCREEN_BOUNDS)
     Rect mLastNonFullscreenBounds = null;
 
     // A surface that is used by TaskFragmentOrganizer to place content on top of own activities and
@@ -423,18 +427,27 @@ class Task extends TaskFragment {
     @Nullable
     DecorSurfaceContainer mDecorSurfaceContainer;
 
+    // A surface that could intercept touches to avoid cross-Task passthrough. This is applied to
+    // non-organizer-created Task only and created when the first TaskFragment is added to the
+    // children of this Task.
+    @Nullable
+    TaskInputSink mTaskInputSink = null;
+
     static final int LAYER_RANK_INVISIBLE = -1;
     // Ranking (from top) of this task among all visible tasks. (-1 means it's not visible)
     // This number will be assigned when we evaluate OOM scores for all visible tasks.
     int mLayerRank = LAYER_RANK_INVISIBLE;
 
-    /** A 0~100 ratio to indicate the percentage of visible area on screen of a freeform task. */
-    int mNonOccludedFreeformAreaRatio;
+    /** A 0~100 ratio to indicate the percentage of visible area on screen of a free-resize task. */
+    int mFreeResizeVisibleAreaRatio;
 
     /* Unique identifier for this task. */
+    @TrackedField(proto = TaskProto.ID)
     final int mTaskId;
     // An optional name for this task
-    @Nullable String mName;
+    @Nullable
+    @TrackedField(proto = TASK_NAME)
+    String mName;
     /* User for which this task was created. */
     // TODO: Make final
     int mUserId;
@@ -450,6 +463,7 @@ class Task extends TaskFragment {
 
     // Resize mode of the task. See {@link ActivityInfo#resizeMode}
     // Based on the {@link ActivityInfo#resizeMode} of the root activity.
+    @TrackedField(proto = RESIZE_MODE)
     int mResizeMode;
 
     // Whether or not this task and its activities support PiP. Based on the
@@ -692,6 +706,8 @@ class Task extends TaskFragment {
     /** @see #isInteractive() */
     private boolean mIsInteractive;
 
+    private boolean mCanLeafTasksResizeFreely;
+
     private Task(ActivityTaskManagerService atmService, int taskId, Intent intent,
             Intent affinityIntent, String affinity, String rootAffinity,
             ComponentName realActivity, ComponentName origActivity, boolean rootWasReset,
@@ -757,14 +773,22 @@ class Task extends TaskFragment {
         mDeferTaskAppear = deferTaskAppear;
         mRemoveWithTaskOrganizer = removeWithTaskOrganizer;
         mIsVisibilityBarrier = isVisibilityBarrier;
+        if (Flags.enablePerContainerVisibilityBarrier() && mIsVisibilityBarrier) {
+            setFocusable(false);
+        }
         mIsTrimmableFromRecents = true;
         mIsForceOpaque = isForceOpaque;
         mShouldIgnoreInsets = shouldIgnoreInsets;
         mDisableAppCompatRoundedCorners = disableAppCompatRoundedCorners;
         EventLogTags.writeWmTaskCreated(mTaskId);
+
+        if (mWmService.mAppLockController != null) {
+            mWmService.mAppLockController.registerTask(this);
+        }
     }
 
-    static Task fromWindowContainerToken(WindowContainerToken token) {
+    @Nullable
+    static Task fromWindowContainerToken(@Nullable WindowContainerToken token) {
         if (token == null) return null;
         return fromBinder(token.asBinder()).asTask();
     }
@@ -849,7 +873,10 @@ class Task extends TaskFragment {
         updateTaskDescription();
     }
 
-    boolean resize(Rect bounds, int resizeMode, boolean preserveWindow) {
+    /**
+     * Resizes the task to the given bounds with a specified resize mode.
+     */
+    void resize(Rect bounds, int resizeMode, boolean preserveWindow) {
         mAtmService.deferWindowLayout();
 
         try {
@@ -864,7 +891,7 @@ class Task extends TaskFragment {
                     // re-restore the task so it can have the proper root task association.
                     mTaskSupervisor.restoreRecentTaskLocked(this, null, !ON_TOP);
                 }
-                return true;
+                return;
             }
 
             if (!canResizeToBounds(bounds)) {
@@ -899,9 +926,7 @@ class Task extends TaskFragment {
                 }
             }
             saveLaunchingStateIfNeeded();
-
             Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-            return kept;
         } finally {
             mAtmService.continueWindowLayout();
         }
@@ -985,8 +1010,8 @@ class Task extends TaskFragment {
         }
 
         // TODO: Handle incorrect request to move before the actual move, not after.
-        supervisor.handleNonResizableTaskIfNeeded(this, preferredRootTask.getWindowingMode(),
-                mRootWindowContainer.getDefaultTaskDisplayArea(), toRootTask);
+        supervisor.handleNonResizableTaskIfNeeded(this,
+                mRootWindowContainer.getDefaultTaskDisplayArea());
 
         return (preferredRootTask == toRootTask);
     }
@@ -1025,15 +1050,12 @@ class Task extends TaskFragment {
             mCallingPackage = r.launchedFromPackage;
             mCallingFeatureId = r.launchedFromFeatureId;
             setIntent(intent != null ? intent : r.intent, info != null ? info : r.info);
-            updateForceResizeOverrides(r);
-            mIsCaptionInsetsExcluded = r.mAppCompatController.getSandboxingPolicy()
-                    .isCaptionExcludedFromAppBounds(isResizeable());
-            final AppCompatDisplayInsets compatInsets = r.getAppCompatDisplayInsets();
-            if (compatInsets != null) {
-                mCompatAspectRatio = compatInsets.mAspectRatio;
-            } else {
-                mCompatAspectRatio = TaskInfo.PROPERTY_VALUE_UNSET;
+            if (!Flags.updateAppCompatPropertiesOnRootChangeBugfix()) {
+                updateAppCompatProperties(r, true /* forceUpdate */);
             }
+        }
+        if (Flags.updateAppCompatPropertiesOnRootChangeBugfix() && r != null) {
+            updateAppCompatProperties(r, updateIdentity);
         }
         setLockTaskAuth(r);
     }
@@ -1095,7 +1117,14 @@ class Task extends TaskFragment {
             // task as having a true root activity.
             rootWasReset = true;
         }
+        final int oldUserId = mUserId;
         mUserId = UserHandle.getUserId(info.getUid());
+
+        if (Flags.restoreTaskStatePerDisplay()) {
+            if (oldUserId != mUserId) {
+                getRootTask().updateBgUserVisibleTaskTracking(oldUserId);
+            }
+        }
         if (android.security.Flags.appLockCore() && realActivity != null) {
             mRealActivityAppLockEnabled =
                     mAtmService.getPackageManagerInternalLocked().isPackageAppLockEnabled(
@@ -1159,13 +1188,7 @@ class Task extends TaskFragment {
             complexMinHeight = INVALID_MIN_SIZE;
         }
 
-        if (!Flags.runtimeDensityResolutionForWindowLayoutBugfix() && mMinWidth == minWidth
-                && mMinHeight == minHeight) {
-            return false;
-        }
-
-        if (Flags.runtimeDensityResolutionForWindowLayoutBugfix()
-                && mComplexMinWidth == complexMinWidth && mComplexMinHeight == complexMinHeight) {
+        if (mComplexMinWidth == complexMinWidth && mComplexMinHeight == complexMinHeight) {
             return false;
         }
 
@@ -1239,6 +1262,9 @@ class Task extends TaskFragment {
             cleanUpResourcesForDestroy(oldParent);
         }
 
+        mRootWindowContainer.mTaskRestorationController.onTaskParentChanged(
+                this, oldParent, newParent);
+
         if (display != null) {
             // TODO(b/168037178): Chat with the erosky@ of this code to see if this really makes
             //                    sense here...
@@ -1269,17 +1295,11 @@ class Task extends TaskFragment {
                 oldParentTask.updateTaskDescription();
             }
 
-            if (newParent == null || !newParent.inPinnedWindowingMode()) {
-                if (oldParent.inPinnedWindowingMode()) {
-                    // Notify if a task from the root pinned task is being removed
-                    // (or moved depending on the mode).
-                    mRootWindowContainer.notifyActivityPipModeChanged(this, null);
-                } else if (inPinnedWindowingMode()) {
-                    // The task in pinned mode is removed, even though the old parent was not pinned
-                    // The task was most likely force killed or crashed
-                    Slog.e(TAG, "Pinned task is removed t=" + this);
-                    mRootWindowContainer.notifyActivityPipModeChanged(this, null);
-                }
+            if (newParent == null && inPinnedWindowingMode()) {
+                // The task in pinned mode is removed, the task was most likely force killed or
+                // crashed
+                Slog.e(TAG, "Pinned task is removed t=" + this);
+                mRootWindowContainer.notifyActivityPipModeChanged(this, null);
             }
         }
 
@@ -1306,18 +1326,6 @@ class Task extends TaskFragment {
         // First time we are adding the task to the system.
         if (oldParent == null && newParent != null) {
             setInitialBoundsIfNeeded();
-        }
-
-        if (!Flags.idempotentWctResolution()) {
-            // Clear the override bounds if any ancestor requested to.
-            if (!isOverrideBoundsAllowed()) {
-                setBounds(null);
-            }
-
-            // Clear the override windowingMode if any ancestor requested to.
-            if (!isOverrideWindowingModeAllowed()) {
-                setWindowingMode(WINDOWING_MODE_UNDEFINED);
-            }
         }
 
         mRootWindowContainer.updateUIDsPresentOnDisplay();
@@ -1364,25 +1372,24 @@ class Task extends TaskFragment {
 
     @Override
     void onResize() {
-        ProtoLog.v(WM_DEBUG_RESIZE, "onResize to %s on %s", getBounds(), this);
         super.onResize();
         mLeafTaskBoundsFromOptions = false;
-        onTaskBoundsChangedForFreeform();
+        onFreeResizeTaskBoundsChanged();
     }
 
     @Override
     void onMovedByResize() {
-        ProtoLog.v(WM_DEBUG_RESIZE, "onMovedByResize to %s on %s", getBounds(), this);
         super.onMovedByResize();
         mLeafTaskBoundsFromOptions = false;
-        onTaskBoundsChangedForFreeform();
+        onFreeResizeTaskBoundsChanged();
     }
 
-    private void onTaskBoundsChangedForFreeform() {
-        if (!isVisibleRequested() || !inFreeformWindowingMode()) {
+    private void onFreeResizeTaskBoundsChanged() {
+        if (!isVisibleRequested() || !canResizeFreely()) {
             return;
         }
 
+        // TODO(b/410687864): Check persistTaskBounds() capability here.
         mAtmService.notifyTaskPersisterLocked(this, false /* flush */);
 
         mRootWindowContainer.invalidateTaskLayersAndUpdateOomAdjIfNeeded();
@@ -1490,8 +1497,13 @@ class Task extends TaskFragment {
             mLastTimeMoved = System.currentTimeMillis();
         }
         if (toTop && inRecents) {
-            // If task is in recents, ensure it is at the top
-            mTaskSupervisor.mRecentTasks.add(this);
+            if (enablePipOnAnyAppSwitch() && inPinnedWindowingMode()) {
+                // Do not update the Task that is going to PiP mode upon task switch, which would
+                // alter the order of this Task in Recents.
+            } else {
+                // If task is in recents, ensure it is at the top
+                mTaskSupervisor.mRecentTasks.add(this);
+            }
         }
     }
 
@@ -1653,6 +1665,11 @@ class Task extends TaskFragment {
         // passed from Task constructor.
         final TaskFragment childTaskFrag = child.asTaskFragment();
         if (childTaskFrag != null && childTaskFrag.asTask() == null) {
+            if (!mCreatedByOrganizer && mTaskInputSink == null) {
+                // The TaskInputSink is created for the Task when the first TaskFragment is added
+                // to the Task's children and the Task is not created by an organizer.
+                mTaskInputSink = new TaskInputSink(this);
+            }
             if (childTaskFrag.mTaskFragmentOrganizerProcessName != null
                     && mTaskFragmentHostProcessName == null) {
                 mTaskFragmentHostUid = childTaskFrag.mTaskFragmentOrganizerUid;
@@ -1708,6 +1725,11 @@ class Task extends TaskFragment {
     }
 
     @Override
+    boolean shouldRemoveSelfOnLastChildRemoval() {
+        return !mReuseTask && super.shouldRemoveSelfOnLastChildRemoval();
+    }
+
+    @Override
     void removeChild(WindowContainer child) {
         removeChild(child, "removeChild");
     }
@@ -1757,7 +1779,7 @@ class Task extends TaskFragment {
                 mTaskSupervisor.removeTask(this, false /* killProcess */,
                         !REMOVE_FROM_RECENTS, reason);
             }
-        } else if (!mReuseTask && shouldRemoveSelfOnLastChildRemoval()) {
+        } else if (shouldRemoveSelfOnLastChildRemoval()) {
             reason += ", last child = " + r + " in " + this;
             removeIfPossible(reason);
         }
@@ -1996,10 +2018,6 @@ class Task extends TaskFragment {
                 lockTaskAuthToString());
     }
 
-    boolean supportsFreeform() {
-        return supportsFreeformInDisplayArea(getDisplayArea());
-    }
-
     /**
      * @return whether this task supports freeform multi-window if it is in the given
      *         {@link TaskDisplayArea}.
@@ -2032,8 +2050,9 @@ class Task extends TaskFragment {
      *         secondary display.
      */
     boolean canBeLaunchedOnDisplay(int displayId) {
-        return mTaskSupervisor.canPlaceEntityOnDisplay(displayId,
-                -1 /* don't check PID */, -1 /* don't check UID */, this);
+        return mAtmService.mDisplayLaunchPermissionChecker.canPlaceEntityOnDisplay(displayId,
+                -1 /* don't check PID */, -1 /* don't check UID */,
+                -1 /* don't check initiator UID */, this);
     }
 
     /**
@@ -2052,22 +2071,45 @@ class Task extends TaskFragment {
         final AppCompatResizeOverrides resizeOverrides = r.mAppCompatController
                 .getResizeOverrides();
         // Pass task's displayContent as activity's displayContent is not attached yet.
+        final boolean hasFullscreenOverride = Flags.usePreferredDisplayForAppCompatOnLaunchBugfix()
+                ? r.mAppCompatController.getAspectRatioOverrides().hasFullscreenOverride()
+                : r.mAppCompatController.getAspectRatioOverrides().hasFullscreenOverride(
+                        mDisplayContent);
         mForceResizeOverride = resizeOverrides.shouldOverrideForceResizeApp()
                 || r.isUniversalResizeable()
-                || r.mAppCompatController.getAspectRatioOverrides()
-                    .hasFullscreenOverride(mDisplayContent);
+                || hasFullscreenOverride;
         mForceNonResizeOverride = resizeOverrides.shouldOverrideForceNonResizeApp();
     }
 
+    private void updateAppCompatProperties(@NonNull ActivityRecord r, boolean forceUpdate) {
+        if (mIsCaptionInsetsExcluded != null  && !forceUpdate) {
+            return;
+        }
+        updateForceResizeOverrides(r);
+        mIsCaptionInsetsExcluded = r.mAppCompatController.getSandboxingPolicy()
+                .isCaptionExcludedFromAppBounds(isResizeable());
+        final AppCompatDisplayInsets compatInsets = r.getAppCompatDisplayInsets();
+        if (compatInsets != null) {
+            mCompatAspectRatio = compatInsets.mAspectRatio;
+        } else {
+            mCompatAspectRatio = TaskInfo.PROPERTY_VALUE_UNSET;
+        }
+    }
+
+    // TODO(b/410687864): investigate if we should just check whether a task canResizeFreely or
+    // selfMovable in ATMS#resizeTask.
     /**
      * Check that a given bounds matches the application requested orientation.
+     * Note that the check only applies for {@link #canResizeFreely()} tasks. If a task can not be
+     * resized freely. The behavior is handled by WM policy.
      *
      * @param bounds The bounds to be tested.
      * @return True if the requested bounds are okay for a resizing request.
      */
-    private boolean canResizeToBounds(Rect bounds) {
-        if (bounds == null || !inFreeformWindowingMode()) {
-            // Note: If not on the freeform workspace, we ignore the bounds.
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    boolean canResizeToBounds(@Nullable Rect bounds) {
+        if (bounds == null || !canResizeFreely()) {
+            // If the task doesn't support resize freely, we ignore the bound check.
             return true;
         }
         final boolean landscape = bounds.width() > bounds.height();
@@ -2114,17 +2156,12 @@ class Task extends TaskFragment {
         taskDescription.setMinWidth(getMinWidth());
         taskDescription.setMinHeight(getMinHeight());
         setTaskDescription(taskDescription);
-        final ActivityManager.RunningTaskInfo taskInfo;
-        if (com.android.window.flags.Flags.liteTaskDescriptionChanged()) {
-            // Only populate essential fields.
-            taskInfo = new ActivityManager.RunningTaskInfo();
-            taskInfo.taskId = mTaskId;
-            taskInfo.displayId = getDisplayId();
-            taskInfo.taskDescription = taskDescription;
-            taskInfo.token = mRemoteToken.toWindowContainerToken();
-        } else {
-            taskInfo = getTaskInfo();
-        }
+        // Only populate essential fields.
+        final ActivityManager.RunningTaskInfo taskInfo = new ActivityManager.RunningTaskInfo();
+        taskInfo.taskId = mTaskId;
+        taskInfo.displayId = getDisplayId();
+        taskInfo.taskDescription = taskDescription;
+        taskInfo.token = mRemoteToken.toWindowContainerToken();
         mAtmService.getTaskChangeNotificationController().notifyTaskDescriptionChanged(taskInfo);
 
         final WindowContainer parent = getParent();
@@ -2159,6 +2196,9 @@ class Task extends TaskFragment {
             }
             if (td.getBackgroundColor() == 0) {
                 td.setBackgroundColor(atd.getBackgroundColor());
+            }
+            if (td.getTopOpaqueBackgroundColor() == 0 && r.fillsParent()) {
+                td.setTopOpaqueBackgroundColor(atd.getBackgroundColor());
             }
             if (td.getStatusBarColor() == 0) {
                 td.setStatusBarColor(atd.getStatusBarColor());
@@ -2246,10 +2286,17 @@ class Task extends TaskFragment {
 
         final boolean pipChanging = wasInPictureInPicture != inPinnedWindowingMode();
         if (pipChanging) {
-            if (wasInPictureInPicture && com.android.window.flags.Flags.enableBubbleRootTask()) {
+            if (wasInPictureInPicture) {
                 notifyExitPipMode();
             }
             mTaskSupervisor.scheduleUpdatePictureInPictureModeIfNeeded(this, getRootTask());
+            if (com.android.graphics.surfaceflinger.flags.Flags.setClientDrawnCornerRadii()) {
+                SurfaceControl sc = getSurfaceControl();
+                if (sc != null && sc.isValid()) {
+                    getSyncTransaction().toggleClientDrawnRoundedCornersOpt(
+                            sc, !inPinnedWindowingMode());
+                }
+            }
         } else if (wasInMultiWindowMode != inMultiWindowMode()) {
             mTaskSupervisor.scheduleUpdateMultiWindowMode(this);
         }
@@ -2267,17 +2314,7 @@ class Task extends TaskFragment {
             }
         }
 
-        if (pipChanging && wasInPictureInPicture
-                && !mTransitionController.isShellTransitionsEnabled()) {
-            // If the top activity is changing from PiP to fullscreen with fixed rotation,
-            // clear the crop and rotation matrix of task because fixed rotation will handle
-            // the transformation on activity level. This also avoids flickering caused by the
-            // latency of fullscreen task organizer configuring the surface.
-            final ActivityRecord r = topRunningActivity();
-            if (r != null && mDisplayContent.isFixedRotationLaunchingApp(r)) {
-                resetSurfaceControlTransforms();
-            }
-        }
+
 
         saveLaunchingStateIfNeeded();
         final boolean taskOrgChanged = updateTaskOrganizerState();
@@ -2298,9 +2335,28 @@ class Task extends TaskFragment {
 
         // TaskDescription's minWidth/minHeight are derived from density-dependent values,
         // so they must be updated when density changes.
-        if (Flags.runtimeDensityResolutionForWindowLayoutBugfix()
-                && getConfiguration().densityDpi != prevDensityDpi) {
+        if (getConfiguration().densityDpi != prevDensityDpi) {
             updateTaskDescription();
+        }
+    }
+
+    /**
+     * Updates the background user visible task tracking when the task's identity (User ID or
+     * Activity Type) changes.
+     */
+    private void updateBgUserVisibleTaskTracking(int oldUserId) {
+        if (!isRootTask() || !isAttached()) {
+            return;
+        }
+        final TaskDisplayArea tda = getDisplayArea();
+        if (tda == null) {
+            return;
+        }
+
+        // Remove from old user if it was tracked.
+        if (oldUserId != UserHandle.USER_NULL) {
+            mRootWindowContainer.mTaskRestorationController.removeBgUserVisibleRootTask(
+                    oldUserId, tda.getDisplayId(), mTaskId);
         }
     }
 
@@ -2554,7 +2610,7 @@ class Task extends TaskFragment {
         // Apply crop to root tasks only and clear the crops of the descendant tasks.
         int width = 0;
         int height = 0;
-        if ((isRootTask() || !fillsParentBounds())
+        if ((isRootTask() || !matchParentBounds())
                 && !mTransitionController.mIsWaitingForDisplayEnabled) {
             final Rect taskBounds = getBounds();
             width = taskBounds.width();
@@ -2965,6 +3021,12 @@ class Task extends TaskFragment {
         if (task != null) {
             task.updateTaskMovement(toTop, position == POSITION_BOTTOM, position);
         }
+
+        if (!includingParents && Flags.taskPositionChildAtUpdateTopResumedActivity()) {
+            // Update the top resumed activity because the preferred top focusable task may be
+            // changed.
+            mAtmService.mTaskSupervisor.updateTopResumedActivityIfNeeded("positionChildTaskAt");
+        }
     }
 
     @Override
@@ -2991,12 +3053,23 @@ class Task extends TaskFragment {
         if (mDecorSurfaceContainer != null) {
             mDecorSurfaceContainer.release();
         }
+        if (mTaskInputSink != null) {
+            mTaskInputSink.releaseSurfaceControl();
+        }
 
         super.removeImmediately();
         mDisplayContent = null;
         // Reset in case the Task may be reused by apps.
         setHasBeenVisible(false);
         mRemoving = false;
+    }
+
+    /**
+     * Returns {@code true} if this task is in the process of being removed from the system.
+     * This can be used to skip unnecessary or redundant operations during teardown.
+     */
+    boolean isRemoving() {
+        return mRemoving;
     }
 
     // TODO: Consolidate this with Task.reparent()
@@ -3037,13 +3110,6 @@ class Task extends TaskFragment {
             return boundsChange;
         }
 
-        if (!Flags.idempotentWctResolution()) {
-            if (!isOverrideBoundsAllowed() && bounds != null && !bounds.isEmpty()) {
-                Slog.w(TAG, "Not allowed to set override bounds " + bounds + " for " + this);
-                return BOUNDS_CHANGE_NONE;
-            }
-        }
-
         final int boundsChange = super.setBounds(bounds);
         if (boundsChange != BOUNDS_CHANGE_NONE) {
             mLeafTaskBoundsFromOptions = fromActivityOptions && isLeafTask();
@@ -3066,6 +3132,12 @@ class Task extends TaskFragment {
             // Undefined activity types end up in a standard root task once the root task is
             // created on a display, so they should be considered compatible.
             activityType = ACTIVITY_TYPE_STANDARD;
+        }
+        if (Flags.skipIncompatibleRootTaskFromSource()
+                && windowingMode == WINDOWING_MODE_UNDEFINED) {
+            // Undefined windowing modes should be considered compatible, use the task's windowing
+            // mode for the following check.
+            windowingMode = this.getWindowingMode();
         }
         return super.isCompatible(windowingMode, activityType);
     }
@@ -3091,11 +3163,11 @@ class Task extends TaskFragment {
     }
 
     @Override
-    void onDisplayChanged(DisplayContent dc) {
+    void onDisplayChanged(@NonNull DisplayContent dc) {
         final int lastDisplayId = getDisplayId();
         super.onDisplayChanged(dc);
         if (isLeafTask()) {
-            final int displayId = (dc != null) ? dc.getDisplayId() : INVALID_DISPLAY;
+            final int displayId = dc.getDisplayId();
             //Send the callback when the task reparented to another display.
             if (lastDisplayId != displayId) {
                 mWmService.mAtmService.getTaskChangeNotificationController()
@@ -3109,27 +3181,84 @@ class Task extends TaskFragment {
     }
 
     boolean isResizeable() {
-        return isResizeable(/* checkPictureInPictureSupport */ true);
-    }
-
-    boolean isResizeable(boolean checkPictureInPictureSupport) {
         final boolean forceResizable = mAtmService.mForceResizableActivities
                 && getActivityType() == ACTIVITY_TYPE_STANDARD;
         if (forceResizable) return true;
         if (mForceNonResizeOverride) return false;
         return mForceResizeOverride || ActivityInfo.isResizeableMode(mResizeMode)
-                || (mSupportsPictureInPicture && checkPictureInPictureSupport);
+                || mSupportsPictureInPicture;
     }
 
     /**
-     * Tests if the orientation should be preserved upon user interactive resizig operations.
-
-     * @return true if orientation should not get changed upon resizing operation.
+     * Returns whether this task can resize freely.
      */
-    boolean preserveOrientationOnResize() {
-        return mResizeMode == RESIZE_MODE_FORCE_RESIZABLE_PORTRAIT_ONLY
-                || mResizeMode == RESIZE_MODE_FORCE_RESIZABLE_LANDSCAPE_ONLY
-                || mResizeMode == RESIZE_MODE_FORCE_RESIZABLE_PRESERVE_ORIENTATION;
+    boolean canResizeFreely() {
+        if (!Flags.freeformDeprecationEnabled()) {
+            return inFreeformWindowingMode();
+        }
+        if (getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
+            return false;
+        }
+        if (!isLeafTask()) {
+            return false;
+        }
+        final Task parentTask = getParent() != null ? getParent().asTask() : null;
+        final Task organizedParentTask = parentTask != null
+                ? parentTask.getCreatedByOrganizerTask() : null;
+        return organizedParentTask != null && organizedParentTask.mCanLeafTasksResizeFreely;
+    }
+
+    /**
+     * Sets whether the Task's child leaf tasks can resize freely.
+     */
+    void setCanLeafTasksResizeFreely(boolean canLeafTasksResizeFreely) {
+        mCanLeafTasksResizeFreely = canLeafTasksResizeFreely;
+    }
+
+    /**
+     * Returns whether this Task allows holding self-movable tasks.
+     * This Task must be a root Task created by organizer.
+     */
+    @Override
+    boolean canHoldSelfMovableTasks() {
+        return mCreatedByOrganizer && isRootTask();
+    }
+
+    /**
+     * Returns whether tasks inside this container are allowed to be moved.
+     */
+    @Override
+    boolean getIsTaskMoveAllowed() {
+        if (!Flags.freeformDeprecationEnabled()) {
+            return inFreeformWindowingMode();
+        }
+        return mCreatedByOrganizer && super.getIsTaskMoveAllowed();
+    }
+
+    /**
+     * Returns whether this task is self-movable.
+     * Only leaf tasks can be self-movable.
+     */
+    boolean isSelfMovable() {
+        final int selfMovable = getSelfMovable();
+        if (selfMovable == TaskInfo.SELF_MOVABLE_ALLOWED) {
+            return true;
+        }
+        if (selfMovable != TaskInfo.SELF_MOVABLE_DEFAULT) {
+            return false;
+        }
+        if (!Flags.freeformDeprecationEnabled()) {
+            return inFreeformWindowingMode();
+        }
+        if (getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
+            return false;
+        }
+        if (!isLeafTask()) {
+            return false;
+        }
+        final Task parentTask = getParent() != null ? getParent().asTask() : null;
+        final Task rootTask = parentTask != null ? parentTask.getRootTask() : null;
+        return rootTask != null && rootTask.getIsTaskMoveAllowed();
     }
 
     /**
@@ -3137,7 +3266,7 @@ class Task extends TaskFragment {
      * app bounds.
      */
     boolean getIsCaptionInsetsExcluded() {
-        return mIsCaptionInsetsExcluded;
+        return mIsCaptionInsetsExcluded != null && mIsCaptionInsetsExcluded;
     }
 
     /**
@@ -3201,6 +3330,12 @@ class Task extends TaskFragment {
     }
 
     boolean showForAllUsers() {
+        // Visibility barrier tasks do not host child activities, but must remain attached
+        // and active in WindowManager for all users to serve as the structural
+        // occlusion boundary.
+        if (Flags.enablePerContainerVisibilityBarrier() && isVisibilityBarrier()) {
+            return true;
+        }
         if (mChildren.isEmpty()) return false;
         final ActivityRecord r = getTopNonFinishingActivity();
         return r != null && r.mShowForAllUsers;
@@ -3226,6 +3361,7 @@ class Task extends TaskFragment {
         b.setEffectLayer().setMetadata(METADATA_TASK_ID, mTaskId);
         super.setInitialSurfaceControlProperties(b);
         getPendingTransaction().setSecure(mSurfaceControl, isSecure());
+        getPendingTransaction().setFocusGroup(mSurfaceControl, mTaskId);
     }
 
     /** Checking if self or its child tasks are animated by recents animation. */
@@ -3238,8 +3374,65 @@ class Task extends TaskFragment {
         return activity != null ? activity.findMainWindow() : null;
     }
 
+    @Override
+    ActivityRecord topRunningActivity(boolean focusableOnly) {
+        return topRunningActivity(null /* notTop */, focusableOnly);
+    }
+
+    /**
+     * Returns the top running activity in this task container.
+     * <p>
+     * Note: Returns {@code null} immediately if this Task {@link #isVisibilityBarrier()}.
+     * Top-to-bottom iteration halts if a {@link #isVisibilityBarrier()} child task is
+     * encountered, treating the barrier as a structural occlusion boundary and returning
+     * {@code null} to prevent activities below the barrier from being resumed or brought to top.
+     */
     ActivityRecord topRunningActivity(ActivityRecord notTop) {
-        return getActivity(r -> r != notTop && r.canBeTopRunning());
+        return topRunningActivity(notTop, false /* focusableOnly */);
+    }
+
+    ActivityRecord topRunningActivity(ActivityRecord notTop, boolean focusableOnly) {
+        final Predicate<ActivityRecord> predicate = r2 -> r2 != notTop && r2.canBeTopRunning()
+                && (!focusableOnly || r2.isFocusable());
+        return getActivity(predicate, true /* traverseTopToBottom */,
+                Flags.enablePerContainerVisibilityBarrier()
+                        /* ignoreSiblingsAfterVisibilityBarrier */);
+    }
+
+    /**
+     * Finds the first activity that matches the given predicate, optionally halting the
+     * top-to-bottom traversal if a visibility barrier is encountered.
+     */
+    ActivityRecord getActivity(Predicate<ActivityRecord> callback, boolean traverseTopToBottom,
+            boolean ignoreSiblingsAfterVisibilityBarrier) {
+        if (!ignoreSiblingsAfterVisibilityBarrier) {
+            return super.getActivity(callback, traverseTopToBottom);
+        }
+        if (traverseTopToBottom) {
+            if (isVisibilityBarrier()) {
+                return null;
+            }
+            for (int i = mChildren.size() - 1; i >= 0; --i) {
+                final WindowContainer<?> child = mChildren.get(i);
+                if (child.asTask() != null) {
+                    if (child.asTask().isVisibilityBarrier()) {
+                        return null; // Halt traversal for siblings below
+                    }
+                    final ActivityRecord r = child.asTask().getActivity(callback,
+                            true /* traverseTopToBottom */, ignoreSiblingsAfterVisibilityBarrier);
+                    if (r != null) {
+                        return r;
+                    }
+                } else {
+                    final ActivityRecord r = child.getActivity(callback, traverseTopToBottom);
+                    if (r != null) {
+                        return r;
+                    }
+                }
+            }
+            return null;
+        }
+        return super.getActivity(callback, traverseTopToBottom);
     }
 
     /**
@@ -3252,7 +3445,10 @@ class Task extends TaskFragment {
      * @return Returns the HistoryRecord of the next activity on the root task.
      */
     ActivityRecord topRunningActivity(IBinder token, int taskId) {
-        return getActivity(r -> isTopRunning(r, taskId, token));
+        final Predicate<ActivityRecord> predicate = r2 -> isTopRunning(r2, taskId, token);
+        return getActivity(predicate, true /* traverseTopToBottom */,
+                Flags.enablePerContainerVisibilityBarrier()
+                        /* ignoreSiblingsAfterVisibilityBarrier */);
     }
 
     private static boolean isTopRunning(ActivityRecord r, int taskId, IBinder notTop) {
@@ -3270,7 +3466,8 @@ class Task extends TaskFragment {
      * this activity.
      */
     ActivityRecord getTopVisibleActivity() {
-        return getActivity((r) -> !r.mIsExiting && r.isClientVisible() && r.isVisibleRequested());
+        return getActivity(
+                (r) -> !r.isRemovalRequested() && r.isClientVisible() && r.isVisibleRequested());
     }
 
     ActivityRecord getTopWaitSplashScreenActivity() {
@@ -3424,7 +3621,28 @@ class Task extends TaskFragment {
 
     @Override
     void updateSurfaceVisibility(SurfaceControl.Transaction t) {
-        t.setVisibility(mSurfaceControl, isVisible());
+        final boolean visible = isVisible();
+        if (!visible) {
+            final Transition collecting = mTransitionController.getCollectingTransition();
+            if (collecting != null && collecting.mChanges.containsKey(this)) {
+                // The caller (WindowAnimator) skips visibility updates for containers in a
+                // transition. However, if a descendant is being collected, this task is included
+                // in the transition's changes as an ancestor. Do not hide the task in case it has
+                // a visible child but the task visibility is not changed.
+                return;
+            }
+        }
+        t.setVisibility(mSurfaceControl, visible);
+    }
+
+    @Override
+    void prepareSurfaces() {
+        // Input sink surface is not a part of animation, so apply in a steady state
+        // (non-sync) with pending transaction.
+        if (mTaskInputSink != null && isVisible() && mSyncState == SYNC_STATE_NONE) {
+            mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
+        }
+        super.prepareSurfaces();
     }
 
     /**
@@ -3453,6 +3671,7 @@ class Task extends TaskFragment {
         info.userId = getUserId();
         info.taskId = mTaskId;
         info.effectiveUid = effectiveUid;
+        info.seqId = 0;
         info.displayId = getDisplayId();
         info.displayAreaFeatureId = tda != null ? tda.mFeatureId : FEATURE_UNDEFINED;
         final Intent baseIntent = getBaseIntent();
@@ -3512,8 +3731,13 @@ class Task extends TaskFragment {
         info.parentTaskId = parentTask != null && parentTask.mCreatedByOrganizer
                 ? parentTask.mTaskId
                 : INVALID_TASK_ID;
+        if (parentTask != null && parentTask.mCreatedByOrganizer) {
+            info.parentTaskHasNoContent = parentTask.getTopNonFinishingActivity() == null;
+        } else {
+            info.parentTaskHasNoContent = false;
+        }
         info.isFocused = isFocused();
-        info.isInteractive = Flags.allowDragAndDropWhenInteractiveBugfix() && isInteractive();
+        info.isInteractive = isInteractive();
         info.isVisible = hasVisibleChildren();
         info.isVisibleRequested = isVisibleRequested();
         info.isTopActivityNoDisplay = top != null && top.isNoDisplay();
@@ -3532,8 +3756,7 @@ class Task extends TaskFragment {
                         : WindowInsets.Type.defaultVisible();
         AppCompatUtils.fillAppCompatTaskInfo(this, info, top);
         info.topActivityMainWindowFrame = calculateTopActivityMainWindowFrameForTaskInfo(top);
-        // If new Tasks launched from this Task should be Bubble, this should also be a Bubble.
-        info.isAppBubble = mLaunchNextToBubble;
+
     }
 
     /**
@@ -3604,6 +3827,9 @@ class Task extends TaskFragment {
             info.topActivityInfo.applicationInfo.taskAffinity = "";
             info.topActivityInfo.applicationInfo.name = "";
             info.topActivityInfo.applicationInfo.packageName = "";
+            info.pictureInPictureParams = null;
+            info.mTopActivityLocusId = null;
+            info.taskDescription = new ActivityManager.TaskDescription();
         }
 
         if (task.effectiveUid != baseActivityUid) {
@@ -3699,6 +3925,34 @@ class Task extends TaskFragment {
     }
 
     @Override
+    boolean setVisibleRequested(boolean visible) {
+        final boolean previousVisibleRequested = isVisibleRequested();
+        if (!super.setVisibleRequested(visible)) return false;
+        if (Flags.collectChangeForPreviouslyVisibleTasks()
+                && !previousVisibleRequested
+                && visible
+                && isVisible()
+                && mTransitionController.isCollecting()) {
+            final Transition transition = mTransitionController.getCollectingTransition();
+            final Transition.ChangeInfo change = transition != null
+                    ? transition.mChanges.get(this) : null;
+            if (change != null
+                    && change.mVisible
+                    && change.mSnapshot == null
+                    && shouldStartChangeTransition(change.mWindowingMode, change.mAbsoluteBounds)) {
+                // This Task was already visible at the start of the collecting transition
+                // (tracked via ChangeInfo.mVisible) but was temporarily made not visible-requested
+                // (e.g. during a home transition dispatch) and experienced bounds or windowing mode
+                // changes before being requested visible again (e.g. during transition request
+                // handling). Capture and freeze its starting surface before client configuration
+                // updates occur.
+                mTransitionController.collectVisibleChange(this);
+            }
+        }
+        return true;
+    }
+
+    @Override
     protected boolean onChildVisibleRequestedChanged(@Nullable WindowContainer child) {
         if (!super.onChildVisibleRequestedChanged(child)) return false;
         sendTaskFragmentParentInfoChangedIfNeeded();
@@ -3707,6 +3961,9 @@ class Task extends TaskFragment {
             // ActivityRecord#setVisibleRequested will invoke onProcessActivityStateChanged
             // to update the change to WindowProcessController#mActivityStateFlags.
             mLayerRank = Task.LAYER_RANK_INVISIBLE;
+            // If the task is no longer visible requested, notify the controller to cancel
+            // any in-flight transition defer blocks that were waiting for this task.
+            sendTaskInvisibleRequestedIfNeeded();
         }
         return true;
     }
@@ -3719,7 +3976,18 @@ class Task extends TaskFragment {
         final TaskFragment childOrganizedTf =
                 getTaskFragment(TaskFragment::isOrganizedTaskFragment);
         if (childOrganizedTf != null) {
-            childOrganizedTf.sendTaskFragmentParentInfoChanged();
+            childOrganizedTf.sendTaskFragmentParentInfoChanged(this);
+        }
+    }
+
+    void sendTaskInvisibleRequestedIfNeeded() {
+        if (!isLeafTask()) {
+            return;
+        }
+        final TaskFragment childOrganizedTf =
+                getTaskFragment(TaskFragment::isOrganizedTaskFragment);
+        if (childOrganizedTf != null) {
+            childOrganizedTf.sendTaskInvisibleRequested(this);
         }
     }
 
@@ -4072,9 +4340,12 @@ class Task extends TaskFragment {
         out.attributeInt(null, ATTR_PREV_AFFILIATION, mPrevAffiliateTaskId);
         out.attributeInt(null, ATTR_NEXT_AFFILIATION, mNextAffiliateTaskId);
         out.attributeInt(null, ATTR_CALLING_UID, mCallingUid);
-        out.attribute(null, ATTR_CALLING_PACKAGE, mCallingPackage == null ? "" : mCallingPackage);
-        out.attribute(null, ATTR_CALLING_FEATURE_ID,
-                mCallingFeatureId == null ? "" : mCallingFeatureId);
+        if (mCallingPackage != null) {
+            out.attribute(null, ATTR_CALLING_PACKAGE, mCallingPackage);
+        }
+        if (mCallingFeatureId != null) {
+            out.attribute(null, ATTR_CALLING_FEATURE_ID, mCallingFeatureId);
+        }
         out.attributeInt(null, ATTR_RESIZE_MODE, mResizeMode);
         out.attributeBoolean(null, ATTR_SUPPORTS_PICTURE_IN_PICTURE, mSupportsPictureInPicture);
         if (mLastNonFullscreenBounds != null) {
@@ -4110,12 +4381,8 @@ class Task extends TaskFragment {
     }
 
     private static boolean saveActivityToXml(
-            ActivityRecord r, ActivityRecord first, TypedXmlSerializer out) {
-        if (r.info.persistableMode == ActivityInfo.PERSIST_ROOT_ONLY || !r.isPersistable()
-                || ((r.intent.getFlags() & FLAG_ACTIVITY_NEW_DOCUMENT
-                | FLAG_ACTIVITY_RETAIN_IN_RECENTS) == FLAG_ACTIVITY_NEW_DOCUMENT)
-                && r != first) {
-            // Stop at first non-persistable or first break in task (CLEAR_WHEN_TASK_RESET).
+            ActivityRecord r, ActivityRecord bottomMostActivity, TypedXmlSerializer out) {
+        if (shouldSkipSavingToXml(r, bottomMostActivity)) {
             return true;
         }
         try {
@@ -4158,7 +4425,7 @@ class Task extends TaskFragment {
         int prevTaskId = INVALID_TASK_ID;
         int nextTaskId = INVALID_TASK_ID;
         int callingUid = -1;
-        String callingPackage = "";
+        String callingPackage = null;
         String callingFeatureId = null;
         int resizeMode = RESIZE_MODE_FORCE_RESIZEABLE;
         boolean supportsPictureInPicture = false;
@@ -4241,11 +4508,17 @@ class Task extends TaskFragment {
                 case ATTR_CALLING_UID:
                     callingUid = Integer.parseInt(attrValue);
                     break;
+                // Older versions serialized null callingPackage / callingFeatureId as "".
+                // Skip empty strings to maintain backward compatibility.
                 case ATTR_CALLING_PACKAGE:
-                    callingPackage = attrValue;
+                    if (!attrValue.isEmpty()) {
+                        callingPackage = attrValue;
+                    }
                     break;
                 case ATTR_CALLING_FEATURE_ID:
-                    callingFeatureId = attrValue;
+                    if (!attrValue.isEmpty()) {
+                        callingFeatureId = attrValue;
+                    }
                     break;
                 case ATTR_RESIZE_MODE:
                     resizeMode = Integer.parseInt(attrValue);
@@ -4621,6 +4894,7 @@ class Task extends TaskFragment {
         if (parentTask != null) parentTask.dispatchTaskInfoChangedIfNeeded(false /* force */);
 
         mAtmService.getTaskChangeNotificationController().notifyTaskFocusChanged(mTaskId, hasFocus);
+        mTaskSupervisor.getBackgroundActivityLaunchController().onTaskFocusChanged(this, hasFocus);
     }
 
     void onPictureInPictureParamsChanged() {
@@ -4838,14 +5112,6 @@ class Task extends TaskFragment {
 
     @Override
     public void setWindowingMode(int windowingMode) {
-        if (!Flags.idempotentWctResolution()) {
-            if (!isOverrideWindowingModeAllowed()
-                    && windowingMode != WINDOWING_MODE_UNDEFINED) {
-                Slog.w(TAG, "Not allowed to set override windowing mode "
-                        + windowingModeToString(windowingMode) + " for " + this);
-                return;
-            }
-        }
         // Calling Task#setWindowingMode() for leaf task since this is a specialization of
         // {@link #setWindowingMode(int)} for root task.
         if (!isRootTask()) {
@@ -4923,10 +5189,7 @@ class Task extends TaskFragment {
             likelyResolvedMode = parent != null ? parent.getWindowingMode()
                     : WINDOWING_MODE_FULLSCREEN;
         }
-        if (currentMode == WINDOWING_MODE_PINNED
-                && !com.android.window.flags.Flags.enableBubbleRootTask()) {
-            notifyExitPipMode();
-        }
+
         if (likelyResolvedMode == WINDOWING_MODE_PINNED) {
             if (taskDisplayArea.getRootPinnedTask() != null) {
                 // Can only have 1 pip at a time, so replace an existing pip
@@ -4945,7 +5208,7 @@ class Task extends TaskFragment {
 
         mAtmService.deferWindowLayout();
         try {
-            if (topActivity != null) {
+            if (topActivity != null && currentMode != likelyResolvedMode) {
                 mTaskSupervisor.mNoAnimActivities.add(topActivity);
             }
 
@@ -5370,7 +5633,7 @@ class Task extends TaskFragment {
      *       Use {@link RootWindowContainer#resumeFocusedTasksTopActivities} to resume the
      *       right activity for the current system state.
      */
-    @GuardedBy("mService")
+    @GuardedBy("mAtmService.mGlobalLock")
     boolean resumeTopActivityUncheckedLocked(ActivityRecord prev, ActivityOptions options,
             boolean deferPause) {
         if (mInResumeTopActivity) {
@@ -5392,6 +5655,10 @@ class Task extends TaskFragment {
                 final List<Task> tasksToResumeTopToBottom = new ArrayList<>();
                 for (int i = mChildren.size() - 1; i >= 0; i--) {
                     final Task child = (Task) getChildAt(i);
+                    if (Flags.enablePerContainerVisibilityBarrier()
+                            && child.isVisibilityBarrier()) {
+                        break;
+                    }
                     if (!child.isTopActivityFocusable()) {
                         continue;
                     }
@@ -5440,13 +5707,13 @@ class Task extends TaskFragment {
         return someActivityResumed;
     }
 
-    @GuardedBy("mService")
+    @GuardedBy("mAtmService.mGlobalLock")
     boolean resumeTopActivityUncheckedLocked() {
         return resumeTopActivityUncheckedLocked(null /* prev */, null /* options */,
                 false /* skipPause */);
     }
 
-    @GuardedBy("mService")
+    @GuardedBy("mAtmService.mGlobalLock")
     private boolean resumeTopActivityInnerLocked(ActivityRecord prev, ActivityOptions options,
             boolean deferPause) {
         if (!mAtmService.isBooting() && !mAtmService.isBooted()) {
@@ -5851,7 +6118,7 @@ class Task extends TaskFragment {
 
     boolean navigateUpTo(ActivityRecord srec, Intent destIntent, String resolvedType,
             NeededUriGrants destGrants, int resultCode, Intent resultData,
-            NeededUriGrants resultGrants) {
+            NeededUriGrants resultGrants, ActivityCallerState.CallerInfo resultCallerInfo) {
         if (!srec.attachedToProcess()) {
             // Nothing to do if the caller is not attached, because this method should be called
             // from an alive activity.
@@ -5904,19 +6171,24 @@ class Task extends TaskFragment {
         resultDataHolder[0] = resultData;
         final NeededUriGrants[] resultGrantsHolder = new NeededUriGrants[1];
         resultGrantsHolder[0] = resultGrants;
+        final ActivityCallerState.CallerInfo[] resultCallerInfoHolder =
+                new ActivityCallerState.CallerInfo[1];
+        resultCallerInfoHolder[0] = resultCallerInfo;
         final ActivityRecord finalParent = parent;
         task.forAllActivities((ar) -> {
             if (ar == finalParent) return true;
 
             ar.finishIfPossible(resultCodeHolder[0], resultDataHolder[0], resultGrantsHolder[0],
-                    "navigate-up", true /* oomAdj */);
+                    "navigate-up", true /* oomAdj */, resultCallerInfoHolder[0]);
             // Only return the supplied result for the first activity finished
             resultCodeHolder[0] = Activity.RESULT_CANCELED;
             resultDataHolder[0] = null;
+            resultCallerInfoHolder[0] = null;
             return false;
         }, srec, true, true);
         resultCode = resultCodeHolder[0];
         resultData = resultDataHolder[0];
+        resultCallerInfo = resultCallerInfoHolder[0];
 
         if (parent != null && foundParentInTask) {
             final int callingUid = srec.info.getUid();
@@ -5939,7 +6211,7 @@ class Task extends TaskFragment {
             foundParentInTask = isStartResultSuccessful(res);
             if (res == ActivityManager.START_SUCCESS) {
                 parent.finishIfPossible(resultCode, resultData, resultGrants,
-                        "navigate-top", true /* oomAdj */);
+                        "navigate-top", true /* oomAdj */, resultCallerInfo);
             }
         }
         Binder.restoreCallingIdentity(origId);
@@ -6079,42 +6351,38 @@ class Task extends TaskFragment {
         if (DEBUG_TRANSITION) Slog.v(TAG_TRANSITION, "Prepare to back transition: task="
                 + tr.mTaskId);
 
-        if (mTransitionController.isShellTransitionsEnabled()) {
-            // TODO(b/277838915): Consider to make it concurrent to eliminate the special case.
-            final Transition collecting = mTransitionController.getCollectingTransition();
-            if (collecting != null && collecting.mType == TRANSIT_OPEN) {
-                final ActionChain chain = mAtmService.mChainTracker.startDefault("taskToBack");
-                // It can be a CLOSING participate of an OPEN transition. This avoids the deferred
-                // transition from moving task to back after the task was moved to front.
-                chain.collect(tr);
-                moveTaskToBackInner(tr, collecting);
-                mAtmService.mChainTracker.endPartial();
-                return true;
-            }
-            final Transition transition = new Transition(TRANSIT_TO_BACK, 0 /* flags */,
-                    mTransitionController, mWmService.mSyncEngine);
-            // Guarantee that this gets its own transition by queueing on SyncEngine
-            mTransitionController.startCollectOrQueue(transition,
-                    (deferred) -> {
-                        // Need to check again if deferred since the system might
-                        // be in a different state.
-                        if (!tr.isAttached() || (deferred && !canMoveTaskToBack(tr))) {
-                            Slog.e(TAG, "Failed to move task to back after saying we could: "
-                                    + tr.mTaskId);
-                            transition.abort();
-                            return;
-                        }
-                        final ActionChain chain = mAtmService.mChainTracker.start(
-                                "taskToBack", transition);
-                        mTransitionController.requestStartTransition(transition, tr,
-                                null /* remoteTransition */, null /* displayChange */);
-                        chain.collect(tr);
-                        moveTaskToBackInner(tr, transition);
-                        mAtmService.mChainTracker.endPartial();
-                    });
-        } else {
-            moveTaskToBackInner(tr, null /* transition */);
+        // TODO(b/277838915): Consider to make it concurrent to eliminate the special case.
+        final Transition collecting = mTransitionController.getCollectingTransition();
+        if (collecting != null && collecting.mType == TRANSIT_OPEN) {
+            final ActionChain chain = mAtmService.mChainTracker.startDefault("taskToBack");
+            // It can be a CLOSING participate of an OPEN transition. This avoids the deferred
+            // transition from moving task to back after the task was moved to front.
+            chain.collect(tr);
+            moveTaskToBackInner(tr, collecting);
+            mAtmService.mChainTracker.endPartial();
+            return true;
         }
+        final Transition transition = new Transition(TRANSIT_TO_BACK, 0 /* flags */,
+                mTransitionController, mWmService.mSyncEngine);
+        // Guarantee that this gets its own transition by queueing on SyncEngine
+        mTransitionController.startCollectOrQueue(transition,
+                (deferred) -> {
+                    // Need to check again if deferred since the system might
+                    // be in a different state.
+                    if (!tr.isAttached() || (deferred && !canMoveTaskToBack(tr))) {
+                        Slog.e(TAG, "Failed to move task to back after saying we could: "
+                                + tr.mTaskId);
+                        transition.abort();
+                        return;
+                    }
+                    final ActionChain chain = mAtmService.mChainTracker.start(
+                            "taskToBack", transition);
+                    mTransitionController.requestStartTransition(transition, tr,
+                            null /* remoteTransition */, null /* displayChange */);
+                    chain.collect(tr);
+                    moveTaskToBackInner(tr, transition);
+                    mAtmService.mChainTracker.endPartial();
+                });
         return true;
     }
 
@@ -6139,9 +6407,7 @@ class Task extends TaskFragment {
             mRootWindowContainer.ensureVisibilityAndConfig(null /* starting */,
                     mDisplayContent, false /* deferResume */);
         } finally {
-            if (mTransitionController.isShellTransitionsEnabled()) {
-                mAtmService.continueWindowLayout();
-            }
+            mAtmService.continueWindowLayout();
             if (transition != null) {
                 movedToBack.meet();
             }
@@ -6181,11 +6447,6 @@ class Task extends TaskFragment {
     }
 
     void continuePackageUpdate() {
-        // If the task is not marked to be handled, do nothing.
-        if (!Flags.enableAppRestartAfterUpdate()) {
-            return;
-        }
-
         final Task rootTask = getRootTask();
         if (rootTask == null) {
             ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
@@ -6193,6 +6454,7 @@ class Task extends TaskFragment {
             return;
         }
 
+        // If the task is not marked to be handled, do nothing.
         if (!getRootTask().mHandlePackageUpdate) {
             ProtoLog.w(WM_DEBUG_PACKAGE_UPDATE,
                     "Root task of %d not registered as handle package update.", mTaskId);
@@ -6229,9 +6491,6 @@ class Task extends TaskFragment {
                         + " mOffsetYForInsets=" + mOffsetYForInsets);
             }
         }
-        if (mLaunchNextToBubble) {
-            pw.println(prefix + "  mLaunchNextToBubble=true");
-        }
         if (mDisablePip) {
             pw.println(prefix + "  mDisablePip=true");
         }
@@ -6242,9 +6501,9 @@ class Task extends TaskFragment {
             pw.print(prefix); pw.print("  mLastNonFullscreenBounds=");
             pw.println(mLastNonFullscreenBounds);
         }
-        if (mNonOccludedFreeformAreaRatio != 0) {
-            pw.print(prefix); pw.print("  mNonOccludedFreeformAreaRatio=");
-            pw.println(mNonOccludedFreeformAreaRatio);
+        if (mFreeResizeVisibleAreaRatio != 0) {
+            pw.print(prefix); pw.print("  mFreeResizeVisibleAreaRatio=");
+            pw.println(mFreeResizeVisibleAreaRatio);
         }
         if (isLeafTask()) {
             pw.println(prefix + "  isSleeping=" + shouldSleepActivities());
@@ -6357,10 +6616,7 @@ class Task extends TaskFragment {
     }
 
     public void setAlwaysOnTop(boolean alwaysOnTop) {
-        // {@link #isAwaysonTop} overrides the original behavior which also evaluates if this
-        // task is force hidden, so super.isAlwaysOnTop() is used here to see whether the
-        // alwaysOnTop attributes should be updated.
-        if (super.isAlwaysOnTop() == alwaysOnTop) {
+        if (isAlwaysOnTopRequested() == alwaysOnTop) {
             return;
         }
         super.setAlwaysOnTop(alwaysOnTop);
@@ -6708,22 +6964,7 @@ class Task extends TaskFragment {
             return BOUNDS_CHANGE_NONE;
         }
         mDisallowOverrideBoundsForChildren = disallowOverrideBoundsForChildren;
-
-        if (Flags.idempotentWctResolution()) {
-            return BOUNDS_CHANGE_SIZE;
-        }
-
-        final int[] boundsChange = new int[1];
-        if (disallowOverrideBoundsForChildren) {
-            forAllTasks(task -> {
-                if (task == this) {
-                    return;
-                }
-                mTransitionController.collect(task);
-                boundsChange[0] |= task.setBounds(null);
-            });
-        }
-        return boundsChange[0];
+        return BOUNDS_CHANGE_SIZE;
     }
 
     /**
@@ -6744,30 +6985,7 @@ class Task extends TaskFragment {
             return false;
         }
         mDisallowOverrideWindowingModeForChildren = disallowOverrideWindowingModeForChildren;
-
-        if (Flags.idempotentWctResolution()) {
-            return true;
-        }
-        if (!disallowOverrideWindowingModeForChildren) {
-            return false;
-        }
-
-        final boolean[] windowingModeChanged = {false};
-        forAllTasks(task -> {
-            if (task == this) {
-                return;
-            }
-
-            final int prevWinMode = task.getWindowingMode();
-            if (task.getRequestedOverrideWindowingMode() != WINDOWING_MODE_UNDEFINED) {
-                mTransitionController.collect(task);
-                task.setWindowingMode(WINDOWING_MODE_UNDEFINED);
-                if (prevWinMode != task.getWindowingMode()) {
-                    windowingModeChanged[0] = true;
-                }
-            }
-        });
-        return windowingModeChanged[0];
+        return true;
     }
 
     @CallSuper
@@ -6828,6 +7046,7 @@ class Task extends TaskFragment {
     boolean isVisibilityBarrier() {
         return mIsVisibilityBarrier;
     }
+
 
     /**
      * Indicates whether this task should be force opaque when it contains any running activities.
@@ -7098,7 +7317,8 @@ class Task extends TaskFragment {
             return this;
         }
 
-        private Builder setUserId(int userId) {
+        @VisibleForTesting
+        Builder setUserId(int userId) {
             mUserId = userId;
             return this;
         }
@@ -7410,7 +7630,11 @@ class Task extends TaskFragment {
         if (mWmService.getDisableSecureWindows()) {
             return false;
         }
-        return !DevicePolicyCache.getInstance().isScreenCaptureAllowed(mUserId);
+        if (mWmService.mDlpManagerInternal != null) {
+            return mWmService.mDlpManagerInternal.isScreenCaptureDisallowed(effectiveUid);
+        } else {
+            return !DevicePolicyCache.getInstance().isScreenCaptureAllowed(mUserId);
+        }
     }
 
     void setExcludeLayersFromTaskSnapshot(SurfaceControl[] layers) throws RemoteException {

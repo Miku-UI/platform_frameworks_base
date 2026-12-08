@@ -19,12 +19,11 @@ package com.android.systemui.qs.tiles.dialog
 import android.app.AlertDialog
 import android.content.Context
 import android.content.DialogInterface
-import android.content.Intent
-import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
 import android.os.Handler
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
@@ -62,13 +61,14 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.MutableLiveData
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.tracing.Trace
 import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
 import com.android.internal.telephony.flags.Flags as telephonyFlags
+import com.android.settings.flags.Flags as SettingsFlags
 import com.android.settingslib.satellite.SatelliteDialogUtils.TYPE_IS_WIFI
 import com.android.settingslib.satellite.SatelliteDialogUtils.mayStartSatelliteWarningDialog
 import com.android.settingslib.wifi.WifiEnterpriseRestrictionUtils
-import com.android.settingslib.wifi.WifiUtils
 import com.android.systemui.Flags
 import com.android.systemui.Prefs
 import com.android.systemui.accessibility.floatingmenu.AnnotationLinkSpan
@@ -76,6 +76,8 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dynamiccolors.R as DynamicColorsR
 import com.android.systemui.qs.flags.QsWifiConfig
+import com.android.systemui.qs.tiles.dialog.shared.model.EntryState
+import com.android.systemui.qs.tiles.dialog.ui.viewmodel.TroubleshootingViewModel
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.policy.KeyguardStateController
@@ -87,8 +89,11 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.util.concurrent.Executor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * View content for the Internet tile details that handles all UI interactions and state management.
@@ -105,6 +110,9 @@ constructor(
     @Background private val backgroundExecutor: Executor,
     private val keyguard: KeyguardStateController,
     private val userRepository: UserRepository,
+    private val troubleshootingViewModelFactory: TroubleshootingViewModel.Factory,
+    @Main private val mainDispatcher: CoroutineDispatcher,
+    private val dismissReceiverFactory: SystemUIDialog.DismissReceiver.Factory,
 ) {
     private val isFlagEnabledAndInDialog: Boolean
         get() = Flags.internetDialogDelegateLegacyDeprecation() && isInDialog
@@ -114,7 +122,7 @@ constructor(
     @VisibleForTesting internal var lifecycleOwner: LifecycleOwner? = null
     @VisibleForTesting internal val internetContentData = MutableLiveData<InternetContent>()
     @VisibleForTesting internal var connectedWifiEntry: WifiEntry? = null
-    private var dialog: SystemUIDialog? = null
+    @VisibleForTesting internal var dialog: SystemUIDialog? = null
     @VisibleForTesting internal var isProgressBarAnimating = false
 
     // UI Components
@@ -134,6 +142,8 @@ constructor(
     private lateinit var connectedWifiTitleTextView: TextView
     private lateinit var connectedWifiSummaryTextView: TextView
     private lateinit var wifiSettingsIcon: ImageView
+    private var wifiForgetLayout: LinearLayout? = null
+    private var wifiForgetButton: View? = null
     private lateinit var wifiRecyclerView: RecyclerView
     private lateinit var seeAllLayout: LinearLayout
     private lateinit var signalIcon: ImageView
@@ -145,7 +155,6 @@ constructor(
     private lateinit var mobileDataToggle: CompoundButton
     private lateinit var wifiToggle: CompoundButton
     private lateinit var shareWifiButton: View
-    private var addNetworkButton: LinearLayout? = null
     private lateinit var airplaneModeButton: View
     private var doneButton: View? = null
     private var mobileToggleDivider: View? = null
@@ -155,17 +164,17 @@ constructor(
     private var wifiNetworkHeight = 0
     private var entryBackgroundActive: Drawable? = null
     private var entryBackgroundInactive: Drawable? = null
-    private var entryBackgroundStart: Drawable? = null
-    private var entryBackgroundEnd: Drawable? = null
-    private var entryBackgroundMiddle: Drawable? = null
+
     private var clickJob: Job? = null
-    private var defaultDataSubId = internetDetailsContentController.defaultDataSubscriptionId
+    private var defaultDataSubId = internetDetailsContentController.cachedDefaultDataSubId
     @VisibleForTesting internal lateinit var adapter: InternetAdapter
     @VisibleForTesting internal var wifiEntriesCount: Int = 0
     @VisibleForTesting internal var hasMoreWifiEntries: Boolean = false
     @VisibleForTesting internal var hasSeeAllClicked: Boolean = false
     private lateinit var context: Context
     private lateinit var coroutineScope: CoroutineScope
+    private lateinit var mobileTroubleshootingEntry: TextView
+    private var troubleshootingViewModel: TroubleshootingViewModel? = null
 
     var title by mutableStateOf("")
         private set
@@ -201,12 +210,14 @@ constructor(
         this.dialog = dialog
         context = contentView.context
         this.coroutineScope = coroutineScope
+        initializeTroubleshootingUi()
         adapter =
             InternetAdapter(
                 internetDetailsContentController,
                 coroutineScope,
                 /* isInDetailsView= */ !isFlagEnabledAndInDialog,
                 userRepository,
+                troubleshootingViewModel,
             )
         canChangeWifiState = WifiEnterpriseRestrictionUtils.isChangeWifiStateAllowed(context)
 
@@ -284,9 +295,6 @@ constructor(
             } else {
                 context.getDrawable(R.drawable.settingslib_entry_bg_off)
             }
-        entryBackgroundStart = context.getDrawable(R.drawable.settingslib_entry_bg_off_start)
-        entryBackgroundEnd = context.getDrawable(R.drawable.settingslib_entry_bg_off_end)
-        entryBackgroundMiddle = context.getDrawable(R.drawable.settingslib_entry_bg_off_middle)
 
         // Set wifi, mobile and ethernet layouts
         setWifiLayout()
@@ -309,22 +317,6 @@ constructor(
             }
         }
         setButtonAccessibilityRole(shareWifiButton)
-
-        // Add network
-        addNetworkButton = contentView.findViewById(R.id.add_network_button)
-        if (QsWifiConfig.isEnabled) {
-            addNetworkButton?.let { button ->
-                button.setOnClickListener {
-                    val intent =
-                        WifiUtils.getWifiDialogIntent(null, true /* connectForCaller */).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                        }
-                    internetDetailsContentController.startActivityForDialog(intent)
-                }
-                setButtonAccessibilityRole(button)
-            }
-        }
 
         // Airplane mode
         airplaneModeButton = contentView.requireViewById(R.id.apm_button)
@@ -366,6 +358,8 @@ constructor(
         connectedWifiTitleTextView = contentView.requireViewById(R.id.wifi_connected_title)
         connectedWifiSummaryTextView = contentView.requireViewById(R.id.wifi_connected_summary)
         wifiSettingsIcon = contentView.requireViewById(R.id.wifi_settings_icon)
+        wifiForgetLayout = contentView.findViewById(R.id.wifi_forget_layout)
+        wifiForgetButton = contentView.findViewById(R.id.wifi_forget_button)
         wifiToggle = contentView.requireViewById(R.id.wifi_toggle)
         wifiRecyclerView =
             contentView.requireViewById<RecyclerView>(R.id.wifi_list_layout).apply {
@@ -394,45 +388,6 @@ constructor(
                         state: RecyclerView.State,
                     ) {
                         outRect.top = verticalSpacing
-                    }
-
-                    override fun onDraw(
-                        c: Canvas,
-                        parent: RecyclerView,
-                        state: RecyclerView.State,
-                    ) {
-                        // `itemCount` represents the total number of items in your adapter's data
-                        // set,
-                        // regardless of what's visible.
-                        val adapter = parent.adapter ?: return
-                        val itemCount = adapter.itemCount
-
-                        // `parent.childCount` is the number of child views currently visible on
-                        // screen.
-                        // Often less than itemCount since RecyclerView recycles views that scroll
-                        // off-screen.
-                        for (i in 0 until parent.childCount) {
-                            val child = parent.getChildAt(i) ?: continue
-                            val adapterPosition = parent.getChildAdapterPosition(child)
-                            if (adapterPosition == RecyclerView.NO_POSITION) continue
-                            val entryView = child.requireViewById<LinearLayout>(R.id.wifi_list)
-                            val background =
-                                when {
-                                    itemCount == 1 -> entryBackgroundInactive
-                                    adapterPosition == 0 -> entryBackgroundStart
-                                    adapterPosition == itemCount - 1 &&
-                                        !hasMoreWifiEntries &&
-                                        !QsWifiConfig.isEnabled -> entryBackgroundEnd
-                                    else -> entryBackgroundMiddle
-                                }
-
-                            val left = child.left + entryView.left
-                            val top = child.top + entryView.top
-                            val right = child.left + entryView.right
-                            val bottom = child.top + entryView.bottom
-                            background?.setBounds(left, top, right, bottom)
-                            background?.draw(c)
-                        }
                     }
                 }
             )
@@ -476,36 +431,34 @@ constructor(
         mobileToggleDivider = contentView.findViewById(R.id.mobile_toggle_divider)
 
         // Set click listeners for mobile data related views
-        val mobileLayoutClickListener =
-            View.OnClickListener {
-                val autoSwitchNonDdsSubId: Int =
-                    internetDetailsContentController.getActiveAutoSwitchNonDdsSubId()
-                if (autoSwitchNonDdsSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                    showTurnOffAutoDataSwitchDialog(autoSwitchNonDdsSubId)
-                }
-                internetDetailsContentController.connectCarrierNetwork()
+        val mobileLayoutClickListener = View.OnClickListener {
+            val autoSwitchNonDdsSubId: Int =
+                internetDetailsContentController.getActiveAutoSwitchNonDdsSubId()
+            if (autoSwitchNonDdsSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                showTurnOffAutoDataSwitchDialog(autoSwitchNonDdsSubId)
             }
+            internetDetailsContentController.connectCarrierNetwork()
+        }
         if (connectedMobileLayout != null) {
             connectedMobileLayout?.setOnClickListener(mobileLayoutClickListener)
         } else if (isFlagEnabledAndInDialog) {
             mobileNetworkLayout.setOnClickListener(mobileLayoutClickListener)
         }
 
-        val mobileToggleClickListener =
-            View.OnClickListener {
-                val isChecked = mobileDataToggle.isChecked
-                if (!isChecked && shouldShowMobileDialog()) {
-                    mobileDataToggle.isChecked = true
-                    showTurnOffMobileDialog()
-                } else if (internetDetailsContentController.isMobileDataEnabled != isChecked) {
-                    internetDetailsContentController.setMobileDataEnabled(
-                        context,
-                        defaultDataSubId,
-                        isChecked,
-                        false,
-                    )
-                }
+        val mobileToggleClickListener = View.OnClickListener {
+            val isChecked = mobileDataToggle.isChecked
+            if (!isChecked && shouldShowMobileDialog()) {
+                mobileDataToggle.isChecked = true
+                showTurnOffMobileDialog()
+            } else if (internetDetailsContentController.isMobileDataEnabled != isChecked) {
+                internetDetailsContentController.setMobileDataEnabled(
+                    context,
+                    defaultDataSubId,
+                    isChecked,
+                    false,
+                )
             }
+        }
 
         // Mobile data toggle entry
         if (turnMobileOnLayout != null) {
@@ -608,7 +561,6 @@ constructor(
         wifiRecyclerView.visibility = View.GONE
         seeAllLayout.visibility = View.GONE
         shareWifiButton.visibility = View.GONE
-        addNetworkButton?.visibility = View.GONE
     }
 
     private fun setProgressBarAnimating(isAnimating: Boolean) {
@@ -651,7 +603,7 @@ constructor(
                 .create()
         alertDialog!!.window?.setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG)
         SystemUIDialog.setShowForAllUsers(alertDialog, true)
-        SystemUIDialog.registerDismissListener(alertDialog)
+        SystemUIDialog.registerDismissListener(alertDialog, dismissReceiverFactory)
         SystemUIDialog.setWindowOnTop(alertDialog, keyguard.isShowing())
         alertDialog!!.show()
     }
@@ -693,16 +645,18 @@ constructor(
                 .create()
         alertDialog!!.window?.setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG)
         SystemUIDialog.setShowForAllUsers(alertDialog, true)
-        SystemUIDialog.registerDismissListener(alertDialog)
+        SystemUIDialog.registerDismissListener(alertDialog, dismissReceiverFactory)
         SystemUIDialog.setWindowOnTop(alertDialog, keyguard.isShowing())
         alertDialog!!.show()
     }
 
     private fun onClickConnectedWifi(view: View?) {
-        if (connectedWifiEntry == null) {
-            return
+        val entry = connectedWifiEntry ?: return
+        if (entry.canSignIn()) {
+            internetDetailsContentController.launchSignIn(entry)
+        } else if (!internetDetailsContentController.isHsuCommercial()) {
+            internetDetailsContentController.launchWifiDetailsSetting(entry.key, view)
         }
-        internetDetailsContentController.launchWifiDetailsSetting(connectedWifiEntry!!.key, view)
     }
 
     private fun onClickSeeMoreButton(view: View?) {
@@ -770,6 +724,10 @@ constructor(
             )
         }
 
+        if (showSatelliteUi(context, internetContent)) {
+            return
+        }
+
         if (
             !internetContent.hasActiveSubIdOnDds &&
                 (!internetContent.isWifiEnabled || !internetContent.isCarrierNetworkActive)
@@ -778,49 +736,37 @@ constructor(
             secondaryMobileNetworkLayout?.visibility = View.GONE
             return
         }
-
         mobileNetworkLayout.visibility = View.VISIBLE
-        if (
-            internetContent.currentSatelliteState >
-                InternetDetailsContentController.SATELLITE_NOT_STARTED
-        ) {
-            mobileTitleTextView.setText(R.string.satellite_network_title_text)
-            mobileDataToggle.visibility = View.INVISIBLE
-            mobileToggleDivider?.visibility = View.INVISIBLE
-            mobileSummaryTextView.text = ""
-            if (
-                internetContent.currentSatelliteState ==
-                    InternetDetailsContentController.SATELLITE_CONNECTED
-            ) {
-                val strConnected = context.getString(R.string.mobile_data_connection_active)
-                mobileSummaryTextView.text =
-                    if (telephonyFlags.newSatelliteIcon()) {
-                        satelliteSummary(strConnected)
-                    } else {
-                        strConnected
-                    }
-                mobileSummaryTextView.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-                mobileSummaryTextView.visibility = View.VISIBLE
-            } else {
-                mobileSummaryTextView.visibility = View.GONE
-            }
-            val drawable =
-                context.resources.getDrawable(
-                    if (
-                        internetContent.currentSatelliteState >
-                            InternetDetailsContentController.SATELLITE_STARTED
-                    )
-                        R.drawable.ic_satellite_connected_2
-                    else R.drawable.ic_satellite_not_connected
-                )
-            drawable.setTint(context.getColor(R.color.connected_network_primary_color))
-            signalIcon.setImageDrawable(drawable)
-            return
-        }
 
         mobileDataToggle.setChecked(internetDetailsContentController.isMobileDataEnabled)
+        val activeDataSubId = internetContent.activeDataSubId
+        val autoSwitchNonDdsSubId: Int = internetContent.activeAutoSwitchNonDdsSubId
+        if (DEBUG) {
+            Log.d(
+                TAG,
+                "updateMobileUI(), activeDataSubId: $activeDataSubId, " +
+                    "defaultDataSubId: $defaultDataSubId, " +
+                    "autoSwitchNonDdsSubId: $autoSwitchNonDdsSubId",
+            )
+        }
+
+        // SIM Display Logic for Dual SIM Scenarios
+        // There are three case of two SIMs:
+        // 1. Standard: Displays the Active Data SIM only (DDS SIM is the same as active
+        //    data SIM)
+        // 2. Automatic data switching Enabled & Non-DDS is active data:
+        //    Displays DDS SIM and non-DDS SIM.
+        //    - DDS SIM: Displays "Poor connection."
+        //    - Non-DDS SIM: Displays "Temporarily connected."
+        // 3. CBRS SIMs set (Non-DDS CBRS SIM is active data):
+        //    Displays the Active Data SIM only
+        val useActiveDataSubId =
+            activeDataSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID &&
+                autoSwitchNonDdsSubId == SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        val subId = if (useActiveDataSubId) activeDataSubId else defaultDataSubId
+
         mobileTitleTextView.text = getMobileNetworkTitle(defaultDataSubId)
-        val summary = getMobileNetworkSummary(defaultDataSubId)
+        val summary = getMobileNetworkSummary(subId)
         if (!TextUtils.isEmpty(summary)) {
             mobileSummaryTextView.text = Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY)
             mobileSummaryTextView.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
@@ -829,7 +775,7 @@ constructor(
             mobileSummaryTextView.visibility = View.GONE
         }
         backgroundExecutor.execute {
-            val drawable = getSignalStrengthDrawable(defaultDataSubId)
+            val drawable = getSignalStrengthDrawable(subId)
             handler.post { signalIcon.setImageDrawable(drawable) }
         }
 
@@ -845,33 +791,38 @@ constructor(
         }
 
         // Display the info for the non-DDS if it's actively being used
-        val autoSwitchNonDdsSubId: Int = internetContent.activeAutoSwitchNonDdsSubId
-
         val nonDdsVisibility =
             if (autoSwitchNonDdsSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) View.VISIBLE
             else View.GONE
 
+        val titleRes =
+            if (isNetworkConnected) {
+                if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Active
+                else R.style.TextAppearance_TileDetailsEntryTitle_Active
+            } else {
+                if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog
+                else R.style.TextAppearance_TileDetailsEntryTitle
+            }
         val secondaryRes =
-            if (isNetworkConnected) R.style.TextAppearance_TileDetailsEntrySubTitle_Active
-            else R.style.TextAppearance_TileDetailsEntrySubTitle
+            if (isNetworkConnected) {
+                if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Secondary_Active
+                else R.style.TextAppearance_TileDetailsEntrySubTitle_Active
+            } else {
+                if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Secondary
+                else R.style.TextAppearance_TileDetailsEntrySubTitle
+            }
         if (nonDdsVisibility == View.VISIBLE) {
             // non DDS is the currently active sub, set primary visual for it
             setNonDDSActive(autoSwitchNonDdsSubId)
         } else if (connectedMobileLayout != null) {
             connectedMobileLayout?.background =
                 if (isNetworkConnected) entryBackgroundActive else entryBackgroundInactive
-            mobileTitleTextView.setTextAppearance(
-                if (isNetworkConnected) R.style.TextAppearance_TileDetailsEntryTitle_Active
-                else R.style.TextAppearance_TileDetailsEntryTitle
-            )
+            mobileTitleTextView.setTextAppearance(titleRes)
             mobileSummaryTextView.setTextAppearance(secondaryRes)
         } else if (isFlagEnabledAndInDialog) {
             mobileNetworkLayout.background =
                 if (isNetworkConnected) entryBackgroundActive else entryBackgroundInactive
-            mobileTitleTextView.setTextAppearance(
-                if (isNetworkConnected) R.style.TextAppearance_TileDetailsEntryTitle_Active
-                else R.style.TextAppearance_TileDetailsEntryTitle
-            )
+            mobileTitleTextView.setTextAppearance(titleRes)
             mobileSummaryTextView.setTextAppearance(secondaryRes)
         }
 
@@ -889,6 +840,49 @@ constructor(
         }
     }
 
+    private fun showSatelliteUi(context: Context, internetContent: InternetContent): Boolean {
+        if (
+            internetContent.currentSatelliteState ==
+                InternetDetailsContentController.SATELLITE_NOT_STARTED
+        ) {
+            return false
+        }
+        mobileNetworkLayout.visibility = View.VISIBLE
+        mobileTitleTextView.setText(R.string.satellite_network_title_text)
+        mobileDataToggle.visibility = View.INVISIBLE
+        mobileToggleDivider?.visibility = View.INVISIBLE
+        mobileSummaryTextView.text = ""
+        if (
+            internetContent.currentSatelliteState ==
+                InternetDetailsContentController.SATELLITE_CONNECTED
+        ) {
+            val strConnected = context.getString(R.string.mobile_data_connection_active)
+            mobileSummaryTextView.text =
+                if (telephonyFlags.newSatelliteIcon()) {
+                    satelliteSummary(strConnected)
+                } else {
+                    strConnected
+                }
+            mobileSummaryTextView.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+            mobileSummaryTextView.visibility = View.VISIBLE
+        } else {
+            mobileSummaryTextView.visibility = View.GONE
+        }
+        val drawable =
+            context.resources.getDrawable(
+                if (
+                    internetContent.currentSatelliteState ==
+                        InternetDetailsContentController.SATELLITE_CONNECTED
+                )
+                    R.drawable.ic_satellite_connected_2
+                else R.drawable.ic_satellite_not_connected
+            )
+        drawable.setTint(context.getColor(R.color.connected_network_primary_color))
+        signalIcon.setImageDrawable(drawable)
+
+        return true
+    }
+
     private fun setNonDDSActive(autoSwitchNonDdsSubId: Int) {
         if (secondaryMobileNetworkLayout == null) {
             secondaryMobileNetworkLayout =
@@ -898,16 +892,23 @@ constructor(
                         ?.inflate() as? LinearLayout)
         }
 
-        if (canConfigMobileData || !Flags.internetDialogDelegateLegacyDeprecation()) {
+        if (canConfigMobileData) {
             secondaryMobileNetworkLayout?.setOnClickListener { view: View? ->
                 this.onClickConnectedSecondarySub(view)
             }
         }
         secondaryMobileNetworkLayout?.background = entryBackgroundActive
 
+        val secondaryTitleRes =
+            if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Active
+            else R.style.TextAppearance_TileDetailsEntryTitle_Active
+        val secondarySummaryRes =
+            if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Secondary_Active
+            else R.style.TextAppearance_TileDetailsEntrySubTitle_Active
+
         contentView.requireViewById<TextView>(R.id.secondary_mobile_title).apply {
             text = getMobileNetworkTitle(autoSwitchNonDdsSubId)
-            setTextAppearance(R.style.TextAppearance_TileDetailsEntryTitle_Active)
+            setTextAppearance(secondaryTitleRes)
         }
 
         val secondarySummaryTextView =
@@ -920,7 +921,7 @@ constructor(
                         if (!TextUtils.isEmpty(summary)) {
                             text = Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY)
                             breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
-                            setTextAppearance(R.style.TextAppearance_TileDetailsEntryTitle_Active)
+                            setTextAppearance(secondarySummaryRes)
                         }
                     }
                 }
@@ -930,7 +931,7 @@ constructor(
                 if (!TextUtils.isEmpty(summary)) {
                     text = Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY)
                     breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
-                    setTextAppearance(R.style.TextAppearance_TileDetailsEntryTitle_Active)
+                    setTextAppearance(secondarySummaryRes)
                 }
             }
         }
@@ -943,9 +944,7 @@ constructor(
 
         contentView.requireViewById<ImageView>(R.id.secondary_settings_icon).apply {
             setColorFilter(context.getColor(R.color.connected_network_primary_color))
-            if (Flags.internetDialogDelegateLegacyDeprecation()) {
-                visibility = if (canConfigMobileData) View.VISIBLE else View.INVISIBLE
-            }
+            visibility = if (canConfigMobileData) View.VISIBLE else View.INVISIBLE
         }
 
         // set secondary visual for default data sub
@@ -955,8 +954,15 @@ constructor(
             mobileNetworkLayout.background = entryBackgroundInactive
         }
 
-        mobileTitleTextView.setTextAppearance(R.style.TextAppearance_TileDetailsEntryTitle)
-        mobileSummaryTextView.setTextAppearance(R.style.TextAppearance_TileDetailsEntrySubTitle)
+        val defaultTitleRes =
+            if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog
+            else R.style.TextAppearance_TileDetailsEntryTitle
+        val defaultSummaryRes =
+            if (isFlagEnabledAndInDialog) R.style.TextAppearance_InternetDialog_Secondary
+            else R.style.TextAppearance_TileDetailsEntrySubTitle
+
+        mobileTitleTextView.setTextAppearance(defaultTitleRes)
+        mobileSummaryTextView.setTextAppearance(defaultSummaryRes)
         signalIcon.setColorFilter(context.getColor(R.color.connected_network_secondary_color))
     }
 
@@ -1021,27 +1027,47 @@ constructor(
 
     @MainThread
     private fun updateConnectedWifi(internetContent: InternetContent) {
+        val hideAllWifiForHsu =
+            internetContent.isHeadlessSystemUser && !Flags.qsWifiCommercialNetworking()
+        val entry = connectedWifiEntry
         if (
             !internetContent.isWifiEnabled ||
-                connectedWifiEntry == null ||
+                entry == null ||
                 internetContent.isDeviceLocked ||
-                internetContent.isHeadlessSystemUser
+                hideAllWifiForHsu
         ) {
             connectedWifiListLayout.visibility = View.GONE
             shareWifiButton.visibility = View.GONE
             return
         }
         connectedWifiListLayout.visibility = View.VISIBLE
-        connectedWifiTitleTextView.text = connectedWifiEntry!!.title
-        connectedWifiSummaryTextView.text = connectedWifiEntry!!.getSummary(false)
+        connectedWifiTitleTextView.text = entry.title
+        if (internetDetailsContentController.isHsuCommercial()) {
+            wifiSettingsIcon.visibility = View.GONE
+        }
+
+        if (
+            wifiForgetLayout != null && internetDetailsContentController.canHsuForgetNetwork(entry)
+        ) {
+            wifiForgetLayout?.visibility = View.VISIBLE
+            wifiForgetButton?.setOnClickListener { internetDetailsContentController.forget(entry) }
+        } else {
+            wifiForgetLayout?.visibility = View.GONE
+            wifiForgetButton?.setOnClickListener(null)
+        }
+        connectedWifiSummaryTextView.text = entry.getSummary(false)
         connectedWifiIcon.setImageDrawable(
-            internetDetailsContentController.getInternetWifiDrawable(connectedWifiEntry!!)
+            internetDetailsContentController.getInternetWifiDrawable(entry)
         )
+        if (isFlagEnabledAndInDialog) {
+            wifiSettingsIcon.setColorFilter(
+                context.getColor(R.color.connected_network_primary_color)
+            )
+        }
 
         val canShareWifi =
-            internetDetailsContentController.getConfiguratorQrCodeGeneratorIntentOrNull(
-                connectedWifiEntry
-            ) != null
+            internetDetailsContentController.getConfiguratorQrCodeGeneratorIntentOrNull(entry) !=
+                null
         shareWifiButton.visibility = if (canShareWifi) View.VISIBLE else View.GONE
 
         secondaryMobileNetworkLayout?.visibility = View.GONE
@@ -1049,22 +1075,14 @@ constructor(
 
     @MainThread
     private fun updateWifiListAndSeeAll(internetContent: InternetContent) {
-        if (
-            !internetContent.isWifiEnabled ||
-                internetContent.isDeviceLocked ||
-                internetContent.isHeadlessSystemUser
-        ) {
+        val hideAllWifiForHsu =
+            internetContent.isHeadlessSystemUser && !Flags.qsWifiCommercialNetworking()
+        if (!internetContent.isWifiEnabled || internetContent.isDeviceLocked || hideAllWifiForHsu) {
             wifiRecyclerView.visibility = View.GONE
             seeAllLayout.visibility = View.GONE
-            addNetworkButton?.visibility = View.GONE
             return
         }
-        val isAddNetworkVisible = QsWifiConfig.isEnabled
-
-        if (isAddNetworkVisible) {
-            addNetworkButton?.visibility = View.VISIBLE
-        }
-        if (isAddNetworkVisible && internetContent.showAllWifiInList) {
+        if (QsWifiConfig.isEnabled && internetContent.showAllWifiInList) {
             hasMoreWifiEntries = false
             adapter.setShowAllWifi()
             seeAllLayout.visibility = View.GONE
@@ -1081,16 +1099,7 @@ constructor(
             seeAllLayout.visibility = if (hasMoreWifiEntries) View.VISIBLE else View.INVISIBLE
         }
         wifiRecyclerView.invalidateItemDecorations()
-
-        // Here using `View.setBackgroundResource` instead of setting the background directly. This
-        // is a deliberate choice to avoid issues where a shared Drawable's state can cause
-        // rendering problems (e.g., an empty background).
-        if (!isFlagEnabledAndInDialog) {
-            seeAllLayout.setBackgroundResource(
-                if (isAddNetworkVisible) R.drawable.settingslib_entry_bg_off_middle
-                else R.drawable.settingslib_entry_bg_off_end
-            )
-        }
+        updateWifiContentDescription(wifiRecyclerView, adapter.itemCount)
         wifiRecyclerView.visibility = View.VISIBLE
     }
 
@@ -1157,6 +1166,46 @@ constructor(
         return internetDetailsContentController.getSignalStrengthDrawable(subId)
     }
 
+    private fun initializeTroubleshootingUi() {
+        if (!SettingsFlags.receiveTroubleshootingMessageOnInternetDialog()) {
+            return
+        }
+        Trace.beginAsyncSection("$TAG#initializeTroubleshootingUi", 0)
+        val vm = troubleshootingViewModelFactory.create().also { troubleshootingViewModel = it }
+
+        mobileTroubleshootingEntry = contentView.requireViewById(R.id.mobile_troubleshooting_entry)
+
+        mobileTroubleshootingEntry.setOnClickListener { v ->
+            vm.getMobileTroubleshootingPageIntent(defaultDataSubId).let {
+                internetDetailsContentController.startActivity(it, v)
+            }
+        }
+
+        coroutineScope.launch {
+            launch { if (!vm.isActive) vm.activate() }
+            vm.uiState.let {
+                it.collect { state ->
+                    withContext(mainDispatcher) {
+                        adapter.notifyDataSetChanged()
+                        updateTroubleshootingUi(mobileTroubleshootingEntry, state.mobileState)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateTroubleshootingUi(view: TextView, state: EntryState) {
+        when (state) {
+            is EntryState.Empty -> {
+                view.isVisible = false
+            }
+            is EntryState.Data -> {
+                view.isVisible = state.isVisible
+                view.text = state.title
+            }
+        }
+    }
+
     /**
      * Unbinds all listeners and resources associated with the view. This method should be called
      * when the view is no longer needed.
@@ -1183,18 +1232,22 @@ constructor(
         turnMobileOnLayout?.setOnClickListener(null)
         mobileDataToggle.setOnClickListener(null)
         shareWifiButton.setOnClickListener(null)
-        addNetworkButton?.setOnClickListener(null)
         airplaneModeButton.setOnClickListener(null)
 
         connectedMobileLayout = null
         secondaryMobileNetworkLayout = null
         turnMobileOnLayout = null
-        addNetworkButton = null
+        wifiForgetButton?.setOnClickListener(null)
+        wifiForgetLayout = null
+        wifiForgetButton = null
         doneButton = null
         mobileToggleDivider = null
         internetDialogTitle = null
         internetDialogSubTitle = null
-
+        if (SettingsFlags.receiveTroubleshootingMessageOnInternetDialog()) {
+            mobileTroubleshootingEntry.setOnClickListener(null)
+            Trace.endAsyncSection("$TAG#initializeTroubleshootingUi", 0)
+        }
         internetDetailsContentController.onStop()
     }
 
@@ -1256,6 +1309,7 @@ constructor(
     internal val internetDetailsCallback =
         object : InternetDetailsContentController.InternetDialogCallback {
             override fun onRefreshCarrierInfo() {
+                defaultDataSubId = internetDetailsContentController.cachedDefaultDataSubId
                 updateContent(shouldUpdateMobileNetwork = true)
             }
 
@@ -1312,6 +1366,7 @@ constructor(
                 if (DEBUG) {
                     Log.d(TAG, "dismissDialog")
                 }
+                dialog?.dismiss()
             }
 
             override fun onAccessPointsChanged(
@@ -1325,20 +1380,37 @@ constructor(
                     (mobileNetworkLayout.isVisible) &&
                         internetDetailsContentController.isAirplaneModeEnabled
                 handler.post {
+                    var filteredWifiEntries = wifiEntries
+
+                    if (internetDetailsContentController.isHsuCommercial()) {
+                        filteredWifiEntries =
+                            wifiEntries?.filter { !isUnsavedEapOrEnterprise(it) }?.toMutableList()
+                        wifiEntriesCount = filteredWifiEntries?.size ?: 0
+                        hasMoreWifiEntries =
+                            !hasSeeAllClicked && (wifiEntriesCount > getWifiListMaxCount())
+                    } else {
+                        wifiEntriesCount = filteredWifiEntries?.size ?: 0
+                        hasMoreWifiEntries = ifHasMoreWifiEntries
+                    }
+
                     connectedWifiEntry = connectedEntry
-                    wifiEntriesCount = wifiEntries?.size ?: 0
-                    hasMoreWifiEntries = ifHasMoreWifiEntries
                     updateContent(shouldUpdateCarrierNetwork)
-                    adapter.setWifiEntries(wifiEntries, wifiEntriesCount)
+                    adapter.setWifiEntries(filteredWifiEntries, wifiEntriesCount)
+                    adapter.setHasMoreWifiEntries(hasMoreWifiEntries)
                     adapter.notifyDataSetChanged()
                 }
+            }
+
+            private fun isUnsavedEapOrEnterprise(entry: WifiEntry): Boolean {
+                return !entry.isSaved &&
+                    entry.securityTypes.any { it in UNSAVED_ENTERPRISE_SECURITY_TYPES }
             }
 
             override fun onWifiScan(isScan: Boolean) {
                 setProgressBarAnimating(isScan)
             }
 
-            override fun onSatelliteModemStateChanged(state: Int) {
+            override fun onSatelliteNetworkStateChanged(state: Int) {
                 updateContent(shouldUpdateMobileNetwork = true)
             }
         }
@@ -1374,10 +1446,38 @@ constructor(
 
     companion object {
         private const val TAG = "InternetDetailsContent"
+        private val UNSAVED_ENTERPRISE_SECURITY_TYPES =
+            setOf(
+                WifiInfo.SECURITY_TYPE_EAP,
+                WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE,
+                WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT,
+            )
         private val DEBUG: Boolean = Log.isLoggable(TAG, Log.DEBUG)
         private const val MAX_NETWORK_COUNT = 4
         const val CAN_CONFIG_MOBILE_DATA = "can_config_mobile_data"
         const val CAN_CONFIG_WIFI = "can_config_wifi"
         const val IS_IN_DIALOG = "is_in_dialog"
+
+        /**
+         * Updates the content description of the RecyclerView based on the Wi-Fi count.
+         *
+         * @param recyclerView The RecyclerView whose content description will be updated.
+         * @param wifiCount The number of Wi-Fi items; 0 indicates an empty state.
+         */
+        @JvmStatic
+        fun updateWifiContentDescription(recyclerView: RecyclerView, wifiCount: Int) {
+            val newDesc =
+                if (wifiCount == 0) {
+                    recyclerView.context.getString(R.string.quick_settings_wifi_detail_empty_text)
+                } else {
+                    null
+                }
+
+            // Only assign if the description has actually changed to avoid redundant
+            // accessibility events, which could interrupt or restart TalkBack announcements.
+            if (recyclerView.contentDescription != newDesc) {
+                recyclerView.contentDescription = newDesc
+            }
+        }
     }
 }

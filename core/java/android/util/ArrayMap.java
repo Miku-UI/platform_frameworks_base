@@ -16,6 +16,7 @@
 
 package android.util;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
 
@@ -89,8 +90,9 @@ public final class ArrayMap<K, V> implements Map<K, V> {
     static final int[] EMPTY_IMMUTABLE_INTS = new int[0];
 
     /**
-     * @hide Special immutable empty ArrayMap.
+     * Special immutable empty ArrayMap.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = 28) // Use your own singleton empty map.
     public static final ArrayMap EMPTY = new ArrayMap<>(-1);
 
@@ -115,13 +117,29 @@ public final class ArrayMap<K, V> implements Map<K, V> {
     private static final Object sBaseCacheLock = new Object();
     private static final Object sTwiceBaseCacheLock = new Object();
 
-    private final boolean mIdentityHashCode;
     @UnsupportedAppUsage(maxTargetSdk = 28) // Hashes are an implementation detail. Use public key/value API.
     int[] mHashes;
     @UnsupportedAppUsage(maxTargetSdk = 28) // Storage is an implementation detail. Use public key/value API.
     Object[] mArray;
     @UnsupportedAppUsage(maxTargetSdk = 28) // Use size()
     int mSize;
+    // *********************************************************************************************
+    // NOTE: To minimize memory overhead and fit instances within the 8-byte heap alignment
+    // boundary, the identity hash code flag is bit-packed into the upper bit of the size field
+    // (mSize). Avoid adding new fields to this class without careful consideration of heap
+    // alignment impact.
+    // *********************************************************************************************
+    private static final int IDENTITY_FLAG = 0x80000000;
+    private static final int SIZE_MASK = 0x7fffffff;
+
+    private boolean isIdentity() {
+        return (mSize & IDENTITY_FLAG) != 0;
+    }
+
+    private int getHashCode(Object o) {
+        if (o == null) return 0;
+        return isIdentity() ? System.identityHashCode(o) : o.hashCode();
+    }
     private MapCollections<K, V> mCollections;
 
     private static int binarySearchHashes(int[] hashes, int N, int hash) {
@@ -138,7 +156,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
 
     @UnsupportedAppUsage(maxTargetSdk = 28) // Hashes are an implementation detail. Use indexOfKey(Object).
     int indexOf(Object key, int hash) {
-        final int N = mSize;
+        final int N = size();
 
         // Important fast case: if nothing is in here, nothing to look for.
         if (N == 0) {
@@ -177,7 +195,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
 
     @UnsupportedAppUsage(maxTargetSdk = 28) // Use indexOf(null)
     int indexOfNull() {
-        final int N = mSize;
+        final int N = size();
 
         // Important fast case: if nothing is in here, nothing to look for.
         if (N == 0) {
@@ -335,9 +353,9 @@ public final class ArrayMap<K, V> implements Map<K, V> {
         this(capacity, false);
     }
 
-    /** @hide */
+    @Hide
     public ArrayMap(int capacity, boolean identityHashCode) {
-        mIdentityHashCode = identityHashCode;
+        mSize = identityHashCode ? IDENTITY_FLAG : 0;
 
         // If this is immutable, use the sentinal EMPTY_IMMUTABLE_INTS
         // instance instead of the usual EmptyArray.INT. The reference
@@ -351,7 +369,6 @@ public final class ArrayMap<K, V> implements Map<K, V> {
         } else {
             allocArrays(capacity);
         }
-        mSize = 0;
     }
 
     /**
@@ -369,32 +386,32 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     @Override
     public void clear() {
-        if (mSize > 0) {
+        if (size() > 0) {
             final int[] ohashes = mHashes;
             final Object[] oarray = mArray;
-            final int osize = mSize;
+            final int osize = size();
             mHashes = EmptyArray.INT;
             mArray = EmptyArray.OBJECT;
-            mSize = 0;
+            mSize &= IDENTITY_FLAG;
             freeArrays(ohashes, oarray, osize);
         }
-        if (CONCURRENT_MODIFICATION_EXCEPTIONS && mSize > 0) {
+        if (CONCURRENT_MODIFICATION_EXCEPTIONS && size() > 0) {
             throw new ConcurrentModificationException();
         }
     }
 
     /**
-     * @hide
      * Like {@link #clear}, but doesn't reduce the capacity of the ArrayMap.
      */
+    @Hide
     public void erase() {
-        if (mSize > 0) {
-            final int N = mSize<<1;
+        if (size() > 0) {
+            final int N = size()<<1;
             final Object[] array = mArray;
             for (int i=0; i<N; i++) {
                 array[i] = null;
             }
-            mSize = 0;
+            mSize &= IDENTITY_FLAG;
         }
     }
 
@@ -403,18 +420,18 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * items.
      */
     public void ensureCapacity(int minimumCapacity) {
-        final int osize = mSize;
+        final int osize = size();
         if (mHashes.length < minimumCapacity) {
             final int[] ohashes = mHashes;
             final Object[] oarray = mArray;
             allocArrays(minimumCapacity);
-            if (mSize > 0) {
+            if (osize > 0) {
                 System.arraycopy(ohashes, 0, mHashes, 0, osize);
                 System.arraycopy(oarray, 0, mArray, 0, osize<<1);
             }
             freeArrays(ohashes, oarray, osize);
         }
-        if (CONCURRENT_MODIFICATION_EXCEPTIONS && mSize != osize) {
+        if (CONCURRENT_MODIFICATION_EXCEPTIONS && size() != osize) {
             throw new ConcurrentModificationException();
         }
     }
@@ -438,7 +455,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     public int indexOfKey(Object key) {
         return key == null ? indexOfNull()
-                : indexOf(key, mIdentityHashCode ? System.identityHashCode(key) : key.hashCode());
+                : indexOf(key, getHashCode(key));
     }
 
     /**
@@ -450,7 +467,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * find only one of them.
      */
     public int indexOfValue(Object value) {
-        final int N = mSize*2;
+        final int N = size()*2;
         final Object[] array = mArray;
         if (value == null) {
             for (int i=1; i<N; i+=2) {
@@ -504,7 +521,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * @return Returns the key stored at the given index.
      */
     public K keyAt(int index) {
-        if (index >= mSize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
+        if (index >= size() && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
             // The array might be slightly bigger than mSize, in which case, indexing won't fail.
             // Check if exception should be thrown outside of the critical path.
             throw new ArrayIndexOutOfBoundsException(index);
@@ -524,7 +541,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * @return Returns the value stored at the given index.
      */
     public V valueAt(int index) {
-        if (index >= mSize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
+        if (index >= size() && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
             // The array might be slightly bigger than mSize, in which case, indexing won't fail.
             // Check if exception should be thrown outside of the critical path.
             throw new ArrayIndexOutOfBoundsException(index);
@@ -545,7 +562,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * @return Returns the previous value at the given index.
      */
     public V setValueAt(int index, V value) {
-        if (index >= mSize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
+        if (index >= size() && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
             // The array might be slightly bigger than mSize, in which case, indexing won't fail.
             // Check if exception should be thrown outside of the critical path.
             throw new ArrayIndexOutOfBoundsException(index);
@@ -561,7 +578,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     @Override
     public boolean isEmpty() {
-        return mSize <= 0;
+        return size() <= 0;
     }
 
     /**
@@ -574,14 +591,14 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     @Override
     public V put(K key, V value) {
-        final int osize = mSize;
+        final int osize = size();
         final int hash;
         int index;
         if (key == null) {
             hash = 0;
             index = indexOfNull();
         } else {
-            hash = mIdentityHashCode ? System.identityHashCode(key) : key.hashCode();
+            hash = getHashCode(key);
             index = indexOf(key, hash);
         }
         if (index >= 0) {
@@ -602,14 +619,14 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             final Object[] oarray = mArray;
             allocArrays(n);
 
-            if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != mSize) {
+            if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != size()) {
                 throw new ConcurrentModificationException();
             }
 
             if (mHashes.length > 0) {
                 if (DEBUG) Log.d(TAG, "put: copy 0-" + osize + " to 0");
-                System.arraycopy(ohashes, 0, mHashes, 0, ohashes.length);
-                System.arraycopy(oarray, 0, mArray, 0, oarray.length);
+                System.arraycopy(ohashes, 0, mHashes, 0, osize);
+                System.arraycopy(oarray, 0, mArray, 0, osize << 1);
             }
 
             freeArrays(ohashes, oarray, osize);
@@ -619,11 +636,12 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             if (DEBUG) Log.d(TAG, "put: move " + index + "-" + (osize-index)
                     + " to " + (index+1));
             System.arraycopy(mHashes, index, mHashes, index + 1, osize - index);
-            System.arraycopy(mArray, index << 1, mArray, (index + 1) << 1, (mSize - index) << 1);
+            System.arraycopy(mArray, index << 1, mArray, (index + 1) << 1,
+                    (osize - index) << 1);
         }
 
         if (CONCURRENT_MODIFICATION_EXCEPTIONS) {
-            if (osize != mSize || index >= mHashes.length) {
+            if (osize != size() || index >= mHashes.length) {
                 throw new ConcurrentModificationException();
             }
         }
@@ -637,13 +655,13 @@ public final class ArrayMap<K, V> implements Map<K, V> {
     /**
      * Special fast path for appending items to the end of the array without validation.
      * The array must already be large enough to contain the item.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = 28) // Storage is an implementation detail. Use put(K, V).
     public void append(K key, V value) {
-        int index = mSize;
+        int index = size();
         final int hash = key == null ? 0
-                : (mIdentityHashCode ? System.identityHashCode(key) : key.hashCode());
+                : getHashCode(key);
         if (index >= mHashes.length) {
             throw new IllegalStateException("Array is full");
         }
@@ -655,7 +673,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             put(key, value);
             return;
         }
-        mSize = index+1;
+        mSize++;
         mHashes[index] = hash;
         index <<= 1;
         mArray[index] = key;
@@ -668,10 +686,10 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * the array map is valid, throwing IllegalArgumentException if a problem is found.  The
      * main use for this method is validating an array map after unpacking from an IPC, to
      * protect against malicious callers.
-     * @hide
      */
+    @Hide
     public void validate() {
-        final int N = mSize;
+        final int N = size();
         if (N <= 1) {
             // There can't be dups.
             return;
@@ -705,13 +723,14 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * @param array The array whose contents are to be retrieved.
      */
     public void putAll(ArrayMap<? extends K, ? extends V> array) {
-        final int N = array.mSize;
-        ensureCapacity(mSize + N);
-        if (mSize == 0) {
+        final int N = array.size();
+        final int osize = size();
+        ensureCapacity(osize + N);
+        if (osize == 0) {
             if (N > 0) {
                 System.arraycopy(array.mHashes, 0, mHashes, 0, N);
                 System.arraycopy(array.mArray, 0, mArray, 0, N<<1);
-                mSize = N;
+                mSize += N;
             }
         } else {
             for (int i=0; i<N; i++) {
@@ -748,14 +767,14 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      * @return Returns the value that was stored at this index.
      */
     public V removeAt(int index) {
-        if (index >= mSize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
+        final int osize = size();
+        if (index >= osize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
             // The array might be slightly bigger than mSize, in which case, indexing won't fail.
             // Check if exception should be thrown outside of the critical path.
             throw new ArrayIndexOutOfBoundsException(index);
         }
 
         final Object old = mArray[(index << 1) + 1];
-        final int osize = mSize;
         final int nsize;
         if (osize <= 1) {
             // Now empty.
@@ -768,7 +787,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             nsize = 0;
         } else {
             nsize = osize - 1;
-            if (mHashes.length > (BASE_SIZE*2) && mSize < mHashes.length/3) {
+            if (mHashes.length > (BASE_SIZE*2) && osize < mHashes.length/3) {
                 // Shrunk enough to reduce size of arrays.  We don't allow it to
                 // shrink smaller than (BASE_SIZE*2) to avoid flapping between
                 // that and BASE_SIZE.
@@ -780,7 +799,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
                 final Object[] oarray = mArray;
                 allocArrays(n);
 
-                if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != mSize) {
+                if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != size()) {
                     throw new ConcurrentModificationException();
                 }
 
@@ -808,10 +827,10 @@ public final class ArrayMap<K, V> implements Map<K, V> {
                 mArray[(nsize << 1) + 1] = null;
             }
         }
-        if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != mSize) {
+        if (CONCURRENT_MODIFICATION_EXCEPTIONS && osize != size()) {
             throw new ConcurrentModificationException();
         }
-        mSize = nsize;
+        mSize--;
         return (V)old;
     }
 
@@ -820,7 +839,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     @Override
     public int size() {
-        return mSize;
+        return mSize & SIZE_MASK;
     }
 
     /**
@@ -843,7 +862,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             }
 
             try {
-                for (int i=0; i<mSize; i++) {
+                for (int i=0; i<size(); i++) {
                     K key = keyAt(i);
                     V mine = valueAt(i);
                     Object theirs = map.get(key);
@@ -873,7 +892,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
         final int[] hashes = mHashes;
         final Object[] array = mArray;
         int result = 0;
-        for (int i = 0, v = 1, s = mSize; i < s; i++, v+=2) {
+        for (int i = 0, v = 1, s = size(); i < s; i++, v+=2) {
             Object value = array[v];
             result += hashes[i] ^ (value == null ? 0 : value.hashCode());
         }
@@ -893,9 +912,9 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             return "{}";
         }
 
-        StringBuilder buffer = new StringBuilder(mSize * 28);
+        StringBuilder buffer = new StringBuilder(size() * 28);
         buffer.append('{');
-        for (int i=0; i<mSize; i++) {
+        for (int i=0; i<size(); i++) {
             if (i > 0) {
                 buffer.append(", ");
             }
@@ -927,7 +946,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             mCollections = new MapCollections<K, V>() {
                 @Override
                 protected int colGetSize() {
-                    return mSize;
+                    return size();
                 }
 
                 @Override
@@ -997,12 +1016,15 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             throw new NullPointerException("action must not be null");
         }
 
-        final int size = mSize;
+        final int size = size();
         for (int i = 0; i < size; ++i) {
-            if (size != mSize) {
+            if (size != size()) {
                 throw new ConcurrentModificationException();
             }
-            action.accept(keyAt(i), valueAt(i));
+            action.accept((K) mArray[i << 1], (V) mArray[(i << 1) + 1]);
+        }
+        if (size != size()) {
+            throw new ConcurrentModificationException();
         }
     }
 
@@ -1012,7 +1034,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
      */
     @Override
     public void putAll(Map<? extends K, ? extends V> map) {
-        ensureCapacity(mSize + map.size());
+        ensureCapacity(size() + map.size());
         for (Map.Entry<? extends K, ? extends V> entry : map.entrySet()) {
             put(entry.getKey(), entry.getValue());
         }
@@ -1042,7 +1064,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
             throw new NullPointerException("function must not be null");
         }
 
-        final int size = mSize;
+        final int size = size();
         try {
             for (int i = 0; i < size; ++i) {
                 final int valIndex = (i << 1) + 1;
@@ -1052,7 +1074,7 @@ public final class ArrayMap<K, V> implements Map<K, V> {
         } catch (ArrayIndexOutOfBoundsException e) {
             throw new ConcurrentModificationException();
         }
-        if (size != mSize) {
+        if (size != size()) {
             throw new ConcurrentModificationException();
         }
     }

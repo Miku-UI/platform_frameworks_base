@@ -98,7 +98,19 @@ class AppCompatConfigurationPersister {
             @NonNull Supplier<Integer> defaultTabletopModeReachabilitySupplier) {
         this(defaultHorizontalReachabilitySupplier, defaultVerticalReachabilitySupplier,
                 defaultBookModeReachabilitySupplier, defaultTabletopModeReachabilitySupplier,
-                Environment.getDataSystemDirectory(), new PersisterQueue(),
+                new PersisterQueue());
+    }
+
+    @VisibleForTesting
+    AppCompatConfigurationPersister(
+            @NonNull Supplier<Integer> defaultHorizontalReachabilitySupplier,
+            @NonNull Supplier<Integer> defaultVerticalReachabilitySupplier,
+            @NonNull Supplier<Integer> defaultBookModeReachabilitySupplier,
+            @NonNull Supplier<Integer> defaultTabletopModeReachabilitySupplier,
+            @NonNull PersisterQueue persisterQueue) {
+        this(defaultHorizontalReachabilitySupplier, defaultVerticalReachabilitySupplier,
+                defaultBookModeReachabilitySupplier, defaultTabletopModeReachabilitySupplier,
+                Environment.getDataSystemDirectory(), persisterQueue,
                 /* completionCallback */ null, LETTERBOX_CONFIGURATION_FILENAME);
     }
 
@@ -123,7 +135,7 @@ class AppCompatConfigurationPersister {
     }
 
     /**
-     * Startes the persistence queue
+     * Starts the persistence queue
      */
     void start() {
         mPersisterQueue.startPersisting();

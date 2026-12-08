@@ -253,7 +253,7 @@ class AppCompatActivityRobot {
         final AppCompatCameraSimReqOrientationPolicy policy =
                 getTopCameraCompatSimReqOrientationPolicy();
         doReturn(enabled).when(policy).isCameraRunningAndWindowingModeEligible(
-                eq(mActivityStack.top()));
+                eq(mActivityStack.top()), anyBoolean());
     }
 
     void setTopActivityEligibleForOrientationOverride(boolean enabled) {
@@ -279,6 +279,10 @@ class AppCompatActivityRobot {
 
     void setTopActivityInSizeCompatMode(boolean inScm) {
         doReturn(inScm).when(mActivityStack.top()).inSizeCompatMode();
+    }
+
+    void setTopActivityCompatScale(float scale) {
+        doReturn(scale).when(mActivityStack.top()).getCompatScale();
     }
 
     void setShouldApplyUserFullscreenOverride(boolean enabled) {
@@ -580,6 +584,11 @@ class AppCompatActivityRobot {
         final ActivityRecord topActivity = mActivityStack.top();
         Assert.assertEquals(inScm, topActivity.inSizeCompatMode());
         Assert.assertNotEquals(1f, topActivity.getCompatScale(), COMPAT_SCALE_TOLERANCE);
+    }
+
+    void checkTopActivityCompatScale(float expectedScale) {
+        Assert.assertEquals(expectedScale, mActivityStack.top().getCompatScale(),
+                COMPAT_SCALE_TOLERANCE);
     }
 
     void launchActivity(float minAspectRatio, float maxAspectRatio,

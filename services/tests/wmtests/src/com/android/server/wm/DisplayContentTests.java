@@ -16,19 +16,21 @@
 
 package com.android.server.wm;
 
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_DREAM;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.content.pm.ActivityInfo.FLAG_SHOW_WHEN_LOCKED;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_BEHIND;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_NOSENSOR;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.DISPLAY_CONTENT;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.view.Display.DEFAULT_DISPLAY;
@@ -46,6 +48,7 @@ import static android.view.Surface.ROTATION_90;
 import static android.view.WindowInsets.Type.navigationBars;
 import static android.view.WindowInsets.Type.statusBars;
 import static android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
+import static android.view.WindowManager.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
 import static android.view.WindowManager.LayoutParams.FIRST_SUB_WINDOW;
 import static android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
 import static android.view.WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR;
@@ -84,6 +87,7 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.never;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.reset;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.DISPLAY_CONTENT;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.server.wm.ActivityTaskSupervisor.ON_TOP;
 import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_TOKEN_TRANSFORM;
@@ -92,7 +96,6 @@ import static com.android.server.wm.WindowContainer.AnimationFlags.PARENTS;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.server.wm.WindowManagerService.UPDATE_FOCUS_NORMAL;
 import static com.android.server.wm.WindowTracingLogLevel.ALL;
-import static com.android.window.flags.Flags.FLAG_FIX_TF_ADJACENT_FOCUS;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -103,7 +106,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -129,6 +131,8 @@ import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManagerGlobal;
 import android.metrics.LogMaker;
 import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -137,6 +141,7 @@ import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.proto.ProtoOutputStream;
+import android.view.ContentRecordingSession;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.DisplayInfo;
@@ -144,6 +149,7 @@ import android.view.Gravity;
 import android.view.IDisplayChangeWindowCallback;
 import android.view.IDisplayChangeWindowController;
 import android.view.ISystemGestureExclusionListener;
+import android.view.IWindowId;
 import android.view.IWindowManager;
 import android.view.InsetsState;
 import android.view.Surface;
@@ -165,6 +171,10 @@ import androidx.test.filters.SmallTest;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto;
+import com.android.internal.os.IResultReceiver;
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice.DisplayContentProto;
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice.DisplayFramesProto;
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice.WindowContainerChildProto;
 import com.android.server.LocalServices;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.wm.utils.WmDisplayCutout;
@@ -175,11 +185,8 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
-
-import perfetto.protos.Windowmanagerservice.DisplayContentProto;
-import perfetto.protos.Windowmanagerservice.DisplayFramesProto;
-import perfetto.protos.Windowmanagerservice.WindowContainerChildProto;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -210,7 +217,7 @@ public class DisplayContentTests extends WindowTestsBase {
                 .build();
         final ActivityRecord exitingApp = exitingAppWin.mActivityRecord;
         doReturn(true).when(exitingApp).isExitAnimationRunningSelfOrChild();
-        exitingApp.mIsExiting = true;
+        exitingApp.setRemovalRequested(true);
         // If the activity is animating, its window should not be removed.
         mDisplayContent.handleCompleteDeferredRemoval();
 
@@ -453,6 +460,71 @@ public class DisplayContentTests extends WindowTestsBase {
         mDisplayContent.setImeInputTarget(null /* target */);
         verify(displayWindowInsetsController).setImeInputTargetRequestedVisibility(
                 eq(false) /* visible */, any());
+    }
+
+    @Test
+    @UseTestDisplay(addWindows = W_INPUT_METHOD)
+    @RequiresFlagsEnabled(android.view.inputmethod.Flags.FLAG_REPORT_ANIMATING_INSETS_TYPES)
+    public void testSetImeInputTargetNullDoesNotResetVisibilityIfUsedByFallbackDisplay()
+            throws RemoteException {
+        final var displayWindowInsetsController = spy(createDisplayWindowInsetsController());
+        mDisplayContent.setRemoteInsetsController(displayWindowInsetsController);
+
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        final var appWin = newWindowBuilder("appWin", TYPE_APPLICATION)
+                .setDisplay(secondaryDisplay).build();
+        spyOn(mWm.mDisplayWindowSettings);
+        doReturn(DISPLAY_IME_POLICY_FALLBACK_DISPLAY).when(mWm.mDisplayWindowSettings)
+                .getImePolicyLocked(secondaryDisplay);
+        final int userId = mWm.mUmInternal.getUserAssignedToDisplay(mDisplayContent.mDisplayId);
+        doReturn(userId).when(mWm.mUmInternal).getUserAssignedToDisplay(
+                secondaryDisplay.mDisplayId);
+        doReturn(mDisplayContent).when(mWm).getUserMainDisplayContentLocked(userId);
+        secondaryDisplay.setImeInputTarget(appWin);
+
+        mDisplayContent.setImeInputTarget(null /* target */);
+
+        verify(displayWindowInsetsController, never()).setImeInputTargetRequestedVisibility(
+                anyBoolean(), any());
+    }
+
+    @Test
+    @UseTestDisplay(addWindows = W_INPUT_METHOD)
+    public void testUpdateImeControlTargetPropagatesToFallbackDisplay() {
+        final var displayWindowInsetsController = spy(createDisplayWindowInsetsController());
+        mDisplayContent.setRemoteInsetsController(displayWindowInsetsController);
+
+        // Create secondary display with fallback policy
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        final var appWin = newWindowBuilder("appWin", TYPE_APPLICATION)
+                .setDisplay(secondaryDisplay).build();
+        spyOn(mWm.mDisplayWindowSettings);
+        doReturn(DISPLAY_IME_POLICY_FALLBACK_DISPLAY).when(mWm.mDisplayWindowSettings)
+                .getImePolicyLocked(secondaryDisplay);
+        final int userId = mWm.mUmInternal.getUserAssignedToDisplay(mDisplayContent.mDisplayId);
+        doReturn(userId).when(mWm.mUmInternal).getUserAssignedToDisplay(
+                secondaryDisplay.mDisplayId);
+        doReturn(mDisplayContent).when(mWm).getUserMainDisplayContentLocked(userId);
+
+        // Initially, display 0 (mDisplayContent) has no target, but since secondary has no target
+        // either, display 0's control target should be null.
+        mDisplayContent.updateImeInputAndControlTarget(null);
+        assertNull(mDisplayContent.getImeControlTarget());
+
+        spyOn(mWm.mRoot);
+        doReturn(secondaryDisplay).when(mWm.mRoot).getTopFocusedDisplayContent();
+
+        // Now update target on secondary display.
+        // This should propagate to display 0 and set its control target to RICT.
+        secondaryDisplay.updateImeInputAndControlTarget(appWin);
+
+        assertEquals(mDisplayContent.mRemoteInsetsControlTarget,
+                mDisplayContent.getImeControlTarget());
+
+        // Now set secondary display target to null.
+        // This should propagate to display 0 and set its control target back to null.
+        secondaryDisplay.updateImeInputAndControlTarget(null);
+        assertNull(mDisplayContent.getImeControlTarget());
     }
 
     @Test
@@ -1471,11 +1543,6 @@ public class DisplayContentTests extends WindowTestsBase {
         dc.setRemoteInsetsController(createDisplayWindowInsetsController());
         final DisplayContent anotherDc = createNewDisplay();
 
-        // Make this display the user's main display
-        final int displayId = dc.getDisplayId();
-        doReturn(0).when(mWm.mUmInternal).getUserAssignedToDisplay(displayId);
-        doReturn(displayId).when(mWm.mUmInternal).getMainDisplayAssignedToUser(0);
-
         // Focus on this display, no input target
         dc.setImeInputTarget(null);
         spyOn(mWm.mRoot);
@@ -1485,6 +1552,14 @@ public class DisplayContentTests extends WindowTestsBase {
 
         // Focus on another display, no input target on this display
         doReturn(anotherDc).when(mWm.mRoot).getTopFocusedDisplayContent();
+
+        // Setup anotherDc to use dc (display 0) as fallback display for IME
+        anotherDc.setImeFallbackDisplayId(dc.getDisplayId());
+        spyOn(mWm.mDisplayWindowSettings);
+        doReturn(DISPLAY_IME_POLICY_FALLBACK_DISPLAY).when(mWm.mDisplayWindowSettings)
+                .getImePolicyLocked(anotherDc);
+        anotherDc.setImeInputTarget(mock(WindowState.class));
+
         assertEquals("Control target should be remote insets when focus is on another display",
                 dc.mRemoteInsetsControlTarget,
                 dc.computeImeControlTarget());
@@ -1960,6 +2035,34 @@ public class DisplayContentTests extends WindowTestsBase {
                 mDisplayContent.handleTopActivityLaunchingInDifferentOrientation(nonTopVisible,
                         true /* checkOpening */, WindowConfiguration.ROTATION_UNDEFINED));
         assertTrue(mDisplayContent.isFixedRotationLaunchingApp(nonTopVisible));
+
+        // Assume a multi-window task contains a translucent activity and an opaque activity. The
+        // opaque activity should not be affected by the top fixed rotation fullscreen activity.
+        final ActivityRecord freeform = new TaskBuilder(mSupervisor).setCreateActivity(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build().getTopMostActivity();
+        mDisplayContent.applyFixedRotationForNonTopVisibleActivityIfNeeded(freeform);
+        verify(freeform, never()).linkFixedRotationTransform(any(WindowToken.class));
+        assertFalse(freeform.hasFixedRotationTransform());
+    }
+
+    @Test
+    public void testNoFixedRotationForNonTopVisible_whenIgnoreOrientationRequest() {
+        spyOn(mWm.mAppCompatConfiguration);
+        doReturn(false).when(mWm.mAppCompatConfiguration).isTranslucentLetterboxingEnabled();
+        makeDisplayPortrait(mDisplayContent);
+        mDisplayContent.setIgnoreOrientationRequest(true);
+        final ActivityRecord nonTopVisible = new ActivityBuilder(mAtm)
+                .setScreenOrientation(SCREEN_ORIENTATION_LANDSCAPE)
+                .setCreateTask(true).build();
+        new ActivityBuilder(mAtm)
+                .setScreenOrientation(SCREEN_ORIENTATION_LOCKED)
+                .setTask(nonTopVisible.getTask()).setVisible(false)
+                .setActivityTheme(android.R.style.Theme_Translucent).build()
+                .setVisibility(true);
+        mDisplayContent.applyFixedRotationForNonTopVisibleActivityIfNeeded();
+
+        assertFalse("Must not apply fixed rotation when orientation request is ignored",
+                nonTopVisible.hasFixedRotationTransform());
     }
 
     @Test
@@ -1995,6 +2098,31 @@ public class DisplayContentTests extends WindowTestsBase {
         assertEquals(newW, rotatedFrames.mHeight);
         verify(mTransaction).setPosition(eq(nonTopVisible.mSurfaceControl),
                 eq((float) newW), eq(0f));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ANIMATE_NON_TOP_ROTATION_CHANGE)
+    public void testNonTopVisibleUnspecifiedOrientation_collectVisibleChange() {
+        spyOn(mWm.mAppCompatConfiguration);
+        doReturn(false).when(mWm.mAppCompatConfiguration).isTranslucentLetterboxingEnabled();
+        makeDisplayPortrait(mDisplayContent);
+        mDisplayContent.setIgnoreOrientationRequest(false);
+        final ActivityRecord bottom = new ActivityBuilder(mAtm).setCreateTask(true)
+                .setScreenOrientation(SCREEN_ORIENTATION_UNSPECIFIED).build();
+        final ActivityRecord top = new ActivityBuilder(mAtm).setTask(bottom.getTask())
+                .setActivityTheme(android.R.style.Theme_Translucent)
+                .setScreenOrientation(SCREEN_ORIENTATION_LANDSCAPE).build();
+        top.getWindowConfiguration().setRotation(top.getWindowConfiguration().getRotation() + 1);
+
+        final TransitionController transitionController = mDisplayContent.mTransitionController;
+        spyOn(transitionController);
+        mDisplayContent.updateOrientation();
+        mDisplayContent.setFixedRotationLaunchingAppUnchecked(top);
+        mDisplayContent.applyFixedRotationForNonTopVisibleActivityIfNeeded(bottom);
+
+        verify(bottom).linkFixedRotationTransform(top);
+        verify(transitionController).collect(bottom);
+        verify(transitionController).collectVisibleChange(bottom);
     }
 
     @Test
@@ -2094,42 +2222,6 @@ public class DisplayContentTests extends WindowTestsBase {
         } else {
             throw new IllegalArgumentException("Unknown rotation: " + rotation1 + ", " + rotation2);
         }
-    }
-
-    @Test
-    public void testRemoteRotation() {
-        // Shell-transitions version is tested in testRemoteRotationWhenTransitionCombine
-        assumeTrue(!Flags.fallbackTransitionPlayer());
-        final DisplayRotation dr = mDisplayContent.getDisplayRotation();
-        spyOn(dr);
-        doReturn((dr.getRotation() + 2) % 4).when(dr).rotationForOrientation(anyInt(), anyInt());
-        final boolean[] continued = new boolean[1];
-        doAnswer(invocation -> {
-            continued[0] = true;
-            mDisplayContent.mWaitingForConfig = false;
-            mAtm.addWindowLayoutReasons(ActivityTaskManagerService.LAYOUT_REASON_CONFIG_CHANGED);
-            return true;
-        }).when(mDisplayContent).updateDisplayOverrideConfigurationLocked();
-        final boolean[] called = new boolean[1];
-        mWm.mDisplayChangeController = new IDisplayChangeWindowController.Stub() {
-            @Override
-            public void onDisplayChange(int displayId, int fromRotation, int toRotation,
-                    DisplayAreaInfo newDisplayAreaInfo, IDisplayChangeWindowCallback callback) {
-                called[0] = true;
-
-                try {
-                    callback.continueDisplayChange(null);
-                } catch (RemoteException e) {
-                    fail();
-                }
-            }
-        };
-
-        mWm.updateRotation(true /* alwaysSendConfiguration */, false /* forceRelayout */);
-
-        assertTrue(called[0]);
-        waitUntilHandlersIdle();
-        assertTrue(continued[0]);
     }
 
     @Test
@@ -2334,6 +2426,74 @@ public class DisplayContentTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testSetDisplayMirroring_withCaptureLayersBelow() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        final int displayId = secondaryDisplay.getDisplayId();
+        final IWindowId stopAtLayerWindowId = mock(IWindowId.class);
+        final IBinder stopAtLayerBinder = mock(IBinder.class);
+        doReturn(stopAtLayerBinder).when(stopAtLayerWindowId).asBinder();
+        doReturn(DEFAULT_DISPLAY).when(mWm.mDisplayManagerInternal)
+                .getDisplayIdToMirror(displayId);
+        mWm.mDisplayWindowSettings.setLowestExcludedLayer(
+                secondaryDisplay.getDisplayInfo().uniqueId,
+                secondaryDisplay.getDisplayInfo().type,
+                stopAtLayerWindowId);
+
+        final boolean result = secondaryDisplay.setDisplayMirroring();
+
+        assertTrue(result);
+        final ContentRecordingSession session = secondaryDisplay.getContentRecordingSession();
+        assertNotNull(session);
+        assertEquals(ContentRecordingSession.RECORD_CONTENT_BELOW_OVERLAY,
+                session.getContentToRecord());
+        assertEquals(stopAtLayerWindowId, session.getLowestExcludedLayer());
+    }
+
+    @Test
+    @DisableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testSetDisplayMirroring_flagDisabled_fallbackToDisplaySession() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        final int displayId = secondaryDisplay.getDisplayId();
+        final IWindowId stopAtLayerWindowId = mock(IWindowId.class);
+        final IBinder stopAtLayerBinder = mock(IBinder.class);
+        doReturn(stopAtLayerBinder).when(stopAtLayerWindowId).asBinder();
+        doReturn(DEFAULT_DISPLAY).when(mWm.mDisplayManagerInternal)
+                .getDisplayIdToMirror(displayId);
+        mWm.mDisplayWindowSettings.setLowestExcludedLayer(
+                secondaryDisplay.getDisplayInfo().uniqueId,
+                secondaryDisplay.getDisplayInfo().type,
+                stopAtLayerWindowId);
+
+        final boolean result = secondaryDisplay.setDisplayMirroring();
+
+        assertTrue(result);
+        final ContentRecordingSession session = secondaryDisplay.getContentRecordingSession();
+        assertNotNull(session);
+        assertEquals(ContentRecordingSession.RECORD_CONTENT_DISPLAY,
+                session.getContentToRecord());
+        assertNull(session.getLowestExcludedLayer());
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testSetDisplayMirroring_withoutCaptureLayersBelow() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        final int displayId = secondaryDisplay.getDisplayId();
+        doReturn(DEFAULT_DISPLAY).when(mWm.mDisplayManagerInternal)
+                .getDisplayIdToMirror(displayId);
+
+        final boolean result = secondaryDisplay.setDisplayMirroring();
+
+        assertTrue(result);
+        final ContentRecordingSession session = secondaryDisplay.getContentRecordingSession();
+        assertNotNull(session);
+        assertEquals(ContentRecordingSession.RECORD_CONTENT_DISPLAY,
+                session.getContentToRecord());
+        assertNull(session.getLowestExcludedLayer());
+    }
+
+    @Test
     public void testCreateMirrorForDisplay_createsMirror() {
         when(SurfaceControl.mirrorSurface(any())).then((inv) -> new SurfaceControl());
         final var mirror = mDisplayContent.createMirrorForDisplay();
@@ -2424,6 +2584,40 @@ public class DisplayContentTests extends WindowTestsBase {
         final var result = dc.findScrollCaptureTargetWindow(null /* searchBehind */,
                 ActivityTaskManager.INVALID_TASK_ID);
         assertEquals(appWin, result);
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void testFindScrollCaptureTargetWindow_canReceiveKeys_skipFocusFeature() {
+        final DisplayContent dc = createNewDisplay();
+        final Task rootTask = createTask(dc);
+        final Task task = createTaskInRootTask(rootTask, 0 /* userId */);
+        final var appWin = createAppWindow(task, TYPE_BASE_APPLICATION, "appWin");
+        final var skipFocusWin = newWindowBuilder("skipFocusWin", TYPE_BASE_APPLICATION)
+                .setDisplay(dc).build();
+        skipFocusWin.mAttrs.inputFeatures |=
+                WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+
+        final var result = dc.findScrollCaptureTargetWindow(null /* searchBehind */,
+                ActivityTaskManager.INVALID_TASK_ID);
+        assertEquals(appWin, result);
+    }
+
+    @Test
+    @DisableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void testFindScrollCaptureTargetWindow_canReceiveKeys_skipFocusFeature_flagIsOff() {
+        final DisplayContent dc = createNewDisplay();
+        final Task rootTask = createTask(dc);
+        final Task task = createTaskInRootTask(rootTask, 0 /* userId */);
+        final var appWin = createAppWindow(task, TYPE_BASE_APPLICATION, "appWin");
+        final var skipFocusWin = newWindowBuilder("skipFocusWin", TYPE_BASE_APPLICATION)
+                .setDisplay(dc).build();
+        skipFocusWin.mAttrs.inputFeatures |=
+                WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+
+        final var result = dc.findScrollCaptureTargetWindow(null /* searchBehind */,
+                ActivityTaskManager.INVALID_TASK_ID);
+        assertEquals(skipFocusWin, result);
     }
 
     @Test
@@ -3022,12 +3216,7 @@ public class DisplayContentTests extends WindowTestsBase {
         if (Flags.ensureKeyguardDoesTransitionStartingBugFix()) {
             assertThat(transitions.mLastTransit).isNull();
         } else {
-            if (Flags.aodTransition()) {
-                assertThat(transitions.mLastTransit).flags().contains(TRANSIT_FLAG_AOD_APPEARING);
-            } else {
-                assertThat(transitions.mLastTransit).flags().doesNotContain(
-                        TRANSIT_FLAG_AOD_APPEARING);
-            }
+            assertThat(transitions.mLastTransit).flags().contains(TRANSIT_FLAG_AOD_APPEARING);
         }
         transitions.flush();
 
@@ -3083,12 +3272,7 @@ public class DisplayContentTests extends WindowTestsBase {
         assertFalse(keyguardGoingAway.getAsBoolean());
         assertFalse(appVisible.getAsBoolean());
         if (!Flags.ensureKeyguardDoesTransitionStartingBugFix()) {
-            if (Flags.aodTransition()) {
-                assertThat(transitions.mLastTransit).flags().contains(TRANSIT_FLAG_AOD_APPEARING);
-            } else {
-                assertThat(transitions.mLastTransit).flags().doesNotContain(
-                        TRANSIT_FLAG_AOD_APPEARING);
-            }
+            assertThat(transitions.mLastTransit).flags().contains(TRANSIT_FLAG_AOD_APPEARING);
         } else {
             assertThat(transitions.mLastTransit).isNull();
         }
@@ -3209,7 +3393,6 @@ public class DisplayContentTests extends WindowTestsBase {
         }
     }
 
-    @EnableFlags(FLAG_FIX_TF_ADJACENT_FOCUS)
     @Test
     public void testFindFocusedWindowWithAdjacentTaskFragment() {
         final Task task = createTask(mDisplayContent);
@@ -3262,6 +3445,176 @@ public class DisplayContentTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void testFindFocusedWindow_skipsWhenSkipFocusDuringSearchFlagSet() {
+        final Task task = createTask(mDisplayContent);
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(task).build();
+        final WindowState win = newWindowBuilder("win", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity)
+                .build();
+        activity.setVisibleRequested(true);
+        win.setVisibleRequested(true);
+
+        mDisplayContent.setFocusedApp(activity);
+
+        // By default, the window should be the focused window.
+        assertEquals(win, mDisplayContent.findFocusedWindow());
+
+        // Set the skip flag!
+        win.mAttrs.inputFeatures
+                |= WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+
+        // The window should NOT be the focused window now!
+        assertNotEquals(win, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE)
+    @EnableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testFindFocusedWindow_focusLauncherBehindEnabled_focusesFocusedAppBehind() {
+        // Create App A (will be bottom)
+        final Task taskA = createTask(mDisplayContent);
+        final ActivityRecord activityA = new ActivityBuilder(mAtm).setTask(taskA).build();
+        final WindowState winA = newWindowBuilder("winA", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityA)
+                .build();
+        activityA.setVisibleRequested(true);
+        winA.setVisibleRequested(true);
+
+        // Create App B (will be top)
+        final Task taskB = createTask(mDisplayContent);
+        final ActivityRecord activityB = new ActivityBuilder(mAtm).setTask(taskB).build();
+        final WindowState winB = newWindowBuilder("winB", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityB)
+                .build();
+        activityB.setVisibleRequested(true);
+        winB.setVisibleRequested(true);
+
+        // Set focused app to A (bottom)
+        mDisplayContent.setFocusedApp(activityA);
+
+        // With flag enabled, findFocusedWindow should skip winB (top) and find winA
+        // (bottom, matches focusedApp)
+        assertEquals(winA, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE)
+    @EnableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testFindFocusedWindow_focusLauncherBehind_topInTransition() {
+        // Create App A (will be bottom)
+        final Task taskA = createTask(mDisplayContent);
+        final ActivityRecord activityA = new ActivityBuilder(mAtm).setTask(taskA).build();
+        final WindowState winA = newWindowBuilder("winA", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityA)
+                .build();
+        activityA.setVisibleRequested(true);
+        winA.setVisibleRequested(true);
+
+        // Create App B (will be top)
+        final Task taskB = createTask(mDisplayContent);
+        final ActivityRecord activityB = new ActivityBuilder(mAtm).setTask(taskB).build();
+        final WindowState winB = newWindowBuilder("winB", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityB)
+                .build();
+        activityB.setVisibleRequested(true);
+        winB.setVisibleRequested(true);
+
+        // Set focused app to A (bottom)
+        mDisplayContent.setFocusedApp(activityA);
+
+        // Mock App B being in transition
+        spyOn(mDisplayContent.mTransitionController);
+        doReturn(true).when(mDisplayContent.mTransitionController).inTransition(winB);
+
+        // Even with flag enabled, because winB is in transition, we should NOT skip it.
+        // So findFocusedWindow should return winB.
+        assertEquals(winB, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE)
+    @EnableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testFindFocusedWindow_focusLauncherBehind_topNoActivity() {
+        // Create App A (will be bottom)
+        final Task taskA = createTask(mDisplayContent);
+        final ActivityRecord activityA = new ActivityBuilder(mAtm).setTask(taskA).build();
+        final WindowState winA = newWindowBuilder("winA", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityA)
+                .build();
+        activityA.setVisibleRequested(true);
+        winA.setVisibleRequested(true);
+
+        // Create System Window B (will be top, no activity)
+        final WindowState winB = newWindowBuilder("winB", TYPE_NOTIFICATION_SHADE).build();
+        winB.setVisibleRequested(true);
+
+        // Set focused app to A (bottom)
+        mDisplayContent.setFocusedApp(activityA);
+
+        // Even with flag enabled, because winB has no activity, we should NOT skip it.
+        // So findFocusedWindow should return winB.
+        assertEquals(winB, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE)
+    @DisableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testFindFocusedWindow_focusLauncherBehindDisabled_focusesTopCandidate() {
+        // Create App A (will be bottom)
+        final Task taskA = createTask(mDisplayContent);
+        final ActivityRecord activityA = new ActivityBuilder(mAtm).setTask(taskA).build();
+        final WindowState winA = newWindowBuilder("winA", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityA)
+                .build();
+        activityA.setVisibleRequested(true);
+        winA.setVisibleRequested(true);
+
+        // Create App B (will be top)
+        final Task taskB = createTask(mDisplayContent);
+        final ActivityRecord activityB = new ActivityBuilder(mAtm).setTask(taskB).build();
+        final WindowState winB = newWindowBuilder("winB", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityB)
+                .build();
+        activityB.setVisibleRequested(true);
+        winB.setVisibleRequested(true);
+
+        // Set focused app to A (bottom)
+        mDisplayContent.setFocusedApp(activityA);
+
+        // With flag disabled, findFocusedWindow should stop at winB (top candidate)
+        assertEquals(winB, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PICTURE_IN_PICTURE)
+    public void testFindFocusedWindow_interactivePipDisabled_focusesTopCandidate() {
+        // Create App A (will be bottom)
+        final Task taskA = createTask(mDisplayContent);
+        final ActivityRecord activityA = new ActivityBuilder(mAtm).setTask(taskA).build();
+        final WindowState winA = newWindowBuilder("winA", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityA)
+                .build();
+        activityA.setVisibleRequested(true);
+        winA.setVisibleRequested(true);
+
+        // Create App B (will be top)
+        final Task taskB = createTask(mDisplayContent);
+        final ActivityRecord activityB = new ActivityBuilder(mAtm).setTask(taskB).build();
+        final WindowState winB = newWindowBuilder("winB", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityB)
+                .build();
+        activityB.setVisibleRequested(true);
+        winB.setVisibleRequested(true);
+
+        // Set focused app to A (bottom)
+        mDisplayContent.setFocusedApp(activityA);
+
+        // With flag disabled, findFocusedWindow should stop at winB (top candidate)
+        assertEquals(winB, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
     public void testKeepClearAreasMultipleWindows() {
         final var navBarWin = newWindowBuilder("navBarWin", TYPE_NAVIGATION_BAR).build();
         final Rect rect1 = new Rect(0, 0, 10, 10);
@@ -3288,46 +3641,8 @@ public class DisplayContentTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_CURRENT_USER_ACCESS_UNASSIGNED_DISPLAYS)
-    public void testHasAccessConsidersUserVisibilityForBackgroundVisibleUsers_flagDisabled() {
-        doReturn(true).when(UserManager::isVisibleBackgroundUsersEnabled);
-        final int appId = 1234;
-        final int userId1 = 11;
-        final int userId2 = 12;
-        final int uid1 = UserHandle.getUid(userId1, appId);
-        final int uid2 = UserHandle.getUid(userId2, appId);
-        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
-        final DisplayContent dc = createNewDisplay(displayInfo);
-        int displayId = dc.getDisplayId();
-        doReturn(true).when(mWm.mUmInternal).isUserVisible(userId1, displayId);
-        doReturn(false).when(mWm.mUmInternal).isUserVisible(userId2, displayId);
-
-        assertTrue(dc.hasAccess(uid1));
-        assertFalse(dc.hasAccess(uid2));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_CURRENT_USER_ACCESS_UNASSIGNED_DISPLAYS)
-    public void testHasAccessIgnoresUserVisibilityForPrivateDisplay_flagDisabled() {
-        doReturn(true).when(UserManager::isVisibleBackgroundUsersEnabled);
-        final int appId = 1234;
-        final int userId2 = 12;
-        final int uid2 = UserHandle.getUid(userId2, appId);
-        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
-        displayInfo.flags = FLAG_PRIVATE;
-        displayInfo.ownerUid = uid2;
-        final DisplayContent dc = createNewDisplay(displayInfo);
-        int displayId = dc.getDisplayId();
-
-        assertTrue(dc.hasAccess(uid2));
-
-        verify(mWm.mUmInternal, never()).isUserVisible(userId2, displayId);
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_CURRENT_USER_ACCESS_UNASSIGNED_DISPLAYS)
     public void testHasAccessConsidersUserVisibilityForBackgroundVisibleUsers() {
-        doReturn(true).when(UserManager::isVisibleBackgroundUsersEnabled);
+        doReturn(true).when(UserManager::isVisibleBackgroundFullUsersEnabled);
         final int appId = 1234;
         final int userId1 = 11;
         final int userId2 = 12;
@@ -3343,9 +3658,8 @@ public class DisplayContentTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_CURRENT_USER_ACCESS_UNASSIGNED_DISPLAYS)
     public void testHasAccessIgnoresUserVisibilityForPrivateDisplay() {
-        doReturn(true).when(UserManager::isVisibleBackgroundUsersEnabled);
+        doReturn(true).when(UserManager::isVisibleBackgroundFullUsersEnabled);
         final int appId = 1234;
         final int userId2 = 12;
         final int uid2 = UserHandle.getUid(userId2, appId);
@@ -3354,6 +3668,7 @@ public class DisplayContentTests extends WindowTestsBase {
         displayInfo.ownerUid = uid2;
         final DisplayContent dc = createNewDisplay(displayInfo);
         int displayId = dc.getDisplayId();
+        clearInvocations(mWm.mUmInternal);
 
         assertTrue(dc.hasAccess(uid2));
 
@@ -3427,13 +3742,36 @@ public class DisplayContentTests extends WindowTestsBase {
         displayInfo.flags = (FLAG_ALLOWS_CONTENT_MODE_SWITCH | FLAG_TRUSTED);
         final DisplayContent dc = createNewDisplay(displayInfo);
 
-        spyOn(dc.mDisplay);
-        doReturn(false).when(dc.mDisplay).canHostTasks();
+        dc.getDisplayInfo().canHostTasks = false;
         dc.updateContentMode();
         assertFalse(dc.mWmService.mDisplayWindowSettings.shouldShowSystemDecorsLocked(dc));
 
-        doReturn(true).when(dc.mDisplay).canHostTasks();
+        dc.getDisplayInfo().canHostTasks = true;
         dc.updateContentMode();
+        assertTrue(dc.mWmService.mDisplayWindowSettings.shouldShowSystemDecorsLocked(dc));
+    }
+
+    @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
+    @Test
+    public void testUpdateContentMode_usesDisplayInfoNotDisplay() {
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = DEFAULT_DISPLAY + 1;
+        displayInfo.flags = (FLAG_ALLOWS_CONTENT_MODE_SWITCH | FLAG_TRUSTED);
+        displayInfo.canHostTasks = false;
+        final DisplayContent dc = createNewDisplay(displayInfo);
+
+        spyOn(dc.mDisplay);
+        // Mock Display to return false (stale info)
+        doReturn(false).when(dc.mDisplay).canHostTasks();
+
+        // Update DisplayInfo to be true (simulating it was updated via DisplayManager)
+        dc.getDisplayInfo().canHostTasks = true;
+
+        // Call updateContentMode. If it uses mDisplay.canHostTasks(), it will use false.
+        // If it uses getDisplayInfo().canHostTasks, it will use true.
+        dc.updateContentMode();
+
+        // We want it to use the up-to-date DisplayInfo, so it should be true.
         assertTrue(dc.mWmService.mDisplayWindowSettings.shouldShowSystemDecorsLocked(dc));
     }
 
@@ -3443,9 +3781,8 @@ public class DisplayContentTests extends WindowTestsBase {
         final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
         displayInfo.displayId = DEFAULT_DISPLAY + 1;
         displayInfo.flags = (FLAG_ALLOWS_CONTENT_MODE_SWITCH | FLAG_TRUSTED);
+        displayInfo.canHostTasks = true;
         final DisplayContent dc = createNewDisplay(displayInfo);
-        spyOn(dc.mDisplay);
-        doReturn(true).when(dc.mDisplay).canHostTasks();
         dc.updateContentMode();
         final DisplayPolicy displayPolicy = dc.getDisplayPolicy();
         spyOn(displayPolicy);
@@ -3461,9 +3798,8 @@ public class DisplayContentTests extends WindowTestsBase {
         final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
         displayInfo.displayId = DEFAULT_DISPLAY + 1;
         displayInfo.flags = (FLAG_ALLOWS_CONTENT_MODE_SWITCH | FLAG_TRUSTED);
+        displayInfo.canHostTasks = false;
         final DisplayContent dc = createNewDisplay(displayInfo);
-        spyOn(dc.mDisplay);
-        doReturn(false).when(dc.mDisplay).canHostTasks();
         dc.updateContentMode();
         final DisplayPolicy displayPolicy = dc.getDisplayPolicy();
         spyOn(displayPolicy);
@@ -3541,7 +3877,6 @@ public class DisplayContentTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testGetSetEngagementMode() {
         assertEquals("Initial engagement mode should be the default",
                 DisplayContent.DEFAULT_ENGAGEMENT_MODE, mDefaultDisplay.getEngagementMode());
@@ -3576,19 +3911,25 @@ public class DisplayContentTests extends WindowTestsBase {
         doAnswer(invocation -> {
             taskDisplayArea.positionChildAt(POSITION_TOP, rootTask3, false /* includingParents */);
             return true;
-        }).when(mSupervisor).removeTask(eq(task4), anyBoolean(), anyBoolean(), any());
+        }).when(mSupervisor).removeTask(eq(task4), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
 
         // Removing root tasks from the display while removing root tasks.
         doAnswer(invocation -> {
             taskDisplayArea.removeRootTask(rootTask2);
             return true;
-        }).when(mSupervisor).removeTask(eq(task2), anyBoolean(), anyBoolean(), any());
+        }).when(mSupervisor).removeTask(eq(task2), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
 
         runnable.run();
-        verify(mSupervisor).removeTask(eq(task4), anyBoolean(), anyBoolean(), any());
-        verify(mSupervisor).removeTask(eq(task3), anyBoolean(), anyBoolean(), any());
-        verify(mSupervisor).removeTask(eq(task2), anyBoolean(), anyBoolean(), any());
-        verify(mSupervisor).removeTask(eq(task1), anyBoolean(), anyBoolean(), any());
+        verify(mSupervisor).removeTask(eq(task4), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
+        verify(mSupervisor).removeTask(eq(task3), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
+        verify(mSupervisor).removeTask(eq(task2), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
+        verify(mSupervisor).removeTask(eq(task1), anyBoolean(), anyBoolean(), any(),
+                anyInt(), anyInt(), any());
     }
 
     private boolean isOptionsPanelAtRight(int displayId) {
@@ -3640,6 +3981,7 @@ public class DisplayContentTests extends WindowTestsBase {
     ) {
         final DisplayInfo displayInfo = new DisplayInfo();
         displayInfo.copyFrom(mDisplayInfo);
+        displayInfo.canHostTasks = canHostTasks;
         final int displayId = SystemServicesTestRule.sNextDisplayId++;
         displayInfo.displayId = displayId;
         displayInfo.uniqueId = "TEST_DISPLAY_ID-" + System.currentTimeMillis();
@@ -3648,7 +3990,6 @@ public class DisplayContentTests extends WindowTestsBase {
         mAtm.mWindowManager.mDisplayWindowSettingsProvider
                 .updateOverrideSettings(displayInfo, savedSettingsEntry);
         spyOn(display);
-        doReturn(canHostTasks).when(display).canHostTasks();
         doReturn(true).when(display).isValid();
 
         return new TestDisplayContent.Builder(mAtm, displayInfo, /*generateUniqueId=*/ false)
@@ -3710,4 +4051,75 @@ public class DisplayContentTests extends WindowTestsBase {
         assertEquals(0, displayContentProto.getKeepClearAreasCount());
         assertEquals(mDisplayContent.getEngagementMode(), displayContentProto.getEngagementMode());
     }
+
+    @Test
+    public void testSetFocusedA11yEmbeddedConnectionReceiver() throws RemoteException {
+        final IResultReceiver receiver1 = mock(IResultReceiver.class);
+        final IResultReceiver receiver2 = mock(IResultReceiver.class);
+
+        mDisplayContent.setFocusedA11yEmbeddedConnectionReceiver(receiver1);
+        verify(receiver1, never()).send(anyInt(), any(Bundle.class));
+
+        mDisplayContent.setFocusedA11yEmbeddedConnectionReceiver(receiver2);
+        verify(receiver1).send(eq(0), any(Bundle.class));
+        verify(receiver2, never()).send(anyInt(), any(Bundle.class));
+
+        // Setting same receiver should not trigger send
+        mDisplayContent.setFocusedA11yEmbeddedConnectionReceiver(receiver2);
+        verify(receiver2, never()).send(anyInt(), any(Bundle.class));
+
+        // Setting null should notify previous receiver
+        mDisplayContent.setFocusedA11yEmbeddedConnectionReceiver(null);
+        verify(receiver2).send(eq(0), any(Bundle.class));
+    }
+
+    @Test
+    public void testWakeIfNeeded_forAllRootTasks_traverseBottomToTop() {
+        final DisplayContent dc = createNewDisplay();
+        final TaskDisplayArea taskDisplayArea = dc.getDefaultTaskDisplayArea();
+        final Task bottomRootTask = taskDisplayArea.createRootTask(
+                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, ON_TOP);
+        final Task topRootTask = taskDisplayArea.createRootTask(
+                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, ON_TOP);
+
+        spyOn(bottomRootTask);
+        spyOn(topRootTask);
+
+        dc.setIsSleeping(true);
+        spyOn(dc);
+        doReturn(false).when(dc).shouldSleep();
+
+        dc.wakeIfNeeded();
+
+        final InOrder inOrder = Mockito.inOrder(bottomRootTask, topRootTask);
+        inOrder.verify(bottomRootTask).ensureActivitiesVisible(null);
+        inOrder.verify(topRootTask).ensureActivitiesVisible(null);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALWAYS_CREATE_ROOT_TASK_FOR_DREAM)
+    public void testAlwaysCreateRootTaskForDream() {
+        assertTrue(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_DREAM));
+        assertTrue(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_DREAM));
+        assertTrue(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_DREAM));
+        assertFalse(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_DREAM));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ALWAYS_CREATE_ROOT_TASK_FOR_DREAM)
+    public void testAlwaysCreateRootTaskForDream_disabled() {
+        assertFalse(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_DREAM));
+        assertFalse(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_DREAM));
+        assertFalse(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_DREAM));
+        assertFalse(DisplayContent.alwaysCreateRootTask(
+                WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_DREAM));
+    }
 }
+

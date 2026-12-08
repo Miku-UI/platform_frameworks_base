@@ -27,7 +27,6 @@ import com.android.systemui.keyguard.shared.model.StatusBarState
 import com.android.systemui.keyguard.shared.model.StatusBarState.KEYGUARD
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeOverlayBoundsListener
-import com.android.systemui.shade.data.repository.ShadeConfigRepository
 import com.android.systemui.shade.data.repository.ShadeRepository
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -52,8 +51,8 @@ constructor(
     @Application val scope: CoroutineScope,
     keyguardRepository: KeyguardRepository,
     keyguardTransitionInteractor: KeyguardTransitionInteractor,
+    shadeModeInteractor: ShadeModeInteractor,
     private val repository: ShadeRepository,
-    shadeConfigRepository: ShadeConfigRepository,
 ) : BaseShadeInteractor {
     init {
         SceneContainerFlag.assertInLegacyMode()
@@ -63,23 +62,23 @@ constructor(
      * The amount [0-1] that the shade has been opened. Uses stateIn to avoid redundant calculations
      * in downstream flows.
      */
-    override val shadeExpansion: StateFlow<Float> =
+    override val shadeExpansionFlow: StateFlow<Float> =
         combine(
                 repository.lockscreenShadeExpansion,
                 keyguardRepository.statusBarState,
                 repository.legacyShadeExpansion,
                 repository.qsExpansion,
-                shadeConfigRepository.legacyUseSplitShade,
+                shadeModeInteractor.isFullWidthShadeFlow,
             ) {
                 lockscreenShadeExpansion,
                 statusBarState,
                 legacyShadeExpansion,
                 qsExpansion,
-                useSplitShade ->
+                isFullWidthShade ->
                 when (statusBarState) {
                     // legacyShadeExpansion is 1 instead of 0 when QS is expanded
                     StatusBarState.SHADE ->
-                        if (!useSplitShade && qsExpansion > 0f) 1f - qsExpansion
+                        if (isFullWidthShade && qsExpansion > 0f) 1f - qsExpansion
                         else legacyShadeExpansion
                     KEYGUARD -> lockscreenShadeExpansion
                     // dragDownAmount, which drives lockscreenShadeExpansion resets to 0f when
@@ -90,10 +89,16 @@ constructor(
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, 0f)
 
+    override val shadeExpansion: Float
+        get() = shadeExpansionFlow.value
+
     @Deprecated("Do not use. isNotificationsExpanded is only relevant in SceneContainer")
     override val isNotificationsExpanded: StateFlow<Boolean> = MutableStateFlow(false)
 
-    override val qsExpansion: StateFlow<Float> = repository.qsExpansion
+    override val qsExpansionFlow: StateFlow<Float> = repository.qsExpansion
+
+    override val qsExpansion: Float
+        get() = qsExpansionFlow.value
 
     override val isQsExpanded: StateFlow<Boolean> = repository.legacyIsQsExpanded
 
@@ -101,7 +106,7 @@ constructor(
     override val isQsFullscreen: Flow<Boolean> = repository.legacyQsFullscreen
 
     override val anyExpansion: StateFlow<Float> =
-        createAnyExpansionFlow(scope, shadeExpansion, qsExpansion)
+        createAnyExpansionFlow(scope, shadeExpansionFlow, qsExpansionFlow)
 
     override val isAnyExpanded =
         repository.legacyExpandedOrAwaitingInputTransfer.stateIn(

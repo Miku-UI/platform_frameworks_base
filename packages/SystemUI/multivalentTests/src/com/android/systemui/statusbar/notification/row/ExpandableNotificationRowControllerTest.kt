@@ -32,6 +32,7 @@ import com.android.internal.statusbar.IStatusBarService
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.flags.FeatureFlagsClassic
+import com.android.systemui.headline.shared.EnableHeadline
 import com.android.systemui.log.logcatLogBuffer
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.PluginManager
@@ -48,16 +49,19 @@ import com.android.systemui.statusbar.notification.collection.provider.Notificat
 import com.android.systemui.statusbar.notification.collection.render.FakeNodeController
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager
 import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManager
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
 import com.android.systemui.statusbar.notification.people.PeopleNotificationIdentifier
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRowController.BUBBLES_SETTING_URI
 import com.android.systemui.statusbar.notification.stack.NotificationChildrenContainerLogger
 import com.android.systemui.statusbar.notification.stack.NotificationListContainer
+import com.android.systemui.statusbar.notification.stack.notificationStackScrollLayoutController
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationRowStatsLogger
 import com.android.systemui.statusbar.phone.KeyguardBypassController
 import com.android.systemui.statusbar.policy.SmartReplyConstants
 import com.android.systemui.statusbar.policy.dagger.RemoteInputViewSubcomponent
 import com.android.systemui.testKosmos
+import com.android.systemui.util.animation.data.repository.animationStatusRepository
 import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.eq
 import com.android.systemui.util.mockito.mock
@@ -102,6 +106,7 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
     private val rowContentBindStage: RowContentBindStage = mock()
     private val notifLogger: NotificationRowStatsLogger = mock()
     private val headsUpManager: HeadsUpManager = mock()
+    private val headsUpNotificationInteractor: HeadsUpNotificationInteractor = mock()
     private val onExpandClickListener: ExpandableNotificationRow.OnExpandClickListener = mock()
     private val statusBarStateController: StatusBarStateController = mock()
     private val gutsManager: NotificationGutsManager = mock()
@@ -120,6 +125,7 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
     private val bundleInteractionLogger: BundleInteractionLogger = mock()
     private lateinit var controller: ExpandableNotificationRowController
     private val notificationActivityStarter: NotificationActivityStarter = mock()
+    private val notificationListContainer: NotificationListContainer = mock()
 
     @Before
     fun setUp() {
@@ -127,6 +133,9 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
 
         entry = kosmos.buildNotificationEntry()
         view = spy(kosmos.createRowWithEntry(entry))
+
+        whenever(kosmos.notificationStackScrollLayoutController.notificationListContainer)
+            .thenReturn(notificationListContainer)
 
         controller = initController(view)
     }
@@ -155,6 +164,7 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
             rowContentBindStage,
             notifLogger,
             headsUpManager,
+            headsUpNotificationInteractor,
             onExpandClickListener,
             statusBarStateController,
             gutsManager,
@@ -174,8 +184,9 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
             kosmos.windowRootViewBlurInteractor,
             bundleInteractionLogger,
             notificationActivityStarter,
-            kosmos.notificationUiEligibilityChecker,
-            kosmos.automationNotificationBackgroundProvider,
+            kosmos.animatedNotificationBackgroundProvider,
+            kosmos.animationStatusRepository,
+            kosmos.notificationStackScrollLayoutController,
         )
     }
 
@@ -325,9 +336,13 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
         verify(childView).setBubblesEnabledForUser(false)
     }
 
+    /**
+     * Verifies that right-clicking a notification with guts not exposed closes existing guts and
+     * opens new ones.
+     */
     @Test
     @EnableFlags(Flags.FLAG_INLINE_NOTIFICATION_SETTINGS_ACCESS)
-    fun contextClickListener_inlineSettingsAccessEnabled_invokesLongClickCallback() {
+    fun contextClickListener_gutsNotExposed_closesGutsAndInvokesLongClickCallback() {
         val row: ExpandableNotificationRow = mock()
         val entryLegacy: NotificationEntry = mock()
         val rowWidth = 100
@@ -335,6 +350,7 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
 
         whenever(row.width).thenReturn(rowWidth)
         whenever(row.height).thenReturn(rowHeight)
+        whenever(row.areGutsExposed()).thenReturn(false)
 
         controller = initController(row, allowLongPress = true)
         controller.init(entryLegacy)
@@ -345,9 +361,61 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
         val listener = captor.value
         val result = listener.onContextClick(row)
 
+        // Verify that it closes existing guts first to ensure only one is open at a time.
+        verify(gutsManager)
+            .closeAndSaveGuts(
+                eq(false) /* removeLeavebehinds */,
+                eq(false) /* force */,
+                eq(true) /* removeControls */,
+                eq(-1) /* x */,
+                eq(-1) /* y */,
+                eq(true), /* resetMenu */
+            )
+
         // Verify that the context click triggers the long click callback with the center
         // coordinates of the view.
         verify(row).doLongClickCallback(rowWidth / 2, rowHeight / 2)
+        assertThat(result).isTrue()
+    }
+
+    /**
+     * Verifies that right-clicking a notification with guts already exposed only closes the guts
+     * and does not reopen them.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_INLINE_NOTIFICATION_SETTINGS_ACCESS)
+    fun contextClickListener_gutsAlreadyExposed_closesGutsAndDoesNotInvokeLongClickCallback() {
+        val row: ExpandableNotificationRow = mock()
+        val entryLegacy: NotificationEntry = mock()
+        val rowWidth = 100
+        val rowHeight = 200
+
+        whenever(row.width).thenReturn(rowWidth)
+        whenever(row.height).thenReturn(rowHeight)
+        whenever(row.areGutsExposed()).thenReturn(true)
+
+        controller = initController(row, allowLongPress = true)
+        controller.init(entryLegacy)
+
+        val captor = ArgumentCaptor.forClass(View.OnContextClickListener::class.java)
+        verify(row).setOnContextClickListener(captor.capture())
+
+        val listener = captor.value
+        val result = listener.onContextClick(row)
+
+        // Verify that it closes existing guts first to ensure only one is open at a time.
+        verify(gutsManager)
+            .closeAndSaveGuts(
+                eq(false) /* removeLeavebehinds */,
+                eq(false) /* force */,
+                eq(true) /* removeControls */,
+                eq(-1) /* x */,
+                eq(-1) /* y */,
+                eq(true), /* resetMenu */
+            )
+
+        // Verify that it does NOT trigger the long click callback if guts were already exposed.
+        verify(row, never()).doLongClickCallback(any(), any())
         assertThat(result).isTrue()
     }
 
@@ -361,5 +429,29 @@ class ExpandableNotificationRowControllerTest : SysuiTestCase() {
         controller.init(entryLegacy)
 
         verify(row, never()).setOnContextClickListener(any())
+    }
+
+    @Test
+    @EnableHeadline
+    fun registersTransitionSource() {
+        controller.onViewAdded()
+
+        assertThat(view.viewState.expandable?.transitionSources).hasSize(1)
+        val sharedTransitionController =
+            view.viewState.expandable!!.transitionSources.first().containerTransitionController()
+        assertThat(sharedTransitionController).isNotNull()
+        assertThat(sharedTransitionController!!.createTransitionController()).isNotNull()
+    }
+
+    @Test
+    @EnableHeadline
+    fun unregistersTransitionSource() {
+        controller.onViewAdded()
+
+        assertThat(view.viewState.expandable?.transitionSources).hasSize(1)
+
+        controller.onViewRemoved()
+
+        assertThat(view.viewState.expandable?.transitionSources).isEmpty()
     }
 }

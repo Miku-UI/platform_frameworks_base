@@ -16,6 +16,7 @@
 
 package android.telephony.data;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -63,17 +64,17 @@ public final class NetworkSliceInfo implements Parcelable {
 
     /**
      * The min acceptable value for a Slice Differentiator
-     * @hide
      */
+    @Hide
     public static final int MIN_SLICE_DIFFERENTIATOR = -1;
 
     /**
      * The max acceptable value for a Slice Differentiator
-     * @hide
      */
+    @Hide
     public static final int MAX_SLICE_DIFFERENTIATOR = 0xFFFFFE;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "SLICE_SERVICE_TYPE_" }, value = {
             SLICE_SERVICE_TYPE_NONE,
             SLICE_SERVICE_TYPE_EMBB,
@@ -117,17 +118,17 @@ public final class NetworkSliceInfo implements Parcelable {
 
     /**
      * The min acceptable value for a slice status.
-     * @hide
      */
+    @Hide
     public static final int MIN_SLICE_STATUS = SLICE_STATUS_UNKNOWN;
 
     /**
      * The max acceptable value for a slice status.
-     * @hide
      */
+    @Hide
     public static final int MAX_SLICE_STATUS = SLICE_STATUS_DEFAULT_CONFIGURED;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "SLICE_STATUS_" }, value = {
             SLICE_STATUS_UNKNOWN,
             SLICE_STATUS_CONFIGURED,
@@ -271,37 +272,37 @@ public final class NetworkSliceInfo implements Parcelable {
     }
 
     private static String sliceServiceTypeToString(@SliceServiceType int sliceServiceType) {
-        switch(sliceServiceType) {
-            case SLICE_SERVICE_TYPE_NONE:
-                return "NONE";
-            case SLICE_SERVICE_TYPE_EMBB:
-                return "EMBB";
-            case SLICE_SERVICE_TYPE_URLLC:
-                return "URLLC";
-            case SLICE_SERVICE_TYPE_MIOT:
-                return "MIOT";
-            default:
-                return Integer.toString(sliceServiceType);
-        }
+        return switch (sliceServiceType) {
+            case SLICE_SERVICE_TYPE_NONE ->
+                "NONE";
+            case SLICE_SERVICE_TYPE_EMBB ->
+                "EMBB";
+            case SLICE_SERVICE_TYPE_URLLC ->
+                "URLLC";
+            case SLICE_SERVICE_TYPE_MIOT ->
+                "MIOT";
+            default ->
+                Integer.toString(sliceServiceType);
+        };
     }
 
     private static String sliceStatusToString(@SliceStatus int sliceStatus) {
-        switch(sliceStatus) {
-            case SLICE_STATUS_UNKNOWN:
-                return "UNKNOWN";
-            case SLICE_STATUS_CONFIGURED:
-                return "CONFIGURED";
-            case SLICE_STATUS_ALLOWED:
-                return "ALLOWED";
-            case SLICE_STATUS_REJECTED_NOT_AVAILABLE_IN_PLMN:
-                return "REJECTED_NOT_AVAILABLE_IN_PLMN";
-            case SLICE_STATUS_REJECTED_NOT_AVAILABLE_IN_REGISTERED_AREA:
-                return "REJECTED_NOT_AVAILABLE_IN_REGISTERED_AREA";
-            case SLICE_STATUS_DEFAULT_CONFIGURED:
-                return "DEFAULT_CONFIGURED";
-            default:
-                return Integer.toString(sliceStatus);
-        }
+        return switch (sliceStatus) {
+            case SLICE_STATUS_UNKNOWN ->
+                "UNKNOWN";
+            case SLICE_STATUS_CONFIGURED ->
+                "CONFIGURED";
+            case SLICE_STATUS_ALLOWED ->
+                "ALLOWED";
+            case SLICE_STATUS_REJECTED_NOT_AVAILABLE_IN_PLMN ->
+                "REJECTED_NOT_AVAILABLE_IN_PLMN";
+            case SLICE_STATUS_REJECTED_NOT_AVAILABLE_IN_REGISTERED_AREA ->
+                "REJECTED_NOT_AVAILABLE_IN_REGISTERED_AREA";
+            case SLICE_STATUS_DEFAULT_CONFIGURED ->
+                "DEFAULT_CONFIGURED";
+            default ->
+                Integer.toString(sliceStatus);
+        };
     }
 
     @Override

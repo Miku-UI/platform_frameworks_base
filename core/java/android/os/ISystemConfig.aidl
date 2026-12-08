@@ -80,4 +80,14 @@ interface ISystemConfig {
      * @see SystemConfigManager#getEnhancedConfirmationTrustedInstallers
      */
     List<SignedPackageParcel> getEnhancedConfirmationTrustedInstallersLegacy();
+
+    /**
+     * @see SystemConfigManager#getImmutableBackgroundAndDataSaverPackages
+     */
+    List<String> getImmutableBackgroundAndDataSaverPackages();
+
+    /**
+     * @see SystemConfigManager#getWearPrewarmPackages
+     */
+    List<String> getWearPrewarmPackages();
 }

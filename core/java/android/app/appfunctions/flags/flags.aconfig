@@ -35,20 +35,6 @@ flag {
 }
 
 flag {
-    name: "enable_request_response_logging"
-    namespace: "app_function"
-    description: "This flag enables logging of app function requests and responses for debugging."
-    bug: "465699882"
-}
-
-flag {
-    name: "enable_multi_service"
-    namespace: "app_function"
-    description: "Enables indexing and serving app functions from multiple services."
-    bug: "468288106"
-}
-
-flag {
     name: "enable_app_function_search_optimization"
     namespace: "app_function"
     description: "Enable optimization for app function search."
@@ -59,10 +45,78 @@ flag {
 }
 
 flag {
-    name: "enable_multi_service_bugfix"
+    name: "enable_deadlock_fix_in_set_enabled_api"
     namespace: "app_function"
-    description: "Enables indexing and serving app functions from multiple services."
-    bug: "468288106"
+    description: "Enable deadlock fix in set enabled api."
+    bug: "510837810"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_user_check_in_set_enabled_api"
+    namespace: "app_function"
+    description: "Enable user check in set enabled api."
+    bug: "511807836"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "close_observer_session_in_router"
+    namespace: "app_function"
+    description: "Close observer session in router"
+    bug: "513142500"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_restricting_function_callers"
+    namespace: "app_function"
+    description: "Enable restricting function callers."
+    is_exported: true
+    bug: "517921814"
+}
+
+flag {
+    name: "enable_allowlist_in_get_state_api"
+    namespace: "app_function"
+    description: "Enable allowlist in get state api."
+    bug: "500285390"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "cancel_execution_on_caller_death"
+    namespace: "app_function"
+    description: "Cancel dynamic function execution if the calling process dies"
+    bug: "513139846"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_is_app_function_enabled_exception"
+    namespace: "app_function"
+    description: "Fix the unexpected exception type thrown when AppFunction is missing runtime metadata."
+    bug: "536750020"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_get_package_uid_in_logging"
+    namespace: "app_function"
+    description: "Fix package UID resolution for secondary users in AppFunctions logging."
+    bug: "543907810"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

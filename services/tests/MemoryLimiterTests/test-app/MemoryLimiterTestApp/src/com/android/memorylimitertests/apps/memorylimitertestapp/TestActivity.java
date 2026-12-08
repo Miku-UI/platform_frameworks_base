@@ -16,54 +16,62 @@
 
 package com.android.memorylimitertests.apps.memorylimitertestapp;
 
-import android.app.ListActivity;
-import android.content.Context;
-import android.content.IntentFilter;
+import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.ListView;
-
-import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadLocalRandom;
+import android.widget.TextView;
 
 /**
  * This application acts as a client that provides data to the SharedFileClientTest.
  */
-public class TestActivity extends ListActivity {
+public class TestActivity extends Activity {
 
     static final String TAG = "MemoryLimiterTestApp";
 
-    // Self.
-    static final String SELF = "com.android.memorylimitertests.apps.memorylimitertestapp";
+    // The display field.
+    private TextView mDisplayField;
 
-    // The broadcast receiver for instructions.
-    ClientTestReceiver mReceiver;
+    // The list view.
+    private ListView mListView;
 
-    // A list of tests: this app can be run interactively.
-    Test[] mTests = new Test[] {
-        new Test("Memory 0") {
+    // The memory-grower.
+    private Grower mGrower;
+
+    private static final long MB = 1024L * 1024;
+
+    // A list of tests: this app can be run interactively.  All growth must be in multiples of
+    // 10MB.
+    private Test[] mTests = new Test[] {
+        new Test("Add 250MB") {
             void run() {
-                setMemory(0);
+                mGrower.growMemory(250 * MB, 0);
             }
         },
-        new Test("Memory 1024") {
+        new Test("Add 2000MB") {
             void run() {
-                setMemory(1024);
+                mGrower.growMemory(2000 * MB, 0);
             }
         },
-        new Test("Memory 2048") {
+        new Test("Add 4000MB") {
             void run() {
-                setMemory(2048);
+                mGrower.growMemory(4000 * MB, 0);
             }
         },
-        new Test("Memory 4096") {
+        new Test("Add 6000MB") {
             void run() {
-                setMemory(4096);
+                mGrower.growMemory(6000 * MB, 0);
+            }
+        },
+        new Test("Add 8000MB") {
+            void run() {
+                mGrower.growMemory(8000 * MB, 0);
+            }
+        },
+        new Test("Grow forever (but slowly)") {
+            void run() {
+                mGrower.growMemoryToKill(2);
             }
         },
     };
@@ -76,95 +84,47 @@ public class TestActivity extends ListActivity {
         abstract void run();
     }
 
-    // An executor for adjusting memory.  The thread pool consists ofa single thread, which
-    // serializes jobs.
-    ExecutorService mMemoryService = Executors.newFixedThreadPool(1);
-
     @Override
     public void onCreate(Bundle icicle) {
         super.onCreate(icicle);
+
+        setContentView(R.layout.activity_test);
+        mDisplayField = findViewById(R.id.display_field);
+        mListView = findViewById(android.R.id.list);
 
         String[] labels = new String[mTests.length];
         for (int i = 0; i < mTests.length; i++) {
             labels[i] = mTests[i].mName;
         }
-        setListAdapter(new ArrayAdapter<String>(this,
-                android.R.layout.simple_list_item_1, labels));
+        mListView.setAdapter(new ArrayAdapter<String>(this,
+                R.layout.test_list_item, labels));
 
-        mReceiver = new ClientTestReceiver(this);
-        IntentFilter memFilter = new IntentFilter(SELF + ".MEMORY");
-        IntentFilter exitFilter = new IntentFilter(SELF + ".EXIT");
-        int flags = Context.RECEIVER_EXPORTED;
-        registerReceiver(mReceiver, memFilter, flags);
-        registerReceiver(mReceiver, exitFilter, flags);
+        updateDisplayField("0MB");
+
+        mListView.setOnItemClickListener((parent, view, position, id) -> {
+            Test t = mTests[position];
+            Log.e(TAG, "Test: " + t.mName);
+            t.run();
+        });
+
+        String mSelf = getPackageName();
+        mGrower = new Grower(this, mSelf, TAG);
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (mReceiver != null) {
-            unregisterReceiver(mReceiver);
-        }
+        mGrower.close();
     }
 
-    @Override
-    public void onListItemClick(ListView l, View v, int position, long id) {
-        Test t = mTests[position];
-        Log.e(TAG, "Test: " + t.mName);
-        t.run();
-    }
-
-    // Trial and error suggests that the baseline size of the application is 9MB.
-    int mBaseline = 9;
-
-    // 1M
-    static final int MEG = 1024 * 1024;
-
-    // The memory that is currently in use.  This is implemented as a list of 1M arrays.  There
-    // is no reason to be fast or efficient.  The array is merely holding memory to bloat the
-    // application.
-    final ArrayList<ByteBuffer> mMemory = new ArrayList<>();
-
-    // Change the bloat memory to <n> units. The units are 1M.  The target is absolute, not
-    // relative.  The delay has units of seconds and is the time between 1M allocations.
-    // Allocation is in native memory to avoid JVM restrictions.  The direct arrays are filled
-    // with random numbers to make compaction in zram inefficient.
-    void adjustMemory(int size, int delay) {
-        Log.i(TAG, String.format("Adjusting memory to %dMB, delay=%ds, current=%dMB",
-                        size, delay, mBaseline));
-
-        while (mMemory.size() + mBaseline > size) {
-            mMemory.remove(0);
-        }
-        for (int j = mMemory.size() + mBaseline; j < size; j++) {
-            var b = ByteBuffer.allocateDirect(MEG);
-            for (int i = 0; i < MEG; i++) {
-                b.put(i, (byte) ThreadLocalRandom.current().nextInt(0, 256));
+    /**
+     * Updates the display field text. Must be safe to call from any thread.
+     */
+    public void updateDisplayField(String text) {
+        runOnUiThread(() -> {
+            if (mDisplayField != null) {
+                mDisplayField.setText(text);
             }
-            mMemory.add(b);
-            if (delay > 0) {
-                try {
-                    Thread.sleep(delay * 1000);
-                } catch (InterruptedException e) {
-                    // Meh.  Ignore and keep going.
-                }
-            }
-        }
-        Log.i(TAG, String.format("Memory set to %dMB (%d blocks)", size, mMemory.size()));
-    }
-
-    void setMemory(int size, int delay) {
-        // Adjust the memory in a separate thread.  The allocations may take some time, and that
-        // can lead to an ANR if synchronous with the broadcast intent reply.
-        Runnable myTask = () -> {
-            adjustMemory(size, delay);
-        };
-
-        // Submit the task for execution.  The Future<> is discarded.
-        mMemoryService.submit(myTask);
-    }
-
-    void setMemory(int size) {
-        setMemory(size, 0);
+        });
     }
 }

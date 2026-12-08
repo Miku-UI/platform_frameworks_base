@@ -34,6 +34,9 @@ import android.app.ondeviceintelligence.embedding.EmbeddingRequest;
 import android.app.ondeviceintelligence.Content;
 import android.app.ondeviceintelligence.imagedescription.IImageDescriptionCallback;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionRequest;
+import android.app.ondeviceintelligence.IInferenceInfoListCallback;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionRequest;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionCallback;
 
 /**
  * Interface for a concrete implementation to provide on-device sandboxed inference.
@@ -62,4 +65,9 @@ oneway interface IOnDeviceSandboxedInferenceService {
     void requestTokenInfoWithContent(int callerUid, in Feature feature, in Content request,
                             in AndroidFuture cancellationSignal,
                             in ITokenInfoCallback tokenInfoCallback) = 8;
+    void onGetLatestInferenceInfo(int callerUid, long startTimeEpochMillis, in IInferenceInfoListCallback callback) = 10;
+    void scanContent(int callerUid, in Feature feature, in ContentProtectionRequest request,
+                            in AndroidFuture cancellationSignal,
+                            in IContentProtectionCallback callback) = 9;
 }
+

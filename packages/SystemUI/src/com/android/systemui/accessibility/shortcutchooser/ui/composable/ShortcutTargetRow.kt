@@ -21,7 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -43,14 +43,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.internal.R as IR
 import com.android.systemui.accessibility.shortcutchooser.shared.model.AccessibilityTargetModel
+import com.android.systemui.res.R
 
 private object Constants {
     // Desired switch width divided by the default switch width in material3.
@@ -128,12 +133,12 @@ private fun ShortcutTargetRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .heightIn(min = 56.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .testTag(target.targetName)
                 // Add interactable before padding so the entire row is clickable.
                 .interactable(target, controlState, rowType, onClick)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(space = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -170,6 +175,7 @@ private fun ShortcutTargetRow(
     }
 }
 
+@Composable
 private fun Modifier.interactable(
     target: AccessibilityTargetModel,
     controlState: Boolean,
@@ -177,12 +183,26 @@ private fun Modifier.interactable(
     onClick: () -> Unit,
 ): Modifier =
     when (rowType) {
-        RowType.RADIO ->
+        RowType.RADIO -> {
+            val stateDescription =
+                stringResource(if (controlState) IR.string.selected else IR.string.not_selected)
             selectable(selected = controlState, role = Role.RadioButton, onClick = { onClick() })
-        RowType.CHECKBOX ->
+                .semantics { this.stateDescription = stateDescription }
+        }
+        RowType.CHECKBOX -> {
+            val stateDescription =
+                stringResource(if (controlState) IR.string.checked else IR.string.not_checked)
             toggleable(value = controlState, role = Role.Checkbox, onValueChange = { onClick() })
-        RowType.TOGGLE ->
+                .semantics { this.stateDescription = stateDescription }
+        }
+        RowType.TOGGLE -> {
+            val stateDescription =
+                stringResource(
+                    if (controlState) R.string.switch_bar_on else R.string.switch_bar_off
+                )
             toggleable(value = controlState, role = Role.Switch, onValueChange = { onClick() })
+                .semantics { this.stateDescription = stateDescription }
+        }
         RowType.CLICK -> clickable { onClick() }
     }
 

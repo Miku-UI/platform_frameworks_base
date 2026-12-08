@@ -18,7 +18,6 @@
 
 package com.android.systemui.scene.ui.composable
 
-import android.os.Build
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,28 +25,36 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastAny
+import androidx.core.content.res.ResourcesCompat
 import com.android.compose.animation.scene.Back
 import com.android.compose.animation.scene.ContentKey
+import com.android.compose.animation.scene.DynamicSizeEdgeDetector
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.PassthroughSwipeDetector
 import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.SceneTransitionLayout
+import com.android.compose.animation.scene.SwipeDetector
+import com.android.compose.animation.scene.SwipeSourceDetector
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
 import com.android.compose.animation.scene.content.state.TransitionState
@@ -55,19 +62,23 @@ import com.android.compose.animation.scene.observableTransitionState
 import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutState
 import com.android.compose.gesture.effect.rememberOffsetOverscrollEffectFactory
 import com.android.compose.snapshot.ObserveReads
+import com.android.internal.annotations.VisibleForTesting
+import com.android.systemui.DejankUtils
+import com.android.systemui.Flags
 import com.android.systemui.Flags.blackScreenOnSceneContainerStartFix
-import com.android.systemui.keyguard.ui.composable.modifier.burnInAware
 import com.android.systemui.lifecycle.rememberActivated
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.ribbon.ui.composable.BottomRightCornerRibbon
+import com.android.systemui.res.R
+import com.android.systemui.scene.shared.flag.DepthControllerCleanupFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.SceneDataSourceDelegator
+import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.view.SceneJankMonitor
 import com.android.systemui.scene.ui.view.SceneTransitionLatencyMonitor
+import com.android.systemui.scene.ui.viewmodel.SceneContainerSwipeDetector
 import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
-import com.android.systemui.shade.ui.composable.OverlayShade
+import com.android.systemui.statusbar.notification.stack.ui.viewbinder.SharedNotificationContainerBinderNotifier
 import kotlinx.coroutines.CoroutineScope
-import platform.test.motion.compose.values.isRunningMotionTest
 
 /**
  * Renders a container of a collection of "scenes" that the user can switch between using certain
@@ -99,6 +110,7 @@ fun SceneContainer(
     initialSceneKey: SceneKey,
     transitionsBuilder: SceneContainerTransitionsBuilder,
     dataSourceDelegator: SceneDataSourceDelegator,
+    sharedNotificationContainerBinderNotifier: SharedNotificationContainerBinderNotifier,
     sceneJankMonitorFactory: SceneJankMonitor.Factory,
     sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
     onTransitionStart:
@@ -106,8 +118,12 @@ fun SceneContainer(
     onSnap: (idle: TransitionState.Idle) -> Unit,
     modifier: Modifier = Modifier,
     swipeVelocityThreshold: Dp = SceneContainerDefaults.SwipeVelocityThreshold,
+    @VisibleForTesting implicitTestTags: Boolean = false,
 ) {
-    WithSceneContainerPreloadedResources {
+    WithSceneContainerPreloadedResources(
+        viewModel = viewModel.preloadedResourcesViewModel,
+        sharedNotificationContainerBinderNotifier = sharedNotificationContainerBinderNotifier,
+    ) {
         InternalSceneContainer(
             viewModel = viewModel,
             sceneByKey = sceneByKey,
@@ -121,6 +137,7 @@ fun SceneContainer(
             onSnap = onSnap,
             modifier = modifier,
             swipeVelocityThreshold = swipeVelocityThreshold,
+            implicitTestTags = implicitTestTags,
         )
     }
 }
@@ -138,8 +155,9 @@ private fun InternalSceneContainer(
     onTransitionStart:
         (transition: TransitionState.Transition, animationScope: CoroutineScope) -> Unit,
     onSnap: (idle: TransitionState.Idle) -> Unit,
+    swipeVelocityThreshold: Dp,
+    implicitTestTags: Boolean,
     modifier: Modifier = Modifier,
-    swipeVelocityThreshold: Dp = SceneContainerDefaults.SwipeVelocityThreshold,
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -148,8 +166,8 @@ private fun InternalSceneContainer(
         rememberActivated(traceName = "sceneJankMonitor") { sceneJankMonitorFactory.create() }
 
     val hapticFeedback = LocalHapticFeedback.current
-    val isFullWidthShade = LocalSceneContainerPreloadedResources.current.isFullWidthShade
-    val shadeExpansionMotion = OverlayShade.rememberShadeExpansionMotion(isFullWidthShade)
+    val isFullWidthShade = ShadeDimens.IsFullWidth
+    val shadeExpansionMotion = OverlayPanel.rememberPanelExpansionMotion(isFullWidthShade)
     val animateQsTilesViewModel =
         rememberViewModel(traceName = "SceneContainer.animateQsTilesViewModel") {
             viewModel.animateQsTilesViewModelFactory.create()
@@ -188,6 +206,14 @@ private fun InternalSceneContainer(
             onTransitionStart = { transition ->
                 onTransitionStart(transition, coroutineScope)
 
+                if (Flags.flexiglassReportExpensiveFrames()) {
+                    DejankUtils.notifyRendererOfExpensiveFrame(
+                        view,
+                        "starting transition ${transition.fromContent.debugName} →" +
+                            " ${transition.toContent.debugName}",
+                    )
+                }
+
                 sceneJankMonitor.onTransitionStart(
                     view = view,
                     from = transition.fromContent,
@@ -212,8 +238,12 @@ private fun InternalSceneContainer(
 
     DisposableEffect(state) {
         val dataSource = SceneTransitionLayoutDataSource(state, coroutineScope)
-        dataSourceDelegator.setDelegate(dataSource)
-        onDispose { dataSourceDelegator.setDelegate(null) }
+        dataSourceDelegator.setDelegate(
+            dataSource,
+            supportedScenes = sceneByKey.keys,
+            supportedOverlays = overlayByKey.keys,
+        )
+        onDispose { dataSourceDelegator.clearDelegate() }
     }
 
     DisposableEffect(viewModel, state) {
@@ -221,37 +251,80 @@ private fun InternalSceneContainer(
         onDispose { viewModel.setTransitionState(null) }
     }
 
-    if (blackScreenOnSceneContainerStartFix() && state.transitionState.isIdle()) {
-        DisposableEffect(state.transitionState.currentScene) {
-            viewModel.onIdleSceneEnteredComposition(state.transitionState.currentScene)
-            onDispose { viewModel.onIdleSceneExitedComposition(state.transitionState.currentScene) }
-        }
-    }
-
-    ObserveReads {
-        val transitionState = state.transitionState
-        viewModel.blurViewModel.requestWindowBackgroundBlur(
-            transitionState,
-            (transitionState as? TransitionState.Transition)?.progress ?: 1f,
-        )
-    }
-
-    val hasAnyEnabledBackHandler =
-        LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher?.hasEnabledCallbacks() ==
-            true
-
     val actionableContentKey =
         viewModel.getActionableContentKey(state.currentScene, state.currentOverlays, overlayByKey)
     val userActionsByContentKey: MutableMap<ContentKey, Map<UserAction, UserActionResult>> =
         remember {
             mutableStateMapOf()
         }
+
+    val userActionsInitializedByContentKey: MutableMap<ContentKey, Boolean> = remember {
+        mutableStateMapOf()
+    }
+
+    if (
+        blackScreenOnSceneContainerStartFix() &&
+            state.transitionState.isIdle() &&
+            userActionsInitializedByContentKey.getOrDefault(
+                state.transitionState.currentScene,
+                false,
+            )
+    ) {
+        // No transition is ongoing (idle) and the [currentScene] has composed after its userActions
+        // have been initialized.
+        // The requirement for the scene to have initialized userActions is a workaround for
+        // userActions not being available on the first frame(s).
+        // TODO(b/505426111): Remove that condition when userActions are available on first frame.
+        DisposableEffect(state.transitionState.currentScene) {
+            viewModel.onIdleSceneEnteredComposition(state.transitionState.currentScene)
+            onDispose { viewModel.onIdleSceneExitedComposition(state.transitionState.currentScene) }
+        }
+    }
+
+    if (DepthControllerCleanupFlag.isEnabled) {
+        WindowBackgroundBlur(viewModel.blurViewModel, state)
+    } else {
+        ObserveReads { viewModel.blurViewModel.requestWindowBackgroundBlur(state.transitionState) }
+    }
+
+    val shadeAuthRequest by
+        remember(
+            viewModel.lockscreenNotificationsShadeViewModel
+                .notifsHiddenByShowNotificationsOnLockscreenSetting
+        ) {
+            derivedStateOf {
+                viewModel.lockscreenNotificationsShadeViewModel.createAuthRequest(
+                    state.transitionState
+                )
+            }
+        }
+
+    ObserveReads {
+        if (shadeAuthRequest.required) {
+            viewModel.lockscreenNotificationsShadeViewModel.requestAuthToShowShade(
+                onCancelSceneKey = shadeAuthRequest.onCancelSceneKey ?: Scenes.Lockscreen
+            )
+        }
+    }
+
+    val hasAnyEnabledBackHandler =
+        LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher?.hasEnabledCallbacks() ==
+            true
+
+    val swipeSourceDetector =
+        rememberSwipeSourceDetector(
+            statusBarHeightPx = viewModel.statusBarHeightPx,
+            useSplitEdgeGesture = viewModel.useSplitEdgeGestureDetection,
+        )
+
     val aodOrDozing = viewModel.isAodOrDozing
+    val isGestureNavigation = viewModel.isGestureNavigation
     LaunchedEffect(
         actionableContentKey,
         aodOrDozing,
         state.currentScene,
         hasAnyEnabledBackHandler,
+        isGestureNavigation,
     ) {
         try {
             val actionableContent: ActionableContent =
@@ -269,6 +342,7 @@ private fun InternalSceneContainer(
                     sceneKey = state.currentScene,
                     aodOrDozing = aodOrDozing,
                     hasAnyEnabledBackHandler = hasAnyEnabledBackHandler,
+                    isGestureNavigation = isGestureNavigation,
                 )
             }
         } finally {
@@ -286,6 +360,8 @@ private fun InternalSceneContainer(
         } else {
             offsetOverscrollEffectFactory
         }
+
+    SceneFrameworkTracing.Trace(state)
 
     Box(
         modifier =
@@ -305,10 +381,33 @@ private fun InternalSceneContainer(
         SceneTransitionLayout(
             state = state,
             modifier = Modifier.fillMaxSize(),
-            swipeSourceDetector = viewModel.swipeSourceDetector,
+            swipeSourceDetector = swipeSourceDetector,
             swipeDetector =
-                remember { PassthroughSwipeDetector(velocityThreshold = swipeVelocityThreshold) },
-            implicitTestTags = isRunningMotionTest,
+                remember {
+                    object : SwipeDetector {
+                        val delegate =
+                            PassthroughSwipeDetector(velocityThreshold = swipeVelocityThreshold)
+                        override val velocityThreshold: Dp
+                            get() = delegate.velocityThreshold
+
+                        override fun detectSwipe(change: PointerInputChange): Boolean {
+                            // Ignore mouse-initiated swipe gestures as they are not expected in
+                            // the desktop environment.
+                            if (
+                                resources.getBoolean(
+                                    R.bool.config_ignoreMouseSwipeInSceneContainer
+                                ) &&
+                                    change.type == PointerType.Mouse &&
+                                    !(Flags.nesteddraggableTouchpadPanDrags() &&
+                                        isPanChange(change))
+                            ) {
+                                return false
+                            }
+                            return delegate.detectSwipe(change)
+                        }
+                    }
+                },
+            implicitTestTags = implicitTestTags,
             debugName = "SceneContainer",
         ) {
             sceneByKey.forEach { (sceneKey, scene) ->
@@ -320,6 +419,14 @@ private fun InternalSceneContainer(
                 ) {
                     // Activate the scene.
                     LaunchedEffect(scene) { scene.activate() }
+
+                    if (blackScreenOnSceneContainerStartFix()) {
+                        LaunchedEffect(scene) {
+                            scene.userActionsInitialized.collect { value ->
+                                userActionsInitializedByContentKey[sceneKey] = value
+                            }
+                        }
+                    }
 
                     // Render the scene.
                     with(scene) {
@@ -360,16 +467,49 @@ private fun InternalSceneContainer(
                 }
             }
         }
+    }
+}
 
-        if (Build.IS_ENG) {
-            BottomRightCornerRibbon(
-                content = { Text(text = "flexi\uD83E\uDD43", color = Color.White) },
-                colorSaturation = { viewModel.ribbonColorSaturation },
-                modifier =
-                    Modifier.align(Alignment.BottomEnd)
-                        .burnInAware(movement = viewModel.burnInMovementState, isClock = false),
+/**
+ * Remember and return the [SwipeSourceDetector] to use for defining which areas of the screen can
+ * be defined in the [UserAction]s for this container.
+ */
+@Composable
+private fun rememberSwipeSourceDetector(
+    statusBarHeightPx: Int,
+    useSplitEdgeGesture: Boolean,
+): SwipeSourceDetector {
+    val layoutDirection = LocalLayoutDirection.current
+    val localResources = LocalResources.current
+    val ltrSplitRatio =
+        ResourcesCompat.getFloat(localResources, R.dimen.config_invocationGestureSplitRatio)
+
+    return remember(statusBarHeightPx, useSplitEdgeGesture, layoutDirection, ltrSplitRatio) {
+        val dynamicSizeEdgeDetector = DynamicSizeEdgeDetector { statusBarHeightPx }
+        if (useSplitEdgeGesture) {
+            val resolvedSplitRatio =
+                if (layoutDirection == LayoutDirection.Ltr) ltrSplitRatio else 1 - ltrSplitRatio
+            SceneContainerSwipeDetector(
+                dynamicSizeEdgeDetector = dynamicSizeEdgeDetector,
+                invocationGestureSplitRatio = resolvedSplitRatio,
             )
+        } else {
+            dynamicSizeEdgeDetector
         }
+    }
+}
+
+private fun isPanChange(change: PointerInputChange): Boolean {
+    if (change.type != PointerType.Mouse) {
+        return false
+    }
+
+    if (change.panOffset.x != 0f || change.panOffset.y != 0f) {
+        return true
+    }
+
+    return change.historical.fastAny { historicalChange ->
+        return historicalChange.panOffset.x != 0f || historicalChange.panOffset.y != 0f
     }
 }
 

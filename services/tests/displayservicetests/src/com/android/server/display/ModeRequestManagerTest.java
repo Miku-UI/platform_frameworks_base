@@ -16,27 +16,30 @@
 
 package com.android.server.display;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static com.google.common.truth.Truth.assertThat;
+
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import android.os.IBinder;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.SurfaceControl;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.graphics.surfaceflinger.flags.Flags;
 import com.android.server.display.ModeRequestManager.RequestStatus;
+import com.android.server.display.mode.DisplayModeDirector;
+import com.android.server.testutils.OffsettableClock;
 import com.android.server.testutils.TestHandler;
 
 import org.junit.Before;
@@ -45,22 +48,33 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+import java.util.List;
+
 @SmallTest
 @RunWith(JUnit4.class)
-@EnableFlags(Flags.FLAG_MODESET_MULTI_DISPLAY)
+@EnableFlags({Flags.FLAG_MODESET_MULTI_DISPLAY,
+        com.android.server.display.feature.flags.Flags.FLAG_ATOMIC_MODE_SET_AGGREGATION_ENABLED,
+        com.android.server.display.feature.flags.Flags.FLAG_ATOMIC_MODE_SET_DOWNGRADE_ENABLED})
 public class ModeRequestManagerTest {
     private ModeRequestManager mManager;
     private TestHandler mHandler;
-    private ModeRequestManager.RollbackListener mRollbackAction;
+    private OffsettableClock mClock;
+    private ModeRequestManager.ModeSetter mModeSetter;
+
+    private Runnable mDowngradeRunnable = mock(Runnable.class);
+    private Runnable mPerformTraversalScheduler = mock(Runnable.class);
 
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Before
     public void setUp() {
-        mHandler = new TestHandler(null);
-        mRollbackAction = mock(ModeRequestManager.RollbackListener.class);
-        mManager = new ModeRequestManager(mHandler, mRollbackAction);
+        mClock = new OffsettableClock();
+        mHandler = new TestHandler(null, mClock);
+        mModeSetter = mock(ModeRequestManager.ModeSetter.class);
+        mManager = new ModeRequestManager(mHandler, mModeSetter, mDowngradeRunnable,
+                mPerformTraversalScheduler);
+        mManager.setLogicalDisplayGetter((device) -> null);
     }
 
     @Test
@@ -79,25 +93,46 @@ public class ModeRequestManagerTest {
         displays.put(displayId1, mockLogicalDisplay(displayId1, 1));
         displays.put(displayId2, mockLogicalDisplay(displayId2, 2));
 
-        assertTrue(mManager.onUserPreferredModesRequestedLocked(
-                new ModeRequestManager.UserPreferredModeRequest[]{request1, request2}, displays));
+        assertThat(mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request1, request2},
+                displays)).isTrue();
 
-        assertEquals(RequestStatus.IDLE, mManager.getStatus(displayId1));
-        assertEquals(RequestStatus.IDLE, mManager.getStatus(displayId2));
+        assertThat(mManager.getStatus(displayId1)).isEqualTo(RequestStatus.IDLE);
+        assertThat(mManager.getStatus(displayId2)).isEqualTo(RequestStatus.IDLE);
 
         // Verify timeout is scheduled but not executed
-        verify(mRollbackAction, never()).rollback(any());
-        mHandler.flush();
-        verify(mRollbackAction).rollback(any());
+        verify(mModeSetter, never()).setModes(any());
+        mClock.fastForward(5000);
+        mHandler.timeAdvance();
+        verify(mModeSetter).setModes(any());
     }
 
-    @Test(expected = IllegalArgumentException.class)
+    @Test
     public void testOnUserPreferredModesRequestedLocked_InvalidDisplay() {
+        int displayId1 = 1;
+        int displayId2 = 2;
+        Display.Mode mode = new Display.Mode(1, 1920, 1080, 60f);
+        Display.Mode priorMode = new Display.Mode(2, 1280, 720, 60f);
         ModeRequestManager.UserPreferredModeRequest request =
-                new ModeRequestManager.UserPreferredModeRequest(Display.INVALID_DISPLAY, null,
+                new ModeRequestManager.UserPreferredModeRequest(Display.INVALID_DISPLAY, mode,
                         true);
-        mManager.onUserPreferredModesRequestedLocked(
-                new ModeRequestManager.UserPreferredModeRequest[]{request}, new SparseArray<>());
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId1, mockLogicalDisplay(displayId1, 1));
+        displays.put(displayId2, mockLogicalDisplay(displayId2, 2));
+
+        assertThat(mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays, priorMode))
+                .isTrue();
+
+        assertThat(mManager.getStatus(displayId1)).isEqualTo(RequestStatus.IDLE);
+        assertThat(mManager.getStatus(displayId2)).isEqualTo(RequestStatus.IDLE);
+
+        assertThat(mManager.isRequestInProgress(displayId1)).isTrue();
+        assertThat(mManager.isRequestInProgress(displayId2)).isTrue();
+        assertThat(mManager.isGlobalRequestInProgress()).isTrue();
+        assertThat(mManager.getGlobalPriorUserPreferredMode()).isEqualTo(priorMode);
+        assertThat(mManager.shouldRestoreGlobalSettingsOnRollback()).isTrue();
     }
 
     @Test
@@ -110,9 +145,9 @@ public class ModeRequestManagerTest {
         SparseArray<LogicalDisplay> displays = new SparseArray<>();
         displays.put(displayId, mockLogicalDisplay(displayId, 1));
 
-        assertTrue(mManager.onUserPreferredModesRequestedLocked(
-                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays));
-        assertEquals(RequestStatus.IDLE, mManager.getStatus(displayId));
+        assertThat(mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays)).isTrue();
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.IDLE);
     }
 
     @Test
@@ -129,12 +164,12 @@ public class ModeRequestManagerTest {
                 new ModeRequestManager.UserPreferredModeRequest[]{request}, displays);
 
         mManager.clearRequests();
-        assertFalse(mManager.isRequestInProgress(displayId));
-        assertEquals(RequestStatus.IDLE, mManager.getStatus(displayId));
+        assertThat(mManager.isRequestInProgress(displayId)).isFalse();
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.IDLE);
 
         // Verify timeout is canceled and not executed after flush
         mHandler.flush();
-        verify(mRollbackAction, never()).rollback(any());
+        verify(mModeSetter, never()).setModes(any());
     }
 
     @Test
@@ -145,15 +180,15 @@ public class ModeRequestManagerTest {
 
         // update
         mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
-        assertEquals(RequestStatus.WAITING_FOR_DEVICE_INFO, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
 
         // Should not downgrade
         mManager.updateStatus(displayId, RequestStatus.IDLE);
-        assertEquals(RequestStatus.WAITING_FOR_DEVICE_INFO, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
 
         // should not skip levels
         mManager.updateStatus(displayId, RequestStatus.MODE_SPECS_SET);
-        assertEquals(RequestStatus.WAITING_FOR_DEVICE_INFO, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
     }
 
     @Test
@@ -174,7 +209,7 @@ public class ModeRequestManagerTest {
         info.userPreferredModeId = 1;
 
         mManager.infoUpdated(displayId, info);
-        assertEquals(RequestStatus.DEVICE_INFO_CREATED, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.DEVICE_INFO_CREATED);
     }
 
     @Test
@@ -197,7 +232,7 @@ public class ModeRequestManagerTest {
         mManager.infoUpdated(displayId, info);
 
         // Status should still be WAITING_FOR_DEVICE_INFO, not DEVICE_INFO_CREATED
-        assertEquals(RequestStatus.WAITING_FOR_DEVICE_INFO, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
     }
 
     @Test
@@ -219,7 +254,7 @@ public class ModeRequestManagerTest {
         mManager.infoUpdated(displayId, info);
 
         // Should progress because null matches INVALID_MODE_ID (0)
-        assertEquals(RequestStatus.DEVICE_INFO_CREATED, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.DEVICE_INFO_CREATED);
     }
 
     @Test
@@ -238,7 +273,7 @@ public class ModeRequestManagerTest {
         mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
 
         mManager.votesReady(displayId, 1);
-        assertEquals(RequestStatus.WAITING_FOR_MODE_SPECS, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_MODE_SPECS);
     }
 
     @Test
@@ -259,7 +294,7 @@ public class ModeRequestManagerTest {
         // Mismatch: requested mode 1, but director reports mode 2
         mManager.votesReady(displayId, 2);
         // We do not progress in this case
-        assertEquals(RequestStatus.DEVICE_INFO_CREATED, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.DEVICE_INFO_CREATED);
     }
 
     @Test
@@ -280,7 +315,7 @@ public class ModeRequestManagerTest {
         mManager.votesReady(displayId, /* userPreferredModeId */ Display.Mode.INVALID_MODE_ID);
 
         // Should progress because null matches INVALID_MODE_ID (0)
-        assertEquals(RequestStatus.WAITING_FOR_MODE_SPECS, mManager.getStatus(displayId));
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_MODE_SPECS);
     }
 
     @Test
@@ -300,7 +335,7 @@ public class ModeRequestManagerTest {
         mManager.onUserPreferredModesRequestedLocked(
                 new ModeRequestManager.UserPreferredModeRequest[]{r1, r2}, displays);
 
-        assertFalse(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET));
+        assertThat(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)).isFalse();
 
         // the states must be advanced in order
         mManager.updateStatus(displayId1, RequestStatus.WAITING_FOR_DEVICE_INFO);
@@ -312,10 +347,10 @@ public class ModeRequestManagerTest {
 
         // start by setting only one
         mManager.updateStatus(displayId1, RequestStatus.MODE_SPECS_SET);
-        assertFalse(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET));
+        assertThat(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)).isFalse();
 
         mManager.updateStatus(displayId2, RequestStatus.MODE_SPECS_SET);
-        assertTrue(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET));
+        assertThat(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)).isTrue();
     }
 
     @Test
@@ -335,11 +370,16 @@ public class ModeRequestManagerTest {
                                 displayId, null, true)}, displays);
 
         // Should return realInfo when IDLE
-        assertEquals(realInfo, mManager.getDisplayInfo(displayId, realInfo));
+        assertThat(mManager.getDisplayInfo(displayId, realInfo)).isEqualTo(realInfo);
 
         // Should return cachedInfo when request is in progress
         mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
-        assertEquals(cachedInfo, mManager.getDisplayInfo(displayId, realInfo));
+        assertThat(mManager.getDisplayInfo(displayId, realInfo)).isEqualTo(cachedInfo);
+
+        // Should fall back to realInfo if cachedInfo is null during request in progress
+        int displayIdUncached = 99;
+        mManager.updateStatus(displayIdUncached, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        assertThat(mManager.getDisplayInfo(displayIdUncached, realInfo)).isEqualTo(realInfo);
     }
 
     @Test
@@ -361,11 +401,11 @@ public class ModeRequestManagerTest {
         mManager.updateStatus(displayId1, RequestStatus.DEVICE_INFO_CREATED);
         mManager.updateStatus(displayId1, RequestStatus.WAITING_FOR_MODE_SPECS);
         mManager.updateStatus(displayId1, RequestStatus.MODE_SPECS_SET);
-        assertFalse(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET));
+        assertThat(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)).isFalse();
 
         mManager.onDisplayRemoved(displayId2);
         // Now batch is ready because d2 is gone
-        assertTrue(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET));
+        assertThat(mManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)).isTrue();
     }
 
     @Test
@@ -387,9 +427,26 @@ public class ModeRequestManagerTest {
         mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
 
         ModeRequestManager.UserPreferredModeRequest[] rollback = mManager.getRollbackData();
-        assertEquals(1, rollback.length);
-        assertEquals(displayId, rollback[0].mDisplayId);
-        assertEquals(oldMode, rollback[0].mMode);
+        assertThat(rollback.length).isEqualTo(1);
+        assertThat(rollback[0].mDisplayId).isEqualTo(displayId);
+        assertThat(rollback[0].mMode).isEqualTo(oldMode);
+    }
+
+    @Test
+    public void testGetRollbackData_NullDisplay_UsesNullMode() {
+        int displayId = 1;
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{
+                        new ModeRequestManager.UserPreferredModeRequest(displayId, null, true)},
+                displays);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+
+        ModeRequestManager.UserPreferredModeRequest[] rollback = mManager.getRollbackData();
+        assertThat(rollback.length).isEqualTo(1);
+        assertThat(rollback[0].mDisplayId).isEqualTo(displayId);
+        assertThat(rollback[0].mMode).isNull();
     }
 
     @Test
@@ -405,13 +462,14 @@ public class ModeRequestManagerTest {
                 displays);
 
         // Verify timeout is scheduled but not executed
-        verify(mRollbackAction, never()).rollback(any());
-        mHandler.flush();
-        verify(mRollbackAction).rollback(any());
+        verify(mModeSetter, never()).setModes(any());
+        mClock.fastForward(5000);
+        mHandler.timeAdvance();
+        verify(mModeSetter).setModes(any());
     }
 
     @Test
-    public void testCancelAndRollback() {
+    public void testCancelAndRollback_ClearsRequests() {
         int displayId = 1;
 
         SparseArray<LogicalDisplay> displays = new SparseArray<>();
@@ -421,19 +479,497 @@ public class ModeRequestManagerTest {
                 new ModeRequestManager.UserPreferredModeRequest[]{
                         new ModeRequestManager.UserPreferredModeRequest(displayId, null, true)},
                 displays);
+        mManager.updateStatus(displayId, ModeRequestManager.RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, ModeRequestManager.RequestStatus.DEVICE_INFO_CREATED);
 
+        assertThat(mManager.hasActiveRequests()).isTrue();
         mManager.cancelAndRollback();
 
-        verify(mRollbackAction).rollback(any());
-        // Verify it doesn't execute again after flush
+        assertThat(mManager.hasActiveRequests()).isFalse();
         mHandler.flush();
-        verify(mRollbackAction, times(1)).rollback(any());
+        verify(mModeSetter, atLeast(1)).setModes(any());
+    }
+
+    @Test
+    public void testNextRequestQueued() {
+        int displayId1 = 1;
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId1, mockLogicalDisplay(displayId1, 1));
+
+        // Start first request (timeout 5000ms)
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{
+                        new ModeRequestManager.UserPreferredModeRequest(displayId1, null, true)},
+                displays);
+
+        // Add a pending request (timeout 2500ms)
+        int displayId2 = 2;
+        mManager.addNewPendingRequests(new ModeRequestManager.UserPreferredModeRequest[]{
+                new ModeRequestManager.UserPreferredModeRequest(displayId2, null, true)});
+
+        // Advance time to trigger only the "info addition" timeout (2500ms)
+        mClock.fastForward(2500);
+        mHandler.timeAdvance();
+
+        // Since it's queued (first batch is still active), status is still not tracked in mStates
+        assertThat(mManager.isRequestInProgress(displayId2)).isFalse();
+
+        // Trigger the timeout for the first batch (5000ms total)
+        mClock.fastForward(2500);
+        mHandler.timeAdvance();
+
+        // After d1 times out, it calls clearRequests() which should trigger
+        // addPendingRequestsToFlow() and it should call mModeSetter.setModes for d2.
+        verify(mModeSetter, atLeast(1)).setModes(any());
+
+        // In the real system, the listener (DMS) would call onUserPreferredModesRequestedLocked
+        // for the new requests.
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{
+                        new ModeRequestManager.UserPreferredModeRequest(displayId2, null, true)},
+                displays);
+
+        assertThat(mManager.isRequestInProgress(displayId1)).isFalse();
+        assertThat(mManager.isRequestInProgress(displayId2)).isTrue();
     }
 
     @Test
     public void testCancelAndRollback_NoActiveRequests() {
         mManager.cancelAndRollback();
-        verifyNoInteractions(mRollbackAction);
+        verifyNoInteractions(mModeSetter);
+    }
+
+    @Test
+    public void testPendingDisplay_Aggregation() {
+        String uniqueId1 = "unique_id_1";
+        int displayId1 = 1;
+        DisplayInfo info1 = new DisplayInfo();
+        info1.displayId = displayId1;
+
+        String uniqueId2 = "unique_id_2";
+        int displayId2 = 2;
+        DisplayInfo info2 = new DisplayInfo();
+        info2.displayId = displayId2;
+
+        // 1. Add first pending display
+        mManager.onDisplayConnected(uniqueId1);
+        mManager.mapAddedLogicalDisplay(uniqueId1, info1);
+
+        // Verify not yet added to flow (status is IDLE)
+        assertThat(mManager.getStatus(displayId1)).isEqualTo(RequestStatus.IDLE);
+
+        // 2. Add second pending display (should reschedule timeout)
+        mManager.onDisplayConnected(uniqueId2);
+        mManager.mapAddedLogicalDisplay(uniqueId2, info2);
+
+        assertThat(mManager.getStatus(displayId2)).isEqualTo(RequestStatus.IDLE);
+
+        // 3. Trigger the timeout for the pending batch
+        mClock.fastForward(2500);
+        mHandler.timeAdvance();
+
+        // 4. Verify both are now in WAITING_FOR_MODE_SPECS
+        assertThat(mManager.getStatus(displayId1)).isEqualTo(RequestStatus.WAITING_FOR_MODE_SPECS);
+        assertThat(mManager.getStatus(displayId2)).isEqualTo(RequestStatus.WAITING_FOR_MODE_SPECS);
+
+        // Verify cached infos are updated
+        assertThat(mManager.getDisplayInfo(displayId1, null)).isEqualTo(info1);
+        assertThat(mManager.getDisplayInfo(displayId2, null)).isEqualTo(info2);
+    }
+
+    @Test
+    public void testMapPendingLogicalDisplay_WithoutAddPending_DoesNothing() {
+        String uniqueId = "unique_id";
+        int displayId = 1;
+        DisplayInfo info = new DisplayInfo();
+        info.displayId = displayId;
+
+        // Map without adding to pending devices first
+        mManager.mapAddedLogicalDisplay(uniqueId, info);
+
+        // Flush handler
+        mHandler.flush();
+
+        // Verify it did NOT advance to DEVICE_INFO_CREATED
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.IDLE);
+    }
+
+    @Test
+    public void testOnLogicalDisplayUpdated() {
+        int displayId = 1;
+        int modeId = 1;
+        Display.Mode mode = new Display.Mode(modeId, 1920, 1080, 60f);
+        ModeRequestManager.UserPreferredModeRequest request =
+                new ModeRequestManager.UserPreferredModeRequest(displayId, mode, true);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, modeId));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_MODE_SPECS);
+        mManager.updateStatus(displayId, RequestStatus.MODE_SPECS_SET);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_SF);
+
+        DisplayInfo newInfo = new DisplayInfo();
+        newInfo.userPreferredModeId = modeId;
+        newInfo.modeId = modeId;
+
+        DisplayDeviceInfo displayDeviceInfo = new DisplayDeviceInfo();
+        displayDeviceInfo.modeId = modeId;
+
+        DisplayDevice displayDevice = mock(DisplayDevice.class);
+        when(displayDevice.getDisplayDeviceInfoLocked()).thenReturn(displayDeviceInfo);
+        mManager.onModeAndFrameRateOverridesChanged(displayDevice, true);
+        assertThat(mManager.onLogicalDisplayUpdated(displayId, newInfo, displayDevice)).isTrue();
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_HWC);
+        assertThat(mManager.getDisplayInfo(displayId, null)).isEqualTo(newInfo);
+    }
+
+    @Test
+    public void testOnLogicalDisplayUpdated_Mismatch_DoesNotProgress() {
+        int displayId = 1;
+        int modeId = 1;
+        int mismatchModeId = 2;
+        Display.Mode mode = new Display.Mode(modeId, 1920, 1080, 60f);
+        ModeRequestManager.UserPreferredModeRequest request =
+                new ModeRequestManager.UserPreferredModeRequest(displayId, mode, true);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, modeId));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_MODE_SPECS);
+        mManager.updateStatus(displayId, RequestStatus.MODE_SPECS_SET);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_SF);
+
+        DisplayInfo mismatchInfo = new DisplayInfo();
+        mismatchInfo.modeId = mismatchModeId;
+
+        DisplayDeviceInfo displayDeviceInfo = new DisplayDeviceInfo();
+        displayDeviceInfo.modeId = modeId;
+
+        DisplayDevice displayDevice = mock(DisplayDevice.class);
+        when(displayDevice.getDisplayDeviceInfoLocked()).thenReturn(displayDeviceInfo);
+        mManager.onModeAndFrameRateOverridesChanged(displayDevice, true);
+
+        assertThat(mManager.onLogicalDisplayUpdated(displayId, mismatchInfo, displayDevice))
+                .isFalse();
+
+        // Should NOT progress to WAITING_FOR_HWC
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_SF);
+    }
+
+    @Test
+    public void testOnDisplayModeChange_Success_ClearsRequests() {
+        int displayId = 1;
+        Display.Mode mode = new Display.Mode(1, 1920, 1080, 60f);
+        ModeRequestManager.UserPreferredModeRequest request =
+                new ModeRequestManager.UserPreferredModeRequest(displayId, mode, true);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, 1));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays);
+
+        IBinder applyToken = mManager.getActiveApplyToken();
+        assertThat(applyToken).isNotNull();
+        assertThat(mManager.hasActiveRequests()).isTrue();
+
+        mManager.onDisplayModeChange(applyToken, SurfaceControl.ModeChangeResult.SUCCESS);
+
+        assertThat(mManager.hasActiveRequests()).isFalse();
+        assertThat(mManager.getActiveApplyToken()).isNull();
+    }
+
+    @Test
+    public void testOnDisplayModeChange_Failure_CancelsAndRollsBack() {
+        int displayId = 1;
+        Display.Mode oldMode = new Display.Mode(1, 800, 600, 60f);
+        DisplayInfo oldInfo = new DisplayInfo();
+        oldInfo.userPreferredModeId = 1;
+        oldInfo.supportedModes = new Display.Mode[] {oldMode};
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, oldInfo));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{
+                        new ModeRequestManager.UserPreferredModeRequest(displayId, null, true)},
+                        displays);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+
+        IBinder applyToken = mManager.getActiveApplyToken();
+        assertThat(applyToken).isNotNull();
+
+        mManager.onDisplayModeChange(applyToken, SurfaceControl.ModeChangeResult.FAILURE);
+
+        assertThat(mManager.hasActiveRequests()).isFalse();
+        assertThat(mManager.getActiveApplyToken()).isNull();
+        mHandler.flush();
+        verify(mModeSetter, atLeast(1)).setModes(any());
+    }
+
+    @Test
+    public void testOnDisplayModeChange_Rejected_startsDowngrade() {
+        int displayId = 1;
+        Display.Mode oldMode = new Display.Mode(1, 800, 600, 60f);
+        DisplayInfo oldInfo = new DisplayInfo();
+        oldInfo.userPreferredModeId = 1;
+        oldInfo.supportedModes = new Display.Mode[] {oldMode};
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, oldInfo));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{
+                        new ModeRequestManager.UserPreferredModeRequest(displayId, null, true)},
+                        displays);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+
+        IBinder applyToken = mManager.getActiveApplyToken();
+        assertThat(applyToken).isNotNull();
+
+        mManager.onDisplayModeChange(applyToken, SurfaceControl.ModeChangeResult.REJECTED);
+
+        verify(mDowngradeRunnable).run();
+    }
+
+    @Test
+    public void testOnDisplayModeChange_MismatchedToken_Ignored() {
+        int displayId = 1;
+        Display.Mode mode = new Display.Mode(1, 1920, 1080, 60f);
+        ModeRequestManager.UserPreferredModeRequest request =
+                new ModeRequestManager.UserPreferredModeRequest(displayId, mode, true);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(displayId, mockLogicalDisplay(displayId, 1));
+
+        mManager.onUserPreferredModesRequestedLocked(
+                new ModeRequestManager.UserPreferredModeRequest[]{request}, displays);
+
+        IBinder applyToken = new android.os.Binder();
+        mManager.onDisplayModeChange(applyToken, SurfaceControl.ModeChangeResult.SUCCESS);
+
+        assertThat(mManager.hasActiveRequests()).isTrue();
+        assertThat(mManager.getActiveApplyToken()).isNotNull();
+    }
+
+    @Test
+    public void testSetSpecs_NegativeBaseModeId_Ignored() {
+        int displayId = 1;
+        DisplayDevice device = mock(DisplayDevice.class);
+        DisplayModeDirector.DesiredDisplayModeSpecs specs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        specs.baseModeId = -1;
+
+        mManager.updateStatus(displayId, RequestStatus.IDLE);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_DEVICE_INFO);
+        mManager.updateStatus(displayId, RequestStatus.DEVICE_INFO_CREATED);
+        mManager.updateStatus(displayId, RequestStatus.WAITING_FOR_MODE_SPECS);
+
+        mManager.setSpecs(displayId, device, specs);
+
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.WAITING_FOR_MODE_SPECS);
+        assertThat(mManager.getSpecs()).doesNotContainKey(device);
+    }
+
+    @Test
+    public void testDowngrade_activeMode() {
+        // setup display1
+        DisplayInfo info1 = new DisplayInfo();
+        info1.displayId = 1;
+        info1.type = Display.TYPE_EXTERNAL;
+        info1.supportedModes = new Display.Mode[]{
+                new Display.Mode(1, 3840, 2160, 60f), //0:  w:497_664_000
+                new Display.Mode(2, 3840, 2160, 30f), //1: w: 248_832_000, dw: 248_832_000
+                new Display.Mode(3, 1920, 1080, 120f), //2: w: 248_832_000, dw: 0
+                new Display.Mode(4, 720, 480, 60), //3: w: 20_736_000, dw: 228_098_000
+        };
+        info1.modeId = 1; // active mode = 4K@60
+        DisplayDevice device1 = mock(DisplayDevice.class);
+        when(device1.getUserPreferredDisplayModeLocked()).thenReturn(null);
+
+        LogicalDisplay display1 = mockLogicalDisplay(info1.displayId, info1);
+        when(display1.isEnabledLocked()).thenReturn(true);
+        when(display1.getPrimaryDisplayDeviceLocked()).thenReturn(device1);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(info1.displayId, display1);
+
+        // 1st downgrade: 4k@30 (ignore 1080p@120 with same weight, prefer lower resolution
+        List<Integer> result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info1.displayId);
+        verify(device1).setDowngradedPreferredModeLocked(info1.supportedModes[1]);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+
+        // 2nd downgrade: 1080p@120 skipped, 480p@60 selected
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info1.displayId);
+        verify(device1).setDowngradedPreferredModeLocked(info1.supportedModes[3]);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+
+        // no more modes to downgrade
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    public void testDowngrade_userPreferredMode() {
+        // setup display1
+        DisplayInfo info1 = new DisplayInfo();
+        info1.displayId = 1;
+        info1.type = Display.TYPE_EXTERNAL;
+        info1.supportedModes = new Display.Mode[]{
+                new Display.Mode(1, 3840, 2160, 60f), //0:  w:497_664_000
+                new Display.Mode(2, 3840, 2160, 30f), //1: w: 248_832_000, dw: 248_832_000
+                new Display.Mode(3, 1920, 1080, 120f), //2: w: 248_832_000, dw: 0
+                new Display.Mode(4, 720, 480, 60), //3: w: 20_736_000, dw: 228_098_000
+        };
+        info1.modeId = 1; // active mode = 4K@60
+        DisplayDevice device1 = mock(DisplayDevice.class);
+        // userPreferredMode 1080p@120
+        when(device1.getUserPreferredDisplayModeLocked()).thenReturn(info1.supportedModes[2]);
+
+        LogicalDisplay display1 = mockLogicalDisplay(info1.displayId, info1);
+        when(display1.isEnabledLocked()).thenReturn(true);
+        when(display1.getPrimaryDisplayDeviceLocked()).thenReturn(device1);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(info1.displayId, display1);
+
+        // 1st downgrade : 480p@60
+        List<Integer> result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info1.displayId);
+        verify(device1).setDowngradedPreferredModeLocked(info1.supportedModes[3]);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+
+        // no more modes to downgrade
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    public void testDowngrade_multiDisplay() {
+        // setup display1
+        DisplayInfo info1 = new DisplayInfo();
+        info1.displayId = 1;
+        info1.type = Display.TYPE_EXTERNAL;
+        info1.supportedModes = new Display.Mode[] {
+                new Display.Mode(1, 3840, 2160, 60f), // w:497_664_000
+                new Display.Mode(2, 3840, 2160, 30f), // w: 248_832_000, dw: 248_832_000
+                new Display.Mode(3, 1920, 1080, 120f), // w: 248_832_000, dw: 0
+                new Display.Mode(4, 720, 480, 60), // w: 20_736_000, dw: 228_098_000
+        };
+        info1.modeId = 1;
+        DisplayDevice device1 = mock(DisplayDevice.class);
+        when(device1.getUserPreferredDisplayModeLocked()).thenReturn(null);
+
+        LogicalDisplay display1 = mockLogicalDisplay(info1.displayId, info1);
+        when(display1.isEnabledLocked()).thenReturn(true);
+        when(display1.getPrimaryDisplayDeviceLocked()).thenReturn(device1);
+
+        // setup display2
+        DisplayInfo info2 = new DisplayInfo();
+        info2.displayId = 2;
+        info2.type = Display.TYPE_EXTERNAL;
+        info2.supportedModes = new Display.Mode[] {
+                new Display.Mode(5, 1920, 1080, 120f), // w: 248_832_000
+                new Display.Mode(6, 600, 480, 60), // w: 18_432_000, dw: 230_400_000
+        };
+        info2.modeId = 5;
+        DisplayDevice device2 = mock(DisplayDevice.class);
+        when(device2.getUserPreferredDisplayModeLocked()).thenReturn(null);
+
+        LogicalDisplay display2 = mockLogicalDisplay(info2.displayId, info2);
+        when(display2.isEnabledLocked()).thenReturn(true);
+        when(display2.getPrimaryDisplayDeviceLocked()).thenReturn(device2);
+
+        SparseArray<LogicalDisplay> displays = new SparseArray<>();
+        displays.put(info1.displayId, display1);
+        displays.put(info2.displayId, display2);
+
+        // 1st downgrade: display1:4k@60-4k@30 > display2:1080p@120-480p@60
+        List<Integer> result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info1.displayId);
+        verify(device1).setDowngradedPreferredModeLocked(info1.supportedModes[1]);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+        assertThat(mManager.getStatus(info2.displayId))
+                .isEqualTo(RequestStatus.IDLE); // no status for display2 at this point
+
+        // 2nd downgrade: display2:1080p@120-480p@60 > display1:(4k@30-480p@60)/2
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info2.displayId);
+        verify(device2).setDowngradedPreferredModeLocked(info2.supportedModes[1]);
+        assertThat(mManager.getStatus(info2.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.DEVICE_INFO_CREATED);
+
+        // 3rd downgrade: display1:480p@60 , no more downgrades for display2
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).containsExactly(info1.displayId);
+        verify(device1).setDowngradedPreferredModeLocked(info1.supportedModes[3]);
+        assertThat(mManager.getStatus(info1.displayId))
+                .isEqualTo(RequestStatus.WAITING_FOR_DEVICE_INFO);
+        assertThat(mManager.getStatus(info2.displayId))
+                .isEqualTo(RequestStatus.DEVICE_INFO_CREATED);
+
+        // no more modes to downgrade
+        result = mManager.downgradePreferredModesLocked(displays);
+
+        assertThat(result).isEmpty();
+
+    }
+
+    @Test
+    public void testPendingDisplay_OnSpecsSet_DuringDelay() {
+        String uniqueId = "unique_id";
+        int displayId = 1;
+        DisplayInfo info = new DisplayInfo();
+        info.displayId = displayId;
+
+        // 1. Add pending display with info
+        mManager.onDisplayConnected(uniqueId);
+        mManager.mapAddedLogicalDisplay(uniqueId, info);
+
+        // Status should be IDLE
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.IDLE);
+
+        // 2. Call onSpecsSet while it is still pending
+        DisplayModeDirector.DesiredDisplayModeSpecs specs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        specs.baseModeId = 1; // Valid mode id
+
+        // This should return true because it updates mPendingStates
+        assertThat(mManager.onSpecsSet(displayId, specs)).isTrue();
+
+        // 3. Trigger the timeout for the pending batch (2500ms)
+        mClock.fastForward(2500);
+        mHandler.timeAdvance();
+
+        // 4. Verify it moved to MODE_SPECS_SET directly (because it was in mPendingStates)
+        assertThat(mManager.getStatus(displayId)).isEqualTo(RequestStatus.MODE_SPECS_SET);
     }
 
     private LogicalDisplay mockLogicalDisplay(int displayId, int modeId) {

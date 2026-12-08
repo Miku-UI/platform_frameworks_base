@@ -26,6 +26,7 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.accessibility.data.repository.NightDisplayRepository
 import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.dagger.NightDisplayListenerModule
+import com.android.systemui.qs.tiles.impl.night.domain.model.NightDisplayTileModel
 import com.android.systemui.testKosmos
 import com.android.systemui.user.utils.UserScopedService
 import com.android.systemui.util.mockito.eq
@@ -37,6 +38,7 @@ import com.android.systemui.util.time.DateFormatUtil
 import com.android.systemui.utils.leaks.FakeLocationController
 import com.google.common.truth.Truth.assertThat
 import java.time.LocalTime
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -83,6 +85,7 @@ class NightDisplayTileDataInteractorTest : SysuiTestCase() {
             listenerBuilder,
             userScopedColorDisplayManager,
             locationController,
+            context,
         )
 
     private val underTest: NightDisplayTileDataInteractor =
@@ -90,9 +93,47 @@ class NightDisplayTileDataInteractorTest : SysuiTestCase() {
 
     @Test
     fun availability_matchesColorDisplayManager() = runTest {
+        overrideResource(
+            com.android.systemui.res.R.bool.config_qsShowNightLightButtonNextToBrightnessSlider,
+            false,
+        )
+
         val availability by collectLastValue(underTest.availability(testUser))
 
         val expectedAvailability = ColorDisplayManager.isNightDisplayAvailable(context)
         assertThat(availability).isEqualTo(expectedAvailability)
+    }
+
+    @Test
+    fun availability_matchesConfig() = runTest {
+        overrideResource(com.android.internal.R.bool.config_nightDisplayAvailable, true)
+
+        val availability by collectLastValue(underTest.availability(testUser))
+
+        val isNightLightButtonNextToSlider =
+            context.resources.getBoolean(
+                com.android.systemui.res.R.bool.config_qsShowNightLightButtonNextToBrightnessSlider
+            )
+        assertThat(availability).isEqualTo(!isNightLightButtonNextToSlider)
+    }
+
+    @Test
+    fun availability_whenUserIsNull_isFalse() = runTest {
+        val nullUser = UserHandle.of(UserHandle.USER_NULL)
+        val availability by collectLastValue(underTest.availability(nullUser))
+        assertThat(availability).isFalse()
+    }
+
+    @Test
+    fun tileData_whenUserIsNull_returnsDefaultState() = runTest {
+        val nullUser = UserHandle.of(UserHandle.USER_NULL)
+        val state by collectLastValue(underTest.tileData(nullUser, flowOf()))
+        assertThat(state)
+            .isEqualTo(
+                NightDisplayTileModel.AutoModeOff(
+                    isActivated = true,
+                    isEnrolledInForcedNightDisplayAutoMode = false,
+                )
+            )
     }
 }

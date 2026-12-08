@@ -16,11 +16,8 @@
 package com.android.wm.shell.desktopmode
 
 import android.app.ActivityManager
-import android.app.ActivityTaskManager.INVALID_TASK_ID
 import android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
-import android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD
 import android.content.Intent
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import androidx.test.filters.SmallTest
@@ -29,9 +26,12 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestRunningTaskInfoBuilder
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.transition.FocusTransitionObserver
+import dagger.Lazy
+import java.util.Optional
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Before
@@ -57,6 +57,7 @@ class ShellDesktopStateImplTest : ShellTestCase() {
     private val mockFocusTransitionObserver = mock<FocusTransitionObserver>()
     private val mockShellController = mock<ShellController>()
     private val mockShellTaskOrganizer = mock<ShellTaskOrganizer>()
+    private val mockPinnedLayerController = mock<PinnedLayerController>()
 
     private lateinit var mShellDesktopState: ShellDesktopStateImpl
 
@@ -72,6 +73,7 @@ class ShellDesktopStateImplTest : ShellTestCase() {
                 mockFocusTransitionObserver,
                 mockShellController,
                 mockShellTaskOrganizer,
+                Lazy { Optional.of(mockPinnedLayerController) },
             )
     }
 
@@ -82,73 +84,16 @@ class ShellDesktopStateImplTest : ShellTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
-    fun testIsEligibleWindowDropTarget_inActiveDesktop_returnsTrue() {
-        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(1)
-
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
-    fun testIsEligibleWindowDropTarget_homeFocusedOnDesktopSupportedDisplay_returnsTrue() {
-        val taskInfo = createTask(ACTIVITY_TYPE_HOME)
-        desktopState.canEnterDesktopMode = true
-        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(null)
-        whenever(mockFocusTransitionObserver.getFocusedTaskIdOnDisplay(DISPLAY_ID))
-            .thenReturn(taskInfo.taskId)
-
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
-    fun testIsEligibleWindowDropTarget_focusedTaskIsNullOnDesktopSupportedDisplay_returnsTrue() {
-        desktopState.canEnterDesktopMode = true
-        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(null)
-        whenever(mockFocusTransitionObserver.getFocusedTaskIdOnDisplay(DISPLAY_ID))
-            .thenReturn(INVALID_TASK_ID)
-
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
-    fun testIsEligibleWindowDropTarget_notInDesktopAndHomeNotFocused_returnsFalse() {
-        val taskInfo = createTask(ACTIVITY_TYPE_STANDARD)
-        desktopState.canEnterDesktopMode = true
-        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(null)
-        whenever(mockFocusTransitionObserver.getFocusedTaskIdOnDisplay(DISPLAY_ID))
-            .thenReturn(taskInfo.taskId)
-
-        assertFalse(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
-    fun testIsEligibleWindowDropTarget_displayDoesNotSupportDesktop_returnsFalse() {
-        val taskInfo = createTask(ACTIVITY_TYPE_HOME)
-        desktopState.canEnterDesktopMode = false
-        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(null)
-        whenever(mockFocusTransitionObserver.getFocusedTaskIdOnDisplay(DISPLAY_ID))
-            .thenReturn(taskInfo.taskId)
-
-        assertFalse(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     fun testIsEligibleWindowDropTarget_deskInteractive_returnsTrue() {
         val taskInfo = TestRunningTaskInfoBuilder().setTaskId(DESK_ID).build()
         taskInfo.isInteractive = true
         mockDesktopRepository.stub { on { getActiveDeskId(DISPLAY_ID) } doReturn DESK_ID }
         mockShellTaskOrganizer.stub { on { getRunningTaskInfo(DESK_ID) } doReturn taskInfo }
 
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
+        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, taskInfo.taskId))
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     fun testIsEligibleWindowDropTarget_homeInteractiveOnDesktopSupportedDisplay_returnsTrue() {
         val taskInfo = createTask(ACTIVITY_TYPE_HOME)
         taskInfo.isInteractive = true
@@ -158,11 +103,10 @@ class ShellDesktopStateImplTest : ShellTestCase() {
             on { getRunningTasks(DISPLAY_ID) } doReturn arrayListOf(taskInfo)
         }
 
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
+        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, taskInfo.taskId))
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     fun testIsEligibleWindowDropTarget_wallpaperInteractiveOnDesktopSupportedDisplay_returnsTrue() {
         val intent =
             Intent().apply { component = DesktopWallpaperActivity.wallpaperActivityComponent }
@@ -174,11 +118,10 @@ class ShellDesktopStateImplTest : ShellTestCase() {
             on { getRunningTasks(DISPLAY_ID) } doReturn arrayListOf(taskInfo)
         }
 
-        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
+        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, taskInfo.taskId))
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     fun testIsEligibleWindowDropTarget_deskAndHomeNotResumed_returnsFalse() {
         val taskInfo = TestRunningTaskInfoBuilder().setTaskId(DESK_ID).build()
         taskInfo.isInteractive = false
@@ -186,11 +129,40 @@ class ShellDesktopStateImplTest : ShellTestCase() {
         mockShellTaskOrganizer.stub { on { getRunningTasks(DISPLAY_ID) } doReturn arrayListOf() }
         mockShellTaskOrganizer.stub { on { getRunningTaskInfo(DESK_ID) } doReturn taskInfo }
 
-        assertFalse(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID))
+        assertFalse(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, taskInfo.taskId))
+    }
+
+    @Test
+    fun testIsEligibleWindowDropTarget_overviewVisible_returnsFalse() {
+        val taskInfo = TestRunningTaskInfoBuilder().setTaskId(DESK_ID).build()
+        taskInfo.isInteractive = true
+        mockDesktopRepository.stub { on { getActiveDeskId(DISPLAY_ID) } doReturn DESK_ID }
+        mockShellTaskOrganizer.stub { on { getRunningTaskInfo(DESK_ID) } doReturn taskInfo }
+        whenever(mockShellController.isOverviewVisible(DISPLAY_ID)).thenReturn(true)
+
+        assertFalse(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, taskInfo.taskId))
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_INTERACTIVE_PIP_FLOAT_OVER_FULLSCREEN_BUGFIX)
+    fun testIsEligibleWindowDropTarget_pinnedTaskWhileDeskAndHomeNotInteractive_returnsTrue() {
+        val pinnedTaskInfo = TestRunningTaskInfoBuilder().build()
+        mockPinnedLayerController.stub { on { isPinned(pinnedTaskInfo.taskId) } doReturn true }
+        val deskTaskInfo = TestRunningTaskInfoBuilder().setTaskId(DESK_ID).build()
+        deskTaskInfo.isInteractive = false
+        desktopState.canEnterDesktopMode = true
+        mockDesktopRepository.stub { on { getActiveDeskId(DISPLAY_ID) } doReturn DESK_ID }
+        mockShellTaskOrganizer.stub { on { getRunningTasks(DISPLAY_ID) } doReturn arrayListOf() }
+        mockShellTaskOrganizer.stub {
+            on { getRunningTaskInfo(deskTaskInfo.taskId) } doReturn deskTaskInfo
+        }
+
+        assertTrue(mShellDesktopState.isEligibleWindowDropTarget(DISPLAY_ID, pinnedTaskInfo.taskId))
     }
 
     private companion object {
         const val DISPLAY_ID = 1
         const val DESK_ID = 1
+        const val TASK_ID = 101
     }
 }

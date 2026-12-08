@@ -11,28 +11,6 @@ package: "android.companion.virtualdevice.flags"
 container: "system"
 
 flag {
-    name: "camera_multiple_input_streams"
-    is_exported: true
-    namespace: "virtual_devices"
-    description: "Expose multiple surface for the virtual camera owner for different stream resolution"
-    bug: "341083465"
-}
-
-flag {
-    namespace: "virtual_devices"
-    name: "camera_timestamp_from_surface"
-    description: "Pass the surface timestamp to the capture result"
-    bug: "351341245"
-}
-
-flag {
-    namespace: "virtual_devices"
-    name: "virtual_camera_direct_blob_transfer"
-    description: "Pass supported blob types directly from producer to consumer (Camera2 client) without intermediate processing, e.g. transcoding"
-    bug: "456537353"
-}
-
-flag {
     namespace: "virtual_devices"
     name: "enable_limited_vdm_role"
     description: "New VDM role without trusted displays or input"
@@ -58,33 +36,10 @@ flag {
 
 flag {
     namespace: "virtual_devices"
-    name: "default_device_camera_access_policy"
-    description: "API for default device camera access policy"
-    bug: "371173368"
-    is_exported: true
-}
-
-flag {
-    namespace: "virtual_devices"
     name: "viewconfiguration_apis"
     description: "APIs for setting ViewConfiguration attributes on virtual devices"
     bug: "370720522"
     is_exported: true
-}
-
-flag {
-    name: "virtual_sensor_additional_info"
-    namespace: "virtual_devices"
-    description: "API for injecting SensorAdditionalInfo for VirtualSensor"
-    bug: "393517834"
-    is_exported: true
-}
-
-flag {
-    name: "virtual_camera_no_frame_duplication"
-    namespace: "virtual_devices"
-    description: "Do not duplicate frames if no input is received and the capture request is not PREVIEW"
-    bug: "383779587"
 }
 
 flag {
@@ -94,13 +49,6 @@ flag {
     bug: "410570802"
 }
 
-flag {
-    name: "virtual_camera_on_open"
-    namespace: "virtual_devices"
-    description: "Callback called when the virtual camera device is requested to be opened"
-    bug: "409241122"
-    is_exported: true
-}
 
 flag {
     name: "device_aware_ui_mode"
@@ -120,25 +68,6 @@ flag {
     }
 }
 
-flag {
-    name: "external_camera_default_policy"
-    namespace: "virtual_devices"
-    description: "Allow virtual external cameras to be aded to a virtual device with a default camera policy"
-    bug: "371167033"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "virtual_camera_stable_stream_id"
-    namespace: "virtual_devices"
-    description: "Assign the index at which a stream has been added to the virtual camera config as its id."
-    bug: "430870772"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
 
 flag {
     name: "virtual_camera_support_api"
@@ -182,16 +111,6 @@ flag {
 }
 
 flag {
-    name: "audio_focus_environments"
-    namespace: "virtual_devices"
-    description: "Create separate audio focus environments per virtual device with custom audio policy"
-    bug: "433996961"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "remove_start_mode_from_blocked_intents"
     namespace: "virtual_devices"
     description: "Remove the start mode from the blocked intents list"
@@ -209,30 +128,11 @@ flag {
     is_exported: true
 }
 
-flag {
-    name: "computer_control_managed_profiles"
-    namespace: "virtual_devices"
-    description: "Improve computer control support for managed profiles."
-    bug: "440352486"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
 
 flag {
-  name: "virtual_camera_stream_close_device_close"
-  namespace: "virtual_devices"
-  description: "Call onStreamClosed when the virtual device or virtual camera is closed"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-  bug: "470486743"
-}
-
-flag {
-    name: "computer_control_per_app_consent"
+    name: "computer_control_per_app_consent_v2"
     namespace: "virtual_devices"
-    description: "Change consent flow for computer control to a per app model"
+    description: "Enable Computer Control User Consent 2.0 (tri-state consent)"
     bug: "483624078"
     metadata {
         purpose: PURPOSE_BUGFIX
@@ -240,48 +140,19 @@ flag {
 }
 
 flag {
-    name: "multi_user_view_configuration"
-    namespace: "virtual_devices"
-    description: "Apply custom ViewConfiguration for virtual devices across users."
-    bug: "435495374"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "virtual_camera_lower_resource_cost"
-    namespace: "virtual_devices"
-    description: "Lower the resource cost of virtual cameras"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-    bug: "487291564"
-}
-
-flag {
     name: "virtual_camera_close_session"
     namespace: "virtual_devices"
     description: "API for VirtualCamera owner to close the current camera session"
-    bug: "487943236"
+    bug: "491436437"
     is_exported: true
 }
 
-flag {
-    name: "computer_control_role_assistant_requirement"
-    namespace: "virtual_devices"
-    description: "Require the ASSISTANT role for computer control session creation"
-    bug: "487979979"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
 
 flag {
-    name: "computer_control_cross_device"
+    name: "computer_control_allowlist_from_allowlist_manager"
     namespace: "virtual_devices"
-    description: "Enables support for cross-device ComputerControl"
-    bug: "493529664"
+    description: "Switch computer control allowlists to AllowlistManager"
+    bug: "484906380"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -292,6 +163,216 @@ flag {
     namespace: "virtual_devices"
     description: "Enables support for the ComputerControl v5 APIs"
     bug: "489808412"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "activity_launch_requested_api"
+    is_exported: true
+    namespace: "virtual_devices"
+    description: "Expose onActivityLaunchRequested API in VirtualDeviceManager"
+    bug: "493981628"
+}
+
+flag {
+    name: "virtual_camera_notify_error"
+    namespace: "virtual_devices"
+    description: "API for reporting errors from virtual camera"
+    bug: "491436437"
+    is_exported: true
+}
+
+flag {
+    name: "virtual_camera_yuv_target_extension_fallback"
+    namespace: "virtual_devices"
+    description: "Enable CPU-based color conversion fallback for devices lacking GL_EXT_YUV_target"
+    bug: "500649660"
+}
+
+flag {
+    name: "virtual_camera_fmq_metadata"
+    namespace: "virtual_devices"
+    description: "Enable Fast Message Queue (FMQ) for efficient camera metadata transfer."
+    bug: "500649660"
+}
+
+flag {
+    name: "nearby_app_streaming_policy_support_parent_profile"
+    namespace: "virtual_devices"
+    description: "Enables support for the NearbyStreamingPolicy to be applied to parent profiles"
+    bug: "440352486"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "support_single_app_mirroring"
+    namespace: "virtual_devices"
+    description: "Enable single-app mirroring and full-screen redaction alignment in VDM."
+    bug: "510065410"
+    is_exported: true
+}
+
+flag {
+    name: "computer_control_from_virtual_devices"
+    namespace: "virtual_devices"
+    description: "Enable support for ComputerControl to be started from VirtualDevices"
+    bug: "483647304"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_require_v5"
+    namespace: "virtual_devices"
+    description: "Require a minimum target version of 5 for ComputerControl extensions"
+    bug: "489808412"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "normalize_computer_control"
+    namespace: "virtual_devices"
+    description: "Normalize ComputerControl usages"
+    bug: "512828997"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "virtual_device_owner_self_permissions"
+    namespace: "virtual_devices"
+    description: "Pre-grant camera and audio permissions to virtual device owner"
+    bug: "365995180"
+}
+
+flag {
+    name: "vdm_propagate_device_id_to_attribution_context"
+    namespace: "virtual_devices"
+    description: "Propagate device ID from next attribution source in createContext"
+    bug: "333702183"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_computer_control_start_activity_identity"
+    namespace: "virtual_devices"
+    description: "Fix calling identity when starting activity in computer control session"
+    bug: "502508104"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "virtual_camera_custom_session_params"
+    namespace: "virtual_devices"
+    description: "Enable support for custom session parameters in the Virtual Camera"
+    bug: "515213073"
+}
+
+flag {
+    name: "computer_control_from_service_bindings"
+    namespace: "virtual_devices"
+    description: "Enable apps having service bindings with a VD owner to create a computer control session"
+    bug: "493529664"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_v6"
+    namespace: "virtual_devices"
+    description: "Add support for the ComputerControl v6 APIs"
+    bug: "514575789"
+}
+
+flag {
+    name: "computer_control_v7"
+    namespace: "virtual_devices"
+    description: "Add support for the ComputerControl v7 APIs"
+    bug: "549621118"
+}
+
+flag {
+    name: "remote_submix_improvements"
+    namespace: "virtual_devices"
+    description: "Latency improvements, timestamp propagation and multichannel support for remote submix as prerequisites for virtual audio devices"
+    bug: "446623678"
+}
+
+flag {
+    name: "computer_control_default_device_id"
+    namespace: "virtual_devices"
+    description: "Use default device id for ComputerControl"
+    bug: "526974377"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_disable_device_config"
+    namespace: "virtual_devices"
+    description: "Disable DeviceConfig for ComputerControl"
+    bug: "484906380"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_start_shortcut"
+    namespace: "virtual_devices"
+    description: "Enable startShortcut API in ComputerControl"
+    bug: "518627748"
+}
+
+flag {
+    name: "computer_control_cross_device_notifications"
+    namespace: "virtual_devices"
+    description: "ComputerControl cross-device notifications support"
+    bug: "522271783"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_cross_device_authentication"
+    namespace: "virtual_devices"
+    description: "Guard ComputerControl cross-device authentication"
+    bug: "519544290"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "vdm_app_ops"
+    namespace: "virtual_devices"
+    description: "Support for checking AppOps per virtual device"
+    bug: "522122156"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "computer_control_consent_migration"
+    namespace: "virtual_devices"
+    description: "Migrate CC consent dialog and settings to app interaction service"
+    bug: "519542004"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

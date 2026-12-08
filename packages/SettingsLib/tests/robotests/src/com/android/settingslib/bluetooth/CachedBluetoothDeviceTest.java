@@ -18,10 +18,14 @@ package com.android.settingslib.bluetooth;
 import static com.android.settingslib.flags.Flags.FLAG_ENABLE_BLUETOOTH_DIAGNOSIS;
 import static com.android.settingslib.flags.Flags.FLAG_ENABLE_LE_AUDIO_SHARING;
 import static com.android.settingslib.flags.Flags.FLAG_REFACTOR_BATTERY_LEVEL_DISPLAY;
+import static com.android.settingslib.flags.Flags.FLAG_IGNORE_UUIDS_FOR_NON_BONDED;
+import static com.android.settingslib.flags.Flags.FLAG_CACHE_PROFILE_CONNECTION_STATES;
 
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -29,25 +33,28 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.app.UiModeManager;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothLeAudio;
 import android.bluetooth.BluetoothLeBroadcastReceiveState;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothStatusCodes;
+import android.bluetooth.BluetoothUuid;
 import android.content.Context;
 import android.graphics.drawable.BitmapDrawable;
 import android.media.AudioManager;
+import android.os.Parcel;
 import android.os.ParcelUuid;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
-import android.provider.Settings;
 import android.text.Spannable;
 import android.text.style.ForegroundColorSpan;
 import android.util.LruCache;
@@ -163,6 +170,7 @@ public class CachedBluetoothDeviceTest {
         mShadowBluetoothAdapter.setIsLeAudioBroadcastAssistantSupported(
                 BluetoothStatusCodes.FEATURE_SUPPORTED);
         when(mDevice.getAddress()).thenReturn(DEVICE_ADDRESS);
+        when(mDevice.getAnonymizedAddress()).thenReturn("00:11:22:33:44:00");
         when(mHfpProfile.isProfileReady()).thenReturn(true);
         when(mHfpProfile.getProfileId()).thenReturn(BluetoothProfile.HEADSET);
         when(mA2dpProfile.isProfileReady()).thenReturn(true);
@@ -204,6 +212,19 @@ public class CachedBluetoothDeviceTest {
         //   Get the expected connection summary.
         updateProfileStatus(connectingProfile, BluetoothProfile.STATE_DISCONNECTED);
         assertThat(mCachedDevice.getConnectionSummary()).isEqualTo(expectedSummary);
+    }
+
+    @Test
+    public void getPairingVariant_defaultError() {
+        assertThat(mCachedDevice.getPairingVariant())
+                .isEqualTo(BluetoothDevice.PAIRING_VARIANT_CONSENT);
+    }
+
+    @Test
+    public void setPairingVariant_updatesPairingVariant() {
+        mCachedDevice.setPairingVariant(BluetoothDevice.PAIRING_VARIANT_PASSKEY_CONFIRMATION);
+        assertThat(mCachedDevice.getPairingVariant())
+                .isEqualTo(BluetoothDevice.PAIRING_VARIANT_PASSKEY_CONFIRMATION);
     }
 
     @Test
@@ -1761,9 +1782,42 @@ public class CachedBluetoothDeviceTest {
         mCachedDevice.onActiveDeviceChanged(true, BluetoothProfile.HEARING_AID);
         assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo("Connected, active");
 
+        // Test with battery level
+        mBatteryLevel = 10;
+        assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo(
+                "Connected, battery 10%, active");
+
+        // Reset battery level
+        mBatteryLevel = BluetoothDevice.BATTERY_LEVEL_UNKNOWN;
+
         // Set Hearing Aid profile to be disconnected and test connection state summary
         mCachedDevice.onActiveDeviceChanged(false, BluetoothProfile.HEARING_AID);
         updateProfileStatus(mHearingAidProfile, BluetoothProfile.STATE_DISCONNECTED);
+        assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo("Disconnected");
+    }
+
+    @Test
+    public void getCarConnectionSummary_singleProfileActiveDeviceLeAudio() {
+        // Test without battery level
+        // Set LeAudio profile to be connected and test connection state summary
+        updateProfileStatus(mLeAudioProfile, BluetoothProfile.STATE_CONNECTED);
+        assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo("Connected");
+
+        // Set device as Active for LeAudio and test connection state summary
+        mCachedDevice.onActiveDeviceChanged(true, BluetoothProfile.LE_AUDIO);
+        assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo("Connected, active");
+
+        // Test with battery level
+        mBatteryLevel = 10;
+        assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo(
+                "Connected, battery 10%, active");
+
+        // Reset battery level
+        mBatteryLevel = BluetoothDevice.BATTERY_LEVEL_UNKNOWN;
+
+        // Set LeAudio profile to be disconnected and test connection state summary
+        mCachedDevice.onActiveDeviceChanged(false, BluetoothProfile.LE_AUDIO);
+        updateProfileStatus(mLeAudioProfile, BluetoothProfile.STATE_DISCONNECTED);
         assertThat(mCachedDevice.getCarConnectionSummary()).isEqualTo("Disconnected");
     }
 
@@ -2056,6 +2110,148 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void getProfileConnectionState_cachesConnectionState() {
+        doReturn(BluetoothProfile.STATE_CONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        // Second call should return cached value without calling profile.getConnectionStatus again
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        verify(mA2dpProfile, times(1)).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void getProfileConnectionState_nullProfile_returnsDisconnected() {
+        assertThat(mCachedDevice.getProfileConnectionState(null)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+    }
+
+    @Test
+    @DisableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void getProfileConnectionState_nullProfile_flagDisabled_returnsDisconnected() {
+        assertThat(mCachedDevice.getProfileConnectionState(null)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void onProfileStateChanged_updatesCachedConnectionState() {
+        mCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_CONNECTED);
+
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        verify(mA2dpProfile, never()).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void onProfileStateChanged_nullProfile_doesNotCrash() {
+        mCachedDevice.onProfileStateChanged(null, BluetoothProfile.STATE_CONNECTED);
+
+        doReturn(BluetoothProfile.STATE_CONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+    }
+
+    @Test
+    @DisableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void onProfileStateChanged_flagDisabled_doesNotCache() {
+        mCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_CONNECTED);
+
+        org.mockito.Mockito.clearInvocations(mA2dpProfile);
+        doReturn(BluetoothProfile.STATE_DISCONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+        verify(mA2dpProfile, times(1)).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void clearProfileConnectionState_clearsCache() {
+        mCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_CONNECTED);
+        mCachedDevice.clearProfileConnectionState();
+
+        doReturn(BluetoothProfile.STATE_DISCONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+        verify(mA2dpProfile, times(1)).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @DisableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void clearProfileConnectionState_flagDisabled_noOp() {
+        mCachedDevice.clearProfileConnectionState();
+        doReturn(BluetoothProfile.STATE_CONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+    }
+
+    @Test
+    @DisableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void getProfileConnectionState_flagDisabled_doesNotCache() {
+        doReturn(BluetoothProfile.STATE_CONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        // Second call should still call profile.getConnectionStatus because flag is disabled
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        verify(mA2dpProfile, times(2)).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void onBondingStateChanged_bondNone_clearsProfileConnectionStateCache() {
+        mCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_CONNECTED);
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        verify(mA2dpProfile, never()).getConnectionStatus(any(BluetoothDevice.class));
+
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_NONE, BluetoothDevice.BOND_BONDED, 0);
+
+        doReturn(BluetoothProfile.STATE_DISCONNECTED).when(mA2dpProfile).getConnectionStatus(
+                any(BluetoothDevice.class));
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+        verify(mA2dpProfile, times(1)).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
+    @EnableFlags(FLAG_CACHE_PROFILE_CONNECTION_STATES)
+    public void switchSubDeviceContent_swapsProfileConnectionStates() {
+        mCachedDevice.setSubDevice(mSubCachedDevice);
+        mCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_CONNECTED);
+        mCachedDevice.onProfileStateChanged(mHfpProfile, BluetoothProfile.STATE_DISCONNECTED);
+        mSubCachedDevice.onProfileStateChanged(mA2dpProfile, BluetoothProfile.STATE_DISCONNECTED);
+        mSubCachedDevice.onProfileStateChanged(mHfpProfile, BluetoothProfile.STATE_CONNECTED);
+
+        mCachedDevice.switchSubDeviceContent();
+
+        assertThat(mCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+        assertThat(mCachedDevice.getProfileConnectionState(mHfpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+
+        assertThat(mSubCachedDevice.getProfileConnectionState(mA2dpProfile)).isEqualTo(
+                BluetoothProfile.STATE_CONNECTED);
+        assertThat(mSubCachedDevice.getProfileConnectionState(mHfpProfile)).isEqualTo(
+                BluetoothProfile.STATE_DISCONNECTED);
+
+        verify(mA2dpProfile, never()).getConnectionStatus(any(BluetoothDevice.class));
+        verify(mHfpProfile, never()).getConnectionStatus(any(BluetoothDevice.class));
+    }
+
+    @Test
     public void getSubDevice_setSubDevice() {
         mCachedDevice.setSubDevice(mSubCachedDevice);
 
@@ -2130,6 +2326,70 @@ public class CachedBluetoothDeviceTest {
         mCachedDevice.onUuidChanged();
 
         // Should not crash
+    }
+
+    @Test
+    @EnableFlags(FLAG_IGNORE_UUIDS_FOR_NON_BONDED)
+    public void onUuidChanged_bondNone_flagEnabled_doesNotConnectDevice() {
+        when(mDevice.getUuids())
+                .thenReturn(new ParcelUuid[] {BluetoothUuid.HFP_AG, BluetoothUuid.A2DP_SINK});
+        when(mDevice.getBondState()).thenReturn(BluetoothDevice.BOND_NONE);
+        mockProfileManagerUpdateProfiles();
+        mCachedDevice.onAclStateChanged(
+                BluetoothAdapter.STATE_CONNECTED, BluetoothDevice.TRANSPORT_BREDR);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2));
+        mCachedDevice.onUuidChanged();
+
+        verify(mDevice, never()).connect();
+    }
+
+    @Test
+    @DisableFlags(FLAG_IGNORE_UUIDS_FOR_NON_BONDED)
+    public void onUuidChanged_bondNone_flagDisabled_shouldConnectDevice() {
+        when(mDevice.getUuids())
+                .thenReturn(new ParcelUuid[] {BluetoothUuid.HFP_AG, BluetoothUuid.A2DP_SINK});
+        when(mDevice.getBondState()).thenReturn(BluetoothDevice.BOND_NONE);
+        mockProfileManagerUpdateProfiles();
+
+        mCachedDevice.onAclStateChanged(
+                BluetoothAdapter.STATE_CONNECTED, BluetoothDevice.TRANSPORT_BREDR);
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2));
+        mCachedDevice.onUuidChanged();
+
+        verify(mDevice).connect();
+    }
+
+    @Test
+    public void onUuidChanged_whenBondBonding_shouldConnectDevice() {
+        when(mDevice.getUuids())
+                .thenReturn(new ParcelUuid[] {BluetoothUuid.HFP_AG, BluetoothUuid.A2DP_SINK});
+        when(mDevice.getBondState()).thenReturn(BluetoothDevice.BOND_BONDING);
+        mockProfileManagerUpdateProfiles();
+
+        mCachedDevice.onAclStateChanged(
+                BluetoothAdapter.STATE_CONNECTED, BluetoothDevice.TRANSPORT_BREDR);
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2));
+        mCachedDevice.onUuidChanged();
+
+        verify(mDevice).connect();
+    }
+
+    @Test
+    public void onUuidChanged_whenBondBonded_shouldConnectDevice() {
+        when(mDevice.getUuids())
+                .thenReturn(new ParcelUuid[] {BluetoothUuid.HFP_AG, BluetoothUuid.A2DP_SINK});
+        when(mDevice.getBondState()).thenReturn(BluetoothDevice.BOND_BONDED);
+        mockProfileManagerUpdateProfiles();
+
+        mCachedDevice.onAclStateChanged(
+                BluetoothAdapter.STATE_CONNECTED, BluetoothDevice.TRANSPORT_BREDR);
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2));
+        mCachedDevice.onUuidChanged();
+
+        verify(mDevice).connect();
     }
 
     @Test
@@ -2253,8 +2513,7 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_adoptAPI_isBroadcastPrimary_fallbackDevice_returnActive() {
+    public void getConnectionSummary_isBroadcastPrimary_fallbackDevice_returnActive() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mCachedDevice.getDevice()).thenReturn(mDevice);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(1);
@@ -2273,8 +2532,7 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_adoptAPI_isBroadcastPrimary_activeDevice_returnActive() {
+    public void getConnectionSummary_isBroadcastPrimary_activeDevice_returnActive() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mCachedDevice.getDevice()).thenReturn(mDevice);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(
@@ -2295,8 +2553,7 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_adoptAPI_isBroadcastNotPrimary_returnActiveMedia() {
+    public void getConnectionSummary_isBroadcastNotPrimary_returnActiveMedia() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mCachedDevice.getDevice()).thenReturn(mDevice);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(1);
@@ -2315,76 +2572,6 @@ public class CachedBluetoothDeviceTest {
                         mContext.getString(R.string.bluetooth_active_media_only_no_battery_level));
     }
 
-    @Test
-    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_isBroadcastPrimary_fallbackDevice_returnActive() {
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mCachedDevice.getDevice()).thenReturn(mDevice);
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                1);
-
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(mLeBroadcastReceiveState.getBisSyncState()).thenReturn(bisSyncState);
-        List<BluetoothLeBroadcastReceiveState> sourceList = new ArrayList<>();
-        sourceList.add(mLeBroadcastReceiveState);
-        when(mAssistant.getAllSources(any())).thenReturn(sourceList);
-
-        when(mCachedDevice.getGroupId()).thenReturn(1);
-
-        assertThat(mCachedDevice.getConnectionSummary(false))
-                .isEqualTo(mContext.getString(R.string.bluetooth_active_no_battery_level));
-    }
-
-    @Test
-    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_isBroadcastPrimary_activeDevice_returnActive() {
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mCachedDevice.getDevice()).thenReturn(mDevice);
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                BluetoothCsipSetCoordinator.GROUP_ID_INVALID);
-
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(mLeBroadcastReceiveState.getBisSyncState()).thenReturn(bisSyncState);
-        List<BluetoothLeBroadcastReceiveState> sourceList = new ArrayList<>();
-        sourceList.add(mLeBroadcastReceiveState);
-        when(mAssistant.getAllSources(any())).thenReturn(sourceList);
-
-        when(mCachedDevice.getGroupId()).thenReturn(1);
-        when(mCachedDevice.isActiveDevice(BluetoothProfile.LE_AUDIO)).thenReturn(true);
-
-        assertThat(mCachedDevice.getConnectionSummary(false))
-                .isEqualTo(mContext.getString(R.string.bluetooth_active_no_battery_level));
-    }
-
-    @Test
-    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_isBroadcastNotPrimary_returnActiveMedia() {
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mCachedDevice.getDevice()).thenReturn(mDevice);
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                1);
-
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(mLeBroadcastReceiveState.getBisSyncState()).thenReturn(bisSyncState);
-        List<BluetoothLeBroadcastReceiveState> sourceList = new ArrayList<>();
-        sourceList.add(mLeBroadcastReceiveState);
-        when(mAssistant.getAllSources(any())).thenReturn(sourceList);
-
-        when(mCachedDevice.getGroupId()).thenReturn(BluetoothCsipSetCoordinator.GROUP_ID_INVALID);
-
-        assertThat(mCachedDevice.getConnectionSummary(false))
-                .isEqualTo(
-                        mContext.getString(R.string.bluetooth_active_media_only_no_battery_level));
-    }
 
     @Test
     public void getConnectionSummary_supportBroadcastConnected_returnConnectedSupportLe() {
@@ -2422,9 +2609,7 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void
-            getConnectionSummary_adoptAPI_guestDeviceBroadcastPrimary_activeDevice_returnActive() {
+    public void getConnectionSummary_guestDeviceBroadcastPrimary_activeDevice_returnActive() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mCachedDevice.getDevice()).thenReturn(mDevice);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(
@@ -2447,9 +2632,7 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void
-            getConnectionSummary_adoptAPI_guestDeviceNotPrimary_activeDevice_returnGuestMedia() {
+    public void getConnectionSummary_guestDeviceNotPrimary_activeDevice_returnGuestMedia() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mCachedDevice.getDevice()).thenReturn(mDevice);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(1);
@@ -2470,57 +2653,7 @@ public class CachedBluetoothDeviceTest {
                         mContext.getString(R.string.bluetooth_guest_media_only_no_battery_level));
     }
 
-    @Test
-    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_guestDeviceBroadcastPrimary_activeDevice_returnActive() {
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mCachedDevice.getDevice()).thenReturn(mDevice);
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                BluetoothCsipSetCoordinator.GROUP_ID_INVALID);
-        when(mDevice.getMetadata(METADATA_FAST_PAIR_CUSTOMIZED_FIELDS))
-                .thenReturn(TEMP_BOND_METADATA.getBytes());
 
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(mLeBroadcastReceiveState.getBisSyncState()).thenReturn(bisSyncState);
-        List<BluetoothLeBroadcastReceiveState> sourceList = new ArrayList<>();
-        sourceList.add(mLeBroadcastReceiveState);
-        when(mAssistant.getAllSources(any())).thenReturn(sourceList);
-
-        when(mCachedDevice.getGroupId()).thenReturn(1);
-        when(mCachedDevice.isActiveDevice(BluetoothProfile.LE_AUDIO)).thenReturn(true);
-
-        assertThat(mCachedDevice.getConnectionSummary(false))
-                .isEqualTo(mContext.getString(R.string.bluetooth_active_no_battery_level));
-    }
-
-    @Test
-    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getConnectionSummary_guestDeviceBroadcastSecondary_activeDevice_returnGuestMedia() {
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mCachedDevice.getDevice()).thenReturn(mDevice);
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                1);
-        when(mDevice.getMetadata(METADATA_FAST_PAIR_CUSTOMIZED_FIELDS))
-                .thenReturn(TEMP_BOND_METADATA.getBytes());
-
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(mLeBroadcastReceiveState.getBisSyncState()).thenReturn(bisSyncState);
-        List<BluetoothLeBroadcastReceiveState> sourceList = new ArrayList<>();
-        sourceList.add(mLeBroadcastReceiveState);
-        when(mAssistant.getAllSources(any())).thenReturn(sourceList);
-
-        when(mCachedDevice.getGroupId()).thenReturn(BluetoothCsipSetCoordinator.GROUP_ID_INVALID);
-
-        assertThat(mCachedDevice.getConnectionSummary(false))
-                .isEqualTo(
-                        mContext.getString(R.string.bluetooth_guest_media_only_no_battery_level));
-    }
 
     @Test
     public void getConnectionSummary_GuestDeviceSupportsBroadcastConnected_returnGuestSupportLe() {
@@ -2682,6 +2815,27 @@ public class CachedBluetoothDeviceTest {
                 Integer.parseInt(TWS_BATTERY_LEFT));
     }
 
+
+    @Test
+    @DisableFlags(com.android.settingslib.flags.Flags.FLAG_ENABLE_BT_FORCE_DISCONNECT)
+    public void disconnect_forceDisconnectDisabled_callsDisconnect() {
+        mCachedDevice.disconnect();
+
+        verify(mDevice).disconnect();
+        verify(mDevice, never()).disconnectAcl(anyInt());
+    }
+
+    @Test
+    public void disconnect_pbapConnected_disablesPbap() {
+        PbapServerProfile pbapProfile = mock(PbapServerProfile.class);
+        when(mProfileManager.getPbapProfile()).thenReturn(pbapProfile);
+        when(pbapProfile.getConnectionStatus(mDevice)).thenReturn(BluetoothProfile.STATE_CONNECTED);
+
+        mCachedDevice.disconnect();
+
+        verify(pbapProfile).setEnabled(mDevice, false);
+    }
+
     @Test
     public void disconnect_removeBroadcastSource() {
         when(mCachedDevice.getGroupId()).thenReturn(1);
@@ -2700,9 +2854,37 @@ public class CachedBluetoothDeviceTest {
 
         mCachedDevice.disconnect();
         verify(assistant).removeSource(mDevice, /* sourceId= */1);
-        verify(assistant).removeSource(mSubDevice, /* sourceId= */1);
         verify(mDevice).disconnect();
         verify(mSubDevice).disconnect();
+    }
+
+    @Test
+    @EnableFlags({
+            com.android.settingslib.flags.Flags.FLAG_ENABLE_BT_FORCE_DISCONNECT,
+            com.android.bluetooth.flags.Flags.FLAG_ADD_FORCE_DISCONNECT_API
+    })
+    public void disconnect_withAutomotiveProjectionAndForceDisconnectFlags_callsDisconnectAcl() {
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
+        when(mDevice.getUuids()).thenReturn(new ParcelUuid[]{ANDROID_AUTO_UUID});
+
+        mCachedDevice.disconnect();
+        verify(mDevice).disconnectAcl(BluetoothDevice.TRANSPORT_BREDR);
+        verify(mDevice, never()).disconnect();
+    }
+
+    @Test
+    @EnableFlags({
+            com.android.settingslib.flags.Flags.FLAG_ENABLE_BT_FORCE_DISCONNECT,
+            com.android.bluetooth.flags.Flags.FLAG_ADD_FORCE_DISCONNECT_API
+    })
+    public void disconnect_withoutAutomotiveProjectionAndForceDisconnectFlags_callsDisconnect() {
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_NONE);
+
+        mCachedDevice.disconnect();
+        verify(mDevice).disconnect();
+        verify(mDevice, never()).disconnectAcl(anyInt());
     }
 
     @Test
@@ -2944,7 +3126,6 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_FIX_BATTERY_LEVEL_IN_CONNECTION_SUMMARY)
     public void getConnectionSummary_notConnectedWithAllTimeBattery_returnsAllTimeBatteryInfo() {
         // Arrange: device is not connected, supports battery all the time, and has battery info
         updateProfileStatus(mPanProfile, BluetoothProfile.STATE_DISCONNECTED);
@@ -2972,7 +3153,6 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_FIX_BATTERY_LEVEL_IN_CONNECTION_SUMMARY)
     public void getConnectionSummary_connectedWithAllTimeBattery_returnsStandardSummary() {
         // Arrange
         updateProfileStatus(mLeAudioProfile, BluetoothProfile.STATE_CONNECTED);
@@ -2997,7 +3177,6 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_FIX_BATTERY_LEVEL_IN_CONNECTION_SUMMARY)
     public void getConnectionSummary_notConnectedAndNotSupportAllTimeBattery_returnsNull() {
         // Arrange
         when(mCachedDevice.getProfiles()).thenReturn(new ArrayList<>());
@@ -3022,7 +3201,6 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
-    @EnableFlags(com.android.settingslib.flags.Flags.FLAG_FIX_BATTERY_LEVEL_IN_CONNECTION_SUMMARY)
     public void getConnectionSummary_notConnectedWithAllTimeBatteryButNoLevels_returnsNull() {
         // Arrange
         updateProfileStatus(mPanProfile, BluetoothProfile.STATE_DISCONNECTED);
@@ -3083,6 +3261,52 @@ public class CachedBluetoothDeviceTest {
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_BLUETOOTH_DIAGNOSIS)
+    public void onBondingStateChanged_localCancelPairing_noFailureTime() {
+        mCachedDevice.setLocalCancelPairing(true);
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_NONE,
+                BluetoothDevice.BOND_BONDING,
+                BluetoothDevice.PAIRING_CONTEXT_USER_APPROVAL_REQUESTED);
+
+        assertThat(mCachedDevice.getBondFailureTimeMillis()).isEqualTo(-1);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_BLUETOOTH_DIAGNOSIS)
+    public void onBondingStateChanged_localCancelPairing_resetAfterBondNone() {
+        mCachedDevice.setLocalCancelPairing(true);
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_NONE,
+                BluetoothDevice.BOND_BONDING,
+                BluetoothDevice.PAIRING_CONTEXT_USER_APPROVAL_REQUESTED);
+
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_NONE,
+                BluetoothDevice.BOND_BONDING,
+                BluetoothDevice.PAIRING_CONTEXT_USER_APPROVAL_REQUESTED);
+
+        assertThat(mCachedDevice.getBondFailureTimeMillis()).isNotEqualTo(-1);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_BLUETOOTH_DIAGNOSIS)
+    public void onBondingStateChanged_localCancelPairing_resetAfterBonded() {
+        mCachedDevice.setLocalCancelPairing(true);
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_BONDED,
+                BluetoothDevice.BOND_BONDING,
+                BluetoothDevice.PAIRING_CONTEXT_USER_APPROVAL_REQUESTED);
+
+        mCachedDevice.onBondingStateChanged(
+                BluetoothDevice.BOND_NONE,
+                BluetoothDevice.BOND_BONDING,
+                BluetoothDevice.PAIRING_CONTEXT_USER_APPROVAL_REQUESTED);
+
+        assertThat(mCachedDevice.getBondFailureTimeMillis()).isNotEqualTo(-1);
+    }
+
+    @Test
     public void isAndroidAuto_withUuid_returnsTrue() {
         ParcelUuid[] uuids = {ANDROID_AUTO_UUID};
         when(mDevice.getUuids()).thenReturn(uuids);
@@ -3098,6 +3322,41 @@ public class CachedBluetoothDeviceTest {
                 .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
 
         assertThat(mCachedDevice.isAndroidAuto()).isTrue();
+    }
+
+    @Test
+    public void isAutomotiveProjection_withUuidAndProjection_returnsTrue() {
+        when(mDevice.getUuids()).thenReturn(new ParcelUuid[]{ANDROID_AUTO_UUID});
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
+
+        assertThat(mCachedDevice.isAutomotiveProjection()).isTrue();
+    }
+
+    @Test
+    public void isAutomotiveProjection_withUuidButNoProjection_returnsFalse() {
+        when(mDevice.getUuids()).thenReturn(new ParcelUuid[]{ANDROID_AUTO_UUID});
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_NONE);
+
+        assertThat(mCachedDevice.isAutomotiveProjection()).isFalse();
+    }
+
+    @Test
+    public void isAutomotiveProjection_withProjectionButNoUuid_returnsFalse() {
+        when(mDevice.getUuids()).thenReturn(new ParcelUuid[0]);
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
+
+        assertThat(mCachedDevice.isAutomotiveProjection()).isFalse();
+    }
+
+    @Test
+    public void isAutomotiveProjection_uiModeManagerNull_returnsFalse() {
+        when(mDevice.getUuids()).thenReturn(new ParcelUuid[]{ANDROID_AUTO_UUID});
+        doReturn(null).when(mContext).getSystemService(UiModeManager.class);
+
+        assertThat(mCachedDevice.isAutomotiveProjection()).isFalse();
     }
 
     @Test
@@ -3131,6 +3390,63 @@ public class CachedBluetoothDeviceTest {
                 .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
 
         assertThat(mCachedDevice.isAndroidAuto()).isTrue();
+    }
+
+    @Test
+    public void isCarKitDevice_withCarkitMetadata_returnsTrue() {
+        when(mDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_CARKIT.getBytes());
+
+        assertThat(mCachedDevice.isCarKitDevice()).isTrue();
+    }
+
+    @Test
+    public void isCarKitDevice_withCarAudioCod_returnsTrue() {
+        BluetoothClass btClass = createBtClass(BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO);
+        when(mDevice.getBluetoothClass()).thenReturn(btClass);
+
+        assertThat(mCachedDevice.isCarKitDevice()).isTrue();
+    }
+
+    @Test
+    public void isCarKitDevice_withNullBtClassAndNullMetadata_returnsFalse() {
+        when(mDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE)).thenReturn(null);
+        when(mDevice.getBluetoothClass()).thenReturn(null);
+
+        assertThat(mCachedDevice.isCarKitDevice()).isFalse();
+    }
+
+    @Test
+    public void isCarKitDevice_withNonCarAudioCod_returnsFalse() {
+        BluetoothClass btClass = createBtClass(BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES);
+        when(mDevice.getBluetoothClass()).thenReturn(btClass);
+
+        assertThat(mCachedDevice.isCarKitDevice()).isFalse();
+    }
+
+    private BluetoothClass createBtClass(int deviceClass) {
+        Parcel p = Parcel.obtain();
+        p.writeInt(deviceClass);
+        p.setDataPosition(0);
+        BluetoothClass bluetoothClass = BluetoothClass.CREATOR.createFromParcel(p);
+        p.recycle();
+        return bluetoothClass;
+    }
+
+    @Test
+    @EnableFlags({
+            com.android.settingslib.flags.Flags.FLAG_ENABLE_BT_FORCE_DISCONNECT,
+            com.android.bluetooth.flags.Flags.FLAG_ADD_FORCE_DISCONNECT_API
+    })
+    public void disconnect_carKitAndAutomotiveProjectionActive_disconnectsBredrAcl() {
+        when(mDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_CARKIT.getBytes());
+        when(mUiModeManager.getActiveProjectionTypes())
+                .thenReturn(UiModeManager.PROJECTION_TYPE_AUTOMOTIVE);
+
+        mCachedDevice.disconnect();
+
+        verify(mDevice).disconnectAcl(BluetoothDevice.TRANSPORT_BREDR);
     }
 
     private void updateProfileStatus(LocalBluetoothProfile profile, int status) {
@@ -3172,5 +3488,19 @@ public class CachedBluetoothDeviceTest {
         return new HearingAidInfo.Builder()
                 .setLeAudioLocation(BluetoothLeAudio.AUDIO_LOCATION_SIDE_LEFT)
                 .build();
+    }
+
+    private void mockProfileManagerUpdateProfiles() {
+        doAnswer(
+                invocation -> {
+                    java.util.Collection<LocalBluetoothProfile> profiles =
+                            invocation.getArgument(2);
+                    profiles.clear();
+                    profiles.add(mA2dpProfile);
+                    profiles.add(mHfpProfile);
+                    return null;
+                })
+        .when(mProfileManager)
+        .updateProfiles(any(), any(), any(), any(), anyBoolean(), any());
     }
 }

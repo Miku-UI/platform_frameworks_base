@@ -134,6 +134,30 @@ final class CompanionDeviceResources {
         PERMISSION_ICONS = unmodifiableMap(map);
     }
 
+    static final Map<Integer, Integer> TRUST_TYPE_TITLES;
+    static {
+        final Map<Integer, Integer> map = new ArrayMap<>();
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_SCREEN_AUTOMATION,
+                R.string.trust_type_screen_automation_title);
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_PROACTIVE_ASSISTANCE,
+                R.string.trust_type_proactive_assistance_title);
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_CROSS_DEVICE_AUTHENTICATION,
+                R.string.trust_type_cross_device_authentication_title);
+        TRUST_TYPE_TITLES = unmodifiableMap(map);
+    }
+
+    static final Map<Integer, Integer> TRUST_TYPE_SUMMARIES;
+    static {
+        final Map<Integer, Integer> map = new ArrayMap<>();
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_SCREEN_AUTOMATION,
+                R.string.trust_type_screen_automation_summary);
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_PROACTIVE_ASSISTANCE,
+                R.string.trust_type_proactive_assistance_summary);
+        map.put(android.companion.CompanionDeviceManager.TRUST_TYPE_CROSS_DEVICE_AUTHENTICATION,
+                R.string.trust_type_cross_device_authentication_summary);
+        TRUST_TYPE_SUMMARIES = unmodifiableMap(map);
+    }
+
     // Profile resources
     static final Map<String, Integer> PROFILE_TITLES;
     static {
@@ -189,6 +213,19 @@ final class CompanionDeviceResources {
         map.put(null, R.string.profile_name_generic);
 
         PROFILE_NAMES = unmodifiableMap(map);
+    }
+
+    static final Map<String, Integer> PROFILE_NAMES_POSSESSIVE;
+    static {
+        final Map<String, Integer> map = new ArrayMap<>();
+        map.put(DEVICE_PROFILE_WATCH, R.string.profile_name_watch_possessive);
+        map.put(DEVICE_PROFILE_FITNESS_TRACKER, R.string.profile_name_fitness_tracker_possessive);
+        map.put(DEVICE_PROFILE_GLASSES, R.string.profile_name_glasses_possessive);
+        map.put(DEVICE_PROFILE_MEDICAL, R.string.profile_name_medical_possessive);
+        map.put(DEVICE_PROFILE_VIRTUAL_DEVICE, R.string.profile_name_generic_possessive);
+        map.put(null, R.string.profile_name_generic_possessive);
+
+        PROFILE_NAMES_POSSESSIVE = unmodifiableMap(map);
     }
 
     static final Map<String, Integer> PROFILE_ICONS;

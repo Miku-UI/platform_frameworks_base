@@ -23,8 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,10 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.shared.model.Icon as IconModel
@@ -68,13 +71,21 @@ fun CaptureSettingsMenu(viewModel: PreCaptureToolbarViewModel, screenRecordingSe
     Box {
         var showMenu by remember { mutableStateOf(false) }
         StyledTooltip(tooltipText = settingsButtonContentDescription) {
-            IconToggleButton(
-                checked = showMenu,
-                onCheckedChange = { showMenu = it },
+            val toggleColors = IconButtonDefaults.iconToggleButtonColors()
+            IconButton(
+                onClick = { showMenu = !showMenu },
                 shape = IconButtonDefaults.smallSquareShape,
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        containerColor =
+                            if (showMenu) toggleColors.checkedContainerColor
+                            else toggleColors.containerColor,
+                        contentColor =
+                            if (showMenu) toggleColors.checkedContentColor
+                            else toggleColors.contentColor,
+                    ),
                 modifier =
                     Modifier.semantics {
-                        this.role = Role.DropdownList
                         this.contentDescription = settingsButtonContentDescription
                         this.stateDescription =
                             if (showMenu) expandedStateDescription else collapsedStateDescription
@@ -86,8 +97,9 @@ fun CaptureSettingsMenu(viewModel: PreCaptureToolbarViewModel, screenRecordingSe
         DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
-            offset = DpOffset(x = 0.dp, y = 28.dp),
-            shape = RoundedCornerShape(28.dp),
+            offset = DpOffset(x = 0.dp, y = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.padding(vertical = 4.dp),
         ) {
             if (viewModel.showClicksAndKeysSupported) {
                 val showClicksIcon by
@@ -169,9 +181,19 @@ private fun SettingsMenuItem(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean,
 ) {
+    val stateDescriptionText =
+        stringResource(if (checked) R.string.switch_bar_on else R.string.switch_bar_off)
+
     DropdownMenuItem(
+        modifier =
+            Modifier.semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+                stateDescription = stateDescriptionText
+            },
         text = { Text(text) },
         onClick = { onCheckedChange(!checked) },
+        shape = RoundedCornerShape(20.dp),
         leadingIcon = {
             leadingIcon?.let {
                 Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -179,8 +201,13 @@ private fun SettingsMenuItem(
                 }
             }
         },
-        trailingIcon = {
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        trailingContent = {
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.clearAndSetSemantics {},
+                enabled = enabled,
+            )
         },
         enabled = enabled,
     )

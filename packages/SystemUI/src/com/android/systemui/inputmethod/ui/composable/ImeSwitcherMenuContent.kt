@@ -44,19 +44,21 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import com.android.compose.PlatformButton
 import com.android.compose.PlatformOutlinedButton
-import com.android.internal.R
 import com.android.systemui.inputmethod.ui.viewmodel.ImeSwitcherMenuViewModel
 import com.android.systemui.lifecycle.rememberActivated
+import com.android.systemui.res.R
 
 /**
  * The UI for the content of the IME Switcher Menu Dialog.
  *
  * @param viewModelFactory the factory to create a view model.
+ * @param testTag the tag used for testing.
  * @param dismissAction the action to invoke when the UI should be dismissed.
  */
 @Composable
 fun ImeSwitcherMenuContent(
     viewModelFactory: (context: Context) -> ImeSwitcherMenuViewModel,
+    testTag: String,
     /** Callback when the UI should be dismissed. */
     dismissAction: () -> Unit,
 ) {
@@ -77,7 +79,7 @@ fun ImeSwitcherMenuContent(
                 paneTitle = paneTitleDescription
                 testTagsAsResourceId = true
             }
-            .testTag("container")
+            .testTag(testTag)
     if (InputMethodFlags.imeSwitcherMenuSystemuiStyleUpdate()) {
         containerModifier =
             containerModifier
@@ -135,7 +137,7 @@ private fun SettingsFooter(settingsButtonAction: () -> Unit) {
                 onClick = settingsButtonAction,
             ) {
                 Text(
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     text = text,
                     modifier = Modifier.semantics { contentDescription = description },
                 )

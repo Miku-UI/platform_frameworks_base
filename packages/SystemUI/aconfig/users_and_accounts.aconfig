@@ -20,6 +20,16 @@ flag {
 }
 
 flag {
+    name: "compose_focus_rings_on_lock_screen"
+    namespace: "users_and_accounts"
+    description: "Enable Compose focus rings on custom clickables on Lock Screen"
+    bug: "511130401"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "containerize_bouncer_on_large_screens_2"
     namespace: "users_and_accounts"
     description: "Containerize Bouncer to modernize UX on large screens, showing a centered card dialog with all bouncer elements instead of a full screen"
@@ -41,10 +51,71 @@ flag {
 }
 
 flag {
+    name: "enable_hsum_login_screen_in_sysui"
+    namespace: "users_and_accounts"
+    description: "Enable a login screen for Headless System User Mode (HSUM) devices within SystemUI"
+    bug: "491405055"
+}
+
+flag {
+    name: "face_unlock_default_ripple_location_fix"
+    namespace: "users_and_accounts"
+    description: "Show face unlock ripple from top of the screen if camera is not in a cutout"
+    bug: "502492250"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "face_unlock_retry_button_on_bouncer"
+    namespace: "users_and_accounts"
+    description: "Add a 'Retry unlock with face' button to Bouncer"
+    bug: "514238762"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "hide_navigation_bars_on_lockscreen_if_bouncer_has_back_button"
+    namespace: "users_and_accounts"
+    description: "If Bouncer is displaying its own Back button, hide navigation bars on the lockscreen."
+    bug: "490221266"
+}
+
+flag {
+    name: "hide_sign_out_button_when_user_setup_is_not_complete"
+    namespace: "users_and_accounts"
+    description: "Hide the 'Sign out' button on PowerMenu/GlobalActions when user setup is not complete"
+    bug: "469308333"
+}
+
+flag {
+    name: "keyguard_surface_behind_animation_enabled_config"
+    namespace: "users_and_accounts"
+    description: "Allow keyguard surface behind animation to be enabled or disabled via config."
+    bug: "539921094"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "more_indicators_and_buttons_on_password_bouncer_2"
     namespace: "users_and_accounts"
     description: "Enable more indicators and buttons on PasswordBouncer, such as a 'reveal password' button"
     bug: "448546093"
+}
+
+flag {
+    name: "play_keyguard_sounds_in_flexiglass"
+    namespace: "users_and_accounts"
+    description: "Trigger the keyguard sounds from flexiglass code."
+    bug: "443986974"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -55,9 +126,26 @@ flag {
 }
 
 flag {
+    name: "show_language_code_on_bouncer"
+    namespace: "users_and_accounts"
+    description: "Show language code on bouncer IME switcher button"
+    bug: "506160025"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "sign_out_button_on_keyguard_status_bar_2"
     namespace: "users_and_accounts"
     description: "Add a 'Sign out' button on keyguard's status bar"
     bug: "392052370"
+}
+
+flag {
+    name: "wallpaper_zoom_enabled_config"
+    namespace: "users_and_accounts"
+    description: "Whether wallpaper zoom is controlled via config, otherwise enabled by default"
+    bug: "526898406"
 }
 # go/keep-sorted end

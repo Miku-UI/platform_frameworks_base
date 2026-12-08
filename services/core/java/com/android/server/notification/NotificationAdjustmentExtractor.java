@@ -17,6 +17,7 @@ package com.android.server.notification;
 
 import static android.app.Flags.nmContextualDisplayLaunch;
 import static android.app.Notification.FLAG_PROMOTED_ONGOING;
+import static android.os.Trace.TRACE_TAG_SYSTEM_SERVER;
 import static android.service.notification.Adjustment.KEY_DYNAMIC_BUNDLE;
 import static android.service.notification.Adjustment.KEY_TYPE;
 import static android.service.notification.Adjustment.KEY_UNCLASSIFY;
@@ -26,6 +27,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationRule;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Trace;
 import android.service.notification.Adjustment;
 import android.util.ArraySet;
 import android.util.Slog;
@@ -55,57 +57,92 @@ public class NotificationAdjustmentExtractor implements NotificationSignalExtrac
         if (DBG) Slog.d(TAG, "Initializing  " + getClass().getSimpleName() + ".");
     }
 
-    public RankingReconsideration process(NotificationRecord record) {
-        if (record == null || record.getNotification() == null) {
-            if (DBG) Slog.d(TAG, "skipping empty notification");
-            return null;
-        }
+    public RankingReconsideration process(NotificationRecord old, NotificationRecord record) {
+        Trace.traceBegin(TRACE_TAG_SYSTEM_SERVER, TAG);
+        try {
+            if (record == null || record.getNotification() == null) {
+                if (DBG) Slog.d(TAG, "skipping empty notification");
+                return null;
+            }
 
-        if (nmContextualDisplayLaunch()) {
-            record.resetRuleBehaviors();
-            Adjustment matchingRules = record.getMatchingRulesAdjustment();
-            if (matchingRules != null) {
-                for (Adjustment adjustment : mRuleManager.getAdjustmentsForRules(matchingRules)) {
-                    Bundle signals = adjustment.getSignals();
-                    NotificationRule.DynamicBundle dynamicBundle =
-                            signals.getParcelable(KEY_DYNAMIC_BUNDLE,
-                                    NotificationRule.DynamicBundle.class);
-                    if (dynamicBundle != null) {
-                        final NotificationChannel newChannel =
-                                getDynamicBundleChannelLocked(record, dynamicBundle);
-                        if (newChannel.getId().equals(record.getChannel().getId())) {
-                            signals.remove(KEY_DYNAMIC_BUNDLE);
-                        } else if (record.getNotification().hasFlag(FLAG_PROMOTED_ONGOING)) {
-                            // Don't bundle any promoted ongoing notifications
-                            signals.remove(KEY_DYNAMIC_BUNDLE);
-                        } else {
-                            // swap app provided type with the real thing
-                            signals.putParcelable(KEY_DYNAMIC_BUNDLE, newChannel);
+            if (nmContextualDisplayLaunch()) {
+                record.resetRuleBehaviors();
+                Adjustment matchingRules = record.getMatchingRulesAdjustment();
+                if (matchingRules != null) {
+                    int highestPriorityMatchingRule = 0;
+                    for (Adjustment adjustment : mRuleManager.getAdjustmentsForRules(
+                            matchingRules, record.getBundleType())) {
+                        if (highestPriorityMatchingRule == 0) {
+                            // getAdjustmentsForRules returns adjustments sorted in priority order
+                            // (which will then be applied in reverse order in applyAdjustments()).
+                            // Therefore, to get the highest priority matching rule, look at the
+                            // first adjustment's originating rule ID.
+                            highestPriorityMatchingRule = adjustment.getOriginatingRuleId();
                         }
+
+                        Bundle signals = adjustment.getSignals();
+                        NotificationRule.DynamicBundle dynamicBundle =
+                                signals.getParcelable(KEY_DYNAMIC_BUNDLE,
+                                        NotificationRule.DynamicBundle.class);
+                        if (dynamicBundle != null) {
+                            if (record.getNotification().hasFlag(FLAG_PROMOTED_ONGOING)) {
+                                // Don't bundle any promoted ongoing notifications
+                                signals.remove(KEY_DYNAMIC_BUNDLE);
+                            } else {
+                                // swap app provided type with the real thing; we must always do
+                                // this even if the notification was previously in the same bundle,
+                                // as the channel will have been cleared by resetRuleBehaviors()
+                                // above.
+                                final NotificationChannel newChannel =
+                                        getBundleChannelLocked(record, dynamicBundle);
+                                signals.putParcelable(KEY_DYNAMIC_BUNDLE, newChannel);
+                            }
+                        }
+                        record.addAdjustment(adjustment);
                     }
-                    record.addAdjustment(adjustment);
+
+                    if (highestPriorityMatchingRule > 0) {
+                        record.setHighestPriorityMatchingRule(highestPriorityMatchingRule);
+                    }
+                }
+                final boolean hasAdjustedClassification = record.hasAdjustment(KEY_DYNAMIC_BUNDLE);
+                final boolean audiblyAlertedRecently = record.getLastAudiblyAlertedMs() > 0
+                        && (getCurrentTime() - record.getLastAudiblyAlertedMs() < HANG_TIME_MS);
+
+                // Delay the bundle classification if the notification has audibly alerted recently
+                // enough. A bundled notification will always have the KEY_DYNAMIC_BUNDLE signal,
+                // even if it was previously bundled in the same place, because of how rule
+                // adjustments are handled. Just looking at hasAdjustedClassification is
+                // insufficient to determine whether this is a *new* classification adjustment that
+                // should be delayed.
+                if (hasAdjustedClassification && audiblyAlertedRecently) {
+                    record.applyAdjustments(new ArraySet<>(new String[]{KEY_DYNAMIC_BUNDLE}));
+                    return getClassificationReconsideration(record);
+                }
+                record.applyAdjustments();
+            } else {
+
+                final boolean hasAdjustedClassification = record.hasAdjustment(KEY_TYPE);
+                final boolean removedClassification = record.hasAdjustment(KEY_UNCLASSIFY);
+
+                if (hasAdjustedClassification && record.getLastAudiblyAlertedMs() > 0) {
+                    record.applyAdjustments(new ArraySet<>(new String[]{KEY_TYPE}));
+                    return getClassificationReconsideration(record);
+                }
+
+                record.applyAdjustments();
+
+                // Classification adjustments trigger regrouping
+                if (mGroupHelper != null && (hasAdjustedClassification || removedClassification)) {
+                    return getRegroupReconsideration(
+                            record, hasAdjustedClassification, removedClassification);
                 }
             }
+
+            return null;
+        } finally {
+            Trace.traceEnd(TRACE_TAG_SYSTEM_SERVER);
         }
-
-        final boolean hasAdjustedClassification = record.hasAdjustment(KEY_TYPE)
-                || (nmContextualDisplayLaunch() && record.hasAdjustment(KEY_DYNAMIC_BUNDLE));
-        final boolean removedClassification = record.hasAdjustment(KEY_UNCLASSIFY);
-
-        if (hasAdjustedClassification && record.getLastAudiblyAlertedMs() > 0) {
-            record.applyAdjustments(new ArraySet<>(new String[] {KEY_TYPE, KEY_DYNAMIC_BUNDLE}));
-            return getClassificationReconsideration(record);
-        }
-
-        record.applyAdjustments();
-
-        // Classification adjustments trigger regrouping
-        if (mGroupHelper != null && (hasAdjustedClassification || removedClassification)) {
-            return getRegroupReconsideration(
-                    record, hasAdjustedClassification, removedClassification);
-        }
-
-        return null;
     }
 
     @Override
@@ -141,6 +178,9 @@ public class NotificationAdjustmentExtractor implements NotificationSignalExtrac
             public void applyChangesLocked(NotificationRecord record) {
                 if ((getCurrentTime() - record.getLastAudiblyAlertedMs()) >= HANG_TIME_MS) {
                     record.applyAdjustments();
+                    if (nmContextualDisplayLaunch()) {
+                        record.applyGroupingAdjustment();
+                    }
                     getRegroupReconsideration(record, true, false).applyChangesLocked(record);
                 }
             }
@@ -174,7 +214,7 @@ public class NotificationAdjustmentExtractor implements NotificationSignalExtrac
     }
 
     @NonNull
-    private NotificationChannel getDynamicBundleChannelLocked(NotificationRecord r,
+    private NotificationChannel getBundleChannelLocked(NotificationRecord r,
             NotificationRule.DynamicBundle dynamicBundle) {
         NotificationChannel channel = mRankingConfig.getNotificationChannel(
                 r.getSbn().getPackageName(), r.getUid(), dynamicBundle.getChannelId(), false);

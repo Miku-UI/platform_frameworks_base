@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"সংযোজিত লাইন আইডি"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"সংযোজিত লাইন আইডিৰ সীমাবদ্ধতা"</string>
     <string name="CfMmi" msgid="8390012691099787178">"কল ফৰৱাৰ্ডিং"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"কল ফৰৱাৰ্ডিং\nসদায় ফৰৱাৰ্ড কৰক"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"কল ফৰৱাৰ্ডিং\nব্যস্ত হৈ থাকিলে"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"কল ফৰৱাৰ্ডিং\nউত্তৰ নিদিলে"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"কল ফৰৱাৰ্ডিং\nযোগাযোগ কৰিব নোৱাৰিলে"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"কল ফৰৱাৰ্ডিং\nচৰ্তসাপেক্ষ কল ফৰৱাৰ্ডিং"</string>
     <string name="CwMmi" msgid="3164609577675404761">"কল অপেক্ষাৰত"</string>
     <string name="BaMmi" msgid="7205614070543372167">"কল অৱৰোধ কৰা সুবিধা"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"পাছৱর্ড সলনি কৰা"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"কলাৰ আইডি সীমিত কৰিবলৈ পূর্বনির্ধাৰণ কৰা হৈছে। পৰৱৰ্তী কল: সীমিত কৰা হৈছে"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"কলাৰ আইডি সীমিত নকৰিবলৈ পূর্বনির্ধাৰণ কৰা হৈছে। পৰৱৰ্তী কল: সীমিত কৰা হোৱা নাই"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"কলাৰ আইডি সীমিত নকৰিবলৈ পূর্বনির্ধাৰণ কৰা হৈছে। পৰৱৰ্তী কল: সীমিত কৰা হোৱা নাই"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। APKৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। এই এপ্‌টো পৃষ্ঠাৰ আকাৰৰ সমিল ম’ড ব্যৱহাৰ কৰি চলোৱা হ’ব। উত্তম সমিলতাৰ বাবে, অনুগ্ৰহ কৰি এপ্লিকেশ্বনটো ১৬ কেবিৰ সমৰ্থনৰ সৈতে পুনৰ সংকলন কৰক। অধিক তথ্যৰ বাবে, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; চাওক। তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। ELFৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। এই এপ্‌টো পৃষ্ঠাৰ আকাৰৰ সমিল ম’ড ব্যৱহাৰ কৰি চলোৱা হ’ব। উত্তম সমিলতাৰ বাবে, অনুগ্ৰহ কৰি এপ্লিকেশ্বনটো ১৬ কেবিৰ সমৰ্থনৰ সৈতে পুনৰ সংকলন কৰক। অধিক তথ্যৰ বাবে, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; চাওক। তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। APK আৰু ELFৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। এই এপ্‌টো পৃষ্ঠাৰ আকাৰৰ সমিল ম’ড ব্যৱহাৰ কৰি চলোৱা হ’ব। উত্তম সমিলতাৰ বাবে, অনুগ্ৰহ কৰি এপ্লিকেশ্বনটো ১৬ কেবিৰ সমৰ্থনৰ সৈতে পুনৰ সংকলন কৰক। অধিক তথ্যৰ বাবে, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; চাওক। তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"এই সকীয়নি দেখুওৱা হৈছে কাৰণ এইটো এটা ডিবাগ কৰিব পৰা এপ্‌ যিটো বৰ্তমান পৰীক্ষা কৰি থকা হৈছে। যদি আপুনি ইয়াৰ বিকাশকৰ্তা নহয়, তেন্তে অনুগ্ৰহ কৰি বিকাশকৰ্তাগৰাকীক এইটো ৰিপ’ৰ্ট কৰক আৰু এটা ডিবাগ কৰিব নোৱৰা এপৰ বাবে অনুৰোধ কৰক। &lt;br&gt;&lt;br&gt; এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। APKৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। অনুগ্ৰহ কৰি &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;ত দিয়া পদক্ষেপসমূহ অনুসৰণ কৰক তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"এই সকীয়নি দেখুওৱা হৈছে কাৰণ এইটো এটা ডিবাগ কৰিব পৰা এপ্‌ যিটো বৰ্তমান পৰীক্ষা কৰি থকা হৈছে। যদি আপুনি বিকাশকৰ্তাগৰাকী নহয়, তেন্তে অনুগ্ৰহ কৰি বিকাশকৰ্তাগৰাকীক এইটো ৰিপ’ৰ্ট কৰক আৰু এটা ডিবাগ কৰিব নোৱৰা এপৰ বাবে অনুৰোধ কৰক। &lt;br&gt;&lt;br&gt; এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। ELFৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। অনুগ্ৰহ কৰি &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;ত দিয়া পদক্ষেপসমূহ অনুসৰণ কৰক, তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"এই সকীয়নি দেখুওৱা হৈছে কাৰণ এইটো এটা ডিবাগ কৰিব পৰা এপ্‌ যিটো বৰ্তমান পৰীক্ষা কৰি থকা হৈছে। যদি আপুনি বিকাশকৰ্তাগৰাকী নহয়, তেন্তে অনুগ্ৰহ কৰি বিকাশকৰ্তাগৰাকীক এইটো ৰিপ’ৰ্ট কৰক আৰু এটা ডিবাগ কৰিব নোৱৰা এপৰ বাবে অনুৰোধ কৰক। &lt;br&gt;&lt;br&gt; এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। APK আৰু ELFৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে। অনুগ্ৰহ কৰি &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;ত দিয়া পদক্ষেপসমূহ অনুসৰণ কৰক। &lt;br&gt;&lt;br&gt; তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়।\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"এই এপ্‌টো পৃষ্ঠাৰ আকাৰৰ সমিল ম’ড ব্যৱহাৰ কৰি চলোৱা হ’ব। উত্তম সমিলতাৰ বাবে, অনুগ্ৰহ কৰি এপ্লিকেশ্বনটো ১৬ কেবিৰ সমৰ্থনৰ সৈতে পুনৰ সংকলন কৰক। অধিক তথ্যৰ বাবে, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; চাওক। তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"এই সকীয়নি দেখুওৱা হৈছে কাৰণ এইটো এটা ডিবাগ কৰিব পৰা এপ্‌ যিটো বৰ্তমান পৰীক্ষা কৰি থকা হৈছে। যদি আপুনি বিকাশকৰ্তাগৰাকী নহয়, তেন্তে অনুগ্ৰহ কৰি বিকাশকৰ্তাগৰাকীক এইটো ৰিপ’ৰ্ট কৰক আৰু এটা ডিবাগ কৰিব নোৱাৰা এপৰ বাবে অনুৰোধ কৰক। &lt;br&gt;&lt;br&gt; এই এপ্‌টো ১৬ কেবিৰ সমিল নহয়। অনুগ্ৰহ কৰি &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;ত দিয়া পদক্ষেপসমূহ অনুসৰণ কৰক। &lt;br&gt;&lt;br&gt; তলত উল্লেখিত লাইব্ৰেৰীসমূহৰ ১৬ কেবিৰ শাৰীবিন্যাস কৰা হোৱা নাই: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APKৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK আৰু LOAD খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELROৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK আৰু RELROৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD খণ্ড আৰু RELRO খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK, LOAD খণ্ড আৰু RELRO খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APKৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK আৰু LOAD খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELROৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK আৰু RELROৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD খণ্ড আৰু RELRO খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK, LOAD খণ্ড আৰু RELRO খণ্ডৰ শাৰীবিন্যাস পৰীক্ষা বিফল হৈছে।\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"পুনৰাই নেদেখুৱাব"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android এপৰ সামঞ্জস্যতা"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD খণ্ডৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s : LOAD খণ্ডৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : অসংকোচিত লাইব্ৰেৰীৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD খণ্ড আৰু অসংকোচিত লাইব্ৰেৰীৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s : RELRO খণ্ডৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s : LOAD খণ্ড আৰু অসংকোচিত লাইব্ৰেৰীৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s : RELRO খণ্ড আৰু অসংকোচিত লাইব্ৰেৰীৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD খণ্ড আৰু RELRO খণ্ডৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD খণ্ড, RELRO খণ্ড আৰু অসংকোচিত লাইব্ৰেৰীৰ শাৰীবিন্যাস কৰা হোৱা নাই&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : অজ্ঞাত আসোঁৱাহ&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"সুবিধা যোগান ধৰা হোৱা নাই।"</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"আপুনি কলাৰ আইডি ছেটিং সলনি কৰিব নোৱাৰে।"</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"ভইচমেইলৰ বাৰ্তাসমূহ"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"ৱাই-ফাই কলিং"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"ছিমৰ স্থিতি"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"ছিমৰ স্থিতিৰ সালসলনি বিষয়ক জাননীৰ বাবে এই চেনেলটো ব্যৱহাৰ কৰা হয়।"</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"সুৰক্ষা আৰু গোপনীয়তা"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"উচ্চ অগ্ৰাধিকাৰযুক্ত ছিমৰ স্থিতি"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"নেটৱৰ্ক পীয়েৰে TTY ম\'ড FULLলৈ সলনি কৰিবলৈ অনুৰোধ কৰিছে"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"নেটৱৰ্ক পীয়েৰে TTY ম\'ড HCOলৈ সলনি কৰিবলৈ অনুৰোধ কৰিছে"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"টেবলেটৰ ষ্ট’ৰেজত খালী ঠাই নাই। ঠাই খালী কৰিবলৈ কিছুমান ফাইল মচক।"</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"ঘড়ীৰ ষ্ট’ৰেজ ভৰি পৰিছে। খালী স্থান উলিয়াবলৈ কিছুমান ফাইল মচক।"</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV ডিভাইচৰ ষ্ট’ৰেজ ভৰি পৰিছে। খালী ঠাই উলিয়াবলৈ কিছুমান ফাইল মচক।"</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"ডিভাইচৰ ষ্ট’ৰেজ ভৰি পৰিছে। খালী ঠাই উলিয়াবলৈ কিছুমান ফাইল মচক।"</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"ফ\'নৰ ষ্ট’ৰেজত খালী ঠাই নাই। ঠাই খালী কৰিবলৈ কিছুমান ফাইল মচক।"</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{প্ৰমাণপত্ৰ প্ৰদানকাৰী কৰ্তৃপক্ষ ইনষ্টল কৰা হ\'ল}one{প্ৰমাণপত্ৰ প্ৰদানকাৰী কৰ্তৃপক্ষ ইনষ্টল কৰা হ\'ল}other{প্ৰমাণপত্ৰ প্ৰদানকাৰী কৰ্তৃপক্ষ ইনষ্টল কৰা হ\'ল}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"এটা অজ্ঞাত তৃতীয় পক্ষৰদ্বাৰা"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"আপোনাৰ প্ৰতিষ্ঠানটোৱে এই ডিভাইচটো পৰিচালনা কৰে আৰু ই নেটৱৰ্কৰ ট্ৰেফিক পৰ্যবেক্ষণ কৰিব পাৰে। সবিশেষ জানিবলৈ টিপক।"</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"এপ্‌সমূহে আপোনাৰ অৱস্থান এক্সেছ কৰিব পাৰে"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"অধিক জানিবলৈ আপোনাৰ আইটি প্ৰশাসকৰ সৈতে যোগাযোগ কৰক"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"ৱাই-ফাই হ’টস্প’টৰ সুৰক্ষা আপডে’ট কৰা হৈছে"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"আপোনাৰ আইটি প্ৰশাসকে আপোনাৰ ৱাই-ফাই হ’টস্প’টৰ সুৰক্ষাৰ প্ৰয়োজনীয়তা আপডে’ট কৰিছে।"</string>
     <string name="geofencing_service" msgid="3826902410740315456">"জিঅ’ফেঞ্চিং সেৱা"</string>
     <string name="country_detector" msgid="7023275114706088854">"দেশ চিনাক্তকাৰী"</string>
     <string name="location_service" msgid="2439187616018455546">"অৱস্থান সেৱা"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"আপোনাৰ টে\'বলেটটো বন্ধ হ\'ব।"</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"আপোনাৰ Android TV ডিভাইচটো শ্বাট ডাউন হ’ব।"</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"আপোনাৰ ঘড়ী বন্ধ কৰা হ\'ব।"</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"আপোনাৰ ডিভাইচটো শ্বাট ডাউন হ’ব।"</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"আপোনাৰ ফ\'নটো বন্ধ হ\'ব।"</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"আপুনি ফ\'নটোৰ পাৱাৰ অফ কৰিব বিচাৰেনে?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"সুৰক্ষিত ম\'ডলৈ ৰিবুট কৰক"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"বাগ সম্পর্কীয় অভিযোগ"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"মতামত"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"ছেশ্বন সমাপ্ত কৰক"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"অতিথিৰ ছেশ্বনৰ পৰা বাহিৰ হওক"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"স্ক্ৰীনশ্বট"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"ষ্টেণ্ডবাই"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"বাগ সম্পর্কীয় অভিযোগ"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"ডিছপ্লে’খনৰ এটা স্ক্ৰীনশ্বট ল\'ব পাৰে।"</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"পূৰ্বদৰ্শন কৰক, <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"অগ্ৰাহ্য কৰক"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"লগ ইনৰ স্ক্ৰীনখনত কাৰ্যকলাপ লঞ্চ কৰক"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"লগ ইনৰ স্ক্ৰীনখনত এপ্‌টোক কাৰ্যকলাপ লঞ্চ কৰিবলৈ অনুমতি দিয়ে (সমৰ্পিত লগ ইনৰ মেনু হ’ষ্ট কৰা এক নিৰপেক্ষ স্থান; এইটো লক স্ক্ৰীন বা ব্যৱহাৰকাৰী সলনি কৰাৰ সুবিধাৰ পৰা পৃথক)।"</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"স্থিতি দণ্ড অক্ষম কৰক বা সলনি কৰক"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"স্থিতি দণ্ড অক্ষম কৰিবলৈ বা ছিষ্টেম আইকন আঁতৰাবলৈ এপ্‌টোক অনুমতি দিয়ে।"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"স্থিতি দণ্ড হ\'ব পাৰে"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"এপ্‌টোক নিকটৱৰ্তী ডিভাইচসমূহৰ মাজৰ আপেক্ষিক স্থান নিৰ্ধাৰণ কৰিবলৈ অনুমতি দিয়ক"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"অগ্ৰাধিকাৰ দিয়া NFC পৰিশোধ সেৱাৰ তথ্য"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"এপ্‌টোক অগ্ৰাধিকাৰ দিয়া nfc পৰিশোধ সেৱাৰ পঞ্জীকৃত সহায়কসমূহ আৰু পৰিশোধ কৰিব লগা লক্ষ্যস্থান দৰে তথ্য পাবলৈ অনুমতি দিয়ে।"</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC পৰিশোধ কাৰ্ডৰ এমুলেশ্বন"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"এপ্লিকেশ্বনসমূহক কাৰ্ড অনুকৰণ সেৱা পঞ্জীয়ন কৰিবলৈ অনুমতি দিয়ে। যদি কোনো পঞ্জীয়নভুক্ত AID সুৰক্ষিত পৰিশোধ AID হয়, তেন্তে সমগ্ৰ পঞ্জীয়ন প্ৰত্যাখ্যান কৰা হ’ব যদিহে এপ্লিকেশ্বনটোৰ এই অনুমতি নাথাকে।"</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC পৰিশোধ কাৰ্ড পঢ়া"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"এপ্লিকেশ্বনসমূহক বাহ্যিক NFC কাৰ্ড পঢ়িবলৈ অনুমতি দিয়ে। সুৰক্ষিত পৰিশোধৰ AIDৰ সৈতে মিল থকা SELECT নিৰ্দেশসমূহ অৱৰোধ কৰা হ’ব, যাৰ ফলত এটা SecurityException সৃষ্টি হ’ব।"</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"নিয়েৰ ফিল্ড কমিউনিকেশ্বন নিয়ন্ত্ৰণ কৰক"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"এপ্‌টোক নিয়েৰ ফিল্ড কমিউনিকেশ্বন (NFC) টেগ, কাৰ্ড আৰু ৰিডাৰসমূহৰ সৈতে যোগাযোগ কৰিবলৈ অনুমতি দিয়ে।"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"সুৰক্ষিত উপাদানৰ লেনদেন সম্পৰ্কীয় অনুষ্ঠান"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"এপ্‌টোক স্ক্ৰীনখন অন কৰিবলৈ দিয়ে।"</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"বায়োমেট্ৰিক হাৰ্ডৱেৰ ব্যৱহাৰ কৰক"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"বিশ্বাসযোগ্যতা প্ৰমাণীকৰণৰ বাবে এপক বায়োমেট্ৰিক হাৰ্ডৱেৰ ব্যৱহাৰ কৰিবলৈ অনুমতি দিয়ে"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"নিউৰেল প্ৰচেছিং য়ুনিট হাৰ্ডৱেৰ ব্যৱহাৰ কৰক"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"এপ্‌টোক নিউৰেল প্ৰচেছিং য়ুনিট হাৰ্ডৱেৰ ব্যৱহাৰ কৰিবলৈ অনুমতি দিয়ে"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"ফিংগাৰপ্ৰিণ্ট হাৰ্ডৱেৰ পৰিচালনা কৰিব পাৰে"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"ফিংগাৰপ্ৰিণ্ট টেম্প্লেটসমূহ যোগ কৰা বা মচাৰ পদ্ধতিসমূহ কামত লগাবলৈ নিৰ্দেশ দিবলৈ এপ্‌টোক অনুমতি দিয়ে।"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"ফিংগাৰপ্ৰিণ্ট হাৰ্ডৱেৰ ব্যৱহাৰ কৰিব পাৰে"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"এপ্‌টোক নেপথ্যত XRৰ ডেটা এক্সেছ কৰিবলৈ অনুমতি দিয়ে।"</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"কেপচাৰ কী"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"এপ্‌টোক, ছিষ্টেমে ছিষ্টেমৰ শ্বৰ্টকাট আৰু কাৰ্য প্ৰক্ৰিয়াকৰণ কৰিব পৰাৰ পূৰ্বে কী কেপচাৰ কৰিবলৈ অনুমতি দিয়ে।"</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"গৃহ দেশৰ সময় মণ্ডল পঢ়া"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"এপ্‌টোক গৃহ দেশৰ সময় মণ্ডল পঢ়িবলৈ অনুমতি দিয়ে।"</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"বায়\'মেট্ৰিক ব্যৱহাৰ কৰক"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"বায়\'মেট্ৰিক অথবা স্ক্ৰীন লক ব্যৱহাৰ কৰক"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"এইয়া আপুনিয়েই বুলি সত্যাপন কৰক"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"ফ’নটো ওচৰলৈ আনক"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"ডিভাইচটো ওচৰলৈ আনক"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"ফ’নটো ওপৰলৈ নিয়ক"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"ডিভাইচটো ওপৰলৈ নিয়ক"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"মুখাৱয়ব তললৈ নিয়ক"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"ফ’নটো তললৈ নিয়ক"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"ডিভাইচটো তললৈ নিয়ক"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"মুখখন ওপৰলৈ নিয়ক"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"ফ’নটো আপোনাৰ বাওঁফাললৈ নিয়ক"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"ডিভাইচটো আপোনাৰ বাওঁফাললৈ নিয়ক"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"ফ’নটো আপোনাৰ সোঁফাললৈ নিয়ক"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"ডিভাইচটো আপোনাৰ সোঁফাললৈ নিয়ক"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"আপোনাৰ কেমেৰালৈ আৰু পোনকৈ চাওক"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"আপোনাৰ মুখাৱয়ব দেখা নাই। আপোনাৰ ফ’নটো চকুৰ স্তৰত ধৰি ৰাখক।"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"আপোনাৰ মুখাৱয়ব দেখা নাই। আপোনাৰ ডিভাইচটো চকুৰ স্তৰত ধৰি ৰাখক।"</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"মুখাৱয়ব চিনাক্ত কৰিব পৰা নাই। কেমেৰাৰ গোপনীয়তাৰ ছুইচ পৰীক্ষা কৰক।"</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"বেছি লৰচৰ কৰি আছে। ফ’নটো স্থিৰকৈ ধৰক।"</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"বেছি লৰচৰ কৰি আছে। ডিভাইচটো স্থিৰকৈ ধৰি ৰাখক।"</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"আপোনাৰ মুখমণ্ডল পুনৰ পঞ্জীয়ন কৰক।"</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"শুদ্ধ!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"আকৌ চেষ্টা কৰক"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"আকৌ চেষ্টা কৰক"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"আনলক কৰিবলৈ ক্লিক কৰক"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"আনলক কৰিবলৈ ক্লিক কৰক বা ছোৱাইপ কৰক"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"আনলক কৰিবলৈ এণ্টাৰ টিপক"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"আনলক কৰিবলৈ যিকোনো কী টিপক"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"আটাইবোৰ সুবিধা আৰু ডেটাৰ বাবে আনলক কৰক"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"আনডু কৰক"</string>
     <string name="redo" msgid="7231448494008532233">"ৰিডু"</string>
     <string name="autofill" msgid="511224882647795296">"স্বয়ংপূৰ্তি"</string>
+    <string name="lookUp" msgid="2415826305167260229">"ওপৰলৈ চাওক"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"বাৰ্তা বাছনি"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"অভিধানত যোগ কৰক"</string>
     <string name="deleteText" msgid="4200807474529938112">"মচক"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"উভতি যাওক"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"ইনপুটৰ পদ্ধতি সলনি কৰক"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"ইনপুট পদ্ধতি বাছনিকর্তা খোলক"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"ছেটিং"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"ষ্ট’ৰেজৰ খালী ঠাই শেষ হৈ আছে"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"ছিষ্টেমৰ কিছুমান কাৰ্যকলাপে কাম নকৰিবও পাৰে"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"ষ্ট’ৰেজ প্ৰায় ভৰি পৰিছে"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"ষ্ট’ৰেজ পৰিচালনা কৰিবলৈ আৰু ব্যৱহাৰ নকৰা এপ্‌ বা ফাইল মচিবলৈ টিপক"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"ছিষ্টেমৰ বাবে পৰ্যাপ্ত খালী ঠাই নাই। আপোনাৰ ২৫০এমবি খালী ঠাই থকাটো নিশ্চিত কৰক আৰু ৰিষ্টাৰ্ট কৰক।"</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> চলি আছে"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"অধিক তথ্য জানিবলৈ বা এপ বন্ধ কৰিবলৈ টিপক।"</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"এই কার্যৰ বাবে পূর্বনির্ধাৰিত ধৰণে ব্যৱহাৰ কৰক।"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"এটা পৃথক এপ্ ব্যৱহাৰ কৰক"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"ছিষ্টেমৰ ছেটিং &gt; এপ্‌ &gt; ডাউনল’ড কৰা সমল-লৈ গৈ ডিফ\'ল্ট মচক৷"</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"প্ৰথমে ছিষ্টেম ছেটিং, তাৰ পাছত ক্ৰমে এপ্‌সমূহ, ডাউনল’ড কৰা সমললৈ গৈ ডিফ’ল্ট মচক।"</string>
     <string name="chooseActivity" msgid="8563390197659779956">"কোনো কার্য বাছনি কৰক"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"ইউএছবি ডিভাইচৰ বাবে এটা এপ্ বাছনি কৰক"</string>
     <string name="noApplications" msgid="1186909265235544019">"কোনো এপে এই কাৰ্য কৰিব নোৱাৰে।"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"কেতিয়াও অনুমতি নিদিব"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"ছিম আঁতৰোৱা হৈছে"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"আপুনি এখন মান্য ছিম ভৰাই ৰিষ্টাৰ্ট নকৰা পৰ্যন্ত ম’বাইলৰ নেটৱৰ্ক উপলব্ধ নহয়।"</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g>ৰ ছিম কাৰ্ড লক কৰা হৈছে"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"ছিম কাৰ্ড লক কৰা হৈছে"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"আপোনাৰ ছিমখন লক কৰা আছে। এইখন অন্য এটা ডিভাইচত ব্যৱহাৰ কৰিবলৈ আপুনি ছিমৰ পিনটো দিব লাগিব।"</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"পিন চাওক"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"সম্পন্ন হ’ল"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"ছিম যোগ দিয়া হৈছে"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"ম\'বাইলৰ নেটৱর্ক ব্যৱহাৰ কৰিবলৈ আপোনাৰ ডিভাইচটো ৰিষ্টার্ট কৰক।"</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"ছেট আপ কৰিবলৈ টিপক"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"আপোনাৰ সময় মণ্ডল সলনি হৈছে"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>ত (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) আছে"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> আগত।"</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> পিছত।"</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)ত আছে, যিটো আপোনাৰ গৃহ সময় মণ্ডলৰ সৈতে একে।"</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"ঘড়ী সলনি কৰা"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> আগলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>ত (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) আছে।"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> আগলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> আগত।"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> আগলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> পিছত।"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> আগলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যিটো আপোনাৰ গৃহ সময় মণ্ডলৰ সৈতে একে।"</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> পিছলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>ত (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) আছে।"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> পিছলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> আগত।"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> পিছলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যি আপোনাৰ গৃহ সময় মণ্ডলতকৈ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> পিছত।"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"ঘড়ীৰ সময় <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> পিছলৈ নিয়া হৈছে। আপুনি এতিয়া <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)ত আছে, যিটো আপোনাৰ গৃহ সময় মণ্ডলৰ সৈতে একে।"</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"সময় ছেট কৰক"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"তাৰিখ ছেট কৰক"</string>
     <string name="date_time_set" msgid="4603445265164486816">"ছেট কৰক"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"আপোনাৰ প্ৰশাসকে এই ডিভাইচটোৰ সমস্যা সমাধানৰ বাবে বাগ সম্পৰ্কীয় অভিযোগ বিচাৰিছে। এপ্ আৰু ডেটা শ্বেয়াৰ কৰা হ\'ব পাৰে।"</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"শ্বেয়াৰ কৰক"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"প্ৰত্যাখ্যান কৰক"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"ইনপুট পদ্ধতি বাছনি কৰক"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"ভাষাৰ ছেটিং"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g> কনফিগাৰ কৰক"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"ভৌতিক কীব’ৰ্ড কনফিগাৰ কৰক"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"ভাষা আৰু চানেকি বাছনি কৰিবলৈ ইয়াত টিপক"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"ডিভাইচৰ লগত সংযোগ কৰক"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"ডিভাইচত স্ক্ৰীন কাষ্ট কৰক"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"ডিভাইচৰ সন্ধান কৰক…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"কাষ্ট কৰি থকাৰ সময়ত, সংবেদনশীল জাননীৰ বাহিৰে আপোনাৰ স্ক্ৰীন আৰু ডিভাইচৰ অডিঅ’ শ্বেয়াৰ কৰা হ’ব। ব্যক্তিগত তথ্য প্ৰদৰ্শন কৰাৰ ক্ষেত্ৰত সচেতন হওক।"</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"ছেটিংসমূহ"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"বিচ্ছিন্ন কৰক"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"স্কেন কৰি থকা হৈছে…"</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"অ\'ভাৰলে\' #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", সুৰক্ষিত"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"কিছুমান সুৰক্ষিত সমল আপোনাৰ ডিছপ্লে’ত দেখুৱাব নোৱাৰি"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"আৰ্হি পাহৰিলেনে"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"ভুল আৰ্হি"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"ভুল পাছৱৰ্ড"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"অস্বীকাৰ কৰক"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"আনইনষ্টল কৰক"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"এটা এপে অনুমতিৰ অনুৰোধটো অস্পষ্ট কৰি আছে আৰু সেয়েহে আপোনাৰ সঁহাৰিটো সত্যাপন কৰিব নোৱাৰি।"</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"কোনো এটা সুবিধা ব্যৱহাৰ কৰিবলৈ সেইটোত টিপক:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"কোনো এটা সুবিধা ব্যৱহাৰ কৰিবলৈ সেইটো বাছনি কৰক:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"সাধ্য-সুবিধা বুটামটোৰ জৰিয়তে ব্যৱহাৰ কৰিবলৈ সুবিধাসমূহ বাছনি কৰক"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"ভলিউম কীৰ শ্বৰ্টকাটটোৰ জৰিয়তে ব্যৱহাৰ কৰিবলৈ সুবিধাসমূহ বাছনি কৰক"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"সাধ্য-সুবিধা বুটাম"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"অতিৰিক্তভাৱে পোহৰ কমোৱাৰ সুবিধা"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"শুনাৰ ডিভাইচ"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"স্বয়ংক্ৰিয় (কোনো বস্তুত কাৰ্ছৰ ৰখা সময়)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"বাউন্স কী"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"মাউছ কীসমূহ"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"ষ্টিকী কী"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"ধীৰ গতিৰ কী"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"সংযোগ বিচ্ছিন্ন হ’ল"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"সংযোগ কৰা হ’ল"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"সক্ৰিয় হৈ আছে"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"সলনি কৰক"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"ছেটিং"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"<xliff:g id="NAME">%1$s</xliff:g>লৈ সলনি কৰি থকা হৈছে…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"নতুন ব্যৱহাৰকাৰীলৈ সলনি কৰি থকা হৈছে…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"অতিথিৰ ছেশ্বনলৈ সলনি কৰি থকা হৈছে…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"ছাইন আউট কৰি থকা হৈছে…"</string>
     <string name="owner_name" msgid="8713560351570795743">"গৰাকী"</string>
     <string name="guest_name" msgid="8502103277839834324">"অতিথি"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"এই মুহূৰ্তত <xliff:g id="APP_NAME_0">%1$s</xliff:g> উপলব্ধ নহয়। ইয়াক <xliff:g id="APP_NAME_1">%2$s</xliff:g>এ পৰিচালনা কৰে।"</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"অধিক জানক"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"এপ্‌ আনপজ কৰক"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"এপ্‌ লক"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"স্ক্ৰীন লক যোগ দিয়ক"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"আপোনাৰ স্ক্ৰীন লক এটা পিন, আৰ্হি বা পাছৱৰ্ড হ’ব পাৰে। আপুনি আপোনাৰ ডিভাইচ আনলক কৰিবলৈ আৰু লক হৈ থকা এপ্‌সমূহ এক্সেছ কৰিবলৈ এইটো ব্যৱহাৰ কৰিব।"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"প্ৰথমে, এটা স্ক্ৰীন লক যোগ দিয়ক"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> লক কৰা আছে"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> লক কৰিব নোৱাৰি"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"এপ্‌ লক আঁতৰোৱা হ’ল"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> লক কৰিব নোৱাৰি"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"এপ্‌ লক আঁতৰোৱা হৈছে"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"<xliff:g id="APP_NAME">%1$s</xliff:g>ত এপ্‌ লক যোগ দিয়া হ’ব"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"<xliff:g id="APP_NAME">%1$s</xliff:g>ৰ পৰা এপ্‌ লক আঁতৰোৱা হ’ব"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"এই এপ্‌টো এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"এই এপ্‌টো এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> আৰু <xliff:g id="APP2">%2$s</xliff:g> এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> আৰু <xliff:g id="APP3">%3$s</xliff:g> এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}, {app2}, {app3} আৰু অন্য # টা এপ্‌ এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে}one{{app1}, {app2}, {app3} আৰু অন্য # টা এপ্‌ এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে}other{{app1}, {app2}, {app3} আৰু অন্য # টা এপ্‌ এপ্‌ লকৰ জৰিয়তে সুৰক্ষিত কৰা হৈছে}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"এই ডিছপ্লে’ত এপ্‌টো এক্সেছ কৰিবলৈ, প্ৰথমে আপোনাৰ আনটো ডিভাইচত এয়া আপুনিয়েই বুলি সত্যাপন কৰক"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g>ত এপ্‌ লক যোগ দিবনে?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনি %1$s বা আপোনাৰ %2$sৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে আপোনাৰ %1$sৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে নিজৰ পিনৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে নিজৰ আৰ্হিৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে নিজৰ পাছৱৰ্ডৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিণ্ট আনলক বা নিজৰ পিনৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিণ্ট আনলক বা নিজৰ আৰ্হিৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিণ্ট আনলক বা নিজৰ পাছৱৰ্ডৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফে’চ আনলক বা নিজৰ পিনৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফে’চ আনলক বা নিজৰ আৰ্হিৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফে’চ আনলক বা নিজৰ পাছৱৰ্ডৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিন্ট আনলক, ফে’চ আনলক বা নিজৰ পিনৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিণ্ট আনলক, ফে’চ আনলক বা নিজৰ আৰ্হিৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"আপোনাৰ সুৰক্ষাৰ বাবে, কেৱল আপুনিহে ফিংগাৰপ্ৰিণ্ট আনলক, ফে’চ আনলক বা নিজৰ পাছৱৰ্ডৰ জৰিয়তে এই এপ্‌টো এক্সেছ কৰিব পাৰে"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"এপ্‌ লকৰ জৰিয়তে"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"জাননীৰ সমল লুকুওৱা হ’ব"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"ৱিজেট আৰু শ্বৰ্টকাটসমূহ আঁতৰোৱা হ’ব"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"আপুনি %1$s এক্সেছ কৰিবলৈ অনুমতি দিয়া AI এজেণ্ট আৰু সেৱাসমূহে তথাপিও ইয়াৰ ডেটা এক্সেছ কৰিব পাৰিব"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"এপ্‌ লক যোগ দিয়ক"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"ফে’চ আনলক"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"মুখাৱয়বৰ জৰিয়তে আনলক কৰক"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"ফিংগাৰপ্ৰিণ্ট আনলক"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"ফিংগাৰপ্ৰিণ্ট আনলক, ফে’চ আনলক"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"ফিংগাৰপ্ৰিণ্ট আনলক, মুখাৱয়বৰ জৰিয়তে আনলক কৰক"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"পাছৱৰ্ড"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"আৰ্হি"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"পিন"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"আপোনাৰ ফট’সমূহ তথাপিও অন্য এপ্‌সমূহত প্ৰদৰ্শিত হ’ব পাৰে"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"আপোনাৰ ফট’ৰ এক্সেছ থকা এপ্‌সমূহ"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"আপোনাৰ ফাইলসমূহ তথাপিও অন্য এপ্‌সমূহত প্ৰদৰ্শিত হ’ব পাৰে"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"আপোনাৰ ফাইলৰ এক্সেছ থকা এপ্‌সমূহ"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"আপোনাৰ বাৰ্তাসমূহ তথাপি অন্য এপ্‌সমূহত প্ৰদৰ্শিত হ’ব পাৰে"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"আপোনাৰ বাৰ্তাৰ এক্সেছ কৰিব পৰা এপ্‌সমূহ"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"আটাইবোৰ চাওক"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"অব্যাহত ৰাখক"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"আপুনি এতিয়া এবাৰতে একাধিক এপত এপ্‌ লক যোগ দিব পাৰে"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> লক কৰা আছে যিকোনো সময়তে ছেটিঙত ক্ষিপ্ৰভাৱে এপ্‌ লক পৰিচালনা কৰক। অতিৰিক্ত সুৰক্ষাৰ বাবে, আপুনি কেৱল আপোনাৰ বায়’মেট্ৰিকৰ প্ৰয়োজনীয়তা প্ৰদান কৰি আপোনাৰ এপ্‌সমূহৰ এক্সেছ সীমিত কৰিব পাৰে।"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"কাম সম্পৰ্কীয় এপ্ আনপজ কৰিবনে?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"আনপজ কৰক"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"জৰুৰীকালীন"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"প্ৰাইভেট স্পে’চ মচিবলৈ, এই ডিভাইচটোত এটা স্ক্ৰীন লক ছেট কৰক"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"এপ্‌টো উপলব্ধ নহয়"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"এই মুহূৰ্তত <xliff:g id="APP_NAME">%1$s</xliff:g> উপলব্ধ নহয়।"</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g>এ নীতিৰ ভিত্তিত এই সমলটো অৱৰোধ কৰিছে"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"নীতিৰ ভিত্তিত এই সমলটো অৱৰোধ কৰা হৈছে"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> উপলব্ধ নহয়"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"অনুমতিৰ অনুৰোধ অৱদমন কৰা হৈছে"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"কেমেৰা উপলব্ধ নহয়"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"সময়ৰ ইনপুটৰ বাবে পাঠৰ ইনপুট ম\'ডলৈ যাওক।"</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"সময়ৰ ইনপুটৰ বাবে ঘড়ী ম\'ডলৈ যাওক।"</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"স্বয়ংপূৰ্তিৰ বিকল্পসমূহ"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"স্বয়ংক্ৰিয়ভাৱে পূৰ হোৱাৰ পৰামৰ্শ"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"পাছত স্বয়ংপূৰ্তি কৰিবলৈ ছেভ কৰক"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"সমলসমূহ স্বয়ংপূৰ্তি কৰিব নোৱাৰি"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"কোনো স্বয়ংপূৰ্তি পৰামৰ্শ নাই"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"ব্যৱহাৰকাৰী সলনি কৰক"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"মিউট কৰক"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"ধ্বনি মিউট কৰিবলৈ টিপক"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"অন্য ব্যৱহাৰকাৰীৰ পৰা পোৱা ধ্বনি"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"ব্ৰাউজাৰ"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"সম্পৰ্ক"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"ইমেইল"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"আপুনি আনলক কৰাৰ অভিজ্ঞতা উন্নত কৰাৰ পৰামৰ্শসমূহ পৰ্যালোচনা কৰিবলৈ টিপক"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"ব্লিংক নকৰিব"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"টিভিটো অফ কৰিবলৈ পাৱাৰ বুটামটো দীঘলীয়াকৈ টিপক"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"আপোনাৰ অভিভাৱকে কৰা আপডে’ট"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"আপোনাৰ অভিভাৱকে কৰা আপডে’ট"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g>ক এতিয়া বাবে আঁতৰোৱা হৈছে"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"এতিয়া <xliff:g id="APP_NAME">%1$s</xliff:g> উপলব্ধ"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"আনৰ সৈতে কাষ্ট কৰক"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"এপ্ পজ কৰা আছে"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"এই ডিভাইচটোত আজি আপুনি <xliff:g id="APP_NAME">%1$s</xliff:g>ৰ বাবে নিৰ্ধাৰিত সময়সীমাত উপনীত হৈছে। এই সময়সীমা আপোনাৰ অভিভাৱকে নিৰ্ধাৰণ কৰি দিছে আৰু কাইলৈৰ পৰা পুনৰ আৰম্ভ হ’ব।"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"এপৰ সীমা চাওক"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"<xliff:g id="APP_NAME">%2$s</xliff:g>ৰ বাবে <xliff:g id="TIME_LIMIT">%1$s</xliff:g>ৰ সময় সীমা ছেট কৰা হৈছে"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g> অতি সোনকালে পজ হ\'ব"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"<xliff:g id="TIME_LEFT">%1$d</xliff:g> মিনিট বাকী আছে"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"আনৰ সৈতে কাষ্ট কৰক"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"ইউএছবি টেডাৰিং ডিভাইচে কাম নকৰিব"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"সংযুক্ত ডিভাইচটোৱে এটা অসমৰ্থিত মানক ইউএছবি টিথাৰিং ব্যৱহাৰ কৰে। তাৰ পৰিৱৰ্তে ৱাই-ফাই ব্যৱহাৰ কৰাটো বিবেচনা কৰক।"</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"টানি আনিব পৰা বিভাজক"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"উজ্জ্বলতা মিলাব নোৱাৰি কাৰণ সেয়া শীৰ্ষৰ এপ্‌টোৱে নিয়ন্ত্ৰণ কৰি আছে"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"এই ডিছপ্লে’ত উজ্জ্বলতা মিলাব পৰা নাযায়"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"এয়াৰপ্লে’ন ম’ডৰ ছিংক"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"এয়াৰপ্লে’ন ম’ড"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"এয়াৰপ্লেন ম’ড এতিয়া আপোনাৰ সমগ্ৰ ফ’ন আৰু ঘড়ীত ছিংক হ’ব।\n\nআপোনাৰ ঘড়ী আৰু ফ’নৰ ছেটিঙত ম’ড ছিংক কৰাৰ অগ্ৰাধিকাৰ পৰিচালনা কৰক।"</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"অসুবিধা নিদিব ম’ডৰ ছিংক"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"অসুবিধা নিদিব"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"আপোনাৰ নিকটৱৰ্তী ডিভাইচৰ পৰা ছিংক কৰা হৈছে"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g>ৰ সৈতে সংযোগ বিচ্ছিন্ন হৈছে। আপোনাৰ কাৰ্যটো এতিয়াও চলি আছে।"</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"আপোনাৰ ছিংক কৰা ডিভাইচসমূহলৈ প্ৰতিলিপি কৰা হৈছে"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"আপোনাৰ ক্লিপব’ৰ্ডৰ পৰা <xliff:g id="DEVICE_NAME">%1$s</xliff:g>ত পে’ষ্ট কৰা হৈছে"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="APP_NAME">%1$s</xliff:g>এ <xliff:g id="DEVICE_NAME">%2$s</xliff:g>ত আপোনাৰ ক্লিপব’ৰ্ডৰ পৰা পে’ষ্ট কৰিছে"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"ষ্ট’ৰৰ স্থিতি সলনি কৰা হৈছে"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"এই এপ্‌ ষ্ট’ৰটো Androidত আৰু পঞ্জীকৃত হৈ থকা নাই। &lt;a href=%1$s&gt;অধিক জানক&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"এই এপ্‌ ষ্ট’ৰটো Androidত আৰু পঞ্জীকৃত হৈ থকা নাই।"</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"মনত ৰাখিব"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"এই এপ্‌টোৰ ওচৰত আপোনাৰ ডিভাইচত এপ্‌সমূহ ইনষ্টল আৰু পৰিচালনা কৰাৰ অনুমতি আছে। আপুনি "<annotation id="settings_link">"ছেটিঙ"</annotation>"ত আপোনাৰ অগ্ৰাধিকাৰ আপডে’ট কৰিব পাৰে"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"বন্ধ কৰক"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"এই এপ্‌টো এতিয়া এটা পঞ্জীকৃত এপ্‌ ষ্ট’ৰ"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"এই এপ্‌ ষ্ট’ৰটো Androidত পঞ্জীয়ন কৰা হৈছে আৰু ই আপোনাৰ ডিভাইচত এপ্‌সমূহ ইনষ্টল আৰু পৰিচালনা কৰিব পাৰে"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"বিকাশকৰ্তা %1$sএ এপৰ যিকোনো পৰ্যালোচনা, ডাউনল’ড আৰু আপডে’ট পৰিচালনা কৰে।"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"বিকাশকৰ্তাই এপৰ যিকোনো পৰ্যালোচনা, ডাউনল’ড আৰু আপডে’ট পৰিচালনা কৰে।"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"পঞ্জীকৃত এপ্‌ ষ্ট’ৰৰ বিষয়ে &lt;a href=%1$s&gt;অধিক জানক&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"ষ্ট’ৰৰ চৰ্তাৱলী, নীতি আৰু সহায় চাওক"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"বুজি পালোঁ"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"সুৰক্ষা আৰু গোপনীয়তা"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"সক্ৰিয় সহায় সুবিধাটো অন আছে"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"আপুনি আপোনাৰ স্ক্ৰীনত থকা সমল, জাননী আৰু অৱস্থানৰ দৰে সক্ৰিয় সহায় সুবিধাটোৱে ব্যৱহাৰ কৰিব পৰা তথ্যৰ ওপৰত ভিত্তি কৰি ব্যক্তিগতকৃত পৰামৰ্শ লাভ কৰি আছে"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"পুনৰাই নেদেখুৱাব"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"ক্ৰছ-ডিভাইচৰ বিশ্বাসী এজেণ্ট"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"ক্ৰছ-ডিভাইচৰ বিশ্বাসী এজেণ্ট"</string>
 </resources>

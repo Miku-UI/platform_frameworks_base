@@ -46,6 +46,7 @@ import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_CHANGE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_CLOSE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_NONE;
 import static android.window.TaskFragmentOrganizer.TASK_FRAGMENT_TRANSIT_OPEN;
+import static android.window.TaskFragmentTransaction.TYPE_ACTIVITY_REMOVED_FROM_TASK_FRAGMENT;
 import static android.window.TaskFragmentTransaction.TYPE_ACTIVITY_REPARENTED_TO_TASK;
 import static android.window.TaskFragmentTransaction.TYPE_TASK_FRAGMENT_APPEARED;
 import static android.window.TaskFragmentTransaction.TYPE_TASK_FRAGMENT_ERROR;
@@ -59,7 +60,6 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.server.wm.TaskFragment.EMBEDDING_ALLOWED;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.server.wm.testing.Assert.assertThrows;
-import static com.android.window.flags.Flags.FLAG_FIX_TF_ADJACENT_FOCUS;
 
 import static com.google.common.truth.Truth.assertWithMessage;
 
@@ -91,6 +91,7 @@ import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.util.TypedValue;
@@ -112,6 +113,8 @@ import android.window.WindowContainerToken;
 import android.window.WindowContainerTransaction;
 
 import androidx.test.filters.SmallTest;
+
+import com.android.window.flags.Flags;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -427,7 +430,8 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         mController.onActivityReparentedToTask(activity);
         mController.dispatchPendingEvents();
 
-        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token);
+        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token,
+                true /* isSameProcess */);
 
         // Notify organizer if there is any embedded in the Task.
         final TaskFragment taskFragment = new TaskFragmentBuilder(mAtm)
@@ -448,7 +452,34 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         mController.onActivityReparentedToTask(activity);
         mController.dispatchPendingEvents();
 
-        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token);
+        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token,
+                true /* isSameProcess */);
+    }
+
+    @Test
+    public void testOnActivityReparentedToTask_activityProcessNotAttached_useActivityToken() {
+        final int pid = Binder.getCallingPid();
+        final int uid = Binder.getCallingUid();
+        final ActivityRecord activity = createActivityRecord(mDisplayContent);
+        // Flush EVENT_APPEARED.
+        mController.dispatchPendingEvents();
+        final Task task = activity.getTask();
+        activity.info.applicationInfo.uid = uid;
+        task.effectiveUid = uid;
+        // Mock activity PID to be <= 0 (not attached yet)
+        doReturn(0).when(activity).getPid();
+        // Same process as the organizer.
+        spyOn(mWm.mAtmService);
+        final WindowProcessController wpc = mock(WindowProcessController.class);
+        doReturn(pid).when(wpc).getPid();
+        doReturn(wpc).when(mWm.mAtmService).getProcessController(activity.processName, uid);
+        activity.mLastTaskFragmentOrganizerBeforePip = mIOrganizer;
+
+        mController.onActivityReparentedToTask(activity);
+        mController.dispatchPendingEvents();
+
+        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token,
+                true /* isSameProcess */);
     }
 
     @Test
@@ -489,15 +520,9 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         mController.dispatchPendingEvents();
 
         // Allow organizer to reparent activity in other process using the temporary token.
-        verify(mOrganizer).onTransactionReady(mTransactionCaptor.capture());
-        final TaskFragmentTransaction transaction = mTransactionCaptor.getValue();
-        final List<TaskFragmentTransaction.Change> changes = transaction.getChanges();
-        assertFalse(changes.isEmpty());
-        final TaskFragmentTransaction.Change change = changes.get(0);
-        assertEquals(TYPE_ACTIVITY_REPARENTED_TO_TASK, change.getType());
-        assertEquals(task.mTaskId, change.getTaskId());
-        assertIntentsEqualForOrganizer(activity.intent, change.getActivityIntent());
-        assertNotEquals(activity.token, change.getActivityToken());
+        final TaskFragmentTransaction.Change change = assertActivityReparentedToTaskTransaction(
+                task.mTaskId, activity.intent, activity.token, false /* isSameProcess */);
+
         mTransaction.reparentActivityToTaskFragment(mFragmentToken, change.getActivityToken());
         assertApplyTransactionAllowed(mTransaction);
 
@@ -541,15 +566,10 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         mController.dispatchPendingEvents();
 
         // Allow organizer to reparent activity in other process using the temporary token.
-        verify(mOrganizer).onTransactionReady(mTransactionCaptor.capture());
-        final TaskFragmentTransaction transaction = mTransactionCaptor.getValue();
-        final List<TaskFragmentTransaction.Change> changes = transaction.getChanges();
-        assertFalse(changes.isEmpty());
-        final TaskFragmentTransaction.Change change = changes.get(0);
-        assertEquals(TYPE_ACTIVITY_REPARENTED_TO_TASK, change.getType());
-        assertEquals(activity.getTask().mTaskId, change.getTaskId());
-        assertIntentsEqualForOrganizer(activity.intent, change.getActivityIntent());
-        assertNotEquals(activity.token, change.getActivityToken());
+        final TaskFragmentTransaction.Change change = assertActivityReparentedToTaskTransaction(
+                activity.getTask().mTaskId, activity.intent, activity.token,
+                false /* isSameProcess */);
+
         mTransaction.reparentActivityToTaskFragment(mFragmentToken, change.getActivityToken());
         assertApplyTransactionAllowed(mTransaction);
     }
@@ -577,7 +597,56 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         mController.onActivityReparentedToTask(activity);
         mController.dispatchPendingEvents();
 
-        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token);
+        assertActivityReparentedToTaskTransaction(task.mTaskId, activity.intent, activity.token,
+                true /* isSameProcess */);
+    }
+
+    @Test
+    public void testOnActivityRemovedFromTaskFragment() {
+        // Setup activity in organizer process
+        final int pid = Binder.getCallingPid();
+        final int uid = Binder.getCallingUid();
+        final ActivityRecord activity = createActivityRecord(mDisplayContent);
+        activity.info.applicationInfo.uid = uid;
+        doReturn(pid).when(activity).getPid();
+
+        // Mock TaskFragment
+        setupMockParent(mTaskFragment, mTask);
+        mTaskFragment.setTaskFragmentOrganizer(mOrganizerToken, uid,
+                "Test:TaskFragmentOrganizer" /* processName */);
+
+        // Call the method
+        mController.onActivityRemovedFromTaskFragment(mIOrganizer, mTaskFragment, activity);
+        mController.dispatchPendingEvents();
+
+        // Verify transaction
+        verify(mOrganizer).onTransactionReady(mTransactionCaptor.capture());
+        final TaskFragmentTransaction transaction = mTransactionCaptor.getValue();
+        final List<TaskFragmentTransaction.Change> changes = transaction.getChanges();
+        assertEquals(1, changes.size());
+        final TaskFragmentTransaction.Change change = changes.get(0);
+        assertEquals(mTaskFragment.getFragmentToken(), change.getTaskFragmentToken());
+        assertEquals(TYPE_ACTIVITY_REMOVED_FROM_TASK_FRAGMENT, change.getType());
+        assertEquals(activity.token, change.getActivityToken());
+    }
+
+    @Test
+    public void testOnActivityRemovedFromTaskFragment_notOrganizerProcess() {
+        // Setup activity in another process (different UID)
+        final ActivityRecord activity = createActivityRecord(mDisplayContent);
+        activity.info.applicationInfo.uid = WindowManagerService.MY_UID + 1;
+
+        // Mock TaskFragment with organizer
+        setupMockParent(mTaskFragment, mTask);
+        mTaskFragment.setTaskFragmentOrganizer(mOrganizerToken, WindowManagerService.MY_UID,
+                "Test:TaskFragmentOrganizer" /* processName */);
+
+        // Call the method
+        mController.onActivityRemovedFromTaskFragment(mIOrganizer, mTaskFragment, activity);
+        mController.dispatchPendingEvents();
+
+        // Verify that no transaction is sent to the organizer
+        verify(mOrganizer, never()).onTransactionReady(any());
     }
 
     @Test
@@ -802,7 +871,6 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         assertFalse(taskFragment2.hasAdjacentTaskFragment());
     }
 
-    @EnableFlags(FLAG_FIX_TF_ADJACENT_FOCUS)
     @Test
     public void testApplyTransaction_setAndClearAdjacentTaskFragments_triggerFocusUpdate() {
         spyOn(mDisplayContent);
@@ -1740,6 +1808,161 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_INVISIBLE_TASK)
+    public void testDispatchTransaction_skipDeferIfTaskInvisible() {
+        setupMockParent(mTaskFragment, mTask);
+        // Make the task invisible
+        doReturn(false).when(mTask).isVisibleRequested();
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should NOT defer transition because the task is invisible.
+        assertFalse(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_INVISIBLE_TASK)
+    public void testDispatchTransaction_cancelDeferIfTaskBecomesInvisible() {
+        setupMockParent(mTaskFragment, mTask);
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should defer transition because the task is initially visible.
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+
+        // Make the task invisible requested
+        doReturn(false).when(mTask).isVisibleRequested();
+
+        // Notify the controller
+        mController.onTaskInvisibleRequested(mIOrganizer, mTask);
+
+        // Should cancel defer (condition is met).
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", true /* met */));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_INVISIBLE_TASK)
+    public void testDispatchTransaction_deferIfTaskInvisibleFlagDisabled() {
+        setupMockParent(mTaskFragment, mTask);
+        // Make the task invisible
+        doReturn(false).when(mTask).isVisibleRequested();
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should STILL defer transition because the flag is disabled.
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_STARTING_WINDOW)
+    public void testDispatchTransaction_skipDeferIfTaskHasStartingWindow() {
+        setupMockParent(mTaskFragment, mTask);
+        doReturn(mock(WindowState.class)).when(mTask).topStartingWindow();
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should NOT defer transition because the task has a starting window.
+        assertFalse(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_STARTING_WINDOW)
+    public void testDispatchTransaction_skipDeferIfTaskHasSharedStartingData() {
+        setupMockParent(mTaskFragment, mTask);
+        mTask.mSharedStartingData = mock(StartingData.class);
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should NOT defer transition because the task has shared starting data.
+        assertFalse(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_STARTING_WINDOW)
+    public void testDispatchTransaction_deferIfTaskHasStartingWindowFlagDisabled() {
+        setupMockParent(mTaskFragment, mTask);
+        doReturn(mock(WindowState.class)).when(mTask).topStartingWindow();
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should STILL defer transition because the flag is disabled.
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_INVISIBLE_TASK)
+    public void testDispatchTransaction_deferIfTaskInvisibleForSystemOrganizer() {
+        mController.unregisterOrganizer(mIOrganizer);
+        registerTaskFragmentOrganizer(mIOrganizer, true /* isSystemOrganizer */);
+
+        setupMockParent(mTaskFragment, mTask);
+        // Make the task invisible
+        doReturn(false).when(mTask).isVisibleRequested();
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(
+                mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should STILL defer transition because it is a system organizer.
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_TF_TRANSITION_DEFER_FOR_INVISIBLE_TASK)
+    public void testDispatchTransaction_doNotCancelDeferIfTaskInvisibleSysOrganizer() {
+        mController.unregisterOrganizer(mIOrganizer);
+        registerTaskFragmentOrganizer(mIOrganizer, true /* isSystemOrganizer */);
+
+        setupMockParent(mTaskFragment, mTask);
+
+        registerTestTransitionPlayer();
+        final Transition transit = mTransitionController.createTransition(TRANSIT_CHANGE);
+
+        mController.onTaskFragmentAppeared(
+                mTaskFragment.getTaskFragmentOrganizer(), mTaskFragment);
+        mController.dispatchPendingEvents();
+
+        // Should defer transition because the task is initially visible.
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+
+        // Make the task invisible requested
+        doReturn(false).when(mTask).isVisibleRequested();
+
+        // Notify the controller
+        mController.onTaskInvisibleRequested(mIOrganizer, mTask);
+
+        // Should NOT cancel defer for system organizer (condition remains unmet).
+        assertTrue(hasReadyCondition(transit, "task-fragment transaction", false /* met */));
+    }
+
+    @Test
     public void testWindowOrganizerApplyTransaction_throwException() {
         // Not allow to use #applyTransaction(WindowContainerTransaction).
         assertThrows(RuntimeException.class, () -> mOrganizer.applyTransaction(mTransaction));
@@ -2310,9 +2533,12 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
                 KEY_ERROR_CALLBACK_THROWABLE, Throwable.class).getClass());
     }
 
-    /** Asserts that there will be a transaction for activity reparented to Task. */
-    private void assertActivityReparentedToTaskTransaction(int taskId, @NonNull Intent intent,
-            @NonNull IBinder activityToken) {
+    /**
+     * Asserts that there will be a transaction for activity reparented to Task.
+     * @return the {@link TaskFragmentTransaction.Change} sent.
+     */
+    private TaskFragmentTransaction.Change assertActivityReparentedToTaskTransaction(int taskId,
+            @NonNull Intent intent, @NonNull IBinder activityToken, boolean isSameProcess) {
         verify(mOrganizer).onTransactionReady(mTransactionCaptor.capture());
         final TaskFragmentTransaction transaction = mTransactionCaptor.getValue();
         final List<TaskFragmentTransaction.Change> changes = transaction.getChanges();
@@ -2324,7 +2550,14 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
         assertEquals(taskId, change.getTaskId());
         assertIntentsEqualForOrganizer(intent, change.getActivityIntent());
         assertIntentTrimmed(change.getActivityIntent());
-        assertEquals(activityToken, change.getActivityToken());
+        if (isSameProcess) {
+            assertEquals(activityToken, change.getActivityToken());
+        } else {
+            assertNotEquals(activityToken, change.getActivityToken());
+        }
+        assertEquals(isSameProcess, change.isActivityInOrganizerProcess());
+
+        return change;
     }
 
     /** Setups an embedded TaskFragment. */
@@ -2354,15 +2587,18 @@ public class TaskFragmentOrganizerControllerTest extends WindowTestsBase {
     }
 
     /** Setups the mock Task as the parent of the given TaskFragment. */
-    private static void setupMockParent(TaskFragment taskFragment, Task mockParent) {
+    private void setupMockParent(TaskFragment taskFragment, Task mockParent) {
         doReturn(mockParent).when(taskFragment).getTask();
         doReturn(new TaskFragmentParentInfo(
                 new Configuration(), DEFAULT_DISPLAY, mockParent.mTaskId, true, true,
                 null /* decorSurface */)).when(mockParent).getTaskFragmentParentInfo();
+        final IBinder token = taskFragment.getFragmentToken();
+        doReturn(taskFragment).when(mWindowOrganizerController).getTaskFragment(token);
 
         // Task needs to be visible
         mockParent.lastActiveTime = 100;
         doReturn(true).when(mockParent).shouldBeVisible(any());
+        doReturn(true).when(mockParent).isVisibleRequested();
     }
 
     private static void assertIntentsEqualForOrganizer(@NonNull Intent expected,

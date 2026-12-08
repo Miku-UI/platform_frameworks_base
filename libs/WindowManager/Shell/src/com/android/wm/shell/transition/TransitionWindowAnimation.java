@@ -25,8 +25,10 @@ import android.window.WindowAnimationState;
 import android.window.WindowContainerToken;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.android.wm.shell.common.ShellExecutor;
+import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.annotations.ShellAnimationThread;
 
 import java.util.ArrayList;
@@ -43,11 +45,27 @@ public class TransitionWindowAnimation implements ITransitionAnimation {
     private final Set<WindowAnimation> mFinished = new ArraySet<>();
     private final ShellExecutor mAnimExecutor;
     private final ShellExecutor mMainExecutor;
+    private final TransactionPool mTransactionPool;
+    @Nullable
+    private SurfaceControl.Transaction mFinishT = null;
 
     TransitionWindowAnimation(@NonNull ShellExecutor mainExecutor,
-            @NonNull ShellExecutor animExecutor) {
+            @NonNull ShellExecutor animExecutor, @NonNull TransactionPool transactionPool) {
         mMainExecutor = mainExecutor;
         mAnimExecutor = animExecutor;
+        mTransactionPool = transactionPool;
+    }
+
+    /**
+     * Gets a transaction to be applied when the animation finishes. The transaction is owned
+     * and released by this TransitionWindowAnimation.
+     */
+    @NonNull
+    public SurfaceControl.Transaction getOrCreateFinishTransaction() {
+        if (mFinishT == null) {
+            mFinishT = mTransactionPool.acquire();
+        }
+        return mFinishT;
     }
 
     /**
@@ -64,7 +82,7 @@ public class TransitionWindowAnimation implements ITransitionAnimation {
         List<WindowAnimationState> states = new ArrayList<>();
         for (int j = 0; j < mAnimations.size(); ++j) {
             WindowAnimation anim = mAnimations.get(j);
-            if (containers.contains(anim.mChange.getContainer())) {
+            if (containers.contains(anim.getChange().getContainer())) {
                 anim.cancelRemoveListeners();
                 states.add(anim.getWindowAnimationState());
             }
@@ -73,17 +91,33 @@ public class TransitionWindowAnimation implements ITransitionAnimation {
     }
 
     @Override
+    public void end() {
+        for (int j = 0; j < mAnimations.size(); ++j) {
+            WindowAnimation anim = mAnimations.get(j);
+            anim.end();
+        }
+    }
+
+    @Override
     @ShellAnimationThread
     public void start(@NonNull TransitionInfo info, @NonNull List<WindowAnimationState> from,
             @NonNull IFinishedCallback onFinished) {
         if (mAnimations.isEmpty()) {
-            onFinished.onFinished(null);
+            onFinished.onFinished(mFinishT);
+            if (mFinishT != null) {
+                mTransactionPool.release(mFinishT);
+                mFinishT = null;
+            }
             return;
         }
 
         final Consumer<WindowAnimation> finishCallback = (anim) -> {
             if (mFinished.add(anim) && mFinished.size() == mAnimations.size()) {
-                onFinished.onFinished(null);
+                onFinished.onFinished(mFinishT);
+                if (mFinishT != null) {
+                    mTransactionPool.release(mFinishT);
+                    mFinishT = null;
+                }
             }
         };
 
@@ -95,7 +129,11 @@ public class TransitionWindowAnimation implements ITransitionAnimation {
         }
 
         if (mFinished.size() == mAnimations.size()) {
-            onFinished.onFinished(null);
+            onFinished.onFinished(mFinishT);
+            if (mFinishT != null) {
+                mTransactionPool.release(mFinishT);
+                mFinishT = null;
+            }
         }
     }
 

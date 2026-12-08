@@ -17,20 +17,24 @@
 package com.android.systemui.keyguard.domain.interactor
 
 import android.util.Log
+import androidx.compose.runtime.snapshotFlow
 import com.android.app.tracing.coroutines.launchTraced as launch
-import com.android.compose.animation.scene.SceneKey
+import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
+import com.android.systemui.deviceentry.domain.interactor.SupervisionRestrictedModeInteractor
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus
 import com.android.systemui.keyguard.data.repository.KeyguardRepository
 import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.BiometricUnlockModel
+import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.model.KeyguardState.Companion.deviceIsAsleepInState
 import com.android.systemui.keyguard.shared.model.KeyguardState.Companion.deviceIsAwakeInState
 import com.android.systemui.keyguard.shared.model.LockAfterDelayTimerState
 import com.android.systemui.power.domain.interactor.PowerInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
@@ -40,7 +44,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
@@ -50,9 +56,8 @@ import kotlinx.coroutines.flow.stateIn
  * through LOCKSCREEN or a BOUNCER state.
  *
  * This is possible in the following scenarios:
- * - The keyguard is not enabled, either from an app request (SUW does this), or by the security
- *   "None" setting.
- * - The keyguard was suppressed via adb.
+ * - The keyguard is not enabled, either from an app request (SUW does this), the security "None"
+ *   setting, or via adb.
  * - A biometric authentication event occurred while we were asleep (fingerprint auth, etc). This
  *   specifically is referred to throughout the codebase as "wake and unlock".
  * - The screen timed out, but the "lock after screen timeout" duration has not elapsed.
@@ -72,15 +77,17 @@ constructor(
     powerInteractor: PowerInteractor,
     keyguardEnabledInteractor: KeyguardEnabledInteractor,
     keyguardServiceShowLockscreenInteractor: KeyguardServiceShowLockscreenInteractor,
-    private val sceneInteractor: Lazy<SceneInteractor>,
+    private val sceneInteractor: Lazy<LegacySceneInteractor>,
     private val deviceUnlockedInteractor: Lazy<DeviceUnlockedInteractor>,
     private val deviceProvisioningInteractor: DeviceProvisioningInteractor,
+    private val deviceEntryInteractor: DeviceEntryInteractor,
+    private val supervisionRestrictedModeInteractor: SupervisionRestrictedModeInteractor,
 ) {
 
     /**
-     * Whether the keyguard was suppressed as of the most recent wakefulness event or lockNow
-     * command. Keyguard suppression can only be queried (there is no callback available), and
-     * legacy code only queried the value in onStartedGoingToSleep and doKeyguardTimeout. Tests now
+     * Whether the keyguard was enabled as of the most recent wakefulness event or lockNow command.
+     * Disabling of the keyguard through adb can only be queried (there is no callback available),
+     * and legacy code only queried it in onStartedGoingToSleep and doKeyguardTimeout. Tests now
      * depend on that behavior, so for now, we'll replicate it here.
      */
     val shouldSuppressKeyguard: StateFlow<Boolean> =
@@ -92,7 +99,7 @@ constructor(
                     it == ShowWhileAwakeReason.KEYGUARD_TIMEOUT_WHILE_SCREEN_ON
                 },
             )
-            .map { keyguardEnabledInteractor.isKeyguardSuppressed() }
+            .map { !keyguardEnabledInteractor.isKeyguardEnabledRightNow() }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
     /**
@@ -101,7 +108,7 @@ constructor(
      *
      * This is possible in the following cases:
      * - Keyguard is disabled, either from an app request or from security being set to "None".
-     * - Keyguard is suppressed, via adb locksettings.
+     * - Keyguard was suppressed as of the most recent wakefulness event or lockNow.
      * - We're wake and unlocking (fingerprint auth occurred while asleep).
      * - We're allowed to ignore auth and return to GONE, due to timeouts not elapsing.
      * - We're DREAMING and dismissible.
@@ -109,37 +116,34 @@ constructor(
      */
     val canWakeDirectlyToGone by lazy {
         combine(
-                repository.isKeyguardEnabled,
+                repository.isKeyguardEnabledPerKeyguardService,
                 shouldSuppressKeyguard,
                 repository.biometricUnlockState,
                 repository.canIgnoreAuthAndReturnToGone,
                 deviceUnlockedInteractor.get().deviceUnlockStatus,
-                sceneInteractor.get().currentScene,
                 deviceProvisioningInteractor.isDeviceProvisioned,
+                snapshotFlow { supervisionRestrictedModeInteractor.isRestricted },
             ) { values ->
                 val keyguardEnabled = values[0] as Boolean
                 val shouldSuppressKeyguard = values[1] as Boolean
                 val biometricUnlockState = values[2] as BiometricUnlockModel
                 val canIgnoreAuthAndReturnToGone = values[3] as Boolean
                 val deviceUnlockStatus = values[4] as DeviceUnlockStatus
-                val currentScene = values[5] as SceneKey
-                val isDeviceProvisioned = values[6] as Boolean
+                val isDeviceProvisioned = values[5] as Boolean
+                val isRestricted = values[6] as Boolean
 
                 val isWakeAndDismiss =
                     BiometricUnlockMode.isWakeAndDismiss(biometricUnlockState.mode)
 
-                val isDreamingAndDismissible =
-                    currentScene == Scenes.Dream && deviceUnlockStatus.isUnlocked
-
                 // make sure device is always unlocked. Even when keyguard is not enabled, SIM can
                 // be locked and force keyguard/bouncer to be shown.
-                deviceUnlockStatus.isUnlocked &&
+                !isRestricted &&
+                    deviceUnlockStatus.isUnlocked &&
                     (!isDeviceProvisioned ||
                         !keyguardEnabled ||
                         shouldSuppressKeyguard ||
                         isWakeAndDismiss ||
-                        canIgnoreAuthAndReturnToGone ||
-                        isDreamingAndDismissible)
+                        canIgnoreAuthAndReturnToGone)
             }
             .stateIn(scope, SharingStarted.Eagerly, false)
     }
@@ -175,7 +179,7 @@ constructor(
 
     /** Clears the canIgnoreAuthAndReturnToGone value upon waking. */
     private fun listenForWakeToClearCanIgnoreAuth() {
-        scope.launch {
+        val ktfAwakeFlow =
             transitionInteractor
                 .isInTransitionWhere(
                     fromStatePredicate = {
@@ -191,16 +195,43 @@ constructor(
                         )
                     },
                 )
-                .collect {
-                    // This value is reset when the timeout alarm fires, but if the device is woken
-                    // back up before then, it needs to be reset here. The alarm is cancelled
-                    // immediately upon waking up, but since this value is used by keyguard
-                    // transition internals to decide whether we can transition to GONE, wait until
-                    // that decision is made before resetting it.
-                    Log.d(TAG, "can not ignore auth and return to gone - because of waking")
-                    repository.setCanIgnoreAuthAndReturnToGone(false)
-                }
+                .filter { it }
+                .map { "Keyguard transition" }
+
+        // When Scene Container is enabled, transitions between scenes that both
+        // map to KeyguardState.UNDEFINED (like Dream to Occluded) do not
+        // trigger KTF transitions. We need to observe scene transitions directly
+        // to ensure state is cleared correctly.
+        val sceneAwakeFlow =
+            if (SceneContainerFlag.isEnabled) {
+                sceneInteractor
+                    .get()
+                    .transitionStateFlow
+                    .filterIsInstance<ObservableTransitionState.Transition>()
+                    .filter { isWakingUpFromScene(it) }
+                    .map { "Scene transition from ${it.fromContent} to ${it.toContent}" }
+            } else {
+                emptyFlow()
+            }
+
+        scope.launch {
+            merge(ktfAwakeFlow, sceneAwakeFlow).collect { reason ->
+                // This value is reset when the timeout alarm fires, but if the device is woken
+                // back up before then, it needs to be reset here. The alarm is cancelled
+                // immediately upon waking up, but since this value is used by keyguard
+                // transition internals to decide whether we can transition to GONE, wait until
+                // that decision is made before resetting it.
+                Log.d(TAG, "can not ignore auth and return to gone - because of $reason")
+                repository.setCanIgnoreAuthAndReturnToGone(false)
+            }
         }
+    }
+
+    private fun isWakingUpFromScene(transition: ObservableTransitionState.Transition): Boolean {
+        return transition.fromContent != Scenes.Lockscreen &&
+            transition.toContent != Scenes.Lockscreen &&
+            deviceIsAsleepInState(KeyguardState.UNDEFINED, transition.fromContent) &&
+            deviceIsAwakeInState(KeyguardState.UNDEFINED, transition.toContent)
     }
 
     private fun currentScene() = sceneInteractor.get().currentScene.value

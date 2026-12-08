@@ -17,6 +17,10 @@
 package com.android.server.contentcapture;
 
 import static android.Manifest.permission.SET_CONTENT_PROTECTION_ALLOWLIST;
+import static android.view.contentcapture.ContentCaptureSession.VERSION_1;
+import static android.view.contentcapture.ContentCaptureSession.VERSION_2;
+import static android.view.contentcapture.flags.Flags.FLAG_CCAPI_NEXT_ENABLED;
+import static android.view.contentcapture.flags.Flags.FLAG_REMOVE_CCAPI_VERSION_DEBUG_PROPERTY;
 import static android.view.contentprotection.flags.Flags.FLAG_SET_CONTENT_PROTECTION_ALLOWLIST_ENABLED;
 import static android.view.contentprotection.flags.Flags.FLAG_TRY_CALLBACK_ON_CALLING_USER_ENABLED;
 
@@ -45,6 +49,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.UserInfo;
+import android.content.res.Resources;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.UserHandle;
@@ -52,6 +57,7 @@ import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.contentcapture.ContentCaptureServiceInfo;
+import android.service.contentcapture.IContentCaptureServiceCallback;
 import android.view.contentcapture.ContentCaptureEvent;
 import android.view.contentcapture.ContentCaptureManager;
 import android.view.contentcapture.IContentCaptureOptionsCallback;
@@ -59,6 +65,8 @@ import android.view.contentcapture.IContentCaptureOptionsCallback;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.UiDevice;
 
 import com.android.server.LocalServices;
 import com.android.server.contentprotection.ContentProtectionAllowlistManager;
@@ -78,6 +86,7 @@ import org.mockito.junit.MockitoRule;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -138,6 +147,8 @@ public class ContentCaptureManagerServiceTest {
 
     @Mock private PackageManager mMockPackageManager;
 
+    @Mock private Resources mMockResources;
+
     private boolean mDevCfgEnableContentProtectionReceiver;
 
     private List<List<String>> mDevCfgContentProtectionRequiredGroups = List.of(List.of("a"));
@@ -191,6 +202,123 @@ public class ContentCaptureManagerServiceTest {
         verify(mMockContentProtectionAllowlistManager).start(anyLong());
         verify(mMockContentProtectionAllowlistManager, never()).stop();
         verifyNoMoreInteractions(mMockContentProtectionConsentManager);
+    }
+
+    @Test
+    @EnableFlags(FLAG_CCAPI_NEXT_ENABLED)
+    public void getContentCaptureVersion_flagEnabled_usesMap() throws Exception {
+        ContentCapturePerUserService perUserService = new ContentCapturePerUserService(
+                mContentCaptureManagerService, new Object(), false, USER_ID);
+        IContentCaptureServiceCallback callback = perUserService.mRemoteServiceCallback;
+
+        callback.setContentCaptureVersions(
+                Map.of(PACKAGE_NAME, VERSION_2),
+                Map.of(COMPONENT_NAME, VERSION_1)
+        );
+
+        mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+        assertThat(mContentCaptureManagerService.mGlobalContentCaptureOptions
+                .getOptions(USER_ID, PACKAGE_NAME).getContentCaptureVersion(COMPONENT_NAME))
+                .isEqualTo(VERSION_1);
+        assertThat(mContentCaptureManagerService.mGlobalContentCaptureOptions
+                .getOptions(USER_ID, PACKAGE_NAME)
+                .getContentCaptureVersion(new ComponentName(PACKAGE_NAME, "OtherClass")))
+                .isEqualTo(VERSION_2);
+    }
+
+    @Test
+    @EnableFlags(FLAG_CCAPI_NEXT_ENABLED)
+    public void getContentCaptureVersion_flagEnabled_packageVersion1() throws Exception {
+        ContentCapturePerUserService perUserService = new ContentCapturePerUserService(
+                mContentCaptureManagerService, new Object(), false, USER_ID);
+        IContentCaptureServiceCallback callback = perUserService.mRemoteServiceCallback;
+
+        callback.setContentCaptureVersions(
+                Map.of(PACKAGE_NAME, VERSION_1),
+                /* activities= */ null
+        );
+
+        mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+        assertThat(mContentCaptureManagerService.mGlobalContentCaptureOptions
+                .getOptions(USER_ID, PACKAGE_NAME).getContentCaptureVersion(COMPONENT_NAME))
+                .isEqualTo(VERSION_1);
+    }
+
+    @Test
+    @DisableFlags(FLAG_CCAPI_NEXT_ENABLED)
+    public void setContentCaptureVersions_flagDisabled_doesNothing() throws Exception {
+        ContentCapturePerUserService perUserService = new ContentCapturePerUserService(
+                mContentCaptureManagerService, new Object(), false, USER_ID);
+        IContentCaptureServiceCallback callback = perUserService.mRemoteServiceCallback;
+
+        callback.setContentCaptureVersions(
+                Map.of(PACKAGE_NAME, VERSION_2),
+                Map.of(COMPONENT_NAME, VERSION_2)
+        );
+
+        mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+        ContentCaptureOptions options = mContentCaptureManagerService.mGlobalContentCaptureOptions
+                .getOptions(USER_ID, PACKAGE_NAME);
+        assertThat(options.getContentCaptureVersion(COMPONENT_NAME))
+                .isEqualTo(VERSION_1);
+    }
+
+    @Test
+    @DisableFlags(FLAG_CCAPI_NEXT_ENABLED)
+    public void getContentCaptureVersion_flagDisabled_returnsVersion1() {
+        mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+        ContentCaptureOptions options = mContentCaptureManagerService.mGlobalContentCaptureOptions
+                .getOptions(USER_ID, PACKAGE_NAME);
+        assertThat(options.getContentCaptureVersion(COMPONENT_NAME))
+                .isEqualTo(VERSION_1);
+    }
+
+    @Test
+    @DisableFlags(FLAG_REMOVE_CCAPI_VERSION_DEBUG_PROPERTY)
+    @EnableFlags(FLAG_CCAPI_NEXT_ENABLED)
+    public void getOptions_debugPropertyFlagDisabled_usesDebugProperty() throws Exception {
+        setSystemProperty("debug.contentcapture.version", "2");
+        try {
+            mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                    USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+            ContentCaptureOptions options = mContentCaptureManagerService
+                    .mGlobalContentCaptureOptions.getOptions(USER_ID, PACKAGE_NAME);
+
+            assertThat(options.getContentCaptureVersion(COMPONENT_NAME)).isEqualTo(VERSION_2);
+        } finally {
+            setSystemProperty("debug.contentcapture.version", "\"\"");
+        }
+    }
+
+    @Test
+    @EnableFlags({FLAG_REMOVE_CCAPI_VERSION_DEBUG_PROPERTY, FLAG_CCAPI_NEXT_ENABLED})
+    public void getOptions_debugPropertyFlagEnabled_ignoresDebugProperty() throws Exception {
+        setSystemProperty("debug.contentcapture.version", "2");
+        try {
+            mContentCaptureManagerService.mGlobalContentCaptureOptions.setWhitelist(
+                    USER_ID, ImmutableList.of(PACKAGE_NAME), /* components= */ null);
+
+            ContentCaptureOptions options = mContentCaptureManagerService
+                    .mGlobalContentCaptureOptions.getOptions(USER_ID, PACKAGE_NAME);
+
+            assertThat(options.getContentCaptureVersion(COMPONENT_NAME)).isEqualTo(VERSION_1);
+        } finally {
+            setSystemProperty("debug.contentcapture.version", "\"\"");
+        }
+    }
+
+    private void setSystemProperty(String key, String value) throws Exception {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+                .executeShellCommand("setprop " + key + " " + value);
     }
 
     @Test
@@ -691,6 +819,8 @@ public class ContentCaptureManagerServiceTest {
     @DisableFlags(FLAG_SET_CONTENT_PROTECTION_ALLOWLIST_ENABLED)
     public void setContentProtectionAllowlist_flagDisabled() {
         mDevCfgEnableContentProtectionReceiver = true;
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
 
         assertThrows(UnsupportedOperationException.class, () ->
@@ -714,6 +844,8 @@ public class ContentCaptureManagerServiceTest {
         mDevCfgEnableContentProtectionReceiver = true;
         doThrow(SecurityException.class).when(mMockContext)
                 .enforceCallingPermission(eq(SET_CONTENT_PROTECTION_ALLOWLIST), anyString());
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
 
         assertThrows(SecurityException.class, () ->
@@ -738,6 +870,8 @@ public class ContentCaptureManagerServiceTest {
         mDevCfgEnableContentProtectionReceiver = false;
         when(mMockContext.checkCallingPermission(SET_CONTENT_PROTECTION_ALLOWLIST))
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
 
         mContentCaptureManagerService
@@ -761,6 +895,8 @@ public class ContentCaptureManagerServiceTest {
         mConfigDefaultContentProtectionService = "";
         when(mMockContext.checkCallingPermission(SET_CONTENT_PROTECTION_ALLOWLIST))
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
 
         mContentCaptureManagerService
@@ -785,6 +921,8 @@ public class ContentCaptureManagerServiceTest {
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getNameForUid(Process.myUid())).thenReturn(SECOND_PACKAGE_NAME);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
 
         assertThrows(SecurityException.class, () ->
@@ -813,6 +951,8 @@ public class ContentCaptureManagerServiceTest {
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getNameForUid(Process.myUid())).thenReturn(PACKAGE_NAME);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
         List<String> packages = List.of(SECOND_PACKAGE_NAME);
 
@@ -843,6 +983,8 @@ public class ContentCaptureManagerServiceTest {
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getNameForUid(Process.myUid())).thenReturn(PACKAGE_NAME);
         when(mMockContentCaptureOptionsCallback.asBinder()).thenReturn(mMockBinder);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
         mContentCaptureManagerService.getContentCaptureManagerServiceStub()
                 .registerContentCaptureOptionsCallback(PACKAGE_NAME,
@@ -880,6 +1022,8 @@ public class ContentCaptureManagerServiceTest {
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getNameForUid(Process.myUid())).thenReturn(PACKAGE_NAME);
         when(mMockContentCaptureOptionsCallback.asBinder()).thenReturn(mMockBinder);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
         mContentCaptureManagerService.getContentCaptureManagerServiceStub()
                 .registerContentCaptureOptionsCallback(PACKAGE_NAME,
@@ -917,6 +1061,8 @@ public class ContentCaptureManagerServiceTest {
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getNameForUid(Process.myUid())).thenReturn(PACKAGE_NAME);
         when(mMockContentCaptureOptionsCallback.asBinder()).thenReturn(mMockBinder);
+        when(mMockContext.getResources()).thenReturn(mMockResources);
+        when(mMockResources.getBoolean(anyInt())).thenReturn(false);
         mContentCaptureManagerService = new TestContentCaptureManagerService(mMockContext);
         mContentCaptureManagerService.getContentCaptureManagerServiceStub()
                 .registerContentCaptureOptionsCallback(PACKAGE_NAME,

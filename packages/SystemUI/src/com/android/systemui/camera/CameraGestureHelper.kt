@@ -19,6 +19,7 @@ package com.android.systemui.camera
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.IActivityTaskManager
+import android.app.StatusBarManager
 import android.app.admin.DevicePolicyManager
 import android.content.ContentResolver
 import android.content.Context
@@ -29,6 +30,7 @@ import android.os.RemoteException
 import android.util.Log
 import android.view.WindowManager
 import com.android.systemui.ActivityIntentHelper
+import com.android.systemui.Flags
 import com.android.systemui.camera.domain.interactor.CameraNotifyWarmUpInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
@@ -82,6 +84,11 @@ constructor(
             return false
         }
 
+        if (selectedUserInteractor.isUserSwitching.value) {
+            Log.w(TAG, "Can not launch camera when user switch in progress")
+            return false
+        }
+
         val resolveInfo: ResolveInfo? =
             packageManager.resolveActivityAsUser(
                 getStartCameraIntent(),
@@ -108,9 +115,7 @@ constructor(
                 selectedUserInteractor.getSelectedUserId(),
             )
 
-        if (com.android.internal.camera.flags.Flags.cameraWarmUp()) {
-            cameraNotifyWarmUpInteractor.notifyCameraWarmUp()
-        }
+        cameraNotifyWarmUpInteractor.notifyCameraWarmUp()
         if (CameraIntents.isSecureCameraIntent(intent) && !wouldLaunchResolverActivity) {
             uiExecutor.execute {
                 // Normally an activity will set its requested rotation animation on its window.
@@ -144,9 +149,13 @@ constructor(
                     Log.w("CameraGestureHelper", "Unable to start camera activity", e)
                 }
             }
+        } else if (
+            Flags.qsCameraTile() && source == StatusBarManager.CAMERA_LAUNCH_SOURCE_QS_TILE
+        ) {
+            activityStarter.postStartActivityDismissingKeyguard(intent, 0)
         } else {
-            // We need to delay starting the activity because ResolverActivity finishes itself if
-            // launched from behind the lock-screen.
+            // We need to delay starting the activity because ResolverActivity finishes itself
+            // if launched from behind the lock-screen.
             activityStarter.startActivity(intent, false /* dismissShade */)
         }
 

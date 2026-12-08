@@ -15,22 +15,24 @@
  */
 
 package com.android.server.personalcontext.embedded;
+import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
 
+import android.annotation.Hide;
 import android.annotation.RequiresNoPermission;
+import android.app.personalcontext.IOpCallback;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.service.personalcontext.IOpCallback;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.IInsightSurfaceVisualizer;
 import android.service.personalcontext.embedded.IVisualizationResult;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.embedded.InsightSurfaceVisualizerService;
-import android.service.personalcontext.insight.PublishedContextInsight;
-import android.service.personalcontext.insight.PublishedContextInsightWrapper;
+import android.service.personalcontext.insight.ContextInsight;
+import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.util.Log;
 import android.util.Slog;
 
@@ -46,12 +48,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
-
 /**
  * A connection to an insight surface visualizer service.
- *
- * @hide
  */
+@Hide
 public class VisualizerConnection {
     private static final String TAG = "VisualizerConnection";
 
@@ -113,8 +113,8 @@ public class VisualizerConnection {
 
     /**
      * A helper object to inject dependencies into {@link VisualizerConnection}.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public interface Injector {
         /**
@@ -207,7 +207,7 @@ public class VisualizerConnection {
 
     /** Create a visualization for the given client using the given insights. */
     public void createVisualizationForClient(
-            PublishedContextInsight publishedContextInsight,
+            ContextInsight insight,
             InsightSurfaceClientInfo client,
             RenderToken renderToken,
             Consumer<Boolean> callback) {
@@ -229,9 +229,9 @@ public class VisualizerConnection {
                 };
 
                 mVisualizer.createVisualizationForClient(
-                        new PublishedContextInsightWrapper(publishedContextInsight),
+                        new ContextInsightWrapper(insight),
                         client,
-                        renderToken,
+                        RenderToken.toApp(renderToken),
                         new IVisualizationResult.Stub() {
                             @RequiresNoPermission
                             @Override
@@ -249,7 +249,10 @@ public class VisualizerConnection {
                         },
                         opCallback);
             } catch (RemoteException e) {
-                throw e.rethrowFromSystemServer();
+                Slog.e(TAG, "Error creating visualization", e);
+                if (client != null) {
+                    client.onVisualizationError(ERROR_FAILED_TO_CREATE_SESSION);
+                }
             }
         });
     }
@@ -276,7 +279,7 @@ public class VisualizerConnection {
                 mConnectedClientIds.remove(client.getId());
                 maybeTeardownVisualizer(mComponentName, "last client disconnected");
             } catch (RemoteException e) {
-                throw e.rethrowFromSystemServer();
+                Slog.e(TAG, "Error when disconnecting client from visualizer", e);
             }
         });
     }

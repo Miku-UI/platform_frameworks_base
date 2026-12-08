@@ -22,9 +22,7 @@ import android.content.ComponentName
 import android.os.UserHandle
 import android.os.UserManager
 import com.android.app.tracing.coroutines.launchTraced as launch
-import com.android.systemui.Flags.communalResponsiveGrid
 import com.android.systemui.Flags.communalWidgetPopulationOptimization
-import com.android.systemui.Flags.communalWidgetResizing
 import com.android.systemui.common.data.repository.PackageChangeRepository
 import com.android.systemui.common.shared.model.PackageInstallSession
 import com.android.systemui.communal.data.backup.CommunalBackupUtils
@@ -33,7 +31,6 @@ import com.android.systemui.communal.data.db.CommunalWidgetItem
 import com.android.systemui.communal.data.db.DefaultWidgetPopulation
 import com.android.systemui.communal.data.db.DefaultWidgetPopulation.SkipReason.RESTORED_FROM_BACKUP
 import com.android.systemui.communal.data.model.CommunalWidgetId
-import com.android.systemui.communal.data.model.FEATURE_ENABLED
 import com.android.systemui.communal.nano.CommunalHubState
 import com.android.systemui.communal.proto.toCommunalHubState
 import com.android.systemui.communal.shared.model.CommunalWidgetContentModel
@@ -52,12 +49,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Encapsulates the state of widgets for communal mode. */
 interface CommunalWidgetRepository {
@@ -177,19 +174,13 @@ constructor(
                     item = widget,
                     rank = rank.rank,
                     providerInfo = providers[widget.widgetId.value],
-                    spanY = if (communalResponsiveGrid()) widget.spanYNew else widget.spanY,
+                    spanY = widget.spanYNew,
                 )
             }
         }
 
     override fun resizeWidget(appWidgetId: Int, spanY: Int, widgetIdToRankMap: Map<Int, Int>) {
-        if (!communalWidgetResizing()) return
-        val spanValue =
-            if (communalResponsiveGrid()) {
-                SpanValue.Responsive(spanY)
-            } else {
-                SpanValue.Fixed(spanY)
-            }
+        val spanValue = SpanValue.Responsive(spanY)
         bgScope.launch {
             communalWidgetDao.resizeWidget(appWidgetId, spanValue, widgetIdToRankMap)
             logger.i({ "Updated spanY of widget $int1 to $int2." }) {
@@ -322,10 +313,14 @@ constructor(
             val oldUserSerialNumbers = state.widgets.map { it.userSerialNumber }.distinct()
             val usersMap =
                 oldUserSerialNumbers.associateWith { oldUserSerialNumber ->
-                    if (oldUserSerialNumber == CommunalWidgetItem.USER_SERIAL_NUMBER_UNDEFINED) {
-                        // If user serial number from the backup is undefined, the widget was added
-                        // to the hub before user serial numbers are stored in the database. In this
-                        // case, we restore the widget with the main user.
+                    if (
+                        oldUserSerialNumber == CommunalWidgetItem.USER_SERIAL_NUMBER_UNDEFINED ||
+                            oldUserSerialNumber == 0
+                    ) {
+                        // If the user serial number from the backup is undefined (from an older
+                        // backup) or 0 (the system user), we restore the widget to the main user.
+                        // getUserForAncestralSerialNumber(0) might return null because the system
+                        // user is not a restored profile.
                         mainUser
                     } else {
                         // If the user serial number is defined, look up whether the user is

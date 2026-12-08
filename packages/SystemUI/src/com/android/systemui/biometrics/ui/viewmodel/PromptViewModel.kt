@@ -17,21 +17,26 @@
 package com.android.systemui.biometrics.ui.viewmodel
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.hardware.biometrics.BiometricFingerprintConstants
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.hardware.biometrics.BiometricPromptStyleSpec
+import android.hardware.biometrics.Flags.embeddedBpApi
 import android.hardware.biometrics.PromptContentView
+import android.os.VibrationAttributes
 import android.text.TextPaint
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.SurfaceControlViewHost.SurfacePackage
 import android.view.accessibility.AccessibilityManager
 import com.android.app.tracing.coroutines.launchTraced as launch
-import com.android.keyguard.AuthInteractionProperties
-import com.android.systemui.Flags
 import com.android.systemui.Flags.msdlFeedback
 import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.DeviceEntryUdfpsInteractor
 import com.android.systemui.biometrics.UdfpsUtils
 import com.android.systemui.biometrics.domain.interactor.BiometricPromptView
 import com.android.systemui.biometrics.domain.interactor.BiometricStatusInteractor
@@ -39,6 +44,7 @@ import com.android.systemui.biometrics.domain.interactor.PromptSelectorInteracto
 import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.biometrics.shared.model.BiometricModalities
 import com.android.systemui.biometrics.shared.model.BiometricModality
+import com.android.systemui.biometrics.shared.model.CredentialKind
 import com.android.systemui.biometrics.shared.model.PromptKind
 import com.android.systemui.biometrics.shared.model.UdfpsOverlayParams
 import com.android.systemui.biometrics.ui.BiometricPromptLayoutState
@@ -51,7 +57,6 @@ import com.android.systemui.biometrics.ui.isMedium
 import com.android.systemui.biometrics.ui.isNotSmall
 import com.android.systemui.biometrics.ui.isSmall
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.display.shared.model.DisplayRotation
 import com.android.systemui.keyguard.shared.model.AcquiredFingerprintAuthenticationStatus
@@ -61,23 +66,27 @@ import com.android.systemui.util.kotlin.combine
 import com.google.android.msdl.data.model.MSDLToken
 import com.google.android.msdl.domain.InteractionProperties
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
 /** ViewModel for BiometricPrompt. */
 class PromptViewModel
 @Inject
 constructor(
+    @Application applicationScope: CoroutineScope,
     displayStateInteractor: DisplayStateInteractor,
     private val promptSelectorInteractor: PromptSelectorInteractor,
     @Application internal val context: Context,
@@ -106,7 +115,15 @@ constructor(
             .toLong()
 
     /** The set of modalities available for this prompt */
-    val modalities: Flow<BiometricModalities> = promptSelectorInteractor.modalities
+    val modalities: StateFlow<BiometricModalities> =
+        promptSelectorInteractor.modalities.stateIn(
+            scope = applicationScope,
+            started = SharingStarted.Eagerly,
+            initialValue = BiometricModalities(),
+        )
+
+    /** The authentication purpose for the prompt. */
+    val authenticationPurpose: StateFlow<Int> = promptSelectorInteractor.authenticationPurpose
 
     /** Whether the shade is being interacted with */
     val isShadeInteracted = shadeInteractor.isUserInteracting
@@ -127,13 +144,38 @@ constructor(
     private val _isOverlayTouched: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** The kind of credential the user has. */
-    val credentialKind: Flow<PromptKind> = promptSelectorInteractor.credentialKind
+    val credentialKind: Flow<CredentialKind> = promptSelectorInteractor.credentialKind
 
     /** The kind of prompt to use (biometric, pin, pattern, etc.). */
     val promptKind: StateFlow<PromptKind> = promptSelectorInteractor.promptKind
 
+    /** the current View that is showing in prompt */
+    val currentView = promptSelectorInteractor.currentView
+
+    private val _isAuthenticationDelayedOverride = MutableStateFlow<Boolean?>(null)
+
+    /** Whether the delayed authentication is initially enabled by the client. */
+    val isDelayedAuthEnabled: Flow<Boolean> =
+        promptSelectorInteractor.prompt
+            .map { it?.isDelayedAuthEnabled ?: false }
+            .distinctUntilChanged()
+
+    /** Whether authentication is currently delayed. */
+    val isAuthenticationDelayed: Flow<Boolean> =
+        combine(isDelayedAuthEnabled, _isAuthenticationDelayedOverride) { initial, override ->
+                override ?: initial
+            }
+            .distinctUntilChanged()
+
     /** Whether the sensor icon on biometric prompt ui should be hidden. */
-    val hideSensorIcon: Flow<Boolean> = modalities.map { it.isEmpty }.distinctUntilChanged()
+    val hideSensorIcon: Flow<Boolean> =
+        combine(modalities.map { it.isEmpty }, isAuthenticationDelayed, currentView) {
+                isEmpty,
+                isAuthenticationDelayed,
+                currentView ->
+                isEmpty || isAuthenticationDelayed || currentView != BiometricPromptView.BIOMETRIC
+            }
+            .distinctUntilChanged()
 
     /** If one fallback option set, use as the negative button */
     val usingFallbackAsNegative: Flow<Boolean> =
@@ -166,10 +208,9 @@ constructor(
     val isAuthenticated: Flow<PromptAuthState> = _isAuthenticated.asStateFlow()
 
     /** If the auth is pending confirmation. */
-    val isPendingConfirmation: Flow<Boolean> =
-        isAuthenticated.map { authState ->
-            authState.isAuthenticated && authState.needsUserConfirmation
-        }
+    val isPendingConfirmation: Flow<Boolean> = isAuthenticated.map { authState ->
+        authState.isAuthenticated && authState.needsUserConfirmation
+    }
 
     private val isRetrySupported: Flow<Boolean> = modalities.map { it.hasFace }
 
@@ -195,74 +236,106 @@ constructor(
             hasFingerBeenAcquired || overlayTouched
         }
 
-    /** the current View that is showing in prompt */
-    val currentView = promptSelectorInteractor.currentView
-
     /** Whether the fallback options screen is currently showing, auth view if false */
     val fallbackShowing: Flow<Boolean> = currentView.map { it == BiometricPromptView.FALLBACK }
 
-    private val forceLargeSize =
-        if (Flags.largeScreenBp()) {
-            currentView.map { false }
-        } else {
-            currentView.map { it == BiometricPromptView.CREDENTIAL }
-        }
     private val _forceMediumSize = MutableStateFlow(false)
 
-    private val authInteractionProperties = AuthInteractionProperties()
+    private val authInteractionProperties =
+        InteractionProperties.SoundControlProperties(
+            playAudio = false,
+            vibrationAttributes =
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK),
+        )
     private val _hapticsToPlay: MutableStateFlow<HapticsToPlay> =
         MutableStateFlow(HapticsToPlay.None)
 
     /** Event fired to the view indicating a [HapticsToPlay] */
     val hapticsToPlay = _hapticsToPlay.asStateFlow()
 
+    val isDesktop: Boolean
+        get() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_PC)
+
+    /** Whether this is an instance of embedded BiometricPrompt */
+    val isEmbeddedPrompt: StateFlow<Boolean> =
+        promptSelectorInteractor.isEmbeddedPrompt.stateIn(
+            scope = applicationScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
+
+    /** The package name of the app requesting authentication. */
+    val opPackageName: StateFlow<String?> = promptSelectorInteractor.opPackageName
+
+    private fun calculatePromptPosition(
+        promptKind: PromptKind,
+        isLargeScreen: Boolean,
+        isExtraLargeScreen: Boolean,
+        rotation: DisplayRotation,
+        fallbackShowing: Boolean,
+        modalities: BiometricModalities,
+    ): PromptPosition =
+        when {
+            fallbackShowing ->
+                if (isDesktop) {
+                    PromptPosition.Center
+                } else {
+                    PromptPosition.Bottom
+                }
+            promptKind.isTwoPaneLandscapeBiometric() ->
+                if (rotation == DisplayRotation.ROTATION_270) {
+                    PromptPosition.Left
+                } else {
+                    PromptPosition.Right
+                }
+            isDesktop -> PromptPosition.Center
+            isExtraLargeScreen && !modalities.hasUdfps -> PromptPosition.Center
+            isLargeScreen ||
+                promptKind.isOnePaneNoSensorLandscapeBiometric() ||
+                promptKind.isOnePaneLargeScreenLandscapeBiometric() -> PromptPosition.Bottom
+            rotation == DisplayRotation.ROTATION_90 -> PromptPosition.Right
+            rotation == DisplayRotation.ROTATION_270 -> PromptPosition.Left
+            rotation == DisplayRotation.ROTATION_180 && modalities.hasUdfps -> PromptPosition.Top
+            else -> PromptPosition.Bottom
+        }
+
     /** The current position of the prompt */
-    val position: Flow<PromptPosition> =
+    val position: StateFlow<PromptPosition> =
         combine(
-                forceLargeSize,
                 promptKind,
                 displayStateInteractor.isLargeScreen,
                 displayStateInteractor.isExtraLargeScreen,
                 displayStateInteractor.currentRotation,
                 fallbackShowing,
                 modalities,
-            ) {
-                forceLarge,
-                promptKind,
-                isLargeScreen,
-                isExtraLargeScreen,
-                rotation,
-                fallbackShowing,
-                modalities ->
-                when {
-                    isExtraLargeScreen && !modalities.hasUdfps && Flags.largeScreenBp() ->
-                        PromptPosition.Center
-                    forceLarge ||
-                        isLargeScreen ||
-                        fallbackShowing ||
-                        promptKind.isOnePaneNoSensorLandscapeBiometric() -> PromptPosition.Bottom
-                    rotation == DisplayRotation.ROTATION_90 -> PromptPosition.Right
-                    rotation == DisplayRotation.ROTATION_270 -> PromptPosition.Left
-                    rotation == DisplayRotation.ROTATION_180 && modalities.hasUdfps ->
-                        PromptPosition.Top
-                    else -> PromptPosition.Bottom
-                }
-            }
+                ::calculatePromptPosition,
+            )
             .distinctUntilChanged()
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.Eagerly,
+                initialValue =
+                    calculatePromptPosition(
+                        promptKind = promptKind.value,
+                        isLargeScreen = displayStateInteractor.isLargeScreen.value,
+                        isExtraLargeScreen = displayStateInteractor.isExtraLargeScreen.value,
+                        rotation = displayStateInteractor.currentRotation.value,
+                        fallbackShowing = false,
+                        modalities = modalities.value,
+                    ),
+            )
 
     /** The size of the prompt. */
     val size: Flow<PromptSize> =
         combine(
-                forceLargeSize,
                 _forceMediumSize,
                 modalities,
                 currentView,
                 promptSelectorInteractor.isConfirmationRequired,
                 fingerprintStartMode,
-            ) { forceLarge, forceMedium, modalities, currentView, confirmationRequired, fpStartMode
-                ->
+            ) { forceMedium, modalities, currentView, confirmationRequired, fpStartMode ->
                 when {
-                    forceLarge -> PromptSize.LARGE
+                    isDesktop -> PromptSize.MEDIUM
                     forceMedium || currentView == BiometricPromptView.CREDENTIAL ->
                         PromptSize.MEDIUM
                     modalities.hasFaceOnly && !confirmationRequired -> PromptSize.SMALL
@@ -273,6 +346,18 @@ constructor(
                 }
             }
             .distinctUntilChanged()
+
+    private val _surfacePackage = MutableStateFlow<SurfacePackage?>(null)
+    val surfacePackage: StateFlow<SurfacePackage?> = _surfacePackage.asStateFlow()
+
+    private val _surfaceViewLayoutParams = MutableStateFlow<Pair<Int, Int>>(Pair(0, 0))
+    val surfaceViewLayoutParams: StateFlow<Pair<Int, Int>> = _surfaceViewLayoutParams.asStateFlow()
+
+    /** Called when SystemUI receives the SurfacePackage from the framework. */
+    fun onSurfacePackageAvailable(pkg: SurfacePackage?, width: Int, height: Int) {
+        _surfacePackage.value = pkg
+        _surfaceViewLayoutParams.value = Pair(width, height)
+    }
 
     /** Prompt panel size padding */
     private val smallHorizontalGuidelinePadding =
@@ -343,9 +428,19 @@ constructor(
         _isIconViewLoaded.value = iconViewLoaded
     }
 
+    /** The content to show in the prompt. */
+    private val promptContent =
+        combine(promptSelectorInteractor.prompt, isEmbeddedPrompt) { prompt, isEmbedded ->
+            if (embeddedBpApi() && isEmbedded) {
+                null
+            } else {
+                prompt
+            }
+        }
+
     /** (logoIcon, logoDescription) for the prompt. */
     val logoInfo: Flow<Pair<Drawable?, String>> =
-        promptSelectorInteractor.prompt
+        promptContent
             .map {
                 when {
                     it == null -> Pair(null, "")
@@ -355,16 +450,14 @@ constructor(
             .distinctUntilChanged()
 
     /** Title for the prompt. */
-    val title: Flow<String> =
-        promptSelectorInteractor.prompt.map { it?.title ?: "" }.distinctUntilChanged()
+    val title: Flow<String> = promptContent.map { it?.title ?: "" }.distinctUntilChanged()
 
     /** Subtitle for the prompt. */
-    val subtitle: Flow<String> =
-        promptSelectorInteractor.prompt.map { it?.subtitle ?: "" }.distinctUntilChanged()
+    val subtitle: Flow<String> = promptContent.map { it?.subtitle ?: "" }.distinctUntilChanged()
 
     /** Custom content view for the prompt. */
     val contentView: Flow<PromptContentView?> =
-        promptSelectorInteractor.prompt.map { it?.contentView }.distinctUntilChanged()
+        promptContent.map { it?.contentView }.distinctUntilChanged()
 
     /** ViewModel for the biometric icon in the prompt. */
     val iconViewModel: PromptIconViewModel by lazy {
@@ -375,7 +468,8 @@ constructor(
     }
 
     private val originalDescription =
-        promptSelectorInteractor.prompt.map { it?.description ?: "" }.distinctUntilChanged()
+        promptContent.map { it?.description ?: "" }.distinctUntilChanged()
+
     /**
      * Description for the prompt. Description view and contentView is mutually exclusive. Pass
      * description down only when contentView is null.
@@ -405,17 +499,38 @@ constructor(
 
     /** State of the positive (right) button */
     val positiveButtonState: Flow<PositiveButtonState> =
-        combine(size, isPendingConfirmation, canTryAgainNow, modalities) {
+        combine(
+                size,
+                isPendingConfirmation,
+                canTryAgainNow,
+                modalities,
+                authenticationPurpose,
+                isAuthenticationDelayed,
+            ) {
                 size,
                 isPendingConfirmation,
                 canTryAgain,
-                modalities ->
+                modalities,
+                authenticationPurpose,
+                isDelayed ->
                 when {
+                    isDelayed -> PositiveButtonState.Gone
+
                     // Try again only on face failures
                     canTryAgain && modalities.hasFaceOnly -> PositiveButtonState.TryAgain
 
                     // Confirm when authed and confirmation needed
-                    size.isNotSmall && isPendingConfirmation -> PositiveButtonState.Confirm
+                    size.isNotSmall && isPendingConfirmation -> {
+                        val label =
+                            when (authenticationPurpose) {
+                                BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT ->
+                                    context.getString(R.string.biometric_dialog_confirm_payment)
+                                BiometricManager.AUTHENTICATION_PURPOSE_LOGIN ->
+                                    context.getString(R.string.biometric_dialog_confirm_login)
+                                else -> context.getString(R.string.biometric_dialog_confirm)
+                            }
+                        PositiveButtonState.Confirm(label)
+                    }
 
                     else -> PositiveButtonState.Gone
                 }
@@ -432,6 +547,7 @@ constructor(
                 promptSelectorInteractor.prompt,
                 credentialKind,
                 positiveButtonState,
+                isAuthenticationDelayed,
             ) {
                 size,
                 authState,
@@ -439,17 +555,18 @@ constructor(
                 isIdentityCheck,
                 prompt,
                 credential,
-                positiveState ->
+                positiveState,
+                isDelayed ->
                 val fallbackOptionsCount = prompt?.fallbackOptions?.size ?: 0
                 val hasMultipleFallbackOptions =
                     (if (isCredentialAllowed && isIdentityCheck) 2
                     else (if (isCredentialAllowed) 1 else 0)) + fallbackOptionsCount >= 2
 
-                if (size.isSmall) {
+                if (isDelayed || size.isSmall) {
                     NegativeButtonState.Gone
                 } else if (authState.isAuthenticated) {
                     // Hide negative button if authed and confirmation not needed
-                    if (positiveState == PositiveButtonState.Confirm) {
+                    if (positiveState is PositiveButtonState.Confirm) {
                         NegativeButtonState.Cancel(context.getString(android.R.string.cancel))
                     } else {
                         NegativeButtonState.Gone
@@ -587,8 +704,10 @@ constructor(
 
     /** If the indicator (help, error) message should be shown. */
     val isIndicatorMessageVisible: Flow<Boolean> =
-        combine(size, position, message) { size, _, message ->
-            size.isMedium && message.message.isNotBlank()
+        combine(size, position, currentView, message) { size, _, currentView, message ->
+            currentView == BiometricPromptView.BIOMETRIC &&
+                size.isMedium &&
+                message.message.isNotBlank()
         }
 
     /** If the auth is pending confirmation and the confirm button should be shown. */
@@ -736,7 +855,7 @@ constructor(
      *
      * Will be show even if the user has already authenticated.
      */
-    suspend fun showHelp(message: String) {
+    fun showHelp(message: String) {
         val alreadyAuthenticated = _isAuthenticated.value.isAuthenticated
         if (!alreadyAuthenticated) {
             _isAuthenticating.value = false
@@ -774,7 +893,26 @@ constructor(
         }
     }
 
+    /** Default help message based on modalities and authentication purpose. */
+    fun getDefaultHelpMessage(): String {
+        val mods = modalities.value
+        return when {
+            mods.hasFingerprint &&
+                (!mods.hasFaceAndFingerprint || fingerprintStartMode.value.isStarted) -> {
+                when (authenticationPurpose.value) {
+                    BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT ->
+                        context.getString(R.string.fingerprint_dialog_touch_sensor_payment)
+                    BiometricManager.AUTHENTICATION_PURPOSE_LOGIN ->
+                        context.getString(R.string.fingerprint_dialog_touch_sensor_login)
+                    else -> context.getString(R.string.fingerprint_dialog_touch_sensor)
+                }
+            }
+            else -> ""
+        }
+    }
+
     /** Show the user that biometrics are actively running and set [isAuthenticating]. */
+    @JvmOverloads
     fun showAuthenticating(message: String = "", isRetry: Boolean = false) {
         if (_isAuthenticated.value.isAuthenticated) {
             // TODO(jbolinger): convert to go/tex-apc?
@@ -933,6 +1071,63 @@ constructor(
         _hapticsToPlay.update { HapticsToPlay.None }
     }
 
+    /** Transitions the prompt visually back to the delayed/paused state. */
+    fun pauseAuthentication() {
+        setIsAuthenticationDelayed(true)
+    }
+
+    /** Transitions the prompt visually from delayed/paused state to active authentication. */
+    @JvmOverloads
+    fun resumeAuthentication(message: String = "") {
+        _isAuthenticationDelayedOverride.value = false
+        _isAuthenticated.value = PromptAuthState(false)
+        _canTryAgainNow.value = false
+        val msg = if (message.isNotBlank()) message else getDefaultHelpMessage()
+        showAuthenticating(msg)
+    }
+
+    /**
+     * Used to override the initial start mode of the prompt, such as when the measured embedded
+     * content exceeds the available space, and the collapsed prompt with delayed authentication
+     * should be used.
+     */
+    fun setIsAuthenticationDelayed(isDelayed: Boolean) {
+        _isAuthenticationDelayedOverride.value = isDelayed
+        if (isDelayed) {
+            _isAuthenticated.value = PromptAuthState(false)
+            _isAuthenticating.value = false
+            _canTryAgainNow.value = false
+            _message.value = PromptMessage.Empty
+            messageJob?.cancel()
+            messageJob = null
+        }
+    }
+
+    private var _measuredWidth = 0
+    private var _measuredHeight = 0
+
+    /** Sets the measured dimensions of the prompt. */
+    fun setMeasuredDimensions(width: Int, height: Int) {
+        _measuredWidth = width
+        _measuredHeight = height
+    }
+
+    fun getStyleSpec(): BiometricPromptStyleSpec {
+        val backgroundColorAttr =
+            context.obtainStyledAttributes(
+                R.style.AuthCredentialPanelStyle,
+                intArrayOf(android.R.attr.background),
+            )
+
+        val bgColor = backgroundColorAttr.getColor(0, 0)
+        backgroundColorAttr.recycle()
+
+        val cornerRadiusPx =
+            context.resources.getDimensionPixelSize(R.dimen.biometric_dialog_corner_size)
+
+        return BiometricPromptStyleSpec(bgColor, _measuredWidth, _measuredHeight, cornerRadiusPx)
+    }
+
     /** The state of haptic feedback to play. */
     sealed interface HapticsToPlay {
         /**
@@ -956,13 +1151,22 @@ constructor(
     }
 }
 
+fun Context.getCredentialString(kind: CredentialKind): String =
+    when (kind) {
+        CredentialKind.Pin -> getString(R.string.biometric_dialog_use_pin)
+        CredentialKind.Password -> getString(R.string.biometric_dialog_use_password)
+        CredentialKind.Pattern -> getString(R.string.biometric_dialog_use_pattern)
+        CredentialKind.None -> ""
+    }
+
+@Deprecated("Use Context.getCredentialString(CredentialKind) instead.")
 fun Context.getCredentialString(kind: PromptKind): String =
     when (kind) {
-        PromptKind.Pin -> this.getString(R.string.biometric_dialog_use_pin)
+        PromptKind.Pin -> getString(R.string.biometric_dialog_use_pin)
 
-        PromptKind.Password -> this.getString(R.string.biometric_dialog_use_password)
+        PromptKind.Password -> getString(R.string.biometric_dialog_use_password)
 
-        PromptKind.Pattern -> this.getString(R.string.biometric_dialog_use_pattern)
+        PromptKind.Pattern -> getString(R.string.biometric_dialog_use_pattern)
 
         else -> ""
     }

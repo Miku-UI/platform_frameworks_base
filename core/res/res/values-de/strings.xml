@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"ID der verbundenen Leitung"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"Beschränkung für ID der verbundenen Leitung"</string>
     <string name="CfMmi" msgid="8390012691099787178">"Rufweiterleitung"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"Anrufweiterleitung\nImmer weiterleiten"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"Anrufweiterleitung\nWenn besetzt"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"Anrufweiterleitung\nWenn keine Antwort"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"Anrufweiterleitung\nWenn nicht erreichbar"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"Anrufweiterleitung\nBedingte Anrufweiterleitung"</string>
     <string name="CwMmi" msgid="3164609577675404761">"Anklopfen"</string>
     <string name="BaMmi" msgid="7205614070543372167">"Anrufsperre"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"Passwortänderung"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"Anrufer-ID ist standardmäßig beschränkt. Nächster Anruf: Nicht beschränkt"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"Anrufer-ID ist standardmäßig nicht beschränkt. Nächster Anruf: Beschränkt"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"Anrufer-ID ist standardmäßig nicht beschränkt. Nächster Anruf: Nicht beschränkt"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"Diese App ist nicht mit 16 KB kompatibel. Die APK-Abgleichsprüfung ist fehlgeschlagen. Diese App wird im mit der Seitengröße kompatiblen Modus ausgeführt. Für eine optimale Kompatibilität musst du die App rekompilieren, sodass sie 16 KB unterstützt. Weitere Informationen findest du unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"Diese App ist nicht mit 16 KB kompatibel. Die ELF-Abgleichsprüfung ist fehlgeschlagen. Diese App wird im mit der Seitengröße kompatiblen Modus ausgeführt. Für eine optimale Kompatibilität musst du die App rekompilieren, sodass sie 16 KB unterstützt. Weitere Informationen findest du unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"Diese App ist nicht mit 16 KB kompatibel. APK- und ELF-Abgleichsprüfungen sind fehlgeschlagen. Diese App wird im mit der Seitengröße kompatiblen Modus ausgeführt. Für eine optimale Kompatibilität musst du die App rekompilieren, sodass sie 16 KB unterstützt. Weitere Informationen findest du unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"Diese Warnung wird angezeigt, weil es sich um eine debugfähige App handelt, die derzeit getestet wird. Wenn du diese App nicht entwickelt hast, melde die Warnung dem Entwickler und bitte um eine nicht debugfähige App. &lt;br&gt;&lt;br&gt; Diese App ist nicht mit 16 KB kompatibel. Die APK-Abgleichsprüfung ist fehlgeschlagen. Bitte folge den Schritten unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"Diese Warnung wird angezeigt, weil es sich um eine debugfähige App handelt, die derzeit getestet wird. Wenn du diese App nicht entwickelt hast, melde die Warnung dem Entwickler und bitte um eine nicht debugfähige App. &lt;br&gt;&lt;br&gt; Diese App ist nicht mit 16 KB kompatibel. Die ELF-Abgleichsprüfung ist fehlgeschlagen. Bitte folge den Schritten unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"Diese Warnung wird angezeigt, weil es sich um eine debugfähige App handelt, die derzeit getestet wird. Wenn du diese App nicht entwickelt hast, melde die Warnung dem Entwickler und bitte um eine nicht debugfähige App. &lt;br&gt;&lt;br&gt; Diese App ist nicht mit 16 KB kompatibel. APK- und ELF-Abgleichsprüfungen sind fehlgeschlagen. Bitte folge den Schritten unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"Diese App ist nicht mit 16 KB kompatibel.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"Diese App wird im mit der Seitengröße kompatiblen Modus ausgeführt. Für eine optimale Kompatibilität musst du die App rekompilieren, sodass sie 16 KB unterstützt. Weitere Informationen findest du unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"Diese Warnung wird angezeigt, weil es sich um eine debugfähige App handelt, die derzeit getestet wird. Wenn du nicht der Entwickler bist, melde dies dem Entwickler und bitte um eine nicht debugfähige App. &lt;br&gt;&lt;br&gt; Diese App ist nicht mit 16 KB kompatibel. Bitte folge den Schritten unter &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Folgende Bibliotheken sind nicht für 16 KB optimiert: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD-Segment-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK- und LOAD-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK- und RELRO-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD- und RELRO-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK-, LOAD-Segment- und RELRO-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD-Segment-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK- und LOAD-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO-Abgleichsprüfung ist fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK- und RELRO-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD- und RELRO-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK-, LOAD-Segment- und RELRO-Segment-Abgleichsprüfungen sind fehlgeschlagen.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"Nicht mehr anzeigen"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android-App-Kompatibilität"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD-Segment stimmt nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s: LOAD-Segment stimmt nicht überein&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : Unkomprimierte Bibliothek stimmt nicht überein&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD-Segment und unkomprimierte Bibliothek stimmen nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s: RELRO-Segment stimmt nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s: LOAD-Segment und unkomprimierte Bibliothek stimmen nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s: RELRO-Segment und unkomprimierte Bibliothek stimmen nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s: LOAD- und RELRO-Segment stimmen nicht überein&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s: LOAD-Segment, RELRO-Segment und unkomprimierte Bibliothek stimmen nicht überein&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : Unbekannter Fehler&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"Dienst nicht eingerichtet."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"Du kannst die Einstellung für die Anrufer-ID nicht ändern."</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"Mailboxnachrichten"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"WLAN-Telefonie"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"Status der SIM-Karte"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"Dieser Kanal wird für Benachrichtigungen zu Änderungen des SIM-Karten-Status verwendet."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"Sicherheit &amp; Datenschutz"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"Benachrichtigungen mit hoher Priorität von der SIM-Karte"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"Peer hat TTY-Modus \"Vollständig\" angefordert."</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"Peer hat TTY-Modus \"HCO\" angefordert."</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"Der Tablet-Speicher ist voll. Lösche Dateien, um Speicherplatz freizugeben."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"Der Speicher deiner Uhr ist voll. Lösche Dateien, um Speicherplatz freizugeben."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Der Speicher des Android TV-Geräts ist voll. Lösche Dateien, um Speicherplatz freizugeben."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"Der Gerätespeicher ist voll. Lösche Dateien, um Speicherplatz freizugeben."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"Der Handyspeicher ist voll! Lösche Dateien, um Speicherplatz freizugeben."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{Zertifizierungsstelle installiert}other{Zertifizierungsstellen installiert}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"Von einem unbekannten Dritten"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"Deine Organisation verwaltet dieses Gerät und überprüft unter Umständen den Netzwerkverkehr. Tippe hier, um weitere Informationen zu erhalten."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"Apps können auf deinen Standort zugreifen"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"Für Infos wende dich an deinen IT-Administrator"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Sicherheit des WLAN-Hotspots aktualisiert"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"Dein IT-Administrator hat die Sicherheitsanforderungen für deinen WLAN-Hotspot aktualisiert."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"Geofencing-Service"</string>
     <string name="country_detector" msgid="7023275114706088854">"Country Detector"</string>
     <string name="location_service" msgid="2439187616018455546">"Standortdienst"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"Dein Tablet wird heruntergefahren."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Das Android TV-Gerät wird heruntergefahren."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"Deine Uhr wird heruntergefahren."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"Dein Gerät wird heruntergefahren."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"Telefon wird heruntergefahren."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"Möchtest du das Gerät herunterfahren?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"Im abgesicherten Modus starten"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"Fehlerbericht"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"Feedback"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"Sitzung beenden"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"Gastmodus beenden"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"Screenshot"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"Standby"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"Fehlerbericht"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"Es kann ein Screenshot des Displays erstellt werden."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"Vorschau – <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"Schließen"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"Aktivitäten auf dem Anmeldebildschirm starten"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"Ermöglicht der App, Aktivitäten auf dem Anmeldebildschirm zu starten (ein neutraler Bereich mit einem speziellen Anmeldemenü; nicht zu verwechseln mit dem Sperrbildschirm oder dem Nutzerwechsel)."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"Statusleiste deaktivieren oder ändern"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"Ermöglicht der App, die Statusleiste zu deaktivieren oder Systemsymbole hinzuzufügen oder zu entfernen"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"Statusleiste darstellen"</string>
@@ -643,7 +672,7 @@
     <string name="permdesc_bluetooth_connect" product="default" msgid="4546016548795544617">"Erlaubt der App, sich mit gekoppelten Bluetooth-Geräten zu verbinden"</string>
     <string name="permlab_bluetooth_advertise" msgid="2781147747928853177">"Inhalte an Bluetooth-Geräte in der Nähe senden"</string>
     <string name="permdesc_bluetooth_advertise" product="default" msgid="6085174451034210183">"Erlaubt der App, Inhalte an Bluetooth-Geräte in der Nähe zu senden"</string>
-    <string name="permlab_uwb_ranging" msgid="8141915781475770665">"Relative Distanz zwischen Ultrabreitband-Geräten in der Nähe bestimmen"</string>
+    <string name="permlab_uwb_ranging" msgid="8141915781475770665">"Relative Position zu Ultrabreitband-Geräten in der Nähe bestimmen"</string>
     <string name="permdesc_uwb_ranging" msgid="2519723069604307055">"Ermöglicht der App, die relative Distanz zwischen Ultrabreitband-Geräten in der Nähe zu bestimmen"</string>
     <string name="permlab_nearby_wifi_devices" msgid="392774237063608500">"Mit WLAN-Geräten in der Nähe interagieren"</string>
     <string name="permdesc_nearby_wifi_devices" msgid="3054307728646332906">"Erlaubt der App, Inhalte an WLAN-Geräte in der Nähe zu senden, sich mit ihnen zu verbinden und ihre relative Position zu ermitteln"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"Ermöglicht es der App, die relative Position zu Geräten in der Nähe zu bestimmen"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"Informationen zum bevorzugten NFC-Zahlungsdienst"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"Ermöglicht der App, Informationen zum bevorzugten NFC-Zahlungsdienst abzurufen, etwa registrierte Hilfsmittel oder das Routenziel."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC-Zahlungskartenemulation"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"Ermöglicht Apps, Dienste für die Kartenemulation zu registrieren. Wenn eine registrierte AID eine geschützte Zahlungs-AID ist, wird die gesamte Registrierung abgelehnt, sofern die App nicht über diese Berechtigung verfügt."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC-Zahlungskarten lesen"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"Ermöglicht Apps, externe NFC-Karten zu lesen. SELECT-Befehle, die geschützten Zahlungs-AIDs entsprechen, werden blockiert und lösen eine SecurityException aus."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"Nahfeldkommunikation steuern"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"Ermöglicht der App die Kommunikation mit Tags für die Nahfeldkommunikation, Karten und Readern"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"Transaktion in einem Secure Element"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"Ermöglicht der App, das Display einzuschalten."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"Biometrische Hardware verwenden"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"Erlaubt der App, biometrische Hardware zur Authentifizierung zu verwenden"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"Hardware der neuronalen Verarbeitungseinheit verwenden"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"Ermöglicht der App, die Hardware der neuronalen Verarbeitungseinheit zu verwenden"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"Fingerabdruckhardware verwalten"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"Erlaubt der App, Methoden zum Hinzufügen und Löschen zu verwendender Fingerabdruckvorlagen aufzurufen"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"Fingerabdruckhardware verwenden"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"Ermöglicht der App, im Hintergrund auf XR-Daten zuzugreifen."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"Tasteneingaben erfassen"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"Ermöglicht der App, Tasteneingaben zu erfassen, bevor das System Tastenkombinationen und Aktionen auf Systemebene verarbeiten kann."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"Heimatzeitzone lesen"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"Ermöglicht der App, die Heimatzeitzone zu lesen."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"Biometrisches Verfahren nutzen"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"Biometrisches Verfahren oder Displaysperre verwenden"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"Deine Identität bestätigen"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"Bewege das Smartphone näher heran"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"Verringere den Abstand zum Gerät"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"Bewege das Smartphone nach oben"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"Halte das Gerät höher"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"Gesicht nach unten"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"Bewege das Smartphone nach unten"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"Halte das Gerät tiefer"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"Gesicht nach oben"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"Bewege das Smart­phone nach links"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"Bewege das Gerät nach links"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"Bewege das Smartphone nach rechts"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"Bewege das Gerät nach rechts"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"Sieh direkt in die Kamera"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"Gesicht nicht erkannt. Smartphone auf Augenhöhe halten."</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"Dein Gesicht wurde nicht erkannt. Halte dein Gerät in Augenhöhe."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"Gesicht nicht erkannt. Prüfe den Datenschutzschalter der Kamera."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"Zu viel Unruhe. Halte das Smartphone ruhig."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"Zu viel Bewegung. Halte das Gerät ruhig."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"Bitte registriere dein Gesicht noch einmal."</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"Korrekt!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"Erneut versuchen"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"Erneut versuchen"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"Zum Entsperren klicken"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"Zum Entsperren klicken oder wischen"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"Drücke zum Entsperren die Eingabetaste"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"Zum Entsperren eine beliebige Taste drücken"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"Entsperren, um alle Funktionen und Daten zu nutzen"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"Rückgängig machen"</string>
     <string name="redo" msgid="7231448494008532233">"Wiederholen"</string>
     <string name="autofill" msgid="511224882647795296">"Autofill"</string>
+    <string name="lookUp" msgid="2415826305167260229">"Schnellrecherche"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"Textauswahl"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"Zum Wörterbuch hinzufügen"</string>
     <string name="deleteText" msgid="4200807474529938112">"Löschen"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"Zurück"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"Eingabemethode wechseln"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"Auswahl für die Eingabemethode öffnen"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"Einstellungen"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"Der Speicherplatz wird knapp"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"Einige Systemfunktionen funktionieren eventuell nicht."</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"Speicher fast voll"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"Tippe hier, um den Speicher zu verwalten und nicht verwendete Apps oder Dateien zu löschen"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"Der Speicherplatz reicht nicht für das System aus. Stelle sicher, dass 250 MB freier Speicherplatz vorhanden sind, und starte das Gerät dann neu."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> wird ausgeführt"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"Für weitere Informationen oder zum Beenden der App tippen."</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"Immer für diese Aktion verwenden"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"Andere App verwenden"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"Das Löschen der Standardeinstellungen ist in den Systemeinstellungen unter \"Apps &gt; Heruntergeladen\" möglich."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"Das Entfernen der Standard-App ist in den Systemeinstellungen unter „Apps“ und dann „Heruntergeladen“ möglich."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"Aktion auswählen"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"App für USB-Gerät auswählen"</string>
     <string name="noApplications" msgid="1186909265235544019">"Diese Aktion kann von keiner App ausgeführt werden."</string>
@@ -1373,7 +1411,7 @@
     <string name="unsupported_display_size_show" msgid="980129850974919375">"Immer anzeigen"</string>
     <string name="unsupported_compile_sdk_message" msgid="7326293500707890537">"<xliff:g id="APP_NAME">%1$s</xliff:g> ist mit der Version deines Android-Betriebssystems nicht kompatibel, wodurch ein unerwartetes Verhalten auftreten kann. Möglicherweise ist eine aktualisierte Version der App verfügbar."</string>
     <string name="unsupported_compile_sdk_show" msgid="1601210057960312248">"Immer anzeigen"</string>
-    <string name="unsupported_compile_sdk_check_update" msgid="1103639989147664456">"Auf Updates prüfen"</string>
+    <string name="unsupported_compile_sdk_check_update" msgid="1103639989147664456">"Nach Updates suchen"</string>
     <string name="smv_application" msgid="3775183542777792638">"Die App <xliff:g id="APPLICATION">%1$s</xliff:g> (Prozess <xliff:g id="PROCESS">%2$s</xliff:g>) hat gegen deine selbsterzwungene StrictMode-Richtlinie verstoßen."</string>
     <string name="smv_process" msgid="1398801497130695446">"Der Prozess <xliff:g id="PROCESS">%1$s</xliff:g> hat gegen seine selbsterzwungene StrictMode-Richtlinie verstoßen."</string>
     <string name="android_upgrading_title" product="default" msgid="7279077384220829683">"Smartphone wird aktualisiert…"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"Nie zulassen"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM-Karte wurde entfernt"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"Das Mobilfunknetz ist erst wieder verfügbar, wenn du einen Neustart mit einer gültigen SIM-Karte durchführst."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"SIM-Karte von <xliff:g id="CARRIER">%1$s</xliff:g> gesperrt"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM-Karte gesperrt"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM ist gesperrt. Zur Nutzung auf anderen Geräten brauchst du die SIM-PIN."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"PIN ansehen"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"Fertig"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM-Karte wurde hinzugefügt"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"Starte zur Nutzung des Mobilfunknetzes dein Gerät neu."</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"Zum Einrichten tippen"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"Die Zeitzone hat sich geändert"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"Du bist jetzt in: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> vor deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> hinter deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>). Das ist dieselbe Zeitzone wie zu Hause."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"Zeitumstellung"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> vorgestellt. Du bist jetzt in: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> vorgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> vor deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> vorgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> hinter deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> vorgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Das ist dieselbe Zeitzone wie zu Hause."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> zurückgestellt. Du bist jetzt in: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> zurückgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> vor deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> zurückgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), die <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> hinter deiner Heimatzeitzone liegt."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"Die Uhren wurden um <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> zurückgestellt. Du bist jetzt in <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>). Das ist dieselbe Zeitzone wie zu Hause."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"Uhrzeit festlegen"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"Datum festlegen"</string>
     <string name="date_time_set" msgid="4603445265164486816">"Speichern"</string>
@@ -1495,7 +1546,7 @@
     <string name="no_permissions" msgid="5729199278862516390">"Keine Berechtigungen erforderlich"</string>
     <string name="perm_costs_money" msgid="749054595022779685">"Hierfür können Gebühren anfallen."</string>
     <string name="dlg_ok" msgid="5103447663504839312">"Ok"</string>
-    <string name="usb_charging_notification_title" msgid="1674124518282666955">"Gerät wird über USB aufgeladen"</string>
+    <string name="usb_charging_notification_title" msgid="1674124518282666955">"Gerät wird über USB geladen"</string>
     <string name="usb_supplying_notification_title" msgid="5378546632408101811">"Verbundenes Gerät wird über USB aufgeladen"</string>
     <string name="usb_mtp_notification_title" msgid="1065989144124499810">"USB-Dateiübertragung aktiviert"</string>
     <string name="usb_ptp_notification_title" msgid="5043437571863443281">"PTP über USB aktiviert"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"Dein Administrator hat einen Fehlerbericht zur Fehlerbehebung für dieses Gerät angefordert. Apps und Daten werden unter Umständen geteilt."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"TEILEN"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"ABLEHNEN"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"Eingabemethode wählen"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"Spracheinstellungen"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g> konfigurieren"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"Physische Tastaturen konfigurieren"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"Zum Auswählen von Sprache und Layout tippen"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"Mit Gerät verbinden"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"Bildschirm auf Gerät übertragen"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"Geräte werden gesucht…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"Beim Streamen werden Bildschirminhalt und Audio des Geräts übertragen, mit Ausnahme von vertraulichen Benachrichtigungen. Achte darauf, dass keine persönlichen Informationen angezeigt werden."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"Einstellungen"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"Verbindung trennen"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"Wird gescannt..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"Overlay-Nr. <xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g> × <xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", sicher"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"Einige geschützte Inhalte können auf deinem Display nicht angezeigt werden"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"Muster vergessen"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"Falsches Muster"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"Falsches Passwort"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"Ablehnen"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"Deinstallieren"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"Die Berechtigungsanfrage wird durch eine andere App verdeckt. Daher kann deine Antwort nicht geprüft werden."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"Zum Auswählen der gewünschten Funktion tippen:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"Wähle eine Funktion aus, um sie zu verwenden:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"Funktionen auswählen, die du mit dem Button „Bedienungshilfen“ verwenden möchtest"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"Funktionen für den Kurzbefehl für die Lautstärketasten auswählen"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"Button „Bedienungshilfen“"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"Extradunkel"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"Hörgeräte"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"Automatischer Klick (Verweildauer)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"Bounce-Tasten"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"Tastaturmaus"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"Einfingerbedienung"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"Anschlagverzögerung"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"Nicht verbunden"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"Verbunden"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"Aktiv"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"Wechseln"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"Einstellungen"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"Wechseln zu <xliff:g id="NAME">%1$s</xliff:g>…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"Zum neuen Nutzer wechseln…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"Wechsel zur Gastsitzung…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"Abmeldung erfolgt…"</string>
     <string name="owner_name" msgid="8713560351570795743">"Eigentümer"</string>
     <string name="guest_name" msgid="8502103277839834324">"Gast"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> ist momentan nicht verfügbar. Dies wird über die App \"<xliff:g id="APP_NAME_1">%2$s</xliff:g>\" verwaltet."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"Weitere Informationen"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"Pausierung der App aufheben"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"App‑Sperre"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"Displaysperre hinzufügen"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"Als Displaysperre kannst du eine PIN, ein Muster oder ein Passwort festlegen. Du verwendest sie, um dein Gerät zu entsperren und auf gesperrte Apps zuzugreifen."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"Du musst zuerst eine Displaysperre hinzufügen"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ist gesperrt"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> kann nicht gesperrt werden"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"App-Sperre entfernt"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> kann nicht gesperrt werden"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"App-Sperre entfernt"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"Die App-Sperre wird <xliff:g id="APP_NAME">%1$s</xliff:g> hinzugefügt"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"Die App-Sperre wird von <xliff:g id="APP_NAME">%1$s</xliff:g> entfernt"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"Diese App ist durch die App-Sperre geschützt"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"Diese App ist durch die App-Sperre geschützt"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> und <xliff:g id="APP2">%2$s</xliff:g> sind durch die App-Sperre geschützt"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> und <xliff:g id="APP3">%3$s</xliff:g> sind durch die App-Sperre geschützt"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}, {app2}, {app3} und # weitere App sind durch die App-Sperre geschützt}other{{app1}, {app2}, {app3} und # weitere Apps sind durch die App-Sperre geschützt}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"Wenn du über dieses Display auf die App zugreifen möchtest, musst du zuerst auf deinem anderen Gerät deine Identität bestätigen"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"App-Sperre für <xliff:g id="APP_NAME">%1$s</xliff:g> hinzufügen?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"Aus Sicherheitsgründen kannst nur du mit der %1$s oder deiner %2$s auf diese App zugreifen"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"Aus Sicherheitsgründen kannst nur du mit deiner %1$s auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"Aus Sicherheitsgründen kannst nur du mit deiner PIN auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"Aus Sicherheitsgründen kannst nur du mit deinem Muster auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"Aus Sicherheitsgründen kannst nur du mit deinem Passwort auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder deiner PIN auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder deinem Muster auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder deinem Passwort auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Gesichtserkennung oder deiner PIN auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Gesichtserkennung oder deinem Muster auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Gesichtserkennung oder deinem Passwort auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder Gesichtserkennung oder deiner PIN auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder Gesichtserkennung oder deinem Muster auf diese App zugreifen"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"Aus Sicherheitsgründen kannst nur du mit der Entsperrung per Fingerabdruck oder Gesichtserkennung oder deinem Passwort auf diese App zugreifen"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"Mit App-Sperre"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"Der Inhalt von Benachrichtigungen wird ausgeblendet"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"Widgets und Verknüpfungen werden entfernt"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"KI-Agenten und ‑Dienste, denen du den Zugriff auf %1$s erlaubt hast, können weiterhin auf die Daten dieser App zugreifen"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"App-Sperre hinzufügen"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"Gesichtsentsperrung"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"Gesichtsentsperrung"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"Entsperrung per Fingerabdruck"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"Entsperrung per Fingerabdruck, Gesichtsentsperrung"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"Entsperrung per Fingerabdruck/Gesicht"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"Passwort"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"Muster"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"Deine Fotos können weiter in anderen Apps angezeigt werden"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"Apps mit Zugriff auf deine Fotos"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"Deine Dateien können weiter in anderen Apps angezeigt werden"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"Apps mit Zugriff auf deine Dateien"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"Nachrichten können weiter in anderen Apps angezeigt werden"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"Apps mit Zugriff auf deine Nachrichten"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"Alle ansehen"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"Weiter"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"Du kannst jetzt die App-Sperre für mehrere Apps gleichzeitig aktivieren"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> ist gesperrt. Die App-Sperre lässt sich jederzeit schnell in den Einstellungen verwalten. Für zusätzliche Sicherheit kannst du auch den Zugriff auf deine Apps einschränken, indem du nur deine biometrischen Daten zulässt."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"Geschäftliche Apps nicht mehr pausieren?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"Nicht mehr pausieren"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"Notruf"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"Um das vertrauliche Profil zu löschen, richte auf dem Gerät eine Displaysperre ein"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"App ist nicht verfügbar"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"<xliff:g id="APP_NAME">%1$s</xliff:g> ist derzeit nicht verfügbar."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g> hat diesen Inhalt aufgrund einer Richtlinie blockiert"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"Dieser Inhalt ist aufgrund einer Richtlinie blockiert"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> nicht verfügbar"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"Berechtigungsanfrage unterdrückt"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"Kamera nicht verfügbar"</string>
@@ -2213,7 +2281,7 @@
     <string name="app_streaming_blocked_message_for_settings_dialog" product="tablet" msgid="3286849551133045896">"Auf deinem <xliff:g id="DEVICE">%1$s</xliff:g> ist kein Zugriff möglich. Versuch es stattdessen auf deinem Tablet."</string>
     <string name="app_streaming_blocked_message_for_settings_dialog" product="default" msgid="6264287556598916295">"Auf deinem <xliff:g id="DEVICE">%1$s</xliff:g> ist kein Zugriff möglich. Versuch es stattdessen auf deinem Smartphone."</string>
     <string name="deprecated_target_sdk_message" msgid="5246906284426844596">"Diese App wurde für eine ältere Android-Version entwickelt. Sie funktioniert möglicherweise nicht richtig und enthält nicht die neuesten Sicherheits- und Datenschutzeinstellungen. Suche nach einem Update oder wende dich an den App-Entwickler."</string>
-    <string name="deprecated_target_sdk_app_store" msgid="8456784048558808909">"Auf Updates prüfen"</string>
+    <string name="deprecated_target_sdk_app_store" msgid="8456784048558808909">"Nach Updates suchen"</string>
     <string name="deprecated_abi_message" msgid="6820548011196218091">"Diese App ist nicht mit der neuesten Android-Version kompatibel. Suche nach einem Update oder wende dich an den App-Entwickler."</string>
     <string name="new_sms_notification_title" msgid="6528758221319927107">"Du hast neue Nachrichten"</string>
     <string name="new_sms_notification_content" msgid="3197949934153460639">"Zum Ansehen SMS-App öffnen"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"In den Texteingabemodus wechseln, um die Uhrzeit einzugeben."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"In den Uhrzeitmodus wechseln, um die Uhrzeit einzugeben."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"Autofill-Optionen"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"Autofill-Vorschlag"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"Für Autofill speichern"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"Inhalte können nicht automatisch ausgefüllt werden"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"Keine Autofill-Vorschläge"</string>
@@ -2337,7 +2406,7 @@
     <string name="nas_upgrade_notification_enable_action" msgid="3046406808378726874">"OK"</string>
     <string name="nas_upgrade_notification_disable_action" msgid="3794833210043497982">"Ausschalten"</string>
     <string name="nas_upgrade_notification_learn_more_action" msgid="7011130656195423947">"Weitere Informationen"</string>
-    <string name="nas_upgrade_notification_learn_more_content" msgid="3735480566983530650">"Die adaptiven Benachrichtigungen wurden in Android 12 durch die Funktion „Optimierte Benachrichtigungen“ ersetzt. Diese Funktion zeigt Vorschläge für Aktionen und Antworten an und sortiert Benachrichtigungen.\n\nDie Funktion hat Zugriff auf alle Benachrichtigungen, darunter auch personenbezogene Daten wie Namen von Kontakten und Nachrichten. Außerdem kann sie auf Benachrichtigungen antworten oder diese schließen und so unter anderem Anrufe entgegennehmen oder „Bitte nicht stören“ steuern."</string>
+    <string name="nas_upgrade_notification_learn_more_content" msgid="3735480566983530650">"Die adaptiven Benachrichtigungen wurden in Android 12 durch die Funktion „Optimierte Benachrichtigungen“ ersetzt. Diese Funktion zeigt Vorschläge für Aktionen und Antworten an und sortiert Benachrichtigungen.\n\nDie Funktion hat Zugriff auf alle Benachrichtigungen, darunter auch personenbezogene Daten wie Kontaktnamen und Nachrichten. Außerdem kann sie auf Benachrichtigungen antworten oder diese schließen und so unter anderem Anrufe entgegennehmen oder „Bitte nicht stören“ steuern."</string>
     <string name="dynamic_mode_notification_channel_name" msgid="2986926422100223328">"Infomitteilung zum Ablaufmodus"</string>
     <string name="dynamic_mode_notification_title" msgid="1388718452788985481">"Energiesparmodus aktiviert"</string>
     <string name="dynamic_mode_notification_summary" msgid="1639031262484979689">"Reduzierung der Akkunutzung, um die Akkulaufzeit zu verlängern"</string>
@@ -2581,8 +2650,8 @@
     <string name="default_card_name" msgid="9198284935962911468">"KARTE <xliff:g id="CARDNUMBER">%d</xliff:g>"</string>
     <string name="permlab_companionProfileWatch" msgid="2457738382085872542">"Berechtigung für Companion-Smartwatch-Profil zum Verwalten von Smartwatches"</string>
     <string name="permdesc_companionProfileWatch" msgid="5655698581110449397">"Ermöglicht einer Companion-App, Smartwatches zu verwalten."</string>
-    <string name="permlab_observeCompanionDevicePresence" msgid="9008994909653990465">"Präsenz von Begleitgeräten beobachten"</string>
-    <string name="permdesc_observeCompanionDevicePresence" msgid="3011699826788697852">"Ermöglicht einer Companion-App, die Präsenz von Begleitgeräten zu beobachten, wenn sie in der Nähe oder weit entfernt sind."</string>
+    <string name="permlab_observeCompanionDevicePresence" msgid="9008994909653990465">"Präsenz von Companion-Geräten beobachten"</string>
+    <string name="permdesc_observeCompanionDevicePresence" msgid="3011699826788697852">"Ermöglicht einer Companion-App, die Präsenz von Companion-Geräten zu beobachten, wenn sie in der Nähe oder weit entfernt sind."</string>
     <string name="permlab_deliverCompanionMessages" msgid="3931552294842980887">"Companion-Nachrichten senden"</string>
     <string name="permdesc_deliverCompanionMessages" msgid="2170847384281412850">"Ermöglicht einer Companion-App, Companion-Nachrichten an andere Geräte zu senden."</string>
     <string name="permlab_startForegroundServicesFromBackground" msgid="6363004936218638382">"Dienste im Vordergrund aus dem Hintergrund starten"</string>
@@ -2676,8 +2745,9 @@
     <string name="biometric_dangling_notification_action_not_now" msgid="8095249216864443491">"Nicht jetzt"</string>
     <string name="bg_user_sound_notification_title_alarm" msgid="5251678483393143527">"Wecker für <xliff:g id="USER_NAME">%s</xliff:g>"</string>
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"Nutzer wechseln"</string>
-    <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"Stummschalten"</string>
+    <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"Stumm­schalten"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"Zum Stummschalten tippen"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"Töne von anderen Nutzern"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"Browser"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"Kontakte"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"E‑Mail"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"Tippe, um Tipps zur optimalen Nutzung der Entsperrung zu erhalten"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"Nicht blinken"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"Ein/Aus-Taste lange drücken, um den Fernseher auszuschalten"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"Deine Eltern haben etwas geändert"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"Deine Eltern haben etwas geändert"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> wurde vorerst entfernt"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> ist jetzt verfügbar"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"Auf andere Geräte streamen"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"App pausiert"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"Du hast heute auf diesem Gerät das Zeitlimit für <xliff:g id="APP_NAME">%1$s</xliff:g> erreicht. Dieses Limit wurde von deinen Eltern festgelegt und wird morgen wieder zurückgesetzt."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"App-Limits ansehen"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"Limit von <xliff:g id="TIME_LIMIT">%1$s</xliff:g> für <xliff:g id="APP_NAME">%2$s</xliff:g> festgelegt"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"„<xliff:g id="APP_NAME">%1$s</xliff:g>“ wird bald pausiert"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"Noch <xliff:g id="TIME_LEFT">%1$d</xliff:g> Min."</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"Auf andere Geräte streamen"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB-Tethering-Gerät funktioniert nicht"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"Das verbundene Gerät verwendet einen nicht unterstützten USB-Tethering-Standard. Verwende stattdessen WLAN."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"ziehbarer Trennstrich"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"Die Helligkeit kann nicht angepasst werden, weil sie von der obersten App gesteuert wird"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"Die Helligkeit dieses Displays kann nicht angepasst werden"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"Synchronisierung im Flugmodus"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"Flugmodus"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"Der Flugmodus wird jetzt auf deinem Smartphone und deiner Smartwatch synchronisiert.\n\nDu kannst die Einstellungen für die Synchronisierung von Modi in den Einstellungen deiner Smartwatch und deines Smartphones verwalten."</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"Synchronisierung von „Bitte nicht stören“"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"Bitte nicht stören"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"Von deinem Gerät in der Nähe synchronisiert"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"Verbindung zu <xliff:g id="DEVICE_NAME">%1$s</xliff:g> verloren. Deine Aufgabe wird noch ausgeführt."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"Auf deine synchronisierten Geräte kopiert"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"Aus der Zwischenablage auf dem <xliff:g id="DEVICE_NAME">%1$s</xliff:g> eingefügt"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="APP_NAME">%1$s</xliff:g> hat auf dem <xliff:g id="DEVICE_NAME">%2$s</xliff:g> Informationen aus der Zwischenablage eingefügt"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"Shop-Status geändert"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"Dieser App-Shop ist nicht mehr bei Android registriert. &lt;a href=%1$s&gt;Weitere Informationen&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"Dieser App-Shop ist nicht mehr bei Android registriert."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"Hinweis"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"Diese App hat die Berechtigung, Apps auf deinem Gerät zu installieren und zu verwalten. Du kannst diese Berechtigung in den "<annotation id="settings_link">"Einstellungen"</annotation>" ändern."</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"Schließen"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"Diese App ist jetzt ein registrierter App-Shop"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"Dieser App-Shop ist bei Android registriert und kann Apps auf deinem Gerät installieren und verwalten"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"Alle App-Rezensionen, -Downloads und -Updates werden vom Entwickler %1$s verwaltet"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"Alle App-Rezensionen, -Downloads und -Updates werden vom Entwickler verwaltet"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;Weitere Informationen zu registrierten App-Shops&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"Nutzungsbedingungen, Richtlinien und Support des App-Shops ansehen"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"Ok"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"Sicherheit &amp; Datenschutz"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"Die Proaktive Unterstützung ist aktiviert"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"Du erhältst personalisierte Vorschläge basierend auf Informationen, die die Einstellung „Proaktive Unterstützung“ verwenden kann, z. B. Bildschirminhalte, Benachrichtigungen und Standort"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"Nicht mehr anzeigen"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"Geräteübergreifendes Vertrauen"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"Geräteübergreifender Trust Agent"</string>
 </resources>

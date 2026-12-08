@@ -20,6 +20,7 @@ import static android.companion.CompanionDeviceManager.MESSAGE_REQUEST_METADATA_
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresNoPermission;
 import android.annotation.UserIdInt;
 import android.companion.AssociationInfo;
 import android.companion.IOnMessageReceivedListener;
@@ -79,6 +80,7 @@ public class DataSyncProcessor {
         mTransportManager.addListener(
                 new IOnTransportsChangedListener.Stub() {
                     @Override
+                    @RequiresNoPermission
                     public void onTransportsChanged(List<AssociationInfo> associations) {
                         Binder.withCleanCallingIdentity(() -> broadcastMetadata(associations));
                     }
@@ -218,6 +220,14 @@ public class DataSyncProcessor {
             throw new RuntimeException("Failed to parse received metadata", e);
         }
 
+        // ArtFastDataOutput.writeUTF limits modified UTF-8 length to 65535 bytes.
+        // A character in Java can take up to 3 bytes in modified UTF-8.
+        // To prevent exceptions during persistence, limit character lengths to 65535 / 3.
+        if (metadata != null && !metadata.isBundleContentsWithinLengthLimit(65535 / 3)) {
+            Slog.e(TAG, "Received metadata exceeds the length limit.");
+            return;
+        }
+
         setRemoteMetadata(associationId, metadata);
     }
 
@@ -245,12 +255,15 @@ public class DataSyncProcessor {
 
             // Update the metadata sent time after receiving ACK.
             for (int associationId : associationIds) {
-                results.get(associationId).thenRunAsync(() -> {
-                    mAssociationStore.updateAssociation(associationId,
-                            a -> (new AssociationInfo.Builder(a))
-                                    .setTimeMetadataSent(System.currentTimeMillis())
-                                    .build());
-                });
+                CompletableFuture<byte[]> future = results.get(associationId);
+                if (future != null) {
+                    future.thenRunAsync(() -> {
+                        mAssociationStore.updateAssociation(associationId,
+                                a -> (new AssociationInfo.Builder(a))
+                                        .setTimeMetadataSent(System.currentTimeMillis())
+                                        .build());
+                    });
+                }
             }
 
         } catch (IOException e) {

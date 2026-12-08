@@ -25,6 +25,8 @@ import static android.view.contentcapture.ContentCaptureManager.NO_SESSION_ID;
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
 import android.annotation.CallSuper;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -40,30 +42,41 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
+import android.os.SharedMemory;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import android.util.Log;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.view.contentcapture.ContentCaptureCondition;
 import android.view.contentcapture.ContentCaptureContext;
+import android.view.contentcapture.ContentCaptureDoubleBuffer;
 import android.view.contentcapture.ContentCaptureEvent;
+import android.view.contentcapture.ContentCaptureFrame;
+import android.view.contentcapture.ContentCaptureFrameCharSequence;
 import android.view.contentcapture.ContentCaptureManager;
 import android.view.contentcapture.ContentCaptureSession;
 import android.view.contentcapture.ContentCaptureSessionId;
 import android.view.contentcapture.DataRemovalRequest;
 import android.view.contentcapture.DataShareRequest;
 import android.view.contentcapture.IContentCaptureDirectManager;
+import android.view.contentcapture.SharedContentCaptureFrame;
+import android.view.contentcapture.flags.Flags;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.IResultReceiver;
 import com.android.internal.util.FrameworkStatsLog;
 
 import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.lang.ref.WeakReference;
+import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,8 +88,6 @@ import java.util.function.Consumer;
 /**
  * A service used to capture the content of the screen to provide contextual data in other areas of
  * the system such as Autofill.
- *
- * @hide
  */
 @SystemApi
 public abstract class ContentCaptureService extends Service {
@@ -99,9 +110,8 @@ public abstract class ContentCaptureService extends Service {
      * <p>To be supported, the service must also require the {@link
      * android.Manifest.permission#BIND_CONTENT_CAPTURE_SERVICE} permission so that other
      * applications can not abuse it.
-     *
-     * @hide
      */
+    @Hide
     public static final String PROTECTION_SERVICE_INTERFACE =
             "android.service.contentcapture.ContentProtectionService";
 
@@ -141,9 +151,8 @@ public abstract class ContentCaptureService extends Service {
     /**
      * Extras key to flag that the passed in {@link AssistContent} is sent only during Activity
      * start.
-     *
-     * @hide
      */
+    @Hide
     public static final String ASSIST_CONTENT_ACTIVITY_START_KEY = "activity_start_assist_content";
 
     /**
@@ -158,9 +167,8 @@ public abstract class ContentCaptureService extends Service {
      * Holds metrics that are waiting to be flushed.
      *
      * <p>Key is the session id.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public final SparseArray<PendingMetrics> mPendingMetrics = new SparseArray<>();
 
@@ -258,16 +266,56 @@ public abstract class ContentCaptureService extends Service {
                 }
             };
 
+    /**
+     * Map between root session IDs and their corresponding {@link ContentCaptureDoubleBuffer}.
+     *
+     * <p>This map is necessary because Content Capture Shared Memory buffers are allocated and
+     * managed per root session (e.g., per Activity window). Child sessions (like web views that
+     * share the same {@link ContentCaptureManager}) do not get their own independent memory
+     * buffers. Instead, they write their node updates into the shared memory of their root session.
+     *
+     * <p>Therefore:
+     * <ul>
+     *   <li><b>Keys:</b> Root session IDs (represented as {@link Integer}).</li>
+     *   <li><b>Values:</b> The {@link ContentCaptureDoubleBuffer} that represents the shared memory
+     *       buffer for that root session.</li>
+     * </ul>
+     */
+    private final SparseArray<ContentCaptureDoubleBuffer> mSharedMemoryDoubleBuffers =
+            new SparseArray<>();
+
     /** Binder that receives calls from the app in the content capture flow. */
     private final IContentCaptureDirectManager mContentCaptureClientInterface =
             new IContentCaptureDirectManager.Stub() {
 
-        @Override
-        public void sendEvents(@SuppressWarnings("rawtypes") ParceledListSlice events, int reason,
-                ContentCaptureOptions options) {
-            mHandler.sendMessage(obtainMessage(ContentCaptureService::handleSendEvents,
-                    ContentCaptureService.this, Binder.getCallingUid(), events, reason, options));
-        }
+                @Override
+                public void sendEvents(@SuppressWarnings("rawtypes") ParceledListSlice events,
+                        int reason, ContentCaptureOptions options) {
+                    mHandler.sendMessage(obtainMessage(ContentCaptureService::handleSendEvents,
+                            ContentCaptureService.this, Binder.getCallingUid(), events, reason,
+                            options));
+                }
+
+                @Override
+                public void onContentCaptureFrameCommit(int sessionId) {
+                    Message message = obtainMessage(
+                            ContentCaptureService::onContentCaptureFrameCommit,
+                            ContentCaptureService.this, sessionId, Binder.getCallingUid());
+                    mHandler.sendMessage(message);
+                }
+
+                @Override
+                public void sendSharedMemory(ParcelFileDescriptor fd, int size, int sessionId) {
+                    try {
+                        ParcelFileDescriptor dupFd = fd.dup();
+                        mHandler.sendMessage(obtainMessage(
+                                ContentCaptureService::handleSendSharedMemory,
+                                ContentCaptureService.this, dupFd, size, sessionId,
+                                Binder.getCallingUid()));
+                    } catch (IOException e) {
+                        Log.e(TAG, "Failed to duplicate ParcelFileDescriptor", e);
+                    }
+                }
     };
 
     /**
@@ -285,7 +333,6 @@ public abstract class ContentCaptureService extends Service {
         mHandler = new Handler(Looper.getMainLooper(), null, true);
     }
 
-    /** @hide */
     @Override
     public final IBinder onBind(Intent intent) {
         if (SERVICE_INTERFACE.equals(intent.getAction())) {
@@ -386,6 +433,66 @@ public abstract class ContentCaptureService extends Service {
     }
 
     /**
+     * Explicitly sets the Content Capture version status for the given packages and activities.
+     *
+     * <p>This method allows the service to granularly control which Content Capture Version
+     * is active for targeted applications or specific components. This is particularly useful
+     * during transitions between API iterations.
+     *
+     * <p>The configuration provided in this method is stateless and non-accumulating. Each call
+     * completely replaces the previous configuration.</p>
+     *
+     * <p>A version change is broadcast to allowlisted applications immediately and is made
+     * available to any allowlisted application that starts after the change. However, already
+     * created {@link ContentCaptureSession} objects are not updated to the new version
+     * configuration. Therefore, a connected Activity will continue to report to the Content Capture
+     * version that was active during its creation. Only after a restart will the activities pick
+     * up the new version configuration.</p>
+     *
+     * <p>To evaluate which Content Capture version is utilized for a particular activity, the
+     * system performs the following resolution sequence:
+     * <ol>
+     *   <li>First, the system examines the {@code activities} map. If the exact component matches,
+     *       the corresponding version configuration is applied.</li>
+     *   <li>If the activity is not specified, the system inspects the {@code packages} map.
+     *       If the activity's package is found within this map, the provided version
+     *       configuration is applied.</li>
+     *   <li>Finally, the system defaults to enabling {@link ContentCaptureSession#VERSION_1}.</li>
+     * </ol>
+     *
+     * <p><b>Note:</b> Content Capture versions are mutually exclusive for a given activity.
+     * Only one version can be active at a time.</p>
+     *
+     * <p><b>Note:</b> The version configuration does not override the allowlist. A package or
+     * component that is not allowlisted will not be considered for version control. Make sure that
+     * all given packages and components are also allowlisted.</p>
+     *
+     * @param packages A map of package names to their corresponding Version, or {@code null} to
+     *                 reset version control for all packages.
+     * @param activities A map of ComponentNames to their corresponding Version, or {@code null} to
+     *                   reset version control for all activities.
+     *
+     * @throws IllegalStateException if called before the service is connected, as signaled by
+     *         {@link #onConnected()}.
+     */
+    @FlaggedApi(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public final void setContentCaptureVersions(@Nullable Map<String, Integer> packages,
+            @Nullable Map<ComponentName, Integer> activities) {
+        final IContentCaptureServiceCallback callback = mContentCaptureServiceCallback;
+        if (callback == null) {
+            throw new IllegalStateException("Service not connected; "
+                    + "this method can only be called after onConnected()");
+        }
+
+        try {
+            callback.setContentCaptureVersions(packages, activities);
+        } catch (RemoteException e) {
+            e.rethrowFromSystemServer();
+        }
+    }
+
+
+    /**
      * Called when the Android system connects to service.
      *
      * <p>You should generally do initialization here rather than in {@link #onCreate}.
@@ -434,8 +541,6 @@ public abstract class ContentCaptureService extends Service {
      * @param request request object containing information about data being shared
      * @param callback callback to be fired with response on whether the request is "needed" and can
      *                 be handled by the Content Capture service.
-     *
-     * @hide
      */
     @SystemApi
     public void onDataShareRequest(@NonNull DataShareRequest request,
@@ -493,6 +598,133 @@ public abstract class ContentCaptureService extends Service {
         } catch (RemoteException e) {
             e.rethrowFromSystemServer();
         }
+    }
+
+    private void onContentCaptureFrameCommit(int sessionId, int uid) {
+        if (!handleIsRightCallerFor(sessionId, uid)) {
+            return;
+        }
+        ContentCaptureDoubleBuffer doubleBuffer = mSharedMemoryDoubleBuffers.get(sessionId);
+        if (doubleBuffer == null) {
+            Log.w(TAG, "onContentCaptureFrameCommit: ContentCaptureDoubleBuffer was "
+                    + "not initialized.");
+            return;
+        }
+
+        // --- Reading Phase (Locks internally) ---
+        try (SharedContentCaptureFrame frame = doubleBuffer.beginRead()) {
+            if (frame == null) {
+                // If read failed (returned null), it means the producer was writing or no new frame
+                // so we should try again on the next loop iteration.
+                Log.d(TAG, "Missed a frame! Producer was actively writing when we tried to read.");
+                return;
+            }
+
+            onContentCaptureFrameAvailable(new ContentCaptureSessionId(sessionId), frame);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Malformed ContentCaptureFrame from session " + sessionId
+                    + " (uid " + uid + "), ignoring frame.", e);
+        }
+    }
+
+    /**
+     * Processes the incoming shared memory file descriptor sent by the client.
+     *
+     * <p>When an Activity initializes its
+     * {@link android.view.contentcapture.MainContentCaptureSession}, it allocates a shared memory
+     * region and sends its file descriptor to this {@code ContentCaptureService} via
+     * {@link IContentCaptureDirectManager#sendSharedMemory}. This method is the endpoint that
+     * receives that memory.
+     *
+     * <p>It maps the received buffer into the service process space as a
+     * {@link ContentCaptureDoubleBuffer} and associates it with the root session ID in
+     * {@link #mSharedMemoryDoubleBuffers}. If a previous buffer existed for this session, it is
+     * safely unmapped to prevent memory leaks.
+     *
+     * @param fd the file descriptor to duplicate and map.
+     * @param size the size of the shared memory region in bytes.
+     * @param sessionId the root session ID.
+     * @param uid the calling UID of the client application.
+     */
+    private void handleSendSharedMemory(ParcelFileDescriptor fd, int size, int sessionId, int uid) {
+        try {
+            if (!handleIsRightCallerFor(sessionId, uid)) {
+                return;
+            }
+
+            try (SharedMemory sm = SharedMemory.fromFileDescriptor(fd)) {
+                if (size < ContentCaptureDoubleBuffer.MIN_SHARED_MEMORY_SIZE
+                        || size > sm.getSize()) {
+                    Log.w(TAG, "Invalid shared memory size: " + size
+                            + " (actual size: " + sm.getSize()
+                            + ", min required: "
+                            + ContentCaptureDoubleBuffer.MIN_SHARED_MEMORY_SIZE + ")");
+                    return;
+                }
+                ByteBuffer mappedBuffer =
+                        sm.map(OsConstants.PROT_READ | OsConstants.PROT_WRITE, 0, size);
+                ContentCaptureDoubleBuffer newConsumer =
+                        ContentCaptureDoubleBuffer.attach(mappedBuffer);
+
+                ContentCaptureDoubleBuffer oldBuffer = mSharedMemoryDoubleBuffers.get(sessionId);
+
+                if (oldBuffer != null) {
+                    // Unmap old buffer!
+                    oldBuffer.unmap();
+                }
+
+                mSharedMemoryDoubleBuffers.put(sessionId, newConsumer);
+                Log.d(TAG, "SharedMemory is mapped and connected successfully on main thread");
+            } catch (ErrnoException | IllegalArgumentException | IndexOutOfBoundsException
+                     | SecurityException e) {
+                Log.w(TAG, "Error mapping sharedMemory", e);
+            }
+        } finally {
+            try {
+                if (fd != null) {
+                    fd.close();
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "Error closing ParcelFileDescriptor", e);
+            }
+        }
+    }
+
+    /**
+     * Notifies the service when a new frame of content capture data is committed and ready to be
+     * read.
+     *
+     * <p>This callback is invoked on the service main thread. The provided {@code frame}
+     * is a {@link SharedContentCaptureFrame} representing a read-locked view of the
+     * committed frame. The service can traverse this frame using a
+     * {@link ContentCaptureFrame.Cursor}.
+     *
+     * <p><b>Lifecycle and Buffer Safety:</b>
+     * <ul>
+     *   <li>The data inside this frame is guaranteed to be safe to read during the callback
+     *       execution because the underlying system uses double buffering to isolate write
+     *       operations to the inactive section.</li>
+     *   <li>Once this callback returns, the frame is closed and the read lock is released. Any
+     *       attempts to read from the frame or create new cursors from it after this callback
+     *       returns will throw an {@link IllegalStateException}.</li>
+     *   <li>If the service needs to persist or process the frame data asynchronously after this
+     *       callback returns, it must copy the data (e.g. by caching strings via
+     *       {@link ContentCaptureFrameCharSequence#toString()} or copying the frame via
+     *       {@link SharedContentCaptureFrame#copy()}).</li>
+     * </ul>
+     *
+     * @param sessionId The unique identifier of the Content Capture session.
+     * @param frame     The read-locked {@link SharedContentCaptureFrame} containing the committed
+     *                  frame data.
+     *
+     * @see ContentCaptureFrame
+     * @see SharedContentCaptureFrame
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void onContentCaptureFrameAvailable(@NonNull ContentCaptureSessionId sessionId,
+            @NonNull SharedContentCaptureFrame frame) {
+        if (sVerbose) Log.v(TAG, "onContentCaptureFrameAvailable(id=" + sessionId + ")");
     }
 
     /**
@@ -683,6 +915,14 @@ public abstract class ContentCaptureService extends Service {
 
     private void handleFinishSession(int sessionId) {
         mSessionUids.delete(sessionId);
+        // We only react to top level session end events to unmap the corresponding SharedMemory
+        // because child sessions do not get their own SharedMemory. Their end events are handled
+        // by `handleSendEvents`.
+        ContentCaptureDoubleBuffer doubleBuffer = mSharedMemoryDoubleBuffers.get(sessionId);
+        if (doubleBuffer != null) {
+            doubleBuffer.unmap();
+            mSharedMemoryDoubleBuffers.delete(sessionId);
+        }
         flushMetricsForSession(sessionId);
         onDestroyContentCaptureSession(new ContentCaptureSessionId(sessionId));
     }
@@ -766,14 +1006,47 @@ public abstract class ContentCaptureService extends Service {
     }
 
     /**
+     * Checks if the given {@code uid} owns the session associated with the sessionId.
+     *
+     * @param sessionId the session ID to check.
+     * @param uid       the calling UID.
+     * @return true if the UID owns the session, false otherwise.
+     */
+    private boolean handleIsRightCallerFor(int sessionId, int uid) {
+        if (mSessionUids.indexOfKey(sessionId) < 0) {
+            if (sVerbose) {
+                Log.v(TAG, "handleIsRightCallerFor(session=" + sessionId + "): no session for "
+                        + sessionId + ": " + mSessionUids);
+            }
+            // Just ignore, as the session could have been finished already
+            return false;
+        }
+        final int rightUid = mSessionUids.get(sessionId);
+        if (rightUid != uid) {
+            Log.e(TAG, "invalid call from UID " + uid + ": session " + sessionId
+                    + " belongs to " + rightUid);
+            long now = System.currentTimeMillis();
+            if (now - mLastCallerMismatchLog > mCallerMismatchTimeout) {
+                FrameworkStatsLog.write(
+                        FrameworkStatsLog.CONTENT_CAPTURE_CALLER_MISMATCH_REPORTED,
+                        getPackageManager().getNameForUid(rightUid),
+                        getPackageManager().getNameForUid(uid));
+                mLastCallerMismatchLog = now;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Sends the state of the {@link ContentCaptureManager} in the client app.
      *
      * @param clientReceiver receiver in the client app.
      * @param sessionState state of the session
      * @param binder handle to the {@code IContentCaptureDirectManager} object that resides in the
      * service.
-     * @hide
      */
+    @Hide
     public static void setClientState(@NonNull IResultReceiver clientReceiver,
             int sessionState, @Nullable IBinder binder) {
         try {
@@ -852,9 +1125,8 @@ public abstract class ContentCaptureService extends Service {
 
     /**
      * Container for metrics that are batched before being flushed.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class PendingMetrics {
         private final FlushMetrics metrics = new FlushMetrics();

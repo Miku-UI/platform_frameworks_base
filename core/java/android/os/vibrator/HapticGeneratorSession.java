@@ -19,6 +19,7 @@ package android.os.vibrator;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
@@ -42,8 +43,6 @@ import com.android.internal.util.Preconditions;
  *
  * <p>The session must be closed via the {@link #close()} method when it is no longer needed to
  * release system resources.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_HAPTIC_PCM_GENERATION)
 @SystemApi
@@ -133,8 +132,8 @@ public final class HapticGeneratorSession implements AutoCloseable {
          * Validates this configuration for the haptic generator.
          *
          * Throws IllegalArgumentException if the format is invalid.
-         * @hide
          */
+        @Hide
         public void validate() {
             Preconditions.checkArgumentPositive(mAudioFormat.getSampleRate(),
                     "Sample rate must be greater than zero.");
@@ -148,7 +147,7 @@ public final class HapticGeneratorSession implements AutoCloseable {
         }
     }
 
-    /** @hide */
+    @Hide
     public HapticGeneratorSession(@NonNull IHapticGeneratorSession session) {
         this.mSession = session;
     }

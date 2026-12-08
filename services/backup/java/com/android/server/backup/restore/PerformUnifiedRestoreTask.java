@@ -17,12 +17,12 @@
 package com.android.server.backup.restore;
 
 import static android.app.backup.BackupAnnotations.OperationType.RESTORE;
+import static android.content.pm.Flags.enablePendingRestoreShortcutSyncSuppression;
 
 import static com.android.server.backup.BackupManagerService.DEBUG;
 import static com.android.server.backup.BackupManagerService.TAG;
 import static com.android.server.backup.UserBackupManagerService.KEY_WIDGET_STATE;
 import static com.android.server.backup.UserBackupManagerService.PACKAGE_MANAGER_SENTINEL;
-import static com.android.server.backup.UserBackupManagerService.SETTINGS_PACKAGE;
 import static com.android.server.backup.internal.BackupHandler.MSG_BACKUP_RESTORE_STEP;
 import static com.android.server.backup.internal.BackupHandler.MSG_RESTORE_OPERATION_TIMEOUT;
 import static com.android.server.backup.internal.BackupHandler.MSG_RESTORE_SESSION_TIMEOUT;
@@ -31,8 +31,6 @@ import static com.android.server.pm.PackageManagerService.PLATFORM_PACKAGE_NAME;
 import android.annotation.Nullable;
 import android.app.ApplicationThreadConstants;
 import android.app.IBackupAgent;
-import android.app.job.JobInfo;
-import android.app.job.JobScheduler;
 import android.app.backup.BackupDataInput;
 import android.app.backup.BackupDataOutput;
 import android.app.backup.BackupManagerMonitor;
@@ -40,6 +38,8 @@ import android.app.backup.BackupTransport;
 import android.app.backup.IBackupManagerMonitor;
 import android.app.backup.IRestoreObserver;
 import android.app.backup.RestoreDescription;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
@@ -47,6 +47,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.PackageManagerInternal;
+import android.content.pm.ShortcutServiceInternal;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
@@ -80,6 +81,7 @@ import com.android.server.backup.internal.OnTaskFinishedListener;
 import com.android.server.backup.transport.BackupTransportClient;
 import com.android.server.backup.transport.TransportConnection;
 import com.android.server.backup.utils.BackupEligibilityRules;
+import com.android.server.backup.utils.BackupManagerMonitorDumpsysUtils;
 import com.android.server.backup.utils.BackupManagerMonitorEventSender;
 
 import libcore.io.IoUtils;
@@ -131,7 +133,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
     private PackageInfo mTargetPackage;
 
     // In all cases, the calculated list of packages that we are trying to restore
-    private List<PackageInfo> mAcceptSet;
+    private List<PackageInfo> mAcceptedPackages;
 
     // Our bookkeeping about the ancestral dataset
     private PackageManagerBackupAgent mPmAgent;
@@ -153,6 +155,9 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
 
     // When did we start?
     private long mStartRealtime;
+
+    // Track the size of the most recently restored package for BMM events
+    private long mRestoredPackageSize;
 
     // State machine progress
     private UnifiedRestoreState mState;
@@ -246,8 +251,8 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
 
         if (targetPackage != null) {
             // Single package restore
-            mAcceptSet = new ArrayList<>();
-            mAcceptSet.add(targetPackage);
+            mAcceptedPackages = new ArrayList<>();
+            mAcceptedPackages.add(targetPackage);
         } else {
             // Everything possible, or a target set
             if (filterSet == null) {
@@ -261,26 +266,12 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                 Slog.i(TAG, "Full restore; asking about " + filterSet.length + " apps");
             }
 
-            mAcceptSet = new ArrayList<>(filterSet.length);
+            mAcceptedPackages = new ArrayList<>(filterSet.length);
 
-            // Pro tem, we insist on moving the settings provider package to last place.
-            // Keep track of whether it's in the list, and bump it down if so.  We also
-            // want to do the system package itself first if it's called for.
-            boolean hasSystem = false;
-            boolean hasSettings = false;
             for (int i = 0; i < filterSet.length; i++) {
                 try {
                     PackageManager pm = backupManagerService.getPackageManager();
                     PackageInfo info = pm.getPackageInfoAsUser(filterSet[i], 0, mUserId);
-                    if (PLATFORM_PACKAGE_NAME.equals(info.packageName)) {
-                        hasSystem = true;
-                        continue;
-                    }
-                    if (SETTINGS_PACKAGE.equals(info.packageName)) {
-                        hasSettings = true;
-                        continue;
-                    }
-
                     ApplicationInfo applicationInfo = info.applicationInfo;
                     if (backupEligibilityRules.appIsEligibleForBackup(applicationInfo)) {
                         if (Flags.enableSkippingRestoreLaunchedApps()
@@ -289,38 +280,17 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                             continue;
                         }
 
-                        mAcceptSet.add(info);
+                        mAcceptedPackages.add(info);
                     }
                 } catch (NameNotFoundException e) {
                     // requested package name doesn't exist; ignore it
                 }
             }
-            if (hasSystem) {
-                try {
-                    mAcceptSet.add(
-                            0,
-                            backupManagerService
-                                    .getPackageManager()
-                                    .getPackageInfoAsUser(PLATFORM_PACKAGE_NAME, 0, mUserId));
-                } catch (NameNotFoundException e) {
-                    // won't happen; we know a priori that it's valid
-                }
-            }
-            if (hasSettings) {
-                try {
-                    mAcceptSet.add(
-                            backupManagerService
-                                    .getPackageManager()
-                                    .getPackageInfoAsUser(SETTINGS_PACKAGE, 0, mUserId));
-                } catch (NameNotFoundException e) {
-                    // this one is always valid too
-                }
-            }
         }
 
         if (DEBUG) {
-            Slog.v(TAG, "Restore; accept set size is " + mAcceptSet.size());
-            for (PackageInfo info : mAcceptSet) {
+            Slog.v(TAG, "Restore; accept set size is " + mAcceptedPackages.size());
+            for (PackageInfo info : mAcceptedPackages) {
                 Slog.v(TAG, "   " + info.packageName);
             }
         }
@@ -417,7 +387,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
 
     // state INITIAL : set up for the restore and read the metadata if necessary
     private void startRestore() {
-        sendStartRestore(mAcceptSet.size());
+        sendStartRestore(mAcceptedPackages.size());
 
         try {
             String transportDirName =
@@ -428,9 +398,9 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             // Fetch the current metadata from the dataset first
             PackageInfo pmPackage = new PackageInfo();
             pmPackage.packageName = PACKAGE_MANAGER_SENTINEL;
-            mAcceptSet.add(0, pmPackage);
+            mAcceptedPackages.add(0, pmPackage);
 
-            PackageInfo[] packages = mAcceptSet.toArray(new PackageInfo[0]);
+            PackageInfo[] packages = mAcceptedPackages.toArray(new PackageInfo[0]);
 
             BackupTransportClient transport =
                     mTransportConnection.connectOrThrow("PerformUnifiedRestoreTask.startRestore()");
@@ -442,7 +412,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             }
 
             if (Flags.enableIncreasedBmmLoggingForRestoreAtInstall()) {
-                for (PackageInfo info : mAcceptSet) {
+                for (PackageInfo info : mAcceptedPackages) {
                     mBackupManagerMonitorEventSender.monitorEvent(
                             BackupManagerMonitor.LOG_EVENT_ID_PACKAGE_ACCEPTED_FOR_RESTORE, info,
                             BackupManagerMonitor.LOG_EVENT_CATEGORY_BACKUP_MANAGER_POLICY,
@@ -453,6 +423,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             // If we're starting a full-system restore, set up to begin widget ID remapping
             if (mIsSystemRestore) {
                 AppWidgetBackupBridge.systemRestoreStarting(mUserId);
+                notifyShortcutServiceForSystemRestore();
                 Bundle monitoringExtras = addRestoreOperationTypeToEvent(/* extras= */ null);
                 mBackupManagerMonitorEventSender.monitorEvent(
                         BackupManagerMonitor.LOG_EVENT_ID_START_SYSTEM_RESTORE,
@@ -557,8 +528,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             }
 
             // Success; cache the metadata and continue as expected with the
-            // next state already enqueued
-
+            // next state already enqueued.
         } catch (Exception e) {
             // If we lost the transport at any time, halt
             Slog.e(TAG, "Unable to contact transport for restore: " + e.getMessage());
@@ -903,6 +873,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             // We have the data from the transport. Now we extract and strip
             // any per-package metadata (typically widget-related information)
             // if appropriate
+            mRestoredPackageSize = downloadFile.length();
             if (staging) {
                 stage.close();
                 stage =
@@ -1003,6 +974,11 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             final String key = in.getKey();
             final int size = in.getDataSize();
 
+            if (size < 0) {
+                Slog.e(TAG, "Invalid data size " + size + " for key " + key + ", skipping");
+                continue;
+            }
+
             if (excludedKeysForPackage != null && excludedKeysForPackage.contains(key)) {
                 Slog.i(TAG, "Skipping blocked key " + key);
                 in.skipEntityData();
@@ -1070,9 +1046,19 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
     }
 
     // state RESTORE_FINISHED : provide the "no more data" signpost callback at the end
-    private void restoreFinished() {
+    @VisibleForTesting
+    void restoreFinished() {
         Slog.d(TAG, "restoreFinished packageName=" + mCurrentPackage.packageName);
+
+        if (Flags.enableSkipRestoreFinishedWhenNullAgent() && mAgent == null) {
+            Slog.d(TAG, "No agent to finalize restore for " + mCurrentPackage.packageName);
+            keyValueAgentCleanup();
+            executeNextState(UnifiedRestoreState.RUNNING_QUEUE);
+            return;
+        }
+
         try {
+
             long restoreAgentFinishedTimeoutMillis =
                     mAgentTimeoutParameters.getRestoreAgentFinishedTimeoutMillis();
             backupManagerService.prepareOperationTimeout(
@@ -1131,12 +1117,9 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                             backupManagerService,
                             mOperationStorage,
                             /* monitorTask= */ this,
-                            /* observer= */ null,
                             mBackupManagerMonitorEventSender.getMonitor(),
                             mCurrentPackage,
-                            /* allowApks= */ false,
                             mEphemeralOpToken,
-                            /* isAdbRestore= */ false,
                             mBackupEligibilityRules);
             mEngineThread = new FullRestoreEngineThread(mEngine, mEnginePipes[0]);
 
@@ -1160,6 +1143,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
             try {
                 BackupTransportClient transport =
                         mTransportConnection.connectOrThrow(callerLogString);
+                long totalSize = 0;
                 while (status == BackupTransport.TRANSPORT_OK) {
                     // have the transport write some of the restoring data to us
                     int result = transport.getNextFullRestoreDataChunk(tWriteEnd);
@@ -1169,6 +1153,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                         if (DEBUG) {
                             Slog.v(TAG, "  <- transport provided chunk size " + result);
                         }
+                        totalSize += result;
                         if (result > bufferSize) {
                             bufferSize = result;
                             buffer = new byte[bufferSize];
@@ -1191,6 +1176,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                                             + mCurrentPackage.packageName);
                         }
                         status = BackupTransport.TRANSPORT_OK;
+                        mRestoredPackageSize = totalSize;
                         break;
                     } else {
                         // Transport reported some sort of failure; the fall-through
@@ -1296,6 +1282,7 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                     // Schedule the next state based on the nature of our failure
                     if (status == BackupTransport.TRANSPORT_ERROR) {
                         nextState = UnifiedRestoreState.FINAL;
+                        mStatus = status;
                     } else {
                         nextState = UnifiedRestoreState.RUNNING_QUEUE;
                     }
@@ -1387,6 +1374,8 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
         if (mIsSystemRestore) {
             // Kick off any work that may be needed regarding app widget restores
             AppWidgetBackupBridge.systemRestoreFinished(mUserId);
+
+            notifyShortcutServiceForSystemRestoreFinished();
         }
 
         // If this was a full-system restore, record the ancestral
@@ -1489,6 +1478,8 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
         // The caller is responsible for reestablishing the state machine; our
         // responsibility here is to clear the decks for whatever comes next.
         backupManagerService.getBackupHandler().removeMessages(MSG_RESTORE_OPERATION_TIMEOUT, this);
+
+        notifyShortcutServiceForPackageRestoreFinished();
     }
 
     @Override
@@ -1526,6 +1517,11 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                 // app in the queue.
                 int size = (int) mBackupDataName.length();
                 Bundle monitoringExtras = addRestoreOperationTypeToEvent(/* extras= */ null);
+                if (Flags.logPackageSizeDuringBackupAndRestore()) {
+                    monitoringExtras.putLong(
+                            BackupManagerMonitorDumpsysUtils.EXTRA_LOG_EVENT_PACKAGE_SIZE,
+                            mRestoredPackageSize);
+                }
                 mBackupManagerMonitorEventSender.monitorEvent(
                         BackupManagerMonitor.LOG_EVENT_ID_PACKAGE_RESTORE_FINISHED,
                         mCurrentPackage,
@@ -1615,6 +1611,16 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
     @VisibleForTesting
     void initiateOneRestoreForTesting(PackageInfo app, long appVersionCode) {
         initiateOneRestore(app, appVersionCode);
+    }
+
+    @VisibleForTesting
+    void setCurrentPackageForTesting(PackageInfo packageInfo) {
+        mCurrentPackage = packageInfo;
+    }
+
+    @VisibleForTesting
+    List<PackageInfo> getAcceptedPackagesForTesting() {
+        return mAcceptedPackages;
     }
 
     // restore observer support
@@ -1823,6 +1829,57 @@ public class PerformUnifiedRestoreTask implements BackupRestoreTask {
                     packageNames, RESTORE);
         } catch (RemoteException e) {
             Slog.i(TAG, "Failed to retrieve restricted mode packages from transport");
+        }
+    }
+
+    /**
+     * Pass the list of all packages queued for restore to the ShortcutService.
+     * This allows the service to suppress shortcut synchronizations for these
+     * packages during the restore process, preventing listeners (like Launcher)
+     * from syncing incomplete shortcut states while the data is actively being rewritten.
+     */
+    @VisibleForTesting
+    void notifyShortcutServiceForSystemRestore() {
+        if (!mIsSystemRestore || !enablePendingRestoreShortcutSyncSuppression()
+                || mAcceptedPackages == null) {
+            return;
+        }
+        ShortcutServiceInternal shortcutService =
+                LocalServices.getService(ShortcutServiceInternal.class);
+        if (shortcutService != null) {
+            List<String> acceptedPackageNames =
+                    new ArrayList<>(mAcceptedPackages.size());
+            for (PackageInfo info : mAcceptedPackages) {
+                if (info.packageName != null
+                        && !PACKAGE_MANAGER_SENTINEL.equals(info.packageName)) {
+                    acceptedPackageNames.add(info.packageName);
+                }
+            }
+            shortcutService.systemRestoreStarting(acceptedPackageNames, mUserId);
+        }
+    }
+
+    @VisibleForTesting
+    void notifyShortcutServiceForSystemRestoreFinished() {
+        if (enablePendingRestoreShortcutSyncSuppression()) {
+            ShortcutServiceInternal shortcutService =
+                    LocalServices.getService(ShortcutServiceInternal.class);
+            if (shortcutService != null) {
+                shortcutService.systemRestoreFinished(mUserId);
+            }
+        }
+    }
+
+    @VisibleForTesting
+    void notifyShortcutServiceForPackageRestoreFinished() {
+        if (!mIsSystemRestore || !enablePendingRestoreShortcutSyncSuppression()
+                || mCurrentPackage == null || mCurrentPackage.packageName == null) {
+            return;
+        }
+        ShortcutServiceInternal shortcutService =
+                LocalServices.getService(ShortcutServiceInternal.class);
+        if (shortcutService != null) {
+            shortcutService.packageRestoreFinished(mCurrentPackage.packageName, mUserId);
         }
     }
 }

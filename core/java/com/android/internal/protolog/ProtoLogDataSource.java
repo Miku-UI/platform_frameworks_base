@@ -28,7 +28,7 @@ import static android.internal.perfetto.protos.ProtologConfig.ProtoLogGroup.LOG_
 import android.annotation.CallSuper;
 import android.annotation.NonNull;
 import android.internal.perfetto.protos.DataSourceConfigOuterClass.DataSourceConfig;
-import android.internal.perfetto.protos.ProtologCommon;
+import android.internal.perfetto.protos.ProtologConfig;
 import android.tracing.perfetto.CreateIncrementalStateArgs;
 import android.tracing.perfetto.CreateTlsStateArgs;
 import android.tracing.perfetto.DataSource;
@@ -260,6 +260,21 @@ public class ProtoLogDataSource extends DataSource<ProtoLogDataSource.Instance,
         public Set<String> getGroupTagsWithOverriddenConfigs() {
             return mGroupConfigs.keySet();
         }
+
+        /**
+         * Parse ProtoLogConfig from serialized bytes.
+         */
+        public static ProtoLogConfig parseFrom(byte[] configBytes) throws IOException {
+            ProtoInputStream configStream =
+                    new ProtoInputStream(new java.io.ByteArrayInputStream(configBytes));
+            ProtoLogConfig config = null;
+            while (configStream.nextField() != ProtoInputStream.NO_MORE_FIELDS) {
+                if (configStream.getFieldNumber() == (int) DataSourceConfig.PROTOLOG_CONFIG) {
+                    config = readProtoLogConfig(configStream);
+                }
+            }
+            return config != null ? config : ProtoLogConfig.DEFAULT;
+        }
     }
 
     public static class GroupConfig {
@@ -272,7 +287,7 @@ public class ProtoLogDataSource extends DataSource<ProtoLogDataSource.Instance,
         }
     }
 
-    private ProtoLogConfig readProtoLogConfig(ProtoInputStream configStream)
+    private static ProtoLogConfig readProtoLogConfig(ProtoInputStream configStream)
             throws IOException {
         final long config_token = configStream.start(DataSourceConfig.PROTOLOG_CONFIG);
 
@@ -348,14 +363,14 @@ public class ProtoLogDataSource extends DataSource<ProtoLogDataSource.Instance,
         return new ProtoLogConfig(defaultLogFromLevel, groupConfigs);
     }
 
-    private LogLevel logLevelFromInt(int logFromInt) {
+    private static LogLevel logLevelFromInt(int logFromInt) {
         return switch (logFromInt) {
-            case (ProtologCommon.PROTOLOG_LEVEL_DEBUG) -> LogLevel.DEBUG;
-            case (ProtologCommon.PROTOLOG_LEVEL_VERBOSE) -> LogLevel.VERBOSE;
-            case (ProtologCommon.PROTOLOG_LEVEL_INFO) -> LogLevel.INFO;
-            case (ProtologCommon.PROTOLOG_LEVEL_WARN) -> LogLevel.WARN;
-            case (ProtologCommon.PROTOLOG_LEVEL_ERROR) -> LogLevel.ERROR;
-            case (ProtologCommon.PROTOLOG_LEVEL_WTF) -> LogLevel.WTF;
+            case (ProtologConfig.PROTOLOG_LEVEL_DEBUG) -> LogLevel.DEBUG;
+            case (ProtologConfig.PROTOLOG_LEVEL_VERBOSE) -> LogLevel.VERBOSE;
+            case (ProtologConfig.PROTOLOG_LEVEL_INFO) -> LogLevel.INFO;
+            case (ProtologConfig.PROTOLOG_LEVEL_WARN) -> LogLevel.WARN;
+            case (ProtologConfig.PROTOLOG_LEVEL_ERROR) -> LogLevel.ERROR;
+            case (ProtologConfig.PROTOLOG_LEVEL_WTF) -> LogLevel.WTF;
             default -> throw new RuntimeException("Unhandled log level");
         };
     }

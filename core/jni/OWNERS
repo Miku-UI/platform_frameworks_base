@@ -62,7 +62,7 @@ per-file android_security_* = file:/core/java/android/security/OWNERS
 per-file *Zygote* = file:/ZYGOTE_OWNERS
 per-file core_jni_helpers.* = file:/ZYGOTE_OWNERS
 per-file fd_utils.* = file:/ZYGOTE_OWNERS
-per-file Android.bp = file:platform/build/soong:/OWNERS #{LAST_RESORT_SUGGESTION}
+per-file Android.bp = file:platform/build/soong:/OWNERS_lastresort
 per-file android_animation_* = file:/core/java/android/animation/OWNERS
 per-file android_app_admin_* = file:/core/java/android/app/admin/OWNERS
 per-file android_hardware_Usb* = file:/services/usb/OWNERS
@@ -92,6 +92,7 @@ per-file android_text_* = file:/core/java/android/text/OWNERS
 per-file Android.bp = file:/graphics/java/android/graphics/OWNERS
 per-file AndroidRuntime.cpp = file:/graphics/java/android/graphics/OWNERS
 per-file AndroidRuntime.cpp = file:platform/art:main:/OWNERS
+per-file AndroidRuntime.cpp = file:/ZYGOTE_OWNERS
 # Although marked "view" this is mostly graphics stuff
 per-file android_view_* = file:/graphics/java/android/graphics/OWNERS
 # File used for Android Studio layoutlib
@@ -138,3 +139,6 @@ per-file android_util_Process* = file:/PERFORMANCE_OWNERS
 # Memory statistics
 per-file com_android_internal_os_KernelAllocationStats.cpp = set noparent
 per-file com_android_internal_os_KernelAllocationStats.cpp = file:/MEMORY_OWNERS
+
+# MemoryBudgetManager
+per-file *MemoryBudget* = file:/MEMORY_BUDGET_OWNERS

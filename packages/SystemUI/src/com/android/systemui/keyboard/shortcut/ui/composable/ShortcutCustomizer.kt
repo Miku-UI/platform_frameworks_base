@@ -115,7 +115,7 @@ private fun DialogSurface(content: @Composable () -> Unit) {
 
 @Composable
 private fun AddShortcutDialog(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     uiState: ShortcutCustomizationUiState.AddShortcutDialog,
     onShortcutKeyCombinationSelected: (KeyEvent) -> Boolean,
     onCancel: () -> Unit,
@@ -158,7 +158,7 @@ private fun AddShortcutDialog(
 
 @Composable
 private fun DeleteShortcutDialog(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     onCancel: () -> Unit,
     onConfirmDeleteShortcut: () -> Unit,
 ) {
@@ -176,7 +176,7 @@ private fun DeleteShortcutDialog(
 
 @Composable
 private fun ResetShortcutDialog(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     onCancel: () -> Unit,
     onConfirmResetShortcut: () -> Unit,
 ) {
@@ -194,7 +194,7 @@ private fun ResetShortcutDialog(
 
 @Composable
 private fun ConfirmationDialog(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     title: String,
     description: String,
     confirmButtonText: String,
@@ -446,7 +446,7 @@ private fun Description(text: String) {
 
 @Composable
 private fun PromptShortcutModifier(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     defaultModifierKey: ShortcutKey.Icon.ResIdIcon,
 ) {
     Row(
@@ -518,25 +518,30 @@ private fun OutlinedInputField(
     modifier: Modifier = Modifier,
     contentDescription: String,
 ) {
-    OutlinedTextField(
-        value = "",
-        onValueChange = {},
-        placeholder = if (content == null) placeholder else null,
-        prefix = content,
-        singleLine = true,
-        modifier =
-            modifier.semantics(mergeDescendants = true) {
-                this.contentDescription = contentDescription
-            },
-        trailingIcon = trailingIcon,
-        colors =
-            OutlinedTextFieldDefaults.colors()
-                .copy(
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outline,
-                    errorIndicatorColor = MaterialTheme.colorScheme.error,
-                ),
-        shape = RoundedCornerShape(50.dp),
-        isError = isError,
-    )
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        OutlinedTextField(
+            value = "",
+            onValueChange = {},
+            placeholder = if (content == null) placeholder else null,
+            singleLine = true,
+            modifier =
+                Modifier.matchParentSize().semantics(mergeDescendants = true) {
+                    this.contentDescription = contentDescription
+                    this.liveRegion = LiveRegionMode.Polite
+                },
+            trailingIcon = trailingIcon,
+            colors =
+                OutlinedTextFieldDefaults.colors()
+                    .copy(
+                        focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outline,
+                        errorIndicatorColor = MaterialTheme.colorScheme.error,
+                    ),
+            shape = RoundedCornerShape(50.dp),
+            isError = isError,
+        )
+        if (content != null) {
+            Box(modifier = Modifier.padding(start = 16.dp)) { content() }
+        }
+    }
 }

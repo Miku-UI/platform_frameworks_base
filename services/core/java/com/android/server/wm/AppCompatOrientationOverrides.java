@@ -26,18 +26,21 @@ import static android.content.pm.ActivityInfo.OVERRIDE_UNDEFINED_ORIENTATION_TO_
 import static android.content.pm.ActivityInfo.OVERRIDE_UNDEFINED_ORIENTATION_TO_PORTRAIT;
 import static android.content.pm.ActivityInfo.OVERRIDE_USE_DISPLAY_LANDSCAPE_NATURAL_ORIENTATION;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-import static android.internal.perfetto.protos.Windowmanagerservice.ActivityRecordProto.SHOULD_IGNORE_ORIENTATION_REQUEST_LOOP;
 import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_DISPLAY_ORIENTATION_OVERRIDE;
 import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_IGNORING_ORIENTATION_REQUEST_WHEN_LOOP_DETECTED;
 import static android.view.WindowManager.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE;
 import static android.view.WindowManager.PROPERTY_COMPAT_IGNORE_REQUESTED_ORIENTATION;
 
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ActivityRecordProto.SHOULD_IGNORE_ORIENTATION_REQUEST_LOOP;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_ATM;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLASS_NAME;
 import static com.android.server.wm.AppCompatUtils.asLazy;
 import static com.android.server.wm.AppCompatUtils.isChangeEnabled;
 
 import android.annotation.NonNull;
+import android.compat.annotation.ChangeId;
+import android.compat.annotation.Disabled;
+import android.compat.annotation.Overridable;
 import android.util.proto.ProtoOutputStream;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -54,6 +57,15 @@ class AppCompatOrientationOverrides {
 
     private static final String TAG = TAG_WITH_CLASS_NAME
             ? "AppCompatOrientationOverrides" : TAG_ATM;
+
+    /**
+     * Opts an activity out of the fixed-orientation restriction under universal resizability,
+     * allowing it to retain its requested fixed orientation while preserving overall resizability.
+     */
+    @ChangeId
+    @Disabled
+    @Overridable
+    static final long OVERRIDE_OPT_OUT_UNIVERSAL_RESIZABLE_ORIENTATION = 534613655L;
 
     @NonNull
     private final ActivityRecord mActivityRecord;
@@ -209,6 +221,8 @@ class AppCompatOrientationOverrides {
         final boolean mIsOverrideAnyOrientationEnabled;
         // Corresponds to OVERRIDE_LANDSCAPE_ORIENTATION_TO_REVERSE_LANDSCAPE
         final boolean mIsOverrideToReverseLandscapeOrientationEnabled;
+        // Corresponds to OVERRIDE_OPT_OUT_UNIVERSAL_RESIZABLE_ORIENTATION
+        final boolean mIsOptOutUniversalResizableOrientationEnabled;
 
         private boolean mIsRelaunchingAfterRequestedOrientationChanged;
 
@@ -238,6 +252,8 @@ class AppCompatOrientationOverrides {
                     activityRecord.info.isChangeEnabled(OVERRIDE_ANY_ORIENTATION);
             mIsOverrideToReverseLandscapeOrientationEnabled = activityRecord.info
                     .isChangeEnabled(OVERRIDE_LANDSCAPE_ORIENTATION_TO_REVERSE_LANDSCAPE);
+            mIsOptOutUniversalResizableOrientationEnabled = activityRecord.info
+                    .isChangeEnabled(OVERRIDE_OPT_OUT_UNIVERSAL_RESIZABLE_ORIENTATION);
         }
 
         /**

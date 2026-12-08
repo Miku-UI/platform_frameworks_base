@@ -22,6 +22,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_MAGNIFI
 import static android.view.WindowManager.LayoutParams.TYPE_MAGNIFICATION_OVERLAY;
 
 import android.accessibilityservice.AccessibilityTrace;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -43,6 +44,7 @@ import android.view.InputEvent;
 import android.view.InputFilter;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.WindowManagerPolicyConstants;
 import android.view.accessibility.AccessibilityEvent;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -58,7 +60,6 @@ import com.android.server.accessibility.magnification.MagnificationKeyHandler;
 import com.android.server.accessibility.magnification.WindowMagnificationGestureHandler;
 import com.android.server.accessibility.magnification.WindowMagnificationPromptController;
 import com.android.server.input.InputManagerInternal;
-import com.android.server.policy.WindowManagerPolicy;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -124,20 +125,20 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
     static final int FLAG_FEATURE_INJECT_MOTION_EVENTS = 0x00000010;
 
     /**
-     * Flag for enabling the feature to control the screen magnifier. If
+     * Flag for enabling the feature to control screen magnification. If
      * {@link #FLAG_FEATURE_MAGNIFICATION_SINGLE_FINGER_TRIPLE_TAP} is set this flag is ignored
-     * as the screen magnifier feature performs a super set of the work
+     * as the screen magnification feature performs a super set of the work
      * performed by this feature.
      *
      * @see #setUserAndEnabledFeatures(int, int)
      */
-    static final int FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER = 0x00000020;
+    static final int FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION = 0x00000020;
 
     /**
-     * Flag for enabling the feature to trigger the screen magnifier
+     * Flag for enabling the feature to trigger screen magnification
      * from another on-device interaction.
      */
-    static final int FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER = 0x00000040;
+    static final int FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION = 0x00000040;
 
     /**
      * Flag for dispatching double tap and double tap and hold to the service.
@@ -177,16 +178,24 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
      */
     static final int FLAG_FEATURE_MOUSE_KEYS = 0x00002000;
 
+    /**
+     * Flag for enabling the Accessibility gamepad mouse feature.
+     *
+     * @see #setUserAndEnabledFeatures(int, int)
+     */
+    static final int FLAG_FEATURE_GAMEPAD_MOUSE = 0x00004000;
+
     static final int FEATURES_AFFECTING_MOTION_EVENTS =
             FLAG_FEATURE_INJECT_MOTION_EVENTS
                     | FLAG_FEATURE_AUTOCLICK
                     | FLAG_FEATURE_TOUCH_EXPLORATION
                     | FLAG_FEATURE_MAGNIFICATION_SINGLE_FINGER_TRIPLE_TAP
-                    | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER
+                    | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION
                     | FLAG_SERVICE_HANDLES_DOUBLE_TAP
                     | FLAG_REQUEST_MULTI_FINGER_GESTURES
                     | FLAG_REQUEST_2_FINGER_PASSTHROUGH
-                    | FLAG_FEATURE_INTERCEPT_GENERIC_MOTION_EVENTS;
+                    | FLAG_FEATURE_INTERCEPT_GENERIC_MOTION_EVENTS
+                    | FLAG_FEATURE_GAMEPAD_MOUSE;
 
     private final Context mContext;
 
@@ -212,6 +221,8 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
 
     private MouseKeysInterceptor mMouseKeysInterceptor;
 
+    private GamepadMouseInterceptor mGamepadMouseInterceptor;
+
     private MagnificationKeyHandler mMagnificationKeyHandler;
 
     private boolean mInstalled;
@@ -228,6 +239,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
 
     // State tracking for generic MotionEvents is display-agnostic so we only need one.
     private GenericMotionEventStreamState mGenericMotionEventStreamState;
+    private GamepadJoystickEventStreamState mGamepadJoystickEventStreamState;
     private int mCombinedGenericMotionEventSources = 0;
     private int mCombinedMotionEventObservedSources = 0;
 
@@ -241,11 +253,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
      * if a new device becomes active.
      */
     private MotionEvent mLastActiveDeviceMotionEvent = null;
+    private long mLastDispatchedTouchDownTimeNanos = -1;
+    private final SparseBooleanArray mPreemptedDeviceIds = new SparseBooleanArray();
 
     @Nullable
     private final AccessibilityInputDebugger mInputDebugger;
 
-    private static MotionEvent cancelMotion(MotionEvent event) {
+    private MotionEvent cancelMotion(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_CANCEL
                 || event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT
                 || event.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -262,6 +276,16 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         AccessibilityMotionEventBuilder builder = AccessibilityMotionEventBuilder.fromBaseEvent(
                         event)
                 .setAction(action);
+
+        if (Flags.fixStuckPointersOnReconfig()) {
+            final long targetDownTimeNanos = (mLastDispatchedTouchDownTimeNanos != -1)
+                    ? mLastDispatchedTouchDownTimeNanos
+                    : event.getDownTimeNanos();
+            final long targetEventTimeNanos = Math.max(SystemClock.uptimeMillis() * 1_000_000L,
+                    targetDownTimeNanos);
+            builder.setDownTimeNanos(targetDownTimeNanos)
+                    .setEventTimeNanos(targetEventTimeNanos);
+        }
 
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
             // When cancelling a POINTER_UP event, the pointer that went up is excluded from the
@@ -367,6 +391,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
 
     @Override
     public void sendInputEvent(InputEvent event, int policyFlags) {
+        if (event instanceof MotionEvent motion) {
+            if (motion.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                    && mLastActiveDeviceMotionEvent != null
+                    && motion.getDeviceId() == mLastActiveDeviceMotionEvent.getDeviceId()) {
+                mLastDispatchedTouchDownTimeNanos = motion.getDownTimeNanos();
+            }
+        }
         if (mInputDebugger != null) {
             mInputDebugger.onSendEvent(event);
         }
@@ -381,9 +412,14 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
     }
 
     private void onInputEventInternal(InputEvent event, int policyFlags) {
-        final int displayId = event.getDisplayId();
-        if (mEventHandler.size() == 0 || (Flags.ignoreInputEventsFromDisplayWithoutHandler()
-                && displayId != Display.INVALID_DISPLAY && mEventHandler.get(displayId) == null)) {
+        final int displayIdForEventStream;
+        if (Flags.keyEventStreamUseDefaultDisplayId() && event instanceof KeyEvent) {
+            displayIdForEventStream = Display.DEFAULT_DISPLAY;
+        } else {
+            displayIdForEventStream = event.getDisplayId();
+        }
+        if (mEventHandler.size() == 0 || (displayIdForEventStream != Display.INVALID_DISPLAY
+                && mEventHandler.get(displayIdForEventStream) == null)) {
             if (DEBUG) Slog.d(TAG, "No mEventHandler for event " + event);
             super.onInputEvent(event, policyFlags);
             return;
@@ -396,16 +432,30 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
 
         final int eventSource = event.getSource();
-        if ((policyFlags & WindowManagerPolicy.FLAG_PASS_TO_USER) == 0) {
-            if (DEBUG) {
-                Slog.d(TAG, "Not processing event " + event);
+        if ((policyFlags & WindowManagerPolicyConstants.FLAG_PASS_TO_USER) == 0) {
+            boolean shouldPassToSuper = true;
+            if (Flags.fixOrphanedEventsBypassingFilter()) {
+                if (event instanceof MotionEvent motionEvent) {
+                    if ((motionEvent.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) {
+                        if (state instanceof TouchScreenEventStreamState touchState) {
+                            if (touchState.mTouchSequenceStarted) {
+                                shouldPassToSuper = false;
+                            }
+                        }
+                    }
+                }
             }
-            super.onInputEvent(event, policyFlags);
-            return;
+            if (shouldPassToSuper) {
+                if (DEBUG) {
+                    Slog.d(TAG, "Not processing event " + event);
+                }
+                super.onInputEvent(event, policyFlags);
+                return;
+            }
         }
 
         if (state.updateInputSource(event.getSource())) {
-            clearEventStreamHandler(displayId, eventSource);
+            clearEventStreamHandler(displayIdForEventStream, eventSource);
         }
 
         if (!state.inputSourceValid()) {
@@ -442,6 +492,15 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
             if (mGenericMotionEventStreamState.shouldProcessMotionEvent((MotionEvent) event)) {
                 return mGenericMotionEventStreamState;
             }
+            if (com.android.input.flags.Flags.enableGamepadMouse()) {
+                if (mGamepadJoystickEventStreamState == null) {
+                    mGamepadJoystickEventStreamState = new GamepadJoystickEventStreamState();
+                }
+                if (mGamepadJoystickEventStreamState.shouldProcessMotionEvent(
+                        (MotionEvent) event)) {
+                    return mGamepadJoystickEventStreamState;
+                }
+            }
             if (event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
                 EventStreamState touchScreenStreamState = mTouchScreenStreamStates.get(displayId);
                 if (touchScreenStreamState == null) {
@@ -459,7 +518,15 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                 return mouseStreamState;
             }
         } else if (event instanceof KeyEvent) {
-            if (event.isFromSource(InputDevice.SOURCE_KEYBOARD)) {
+            // KeyEvents share a single KeyboardEventStreamState regardless of displayId.
+            final boolean isKeyboard = event.isFromSource(InputDevice.SOURCE_KEYBOARD);
+            final boolean isGamepadOrDpad = event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+                    || event.isFromSource(InputDevice.SOURCE_DPAD);
+            final boolean isGamepadMouseEnabled =
+                    com.android.input.flags.Flags.enableGamepadMouse()
+                            && (mEnabledFeatures & FLAG_FEATURE_GAMEPAD_MOUSE) != 0;
+
+            if (isKeyboard || (isGamepadMouseEnabled && isGamepadOrDpad)) {
                 if (mKeyboardStreamState == null) {
                     mKeyboardStreamState = new KeyboardEventStreamState();
                 }
@@ -476,6 +543,27 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
     }
 
+    private boolean isEventFromCurrentDevice(MotionEvent motion) {
+        if (Flags.fixStuckPointersOnReconfig()) {
+            if (mLastActiveDeviceMotionEvent == null) {
+                // If A11y features are completely disabled, drop subsequent physical events
+                // (like MOVE/UP) since the stream was already cleaned up and we are shutting down.
+                if (mEnabledFeatures == 0) {
+                    return false;
+                }
+                // Otherwise, allow the orphaned event to pass through (to prevent
+                // stuck pointers if we missed the DOWN event on startup/reconfig)
+                // UNLESS the device was explicitly preempted/canceled due to a
+                // device switch.
+                return !mPreemptedDeviceIds.get(motion.getDeviceId(), false);
+            }
+            return mLastActiveDeviceMotionEvent.getDeviceId() == motion.getDeviceId();
+        } else {
+            return mLastActiveDeviceMotionEvent != null
+                    && mLastActiveDeviceMotionEvent.getDeviceId() == motion.getDeviceId();
+        }
+    }
+
     boolean shouldProcessMultiDeviceEvent(InputEvent event, int policyFlags) {
         if (event instanceof MotionEvent motion) {
             if (!motion.isFromSource(SOURCE_CLASS_POINTER) || motion.getAction() == ACTION_SCROLL) {
@@ -488,8 +576,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
             // If the event is from an active device, let it through.
             // If the event is not from an active device, only let it through if it starts a new
             // gesture like ACTION_DOWN or ACTION_HOVER_ENTER
-            final boolean eventIsFromCurrentDevice = mLastActiveDeviceMotionEvent != null
-                    && mLastActiveDeviceMotionEvent.getDeviceId() == motion.getDeviceId();
+            final boolean eventIsFromCurrentDevice = isEventFromCurrentDevice(motion);
             final int actionMasked = motion.getActionMasked();
             switch (actionMasked) {
                 case MotionEvent.ACTION_DOWN,
@@ -500,8 +587,10 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                         // This is a new gesture from a new device. Cancel the existing state
                         // and let this through
                         MotionEvent canceled = cancelMotion(mLastActiveDeviceMotionEvent);
+                        mPreemptedDeviceIds.put(mLastActiveDeviceMotionEvent.getDeviceId(), true);
                         onInputEventInternal(canceled, policyFlags);
                     }
+                    mPreemptedDeviceIds.delete(motion.getDeviceId());
                     updateLastActiveDeviceMotionEvent(motion);
                     return true;
                 }
@@ -518,12 +607,17 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                 case MotionEvent.ACTION_UP,
                      MotionEvent.ACTION_CANCEL,
                      MotionEvent.ACTION_HOVER_EXIT -> {
+                    // We should always remove this device from the preempted set, regardless of
+                    // whether this is the current device, since the physical gesture has finished.
+                    mPreemptedDeviceIds.delete(motion.getDeviceId());
+
                     if (eventIsFromCurrentDevice) {
-                        // This is the last event of the gesture from this device.
+                        // This is the last event of the gesture from this device, so let the event
+                        // pass through.
                         updateLastActiveDeviceMotionEvent(motion);
                         return true;
                     } else {
-                        // Event is from another device
+                        // Event is from another device, so ignore it.
                         return false;
                     }
                 }
@@ -552,8 +646,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                 return;
             }
 
-            final boolean eventIsFromCurrentDevice = mLastActiveDeviceMotionEvent != null
-                    && mLastActiveDeviceMotionEvent.getDeviceId() == motion.getDeviceId();
+            final boolean eventIsFromCurrentDevice = isEventFromCurrentDevice(motion);
 
             final int actionMasked = motion.getActionMasked();
             switch (actionMasked) {
@@ -583,6 +676,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                             mLastActiveDeviceMotionEvent.recycle();
                         }
                         mLastActiveDeviceMotionEvent = null;
+                        mLastDispatchedTouchDownTimeNanos = -1;
                     }
                 }
                 default -> {
@@ -619,9 +713,11 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         if (DEBUG) {
             Slog.d(TAG, "processKeyEvent: " + event);
         }
-        // Since the display id of KeyEvent always would be -1 and there is only one
-        // KeyboardInterceptor for all display, pass KeyEvent to the mEventHandler of
-        // DEFAULT_DISPLAY to handle.
+        // There is one EventStream for all KeyEvents, regardless of the displayId
+        // of the KeyEvent: the stream on DEFAULT_DISPLAY.
+        // If a given feature's KeyEvent handler needs to perform per-display functionality
+        // then it is expected to inspect the displayId of the KeyEvent, and to be robust
+        // to events with displayId = Display.INVALID_DISPLAY.
         mEventHandler.get(Display.DEFAULT_DISPLAY).onKeyEvent(event, policyFlags);
     }
 
@@ -712,9 +808,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void notifyMagnificationShortcutTriggered(int displayId) {
         if (mMagnificationGestureHandler.size() != 0) {
@@ -762,7 +856,11 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
 
         if ((mEnabledFeatures & FLAG_FEATURE_TOUCH_EXPLORATION) != 0) {
-            TouchExplorer explorer = new TouchExplorer(displayContext, mAms);
+            Handler handler = null;
+            if (Flags.inputSharedLooper()) {
+                handler = mHandler;
+            }
+            TouchExplorer explorer = new TouchExplorer(displayContext, mAms, null, handler);
             if ((mEnabledFeatures & FLAG_SERVICE_HANDLES_DOUBLE_TAP) != 0) {
                 explorer.setServiceHandlesDoubleTap(true);
             }
@@ -818,8 +916,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
 
         if ((mEnabledFeatures & FLAG_FEATURE_INJECT_MOTION_EVENTS) != 0) {
+            Looper looper = mContext.getMainLooper();
+            if (Flags.inputSharedLooper()) {
+                looper = mHandler.getLooper();
+            }
+
             MotionEventInjector injector =
-                    new MotionEventInjector(mContext.getMainLooper(), mAms.getTraceManager());
+                    new MotionEventInjector(looper, mAms.getTraceManager());
             addFirstEventHandler(displayId, injector);
             mMotionEventInjectors.put(displayId, injector);
         }
@@ -849,19 +952,26 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
 
         if ((mEnabledFeatures & FLAG_FEATURE_MOUSE_KEYS) != 0) {
             if (mMouseKeysInterceptor == null) {
-                TimeSource systemClockTimeSource = new TimeSource() {
-                    @Override
-                    public long uptimeMillis() {
-                        return SystemClock.uptimeMillis();
-                    }
-                };
                 mMouseKeysInterceptor = new MouseKeysInterceptor(mAms,
                         mContext,
                         Looper.myLooper(),
                         Display.DEFAULT_DISPLAY,
-                        systemClockTimeSource,
+                        SystemClock::uptimeMillis,
                         mUserId);
                 addFirstEventHandler(Display.DEFAULT_DISPLAY, mMouseKeysInterceptor);
+            }
+        }
+
+        if (com.android.input.flags.Flags.enableGamepadMouse()
+                && (mEnabledFeatures & FLAG_FEATURE_GAMEPAD_MOUSE) != 0) {
+            if (mGamepadMouseInterceptor == null) {
+                mGamepadMouseInterceptor = new GamepadMouseInterceptor(mAms,
+                        mContext,
+                        mHandler.getLooper(),
+                        Display.DEFAULT_DISPLAY,
+                        SystemClock::uptimeMillis,
+                        mUserId);
+                addFirstEventHandler(Display.DEFAULT_DISPLAY, mGamepadMouseInterceptor);
             }
         }
 
@@ -880,9 +990,9 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
      *         {@code false} otherwise.
      */
     private boolean isAnyMagnificationEnabled(int enabledFeatures) {
-        return (enabledFeatures & FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER) != 0
+        return (enabledFeatures & FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION) != 0
                 || ((enabledFeatures & FLAG_FEATURE_MAGNIFICATION_SINGLE_FINGER_TRIPLE_TAP) != 0)
-                || ((enabledFeatures & FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER) != 0);
+                || ((enabledFeatures & FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION) != 0);
     }
 
     private boolean isAnyFullScreenMagnificationEnabled() {
@@ -1018,6 +1128,11 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
             mMouseKeysInterceptor = null;
         }
 
+        if (mGamepadMouseInterceptor != null) {
+            mGamepadMouseInterceptor.onDestroy();
+            mGamepadMouseInterceptor = null;
+        }
+
         if (mMagnificationKeyHandler != null) {
             mMagnificationKeyHandler.onDestroy();
             mMagnificationKeyHandler = null;
@@ -1083,7 +1198,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         final boolean detectControlGestures = (mEnabledFeatures
                 & FLAG_FEATURE_MAGNIFICATION_SINGLE_FINGER_TRIPLE_TAP) != 0;
         final boolean triggerable = (mEnabledFeatures
-                & FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER) != 0;
+                & FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION) != 0;
         MagnificationGestureHandler magnificationGestureHandler;
         if (mAms.getMagnificationMode(displayId)
                 == Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW) {
@@ -1126,12 +1241,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         if (mKeyboardStreamState != null) {
             mKeyboardStreamState.reset();
         }
+
+        mPreemptedDeviceIds.clear();
     }
 
     private void sendTouchCancelEventIfNeeded(int displayId, EventStreamState state) {
         if (!(state instanceof TouchScreenEventStreamState tsState)
-                || !tsState.mTouchSequenceStarted
-                || !Flags.sendA11yActionCancelOnReset()) {
+                || !tsState.mTouchSequenceStarted) {
             return;
         }
         if (!mInstalled) {
@@ -1144,12 +1260,15 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                 && mLastActiveDeviceMotionEvent.isFromSource(
                         InputDevice.SOURCE_TOUCHSCREEN)) {
             final MotionEvent cancelEvent = cancelMotion(mLastActiveDeviceMotionEvent);
-            super.onInputEvent(cancelEvent, WindowManagerPolicy.FLAG_PASS_TO_USER);
+            Slog.i(TAG, "sendTouchCancelEventIfNeeded: injecting cancel event=" + cancelEvent);
+            super.onInputEvent(cancelEvent, WindowManagerPolicyConstants.FLAG_PASS_TO_USER);
             cancelEvent.recycle();
-            if (Flags.sendA11yActionCancelOnReset()) {
-                mLastActiveDeviceMotionEvent.recycle();
-                mLastActiveDeviceMotionEvent = null;
-            }
+            mLastActiveDeviceMotionEvent.recycle();
+            mLastActiveDeviceMotionEvent = null;
+            mLastDispatchedTouchDownTimeNanos = -1;
+        } else if (DEBUG) {
+            Slog.d(TAG, "sendTouchCancelEventIfNeeded: skipped. motionEvent="
+                    + mLastActiveDeviceMotionEvent);
         }
     }
     void resetStreamStateForDisplay(int displayId) {
@@ -1359,15 +1478,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
          */
         @Override
         final public boolean shouldProcessMotionEvent(MotionEvent event) {
-            if (Flags.sendA11yActionCancelOnReset()) {
-                // Allow the cancel event to pass if it is cancelling a sequence.
-                if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    if (mTouchSequenceStarted || mHoverSequenceStarted) {
-                        resetSequenceState();
-                        return true;
-                    }
-                    return false;
+            // Allow the cancel event to pass if it is cancelling a sequence.
+            if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                if (mTouchSequenceStarted || mHoverSequenceStarted) {
+                    resetSequenceState();
+                    return true;
                 }
+                return false;
             }
 
             if (event.isTouchEvent()) {
@@ -1385,8 +1502,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
             // Wait for a down touch event to start processing.
             if (mTouchSequenceStarted) {
                 final int action = event.getActionMasked();
-                if (Flags.sendA11yActionCancelOnReset()
-                        && action == MotionEvent.ACTION_UP) {
+                if (action == MotionEvent.ACTION_UP) {
                     resetSequenceState();
                 }
                 return true;
@@ -1400,9 +1516,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
             // Wait for an enter hover event to start processing.
             if (mHoverSequenceStarted) {
                 final int action = event.getActionMasked();
-                // Reset on gesture completion only if the flag is enabled.
-                if (Flags.sendA11yActionCancelOnReset()
-                        && action == MotionEvent.ACTION_HOVER_EXIT) {
+                if (action == MotionEvent.ACTION_HOVER_EXIT) {
                     resetSequenceState();
                 }
                 return true;
@@ -1412,6 +1526,12 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
     }
 
+    /**
+     * State tracking for generic MotionEvents consumed by an AccessibilityService via the
+     * {@link android.accessibilityservice.AccessibilityService#onMotionEvent} API, which that
+     * service must specify using the
+     * {@link android.accessibilityservice.AccessibilityServiceInfo#setMotionEventSources} API.
+     */
     private class GenericMotionEventStreamState extends EventStreamState {
         @Override
         public boolean shouldProcessMotionEvent(MotionEvent event) {
@@ -1423,11 +1543,29 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
         }
     }
 
+    private class GamepadJoystickEventStreamState extends EventStreamState {
+        @Override
+        public boolean shouldProcessMotionEvent(MotionEvent event) {
+            final boolean isGamepadOrJoystick = event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                    || event.isFromSource(InputDevice.SOURCE_GAMEPAD);
+            final boolean isGamepadMouseEnabled =
+                    com.android.input.flags.Flags.enableGamepadMouse()
+                    && (mEnabledFeatures & FLAG_FEATURE_GAMEPAD_MOUSE) != 0;
+            return isGamepadMouseEnabled && isGamepadOrJoystick;
+        }
+
+        @Override
+        public boolean shouldProcessScroll() {
+            return true;
+        }
+    }
+
     private boolean anyServiceWantsGenericMotionEvent(MotionEvent event) {
         final boolean isTouchEvent = event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
         if (isTouchEvent && !canShareGenericTouchEvent()) {
             return false;
         }
+
         final int eventSourceWithoutClass = event.getSource() & ~InputDevice.SOURCE_CLASS_MASK;
         return (mCombinedGenericMotionEventSources & eventSourceWithoutClass) != 0;
     }
@@ -1588,6 +1726,10 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                         joiner.add("MotionEventInjector");
                     } else if (next instanceof MagnificationKeyHandler) {
                         joiner.add("MagnificationKeyHandler");
+                    } else if (next instanceof MouseKeysInterceptor) {
+                        joiner.add("MouseKeysInterceptor");
+                    } else if (next instanceof GamepadMouseInterceptor) {
+                        joiner.add("GamepadMouseInterceptor");
                     }
                     next = next.getNext();
                 }

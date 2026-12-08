@@ -22,8 +22,10 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+import static android.content.pm.ActivityInfo.FLAG_SHOW_FOR_ALL_USERS;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_NOSENSOR;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSET;
+import static android.view.ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION;
 import static android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS;
 import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_STARTING;
 import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
@@ -41,6 +43,7 @@ import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TransitionInfo.FLAG_ALWAYS_ON_TOP;
 import static android.window.TransitionInfo.FLAG_CROSS_PROFILE_OWNER_THUMBNAIL;
 import static android.window.TransitionInfo.FLAG_FILLS_TASK;
+import static android.window.TransitionInfo.FLAG_INVISIBLE;
 import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 import static android.window.TransitionInfo.FLAG_IS_BEHIND_STARTING_WINDOW;
 import static android.window.TransitionInfo.FLAG_IS_WALLPAPER;
@@ -115,12 +118,18 @@ import android.window.TaskFragmentAnimationParams;
 import android.window.TaskFragmentOrganizer;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo.DisplayChange;
+import android.window.WindowContainerTransaction;
+import android.window.sharedsurface.ISharedAnimationProvider;
+import android.window.sharedsurface.SharedAnimationParams;
+import android.window.sharedsurface.SharedSurfaceProviderInfo;
 
 import androidx.annotation.NonNull;
 import androidx.test.filters.SmallTest;
 
 import com.android.internal.graphics.ColorUtils;
+import com.android.server.wm.Transition.ChangeInfo;
 import com.android.server.wm.TransitionController.OnStartCollect;
+import com.android.server.wm.utils.StubOrganizer;
 import com.android.window.flags.Flags;
 
 import org.junit.Test;
@@ -225,6 +234,61 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    @DisableFlags(Flags.FLAG_TRANSIT_MIXPATCHER_BASE)
+    public void testCreateInfo_Activity_containerToken_flagEnabled() {
+        final Task theTask = createTask(mDisplayContent);
+        final ActivityRecord activity = createActivityRecord(theTask);
+        // Verify mRemoteToken is not initialized upfront
+        assertNull(activity.mRemoteToken);
+
+        final ArrayMap<WindowContainer, Transition.ChangeInfo> changes = new ArrayMap<>();
+        changes.put(activity,
+                new Transition.ChangeInfo(activity, false /* vis */, true /* exChg */));
+        fillChangeMap(changes, activity);
+        activity.setVisibleRequested(true);
+
+        final ArraySet<WindowContainer> participants =
+                new ArraySet<>(new WindowContainer[]{activity});
+        final ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(participants, changes);
+        final TransitionInfo info =
+                Transition.calculateTransitionInfo(TRANSIT_OPEN, 0 /* flags */, targets, mMockT);
+
+        assertEquals(1, info.getChanges().size());
+        final TransitionInfo.Change change = info.getChanges().get(0);
+        assertNotNull(change.getContainer());
+        assertEquals(activity.mRemoteToken.toWindowContainerToken(), change.getContainer());
+    }
+
+    @Test
+    @DisableFlags({Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING,
+            Flags.FLAG_TRANSIT_MIXPATCHER_BASE})
+    public void testCreateInfo_Activity_containerToken_flagDisabled() {
+        final Task theTask = createTask(mDisplayContent);
+        final ActivityRecord activity = createActivityRecord(theTask);
+        // Verify mRemoteToken is not initialized upfront
+        assertNull(activity.mRemoteToken);
+
+        final ArrayMap<WindowContainer, Transition.ChangeInfo> changes = new ArrayMap<>();
+        changes.put(activity,
+                new Transition.ChangeInfo(activity, false /* vis */, true /* exChg */));
+        fillChangeMap(changes, activity);
+        activity.setVisibleRequested(true);
+
+        final ArraySet<WindowContainer> participants =
+                new ArraySet<>(new WindowContainer[]{activity});
+        final ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(participants, changes);
+        final TransitionInfo info =
+                Transition.calculateTransitionInfo(TRANSIT_OPEN, 0 /* flags */, targets, mMockT);
+
+        assertEquals(1, info.getChanges().size());
+        final TransitionInfo.Change change = info.getChanges().get(0);
+        assertNull(change.getContainer());
+    }
+
+    @Test
     @DisableFlags(Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
     public void testCreateInfo_Activity() {
         final Task theTask = createTask(mDisplayContent);
@@ -275,7 +339,7 @@ public class TransitionTests extends WindowTestsBase {
         assertEquals(closing.mActivityComponent, closingChange.getActivityComponent());
         assertEquals(closingActivityTransitionInfo, closingChange.getActivityTransitionInfo());
         assertNull(closingChange.getActivityTransitionInfo().getAppCompatTransitionInfo());
-        assertNull(openingChange.getTopCompatActivityLeash());
+        assertNull(openingChange.getTopActivityCompatInfo());
     }
 
     @Test
@@ -308,7 +372,47 @@ public class TransitionTests extends WindowTestsBase {
         final List<TransitionInfo.Change> transitionChanges = info.getChanges();
         final TransitionInfo.Change openingChange = transitionChanges.get(0);
         assertEquals(TRANSIT_TO_FRONT, openingChange.getMode());
-        assertNotNull(openingChange.getTopCompatActivityLeash());
+        assertNotNull(openingChange.getTopActivityCompatInfo());
+        assertEquals(opening.mSurfaceControl,
+                openingChange.getTopActivityCompatInfo().getLeash());
+        assertEquals(opening.getOrCreateRemoteToken().toWindowContainerToken(),
+                openingChange.getTopActivityCompatInfo().getToken());
+        assertEquals(opening.getBounds(),
+                openingChange.getTopActivityCompatInfo().getBounds());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    public void testCreateInfo_Task_topActivityCompatInfo_flagDisabled() {
+        final Task theTask = createTask(mDisplayContent);
+        theTask.getConfiguration().windowConfiguration.setBounds(new Rect(0, 0, 1000, 1000));
+        final ActivityRecord activity = createActivityRecord(theTask);
+        activity.getRequestedOverrideConfiguration().windowConfiguration.setBounds(
+                new Rect(10, 20, 200, 300));
+        activity.onRequestedOverrideConfigurationChanged(
+                activity.getRequestedOverrideConfiguration());
+        final WindowState appWindow = newWindowBuilder("appWindow",
+                TYPE_BASE_APPLICATION).setWindowToken(activity).build();
+        activity.mAppCompatController.getLetterboxPolicy().start(appWindow);
+
+        final ArrayMap<WindowContainer, Transition.ChangeInfo> changes = new ArrayMap<>();
+        changes.put(theTask, new Transition.ChangeInfo(theTask, false /* vis */, true /* exChg */));
+        changes.put(activity,
+                new Transition.ChangeInfo(activity, false /* vis */, true /* exChg */));
+        fillChangeMap(changes, theTask);
+        theTask.setVisibleRequested(true);
+        activity.setVisibleRequested(true);
+
+        final ArraySet<WindowContainer> participants =
+                new ArraySet<>(new WindowContainer[]{theTask});
+        final ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(participants, changes);
+        final TransitionInfo info =
+                Transition.calculateTransitionInfo(TRANSIT_OPEN, 0 /* flags */, targets, mMockT);
+
+        assertEquals(1, info.getChanges().size());
+        final TransitionInfo.Change change = info.getChanges().get(0);
+        assertNull(change.getTopActivityCompatInfo());
     }
 
     @Test
@@ -423,6 +527,57 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testCreateInfo_InvisibleClosePromotion() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        ArrayMap<WindowContainer, Transition.ChangeInfo> changes = transition.mChanges;
+        ArraySet<WindowContainer> participants = transition.mParticipants;
+
+        final Task rootTask = createTask(mDisplayContent);
+        makeTaskOrganized(rootTask);
+        final DisplayArea tda = rootTask.getDisplayArea();
+        final Task openTask = createTaskInRootTask(rootTask, 0);
+        final ActivityRecord opening = createActivityRecord(openTask);
+        final Task closeTask = createTaskInRootTask(rootTask, 0);
+        final ActivityRecord closing = createActivityRecord(closeTask);
+
+        // Start states.
+        changes.put(rootTask,
+                new Transition.ChangeInfo(rootTask, false /* vis */, false /* exChg */));
+        changes.put(openTask,
+                new Transition.ChangeInfo(openTask, false /* vis */, true /* exChg */));
+        changes.put(closeTask,
+                new Transition.ChangeInfo(closeTask, false /* vis */, true /* exChg */));
+        changes.put(tda, new Transition.ChangeInfo(tda, false /* vis */, false /* exChg */));
+        changes.put(opening, new Transition.ChangeInfo(opening, false /* vis */, true /* exChg */));
+        changes.put(closing, new Transition.ChangeInfo(closing, false /* vis */, true /* exChg */));
+        fillChangeMap(changes, tda);
+
+        // End states.
+        opening.setVisibleRequested(true);
+        closing.setVisibleRequested(false);
+        closing.setRemovalRequested(true);
+
+        final int transit = transition.mType;
+        int flags = 0;
+
+        // Check promotion
+        participants.add(opening);
+        participants.add(closing);
+        ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(participants, changes);
+        TransitionInfo info = Transition.calculateTransitionInfo(transit, flags, targets, mMockT);
+
+        // opening task leaf promoted, but invisibly closing task leaf is kept in targets
+        assertNull(info.getChange(openTask.mRemoteToken.toWindowContainerToken()));
+        assertNotNull(info.getChange(closeTask.mRemoteToken.toWindowContainerToken()));
+        // root task kept in targets (it is organized)
+        assertNotNull(info.getChange(rootTask.mRemoteToken.toWindowContainerToken()));
+        // TDA in targets (root promotion)
+        assertNotNull(info.getChange(tda.mRemoteToken.toWindowContainerToken()));
+    }
+
+    @Test
     public void testCreateInfo_existenceChange() {
         final Transition transition = createTestTransition(TRANSIT_OPEN);
 
@@ -449,6 +604,30 @@ public class TransitionTests extends WindowTestsBase {
         // No exestence change on closing, so HIDE rather than CLOSE
         assertEquals(TRANSIT_TO_BACK,
                 info.getChange(closeTask.mRemoteToken.toWindowContainerToken()).getMode());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.window.flags.Flags.FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testCreateInfo_invisibleExistenceChange() {
+        final Transition transition = createTestTransition(TRANSIT_CLOSE);
+
+        final Task closeTask = createTask(mDisplayContent);
+        final ActivityRecord closing = createActivityRecord(closeTask);
+        closing.setVisibleRequested(false); // starts invisible
+
+        transition.collectExistenceChange(closeTask);
+        transition.collect(closing);
+        closeTask.setRemovalRequested(true);
+
+        ArrayList<Transition.ChangeInfo> targets = Transition.calculateTargets(
+                transition.mParticipants, transition.mChanges);
+        TransitionInfo info = Transition.calculateTransitionInfo(0, 0, targets, mMockT);
+        assertEquals(1, info.getChanges().size());
+        // existence change of invisible task
+        final TransitionInfo.Change change = info.getChange(
+                closeTask.mRemoteToken.toWindowContainerToken());
+        assertEquals(TRANSIT_CLOSE, change.getMode());
+        assertTrue(change.hasAllFlags(FLAG_INVISIBLE));
     }
 
     @Test
@@ -743,6 +922,92 @@ public class TransitionTests extends WindowTestsBase {
         assertEquals(1, info.getRootCount());
         assertEquals(otherDisplay.getDisplayId(),
                 info.getRoot(info.findRootIndex(otherDisplay.getDisplayId())).getDisplayId());
+    }
+
+    @Test
+    public void testOverrideSharedAnimationToInfoIfNecessary() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+
+        // Setup the mock data for the shared animation
+        // 1. Target task and activity (opening)
+        final Task targetTask = createTask(mDisplayContent);
+        final ActivityRecord targetActivity = createActivityRecord(targetTask);
+
+        // 2. Pivot task and activity (closing/existing)
+        final Task pivotTask = createTask(mDisplayContent);
+        final ActivityRecord pivotActivity = createActivityRecord(pivotTask);
+        final WindowState pivotWindow = newWindowBuilder("pivotWindow", TYPE_BASE_APPLICATION)
+                .setWindowToken(pivotActivity).build();
+
+        final ISharedAnimationProvider provider = mock(ISharedAnimationProvider.class);
+        final SharedAnimationParams params = mock(SharedAnimationParams.class);
+
+        // Set the package-private field directly
+        transition.mLaunchSharedAnimationProvider = new Transition.LaunchSharedAnimationProvider(
+                targetActivity, pivotWindow, provider, params);
+
+        final TransitionInfo info = new TransitionInfo(TRANSIT_OPEN, 0);
+
+        // We need to ensure mTargets and info.getChanges() are aligned by index.
+        transition.mTargets = new ArrayList<>();
+
+        // Change 1: Pivot Task
+        final TransitionInfo.Change pivotChange = new TransitionInfo.Change(
+                pivotTask.mRemoteToken.toWindowContainerToken(), pivotTask.getAnimationLeash());
+        pivotChange.setMode(TRANSIT_CLOSE);
+        info.addChange(pivotChange);
+
+        final Transition.ChangeInfo ciPivot = new Transition.ChangeInfo(pivotTask, true, false);
+        transition.mTargets.add(ciPivot);
+
+        // Change 2: Target Task (receives the shared animation provider)
+        final TransitionInfo.Change targetChange = new TransitionInfo.Change(
+                targetTask.mRemoteToken.toWindowContainerToken(), targetTask.getAnimationLeash());
+        targetChange.setMode(TRANSIT_OPEN);
+        info.addChange(targetChange);
+
+        final Transition.ChangeInfo ciTarget = new Transition.ChangeInfo(targetTask, false, true);
+        transition.mTargets.add(ciTarget);
+
+        // Call the method under test
+        transition.overrideSharedAnimationToInfoIfNecessary(info);
+
+        // Verify that targetChange now has AnimationOptions with the SharedSurfaceProviderInfo
+        final TransitionInfo.AnimationOptions options = targetChange.getAnimationOptions();
+        assertNotNull("AnimationOptions should not be null", options);
+
+        final SharedSurfaceProviderInfo providerInfo = options.getSharedSurfaceProviderInfo();
+        assertNotNull("SharedSurfaceProviderInfo should not be null", providerInfo);
+        assertEquals(provider, providerInfo.mISharedAnimationProvider);
+        assertEquals(params, providerInfo.mSharedAnimationParams);
+
+        // Verify the pivot token is set to the pivot task's token
+        assertEquals(pivotTask.mRemoteToken.toWindowContainerToken(), providerInfo.mPivotToken);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SHARED_SURFACE_TRANSITION_ANIMATION)
+    public void testCalculateAnimationOptionsForTaskTransition() {
+        final Task closingTask = createTask(mDisplayContent);
+        createActivityRecord(closingTask);
+        closingTask.setVisibleRequested(false); // Mock that the task is closing
+        final Transition.ChangeInfo ci = new Transition.ChangeInfo(closingTask, true, false);
+        final ArrayList<Transition.ChangeInfo> sortedTargets = new ArrayList<>();
+        sortedTargets.add(ci);
+
+        // Mock the SharedSurfaceAnimationManager
+        spyOn(mWm.mSharedSurfaceAnimationManager);
+        final SharedSurfaceProviderInfo providerInfo = new SharedSurfaceProviderInfo();
+        doReturn(providerInfo).when(mWm.mSharedSurfaceAnimationManager)
+                .getMatchFilterProviderIfExist(eq(closingTask), eq(sortedTargets));
+
+        // Call the static method under test
+        final TransitionInfo.AnimationOptions options =
+                Transition.calculateAnimationOptionsForTaskTransition(sortedTargets);
+
+        // Verify that options were calculated correctly
+        assertNotNull("AnimationOptions should not be null", options);
+        assertEquals(providerInfo, options.getSharedSurfaceProviderInfo());
     }
 
     @Test
@@ -1175,6 +1440,53 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_TREAT_LEAF_TASK_WITH_ADJACENT_TF_AS_OCCLUDING)
+    public void testAdjacentTaskFragments_opaqueNotTranslucent() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        ArrayMap<WindowContainer, Transition.ChangeInfo> changes = transition.mChanges;
+        ArraySet<WindowContainer> participants = transition.mParticipants;
+
+        final Task task = createTask(mDisplayContent);
+        final TaskFragment opaqueTaskFragment = createTaskFragmentWithActivity(task);
+        final TaskFragment translucentTaskFragment = createTaskFragmentWithActivity(task);
+        opaqueTaskFragment.setAdjacentTaskFragments(
+                new TaskFragment.AdjacentSet(opaqueTaskFragment, translucentTaskFragment));
+
+        final ActivityRecord opaqueActivity = opaqueTaskFragment.getTopMostActivity();
+        opaqueActivity.setOccludesParent(true);
+        final ActivityRecord translucentActivity = translucentTaskFragment.getTopMostActivity();
+        translucentActivity.setOccludesParent(false);
+
+        // Start states.
+        changes.put(opaqueTaskFragment, new Transition.ChangeInfo(opaqueTaskFragment,
+                false /* vis */, true /* exChg */));
+        changes.put(translucentTaskFragment, new Transition.ChangeInfo(translucentTaskFragment,
+                false /* vis */, true /* exChg */));
+        changes.put(opaqueActivity, new Transition.ChangeInfo(opaqueActivity,
+                false /* vis */, true /* exChg */));
+        changes.put(translucentActivity, new Transition.ChangeInfo(translucentActivity,
+                false /* vis */, true /* exChg */));
+        fillChangeMap(changes, opaqueTaskFragment);
+        fillChangeMap(changes, translucentTaskFragment);
+
+        // End states.
+        opaqueActivity.setVisibleRequested(true);
+        translucentActivity.setVisibleRequested(true);
+
+        participants.add(translucentTaskFragment);
+        participants.add(opaqueTaskFragment);
+        ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(participants, changes);
+        TransitionInfo info = Transition.calculateTransitionInfo(
+                transition.mType, 0 /* flags */, targets, mMockT);
+
+        assertTrue(info.getChange(translucentTaskFragment.mRemoteToken.toWindowContainerToken())
+                .hasFlags(FLAG_TRANSLUCENT));
+        assertFalse(info.getChange(opaqueTaskFragment.mRemoteToken.toWindowContainerToken())
+                .hasFlags(FLAG_TRANSLUCENT));
+    }
+
+    @Test
     public void testTimeout() {
         final TransitionController controller = new TestTransitionController(mAtm);
         final BLASTSyncEngine sync = new BLASTSyncEngine(mWm);
@@ -1304,6 +1616,60 @@ public class TransitionTests extends WindowTestsBase {
         asyncRotationController.updateTargetWindows();
         assertFalse(asyncRotationController.isTargetToken(navBar.mToken));
         assertNull(mDisplayContent.getAsyncRotationController());
+    }
+
+    @EnableFlags(Flags.FLAG_EXTENDED_SEAMLESS_ROTATION)
+    @Test
+    public void testNonAppWindowNotSeamlessRotation() {
+        mAtm.mTaskOrganizerController.registerTaskOrganizer(new StubOrganizer());
+        // Make activity and overlay windows visible to all users so that showToCurrentUser()
+        // returns true on Headless System User Mode (HSUM) targets.
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true)
+                .setActivityFlags(FLAG_SHOW_FOR_ALL_USERS).build();
+        final WindowState app = newWindowBuilder("app", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity).build();
+        app.mAttrs.rotationAnimation = ROTATION_ANIMATION_SEAMLESS;
+        final WindowState overlay1 = newWindowBuilder("overlay1",
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                .setOwnerCanAddInternalSystemWindow(true).build();
+        final WindowState overlay2 = newWindowBuilder("overlay2",
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                .setOwnerCanAddInternalSystemWindow(true).build();
+        overlay1.mAttrs.privateFlags |= WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS;
+        overlay2.mAttrs.privateFlags |= WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS;
+        // Make the windows large enough to be "significant" (exceeds 1/3 of display).
+        final Rect fullscreenBounds = mDisplayContent.getBounds();
+        overlay1.getFrame().set(fullscreenBounds);
+        overlay2.getFrame().set(fullscreenBounds);
+        makeWindowVisible(overlay1, overlay2);
+        spyOn(overlay1.mWinAnimator);
+        doReturn(true).when(overlay1.mWinAnimator).getShown();
+        spyOn(overlay2.mWinAnimator);
+        doReturn(true).when(overlay2.mWinAnimator).getShown();
+        // Even if the frame is fullscreen, make its actual used region small.
+        overlay1.mTouchableInsets = TOUCHABLE_INSETS_REGION;
+        overlay1.mGivenTouchableRegion.set(new Rect(0, 0, 10, 10));
+
+        final TestTransitionPlayer player = registerTestTransitionPlayer();
+        final DisplayPolicy policy = mDisplayContent.getDisplayPolicy();
+        spyOn(policy);
+        doReturn(app).when(policy).getTopFullscreenOpaqueWindow();
+        mDisplayContent.setLastHasContent();
+        final Configuration config = new Configuration();
+        mDisplayContent.getDisplayRotation().setRotation((mDisplayContent.getRotation() + 1) % 4);
+        mDisplayContent.computeScreenConfiguration(config);
+        mDisplayContent.performDisplayOverrideConfigUpdate(config);
+        player.start();
+
+        // The overlay1 won't be in the TransitionInfo because
+        // TransitionController#collectForDisplayAreaChange -> AsyncRotationController#canBeAsync
+        // filtered it according to the small touchable region.
+        final TransitionInfo.Change overlay2Change = player.mLastReady.getChanges().get(0);
+        assertEquals(overlay2Change.getLeash(), overlay2.mToken.mSurfaceControl);
+        assertTrue((overlay2Change.getFlags() & TransitionInfo.FLAGS_IS_NON_APP_WINDOW) != 0);
+        final TransitionInfo.Change taskChange = player.mLastReady.getChanges().get(1);
+        assertEquals(taskChange.getLeash(), app.getTask().mSurfaceControl);
+        assertEquals(ROTATION_ANIMATION_SEAMLESS, taskChange.getRotationAnimation());
     }
 
     @Test
@@ -1555,8 +1921,7 @@ public class TransitionTests extends WindowTestsBase {
         activity1.setVisibleRequested(false);
         activity2.setVisibleRequested(true);
 
-        final ActionChain chain = ActionChain.testFinish(null);
-        openTransition.finishTransition(chain);
+        controller.finishTransition(ActionChain.testFinish(openTransition));
 
         // We finished the openTransition. Even though activity1 is visibleRequested=false, since
         // the closeTransition animation hasn't played yet, make sure that we didn't commit
@@ -1569,7 +1934,7 @@ public class TransitionTests extends WindowTestsBase {
         // normally.
         mWm.mSyncEngine.abort(closeTransition.getSyncId());
 
-        closeTransition.finishTransition(chain);
+        controller.finishTransition(ActionChain.testFinish(closeTransition));
 
         assertFalse(activity1.isVisible());
         assertTrue(activity2.isVisible());
@@ -1589,7 +1954,7 @@ public class TransitionTests extends WindowTestsBase {
         activity1.setState(ActivityRecord.State.INITIALIZING, "test");
         activity1.mLaunchTaskBehind = true;
         mWm.mSyncEngine.abort(noChangeTransition.getSyncId());
-        noChangeTransition.finishTransition(chain);
+        controller.finishTransition(ActionChain.testFinish(noChangeTransition));
         assertTrue(activity1.mLaunchTaskBehind);
     }
 
@@ -1795,6 +2160,8 @@ public class TransitionTests extends WindowTestsBase {
         assertFalse(translucentApp.isVisible());
 
         // Simulate switching/returning to the translucent activity while the recent is running.
+        clearInvocations(mAtm);
+        mAtm.startPowerMode(ActivityTaskManagerService.POWER_MODE_REASON_START_ACTIVITY);
         recent.setState(ActivityRecord.State.RESUMED, "test");
         final Transition transition2 = createTestTransition(TRANSIT_OPEN, player.mController);
         player.mController.moveToCollecting(transition2);
@@ -1806,7 +2173,8 @@ public class TransitionTests extends WindowTestsBase {
         player.start();
         player.finish();
         // The translucent activity is moved to top, so the recent should be scheduled to pause.
-        assertEquals(recent.getState(), ActivityRecord.State.PAUSING);
+        assertEquals(ActivityRecord.State.PAUSING, recent.getState());
+        verify(mAtm).endPowerMode(ActivityTaskManagerService.POWER_MODE_REASON_START_ACTIVITY);
     }
 
     @Test
@@ -2206,6 +2574,7 @@ public class TransitionTests extends WindowTestsBase {
                 new ActivityManager.TaskDescription.Builder()
                         .setBackgroundColor(Color.YELLOW)
                         .build();
+        taskDescription.setTopOpaqueBackgroundColor(Color.BLUE);
         task.setTaskDescription(taskDescription);
 
         // Start states:
@@ -2225,8 +2594,53 @@ public class TransitionTests extends WindowTestsBase {
                 0 /* flags */, targets, mMockT);
 
         // Background color should be set on both Activity and embedded TaskFragment.
-        final int expectedBackgroundColor = ColorUtils.setAlphaComponent(
-                taskDescription.getBackgroundColor(), 255);
+        // It should use the top opaque background color.
+        final int expectedBackgroundColor = ColorUtils.setAlphaComponent(Color.BLUE, 255);
+        assertEquals(2, info.getChanges().size());
+        assertEquals(expectedBackgroundColor, info.getChanges().get(0).getBackgroundColor());
+        assertEquals(expectedBackgroundColor, info.getChanges().get(1).getBackgroundColor());
+    }
+
+    @Test
+    public void testChangeSetBackgroundColor_fallback() {
+        final Transition transition = createTestTransition(TRANSIT_CHANGE);
+        final ArrayMap<WindowContainer, Transition.ChangeInfo> changes = transition.mChanges;
+        final ArraySet<WindowContainer> participants = transition.mParticipants;
+
+        // Test background color for Activity and embedded TaskFragment.
+        final TaskFragmentOrganizer organizer = new TaskFragmentOrganizer(Runnable::run);
+        registerTaskFragmentOrganizer(
+                ITaskFragmentOrganizer.Stub.asInterface(organizer.getOrganizerToken().asBinder()));
+        final Task task = createTask(mDisplayContent);
+        final TaskFragment embeddedTf = createTaskFragmentWithEmbeddedActivity(task, organizer);
+        final ActivityRecord embeddedActivity = embeddedTf.getTopMostActivity();
+        final ActivityRecord nonEmbeddedActivity = createActivityRecord(task);
+        final ActivityManager.TaskDescription taskDescription =
+                new ActivityManager.TaskDescription.Builder()
+                        .setBackgroundColor(Color.YELLOW)
+                        .build();
+        // Do not set top opaque background color, should fall back to background color.
+        task.setTaskDescription(taskDescription);
+
+        // Start states:
+        embeddedActivity.setVisibleRequested(true);
+        nonEmbeddedActivity.setVisibleRequested(false);
+        changes.put(embeddedTf, new Transition.ChangeInfo(embeddedTf));
+        changes.put(nonEmbeddedActivity, new Transition.ChangeInfo(nonEmbeddedActivity));
+        // End states:
+        embeddedActivity.setVisibleRequested(false);
+        nonEmbeddedActivity.setVisibleRequested(true);
+
+        participants.add(embeddedTf);
+        participants.add(nonEmbeddedActivity);
+        final ArrayList<Transition.ChangeInfo> targets = Transition.calculateTargets(
+                participants, changes);
+        final TransitionInfo info = Transition.calculateTransitionInfo(transition.mType,
+                0 /* flags */, targets, mMockT);
+
+        // Background color should be set on both Activity and embedded TaskFragment.
+        // It should use the fallback background color since top opaque is not set.
+        final int expectedBackgroundColor = ColorUtils.setAlphaComponent(Color.YELLOW, 255);
         assertEquals(2, info.getChanges().size());
         assertEquals(expectedBackgroundColor, info.getChanges().get(0).getBackgroundColor());
         assertEquals(expectedBackgroundColor, info.getChanges().get(1).getBackgroundColor());
@@ -2584,6 +2998,7 @@ public class TransitionTests extends WindowTestsBase {
         });
         final Task task = app.getTask();
         transition.collect(task);
+        assertNull(transition.mChanges.get(task).mSnapshot);
         final Rect bounds = new Rect(task.getBounds());
         Configuration c = new Configuration(task.getRequestedOverrideConfiguration());
         bounds.inset(10, 10);
@@ -3177,6 +3592,90 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SYNC_COMMITTED_VISIBILITY_TO_TRANSITIONS)
+    public void testOnTransitionCommitVisibility_updatesWaitingTransition() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true)
+                .setVisible(false).build();
+        final TransitionController controller = activity.mTransitionController;
+        final Task task = activity.getTask();
+
+        // Assume that T1 accidentally collects the invisible activity.
+        final Transition transition1 = controller.createTransition(TRANSIT_CLOSE);
+        transition1.collect(activity);
+        transition1.setAllReady();
+        transition1.start();
+
+        final Transition.ChangeInfo activityChange =
+                Objects.requireNonNull(transition1.mChanges.get(activity));
+        final Transition.ChangeInfo taskChange =
+                Objects.requireNonNull(transition1.mChanges.get(task));
+        assertFalse("Initial start visibility must be false", activityChange.mVisible);
+        assertFalse("Initial task start visibility must be false", taskChange.mVisible);
+
+        // A parallel T2 moves T1 to mWaitingTransitions and collects the same activity.
+        final Transition transition2 = new Transition(TRANSIT_OPEN, 0 /* flags */, controller,
+                controller.mSyncEngine);
+        transition2.mParallelCollectType = Transition.PARALLEL_TYPE_RECENTS;
+        controller.startCollectOrQueue(transition2, (deferred) -> {});
+        transition2.collect(activity);
+        activity.setVisibleRequested(true);
+
+        // T2 reaches readiness first and commits visible activities.
+        transition2.onTransactionReady(transition2.getSyncId(), mTransaction);
+
+        // Assert that waiting transition (T1) updated the visibility.
+        assertTrue("Waiting transition must update activity to visible", activityChange.mVisible);
+        assertTrue("Waiting transition must update task to visible", taskChange.mVisible);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SYNC_COMMITTED_VISIBILITY_TO_TRANSITIONS)
+    public void testOnTransitionCommitVisibility_updatesCollectingTransition() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final TransitionController controller = activity.mTransitionController;
+        final Task task = activity.getTask();
+
+        // T1 begins collecting activity while requested visible.
+        final Transition transition1 = controller.createTransition(TRANSIT_CLOSE);
+        transition1.collect(activity);
+        transition1.setAllReady();
+        transition1.start();
+
+        final Transition.ChangeInfo activityChange =
+                Objects.requireNonNull(transition1.mChanges.get(activity));
+        final Transition.ChangeInfo taskChange =
+                Objects.requireNonNull(transition1.mChanges.get(task));
+        assertTrue("Initial activity start visibility must be true", activityChange.mVisible);
+        assertTrue("Initial task start visibility must be true", taskChange.mVisible);
+
+        // Parallel T2 (Recents) starts, moving T1 to mWaitingTransitions.
+        final Transition transition2 = new Transition(TRANSIT_TO_FRONT, 0 /* flags */, controller,
+                controller.mSyncEngine);
+        transition2.mParallelCollectType = Transition.PARALLEL_TYPE_RECENTS;
+        controller.startCollectOrQueue(transition2, (deferred) -> {});
+        assertTrue(controller.mWaitingTransitions.contains(transition1));
+
+        // T2 collects the swiped-away activity, and app becomes requested invisible for Recents.
+        transition2.collect(activity);
+        activity.setVisibleRequested(false);
+
+        // T2 doesn't wait for slow app drawing, becomes ready first, and moves to playing.
+        // Moving T2 to playing pops T1 back from mWaitingTransitions to mCollectingTransition.
+        transition2.onTransactionReady(transition2.getSyncId(), mTransaction);
+        assertEquals("T1 must be restored to collecting transition when T2 plays",
+                transition1, controller.getCollectingTransition());
+
+        // Recents animation completes on Home, finishing transition and hiding the activity.
+        transition2.finishTransition(ActionChain.testFinish(transition2));
+
+        // Assert that the collecting transition (T1) updated the changes to invisible.
+        assertFalse("Collecting transition (T1) must update activity to invisible",
+                activityChange.mVisible);
+        assertFalse("Collecting transition (T1) must update task to invisible",
+                taskChange.mVisible);
+    }
+
+    @Test
     public void testDeferredMoveTaskToBack() {
         final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
         final Task task = activity.getTask();
@@ -3529,7 +4028,6 @@ public class TransitionTests extends WindowTestsBase {
 
 
     @Test
-    @EnableFlags(Flags.FLAG_REFINE_ANCESTOR_SEARCH_AND_BOUNDS)
     public void testCommonAncestor_afterReparentToDisplay() {
         final Task rootTask = createTask(mDisplayContent);
         final Task toBackNestedTask = createTaskInRootTask(rootTask, 0);
@@ -3724,6 +4222,34 @@ public class TransitionTests extends WindowTestsBase {
     @Test
     @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags
                                                 .Flags.FLAG_SET_CLIENT_DRAWN_CORNER_RADII)
+    public void testToggleClientDrawnRoundedCornersDuringTransition_PipTask() {
+        final TransitionController controller = mDisplayContent.mTransitionController;
+        final TestTransitionPlayer player = registerTestTransitionPlayer();
+
+        final Task task = createTask(mDisplayContent);
+        doReturn(mMockT).when(task).getSyncTransaction();
+        doReturn(true).when(task).inPinnedWindowingMode();
+
+        final Transition transition = createTestTransition(TRANSIT_OPEN, controller);
+        controller.moveToCollecting(transition);
+        transition.collect(task);
+        transition.mChanges.get(task).mVisible = true;
+
+        controller.requestStartTransition(transition, task /*startTask*/,
+                null /*remote*/, null /*displayChange*/);
+
+        transition.onTransactionReady(transition.getSyncId(), mMockT);
+
+        player.finish();
+
+        // Verify that the optimization is not reenabled for PiP task
+        verify(mMockT, times(2)).toggleClientDrawnRoundedCornersOpt(eq(task.getSurfaceControl()),
+            eq(false));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags
+                                                .Flags.FLAG_SET_CLIENT_DRAWN_CORNER_RADII)
     public void testCleanupRoundedCornerTasksOnAbort() {
         final TransitionController controller = mDisplayContent.mTransitionController;
         registerTestTransitionPlayer();
@@ -3802,7 +4328,6 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testInteractiveStateChanges_resumedAndPausedTasksAreReported() {
         final TransitionController controller = mDisplayContent.mTransitionController;
         final TestTransitionPlayer player = registerTestTransitionPlayer();
@@ -3873,7 +4398,6 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testRecordLifecycle_doesNotBlockTransition() {
         final TransitionController controller = mDisplayContent.mTransitionController;
         final Transition transition = createTestTransition(TRANSIT_CHANGE, controller);
@@ -3903,7 +4427,6 @@ public class TransitionTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testTransientHideInteractivity() {
         final TransitionController controller = mDisplayContent.mTransitionController;
         final TestTransitionPlayer player = registerTestTransitionPlayer();
@@ -3950,6 +4473,320 @@ public class TransitionTests extends WindowTestsBase {
         assertFalse("Shell state of taskA must be non-interactive.", taskAInfo.isInteractive);
 
         player.finish();
+    }
+
+    @Test
+    public void testDeferTaskRemovalInTransition() {
+        final TransitionController controller = new TestTransitionController(mAtm);
+        mSyncEngine = createTestBLASTSyncEngine();
+        controller.setSyncEngine(mSyncEngine);
+
+        final ITransitionPlayer player = new ITransitionPlayer.Default();
+        controller.registerTransitionPlayer(player, null /* playerProc */);
+
+        final Transition transition = createTestTransition(TRANSIT_CLOSE, controller);
+        controller.moveToCollecting(transition);
+
+        // Create a Task with a child Activity.
+        final Task task = createTask(mDisplayContent);
+        makeTaskOrganized(task);
+        final ActivityRecord activity = createActivityRecord(task);
+
+        // Collect the Task and Activity as participants.
+        transition.collect(task);
+        transition.collect(activity);
+
+        // Add them to changes map as closing.
+        transition.mChanges.put(task,
+                new Transition.ChangeInfo(task, true /* vis */, true /* exChg */));
+        transition.mChanges.put(activity,
+                new Transition.ChangeInfo(activity, true /* vis */, true /* exChg */));
+        fillChangeMap(transition.mChanges, task);
+
+        // "Remove" the Task. This should trigger TaskFragment#remove which loops through children.
+        task.remove(true /* withTransition */, "test");
+
+        // Assert that the Task and Activity survive and are NOT removed/detached
+        // because of the active transition.
+        assertTrue(activity.isAttached());
+        assertTrue(task.isAttached());
+    }
+
+    @Test
+    public void testDeferredTaskIncludedInTransitionTargets() {
+        final TransitionController controller = new TestTransitionController(mAtm);
+        mSyncEngine = createTestBLASTSyncEngine();
+        controller.setSyncEngine(mSyncEngine);
+
+        final ITransitionPlayer player = new ITransitionPlayer.Default();
+        controller.registerTransitionPlayer(player, null /* playerProc */);
+
+        final Transition transition = createTestTransition(TRANSIT_CLOSE, controller);
+        controller.moveToCollecting(transition);
+
+        // Create a Task with a child Activity.
+        final Task task = createTask(mDisplayContent);
+        makeTaskOrganized(task);
+        final ActivityRecord activity = createActivityRecord(task);
+
+        // Collect the Task and Activity as participants.
+        transition.collect(task);
+        transition.collect(activity);
+
+        // Add them to changes map as closing.
+        transition.mChanges.put(task,
+                new Transition.ChangeInfo(task, true /* vis */, true /* exChg */));
+        transition.mChanges.put(activity,
+                new Transition.ChangeInfo(activity, true /* vis */, true /* exChg */));
+        fillChangeMap(transition.mChanges, task);
+
+        // "Remove" the Task to make it deferred.
+        task.remove(true /* withTransition */, "test");
+
+        // Calculate targets and assert that the Task is included in the targets.
+        final ArrayList<Transition.ChangeInfo> targets =
+                Transition.calculateTargets(transition.mParticipants, transition.mChanges);
+
+        // The Task should be in the targets list because its removal was deferred.
+        boolean foundTask = false;
+        for (Transition.ChangeInfo change : targets) {
+            if (change.mContainer == task) {
+                foundTask = true;
+                break;
+            }
+        }
+        assertTrue("Task should be in transition targets", foundTask);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void calcParallelCollectType_focusTopTaskOnly_returnsParallelTypeRecents() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        wct.focusTopTask(mDisplayContent.mDisplayId);
+
+        transition.calcParallelCollectType(wct);
+
+        assertEquals(Transition.PARALLEL_TYPE_RECENTS, transition.mParallelCollectType);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void calcParallelCollectType_multipleOps_ignoresFocusTopTask() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        final WindowContainerTransaction wct = new WindowContainerTransaction();
+        wct.focusTopTask(mDisplayContent.mDisplayId);
+        wct.sendPendingIntent(null, null, null);
+
+        transition.calcParallelCollectType(wct);
+
+        assertEquals(Transition.PARALLEL_TYPE_NONE, transition.mParallelCollectType);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_INACTIVE_DESKTOP_REPARENT_TRANSITION_FIX)
+    public void testCollectReparentChange_organizedTask_snapshotsWc() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        final Task task = createTask(mDisplayContent);
+        final Task newParent = createTask(mDisplayContent);
+        makeTaskOrganized(task);
+
+        assertFalse(transition.mChanges.containsKey(task));
+        assertFalse(transition.mChanges.containsKey(task.getParent()));
+        transition.collectReparentChange(task, newParent);
+        assertTrue(transition.mChanges.containsKey(task));
+        assertTrue(transition.mChanges.containsKey(task.getParent()));
+        assertEquals(task.getParent(), transition.mChanges.get(task).mStartParent);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_INACTIVE_DESKTOP_REPARENT_TRANSITION_FIX)
+    public void testCollectReparentChange_unorganizedTask_ignoredIfNotCollected() {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        final Task task = createTask(mDisplayContent);
+        final Task newParent = createTask(mDisplayContent);
+
+        assertFalse(transition.mChanges.containsKey(task));
+        assertFalse(transition.mChanges.containsKey(task.getParent()));
+        transition.collectReparentChange(task, newParent);
+        assertFalse(transition.mChanges.containsKey(task));
+        assertFalse(transition.mChanges.containsKey(task.getParent()));
+    }
+
+    /**
+     * Tests that when a Task was visible at transition start and experienced bounds changes
+     * while temporarily not visible-requested, restoring its visibility triggers
+     * {@link TransitionController#collectVisibleChange(WindowContainer)} and freezes the starting
+     * bounds.
+     */
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_COLLECT_CHANGE_FOR_PREVIOUSLY_VISIBLE_TASKS)
+    public void testCollectChangeForPreviouslyVisibleTasks_boundsChange() {
+        registerTestTransitionPlayer();
+        final ActivityRecord app = createActivityRecord(
+                mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
+        final Task task = app.getTask();
+        task.setBounds(new Rect(0, 0, 1000, 1000));
+
+        final Transition transition = createTestTransition(TRANSIT_CHANGE,
+                task.mTransitionController);
+        task.mTransitionController.moveToCollecting(transition);
+        transition.collect(task);
+
+        // Bounds change while temporarily not visibleRequested.
+        task.setVisibleRequested(false);
+        task.setBounds(new Rect(0, 0, 1000, 2000));
+
+        // When made visible requested again, should trigger collectVisibleChange and freeze.
+        final Transition.IContainerFreezer freezer = mock(Transition.IContainerFreezer.class);
+        transition.setContainerFreezer(freezer);
+        task.setVisibleRequested(true);
+        verify(freezer).freeze(eq(task), eq(new Rect(0, 0, 1000, 1000)));
+    }
+
+    /**
+     * Tests that when a Task was visible at transition start and experienced a windowing mode
+     * change while temporarily not visible-requested, restoring its visibility triggers
+     * {@link TransitionController#collectVisibleChange(WindowContainer)} and freezes the starting
+     * bounds.
+     */
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_COLLECT_CHANGE_FOR_PREVIOUSLY_VISIBLE_TASKS)
+    public void testCollectChangeForPreviouslyVisibleTasks_windowingModeChange() {
+        registerTestTransitionPlayer();
+        final ActivityRecord app = createActivityRecord(
+                mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
+        final Task task = app.getTask();
+        task.setBounds(new Rect(0, 0, 1000, 1000));
+
+        final Transition transition = createTestTransition(TRANSIT_CHANGE,
+                task.mTransitionController);
+        task.mTransitionController.moveToCollecting(transition);
+        transition.collect(task);
+
+        // Windowing mode change while temporarily not visibleRequested.
+        task.setVisibleRequested(false);
+        task.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+
+        // When made visible requested again, should trigger collectVisibleChange and freeze.
+        final Transition.IContainerFreezer freezer = mock(Transition.IContainerFreezer.class);
+        transition.setContainerFreezer(freezer);
+        task.setVisibleRequested(true);
+        verify(freezer).freeze(eq(task), eq(new Rect(0, 0, 1000, 1000)));
+    }
+
+    /**
+     * Tests that when a Task was visible at transition start and neither bounds nor windowing
+     * mode changed while temporarily not visible-requested, restoring its visibility does NOT
+     * trigger a snapshot.
+     */
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_COLLECT_CHANGE_FOR_PREVIOUSLY_VISIBLE_TASKS)
+    public void testCollectChangeForPreviouslyVisibleTasks_noBoundsOrModeChange_noSnapshot() {
+        registerTestTransitionPlayer();
+        final ActivityRecord app = createActivityRecord(
+                mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
+        final Task task = app.getTask();
+        task.setBounds(new Rect(0, 0, 1000, 1000));
+
+        final Transition transition = createTestTransition(TRANSIT_CHANGE,
+                task.mTransitionController);
+        task.mTransitionController.moveToCollecting(transition);
+        transition.collect(task);
+
+        // Visibility toggled without any bounds or windowing mode change.
+        task.setVisibleRequested(false);
+
+        final Transition.IContainerFreezer freezer = mock(Transition.IContainerFreezer.class);
+        transition.setContainerFreezer(freezer);
+        task.setVisibleRequested(true);
+
+        // Should NOT trigger freeze since bounds/mode did not change.
+        verify(freezer, never()).freeze(any(), any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POPULATE_ALL_PARENT_CHANGES)
+    public void testSplitScreenEnterTransitionIncludesAllStagesAndChildren() {
+        final Task splitRoot = createTask(mDisplayContent);
+        final Task mainStage = createTaskInRootTask(splitRoot, 1);
+        final Task sideStage = createTaskInRootTask(splitRoot, 2);
+        final Task mainApp = createTask(mDisplayContent);
+        final Task sideApp = createTask(mDisplayContent);
+
+        final var targets = createSplitScreenEnterTransitionTargets(splitRoot, mainStage, sideStage,
+                        mainApp, sideApp);
+
+        assertTrue("sideStage must be in targets", containsChangeFor(sideStage, targets));
+        assertTrue("mainStage must be in targets", containsChangeFor(mainStage, targets));
+        assertTrue("splitRoot must be in targets", containsChangeFor(splitRoot, targets));
+        assertTrue("mainApp must be in targets", containsChangeFor(mainApp, targets));
+        assertTrue("sideApp must be in targets", containsChangeFor(sideApp, targets));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_POPULATE_ALL_PARENT_CHANGES)
+    public void testSplitScreenEnterTransitionDoesNotIncludeSideStage() {
+        final Task splitRoot = createTask(mDisplayContent);
+        final Task mainStage = createTaskInRootTask(splitRoot, 1);
+        final Task sideStage = createTaskInRootTask(splitRoot, 2);
+        final Task mainApp = createTask(mDisplayContent);
+        final Task sideApp = createTask(mDisplayContent);
+
+        final var targets = createSplitScreenEnterTransitionTargets(splitRoot, mainStage, sideStage,
+                        mainApp, sideApp);
+
+        assertFalse(containsChangeFor(sideStage, targets));
+        assertTrue("mainStage must be in targets", containsChangeFor(mainStage, targets));
+        assertTrue("splitRoot must be in targets", containsChangeFor(splitRoot, targets));
+        assertTrue("mainApp must be in targets", containsChangeFor(mainApp, targets));
+        assertTrue("sideApp must be in targets", containsChangeFor(sideApp, targets));
+    }
+
+    private static boolean containsChangeFor(WindowContainer wc, List<Transition.ChangeInfo> list) {
+        return list.stream().anyMatch(change -> change.mContainer == wc);
+    }
+
+    private List<Transition.ChangeInfo> createSplitScreenEnterTransitionTargets(
+            Task splitRoot, Task mainStage, Task sideStage, Task mainApp, Task sideApp) {
+        final Transition transition = createTestTransition(TRANSIT_OPEN);
+        final ArrayMap<WindowContainer, ChangeInfo> changes = transition.mChanges;
+        final ArraySet<WindowContainer> participants = transition.mParticipants;
+
+        final DisplayArea<?> defaultTda = mDisplayContent.getDefaultTaskDisplayArea();
+        makeTaskOrganized(splitRoot, mainStage, sideStage);
+        makeDisplayAreaOrganized(defaultTda, defaultTda);
+
+        changes.put(defaultTda, new ChangeInfo(defaultTda, false /* vis */,
+                true /* existChange */));
+        changes.put(splitRoot, new ChangeInfo(splitRoot, false /* vis */,
+                true /* existChange */));
+        changes.put(mainStage, new ChangeInfo(mainStage, false /* vis */,
+                true /* existChange */));
+        changes.put(sideStage, new ChangeInfo(sideStage, false /* vis */,
+                true /* existChange */));
+        changes.put(mainApp, new ChangeInfo(mainApp, false /* vis */,
+                true /* existChange */));
+        changes.put(sideApp, new ChangeInfo(sideApp, false /* vis */,
+                true /* existChange */));
+
+        mainApp.reparent(mainStage, POSITION_TOP);
+        sideApp.reparent(sideStage, POSITION_TOP);
+        mainApp.setVisibleRequested(true);
+        sideApp.setVisibleRequested(true);
+        mainStage.setVisibleRequested(true);
+        sideStage.setVisibleRequested(true);
+        splitRoot.setVisibleRequested(true);
+        defaultTda.setVisibleRequested(true);
+
+        // side stage is not added to the participants because it only has a visibility change
+        participants.add(defaultTda);
+        participants.add(splitRoot);
+        participants.add(mainStage);
+        participants.add(mainApp);
+        participants.add(sideApp);
+
+        return Transition.calculateTargets(participants, changes);
     }
 
     private void tryFinishTransitionSyncSet(Transition transition) {

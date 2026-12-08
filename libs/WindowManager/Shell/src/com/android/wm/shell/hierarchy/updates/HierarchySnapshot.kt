@@ -15,6 +15,7 @@
  */
 package com.android.wm.shell.hierarchy.updates
 
+import android.window.WindowContainerToken
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot.Companion.CHANGED_CHILDREN
 import java.util.BitSet
@@ -77,6 +78,20 @@ class HierarchySnapshot {
     }
 
     /**
+     * Returns the container in the pre-update snapshot set with the given token.
+     * NOTE: This does NOT return the container with the previous snapshot values, use the
+     * `snapshots` map to access that info.
+     */
+    fun getContainer(token: WindowContainerToken): Container? {
+        for (container in preUpdateContainers) {
+            if (container.token == token) {
+                return container
+            }
+        }
+        return null
+    }
+
+    /**
      * Returns the flag set of changes on the given container compared to the saved state.
      */
     fun getChanges(container: Container): HierarchyChangeFlags {
@@ -128,11 +143,12 @@ class HierarchySnapshot {
         // Changes to the below should also be reflected in `HierarchyDebugUtils.flagsToStr()`.
         const val CHANGED_PARENT = 1
         const val CHANGED_MODE = 2
-        const val CHANGED_CHILDREN = 3
-        const val CHANGED_BOUNDS = 4
-        const val CHANGED_ROTATION = 5
-        const val CHANGED_WINDOWING_MODE = 6
-        const val CHANGED_VISIBILITY = 7
+        const val CHANGED_STATE = 3
+        const val CHANGED_CHILDREN = 4
+        const val CHANGED_BOUNDS = 5
+        const val CHANGED_ROTATION = 6
+        const val CHANGED_WINDOWING_MODE = 7
+        const val CHANGED_VISIBILITY = 8
 
         // Changes to a root container
         const val ROOT_CONTAINER_OFFSET = 200

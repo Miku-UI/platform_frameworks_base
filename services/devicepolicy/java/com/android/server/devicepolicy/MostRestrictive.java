@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-public final class MostRestrictive<V> extends ResolutionMechanism<V> {
+public final class MostRestrictive<V> implements ResolutionMechanism<V> {
 
     private List<PolicyValue<V>> mMostToLeastRestrictive;
 
@@ -34,7 +34,7 @@ public final class MostRestrictive<V> extends ResolutionMechanism<V> {
     }
 
     @Override
-    ResolvedPolicy<V> resolve(
+    public ResolvedPolicy<V> resolve(
             @NonNull LinkedHashMap<EnforcingAdmin, PolicyValue<V>> adminPolicies) {
         if (adminPolicies.isEmpty()) {
             return null;
@@ -45,9 +45,11 @@ public final class MostRestrictive<V> extends ResolutionMechanism<V> {
         // contributing admin. If there are multiple admins who has set the most restrictive
         // value, they all will be added to the contributing admins set.
         for (PolicyValue<V> value : mMostToLeastRestrictive) {
-            Set<EnforcingAdmin> admins = adminPolicies.entrySet().stream().filter(
-                    e -> e.getValue().equals(value)).map(Map.Entry::getKey).collect(
-                    Collectors.toSet());
+            Set<EnforcingAdmin> admins =
+                    adminPolicies.entrySet().stream()
+                            .filter(e -> e.getValue().equals(value))
+                            .map(Map.Entry::getKey)
+                            .collect(Collectors.toSet());
             if (!admins.isEmpty()) {
                 return new ResolvedPolicy<>(value, admins);
             }
@@ -57,7 +59,7 @@ public final class MostRestrictive<V> extends ResolutionMechanism<V> {
     }
 
     @Override
-    PolicyValue<V> resolve(List<PolicyValue<V>> adminPolicies) {
+    public PolicyValue<V> resolve(List<PolicyValue<V>> adminPolicies) {
         if (adminPolicies.isEmpty()) {
             return null;
         }
@@ -71,7 +73,7 @@ public final class MostRestrictive<V> extends ResolutionMechanism<V> {
     }
 
     @Override
-    android.app.admin.MostRestrictive<V> getParcelableResolutionMechanism() {
+    public android.app.admin.MostRestrictive<V> getParcelableResolutionMechanism() {
         return new android.app.admin.MostRestrictive<V>(mMostToLeastRestrictive);
     }
 

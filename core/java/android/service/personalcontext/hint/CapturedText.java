@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -34,7 +35,6 @@ import java.util.Objects;
  * Represents text content captured from a single UI element (a "view node") on the user's screen.
  *
  * <p>This data originates from the Android Content Capture framework.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -47,7 +47,8 @@ public final class CapturedText implements Parcelable {
     private final @NonNull Instant mViewNodeLastUpdated;
     private final @Nullable Instant mViewNodeLastSeen;
 
-    private CapturedText(
+    @Hide
+    public CapturedText(
             @NonNull String viewNodeText,
             @NonNull String viewNodeDescription,
             @NonNull String viewId,
@@ -112,19 +113,45 @@ public final class CapturedText implements Parcelable {
         return mResourceId;
     }
 
-    /** Returns the timestamp when the view node was last updated. */
+    /**
+     * Returns the timestamp when the view node was last updated.
+     *
+     * @deprecated Use {@link #getViewNodeLastUpdatedMillis()} instead.
+     */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getViewNodeLastUpdated() {
         return mViewNodeLastUpdated;
     }
 
+    /** Returns the timestamp when the view node was last updated in milliseconds since epoch. */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getViewNodeLastUpdatedMillis() {
+        return mViewNodeLastUpdated.toEpochMilli();
+    }
+
     /**
      * Returns the timestamp when the view node was last seen on screen by the Content Capture
      * framework. This is only populated for nodes that are no longer in the view hierarchy.
+     *
+     * @deprecated Use {@link #getViewNodeLastSeenMillis()} instead.
      */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @Nullable
     public Instant getViewNodeLastSeen() {
         return mViewNodeLastSeen;
+    }
+
+    /**
+     * Returns the timestamp when the view node was last seen on screen by the Content Capture
+     * framework in milliseconds since epoch. This is 0 for nodes that are still in the view
+     * hierarchy.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getViewNodeLastSeenMillis() {
+        return mViewNodeLastSeen == null ? 0 : mViewNodeLastSeen.toEpochMilli();
     }
 
     @Override

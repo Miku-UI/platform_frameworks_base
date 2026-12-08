@@ -20,8 +20,12 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeLayoutTab
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeLayoutTabImpl
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTabs
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTabsImpl
+import com.android.systemui.qs.panels.ui.viewmodel.EditModeHapticsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.EditModeHapticsViewModelImpl
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeLayoutTabViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeLayoutTabViewModelImpl
+import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModelImpl
 import dagger.Binds
 import dagger.Module
 
@@ -32,7 +36,17 @@ public interface PanelsUIModule {
     @Binds public fun bindEditLayoutTab(impl: EditModeLayoutTabImpl): EditModeLayoutTab
 
     @Binds
-    public fun bindEditModeLayoutTabViewModel(
-        impl: EditModeLayoutTabViewModelImpl
-    ): EditModeLayoutTabViewModel
+    public fun bindEditModeLayoutTabViewModelFactory(
+        impl: EditModeLayoutTabViewModelImpl.Factory
+    ): EditModeLayoutTabViewModel.Factory
+
+    @Binds
+    public fun bindQsShadeComponentsViewModelFactory(
+        impl: QsShadeComponentsViewModelImpl.Factory
+    ): QsShadeComponentsViewModel.Factory
+
+    @Binds
+    public fun bindEditModeHapticsViewModel(
+        impl: EditModeHapticsViewModelImpl
+    ): EditModeHapticsViewModel
 }

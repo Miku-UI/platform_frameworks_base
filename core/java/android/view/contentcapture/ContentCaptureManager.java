@@ -18,11 +18,12 @@ package android.view.contentcapture;
 import static android.view.contentcapture.ContentCaptureHelper.sDebug;
 import static android.view.contentcapture.ContentCaptureHelper.sVerbose;
 import static android.view.contentcapture.ContentCaptureHelper.toSet;
-import static android.view.contentprotection.flags.Flags.FLAG_SET_CONTENT_PROTECTION_ALLOWLIST_ENABLED;
 import static android.view.contentcapture.flags.Flags.deprecateSetContentCaptureEnabled;
+import static android.view.contentprotection.flags.Flags.FLAG_SET_CONTENT_PROTECTION_ALLOWLIST_ENABLED;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -58,6 +59,7 @@ import android.view.View;
 import android.view.ViewStructure;
 import android.view.WindowManager;
 import android.view.contentcapture.ContentCaptureSession.FlushReason;
+import android.view.contentcapture.flags.Flags;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -231,10 +233,9 @@ public final class ContentCaptureManager {
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
     private static final long DEPRECATE_SET_CONTENT_CAPTURE_ENABLED = 454307959L;
 
-    /** @hide */
+    @Hide
     public static final boolean DEBUG = false;
 
-    /** @hide */
     @TestApi
     public static final String DUMPABLE_NAME = "ContentCaptureManager";
 
@@ -247,7 +248,7 @@ public final class ContentCaptureManager {
     /** Request has been interrupted because of data share session timeout. */
     public static final int DATA_SHARE_ERROR_TIMEOUT_INTERRUPTED = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = false, value = {
             DATA_SHARE_ERROR_UNKNOWN,
             DATA_SHARE_ERROR_CONCURRENT_REQUEST,
@@ -256,18 +257,20 @@ public final class ContentCaptureManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface DataShareError {}
 
-    /** @hide */
+    @Hide
     public static final int RESULT_CODE_OK = 0;
-    /** @hide */
+
+    @Hide
     public static final int RESULT_CODE_TRUE = 1;
-    /** @hide */
+
+    @Hide
     public static final int RESULT_CODE_FALSE = 2;
-    /** @hide */
+
+    @Hide
     public static final int RESULT_CODE_SECURITY_EXCEPTION = -1;
 
     /**
      * ID used to indicate that a session does not exist
-     * @hide
      */
     @SystemApi
     public static final int NO_SESSION_ID = 0;
@@ -289,8 +292,6 @@ public final class ContentCaptureManager {
      *   it's set to {@code "false"}).
      *   <li>Enable the CTS tests to be run on AOSP builds (when it's set to {@code "true"}).
      * </ul>
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_SERVICE_EXPLICITLY_ENABLED =
@@ -299,24 +300,19 @@ public final class ContentCaptureManager {
     /**
      * Device config property used by {@code android.widget.AbsListView} to determine whether or
      * not it should report the positions of its children to Content Capture.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_REPORT_LIST_VIEW_CHILDREN =
             "report_list_view_children";
 
     /**
      * Maximum number of events that are buffered before sent to the app.
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_MAX_BUFFER_SIZE = "max_buffer_size";
 
     /**
      * Frequency (in ms) of buffer flushes when no events are received.
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_IDLE_FLUSH_FREQUENCY = "idle_flush_frequency";
@@ -324,8 +320,6 @@ public final class ContentCaptureManager {
     /**
      * Frequency (in ms) of buffer flushes when no events are received and the last one was a
      * text change event.
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_TEXT_CHANGE_FLUSH_FREQUENCY =
@@ -335,8 +329,6 @@ public final class ContentCaptureManager {
      * Size of events that are logging on {@code dump}.
      *
      * <p>Set it to {@code 0} or less to disable history.
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_LOG_HISTORY_SIZE = "log_history_size";
@@ -346,8 +338,6 @@ public final class ContentCaptureManager {
      *
      * <p>Valid values are: {@link #LOGGING_LEVEL_OFF}, {@value #LOGGING_LEVEL_DEBUG}, and
      * {@link #LOGGING_LEVEL_VERBOSE}.
-     *
-     * @hide
      */
     @TestApi
     public static final String DEVICE_CONFIG_PROPERTY_LOGGING_LEVEL = "logging_level";
@@ -356,97 +346,91 @@ public final class ContentCaptureManager {
      * Sets how long (in ms) the service is bound while idle.
      *
      * <p>Use {@code 0} to keep it permanently bound.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_IDLE_UNBIND_TIMEOUT = "idle_unbind_timeout";
 
     /**
      * Enables the content protection receiver.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_ENABLE_CONTENT_PROTECTION_RECEIVER =
             "enable_content_protection_receiver";
 
     /**
      * Whether AssistContent snapshot should be sent on activity start.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_ENABLE_ACTIVITY_START_ASSIST_CONTENT =
             "enable_activity_start_assist_content";
 
     /**
      * Sets the size of the in-memory ring buffer for the content protection flow.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_BUFFER_SIZE =
             "content_protection_buffer_size";
 
     /**
      * Sets the config for content protection required groups.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_REQUIRED_GROUPS_CONFIG =
             "content_protection_required_groups_config";
 
     /**
      * Sets the config for content protection optional groups.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_OPTIONAL_GROUPS_CONFIG =
             "content_protection_optional_groups_config";
 
     /**
      * Sets the threshold for content protection optional groups.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_OPTIONAL_GROUPS_THRESHOLD =
             "content_protection_optional_groups_threshold";
 
     /**
      * Sets the initial delay for fetching content protection allowlist in milliseconds.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_ALLOWLIST_DELAY_MS =
             "content_protection_allowlist_delay_ms";
 
     /**
      * Sets the timeout for fetching content protection allowlist in milliseconds.
-     *
-     * @hide
      */
+    @Hide
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_ALLOWLIST_TIMEOUT_MS =
             "content_protection_allowlist_timeout_ms";
 
     /**
      * Sets the auto disconnect timeout for the content protection service in milliseconds.
-     *
-     * @hide
      */
+    @Hide
     // Unit can't be in the name in order to pass the checkstyle hook, line would be too long.
     public static final String DEVICE_CONFIG_PROPERTY_CONTENT_PROTECTION_AUTO_DISCONNECT_TIMEOUT =
             "content_protection_auto_disconnect_timeout_ms";
 
-    /** @hide */
+    /**
+     * Whether to enable the content capture processing pipeline.
+     */
+    @Hide
+    public static final String DEVICE_CONFIG_PROPERTY_ENABLE_CONTENT_CAPTURE_PROCESSING =
+            "enable_content_capture_processing";
+
     @TestApi
     public static final int LOGGING_LEVEL_OFF = 0;
 
-    /** @hide */
     @TestApi
     public static final int LOGGING_LEVEL_DEBUG = 1;
 
-    /** @hide */
     @TestApi
     public static final int LOGGING_LEVEL_VERBOSE = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = false, value = {
             LOGGING_LEVEL_OFF,
             LOGGING_LEVEL_DEBUG,
@@ -456,37 +440,54 @@ public final class ContentCaptureManager {
     public @interface LoggingLevel {}
 
 
-    /** @hide */
+    @Hide
     public static final int DEFAULT_MAX_BUFFER_SIZE = 500; // Enough for typical busy screen.
-    /** @hide */
+
+    @Hide
     public static final int DEFAULT_IDLE_FLUSHING_FREQUENCY_MS = 5_000;
-    /** @hide */
+
+    @Hide
     public static final int DEFAULT_TEXT_CHANGE_FLUSHING_FREQUENCY_MS = 500;
-    /** @hide */
+
+    @Hide
     public static final int DEFAULT_LOG_HISTORY_SIZE = 10;
-    /** @hide */
+
+    @Hide
     public static final boolean DEFAULT_ENABLE_CONTENT_CAPTURE_RECEIVER = true;
-    /** @hide */
+
+    @Hide
+    public static final int DEFAULT_CONTENT_CAPTURE_VERSION = ContentCaptureSession.VERSION_1;
+
+    @Hide
     public static final boolean DEFAULT_ENABLE_CONTENT_PROTECTION_RECEIVER = false;
-    /** @hide */
+
+    @Hide
     public static final int DEFAULT_CONTENT_PROTECTION_BUFFER_SIZE = 150;
-    /** @hide */
+
+    @Hide
     public static final List<List<String>> DEFAULT_CONTENT_PROTECTION_REQUIRED_GROUPS =
             Collections.emptyList();
-    /** @hide */
+
+    @Hide
     public static final String DEFAULT_CONTENT_PROTECTION_REQUIRED_GROUPS_CONFIG = "";
-    /** @hide */
+
+    @Hide
     public static final List<List<String>> DEFAULT_CONTENT_PROTECTION_OPTIONAL_GROUPS =
             Collections.emptyList();
-    /** @hide */
+
+    @Hide
     public static final String DEFAULT_CONTENT_PROTECTION_OPTIONAL_GROUPS_CONFIG = "";
-    /** @hide */
+
+    @Hide
     public static final int DEFAULT_CONTENT_PROTECTION_OPTIONAL_GROUPS_THRESHOLD = 0;
-    /** @hide */
+
+    @Hide
     public static final long DEFAULT_CONTENT_PROTECTION_ALLOWLIST_DELAY_MS = 30000;
-    /** @hide */
+
+    @Hide
     public static final long DEFAULT_CONTENT_PROTECTION_ALLOWLIST_TIMEOUT_MS = 250;
-    /** @hide */
+
+    @Hide
     public static final long DEFAULT_CONTENT_PROTECTION_AUTO_DISCONNECT_TIMEOUT_MS = 3000;
 
     private final Object mLock = new Object();
@@ -518,8 +519,7 @@ public final class ContentCaptureManager {
     @GuardedBy("mLock")
     private Handler mContentCaptureHandler;
 
-    @GuardedBy("mLock")
-    private ContentCaptureSession mMainSession;
+    private volatile ContentCaptureSession mMainSession;
 
     @Nullable // set on-demand by addDumpable()
     private Dumper mDumpable;
@@ -527,7 +527,7 @@ public final class ContentCaptureManager {
     // Created here in order to live across activity and session changes
     @Nullable private final RingBuffer<ContentCaptureEvent> mContentProtectionEventBuffer;
 
-    /** @hide */
+    @Hide
     public interface ContentCaptureClient {
         /**
          * Gets the component name of the client.
@@ -536,14 +536,14 @@ public final class ContentCaptureManager {
         ComponentName contentCaptureClientGetComponentName();
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public static class StrippedContext {
         @NonNull final String mPackageName;
         @NonNull final String mContext;
         final @UserIdInt int mUserId;
 
-        /** @hide */
+        @Hide
         @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
         public StrippedContext(@NonNull Context context) {
             mPackageName = context.getPackageName();
@@ -567,7 +567,7 @@ public final class ContentCaptureManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public ContentCaptureManager(@NonNull Context context,
             @NonNull IContentCaptureManager service, @NonNull ContentCaptureOptions options) {
         Objects.requireNonNull(context, "context cannot be null");
@@ -598,20 +598,20 @@ public final class ContentCaptureManager {
      * <p>By default there's just one (associated with the activity lifecycle), but apps could
      * explicitly add more using
      * {@link ContentCaptureSession#createContentCaptureSession(ContentCaptureContext)}.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     @UiThread
     public ContentCaptureSession getMainContentCaptureSession() {
         synchronized (mLock) {
             if (mMainSession == null) {
                 mMainSession = new MainContentCaptureSession(
-                    mContext,
-                    this,
-                    prepareUiHandler(),
-                    prepareContentCaptureHandler(),
-                    mService
+                        mContext,
+                        this,
+                        prepareUiHandler(),
+                        prepareContentCaptureHandler(),
+                        mService,
+                        new ChoreographerFrameScheduler()
                 );
                 if (sVerbose) Log.v(TAG, "getMainContentCaptureSession(): created " + mMainSession);
             }
@@ -637,7 +637,7 @@ public final class ContentCaptureManager {
         return mUiHandler;
     }
 
-    /** @hide */
+    @Hide
     @UiThread
     public void onActivityCreated(@NonNull IBinder applicationToken,
             @NonNull IBinder shareableActivityToken, @NonNull ComponentName activityComponent) {
@@ -648,21 +648,21 @@ public final class ContentCaptureManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UiThread
     public void onActivityResumed() {
         if (mOptions.lite) return;
         getMainContentCaptureSession().notifySessionResumed();
     }
 
-    /** @hide */
+    @Hide
     @UiThread
     public void onActivityPaused() {
         if (mOptions.lite) return;
         getMainContentCaptureSession().notifySessionPaused();
     }
 
-    /** @hide */
+    @Hide
     @UiThread
     public void onActivityDestroyed() {
         if (mOptions.lite) return;
@@ -673,9 +673,8 @@ public final class ContentCaptureManager {
      * Flushes the content of all sessions.
      *
      * <p>Typically called by {@code Activity} when it's paused / resumed.
-     *
-     * @hide
      */
+    @Hide
     @UiThread
     public void flush(@FlushReason int reason) {
         if (mOptions.lite) return;
@@ -708,9 +707,8 @@ public final class ContentCaptureManager {
      *
      * <p>This method is static because it's called by Settings, which might not be allowlisted
      * for content capture (in which case the ContentCaptureManager on its context would be null).
-     *
-     * @hide
      */
+    @Hide
     // TODO: use "lite" options as it's done by activities from the content capture service
     @Nullable
     public static ComponentName getServiceSettingsComponentName() {
@@ -755,9 +753,7 @@ public final class ContentCaptureManager {
         if (mOptions.lite) return false;
 
         final ContentCaptureSession mainSession;
-        synchronized (mLock) {
-            mainSession = mMainSession;
-        }
+        mainSession = mMainSession;
         // The main session is only set when the activity starts, so we need to return true until
         // then.
         if (mainSession != null && mainSession.isDisabled()) return false;
@@ -765,9 +761,7 @@ public final class ContentCaptureManager {
         return true;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     boolean isContentCaptureConditionEnabled(ContentCaptureCondition condition) {
         if (mContentCaptureConditionBuffer == null) {
             mContentCaptureConditionBuffer = new ArraySet<>();
@@ -819,7 +813,7 @@ public final class ContentCaptureManager {
      * {@link android.view.WindowManager.LayoutParams#FLAG_SECURE}.
      */
     @Deprecated
-    @FlaggedApi("android.view.contentcapture.flags.deprecate_set_content_capture_enabled")
+    @FlaggedApi(Flags.FLAG_DEPRECATE_SET_CONTENT_CAPTURE_ENABLED)
     public void setContentCaptureEnabled(boolean enabled) {
         if (deprecateSetContentCaptureEnabled()
                 && CompatChanges.isChangeEnabled(DEPRECATE_SET_CONTENT_CAPTURE_ENABLED)) {
@@ -852,9 +846,8 @@ public final class ContentCaptureManager {
 
     /**
      * Called by apps to update flag secure when window attributes change.
-     *
-     * @hide
      */
+    @Hide
     public void updateWindowAttributes(@NonNull WindowManager.LayoutParams params) {
         if (sDebug) {
             Log.d(TAG, "updateWindowAttributes(): window flags=" + params.flags);
@@ -888,8 +881,6 @@ public final class ContentCaptureManager {
      *
      * @throws SecurityException if caller is not the app that owns the content capture service
      * associated with the user.
-     *
-     * @hide
      */
     @SystemApi
     public boolean isContentCaptureFeatureEnabled() {
@@ -979,7 +970,7 @@ public final class ContentCaptureManager {
         return resultReceiver;
     }
 
-    /** @hide */
+    @Hide
     public void addDumpable(Activity activity) {
         if (mDumpable == null) {
             mDumpable = new Dumper();
@@ -987,7 +978,7 @@ public final class ContentCaptureManager {
         activity.addDumpable(mDumpable);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     @Nullable
     public RingBuffer<ContentCaptureEvent> getContentProtectionEventBuffer() {
@@ -1029,8 +1020,6 @@ public final class ContentCaptureManager {
 
     /**
      * Resets the temporary content capture service implementation to the default component.
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(android.Manifest.permission.MANAGE_CONTENT_CAPTURE)
@@ -1053,8 +1042,6 @@ public final class ContentCaptureManager {
      * @param serviceName name of the new component
      * @param duration how long the change will be valid (the service will be automatically reset
      * to the default component after this timeout expires).
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(android.Manifest.permission.MANAGE_CONTENT_CAPTURE)
@@ -1073,8 +1060,6 @@ public final class ContentCaptureManager {
 
     /**
      * Sets whether the default content capture service should be used.
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(android.Manifest.permission.MANAGE_CONTENT_CAPTURE)
@@ -1096,8 +1081,6 @@ public final class ContentCaptureManager {
      * @param packageNames set of packages for the new allowlist.
      * @throws SecurityException if the caller doesn't have the required permission or isn't the app
      * that owns the content protection service.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.SET_CONTENT_PROTECTION_ALLOWLIST)
@@ -1106,6 +1089,28 @@ public final class ContentCaptureManager {
         Objects.requireNonNull(packageNames);
         try {
             mService.setContentProtectionAllowlist(packageNames.stream().toList());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Notifies the system server that the content capture processing configuration has changed for
+     * the calling package.
+     *
+     * <p>This method should be called by the processing configuration provider service when its
+     * allowlist or rules have been updated (for example, upon receiving a push notification from
+     * the server), prompting the system server to fetch the new configuration.
+     *
+     * @throws SecurityException if the caller isn't defined as a trusted configuration provider
+     * in the {@code config_contentCaptureProcessingConfigurationProviders} config.xml.
+     */
+    @SystemApi
+    @FlaggedApi(
+            android.view.contentcapture.flags.Flags.FLAG_ENABLE_CONTENT_CAPTURE_PROCESSING_SERVICE)
+    public void notifyContentCaptureProcessingConfigurationChanged() {
+        try {
+            mService.notifyContentCaptureProcessingConfigurationChanged(mContext.getPackageName());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

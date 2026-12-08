@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 package com.android.settingslib.graph
 
 import android.app.Application
@@ -27,6 +26,7 @@ import com.android.settingslib.graph.proto.PreferenceGraphProto
 import com.android.settingslib.ipc.ApiPermissionChecker
 import com.android.settingslib.metadata.PreferenceCategory
 import com.android.settingslib.metadata.PreferenceHierarchy
+import com.android.settingslib.metadata.PreferenceMetadata
 import com.android.settingslib.metadata.PreferenceScreenCoordinate
 import com.android.settingslib.metadata.PreferenceScreenMetadata
 import com.android.settingslib.metadata.SensitivityLevel
@@ -35,9 +35,11 @@ import com.android.settingslib.metadata.preferenceHierarchy
 import com.android.settingslib.robotests.R
 import com.android.settingslib.testutils.GraphTestUtils
 import com.android.settingslib.testutils.GraphTestUtils.PreferenceScreenConfig
+import com.android.settingslib.testutils.GraphTestUtils.createApiFirstScreenWithWrapper
 import com.android.settingslib.testutils.GraphTestUtils.createPersistentPreference
 import com.android.settingslib.testutils.GraphTestUtils.createScreen
 import com.android.settingslib.testutils.GraphTestUtils.createSimplePreference
+import com.android.settingslib.testutils.GraphTestUtils.setRegistryApiContextGenerator
 import com.android.settingslib.testutils.GraphTestUtils.setRegistryFactories
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -74,8 +76,11 @@ class GetPreferenceGraphApiHandlerTest {
                 dummyId,
                 dummyId,
                 GetPreferenceGraphRequest(
-                    screens = if (screenKey == null) setOf() else
-                        setOf(PreferenceScreenCoordinate(screenKey)),
+                    screens = if (screenKey == null) {
+                        setOf()
+                    } else {
+                        setOf(PreferenceScreenCoordinate(screenKey))
+                    },
                     flags = flags
                 ),
             )
@@ -93,6 +98,9 @@ class GetPreferenceGraphApiHandlerTest {
             "com.android.settings.EXCLUDE_UI_ONLY_PREFERENCES",
             null
         )
+        setRegistryApiContextGenerator{
+            context -> GraphTestUtils.MockApiContext(context)
+        }
     }
 
     @Test
@@ -116,13 +124,17 @@ class GetPreferenceGraphApiHandlerTest {
         // category is now null
         assertThat(category1Proto.preferenceOrNull?.key).isEqualTo(null)
         assertThat(category1Proto.preferencesList).hasSize(2)
-        assertThat(category1Proto.preferencesList[0].preferenceOrNull?.key).isEqualTo("preference_2")
+        assertThat(
+            category1Proto.preferencesList[0].preferenceOrNull?.key
+        ).isEqualTo("preference_2")
 
         // category is now null
         val category2Proto = category1Proto.preferencesList[1].group
         assertThat(category2Proto.preferenceOrNull?.key).isEqualTo(null)
         assertThat(category2Proto.preferencesList).hasSize(1)
-        assertThat(category2Proto.preferencesList[0].preferenceOrNull?.key).isEqualTo("preference_3")
+        assertThat(
+            category2Proto.preferencesList[0].preferenceOrNull?.key
+        ).isEqualTo("preference_3")
     }
 
     @Test
@@ -259,8 +271,12 @@ class GetPreferenceGraphApiHandlerTest {
         )
 
         assertThat(responseProto.screensMap.keys).hasSize(1)
-        assertThat(responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preference?.key).isEqualTo("no_sensitivity_screen_key")
-        assertThat(responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList).hasSize(0)
+        assertThat(
+            responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preference?.key
+        ).isEqualTo("no_sensitivity_screen_key")
+        assertThat(
+            responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList
+        ).hasSize(0)
     }
 
     @Test
@@ -292,9 +308,15 @@ class GetPreferenceGraphApiHandlerTest {
         )
 
         assertThat(responseProto.screensMap.keys).hasSize(1)
-        assertThat(responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preference?.key).isEqualTo("no_sensitivity_screen_key")
-        assertThat(responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList).hasSize(1)
-        assertThat(responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key).isEqualTo("no_sensitivity_preference")
+        assertThat(
+            responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preference?.key
+        ).isEqualTo("no_sensitivity_screen_key")
+        assertThat(
+            responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList
+        ).hasSize(1)
+        assertThat(
+            responseProto.screensMap["no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key
+        ).isEqualTo("no_sensitivity_preference")
     }
 
     @Test
@@ -343,9 +365,15 @@ class GetPreferenceGraphApiHandlerTest {
             PreferenceGetterFlags.METADATA
         )
 
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preference?.key).isEqualTo("outer_no_sensitivity_screen_key")
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList).hasSize(1)
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key).isEqualTo("outer_no_sensitivity_preference")
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preference?.key
+        ).isEqualTo("outer_no_sensitivity_screen_key")
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList
+        ).hasSize(1)
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key
+        ).isEqualTo("outer_no_sensitivity_preference")
     }
 
     @Test
@@ -394,9 +422,15 @@ class GetPreferenceGraphApiHandlerTest {
             PreferenceGetterFlags.METADATA
         )
 
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preference?.key).isEqualTo("outer_no_sensitivity_screen_key")
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList).hasSize(1)
-        assertThat(responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key).isEqualTo("outer_no_sensitivity_preference")
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preference?.key
+        ).isEqualTo("outer_no_sensitivity_screen_key")
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList
+        ).hasSize(1)
+        assertThat(
+            responseProto.screensMap["outer_no_sensitivity_screen_key"]?.root?.preferencesList[0]?.preference?.key
+        ).isEqualTo("outer_no_sensitivity_preference")
     }
 
     @Test
@@ -565,6 +599,75 @@ class GetPreferenceGraphApiHandlerTest {
         assertThat(preferenceProto?.sensitivityLevel).isEqualTo(SensitivityLevel.NO_SENSITIVITY)
     }
 
+    @Test
+    fun invoke_onTwoScreensWithTwoPreferences_useTheSameWrapper() {
+        var generatorCalls = 0
+        lateinit var mockWrapper: GraphTestUtils.MockApiContext
+        setRegistryApiContextGenerator { context ->
+            generatorCalls++
+            mockWrapper = GraphTestUtils.MockApiContext(context)
+            mockWrapper
+        }
+
+        setRegistryFactories(
+            createApiFirstScreenWithWrapper(
+                "screen_key_1",
+                R.string.preference_purpose,
+                "preference_key_1",
+                "preference_key_2"
+            ),
+            createApiFirstScreenWithWrapper(
+                "screen_key_2",
+                R.string.preference_purpose,
+                "preference_key_3",
+                "preference_key_4"
+            )
+        )
+
+        invokeWithFlags(
+            null,
+            PreferenceGetterFlags.METADATA
+        )
+
+        assertThat(generatorCalls).isEqualTo(1)
+        assertThat(mockWrapper.preferencePreconditionServiceCalls).isEqualTo(8)
+        assertThat(mockWrapper.getPreconditionServiceCalls).isEqualTo(4)
+        assertThat(mockWrapper.setPreconditionServiceCalls).isEqualTo(4)
+        assertThat(mockWrapper.getExecuteServiceCalls).isEqualTo(0)
+        assertThat(mockWrapper.setExecuteServiceCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun invoke_onSingleScreen_useTheSameWrapper() {
+        var generatorCalls = 0
+        lateinit var mockWrapper: GraphTestUtils.MockApiContext
+        setRegistryApiContextGenerator { context ->
+            generatorCalls++
+            mockWrapper = GraphTestUtils.MockApiContext(context)
+            mockWrapper
+        }
+
+        setRegistryFactories(
+            createApiFirstScreenWithWrapper(
+                "screen_key_1",
+                R.string.preference_purpose,
+                "preference_key_1",
+                "preference_key_2"
+            ),
+        )
+
+        invokeWithFlags(
+            "screen_key_1",
+            PreferenceGetterFlags.METADATA
+        )
+
+        assertThat(generatorCalls).isEqualTo(1)
+        assertThat(mockWrapper.preferencePreconditionServiceCalls).isEqualTo(4)
+        assertThat(mockWrapper.getPreconditionServiceCalls).isEqualTo(2)
+        assertThat(mockWrapper.setPreconditionServiceCalls).isEqualTo(2)
+        assertThat(mockWrapper.getExecuteServiceCalls).isEqualTo(0)
+        assertThat(mockWrapper.setExecuteServiceCalls).isEqualTo(0)
+    }
 
     private fun screenWithUiPreferencesProtoHasOnlyNonUiOnly(responseProto: PreferenceGraphProto) {
         assertThat(responseProto.screensMap).hasSize(1)
@@ -606,12 +709,15 @@ class GetPreferenceGraphApiHandlerTest {
         assertThat(uiOnlyCategory2Proto.preferenceOrNull?.key).isEqualTo(null)
         assertThat(uiOnlyCategory2Proto.preferencesList).hasSize(2)
         // Non-UI only preference is included
-        assertThat(uiOnlyCategory2Proto.preferencesList[0].preference.key).isEqualTo(preference3.key)
+        assertThat(
+            uiOnlyCategory2Proto.preferencesList[0].preference.key
+        ).isEqualTo(preference3.key)
         // Ui only preference is included
-        assertThat(uiOnlyCategory2Proto.preferencesList[1].preferenceOrNull?.key).isEqualTo(uiOnlyPreference4.key)
+        assertThat(
+            uiOnlyCategory2Proto.preferencesList[1].preferenceOrNull?.key
+        ).isEqualTo(uiOnlyPreference4.key)
         assertThat(uiOnlyCategory2Proto.preferencesList[1].groupOrNull).isNull()
     }
-
 
     val preference1 = createSimplePreference(
         preferenceConfig = GraphTestUtils.PreferenceConfig(
@@ -649,7 +755,7 @@ class GetPreferenceGraphApiHandlerTest {
         )
     )
 
-    val uiOnlyCategory = object: PreferenceCategory(
+    val uiOnlyCategory = object : PreferenceCategory(
         key = "ui_only_preference_category",
         purpose = R.string.preference_purpose,
         title = 0
@@ -658,7 +764,7 @@ class GetPreferenceGraphApiHandlerTest {
             arrayOf(UI_ONLY_PREFERENCE)
     }
 
-    val uiOnlyCategory2 = object: PreferenceCategory(
+    val uiOnlyCategory2 = object : PreferenceCategory(
         key = "ui_only_preference_category_2",
         purpose = R.string.preference_purpose,
         title = 0
@@ -667,13 +773,13 @@ class GetPreferenceGraphApiHandlerTest {
             arrayOf(UI_ONLY_PREFERENCE)
     }
 
-    val category = object: PreferenceCategory(
+    val category = object : PreferenceCategory(
         key = "preference_category_1",
         purpose = R.string.preference_purpose,
         title = 0
     ){}
 
-    val category2 = object: PreferenceCategory(
+    val category2 = object : PreferenceCategory(
         key = "preference_category_2",
         purpose = R.string.preference_purpose,
         title = 0
@@ -722,5 +828,124 @@ class GetPreferenceGraphApiHandlerTest {
             get() = "screen_key_with_ui_only_preferences"
         override val purpose: Int
             get() = R.string.preference_screen_purpose
+    }
+
+    @Test
+    fun invoke_withBrokenPreference_doesNotFail() = runTest {
+        val brokenScreen = object : PreferenceScreenMetadata {
+            override val key: String = "broken_screen_key"
+            override val purpose: Int = 0
+            override fun fragmentClass(): Class<out Fragment>? = null
+            override fun getPreferenceHierarchy(
+                context: Context,
+                coroutineScope: CoroutineScope
+            ): PreferenceHierarchy {
+                throw LinkageError("Simulated broken preference")
+            }
+        }
+        setRegistryFactories(brokenScreen)
+
+        val responseProto = invokeWithFlags(
+            "broken_screen_key",
+            PreferenceGetterFlags.METADATA
+        )
+
+        assertThat(responseProto.screensMap).containsKey("broken_screen_key")
+        val screen = responseProto.screensMap["broken_screen_key"]!!
+        assertThat(screen.root.preferencesList).isEmpty()
+    }
+
+    @Test
+    fun invoke_withBrokenChildPreference_skipsOnlyBrokenChild() = runTest {
+        val goodPreference = createSimplePreference(
+            preferenceConfig = GraphTestUtils.PreferenceConfig(
+                key = "good_preference",
+                purpose = R.string.preference_purpose,
+            )
+        )
+        val brokenPreference = object : PreferenceMetadata {
+            override val key: String = "broken_preference"
+            override val purpose: Int = 0
+            override val sensitivityLevel: Int
+                get() = throw LinkageError("Simulated broken child preference")
+        }
+
+        val screenWithBrokenChild = object : PreferenceScreenMetadata {
+            override val key: String = "screen_with_broken_child"
+            override val purpose: Int = R.string.preference_screen_purpose
+            override fun fragmentClass(): Class<out Fragment>? = null
+            override fun getPreferenceHierarchy(
+                context: Context,
+                coroutineScope: CoroutineScope
+            ): PreferenceHierarchy = preferenceHierarchy(context) {
+                +goodPreference
+                +brokenPreference
+            }
+        }
+        setRegistryFactories(screenWithBrokenChild)
+
+        val responseProto = invokeWithFlags(
+            "screen_with_broken_child",
+            PreferenceGetterFlags.METADATA
+        )
+
+        assertThat(responseProto.screensMap).containsKey("screen_with_broken_child")
+        val screen = responseProto.screensMap["screen_with_broken_child"]!!
+
+        // Good preference should be present, broken one should be skipped
+        assertThat(
+            screen.root.preferencesList.map { it.preference.key }
+        ).containsExactly("good_preference")
+    }
+
+    @Test
+    fun invoke_withBrokenScreenChecks_skipsScreenSafely() = runTest {
+        val brokenScreen = object : PreferenceScreenMetadata {
+            override val key: String = "broken_screen_key"
+            override val purpose: Int = 0
+            override fun fragmentClass(): Class<out Fragment>? = null
+            override val sensitivityLevel: Int
+                get() = throw LinkageError("Simulated broken screen checks")
+            override fun getPreferenceHierarchy(
+                context: Context,
+                coroutineScope: CoroutineScope
+            ): PreferenceHierarchy = preferenceHierarchy(context) {}
+        }
+        setRegistryFactories(brokenScreen)
+
+        val responseProto = invokeWithFlags(
+            "broken_screen_key",
+            PreferenceGetterFlags.METADATA
+        )
+
+        // The screen should be skipped entirely (not present in the map)
+        assertThat(responseProto.screensMap).doesNotContainKey("broken_screen_key")
+    }
+
+    @Test
+    fun invoke_withExcludeHierarchy_andBrokenPreference_doesNotFail() = runTest {
+        val brokenScreen = object : PreferenceScreenMetadata {
+            override val key: String = "broken_screen_key"
+            override val purpose: Int = 0
+            override fun fragmentClass(): Class<out Fragment>? = null
+            override fun isEnabled(context: Context): Boolean {
+                throw LinkageError("Simulated broken isEnabled")
+            }
+            override fun getPreferenceHierarchy(
+                context: Context,
+                coroutineScope: CoroutineScope
+            ): PreferenceHierarchy = preferenceHierarchy(context) {}
+        }
+        setRegistryFactories(brokenScreen)
+
+        val responseProto = invokeWithFlags(
+            "broken_screen_key",
+            PreferenceGetterFlags.EXCLUDE_HIERARCHY or PreferenceGetterFlags.METADATA
+        )
+
+        assertThat(responseProto.screensMap).containsKey("broken_screen_key")
+        val screen = responseProto.screensMap["broken_screen_key"]!!
+        // Root should be empty (no self preference) due to recovery
+        assertThat(screen.root.hasPreference()).isFalse()
     }
 }

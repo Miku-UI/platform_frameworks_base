@@ -45,16 +45,24 @@ class DesktopHandleManageWindowsMenu(
     context: Context,
     snapshotList: List<Pair<Int, TaskSnapshot?>>,
     onIconClickListener: ((Int) -> Unit),
-    onOutsideClickListener: (() -> Unit),
+    onCloseContainerRequested: (() -> Unit),
+    onCloseInstanceListener: ((Int) -> Unit),
+    decorThemeUtilFactory: DecorThemeUtil.Factory,
 ) :
     ManageWindowsViewContainer(
         context,
-        DecorThemeUtil(context).getColorScheme(callerTaskInfo).background.toArgb(),
+        decorThemeUtilFactory.create(context).getColorScheme(callerTaskInfo).background.toArgb(),
     ) {
     private var menuViewContainer: AdditionalViewContainer? = null
 
     init {
-        createMenu(snapshotList, onIconClickListener, onOutsideClickListener)
+        createMenu(
+            snapshotList,
+            onIconClickListener,
+            onCloseContainerRequested,
+            onCloseInstanceListener,
+            updateMenuOnInstanceClose = false,
+        )
         animateOpen()
     }
 
@@ -71,7 +79,19 @@ class DesktopHandleManageWindowsMenu(
             captionWidth,
             menuView.menuWidth,
             context.isRtl(),
+            alignToStart = callerTaskInfo.isFreeform,
         )
+    }
+
+    override fun updateContainerSize() {
+        val view = menuViewContainer?.view ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val menuPosition = calculateMenuPosition()
+        lp.width = menuView.menuWidth
+        lp.height = menuView.scrollableMenuHeight
+        lp.x = menuPosition.x
+        lp.y = menuPosition.y
+        windowManagerWrapper.updateViewLayout(view, lp)
     }
 
     override fun addToContainer(menuView: ManageWindowsView) {

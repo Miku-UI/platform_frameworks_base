@@ -17,9 +17,11 @@ package com.android.wm.shell.pip2.phone;
 
 import static com.android.internal.policy.TaskResizingAlgorithm.CTRL_BOTTOM;
 import static com.android.internal.policy.TaskResizingAlgorithm.CTRL_LEFT;
+import static com.android.internal.policy.TaskResizingAlgorithm.CTRL_NONE;
 import static com.android.internal.policy.TaskResizingAlgorithm.CTRL_RIGHT;
 import static com.android.internal.policy.TaskResizingAlgorithm.CTRL_TOP;
 import static com.android.wm.shell.pip2.phone.PipMenuView.ANIM_TYPE_NONE;
+import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE;
 
 import android.content.Context;
 import android.content.res.Resources;
@@ -29,7 +31,10 @@ import android.graphics.Rect;
 import android.graphics.Region;
 import android.view.MotionEvent;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.TaskResizingAlgorithm;
+import com.android.internal.protolog.ProtoLog;
+import com.android.window.flags.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.common.pip.PipBoundsAlgorithm;
 import com.android.wm.shell.common.pip.PipBoundsState;
@@ -38,6 +43,7 @@ import java.util.function.Function;
 
 /** Helper for handling drag-corner-to-resize gestures. */
 public class PipDragToResizeHandler {
+    private static final String TAG = "PipDragToResizeHandler";
     private Context mContext;
     private final PipResizeGestureHandler mPipResizeGestureHandler;
     private final PipBoundsState mPipBoundsState;
@@ -84,7 +90,7 @@ public class PipDragToResizeHandler {
         float y = ev.getY();
         if (action == MotionEvent.ACTION_DOWN) {
             lastResizeBounds.setEmpty();
-            final boolean allowGesture = isWithinDragResizeRegion((int) x, (int) y);
+            final boolean allowGesture = withinWhichDragResizeRegion((int) x, (int) y) != CTRL_NONE;
             mPipResizeGestureHandler.setAllowGesture(allowGesture);
             if (allowGesture) {
                 setCtrlType((int) x, (int) y);
@@ -121,6 +127,10 @@ public class PipDragToResizeHandler {
                         mPipBoundsAlgorithm.transformBoundsToAspectRatio(lastResizeBounds,
                                 mPipBoundsState.getAspectRatio(), false /* useCurrentMinEdgeSize */,
                                 true /* useCurrentSize */);
+                        if (Flags.enablePipNoResizeCursor()) {
+                            checkSizeConstraintViolation(ev, x, y, downPoint, downBounds,
+                                    lastResizeBounds, minSize, maxSize);
+                        }
                         mPipScheduler.scheduleUserResizePip(lastResizeBounds);
                         mPipBoundsState.setHasUserResizedPip(true);
                     }
@@ -133,9 +143,44 @@ public class PipDragToResizeHandler {
         }
     }
 
+    @VisibleForTesting
+    void checkSizeConstraintViolation(MotionEvent ev, float x, float y,
+            PointF downPoint, Rect downBounds, Rect resizeBounds, Point minSize, Point maxSize) {
+        final int ctrlType = mPipResizeGestureHandler.getCtrlType();
+        final float deltaX = x - downPoint.x;
+        final float deltaY = y - downPoint.y;
+        final float rawWidth = downBounds.width()
+                + ((ctrlType & CTRL_LEFT) != 0 ? -deltaX : deltaX);
+        final float rawHeight = downBounds.height()
+                + ((ctrlType & CTRL_TOP) != 0 ? -deltaY : deltaY);
+
+        final boolean isExpanding = rawWidth > downBounds.width()
+                || rawHeight > downBounds.height();
+        final boolean isShrinking = rawWidth < downBounds.width()
+                || rawHeight < downBounds.height();
+
+        final boolean reachedMaxSize = resizeBounds.width() >= maxSize.x
+                || resizeBounds.height() >= maxSize.y;
+        final boolean reachedMinSize = resizeBounds.width() <= minSize.x
+                || resizeBounds.height() <= minSize.y;
+
+        final boolean violatingMaxSize = reachedMaxSize && isExpanding
+                && (rawWidth > maxSize.x || rawHeight > maxSize.y);
+        final boolean violatingMinSize = reachedMinSize && isShrinking
+                && (rawWidth < minSize.x || rawHeight < minSize.y);
+
+        final boolean violating = violatingMaxSize || violatingMinSize;
+        ProtoLog.v(WM_SHELL_PICTURE_IN_PICTURE,
+                "%s: checkSizeConstraintViolation: rawSize=(%f, %f), actualSize=(%d, %d), "
+                        + "minSize=(%d, %d), maxSize=(%d, %d), violating=%b",
+                TAG, rawWidth, rawHeight, resizeBounds.width(), resizeBounds.height(),
+                minSize.x, minSize.y, maxSize.x, maxSize.y, violating);
+        mPipResizeGestureHandler.onSizeConstraintViolationChanged(violating, ev);
+    }
+
     /**
      * Check whether the current x,y coordinate is within the region in which drag-resize should
-     * start.
+     * start, and returns the corner corresponding.
      * This consists of 4 small squares on the 4 corners of the PIP window, 1/16th of which
      * overlaps with the PIP window (the overlap is not bigger so that the drag area doesn't overlap
      * with the PiP menu buttons) while the rest goes outside of the PIP window.
@@ -148,11 +193,8 @@ public class PipDragToResizeHandler {
      * |_|_|_________|_|_|
      * |_|_|         |_|_|
      */
-    boolean isWithinDragResizeRegion(int x, int y) {
+    int withinWhichDragResizeRegion(int x, int y) {
         final Rect currentPipBounds = mPipBoundsState.getBounds();
-        if (currentPipBounds == null) {
-            return false;
-        }
         resetDragCorners();
         mTmpTopLeftCorner.offset(currentPipBounds.left - mDelta * 3 / 4,
                 currentPipBounds.top - mDelta * 3 / 4);
@@ -163,13 +205,20 @@ public class PipDragToResizeHandler {
         mTmpBottomRightCorner.offset(currentPipBounds.right - mDelta / 4,
                 currentPipBounds.bottom - mDelta / 4);
 
-        mTmpRegion.setEmpty();
-        mTmpRegion.op(mTmpTopLeftCorner, Region.Op.UNION);
-        mTmpRegion.op(mTmpTopRightCorner, Region.Op.UNION);
-        mTmpRegion.op(mTmpBottomLeftCorner, Region.Op.UNION);
-        mTmpRegion.op(mTmpBottomRightCorner, Region.Op.UNION);
+        if (mTmpTopLeftCorner.contains(x, y)) {
+            return CTRL_LEFT | CTRL_TOP;
+        }
+        if (mTmpTopRightCorner.contains(x, y)) {
+            return CTRL_RIGHT | CTRL_TOP;
+        }
+        if (mTmpBottomLeftCorner.contains(x, y)) {
+            return CTRL_LEFT | CTRL_BOTTOM;
+        }
+        if (mTmpBottomRightCorner.contains(x, y)) {
+            return CTRL_RIGHT | CTRL_BOTTOM;
+        }
 
-        return mTmpRegion.contains(x, y);
+        return CTRL_NONE;
     }
 
     private void resetDragCorners() {

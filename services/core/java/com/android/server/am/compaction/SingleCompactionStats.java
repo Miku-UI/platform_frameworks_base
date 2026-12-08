@@ -20,21 +20,26 @@ import android.app.ActivityManagerInternal;
 
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.am.CachedAppOptimizer;
-import com.android.server.am.Flags;
 import com.android.server.am.psc.OomAdjuster;
 
 import dalvik.annotation.optimization.NeverCompile;
 
 import java.io.PrintWriter;
-import java.util.Random;
 
 public final class SingleCompactionStats {
-    private static final float STATSD_SAMPLE_RATE = 0.1f;
-    private static final Random mRandom = new Random();
     private final long[] mRssAfterCompaction;
-    public CachedAppOptimizer.CompactSource mSourceType;
+    public @CachedAppOptimizer.CompactSource int mSourceType;
     public String mProcessName;
+    /**
+     * The process name used for stats logging.
+     * To save space:
+     * - Empty string if the process name is null or matches the package name.
+     * - The suffix (e.g. ":isolated") if it starts with the package name.
+     * - The full process name otherwise.
+     */
+    public final String mProcessNameForStats;
     public final int mUid;
+    public final int mPid;
     public long mDeltaAnonRssKBs;
     public long mZramConsumedKBs;
     public long mAnonMemFreedKBs;
@@ -44,14 +49,23 @@ public final class SingleCompactionStats {
     public int mOomAdj;
     public @ActivityManagerInternal.OomAdjReason int mOomAdjReason;
 
-    SingleCompactionStats(long[] rss, CachedAppOptimizer.CompactSource source, String processName,
+    SingleCompactionStats(long[] rss, @CachedAppOptimizer.CompactSource int source,
+            String processName, String packageName,
             long deltaAnonRss, long zramConsumed, long anonMemFreed, long origAnonRss,
             long cpuTimeMillis, int procState, int oomAdj,
-            @ActivityManagerInternal.OomAdjReason int oomAdjReason, int uid) {
+            @ActivityManagerInternal.OomAdjReason int oomAdjReason, int uid, int pid) {
         mRssAfterCompaction = rss;
         mSourceType = source;
         mProcessName = processName;
+        if (processName == null || processName.equals(packageName)) {
+            mProcessNameForStats = "";
+        } else if (packageName != null && processName.startsWith(packageName + ":")) {
+            mProcessNameForStats = processName.substring(packageName.length());
+        } else {
+            mProcessNameForStats = processName;
+        }
         mUid = uid;
+        mPid = pid;
         mDeltaAnonRssKBs = deltaAnonRss;
         mZramConsumedKBs = zramConsumed;
         mAnonMemFreedKBs = anonMemFreed;
@@ -77,7 +91,9 @@ public final class SingleCompactionStats {
 
     @NeverCompile
     void dump(PrintWriter pw) {
-        pw.println("    (" + mProcessName + "," + mSourceType.name() + "," + mDeltaAnonRssKBs
+        pw.println("    (" + mProcessName + ","
+                + CachedAppOptimizer.compactSourceToString(mSourceType) + ","
+                + mDeltaAnonRssKBs
                 + "," + mZramConsumedKBs + "," + mAnonMemFreedKBs + ","
                 + getSwapEfficiency() + "," + getCompactEfficiency()
                 + "," + getCompactCost() + "," + mProcState + "," + mOomAdj + ","
@@ -85,10 +101,8 @@ public final class SingleCompactionStats {
     }
 
     void sendStat() {
-        if (mRandom.nextFloat() < STATSD_SAMPLE_RATE || Flags.unsampledCompactAtomLogging()) {
-            FrameworkStatsLog.write(FrameworkStatsLog.APP_COMPACTED_V2, mUid, mProcState,
-                    mOomAdj, mDeltaAnonRssKBs, mZramConsumedKBs, mCpuTimeMillis, mOrigAnonRss,
-                    mOomAdjReason);
-        }
+        FrameworkStatsLog.write(FrameworkStatsLog.APP_COMPACTED_V2, mUid, mProcState,
+                mOomAdj, mDeltaAnonRssKBs, mZramConsumedKBs, mCpuTimeMillis, mOrigAnonRss,
+                mOomAdjReason, mPid, mProcessNameForStats);
     }
 }

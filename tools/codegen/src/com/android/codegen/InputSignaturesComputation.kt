@@ -1,16 +1,27 @@
 package com.android.codegen
 
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration
-import com.github.javaparser.ast.expr.*
+import com.github.javaparser.ast.expr.AnnotationExpr
+import com.github.javaparser.ast.expr.ArrayInitializerExpr
+import com.github.javaparser.ast.expr.ClassExpr
+import com.github.javaparser.ast.expr.DoubleLiteralExpr
+import com.github.javaparser.ast.expr.Expression
+import com.github.javaparser.ast.expr.IntegerLiteralExpr
+import com.github.javaparser.ast.expr.LongLiteralExpr
+import com.github.javaparser.ast.expr.MarkerAnnotationExpr
+import com.github.javaparser.ast.expr.NormalAnnotationExpr
+import com.github.javaparser.ast.expr.SingleMemberAnnotationExpr
 import com.github.javaparser.ast.nodeTypes.NodeWithAnnotations
 import com.github.javaparser.ast.type.ClassOrInterfaceType
 import com.github.javaparser.ast.type.Type
 
-
 fun ClassPrinter.getInputSignatures(): List<String> {
+    val userDefinedBuilders = nestedClasses.filter {
+        it.nameAsString == BASE_BUILDER_CLASS || it.nameAsString == CANONICAL_BUILDER_CLASS
+    }
     return generateInputSignaturesForClass(classAst) +
             annotationToString(classAst.annotations.find { it.nameAsString == DataClass }) +
-            generateInputSignaturesForClass(customBaseBuilderAst)
+            userDefinedBuilders.flatMap { generateInputSignaturesForClass(it) }
 }
 
 private fun ClassPrinter.generateInputSignaturesForClass(classAst: ClassOrInterfaceDeclaration?): List<String> {
@@ -41,15 +52,16 @@ private fun ClassPrinter.generateInputSignaturesForClass(classAst: ClassOrInterf
         }
     } + ("class ${classAst.nameAsString}" +
             " extends ${classAst.extendedTypes.map { getFullClassName(it) }.ifEmpty { listOf("java.lang.Object") }.joinToString(", ")}" +
-            " implements [${classAst.implementedTypes.joinToString(", ") { getFullClassName(it) }}]") +
-    classAst.nestedNonDataClasses.flatMap { nestedClass ->
-        generateInputSignaturesForClass(nestedClass)
-    }
+            " implements [${classAst.implementedTypes.joinToString(", ") { getFullClassName(it) }}]")
 }
 
 private fun ClassPrinter.annotationsToString(annotatedAst: NodeWithAnnotations<*>): String {
     return annotatedAst
             .annotations
+            .filterNot {
+                val fullName = getFullClassName(it.nameAsString)
+                fullName == "android.annotation.Hide" || fullName == "android.annotation.RemovedFromApi"
+            }
             .groupBy { it.nameAsString } // dedupe annotations by name (javaparser bug?)
             .values
             .joinToString(" ") {
@@ -104,19 +116,26 @@ private fun ClassPrinter.appendExpr(sb: StringBuilder, ex: Expression?) {
 }
 
 private fun ClassPrinter.getFullClassName(type: Type): String {
-    return if (type is ClassOrInterfaceType) {
-
-        getFullClassName(buildString {
-            type.scope.ifPresent { append(it).append(".") }
-            append(type.nameAsString)
-        }) + (type.typeArguments.orElse(null)?.let { args -> args.joinToString(",") {getFullClassName(it)}}?.let { "<$it>" } ?: "")
-    } else getFullClassName(type.asString())
+    return when (type) {
+        is ClassOrInterfaceType -> {
+            getFullClassName(buildString {
+                type.scope.ifPresent { append(it).append(".") }
+                append(type.nameAsString)
+            }) + (type.typeArguments.orElse(null)?.let { args -> args.joinToString(",") {getFullClassName(it)}}?.let { "<$it>" } ?: "")
+        }
+        is com.github.javaparser.ast.type.ArrayType -> {
+            getFullClassName(type.componentType) + "[]"
+        }
+        else -> {
+            getFullClassName(type.asString())
+        }
+    }
 }
 
 private fun ClassPrinter.getFullClassName(className: String): String {
     if (className.endsWith("[]")) return getFullClassName(className.removeSuffix("[]")) + "[]"
 
-    if (className.matches("\\.[a-z]".toRegex())) return className //qualified name
+    if (className.matches("\\.[a-z]".toRegex())) return className // qualified name
 
     if ("." in className) return getFullClassName(className.substringBeforeLast(".")) + "." + className.substringAfterLast(".")
 
@@ -125,13 +144,25 @@ private fun ClassPrinter.getFullClassName(className: String): String {
     }?.nameAsString?.let { return it }
 
     val thisPackagePrefix = fileAst.packageDeclaration.map { it.nameAsString + "." }.orElse("")
-    val thisClassPrefix = thisPackagePrefix + classAst.nameAsString + "."
+    val canonicalClassPrefix = thisPackagePrefix + enclosingClassPrefix
+    val thisClassPrefix = canonicalClassPrefix + classAst.nameAsString + "."
 
-    if (classAst.nameAsString == className) return thisPackagePrefix + classAst.nameAsString
+    if (classAst.nameAsString == className) return canonicalClassPrefix + classAst.nameAsString
 
     nestedTypes.find {
         it.nameAsString == className
     }?.let { return thisClassPrefix + it.nameAsString }
+
+    var parent = originalAst.parentNode.orElse(null)
+    while (parent is ClassOrInterfaceDeclaration) {
+        val found = parent.members.filterIsInstance<com.github.javaparser.ast.body.TypeDeclaration<*>>().find {
+            it.nameAsString == className
+        }
+        if (found != null) {
+            return getFullClassName(parent.nameAsString) + "." + className
+        }
+        parent = parent.parentNode.orElse(null)
+    }
 
     if (className == CANONICAL_BUILDER_CLASS || className == BASE_BUILDER_CLASS) {
         return thisClassPrefix + className
@@ -143,9 +174,9 @@ private fun ClassPrinter.getFullClassName(className: String): String {
         return "java.lang.$className"
     }
 
-    if (className[0].isLowerCase()) return className //primitive
+    if (className[0].isLowerCase()) return className // primitive
 
-    if (className[0] == '?') return className //wildcard
+    if (className[0] == '?') return className // wildcard
 
     return thisPackagePrefix + className
 }

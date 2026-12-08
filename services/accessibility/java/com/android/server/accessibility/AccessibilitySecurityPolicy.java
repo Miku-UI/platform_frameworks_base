@@ -19,8 +19,6 @@ package com.android.server.accessibility;
 import static android.accessibilityservice.AccessibilityService.SoftKeyboardController.ENABLE_IME_FAIL_BY_ADMIN;
 import static android.accessibilityservice.AccessibilityService.SoftKeyboardController.ENABLE_IME_SUCCESS;
 
-import static com.android.server.accessibility.Flags.typeSpeechStateChangeAllowed;
-
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
@@ -43,6 +41,7 @@ import android.os.UserManager;
 import android.util.ArraySet;
 import android.util.Slog;
 import android.util.SparseBooleanArray;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.inputmethod.InputMethodInfo;
 
@@ -100,6 +99,21 @@ public class AccessibilitySecurityPolicy {
          * Returns the {@link android.os.UserManager#getVisibleUsers() visible users}.
          */
         @Nullable SparseBooleanArray getVisibleUserIdsLocked();
+
+        /**
+         * Returns the userId assigned to the specified display.
+         */
+        int getUserAssignedToDisplayLocked(int displayId);
+
+        /**
+         * Returns the list of system-wide valid logical displays.
+         * A "valid" display is one that is not a private untrusted virtual display
+         * (unless owned by SystemUI). Callers are responsible for filtering this
+         * list by user assignment if necessary.
+         *
+         * @return A list containing all system-wide valid logical displays.
+         */
+        List<Display> getValidDisplayList();
     }
 
     private final Context mContext;
@@ -198,13 +212,9 @@ public class AccessibilitySecurityPolicy {
                 // Also always dispatch the event that assist is reading context.
             case AccessibilityEvent.TYPE_ASSIST_READING_CONTEXT:
                 // Also windows changing should always be dispatched.
-            case AccessibilityEvent.TYPE_WINDOWS_CHANGED: {
-                return true;
-            }
+            case AccessibilityEvent.TYPE_WINDOWS_CHANGED:
             case AccessibilityEvent.TYPE_SPEECH_STATE_CHANGE: {
-                if (typeSpeechStateChangeAllowed()) {
-                    return true;
-                }
+                return true;
             }
             // All events for changes in window content should be
             // dispatched *only* if this window is one of the windows
@@ -311,6 +321,13 @@ public class AccessibilitySecurityPolicy {
         if ((event.getEventType() & KEEP_SOURCE_EVENT_TYPES) == 0) {
             event.setSource(null);
         }
+    }
+
+    /**
+     * Returns current userId maintained in accessibility manager service.
+     */
+    public int getCurrentUserIdLocked() {
+        return mAccessibilityUserManager.getCurrentUserIdLocked();
     }
 
     /**
@@ -505,10 +522,15 @@ public class AccessibilitySecurityPolicy {
             return currentUserId;
         }
         if (!hasPermission(Manifest.permission.INTERACT_ACROSS_USERS)
-                && !hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL)) {
+                && !hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL)
+                && !(android.multiuser.Flags.singletonProcessPermissionFeature()
+                && hasPermission(Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON))) {
             throw new SecurityException("Call from user " + callingUserId + " as user "
                     + userId + " without permission INTERACT_ACROSS_USERS or "
-                    + "INTERACT_ACROSS_USERS_FULL not allowed.");
+                    + "INTERACT_ACROSS_USERS_FULL"
+                    + (android.multiuser.Flags.singletonProcessPermissionFeature()
+                    ? " or INTERACT_ACROSS_USERS_SINGLETON" : "")
+                    + " not allowed.");
         }
         if (userId == UserHandle.USER_CURRENT
                 || userId == UserHandle.USER_CURRENT_OR_SELF) {
@@ -558,7 +580,7 @@ public class AccessibilitySecurityPolicy {
                 == mAccessibilityWindowManager.getActiveWindowId(userId)) {
             return true;
         }
-        return mAccessibilityWindowManager.findA11yWindowInfoByIdLocked(windowId) != null;
+        return mAccessibilityWindowManager.findA11yWindowInfoByIdLocked(userId, windowId) != null;
     }
 
     private boolean isShellAllowedToRetrieveWindowLocked(int userId, int windowId) {

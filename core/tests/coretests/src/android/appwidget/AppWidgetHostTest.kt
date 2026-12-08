@@ -37,6 +37,7 @@ import org.mockito.kotlin.whenever
 /**
  * Unit tests for AppWidgetHost
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4::class)
 class AppWidgetHostTest {
     private val context = InstrumentationRegistry.getInstrumentation().context!!
@@ -67,7 +68,6 @@ class AppWidgetHostTest {
                     listOf(
                         PendingHostUpdate.updateAppWidget(appWidgetId, views),
                         PendingHostUpdate.providerChanged(appWidgetId, info),
-                        PendingHostUpdate.viewDataChanged(appWidgetId, android.R.id.empty),
                     )
                 )
             )
@@ -83,7 +83,6 @@ class AppWidgetHostTest {
         )
         verify(listener).updateAppWidget(views)
         verify(listener).onUpdateProviderInfo(info)
-        verify(listener).onViewDataChanged(android.R.id.empty)
     }
 
     @Test

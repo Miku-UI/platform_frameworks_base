@@ -91,7 +91,7 @@ internal class LocalNetwork(
     }
 
     override suspend fun <R> transact(block: TransactionScope.() -> R): R =
-        network.transaction("KairosNetwork.transact") { block() }.awaitOrCancel()
+        network.transaction({ "KairosNetwork.transact" }) { block() }.awaitOrCancel()
 
     override suspend fun activateSpec(name: NameTag?, spec: BuildSpec<*>): Unit = coroutineScope {
         val nameData = name.toNameData("KairosNetwork.activateSpec")
@@ -104,7 +104,7 @@ internal class LocalNetwork(
         val job =
             launch(start = CoroutineStart.LAZY) {
                 network
-                    .transaction("KairosNetwork.activateSpec") {
+                    .transaction({ "KairosNetwork.activateSpec($nameData)" }) {
                         enterBuildScope(this@coroutineScope)
                             // TODO: this might be simpler with [mutableBuildScope]
                             .childBuildScope(childEndSignal, nameData)
@@ -160,8 +160,11 @@ internal class LocalNetwork(
  * network.
  */
 class RootKairosNetwork
-internal constructor(private val network: Network, private val scope: CoroutineScope, job: Job) :
-    Job by job,
+internal constructor(
+    private val network: Network,
+    private val scope: CoroutineScope,
+    val job: Job,
+) :
     KairosNetwork by LocalNetwork(
         FullNameTag(lazyOf("root"), "launchKairosNetwork"),
         network,

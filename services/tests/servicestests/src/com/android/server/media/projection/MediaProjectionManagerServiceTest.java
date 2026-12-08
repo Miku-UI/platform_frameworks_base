@@ -17,12 +17,14 @@
 package com.android.server.media.projection;
 
 
+import static android.Manifest.permission.MANAGE_MEDIA_PROJECTION;
 import static android.Manifest.permission.RECORD_SENSITIVE_CONTENT;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.content.pm.ApplicationInfo.PRIVATE_FLAG_PRIVILEGED;
 import static android.media.projection.MediaProjectionManager.TYPE_MIRRORING;
 import static android.media.projection.MediaProjectionManager.TYPE_SCREEN_CAPTURE;
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CANCEL;
+import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_APP_CONTENT;
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_DISPLAY;
 import static android.media.projection.ReviewGrantedConsentResult.RECORD_CONTENT_TASK;
 import static android.media.projection.ReviewGrantedConsentResult.UNKNOWN;
@@ -44,6 +46,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -56,16 +59,24 @@ import static org.testng.Assert.assertThrows;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityOptions.LaunchCookie;
 import android.app.AppOpsManager;
 import android.app.KeyguardManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.ServiceConnection;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.ApplicationInfoFlags;
 import android.content.pm.PackageManager.NameNotFoundException;
+import android.content.pm.PackageManagerInternal;
 import android.graphics.Rect;
 import android.media.projection.IAppContentProjectionCallback;
 import android.media.projection.IAppContentProjectionSession;
@@ -73,7 +84,9 @@ import android.media.projection.IMediaProjection;
 import android.media.projection.IMediaProjectionCallback;
 import android.media.projection.IMediaProjectionWatcherCallback;
 import android.media.projection.ReviewGrantedConsentResult;
+import android.media.projection.ScreenRecordingConfig;
 import android.media.projection.StopReason;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Looper;
@@ -81,7 +94,6 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.test.TestLooper;
-import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -99,7 +111,13 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.android.media.projection.flags.Flags;
 import com.android.server.LocalServices;
 import com.android.server.testutils.OffsettableClock;
+import com.android.server.uri.UriGrantsManagerInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
+import com.android.systemui.screencapture.record.control.ICallback;
+import com.android.systemui.screencapture.record.control.IScreenRecordingControlService;
+import com.android.systemui.screencapture.record.control.shared.model.RecordingUiParameters;
+import com.android.systemui.screencapture.record.control.shared.model.Status;
 
 import org.junit.After;
 import org.junit.Before;
@@ -191,6 +209,12 @@ public class MediaProjectionManagerServiceTest {
     private PackageManager mPackageManager;
     @Mock
     private KeyguardManager mKeyguardManager;
+    @Mock
+    private UriGrantsManagerInternal mUgmInternal;
+    @Mock
+    private ActivityTaskManagerInternal mAtmInternal;
+    @Mock
+    private PackageManagerInternal mPackageManagerInternal;
 
     private AppOpsManager mAppOpsManager;
     @Mock
@@ -208,6 +232,14 @@ public class MediaProjectionManagerServiceTest {
         LocalServices.addService(ActivityManagerInternal.class, mAmInternal);
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
         LocalServices.addService(WindowManagerInternal.class, mWindowManagerInternal);
+        LocalServices.removeServiceForTest(UriGrantsManagerInternal.class);
+        LocalServices.addService(UriGrantsManagerInternal.class, mUgmInternal);
+        when(mUgmInternal.newUriPermissionOwner(anyString())).thenReturn(new Binder());
+
+        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
+        LocalServices.addService(ActivityTaskManagerInternal.class, mAtmInternal);
+        LocalServices.removeServiceForTest(PackageManagerInternal.class);
+        LocalServices.addService(PackageManagerInternal.class, mPackageManagerInternal);
 
         mAppOpsManager = mockAppOpsManager();
         mContext.addMockSystemService(AppOpsManager.class, mAppOpsManager);
@@ -224,6 +256,12 @@ public class MediaProjectionManagerServiceTest {
         doReturn(mAppInfo).when(mPackageManager).getApplicationInfoAsUser(anyString(),
                 any(ApplicationInfoFlags.class), any(UserHandle.class));
         doReturn(UID).when(mPackageManager).getPackageUidAsUser(anyString(), any(int.class));
+        doReturn(new String[] {PACKAGE_NAME}).when(mPackageManager).getPackagesForUid(anyInt());
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.string.config_defaultScreenRecorderComponent,
+                "com.android.systemui/.TestService");
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity();
 
         mService = new MediaProjectionManagerService(mContext);
     }
@@ -241,8 +279,13 @@ public class MediaProjectionManagerServiceTest {
 
     @After
     public void tearDown() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .dropShellPermissionIdentity();
         LocalServices.removeServiceForTest(ActivityManagerInternal.class);
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
+        LocalServices.removeServiceForTest(UriGrantsManagerInternal.class);
+        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
+        LocalServices.removeServiceForTest(PackageManagerInternal.class);
     }
 
     @Test
@@ -1164,6 +1207,22 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
+    public void setContentRecordingSession_setsRecordingOwnerUid() throws Exception {
+        MediaProjectionManagerService.MediaProjection projection = startProjectionPreconditions();
+        projection.start(mIMediaProjectionCallback);
+        doReturn(true)
+                .when(mWindowManagerInternal)
+                .setContentRecordingSession(any(ContentRecordingSession.class));
+
+        mService.setContentRecordingSession(DISPLAY_SESSION);
+
+        ArgumentCaptor<ContentRecordingSession> sessionCaptor =
+                ArgumentCaptor.forClass(ContentRecordingSession.class);
+        verify(mWindowManagerInternal).setContentRecordingSession(sessionCaptor.capture());
+        assertThat(sessionCaptor.getValue().getRecordingOwnerUid()).isEqualTo(projection.uid);
+    }
+
+    @Test
     public void setContentRecordingSession_failure_doesNotLogCaptureInProgress() throws Exception {
         mService.addCallback(mWatcherCallback);
         MediaProjectionManagerService service =
@@ -1246,7 +1305,6 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_RECORDING_OVERLAY)
     public void createProjectionForOverlay_forContextualSearch() throws Exception {
         MediaProjectionManagerService.MediaProjection projection =
                 createProjectionPreconditions(mService);
@@ -1255,15 +1313,6 @@ public class MediaProjectionManagerServiceTest {
         assertThat(projection.isRecordingOverlay()).isTrue();
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_RECORDING_OVERLAY)
-    public void createProjectionForOverlay_withoutFlag() throws Exception {
-        MediaProjectionManagerService.MediaProjection projection = createProjectionPreconditions(
-                mService);
-        projection.setRecordingOverlay(true);
-
-        assertThat(projection.isRecordingOverlay()).isFalse();
-    }
 
     @Test
     public void createProjection_doesNotGrantAlertWindowByDefault() throws Exception {
@@ -1319,7 +1368,6 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_RECORDING_OVERLAY)
     public void createProjectionForOverlay_grantsApplicationOverlay() throws Exception {
         mAppInfo.privateFlags |= PRIVATE_FLAG_PRIVILEGED;
         doReturn(mAppInfo).when(mPackageManager).getApplicationInfoAsUser(anyString(),
@@ -1351,7 +1399,6 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_RECORDING_OVERLAY)
     public void createProjectionForDisplay_doesNotGrantApplicationOverlay() throws Exception {
         mAppInfo.privateFlags |= PRIVATE_FLAG_PRIVILEGED;
         doReturn(mAppInfo).when(mPackageManager).getApplicationInfoAsUser(anyString(),
@@ -1376,7 +1423,6 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_START_UID_CHECK)
     public void createProjection_cannotBeStartedFromDifferentUid() throws Exception {
         doReturn(mAppInfo).when(mPackageManager).getApplicationInfoAsUser(anyString(),
                 any(ApplicationInfoFlags.class), any(UserHandle.class));
@@ -1447,6 +1493,54 @@ public class MediaProjectionManagerServiceTest {
     }
 
     @Test
+    public void setAppContentProjectionCallback_onBinderDied_revertsSystemAlertWindow()
+            throws Exception {
+        mAppInfo.privateFlags |= PRIVATE_FLAG_PRIVILEGED;
+        mPackageInfo.requestedPermissions = new String[]{Manifest.permission.SYSTEM_ALERT_WINDOW};
+        doReturn(mAppInfo).when(mPackageManager).getApplicationInfoAsUser(anyString(),
+                any(ApplicationInfoFlags.class), any(UserHandle.class));
+        doReturn(mPackageInfo).when(mPackageManager).getPackageInfoAsUser(anyString(), anyInt(),
+                anyInt());
+        MediaProjectionManagerService.MediaProjection screenCaptureProjection =
+                mService.createProjectionInternal(
+                        UID,
+                        PACKAGE_NAME,
+                        TYPE_SCREEN_CAPTURE,
+                        /* isPermanentGrant= */ false,
+                        DEFAULT_DISPLAY);
+
+        doReturn(AppOpsManager.MODE_DEFAULT).when(mAppOpsManager).unsafeCheckOpRawNoThrow(
+                AppOpsManager.OP_SYSTEM_ALERT_WINDOW, screenCaptureProjection.uid,
+                screenCaptureProjection.packageName);
+        screenCaptureProjection.start(mIMediaProjectionCallback);
+        verify(mAppOpsManager).setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW,
+                screenCaptureProjection.uid, screenCaptureProjection.packageName,
+                AppOpsManager.MODE_ALLOWED);
+        doReturn(AppOpsManager.MODE_ALLOWED).when(mAppOpsManager).unsafeCheckOpRawNoThrow(
+                AppOpsManager.OP_SYSTEM_ALERT_WINDOW, screenCaptureProjection.uid,
+                screenCaptureProjection.packageName);
+
+        IBinder binder = mock(IBinder.class);
+        ArgumentCaptor<IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        IAppContentProjectionCallback callback = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session = mock(IAppContentProjectionSession.class);
+        when(callback.asBinder()).thenReturn(binder);
+        createAppContentProjection(session, callback);
+
+        verify(binder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
+
+        // Trigger death of the AppContent callback binder
+        deathRecipientCaptor.getValue().binderDied();
+
+        // Verify that SYSTEM_ALERT_WINDOW app op is reverted to MODE_DEFAULT
+        verify(mAppOpsManager).setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW,
+                screenCaptureProjection.uid, screenCaptureProjection.packageName,
+                AppOpsManager.MODE_DEFAULT);
+        assertThat(mService.getActiveProjectionInfo()).isNull();
+    }
+
+    @Test
     public void setAppContentProjectionCallback_oldCallbackDied_doesNotStopProjection()
             throws Exception {
         IBinder binder1 = mock(IBinder.class);
@@ -1500,6 +1594,55 @@ public class MediaProjectionManagerServiceTest {
         verify(callback1, timeout(1000)).onSessionStopped();
     }
 
+    @Test
+    public void stop_appContentProjection_callbackThrowsRemoteException_doesNotCrash()
+            throws Exception {
+        IBinder binder = mock(IBinder.class);
+        IAppContentProjectionCallback callback = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session = mock(IAppContentProjectionSession.class);
+        when(callback.asBinder()).thenReturn(binder);
+
+        // Make the callback throw a RemoteException when onSessionStopped is called
+        doThrow(new RemoteException()).when(callback).onSessionStopped();
+
+        IMediaProjection projection = createAppContentProjection(session, callback);
+        projection.start(mIMediaProjectionCallback);
+
+        // Stop the projection. This will trigger setAppContentCallback(null),
+        // which posts a task to call oldCallback.onSessionStopped().
+        projection.stop(StopReason.STOP_HOST_APP);
+
+        // Dispatch the handler to execute the posted task.
+        // It should catch the RemoteException and not crash.
+        mTestLooper.dispatchAll();
+
+        // Verify that the projection is stopped
+        assertThat(mService.getActiveProjectionInfo()).isNull();
+    }
+
+    @Test
+    public void stop_appContentProjection_unlinksDeathRecipient()
+            throws Exception {
+        IBinder binder = mock(IBinder.class);
+        IAppContentProjectionCallback callback = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session = mock(IAppContentProjectionSession.class);
+        when(callback.asBinder()).thenReturn(binder);
+
+        IMediaProjection projection = createAppContentProjection(session, callback);
+        projection.start(mIMediaProjectionCallback);
+
+        ArgumentCaptor<IBinder.DeathRecipient> deathRecipientCaptor =
+                ArgumentCaptor.forClass(IBinder.DeathRecipient.class);
+        verify(binder).linkToDeath(deathRecipientCaptor.capture(), eq(0));
+
+        // Stop the projection. This will trigger setAppContentCallback(null),
+        // which should unlink the death recipient.
+        projection.stop(StopReason.STOP_HOST_APP);
+
+        // Verify that unlinkToDeath was called on the binder with the correct DeathRecipient
+        verify(binder).unlinkToDeath(deathRecipientCaptor.getValue(), 0);
+    }
+
     private void verifySetSessionWithContent(@RecordContent int content) {
         verify(mWindowManagerInternal, atLeastOnce()).setContentRecordingSession(
                 mSessionCaptor.capture());
@@ -1523,6 +1666,65 @@ public class MediaProjectionManagerServiceTest {
                 TYPE_MIRRORING,
                 /* isPermanentGrant= */ false,
                 displayId);
+    }
+
+    @Test
+    public void setUserReviewGrantedConsentResult_appContent_logsMetrics() throws Exception {
+        mService = new MediaProjectionManagerService(mContext,
+                mMediaProjectionMetricsLoggerInjector);
+        MediaProjectionManagerService.MediaProjection projection =
+                startProjectionPreconditions(mService);
+        projection.start(mIMediaProjectionCallback);
+
+        // Simulate the state where the system is waiting for the user to review consent
+        doReturn(true).when(mWindowManagerInternal)
+                .setContentRecordingSession(any(ContentRecordingSession.class));
+        mService.setContentRecordingSession(mWaitingDisplaySession);
+
+        // Act: User approves app content sharing
+        mService.setUserReviewGrantedConsentResult(RECORD_CONTENT_APP_CONTENT, projection);
+
+        // Assert: Verify the metrics logger was notified
+        verify(mMediaProjectionMetricsLogger)
+                .logTargetChanged(UID, TARGET_UID_UNKNOWN, RECORD_CONTENT_APP_CONTENT);
+    }
+
+    @Test
+    public void createProjectionForAppContent_logsMetrics() throws Exception {
+        mService = new MediaProjectionManagerService(mContext,
+                mMediaProjectionMetricsLoggerInjector);
+        IAppContentProjectionCallback callback = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session = mock(IAppContentProjectionSession.class);
+        when(callback.asBinder()).thenReturn(mock(IBinder.class));
+
+        createAppContentProjection(session, callback);
+
+        verify(mMediaProjectionMetricsLogger)
+                .logTargetChanged(UID, TARGET_UID_UNKNOWN, RECORD_CONTENT_APP_CONTENT);
+    }
+
+    @Test
+    public void createProjectionForAppContent_samePackage_preemptsPrevious() throws Exception {
+        mService = new MediaProjectionManagerService(mContext,
+                mMediaProjectionMetricsLoggerInjector);
+
+        // Start the first projection
+        IAppContentProjectionCallback callback1 = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session1 = mock(IAppContentProjectionSession.class);
+        when(callback1.asBinder()).thenReturn(mock(IBinder.class));
+        IMediaProjection projection1 = createAppContentProjection(session1, callback1);
+        FakeIMediaProjectionCallback systemCallback1 = new FakeIMediaProjectionCallback();
+        projection1.start(systemCallback1);
+
+        // Start the second projection for the same package
+        IAppContentProjectionCallback callback2 = mock(IAppContentProjectionCallback.class);
+        IAppContentProjectionSession session2 = mock(IAppContentProjectionSession.class);
+        when(callback2.asBinder()).thenReturn(mock(IBinder.class));
+        IMediaProjection projection2 = createAppContentProjection(session2, callback2);
+        projection2.start(new FakeIMediaProjectionCallback());
+
+        // Verify the first projection was preempted at the system level
+        assertThat(systemCallback1.mLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
     }
 
     private IMediaProjection createAppContentProjection(
@@ -1575,5 +1777,489 @@ public class MediaProjectionManagerServiceTest {
         @Override
         public void onCapturedContentVisibilityChanged(boolean isVisible) throws RemoteException {
         }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_backgroundAppThrows() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(false).when(mAtmInternal).isUidForeground(anyInt());
+
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder().build();
+
+        assertThrows(SecurityException.class, () -> {
+            mediaProjectionBinderService.startScreenRecorder(config);
+        });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_withOutputUri_delegatesPermission() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(true).when(mContext).bindServiceAsUser(any(), any(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        verify(mUgmInternal).grantUriPermissionFromOwner(
+                any(), anyInt(), eq("com.android.systemui"), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_withoutOutputUri_success() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(true).when(mContext).bindServiceAsUser(any(), any(), anyInt(), any());
+
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder().build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_bindsToRecorderServiceAsSystemUser() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(true).when(mContext).bindServiceAsUser(any(), any(), anyInt(), any());
+
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder().build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mContext).bindServiceAsUser(
+                intentCaptor.capture(),
+                any(ServiceConnection.class),
+                eq(Context.BIND_AUTO_CREATE),
+                eq(UserHandle.SYSTEM));
+        assertThat(intentCaptor.getValue().getComponent().getPackageName())
+                .isEqualTo("com.android.systemui");
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_withoutOutputUri_doesNotGrantUriPermission()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(true).when(mContext).bindServiceAsUser(any(), any(), anyInt(), any());
+
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder().build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        verify(mUgmInternal, never()).grantUriPermissionFromOwner(
+                any(), anyInt(), anyString(), any(), anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_bindFailure_throwsIllegalStateExceptionAndRevokesUri()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(false).when(mContext).bindServiceAsUser(any(), any(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .build();
+
+        assertThrows(IllegalStateException.class, () -> {
+            mediaProjectionBinderService.startScreenRecorder(config);
+        });
+
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_onSavedStatus_sendsCompletionIntentWithSavedUri()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+
+        ArgumentCaptor<ServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(ServiceConnection.class);
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), connectionCaptor.capture(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        Context targetContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PendingIntent completionIntent = PendingIntent.getBroadcast(
+                targetContext, 0, new Intent("com.android.test.COMPLETION"),
+                PendingIntent.FLAG_MUTABLE);
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .setCompletionIntent(completionIntent)
+                .build();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        final int[] receivedResultCode = new int[1];
+        final Uri[] receivedData = new Uri[1];
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                receivedResultCode[0] = getResultCode();
+                receivedData[0] = intent.getData();
+                latch.countDown();
+            }
+        };
+        IntentFilter completionFilter = new IntentFilter("com.android.test.COMPLETION");
+        completionFilter.addDataScheme("content");
+        targetContext.registerReceiver(
+                receiver,
+                completionFilter,
+                Context.RECEIVER_EXPORTED_UNAUDITED);
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ServiceConnection connection = connectionCaptor.getValue();
+        IBinder mockBinder = mock(IBinder.class);
+        IScreenRecordingControlService controlService =
+                mock(IScreenRecordingControlService.class);
+        when(mockBinder.queryLocalInterface(anyString())).thenReturn(controlService);
+
+        ArgumentCaptor<ICallback> callbackCaptor = ArgumentCaptor.forClass(ICallback.class);
+        ArgumentCaptor<RecordingUiParameters> paramsCaptor =
+                ArgumentCaptor.forClass(RecordingUiParameters.class);
+
+        connection.onServiceConnected(
+                new ComponentName("com.android.systemui", "TestService"),
+                mockBinder);
+
+        verify(controlService).showScreenRecordingUi(paramsCaptor.capture(),
+                callbackCaptor.capture());
+        RecordingUiParameters capturedParams = paramsCaptor.getValue();
+        assertThat(capturedParams.outputUri()).isEqualTo(outputUri);
+        assertThat(capturedParams.caller()).isNotNull();
+        assertThat(capturedParams.caller().callingComponent().getPackageName())
+                .isEqualTo(PACKAGE_NAME);
+
+        Uri savedUri = Uri.parse("content://media/external/video/123");
+        ICallback callback = callbackCaptor.getValue();
+        callback.onStatusChanged(Status.saved(savedUri));
+
+        assertThat(latch.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedResultCode[0]).isEqualTo(Activity.RESULT_OK);
+        assertThat(receivedData[0]).isEqualTo(savedUri);
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+        targetContext.unregisterReceiver(receiver);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_onCancelledStatus_sendsCompletionIntentWithResultCanceled()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+
+        ArgumentCaptor<ServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(ServiceConnection.class);
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), connectionCaptor.capture(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        Context targetContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PendingIntent completionIntent = PendingIntent.getBroadcast(
+                targetContext, 0, new Intent("com.android.test.CANCELLED_COMPLETION"),
+                PendingIntent.FLAG_MUTABLE);
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .setCompletionIntent(completionIntent)
+                .build();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        final int[] receivedResultCode = new int[1];
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                receivedResultCode[0] = getResultCode();
+                latch.countDown();
+            }
+        };
+        targetContext.registerReceiver(
+                receiver,
+                new IntentFilter("com.android.test.CANCELLED_COMPLETION"),
+                Context.RECEIVER_EXPORTED_UNAUDITED);
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ServiceConnection connection = connectionCaptor.getValue();
+        IBinder mockBinder = mock(IBinder.class);
+        IScreenRecordingControlService controlService =
+                mock(IScreenRecordingControlService.class);
+        when(mockBinder.queryLocalInterface(anyString())).thenReturn(controlService);
+
+        ArgumentCaptor<ICallback> callbackCaptor = ArgumentCaptor.forClass(ICallback.class);
+
+        connection.onServiceConnected(
+                new ComponentName("com.android.systemui", "TestService"),
+                mockBinder);
+
+        verify(controlService).showScreenRecordingUi(any(), callbackCaptor.capture());
+
+        ICallback callback = callbackCaptor.getValue();
+        callback.onStatusChanged(Status.cancelled());
+
+        assertThat(latch.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedResultCode[0]).isEqualTo(Activity.RESULT_CANCELED);
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+        targetContext.unregisterReceiver(receiver);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_onNotSavedStatus_sendsCompletionIntentWithResultCanceled()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+
+        ArgumentCaptor<ServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(ServiceConnection.class);
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), connectionCaptor.capture(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        Context targetContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PendingIntent completionIntent = PendingIntent.getBroadcast(
+                targetContext, 0, new Intent("com.android.test.NOT_SAVED_COMPLETION"),
+                PendingIntent.FLAG_MUTABLE);
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .setCompletionIntent(completionIntent)
+                .build();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        final int[] receivedResultCode = new int[1];
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                receivedResultCode[0] = getResultCode();
+                latch.countDown();
+            }
+        };
+        targetContext.registerReceiver(
+                receiver,
+                new IntentFilter("com.android.test.NOT_SAVED_COMPLETION"),
+                Context.RECEIVER_EXPORTED_UNAUDITED);
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ServiceConnection connection = connectionCaptor.getValue();
+        IBinder mockBinder = mock(IBinder.class);
+        IScreenRecordingControlService controlService =
+                mock(IScreenRecordingControlService.class);
+        when(mockBinder.queryLocalInterface(anyString())).thenReturn(controlService);
+
+        ArgumentCaptor<ICallback> callbackCaptor = ArgumentCaptor.forClass(ICallback.class);
+
+        connection.onServiceConnected(
+                new ComponentName("com.android.systemui", "TestService"),
+                mockBinder);
+
+        verify(controlService).showScreenRecordingUi(any(), callbackCaptor.capture());
+
+        ICallback callback = callbackCaptor.getValue();
+        callback.onStatusChanged(Status.notSaved());
+
+        assertThat(latch.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedResultCode[0]).isEqualTo(Activity.RESULT_CANCELED);
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+        targetContext.unregisterReceiver(receiver);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_sessionAlreadyActive_throwsIllegalStateException()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), any(), anyInt(), any());
+
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder().build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        assertThrows(IllegalStateException.class, () ->
+                mediaProjectionBinderService.startScreenRecorder(config));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_remoteException_cleansUpSession() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+
+        ArgumentCaptor<ServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(ServiceConnection.class);
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), connectionCaptor.capture(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ServiceConnection connection = connectionCaptor.getValue();
+        IBinder mockBinder = mock(IBinder.class);
+        IScreenRecordingControlService controlService =
+                mock(IScreenRecordingControlService.class);
+        when(mockBinder.queryLocalInterface(anyString())).thenReturn(controlService);
+        doThrow(new RemoteException("Remote failure")).when(controlService)
+                .showScreenRecordingUi(any(), any());
+
+        connection.onServiceConnected(
+                new ComponentName("com.android.systemui", "TestService"),
+                mockBinder);
+
+        verify(mContext).unbindService(connection);
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCREEN_RECORDING_AS_A_SERVICE)
+    public void testStartScreenRecorder_serviceDisconnected_cleansUpSession() throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(true).when(mAtmInternal).isUidForeground(anyInt());
+
+        ArgumentCaptor<ServiceConnection> connectionCaptor =
+                ArgumentCaptor.forClass(ServiceConnection.class);
+        doReturn(true).when(mContext).bindServiceAsUser(
+                any(), connectionCaptor.capture(), anyInt(), any());
+
+        Uri outputUri = Uri.parse("content://media/test");
+        ScreenRecordingConfig config = new ScreenRecordingConfig.Builder()
+                .setCustomSaveLocationUri(outputUri)
+                .build();
+
+        mediaProjectionBinderService.startScreenRecorder(config);
+
+        ServiceConnection connection = connectionCaptor.getValue();
+        ComponentName testComponent = new ComponentName("com.android.systemui", "TestService");
+
+        connection.onServiceDisconnected(testComponent);
+
+        verify(mContext).unbindService(connection);
+        verify(mUgmInternal).revokeUriPermissionFromOwner(
+                any(), eq(outputUri),
+                eq(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                anyInt(), eq("com.android.systemui"), anyInt());
+    }
+
+    @Test
+    public void testHasProjectionPermission_matchingUidAndPackage_returnsTrueWhenAllowed() {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        when(mAppOpsManager.noteOpNoThrow(
+                AppOpsManager.OP_PROJECT_MEDIA, UID, PACKAGE_NAME))
+                .thenReturn(AppOpsManager.MODE_ALLOWED);
+
+        boolean hasPermission = mediaProjectionBinderService.hasProjectionPermission(
+                UID, PACKAGE_NAME);
+
+        assertThat(hasPermission).isTrue();
+    }
+
+    @Test
+    public void testHasProjectionPermission_differentUid_noPermission_throwsSecurityException() {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkCallingOrSelfPermission(MANAGE_MEDIA_PROJECTION);
+
+        int otherUid = UID + 1;
+        assertThrows(SecurityException.class,
+                () -> mediaProjectionBinderService.hasProjectionPermission(
+                        otherUid, PACKAGE_NAME));
+    }
+
+    @Test
+    public void testHasProjectionPermission_differentUid_withPermission_returnsTrueWhenAllowed()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mContext)
+                .checkCallingOrSelfPermission(MANAGE_MEDIA_PROJECTION);
+
+        int otherUid = UID + 1;
+        doReturn(otherUid).when(mPackageManager).getPackageUidAsUser(eq(PACKAGE_NAME), anyInt());
+        when(mAppOpsManager.noteOpNoThrow(
+                AppOpsManager.OP_PROJECT_MEDIA, otherUid, PACKAGE_NAME))
+                .thenReturn(AppOpsManager.MODE_ALLOWED);
+
+        boolean hasPermission = mediaProjectionBinderService.hasProjectionPermission(
+                otherUid, PACKAGE_NAME);
+
+        assertThat(hasPermission).isTrue();
+    }
+
+    @Test
+    public void testHasProjectionPermission_mismatchedPackage_throwsSecurityException()
+            throws Exception {
+        MediaProjectionManagerService.BinderService mediaProjectionBinderService =
+                mService.new BinderService(mContext);
+
+        String invalidPackage = "invalid.package";
+        doThrow(new PackageManager.NameNotFoundException())
+                .when(mPackageManager).getPackageUidAsUser(eq(invalidPackage), anyInt());
+
+        assertThrows(SecurityException.class,
+                () -> mediaProjectionBinderService.hasProjectionPermission(
+                        UID, invalidPackage));
     }
 }

@@ -26,13 +26,18 @@ import com.android.systemui.kosmos.testScope
 import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
 import com.android.systemui.statusbar.quickactions.av.shared.model.AvControlsChipModel
+import com.android.systemui.statusbar.quickactions.av.shared.model.ScreenShareInfo
 import com.android.systemui.statusbar.quickactions.av.shared.model.Sensor
 import com.android.systemui.statusbar.quickactions.av.shared.model.SensorAccess
+import com.android.systemui.statusbar.quickactions.av.shared.model.SensorActivityModel
+import com.android.systemui.statusbar.quickactions.domain.interactor.QuickActionsInteractor
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
@@ -43,12 +48,14 @@ class SensorActivityViewModelTest : SysuiTestCase() {
             val res =
                 SensorActivityViewModel(
                     avControlsChipInteractor = interactor,
+                    quickActionsInteractor = mockQuickActionsInteractor,
                     setCurrentPage = { currentPage = it },
                 )
-            res.activateIn(testScope)
+            res.activateIn(kosmos.testScope)
             res
         }
     private val interactor = FakeInteractor()
+    private val mockQuickActionsInteractor = mock(QuickActionsInteractor::class.java)
     private var currentPage: PageType? = null
 
     @Test
@@ -66,10 +73,27 @@ class SensorActivityViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    fun closeApp_callsInteractor() =
+    fun closeApp_callsInteractorAndCloses() =
         kosmos.runTest {
             underTest.closeApp("com.example.app")
             assertThat(interactor.closedApps).contains("com.example.app")
+            verify(mockQuickActionsInteractor).close()
+        }
+
+    @Test
+    fun manageApp_callsInteractorAndCloses() =
+        kosmos.runTest {
+            underTest.manageApp("com.example.app")
+            assertThat(interactor.managedApps).contains("com.example.app")
+            verify(mockQuickActionsInteractor).close()
+        }
+
+    @Test
+    fun openPrivacyDashboard_callsInteractorAndCloses() =
+        kosmos.runTest {
+            underTest.openPrivacyDashboard()
+            assertThat(interactor.privacyDashboardOpened).isTrue()
+            verify(mockQuickActionsInteractor).close()
         }
 
     @Test
@@ -112,7 +136,7 @@ class SensorActivityViewModelTest : SysuiTestCase() {
             val accessList =
                 listOf(
                     SensorAccess("com.example.app", "Example App", Sensor.CAMERA, icon1),
-                    SensorAccess("com.example.app2", "Example App 2", Sensor.MICROPHONE, icon2)
+                    SensorAccess("com.example.app2", "Example App 2", Sensor.MICROPHONE, icon2),
                 )
 
             // WHEN the interactor model is updated
@@ -122,12 +146,53 @@ class SensorActivityViewModelTest : SysuiTestCase() {
             assertThat(underTest.activeAppsIconDrawable).isNull()
         }
 
+    @Test
+    fun screenSharing_updatesFromInteractor() =
+        kosmos.runTest {
+            val icon = ShapeDrawable()
+            val shareInfo = ScreenShareInfo("com.sharing.app", "Sharing App", icon)
+            interactor.model.value = AvControlsChipModel(screenShareInfo = shareInfo)
+
+            assertThat(underTest.showSensorAccessSection).isTrue()
+            assertThat(underTest.activeAppsSensorSectionSummary)
+                .isEqualTo(SensorAccessSummary.Simple("Sharing App"))
+            assertThat(underTest.activeAppsSensorSectionSupportText)
+                .isEqualTo(com.android.systemui.res.R.string.privacy_chip_screen_in_use)
+            assertThat(underTest.activeAppsIconDrawable).isEqualTo(icon)
+        }
+
+    @Test
+    fun cameraAndScreenSharing_updatesFromInteractor() =
+        kosmos.runTest {
+            val icon1 = ShapeDrawable()
+            val icon2 = ShapeDrawable()
+            val accessList =
+                listOf(SensorAccess("com.camera.app", "Camera App", Sensor.CAMERA, icon1))
+            val shareInfo = ScreenShareInfo("com.sharing.app", "Sharing App", icon2)
+            interactor.model.value =
+                AvControlsChipModel(
+                    sensorActivityModel =
+                        SensorActivityModel.Active(SensorActivityModel.Active.Sensors.CAMERA),
+                    sensorAccessList = accessList,
+                    screenShareInfo = shareInfo,
+                )
+
+            assertThat(underTest.showSensorAccessSection).isTrue()
+            assertThat(underTest.activeAppsSensorSectionSummary)
+                .isEqualTo(SensorAccessSummary.Simple("Camera App, Sharing App"))
+            assertThat(underTest.activeAppsSensorSectionSupportText)
+                .isEqualTo(com.android.systemui.res.R.string.privacy_chip_camera_screen_in_use)
+            assertThat(underTest.activeAppsIconDrawable).isNull()
+        }
+
     private class FakeInteractor : AvControlsChipInteractor {
         override val model = MutableStateFlow(AvControlsChipModel())
         override val isShowingAvChip = MutableStateFlow(false)
         override val cameraBlocked = MutableStateFlow(false)
         override val microphoneBlocked = MutableStateFlow(false)
         val closedApps = mutableListOf<String>()
+        val managedApps = mutableListOf<String>()
+        var privacyDashboardOpened = false
 
         override fun setCameraBlocked(value: Boolean) {
             cameraBlocked.value = value
@@ -141,8 +206,12 @@ class SensorActivityViewModelTest : SysuiTestCase() {
             closedApps.add(packageName)
         }
 
-        override fun manageApp(packageName: String) {}
+        override fun manageApp(packageName: String) {
+            managedApps.add(packageName)
+        }
 
-        override fun openPrivacyDashboard() {}
+        override fun openPrivacyDashboard() {
+            privacyDashboardOpened = true
+        }
     }
 }

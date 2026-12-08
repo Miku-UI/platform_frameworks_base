@@ -16,7 +16,11 @@
 
 package com.android.systemui.statusbar.connectivity
 
+import android.app.admin.DevicePolicyManager
+import android.app.admin.flags.Flags
+import android.app.admin.policy.DeviceConnectivityManagement.MobileNetworks
 import android.content.Context
+import android.content.pm.UserInfo
 import android.os.UserHandle
 import android.os.UserManager
 import android.platform.test.annotations.DisableFlags
@@ -25,7 +29,6 @@ import android.testing.TestableLooper.RunWithLooper
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.systemui.Flags.FLAG_MULTIUSER_WIFI_PICKER_TRACKER_SUPPORT
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.util.mockito.capture
@@ -55,8 +58,10 @@ class AccessPointControllerImplTest : SysuiTestCase() {
 
     @Mock private lateinit var userManager: UserManager
     @Mock private lateinit var userTracker: UserTracker
+    @Mock private lateinit var userInfo: UserInfo
     @Mock private lateinit var wifiPickerTrackerFactory: WifiPickerTrackerFactory
     @Mock private lateinit var wifiPickerTracker: WifiPickerTracker
+    @Mock private lateinit var devicePolicyManager: DevicePolicyManager
     @Mock private lateinit var callback: AccessPointController.AccessPointCallback
     @Mock private lateinit var otherCallback: AccessPointController.AccessPointCallback
     @Mock private lateinit var wifiEntryConnected: WifiEntry
@@ -69,6 +74,9 @@ class AccessPointControllerImplTest : SysuiTestCase() {
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
+        `when`(userTracker.userInfo).thenReturn(userInfo)
+        `when`(userInfo.isAdmin).thenReturn(true)
+
         `when`(wifiPickerTrackerFactory.create(any(), any(), any(), any()))
             .thenReturn(wifiPickerTracker)
 
@@ -76,16 +84,10 @@ class AccessPointControllerImplTest : SysuiTestCase() {
         `when`(wifiPickerTracker.wifiEntries)
             .thenReturn(ArrayList<WifiEntry>().apply { add(wifiEntryOther) })
 
-        controller =
-            AccessPointControllerImpl(
-                mContext,
-                userManager,
-                userTracker,
-                instantExecutor,
-                wifiPickerTrackerFactory,
-            )
+        `when`(devicePolicyManager.getResolvedDeviceWidePolicy(MobileNetworks.CELLULAR_DATA_USAGE))
+            .thenReturn(MobileNetworks.CELLULAR_DATA_USAGE_USER_CHOICE)
 
-        controller.init()
+        controller = createController()
     }
 
     @Test
@@ -183,15 +185,7 @@ class AccessPointControllerImplTest : SysuiTestCase() {
     @Test
     fun testReturnEmptyListWhenNoWifiPickerTracker() {
         `when`(wifiPickerTrackerFactory.create(any(), any(), any(), any())).thenReturn(null)
-        val otherController =
-            AccessPointControllerImpl(
-                mContext,
-                userManager,
-                userTracker,
-                instantExecutor,
-                wifiPickerTrackerFactory,
-            )
-        otherController.init()
+        val otherController = createController()
 
         otherController.addAccessPointCallback(callback)
         otherController.scanForAccessPoints()
@@ -247,7 +241,6 @@ class AccessPointControllerImplTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(FLAG_MULTIUSER_WIFI_PICKER_TRACKER_SUPPORT)
     fun switchUsers() {
         val primaryUserMockContext = mock<Context>()
         mContext.prepareCreateContextAsUser(UserHandle.of(PRIMARY_USER_ID), primaryUserMockContext)
@@ -261,17 +254,104 @@ class AccessPointControllerImplTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(FLAG_MULTIUSER_WIFI_PICKER_TRACKER_SUPPORT)
-    fun switchUsers_flagDisabled() {
-        val primaryUserMockContext = mock<Context>()
-        mContext.prepareCreateContextAsUser(UserHandle.of(PRIMARY_USER_ID), primaryUserMockContext)
-        controller.onUserSwitched(PRIMARY_USER_ID)
+    fun canConfigMobileData_adminUserNoRestrictions_returnsTrue() {
+        `when`(userInfo.isAdmin).thenReturn(true)
+        `when`(
+                userManager.hasUserRestriction(
+                    UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+                    UserHandle.of(0),
+                )
+            )
+            .thenReturn(false)
+        `when`(devicePolicyManager.getResolvedDeviceWidePolicy(MobileNetworks.CELLULAR_DATA_USAGE))
+            .thenReturn(MobileNetworks.CELLULAR_DATA_USAGE_USER_CHOICE)
 
-        // Create is expected to only be called once when the test starts, switching users should
-        // have no effects.
-        verify(wifiPickerTrackerFactory, times(1)).create(any(), any(), any(), any())
-        verify(wifiPickerTracker, never()).onStop()
-        verify(wifiPickerTracker, never()).close()
+        controller = createController()
+
+        assertThat(controller.canConfigMobileData()).isTrue()
+    }
+
+    @Test
+    fun canConfigMobileData_notAdminUser_returnsFalse() {
+        `when`(userInfo.isAdmin).thenReturn(false)
+        `when`(
+                userManager.hasUserRestriction(
+                    UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+                    UserHandle.of(0),
+                )
+            )
+            .thenReturn(false)
+
+        controller = createController()
+
+        assertThat(controller.canConfigMobileData()).isFalse()
+    }
+
+    @Test
+    fun canConfigMobileData_hasUserRestriction_returnsFalse() {
+        `when`(userInfo.isAdmin).thenReturn(true)
+        `when`(
+                userManager.hasUserRestriction(
+                    UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+                    UserHandle.of(0),
+                )
+            )
+            .thenReturn(true)
+
+        controller = createController()
+
+        assertThat(controller.canConfigMobileData()).isFalse()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_CELLULAR_DATA_USAGE)
+    fun canConfigMobileData_hasPolicyRestriction_returnsFalse() {
+        `when`(userInfo.isAdmin).thenReturn(true)
+        `when`(
+                userManager.hasUserRestriction(
+                    UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+                    UserHandle.of(0),
+                )
+            )
+            .thenReturn(false)
+        `when`(devicePolicyManager.getResolvedDeviceWidePolicy(MobileNetworks.CELLULAR_DATA_USAGE))
+            .thenReturn(MobileNetworks.CELLULAR_DATA_USAGE_DISABLED)
+
+        controller = createController()
+
+        assertThat(controller.canConfigMobileData()).isFalse()
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_POLICY_STREAMLINING_CELLULAR_DATA_USAGE)
+    fun canConfigMobileData_hasPolicyRestriction_flagDisabled_returnsTrue() {
+        `when`(userInfo.isAdmin).thenReturn(true)
+        `when`(
+                userManager.hasUserRestriction(
+                    UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+                    UserHandle.of(0),
+                )
+            )
+            .thenReturn(false)
+        `when`(devicePolicyManager.getResolvedDeviceWidePolicy(MobileNetworks.CELLULAR_DATA_USAGE))
+            .thenReturn(MobileNetworks.CELLULAR_DATA_USAGE_DISABLED)
+
+        controller = createController()
+
+        assertThat(controller.canConfigMobileData()).isTrue()
+    }
+
+    private fun createController(): AccessPointControllerImpl {
+        return AccessPointControllerImpl(
+                mContext,
+                userManager,
+                userTracker,
+                instantExecutor,
+                instantExecutor,
+                wifiPickerTrackerFactory,
+                devicePolicyManager,
+            )
+            .apply { init() }
     }
 
     private companion object {

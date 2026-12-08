@@ -15,6 +15,7 @@
  */
 package com.android.systemui.shared.system;
 
+import android.content.Context;
 import android.hardware.input.InputManagerGlobal;
 import android.os.Looper;
 import android.os.Trace;
@@ -30,7 +31,9 @@ import com.android.systemui.shared.system.InputChannelCompat.InputEventReceiver;
 
 /**
  * @see android.view.InputMonitor
+ * @deprecated Use SPY windows instead.
  */
+@Deprecated
 public class InputMonitorCompat {
     static final String TAG = "InputMonitorCompat";
     private final InputMonitor mInputMonitor;
@@ -39,7 +42,7 @@ public class InputMonitorCompat {
     /**
      * Monitor input on the specified display for gestures.
      */
-    public InputMonitorCompat(@NonNull String name, int displayId) {
+    public InputMonitorCompat(@NonNull String name, int displayId, Context context) {
         mName = name + "-disp" + displayId;
         mInputMonitor = InputManagerGlobal.getInstance()
                 .monitorGestureInput(name, displayId);
@@ -73,6 +76,8 @@ public class InputMonitorCompat {
 
     /**
      * @see InputMonitor#getInputChannel()
+     * This may only be called once because the returned InputEventReceiver will be the new
+     * owner of the input channel.
      */
     public InputEventReceiver getInputReceiver(Looper looper, Choreographer choreographer,
             InputEventListener listener) {

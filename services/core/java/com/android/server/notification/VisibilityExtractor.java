@@ -37,7 +37,7 @@ public class VisibilityExtractor implements NotificationSignalExtractor {
         mDpm = ctx.getSystemService(DevicePolicyManager.class);
     }
 
-    public RankingReconsideration process(NotificationRecord record) {
+    public RankingReconsideration process(NotificationRecord old, NotificationRecord record) {
         if (record == null || record.getNotification() == null) {
             if (DBG) Slog.d(TAG, "skipping empty notification");
             return null;
@@ -88,11 +88,6 @@ public class VisibilityExtractor implements NotificationSignalExtractor {
     @Override
     public void setConfig(RankingConfig config) {
         mConfig = config;
-    }
-
-    @Override
-    public void setZenHelper(ZenModeHelper helper) {
-
     }
 
     private boolean adminAllowsKeyguardFeature(int userHandle, int feature) {

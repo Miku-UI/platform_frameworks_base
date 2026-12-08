@@ -41,21 +41,26 @@ import android.app.admin.DevicePolicyIdentifiers;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.EnforcingAdmin;
 import android.app.admin.PolicyEnforcementInfo;
+import android.app.admin.PolicyIdentifier;
 import android.app.admin.RoleAuthority;
 import android.app.admin.SystemAuthority;
 import android.app.admin.UnknownAuthority;
 import android.app.admin.flags.Flags;
+import android.app.admin.policy.DeviceConnectivityManagement;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
+import android.net.wifi.SoftApConfiguration;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 
 import org.junit.Before;
@@ -74,6 +79,8 @@ import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
 public class RestrictedLockUtilsTest {
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
@@ -196,7 +203,7 @@ public class RestrictedLockUtilsTest {
         when(mDevicePolicyManager.getEnforcingAdminsForPolicy(
                 DevicePolicyIdentifiers.getIdentifierForUserRestriction(userRestriction),
                 mUserId)).thenReturn(new PolicyEnforcementInfo(
-                List.of(new EnforcingAdmin("package", new SystemAuthority("system"),
+                List.of(new EnforcingAdmin("package", new SystemAuthority("android"),
                         UserHandle.of(mUserId)))));
 
         EnforcedAdmin enforcedAdmin = RestrictedLockUtilsInternal
@@ -222,6 +229,36 @@ public class RestrictedLockUtilsTest {
         assertThat(enforcedAdmin).isNotNull();
         assertThat(enforcedAdmin.enforcedRestriction).isEqualTo(userRestriction);
         assertThat(enforcedAdmin.component).isEqualTo(mAdmin1);
+    }
+
+    @Test
+    public void checkIfPolicyEnforced_shouldNotShowAdminDetails_returnsNull() {
+        PolicyIdentifier<String> policyIdentifier = new PolicyIdentifier<>("policy_id");
+        PolicyEnforcementInfo info = new PolicyEnforcementInfo(Collections.emptyList());
+        when(mDevicePolicyManager.getEnforcingAdminsForPolicy(policyIdentifier, mUserId, true))
+                .thenReturn(info);
+
+        EnforcingAdmin enforcingAdmin = RestrictedLockUtilsInternal
+                .checkIfPolicyEnforced(mContext, policyIdentifier, mUserId);
+
+        assertThat(enforcingAdmin).isNull();
+    }
+
+    @Test
+    public void checkIfPolicyEnforced_shouldShowAdminDetails_returnsAdmin() {
+        PolicyIdentifier<String> policyIdentifier = new PolicyIdentifier<>("policy_id");
+        final EnforcingAdmin admin = new EnforcingAdmin(mAdmin1.getPackageName(), DPC_AUTHORITY,
+                UserHandle.of(mUserId), mAdmin1);
+        PolicyEnforcementInfo info = new PolicyEnforcementInfo(List.of(admin));
+        when(mDevicePolicyManager.getEnforcingAdminsForPolicy(policyIdentifier, mUserId, true))
+                .thenReturn(info);
+
+        EnforcingAdmin enforcingAdmin = RestrictedLockUtilsInternal
+                .checkIfPolicyEnforced(mContext, policyIdentifier, mUserId);
+
+        assertThat(enforcingAdmin).isNotNull();
+        assertThat(enforcingAdmin.getComponentName()).isEqualTo(mAdmin1);
+        assertThat(enforcingAdmin.getUserHandle()).isEqualTo(UserHandle.of(mUserId));
     }
 
     @Test
@@ -569,6 +606,408 @@ public class RestrictedLockUtilsTest {
         // Verify the intent always contains the user handle extra
         assertThat(intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class))
                 .isEqualTo(ENFORCING_ADMIN_USER_HANDLE);
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_policyInfo_mumUc_returnsProfileOwner()
+                    throws PackageManager.NameNotFoundException {
+        // Setup MUM UC user (UserId = mUserId, e.g. 194)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return only the MUM UC user (no managed profiles)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {mAdmin1});
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Collections.singletonList(userInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mDevicePolicyManager.getProfileOwner()).thenReturn(mAdmin1);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mUserId)))
+                .thenReturn(mAdmin1);
+
+        android.app.admin.PolicyEnforcementInfo info =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage, mUserId);
+
+        assertThat(info).isNotNull();
+        android.app.admin.EnforcingAdmin admin = info.getMostImportantEnforcingAdmin();
+        assertThat(admin).isNotNull();
+        assertThat(admin.getComponentName()).isEqualTo(mAdmin1);
+        assertThat(admin.getUserHandle()).isEqualTo(UserHandle.of(mUserId));
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_policyInfo_managed_returnsWorkProfileOwner()
+                    throws PackageManager.NameNotFoundException {
+        // Setup Personal user (UserId = mUserId, e.g. 194)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return both Personal user and Managed profile (UserId = mProfileId,
+        // e.g. 160)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {mAdmin1});
+        UserInfo profileInfo = setUpManagedProfile(mProfileId, new ComponentName[] {mAdmin2});
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Arrays.asList(userInfo, profileInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner for the managed profile
+        Context workContext = org.mockito.Mockito.mock(Context.class);
+        DevicePolicyManager workDpm = org.mockito.Mockito.mock(DevicePolicyManager.class);
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mProfileId))))
+                .thenReturn(workContext);
+        when(workContext.getSystemService(DevicePolicyManager.class)).thenReturn(workDpm);
+        when(workDpm.getProfileOwner()).thenReturn(mAdmin2);
+        when(workDpm.getProfileOwnerAsUser(mProfileId)).thenReturn(mAdmin2);
+        when(workDpm.getProfileOwnerAsUser(UserHandle.of(mProfileId))).thenReturn(mAdmin2);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(mProfileId)).thenReturn(mAdmin2);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mProfileId)))
+                .thenReturn(mAdmin2);
+
+        android.app.admin.PolicyEnforcementInfo info =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage, mUserId);
+
+        assertThat(info).isNotNull();
+        android.app.admin.EnforcingAdmin admin = info.getMostImportantEnforcingAdmin();
+        assertThat(admin).isNotNull();
+        assertThat(admin.getComponentName()).isEqualTo(mAdmin2);
+        assertThat(admin.getUserHandle()).isEqualTo(UserHandle.of(mProfileId));
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_legacy_mumUc_returnsProfileOwner()
+                    throws PackageManager.NameNotFoundException {
+        // Setup MUM UC user (UserId = mUserId, e.g. 194)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return only the MUM UC user (no managed profiles)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {mAdmin1});
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Collections.singletonList(userInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mDevicePolicyManager.getProfileOwner()).thenReturn(mAdmin1);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mUserId)))
+                .thenReturn(mAdmin1);
+
+        RestrictedLockUtils.EnforcedAdmin admin =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage);
+
+        assertThat(admin).isNotNull();
+        assertThat(admin.component).isEqualTo(mAdmin1);
+        assertThat(admin.user).isEqualTo(UserHandle.of(mUserId));
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_legacy_managed_returnsWorkProfileOwner()
+                    throws PackageManager.NameNotFoundException {
+        // Setup Personal user (UserId = mUserId, e.g. 194)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return both Personal user and Managed profile (UserId = mProfileId,
+        // e.g. 160)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {mAdmin1});
+        UserInfo profileInfo = setUpManagedProfile(mProfileId, new ComponentName[] {mAdmin2});
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Arrays.asList(userInfo, profileInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner for the managed profile
+        Context workContext = org.mockito.Mockito.mock(Context.class);
+        DevicePolicyManager workDpm = org.mockito.Mockito.mock(DevicePolicyManager.class);
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mProfileId))))
+                .thenReturn(workContext);
+        when(workContext.getSystemService(DevicePolicyManager.class)).thenReturn(workDpm);
+        when(workDpm.getProfileOwner()).thenReturn(mAdmin2);
+        when(workDpm.getProfileOwnerAsUser(mProfileId)).thenReturn(mAdmin2);
+        when(workDpm.getProfileOwnerAsUser(UserHandle.of(mProfileId))).thenReturn(mAdmin2);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(mProfileId)).thenReturn(mAdmin2);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mProfileId)))
+                .thenReturn(mAdmin2);
+
+        RestrictedLockUtils.EnforcedAdmin admin =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage);
+
+        assertThat(admin).isNotNull();
+        assertThat(admin.component).isEqualTo(mAdmin2);
+        assertThat(admin.user).isEqualTo(UserHandle.of(mProfileId));
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_legacy_noOwner_returnsNull()
+                    throws PackageManager.NameNotFoundException {
+        // Setup user (UserId = mUserId)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return only the user (no managed profiles)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {}); // No admins
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Collections.singletonList(userInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner to return null
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mUserId)))
+                .thenReturn(null);
+        when(mDevicePolicyManager.getDeviceOwnerComponentOnAnyUser()).thenReturn(null);
+
+        RestrictedLockUtils.EnforcedAdmin admin =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage);
+
+        assertThat(admin).isNull();
+    }
+
+    @Test
+    public void
+            checkIfAppCanBeCredManProvider_policyInfo_noOwner_returnsEmpty()
+                    throws PackageManager.NameNotFoundException {
+        // Setup user (UserId = mUserId)
+        when(mContext.getUserId()).thenReturn(mUserId);
+
+        // Mock the PackagePolicy to block our test package
+        android.app.admin.PackagePolicy packagePolicy =
+                new android.app.admin.PackagePolicy(
+                        android.app.admin.PackagePolicy.PACKAGE_POLICY_BLOCKLIST,
+                        new java.util.HashSet<>(Collections.singletonList(mPackage)));
+        when(mDevicePolicyManager.getCredentialManagerPolicy()).thenReturn(packagePolicy);
+
+        // Mock getProfiles to return only the user (no managed profiles)
+        UserInfo userInfo = setUpUser(mUserId, new ComponentName[] {});
+        when(mUserManager.getProfiles(mUserId)).thenReturn(Collections.singletonList(userInfo));
+
+        // Mock context and DPM for getProfileOrDeviceOwner to return null
+        when(mContext.createPackageContextAsUser(any(), eq(0), eq(UserHandle.of(mUserId))))
+                .thenReturn(mContext);
+        when(mDevicePolicyManager.getProfileOwnerAsUser(UserHandle.of(mUserId)))
+                .thenReturn(null);
+        when(mDevicePolicyManager.getDeviceOwnerComponentOnAnyUser()).thenReturn(null);
+
+        android.app.admin.PolicyEnforcementInfo info =
+                RestrictedLockUtilsInternal.checkIfApplicationCanBeCredentialManagerProvider(
+                        mContext, mPackage, mUserId);
+
+        assertThat(info).isNotNull();
+        assertThat(info.getAllAdmins()).isEmpty();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_noRestriction_returnsNull() {
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_ANY);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_wpa3Personal()
+            throws PackageManager.NameNotFoundException {
+        when(mContext.createPackageContextAsUser(any(), eq(0), any())).thenReturn(mContext);
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(
+                        DeviceConnectivityManagement.Wifi
+                                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA3_PERSONAL);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_wpa2Wpa3Personal()
+            throws PackageManager.NameNotFoundException {
+        when(mContext.createPackageContextAsUser(any(), eq(0), any())).thenReturn(mContext);
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(
+                        DeviceConnectivityManagement.Wifi
+                                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA2_WPA3_PERSONAL);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION))
+                .isNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_wpa2Personal()
+            throws PackageManager.NameNotFoundException {
+        when(mContext.createPackageContextAsUser(any(), eq(0), any())).thenReturn(mContext);
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(
+                        DeviceConnectivityManagement.Wifi
+                                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA2_PERSONAL);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNotNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK))
+                .isNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION))
+                .isNull();
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_WPA3_SAE))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_dpmIsNull() {
+        when(mContext.getSystemService(DevicePolicyManager.class)).thenReturn(null);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNull();
+    }
+
+    @Test
+    @RequiresFlagsDisabled(android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING)
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_flagsDisabled() {
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_policyNull() {
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(null);
+
+        assertThat(
+                        RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                                mContext, SoftApConfiguration.SECURITY_TYPE_OPEN))
+                .isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING,
+        android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING_WIFI_TETHERING_MINIMUM_SECURITY_LEVEL
+    })
+    public void checkIfWifiTetheringSecurityLevelIsRestricted_adminIsNotNull()
+            throws PackageManager.NameNotFoundException {
+        when(mDevicePolicyManager.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL))
+                .thenReturn(
+                        DeviceConnectivityManagement.Wifi
+                                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA3_PERSONAL);
+
+        when(mContext.createPackageContextAsUser(
+                        any(), eq(0), eq(UserHandle.of(UserHandle.myUserId()))))
+                .thenReturn(mContext);
+        setUpDeviceOwner(mAdmin1, UserHandle.myUserId());
+
+        EnforcedAdmin enforcedAdmin =
+                RestrictedLockUtilsInternal.checkIfWifiTetheringSecurityLevelIsRestricted(
+                        mContext, SoftApConfiguration.SECURITY_TYPE_OPEN);
+
+        assertThat(enforcedAdmin).isNotNull();
+        assertThat(enforcedAdmin.component).isEqualTo(mAdmin1);
     }
 
     private UserInfo setUpUser(int userId, ComponentName[] admins) {

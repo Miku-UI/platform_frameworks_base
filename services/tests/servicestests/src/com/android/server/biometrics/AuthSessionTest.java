@@ -27,8 +27,10 @@ import static android.hardware.biometrics.BiometricPrompt.DISMISSED_REASON_FALLB
 import static android.hardware.biometrics.BiometricPrompt.DISMISSED_REASON_NEGATIVE;
 import static android.hardware.biometrics.BiometricPrompt.DISMISSED_REASON_USER_CANCEL;
 
+import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTHENTICATED_PENDING_SYSUI;
 import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTH_CALLED;
 import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTH_PAUSED;
+import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTH_PENDING_CONFIRM;
 import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTH_STARTED;
 import static com.android.server.biometrics.BiometricServiceStateProto.STATE_AUTH_STARTED_UI_SHOWING;
 import static com.android.server.biometrics.BiometricServiceStateProto.STATE_ERROR_PENDING_SYSUI;
@@ -44,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -59,11 +62,11 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricManager.Authenticators;
 import android.hardware.biometrics.BiometricsProtoEnums;
 import android.hardware.biometrics.ComponentInfoInternal;
-import android.hardware.biometrics.Flags;
 import android.hardware.biometrics.IBiometricAuthenticator;
 import android.hardware.biometrics.IBiometricSensorReceiver;
 import android.hardware.biometrics.IBiometricServiceReceiver;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
+import android.hardware.biometrics.IBiometricSysuiCallback;
+import android.hardware.biometrics.IBiometricSysuiEvents;
 import android.hardware.biometrics.PromptInfo;
 import android.hardware.biometrics.SensorProperties;
 import android.hardware.fingerprint.FingerprintManager;
@@ -74,8 +77,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.UserManager;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.security.KeyStoreAuthorization;
@@ -87,7 +90,6 @@ import androidx.test.filters.SmallTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.internal.R;
-import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.biometrics.log.BiometricContext;
 import com.android.server.biometrics.log.BiometricFrameworkStatsLogger;
@@ -126,8 +128,8 @@ public class AuthSessionTest {
     @Mock private BiometricService.SettingObserver mSettingObserver;
     @Mock private IBiometricSensorReceiver mSensorReceiver;
     @Mock private IBiometricServiceReceiver mClientReceiver;
-    @Mock private IStatusBarService mStatusBarService;
-    @Mock private IBiometricSysuiReceiver mSysuiReceiver;
+    @Mock private IBiometricSysuiEvents mBiometricSysui;
+    @Mock private IBiometricSysuiCallback mSysuiCallback;
     @Mock private KeyStoreAuthorization mKeyStoreAuthorization;
     @Mock private AuthSession.ClientDeathReceiver mClientDeathReceiver;
     @Mock private BiometricFrameworkStatsLogger mBiometricFrameworkStatsLogger;
@@ -252,7 +254,6 @@ public class AuthSessionTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_WATCH)
     public void testIdentityCheckAuthSession_startWatchRanging() throws RemoteException {
         setupFace(0 /* id */, false /* confirmationAlwaysRequired */,
                 mock(IBiometricAuthenticator.class));
@@ -274,7 +275,6 @@ public class AuthSessionTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_WATCH)
     public void testIdentityCheckAuthSession_onDialogDismissed_cancelWatchRanging()
             throws RemoteException {
         setupFace(0 /* id */, false /* confirmationAlwaysRequired */,
@@ -297,7 +297,6 @@ public class AuthSessionTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_WATCH)
     public void testIdentityCheckAuthSession_onCancelAuth_cancelWatchRanging()
             throws RemoteException {
         setupFace(0 /* id */, false /* confirmationAlwaysRequired */,
@@ -381,7 +380,7 @@ public class AuthSessionTest {
         }
 
         verify(mClientReceiver).onError(anyInt(), anyInt(), anyInt());
-        verify(mStatusBarService).hideAuthenticationDialog(anyLong());
+        verify(mBiometricSysui).hideAuthenticationDialog(anyLong());
     }
 
     @Test
@@ -557,8 +556,17 @@ public class AuthSessionTest {
 
         // fingerprint sensor does not start even if all cookies are received
         assertEquals(STATE_AUTH_STARTED, session.getState());
-        verify(mStatusBarService).showAuthenticationDialog(any(), any(), any(),
-                anyBoolean(), anyBoolean(), anyInt(), anyLong(), any(), anyLong());
+        verify(mBiometricSysui)
+                .showAuthenticationDialog(
+                        any(),
+                        any(),
+                        any(),
+                        anyBoolean(),
+                        anyBoolean(),
+                        anyInt(),
+                        anyLong(),
+                        any(),
+                        anyLong());
 
         // Notify AuthSession that the UI is shown. Then, fingerprint sensor should be started.
         session.onDialogAnimatedIn(startFingerprintNow);
@@ -643,11 +651,11 @@ public class AuthSessionTest {
                 0 /* userId */);
 
         session.onAcquired(0, FingerprintManager.FINGERPRINT_ACQUIRED_PARTIAL, 0);
-        verify(mStatusBarService).onBiometricHelp(anyInt(), eq(ACQUIRED_STRING));
+        verify(mBiometricSysui).onBiometricHelp(anyInt(), eq(ACQUIRED_STRING));
         verify(mClientReceiver).onAcquired(eq(1), eq(ACQUIRED_STRING));
 
         session.onAcquired(0, FingerprintManager.FINGERPRINT_ACQUIRED_VENDOR, 0);
-        verify(mStatusBarService).onBiometricHelp(anyInt(), eq(ACQUIRED_STRING_VENDOR));
+        verify(mBiometricSysui).onBiometricHelp(anyInt(), eq(ACQUIRED_STRING_VENDOR));
         verify(mClientReceiver).onAcquired(
                 eq(FingerprintManager.FINGERPRINT_ACQUIRED_VENDOR_BASE),
                 eq(ACQUIRED_STRING_VENDOR));
@@ -812,7 +820,7 @@ public class AuthSessionTest {
                 session.mPreAuthInfo.eligibleSensors.get(0 /* sensorId */).getCookie(),
                 BiometricConstants.BIOMETRIC_ERROR_LOCKOUT_PERMANENT, 0);
 
-        verify(mStatusBarService).onBiometricError(anyInt(), anyInt(), anyInt());
+        verify(mBiometricSysui).onBiometricError(anyInt(), anyInt(), anyInt());
     }
 
     @Test
@@ -845,7 +853,7 @@ public class AuthSessionTest {
                 session.mPreAuthInfo.eligibleSensors.get(0 /* sensorId */).getCookie(),
                 BiometricConstants.BIOMETRIC_ERROR_LOCKOUT_PERMANENT, 0);
 
-        verify(mStatusBarService, never()).onBiometricError(anyInt(), anyInt(), anyInt());
+        verify(mBiometricSysui, never()).onBiometricError(anyInt(), anyInt(), anyInt());
     }
 
     @Test
@@ -869,7 +877,7 @@ public class AuthSessionTest {
 
         // Face succeeds
         session.onAuthenticationSucceeded(1, true, null);
-        verify(mStatusBarService).onBiometricAuthenticated(TYPE_FACE);
+        verify(mBiometricSysui).onBiometricAuthenticated(TYPE_FACE);
         for (BiometricSensor sensor : session.mPreAuthInfo.eligibleSensors) {
             if (sensor.modality == FingerprintSensorProperties.TYPE_POWER_BUTTON) {
                 assertEquals(BiometricSensor.STATE_AUTHENTICATING, sensor.getSensorState());
@@ -878,7 +886,7 @@ public class AuthSessionTest {
 
         // SFPS succeeds
         session.onAuthenticationSucceeded(0, true, null);
-        verify(mStatusBarService).onBiometricAuthenticated(TYPE_FINGERPRINT);
+        verify(mBiometricSysui).onBiometricAuthenticated(TYPE_FINGERPRINT);
     }
 
     @Test
@@ -978,7 +986,7 @@ public class AuthSessionTest {
 
         assertThat(session.getState()).isEqualTo(STATE_AUTH_PAUSED);
         verify(mClientReceiver, never()).onError(anyInt(), anyInt(), anyInt());
-        verify(mStatusBarService, never()).hideAuthenticationDialog(anyLong());
+        verify(mBiometricSysui, never()).hideAuthenticationDialog(anyLong());
     }
 
     @Test
@@ -1007,6 +1015,138 @@ public class AuthSessionTest {
     }
 
     @Test
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    public void testEmbeddedPrompt_explicitAuth_pendingConfirm_pauseResume_rerequiresAuth()
+            throws Exception {
+        final IBiometricAuthenticator faceAuthenticator = mock(IBiometricAuthenticator.class);
+        setupFace(0 /* id */, true /* confirmationAlwaysRequired */, faceAuthenticator);
+        final PromptInfo promptInfo = createPromptInfo(Authenticators.BIOMETRIC_STRONG);
+        promptInfo.setIsEmbeddedPrompt(true);
+        promptInfo.setConfirmationRequested(true);
+        final AuthSession session = createAuthSession(mSensors,
+                false /* checkDevicePolicyManager */,
+                TEST_REQUEST_ID, 0 /* operationId */, 0 /* userId */, promptInfo);
+
+        session.goToInitialState();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+        session.onDialogAnimatedIn(true /* startFingerprintNow */);
+        verify(faceAuthenticator, times(1)).prepareForAuthentication(
+                anyBoolean(), any(), anyLong(), anyInt(), any(), any(), anyLong(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean());
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_STARTED_UI_SHOWING);
+
+        // Face succeeds, transitions to STATE_AUTH_PENDING_CONFIRM
+        session.onAuthenticationSucceeded(0 /* sensorId */, true /* strong */, new byte[69]);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PENDING_CONFIRM);
+
+        // Pause authentication while pending confirmation
+        session.onPauseAuthentication();
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PAUSED);
+
+        // Resume authentication - must re-require auth and prepare sensor again
+        session.onResumeAuthentication();
+        verify(faceAuthenticator, times(2)).prepareForAuthentication(
+                anyBoolean(), any(), anyLong(), anyInt(), any(), any(), anyLong(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean());
+
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+        session.onDialogAnimatedIn(true /* startFingerprintNow */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_STARTED_UI_SHOWING);
+        assertThat(session.hasAuthenticated()).isFalse();
+        assertThat(session.hasAuthenticatedAndConfirmed()).isFalse();
+    }
+
+    @Test
+    public void testFaceOnly_implicitAuth_onDialogAnimatedIn_doesNotRequireConfirmation()
+            throws Exception {
+        final IBiometricAuthenticator faceAuthenticator = mock(IBiometricAuthenticator.class);
+        setupFace(0 /* id */, false /* confirmationAlwaysRequired */, faceAuthenticator);
+        final PromptInfo promptInfo = createPromptInfo(Authenticators.BIOMETRIC_STRONG);
+        promptInfo.setConfirmationRequested(false);
+        final AuthSession session = createAuthSession(mSensors,
+                false /* checkDevicePolicyManager */,
+                TEST_REQUEST_ID, 0 /* operationId */, 0 /* userId */, promptInfo);
+
+        session.goToInitialState();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+        // SystemUI sends startFingerprintNow = true when not coex
+        session.onDialogAnimatedIn(true /* startFingerprintNow */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_STARTED_UI_SHOWING);
+
+        // Face succeeds, transitions to STATE_AUTHENTICATED_PENDING_SYSUI, not PENDING_CONFIRM
+        session.onAuthenticationSucceeded(0 /* sensorId */, true /* strong */, new byte[69]);
+        assertThat(session.getState()).isEqualTo(STATE_AUTHENTICATED_PENDING_SYSUI);
+    }
+
+    @Test
+    public void testFaceOnly_implicitAuth_afterFaceError_requiresConfirmation() throws Exception {
+        final IBiometricAuthenticator faceAuthenticator = mock(IBiometricAuthenticator.class);
+        setupFace(0 /* id */, false /* confirmationAlwaysRequired */, faceAuthenticator);
+        final PromptInfo promptInfo = createPromptInfo(Authenticators.BIOMETRIC_STRONG);
+        promptInfo.setConfirmationRequested(false);
+        final AuthSession session = createAuthSession(mSensors,
+                false /* checkDevicePolicyManager */,
+                TEST_REQUEST_ID, 0 /* operationId */, 0 /* userId */, promptInfo);
+
+        session.goToInitialState();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+        session.onDialogAnimatedIn(true /* startFingerprintNow */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_STARTED_UI_SHOWING);
+
+        // Face error (rejected), transitions to STATE_AUTH_PAUSED
+        session.onAuthenticationRejected(0 /* sensorId */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PAUSED);
+
+        // User presses try again
+        session.onTryAgainPressed();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+
+        // Face succeeds after error, transitions to STATE_AUTH_PENDING_CONFIRM
+        session.onAuthenticationSucceeded(0 /* sensorId */, true /* strong */, new byte[69]);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PENDING_CONFIRM);
+    }
+
+    @Test
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    public void testEmbeddedPrompt_faceOnly_implicitAuth_afterFaceError_pendingConfirm_pauseResume()
+            throws Exception {
+        final IBiometricAuthenticator faceAuthenticator = mock(IBiometricAuthenticator.class);
+        setupFace(0 /* id */, false /* confirmationAlwaysRequired */, faceAuthenticator);
+        final PromptInfo promptInfo = createPromptInfo(Authenticators.BIOMETRIC_STRONG);
+        promptInfo.setIsEmbeddedPrompt(true);
+        promptInfo.setConfirmationRequested(false);
+        final AuthSession session = createAuthSession(mSensors,
+                false /* checkDevicePolicyManager */,
+                TEST_REQUEST_ID, 0 /* operationId */, 0 /* userId */, promptInfo);
+
+        session.goToInitialState();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+        session.onDialogAnimatedIn(true /* startFingerprintNow */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_STARTED_UI_SHOWING);
+
+        // Face error, transitions to STATE_AUTH_PAUSED
+        session.onAuthenticationRejected(0 /* sensorId */);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PAUSED);
+
+        // User presses try again
+        session.onTryAgainPressed();
+        session.onCookieReceived(session.mPreAuthInfo.eligibleSensors.get(0).getCookie());
+
+        // Face succeeds, transitions to STATE_AUTH_PENDING_CONFIRM
+        session.onAuthenticationSucceeded(0 /* sensorId */, true /* strong */, new byte[69]);
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PENDING_CONFIRM);
+
+        // Pause authentication while pending confirmation
+        session.pauseAuthentication();
+        assertThat(session.getState()).isEqualTo(STATE_AUTH_PAUSED);
+        verify(mBiometricSysui).pauseAuthentication(TEST_REQUEST_ID);
+
+        // Resume authentication - must re-require auth and prepare sensor again
+        session.onResumeAuthentication();
+        verify(mBiometricSysui).resumeAuthentication(TEST_REQUEST_ID);
+    }
+
+    @Test
     public void testOnResumeAuthentication_resumesFromCredentialViewState() throws Exception {
         final IBiometricAuthenticator faceAuthenticator = mock(IBiometricAuthenticator.class);
         setupFace(0 /* id */, false, faceAuthenticator);
@@ -1027,6 +1167,33 @@ public class AuthSessionTest {
         verify(faceAuthenticator, times(2)).prepareForAuthentication(
                 anyBoolean(), any(), anyLong(), anyInt(), any(), any(), anyLong(), anyInt(),
                 anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    @Test
+    public void testUpdateClientReceiver() throws RemoteException {
+        setupFingerprint(0 /* id */, FingerprintSensorProperties.TYPE_REAR);
+        final AuthSession session = createAuthSession(mSensors,
+                false /* checkDevicePolicyManager */,
+                Authenticators.BIOMETRIC_STRONG,
+                TEST_REQUEST_ID,
+                0 /* operationId */,
+                0 /* userId */);
+
+        final IBinder newToken = new Binder();
+        final IBiometricServiceReceiver newReceiver = mock(IBiometricServiceReceiver.class);
+        when(newReceiver.asBinder()).thenReturn(mock(Binder.class));
+
+        // Update the client receiver and token
+        session.updateClientReceiver(newToken, newReceiver);
+
+        // Verify token is updated
+        assertThat(session.isValidToken(newToken)).isTrue();
+        assertThat(session.isValidToken(mToken)).isFalse();
+
+        // Verify receiver is updated by triggering an event and ensuring the new receiver gets it
+        session.onAcquired(0, FingerprintManager.FINGERPRINT_ACQUIRED_PARTIAL, 0);
+        verify(newReceiver).onAcquired(eq(1), eq(ACQUIRED_STRING));
+        verify(mClientReceiver, never()).onAcquired(anyInt(), anyString());
     }
 
     // TODO (b/208484275) : Enable these tests
@@ -1127,19 +1294,40 @@ public class AuthSessionTest {
     private AuthSession createAuthSession(List<BiometricSensor> sensors,
             boolean checkDevicePolicyManager, @Authenticators.Types int authenticators,
             long requestId, long operationId, int userId) throws RemoteException {
+        return createAuthSession(sensors, checkDevicePolicyManager,
+                requestId, operationId, userId, createPromptInfo(authenticators));
+    }
 
-        final PromptInfo promptInfo = createPromptInfo(authenticators);
-
+    private AuthSession createAuthSession(List<BiometricSensor> sensors,
+            boolean checkDevicePolicyManager,
+            long requestId, long operationId, int userId, PromptInfo promptInfo)
+            throws RemoteException {
         final PreAuthInfo preAuthInfo = createPreAuthInfo(sensors, userId, promptInfo,
                 checkDevicePolicyManager);
         final WatchRangingHelper watchRangingHelper = new WatchRangingHelper(requestId,
                 mAuthenticationPolicyManager, mHandler, (watchRangingState, errorCode) -> {
         });
-        return new AuthSession(mContext, mBiometricContext, mStatusBarService, mSysuiReceiver,
-                mKeyStoreAuthorization, mRandom, mClientDeathReceiver, preAuthInfo, mToken,
-                requestId, operationId, userId, mSensorReceiver, mClientReceiver, TEST_PACKAGE,
-                promptInfo, false /* debugEnabled */, mFingerprintSensorProps,
-                mBiometricFrameworkStatsLogger, watchRangingHelper);
+        return new AuthSession(
+                mContext,
+                mBiometricContext,
+                mBiometricSysui,
+                mSysuiCallback,
+                mKeyStoreAuthorization,
+                mRandom,
+                mClientDeathReceiver,
+                preAuthInfo,
+                mToken,
+                requestId,
+                operationId,
+                userId,
+                mSensorReceiver,
+                mClientReceiver,
+                TEST_PACKAGE,
+                promptInfo,
+                false /* debugEnabled */,
+                mFingerprintSensorProps,
+                mBiometricFrameworkStatsLogger,
+                watchRangingHelper);
     }
 
     private AuthSession createIdentityCheckAuthSession(List<BiometricSensor> sensors,
@@ -1156,11 +1344,27 @@ public class AuthSessionTest {
         final WatchRangingHelper watchRangingHelper = new WatchRangingHelper(requestId,
                 mAuthenticationPolicyManager, mHandler, (watchRangingState, errorCode) -> {
         });
-        return new AuthSession(mContext, mBiometricContext, mStatusBarService, mSysuiReceiver,
-                mKeyStoreAuthorization, mRandom, mClientDeathReceiver, preAuthInfo, mToken,
-                requestId, operationId, userId, mSensorReceiver, mClientReceiver, TEST_PACKAGE,
-                promptInfo, false /* debugEnabled */, mFingerprintSensorProps,
-                mBiometricFrameworkStatsLogger, watchRangingHelper);
+        return new AuthSession(
+                mContext,
+                mBiometricContext,
+                mBiometricSysui,
+                mSysuiCallback,
+                mKeyStoreAuthorization,
+                mRandom,
+                mClientDeathReceiver,
+                preAuthInfo,
+                mToken,
+                requestId,
+                operationId,
+                userId,
+                mSensorReceiver,
+                mClientReceiver,
+                TEST_PACKAGE,
+                promptInfo,
+                false /* debugEnabled */,
+                mFingerprintSensorProps,
+                mBiometricFrameworkStatsLogger,
+                watchRangingHelper);
     }
 
     private PromptInfo createPromptInfo(@Authenticators.Types int authenticators) {

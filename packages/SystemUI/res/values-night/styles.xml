@@ -41,7 +41,10 @@
         <item name="android:navigationBarColor">?android:attr/colorBackgroundFloating</item>
     </style>
 
-
+    <style name="Theme.SystemUI.BottomSheet.VolumePanel" parent="Theme.SystemUI.BottomSheet">
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
 
     <style name="EditTextActivityButton" parent="@android:style/Widget.DeviceDefault.Button.Colored">
         <item name="android:textColor">?android:attr/textColorPrimaryInverse</item>
@@ -51,10 +54,10 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLightStatusBar">false</item>
-
-        <!--
-            TODO(b/309578419): Make activities handle insets properly and then remove this.
-        -->
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
+
+    <style name="Theme.SystemUI.KeyboardShortcutHelper" parent="Theme.SystemUI.BottomSheet">
+        <item name="android:backgroundDimAmount">0.64</item>
+    </style>
+
 </resources>

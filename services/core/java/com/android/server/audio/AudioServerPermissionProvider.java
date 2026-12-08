@@ -34,7 +34,6 @@ import static android.Manifest.permission.RECORD_AUDIO;
 import static android.Manifest.permission.SCHEDULE_EXACT_ALARM;
 import static android.Manifest.permission.USE_EXACT_ALARM;
 import static android.Manifest.permission.WRITE_SECURE_SETTINGS;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 
 import android.annotation.Nullable;
 import android.os.Process;
@@ -42,7 +41,7 @@ import android.os.RemoteException;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.IntArray;
-import android.util.Log;
+import android.util.Slog;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.media.permission.INativePermissionController;
@@ -61,7 +60,7 @@ import java.util.function.Supplier;
 /** Responsible for synchronizing system server permission state to the native audioserver. */
 public class AudioServerPermissionProvider {
 
-    static final String TAG = "AudioServerPermissionProvider";
+    static final String TAG = "AudioSvc.Perms";
 
     static final String[] MONITORED_PERMS = new String[PermissionEnum.ENUM_SIZE];
 
@@ -264,7 +263,7 @@ public class AudioServerPermissionProvider {
             if (packages != null) { var packageState = packages.values().iterator().next();
                 onModifyPackageState(uid, packageState, /* isRemove= */ false);
             } else {
-                Log.wtf(TAG, "setIsolatedService owning uid not found");
+                Slog.wtf(TAG, "setIsolatedService owning uid not found");
             }
             // permissions
             mHdsUid = uid;
@@ -294,7 +293,7 @@ public class AudioServerPermissionProvider {
         synchronized (mLock) {
             var packages = mPackageMap.get(UserHandle.getAppId(uid));
             if (mHdsUid != uid) {
-                Log.wtf(TAG,
+                Slog.wtf(TAG,
                         "Unexpected isolated service uid cleared: " + uid + packages
                                 + ", expected " + mHdsUid);
                 return;
@@ -303,7 +302,7 @@ public class AudioServerPermissionProvider {
                 var packageState = packages.values().iterator().next();
                 onModifyPackageState(uid, packageState, /* isRemove= */ true);
             } else {
-                Log.wtf(TAG, "clearIsolatedService uid not found");
+                Slog.wtf(TAG, "clearIsolatedService uid not found");
             }
             // permissions
             if (mDest == null) {
@@ -356,6 +355,31 @@ public class AudioServerPermissionProvider {
             System.arraycopy(perms, 0, newPerms, 0, ind);
             newPerms[ind] = uid;
             System.arraycopy(perms, ind, newPerms, ind + 1, perms.length - ind);
+
+            mPermMap[PermissionEnum.SCHEDULE_EXACT_ALARM] = newPerms;
+            if (mDest == null) {
+                return;
+            }
+            try {
+                mDest.populatePermissionState(PermissionEnum.SCHEDULE_EXACT_ALARM, newPerms);
+            } catch (RemoteException e) {
+                // We will re-init the state when the service comes back up
+                mDest = null;
+            }
+        }
+    }
+
+    /** Called when a package is determined to no longer hold SCHEDULE_EXACT_ALARM */
+    public void removeScheduleExactAlarm(int uid) {
+        synchronized (mLock) {
+            int[] perms = mPermMap[PermissionEnum.SCHEDULE_EXACT_ALARM];
+            int ind = Arrays.binarySearch(perms, uid);
+            if (ind < 0) {
+                return;
+            }
+            int[] newPerms = new int[perms.length - 1];
+            System.arraycopy(perms, 0, newPerms, 0, ind);
+            System.arraycopy(perms, ind + 1, newPerms, ind, perms.length - ind - 1);
 
             mPermMap[PermissionEnum.SCHEDULE_EXACT_ALARM] = newPerms;
             if (mDest == null) {
@@ -435,8 +459,6 @@ public class AudioServerPermissionProvider {
             appIds.add(appId);
         }
 
-        final boolean pccEnabled = enablePccFrameworkSupport();
-
         for (int userId : mUserIdSupplier.get()) {
             for (int i = 0; i < appIds.size(); i++) {
                 int appId = appIds.get(i);
@@ -445,18 +467,16 @@ public class AudioServerPermissionProvider {
                     acc.add(uid);
                 }
 
-                if (pccEnabled) {
-                    // Safely grab the packages for this appId
-                    Map<String, PackageState> packages = mPackageMap.get(appId);
-                    if (packages != null && !packages.isEmpty()) {
-                        // All packages under an appId share the same pccId
-                        int pccId = packages.values().iterator().next().pccId;
+                // Safely grab the packages for this appId
+                Map<String, PackageState> packages = mPackageMap.get(appId);
+                if (packages != null && !packages.isEmpty()) {
+                    // All packages under an appId share the same pccId
+                    int pccId = packages.values().iterator().next().pccId;
 
-                        if (pccId != Process.INVALID_UID) {
-                            int pccUid = UserHandle.getUid(userId, pccId);
-                            if (mPermissionPredicate.test(pccUid, MONITORED_PERMS[perm])) {
-                                acc.add(pccUid);
-                            }
+                    if (pccId != Process.INVALID_UID) {
+                        int pccUid = UserHandle.getUid(userId, pccId);
+                        if (mPermissionPredicate.test(pccUid, MONITORED_PERMS[perm])) {
+                            acc.add(pccUid);
                         }
                     }
                 }

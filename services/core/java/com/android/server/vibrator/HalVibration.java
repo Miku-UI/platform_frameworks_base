@@ -22,10 +22,13 @@ import android.os.CombinedVibration;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.VibratorInfo;
+import android.os.vibrator.Flags;
 import android.os.vibrator.PrebakedSegment;
 import android.os.vibrator.VibrationEffectSegment;
 import android.util.SparseArray;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.IntFunction;
@@ -35,9 +38,6 @@ import java.util.function.IntFunction;
  * the IVibrator HAL.
  */
 final class HalVibration extends Vibration {
-
-    // TODO(b/409002423): remove this map once remove_hidl_support flag removed
-    public final SparseArray<VibrationEffect> mFallbacks = new SparseArray<>();
 
     /** A {@link CountDownLatch} to enable waiting for completion. */
     private final CountDownLatch mCompletionLatch = new CountDownLatch(1);
@@ -62,7 +62,12 @@ final class HalVibration extends Vibration {
 
     HalVibration(@NonNull VibrationSession.CallerInfo callerInfo,
             @NonNull CombinedVibration effect) {
-        super(callerInfo);
+        this(callerInfo, effect, new VibrationClock.Default());
+    }
+
+    HalVibration(@NonNull VibrationSession.CallerInfo callerInfo,
+            @NonNull CombinedVibration effect, VibrationClock clock) {
+        super(callerInfo, clock);
         mOriginalEffect = effect;
         mEffectToPlay = effect;
         mScaleLevel = VibrationScaler.SCALE_NONE;
@@ -82,24 +87,6 @@ final class HalVibration extends Vibration {
     }
 
     /**
-     * Return the effect to be played when given prebaked effect id is not supported by the
-     * vibrator.
-     */
-    @Nullable
-    public VibrationEffect getFallback(int effectId) {
-        return mFallbacks.get(effectId);
-    }
-
-    /**
-     * Add a fallback {@link VibrationEffect} to be played for each predefined effect id, which
-     * might be necessary for replacement in realtime.
-     */
-    // TODO(b/409002423): remove this method once remove_hidl_support flag removed
-    public void fillFallbacks(IntFunction<VibrationEffect> fallbackProvider) {
-        fillFallbacksForEffect(mEffectToPlay, fallbackProvider);
-    }
-
-    /**
      * Scales the {@link #getEffectToPlay()} and each fallback effect based on the vibration usage.
      */
     public void scaleEffects(VibrationScaler scaler) {
@@ -116,11 +103,6 @@ final class HalVibration extends Vibration {
         if (!Objects.equals(mEffectToPlay, newEffect)) {
             mEffectToPlay = newEffect;
         }
-
-        // Scale all fallback VibrationEffect instances that can be used by VibrationThread.
-        for (int i = 0; i < mFallbacks.size(); i++) {
-            mFallbacks.setValueAt(i, scaler.scale(mFallbacks.valueAt(i), vibrationUsage));
-        }
     }
 
     /**
@@ -136,11 +118,96 @@ final class HalVibration extends Vibration {
         }
 
         if (!mEffectToPlay.equals(adaptedEffect)) {
+            if (Flags.fixClickFallbackAmplitudeIssue()) {
+                reportPrebakedFallbacks(mEffectToPlay, adaptedEffect);
+            }
             mEffectToPlay = adaptedEffect;
         }
         // No need to update fallback effects, they are already configured per device.
 
         return true;
+    }
+
+    /**
+     * Reports perform attempts for prebaked effects that were replaced by offline fallback adapters
+     * during device adaptation.
+     *
+     * <p>When a {@link PrebakedSegment} is not supported natively by the vibrator HAL, the {@link
+     * CombinedVibration.VibratorAdapter} replaces it offline with fallback step/waveform segments.
+     * As a result, {@link PerformPrebakedVibratorStep} will never be instantiated during vibration
+     * execution and cannot report the HAL perform attempt.
+     *
+     * <p>We only log prebaked segments present in {@code before} that are <b>absent</b> from {@code
+     * after}:
+     *
+     * <ul>
+     *   <li>If a segment is absent from {@code after}, it was replaced offline by a fallback
+     *       adapter. Reporting it here with {@code halResult = 0} increments {@code
+     *       halPerformCount} and registers the effect as unsupported in {@code VibrationStats}.
+     *   <li>If a segment remains in {@code after}, it is natively supported by HAL and will be
+     *       performed at runtime by {@link PerformPrebakedVibratorStep}, which will report its own
+     *       result. Logging it here as well would cause double-counting.
+     * </ul>
+     *
+     * <p>Note on collection choice and matching:
+     * <ul>
+     *   <li>We use {@link List} instead of {@link java.util.Set} to avoid deduplicating identical
+     *       segments in repeating sequences (e.g. multiple consecutive CLICKs). This ensures every
+     *       attempted fallback in the sequence is counted in {@code VibrationStats}.
+     *   <li>In {@link DeviceAdapter}, HAL support is evaluated per effect ID via {@code
+     *       isEffectSupported(effectId)}. Therefore, all identical segments of a given effect ID
+     *       are either preserved together or replaced together (all-or-nothing), making {@code
+     *       contains()} sufficient to determine if an effect fell back.
+     * </ul>
+     */
+    private void reportPrebakedFallbacks(CombinedVibration before, CombinedVibration after) {
+        List<PrebakedSegment> prebakedInBefore = getPrebakedSegments(before);
+        if (prebakedInBefore.isEmpty()) {
+            return;
+        }
+        List<PrebakedSegment> prebakedInAfter = getPrebakedSegments(after);
+        for (int i = 0; i < prebakedInBefore.size(); i++) {
+            PrebakedSegment segment = prebakedInBefore.get(i);
+            // Only report segments that were replaced (absent in after) to prevent double-logging
+            // segments that remain in after and will be reported by PerformPrebakedVibratorStep
+            // later. Because DeviceAdapter adapts effects per effect ID, all identical segments
+            // are either preserved or replaced together.
+            if (!prebakedInAfter.contains(segment)) {
+                stats.reportPerformEffect(/* halResult= */ 0, segment);
+            }
+        }
+    }
+
+    private static List<PrebakedSegment> getPrebakedSegments(CombinedVibration vibration) {
+        List<PrebakedSegment> result = new ArrayList<>();
+        if (vibration instanceof CombinedVibration.Mono mono) {
+            VibrationEffect effect = mono.getEffect();
+            if (effect instanceof VibrationEffect.Composed composed) {
+                for (VibrationEffectSegment segment : composed.getSegments()) {
+                    if (segment instanceof PrebakedSegment prebaked) {
+                        result.add(prebaked);
+                    }
+                }
+            }
+        } else if (vibration instanceof CombinedVibration.Stereo stereo) {
+            SparseArray<VibrationEffect> effects = stereo.getEffects();
+            for (int i = 0; i < effects.size(); i++) {
+                if (effects.valueAt(i) instanceof VibrationEffect.Composed composed) {
+                    for (VibrationEffectSegment segment : composed.getSegments()) {
+                        if (segment instanceof PrebakedSegment prebaked) {
+                            result.add(prebaked);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Return the original effect that was requested. */
+    @NonNull
+    CombinedVibration getOriginalEffect() {
+        return mOriginalEffect;
     }
 
     /** Return the effect that should be played by this vibration. */
@@ -181,37 +248,5 @@ final class HalVibration extends Vibration {
         return callerInfo.uid == vib.callerInfo.uid
                 && callerInfo.attrs.isFlagSet(VibrationAttributes.FLAG_PIPELINED_EFFECT)
                 && vib.callerInfo.attrs.isFlagSet(VibrationAttributes.FLAG_PIPELINED_EFFECT);
-    }
-
-    // TODO(b/409002423): remove this method once remove_hidl_support flag removed
-    private void fillFallbacksForEffect(CombinedVibration effect,
-            IntFunction<VibrationEffect> fallbackProvider) {
-        if (effect instanceof CombinedVibration.Mono) {
-            fillFallbacksForEffect(((CombinedVibration.Mono) effect).getEffect(), fallbackProvider);
-        } else if (effect instanceof CombinedVibration.Stereo) {
-            SparseArray<VibrationEffect> effects =
-                    ((CombinedVibration.Stereo) effect).getEffects();
-            for (int i = 0; i < effects.size(); i++) {
-                fillFallbacksForEffect(effects.valueAt(i), fallbackProvider);
-            }
-        }
-    }
-
-    // TODO(b/409002423): remove this method once remove_hidl_support flag removed
-    private void fillFallbacksForEffect(VibrationEffect effect,
-            IntFunction<VibrationEffect> fallbackProvider) {
-        if (!(effect instanceof VibrationEffect.Composed composed)) {
-            return;
-        }
-        int segmentCount = composed.getSegments().size();
-        for (int i = 0; i < segmentCount; i++) {
-            VibrationEffectSegment segment = composed.getSegments().get(i);
-            if ((segment instanceof PrebakedSegment prebaked) && prebaked.shouldFallback()) {
-                VibrationEffect fallback = fallbackProvider.apply(prebaked.getEffectId());
-                if (fallback != null) {
-                    mFallbacks.put(prebaked.getEffectId(), fallback);
-                }
-            }
-        }
     }
 }

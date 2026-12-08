@@ -21,6 +21,7 @@ import android.os.Process;
 import android.os.UserHandle;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.server.accessibility.Flags;
 import com.android.server.appop.AppOpsService;
 import com.android.server.pm.permission.AccessCheckDelegate;
 import com.android.server.pm.permission.PermissionManagerServiceInternal;
@@ -77,9 +78,11 @@ class AccessCheckDelegateHelper {
 
         synchronized (mProcLock) {
             AccessCheckDelegate delegate = getAccessCheckDelegateLPr(false);
-            if (delegate != null && !delegate.isDelegateAndOwnerUid(delegateUid)) {
-                throw new SecurityException("Shell can delegate permissions only "
-                        + "to one instrumentation at a time");
+            if (!Flags.enableConcurrentUiAutomation()) {
+                if (delegate != null && !delegate.isDelegateAndOwnerUid(delegateUid)) {
+                    throw new SecurityException("Shell can delegate permissions only "
+                            + "to one instrumentation at a time");
+                }
             }
             final int instrCount = mActiveInstrumentation.size();
             for (int i = 0; i < instrCount; i++) {
@@ -104,7 +107,7 @@ class AccessCheckDelegateHelper {
         }
     }
 
-    void stopDelegateShellPermissionIdentity() {
+    void stopDelegateShellPermissionIdentity(int uid) {
         if (UserHandle.getCallingAppId() != Process.SHELL_UID
                 && UserHandle.getCallingAppId() != Process.ROOT_UID) {
             throw new SecurityException("Only the shell can delegate its permissions");
@@ -119,7 +122,7 @@ class AccessCheckDelegateHelper {
                 return;
             }
 
-            delegate.removeShellPermissionDelegate();
+            delegate.removeShellPermissionDelegate(uid);
 
             if (!delegate.hasDelegateOrOverrides()) {
                 removeAccessCheckDelegateLPr();
@@ -127,7 +130,7 @@ class AccessCheckDelegateHelper {
         }
     }
 
-    List<String> getDelegatedShellPermissions() {
+    List<String> getDelegatedShellPermissions(int uid) {
         if (UserHandle.getCallingAppId() != Process.SHELL_UID
                 && UserHandle.getCallingAppId() != Process.ROOT_UID) {
             throw new SecurityException("Only the shell can get delegated permissions");
@@ -138,7 +141,7 @@ class AccessCheckDelegateHelper {
                 return Collections.EMPTY_LIST;
             }
 
-            return delegate.getDelegatedPermissionNames();
+            return delegate.getDelegatedPermissionNames(uid);
         }
     }
 
@@ -163,10 +166,29 @@ class AccessCheckDelegateHelper {
 
                 AccessCheckDelegate delegate =
                         getAccessCheckDelegateLPr(true);
-                if (delegate.hasOverriddenPermissions()
-                        && !delegate.isDelegateAndOwnerUid(originatingUid)) {
-                    throw new SecurityException("Only one instrumentation to grant"
-                            + " overrides is allowed at a time.");
+                if (Flags.enableConcurrentUiAutomation()) {
+                    // Check if there is already an owner for this user.
+                    boolean hasOwnerForUser = false;
+                    for (int j = 0; j < mActiveInstrumentation.size(); j++) {
+                        ActiveInstrumentation other = mActiveInstrumentation.get(j);
+                        if (other.mTargetInfo.uid != originatingUid
+                                && UserHandle.getUserId(other.mTargetInfo.uid)
+                                        == UserHandle.getUserId(originatingUid)
+                                && delegate.isDelegateAndOwnerUid(other.mTargetInfo.uid)) {
+                            hasOwnerForUser = true;
+                            break;
+                        }
+                    }
+                    if (hasOwnerForUser) {
+                        throw new SecurityException("Only one instrumentation to grant"
+                                + " overrides is allowed per user at a time.");
+                    }
+                } else {
+                    if (delegate.hasOverriddenPermissions()
+                            && !delegate.isDelegateAndOwnerUid(originatingUid)) {
+                        throw new SecurityException("Only one instrumentation to grant"
+                                + " overrides is allowed at a time.");
+                    }
                 }
 
                 delegate.addOverridePermissionState(originatingUid, uid, permission, result);
@@ -246,7 +268,7 @@ class AccessCheckDelegateHelper {
                 return;
             }
 
-            delegate.clearAllOverridePermissionStates();
+            delegate.clearAllOverridePermissionStates(originatingUid);
 
             if (!delegate.hasDelegateOrOverrides()) {
                 removeAccessCheckDelegateLPr();
@@ -259,10 +281,10 @@ class AccessCheckDelegateHelper {
             AccessCheckDelegate delegate = getAccessCheckDelegateLPr(false);
             if (delegate != null) {
                 if (delegate.isDelegatePackage(uid, packageName)) {
-                    delegate.removeShellPermissionDelegate();
+                    delegate.removeShellPermissionDelegate(uid);
                 }
                 if (delegate.isDelegateAndOwnerUid(uid)) {
-                    delegate.clearAllOverridePermissionStates();
+                    delegate.clearAllOverridePermissionStates(uid);
                 }
                 if (!delegate.hasDelegateOrOverrides()) {
                     removeAccessCheckDelegateLPr();

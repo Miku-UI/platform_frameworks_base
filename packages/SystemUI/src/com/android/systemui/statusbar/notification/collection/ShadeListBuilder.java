@@ -50,6 +50,8 @@ import com.android.systemui.Dumpable;
 import com.android.systemui.Flags;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch;
+import com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt;
 import com.android.systemui.statusbar.NotificationInteractionTracker;
 import com.android.systemui.statusbar.notification.collection.coordinator.BundleCoordinator;
 import com.android.systemui.statusbar.notification.collection.listbuilder.NotifSection;
@@ -73,8 +75,6 @@ import com.android.systemui.statusbar.notification.collection.listbuilder.plugga
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifStabilityManager;
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.Pluggable;
 import com.android.systemui.statusbar.notification.collection.notifcollection.CollectionReadyForBuildListener;
-import com.android.systemui.statusbar.notification.shared.NmContextualDisplay;
-import com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt;
 import com.android.systemui.util.Assert;
 import com.android.systemui.util.NamedListenerSet;
 import com.android.systemui.util.time.SystemClock;
@@ -805,7 +805,7 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
             }
         }
         // Add all BundleEntries to the list. They will be pruned later if they are empty.
-        if (NmContextualDisplay.isEnabled()) {
+        if (NmContextualDisplayLaunch.isEnabled()) {
             // maybe sure we pick up new dynamic bundles if they'd been added since the last run
             final List<BundleSpec> allBundleSpecs = mNotifBundler.getBundleSpecs();
             for (BundleSpec bundleSpec : allBundleSpecs) {
@@ -902,7 +902,7 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
         // TODO: Rather than perform "half" of the move here and require the caller remove the child
         //  from the assignedParent, ideally we would have an atomic "move" operation.
         if (entry instanceof NotificationEntry notifEntry) {
-            if (!getStabilityManager().isParentChangeAllowed(notifEntry)) {
+            if (!isParentChangeAllowedForNotificationOrSiblings(notifEntry)) {
                 entry.getAttachState().getSuppressedChanges().setParent(assignedParent);
                 entry.setParent(prevParent);
                 if (prevParent == ROOT_ENTRY) {
@@ -933,6 +933,24 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
             }
         }
         return false;
+    }
+
+    private boolean isParentChangeAllowedForNotificationOrSiblings(NotificationEntry notifEntry) {
+        boolean allowChange = getStabilityManager().isParentChangeAllowed(notifEntry);
+        if (!allowChange) {
+            final PipelineEntry assignedParent = notifEntry.getParent();
+            if (assignedParent instanceof GroupEntry groupParent) {
+                // Check if any sibling is allowed to change parent
+                for (NotificationEntry sibling : groupParent.getChildren()) {
+                    if (sibling != notifEntry
+                            && getStabilityManager().isParentChangeAllowed(sibling)) {
+                        allowChange = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return allowChange;
     }
 
     private void promoteNotifs(List<PipelineEntry> list) {
@@ -1735,9 +1753,8 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
         // have we seen this entry before and are we changing its section?
         if (listEntry != null && listEntry.wasAttachedInPreviousPass()
                 && newSection != prevAttachState.getSection()) {
-
             // are section changes allowed?
-            if (!getStabilityManager().isSectionChangeAllowed(listEntry.getRepresentativeEntry())) {
+            if (!isSectionChangeAllowedForNotificationOrSiblings(listEntry)) {
                 // record the section that we wanted to change to
                 entry.getAttachState().getSuppressedChanges().setSection(newSection);
 
@@ -1748,6 +1765,28 @@ public class ShadeListBuilder implements Dumpable, PipelineDumpable {
 
         setEntrySection(entry, finalSection);
         return finalSection;
+    }
+
+    private boolean isSectionChangeAllowedForNotificationOrSiblings(ListEntry entry) {
+        boolean allowChange = getStabilityManager().isSectionChangeAllowed(
+                    entry.getRepresentativeEntry());
+        if (!allowChange) {
+            PipelineEntry parent = entry.getParent();
+            if (parent instanceof GroupEntry groupParent) {
+                // Check if entry is a group child (not the summary)
+                if (entry != groupParent.getSummary()) {
+                    // Check if any sibling is allowed to change section
+                    for (NotificationEntry sibling : groupParent.getChildren()) {
+                        if (sibling != entry
+                                && getStabilityManager().isSectionChangeAllowed(sibling)) {
+                            allowChange = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return allowChange;
     }
 
     private void setEntrySection(PipelineEntry entry, NotifSection finalSection) {

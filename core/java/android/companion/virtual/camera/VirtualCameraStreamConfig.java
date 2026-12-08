@@ -16,6 +16,7 @@
 
 package android.companion.virtual.camera;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -29,8 +30,6 @@ import java.util.Objects;
 
 /**
  * The configuration of a single virtual camera stream.
- *
- * @hide
  */
 @SystemApi
 public final class VirtualCameraStreamConfig implements Parcelable {
@@ -55,8 +54,8 @@ public final class VirtualCameraStreamConfig implements Parcelable {
      *                    to the config when
      *                    {@link VirtualCameraConfig.Builder#addStreamConfig(int, int, int, int)}
      *                    was called.
-     * @hide
      */
+    @Hide
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public VirtualCameraStreamConfig(
             @IntRange(from = 1) int width,
@@ -145,9 +144,7 @@ public final class VirtualCameraStreamConfig implements Parcelable {
         return mMaxFps;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public int getStreamIndex() {
         return mStreamIndex;
     }

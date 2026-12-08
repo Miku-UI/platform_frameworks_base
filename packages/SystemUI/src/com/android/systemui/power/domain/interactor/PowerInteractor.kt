@@ -18,16 +18,23 @@
 package com.android.systemui.power.domain.interactor
 
 import android.os.PowerManager
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import com.android.systemui.CoreStartable
 import com.android.systemui.camera.CameraGestureHelper
 import com.android.systemui.classifier.FalsingCollector
 import com.android.systemui.classifier.FalsingCollectorActual
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
+import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.power.data.model.PowerButtonLaunchEvent
 import com.android.systemui.power.data.repository.PowerRepository
+import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAsleepForTest
+import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAwakeForTest
 import com.android.systemui.power.shared.model.DozeScreenStateModel
 import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.power.shared.model.WakeSleepReason
@@ -38,6 +45,7 @@ import com.android.systemui.statusbar.phone.ScreenOffAnimationController
 import dagger.Lazy
 import javax.inject.Inject
 import javax.inject.Provider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,12 +54,14 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 
 /** Hosts business logic for interacting with the power system. */
 @SysUISingleton
 class PowerInteractor
 @Inject
 constructor(
+    @Application private val applicationScope: CoroutineScope,
     private val repository: PowerRepository,
     @FalsingCollectorActual private val falsingCollector: FalsingCollector,
     private val screenOffAnimationController: ScreenOffAnimationController,
@@ -59,7 +69,7 @@ constructor(
     private val cameraGestureHelper: Provider<CameraGestureHelper?>,
     // Unused if Flexiglass is disabled.
     private val deviceEntryInteractor: Lazy<DeviceEntryInteractor?> = Lazy { null },
-) {
+) : HydratedActivatable(), CoreStartable {
     /** Whether the screen is on or off. */
     val isInteractive: StateFlow<Boolean> = repository.isInteractive
 
@@ -76,6 +86,9 @@ constructor(
      * [isAwake].
      */
     val detailedWakefulness: StateFlow<WakefulnessModel> = repository.wakefulness
+
+    /** State version of [detailedWakefulness]. See docs on that flow for more information. */
+    val detailedWakefulnessState by detailedWakefulness.hydratedStateOf()
 
     /**
      * SharedFlow that emits all* wakefulness events in order. This should only be used by
@@ -101,6 +114,20 @@ constructor(
             .map { it.isAwake() }
             .distinctUntilChanged(checkEquivalentUnlessEmitDuplicatesUnderTest)
 
+    /** State version of [isAwake]. */
+    val isAwakeState by derivedStateOf { detailedWakefulnessState.isAwake() }
+
+    /**
+     * Whether we're awake (screen is on and responding to user touch) or asleep (screen is off, or
+     * on AOD), event version. Will not conflate values in the case of slow collection.
+     *
+     * Note: Less performant. Choose [isAwake] if you only care about the final value.
+     */
+    val isAwakeEvents =
+        repository.wakefulnessEvents
+            .map { it.isAwake() }
+            .distinctUntilChanged(checkEquivalentUnlessEmitDuplicatesUnderTest)
+
     /**
      * A stricter version of [isAwake] intended for triggering animations.
      *
@@ -115,8 +142,22 @@ constructor(
     /** Helper flow in case "isAsleep" reads better than "!isAwake". */
     val isAsleep = isAwake.map { !it }
 
+    /*
+     * Helper flow in case "isAsleep" reads better than "!isAwake", event version.
+     *
+     * Note: Less performant. Choose [isAsleep] if you only care about the final value.
+     */
+    val isAsleepEvents = isAwakeEvents.map { !it }
+
+    /** Helper state in case "isAsleep" reads better than "isAwake". */
+    val isAsleepState: Boolean
+        get() = !isAwakeState
+
     /** The physical on/off state of the display. */
     val screenPowerState: StateFlow<ScreenPowerState> = repository.screenPowerState
+
+    /** Timestamp of the last user touch in uptimeMillis. */
+    val lastUserTouchTime: StateFlow<Long> = repository.lastUserTouchTime
 
     /** The screen state, related to power and controlled by [DozeScreenState] */
     val dozeScreenState: StateFlow<DozeScreenStateModel> = repository.dozeScreenState.asStateFlow()
@@ -131,6 +172,10 @@ constructor(
         repository.powerButtonLaunchEvents.onStart {
             SceneContainerFlag.isUnexpectedlyInLegacyMode()
         }
+
+    override fun start() {
+        applicationScope.launch { activate() }
+    }
 
     /**
      * Notifies the power interactor that a user touch happened.
@@ -211,6 +256,8 @@ constructor(
             rawState = WakefulnessState.STARTING_TO_WAKE,
             lastWakeReason = WakeSleepReason.fromPowerManagerWakeReason(reason),
             powerButtonLaunchGestureTriggered = powerButtonLaunchGestureTriggered,
+            // We're no longer asleep, so this value is no longer valid. Clear it.
+            asleepFromPreviouslyEnteredDevice = false,
         )
     }
 
@@ -225,8 +272,9 @@ constructor(
     fun onFinishedWakingUp() {
         repository.updateWakefulness(
             rawState = WakefulnessState.AWAKE,
-            // No longer asleep or STARTING_TO_WAKE, clear this value.
-            asleepOrWakingFromPreviouslyEnteredDevice = false,
+            // No longer asleep, clear this value. This should have happened in onStartedWakingUp,
+            // but just to be safe, clear it anyway since it is a sensitive value.
+            asleepFromPreviouslyEnteredDevice = false,
         )
     }
 
@@ -243,7 +291,7 @@ constructor(
             rawState = WakefulnessState.STARTING_TO_SLEEP,
             lastSleepReason = WakeSleepReason.fromPowerManagerSleepReason(reason),
             powerButtonLaunchGestureTriggered = false,
-            asleepOrWakingFromPreviouslyEnteredDevice =
+            asleepFromPreviouslyEnteredDevice =
                 if (SceneContainerFlag.isEnabled) {
                     deviceEntryInteractor.get()?.isDeviceEntered?.value ?: false
                 } else {
@@ -280,42 +328,43 @@ constructor(
      *
      * If we're asleep, the sequence is as follows:
      * - First power button tap triggers onStartedWakingUp(gestureTriggered=false). The first tap of
-     *   a double-tap definitionally cannot trigger the double tap gesture because 1 < 2.
-     * - onFinishedWakingUp() is called. This method does not have a gestureTriggered param since
-     *   it's not possible to double tap the button fast enough to trigger the gesture between
-     *   onStarted/onFinishedWakingUp. asleepOrWakingFromPreviouslyEnteredDevice is cleared at this
-     *   point since we're fully awake, not 'asleep or waking'.
+     *   a double-tap definitionally cannot trigger the double tap gesture because 1 < 2. We clear
+     *   asleepFromPreviouslyEnteredDevice, since we are no longer asleep.
+     * - onFinishedWakingUp() is called. This method does not have a gestureTriggered param.
      * - The second tap triggers onCameraLaunchGestureDetected() and we emit a
      *   PowerButtonLaunchEvent.
      *
-     * Launches started while asleep will always be LAUNCH_FROM_NOT_ENTERED, and the value of
-     * asleepOrWakingFromPreviouslyEnteredDevice is not read in this sequence.
+     * Launches started while asleep will always be LAUNCH_FROM_NOT_ENTERED (since we're on the
+     * Lockscreen scene), and the value of asleepFromPreviouslyEnteredDevice is not read (only
+     * cleared) in this sequence. LAUNCH_FROM_NOT_ENTERED does not guarantee we will launch secure
+     * camera; if we can wakeDirectlyToGone, we'll end up launching insecure camera.
      *
      * If we're awake, the sequence is as follows:
      * - First power button tap triggers onStartedGoingToSleep().
-     * - Depending on the timing of the second tap, it triggers either:
+     * - onCameraLaunchGestureDetected() is immediately triggered upon the second tap. Here, we use
+     *   asleepFromPreviouslyEnteredDevice to determine whether the device was entered when the
+     *   gesture started, and emit the appropriate PowerButtonLaunchEvent.
+     * - Depending on the timing of the second tap, one of the following is called:
      *     - onFinishedGoingToSleep(gestureTriggered=true). This happens with a very fast tap.
-     *     - onStartedWakingUp(gestureTriggered=true). This happens with slower taps.
-     * - In either case, onCameraLaunchGestureDetected() is immediately triggered. Here, we use
-     *   asleepOrWakingFromPreviouslyEnteredDevice to determine whether the device was entered when
-     *   the gesture started, and emit the appropriate PowerButtonLaunchEvent.
-     * - onFinishedWakingUp() is called, which clears asleepOrWakingFromPreviouslyEnteredDevice.
+     *     - onStartedWakingUp(gestureTriggered=true). This happens with slower taps. Here, we clear
+     *       asleepFromPreviouslyEnteredDevice. Currently, the gestureTriggered params are not
+     *       actually used, since onCameraLaunchGestureDetected() arrives first.
      *
-     * For launches while awake, the second tap will always arrive prior to onFinishedWakingUp since
-     * the second tap is *why* we woke up in the first place. This is why it's safe to clear
-     * asleepOrWakingFromPreviouslyEnteredDevice in onFinishedWakingUp.
+     * For launches while awake, the second tap will always arrive prior to or alongside
+     * onStartedWakingUp since the second tap is *why* we woke up in the first place. This is why
+     * it's safe to clear asleepFromPreviouslyEnteredDevice in onStartedWakingUp.
      *
      * The tricky part here is that if we go to sleep from an entered device without triggering the
-     * power gesture, asleepOrWakingFromPreviouslyEnteredDevice will remain true the entire time we
-     * are asleep (until cleared in onFinishedWakingUp). This obviates the need to set a timeout for
-     * the double-tap duration and clear the value when that elapses (which would introduce all
-     * kinds of race conditions). It may seem like this would result in us going back to Gone if the
-     * power gesture is triggered we're asleep and this value remains true. However, a gesture
-     * started while asleep will always follow the "if we're asleep" path above, which does not use
-     * (and then clears) asleepOrWakingFromPreviouslyEnteredDevice.
+     * power gesture, asleepFromPreviouslyEnteredDevice will remain true the entire time we are
+     * asleep (until cleared in onStartedWakingUp). This obviates the need to set a timeout for the
+     * double-tap duration and clear the value when that elapses (which would introduce all kinds of
+     * race conditions). It may seem like this would result in us going back to Gone if the power
+     * gesture is triggered we're asleep and this value remains true. However, a gesture started
+     * while asleep will always follow the "if we're asleep" path above, which does not use (and
+     * then clears) asleepFromPreviouslyEnteredDevice.
      */
     private fun emitPowerButtonLaunchEvent() {
-        if (repository.wakefulness.value.asleepOrWakingFromPreviouslyEnteredDevice() == true) {
+        if (repository.wakefulness.value.asleepFromPreviouslyEnteredDevice()) {
             repository.onPowerButtonLaunchEvent(PowerButtonLaunchEvent.LAUNCH_FROM_ENTERED)
         } else {
             repository.onPowerButtonLaunchEvent(PowerButtonLaunchEvent.LAUNCH_FROM_NOT_ENTERED)
@@ -346,6 +395,16 @@ constructor(
 
     fun onWalletLaunchGestureDetected() {
         repository.updateWakefulness(powerButtonLaunchGestureTriggered = true)
+    }
+
+    /**
+     * Sets whether System UI will render the screen off animation. If false, then display manager
+     * will screenshot the display contents and fade to black.
+     *
+     * See [ControlScreenOffInteractor], which calls this method.
+     */
+    fun setControlScreenOff(controlScreenOff: Boolean) {
+        repository.setControlScreenOff(controlScreenOff)
     }
 
     suspend fun hydrateTableLogBuffer(tableLogBuffer: TableLogBuffer) {

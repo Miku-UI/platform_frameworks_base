@@ -155,15 +155,17 @@ class PackageFlattener {
   std::unique_ptr<ResEntryWriter> GetResEntryWriter(bool dedup, bool compact, BigBuffer* buffer) {
     if (dedup) {
       if (compact) {
-        return std::make_unique<DeduplicateItemsResEntryWriter<true>>(buffer);
+        return std::make_unique<DeduplicateItemsResEntryWriter<true>>(buffer,
+                                                                      &flag_name_references_);
       } else {
-        return std::make_unique<DeduplicateItemsResEntryWriter<false>>(buffer);
+        return std::make_unique<DeduplicateItemsResEntryWriter<false>>(buffer,
+                                                                       &flag_name_references_);
       }
     } else {
       if (compact) {
-        return std::make_unique<SequentialResEntryWriter<true>>(buffer);
+        return std::make_unique<SequentialResEntryWriter<true>>(buffer, &flag_name_references_);
       } else {
-        return std::make_unique<SequentialResEntryWriter<false>>(buffer);
+        return std::make_unique<SequentialResEntryWriter<false>>(buffer, &flag_name_references_);
       }
     }
   }
@@ -435,13 +437,11 @@ class PackageFlattener {
         entry_config_masks |= android::util::HostToDevice32(ResTable_typeSpec::SPEC_STAGED_API);
       }
 
+      // Collect all diffs against the default config (at position 0).
       const size_t config_count = entry.values.size();
-      for (size_t i = 0; i < config_count; i++) {
-        const ConfigDescription& config = entry.values[i]->config;
-        for (size_t j = i + 1; j < config_count; j++) {
-          config_masks[entry_id] |=
-              android::util::HostToDevice32(config.diff(entry.values[j]->config));
-        }
+      for (size_t i = 1; i < config_count; i++) {
+        config_masks[entry_id] |=
+            android::util::HostToDevice32(entry.values[0]->config.diff(entry.values[i]->config));
       }
     }
     type_spec_writer.Finish();
@@ -524,7 +524,8 @@ class PackageFlattener {
         for (auto& config_value : entry.values) {
           config_to_entry_list_map[config_value->config].push_back(
               FlatEntry{&entry, config_value->value.get(), local_key_index,
-                        config_value->uses_readwrite_feature_flags});
+                        config_value->uses_readwrite_feature_flags,
+                        config_value->value->HasFlaggedElements()});
         }
 
         // Group rw flagged values by flag and then configuration.
@@ -533,7 +534,8 @@ class PackageFlattener {
                                        [config_value->config]
                                            .push_back(FlatEntry{
                                                &entry, config_value->value.get(), local_key_index,
-                                               config_value->uses_readwrite_feature_flags});
+                                               config_value->uses_readwrite_feature_flags,
+                                               config_value->value->HasFlaggedElements()});
         }
       }
 
@@ -602,17 +604,29 @@ class PackageFlattener {
 static std::map<std::string, android::StringPool::Ref> storeFlagNames(
     android::StringPool& pool, const ResourceTableView& table) {
   std::map<std::string, android::StringPool::Ref> map;
+  std::set<std::string> child_flag_names;
   for (const auto& package : table.packages) {
     for (const auto& type : package.types) {
       for (const auto& entry : type.entries) {
+        for (const auto& value : entry.values) {
+          value->value->GetElementFlagNames(child_flag_names);
+        }
+
         for (const auto& value : entry.readwrite_flag_values) {
+          value->value->GetElementFlagNames(child_flag_names);
           const auto& name = value->value->GetFlag()->name;
           auto it = map.lower_bound(name);
           if (it == map.end() || it->first != name) {
-            map.emplace_hint(it, name, pool.MakeRef(name));
+            map.emplace_hint(it, name, pool.MakeRef(name, android::StringPool::Context(0u)));
           }
         }
       }
+    }
+  }
+  for (auto&& name : child_flag_names) {
+    auto it = map.lower_bound(name);
+    if (it == map.end() || it->first != name) {
+      map.emplace_hint(it, name, pool.MakeRef(name, android::StringPool::Context(0u)));
     }
   }
   return map;

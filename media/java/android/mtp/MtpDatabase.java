@@ -16,6 +16,7 @@
 
 package android.mtp;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.BroadcastReceiver;
 import android.content.ContentProviderClient;
@@ -24,6 +25,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Bitmap;
@@ -56,7 +58,6 @@ import com.google.android.collect.Sets;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -74,8 +75,8 @@ import java.util.stream.IntStream;
  * MtpStorageManager for filesystem operations and MediaProvider to get media metadata. File
  * operations are also reflected in MediaProvider if possible.
  * operations
- * @hide
  */
+@Hide
 public class MtpDatabase implements AutoCloseable {
     private static final String TAG = MtpDatabase.class.getSimpleName();
     private static final int MAX_THUMB_SIZE = (200 * 1024);
@@ -474,9 +475,9 @@ public class MtpDatabase implements AutoCloseable {
     }
 
     @VisibleForNative
-    private MtpPropertyList getObjectPropertyList(int handle, int format, int property,
+    @VisibleForTesting
+    public MtpPropertyList getObjectPropertyList(int handle, int format, int property,
             int groupCode, int depth) {
-        // FIXME - implement group support
         if (property == 0) {
             if (groupCode == 0) {
                 return new MtpPropertyList(MtpConstants.RESPONSE_PARAMETER_NOT_SUPPORTED);
@@ -531,19 +532,25 @@ public class MtpDatabase implements AutoCloseable {
 
         MtpPropertyList ret = new MtpPropertyList(MtpConstants.RESPONSE_OK);
         MtpPropertyGroup propertyGroup;
+        final boolean enableMtpParameterLeakFix =
+                android.hardware.usb.flags.Flags.enableMtpParameterLeakFix();
         for (MtpStorageManager.MtpObject obj : objs) {
             if (property == 0xffffffff) {
-                if (format == 0 && handle != 0 && handle != 0xffffffff) {
+                int objFormat = format;
+                if (objFormat == 0 && handle != 0 && handle != 0xffffffff) {
                     // return properties based on the object's format
-                    format = obj.getFormat();
+                    objFormat = obj.getFormat();
+                }
+                if (!enableMtpParameterLeakFix) {
+                    format = objFormat;
                 }
                 // Get all properties supported by this object
                 // format should be the same between get & put
-                propertyGroup = mPropertyGroupsByFormat.get(format);
+                propertyGroup = mPropertyGroupsByFormat.get(objFormat);
                 if (propertyGroup == null) {
-                    final int[] propertyList = getSupportedObjectProperties(format);
+                    final int[] propertyList = getSupportedObjectProperties(objFormat);
                     propertyGroup = new MtpPropertyGroup(propertyList);
-                    mPropertyGroupsByFormat.put(format, propertyGroup);
+                    mPropertyGroupsByFormat.put(objFormat, propertyGroup);
                 }
             } else {
                 // Get this property value
@@ -811,9 +818,11 @@ public class MtpDatabase implements AutoCloseable {
                         new ApplicationMediaCapabilities.Builder().addSupportedVideoMimeType(
                                 MediaFormat.MIMETYPE_VIDEO_HEVC).build());
             }
-            return mMediaProvider.openTypedAssetFileDescriptor(uri, "*/*", bundle)
-                    .getParcelFileDescriptor().detachFd();
-        } catch (RemoteException | FileNotFoundException e) {
+            try (AssetFileDescriptor afd =
+                    mMediaProvider.openTypedAssetFileDescriptor(uri, "*/*", bundle)) {
+                return afd != null ? afd.getParcelFileDescriptor().detachFd() : -1;
+            }
+        } catch (RemoteException | IOException e) {
             Log.w(TAG, "Failed to openFile with transcode support: " + path, e);
             return -1;
         }

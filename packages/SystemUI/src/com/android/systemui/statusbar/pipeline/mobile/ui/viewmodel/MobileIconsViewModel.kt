@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 
+import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.coroutines.newTracingContext
@@ -23,6 +24,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
+import com.android.systemui.statusbar.connectivity.ui.MobileContextProvider
 import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
@@ -61,8 +63,10 @@ constructor(
     private val interactor: MobileIconsInteractor,
     private val airplaneModeInteractor: AirplaneModeInteractor,
     private val constants: ConnectivityConstants,
+    private val mobileContextProvider: MobileContextProvider,
     @MobileSummaryLog private val tableLogger: TableLogBuffer,
     @Background private val scope: CoroutineScope,
+    private val context: Context,
 ) {
 
     init {
@@ -71,6 +75,10 @@ constructor(
 
     @VisibleForTesting
     val reuseCache = ConcurrentHashMap<Int, Pair<MobileIconViewModel, CoroutineScope>>()
+
+    @VisibleForTesting
+    val locationCache =
+        ConcurrentHashMap<Pair<Int, StatusBarLocation>, LocationBasedMobileViewModel>()
 
     val activeMobileDataSubscriptionId: StateFlow<Int?> = interactor.activeMobileDataSubscriptionId
 
@@ -118,14 +126,16 @@ constructor(
     }
 
     fun viewModelForSub(subId: Int, location: StatusBarLocation): LocationBasedMobileViewModel {
-        val common = commonViewModelForSub(subId)
-        return LocationBasedMobileViewModel.viewModelForLocation(
-            common,
-            interactor.getMobileConnectionInteractorForSubId(subId),
-            verboseLogger,
-            location,
-            scope,
-        )
+        val (common, vmScope) = reuseCache.getOrPut(subId) { createViewModel(subId) }
+        return locationCache.getOrPut(Pair(subId, location)) {
+            LocationBasedMobileViewModel.viewModelForLocation(
+                common,
+                interactor.getMobileConnectionInteractorForSubId(subId),
+                verboseLogger,
+                location,
+                vmScope,
+            )
+        }
     }
 
     private fun commonViewModelForSub(subId: Int): MobileIconViewModelCommon {
@@ -141,6 +151,8 @@ constructor(
                 interactor.getMobileConnectionInteractorForSubId(subId),
                 airplaneModeInteractor,
                 constants,
+                mobileContextProvider = mobileContextProvider,
+                applicationContext = context,
                 vmScope,
             )
 
@@ -160,6 +172,10 @@ constructor(
                     ?.second
                     ?.cancel()
             }
+
+        locationCache.keys
+            .filter { !subIds.contains(it.first) }
+            .forEach { locationCache.remove(it) }
     }
 
     companion object {

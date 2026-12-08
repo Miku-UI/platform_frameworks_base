@@ -16,6 +16,7 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.graphics.Matrix;
@@ -33,8 +34,8 @@ import java.lang.ref.WeakReference;
 /**
  * Functions as a handle for a window that can receive input, and allows for the behavior of the
  * input window to be configured.
- * @hide
  */
+@Hide
 public final class InputWindowHandle {
     /**
      * An internal annotation for all the {@link android.os.InputConfig} flags that can be
@@ -139,6 +140,17 @@ public final class InputWindowHandle {
     public int displayId;
 
     /**
+     * Indicates whether the window's underlying graphics buffer is composed strictly of opaque
+     * pixels lacking an active alpha channel. If the window has client-drawn rounded corners, it
+     * may still be considered opaque if the window is otherwise completely opaque (except for those
+     * rounded corners). This window also has an alpha of 1.0. This field is used for occlusion
+     * detection.
+     *
+     * This will be ignored if passed as input data.
+     */
+    public boolean opaque;
+
+    /**
      * Crops the {@link #touchableRegion} to the bounds of the surface provided.
      *
      * This can be used in cases where the window should be constrained to the bounds of a parent
@@ -161,7 +173,12 @@ public final class InputWindowHandle {
     public Matrix transform;
 
     /**
-     * The alpha value returned from SurfaceFlinger. This will be ignored if passed as input data.
+     * Opacity of the window, represented as a value between 0.0 (fully transparent)
+     * and 1.0 (fully opaque). This value acts as a uniform multiplier for the entire layer. Note
+     * this is distinct from any per-pixel alpha channel in the graphics buffer. InputDispatcher
+     * uses this value along with the window's geometry, to calculate touch occlusion.
+     *
+     * This will be ignored if passed as input data.
      */
     public float alpha;
 
@@ -170,6 +187,11 @@ public final class InputWindowHandle {
      * computing TrustedPresentation Thresholds.
      */
     public boolean canOccludePresentation;
+
+    /**
+     * The region of the window that has been verified as transparent.
+     */
+    public Region verifiedTransparentRegion = new Region();
 
     /**
      * The input token for the window to which focus should be transferred when this input window
@@ -217,6 +239,8 @@ public final class InputWindowHandle {
         contentSize = new Size(other.contentSize.getWidth(), other.contentSize.getHeight());
         alpha = other.alpha;
         canOccludePresentation = other.canOccludePresentation;
+        opaque = other.opaque;
+        verifiedTransparentRegion.set(other.verifiedTransparentRegion);
     }
 
     @Override
@@ -224,6 +248,7 @@ public final class InputWindowHandle {
         return new StringBuilder(name != null ? name : "")
                 .append(", frame=[").append(frame).append("]")
                 .append(", touchableRegion=").append(touchableRegion)
+                .append(", verifiedTransparentRegion=").append(verifiedTransparentRegion)
                 .append(", scaleFactor=").append(scaleFactor)
                 .append(", transform=").append(transform)
                 .append(", windowToken=").append(windowToken)
@@ -232,6 +257,7 @@ public final class InputWindowHandle {
                 .append(", contentSize=").append(contentSize)
                 .append(", alpha=").append(alpha)
                 .append(", canOccludePresentation=").append(canOccludePresentation)
+                .append(", opaque=").append(opaque)
                 .toString();
 
     }

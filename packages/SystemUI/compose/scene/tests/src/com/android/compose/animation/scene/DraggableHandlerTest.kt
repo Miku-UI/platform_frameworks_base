@@ -66,6 +66,7 @@ import com.android.mechanics.spec.builder.directionalMotionSpec
 import com.android.mechanics.spec.builder.spatialDirectionalMotionSpec
 import com.android.mechanics.spec.with
 import com.android.systemui.Flags.FLAG_STL_USER_ACTION_GESTURE
+import com.android.tunable.impl.StaticRepository
 import com.google.common.truth.Truth.assertThat
 import kotlin.math.nextUp
 import kotlin.math.sign
@@ -109,7 +110,13 @@ class DraggableHandlerTest(flags: FlagsParameterization) {
             )
 
         val defaultEffectFactory =
-            OffsetOverscrollEffectFactory(testScope, MotionScheme.standard().defaultSpatialSpec())
+            OffsetOverscrollEffectFactory(
+                testScope,
+                MotionScheme.standard().defaultSpatialSpec(),
+                // Use the legacy overscroll behavior, until DynamicFlingSpringFlag is cleaned
+                // up.
+                null,
+            )
 
         var layoutDirection = LayoutDirection.Rtl
             set(value) {
@@ -173,6 +180,7 @@ class DraggableHandlerTest(flags: FlagsParameterization) {
                     transitionInterceptionThreshold = transitionInterceptionThreshold,
                     decayAnimationSpec =
                         SplineBasedFloatDecayAnimationSpec(density).generateDecayAnimationSpec(),
+                    tunableRegistry = StaticRepository,
                     builder = scenesBuilder,
 
                     // Use testScope and not backgroundScope here because backgroundScope does not

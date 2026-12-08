@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.VerticalAlignmentLine
+import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import com.android.compose.animation.scene.BaseContentScope
@@ -42,6 +43,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscre
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElement
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.AmbientIndicationArea
+import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.BatteryChargingButton
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.Clock
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.LockIcon
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.MediaCarousel
@@ -53,6 +55,8 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementProvider
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope.Companion.LockscreenElement
+import com.android.systemui.res.R
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.shade.ShadeDisplayAware
 import javax.inject.Inject
 import kotlin.math.max
@@ -63,7 +67,7 @@ import kotlin.math.min
 class LockscreenRootElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val viewModelFactory: LockscreenRootViewModel.Factory,
     private val aodBurnInViewModel: AodBurnInViewModel,
     private val keyguardClockViewModel: KeyguardClockViewModel,
@@ -93,16 +97,21 @@ constructor(
                         onElementPositioned = { key, rect ->
                             when (key) {
                                 Clock.Small -> {
-                                    burnInTracker.onSmallClockTopChanged(rect.top)
+                                    if (viewModel.isOnAod) {
+                                        burnInTracker.onSmallClockTopChanged(rect.top)
+                                    }
                                     viewModel.setSmallClockBottom(rect.bottom)
                                 }
                                 Smartspace.Cards -> {
-                                    burnInTracker.onSmartspaceTopChanged(rect.top)
+                                    if (viewModel.isOnAod) {
+                                        burnInTracker.onSmartspaceTopChanged(rect.top)
+                                    }
                                     viewModel.setSmartspaceCardBottom(rect.bottom)
                                 }
                                 MediaCarousel -> viewModel.setMediaPlayerBottom(rect.bottom)
                                 Shortcuts.Start -> viewModel.setShortcutTop(rect.top)
                                 Shortcuts.End -> viewModel.setShortcutTop(rect.top)
+                                BatteryChargingButton -> {}
                                 SettingsMenu -> onSettingsMenuPlaced(rect)
                                 else -> {}
                             }
@@ -194,6 +203,9 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
     isUdfpsSupported: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val isBlurredWallpaperOnShadeSupported = booleanResource(R.bool.config_supportBlurredWallpaper)
+
+    // LINT.IfChange
     Layout(
         content = {
             LockscreenElement(StatusBar)
@@ -202,20 +214,27 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
             LockscreenElement(AmbientIndicationArea)
             LockscreenElement(Region.Lower)
             LockscreenElement(SettingsMenu)
+            LockscreenElement(BatteryChargingButton)
         },
+        // LINT.ThenChange(/frameworks/base/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/transitions/FromLockscreenToCommunalTransition.kt)
+
         // Hide the lock screen elements when an overlay is shown above.
         modifier =
-            modifier.thenIf(contentScope.isIdleWithOverlay()) {
+            modifier.thenIf(
+                contentScope.isIdleWithBouncer() ||
+                    (isBlurredWallpaperOnShadeSupported && contentScope.isIdleWithOverlay())
+            ) {
                 Modifier.graphicsLayer { alpha = 0f }
             },
     ) { measurables, constraints ->
-        check(measurables.size == 6)
+        check(measurables.size == 6 || measurables.size == 7)
         val statusBarMeasurable = measurables[0]
         val upperRegionMeasurable = measurables[1]
         val lockIconMeasurable = measurables[2]
         val ambientIndicationMeasurable = measurables[3]
         val lowerRegionMeasurable = measurables[4]
         val settingsMenuMeasurable = measurables[5]
+        val batteryChargingButtonMeasurable = measurables.getOrNull(6)
 
         val statusBarPlaceable =
             statusBarMeasurable.measure(constraints = Constraints.fixedWidth(constraints.maxWidth))
@@ -269,6 +288,8 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
 
         val settingsMenuPlaceable = settingsMenuMeasurable.measure(constraints)
 
+        val batteryChargingButtonPlaceable = batteryChargingButtonMeasurable?.measure(constraints)
+
         layout(constraints.maxWidth, constraints.maxHeight) {
             statusBarPlaceable.place(0, 0)
             upperRegionPlaceable.placeRelative(0, statusBarPlaceable.measuredHeight)
@@ -297,8 +318,17 @@ private fun LockscreenScope<ContentScope>.LockscreenSceneLayout(
                 (constraints.maxWidth - settingsMenuPlaceable.measuredWidth) / 2,
                 constraints.maxHeight - settingsMenuPlaceable.measuredHeight,
             )
+
+            batteryChargingButtonPlaceable?.placeRelative(
+                (constraints.maxWidth - batteryChargingButtonPlaceable.width) / 2,
+                constraints.maxHeight - batteryChargingButtonPlaceable.height,
+            )
         }
     }
+}
+
+private fun BaseContentScope.isIdleWithBouncer(): Boolean {
+    return !layoutState.isTransitioning() && layoutState.currentOverlays.contains(Overlays.Bouncer)
 }
 
 private fun BaseContentScope.isIdleWithOverlay(): Boolean {

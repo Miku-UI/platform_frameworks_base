@@ -18,6 +18,7 @@ package android.content;
 
 import static android.content.Intent.LOCAL_FLAG_FROM_SYSTEM;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemService;
 import android.annotation.UserHandleAware;
@@ -413,9 +414,7 @@ public class RestrictionsManager {
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     private final IRestrictionsManager mService;
 
-    /**
-     * @hide
-     */
+    @Hide
     public RestrictionsManager(Context context, IRestrictionsManager service) {
         mContext = context;
         mService = service;
@@ -656,7 +655,11 @@ public class RestrictionsManager {
             if (attrSet != null) {
                 TypedArray a = appContext.obtainStyledAttributes(attrSet,
                         com.android.internal.R.styleable.RestrictionEntry);
-                return loadRestriction(appContext, a, xml);
+                try {
+                    return loadRestriction(appContext, a, xml);
+                } finally {
+                    a.recycle();
+                }
             }
         }
         return null;

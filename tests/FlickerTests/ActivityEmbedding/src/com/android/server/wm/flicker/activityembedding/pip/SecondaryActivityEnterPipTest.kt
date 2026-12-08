@@ -26,7 +26,6 @@ import android.tools.flicker.FlickerTestFactory
 import android.tools.flicker.subject.layers.LayersTraceSubject
 import android.tools.traces.component.ComponentNameMatcher
 import android.tools.traces.component.ComponentNameMatcher.Companion.TRANSITION_SNAPSHOT
-import androidx.test.filters.FlakyTest
 import com.android.server.wm.flicker.activityembedding.ActivityEmbeddingTestBase
 import com.android.server.wm.flicker.helpers.ActivityEmbeddingAppHelper
 import org.junit.FixMethodOrder
@@ -88,7 +87,16 @@ class SecondaryActivityEnterPipTest(flicker: FlickerTest) :
             leftLayerRegion.plus(rightLayerRegion.region).coversExactly(startDisplayBounds)
         }
         flicker.assertLayersEnd {
-            visibleRegion(ActivityEmbeddingAppHelper.MAIN_ACTIVITY_COMPONENT)
+            // When rounded_corner_opaque_optimization is enabled, SurfaceFlinger
+            // computes an opaque region inside rounded-corner layers (like the
+            // PiP window) to optimize composition. This opaque region is subtracted
+            // from the main activity's visible region. At the end of transition,
+            // both activities together cover the entire display bounds.
+            visibleRegion(
+                ActivityEmbeddingAppHelper.MAIN_ACTIVITY_COMPONENT.or(
+                    ActivityEmbeddingAppHelper.SECONDARY_ACTIVITY_COMPONENT
+                )
+            )
                 .coversExactly(startDisplayBounds)
         }
     }
@@ -117,7 +125,16 @@ class SecondaryActivityEnterPipTest(flicker: FlickerTest) :
                 .isVisible(ActivityEmbeddingAppHelper.MAIN_ACTIVITY_COMPONENT, isOptional = true)
         }
         flicker.assertLayersEnd {
-            visibleRegion(ActivityEmbeddingAppHelper.MAIN_ACTIVITY_COMPONENT)
+            // When rounded_corner_opaque_optimization is enabled, SurfaceFlinger
+            // computes an opaque region inside rounded-corner layers (like the
+            // PiP window) to optimize composition. This opaque region is subtracted
+            // from the main activity's visible region. At the end of transition,
+            // both activities together cover the entire display bounds.
+            visibleRegion(
+                ActivityEmbeddingAppHelper.MAIN_ACTIVITY_COMPONENT.or(
+                    ActivityEmbeddingAppHelper.SECONDARY_ACTIVITY_COMPONENT
+                )
+            )
                 .coversExactly(startDisplayBounds)
         }
     }
@@ -145,7 +162,6 @@ class SecondaryActivityEnterPipTest(flicker: FlickerTest) :
     }
 
     /** During the transition Secondary Activity shrinks to the bottom right corner. */
-    @FlakyTest(bugId = 315605409)
     @Test
     fun secondaryLayerShrinks() {
         flicker.assertLayers {
@@ -208,9 +224,10 @@ class SecondaryActivityEnterPipTest(flicker: FlickerTest) :
                     // TODO(b/340992001): replace coverAtLeast with coverExactly
                     overlayVisibleRegion.coversAtLeast(secondaryVisibleRegion.region)
                 }
-                .then()
-                .isInvisible(ComponentNameMatcher.PIP_CONTENT_OVERLAY)
-                .isVisible(ActivityEmbeddingAppHelper.SECONDARY_ACTIVITY_COMPONENT)
+                // Overlay fully covers the Activity at the end of transition.
+                .then().isVisible(ComponentNameMatcher.PIP_CONTENT_OVERLAY, true /* isOptional */)
+                // Activity should be visible when the overlay animates out.
+                .then().isVisible(ActivityEmbeddingAppHelper.SECONDARY_ACTIVITY_COMPONENT)
         }
     }
 

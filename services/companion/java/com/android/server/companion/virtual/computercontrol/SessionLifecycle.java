@@ -70,6 +70,9 @@ final class SessionLifecycle {
         /** Whether the session was requested to be blocked by the caller. */
         boolean mCallerInitiatedBlock = false;
 
+        /** Whether the session was requested to be suspended by the caller. */
+        boolean mCallerInitiatedSuspend = false;
+
         @NonNull
         private LifecycleState computeState() {
             if (mClosed != null) {
@@ -78,6 +81,10 @@ final class SessionLifecycle {
             if (mCallerInitiatedBlock) {
                 return new Blocked(ComputerControlSession.BLOCK_REASON_CALLER_INITIATED,
                         /* blockingPackage= */ null);
+            }
+            if (mCallerInitiatedSuspend) {
+                return new Blocked(ComputerControlSession.BLOCK_REASON_SUSPENDED,
+                        /* blockingPackage= */null);
             }
             if (mBlockingActivityPackage != null) {
                 return new Blocked(ComputerControlSession.BLOCK_REASON_DISALLOWED_ACTIVITY_LAUNCH,
@@ -102,6 +109,13 @@ final class SessionLifecycle {
         mLifecycle.addCallback(callbackExecutor, localCallback);
     }
 
+    /** Adds a consumer that should be notified for state changes. */
+    void addStateConsumer(@NonNull Consumer<LifecycleState> stateConsumer) {
+        synchronized (mLifecycle) {
+            mLifecycle.addStateConsumer(mCallbackExecutor, stateConsumer);
+        }
+    }
+
     /**
      * Atomically updates the session lifecycle by modifying the config via the provided update
      * function, and fires all of the callbacks for the new state.
@@ -117,17 +131,24 @@ final class SessionLifecycle {
     /**
      * Signifies an attempted exit from the Blocked state.
      *
-     * @return The lifecycle state after the update.
+     * @return {@code true} if the state actually changed; {@code false} otherwise.
      */
-    @NonNull
-    LifecycleState exitBlockedState() {
-        return updateLifecycleState(/* exitBlockedState = */ true,
-                (config) -> {
-                    config.mCallerInitiatedBlock = false;
-                    // Clear any authentication prompt block reason,
-                    // because the request was already denied.
-                    config.mAuthenticationPromptPackage = null;
-                });
+    boolean exitBlockedState() {
+        synchronized (mLifecycle) {
+            final var previousState = mLifecycle.getCurrentState();
+            if (!(previousState instanceof LifecycleState.Blocked)) {
+                return false;
+            }
+            final var newState = updateLifecycleState(/* exitBlockedState = */ true,
+                    (config) -> {
+                        config.mCallerInitiatedBlock = false;
+                        config.mCallerInitiatedSuspend = false;
+                        // Clear any authentication prompt block reason,
+                        // because the request was already denied.
+                        config.mAuthenticationPromptPackage = null;
+                    });
+            return !Objects.equals(newState, previousState);
+        }
     }
 
     void monitor() {

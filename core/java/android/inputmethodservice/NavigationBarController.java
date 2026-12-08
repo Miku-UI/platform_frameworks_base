@@ -24,8 +24,11 @@ import static android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BA
 
 import android.animation.ValueAnimator;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -43,9 +46,11 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController.Appearance;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
+import android.view.inputmethod.Flags;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.inputmethod.InputMethodNavButtonFlags;
 
 import java.util.Objects;
@@ -54,7 +59,9 @@ import java.util.Objects;
  * The IME navigation bar, used when {@code config_imeDrawsImeNavBar} is set. This does not replace,
  * but rather complements the system navigation bar.
  */
-final class NavigationBarController implements Window.DecorCallback,
+@Hide
+@VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+public final class NavigationBarController implements Window.DecorCallback,
         NavigationBarView.ButtonClickListener {
 
     private static final int DEFAULT_COLOR_ADAPT_TRANSITION_TIME = 1700;
@@ -63,7 +70,7 @@ final class NavigationBarController implements Window.DecorCallback,
     private static final Interpolator LEGACY_DECELERATE = new PathInterpolator(0f, 0f, 0.2f, 1f);
 
     @NonNull
-    private final InputMethodService mService;
+    private final Delegate mDelegate;
 
     private boolean mDestroyed = false;
 
@@ -103,16 +110,79 @@ final class NavigationBarController implements Window.DecorCallback,
     private final Rect mTempRect = new Rect();
     private final int[] mTempPos = new int[2];
 
-    NavigationBarController(@NonNull InputMethodService inputMethodService) {
-        mService = inputMethodService;
+    @Hide
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public NavigationBarController(@NonNull Delegate delegate) {
+        mDelegate = delegate;
+    }
+
+    /**
+     * Interface to be implemented by the owner of the {@link NavigationBarController} to
+     * provide access to the IME window and receive callbacks for navigation bar events.
+     */
+    @Hide
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public interface Delegate {
+        /**
+         * Returns the {@link Context} of the delegate.
+         */
+        @NonNull
+        Context getContext();
+
+        /**
+         * Returns the {@link Resources} of the delegate.
+         */
+        @NonNull
+        Resources getResources();
+
+        /**
+         * Returns the {@link Window} of the IME.
+         */
+        @Nullable
+        Window getWindow();
+
+        /**
+         * Returns the root view of the IME input area.
+         */
+        @Nullable
+        View getInputFrame();
+
+        /**
+         * Returns whether the IME is in fullscreen mode.
+         */
+        boolean isFullscreenMode();
+
+        /**
+         * Returns whether the extract view (used in landscape fullscreen) is currently shown.
+         */
+        boolean isExtractViewShown();
+
+        /**
+         * Callback when the IME switcher button in the navigation bar is clicked.
+         */
+        void onImeSwitchButtonClickFromClient();
+
+        /**
+         * Callback when the IME switcher button in the navigation bar is long clicked.
+         */
+        void onImeSwitchButtonLongClickFromClient();
+
+        /**
+         * Callback to notify the delegate whether a custom IME switcher button should be
+         * shown inside the IME's input view.
+         *
+         * @param visible true if the button should be visible.
+         */
+        void onCustomImeSwitcherButtonRequestedVisible(boolean visible);
     }
 
     @Nullable
     private Insets getSystemInsets() {
-        if (mService.mWindow == null) {
+        final Window window = mDelegate.getWindow();
+        if (window == null) {
             return null;
         }
-        final View decorView = mService.mWindow.getWindow().getDecorView();
+        final View decorView = window.getDecorView();
         if (decorView == null) {
             return null;
         }
@@ -133,7 +203,11 @@ final class NavigationBarController implements Window.DecorCallback,
         if (mNavigationBarFrame != null) {
             return;
         }
-        final View rawDecorView = mService.mWindow.getWindow().getDecorView();
+        final Window window = mDelegate.getWindow();
+        if (window == null) {
+            return;
+        }
+        final View rawDecorView = window.getDecorView();
         if (!(rawDecorView instanceof ViewGroup)) {
             return;
         }
@@ -142,8 +216,8 @@ final class NavigationBarController implements Window.DecorCallback,
                 NavigationBarFrame.class::isInstance);
         final Insets systemInsets = getSystemInsets();
         if (mNavigationBarFrame == null) {
-            mNavigationBarFrame = new NavigationBarFrame(mService);
-            LayoutInflater.from(mService).inflate(
+            mNavigationBarFrame = new NavigationBarFrame(mDelegate.getContext());
+            LayoutInflater.from(mDelegate.getContext()).inflate(
                     com.android.internal.R.layout.input_method_navigation_bar,
                     mNavigationBarFrame);
             if (systemInsets != null) {
@@ -216,7 +290,7 @@ final class NavigationBarController implements Window.DecorCallback,
     void updateInsets(@NonNull InputMethodService.Insets originalInsets) {
         if (!mImeDrawsImeNavBar || mNavigationBarFrame == null
                 || mNavigationBarFrame.getVisibility() != View.VISIBLE
-                || mService.isFullscreenMode()) {
+                || mDelegate.isFullscreenMode()) {
             return;
         }
 
@@ -238,17 +312,20 @@ final class NavigationBarController implements Window.DecorCallback,
 
         final Insets systemInsets = getSystemInsets();
         if (systemInsets != null) {
-            final Window window = mService.mWindow.getWindow();
+            final Window window = mDelegate.getWindow();
+            if (window == null) {
+                return;
+            }
             final View decor = window.getDecorView();
 
             // If the extract view is shown, everything is touchable, so no need to update
             // touchable insets, but we still update normal insets below.
-            if (!mService.isExtractViewShown()) {
+            if (!mDelegate.isExtractViewShown()) {
                 Region touchableRegion = null;
-                final View inputFrame = mService.mInputFrame;
+                final View inputFrame = mDelegate.getInputFrame();
                 switch (originalInsets.touchableInsets) {
                     case ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME:
-                        if (inputFrame.getVisibility() == View.VISIBLE) {
+                        if (inputFrame != null && inputFrame.getVisibility() == View.VISIBLE) {
                             inputFrame.getLocationInWindow(mTempPos);
                             mTempRect.set(mTempPos[0], mTempPos[1],
                                     mTempPos[0] + inputFrame.getWidth(),
@@ -257,7 +334,7 @@ final class NavigationBarController implements Window.DecorCallback,
                         }
                         break;
                     case ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_CONTENT:
-                        if (inputFrame.getVisibility() == View.VISIBLE) {
+                        if (inputFrame != null && inputFrame.getVisibility() == View.VISIBLE) {
                             inputFrame.getLocationInWindow(mTempPos);
                             mTempRect.set(mTempPos[0], originalInsets.contentTopInsets,
                                     mTempPos[0] + inputFrame.getWidth(),
@@ -266,7 +343,7 @@ final class NavigationBarController implements Window.DecorCallback,
                         }
                         break;
                     case ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_VISIBLE:
-                        if (inputFrame.getVisibility() == View.VISIBLE) {
+                        if (inputFrame != null && inputFrame.getVisibility() == View.VISIBLE) {
                             inputFrame.getLocationInWindow(mTempPos);
                             mTempRect.set(mTempPos[0], originalInsets.visibleTopInsets,
                                     mTempPos[0] + inputFrame.getWidth(),
@@ -320,7 +397,7 @@ final class NavigationBarController implements Window.DecorCallback,
             if (!frame.isAttachedToWindow()) {
                 return;
             }
-            final Window window = mService.mWindow.getWindow();
+            final Window window = mDelegate.getWindow();
             if (window == null) {
                 return;
             }
@@ -349,8 +426,7 @@ final class NavigationBarController implements Window.DecorCallback,
         });
     }
 
-    void onSoftInputWindowCreated(@NonNull SoftInputWindow softInputWindow) {
-        final Window window = softInputWindow.getWindow();
+    void onWindowCreated(@NonNull Window window) {
         mAppearance = window.getSystemBarAppearance();
         window.setDecorCallback(this);
     }
@@ -385,7 +461,10 @@ final class NavigationBarController implements Window.DecorCallback,
                         systemInsets.bottom, Gravity.BOTTOM));
                 mLastInsets = systemInsets;
             }
-            final Window window = mService.mWindow.getWindow();
+            final Window window = mDelegate.getWindow();
+            if (window == null) {
+                return;
+            }
             View rawDecorView = window.getDecorView();
             if (rawDecorView instanceof ViewGroup) {
                 final ViewGroup decor = (ViewGroup) rawDecorView;
@@ -407,7 +486,8 @@ final class NavigationBarController implements Window.DecorCallback,
         return mImeSwitcherButtonEnabled && mShowImeSwitcherButton;
     }
 
-    void onNavButtonFlagsChanged(@InputMethodNavButtonFlags int navButtonFlags) {
+    @Hide
+    public void onNavButtonFlagsChanged(@InputMethodNavButtonFlags int navButtonFlags) {
         if (mDestroyed) {
             return;
         }
@@ -420,8 +500,11 @@ final class NavigationBarController implements Window.DecorCallback,
         mImeSwitcherButtonEnabled =
                 (navButtonFlags & InputMethodNavButtonFlags.IME_SWITCHER_BUTTON_ENABLED) != 0;
 
-        mService.mWindow.getWindow().getDecorView().getWindowInsetsController()
-                .setImeCaptionBarInsetsHeight(getImeCaptionBarHeight(mImeDrawsImeNavBar));
+        final Window window = mDelegate.getWindow();
+        if (window != null) {
+            window.getDecorView().getWindowInsetsController()
+                    .setImeCaptionBarInsetsHeight(getImeCaptionBarHeight(mImeDrawsImeNavBar));
+        }
 
         if (mImeDrawsImeNavBar) {
             installNavigationBarFrameIfNecessary();
@@ -452,18 +535,26 @@ final class NavigationBarController implements Window.DecorCallback,
             return;
         }
 
+        final int prevAppearance = mAppearance;
         mAppearance = appearance;
 
         if (mNavigationBarFrame == null) {
             return;
         }
 
-        final float targetDarkIntensity = calculateTargetDarkIntensity(mAppearance,
-                mDrawLegacyNavigationBarBackground);
-
+        // Cancels any running animation if a new one is gonna be started.
         if (mTintAnimator != null) {
             mTintAnimator.cancel();
         }
+
+        final float targetDarkIntensity = calculateTargetDarkIntensity(mAppearance,
+                mDrawLegacyNavigationBarBackground);
+        if (prevAppearance == 0) {
+            // Skip animation for the first appearance update after creating the window.
+            setIconTintInternal(targetDarkIntensity);
+            return;
+        }
+
         mTintAnimator = ValueAnimator.ofFloat(mDarkIntensity, targetDarkIntensity);
         mTintAnimator.addUpdateListener(
                 animation -> setIconTintInternal((Float) animation.getAnimatedValue()));
@@ -518,12 +609,16 @@ final class NavigationBarController implements Window.DecorCallback,
 
     @Override
     public void onImeSwitchButtonClick(View v) {
-        mService.onImeSwitchButtonClickFromClient();
+        mDelegate.onImeSwitchButtonClickFromClient();
     }
 
     @Override
     public boolean onImeSwitchButtonLongClick(View v) {
-        v.getContext().getSystemService(InputMethodManager.class).showInputMethodPicker();
+        if (Flags.imeSwitcherMenuPosition()) {
+            mDelegate.onImeSwitchButtonLongClickFromClient();
+        } else {
+            v.getContext().getSystemService(InputMethodManager.class).showInputMethodPicker();
+        }
         return true;
     }
 
@@ -534,7 +629,7 @@ final class NavigationBarController implements Window.DecorCallback,
      */
     private int getImeCaptionBarHeight(boolean imeDrawsImeNavBar) {
         return imeDrawsImeNavBar
-                ? mService.getResources().getDimensionPixelSize(
+                ? mDelegate.getResources().getDimensionPixelSize(
                         com.android.internal.R.dimen.input_method_navigation_bar_height)
                 : 0;
     }
@@ -554,7 +649,7 @@ final class NavigationBarController implements Window.DecorCallback,
     private void notifyCustomImeSwitcherButtonRequestedVisible() {
         // The system nav bar will be hidden when the IME is shown and the config is set.
         final boolean navBarVisible =
-                mImeDrawsImeNavBar ? isShown() : !mService.getResources().getBoolean(
+                mImeDrawsImeNavBar ? isShown() : !mDelegate.getResources().getBoolean(
                         com.android.internal.R.bool.config_hideNavBarForKeyboard);
 
         final boolean visible =
@@ -562,8 +657,21 @@ final class NavigationBarController implements Window.DecorCallback,
 
         if (visible != mCustomImeSwitcherButtonRequestedVisible) {
             mCustomImeSwitcherButtonRequestedVisible = visible;
-            mService.onCustomImeSwitcherButtonRequestedVisible(visible);
+            mDelegate.onCustomImeSwitcherButtonRequestedVisible(visible);
         }
+    }
+
+    /**
+     * Sets the navigation bar frame.
+     *
+     * <p>This method should only ever be used in tests.</p>
+     *
+     * @param frame the navigation bar frame to set
+     */
+    @Hide
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void setNavigationBarFrameForTesting(NavigationBarFrame frame) {
+        mNavigationBarFrame = frame;
     }
 
     String toDebugString() {

@@ -23,7 +23,8 @@
      NOTE: The naming convention is "config_camelCaseValue". Some legacy
      entries do not follow the convention, but all new entries should. -->
 
-<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<resources xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <!-- Do not translate. Defines the slots for the right-hand side icons.  That is to say, the
          icons in the status bar that are not notifications. -->
     <string-array name="config_statusBarIcons">
@@ -142,6 +143,12 @@
 
     <!-- Flag to disable all transition animations -->
     <bool name="config_disableTransitionAnimation">false</bool>
+
+    <!-- Whether to enable custom drop shadows on floating panel containers. -->
+    <bool name="config_enableSurfaceShadow">false</bool>
+
+    <!-- Flag to disable synchronized insets animations -->
+    <bool name="config_disableSynchronizedInsetsAnimation">false</bool>
 
     <!-- The duration (in milliseconds) of a short animation. -->
     <integer name="config_shortAnimTime">200</integer>
@@ -521,6 +528,9 @@
 
     <!-- XXXXXX END OF RESOURCES USING WRONG NAMING CONVENTION -->
 
+    <!-- Flag indicating whether to show the notification sound preference. -->
+    <bool name="config_showNotificationSoundPreference">false</bool>
+
     <!-- If this is true, notification effects will be played by the notification server.
          When false, car notification effects will be handled elsewhere. -->
     <bool name="config_enableServerNotificationEffectsForAutomotive">false</bool>
@@ -533,6 +543,15 @@
          Automotive). When disabled, the API will be rejected with
          RESULT_FAILED_NOT_SUPPORTED. -->
     <bool name="config_fullscreenRequestSupported">true</bool>
+
+    <!-- Whether the agent task status icon feature is supported by this device configuration. -->
+    <bool name="config_isAgentTaskFeatureSupported">false</bool>
+
+    <!-- Whether the agent task feature supports launching elements. -->
+    <bool name="config_doesAgentTaskFeatureSupportLaunching">false</bool>
+
+    <!-- Whether the agent task status icon setting is enabled by default. -->
+    <bool name="config_isAgentTaskSettingEnabledDefault">true</bool>
 
     <!-- If this is true, the message that USB is only being used for charging will be shown. -->
     <bool name="config_usbChargingMessage">true</bool>
@@ -565,6 +584,12 @@
          This config was formerly known as config_keepDreamingWhenUndocking.
          It has been updated to affect other plug types. -->
     <bool name="config_keepDreamingWhenUnplugging">false</bool>
+
+    <!-- Whether to dismiss interactive dreams on mouse movement. -->
+    <bool name="config_dismissInteractiveDreamOnMouseMove">false</bool>
+
+    <!-- Whether to dismiss interactive dreams on key press. -->
+    <bool name="config_dismissInteractiveDreamOnKey">false</bool>
 
     <!-- Auto-rotation behavior -->
 
@@ -1006,6 +1031,12 @@
     <!-- Maximum strength, in percentage, supported by bright color reduction. -->
     <integer name="config_reduceBrightColorsStrengthMax">90</integer>
 
+    <!-- Default intensity level, in percentage, of color filter when activated. -->
+    <integer name="config_colorFilterDefaultIntensity">40</integer>
+
+    <!-- Default color (RGB) of color filter when activated. -->
+    <integer name="config_colorFilterDefaultColor">0x0000FF</integer>
+
     <!-- Boolean indicating whether display white balance is supported. -->
     <bool name="config_displayWhiteBalanceAvailable">false</bool>
 
@@ -1223,7 +1254,7 @@
             5 - Dismiss IME if shown. Otherwise go to home
             6 - Lock if keyguard enabled or go to sleep (doze)
             7 - Dream if possible or go to sleep (doze)
-            8 - Go to glanceable hub or dream if possible, or sleep if neither is available (doze)
+            8 - This option is deprecated.
             9 - Go to dream if device is not dreaming, stop dream if device is dreaming, or sleep if
                 neither is available (doze)
     -->
@@ -1498,6 +1529,29 @@
     capped by vertical space available. It is only enabled when the value is positive int.-->
     <integer name="config_notificationLongTextMaxLineCount">10</integer>
 
+    <!-- For priority notification lights, map of "contact color name" to actual color supplied to
+    the LogicalLight. Each entry is a "key,value" string where the left part is one of the
+    ContactsContract.ContactColor COLOR_x constant values, and the right part is the actual
+    @ColorInt value to use. This color will be parsed with Color.parseColor(), so it should use
+    that format. Invalid entries will be discarded. For color names not found in the key set,
+    config_notificationPriorityLightColorDefault will be used (except for COLOR_NONE, for which
+    NO light will be used). -->
+    <string-array android:featureFlag="android.app.enable_incoming_call_light_colors"
+        name="config_notificationPriorityLightColorsMap" translatable="false" >
+        <item>white,#FFFFFF</item>
+        <item>red,#FF0000</item>
+        <item>blue,#0000FF</item>
+        <item>green,#00FF00</item>
+        <item>cyan,#00FFFF</item>
+        <item>pink,#FFC0CB</item>
+        <item>purple,#800080</item>
+        <item>yellow,#FFFF00</item>
+        <item>teal,#008080</item>
+    </string-array>
+
+    <!-- Default color for priority notification lights. -->
+    <color name="config_notificationPriorityLightColorDefault">#ffffff</color>
+
     <!-- Allow the menu hard key to be disabled in LockScreen on some devices -->
     <bool name="config_disableMenuKeyInLockScreen">false</bool>
 
@@ -1575,6 +1629,24 @@
          enabled. -->
     <bool name="config_enableFailedAuthLockToggle">true</bool>
 
+    <!-- App Lock -->
+    <!-- The help URL about the App Lock feature. -->
+    <string name="config_appLockHelpLink" translatable="false"></string>
+
+    <!-- Registered App Store (RAS) -->
+    <!-- The help URL about the Registered App Store feature. -->
+    <string name="config_registeredAppStoreHelpUrl" translatable="false"></string>
+
+    <!-- The length of grace period after the user authenticates for App Lock, in milliseconds -->
+    <integer name="config_appLockGracePeriodMs">5000</integer>
+
+    <!-- Whether the App Lock feature should be enabled.
+         When true, allows users to enable App Lock on individual apps, requiring authentication
+         using device credentials (e.g. PIN, pattern, or password) or Class 3 biometrics to access
+         them. App Lock provides an extra layer of security for sensitive apps.
+     -->
+    <bool name="config_enableAppLock">false</bool>
+
     <!-- Control the behavior when the user long presses the home button.
             0 - Nothing
             1 - Launch all apps intent
@@ -1605,6 +1677,13 @@
     <!-- Note: This setting is deprecated, please use
     config_screenBrightnessSettingDefaultFloat instead -->
     <integer name="config_screenBrightnessSettingDefault">102</integer>
+
+    <!-- Customizes the fallback behavior when brightness keys are pressed but the target display
+         is not an internal display.
+         0 - Target default display (DEFAULT_DISPLAY) if it is an internal display.
+         1 - Ignore the brightness change request entirely.
+         Note: Ignore (1) was the default behavior until Android 16. -->
+    <integer name="config_brightnessFallbackBehavior">0</integer>
 
     <!-- Maximum screen brightness setting when screen brightness capped in Wear Bedtime mode.
     The value must be in the range [0, 255]. -->
@@ -1652,6 +1731,10 @@
          hysteresis threshold. -->
     <integer name="config_autoBrightnessBrighteningLightDebounce">4000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">8000</integer>
+
+    <!-- The timeout (in milliseconds) after which temporary brightness or auto-brightness adjustment
+         times out and is cleared if no permanent setting is applied. -->
+    <integer name="config_temporaryBrightnessTimeout">5000</integer>
 
     <!-- Initial light sensor event rate in milliseconds for automatic brightness control. This is
          used for obtaining the first light sample when the device stops dozing.
@@ -1786,6 +1869,9 @@
          but also so that we don't erroneously keep the short-term model if the device is dozing
          but the display is fully on. -->
     <integer name="config_autoBrightnessShortTermModelTimeout">300000</integer>
+    <!-- Maximum number of points stored in the auto-brightness short-term model queue.
+         This is only used when the multi-point short-term model is enabled. -->
+    <integer name="config_autoBrightnessShortTermModelQueueMaxPoints">1</integer>
 
     <!-- Timeout (in milliseconds) after which we start the animation "Android
          is starting" -->
@@ -2063,8 +2149,8 @@
          config_optimizeDefaultWallpaper is true. -->
     <integer name="config_maxNumOptimizedDefaultWallpapers">3</integer>
 
-    <!-- True if the default wallpaper should be used until the user is unlocked. -->
-    <bool name="config_useDefaultWallpaperUntilUnlocked">false</bool>
+    <!-- True if user's color theme, wallpaper, dark/light mode should only apply once unlocked. -->
+    <bool name="config_useSystemUserVisualAppearanceUntilUnlocked">false</bool>
 
     <!-- Specifies priority of automatic time sources. Suggestions from higher entries in the list
          take precedence over lower ones.
@@ -2440,6 +2526,9 @@
          spatial audio is enabled for a newly connected audio device -->
     <bool name="config_spatial_audio_head_tracking_enabled_default">false</bool>
 
+    <!-- Flag indicating whether HDMI output should be deprioritized by default for media routing on non-TV devices -->
+    <bool name="config_deprioritizeHdmiAudioDefault">true</bool>
+
     <!-- Flag indicating current media Output Switcher version. -->
     <integer name="config_mediaOutputSwitchDialogVersion">1</integer>
 
@@ -2521,6 +2610,8 @@
     <string name="config_defaultBrowser" translatable="false">@string/default_browser</string>
     <!-- The name of the package that will hold the dialer role by default. -->
     <string name="config_defaultDialer" translatable="false">com.android.dialer</string>
+    <!-- The name of the package that will hold the search engine role by default. -->
+    <string name="config_defaultSearchEngine" translatable="false" />
     <!-- The name of the package that will hold the SMS role by default. -->
     <string name="config_defaultSms" translatable="false">@string/default_sms_application</string>
     <!-- Whether the default emergency settings should be shown. -->
@@ -2938,9 +3029,6 @@
     <!-- Whether to restrict dreams to wireless charging. -->
     <bool name="config_onlyDreamWhenWirelessChargingDefault">false</bool>
 
-    <!-- The default for the setting that controls when to auto-start hub mode.
-          0 means "never" -->
-    <integer name="config_whenToStartHubModeDefault">0</integer>
     <!-- Whether to restrict auto-showing glanceable hub to wireless charging. -->
     <bool name="config_onlyShowGlanceableHubWhenWirelessChargingDefault">false</bool>
     <!-- Whether glanceable hub is enabled by default. -->
@@ -3323,9 +3411,9 @@
          away from them. -->
     <bool name="config_multiuserSkipKeyguardWhenSwitchingToUnlockedUsers">false</bool>
 
-     <!-- Whether the UserSwitchingDialog should use the system wallpaper as the background during
+     <!-- Whether the UserSwitchingDialog should show the current wallpaper as the background during
           the user switching animation. -->
-    <bool name="config_useSystemWallpaperDuringUserSwitch">false</bool>
+    <bool name="config_showWallpaperDuringUserSwitch">false</bool>
 
      <!-- Whether the UserSwitchingDialog should render the user avatar as a 12-sided cookie instead
           of a circle, and animate it by rotating its border.  -->
@@ -3368,6 +3456,15 @@
          since then the main user is a permanent admin. -->
     <bool name="config_disallowRemovingLastAdminUser">true</bool>
 
+    <!-- Whether all secondary users (and a full system user) are eligible to have profiles.
+         If false, only the MainUser is eligible to have a profile.
+         Note that if config_isMainUserPermanentAdmin is false, this config is ignored,
+         and instead profile creation is not restricted to a MainUser.
+         Note that, for now, creation of managed profiles for non-MainUsers also requires setting
+         config_supportManagedProfileOnNonMainUser to true.
+    -->
+    <bool name="config_supportProfilesOnNonMainUser">false</bool>
+
     <!-- Whether all secondary users (and a full system user) are eligible to have managed profiles.
          If false, only the MainUser is eligible to have managed profiles.
           NOTE: this feature not supported yet, and CTS will fail if it's set to
@@ -3382,20 +3479,6 @@
          ignored, since an initial Admin MainUser will necessarily be created regardless. -->
     <bool name="config_createInitialAdminUserOnHsum">true</bool>
 
-    <!-- Experimental development-only config specifying whether the system should "designate" the
-         main user on boot.
-         TODO(b/428080837): Remove this config now that it is no longer needed.
-         - If it's true and the device doesn't have a main user (meaning it's the first boot or it
-           migrated from false to true), then the system will either promote the first admin
-           (migration) to be the main user, or create a main user (first boot).
-         - If it's false and the device has a main user (meaning it migrated from true to false),
-           then the main user will be "demoted" to just an admin.
-
-         Notice that if config_isMainUserPermanentAdmin is true, this config is
-         ignored (i.e, the system will act as it was true) as main user is required in this case.
-    -->
-    <bool name="config_experimental_designateMainUser">false</bool>
-
     <!-- Whether switching to the headless system user is allowed.
          If allowed, the headless system user can run in the foreground even though it is not a
          full user. However, it is not a human user, and may not show up in the list of human users.
@@ -3404,6 +3487,13 @@
          its intended usage (e.g. a login screen app, rather than a standard launcher app).
          This config is only relevant on Headless System User Mode (HSUM) devices. -->
     <bool name="config_canSwitchToHeadlessSystemUser">false</bool>
+
+    <!-- Whether the Headless System User (HSU) is designated as a login screen.
+         This is only relevant on Headless System User Mode (HSUM) devices
+         with config_canSwitchToHeadlessSystemUser set to true.
+         If true, the HSU is expected to handle displaying a login screen when
+         it is the foreground user. -->
+    <bool name="config_hsuAsLoginScreen">false</bool>
 
     <!-- Whether to automatically hide user switching UI during setup.
          If it's true and the device setup is not complete, then the user switching dialog is
@@ -3441,6 +3531,11 @@
     <!-- Whether multiple admins are allowed on the device. If set to true, new users can be created
          with admin privileges and admin privileges can be granted/revoked from existing users. -->
     <bool name="config_enableMultipleAdmins">false</bool>
+
+    <!-- Enables or disables single-user device management modes, i.e. device owner (DO) and
+         organization owned managed profile (COPE). If set to true, provisioning into these modes
+         will fail. -->
+    <bool name="config_disableSingleUserDeviceManagementModes">false</bool>
 
     <!-- Enables or disables multiuser management capabilities.
          This is checked by DevicePolicyManager during provisioning. If set to false, provisioning
@@ -3797,6 +3892,9 @@
         com.android.settings.intelligence
     </string>
 
+    <!-- Package name for the settings app. [DO NOT TRANSLATE] -->
+    <string name="config_settingsPackageName" translatable="false">com.android.settings</string>
+
     <!-- System bluetooth stack package name -->
     <string name="config_systemBluetoothStack" translatable="false">
         com.android.bluetooth
@@ -3846,20 +3944,20 @@
         <!-- many of the following extractors depend on the notification channel, so this
         extractor must come first -->
         <item>com.android.server.notification.NotificationChannelExtractor</item>
+        <item>com.android.server.notification.CriticalNotificationExtractor</item>
         <item>com.android.server.notification.NotificationAdjustmentExtractor</item>
         <item>com.android.server.notification.BubbleExtractor</item>
         <!-- depends on AdjustmentExtractor-->
         <item>com.android.server.notification.ValidateNotificationPeople</item>
         <item>com.android.server.notification.PriorityExtractor</item>
         <!-- depends on PriorityExtractor -->
-        <item>com.android.server.notification.ZenModeExtractor</item>
+        <item>com.android.server.modes.ZenModeExtractor</item>
         <item>com.android.server.notification.ImportanceExtractor</item>
         <!-- depends on ImportanceExtractor-->
+        <item>com.android.server.notification.AutogroupExtractor</item>
         <item>com.android.server.notification.VisibilityExtractor</item>
         <!-- Depends on ZenModeExtractor -->
         <item>com.android.server.notification.BadgeExtractor</item>
-        <item>com.android.server.notification.CriticalNotificationExtractor</item>
-
     </string-array>
 
     <!-- Whether to show a notification informing users about notification permission settings
@@ -3878,6 +3976,11 @@
          This can be overridden to false for devices which can't send stk sms message via
          framework, but would be sent via modem. -->
     <bool name="config_stk_sms_send_support">false</bool>
+
+    <!-- Flag indicating whether the current device allows framework-side TP-MR handling
+         for STK triggered SMS. If true, the telephony framework manages TP-MR incrementation.
+         This can be overridden to false for devices where the modem manages TP-MR. -->
+    <bool name="config_stk_sms_tp_mr_handling">false</bool>
 
     <!-- Threshold (in ms) under which a screen off / screen on will be considered a reset of the
          immersive mode confirmation prompt.-->
@@ -4350,10 +4453,6 @@
          panning to scaling the magnification viewport. -->
     <item name="config_screen_magnification_scaling_threshold" format="float" type="dimen">0.3</item>
 
-    <!-- Whether to support magnification area. If not enabled, it would hide the entry in
-         magnification settings and adjust the default magnification capability.  -->
-    <bool name="config_magnification_area">true</bool>
-
     <!-- Whether to support always on magnification feature -->
     <bool name="config_magnification_always_on_enabled">true</bool>
 
@@ -4536,8 +4635,25 @@
          dumpsys, in ms. -->
     <integer name="config_vibratorControlServiceDumpAggregationTimeMillisLimit">60000</integer>
 
+    <!-- The ID of the primary physical vibrator. When the device has multiple vibrators,
+         mono vibrations (e.g. requested via the Vibrator class rather than VibratorManager)
+         will be routed to this vibrator.
+         Set to -1 to use all available vibrators (default behavior).
+
+         If configured with an invalid ID (e.g., set to 2 when the device only has vibrators
+         0 and 1), the haptic framework will fallback to the default behavior (vibrate all
+         available vibrators) and log a warning in logcat. This ensures haptics continue to
+         work even with a misconfiguration. -->
+    <integer name="config_primaryVibratorId">-1</integer>
+
     <!-- The default vibration strength, must be between 1 and 255 inclusive. -->
     <integer name="config_defaultVibrationAmplitude">255</integer>
+
+    <!-- Whether BasicPWLE haptic effects should fallback directly to On/Off vibration on
+         devices that do not support envelope composition (PWLE), even if the device supports
+         amplitude control. If true, BasicPWLE effects will fallback to discrete On/Off step
+         segments instead of waveform staircases with amplitude control. -->
+    <bool name="config_hapticsFallbackToOnOffDirectly">false</bool>
 
     <!-- The scale factor to be applied at each vibration intensity level supported by the device,
      defined by a positive float value.
@@ -4763,6 +4879,9 @@
     <!-- The maximum length of subtitle in PictureInPictureParams that is supported for
          picture-in-picture. -->
     <integer name="config_pictureInPictureMaxSubtitleLength">1024</integer>
+
+    <!-- The maximum number of overlay actions that is supported for picture-in-picture. -->
+    <integer name="config_pictureInPictureMaxNumberOfOverlayActions">3</integer>
 
     <!-- The behavior when an activity has not specified a preference to dock big overlays or not.
          Docking puts the activity side-by-side next to the big overlay windows. -->
@@ -5092,6 +5211,9 @@
         -->
     </string-array>
 
+    <!-- The flattened component name of the Setup Wizard assistive options activity. -->
+    <string name="config_setupWizardAssistiveOptionsActivity" translatable="false"></string>
+
     <string-array translatable="false" name="config_forceInvertPackageBlocklist">
         <!--
         <item>com.example.package.first</item>
@@ -5129,6 +5251,15 @@
           specified name exists on the device, autofill will be disabled by default.
     -->
     <string name="config_defaultAutofillService" translatable="false"></string>
+
+    <!-- The component name, flattened to a string, for the Autofill UI service. This service
+         renders autofill suggestions and Save dialogs out of the system server process. Empty by
+         default; if unset or unavailable the legacy in-process Autofill UI is used. -->
+    <string name="config_autofillUiService" translatable="false"></string>
+
+    <!-- The component name, flattened to a string, for the fallback Autofill UI service used when
+         config_autofillUiService is unset or unavailable. Empty by default. -->
+    <string name="config_fallbackAutofillUiService" translatable="false"></string>
 
     <!-- The component name, flattened to a string, for the default field classification service
          to  enabled for a user. This service must be trusted, as it can be activated
@@ -5250,6 +5381,9 @@
     <!-- The component name for the default system on-device intelligence service, -->
     <string name="config_defaultOnDeviceIntelligenceService" translatable="false"></string>
 
+    <!-- The component name for the default system on-device intelligence gateway service. -->
+    <string name="config_defaultGatewayInferenceService" translatable="false"></string>
+
     <!-- The component name for the default system on-device sandboxed inference service. -->
     <string name="config_defaultOnDeviceSandboxedInferenceService" translatable="false"></string>
 
@@ -5312,6 +5446,12 @@
          Example: "com.android.contentcapture/.ContentcaptureService"
     -->
     <string name="config_defaultContentCaptureService" translatable="false"></string>
+
+    <!-- Whether to enable the content capture processing pipeline. -->
+    <bool name="config_enableContentCaptureProcessing">false</bool>
+
+    <!-- Comma-separated list of trusted package names for Content Capture processing configuration providers. -->
+    <string name="config_contentCaptureProcessingConfigurationProviders" translatable="false"></string>
 
     <!-- The package name for the system's content protection service.
          This service must be trusted, as it can be activated without explicit consent of the user.
@@ -5620,12 +5760,12 @@
         or empty if the default should be used. -->
     <string translatable="false" name="config_deviceSpecificDeviceStatePolicyProvider"></string>
 
-    <!-- Class name of the device specific implementation of InputMethodManagerService
-        or empty if the default should be used. -->
-    <string translatable="false" name="config_deviceSpecificInputMethodManagerService"></string>
-
     <!-- Component name of media projection permission dialog -->
     <string name="config_mediaProjectionPermissionDialogComponent" translatable="false">com.android.systemui/com.android.systemui.mediaprojection.permission.MediaProjectionPermissionActivity</string>
+
+    <!-- The component name of the default system screen recorder service.
+         OEMs can override this via RRO to point to their own custom screen recorder. -->
+    <string name="config_defaultScreenRecorderComponent" translatable="false">com.android.systemui/.screenrecord.service.ScreenRecordingControlService</string>
 
     <!-- Corner radius of system dialogs -->
     <dimen name="config_dialogCornerRadius">28dp</dimen>
@@ -5734,8 +5874,29 @@
     <!-- If the sensor that silences alerts is available or not. -->
     <bool name="config_silenceSensorAvailable">false</bool>
 
-    <!-- Enable Zram writeback feature to allow unused pages in zram be written to flash. -->
+    <!-- Enable Zram writeback feature to allow unused pages in zram be written to flash.
+         This toggle is for the per-page idle page writeback feature. -->
     <bool name="config_zramWriteback">false</bool>
+
+    <!-- Force enable Zram writeback feature.
+         This toggle is for the "per-process" zram writeback feature.
+         This allows OEMs to enable the feature without relying on server-side phenotype flags. -->
+    <bool name="config_zramWritebackPerProcessForceEnabled">false</bool>
+
+    <!-- Wait duration in seconds before writing back zram for a cached process. -->
+    <integer name="config_zramWritebackWaitSeconds">600</integer>
+
+    <!-- OOM adjustment threshold for per-process zram writeback. -->
+    <integer name="config_zramWritebackOomAdj">249</integer>
+
+    <!-- Threshold in KB for per-process zram writeback. -->
+    <integer name="config_zramWritebackThresholdKb">307200</integer>
+
+    <!-- Max GPU memory in KB for a process to be eligible for zram writeback. -->
+    <integer name="config_zramWritebackGpuMemThresholdKb">60</integer>
+
+    <!-- Max DMABUF memory in KB for a process to be eligible for zram writeback. -->
+    <integer name="config_zramWritebackDmabufMemThresholdKb">0</integer>
 
     <!-- Whether cbrs is supported on the device or not -->
     <bool translatable="false" name="config_cbrs_supported">false</bool>
@@ -5949,6 +6110,11 @@
     <item name="config_displayWhiteBalanceHighLightAmbientColorTemperatureStrong" format="float" type="dimen">8000.0</item>
 
     <!-- See DisplayWhiteBalanceController.
+         Boolean indicating whether to disable the function at peak highlight (bias 1.0)
+         to prevent a drop in maximum luminance. -->
+    <bool name="config_displayWhiteBalanceHighLightAmbientDisabled">false</bool>
+
+    <!-- See DisplayWhiteBalanceController.
          A float array containing a list of ambient color temperatures, in Kelvin. This array,
          together with config_displayWhiteBalanceDisplayColorTemperatures, is used to generate a
          lookup table used in DisplayWhiteBalanceController. This lookup table is used to map
@@ -6041,6 +6207,10 @@
          config_externalDisplayPeakRefreshRate and config_externalDisplayPeakWidth are non-zero. -->
     <integer name="config_externalDisplayPeakHeight">0</integer>
 
+    <!-- When true, external displays are automatically enabled on connect without requiring
+         user interaction. This should only be true for devices without built-in displays. -->
+    <bool name="config_external_display_auto_enable">false</bool>
+
     <!-- Enable synchronization of the displays refresh rates by applying the default low refresh
          rate. -->
     <bool name="config_refreshRateSynchronizationEnabled">false</bool>
@@ -6114,6 +6284,9 @@
 
     <!-- Default refresh rate while the device has high brightness mode enabled for HDR. -->
     <integer name="config_defaultRefreshRateInHbmHdr">0</integer>
+
+    <!-- Whether the camera can change refresh rate or not. -->
+    <bool name="config_cameraRefreshRateRangeEnabled">true</bool>
 
     <!-- The type of the light sensor to be used by the display framework for things like
          auto-brightness. If unset, then it just gets the default sensor of type TYPE_LIGHT. -->
@@ -6288,6 +6461,23 @@
          from the package name). -->
     <string name="config_allowedSupervisionRolePackages" translatable="false"></string>
 
+    <!-- Semicolon separated list of packages allowed to hold the content safety role. If the package
+         is not a system app, the signing certificate digest must be included (separated by a colon
+         from the package name). -->
+    <string name="config_allowedContentSafetyPackages" translatable="false"></string>
+
+    <!-- The component or package name of the default service that provides safety evaluator
+         capabilities. When left empty, the Safety Evaluator service is disabled and will not
+         publish to ServiceManager.
+         The value must be formatted as either:
+           1. A flattened ComponentName: "package_name/component_class_name"
+              (e.g., "com.example.evaluator/.ExampleSafetyEvaluatorService" or
+                     "com.example.evaluator/com.example.evaluator.ExampleSafetyEvaluatorService")
+           2. A package name: "package_name" (e.g., "com.example.evaluator")
+         The target service must implement the SafetyEvaluatorService contract and require the
+         android.permission.BIND_SAFETY_EVALUATOR_SERVICE permission. -->
+    <string name="config_defaultSafetyEvaluatorService" translatable="false"></string>
+
     <!-- Trigger a warning for notifications with RemoteView objects that are larger in bytes than
     this value (default 1MB)-->
     <integer name="config_notificationWarnRemoteViewSizeBytes">2000000</integer>
@@ -6327,6 +6517,8 @@
     <string-array name="config_angleGlobalDenyList">
         <item>net.kishonti.gfxbench</item>
         <item>net.kishonti.gfxbench.vulkan.v50005.corporate</item>
+        <item>net.kishonti.gfxbench.vulkan.v50100.corporate</item>
+        <item>net.kishonti.gfxbench.v50105.corporate</item>
     </string-array>
 
     <!-- The list of packages to automatically opt in to refresh rate suppressing by small area
@@ -6383,8 +6575,14 @@
     <!-- The action name for the default profcollect report uploader app. -->
     <string name="config_defaultProfcollectReportUploaderAction" translatable="false"></string>
 
+    <!-- The package name hosting the profcollect report uploader service. -->
+    <string name="config_profcollectUploaderServicePackage" translatable="false"></string>
+
     <!-- Names of packages excluded by Profcollect onCameraOpened observer. -->
     <string-array name="config_profcollectOnCameraOpenedSkipPackages" translatable="false"></string-array>
+
+    <!-- Whether or not to enable Profcollect app profiles. -->
+    <bool name="config_profcollectAppProfilingEnabled" translatable="false">false</bool>
 
     <!-- The default value used for RawContacts.ACCOUNT_NAME when contacts are inserted without this
          column set. These contacts are stored locally on the device and will not be removed even
@@ -6768,6 +6966,9 @@
          split screen. -->
     <bool name="config_isWindowManagerCameraCompatTreatmentEnabled">false</bool>
 
+    <!-- On desktop devices, whether launcher can force the device into landscape mode. -->
+    <bool name="config_desktopForceLauncherLandscape">false</bool>
+
     <!-- Whether should use split screen aspect ratio for the activity when camera compat treatment
          is enabled and activity is connected to the camera in fullscreen. -->
     <bool name="config_isWindowManagerCameraCompatSplitScreenAspectRatioEnabled">false</bool>
@@ -6779,6 +6980,16 @@
          display rotation to match what the apps most likely expect in their requested
          orientation. -->
     <bool name="config_isCameraCompatSimulateRequestedOrientationTreatmentEnabled">true</bool>
+
+    <!-- Whether camera compat treatment which simulates requested orientation heuristic
+         for fixed-orientation apps when using camera is enabled. -->
+    <bool name="config_isCameraCompatSimulateRequestedOrientationHeuristicEnabled">true</bool>
+    <!-- Whether camera compat treatment which overrides lens facing is enabled. The
+         purpose of the treatment is to mitigate issues caused by apps requiring
+         BACK facing cameras on devices with only a single FRONT facing camera. For allowlisted
+         apps, the camera framework overrides the lens facing of the sole FRONT facing camera
+         to BACK when this treatment is enabled -->
+    <bool name="config_isCameraCompatOverrideLensFacingTreatmentEnabled">false</bool>
 
     <!-- Whether camera compat treatment which simulates app's requested orientation is enabled for
          landscape cameras. The purpose of the treatment is to mitigate issues caused by apps
@@ -6793,9 +7004,6 @@
          relaunched upon docking. Apps with desk resources will behave like normal, since they may
          expect the relaunch upon the desk uiMode change. -->
     <bool name="config_skipActivityRelaunchWhenDocking">false</bool>
-
-    <!-- If true, hide the display cutout with display area -->
-    <bool name="config_hideDisplayCutoutWithDisplayArea">false</bool>
 
     <!-- The timeout value in milliseconds used by SelectionActionModeHelper for each selections
      when TextClassifier has been initialized. -->
@@ -6917,6 +7125,12 @@
     <bool name="config_cecTvSendStandbyOnSleepEnabled_default">true</bool>
     <bool name="config_cecTvSendStandbyOnSleepDisabled_allowed">true</bool>
     <bool name="config_cecTvSendStandbyOnSleepDisabled_default">false</bool>
+
+    <bool name="config_cecPlaybackSendStandbyOnSleep_userConfigurable">true</bool>
+    <bool name="config_cecPlaybackSendStandbyOnSleepEnabled_allowed">true</bool>
+    <bool name="config_cecPlaybackSendStandbyOnSleepEnabled_default">true</bool>
+    <bool name="config_cecPlaybackSendStandbyOnSleepDisabled_allowed">true</bool>
+    <bool name="config_cecPlaybackSendStandbyOnSleepDisabled_default">false</bool>
 
     <bool name="config_cecSetMenuLanguage_userConfigurable">true</bool>
     <bool name="config_cecSetMenuLanguageEnabled_allowed">true</bool>
@@ -7063,6 +7277,12 @@
     <bool name="config_cecTvBehaviorOnStandbyMessageGoToDream_allowed">true</bool>
     <bool name="config_cecTvBehaviorOnStandbyMessageGoToDream_default">false</bool>
 
+    <bool name="config_cecSourceAvoidWakeupIfInteractive_userConfigurable">false</bool>
+    <bool name="config_cecSourceAvoidWakeupIfInteractiveEnabled_allowed">true</bool>
+    <bool name="config_cecSourceAvoidWakeupIfInteractiveEnabled_default">false</bool>
+    <bool name="config_cecSourceAvoidWakeupIfInteractiveDisabled_allowed">true</bool>
+    <bool name="config_cecSourceAvoidWakeupIfInteractiveDisabled_default">true</bool>
+
     <!-- eARC Configuration -->
     <bool name="config_earcEnabled_userConfigurable">true</bool>
     <bool name="config_earcFeatureEnabled_allowed">true</bool>
@@ -7141,6 +7361,10 @@
 
     <!-- the number of the max cached processes in the system. -->
     <integer name="config_customizedMaxCachedProcesses">1024</integer>
+
+    <!-- The number of the max empty processes in the system. Note that this limit is
+         only applied when ActivityManager.isLowRamDeviceStatic() is true. -->
+    <integer name="config_customizedMaxEmptyProcesses">512</integer>
 
     <!-- Whether this device should support taking app snapshots on closure -->
     <bool name="config_disableTaskSnapshots">false</bool>
@@ -7597,11 +7821,35 @@
          the session is created -->
     <string name="config_computerControlReferenceDisplayPhysicalAddress" translatable="false"></string>
 
+    <!-- Custom display width (in pixels) for the Computer Control virtual display.
+         If set to a valid positive value alongside config_computerControlVirtualDisplayHeight,
+         these explicit dimensions will be used instead of the reference display dimensions.
+         Set to -1 to disable and rely on config_computerControlReferenceDisplayPhysicalAddress. -->
+    <integer name="config_computerControlVirtualDisplayWidth">-1</integer>
+
+    <!-- Custom display height (in pixels) for the Computer Control virtual display.
+         If set to a valid positive value alongside config_computerControlVirtualDisplayWidth,
+         these explicit dimensions will be used instead of the reference display dimensions.
+         Set to -1 to disable and rely on config_computerControlReferenceDisplayPhysicalAddress. -->
+    <integer name="config_computerControlVirtualDisplayHeight">-1</integer>
+
+    <!-- Custom density DPI for the Computer Control virtual display.
+         Used when config_computerControlVirtualDisplayWidth and Height are configured.
+         Set to -1 to fall back to the reference or default display density. -->
+    <integer name="config_computerControlVirtualDisplayDensityDpi">-1</integer>
+
     <!-- Certificate digests for trusted apps that will be allowed to obtain the knownSigner
          permission for staging HealthConnect's remote data. The digest should be computed over the
          DER encoding of the trusted certificate using the SHA-256 digest algorithm. -->
     <string-array name="config_healthConnectRestoreKnownSigners">
     </string-array>
+
+    <!-- Certificate digests for trusted apps that will be allowed to obtain the knownSigner
+         permission for EXECUTE_APP_FUNCTIONS. The digest should be computed over the
+         DER encoding of the trusted certificate using the SHA-256 digest algorithm. -->
+    <string-array name="config_executeAppFunctionsKnownSigners" translatable="false">
+    </string-array>
+
     <!-- Certificate digests for trusted apps that will be allowed to obtain the knownSigner Health
         Connect Migration permissions. The digest should be computed over the DER encoding of the
         trusted certificate using the SHA-256 digest algorithm. -->
@@ -7743,6 +7991,15 @@
     {@link InputDevice#SOURCE_TOUCHSCREEN}s. -->
     <bool name="config_viewTouchScreenHapticScrollFeedbackEnabled">false</bool>
 
+    <!--  Whether the rotary hardware navigation is enabled.  -->
+    <bool name="config_rotaryNavigationEnabled">false</bool>
+    <!-- The amount of rotary scroll required to trigger a discrete focus traversal
+         when hardware rotary navigation is enabled. This applies to
+         {@link MotionEvent#AXIS_SCROLL} motions generated by
+         {@link InputDevice#SOURCE_ROTARY_NAVIGATION} devices. Measured in dp.
+         A non-negative value is required. -->
+    <dimen name="config_rotaryNavigationThreshold">1dp</dimen>
+
     <!-- Whether the media player is shown on the quick settings -->
     <bool name="config_quickSettingsShowMediaPlayer">true</bool>
 
@@ -7766,6 +8023,9 @@
 
     <!-- Whether to use file hashes cache in watchlist-->
     <bool name="config_watchlistUseFileHashesCache">false</bool>
+
+    <!-- Whether to trigger network watchlist aggregation and reporting on boot. -->
+    <bool name="config_watchlistReportOnBoot">true</bool>
 
     <!-- Name of the package responsible to handle Contextual Search. -->
     <string name="config_defaultContextualSearchPackageName" translatable="false" />
@@ -7808,6 +8068,12 @@
     <!-- Whether the home screen should be shown behind freeform tasks in desktop mode. -->
     <bool name="config_showHomeBehindDesktop">false</bool>
 
+    <!-- Whether navigating home is supported only on displays with a primary home, or all displays. -->
+    <bool name="config_homeGestureOnlyOnPrimaryHome">true</bool>
+
+    <!-- Whether to enable fresh start on reboot by clearing all windows and desks. -->
+    <bool name="config_freshStartOnReboot">false</bool>
+
     <!-- List of packages which should be exempt from desktop mode. -->
     <string-array name="config_desktopExemptPackages" translatable="false"/>
 
@@ -7817,6 +8083,7 @@
     <!-- List of activities in the home package which should be allowed in desktop mode. -->
     <string-array name="config_desktopHomePackageFreeformActivities" translatable="false">
         <item>com.android.launcher3.settings.SettingsActivity</item>
+        <item>com.android.launcher3.proxy.ProxyActivityStarter</item>
     </string-array>
 
     <!-- List of packages which default to launch in fullscreen on desktop. -->
@@ -7932,6 +8199,7 @@
 
     <!-- The selection toolbar render service component name -->
     <string translatable="false" name="config_systemUiSelectionToolbarRenderService">com.android.systemui/.selectiontoolbar.app.service.SysUiSelectionToolbarRenderService</string>
+    <string translatable="false" name="config_systemUiSelectionToolbarRenderService2">com.android.systemui/.selectiontoolbar.app.service.SysUiSelectionToolbarRenderService2</string>
 
     <!-- An allowlist of Private Space apps that should receive {@link android.intent.action.LOCKED_BOOT_COMPLETED}
      and {@link android.intent.action.BOOT_COMPLETED} intents immediately after private space gets
@@ -7971,10 +8239,15 @@
     <!-- Whether the system package installer supports the material design. -->
     <bool name="config_enableMaterialDesignInPackageInstaller">true</bool>
 
-    <!-- Whether to enable partial sleep wake locks. -->
+    <!-- Whether to enable partial sleep wake locks.
+         The intent of this lock is to simulate a powered-off state
+         It keeps the CPU awake and suppresses all standard wake triggers to ensure displays
+         remain off.
+         Note: Use with caution as this overrides standard user interactions. -->
     <bool name="config_allowPartialSleepWakeLocks">false</bool>
 
-    <!-- Maximum partial sleep wake lock duration in milliseconds. -->
+    <!-- Maximum partial sleep wake lock duration in milliseconds.
+         This timeout prevents permanent unresponsiveness if the lock is misused. -->
     <integer name="config_maximumPartialSleepWakeLockDuration">1000</integer>
 
     <!-- Package and class info to bind to ProximityProviderService -->
@@ -8004,6 +8277,16 @@
 
     <!-- location button service components -->
     <string name="config_locationButtonRenderService" translatable="false">com.android.systemui/.locationbutton.LocationButtonRenderService</string>
+
+    <!-- The component name for the Screen Whisper Bridge Service. -->
+    <string name="config_screenWhisperBridgeComponent" translatable="false">com.android.systemui/com.android.systemui.personalcontext.ScreenWhisperBridgeService</string>
+
+    <!-- The component name for the Autofill Insight Converter Service. -->
+    <string name="config_autofillInsightConverterComponent" translatable="false">com.android.systemui/com.android.systemui.personalcontext.AutofillInsightConverterService</string>
+
+    <!-- The component name for the personal context visualizer host service which implements
+    IVisualizerViewHost. -->
+    <string name="config_personalContextVisualizerHostService" translatable="false">com.android.systemui/com.android.systemui.personalcontext.VisualizerViewHostService</string>
 
      <!-- Whether user information setup is enabled in SuW. -->
     <bool name="config_enableUserInfoSetupInSuw">false</bool>
@@ -8042,18 +8325,14 @@
     <!-- Enable wallpaper local color extraction by default -->
     <bool name="config_enableWallpaperLocalColorExtraction">true</bool>
 
-    <!-- Whether to allow bypassing content restriction sandboxing. -->
-    <bool name="config_allowBypassingContentRestrictionSandboxing">false</bool>
+    <!-- Whether to allow bypassing content safety sandboxing. -->
+    <bool name="config_allowBypassingContentSafetySandboxing">false</bool>
 
     <!-- The package name of the allowlist provider service -->
     <string name="config_allowlistProviderServicePackage" />
 
     <!-- Whether PersonalContextManagerService is enabled on this device -->
     <bool name="config_enablePersonalContextManagerService">false</bool>
-
-    <!-- If true, all personal context connects to must run in the PCC sandbox. If false, services
-    can also pass the check if they have allow-associations configured. -->
-    <bool name="config_enableStrictPersonalContextPccNextCheck">false</bool>
 
     <!-- Packages allowed to publish hints to PersonalContextManagerService -->
     <string-array translatable="false" name="config_allowlistPersonalContextHintPublishing">
@@ -8078,6 +8357,22 @@
     <!-- Packages allowed to get insights without a RenderToken from PersonalContextManagerService -->
     <string-array translatable="false" name="config_allowlistPersonalContextInsightFiltering">
     </string-array>
+
+    <!-- Packages allowed to act as agent understanders for PersonalContextManagerService -->
+    <string-array translatable="false" name="config_allowlistPersonalContextAgentUnderstanders">
+    </string-array>
+
+    <!-- Default value for the per-app personal context mode setting.
+         This is used when the user has not manually set the value for an app. -->
+    <bool name="config_personalContextPerAppSettingDefault">false</bool>
+
+    <!-- Whether to allow agent understanders to fall back to catch-all rendering when screen whisper
+         and remote autofill destinations are not available. -->
+    <bool name="config_personalContextAllowAgentCatchallFallback">true</bool>
+
+    <!-- Timeout for HintProcessingWorkflow and LegacyRefinerWorkflow (milliseconds).
+         Values below 5000ms are sanitized to a 5000ms minimum default. -->
+    <integer name="config_personalContextHintProcessingWorkflowTimeoutMs">5000</integer>
 
     <!-- Timeout for waiting on text classification suggestions from PersonalContextService (milliseconds).
          This default is derived from config_smartSelectionInitializedTimeoutMillis. -->
@@ -8106,4 +8401,218 @@
 
     <!-- Whether to explicitly disable the Video capability over IWLAN when Wi-Fi Calling is turned off. -->
     <bool name="config_disable_video_capability_when_wfc_off">false</bool>
+
+    <!-- Package name of the system app that implements the share cast sender code -->
+    <string translatable="false" name="config_shareCastPackage"></string>
+    <!-- meta-data label of the route id -->
+    <string translatable="false" name="config_shareCastRouteId"></string>
+
+    <!-- Whether the device allows extending the ACTION_SHUTDOWN broadcast timeout.
+         When true, system services can dynamically change the timeout via PowerManagerInternal. -->
+    <bool name="config_allowExtendedShutdownBroadcastTimeout">false</bool>
+
+
+    <!-- Whether the device supports full attention management mode behaviors (vs only supporting
+         notification filtering) -->
+    <bool name="config_supportsExtendedModesBehaviors">true</bool>
+
+    <!-- Notification cooldown settings -->
+    <!-- Transitions from default (loud) => polite (lower volume) state if a notification
+         alerts the same notification channel before this cooldown. -->
+    <integer name="config_notifCooldownPoliteMillis">60000</integer>
+    <!-- Transitions from polite => muted state if a notification alerts the same
+         notificationchannel before config_notifCooldownMuteMillis OR transitions back to the
+         default state if a notification alerts after config_notifCooldownPoliteMillis. -->
+    <integer name="config_notifCooldownMuteMillis">10000</integer>
+    <!-- Volume percentage for the 'polite' stage' -->
+    <integer name="config_notifVolumePolitePercentage">30</integer>
+    <!-- Volume percentage for the 'muted' stage' -->
+    <integer name="config_notifVolumeMutePercentage">0</integer>
+    <!-- Transitions from muted => default state if the muted notificationchannel received more than
+         config_notifCooldownCounterReset notifications OR transitions back to the polite state if a
+         notification alerts after config_notifCooldownMuteMillis. -->
+    <integer name="config_notifCooldownCounterReset">10</integer>
+    <!-- Time after an avalanche event where the avalanche cooldown strategy is in effect -->
+    <integer name="config_notifAvalancheTimeoutMillis">120000</integer>
+    <!-- Default placement of the external display relative to the internal display.
+         0 = Left
+         1 = Top
+         2 = Right
+         3 = Bottom -->
+    <integer name="config_defaultExternalDisplayPosition">1</integer>
+
+    <!-- [Non-production use only] List of apps (package names) that will default to showing a small icon in their promoted notification chip. This is unused without enabling the "Small Icon Preferred" test flag. -->
+    <string-array name="config_testOnly_smallIconPreferredForPromotedNotificationApps" translatable="false">
+    </string-array>
+
+    <!-- Supported formats for primitive fallbacks:
+         * waveform:amplitude,duration
+         * basicPwle:sharpness,intensity,duration
+    -->
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_CLICK -->
+    <string-array name="config_primitiveClickWaveformVibePattern" translatable="false">
+        <item>waveform:255,10</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_TICK -->
+    <string-array name="config_primitiveTickWaveformVibePattern" translatable="false">
+        <item>waveform:90,1</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_LOW_TICK -->
+    <string-array name="config_primitiveLowTickWaveformVibePattern" translatable="false">
+        <item>waveform:30,1</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_QUICK_FALL -->
+    <string-array name="config_primitiveQuickFallWaveformVibePattern" translatable="false">
+        <item>waveform:128,4</item>
+        <item>waveform:154,7</item>
+        <item>waveform:185,7</item>
+        <item>waveform:204,10</item>
+        <item>waveform:171,16</item>
+        <item>waveform:143,14</item>
+        <item>waveform:120,11</item>
+        <item>waveform:101,9</item>
+        <item>waveform:83,8</item>
+        <item>waveform:70,7</item>
+        <item>waveform:59,5</item>
+        <item>waveform:51,2</item>
+    </string-array>
+    <string-array name="config_primitiveQuickFallPwleVibePattern" translatable="false">
+        <item>basicPwle:1,0,0</item>
+        <item>basicPwle:0.9,1,20</item>
+        <item>basicPwle:0.85,1,30</item>
+        <item>basicPwle:0.7,0,50</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_QUICK_RISE -->
+    <string-array name="config_primitiveQuickRiseWaveformVibePattern" translatable="false">
+        <item>waveform:0,18</item>
+        <item>waveform:1,25</item>
+        <item>waveform:2,11</item>
+        <item>waveform:3,8</item>
+        <item>waveform:4,6</item>
+        <item>waveform:5,6</item>
+        <item>waveform:7,4</item>
+        <item>waveform:8,6</item>
+        <item>waveform:10,4</item>
+        <item>waveform:12,6</item>
+        <item>waveform:16,4</item>
+        <item>waveform:20,6</item>
+        <item>waveform:26,4</item>
+        <item>waveform:34,6</item>
+        <item>waveform:46,4</item>
+        <item>waveform:66,6</item>
+        <item>waveform:104,4</item>
+        <item>waveform:162,6</item>
+        <item>waveform:133,6</item>
+        <item>waveform:109,6</item>
+        <item>waveform:89,3</item>
+        <item>waveform:81,1</item>
+    </string-array>
+    <string-array name="config_primitiveQuickRisePwleVibePattern" translatable="false">
+        <item>basicPwle:0.2,0,0</item>
+        <item>basicPwle:0.68,1,130</item>
+        <item>basicPwle:0.68,0,20</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_SLOW_RISE -->
+    <string-array name="config_primitiveSlowRiseWaveformVibePattern" translatable="false">
+        <item>waveform:0,66</item>
+        <item>waveform:1,90</item>
+        <item>waveform:2,42</item>
+        <item>waveform:3,28</item>
+        <item>waveform:4,22</item>
+        <item>waveform:5,17</item>
+        <item>waveform:6,16</item>
+        <item>waveform:7,16</item>
+        <item>waveform:9,15</item>
+        <item>waveform:10,16</item>
+        <item>waveform:12,14</item>
+        <item>waveform:15,15</item>
+        <item>waveform:18,14</item>
+        <item>waveform:21,13</item>
+        <item>waveform:26,13</item>
+        <item>waveform:30,12</item>
+        <item>waveform:37,11</item>
+        <item>waveform:44,11</item>
+        <item>waveform:53,9</item>
+        <item>waveform:63,9</item>
+        <item>waveform:76,8</item>
+        <item>waveform:92,7</item>
+        <item>waveform:112,7</item>
+        <item>waveform:134,6</item>
+        <item>waveform:162,7</item>
+        <item>waveform:133,6</item>
+        <item>waveform:109,6</item>
+        <item>waveform:89,3</item>
+        <item>waveform:81,1</item>
+    </string-array>
+    <string-array name="config_primitiveSlowRisePwleVibePattern" translatable="false">
+        <item>basicPwle:0.2,0,0</item>
+        <item>basicPwle:0.68,1,480</item>
+        <item>basicPwle:0.68,0,20</item>
+    </string-array>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_SPIN -->
+    <string-array name="config_primitiveSpinWaveformVibePattern" translatable="false">
+        <item>waveform:25,5</item>
+        <item>waveform:100,20</item>
+        <item>waveform:25,10</item>
+        <item>waveform:0,30</item>
+        <item>waveform:5,10</item>
+        <item>waveform:15,10</item>
+        <item>waveform:30,30</item>
+        <item>waveform:15,10</item>
+        <item>waveform:5,5</item>
+    </string-array>
+    <string-array name="config_primitiveSpinPwleVibePattern" translatable="false">
+        <item>basicPwle:0.7,0,0</item>
+        <item>basicPwle:0,0.5,80</item>
+        <item>basicPwle:0.6,0,50</item>
+    </string-array>
+
+    <!-- Whether the GestureIntentService is enabled. This feature should be enabled on devices
+         that support the GestureIntentManager API to allow dispatching gesture intents to apps.
+
+         Note that the device that enables this feature may not necessarily produce its own gesture
+         intents; it may support gesture intents from a remote device. The feature needs to be
+         enabled if the device intends to support apps running on it to subscribe to those remote
+         intents. -->
+    <bool name="config_enableGestureIntentService">false</bool>
+
+    <!-- Fallback vibration pattern for PrimitiveSegment PRIMITIVE_THUD -->
+    <string-array name="config_primitiveThudWaveformVibePattern" translatable="false">
+        <item>waveform:0,2</item>
+        <item>waveform:43,6</item>
+        <item>waveform:85,4</item>
+        <item>waveform:128,6</item>
+        <item>waveform:170,4</item>
+        <item>waveform:212,6</item>
+        <item>waveform:255,4</item>
+        <item>waveform:191,6</item>
+        <item>waveform:128,4</item>
+        <item>waveform:64,6</item>
+        <item>waveform:0,2</item>
+    </string-array>
+    <string-array name="config_primitiveThudPwleVibePattern" translatable="false">
+        <item>basicPwle:0.3,0,0</item>
+        <item>basicPwle:0.3,1,20</item>
+        <item>basicPwle:0,0,280</item>
+    </string-array>
+    <string-array name="config_defaultGenericFamilies">
+        <item>roboto</item>
+    </string-array>
+
+    <!-- Default NPU model loading policy.
+         Supported values: "status-quo", "turn-taking", "budget" -->
+    <string name="config_defaultNpuModelLoadingPolicy" translatable="false">status-quo</string>
+
+    <!-- Package name for the default Help application. -->
+    <string name="config_defaultHelpPackage" translatable="false"></string>
+
+    <!-- Whether the device enables the Wear Activity Prewarming Service -->
+    <bool name="config_enableWearActivityPrewarmingService">false</bool>
 </resources>
+

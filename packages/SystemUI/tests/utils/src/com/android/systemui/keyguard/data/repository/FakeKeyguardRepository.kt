@@ -25,6 +25,8 @@ import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.keyguard.shared.model.CameraLaunchSourceModel
 import com.android.systemui.keyguard.shared.model.DismissAction
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
+import com.android.systemui.keyguard.shared.model.DreamStartReason
+import com.android.systemui.keyguard.shared.model.DreamingModel
 import com.android.systemui.keyguard.shared.model.KeyguardDone
 import com.android.systemui.keyguard.shared.model.LockAfterDelayTimerState
 import com.android.systemui.keyguard.shared.model.StatusBarState
@@ -36,7 +38,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /** Fake implementation of [KeyguardRepository] */
 @SysUISingleton
@@ -78,14 +83,22 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
     private val _lastDozeTapToWakePosition = MutableStateFlow<Point?>(null)
     override val lastDozeTapToWakePosition = _lastDozeTapToWakePosition.asStateFlow()
 
+    private val _lastDoubleTapToSleepPosition = MutableStateFlow<Point?>(null)
+    override val lastDoubleTapToSleepPosition = _lastDoubleTapToSleepPosition.asStateFlow()
+
     private val _isAodAvailable = MutableStateFlow(false)
     override val isAodAvailable: StateFlow<Boolean> = _isAodAvailable
 
+    private val _dreamingModel = MutableStateFlow(DreamingModel())
+    override val dreamingModel: StateFlow<DreamingModel> = _dreamingModel
+
     private val _isDreaming = MutableStateFlow(false)
+    @Deprecated("Use dreamingModel instead")
     override val isDreaming: MutableStateFlow<Boolean> = _isDreaming
 
-    private val _isDreamingWithOverlay = MutableStateFlow(false)
-    override val isDreamingWithOverlay: Flow<Boolean> = _isDreamingWithOverlay
+    @Deprecated("Use dreamingModel instead")
+    override val isDreamingWithOverlay: Flow<Boolean> =
+        dreamingModel.map { it.isOverlayActive }.distinctUntilChanged()
 
     private val _statusBarState = MutableStateFlow(StatusBarState.SHADE)
     override val statusBarState: StateFlow<StatusBarState> = _statusBarState
@@ -98,7 +111,7 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
     override val isKeyguardGoingAway = MutableStateFlow(false)
 
     private val _biometricUnlockState =
-        MutableStateFlow(BiometricUnlockModel(BiometricUnlockMode.NONE, null))
+        MutableStateFlow(BiometricUnlockModel(BiometricUnlockMode.NONE, null, -1))
     override val biometricUnlockState: StateFlow<BiometricUnlockModel> =
         _biometricUnlockState.asStateFlow()
 
@@ -124,8 +137,12 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
     private val _isEncryptedOrLockdown = MutableStateFlow(true)
     override val isEncryptedOrLockdown: Flow<Boolean> = _isEncryptedOrLockdown
 
-    private val _isKeyguardEnabled = MutableStateFlow(true)
-    override val isKeyguardEnabled: StateFlow<Boolean> = _isKeyguardEnabled.asStateFlow()
+    private val _isKeyguardEnabledPerKeyguardService = MutableStateFlow(true)
+    override val isKeyguardEnabledPerKeyguardService: StateFlow<Boolean> =
+        _isKeyguardEnabledPerKeyguardService.asStateFlow()
+
+    private val _isSystemReady = MutableStateFlow(false)
+    override val isSystemReady: StateFlow<Boolean> = _isSystemReady.asStateFlow()
 
     override val topClippingBounds = MutableStateFlow<Int?>(null)
 
@@ -134,8 +151,7 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
 
     override val onCameraLaunchDetected = MutableStateFlow(CameraLaunchSourceModel())
 
-    override val lockAfterDelayState =
-        MutableStateFlow<LockAfterDelayTimerState>(LockAfterDelayTimerState.INACTIVE)
+    override val lockAfterDelayState = MutableStateFlow(LockAfterDelayTimerState.INACTIVE)
 
     private var _isSignOutButtonOnStatusBarEnabledInConfig: Boolean = false
     override val isSignOutButtonOnStatusBarEnabledInConfig: Boolean
@@ -197,8 +213,12 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
         _keyguardDoneAnimationsFinished.tryEmit(Unit)
     }
 
-    override fun setKeyguardEnabled(enabled: Boolean) {
-        _isKeyguardEnabled.value = enabled
+    override fun setKeyguardEnabledPerKeyguardService(enabled: Boolean) {
+        _isKeyguardEnabledPerKeyguardService.value = enabled
+    }
+
+    override fun setSystemReady(value: Boolean) {
+        _isSystemReady.value = value
     }
 
     fun dozeTimeTick(millis: Long) {
@@ -213,34 +233,51 @@ class FakeKeyguardRepository @Inject constructor() : KeyguardRepository {
         _lastDozeTapToWakePosition.value = position
     }
 
+    override fun setLastDoubleTapToSleepPosition(position: Point) {
+        _lastDoubleTapToSleepPosition.value = position
+    }
+
     override fun setAodAvailable(value: Boolean) {
         _isAodAvailable.value = value
     }
 
-    override fun setDreaming(isDreaming: Boolean) {
+    override fun setDreaming(isDreaming: Boolean, dreamStartReason: DreamStartReason) {
+        _dreamingModel.update { current ->
+            if (isDreaming) {
+                current.copy(isDreaming = true, lastStartReason = dreamStartReason)
+            } else {
+                current.copy(isDreaming = false)
+            }
+        }
         _isDreaming.value = isDreaming
-        // Intentionally set both for testing, to avoid races with merge() in the interactor that
-        // would make testing difficult
-        _isDreamingWithOverlay.value = isDreaming
+    }
+
+    override fun setDreamOverlayActive(isOverlayActive: Boolean) {
+        _dreamingModel.update { it.copy(isOverlayActive = isOverlayActive) }
     }
 
     fun setDreamingWithOverlay(isDreaming: Boolean) {
-        _isDreamingWithOverlay.value = isDreaming
+        setDreamOverlayActive(isDreaming)
     }
 
     override fun setBiometricUnlockState(
         mode: BiometricUnlockMode,
         source: BiometricUnlockSource?,
+        userId: Int,
     ) {
-        _biometricUnlockState.tryEmit(BiometricUnlockModel(mode, source))
+        _biometricUnlockState.tryEmit(BiometricUnlockModel(mode, source, userId))
     }
 
-    fun setBiometricUnlockState(mode: BiometricUnlockMode) {
-        setBiometricUnlockState(mode, BiometricUnlockSource.FINGERPRINT_SENSOR)
+    fun setBiometricUnlockState(mode: BiometricUnlockMode, source: BiometricUnlockSource?) {
+        setBiometricUnlockState(mode, source, -1)
     }
 
-    fun setBiometricUnlockSource(source: BiometricUnlockSource?) {
-        setBiometricUnlockState(BiometricUnlockMode.NONE, source)
+    fun setBiometricUnlockState(mode: BiometricUnlockMode, userId: Int = -1) {
+        setBiometricUnlockState(mode, BiometricUnlockSource.FINGERPRINT_SENSOR, userId)
+    }
+
+    fun setBiometricUnlockSource(source: BiometricUnlockSource?, userId: Int = -1) {
+        setBiometricUnlockState(BiometricUnlockMode.NONE, source, userId)
     }
 
     fun setFaceSensorLocation(location: Point?) {

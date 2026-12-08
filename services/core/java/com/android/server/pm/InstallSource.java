@@ -18,8 +18,10 @@ package com.android.server.pm;
 
 import static android.os.Process.INVALID_UID;
 
+import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.PackageInstaller;
+import android.content.pm.SignedPackage;
 
 import com.android.internal.util.Preconditions;
 
@@ -34,21 +36,30 @@ public final class InstallSource {
      * An instance of InstallSource representing an absence of knowledge of the source of
      * a package. Used in preference to null.
      */
-    static final InstallSource EMPTY = new InstallSource(null /* initiatingPackageName */,
-            null /* originatingPackageName */, null /* installerPackageName */, INVALID_UID,
-            INVALID_UID /* originalInstallerUid */, null /* updateOwnerPackageName */,
-            null /* installerAttributionTag */,
-            false /* isOrphaned */, false /* isInitiatingPackageUninstalled */,
-            null /* initiatingPackageSignatures */, PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);
+    static final InstallSource EMPTY = new Builder().build();
 
     /** We also memoize this case because it is common - all un-updated system apps. */
-    private static final InstallSource EMPTY_ORPHANED = new InstallSource(
-            null /* initiatingPackageName */, null /* originatingPackageName */,
-            null /* installerPackageName */, INVALID_UID,
-            INVALID_UID /* originalInstallerUid */, null /* updateOwnerPackageName */,
-            null /* installerAttributionTag */, true /* isOrphaned */,
-            false /* isInitiatingPackageUninstalled */, null /* initiatingPackageSignatures */,
-            PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);
+    private static final InstallSource EMPTY_ORPHANED = new Builder().setIsOrphaned(true).build();
+
+    /**
+     * If the app was never installed before, and it was first installed by a registered app store,
+     * this is the SignedPackage of the registered app store.
+     * <p>
+     * Unlike other fields in this class, this field (and
+     * {@link #mRegisteredAppStoreClaimedUpdateOwner}) is preserved through app updates, even if
+     * the registered app store is uninstalled.
+     */
+    @Nullable
+    final SignedPackage mRegisteredAppStore;
+
+    /**
+     * Indicates whether the registered app store claimed update ownership when it first installed
+     * this app.
+     * <p>
+     * Unlike other fields in this class, this field (and {@link #mRegisteredAppStore}) is
+     * preserved through app updates, even if the registered app store is uninstalled.
+     */
+    final boolean mRegisteredAppStoreClaimedUpdateOwner;
 
     /**
      * The package that requested the installation, if known. May not correspond to a currently
@@ -98,6 +109,12 @@ public final class InstallSource {
     final int mOriginalInstallerUid;
 
     /**
+     * Package name of the app that originally created the installation session, if known.
+     */
+    @Nullable
+    final String mOriginalInstallerPackageName;
+
+    /**
      * {@link android.content.Context#getAttributionTag()} of installing context.
      */
     @Nullable
@@ -117,75 +134,48 @@ public final class InstallSource {
     static InstallSource create(@Nullable String initiatingPackageName,
             @Nullable String originatingPackageName, @Nullable String installerPackageName,
             int installerPackageUid, int originalInstallerUid,
-            @Nullable String updateOwnerPackageName,
-            @Nullable String installerAttributionTag, boolean isOrphaned,
-            boolean isInitiatingPackageUninstalled) {
-        return create(initiatingPackageName, originatingPackageName, installerPackageName,
-                installerPackageUid, originalInstallerUid, updateOwnerPackageName,
-                installerAttributionTag, PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED, isOrphaned,
-                isInitiatingPackageUninstalled);
-    }
-
-    static InstallSource create(@Nullable String initiatingPackageName,
-            @Nullable String originatingPackageName, @Nullable String installerPackageName,
-            int installerPackageUid, int originalInstallerUid,
+            @Nullable String originalInstallerPackageName,
             @Nullable String updateOwnerPackageName,
             @Nullable String installerAttributionTag, int packageSource) {
         return create(initiatingPackageName, originatingPackageName, installerPackageName,
-                installerPackageUid, originalInstallerUid, updateOwnerPackageName,
-                installerAttributionTag, packageSource, false /* isOrphaned */,
-                false /* isInitiatingPackageUninstalled */);
+                installerPackageUid, originalInstallerUid, originalInstallerPackageName,
+                updateOwnerPackageName, installerAttributionTag, packageSource,
+                false /* isOrphaned */, false /* isInitiatingPackageUninstalled */);
     }
 
     static InstallSource create(@Nullable String initiatingPackageName,
             @Nullable String originatingPackageName, @Nullable String installerPackageName,
             int installerPackageUid, int originalInstallerUid,
+            @Nullable String originalInstallerPackageName,
             @Nullable String updateOwnerPackageName,
             @Nullable String installerAttributionTag, int packageSource, boolean isOrphaned,
             boolean isInitiatingPackageUninstalled) {
-        return createInternal(
-                intern(initiatingPackageName),
-                intern(originatingPackageName),
-                intern(installerPackageName),
-                installerPackageUid,
-                originalInstallerUid,
-                intern(updateOwnerPackageName),
-                installerAttributionTag,
-                packageSource,
-                isOrphaned, isInitiatingPackageUninstalled,
-                null /* initiatingPackageSignatures */);
-    }
-
-    private static InstallSource createInternal(@Nullable String initiatingPackageName,
-            @Nullable String originatingPackageName, @Nullable String installerPackageName,
-            int installerPackageUid, int originalInstallerUid,
-            @Nullable String updateOwnerPackageName,
-            @Nullable String installerAttributionTag, int packageSource, boolean isOrphaned,
-            boolean isInitiatingPackageUninstalled,
-            @Nullable PackageSignatures initiatingPackageSignatures) {
-        if (initiatingPackageName == null && originatingPackageName == null
-                && installerPackageName == null && updateOwnerPackageName == null
-                && initiatingPackageSignatures == null
-                && !isInitiatingPackageUninstalled
-                && packageSource == PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED
-                && originalInstallerUid == INVALID_UID) {
-            return isOrphaned ? EMPTY_ORPHANED : EMPTY;
-        }
-        return new InstallSource(initiatingPackageName, originatingPackageName,
-                installerPackageName, installerPackageUid, originalInstallerUid,
-                updateOwnerPackageName, installerAttributionTag, isOrphaned,
-                isInitiatingPackageUninstalled, initiatingPackageSignatures, packageSource
-        );
+        return new Builder()
+                .setInitiatingPackageName(initiatingPackageName)
+                .setOriginatingPackageName(originatingPackageName)
+                .setInstallerPackageName(installerPackageName)
+                .setInstallerPackageUid(installerPackageUid)
+                .setOriginalInstallerUid(originalInstallerUid)
+                .setOriginalInstallerPackageName(originalInstallerPackageName)
+                .setUpdateOwnerPackageName(updateOwnerPackageName)
+                .setInstallerAttributionTag(installerAttributionTag)
+                .setPackageSource(packageSource)
+                .setIsOrphaned(isOrphaned)
+                .setIsInitiatingPackageUninstalled(isInitiatingPackageUninstalled)
+                .build();
     }
 
     private InstallSource(@Nullable String initiatingPackageName,
             @Nullable String originatingPackageName, @Nullable String installerPackageName,
             int installerPackageUid, int originalInstallerUid,
+            @Nullable String originalInstallerPackageName,
             @Nullable String updateOwnerPackageName,
             @Nullable String installerAttributionTag, boolean isOrphaned,
             boolean isInitiatingPackageUninstalled,
             @Nullable PackageSignatures initiatingPackageSignatures,
-            int packageSource) {
+            int packageSource,
+            @Nullable SignedPackage registeredAppStore,
+            boolean registeredAppStoreClaimedUpdateOwner) {
         if (initiatingPackageName == null) {
             Preconditions.checkArgument(initiatingPackageSignatures == null);
             Preconditions.checkArgument(!isInitiatingPackageUninstalled);
@@ -195,12 +185,15 @@ public final class InstallSource {
         mInstallerPackageName = installerPackageName;
         mInstallerPackageUid = installerPackageUid;
         mOriginalInstallerUid = originalInstallerUid;
+        mOriginalInstallerPackageName = originalInstallerPackageName;
         mUpdateOwnerPackageName = updateOwnerPackageName;
         mInstallerAttributionTag = installerAttributionTag;
         mIsOrphaned = isOrphaned;
         mIsInitiatingPackageUninstalled = isInitiatingPackageUninstalled;
         mInitiatingPackageSignatures = initiatingPackageSignatures;
         mPackageSource = packageSource;
+        mRegisteredAppStore = registeredAppStore;
+        mRegisteredAppStoreClaimedUpdateOwner = registeredAppStoreClaimedUpdateOwner;
     }
 
     /**
@@ -212,10 +205,10 @@ public final class InstallSource {
         if (Objects.equals(installerPackageName, mInstallerPackageName)) {
             return this;
         }
-        return createInternal(mInitiatingPackageName, mOriginatingPackageName,
-                intern(installerPackageName), installerPackageUid, mOriginalInstallerUid,
-                mUpdateOwnerPackageName, mInstallerAttributionTag, mPackageSource, mIsOrphaned,
-                mIsInitiatingPackageUninstalled, mInitiatingPackageSignatures);
+        return new Builder(this)
+                .setInstallerPackageName(installerPackageName)
+                .setInstallerPackageUid(installerPackageUid)
+                .build();
     }
 
     /**
@@ -226,10 +219,22 @@ public final class InstallSource {
         if (Objects.equals(updateOwnerPackageName, mUpdateOwnerPackageName)) {
             return this;
         }
-        return createInternal(mInitiatingPackageName, mOriginatingPackageName,
-                mInstallerPackageName, mInstallerPackageUid, mOriginalInstallerUid,
-                intern(updateOwnerPackageName), mInstallerAttributionTag, mPackageSource,
-                mIsOrphaned, mIsInitiatingPackageUninstalled, mInitiatingPackageSignatures);
+        return new Builder(this)
+                .setUpdateOwnerPackageName(updateOwnerPackageName)
+                .build();
+    }
+
+    /**
+     * Return an InstallSource the same as this one except with the specified
+     * {@link #mOriginalInstallerPackageName}.
+     */
+    InstallSource setOriginalInstallerPackageName(@Nullable String originalInstallerPackageName) {
+        if (Objects.equals(originalInstallerPackageName, mOriginalInstallerPackageName)) {
+            return this;
+        }
+        return new Builder(this)
+                .setOriginalInstallerPackageName(originalInstallerPackageName)
+                .build();
     }
 
     /**
@@ -240,10 +245,9 @@ public final class InstallSource {
         if (isOrphaned == mIsOrphaned) {
             return this;
         }
-        return createInternal(mInitiatingPackageName, mOriginatingPackageName,
-                mInstallerPackageName, mInstallerPackageUid, mOriginalInstallerUid,
-                mUpdateOwnerPackageName, mInstallerAttributionTag, mPackageSource, isOrphaned,
-                mIsInitiatingPackageUninstalled, mInitiatingPackageSignatures);
+        return new Builder(this)
+                .setIsOrphaned(isOrphaned)
+                .build();
     }
 
     /**
@@ -254,10 +258,26 @@ public final class InstallSource {
         if (signatures == mInitiatingPackageSignatures) {
             return this;
         }
-        return createInternal(mInitiatingPackageName, mOriginatingPackageName,
-                mInstallerPackageName, mInstallerPackageUid, mOriginalInstallerUid,
-                mUpdateOwnerPackageName, mInstallerAttributionTag, mPackageSource, mIsOrphaned,
-                mIsInitiatingPackageUninstalled, signatures);
+        return new Builder(this)
+                .setInitiatingPackageSignatures(signatures)
+                .build();
+    }
+
+    /**
+     * Return an InstallSource the same as this one except with the specified
+     * {@link #mRegisteredAppStore} and {@link #mRegisteredAppStoreClaimedUpdateOwner}.
+     */
+    InstallSource setRegisteredAppStore(@NonNull SignedPackage registeredAppStore,
+            boolean registeredAppStoreClaimedUpdateOwner) {
+        Objects.requireNonNull(registeredAppStore);
+        if (Objects.equals(registeredAppStore, mRegisteredAppStore)
+                && registeredAppStoreClaimedUpdateOwner == mRegisteredAppStoreClaimedUpdateOwner) {
+            return this;
+        }
+        return new Builder(this)
+                .setRegisteredAppStore(registeredAppStore)
+                .setRegisteredAppStoreClaimedUpdateOwner(registeredAppStoreClaimedUpdateOwner)
+                .build();
     }
 
     /**
@@ -305,14 +325,175 @@ public final class InstallSource {
             return this;
         }
 
-        return createInternal(mInitiatingPackageName, originatingPackageName, installerPackageName,
-                installerPackageUid, mOriginalInstallerUid, updateOwnerPackageName,
-                null /* installerAttributionTag */, mPackageSource, isOrphaned,
-                isInitiatingPackageUninstalled, mInitiatingPackageSignatures);
+        return new Builder(this)
+                .setIsInitiatingPackageUninstalled(isInitiatingPackageUninstalled)
+                .setOriginatingPackageName(originatingPackageName)
+                .setInstallerPackageName(installerPackageName)
+                .setInstallerPackageUid(installerPackageUid)
+                .setUpdateOwnerPackageName(updateOwnerPackageName)
+                .setInstallerAttributionTag(null)
+                .setIsOrphaned(isOrphaned)
+                .build();
     }
 
     @Nullable
     private static String intern(@Nullable String packageName) {
         return packageName == null ? null : packageName.intern();
+    }
+
+    /**
+     * Builder for {@link InstallSource}.
+     */
+    public static final class Builder {
+        @Nullable private String mInitiatingPackageName;
+        @Nullable private PackageSignatures mInitiatingPackageSignatures;
+        @Nullable private String mOriginatingPackageName;
+        @Nullable private String mInstallerPackageName;
+        private int mInstallerPackageUid = INVALID_UID;
+        private int mOriginalInstallerUid = INVALID_UID;
+        @Nullable private String mOriginalInstallerPackageName;
+        @Nullable private String mUpdateOwnerPackageName;
+        @Nullable private String mInstallerAttributionTag;
+        private boolean mIsOrphaned;
+        private boolean mIsInitiatingPackageUninstalled;
+        private int mPackageSource = PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED;
+        @Nullable private SignedPackage mRegisteredAppStore;
+        private boolean mRegisteredAppStoreClaimedUpdateOwner;
+
+        public Builder() {}
+
+        public Builder(@NonNull InstallSource source) {
+            Objects.requireNonNull(source);
+            mInitiatingPackageName = source.mInitiatingPackageName;
+            mInitiatingPackageSignatures = source.mInitiatingPackageSignatures;
+            mOriginatingPackageName = source.mOriginatingPackageName;
+            mInstallerPackageName = source.mInstallerPackageName;
+            mInstallerPackageUid = source.mInstallerPackageUid;
+            mOriginalInstallerUid = source.mOriginalInstallerUid;
+            mOriginalInstallerPackageName = source.mOriginalInstallerPackageName;
+            mUpdateOwnerPackageName = source.mUpdateOwnerPackageName;
+            mInstallerAttributionTag = source.mInstallerAttributionTag;
+            mIsOrphaned = source.mIsOrphaned;
+            mIsInitiatingPackageUninstalled = source.mIsInitiatingPackageUninstalled;
+            mPackageSource = source.mPackageSource;
+            mRegisteredAppStore = source.mRegisteredAppStore;
+            mRegisteredAppStoreClaimedUpdateOwner = source.mRegisteredAppStoreClaimedUpdateOwner;
+        }
+
+        /** Sets initiating package name. */
+        public Builder setInitiatingPackageName(@Nullable String initiatingPackageName) {
+            mInitiatingPackageName = initiatingPackageName;
+            return this;
+        }
+
+        /** Sets initiating package signatures. */
+        public Builder setInitiatingPackageSignatures(@Nullable PackageSignatures signatures) {
+            mInitiatingPackageSignatures = signatures;
+            return this;
+        }
+
+        /** Sets originating package name. */
+        public Builder setOriginatingPackageName(@Nullable String originatingPackageName) {
+            mOriginatingPackageName = originatingPackageName;
+            return this;
+        }
+
+        /** Sets installer package name. */
+        public Builder setInstallerPackageName(@Nullable String installerPackageName) {
+            mInstallerPackageName = installerPackageName;
+            return this;
+        }
+
+        /** Sets installer package UID. */
+        public Builder setInstallerPackageUid(int installerPackageUid) {
+            mInstallerPackageUid = installerPackageUid;
+            return this;
+        }
+
+        /** Sets original installer UID. */
+        public Builder setOriginalInstallerUid(int originalInstallerUid) {
+            mOriginalInstallerUid = originalInstallerUid;
+            return this;
+        }
+
+        /** Sets original installer package name. */
+        public Builder setOriginalInstallerPackageName(
+                @Nullable String originalInstallerPackageName) {
+            mOriginalInstallerPackageName = originalInstallerPackageName;
+            return this;
+        }
+
+        /** Sets update owner package name. */
+        public Builder setUpdateOwnerPackageName(@Nullable String updateOwnerPackageName) {
+            mUpdateOwnerPackageName = updateOwnerPackageName;
+            return this;
+        }
+
+        /** Sets installer attribution tag. */
+        public Builder setInstallerAttributionTag(@Nullable String installerAttributionTag) {
+            mInstallerAttributionTag = installerAttributionTag;
+            return this;
+        }
+
+        /** Sets whether orphaned. */
+        public Builder setIsOrphaned(boolean isOrphaned) {
+            mIsOrphaned = isOrphaned;
+            return this;
+        }
+
+        /** Sets whether initiating package is uninstalled. */
+        public Builder setIsInitiatingPackageUninstalled(boolean isInitiatingPackageUninstalled) {
+            mIsInitiatingPackageUninstalled = isInitiatingPackageUninstalled;
+            return this;
+        }
+
+        /** Sets package source. */
+        public Builder setPackageSource(int packageSource) {
+            mPackageSource = packageSource;
+            return this;
+        }
+
+        /** Sets registered app store. */
+        public Builder setRegisteredAppStore(@Nullable SignedPackage registeredAppStore) {
+            mRegisteredAppStore = registeredAppStore;
+            return this;
+        }
+
+        /** Sets whether registered app store claimed update owner. */
+        public Builder setRegisteredAppStoreClaimedUpdateOwner(
+                boolean registeredAppStoreClaimedUpdateOwner) {
+            mRegisteredAppStoreClaimedUpdateOwner = registeredAppStoreClaimedUpdateOwner;
+            return this;
+        }
+
+        /** Builds the {@link InstallSource}. */
+        public InstallSource build() {
+            final String initiatingPackageName = intern(mInitiatingPackageName);
+            final String originatingPackageName = intern(mOriginatingPackageName);
+            final String installerPackageName = intern(mInstallerPackageName);
+            final String originalInstallerPackageName = intern(mOriginalInstallerPackageName);
+            final String updateOwnerPackageName = intern(mUpdateOwnerPackageName);
+            final SignedPackage registeredAppStore = mRegisteredAppStore;
+
+            if (initiatingPackageName == null && originatingPackageName == null
+                    && installerPackageName == null && originalInstallerPackageName == null
+                    && updateOwnerPackageName == null
+                    && mInitiatingPackageSignatures == null
+                    && !mIsInitiatingPackageUninstalled
+                    && mPackageSource == PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED
+                    && mOriginalInstallerUid == INVALID_UID
+                    && registeredAppStore == null
+                    && !mRegisteredAppStoreClaimedUpdateOwner) {
+                if (EMPTY != null && EMPTY_ORPHANED != null) {
+                    return mIsOrphaned ? EMPTY_ORPHANED : EMPTY;
+                }
+            }
+            return new InstallSource(initiatingPackageName, originatingPackageName,
+                    installerPackageName, mInstallerPackageUid, mOriginalInstallerUid,
+                    originalInstallerPackageName, updateOwnerPackageName,
+                    mInstallerAttributionTag, mIsOrphaned, mIsInitiatingPackageUninstalled,
+                    mInitiatingPackageSignatures, mPackageSource, registeredAppStore,
+                    mRegisteredAppStoreClaimedUpdateOwner);
+        }
     }
 }

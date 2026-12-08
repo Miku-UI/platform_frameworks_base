@@ -16,32 +16,22 @@
 
 package com.android.systemui.bundle.phone;
 
-import com.android.systemui.brightness.BrightnessModule;
-import com.android.systemui.graphics.ImageLoaderModule;
-import com.android.systemui.headline.ui.HeadlineModule;
-import com.android.systemui.qs.panels.ui.PanelsUIModule;
-import com.android.systemui.retail.impl.RetailModeModule;
-import com.android.systemui.statusbar.pipeline.airplane.data.repository.impl.AirplaneModeDataLayerModule;
-import com.android.systemui.statusbar.pipeline.airplane.shared.impl.AirplaneModeSharedModule;
-import com.android.systemui.util.policy.impl.PolicyRestrictionModule;
-import com.android.systemui.util.settings.SettingsUtilModule;
-
+import com.android.systemui.apps.apppicker.quickaffordances.AppPickerQuickAffordancesModule;
+import com.android.systemui.apps.data.dagger.AppDataModule;
+import com.android.systemui.auth.biometrics.fingerprint.udfps.dagger.UdfpsModule;
 import dagger.Module;
 
 // Do not convert this file to kotlin. For build speed purposes it should remain Java so we can
 // skip the slower kotlin compilation process for this module.
 
-@Module(includes = {
-        AirplaneModeDataLayerModule.class,
-        AirplaneModeSharedModule.class,
-        BrightnessModule.class,
-        HeadlineModule.class,
-        ImageLoaderModule.class,
-        PanelsUIModule.class,
-        PolicyRestrictionModule.class,
-        RetailModeModule.class,
-        SettingsUtilModule.class,
-})
+@Module(
+        includes = {
+            // go/keep-sorted start
+            AppDataModule.class,
+            AppPickerQuickAffordancesModule.class,
+            UdfpsModule.class,
+            // go/keep-sorted end
+        })
 public interface PodModulePhone {
     // Leave this empty
 }

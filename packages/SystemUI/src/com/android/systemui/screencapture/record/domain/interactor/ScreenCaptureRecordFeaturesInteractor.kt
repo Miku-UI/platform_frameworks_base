@@ -26,25 +26,20 @@ class ScreenCaptureRecordFeaturesInteractor
 @Inject
 constructor(private val screenCaptureDeviceStateRepository: ScreenCaptureDeviceStateRepository) {
 
+    val isLargeScreen: Boolean
+        get() = screenCaptureDeviceStateRepository.isLargeScreen.value
+
     val isSmallScreenRecordingEnabled: Boolean
-        get() =
-            Flags.newScreenRecordToolbar() &&
-                screenCaptureDeviceStateRepository.isLargeScreen.value != true
+        get() = Flags.newScreenRecordToolbar() && !isLargeScreen
 
-    val isLargeScreenScreencaptureEnabled: Boolean
-        get() =
-            Flags.largeScreenScreencapture() &&
-                screenCaptureDeviceStateRepository.isLargeScreen.value == true
-
-    val isLargeScreenRecordingEnabled: Boolean
-        get() = isLargeScreenScreencaptureEnabled && Flags.largeScreenRecording()
+    val isScreenReactionsEduEnabled: Boolean = Flags.screenReactionsNewEdu()
 
     val shouldShowNewRecordingToolbar: Boolean
-        get() = isSmallScreenRecordingEnabled || isLargeScreenRecordingEnabled
+        get() = Flags.newScreenRecordToolbar() || isLargeScreen
 
     val isMarkupAvailable: Boolean
-        get() = Flags.newScreenRecordToolbarMarkup()
+        get() = Flags.newScreenRecordToolbarMarkup() && isScreenReactionsEduEnabled
 
-    val isSelfieAvailable: Boolean
-        get() = Flags.newScreenRecordToolbarSelfie()
+    val isAutoCopyEnabled: Boolean
+        get() = Flags.largeScreenScreenshotAutoCopy()
 }

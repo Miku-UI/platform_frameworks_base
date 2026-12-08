@@ -17,6 +17,15 @@ aidl_library {
 filegroup {
     name: "framework-core-sources",
     srcs: [
+        ":framework-core-no-changelogging-sources",
+        ":framework-core-changelogging-srcjar",
+    ],
+    visibility: ["//frameworks/base"],
+}
+
+filegroup {
+    name: "framework-core-no-changelogging-sources",
+    srcs: [
         "**/*.aidl",
         "**/*.java",
         ":framework-nfc-non-updatable-sources",
@@ -27,11 +36,10 @@ filegroup {
         ":uprobestats_mock_initializer",
         ":webapp_mock_initializer",
         ":systemfeatures-gen-srcs",
-        ":framework-network-security-config-sources",
-        ":GeneratedPolicyMetadata",
     ],
     // Exactly one MessageQueue.java will be added to srcs by messagequeue-gen
     exclude_srcs: [
+        ":framework-core-changelogging-sources",
         ":framework-ravenwood-sources",
         ":aisealhostservice_aidl_sources",
         ":dropboxmanager_aidl_sources",
@@ -44,7 +52,65 @@ filegroup {
         "android/npumanager/mock/**/*.java",
         "android/content/pm/webapp/mock/**/*.java",
     ],
-    visibility: ["//frameworks/base"],
+    visibility: ["//visibility:private"],
+}
+
+genrule {
+    name: "framework-core-changelogging-srcjar",
+    srcs: [
+        ":framework-core-changelogging-sources",
+    ],
+    // Srcs added to the tool's classpath to resolve types during AST analysis
+    device_common_srcs: [
+        // For @TrackedType and @TrackedField annotations
+        ":changelogging-annotations-lib",
+        // For framework annotations like @NonNull, @Hide, etc.
+        ":framework-annotations-lib",
+        // For framework types like android.graphics.Rect, java.util.List, etc.
+        ":sdk_system_current_android",
+        // For Winscope proto field IDs specified in @TrackedType and @TrackedField annotations
+        ":frameworks-base-tracing-javastream-protos",
+    ],
+    tools: [
+        "changelogging",
+    ],
+    cmd: "$(location changelogging)" +
+        select((
+            release_flag("RELEASE_WINDOWMANAGER_CHANGELOGGING"),
+            product_variable("debuggable"),
+        ), {
+            (true, true): "",
+            (default, default): " --noop",
+        }) +
+        " --emit-companion-classes" +
+        " --classpath " +
+        "$(location :changelogging-annotations-lib):" +
+        "$(location :framework-annotations-lib):" +
+        "$(location :sdk_system_current_android):" +
+        "$(location :frameworks-base-tracing-javastream-protos)" +
+        " --out-srcjar $(out) $(locations :framework-core-changelogging-sources)",
+    out: ["framework-core-changelogging.srcjar"],
+    visibility: ["//visibility:private"],
+}
+
+filegroup {
+    name: "framework-core-changelogging-sources",
+    srcs: [
+        "android/app/WindowConfiguration.java",
+        "android/content/res/Configuration.java",
+        "android/view/InsetsFlags.java",
+        "android/view/InsetsFrameProvider.java",
+        "android/view/InsetsSource.java",
+        "android/view/InsetsSourceControl.java",
+        "android/view/InsetsState.java",
+        "android/view/DisplayCutout.java",
+        "android/view/DisplayInfo.java",
+        "android/view/SurfaceControl.java",
+        "android/view/WindowManager.java",
+        "android/view/ViewGroup.java",
+        "com/android/internal/view/AppearanceRegion.java",
+    ],
+    visibility: ["//visibility:private"],
 }
 
 filegroup {
@@ -277,6 +343,12 @@ aidl_interface {
         rust: {
             enabled: true,
         },
+        cpp: {
+            enabled: false,
+        },
+        ndk: {
+            enabled: false,
+        },
     },
 }
 
@@ -369,6 +441,7 @@ filegroup {
         "android/accounts/OperationCanceledException.java",
         "android/app/Application.java",
         "android/app/IApplicationThread.aidl",
+        "android/app/INativeApplicationThread.aidl",
         "android/app/IServiceConnection.aidl",
         "android/app/PackageDeleteObserver.java",
         "android/content/ComponentCallbacks.java",
@@ -407,12 +480,7 @@ filegroup {
         "android/util/AndroidException.java",
         "android/view/DisplayAdjustments.java",
         "android/view/ViewDebug.java",
-    ] + select(release_flag("RELEASE_NATIVE_FRAMEWORK_PROTOTYPE"), {
-        true: [
-            "android/app/INativeApplicationThread.aidl",
-        ],
-        default: [],
-    }),
+    ],
     visibility: ["//frameworks/base/test-mock"],
 }
 
@@ -482,12 +550,13 @@ aidl_library {
     srcs: ["android/os/logcat/ILogcatManagerService.aidl"],
 }
 
-genrule {
-    name: "statslog-framework-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module framework" +
-        " --javaPackage com.android.internal.util --javaClass FrameworkStatsLog --worksource",
-    out: ["com/android/internal/util/FrameworkStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-framework",
+    module_name: "framework",
+    package_name: "com.android.internal.util",
+    class_name: "FrameworkStatsLog",
+    worksource_support: true,
+    platform_apis: true,
 }
 
 // Library that provides functionality to log UiEvents in framework space.
@@ -496,13 +565,15 @@ genrule {
 java_library {
     name: "uieventloggerlib",
     srcs: [
-        ":statslog-framework-java-gen",
         "com/android/internal/logging/UiEventLoggerImpl.java",
     ],
     libs: [
         "androidx.annotation_annotation",
     ],
-    static_libs: ["modules-utils-uieventlogger-interface"],
+    static_libs: [
+        "modules-utils-uieventlogger-interface",
+        "statslog-framework",
+    ],
 }
 
 java_library {
@@ -510,6 +581,7 @@ java_library {
     srcs: ["android/util/LocalLog.java"],
     libs: [
         "unsupportedappusage",
+        "framework-annotations-lib",
         "ravenwood-annotations-lib",
     ],
     sdk_version: "module_current",
@@ -526,10 +598,6 @@ java_library {
 filegroup {
     name: "framework-connectivity-shared-srcs",
     srcs: [
-        "android/util/IndentingPrintWriter.java",
-        "android/util/LocalLog.java",
-        // This should be android.util.IndentingPrintWriter, but it's not available in all branches.
-        "com/android/internal/util/IndentingPrintWriter.java",
         "com/android/internal/util/MessageUtils.java",
         "com/android/internal/util/WakeupMessage.java",
     ],
@@ -895,15 +963,35 @@ aidl_interface {
     },
 }
 
+aidl_interface {
+    name: "android.os.safeboot_aidl",
+    unstable: true,
+    srcs: [
+        "android/os/ISafeBootService.aidl",
+    ],
+    backend: {
+        java: {
+            enabled: true,
+        },
+        rust: {
+            enabled: true,
+        },
+    },
+}
+
 filegroup {
     name: "android-os-binderstatsconsumer-aidl",
     srcs: [
         "android/os/binder/IBinderStatsConsumerService.aidl",
         "android/os/binder/BinderCallsStats.aidl",
         "android/os/binder/BinderSpamStats.aidl",
+        "android/os/binder/DroppedBinderStats.aidl",
         "android/os/binder/SingleSecondBinderStats.aidl",
     ],
-    visibility: ["//frameworks/native/libs/binder"],
+    visibility: [
+        "//frameworks/native/libs/binder",
+        "//frameworks/base/services/core",
+    ],
 }
 
 // utility classes statically linked into wifi-service
@@ -1088,7 +1176,11 @@ aidl_interface {
     host_supported: true,
     unstable: true,
     srcs: [
-        "android/hardware/hid/IHidManager.aidl",
+        "android/hardware/hid/*.aidl",
+    ],
+    imports: [
+        "android.hardware.common-V2",
+        "android.hardware.common.fmq-V1",
     ],
     backend: {
         java: {
@@ -1096,6 +1188,41 @@ aidl_interface {
             enabled: false,
         },
         rust: {
+            enabled: true,
+        },
+    },
+}
+
+aidl_interface {
+    name: "android.view.window_manager_native_aidl",
+    unstable: true,
+    local_include_dir: ".",
+    srcs: [
+        "android/view/IFocusListener.aidl",
+        "android/view/IWindowManagerNative.aidl",
+    ],
+    backend: {
+        java: {
+            // java code is generated through framework-core-sources.
+            enabled: false,
+        },
+        rust: {
+            enabled: true,
+        },
+    },
+}
+
+aidl_interface {
+    name: "system_font_config_aidl",
+    unstable: true,
+    srcs: [
+        "android/text/internal/*.aidl",
+    ],
+    backend: {
+        java: {
+            enabled: true,
+        },
+        cpp: {
             enabled: true,
         },
     },

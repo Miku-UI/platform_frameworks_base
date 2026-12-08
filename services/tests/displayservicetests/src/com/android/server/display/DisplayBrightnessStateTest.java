@@ -50,6 +50,7 @@ public class DisplayBrightnessStateTest {
         boolean shouldUseAutoBrightness = true;
         boolean shouldUpdateScreenBrightnessSetting = true;
         int brightnessAdjustmentFlag = 2;
+        long customAnimationDurationMillis = 500L;
         BrightnessReason brightnessReason = new BrightnessReason();
         brightnessReason.setReason(BrightnessReason.REASON_AUTOMATIC);
         brightnessReason.setModifier(BrightnessReason.MODIFIER_DIMMED);
@@ -61,6 +62,7 @@ public class DisplayBrightnessStateTest {
                 .setShouldUpdateScreenBrightnessSetting(shouldUpdateScreenBrightnessSetting)
                 .setBrightnessAdjustmentFlag(brightnessAdjustmentFlag)
                 .setIsUserInitiatedChange(true)
+                .setCustomAnimationDurationMillis(customAnimationDurationMillis)
                 .build();
 
         assertEquals(displayBrightnessState.getBrightness(), brightness, FLOAT_DELTA);
@@ -69,6 +71,8 @@ public class DisplayBrightnessStateTest {
         assertEquals(displayBrightnessState.getShouldUseAutoBrightness(), shouldUseAutoBrightness);
         assertEquals(shouldUpdateScreenBrightnessSetting,
                 displayBrightnessState.shouldUpdateScreenBrightnessSetting());
+        assertEquals(displayBrightnessState.getCustomAnimationDurationMillis(),
+                customAnimationDurationMillis);
         assertEquals(displayBrightnessState.toString(), getString(displayBrightnessState));
     }
 
@@ -107,6 +111,8 @@ public class DisplayBrightnessStateTest {
                 .append(displayBrightnessState.getMinBrightness())
                 .append("\n    customAnimationRate:")
                 .append(displayBrightnessState.getCustomAnimationRate())
+                .append("\n    customAnimationDurationMillis:")
+                .append(displayBrightnessState.getCustomAnimationDurationMillis())
                 .append("\n    shouldUpdateScreenBrightnessSetting:")
                 .append(displayBrightnessState.shouldUpdateScreenBrightnessSetting())
                 .append("\n    mBrightnessEvent:")
@@ -117,7 +123,10 @@ public class DisplayBrightnessStateTest {
                 .append(displayBrightnessState.isUserInitiatedChange())
                 .append("\n    mBrightnessMaxReason:")
                 .append(BrightnessInfo.briMaxReasonToString(
-                        displayBrightnessState.getBrightnessMaxReason()));
+                        displayBrightnessState.getBrightnessMaxReason()))
+                .append("\n    mSelectionReason:")
+                .append(BrightnessReason.fallbackReasonToString(
+                        displayBrightnessState.getStrategyFallbackReason()));
         return sb.toString();
     }
 }

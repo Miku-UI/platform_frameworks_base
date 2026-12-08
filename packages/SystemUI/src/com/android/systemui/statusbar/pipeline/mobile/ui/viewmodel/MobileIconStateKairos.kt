@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import com.android.systemui.activateIn
 import com.android.systemui.common.shared.model.Icon
@@ -23,6 +24,7 @@ import com.android.systemui.kairos.KairosNetwork
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.model.MobileContentDescription
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.NetworkType
 import com.android.systemui.util.composable.kairos.hydratedComposeStateOf
 import com.android.systemui.util.lifecycle.kairos.kairosBuilder
 
@@ -31,7 +33,8 @@ class MobileIconStateKairos(
     private val kairosNetwork: KairosNetwork,
 ) : MobileIconState, ExclusiveActivatable() {
 
-    private val builder = kairosBuilder()
+    private val builder =
+        kairosBuilder(name = { "MobileIconStateKairos(subId=${viewModel.subscriptionId})" })
 
     override val isVisible: Boolean by
         builder.hydratedComposeStateOf("isVisible", viewModel.isVisible, false)
@@ -41,7 +44,9 @@ class MobileIconStateKairos(
         builder.hydratedComposeStateOf("contentDescriptions", viewModel.contentDescription, null)
     override val roaming: Boolean by
         builder.hydratedComposeStateOf("roaming", viewModel.roaming, false)
-    override val networkTypeIcon: Icon.Resource? by
+
+    override val mobileContext: Context by lazy { viewModel.mobileContext }
+    override val networkTypeIcon: NetworkType? by
         builder.hydratedComposeStateOf("networkTypeIcon", viewModel.networkTypeIcon, null)
     override val networkTypeBackground: Icon.Resource? by
         builder.hydratedComposeStateOf(

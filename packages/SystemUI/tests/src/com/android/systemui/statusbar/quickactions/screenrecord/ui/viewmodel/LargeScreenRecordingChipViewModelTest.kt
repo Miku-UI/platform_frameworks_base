@@ -16,11 +16,16 @@
 
 package com.android.systemui.statusbar.quickactions.screenrecord.ui.viewmodel
 
+import android.media.projection.StopReason
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.logging.uiEventLogger
+import com.android.internal.logging.uiEventLoggerFake
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.lifecycle.activateIn
+import com.android.systemui.screencapture.record.shared.model.ScreenRecordEvent
 import com.android.systemui.screenrecord.domain.interactor.ScreenRecordingServiceInteractor
 import com.android.systemui.screenrecord.domain.interactor.screenRecordingServiceInteractor
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingParametersFactory.screenRecordingParameters
@@ -29,7 +34,7 @@ import com.android.systemui.screenrecord.shared.model.ScreenRecordingStatus.Star
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingStatus.Stopped
 import com.android.systemui.statusbar.chips.ui.model.Chronometer
 import com.android.systemui.statusbar.chips.ui.model.EventTime
-import com.android.systemui.statusbar.quickactions.shared.model.ChipContent
+import com.android.systemui.statusbar.quickactions.shared.model.PopupChipContent
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
 import com.android.systemui.testKosmos
@@ -44,6 +49,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,7 +74,7 @@ class LargeScreenRecordingChipViewModelTest : SysuiTestCase() {
     }
 
     @Test
-    fun chip_stoppedState_isHidden() =
+    fun chip_stoppedState_isHidden() {
         testScope.runTest {
             underTest.activateIn(testScope)
 
@@ -79,9 +85,10 @@ class LargeScreenRecordingChipViewModelTest : SysuiTestCase() {
             assertThat(latest).isInstanceOf(QuickActionChipModel.Hidden::class.java)
             assertThat(latest.chipId).isEqualTo(QuickActionChipId.ScreenRecording)
         }
+    }
 
     @Test
-    fun chip_startingState_isShownAsPopupChipWithCountdown() =
+    fun chip_startingState_isShownAsPopupChipWithCountdown() {
         testScope.runTest {
             underTest.activateIn(testScope)
 
@@ -93,12 +100,16 @@ class LargeScreenRecordingChipViewModelTest : SysuiTestCase() {
             assertThat(latest).isInstanceOf(QuickActionChipModel.PopupChip::class.java)
             val popupChip = latest as QuickActionChipModel.PopupChip
             assertThat(popupChip.chipId).isEqualTo(QuickActionChipId.ScreenRecording)
-            assertThat(popupChip.chipContent).isEqualTo(ChipContent.Text("3"))
+            assertThat(popupChip.chipContent)
+                .isEqualTo(PopupChipContent.Text(text = "3", useTabularDigits = true))
             assertThat(popupChip.icons).isEmpty()
+            assertThat(popupChip.startPadding).isEqualTo(12.dp)
+            assertThat(popupChip.endPadding).isEqualTo(12.dp)
         }
+    }
 
     @Test
-    fun chip_startedState_isShownAsPopupChipWithTimer() =
+    fun chip_startedState_isShownAsPopupChipWithTimer() {
         testScope.runTest {
             underTest.activateIn(testScope)
 
@@ -111,11 +122,56 @@ class LargeScreenRecordingChipViewModelTest : SysuiTestCase() {
             assertThat(latest).isInstanceOf(QuickActionChipModel.PopupChip::class.java)
             val popupChip = latest as QuickActionChipModel.PopupChip
             assertThat(popupChip.chipId).isEqualTo(QuickActionChipId.ScreenRecording)
-            assertThat(popupChip.chipContent).isInstanceOf(ChipContent.Timer::class.java)
-            val timerContent = popupChip.chipContent as ChipContent.Timer
+            assertThat(popupChip.chipContent).isInstanceOf(PopupChipContent.Timer::class.java)
+            val timerContent = popupChip.chipContent as PopupChipContent.Timer
             assertThat(timerContent.chronometer).isInstanceOf(Chronometer.Running::class.java)
             assertThat((timerContent.chronometer as Chronometer.Running).eventTime)
                 .isEqualTo(EventTime.ElapsedRealtime(1000L))
             assertThat(popupChip.icons).isNotEmpty()
         }
+    }
+
+    @Test
+    fun chip_startedState_iconClick_stopsRecording() {
+        testScope.runTest {
+            underTest.activateIn(testScope)
+
+            statusFlow.value =
+                ScreenRecordingStatus.Started(parameters = screenRecordingParameters())
+            runCurrent()
+
+            val popupChip = underTest.chip as QuickActionChipModel.PopupChip
+            popupChip.icons.first().onClick?.invoke()
+
+            verify(interactor).stopRecording(StopReason.STOP_PRIVACY_CHIP)
+            assertThat(kosmos.uiEventLoggerFake.numLogs()).isEqualTo(1)
+            assertThat(kosmos.uiEventLoggerFake.eventId(0))
+                .isEqualTo(
+                    ScreenRecordEvent.SCREEN_CAPTURE_LARGE_SCREEN_STOP_RECORDING_FROM_CHIP.id
+                )
+        }
+    }
+
+    @Test
+    fun chip_onDifferentDisplay_isHidden() {
+        testScope.runTest {
+            val differentDisplayId = 1
+            underTest =
+                LargeScreenRecordingChipViewModel(
+                    displayId = differentDisplayId,
+                    screenRecordingServiceInteractor = interactor,
+                    popupViewModelFactory = kosmos.largeScreenStopRecordingPopupViewModelFactory,
+                    systemClock = systemClock,
+                    uiEventLogger = kosmos.uiEventLogger,
+                )
+            underTest.activateIn(testScope)
+
+            statusFlow.value =
+                ScreenRecordingStatus.Started(parameters = screenRecordingParameters(displayId = 0))
+            runCurrent()
+
+            val latest = underTest.chip
+            assertThat(latest).isInstanceOf(QuickActionChipModel.Hidden::class.java)
+        }
+    }
 }

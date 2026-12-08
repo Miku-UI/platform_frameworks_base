@@ -35,6 +35,7 @@ import java.util.concurrent.CountDownLatch
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4::class)
 class AppWidgetEventsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext!!
@@ -214,13 +215,13 @@ class AppWidgetEventsTest {
                 hostView.layout(0, 0, 500, 500)
                 hostView.startVisibilityTracking()
             }
-            Thread.sleep(2000L)
+            Thread.sleep(2050L)
             scenario.onActivity { activity ->
                 hostView.stopVisibilityTracking()
             }
             val end = Instant.now()
             assertThat(hostView.interactionLogger.event.visibleDuration.toMillis())
-                .isGreaterThan(2000L)
+                .isAtLeast(2000L)
             assertThat(hostView.interactionLogger.event.start).isGreaterThan(start)
             assertThat(hostView.interactionLogger.event.end).isLessThan(end)
         }

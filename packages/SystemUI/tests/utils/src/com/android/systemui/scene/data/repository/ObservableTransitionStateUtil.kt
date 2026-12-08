@@ -14,12 +14,16 @@
  * limitations under the License.
  */
 
+@file:OptIn(com.android.compose.animation.scene.testing.VisibleForTestingStlApi::class)
+
 package com.android.systemui.scene.data.repository
 
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.animation.scene.testing.setCurrentOverlaysWhenTransitionStarted
+import com.android.compose.animation.scene.testing.setCurrentSceneWhenTransitionStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -29,32 +33,43 @@ fun ObservableTransitionState.toTransitionState(): TransitionState {
         is ObservableTransitionState.Transition -> {
             when (this) {
                 is ObservableTransitionState.Transition.ChangeScene ->
-                    object :
-                            TransitionState.Transition.ChangeScene(
-                                fromScene = fromScene,
-                                toScene = toScene,
-                            ) {
-                            override val currentScene: SceneKey
-                                get() = runBlocking { this@toTransitionState.currentScene.first() }
+                    if (fromScene == toScene) {
+                        return TransitionState.Idle(fromScene, currentOverlays)
+                    } else {
+                        object :
+                                TransitionState.Transition.ChangeScene(
+                                    fromScene = fromScene,
+                                    toScene = toScene,
+                                ) {
+                                override val currentScene: SceneKey
+                                    get() = runBlocking {
+                                        this@toTransitionState.currentScene.first()
+                                    }
 
-                            override val progress: Float
-                                get() = runBlocking { this@toTransitionState.progress.first() }
+                                override val progress: Float
+                                    get() = runBlocking { this@toTransitionState.progress.first() }
 
-                            override val progressVelocity: Float = 0f
+                                override val progressVelocity: Float = 0f
 
-                            override val isInitiatedByUserInput: Boolean
-                                get() = this@toTransitionState.isInitiatedByUserInput
+                                override val isInitiatedByUserInput: Boolean
+                                    get() = this@toTransitionState.isInitiatedByUserInput
 
-                            override val isUserInputOngoing: Boolean
-                                get() = runBlocking {
-                                    this@toTransitionState.isUserInputOngoing.first()
-                                }
+                                override val isUserInputOngoing: Boolean
+                                    get() = runBlocking {
+                                        this@toTransitionState.isUserInputOngoing.first()
+                                    }
 
-                            override suspend fun run() {}
+                                override suspend fun run() {}
 
-                            override fun freezeAndAnimateToCurrentState() {}
-                        }
-                        .also { it.currentOverlaysWhenTransitionStarted = currentOverlays }
+                                override fun freezeAndAnimateToCurrentState() {}
+                            }
+                            .also {
+                                it.setCurrentSceneWhenTransitionStarted(
+                                    runBlocking { currentScene.first() }
+                                )
+                                it.setCurrentOverlaysWhenTransitionStarted(currentOverlays)
+                            }
+                    }
 
                 is ObservableTransitionState.Transition.ShowOrHideOverlay ->
                     object :
@@ -87,10 +102,10 @@ fun ObservableTransitionState.toTransitionState(): TransitionState {
                                 get() = true
                         }
                         .also {
-                            it.currentOverlaysWhenTransitionStarted = runBlocking {
-                                currentOverlays.first()
-                            }
-                            it.currentSceneWhenTransitionStarted = runBlocking { currentScene }
+                            it.setCurrentSceneWhenTransitionStarted(currentScene)
+                            it.setCurrentOverlaysWhenTransitionStarted(
+                                runBlocking { currentOverlays.first() }
+                            )
                         }
 
                 is ObservableTransitionState.Transition.ReplaceOverlay ->
@@ -120,10 +135,10 @@ fun ObservableTransitionState.toTransitionState(): TransitionState {
                                 get() = fromOverlay
                         }
                         .also {
-                            it.currentOverlaysWhenTransitionStarted = runBlocking {
-                                currentOverlays.first()
-                            }
-                            it.currentSceneWhenTransitionStarted = runBlocking { currentScene }
+                            it.setCurrentSceneWhenTransitionStarted(currentScene)
+                            it.setCurrentOverlaysWhenTransitionStarted(
+                                runBlocking { currentOverlays.first() }
+                            )
                         }
             }
         }

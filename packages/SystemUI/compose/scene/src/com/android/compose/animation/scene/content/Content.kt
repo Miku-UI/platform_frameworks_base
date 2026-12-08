@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
 import androidx.compose.ui.layout.LookaheadScope
@@ -82,15 +84,12 @@ import com.android.compose.animation.scene.animateSharedValueAsState
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.effect.GestureEffect
 import com.android.compose.animation.scene.element
-import com.android.compose.animation.scene.elementAlpha
-import com.android.compose.animation.scene.elementState
-import com.android.compose.animation.scene.getAllNestedTransitionStates
-import com.android.compose.animation.scene.getScale
 import com.android.compose.gesture.NestedScrollControlState
 import com.android.compose.gesture.NestedScrollableBound
+import com.android.compose.gesture.effect.ContentOverscrollEffectOptions
+import com.android.compose.gesture.effect.createContentOverscrollEffect
 import com.android.compose.gesture.nestedScrollController
 import com.android.compose.modifiers.thenIf
-import com.android.compose.ui.graphics.ContainerNode
 import com.android.compose.ui.graphics.ContainerState
 import kotlin.math.pow
 
@@ -99,6 +98,7 @@ import kotlin.math.pow
 internal sealed class Content(
     open val key: ContentKey,
     val layoutImpl: SceneTransitionLayoutImpl,
+    currentTransitionStates: () -> List<List<TransitionState>>,
     content: @Composable InternalContentScope.() -> Unit,
     actions: Map<UserAction.Resolved, UserActionResult>,
     zIndex: Float,
@@ -111,6 +111,7 @@ internal sealed class Content(
     internal val scope =
         ContentScopeImpl(
             layoutImpl = layoutImpl,
+            currentTransitionStates = currentTransitionStates,
             content = this,
             nestedScrollControlStates =
                 // This ensures that if a child requests to disable swiping, the entire hierarchy
@@ -192,17 +193,10 @@ internal sealed class Content(
     @SuppressLint("NotConstructor")
     @Composable
     fun Content(modifier: Modifier = Modifier, isInvisible: Boolean = false) {
-        // If this content has a custom factory, provide it to the content so that the factory is
-        // automatically used when calling rememberOverscrollEffect().
-        val isElevationPossible =
-            layoutImpl.state.isElevationPossible(content = key, element = null)
-
         val content =
             @Composable {
                 Box(
-                    modifier.then(ContentElement(this, isElevationPossible)).thenIf(
-                        layoutImpl.implicitTestTags
-                    ) {
+                    modifier.then(ContentElement(this)).thenIf(layoutImpl.implicitTestTags) {
                         Modifier.testTag(key.testTag)
                     }
                 ) {
@@ -245,40 +239,25 @@ internal sealed class Content(
     }
 }
 
-private data class ContentElement(
-    private val content: Content,
-    private val isElevationPossible: Boolean,
-) : ModifierNodeElement<ContentNode>() {
-    override fun create(): ContentNode = ContentNode(content, isElevationPossible)
+private data class ContentElement(private val content: Content) :
+    ModifierNodeElement<ContentNode>() {
+    override fun create(): ContentNode = ContentNode(content)
 
     override fun update(node: ContentNode) {
-        node.update(content, isElevationPossible)
+        node.update(content)
     }
 }
 
-private class ContentNode(private var content: Content, private var isElevationPossible: Boolean) :
+private class ContentNode(private var content: Content) :
     DelegatingNode(), ApproachLayoutModifierNode {
-    private var containerDelegate = containerDelegate(isElevationPossible)
-
-    private fun containerDelegate(isElevationPossible: Boolean): ContainerNode? {
-        return if (isElevationPossible) delegate(ContainerNode(content.containerState)) else null
-    }
-
     override fun onDetach() {
         this.content.targetSize = Element.SizeUnspecified
     }
 
-    fun update(content: Content, isElevationPossible: Boolean) {
+    fun update(content: Content) {
         if (content != this.content) {
             this.content.targetSize = Element.SizeUnspecified
             this.content = content
-        }
-
-        if (content != this.content || isElevationPossible != this.isElevationPossible) {
-            this.isElevationPossible = isElevationPossible
-
-            containerDelegate?.let { undelegate(it) }
-            containerDelegate = containerDelegate(isElevationPossible)
         }
     }
 
@@ -304,12 +283,16 @@ private class ContentNode(private var content: Content, private var isElevationP
 }
 
 internal class ContentEffects(factory: OverscrollFactory) {
-    val overscrollEffect = factory.createOverscrollEffect()
+    val overscrollEffect =
+        factory.createContentOverscrollEffect(
+            ContentOverscrollEffectOptions(alwaysConsumeFullFling = true)
+        )
     val gestureEffect = GestureEffect(overscrollEffect)
 }
 
 internal class ContentScopeImpl(
     private val layoutImpl: SceneTransitionLayoutImpl,
+    private val currentTransitionStates: () -> List<List<TransitionState>>,
     private val content: Content,
     private val nestedScrollControlStates: List<NestedScrollControlState>,
 ) : InternalContentScope, ElementStateScope by layoutImpl.elementStateScope {
@@ -336,7 +319,16 @@ internal class ContentScopeImpl(
         get() = content.horizontalEffects.overscrollEffect
 
     override fun Modifier.element(key: ElementKey): Modifier {
-        return element(layoutImpl, content, key)
+        return element(layoutImpl, content, key, currentTransitionStates)
+    }
+
+    private val isAlwaysComposedVisible by lazy {
+        derivedStateOf {
+            isAlwaysComposedContentVisible(layoutImpl.state, contentKey) &&
+                layoutImpl.ancestors.all { ancestor ->
+                    isAlwaysComposedContentVisible(ancestor.layoutImpl.state, ancestor.inContent)
+                }
+        }
     }
 
     @Composable
@@ -345,7 +337,14 @@ internal class ContentScopeImpl(
         modifier: Modifier,
         content: @Composable BoxScope.() -> Unit,
     ) {
-        Element(layoutImpl, this@ContentScopeImpl.content, key, modifier, content)
+        Element(
+            layoutImpl,
+            this@ContentScopeImpl.content,
+            key,
+            modifier,
+            currentTransitionStates,
+            content,
+        )
     }
 
     @Composable
@@ -354,7 +353,14 @@ internal class ContentScopeImpl(
         modifier: Modifier,
         content: @Composable (ElementScope<ElementContentScope>.() -> Unit),
     ) {
-        ElementWithValues(layoutImpl, this@ContentScopeImpl.content, key, modifier, content)
+        ElementWithValues(
+            layoutImpl,
+            this@ContentScopeImpl.content,
+            key,
+            modifier,
+            currentTransitionStates,
+            content,
+        )
     }
 
     @Composable
@@ -363,7 +369,14 @@ internal class ContentScopeImpl(
         modifier: Modifier,
         content: @Composable (ElementScope<MovableElementContentScope>.() -> Unit),
     ) {
-        MovableElement(layoutImpl, this@ContentScopeImpl.content, key, modifier, content)
+        MovableElement(
+            layoutImpl,
+            this@ContentScopeImpl.content,
+            key,
+            modifier,
+            currentTransitionStates,
+            content,
+        )
     }
 
     @Composable
@@ -438,10 +451,7 @@ internal class ContentScopeImpl(
     }
 
     override fun isAlwaysComposedContentVisible(): Boolean {
-        return isAlwaysComposedContentVisible(layoutImpl.state, contentKey) &&
-            layoutImpl.ancestors.all { ancestor ->
-                isAlwaysComposedContentVisible(ancestor.layoutImpl.state, ancestor.inContent)
-            }
+        return isAlwaysComposedVisible.value
     }
 
     private fun isAlwaysComposedContentVisible(
@@ -456,23 +466,24 @@ internal class ContentScopeImpl(
     }
 
     override fun ElementKey.currentAlpha(): Float? {
-        val element = layoutImpl.elements[this] ?: return null
-        val stateInContent = element.stateByContent[contentKey] ?: return null
-        val elementState =
-            elementState(layoutImpl, element, getAllNestedTransitionStates(layoutImpl))
-                ?: return null
-        val transition = elementState as? TransitionState.Transition
-        return elementAlpha(layoutImpl, element, transition, stateInContent)
+        return getStateInContent()?.currentAlpha()
     }
 
     override fun ElementKey.currentScale(): Scale? {
+        return getStateInContent()?.currentScale()
+    }
+
+    override fun ElementKey.currentOffset(): Offset? {
+        return getStateInContent()?.currentOffset()
+    }
+
+    override fun ElementKey.currentSize(): IntSize? {
+        return getStateInContent()?.currentSize()
+    }
+
+    private fun ElementKey.getStateInContent(): Element.State? {
         val element = layoutImpl.elements[this] ?: return null
-        val stateInContent = element.stateByContent[contentKey] ?: return null
-        val elementState =
-            elementState(layoutImpl, element, getAllNestedTransitionStates(layoutImpl))
-                ?: return null
-        val transition = elementState as? TransitionState.Transition
-        return getScale(layoutImpl, element, transition, stateInContent)
+        return element.stateByContent[contentKey]
     }
 }
 

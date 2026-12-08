@@ -16,11 +16,13 @@
 
 package com.android.wm.shell.compatui.letterbox
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.view.SurfaceControl.Transaction
 import android.window.WindowContainerToken
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.compatui.letterbox.LetterboxUtils.Maps.runOnItem
 import com.android.wm.shell.compatui.letterbox.LetterboxUtils.Transactions.moveAndCrop
 import com.android.wm.shell.dagger.WMSingleton
@@ -37,13 +39,17 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
         @JvmStatic private val TAG = "MultiSurfaceLetterboxController"
     }
 
-    private val letterboxMap = mutableMapOf<Int, LetterboxSurfaces>()
+    // Key is taskId (Int) when appCompatRefactoringUseActivityLeashForLetterboxing is disabled,
+    // and LetterboxKey when enabled.
+    // TODO(b/443245627): Change the key of letterboxMap to LetterboxKey when cleaning up the flag.
+    private val letterboxMap = mutableMapOf<Any, LetterboxSurfaces>()
 
     override fun createLetterboxSurface(
         key: LetterboxKey,
         transaction: Transaction,
         parentLeash: SurfaceControl,
         token: WindowContainerToken?,
+        taskLeash: SurfaceControl,
     ) {
         val surfaceBuilderFn = { position: String ->
             letterboxBuilder.createSurface(
@@ -54,7 +60,7 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
             )
         }
         letterboxMap.runOnItem(
-            key.taskId,
+            key.toMapKey(),
             onMissed = { k, m ->
                 m[k] =
                     LetterboxSurfaces(
@@ -68,11 +74,26 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
     }
 
     override fun destroyLetterboxSurface(key: LetterboxKey, transaction: Transaction) {
+        // When a Task vanishes or is destroyed the destroy request arrives with
+        // activityToken = null. In this case, clean up all letterbox surfaces associated with the
+        // taskId.
+        if (
+            Flags.appCompatRefactoringUseActivityLeashForLetterboxing() && key.activityToken == null
+        ) {
+            val toRemove =
+                letterboxMap.filterKeys { k -> (k as? LetterboxKey)?.taskId == key.taskId }
+            toRemove.forEach { (k, item) ->
+                item.forEach { s -> s.remove(transaction) }
+                letterboxMap.remove(k)
+            }
+            return
+        }
+        val mapKey = key.toMapKey()
         letterboxMap.runOnItem(
-            key.taskId,
+            mapKey,
             onFound = { item -> item.forEach { s -> s.remove(transaction) } },
         )
-        letterboxMap.remove(key.taskId)
+        letterboxMap.remove(mapKey)
     }
 
     override fun updateLetterboxSurfaceVisibility(
@@ -81,7 +102,7 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
         visible: Boolean,
     ) {
         letterboxMap.runOnItem(
-            key.taskId,
+            key.toMapKey(),
             onFound = { item -> item.forEach { s -> s.setVisibility(transaction, visible) } },
         )
     }
@@ -91,15 +112,18 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
         transaction: Transaction,
         taskBounds: Rect,
         activityBounds: Rect,
+        activityOffset: Point,
     ) {
         letterboxMap.runOnItem(
-            key.taskId,
-            onFound = { item -> item.updateSurfacesBounds(transaction, taskBounds, activityBounds) },
+            key.toMapKey(),
+            onFound = { item ->
+                item.updateSurfacesBounds(transaction, taskBounds, activityBounds, activityOffset)
+            },
         )
     }
 
     override fun dump() {
-        ProtoLog.v(WM_SHELL_APP_COMPAT, "$TAG: %s", letterboxMap.keys)
+        ProtoLog.v(WM_SHELL_APP_COMPAT, "%s", letterboxMap.keys)
     }
 
     private fun SurfaceControl?.remove(tx: Transaction) = this?.let { tx.remove(this) }
@@ -111,30 +135,35 @@ constructor(private val letterboxBuilder: LetterboxSurfaceBuilder) : LetterboxCo
         tx: Transaction,
         taskBounds: Rect,
         activityBounds: Rect,
+        activityOffset: Point,
     ) {
         // Update the bounds depending on the activity position.
         leftSurface?.let { s ->
             tx.moveAndCrop(
                 s,
-                Rect(taskBounds.left, taskBounds.top, activityBounds.left, taskBounds.bottom),
+                Rect(taskBounds.left, taskBounds.top, activityBounds.left, taskBounds.bottom)
+                    .offsetToActivityCoordinates(activityOffset),
             )
         }
         rightSurface?.let { s ->
             tx.moveAndCrop(
                 s,
-                Rect(activityBounds.right, taskBounds.top, taskBounds.right, taskBounds.bottom),
+                Rect(activityBounds.right, taskBounds.top, taskBounds.right, taskBounds.bottom)
+                    .offsetToActivityCoordinates(activityOffset),
             )
         }
         topSurface?.let { s ->
             tx.moveAndCrop(
                 s,
-                Rect(taskBounds.left, taskBounds.top, taskBounds.right, activityBounds.top),
+                Rect(taskBounds.left, taskBounds.top, taskBounds.right, activityBounds.top)
+                    .offsetToActivityCoordinates(activityOffset),
             )
         }
         bottomSurface?.let { s ->
             tx.moveAndCrop(
                 s,
-                Rect(taskBounds.left, activityBounds.bottom, taskBounds.right, taskBounds.bottom),
+                Rect(taskBounds.left, activityBounds.bottom, taskBounds.right, taskBounds.bottom)
+                    .offsetToActivityCoordinates(activityOffset),
             )
         }
     }

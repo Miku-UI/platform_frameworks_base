@@ -43,15 +43,17 @@ package com.android.server.am {
     method public boolean bindSdkSandboxService(@NonNull android.content.Intent, @NonNull android.content.ServiceConnection, int, @NonNull android.os.IBinder, @NonNull String, @NonNull String, int) throws android.os.RemoteException;
     method @Deprecated public boolean bindSdkSandboxService(@NonNull android.content.Intent, @NonNull android.content.ServiceConnection, int, @NonNull String, @NonNull String, int) throws android.os.RemoteException;
     method public boolean canStartForegroundService(int, int, @NonNull String);
+    method @FlaggedApi("android.app.anomaly_treatments_platform") public void crashApplication(int, int, @Nullable String, @NonNull String, int);
     method @FlaggedApi("com.android.server.am.get_package_names_for_pid_api") @NonNull public String[] getPackageNamesForPid(int, int);
+    method @FlaggedApi("android.app.anomaly_treatments_platform") public void killApplication(int, int, @NonNull String, int);
     method public void killSdkSandboxClientAppProcess(@NonNull android.os.IBinder);
-    method @FlaggedApi("com.android.server.am.fgs_delegate_system_api") public boolean startForegroundServiceDelegate(@NonNull com.android.server.am.ForegroundServiceDelegationParams, @Nullable android.content.ServiceConnection);
+    method public boolean startForegroundServiceDelegate(@NonNull com.android.server.am.ForegroundServiceDelegationParams, @Nullable android.content.ServiceConnection);
     method @Nullable public android.content.ComponentName startSdkSandboxService(@NonNull android.content.Intent, int, @NonNull String, @NonNull String) throws android.os.RemoteException;
-    method @FlaggedApi("com.android.server.am.fgs_delegate_system_api") public void stopForegroundServiceDelegate(@NonNull com.android.server.am.ForegroundServiceDelegationParams);
+    method public void stopForegroundServiceDelegate(@NonNull com.android.server.am.ForegroundServiceDelegationParams);
     method public boolean stopSdkSandboxService(@NonNull android.content.Intent, int, @NonNull String, @NonNull String);
   }
 
-  @FlaggedApi("com.android.server.am.fgs_delegate_system_api") public final class ForegroundServiceDelegationParams {
+  public final class ForegroundServiceDelegationParams {
     ctor public ForegroundServiceDelegationParams(int, int, @NonNull String, boolean, @NonNull String, int, int);
     field public static final int DELEGATION_REASON_VOIP = 1; // 0x1
   }
@@ -116,14 +118,14 @@ package com.android.server.pm.pkg {
     method public int getBaseRevisionCode();
     method public int getCategory();
     method @Nullable public String getClassLoaderName();
-    method @Dimension(unit=android.annotation.Dimension.DP) public int getCompatibleWidthLimitDp();
+    method @Dimension(unit=0x0) public int getCompatibleWidthLimitDp();
     method @XmlRes public int getDataExtractionRulesResourceId();
     method @StringRes public int getDescriptionResourceId();
     method @XmlRes public int getFullBackupContentResourceId();
     method public int getGwpAsanMode();
     method @DrawableRes public int getIconResourceId();
     method @StringRes public int getLabelResourceId();
-    method @Dimension(unit=android.annotation.Dimension.DP) public int getLargestWidthLimitDp();
+    method @Dimension(unit=0x0) public int getLargestWidthLimitDp();
     method @NonNull public java.util.List<String> getLibraryNames();
     method @XmlRes public int getLocaleConfigResourceId();
     method @DrawableRes public int getLogoResourceId();
@@ -133,7 +135,7 @@ package com.android.server.pm.pkg {
     method public int getNativeHeapZeroInitialized();
     method @XmlRes public int getNetworkSecurityConfigResourceId();
     method @Nullable public String getRequiredAccountType();
-    method @Dimension(unit=android.annotation.Dimension.DP) public int getRequiresSmallestWidthDp();
+    method @Dimension(unit=0x0) public int getRequiresSmallestWidthDp();
     method @Nullable public String getRestrictedAccountType();
     method @DrawableRes public int getRoundIconResourceId();
     method @Nullable public String getSdkLibraryName();
@@ -158,7 +160,7 @@ package com.android.server.pm.pkg {
     method public boolean isBackupInForeground();
     method public boolean isClearUserDataAllowed();
     method public boolean isClearUserDataOnFailedRestoreAllowed();
-    method @Deprecated @FlaggedApi("android.security.deprecate_uses_cleartext_traffic2") public boolean isCleartextTrafficAllowed();
+    method @Deprecated public boolean isCleartextTrafficAllowed();
     method public boolean isCoreApp();
     method public boolean isCrossProfile();
     method public boolean isDebuggable();

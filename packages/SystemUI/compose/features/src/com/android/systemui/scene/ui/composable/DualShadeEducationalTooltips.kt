@@ -18,12 +18,24 @@
 
 package com.android.systemui.scene.ui.composable
 
+import android.annotation.SuppressLint
+import androidx.annotation.RawRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
@@ -31,11 +43,21 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.booleanResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -43,30 +65,50 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
-import com.android.compose.theme.LocalAndroidColorScheme
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.res.R
+import com.android.systemui.scene.ui.composable.DualShadeEducationalTooltip.Dimensions.DefaultPadding
 import com.android.systemui.scene.ui.viewmodel.DualShadeEducationalTooltipsViewModel
+import com.android.systemui.util.ui.compose.LottieColorUtils
 
 @Composable
 fun DualShadeEducationalTooltips(
     viewModelFactory: DualShadeEducationalTooltipsViewModel.Factory,
+    onImportantForAccessibilityChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val viewModel =
-        rememberViewModel(traceName = "DualShadeEducationalTooltips") {
-            viewModelFactory.create(context)
-        }
+    val viewModel = rememberViewModel("DualShadeEducationalTooltips") { viewModelFactory.create() }
 
-    val visibleTooltip = viewModel.visibleTooltip
+    val isImportant = viewModel.isImportantForAccessibility
+    LaunchedEffect(isImportant) { onImportantForAccessibilityChange(isImportant) }
+
+    val tooltipToShow = viewModel.visibleTooltip
+
+    // Cache the last non-null tooltip state, so it remains visible during animations.
+    var visibleTooltip by remember { mutableStateOf(tooltipToShow) }
+    if (tooltipToShow != null) {
+        visibleTooltip = tooltipToShow
+    }
+
+    val isSettingAvailable =
+        booleanResource(com.android.settingslib.R.bool.config_useDualShadeSetting)
+    val actionButtonText =
+        if (isSettingAvailable) stringResource(id = R.string.qs_edit_settings) else null
 
     Layout(
         content = {
             AnchoredTooltip(
-                isVisible = visibleTooltip != null,
-                text = visibleTooltip?.text,
+                isVisible = tooltipToShow != null,
+                message = visibleTooltip?.message,
+                illustrationId = visibleTooltip?.illustration,
                 onShown = visibleTooltip?.onShown,
                 onDismissed = visibleTooltip?.onDismissed,
+                actionButtonText = actionButtonText,
+                onActionButtonClick = visibleTooltip?.onActionButtonClick,
             )
         },
         modifier = modifier.fillMaxSize(),
@@ -88,15 +130,39 @@ fun DualShadeEducationalTooltips(
     }
 }
 
+@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 private fun AnchoredTooltip(
     isVisible: Boolean,
-    text: String?,
+    @StringRes message: Int?,
+    @RawRes illustrationId: Int?,
     onShown: (() -> Unit)?,
     onDismissed: (() -> Unit)?,
+    actionButtonText: String?,
+    onActionButtonClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val layoutDirection = LocalLayoutDirection.current
     val tooltipState = rememberTooltipState(initialIsVisible = false, isPersistent = true)
+    // Invalidates the illustration cache when relevant configuration changes.
+    // The dynamic directories currently used:
+    // res/raw (compact portrait),
+    // res/raw-land (compact landscape),
+    // res/raw-land-sw600dp (unfolded foldables in any orientation, or tablets in portrait),
+    // res/raw-land-sw600dp-w1000dp (tablets in landscape).
+    val cacheKey =
+        with(LocalConfiguration.current) {
+            "resId${illustrationId}_or${orientation}_sw${smallestScreenWidthDp}_w$screenWidthDp"
+        }
+    val lottieComposition =
+        key(cacheKey) {
+            illustrationId?.let { resId ->
+                rememberLottieComposition(
+                    spec = LottieCompositionSpec.RawRes(resId),
+                    cacheKey = cacheKey,
+                )
+            }
+        }
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
@@ -108,13 +174,13 @@ private fun AnchoredTooltip(
     }
 
     val density = LocalDensity.current
-    val caretSize = TooltipDefaults.caretSize
-    val caretSizePx = with(density) { caretSize.toSize() }
-    val gapBetweenPopupAndAnchor = with(density) { 2.dp.roundToPx() }
+    val caretHeight = with(density) { TooltipDefaults.caretSize.height.roundToPx() }
+    val gapBetweenCaretAndAnchor = with(density) { 2.dp.roundToPx() }
     val displayCutoutTop = WindowInsets.displayCutout.getTop(density)
+
     TooltipBox(
         positionProvider =
-            remember(caretSizePx, gapBetweenPopupAndAnchor, displayCutoutTop) {
+            remember(caretHeight, gapBetweenCaretAndAnchor, displayCutoutTop) {
                 object : PopupPositionProvider {
                     override fun calculatePosition(
                         anchorBounds: IntRect,
@@ -130,28 +196,71 @@ private fun AnchoredTooltip(
                                     anchorBounds.left -
                                         (popupContentSize.width - anchorBounds.width)
                                 },
-                            y = anchorBounds.bottom - displayCutoutTop,
+                            y =
+                                (anchorBounds.bottom + gapBetweenCaretAndAnchor + caretHeight)
+                                    .coerceAtLeast(displayCutoutTop),
                         )
                     }
                 }
             },
         tooltip = {
             RichTooltip(
-                colors =
-                    TooltipDefaults.richTooltipColors(
-                        containerColor = LocalAndroidColorScheme.current.tertiaryFixed,
-                        contentColor = LocalAndroidColorScheme.current.onTertiaryFixed,
-                    ),
                 caretShape = TooltipDefaults.caretShape(),
+                shape = RoundedCornerShape(size = DefaultPadding),
                 shadowElevation = 2.dp,
+                action = {
+                    Row(modifier = Modifier.fillMaxWidth().padding(all = DefaultPadding)) {
+                        if (actionButtonText != null) {
+                            OutlinedButton(onClick = { onActionButtonClick?.invoke() }) {
+                                Text(text = actionButtonText)
+                            }
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        Button(onClick = { onDismissed?.invoke() }) {
+                            Text(text = stringResource(id = R.string.close_dialog_button))
+                        }
+                    }
+                },
             ) {
-                Text(text = text ?: "", modifier = Modifier.padding(8.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.padding(horizontal = DefaultPadding).padding(top = 32.dp),
+                ) {
+                    Text(
+                        text = message?.let { stringResource(it) } ?: "",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    if (lottieComposition != null) {
+                        LottieAnimation(
+                            composition = lottieComposition.value,
+                            iterations = LottieConstants.IterateForever,
+                            dynamicProperties =
+                                LottieColorUtils.getDynamicProperties(
+                                    includeMaterialColorProperties = true
+                                ),
+                            modifier =
+                                Modifier.fillMaxWidth().aspectRatio(2f).graphicsLayer {
+                                    // Flips the animation horizontally in RTL layouts.
+                                    scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                                },
+                        )
+                    }
+                }
             }
         },
         state = tooltipState,
         onDismissRequest = onDismissed,
+        enableUserInput = false,
         modifier = modifier,
     ) {
         Spacer(modifier = Modifier.fillMaxSize())
+    }
+}
+
+object DualShadeEducationalTooltip {
+    object Dimensions {
+        val DefaultPadding = 16.dp
     }
 }

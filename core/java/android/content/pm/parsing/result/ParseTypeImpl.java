@@ -16,12 +16,14 @@
 
 package android.content.pm.parsing.result;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.ServiceManager;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.Slog;
@@ -29,7 +31,8 @@ import android.util.Slog;
 import com.android.internal.compat.IPlatformCompat;
 import com.android.internal.util.CollectionUtils;
 
-/** @hide */
+@RavenwoodKeepWholeClass
+@Hide
 public class ParseTypeImpl implements ParseInput, ParseResult<Object> {
 
     private static final String TAG = "ParseTypeImpl";

@@ -336,12 +336,20 @@ void RenderProxy::stopDrawing() {
     mRenderThread.queue().runSync([this]() { mContext->stopDrawing(); });
 }
 
-void RenderProxy::notifyFramePending() {
-    mRenderThread.queue().post([this]() { mContext->notifyFramePending(); });
+void RenderProxy::notifyFramePending(HintSessionWrapper::CpuLoadResetReason reason) {
+    mRenderThread.queue().post([this, reason]() { mContext->notifyFramePending(reason); });
 }
 
-void RenderProxy::notifyCallbackPending() {
-    mRenderThread.queue().post([this]() { mContext->sendCpuLoadResetHint(); });
+void RenderProxy::notifyNoFrame() {
+    mRenderThread.queue().post([this]() { mContext->notifyNoFrame(); });
+}
+
+void RenderProxy::notifyFrameVsyncId(int64_t vsyncId) {
+    mRenderThread.queue().post([this, vsyncId]() { mContext->notifyFrameVsyncId(vsyncId); });
+}
+
+void RenderProxy::notifyCallbackPending(HintSessionWrapper::CpuLoadResetReason reason) {
+    mRenderThread.queue().post([this, reason]() { mContext->sendCpuLoadResetHint(reason); });
 }
 
 void RenderProxy::notifyExpensiveFrame() {

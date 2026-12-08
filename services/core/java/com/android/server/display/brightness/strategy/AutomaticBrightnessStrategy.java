@@ -39,7 +39,6 @@ import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.brightness.BrightnessUtils;
 import com.android.server.display.brightness.StrategyExecutionRequest;
 import com.android.server.display.brightness.StrategySelectionNotifyRequest;
-import com.android.server.display.feature.DisplayManagerFlags;
 
 import java.io.PrintWriter;
 
@@ -104,28 +103,26 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
     // want to re-evaluate the auto-brightness state
     private boolean mIsConfigured;
 
-    private Injector mInjector;
+    private @BrightnessReason.FallbackReason int mAutoBrightnessDisabledReason =
+            BrightnessReason.FALLBACK_REASON_NONE;
 
-    private DisplayManagerFlags mDisplayManagerFlags;
+    private Injector mInjector;
 
     // Indicates if the current auto-brightness should be ramped up or down slowly.
     private boolean mIsSlowChange;
 
     @VisibleForTesting
-    AutomaticBrightnessStrategy(Context context, int displayId, Injector injector,
-            DisplayManagerFlags displayManagerFlags) {
+    AutomaticBrightnessStrategy(Context context, int displayId, Injector injector) {
         mContext = context;
         mDisplayId = displayId;
         mAutoBrightnessAdjustment = getAutoBrightnessAdjustmentSetting();
         mPendingAutoBrightnessAdjustment = PowerManager.BRIGHTNESS_INVALID_FLOAT;
         mTemporaryAutoBrightnessAdjustment = PowerManager.BRIGHTNESS_INVALID_FLOAT;
-        mDisplayManagerFlags  = displayManagerFlags;
         mInjector = (injector == null) ? new RealInjector() : injector;
     }
 
-    public AutomaticBrightnessStrategy(Context context, int displayId,
-            DisplayManagerFlags displayManagerFlags) {
-        this(context, displayId, null, displayManagerFlags);
+    public AutomaticBrightnessStrategy(Context context, int displayId) {
+        this(context, displayId, null);
     }
 
     /**
@@ -140,7 +137,8 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
         // TODO: b/484155543 - Refactor this method. Centralize Doze/Normal policy logic into
         // isDisplayPolicyValid and use it to update final auto-brightness states.
         final boolean shouldUseDozeMode =
-                mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)
+                mContext.getResources().getBoolean(
+                        com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy)
                         ? (!useNormalBrightnessForDoze && policy == POLICY_DOZE)
                                 || Display.isDozeState(targetDisplayState)
                         : Display.isDozeState(targetDisplayState);
@@ -173,6 +171,29 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
                 || mIsAutoBrightnessOverriddenInDoze)
                 && brightnessReason != BrightnessReason.REASON_OVERRIDE
                 && mAutomaticBrightnessController != null;
+
+        if (mIsAutoBrightnessEnabled) {
+            mAutoBrightnessDisabledReason = BrightnessReason.FALLBACK_REASON_NONE;
+        } else {
+            if (mAutomaticBrightnessController == null) {
+                mAutoBrightnessDisabledReason = BrightnessReason.FALLBACK_REASON_CONTROLLER_NULL;
+            } else if (brightnessReason == BrightnessReason.REASON_OVERRIDE) {
+                mAutoBrightnessDisabledReason =
+                        BrightnessReason.FALLBACK_REASON_BRIGHTNESS_OVERRIDE;
+            } else if (!shouldUseAutoBrightness() && !mIsAutoBrightnessOverriddenInDoze) {
+                mAutoBrightnessDisabledReason = BrightnessReason.FALLBACK_REASON_SETTINGS_DISABLED;
+            } else {
+                if (targetDisplayState == Display.STATE_OFF) {
+                    mAutoBrightnessDisabledReason = BrightnessReason.FALLBACK_REASON_DISPLAY_OFF;
+                } else if (policy == POLICY_DOZE && !allowAutoBrightnessWhileDozingConfig) {
+                    mAutoBrightnessDisabledReason = BrightnessReason.FALLBACK_REASON_DOZE_DISABLED;
+                } else {
+                    mAutoBrightnessDisabledReason =
+                            BrightnessReason.FALLBACK_REASON_DISPLAY_STATE_RESTRICTION;
+                }
+            }
+        }
+
         mAutoBrightnessDisabledDueToDisplayOff =
                 shouldUseAutoBrightness()
                 && !autoBrightnessEnabledScreenOn
@@ -370,6 +391,8 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
         writer.println("  mWasShortTermModelActive=" + mIsShortTermModelActive);
         writer.println("  mAutoBrightnessAdjustmentReasonsFlags="
                 + mAutoBrightnessAdjustmentReasonsFlags);
+        writer.println("  mAutoBrightnessDisabledReason="
+                + BrightnessReason.fallbackReasonToString(mAutoBrightnessDisabledReason));
     }
 
     @Override
@@ -394,6 +417,22 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
     @Override
     public int getReason() {
         return BrightnessReason.REASON_AUTOMATIC;
+    }
+
+    /**
+     * Returns the reason why auto-brightness is invalid or disabled.
+     */
+    public @BrightnessReason.FallbackReason int getReasonForInvalid() {
+        if (mAutomaticBrightnessController == null) {
+            return BrightnessReason.FALLBACK_REASON_CONTROLLER_NULL;
+        }
+        if (!mIsAutoBrightnessEnabled) {
+            return mAutoBrightnessDisabledReason;
+        }
+        if (!mAutomaticBrightnessController.hasValidAmbientLux()) {
+            return BrightnessReason.FALLBACK_REASON_INVALID_LUX;
+        }
+        return BrightnessReason.FALLBACK_REASON_NONE;
     }
 
     /**
@@ -510,8 +549,8 @@ public class AutomaticBrightnessStrategy implements DisplayBrightnessStrategy{
     @VisibleForTesting
     void accommodateUserBrightnessChanges(boolean userSetBrightnessChanged,
             float lastUserSetScreenBrightness, int policy, int displayState,
-            boolean useNormalBrightnessForDoze, BrightnessConfiguration brightnessConfiguration,
-            int autoBrightnessState) {
+            boolean useNormalBrightnessForDoze,
+            @Nullable BrightnessConfiguration brightnessConfiguration, int autoBrightnessState) {
         // Update the pending auto-brightness adjustments if any. This typically checks and adjusts
         // the state of the class if the user moves the brightness slider and has settled to a
         // different value

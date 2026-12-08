@@ -20,12 +20,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +42,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,10 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -62,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,9 +78,13 @@ import com.android.compose.animation.scene.LowestZIndexContentPicker
 import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
+import com.android.compose.animation.scene.animateContentDpAsState
 import com.android.compose.animation.scene.animateContentFloatAsState
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutState
 import com.android.compose.animation.scene.transitions
+import com.android.compose.gesture.DynamicFlingSpringFlag
+import com.android.compose.gesture.effect.ContentOverscrollEffectOptions
 import com.android.compose.gesture.effect.OffsetOverscrollEffect
 import com.android.compose.gesture.effect.rememberOffsetOverscrollEffect
 import com.android.compose.gesture.gesturesDisabled
@@ -81,33 +92,56 @@ import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
 import com.android.compose.modifiers.animateContentSizeNoClip
 import com.android.compose.modifiers.height
+import com.android.compose.modifiers.noOpScrollable
+import com.android.compose.modifiers.onUnplaced
 import com.android.compose.modifiers.padding
 import com.android.compose.modifiers.thenIf
+import com.android.compose.ui.graphics.ContainerState
+import com.android.compose.ui.graphics.container
+import com.android.compose.ui.graphics.drawInContainer
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.Flags
+import com.android.systemui.Flags.enableShortContentOverscrollUnconditionally
+import com.android.systemui.blur.ui.composable.blur
+import com.android.systemui.common.ui.composable.motionDriverOnCoordinates
 import com.android.systemui.common.ui.compose.windowinsets.CutoutLocation
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.remedia.ui.compose.Media
 import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.shared.NotificationRulesUi
 import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesParentViewModel
+import com.android.systemui.notifications.ui.composable.AnimatedEmptyNotificationShade
+import com.android.systemui.notifications.ui.composable.HeadsUpPlaceholder
 import com.android.systemui.notifications.ui.composable.NestedScrollingNotificationPanel
+import com.android.systemui.notifications.ui.composable.NotificationRulesEntryPoint
+import com.android.systemui.notifications.ui.composable.Notifications
 import com.android.systemui.notifications.ui.composable.ScrollingNotificationPanel
+import com.android.systemui.notifications.ui.composable.StackPlaceholder
+import com.android.systemui.notifications.ui.composable.rawYSpaceInWindow
+import com.android.systemui.notifications.ui.modifier.drawPunchHole
 import com.android.systemui.qs.composefragment.ui.GridAnchor
 import com.android.systemui.qs.footer.ui.compose.FooterActionsWithAnimatedVisibility
+import com.android.systemui.qs.panels.shared.flags.QsLayoutMode
+import com.android.systemui.qs.panels.shared.model.QsShadeComponent
+import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
 import com.android.systemui.qs.panels.ui.compose.EditMode
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
+import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements.SplitShadeQuickSettings
 import com.android.systemui.qs.ui.composable.QuickSettingsContent
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
+import com.android.systemui.qs.ui.composable.TileRevealFlag
 import com.android.systemui.res.R
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.Scene
+import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.shade.ui.composable.ShadeScene.Companion.SplitShadeInternalScenes.Edit
 import com.android.systemui.shade.ui.composable.ShadeScene.Companion.SplitShadeInternalScenes.QS
@@ -115,6 +149,7 @@ import com.android.systemui.shade.ui.composable.ShadeScene.Companion.SplitShadeI
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.shade.ui.viewmodel.ShadeSceneContentViewModel
 import com.android.systemui.shade.ui.viewmodel.ShadeUserActionsViewModel
+import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
 import dagger.Lazy
@@ -127,10 +162,6 @@ object Shade {
         val ShadeHeader = ElementKey("ShadeHeader")
         val BackgroundScrim =
             ElementKey("ShadeBackgroundScrim", contentPicker = LowestZIndexContentPicker)
-    }
-
-    object Dimensions {
-        val HorizontalPadding = 16.dp
     }
 }
 
@@ -159,6 +190,7 @@ constructor(
     }
 
     override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+    override val userActionsInitialized = actionsViewModel.actionsInitialized
 
     override val alwaysCompose: Boolean = true
 
@@ -175,7 +207,7 @@ constructor(
                 notificationsPlaceholderViewModelFactory.create(Scenes.Shade)
             }
         val notificationRulesParentViewModel =
-            if (NmContextualDisplayLaunch.isEnabled) {
+            if (NotificationRulesUi.isEnabled) {
                 rememberViewModel("ShadeScene-notifRulesParentViewModel") {
                     notificationRulesParentViewModelFactory.create()
                 }
@@ -187,7 +219,7 @@ constructor(
             remember(layoutState) {
                 derivedStateOf { viewModel.calculateBlur(layoutState.transitionState) }
             }
-        val animatedBlurRadiusPx: Float by
+        val animatedBlurRadiusPxState: Float by
             animateFloatAsState(targetValue = targetBlur, label = "Shade-blurRadius")
         ShadeScene(
             notificationStackScrollView.get(),
@@ -196,7 +228,7 @@ constructor(
             notificationsPlaceholderViewModel = notificationsPlaceholderViewModel,
             notificationRulesParentViewModel = notificationRulesParentViewModel,
             jankMonitor = jankMonitor,
-            modifier = modifier.blur(with(LocalDensity.current) { animatedBlurRadiusPx.toDp() }),
+            modifier = modifier.blur("shade-Scene") { animatedBlurRadiusPxState },
             shadeSession = shadeSession,
         )
     }
@@ -230,17 +262,6 @@ private fun ContentScope.ShadeScene(
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
 ) {
-    val onEmptySpaceClick by
-        remember(viewModel) {
-            derivedStateOf {
-                if (viewModel.isEmptySpaceClickable(layoutState.transitionState)) {
-                    { viewModel.onEmptySpaceClicked(layoutState.transitionState) }
-                } else {
-                    null
-                }
-            }
-        }
-
     if (viewModel.shadeMode is ShadeMode.Split) {
         SplitShade(
             tag = "ShadeScene",
@@ -252,7 +273,6 @@ private fun ContentScope.ShadeScene(
             modifier = modifier,
             shadeSession = shadeSession,
             jankMonitor = jankMonitor,
-            onEmptySpaceClick = onEmptySpaceClick,
         )
     } else {
         // Compose SingleShade even if we're in Dual shade mode; the view-model will take care of
@@ -267,7 +287,6 @@ private fun ContentScope.ShadeScene(
             modifier = modifier,
             shadeSession = shadeSession,
             jankMonitor = jankMonitor,
-            onEmptySpaceClick = onEmptySpaceClick,
         )
     }
 }
@@ -283,46 +302,71 @@ private fun ContentScope.SingleShade(
     jankMonitor: InteractionJankMonitor,
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
-    onEmptySpaceClick: (() -> Unit)?,
 ) {
-
     val cutoutLocation = LocalDisplayCutout.current().location
+    val cutoutInsets = WindowInsets.displayCutout
 
-    val cutoutInsets = WindowInsets.Companion.displayCutout
-
-    val tileSquishiness by
-        animateContentFloatAsState(
-            value = 1f,
-            key = QuickSettings.SharedValues.TilesSquishiness,
-            canOverflow = false,
-        )
-    LaunchedEffectWithLifecycle(Unit) {
-        snapshotFlow { tileSquishiness }.collect { viewModel.setTileSquishiness(it) }
+    if (!TileRevealFlag.isEnabledInSingleShade) {
+        val tileSquishiness by
+            animateContentFloatAsState(
+                value = 1f,
+                key = QuickSettings.SharedValues.TilesSquishiness,
+                canOverflow = false,
+            )
+        LaunchedEffectWithLifecycle(Unit) {
+            snapshotFlow { tileSquishiness }.collect { viewModel.setTileSquishiness(it) }
+        }
     }
 
     LaunchedEffectWithLifecycle(Unit) { viewModel.detectShadeModeChanges() }
 
-    val onlyPunchHolesInThisScene =
-        layoutState.isTransitioningBetween(Scenes.Gone, Scenes.Shade) ||
-            layoutState.isTransitioningBetween(Scenes.Lockscreen, Scenes.Shade)
     val mediaInRow = viewModel.showMediaInRow
-    val notificationStackPadding = dimensionResource(id = R.dimen.notification_side_paddings_single)
 
-    val systemBarsPadding = WindowInsets.systemBars.asPaddingValues()
-    val navBarHeight = { systemBarsPadding.calculateBottomPadding() }
-
-    val shadeHorizontalPadding =
-        dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
-
-    Box(
-        modifier =
-            modifier.thenIf(onlyPunchHolesInThisScene) {
-                // Render the scene to an offscreen buffer so that BlendMode.DstOut only clears this
-                // scene (and not the one under it). It saves the LS content (e.g. the clock) from
-                // being cut out during the LS -> Shade transition.
-                Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    // Create the QsShadeComponentsViewModel only if layout mode is enabled
+    val shadeComponentsViewModel: QsShadeComponentsViewModel? =
+        if (QsLayoutMode.isEnabled) {
+            rememberViewModel("SingleShade") {
+                viewModel.shadeComponentsViewModelFactory.create(isDualShade = false)
             }
-    ) {
+        } else {
+            null
+        }
+
+    val shadeDimensions = if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
+    val (startMargin, endMargin) =
+        if (shadeDimensions != null) {
+            with(shadeDimensions.margins) {
+                val layoutDirection = LocalLayoutDirection.current
+                calculateStartPadding(layoutDirection) to calculateEndPadding(layoutDirection)
+            }
+        } else {
+            val marginHorizontal = dimensionResource(R.dimen.notification_panel_margin_horizontal)
+            marginHorizontal to marginHorizontal
+        }
+    val density = LocalDensity.current
+    val paddingTop =
+        shadeDimensions?.contentPaddingTop
+            ?: dimensionResource(id = R.dimen.notification_side_paddings_single)
+    val paddingTopPx: Density.() -> Int = { paddingTop.roundToPx() }
+    val systemBarsWindowInsets = WindowInsets.systemBars
+    val paddingBottomPx: Density.() -> Int =
+        if (shadeDimensions != null) {
+            { shadeDimensions.contentPaddingBottom.roundToPx() }
+        } else {
+            { systemBarsWindowInsets.getBottom(this) }
+        }
+
+    val targetScrimCornerRadius = dimensionResource(R.dimen.notification_scrim_corner_radius)
+    val animatedScrimCornerRadius by
+        animateContentDpAsState(
+            value = targetScrimCornerRadius,
+            key = Notifications.SharedValues.NotificationScrimCornerRadius,
+            canOverflow = false,
+        )
+
+    val shadeContainerState = remember { ContainerState() }
+
+    Box(modifier.container(shadeContainerState)) {
         val scrollState =
             shadeSession.rememberSaveableSession(
                 saver = ScrollState.Saver,
@@ -330,34 +374,52 @@ private fun ContentScope.SingleShade(
             ) {
                 ScrollState(initial = 0)
             }
-        val scrollingContentOverscrollEffect = rememberOffsetOverscrollEffect()
-        val shortContentOverscrollEffect = rememberOffsetOverscrollEffect()
+        val scrollingContentOverscrollEffect =
+            if (enableShortContentOverscrollUnconditionally()) null
+            else rememberOffsetOverscrollEffect()
+
+        val shortContentOverscrollEffectOptions =
+            if (enableShortContentOverscrollUnconditionally()) {
+                ContentOverscrollEffectOptions(alwaysConsumeFullFling = true)
+            } else {
+                ContentOverscrollEffectOptions.Defaults
+            }
+        val shortContentOverscrollEffect =
+            rememberOffsetOverscrollEffect(options = shortContentOverscrollEffectOptions)
 
         // This lambda is automatically remembered by the compiler, staying stable and preventing
         // unnecessary recompositions while still reacting to overscroll changes.
-        val visualOffsetProvider: Density.() -> Int = {
-            val totalOverscroll =
-                scrollingContentOverscrollEffect.overscrollDistance +
-                    shortContentOverscrollEffect.overscrollDistance +
-                    (((verticalOverscrollEffect as? OffsetOverscrollEffect)?.overscrollDistance)
-                        ?: 0f)
+        val visualOffsetProvider: Density.() -> Int =
+            if (DynamicFlingSpringFlag.isEnabled) {
+                {
+                    val scrollEffectValue =
+                        scrollingContentOverscrollEffect?.visualDistance?.value ?: 0f
+                    val shortEffectValue = shortContentOverscrollEffect.visualDistance.value
+                    val sceneOffsetValue =
+                        (((verticalOverscrollEffect as? OffsetOverscrollEffect)
+                            ?.visualDistance
+                            ?.value) ?: 0f)
 
-            OffsetOverscrollEffect.computeOffset(density = this, totalOverscroll)
-        }
+                    (scrollEffectValue + shortEffectValue + sceneOffsetValue).toInt()
+                }
+            } else {
+                {
+                    val totalOverscroll =
+                        (scrollingContentOverscrollEffect?.rawDistance?.value ?: 0f) +
+                            shortContentOverscrollEffect.rawDistance.value +
+                            (((verticalOverscrollEffect as? OffsetOverscrollEffect)
+                                ?.rawDistance
+                                ?.value) ?: 0f)
+
+                    OffsetOverscrollEffect.computeOffset(density = this, totalOverscroll)
+                }
+            }
 
         ShadePanelScrim(viewModel.isTransparencyEnabled)
         SingleShadeNestedScrollLayout(
-            modifier =
-                Modifier.thenIf(onEmptySpaceClick != null) {
-                    Modifier.clickable(interactionSource = null, indication = null) {
-                        onEmptySpaceClick?.invoke()
-                    }
-                },
             shadeSession = shadeSession,
             viewModel = notificationsPlaceholderViewModel,
             contentScrollState = scrollState,
-            scrollingContentOverscrollEffect = scrollingContentOverscrollEffect,
-            shortContentOverscrollEffect = shortContentOverscrollEffect,
             jankMonitor = jankMonitor,
             statusBarHeader = {
                 CollapsedShadeHeader(
@@ -368,8 +430,20 @@ private fun ContentScope.SingleShade(
             },
             mediaAndQqsHeader = {
                 val qqsLayoutPaddingBottom = 16.dp
-                val qsHorizontalMargin =
-                    shadeHorizontalPadding + dimensionResource(id = R.dimen.qs_horizontal_margin)
+                val qqsHorizontalMargin =
+                    startMargin + dimensionResource(id = R.dimen.qs_horizontal_margin)
+                val drawMediaInContainer by
+                    remember(layoutState, notificationsPlaceholderViewModel) {
+                        derivedStateOf {
+                            val isTransitioning =
+                                layoutState.isTransitioning(from = Scenes.Gone, to = Scenes.Shade)
+                            val isMediaHunActive =
+                                StatusBarHeadline.isEnabled &&
+                                    notificationsPlaceholderViewModel.headsUpMediaAlertViewModel !=
+                                        null
+                            isTransitioning && isMediaHunActive
+                        }
+                    }
                 Box {
                     MikuQsHeaderArt(
                         viewModel = headerViewModel,
@@ -384,7 +458,7 @@ private fun ContentScope.SingleShade(
                                 IntOffset(x = 0, y = down / 2)
                             }
                             .padding(bottom = qqsLayoutPaddingBottom)
-                            .padding(horizontal = qsHorizontalMargin),
+                            .padding(horizontal = qqsHorizontalMargin),
                     tiles =
                         @Composable {
                             // Because the ShadeScene is always composed, we need to manually tell
@@ -396,16 +470,59 @@ private fun ContentScope.SingleShade(
 
                                 onStopOrDispose { listening = false }
                             }
-                            Box {
+                            Box(
+                                Modifier.drawPunchHole {
+                                        notificationsPlaceholderViewModel.singleShadeRoundedRect(
+                                            with(density) { animatedScrimCornerRadius.toPx() }
+                                        )
+                                    }
+                                    // This no-op scrollable is added here for an odd reason. It's
+                                    // here plainly to "mark" this compose node as a "scrollable
+                                    // container" such that child elements within its subtree delay
+                                    // the appearance of their pressed visual indication. This is
+                                    // the background highlight and/or "ripple" effect that shows up
+                                    // when certain elements like buttons or QS tiles are pressed
+                                    // on. The delay is just long enough to make sure that the user
+                                    // has enough time to drag down on the shade scene but not so
+                                    // long that it makes the pressed elements feel unresponsive.
+                                    .noOpScrollable(orientation = Orientation.Vertical)
+                            ) {
                                 val qqsViewModel =
                                     rememberViewModel(traceName = "shade_scene_qqs") {
                                         viewModel.quickQuickSettingsViewModel.create()
                                     }
                                 if (viewModel.isQsEnabled) {
+                                    val enableRevealEffect = TileRevealFlag.isEnabledInSingleShade
+                                    val revealModifier =
+                                        if (enableRevealEffect) {
+                                            val marginBottom =
+                                                with(LocalDensity.current) {
+                                                    QuickSettingsShade.Dimensions.VerticalPadding
+                                                        .toPx()
+                                                }
+
+                                            Modifier.motionDriverOnCoordinates("QQSArea") {
+                                                val scrimOffset =
+                                                    viewModel.scrimViewModel.scrimOffset(it)?.y
+                                                        ?: return@motionDriverOnCoordinates it
+                                                            .findRootCoordinates()
+                                                            .size
+                                                            .height
+                                                            .toFloat()
+
+                                                scrimOffset - marginBottom
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+
                                     QuickQuickSettings(
                                         qqsViewModel,
                                         listening = { listening },
-                                        modifier = Modifier.sysuiResTag("quick_qs_panel"),
+                                        modifier =
+                                            Modifier.sysuiResTag("quick_qs_panel")
+                                                .then(revealModifier),
+                                        enableRevealEffect = enableRevealEffect,
                                     )
                                 }
                             }
@@ -413,7 +530,100 @@ private fun ContentScope.SingleShade(
                     media = {
                         if (isAlwaysComposedContentVisible()) {
                             if (viewModel.isQsEnabled && viewModel.showMedia) {
-                                Element(key = Media.Elements.MediaCarousel, modifier = Modifier) {
+                                val expansion = {
+                                    if (Flags.mediaComposeCompressedDefaultTransition()) {
+                                        val state = layoutState.transitionState
+                                        if (state !is TransitionState.Transition.ChangeScene) {
+                                            0f
+                                        } else {
+                                            when {
+                                                state.toScene == Scenes.Shade &&
+                                                    state.fromScene == Scenes.QuickSettings ->
+                                                    1f - state.progress
+
+                                                state.fromScene == Scenes.Shade &&
+                                                    state.toScene == Scenes.QuickSettings ->
+                                                    state.progress
+
+                                                else -> 0f
+                                            }
+                                        }
+                                    } else {
+                                        0f
+                                    }
+                                }
+                                val mediaModifier =
+                                    Modifier.thenIf(
+                                            Flags.mediaComposeCompressedDefaultTransition() &&
+                                                mediaInRow
+                                        ) {
+                                            Modifier.height {
+                                                lerp(
+                                                        Media.COMPRESSED_HEIGHT,
+                                                        Media.DEFAULT_HEIGHT,
+                                                        expansion(),
+                                                    )
+                                                    .roundToPx()
+                                            }
+                                        }
+                                        .drawInContainer(
+                                            state = shadeContainerState,
+                                            enabled = { drawMediaInContainer },
+                                        )
+                                        .drawPunchHole {
+                                            if (drawMediaInContainer) {
+                                                null
+                                            } else {
+                                                notificationsPlaceholderViewModel
+                                                    .singleShadeRoundedRect(
+                                                        with(density) {
+                                                            animatedScrimCornerRadius.toPx()
+                                                        }
+                                                    )
+                                            }
+                                        }
+                                        .thenIf(StatusBarHeadline.isEnabled) {
+                                            Modifier.onPlaced { coordinates ->
+                                                    if (
+                                                        notificationsPlaceholderViewModel
+                                                            .headsUpMediaAlertViewModel != null
+                                                    ) {
+                                                        notificationsPlaceholderViewModel
+                                                            .setShadeMediaBounds(
+                                                                coordinates.rawYSpaceInWindow()
+                                                            )
+                                                    }
+                                                }
+                                                .onUnplaced {
+                                                    notificationsPlaceholderViewModel
+                                                        .resetShadeMediaBounds()
+                                                }
+                                        }
+
+                                if (StatusBarHeadline.isEnabled) {
+                                    val isMediaHunActive by
+                                        remember(notificationsPlaceholderViewModel) {
+                                            derivedStateOf {
+                                                notificationsPlaceholderViewModel
+                                                    .headsUpMediaAlertViewModel != null
+                                            }
+                                        }
+                                    // Separate width animation from vertical swipe progress.
+                                    val carouselExpansionTarget by
+                                        remember(layoutState) {
+                                            derivedStateOf {
+                                                viewModel.carouselExpansionTarget(
+                                                    transitionState = layoutState.transitionState,
+                                                    isMediaHunActive = isMediaHunActive,
+                                                )
+                                            }
+                                        }
+
+                                    val carouselExpansionAmount by
+                                        animateFloatAsState(
+                                            targetValue = carouselExpansionTarget,
+                                            label = "MediaCarouselWidthAnimation",
+                                        )
                                     Media(
                                         viewModelFactory = viewModel.mediaViewModelFactory,
                                         presentationStyle =
@@ -424,16 +634,44 @@ private fun ContentScope.SingleShade(
                                             },
                                         behavior = ShadeSceneContentViewModel.qqsMediaUiBehavior,
                                         onDismissed = viewModel::onMediaSwipeToDismiss,
+                                        modifier = mediaModifier,
                                         location = Media.Location.SHADE,
+                                        expansion = expansion,
+                                        carouselExpansion = {
+                                            if (isMediaHunActive) carouselExpansionAmount else 1f
+                                        },
+                                        canShowMediaSettings = { false },
                                     )
+                                } else { // StatusBarHeadline.isEnabled is false
+                                    Element(
+                                        key = Media.Elements.MediaCarousel,
+                                        modifier = mediaModifier,
+                                    ) {
+                                        Media(
+                                            viewModelFactory = viewModel.mediaViewModelFactory,
+                                            presentationStyle =
+                                                if (mediaInRow) {
+                                                    MediaPresentationStyle.Compressed
+                                                } else {
+                                                    MediaPresentationStyle.Default
+                                                },
+                                            behavior =
+                                                ShadeSceneContentViewModel.qqsMediaUiBehavior,
+                                            onDismissed = viewModel::onMediaSwipeToDismiss,
+                                            location = Media.Location.SHADE,
+                                            expansion = expansion,
+                                            canShowMediaSettings = { false },
+                                        )
+                                    }
                                 }
                             }
-                        } else {
+                        } else { // isAlwaysComposedContentVisible() is false
                             // Add an empty box when QQS content is not visible to keep the same
                             // number of elements.
                             Box(modifier = Modifier)
                         }
                     },
+                    ordering = shadeComponentsViewModel?.qsShadeComponents,
                     mediaInRow = mediaInRow,
                     )
                 }
@@ -444,20 +682,63 @@ private fun ContentScope.SingleShade(
                     shadeSession = shadeSession,
                     stackScrollView = notificationStackScrollView,
                     viewModel = notificationsPlaceholderViewModel,
-                    notificationRulesParentViewModel = notificationRulesParentViewModel,
-                    shouldPunchHoleBehindScrim = true,
+                    jankMonitor = jankMonitor,
                     shouldContentFillMaxSize = true,
                     shouldScrimBackgroundFillMaxHeight = true,
-                    isTransparencyEnabled = viewModel.isTransparencyEnabled,
-                    stackTopPadding = notificationStackPadding,
-                    stackBottomPadding = navBarHeight,
+                    stackTopPadding = paddingTopPx,
+                    stackBottomPadding = paddingBottomPx,
                     contentScrollState = scrollState,
                     scrollingContentOverscrollEffect = scrollingContentOverscrollEffect,
                     shortContentOverscrollEffect = shortContentOverscrollEffect,
-                    onEmptySpaceClick = onEmptySpaceClick,
-                    modifier = Modifier.padding(horizontal = shadeHorizontalPadding),
-                    onStackHeightChanged = onContentHeightChanged,
+                    modifier = Modifier.padding(start = startMargin, end = endMargin),
                     allowSwipeToExpandChildren = isScrimAtRest,
+                    animatedScrimCornerRadius = { animatedScrimCornerRadius },
+                    scrollableContent = {
+                        Box(
+                            Modifier.onSizeChanged { size ->
+                                with(density) {
+                                    onContentHeightChanged(
+                                        size.height + paddingTopPx() + paddingBottomPx()
+                                    )
+                                }
+                            }
+                        ) {
+                            StackPlaceholder(
+                                tag = "$tag.Single",
+                                viewModel = notificationsPlaceholderViewModel,
+                                stackScrollView = notificationStackScrollView,
+                            )
+                        }
+                    },
+                    fixedContent = {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // In Single Shade, empty shade is placed in fixed content to overlay
+                            // and center itself in the available space.
+                            if (EmptyShadeInCompose.isEnabled) {
+                                AnimatedEmptyNotificationShade(
+                                    viewModel = notificationsPlaceholderViewModel,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
+
+                            HeadsUpPlaceholder(
+                                tag = "$tag.Single",
+                                stackScrollView = notificationStackScrollView,
+                                viewModel = notificationsPlaceholderViewModel,
+                                modifier = Modifier.padding(top = paddingTop),
+                            )
+
+                            if (NotificationRulesUi.isEnabled) {
+                                NotificationRulesEntryPoint(
+                                    notificationRulesParentViewModel =
+                                        notificationRulesParentViewModel,
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .align(alignment = Alignment.BottomStart),
+                                )
+                            }
+                        }
+                    },
                 )
             },
             cutoutInsetsProvider = {
@@ -468,10 +749,10 @@ private fun ContentScope.SingleShade(
                 }
             },
         )
-        Box(
+        Spacer(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
-                    .height { navBarHeight().roundToPx() }
+                    .height(paddingBottomPx)
                     // Intercepts touches, prevents the scrollable container behind from scrolling.
                     .clickable(interactionSource = null, indication = null) { /* do nothing */ }
                     .semantics { hideFromAccessibility() }
@@ -479,11 +760,11 @@ private fun ContentScope.SingleShade(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MediaAndQqsLayout(
     tiles: @Composable () -> Unit,
     media: @Composable () -> Unit,
+    ordering: QsShadeComponentOrdering?,
     mediaInRow: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -492,7 +773,12 @@ private fun MediaAndQqsLayout(
     if (mediaInRow) {
         Row(
             modifier = modifierAnimated,
-            horizontalArrangement = spacedBy(dimensionResource(R.dimen.qs_tile_margin_vertical)),
+            horizontalArrangement =
+                if (Flags.mediaComposeCompressedDefaultTransition()) {
+                    spacedBy(QuickSettingsShade.Dimensions.HorizontalPadding)
+                } else {
+                    spacedBy(dimensionResource(R.dimen.qs_tile_margin_vertical))
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.weight(1f)) { tiles() }
@@ -500,8 +786,19 @@ private fun MediaAndQqsLayout(
         }
     } else {
         Column(modifier = modifierAnimated, verticalArrangement = spacedBy(16.dp)) {
-            tiles()
-            media()
+            // ordering is null if layout mode is off
+            if (ordering != null) {
+                ordering.elements.forEach {
+                    when (it) {
+                        QsShadeComponent.MEDIA -> media()
+                        QsShadeComponent.TILES_GRID -> tiles()
+                        else -> {} // No brightness displayed
+                    }
+                }
+            } else {
+                tiles()
+                media()
+            }
         }
     }
 }
@@ -517,9 +814,7 @@ private fun ContentScope.SplitShade(
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
     jankMonitor: InteractionJankMonitor,
-    onEmptySpaceClick: (() -> Unit)?,
 ) {
-
     val lifecycleOwner = LocalLifecycleOwner.current
     val footerActionsViewModel =
         remember(lifecycleOwner, viewModel) { viewModel.getFooterActionsViewModel(lifecycleOwner) }
@@ -532,6 +827,8 @@ private fun ContentScope.SplitShade(
     val notificationStackPadding = dimensionResource(id = R.dimen.notification_side_paddings_split)
     val navBarBottomHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val qsDimensions = if (Flags.unifiedShadeDimensions()) ShadeDimens.QuickSettings else null
+    val notifsDimensions = if (Flags.unifiedShadeDimensions()) ShadeDimens.Notifications else null
     val brightnessMirrorShowing = qsContainerViewModel.brightnessSliderViewModel.showMirror
 
     val contentAlpha by
@@ -588,7 +885,9 @@ private fun ContentScope.SplitShade(
                                 translationX = viewModel.unfoldTranslationXForStartSide
                             }
                             .fillMaxSize()
-                            .padding(bottom = navBarBottomHeight)
+                            .padding(
+                                bottom = qsDimensions?.contentPaddingBottom ?: navBarBottomHeight
+                            )
                 ) {
                     if (viewModel.isQsEnabled) {
                         val sceneState =
@@ -633,9 +932,11 @@ private fun ContentScope.SplitShade(
                                         )
                                     }
 
-                                LaunchedEffectWithLifecycle(Unit) {
-                                    snapshotFlow { tileSquishiness }
-                                        .collect { viewModel.setTileSquishiness(it) }
+                                if (!TileRevealFlag.isEnabledInSingleShade) {
+                                    LaunchedEffectWithLifecycle(Unit) {
+                                        snapshotFlow { tileSquishiness }
+                                            .collect { viewModel.setTileSquishiness(it) }
+                                    }
                                 }
 
                                 Element(QS.rootElementKey, Modifier) {
@@ -657,7 +958,15 @@ private fun ContentScope.SplitShade(
                                                 QuickSettingsContent(
                                                     qsContainerViewModel,
                                                     mediaInRow = false,
-                                                    mediaSquishiness = { tileSquishiness },
+                                                    mediaSquishiness =
+                                                        if (TileRevealFlag.isEnabledInSingleShade) {
+                                                            { 1f }
+                                                        } else {
+                                                            { tileSquishiness }
+                                                        },
+                                                    // In Split Shade, the notification scrim does not
+                                                    // slide down from the top of the screen.
+                                                    enableRevealEffect = false,
                                                 )
                                             }
                                             FooterActionsWithAnimatedVisibility(
@@ -681,7 +990,12 @@ private fun ContentScope.SplitShade(
                                         Modifier.testTag("edit_mode_scene")
                                             .padding(
                                                 horizontal =
-                                                    QuickSettingsShade.Dimensions.HorizontalPadding
+                                                    qsDimensions?.contentPaddingHorizontal
+                                                        ?: dimensionResource(
+                                                            id =
+                                                                R.dimen
+                                                                    .overlay_qs_layout_horizontal_padding
+                                                        )
                                             ),
                                     )
                                 }
@@ -689,28 +1003,79 @@ private fun ContentScope.SplitShade(
                         }
                     }
                 }
+
                 ScrollingNotificationPanel(
                     tag = "$tag.Split",
                     shadeSession = shadeSession,
                     stackScrollView = notificationStackScrollView,
                     viewModel = notificationsPlaceholderViewModel,
-                    notificationRulesParentViewModel = notificationRulesParentViewModel,
                     jankMonitor = jankMonitor,
-                    stackTopPadding = notificationStackPadding,
-                    stackBottomPadding = { notificationStackPadding },
+                    stackTopPadding = {
+                        (notifsDimensions?.contentPaddingTop ?: notificationStackPadding)
+                            .roundToPx()
+                    },
+                    stackBottomPadding = {
+                        (notifsDimensions?.contentPaddingBottom ?: notificationStackPadding)
+                            .roundToPx()
+                    },
                     shouldFillMaxHeight = true,
-                    shouldPunchHoleBehindScrim = false,
                     useVerticalOverscrollEffect = false,
-                    isTransparencyEnabled = viewModel.isTransparencyEnabled,
-                    onEmptySpaceClick = onEmptySpaceClick,
                     modifier =
                         Modifier.weight(weight = 1f)
                             .fillMaxHeight()
                             .padding(
                                 end =
-                                    dimensionResource(R.dimen.notification_panel_margin_horizontal),
-                                bottom = navBarBottomHeight,
+                                    notifsDimensions
+                                        ?.margins
+                                        ?.calculateEndPadding(LocalLayoutDirection.current)
+                                        ?: dimensionResource(
+                                            id = R.dimen.notification_panel_margin_horizontal
+                                        ),
+                                bottom =
+                                    notifsDimensions?.margins?.calculateBottomPadding()
+                                        ?: navBarBottomHeight,
                             ),
+                    scrollableContent = {
+                        StackPlaceholder(
+                            tag = "$tag.Split",
+                            viewModel = notificationsPlaceholderViewModel,
+                            stackScrollView = notificationStackScrollView,
+                        )
+                    },
+                    fixedContent = {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // In Split Shade, empty shade is placed in fixed content to overlay
+                            // and center itself in the available space.
+                            if (EmptyShadeInCompose.isEnabled) {
+                                AnimatedEmptyNotificationShade(
+                                    viewModel = notificationsPlaceholderViewModel,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
+
+                            HeadsUpPlaceholder(
+                                tag = "$tag.Split",
+                                stackScrollView = notificationStackScrollView,
+                                viewModel = notificationsPlaceholderViewModel,
+                                modifier =
+                                    Modifier.padding(
+                                        top =
+                                            notifsDimensions?.contentPaddingTop
+                                                ?: notificationStackPadding
+                                    ),
+                            )
+
+                            if (NotificationRulesUi.isEnabled) {
+                                NotificationRulesEntryPoint(
+                                    notificationRulesParentViewModel =
+                                        notificationRulesParentViewModel,
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .align(alignment = Alignment.BottomStart),
+                                )
+                            }
+                        }
+                    },
                 )
             }
         }

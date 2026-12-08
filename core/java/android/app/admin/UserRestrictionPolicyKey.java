@@ -18,6 +18,7 @@ package android.app.admin;
 
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_KEY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
@@ -27,20 +28,15 @@ import android.os.Parcel;
 import java.util.Objects;
 
 /**
- * Class used to identify a policy that relates to a certain user restriction
- * (See {@link DevicePolicyManager#addUserRestriction} and
- * {@link DevicePolicyManager#addUserRestrictionGlobally}).
- *
- * @hide
+ * Class used to identify a policy that relates to a certain user restriction (See {@link
+ * DevicePolicyManager#addUserRestriction} and {@link
+ * DevicePolicyManager#addUserRestrictionGlobally}).
  */
 @SystemApi
 public final class UserRestrictionPolicyKey extends PolicyKey {
 
     private final String mRestriction;
 
-    /**
-     * @hide
-     */
     @TestApi
     public UserRestrictionPolicyKey(@NonNull String identifier, @NonNull String restriction) {
         super(identifier);
@@ -52,17 +48,13 @@ public final class UserRestrictionPolicyKey extends PolicyKey {
         this(source.readString(), source.readString());
     }
 
-    /**
-     * Returns the user restriction associated with this policy.
-     */
+    /** Returns the user restriction associated with this policy. */
     @NonNull
     public String getRestriction() {
         return mRestriction;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void writeToBundle(Bundle bundle) {
         bundle.putString(EXTRA_POLICY_KEY, getIdentifier());

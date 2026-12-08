@@ -19,6 +19,7 @@ package android.telecom;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -96,9 +97,7 @@ public final class DisconnectCause implements Parcelable {
      */
     public static final int CALL_PULLED = 12;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(SOURCE)
     @FlaggedApi(Flags.FLAG_TELECOM_RESOLVE_HIDDEN_DEPENDENCIES)
     @IntDef({
@@ -148,6 +147,13 @@ public final class DisconnectCause implements Parcelable {
      * {@link #getCode()}.
      */
     public static final String REASON_EMERGENCY_CALL_PLACED = "REASON_EMERGENCY_CALL_PLACED";
+
+    /**
+     * Reason code (returned via {@link #getReason()}), which indicates that the call was
+     * disconnected because it was marked as unwanted.
+     */
+    @FlaggedApi(android.telecom.flags.Flags.FLAG_UNWANTED_CALL_INDICATION)
+    public static final String REASON_UNWANTED = "REASON_UNWANTED";
 
     private @DisconnectCauseCode int mDisconnectCode;
     private CharSequence mDisconnectLabel;
@@ -218,8 +224,8 @@ public final class DisconnectCause implements Parcelable {
      * @param telephonyDisconnectCause The Telephony disconnect cause.
      * @param telephonyPreciseDisconnectCause The Telephony precise disconnect cause.
      * @param imsReasonInfo The relevant {@link ImsReasonInfo}, or {@code null} if not available.
-     * @hide
      */
+    @Hide
     public DisconnectCause(@DisconnectCauseCode int code, @Nullable CharSequence label,
             @Nullable CharSequence description, @Nullable String reason,
             int toneToPlay, @Annotation.DisconnectCauses int telephonyDisconnectCause,
@@ -286,7 +292,6 @@ public final class DisconnectCause implements Parcelable {
      * used internally by Telecom for providing extra debug information from Telephony.
      *
      * @return The disconnect cause.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_TELECOM_RESOLVE_HIDDEN_DEPENDENCIES)
@@ -299,7 +304,6 @@ public final class DisconnectCause implements Parcelable {
      * only used internally by Telecom for providing extra debug information from Telephony.
      *
      * @return The precise disconnect cause.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_TELECOM_RESOLVE_HIDDEN_DEPENDENCIES)
@@ -312,7 +316,6 @@ public final class DisconnectCause implements Parcelable {
      * only used internally by Telecom for providing extra debug information from Telephony.
      *
      * @return The {@link ImsReasonInfo} or {@code null} if not known.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_TELECOM_RESOLVE_HIDDEN_DEPENDENCIES)
@@ -329,9 +332,6 @@ public final class DisconnectCause implements Parcelable {
         return mToneToPlay;
     }
 
-    /**
-     * @hide
-     */
     /* TODO: b/478043076 - Remove SuppressLint once the API is finalized.
      * And update the SDK check to the final version number.
      */
@@ -518,40 +518,25 @@ public final class DisconnectCause implements Parcelable {
      * Converts a disconnect code to a human readable string.
      * @param code the code
      * @return the string representation of the code
-     * @hide
      */
+    @Hide
     public static String disconnectCodeToString(int code) {
-        switch (code) {
-            case UNKNOWN:
-                return "UNKNOWN";
-            case ERROR:
-                return "ERROR";
-            case LOCAL:
-                return "LOCAL";
-            case REMOTE:
-                return "REMOTE";
-
-            case CANCELED:
-                return "CANCELED";
-            case MISSED:
-                return "MISSED";
-            case REJECTED:
-                return "REJECTED";
-            case BUSY:
-                return "BUSY";
-            case RESTRICTED:
-                return "RESTRICTED";
-            case OTHER:
-                return "OTHER";
-            case CONNECTION_MANAGER_NOT_SUPPORTED:
-                return "CONNECTION_MANAGER_NOT_SUPPORTED";
-            case CALL_PULLED:
-                return "CALL_PULLED";
-            case ANSWERED_ELSEWHERE:
-                return "ANSWERED_ELSEWHERE";
-            default:
-                return ("invalid code: " + code);
-        }
+        return switch (code) {
+            case UNKNOWN -> "UNKNOWN";
+            case ERROR -> "ERROR";
+            case LOCAL -> "LOCAL";
+            case REMOTE -> "REMOTE";
+            case CANCELED -> "CANCELED";
+            case MISSED -> "MISSED";
+            case REJECTED -> "REJECTED";
+            case BUSY -> "BUSY";
+            case RESTRICTED -> "RESTRICTED";
+            case OTHER -> "OTHER";
+            case CONNECTION_MANAGER_NOT_SUPPORTED -> "CONNECTION_MANAGER_NOT_SUPPORTED";
+            case CALL_PULLED -> "CALL_PULLED";
+            case ANSWERED_ELSEWHERE -> "ANSWERED_ELSEWHERE";
+            default -> "invalid code: " + code;
+        };
     }
 
     @Override

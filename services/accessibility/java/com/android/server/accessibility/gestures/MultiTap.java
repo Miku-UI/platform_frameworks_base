@@ -16,6 +16,7 @@
 
 package com.android.server.accessibility.gestures;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.os.Handler;
 import android.view.MotionEvent;
@@ -24,8 +25,8 @@ import android.view.ViewConfiguration;
 /**
  * This class matches multi-tap gestures. The number of taps for each instance is specified in the
  * constructor.
- * @hide
  */
+@Hide
 public class MultiTap extends GestureMatcher {
 
     // Maximum reasonable number of taps.
@@ -40,6 +41,7 @@ public class MultiTap extends GestureMatcher {
     int mCurrentTaps;
     float mBaseX;
     float mBaseY;
+    boolean mCancelOnExtraTap;
 
     public MultiTap(Context context, int taps, int gesture,
             GestureMatcher.StateChangeListener listener) {
@@ -49,12 +51,18 @@ public class MultiTap extends GestureMatcher {
 
     public MultiTap(Context context, int taps, int gesture, int multiTapTimeout,
             GestureMatcher.StateChangeListener listener) {
+        this(context, taps, gesture, multiTapTimeout, /* cancelOnExtraTap= */ false, listener);
+    }
+
+    public MultiTap(Context context, int taps, int gesture, int multiTapTimeout,
+            boolean cancelOnExtraTap, GestureMatcher.StateChangeListener listener) {
         super(gesture, new Handler(context.getMainLooper()), listener);
         mTargetTaps = taps;
         mDoubleTapTimeout = multiTapTimeout;
         mDoubleTapSlop = ViewConfiguration.get(context).getScaledDoubleTapSlop();
         mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         mTapTimeout = ViewConfiguration.getTapTimeout();
+        mCancelOnExtraTap = cancelOnExtraTap;
         clear();
     }
 
@@ -68,6 +76,13 @@ public class MultiTap extends GestureMatcher {
 
     @Override
     protected void onDown(MotionEvent event, MotionEvent rawEvent, int policyFlags) {
+        if (mCancelOnExtraTap) {
+            // Cancel the gesture if an extra down event is detected within the timeout.
+            if (mCurrentTaps == mTargetTaps) {
+                cancelGesture(event, rawEvent, policyFlags);
+                return;
+            }
+        }
         cancelAfterTapTimeout(event, rawEvent, policyFlags);
         if (Float.isNaN(mBaseX) && Float.isNaN(mBaseY)) {
             mBaseX = event.getX();
@@ -96,12 +111,17 @@ public class MultiTap extends GestureMatcher {
         if (getState() == STATE_GESTURE_STARTED || getState() == STATE_CLEAR) {
             mCurrentTaps++;
             if (mCurrentTaps == mTargetTaps) {
-                // Done.
-                completeGesture(event, rawEvent, policyFlags);
+                if (mCancelOnExtraTap) {
+                    // Wait for the timeout to verify no extra taps.
+                    completeAfter(mDoubleTapTimeout, event, rawEvent, policyFlags);
+                } else {
+                    // Complete the gesture immediately.
+                    completeGesture(event, rawEvent, policyFlags);
+                }
                 return;
             }
             // Needs more taps.
-            cancelAfterDoubleTapTimeout(event, rawEvent, policyFlags);
+            cancelAfter(mDoubleTapTimeout, event, rawEvent, policyFlags);
         } else {
             // Either too many taps or nonsensical event stream.
             cancelGesture(event, rawEvent, policyFlags);

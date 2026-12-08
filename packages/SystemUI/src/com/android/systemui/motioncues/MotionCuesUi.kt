@@ -18,6 +18,7 @@ package com.android.systemui.motioncues
 
 import android.annotation.MainThread;
 import android.annotation.SuppressLint
+import android.app.Flags
 import android.app.motioncues.MotionCuesVisualStyle
 import android.app.motioncues.MotionCuesSettings
 import android.content.ComponentCallbacks
@@ -76,6 +77,7 @@ class MotionCuesUi(
 
     @GuardedBy("lock")
     private val motionCues = mutableListOf<MotionCue>()
+    @Volatile
     var isStarted: Boolean = false
         private set
     private var overlayView: OverlayView? = null
@@ -102,7 +104,9 @@ class MotionCuesUi(
         this.userId = userId
         this.clientPackageName = clientPackageName
         updateScreenDimensions()
-        makeOverlayView()
+        if (!Flags.motionCuesInitFix()) {
+            makeOverlayView()
+        }
         makeBubbles()
         lastConfiguration = Configuration(context.resources.configuration)
         configurationController.addCallback(this)
@@ -172,7 +176,15 @@ class MotionCuesUi(
                 bubbleShapeResId = 0
             }
         }
-        overlayView?.postInvalidate()
+        if (Flags.motionCuesInitFix()) {
+            if (overlayView == null) {
+                makeOverlayView()
+            } else {
+                overlayView?.postInvalidate()
+            }
+        } else {
+            overlayView?.postInvalidate()
+        }
     }
 
     private fun loadDrawableFromClient(drawableResId: Int): Drawable? {
@@ -283,7 +295,6 @@ class MotionCuesUi(
             PixelFormat.TRANSPARENT
         ).apply {
             setTrustedOverlay()
-            alpha = OVERLAY_WINDOW_ALPHA
             gravity = Gravity.TOP or Gravity.START
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -344,14 +355,27 @@ class MotionCuesUi(
     override fun onConfigChanged(newConfig: Configuration?) {
         if (newConfig == null) return
 
-        if (lastConfiguration.orientation != newConfig.orientation ||
-            lastConfiguration.screenLayout != newConfig.screenLayout
-        ) {
+        val orientationChanged = newConfig.orientation != Configuration.ORIENTATION_UNDEFINED &&
+                lastConfiguration.orientation != newConfig.orientation
+        val screenLayoutChanged = newConfig.screenLayout != Configuration.SCREENLAYOUT_UNDEFINED &&
+                lastConfiguration.screenLayout != newConfig.screenLayout
+
+        if (orientationChanged || screenLayoutChanged) {
             if (isStarted) {
                 Log.i(TAG, "Recreating overlay due to orientation/layout change.")
-                stopDrawingAndRemoveView()
                 updateScreenDimensions()
-                makeOverlayView()
+                if (Flags.motionCuesInitFix()) {
+                    // If the overlay wasn't created, we don't want to re-create it until updateVisualStyle
+                    // is called, otherwise we'll have a default overlay for a brief moment.
+                    val isOverlayCreated = overlayView != null
+                    stopDrawingAndRemoveView()
+                    if (isOverlayCreated) {
+                        makeOverlayView()
+                    }
+                } else {
+                    stopDrawingAndRemoveView()
+                    makeOverlayView()
+                }
                 makeBubbles()
             }
         }
@@ -417,10 +441,6 @@ class MotionCuesUi(
 
     companion object {
         private const val TAG = "MotionCuesUi"
-        // In sdk = 31, touches are blocked as part of anything above 0.8
-        // alpha. To resolve this, we need to ensure we're below that threshold. See ag/17071470 for
-        // more info.
-        const val OVERLAY_WINDOW_ALPHA = 0.8f
         const val EDGE_SHRINK_THRESHOLD = 50
         private const val DRAW_FPS = 30L
         private const val DEFAULT_BUBBLE_COLOR = Color.GRAY

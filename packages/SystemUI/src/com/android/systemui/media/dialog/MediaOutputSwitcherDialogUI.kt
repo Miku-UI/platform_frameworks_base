@@ -21,6 +21,7 @@ import android.os.UserHandle
 import android.text.TextUtils
 import android.util.Log
 import com.android.systemui.CoreStartable
+import com.android.systemui.Flags
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.CommandQueue
 import javax.inject.Inject
@@ -32,6 +33,7 @@ class MediaOutputSwitcherDialogUI
 constructor(
     private val mCommandQueue: CommandQueue,
     private val mMediaOutputDialogManager: MediaOutputDialogManager,
+    private val focusedDisplayContext: FocusedDisplayContext,
 ) : CoreStartable, CommandQueue.Callbacks {
 
     override fun start() {
@@ -45,12 +47,19 @@ constructor(
         sessionToken: MediaSession.Token?,
     ) {
         if (!TextUtils.isEmpty(packageName)) {
+            val displayContext =
+                if (Flags.mediaOutputDialogUseDisplayContext()) {
+                    focusedDisplayContext.getDisplayContext()
+                } else {
+                    null
+                }
+
             mMediaOutputDialogManager.createAndShow(
-                packageName,
-                aboveStatusBar = false,
-                view = null,
                 userHandle,
-                sessionToken,
+                packageName,
+                dialogContext = displayContext,
+                view = null,
+                token = sessionToken,
             )
         } else {
             Log.e(TAG, "Unable to launch media output dialog. Package name is empty.")

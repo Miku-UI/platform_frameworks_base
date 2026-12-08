@@ -41,12 +41,7 @@ flag {
   is_exported: true
 }
 
-flag {
-  name: "hdr_10bit_plus"
-  namespace: "core_graphics"
-  description: "Use 10101010 and FP16 formats for HDR-UI when available"
-  bug: "284159488"
-}
+
 
 flag {
   name: "gainmap_animations"
@@ -65,10 +60,11 @@ flag {
 }
 
 flag {
-  name: "clip_surfaceviews"
+  name: "runtime_shader_copy_constructor"
+  is_exported: true
   namespace: "core_graphics"
-  description: "Clip z-above surfaceviews to global clip rect"
-  bug: "298621623"
+  description: "API to copy a RuntimeShader sharing the SkRuntimeEffect"
+  bug: "526766198"
 }
 
 flag {
@@ -117,15 +113,6 @@ flag {
   bug: "347911216"
 }
 
-flag {
-  name: "resample_gainmap_regions"
-  namespace: "core_graphics"
-  description: "Resample gainmaps when decoding regions, to improve visual quality"
-  bug: "352847821"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
 
 flag {
   name: "iso_gainmap_apis"
@@ -187,12 +174,6 @@ flag {
   is_exported: true
 }
 
-flag {
-  name: "animated_image_frame_rate_hint"
-  namespace: "core_graphics"
-  description: "Enables AnimatedImageDrawable to send frame rate hints to its callback for power savings."
-  bug: "454016825"
-}
 
 flag {
   name: "image_decoder_default_listener"
@@ -208,16 +189,6 @@ flag {
   is_exported: true
   description: "Set a memory allocation limit for ImageDecoder"
   bug: "473563356"
-}
-
-flag {
-  name: "edt_gradient_detection"
-  namespace: "accessibility"
-  description: "Add detection for the gradient lightness to improve the decision in expanded Dark theme"
-  bug: "418004794"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
 }
 
 flag {
@@ -239,3 +210,131 @@ flag {
     purpose: PURPOSE_BUGFIX
   }
 }
+
+flag {
+  name: "perfetto_tracking_dedupe_ashmem_bitmaps_v2"
+  namespace: "system_performance"
+  description: "Deduplicate ashmem-backed bitmap memory tracking within a process."
+  bug: "494534833"
+}
+
+flag {
+  name: "bigger_shader_cache"
+  namespace: "core_graphics"
+  description: "Increase shader cache limits"
+  bug: "481830976"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "rotated_clip_workaround_surfaceviews"
+  namespace: "core_graphics"
+  description: "Workaround for clipping rotated surfaceviews"
+  bug: "517486660"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "enable_rust_png"
+  namespace: "core_graphics"
+  description: "Enable the Rust-based PNG codec implementation."
+  bug: "508608912"
+}
+
+flag {
+  name: "image_decoder_sandbox"
+  namespace: "core_graphics"
+  is_exported: true
+  description: "Enable sandboxing image decode requests"
+  bug: "465817392"
+}
+
+flag {
+  name: "ripple_drawable_hw_accel_mask"
+  namespace: "core_graphics"
+  description: "Use hardware accelerated canvas for RippleDrawable mask when Picture requires it"
+  bug: "267286561"
+}
+
+flag {
+  name: "set_backdrop_render_effect_api"
+  namespace: "core_graphics"
+  is_exported: true
+  description: "Enables setBackdropRenderEffect API"
+  bug: "424498240"
+}
+
+flag {
+  name: "wrap_hardware_buffer_no_density"
+  namespace: "core_graphics"
+  description: "Set density of wrapHardwareBuffer Bitmaps to DENSITY_NONE"
+  bug: "422364846"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "textureview_scale_modes"
+  namespace: "core_graphics"
+  description: "Support scale modes (crop and no-scale-crop) in TextureView"
+  bug: "490297252"
+}
+
+flag {
+  name: "vulkan_default_and_fallback"
+  namespace: "core_graphics"
+  description: "Enables Vulkan by default and falls back to GL or multi-device Vulkan depending on queue count."
+  bug: "373637160"
+}
+
+flag {
+  name: "cleanup_unused_contexts"
+  namespace: "core_graphics"
+  description: "Release unused GL/Vulkan contexts when idle, including for hardware bitmap uploads and preloaded contexts."
+  bug: "495619960"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "image_decoder_fadvise_dontneed"
+  namespace: "system_performance"
+  description: "Advise POSIX_FADV_DONTNEED on file descriptors when closing ImageDecoder to avoid pagecache thrashing."
+  bug: "546510731"
+}
+
+flag {
+  name: "wide_color_gamut_by_default"
+  namespace: "core_graphics"
+  description: "Streamline ViewRootImpl and HardwareRenderer color mode policy and allow wide color gamut by default on supported devices"
+  bug: "544887353"
+}
+
+flag {
+  name: "native_paint_auxiliary_effects"
+  is_fixed_read_only: true
+  namespace: "core_graphics"
+  description: "Use native HWUI wrapper objects for Shader, PathEffect, and MaskFilter instead of raw Skia pointers"
+  bug: "358126864"
+}
+
+flag {
+  name: "adpf_hwui_timeline"
+  namespace: "core_graphics"
+  description: "Enables ADPF Timeline API surface and timing telemetry in HWUI"
+  bug: "360908317"
+}
+
+flag {
+  name: "progressive_blur_api"
+  namespace: "core_graphics"
+  description: "Enable progressive blur API"
+  bug: "460491323"
+}
+

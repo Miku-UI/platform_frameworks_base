@@ -57,17 +57,20 @@ android_robolectric_test {
         "androidx.test.ext.junit",
         "device_policy_aconfig_flags_lib",
         "flag-junit",
+        "kotlin-reflect",
         "kotlinx_coroutines_test",
         "mockito-robolectric-prebuilt", // mockito deps order matters
         "mockito-kotlin2",
         "settingslib_illustrationpreference_flags_lib",
-        "settingslib_media_flags_lib",
         "testng", // TODO: remove once JUnit on Android provides assertThrows
         "truth-liteproto-extension",
     ],
     java_resource_dirs: ["config"],
     instrumentation_for: "SettingsLibShell",
     coverage_libs: ["SettingsLib"],
+    libs: [
+        "framework-bluetooth.stubs.system",
+    ],
     test_options: {
         timeout: 36000,
     },

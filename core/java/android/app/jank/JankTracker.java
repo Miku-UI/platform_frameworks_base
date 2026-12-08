@@ -17,6 +17,7 @@
 package android.app.jank;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -39,9 +40,8 @@ import java.util.List;
  * This class is responsible for registering callbacks that will receive JankData batches.
  * It handles managing the background thread that JankData will be processed on. As well as acting
  * as an intermediary between widgets and the state tracker, routing state changes to the tracker.
- *
- * @hide
  */
+@Hide
 @FlaggedApi(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
 public class JankTracker {
     public static final String NAMESPACE_SYSTEM_PERFORMANCE = "system_performance";
@@ -139,9 +139,9 @@ public class JankTracker {
 
     // TODO remove this once the viewroot_choreographer bugfix has been rolled out. b/399724640
     public JankTracker(Choreographer choreographer, View decorView) {
-        mStateTracker = new StateTracker(choreographer);
-        mJankDataProcessor = new JankDataProcessor(mStateTracker);
         mDecorView = decorView;
+        mStateTracker = new StateTracker(choreographer, getLayerId());
+        mJankDataProcessor = new JankDataProcessor(mStateTracker);
         mHandlerThread.start();
         mComponentsReady = true;
         registerWindowListeners();
@@ -251,6 +251,16 @@ public class JankTracker {
         mTrackingEnabled = false;
         removeActivityFromStateTracking();
         unregisterForJankData();
+
+        // Jank tracking is disabled when an activity is paused/stopped, any pending stats should
+        // be flushed.
+        if (Flags.flushPendingStats()) {
+            getHandler().post(() -> {
+                if (mJankDataProcessor != null) {
+                    mJankDataProcessor.logMetricCounts();
+                }
+            });
+        }
     }
 
     /**
@@ -394,7 +404,9 @@ public class JankTracker {
         }
 
         if (mStateTracker == null) {
-            mStateTracker = new StateTracker(viewRoot.getChoreographer());
+            mStateTracker = new StateTracker(viewRoot.getChoreographer(), getLayerId());
+        } else {
+            mStateTracker.setLayerId(getLayerId());
         }
 
         if (mJankDataProcessor == null) {
@@ -404,5 +416,23 @@ public class JankTracker {
         mComponentsReady = true;
         addActivityToStateTracking();
         registerForJankData();
+    }
+
+    /**
+     * Returns current layer ID (which can change if the view gets re-attached from window to
+     * window).
+     *
+     * @return layerId or {@link SurfaceControl#INVALID_LAYER_ID} if unknown.
+     */
+    private int getLayerId() {
+        ViewRootImpl viewRootImpl = mDecorView.getViewRootImpl();
+        if (viewRootImpl != null) {
+            SurfaceControl surfaceControl = viewRootImpl.getSurfaceControl();
+            if (surfaceControl.isValid()) {
+                return surfaceControl.getLayerId();
+            }
+        }
+
+        return SurfaceControl.INVALID_LAYER_ID;
     }
 }

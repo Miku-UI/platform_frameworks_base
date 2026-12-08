@@ -20,9 +20,11 @@ import static android.app.Flags.systemTermsOfAddressEnabled;
 
 import static com.android.server.grammaticalinflection.GrammaticalInflectionUtils.checkSystemGrammaticalGenderPermission;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
+import android.app.backup.BackupRestoreEventLogger;
 import android.app.GrammaticalInflectionManager;
 import android.app.IGrammaticalInflectionManager;
 import android.content.AttributionSource;
@@ -98,8 +100,8 @@ public class GrammaticalInflectionService extends SystemService {
      * </p>
      *
      * @param context The system server context.
-     * @hide
      */
+    @Hide
     public GrammaticalInflectionService(Context context) {
         super(context);
         mContext = context;
@@ -123,6 +125,16 @@ public class GrammaticalInflectionService extends SystemService {
         @Override
         public void setRequestedApplicationGrammaticalGender(
                 String appPackageName, int userId, int gender) {
+            final int callingUid = Binder.getCallingUid();
+            userId = ActivityManager.handleIncomingUser(Binder.getCallingPid(),
+                    callingUid, userId, false, false, "setRequestedApplicationGrammaticalGender",
+                    null);
+            if (mPackageManagerInternal.getPackageUid(appPackageName, 0, userId) != callingUid) {
+                throw new SecurityException("Caller does not own " + appPackageName);
+            }
+            if (!GrammaticalInflectionManager.VALID_GRAMMATICAL_GENDER_VALUES.contains(gender)) {
+                throw new IllegalArgumentException("Unknown grammatical gender");
+            }
             GrammaticalInflectionService.this.setRequestedApplicationGrammaticalGender(
                     appPackageName, userId, gender);
         }
@@ -178,14 +190,16 @@ public class GrammaticalInflectionService extends SystemService {
 
         @Override
         @Nullable
-        public byte[] getSystemBackupPayload(int userId) {
+        public byte[] getSystemBackupPayload(int userId,
+                @Nullable BackupRestoreEventLogger logger) {
             enforceCallerPermissions();
-            return mBackupHelper.getSystemBackupPayload(userId);
+            return mBackupHelper.getSystemBackupPayload(userId, logger);
         }
 
         @Override
-        public void applyRestoredSystemPayload(byte[] payload, int userId) {
-            mBackupHelper.applyRestoredSystemPayload(payload, userId);
+        public void applyRestoredSystemPayload(byte[] payload, int userId,
+                @Nullable BackupRestoreEventLogger logger) {
+            mBackupHelper.applyRestoredSystemPayload(payload, userId, logger);
         }
 
         @Override
@@ -276,7 +290,7 @@ public class GrammaticalInflectionService extends SystemService {
 
             // TODO(b/356895553): Don't allow profiles and background user to change system
             //  grammaticalinflection
-            if (UserManager.isVisibleBackgroundUsersEnabled()
+            if (UserManager.isVisibleBackgroundFullUsersEnabled()
                     && mContext.getPackageManager().hasSystemFeature(
                     PackageManager.FEATURE_AUTOMOTIVE)) {
                 // The check is added only for automotive devices. On automotive devices, it is

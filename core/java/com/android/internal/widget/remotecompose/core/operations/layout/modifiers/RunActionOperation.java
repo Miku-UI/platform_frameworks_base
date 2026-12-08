@@ -18,12 +18,14 @@ package com.android.internal.widget.remotecompose.core.operations.layout.modifie
 import android.annotation.NonNull;
 
 import com.android.internal.widget.remotecompose.core.CoreDocument;
+import com.android.internal.widget.remotecompose.core.Limits;
 import com.android.internal.widget.remotecompose.core.Operation;
 import com.android.internal.widget.remotecompose.core.Operations;
 import com.android.internal.widget.remotecompose.core.PaintContext;
 import com.android.internal.widget.remotecompose.core.PaintOperation;
 import com.android.internal.widget.remotecompose.core.WireBuffer;
 import com.android.internal.widget.remotecompose.core.documentation.DocumentationBuilder;
+import com.android.internal.widget.remotecompose.core.operations.ComponentData;
 import com.android.internal.widget.remotecompose.core.operations.layout.ActionOperation;
 import com.android.internal.widget.remotecompose.core.operations.layout.Component;
 import com.android.internal.widget.remotecompose.core.operations.layout.Container;
@@ -33,7 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Contains actions and immediately runs them */
-public class RunActionOperation extends PaintOperation implements Container {
+public class RunActionOperation extends PaintOperation implements Container, ComponentData {
     private static final int OP_CODE = Operations.RUN_ACTION;
     private static final String CLASS_NAME = "RunActionOperation";
 
@@ -81,6 +83,16 @@ public class RunActionOperation extends PaintOperation implements Container {
             return;
         }
         for (Operation op : getList()) {
+
+            if (!Limits.ENABLE_RUN_ACTION_HOST_ACTIONS) {
+                if (op instanceof HostActionMetadataOperation
+                        || op instanceof HostNamedActionOperation
+                        || op instanceof HostActionOperation) {
+                    System.err.println("HostAction not allowed in a RunAction");
+                    continue; // you cannot run host actions in RunActionOperation
+                }
+            }
+
             if (op instanceof ActionOperation) {
                 ActionOperation actionOperation = (ActionOperation) op;
                 actionOperation.runAction(context.getContext(), document, component, 0f, 0f);

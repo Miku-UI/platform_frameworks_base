@@ -16,15 +16,14 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcel;
 
 import java.util.Objects;
 
-/**
- * @hide
- */
+@Hide
 public final class StringPolicyValue extends PolicyValue<String> {
 
     public static @Nullable StringPolicyValue createIfNotNullOrEmpty(@Nullable CharSequence value) {
@@ -72,7 +71,8 @@ public final class StringPolicyValue extends PolicyValue<String> {
     }
 
     @NonNull
-    public static final Creator<StringPolicyValue> CREATOR = new Creator<StringPolicyValue>() {
+    public static final Creator<StringPolicyValue> CREATOR =
+            new Creator<StringPolicyValue>() {
                 @Override
                 public StringPolicyValue createFromParcel(Parcel source) {
                     return new StringPolicyValue(source);

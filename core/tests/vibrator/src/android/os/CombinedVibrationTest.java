@@ -23,8 +23,13 @@ import static junit.framework.Assert.assertTrue;
 import static org.testng.Assert.assertThrows;
 
 import android.hardware.vibrator.IVibrator;
+import android.os.PersistableBundle;
+import android.os.vibrator.Flags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -33,9 +38,42 @@ import java.util.ArrayList;
 
 @RunWith(JUnit4.class)
 public class CombinedVibrationTest {
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     private static final VibrationEffect VALID_EFFECT = VibrationEffect.createOneShot(10, 255);
     private static final VibrationEffect INVALID_EFFECT = new VibrationEffect.Composed(
             new ArrayList<>(), 0);
+
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPOSITION_API)
+    public void testCombineAnchoredEffects() {
+        VibrationEffect anchoredEffect = new VibrationEffect.Builder()
+                .addPreset(
+                        0, VibrationEffect.Preset.create(VibrationEffect.Preset.PRESET_CLICK, 1f))
+                .build();
+        VibrationEffect nonAnchoredEffect = VibrationEffect.createOneShot(10, 255);
+
+        // Success: both non-anchored
+        CombinedVibration.startParallel()
+                .addVibrator(0, nonAnchoredEffect)
+                .addVibrator(1, nonAnchoredEffect)
+                .combine();
+
+        // Success: both anchored
+        CombinedVibration.startParallel()
+                .addVibrator(0, anchoredEffect)
+                .addVibrator(1, anchoredEffect)
+                .combine();
+
+        // Failure: mix of anchored and non-anchored
+        assertThrows(IllegalStateException.class,
+                () -> CombinedVibration.startParallel()
+                        .addVibrator(0, anchoredEffect)
+                        .addVibrator(1, nonAnchoredEffect)
+                        .combine());
+    }
 
     @Test
     public void testValidateMono() {
@@ -299,6 +337,46 @@ public class CombinedVibrationTest {
     }
 
     @Test
+    public void testSerializationDefaultMono() {
+        CombinedVibration original = CombinedVibration.createDefault(VALID_EFFECT);
+
+        Parcel parcel = Parcel.obtain();
+        original.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        CombinedVibration restored = CombinedVibration.CREATOR.createFromParcel(parcel);
+        assertEquals(original, restored);
+    }
+
+    @Test
+    public void testSerializationStereo_duplicateVibratorId_throwsBadParcelableException() {
+        Parcel parcel = Parcel.obtain();
+        parcel.writeInt(2); // PARCEL_TOKEN_STEREO
+        parcel.writeInt(2); // size
+        parcel.writeInt(0); // vibratorId 0
+        VALID_EFFECT.writeToParcel(parcel, 0);
+        parcel.writeInt(0); // duplicate vibratorId 0
+        VALID_EFFECT.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+
+        assertThrows(BadParcelableException.class,
+                () -> CombinedVibration.CREATOR.createFromParcel(parcel));
+    }
+
+    @Test
+    public void testSerializationLegacyMonoWithoutBoolean() {
+        Parcel parcel = Parcel.obtain();
+        parcel.writeInt(1); // PARCEL_TOKEN_MONO
+        VALID_EFFECT.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+
+        CombinedVibration restored = CombinedVibration.CREATOR.createFromParcel(parcel);
+        assertTrue(restored instanceof CombinedVibration.Mono);
+        CombinedVibration.Mono mono = (CombinedVibration.Mono) restored;
+        assertFalse(mono.isDefaultVibratorTarget());
+        assertEquals(VALID_EFFECT, mono.getEffect());
+    }
+
+    @Test
     public void testSerializationStereo() {
         CombinedVibration original = CombinedVibration.startParallel()
                 .addVibrator(0, VibrationEffect.get(VibrationEffect.EFFECT_CLICK))
@@ -310,5 +388,22 @@ public class CombinedVibrationTest {
         parcel.setDataPosition(0);
         CombinedVibration restored = CombinedVibration.CREATOR.createFromParcel(parcel);
         assertEquals(original, restored);
+    }
+
+  @Test
+    public void testHasVendorEffects() {
+        assertFalse(CombinedVibration.createDefault(
+                VibrationEffect.get(VibrationEffect.EFFECT_CLICK)).hasVendorEffects());
+
+        PersistableBundle vendorData = new PersistableBundle();
+        vendorData.putString("String", "test");
+        assertTrue(CombinedVibration.startParallel()
+                .addVibrator(1, new VibrationEffect.VendorEffect(
+                        /* vendorData = */ vendorData,
+                        /* effectStrength= */ 1,
+                        /* scale = */ 1,
+                        /* adaptiveScale = */ 1))
+                .combine()
+                .hasVendorEffects());
     }
 }

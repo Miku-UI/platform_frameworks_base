@@ -16,6 +16,7 @@
 
 package com.android.systemui.screenrecord
 
+import android.app.Service
 import com.android.systemui.CoreStartable
 import com.android.systemui.Flags
 import com.android.systemui.broadcast.BroadcastDispatcher
@@ -44,11 +45,10 @@ import com.android.systemui.res.R
 import com.android.systemui.screencapture.data.repository.ScreenCaptureDeviceStateRepository
 import com.android.systemui.screencapture.data.repository.ScreenCaptureDeviceStateRepositoryImpl
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
-import com.android.systemui.screenrecord.data.repository.LegacyScreenRecordingStartStopRepository
 import com.android.systemui.screenrecord.data.repository.ScreenRecordRepository
 import com.android.systemui.screenrecord.data.repository.ScreenRecordRepositoryImpl
 import com.android.systemui.screenrecord.data.repository.ScreenRecordingServiceRepository
-import com.android.systemui.screenrecord.data.repository.ScreenRecordingStartStopRepository
+import com.android.systemui.screenrecord.service.ScreenRecordingControlService
 import com.android.systemui.settings.UserTracker
 import dagger.Binds
 import dagger.Lazy
@@ -86,6 +86,11 @@ interface ScreenRecordModule {
         impl: ScreenCaptureDeviceStateRepositoryImpl
     ): ScreenCaptureDeviceStateRepository
 
+    @Binds
+    @IntoMap
+    @ClassKey(ScreenRecordingControlService::class)
+    fun bindScreenRecordingControlService(service: ScreenRecordingControlService): Service
+
     companion object {
         private const val SCREEN_RECORD_TILE_SPEC = "screenrecord"
 
@@ -122,30 +127,23 @@ interface ScreenRecordModule {
         }
 
         @Provides
-        @SysUISingleton
-        fun provideScreenRecordingStartStopRepository(
-            legacyScreenRecordingStartStopRepository:
-                Lazy<LegacyScreenRecordingStartStopRepository>,
-            screenRecordingServiceRepository: Lazy<ScreenRecordingServiceRepository>,
-        ): ScreenRecordingStartStopRepository {
-            return if (Flags.thinScreenRecordingService()) {
-                    screenRecordingServiceRepository
-                } else {
-                    legacyScreenRecordingStartStopRepository
-                }
-                .get()
-        }
-
-        @Provides
         @IntoMap
         @StringKey(SCREEN_RECORD_TILE_SPEC)
-        fun provideScreenRecordTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+        fun provideScreenRecordTileConfig(
+            uiEventLogger: QsEventLogger,
+            featuresInteractor: ScreenCaptureRecordFeaturesInteractor,
+        ): QSTileConfig =
             QSTileConfig(
                 tileSpec = TileSpec.create(SCREEN_RECORD_TILE_SPEC),
                 uiConfig =
                     QSTileUIConfig.Resource(
                         iconRes = R.drawable.qs_screen_record_icon_off,
-                        labelRes = R.string.quick_settings_screen_record_label,
+                        labelRes =
+                            if (featuresInteractor.isLargeScreen) {
+                                R.string.quick_settings_screen_capture_label
+                            } else {
+                                R.string.quick_settings_screen_record_label
+                            },
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.DISPLAY,

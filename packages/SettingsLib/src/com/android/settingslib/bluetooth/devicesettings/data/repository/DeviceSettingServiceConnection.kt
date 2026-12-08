@@ -108,7 +108,7 @@ class DeviceSettingServiceConnection(
         }
     }
 
-    private var isServiceEnabled =
+    private val isServiceEnabled =
         coroutineScope.async(backgroundCoroutineContext, start = CoroutineStart.LAZY) {
             val states =
                 getSettingsProviderServices(includeOptional = false)?.values ?: return@async false
@@ -141,7 +141,7 @@ class DeviceSettingServiceConnection(
                 .firstOrNull() ?: false
         }
 
-    private var config =
+    private val config =
         coroutineScope.async(backgroundCoroutineContext, start = CoroutineStart.LAZY) {
             val intent =
                 tryGetEndpointFromMetadata(cachedDevice)?.toIntent()
@@ -217,6 +217,9 @@ class DeviceSettingServiceConnection(
         } catch (e: RemoteException) {
             Log.i(TAG, "Fail to get config", e)
             continuation.resume(null)
+        } catch (e: SecurityException) {
+            Log.i(TAG, "Fail to get config due to security violation", e)
+            continuation.resume(null)
         }
     }
 
@@ -267,7 +270,9 @@ class DeviceSettingServiceConnection(
 
     /** Gets the device settings with the ID for the device. */
     fun getDeviceSetting(@DeviceSettingId deviceSettingId: Int): Flow<DeviceSetting?> =
-        settingIdToItemMapping.map { it[deviceSettingId] }
+        settingIdToItemMapping.map {
+            it[deviceSettingId]
+        }
 
     /** Updates the device setting state for the device. */
     suspend fun updateDeviceSettings(
@@ -304,7 +309,7 @@ class DeviceSettingServiceConnection(
 
     private suspend fun readConfig(): DeviceSettingsConfig? = config.await()
 
-    private var settingsProviderServices =
+    private val settingsProviderServices =
         coroutineScope.async(backgroundCoroutineContext, start = CoroutineStart.LAZY) {
             distinctEndPoints()
                 ?.mapNotNull { endpoint ->

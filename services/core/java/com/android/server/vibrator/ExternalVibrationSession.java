@@ -51,11 +51,16 @@ final class ExternalVibrationSession extends Vibration
 
     ExternalVibrationSession(ExternalVibration externalVibration,
             VibratorManagerHooks managerHooks) {
+        this(externalVibration, managerHooks, new VibrationClock.Default());
+    }
+
+    ExternalVibrationSession(ExternalVibration externalVibration,
+            VibratorManagerHooks managerHooks, VibrationClock clock) {
         super(new CallerInfo(
                 externalVibration.getVibrationAttributes(), externalVibration.getUid(),
                 // TODO(b/249785241): Find a way to link ExternalVibration to a VirtualDevice
                 // instead of using DEVICE_ID_INVALID here and relying on the UID checks.
-                Context.DEVICE_ID_INVALID, externalVibration.getPackage(), null));
+                Context.DEVICE_ID_INVALID, externalVibration.getPackage(), null), clock);
         mExternalVibration = externalVibration;
         mManagerHooks = managerHooks;
     }
@@ -175,6 +180,14 @@ final class ExternalVibrationSession extends Vibration
         mScale.scaleFactor = scaler.getScaleFactor(usage, /* isExternalVibration= */ true);
         mScale.adaptiveHapticsScale = scaler.getAdaptiveHapticsScale(usage);
         stats.reportAdaptiveScale(mScale.adaptiveHapticsScale);
+    }
+
+    boolean mute() {
+        return mExternalVibration.mute();
+    }
+
+    boolean unmute() {
+        return mExternalVibration.unmute();
     }
 
     @Override

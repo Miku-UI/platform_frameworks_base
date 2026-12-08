@@ -16,15 +16,14 @@
 
 package com.android.server.am;
 
-import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.IBinder;
 import android.util.ArrayMap;
-import android.util.ArraySet;
 import android.util.proto.ProtoOutputStream;
 
 import java.io.PrintWriter;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A particular Intent that has been bound to a Service.
@@ -33,7 +32,7 @@ final class IntentBindRecord extends Binder {
     /** The running service. */
     final ServiceRecord service;
     /** The intent that is bound.*/
-    final Intent.FilterComparison intent; // 
+    final Intent.FilterComparison intent; //
     /** All apps that have bound to this Intent. */
     final ArrayMap<ProcessRecord, AppBindRecord> apps
             = new ArrayMap<ProcessRecord, AppBindRecord>();
@@ -48,7 +47,16 @@ final class IntentBindRecord extends Binder {
     /** Set when the service's onUnbind() has asked to be told about new clients. */
     boolean doRebind;
 
+    /**
+     * The number of connections that have Context.BIND_AUTO_CREATE set.
+     */
+    final AtomicInteger mAutoCreateCount = new AtomicInteger(0);
+
     String stringName;      // caching of toString
+
+    boolean hasPendingBind() {
+        return requested && !received;
+    }
 
     void dump(PrintWriter pw, String prefix) {
         pw.print(prefix); pw.print("service="); pw.println(service);
@@ -78,17 +86,6 @@ final class IntentBindRecord extends Binder {
         intent = _intent;
     }
 
-    long collectFlags() {
-        long flags = 0;
-        for (int i=apps.size()-1; i>=0; i--) {
-            final ArraySet<ConnectionRecord> connections = apps.valueAt(i).connections;
-            for (int j=connections.size()-1; j>=0; j--) {
-                flags |= connections.valueAt(j).getFlags();
-            }
-        }
-        return flags;
-    }
-
     public String toString() {
         if (stringName != null) {
             return stringName;
@@ -97,7 +94,7 @@ final class IntentBindRecord extends Binder {
         sb.append("IntentBindRecord{");
         sb.append(Integer.toHexString(System.identityHashCode(this)));
         sb.append(' ');
-        if ((collectFlags()&Context.BIND_AUTO_CREATE) != 0) {
+        if (mAutoCreateCount.get() > 0) {
             sb.append("CR ");
         }
         sb.append(service.shortInstanceName);
@@ -118,8 +115,7 @@ final class IntentBindRecord extends Binder {
         if (binder != null) {
             proto.write(IntentBindRecordProto.BINDER, binder.toString());
         }
-        proto.write(IntentBindRecordProto.AUTO_CREATE,
-                (collectFlags()&Context.BIND_AUTO_CREATE) != 0);
+        proto.write(IntentBindRecordProto.AUTO_CREATE, mAutoCreateCount.get() > 0);
         proto.write(IntentBindRecordProto.REQUESTED, requested);
         proto.write(IntentBindRecordProto.RECEIVED, received);
         proto.write(IntentBindRecordProto.HAS_BOUND, hasBound);

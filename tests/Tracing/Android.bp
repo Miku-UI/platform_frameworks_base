@@ -14,11 +14,15 @@ android_test {
         type: "nano",
     },
     // Include some source files directly to be able to access package members
-    srcs: ["src/**/*.java"],
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+    ],
     libs: ["android.test.runner.stubs.system"],
     static_libs: [
         "androidx.test.rules",
         "flickerlib-parsers",
+        "frameworks-base-tracing-winscope-lite-java-protos",
         "junit",
         "mockito-target-minus-junit4",
         "perfetto_trace_java_protos",

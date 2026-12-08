@@ -25,7 +25,6 @@ import static com.android.settingslib.bluetooth.BluetoothUtils.showConnectionFai
 import static com.android.settingslib.bluetooth.BluetoothUtils.showPairingFailure;
 import static com.android.settingslib.bluetooth.LocalBluetoothLeBroadcast.UNKNOWN_VALUE_PLACEHOLDER;
 import static com.android.settingslib.bluetooth.LocalBluetoothLeBroadcastAssistant.UNKNOWN_CHANNEL;
-import static com.android.settingslib.flags.Flags.FLAG_ENABLE_DETERMINING_ADVANCED_DETAILS_HEADER_WITH_METADATA;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -68,7 +67,6 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.SystemClock;
-import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
@@ -155,7 +153,6 @@ public class BluetoothUtilsTest {
         MockitoAnnotations.initMocks(this);
 
         mContext = spy(RuntimeEnvironment.application);
-        mSetFlagsRule.disableFlags(FLAG_ENABLE_DETERMINING_ADVANCED_DETAILS_HEADER_WITH_METADATA);
         mShadowBluetoothAdapter = Shadow.extract(BluetoothAdapter.getDefaultAdapter());
         when(mLocalBluetoothManager.getProfileManager()).thenReturn(mProfileManager);
         when(mLocalBluetoothManager.getCachedDeviceManager()).thenReturn(mDeviceManager);
@@ -224,6 +221,39 @@ public class BluetoothUtilsTest {
         BluetoothUtils.getBtClassDrawableWithDescription(mContext, mCachedBluetoothDevice);
 
         verify(mContext).getDrawable(com.android.internal.R.drawable.ic_bt_hearing_aid);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BLUETOOTH_DEVICE_TYPE_ICON)
+    public void getBtClassDrawableWithDescription_typeSpeaker_returnSpeakerDrawable() {
+        when(mCachedBluetoothDevice.getDevice()).thenReturn(mBluetoothDevice);
+        when(mCachedBluetoothDevice.getBtClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER);
+        BluetoothUtils.getBtClassDrawableWithDescription(mContext, mCachedBluetoothDevice);
+
+        verify(mContext).getDrawable(com.android.settingslib.R.drawable.ic_media_speaker_device);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BLUETOOTH_DEVICE_TYPE_ICON)
+    public void getBtClassDrawableWithDescription_typeCar_returnCarDrawable() {
+        when(mCachedBluetoothDevice.getDevice()).thenReturn(mBluetoothDevice);
+        when(mCachedBluetoothDevice.getBtClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO);
+        BluetoothUtils.getBtClassDrawableWithDescription(mContext, mCachedBluetoothDevice);
+
+        verify(mContext).getDrawable(com.android.settingslib.R.drawable.ic_media_car);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BLUETOOTH_DEVICE_TYPE_ICON)
+    public void getBtClassDrawableWithDescription_typeWatch_returnWatchDrawable() {
+        when(mCachedBluetoothDevice.getDevice()).thenReturn(mBluetoothDevice);
+        when(mCachedBluetoothDevice.getBtClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.WEARABLE_WRIST_WATCH);
+        BluetoothUtils.getBtClassDrawableWithDescription(mContext, mCachedBluetoothDevice);
+
+        verify(mContext).getDrawable(com.android.settingslib.R.drawable.ic_media_smartwatch);
     }
 
     @Test
@@ -434,46 +464,12 @@ public class BluetoothUtilsTest {
     }
 
     @Test
-    public void isAdvancedDetailsHeader_deviceTypeUntetheredHeadset_returnTrue() {
-        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
-                .thenReturn(BluetoothDevice.DEVICE_TYPE_UNTETHERED_HEADSET.getBytes());
-
-        assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isTrue();
-    }
-
-    @Test
-    public void isAdvancedDetailsHeader_deviceTypeWatch_returnTrue() {
-        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
-                .thenReturn(BluetoothDevice.DEVICE_TYPE_WATCH.getBytes());
-
-        assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isTrue();
-    }
-
-    @Test
-    public void isAdvancedDetailsHeader_deviceTypeStylus_returnTrue() {
-        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
-                .thenReturn(BluetoothDevice.DEVICE_TYPE_STYLUS.getBytes());
-
-        assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isTrue();
-    }
-
-    @Test
-    public void isAdvancedDetailsHeader_deviceTypeDefault_returnTrue() {
-        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
-                .thenReturn(BluetoothDevice.DEVICE_TYPE_DEFAULT.getBytes());
-
-        assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isTrue();
-    }
-
-    @Test
     public void isAdvancedDetailsHeader_noMetadata_returnFalse() {
         assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isFalse();
     }
 
     @Test
     public void isAdvancedDetailsHeader_noMainIcon_returnFalse() {
-        mSetFlagsRule.enableFlags(FLAG_ENABLE_DETERMINING_ADVANCED_DETAILS_HEADER_WITH_METADATA);
-
         when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_MAIN_ICON)).thenReturn(null);
 
         assertThat(BluetoothUtils.isAdvancedDetailsHeader(mBluetoothDevice)).isFalse();
@@ -481,8 +477,6 @@ public class BluetoothUtilsTest {
 
     @Test
     public void isAdvancedDetailsHeader_hasMainIcon_returnTrue() {
-        mSetFlagsRule.enableFlags(FLAG_ENABLE_DETERMINING_ADVANCED_DETAILS_HEADER_WITH_METADATA);
-
         when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_MAIN_ICON))
                 .thenReturn(STRING_METADATA.getBytes());
 
@@ -493,14 +487,6 @@ public class BluetoothUtilsTest {
     public void isAdvancedUntetheredDevice_untetheredHeadset_returnTrue() {
         when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_IS_UNTETHERED_HEADSET))
                 .thenReturn(BOOL_METADATA.getBytes());
-
-        assertThat(BluetoothUtils.isAdvancedUntetheredDevice(mBluetoothDevice)).isTrue();
-    }
-
-    @Test
-    public void isAdvancedUntetheredDevice_deviceTypeUntetheredHeadset_returnTrue() {
-        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
-                .thenReturn(BluetoothDevice.DEVICE_TYPE_UNTETHERED_HEADSET.getBytes());
 
         assertThat(BluetoothUtils.isAdvancedUntetheredDevice(mBluetoothDevice)).isTrue();
     }
@@ -528,8 +514,6 @@ public class BluetoothUtilsTest {
 
     @Test
     public void isAdvancedUntetheredDevice_untetheredHeadsetMetadataIsFalse_returnFalse() {
-        mSetFlagsRule.enableFlags(FLAG_ENABLE_DETERMINING_ADVANCED_DETAILS_HEADER_WITH_METADATA);
-
         when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_IS_UNTETHERED_HEADSET))
                 .thenReturn("false".getBytes());
         when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
@@ -568,6 +552,102 @@ public class BluetoothUtilsTest {
                 .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER);
 
         assertThat(BluetoothUtils.isHeadset(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isSpeaker_metadataMatched_returnTrue() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_SPEAKER.getBytes());
+
+        assertThat(BluetoothUtils.isSpeaker(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isSpeaker_metadataNotMatched_returnFalse() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_HEADSET.getBytes());
+
+        assertThat(BluetoothUtils.isSpeaker(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isSpeaker_btClassMatched_returnTrue() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER);
+
+        assertThat(BluetoothUtils.isSpeaker(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isSpeaker_btClassNotMatched_returnFalse() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES);
+
+        assertThat(BluetoothUtils.isSpeaker(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isCar_metadataMatched_returnTrue() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_CARKIT.getBytes());
+
+        assertThat(BluetoothUtils.isCar(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isCar_metadataNotMatched_returnFalse() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_HEADSET.getBytes());
+
+        assertThat(BluetoothUtils.isCar(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isCar_btClassMatched_returnTrue() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO);
+
+        assertThat(BluetoothUtils.isCar(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isCar_btClassNotMatched_returnFalse() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES);
+
+        assertThat(BluetoothUtils.isCar(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isWatch_metadataMatched_returnTrue() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_WATCH.getBytes());
+
+        assertThat(BluetoothUtils.isWatch(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isWatch_metadataNotMatched_returnFalse() {
+        when(mBluetoothDevice.getMetadata(BluetoothDevice.METADATA_DEVICE_TYPE))
+                .thenReturn(BluetoothDevice.DEVICE_TYPE_HEADSET.getBytes());
+
+        assertThat(BluetoothUtils.isWatch(mBluetoothDevice)).isFalse();
+    }
+
+    @Test
+    public void isWatch_btClassMatched_returnTrue() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.WEARABLE_WRIST_WATCH);
+
+        assertThat(BluetoothUtils.isWatch(mBluetoothDevice)).isTrue();
+    }
+
+    @Test
+    public void isWatch_btClassNotMatched_returnFalse() {
+        when(mBluetoothDevice.getBluetoothClass().getDeviceClass())
+                .thenReturn(BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES);
+
+        assertThat(BluetoothUtils.isWatch(mBluetoothDevice)).isFalse();
     }
 
     @Test
@@ -949,8 +1029,7 @@ public class BluetoothUtilsTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getSecondaryDeviceForBroadcast_adoptAPI_noSecondary_returnNull() {
+    public void getSecondaryDeviceForBroadcast_noSecondary_returnNull() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(1);
         when(mDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
@@ -967,8 +1046,7 @@ public class BluetoothUtilsTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getSecondaryDeviceForBroadcast_adoptAPI_returnCorrectDevice() {
+    public void getSecondaryDeviceForBroadcast_returnCorrectDevice() {
         when(mBroadcast.isEnabled(any())).thenReturn(true);
         when(mLeAudioProfile.getBroadcastToUnicastFallbackGroup()).thenReturn(1);
         CachedBluetoothDevice cachedBluetoothDevice = mock(CachedBluetoothDevice.class);
@@ -991,60 +1069,6 @@ public class BluetoothUtilsTest {
         assertThat(
                 BluetoothUtils.getSecondaryDeviceForBroadcast(
                         mContext.getContentResolver(), mLocalBluetoothManager))
-                .isEqualTo(mCachedBluetoothDevice);
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getSecondaryDeviceForBroadcast_noSecondary_returnNull() {
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                1);
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        when(mDeviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
-        when(mCachedBluetoothDevice.getDevice()).thenReturn(mBluetoothDevice);
-        when(mCachedBluetoothDevice.getGroupId()).thenReturn(1);
-        BluetoothLeBroadcastReceiveState state = mock(BluetoothLeBroadcastReceiveState.class);
-        when(mAssistant.getAllSources(mBluetoothDevice)).thenReturn(ImmutableList.of(state));
-        when(mAssistant.getAllConnectedDevices()).thenReturn(ImmutableList.of(mBluetoothDevice));
-
-        assertThat(
-                        BluetoothUtils.getSecondaryDeviceForBroadcast(
-                                mContext.getContentResolver(), mLocalBluetoothManager))
-                .isNull();
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_ADOPT_PRIMARY_GROUP_MANAGEMENT_API_V2)
-    public void getSecondaryDeviceForBroadcast_returnCorrectDevice() {
-        Settings.Secure.putInt(
-                mContext.getContentResolver(),
-                BluetoothUtils.getPrimaryGroupIdUriForBroadcast(),
-                1);
-        when(mBroadcast.isEnabled(any())).thenReturn(true);
-        CachedBluetoothDeviceManager deviceManager = mock(CachedBluetoothDeviceManager.class);
-        when(mLocalBluetoothManager.getCachedDeviceManager()).thenReturn(deviceManager);
-        CachedBluetoothDevice cachedBluetoothDevice = mock(CachedBluetoothDevice.class);
-        BluetoothDevice bluetoothDevice = mock(BluetoothDevice.class);
-        when(cachedBluetoothDevice.getDevice()).thenReturn(bluetoothDevice);
-        when(cachedBluetoothDevice.getGroupId()).thenReturn(1);
-        when(mCachedBluetoothDevice.getDevice()).thenReturn(mBluetoothDevice);
-        when(mCachedBluetoothDevice.getGroupId()).thenReturn(2);
-        when(deviceManager.findDevice(bluetoothDevice)).thenReturn(cachedBluetoothDevice);
-        when(deviceManager.findDevice(mBluetoothDevice)).thenReturn(mCachedBluetoothDevice);
-        BluetoothLeBroadcastReceiveState state = mock(BluetoothLeBroadcastReceiveState.class);
-        List<Long> bisSyncState = new ArrayList<>();
-        bisSyncState.add(1L);
-        when(state.getBisSyncState()).thenReturn(bisSyncState);
-        when(mAssistant.getAllSources(any(BluetoothDevice.class)))
-                .thenReturn(ImmutableList.of(state));
-        when(mAssistant.getAllConnectedDevices())
-                .thenReturn(ImmutableList.of(mBluetoothDevice, bluetoothDevice));
-
-        assertThat(
-                        BluetoothUtils.getSecondaryDeviceForBroadcast(
-                                mContext.getContentResolver(), mLocalBluetoothManager))
                 .isEqualTo(mCachedBluetoothDevice);
     }
 

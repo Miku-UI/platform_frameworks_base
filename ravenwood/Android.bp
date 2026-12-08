@@ -11,6 +11,10 @@ package {
     default_team: "trendy_team_ravenwood",
 }
 
+ravenwood_classpath_file = "texts/ravenwood-classpath.txt"
+
+// Policies that should be applied in hoststubgen for framework code in ravenwood-runtime
+// and ravenizer for test code.
 filegroup {
     name: "ravenwood-common-policies",
     srcs: [
@@ -19,38 +23,7 @@ filegroup {
     visibility: [":__subpackages__"],
 }
 
-filegroup {
-    name: "ravenwood-aidl-policies",
-    srcs: [
-        "texts/ravenwood-aidl-policies.txt",
-    ],
-    visibility: [":__subpackages__"],
-}
-
-filegroup {
-    name: "ravenwood-services-policies",
-    srcs: [
-        "texts/ravenwood-services-policies.txt",
-    ],
-    visibility: ["//visibility:private"],
-}
-
-filegroup {
-    name: "ravenwood-framework-policies",
-    srcs: [
-        "texts/ravenwood-framework-policies.txt",
-    ],
-    visibility: ["//visibility:private"],
-}
-
-filegroup {
-    name: "ravenwood-standard-options",
-    srcs: [
-        "texts/ravenwood-standard-options.txt",
-    ],
-    visibility: ["//visibility:private"],
-}
-
+// Shared commandline options that should be set in both hoststubgen and ravenizer.
 filegroup {
     name: "ravenwood-common-options",
     srcs: [
@@ -59,6 +32,7 @@ filegroup {
     visibility: [":__subpackages__"],
 }
 
+// Default commandline options passed to ravenizer.
 filegroup {
     name: "ravenizer-standard-options",
     srcs: [
@@ -68,23 +42,11 @@ filegroup {
 }
 
 filegroup {
-    name: "ravenwood-annotation-allowed-classes",
+    name: "ravenwood-known-bad-tests",
     srcs: [
-        "texts/ravenwood-annotation-allowed-classes.txt",
+        "texts/ravenwood-known-bad-tests.txt",
     ],
-    visibility: ["//visibility:private"],
-}
-
-filegroup {
-    name: "ravenwood-services-rename-policies",
-    srcs: ["texts/ravenwood-services-rename-policies.txt"],
-    visibility: ["//visibility:private"],
-}
-
-filegroup {
-    name: "ravenwood-module-utils-jarjar-rules",
-    srcs: ["texts/ravenwood-module-utils-jarjar-rules.txt"],
-    visibility: ["//visibility:private"],
+    visibility: [":__subpackages__"],
 }
 
 filegroup {
@@ -108,38 +70,52 @@ java_library {
     name: "ravenwood-common-utils",
     host_supported: true,
     sdk_version: "core_current",
-    srcs: ["common-src/**/*.java"],
+    srcs: ["runtime/src-ravenwood-common/**/*.java"],
     static_libs: ["modules-utils-ravenwood"],
     libs: [
         "junit",
         "framework-annotations-lib",
     ],
-    visibility: ["//visibility:private"],
-    jarjar_rules: ":ravenwood-module-utils-jarjar-rules",
+    visibility: [":__subpackages__"],
+    jarjar_rules: "texts/ravenwood-module-utils-jarjar-rules.txt",
 }
 
-// libcore-fake should be explicitly built against the host JDK, so use java_library_host.
+java_device_for_host {
+    name: "framework-modules.ravenwood-host",
+    libs: ["framework-modules.ravenwood"],
+    visibility: ["//visibility:private"],
+}
+
+// Some code needs to be built against OpenJDK, so use java_library_host.
 java_library_host {
-    name: "ravenwood-libcore.host",
-    srcs: ["libcore-fake/**/*.java"],
+    name: "ravenwood-openjdk.host",
+    srcs: [
+        "runtime/src-ravenwood-libcore-fake/**/*.java",
+        "runtime/src-ravenwood-jdk/**/*.java",
+    ],
     libs: [
         "app-compat-annotations",
         "framework-annotations-lib",
         "ravenwood-common-utils",
+        "framework-modules.ravenwood-host",
+        "objenesis",
+    ],
+    javacflags: [
+        "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
     ],
     visibility: ["//visibility:private"],
 }
 
 java_host_for_device {
-    name: "ravenwood-libcore",
-    libs: ["ravenwood-libcore.host"],
+    name: "ravenwood-openjdk",
+    libs: ["ravenwood-openjdk.host"],
     visibility: ["//visibility:private"],
 }
 
 // We use java_import to ignore sdk_version of libraries, e.g. AndroidX.
 // This allows us to build ravenwood-junit-impl with core_current.
 java_import {
-    name: "ravenwood-deps",
+    name: "ravenwood-static-deps",
     jars: [
         ":androidx.test.runner",
         // Adds android.os.ext.SdkExtensions
@@ -150,6 +126,17 @@ java_import {
         ":android.test.legacy{.jar}",
         // Adds android.testing classes
         ":testable-framework-libs{.jar}",
+        // Adds vogar.expect.ExpectationStore
+        ":vogarexpect",
+    ],
+    visibility: ["//visibility:private"],
+}
+
+java_import {
+    name: "ravenwood-shared-deps",
+    jars: [
+        ":okhttp-for-host",
+        ":services.core",
     ],
     visibility: ["//visibility:private"],
 }
@@ -159,14 +146,20 @@ java_library {
     srcs: [
         ":framework-configinfrastructure-ravenwood-sources",
         ":framework-ravenwood-sources",
+        ":libcore-ravenwood-sources",
+        ":icu-ravenwood-sources",
+        ":services.core-ravenwood-extra-sources",
         ":services.fakes-sources",
-        "junit-impl-src/**/*.java",
-        "junit-src/**/*.java",
+        ":ravenwood-test-annotations",
+        "runtime/src-ravenwood-junit-impl/**/*.java",
+        "runtime/src-ravenwood-junit-common/**/*.java",
     ],
+    java_resource_dirs: ["runtime/javares"],
+    java_resources: [":ravenwood-known-bad-tests"],
     static_libs: [
-        "ravenwood-deps",
+        "ravenwood-static-deps",
         "ravenwood-common-utils",
-        "ravenwood-libcore",
+        "ravenwood-openjdk",
         "ow2-asm",
         "ow2-asm-analysis",
         "ow2-asm-commons",
@@ -174,17 +167,31 @@ java_library {
         "ow2-asm-util",
     ],
     libs: [
+        "ravenwood-shared-deps",
         "framework-minus-apex.ravenwood",
-        "framework-updatable.ravenwood",
-        "hoststubgen-helper-runtime",
+        "framework-modules.ravenwood",
+        "hoststubgen-runtime-helper",
         "ravenwood-framework",
-        "services.core.ravenwood",
         "objenesis",
         "mockito-ravenwood-prebuilt",
     ],
     sdk_version: "core_current",
     visibility: [":__subpackages__"],
     jarjar_rules: "texts/ravenwood-runtime-jarjar-rules.txt",
+}
+
+// We also need to build services.core-ravenwood-extra-sources without jarjar for
+// the case when a test statically links services.core.
+java_library {
+    name: "services.core-ravenwood-extra",
+    srcs: [
+        ":services.core-ravenwood-extra-sources",
+    ],
+    libs: [
+        "ravenwood-junit-impl",
+        "services.core",
+    ],
+    visibility: ["//visibility:private"],
 }
 
 java_device_for_host {
@@ -200,13 +207,14 @@ java_device_for_host {
 java_library {
     name: "ravenwood-junit",
     srcs: [
-        "junit-src/**/*.java",
-        "junit-stub-src/**/*.java",
+        ":ravenwood-test-annotations",
+        "runtime/src-ravenwood-junit-common/**/*.java",
+        "runtime/src-ravenwood-junit-stub/**/*.java",
     ],
     sdk_version: "core_current",
     static_libs: ["ravenwood-common-utils"],
     libs: [
-        "ravenwood-deps",
+        "ravenwood-static-deps",
         "framework-minus-apex.ravenwood",
         "junit",
     ],
@@ -219,7 +227,7 @@ java_library {
 java_library {
     name: "ravenwood-framework",
     srcs: [
-        "framework-src/**/*.java",
+        "runtime/src-framework-example/**/*.java",
     ],
     libs: [
         "framework-minus-apex.ravenwood",
@@ -250,48 +258,61 @@ cc_defaults {
 cc_library_host_shared {
     name: "libravenwood_initializer",
     defaults: ["ravenwood_jni_defaults"],
-    srcs: ["runtime-jni/ravenwood_initializer.cpp"],
+    header_libs: ["libcutils_headers"],
+    generated_headers: ["generated_android_ids"],
+    srcs: ["runtime/ravenwood-runtime-jni/ravenwood_initializer.cpp"],
 }
 
 cc_library_host_shared {
     name: "libravenwood_runtime",
     defaults: ["ravenwood_jni_defaults"],
     header_libs: ["libicuuc_headers"],
-    cflags: [
-        "-DNATIVE_HELPER_EMULATE_ART_UTF_CHARS=1",
-    ],
-    srcs: [
-        "runtime-jni/ravenwood_os_constants.cpp",
-        "runtime-jni/ravenwood_runtime.cpp",
-    ],
+    srcs: ["runtime/ravenwood-runtime-jni/ravenwood_runtime.cpp"],
     shared_libs: [
         "libbase",
         "libcutils",
         "libutils",
         "libinput",
         "libandroid_runtime_ravenwood",
+        "libjavacore-ravenwood",
+        "libicu_jni-ravenwood",
+        "libicuuc",
     ],
 }
 
-// For collecting the *stats.csv files in a known directory under out/host/linux-x86/testcases/.
-// The "test" just shows the available stats filenames.
-sh_test_host {
-    name: "ravenwood-stats-checker",
-    src: "scripts/ravenwood-stats-checker.sh",
-    test_suites: ["general-tests"],
-    device_common_data: [
+// Combines the API stats CSV files from hoststubgen into a single CSV.
+genrule {
+    name: "ravenwood-api-stats-gen",
+    tool_files: ["scripts/ravenwood-api-stats-generator.py"],
+    device_common_srcs: [
         ":framework-minus-apex.ravenwood-stats{hoststubgen_framework-minus-apex_apis.csv}",
-        ":framework-minus-apex.ravenwood-stats{hoststubgen_framework-minus-apex_dump.txt}",
-        ":framework-minus-apex.ravenwood-stats{hoststubgen_framework-minus-apex_keep_all.txt}",
-
         ":services.core.ravenwood-stats{hoststubgen_services.core_apis.csv}",
-        ":services.core.ravenwood-stats{hoststubgen_services.core_dump.txt}",
-        ":services.core.ravenwood-stats{hoststubgen_services.core_keep_all.txt}",
-
-        ":framework-updatable.ravenwood-stats{hoststubgen_framework-updatable_apis.csv}",
-        ":framework-updatable.ravenwood-stats{hoststubgen_framework-updatable_dump.txt}",
-        ":framework-updatable.ravenwood-stats{hoststubgen_framework-updatable_keep_all.txt}",
+        ":framework-modules.ravenwood-stats{hoststubgen_framework-modules_apis.csv}",
     ],
+    out: ["ravenwood-api-stats.csv"],
+    cmd: "$(location scripts/ravenwood-api-stats-generator.py) " +
+        "--input-f $(location :framework-minus-apex.ravenwood-stats{hoststubgen_framework-minus-apex_apis.csv}) " +
+        "--input-sc $(location :services.core.ravenwood-stats{hoststubgen_services.core_apis.csv}) " +
+        "--input-fmod $(location :framework-modules.ravenwood-stats{hoststubgen_framework-modules_apis.csv}) " +
+        "-o $(out)",
+}
+
+// Generate the supported API stats CSV at
+// $ANDROID_HOST_OUT/etc/ravenwood/ravenwood-api-stats.csv
+// go/ravenwood-stats will use it. See this page on how to import it.
+prebuilt_etc_host {
+    name: "ravenwood-api-stats",
+    src: ":ravenwood-api-stats-gen",
+    filename: "ravenwood-api-stats.csv",
+    sub_dir: "ravenwood",
+    dist: {
+        targets: [
+            "ravenwood-tests",
+            "droidcore",
+        ],
+        dir: "ravenwood",
+        dest: "ravenwood-api-stats.csv",
+    },
 }
 
 // On Ravenwood, we now use Mockito 5 throughout.
@@ -341,9 +362,11 @@ filegroup {
         ":ravenwood-framework-platform-compat-config",
         ":ravenwood-services.core-platform-compat-config",
         ":system-build.prop",
+        "texts/enablement-policy-CtsViewTestCasesRavenwood_exp.txt",
     ],
     device_first_srcs: [
         ":apex_icu.dat",
+        ":public.libraries.android.txt",
     ],
     visibility: ["//visibility:private"],
 }
@@ -576,6 +599,29 @@ filegroup {
     visibility: ["//visibility:private"],
 }
 
+filegroup {
+    name: "ravenwood-tzdata",
+    device_first_srcs: [
+        ":apex_tz_version_ver10",
+        ":apex_tzdata_ver10",
+        ":apex_tzlookup.xml_ver10",
+        ":apex_telephonylookup.xml_ver10",
+        ":apex_icu_res_files_ver10",
+    ],
+    visibility: ["//visibility:private"],
+}
+
+filegroup {
+    name: "ravenwood-sysconfig",
+    device_first_srcs: [
+        ":framework-sysconfig.xml",
+        ":handheld_core_hardware.prebuilt.xml",
+        ":platform.xml",
+        ":privapp-permissions-platform.xml",
+    ],
+    visibility: ["//visibility:private"],
+}
+
 // The libraries listed in ravenwood-runtime.* should be in sync with
 // texts/ravenwood-classpath.txt.
 // ravenwood-classpath.txt determines the order of the jar files in the classpath.
@@ -584,7 +630,9 @@ filegroup {
     name: "ravenwood-core-data",
     device_common_srcs: [
         "texts/ravenwood-build.prop",
-        "texts/ravenwood-classpath.txt",
+        ravenwood_classpath_file,
+        "texts/ravenwood-binder-services.txt",
+        "texts/ravenwood-system-services.txt",
     ],
     visibility: ["//visibility:private"],
 }
@@ -598,7 +646,7 @@ android_ravenwood_libgroup {
         },
     ],
     libs: [
-        "hoststubgen-helper-runtime",
+        "hoststubgen-runtime-helper",
         "ravenwood-framework",
         "ravenwood-junit-impl",
     ],
@@ -624,15 +672,16 @@ android_ravenwood_libgroup {
     name: "ravenwood-runtime.services.core",
     libs: [
         "services.core.ravenwood-jarjar",
+        "services.core-ravenwood-extra",
     ],
     // Install it along with "ravenwood-runtime".
     install_name: "ravenwood-runtime",
 }
 
 android_ravenwood_libgroup {
-    name: "ravenwood-runtime.framework-updatable",
+    name: "ravenwood-runtime.framework-modules",
     libs: [
-        "framework-updatable.ravenwood",
+        "framework-modules.ravenwood",
     ],
     // Install it along with "ravenwood-runtime".
     install_name: "ravenwood-runtime",
@@ -643,7 +692,10 @@ android_ravenwood_libgroup {
     data: [
         {
             path: "ravenwood-data",
-            srcs: [":ravenwood-data"],
+            srcs: [
+                ":ravenwood-data",
+                ":ravenwood-runtime-integrity-check",
+            ],
         },
         {
             path: "fonts",
@@ -657,22 +709,29 @@ android_ravenwood_libgroup {
             path: "keymaps",
             srcs: [":ravenwood-keyboard-files"],
         },
+        {
+            path: "tzdata",
+            srcs: [":ravenwood-tzdata"],
+        },
+        {
+            path: "sysconfig",
+            srcs: [":ravenwood-sysconfig"],
+        },
     ],
     subruntimes: [
         "ravenwood-runtime.ravenwood-core",
         "ravenwood-runtime.framework-minus-apex",
-        "ravenwood-runtime.framework-updatable",
+        "ravenwood-runtime.framework-modules",
         "ravenwood-runtime.services.core",
     ],
     libs: [
-        "kxml2-android",
-        "json-prebuilt",
         "ext",
+        "apache-xml",
+        "okhttp-for-host",
         "icu4j-icudata-jarjar",
         "icu4j-icutzdata-jarjar",
         "mockito-ravenwood-prebuilt",
-        "framework-updatable-stubs-module_libs_api-for-host",
-        "all-modules-system-stubs-for-host",
+        "extended-mockito-wrapper",
     ],
 }
 
@@ -686,19 +745,58 @@ android_ravenwood_libgroup {
     ],
 }
 
-// Phony target to build all the Ravenwood specific artifacts:
+// This is a dummy target to build all the Ravenwood specific artifacts:
 // - ravenwood-runtime
 // - ravenwood-utils
 // - ravenizer
 // - and their dependencies such as hoststubgen
-// This allows projects like go/sonata to easily build all the
-// necessary artifacts.
-phony {
+// This allows projects like go/sonata to easily build all the necessary artifacts.
+android_ravenwood_test {
     name: "ravenwood",
     required: [
-        // This module requires all the artifacts.
-        "RavenwoodMinimumTest",
+        // Explicitly pull it in, so that it'll work even if we remove it
+        // from the implicit dependencies.
+        "ravenwood-runtime",
     ],
+    defaults: ["RavenwoodMinimumTest-defaults"],
+}
+
+java_genrule {
+    name: "ravenwood-runtime-integrity-check",
+    tools: ["ravenhelper"],
+    srcs: [
+        ":ravenwood-junit-impl",
+        ":hoststubgen-runtime-helper",
+        ":ravenwood-framework",
+        ":extended-mockito-wrapper",
+        ":mockito-ravenwood-prebuilt",
+        ":framework-minus-apex.ravenwood",
+        ":ext{.jar}",
+        ":apache-xml{.jar}",
+        ":okhttp-for-host",
+        ":services.core.ravenwood-jarjar",
+        ":framework-modules.ravenwood",
+        ":icu4j-icudata-jarjar",
+        ":icu4j-icutzdata-jarjar",
+        ravenwood_classpath_file,
+    ],
+    cmd: "$(location ravenhelper) runtime-check " +
+        "--classpath-file $(location " + ravenwood_classpath_file + ") " +
+        "--in-jar $(location :ravenwood-junit-impl) " +
+        "--in-jar $(location :hoststubgen-runtime-helper) " +
+        "--in-jar $(location :ravenwood-framework) " +
+        "--in-jar $(location :extended-mockito-wrapper) " +
+        "--in-jar $(location :mockito-ravenwood-prebuilt) " +
+        "--in-jar $(location :framework-minus-apex.ravenwood) " +
+        "--in-jar $(location :ext{.jar}) " +
+        "--in-jar $(location :apache-xml{.jar}) " +
+        "--in-jar $(location :okhttp-for-host) " +
+        "--in-jar $(location :services.core.ravenwood-jarjar) " +
+        "--in-jar $(location :framework-modules.ravenwood) " +
+        "--in-jar $(location :icu4j-icudata-jarjar) " +
+        "--in-jar $(location :icu4j-icutzdata-jarjar) " +
+        "--out $(out)",
+    out: ["ravenwood-runtime-integrity-check.txt"],
 }
 
 build = [

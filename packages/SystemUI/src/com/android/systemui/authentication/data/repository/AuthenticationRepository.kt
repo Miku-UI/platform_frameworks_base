@@ -19,10 +19,11 @@ package com.android.systemui.authentication.data.repository
 import android.annotation.UserIdInt
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.Intent
 import android.content.IntentFilter
 import android.os.UserHandle
-import android.security.Flags.lockscreenIndicateDuplicateGuesses
 import android.security.Flags.secureLockDevice
+import android.security.Flags.userLockscreenKnowledgeFactorChangedBroadcast
 import android.text.ShowSecretsSetting
 import android.util.Log
 import com.android.app.tracing.coroutines.launchTraced as launch
@@ -48,6 +49,7 @@ import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.scene.domain.SceneFrameworkTableLog
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.securelockdevice.data.repository.SecureLockDeviceRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepository
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.util.kotlin.onSubscriberAdded
@@ -157,10 +159,12 @@ interface AuthenticationRepository {
     /**
      * Checks the given [LockscreenCredential] to see if it's correct, returning an
      * [AuthenticationResultModel] representing what happened.
+     *
+     * @param onEarlyMatched called once the credential is verified for the given userId
      */
     suspend fun checkCredential(
         credential: LockscreenCredential,
-        onEarlyMatched: () -> Unit,
+        onEarlyMatched: (Int) -> Unit,
     ): AuthenticationResultModel
 
     /** Returns the length of the PIN or `0` if the current auth method is not PIN. */
@@ -169,11 +173,12 @@ interface AuthenticationRepository {
     /** Reports an authentication attempt. Skipped attempts are not reported downstream. */
     suspend fun reportAuthenticationAttempt(
         result: AuthenticationResult,
+        userId: Int,
         isDuplicate: Boolean = false,
     )
 
     /** Reports that the user has entered a temporary device lockout (throttling). */
-    suspend fun reportLockoutStarted(duration: Duration)
+    suspend fun reportLockoutStarted(duration: Duration, userId: Int)
 
     /**
      * Returns the current maximum number of login attempts that are allowed before the device or
@@ -253,6 +258,7 @@ constructor(
     broadcastDispatcher: BroadcastDispatcher,
     mobileConnectionsRepository: MobileConnectionsRepository,
     @SceneFrameworkTableLog private val tableLogBuffer: TableLogBuffer,
+    secureLockDeviceRepository: SecureLockDeviceRepository,
 ) : AuthenticationRepository {
 
     override val hintedPinLength: Int = 6
@@ -271,9 +277,11 @@ constructor(
         )
 
     override val authenticationMethod: StateFlow<AuthenticationMethodModel> =
-        combine(userRepository.selectedUserInfo, mobileConnectionsRepository.isAnySimSecure) {
-                selectedUserInfo,
-                _ ->
+        combine(
+                userRepository.selectedUserInfo,
+                mobileConnectionsRepository.isAnySimSecure,
+                secureLockDeviceRepository.isSecureLockDeviceEnabled,
+            ) { selectedUserInfo, _, _ ->
                 selectedUserInfo.id
             }
             .flatMapLatest { selectedUserId ->
@@ -281,7 +289,11 @@ constructor(
                     .broadcastFlow(
                         filter =
                             IntentFilter(
-                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED
+                                if (userLockscreenKnowledgeFactorChangedBroadcast()) {
+                                    Intent.ACTION_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED
+                                } else {
+                                    DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED
+                                }
                             ),
                         user = UserHandle.of(selectedUserId),
                     )
@@ -384,15 +396,19 @@ constructor(
 
     override suspend fun checkCredential(
         credential: LockscreenCredential,
-        onEarlyMatched: () -> Unit,
+        onEarlyMatched: (Int) -> Unit,
     ): AuthenticationResultModel {
         return withContext(backgroundDispatcher) {
+            val userIdForAuth = selectedUserId
             val response =
-                lockPatternUtils.checkCredential(credential, selectedUserId) { onEarlyMatched() }
+                lockPatternUtils.checkCredential(credential, userIdForAuth) {
+                    onEarlyMatched(userIdForAuth)
+                }
             return@withContext AuthenticationResultModel(
                 isSuccessful = response.isMatched,
                 lockoutDuration = response.timeout.toKotlinDuration(),
-                isDuplicate = lockscreenIndicateDuplicateGuesses() && response.isCredAlreadyTried,
+                isDuplicate = response.isCredAlreadyTried,
+                userId = userIdForAuth,
             )
         }
     }
@@ -403,6 +419,7 @@ constructor(
 
     override suspend fun reportAuthenticationAttempt(
         result: AuthenticationResult,
+        userId: Int,
         isDuplicate: Boolean,
     ) {
         withContext(backgroundDispatcher) {
@@ -412,7 +429,7 @@ constructor(
                         secureLockDevice() &&
                             SceneContainerFlag.isEnabled &&
                             lockPatternUtils
-                                .getStrongAuthForUser(selectedUserId)
+                                .getStrongAuthForUser(userId)
                                 .and(STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE) != 0
                     ) {
                         Log.d(
@@ -421,13 +438,13 @@ constructor(
                                 "biometric authentication before unlocking.",
                         )
                     } else {
-                        lockPatternUtils.userPresent(selectedUserId)
-                        lockPatternUtils.reportSuccessfulPasswordAttempt(selectedUserId)
+                        lockPatternUtils.userPresent(userId)
+                        lockPatternUtils.reportSuccessfulPasswordAttempt(userId)
                     }
                     _hasLockoutOccurred.value = false
                 }
                 AuthenticationResult.FAILED -> {
-                    lockPatternUtils.reportFailedPasswordAttempt(selectedUserId)
+                    lockPatternUtils.reportFailedPasswordAttempt(userId)
                 }
                 AuthenticationResult.SKIPPED -> {
                     // Skipped, we don't want to use any downstream attempts here.
@@ -441,9 +458,9 @@ constructor(
         }
     }
 
-    override suspend fun reportLockoutStarted(duration: Duration) {
+    override suspend fun reportLockoutStarted(duration: Duration, userId: Int) {
         withContext(backgroundDispatcher) {
-            lockPatternUtils.reportPasswordLockout(duration.toJavaDuration(), selectedUserId)
+            lockPatternUtils.reportPasswordLockout(duration.toJavaDuration(), userId)
         }
         _hasLockoutOccurred.value = true
     }

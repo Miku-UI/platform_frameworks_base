@@ -16,8 +16,12 @@
 
 package android.test.mock;
 
+import android.annotation.Hide;
+import android.annotation.SystemApi;
+import android.annotation.TestApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -36,6 +40,7 @@ import android.content.pm.KeySet;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageItemInfo;
+import android.content.pm.MemoryBudgetInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionGroupInfo;
 import android.content.pm.PermissionInfo;
@@ -81,7 +86,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public PackageInfo getPackageInfoAsUser(String packageName, int flags, int userId)
             throws NameNotFoundException {
@@ -108,7 +113,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Intent getCarLaunchIntentForPackage(String packageName) {
         throw new UnsupportedOperationException();
@@ -129,14 +134,14 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int getPackageUidAsUser(String packageName, int flags, int userHandle)
             throws NameNotFoundException {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int getPackageUidAsUser(String packageName, int userHandle)
             throws NameNotFoundException {
@@ -155,13 +160,13 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public boolean arePermissionsIndividuallyControlled() {
         return false;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isWirelessConsentModeEnabled() {
         return false;
@@ -184,7 +189,13 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Override
+    @NonNull
+    public List<MemoryBudgetInfo> getMemoryBudgets(@NonNull ApplicationInfo info) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Hide
     @Override
     public ApplicationInfo getApplicationInfoAsUser(String packageName, int flags, int userId)
             throws NameNotFoundException {
@@ -226,7 +237,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public List<PackageInfo> getInstalledPackagesAsUser(int flags, int userId) {
         throw new UnsupportedOperationException();
@@ -247,7 +258,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public String getPermissionControllerPackageName() {
         throw new UnsupportedOperationException();
@@ -268,67 +279,64 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void grantRuntimePermission(String packageName, String permissionName,
             UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void revokeRuntimePermission(String packageName, String permissionName,
             UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public int getPermissionFlags(String permissionName, String packageName, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void updatePermissionFlags(String permissionName, String packageName,
             int flagMask, int flagValues, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public @NonNull Set<String> getWhitelistedRestrictedPermissions(
             @NonNull String packageName, @PermissionWhitelistFlags int whitelistFlags) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean addWhitelistedRestrictedPermission(@NonNull String packageName,
             @NonNull String permission, @PermissionWhitelistFlags int whitelistFlags) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean removeWhitelistedRestrictedPermission(@NonNull String packageName,
             @NonNull String permission, @PermissionWhitelistFlags int whitelistFlags) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean shouldShowRequestPermissionRationale(String permission) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void addOnPermissionsChangeListener(OnPermissionsChangedListener listener) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void removeOnPermissionsChangeListener(OnPermissionsChangedListener listener) {
         throw new UnsupportedOperationException();
@@ -354,15 +362,16 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
     @Override
     public String[] getNamesForUids(int uid[]) {
         throw new UnsupportedOperationException();
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public int getUidForSharedUser(String sharedUserName) {
         throw new UnsupportedOperationException();
@@ -373,73 +382,65 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
     @Override
     public List<ApplicationInfo> getInstalledApplicationsAsUser(int flags, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public List<InstantAppInfo> getInstantApps() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public Drawable getInstantAppIcon(String packageName) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public byte[] getInstantAppCookie() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean isInstantApp() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean isInstantApp(String packageName) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public int getInstantAppCookieMaxBytes() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int getInstantAppCookieMaxSize() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public void clearInstantAppCookie() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public void updateInstantAppCookie(@NonNull byte[] cookie) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean setInstantAppCookie(@NonNull byte[] cookie) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public ChangedPackages getChangedPackages(int sequenceNumber) {
         throw new UnsupportedOperationException();
@@ -450,7 +451,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public ResolveInfo resolveActivityAsUser(Intent intent, int flags, int userId) {
         throw new UnsupportedOperationException();
@@ -461,7 +462,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<ResolveInfo> queryIntentActivitiesAsUser(Intent intent,
                                                    int flags, int userId) {
@@ -479,7 +480,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<ResolveInfo> queryBroadcastReceiversAsUser(Intent intent, int flags, int userId) {
         throw new UnsupportedOperationException();
@@ -500,13 +501,13 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<ResolveInfo> queryIntentServicesAsUser(Intent intent, int flags, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<ResolveInfo> queryIntentContentProvidersAsUser(
             Intent intent, int flags, int userId) {
@@ -523,7 +524,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public ProviderInfo resolveContentProviderAsUser(String name, int flags, int userId) {
         throw new UnsupportedOperationException();
@@ -630,13 +631,13 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Drawable getUserBadgeForDensity(UserHandle user, int density) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Drawable getUserBadgeForDensityNoBackground(UserHandle user, int density) {
         throw new UnsupportedOperationException();
@@ -680,7 +681,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Resources getResourcesForApplicationAsUser(String appPackageName, int userId) {
         throw new UnsupportedOperationException();
@@ -697,7 +698,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public void setUpdateAvailable(String packageName, boolean updateAvailable) {
         throw new UnsupportedOperationException();
@@ -708,63 +709,64 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int getMoveStatus(int moveId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void registerMoveCallback(MoveCallback callback, Handler handler) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void unregisterMoveCallback(MoveCallback callback) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int movePackage(String packageName, VolumeInfo vol) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public VolumeInfo getPackageCurrentVolume(ApplicationInfo app) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<VolumeInfo> getPackageCandidateVolumes(ApplicationInfo app) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int movePrimaryStorage(VolumeInfo vol) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public VolumeInfo getPrimaryStorageCurrentVolume() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public List<VolumeInfo> getPrimaryStorageCandidateVolumes() {
         throw new UnsupportedOperationException();
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void clearApplicationUserData(
             String packageName, IPackageDataObserver observer) {
@@ -772,8 +774,9 @@ public class MockPackageManager extends PackageManager {
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void deleteApplicationCacheFiles(
             String packageName, IPackageDataObserver observer) {
@@ -781,38 +784,41 @@ public class MockPackageManager extends PackageManager {
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void deleteApplicationCacheFilesAsUser(String packageName, int userId,
             IPackageDataObserver observer) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void freeStorageAndNotify(String volumeUuid, long idealStorageSize,
             IPackageDataObserver observer) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void freeStorage(String volumeUuid, long idealStorageSize, IntentSender pi) {
         throw new UnsupportedOperationException();
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void deletePackage(String packageName, IPackageDeleteObserver observer, int flags) {
         throw new UnsupportedOperationException();
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void deletePackageAsUser(String packageName, IPackageDeleteObserver observer,
             int flags, int userId) {
@@ -855,7 +861,7 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void flushPackageRestrictionsAsUser(int userId) {
         throw new UnsupportedOperationException();
@@ -868,8 +874,9 @@ public class MockPackageManager extends PackageManager {
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void replacePreferredActivity(IntentFilter filter,
             int match, ComponentName[] set, ComponentName activity) {
@@ -883,8 +890,9 @@ public class MockPackageManager extends PackageManager {
     }
 
     /**
-     * @hide - to match hiding in superclass
+     * - to match hiding in superclass
      */
+    @Hide
     @Override
     public void getPackageSizeInfoAsUser(String packageName, int userHandle,
             IPackageStatsObserver observer) {
@@ -897,7 +905,10 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide - hidden in superclass */
+    /**
+     * - hidden in superclass
+     */
+    @Hide
     @Override
     public ComponentName getHomeActivities(List<ResolveInfo> outActivities) {
         throw new UnsupportedOperationException();
@@ -913,19 +924,21 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public @NonNull List<SharedLibraryInfo> getSharedLibrariesAsUser(int flags, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
     @Override
     public @NonNull String getServicesSystemSharedLibraryPackageName() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
     @Override
     public @NonNull String getSharedSystemSharedLibraryPackageName() {
         throw new UnsupportedOperationException();
@@ -951,86 +964,75 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public KeySet getKeySetByAlias(String packageName, String alias) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public KeySet getSigningKeySet(String packageName) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isSignedBy(String packageName, KeySet ks) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isSignedByExactly(String packageName, KeySet ks) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public String[] setPackagesSuspended(String[] packageNames, boolean hidden,
             PersistableBundle appExtras, PersistableBundle launcherExtras, String dialogMessage) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isPackageSuspendedForUser(String packageName, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public void setApplicationCategoryHint(String packageName, int categoryHint) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean setApplicationHiddenSettingAsUser(String packageName, boolean hidden,
             UserHandle user) {
         return false;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean getApplicationHiddenSettingAsUser(String packageName, UserHandle user) {
         return false;
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public int installExistingPackage(String packageName) throws NameNotFoundException {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public int installExistingPackage(String packageName, int installReason)
             throws NameNotFoundException {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public int installExistingPackageAsUser(String packageName, int userId)
             throws NameNotFoundException {
@@ -1048,33 +1050,25 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public void verifyIntentFilter(int id, int verificationCode, List<String> outFailedDomains) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public int getIntentVerificationStatusAsUser(String packageName, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public boolean updateIntentVerificationStatusAsUser(String packageName, int status, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public List<IntentFilterVerificationInfo> getIntentFilterVerifications(String packageName) {
         throw new UnsupportedOperationException();
@@ -1085,154 +1079,127 @@ public class MockPackageManager extends PackageManager {
         throw new UnsupportedOperationException();
     }
 
-    /** @removed */
+    @RemovedFromApi
     @Deprecated
     public String getDefaultBrowserPackageName(int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public String getDefaultBrowserPackageNameAsUser(int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @removed */
+    @RemovedFromApi
     @Deprecated
     public boolean setDefaultBrowserPackageName(String packageName, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public boolean setDefaultBrowserPackageNameAsUser(String packageName, int userId) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public VerifierDeviceIdentity getVerifierDeviceIdentity() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean isUpgrade() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
     @Override
     public boolean isDeviceUpgrading() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @TestApi
+    @Hide
     @Override
     public void addCrossProfileIntentFilter(IntentFilter filter, int sourceUserId, int targetUserId,
             int flags) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @TestApi
+    @Hide
     @Override
     public void clearCrossProfileIntentFilters(int sourceUserId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     public PackageInstaller getPackageInstaller() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isPackageAvailable(String packageName) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public Drawable loadItemIcon(PackageItemInfo itemInfo, ApplicationInfo appInfo) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public Drawable loadUnbadgedItemIcon(PackageItemInfo itemInfo, ApplicationInfo appInfo) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @TestApi
     public int getInstallReason(String packageName, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public ComponentName getInstantAppResolverSettingsComponent() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public ComponentName getInstantAppInstallerComponent() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public String getInstantAppAndroidId(String packageName, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
     @Override
     public void registerDexModule(String dexModulePath,
             @Nullable DexModuleRegisterCallback callback) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
+    @Hide
     @Override
     public ArtManager getArtManager() {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
+    @Hide
     @Override
     public void setHarmfulAppWarning(String packageName, CharSequence warning) {
         throw new UnsupportedOperationException();
     }
 
-    /**
-     * @hide
-     */
+    @SystemApi
+    @Hide
     @Override
     public CharSequence getHarmfulAppWarning(String packageName) {
         throw new UnsupportedOperationException();

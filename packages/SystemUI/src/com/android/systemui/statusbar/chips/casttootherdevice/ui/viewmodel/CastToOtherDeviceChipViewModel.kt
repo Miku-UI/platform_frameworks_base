@@ -21,10 +21,12 @@ import androidx.annotation.DrawableRes
 import com.android.internal.jank.Cuj
 import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
+import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.res.R
@@ -34,6 +36,7 @@ import com.android.systemui.statusbar.chips.casttootherdevice.domain.interactor.
 import com.android.systemui.statusbar.chips.casttootherdevice.domain.model.MediaRouterCastModel
 import com.android.systemui.statusbar.chips.casttootherdevice.ui.view.EndCastScreenToOtherDeviceDialogDelegate
 import com.android.systemui.statusbar.chips.casttootherdevice.ui.view.EndGenericCastToOtherDeviceDialogDelegate
+import com.android.systemui.statusbar.chips.domain.model.PrivacySensitiveChipModel
 import com.android.systemui.statusbar.chips.mediaprojection.domain.interactor.MediaProjectionChipInteractor
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.ProjectionChipModel
 import com.android.systemui.statusbar.chips.mediaprojection.ui.view.EndMediaProjectionDialogHelper
@@ -75,6 +78,9 @@ constructor(
     // There can only be 1 active cast-to-other-device chip at a time, so we can re-use the ID.
     private val instanceId = uiEventLogger.createNewInstanceId()
 
+    /** The cross-container animation coordinator for the chip. */
+    private val expandable = Expandable.empty()
+
     /** The cast chip to show, based only on MediaProjection API events. */
     private val projectionChip: StateFlow<OngoingActivityChipModel> =
         mediaProjectionChipInteractor.projection
@@ -88,7 +94,10 @@ constructor(
                                     ProjectionChipModel.ContentType.Screen ->
                                         createCastScreenToOtherDeviceChip(projectionModel)
                                     ProjectionChipModel.ContentType.Audio ->
-                                        createIconOnlyCastChip(deviceName = null)
+                                        createIconOnlyCastChip(
+                                            model = projectionModel,
+                                            deviceName = null,
+                                        )
                                 }
                             }
                             ProjectionChipModel.Receiver.ShareToApp ->
@@ -132,7 +141,10 @@ constructor(
                         // This does mean that the audio-only casting chip will *never* show a
                         // timer, because audio-only casting never activates the MediaProjection
                         // APIs and those are the only cast APIs that show a timer.
-                        createIconOnlyCastChip(routerModel.deviceName)
+                        createIconOnlyCastChip(
+                            model = routerModel,
+                            deviceName = routerModel.deviceName,
+                        )
                     }
                 }
             }
@@ -199,7 +211,7 @@ constructor(
         return OngoingActivityChipModel.Active(
             key = KEY,
             notificationKey = null, // Not tied to a notification
-            isImportantForPrivacy = true,
+            isImportantForPrivacy = state.isPrivacySensitive,
             icon =
                 OngoingActivityChipModel.ChipIcon.SingleColorIcon(
                     Icon.Resource(
@@ -236,15 +248,24 @@ constructor(
                             tag = TAG,
                         )
                 ),
+            expandable =
+                if (StatusBarHeadline.isEnabled) {
+                    expandable
+                } else {
+                    null
+                },
             instanceId = instanceId,
         )
     }
 
-    private fun createIconOnlyCastChip(deviceName: String?): OngoingActivityChipModel.Active {
+    private fun createIconOnlyCastChip(
+        model: PrivacySensitiveChipModel,
+        deviceName: String?,
+    ): OngoingActivityChipModel.Active {
         return OngoingActivityChipModel.Active(
             key = KEY,
             notificationKey = null, // Not tied to a notification
-            isImportantForPrivacy = true,
+            isImportantForPrivacy = model.isPrivacySensitive,
             icon =
                 OngoingActivityChipModel.ChipIcon.SingleColorIcon(
                     Icon.Resource(
@@ -270,6 +291,12 @@ constructor(
                         tag = TAG,
                     )
                 ),
+            expandable =
+                if (StatusBarHeadline.isEnabled) {
+                    expandable
+                } else {
+                    null
+                },
             instanceId = instanceId,
         )
     }

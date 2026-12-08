@@ -17,6 +17,7 @@
 package android.app.ambientcontext;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -34,8 +35,6 @@ import java.time.Instant;
 /**
  * Represents a detected ambient event. Each event has a type, start time, end time,
  * plus some optional data.
- *
- * @hide
  */
 @SystemApi
 @DataClass(
@@ -72,7 +71,7 @@ public final class AmbientContextEvent implements Parcelable {
      * Integer indicating an emergency event was detected.
      *
      * An emergency event is an incident that necessitates immediate attention from first responders
-     * or a user’s emergency network.
+     * or a userâs emergency network.
      */
     @Event @FlaggedApi(android.app.Flags.FLAG_AMBIENT_CONTEXT_EMERGENCY_EVENT)
     public static final int EVENT_EMERGENCY = 4;
@@ -89,7 +88,7 @@ public final class AmbientContextEvent implements Parcelable {
      */
     public static final String KEY_VENDOR_WEARABLE_EVENT_NAME = "wearable_event_name";
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "EVENT_" }, value = {
             EVENT_UNKNOWN,
             EVENT_COUGH,
@@ -119,7 +118,7 @@ public final class AmbientContextEvent implements Parcelable {
     /** The integer indicating a high level. */
     public static final int LEVEL_HIGH = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"LEVEL_"}, value = {
             LEVEL_UNKNOWN,
             LEVEL_LOW,
@@ -196,7 +195,7 @@ public final class AmbientContextEvent implements Parcelable {
     //@formatter:off
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "EVENT_", value = {
         EVENT_UNKNOWN,
         EVENT_COUGH,
@@ -209,9 +208,9 @@ public final class AmbientContextEvent implements Parcelable {
     @DataClass.Generated.Member
     public @interface Event {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String eventToString(@Event int value) {
+    public static @NonNull String eventToString(@Event int value) {
         switch (value) {
             case EVENT_UNKNOWN:
                     return "EVENT_UNKNOWN";
@@ -229,7 +228,7 @@ public final class AmbientContextEvent implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "LEVEL_", value = {
         LEVEL_UNKNOWN,
         LEVEL_LOW,
@@ -242,9 +241,9 @@ public final class AmbientContextEvent implements Parcelable {
     @DataClass.Generated.Member
     public @interface Level {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String levelToString(@Level int value) {
+    public static @NonNull String levelToString(@Level int value) {
         switch (value) {
             case LEVEL_UNKNOWN:
                     return "LEVEL_UNKNOWN";
@@ -271,23 +270,14 @@ public final class AmbientContextEvent implements Parcelable {
             @LevelValue int densityLevel,
             @NonNull PersistableBundle vendorData) {
         this.mEventType = eventType;
-        com.android.internal.util.AnnotationValidations.validate(
-                EventCode.class, null, mEventType);
         this.mStartTime = startTime;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mStartTime);
+        java.util.Objects.requireNonNull(mStartTime);
         this.mEndTime = endTime;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mEndTime);
+        java.util.Objects.requireNonNull(mEndTime);
         this.mConfidenceLevel = confidenceLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                LevelValue.class, null, mConfidenceLevel);
         this.mDensityLevel = densityLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                LevelValue.class, null, mDensityLevel);
         this.mVendorData = vendorData;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mVendorData);
+        java.util.Objects.requireNonNull(mVendorData);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -361,26 +351,10 @@ public final class AmbientContextEvent implements Parcelable {
     }
 
     @DataClass.Generated.Member
-    static Parcelling<Instant> sParcellingForStartTime =
-            Parcelling.Cache.get(
-                    Parcelling.BuiltIn.ForInstant.class);
-    static {
-        if (sParcellingForStartTime == null) {
-            sParcellingForStartTime = Parcelling.Cache.put(
-                    new Parcelling.BuiltIn.ForInstant());
-        }
-    }
+    static Parcelling<Instant> sParcellingForStartTime = new Parcelling.BuiltIn.ForInstant();
 
     @DataClass.Generated.Member
-    static Parcelling<Instant> sParcellingForEndTime =
-            Parcelling.Cache.get(
-                    Parcelling.BuiltIn.ForInstant.class);
-    static {
-        if (sParcellingForEndTime == null) {
-            sParcellingForEndTime = Parcelling.Cache.put(
-                    new Parcelling.BuiltIn.ForInstant());
-        }
-    }
+    static Parcelling<Instant> sParcellingForEndTime = new Parcelling.BuiltIn.ForInstant();
 
     @Override
     @DataClass.Generated.Member
@@ -400,7 +374,7 @@ public final class AmbientContextEvent implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ AmbientContextEvent(@NonNull android.os.Parcel in) {
@@ -415,23 +389,14 @@ public final class AmbientContextEvent implements Parcelable {
         PersistableBundle vendorData = (PersistableBundle) in.readTypedObject(PersistableBundle.CREATOR);
 
         this.mEventType = eventType;
-        com.android.internal.util.AnnotationValidations.validate(
-                EventCode.class, null, mEventType);
         this.mStartTime = startTime;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mStartTime);
+        java.util.Objects.requireNonNull(mStartTime);
         this.mEndTime = endTime;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mEndTime);
+        java.util.Objects.requireNonNull(mEndTime);
         this.mConfidenceLevel = confidenceLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                LevelValue.class, null, mConfidenceLevel);
         this.mDensityLevel = densityLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                LevelValue.class, null, mDensityLevel);
         this.mVendorData = vendorData;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mVendorData);
+        java.util.Objects.requireNonNull(mVendorData);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -581,7 +546,7 @@ public final class AmbientContextEvent implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1769823049838L,
+            time = 1783571499484L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/app/ambientcontext/AmbientContextEvent.java",
             inputSignatures = "public static final  int EVENT_UNKNOWN\npublic static final  int EVENT_COUGH\npublic static final  int EVENT_SNORE\npublic static final  int EVENT_BACK_DOUBLE_TAP\npublic static final @android.app.ambientcontext.AmbientContextEvent.Event @android.annotation.FlaggedApi int EVENT_EMERGENCY\npublic static final  int EVENT_VENDOR_WEARABLE_START\npublic static final  java.lang.String KEY_VENDOR_WEARABLE_EVENT_NAME\npublic static final  int LEVEL_UNKNOWN\npublic static final  int LEVEL_LOW\npublic static final  int LEVEL_MEDIUM_LOW\npublic static final  int LEVEL_MEDIUM\npublic static final  int LEVEL_MEDIUM_HIGH\npublic static final  int LEVEL_HIGH\nprivate final @android.app.ambientcontext.AmbientContextEvent.EventCode int mEventType\nprivate final @com.android.internal.util.DataClass.ParcelWith(com.android.internal.util.Parcelling.BuiltIn.ForInstant.class) @android.annotation.NonNull java.time.Instant mStartTime\nprivate final @com.android.internal.util.DataClass.ParcelWith(com.android.internal.util.Parcelling.BuiltIn.ForInstant.class) @android.annotation.NonNull java.time.Instant mEndTime\nprivate final @android.app.ambientcontext.AmbientContextEvent.LevelValue int mConfidenceLevel\nprivate final @android.app.ambientcontext.AmbientContextEvent.LevelValue int mDensityLevel\nprivate final @android.annotation.NonNull android.os.PersistableBundle mVendorData\nprivate static  int defaultEventType()\nprivate static @android.annotation.NonNull java.time.Instant defaultStartTime()\nprivate static @android.annotation.NonNull java.time.Instant defaultEndTime()\nprivate static  int defaultConfidenceLevel()\nprivate static  int defaultDensityLevel()\nprivate static  android.os.PersistableBundle defaultVendorData()\nclass AmbientContextEvent extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genBuilder=true, genConstructor=false, genHiddenConstDefs=true, genParcelable=true, genToString=true)")

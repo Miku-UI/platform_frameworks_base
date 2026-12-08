@@ -21,12 +21,19 @@ import android.util.Log
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.window.core.layout.WindowSizeClass
+import com.android.compose.windowsizeclass.AdditionalHeightBreakpoints
+import com.android.compose.windowsizeclass.LocalWindowSizeClass
+import com.android.internal.R
 
 /**
  * Applies a container layout to a Composable.
@@ -66,7 +73,6 @@ import androidx.compose.ui.unit.IntSize
  * @param layout The [ContainerLayout] (HORIZONTAL/VERTICAL) to map long/short edges to axes.
  * @param insets The [WindowInsets] to be consumed internally.
  */
-@Composable
 fun Modifier.containerize(
     config: ContainerConfig,
     layout: ContainerLayout,
@@ -78,7 +84,7 @@ fun Modifier.containerize(
             val (size, offset) =
                 config.calculateContainerPlacement(this, constraints, layout, bottomInset, topInset)
             val placeable = measurable.measure(Constraints.fixed(size.width, size.height))
-            layout(placeable.width, placeable.height) {
+            layout(constraints.maxWidth, constraints.maxHeight) {
                 placeable.placeRelative(x = offset.x, y = offset.y)
             }
         }
@@ -212,7 +218,7 @@ class ContainerConfig(
         with(density) {
             return when (layout) {
                 ContainerLayout.VERTICAL -> {
-                    // When VERTICAL: width is constrained to short edge, height to long edge
+                    // When VERTICAL: width is constrained to short edge, height to long edge.
                     Constraints(
                         minWidth = minShortEdge.roundToPx(),
                         minHeight = minLongEdge.roundToPx(),
@@ -221,7 +227,7 @@ class ContainerConfig(
                     )
                 }
                 ContainerLayout.HORIZONTAL -> {
-                    // When HORIZONTAL: width is constrained to long edge, height to short edge
+                    // When HORIZONTAL: width is constrained to long edge, height to short edge.
                     Constraints(
                         minWidth = minLongEdge.roundToPx(),
                         minHeight = minShortEdge.roundToPx(),
@@ -235,5 +241,57 @@ class ContainerConfig(
 
     companion object {
         private const val TAG = "ContainerConfig"
+    }
+}
+
+/**
+ * Provides the configuration parameters for the container UI.
+ *
+ * This function retrieves size configuration (fraction, min, max) to define how the container
+ * should be dimensioned.
+ *
+ * @return A [ContainerConfig] object with the defined size parameters.
+ */
+@Composable
+fun containerConfig(): ContainerConfig {
+    val sizeFraction = LocalResources.current.getFloat(R.dimen.large_screen_container_size_fraction)
+    val minLongEdge = dimensionResource(R.dimen.large_screen_container_min_long_edge)
+    val minShortEdge = dimensionResource(R.dimen.large_screen_container_min_short_edge)
+    val maxLongEdge = dimensionResource(R.dimen.large_screen_container_max_long_edge)
+    val maxShortEdge = dimensionResource(R.dimen.large_screen_container_max_short_edge)
+    return ContainerConfig(sizeFraction, minLongEdge, minShortEdge, maxLongEdge, maxShortEdge)
+}
+
+/**
+ * Determines whether the UI should be displayed in a containerized layout based on the current
+ * [WindowSizeClass]. Containerization is typically enabled for larger screens.
+ *
+ * @return `ContainerLayout.HORIZONTAL` (or `ContainerLayout.VERTICAL`) if the UI should be
+ *   containerized horizontally (or vertically), or `null` if the UI should not be containerized.
+ */
+@Composable
+@ReadOnlyComposable
+fun calculateContainerLayout(): ContainerLayout? {
+    return calculateContainerLayout(LocalWindowSizeClass.current)
+}
+
+/**
+ * Determines whether the UI should be displayed in a containerized layout based on a given
+ * [WindowSizeClass].
+ *
+ * @return `ContainerLayout.HORIZONTAL` (or `ContainerLayout.VERTICAL`) if the UI should be
+ *   containerized horizontally (or vertically), or `null` if the UI should not be containerized.
+ */
+fun calculateContainerLayout(windowSizeClass: WindowSizeClass): ContainerLayout? {
+    return when {
+        windowSizeClass.isAtLeastBreakpoint(
+            WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND,
+            WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND,
+        ) -> ContainerLayout.HORIZONTAL
+        windowSizeClass.isAtLeastBreakpoint(
+            WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+            AdditionalHeightBreakpoints.HEIGHT_DP_EXTRA_LARGE_LOWER_BOUND,
+        ) -> ContainerLayout.VERTICAL
+        else -> null
     }
 }

@@ -17,6 +17,7 @@
 package android.transition;
 
 import android.animation.TimeInterpolator;
+import android.annotation.Hide;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.util.AndroidRuntimeException;
@@ -52,6 +53,8 @@ import java.util.ArrayList;
  *     &lt;/transitionSet&gt;
  * </pre>
  */
+@android.ravenwood.annotation.RavenwoodKeepPartialClass(
+        comment = "only enable bare minimum to start activity")
 public class TransitionSet extends Transition {
     /**
      * Flag indicating the the interpolator changed.
@@ -97,9 +100,11 @@ public class TransitionSet extends Transition {
      * set by calling {@link #addTransition(Transition)} )}. By default,
      * child transitions will play {@link #ORDERING_TOGETHER together}.
      */
+    @android.ravenwood.annotation.RavenwoodKeep
     public TransitionSet() {
     }
 
+    @android.ravenwood.annotation.RavenwoodKeep
     public TransitionSet(Context context, AttributeSet attrs) {
         super(context, attrs);
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.TransitionSet);
@@ -117,6 +122,7 @@ public class TransitionSet extends Transition {
      * transitions in sequence.
      * @return This transitionSet object.
      */
+    @android.ravenwood.annotation.RavenwoodKeep
     public TransitionSet setOrdering(int ordering) {
         switch (ordering) {
             case ORDERING_SEQUENTIAL:
@@ -161,6 +167,7 @@ public class TransitionSet extends Transition {
      * @param transition A non-null child transition to be added to this set.
      * @return This transitionSet object.
      */
+    @android.ravenwood.annotation.RavenwoodKeep
     public TransitionSet addTransition(Transition transition) {
         if (transition != null) {
             addTransitionInternal(transition);
@@ -183,6 +190,7 @@ public class TransitionSet extends Transition {
         return this;
     }
 
+    @android.ravenwood.annotation.RavenwoodKeep
     private void addTransitionInternal(Transition transition) {
         mTransitions.add(transition);
         transition.mParent = this;
@@ -195,6 +203,7 @@ public class TransitionSet extends Transition {
      * @see #addTransition(Transition)
      * @see #getTransitionAt(int)
      */
+    @android.ravenwood.annotation.RavenwoodKeep
     public int getTransitionCount() {
         return mTransitions.size();
     }
@@ -420,9 +429,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     protected void createAnimators(ViewGroup sceneRoot, TransitionValuesMaps startValues,
             TransitionValuesMaps endValues, ArrayList<TransitionValues> startValuesList,
@@ -446,9 +453,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     protected void runAnimators() {
         if (mTransitions.isEmpty()) {
@@ -516,7 +521,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void pause(View sceneRoot) {
         super.pause(sceneRoot);
@@ -526,7 +531,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void resume(View sceneRoot) {
         super.resume(sceneRoot);
@@ -536,7 +541,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     protected void cancel() {
         super.cancel();
@@ -546,7 +551,7 @@ public class TransitionSet extends Transition {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     void forceToEnd(ViewGroup sceneRoot) {
         super.forceToEnd(sceneRoot);

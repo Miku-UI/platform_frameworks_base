@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Rechten vereist"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"De installatie is geblokkeerd"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"&lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; toestaan om apps te installeren?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"App voorbereiden…"</string>
     <string name="title_install" msgid="6806728682404990326">"Deze app installeren?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Installeren…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> is uitgezet"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> is niet geïnstalleerd"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Er is iets misgegaan"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Deze appstore installeren?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Deze appstore updaten?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Deze appstore is geregistreerd bij Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Als je deze winkel installeert, kan die apps installeren en beheren op je apparaat"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Deze appstore kan apps installeren en beheren op je apparaat"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"App-reviews, downloads en updates worden beheerd door de ontwikkelaar, <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"App-reviews, downloads en updates worden beheerd door de winkelontwikkelaar"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Voorwaarden, beleid en support van de winkel bekijken"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Meer informatie"</annotation>" over geregistreerde appstores"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Winkel geïnstalleerd"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Update van winkel doorgevoerd"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Appstore niet geïnstalleerd"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Appstore-update niet doorgevoerd"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Deze app krijgt gewoonlijk updates via &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Als je updatet via een andere bron, kun je toekomstige updates via elke bron op je tablet krijgen. De app-functionaliteit kan veranderen."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Deze app krijgt gewoonlijk updates via &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Als je updatet via een andere bron, kun je toekomstige updates via elke bron op je tv krijgen. De app-functionaliteit kan veranderen."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Deze app krijgt gewoonlijk updates via &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Als je updatet via een andere bron, kun je toekomstige updates via elke bron op je telefoon krijgen. De app-functionaliteit kan veranderen."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Uit veiligheidsoverwegingen heeft je tv op dit moment geen toestemming om onbekende apps van deze bron te installeren. Je kunt dit wijzigen via Instellingen."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Uit veiligheidsoverwegingen heeft je smartwatch op dit moment geen toestemming om onbekende apps van deze bron te installeren. Je kunt dit wijzigen via Instellingen."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Uit veiligheidsoverwegingen heeft je telefoon op dit moment geen toestemming om onbekende apps van deze bron te installeren. Je kunt dit wijzigen via Instellingen."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Je apparaat is op dit moment niet ingesteld om apps van deze bron te installeren. Als je deze bron toestaat apps te installeren, kunnen je apparaat en gegevens risico lopen. Je kunt dit recht beheren in <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Je tv is op dit moment niet ingesteld om apps van deze bron te installeren. Als je deze bron toestaat apps te installeren, kunnen je apparaat en gegevens risico lopen. Je kunt dit recht beheren in <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Je smartwatch is niet ingesteld om apps van deze bron te installeren. Als je deze bron toestaat apps te installeren, kunnen je apparaat en gegevens risico lopen. Je kunt dit recht beheren in <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Je tablet is op dit moment niet ingesteld om apps van deze bron te installeren. Als je deze bron toestaat apps te installeren, kunnen je apparaat en gegevens risico lopen. Je kunt dit recht beheren in <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Je telefoon en persoonsgegevens zijn kwetsbaarder voor aanvallen door onbekende apps. Als je deze app installeert, ga je ermee akkoord dat je verantwoordelijk bent voor eventuele schade aan je telefoon of gegevensverlies als gevolg van het gebruik van de app."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Je tablet en persoonsgegevens zijn kwetsbaarder voor aanvallen door onbekende apps. Als je deze app installeert, ga je ermee akkoord dat je verantwoordelijk bent voor eventuele schade aan je tablet of gegevensverlies als gevolg van het gebruik van de app."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Je tv en persoonsgegevens zijn kwetsbaarder voor aanvallen door onbekende apps. Als je deze app installeert, ga je ermee akkoord dat je verantwoordelijk bent voor eventuele schade aan je tv of gegevensverlies als gevolg van het gebruik van de app."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Herstellen"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Updates verwijderen"</string>
     <string name="button_settings" msgid="3837571366246132287">"Instellingen"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"instellingen"</string>
     <string name="button_retry" msgid="6736082260813816198">"Opnieuw proberen"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Altijd toestaan"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Alleen deze keer"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Niet toestaan"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>-kloon"</string>
 </resources>

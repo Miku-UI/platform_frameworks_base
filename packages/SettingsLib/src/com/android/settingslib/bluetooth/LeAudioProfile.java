@@ -37,7 +37,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import com.android.settingslib.R;
-import com.android.settingslib.flags.Flags;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,26 +44,28 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 
 public class LeAudioProfile implements LocalBluetoothProfile {
-    public static final int LEFT_DEVICE_ID = BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_BACK_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT_OF_CENTER
-            | BluetoothLeAudio.AUDIO_LOCATION_SIDE_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_FRONT_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_BACK_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_SIDE_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_BOTTOM_FRONT_LEFT
-            | BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT_WIDE
-            | BluetoothLeAudio.AUDIO_LOCATION_LEFT_SURROUND;
-    public static final int RIGHT_DEVICE_ID = BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_BACK_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT_OF_CENTER
-            | BluetoothLeAudio.AUDIO_LOCATION_SIDE_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_FRONT_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_BACK_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_TOP_SIDE_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_BOTTOM_FRONT_RIGHT
-            | BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT_WIDE
-            | BluetoothLeAudio.AUDIO_LOCATION_RIGHT_SURROUND;
+    public static final int LEFT_DEVICE_ID =
+            BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_BACK_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT_OF_CENTER
+                    | BluetoothLeAudio.AUDIO_LOCATION_SIDE_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_FRONT_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_BACK_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_SIDE_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_BOTTOM_FRONT_LEFT
+                    | BluetoothLeAudio.AUDIO_LOCATION_FRONT_LEFT_WIDE
+                    | BluetoothLeAudio.AUDIO_LOCATION_LEFT_SURROUND;
+    public static final int RIGHT_DEVICE_ID =
+            BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_BACK_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT_OF_CENTER
+                    | BluetoothLeAudio.AUDIO_LOCATION_SIDE_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_FRONT_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_BACK_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_TOP_SIDE_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_BOTTOM_FRONT_RIGHT
+                    | BluetoothLeAudio.AUDIO_LOCATION_FRONT_RIGHT_WIDE
+                    | BluetoothLeAudio.AUDIO_LOCATION_RIGHT_SURROUND;
 
     private static final String TAG = "LeAudioProfile";
     private static boolean DEBUG = false;
@@ -72,7 +73,7 @@ public class LeAudioProfile implements LocalBluetoothProfile {
     private Context mContext;
 
     private BluetoothLeAudio mService;
-    private boolean mIsProfileReady;
+    private volatile boolean mIsProfileReady;
 
     private final CachedBluetoothDeviceManager mDeviceManager;
 
@@ -83,9 +84,8 @@ public class LeAudioProfile implements LocalBluetoothProfile {
     // Order of this profile in device profiles list
     private static final int ORDINAL = 1;
     // Cached callbacks being registered before service is connected.
-    private ConcurrentHashMap<BluetoothLeAudio.Callback, Executor>
-            mCachedCallbackExecutorMap = new ConcurrentHashMap<>();
-
+    private ConcurrentHashMap<BluetoothLeAudio.Callback, Executor> mCachedCallbackExecutorMap =
+            new ConcurrentHashMap<>();
 
     // These callbacks run on the main thread.
     private final class LeAudioServiceListener implements BluetoothProfile.ServiceListener {
@@ -114,33 +114,29 @@ public class LeAudioProfile implements LocalBluetoothProfile {
 
             // Check current list of CachedDevices to see if any are hearing aid devices.
             mDeviceManager.updateHearingAidsDevices();
-            mProfileManager.callServiceConnectedListeners();
             if (!mIsProfileReady) {
                 mIsProfileReady = true;
-                if (Flags.adoptPrimaryGroupManagementApiV2()) {
-                    if (DEBUG) {
-                        Log.d(
-                                TAG,
-                                "onServiceConnected, register mCachedCallbackExecutorMap = "
-                                        + mCachedCallbackExecutorMap);
-                    }
-                    mCachedCallbackExecutorMap.forEach(
-                            (callback, executor) -> registerCallback(executor, callback));
+                if (DEBUG) {
+                    Log.d(
+                            TAG,
+                            "onServiceConnected, register mCachedCallbackExecutorMap = "
+                                    + mCachedCallbackExecutorMap);
                 }
+                mCachedCallbackExecutorMap.forEach(
+                        (callback, executor) -> registerCallback(executor, callback));
             }
+            mProfileManager.callServiceConnectedListeners();
         }
 
         public void onServiceDisconnected(int profile) {
             if (DEBUG) {
                 Log.d(TAG, "Bluetooth service disconnected");
             }
-            mProfileManager.callServiceDisconnectedListeners();
             if (mIsProfileReady) {
                 mIsProfileReady = false;
-                if (Flags.adoptPrimaryGroupManagementApiV2()) {
-                    mCachedCallbackExecutorMap.clear();
-                }
+                mCachedCallbackExecutorMap.clear();
             }
+            mProfileManager.callServiceDisconnectedListeners();
         }
     }
 
@@ -391,29 +387,26 @@ public class LeAudioProfile implements LocalBluetoothProfile {
     }
 
     /**
-     * Registers a {@link BluetoothLeAudio.Callback} that will be invoked during the
-     * operation of this profile.
+     * Registers a {@link BluetoothLeAudio.Callback} that will be invoked during the operation of
+     * this profile.
      *
-     * Repeated registration of the same <var>callback</var> object after the first call to this
+     * <p>Repeated registration of the same <var>callback</var> object after the first call to this
      * method will result with IllegalArgumentException being thrown, even when the
-     * <var>executor</var> is different. API caller would have to call
-     * {@link #unregisterCallback(BluetoothLeAudio.Callback)} with the same callback object
-     * before registering it again.
+     * <var>executor</var> is different. API caller would have to call {@link
+     * #unregisterCallback(BluetoothLeAudio.Callback)} with the same callback object before
+     * registering it again.
      *
      * @param executor an {@link Executor} to execute given callback
      * @param callback user implementation of the {@link BluetoothLeAudio.Callback}
      * @throws NullPointerException if a null executor, or callback is given, or
-     *                              IllegalArgumentException if the same <var>callback</var> is
-     *                              already registered.
+     *     IllegalArgumentException if the same <var>callback</var> is already registered.
      */
     public void registerCallback(
             @NonNull @CallbackExecutor Executor executor,
             @NonNull BluetoothLeAudio.Callback callback) {
         if (mService == null) {
             Log.w(TAG, "Proxy not attached to service. Cannot register callback.");
-            if (Flags.adoptPrimaryGroupManagementApiV2()) {
-                mCachedCallbackExecutorMap.putIfAbsent(callback, executor);
-            }
+            mCachedCallbackExecutorMap.putIfAbsent(callback, executor);
             return;
         }
         mService.registerCallback(executor, callback);
@@ -421,19 +414,18 @@ public class LeAudioProfile implements LocalBluetoothProfile {
 
     /**
      * Unregisters the specified {@link BluetoothLeAudio.Callback}.
-     * <p>The same {@link BluetoothLeAudio.Callback} object used when calling
-     * {@link #registerCallback(Executor, BluetoothLeAudio.Callback)} must be used.
+     *
+     * <p>The same {@link BluetoothLeAudio.Callback} object used when calling {@link
+     * #registerCallback(Executor, BluetoothLeAudio.Callback)} must be used.
      *
      * <p>Callbacks are automatically unregistered when application process goes away
      *
      * @param callback user implementation of the {@link BluetoothLeAudio.Callback}
      * @throws NullPointerException when callback is null or IllegalArgumentException when no
-     *                              callback is registered
+     *     callback is registered
      */
     public void unregisterCallback(@NonNull BluetoothLeAudio.Callback callback) {
-        if (Flags.adoptPrimaryGroupManagementApiV2()) {
-            mCachedCallbackExecutorMap.remove(callback);
-        }
+        mCachedCallbackExecutorMap.remove(callback);
         if (mService == null) {
             Log.w(TAG, "Proxy not attached to service. Cannot unregister callback.");
             return;

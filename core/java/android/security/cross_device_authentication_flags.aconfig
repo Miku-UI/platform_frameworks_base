@@ -1,0 +1,57 @@
+package: "android.security"
+container: "system"
+
+flag {
+    name: "enable_talisman_service"
+    namespace: "cross_device_authentication"
+    description: "Enable the Talisman service."
+    bug: "477486847"
+}
+
+flag {
+    name: "talisman_refill_on_low_inventory"
+    namespace: "cross_device_authentication"
+    description: "Schedule refills when the token inventory is low."
+    bug: "526786358"
+}
+
+flag {
+    name: "talisman_service_eager_init"
+    namespace: "cross_device_authentication"
+    description: "Initialize the Talisman service eagerly."
+    bug: "477486847"
+}
+
+flag {
+    name: "talisman_crash_on_job_errors"
+    namespace: "cross_device_authentication"
+    description: "Whether to crash on errors in background jobs."
+    bug: "477486847"
+}
+
+flag {
+    name: "talisman_throttle_refill"
+    namespace: "cross_device_authentication"
+    description: "Whether to throttle urgent and low inventroy refills."
+    bug: "531495990"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "talisman_adaptive_refill"
+    namespace: "cross_device_authentication"
+    description: "Adaptively refill trust tokens."
+    bug: "530130876"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_cross_device_unlock"
+    namespace: "cross_device_authentication"
+    description: "Enable Cross Device Unlock feature."
+    bug: "521418695"
+}

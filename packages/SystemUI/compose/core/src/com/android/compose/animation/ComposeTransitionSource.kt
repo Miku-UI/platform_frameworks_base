@@ -20,11 +20,14 @@ import android.content.ComponentName
 import android.view.View
 import android.view.ViewGroupOverlay
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.node.DrawModifierNode
@@ -34,6 +37,7 @@ import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.ComposableControllerFactory
 import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
+import com.android.systemui.animation.SharedContainerTransitionAnimator
 import com.android.systemui.animation.TransitionAnimator
 import com.android.systemui.animation.TransitionSource
 
@@ -48,6 +52,7 @@ class ComposeTransitionSource(
     private val layoutDirection: LayoutDirection,
     private val isComposed: () -> Boolean,
 ) : TransitionSource, ExpandableController {
+    override var priority = TransitionSource.Priority.NONE
 
     override var isSourceVisible: Boolean = true
         set(value) {
@@ -120,6 +125,7 @@ class ComposeTransitionSource(
     private val transitionDelegate: TransitionDelegate =
         TransitionDelegate(
             shape,
+            color,
             composeViewRoot,
             density,
             layoutDirection,
@@ -131,6 +137,10 @@ class ComposeTransitionSource(
         get() = this
 
     override val isAnimating: Boolean by derivedStateOf { animatorState != null && overlay != null }
+
+    init {
+        shape.checkCornerRadiusIsNotNegative()
+    }
 
     override fun onDispose() {
         transitionDelegate.disposeController()
@@ -154,4 +164,29 @@ class ComposeTransitionSource(
             returnCujType,
         )
     }
+
+    override fun containerTransitionController(): SharedContainerTransitionAnimator.Controller {
+        SharedContainerTransitionAnimator.assertEnabled()
+        return transitionDelegate.containerController()
+    }
 }
+
+internal fun Shape.checkCornerRadiusIsNotNegative() {
+    if (this !is RoundedCornerShape) return
+
+    check(
+        !topStart.isNegative() &&
+            !topEnd.isNegative() &&
+            !bottomStart.isNegative() &&
+            !bottomEnd.isNegative()
+    ) {
+        "Shape of ComposeTransitionSource $this has negative corner radius"
+    }
+}
+
+private fun CornerSize.isNegative(): Boolean {
+    return toPx(FakeSizeForCornerRadiusCheck, FakeDensityForCornerRadiusCheck) < 0f
+}
+
+private val FakeSizeForCornerRadiusCheck = Size(200f, 200f)
+private val FakeDensityForCornerRadiusCheck = Density(1f)

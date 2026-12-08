@@ -20,18 +20,26 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManagerInternal
 import android.graphics.PointF
+import android.hardware.devicestate.DeviceState
+import android.hardware.devicestate.DeviceStateManager
 import android.hardware.display.DisplayManager
+import android.hardware.display.DisplayManagerInternal
 import android.hardware.display.DisplayViewport
 import android.hardware.display.VirtualDisplay
+import android.hardware.input.IInputDevicesChangedListener
 import android.hardware.input.IKeyEventActivityListener
 import android.hardware.input.InputManager
 import android.hardware.input.InputSettings
 import android.hardware.input.KeyGestureEvent
+import android.hardware.input.VirtualMouseConfig
+import android.os.Binder
+import android.os.IBinder
 import android.os.InputEventInjectionSync
 import android.os.PermissionEnforcer
 import android.os.SystemClock
 import android.os.test.FakePermissionEnforcer
 import android.os.test.TestLooper
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.DisabledOnRavenwood
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.annotations.Presubmit
@@ -39,6 +47,7 @@ import android.platform.test.flag.junit.SetFlagsRule
 import android.provider.Settings
 import android.testing.TestableContext
 import android.view.Display
+import android.view.DisplayInfo
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -51,12 +60,15 @@ import com.android.dx.mockito.inline.extended.ExtendedMockito
 import com.android.internal.util.test.FakeSettingsProvider
 import com.android.modules.utils.testing.ExtendedMockitoRule
 import com.android.server.LocalServices
+import com.android.server.uri.UriGrantsManagerInternal
 import com.google.common.truth.Truth.assertThat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyFloat
@@ -126,6 +138,8 @@ class InputManagerServiceTests {
     @Mock private lateinit var kcm: KeyCharacterMap
     @Mock private lateinit var inputManager: InputManager
 
+    @Mock private lateinit var mUgmInternal: UriGrantsManagerInternal
+
     private lateinit var service: InputManagerService
     private lateinit var localService: InputManagerInternal
     private lateinit var testLooper: TestLooper
@@ -173,6 +187,9 @@ class InputManagerServiceTests {
         ExtendedMockito.doReturn(packageManagerInternal).`when` {
             LocalServices.getService(eq(PackageManagerInternal::class.java))
         }
+        ExtendedMockito.doReturn(mUgmInternal).`when` {
+            LocalServices.getService(eq(UriGrantsManagerInternal::class.java))
+        }
         ExtendedMockito.doReturn(kcm).`when` { KeyCharacterMap.load(anyInt()) }
 
         assertTrue("Local service must be registered", this::localService.isInitialized)
@@ -213,6 +230,64 @@ class InputManagerServiceTests {
     }
 
     @Test
+    fun testUpdateMaximumObscuringOpacityForTouch_invalid_ignored() {
+        ExtendedMockito.doReturn(Float.NaN).`when` {
+            InputSettings.getMaximumObscuringOpacityForTouch(any())
+        }
+        runWithShellPermissionIdentity { service.systemRunning() }
+        verify(native, never()).setMaximumObscuringOpacityForTouch(anyFloat())
+    }
+
+    @Test
+    @EnableFlags(com.android.input.flags.Flags.FLAG_SWAP_VOLUME_KEYS)
+    fun testSwapVolumeKeys_registersDeviceStateCallbackAndUpdatesNative() {
+        val deviceStateManager = mock(DeviceStateManager::class.java)
+        testableContext.addMockSystemService(DeviceStateManager::class.java, deviceStateManager)
+
+        runWithShellPermissionIdentity { service.systemRunning() }
+
+        val captor = ArgumentCaptor.forClass(DeviceStateManager.DeviceStateCallback::class.java)
+        verify(deviceStateManager).registerCallback(any(), captor.capture())
+
+        val callback = captor.value
+
+        val slateState = mock(DeviceState::class.java)
+        whenever(slateState.hasProperty(DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_SLATE))
+            .thenReturn(true)
+        callback.onDeviceStateChanged(slateState)
+        verify(native).setSlateDeviceState(true)
+
+        val nonSlateState = mock(DeviceState::class.java)
+        whenever(
+                nonSlateState.hasProperty(DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_SLATE)
+            )
+            .thenReturn(false)
+        callback.onDeviceStateChanged(nonSlateState)
+        verify(native).setSlateDeviceState(false)
+    }
+
+    @Test
+    @DisableFlags(com.android.input.flags.Flags.FLAG_SWAP_VOLUME_KEYS)
+    fun testSwapVolumeKeysDisabled_doesNotRegisterDeviceStateCallback() {
+        val deviceStateManager = mock(DeviceStateManager::class.java)
+        testableContext.addMockSystemService(DeviceStateManager::class.java, deviceStateManager)
+
+        runWithShellPermissionIdentity { service.systemRunning() }
+
+        verifyNoInteractions(deviceStateManager)
+    }
+
+    @Test
+    @EnableFlags(com.android.input.flags.Flags.FLAG_SWAP_VOLUME_KEYS)
+    fun testSwapVolumeKeys_nullDeviceStateManager_handlesGracefully() {
+        testableContext.addMockSystemService(DeviceStateManager::class.java, null)
+
+        runWithShellPermissionIdentity { service.systemRunning() }
+
+        verify(native, never()).setSlateDeviceState(anyBoolean())
+    }
+
+    @Test
     fun testPointerDisplayUpdatesWhenDisplayViewportsChanged() {
         val displayId = 123
         whenever(wmCallbacks.pointerDisplayId).thenReturn(displayId)
@@ -234,7 +309,6 @@ class InputManagerServiceTests {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_KEY_EVENT_ACTIVITY_DETECTION)
     fun testKeyActivenessNotifyEventsLifecycle() {
         service.systemRunning()
         fakePermissionEnforcer.grant(android.Manifest.permission.LISTEN_FOR_KEY_ACTIVITY)
@@ -473,6 +547,9 @@ class InputManagerServiceTests {
     }
 
     @Test
+    @android.platform.test.annotations.DisableFlags(
+        com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS
+    )
     fun handleKeyGestures_a11yBounceKeysShortcut() {
         val toggleBounceKeysEvent =
             KeyGestureEvent.Builder()
@@ -489,6 +566,9 @@ class InputManagerServiceTests {
     }
 
     @Test
+    @android.platform.test.annotations.DisableFlags(
+        com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS
+    )
     fun handleKeyGestures_a11yMouseKeysShortcut() {
         val toggleMouseKeysEvent =
             KeyGestureEvent.Builder()
@@ -500,6 +580,9 @@ class InputManagerServiceTests {
     }
 
     @Test
+    @android.platform.test.annotations.DisableFlags(
+        com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS
+    )
     fun handleKeyGestures_a11yStickyKeysShortcut() {
         val toggleStickyKeysEvent =
             KeyGestureEvent.Builder()
@@ -511,6 +594,9 @@ class InputManagerServiceTests {
     }
 
     @Test
+    @android.platform.test.annotations.DisableFlags(
+        com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS
+    )
     fun handleKeyGestures_a11ySlowKeysShortcut() {
         val toggleSlowKeysEvent =
             KeyGestureEvent.Builder()
@@ -567,6 +653,114 @@ class InputManagerServiceTests {
         val position = service.getCursorPositionInPhysicalDisplay(0)
 
         assertThat(position).isNull()
+    }
+
+    @Test
+    fun createVirtualMouse_withoutInjectEventsPermission_throwsException() {
+        val token = Binder()
+        val config =
+            VirtualMouseConfig.Builder()
+                .setInputDeviceName("test")
+                .setVendorId(1)
+                .setProductId(2)
+                .setAssociatedDisplayId(Display.DEFAULT_DISPLAY)
+                .build()
+
+        assertThrows(SecurityException::class.java) {
+            service.createVirtualMouse(token, config.getAidlConfig())
+        }
+    }
+
+    @Test
+    fun createVirtualMouse_associatedWithDisplayOwnedByAnotherUser_throwsException() {
+        // Grant INJECT_EVENTS so we can test the display association permission check
+        fakePermissionEnforcer.grant(Manifest.permission.INJECT_EVENTS)
+        val token = Binder()
+        val displayId = 10
+        val config =
+            VirtualMouseConfig.Builder()
+                .setInputDeviceName("test")
+                .setVendorId(1)
+                .setProductId(2)
+                .setAssociatedDisplayId(displayId)
+                .build()
+
+        val displayManagerInternal = mock(DisplayManagerInternal::class.java)
+        val displayInfo = DisplayInfo()
+        displayInfo.ownerUid = Binder.getCallingUid() + 1
+        whenever(displayManagerInternal.getDisplayInfo(displayId)).thenReturn(displayInfo)
+        ExtendedMockito.doReturn(displayManagerInternal).`when` {
+            LocalServices.getService(DisplayManagerInternal::class.java)
+        }
+        runWithShellPermissionIdentity { service.systemRunning() }
+
+        assertThrows(SecurityException::class.java) {
+            service.createVirtualMouse(token, config.getAidlConfig())
+        }
+    }
+
+    @Test
+    fun createVirtualMouse_associatedWithUnownedDisplay_throwsException() {
+        // Grant INJECT_EVENTS so we can test the display association permission check
+        fakePermissionEnforcer.grant(Manifest.permission.INJECT_EVENTS)
+        val token = Binder()
+        val displayId = 10
+        val config =
+            VirtualMouseConfig.Builder()
+                .setInputDeviceName("test")
+                .setVendorId(1)
+                .setProductId(2)
+                .setAssociatedDisplayId(displayId)
+                .build()
+
+        val displayManagerInternal = mock(DisplayManagerInternal::class.java)
+        val displayInfo = DisplayInfo()
+        displayInfo.ownerUid = 0 // Set owner to 0 (unowned display)
+        whenever(displayManagerInternal.getDisplayInfo(displayId)).thenReturn(displayInfo)
+        ExtendedMockito.doReturn(displayManagerInternal).`when` {
+            LocalServices.getService(DisplayManagerInternal::class.java)
+        }
+        runWithShellPermissionIdentity { service.systemRunning() }
+
+        assertThrows(SecurityException::class.java) {
+            service.createVirtualMouse(token, config.getAidlConfig())
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_FREEZER_AWARE_INPUT_MANAGER)
+    fun testInputDevicesChanged_multipleEventsWhileFrozen_notifiedOnceOnUnfreeze() {
+        val listener = mock(IInputDevicesChangedListener::class.java)
+        val binder = mock(IBinder::class.java)
+        whenever(listener.asBinder()).thenReturn(binder)
+
+        val callbackCaptor = ArgumentCaptor.forClass(IBinder.FrozenStateChangeCallback::class.java)
+        service.registerInputDevicesChangedListener(listener)
+
+        verify(binder).addFrozenStateChangeCallback(any(), callbackCaptor.capture())
+        val callback = callbackCaptor.value
+
+        // Freeze the listener
+        callback.onFrozenStateChanged(binder, IBinder.FrozenStateChangeCallback.STATE_FROZEN)
+
+        // Trigger multiple device changes while frozen
+        service.notifyInputDevicesChanged(arrayOf<InputDevice>())
+        testLooper.dispatchAll()
+        service.notifyInputDevicesChanged(arrayOf<InputDevice>())
+        testLooper.dispatchAll()
+        service.notifyInputDevicesChanged(arrayOf<InputDevice>())
+        testLooper.dispatchAll()
+
+        // Verify listener was NOT notified while frozen
+        verify(listener, never()).onInputDevicesChanged(any())
+
+        // Unfreeze the listener
+        callback.onFrozenStateChanged(binder, IBinder.FrozenStateChangeCallback.STATE_UNFROZEN)
+
+        testLooper.dispatchAll()
+
+        // Verify listener was notified exactly ONCE with the final state
+        verify(listener, times(1)).onInputDevicesChanged(any())
     }
 
     inner class KeyEventListener(private var listener: () -> Boolean) :

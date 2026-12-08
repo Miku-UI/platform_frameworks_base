@@ -18,6 +18,7 @@ package android.telephony.ims.feature;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -25,6 +26,7 @@ import android.annotation.SystemApi;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Message;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceSpecificException;
 import android.telecom.TelecomManager;
@@ -92,9 +94,9 @@ public class MmTelFeature extends ImsFeature {
 
     private HashMap<ImsTrafficSessionCallback, ImsTrafficSessionCallbackWrapper> mTrafficCallbacks =
             new HashMap<>();
+
     /**
      * Creates a new MmTelFeature using the Executor set in {@link ImsService#getExecutor}
-     * @hide
      */
     @SystemApi
     public MmTelFeature() {
@@ -105,12 +107,17 @@ public class MmTelFeature extends ImsFeature {
      * framework.
      * @param executor The executor for the framework to use when executing the methods overridden
      * by the implementation of MmTelFeature.
-     * @hide
      */
     @SystemApi
     public MmTelFeature(@NonNull Executor executor) {
         super();
         mExecutor = executor;
+    }
+
+    @com.android.internal.annotations.VisibleForTesting
+    @Hide
+    protected int getCallingUid() {
+        return Binder.getCallingUid();
     }
 
     private final IImsMmTelFeature mImsMMTelBinder = new IImsMmTelFeature.Stub() {
@@ -379,6 +386,7 @@ public class MmTelFeature extends ImsFeature {
 
         @Override
         public void setTerminalBasedCallWaitingStatus(boolean enabled) throws RemoteException {
+            enforcePhoneCaller();
             synchronized (mLock) {
                 try {
                     MmTelFeature.this.setTerminalBasedCallWaitingStatus(enabled);
@@ -390,9 +398,18 @@ public class MmTelFeature extends ImsFeature {
             }
         }
 
+        private void enforcePhoneCaller() {
+            int uid = MmTelFeature.this.getCallingUid();
+            if (uid != Process.PHONE_UID && uid != Process.myUid() && uid != Process.SYSTEM_UID) {
+                throw new SecurityException("IImsMmTelFeature: caller " + uid
+                        + " is not authorized");
+            }
+        }
+
         // Call the methods with a clean calling identity on the executor and wait indefinitely for
         // the future to return.
         private void executeMethodAsync(Runnable r, String errorLogName) throws RemoteException {
+            enforcePhoneCaller();
             try {
                 CompletableFuture.runAsync(
                         () -> TelephonyUtils.runWithCleanCallingIdentity(r), mExecutor).join();
@@ -404,6 +421,7 @@ public class MmTelFeature extends ImsFeature {
         }
 
         private void executeMethodAsyncNoException(Runnable r, String errorLogName) {
+            enforcePhoneCaller();
             try {
                 CompletableFuture.runAsync(
                         () -> TelephonyUtils.runWithCleanCallingIdentity(r), mExecutor).join();
@@ -415,6 +433,7 @@ public class MmTelFeature extends ImsFeature {
 
         private void executeMethodAsyncNoException(Runnable r, String errorLogName,
                 Executor executor) {
+            enforcePhoneCaller();
             try {
                 CompletableFuture.runAsync(
                         () -> TelephonyUtils.runWithCleanCallingIdentity(r), executor).join();
@@ -426,6 +445,7 @@ public class MmTelFeature extends ImsFeature {
 
         private <T> T executeMethodAsyncForResult(Supplier<T> r,
                 String errorLogName) throws RemoteException {
+            enforcePhoneCaller();
             CompletableFuture<T> future = CompletableFuture.supplyAsync(
                     () -> TelephonyUtils.runWithCleanCallingIdentity(r), mExecutor);
             try {
@@ -439,6 +459,7 @@ public class MmTelFeature extends ImsFeature {
 
         private <T> T executeMethodAsyncForResultNoException(Supplier<T> r,
                 String errorLogName) {
+            enforcePhoneCaller();
             CompletableFuture<T> future = CompletableFuture.supplyAsync(
                     () -> TelephonyUtils.runWithCleanCallingIdentity(r), mExecutor);
             try {
@@ -452,6 +473,7 @@ public class MmTelFeature extends ImsFeature {
 
         private <T> T executeMethodAsyncForResultNoException(Supplier<T> r,
                 String errorLogName, Executor executor) {
+            enforcePhoneCaller();
             CompletableFuture<T> future = CompletableFuture.supplyAsync(
                     () -> TelephonyUtils.runWithCleanCallingIdentity(r), executor);
             try {
@@ -481,15 +503,14 @@ public class MmTelFeature extends ImsFeature {
          * Create a new empty {@link MmTelCapabilities} instance.
          * @see #addCapabilities(int)
          * @see #removeCapabilities(int)
-         * @hide
          */
         @SystemApi
         public MmTelCapabilities() {
             super();
         }
 
-        /**@deprecated Use {@link MmTelCapabilities} to construct a new instance instead.
-         * @hide
+        /**
+         *@deprecated Use {@link MmTelCapabilities} to construct a new instance instead.
          */
         @Deprecated
         @SystemApi
@@ -501,14 +522,13 @@ public class MmTelFeature extends ImsFeature {
          * Create a new {link @MmTelCapabilities} instance with the provided capabilities.
          * @param capabilities The capabilities that are supported for MmTel in the form of a
          *                     bitfield.
-         * @hide
          */
         @SystemApi
         public MmTelCapabilities(@MmTelCapability int capabilities) {
             super(capabilities);
         }
 
-        /** @hide */
+        @Hide
         @IntDef(flag = true,
                 value = {
                         CAPABILITY_TYPE_VOICE,
@@ -524,8 +544,8 @@ public class MmTelFeature extends ImsFeature {
         /**
          * Undefined capability type for initialization
          * This is used to check the upper range of MmTel capability
-         * @hide
          */
+        @Hide
         public static final int CAPABILITY_TYPE_NONE = 0;
 
         /**
@@ -568,23 +588,17 @@ public class MmTelFeature extends ImsFeature {
 
         /**
          * This is used to check the upper range of MmTel capability
-         * @hide
          */
+        @Hide
         public static final int CAPABILITY_TYPE_MAX =
                 CAPABILITY_TYPE_CALL_COMPOSER_BUSINESS_ONLY + 1;
 
-        /**
-         * @hide
-         */
         @Override
         @SystemApi
         public final void addCapabilities(@MmTelCapability int capabilities) {
             super.addCapabilities(capabilities);
         }
 
-        /**
-         * @hide
-         */
         @Override
         @SystemApi
         public final void removeCapabilities(@MmTelCapability int capability) {
@@ -601,9 +615,6 @@ public class MmTelFeature extends ImsFeature {
             return super.isCapable(capabilities);
         }
 
-        /**
-         * @hide
-         */
         @NonNull
         @Override
         public String toString() {
@@ -627,8 +638,8 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * Listener that the framework implements for communication from the MmTelFeature.
-     * @hide
      */
+    @Hide
     public static class Listener extends IImsMmTelListener.Stub {
 
         /**
@@ -640,8 +651,8 @@ public class MmTelFeature extends ImsFeature {
          * @return the listener to listen to the session events. An {@link ImsCallSession} can only
          *         hold one listener at a time. see {@link ImsCallSessionListener}.
          *         If this method returns {@code null}, then the call could not be placed.
-         * @hide
          */
+        @Hide
         @Override
         @Nullable
         public IImsCallSessionListener onIncomingCall(IImsCallSession c,
@@ -653,8 +664,8 @@ public class MmTelFeature extends ImsFeature {
          * Called when the IMS provider implicitly rejects an incoming call during setup.
          * @param callProfile An {@link ImsCallProfile} with the call details.
          * @param reason The {@link ImsReasonInfo} reason for call rejection.
-         * @hide
          */
+        @Hide
         @Override
         public void onRejectedCall(ImsCallProfile callProfile, ImsReasonInfo reason) {
 
@@ -663,8 +674,8 @@ public class MmTelFeature extends ImsFeature {
         /**
          * Updates the Listener when the voice message count for IMS has changed.
          * @param count an integer representing the new message count.
-         * @hide
          */
+        @Hide
         @Override
         public void onVoiceMessageCountUpdate(int count) {
 
@@ -674,8 +685,8 @@ public class MmTelFeature extends ImsFeature {
          * Called to set the audio handler for this connection.
          * @param imsAudioHandler an {@link ImsAudioHandler} used to handle the audio
          *        for this IMS call.
-         * @hide
          */
+        @Hide
         @Override
         public void onAudioModeIsVoipChanged(int imsAudioHandler) {
 
@@ -685,8 +696,8 @@ public class MmTelFeature extends ImsFeature {
          * Called when the IMS triggers EPS fallback procedure.
          *
          * @param reason specifies the reason that causes EPS fallback.
-         * @hide
          */
+        @Hide
         @Override
         public void onTriggerEpsFallback(@EpsFallbackReason int reason) {
 
@@ -702,8 +713,8 @@ public class MmTelFeature extends ImsFeature {
          * @param trafficDirection Indicates whether traffic is originated by mobile originated or
          *        mobile terminated use case eg. MO/MT call/SMS etc.
          * @param callback The callback to receive the result.
-         * @hide
          */
+        @Hide
         @Override
         public void onStartImsTrafficSession(int token,
                 @ImsTrafficType int trafficType,
@@ -719,8 +730,8 @@ public class MmTelFeature extends ImsFeature {
          * @param token A nonce registered with {@link #onStartImsTrafficSession}.
          * @param accessNetworkType The {@link AccessNetworkConstants#RadioAccessNetworkType}
          *        type of the radio access network.
-         * @hide
          */
+        @Hide
         @Override
         public void onModifyImsTrafficSession(int token,
                 @AccessNetworkConstants.RadioAccessNetworkType int accessNetworkType) {
@@ -731,8 +742,8 @@ public class MmTelFeature extends ImsFeature {
          * Called when the IMS notifies the traffic type has been stopped.
          *
          * @param token A nonce registered with {@link #onStartImsTrafficSession}.
-         * @hide
          */
+        @Hide
         @Override
         public void onStopImsTrafficSession(int token) {
 
@@ -742,8 +753,8 @@ public class MmTelFeature extends ImsFeature {
          * Called when the IMS provider notifies {@link MediaQualityStatus}.
          *
          * @param status media quality status currently measured.
-         * @hide
          */
+        @Hide
         @Override
         public void onMediaQualityStatusChanged(MediaQualityStatus status) {
 
@@ -752,8 +763,8 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * A wrapper class of {@link ImsTrafficSessionCallback}.
-     * @hide
      */
+    @Hide
     public static class ImsTrafficSessionCallbackWrapper {
         public static final int INVALID_TOKEN = -1;
 
@@ -868,19 +879,18 @@ public class MmTelFeature extends ImsFeature {
     /**
      * To be returned by {@link #shouldProcessCall(String[])} when the ImsService should process the
      * outgoing call as IMS.
-     * @hide
      */
     @SystemApi
     public static final int PROCESS_CALL_IMS = 0;
+
     /**
      * To be returned by {@link #shouldProcessCall(String[])} when the telephony framework should
      * not process the outgoing call as IMS and should instead use circuit switch.
-     * @hide
      */
     @SystemApi
     public static final int PROCESS_CALL_CSFB = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true,
             value = {
                     PROCESS_CALL_IMS,
@@ -893,7 +903,6 @@ public class MmTelFeature extends ImsFeature {
      * If the flag is present and true, it indicates that the incoming call is for USSD.
      * <p>
      * This is an optional boolean flag.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_IS_USSD = "android.telephony.ims.feature.extra.IS_USSD";
@@ -906,13 +915,12 @@ public class MmTelFeature extends ImsFeature {
      * certain situations.
      * <p>
      * This is an optional boolean flag.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_IS_UNKNOWN_CALL =
             "android.telephony.ims.feature.extra.IS_UNKNOWN_CALL";
 
-    /** @hide */
+    @Hide
     @IntDef(
         prefix = "AUDIO_HANDLER_",
         value = {
@@ -924,19 +932,17 @@ public class MmTelFeature extends ImsFeature {
 
     /**
     * Audio Handler - Android
-    * @hide
     */
     @SystemApi
     public static final int AUDIO_HANDLER_ANDROID = 0;
 
     /**
     * Audio Handler - Baseband
-    * @hide
     */
     @SystemApi
     public static final int AUDIO_HANDLER_BASEBAND = 1;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
         prefix = "EPS_FALLBACK_REASON_",
@@ -950,8 +956,8 @@ public class MmTelFeature extends ImsFeature {
     /**
      * Default value. Internal use only.
      * This value should not be used to trigger EPS fallback.
-     * @hide
      */
+    @Hide
     public static final int EPS_FALLBACK_REASON_INVALID = -1;
 
     /**
@@ -961,8 +967,6 @@ public class MmTelFeature extends ImsFeature {
      * SA RRC connection and acquire the LTE network and perform a tracking area update
      * procedure. After the EPS fallback procedure is completed, the call setup for voice will
      * be established if there is no problem.
-     *
-     * @hide
      */
     @SystemApi
     public static final int EPS_FALLBACK_REASON_NO_NETWORK_TRIGGER = 1;
@@ -974,13 +978,11 @@ public class MmTelFeature extends ImsFeature {
      * In that case, UE initiated fallback will be triggered with this reason. The modem shall
      * reset modem's data buffer of IMS PDU to prevent the ghost call. After the EPS fallback
      * procedure is completed, VoLTE call could be tried if there is no problem.
-     *
-     * @hide
      */
     @SystemApi
     public static final int EPS_FALLBACK_REASON_NO_NETWORK_RESPONSE = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
         prefix = "IMS_TRAFFIC_TYPE_",
@@ -998,53 +1000,53 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * Default value for initialization. Internal use only.
-     * @hide
      */
+    @Hide
     public static final int IMS_TRAFFIC_TYPE_NONE = -1;
+
     /**
      * Emergency call
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_EMERGENCY = 0;
+
     /**
      * Emergency SMS
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_EMERGENCY_SMS = 1;
+
     /**
      * Voice call
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_VOICE = 2;
+
     /**
      * Video call
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_VIDEO = 3;
+
     /**
      * SMS over IMS
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_SMS = 4;
+
     /**
      * IMS registration and subscription for reg event package (signaling)
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_REGISTRATION = 5;
+
     /**
      * Ut/XCAP (XML Configuration Access Protocol)
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_TYPE_UT_XCAP = 6;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = { "IMS_TRAFFIC_DIRECTION_" },
@@ -1053,13 +1055,12 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * Indicates that the traffic is an incoming traffic.
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_DIRECTION_INCOMING = 0;
+
     /**
      * Indicates that the traffic is an outgoing traffic.
-     * @hide
      */
     @SystemApi
     public static final int IMS_TRAFFIC_DIRECTION_OUTGOING = 1;
@@ -1097,7 +1098,6 @@ public class MmTelFeature extends ImsFeature {
      * Should be a subset of the capabilities that are enabled by the framework in
      * {@link #changeEnabledCapabilities}.
      * @return A copy of the current MmTelFeature capability status.
-     * @hide
      */
     @Override
     @SystemApi
@@ -1113,7 +1113,6 @@ public class MmTelFeature extends ImsFeature {
      * the status of that capability is disabled. This can happen if the network does not currently
      * support the capability that is enabled. A capability that is disabled by the framework (via
      * {@link #changeEnabledCapabilities}) should also show the status as disabled.
-     * @hide
      */
     @SystemApi
     public final void notifyCapabilitiesStatusChanged(@NonNull MmTelCapabilities c) {
@@ -1128,7 +1127,6 @@ public class MmTelFeature extends ImsFeature {
      * MmTelFeature#setMediaThreshold}
      *
      * @param status current media quality status measured.
-     * @hide
      */
     @SystemApi
     public final void notifyMediaQualityStatusChanged(
@@ -1154,7 +1152,6 @@ public class MmTelFeature extends ImsFeature {
      * @param c The {@link ImsCallSessionImplBase} of the new incoming call.
      * @param extras A bundle containing extra parameters related to the call. See
      * {@link #EXTRA_IS_UNKNOWN_CALL} and {@link #EXTRA_IS_USSD} above.
-     * @hide
      *
      * @deprecated use {@link #notifyIncomingCall(ImsCallSessionImplBase, String, Bundle)} instead
      */
@@ -1187,7 +1184,6 @@ public class MmTelFeature extends ImsFeature {
      * @return The listener used by the framework to listen to call session events created
      *         from the ImsService.
      *         If this method returns {@code null}, then the call could not be placed.
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -1223,7 +1219,6 @@ public class MmTelFeature extends ImsFeature {
      * @param callProfile The {@link ImsCallProfile} IMS call profile with details.
      *        This can be null if no call information is available for the rejected call.
      * @param reason The {@link ImsReasonInfo} call rejection reason.
-     * @hide
      */
     @SystemApi
     public final void notifyRejectedCall(@NonNull ImsCallProfile callProfile,
@@ -1244,9 +1239,8 @@ public class MmTelFeature extends ImsFeature {
     }
 
     /**
-     *
-     * @hide
      */
+    @Hide
     public final void notifyIncomingCallSession(IImsCallSession c, Bundle extras) {
         IImsMmTelListener listener = getListener();
         if (listener == null) {
@@ -1262,7 +1256,6 @@ public class MmTelFeature extends ImsFeature {
     /**
      * Notify the framework of a change in the Voice Message count.
      * @param count the new Voice Message count.
-     * @hide
      */
     @SystemApi
     public final void notifyVoiceMessageCountUpdate(int count) {
@@ -1284,7 +1277,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @param imsAudioHandler {@link MmTelFeature#ImsAudioHandler} used to handle the audio
      *        for this IMS call.
-     * @hide
      */
     @SystemApi
     public final void setCallAudioHandler(@ImsAudioHandler int imsAudioHandler) {
@@ -1303,7 +1295,6 @@ public class MmTelFeature extends ImsFeature {
      * Triggers the EPS fallback procedure.
      *
      * @param reason specifies the reason that EPS fallback was triggered.
-     * @hide
      */
     @SystemApi
     public final void triggerEpsFallback(@EpsFallbackReason int reason) {
@@ -1353,8 +1344,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @see modifyImsTrafficSession
      * @see stopImsTrafficSession
-     *
-     * @hide
      */
     @SystemApi
     public final void startImsTrafficSession(@ImsTrafficType int trafficType,
@@ -1397,8 +1386,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @see startImsTrafficSession
      * @see stopImsTrafficSession
-     *
-     * @hide
      */
     @SystemApi
     public final void modifyImsTrafficSession(
@@ -1428,8 +1415,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @see startImsTrafficSession
      * @see modifyImsTrafficSession
-     *
-     * @hide
      */
     @SystemApi
     public final void stopImsTrafficSession(@NonNull ImsTrafficSessionCallback callback) {
@@ -1458,7 +1443,6 @@ public class MmTelFeature extends ImsFeature {
      * status for capability A.
      * @param capability The capability that we are querying the configuration for.
      * @return true if the capability is enabled, false otherwise.
-     * @hide
      */
     @Override
     @SystemApi
@@ -1479,7 +1463,6 @@ public class MmTelFeature extends ImsFeature {
      * Enabling/Disabling a capability here indicates that the capability should be registered or
      * deregistered (depending on the capability change) and become available or unavailable to
      * the framework.
-     * @hide
      */
     @Override
     @SystemApi
@@ -1497,7 +1480,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @param mediaSessionType media session type for this Threshold info.
      * @param mediaThreshold media threshold information
-     * @hide
      */
     @SystemApi
     public void setMediaThreshold(
@@ -1512,7 +1494,6 @@ public class MmTelFeature extends ImsFeature {
      * registered and stop media quality status updates.
      *
      * @param mediaSessionType media session type
-     * @hide
      */
     @SystemApi
     public void clearMediaThreshold(@MediaQualityStatus.MediaSessionType int mediaSessionType) {
@@ -1532,8 +1513,6 @@ public class MmTelFeature extends ImsFeature {
      * @return Current media quality status. It could be null if media quality status is not
      *         measured yet or {@link MediaThreshold} was not set corresponding to the media session
      *         type.
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -1561,7 +1540,6 @@ public class MmTelFeature extends ImsFeature {
      *        {@link ImsCallProfile#CALL_TYPE_VS_TX}
      *        {@link ImsCallProfile#CALL_TYPE_VS_RX}
      * @return a {@link ImsCallProfile} object
-     * @hide
      */
     @SystemApi
     public @Nullable ImsCallProfile createCallProfile(int callSessionType, int callType) {
@@ -1579,7 +1557,6 @@ public class MmTelFeature extends ImsFeature {
      * @param extensionTypes The RTP header extensions the framework wishes to offer during
      *                       outgoing and incoming call setup.  An empty list indicates that there
      *                       are no framework defined RTP header extension types to offer.
-     * @hide
      */
     @SystemApi
     public void changeOfferedRtpHeaderExtensionTypes(
@@ -1587,9 +1564,7 @@ public class MmTelFeature extends ImsFeature {
         // Base implementation - should be overridden if RTP header extension handling is supported.
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public IImsCallSession createCallSessionInterface(ImsCallProfile profile)
             throws RemoteException {
         ImsCallSessionImplBase s = MmTelFeature.this.createCallSession(profile);
@@ -1607,7 +1582,6 @@ public class MmTelFeature extends ImsFeature {
      * {@link ImsCallSession} directly.
      *
      * @param profile a call profile to make the call
-     * @hide
      */
     @SystemApi
     public @Nullable ImsCallSessionImplBase createCallSession(@NonNull ImsCallProfile profile) {
@@ -1626,7 +1600,6 @@ public class MmTelFeature extends ImsFeature {
      *         call as a conference.
      * @return a {@link ProcessCallResult} to the framework, which will be used to determine if the
      *        call will be placed over IMS or via CSFB.
-     * @hide
      */
     @SystemApi
     public @ProcessCallResult int shouldProcessCall(@NonNull String[] numbers) {
@@ -1634,9 +1607,8 @@ public class MmTelFeature extends ImsFeature {
     }
 
     /**
-     *
-     * @hide
      */
+    @Hide
     protected IImsUt getUtInterface() throws RemoteException {
         ImsUtImplBase utImpl = getUt();
         if (utImpl != null) {
@@ -1647,9 +1619,7 @@ public class MmTelFeature extends ImsFeature {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     protected IImsEcbm getEcbmInterface() throws RemoteException {
         ImsEcbmImplBase ecbmImpl = getEcbm();
         if (ecbmImpl != null) {
@@ -1660,9 +1630,7 @@ public class MmTelFeature extends ImsFeature {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public IImsMultiEndpoint getMultiEndpointInterface() throws RemoteException {
         ImsMultiEndpointImplBase multiendpointImpl = getMultiEndpoint();
         if (multiendpointImpl != null) {
@@ -1673,9 +1641,7 @@ public class MmTelFeature extends ImsFeature {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public @NonNull ImsSmsImplBase getImsSmsImpl() {
         synchronized (mLock) {
             if (mSmsImpl == null) {
@@ -1689,7 +1655,6 @@ public class MmTelFeature extends ImsFeature {
     /**
      * @return The {@link ImsUtImplBase} Ut interface implementation for the supplementary service
      * configuration.
-     * @hide
      */
     @SystemApi
     public @NonNull ImsUtImplBase getUt() {
@@ -1700,7 +1665,6 @@ public class MmTelFeature extends ImsFeature {
     /**
      * @return The {@link ImsEcbmImplBase} Emergency call-back mode interface for emergency VoLTE
      * calls that support it.
-     * @hide
      */
     @SystemApi
     public @NonNull ImsEcbmImplBase getEcbm() {
@@ -1711,7 +1675,6 @@ public class MmTelFeature extends ImsFeature {
     /**
      * @return The {@link ImsMultiEndpointImplBase} implementation for implementing Dialog event
      * package processing for multi-endpoint.
-     * @hide
      */
     @SystemApi
     public @NonNull ImsMultiEndpointImplBase getMultiEndpoint() {
@@ -1739,7 +1702,6 @@ public class MmTelFeature extends ImsFeature {
      *         // Remote side is dead
      *     }
      * }
-     * @hide
      */
     @SystemApi
     public void setUiTtyMode(int mode, @Nullable Message onCompleteMessage) {
@@ -1754,8 +1716,6 @@ public class MmTelFeature extends ImsFeature {
      * in 3GPP TS 24.615.
      *
      * @param enabled user setting controlling whether or not call waiting is enabled.
-     *
-     * @hide
      */
     @SystemApi
     public void setTerminalBasedCallWaitingStatus(boolean enabled) {
@@ -1772,8 +1732,6 @@ public class MmTelFeature extends ImsFeature {
      * <p>
      * @param consumer The callback used to notify the framework of the list of IMS calls and their
      * state at the time of the SRVCC.
-     *
-     * @hide
      */
     @SystemApi
     public void notifySrvccStarted(@NonNull Consumer<List<SrvccCall>> consumer) {
@@ -1787,8 +1745,6 @@ public class MmTelFeature extends ImsFeature {
      * specifies the calls can be moved. Other calls will be disconnected.
      * <p>
      * The MmTelFeature may now release all resources related to the IMS calls.
-     *
-     * @hide
      */
     @SystemApi
     public void notifySrvccCompleted() {
@@ -1805,8 +1761,6 @@ public class MmTelFeature extends ImsFeature {
      * IMS service will recover and continue calls over IMS.
      * Per TS 24.237 12.2.4.2, UE shall send SIP UPDATE request containing the reason-text
      * set to "failure to transition to CS domain".
-     *
-     * @hide
      */
     @SystemApi
     public void notifySrvccFailed() {
@@ -1825,8 +1779,6 @@ public class MmTelFeature extends ImsFeature {
      * IMS service will recover and continue calls over IMS.
      * Per TS 24.237 12.2.4.2, UE shall send SIP UPDATE request containing the reason-text
      * set to "handover canceled".
-     *
-     * @hide
      */
     @SystemApi
     public void notifySrvccCanceled() {
@@ -1871,7 +1823,6 @@ public class MmTelFeature extends ImsFeature {
      *
      * @return an instance of {@link ImsSmsImplBase} which should be implemented by the IMS
      * Provider.
-     * @hide
      */
     @SystemApi
     public @NonNull ImsSmsImplBase getSmsImplementation() {
@@ -1884,7 +1835,6 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * {@inheritDoc}
-     * @hide
      */
     @Override
     @SystemApi
@@ -1894,7 +1844,6 @@ public class MmTelFeature extends ImsFeature {
 
     /**
      * {@inheritDoc}
-     * @hide
      */
     @Override
     @SystemApi
@@ -1902,9 +1851,7 @@ public class MmTelFeature extends ImsFeature {
         // Base Implementation - Should be overridden
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public final IImsMmTelFeature getBinder() {
         return mImsMMTelBinder;
@@ -1914,8 +1861,8 @@ public class MmTelFeature extends ImsFeature {
      * Set default Executor from ImsService.
      * @param executor The default executor for the framework to use when executing the methods
      * overridden by the implementation of MmTelFeature.
-     * @hide
      */
+    @Hide
     public final void setDefaultExecutor(@NonNull Executor executor) {
         if (mExecutor == null) {
             mExecutor = executor;

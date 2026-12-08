@@ -142,6 +142,16 @@ public class QuickStepContract {
     public static final long SYSUI_STATE_NAVIGATION_BAR_DISABLED = 1L << 37;
     // Whether dual shade is enabled.
     public static final long SYSUI_STATE_DUAL_SHADE_ENABLED = 1L << 38;
+    // A SysUI dialog is showing that should stash the taskbar.
+    public static final long SYSUI_STATE_DIALOG_STASH_TASKBAR = 1L << 39;
+    // The home screen is peeking in desktop mode.
+    public static final long SYSUI_STATE_HOME_SCREEN_PEEKING = 1L << 40;
+    // Quick actions overlay is showing
+    // TODO: b/521130622 - Clean up this flag when we have a proper fix for the quick action
+    // dismissal issue.
+    public static final long SYSUI_STATE_QUICK_ACTIONS_SHOWING = 1L << 41;
+    // The BiometricPrompt UI is showing.
+    public static final long SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING = 1L << 42;
 
     // Mask for SystemUiStateFlags to isolate SYSUI_STATE_AWAKE and
     // SYSUI_STATE_WAKEFULNESS_TRANSITION, to match WAKEFULNESS_* constants
@@ -195,6 +205,10 @@ public class QuickStepContract {
             SYSUI_STATE_COMMUNAL_HUB_SHOWING,
             SYSUI_STATE_BACK_DISMISS_IME,
             SYSUI_STATE_DUAL_SHADE_ENABLED,
+            SYSUI_STATE_DIALOG_STASH_TASKBAR,
+            SYSUI_STATE_HOME_SCREEN_PEEKING,
+            SYSUI_STATE_QUICK_ACTIONS_SHOWING,
+            SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING,
     })
     public @interface SystemUiStateFlags {}
 
@@ -314,6 +328,18 @@ public class QuickStepContract {
         if ((flags & SYSUI_STATE_DUAL_SHADE_ENABLED) != 0) {
             str.add("dual_shade_enabled");
         }
+        if ((flags & SYSUI_STATE_DIALOG_STASH_TASKBAR) != 0) {
+            str.add("dialog_stash_taskbar");
+        }
+        if ((flags & SYSUI_STATE_HOME_SCREEN_PEEKING) != 0) {
+            str.add("home_screen_peeking");
+        }
+        if ((flags & SYSUI_STATE_QUICK_ACTIONS_SHOWING) != 0) {
+            str.add("quick_actions_showing");
+        }
+        if ((flags & SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING) != 0) {
+            str.add("biometric_prompt_showing");
+        }
 
         return str.toString();
     }
@@ -339,12 +365,13 @@ public class QuickStepContract {
             sysuiStateFlags &= ~SYSUI_STATE_NAV_BAR_HIDDEN;
         }
         // Disable when in quick settings, screen pinning, immersive, the bouncer is showing,
-        // or search is disabled
+        // search is disabled, or biometric prompt is showing
         long disableFlags = SYSUI_STATE_SCREEN_PINNING
                 | SYSUI_STATE_NAV_BAR_HIDDEN
                 | SYSUI_STATE_BOUNCER_SHOWING
                 | SYSUI_STATE_SEARCH_DISABLED
-                | SYSUI_STATE_QUICK_SETTINGS_EXPANDED;
+                | SYSUI_STATE_QUICK_SETTINGS_EXPANDED
+                | SYSUI_STATE_BIOMETRIC_PROMPT_SHOWING;
         if ((sysuiStateFlags & disableFlags) != 0) {
             return true;
         }
@@ -376,7 +403,6 @@ public class QuickStepContract {
             // expanded when on the lock screen and when opening hub over lock screen. This does
             // mean that back gesture is disabled when opening shade over hub while in portrait
             // mode, since QS is not expanded.
-            // TODO(b/370108274): allow back gesture on shade over hub in portrait
             return (sysuiStateFlags & SYSUI_STATE_QUICK_SETTINGS_EXPANDED) == 0;
         }
         if ((sysuiStateFlags & SYSUI_STATE_ALLOW_GESTURE_IGNORING_BAR_VISIBILITY) != 0) {

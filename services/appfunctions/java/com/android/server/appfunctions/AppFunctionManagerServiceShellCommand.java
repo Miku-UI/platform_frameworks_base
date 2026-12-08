@@ -16,9 +16,6 @@
 
 package com.android.server.appfunctions;
 
-import static android.app.appfunctions.AppFunctionManager.ACCESS_FLAG_MASK_OTHER;
-import static android.app.appfunctions.AppFunctionManager.ACCESS_FLAG_OTHER_DENIED;
-import static android.app.appfunctions.AppFunctionManager.ACCESS_FLAG_OTHER_GRANTED;
 
 import static com.android.server.appfunctions.AppSearchDataJsonConverter.convertGenericDocumentToJson;
 import static com.android.server.appfunctions.AppSearchDataJsonConverter.convertJsonToGenericDocument;
@@ -38,6 +35,11 @@ import android.app.appfunctions.ExecuteAppFunctionRequest;
 import android.app.appfunctions.ExecuteAppFunctionResponse;
 import android.app.appfunctions.IAppFunctionManager;
 import android.app.appfunctions.IExecuteAppFunctionCallback;
+import android.app.appfunctions.IGetAppFunctionStatesCallback;
+import android.app.appfunctions.AppFunctionStateList;
+import android.app.appfunctions.AppFunctionState;
+import android.app.appfunctions.AppFunctionActivityId;
+import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.IIsAppFunctionEnabledCallback;
 import android.app.appfunctions.ISetAppFunctionEnabledCallback;
 import android.app.appsearch.GenericDocument;
@@ -45,33 +47,35 @@ import android.app.appsearch.SearchResult;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.SignedPackage;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.ICancellationSignal;
+import android.os.ParcelableException;
 import android.os.Process;
 import android.os.ShellCommand;
 import android.os.SystemClock;
 import android.os.UserHandle;
-import android.provider.Settings;
+import android.permission.flags.Flags;
 import android.util.Log;
 
 import com.android.server.appfunctions.allowlist.SystemAppFunctionAllowlistReader;
+import com.android.server.LocalServices;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.PrintWriter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.xmlpull.v1.XmlPullParser;
 
 /** Shell command implementation for the {@link AppFunctionManagerService}. */
@@ -103,11 +107,19 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                 "    --package <PACKAGE_NAME> (optional): Package name to list functions for. "
                         + "Defaults to all packages.");
         pw.println();
+        pw.println("  get-app-function-states --package <PACKAGE_NAME> "
+                + "--function <FUNCTION_ID> [--user <USER_ID>]");
+        pw.println("    Gets the runtime state (enabled state, active activity IDs) "
+                + "for the specified app function in JSON.");
+        pw.println("    --package <PACKAGE_NAME>: The target package name.");
+        pw.println("    --function <FUNCTION_ID>: The target function ID.");
+        pw.println("    --user <USER_ID> (optional): The user ID. Defaults to the current user.");
+        pw.println();
         pw.println(
                 "  execute-app-function --package <PACKAGE_NAME> --function <FUNCTION_ID> "
                         + "--parameters <PARAMETERS_JSON> [--user <USER_ID>]"
                         + "[--timeout-duration <SECONDS>] [--brief-yaml] "
-                        + "[--pending-intent-path <PATH>]");
+                        + "[--pending-intent-path <PATH>] [--activity-id <ACTIVITY_ID_KEY>]");
         pw.println(
                 "    Executes an app function for the given package with the provided parameters "
                         + " and returns the result as a JSON string");
@@ -129,6 +141,9 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                 "    --pending-intent-path <PATH> (optional): The key in the response extras to "
                         + "extract and send a PendingIntent from. Can be nested using '.' as "
                         + "separator.");
+        pw.println(
+                "    --activity-id <ACTIVITY_ID_KEY> (optional): The activity ID key "
+                        + "(e.g. a1b2c3d4) retrieved from get-app-function-states.");
         pw.println();
         pw.println(
                 "  set-enabled --package <PACKAGE_NAME> --function <FUNCTION_ID> "
@@ -151,71 +166,32 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                 "    --user <USER_ID> (optional): The user ID under which to check the function"
                         + " state. Defaults to the current user.");
         pw.println();
-        pw.println("  purge-allowlist-cache");
-        pw.println("    Purges the allowlist cache.");
+        if (Flags.appInteractionAccessControlEnabled()) {
+            pw.println("  list-agents [--user <USER_ID>]");
+            pw.println("    Lists all allowlisted agents.");
+            pw.println("    --user <USER_ID> (optional): Defaults to current user.");
+            pw.println();
+            pw.println("  list-targets-for-agent --agent <AGENT_PACKAGE> [--user <USER_ID>]");
+            pw.println("    Lists all target packages accessible by the agent.");
+            pw.println("    --agent <AGENT_PACKAGE>: The package name of the agent.");
+            pw.println("    --user <USER_ID> (optional): Defaults to current user.");
+            pw.println();
+            pw.println("  list-agents-for-target --target <TARGET_PACKAGE> [--user <USER_ID>]");
+            pw.println("    Lists all agents that can access the target package.");
+            pw.println("    --target <TARGET_PACKAGE>: The package name of the target.");
+            pw.println("    --user <USER_ID> (optional): Defaults to current user.");
+            pw.println();
+        }
+
+        if (Flags.allowlistV2ChangesEnabled()) {
+            pw.println("  set-temporary-caller <PACKAGE_NAME>");
+            pw.println("    Sets a temporary caller package that bypasses"
+                    + " privileged/known-signer checks.");
+            pw.println("  clear-temporary-caller");
+            pw.println("    Clears the temporary caller package.");
+        }
 
         pw.println();
-
-        if (accessCheckFlagsEnabled()) {
-            // grant-app-function-access
-            pw.println(
-                    "  grant-app-function-access --agent-package <AGENT_PACKAGE_NAME> "
-                            + "--target-package <TARGET_PACKAGE_NAME> [--agent-user <USER_ID>] "
-                            + "[--target-user <USER_ID>]");
-            pw.println("    Grants an agent package access to an app's functions.");
-            pw.println(
-                    "    --agent-package <AGENT_PACKAGE_NAME>: The agent package to grant access.");
-            pw.println("    --target-package <TARGET_PACKAGE_NAME>: The target package.");
-            pw.println(
-                    "    --agent-user <USER_ID> (optional): The user ID for the agent package. "
-                            + "Defaults to the current user.");
-            pw.println(
-                    "    --target-user <USER_ID> (optional): The user ID for the target package. "
-                            + "Defaults to the current user.");
-            pw.println();
-
-            // revoke-app-function-access
-            pw.println(
-                    "  revoke-app-function-access --agent-package <AGENT_PACKAGE_NAME> "
-                            + "--target-package <TARGET_PACKAGE_NAME> [--agent-user <USER_ID>] "
-                            + "[--target-user <USER_ID>]");
-            pw.println("    Revokes an agent package's access to an app's functions.");
-            pw.println(
-                    "    --agent-package <AGENT_PACKAGE_NAME>: The agent package to revoke access "
-                            + "from.");
-            pw.println("    --target-package <TARGET_PACKAGE_NAME>: The target package.");
-            pw.println(
-                    "    --agent-user <USER_ID> (optional): The user ID for the agent package. "
-                            + "Defaults to the current user.");
-            pw.println(
-                    "    --target-user <USER_ID> (optional): The user ID for the target package. "
-                            + "Defaults to the current user.");
-            pw.println();
-
-            // list-valid-agents
-            pw.println("  list-valid-agents [--user <USER_ID>]");
-            pw.println("    Lists all valid agents.");
-            pw.println(
-                    "    --user <USER_ID> (optional): The user ID to list valid agents for. "
-                            + "Defaults to the current user.");
-            pw.println();
-
-            // list-valid-targets
-            pw.println("  list-valid-targets [--user <USER_ID>]");
-            pw.println("    Lists all valid targets.");
-            pw.println(
-                    "    --user <USER_ID> (optional): The user ID to list valid targets for. "
-                            + "Defaults to the current user.");
-            pw.println();
-            pw.println();
-            pw.println("  set-additional-allowlisted-agents <PACKAGE_NAME_1> <PACKAGE_NAME_2> ...");
-            pw.println(
-                    "    Sets the agents that are allowlisted, in addition to the device allowlist."
-                            + " Value is a space-separated list of package names. Will override any"
-                            + " agents set by previous calls to this command.");
-            pw.println("  clear-additional-allowlisted-agents");
-            pw.println("    Clears any agents set by set-additional-allowlisted-agents");
-        }
     }
 
     @Override
@@ -228,60 +204,51 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
             switch (cmd) {
                 case "list-app-functions":
                     return runListAppFunctions();
+                case "get-app-function-states":
+                    return runGetAppFunctionStates();
                 case "execute-app-function":
                     return runExecuteAppFunction();
                 case "set-enabled":
                     return runSetAppFunctionEnabled();
                 case "is-enabled":
                     return runIsAppFunctionEnabled();
-                case "grant-app-function-access":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
+                case "list-agents":
+                    if (!Flags.appInteractionAccessControlEnabled()) {
+                        return handleDefaultCommands(cmd);
                     }
-                    return runGrantAppFunctionAccess();
-                case "revoke-app-function-access":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
+                    return runListAgents();
+                case "list-targets-for-agent":
+                    if (!Flags.appInteractionAccessControlEnabled()) {
+                        return handleDefaultCommands(cmd);
                     }
-                    return runRevokeAppFunctionAccess();
-                case "list-valid-agents":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
+                    return runListTargetsForAgent();
+                case "list-agents-for-target":
+                    if (!Flags.appInteractionAccessControlEnabled()) {
+                        return handleDefaultCommands(cmd);
                     }
-                    return listValidAgents();
-                case "list-valid-targets":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
-                    }
-                    return listValidTargets();
-                case "set-additional-allowlisted-agents":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
-                    }
-                    return setAdditionalAgents();
-                case "clear-additional-allowlisted-agents":
-                    if (!accessCheckFlagsEnabled()) {
-                        return -1;
-                    }
-                    return clearAdditionalAgents();
+                    return runListAgentsForTarget();
                 case "set-test-page-size":
-                    if (!android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-                        return -1;
-                    }
                     return setTestPageSize();
                 case "reset-test-page-size":
-                    if (!android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-                        return -1;
-                    }
                     return resetTestPageSize();
                 case "read-app-description":
                     // Not added to help, because it is not a platform feature yet.
                     return readAppDescription();
-                case "purge-allowlist-cache":
-                    if (!android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
-                        return -1;
+
+                case "set-temporary-caller":
+                    if (!Flags.allowlistV2ChangesEnabled()) {
+                        return handleDefaultCommands(cmd);
                     }
-                    return purgeAllowlistCache();
+                    return setTemporaryCaller();
+                case "clear-temporary-caller":
+                    if (!Flags.allowlistV2ChangesEnabled()) {
+                        return handleDefaultCommands(cmd);
+                    }
+                    return clearTemporaryCaller();
+                case "dump-allowlist-cache":
+                    return dumpAllowlistCache();
+                case "flush-allowlist-changes":
+                    return flushAllowlistChanges();
                 default:
                     return handleDefaultCommands(cmd);
             }
@@ -289,6 +256,16 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
             getOutPrintWriter().println("Exception: " + e);
         }
         return -1;
+    }
+
+    private int dumpAllowlistCache() {
+        SystemAppFunctionAllowlistReader.getInstance(mContext).dumpCache(getOutPrintWriter());
+        return 0;
+    }
+
+    private int flushAllowlistChanges() {
+        SystemAppFunctionAllowlistReader.getInstance(mContext).flushAllowlistChanges();
+        return 0;
     }
 
     private int readAppDescription() throws Exception {
@@ -304,7 +281,7 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                     packageName = getNextArgRequired();
                     break;
                 case "--user":
-                    userId = UserHandle.parseUserArg(getNextArgRequired());
+                    userId = parseUserId(getNextArgRequired());
                     break;
                 default:
                     errPw.println("Unknown option: " + opt);
@@ -361,11 +338,7 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         while ((opt = getNextOption()) != null) {
             switch (opt) {
                 case "--user":
-                    try {
-                        userId = UserHandle.parseUserArg(getNextArgRequired());
-                    } catch (NumberFormatException e) {
-                        pw.println("Invalid user ID: " + getNextArg() + ". Using current user.");
-                    }
+                    userId = parseUserId(getNextArgRequired());
                     break;
                 case "--package":
                     packageName = getNextArgRequired();
@@ -419,11 +392,7 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                     enabledState = determineEnabledState(getNextArgRequired());
                     break;
                 case "--user":
-                    try {
-                        userId = UserHandle.parseUserArg(getNextArgRequired());
-                    } catch (NumberFormatException e) {
-                        pw.println("Invalid user ID: " + getNextArg() + ". Using current user.");
-                    }
+                    userId = parseUserId(getNextArgRequired());
                     break;
                 default:
                     pw.println("Unknown option: " + opt);
@@ -507,11 +476,7 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                     functionId = getNextArgRequired();
                     break;
                 case "--user":
-                    try {
-                        userId = UserHandle.parseUserArg(getNextArgRequired());
-                    } catch (NumberFormatException e) {
-                        pw.println("Invalid user ID: " + getNextArg() + ". Using current user.");
-                    }
+                    userId = parseUserId(getNextArgRequired());
                     break;
                 default:
                     pw.println("Unknown option: " + opt);
@@ -565,6 +530,7 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         long timeoutDurationSeconds = DEFAULT_EXECUTE_TIMEOUT_SECONDS;
         boolean briefYaml = false;
         String pendingIntentPath = null;
+        String activityIdKey = null;
         String opt;
 
         while ((opt = getNextOption()) != null) {
@@ -579,19 +545,16 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                     parametersJson = getNextArgRequired();
                     break;
                 case "--user":
-                    try {
-                        userId = UserHandle.parseUserArg(getNextArgRequired());
-                    } catch (NumberFormatException e) {
-                        pw.println("Invalid user ID: " + getNextArg() + ". Using current user.");
-                    }
+                    userId = parseUserId(getNextArgRequired());
                     break;
                 case "--timeout-duration":
+                    String timeoutArg = getNextArgRequired();
                     try {
-                        timeoutDurationSeconds = Long.parseLong(getNextArgRequired());
+                        timeoutDurationSeconds = Long.parseLong(timeoutArg);
                     } catch (NumberFormatException e) {
                         pw.println(
                                 "Invalid timeout duration: "
-                                        + getNextArg()
+                                        + timeoutArg
                                         + ". Using default of "
                                         + DEFAULT_EXECUTE_TIMEOUT_SECONDS
                                         + "s.");
@@ -602,6 +565,9 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
                     break;
                 case "--pending-intent-path":
                     pendingIntentPath = getNextArgRequired();
+                    break;
+                case "--activity-id":
+                    activityIdKey = getNextArgRequired();
                     break;
                 default:
                     pw.println("Unknown option: " + opt);
@@ -624,11 +590,30 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
 
         GenericDocument parameters = convertJsonToGenericDocument(parametersJson);
 
+        AppFunctionActivityId activityId = null;
+        if (activityIdKey != null) {
+            try {
+                activityId = resolveActivityId(packageName, functionId, userId, activityIdKey);
+                if (activityId == null) {
+                    pw.println("Error: Activity ID is gone or invalid: " + activityIdKey);
+                    return -1;
+                }
+            } catch (Exception e) {
+                pw.println("Error resolving activity ID: " + e.getMessage());
+                return -1;
+            }
+        }
+
+        ExecuteAppFunctionRequest.Builder requestBuilder =
+                new ExecuteAppFunctionRequest.Builder(packageName, functionId)
+                        .setParameters(parameters);
+        if (activityId != null) {
+            requestBuilder.setActivityId(activityId);
+        }
+
         ExecuteAppFunctionAidlRequest request =
                 new ExecuteAppFunctionAidlRequest(
-                        new ExecuteAppFunctionRequest.Builder(packageName, functionId)
-                                .setParameters(parameters)
-                                .build(),
+                        requestBuilder.build(),
                         UserHandle.of(userId),
                         getCallingPackage(),
                         SystemClock.elapsedRealtime(),
@@ -728,176 +713,6 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         }
     }
 
-    private int setAdditionalAgents() {
-        List<String> packages = new ArrayList<>();
-        packages.add(getNextArgRequired());
-        String packageName;
-        while ((packageName = getNextArg()) != null) {
-            packages.add(packageName);
-        }
-        return setAdditionalAgents(packages);
-    }
-
-    private int clearAdditionalAgents() {
-        return setAdditionalAgents(new ArrayList<>());
-    }
-
-    private int setAdditionalAgents(List<String> agents) {
-        final long token = Binder.clearCallingIdentity();
-        try {
-            Settings.Secure.putString(
-                    mContext.getContentResolver(),
-                    Settings.Secure.APP_FUNCTION_ADDITIONAL_AGENT_ALLOWLIST,
-                    SignedPackageParser.serializePackagesOnly(agents));
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-        return 0;
-    }
-
-    private int runGrantAppFunctionAccess() throws Exception {
-        final PrintWriter pw = getOutPrintWriter();
-        String agentPackage = null;
-        String targetPackage = null;
-        int agentUserId = ActivityManager.getCurrentUser();
-        int targetUserId = ActivityManager.getCurrentUser();
-        String opt;
-
-        while ((opt = getNextOption()) != null) {
-            switch (opt) {
-                case "--agent-package":
-                    agentPackage = getNextArgRequired();
-                    break;
-                case "--target-package":
-                    targetPackage = getNextArgRequired();
-                    break;
-                case "--agent-user":
-                    agentUserId = UserHandle.parseUserArg(getNextArgRequired());
-                    break;
-                case "--target-user":
-                    targetUserId = UserHandle.parseUserArg(getNextArgRequired());
-                    break;
-                default:
-                    pw.println("Unknown option: " + opt);
-                    return -1;
-            }
-        }
-
-        if (agentPackage == null) {
-            pw.println("Error: --agent-package must be specified.");
-            return -1;
-        }
-        if (targetPackage == null) {
-            pw.println("Error: --target-package must be specified.");
-            return -1;
-        }
-
-        boolean result =
-                mService.updateAccessFlags(
-                        agentPackage,
-                        agentUserId,
-                        targetPackage,
-                        targetUserId,
-                        ACCESS_FLAG_MASK_OTHER,
-                        ACCESS_FLAG_OTHER_GRANTED);
-        if (!result) {
-            pw.println("Error: Failed to grant the app function access.");
-            return -1;
-        }
-        pw.println("Access granted successfully.");
-        return 0;
-    }
-
-    private int runRevokeAppFunctionAccess() throws Exception {
-        final PrintWriter pw = getOutPrintWriter();
-        String agentPackage = null;
-        String targetPackage = null;
-        int agentUserId = ActivityManager.getCurrentUser();
-        int targetUserId = ActivityManager.getCurrentUser();
-        String opt;
-
-        while ((opt = getNextOption()) != null) {
-            switch (opt) {
-                case "--agent-package":
-                    agentPackage = getNextArgRequired();
-                    break;
-                case "--target-package":
-                    targetPackage = getNextArgRequired();
-                    break;
-                case "--agent-user":
-                    agentUserId = UserHandle.parseUserArg(getNextArgRequired());
-                    break;
-                case "--target-user":
-                    targetUserId = UserHandle.parseUserArg(getNextArgRequired());
-                    break;
-                default:
-                    pw.println("Unknown option: " + opt);
-                    return -1;
-            }
-        }
-
-        if (agentPackage == null) {
-            pw.println("Error: --agent-package must be specified.");
-            return -1;
-        }
-        if (targetPackage == null) {
-            pw.println("Error: --target-package must be specified.");
-            return -1;
-        }
-        boolean result =
-                mService.updateAccessFlags(
-                        agentPackage,
-                        agentUserId,
-                        targetPackage,
-                        targetUserId,
-                        ACCESS_FLAG_MASK_OTHER,
-                        ACCESS_FLAG_OTHER_DENIED);
-        if (!result) {
-            pw.println("Error: Failed to revoke the app function access.");
-            return -1;
-        }
-        pw.println("Access revoked successfully.");
-        return 0;
-    }
-
-    private int listValidAgents() throws Exception {
-        final PrintWriter pw = getOutPrintWriter();
-        int userId = ActivityManager.getCurrentUser();
-        String opt;
-
-        while ((opt = getNextOption()) != null) {
-            if (opt.equals("--user")) {
-                userId = UserHandle.parseUserArg(getNextArgRequired());
-            } else {
-                pw.println("Unknown option: " + opt);
-                return -1;
-            }
-        }
-
-        final List<String> validAgents = mService.getValidAgents(userId);
-        pw.println("Valid agents: " + validAgents.toString());
-        return 0;
-    }
-
-    private int listValidTargets() throws Exception {
-        final PrintWriter pw = getOutPrintWriter();
-        int userId = ActivityManager.getCurrentUser();
-        String opt;
-
-        while ((opt = getNextOption()) != null) {
-            if (opt.equals("--user")) {
-                userId = UserHandle.parseUserArg(getNextArgRequired());
-            } else {
-                pw.println("Unknown option: " + opt);
-                return -1;
-            }
-        }
-
-        final List<String> validTargets = mService.getValidTargets(userId);
-        pw.println("Valid targets: " + validTargets.toString());
-        return 0;
-    }
-
     private int setTestPageSize() {
         final PrintWriter pw = getOutPrintWriter();
         int pageSize = -1;
@@ -925,15 +740,298 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         return 0;
     }
 
-    private int purgeAllowlistCache() {
+
+    private int setTemporaryCaller() {
         final PrintWriter pw = getOutPrintWriter();
-        SystemAppFunctionAllowlistReader.getInstance(mContext).purgeCache();
-        pw.println("Purge allowlist cache");
+        String packageName = getNextArg();
+        if (packageName == null) {
+            pw.println("Error: Package name required");
+            return -1;
+        }
+        SystemAppFunctionAllowlistReader.getInstance(mContext)
+                .setTemporaryCaller(packageName);
+        pw.println("Set temporary caller to: " + packageName);
+        return 0;
+    }
+
+    private int clearTemporaryCaller() {
+        final PrintWriter pw = getOutPrintWriter();
+        SystemAppFunctionAllowlistReader.getInstance(mContext)
+                .setTemporaryCaller(null);
+        pw.println("Cleared temporary caller");
         return 0;
     }
 
     private int resetTestPageSize() {
         ServiceConfig.sTestPageSize.set(0);
+        return 0;
+    }
+
+    @Nullable
+    private AppFunctionActivityId resolveActivityId(
+            @NonNull String packageName,
+            @NonNull String functionId,
+            int userId,
+            @NonNull String activityIdTarget) throws Exception {
+        List<AppFunctionName> targets = List.of(new AppFunctionName(packageName, functionId));
+        CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<AppFunctionStateList> resultRef =
+                new AtomicReference<>(null);
+        final AtomicReference<Exception> errorRef =
+                new AtomicReference<>(null);
+
+        IGetAppFunctionStatesCallback callback =
+                new IGetAppFunctionStatesCallback.Stub() {
+                    @RequiresNoPermission
+                    @Override
+                    public void onSuccess(AppFunctionStateList states) {
+                        resultRef.set(states);
+                        latch.countDown();
+                    }
+
+                    @RequiresNoPermission
+                    @Override
+                    public void onError(ParcelableException exception) {
+                        errorRef.set(exception);
+                        latch.countDown();
+                    }
+                };
+
+        mService.getAppFunctionStates(targets, getCallingPackage(), userId, callback);
+        if (!latch.await(5, TimeUnit.SECONDS)) {
+            throw new TimeoutException(
+                    "Timed out waiting to retrieve app function states.");
+        }
+        if (errorRef.get() != null) {
+            throw errorRef.get();
+        }
+
+        AppFunctionStateList states = resultRef.get();
+        if (states == null || states.getList().isEmpty()) {
+            return null;
+        }
+
+        AppFunctionState state = states.getList().get(0);
+        var activityIds = state.getActivityIds();
+        if (activityIds == null) {
+            return null;
+        }
+
+        for (AppFunctionActivityId activityId : activityIds) {
+            String key = Integer.toHexString(activityId.hashCode());
+            if (key.equalsIgnoreCase(activityIdTarget)) {
+                return activityId;
+            }
+        }
+        return null;
+    }
+
+    private int runGetAppFunctionStates() throws Exception {
+        final PrintWriter pw = getOutPrintWriter();
+        String packageName = null;
+        String functionId = null;
+        int userId = ActivityManager.getCurrentUser();
+        String opt;
+
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--package":
+                    packageName = getNextArgRequired();
+                    break;
+                case "--function":
+                    functionId = getNextArgRequired();
+                    break;
+                case "--user":
+                    userId = parseUserId(getNextArgRequired());
+                    break;
+                default:
+                    pw.println("Unknown option: " + opt);
+                    return -1;
+            }
+        }
+
+        if (packageName == null) {
+            pw.println("Error: --package must be specified.");
+            return -1;
+        }
+        if (functionId == null) {
+            pw.println("Error: --function must be specified.");
+            return -1;
+        }
+
+        List<AppFunctionName> targets = List.of(new AppFunctionName(packageName, functionId));
+
+        CountDownLatch countDownLatch = new CountDownLatch(1);
+        final AtomicInteger resultCode = new AtomicInteger(0);
+        IGetAppFunctionStatesCallback callback =
+                new IGetAppFunctionStatesCallback.Stub() {
+                    @RequiresNoPermission
+                    @Override
+                    public void onSuccess(AppFunctionStateList statesList) {
+                        try {
+                            List<AppFunctionState> list = statesList.getList();
+                            JSONArray jsonArray = new JSONArray();
+                            for (AppFunctionState state : list) {
+                                JSONObject jsonState = new JSONObject();
+                                jsonState.put("functionName",
+                                        state.getFunctionName().getQualifiedId());
+                                jsonState.put("isEnabled", state.isEnabled());
+
+                                JSONArray jsonActivityIds = new JSONArray();
+                                var activityIds = state.getActivityIds();
+                                if (activityIds != null) {
+                                    for (AppFunctionActivityId activityId : activityIds) {
+                                        String key = Integer.toHexString(activityId.hashCode());
+                                        jsonActivityIds.put(key);
+                                    }
+                                }
+                                jsonState.put("activityIds", jsonActivityIds);
+                                jsonArray.put(jsonState);
+                            }
+                            pw.println(jsonArray.toString(/* indentSpaces= */ 2));
+                        } catch (JSONException e) {
+                            pw.println("Failed to build response JSON: " + e.getMessage());
+                            resultCode.set(-1);
+                        } finally {
+                            countDownLatch.countDown();
+                        }
+                    }
+
+                    @RequiresNoPermission
+                    @Override
+                    public void onError(ParcelableException exception) {
+                        pw.println("Error getting app function states: " + exception.getMessage());
+                        resultCode.set(-1);
+                        countDownLatch.countDown();
+                    }
+                };
+
+        mService.getAppFunctionStates(targets, getCallingPackage(), userId, callback);
+
+        boolean completed = countDownLatch.await(10, TimeUnit.SECONDS);
+        if (!completed) {
+            pw.println("Timed out waiting for app function states.");
+            resultCode.set(-1);
+        }
+        pw.flush();
+
+        return resultCode.get();
+    }
+
+    private int runListAgents() throws Exception {
+        final PrintWriter pw = getOutPrintWriter();
+        int userId = ActivityManager.getCurrentUser();
+        String opt;
+
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--user":
+                    userId = parseUserId(getNextArgRequired());
+                    break;
+                default:
+                    pw.println("Unknown option: " + opt);
+                    return -1;
+            }
+        }
+
+        AppFunctionManagerInternal internalService =
+                LocalServices.getService(AppFunctionManagerInternal.class);
+        if (internalService == null) {
+            pw.println("Error: AppFunctionManagerInternal not found.");
+            return -1;
+        }
+
+        List<String> agents = internalService.getAgentPackageNames(userId);
+        pw.println(new JSONArray(agents).toString(/* indentSpaces= */ 2));
+        pw.flush();
+        return 0;
+    }
+
+    private int runListTargetsForAgent() throws Exception {
+        final PrintWriter pw = getOutPrintWriter();
+        String agentPackage = null;
+        int userId = ActivityManager.getCurrentUser();
+        String opt;
+
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--agent":
+                    agentPackage = getNextArgRequired();
+                    break;
+                case "--user":
+                    userId = parseUserId(getNextArgRequired());
+                    break;
+                default:
+                    pw.println("Unknown option: " + opt);
+                    return -1;
+            }
+        }
+
+        if (agentPackage == null) {
+            pw.println("Error: --agent must be specified.");
+            return -1;
+        }
+
+        AppFunctionManagerInternal internalService =
+                LocalServices.getService(AppFunctionManagerInternal.class);
+        if (internalService == null) {
+            pw.println("Error: AppFunctionManagerInternal not found.");
+            return -1;
+        }
+
+        List<String> targets =
+                internalService.getTargetPackageNamesForAgent(
+                        agentPackage, userId, /* shouldExcludeSelfTarget= */ true);
+        if (targets == null) {
+            pw.println("null (Agent not allowlisted)");
+        } else {
+            pw.println(new JSONArray(targets).toString(/* indentSpaces= */ 2));
+        }
+        pw.flush();
+        return 0;
+    }
+
+    private int runListAgentsForTarget() throws Exception {
+        final PrintWriter pw = getOutPrintWriter();
+        String targetPackage = null;
+        int userId = ActivityManager.getCurrentUser();
+        String opt;
+
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--target":
+                    targetPackage = getNextArgRequired();
+                    break;
+                case "--user":
+                    userId = parseUserId(getNextArgRequired());
+                    break;
+                default:
+                    pw.println("Unknown option: " + opt);
+                    return -1;
+            }
+        }
+
+        if (targetPackage == null) {
+            pw.println("Error: --target must be specified.");
+            return -1;
+        }
+
+        AppFunctionManagerInternal internalService =
+                LocalServices.getService(AppFunctionManagerInternal.class);
+        if (internalService == null) {
+            pw.println("Error: AppFunctionManagerInternal not found.");
+            return -1;
+        }
+
+        List<String> agents =
+                internalService.getAgentPackageNamesForTarget(
+                        targetPackage, userId, /* shouldExcludeSelfAgent= */ true);
+        if (agents == null) {
+            pw.println("null (Target not a valid app function host)");
+        } else {
+            pw.println(new JSONArray(agents).toString(/* indentSpaces= */ 2));
+        }
+        pw.flush();
         return 0;
     }
 
@@ -945,8 +1043,11 @@ public class AppFunctionManagerServiceShellCommand extends ShellCommand {
         };
     }
 
-    private boolean accessCheckFlagsEnabled() {
-        return android.permission.flags.Flags.appFunctionAccessApiEnabled()
-                && android.permission.flags.Flags.appFunctionAccessServiceEnabled();
+    private int parseUserId(String userArg) {
+        try {
+            return UserHandle.parseUserArg(userArg);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid user ID: " + userArg, e);
+        }
     }
 }

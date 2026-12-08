@@ -17,13 +17,13 @@
 package android.os;
 
 import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
-import static android.security.Flags.failOnParcelSizeMismatch;
 
 import static com.android.internal.util.Preconditions.checkArgument;
 
 import static java.util.Objects.requireNonNull;
 
-import android.annotation.FlaggedApi;
+
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -70,6 +70,7 @@ import java.io.ObjectStreamClass;
 import java.io.Serializable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -270,15 +271,13 @@ public final class Parcel {
     private RuntimeException mStack;
     private boolean mRecycled = false;
 
-    /** @hide */
     @TestApi
     public static final int FLAG_IS_REPLY_FROM_BLOCKING_ALLOWED_OBJECT = 1 << 0;
 
-    /** @hide */
     @TestApi
     public static final int FLAG_PROPAGATE_ALLOW_BLOCKING = 1 << 1;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_IS_REPLY_FROM_BLOCKING_ALLOWED_OBJECT,
             FLAG_PROPAGATE_ALLOW_BLOCKING,
@@ -368,7 +367,8 @@ public final class Parcel {
     private static final int EX_UNSUPPORTED_OPERATION = -7;
     private static final int EX_SERVICE_SPECIFIC = -8;
     private static final int EX_PARCELABLE = -9;
-    /** @hide */
+
+    @Hide
     // WARNING: DO NOT add more 'reply' headers. These also need to add work to native
     // code and this encodes extra information in object statuses. If we need to expand
     // this design, we should add a generic way to attach parcelables/structured parcelables
@@ -519,9 +519,7 @@ public final class Parcel {
         }
     };
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class ReadWriteHelper {
 
         @UnsupportedAppUsage
@@ -674,27 +672,34 @@ public final class Parcel {
     /**
      * Set a {@link ReadWriteHelper}, which can be used to avoid having duplicate strings, for
      * example.
-     *
-     * @hide
      */
+    @Hide
     public void setReadWriteHelper(@Nullable ReadWriteHelper helper) {
         mReadWriteHelper = helper != null ? helper : ReadWriteHelper.DEFAULT;
     }
 
     /**
      * @return whether this parcel has a {@link ReadWriteHelper}.
-     *
-     * @hide
      */
+    @Hide
     public boolean hasReadWriteHelper() {
         return (mReadWriteHelper != null) && (mReadWriteHelper != ReadWriteHelper.DEFAULT);
     }
 
-    /** @hide */
+    /**
+     * @return the current {@link ReadWriteHelper}.
+     */
+    @Hide
+    @Nullable
+    public ReadWriteHelper getReadWriteHelper() {
+        return mReadWriteHelper;
+    }
+
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static native long getGlobalAllocSize();
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static native long getGlobalAllocCount();
 
@@ -709,47 +714,42 @@ public final class Parcel {
      * IBinder objects which can be called once, and the information should be fed into the
      * Parcel using markForBinder APIs. In terms of code size and number of API calls, this is
      * much more extensible.
-     *
-     * @hide
      */
+    @Hide
     public final void markSensitive() {
         nativeMarkSensitive(mNativePtr);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     private void markForBinder(@NonNull IBinder binder) {
         nativeMarkForBinder(mNativePtr, binder);
     }
 
     /**
      * Whether this Parcel is written for an RPC transaction.
-     *
-     * @hide
      */
+    @Hide
     public final boolean isForRpc() {
         return nativeIsForRpc(mNativePtr);
     }
 
-    /** @hide */
     @ParcelFlags
     @TestApi
     public int getFlags() {
         return mFlags;
     }
 
-    /** @hide */
+    @Hide
     public void setFlags(@ParcelFlags int flags) {
         mFlags = flags;
     }
 
-    /** @hide */
+    @Hide
     public void addFlags(@ParcelFlags int flags) {
         mFlags |= flags;
     }
 
-    /** @hide */
+    @Hide
     private boolean hasFlags(@ParcelFlags int flags) {
         return (mFlags & flags) == flags;
     }
@@ -830,12 +830,12 @@ public final class Parcel {
         nativeSetDataCapacity(mNativePtr, size);
     }
 
-    /** @hide */
+    @Hide
     public final boolean pushAllowFds(boolean allowFds) {
         return nativePushAllowFds(mNativePtr, allowFds);
     }
 
-    /** @hide */
+    @Hide
     public final void restoreAllowFds(boolean lastValue) {
         nativeRestoreAllowFds(mNativePtr, lastValue);
     }
@@ -870,7 +870,7 @@ public final class Parcel {
      * @throws ReadOnlyBufferException if the buffer is read-only.
      * @throws BufferOverflowException if the buffer is too small.
      */
-    @FlaggedApi(Flags.FLAG_PARCEL_MARSHALL_BYTEBUFFER)
+
     public final void marshall(@NonNull ByteBuffer buffer) {
         if (buffer == null) {
             throw new NullPointerException();
@@ -907,7 +907,7 @@ public final class Parcel {
      *
      * @param buffer will read buffer.remaining() bytes from the buffer.
      */
-    @FlaggedApi(Flags.FLAG_PARCEL_MARSHALL_BYTEBUFFER)
+
     public final void unmarshall(@NonNull ByteBuffer buffer) {
         if (buffer == null) {
             throw new NullPointerException();
@@ -932,17 +932,17 @@ public final class Parcel {
         nativeAppendFrom(mNativePtr, parcel.mNativePtr, offset, length);
     }
 
-    /** @hide */
+    @Hide
     public int compareData(Parcel other) {
         return nativeCompareData(mNativePtr, other.mNativePtr);
     }
 
-    /** @hide */
+    @Hide
     public static boolean compareData(Parcel a, int offsetA, Parcel b, int offsetB, int length) {
         return nativeCompareDataInRange(a.mNativePtr, offsetA, b.mNativePtr, offsetB, length);
     }
 
-    /** @hide */
+    @Hide
     public final void setClassCookie(Class clz, Object cookie) {
         if (mClassCookies == null) {
             mClassCookies = new ArrayMap<>();
@@ -950,13 +950,13 @@ public final class Parcel {
         mClassCookies.put(clz, cookie);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public final Object getClassCookie(Class clz) {
         return mClassCookies != null ? mClassCookies.get(clz) : null;
     }
 
-    /** @hide */
+    @Hide
     public void removeClassCookie(Class clz, Object expectedCookie) {
         if (mClassCookies != null) {
             Object removedCookie = mClassCookies.remove(clz);
@@ -972,23 +972,23 @@ public final class Parcel {
 
     /**
      * Whether {@link #setClassCookie} has been called with the specified {@code clz}.
-     * @hide
      */
+    @Hide
     public boolean hasClassCookie(Class clz) {
         return mClassCookies != null && mClassCookies.containsKey(clz);
     }
 
-    /** @hide */
+    @Hide
     public final void adoptClassCookies(Parcel from) {
         mClassCookies = from.mClassCookies;
     }
 
-    /** @hide */
+    @Hide
     public Map<Class, Object> copyClassCookies() {
         return new ArrayMap<>(mClassCookies);
     }
 
-    /** @hide */
+    @Hide
     public void putClassCookies(Map<Class, Object> cookies) {
         if (cookies == null) {
             return;
@@ -1050,9 +1050,8 @@ public final class Parcel {
      *
      * @throws IllegalArgumentException if you provide any object not supported by above methods
      *     (including if the unsupported object is inside a nested container).
-     *
-     * @hide
      */
+    @Hide
     public static boolean hasFileDescriptors(Object value) {
         if (value instanceof Parcel) {
             Parcel parcel = (Parcel) value;
@@ -1123,9 +1122,8 @@ public final class Parcel {
      * it would never include such objects, you should not expect the return
      * value to stay the same, and your code should continue to work even
      * if the return value changes.
-     *
-     * @hide
      */
+    @Hide
     public boolean hasBinders() {
         return nativeHasBinders(mNativePtr);
     }
@@ -1146,9 +1144,8 @@ public final class Parcel {
      *               offset}.
      * @return whether there are binders in the range or not.
      * @throws IllegalArgumentException if the parameters are out of the permitted ranges.
-     *
-     * @hide
      */
+    @Hide
     public boolean hasBinders(int offset, int length) {
         return nativeHasBindersInRange(mNativePtr, offset, length);
     }
@@ -1192,9 +1189,8 @@ public final class Parcel {
      * <p>It requires the headers to have been written/read already to replace the work source.
      *
      * @return true if the request headers have been updated.
-     *
-     * @hide
      */
+    @Hide
     public boolean replaceCallingWorkSourceUid(int workSourceUid) {
         return nativeReplaceCallingWorkSourceUid(mNativePtr, workSourceUid);
     }
@@ -1208,9 +1204,8 @@ public final class Parcel {
      *
      * @return the work source uid or {@link Binder#UNSET_WORKSOURCE} if headers have not been
      * written/parsed yet.
-     *
-     * @hide
      */
+    @Hide
     public int readCallingWorkSourceUid() {
         return nativeReadCallingWorkSourceUid(mNativePtr);
     }
@@ -1336,12 +1331,12 @@ public final class Parcel {
         writeString16(val);
     }
 
-    /** @hide */
+    @Hide
     public final void writeString8(@Nullable String val) {
         mReadWriteHelper.writeString8(this, val);
     }
 
-    /** @hide */
+    @Hide
     public final void writeString16(@Nullable String val) {
         mReadWriteHelper.writeString16(this, val);
     }
@@ -1350,24 +1345,23 @@ public final class Parcel {
      * Write a string without going though a {@link ReadWriteHelper}.  Subclasses of
      * {@link ReadWriteHelper} must use this method instead of {@link #writeString} to avoid
      * infinity recursive calls.
-     *
-     * @hide
      */
+    @Hide
     public void writeStringNoHelper(@Nullable String val) {
         writeString16NoHelper(val);
     }
 
-    /** @hide */
+    @Hide
     public void writeString8NoHelper(@Nullable String val) {
         nativeWriteString8(mNativePtr, val);
     }
 
-    /** @hide */
+    @Hide
     public void writeString16NoHelper(@Nullable String val) {
         nativeWriteString16(mNativePtr, val);
     }
 
-    /** @hide */
+    @Hide
     public void writeStrongBinderNoHelper(IBinder val) {
         nativeWriteStrongBinder(mNativePtr, val);
     }
@@ -1386,8 +1380,8 @@ public final class Parcel {
     /**
      * Write a CharSequence value into the parcel at the current dataPosition(),
      * growing dataCapacity() if needed.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public final void writeCharSequence(@Nullable CharSequence val) {
         TextUtils.writeToParcel(val, this, 0);
@@ -1424,19 +1418,19 @@ public final class Parcel {
     }
 
     /**
-     * @hide
      * This will be the new name for writeFileDescriptor, for consistency.
-     **/
+     */
+    @Hide
     public final void writeRawFileDescriptor(@NonNull FileDescriptor val) {
         nativeWriteFileDescriptor(mNativePtr, val);
     }
 
     /**
-     * @hide
      * Write an array of FileDescriptor objects into the Parcel.
      *
      * @param value The array of objects to be written.
      */
+    @Hide
     public final void writeRawFileDescriptorArray(@Nullable FileDescriptor[] value) {
         if (value != null) {
             int N = value.length;
@@ -1530,8 +1524,9 @@ public final class Parcel {
     }
 
     /**
-     * @hide For testing only.
+     * For testing only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void writeArrayMap(@Nullable ArrayMap<String, Object> val) {
         writeArrayMapInternal(val);
@@ -1568,9 +1563,8 @@ public final class Parcel {
      * Write an array set to the parcel.
      *
      * @param val The array set to write.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void writeArraySet(@Nullable ArraySet<? extends Object> val) {
         final int size = (val != null) ? val.size() : -1;
@@ -1698,9 +1692,7 @@ public final class Parcel {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final void writeSparseIntArray(@Nullable SparseIntArray val) {
         if (val == null) {
             writeInt(-1);
@@ -1818,7 +1810,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public void writeShortArray(@Nullable short[] val) {
         if (val != null) {
             int n = val.length;
@@ -1831,7 +1823,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public short[] createShortArray() {
         int n = readInt();
@@ -1847,7 +1839,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public void readShortArray(@NonNull short[] val) {
         int n = readInt();
         if (n == val.length) {
@@ -2065,7 +2057,7 @@ public final class Parcel {
         readString16Array(val);
     }
 
-    /** @hide */
+    @Hide
     public final void writeString8Array(@Nullable String[] val) {
         if (val != null) {
             int N = val.length;
@@ -2078,7 +2070,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public final String[] createString8Array() {
         int N = readInt();
@@ -2094,7 +2086,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public final void readString8Array(@NonNull String[] val) {
         int N = readInt();
         if (N == val.length) {
@@ -2106,7 +2098,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public final void writeString16Array(@Nullable String[] val) {
         if (val != null) {
             int N = val.length;
@@ -2137,7 +2129,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public final String[] createString16Array() {
         int N = readInt();
@@ -2153,7 +2145,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public final void readString16Array(@NonNull String[] val) {
         int N = readInt();
         if (N == val.length) {
@@ -2201,9 +2193,7 @@ public final class Parcel {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final void writeCharSequenceArray(@Nullable CharSequence[] val) {
         if (val != null) {
             int N = val.length;
@@ -2216,9 +2206,7 @@ public final class Parcel {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final void writeCharSequenceList(@Nullable ArrayList<CharSequence> val) {
         if (val != null) {
             int N = val.size();
@@ -2686,7 +2674,7 @@ public final class Parcel {
         }
     }
 
-    /** @hide */
+    @Hide
     public static int getValueType(@Nullable Object v) {
         if (v == null) {
             return VAL_NULL;
@@ -2772,12 +2760,12 @@ public final class Parcel {
             }
         }
     }
+
     /**
      * Writes value {@code v} in the parcel. This does NOT write the int representing the type
      * first.
-     *
-     * @hide
      */
+    @Hide
     public void writeValue(int type, @Nullable Object v) {
         switch (type) {
             case VAL_NULL:
@@ -2940,8 +2928,6 @@ public final class Parcel {
      * @see #restoreAllowSquashing(boolean)
      * @see #maybeWriteSquashed(Parcelable)
      * @see #readSquashed(SquashReadHelper)
-     *
-     * @hide
      */
     @TestApi
     public boolean allowSquashing() {
@@ -2952,7 +2938,6 @@ public final class Parcel {
 
     /**
      * @see #allowSquashing()
-     * @hide
      */
     @TestApi
     public void restoreAllowSquashing(boolean previous) {
@@ -3008,9 +2993,8 @@ public final class Parcel {
      * @see #allowSquashing()
      * @see #restoreAllowSquashing(boolean)
      * @see #readSquashed(SquashReadHelper)
-     *
-     * @hide
      */
+    @Hide
     public boolean maybeWriteSquashed(@NonNull Parcelable p) {
         if (!mAllowSquashing) {
             // Don't squash, and don't put it in the map either.
@@ -3041,8 +3025,8 @@ public final class Parcel {
 
     /**
      * Helper function that's used by {@link #readSquashed(SquashReadHelper)}
-     * @hide
      */
+    @Hide
     public interface SquashReadHelper<T> {
         /** Read and instantiate {@code T} from a Parcel. */
         @NonNull
@@ -3056,9 +3040,8 @@ public final class Parcel {
      * Typicallly, a lambda to the instructor that takes a {@link Parcel} is passed.
      *
      * @see #maybeWriteSquashed(Parcelable)
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("unchecked")
     @Nullable
     public <T extends Parcelable> T readSquashed(SquashReadHelper<T> reader) {
@@ -3116,7 +3099,10 @@ public final class Parcel {
         }
     }
 
-    /** @hide For debugging purposes */
+    /**
+     * For debugging purposes
+     */
+    @Hide
     public static void setStackTraceParceling(boolean enabled) {
         sParcelExceptionStackTrace = enabled;
     }
@@ -3197,7 +3183,7 @@ public final class Parcel {
         writeInt(0);
     }
 
-    /** @hide */
+    @Hide
     public static int getExceptionCode(@NonNull Throwable e) {
         int code = 0;
         if (e instanceof Parcelable
@@ -3225,7 +3211,7 @@ public final class Parcel {
         return code;
     }
 
-    /** @hide */
+    @Hide
     public void writeStackTrace(@NonNull Throwable e) {
         final int sizePosition = dataPosition();
         writeInt(0); // Header size will be filled in later
@@ -3312,8 +3298,6 @@ public final class Parcel {
      * This exists purely for android.database.DatabaseUtils and
      * insulating it from having to handle fat headers as returned by
      * e.g. StrictMode-induced RPC responses.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -3379,7 +3363,7 @@ public final class Parcel {
                 : new RuntimeException("Unknown exception code: " + code + " msg " + msg);
     }
 
-    /** @hide */
+    @Hide
     public Exception createExceptionOrNull(int code, String msg) {
         switch (code) {
             case EX_PARCELABLE:
@@ -3447,12 +3431,12 @@ public final class Parcel {
         return readString16();
     }
 
-    /** @hide */
+    @Hide
     public final @Nullable String readString8() {
         return mReadWriteHelper.readString8(this);
     }
 
-    /** @hide */
+    @Hide
     public final @Nullable String readString16() {
         return mReadWriteHelper.readString16(this);
     }
@@ -3461,24 +3445,23 @@ public final class Parcel {
      * Read a string without going though a {@link ReadWriteHelper}.  Subclasses of
      * {@link ReadWriteHelper} must use this method instead of {@link #readString} to avoid
      * infinity recursive calls.
-     *
-     * @hide
      */
+    @Hide
     public @Nullable String readStringNoHelper() {
         return readString16NoHelper();
     }
 
-    /** @hide */
+    @Hide
     public @Nullable String readString8NoHelper() {
         return nativeReadString8(mNativePtr);
     }
 
-    /** @hide */
+    @Hide
     public @Nullable String readString16NoHelper() {
         return nativeReadString16(mNativePtr);
     }
 
-    /** @hide */
+    @Hide
     public IBinder readStrongBinderNoHelper() {
         final IBinder result = nativeReadStrongBinder(mNativePtr);
 
@@ -3502,8 +3485,8 @@ public final class Parcel {
 
     /**
      * Read a CharSequence value from the parcel at the current dataPosition().
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     @Nullable
     public final CharSequence readCharSequence() {
@@ -3525,17 +3508,17 @@ public final class Parcel {
         return fd != null ? new ParcelFileDescriptor(fd) : null;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public final FileDescriptor readRawFileDescriptor() {
         return nativeReadFileDescriptor(mNativePtr);
     }
 
     /**
-     * @hide
      * Read and return a new array of FileDescriptors from the parcel.
      * @return the FileDescriptor array, or null if the array is null.
-     **/
+     */
+    @Hide
     @Nullable
     public final FileDescriptor[] createRawFileDescriptorArray() {
         int N = readInt();
@@ -3551,11 +3534,11 @@ public final class Parcel {
     }
 
     /**
-     * @hide
      * Read an array of FileDescriptors from a parcel.
      * The passed array must be exactly the length of the array in the parcel.
      * @return the FileDescriptor array, or null if the array is null.
-     **/
+     */
+    @Hide
     public final void readRawFileDescriptorArray(FileDescriptor[] val) {
         int N = readInt();
         if (N == val.length) {
@@ -3787,8 +3770,8 @@ public final class Parcel {
 
     /**
      * Read and return a String[] object from the parcel.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     @Nullable
     public final String[] readStringArray() {
@@ -3797,8 +3780,8 @@ public final class Parcel {
 
     /**
      * Read and return a CharSequence[] object from the parcel.
-     * @hide
      */
+    @Hide
     @Nullable
     public final CharSequence[] readCharSequenceArray() {
         CharSequence[] array = null;
@@ -3820,8 +3803,8 @@ public final class Parcel {
 
     /**
      * Read and return an ArrayList&lt;CharSequence&gt; object from the parcel.
-     * @hide
      */
+    @Hide
     @Nullable
     public final ArrayList<CharSequence> readCharSequenceList() {
         ArrayList<CharSequence> array = null;
@@ -3980,8 +3963,8 @@ public final class Parcel {
     /**
      * Read and return a new SparseIntArray object from the parcel at the current
      * dataPosition(). Returns null if the previously written array object was null.
-     * @hide
      */
+    @Hide
     @Nullable
     public final SparseIntArray readSparseIntArray() {
         int N = readInt();
@@ -4360,8 +4343,8 @@ public final class Parcel {
 
     /**
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     public final <T> T[] readTypedArray(Parcelable.Creator<T> c) {
         return createTypedArray(c);
@@ -4761,8 +4744,7 @@ public final class Parcel {
             object = readValue(type, loader, clazz, itemTypes);
             int actual = dataPosition() - start;
             if (actual != length) {
-                boolean failOnMismatch = failOnParcelSizeMismatch()
-                        && CompatChanges.isChangeEnabled(PARCEL_HARDENING);
+                boolean failOnMismatch = CompatChanges.isChangeEnabled(PARCEL_HARDENING);
                 String msg = "Unparcelling of " + object + " of type " + Parcel.valueTypeToString(
                         type) + "  consumed " + actual + " bytes, but " + length + " expected."
                         + (failOnMismatch ? " [throwing]" : " [ignored]");
@@ -4799,9 +4781,8 @@ public final class Parcel {
      *       <li>Their binary content is the same.
      *   </ul>
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private Object readLazyValue(@Nullable ClassLoaderProvider loaderProvider) {
         int start = dataPosition();
@@ -4912,7 +4893,7 @@ public final class Parcel {
             return Parcel.hasFileDescriptors(mObject);
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public ClassLoader getClassLoader() {
             return mLoaderProvider.getClassLoader();
@@ -4975,8 +4956,8 @@ public final class Parcel {
 
     /**
      * Provides a ClassLoader.
-     * @hide
      */
+    @Hide
     public interface ClassLoaderProvider {
         /**
          * Returns a ClassLoader.
@@ -5281,7 +5262,7 @@ public final class Parcel {
         return (T) creator.createFromParcel(this);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     @SuppressWarnings("unchecked")
     @Nullable
@@ -5413,6 +5394,7 @@ public final class Parcel {
                         + "Parcelable.Creator object called "
                         + "CREATOR on class " + name);
             }
+            makeAccessible(f);
             creator = (Parcelable.Creator<?>) f.get(null);
         } catch (IllegalAccessException e) {
             Log.e(TAG, "Illegal access when unmarshalling: " + name, e);
@@ -5439,6 +5421,17 @@ public final class Parcel {
         }
 
         return (Parcelable.Creator<T>) creator;
+    }
+
+    @RavenwoodReplace
+    private static void makeAccessible(AccessibleObject member) {
+        // Calling member.setAccessible(true) *should* be fine on a real device too,
+        // but in order to avoid possibly impacting the device side behavior, we only do it
+        // on Ravenwood for now.
+    }
+
+    private static void makeAccessible$ravenwood(AccessibleObject member) {
+        member.setAccessible(true);
     }
 
     /**
@@ -5605,12 +5598,15 @@ public final class Parcel {
     private static final HashMap<ClassLoader, HashMap<String,
             Pair<Parcelable.Creator<?>, Class<?>>>> sPairedCreators = new HashMap<>();
 
-    /** @hide for internal use only. */
+    /**
+     * for internal use only.
+     */
+    @Hide
     static protected final Parcel obtain(int obj) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     static protected final Parcel obtain(long obj) {
         Parcel res = null;
         synchronized (sPoolSync) {
@@ -5664,7 +5660,7 @@ public final class Parcel {
         mClassCookies = null;
     }
 
-    /** @hide */
+    @Hide
     public void destroy() {
         resetSqaushingState();
         if (mNativePtr != 0) {
@@ -5741,8 +5737,8 @@ public final class Parcel {
      *               length-prefixed values. See {@link Parcel#readLazyValue(ClassLoader)} for more
      *               details.
      * @param lazyValueCount number of lazy values added here
-     * @hide
      */
+    @Hide
     void readArrayMap(ArrayMap<? super String, Object> map, int size, boolean sorted,
             boolean lazy, @Nullable ClassLoaderProvider loaderProvider, int[] lazyValueCount) {
         ensureWithinMemoryLimit(SIZE_COMPLEX_TYPE, size);
@@ -5766,8 +5762,9 @@ public final class Parcel {
     }
 
     /**
-     * @hide For testing only.
+     * For testing only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void readArrayMap(@NonNull ArrayMap<? super String, Object> outVal,
             @Nullable ClassLoaderProvider loaderProvider) {
@@ -5781,10 +5778,9 @@ public final class Parcel {
     /**
      * Reads an array set.
      *
-     * @param loader The class loader to use.
-     *
-     * @hide
+     * @param loader The class loader to use, or null to use the default class loader.
      */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable ArraySet<? extends Object> readArraySet(@Nullable ClassLoader loader) {
         final int size = readInt();
@@ -5929,8 +5925,9 @@ public final class Parcel {
     }
 
     /**
-     * @hide For testing
+     * For testing
      */
+    @Hide
     public long getOpenAshmemSize() {
         return nativeGetOpenAshmemSize(mNativePtr);
     }

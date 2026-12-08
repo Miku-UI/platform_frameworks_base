@@ -16,32 +16,31 @@
 
 package com.android.server.accessibility.magnification;
 
+import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.app.Instrumentation;
 import android.content.Context;
 import android.os.SystemClock;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 
 import androidx.test.InstrumentationRegistry;
 
-import com.android.server.accessibility.Flags;
+import com.android.server.accessibility.gestures.MultiTap;
+import com.android.server.accessibility.gestures.MultiTapAndHold;
 import com.android.server.accessibility.utils.TouchEventGenerator;
 
-import junit.framework.Assert;
-
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
@@ -49,15 +48,10 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.List;
-
 /**
  * Tests for MagnificationGesturesObserver.
  */
 public class MagnificationGesturesObserverTest {
-
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private static final float DEFAULT_X = 100f;
     private static final float DEFAULT_Y = 100f;
@@ -65,7 +59,7 @@ public class MagnificationGesturesObserverTest {
     @Mock
     private MagnificationGesturesObserver.Callback mCallback;
     @Captor
-    private ArgumentCaptor<List<MotionEventInfo>> mEventInfoArgumentCaptor;
+    private ArgumentCaptor<MotionEventInfo> mEventInfoArgumentCaptor;
 
     private Context mContext;
     private Instrumentation mInstrumentation;
@@ -93,7 +87,6 @@ public class MagnificationGesturesObserverTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_FIX_WINDOW_MAGNIFICATION_INACTIVE_DOUBLE_TAP)
     public void onActionDown_shouldNotDetection_onGestureCanceled() {
         when(mCallback.shouldStopDetection(any(MotionEvent.class))).thenReturn(true);
         final MotionEvent downEvent = TouchEventGenerator.downEvent(Display.DEFAULT_DISPLAY,
@@ -102,20 +95,6 @@ public class MagnificationGesturesObserverTest {
         mObserver.onMotionEvent(downEvent, downEvent, 0);
 
         verify(mCallback).onGestureCancelled(eq(downEvent.getDownTime()),
-                mEventInfoArgumentCaptor.capture(), argThat(new MotionEventMatcher(downEvent)));
-        verifyCacheMotionEvents(mEventInfoArgumentCaptor.getValue(), downEvent);
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_FIX_WINDOW_MAGNIFICATION_INACTIVE_DOUBLE_TAP)
-    public void onActionDown_shouldNotDetection_flagDisabled_onGestureCanceled() {
-        when(mCallback.shouldStopDetection(any(MotionEvent.class))).thenReturn(true);
-        final MotionEvent downEvent = TouchEventGenerator.downEvent(Display.DEFAULT_DISPLAY,
-                DEFAULT_X , DEFAULT_Y);
-
-        mObserver.onMotionEvent(downEvent, downEvent, 0);
-
-        verify(mCallback).onGestureCancelled(eq(0L),
                 mEventInfoArgumentCaptor.capture(), argThat(new MotionEventMatcher(downEvent)));
         verifyCacheMotionEvents(mEventInfoArgumentCaptor.getValue(), downEvent);
     }
@@ -154,6 +133,42 @@ public class MagnificationGesturesObserverTest {
         verifyCacheMotionEvents(mEventInfoArgumentCaptor.getValue(), downEvent, moveEvent);
     }
 
+    @Test
+    public void sendTripleTap_multiTapCompleted_multiTapAndHoldCancelled() {
+        final int timeout = MagnificationGestureMatcher.getMagnificationMultiTapTimeout(mContext);
+
+        final MultiTap multiTap = spy(new MultiTap(mContext, 3,
+                MagnificationGestureMatcher.GESTURE_TRIPLE_TAP, timeout, null));
+        final MultiTapAndHold multiTapAndHold = spy(new MultiTapAndHold(mContext, 3,
+                MagnificationGestureMatcher.GESTURE_TRIPLE_TAP_AND_HOLD, timeout, null));
+
+        mObserver = new MagnificationGesturesObserver(mCallback,
+                new SimpleSwipe(mContext),
+                multiTap,
+                multiTapAndHold,
+                new TwoFingersDownOrSwipe(mContext));
+
+        sendTap();
+        sendTap();
+        sendTap();
+
+        // Verify Observer routed GESTURE_TRIPLE_TAP (and not GESTURE_TRIPLE_TAP_AND_HOLD)
+        verify(mCallback).onGestureCompleted(
+                eq(MagnificationGestureMatcher.GESTURE_TRIPLE_TAP),
+                anyLong(), any(), any());
+        verify(mCallback, never()).onGestureCompleted(
+                eq(MagnificationGestureMatcher.GESTURE_TRIPLE_TAP_AND_HOLD),
+                anyLong(), any(), any());
+    }
+
+    private void sendTap() {
+        MotionEvent down = TouchEventGenerator.downEvent(Display.DEFAULT_DISPLAY, DEFAULT_X,
+                DEFAULT_Y);
+        MotionEvent up = TouchEventGenerator.upEvent(Display.DEFAULT_DISPLAY, DEFAULT_X, DEFAULT_Y);
+        mObserver.onMotionEvent(down, down, 0);
+        mObserver.onMotionEvent(up, up, 0);
+    }
+
     private static class MotionEventMatcher implements ArgumentMatcher<MotionEvent> {
 
         private final MotionEvent mExpectedEvent;
@@ -174,12 +189,14 @@ public class MagnificationGesturesObserverTest {
         return expectedEvent.toString().contentEquals(actualEvent.toString());
     }
 
-    private static void verifyCacheMotionEvents(List<MotionEventInfo> actualEvents,
+    private static void verifyCacheMotionEvents(MotionEventInfo actualEvents,
             MotionEvent... expectedEvents) {
-        Assert.assertEquals("events size doesn't match", expectedEvents.length,
-                actualEvents.size());
-        for (int i = 0; i < actualEvents.size(); i++) {
-            Assert.assertTrue(compareMotionEvent(expectedEvents[i], actualEvents.get(i).mEvent));
+        MotionEventInfo current = actualEvents;
+        for (MotionEvent expectedEvent : expectedEvents) {
+            assertThat(current).isNotNull();
+            assertThat(compareMotionEvent(expectedEvent, current.getEvent())).isTrue();
+            current = current.getNext();
         }
+        assertThat(current).isNull();
     }
 }

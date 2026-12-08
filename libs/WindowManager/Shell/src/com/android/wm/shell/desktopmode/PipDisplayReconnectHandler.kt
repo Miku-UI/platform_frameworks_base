@@ -18,11 +18,11 @@ package com.android.wm.shell.desktopmode
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.util.ArrayMap
 import android.window.DisplayAreaInfo
 import com.android.internal.protolog.ProtoLog
-import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayController.OnDisplaysChangedListener
@@ -63,6 +63,14 @@ class PipDisplayReconnectHandler(
                 handlePotentialReconnect(
                     displayAreaInfo.displayId,
                     shellController.currentUserId,
+                    "display area appeared",
+                )
+            }
+
+            override fun onDisplayAreaInfoChanged(displayAreaInfo: DisplayAreaInfo) {
+                handlePotentialReconnect(
+                    displayAreaInfo.displayId,
+                    shellController.currentUserId,
                     "display area changed",
                 )
             }
@@ -78,13 +86,18 @@ class PipDisplayReconnectHandler(
         shellController.addUserChangeListener(this)
     }
 
+    override fun onDisplayConfigurationChanged(displayId: Int, newConfig: Configuration) {
+        handlePotentialReconnect(displayId, shellController.currentUserId, "display config changed")
+    }
+
     /**
      * Store a pip task for a specific display and user on display disconnect; will be used to
-     * restore a fullscreen task to a reconnected display with the same uniqueId.
+     * restore a pip task to a reconnected display with the same uniqueId.
      */
     fun preserveTask(taskId: Int, displayId: Int, userId: Int, pipBounds: Rect) {
         val uniqueDisplayId = uniqueIdByDisplayId[displayId] ?: return
-        logV(
+        ProtoLog.v(
+            ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
             "preserveTask: taskId=%d, uniqueDisplayId=%s, userId=%d",
             taskId,
             uniqueDisplayId,
@@ -102,28 +115,38 @@ class PipDisplayReconnectHandler(
     }
 
     private fun handlePotentialReconnect(displayId: Int, userId: Int, reason: String) {
-        logV(
+        ProtoLog.v(
+            ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
             "handlePotentialReconnect: displayId=%d, userId=%d, reason= %s",
             displayId,
             userId,
             reason,
         )
-        if (!Flags.enableDisplayDisconnectPip()) {
-            logV("handlePotentialReconnect: Reconnect not supported; aborting.")
-            return
-        }
         // Reconnect is handled on keyguard unlock, so don't proceed if locked.
         if (keyguardManager.isKeyguardLocked) {
-            logV("handlePotentialReconnect: Keyguard is locked; aborting.")
+            ProtoLog.v(
+                ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+                "handlePotentialReconnect: Keyguard is locked; aborting.",
+            )
             return
         }
 
-        val uniqueDisplayId = displayController.getDisplay(displayId)?.uniqueId ?: return
+        val display = displayController.getDisplay(displayId) ?: return
+        if (!display.canHostTasks()) {
+            ProtoLog.v(
+                ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+                "handlePotentialReconnect: Display found but cannot host tasks; aborting.",
+            )
+            return
+        }
+
+        val uniqueDisplayId = display.uniqueId ?: return
         // To ensure one-time restoration, remove the preserved display data.
         val preservedDisplay =
             preservedDisplaysByUser[userId]?.preservedDisplaysByUniqueId?.remove(uniqueDisplayId)
         if (preservedDisplay == null) {
-            logV(
+            ProtoLog.v(
+                ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
                 "handlePotentialReconnect: No preserved display found for " +
                     "uniqueDisplayId=%s; aborting.",
                 uniqueDisplayId,
@@ -135,7 +158,11 @@ class PipDisplayReconnectHandler(
     }
 
     private fun restoreDisplay(displayId: Int, preservedDisplay: PreservedDisplay) {
-        logV("restoreDisplay: displayId=%d", displayId)
+        ProtoLog.v(
+            ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+            "restoreDisplay: displayId=%d",
+            displayId,
+        )
         val pipTask = pipState.pipTaskInfo ?: return
         if (pipTask.taskId == preservedDisplay.pipTaskId) {
             pipDisplayTransferHandler.scheduleMovePipToDisplay(
@@ -172,14 +199,24 @@ class PipDisplayReconnectHandler(
     override fun onDisplayAdded(displayId: Int) {
         rootTaskDisplayAreaOrganizer.registerListener(displayId, rootTaskDisplayAreaListener)
         displayController.getDisplay(displayId)?.uniqueId?.let { uniqueId ->
-            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, uniqueId)
+            ProtoLog.v(
+                ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+                "onDisplayAdded: displayId=%d, uniqueId=%s",
+                displayId,
+                uniqueId,
+            )
             uniqueIdByDisplayId[displayId] = uniqueId
         }
     }
 
     override fun onDisplayRemoved(displayId: Int) {
         val uniqueId = uniqueIdByDisplayId.remove(displayId)
-        logV("onDisplayRemoved: displayId=%d, uniqueId=%s", displayId, uniqueId)
+        ProtoLog.v(
+            ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+            "onDisplayRemoved: displayId=%d, uniqueId=%s",
+            displayId,
+            uniqueId,
+        )
     }
 
     private data class PreservedDisplay(
@@ -191,12 +228,6 @@ class PipDisplayReconnectHandler(
     private data class PreservedDisplayRepository(
         val preservedDisplaysByUniqueId: MutableMap<String, PreservedDisplay> = mutableMapOf()
     )
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE, "%s: $msg", TAG, *arguments)
-    }
 
     private companion object {
         private const val TAG = "PipDisplayReconnectHandler"

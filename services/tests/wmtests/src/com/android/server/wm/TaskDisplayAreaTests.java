@@ -41,6 +41,7 @@ import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityTaskSupervisor.ON_TOP;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.window.flags.Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION;
+import static com.android.window.flags.Flags.FLAG_PREVENT_SECONDARY_HOME_MOVING_DISPLAY_TO_TOP;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -57,12 +58,14 @@ import static org.mockito.Mockito.verify;
 
 import android.app.ActivityOptions;
 import android.app.TaskInfo;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.server.wm.LaunchParamsController.LaunchParams;
+import com.android.window.flags.Flags;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -342,6 +345,60 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(FLAG_PREVENT_SECONDARY_HOME_MOVING_DISPLAY_TO_TOP)
+    public void testMovingSecondaryHomeRootTask_doesNotMoveDisplayToTop() {
+        final DisplayContent secondDisplay = createNewDisplay();
+        spyOn(secondDisplay);
+        doReturn(true).when(secondDisplay).isTrusted();
+        doReturn(true).when(secondDisplay).isEligibleForDesktopMode();
+        secondDisplay.mDontMoveToTop = false;
+
+        final Task homeRootTask = createTask(secondDisplay, WINDOWING_MODE_FULLSCREEN,
+                ACTIVITY_TYPE_HOME);
+        final Task task = createTaskInRootTask(homeRootTask, 0 /* userId */);
+
+        // Add another display at top.
+        mWm.mRoot.positionChildAt(WindowContainer.POSITION_TOP, createNewDisplay(),
+                false /* includingParents */);
+
+        final int originalIndex = mWm.mRoot.mChildren.indexOf(secondDisplay);
+
+        // Move the home task of secondDisplay to top.
+        homeRootTask.positionChildAt(WindowContainer.POSITION_TOP, task,
+                true /* includingParents */);
+
+        // Verify secondDisplay did not move to the top of RootWindowContainer.
+        assertEquals("The secondary DisplayContent should not be moved to top with home task",
+                originalIndex, mWm.mRoot.mChildren.indexOf(secondDisplay));
+    }
+
+    @Test
+    @DisableFlags(FLAG_PREVENT_SECONDARY_HOME_MOVING_DISPLAY_TO_TOP)
+    public void testMovingSecondaryHomeRootTask_flagDisabled_movesDisplayToTop() {
+        final DisplayContent secondDisplay = createNewDisplay();
+        spyOn(secondDisplay);
+        doReturn(true).when(secondDisplay).isTrusted();
+        doReturn(true).when(secondDisplay).isEligibleForDesktopMode();
+        secondDisplay.mDontMoveToTop = false;
+
+        final Task homeRootTask = createTask(secondDisplay, WINDOWING_MODE_FULLSCREEN,
+                ACTIVITY_TYPE_HOME);
+        final Task task = createTaskInRootTask(homeRootTask, 0 /* userId */);
+
+        // Add another display at top.
+        mWm.mRoot.positionChildAt(WindowContainer.POSITION_TOP, createNewDisplay(),
+                false /* includingParents */);
+
+        // Move the home task of secondDisplay to top.
+        homeRootTask.positionChildAt(WindowContainer.POSITION_TOP, task,
+                true /* includingParents */);
+
+        // Verify secondDisplay moved to top when flag is disabled.
+        assertEquals("The secondary DisplayContent should be moved to top with home task",
+                mWm.mRoot.getChildCount() - 1, mWm.mRoot.mChildren.indexOf(secondDisplay));
+    }
+
+    @Test
     public void testReuseTaskAsRootTask() {
         final Task candidateTask = createTask(mDisplayContent);
         List<Integer> activityTypesWithReusableRootTask = List.of(ACTIVITY_TYPE_STANDARD,
@@ -364,7 +421,29 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
                 false /* reuseCandidate */);
         assertGetOrCreateRootTask(windowingMode, ACTIVITY_TYPE_ASSISTANT, candidateTask,
                 false /* reuseCandidate */);
-        assertGetOrCreateRootTask(windowingMode, ACTIVITY_TYPE_DREAM, candidateTask,
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALWAYS_CREATE_ROOT_TASK_FOR_DREAM)
+    public void testReuseTaskAsRootTask_alwaysCreateRootTaskForDreamEnabled() {
+        final Task candidateTask = createTask(mDisplayContent);
+        final List<Integer> windowingModes = List.of(
+                WINDOWING_MODE_FULLSCREEN,
+                WINDOWING_MODE_UNDEFINED,
+                WINDOWING_MODE_FREEFORM,
+                WINDOWING_MODE_MULTI_WINDOW
+        );
+        for (int windowingMode : windowingModes) {
+            assertGetOrCreateRootTask(windowingMode, ACTIVITY_TYPE_DREAM, candidateTask,
+                    true /* reuseCandidate */);
+        }
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ALWAYS_CREATE_ROOT_TASK_FOR_DREAM)
+    public void testReuseTaskAsRootTask_alwaysCreateRootTaskForDreamDisabled() {
+        final Task candidateTask = createTask(mDisplayContent);
+        assertGetOrCreateRootTask(WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_DREAM, candidateTask,
                 false /* reuseCandidate */);
     }
 
@@ -981,7 +1060,6 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
     public void getLaunchRootTask_launchFromDifferentDisplay_checksDisplayArea() {
         final Task rootTask = createTask(
                 mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
@@ -1046,7 +1124,6 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
     public void getLaunchRootTask_bubbleRootTask_parentInSameTda_returnsParent() {
         final TaskDisplayArea tda = mDisplayContent.getDefaultTaskDisplayArea();
         final Task parentTask = createTask(tda, WINDOWING_MODE_MULTI_WINDOW,
@@ -1061,6 +1138,46 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
         // The launch root should be the source task's parent because it's an organizer-created
         // task in the same TaskDisplayArea.
         assertThat(launchRootTask).isEqualTo(parentTask);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SKIP_INCOMPATIBLE_ROOT_TASK_FROM_SOURCE)
+    public void getLaunchRootTask_sourceRootTaskHasIncompatibleMode_returnsNull() {
+        final TaskDisplayArea tda = mDefaultDisplay.getDefaultTaskDisplayArea();
+        // Set up a the source's root task as a multi-window launch root.
+        final Task sourceRoot = createTask(
+                mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
+        sourceRoot.mCreatedByOrganizer = true;
+        final Task sourceTask = createTaskInRootTask(sourceRoot, 0 /* userId */);
+
+        // Attempt to launch in fullscreen mode, which is incompatible with the source's
+        // multi-window root task.
+        final Task launchRootTask = tda.getLaunchRootTask(WINDOWING_MODE_FULLSCREEN,
+                ACTIVITY_TYPE_STANDARD, null /* options */, sourceTask, 0 /* launchFlags */,
+                null /* candidateTask */, 0 /* originalCallerUid */);
+
+        // The source root task should not be used.
+        assertThat(launchRootTask).isNull();
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SKIP_INCOMPATIBLE_ROOT_TASK_FROM_SOURCE)
+    public void getLaunchRootTask_undefinedModeCandidateRootWithSource_returnsSourceRoot() {
+        final TaskDisplayArea tda = mDefaultDisplay.getDefaultTaskDisplayArea();
+        final Task sourceRoot = createTask(
+                mDisplayContent, WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
+        sourceRoot.mCreatedByOrganizer = true;
+        final Task sourceTask = createTaskInRootTask(sourceRoot, 0 /* userId */);
+
+        // Attempt to launch in undefined mode, which is compatible with the source's
+        // multi-window root task.
+        final Task launchRootTask = tda.getLaunchRootTask(WINDOWING_MODE_UNDEFINED,
+                ACTIVITY_TYPE_STANDARD, null /* options */, sourceTask, 0 /* launchFlags */,
+                null /* candidateTask */, 0 /* originalCallerUid */);
+
+        // The source root task should be used.
+        assertThat(launchRootTask).isEqualTo(sourceRoot);
+
     }
 
     @Test
@@ -1094,5 +1211,64 @@ public class TaskDisplayAreaTests extends WindowTestsBase {
         verify(mAtm.getTaskChangeNotificationController()).notifyTaskMovedToFront(
                 taskInfoCaptor.capture());
         assertEquals(nextTopLeaf.mTaskId, taskInfoCaptor.getValue().taskId);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_focusedRootTaskIsBarrier_returnsNull() {
+        final TaskDisplayArea tda = mDefaultDisplay.getDefaultTaskDisplayArea();
+        final Task rootTask = new TaskBuilder(mSupervisor).setTaskDisplayArea(tda)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+        spyOn(tda);
+        doReturn(rootTask).when(tda).getFocusedRootTask();
+
+        ActivityRecord top = tda.topRunningActivity(false /* considerKeyguardState */);
+
+        assertThat(top).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_focusedRootTaskIsBarrier_doesNotOccludeHigherTasks() {
+        final TaskDisplayArea tda = mDefaultDisplay.getDefaultTaskDisplayArea();
+        final Task barrierTask = new TaskBuilder(mSupervisor).setTaskDisplayArea(tda)
+                .setIsVisibilityBarrier(true).build();
+        final Task topTask = new TaskBuilder(mSupervisor).setTaskDisplayArea(tda)
+                .setCreateActivity(true).build();
+        tda.positionChildAt(WindowContainer.POSITION_TOP, topTask, false);
+        tda.positionChildAt(tda.mChildren.indexOf(topTask) - 1, barrierTask, false);
+
+        spyOn(tda);
+        doReturn(barrierTask).when(tda).getFocusedRootTask();
+
+        ActivityRecord top = tda.topRunningActivity(false /* considerKeyguardState */);
+
+        assertThat(top).isEqualTo(topTask.getTopMostActivity());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_stopsAtVisibilityBarrierSibling() {
+        final TaskDisplayArea tda = mDefaultDisplay.getDefaultTaskDisplayArea();
+        new TaskBuilder(mSupervisor).setTaskDisplayArea(tda)
+                .setCreateActivity(true).build();
+        new TaskBuilder(mSupervisor).setTaskDisplayArea(tda)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+
+        spyOn(tda);
+        doReturn(null).when(tda).getFocusedRootTask();
+
+        ActivityRecord top = tda.topRunningActivity(false /* considerKeyguardState */);
+
+        // Should NOT return bottomTask because the barrier Task on top breaks the loop
+        assertThat(top).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTask_isTopActivityFocusable_visibilityBarrier_returnsFalse() {
+        final Task task = new TaskBuilder(mSupervisor).setIsVisibilityBarrier(true).build();
+
+        assertThat(task.isTopActivityFocusable()).isFalse();
     }
 }

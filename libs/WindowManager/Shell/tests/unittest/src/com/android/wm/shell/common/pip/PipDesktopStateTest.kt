@@ -19,19 +19,16 @@ import android.app.ActivityManager
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
 import android.view.Display.DEFAULT_DISPLAY
 import android.window.DisplayAreaInfo
 import android.window.WindowContainerToken
 import androidx.test.filters.SmallTest
-import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_FREE_FLOATING_PIP
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
-import com.android.wm.shell.desktopmode.DragToDesktopTransitionHandler
+import com.android.wm.shell.desktopmode.SpringDragToDesktopTransitionHandler
 import com.android.wm.shell.desktopmode.data.DesktopRepository
 import com.android.wm.shell.desktopmode.desktopfirst.DESKTOP_FIRST_DISPLAY_WINDOWING_MODE
 import com.android.wm.shell.desktopmode.desktopfirst.TOUCH_FIRST_DISPLAY_WINDOWING_MODE
@@ -58,7 +55,7 @@ class PipDesktopStateTest : ShellTestCase() {
     private val mockRecentsTransitionHandler = mock<RecentsTransitionHandler>()
     private val mockDesktopUserRepositories = mock<DesktopUserRepositories>()
     private val mockDesktopRepository = mock<DesktopRepository>()
-    private val mockDragToDesktopTransitionHandler = mock<DragToDesktopTransitionHandler>()
+    private val mockDragToDesktopTransitionHandler = mock<SpringDragToDesktopTransitionHandler>()
     private val mockRootTaskDisplayAreaOrganizer = mock<RootTaskDisplayAreaOrganizer>()
     private val mockTaskInfo = mock<ActivityManager.RunningTaskInfo>()
     private lateinit var defaultTda: DisplayAreaInfo
@@ -159,13 +156,11 @@ class PipDesktopStateTest : ShellTestCase() {
         assertThat(pipDesktopState.isPipInDesktopMode()).isFalse()
     }
 
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_FREE_FLOATING_PIP)
     @Test
     fun isFreeFloatingPipEnabled_touchFirstDisplay_returnsFalse() {
         assertThat(pipDesktopState.isFreeFloatingPipEnabled()).isFalse()
     }
 
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_FREE_FLOATING_PIP)
     @Test
     fun isFreeFloatingPipEnabled_desktopFirstDisplay_returnsTrue() {
         defaultTda.configuration.windowConfiguration.windowingMode =

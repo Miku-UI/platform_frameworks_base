@@ -17,6 +17,7 @@
 package android.content.pm;
 
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.ComponentName;
 import android.content.Context;
@@ -120,6 +121,10 @@ public class LauncherActivityInfo {
 
     /**
      * Returns the icon for this activity, without any badging for the profile.
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link PackageManager#getApplicationIcon(ApplicationInfo)}.</p>
+     *
      * @param density The preferred density of the icon, zero for default density. Use
      * density DPI values from {@link DisplayMetrics}.
      * @see #getBadgedIcon(int)
@@ -135,7 +140,9 @@ public class LauncherActivityInfo {
             try {
                 final Resources resources = mPm.getResourcesForApplication(
                         getActivityInfo().applicationInfo);
-                icon = resources.getDrawableForDensity(iconRes, density);
+                // Since this is loading the activity's icon, we use the capped resource API
+                // to apply downsampling protection and prevent OOMs.
+                icon = resources.getDrawableForDensityCapped(iconRes, density, /* theme= */ null);
             } catch (NameNotFoundException | Resources.NotFoundException exc) {
             }
         }
@@ -150,8 +157,8 @@ public class LauncherActivityInfo {
      * Returns the application flags from the ApplicationInfo of the activity.
      *
      * @return Application flags
-     * @hide remove before shipping
      */
+    @Hide
     public int getApplicationFlags() {
         return getActivityInfo().flags;
     }
@@ -213,8 +220,8 @@ public class LauncherActivityInfo {
 
     /**
      * Returns whether this activity supports (and can be launched in) multiple instances.
-     * @hide
      */
+    @Hide
     public boolean supportsMultiInstance() {
         return mInternal.supportsMultiInstance();
     }
@@ -236,9 +243,8 @@ public class LauncherActivityInfo {
      * Non-glyph character means the character is not supported in the current system font.
      * {@link android.graphics.Paint#hasGlyph(String)}
      * <p>
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static boolean isVisible(@NonNull CharSequence sequence) {
         Objects.requireNonNull(sequence);

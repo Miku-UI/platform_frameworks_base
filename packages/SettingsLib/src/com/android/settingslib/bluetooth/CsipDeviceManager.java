@@ -38,9 +38,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * CsipDeviceManager manages the set of remote CSIP Bluetooth devices.
- */
+/** CsipDeviceManager manages the set of remote CSIP Bluetooth devices. */
 public class CsipDeviceManager {
     private static final String TAG = "CsipDeviceManager";
     private static final boolean DEBUG = BluetoothUtils.D;
@@ -49,7 +47,9 @@ public class CsipDeviceManager {
     private final List<CachedBluetoothDevice> mCachedDevices;
     private final Context mContext;
 
-    CsipDeviceManager(Context context, LocalBluetoothManager localBtManager,
+    CsipDeviceManager(
+            Context context,
+            LocalBluetoothManager localBtManager,
             List<CachedBluetoothDevice> cachedDevices) {
         mContext = context;
         mBtManager = localBtManager;
@@ -68,11 +68,11 @@ public class CsipDeviceManager {
 
     private int getBaseGroupId(BluetoothDevice device) {
         final LocalBluetoothProfileManager profileManager = mBtManager.getProfileManager();
-        final CsipSetCoordinatorProfile profileProxy = profileManager
-                .getCsipSetCoordinatorProfile();
+        final CsipSetCoordinatorProfile profileProxy =
+                profileManager.getCsipSetCoordinatorProfile();
         if (profileProxy != null) {
-            final Map<Integer, ParcelUuid> groupIdMap = profileProxy
-                    .getGroupUuidMapByDevice(device);
+            final Map<Integer, ParcelUuid> groupIdMap =
+                    profileProxy.getGroupUuidMapByDevice(device);
             if (groupIdMap == null) {
                 return BluetoothCsipSetCoordinator.GROUP_ID_INVALID;
             }
@@ -112,15 +112,16 @@ public class CsipDeviceManager {
      *
      * @param groupId The group id
      * @return if we could find a device with this {@code groupId} return this device. Otherwise,
-     * return null.
+     *     return null.
      */
     public CachedBluetoothDevice getCachedDevice(int groupId) {
         log("getCachedDevice: groupId: " + groupId);
         for (int i = mCachedDevices.size() - 1; i >= 0; i--) {
             CachedBluetoothDevice cachedDevice = mCachedDevices.get(i);
             if (cachedDevice.getGroupId() == groupId) {
-                log("getCachedDevice: found cachedDevice with the groupId: "
-                        + cachedDevice.getDevice().getAnonymizedAddress());
+                log(
+                        "getCachedDevice: found cachedDevice with the groupId: "
+                                + cachedDevice.getDevice().getAnonymizedAddress());
                 return cachedDevice;
             }
         }
@@ -129,21 +130,48 @@ public class CsipDeviceManager {
 
     // To collect all set member devices and call #onGroupIdChanged to group device by GroupId
     void updateCsipDevices() {
-        final Set<Integer> newGroupIdSet = new HashSet<Integer>();
+        // First, check if any device in subDevice (ASHA) actually supports CSIP.
+        // If so, it was incorrectly grouped and needs to be "rescued".
+        List<CachedBluetoothDevice> rescuedDevices = new ArrayList<>();
         for (CachedBluetoothDevice cachedDevice : mCachedDevices) {
-            // Do nothing if GroupId has been assigned
-            if (!isValidGroupId(cachedDevice.getGroupId())) {
-                final int newGroupId = getBaseGroupId(cachedDevice.getDevice());
-                log("updateCsipDevices: propose new group id " + newGroupId + " for device "
-                        + cachedDevice.getDevice());
-                // Do nothing if there is no GroupId on Bluetooth device
-                if (isValidGroupId(newGroupId)) {
-                    cachedDevice.setGroupId(newGroupId);
-                    newGroupIdSet.add(newGroupId);
+            CachedBluetoothDevice subDevice = cachedDevice.getSubDevice();
+            if (subDevice != null && subDevice.hasUuid(BluetoothUuid.COORDINATED_SET)) {
+                int groupId = getBaseGroupId(subDevice.getDevice());
+                if (isValidGroupId(groupId)) {
+                    log(
+                            "rescue subDevice "
+                                    + subDevice
+                                    + " from "
+                                    + cachedDevice
+                                    + " with groupId="
+                                    + groupId);
+                    cachedDevice.setSubDevice(null);
+                    rescuedDevices.add(subDevice);
                 }
             }
         }
-        for (int groupId : newGroupIdSet) {
+        mCachedDevices.addAll(rescuedDevices);
+
+        final Set<Integer> groupIdSet = new HashSet<Integer>();
+        for (CachedBluetoothDevice cachedDevice : mCachedDevices) {
+            int groupId = cachedDevice.getGroupId();
+            // If GroupId has not been assigned, try to get it from profile
+            if (!isValidGroupId(groupId)) {
+                groupId = getBaseGroupId(cachedDevice.getDevice());
+                if (isValidGroupId(groupId)) {
+                    log(
+                            "updateCsipDevices: propose new group id "
+                                    + groupId
+                                    + " for device "
+                                    + cachedDevice.getDevice());
+                    cachedDevice.setGroupId(groupId);
+                }
+            }
+            if (isValidGroupId(groupId)) {
+                groupIdSet.add(groupId);
+            }
+        }
+        for (int groupId : groupIdSet) {
             onGroupIdChanged(groupId);
         }
     }
@@ -166,8 +194,8 @@ public class CsipDeviceManager {
     // @return {@code true}, the event is processed inside the method. It is for updating
     // le audio device on group relationship when receiving connected or disconnected.
     // @return {@code false}, it is not le audio device or to process it same as other profiles
-    boolean onProfileConnectionStateChangedIfProcessed(CachedBluetoothDevice cachedDevice,
-            int state) {
+    boolean onProfileConnectionStateChangedIfProcessed(
+            CachedBluetoothDevice cachedDevice, int state) {
         log("onProfileConnectionStateChangedIfProcessed: " + cachedDevice + ", state: " + state);
 
         if (state != BluetoothProfile.STATE_CONNECTED
@@ -183,15 +211,42 @@ public class CsipDeviceManager {
             log("The device is not group.");
             return false;
         }
+
+        // First, check if any device in subDevice (ASHA) actually supports CSIP.
+        // If so, it was incorrectly grouped and needs to be "rescued" before we group via CSIP.
+        List<CachedBluetoothDevice> rescuedDevices = new ArrayList<>();
+        for (CachedBluetoothDevice cachedDevice : mCachedDevices) {
+            CachedBluetoothDevice subDevice = cachedDevice.getSubDevice();
+            if (subDevice != null && subDevice.hasUuid(BluetoothUuid.COORDINATED_SET)) {
+                int id = getBaseGroupId(subDevice.getDevice());
+                if (isValidGroupId(id)) {
+                    log(
+                            "updateRelationshipOfGroupDevices: rescue subDevice "
+                                    + subDevice
+                                    + " from "
+                                    + cachedDevice
+                                    + " with groupId="
+                                    + id);
+                    cachedDevice.setSubDevice(null);
+                    rescuedDevices.add(subDevice);
+                }
+            }
+        }
+        mCachedDevices.addAll(rescuedDevices);
+
         log("updateRelationshipOfGroupDevices: mCachedDevices list =" + mCachedDevices.toString());
 
         // Get the preferred main device by getPreferredMainDeviceWithoutConnectionState
         List<CachedBluetoothDevice> groupDevicesList = getGroupDevicesFromAllOfDevicesList(groupId);
         CachedBluetoothDevice preferredMainDevice =
                 getPreferredMainDevice(groupId, groupDevicesList);
-        log("The preferredMainDevice= " + preferredMainDevice
-                + " and the groupDevicesList of groupId= " + groupId
-                + " =" + groupDevicesList);
+        log(
+                "The preferredMainDevice= "
+                        + preferredMainDevice
+                        + " and the groupDevicesList of groupId= "
+                        + groupId
+                        + " ="
+                        + groupDevicesList);
         return addMemberDevicesIntoMainDevice(groupId, preferredMainDevice);
     }
 
@@ -221,8 +276,8 @@ public class CsipDeviceManager {
      * Check if the {@code groupId} is existed.
      *
      * @param groupId The group id
-     * @return {@code true}, if we could find a device with this {@code groupId}; Otherwise,
-     * return {@code false}.
+     * @return {@code true}, if we could find a device with this {@code groupId}; Otherwise, return
+     *     {@code false}.
      */
     public boolean isExistedGroupId(int groupId) {
         return getCachedDevice(groupId) != null;
@@ -246,18 +301,20 @@ public class CsipDeviceManager {
 
     public CachedBluetoothDevice getFirstMemberDevice(int groupId) {
         List<CachedBluetoothDevice> members = getGroupDevicesFromAllOfDevicesList(groupId);
-        if (members.isEmpty())
-            return null;
+        if (members.isEmpty()) return null;
 
         CachedBluetoothDevice firstMember = members.get(0);
-        log("getFirstMemberDevice: groupId=" + groupId
-                + " address=" + firstMember.getDevice().getAnonymizedAddress());
+        log(
+                "getFirstMemberDevice: groupId="
+                        + groupId
+                        + " address="
+                        + firstMember.getDevice().getAnonymizedAddress());
         return firstMember;
     }
 
     @VisibleForTesting
-    CachedBluetoothDevice getPreferredMainDevice(int groupId,
-            List<CachedBluetoothDevice> groupDevicesList) {
+    CachedBluetoothDevice getPreferredMainDevice(
+            int groupId, List<CachedBluetoothDevice> groupDevicesList) {
         // How to select the preferred main device?
         // 1. The DUAL mode connected device which has A2DP/HFP and LE audio.
         // 2. One of connected LE device in the list. Default is the lead device from LE profile.
@@ -267,13 +324,25 @@ public class CsipDeviceManager {
             return null;
         }
 
-        CachedBluetoothDevice dualModeDevice = groupDevicesList.stream()
-                .filter(cachedDevice -> cachedDevice.getUiAccessibleProfiles().stream()
-                        .anyMatch(profile -> profile instanceof LeAudioProfile))
-                .filter(cachedDevice -> cachedDevice.getUiAccessibleProfiles().stream()
-                        .anyMatch(profile -> profile instanceof A2dpProfile
-                                || profile instanceof HeadsetProfile))
-                .findFirst().orElse(null);
+        CachedBluetoothDevice dualModeDevice =
+                groupDevicesList.stream()
+                        .filter(
+                                cachedDevice ->
+                                        cachedDevice.getUiAccessibleProfiles().stream()
+                                                .anyMatch(
+                                                        profile ->
+                                                                profile instanceof LeAudioProfile))
+                        .filter(
+                                cachedDevice ->
+                                        cachedDevice.getUiAccessibleProfiles().stream()
+                                                .anyMatch(
+                                                        profile ->
+                                                                profile instanceof A2dpProfile
+                                                                        || profile
+                                                                                instanceof
+                                                                                HeadsetProfile))
+                        .findFirst()
+                        .orElse(null);
         if (isDeviceConnected(dualModeDevice)) {
             log("getPreferredMainDevice: The connected DUAL mode device");
             return dualModeDevice;
@@ -282,12 +351,15 @@ public class CsipDeviceManager {
         final LocalBluetoothProfileManager profileManager = mBtManager.getProfileManager();
         final CachedBluetoothDeviceManager deviceManager = mBtManager.getCachedDeviceManager();
         final LeAudioProfile leAudioProfile = profileManager.getLeAudioProfile();
-        final BluetoothDevice leAudioLeadDevice = (leAudioProfile != null && isAtLeastT())
-                ? leAudioProfile.getConnectedGroupLeadDevice(groupId) : null;
+        final BluetoothDevice leAudioLeadDevice =
+                (leAudioProfile != null && isAtLeastT())
+                        ? leAudioProfile.getConnectedGroupLeadDevice(groupId)
+                        : null;
 
         if (leAudioLeadDevice != null) {
-            log("getPreferredMainDevice: The LeadDevice from LE profile is "
-                    + leAudioLeadDevice.getAnonymizedAddress());
+            log(
+                    "getPreferredMainDevice: The LeadDevice from LE profile is "
+                            + leAudioLeadDevice.getAnonymizedAddress());
         }
         CachedBluetoothDevice leAudioLeadCachedDevice =
                 leAudioLeadDevice != null ? deviceManager.findDevice(leAudioLeadDevice) : null;
@@ -339,9 +411,10 @@ public class CsipDeviceManager {
             // switch relationship between the mainDeviceOfPreferredMainDevice and
             // PreferredMainDevice
 
-            log("addMemberDevicesIntoMainDevice: The PreferredMainDevice have the mainDevice. "
-                    + "Do switch relationship between the mainDeviceOfPreferredMainDevice and "
-                    + "PreferredMainDevice");
+            log(
+                    "addMemberDevicesIntoMainDevice: The PreferredMainDevice have the mainDevice."
+                        + " Do switch relationship between the mainDeviceOfPreferredMainDevice and "
+                        + "PreferredMainDevice");
             // To switch content and dispatch to notify UI change
             mBtManager.getEventManager().dispatchDeviceRemoved(mainDeviceOfPreferredMainDevice);
             mainDeviceOfPreferredMainDevice.switchMemberDeviceContent(preferredMainDevice);
@@ -355,20 +428,22 @@ public class CsipDeviceManager {
         // If the mCachedDevices List at CachedBluetoothDeviceManager has multiple items which are
         // the same groupId, then combine them and also keep the preferred main device as main
         // device.
-        List<CachedBluetoothDevice> topLevelOfGroupDevicesList = mCachedDevices.stream()
-                .filter(device -> device.getGroupId() == groupId)
-                .collect(Collectors.toList());
+        List<CachedBluetoothDevice> topLevelOfGroupDevicesList =
+                mCachedDevices.stream()
+                        .filter(device -> device.getGroupId() == groupId)
+                        .collect(Collectors.toList());
         boolean haveMultiMainDevicesInAllOfDevicesList = topLevelOfGroupDevicesList.size() > 1;
         // Update the new main of CachedBluetoothDevice, since it may be changed in above step.
         final CachedBluetoothDeviceManager deviceManager = mBtManager.getCachedDeviceManager();
         preferredMainDevice = deviceManager.findDevice(bluetoothDeviceOfPreferredMainDevice);
         if (haveMultiMainDevicesInAllOfDevicesList) {
-            log("addMemberDevicesIntoMainDevice: haveMultiMainDevicesInAllOfDevicesList. "
-                    + "Combine them and also keep the preferred main device as main device.");
+            log(
+                    "addMemberDevicesIntoMainDevice: haveMultiMainDevicesInAllOfDevicesList."
+                        + " Combine them and also keep the preferred main device as main device.");
             // put another devices into main device.
             for (CachedBluetoothDevice deviceItem : topLevelOfGroupDevicesList) {
-                if (deviceItem.getDevice() == null || deviceItem.getDevice().equals(
-                        bluetoothDeviceOfPreferredMainDevice)) {
+                if (deviceItem.getDevice() == null
+                        || deviceItem.getDevice().equals(bluetoothDeviceOfPreferredMainDevice)) {
                     continue;
                 }
 
@@ -388,8 +463,9 @@ public class CsipDeviceManager {
             syncAudioSharingSourceIfNeeded(preferredMainDevice);
         }
         if (hasChanged) {
-            log("addMemberDevicesIntoMainDevice: After changed, CachedBluetoothDevice list: "
-                    + mCachedDevices);
+            log(
+                    "addMemberDevicesIntoMainDevice: After changed, CachedBluetoothDevice list: "
+                            + mCachedDevices);
         }
         return hasChanged;
     }
@@ -406,31 +482,44 @@ public class CsipDeviceManager {
                 log("addMemberDevicesIntoMainDevice: skip sync source for work profile");
                 return;
             }
-            boolean hasBroadcastSource = BluetoothUtils.isBroadcasting(mBtManager)
-                    && BluetoothUtils.hasConnectedBroadcastSource(
-                    mainDevice, mBtManager);
+            boolean hasBroadcastSource =
+                    BluetoothUtils.isBroadcasting(mBtManager)
+                            && BluetoothUtils.hasConnectedBroadcastSource(mainDevice, mBtManager);
             if (hasBroadcastSource) {
-                LocalBluetoothLeBroadcast broadcast = mBtManager == null ? null
-                        : mBtManager.getProfileManager().getLeAudioBroadcastProfile();
-                BluetoothLeBroadcastMetadata metadata = broadcast == null ? null :
-                        broadcast.getLatestBluetoothLeBroadcastMetadata();
-                LocalBluetoothLeBroadcastAssistant assistant = mBtManager == null ? null
-                        : mBtManager.getProfileManager().getLeAudioBroadcastAssistantProfile();
+                LocalBluetoothLeBroadcast broadcast =
+                        mBtManager == null
+                                ? null
+                                : mBtManager.getProfileManager().getLeAudioBroadcastProfile();
+                BluetoothLeBroadcastMetadata metadata =
+                        broadcast == null
+                                ? null
+                                : broadcast.getLatestBluetoothLeBroadcastMetadata();
+                LocalBluetoothLeBroadcastAssistant assistant =
+                        mBtManager == null
+                                ? null
+                                : mBtManager
+                                        .getProfileManager()
+                                        .getLeAudioBroadcastAssistantProfile();
                 if (metadata != null && assistant != null) {
-                    log("addMemberDevicesIntoMainDevice: sync audio sharing source after "
-                            + "combining the top level devices.");
+                    log(
+                            "addMemberDevicesIntoMainDevice: sync audio sharing source after "
+                                    + "combining the top level devices.");
                     Set<CachedBluetoothDevice> deviceSet = new HashSet<>();
                     deviceSet.add(mainDevice);
                     deviceSet.addAll(mainDevice.getMemberDevice());
-                    Set<BluetoothDevice> sinksToSync = deviceSet.stream()
-                            .map(CachedBluetoothDevice::getDevice)
-                            .filter(device ->
-                                    !BluetoothUtils.hasConnectedBroadcastSourceForBtDevice(
-                                            device, mBtManager))
-                            .collect(Collectors.toSet());
+                    Set<BluetoothDevice> sinksToSync =
+                            deviceSet.stream()
+                                    .map(CachedBluetoothDevice::getDevice)
+                                    .filter(
+                                            device ->
+                                                    !BluetoothUtils
+                                                            .hasConnectedBroadcastSourceForBtDevice(
+                                                                    device, mBtManager))
+                                    .collect(Collectors.toSet());
                     for (BluetoothDevice device : sinksToSync) {
-                        log("addMemberDevicesIntoMainDevice: sync audio sharing source to "
-                                + device.getAnonymizedAddress());
+                        log(
+                                "addMemberDevicesIntoMainDevice: sync audio sharing source to "
+                                        + device.getAnonymizedAddress());
                         if (assistant.getConnectionStatus(device)
                                 == BluetoothProfile.STATE_CONNECTED) {
                             assistant.addSource(device, metadata, /* isGroupOp= */ false);

@@ -20,7 +20,7 @@ import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
 import static android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
 import static android.Manifest.permission.READ_WALLPAPER_INTERNAL;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
-import static android.app.Flags.postponeWallpaperChangeNotificationOnUnlockUser;
+import static android.app.Flags.dimByAppId;
 import static android.app.WallpaperManager.COMMAND_REAPPLY;
 import static android.app.WallpaperManager.FLAG_LOCK;
 import static android.app.WallpaperManager.FLAG_SYSTEM;
@@ -44,6 +44,7 @@ import static com.android.server.wallpaper.WallpaperUtils.WALLPAPER_LOCK_ORIG;
 import static com.android.server.wallpaper.WallpaperUtils.getWallpaperDir;
 import static com.android.server.wallpaper.WallpaperUtils.makeWallpaperIdLocked;
 import static com.android.server.wm.DesktopModeHelper.isDeviceEligibleForDesktopExperienceWallpaper;
+import static com.android.window.flags.Flags.fallbackWallpaperDimAmountBugfix;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -84,6 +85,7 @@ import android.graphics.RectF;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManager.DisplayListener;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.FileObserver;
 import android.os.FileUtils;
@@ -118,7 +120,6 @@ import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.View;
 import android.view.WindowManager;
-import android.window.DesktopExperienceFlags;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
@@ -134,6 +135,7 @@ import com.android.server.pm.UserManagerInternal;
 import com.android.server.utils.Slogf;
 import com.android.server.utils.TimingsTraceAndSlog;
 import com.android.server.wallpaper.WallpaperData.BindSource;
+import com.android.server.wm.ActivityMetricsLaunchObserver;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 import com.android.tools.r8.keepanno.annotations.KeepItemKind;
@@ -146,7 +148,6 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -210,8 +211,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
             }
         }
     }
-
-    private boolean mCurrentUserIsUnlocked;
 
     private final Object mLock = new Object();
     /** Tracks wallpaper being migrated from system+lock to lock when setting static wp. */
@@ -459,6 +458,12 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
 
     private void notifyWallpaperColorsChangedOnDisplay(@NonNull WallpaperData wallpaper,
             int displayId) {
+        notifyWallpaperColorsChangedOnDisplay(wallpaper, displayId,
+                /* notifyInternalListeners= */ true);
+    }
+
+    private void notifyWallpaperColorsChangedOnDisplay(@NonNull WallpaperData wallpaper,
+            int displayId, boolean notifyInternalListeners) {
         final Map<WallpaperManagerInternal.ColorsChangedCallbackInternal, Handler>
                 internalListeners;
         WallpaperColors wallpaperColors = getAdjustedWallpaperColorsOnDimming(wallpaper);
@@ -494,14 +499,16 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
             }
         }
 
-        // notifies server listeners of colors changes from all users / displays
-        for (Map.Entry<WallpaperManagerInternal.ColorsChangedCallbackInternal, Handler> entry :
-                internalListeners.entrySet()) {
-            WallpaperManagerInternal.ColorsChangedCallbackInternal cb = entry.getKey();
-            Handler handler = entry.getValue();
+        if (notifyInternalListeners) {
+            // notifies server listeners of colors changes from all users / displays
+            for (Map.Entry<WallpaperManagerInternal.ColorsChangedCallbackInternal, Handler> entry :
+                    internalListeners.entrySet()) {
+                WallpaperManagerInternal.ColorsChangedCallbackInternal cb = entry.getKey();
+                Handler handler = entry.getValue();
 
-            handler.post(() -> cb.onColorsChanged(wallpaperColors, wallpaper.mWhich, displayId,
-                    wallpaper.userId, wallpaper.fromForegroundApp));
+                handler.post(() -> cb.onColorsChanged(wallpaperColors, wallpaper.mWhich, displayId,
+                        wallpaper.userId, wallpaper.fromForegroundApp));
+            }
         }
 
         final int count = colorListeners.size();
@@ -628,6 +635,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         if (connection.mInfo != null) {
             if (isWallpaperDesktopExperienceEnabled
                     && !isLiveWallpaperSupportedInDesktopExperience) {
+                Slog.d(TAG, "Live wallpaper not supported, showing fallback wallpaper.");
                 // Only allow the fallback wallpaper.
                 return mFallbackWallpaperComponent != null
                         && mFallbackWallpaperComponent.equals(connection.mInfo.getComponent());
@@ -838,9 +846,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         }
 
         void setTemporaryDimAmount(float temporaryDimAmount) {
-            if (DesktopExperienceFlags.DIMMING_WALLPAPER_FOR_MAXIMIZED_AND_TILED.isTrue()) {
-                mTemporaryDimAmount = temporaryDimAmount;
-            }
+            mTemporaryDimAmount = temporaryDimAmount;
         }
 
         void applyDimming(float nonTemporaryDimAmount) {
@@ -1219,6 +1225,11 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                     // It's fine to be locked in here since the binder is oneway.
                     if (mWallpaper.primaryColors == null) {
                         connector.mEngine.requestWallpaperColors();
+                    } else if (android.multiuser.Flags.neutralSpace()) {
+                        // If colors are cached, internal callbacks are triggered immediately upon
+                        // registering the listener, so no need to trigger them again here.
+                        notifyWallpaperColorsChangedOnDisplay(mWallpaper, displayId,
+                                /* notifyInternalListeners= */ false);
                     }
                 } catch (RemoteException e) {
                     Slog.w(TAG, "Failed to request wallpaper colors", e);
@@ -1256,16 +1267,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                     t.traceEnd();
                     mReply = null;
                 }
-            }
-        }
-
-        @Override
-        public ParcelFileDescriptor setWallpaper(String name) {
-            synchronized (mLock) {
-                if (mWallpaper.connection == this) {
-                    return updateWallpaperBitmapLocked(name, mWallpaper, null);
-                }
-                return null;
             }
         }
     }
@@ -1614,6 +1615,17 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                 Handler handler) {
             synchronized (mLock) {
                 mColorsChangedListenersInternal.put(listener, handler);
+                int userId = mCurrentUserId != UserHandle.USER_NULL ? mCurrentUserId
+                        : UserHandle.USER_SYSTEM;
+                WallpaperData wallpaper = mWallpaperMap.get(userId);
+                if (wallpaper != null && wallpaper.primaryColors != null) {
+                    final WallpaperColors cachedColors = wallpaper.primaryColors;
+                    final int which = wallpaper.mWhich;
+                    handler.post(() -> {
+                            listener.onColorsChanged(cachedColors, which,
+                                    DEFAULT_DISPLAY, userId, false);
+                    });
+                }
             }
         }
 
@@ -1657,7 +1669,52 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
 
     void systemReady() {
         if (DEBUG) Slog.v(TAG, "systemReady");
+        initializeFallbackWallpaper();
         initialize();
+
+        if (com.android.window.flags.Flags.enableLatencyCriticalForWallpaperV2()) {
+            LocalServices.getService(ActivityTaskManagerInternal.class)
+                    .getLaunchObserverRegistry().registerLaunchObserver(
+                            new ActivityMetricsLaunchObserver() {
+                                private int mActiveLaunches = 0;
+
+                                @Override
+                                public void onIntentStarted(Intent intent, long timestampNanos) {
+                                    if (mActiveLaunches == 0) {
+                                        android.os.Trace.asyncTraceForTrackBegin(
+                                                android.os.Trace.TRACE_TAG_WINDOW_MANAGER,
+                                                "LatencyCritical Track", "LatencyCritical", 0);
+                                        setLatencyCritical(true);
+                                    }
+                                    mActiveLaunches++;
+                                }
+
+                                @Override
+                                public void onIntentFailed(long id) {
+                                    decrementActiveLaunches();
+                                }
+
+                                @Override
+                                public void onActivityLaunchCancelled(long id) {
+                                    decrementActiveLaunches();
+                                }
+
+                                @Override
+                                public void onActivityLaunchFinished(long id, ComponentName name,
+                                        long timestampNanos, int launchMode) {
+                                    decrementActiveLaunches();
+                                }
+
+                                private void decrementActiveLaunches() {
+                                    if (--mActiveLaunches == 0) {
+                                        android.os.Trace.asyncTraceForTrackEnd(
+                                                android.os.Trace.TRACE_TAG_WINDOW_MANAGER,
+                                                "LatencyCritical Track", 0);
+                                        setLatencyCritical(false);
+                                    }
+                                }
+                            });
+        }
 
         WallpaperData wallpaper = mWallpaperMap.get(UserHandle.USER_SYSTEM);
         // If we think we're going to be using the system image wallpaper imagery, make
@@ -1728,6 +1785,31 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         }
     }
 
+    @VisibleForTesting
+    void setLatencyCritical(boolean critical) {
+        BackgroundThread.getHandler().post(() -> {
+            List<IWallpaperEngine> engines = new ArrayList<>();
+            synchronized (mLock) {
+                for (WallpaperData data : getActiveWallpapers()) {
+                    if (data.connection != null) {
+                        for (int i = 0; i < data.connection.mDisplayConnector.size(); i++) {
+                            IWallpaperEngine engine =
+                                    data.connection.mDisplayConnector.valueAt(i).mEngine;
+                            if (engine != null) engines.add(engine);
+                        }
+                    }
+                }
+            }
+            for (IWallpaperEngine engine : engines) {
+                try {
+                    engine.setLatencyCritical(critical);
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "Failed to set latency critical", e);
+                }
+            }
+        });
+    }
+
     /** Called by SystemBackupAgent */
     public String getName() {
         // Verify caller is the system
@@ -1765,7 +1847,12 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         // so we reset default wallpaper in case system_server is trapped into a restart loop.
         errorCheck(UserHandle.USER_SYSTEM);
 
-        if (phase == SystemService.PHASE_ACTIVITY_MANAGER_READY) {
+        if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
+                synchronized (mLock) {
+                    getWallpaperDir(UserHandle.USER_SYSTEM).mkdirs();
+                    loadSettingsLocked(UserHandle.USER_SYSTEM, FLAG_SYSTEM | FLAG_LOCK);
+                }
+        } else if (phase == SystemService.PHASE_ACTIVITY_MANAGER_READY) {
             systemReady();
         } else if (phase == SystemService.PHASE_THIRD_PARTY_APPS_CAN_START) {
             switchUser(UserHandle.USER_SYSTEM, null);
@@ -1798,7 +1885,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         boolean cropExists = wallpaper.cropExists();
         if (sourceExists) wallpaper.getWallpaperFile().delete();
         if (cropExists) wallpaper.getCropFile().delete();
-        WallpaperUtils.clearDefaultWallpaperCrops();
 
         return sourceExists || cropExists;
     }
@@ -1806,35 +1892,21 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
     @Override
     public void onUnlockUser(final int userId) {
         synchronized (mLock) {
-            mCurrentUserIsUnlocked = true;
             if (mCurrentUserId == userId) {
                 if (mHomeWallpaperWaitingForUnlock) {
                     final WallpaperData systemWallpaper =
                             getWallpaperSafeLocked(userId, FLAG_SYSTEM);
                     systemWallpaper.mBindSource = BindSource.SWITCH_WALLPAPER_UNLOCK_USER;
-                    if (postponeWallpaperChangeNotificationOnUnlockUser()) {
-                        switchWallpaper(
-                                systemWallpaper,
-                                wrapReplyToNotifyWallpaperChanged(systemWallpaper, null));
-                    } else {
-                        switchWallpaper(systemWallpaper, null);
-                        // TODO(b/278261563): call notifyCallbacksLocked inside switchWallpaper
-                        notifyCallbacksLocked(systemWallpaper);
-                        notifyWallpaperChanged(systemWallpaper);
-                    }
+                    switchWallpaper(
+                            systemWallpaper,
+                            wrapReplyToNotifyWallpaperChanged(systemWallpaper, null));
                 }
                 if (mLockWallpaperWaitingForUnlock) {
                     final WallpaperData lockWallpaper = getWallpaperSafeLocked(userId, FLAG_LOCK);
                     lockWallpaper.mBindSource = BindSource.SWITCH_WALLPAPER_UNLOCK_USER;
-                    if (postponeWallpaperChangeNotificationOnUnlockUser()) {
-                        switchWallpaper(
-                                lockWallpaper,
-                                wrapReplyToNotifyWallpaperChanged(lockWallpaper, null));
-                    } else {
-                        switchWallpaper(lockWallpaper, null);
-                        notifyCallbacksLocked(lockWallpaper);
-                        notifyWallpaperChanged(lockWallpaper);
-                    }
+                    switchWallpaper(
+                            lockWallpaper,
+                            wrapReplyToNotifyWallpaperChanged(lockWallpaper, null));
                 }
 
                 // Make sure that the SELinux labeling of all the relevant files is correct.
@@ -1872,6 +1944,13 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         }
     }
 
+    private boolean isNeutralSpaceEnabled() {
+        return android.multiuser.Flags.neutralSpace()
+                && mContext.getResources()
+                        .getBoolean(R.bool.config_useSystemUserVisualAppearanceUntilUnlocked)
+                && UserManager.isHeadlessSystemUserMode();
+    }
+
     void switchUser(int userId, IRemoteCallback reply) {
         TimingsTraceAndSlog t = new TimingsTraceAndSlog(TAG);
         t.traceBegin("Wallpaper_switch-user-" + userId);
@@ -1882,9 +1961,9 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                 if (mCurrentUserId == userId) {
                     return;
                 }
+                final int priorUserId = mCurrentUserId;
                 KeyguardManager km = mContext.getSystemService(KeyguardManager.class);
                 boolean isDeviceSecure = km != null && km.isDeviceSecure(userId);
-                mCurrentUserIsUnlocked = !isDeviceSecure;
                 mCurrentUserId = userId;
                 systemWallpaper = getWallpaperSafeLocked(userId, FLAG_SYSTEM);
                 lockWallpaper =
@@ -1897,17 +1976,30 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                     systemWallpaper.wallpaperObserver = new WallpaperObserver(systemWallpaper);
                     systemWallpaper.wallpaperObserver.startWatching();
                 }
-                IRemoteCallback systemReply =
-                        postponeWallpaperChangeNotificationOnUnlockUser()
-                                ? wrapReplyToNotifyWallpaperChanged(systemWallpaper, reply)
-                                : reply;
-                detachWallpaperLocked(mLastLockWallpaper);
-                detachWallpaperLocked(mLastWallpaper);
-                if (lockWallpaper == systemWallpaper) {
-                    switchWallpaper(systemWallpaper, systemReply);
+                IRemoteCallback systemReply = wrapReplyToNotifyWallpaperChanged(systemWallpaper,
+                        reply);
+                final boolean delayApplyingWallpaperUntilUnlocked =
+                        isNeutralSpaceEnabled()
+                            && priorUserId == UserHandle.USER_SYSTEM
+                            && userId != UserHandle.USER_SYSTEM
+                            && isDeviceSecure;
+                if(delayApplyingWallpaperUntilUnlocked) {
+                    if (lockWallpaper == systemWallpaper) {
+                        switchWallpaperDelayedLocked(systemWallpaper, systemReply);
+                    } else {
+                        switchWallpaperDelayedLocked(lockWallpaper, systemReply);
+                        switchWallpaperDelayedLocked(systemWallpaper, null);
+                    }
                 } else {
-                    switchWallpaper(isDeviceSecure ? lockWallpaper : systemWallpaper, systemReply);
-                    switchWallpaper(isDeviceSecure ? systemWallpaper : lockWallpaper, null);
+                    detachWallpaperLocked(mLastLockWallpaper);
+                    detachWallpaperLocked(mLastWallpaper);
+                    if (lockWallpaper == systemWallpaper) {
+                        switchWallpaper(systemWallpaper, systemReply);
+                    } else {
+                        switchWallpaper(
+                                isDeviceSecure ? lockWallpaper : systemWallpaper, systemReply);
+                        switchWallpaper(isDeviceSecure ? systemWallpaper : lockWallpaper, null);
+                    }
                 }
                 mInitialUserSwitch = false;
             }
@@ -1920,16 +2012,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         synchronized (mLock) {
             if ((wallpaper.mWhich & FLAG_SYSTEM) != 0) mHomeWallpaperWaitingForUnlock = false;
             if ((wallpaper.mWhich & FLAG_LOCK) != 0) mLockWallpaperWaitingForUnlock = false;
-
-            final boolean delayApplyingWallpaperUntilUnlocked =
-                    android.app.Flags.useDefaultWallpaperUntilUnlocked()
-                            && !mCurrentUserIsUnlocked
-                            && mContext.getResources()
-                                    .getBoolean(R.bool.config_useDefaultWallpaperUntilUnlocked);
-            if (delayApplyingWallpaperUntilUnlocked) {
-                onSwitchWallpaperDelayedLocked(wallpaper, reply);
-                return;
-            }
 
             final WallpaperDescription description = wallpaper.getDescription();
             if (!bindWallpaperDescriptionLocked(description, true, false, wallpaper, reply)) {
@@ -1988,16 +2070,31 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
     }
 
     /** Delay applying the wallpaper until the user is unlocked. */
-    private void onSwitchWallpaperDelayedLocked(WallpaperData wallpaper, IRemoteCallback reply) {
-        Slogf.i(
-                TAG,
-                "Wallpaper loading intentionally delayed for user %d; using fallback until"
-                    + " unlocked",
-                wallpaper.userId);
-        final WallpaperData fallback = new WallpaperData(wallpaper.userId, wallpaper.mWhich);
-        fallback.mBindSource = BindSource.SWITCH_WALLPAPER_DELAYED;
+    private void switchWallpaperDelayedLocked(WallpaperData wallpaper, IRemoteCallback reply) {
+        if (mLastWallpaper != null) {
+            Slogf.i(
+                    TAG,
+                    "Wallpaper loading intentionally delayed for user %d; using previous"
+                        + " wallpaper until unlocked",
+                    wallpaper.userId);
+            if (reply != null) {
+                try {
+                    reply.sendResult(null);
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "Failed to notify callback after delayed wallpaper switch", e);
+                }
+            }
+        } else {
+            Slogf.i(
+                    TAG,
+                    "Wallpaper loading intentionally delayed for user %d; using fallback until"
+                        + " unlocked",
+                    wallpaper.userId);
+            final WallpaperData fallback = new WallpaperData(wallpaper.userId, wallpaper.mWhich);
+            fallback.mBindSource = BindSource.SWITCH_WALLPAPER_DELAYED;
+            bindWallpaperComponentLocked(mImageWallpaper, true, false, fallback, reply);
+        }
 
-        bindWallpaperComponentLocked(mImageWallpaper, true, false, fallback, reply);
         if ((wallpaper.mWhich & FLAG_SYSTEM) != 0) mHomeWallpaperWaitingForUnlock = true;
         if ((wallpaper.mWhich & FLAG_LOCK) != 0) mLockWallpaperWaitingForUnlock = true;
     }
@@ -2022,17 +2119,9 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         userId = ActivityManager.handleIncomingUser(Binder.getCallingPid(),
                 Binder.getCallingUid(), userId, false, true, "clearWallpaper", null);
 
-        WallpaperData data = null;
         synchronized (mLock) {
             boolean fromForeground = isFromForegroundApp(callingPackage);
             clearWallpaperLocked(which, userId, fromForeground, null);
-
-            if (which == FLAG_LOCK) {
-                data = mLockWallpaperMap.get(userId);
-            }
-            if (which == FLAG_SYSTEM || data == null) {
-                data = mWallpaperMap.get(userId);
-            }
         }
     }
 
@@ -2347,7 +2436,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                 // user switch)
                 return null;
             }
-            if (android.app.Flags.useDefaultWallpaperUntilUnlocked()) {
+            if (isNeutralSpaceEnabled()) {
                 if ((which == FLAG_SYSTEM && mHomeWallpaperWaitingForUnlock)
                         || (which == FLAG_LOCK && mLockWallpaperWaitingForUnlock)) {
                     Slogf.i(TAG, "Wallpaper for user %d is waiting for unlock", wallpaperUserId);
@@ -2950,14 +3039,16 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
     @Override
     public void setWallpaperDimAmount(float dimAmount, int displayId, boolean temporary)
             throws RemoteException {
-        setWallpaperDimAmountForUid(Binder.getCallingUid(), dimAmount, displayId, temporary);
+        int uid = Binder.getCallingUid();
+        int id = dimByAppId() ? UserHandle.getAppId(uid) : uid;
+        setWallpaperDimAmountForAppId(id, dimAmount, displayId, temporary);
     }
 
     /**
      * Sets wallpaper dim amount for the calling UID. This applies to all destinations (home, lock)
      * with an active wallpaper engine.
      *
-     * @param uid Caller UID that wants to set the wallpaper dim amount
+     * @param appId Caller app id that wants to set the wallpaper dim amount
      * @param dimAmount Dim amount where 0f reverts any dimming applied by the caller (fully bright)
      *                  and 1f is fully black
      * @param displayId The display ID to apply the dimming, use INVALID_DISPLAY to apply to all
@@ -2966,13 +3057,100 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
      *                  lockscreen wallpaper is different from the home wallpaper.
      * @throws RemoteException
      */
-    public void setWallpaperDimAmountForUid(int uid, float dimAmount, int displayId,
+    public void setWallpaperDimAmountForAppId(int appId, float dimAmount, int displayId,
             boolean temporary) {
-        if (!DesktopExperienceFlags.DIMMING_WALLPAPER_FOR_MAXIMIZED_AND_TILED
-                .isTrue() && temporary) {
-            // Ignore the temporary dim request if the flag is not enabled.
+        if (!dimByAppId()) {
+            setWallpaperDimAmountForUid(appId, dimAmount, displayId, temporary);
             return;
         }
+        checkPermission(android.Manifest.permission.SET_WALLPAPER_DIM_AMOUNT);
+        final long ident = Binder.clearCallingIdentity();
+        try {
+            synchronized (mLock) {
+                // If called in boot before mCurrentUserId is set, sets the dim for USER_SYSTEM.
+                int userId = mCurrentUserId != UserHandle.USER_NULL
+                        ? mCurrentUserId : UserHandle.USER_SYSTEM;
+                WallpaperData homeWallpaper = mWallpaperMap.get(userId);
+                WallpaperData lockWallpaper = mLockWallpaperMap.get(userId);
+                List<WallpaperData> wallpapers = (lockWallpaper != null)
+                        ? List.of(homeWallpaper, lockWallpaper)
+                        : List.of(homeWallpaper);
+                boolean permanentDimChanged = false;
+                boolean dimApplied = false;
+                for (WallpaperData wallpaper : wallpapers) {
+                    if (displayId < 0) {
+                        if (!temporary) {
+                            for (int i = wallpaper.mAppIdToDimAmount.size() - 1; i >= 0;
+                                    i--) {
+                                int key = wallpaper.mAppIdToDimAmount.keyAt(i);
+                                if (key != appId && UserHandle.getAppId(key) == appId) {
+                                    // remove old uid-based entries before adding the new appId one
+                                    wallpaper.mAppIdToDimAmount.removeAt(i);
+                                }
+                            }
+                            if (dimAmount == 0.0f) {
+                                wallpaper.mAppIdToDimAmount.remove(appId);
+                            } else {
+                                wallpaper.mAppIdToDimAmount.put(appId, dimAmount);
+                            }
+                        }
+
+                        float maxDimAmount = getHighestDimAmountFromMap(
+                                wallpaper.mAppIdToDimAmount);
+                        if (wallpaper.mWallpaperDimAmount != maxDimAmount && !temporary) {
+                            // When the permanent dim caused the dim saved in wallpaper data
+                            // changed, update the value saved.
+                            permanentDimChanged = true;
+                            wallpaper.mWallpaperDimAmount = maxDimAmount;
+                        }
+
+                        if (wallpaper.connection != null) {
+                            wallpaper.connection.forEachDisplayConnector(connector -> {
+                                if (temporary) {
+                                    connector.setTemporaryDimAmount(dimAmount);
+                                }
+                                connector.applyDimming(maxDimAmount);
+                            });
+                            dimApplied = true;
+                        }
+                    } else {
+                        if (!temporary) {
+                            throw new UnsupportedOperationException("Currently, display specific "
+                                    + "dimming has to be temporary");
+                        }
+                        if (wallpaper.connection != null) {
+                            final DisplayConnector targetConnector =
+                                    wallpaper.connection.mDisplayConnector.get(displayId);
+                            if (targetConnector != null) {
+                                targetConnector.setTemporaryDimAmount(dimAmount);
+                                targetConnector.applyDimming(wallpaper.mWallpaperDimAmount);
+                            }
+                        }
+                    }
+                }
+                if (fallbackWallpaperDimAmountBugfix() && displayId >= 0
+                        && mFallbackWallpaper != null && mFallbackWallpaper.connection != null) {
+                    final DisplayConnector fallbackConnector =
+                            mFallbackWallpaper.connection.mDisplayConnector.get(displayId);
+                    if (fallbackConnector != null) {
+                        fallbackConnector.setTemporaryDimAmount(dimAmount);
+                        fallbackConnector.applyDimming(mFallbackWallpaper.mWallpaperDimAmount);
+                    }
+                }
+                if (permanentDimChanged && dimApplied) {
+                    // Save the settings if any active wallpaper is updated for a non-temporary
+                    // dim amount update.
+                    saveSettingsLocked(homeWallpaper.userId);
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }
+
+    /** Legacy method */
+    private void setWallpaperDimAmountForUid(int uid, float dimAmount, int displayId,
+            boolean temporary) {
         checkPermission(android.Manifest.permission.SET_WALLPAPER_DIM_AMOUNT);
         final long ident = Binder.clearCallingIdentity();
         try {
@@ -2986,13 +3164,13 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
 
                     if (!temporary) {
                         if (dimAmount == 0.0f) {
-                            wallpaper.mUidToDimAmount.remove(uid);
+                            wallpaper.mAppIdToDimAmount.remove(uid);
                         } else {
-                            wallpaper.mUidToDimAmount.put(uid, dimAmount);
+                            wallpaper.mAppIdToDimAmount.put(uid, dimAmount);
                         }
                     }
 
-                    float maxDimAmount = getHighestDimAmountFromMap(wallpaper.mUidToDimAmount);
+                    float maxDimAmount = getHighestDimAmountFromMap(wallpaper.mAppIdToDimAmount);
                     boolean permanentDimChanged = false;
                     if (wallpaper.mWallpaperDimAmount != maxDimAmount && !temporary) {
                         // When the permanent dim caused the dim saved in wallpaper data changed,
@@ -3024,18 +3202,28 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                         saveSettingsLocked(wallpaper.userId);
                     }
                 } else {
-                    final DisplayConnector targetConnector =
-                            wallpaper.connection.mDisplayConnector.get(displayId);
-                    if (targetConnector == null) {
-                        return;
-                    }
                     if (!temporary) {
                         // TODO: support non-temporary multi-display dimming
                         throw new UnsupportedOperationException("Currently, display specific "
                                 + "dimming has to be temporary");
                     }
-                    targetConnector.setTemporaryDimAmount(dimAmount);
-                    targetConnector.applyDimming(wallpaper.mWallpaperDimAmount);
+                    final DisplayConnector systemConnector =
+                            wallpaper.connection.mDisplayConnector.get(displayId);
+                    if (systemConnector != null) {
+                        systemConnector.setTemporaryDimAmount(dimAmount);
+                        systemConnector.applyDimming(wallpaper.mWallpaperDimAmount);
+                    }
+                    if (fallbackWallpaperDimAmountBugfix()) {
+                        if (mFallbackWallpaper != null && mFallbackWallpaper.connection != null) {
+                            final DisplayConnector fallbackConnector =
+                                    mFallbackWallpaper.connection.mDisplayConnector.get(displayId);
+                            if (fallbackConnector != null) {
+                                fallbackConnector.setTemporaryDimAmount(dimAmount);
+                                fallbackConnector.applyDimming(
+                                        mFallbackWallpaper.mWallpaperDimAmount);
+                            }
+                        }
+                    }
                 }
             }
         } finally {
@@ -3138,9 +3326,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
     }
 
     @Override
-    public ParcelFileDescriptor getCroppedDefaultWallpaper(String callingPackage, int which,
-            int displayId) {
-        checkPermission(android.Manifest.permission.READ_WALLPAPER_INTERNAL);
+    public ParcelFileDescriptor getCroppedDefaultWallpaper(String callingPackage, int displayId) {
         if (callingPackage == null) {
             return null;
         }
@@ -3158,7 +3344,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
             File cropFile = WallpaperUtils.getDefaultCropFile(maxSide);
 
             // If a valid crop already exists, return it immediately
-            if (cropFile.exists()) {
+            if (cropFile.length() > 0) {
                 try {
                     Slog.d(TAG, "getCroppedDefaultWallpaper: Returning existing crop for display "
                             + displayId + " with size " + width + "x" + height);
@@ -3169,20 +3355,24 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
                 }
             }
 
+            final long ident = Binder.clearCallingIdentity();
             try {
                 Context context = mContext.createPackageContextAsUser(
                         callingPackage, 0, UserHandle.SYSTEM);
                 Slog.i(TAG, "getCroppedDefaultWallpaper: cropping for resolution "
                         + maxSide + "x" + maxSide);
-                mWallpaperCropper.generateDefaultWallpaperCrop(context, cropFile, which,
+                mWallpaperCropper.generateDefaultWallpaperCrop(context, cropFile,
                         maxSide, maxSide);
-                SELinux.restorecon(cropFile);
-                cropFile.setLastModified(System.currentTimeMillis());
-                manageDefaultWallpaperCache();
-
-                return ParcelFileDescriptor.open(cropFile, MODE_READ_ONLY);
-            } catch (PackageManager.NameNotFoundException | IOException e) {
+                if (cropFile.exists()) {
+                    SELinux.restorecon(cropFile);
+                    cropFile.setLastModified(System.currentTimeMillis());
+                    manageDefaultWallpaperCache();
+                    return ParcelFileDescriptor.open(cropFile, MODE_READ_ONLY);
+                }
+            } catch (Throwable e) {
                 Slog.w(TAG, "Failed to get cropped default wallpaper", e);
+            } finally {
+                Binder.restoreCallingIdentity(ident);
             }
             return null;
         }
@@ -3786,6 +3976,8 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
             newConn.mReply = reply;
             updateCurrentWallpapers(wallpaper);
             updateFallbackConnection(componentUid);
+
+            saveWallpaperPackageNameToSystemProperties(componentName);
         } catch (RemoteException e) {
             String msg = "Remote exception for " + componentName + "\n" + e;
             if (fromUser) {
@@ -3797,6 +3989,31 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
             t.traceEnd();
         }
         return true;
+    }
+
+    @VisibleForTesting
+    void saveWallpaperPackageNameToSystemProperties(ComponentName componentName) {
+        if (!Build.IS_DEBUGGABLE) {
+            return;
+        }
+        String packageName = "";
+        String className = "";
+        if (componentName != null && !WallpaperData.NO_COMPONENT.equals(componentName)) {
+            packageName = componentName.getPackageName();
+            className = componentName.getClassName();
+            if (packageName.length() > SystemProperties.PROP_VALUE_MAX) {
+                packageName = packageName.substring(0, SystemProperties.PROP_VALUE_MAX);
+            }
+            if (className.length() > SystemProperties.PROP_VALUE_MAX) {
+                className = className.substring(0, SystemProperties.PROP_VALUE_MAX);
+            }
+        }
+        try {
+            SystemProperties.set("debug.tracing.wallpaper.package_name", packageName);
+            SystemProperties.set("debug.tracing.wallpaper.class_name", className);
+        } catch (IllegalArgumentException e) {
+            Slog.w(TAG, "Failed to set wallpaper tracing properties", e);
+        }
     }
 
     private Handler getHandlerForBindingWallpaperLocked() {
@@ -4212,7 +4429,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
     }
 
     private void loadSettingsLocked(int userId, int which) {
-        initializeFallbackWallpaper();
         boolean restoreFromOld = !mWallpaperMap.contains(userId);
         WallpaperDataParser.WallpaperLoadingResult result = mWallpaperDataParser.loadSettingsLocked(
                 userId, restoreFromOld, which);
@@ -4249,33 +4465,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         }
     }
 
-    // Called by SystemBackupAgent after files are restored to disk.
-    // TODO(b/373875373) Remove this method
-    public void settingsRestored() {
-        // Verify caller is the system
-        if (Binder.getCallingUid() != android.os.Process.SYSTEM_UID) {
-            throw new RuntimeException(
-                    "settingsRestored() can only be called from the system process");
-        }
-        // TODO: If necessary, make it work for secondary users as well. This currently assumes
-        // restores only to the primary user
-        if (DEBUG) Slog.v(TAG, "settingsRestored");
-        WallpaperData wallpaper = null;
-        boolean success = false;
-        synchronized (mLock) {
-            loadSettingsLocked(UserHandle.USER_SYSTEM, FLAG_SYSTEM | FLAG_LOCK);
-            wallpaper = mWallpaperMap.get(UserHandle.USER_SYSTEM);
-            wallpaper.wallpaperId = makeWallpaperIdLocked();    // always bump id at restore
-            wallpaper.allowBackup = true;   // by definition if it was restored
-
-            // Per b/373875373 this method should be removed, so we just set wallpapers to
-            // default.
-            bindWallpaperDescriptionLocked(new WallpaperDescription.Builder().build(), false,
-                    false, wallpaper, null);
-            return;
-        }
-    }
-
     @Override // Binder call
     public void onShellCommand(FileDescriptor in, FileDescriptor out,
             FileDescriptor err, String[] args, ShellCallback callback,
@@ -4309,13 +4498,14 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         pw.print("  mSampleSize="); pw.println(wallpaper.mSampleSize);
         pw.print("  mName=");  pw.println(wallpaper.name);
         pw.print("  mAllowBackup="); pw.println(wallpaper.allowBackup);
-        pw.print("  isColorExtracted="); pw.println(wallpaper.mIsColorExtractedFromDim);
+        pw.print("  mWallpaperDimAmount="); pw.println(wallpaper.mWallpaperDimAmount);
         pw.print("  mWallpaperComponent="); pw.println(wallpaper.getComponent());
         pw.print("  isColorExtracted="); pw.println(wallpaper.mIsColorExtractedFromDim);
-        pw.println("  mUidToDimAmount:");
-        for (int j = 0; j < wallpaper.mUidToDimAmount.size(); j++) {
-            pw.print("    UID="); pw.print(wallpaper.mUidToDimAmount.keyAt(j));
-            pw.print(" dimAmount="); pw.println(wallpaper.mUidToDimAmount.valueAt(j));
+        pw.println(dimByAppId() ? "  mAppIdToDimAmount:" : "  mUidToDimAmount:");
+        for (int j = 0; j < wallpaper.mAppIdToDimAmount.size(); j++) {
+            String dimIdTag = dimByAppId() ? "    appId=" : "    UID=";
+            pw.print(dimIdTag); pw.print(wallpaper.mAppIdToDimAmount.keyAt(j));
+            pw.print(" dimAmount="); pw.println(wallpaper.mAppIdToDimAmount.valueAt(j));
         }
         if (wallpaper.connection != null) {
             WallpaperConnection conn = wallpaper.connection;
@@ -4347,7 +4537,6 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
 
         pw.print("mDefaultWallpaperComponent="); pw.println(mDefaultWallpaperComponent);
         pw.print("mImageWallpaper="); pw.println(mImageWallpaper);
-        pw.print("mCurrentUserIsUnlocked="); pw.println(mCurrentUserIsUnlocked);
 
         synchronized (mLock) {
             pw.println("System wallpaper state:");

@@ -19,12 +19,18 @@ package com.android.systemui.shared.system;
 import static android.view.CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED;
 
 import static com.android.systemui.Flags.blurOnMoreSurfaces;
+import static com.android.systemui.Flags.dualShade;
+import static com.android.systemui.Flags.enableLockscreenBlur;
+import static com.android.systemui.Flags.lockscreenBlurForNotifications;
 
 import android.app.ActivityManager;
 import android.content.res.Resources;
 import android.os.SystemProperties;
 
 public abstract class BlurUtils {
+
+    private static final boolean sIsBlurExpansionEnabledOnDevice = Resources.getSystem().getBoolean(
+            com.android.internal.R.bool.config_enableBlurExpansion);
 
     /**
      * If this device can render blurs.
@@ -37,11 +43,19 @@ public abstract class BlurUtils {
     }
 
     public static boolean isVolumeAndPowerBlurEnabled() {
-        return blurOnMoreSurfaces() && isBlurExpansionEnabledOnDevice();
+        return blurOnMoreSurfaces() && sIsBlurExpansionEnabledOnDevice;
     }
 
-    private static boolean isBlurExpansionEnabledOnDevice() {
-        return Resources.getSystem().getBoolean(
-                com.android.internal.R.bool.config_enableBlurExpansion);
+    public static boolean isLockscreenBlurEnabled() {
+        return enableLockscreenBlur() && sIsBlurExpansionEnabledOnDevice;
+    }
+
+    public static boolean isLockscreenBlurForNotificationsEnabled() {
+        return lockscreenBlurForNotifications()
+                && sIsBlurExpansionEnabledOnDevice
+                // TODO(b/556213857): we're disabling notification blur for dual shade
+                // until we fix the bugs with mKeyguard state when that
+                // flag is enabled
+                && !dualShade();
     }
 }

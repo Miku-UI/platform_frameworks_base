@@ -20,14 +20,13 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.CompositingStrategy
 import com.android.compose.animation.scene.Edge
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.systemui.communal.ui.compose.Communal
 import com.android.systemui.communal.ui.compose.TransitionDuration
 import com.android.systemui.notifications.ui.composable.Notifications
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
-import com.android.systemui.scene.shared.model.Scenes
 
 /** Scene transition from lockscreen to communal when triggered by a user interaction. */
 fun TransitionBuilder.lockscreenToCommunalUserTransition() {
@@ -53,23 +52,33 @@ fun TransitionBuilder.lockscreenToCommunalSystemTransition() {
 private fun TransitionBuilder.lockscreenToCommunalTransition() {
     spec = tween(durationMillis = TransitionDuration.TO_GLANCEABLE_HUB_DURATION_MS)
 
-    // Elevate the status bar so that it doesn't scale down during the transition.
-    sharedElement(LockscreenElementKeys.StatusBar, elevateInContent = Scenes.Lockscreen)
+    sharedElement(LockscreenElementKeys.StatusBar)
 
     timestampRange(
         endMillis = (TransitionDuration.TO_GLANCEABLE_HUB_DURATION_MS * 0.8f).toInt(),
         easing = FastOutSlowInEasing,
     ) {
-        // Lockscreen depth push
-        scaleDraw(LockscreenElementKeys.Root, scaleX = 0.9f, scaleY = 0.9f)
+        // Lockscreen depth push: scale individual regions instead of the entire Root.
+        // This prevents the Status Bar from moving downwards.
+        scaleDraw(LockscreenElementKeys.Region.Upper, scaleX = 0.9f, scaleY = 0.9f)
+        scaleDraw(LockscreenElementKeys.Region.Lower, scaleX = 0.9f, scaleY = 0.9f)
+        scaleDraw(LockscreenElementKeys.LockIcon, scaleX = 0.9f, scaleY = 0.9f)
+        scaleDraw(LockscreenElementKeys.AmbientIndicationArea, scaleX = 0.9f, scaleY = 0.9f)
+        scaleDraw(LockscreenElementKeys.BatteryChargingButton, scaleX = 0.9f, scaleY = 0.9f)
         scaleDraw(Notifications.Elements.StackPlaceholder, scaleX = 0.9f, scaleY = 0.9f)
 
-        // Lockscreen fade out
-        fade(LockscreenElementKeys.Root)
+        // Lockscreen fade out: fade individual regions instead of the entire Root.
+        // This prevents the Status Bar from flickering in the lockscreen -> hub transition process.
+        fade(LockscreenElementKeys.Region.Upper)
+        fade(LockscreenElementKeys.Region.Lower)
+        fade(LockscreenElementKeys.AmbientIndicationArea)
+        fade(LockscreenElementKeys.BatteryChargingButton)
         fade(LockscreenElementKeys.BehindScrim)
 
-        // Status text position y translation
-        translate(LockscreenElementKeys.IndicationArea, y = (-10).dp)
+        // Avoid issues with overlapping layers when animating the alpha (the widgets overlapping
+        // with the shortcuts)
+        fade(LockscreenElementKeys.Shortcuts.End, CompositingStrategy.Offscreen)
+        fade(LockscreenElementKeys.LockIcon, CompositingStrategy.Offscreen)
     }
 
     timestampRange(

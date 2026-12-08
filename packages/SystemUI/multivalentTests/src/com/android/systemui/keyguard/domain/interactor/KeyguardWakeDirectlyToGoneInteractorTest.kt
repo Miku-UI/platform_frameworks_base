@@ -20,13 +20,14 @@ import android.app.admin.devicePolicyManager
 import android.content.mockedContext
 import android.os.PowerManager
 import android.os.UserHandle
+import android.platform.test.annotations.EnableFlags
 import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.internal.widget.lockPatternUtils
+import com.android.systemui.Flags.FLAG_SUPERVISION_LOCKSCREEN_SCENE
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.coroutines.collectValues
 import com.android.systemui.deviceentry.data.repository.deviceEntryRepository
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockSource
 import com.android.systemui.deviceentry.shared.model.DeviceUnlockStatus
@@ -45,19 +46,21 @@ import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.se
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAwakeForTest
 import com.android.systemui.power.domain.interactor.powerInteractor
 import com.android.systemui.scene.data.repository.setSceneTransition
+import com.android.systemui.scene.data.repository.setTransition
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.Scenes.Gone
 import com.android.systemui.statusbar.policy.data.repository.fakeDeviceProvisioningRepository
 import com.android.systemui.statusbar.policy.domain.interactor.deviceProvisioningInteractor
+import com.android.systemui.supervision.domain.interactor.supervisionInteractor
+import com.android.systemui.supervision.shared.model.RestrictionMode
 import com.android.systemui.testKosmos
 import com.android.systemui.user.data.repository.FakeUserRepository
 import com.android.systemui.util.settings.fakeSettings
 import com.google.common.truth.Truth.assertThat
 import junit.framework.Assert.assertEquals
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
@@ -98,7 +101,7 @@ class KeyguardWakeDirectlyToGoneInteractorTest : SysuiTestCase() {
                 canWake,
             )
 
-            repository.setKeyguardEnabled(false)
+            repository.setKeyguardEnabledPerKeyguardService(false)
             runCurrent()
 
             assertEquals(
@@ -109,7 +112,7 @@ class KeyguardWakeDirectlyToGoneInteractorTest : SysuiTestCase() {
                 canWake,
             )
 
-            repository.setKeyguardEnabled(true)
+            repository.setKeyguardEnabledPerKeyguardService(true)
             runCurrent()
 
             assertEquals(listOf(false, true, false), canWake)
@@ -287,7 +290,7 @@ class KeyguardWakeDirectlyToGoneInteractorTest : SysuiTestCase() {
                 FakeUserRepository.DEFAULT_SELECTED_USER,
             )
 
-            kosmos.sceneInteractor.changeScene(toScene = Scenes.Gone, loggingReason = "for test")
+            kosmos.sceneInteractor.changeScene(toScene = Gone, loggingReason = "for test")
             runCurrent()
 
             kosmos.powerInteractor.setAsleepForTest(
@@ -323,7 +326,7 @@ class KeyguardWakeDirectlyToGoneInteractorTest : SysuiTestCase() {
             )
             repository.lockAfterDelayState.value = LockAfterDelayTimerState.INACTIVE
             runCurrent()
-            kosmos.sceneInteractor.changeScene(toScene = Scenes.Gone, loggingReason = "for test")
+            kosmos.sceneInteractor.changeScene(toScene = Gone, loggingReason = "for test")
             runCurrent()
 
             assertEquals(
@@ -379,4 +382,48 @@ class KeyguardWakeDirectlyToGoneInteractorTest : SysuiTestCase() {
             assertThat(isDeviceProvisioned).isTrue()
             assertThat(canWakeDirectlyToGone).isFalse()
         }
+
+    @Test
+    fun canWakeDirectlyToGone_clearedWhenWakingFromDream() =
+        kosmos.runTest {
+            val canWakeDirectlyToGone by collectLastValue(underTest.canWakeDirectlyToGone)
+
+            kosmos.setTransition(sceneTransition = ObservableTransitionState.Idle(Scenes.Dream))
+            runCurrent()
+
+            // Lock now while dreaming
+            repository.setCanIgnoreAuthAndReturnToGone(true)
+            runCurrent()
+            assertThat(canWakeDirectlyToGone).isTrue()
+
+            // DREAM -> OCCLUDED. Both map to UNDEFINED in KTF.
+            kosmos.setTransition(
+                sceneTransition =
+                    ObservableTransitionState.Transition(
+                        fromScene = Scenes.Dream,
+                        toScene = Scenes.Occluded,
+                        currentScene = flowOf(Scenes.Occluded),
+                        progress = flowOf(0f),
+                        isInitiatedByUserInput = false,
+                        isUserInputOngoing = flowOf(false),
+                    )
+            )
+            runCurrent()
+
+            // The flag should be cleared because we're waking from Dream.
+            assertThat(canWakeDirectlyToGone).isFalse()
+        }
+
+    @Test
+    @EnableFlags(FLAG_SUPERVISION_LOCKSCREEN_SCENE)
+    fun canWakeDirectlyToGone_isFalse_whenSupervisionRestricted() = kosmos.runTest {
+        val canWakeDirectlyToGone by collectLastValue(underTest.canWakeDirectlyToGone)
+        fakeDeviceProvisioningRepository.setDeviceProvisioned(true)
+        repository.setKeyguardEnabledPerKeyguardService(false)
+        runCurrent()
+        assertThat(canWakeDirectlyToGone).isTrue()
+        kosmos.supervisionInteractor.restrictionMode = RestrictionMode.DAILY_LIMIT
+        runCurrent()
+        assertThat(canWakeDirectlyToGone).isFalse()
+    }
 }

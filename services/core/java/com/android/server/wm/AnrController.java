@@ -21,6 +21,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
 import static com.android.server.wm.ActivityRecord.INVALID_PID;
 import static com.android.server.wm.ActivityTaskManagerService.getInputDispatchingTimeoutMillisLocked;
 import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
+import static com.android.input.flags.Flags.enableAnrWarningCallbackInputDispatcher;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,6 +37,7 @@ import android.util.SparseArray;
 import android.view.InputApplicationHandle;
 
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.FgThread;
 import com.android.server.am.StackTracesDumpHelper;
 import com.android.server.criticalevents.CriticalEventLog;
@@ -63,6 +65,8 @@ class AnrController {
     private volatile long mLastPreDumpTimeMs;
     /**  The duration which a process should have its long method tracing turned on . */
     private static final int LONG_METHOD_TRACING_DURATION_MS = (int) TimeUnit.SECONDS.toMillis(3);
+    /** The buffer duration for long method tracing, this should be longer than the ANR prelude. */
+    private static final int LONG_METHOD_TRACING_BUFFER_MS = 300;
 
     private final SparseArray<ActivityRecord> mUnresponsiveAppByDisplay = new SparseArray<>();
 
@@ -80,9 +84,9 @@ class AnrController {
             timeoutRecord.mLatencyTracker.preDumpIfLockTooSlowEnded();
             final ActivityRecord activity;
             timeoutRecord.mLatencyTracker.waitingOnGlobalLockStarted();
-            boolean blamePendingFocusRequest = false;
             IBinder focusToken = null;
             WindowState targetWindowState = null;
+            InputTarget focusTarget = null;
             synchronized (mService.mGlobalLock) {
                 timeoutRecord.mLatencyTracker.waitingOnGlobalLockEnded();
                 activity = ActivityRecord.forTokenLocked(applicationHandle.token);
@@ -102,26 +106,20 @@ class AnrController {
                 if (display != null) {
                     focusToken = display.getInputMonitor().mInputFocus;
                 }
-                InputTarget focusTarget = mService.getInputTargetFromToken(focusToken);
 
-                if (focusTarget != null) {
-                    // Check if we have a recent focus request, newer than the dispatch timeout,
-                    // then ignore the focus request.
-                    targetWindowState = focusTarget.getWindowState();
-                    blamePendingFocusRequest = SystemClock.uptimeMillis()
-                            - display.getInputMonitor().mInputFocusRequestTimeMillis
-                            >= getInputDispatchingTimeoutMillisLocked(
-                                    targetWindowState.getActivityRecord());
-                }
+                focusTarget = calculateInputFocusBlameTargetLocked(activity);
 
-                if (!blamePendingFocusRequest) {
+                // Is the focus target not to be blamed? then blame the activity
+                if (focusTarget == null) {
                     Slog.i(TAG_WM, "ANR in " + activity.getName() + ".  Reason: "
                             + timeoutRecord.mReason);
                     mUnresponsiveAppByDisplay.put(activity.getDisplayId(), activity);
+                } else {
+                    targetWindowState = focusTarget.getWindowState();
                 }
             }
 
-            if (blamePendingFocusRequest && notifyWindowUnresponsive(focusToken, timeoutRecord)) {
+            if (focusTarget != null && notifyWindowUnresponsive(focusToken, timeoutRecord)) {
                 Slog.i(TAG_WM, "Blamed " + targetWindowState.getName()
                         + " using pending focus request. Focused activity: "
                         + activity.getName());
@@ -129,7 +127,7 @@ class AnrController {
                 activity.inputDispatchingTimedOut(timeoutRecord, INVALID_PID);
             }
 
-            if (!blamePendingFocusRequest) {
+            if (focusTarget == null) {
                 dumpAnrStateAsync(activity, null /* windowState */, timeoutRecord.mReason);
             }
 
@@ -137,6 +135,66 @@ class AnrController {
             timeoutRecord.mLatencyTracker.notifyAppUnresponsiveEnded();
         }
     }
+
+    /**
+     * Notify about a potential ANR before the ANR timeout fires.
+     *
+     * @param inputToken The token of the window that is potentially unresponsive.
+     * @param pid The pid of the window that is potentially unresponsive.
+     * @param eventId The ID of the input event that is being slow to process.
+     * @param elapsedDurationMs The time in milliseconds that has elapsed since the input event was
+     *     first sent.
+     * @param timeoutDurationMs The total time in milliseconds after which an ANR would be declared.
+     */
+    void notifyPreWindowUnresponsive(@NonNull IBinder inputToken, @NonNull OptionalInt pid,
+            int eventId, long elapsedDurationMs, long timeoutDurationMs) {
+
+        if (!Flags.enableInputDispatcherLongMethodTracing()
+                && !enableAnrWarningCallbackInputDispatcher()) {
+            return;
+        }
+
+        final int targetPid;
+        int uid = Process.INVALID_UID;
+        final long remainingTimeMs = timeoutDurationMs - elapsedDurationMs;
+        synchronized (mService.mGlobalLock) {
+            // Try to resolve the real window:
+            InputTarget target = mService.getInputTargetFromToken(inputToken);
+            if (target != null) {
+                targetPid = target.getPid();
+                WindowState windowState = target.getWindowState();
+                if (windowState != null && windowState.mActivityRecord != null) {
+                    uid = windowState.mActivityRecord.getUid();
+                }
+            } else if (pid.isPresent()) {
+                targetPid = pid.getAsInt();
+            } else {
+                Slog.w(TAG_WM, "failed to notify pre window unresponsive for unknown token=["
+                        + inputToken + "] eventId=[" + eventId
+                        + "]: no fallback PID provided, cannot enable long method tracing.");
+                return;
+            }
+        }
+
+        FrameworkStatsLog.write(FrameworkStatsLog.HALF_ANR_OCCURRED, targetPid,
+                uid, remainingTimeMs);
+
+        if (Flags.enableInputDispatcherLongMethodTracing()) {
+            LongMethodTracer.trigger(targetPid, (int) Math.max(LONG_METHOD_TRACING_DURATION_MS,
+                    remainingTimeMs + LONG_METHOD_TRACING_BUFFER_MS));
+        }
+
+        if (enableAnrWarningCallbackInputDispatcher() && uid != Process.INVALID_UID) {
+            mService.mAmInternal.inputDispatchingTimedOutWarning(
+                    uid,
+                    eventId,
+                    AnrTypes.ANR_TYPE_INPUT_DISPATCH,
+                    elapsedDurationMs,
+                    timeoutDurationMs
+            );
+        }
+    }
+
 
     /**
      * Notify about a potential "No Focused Window" ANR before the ANR timeout fires.
@@ -161,13 +219,15 @@ class AnrController {
                 return;
             }
             focusTargetToBlame = Flags.enableInputDispatcherLongMethodTracing()
-                    ? calculateInputFocusBlameTarget(activity)
+                    ? calculateInputFocusBlameTargetLocked(activity)
                     : null;
         }
         if (Flags.enableInputDispatcherLongMethodTracing()) {
-            triggerTracingForActivity(activity, applicationHandle.name, focusTargetToBlame);
+            final long remainingTimeMs = timeoutDurationMs - elapsedDurationMs;
+            triggerTracingForActivity(activity, applicationHandle.name,
+                    focusTargetToBlame, remainingTimeMs);
         }
-        if (activity.hasProcess()) {
+        if (enableAnrWarningCallbackInputDispatcher() && activity.hasProcess()) {
             mService.mAmInternal.inputDispatchingTimedOutWarning(
                     activity.getUid(),
                     eventId,
@@ -185,7 +245,7 @@ class AnrController {
      * @param focusTargetToBlame The input target to blame, or null if no target should be blamed.
      */
     void triggerTracingForActivity(ActivityRecord activity, String name,
-            @Nullable InputTarget focusTargetToBlame) {
+            @Nullable InputTarget focusTargetToBlame, long remainingTimeMs) {
         int pid = Process.INVALID_PID;
         if (focusTargetToBlame != null) {
             pid = focusTargetToBlame.getPid();
@@ -194,6 +254,8 @@ class AnrController {
         }
         if (pid != Process.INVALID_PID) {
             Slog.i(TAG_WM, "Triggering tracing for pid " + pid);
+            FrameworkStatsLog.write(FrameworkStatsLog.HALF_ANR_OCCURRED,
+                    pid, activity.getUid(), remainingTimeMs);
             // Call the signalling code.
             LongMethodTracer.trigger(pid, LONG_METHOD_TRACING_DURATION_MS);
         } else {
@@ -212,7 +274,7 @@ class AnrController {
      * @param activity The activity being checked for unresponsiveness.
      * @return The input target to blame, or null if no target should be blamed.
      */
-    private @Nullable InputTarget calculateInputFocusBlameTarget(
+    private @Nullable InputTarget calculateInputFocusBlameTargetLocked(
             ActivityRecord activity) {
         final DisplayContent display = mService.mRoot.getDisplayContent(activity.getDisplayId());
         if (display == null) return null;

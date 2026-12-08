@@ -20,6 +20,7 @@ import static android.window.BackEvent.EDGE_NONE;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.FloatProperty;
@@ -36,9 +37,8 @@ import com.android.internal.dynamicanimation.animation.SpringForce;
  * The back gesture's latest touch point and committal state determines the final position of
  * the spring. The continuous movement of the spring is used to produce {@link BackEvent}s with
  * smoothly transitioning progress values.
- *
- * @hide
  */
+@Hide
 public class BackProgressAnimator implements DynamicAnimation.OnAnimationUpdateListener {
     /**
      *  A factor to scale the input progress by, so that it works better with the spring.
@@ -57,6 +57,7 @@ public class BackProgressAnimator implements DynamicAnimation.OnAnimationUpdateL
     private boolean mBackAnimationInProgress = false;
     @Nullable
     private Runnable mBackCancelledFinishRunnable;
+    private long mLastFrameTime = 0;
     private final SpringForce mGestureSpringForce = new SpringForce()
             .setStiffness(SpringForce.STIFFNESS_MEDIUM)
             .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY);
@@ -185,6 +186,7 @@ public class BackProgressAnimator implements DynamicAnimation.OnAnimationUpdateL
         mCallback = null;
         mBackCallback = null;
         mProgress = 0;
+        mLastFrameTime = 0;
     }
 
     /**
@@ -236,6 +238,11 @@ public class BackProgressAnimator implements DynamicAnimation.OnAnimationUpdateL
         if (mLastBackEvent == null || mCallback == null || !mBackAnimationInProgress) {
             return;
         }
+        // Ensure frame time is monotonically increasing to prevent stale Choreographer vsync
+        // timestamps from preceding synthetic real-time timestamps (e.g., from onBackStarted).
+        frameTime = Math.max(frameTime, mLastFrameTime);
+        mLastFrameTime = frameTime;
+
         BackEvent backEvent = new BackEvent(mLastBackEvent.getTouchX(), mLastBackEvent.getTouchY(),
                 progress / SCALE_FACTOR, mLastBackEvent.getSwipeEdge(), frameTime);
         mCallback.onProgressUpdate(backEvent);

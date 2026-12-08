@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.os.storage.StorageManager;
 import android.system.ErrnoException;
@@ -36,9 +37,8 @@ import java.io.InterruptedIOException;
  * <p>
  * This is useful when the code that originally opened a file needs to strongly
  * assert that any clients are completely hands-off for security purposes.
- *
- * @hide
  */
+@Hide
 public class RevocableFileDescriptor {
     private static final String TAG = "RevocableFileDescriptor";
     private static final boolean DEBUG = false;
@@ -50,7 +50,7 @@ public class RevocableFileDescriptor {
 
     private ParcelFileDescriptor.OnCloseListener mOnCloseListener;
 
-    /** @hide */
+    @Hide
     public RevocableFileDescriptor() {
     }
 
@@ -78,13 +78,13 @@ public class RevocableFileDescriptor {
         init(context, fd, handler);
     }
 
-    /** @hide */
-    public void init(Context context, FileDescriptor fd) throws IOException {
+    @Hide
+    public final void init(Context context, FileDescriptor fd) throws IOException {
         init(context, fd, null);
     }
 
-    /** @hide */
-    public void init(Context context, FileDescriptor fd, Handler handler) throws IOException {
+    @Hide
+    public final void init(Context context, FileDescriptor fd, Handler handler) throws IOException {
         mInner = fd;
         StorageManager sm = context.getSystemService(StorageManager.class);
         if (handler != null) {

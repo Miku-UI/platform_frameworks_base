@@ -35,8 +35,10 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.app.ChooserActivity
 import com.android.systemui.clipboardoverlay.ClipboardListener.EXTRA_SUPPRESS_OVERLAY
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.screenshot.ui.ScreenshotSnackbarDialogs
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.user.utils.UserScopedService
+import dagger.Lazy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -50,6 +52,7 @@ constructor(
     private val userRepository: UserRepository,
     private val clipboardManager: UserScopedService<ClipboardManager>,
     @Application private val applicationScope: CoroutineScope,
+    private val screenshotSnackbarDialogs: Lazy<ScreenshotSnackbarDialogs>,
     @Assisted val window: Window,
     @Assisted val viewProxy: ScreenshotShelfViewProxy,
     @Assisted val finishDismiss: () -> Unit,
@@ -61,7 +64,7 @@ constructor(
     private val currentUserHandle: UserHandle
         get() = userRepository.getSelectedUserInfo().userHandle
 
-    fun startSharedTransition(intent: Intent, user: UserHandle, overrideTransition: Boolean) {
+    fun startSharedTransition(intent: Intent, user: UserHandle) {
         isPendingSharedTransition = true
         viewProxy.fadeForSharedTransition()
         val windowTransition = createWindowTransition()
@@ -69,7 +72,6 @@ constructor(
             intentExecutor.launchIntent(
                 intent,
                 user,
-                overrideTransition,
                 windowTransition.first,
                 windowTransition.second,
             )
@@ -97,6 +99,7 @@ constructor(
         clipData.description.extras =
             PersistableBundle().apply { putBoolean(EXTRA_SUPPRESS_OVERLAY, true) }
         clipboardManager.forUser(currentUserHandle).setPrimaryClip(clipData)
+        screenshotSnackbarDialogs.get().showScreenshotCopied(window.context.display)
         viewProxy.requestDismissal(null)
     }
 

@@ -18,16 +18,22 @@ package com.android.systemui.screencapture.sharescreen.largescreen.ui.compose
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -36,8 +42,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,57 +53,103 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.common.ui.compose.LoadingIcon
 import com.android.systemui.screencapture.common.ui.compose.loadIcon
 import com.android.systemui.screencapture.common.ui.viewmodel.AppContentsViewModel
+import com.android.systemui.screencapture.common.ui.viewmodel.CaptureCategoryViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.DisplaysViewModel
 import com.android.systemui.screencapture.common.ui.viewmodel.RecentTasksViewModel
-import com.android.systemui.screencapture.common.ui.viewmodel.TargetsViewModel
 import com.android.systemui.screencapture.sharescreen.ui.viewmodel.ScreenCaptureShareScreenViewModel
 
+private val PREVIEW_MIN_HEIGHT = 140.dp
+internal val PREVIEW_MAX_HEIGHT = 224.dp
+
 @Composable
-fun ShareContentSelector(shareScreenViewModel: ScreenCaptureShareScreenViewModel) {
-    val targetsViewModel = shareScreenViewModel.currentTargetsModel
-    val hasIcons = targetsViewModel !is DisplaysViewModel
-    val listWidth = if (hasIcons) 250.dp else 214.dp
-    val dialogWidth = if (hasIcons) 524.dp else 488.dp
+fun ShareContentSelector(
+    shareScreenViewModel: ScreenCaptureShareScreenViewModel,
+    listWidth: Dp,
+    previewWidth: Dp,
+    showLabels: Boolean,
+) {
+    val categoryViewModel = shareScreenViewModel.currentCategoryViewModel
 
     Surface(color = MaterialTheme.colorScheme.surfaceBright, shape = RoundedCornerShape(20.dp)) {
         Column(
-            modifier = Modifier.width(dialogWidth).padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val selectedItem by targetsViewModel.selectedTarget
+            val selectedItem by categoryViewModel.selectedItemViewModel
+            val requesterHint = shareScreenViewModel.requesterHint
             Text(
                 text =
-                    stringResource(
-                        when (targetsViewModel) {
-                            is AppContentsViewModel -> R.string.screen_share_tab_sharing_title
-                            is RecentTasksViewModel ->
-                                R.string.screen_share_app_window_sharing_title
-                            is DisplaysViewModel ->
-                                R.string.screen_share_entire_screen_sharing_title
-                            else -> throw IllegalArgumentException("Unknown TargetsViewModel type")
-                        }
-                    ),
-                modifier = Modifier.padding(horizontal = 4.dp).fillMaxWidth(),
+                    when (categoryViewModel) {
+                        is AppContentsViewModel ->
+                            requesterHint?.let {
+                                stringResource(
+                                    R.string.screen_share_tab_sharing_title_with_hint,
+                                    it,
+                                )
+                            } ?: stringResource(R.string.screen_share_tab_sharing_title)
+                        is RecentTasksViewModel ->
+                            requesterHint?.let {
+                                stringResource(
+                                    R.string.screen_share_app_window_sharing_title_with_hint,
+                                    it,
+                                )
+                            } ?: stringResource(R.string.screen_share_app_window_sharing_title)
+                        is DisplaysViewModel ->
+                            requesterHint?.let {
+                                stringResource(
+                                    R.string.screen_share_entire_screen_sharing_title_with_hint,
+                                    it,
+                                )
+                            } ?: stringResource(R.string.screen_share_entire_screen_sharing_title)
+                        else ->
+                            throw IllegalArgumentException("Unknown CaptureCategoryViewModel type")
+                    },
+                modifier =
+                    Modifier.padding(horizontal = 4.dp).fillMaxWidth().semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // The sharing content item list.
-                ShareContentList(viewModel = targetsViewModel, modifier = Modifier.width(listWidth))
+                ShareContentList(
+                    viewModel = categoryViewModel,
+                    showLabels = showLabels,
+                    modifier = Modifier.width(listWidth),
+                )
+                val preview = selectedItem?.thumbnail?.getOrNull()?.asImageBitmap()
+                val heightModifier =
+                    if (preview != null) {
+                        val ratio = preview.width.toFloat() / preview.height.toFloat()
+                        val targetHeight = previewWidth / ratio
+                        Modifier.height(
+                            targetHeight.coerceIn(PREVIEW_MIN_HEIGHT, PREVIEW_MAX_HEIGHT)
+                        )
+                    } else {
+                        Modifier.heightIn(min = PREVIEW_MIN_HEIGHT, max = PREVIEW_MAX_HEIGHT)
+                    }
                 ItemPreview(
-                    preview = selectedItem?.thumbnail?.getOrNull()?.asImageBitmap(),
-                    modifier = Modifier.height(140.dp).width(230.dp),
+                    preview = preview,
+                    modifier = heightModifier.width(previewWidth),
+                    previewWidth = previewWidth,
                     itemSelected = selectedItem != null,
                     text =
                         stringResource(
-                            when (targetsViewModel) {
+                            when (categoryViewModel) {
                                 is AppContentsViewModel ->
                                     R.string.screen_share_no_select_tab_thumbnail
                                 is RecentTasksViewModel ->
@@ -103,14 +157,18 @@ fun ShareContentSelector(shareScreenViewModel: ScreenCaptureShareScreenViewModel
                                 is DisplaysViewModel ->
                                     R.string.screen_share_no_select_display_thumbnail
                                 else ->
-                                    throw IllegalArgumentException("Unknown TargetsViewModel type")
+                                    throw IllegalArgumentException(
+                                        "Unknown CaptureCategoryViewModel type"
+                                    )
                             }
                         ),
                 )
             }
-            DisclaimerText(targetsViewModel, shareScreenViewModel.requestingAppName)
-            if (targetsViewModel is AppContentsViewModel && shareScreenViewModel.isAudioRequested) {
-                AudioSwitch(targetsViewModel)
+            DisclaimerText(categoryViewModel, shareScreenViewModel.requestingAppName)
+            if (
+                categoryViewModel is AppContentsViewModel && shareScreenViewModel.isAudioRequested
+            ) {
+                AudioSwitch(categoryViewModel)
             }
         }
     }
@@ -120,6 +178,7 @@ fun ShareContentSelector(shareScreenViewModel: ScreenCaptureShareScreenViewModel
 private fun ItemPreview(
     preview: ImageBitmap?,
     modifier: Modifier = Modifier,
+    previewWidth: Dp,
     itemSelected: Boolean,
     text: String,
 ) {
@@ -135,7 +194,7 @@ private fun ItemPreview(
                 Image(
                     bitmap = preview,
                     contentDescription = null,
-                    modifier = Modifier.matchParentSize(),
+                    modifier = Modifier.width(previewWidth),
                     contentScale = ContentScale.Fit,
                 )
             }
@@ -151,15 +210,15 @@ private fun ItemPreview(
 }
 
 @Composable
-private fun DisclaimerText(targetsViewModel: TargetsViewModel, requestingAppName: String) {
+private fun DisclaimerText(categoryViewModel: CaptureCategoryViewModel, requestingAppName: String) {
     Text(
         text =
             stringResource(
-                when (targetsViewModel) {
+                when (categoryViewModel) {
                     is AppContentsViewModel -> R.string.screen_share_disclaimer_tab_sharing
                     is RecentTasksViewModel -> R.string.screen_share_disclaimer_app_sharing
                     is DisplaysViewModel -> R.string.screen_share_disclaimer_full_screen_sharing
-                    else -> throw IllegalArgumentException("Unknown TargetsViewModel type")
+                    else -> throw IllegalArgumentException("Unknown CaptureCategoryViewModel type")
                 },
                 requestingAppName,
             ),
@@ -169,24 +228,42 @@ private fun DisclaimerText(targetsViewModel: TargetsViewModel, requestingAppName
 }
 
 @Composable
-private fun AudioSwitch(targetsViewModel: TargetsViewModel) {
-    val checked by targetsViewModel.captureAudio
+private fun AudioSwitch(categoryViewModel: CaptureCategoryViewModel) {
+    val checked by categoryViewModel.captureAudio
 
-    val audioSwitchA11yDescription =
-        stringResource(
-            if (checked) R.string.screen_share_a11y_tab_audio_on
-            else R.string.screen_share_a11y_tab_audio_off
-        )
+    val stateDescriptionText =
+        stringResource(if (checked) R.string.switch_bar_on else R.string.switch_bar_off)
+
+    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .indication(
+                    interactionSource = interactionSource,
+                    indication =
+                        ripple(
+                            focusRingShape = RoundedCornerShape(8.dp),
+                            enableFocusIndication = true,
+                        ),
+                )
+                .clickable(interactionSource = interactionSource, indication = null) {
+                    categoryViewModel.setCaptureAudio(!checked)
+                }
+                .padding(horizontal = 8.dp)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Switch
+                    toggleableState = ToggleableState(checked)
+                    stateDescription = stateDescriptionText
+                },
     ) {
         LoadingIcon(
             icon =
                 loadIcon(
-                        viewModel = targetsViewModel,
+                        viewModel = categoryViewModel,
                         resId = R.drawable.ic_speaker_on,
                         contentDescription = null,
                     )
@@ -196,15 +273,12 @@ private fun AudioSwitch(targetsViewModel: TargetsViewModel) {
         Text(
             text = stringResource(R.string.screen_share_audio_sharing_text),
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.width(420.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Switch(
             checked = checked,
-            onCheckedChange = targetsViewModel::setCaptureAudio,
-            modifier =
-                Modifier.height(20.dp).width(52.dp).semantics {
-                    this.contentDescription = audioSwitchA11yDescription
-                },
+            onCheckedChange = null,
+            modifier = Modifier.height(20.dp).width(52.dp).clearAndSetSemantics {},
             thumbContent =
                 if (checked) {
                     {

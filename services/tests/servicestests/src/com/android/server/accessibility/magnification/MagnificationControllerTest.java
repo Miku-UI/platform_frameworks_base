@@ -20,6 +20,7 @@ import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW;
 import static android.util.MathUtils.sqrt;
+import static android.view.accessibility.Flags.FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE;
 
 import static com.android.internal.accessibility.common.MagnificationConstants.SCALE_MAX_VALUE;
 import static com.android.internal.accessibility.common.MagnificationConstants.SCALE_MIN_VALUE;
@@ -29,9 +30,6 @@ import static com.android.server.wm.WindowManagerInternal.AccessibilityControlle
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyFloat;
@@ -74,6 +72,7 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.View;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.IRemoteMagnificationAnimationCallback;
 import android.view.accessibility.MagnificationAnimationCallback;
 import android.widget.Scroller;
@@ -297,6 +296,7 @@ public class MagnificationControllerTest {
                 ConcurrentUtils.DIRECT_EXECUTOR, mTestLooper.getLooper(), mSystemClock));
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+        mMagnificationController.setMagnificationPanelButtonEnabled(true);
 
         mScreenMagnificationInfoChangedCallbackDelegate.setDelegate(mMagnificationController);
         mWindowMagnificationCallbackDelegate.setDelegate(mMagnificationController);
@@ -306,6 +306,21 @@ public class MagnificationControllerTest {
     public void tearDown() {
         mTestLooper.dispatchAll();
         FakeSettingsProvider.clearSettingsProvider();
+    }
+
+    @Test
+    public void testSetMagnificationGestureExclusionBounds_delegatesToManagers() {
+        Rect bounds = new Rect(0, 0, 100, 100);
+        mMagnificationController.setMagnificationGestureExclusionBounds(
+                TEST_DISPLAY,
+                AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN, bounds);
+
+        verify(mScreenMagnificationController).setMagnificationGestureExclusionBounds(
+                TEST_DISPLAY,
+                AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN, bounds);
+        verify(mMagnificationConnectionManager).setMagnificationGestureExclusionBounds(
+                TEST_DISPLAY,
+                AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN, bounds);
     }
 
     @Test
@@ -326,7 +341,7 @@ public class MagnificationControllerTest {
     @Test
     public void transitionToWindowMode_fullScreenMagnifying_disableFullScreenAndEnableWindow()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW,
@@ -337,16 +352,16 @@ public class MagnificationControllerTest {
         mCallbackArgumentCaptor.getValue().onResult(true);
         mMockConnection.invokeCallbacks();
         verify(mTransitionCallBack).onResult(TEST_DISPLAY, true);
-        assertEquals(MAGNIFIED_CENTER_X,
-                mMagnificationConnectionManager.getCenterX(TEST_DISPLAY), 0);
-        assertEquals(MAGNIFIED_CENTER_Y,
-                mMagnificationConnectionManager.getCenterY(TEST_DISPLAY), 0);
+        assertThat(mMagnificationConnectionManager.getCenterX(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_X);
+        assertThat(mMagnificationConnectionManager.getCenterY(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_Y);
     }
 
     @Test
     public void transitionToWindowModeFailedByReset_fullScreenMagnifying_notifyTransitionFailed()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW,
@@ -364,14 +379,14 @@ public class MagnificationControllerTest {
         verify(mService, times(2)).notifyMagnificationChanged(eq(TEST_DISPLAY), any(Region.class),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(MODE_FULLSCREEN, actualConfig.getMode(), 0);
-        assertEquals(1.0f, actualConfig.getScale(), 0);
+        assertThat(actualConfig.getMode()).isEqualTo(MODE_FULLSCREEN);
+        assertThat(actualConfig.getScale()).isEqualTo(1.0f);
     }
 
     @Test
     public void transitionToWindowMode_disablingWindowMode_enablingWindowWithFormerCenter()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
@@ -382,16 +397,16 @@ public class MagnificationControllerTest {
 
         mMockConnection.invokeCallbacks();
         verify(mTransitionCallBack).onResult(TEST_DISPLAY, true);
-        assertEquals(MAGNIFIED_CENTER_X,
-                mMagnificationConnectionManager.getCenterX(TEST_DISPLAY), 0);
-        assertEquals(MAGNIFIED_CENTER_Y,
-                mMagnificationConnectionManager.getCenterY(TEST_DISPLAY), 0);
+        assertThat(mMagnificationConnectionManager.getCenterX(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_X);
+        assertThat(mMagnificationConnectionManager.getCenterY(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_Y);
     }
 
     @Test
     public void transitionToWindowMode_disablingWindowMode_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
@@ -403,21 +418,22 @@ public class MagnificationControllerTest {
         // The first time is triggered when window mode is activated.
         // The second time is triggered when activating the window mode again.
         // The third time is triggered when the transition is completed.
-        verify(mMagnificationConnectionManager, times(3)).showMagnificationButton(eq(TEST_DISPLAY),
-                eq(MODE_WINDOW));
+        verify(mMagnificationConnectionManager, times(3))
+                .showMagnificationButton(eq(TEST_DISPLAY), eq(MODE_WINDOW));
     }
 
     @Test
     public void transitionToFullScreenMode_windowMagnifying_disableWindowAndEnableFullScreen()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
         mMockConnection.invokeCallbacks();
 
-        assertFalse(mMagnificationConnectionManager.isWindowMagnifierEnabled(TEST_DISPLAY));
+        assertThat(mMagnificationConnectionManager.isWindowMagnificationEnabled(TEST_DISPLAY))
+                .isFalse();
         verify(mScreenMagnificationController).setScaleAndCenter(TEST_DISPLAY,
                 DEFAULT_SCALE, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y,
                 true, MAGNIFICATION_GESTURE_HANDLER_ID);
@@ -430,14 +446,15 @@ public class MagnificationControllerTest {
         final Rect magnificationBounds = INITIAL_SCREEN_MAGNIFICATION_REGION.getBounds();
         final PointF magnifiedCenter = new PointF(magnificationBounds.right + 100,
                 magnificationBounds.bottom + 100);
-        setMagnificationEnabled(MODE_WINDOW, magnifiedCenter.x, magnifiedCenter.y);
+        setModeAndActivateMagnification(MODE_WINDOW, magnifiedCenter.x, magnifiedCenter.y);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
         mMockConnection.invokeCallbacks();
 
-        assertFalse(mMagnificationConnectionManager.isWindowMagnifierEnabled(TEST_DISPLAY));
+        assertThat(mMagnificationConnectionManager.isWindowMagnificationEnabled(TEST_DISPLAY))
+                .isFalse();
         verify(mScreenMagnificationController).setScaleAndCenter(TEST_DISPLAY, DEFAULT_SCALE,
                 magnificationBounds.exactCenterX(), magnificationBounds.exactCenterY(), true,
                 MAGNIFICATION_GESTURE_HANDLER_ID);
@@ -447,7 +464,7 @@ public class MagnificationControllerTest {
     @Test
     public void transitionToFullScreenMode_disablingFullScreen_enableFullScreenWithFormerCenter()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW,
                 mTransitionCallBack);
@@ -456,18 +473,18 @@ public class MagnificationControllerTest {
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
 
-        assertEquals(DEFAULT_SCALE, mScreenMagnificationController.getScale(TEST_DISPLAY), 0);
-        assertEquals(MAGNIFIED_CENTER_X, mScreenMagnificationController.getCenterX(TEST_DISPLAY),
-                0);
-        assertEquals(MAGNIFIED_CENTER_Y, mScreenMagnificationController.getCenterY(TEST_DISPLAY),
-                0);
+        assertThat(mScreenMagnificationController.getScale(TEST_DISPLAY)).isEqualTo(DEFAULT_SCALE);
+        assertThat(mScreenMagnificationController.getCenterX(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_X);
+        assertThat(mScreenMagnificationController.getCenterY(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_Y);
         verify(mTransitionCallBack).onResult(TEST_DISPLAY, true);
     }
 
     @Test
     public void interruptDuringTransitionToFullScreenMode_windowMagnifying_notifyTransitionFailed()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN,
                 mTransitionCallBack);
@@ -477,7 +494,8 @@ public class MagnificationControllerTest {
                 Float.NaN, Float.NaN, null, TEST_SERVICE_ID);
         mMockConnection.invokeCallbacks();
 
-        assertTrue(mMagnificationConnectionManager.isWindowMagnifierEnabled(TEST_DISPLAY));
+        assertThat(mMagnificationConnectionManager.isWindowMagnificationEnabled(TEST_DISPLAY))
+                .isTrue();
         verify(mScreenMagnificationController, never()).setScaleAndCenter(TEST_DISPLAY,
                 DEFAULT_SCALE, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y,
                 true, true, MAGNIFICATION_GESTURE_HANDLER_ID);
@@ -485,27 +503,27 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToWindowMode_fullScreenMagnifying_disableFullScreenAndEnableWindow()
+    public void configTransitionToWindow_fullScreenActivated_switchesToWindow()
             throws RemoteException {
-        activateMagnifier(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
                 obtainMagnificationConfig(MODE_WINDOW),
                 false, TEST_SERVICE_ID);
 
+        // Transitioning to window mode should deactivate fullscreen and activate window.
         verify(mScreenMagnificationController).reset(eq(TEST_DISPLAY), eq(false));
         mMockConnection.invokeCallbacks();
-        assertEquals(MAGNIFIED_CENTER_X,
-                mMagnificationConnectionManager.getCenterX(TEST_DISPLAY), 0);
-        assertEquals(MAGNIFIED_CENTER_Y,
-                mMagnificationConnectionManager.getCenterY(TEST_DISPLAY), 0);
+        assertThat(mMagnificationConnectionManager.getCenterX(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_X);
+        assertThat(mMagnificationConnectionManager.getCenterY(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_Y);
     }
 
     @Test
-    public void
-            configTransitionToWindowModeAndActivatedFalse_fullScreenMagnifying_doNotEnableWindow()
+    public void configTransitionToWindowDeactivated_fullScreenActivated_doesNotActivate()
             throws RemoteException {
-        activateMagnifier(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         MagnificationConfig config = (new MagnificationConfig.Builder())
                 .setMode(MODE_WINDOW).setActivated(false).build();
@@ -518,27 +536,28 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToFullScreen_windowMagnifying_disableWindowAndEnableFullScreen()
+    public void configTransitionToFullScreen_windowActivated_switchesToFullScreen()
             throws RemoteException {
         final boolean animate = true;
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
                 obtainMagnificationConfig(MODE_FULLSCREEN),
                 animate, TEST_SERVICE_ID);
         mMockConnection.invokeCallbacks();
 
-        assertFalse(mMagnificationConnectionManager.isWindowMagnifierEnabled(TEST_DISPLAY));
+        // Transitioning to fullscreen mode should deactivate window and activate fullscreen.
+        assertThat(mMagnificationConnectionManager.isWindowMagnificationEnabled(TEST_DISPLAY))
+                .isFalse();
         verify(mScreenMagnificationController).setScaleAndCenter(eq(TEST_DISPLAY),
                 eq(DEFAULT_SCALE), eq(MAGNIFIED_CENTER_X), eq(MAGNIFIED_CENTER_Y),
                 eq(false), any(MagnificationAnimationCallback.class), eq(TEST_SERVICE_ID));
     }
 
     @Test
-    public void
-            configTransitionToFullScreenAndActivatedFalse_windowMagnifying_doNotEnableFullScreen()
+    public void configTransitionToFullScreenDeactivated_windowActivated_doesNotActivate()
             throws RemoteException {
         final boolean animate = true;
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         MagnificationConfig config = (new MagnificationConfig.Builder())
                 .setMode(MODE_FULLSCREEN).setActivated(false).build();
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
@@ -551,9 +570,9 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToActivatedFalse_fullScreenMagnifying_disableFullScreen()
+    public void configTransitionDeactivated_fullScreenActivated_deactivatesFullScreen()
             throws RemoteException {
-        activateMagnifier(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         MagnificationConfig config = (new MagnificationConfig.Builder())
                 .setMode(MODE_FULLSCREEN).setActivated(false).build();
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
@@ -563,10 +582,10 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToActivatedFalse_windowMagnifying_disableWindow()
+    public void configTransitionDeactivated_windowActivated_deactivatesWindow()
             throws RemoteException {
         final boolean animate = true;
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         MagnificationConfig config = (new MagnificationConfig.Builder())
                 .setMode(MODE_WINDOW).setActivated(false).build();
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
@@ -577,9 +596,9 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToFullScreen_userSettingsDisablingFullScreen_enableFullScreen()
+    public void configTransitionToFullScreen_userSettingsDisablingFullScreen_activatesFullScreen()
             throws RemoteException {
-        activateMagnifier(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         // User-setting mode
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW, mTransitionCallBack);
@@ -589,18 +608,18 @@ public class MagnificationControllerTest {
                 obtainMagnificationConfig(MODE_FULLSCREEN),
                 true, TEST_SERVICE_ID);
 
-        assertEquals(DEFAULT_SCALE, mScreenMagnificationController.getScale(TEST_DISPLAY), 0);
-        assertEquals(MAGNIFIED_CENTER_X, mScreenMagnificationController.getCenterX(TEST_DISPLAY),
-                0);
-        assertEquals(MAGNIFIED_CENTER_Y, mScreenMagnificationController.getCenterY(TEST_DISPLAY),
-                0);
+        assertThat(mScreenMagnificationController.getScale(TEST_DISPLAY)).isEqualTo(DEFAULT_SCALE);
+        assertThat(mScreenMagnificationController.getCenterX(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_X);
+        assertThat(mScreenMagnificationController.getCenterY(TEST_DISPLAY))
+                .isEqualTo(MAGNIFIED_CENTER_Y);
     }
 
     @Test
-    public void configTransitionToFullScreenWithAnimation_windowMagnifying_notifyService()
+    public void configTransitionToFullScreenWithAnimation_windowActivated_notifiesService()
             throws RemoteException {
         final boolean animate = true;
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         reset(mService);
         MagnificationConfig config = (new MagnificationConfig.Builder())
@@ -617,10 +636,10 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void configTransitionToFullScreenWithoutAnimation_windowMagnifying_notifyService()
+    public void configTransitionToFullScreenWithoutAnimation_windowActivated_notifiesService()
             throws RemoteException {
         final boolean animate = false;
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         reset(mService);
         MagnificationConfig config = (new MagnificationConfig.Builder())
@@ -635,7 +654,7 @@ public class MagnificationControllerTest {
     @Test
     public void interruptDuringTransitionToWindow_disablingFullScreen_discardPreviousTransition()
             throws RemoteException {
-        activateMagnifier(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_FULLSCREEN, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
         // User-setting mode
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW, mTransitionCallBack);
@@ -662,7 +681,7 @@ public class MagnificationControllerTest {
         mMagnificationController.updateUserIdIfNeeded(SECOND_USER_ID);
 
         verify(mScreenMagnificationController).resetAllIfNeeded(false);
-        verify(mMagnificationConnectionManager).disableAllWindowMagnifiers();
+        verify(mMagnificationConnectionManager).disableAllWindowMagnifications();
         verify(mScaleProvider).onUserChanged(SECOND_USER_ID);
     }
 
@@ -675,14 +694,14 @@ public class MagnificationControllerTest {
     @Test
     public void isAnyMagnificationActivated_activatingFullScreenMagnification_returnTrue()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         assertThat(mMagnificationController.isAnyMagnificationActivated(TEST_DISPLAY)).isTrue();
     }
 
     @Test
     public void isAnyMagnificationActivated_deactivatingFullScreenMagnification_returnFalse()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mScreenMagnificationController.reset(TEST_DISPLAY, /* animate= */ false);
 
@@ -692,14 +711,14 @@ public class MagnificationControllerTest {
     @Test
     public void isAnyMagnificationActivated_activatingWindowMagnification_returnTrue()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         assertThat(mMagnificationController.isAnyMagnificationActivated(TEST_DISPLAY)).isTrue();
     }
 
     @Test
     public void isAnyMagnificationActivated_deactivatingWindowMagnification_returnFalse()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationConnectionManager.disableWindowMagnification(TEST_DISPLAY, false);
 
@@ -708,12 +727,13 @@ public class MagnificationControllerTest {
 
     @Test
     public void onMagnificationRequest_windowMagnifying_disableWindow() throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.onRequestMagnificationSpec(TEST_DISPLAY, TEST_SERVICE_ID);
         mMockConnection.invokeCallbacks();
 
-        assertFalse(mMagnificationConnectionManager.isWindowMagnifierEnabled(TEST_DISPLAY));
+        assertThat(mMagnificationConnectionManager.isWindowMagnificationEnabled(TEST_DISPLAY))
+                .isFalse();
     }
 
     @Test
@@ -725,18 +745,18 @@ public class MagnificationControllerTest {
         // The second time is triggered when magnification spec is changed.
         verify(mMagnificationConnectionManager, times(2)).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
-    public void onPerformScaleAction_fullScreenMagnifierEnabled_handleScaleChange()
+    public void onPerformScaleAction_fullScreenMagnificationActivated_handlesScaleChange()
             throws RemoteException {
         final float newScale = 4.0f;
         final boolean updatePersistence = true;
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, newScale, updatePersistence);
 
@@ -746,11 +766,11 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void onPerformScaleAction_windowMagnifierEnabled_handleScaleChange()
+    public void onPerformScaleAction_windowMagnificationActivated_handlesScaleChange()
             throws RemoteException {
         final float newScale = 4.0f;
         final boolean updatePersistence = false;
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, newScale, updatePersistence);
 
@@ -760,7 +780,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void scaleMagnificationStep_fullscreenMode_stepInAndOut() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 1.0f, false);
         reset(mScreenMagnificationController);
 
@@ -787,7 +807,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void scaleMagnificationStep_testMaxScaling() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, SCALE_MIN_VALUE, false);
         reset(mScreenMagnificationController);
 
@@ -814,7 +834,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void scaleMagnificationStep_testMinScaling() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, SCALE_MAX_VALUE, false);
         reset(mScreenMagnificationController);
 
@@ -841,7 +861,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void scaleMagnificationStep_windowedMode_stepInAndOut() throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, SCALE_MIN_VALUE, false);
         reset(mMagnificationConnectionManager);
 
@@ -866,7 +886,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnificationStep_fullscreenMode_stepSizeAtScale2() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         // At scale 8.0f, each step should be about 27 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 2.0f, false);
         reset(mScreenMagnificationController);
@@ -876,7 +896,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnificationStep_fullscreenMode_stepSizeAtScale8() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         // At scale 8.0f, each step should be about 27 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mScreenMagnificationController);
@@ -893,7 +913,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnificationStep_windowMode_stepSizeAtScale8() throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         // At scale 8.0f, each step should be about 27 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mMagnificationConnectionManager);
@@ -904,7 +924,7 @@ public class MagnificationControllerTest {
     @Test
     public void panMagnificationStep_fullscreenMode_reachesRightEdgeOfScreen()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         // At scale 2.0f, each step should be about 40 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, DEFAULT_SCALE, false);
         reset(mScreenMagnificationController);
@@ -945,7 +965,7 @@ public class MagnificationControllerTest {
     @Test
     public void panMagnificationStep_fullscreenMode_reachesBottomEdgeOfScreen()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         // At scale 2.0f, each step should be about 40 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, DEFAULT_SCALE, false);
         reset(mScreenMagnificationController);
@@ -986,7 +1006,7 @@ public class MagnificationControllerTest {
     @Test
     public void panMagnificationStep_windowMode_reachesRightEdgeOfScreen()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         // At scale 8.0f, each step should be about 27 dip.
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mMagnificationConnectionManager);
@@ -1026,7 +1046,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void magnificationCallbacks_scaleMagnificationContinuous() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         float currentScale = 2.0f;
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, currentScale, false);
         reset(mScreenMagnificationController);
@@ -1097,7 +1117,7 @@ public class MagnificationControllerTest {
     public void magnificationCallbacks_panMagnification_notContinuousWithRepeatKeysDisabled()
             throws RemoteException {
         mMagnificationController.setRepeatKeysEnabled(false);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 4.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1141,7 +1161,7 @@ public class MagnificationControllerTest {
     public void magnificationCallbacks_scaleMagnification_notContinuousWithRepeatKeysDisabled()
             throws RemoteException {
         mMagnificationController.setRepeatKeysEnabled(false);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         float currentScale = 8.0f;
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, currentScale, false);
         reset(mScreenMagnificationController);
@@ -1174,7 +1194,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnification_continuousDiagonalPanning_rightDown() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1266,7 +1286,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnification_continuousDiagonalPanning_rightThenDown() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1392,7 +1412,7 @@ public class MagnificationControllerTest {
         DisplayMetrics metrics = new DisplayMetrics();
         mDisplay.getMetrics(metrics);
 
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mScreenMagnificationController);
         mScreenMagnificationController.setCenter(TEST_DISPLAY, metrics.widthPixels,
@@ -1481,7 +1501,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnification_directionsCancel_leftRight() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 2.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1530,7 +1550,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnification_directionsCancel_upDown() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 2.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1578,7 +1598,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void panMagnification_directionsCancel_upDownRight() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 2.0f, false);
         reset(mScreenMagnificationController);
 
@@ -1607,7 +1627,7 @@ public class MagnificationControllerTest {
 
     @Test
     public void enableWindowMode_notifyMagnificationChanged() throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         final ArgumentCaptor<MagnificationConfig> configCaptor = ArgumentCaptor.forClass(
                 MagnificationConfig.class);
@@ -1618,15 +1638,15 @@ public class MagnificationControllerTest {
 
         final Rect actualRect = regionCaptor.getValue().getBounds();
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(actualRect.exactCenterX(), actualConfig.getCenterX(), 0);
-        assertEquals(actualRect.exactCenterY(), actualConfig.getCenterY(), 0);
-        assertEquals(DEFAULT_SCALE, actualConfig.getScale(), 0);
+        assertThat(actualConfig.getCenterX()).isEqualTo(actualRect.exactCenterX());
+        assertThat(actualConfig.getCenterY()).isEqualTo(actualRect.exactCenterY());
+        assertThat(actualConfig.getScale()).isEqualTo(DEFAULT_SCALE);
     }
 
     @Test
-    public void onFullScreenMagnificationChanged_fullScreenEnabled_notifyMagnificationChanged()
+    public void onFullScreenMagnificationChanged_fullScreenActivated_notifiesMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         final MagnificationConfig config = obtainMagnificationConfig(MODE_FULLSCREEN);
         mScreenMagnificationController.setScaleAndCenter(TEST_DISPLAY,
@@ -1641,30 +1661,30 @@ public class MagnificationControllerTest {
                 eq(INITIAL_SCREEN_MAGNIFICATION_REGION),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(config.getCenterX(), actualConfig.getCenterX(), 0);
-        assertEquals(config.getCenterY(), actualConfig.getCenterY(), 0);
-        assertEquals(config.getScale(), actualConfig.getScale(), 0);
+        assertThat(actualConfig.getCenterX()).isEqualTo(config.getCenterX());
+        assertThat(actualConfig.getCenterY()).isEqualTo(config.getCenterY());
+        assertThat(actualConfig.getScale()).isEqualTo(config.getScale());
 
-        verify(mMagnificationConnectionManager).onUserMagnificationScaleChanged(
+        verify(mMagnificationConnectionManager).onMagnificationScaleChanged(
                 /* userId= */ anyInt(), eq(TEST_DISPLAY), eq(config.getScale()));
     }
 
     @Test
-    public void onSourceBoundChanged_windowEnabled_notifyMagnificationChanged()
+    public void onSourceBoundChanged_windowActivated_notifiesMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         reset(mMagnificationConnectionManager);
 
         mMagnificationController.onSourceBoundsChanged(TEST_DISPLAY, TEST_RECT);
 
-        verify(mMagnificationConnectionManager).onUserMagnificationScaleChanged(
+        verify(mMagnificationConnectionManager).onMagnificationScaleChanged(
                 /* userId= */ anyInt(), eq(TEST_DISPLAY), eq(DEFAULT_SCALE));
     }
 
     @Test
-    public void transitionMagnificationMode_windowEnabled_notifyTargetMagnificationChanged()
+    public void transitionMagnificationMode_windowActivated_notifiesTargetMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN, mTransitionCallBack);
@@ -1677,13 +1697,13 @@ public class MagnificationControllerTest {
         verify(mService, times(2)).notifyMagnificationChanged(eq(TEST_DISPLAY), any(Region.class),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(MODE_FULLSCREEN, actualConfig.getMode(), 0);
+        assertThat(actualConfig.getMode()).isEqualTo(MODE_FULLSCREEN);
     }
 
     @Test
-    public void transitionConfigMode_windowEnabled_notifyTargetMagnificationChanged()
+    public void transitionConfigMode_windowActivated_notifiesTargetMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         final MagnificationConfig config = obtainMagnificationConfig(MODE_FULLSCREEN);
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
@@ -1697,15 +1717,15 @@ public class MagnificationControllerTest {
         verify(mService, times(2)).notifyMagnificationChanged(eq(TEST_DISPLAY), any(Region.class),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(config.getCenterX(), actualConfig.getCenterX(), 0);
-        assertEquals(config.getCenterY(), actualConfig.getCenterY(), 0);
-        assertEquals(config.getScale(), actualConfig.getScale(), 0);
+        assertThat(actualConfig.getCenterX()).isEqualTo(config.getCenterX());
+        assertThat(actualConfig.getCenterY()).isEqualTo(config.getCenterY());
+        assertThat(actualConfig.getScale()).isEqualTo(config.getScale());
     }
 
     @Test
-    public void transitionMagnificationMode_fullScreenEnabled_notifyTargetMagnificationChanged()
+    public void transitionMagnificationMode_fullScreenActivated_notifiesTargetMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW, mTransitionCallBack);
@@ -1721,13 +1741,13 @@ public class MagnificationControllerTest {
         verify(mService, times(2)).notifyMagnificationChanged(eq(TEST_DISPLAY), any(Region.class),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(MODE_WINDOW, actualConfig.getMode(), 0);
+        assertThat(actualConfig.getMode()).isEqualTo(MODE_WINDOW);
     }
 
     @Test
-    public void transitionConfigMode_fullScreenEnabled_notifyTargetMagnificationChanged()
+    public void transitionConfigMode_fullScreenActivated_notifiesTargetMagnificationChanged()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         final MagnificationConfig config = obtainMagnificationConfig(MODE_WINDOW);
         mMagnificationController.transitionMagnificationConfigMode(TEST_DISPLAY,
@@ -1741,50 +1761,78 @@ public class MagnificationControllerTest {
         verify(mService, times(2)).notifyMagnificationChanged(eq(TEST_DISPLAY), any(Region.class),
                 configCaptor.capture());
         final MagnificationConfig actualConfig = configCaptor.getValue();
-        assertEquals(config.getCenterX(), actualConfig.getCenterX(), 0);
-        assertEquals(config.getCenterY(), actualConfig.getCenterY(), 0);
-        assertEquals(config.getScale(), actualConfig.getScale(), 0);
+        assertThat(actualConfig.getCenterX()).isEqualTo(config.getCenterX());
+        assertThat(actualConfig.getCenterY()).isEqualTo(config.getCenterY());
+        assertThat(actualConfig.getScale()).isEqualTo(config.getScale());
     }
 
-
+    @DisableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
     @Test
-    public void onAccessibilityActionPerformed_magnifierEnabled_showMagnificationButton()
+    public void onAccessibilityActionPerformed_capabilityAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
+        clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onAccessibilityActionPerformed(TEST_DISPLAY);
 
-        // The first time is triggered when window mode is activated.
-        // The second time is triggered when accessibility action performed.
-        verify(mMagnificationConnectionManager, times(2)).showMagnificationButton(eq(TEST_DISPLAY),
+        verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
+    @DisableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
     @Test
-    public void onAccessibilityActionPerformed_capabilityNotAll_removeMagnificationButton()
+    public void onAccessibilityActionPerformed_capabilityNotAll_removesMagnificationButton()
             throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(
-                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
-        setMagnificationEnabled(MODE_WINDOW);
+        mMagnificationController.setMagnificationCapabilities(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
+        clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onAccessibilityActionPerformed(TEST_DISPLAY);
 
-        // The first time is triggered when window mode is activated.
-        // The second time is triggered when accessibility action performed.
-        verify(mMagnificationConnectionManager, times(2))
-                .removeMagnificationButton(eq(TEST_DISPLAY));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
-        // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
-    @Test public void activateWindowMagnification_triggerCallback() throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onAccessibilityActionPerformed_windowMode_buttonEnabled_showButton()
+            throws RemoteException {
+        mMagnificationController.setMagnificationCapabilities(MODE_WINDOW);
+        mMagnificationController.setMagnificationPanelButtonEnabled(true);
+        setModeAndActivateMagnification(MODE_WINDOW);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onAccessibilityActionPerformed(TEST_DISPLAY);
+
+        verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
+                eq(MODE_WINDOW));
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
+                eq(TEST_DISPLAY));
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onAccessibilityActionPerformed_windowMode_buttonDisabled_removeButton()
+            throws RemoteException {
+        mMagnificationController.setMagnificationCapabilities(MODE_WINDOW);
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+        setModeAndActivateMagnification(MODE_WINDOW);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onAccessibilityActionPerformed(TEST_DISPLAY);
+
+        verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
+    }
+
+    @Test
+    public void activateWindowMagnification_triggersCallback() throws RemoteException {
+        setModeAndActivateMagnification(MODE_WINDOW);
         verify(mMagnificationController).onWindowMagnificationActivationState(
                 eq(TEST_DISPLAY), eq(true));
     }
@@ -1792,7 +1840,7 @@ public class MagnificationControllerTest {
     @Test
     public void deactivateWindowMagnification_windowActivated_triggerCallbackAndLogUsage()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         mMagnificationConnectionManager.disableWindowMagnification(TEST_DISPLAY, /* clear= */ true);
 
         verify(mMagnificationController).onWindowMagnificationActivationState(
@@ -1809,18 +1857,6 @@ public class MagnificationControllerTest {
         verify(mScreenMagnificationController).setMagnificationFollowTypingEnabled(eq(false));
     }
 
-    @DisableFlags(com.android.server.accessibility.Flags
-            .FLAG_ENABLE_MAGNIFICATION_VIEWPORT_PRIORITIZATION)
-    @Test
-    public void setPreferenceMagnificationFollowKeyboardDisabled_setPrefEnabled_disableAll() {
-        mMagnificationController.setMagnificationFollowKeyboardEnabled(true);
-
-        verify(mMagnificationConnectionManager).setMagnificationFollowKeyboardEnabled(eq(true));
-        verify(mScreenMagnificationController).setMagnificationFollowKeyboardEnabled(eq(true));
-    }
-
-    @EnableFlags(com.android.server.accessibility.Flags
-            .FLAG_ENABLE_MAGNIFICATION_VIEWPORT_PRIORITIZATION)
     @Test
     public void setPreferenceMagnificationFollowKeyboardEnabled_setPrefDisabled_disableAll() {
         mMagnificationController.setMagnificationFollowKeyboardEnabled(false);
@@ -1856,7 +1892,7 @@ public class MagnificationControllerTest {
     @Test
     public void onRectangleOnScreenRequested_windowIsActivated_windowDispatchEvent()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         UiChangesForAccessibilityCallbacks callbacks = getUiChangesForAccessibilityCallbacks();
 
         callbacks.onRectangleOnScreenRequested(TEST_DISPLAY,
@@ -1961,51 +1997,60 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void getLastActivatedMode_switchMode_returnExpectedLastActivatedMode()
+    public void getLastActivatedMode_defaultMode_returnsDefaultMode() {
+        final int lastActivatedMode = mMagnificationController
+                .getLastMagnificationActivatedMode(TEST_DISPLAY);
+
+        assertThat(lastActivatedMode).isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+    }
+
+    @Test
+    public void getLastActivatedMode_switchMode_returnsExpectedLastActivatedMode()
             throws RemoteException {
-        activateMagnifier(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         final int lastActivatedMode = mMagnificationController
                 .getLastMagnificationActivatedMode(TEST_DISPLAY);
 
-        assertEquals(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW, lastActivatedMode);
+        assertThat(lastActivatedMode).isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
     }
 
     @Test
-    public void getLastActivatedMode_switchModeAtOtherDisplay_returnExpectedLastActivatedMode()
+    public void getLastActivatedMode_switchModeAtOtherDisplay_returnsExpectedLastActivatedMode()
             throws RemoteException {
-        activateMagnifier(TEST_DISPLAY, MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
-        activateMagnifier(TEST_DISPLAY + 1, MODE_FULLSCREEN, MAGNIFIED_CENTER_X,
+        activateMagnification(TEST_DISPLAY, MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(TEST_DISPLAY + 1, MODE_FULLSCREEN, MAGNIFIED_CENTER_X,
                 MAGNIFIED_CENTER_Y);
 
         final int lastActivatedMode = mMagnificationController
                 .getLastMagnificationActivatedMode(TEST_DISPLAY);
 
-        assertEquals(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW, lastActivatedMode);
+        assertThat(lastActivatedMode).isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
     }
 
     @Test
     public void getLastActivatedMode_otherDisplayIsActivated_defaultModeOnDefaultDisplay()
             throws RemoteException {
-        activateMagnifier(TEST_DISPLAY + 1, MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+        activateMagnification(
+                TEST_DISPLAY + 1, MODE_WINDOW, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
 
         int lastActivatedMode = mMagnificationController
                 .getLastMagnificationActivatedMode(TEST_DISPLAY);
 
-        assertEquals(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN, lastActivatedMode);
+        assertThat(lastActivatedMode).isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
     }
 
     @Test
     public void activateFullScreenMagnification_triggerCallback() throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         verify(mMagnificationController).onFullScreenMagnificationActivationState(
                 eq(TEST_DISPLAY), eq(true));
     }
 
     @Test
-    public void deactivateFullScreenMagnification_fullScreenEnabled_triggerCallbackAndLogUsage()
+    public void deactivateFullScreenMagnification_fullScreenActivated_triggersCallbackAndLogsUsage()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mScreenMagnificationController.reset(TEST_DISPLAY, /* animate= */ false);
 
         verify(mMagnificationController).onFullScreenMagnificationActivationState(
@@ -2017,7 +2062,7 @@ public class MagnificationControllerTest {
     @Test
     public void onFullScreenMagnificationActivationState_windowActivated_disableMagnification()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.onFullScreenMagnificationActivationState(TEST_DISPLAY, true);
 
@@ -2025,59 +2070,91 @@ public class MagnificationControllerTest {
                 .disableWindowMagnification(eq(TEST_DISPLAY), eq(false));
     }
 
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void setMagnificationPanelButtonEnabledFalse_fullScreenMode_removeMagnificationButton()
+            throws RemoteException {
+        mMagnificationController.setMagnificationCapabilities(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
+        mMagnificationController.onFullScreenMagnificationActivationState(TEST_DISPLAY, true);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+
+        verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void setMagnificationPanelButtonEnabledTrue_fullScreenMode_showMagnificationButton()
+            throws RemoteException {
+        mMagnificationController.setMagnificationCapabilities(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+        mMagnificationController.onFullScreenMagnificationActivationState(TEST_DISPLAY, true);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.setMagnificationPanelButtonEnabled(true);
+
+        verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
+                eq(MODE_FULLSCREEN));
+    }
+
     @Test
     public void onTouchInteractionStart_fullScreenAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_FULLSCREEN);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
     public void onTouchInteractionEnd_fullScreenAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTouchInteractionEnd(TEST_DISPLAY, MODE_FULLSCREEN);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
     public void onTouchInteractionStart_windowModeAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_WINDOW);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
     public void onTouchInteractionEnd_windowModeAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTouchInteractionEnd(TEST_DISPLAY, MODE_WINDOW);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
@@ -2086,7 +2163,7 @@ public class MagnificationControllerTest {
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_FULLSCREEN);
@@ -2096,8 +2173,9 @@ public class MagnificationControllerTest {
                 eq(MODE_FULLSCREEN));
     }
 
+    @DisableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
     @Test
-    public void onTouchInteractionStart_fullScreenMode_notShowMagnificationButton() {
+    public void onTouchInteractionStart_flagOff_fullScreenMode_notShowMagnificationButton() {
         mMagnificationController.setMagnificationCapabilities(
                 ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
         mScreenMagnificationController.setScaleAndCenter(
@@ -2107,8 +2185,89 @@ public class MagnificationControllerTest {
         mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_FULLSCREEN);
 
         verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
+
+    @DisableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onTouchInteractionStart_flagOff_windowMode_doesNothing() {
+        mMagnificationController.setMagnificationCapabilities(
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+        mMagnificationConnectionManager.enableWindowMagnification(TEST_DISPLAY, 2.0f, Float.NaN,
+                Float.NaN);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_WINDOW);
+
+        verify(mMagnificationConnectionManager, never()).showMagnificationButton(anyInt(),
+                anyInt());
+        verify(mMagnificationConnectionManager, never()).removeMagnificationButton(anyInt());
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onTouchInteractionStart_flagOn_fullScreenModeAndButtonDisabled_doNotShowButton() {
+        mMagnificationController.setMagnificationCapabilities(
+                ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+        mScreenMagnificationController.setScaleAndCenter(
+                TEST_DISPLAY, 2.0f, 0, 0, false, MAGNIFICATION_GESTURE_HANDLER_ID);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_FULLSCREEN);
+
+        verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onTouchInteractionStart_flagOn_fullScreenModeAndButtonEnabled_showsButton() {
+        mMagnificationController.setMagnificationCapabilities(
+                ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        mMagnificationController.setMagnificationPanelButtonEnabled(true);
+        mScreenMagnificationController.setScaleAndCenter(
+                TEST_DISPLAY, 2.0f, 0, 0, false, MAGNIFICATION_GESTURE_HANDLER_ID);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_FULLSCREEN);
+
+        verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
+                eq(MODE_FULLSCREEN));
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onTouchInteractionStart_flagOn_windowModeAndButtonDisabled_doNotShowButton() {
+        mMagnificationController.setMagnificationCapabilities(
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+        mMagnificationConnectionManager.enableWindowMagnification(TEST_DISPLAY, 2.0f, Float.NaN,
+                Float.NaN);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_WINDOW);
+
+        verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
+    }
+
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    @Test
+    public void onTouchInteractionStart_flagOn_windowModeAndButtonEnabled_showsButton() {
+        mMagnificationController.setMagnificationCapabilities(
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+        mMagnificationController.setMagnificationPanelButtonEnabled(true);
+        mMagnificationConnectionManager.enableWindowMagnification(TEST_DISPLAY, 2.0f, Float.NaN,
+                Float.NaN);
+        clearInvocations(mMagnificationConnectionManager);
+
+        mMagnificationController.onTouchInteractionStart(TEST_DISPLAY, MODE_WINDOW);
+
+        verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
+                eq(MODE_WINDOW));
+    }
+
 
     @Test
     public void onMouseMove_fullScreenMode_showMagnificationButton() {
@@ -2122,7 +2281,7 @@ public class MagnificationControllerTest {
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
@@ -2136,7 +2295,7 @@ public class MagnificationControllerTest {
 
         verify(mMagnificationConnectionManager, never()).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        verify(mMagnificationConnectionManager, times(1)).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, times(1)).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
@@ -2151,32 +2310,32 @@ public class MagnificationControllerTest {
     @Test
     public void onMouseMove_fullscreenAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         reset(mMagnificationConnectionManager);
         mMagnificationController.onMouseMove(TEST_DISPLAY, MODE_FULLSCREEN);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
     public void onMouseMove_windowModeAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         reset(mMagnificationConnectionManager);
         mMagnificationController.onMouseMove(TEST_DISPLAY, MODE_WINDOW);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
@@ -2184,7 +2343,7 @@ public class MagnificationControllerTest {
     public void onMouseMove_withThrottle_shouldRateLimit() throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         // The first call should go through and trigger a UI update.
@@ -2204,7 +2363,7 @@ public class MagnificationControllerTest {
     public void onMouseMove_withThrottle_shouldNotRateLimitAfterDelay() throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         // The first call should go through and trigger a UI update.
@@ -2225,7 +2384,7 @@ public class MagnificationControllerTest {
     public void onTemporaryModeStart_fullscreenAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTemporaryModeStart(TEST_DISPLAY, MODE_FULLSCREEN);
@@ -2239,7 +2398,7 @@ public class MagnificationControllerTest {
     public void onTemporaryModeStart_fullscreenAndCapabilitiesAll_notShowMagnificationButton()
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTemporaryModeStart(TEST_DISPLAY, MODE_FULLSCREEN);
@@ -2249,24 +2408,23 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void onTemporaryModeStart_fullscreenAndCapabilitiesAll_notRemovedSettingsPanel()
+    public void onTemporaryModeStart_fullscreenAndCapabilitiesAll_notRemovedMagnificationPanel()
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTemporaryModeStart(TEST_DISPLAY, MODE_FULLSCREEN);
 
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
-
 
     @Test
     public void onTemporaryModeEnd_fullscreenAndCapabilitiesAll_showMagnificationButton()
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTemporaryModeEnd(TEST_DISPLAY, MODE_FULLSCREEN);
@@ -2276,87 +2434,15 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void onTemporaryModeEnd_fullscreenAndCapabilitiesAll_notRemovedSettingsPanel()
+    public void onTemporaryModeEnd_fullscreenAndCapabilitiesAll_notRemovedMagnificationPanel()
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         mMagnificationController.onTemporaryModeEnd(TEST_DISPLAY, MODE_FULLSCREEN);
 
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
-                eq(TEST_DISPLAY));
-    }
-
-    @DisableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_HIDE_SETTINGS_BUTTON_IN_TEMPORARY_MODE)
-    @Test
-    public void onShortcutTriggerArmed_fullscreenAndCapabilitiesAll_showMagnificationButton()
-            throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
-        clearInvocations(mMagnificationConnectionManager);
-
-        mMagnificationController.onShortcutTriggerChanged(TEST_DISPLAY, MODE_FULLSCREEN,
-                /* isShortcutTrigger= */ true);
-
-        verify(mMagnificationConnectionManager).showMagnificationButton(
-                eq(TEST_DISPLAY), eq(MODE_FULLSCREEN));
-    }
-
-    @EnableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_HIDE_SETTINGS_BUTTON_IN_TEMPORARY_MODE)
-    @Test
-    public void onShortcutTriggerArmed_fullscreenAndCapabilitiesAll_notShowMagnificationButton()
-            throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
-        clearInvocations(mMagnificationConnectionManager);
-
-        mMagnificationController.onShortcutTriggerChanged(TEST_DISPLAY, MODE_FULLSCREEN,
-                /* isShortcutTrigger= */ true);
-
-        verify(mMagnificationConnectionManager, never()).showMagnificationButton(
-                eq(TEST_DISPLAY), eq(MODE_FULLSCREEN));
-    }
-
-    @Test
-    public void onShortcutTriggerArmed_fullscreenAndCapabilitiesAll_notRemovedSettingsPanel()
-            throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
-        clearInvocations(mMagnificationConnectionManager);
-
-        mMagnificationController.onShortcutTriggerChanged(TEST_DISPLAY, MODE_FULLSCREEN,
-                /* isShortcutTrigger= */ true);
-
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
-                eq(TEST_DISPLAY));
-    }
-
-    @Test
-    public void onShortcutTriggerDisarmed_fullscreenAndCapabilitiesAll_showMagnificationButton()
-            throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
-        clearInvocations(mMagnificationConnectionManager);
-
-        mMagnificationController.onShortcutTriggerChanged(TEST_DISPLAY, MODE_FULLSCREEN,
-                /* isShortcutTrigger= */ false);
-
-        verify(mMagnificationConnectionManager).showMagnificationButton(
-                eq(TEST_DISPLAY), eq(MODE_FULLSCREEN));
-    }
-
-    @Test
-    public void onShortcutTriggerDisarmed_fullscreenAndCapabilitiesAll_notRemovedSettingsPanel()
-            throws RemoteException {
-        mMagnificationController.setMagnificationCapabilities(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
-        clearInvocations(mMagnificationConnectionManager);
-
-        mMagnificationController.onShortcutTriggerChanged(TEST_DISPLAY, MODE_FULLSCREEN,
-                /* isShortcutTrigger= */ false);
-
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
@@ -2364,7 +2450,7 @@ public class MagnificationControllerTest {
     public void onTouchEvent_shouldRateLimit() throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         // The first call should go through and trigger a UI update.
@@ -2384,7 +2470,7 @@ public class MagnificationControllerTest {
             throws RemoteException {
         mMagnificationController.setMagnificationCapabilities(
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         clearInvocations(mMagnificationConnectionManager);
 
         // The first call should go through and trigger a UI update.
@@ -2401,22 +2487,22 @@ public class MagnificationControllerTest {
     }
 
     @Test
-    public void enableWindowMode_showMagnificationButton()
+    public void enableWindowMode_showsMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         verify(mMagnificationConnectionManager).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
-    public void onFullScreenActivated_fullscreenEnabledAndCapabilitiesAll_showMagnificationButton()
+    public void onFullScreenActivated_capabilitiesAll_showsMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.onFullScreenMagnificationActivationState(TEST_DISPLAY, true);
 
@@ -2425,38 +2511,37 @@ public class MagnificationControllerTest {
         // The third time is triggered when fullscreen mode activation state is updated.
         verify(mMagnificationConnectionManager, times(3)).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
-        // Never call removeMagnificationSettingsPanel if it is allowed to show the settings panel
+        // Never call removeMagnificationPanel if it is allowed to show the magnification panel
         // in current capability and mode, and the magnification is activated.
-        verify(mMagnificationConnectionManager, never()).removeMagnificationSettingsPanel(
+        verify(mMagnificationConnectionManager, never()).removeMagnificationPanel(
                 eq(TEST_DISPLAY));
     }
 
     @Test
-    public void disableWindowMode_windowEnabled_removeMagnificationButtonAndSettingsPanel()
+    public void disableWindowMode_windowActivated_removesButtonAndPanel()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationConnectionManager.disableWindowMagnification(TEST_DISPLAY, false);
 
         verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
-    public void
-            onFullScreenDeactivated_fullScreenEnabled_removeMagnificationButtonAneSettingsPanel()
+    public void onFullScreenDeactivated_fullScreenActivated_removesButtonAndPanel()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mScreenMagnificationController.reset(TEST_DISPLAY, /* animate= */ true);
 
         verify(mMagnificationConnectionManager).removeMagnificationButton(eq(TEST_DISPLAY));
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
-    public void transitionToFullScreenMode_windowEnabled_showMagnificationButton()
+    public void transitionToFullScreenMode_windowActivated_showsMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_FULLSCREEN, mTransitionCallBack);
@@ -2468,13 +2553,13 @@ public class MagnificationControllerTest {
         verify(mMagnificationConnectionManager, times(3)).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_FULLSCREEN));
         // It is triggered when the disable-magnification callback is triggered.
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
-    public void transitionToWindow_fullScreenEnabled_showMagnificationButton()
+    public void transitionToWindow_fullScreenActivated_showsMagnificationButton()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
 
         mMagnificationController.transitionMagnificationModeLocked(TEST_DISPLAY,
                 MODE_WINDOW, mTransitionCallBack);
@@ -2489,26 +2574,26 @@ public class MagnificationControllerTest {
         verify(mMagnificationConnectionManager, times(2)).showMagnificationButton(eq(TEST_DISPLAY),
                 eq(MODE_WINDOW));
         // It is triggered when the disable-magnification callback is triggered.
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
-    public void disableWindowMode_windowEnabled_removeMagnificationSettingsPanel()
+    public void disableWindowMode_windowActivated_removesMagnificationPanel()
             throws RemoteException {
-        setMagnificationEnabled(MODE_WINDOW);
+        setModeAndActivateMagnification(MODE_WINDOW);
 
         mMagnificationConnectionManager.disableWindowMagnification(TEST_DISPLAY, false);
 
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
-    public void onFullScreenDeactivated_fullScreenEnabled_removeMagnificationSettingsPanel()
+    public void onFullScreenDeactivated_fullScreenActivated_removesMagnificationPanel()
             throws RemoteException {
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mScreenMagnificationController.reset(TEST_DISPLAY, /* animate= */ true);
 
-        verify(mMagnificationConnectionManager).removeMagnificationSettingsPanel(eq(TEST_DISPLAY));
+        verify(mMagnificationConnectionManager).removeMagnificationPanel(eq(TEST_DISPLAY));
     }
 
     @Test
@@ -2607,24 +2692,25 @@ public class MagnificationControllerTest {
         verify(mMagnificationConnectionManager, never()).setScale(anyInt(), anyFloat());
     }
 
-    private void setMagnificationEnabled(int mode) throws RemoteException {
-        setMagnificationEnabled(mode, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
+    private void setModeAndActivateMagnification(int mode) throws RemoteException {
+        setModeAndActivateMagnification(mode, MAGNIFIED_CENTER_X, MAGNIFIED_CENTER_Y);
     }
 
-    private void setMagnificationEnabled(int mode, float centerX, float centerY)
+    private void setModeAndActivateMagnification(int mode, float centerX, float centerY)
             throws RemoteException {
         setMagnificationModeSettings(mode);
-        activateMagnifier(mode, centerX, centerY);
+        activateMagnification(mode, centerX, centerY);
     }
 
-    private void activateMagnifier(int mode, float centerX, float centerY) throws RemoteException {
-        activateMagnifier(TEST_DISPLAY, mode, centerX, centerY);
-    }
-
-    private void activateMagnifier(int displayId, int mode, float centerX, float centerY)
+    private void activateMagnification(int mode, float centerX, float centerY)
             throws RemoteException {
-        final boolean windowMagnifying = mMagnificationConnectionManager.isWindowMagnifierEnabled(
-                displayId);
+        activateMagnification(TEST_DISPLAY, mode, centerX, centerY);
+    }
+
+    private void activateMagnification(int displayId, int mode, float centerX, float centerY)
+            throws RemoteException {
+        final boolean windowMagnifying = mMagnificationConnectionManager
+                .isWindowMagnificationEnabled(displayId);
         if (windowMagnifying) {
             mMagnificationConnectionManager.disableWindowMagnification(displayId, false);
             mMockConnection.invokeCallbacks();
@@ -2736,7 +2822,7 @@ public class MagnificationControllerTest {
         // Move right.
         mMagnificationController.onPanMagnificationStart(TEST_DISPLAY,
                 MagnificationController.PAN_DIRECTION_RIGHT);
-        verify(mMockConnection.getConnection()).moveWindowMagnifier(eq(TEST_DISPLAY),
+        verify(mMockConnection.getConnection()).moveWindowMagnification(eq(TEST_DISPLAY),
                 floatThat(step -> Math.abs(step - expectedStep) < 0.0001), eq(0.0f));
         mMagnificationController.onPanMagnificationStop(
                 MagnificationController.PAN_DIRECTION_RIGHT);
@@ -2744,7 +2830,7 @@ public class MagnificationControllerTest {
         // Move left.
         mMagnificationController.onPanMagnificationStart(TEST_DISPLAY,
                 MagnificationController.PAN_DIRECTION_LEFT);
-        verify(mMockConnection.getConnection()).moveWindowMagnifier(eq(TEST_DISPLAY),
+        verify(mMockConnection.getConnection()).moveWindowMagnification(eq(TEST_DISPLAY),
                 floatThat(step -> Math.abs(expectedStep - step) < 0.0001), eq(0.0f));
         mMagnificationController.onPanMagnificationStop(
                 MagnificationController.PAN_DIRECTION_LEFT);
@@ -2752,7 +2838,7 @@ public class MagnificationControllerTest {
         // Move down.
         mMagnificationController.onPanMagnificationStart(TEST_DISPLAY,
                 MagnificationController.PAN_DIRECTION_DOWN);
-        verify(mMockConnection.getConnection()).moveWindowMagnifier(eq(TEST_DISPLAY),
+        verify(mMockConnection.getConnection()).moveWindowMagnification(eq(TEST_DISPLAY),
                 eq(0.0f), floatThat(step -> Math.abs(expectedStep - step) < 0.0001));
         mMagnificationController.onPanMagnificationStop(
                 MagnificationController.PAN_DIRECTION_DOWN);
@@ -2760,7 +2846,7 @@ public class MagnificationControllerTest {
         // Move up.
         mMagnificationController.onPanMagnificationStart(TEST_DISPLAY,
                 MagnificationController.PAN_DIRECTION_UP);
-        verify(mMockConnection.getConnection()).moveWindowMagnifier(eq(TEST_DISPLAY),
+        verify(mMockConnection.getConnection()).moveWindowMagnification(eq(TEST_DISPLAY),
                 eq(0.0f), floatThat(step -> Math.abs(expectedStep - step) < 0.0001));
         mMagnificationController.onPanMagnificationStop(
                 MagnificationController.PAN_DIRECTION_UP);
@@ -2772,7 +2858,7 @@ public class MagnificationControllerTest {
         expect.that(timeoutMs).isEqualTo(
                 mMagnificationController.getInitialKeyboardRepeatIntervalMs());
 
-        setMagnificationEnabled(MODE_FULLSCREEN);
+        setModeAndActivateMagnification(MODE_FULLSCREEN);
         mMagnificationController.onPerformScaleAction(TEST_DISPLAY, 8.0f, false);
         reset(mScreenMagnificationController);
 
@@ -2834,6 +2920,79 @@ public class MagnificationControllerTest {
         newCenterY = mScreenMagnificationController.getCenterY(TEST_DISPLAY);
         expect.that(newCenterX).isEqualTo(currentCenterX);
         expect.that(newCenterY).isEqualTo(currentCenterY);
+    }
+
+    @Test
+    public void setCursorFollowingMode_returnExpectedCursorFollowingMode() {
+        // by default is continuous mode
+        assertThat(mMagnificationController.getMagnificationCursorFollowingMode())
+                .isEqualTo(
+                        Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CONTINUOUS
+                );
+
+        mMagnificationController.setMagnificationCursorFollowingMode(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CENTER);
+        assertThat(mMagnificationController.getMagnificationCursorFollowingMode())
+                .isEqualTo(
+                        Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CENTER);
+
+        mMagnificationController.setMagnificationCursorFollowingMode(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_EDGE);
+        assertThat(mMagnificationController.getMagnificationCursorFollowingMode())
+                .isEqualTo(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_EDGE);
+    }
+
+    @Test
+    public void setMagnificationFollowTypingEnabled_defaultTrueAndThenDisable_returnFalse() {
+        assertThat(mMagnificationController.isMagnificationFollowTypingEnabled()).isTrue();
+
+        mMagnificationController.setMagnificationFollowTypingEnabled(false);
+
+        assertThat(mMagnificationController.isMagnificationFollowTypingEnabled()).isFalse();
+    }
+
+    @Test
+    public void setMagnificationFollowKeyboardEnabled_defaultTrueAndThenDisable_returnFalse() {
+        assertThat(mMagnificationController.isMagnificationFollowKeyboardEnabled()).isTrue();
+
+        mMagnificationController.setMagnificationFollowKeyboardEnabled(false);
+
+        assertThat(mMagnificationController.isMagnificationFollowKeyboardEnabled()).isFalse();
+    }
+
+    @Test
+    public void setAlwaysOnMagnificationEnabled_defaultFalseAndSetTrue_returnTrue() {
+        assertThat(mMagnificationController.isAlwaysOnMagnificationEnabled()).isFalse();
+
+        mMagnificationController.setAlwaysOnMagnificationEnabled(true);
+
+        assertThat(mMagnificationController.isAlwaysOnMagnificationEnabled()).isTrue();
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    public void setMagnificationPanelButtonEnabled_defaultTrueAndSetFalse_returnFalse() {
+        assertThat(mMagnificationController.isMagnificationPanelButtonEnabled()).isTrue();
+
+        mMagnificationController.setMagnificationPanelButtonEnabled(false);
+
+        assertThat(mMagnificationController.isMagnificationPanelButtonEnabled()).isFalse();
+    }
+
+    @Test
+    public void dump_dumpsAllMagnificationPreferences() {
+        java.io.StringWriter stringWriter = new java.io.StringWriter();
+        java.io.PrintWriter printWriter = new java.io.PrintWriter(stringWriter);
+
+        mMagnificationController.dump(printWriter);
+        printWriter.flush();
+        String dumpStr = stringWriter.toString();
+
+        assertThat(dumpStr).contains("magnificationCursorFollowingMode");
+        assertThat(dumpStr).contains("magnificationFollowTypingEnabled");
+        assertThat(dumpStr).contains("magnificationFollowKeyboardEnabled");
+        assertThat(dumpStr).contains("alwaysOnMagnificationEnabled");
+        assertThat(dumpStr).contains("magnificationPanelButtonEnabled");
     }
 
     private void advanceTime(long timeMs) {
@@ -2913,6 +3072,20 @@ public class MagnificationControllerTest {
         public void onImeWindowVisibilityChanged(int displayId, boolean shown) {
             if (mCallback != null) {
                 mCallback.onImeWindowVisibilityChanged(displayId, shown);
+            }
+        }
+
+        @Override
+        public void onImeRegionChanged(int displayId, @NonNull Region imeRegion) {
+            if (mCallback != null) {
+                mCallback.onImeRegionChanged(displayId, imeRegion);
+            }
+        }
+
+        @Override
+        public void onNavBarPanelRegionChanged(int displayId, @NonNull Region navBarRegion) {
+            if (mCallback != null) {
+                mCallback.onNavBarPanelRegionChanged(displayId, navBarRegion);
             }
         }
 

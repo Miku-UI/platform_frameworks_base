@@ -60,7 +60,6 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyDisplayInfo;
 import android.telephony.TelephonyManager;
-import android.telephony.satellite.SatelliteManager;
 import android.testing.TestableContext;
 import android.testing.TestableLooper;
 import android.testing.TestableResources;
@@ -112,7 +111,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -131,9 +129,15 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
 
     private static final UserInfo FIRST_USER = new UserInfo(10, "user 1", UserInfo.FLAG_FULL);
     private static final UserInfo SECOND_USER = new UserInfo(11, "user 2", UserInfo.FLAG_FULL);
+    private static final UserInfo PROFILE_USER = new UserInfo(12, "user 3", UserInfo.FLAG_PROFILE);
     private static final UserInfo GUEST_USER = new UserInfo(20, "guest user", UserInfo.FLAG_GUEST);
     private static final UserInfo HEADLESS_SYSTEM_USER =
-            new UserInfo(UserHandle.USER_SYSTEM, "headless system user", UserInfo.FLAG_FULL);
+            new UserInfo(
+                    UserHandle.USER_SYSTEM,
+                    "headless system user",
+                    "icon path",
+                    UserInfo.FLAG_SYSTEM,
+                    UserManager.USER_TYPE_SYSTEM_HEADLESS);
 
     private final KosmosJavaAdapter mKosmos = new KosmosJavaAdapter(this);
 
@@ -141,8 +145,6 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
     private WifiManager mWifiManager;
     @Mock
     private ConnectivityManager mConnectivityManager;
-    @Mock
-    private Optional<SatelliteManager> mSatelliteManager;
     @Mock
     private Network mNetwork;
     @Mock
@@ -223,6 +225,8 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
 
     private Configuration mConfig;
 
+    private ConnectivityManager.NetworkCallback mNetworkCallback;
+
     @Before
     public void setUp() {
         mStaticMockSession = mockitoSession()
@@ -231,6 +235,17 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
                 .strictness(Strictness.LENIENT)
                 .startMocking();
         MockitoAnnotations.initMocks(this);
+        mUserRepository.setUserInfos(List.of(FIRST_USER));
+        mUserRepository.setSelectedUserInfoBlocking(FIRST_USER);
+        mKosmos.getTestScope().getTestScheduler().runCurrent();
+        when(mHandler.post(any(Runnable.class))).thenAnswer(invocation -> {
+            ((Runnable) invocation.getArgument(0)).run();
+            return true;
+        });
+        when(mWorkerHandler.post(any(Runnable.class))).thenAnswer(invocation -> {
+            ((Runnable) invocation.getArgument(0)).run();
+            return true;
+        });
         mShadeTestableResources = mShadeContext.getOrCreateTestableResources();
         mTestableResources = mContext.getOrCreateTestableResources();
         mKosmos.getShadeDialogContextInteractor().setContextOverride(mShadeContext);
@@ -250,6 +265,7 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
         when(mAccessPointController.getMergedCarrierEntry()).thenReturn(mMergedCarrierEntry);
         when(mSubscriptionManager.getActiveSubscriptionIdList()).thenReturn(new int[]{SUB_ID});
         when(SubscriptionManager.getDefaultDataSubscriptionId()).thenReturn(SUB_ID);
+        when(SubscriptionManager.isUsableSubscriptionId(anyInt())).thenCallRealMethod();
         SubscriptionInfo info = mock(SubscriptionInfo.class);
         when(mSubscriptionManager.getActiveSubscriptionInfo(SUB_ID)).thenReturn(info);
         when(mToastFactory.createToast(any(), any(), anyString(), anyString(), anyInt(), anyInt()))
@@ -262,7 +278,7 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
         mInternetDetailsContentController = new InternetDetailsContentController(mContext,
                 mock(UiEventLogger.class), mock(ActivityStarter.class), mAccessPointController,
                 mSubscriptionManager, mTelephonyManager, mWifiManager,
-                mConnectivityManager, mSatelliteManager, mHandler, mExecutor, mBroadcastDispatcher,
+                mConnectivityManager, mHandler, mExecutor, mBroadcastDispatcher,
                 mock(KeyguardUpdateMonitor.class), mGlobalSettings, mKeyguardStateController,
                 mWindowManager, mToastFactory, mWorkerHandler, mCarrierConfigTracker,
             mLocationController, mDialogTransitionAnimator, mWifiStateWorker, mFlags,
@@ -281,6 +297,7 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
         Configuration c2 = new Configuration(mConfig);
         c2.setLocale(Locale.US);
         mContext.getResources().updateConfiguration(c2, null);
+
     }
 
     @After
@@ -472,6 +489,30 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
     }
 
     @Test
+    public void getSubtitleText_hsuWifiOn_flagOff_returnUnlockToViewNetworks() {
+        mSetFlagsRule.disableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+        fakeAirplaneModeEnabled(false);
+        when(mWifiStateWorker.isWifiEnabled()).thenReturn(true);
+
+        assertThat(spyController.getSubtitleText(false).toString())
+                .isEqualTo(getResourcesString("unlock_to_view_networks"));
+    }
+
+    @Test
+    public void getSubtitleText_hsuWifiOn_flagOn_returnTapToConnect() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+        fakeAirplaneModeEnabled(false);
+        when(mWifiStateWorker.isWifiEnabled()).thenReturn(true);
+
+        assertThat(spyController.getSubtitleText(false).toString())
+                .isEqualTo(getResourcesString("tap_a_network_to_connect"));
+    }
+
+    @Test
     public void getSubtitleText_withNoService_returnNoNetworksAvailable() {
         mFlags.set(Flags.QS_SECONDARY_DATA_SUB_INFO, true);
         InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
@@ -613,6 +654,124 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
     }
 
     @Test
+    public void canHsuForgetNetwork_hsu_canForget_returnsTrue() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        WifiConfiguration config = mock(WifiConfiguration.class);
+        when(config.getCreatorUserId()).thenReturn(UserHandle.USER_SYSTEM);
+        when(mWifiEntry1.canForget()).thenReturn(true);
+        when(mWifiEntry1.isManaged()).thenReturn(false);
+        when(mWifiEntry1.getWifiConfiguration()).thenReturn(config);
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isTrue();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_notHsu_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(false).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_flagOff_returnsFalse() {
+        mSetFlagsRule.disableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_isManaged_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        WifiConfiguration config = mock(WifiConfiguration.class);
+        when(config.getCreatorUserId()).thenReturn(UserHandle.USER_SYSTEM);
+        when(mWifiEntry1.canForget()).thenReturn(true);
+        when(mWifiEntry1.isManaged()).thenReturn(true);
+        when(mWifiEntry1.getWifiConfiguration()).thenReturn(config);
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_creatorNotSystem_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        WifiConfiguration config = mock(WifiConfiguration.class);
+        when(config.getCreatorUserId()).thenReturn(10);
+        when(mWifiEntry1.canForget()).thenReturn(true);
+        when(mWifiEntry1.isManaged()).thenReturn(false);
+        when(mWifiEntry1.getWifiConfiguration()).thenReturn(config);
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void forget_canForget_callsWifiEntryForget() {
+        when(mWifiEntry1.canForget()).thenReturn(true);
+
+        mInternetDetailsContentController.forget(mWifiEntry1);
+
+        verify(mWifiEntry1).forget(null);
+    }
+
+    @Test
+    public void forget_cannotForget_doesNothing() {
+        when(mWifiEntry1.canForget()).thenReturn(false);
+
+        mInternetDetailsContentController.forget(mWifiEntry1);
+
+        verify(mWifiEntry1, never()).forget(any());
+    }
+
+    @Test
+    public void canHsuForgetNetwork_nullWifiEntry_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.canHsuForgetNetwork(null)).isFalse();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_cannotForget_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        when(mWifiEntry1.canForget()).thenReturn(false);
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void canHsuForgetNetwork_nullConfig_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        when(mWifiEntry1.canForget()).thenReturn(true);
+        when(mWifiEntry1.isManaged()).thenReturn(false);
+        when(mWifiEntry1.getWifiConfiguration()).thenReturn(null);
+
+        assertThat(spyController.canHsuForgetNetwork(mWifiEntry1)).isFalse();
+    }
+
+    @Test
+    public void forget_nullWifiEntry_doesNothing() {
+        mInternetDetailsContentController.forget(null);
+    }
+
+    @Test
     public void isDeviceLocked_keyguardIsUnlocked_returnFalse() {
         when(mKeyguardStateController.isUnlocked()).thenReturn(true);
 
@@ -624,6 +783,33 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
         when(mKeyguardStateController.isUnlocked()).thenReturn(false);
 
         assertThat(mInternetDetailsContentController.isDeviceLocked()).isTrue();
+    }
+
+    @Test
+    public void isHsuCommercial_hsu_commercialNetworkingOn_returnsTrue() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.isHsuCommercial()).isTrue();
+    }
+
+    @Test
+    public void isHsuCommercial_hsu_commercialNetworkingOff_returnsFalse() {
+        mSetFlagsRule.disableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(true).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.isHsuCommercial()).isFalse();
+    }
+
+    @Test
+    public void isHsuCommercial_notHsu_returnsFalse() {
+        mSetFlagsRule.enableFlags(com.android.systemui.Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING);
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        doReturn(false).when(spyController).isHeadlessSystemUser();
+
+        assertThat(spyController.isHsuCommercial()).isFalse();
     }
 
     @Test
@@ -1121,6 +1307,37 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
     }
 
     @Test
+    public void getMobileNetworkSummary_nullConfig_doesNotCrash() {
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        spyController.mConfig = null;
+        doReturn(true).when(spyController).isMobileDataEnabled();
+        doReturn(true).when(spyController).activeNetworkIsCellular();
+        doReturn(SUB_ID).when(spyController).getActiveDataSubId();
+
+        String summary = spyController.getMobileNetworkSummary(SUB_ID);
+
+        assertThat(summary).contains(mContext.getString(R.string.mobile_data_connection_active));
+    }
+
+    @Test
+    public void getMobileNetworkSummary_carrierActive_nullConfig_returnsMergedWifi() {
+        Resources res = mock(Resources.class);
+        doReturn("W+").when(res).getString(anyInt());
+        when(SubscriptionManager.getResourcesForSubId(any(), eq(SUB_ID))).thenReturn(res);
+
+        InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
+        spyController.mConfig = null;
+        doReturn(true).when(spyController).isCarrierNetworkActive();
+        doReturn(true).when(spyController).isMobileDataEnabled();
+        doReturn(SUB_ID).when(spyController).getActiveDataSubId();
+
+        String summary = spyController.getMobileNetworkSummary(SUB_ID);
+
+        assertThat(summary).contains(mContext.getString(R.string.mobile_data_connection_active));
+        assertThat(summary).contains("W+");
+    }
+
+    @Test
     public void launchMobileNetworkSettings_validSubId() {
         mFlags.set(Flags.QS_SECONDARY_DATA_SUB_INFO, true);
         InternetDetailsContentController spyController = spy(mInternetDetailsContentController);
@@ -1281,8 +1498,8 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
     }
 
     @Test
-    public void getConfiguratorQrCodeGeneratorIntentOrNull_singleUser_wifiShareable() {
-        List<UserInfo> userInfos = List.of(FIRST_USER);
+    public void getConfiguratorQrCodeGeneratorIntentOrNull_singleNonProfileUser_wifiShareable() {
+        List<UserInfo> userInfos = List.of(FIRST_USER, PROFILE_USER);
         mUserRepository.setUserInfos(userInfos);
         mUserRepository.setSelectedUserInfoBlocking(FIRST_USER);
         mKosmos.getTestScope().getTestScheduler().runCurrent();
@@ -1297,7 +1514,7 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
 
     @Test
     public void getConfiguratorQrCodeGeneratorIntentOrNull_ownedNetwork_wifiShareable() {
-        List<UserInfo> userInfos = List.of(FIRST_USER, SECOND_USER);
+        List<UserInfo> userInfos = List.of(HEADLESS_SYSTEM_USER, FIRST_USER);
         mUserRepository.setUserInfos(userInfos);
         mUserRepository.setSelectedUserInfoBlocking(FIRST_USER);
         when(mWifiConfiguration.getCreatorUserId()).thenReturn(FIRST_USER.id);
@@ -1337,6 +1554,8 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
                 SUB_ID)).isNotNull();
         assertThat(mInternetDetailsContentController.mCallback).isNotNull();
 
+        SubscriptionManager.OnSubscriptionsChangedListener listener =
+                mInternetDetailsContentController.mOnSubscriptionsChangedListener;
         mInternetDetailsContentController.onStop();
 
         verify(mTelephonyManager).unregisterTelephonyCallback(any(TelephonyCallback.class));
@@ -1344,11 +1563,9 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
                 mInternetDetailsContentController.mSubIdTelephonyDisplayInfoMap.isEmpty()).isTrue();
         assertThat(mInternetDetailsContentController.mSubIdTelephonyManagerMap.isEmpty()).isTrue();
         assertThat(mInternetDetailsContentController.mSubIdTelephonyCallbackMap.isEmpty()).isTrue();
-        verify(mSubscriptionManager).removeOnSubscriptionsChangedListener(
-                mInternetDetailsContentController
-                        .mOnSubscriptionsChangedListener);
+        verify(mSubscriptionManager).removeOnSubscriptionsChangedListener(listener);
         verify(mAccessPointController).removeAccessPointCallback(mInternetDetailsContentController);
-        verify(mConnectivityManager).unregisterNetworkCallback(
+        verify(mConnectivityManager, times(2)).unregisterNetworkCallback(
                 any(ConnectivityManager.NetworkCallback.class));
         assertThat(mInternetDetailsContentController.mCallback).isNull();
     }
@@ -1410,6 +1627,48 @@ public class InternetDetailsContentControllerTest extends SysuiTestCase {
         mInternetDetailsContentController.mOnSubscriptionsChangedListener.onSubscriptionsChanged();
 
         assertTrue(mInternetDetailsContentController.hasActiveSubIdOnDds());
+    }
+
+    @Test
+    public void launchSignIn_executeRunnableAndDismissDialog() {
+        mInternetDetailsContentController.launchSignIn(mConnectedEntry);
+
+        verify(mInternetDialogCallback).dismissDialog();
+        verify(mActivityStarter).executeRunnableDismissingKeyguard(any(), any(), eq(true),
+                eq(false), eq(false));
+    }
+
+    @Test
+    public void onCapabilitiesChanged_satelliteNetworkConnected_sendCallback() {
+        ArgumentCaptor<ConnectivityManager.NetworkCallback> captor =
+                ArgumentCaptor.forClass(ConnectivityManager.NetworkCallback.class);
+        verify(mConnectivityManager)
+                .registerBestMatchingNetworkCallback(any(), captor.capture(), eq(mHandler));
+        mNetworkCallback = captor.getValue();
+        NetworkCapabilities caps = mock(NetworkCapabilities.class);
+        when(caps.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)).thenReturn(true);
+
+        mNetworkCallback.onCapabilitiesChanged(mNetwork, caps);
+
+        verify(mInternetDialogCallback).onSatelliteNetworkStateChanged(
+                InternetDetailsContentController.SATELLITE_CONNECTED);
+    }
+
+    @Test
+    public void onCapabilitiesChanged_satelliteNetworkLost_sendCallback() {
+        ArgumentCaptor<ConnectivityManager.NetworkCallback> captor =
+                ArgumentCaptor.forClass(ConnectivityManager.NetworkCallback.class);
+        verify(mConnectivityManager)
+                .registerBestMatchingNetworkCallback(any(), captor.capture(), eq(mHandler));
+        mNetworkCallback = captor.getValue();
+        NetworkCapabilities caps = mock(NetworkCapabilities.class);
+        when(caps.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE)).thenReturn(true);
+
+        mNetworkCallback.onCapabilitiesChanged(mNetwork, caps);
+        mNetworkCallback.onLost(mNetwork);
+
+        verify(mInternetDialogCallback).onSatelliteNetworkStateChanged(
+                InternetDetailsContentController.SATELLITE_NOT_STARTED);
     }
 
     private String getResourcesString(String name) {

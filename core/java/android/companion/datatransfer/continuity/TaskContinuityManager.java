@@ -17,6 +17,7 @@
 package android.companion.datatransfer.continuity;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -39,8 +40,6 @@ import java.util.concurrent.Executor;
  * synchronizing lists of open tasks between a user's devices, as well as requesting to hand off a
  * task from one device to another. Handing a task off to a device will resume the application on
  * the receiving device, preserving the state of the task.
- *
- * @hide
  */
 @FlaggedApi(android.companion.Flags.FLAG_TASK_CONTINUITY)
 @SystemService(Context.TASK_CONTINUITY_SERVICE)
@@ -54,7 +53,7 @@ public class TaskContinuityManager {
     private final ArrayMap<HandoffFeatureStateListener, HandoffFeatureStateListenerHolder>
             mHandoffFeatureStateListenerHolders = new ArrayMap<>();
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"HANDOFF_AVAILABILITY_STATUS"},
             value = {
@@ -86,7 +85,7 @@ public class TaskContinuityManager {
      */
     public static final int HANDOFF_AVAILABILITY_STATUS_UNSUPPORTED_HARDWARE = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"HANDOFF_REQUEST_RESULT"},
             value = {
@@ -141,7 +140,7 @@ public class TaskContinuityManager {
     /** Indicates a request for handoff failed because handoff is disabled on the current device. */
     public static final int HANDOFF_REQUEST_RESULT_FAILURE_HANDOFF_DISABLED = 7;
 
-    /** @hide */
+    @Hide
     public TaskContinuityManager(
             @NonNull Context context, @NonNull ITaskContinuityManager service) {
 

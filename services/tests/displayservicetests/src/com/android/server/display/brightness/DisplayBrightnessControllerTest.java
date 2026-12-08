@@ -39,6 +39,8 @@ import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
 import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.PowerManager;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.view.Display;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -54,11 +56,13 @@ import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
 import com.android.server.display.brightness.strategy.OffloadBrightnessStrategy;
 import com.android.server.display.brightness.strategy.OverrideBrightnessStrategy;
 import com.android.server.display.brightness.strategy.TemporaryBrightnessStrategy;
-import com.android.server.display.feature.DisplayManagerFlags;
+import com.android.server.display.feature.flags.Flags;
 
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -68,6 +72,9 @@ public final class DisplayBrightnessControllerTest {
     private static final float FLOAT_TOLERANCE = 0.001f;
     private static final int DISPLAY_ID = Display.DEFAULT_DISPLAY;
     private static final float DEFAULT_BRIGHTNESS = 0.15f;
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Mock
     private DisplayBrightnessStrategySelector mDisplayBrightnessStrategySelector;
@@ -79,8 +86,6 @@ public final class DisplayBrightnessControllerTest {
     private BrightnessSetting mBrightnessSetting;
     @Mock
     private Runnable mOnBrightnessChangeRunnable;
-    @Mock
-    private DisplayManagerFlags mDisplayManagerFlags;
     @Mock
     private HandlerExecutor mBrightnessChangeExecutor;
     @Mock
@@ -94,7 +99,7 @@ public final class DisplayBrightnessControllerTest {
             new DisplayBrightnessController.Injector() {
                 @Override
                 DisplayBrightnessStrategySelector getDisplayBrightnessStrategySelector(
-                        Context context, int displayId, DisplayManagerFlags flags,
+                        Context context, int displayId,
                         DisplayDeviceConfig config) {
                     return mDisplayBrightnessStrategySelector;
                 }
@@ -113,9 +118,10 @@ public final class DisplayBrightnessControllerTest {
                 .thenReturn(true);
         when(mDisplayBrightnessStrategySelector.getAutomaticBrightnessStrategy())
                 .thenReturn(mAutomaticBrightnessStrategy);
+
         mDisplayBrightnessController = new DisplayBrightnessController(mContext, mInjector,
                 DISPLAY_ID, DEFAULT_BRIGHTNESS, mBrightnessSetting, mOnBrightnessChangeRunnable,
-                mBrightnessChangeExecutor, mDisplayManagerFlags, mDisplayDeviceConfig);
+                mBrightnessChangeExecutor, mDisplayDeviceConfig);
     }
 
     @Test
@@ -194,9 +200,7 @@ public final class DisplayBrightnessControllerTest {
 
     @Test
     public void updateWindowManagerBrightnessOverride() {
-        var request = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
-        request.brightness = 0.4f;
-        request.tag = "cts";
+        var request = new BrightnessOverride(/* brightness= */ 0.4f, "cts");
         OverrideBrightnessStrategy overrideBrightnessStrategy = mock(
                 OverrideBrightnessStrategy.class);
         when(mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()).thenReturn(
@@ -211,6 +215,101 @@ public final class DisplayBrightnessControllerTest {
                 .thenReturn(true);
         assertTrue(mDisplayBrightnessController.updateWindowManagerBrightnessOverride(request));
         verify(overrideBrightnessStrategy, times(2)).updateWindowManagerBrightnessOverride(request);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_BRIGHTNESS_SLIDER_CONSTRAINT_BYPASS)
+    public void setTemporaryBrightnessBypassesAppOverrideWhenFlagEnabled() {
+        // 1. Setup mock override strategy
+        DisplayPowerRequest displayPowerRequest = mock(DisplayPowerRequest.class);
+        displayPowerRequest.screenBrightnessOverride = Float.NaN;
+        OverrideBrightnessStrategy overrideBrightnessStrategy =
+                mock(OverrideBrightnessStrategy.class);
+        when(mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy())
+                .thenReturn(overrideBrightnessStrategy);
+        when(overrideBrightnessStrategy.getWindowManagerBrightnessOverride()).thenReturn(0.4f);
+
+        // Mock selector to select Override strategy
+        when(mDisplayBrightnessStrategySelector.selectStrategy(any(StrategySelectionRequest.class)))
+                .thenReturn(overrideBrightnessStrategy);
+
+        // First update selects Override strategy
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        // 2. Trigger temporary brightness (slider drag)
+        float temporaryBrightness = 0.5f;
+        TemporaryBrightnessStrategy temporaryBrightnessStrategy =
+                mock(TemporaryBrightnessStrategy.class);
+        when(mDisplayBrightnessStrategySelector.getTemporaryDisplayBrightnessStrategy()).thenReturn(
+                temporaryBrightnessStrategy);
+        mDisplayBrightnessController.setTemporaryBrightness(temporaryBrightness);
+
+        // 3. Trigger next update to capture request
+        ArgumentCaptor<StrategySelectionRequest> requestCaptor =
+                ArgumentCaptor.forClass(StrategySelectionRequest.class);
+
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        verify(mDisplayBrightnessStrategySelector, times(2))
+                .selectStrategy(requestCaptor.capture());
+
+        // The second request should have bypass = true
+        assertTrue(requestCaptor.getAllValues().get(1).isAppOverrideBypassed());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_BRIGHTNESS_SLIDER_CONSTRAINT_BYPASS)
+    public void appOverrideBypassResetsOnOverrideClear() {
+        // 1. Setup bypass to be active
+        DisplayPowerRequest displayPowerRequest = mock(DisplayPowerRequest.class);
+        displayPowerRequest.screenBrightnessOverride = Float.NaN;
+        OverrideBrightnessStrategy overrideBrightnessStrategy =
+                mock(OverrideBrightnessStrategy.class);
+        when(mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy())
+                .thenReturn(overrideBrightnessStrategy);
+        when(overrideBrightnessStrategy.getWindowManagerBrightnessOverride()).thenReturn(0.4f);
+        when(mDisplayBrightnessStrategySelector.selectStrategy(any(StrategySelectionRequest.class)))
+                .thenReturn(overrideBrightnessStrategy);
+
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        TemporaryBrightnessStrategy temporaryBrightnessStrategy =
+                mock(TemporaryBrightnessStrategy.class);
+        when(mDisplayBrightnessStrategySelector.getTemporaryDisplayBrightnessStrategy()).thenReturn(
+                temporaryBrightnessStrategy);
+        mDisplayBrightnessController.setTemporaryBrightness(0.5f);
+
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        // 2. Clear overrides (request override is NaN, strategy override returns NaN)
+        displayPowerRequest.screenBrightnessOverride = Float.NaN;
+        mDisplayBrightnessController.updateWindowManagerBrightnessOverride(null);
+        when(overrideBrightnessStrategy.getWindowManagerBrightnessOverride()).thenReturn(Float.NaN);
+
+        // This update should trigger the reset
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        // 3. Trigger another update and verify bypass is false
+        ArgumentCaptor<StrategySelectionRequest> requestCaptor =
+                ArgumentCaptor.forClass(StrategySelectionRequest.class);
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+
+        // We called updateBrightness 4 times in total
+        verify(mDisplayBrightnessStrategySelector, times(4))
+                .selectStrategy(requestCaptor.capture());
+        assertFalse(requestCaptor.getAllValues().get(3).isAppOverrideBypassed());
     }
 
     @Test
@@ -456,7 +555,21 @@ public final class DisplayBrightnessControllerTest {
                 automaticBrightnessController);
         verify(mBrightnessSetting).setBrightnessNoNotify(brightness);
         assertEquals(brightness, mDisplayBrightnessController.getCurrentBrightness(), 0.01f);
-        clearInvocations(automaticBrightnessController, mBrightnessSetting);
+
+        DisplayPowerRequest displayPowerRequest = mock(DisplayPowerRequest.class);
+        DisplayBrightnessStrategy displayBrightnessStrategy = mock(DisplayBrightnessStrategy.class);
+        when(mDisplayBrightnessStrategySelector.selectStrategy(
+                any(StrategySelectionRequest.class))).thenReturn(displayBrightnessStrategy);
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+        verify(displayBrightnessStrategy).updateBrightness(
+                eq(new StrategyExecutionRequest(displayPowerRequest, brightness,
+                        /* userSetBrightnessChanged= */ false, /* isStylusBeingUsed */ false,
+                        mOffloadSession)));
+
+        clearInvocations(automaticBrightnessController, mBrightnessSetting,
+                displayBrightnessStrategy);
 
         // When the nits value is invalid, the brightness is resumed from where it was last set
         nits = -1;
@@ -468,14 +581,26 @@ public final class DisplayBrightnessControllerTest {
                 automaticBrightnessController);
         verify(mBrightnessSetting, never()).setBrightnessNoNotify(brightness);
         assertEquals(brightness, mDisplayBrightnessController.getCurrentBrightness(), 0.01f);
-        clearInvocations(automaticBrightnessController, mBrightnessSetting);
+
+        // Verify mCurrentUnthrottledBrightness is updated in fallback case and passed to
+        // StrategyExecutionRequest
+        mDisplayBrightnessController.updateBrightness(displayPowerRequest, Display.STATE_ON,
+                mOffloadSession, /* isBedtimeModeWearEnabled= */ false,
+                /* isChargingModeEnabled= */ false);
+        verify(displayBrightnessStrategy).updateBrightness(
+                eq(new StrategyExecutionRequest(displayPowerRequest, brightness,
+                        /* userSetBrightnessChanged= */ false, /* isStylusBeingUsed */ false,
+                        mOffloadSession)));
+
+        clearInvocations(automaticBrightnessController, mBrightnessSetting,
+                displayBrightnessStrategy);
 
         // When the display is a non-default display, the brightness is resumed from where it was
         // last set
         int nonDefaultDisplayId = 1;
         mDisplayBrightnessController = new DisplayBrightnessController(mContext, mInjector,
                 nonDefaultDisplayId, DEFAULT_BRIGHTNESS, mBrightnessSetting,
-                mOnBrightnessChangeRunnable, mBrightnessChangeExecutor, mDisplayManagerFlags,
+                mOnBrightnessChangeRunnable, mBrightnessChangeExecutor,
                 mDisplayDeviceConfig);
         brightness = 0.5f;
         when(mBrightnessSetting.getBrightness()).thenReturn(brightness);
@@ -488,7 +613,7 @@ public final class DisplayBrightnessControllerTest {
     }
 
     @Test
-    public void testDoesNotSetBrightnessNits_settingMaxBrightnessAndStoredValueGreater() {
+    public void testDoesNotSetBrightnessNits_storedValueGreater_maxCase() {
         float brightnessValue = 0.65f;
         float maxBrightness = 0.65f;
         float nits = 200f;
@@ -499,7 +624,8 @@ public final class DisplayBrightnessControllerTest {
                 AutomaticBrightnessController.class);
         when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
         mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
-        mDisplayBrightnessController.updateScreenBrightnessSetting(Float.NaN, 0f, maxBrightness);
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, 0f, maxBrightness);
 
         mDisplayBrightnessController.setBrightness(brightnessValue);
 
@@ -507,7 +633,7 @@ public final class DisplayBrightnessControllerTest {
     }
 
     @Test
-    public void testSetsBrightnessNits_storedValueLower() {
+    public void testSetsBrightnessNits_storedValueLower_maxCase() {
         float brightnessValue = 0.65f;
         float maxBrightness = 0.65f;
         float nits = 200f;
@@ -518,7 +644,8 @@ public final class DisplayBrightnessControllerTest {
                 AutomaticBrightnessController.class);
         when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
         mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
-        mDisplayBrightnessController.updateScreenBrightnessSetting(Float.NaN, 0f, maxBrightness);
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, 0f, maxBrightness);
 
         mDisplayBrightnessController.setBrightness(brightnessValue);
 
@@ -537,13 +664,101 @@ public final class DisplayBrightnessControllerTest {
                 AutomaticBrightnessController.class);
         when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
         mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
-        mDisplayBrightnessController.updateScreenBrightnessSetting(Float.NaN, 0f, maxBrightness);
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, 0f, maxBrightness);
 
         mDisplayBrightnessController.setBrightness(brightnessValue);
 
         verify(mBrightnessSetting).setBrightnessNitsForDefaultDisplay(nits);
     }
 
+  @Test
+    public void testSetsBrightnessNits_storedValueGreater_minCase() {
+        float brightnessValue = 0.05f;
+        float minBrightness = 0.05f;
+        float maxBrightness = 0.65f;
+        float nits = 10f;
+        float storedNits = 20f;
+
+        when(mBrightnessSetting.getBrightnessNitsForDefaultDisplay()).thenReturn(storedNits);
+        AutomaticBrightnessController automaticBrightnessController = mock(
+                AutomaticBrightnessController.class);
+        when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
+        mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, minBrightness, maxBrightness);
+
+        mDisplayBrightnessController.setBrightness(brightnessValue);
+
+        verify(mBrightnessSetting).setBrightnessNitsForDefaultDisplay(nits);
+    }
+
+    @Test
+    public void testSetsBrightnessNits_storedValueLower_minCase() {
+        float brightnessValue = 0.05f;
+        float minBrightness = 0.05f;
+        float maxBrightness = 0.65f;
+        float nits = 10f;
+        float storedNits = 2f;
+
+        when(mBrightnessSetting.getBrightnessNitsForDefaultDisplay()).thenReturn(storedNits);
+        AutomaticBrightnessController automaticBrightnessController = mock(
+                AutomaticBrightnessController.class);
+        when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
+        mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, minBrightness, maxBrightness);
+
+        mDisplayBrightnessController.setBrightness(brightnessValue);
+
+        verify(mBrightnessSetting, never()).setBrightnessNitsForDefaultDisplay(anyFloat());
+    }
+
+    @Test
+    public void testSetsBrightnessNits_higherThanMin() {
+        float brightnessValue = 0.10f;
+        float minBrightness = 0.05f;
+        float maxBrightness = 0.65f;
+        float nits = 10f;
+        float storedNits = 2f;
+
+        when(mBrightnessSetting.getBrightnessNitsForDefaultDisplay()).thenReturn(storedNits);
+        AutomaticBrightnessController automaticBrightnessController = mock(
+                AutomaticBrightnessController.class);
+        when(automaticBrightnessController.convertToNits(brightnessValue)).thenReturn(nits);
+        mDisplayBrightnessController.mAutomaticBrightnessController = automaticBrightnessController;
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, minBrightness, maxBrightness);
+
+        mDisplayBrightnessController.setBrightness(brightnessValue);
+
+        verify(mBrightnessSetting).setBrightnessNitsForDefaultDisplay(nits);
+    }
+
+    @Test
+    public void testUpdateScreenBrightnessConstraints() {
+        float currentBrightness = 0.3f;
+        when(mBrightnessSetting.getBrightness()).thenReturn(currentBrightness);
+
+        // no constraints
+        assertEquals(currentBrightness,
+                mDisplayBrightnessController.getScreenBrightnessSettingConstrained(),
+                FLOAT_TOLERANCE);
+
+        // max constraint
+        float maxBrightness = 0.25f;
+        mDisplayBrightnessController.updateScreenBrightnessConstraints(0f, maxBrightness);
+        assertEquals(maxBrightness,
+                mDisplayBrightnessController.getScreenBrightnessSettingConstrained(),
+                FLOAT_TOLERANCE);
+
+        // min constraint
+        float minBrightness = 0.4f;
+        mDisplayBrightnessController.updateScreenBrightnessConstraints(minBrightness, 1f);
+        assertEquals(minBrightness,
+                mDisplayBrightnessController.getScreenBrightnessSettingConstrained(),
+                FLOAT_TOLERANCE);
+    }
 
     @Test
     public void testChangeBrightnessNitsWhenUserChanges() {
@@ -562,7 +777,8 @@ public final class DisplayBrightnessControllerTest {
                 automaticBrightnessController);
         verify(mAutomaticBrightnessStrategy)
                 .setAutomaticBrightnessController(automaticBrightnessController);
-        mDisplayBrightnessController.updateScreenBrightnessSetting(Float.NaN, 0f, maxBrightness);
+        mDisplayBrightnessController.updateScreenBrightnessSetting(
+                Float.NaN, 0f, maxBrightness);
 
         mDisplayBrightnessController.setBrightness(brightnessValue1, userSerial1);
         verify(mBrightnessSetting).setUserSerial(userSerial1);

@@ -16,8 +16,6 @@
 
 package com.android.server.am;
 
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
-
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_MU;
 import static com.android.server.am.ActivityManagerDebugConfig.POSTFIX_MU;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_AM;
@@ -25,6 +23,7 @@ import static com.android.server.am.ActivityManagerDebugConfig.TAG_WITH_CLASS_NA
 import static com.android.server.am.PendingIntentRecord.CANCEL_REASON_OWNER_CANCELED;
 import static com.android.server.am.PendingIntentRecord.CANCEL_REASON_SUPERSEDED;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.app.Activity;
 import android.app.ActivityManagerInternal;
@@ -220,7 +219,6 @@ public class PendingIntentController {
                 return false;
             }
 
-            final boolean pccEnabled = enablePccFrameworkSupport();
             Iterator<WeakReference<PendingIntentRecord>> it
                     = mIntentSenderRecords.values().iterator();
             while (it.hasNext()) {
@@ -241,9 +239,7 @@ public class PendingIntentController {
                         continue;
                     }
                 } else {
-                    final boolean isSameApp = pccEnabled
-                            ? UserHandle.isSameAppIdWithPcc(pir.uid, appId)
-                            : UserHandle.getAppId(pir.uid) == appId;
+                    final boolean isSameApp = UserHandle.isSameAppIdWithPcc(pir.uid, appId);
                     if (!isSameApp) {
                         // Different app id, skip it.
                         continue;
@@ -468,9 +464,8 @@ public class PendingIntentController {
      * Data about the pending intent queue is intended to be used for memory impact tracking.
      * Returned data (one per uid) will consist of instances of PendingIntentStats containing
      * (I) number of PendingIntents and (II) total size of all bundled extras in the PIs.
-     *
-     * @hide
      */
+    @Hide
     public List<PendingIntentStats> dumpPendingIntentStatsForStatsd() {
         List<PendingIntentStats> pendingIntentStats = new ArrayList<>();
 

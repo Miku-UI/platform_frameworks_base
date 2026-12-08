@@ -16,10 +16,9 @@
 
 package android.app;
 
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
-
 import static dalvik.system.DexFile.OptimizationInfo;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.appfunctions.AppFunctionManager;
@@ -29,6 +28,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.IIntentReceiver;
 import android.content.Intent;
+import android.content.ReceiverFinishController;
+import android.content.RemoteReceiverFinishController;
 import android.content.ServiceConnection;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
@@ -97,6 +98,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 
 final class IntentReceiverLeaked extends AndroidRuntimeException {
@@ -115,16 +117,13 @@ final class ServiceConnectionLeaked extends AndroidRuntimeException {
 
 /**
  * Local state maintained about a currently loaded .apk.
- * @hide
  */
+@Hide
 @RavenwoodKeepPartialClass
 @RavenwoodKeepStaticInitializer
 public final class LoadedApk {
     static final String TAG = "LoadedApk";
     static final boolean DEBUG = false;
-
-    private static final boolean DEBUG_STORE_ENABLED =
-            com.android.internal.os.Flags.debugStoreEnabled();
 
     @UnsupportedAppUsage
     private final ActivityThread mActivityThread;
@@ -226,7 +225,8 @@ public final class LoadedApk {
             // Get the instruction set that the libraries of secondary Abi is supported.
             // In presence of a native bridge this might be different than the one secondary Abi used.
             String secondaryIsa = VMRuntime.getInstructionSet(info.secondaryCpuAbi);
-            final String secondaryDexCodeIsa = SystemProperties.get("ro.dalvik.vm.isa." + secondaryIsa);
+            final String secondaryDexCodeIsa =
+                    SystemProperties.get("ro.dalvik.vm.isa." + secondaryIsa);
             secondaryIsa = secondaryDexCodeIsa.isEmpty() ? secondaryIsa : secondaryDexCodeIsa;
 
             // If the runtimeIsa is the same as the primary isa, then we do nothing.
@@ -458,9 +458,7 @@ public final class LoadedApk {
 
         // Set the PCC dirs whenever application info is updated so that the information persists
         // throughout the process
-        if (enablePccFrameworkSupport()
-                && Process.isPrivateComputeCoreUid(myUid)
-                && aInfo.pccUid == myUid) {
+        if (Process.isPrivateComputeCoreUid(myUid) && aInfo.pccUid == myUid) {
             setPccStorageDirPaths();
         }
 
@@ -502,14 +500,14 @@ public final class LoadedApk {
      */
     void setPccStorageDirPaths() {
 
-        final String volumeUuid = mApplicationInfo.volumeUuid;
-        final int userId = UserHandle.myUserId();
+        final UUID storageUuid = mApplicationInfo.storageUuid;
+        final UserHandle user = Process.myUserHandle();
         final String packageName = mApplicationInfo.packageName;
 
         File deviceProtectedDataDirFile =
-                Environment.getPccDataUserDePackageDirectory(volumeUuid, userId, packageName);
+                Environment.getPccDataDePackageDirectoryForUser(storageUuid, user, packageName);
         File credentialProtectedDataDirFile =
-                Environment.getPccDataUserCePackageDirectory(volumeUuid, userId, packageName);
+                Environment.getPccDataCePackageDirectoryForUser(storageUuid, user, packageName);
 
         setInternalDataDirFiles(deviceProtectedDataDirFile, credentialProtectedDataDirFile);
         mApplicationInfo.dataDir = mDataDirFile.getAbsolutePath();
@@ -1020,21 +1018,6 @@ public final class LoadedApk {
             return;
         }
 
-        // Avoid the binder call when the package is the current application package.
-        // The activity manager will perform ensure that dexopt is performed before
-        // spinning up the process. Similarly, don't call into binder when we don't
-        // have an ActivityThread object.
-        if (mActivityThread != null
-                && !Objects.equals(mPackageName, ActivityThread.currentPackageName())
-                && mIncludeCode) {
-            try {
-                ActivityThread.getPackageManager().notifyPackageUse(mPackageName,
-                        PackageManager.NOTIFY_PACKAGE_USE_CROSS_PACKAGE);
-            } catch (RemoteException re) {
-                throw re.rethrowFromSystemServer();
-            }
-        }
-
         if (mRegisterPackage) {
             try {
                 ActivityManager.getService().addPackageDependency(mPackageName);
@@ -1337,7 +1320,7 @@ public final class LoadedApk {
         DexLoadReporter.getInstance().registerAppDataDir(mPackageName, mDataDir);
 
         IBinder app = RuntimeInit.getApplicationObject();
-        if (android.app.Flags.getOptimizationInfoFromAppProcess() && app != null) {
+        if (app != null) {
             OptimizationInfo info = ApplicationRuntime.getBaseApkOptimizationInfo();
             try {
                 ActivityManager.getService().reportOptimizationInfo(
@@ -1374,14 +1357,15 @@ public final class LoadedApk {
     @RavenwoodIgnore(reason = "Class loader hierarchy not supported")
     private void initializeJavaContextClassLoader() {
         IPackageManager pm = ActivityThread.getPackageManager();
+        final int userId = UserHandle.myUserId();
         android.content.pm.PackageInfo pi =
                 PackageManager.getPackageInfoAsUserCached(
                         mPackageName,
                         PackageManager.MATCH_DEBUG_TRIAGED_MISSING,
-                        UserHandle.myUserId());
+                        userId);
         if (pi == null) {
             throw new IllegalStateException("Unable to get package info for "
-                    + mPackageName + "; is package not installed?");
+                    + mPackageName + "; is package not installed on user " + userId + "?");
         }
         /*
          * Two possible indications that this package could be
@@ -1802,15 +1786,9 @@ public final class LoadedApk {
             //Slog.i(TAG, "Service registrations: " + mServices);
         }
 
-        if (android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-            AppFunctionManager appFunctionManager = context.getSystemService(
-                AppFunctionManager.class
-            );
-            if (appFunctionManager != null) {
-                appFunctionManager.unregisterAllAppFunctions(
-                    /* callerDescription= */ what + " " + who
-                );
-            }
+        AppFunctionManager appFunctionManager = context.getSystemService(AppFunctionManager.class);
+        if (appFunctionManager != null) {
+            appFunctionManager.unregisterAllAppFunctions(/* callerDescription= */ what + " " + who);
         }
     }
 
@@ -1927,12 +1905,13 @@ public final class LoadedApk {
                         BroadcastReceiver.PendingResult.guessAssumeDelivered(
                                 BroadcastReceiver.PendingResult.TYPE_REGISTERED, ordered),
                         sendingUser, /*sendingUid=*/ Process.INVALID_UID,
-                        /*sendingPackage=*/ null);
+                        /*sendingPackage=*/ null, RemoteReceiverFinishController.getInstance());
             }
 
             public void performReceive(Intent intent, int resultCode, String data,
                     Bundle extras, boolean ordered, boolean sticky, boolean assumeDelivered,
-                    int sendingUser, int sendingUid, String sendingPackage) {
+                    int sendingUser, int sendingUid, String sendingPackage,
+                    ReceiverFinishController finishController) {
                 final LoadedApk.ReceiverDispatcher rd;
                 if (intent == null) {
                     Log.wtf(TAG, "Null intent received");
@@ -1948,7 +1927,7 @@ public final class LoadedApk {
                 if (rd != null) {
                     rd.performReceive(intent, resultCode, data, extras,
                             ordered, sticky, assumeDelivered, sendingUser,
-                            sendingUid, sendingPackage);
+                            sendingUid, sendingPackage, finishController);
                 } else if (!assumeDelivered) {
                     // The activity manager dispatched a broadcast to a registered
                     // receiver in this process, but before it could be delivered the
@@ -1956,16 +1935,18 @@ public final class LoadedApk {
                     // behalf so that the system's broadcast sequence can continue.
                     if (ActivityThread.DEBUG_BROADCAST) Slog.i(ActivityThread.TAG,
                             "Finishing broadcast to unregistered receiver");
-                    IActivityManager mgr = ActivityManager.getService();
-                    try {
-                        if (extras != null) {
-                            extras.setAllowFds(false);
-                        }
-                        mgr.finishReceiver(mApplicationThread.asBinder(), resultCode, data,
-                                extras, false, intent.getFlags());
-                    } catch (RemoteException e) {
-                        throw e.rethrowFromSystemServer();
+                    if (extras != null) {
+                        extras.setAllowFds(false);
                     }
+                    final BroadcastReceiver.PendingResult unregisteredResult =
+                            new BroadcastReceiver.PendingResult(
+                                    resultCode, data, extras,
+                                    BroadcastReceiver.PendingResult.TYPE_UNREGISTERED,
+                                    ordered, sticky, assumeDelivered,
+                                    mApplicationThread.asBinder(), sendingUser,
+                                    intent != null ? intent.getFlags() : 0,
+                                    sendingUid, sendingPackage);
+                    finishController.finishReceiver(unregisteredResult);
                 }
             }
         }
@@ -2031,12 +2012,8 @@ public final class LoadedApk {
                                 + ";clz=" + receiver.getClass().getName());
                     }
                     long debugStoreId = -1;
-                    if (DEBUG_STORE_ENABLED) {
-                        debugStoreId =
-                                DebugStore.recordBroadcastReceiveReg(
-                                    System.identityHashCode(this),
-                                    receiver.getClass().getName());
-                    }
+                    debugStoreId = DebugStore.recordBroadcastReceiveReg(
+                            System.identityHashCode(this), receiver.getClass().getName());
 
                     try {
                         ClassLoader cl = mReceiver.getClass().getClassLoader();
@@ -2060,9 +2037,7 @@ public final class LoadedApk {
                                             + " in " + mReceiver, e);
                         }
                     } finally {
-                        if (DEBUG_STORE_ENABLED) {
-                            DebugStore.recordEventEnd(debugStoreId);
-                        }
+                        DebugStore.recordEventEnd(debugStoreId);
                     }
 
                     if (receiver.getPendingResult() != null) {
@@ -2129,9 +2104,11 @@ public final class LoadedApk {
 
         public void performReceive(Intent intent, int resultCode, String data,
                 Bundle extras, boolean ordered, boolean sticky, boolean assumeDelivered,
-                int sendingUser, int sendingUid, String sendingPackage) {
+                int sendingUser, int sendingUid, String sendingPackage,
+                ReceiverFinishController finishController) {
             final Args args = new Args(intent, resultCode, data, extras, ordered,
                     sticky, assumeDelivered, sendingUser, sendingUid, sendingPackage);
+            args.setFinishController(finishController);
             if (intent == null) {
                 Log.wtf(TAG, "Null intent received");
             } else {
@@ -2142,9 +2119,7 @@ public final class LoadedApk {
                 }
             }
 
-            if (DEBUG_STORE_ENABLED) {
-                DebugStore.recordScheduleBroadcastReceiveReg(System.identityHashCode(args), intent);
-            }
+            DebugStore.recordScheduleBroadcastReceiveReg(System.identityHashCode(args), intent);
             if (intent == null || !mActivityThread.post(args.getRunnable())) {
                 IActivityManager mgr = ActivityManager.getService();
                 if (ActivityThread.DEBUG_BROADCAST) Slog.i(ActivityThread.TAG,
@@ -2518,8 +2493,8 @@ public final class LoadedApk {
 
     /**
      * Check if the Apk paths in the cache are correct, and update them if they are not.
-     * @hide
      */
+    @Hide
     public static void checkAndUpdateApkPaths(ApplicationInfo expectedAppInfo) {
         // Get the LoadedApk from the cache
         ActivityThread activityThread = ActivityThread.currentActivityThread();

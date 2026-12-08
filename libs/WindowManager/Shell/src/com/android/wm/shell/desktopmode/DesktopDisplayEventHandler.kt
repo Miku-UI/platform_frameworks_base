@@ -32,8 +32,10 @@ import android.window.DesktopExperienceFlags
 import android.window.DesktopExperienceFlags.ENABLE_MULTIPLE_DESKTOPS_ACTIVATION_IN_DESKTOP_FIRST_DISPLAYS
 import android.window.DisplayAreaInfo
 import android.window.TransitionInfo
+import android.window.WindowContainerTransaction
 import com.android.app.tracing.traceSection
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer.RootTaskDisplayAreaListener
 import com.android.wm.shell.common.DisplayController
@@ -44,10 +46,12 @@ import com.android.wm.shell.desktopmode.data.DesktopRepository
 import com.android.wm.shell.desktopmode.data.DesktopRepositoryInitializer
 import com.android.wm.shell.desktopmode.desktopfirst.DesktopDisplayModeController
 import com.android.wm.shell.desktopmode.desktopfirst.isDisplayDesktopFirst
+import com.android.wm.shell.desktopmode.multidesks.DesksController
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.desktopmode.multidesks.DesksTransitionObserver
 import com.android.wm.shell.desktopmode.multidesks.OnDeskRemovedListener
 import com.android.wm.shell.desktopmode.multidesks.PreserveDisplayRequestHandler
+import com.android.wm.shell.fullscreen.FullscreenReconnectHandler
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.sysui.KeyguardChangeListener
@@ -67,6 +71,7 @@ class DesktopDisplayEventHandler(
     private val displayController: DisplayController,
     private val rootTaskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer,
     private val desksOrganizer: DesksOrganizer,
+    private val desksController: DesksController,
     private val desktopRepositoryInitializer: DesktopRepositoryInitializer,
     private val desktopUserRepositories: DesktopUserRepositories,
     private val desktopTasksController: DesktopTasksController,
@@ -75,6 +80,8 @@ class DesktopDisplayEventHandler(
     private val desktopState: DesktopState,
     private val transitions: Transitions,
     private val keyguardManager: KeyguardManager,
+    private val displayDisconnectTransitionHandler: DisplayDisconnectTransitionHandler?,
+    private val fullscreenReconnectHandler: FullscreenReconnectHandler?,
 ) :
     OnDisplaysChangedListener,
     OnDeskRemovedListener,
@@ -82,8 +89,16 @@ class DesktopDisplayEventHandler(
     Transitions.TransitionObserver,
     KeyguardChangeListener {
 
-    private val onDisplayAreaChangeListener = OnDisplayAreaChangeListener { displayId ->
-        logV("displayAreaChanged in displayId=%d", displayId)
+    private val onDisplayAreaChangeListener = OnDisplayAreaChangeListener { displayId, appeared ->
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "displayAreaChanged in displayId=%d appeared=%b",
+            displayId,
+            appeared,
+        )
+        if (appeared && displayId != DEFAULT_DISPLAY) {
+            desktopDisplayModeController.updateExternalDisplayWindowingMode(displayId)
+        }
         reconnectOrCreateDefaultDesk(displayId)
     }
 
@@ -103,12 +118,72 @@ class DesktopDisplayEventHandler(
     private fun onInit() {
         displayController.addDisplayWindowListener(this)
 
+        displayDisconnectTransitionHandler?.addOnDisplayDisconnectListener(
+            object : DisplayDisconnectTransitionHandler.OnDisplayDisconnectListener {
+                override fun onDisplayDisconnectRequested(
+                    disconnectedDisplay: Int,
+                    destinationDisplay: Int,
+                    wct: WindowContainerTransaction,
+                ) {
+                    if (destinationDisplay == DEFAULT_DISPLAY) {
+                        desktopDisplayModeController.updateDefaultDisplayWindowingMode(
+                            wct,
+                            disconnectedDisplay,
+                        )
+                    } else {
+                        desktopDisplayModeController.updateExternalDisplayWindowingMode(
+                            destinationDisplay,
+                            wct,
+                        )
+                    }
+                }
+
+                override fun onDisplayDisconnectApplied(transition: IBinder, displayId: Int) =
+                    desktopDisplayModeController.clearPendingWindowingModeTransition(displayId)
+
+                override fun onDisplayDisconnectAborted(displayId: Int) =
+                    desktopDisplayModeController.clearPendingWindowingModeTransition(displayId)
+            }
+        )
+
+        fullscreenReconnectHandler?.addOnDisplayReconnectListener(
+            object : FullscreenReconnectHandler.OnDisplayReconnectListener {
+                override fun onDisplayReconnectRequested(
+                    displayId: Int,
+                    wct: WindowContainerTransaction,
+                ) {
+                    if (displayId == DEFAULT_DISPLAY) {
+                        ProtoLog.e(
+                            WM_SHELL_DESKTOP_MODE,
+                            "Illegal reconnect event for default display;  " +
+                                "please file a bug report.",
+                        )
+                        return
+                    }
+                    desktopDisplayModeController.updateExternalDisplayWindowingMode(displayId, wct)
+                }
+
+                override fun onDisplayReconnectApplied(transition: IBinder, displayId: Int) {
+                    desktopDisplayModeController.clearPendingWindowingModeTransition(displayId)
+                }
+
+                override fun onDisplayReconnectAborted(displayId: Int) {
+                    desktopDisplayModeController.clearPendingWindowingModeTransition(displayId)
+                }
+            }
+        )
+
         desktopTasksController.onDeskRemovedListener = this
         shellController.addUserChangeListener(
             object : UserChangeListener {
                 override fun onUserChanged(newUserId: Int, userContext: Context) {
                     val displayIds = rootTaskDisplayAreaOrganizer.displayIds.toSet()
-                    logV("onUserChanged newUserId=%d displays=%s", newUserId, displayIds)
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "onUserChanged newUserId=%d displays=%s",
+                        newUserId,
+                        displayIds,
+                    )
                     for (displayId in displayIds) {
                         reconnectOrCreateDefaultDesk(displayId, newUserId)
                     }
@@ -129,7 +204,6 @@ class DesktopDisplayEventHandler(
         val newDisplayLayout = displayController.getDisplayLayout(displayId)
         val oldDisplayLayout = oldDpiLayoutByDisplayId[displayId] ?: oldLayout
         if (oldDisplayLayout == null || newDisplayLayout == null) return
-        newConfig?.let { displayConfigById.put(displayId, it) }
         if (
             newDisplayLayout.densityDpi() == oldDisplayLayout.densityDpi() &&
                 newDisplayLayout.width() == oldDisplayLayout.width() &&
@@ -137,6 +211,7 @@ class DesktopDisplayEventHandler(
         ) {
             return
         }
+        newConfig?.let { displayConfigById.put(displayId, it) }
         oldDpiLayoutByDisplayId[displayId] = oldDisplayLayout
         val oldStableBounds = Rect()
         val newStableBounds = Rect()
@@ -164,11 +239,12 @@ class DesktopDisplayEventHandler(
         finishTransaction: SurfaceControl.Transaction,
     ) {
         if (info.changes.isEmpty()) return
-        val displayId = info.changes[0].endDisplayId
-        if (displayId !in displayConfigById) return
-        val config = displayConfigById[displayId]
+        val foundDisplayId =
+            info.changes.firstOrNull { it.endDisplayId in displayConfigById }?.endDisplayId
+                ?: return
+        val config = displayConfigById[foundDisplayId]
         if (info.type == TRANSIT_CHANGE) {
-            resizeTasksIfPreconditionsSatisfied(displayId, config, true)
+            resizeTasksIfPreconditionsSatisfied(foundDisplayId, config, true)
         }
     }
 
@@ -194,7 +270,7 @@ class DesktopDisplayEventHandler(
                 stableBoundsChangedByDisplayId.add(displayId)
             }
         }
-        resizeTasksIfPreconditionsSatisfied(displayId, config)
+        resizeTasksIfPreconditionsSatisfied(displayId, config, oldDisplayLayout = oldLayout)
     }
 
     private fun reconnectOrCreateDefaultDesk(
@@ -202,13 +278,24 @@ class DesktopDisplayEventHandler(
         userId: Int? = desktopUserRepositories.current.userId,
     ) {
         val keyguardLocked = keyguardManager.isKeyguardLocked
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "reconnectOrCreateDefaultDesk displayId=%d, keyguardLocked=%b",
             displayId,
             keyguardLocked,
         )
+        // Convert preserved desks in repository into normal desk records for the affected display
+        // and user if needed. The desk activation is performed as part of this operation.
+        if (handlePotentialReconnect(displayId, userId)) {
+            return
+        }
+
+        if (Flags.taskRestorationOnSignIn() && reactivateActiveDesk(displayId, userId)) {
+            return
+        }
+
         // Do not create default desk if keyguard is locked. It will be handled on unlock.
-        if (!handlePotentialReconnect(displayId, userId) && !keyguardManager.isKeyguardLocked) {
+        if (!keyguardManager.isKeyguardLocked) {
             createDefaultDesksIfNeeded(displayIds = listOf(displayId), userId = userId)
         }
     }
@@ -226,39 +313,62 @@ class DesktopDisplayEventHandler(
         displayId: Int,
         config: Configuration?,
         boundsChangeReady: Boolean = false,
+        oldDisplayLayout: DisplayLayout? = null,
     ) {
         when {
-            config == null -> {}
-            dpiChangedAndInsetsReadyForDisplay(displayId) -> {
-                desktopTasksController.onDisplayResolutionOrSizeChanging(
+            // Case where DisplayLayout changed but no actual display resolution/size change.
+            // No new configuration is expected.
+            noNewDisplayConfigurationAndInsetsReadyForDisplay(displayId, config) -> {
+                desktopTasksController.onDisplayLayoutChanging(displayId, null, oldDisplayLayout)
+                stableBoundsChangedByDisplayId.remove(displayId)
+            }
+            dpiChangedAndInsetsReadyForDisplay(displayId, config) -> {
+                desktopTasksController.onDisplayLayoutChanging(
                     displayId,
                     config,
                     oldDpiLayoutByDisplayId[displayId],
                 )
+                displayConfigById.remove(displayId)
                 oldDpiLayoutByDisplayId.remove(displayId)
                 stableBoundsChangedByDisplayId.remove(displayId)
             }
-            resolutionChangedAndInsetsReadyForDisplay(displayId, boundsChangeReady) -> {
-                desktopTasksController.onDisplayResolutionOrSizeChanging(
+            resolutionChangedAndInsetsReadyForDisplay(displayId, boundsChangeReady, config) -> {
+                desktopTasksController.onDisplayLayoutChanging(
                     displayId,
                     config,
                     oldDpiLayoutByDisplayId[displayId],
                 )
                 transitions.unregisterObserver(this)
+                displayConfigById.remove(displayId)
                 oldDpiLayoutByDisplayId.remove(displayId)
                 boundsChangedByDisplayId.remove(displayId)
             }
         }
     }
 
-    private fun dpiChangedAndInsetsReadyForDisplay(displayId: Int): Boolean =
-        displayId in oldDpiLayoutByDisplayId && displayId in stableBoundsChangedByDisplayId
+    private fun noNewDisplayConfigurationAndInsetsReadyForDisplay(
+        displayId: Int,
+        config: Configuration?,
+    ): Boolean =
+        config == null &&
+            displayId !in oldDpiLayoutByDisplayId &&
+            displayId in stableBoundsChangedByDisplayId
+
+    private fun dpiChangedAndInsetsReadyForDisplay(
+        displayId: Int,
+        config: Configuration?,
+    ): Boolean =
+        config != null &&
+            displayId in oldDpiLayoutByDisplayId &&
+            displayId in stableBoundsChangedByDisplayId
 
     private fun resolutionChangedAndInsetsReadyForDisplay(
         displayId: Int,
         transitionReady: Boolean,
+        config: Configuration?,
     ): Boolean =
-        displayId in oldDpiLayoutByDisplayId &&
+        config != null &&
+            displayId in oldDpiLayoutByDisplayId &&
             displayId in boundsChangedByDisplayId &&
             transitionReady
 
@@ -291,12 +401,11 @@ class DesktopDisplayEventHandler(
             if (displayId != DEFAULT_DISPLAY) {
                 desktopDisplayModeController.updateDefaultDisplayWindowingMode()
             }
-            val uniqueDisplayId = uniqueIdByDisplayId[displayId]
             uniqueIdByDisplayId.remove(displayId)
         }
 
     override fun requestPreserveDisplay(displayId: Int) {
-        logV("requestPreserveDisplay displayId=%d", displayId)
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "requestPreserveDisplay displayId=%d", displayId)
         val uniqueId = uniqueIdByDisplayId[displayId] ?: return
         // TODO: b/365873835 - Preserve/restore bounds for other repositories.
         desktopUserRepositories.current.preserveDisplay(displayId, uniqueId)
@@ -318,7 +427,8 @@ class DesktopDisplayEventHandler(
     private fun handlePotentialDeskDisplayChange(displayId: Int) {
         if (desktopState.isDesktopModeSupportedOnDisplay(displayId)) {
             // A display has become desktop eligible. Treat this as a potential reconnect.
-            logV(
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
                 "handlePotentialDeskDisplayChange: displayId=%d has become desktop eligible",
                 displayId,
             )
@@ -333,32 +443,78 @@ class DesktopDisplayEventHandler(
     ) {
         if (visible) return
         val displaysByUniqueId = displayController.allDisplaysByUniqueId ?: return
-        val defaultDeskDisplayIds = mutableSetOf<Int>()
+        val unrestoredDisplayIds = mutableSetOf<Int>()
         for (displayIdByUniqueId in displaysByUniqueId) {
             val displayId = displayIdByUniqueId.value
             if (!handlePotentialReconnect(displayId)) {
-                defaultDeskDisplayIds.add(displayIdByUniqueId.value)
+                unrestoredDisplayIds.add(displayIdByUniqueId.value)
             }
         }
-        logV("onKeyguardVisibilityChanged: defaultDeskDisplayIds=%s", defaultDeskDisplayIds)
+        val defaultDeskDisplayIds: Set<Int>
+        if (Flags.taskRestorationOnSignIn()) {
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "onKeyguardVisibilityChanged: unrestoredDisplayIds=%s",
+                unrestoredDisplayIds,
+            )
+            defaultDeskDisplayIds =
+                unrestoredDisplayIds.filterTo(mutableSetOf()) { displayId ->
+                    !reactivateActiveDesk(displayId, desktopUserRepositories.current.userId)
+                }
+        } else {
+            defaultDeskDisplayIds = unrestoredDisplayIds
+        }
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "onKeyguardVisibilityChanged: defaultDeskDisplayIds=%s",
+            defaultDeskDisplayIds,
+        )
         createDefaultDesksIfNeeded(defaultDeskDisplayIds, null)
     }
 
     private fun handlePotentialReconnect(displayId: Int, userId: Int? = null): Boolean {
         // Do not handle restoration while locked; it will be handled when keyguard is gone.
         if (keyguardManager.isKeyguardLocked)
-            return false.also { logV("handlePotentialReconnect: Keyguard locked; aborting.") }
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "handlePotentialReconnect: Keyguard locked; aborting.",
+                )
+            }
         if (displayId == DEFAULT_DISPLAY)
-            return false.also { logV("handlePotentialReconnect: default display; aborting.") }
-        val uniqueDisplayId =
-            displayController.getDisplay(displayId)?.uniqueId
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "handlePotentialReconnect: default display; aborting.",
+                )
+            }
+        val display =
+            displayController.getDisplay(displayId)
                 ?: return false.also {
-                    logV(
-                        "handlePotentialReconnect: display(%d) uniqueId not found; aborting.",
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "handlePotentialReconnect: display(%d) not found; aborting.",
+                        displayId,
+                    )
+                }
+        val uniqueDisplayId =
+            display.uniqueId
+                ?: return false.also {
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "handlePotentialReconnect: display(%d) uniqueId is null; aborting.",
                         displayId,
                     )
                 }
         uniqueIdByDisplayId[displayId] = uniqueDisplayId
+        if (!display.canHostTasks())
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "handlePotentialReconnect: display(%d) can not host tasks; aborting.",
+                    displayId,
+                )
+            }
         val userRepository =
             if (userId != null) {
                 desktopUserRepositories.getProfile(userId)
@@ -366,13 +522,30 @@ class DesktopDisplayEventHandler(
                 desktopUserRepositories.current
             }
         if (!DesktopExperienceFlags.ENABLE_DISPLAY_RECONNECT_INTERACTION.isTrue) {
-            logV("handlePotentialReconnect: Reconnect not supported; aborting.")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "handlePotentialReconnect: Reconnect not supported; aborting.",
+            )
+            return false
+        }
+        if (
+            !desksController.canCreateDeskInDisplay(
+                displayId,
+                userRepository.userId,
+                enforceDeskLimit = false,
+            )
+        ) {
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "handlePotentialReconnect: Cannot create desk in display; aborting.",
+            )
             return false
         }
         // To ensure only one restoreDisplay is actually called, remove the preserved display.
         val preservedDisplay = userRepository.removePreservedDisplay(uniqueDisplayId)
         if (preservedDisplay == null) {
-            logV(
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
                 "handlePotentialReconnect: No preserved display found for " +
                     "uniqueDisplayId=%s; aborting.",
                 uniqueDisplayId,
@@ -404,13 +577,97 @@ class DesktopDisplayEventHandler(
         return true
     }
 
+    private fun reactivateActiveDesk(displayId: Int, userId: Int?): Boolean {
+        if (keyguardManager.isKeyguardLocked) {
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "reactivateActiveDesk: Keyguard locked; aborting.",
+                )
+            }
+        }
+
+        val display =
+            displayController.getDisplay(displayId)
+                ?: return false.also {
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "reactivateActiveDesk: display(%d) not found; aborting.",
+                        displayId,
+                    )
+                }
+        val uniqueDisplayId =
+            display.uniqueId
+                ?: return false.also {
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "reactivateActiveDesk: display(%d) uniqueId is null; aborting.",
+                        displayId,
+                    )
+                }
+        uniqueIdByDisplayId[displayId] = uniqueDisplayId
+        if (!display.canHostTasks()) {
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "reactivateActiveDesk: display(%d) can not host tasks; aborting.",
+                    displayId,
+                )
+            }
+        }
+        // Projected mode: No active desk can be restored.
+        if (!desktopState.isDesktopModeSupportedOnDisplay(display)) {
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "reactivateActiveDesk: display(%d) doesn't support desktop mode; aborting.",
+                    displayId,
+                )
+            }
+        }
+        // Touch-first mode: we'd like to keep the original tablet behavior that takes the user
+        // home.
+        if (!rootTaskDisplayAreaOrganizer.isDisplayDesktopFirst(displayId)) {
+            return false.also {
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "reactivateActiveDesk: display(%d) isn't desktop first; aborting.",
+                    displayId,
+                )
+            }
+        }
+        val userRepository =
+            if (userId != null) {
+                desktopUserRepositories.getProfile(userId)
+            } else {
+                desktopUserRepositories.current
+            }
+        val activeDeskId =
+            userRepository.getActiveDeskId(displayId)
+                ?: return false.also {
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
+                        "reactivateActiveDesk: display(%d) doesn't have an active desk; aborting.",
+                        displayId,
+                    )
+                }
+        desktopTasksController.activateDesk(
+            deskId = activeDeskId,
+            userId = userRepository.userId,
+            // TODO(b/545388145): Change it to a real enter reason.
+            enterReason = EnterReason.UNKNOWN_ENTER,
+        )
+        return true
+    }
+
     override fun onDeskRemoved(
         lastDisplayId: Int,
         deskId: Int,
         userId: Int,
         onlyDeskInDisplay: Boolean,
     ) {
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "onDeskRemoved deskId=%d displayId=%d userId=%d onlyDeskInDisplay=%b",
             deskId,
             lastDisplayId,
@@ -423,13 +680,24 @@ class DesktopDisplayEventHandler(
     }
 
     private fun createDefaultDesksIfNeeded(displayIds: Collection<Int>, userId: Int?) {
-        logV("createDefaultDesksIfNeeded displays=%s userId=%d", displayIds, userId)
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "createDefaultDesksIfNeeded displays=%s userId=%d",
+            displayIds,
+            userId,
+        )
         if (userId != null && !isUserDesktopEligible(userId)) {
-            logW("createDefaultDesksIfNeeded ignoring attempt for ineligible user")
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
+                "createDefaultDesksIfNeeded ignoring attempt for ineligible user",
+            )
             return
         }
         if (displayIds.isEmpty()) {
-            logW("createDefaultDesksIfNeeded ignoring attempt with empty displayIds")
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
+                "createDefaultDesksIfNeeded ignoring attempt with empty displayIds",
+            )
             return
         }
         mainScope.launch {
@@ -439,14 +707,21 @@ class DesktopDisplayEventHandler(
                     userId?.let { desktopUserRepositories.getProfile(userId) }
                         ?: desktopUserRepositories.current
                 if (!isUserDesktopEligible(repository.userId)) {
-                    logW("createDefaultDesksIfNeeded ignoring attempt for ineligible user")
+                    ProtoLog.w(
+                        WM_SHELL_DESKTOP_MODE,
+                        "createDefaultDesksIfNeeded ignoring attempt for ineligible user",
+                    )
                     cancel()
                     return@collect
                 }
                 for (displayId in displayIds) {
                     if (!shouldCreateOrWarmUpDesk(displayId, repository)) continue
                     if (rootTaskDisplayAreaOrganizer.isDisplayDesktopFirst(displayId)) {
-                        logV("Display %d is desktop-first and needs a default desk", displayId)
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
+                            "Display %d is desktop-first and needs a default desk",
+                            displayId,
+                        )
                         desktopTasksController.createDesk(
                             displayId = displayId,
                             userId = repository.userId,
@@ -460,7 +735,11 @@ class DesktopDisplayEventHandler(
                             enterReason = EnterReason.DISPLAY_CONNECT,
                         )
                     } else {
-                        logV("Display %d is touch-first and needs to warm up a desk", displayId)
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
+                            "Display %d is touch-first and needs to warm up a desk",
+                            displayId,
+                        )
                         desksOrganizer.warmUpDefaultDesk(displayId, repository.userId)
                     }
                 }
@@ -471,18 +750,35 @@ class DesktopDisplayEventHandler(
 
     private fun shouldCreateOrWarmUpDesk(displayId: Int, repository: DesktopRepository): Boolean {
         if (displayId == Display.INVALID_DISPLAY) {
-            logV("shouldCreateOrWarmUpDesk skipping reason: invalid display")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "shouldCreateOrWarmUpDesk skipping reason: invalid display",
+            )
             return false
         }
         if (!desktopState.isDesktopModeSupportedOnDisplay(displayId)) {
-            logV(
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
                 "shouldCreateOrWarmUpDesk skipping displayId=%d reason: desktop ineligible",
                 displayId,
             )
             return false
         }
         if (repository.getNumberOfDesks(displayId) > 0) {
-            logV("shouldCreateOrWarmUpDesk skipping displayId=%d reason: has desk(s)", displayId)
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "shouldCreateOrWarmUpDesk skipping displayId=%d reason: has desk(s)",
+                displayId,
+            )
+            return false
+        }
+        if (desksOrganizer.isDeskCreationInProgress(displayId, repository.userId)) {
+            // TODO: b/406890311 - remove this once desk creation is synchronous.
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "shouldCreateOrWarmUpDesk skipping displayId=%d reason: desk creation in progress",
+                displayId,
+            )
             return false
         }
         return true
@@ -491,28 +787,16 @@ class DesktopDisplayEventHandler(
     private fun isUserDesktopEligible(userId: Int): Boolean =
         !(UserManager.isHeadlessSystemUserMode() && UserHandle.USER_SYSTEM == userId)
 
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
     private class OnDisplayAreaChangeListener(
-        private val onDisplayAreaChanged: (displayId: Int) -> Unit
+        private val onDisplayAreaChanged: (displayId: Int, appeared: Boolean) -> Unit
     ) : RootTaskDisplayAreaListener {
 
         override fun onDisplayAreaAppeared(displayAreaInfo: DisplayAreaInfo) {
-            onDisplayAreaChanged(displayAreaInfo.displayId)
+            onDisplayAreaChanged(displayAreaInfo.displayId, true)
         }
 
         override fun onDisplayAreaInfoChanged(displayAreaInfo: DisplayAreaInfo) {
-            onDisplayAreaChanged(displayAreaInfo.displayId)
+            onDisplayAreaChanged(displayAreaInfo.displayId, false)
         }
     }
 

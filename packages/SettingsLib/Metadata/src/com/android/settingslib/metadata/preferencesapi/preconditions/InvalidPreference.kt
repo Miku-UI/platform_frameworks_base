@@ -17,7 +17,8 @@
 package com.android.settingslib.metadata.preferencesapi.preconditions
 
 import androidx.annotation.StringRes
-import com.android.settingslib.metadata.KeyParametersSchema
+import com.android.settingslib.metadata.KeyParameters
+import com.android.settingslib.metadata.preferencesapi.Stability
 
 /**
  * The getter is unavailable due to the value or state of another preference. The
@@ -27,38 +28,45 @@ import com.android.settingslib.metadata.KeyParametersSchema
  */
 class InvalidPreference : Disallowed {
     constructor(
+        // TODO: b/469055799 - Make these vals on primary constructor (or otherwise store them).
         otherPreferenceScreenKey: String,
         otherPreferenceKey: String,
-        otherPreferenceParams: KeyParametersSchema?,
+        otherPreferenceParams: KeyParameters?,
         @StringRes reason: Int,
-    ) : super(reason, stability = PreconditionStability.UNSTABLE)
+        stability: Stability = Stability.UNSTABLE,
+    ) : super(reason, stability = stability)
 
     constructor(
         otherPreferenceScreenKey: String,
         otherPreferenceKey: String,
-        otherPreferenceParams: KeyParametersSchema?,
+        otherPreferenceParams: KeyParameters?,
         reason: String,
-    ) : super(reason, stability = PreconditionStability.UNSTABLE)
+        stability: Stability = Stability.UNSTABLE,
+    ) : super(reason, stability = stability)
 
     constructor(
         otherPreferenceScreenKey: String,
         otherPreferenceKey: String,
         @StringRes reason: Int,
+        stability: Stability = Stability.UNSTABLE,
     ) : this(
         otherPreferenceScreenKey,
         otherPreferenceKey,
         null,
         reason,
+        stability,
     )
 
     constructor(
         otherPreferenceScreenKey: String,
         otherPreferenceKey: String,
         reason: String,
+        stability: Stability = Stability.UNSTABLE,
     ) : this(
         otherPreferenceScreenKey,
         otherPreferenceKey,
         null,
         reason,
+        stability,
     )
 }

@@ -143,6 +143,34 @@ TEST_F(LinkTest, NoCompressAssets) {
   EXPECT_TRUE(file->WasCompressed());
 }
 
+TEST_F(LinkTest, MultipleAndDuplicateAssetDirs) {
+  StdErrDiagnostics diag;
+  std::string content(500, 'a');
+  WriteFile(GetTestPath("assets1/test1.txt"), content);
+  WriteFile(GetTestPath("assets2/test2.txt"), content);
+
+  const std::string out_apk = GetTestPath("out.apk");
+  std::vector<std::string> link_args = {
+      "--manifest", GetDefaultManifest(),
+      "-o", out_apk,
+      "-A", GetTestPath("assets1"),
+      "-A", GetTestPath("assets1"), // Duplicate directory
+      "-A", GetTestPath("assets2")
+  };
+
+  // Verifies that passing duplicate asset directories does not cause failures
+  // and distinct directories are correctly merged.
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  std::unique_ptr<LoadedApk> apk = LoadedApk::LoadApkFromPath(out_apk, &diag);
+  ASSERT_THAT(apk, Ne(nullptr));
+  io::IFileCollection* zip = apk->GetFileCollection();
+  ASSERT_THAT(zip, Ne(nullptr));
+
+  EXPECT_THAT(zip->FindFile("assets/test1.txt"), Ne(nullptr));
+  EXPECT_THAT(zip->FindFile("assets/test2.txt"), Ne(nullptr));
+}
+
 TEST_F(LinkTest, NoCompressResources) {
   StdErrDiagnostics diag;
   std::string content(500, 'a');
@@ -219,6 +247,116 @@ TEST_F(LinkTest, NoCompressFonts) {
   EXPECT_FALSE(file->WasCompressed());
 
   file = zip->FindFile("assets/fonts/myfont2.ttf");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_FALSE(file->WasCompressed());
+}
+
+TEST_F(LinkTest, NoCompressRegex) {
+  StdErrDiagnostics diag;
+  std::string content(500, 'a');
+  WriteFile(GetTestPath("assets/testtxt"), content);
+  WriteFile(GetTestPath("assets/test.txt"), content);
+  WriteFile(GetTestPath("assets/test.hello.txt"), content);
+  WriteFile(GetTestPath("assets/test.hello.xml"), content);
+
+  const std::string out_apk = GetTestPath("out.apk");
+  std::vector<std::string> link_args = {
+      "--manifest", GetDefaultManifest(),
+      "-o", out_apk,
+      "--no-compress-regex", "\\.txt$",
+      "-A", GetTestPath("assets")
+  };
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  std::unique_ptr<LoadedApk> apk = LoadedApk::LoadApkFromPath(out_apk, &diag);
+  ASSERT_THAT(apk, Ne(nullptr));
+  io::IFileCollection* zip = apk->GetFileCollection();
+  ASSERT_THAT(zip, Ne(nullptr));
+
+  // Should be compressed because it doesn't match the regex "\.txt$"
+  auto file = zip->FindFile("assets/testtxt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+
+  // Should not be compressed because it matches the regex "\.txt$"
+  file = zip->FindFile("assets/test.txt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_FALSE(file->WasCompressed());
+
+  file = zip->FindFile("assets/test.hello.txt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_FALSE(file->WasCompressed());
+
+  // Should be compressed because it doesn't match the regex "\.txt$"
+  file = zip->FindFile("assets/test.hello.xml");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+}
+
+TEST_F(LinkTest, LinkThroughputCompression) {
+  StdErrDiagnostics diag;
+  std::string content(500, 'a');
+  const std::string compiled_files_dir = GetTestPath("compiled");
+  ASSERT_TRUE(CompileFile(GetTestPath("res/raw/test.txt"), content, compiled_files_dir, &diag));
+  WriteFile(GetTestPath("assets/testtxt"), content);
+
+  const std::string out_apk = GetTestPath("out.apk");
+  std::vector<std::string> link_args = {
+      "--manifest", GetDefaultManifest(), "-o", out_apk, "-Othroughput",
+      "-A",         GetTestPath("assets")};
+
+  ASSERT_TRUE(Link(link_args, compiled_files_dir, &diag));
+
+  std::unique_ptr<LoadedApk> apk = LoadedApk::LoadApkFromPath(out_apk, &diag);
+  ASSERT_THAT(apk, Ne(nullptr));
+  io::IFileCollection* zip = apk->GetFileCollection();
+  ASSERT_THAT(zip, Ne(nullptr));
+
+  auto file = zip->FindFile("res/raw/test.txt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+  EXPECT_TRUE(file->UsesMinCompression());
+
+  file = zip->FindFile("assets/testtxt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+  EXPECT_TRUE(file->UsesMinCompression());
+}
+
+TEST_F(LinkTest, LinkThroughputWithNoCompress) {
+  StdErrDiagnostics diag;
+  std::string content(500, 'a');
+  const std::string compiled_files_dir = GetTestPath("compiled");
+  ASSERT_TRUE(CompileFile(GetTestPath("res/raw/test.txt"), content, compiled_files_dir, &diag));
+  WriteFile(GetTestPath("assets/testtxt"), content);
+  WriteFile(GetTestPath("assets/test.png"), content);
+
+  const std::string out_apk = GetTestPath("out.apk");
+  std::vector<std::string> link_args = {
+      "--manifest", GetDefaultManifest(), "-o", out_apk, "-Othroughput", "-0", ".png",
+      "-A",         GetTestPath("assets")};
+
+  ASSERT_TRUE(Link(link_args, compiled_files_dir, &diag));
+
+  std::unique_ptr<LoadedApk> apk = LoadedApk::LoadApkFromPath(out_apk, &diag);
+  ASSERT_THAT(apk, Ne(nullptr));
+  io::IFileCollection* zip = apk->GetFileCollection();
+  ASSERT_THAT(zip, Ne(nullptr));
+
+  // Should be compressed with min compression
+  auto file = zip->FindFile("res/raw/test.txt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+  EXPECT_TRUE(file->UsesMinCompression());
+
+  file = zip->FindFile("assets/testtxt");
+  ASSERT_THAT(file, Ne(nullptr));
+  EXPECT_TRUE(file->WasCompressed());
+  EXPECT_TRUE(file->UsesMinCompression());
+
+  // Should NOT be compressed because of -0 .png
+  file = zip->FindFile("assets/test.png");
   ASSERT_THAT(file, Ne(nullptr));
   EXPECT_FALSE(file->WasCompressed());
 }
@@ -370,6 +508,183 @@ TEST_F(LinkTest, AppInfoWithUsesSplit) {
       "-o", feature2_apk,
   };
   ASSERT_TRUE(Link(link_args, feature2_files_dir, &diag));
+}
+
+TEST_F(LinkTest, PrivateSymbolsWithEmptyPublicTag) {
+  StdErrDiagnostics diag;
+  const std::string compiled_res_dir = GetTestPath("compiled-res");
+
+  // Define a public.xml with an empty public tag, and a string resource.
+  const std::string public_xml_content = R"(<resources>
+                                              <public />
+                                            </resources>)";
+  const std::string values_xml_content = R"(<resources>
+                                              <string name="foo">Hello</string>
+                                            </resources>)";
+
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/public.xml"), public_xml_content, compiled_res_dir, &diag));
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/values.xml"), values_xml_content, compiled_res_dir, &diag));
+
+  const std::string out_apk = GetTestPath("out.apk");
+  const std::string out_text_symbols = GetTestPath("public.txt");
+
+  // Link as a static library with private symbols package.
+  auto manifest = ManifestBuilder(this).SetPackageName("com.example.lib").Build();
+  auto link_args = LinkCommandBuilder(this)
+                       .SetManifestFile(manifest)
+                       .AddFlag("--static-lib")
+                       .AddParameter("--private-symbols", "com.example.lib.internal")
+                       .AddParameter("--output-text-symbols", out_text_symbols)
+                       .AddCompiledResDir(compiled_res_dir, &diag)
+                       .Build(out_apk);
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  // Verify that the output text symbols file exists but is empty.
+  std::string text_symbols_contents;
+  ASSERT_TRUE(android::base::ReadFileToString(out_text_symbols, &text_symbols_contents));
+  EXPECT_TRUE(text_symbols_contents.empty()) << "Expected empty public.txt, but got: " << text_symbols_contents;
+}
+
+TEST_F(LinkTest, PrivateSymbolsWithNoPublicTags) {
+  StdErrDiagnostics diag;
+  const std::string compiled_res_dir = GetTestPath("compiled-res");
+
+  // Define a string resource, but NO public.xml.
+  const std::string values_xml_content = R"(<resources>
+                                              <string name="foo">Hello</string>
+                                            </resources>)";
+
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/values.xml"), values_xml_content, compiled_res_dir, &diag));
+
+  const std::string out_apk = GetTestPath("out.apk");
+  const std::string out_text_symbols = GetTestPath("public.txt");
+
+  // Link as a static library with private symbols package.
+  auto manifest = ManifestBuilder(this).SetPackageName("com.example.lib").Build();
+  auto link_args = LinkCommandBuilder(this)
+                       .SetManifestFile(manifest)
+                       .AddFlag("--static-lib")
+                       .AddParameter("--private-symbols", "com.example.lib.internal")
+                       .AddParameter("--output-text-symbols", out_text_symbols)
+                       .AddCompiledResDir(compiled_res_dir, &diag)
+                       .Build(out_apk);
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  // Verify that the output text symbols file exists and is empty.
+  std::string text_symbols_contents;
+  ASSERT_TRUE(android::base::ReadFileToString(out_text_symbols, &text_symbols_contents));
+  EXPECT_TRUE(text_symbols_contents.empty()) << "Expected empty public.txt, but got: " << text_symbols_contents;
+}
+
+TEST_F(LinkTest, StaticLibNoPrivateSymbolsNoPublicTags) {
+  StdErrDiagnostics diag;
+  const std::string compiled_res_dir = GetTestPath("compiled-res");
+
+  // Define a string resource, but NO public.xml.
+  const std::string values_xml_content = R"(<resources>
+                                              <string name="foo">Hello</string>
+                                            </resources>)";
+
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/values.xml"), values_xml_content, compiled_res_dir, &diag));
+
+  const std::string out_apk = GetTestPath("out.apk");
+  const std::string out_text_symbols = GetTestPath("public.txt");
+
+  // Link as a static library WITHOUT private symbols package.
+  auto manifest = ManifestBuilder(this).SetPackageName("com.example.lib").Build();
+  auto link_args = LinkCommandBuilder(this)
+                       .SetManifestFile(manifest)
+                       .AddFlag("--static-lib")
+                       .AddParameter("--output-text-symbols", out_text_symbols)
+                       .AddCompiledResDir(compiled_res_dir, &diag)
+                       .Build(out_apk);
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  // Verify that the output text symbols file exists and is NOT empty (contains the resource).
+  std::string text_symbols_contents;
+  ASSERT_TRUE(android::base::ReadFileToString(out_text_symbols, &text_symbols_contents));
+  EXPECT_FALSE(text_symbols_contents.empty());
+  EXPECT_THAT(text_symbols_contents, testing::HasSubstr("string foo"));
+}
+
+TEST_F(LinkTest, StaticLibNoPrivateSymbolsWithPublicTags) {
+  StdErrDiagnostics diag;
+  const std::string compiled_res_dir = GetTestPath("compiled-res");
+
+  // Define a public.xml that declares 'bar' as public.
+  const std::string public_xml_content = R"(<resources>
+                                              <public type="string" name="bar"/>
+                                            </resources>)";
+  // Define 'foo' and 'bar' in values.xml.
+  const std::string values_xml_content = R"(<resources>
+                                              <string name="foo">Hello</string>
+                                              <string name="bar">World</string>
+                                            </resources>)";
+
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/public.xml"), public_xml_content, compiled_res_dir, &diag));
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/values.xml"), values_xml_content, compiled_res_dir, &diag));
+
+  const std::string out_apk = GetTestPath("out.apk");
+  const std::string out_text_symbols = GetTestPath("public.txt");
+
+  // Link as a static library WITHOUT private symbols package.
+  auto manifest = ManifestBuilder(this).SetPackageName("com.example.lib").Build();
+  auto link_args = LinkCommandBuilder(this)
+                       .SetManifestFile(manifest)
+                       .AddFlag("--static-lib")
+                       .AddParameter("--output-text-symbols", out_text_symbols)
+                       .AddCompiledResDir(compiled_res_dir, &diag)
+                       .Build(out_apk);
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  // Verify that the output text symbols file contains BOTH resources.
+  std::string text_symbols_contents;
+  ASSERT_TRUE(android::base::ReadFileToString(out_text_symbols, &text_symbols_contents));
+  EXPECT_THAT(text_symbols_contents, testing::HasSubstr("string bar"));
+  EXPECT_THAT(text_symbols_contents, testing::HasSubstr("string foo"));
+}
+
+TEST_F(LinkTest, PrivateSymbolsWithPublicTags) {
+  StdErrDiagnostics diag;
+  const std::string compiled_res_dir = GetTestPath("compiled-res");
+
+  // Define a public.xml that declares 'bar' as public.
+  const std::string public_xml_content = R"(<resources>
+                                              <public type="string" name="bar"/>
+                                            </resources>)";
+  // Define 'foo' and 'bar' in values.xml.
+  const std::string values_xml_content = R"(<resources>
+                                              <string name="foo">Hello</string>
+                                              <string name="bar">World</string>
+                                            </resources>)";
+
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/public.xml"), public_xml_content, compiled_res_dir, &diag));
+  ASSERT_TRUE(CompileFile(GetTestPath("res/values/values.xml"), values_xml_content, compiled_res_dir, &diag));
+
+  const std::string out_apk = GetTestPath("out.apk");
+  const std::string out_text_symbols = GetTestPath("public.txt");
+
+  // Link as a static library WITH private symbols package.
+  auto manifest = ManifestBuilder(this).SetPackageName("com.example.lib").Build();
+  auto link_args = LinkCommandBuilder(this)
+                       .SetManifestFile(manifest)
+                       .AddFlag("--static-lib")
+                       .AddParameter("--private-symbols", "com.example.lib.internal")
+                       .AddParameter("--output-text-symbols", out_text_symbols)
+                       .AddCompiledResDir(compiled_res_dir, &diag)
+                       .Build(out_apk);
+
+  ASSERT_TRUE(Link(link_args, &diag));
+
+  // Verify that the output text symbols file contains ONLY 'bar', not 'foo'.
+  std::string text_symbols_contents;
+  ASSERT_TRUE(android::base::ReadFileToString(out_text_symbols, &text_symbols_contents));
+  EXPECT_THAT(text_symbols_contents, testing::HasSubstr("string bar"));
+  EXPECT_THAT(text_symbols_contents, testing::Not(testing::HasSubstr("string foo")));
 }
 
 TEST_F(LinkTest, SharedLibraryAttributeRJava) {
@@ -1248,6 +1563,58 @@ TEST_F(LinkTest, FeatureFlagWithNoValue_SdkAfterUDC) {
   ASSERT_THAT(root, NotNull());
   auto maybe_removed = root->FindChild({}, "permission");
   ASSERT_THAT(maybe_removed, NotNull());
+}
+
+TEST_F(LinkTest, FeatureSplitAttributeCollisionWarning) {
+  StdErrDiagnostics diag;
+  test::TestDiagnosticsImpl test_diag;
+
+  // 1. Build the base APK containing `com.example.app:attr/colliding_attr`
+  const std::string base_values =
+      R"(<resources>
+           <attr name="colliding_attr" format="string" />
+           <public type="attr" name="colliding_attr" id="0x7f010000" />
+         </resources>)";
+  const std::string base_apk = GetTestPath("base.apk");
+  SourceXML base_source_xml{.res_file_path = "/res/values/values.xml",
+                            .file_contents = base_values};
+  auto base_manifest = ManifestBuilder(this).SetPackageName("com.example.app").Build();
+  auto base_link_args = LinkCommandBuilder(this).SetManifestFile(base_manifest);
+  BuildApk({base_source_xml}, base_apk, std::move(base_link_args), this, &diag);
+
+  // 2. Build the feature split APK containing the same attribute name:
+  // `com.example.app.feature:attr/colliding_attr`
+  const std::string feature_values =
+      R"(<resources>
+           <attr name="colliding_attr" format="string" />
+         </resources>)";
+  const std::string feature_apk = GetTestPath("feature.apk");
+  SourceXML feature_source_xml{.res_file_path = "/res/values/values.xml",
+                               .file_contents = feature_values};
+  auto feature_manifest = ManifestBuilder(this)
+                              .SetPackageName("com.example.app.feature")
+                              .AddContents(R"(<uses-sdk android:minSdkVersion="26" />)")
+                              .Build();
+  auto feature_link_args = LinkCommandBuilder(this)
+                               .SetManifestFile(feature_manifest)
+                               .AddParameter("-I", base_apk)
+                               .AddParameter("--package-id", "0x80");
+
+  // We link using `test_diag` to capture the warning
+  TemporaryDir res_dir;
+  TemporaryDir compiled_res_dir;
+  ASSERT_TRUE(CompileFile(res_dir.path + feature_source_xml.res_file_path,
+                          feature_source_xml.file_contents, compiled_res_dir.path, &test_diag));
+  ASSERT_TRUE(Link(
+      feature_link_args.AddCompiledResDir(compiled_res_dir.path, &test_diag).Build(feature_apk),
+      &test_diag));
+
+  // 3. Verify that the warning was emitted
+  std::string log = test_diag.GetLog();
+  EXPECT_THAT(log, HasSubstr("attribute 'colliding_attr' already defined in base package "
+                             "'com.example.app'"));
+  EXPECT_THAT(log, HasSubstr("Did you mean to reference 'com.example.app:colliding_attr' instead "
+                             "of declaring a new attribute?"));
 }
 
 }  // namespace aapt

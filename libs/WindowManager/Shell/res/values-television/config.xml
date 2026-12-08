@@ -37,6 +37,9 @@
     <!-- Animation duration (in milliseconds) for PIP when entering. -->
     <integer name="config_pipEnterAnimationDuration">600</integer>
 
+    <!-- Animation duration (in milliseconds) for PIP when exiting. -->
+    <integer name="config_pipExitAnimationDuration">400</integer>
+
     <!-- Fraction of screen width/height restricted keep clear areas can move the PiP. -->
     <fraction name="config_pipMaxRestrictedMoveDistance">15%</fraction>
 
@@ -64,5 +67,5 @@
     <!-- Whether this device allows to use the appIcon as a fallback icon for the splash screen
         window. If false, the splash screen will be a solid color splash screen whenever the
         app has not provided a windowSplashScreenAnimatedIcon. -->
-    <bool name="config_canUseAppIconForSplashScreen">false</bool>
+    <bool name="config_canUseAppIconForSplashScreen">true</bool>
 </resources>

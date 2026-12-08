@@ -20,6 +20,7 @@ import com.android.compose.animation.scene.SceneKey
 import com.android.systemui.authentication.domain.interactor.authenticationInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceUnlockedInteractor
 import com.android.systemui.deviceentry.domain.interactor.restrictedModeInteractor
+import com.android.systemui.deviceentry.domain.interactor.supervisionRestrictedModeInteractor
 import com.android.systemui.keyguard.domain.interactor.keyguardEnabledInteractor
 import com.android.systemui.keyguard.domain.interactor.scenetransition.lockscreenSceneTransitionInteractor
 import com.android.systemui.kosmos.Kosmos
@@ -28,24 +29,26 @@ import com.android.systemui.scene.data.repository.sceneContainerRepository
 import com.android.systemui.scene.domain.resolver.sceneFamilyResolvers
 import com.android.systemui.scene.shared.logger.sceneLogger
 import com.android.systemui.shade.domain.interactor.shadeModeInteractor
+import com.android.systemui.utils.globalWindowManager
 import platform.test.motion.compose.MotionControlScope
 
-val Kosmos.sceneInteractor: SceneInteractor by
-    Kosmos.Fixture {
-        SceneInteractor(
-            applicationScope = applicationCoroutineScope,
-            repository = sceneContainerRepository,
-            logger = sceneLogger,
-            sceneFamilyResolvers = { sceneFamilyResolvers },
-            deviceUnlockedInteractor = { deviceUnlockedInteractor },
-            keyguardEnabledInteractor = { keyguardEnabledInteractor },
-            disabledContentInteractor = disabledContentInteractor,
-            shadeModeInteractor = shadeModeInteractor,
-            authenticationInteractor = { authenticationInteractor },
-            lockscreenSceneTransitionInteractor = { lockscreenSceneTransitionInteractor },
-            restrictedModeInteractor = { restrictedModeInteractor },
-        )
-    }
+val Kosmos.sceneInteractor: LegacySceneInteractor by Kosmos.Fixture {
+    LegacySceneInteractorImpl(
+        applicationScope = applicationCoroutineScope,
+        repository = sceneContainerRepository,
+        logger = sceneLogger,
+        sceneFamilyResolvers = { sceneFamilyResolvers },
+        deviceUnlockedInteractor = { deviceUnlockedInteractor },
+        keyguardEnabledInteractor = { keyguardEnabledInteractor },
+        disabledContentInteractor = disabledContentInteractor,
+        shadeModeInteractor = shadeModeInteractor,
+        authenticationInteractor = { authenticationInteractor },
+        lockscreenSceneTransitionInteractor = { lockscreenSceneTransitionInteractor },
+        restrictedModeInteractor = { restrictedModeInteractor },
+        supervisionRestrictedModeInteractor = { supervisionRestrictedModeInteractor },
+        globalWindowManager = globalWindowManager,
+    )
+}
 
 /**
  * Waits until the SceneContainer is idle.

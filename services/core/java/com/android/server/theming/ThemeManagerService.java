@@ -18,12 +18,15 @@ package com.android.server.theming;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.os.SystemProperties;
+import android.os.Trace;
+import android.os.UserHandle;
 import android.util.Slog;
 
 import androidx.annotation.VisibleForTesting;
@@ -48,9 +51,8 @@ import com.android.server.SystemService;
  *     <li>{@link ThemeEnvironment}: Provides access to system properties and state.</li>
  *     <li>{@link ThemeBinderService}: Provides the public Binder interface for apps.</li>
  * </ul>
- *
- * @hide
  */
+@Hide
 @FlaggedApi(android.server.Flags.FLAG_ENABLE_THEME_SERVICE)
 public class ThemeManagerService extends SystemService {
     private static final String TAG = "ThemeManagerService";
@@ -104,45 +106,92 @@ public class ThemeManagerService extends SystemService {
 
     @Override
     public void onStart() {
-        publishLocalService(ThemeManagerInternal.class, mImpl);
-        publishBinderService(Context.THEME_SERVICE, mPublic.asBinder());
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: onStart");
+        try {
+            publishLocalService(ThemeManagerInternal.class, mImpl);
+            publishBinderService(Context.THEME_SERVICE, mPublic.asBinder());
 
-        mInitializationObserver.onStart();
+            mInitializationObserver.onStart();
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     @Override
     @RequiresPermission(Manifest.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE)
     public void onBootPhase(@BootPhase int phase) {
-        if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
-            Slog.d(TAG, "Booth Phase SystemServices Ready: Wiring Components and Listeners.");
-            KeyguardManager keyGuardManager = getContext().getSystemService(KeyguardManager.class);
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: onBootPhase_" + phase);
+        try {
+            if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
+                Slog.d(TAG, "Booth Phase SystemServices Ready: Wiring Components and Listeners.");
+                KeyguardManager keyGuardManager = getContext().getSystemService(
+                        KeyguardManager.class);
 
-            mEnvironment.onServicesReady(keyGuardManager);
-            mStateManager.onServicesReady();
-            mEventObserver.onServicesReady(mThemeWallpaperManager);
+                mEnvironment.onServicesReady(keyGuardManager);
+                mStateManager.onServicesReady();
+                mEventObserver.onServicesReady(mThemeWallpaperManager);
 
-            mInitializationObserver.registerListeners();
+                mInitializationObserver.registerListeners();
+            }
+
+            mInitializationObserver.onBootPhase(phase);
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
+    }
 
-        mInitializationObserver.onBootPhase(phase);
+    /**
+     * Used by {@link com.android.server.SystemServiceManager} to determine whether this service
+     * should receive system lifecycle events (e.g., onUserStarting) for the given user.
+     * Support is restricted to full users, profiles, and supported headless system users.
+     *
+     * Note: This differs from {@link ThemeEnvironment#shouldIgnoreEventForUser}, which filters
+     * user-driven theme updates (like wallpaper changes). Profiles are supported here so we can
+     * track their lifecycle and apply their parent's theme, but they are ignored for theme updates
+     * since they don't maintain their own.
+     */
+    @Override
+    public boolean isUserSupported(@NonNull TargetUser user) {
+        return user.isFull() || user.isProfile()
+                || (user.getUserIdentifier() == UserHandle.USER_SYSTEM
+                && mEnvironment.isManagedUser(user.getUserIdentifier()));
     }
 
     @Override
     public void onUserStarting(@NonNull TargetUser user) {
-        // Only process users immediately if the initialization sequence has finished.
-        if (!mEnvironment.isBooting()) {
-            mUserLifecycle.onUserStarting(user);
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: onUserStarting");
+        try {
+            // Only process users immediately if the initialization sequence has finished.
+            if (mEnvironment.isBooting()) {
+                mInitializationObserver.onUserStarting(user);
+            } else {
+                mUserLifecycle.onUserStarting(user);
+            }
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
     }
 
     @Override
     public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
-        if (!mEnvironment.isBooting()) {
-            mUserLifecycle.onUserSwitching(from, to);
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: onUserSwitching");
+        try {
+            if (!mEnvironment.isBooting()) {
+                mUserLifecycle.onUserSwitching(from, to);
+            }
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
     }
 
-    /** @hide */
+    @Override
+    public void onUserStopped(@NonNull TargetUser user) {
+        if (!mEnvironment.isBooting()) {
+            mUserLifecycle.onUserStopped(user);
+        }
+    }
+
+    @Hide
     @VisibleForTesting
     ThemeManagerInternal getLocalService() {
         return mImpl;

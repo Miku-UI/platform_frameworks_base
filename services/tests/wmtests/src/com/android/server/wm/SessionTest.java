@@ -18,13 +18,19 @@ package com.android.server.wm;
 
 import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
 
+import static com.android.server.wm.testing.Assert.assertThrows;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import android.content.ClipData;
+import android.os.Binder;
 import android.os.IBinder;
 import android.view.SurfaceControl;
+import android.view.WindowInputChannelParams;
+import android.view.inputmethod.ImeTracker;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -62,6 +68,7 @@ public final class SessionTest extends WindowTestsBase {
                 /* touchSource= */ 0,
                 /* touchDeviceId= */ 0,
                 /* touchPointerId= */ 0,
+                /* metaState */ 0,
                 /* touchX= */ 0,
                 /* touchY= */ 0,
                 /* thumbCenterX= */ 0,
@@ -72,5 +79,85 @@ public final class SessionTest extends WindowTestsBase {
         // Verify Drag-n-Drop is blocked for visible background user
         assertNull("PerformDrag must be blocked for visible background users on secondary displays",
                 token);
+    }
+
+    @Test
+    public void testSanitizeInputChannelParams_NoPermission() {
+        doReturn(android.content.pm.PackageManager.PERMISSION_DENIED)
+                .when(mWm.mContext)
+                .checkCallingOrSelfPermission(android.Manifest.permission.START_TASKS_FROM_RECENTS);
+
+        final Session session = createTestSession(mWm.mAtmService);
+        final WindowInputChannelParams params = new WindowInputChannelParams();
+        final Task task = createTask(mDefaultDisplay);
+        params.attachedToToken = task.getOrCreateRemoteToken().toWindowContainerToken();
+
+        assertThrows(SecurityException.class, () -> {
+            session.sanitizeInputChannelParams(params);
+        });
+    }
+
+    @Test
+    public void testSanitizeInputChannelParams_ContainerNotFound() {
+        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .when(mWm.mContext)
+                .checkCallingOrSelfPermission(android.Manifest.permission.START_TASKS_FROM_RECENTS);
+
+        final Session session = createTestSession(mWm.mAtmService);
+        final WindowInputChannelParams params = new WindowInputChannelParams();
+        params.attachedToToken =  new WindowContainer.RemoteToken(null).toWindowContainerToken();
+
+        assertThrows(SecurityException.class, () -> {
+            session.sanitizeInputChannelParams(params);
+        });
+    }
+
+    @Test
+    public void testSanitizeInputChannelParams_WindowTokenOverridesAttachedToToken() {
+        doReturn(android.content.pm.PackageManager.PERMISSION_GRANTED)
+                .when(mWm.mContext)
+                .checkCallingOrSelfPermission(android.Manifest.permission.START_TASKS_FROM_RECENTS);
+
+        final Session session = createTestSession(mWm.mAtmService);
+        final WindowInputChannelParams params = new WindowInputChannelParams();
+
+        final Task task = createTask(mDefaultDisplay);
+        params.attachedToToken = task.getOrCreateRemoteToken().toWindowContainerToken();
+        params.windowToken = new Binder();
+
+        session.sanitizeInputChannelParams(params);
+
+        assertNull(params.attachedToToken);
+    }
+
+    @Test
+    @SetupWindows(addWindows = W_INPUT_METHOD)
+    public void testNotifyImeWindowVisibilityChangedFromClient_ValidImeWindow() {
+        final Session session = mImeWindow.mSession;
+        mWm.mWindowMap.put(mImeWindow.mClient.asBinder(), mImeWindow);
+
+        final ImeTracker.Token token = ImeTracker.Token.empty();
+        session.notifyImeWindowVisibilityChangedFromClient(mImeWindow.mClient, /* visible= */ true,
+                token);
+
+        final ImeInsetsSourceProvider imeSourceProvider = mDisplayContent
+                .getInsetsStateController().getImeSourceProvider();
+        assertEquals(token, imeSourceProvider.getAndClearStatsToken());
+    }
+
+    @Test
+    public void testNotifyImeWindowVisibilityChangedFromClient_InvalidImeWindow() {
+        final WindowState win = newWindowBuilder("nonImeWindow", TYPE_APPLICATION)
+                .setClientWindow(new TestIWindow())
+                .build();
+        final Session session = win.mSession;
+        mWm.mWindowMap.put(win.mClient.asBinder(), win);
+
+        final ImeTracker.Token token = ImeTracker.Token.empty();
+        session.notifyImeWindowVisibilityChangedFromClient(win.mClient, /* visible= */ true, token);
+
+        final ImeInsetsSourceProvider imeSourceProvider = mDisplayContent
+                .getInsetsStateController().getImeSourceProvider();
+        assertNull(imeSourceProvider.getAndClearStatsToken());
     }
 }

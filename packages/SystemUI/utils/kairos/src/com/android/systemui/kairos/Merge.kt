@@ -19,6 +19,7 @@ package com.android.systemui.kairos
 import androidx.collection.mutableScatterMapOf
 import com.android.systemui.kairos.internal.EventsImpl
 import com.android.systemui.kairos.internal.constInit
+import com.android.systemui.kairos.internal.demuxed
 import com.android.systemui.kairos.internal.mapImpl
 import com.android.systemui.kairos.internal.mergeFoldNodes
 import com.android.systemui.kairos.internal.mergeNodes
@@ -30,8 +31,10 @@ import com.android.systemui.kairos.internal.store.MapHolderK
 import com.android.systemui.kairos.internal.store.asHashMapK
 import com.android.systemui.kairos.internal.switchDeferredImpl
 import com.android.systemui.kairos.internal.switchPromptImpl
+import com.android.systemui.kairos.util.MapPatch
 import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.kairos.util.operatorName
 import com.android.systemui.kairos.util.orNull
 import com.android.systemui.kairos.util.plus
 import com.android.systemui.kairos.util.toNameData
@@ -59,12 +62,7 @@ import com.android.systemui.kairos.util.toNameData
 fun <A> Events<A>.mergeWith(
     other: Events<A>,
     transformCoincidence: TransactionScope.(A, A) -> A = { a, _ -> a },
-): Events<A> =
-    mergeWith(
-        nameTag("Events.mergeWith").toNameData("Events.mergeWith"),
-        other,
-        transformCoincidence,
-    )
+): Events<A> = mergeWith(operatorName("Events.mergeWith"), other, transformCoincidence)
 
 internal fun <A> Events<A>.mergeWith(
     nameData: NameData,
@@ -73,12 +71,13 @@ internal fun <A> Events<A>.mergeWith(
 ): Events<A> {
     val node =
         mergeNodes(
-            nameData,
-            getPulse = { init.connect(initScope = this) },
-            getOther = { other.init.connect(initScope = this) },
-        ) { a, b ->
-            transformCoincidence(a, b)
-        }
+                nameData,
+                getPulse = { init.connect(initScope = this) },
+                getOther = { other.init.connect(initScope = this) },
+            ) { a, b ->
+                transformCoincidence(a, b)
+            }
+            .demuxed(nameData + "demuxed")
     return EventsInit(constInit(nameData, node))
 }
 
@@ -95,8 +94,7 @@ internal fun <A> Events<A>.mergeWith(
  * @see mergeReduce
  * @see mergeFold
  */
-fun <A> merge(vararg events: Events<A>): Events<List<A>> =
-    merge(nameTag("mergeList").toNameData("mergeList"), *events)
+fun <A> merge(vararg events: Events<A>): Events<List<A>> = merge(operatorName("mergeList"), *events)
 
 internal fun <A> merge(nameData: NameData, vararg events: Events<A>): Events<List<A>> =
     events.asIterable().merge(nameData)
@@ -115,7 +113,7 @@ internal fun <A> merge(nameData: NameData, vararg events: Events<A>): Events<Lis
  * @see mergeFold
  */
 fun <A> mergeLeft(vararg events: Events<A>): Events<A> =
-    mergeLeft(nameTag("mergeLeftVarArg").toNameData("mergeLeftVarArg"), *events)
+    mergeLeft(operatorName("mergeLeftVarArg"), *events)
 
 internal fun <A> mergeLeft(nameData: NameData, vararg events: Events<A>): Events<A> =
     events.asIterable().mergeLeft(nameData)
@@ -141,11 +139,7 @@ fun <A> mergeReduce(
     vararg events: Events<A>,
     transformCoincidence: TransactionScope.(A, A) -> A,
 ): Events<A> =
-    mergeReduce(
-        nameTag("mergeVarArg").toNameData("mergeVarArg"),
-        events.asIterable(),
-        reduce = transformCoincidence,
-    )
+    mergeReduce(operatorName("mergeVarArg"), events.asIterable(), reduce = transformCoincidence)
 
 /**
  * Merges the given [Events] into a single [Events] that emits events from all.
@@ -170,7 +164,7 @@ fun <A, B> mergeFold(
     transformCoincidence: TransactionScope.(A, B) -> B,
 ): Events<B> =
     mergeFold(
-        nameTag("mergeVarArg").toNameData("mergeVarArg"),
+        operatorName("mergeVarArg"),
         events.asIterable(),
         initialValue,
         fold = transformCoincidence,
@@ -186,12 +180,15 @@ fun <A, B> mergeFold(
  * @see mergeReduce
  * @see mergeFold
  */
-fun <A> Iterable<Events<A>>.merge(): Events<List<A>> =
-    merge(nameTag("Iterable<Events>.merge").toNameData("Iterable<Events>.merge"))
+fun <A> Iterable<Events<A>>.merge(): Events<List<A>> = merge(operatorName("Iterable<Events>.merge"))
 
 internal fun <A> Iterable<Events<A>>.merge(nameData: NameData): Events<List<A>> =
     EventsInit(
-        constInit(nameData, mergeNodes(nameData) { map { it.init.connect(initScope = this) } })
+        constInit(
+            nameData,
+            mergeNodes(nameData) { map { it.init.connect(initScope = this) } }
+                .demuxed(nameData + "demuxed"),
+        )
     )
 
 /**
@@ -213,11 +210,15 @@ internal fun <A> Iterable<Events<A>>.merge(nameData: NameData): Events<List<A>> 
  * @see mergeFold
  */
 fun <A> Iterable<Events<A>>.mergeLeft(): Events<A> =
-    mergeLeft(nameTag("Iterable<Events>.mergeLeft").toNameData("Iterable<Events>.mergeLeft"))
+    mergeLeft(operatorName("Iterable<Events>.mergeLeft"))
 
 internal fun <A> Iterable<Events<A>>.mergeLeft(nameData: NameData): Events<A> =
     EventsInit(
-        constInit(nameData, mergeNodesLeft(nameData) { map { it.init.connect(initScope = this) } })
+        constInit(
+            nameData,
+            mergeNodesLeft(nameData) { map { it.init.connect(initScope = this) } }
+                .demuxed(nameData + "demuxed"),
+        )
     )
 
 /**
@@ -243,12 +244,7 @@ internal fun <A> Iterable<Events<A>>.mergeLeft(nameData: NameData): Events<A> =
  */
 fun <S, T : S> Iterable<Events<T>>.mergeReduce(
     reduceCoincidence: TransactionScope.(S, T) -> S
-): Events<S> =
-    mergeReduce(
-        nameTag("Iterable<Events>.mergeLeft").toNameData("Iterable<Events>.mergeLeft"),
-        this,
-        reduceCoincidence,
-    )
+): Events<S> = mergeReduce(operatorName("Iterable<Events>.mergeLeft"), this, reduceCoincidence)
 
 internal fun <S, T : S> mergeReduce(
     nameData: NameData,
@@ -259,10 +255,11 @@ internal fun <S, T : S> mergeReduce(
         constInit(
             nameData,
             mergeReduceNodes(nameData, { events.map { it.init.connect(initScope = this) } }) {
-                s: S,
-                t: T ->
-                reduce(s, t)
-            },
+                    s: S,
+                    t: T ->
+                    reduce(s, t)
+                }
+                .demuxed(nameData + "demuxed"),
         )
     )
 
@@ -292,12 +289,7 @@ fun <A, B> Iterable<Events<A>>.mergeFold(
     initialValue: B,
     foldCoincidence: TransactionScope.(A, B) -> B,
 ): Events<B> =
-    mergeFold(
-        nameTag("Iterable<Events>.mergeLeft").toNameData("Iterable<Events>.mergeLeft"),
-        this,
-        initialValue,
-        foldCoincidence,
-    )
+    mergeFold(operatorName("Iterable<Events>.mergeLeft"), this, initialValue, foldCoincidence)
 
 internal fun <A, B> mergeFold(
     nameData: NameData,
@@ -309,12 +301,13 @@ internal fun <A, B> mergeFold(
         constInit(
             nameData,
             mergeFoldNodes(
-                nameData,
-                initialValue,
-                { events.map { it.init.connect(initScope = this) } },
-            ) { a, b ->
-                fold(a, b)
-            },
+                    nameData,
+                    initialValue,
+                    { events.map { it.init.connect(initScope = this) } },
+                ) { a, b ->
+                    fold(a, b)
+                }
+                .demuxed(nameData + "demuxed"),
         )
     )
 
@@ -332,7 +325,7 @@ internal fun <A, B> mergeFold(
  * @see mergeFold
  */
 fun <A> Sequence<Events<A>>.merge(): Events<List<A>> =
-    merge(nameTag("Sequence<Events>.mergeList").toNameData("Sequence<Events>.mergeList"))
+    merge(operatorName("Sequence<Events>.mergeList"))
 
 internal fun <A> Sequence<Events<A>>.merge(nameData: NameData): Events<List<A>> =
     asIterable().merge(nameData)
@@ -357,7 +350,7 @@ internal fun <A> Sequence<Events<A>>.merge(nameData: NameData): Events<List<A>> 
  * @see mergeFold
  */
 fun <K, A> Map<K, Events<A>>.merge(): Events<Map<K, A>> =
-    merge(nameTag("Map<K, Events>.merge").toNameData("Map<K, Events>.merge"))
+    merge(operatorName("Map<K, Events>.merge"))
 
 internal fun <K, A> Map<K, Events<A>>.merge(nameData: NameData): Events<Map<K, A>> =
     asSequence()
@@ -395,35 +388,37 @@ internal fun <K, V> Incremental<K, Events<V>>.mergeEventsIncrementally(
 ): Events<Map<K, V>> {
     val patches: EventsImpl<FastIterable<K, EventsImpl<V>?>> =
         mapImpl({ init.connect(initScope = this).patches }, nameData + "patches") { patch, _ ->
-            val connected: Map<K, EventsImpl<V>?> =
-                patch.mapValues { (_, m) -> m.orNull()?.init?.connect(initScope = this) }
+            val connected: Map<K, EventsImpl<V>?> = patch.mapValues { (_, m) ->
+                m.orNull()?.init?.connect(initScope = this)
+            }
             MapHolderK(connected)
         }
     return EventsInit(
         constInit(
             nameData,
             switchDeferredImpl(
-                nameData,
-                getStorage = {
-                    MapHolderK(
-                        init
-                            .connect(initScope = this)
-                            .getCurrentWithEpoch(evalScope = this)
-                            .first
-                            .mapValues { (_, events) -> events.init.connect(initScope = this) }
-                    )
-                },
-                getPatches = { patches },
-                storeFactory = HashMapK.Factory(),
-            ) { nodesByKey ->
-                mutableScatterMapOf<K, V>()
-                    .also { results ->
-                        nodesByKey.asHashMapK().storage.forEach { key, node ->
-                            results[key] = node.getPushEvent(logIndent = 0, evalScope = this)
+                    nameData,
+                    getStorage = {
+                        MapHolderK(
+                            init
+                                .connect(initScope = this)
+                                .getCurrentWithEpoch(evalScope = this)
+                                .first
+                                .mapValues { (_, events) -> events.init.connect(initScope = this) }
+                        )
+                    },
+                    getPatches = { patches },
+                    storeFactory = HashMapK.Factory(),
+                ) { nodesByKey ->
+                    mutableScatterMapOf<K, V>()
+                        .also { results ->
+                            nodesByKey.asHashMapK().storage.forEach { key, node ->
+                                results[key] = node.getPushEvent(logIndent = 0, evalScope = this)
+                            }
                         }
-                    }
-                    .asMap()
-            },
+                        .asMap()
+                }
+                .demuxed(nameData + "demuxed"),
         )
     )
 }
@@ -454,38 +449,46 @@ fun <K, V> Incremental<K, Events<V>>.mergeEventsIncrementallyPromptly(): Events<
 
 internal fun <K, V> Incremental<K, Events<V>>.mergeEventsIncrementallyPromptly(
     nameData: NameData
+): Events<Map<K, V>> = mergeEventsIncrementallyPromptly(updates, this, nameData)
+
+internal fun <K, V> mergeEventsIncrementallyPromptly(
+    events: Events<MapPatch<K, Events<V>>>,
+    store: State<Map<K, Events<V>>>,
+    nameData: NameData,
 ): Events<Map<K, V>> {
     val patches =
-        mapImpl({ init.connect(initScope = this).patches }, nameData + "patches") { patch, _ ->
-            val connected: Map<K, EventsImpl<V>?> =
-                patch.mapValues { (_, m) -> m.orNull()?.init?.connect(initScope = this) }
+        mapImpl({ events.init.connect(initScope = this) }, nameData + "patches") { patch, _ ->
+            val connected: Map<K, EventsImpl<V>?> = patch.mapValues { (_, m) ->
+                m.orNull()?.init?.connect(initScope = this)
+            }
             MapHolderK(connected)
         }
     return EventsInit(
         constInit(
             nameData,
             switchPromptImpl(
-                nameData,
-                getStorage = {
-                    MapHolderK(
-                        init
-                            .connect(initScope = this)
-                            .getCurrentWithEpoch(evalScope = this)
-                            .first
-                            .mapValues { (_, events) -> events.init.connect(initScope = this) }
-                    )
-                },
-                getPatches = { patches },
-                storeFactory = HashMapK.Factory(),
-            ) { nodesByKey ->
-                mutableScatterMapOf<K, V>()
-                    .also { results ->
-                        nodesByKey.asHashMapK().storage.forEach { key, node ->
-                            results[key] = node.getPushEvent(logIndent = 0, evalScope = this)
+                    nameData,
+                    getStorage = {
+                        MapHolderK(
+                            store.init
+                                .connect(initScope = this)
+                                .getCurrentWithEpoch(evalScope = this)
+                                .first
+                                .mapValues { (_, events) -> events.init.connect(initScope = this) }
+                        )
+                    },
+                    getPatches = { patches },
+                    storeFactory = HashMapK.Factory(),
+                ) { nodesByKey ->
+                    mutableScatterMapOf<K, V>()
+                        .also { results ->
+                            nodesByKey.asHashMapK().storage.forEach { key, node ->
+                                results[key] = node.getPushEvent(logIndent = 0, evalScope = this)
+                            }
                         }
-                    }
-                    .asMap()
-            },
+                        .asMap()
+                }
+                .demuxed(nameData + "demuxed"),
         )
     )
 }

@@ -17,6 +17,7 @@
 package com.android.server.notification;
 
 import android.content.Context;
+
 import com.android.internal.compat.IPlatformCompat;
 
 /**
@@ -38,7 +39,7 @@ public interface NotificationSignalExtractor {
      * are re-ordered by that execution, the {@link NotificationManagerService} may send order
      * update events to the {@link android.service.notification.NotificationListenerService}s.
      */
-    public RankingReconsideration process(NotificationRecord notification);
+    public RankingReconsideration process(NotificationRecord old, NotificationRecord notification);
 
     /**
      * Called whenever the {@link RankingConfig} changes.
@@ -46,12 +47,6 @@ public interface NotificationSignalExtractor {
      * @param config information about which signals are important.
      */
     void setConfig(RankingConfig config);
-
-    /**
-     * @param helper Helper to determine what components of notifications should be blocked due to
-     *               DND.
-     */
-    default void setZenHelper(ZenModeHelper helper) {}
 
     default void setCompatChangeLogger(IPlatformCompat platformCompat){};
 

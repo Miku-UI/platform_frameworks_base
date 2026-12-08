@@ -17,6 +17,7 @@
 package com.android.server.usb;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -33,7 +34,6 @@ import android.hardware.SensorPrivacyManagerInternal;
 import android.hardware.usb.UsbAccessory;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
-import android.os.AsyncTask;
 import android.os.Binder;
 import android.os.Environment;
 import android.os.Process;
@@ -57,6 +57,7 @@ import com.android.internal.util.XmlUtils;
 import com.android.internal.util.dump.DualDumpOutputStream;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
+import com.android.server.IoThread;
 import com.android.server.LocalServices;
 import com.android.server.usb.flags.Flags;
 
@@ -74,9 +75,8 @@ import java.util.List;
 
 /**
  * UsbUserPermissionManager manages usb device or accessory access permissions.
- *
- * @hide
  */
+@Hide
 class UsbUserPermissionManager {
     private static final String TAG = UsbUserPermissionManager.class.getSimpleName();
     private static final boolean DEBUG = false;
@@ -86,10 +86,10 @@ class UsbUserPermissionManager {
     /** Record class for combining packageName + uid used for tracking permissions. */
     public record PackageAndUid(String packageName, int uid) {}
 
-    // Maps UsbDevice address to set of temporary permissions (for Package+UID).
+    // Maps a UsbDevice to a set of temporary permissions (for Package+UID).
     // Entries are removed when the device is disconnected.
     @GuardedBy("mLock")
-    private final ArrayMap<String, ArraySet<PackageAndUid>> mTemporaryDevicePermissionMap =
+    private final ArrayMap<UsbDevice, ArraySet<PackageAndUid>> mTemporaryDevicePermissionMap =
             new ArrayMap<>();
 
     // Maps UsbAccessory to set of temporary permissions (for Package+UID).
@@ -144,11 +144,15 @@ class UsbUserPermissionManager {
     private static final String UID_ATTR = "uid";
 
     /**
-     * If a async task to persist the mPersistentDevicePermissionMap is currently scheduled.
+     * True if a task to persist the mPersistentDevicePermissionMap is currently scheduled.
      */
     @GuardedBy("mLock")
     private boolean mIsCopyPermissionsScheduled;
     private final SensorPrivacyManagerInternal mSensorPrivacyMgrInternal;
+
+    // Runnable for when writing permissions to disk is queued. Used for testing.
+    @GuardedBy("mLock")
+    private Runnable mWriteQueued = () -> {};
 
     UsbUserPermissionManager(
             @NonNull Context context,
@@ -157,10 +161,14 @@ class UsbUserPermissionManager {
         mContext = context;
         mUser = context.getUser();
         mUsbUserSettingsManager = usbUserSettingsManager;
-        mDevicePolicyManager = LocalServices.getService(DevicePolicyManager.class);
         mSensorPrivacyMgrInternal = LocalServices.getService(SensorPrivacyManagerInternal.class);
         mDisablePermissionDialogs = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_disableUsbPermissionDialogs);
+
+        mDevicePolicyManager = context.getSystemService(DevicePolicyManager.class);
+        if (mDevicePolicyManager == null) {
+            Slog.w(TAG, "DevicePolicyManager is not available");
+        }
 
         if (android.hardware.usb.flags.Flags.enablePersistentUsbDevicePermissions()) {
             mPackageMonitor.register(context, null, UserHandle.ALL, true);
@@ -187,7 +195,51 @@ class UsbUserPermissionManager {
     }
 
     /**
-     * Removes access permissions of all packages for the USB accessory.
+     * Set this instance as an active permission manager.
+     */
+    void setAsActive() {
+        if (android.hardware.usb.flags.Flags.enablePersistentUsbDevicePermissions()) {
+            synchronized (mLock) {
+                // Remove any stale fingerprints for the user when they are switched in.
+                if (removeStaleFingerprintsFromPersistedLocked()) {
+                    scheduleWritePermissionsLocked();
+                }
+            }
+        }
+    }
+
+    /**
+     * Usb device is ready for use by the system.
+     *
+     * @param device that was added
+     * @param fingerprint for added device (if one was generated).
+     */
+    void usbDeviceAdded(@NonNull UsbDevice device, UsbDeviceFingerprint fingerprint) {
+        if (android.hardware.usb.flags.Flags.enablePersistentUsbDevicePermissions()) {
+            synchronized (mLock) {
+                boolean writeToDisk = false;
+
+                // If we are storing permissions for a device, update last seen value.
+                int index = mPersistentDevicePermissionMap.indexOfKey(fingerprint);
+                if (index >= 0) {
+                    mPersistentDevicePermissionMap.keyAt(index).updateLastSeenToNow();
+                    writeToDisk = true;
+                }
+
+                // Remove any stale fingerprints when a new device is added.
+                if (removeStaleFingerprintsFromPersistedLocked()) {
+                    writeToDisk = true;
+                }
+
+                if (writeToDisk) {
+                    scheduleWritePermissionsLocked();
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes temporary access permissions of all packages for the USB accessory.
      *
      * @param accessory to remove permissions for
      */
@@ -202,20 +254,21 @@ class UsbUserPermissionManager {
     }
 
     /**
-     * Removes access permissions of all packages for the USB device.
+     * Removes temporary access permissions of all packages for the USB device.
      *
      * @param device to remove permissions for
      */
     void removeDevicePermissions(@NonNull UsbDevice device) {
         synchronized (mLock) {
             if (android.hardware.usb.flags.Flags.enablePersistentUsbDevicePermissions()) {
-                mTemporaryDevicePermissionMap.remove(device.getDeviceName());
+                mTemporaryDevicePermissionMap.remove(device);
             } else {
                 mDevicePermissionMap.remove(device.getDeviceName());
             }
         }
     }
 
+    @VisibleForTesting
     void removePackagePermissions(String packageName, int uid) {
         synchronized (mLock) {
             // Remove this package + uid pair from all permission maps
@@ -229,10 +282,16 @@ class UsbUserPermissionManager {
                     (k, v) -> {
                         v.remove(identifier);
                     });
-            mPersistentDevicePermissionMap.forEach(
-                    (k, v) -> {
-                        v.remove(identifier);
-                    });
+
+            boolean anyPersistentRemovals = false;
+            for (int i = 0; i < mPersistentDevicePermissionMap.size(); ++i) {
+                anyPersistentRemovals |=
+                        mPersistentDevicePermissionMap.valueAt(i).remove(identifier);
+            }
+
+            if (anyPersistentRemovals) {
+                scheduleWritePermissionsLocked();
+            }
         }
     }
 
@@ -271,7 +330,6 @@ class UsbUserPermissionManager {
 
         synchronized (mLock) {
             PackageAndUid identifier = new PackageAndUid(packageName, uid);
-            String deviceAddr = device.getDeviceName();
             boolean needsWrite = false;
 
             if (!isValidPackageUidPair(identifier)) {
@@ -284,9 +342,6 @@ class UsbUserPermissionManager {
             // Any connected device should have a fingerprint. If we can't find
             // the fingerprint, we can't persist the device permission so just
             // fall back to using a temporary permission.
-            //
-            // We use device address for temporary permissions because we will
-            // remove it via usbDeviceRemoved if necessary.
             if (isPersistent && fingerprint != null) {
                 needsWrite = true;
                 permissions = mPersistentDevicePermissionMap.get(fingerprint);
@@ -295,10 +350,10 @@ class UsbUserPermissionManager {
                     mPersistentDevicePermissionMap.put(fingerprint, permissions);
                 }
             } else {
-                permissions = mTemporaryDevicePermissionMap.get(deviceAddr);
+                permissions = mTemporaryDevicePermissionMap.get(device);
                 if (permissions == null) {
                     permissions = new ArraySet<>();
-                    mTemporaryDevicePermissionMap.put(deviceAddr, permissions);
+                    mTemporaryDevicePermissionMap.put(device, permissions);
                 }
             }
 
@@ -398,7 +453,6 @@ class UsbUserPermissionManager {
             }
 
             PackageAndUid identifier = new PackageAndUid(packageName, uid);
-            String deviceAddr = device.getDeviceName();
 
             // Check for persistent permissions first and fall back to
             // temporary permissions if not found.
@@ -411,7 +465,7 @@ class UsbUserPermissionManager {
             }
 
             ArraySet<PackageAndUid> tmpPermissionsForDevice =
-                    mTemporaryDevicePermissionMap.get(deviceAddr);
+                    mTemporaryDevicePermissionMap.get(device);
             if (tmpPermissionsForDevice != null) {
                 return tmpPermissionsForDevice.contains(identifier);
             }
@@ -437,7 +491,7 @@ class UsbUserPermissionManager {
                     UserHandle.getUserId(uid), Sensors.CAMERA);
 
             boolean isCameraDisabled = false;
-            if (Flags.enableCameraPolicyCheck()) {
+            if (Flags.enableCameraPolicyCheck() && mDevicePolicyManager != null) {
                 try {
                     isCameraDisabled = mDevicePolicyManager.getCameraDisabled(null);
                 } catch (Exception e) {
@@ -608,6 +662,33 @@ class UsbUserPermissionManager {
         }
     }
 
+    // Remove stale fingerprints from the list of persisted device permissions. This does not write
+    // back the resulting devices to disk as it is also called to clear stale fingerprints on read.
+    //
+    // Only call this method while locked.
+    @GuardedBy("mLock")
+    private boolean removeStaleFingerprintsFromPersistedLocked() {
+        int size = mPersistentDevicePermissionMap.size();
+        ArrayList<UsbDeviceFingerprint> stale = new ArrayList<>();
+
+        for (int i = 0; i < size; ++i) {
+            UsbDeviceFingerprint fingerprint = mPersistentDevicePermissionMap.keyAt(i);
+            if (fingerprint != null && fingerprint.isStale()) {
+                stale.add(fingerprint);
+            }
+        }
+
+        boolean removed = mPersistentDevicePermissionMap.removeAll(stale);
+
+        if (removed) {
+            if (DEBUG) {
+                Slog.d(TAG, TextUtils.formatSimple("Removed %d stale fingerprints.", stale.size()));
+            }
+        }
+
+        return removed;
+    }
+
     @GuardedBy("mLock")
     private void readPermissionsLocked() {
         mPersistentDevicePermissionMap.clear();
@@ -615,6 +696,7 @@ class UsbUserPermissionManager {
         try (FileInputStream in = mPermissionsFile.openRead()) {
             TypedXmlPullParser parser = Xml.resolvePullParser(in);
             readPermissions(parser, mPersistentDevicePermissionMap);
+            removeStaleFingerprintsFromPersistedLocked();
         } catch (FileNotFoundException e) {
             if (DEBUG) Slog.d(TAG, "usb permissions file not found");
         } catch (Exception e) {
@@ -646,6 +728,15 @@ class UsbUserPermissionManager {
         serializer.endDocument();
     }
 
+    // Tests should set this runnable to get a callback when the schedule write permissions code
+    // is queued and ready to write to disk.
+    @VisibleForTesting
+    void setWriteQueuedHandler(Runnable runnable) {
+        synchronized (mLock) {
+            mWriteQueued = runnable;
+        }
+    }
+
     @GuardedBy("mLock")
     private void scheduleWritePermissionsLocked() {
         if (mIsCopyPermissionsScheduled) {
@@ -653,54 +744,59 @@ class UsbUserPermissionManager {
         }
         mIsCopyPermissionsScheduled = true;
 
-        AsyncTask.execute(
-                () -> {
-                    int numDevices;
-                    UsbDeviceFingerprint[] devices;
-                    PackageAndUid[][] packageAndUidsForDevices;
+        IoThread.getHandler()
+                .post(
+                        () -> {
+                            int numDevices;
+                            UsbDeviceFingerprint[] devices;
+                            PackageAndUid[][] packageAndUidsForDevices;
 
-                    synchronized (mLock) {
-                        // Copy the permission state so we can write outside of lock
-                        numDevices = mPersistentDevicePermissionMap.size();
-                        devices = new UsbDeviceFingerprint[numDevices];
-                        packageAndUidsForDevices = new PackageAndUid[numDevices][];
+                            synchronized (mLock) {
+                                // Copy the permission state so we can write outside of lock
+                                numDevices = mPersistentDevicePermissionMap.size();
+                                devices = new UsbDeviceFingerprint[numDevices];
+                                packageAndUidsForDevices = new PackageAndUid[numDevices][];
 
-                        for (int deviceIdx = 0; deviceIdx < numDevices; deviceIdx++) {
-                            devices[deviceIdx] =
-                                    new UsbDeviceFingerprint(
-                                            mPersistentDevicePermissionMap.keyAt(deviceIdx));
-                            ArraySet<PackageAndUid> permissions =
-                                    mPersistentDevicePermissionMap.valueAt(deviceIdx);
+                                for (int deviceIdx = 0; deviceIdx < numDevices; deviceIdx++) {
+                                    devices[deviceIdx] =
+                                            new UsbDeviceFingerprint(
+                                                    mPersistentDevicePermissionMap.keyAt(
+                                                            deviceIdx));
+                                    ArraySet<PackageAndUid> permissions =
+                                            mPersistentDevicePermissionMap.valueAt(deviceIdx);
 
-                            int numPermissions = permissions.size();
-                            int permissionIdx = 0;
-                            packageAndUidsForDevices[deviceIdx] = new PackageAndUid[numPermissions];
+                                    int numPermissions = permissions.size();
+                                    int permissionIdx = 0;
+                                    packageAndUidsForDevices[deviceIdx] =
+                                            new PackageAndUid[numPermissions];
 
-                            for (PackageAndUid item : permissions) {
-                                packageAndUidsForDevices[deviceIdx][permissionIdx] =
-                                        new PackageAndUid(item.packageName, item.uid);
-                                permissionIdx++;
+                                    for (PackageAndUid item : permissions) {
+                                        packageAndUidsForDevices[deviceIdx][permissionIdx] =
+                                                new PackageAndUid(item.packageName, item.uid);
+                                        permissionIdx++;
+                                    }
+                                }
+
+                                mIsCopyPermissionsScheduled = false;
+                                mWriteQueued.run();
                             }
-                        }
 
-                        mIsCopyPermissionsScheduled = false;
-                    }
-
-                    synchronized (mPermissionsFile) {
-                        FileOutputStream out = null;
-                        try {
-                            out = mPermissionsFile.startWrite();
-                            TypedXmlSerializer serializer = Xml.resolveSerializer(out);
-                            writeToSerializer(serializer, devices, packageAndUidsForDevices);
-                            mPermissionsFile.finishWrite(out);
-                        } catch (IOException e) {
-                            Slog.e(TAG, "Failed to write permissions", e);
-                            if (out != null) {
-                                mPermissionsFile.failWrite(out);
+                            synchronized (mPermissionsFile) {
+                                FileOutputStream out = null;
+                                try {
+                                    out = mPermissionsFile.startWrite();
+                                    TypedXmlSerializer serializer = Xml.resolveSerializer(out);
+                                    writeToSerializer(
+                                            serializer, devices, packageAndUidsForDevices);
+                                    mPermissionsFile.finishWrite(out);
+                                } catch (IOException e) {
+                                    Slog.e(TAG, "Failed to write permissions", e);
+                                    if (out != null) {
+                                        mPermissionsFile.failWrite(out);
+                                    }
+                                }
                             }
-                        }
-                    }
-                });
+                        });
     }
 
     /**
@@ -739,8 +835,7 @@ class UsbUserPermissionManager {
                     ComponentName.unflattenFromString(userContext.getResources().getString(
                             com.android.internal.R.string.config_usbPermissionActivity)));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-
-            userContext.startActivityAsUser(intent, mUser);
+            UsbHandlerManager.startActivityAsUserInSystem(userContext, intent, mUser);
         } catch (ActivityNotFoundException e) {
             Slog.e(TAG, "unable to start UsbPermissionActivity");
         } finally {
@@ -933,7 +1028,6 @@ class UsbUserPermissionManager {
         }
 
         PackageAndUid identifier = new PackageAndUid(packageName, uid);
-        String deviceAddr = device.getDeviceName();
         boolean removed = false;
 
         if (!isValidPackageUidPair(identifier)) {
@@ -955,7 +1049,7 @@ class UsbUserPermissionManager {
             }
 
             ArraySet<PackageAndUid> temporaryPermissions =
-                    mTemporaryDevicePermissionMap.get(deviceAddr);
+                    mTemporaryDevicePermissionMap.get(device);
             if (temporaryPermissions != null) {
                 removed |= temporaryPermissions.remove(identifier);
             }
@@ -978,7 +1072,6 @@ class UsbUserPermissionManager {
 
         if (android.hardware.usb.flags.Flags.enablePersistentUsbDevicePermissions()) {
             synchronized (mLock) {
-                String deviceAddr = device.getDeviceName();
                 if (fingerprint != null
                         && mPersistentDevicePermissionMap.get(fingerprint) != null) {
                     for (PackageAndUid entry : mPersistentDevicePermissionMap.get(fingerprint)) {
@@ -987,7 +1080,7 @@ class UsbUserPermissionManager {
                 }
 
                 ArraySet<PackageAndUid> tmpPermissions =
-                        mTemporaryDevicePermissionMap.get(deviceAddr);
+                        mTemporaryDevicePermissionMap.get(device);
                 if (tmpPermissions != null) {
                     for (PackageAndUid entry : tmpPermissions) {
                         packages.add(entry.packageName);

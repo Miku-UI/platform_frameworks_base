@@ -20,11 +20,14 @@ import android.annotation.PluralsRes
 import android.content.res.Resources
 import com.android.systemui.log.core.Logger
 import com.android.systemui.notifications.intelligence.rules.shared.model.AppModel
-import com.android.systemui.notifications.intelligence.rules.shared.model.IncludedAppsModel
+import com.android.systemui.notifications.intelligence.rules.shared.model.AppsListModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.KeywordsModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PeopleModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PersonModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.RuleValue
+import com.android.systemui.notifications.intelligence.rules.shared.model.TimeModel
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.RuleTimesTextHelper.createTimesFieldText
+import java.util.Locale
 
 /**
  * Transforms [viewModel.rule] into a readable string. Also includes clickable spans where the user
@@ -36,9 +39,12 @@ internal fun buildEditableRuleText(
     onAppsSaved: (List<AppModel>) -> Unit,
     onPeopleSaved: (List<PersonModel>) -> Unit,
     onKeywordsSaved: (List<String>) -> Unit,
+    onTimesSaved: (List<TimeModel>) -> Unit,
     resources: Resources,
+    locale: Locale,
     logger: Logger,
 ): RuleDisplayModel {
+    // TODO: b/509545059 - support excluded apps as well
     val appsText: TextModel.SingleFieldTextModel<AppModel>? =
         viewModel.rule.filter.includedApps?.let {
             createEditableIncludedAppsText(
@@ -75,12 +81,28 @@ internal fun buildEditableRuleText(
             )
         }
 
+    val timesText: TextModel.SingleFieldTextModel<TimeModel>? =
+        if (viewModel.rule.conditions.times.isNotEmpty()) {
+            createEditableTimesText(
+                selectedTimes = viewModel.rule.conditions.times,
+                viewModel = viewModel,
+                onEnterEditField = onEnterEditField,
+                onTimesSaved = onTimesSaved,
+                resources = resources,
+                locale = locale,
+                logger = logger,
+            )
+        } else {
+            null
+        }
+
     val bundleText = createBundleText(viewModel.rule.action, resources = resources, logger = logger)
 
     return buildRuleText(
         appsText = appsText,
         peopleText = peopleText,
         keywordsText = keywordsText,
+        timesText = timesText,
         bundleText = bundleText,
         resources = resources,
     )
@@ -88,7 +110,7 @@ internal fun buildEditableRuleText(
 
 /** Creates text representation for the included apps filter field. */
 private fun createEditableIncludedAppsText(
-    selectedIncludedApps: RuleValue<IncludedAppsModel>,
+    selectedIncludedApps: RuleValue<AppsListModel>,
     viewModel: NotificationRuleEditViewModel,
     onEnterEditField: (RulesScreenViewState.EditField) -> Unit,
     onAppsSaved: (List<AppModel>) -> Unit,
@@ -102,7 +124,7 @@ private fun createEditableIncludedAppsText(
     }
 
     val items =
-        if (selectedIncludedApps is RuleValue.Specified<IncludedAppsModel>) {
+        if (selectedIncludedApps is RuleValue.Specified<AppsListModel>) {
             selectedIncludedApps.value.apps
         } else {
             emptyList()
@@ -187,6 +209,31 @@ private fun createEditableKeywordsText(
         onClick = onClick,
         itemTextString = ItemTextStringConstants.keywordString,
         resources = resources,
+        logger = logger,
+    )
+}
+
+/** Creates text representation for the times filter field. */
+private fun createEditableTimesText(
+    selectedTimes: List<TimeModel>,
+    viewModel: NotificationRuleEditViewModel,
+    onEnterEditField: (RulesScreenViewState.EditField) -> Unit,
+    onTimesSaved: (List<TimeModel>) -> Unit,
+    resources: Resources,
+    locale: Locale,
+    logger: Logger,
+): TextModel.SingleFieldTextModel<TimeModel> {
+    val onClick: () -> Unit = {
+        onEnterEditField(
+            RulesScreenViewState.EditField.Time(viewModel = viewModel, onTimesSaved = onTimesSaved)
+        )
+    }
+
+    return createTimesFieldText(
+        times = selectedTimes,
+        onClick = onClick,
+        resources = resources,
+        locale = locale,
         logger = logger,
     )
 }

@@ -31,6 +31,7 @@ import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
 import android.multiuser.Flags;
 import android.os.Build;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.R;
 import com.android.internal.pm.pkg.parsing.ParsingPackage;
@@ -44,6 +45,7 @@ import java.io.IOException;
 import java.util.Objects;
 
 /** @hide */
+@RavenwoodKeepWholeClass
 public class ParsedServiceUtils {
 
     @NonNull
@@ -110,14 +112,12 @@ public class ParsedServiceUtils {
                             | flag(ServiceInfo.FLAG_NATIVE_SERVICE,
                             R.styleable.AndroidManifestService_nativeService, sa)));
 
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                service.setFlags(service.getFlags() | flag(ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX,
-                         R.styleable.AndroidManifestService_privateComputeCore, sa));
-                if ((service.getFlags() & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0
-                         && (service.getFlags() & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX) != 0) {
-                    return input.error("Service has both isIsolatedProcess and "
-                        + "privateComputeCore set.");
-                }
+            service.setFlags(service.getFlags() | flag(ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX,
+                     R.styleable.AndroidManifestService_privateComputeCore, sa));
+            if ((service.getFlags() & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0
+                     && (service.getFlags() & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX) != 0) {
+                return input.error("Service has both isIsolatedProcess and "
+                    + "privateComputeCore set.");
             }
 
             if (Flags.enableSystemUserOnlyForServicesAndProviders()) {

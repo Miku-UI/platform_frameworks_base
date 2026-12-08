@@ -16,23 +16,33 @@
 
 package android.app;
 
+import static android.content.pm.UserInfo.FLAG_FULL;
+import static android.content.pm.UserInfo.FLAG_MANAGED_PROFILE;
+
 import android.annotation.ColorInt;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
+import android.annotation.UserIdInt;
 import android.app.modes.ContextualMode;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.ShortcutInfo;
+import android.content.pm.UserInfo;
+import android.content.pm.UserInfo.UserInfoFlag;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 
@@ -45,6 +55,9 @@ import org.xmlpull.v1.XmlPullParserException;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -55,12 +68,17 @@ import java.util.Objects;
  * Contains a set of filters to determine what notifications are affected, a set of conditions to
  * determine when a rule is active, and an action to apply when a notification matches a given
  * filter and when the user's context matches a given condition.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
 public final class NotificationRule implements Parcelable {
     private static final String TAG = "NotificationRule";
+
+    @Hide
+    public static final int USER_RULE_ID_START = 100;
+
+    @Hide
+    public static final int USER_RULE_ID_END = 200;
 
     // Rule ids 100-200 are reserved for user owned rules.
     /**
@@ -78,22 +96,19 @@ public final class NotificationRule implements Parcelable {
     /**
      * Reserved rule id for the notification assistant owned rule that highlights urgent
      * notifications
-\     */
+     */
     public static final int RESERVED_ID_IMPORTANT_NOTIFICATIONS = 204;
 
     // tags and attributes for persistence
     private static final String DELIMITER = ",";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String RULE_TAG = "rule";
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final String USER_ATTR = "user";
     private static final String ID_ATTR = "id";
     private static final String ENABLED_ATTR = "enabled";
-    private static final String NAME_ATTR = "name";
     private static final String EDIT_INTENT_ACTION_ATTR = "editIntentAction";
     private static final String CAN_BE_DISABLED_ATTR = "canBeDisabled";
 
@@ -109,6 +124,7 @@ public final class NotificationRule implements Parcelable {
     private static final String CONDITION_TAG = "condition";
     private static final String LOCATION_TAG = "location";
     private static final String TIME_TAG = "time";
+    private static final String ONE_TIME_TAG = "onetime";
     private static final String CONDITION_TYPE_ATTR = "conditionType";
     private static final String LATITUDE_ATTR = "latitude";
     private static final String LONGITUDE_ATTR = "longitude";
@@ -118,9 +134,12 @@ public final class NotificationRule implements Parcelable {
     private static final String START_MINUTE_ATTR = "startMinute";
     private static final String END_HOUR_ATTR = "endHour";
     private static final String END_MINUTE_ATTR = "endMinute";
+    private static final String START_TIME_ATTR = "startTime";
+    private static final String END_TIME_ATTR = "endTime";
 
     private static final String FILTERS_TAG = "filters";
     private static final String FILTER_TAG = "filter";
+    private static final String PKG_ATTR = "pkg";
     private static final String INCLUDED_PACKAGES_TAG = "includedPackages";
     private static final String EXCLUDED_PACKAGES_TAG = "excludedPackages";
     private static final String CONTACT_LEVEL_ATTR = "contactLevel";
@@ -134,7 +153,22 @@ public final class NotificationRule implements Parcelable {
     private static final String CATEGORY_TAG = "category";
     private static final String STATIC_BUNDLE_TYPE_TAG = "staticBundleType";
     private static final String FLAGS_TAG = "flags";
+    private static final String MESSAGE_TYPE_TAG = "messageType";
+    private static final String STORE_TAG = "storeCategory";
 
+    // attribute used for backup & restore in place of user ID/uid.
+    private static final String USER_TYPE_ATTR = "userType";
+
+    // tags used for writing restored unknown packages/users to on-disk XML
+    private static final String INCLUDED_WITHOUT_UIDS_TAG = "includedWithoutUids";
+    private static final String EXCLUDED_WITHOUT_UIDS_TAG = "excludedWithoutUids";
+    private static final String RESTORED_UNKNOWN_USERS_TAG = "restoredUnknownUsers";
+    private static final String CREATION_TIME_TAG = "creationTime";
+
+    @Hide
+    // Duration of time to keep any restored package or user information for packages/users
+    // that were not yet added at restore time.
+    public static final long RESTORED_DATA_GRACE_PERIOD_MS = Duration.ofDays(2).toMillis();
 
     private final List<Filter> mFilters = new ArrayList<>();
     private boolean mEnabled = true;
@@ -144,9 +178,7 @@ public final class NotificationRule implements Parcelable {
     private boolean mCanBeDisabled = true;
     private final List<Condition> mConditions = new ArrayList<>();
 
-    /**
-     * @hide
-     */
+    @Hide
     public static boolean isSystemRule(int ruleId) {
         return ruleId == RESERVED_ID_PROMOTED
                 || ruleId == RESERVED_ID_PRIORITY_CONVERSATIONS
@@ -180,9 +212,7 @@ public final class NotificationRule implements Parcelable {
         return mEnabled;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setEnabled(boolean enabled) {
         mEnabled = enabled;
     }
@@ -196,7 +226,6 @@ public final class NotificationRule implements Parcelable {
 
     /**
      * Returns whether a 'turn off rule' affordance should be displayed in the rule edit UIs.
-     * @hide
      */
     @TestApi
     public boolean canBeDisabled() {
@@ -206,7 +235,6 @@ public final class NotificationRule implements Parcelable {
     /**
      * Returns the {@link Intent#getAction()} for the activity where this rule can be edited.
      * If null, this rule cannot be edited.
-     * @hide
      */
     @TestApi
     public @Nullable String getEditIntentAction() {
@@ -217,6 +245,7 @@ public final class NotificationRule implements Parcelable {
      * Returns the list of conditions that define when this rule is active. The rule should be
      * active if any of these conditions are met. If the list is empty the rule is always active.
      */
+    @Hide
     public @NonNull List<Condition> getConditions() {
         return mConditions;
     }
@@ -256,11 +285,47 @@ public final class NotificationRule implements Parcelable {
                 + '}';
     }
 
-    /**
-     * @hide
-     */
+    // Used for backup. Calculates the user type for the specified target user ID, where the
+    // backup ID is the specified (possibly-)parent user ID. The backup user ID may be the same
+    // as the target; the target is otherwise expected to be a profile of the backup user ID.
+    // The returned value is a flag of type UserInfo.UserInfoFlag if known; otherwise -1.
+    private static @UserInfoFlag int userTypeForId(@UserIdInt int targetUserId,
+            @UserIdInt int backupUserId, UserManager um) {
+        if (targetUserId == backupUserId) {
+            return FLAG_FULL;
+        } else {
+            for (UserInfo info : um.getProfiles(backupUserId)) {
+                if (info.id == targetUserId && info.isManagedProfile()) {
+                    return FLAG_MANAGED_PROFILE;
+                }
+                // TODO: b/488353471 - support other profile types if necessary
+            }
+        }
+        return -1;
+    }
+
+    // Used for restore. Gets the user ID (if one exists) of the user of the specified type
+    // associated with the parent user.
+    private static int userIdForType(@UserIdInt int parentUserId, @UserInfoFlag int userType,
+            UserManager um) {
+        switch (userType) {
+            case FLAG_FULL:
+                return parentUserId;
+            case FLAG_MANAGED_PROFILE:
+                for (UserInfo info : um.getProfiles(parentUserId)) {
+                    if (info.isManagedProfile()) {
+                        return info.id;
+                    }
+                }
+            default:
+                return -1;
+        }
+    }
+
+    @Hide
     public static NotificationRule readXml(TypedXmlPullParser parser, boolean forRestore,
-            @Nullable Context context) throws XmlPullParserException, IOException {
+            @UserIdInt int userId, long currentTimeMillis, @Nullable Context context)
+            throws XmlPullParserException, IOException {
         int type = parser.getEventType();
         String tag = parser.getName();
         if (type != XmlPullParser.START_TAG || !RULE_TAG.equals(tag)) return null;
@@ -281,10 +346,14 @@ public final class NotificationRule implements Parcelable {
                     action = Action.readXml(parser, forRestore, context);
                 }
                 if (CONDITION_TAG.equals(tag)) {
-                    conditions.add(Condition.readXml(parser));
+                    Condition condition = Condition.readXml(parser);
+                    if (condition != null) {
+                        conditions.add(condition);
+                    }
                 }
                 if (FILTER_TAG.equals(tag)) {
-                    Filter filter = Filter.readXml(parser);
+                    Filter filter = Filter.readXml(parser, forRestore, userId, currentTimeMillis,
+                            context);
                     filters.add(filter);
                 }
             }
@@ -303,9 +372,7 @@ public final class NotificationRule implements Parcelable {
         return null;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void writeXml(TypedXmlSerializer out, boolean forBackup, int userId,
             @Nullable Context context) throws IOException {
         out.startTag(null, RULE_TAG);
@@ -334,7 +401,7 @@ public final class NotificationRule implements Parcelable {
         if (!getFilters().isEmpty()) {
             out.startTag(null, FILTERS_TAG);
             for (Filter filter : getFilters()) {
-                filter.writeXml(out);
+                filter.writeXml(out, forBackup, userId, context);
             }
             out.endTag(null, FILTERS_TAG);
         }
@@ -427,8 +494,8 @@ public final class NotificationRule implements Parcelable {
 
         /**
          * Adds a filter for this rule.
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder addFilter(@NonNull NotificationRule.Filter filter) {
             mFilters.add(filter);
@@ -446,7 +513,6 @@ public final class NotificationRule implements Parcelable {
 
         /**
          * Sets the {@link Intent#getAction()} for the screen where this rule can be edited.
-         * @hide
          */
         @TestApi
         @NonNull
@@ -466,7 +532,6 @@ public final class NotificationRule implements Parcelable {
 
         /**
          * Sets whether a 'turn off rule' affordance should be displayed in the rule edit UIs.
-         * @hide
          */
         @TestApi
         @NonNull
@@ -478,6 +543,7 @@ public final class NotificationRule implements Parcelable {
         /**
          * Sets the conditions that define when this rule is active.
          */
+        @Hide
         @NonNull
         public Builder setConditions(@Nullable List<Condition> conditions) {
             mConditions.clear();
@@ -489,8 +555,8 @@ public final class NotificationRule implements Parcelable {
 
         /**
          * Adds a conditions that define when this rule is active.
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder addCondition(@NonNull Condition condition) {
             mConditions.add(condition);
@@ -507,10 +573,13 @@ public final class NotificationRule implements Parcelable {
     /**
      * Defines when a given rule is active based on the user's context.
      */
+    @Hide
     public static final class Condition implements Parcelable {
-        /** @hide */
+
+        @Hide
         @IntDef(prefix = {"CONDITION_TYPE_"}, value = {
-                CONDITION_TYPE_UNKNOWN, CONDITION_TYPE_LOCATION, CONDITION_TYPE_TIME
+                CONDITION_TYPE_UNKNOWN, CONDITION_TYPE_LOCATION, CONDITION_TYPE_TIME,
+                CONDITION_TYPE_ONE_TIME,
         })
         @Retention(RetentionPolicy.SOURCE)
         public @interface ConditionType {}
@@ -527,6 +596,10 @@ public final class NotificationRule implements Parcelable {
          * The rule should be active on specific days at a specific time.
          */
         public static final int CONDITION_TYPE_TIME = 2;
+        /*
+         * The rule should be active during one specific, non-recurring period of time.
+         */
+        public static final int CONDITION_TYPE_ONE_TIME = 3;
 
         private @ConditionType int mConditionType = CONDITION_TYPE_UNKNOWN;
 
@@ -541,6 +614,10 @@ public final class NotificationRule implements Parcelable {
         private int mStartMinute;
         private int mEndHour;
         private int mEndMinute;
+
+        // for one-off occurrences
+        private LocalDateTime mOneTimeStart;
+        private LocalDateTime mOneTimeEnd;
 
         private Condition(@NonNull List<Integer> days, int startHour, int startMinute,
                 int endHour, int endMinute) {
@@ -559,6 +636,27 @@ public final class NotificationRule implements Parcelable {
             mRadiusMeters = radiusMeters;
         }
 
+        private Condition(LocalDateTime startTime, LocalDateTime endTime) {
+            mConditionType = CONDITION_TYPE_ONE_TIME;
+            mOneTimeStart = startTime;
+            mOneTimeEnd = endTime;
+        }
+
+        /**
+         * Creates a {@link #CONDITION_TYPE_TIME} condition indicating that a rule should be active
+         * during a specific time period on a recurring set of days.
+         *
+         * @param days a list of days when this rule should be active. See
+         *             {@link java.util.Calendar#DAY_OF_WEEK}.
+         * @param startHour the start hour from which this rule should be active. See
+         *                  {@link java.util.Calendar#HOUR_OF_DAY}.
+         * @param startMinute the start minute from which this rule should be active. See
+         *                    {@link java.util.Calendar#MINUTE}.
+         * @param endHour the end hour after which this rule should become inactive. See
+         *                {@link java.util.Calendar#HOUR_OF_DAY}.
+         * @param endMinute the end minute after which this rule should become inactive. See
+         *                  {@link java.util.Calendar#MINUTE}.
+         */
         public static @NonNull Condition createTimeCondition(@NonNull List<Integer> days,
                 @IntRange(from = 0, to = 23) int startHour,
                 @IntRange(from = 0 , to = 59) int startMinute,
@@ -567,14 +665,32 @@ public final class NotificationRule implements Parcelable {
             return new Condition(days, startHour, startMinute, endHour, endMinute);
         }
 
+        /**
+         * Creates a {@link #CONDITION_TYPE_LOCATION} condition indicating that a rule should be
+         * active when located inside the specified geofence circle.
+         *
+         * @param latitude the latitude of the center of the geofence circle.
+         * @param longitude the longitude of the center of the geofence circle.
+         * @param radiusMeters the radius of the geofence circle.
+         */
         public static @NonNull Condition createLocationCondition(double latitude, double longitude,
                 float radiusMeters) {
             return new Condition(latitude, longitude, radiusMeters);
         }
 
         /**
-         * @hide
+         * Creates a {@link #CONDITION_TYPE_ONE_TIME} condition indicating that a rule should be
+         * active for one non-recurring time period between the provided start and end times.
+         *
+         * @param start the {@link LocalDateTime} when this rule should become active.
+         * @param end the {@link LocalDateTime} after which this rule should become inactive.
          */
+        public static @NonNull Condition createOneTimeCondition(@NonNull LocalDateTime start,
+                @NonNull LocalDateTime end) {
+            return new Condition(start, end);
+        }
+
+        @Hide
         public static NotificationRule.Condition readXml(TypedXmlPullParser parser)
                 throws XmlPullParserException, IOException {
             int type = parser.getEventType();
@@ -607,6 +723,22 @@ public final class NotificationRule implements Parcelable {
                         endMinutes = parser.getAttributeInt(null, END_MINUTE_ATTR, 0);
                     } else if (DAY_TAG.equals(tag) && conditionType == CONDITION_TYPE_TIME) {
                         days.add(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                    } else if (ONE_TIME_TAG.equals(tag)
+                            && conditionType == CONDITION_TYPE_ONE_TIME) {
+                        String startTimeString = parser.getAttributeValue(null, START_TIME_ATTR);
+                        String endTimeString = parser.getAttributeValue(null, END_TIME_ATTR);
+                        if (TextUtils.isEmpty(startTimeString) || TextUtils.isEmpty(
+                                endTimeString)) {
+                            return null;
+                        }
+
+                        try {
+                            return Condition.createOneTimeCondition(
+                                    LocalDateTime.parse(startTimeString),
+                                    LocalDateTime.parse(endTimeString));
+                        } catch (DateTimeParseException e) {
+                            return null;
+                        }
                     }
                 }
                 type = parser.next();
@@ -619,9 +751,7 @@ public final class NotificationRule implements Parcelable {
             return null;
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public void writeXml(TypedXmlSerializer out) throws IOException {
             out.startTag(null, CONDITION_TAG);
             out.attributeInt(null, CONDITION_TYPE_ATTR, getConditionType());
@@ -645,6 +775,12 @@ public final class NotificationRule implements Parcelable {
                         out.endTag(null, DAY_TAG);
                     }
                     out.endTag(null, TIME_TAG);
+                    break;
+                case Condition.CONDITION_TYPE_ONE_TIME:
+                    out.startTag(null, ONE_TIME_TAG);
+                    out.attribute(null, START_TIME_ATTR, getOneTimeStart().toString());
+                    out.attribute(null, END_TIME_ATTR, getOneTimeEnd().toString());
+                    out.endTag(null, ONE_TIME_TAG);
                     break;
                 default:
                     break;
@@ -723,6 +859,22 @@ public final class NotificationRule implements Parcelable {
             return mEndMinute;
         }
 
+        /**
+         * If this is a {@link #CONDITION_TYPE_ONE_TIME} condition, returns the time at which this
+         * rule should begin to be active.
+         */
+        public @Nullable LocalDateTime getOneTimeStart() {
+            return mOneTimeStart;
+        }
+
+        /**
+         * If this is a {@link #CONDITION_TYPE_ONE_TIME} condition, returns the time at which this
+         * rule should become inactive.
+         */
+        public @Nullable LocalDateTime getOneTimeEnd() {
+            return mOneTimeEnd;
+        }
+
         @Override
         public int describeContents() {
             return 0;
@@ -737,13 +889,15 @@ public final class NotificationRule implements Parcelable {
                     == 0 && Float.compare(mRadiusMeters, condition.mRadiusMeters) == 0
                     && mStartHour == condition.mStartHour && mStartMinute == condition.mStartMinute
                     && mEndHour == condition.mEndHour && mEndMinute == condition.mEndMinute
-                    && Objects.equals(mDays, condition.mDays);
+                    && Objects.equals(mDays, condition.mDays)
+                    && Objects.equals(mOneTimeStart, condition.mOneTimeStart)
+                    && Objects.equals(mOneTimeEnd, condition.mOneTimeEnd);
         }
 
         @Override
         public int hashCode() {
             return Objects.hash(mConditionType, mLatitude, mLongitude, mRadiusMeters, mDays,
-                    mStartHour, mStartMinute, mEndHour, mEndMinute);
+                    mStartHour, mStartMinute, mEndHour, mEndMinute, mOneTimeStart, mOneTimeEnd);
         }
 
         @Override
@@ -758,6 +912,8 @@ public final class NotificationRule implements Parcelable {
                     ", mStartMinute=" + mStartMinute +
                     ", mEndHour=" + mEndHour +
                     ", mEndMinute=" + mEndMinute +
+                    ", mOneTimeStart=" + mOneTimeStart +
+                    ", mOneTimeEnd=" + mOneTimeEnd +
                     '}';
         }
 
@@ -771,6 +927,22 @@ public final class NotificationRule implements Parcelable {
             mStartMinute = in.readInt();
             mEndHour = in.readInt();
             mEndMinute = in.readInt();
+            mOneTimeStart = null;
+            if (in.readByte() != 0) {
+                try {
+                    mOneTimeStart = LocalDateTime.parse(in.readString());
+                } catch (DateTimeParseException e) {
+                    // ignore; leave mOneTimeStart as null (set above)
+                }
+            }
+            mOneTimeEnd = null;
+            if (in.readByte() != 0) {
+                try {
+                    mOneTimeEnd = LocalDateTime.parse(in.readString());
+                } catch (DateTimeParseException e) {
+                    // ignore; leave mOneTimeEnd as null (set above)
+                }
+            }
         }
 
         public void writeToParcel(@NonNull Parcel dest, int flags) {
@@ -783,6 +955,18 @@ public final class NotificationRule implements Parcelable {
             dest.writeInt(mStartMinute);
             dest.writeInt(mEndHour);
             dest.writeInt(mEndMinute);
+            if (mOneTimeStart != null) {
+                dest.writeByte((byte) 1);
+                dest.writeString(mOneTimeStart.toString());
+            } else {
+                dest.writeByte((byte) 0);
+            }
+            if (mOneTimeEnd != null) {
+                dest.writeByte((byte) 1);
+                dest.writeString(mOneTimeEnd.toString());
+            } else {
+                dest.writeByte((byte) 0);
+            }
         }
 
         @NonNull
@@ -801,7 +985,8 @@ public final class NotificationRule implements Parcelable {
     }
 
     public static final class Action implements Parcelable {
-        /** @hide */
+
+        @Hide
         @IntDef(prefix = {"PRIMARY_ACTION_"}, value = {
                 PRIMARY_ACTION_NONE, PRIMARY_ACTION_HIGHLIGHT_AND_ALERT, PRIMARY_ACTION_HIGHLIGHT,
                 PRIMARY_ACTION_LOW, PRIMARY_ACTION_BUNDLE, PRIMARY_ACTION_BLOCK
@@ -857,6 +1042,7 @@ public final class NotificationRule implements Parcelable {
          * If non-null, notifications that match this rule's filtering conditions should use this
          * sound and haptics.
          */
+        @Hide
         public @Nullable Uri getSoundHapticOverride() {
             return mSoundHapticOverride;
         }
@@ -873,6 +1059,7 @@ public final class NotificationRule implements Parcelable {
          * If non-null and non-empty, notifications that match this rule's filtering conditions
          * should bypass the modes in this list.
          */
+        @Hide
         public @NonNull List<String> getModeBreakthroughIds() {
             return mModeBreakthroughs;
         }
@@ -881,6 +1068,7 @@ public final class NotificationRule implements Parcelable {
          * If this Action's primary action is {@link #PRIMARY_ACTION_BUNDLE}, notifications that
          * match this rule's filtering conditions should be placed in a bundle with this name.
          */
+        @Hide
         public @Nullable String getDynamicBundleName() {
             return mBundleName;
         }
@@ -889,6 +1077,7 @@ public final class NotificationRule implements Parcelable {
          * If this Action's primary action is {@link #PRIMARY_ACTION_BUNDLE}, notifications that
          * match this rule's filtering conditions should be placed in a bundle with this icon.
          */
+        @Hide
         public @Nullable String getDynamicBundleEmojiIcon() {
             return mEmojiIcon;
         }
@@ -932,9 +1121,7 @@ public final class NotificationRule implements Parcelable {
             }
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public Action(@PrimaryAction int primaryAction) {
             mPrimaryAction = primaryAction;
             mSoundHapticOverride = null;
@@ -986,9 +1173,7 @@ public final class NotificationRule implements Parcelable {
                     }
                 };
 
-        /**
-         * @hide
-         */
+        @Hide
         public static NotificationRule.Action readXml(TypedXmlPullParser parser, boolean forRestore,
                 @Nullable Context context) throws XmlPullParserException, IOException {
             int type = parser.getEventType();
@@ -1022,9 +1207,7 @@ public final class NotificationRule implements Parcelable {
             return builder.build();
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public void writeXml(TypedXmlSerializer out, boolean forBackup,
                 @Nullable Context context) throws IOException {
             out.startTag(null, ACTION_TAG);
@@ -1118,6 +1301,7 @@ public final class NotificationRule implements Parcelable {
              * 'sound and haptics' behavior (see {@link NotificationChannel#getSound()} and
              * {@link NotificationChannel#getVibrationEffect()}).
              */
+            @Hide
             public @NonNull Builder setSoundHapticOverride(@Nullable Uri soundHapticOverride) {
                 mSoundHapticOverride = soundHapticOverride;
                 return this;
@@ -1129,6 +1313,7 @@ public final class NotificationRule implements Parcelable {
              * <p>Set to null if these notifications should not break through any modes due to this
              * rule.
              */
+            @Hide
             public @NonNull Builder setModeBreakthroughIds(
                     @Nullable List<String> modeBreakthroughIds) {
                 mModeBreakthroughs.clear();
@@ -1145,6 +1330,7 @@ public final class NotificationRule implements Parcelable {
              * the primary action is {@link #PRIMARY_ACTION_BUNDLE} and no bundle name is specified,
              * a default name will be shown.
              */
+            @Hide
             public @NonNull Builder setDynamicBundleName(@Nullable String name) {
                 mBundleName = name;
                 return this;
@@ -1154,6 +1340,7 @@ public final class NotificationRule implements Parcelable {
              * If the primary action for this rule is {@link #PRIMARY_ACTION_BUNDLE}, sets the emoji
              * icon for the bundle.
              */
+            @Hide
             public @NonNull Builder setDynamicBundleEmojiIcon(@Nullable String emojiIcon) {
                 mEmojiIcon = emojiIcon;
                 return this;
@@ -1170,8 +1357,8 @@ public final class NotificationRule implements Parcelable {
      * Data class that wraps various NotificationRule fields into an object that can be put in an
      * {@link android.service.notification.Adjustment} so we can create the appropriate
      * {@link NotificationChannel} for a custom bundle.
-     * @hide
      */
+    @Hide
     public static final class DynamicBundle implements Parcelable {
         private final @NonNull String mChannelId;
         private final @NonNull String mBundleName;
@@ -1279,14 +1466,15 @@ public final class NotificationRule implements Parcelable {
      * Criteria for which notifications this rule applies to.
      */
     public static final class Filter implements Parcelable {
-        /** @hide */
+
+        @Hide
         @IntDef(prefix = {"CONTACT_LEVEL_"}, value = {
                 CONTACT_LEVEL_ANY, CONTACT_LEVEL_CONTACT, CONTACT_LEVEL_STARRED,
         })
         @Retention(RetentionPolicy.SOURCE)
         public @interface ContactLevel {}
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = {"CONVERSATION_LEVEL_"}, value = {
                 CONVERSATION_LEVEL_ANY, CONVERSATION_LEVEL_PRIORITY,
         })
@@ -1296,41 +1484,158 @@ public final class NotificationRule implements Parcelable {
         /**
          * Do not filter on the contact level of a notification.
          */
+        @Hide
         public static final int CONTACT_LEVEL_ANY = 0;
+
         /**
          * Messaging notification is from a contact.
          */
+        @Hide
         public static final int CONTACT_LEVEL_CONTACT = 1 ;
+
         /**
          * Messaging notification is from a starred contact.
          */
+        @Hide
         public static final int CONTACT_LEVEL_STARRED = 2;
+
         /**
          * Do not filter on the conversation level of a notification.
          */
+        @Hide
         public static final int CONVERSATION_LEVEL_ANY = 0;
+
         /**
          * Messaging notification is from a priority conversation.
          */
+        @Hide
         public static final int CONVERSATION_LEVEL_PRIORITY = 1;
+
+        @Hide
+        @IntDef(prefix = {"MESSAGE_TYPE_"}, value = {
+                MESSAGE_TYPE_DIRECT, MESSAGE_TYPE_GROUP, MESSAGE_TYPE_ANY
+        })
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface MessageType {}
+
+        /**
+         * Messaging notification is a group or 1x1 chat or any other combination.
+         */
+        @Hide
+        public static final int MESSAGE_TYPE_ANY = 0;
+
+        /**
+         * Messaging notification is a 1x1 chat.
+         */
+        @Hide
+        public static final int MESSAGE_TYPE_DIRECT = 1;
+
+        /**
+         * Messaging notification is a group chat.
+         */
+        @Hide
+        public static final int MESSAGE_TYPE_GROUP = 2;
+
+        @Hide
+        @IntDef(prefix = {"APP_STORE_CATEGORY_"}, value = {
+                APP_STORE_CATEGORY_ANY, APP_STORE_CATEGORY_SHOPPING,
+                APP_STORE_CATEGORY_ENTERTAINMENT, APP_STORE_CATEGORY_MUSIC_AND_AUDIO,
+                APP_STORE_CATEGORY_FOOD_AND_DRINK, APP_STORE_CATEGORY_FINANCE,
+                APP_STORE_CATEGORY_SPORTS, APP_STORE_CATEGORY_MAPS_AND_NAV,
+                APP_STORE_CATEGORY_GAMES
+        })
+        @Retention(RetentionPolicy.SOURCE)
+        public @interface AppStoreCategory {}
+
+        /**
+         * This notification comes from an app that matches any app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_ANY = 0;
+
+        /**
+         * This notification comes from an app in the 'shopping' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_SHOPPING = 1;
+
+        /**
+         * This notification comes from an app in the 'entertainment' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_ENTERTAINMENT = 2;
+
+        /**
+         * This notification comes from an app in the 'music and audio' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_MUSIC_AND_AUDIO = 3;
+
+        /**
+         * This notification comes from an app in the 'food and drink' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_FOOD_AND_DRINK = 4;
+
+        /**
+         * This notification comes from an app in the 'finance' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_FINANCE = 5;
+
+        /**
+         * This notification comes from an app in the 'sports' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_SPORTS = 6;
+
+        /**
+         * This notification comes from an app in the 'maps and nav' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_MAPS_AND_NAV = 7;
+
+        /**
+         * This notification comes from an app in the 'games' app store category
+         */
+        @Hide
+        public static final int APP_STORE_CATEGORY_GAMES = 8;
 
         final List<Integer> mIncludedPackages = new ArrayList<>();
         final List<Integer> mExcludedPackages = new ArrayList<>();
         int mContactLevel = CONTACT_LEVEL_ANY;
         int mConversationLevel = CONVERSATION_LEVEL_ANY;
         final List<Uri> mContacts = new ArrayList<>();
-        final List<String> mShortcutIds = new ArrayList<>();
+        final List<PerUserPackageIdentifier> mShortcutIds = new ArrayList<>();
         final List<String> mKeywords = new ArrayList<>();
         final List<UserHandle> mUsers = new ArrayList<>();
         final List<String> mCategories = new ArrayList<>();
         final List<Integer> mStaticBundleTypes = new ArrayList<>();
+        int mMessageType = MESSAGE_TYPE_ANY;
         int mFlags = 0;
+        final List<Integer> mAppStoreCategories = new ArrayList<>();
+
+        // Any included or excluded packages associated with this filter that were restored before
+        // the relevant package or user was added. Each package is stored as a string of the format
+        // pkgname|usertype (see unrestoredPackageDescriptor(pkgName, userType)).
+        private final List<String> mIncludedPackagesWithoutUids = new ArrayList<>();
+        private final List<String> mExcludedPackagesWithoutUids = new ArrayList<>();
+
+        // List of users that this rule should apply to that were not found at restore time.
+        private final List<Integer> mRestoredUnknownUsers = new ArrayList<>();
+
+        // Creation time of this filter, used to determine when to clear out any remaining unknown
+        // packages or users.
+        private long mCreationTime;
 
         private Filter(List<Integer> includedPackages, List<Integer> excludedPackages,
                 int contactLevel, int conversationLevel, List<Uri> contacts,
-                List<String> shortcutIds,
+                List<PerUserPackageIdentifier> shortcutIds,
                 List<String> keywords, List<UserHandle> users,
-                List<String> categories, List<Integer> staticBundleTypes, int flags) {
+                List<String> categories, List<Integer> staticBundleTypes, int flags,
+                int messageType, List<Integer> appStoreCategories,
+                List<String> includedPackagesWithoutUids, List<String> excludedPackagesWithoutUids,
+                List<Integer> restoredUnknownUsers, long creationTime) {
             mIncludedPackages.addAll(includedPackages);
             mExcludedPackages.addAll(excludedPackages);
             mContactLevel = contactLevel;
@@ -1342,6 +1647,12 @@ public final class NotificationRule implements Parcelable {
             mCategories.addAll(categories);
             mStaticBundleTypes.addAll(staticBundleTypes);
             mFlags = flags;
+            mMessageType = messageType;
+            mAppStoreCategories.addAll(appStoreCategories);
+            mIncludedPackagesWithoutUids.addAll(includedPackagesWithoutUids);
+            mExcludedPackagesWithoutUids.addAll(excludedPackagesWithoutUids);
+            mRestoredUnknownUsers.addAll(restoredUnknownUsers);
+            mCreationTime = creationTime;
         }
 
         /**
@@ -1366,6 +1677,7 @@ public final class NotificationRule implements Parcelable {
          * <p>Compare to {@link Notification#EXTRA_PEOPLE_LIST} and
          * {@link Notification#EXTRA_PEOPLE}.
          */
+        @Hide
         public @ContactLevel int getContactLevel() {
             return mContactLevel;
         }
@@ -1374,6 +1686,7 @@ public final class NotificationRule implements Parcelable {
          * Returns the conversation level required for this rule to apply.
          * <p>Compare to {@link NotificationChannel#isImportantConversation()}.
          */
+        @Hide
         public @ConversationLevel int getConversationLevel() {
             return mConversationLevel;
         }
@@ -1381,21 +1694,24 @@ public final class NotificationRule implements Parcelable {
         /**
          * Returns the list of specific contacts that this rule applies to.
          */
+        @Hide
         public @NonNull List<Uri> getContacts() {
             return mContacts;
         }
 
         /**
-         * Returns the list of shortcut IDs that this rule applies to.
+         * Returns the list of UserHandle : package : shortcut IDs that this rule applies to.
          * <p>Compare to {@link Notification#getShortcutId()}.
          */
-        public @NonNull List<String> getShortcutIds() {
+        @Hide
+        public @NonNull List<PerUserPackageIdentifier> getShortcutIds() {
             return mShortcutIds;
         }
 
         /**
          * Returns the list of keywords to match against notification text.
          */
+        @Hide
         public @NonNull List<String> getKeywords() {
             return mKeywords;
         }
@@ -1413,6 +1729,7 @@ public final class NotificationRule implements Parcelable {
          * Returns the list of {@link Notification#category categories} that this rule applies to.
          * <p>Compare to {@link Notification#category}.
          */
+        @Hide
         public @NonNull List<String> getCategories() {
             return mCategories;
         }
@@ -1432,8 +1749,111 @@ public final class NotificationRule implements Parcelable {
          * Returns the {@link Notification#flags flags mask} that this rule applies to.
          * <p>Compare to {@link Notification#flags}.
          */
+        @Hide
         public @Notification.NotificationFlags int getFlags() {
             return mFlags;
+        }
+
+        /**
+         * Returns the types of message notifications this rule applies to.
+         */
+        @Hide
+        public @MessageType int getMessageType() {
+            return mMessageType;
+        }
+
+        /**
+         * Returns the list of app store categories this rule applies to.
+         * If empty, or populated only with {@link #APP_STORE_CATEGORY_ANY} this rule will
+         * apply to all packages.
+         * <p>Compare to {@link android.content.pm.ApplicationInfo#category} or any available app
+         * store taxonomy that applies to the stores installed on this device.
+         */
+        @Hide
+        public @NonNull List<Integer> getAppStoreCategories() {
+            return mAppStoreCategories;
+        }
+
+        private @NonNull List<String> getIncludedPackagesWithoutUids() {
+            return mIncludedPackagesWithoutUids;
+        }
+
+        private @NonNull List<String> getExcludedPackagesWithoutUids() {
+            return mExcludedPackagesWithoutUids;
+        }
+
+        private @NonNull List<Integer> getRestoredUnknownUsers() {
+            return mRestoredUnknownUsers;
+        }
+
+        /**
+         * For a newly-added package, check whether the package name / user combination is in this
+         * filter's current set of not-yet-restored included or excluded packages. If so, add
+         * the package to the actual corresponding list.
+         *
+         * @return whether the filter was modified.
+         */
+        @Hide
+        public boolean maybeRestorePackageInfo(String pkgName, int pkgUid,
+                @UserIdInt int ruleUser, Context context) {
+            UserManager um = context.getSystemService(UserManager.class);
+            int userType = userTypeForId(UserHandle.getUserId(pkgUid), ruleUser, um);
+            if (userType < 0) {
+                // invalid or unknown
+                return false;
+            }
+
+            String pkgDesc = unrestoredPackageDescriptor(pkgName, userType);
+            boolean updated = false;
+            // Try removing this descriptor from each of the restored included & excluded package
+            // lists, and add the UID if it was present.
+            if (mIncludedPackagesWithoutUids.remove(pkgDesc)) {
+                mIncludedPackages.add(pkgUid);
+                updated = true;
+            }
+            if (mExcludedPackagesWithoutUids.remove(pkgDesc)) {
+                mExcludedPackages.add(pkgUid);
+                updated = true;
+            }
+
+            return updated;
+        }
+
+        /**
+         * For a newly-added profile, potentially add the profile to the list of users this filter
+         * pertains to, if it was previously restored.
+         * @return whether the filter was modified.
+         */
+        @Hide
+        public boolean maybeRestoreUserInfo(@UserIdInt int addedUser, @UserIdInt int ruleUser,
+                Context context) {
+            UserManager um = context.getSystemService(UserManager.class);
+            int userType = userTypeForId(addedUser, ruleUser, um);
+            if (userType < 0) {
+                // invalid or unknown
+                return false;
+            }
+
+            // If the list of users was previously empty (which means the rule applies to all users)
+            // then if a profile is added, we'll need to add the rule user to the list of user IDs
+            // as well to ensure it continues to apply to the parent user.
+            // Note that we should in theory never end up in this situation, as it would mean the
+            // backed-up state had *only* the profile user in mUsers, and there is no way for
+            // a user to configure a rule to apply only to the profile and not the full (parent)
+            // user. This is just an extra safety check to avoid creating an invalid state.
+            boolean wasEmpty = mUsers.isEmpty();
+            if (mRestoredUnknownUsers.remove(Integer.valueOf(userType))) {
+                if (wasEmpty) {
+                    mUsers.add(UserHandle.of(ruleUser));
+                }
+                mUsers.add(UserHandle.of(addedUser));
+                return true;
+            }
+            return false;
+        }
+
+        private long getCreationTime() {
+            return mCreationTime;
         }
 
         @Override
@@ -1449,7 +1869,13 @@ public final class NotificationRule implements Parcelable {
                     ", mUsers=" + mUsers +
                     ", mCategories=" + mCategories +
                     ", mStaticBundleTypes=" + mStaticBundleTypes +
+                    ", mMessageType=" + mMessageType +
                     ", mFlags=" + mFlags +
+                    ", mAppStoreCategories=" + mAppStoreCategories +
+                    ", mIncludedPackagesWithoutUids=" + mIncludedPackagesWithoutUids +
+                    ", mExcludedPackagesWithoutUids=" + mExcludedPackagesWithoutUids +
+                    ", mRestoredUnknownUsers=" + mRestoredUnknownUsers +
+                    ", mCreationTime=" + mCreationTime +
                     '}';
         }
 
@@ -1459,21 +1885,30 @@ public final class NotificationRule implements Parcelable {
             Filter filter = (Filter) o;
             return mContactLevel == filter.mContactLevel
                     && mConversationLevel == filter.mConversationLevel
-                    && mFlags == filter.mFlags
+                    && mMessageType == filter.mMessageType && mFlags == filter.mFlags
                     && Objects.equals(mIncludedPackages, filter.mIncludedPackages)
                     && Objects.equals(mExcludedPackages, filter.mExcludedPackages)
                     && Objects.equals(mContacts, filter.mContacts) && Objects.equals(
                     mShortcutIds, filter.mShortcutIds) && Objects.equals(mKeywords,
                     filter.mKeywords) && Objects.equals(mUsers, filter.mUsers)
                     && Objects.equals(mCategories, filter.mCategories)
-                    && Objects.equals(mStaticBundleTypes, filter.mStaticBundleTypes);
+                    && Objects.equals(mStaticBundleTypes, filter.mStaticBundleTypes)
+                    && Objects.equals(mAppStoreCategories, filter.mAppStoreCategories)
+                    && Objects.equals(mIncludedPackagesWithoutUids,
+                    filter.mIncludedPackagesWithoutUids)
+                    && Objects.equals(mExcludedPackagesWithoutUids,
+                    filter.mExcludedPackagesWithoutUids)
+                    && Objects.equals(mRestoredUnknownUsers, filter.mRestoredUnknownUsers)
+                    && mCreationTime == filter.mCreationTime;
         }
 
         @Override
         public int hashCode() {
             return Objects.hash(mIncludedPackages, mExcludedPackages, mContactLevel,
-                    mConversationLevel, mContacts, mShortcutIds, mKeywords, mUsers,
-                    mCategories, mStaticBundleTypes, mFlags);
+                    mConversationLevel,
+                    mContacts, mShortcutIds, mKeywords, mUsers, mCategories, mStaticBundleTypes,
+                    mMessageType, mFlags, mAppStoreCategories, mIncludedPackagesWithoutUids,
+                    mExcludedPackagesWithoutUids, mRestoredUnknownUsers, mCreationTime);
         }
 
         @Override
@@ -1501,12 +1936,19 @@ public final class NotificationRule implements Parcelable {
             mContactLevel = in.readInt();
             mConversationLevel = in.readInt();
             mContacts.addAll(in.readArrayList(Uri.class.getClassLoader(), Uri.class));
-            in.readStringList(mShortcutIds);
+            mShortcutIds.addAll(in.readArrayList(PerUserPackageIdentifier.class.getClassLoader(),
+                    PerUserPackageIdentifier.class));
             mKeywords.addAll(in.readArrayList(null, String.class));
             mUsers.addAll(in.readArrayList(UserHandle.class.getClassLoader(), UserHandle.class));
             in.readStringList(mCategories);
             mStaticBundleTypes .addAll(in.readArrayList(null, Integer.class));
             mFlags = in.readInt();
+            mMessageType = in.readInt();
+            mAppStoreCategories.addAll(in.readArrayList(null, Integer.class));
+            mIncludedPackagesWithoutUids.addAll(in.readArrayList(null, String.class));
+            mExcludedPackagesWithoutUids.addAll(in.readArrayList(null, String.class));
+            mRestoredUnknownUsers.addAll(in.readArrayList(null, Integer.class));
+            mCreationTime = in.readLong();
         }
 
         @Override
@@ -1516,23 +1958,35 @@ public final class NotificationRule implements Parcelable {
             dest.writeInt(mContactLevel);
             dest.writeInt(mConversationLevel);
             dest.writeList(mContacts);
-            dest.writeStringList(mShortcutIds);
+            dest.writeList(mShortcutIds);
             dest.writeList(mKeywords);
             dest.writeList(mUsers);
             dest.writeStringList(mCategories);
             dest.writeList(mStaticBundleTypes);
             dest.writeInt(mFlags);
+            dest.writeInt(mMessageType);
+            dest.writeList(mAppStoreCategories);
+            dest.writeList(mIncludedPackagesWithoutUids);
+            dest.writeList(mExcludedPackagesWithoutUids);
+            dest.writeList(mRestoredUnknownUsers);
+            dest.writeLong(mCreationTime);
         }
 
-        /**
-         * @hide
-         */
-        public static NotificationRule.Filter readXml(TypedXmlPullParser parser)
+        @Hide
+        public static String unrestoredPackageDescriptor(String pkgName, int userType) {
+            return pkgName + "|" + userType;
+        }
+
+        @Hide
+        public static NotificationRule.Filter readXml(TypedXmlPullParser parser, boolean forRestore,
+                @UserIdInt int userId, long currentTimeMillis, Context context)
                 throws XmlPullParserException, IOException {
             int type = parser.getEventType();
             String tag = parser.getName();
             if (type != XmlPullParser.START_TAG || !FILTER_TAG.equals(tag)) return null;
             NotificationRule.Filter.Builder builder = new NotificationRule.Filter.Builder();
+            PackageManager pm = context.getPackageManager();
+            UserManager um = context.getSystemService(UserManager.class);
 
             type = parser.next();
             tag = parser.getName();
@@ -1541,11 +1995,51 @@ public final class NotificationRule implements Parcelable {
                 tag = parser.getName();
                 if (type == XmlPullParser.START_TAG) {
                     if (INCLUDED_PACKAGES_TAG.equals(tag)) {
-                        builder.addIncludedPackageUid(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                        if (forRestore) {
+                            String pkgName = parser.getAttributeValue(null, PKG_ATTR);
+                            int userType = parser.getAttributeInt(null, USER_TYPE_ATTR, -1);
+                            int pkgUserId = userIdForType(userId, userType, um);
+
+                            try {
+                                builder.addIncludedPackageUid(
+                                        pm.getPackageUidAsUser(pkgName, pkgUserId));
+                            } catch (NameNotFoundException e) {
+                                // add to unrestored packages list in case it's installed later
+                                if (userType >= 0) {
+                                    builder.addIncludedPackageWithoutUid(
+                                            unrestoredPackageDescriptor(pkgName, userType));
+                                }
+                            }
+                        } else {
+                            builder.addIncludedPackageUid(
+                                    parser.getAttributeInt(null, VALUE_ATTR, 0));
+                        }
                     } else if (EXCLUDED_PACKAGES_TAG.equals(tag)) {
-                        builder.addExcludedPackageUid(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                        if (forRestore) {
+                            String pkgName = parser.getAttributeValue(null, PKG_ATTR);
+                            int userType = parser.getAttributeInt(null, USER_TYPE_ATTR, -1);
+                            int pkgUserId = userIdForType(userId, userType, um);
+
+                            try {
+                                builder.addExcludedPackageUid(
+                                        pm.getPackageUidAsUser(pkgName, pkgUserId));
+                            } catch (NameNotFoundException e) {
+                                // add to unrestored packages list in case it's installed later
+                                if (userType > 0) {
+                                    builder.addExcludedPackageWithoutUid(
+                                            unrestoredPackageDescriptor(pkgName, userType));
+                                }
+                            }
+                        } else {
+                            builder.addExcludedPackageUid(
+                                    parser.getAttributeInt(null, VALUE_ATTR, 0));
+                        }
                     } else if (SHORTCUT_ID_TAG.equals(tag)) {
-                        builder.addShortcutId(parser.getAttributeValue(null, VALUE_ATTR));
+                        int shortcutUserId = parser.getAttributeInt(null, USER_ATTR, 0);
+                        builder.addShortcutId(
+                                new PerUserPackageIdentifier(UserHandle.of(shortcutUserId),
+                                        parser.getAttributeValue(null, PKG_ATTR),
+                                        parser.getAttributeValue(null, VALUE_ATTR)));
                     } else if (KEYWORD_TAG.equals(tag)) {
                         builder.addKeyword(parser.getAttributeValue(null, VALUE_ATTR));
                     } else if (CONTACTS_TAG.equals(tag)) {
@@ -1556,40 +2050,104 @@ public final class NotificationRule implements Parcelable {
                     } else if (CONTACT_TAG.equals(tag)) {
                         builder.addContact(Uri.parse(parser.getAttributeValue(null, VALUE_ATTR)));
                     } else if (USER_TAG.equals(tag)) {
-                        builder.addUser(UserHandle.of(parser.getAttributeInt(null, VALUE_ATTR, 0)));
+                        if (forRestore) {
+                            int userType = parser.getAttributeInt(null, USER_TYPE_ATTR, -1);
+                            int targetUserId = userIdForType(userId, userType, um);
+                            if (targetUserId >= 0) {
+                                builder.addUser(UserHandle.of(targetUserId));
+                            } else if (userType > 0) {
+                                // add to restored unknown users in case the profile is added later
+                                builder.addRestoredUnknownUser(userType);
+                            }
+                        } else {
+                            builder.addUser(
+                                    UserHandle.of(parser.getAttributeInt(null, VALUE_ATTR, 0)));
+                        }
                     } else if (CATEGORY_TAG.equals(tag)) {
                         builder.addCategory(parser.getAttributeValue(null, VALUE_ATTR));
                     } else if (STATIC_BUNDLE_TYPE_TAG.equals(tag)) {
                         builder.addStaticBundleType(parser.getAttributeInt(null, VALUE_ATTR, 0));
                     } else if (FLAGS_TAG.equals(tag)) {
                         builder.setFlags(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                    } else if (MESSAGE_TYPE_TAG.equals(tag)) {
+                        builder.setMessageType(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                    } else if (STORE_TAG.equals(tag)) {
+                        builder.addAppStoreCategory(parser.getAttributeInt(null, VALUE_ATTR, 0));
+                    } else if (!forRestore) {
+                        if (INCLUDED_WITHOUT_UIDS_TAG.equals(tag)) {
+                            builder.addIncludedPackageWithoutUid(
+                                    parser.getAttributeValue(null, VALUE_ATTR));
+                        } else if (EXCLUDED_WITHOUT_UIDS_TAG.equals(tag)) {
+                            builder.addExcludedPackageWithoutUid(
+                                    parser.getAttributeValue(null, VALUE_ATTR));
+                        } else if (RESTORED_UNKNOWN_USERS_TAG.equals(tag)) {
+                            builder.addRestoredUnknownUser(
+                                    parser.getAttributeInt(null, VALUE_ATTR, -1));
+                        } else if (CREATION_TIME_TAG.equals(tag)) {
+                            builder.setCreationTime(parser.getAttributeLong(null, VALUE_ATTR,
+                                    currentTimeMillis));
+                        }
                     }
                 }
                 type = parser.next();
                 tag = parser.getName();
             }
 
+            // Set creation time to the current time if restoring from a backup. Otherwise, creation
+            // time is passed along via written XML fields.
+            if (forRestore) {
+                builder.setCreationTime(currentTimeMillis);
+            } else {
+                // If any restored package & user data has been around for long enough, clear it.
+                // This is done after reading in all the fields so we have creation time data.
+                builder.maybeClearRestoredDataFields(
+                        currentTimeMillis - RESTORED_DATA_GRACE_PERIOD_MS);
+            }
+
             return builder.build();
         }
 
-        /**
-         * @hide
-         */
-        public void writeXml(TypedXmlSerializer out) throws IOException {
+        @Hide
+        public void writeXml(TypedXmlSerializer out, boolean forBackup, @UserIdInt int userId,
+                Context context)
+                throws IOException {
             out.startTag(null, FILTER_TAG);
+            // used for backup to translate package uids to package name / user type
+            PackageManager pm = context.getPackageManager();
+            UserManager um = context.getSystemService(UserManager.class);
             for (int uid : getIncludedPackageUids()) {
                 out.startTag(null, INCLUDED_PACKAGES_TAG);
-                out.attributeInt(null, VALUE_ATTR, uid);
+                if (forBackup) {
+                    String[] packageNames = pm.getPackagesForUid(uid);
+                    if (packageNames.length > 0) {
+                        out.attribute(null, PKG_ATTR, packageNames[0]);
+                        out.attributeInt(null, USER_TYPE_ATTR,
+                                userTypeForId(UserHandle.getUserId(uid), userId, um));
+                    }
+                } else {
+                    out.attributeInt(null, VALUE_ATTR, uid);
+                }
                 out.endTag(null, INCLUDED_PACKAGES_TAG);
             }
             for (int uid : getExcludedPackageUids()) {
                 out.startTag(null, EXCLUDED_PACKAGES_TAG);
-                out.attributeInt(null, VALUE_ATTR, uid);
+                if (forBackup) {
+                    String[] packageNames = pm.getPackagesForUid(uid);
+                    if (packageNames.length > 0) {
+                        out.attribute(null, PKG_ATTR, packageNames[0]);
+                        out.attributeInt(null, USER_TYPE_ATTR,
+                                userTypeForId(UserHandle.getUserId(uid), userId, um));
+                    }
+                } else {
+                    out.attributeInt(null, VALUE_ATTR, uid);
+                }
                 out.endTag(null, EXCLUDED_PACKAGES_TAG);
             }
-            for (String shortcutId : getShortcutIds()) {
+            for (PerUserPackageIdentifier shortcutId : getShortcutIds()) {
                 out.startTag(null, SHORTCUT_ID_TAG);
-                out.attribute(null, VALUE_ATTR, shortcutId);
+                out.attributeInt(null, USER_ATTR, shortcutId.getUser().getIdentifier());
+                out.attribute(null, PKG_ATTR, shortcutId.getPackageName());
+                out.attribute(null, VALUE_ATTR, shortcutId.getIdentifier());
                 out.endTag(null, SHORTCUT_ID_TAG);
             }
             for (String category : getCategories()) {
@@ -1623,9 +2181,46 @@ public final class NotificationRule implements Parcelable {
 
             for (UserHandle user : getUsers()) {
                 out.startTag(null, USER_TAG);
-                out.attributeInt(null, VALUE_ATTR, user.getIdentifier());
+                if (forBackup) {
+                    out.attributeInt(null, USER_TYPE_ATTR,
+                            userTypeForId(user.getIdentifier(), userId, um));
+                } else {
+                    out.attributeInt(null, VALUE_ATTR, user.getIdentifier());
+                }
                 out.endTag(null, USER_TAG);
             }
+
+            out.startTag(null, MESSAGE_TYPE_TAG);
+            out.attributeInt(null, VALUE_ATTR, getMessageType());
+            out.endTag(null, MESSAGE_TYPE_TAG);
+            for (Integer category : getAppStoreCategories()) {
+                out.startTag(null, STORE_TAG);
+                out.attributeInt(null, VALUE_ATTR, category);
+                out.endTag(null, STORE_TAG);
+            }
+
+            if (!forBackup) {
+                // only write restored-but-unresolved data to disk, but not for backup
+                for (String pkgDesc : getIncludedPackagesWithoutUids()) {
+                    out.startTag(null, INCLUDED_WITHOUT_UIDS_TAG);
+                    out.attribute(null, VALUE_ATTR, pkgDesc);
+                    out.endTag(null, INCLUDED_WITHOUT_UIDS_TAG);
+                }
+                for (String pkgDesc : getExcludedPackagesWithoutUids()) {
+                    out.startTag(null, EXCLUDED_WITHOUT_UIDS_TAG);
+                    out.attribute(null, VALUE_ATTR, pkgDesc);
+                    out.endTag(null, EXCLUDED_WITHOUT_UIDS_TAG);
+                }
+                for (int userType : getRestoredUnknownUsers()) {
+                    out.startTag(null, RESTORED_UNKNOWN_USERS_TAG);
+                    out.attributeInt(null, VALUE_ATTR, userType);
+                    out.endTag(null, RESTORED_UNKNOWN_USERS_TAG);
+                }
+                out.startTag(null, CREATION_TIME_TAG);
+                out.attributeLong(null, VALUE_ATTR, getCreationTime());
+                out.endTag(null, CREATION_TIME_TAG);
+            }
+
             out.endTag(null, FILTER_TAG);
         }
 
@@ -1635,12 +2230,18 @@ public final class NotificationRule implements Parcelable {
             int mContactLevel = CONTACT_LEVEL_ANY;
             int mConversationLevel = CONVERSATION_LEVEL_ANY;
             final List<Uri> mContacts = new ArrayList<>();
-            final List<String> mShortcutIds  = new ArrayList<>();
+            final List<PerUserPackageIdentifier> mShortcutIds  = new ArrayList<>();
             final List<String> mKeywords = new ArrayList<>();
             final List<UserHandle> mUsers = new ArrayList<>();
             final List<String> mCategories = new ArrayList<>();
             final List<Integer> mStaticBundleTypes = new ArrayList<>();
+            int mMessageType = MESSAGE_TYPE_ANY;
             int mFlags = 0;
+            List<Integer> mAppStoreCategories = new ArrayList<>();
+            private final List<String> mIncludedPackagesWithoutUids = new ArrayList<>();
+            private final List<String> mExcludedPackagesWithoutUids = new ArrayList<>();
+            private final List<Integer> mRestoredUnknownUsers = new ArrayList<>();
+            private long mCreationTime;
 
             public Builder() {}
 
@@ -1656,6 +2257,12 @@ public final class NotificationRule implements Parcelable {
                 mCategories.addAll(filter.getCategories());
                 mStaticBundleTypes.addAll(filter.getStaticBundleTypes());
                 mFlags = filter.getFlags();
+                mMessageType = filter.getMessageType();
+                mAppStoreCategories = filter.getAppStoreCategories();
+                mIncludedPackagesWithoutUids.addAll(filter.getIncludedPackagesWithoutUids());
+                mExcludedPackagesWithoutUids.addAll(filter.getExcludedPackagesWithoutUids());
+                mRestoredUnknownUsers.addAll(filter.getRestoredUnknownUsers());
+                mCreationTime = filter.getCreationTime();
             }
 
             /**
@@ -1673,9 +2280,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addIncludedPackageUid(int packageUid) {
                 mIncludedPackages.add(packageUid);
@@ -1697,9 +2302,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addExcludedPackageUid(int packageUid) {
                 mExcludedPackages.add(packageUid);
@@ -1712,6 +2315,7 @@ public final class NotificationRule implements Parcelable {
              * {@link Notification#EXTRA_PEOPLE}.
              * @param contactLevel A contact level that this rule should apply to
              */
+            @Hide
             @NonNull
             public Builder setContactLevel(@ContactLevel int contactLevel) {
                 mContactLevel = contactLevel;
@@ -1724,6 +2328,7 @@ public final class NotificationRule implements Parcelable {
              * <p>Compare to {@link NotificationChannel#isImportantConversation()}.
              * @param conversationLevel A conversation level that this rule should apply to
              */
+            @Hide
             @NonNull
             public Builder setConversationLevel(@ConversationLevel int conversationLevel) {
                 mConversationLevel = conversationLevel;
@@ -1737,6 +2342,7 @@ public final class NotificationRule implements Parcelable {
              * @param contactList A set of contacts in the contact database that this rule should
              *                    apply to.
              */
+            @Hide
             @NonNull
             public Builder setContacts(@Nullable List<Uri> contactList) {
                 mContacts.clear();
@@ -1746,9 +2352,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addContact(@NonNull Uri contact) {
                 mContacts.add(contact);
@@ -1758,11 +2362,12 @@ public final class NotificationRule implements Parcelable {
             /**
              * Apply this rule to any notification that is affiliated with one of these shortcuts
              * <p>Compare to {@link Notification#getShortcutId()}.
-             * @param shortcutIds A set of {@link ShortcutInfo#getId() shortcut ids} that this rule
-             *                    should apply to.
+             * @param shortcutIds A set of user specific {@link ShortcutInfo#getId() shortcut ids}
+             *                    that this rule should apply to.
              */
+            @Hide
             @NonNull
-            public Builder setShortcutIds(@Nullable List<String> shortcutIds) {
+            public Builder setShortcutIds(@Nullable List<PerUserPackageIdentifier> shortcutIds) {
                 mShortcutIds.clear();
                 if (shortcutIds != null) {
                     mShortcutIds.addAll(shortcutIds);
@@ -1770,11 +2375,9 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
-            public Builder addShortcutId(@NonNull String shortcutId) {
+            public Builder addShortcutId(@NonNull PerUserPackageIdentifier shortcutId) {
                 mShortcutIds.add(shortcutId);
                 return this;
             }
@@ -1783,6 +2386,7 @@ public final class NotificationRule implements Parcelable {
              * Apply this rule to any notification whose visible text matches any of these keywords.
              * @param keywords A list of keywords to match against notification text
              */
+            @Hide
             @NonNull
             public Builder setKeywords(@Nullable List<String> keywords) {
                 mKeywords.clear();
@@ -1792,9 +2396,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addKeyword(@NonNull String keyword) {
                 mKeywords.add(keyword);
@@ -1816,9 +2418,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addUser(@NonNull UserHandle user) {
                 mUsers.add(user);
@@ -1830,6 +2430,7 @@ public final class NotificationRule implements Parcelable {
              * <p>Compare to {@link Notification#category}.
              * @param categories A set of categories that this rule should apply to
              */
+            @Hide
             @NonNull
             public Builder setCategories(@Nullable List<String> categories) {
                 mCategories.clear();
@@ -1839,9 +2440,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addCategory(@NonNull String category) {
                 mCategories.add(category);
@@ -1864,9 +2463,7 @@ public final class NotificationRule implements Parcelable {
                 return this;
             }
 
-            /**
-             * @hide
-             */
+            @Hide
             @NonNull
             public Builder addStaticBundleType(int bundleType) {
                 mStaticBundleTypes.add(bundleType);
@@ -1878,9 +2475,100 @@ public final class NotificationRule implements Parcelable {
              * <p>Compare to {@link Notification#flags}.
              * @param flagMask A mask of flags that this rule should apply to
              */
+            @Hide
             @NonNull
             public Builder setFlags(int flagMask) {
                 mFlags = flagMask;
+                return this;
+            }
+
+            /**
+             * Apply this rule to messaging notifications that match this message type. See
+             * {@link Notification.MessagingStyle#isGroupConversation()}.
+             */
+            @Hide
+            @NonNull
+            public Builder setMessageType(@MessageType int messageType) {
+                mMessageType = messageType;
+                return this;
+            }
+
+            @Hide
+            @NonNull
+            public Builder addAppStoreCategory(@AppStoreCategory int category) {
+                mAppStoreCategories.add(category);
+                return this;
+            }
+
+            /**
+             * Apply this rule to notifications from packages that belong to any of the provided
+             * app store categories.
+             * If unspecified, or populated only with {@link #APP_STORE_CATEGORY_ANY} this rule will
+             * apply to all packages.
+             */
+            @Hide
+            @NonNull
+            public Builder setAppStoreCategories(@NonNull List<Integer> appStoreCategories) {
+                mAppStoreCategories.clear();
+                if (appStoreCategories != null) {
+                    mAppStoreCategories.addAll(appStoreCategories);
+                }
+                return this;
+            }
+
+            @Hide
+            public Builder addIncludedPackageWithoutUid(String descriptor) {
+                mIncludedPackagesWithoutUids.add(descriptor);
+                return this;
+            }
+
+            @Hide
+            public Builder setIncludedPackagesWithoutUids(@NonNull List<String> includedPackages) {
+                mIncludedPackagesWithoutUids.clear();
+                mIncludedPackagesWithoutUids.addAll(includedPackages);
+                return this;
+            }
+
+            @Hide
+            public Builder addExcludedPackageWithoutUid(String descriptor) {
+                mExcludedPackagesWithoutUids.add(descriptor);
+                return this;
+            }
+
+            @Hide
+            public Builder setExcludedPackagesWithoutUids(@NonNull List<String> excludedPackages) {
+                mExcludedPackagesWithoutUids.clear();
+                mExcludedPackagesWithoutUids.addAll(excludedPackages);
+                return this;
+            }
+
+            @Hide
+            public Builder addRestoredUnknownUser(int userType) {
+                mRestoredUnknownUsers.add(userType);
+                return this;
+            }
+
+            @Hide
+            public Builder setRestoredUnknownUsers(@NonNull List<Integer> users) {
+                mRestoredUnknownUsers.clear();
+                mRestoredUnknownUsers.addAll(users);
+                return this;
+            }
+
+            @Hide
+            public Builder setCreationTime(long time) {
+                mCreationTime = time;
+                return this;
+            }
+
+            // If the creation time value is earlier than the provided timeThresholdMillis,
+            // clear all the restored data fields.
+            private Builder maybeClearRestoredDataFields(long timeThresholdMillis) {
+                if (mCreationTime < timeThresholdMillis) {
+                    mIncludedPackagesWithoutUids.clear();
+                    mExcludedPackagesWithoutUids.clear();
+                    mRestoredUnknownUsers.clear();
+                }
                 return this;
             }
 
@@ -1888,8 +2576,106 @@ public final class NotificationRule implements Parcelable {
             public Filter build() {
                 return new Filter(mIncludedPackages, mExcludedPackages, mContactLevel,
                         mConversationLevel, mContacts, mShortcutIds, mKeywords,
-                        mUsers, mCategories, mStaticBundleTypes, mFlags);
+                        mUsers, mCategories, mStaticBundleTypes, mFlags, mMessageType,
+                        mAppStoreCategories, mIncludedPackagesWithoutUids,
+                        mExcludedPackagesWithoutUids, mRestoredUnknownUsers, mCreationTime);
             }
         }
+    }
+
+    /**
+     * A class that represents a user and package specific object identifier.
+     *
+     * For example, a per user, per package {@link ShortcutInfo#getId() shortcut id}.
+     */
+    @Hide
+    public static final class PerUserPackageIdentifier implements Parcelable {
+        private final UserHandle mUser;
+        private final String mPkg;
+        private final String mIdentifier;
+
+        public PerUserPackageIdentifier(@NonNull UserHandle user, @NonNull String packageName,
+                @NonNull String identifier) {
+            this.mUser = user;
+            this.mPkg = packageName;
+            this.mIdentifier = identifier;
+        }
+
+        private PerUserPackageIdentifier(Parcel in) {
+            mUser = in.readParcelable(null, UserHandle.class);
+            mPkg = in.readString8();
+            mIdentifier = in.readString8();
+        }
+
+        /**
+         * Returns the user of this entity
+         */
+        public @NonNull UserHandle getUser() {
+            return mUser;
+        }
+
+        /**
+         * Returns the package of this entity.
+         */
+        public @NonNull String getPackageName() {
+            return mPkg;
+        }
+
+        /**
+         * Returns the identifier of this entity.
+         *
+         * For example, an {@link ShortcutInfo#getId() shortcut id}.
+         */
+        public @NonNull String getIdentifier() {
+            return mIdentifier;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof PerUserPackageIdentifier)) return false;
+            PerUserPackageIdentifier that = (PerUserPackageIdentifier) o;
+            return Objects.equals(mUser, that.mUser) && Objects.equals(mPkg, that.mPkg)
+                    && Objects.equals(mIdentifier, that.mIdentifier);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(mUser, mPkg, mIdentifier);
+        }
+
+        @Override
+        public String toString() {
+            return "PerUserPackageIdentifier{" +
+                    "mUser=" + mUser +
+                    ", mPkg='" + mPkg + '\'' +
+                    ", mIdentifier='" + mIdentifier + '\'' +
+                    '}';
+        }
+
+        @Override
+        public int describeContents() {
+            return 0;
+        }
+
+        @Override
+        public void writeToParcel(@NonNull Parcel dest, int flags) {
+            dest.writeParcelable(mUser, flags);
+            dest.writeString8(mPkg);
+            dest.writeString8(mIdentifier);
+        }
+
+        @NonNull
+        public static final Creator<PerUserPackageIdentifier> CREATOR =
+                new Creator<>() {
+                    @Override
+                    public PerUserPackageIdentifier createFromParcel(Parcel in) {
+                        return new PerUserPackageIdentifier(in);
+                    }
+
+                    @Override
+                    public PerUserPackageIdentifier[] newArray(int size) {
+                        return new PerUserPackageIdentifier[size];
+                    }
+                };
     }
 }

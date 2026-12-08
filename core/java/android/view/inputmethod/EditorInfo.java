@@ -17,16 +17,18 @@
 package android.view.inputmethod;
 
 import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.FIELD_ID;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.IME_OPTIONS;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.INPUT_TYPE;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.PACKAGE_NAME;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.PRIVATE_IME_OPTIONS;
-import static android.internal.perfetto.protos.Editorinfo.EditorInfoProto.TARGET_INPUT_METHOD_USER_ID;
 import static android.view.inputmethod.Flags.FLAG_EDITORINFO_HANDWRITING_ENABLED;
 import static android.view.inputmethod.Flags.FLAG_PUBLIC_AUTOFILL_ID_IN_EDITORINFO;
 
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.FIELD_ID;
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.IME_OPTIONS;
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.INPUT_TYPE;
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.PACKAGE_NAME;
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.PRIVATE_IME_OPTIONS;
+import static com.android.internal.tracing.winscope.protos.Editorinfo.EditorInfoProto.TARGET_INPUT_METHOD_USER_ID;
+
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -68,6 +70,7 @@ import java.util.Set;
  * that an input method is communicating with (typically an EditText), most
  * importantly the type of text content it contains and the current cursor position.
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class EditorInfo implements InputType, Parcelable {
     /**
      * Masks for {@link inputType}
@@ -311,8 +314,8 @@ public class EditorInfo implements InputType, Parcelable {
     /**
      * Flag of {@link #internalImeOptions}: flag is set when app window containing this
      * {@link EditorInfo} is using {@link Configuration#ORIENTATION_PORTRAIT} mode.
-     * @hide
      */
+    @Hide
     public static final int IME_INTERNAL_FLAG_APP_WINDOW_PORTRAIT = 0x00000001;
 
     /**
@@ -375,8 +378,8 @@ public class EditorInfo implements InputType, Parcelable {
 
     /**
      * Same as {@link android.R.attr#imeOptions} but for framework's internal-use only.
-     * @hide
      */
+    @Hide
     public int internalImeOptions = IME_NULL;
 
     /**
@@ -727,9 +730,8 @@ public class EditorInfo implements InputType, Parcelable {
      * SDK was not yet available. In order for EditorInfoCompat#isStylusHandwritingEnabled to return
      * the correct value for EditorInfo created by Android V TextView, the extras bundle value
      * should be set. This is the extras bundle key.
-     *
-     * @hide
      */
+    @Hide
     public static final String STYLUS_HANDWRITING_ENABLED_ANDROIDX_EXTRAS_KEY =
             "androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED";
 
@@ -787,9 +789,8 @@ public class EditorInfo implements InputType, Parcelable {
      * matter what user ID the calling process has.
      *
      * <p>Note also that pseudo handles such as {@link UserHandle#ALL} are not supported.</p>
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(INTERACT_ACROSS_USERS_FULL)
     @Nullable
     public UserHandle targetInputMethodUser = null;
@@ -803,9 +804,8 @@ public class EditorInfo implements InputType, Parcelable {
      * {@code true}.</p>
      *
      * <p>Note also that pseudo handles such as {@link UserHandle#ALL} are not supported.</p>
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(INTERACT_ACROSS_USERS_FULL)
     @Nullable
     public UserHandle targetDevicePolicyUser = null;
@@ -867,8 +867,8 @@ public class EditorInfo implements InputType, Parcelable {
      * An internal variant of {@link #setInitialSurroundingText(CharSequence)}.
      *
      * @param surroundingText {@link SurroundingText} to be set.
-     * @hide
      */
+    @Hide
     public final void setInitialSurroundingTextInternal(@NonNull SurroundingText surroundingText) {
         mInitialSurroundingText = surroundingText;
     }
@@ -1245,8 +1245,8 @@ public class EditorInfo implements InputType, Parcelable {
      *
      * Note: For virtual view(e.g. Compose or Webview), default behavior is the autofillId is the id
      * of the container view, unless the virtual view provider sets the virtual id when the
-     * InputMethodManager calls {@link android.view.View#onCreateInputConnection()} on the container
-     * view.
+     * InputMethodManager calls {@link android.view.View#onCreateInputConnection(EditorInfo)} on the
+     * container view.
      */
     @FlaggedApi(FLAG_PUBLIC_AUTOFILL_ID_IN_EDITORINFO)
     @Nullable
@@ -1265,8 +1265,8 @@ public class EditorInfo implements InputType, Parcelable {
      *
      * @param proto Stream to write the state to
      * @param fieldId FieldId of ViewRootImpl as defined in the parent message
-     * @hide
      */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {
         final long token = proto.start(fieldId);
         proto.write(INPUT_TYPE, inputType);
@@ -1287,7 +1287,7 @@ public class EditorInfo implements InputType, Parcelable {
         dump(pw, prefix, true /* dumpExtras */);
     }
 
-    /** @hide */
+    @Hide
     public void dump(Printer pw, String prefix, boolean dumpExtras) {
         pw.println(prefix + "inputType=0x" + Integer.toHexString(inputType)
                 + " imeOptions=0x" + Integer.toHexString(imeOptions)
@@ -1325,8 +1325,8 @@ public class EditorInfo implements InputType, Parcelable {
 
     /**
      * @return A deep copy of {@link EditorInfo}.
-     * @hide
      */
+    @Hide
     @NonNull
     public final EditorInfo createCopyInternal() {
         final EditorInfo newEditorInfo = new EditorInfo();
@@ -1461,8 +1461,8 @@ public class EditorInfo implements InputType, Parcelable {
      *     <li>{@link #actionLabel}, {@link #hintText}, and {@link #label} are compared with
      *     {@link TextUtils#equals}, which does not account for Spans. </li>
      * </ul>
-     * @hide
      */
+    @Hide
     public boolean kindofEquals(@Nullable EditorInfo that) {
         if (that == null) return false;
         if (this == that) return true;

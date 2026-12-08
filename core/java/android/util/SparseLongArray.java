@@ -16,8 +16,14 @@
 
 package android.util;
 
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.annotation.SuppressLint;
+
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.GrowingArrayUtils;
+
+import java.util.function.LongBinaryOperator;
 
 /**
  * SparseLongArrays map integers to longs.  Unlike a normal array of longs,
@@ -118,7 +124,6 @@ public class SparseLongArray implements Cloneable {
     }
 
     /**
-     * @hide
      * Remove a range of mappings as a batch.
      *
      * @param index Index to begin at
@@ -127,6 +132,7 @@ public class SparseLongArray implements Cloneable {
      * <p>For indices outside of the range <code>0...size()-1</code>,
      * the behavior is undefined.</p>
      */
+    @Hide
     public void removeAtRange(int index, int size) {
         size = Math.min(size, mSize - index);
         System.arraycopy(mKeys, index + size, mKeys, index, mSize - (index + size));
@@ -163,15 +169,41 @@ public class SparseLongArray implements Cloneable {
     }
 
     /**
+     * Attempts to compute a new mapped value for the specified key based on its current mapped
+     * value (or 0 if there is no current mapping).
+     *
+     * @param key The key to compute the value for.
+     * @param function The function to compute the new value.
+     * @return The new mapped value.
+     */
+    @SuppressLint("UnflaggedApi")
+    public long compute(int key, @NonNull LongBinaryOperator function) {
+        int i = indexOfKey(key);
+
+        if (i >= 0) {
+            long newValue = function.applyAsLong((long) key, mValues[i]);
+            mValues[i] = newValue;
+            return newValue;
+        }
+
+        i = ~i;
+        long value = function.applyAsLong((long) key, 0L);
+        mKeys = GrowingArrayUtils.insert(mKeys, mSize, i, key);
+        mValues = GrowingArrayUtils.insert(mValues, mSize, i, value);
+        mSize++;
+
+        return value;
+    }
+
+    /**
      * Adds a mapping from the specified key to the specified value,
      * <b>adding</b> its value to the previous mapping from the specified key if there
      * was one.
      *
      * <p>This differs from {@link #put} because instead of replacing any previous value, it adds
      * (in the numerical sense) to it.
-     *
-     * @hide
      */
+    @Hide
     public void incrementValue(int key, long summand) {
         int i = ContainerHelpers.binarySearch(mKeys, mSize, key);
 
@@ -252,9 +284,8 @@ public class SparseLongArray implements Cloneable {
      * apps targeting {@link android.os.Build.VERSION_CODES#P} and earlier, and an
      * {@link ArrayIndexOutOfBoundsException} is thrown for apps targeting
      * {@link android.os.Build.VERSION_CODES#Q} and later.</p>
-     *
-     * @hide
      */
+    @Hide
     public void setValueAt(int index, long value) {
         if (index >= mSize && UtilConfig.sThrowExceptionForUpperArrayOutOfBounds) {
             // The array might be slightly bigger than mSize, in which case, indexing won't fail.

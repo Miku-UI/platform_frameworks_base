@@ -16,13 +16,19 @@
 
 package com.android.server.stats.binder;
 
+import static android.os.binder.flags.Flags.binderStatsV3;
+
+import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
 import android.content.Context;
 import android.os.Binder;
+import android.os.Build;
 import android.os.SystemClock;
 import android.os.binder.BinderCallsStats;
 import android.os.binder.BinderSpamStats;
+import android.os.binder.DroppedBinderStats;
 import android.os.binder.IBinderStatsConsumerService;
 import android.os.binder.SingleSecondBinderStats;
 import android.util.Slog;
@@ -34,6 +40,8 @@ import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.signalcollector.SignalCollectorManagerInternal;
 
+import java.io.FileDescriptor;
+import java.io.PrintWriter;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -44,18 +52,19 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>The binder stats are collected in libbinder and sent to this service. This service then
  * forwards the stats to statsd via socket using {@link FrameworkStatsLog} class.
- *
- * @hide
  */
+@Hide
 public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub {
     private static final String TAG = "BinderStatsConsumerService";
     private static final boolean DEBUG = false;
     private static final int MAX_STATS_BUFFER_SIZE = 6000;
-    private static final long AGGREGATION_WINDOW_MS = 60_000; // 1 minute
+    static final long AGGREGATION_WINDOW_MS = 60_000; // 1 minute
     private static final int MAX_INCOMING_STATS_ARRAY_LENGTH = 256;
     private static final int MAX_INCOMING_STRING_LENGTH = 256;
     private static final long RATE_LIMIT_TIME_WINDOW_MS = 100;
     private static final int MAX_REPORTED_STATS_IN_TIME_WINDOW = 10;
+    private static final long METADATA_REPORT_INTERVAL_MS = 60_000L; // 1 minute
+    private static final double MILLIS_TO_HOUR = 3_600_000; // 1 hour
 
     private static final int[] EMPTY_HISTOGRAM = new int[0];
 
@@ -80,6 +89,13 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
     // Tracks the number of entries in mStatsBuffer.
     // mStatsBufferCount is always equal to mStatsBuffer.size() and mStatsQueue.size().
     private AtomicInteger mStatsBufferCount = new AtomicInteger(0);
+
+    // 5-minute sliding window matrix tracking top 16 spam entries.
+    @VisibleForTesting
+    final BinderSpamRecordsBuffer mSpamRecordsBuffer = new BinderSpamRecordsBuffer();
+
+    private long mLastMetadataReportTimeMs = 0;
+    private final MetadataTracker mMetadataTracker = new MetadataTracker();
 
     @Nullable private volatile SignalCollectorManagerInternal mSignalCollectorManagerInternal;
 
@@ -116,7 +132,11 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
                     callStats.callDurationSumSquaredMicros, callStats.cpuTimeCount,
                     callStats.cpuTimeSumMicros, callStats.cpuTimeSumSquaredMicros,
                     /* secondsWithAtLeast125Calls = */ 0,
-                    /* secondsWithAtLeast250Calls = */ 0, EMPTY_HISTOGRAM);
+                    /* secondsWithAtLeast250Calls = */ 0, EMPTY_HISTOGRAM,
+                    /* is_blocking_main_thread = */ false, /* client_process_state = */ 0,
+                    /* parcelSizeSum = */ 0L,
+                    /* parcelsWithAtLeast100KibData = */ 0,
+                    /* parcelSizeCount = */ 0);
         }
     }
 
@@ -147,18 +167,26 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
 
     @Override
     @RequiresNoPermission
-    public void reportSecondGranularityStats(SingleSecondBinderStats[] singleSecondStatsArray) {
-        reportSecondGranularityStats(singleSecondStatsArray, SystemClock.elapsedRealtime());
+    public void reportSecondGranularityStats(
+            SingleSecondBinderStats[] singleSecondStatsArray, DroppedBinderStats metadata) {
+        reportSecondGranularityStats(
+                singleSecondStatsArray, metadata, SystemClock.elapsedRealtime());
     }
 
     @VisibleForTesting
-    void reportSecondGranularityStats(
-            SingleSecondBinderStats[] singleSecondStatsArray, long nowMillis) {
+    void reportSecondGranularityStats(SingleSecondBinderStats[] singleSecondStatsArray,
+            DroppedBinderStats metadata, long nowMillis) {
         if (DEBUG) {
             Slog.d(TAG,
                     "reportSecondGranularityStats called with " + singleSecondStatsArray.length
                             + " items");
         }
+        if (metadata == null) {
+            Slog.wtf(TAG, "DroppedBinderStats is null.");
+            return;
+        }
+        mMetadataTracker.onMetadataReported(metadata);
+
         if (singleSecondStatsArray.length > MAX_INCOMING_STATS_ARRAY_LENGTH) {
             Slog.wtf(TAG,
                     "Too many stats received in reportSecondGranularityStats. Count: "
@@ -175,32 +203,38 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
         for (SingleSecondBinderStats stats : singleSecondStatsArray) {
             if (stats.interfaceDescriptor == null || stats.aidlMethod == null) {
                 Slog.wtf(TAG, "Received stats with null interface or method.");
+                mMetadataTracker.addInvalidData(stats.callCount);
                 continue;
             }
             if (stats.interfaceDescriptor.length() > MAX_INCOMING_STRING_LENGTH
                     || stats.aidlMethod.length() > MAX_INCOMING_STRING_LENGTH) {
                 Slog.wtf(TAG, "Interface descriptor or AIDL method too long.");
+                mMetadataTracker.addInvalidData(stats.callCount);
                 continue;
             }
-            if (stats.durationBinIndices.length > 0) {
+            if (binderStatsV3()) {
                 if (stats.durationBinIndices.length != stats.durationCount) {
                     Slog.wtf(TAG, "Invalid number of duration bin Indices.");
+                    mMetadataTracker.addInvalidData(stats.callCount);
                     continue outerLoop;
                 }
                 for (byte x : stats.durationBinIndices) {
                     if (x < 0 || x > 99) {
                         Slog.wtf(TAG, "Invalid duration bin index.");
+                        mMetadataTracker.addInvalidData(stats.callCount);
                         continue outerLoop;
                     }
                 }
             }
 
-            BinderStatsKey key = new BinderStatsKey(
-                    stats.clientUid, callingUid, stats.interfaceDescriptor, stats.aidlMethod);
+            BinderStatsKey key =
+                    new BinderStatsKey(stats.clientUid, callingUid, stats.interfaceDescriptor,
+                            stats.aidlMethod, stats.isBlockingMainThread, stats.clientProcessState);
 
             // Drop stats if Buffer is full.
             if (!mStatsBuffer.containsKey(key)
                     && mStatsBufferCount.get() >= MAX_STATS_BUFFER_SIZE) {
+                mMetadataTracker.addPerMinBufferFull(stats.callCount);
                 continue;
             }
 
@@ -221,6 +255,14 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
     void maybeFlushOldValues(long nowMillis) {
         // Keep calling flushStat as long as it returns true.
         while (flushStat(nowMillis)) { /* Continue flushing */ }
+
+        synchronized (mFlushLock) {
+            long timeMonitoredMillis = nowMillis - mLastMetadataReportTimeMs;
+            if (timeMonitoredMillis >= METADATA_REPORT_INTERVAL_MS) {
+                mLastMetadataReportTimeMs = nowMillis;
+                reportMetadata(timeMonitoredMillis);
+            }
+        }
     }
 
     private boolean flushStat(long nowMillis) {
@@ -248,7 +290,7 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
             }
         }
         if (mStatsBuffer.remove(report.mKey, report.mStats)) {
-            reportStats(report.mKey, report.mStats);
+            reportStats(report.mKey, report.mStats, nowMillis);
             mStatsBufferCount.decrementAndGet();
         } else {
             Slog.wtf(TAG, "Failed to remove stats from buffer for key: " + report.mKey
@@ -257,13 +299,15 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
         return true;
     }
 
-    private void reportStats(BinderStatsKey key, AidlTargetStats aggregatedStats) {
+    private void reportStats(BinderStatsKey key, AidlTargetStats aggregatedStats, long nowMillis) {
         if (aggregatedStats.mSecondsWithAtLeast125Calls > 0
                 || aggregatedStats.mSecondsWithAtLeast250Calls > 0) {
             FrameworkStatsLog.write(FrameworkStatsLog.BINDER_SPAM_REPORTED, key.clientUid(),
                     key.callingUid(), key.interfaceDescriptor(), key.aidlMethod(),
                     aggregatedStats.mSecondsWithAtLeast125Calls,
                     aggregatedStats.mSecondsWithAtLeast250Calls);
+            // record spam stats for bug reports
+            mSpamRecordsBuffer.recordSpamEntry(key, aggregatedStats, nowMillis);
         }
 
         if (aggregatedStats.mDurationCount > 0) {
@@ -276,8 +320,40 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
                     aggregatedStats.mCpuTimeMicrosSum, aggregatedStats.mCpuTimeMicrosSquaredSum,
                     aggregatedStats.mSecondsWithAtLeast125Calls,
                     aggregatedStats.mSecondsWithAtLeast250Calls,
-                    aggregatedStats.mLatencyHistogram.getHistogram());
+                    aggregatedStats.getLatencyHistogram(), key.isBlockingMainThread(),
+                    key.clientProcessState(), aggregatedStats.mParcelSizeSum,
+                    aggregatedStats.mParcelsWithOver100KibData, aggregatedStats.mParcelSizeCount);
+            mMetadataTracker.addTotalReported(aggregatedStats.mCallCount);
         }
+    }
+
+    @PermissionManuallyEnforced
+    @Override
+    protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
+        if (!com.android.internal.util.DumpUtils.checkDumpAndUsageStatsPermission(
+                android.app.ActivityThread.currentApplication(), TAG, pw)) {
+            return;
+        }
+        dumpInternal(pw, args);
+    }
+
+    @VisibleForTesting
+    void dumpInternal(PrintWriter pw, String[] args) {
+        if (args != null && args.length > 0 && "--reset".equals(args[0])) {
+            reset();
+            pw.println("binder_stats_consumer reset.");
+            return;
+        }
+
+        mSpamRecordsBuffer.dump(pw);
+    }
+
+    @VisibleForTesting
+    void reset() {
+        mStatsBuffer.clear();
+        mStatsQueue.clear();
+        mStatsBufferCount.set(0);
+        mSpamRecordsBuffer.reset();
     }
 
     /**
@@ -292,6 +368,10 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
                     LocalServices.getService(SignalCollectorManagerInternal.class);
         }
         return mSignalCollectorManagerInternal;
+    }
+
+    private void reportMetadata(long timeMonitoredMillis) {
+        mMetadataTracker.report(timeMonitoredMillis);
     }
 
     /** Lifecycle and related code */
@@ -327,86 +407,19 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
     }
 
     // Key for the aggregation map
-    private record BinderStatsKey(
-            int clientUid, int callingUid, String interfaceDescriptor, String aidlMethod) {
+    record BinderStatsKey(int clientUid, int callingUid, String interfaceDescriptor,
+            String aidlMethod, boolean isBlockingMainThread, byte clientProcessState) {
         BinderStatsKey {
             Objects.requireNonNull(interfaceDescriptor);
             Objects.requireNonNull(aidlMethod);
         }
     }
 
-    /**
-     * Efficiently stores histogram counts. Uses a compact byte array for small sample
-     * sizes (< 16) and upgrades to a full bucket array for larger datasets to save memory.
-     */
-    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
-    public static class OptimizedHistogram {
-        // The fixed size of the final, uncompressed histogram. This must be kept in sync with the
-        // native side (see frameworks/native/libs/binder/observer/Histogram.h).
-        private static final int FULL_HISTOGRAM_SIZE = 100;
-        private static final int SMALL_HISTOGRAM_REPRESENTATION_LENGTH = 16;
-
-        private byte[] mSmallRepresentationIndices; // bucket indices or null if not used
-        private int[] mFullHistogramCounts; // full buckets or null if not used
-        private int mSize; // total number of samples
-
-        /**
-         * Adds samples to the histogram from the provided bucket indices.
-         * All data points must be strictly lie between 0 and 100.
-         */
-        public void addSamplesToHistogram(byte[] bucketIndices) {
-            if (bucketIndices.length == 0) {
-                return;
-            }
-
-            if (mFullHistogramCounts == null
-                    && mSize + bucketIndices.length <= SMALL_HISTOGRAM_REPRESENTATION_LENGTH) {
-                if (mSmallRepresentationIndices == null) {
-                    mSmallRepresentationIndices = new byte[SMALL_HISTOGRAM_REPRESENTATION_LENGTH];
-                }
-                for (byte bucketIndex : bucketIndices) {
-                    mSmallRepresentationIndices[mSize++] = bucketIndex;
-                }
-            } else {
-                if (mFullHistogramCounts == null) {
-                    convertToFullHistogram();
-                }
-                incrementBuckets(bucketIndices, bucketIndices.length);
-                mSize += bucketIndices.length;
-            }
-        }
-
-        private void convertToFullHistogram() {
-            mFullHistogramCounts = new int[FULL_HISTOGRAM_SIZE];
-            if (mSmallRepresentationIndices != null) {
-                incrementBuckets(mSmallRepresentationIndices, mSize);
-                mSmallRepresentationIndices = null;
-            }
-        }
-
-        private void incrementBuckets(byte[] bucketIndices, int length) {
-            for (int i = 0; i < length; i++) {
-                int index = bucketIndices[i];
-                mFullHistogramCounts[index]++;
-            }
-        }
-
-        /**
-         * Returns an uncompressed histogram that can be sent statsD.
-         */
-        public int[] getHistogram() {
-            if (mSize == 0) {
-                return EMPTY_HISTOGRAM;
-            }
-            if (mFullHistogramCounts == null) {
-                convertToFullHistogram();
-            }
-            return mFullHistogramCounts;
-        }
-    }
-
     // Mutable container for aggregated stats
     static class AidlTargetStats {
+        private static final int HISTOGRAM_FULL_SIZE = 100;
+        private static final int SMALL_HISTOGRAM_REPRESENTATION_LENGTH = 16;
+
         final long mCreationTimestampMs;
         int mCallCount;
         int mDurationCount;
@@ -421,15 +434,45 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
         // For call stats
         int mSecondsWithAtLeast10Calls;
         int mSecondsWithAtLeast50Calls;
-        OptimizedHistogram mLatencyHistogram = new OptimizedHistogram();
+        long mParcelSizeSum;
+        int mParcelsWithOver100KibData;
+        int mParcelSizeCount;
+
+        /**
+         * Histogram state inlined to avoid object and array overhead.
+         *
+         * Representation Invariant:
+         *
+         *   {@code mDurationCount} is the number of samples in the histogram after
+         *       addSamplesToHistogram is finished.
+         *   If {@code mLatencyHistogramFullCounts == null}:
+         *       The samples are stored in {@code mLatencyHistogramSamplesLo} (indices 0-7)
+         *           and {@code mLatencyHistogramSamplesHi} (indices 8-15) as 8-bit values.
+         *
+         *   If {@code mLatencyHistogramFullCounts != null}:
+         *       {@code mLatencyHistogramFullCounts} is an int[100] containing bucket counts.
+         *       {@code mLatencyHistogramSamplesLo/Hi} are unused (0).
+         */
+        private long mLatencyHistogramSamplesLo = 0;
+        private long mLatencyHistogramSamplesHi = 0;
+        private int[] mLatencyHistogramFullCounts;
 
         AidlTargetStats(long creationTimestampMs) {
             mCreationTimestampMs = creationTimestampMs;
         }
 
+        AidlTargetStats(AidlTargetStats other) {
+            mCreationTimestampMs = other.mCreationTimestampMs;
+            mCallCount = other.mCallCount;
+            mSecondsWithAtLeast125Calls = other.mSecondsWithAtLeast125Calls;
+            mSecondsWithAtLeast250Calls = other.mSecondsWithAtLeast250Calls;
+            mDurationMicrosSum = other.mDurationMicrosSum;
+            mCpuTimeMicrosSum = other.mCpuTimeMicrosSum;
+            mParcelSizeSum = other.mParcelSizeSum;
+        }
+
         void add(SingleSecondBinderStats stats) {
             mCallCount += stats.callCount;
-            mDurationCount += stats.durationCount;
             mDurationMicrosSum += stats.durationMicrosSum;
             mDurationMicrosSquaredSum += stats.durationMicrosSquaredSum;
             mCpuTimeCount += stats.cpuTimeCount;
@@ -448,8 +491,171 @@ public class BinderStatsConsumerService extends IBinderStatsConsumerService.Stub
             if (stats.durationCount >= 50) {
                 mSecondsWithAtLeast50Calls++;
             }
+            mParcelSizeSum += stats.parcelSizeSum;
+            mParcelsWithOver100KibData += stats.parcelsWithOver100KibData;
+            mParcelSizeCount += stats.parcelSizeCount;
 
-            mLatencyHistogram.addSamplesToHistogram(stats.durationBinIndices);
+            if (binderStatsV3()) {
+                addSamplesToHistogram(stats.durationBinIndices);
+            } else {
+                mDurationCount += stats.durationCount;
+            }
+        }
+
+        private void addSamplesToHistogram(byte[] bucketIndices) {
+            if (mLatencyHistogramFullCounts == null
+                && mDurationCount + bucketIndices.length > SMALL_HISTOGRAM_REPRESENTATION_LENGTH) {
+                expandToFullHistogram();
+            }
+
+            if (mLatencyHistogramFullCounts == null) {
+                addToBinIndices(bucketIndices);
+            } else {
+                addToFullHistogram(bucketIndices);
+            }
+        }
+
+        private void addToFullHistogram(byte[] bucketIndices) {
+            for (byte b : bucketIndices) {
+                int bucketIndex = (int) b;
+                mLatencyHistogramFullCounts[bucketIndex]++;
+                mDurationCount++;
+            }
+        }
+
+        private void addToBinIndices(byte[] bucketIndices) {
+            for (int i = 0; i < bucketIndices.length; i++) {
+                setDurationSample(mDurationCount++, bucketIndices[i]);
+            }
+        }
+
+        private byte getDurationSample(int index) {
+            int shift = (index % 8) * 8;
+            long samples = (index < 8) ? mLatencyHistogramSamplesLo : mLatencyHistogramSamplesHi;
+            return (byte) ((samples >> shift) & 0xFF);
+        }
+
+        private void setDurationSample(int index, byte value) {
+            int shift = (index % 8) * 8;
+            long valueLong = (long) (value & 0xFF);
+            long mask = ~(0xFFL << shift);
+            if (index < 8) {
+                mLatencyHistogramSamplesLo = (mLatencyHistogramSamplesLo & mask)
+                        | (valueLong << shift);
+            } else {
+                mLatencyHistogramSamplesHi = (mLatencyHistogramSamplesHi & mask)
+                        | (valueLong << shift);
+            }
+        }
+
+        private void expandToFullHistogram() {
+            mLatencyHistogramFullCounts = new int[HISTOGRAM_FULL_SIZE];
+            for (int i = 0; i < mDurationCount; i++) {
+                mLatencyHistogramFullCounts[(int) getDurationSample(i)]++;
+            }
+            mLatencyHistogramSamplesLo = 0;
+            mLatencyHistogramSamplesHi = 0;
+        }
+
+        int[] getLatencyHistogram() {
+            if (!binderStatsV3()) {
+                return EMPTY_HISTOGRAM;
+            }
+            if (mLatencyHistogramFullCounts == null) {
+                expandToFullHistogram();
+            }
+            return mLatencyHistogramFullCounts;
+        }
+    }
+
+    private static class MetadataTracker {
+        private static final int INDEX_TOTAL_SEEN = 0;
+        private static final int INDEX_QUEUE_FULL = 1;
+        private static final int INDEX_BUFFER_FULL = 2;
+        private static final int INDEX_DELAYED_STAT = 3;
+        private static final int INDEX_INTEGER_OVERFLOW = 4;
+        private static final int INDEX_SERVICE_NOT_FOUND = 5;
+        private static final int INDEX_INVALID_DATA = 6;
+        private static final int INDEX_PER_MIN_BUFFER_FULL = 7;
+        private static final int INDEX_JVM_ERROR = 8;
+        private static final int INDEX_REPORTING_FAILED = 9;
+        private static final int INDEX_TOTAL_REPORTED = 10;
+        private static final int NUM_METADATA_INDICES = 11;
+
+        private final java.util.concurrent.atomic.AtomicLongArray mCurrentStatsMetadata =
+                new java.util.concurrent.atomic.AtomicLongArray(NUM_METADATA_INDICES);
+        private final long[] mLastReportedMetadata = new long[NUM_METADATA_INDICES];
+
+        void onMetadataReported(DroppedBinderStats metadata) {
+            mCurrentStatsMetadata.addAndGet(INDEX_TOTAL_SEEN, metadata.totalSeenCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_QUEUE_FULL, metadata.queueFullCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_BUFFER_FULL, metadata.bufferFullCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_DELAYED_STAT, metadata.delayedStatCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_INTEGER_OVERFLOW, metadata.integerOverflowCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_SERVICE_NOT_FOUND, metadata.serviceNotFoundCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_JVM_ERROR, metadata.jvmErrorCount);
+            mCurrentStatsMetadata.addAndGet(INDEX_REPORTING_FAILED, metadata.reportingFailedCount);
+        }
+
+        void addInvalidData(int count) {
+            mCurrentStatsMetadata.addAndGet(INDEX_INVALID_DATA, count);
+        }
+
+        void addPerMinBufferFull(int count) {
+            mCurrentStatsMetadata.addAndGet(INDEX_PER_MIN_BUFFER_FULL, count);
+        }
+
+        void addTotalReported(int count) {
+            mCurrentStatsMetadata.addAndGet(INDEX_TOTAL_REPORTED, count);
+        }
+
+        void report(long timeMonitoredMillis) {
+            // The scaling factor is decided by the sharding percentage of process and
+            // aidl methods. For debug builds, this is 20 as there is 1 in 20 chance that an
+            // aidl would be monitored, and for release builds, 1 in 2000.
+            // Keep this in sync with getSystemServerSharding and getOtherProcessesSharding in
+            // frameworks/native/libs/binder/observer/BinderObserverConfig.cpp
+            float scaledtimeMonitoredHrs = (float) (timeMonitoredMillis
+                    / (MILLIS_TO_HOUR * (Build.IS_DEBUGGABLE ? 20 : 2000)));
+            long[] currentStatsMetadata = new long[NUM_METADATA_INDICES];
+            int[] deltas = new int[NUM_METADATA_INDICES];
+            boolean shouldReport = false;
+
+
+            for (int i = 0; i < NUM_METADATA_INDICES; i++) {
+                currentStatsMetadata[i] = mCurrentStatsMetadata.get(i);
+                deltas[i] = (int) (currentStatsMetadata[i] - mLastReportedMetadata[i]);
+                if (deltas[i] > 0) {
+                    shouldReport = true;
+                }
+            }
+
+            if (shouldReport) {
+                android.util.Slog.d("BinderStats",
+                        "Reporting dropped stats: "
+                                + "seen=" + deltas[INDEX_TOTAL_SEEN]
+                                + ", total=" + deltas[INDEX_TOTAL_REPORTED] + ", qFull="
+                                + deltas[INDEX_QUEUE_FULL] + ", bFull=" + deltas[INDEX_BUFFER_FULL]
+                                + ", delayed=" + deltas[INDEX_DELAYED_STAT]
+                                + ", overflow=" + deltas[INDEX_INTEGER_OVERFLOW]
+                                + ", noSvc=" + deltas[INDEX_SERVICE_NOT_FOUND]
+                                + ", badData=" + deltas[INDEX_INVALID_DATA]
+                                + ", minBFull=" + deltas[INDEX_PER_MIN_BUFFER_FULL]
+                                + ", jvmErr=" + deltas[INDEX_JVM_ERROR]
+                                + ", reportFail=" + deltas[INDEX_REPORTING_FAILED]
+                                + ", timeMonitoredMillisHrs=" + scaledtimeMonitoredHrs);
+
+                FrameworkStatsLog.write(FrameworkStatsLog.BINDER_STATS_METADATA_REPORTED,
+                        deltas[INDEX_TOTAL_SEEN], deltas[INDEX_TOTAL_REPORTED],
+                        deltas[INDEX_QUEUE_FULL], deltas[INDEX_BUFFER_FULL],
+                        deltas[INDEX_DELAYED_STAT], deltas[INDEX_INTEGER_OVERFLOW],
+                        deltas[INDEX_SERVICE_NOT_FOUND], deltas[INDEX_INVALID_DATA],
+                        deltas[INDEX_PER_MIN_BUFFER_FULL], deltas[INDEX_JVM_ERROR],
+                        deltas[INDEX_REPORTING_FAILED], scaledtimeMonitoredHrs);
+
+                System.arraycopy(currentStatsMetadata, 0, mLastReportedMetadata, 0,
+                        NUM_METADATA_INDICES);
+            }
         }
     }
 }

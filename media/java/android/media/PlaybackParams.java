@@ -16,6 +16,7 @@
 
 package android.media;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.TestApi;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -58,7 +59,8 @@ import java.lang.annotation.RetentionPolicy;
  * </ul>
  */
 public final class PlaybackParams implements Parcelable {
-    /** @hide */
+
+    @Hide
     @IntDef(
         value = {
                 AUDIO_FALLBACK_MODE_DEFAULT,
@@ -72,7 +74,7 @@ public final class PlaybackParams implements Parcelable {
     public static final int AUDIO_FALLBACK_MODE_MUTE = 1;
     public static final int AUDIO_FALLBACK_MODE_FAIL = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
         value = {
                 AUDIO_STRETCH_MODE_DEFAULT,
@@ -81,9 +83,11 @@ public final class PlaybackParams implements Parcelable {
     )
     @Retention(RetentionPolicy.SOURCE)
     public @interface AudioStretchMode {}
-    /** @hide */
+
+    @Hide
     public static final int AUDIO_STRETCH_MODE_DEFAULT = 0;
-    /** @hide */
+
+    @Hide
     public static final int AUDIO_STRETCH_MODE_VOICE = 1;
 
     // flags to indicate which params are actually set
@@ -158,7 +162,6 @@ public final class PlaybackParams implements Parcelable {
     }
 
     /**
-     * @hide
      * Sets the audio stretch mode.
      * @param audioStretchMode
      * @return this <code>PlaybackParams</code> instance.
@@ -171,7 +174,6 @@ public final class PlaybackParams implements Parcelable {
     }
 
     /**
-     * @hide
      * Retrieves the audio stretch mode.
      * @return audio stretch mode
      * @throws IllegalStateException if the audio stretch mode is not set.

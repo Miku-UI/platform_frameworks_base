@@ -16,24 +16,22 @@
 
 package android.os;
 
-import static com.google.common.truth.Truth.assertThat;
-
-import static android.os.LooperDoctor.LooperDoctorThread.THREAD_NAME;
 import static android.os.LooperDoctor.LOOPER_DOCTOR_TRIGGER_LATE_HANDLER;
 import static android.os.LooperDoctor.LOOPER_DOCTOR_TRIGGER_LATE_MESSAGE;
 import static android.os.LooperDoctor.LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH;
+import static android.os.LooperDoctor.LooperDoctorThread.THREAD_NAME;
+
+import static com.google.common.truth.Truth.assertThat;
 
 import android.content.Context;
 import android.platform.test.annotations.DisabledOnRavenwood;
 import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
-import android.platform.test.flag.junit.FlagsParameterization;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Log;
 
+import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.android.internal.FrameworksBaseTrackEventLite;
 import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 
 import com.google.protobuf.ExtensionRegistryLite;
@@ -44,7 +42,6 @@ import org.junit.Test;
 import org.junit.rules.TestName;
 import org.junit.runner.RunWith;
 
-import perfetto.protos.AndroidTrackEventOuterClass;
 import perfetto.protos.DataSourceConfigOuterClass;
 import perfetto.protos.TraceConfigOuterClass;
 import perfetto.protos.TraceConfigOuterClass.TraceConfig.TriggerConfig;
@@ -54,37 +51,19 @@ import perfetto.protos.TracePacketOuterClass;
 import perfetto.protos.TrackEventConfigOuterClass;
 import perfetto.protos.TriggerOuterClass;
 
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
-import platform.test.runner.parameterized.Parameters;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
-@RunWith(ParameterizedAndroidJunit4.class)
+@RunWith(AndroidJUnit4.class)
 @DisabledOnRavenwood()
 public class LooperDoctorTest {
     static final String TAG = "LooperDoctorTest";
 
     @Rule
-    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
-    @Rule
     public final TestName mTestName = new TestName();
-
-    @Parameters(name = "{0}")
-    public static List<FlagsParameterization> getParams() {
-        return FlagsParameterization.allCombinationsOf(
-                android.os.Flags.FLAG_PERFETTO_SDK_TRACING_V3);
-    }
-
-    @Rule public SetFlagsRule mSetFlagsRule;
-
-    public LooperDoctorTest(FlagsParameterization flags) {
-        mSetFlagsRule = new SetFlagsRule(flags);
-    }
 
     @BeforeClass
     public static void setUpClass() {
@@ -103,16 +82,23 @@ public class LooperDoctorTest {
     private com.android.internal.dev.perfetto.sdk.PerfettoTrace.Session mSessionV3;
 
     private void setupLooperAndLooperDoctor() {
+        setupLooperAndLooperDoctor(-1);
+    }
+
+    private void setupLooperAndLooperDoctor(long throttleMs) {
         LooperDoctor.sDropThreadRefOnExit = true;
         mThread = new HandlerThread("mq_test_thread");
         mThread.start();
         final Handler handler = mThread.getThreadHandler();
 
-        mLooperDoctor = new LooperDoctor.Builder()
+        LooperDoctor.Builder builder = new LooperDoctor.Builder()
                 .setLateMessageThresholdMs(MESSAGE_LATE_MS)
                 .setMaxQueueLength(MAX_MESSAGE_QUEUE_LEN)
-                .setMaxHandlerRuntimeMs(MAX_HANDLER_RUNTIME_MS)
-                .build();
+                .setMaxHandlerRuntimeMs(MAX_HANDLER_RUNTIME_MS);
+        if (throttleMs >= 0) {
+            builder.setMinTriggerIntervalMs(throttleMs);
+        }
+        mLooperDoctor = builder.build();
         mLooper = handler.getLooper();
         mLooper.setLooperDoctor(mLooperDoctor);
     }
@@ -134,7 +120,7 @@ public class LooperDoctorTest {
     private ExtensionRegistryLite mRegistry;
     private byte[] endTrace() {
         mRegistry = ExtensionRegistryLite.newInstance();
-        AndroidTrackEventOuterClass.registerAllExtensions(mRegistry);
+        FrameworksBaseTrackEventLite.registerAllExtensions(mRegistry);
         byte[] traceData;
         traceData = mSessionV3.close();
 
@@ -232,6 +218,36 @@ public class LooperDoctorTest {
         traceData = endTrace();
 
         checkForTrigger(traceData, LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH, false);
+
+        teardownLooperAndLooperDoctor();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MESSAGE_QUEUE_MONITORING_ENABLED)
+    public void testThrottling() throws Exception {
+        // Setup with 1 second throttle
+        setupLooperAndLooperDoctor(1000);
+
+        // First trigger: should succeed
+        beginTrace(LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH);
+        mLooperDoctor.checkMessageQueueLength(MAX_MESSAGE_QUEUE_LEN + 1);
+        byte[] traceData = endTrace();
+        checkForTrigger(traceData, LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH, true);
+
+        // Second trigger (immediate): should be throttled
+        beginTrace(LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH);
+        mLooperDoctor.checkMessageQueueLength(MAX_MESSAGE_QUEUE_LEN * 2 + 1);
+        traceData = endTrace();
+        checkForTrigger(traceData, LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH, false);
+
+        // Wait for throttle to expire
+        SystemClock.sleep(1100);
+
+        // Third trigger: should succeed now
+        beginTrace(LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH);
+        mLooperDoctor.checkMessageQueueLength(MAX_MESSAGE_QUEUE_LEN * 4 + 1);
+        traceData = endTrace();
+        checkForTrigger(traceData, LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH, true);
 
         teardownLooperAndLooperDoctor();
     }

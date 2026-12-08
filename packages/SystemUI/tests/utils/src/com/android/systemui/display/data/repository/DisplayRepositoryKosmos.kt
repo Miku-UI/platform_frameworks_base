@@ -16,6 +16,7 @@
 
 package com.android.systemui.display.data.repository
 
+import android.content.ContentResolver
 import android.content.testableContext
 import android.hardware.display.DisplayManager
 import android.os.fakeHandler
@@ -23,12 +24,20 @@ import android.view.Display
 import android.view.mockIWindowManager
 import com.android.app.displaylib.fakes.FakePerDisplayRepository
 import com.android.systemui.SysUICutoutProvider
+import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
+import com.android.systemui.agenticon.ui.viewmodel.agentIconViewModel
 import com.android.systemui.common.ui.ConfigurationState
 import com.android.systemui.common.ui.configurationState
+import com.android.systemui.decor.dagger.ReferenceSystemDecorationsSubcomponentRepository
+import com.android.systemui.decor.dagger.SystemDecorationsSubcomponentRepository
+import com.android.systemui.decor.dagger.systemDecorationsSubcomponentRepository
+import com.android.systemui.display.DisplayLifecycleListener
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.display.domain.interactor.displayStateInteractor
+import com.android.systemui.fold.domain.interactor.FoldPostureInteractor
+import com.android.systemui.fold.domain.interactor.foldPostureInteractor
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.testScope
@@ -56,8 +65,8 @@ import com.android.systemui.statusbar.layout.mockStatusBarContentInsetsProvider
 import com.android.systemui.statusbar.mockCommandQueue
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher
 import com.android.systemui.statusbar.phone.fragment.dagger.HomeStatusBarComponent
-import com.android.systemui.statusbar.pipeline.shared.domain.interactor.StatusBarVisibilityInteractor
-import com.android.systemui.statusbar.pipeline.shared.domain.interactor.statusBarVisibilityInteractor
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarVisibilityInteractor
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.homeStatusBarVisibilityInteractor
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinder
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootFactory
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.statusBarRootFactory
@@ -68,6 +77,8 @@ import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.homeStatusBar
 import com.android.systemui.statusbar.policy.statusBarConfigurationController
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.avControlsChipInteractor
+import com.android.systemui.statusbar.systemstatusicons.shared.SharedSystemStatusIconCache
+import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.sharedSystemStatusIconCache
 import com.android.systemui.statusbar.ui.SystemBarUtilsState
 import com.android.systemui.statusbar.ui.systemBarUtilsState
 import com.android.systemui.statusbar.window.StatusBarWindowStateController
@@ -80,8 +91,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 
 val Kosmos.displayRepository by Fixture { FakeDisplayRepository() }
 
+var Kosmos.testDisplayId: Int by Fixture { Display.DEFAULT_DISPLAY }
+
 val Kosmos.sysUiDefaultDisplaySubcomponentLifecycleListeners by Fixture {
-    mutableSetOf<SystemUIDisplaySubcomponent.LifecycleListener>()
+    mutableSetOf<DisplayLifecycleListener>()
 }
 
 fun Kosmos.createFakeDisplaySubcomponent(
@@ -99,8 +112,8 @@ fun Kosmos.createFakeDisplaySubcomponent(
     ongoingActivityChipsViewModel: () -> OngoingActivityChipsViewModel = {
         this.ongoingActivityChipsViewModel
     },
-    statusBarVisibilityInteractor: () -> StatusBarVisibilityInteractor = {
-        this.statusBarVisibilityInteractor
+    homeStatusBarVisibilityInteractor: () -> HomeStatusBarVisibilityInteractor = {
+        this.homeStatusBarVisibilityInteractor
     },
     statusBarContentInsetsProvider: () -> StatusBarContentInsetsProvider = {
         this.mockStatusBarContentInsetsProvider
@@ -131,6 +144,14 @@ fun Kosmos.createFakeDisplaySubcomponent(
     statusBarLongPressGestureDetector: () -> StatusBarLongPressGestureDetector = {
         this.statusBarLongPressGestureDetector
     },
+    systemDecorationsSubcomponentRepo: () -> ReferenceSystemDecorationsSubcomponentRepository = {
+        this.systemDecorationsSubcomponentRepository
+    },
+    foldPostureInteractor: () -> FoldPostureInteractor = { this.foldPostureInteractor },
+    sharedSystemStatusIconCache: () -> SharedSystemStatusIconCache = {
+        this.sharedSystemStatusIconCache
+    },
+    agentIconViewModel: () -> AgentIconViewModel = { this.agentIconViewModel },
 ): ReferenceSysUIDisplaySubcomponent {
     return object : ReferenceSysUIDisplaySubcomponent {
         override val displayCoroutineScope: CoroutineScope
@@ -145,14 +166,17 @@ fun Kosmos.createFakeDisplaySubcomponent(
         override val statusBarIconRefreshInteractor: StatusBarIconRefreshInteractor =
             statusbarIconRefreshInteractorFromConstructor()
 
-        override val lifecycleListeners: Set<SystemUIDisplaySubcomponent.LifecycleListener> =
+        override val lifecycleListeners: Set<DisplayLifecycleListener> =
             sysUiDefaultDisplaySubcomponentLifecycleListeners
 
         override val ongoingActivityChipsViewModel: OngoingActivityChipsViewModel
             get() = ongoingActivityChipsViewModel()
 
-        override val statusBarVisibilityInteractor: StatusBarVisibilityInteractor
-            get() = statusBarVisibilityInteractor()
+        override val sharedSystemStatusIconCache: SharedSystemStatusIconCache
+            get() = sharedSystemStatusIconCache()
+
+        override val homeStatusBarVisibilityInteractor: HomeStatusBarVisibilityInteractor
+            get() = homeStatusBarVisibilityInteractor()
 
         override val statusBarContentInsetsProvider: StatusBarContentInsetsProvider
             get() = statusBarContentInsetsProvider()
@@ -213,11 +237,24 @@ fun Kosmos.createFakeDisplaySubcomponent(
         override val statusBarRootFactory: StatusBarRootFactory
             get() = statusBarRootFactory()
 
+        override val agentIconViewModel: AgentIconViewModel
+            get() = agentIconViewModel()
+
         override val statusBarWindowStateRepository: StatusBarWindowStatePerDisplayRepository
             get() = statusBarWindowStateRepository()
 
+        override val referenceSystemDecorationsSubcomponentRepository:
+            ReferenceSystemDecorationsSubcomponentRepository
+            get() = systemDecorationsSubcomponentRepo()
+
+        override val systemDecorationsSubcomponentRepo: SystemDecorationsSubcomponentRepository
+            get() = systemDecorationsSubcomponentRepo()
+
         override val avControlsChipInteractor: AvControlsChipInteractor
             get() = avControlsChipInteractor()
+
+        override val foldPostureInteractor: FoldPostureInteractor
+            get() = foldPostureInteractor()
     }
 }
 
@@ -246,10 +283,11 @@ val Kosmos.displayPhoneSubcomponentPerDisplayRepository by Fixture {
 }
 
 val Kosmos.mockDisplayManager by Fixture { mock<DisplayManager>() }
+var Kosmos.contentResolver: ContentResolver by Fixture { testableContext.contentResolver }
 val Kosmos.displayRepositoryFromDisplayLib by Fixture {
     com.android.app.displaylib.DisplayRepositoryImpl(
         mockDisplayManager,
-        testableContext.contentResolver,
+        contentResolver,
         fakeHandler,
         testScope.backgroundScope,
         UnconfinedTestDispatcher(),

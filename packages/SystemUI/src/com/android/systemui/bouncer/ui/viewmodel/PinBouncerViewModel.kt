@@ -24,12 +24,16 @@ import android.view.KeyEvent.KEYCODE_NUMPAD_0
 import android.view.KeyEvent.KEYCODE_NUMPAD_9
 import android.view.KeyEvent.isConfirmKey
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.keyguard.PinShapeAdapter
 import com.android.keyguard.domain.interactor.KeyguardKeyboardInteractor
 import com.android.systemui.Flags
+import com.android.systemui.Flags.focusAnythingOnBouncer2
+import com.android.systemui.accessibility.domain.interactor.AccessibilityInteractor
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.bouncer.domain.interactor.SimBouncerInteractor
@@ -58,8 +62,9 @@ constructor(
     interactor: BouncerInteractor,
     private val simBouncerInteractor: SimBouncerInteractor,
     keyguardKeyboardInteractor: KeyguardKeyboardInteractor,
+    a11yInteractor: AccessibilityInteractor,
     @Assisted bouncerHapticPlayer: BouncerHapticPlayer,
-    @Assisted isInputEnabled: StateFlow<Boolean>,
+    @Assisted isInputEnabled: () -> Boolean,
     @Assisted private val onIntentionalUserInput: () -> Unit,
     @Assisted override val authenticationMethod: AuthenticationMethodModel,
 ) :
@@ -69,6 +74,8 @@ constructor(
         traceName = "PinBouncerViewModel",
         bouncerHapticPlayer = bouncerHapticPlayer,
     ) {
+    val isTouchExplorationEnabled by a11yInteractor.isTouchExplorationEnabled.hydratedStateOf(false)
+
     /**
      * Whether the sim-related UI in the pin view is showing.
      *
@@ -96,15 +103,53 @@ constructor(
     /** The length of the PIN for which we should show a hint. */
     val hintedPinLength: StateFlow<Int?> = _hintedPinLength.asStateFlow()
 
-    // If `true`, some element of PinBouncer currently has keyboard focus.
-    private val _isFocused = MutableStateFlow<Boolean>(false)
+    /**
+     * If `true`, some element of PinBouncer currently has keyboard focus.
+     *
+     * This is unused if the [com.android.systemui.Flags.focusAnythingOnBouncer2] flag is enabled.
+     */
+    private var isLegacyFocused: Boolean by mutableStateOf(false)
 
-    // The initial value is true if input is enabled, so PinBouncer requests keyboard focus when it
-    // appears.
-    private val _isFocusRequested = MutableStateFlow(isInputEnabled.value)
+    /** If `true`, some element of BouncerContent currently has keyboard focus. */
+    private var bouncerContentHasFocus: Boolean by mutableStateOf(false)
+
+    /** If `true`, the [PinInputDisplay] is focused ([bouncerContentHasFocus] will be true too). */
+    private var pinInputIsFocused: Boolean by mutableStateOf(false)
+
+    /** If `true`, the [PinInputDisplay] should be re-focused. */
+    private var refocusPinInput: Boolean by mutableStateOf(false)
+
+    private var pinInputGainedFocusAtLeastOnce: Boolean by mutableStateOf(false)
+
+    /** Whether explicitly focusing the PinInputDisplay is allowed. */
+    private val allowExplicitPinInputFocus: Boolean
+        get() =
+            focusAnythingOnBouncer2() &&
+                isInputEnabled() &&
+                // Explicitly changing focus causes an announcement when touch exploration is
+                // enabled, so only do it once in that case.
+                // Note that this has the drawback of losing keyboard focus after mouse presses (if
+                // touch exploration is enabled) due to b/460186780.
+                (!isTouchExplorationEnabled || !pinInputGainedFocusAtLeastOnce)
 
     /** Whether the PinBouncer UI should request keyboard focus. */
-    val isFocusRequested = _isFocusRequested.asStateFlow()
+    val isPinInputFocusRequested: Boolean
+        get() =
+            focusAnythingOnBouncer2() &&
+                allowExplicitPinInputFocus &&
+                (!bouncerContentHasFocus || (!pinInputIsFocused && refocusPinInput)) &&
+                !wasSuccessfullyAuthenticated
+
+    /** Whether the PinBouncer UI should request keyboard focus. */
+    val isLegacyFocusRequested: Boolean
+        get() =
+            !focusAnythingOnBouncer2() &&
+                isInputEnabled() &&
+                !isLegacyFocused &&
+                !wasSuccessfullyAuthenticated
+
+    /** The pin bat which has focus at the moment, or null if no pin pad button has focus. */
+    private var focusedButton: PinBouncerButton? by mutableStateOf<PinBouncerButton?>(null)
 
     /** Appearance of the backspace button. */
     val backspaceButtonAppearance: ActionButtonAppearance by
@@ -121,18 +166,21 @@ constructor(
                     )
             )
 
-    private val _confirmButtonAppearance = MutableStateFlow(ActionButtonAppearance.Hidden)
     /** Appearance of the confirm button. */
-    val confirmButtonAppearance: StateFlow<ActionButtonAppearance> =
-        _confirmButtonAppearance.asStateFlow()
-
-    override val _readyToTryAuthenticate = MutableStateFlow(false)
+    val confirmButtonAppearance: ActionButtonAppearance by
+        interactor.isAutoConfirmEnabled
+            .map { confirmButtonAppearance(it) }
+            .hydratedStateOf(
+                traceName = "confirmButtonAppearance",
+                initialValue = confirmButtonAppearance(interactor.isAutoConfirmEnabled.value),
+            )
 
     override val lockoutMessageId = R.string.kg_too_many_failed_pin_attempts_dialog_message
 
     private val requests = Channel<Request>(Channel.BUFFERED)
 
     override suspend fun onActivated(): Nothing {
+        pinInputGainedFocusAtLeastOnce = false
         coroutineScope {
             launch { super.onActivated() }
                 .invokeOnCompletion { simBouncerInteractor.resetSimPukUserInput() }
@@ -160,24 +208,11 @@ constructor(
                     }
                     .collect { _hintedPinLength.value = it }
             }
-            launch { mutablePinInput.collect { _readyToTryAuthenticate.value = !it.isEmpty() } }
-            launch {
-                interactor.isAutoConfirmEnabled
-                    .map { if (it) ActionButtonAppearance.Hidden else ActionButtonAppearance.Shown }
-                    .collect { _confirmButtonAppearance.value = it }
-            }
+            launch { mutablePinInput.collect { readyToTryAuthenticate = !it.isEmpty() } }
             launch {
                 interactor.isPinEnhancedPrivacyEnabled
                     .map { !it }
                     .collect { _isDigitButtonAnimationEnabled.value = it }
-            }
-            launch {
-                // This re-requests focus when input becomes re-enabled, or if focus gets lost, e.g.
-                // due to b/453871684.
-                combine(isInputEnabled, _isFocused) { hasInput, isFocused ->
-                        hasInput && !isFocused && !wasSuccessfullyAuthenticated
-                    }
-                    .collect { _isFocusRequested.value = it }
             }
             awaitCancellation()
         }
@@ -275,7 +310,18 @@ constructor(
     override fun onKeyEvent(type: KeyEventType, keyCode: Int): Boolean {
         if (isConfirmKey(keyCode)) {
             if (type == KeyEventType.KeyUp) {
-                onAuthenticateButtonClicked()
+                if (focusAnythingOnBouncer2()) {
+                    val focusedDigitButton = focusedButton as? PinBouncerButton.Digit
+                    if (focusedDigitButton != null) {
+                        onPinButtonClicked(focusedDigitButton.digit)
+                    } else if (focusedButton is PinBouncerButton.Backspace) {
+                        onBackspaceButtonClicked()
+                    } else {
+                        onAuthenticateButtonClicked()
+                    }
+                } else {
+                    onAuthenticateButtonClicked()
+                }
             }
             return true
         }
@@ -285,17 +331,36 @@ constructor(
         return when (keyCode) {
             KEYCODE_DEL -> {
                 onBackspaceButtonClicked()
+                ensurePinInputIsFocused()
                 true
             }
             in KEYCODE_0..KEYCODE_9 -> {
                 onPinButtonClicked(keyCode - KEYCODE_0)
+                ensurePinInputIsFocused()
                 true
             }
             in KEYCODE_NUMPAD_0..KEYCODE_NUMPAD_9 -> {
                 onPinButtonClicked(keyCode - KEYCODE_NUMPAD_0)
+                ensurePinInputIsFocused()
                 true
             }
             else -> false
+        }
+    }
+
+    /**
+     * Re-focuses the PinInputDisplay, even if some other part of BounceerContent has focus.
+     *
+     * This is used e.g. after a PIN digit has been entered by keyboard, so pressing "Enter"
+     * afterwards has the desired effect of confirming the input.
+     */
+    private fun ensurePinInputIsFocused() {
+        if (!focusAnythingOnBouncer2()) {
+            return
+        }
+
+        if (allowExplicitPinInputFocus && !pinInputIsFocused) {
+            refocusPinInput = true
         }
     }
 
@@ -314,16 +379,64 @@ constructor(
     /**
      * Invoked when keyboard focus state of PinBouncer changes.
      *
-     * @param isFocused `true` means that that any element of PinBouncer has keyboard focus.
+     * @param isFocused `true` means that any element of PinBouncer has keyboard focus.
      */
-    fun onFocusChanged(isFocused: Boolean) {
-        _isFocused.value = isFocused
+    fun onLegacyFocusChanged(isFocused: Boolean) {
+        this.isLegacyFocused = isFocused
+    }
+
+    /**
+     * Invoked when keyboard focus state of a PinBouncer PIN Pad button changes.
+     *
+     * @param button describes which button has gained/lost focus
+     * @param isFocused `true` means that that [button] is now focused.
+     */
+    fun onButtonFocusChanged(button: PinBouncerButton, isFocused: Boolean) {
+        if (!focusAnythingOnBouncer2()) {
+            return
+        }
+
+        if (!isFocused) {
+            this.focusedButton = null
+        }
+
+        if (isFocused) {
+            this.focusedButton = button
+        }
+    }
+
+    override fun onBouncerContentFocusChanged(hasFocus: Boolean) {
+        if (!focusAnythingOnBouncer2()) {
+            return
+        }
+
+        this.bouncerContentHasFocus = hasFocus
+        if (hasFocus) {
+            this.pinInputGainedFocusAtLeastOnce = true
+        }
+    }
+
+    fun onPinInputFocusChanged(isFocused: Boolean) {
+        if (!focusAnythingOnBouncer2()) {
+            return
+        }
+
+        this.pinInputIsFocused = isFocused
+        this.refocusPinInput = false
+    }
+
+    private fun confirmButtonAppearance(isAutoConfirmEnabled: Boolean): ActionButtonAppearance {
+        return if (isAutoConfirmEnabled) {
+            ActionButtonAppearance.Hidden
+        } else {
+            ActionButtonAppearance.Shown
+        }
     }
 
     @AssistedFactory
     interface Factory {
         fun create(
-            isInputEnabled: StateFlow<Boolean>,
+            isInputEnabled: () -> Boolean,
             onIntentionalUserInput: () -> Unit,
             authenticationMethod: AuthenticationMethodModel,
             bouncerHapticPlayer: BouncerHapticPlayer,
@@ -347,4 +460,13 @@ enum class ActionButtonAppearance {
 
     /** Button is shown. */
     Shown,
+}
+
+/** Represents a button on the PIN pad of the PinBouncer. */
+sealed interface PinBouncerButton {
+    data class Digit(val digit: Int) : PinBouncerButton
+
+    class Backspace : PinBouncerButton
+
+    class Confirm : PinBouncerButton
 }

@@ -42,7 +42,8 @@ import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.flags.Flags
 import com.android.systemui.flags.fakeFeatureFlagsClassic
 import com.android.systemui.keyguard.data.repository.FakeKeyguardRepository
-import com.android.systemui.keyguard.domain.interactor.KeyguardInteractorFactory
+import com.android.systemui.keyguard.data.repository.fakeKeyguardRepository
+import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.plugins.ActivityStarter
@@ -106,7 +107,6 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
     private lateinit var spyContext: Context
 
     private val userRepository = kosmos.fakeUserRepository
-    private lateinit var keyguardReply: KeyguardInteractorFactory.WithDependencies
     private lateinit var keyguardRepository: FakeKeyguardRepository
     private lateinit var refreshUsersScheduler: RefreshUsersScheduler
 
@@ -127,13 +127,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
 
         kosmos.fakeFeatureFlagsClassic.set(Flags.FULL_SCREEN_USER_SWITCHER, false)
         spyContext = spy(context)
-        keyguardReply =
-            KeyguardInteractorFactory.create(
-                backgroundDispatcher = kosmos.testDispatcher,
-                context = spyContext,
-                featureFlags = kosmos.fakeFeatureFlagsClassic,
-            )
-        keyguardRepository = keyguardReply.repository
+        keyguardRepository = kosmos.fakeKeyguardRepository
         refreshUsersScheduler =
             RefreshUsersScheduler(
                 applicationScope = testScope.backgroundScope,
@@ -570,9 +564,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             verify(uiEventLogger, times(1))
                 .log(MultiUserActionsEvent.CREATE_GUEST_FROM_USER_SWITCHER)
             assertThat(dialogRequests)
-                .contains(
-                    ShowDialogRequestModel.ShowUserCreationDialog(isGuest = true),
-                )
+                .contains(ShowDialogRequestModel.ShowUserCreationDialog(isGuest = true))
             verify(activityManager).switchUser(guestUserInfo.id)
         }
     }
@@ -766,7 +758,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
 
             fakeBroadcastDispatcher.sendIntentToMatchingReceiversOnly(
                 spyContext,
-                Intent(Intent.ACTION_LOCALE_CHANGED)
+                Intent(Intent.ACTION_LOCALE_CHANGED),
             )
             runCurrent()
 
@@ -1041,7 +1033,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
                     50,
                     "Work Profile",
                     /* iconPath= */ "",
-                    /* flags= */ UserInfo.FLAG_MANAGED_PROFILE
+                    /* flags= */ UserInfo.FLAG_MANAGED_PROFILE,
                 )
             )
             userRepository.setUserInfos(userInfos)
@@ -1084,7 +1076,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             userRepository.setSettings(
                 UserSwitcherSettingsModel(
                     isUserSwitcherEnabled = true,
-                    isAddUsersFromLockscreen = true
+                    isAddUsersFromLockscreen = true,
                 )
             )
 
@@ -1108,7 +1100,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             userRepository.setSettings(
                 UserSwitcherSettingsModel(
                     isUserSwitcherEnabled = true,
-                    isAddUsersFromLockscreen = true
+                    isAddUsersFromLockscreen = true,
                 )
             )
 
@@ -1142,7 +1134,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             whenever(
                     manager.hasUserRestrictionForUser(
                         UserManager.DISALLOW_ADD_USER,
-                        UserHandle.of(id)
+                        UserHandle.of(id),
                     )
                 )
                 .thenReturn(true)
@@ -1244,7 +1236,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             whenever(
                     manager.hasUserRestrictionForUser(
                         UserManager.DISALLOW_ADD_USER,
-                        UserHandle.of(0)
+                        UserHandle.of(0),
                     )
                 )
                 .thenReturn(true)
@@ -1269,7 +1261,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
                 model = model,
                 id = index,
                 isSelected = index == selectedIndex,
-                isGuest = includeGuest && index == count - 1
+                isGuest = includeGuest && index == count - 1,
             )
         }
     }
@@ -1337,10 +1329,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
         assertThat(record.isSwitchToEnabled).isEqualTo(isSwitchToEnabled)
     }
 
-    private fun assertRecordForAction(
-        record: UserRecord,
-        type: UserActionModel,
-    ) {
+    private fun assertRecordForAction(record: UserRecord, type: UserActionModel) {
         assertThat(record.isGuest).isEqualTo(type == UserActionModel.ENTER_GUEST_MODE)
         assertThat(record.isAddUser).isEqualTo(type == UserActionModel.ADD_USER)
         assertThat(record.isAddSupervisedUser)
@@ -1361,7 +1350,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
                 applicationContext = spyContext,
                 repository = userRepository,
                 activityStarter = activityStarter,
-                keyguardInteractor = keyguardReply.keyguardInteractor,
+                keyguardInteractor = kosmos.keyguardInteractor,
                 manager = manager,
                 headlessSystemUserMode = headlessSystemUserMode,
                 applicationScope = testScope.backgroundScope,
@@ -1394,10 +1383,7 @@ class UserSwitcherInteractorTest : SysuiTestCase() {
             )
     }
 
-    private fun createUserInfos(
-        count: Int,
-        includeGuest: Boolean,
-    ): List<UserInfo> {
+    private fun createUserInfos(count: Int, includeGuest: Boolean): List<UserInfo> {
         return (0 until count).map { index ->
             val isGuest = includeGuest && index == count - 1
             createUserInfo(

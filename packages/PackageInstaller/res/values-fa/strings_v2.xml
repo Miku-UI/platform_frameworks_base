@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"اجازه لازم است"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"نصب مسدود شد"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"به «<xliff:g id="SOURCE_NAME">%1$s</xliff:g>» اجازه می‌دهید برنامه نصب کند؟"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"درحال آماده‌سازی برنامه…"</string>
     <string name="title_install" msgid="6806728682404990326">"این برنامه نصب شود؟"</string>
     <string name="title_installing" msgid="3738380766257176010">"درحال نصب…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"‫<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> غیرفعال است"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"‫<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> نصب نشده است"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"مشکلی پیش آمد"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"این فروشگاه برنامه‌ها نصب شود؟"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"این فروشگاه برنامه‌ها به‌روز شود؟"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"‏این فروشگاه برنامه‌ها در Android ثبت شده است"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"با نصب این فروشگاه، به آن اجازه می‌دهید برنامه‌ها را در دستگاهتان نصب و مدیریت کند"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"این فروشگاه می‌تواند در دستگاهتان برنامه نصب کند و برنامه‌ها را مدیریت کند"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"هرگونه بازبینی، بارگیری، و به‌روزرسانی برنامه توسط توسعه‌دهنده (<xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>) مدیریت می‌شود."</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"هرگونه مرور، بارگیری، و به‌روزرسانی برنامه توسط توسعه‌دهنده فروشگاه مدیریت می‌شود"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"دیدن شرایط، خط‌مشی‌ها، و پشتیبانی فروشگاه"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987">"درباره فروشگاه‌های برنامه‌های ثبت‌شده "<annotation id="link">"بیشتر بدانید"</annotation></string>
+    <string name="title_store_installed" msgid="381818133713397157">"فروشگاه نصب شد"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"فروشگاه به‌روز شد"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"فروشگاه نصب نشده است"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"فروشگاه به‌روز نشده است"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"‏این برنامه به‌روزرسانی‌ها را به‌طور معمول از &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; دریافت می‌کند. با به‌روز کردن ازطریق منبعی متفاوت، ممکن است به‌روزرسانی‌های آتی را از هر منبعی در رایانه لوحی‌تان دریافت کنید. قابلیت‌های برنامه ممکن است تغییر کند."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"‏این برنامه به‌روزرسانی‌ها را به‌طور معمول از &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; دریافت می‌کند. با به‌روز کردن ازطریق منبعی متفاوت، ممکن است به‌روزرسانی‌های آتی را از هر منبعی در تلویزیون دریافت کنید. قابلیت‌های برنامه ممکن است تغییر کند."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"‏این برنامه به‌روزرسانی‌ها را به‌طور معمول از &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; دریافت می‌کند. با به‌روز کردن ازطریق منبعی متفاوت، ممکن است به‌روزرسانی‌های آتی را از هر منبعی در تلفنتان دریافت کنید. قابلیت‌های برنامه ممکن است تغییر کند."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"برای امنیت شما، درحال‌حاضر تلویزیونتان اجازه ندارد برنامه‌های ناشناس را از این منبع نصب کند. می‌توانید آن را در «تنظیمات» تغییر دهید."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"برای امنیت شما، درحال‌حاضر ساعتتان اجازه ندارد برنامه‌های ناشناس را از این منبع نصب کند. می‌توانید آن را در «تنظیمات» تغییر دهید."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"برای امنیت شما، درحال‌حاضر تلفنتان اجازه ندارد برنامه‌های ناشناس را از این منبع نصب کند. می‌توانید آن را در «تنظیمات» تغییر دهید."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"درحال‌حاضر دستگاهتان برای نصب برنامه از این منبع پیکربندی نشده است. اگر به این منبع اجازه دهید برنامه نصب کند، ممکن است دستگاه و داده‌هایتان درمعرض خطر قرار بگیرند. می‌توانید این اجازه را در <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> کنترل کنید."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"درحال‌حاضر تلویزیونتان برای نصب برنامه از این منبع پیکربندی نشده است. اگر به این منبع اجازه دهید برنامه نصب کند، ممکن است دستگاه و داده‌هایتان درمعرض خطر قرار بگیرند. می‌توانید این اجازه را در <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> کنترل کنید."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"درحال‌حاضر ساعتتان برای نصب برنامه از این منبع پیکربندی نشده است. اگر به این منبع اجازه دهید برنامه نصب کند، ممکن است دستگاه و داده‌هایتان درمعرض خطر قرار بگیرند. می‌توانید این اجازه را در <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> کنترل کنید."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"درحال‌حاضر رایانه لوحی‌تان برای نصب برنامه از این منبع پیکربندی نشده است. اگر به این منبع اجازه دهید برنامه نصب کند، ممکن است دستگاه و داده‌هایتان درمعرض خطر قرار بگیرند. می‌توانید این اجازه را در <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> کنترل کنید."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"تلفن و داده‌های شخصی‌تان دربرابر حمله برنامه‌های ناشناس آسیب‌پذیرتر هستند. با نصب این برنامه، موافقت می‌کنید مسئولیت هرگونه آسیب به تلفن یا ازدست رفتن داده‌ها که ممکن است در نتیجه استفاده از آن باشد بر عهده شما است."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"رایانه لوحی و داده‌های شخصی‌تان دربرابر حمله برنامه‌های ناشناس آسیب‌پذیرتر هستند. با نصب این برنامه، موافقت می‌کنید مسئولیت هرگونه آسیب به رایانه لوحی یا ازدست رفتن داده‌ها که ممکن است در نتیجه استفاده از آن باشد بر عهده شما است."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"تلویزیون و داده‌های شخصی‌تان دربرابر حمله برنامه‌های ناشناس آسیب‌پذیرتر هستند. با نصب این برنامه، موافقت می‌کنید مسئولیت هرگونه آسیب به تلویزیون یا ازدست رفتن داده‌ها که ممکن است در نتیجه استفاده از آن باشد بر عهده شما است."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"بازگرداندن"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"حذف نصب به‌روزرسانی‌ها"</string>
     <string name="button_settings" msgid="3837571366246132287">"تنظیمات"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"تنظیمات"</string>
     <string name="button_retry" msgid="6736082260813816198">"امتحان مجدد"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"همیشه اجازه دادن"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"فقط این بار"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"اجازه ندادن"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"همسانه <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>"</string>
 </resources>

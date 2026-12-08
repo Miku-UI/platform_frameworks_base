@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -54,9 +55,9 @@ internal fun FullScreenComposeViewInOverlay(
     val context = LocalContext.current
     val localView = LocalView.current
     val compositionContext = rememberCompositionContext()
-    val displayMetrics = context.resources.displayMetrics
+    val displayMetrics = LocalResources.current.displayMetrics
     val displaySize = IntSize(displayMetrics.widthPixels, displayMetrics.heightPixels)
-    val overlay = overlay ?: localView.rootView.overlay as ViewGroupOverlay
+    val viewGroupOverlay = overlay ?: localView.rootView.overlay as ViewGroupOverlay
 
     DisposableEffect(context, localView, overlay, compositionContext, displaySize) {
         val view =
@@ -72,7 +73,7 @@ internal fun FullScreenComposeViewInOverlay(
                 setContent { Box(modifier(view).fillMaxSize()) }
             }
 
-        overlay.add(view)
+        viewGroupOverlay.add(view)
 
         // Make the ComposeView as big as the display. We have to manually measure and layout the
         // View given that there is no layout pass in Android overlays.
@@ -82,6 +83,6 @@ internal fun FullScreenComposeViewInOverlay(
         )
         view.layout(0, 0, displaySize.width, displaySize.height)
 
-        onDispose { overlay.remove(view) }
+        onDispose { viewGroupOverlay.remove(view) }
     }
 }

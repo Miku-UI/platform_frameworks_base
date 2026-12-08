@@ -16,10 +16,9 @@
 
 package android.appwidget;
 
-import static android.appwidget.flags.Flags.remoteAdapterConversion;
-
 import android.annotation.BroadcastBehavior;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresFeature;
@@ -30,7 +29,6 @@ import android.annotation.TestApi;
 import android.annotation.UiThread;
 import android.annotation.UserIdInt;
 import android.annotation.WorkerThread;
-import android.app.IServiceConnection;
 import android.app.PendingIntent;
 import android.app.usage.UsageStatsManager;
 import android.appwidget.flags.Flags;
@@ -124,8 +122,8 @@ public class AppWidgetManager {
 
     /**
      * Similar to ACTION_APPWIDGET_PICK, but used from keyguard
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String
             ACTION_KEYGUARD_APPWIDGET_PICK = "android.appwidget.action.KEYGUARD_APPWIDGET_PICK";
@@ -326,16 +324,15 @@ public class AppWidgetManager {
     /**
      * An intent extra to pass to the AppWidget picker which allows the picker to filter
      * the list based on the {@link AppWidgetProviderInfo#widgetCategory}.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_CATEGORY_FILTER = "categoryFilter";
 
     /**
      * An intent extra to pass to the AppWidget picker to specify whether or not to sort
      * the list of caller-specified extra AppWidgets along with the rest of the AppWidgets
-     * @hide
      */
+    @Hide
     public static final String EXTRA_CUSTOM_SORT = "customSort";
 
     /**
@@ -370,9 +367,8 @@ public class AppWidgetManager {
     /**
      * A combination broadcast of APPWIDGET_ENABLED and APPWIDGET_UPDATE.
      * Sent during boot time and when the host is binding the widget for the very first time
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @BroadcastBehavior(explicitOnly = true)
     public static final String ACTION_APPWIDGET_ENABLE_AND_UPDATE = "android.appwidget.action"
@@ -509,15 +505,15 @@ public class AppWidgetManager {
      *
      * A single widget interaction event describes what user interactions happened during a single
      * impression of the widget.
-     * @hide
      */
+    @Hide
     static final String EVENT_TYPE_WIDGET_INTERACTION = "widget_interaction";
 
     /**
      * This is the value of {@link UsageStatsManager.EXTRA_EVENT_CATEGORY} in the event bundle for
      * widget user interaction events.
-     * @hide
      */
+    @Hide
     public static final String EVENT_CATEGORY_APPWIDGET = "android.appwidget";
 
     /**
@@ -529,8 +525,8 @@ public class AppWidgetManager {
      * the view with {@link RemoteViews#setAppWidgetEventTag}.
      *
      * @see android.widget.RemoteViews#setAppWidgetEventTag
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_CLICKED_VIEWS =
             "android.appwidget.extra.EVENT_CLICKED_VIEWS";
 
@@ -543,16 +539,16 @@ public class AppWidgetManager {
      * the view with {@link RemoteViews#setAppWidgetEventTag}.
      *
      * @see android.widget.RemoteViews#setAppWidgetEventTag
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_SCROLLED_VIEWS =
             "android.appwidget.extra.EVENT_SCROLLED_VIEWS";
 
     /**
      * This bundle extra contains a long that represents the duration of time in milliseconds
      * during which the widget was visible.
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_DURATION_MS =
             "android.appwidget.extra.EVENT_DURATION_MS";
 
@@ -562,23 +558,23 @@ public class AppWidgetManager {
      * event.
      *
      * This Rect indicates the current position and size of the widget.
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_POSITION_RECT =
             "android.appwidget.extra.EVENT_POSITION_RECT";
 
     /**
      * This bundle extra contains a long that describes the start (in epoch milliseconds) of the
      * time range that this event represents.
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_START = "android.appwidget.extra.EVENT_START";
 
     /**
      * This bundle extra contains a long that describes the end (in epoch milliseconds) of the time
      * range that this event represents.
-     * @hide
      */
+    @Hide
     static final String EXTRA_EVENT_END = "android.appwidget.extra.EVENT_END";
 
     private static final String TAG = "AppWidgetManager";
@@ -609,9 +605,8 @@ public class AppWidgetManager {
 
     /**
      * The maximum waiting time for remote adapter conversion in milliseconds
-     *
-     * @hide
      */
+    @Hide
     private static final long MAX_ADAPTER_CONVERSION_WAITING_TIME_MS = 20_000;
 
     /**
@@ -647,8 +642,8 @@ public class AppWidgetManager {
      *
      * @param context The current context in which to operate.
      * @param service The backing system service.
-     * @hide
      */
+    @Hide
     public AppWidgetManager(Context context, IAppWidgetService service) {
         mContext = context;
         mPackageName = context.getOpPackageName();
@@ -686,11 +681,9 @@ public class AppWidgetManager {
     private void tryAdapterConversion(
             FunctionalUtils.RemoteExceptionIgnoringConsumer<RemoteViews> action,
             RemoteViews original, int[] appWidgetIds, String failureMsg) {
-        if (remoteAdapterConversion()) {
-            mHasPostedLegacyLists = mHasPostedLegacyLists
-                    || (original != null && original.hasLegacyLists());
-        }
-        if (remoteAdapterConversion() && mHasPostedLegacyLists && original != null) {
+        mHasPostedLegacyLists = mHasPostedLegacyLists
+                || (original != null && original.hasLegacyLists());
+        if (mHasPostedLegacyLists && original != null) {
             final RemoteViews viewsCopy = new RemoteViews(original);
             Runnable updateWidgetWithTask = () -> {
                 try {
@@ -749,11 +742,15 @@ public class AppWidgetManager {
      * This method will only work when called from the uid that owns the AppWidget provider.
      *
      * <p>
-     * The total Bitmap memory used by the RemoteViews object cannot exceed that required to
-     * fill the screen 1.5 times, ie. (screen width x screen height x 4 x 1.5) bytes.
+     * The combined memory used by the Bitmaps and Icons in the RemoteViews object must not
+     * exceed memory that is required to fill the screen 1.5 times,
+     * ie. (screen width x screen height x 4 x 1.5) bytes. Starting in Android 17 (SDK 37) an
+     * error will be thrown.
      *
      * @param appWidgetIds The AppWidget instances for which to set the RemoteViews.
      * @param views The RemoteViews object to show.
+     * @throws IllegalArgumentException If the combined memory used by Bitmaps and Icons in
+     *         {@code views} exceeds the maximum limit.
      */
     public void updateAppWidget(int[] appWidgetIds, RemoteViews views) {
         if (mService == null) {
@@ -825,11 +822,15 @@ public class AppWidgetManager {
      * This method will only work when called from the uid that owns the AppWidget provider.
      *
      * <p>
-     * The total Bitmap memory used by the RemoteViews object cannot exceed that required to
-     * fill the screen 1.5 times, ie. (screen width x screen height x 4 x 1.5) bytes.
+     * The combined memory used by the Bitmaps and Icons in the RemoteViews object must not
+     * exceed memory that is required to fill the screen 1.5 times,
+     * ie. (screen width x screen height x 4 x 1.5) bytes. Starting in Android 17 (SDK 37) an
+     * error will be thrown.
      *
-     * @param appWidgetId      The AppWidget instance for which to set the RemoteViews.
-     * @param views         The RemoteViews object to show.
+     * @param appWidgetId The AppWidget instance for which to set the RemoteViews.
+     * @param views The RemoteViews object to show.
+     * @throws IllegalArgumentException If the combined memory used by Bitmaps and Icons in
+     *         {@code views} exceeds the maximum limit.
      */
     public void updateAppWidget(int appWidgetId, RemoteViews views) {
         if (mService == null) {
@@ -980,20 +981,12 @@ public class AppWidgetManager {
             return;
         }
 
-        if (remoteAdapterConversion()) {
-            mHasPostedLegacyLists = true;
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                createUpdateExecutorIfNull().execute(
-                        () -> notifyCollectionWidgetChange(appWidgetIds, viewId));
-            } else {
-                notifyCollectionWidgetChange(appWidgetIds, viewId);
-            }
+        mHasPostedLegacyLists = true;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            createUpdateExecutorIfNull().execute(
+                    () -> notifyCollectionWidgetChange(appWidgetIds, viewId));
         } else {
-            try {
-                mService.notifyAppWidgetViewDataChanged(mPackageName, appWidgetIds, viewId);
-            } catch (RemoteException re) {
-                throw re.rethrowFromSystemServer();
-            }
+            notifyCollectionWidgetChange(appWidgetIds, viewId);
         }
     }
 
@@ -1130,9 +1123,8 @@ public class AppWidgetManager {
      *
      * @see android.os.Process#myUserHandle()
      * @see android.os.UserManager#getUserProfiles()
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public List<AppWidgetProviderInfo> getInstalledProviders(int categoryFilter) {
         if (mService == null) {
@@ -1142,24 +1134,24 @@ public class AppWidgetManager {
     }
 
     /**
-     * Gets the AppWidget providers for the given user profile. User profile can only
-     * be the current user or a profile of the current user. For example, the current
-     * user may have a corporate profile. In this case the parent user profile has a
-     * child profile, the corporate one.
+     * Gets the AppWidget providers for the given user profile or user.
+     *
+     * <p>The target user can be the calling user, a profile belonging to the calling user's profile
+     * group (e.g. a work profile), or another user/profile if the caller has permission to interact
+     * across users.
      *
      * @param categoryFilter Will only return providers which register as any of the specified
-     *        specified categories. See {@link AppWidgetProviderInfo#widgetCategory}.
-     * @param profile A profile of the current user which to be queried. The user
-     *        is itself also a profile. If null, the providers only for the current user
-     *        are returned.
+     *        categories. See {@link AppWidgetProviderInfo#widgetCategory}.
+     * @param profile The user or profile to be queried. This can be the calling user,
+     *        a profile of the calling user, or another user if the caller has cross-user
+     *        permission. If null, the providers only for the current user are returned.
      * @param packageName If specified, will only return providers from the given package.
-     * @return The intalled providers.
+     * @return The installed providers.
      *
      * @see android.os.Process#myUserHandle()
      * @see android.os.UserManager#getUserProfiles()
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public List<AppWidgetProviderInfo> getInstalledProvidersForProfile(int categoryFilter,
             @Nullable UserHandle profile, @Nullable String packageName) {
@@ -1224,8 +1216,8 @@ public class AppWidgetManager {
      * @param appWidgetId     The AppWidget instance for which to set the RemoteViews.
      * @param provider      The {@link android.content.BroadcastReceiver} that will be the AppWidget
      *                      provider for this AppWidget.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void bindAppWidgetId(int appWidgetId, ComponentName provider) {
         if (mService == null) {
@@ -1246,9 +1238,8 @@ public class AppWidgetManager {
      *                      provider for this AppWidget.
      * @param options       Bundle containing options for the AppWidget. See also
      *                      {@link #updateAppWidgetOptions(int, Bundle)}
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void bindAppWidgetId(int appWidgetId, ComponentName provider, Bundle options) {
         if (mService == null) {
@@ -1343,8 +1334,8 @@ public class AppWidgetManager {
      * @param packageName The package for which the permission is being queried
      * @param userId The user id of the user under which the package runs.
      * @return true if the package was granted permission by the user to bind app widgets
-     * @hide
      */
+    @Hide
     public boolean hasBindAppWidgetPermission(String packageName, int userId) {
         if (mService == null) {
             return false;
@@ -1363,8 +1354,8 @@ public class AppWidgetManager {
      *
      * @param packageName        The package for which the permission is being queried
      * @return true if the package was granted permission by the user to bind app widgets
-     * @hide
      */
+    @Hide
     public boolean hasBindAppWidgetPermission(String packageName) {
         if (mService == null) {
             return false;
@@ -1383,9 +1374,8 @@ public class AppWidgetManager {
      *
      * @param packageName The package whose permission is being changed
      * @param permission Whether to give the package permission to bind widgets
-     *
-     * @hide
      */
+    @Hide
     public void setBindAppWidgetPermission(String packageName, boolean permission) {
         if (mService == null) {
             return;
@@ -1401,8 +1391,6 @@ public class AppWidgetManager {
      * @param packageName The package whose permission is being changed
      * @param userId The user under which the package is running.
      * @param permission Whether to give the package permission to bind widgets
-     *
-     * @hide
      */
     @TestApi
     public void setBindAppWidgetPermission(
@@ -1412,38 +1400,6 @@ public class AppWidgetManager {
         }
         try {
             mService.setBindAppWidgetPermission(packageName, userId, permission);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
-     * Binds the RemoteViewsService for a given appWidgetId and intent.
-     *
-     * The appWidgetId specified must already be bound to the calling AppWidgetHost via
-     * {@link android.appwidget.AppWidgetManager#bindAppWidgetId AppWidgetManager.bindAppWidgetId()}.
-     *
-     * @param appWidgetId   The AppWidget instance for which to bind the RemoteViewsService.
-     * @param intent        The intent of the service which will be providing the data to the
-     *                      RemoteViewsAdapter.
-     * @param connection    The callback interface to be notified when a connection is made or lost.
-     * @param flags         Flags used for binding to the service. Currently only
-     *                     {@link Context#BIND_AUTO_CREATE} and
-     *                     {@link Context#BIND_FOREGROUND_SERVICE_WHILE_AWAKE} are supported.
-     *
-     * @see Context#getServiceDispatcher(ServiceConnection, Handler, long)
-     * @hide
-     */
-    @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
-    public boolean bindRemoteViewsService(Context context, int appWidgetId, Intent intent,
-            IServiceConnection connection, @Context.BindServiceFlagsBits int flags) {
-        if (mService == null) {
-            return false;
-        }
-        try {
-            return mService.bindRemoteViewsService(context.getOpPackageName(), appWidgetId, intent,
-                    context.getIApplicationThread(), context.getActivityToken(), connection,
-                    Integer.toUnsignedLong(flags));
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -1467,9 +1423,7 @@ public class AppWidgetManager {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean isBoundWidgetPackage(String packageName, int userId) {
         if (mService == null) {
             return false;
@@ -1496,8 +1450,16 @@ public class AppWidgetManager {
     }
 
     /**
-     * Return {@code TRUE} if the default launcher supports
-     * {@link #requestPinAppWidget(ComponentName, Bundle, PendingIntent)}
+     * Returns {@code true} if the default launcher supports
+     * {@link #requestPinAppWidget(ComponentName, Bundle, PendingIntent)}.
+     *
+     * <p>Returns {@code false} if the default launcher does not support pinning, or if App Lock
+     * is currently enabled for the calling app. App Lock is a feature that allows users to
+     * require authentication before opening apps (see
+     * {@link android.content.pm.PackageManager#getEnableAppLockIntentForPackage}). Applications
+     * presenting UI options to add widgets to the home screen should re-query this method when
+     * returning to the foreground (e.g. in {@link android.app.Activity#onResume()}) to update
+     * option visibility.
      */
     public boolean isRequestPinAppWidgetSupported() {
         try {
@@ -1509,8 +1471,8 @@ public class AppWidgetManager {
 
     /**
      * Only used during development. Can be deleted before release.
-     * @hide
      */
+    @Hide
     public boolean requestPinAppWidget(@NonNull ComponentName provider,
             @Nullable PendingIntent successCallback) {
         return requestPinAppWidget(provider, null, successCallback);
@@ -1541,10 +1503,11 @@ public class AppWidgetManager {
      *    #EXTRA_APPWIDGET_PREVIEW} can be used for a custom preview.
      * @param successCallback If not null, this intent will be sent when the widget is created.
      *
-     * @return {@code TRUE} if the launcher supports this feature. Note the API will return without
-     *    waiting for the user to respond, so getting {@code TRUE} from this API does *not* mean
-     *    the shortcut is pinned. {@code FALSE} if the launcher doesn't support this feature or if
-     *    calling app belongs to a user-profile with items restricted on home screen.
+     * @return {@code true} if the launcher supports this feature. Note the API will return without
+     *    waiting for the user to respond, so getting {@code true} from this API does *not* mean
+     *    the shortcut is pinned. {@code false} if the launcher doesn't support this feature or if
+     *    calling app belongs to a user-profile with items restricted on home screen. If App Lock
+     *    is enabled for the calling app, this method will fail and return {@code false}.
      *
      * @see android.content.pm.ShortcutManager#isRequestPinShortcutSupported()
      * @see android.content.pm.ShortcutManager#requestPinShortcut(ShortcutInfo, IntentSender)
@@ -1567,8 +1530,8 @@ public class AppWidgetManager {
      * Note an app widget is tapped on.
      *
      * @param appWidgetId App widget id.
-     * @hide
      */
+    @Hide
     public void noteAppWidgetTapped(int appWidgetId) {
         try {
             mService.noteAppWidgetTapped(mPackageName, appWidgetId);
@@ -1662,7 +1625,7 @@ public class AppWidgetManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void setConfigActivityComplete(int widgetId) {
         try {
             mService.setConfigActivityComplete(widgetId);
@@ -1711,9 +1674,7 @@ public class AppWidgetManager {
         }, name));
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class ServiceCollectionCache {
 
         private final Context mContext;

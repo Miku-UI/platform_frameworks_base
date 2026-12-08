@@ -22,7 +22,13 @@ import android.graphics.drawable.Drawable
 data class AvControlsChipModel(
     val sensorActivityModel: SensorActivityModel = SensorActivityModel.Inactive,
     val sensorAccessList: List<SensorAccess> = emptyList(),
-)
+    val screenShareInfo: ScreenShareInfo? = null,
+) {
+    val isScreenSharing: Boolean
+        get() = screenShareInfo != null
+}
+
+data class ScreenShareInfo(val packageName: String, val appName: String, val icon: Drawable? = null)
 
 enum class Sensor {
     CAMERA,

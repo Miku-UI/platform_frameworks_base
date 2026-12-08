@@ -16,19 +16,18 @@
 
 package com.android.wm.shell.desktopmode
 
-import android.app.ActivityManager
+import android.app.ActivityTaskManager.INVALID_TASK_ID
+import android.app.IActivityTaskManager
 import android.app.TaskInfo
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+import android.content.Context
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.IBinder
-import android.view.SurfaceControl
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
 import android.view.WindowManager.TRANSIT_OPEN
 import android.view.WindowManager.TRANSIT_TO_BACK
-import android.window.DesktopModeFlags.ENABLE_DESKTOP_WALLPAPER_ACTIVITY_FOR_SYSTEM_USER
-import android.window.DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_WALLPAPER_ACTIVITY
 import android.window.TransitionInfo
 import android.window.WindowContainerTransaction
 import com.android.internal.protolog.ProtoLog
@@ -41,8 +40,6 @@ import com.android.wm.shell.pinnedlayer.phone.isNotPinned
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.TransitionUtil.isClosingMode
 import com.android.wm.shell.shared.TransitionUtil.isOpeningMode
-import com.android.wm.shell.shared.desktopmode.DesktopState
-import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 
 /**
@@ -51,6 +48,7 @@ import com.android.wm.shell.transition.Transitions
  * other transitions that originate both within and outside shell.
  */
 class DesktopTasksTransitionObserver(
+    private val context: Context,
     private val desktopUserRepositories: DesktopUserRepositories,
     private val transitions: Transitions,
     private val shellTaskOrganizer: ShellTaskOrganizer,
@@ -58,52 +56,77 @@ class DesktopTasksTransitionObserver(
     private val desktopWallpaperActivityTokenProvider: DesktopWallpaperActivityTokenProvider,
     private val displayController: DisplayController,
     private val pinnedLayerController: PinnedLayerController?,
-    desktopState: DesktopState,
-    shellInit: ShellInit,
-) : Transitions.TransitionObserver {
+    private val activityTaskManager: IActivityTaskManager,
+) {
 
     data class CloseWallpaperTransition(val transition: IBinder, val displayId: Int)
 
     private var transitionToCloseWallpaper: CloseWallpaperTransition? = null
-    private var closingTransitionToTransitionInfo = HashMap<IBinder, TransitionInfo>()
-    private var currentProfileId: Int
-    private val pendingUserBoundsChangeTransitions = mutableSetOf<IBinder>()
+    private val closingTransitionToTransitionInfo = HashMap<IBinder, TransitionInfo>()
+    // A map of pending transition to target taskId
+    private val pendingUserBoundsChangeTransitions = mutableMapOf<IBinder, Int>()
 
-    init {
-        if (desktopState.canEnterDesktopMode) {
-            shellInit.addInitCallback(::onInit, this)
-        }
-        currentProfileId = ActivityManager.getCurrentUser()
-    }
-
-    fun onInit() {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "DesktopTasksTransitionObserver: onInit")
-        transitions.registerObserver(this)
-    }
-
-    override fun onTransitionReady(
-        transition: IBinder,
-        info: TransitionInfo,
-        startTransaction: SurfaceControl.Transaction,
-        finishTransaction: SurfaceControl.Transaction,
-    ) {
+    fun onTransitionReady(transition: IBinder, info: TransitionInfo) {
         // TODO: b/332682201 Update repository state
         updateTopTransparentFullscreenTaskId(info)
         updateWallpaperToken(info)
+        val desktopClosingTaskInfo = getClosingTaskInDesktop(info)
         if (
             !desktopMixedTransitionHandler.hasTransition(transition) &&
-                containsClosingTaskInDesktop(info)
+                desktopClosingTaskInfo != null
         ) {
             desktopMixedTransitionHandler.addPendingMixedTransition(
-                DesktopMixedTransitionHandler.PendingMixedTransition.Close(transition)
+                DesktopMixedTransitionHandler.PendingMixedTransition.Close(
+                    transition,
+                    desktopClosingTaskInfo.taskId,
+                    desktopClosingTaskInfo.token,
+                    isHideAndRemove = false,
+                )
             )
-            closingTransitionToTransitionInfo.put(transition, info)
+            closingTransitionToTransitionInfo[transition] =
+                if (Flags.transitInvisibleExistenceChangeV2()) {
+                    // store a copy of info since ShellTransitions will remove invisible CLOSE
+                    // changes before sending to [Transitions.TransitionHandler]s
+                    info.localRemoteCopy()
+                } else {
+                    info
+                }
         }
         removeWallpaperOnLastTaskClosingIfNeeded(transition, info)
         updateRememberedBoundsIfNeeded(info, transition)
+        // TODO: b/496146599 - Remove this debug log once we find a clear clue of b/496146599.
+        checkDeskBounds(info)
     }
 
-    private fun containsClosingTaskInDesktop(info: TransitionInfo): Boolean {
+    private fun checkDeskBounds(info: TransitionInfo) {
+        info.changes.forEach { change ->
+            val taskInfo = change.taskInfo ?: return@forEach
+            if (change.mode == TRANSIT_CHANGE) {
+                val repository = desktopUserRepositories.getProfile(taskInfo.userId)
+                if (repository.getAllDeskIds().contains(taskInfo.taskId)) {
+                    val displayLayout = displayController.getDisplayLayout(change.endDisplayId)
+                    if (displayLayout != null) {
+                        val displayBounds =
+                            Rect(0, 0, displayLayout.width(), displayLayout.height())
+                        val deskBounds = change.endAbsBounds
+                        if (deskBounds != displayBounds) {
+                            ProtoLog.w(
+                                WM_SHELL_DESKTOP_MODE,
+                                "DesktopTasksTransitionObserver: Desk %d bounds mismatch " +
+                                    "(deskBounds=%s, displayBounds=%s) in transition: %s",
+                                taskInfo.taskId,
+                                deskBounds.toString(),
+                                displayBounds.toString(),
+                                info.toString(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun getClosingTaskInDesktop(info: TransitionInfo): TaskInfo? {
         for (change in info.changes) {
             val taskInfo = change.taskInfo
             if (taskInfo == null || taskInfo.taskId == -1) {
@@ -116,10 +139,10 @@ class DesktopTasksTransitionObserver(
                     change.mode == TRANSIT_CLOSE &&
                     taskInfo.windowingMode == WINDOWING_MODE_FREEFORM
             ) {
-                return true
+                return taskInfo
             }
         }
-        return false
+        return null
     }
 
     private fun removeWallpaperOnLastTaskClosingIfNeeded(
@@ -142,20 +165,11 @@ class DesktopTasksTransitionObserver(
             ) {
                 transitionToCloseWallpaper =
                     CloseWallpaperTransition(transition, taskInfo.displayId)
-                currentProfileId = taskInfo.userId
             }
         }
     }
 
-    override fun onTransitionStarting(transition: IBinder) {
-        // TODO: b/332682201 Update repository state
-    }
-
-    override fun onTransitionMerged(merged: IBinder, playing: IBinder) {
-        // TODO: b/332682201 Update repository state
-    }
-
-    override fun onTransitionFinished(transition: IBinder, aborted: Boolean) {
+    fun onTransitionFinished(transition: IBinder) {
         val lastSeenTransitionToCloseWallpaper = transitionToCloseWallpaper
         // TODO: b/332682201 Update repository state
         if (lastSeenTransitionToCloseWallpaper?.transition == transition) {
@@ -163,20 +177,12 @@ class DesktopTasksTransitionObserver(
             desktopWallpaperActivityTokenProvider
                 .getToken(lastSeenTransitionToCloseWallpaper.displayId)
                 ?.let { wallpaperActivityToken ->
-                    if (ENABLE_DESKTOP_WALLPAPER_ACTIVITY_FOR_SYSTEM_USER.isTrue()) {
-                        transitions.startTransition(
-                            TRANSIT_TO_BACK,
-                            WindowContainerTransaction()
-                                .reorder(wallpaperActivityToken, /* onTop= */ false),
-                            null,
-                        )
-                    } else {
-                        transitions.startTransition(
-                            TRANSIT_CLOSE,
-                            WindowContainerTransaction().removeTask(wallpaperActivityToken),
-                            null,
-                        )
-                    }
+                    transitions.startTransition(
+                        TRANSIT_TO_BACK,
+                        WindowContainerTransaction()
+                            .reorder(wallpaperActivityToken, /* onTop= */ false),
+                        null,
+                    )
                 }
             transitionToCloseWallpaper = null
         }
@@ -188,6 +194,9 @@ class DesktopTasksTransitionObserver(
         // because for closing tasks we first need to check whether it's because of back navigation
         // so that we can minimize it if needed.
         val info = closingTransitionToTransitionInfo.remove(transition) ?: return
+        if (Flags.transitInvisibleExistenceChangeV2()) {
+            info.releaseAllSurfaces()
+        }
         removeClosingTasks(info)
     }
 
@@ -215,9 +224,6 @@ class DesktopTasksTransitionObserver(
     }
 
     private fun updateWallpaperToken(info: TransitionInfo) {
-        if (!ENABLE_DESKTOP_WINDOWING_WALLPAPER_ACTIVITY.isTrue()) {
-            return
-        }
         info.changes.forEach { change ->
             change.taskInfo?.let { taskInfo ->
                 if (DesktopWallpaperActivity.isWallpaperTask(taskInfo)) {
@@ -287,40 +293,62 @@ class DesktopTasksTransitionObserver(
                     if (change.mode == TRANSIT_OPEN && !taskInfo.isResizeable) {
                         val desktopRepository = desktopUserRepositories.getProfile(taskInfo.userId)
                         val packageName =
-                            taskInfo.componentNameForRememberedBounds?.packageName
-                                ?: return@forEachLoop
+                            taskInfo.resolvePackageNameForRememberedBounds(
+                                context,
+                                activityTaskManager,
+                            ) ?: return@forEachLoop
                         desktopRepository.clearRememberedBoundsRatio(packageName)
-                        logV(
-                            "Remembered bounds is cleared as task#%d is unresizable",
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
+                            "Remembered bounds is cleared as task#%d for package=%s is unresizable",
                             taskInfo.taskId,
+                            packageName,
                         )
                     }
                 }
             }
         }
 
-        if (!pendingUserBoundsChangeTransitions.contains(transition)) return
-        pendingUserBoundsChangeTransitions.remove(transition)
+        val targetTaskId = pendingUserBoundsChangeTransitions.remove(transition)
+        if (targetTaskId == null) return
+
+        var targetTaskProcessed = false
+        val resizedTasks = mutableListOf<TaskInfo>()
+        info.changes.forEach { change ->
+            val taskInfo = change.taskInfo ?: return@forEach
+            if (change.mode != TRANSIT_CHANGE) return@forEach
+            if (change.startAbsBounds == change.endAbsBounds) return@forEach
+            if (taskInfo.taskId == targetTaskId) targetTaskProcessed = true
+            resizedTasks.add(taskInfo)
+        }
+        if (!targetTaskProcessed && targetTaskId != INVALID_TASK_ID) {
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "DesktopTasksTransitionObserver: targetTaskId=%d is not in the transition," +
+                    " falling back to getRunningTaskInfo",
+                targetTaskId,
+            )
+            shellTaskOrganizer.getRunningTaskInfo(targetTaskId)?.let { resizedTasks.add(it) }
+        }
 
         run forEachLoop@{
-            info.changes.forEach { change ->
-                change.taskInfo?.let { taskInfo ->
-                    if (change.mode != TRANSIT_CHANGE) return@forEachLoop
-                    // Has any bounds change.
-                    if (change.startAbsBounds == change.endAbsBounds) return@forEachLoop
+            resizedTasks.forEach { task ->
+                task.let { taskInfo ->
                     // Is a freeform task.
                     if (!taskInfo.isDesktopTask()) return@forEachLoop
                     // TODO: b/477848767 - Remember only position if the task is unresizable.
                     // Is resizable.
                     if (!taskInfo.isResizeable) {
-                        logV(
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
                             "Remembered bounds is NOT updated as task#%d is unresizable",
                             taskInfo.taskId,
                         )
                         return@forEachLoop
                     }
                     if (taskInfo.appCompatTaskInfo?.hasIsExcludeCaptionInsets() == true) {
-                        logV(
+                        ProtoLog.v(
+                            WM_SHELL_DESKTOP_MODE,
                             "Remembered bounds is NOT updated as task#%d has " +
                                 "isExcludeCaptionInsets",
                             taskInfo.taskId,
@@ -338,7 +366,8 @@ class DesktopTasksTransitionObserver(
                     val displayLayout =
                         displayController.getDisplayLayout(taskInfo.displayId) ?: return@forEachLoop
                     val packageName =
-                        taskInfo.componentNameForRememberedBounds?.packageName ?: return@forEachLoop
+                        taskInfo.resolvePackageNameForRememberedBounds(context, activityTaskManager)
+                            ?: return@forEachLoop
                     val stableBounds =
                         Rect().apply { displayLayout.getStableBoundsForDesktopMode(this) }
                     val bounds = taskInfo.configuration.windowConfiguration.bounds
@@ -352,7 +381,8 @@ class DesktopTasksTransitionObserver(
                             bottom =
                                 (bounds.bottom - stableBounds.top) / stableBounds.height().toFloat()
                         }
-                    logV(
+                    ProtoLog.v(
+                        WM_SHELL_DESKTOP_MODE,
                         "Remembered bounds for package=%s is updated as task#%d was resized to " +
                             "%s: boundsRatio=%s",
                         packageName,
@@ -366,21 +396,15 @@ class DesktopTasksTransitionObserver(
         }
     }
 
-    fun addPendingUserBoundsChangeTransition(transition: IBinder) {
+    fun addPendingUserBoundsChangeTransition(transition: IBinder, taskId: Int = INVALID_TASK_ID) {
         if (!Flags.enableRememberedBounds()) {
             return
         }
-        pendingUserBoundsChangeTransitions.add(transition)
+        pendingUserBoundsChangeTransitions[transition] = taskId
     }
 
     private fun TaskInfo.isDesktopTask(): Boolean =
         isFreeform && pinnedLayerController?.isNotPinned(taskId) == true
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     private companion object {
         const val TAG = "DesktopTasksTransitionObserver"

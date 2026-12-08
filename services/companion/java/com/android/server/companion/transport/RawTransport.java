@@ -71,6 +71,8 @@ class RawTransport extends Transport {
                 }
             }
         }).start();
+
+        eventCallback(SUCCESSFUL_CONNECTION);
     }
 
     @Override
@@ -102,6 +104,11 @@ class RawTransport extends Transport {
     @Override
     public String getSessionRole() {
         return "PARTICIPANT";
+    }
+
+    @Override
+    public boolean isSecure() {
+        return false;
     }
 
     private void sendMessage(@NonNull byte[] data)

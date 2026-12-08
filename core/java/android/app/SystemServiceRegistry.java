@@ -19,25 +19,25 @@ package android.app;
 import static android.aiseal.Flags.aisealHostApis;
 import static android.app.appfunctions.flags.Flags.enableAppFunctionManager;
 import static android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2;
+import static android.app.Flags.clockManagerService;
 import static android.app.lskfreset.flags.Flags.enableLskfResetManager;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.content.pm.PackageManager.FEATURE_AISEAL;
-import static android.hardware.serial.flags.Flags.enableWiredSerialApi;
-import static android.permission.flags.Flags.assistSettingsPrivacyImprovementsEnabled;
+import static android.permission.flags.Flags.appInteractionAccessControlEnabled;
 import static android.provider.flags.Flags.newStoragePublicApi;
-import static android.service.chooser.Flags.interactiveChooser;
 
 import android.accounts.AccountManager;
 import android.accounts.IAccountManager;
 import android.adservices.AdServicesFrameworkInitializer;
 import android.aiseal.AiSealManager;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.ContextImpl.ServiceInitializationState;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.IDevicePolicyManager;
+import android.app.admin.dataleakprevention.DataLeakPreventionManager;
+import android.app.admin.dataleakprevention.IDataLeakPreventionManager;
 import android.app.ambientcontext.AmbientContextManager;
 import android.app.ambientcontext.IAmbientContextManager;
 import android.app.appfunctions.AppFunctionManager;
@@ -45,13 +45,14 @@ import android.app.appfunctions.AppFunctionManagerConfiguration;
 import android.app.appfunctions.IAppFunctionManager;
 import android.app.appsearch.AppSearchManagerFrameworkInitializer;
 import android.app.blob.BlobStoreManagerFrameworkInitializer;
-import android.app.contentrestriction.ContentRestrictionManager;
-import android.app.contentrestriction.IContentRestrictionManager;
 import android.app.contentsafety.ContentSafetyManager;
+import android.app.contentsafety.IContentRestrictionService;
 import android.app.contentsafety.IContentSafetyManager;
 import android.app.contentsuggestions.ContentSuggestionsManager;
 import android.app.contentsuggestions.IContentSuggestionsManager;
 import android.app.contextualsearch.ContextualSearchManager;
+import android.app.customization.clock.ClockManager;
+import android.app.customization.clock.IClockManagerService;
 import android.app.ecm.EnhancedConfirmationFrameworkInitializer;
 import android.app.job.JobSchedulerFrameworkInitializer;
 import android.app.lskfreset.ILskfResetManager;
@@ -75,6 +76,8 @@ import android.app.timedetector.TimeDetectorImpl;
 import android.app.timezonedetector.TimeZoneDetector;
 import android.app.timezonedetector.TimeZoneDetectorImpl;
 import android.app.trust.TrustManager;
+import android.app.trust.crossdevice.CrossDeviceTrustManager;
+import android.app.trust.crossdevice.ICrossDeviceTrustManager;
 import android.app.usage.IStorageStatsManager;
 import android.app.usage.IUsageStatsManager;
 import android.app.usage.StorageStatsManager;
@@ -119,6 +122,7 @@ import android.content.pm.verify.domain.IDomainVerificationManager;
 import android.content.pm.webapp.WebAppFrameworkInitializer;
 import android.content.res.Resources;
 import android.content.rollback.RollbackManagerFrameworkInitializer;
+import android.content.theming.IThemeManager;
 import android.credentials.CredentialManager;
 import android.credentials.ICredentialManager;
 import android.debug.AdbManager;
@@ -142,6 +146,7 @@ import android.hardware.fingerprint.FingerprintManager;
 import android.hardware.fingerprint.IFingerprintService;
 import android.hardware.hdmi.HdmiControlManager;
 import android.hardware.hdmi.IHdmiControlService;
+import android.hardware.hid.HidManager;
 import android.hardware.input.InputManager;
 import android.hardware.iris.IIrisService;
 import android.hardware.iris.IrisManager;
@@ -268,8 +273,12 @@ import android.safetycenter.SafetyCenterFrameworkInitializer;
 import android.scheduling.SchedulingFrameworkInitializer;
 import android.security.FileIntegrityManager;
 import android.security.IFileIntegrityService;
+import android.security.IKeyChainManager;
+import android.security.KeyChainManager;
 import android.security.advancedprotection.AdvancedProtectionManager;
 import android.security.advancedprotection.IAdvancedProtectionService;
+import android.security.applock.AppLockManager;
+import android.security.applock.IAppLockManager;
 import android.security.attestationverification.AttestationVerificationManager;
 import android.security.attestationverification.IAttestationVerificationManagerService;
 import android.security.authenticationpolicy.AuthenticationPolicyManager;
@@ -309,6 +318,8 @@ import android.view.autofill.IAutoFillManager;
 import android.view.contentcapture.ContentCaptureManager;
 import android.view.contentcapture.IContentCaptureManager;
 import android.view.displayhash.DisplayHashManager;
+import android.view.gesture.GestureIntentManager;
+import android.view.gesture.IGestureIntentManager;
 import android.view.inputmethod.InputMethodManager;
 import android.view.selectiontoolbar.ISelectionToolbarManager;
 import android.view.selectiontoolbar.SelectionToolbarManager;
@@ -342,8 +353,6 @@ import java.util.Objects;
 /**
  * Manages all of the system services that can be returned by {@link Context#getSystemService}.
  * Used by {@link ContextImpl}.
- *
- * @hide
  */
 @SystemApi
 @RavenwoodKeepPartialClass(comment =
@@ -354,7 +363,7 @@ import java.util.Objects;
 public final class SystemServiceRegistry {
     private static final String TAG = "SystemServiceRegistry";
 
-    /** @hide */
+    @Hide
     public static boolean sEnableServiceNotFoundWtf = false;
 
     /**
@@ -419,12 +428,41 @@ public final class SystemServiceRegistry {
                 return new ActivityManager(ctx.getOuterContext(), ctx.mMainThread.getHandler());
             }});
 
+        if (android.view.flags.Flags.enableGestureIntent()) {
+            registerService(Context.GESTURE_INTENT_SERVICE, GestureIntentManager.class,
+                    new StaticServiceFetcher<GestureIntentManager>() {
+                @Override
+                public GestureIntentManager createService() throws ServiceNotFoundException {
+                    IBinder b = ServiceManager.getService(Context.GESTURE_INTENT_SERVICE);
+                    if (b == null) {
+                        return null;
+                    }
+                    IGestureIntentManager service = IGestureIntentManager.Stub.asInterface(b);
+                    return new GestureIntentManager(service);
+                }});
+        }
+
         registerService(Context.ACTIVITY_TASK_SERVICE, ActivityTaskManager.class,
                 new CachedServiceFetcher<ActivityTaskManager>() {
             @Override
             public ActivityTaskManager createService(ContextImpl ctx) {
                 return ActivityTaskManager.getInstance();
             }});
+
+        if (android.app.Flags.memoryBudgetsEnabled()) {
+            registerService(Context.MEMORY_BUDGET_SERVICE, MemoryBudgetManager.class,
+                    new CachedServiceFetcher<MemoryBudgetManager>() {
+                        @Override
+                        public MemoryBudgetManager createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            IBinder b = ServiceManager.getServiceOrThrow(
+                                    Context.MEMORY_BUDGET_SERVICE);
+                            IMemoryBudgetService service =
+                                    IMemoryBudgetService.Stub.asInterface(b);
+                            return new MemoryBudgetManager(service);
+                        }
+                    });
+        }
 
         registerService(Context.URI_GRANTS_SERVICE, UriGrantsManager.class,
                 new CachedServiceFetcher<UriGrantsManager>() {
@@ -458,17 +496,30 @@ public final class SystemServiceRegistry {
             }});
 
         if (android.app.contentsafety.flags.Flags.enableContentsafety()) {
-            registerService(Context.CONTENT_SAFETY_SERVICE, ContentSafetyManager.class,
+            registerService(
+                    Context.CONTENT_SAFETY_SERVICE,
+                    ContentSafetyManager.class,
                     new CachedServiceFetcher<ContentSafetyManager>() {
                         @Override
                         public ContentSafetyManager createService(ContextImpl ctx)
                                 throws ServiceNotFoundException {
 
-                            IBinder b = ServiceManager.getServiceOrThrow(
-                                    Context.CONTENT_SAFETY_SERVICE);
-                            IContentSafetyManager service = IContentSafetyManager.Stub.asInterface(
-                                    b);
-                            return new ContentSafetyManager(ctx, service);
+                            IBinder b =
+                                    ServiceManager.getServiceOrThrow(
+                                            Context.CONTENT_SAFETY_SERVICE);
+                            IContentSafetyManager service =
+                                    IContentSafetyManager.Stub.asInterface(b);
+                            if (android.app.contentsafety.flags.Flags
+                                    .contentRestrictionApi()) {
+                                IBinder b2 =
+                                        ServiceManager.getService(
+                                                Context.CONTENT_RESTRICTION_SERVICE);
+                                IContentRestrictionService restrictionService =
+                                        IContentRestrictionService.Stub.asInterface(b2);
+                                return new ContentSafetyManager(ctx, service, restrictionService);
+                            } else {
+                                return new ContentSafetyManager(ctx, service, null);
+                            }
                         }
                     });
         }
@@ -631,7 +682,7 @@ public final class SystemServiceRegistry {
                 IBinder b = ServiceManager.getServiceOrThrow(
                         Context.BINARY_TRANSPARENCY_SERVICE);
                 IBinaryTransparencyService service = IBinaryTransparencyService.Stub.asInterface(b);
-                return new BinaryTransparencyManager(ctx, service);
+                return new BinaryTransparencyManager(service);
             }});
 
         // InputManager stores its own static instance for historical purposes.
@@ -710,30 +761,44 @@ public final class SystemServiceRegistry {
                         ServiceManager.getServiceOrThrow(Context.NETWORK_POLICY_SERVICE)));
             }});
 
-        registerService(Context.NOTIFICATION_SERVICE, NotificationManager.class,
-                new CachedServiceFetcher<NotificationManager>() {
-            @Override
-            public NotificationManager createService(ContextImpl ctx) {
-                final Context outerContext = ctx.getOuterContext();
-                return new NotificationManager(
-                    new ContextThemeWrapper(outerContext,
-                            Resources.selectSystemTheme(0,
-                                    outerContext.getApplicationInfo().targetSdkVersion,
-                                    com.android.internal.R.style.Theme_Dialog,
-                                    com.android.internal.R.style.Theme_Holo_Dialog,
-                                    com.android.internal.R.style.Theme_DeviceDefault_Dialog,
-                                    com.android.internal.R.style.Theme_DeviceDefault_Light_Dialog))
-                );
-            }});
-
-        if (android.service.notification.Flags.enableDndSync()) {
+        if (android.app.Flags.refactorModesCode()) {
             registerService(Context.CONTEXTUAL_MODE_SERVICE, ContextualModeManager.class,
                     new CachedServiceFetcher<ContextualModeManager>() {
-                @Override
-                public ContextualModeManager createService(ContextImpl ctx) {
-                    return new ContextualModeManager(ctx);
-                }
-            });
+                        @Override
+                        public ContextualModeManager createService(ContextImpl ctx) {
+                            return new ContextualModeManager(ctx);
+                        }
+                    });
+        }
+
+        registerService(Context.NOTIFICATION_SERVICE, NotificationManager.class,
+                new CachedServiceFetcher<NotificationManager>() {
+                    @Override
+                    public NotificationManager createService(ContextImpl ctx) {
+                        final Context outerContext = ctx.getOuterContext();
+                        return new NotificationManager(
+                                new ContextThemeWrapper(outerContext,
+                                        Resources.selectSystemTheme(0,
+                                                outerContext.getApplicationInfo()
+                                                        .targetSdkVersion,
+                                                R.style.Theme_Dialog,
+                                                R.style.Theme_Holo_Dialog,
+                                                R.style.Theme_DeviceDefault_Dialog,
+                                                R.style.Theme_DeviceDefault_Light_Dialog))
+                        );
+                    }
+                });
+
+        if (!android.app.Flags.refactorModesCode()) {
+            if (android.service.notification.Flags.enableDndSync()) {
+                registerService(Context.CONTEXTUAL_MODE_SERVICE, ContextualModeManager.class,
+                        new CachedServiceFetcher<ContextualModeManager>() {
+                            @Override
+                            public ContextualModeManager createService(ContextImpl ctx) {
+                                return new ContextualModeManager(ctx);
+                            }
+                        });
+            }
         }
 
         registerService(Context.PEOPLE_SERVICE, PeopleManager.class,
@@ -824,16 +889,14 @@ public final class SystemServiceRegistry {
                 return new StorageManager(ctx, ctx.mMainThread.getHandler().getLooper());
             }});
 
-        if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-            registerService(Context.FILE_SERVICE, FileManager.class,
-                    new CachedServiceFetcher<FileManager>() {
-                @Override
-                public FileManager createService(ContextImpl ctx) throws ServiceNotFoundException {
-                    IBinder b = ServiceManager.getServiceOrThrow(Context.FILE_SERVICE);
-                    IFileService service = IFileService.Stub.asInterface(b);
-                    return new FileManager(ctx, service);
-                }});
-        }
+        registerService(Context.FILE_SERVICE, FileManager.class,
+                new CachedServiceFetcher<FileManager>() {
+            @Override
+            public FileManager createService(ContextImpl ctx) throws ServiceNotFoundException {
+                IBinder b = ServiceManager.getServiceOrThrow(Context.FILE_SERVICE);
+                IFileService service = IFileService.Stub.asInterface(b);
+                return new FileManager(ctx, service);
+            }});
 
         registerService(Context.STORAGE_STATS_SERVICE, StorageStatsManager.class,
                 new CachedServiceFetcher<StorageStatsManager>() {
@@ -910,33 +973,20 @@ public final class SystemServiceRegistry {
                         return new AdbManager(ctx, IAdbManager.Stub.asInterface(b));
                     }});
 
-        if (enableWiredSerialApi()) {
-            registerService(Context.SERIAL_SERVICE, android.hardware.serial.SerialManager.class,
-                    new CachedServiceFetcher<android.hardware.serial.SerialManager>() {
-                        @Override
-                        public android.hardware.serial.SerialManager createService(ContextImpl ctx)
-                                throws ServiceNotFoundException {
-                            IBinder b = ServiceManager.getServiceOrThrow(Context.SERIAL_SERVICE);
-                            return new android.hardware.serial.SerialManager(ctx,
-                                    android.hardware.serial.ISerialManager.Stub.asInterface(b));
-                        }
-                    });
-            // The serial service moved to a new package. If someone asks for the old
-            // interface by class then we want to redirect over to the new interface instead
-            // (which extends it).
-            SYSTEM_SERVICE_NAMES.put(android.hardware.SerialManager.class, Context.SERIAL_SERVICE);
-        } else {
-            registerService(Context.SERIAL_SERVICE, android.hardware.SerialManager.class,
-                    new CachedServiceFetcher<android.hardware.SerialManager>() {
-                        @Override
-                        public android.hardware.SerialManager createService(ContextImpl ctx)
-                                throws ServiceNotFoundException {
-                            IBinder b = ServiceManager.getServiceOrThrow(Context.SERIAL_SERVICE);
-                            return new android.hardware.SerialManager(ctx,
-                                    android.hardware.ISerialManager.Stub.asInterface(b));
-                        }
-                    });
-        }
+        registerService(Context.SERIAL_SERVICE, android.hardware.serial.SerialManager.class,
+                new CachedServiceFetcher<android.hardware.serial.SerialManager>() {
+                    @Override
+                    public android.hardware.serial.SerialManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        IBinder b = ServiceManager.getServiceOrThrow(Context.SERIAL_SERVICE);
+                        return new android.hardware.serial.SerialManager(ctx,
+                                android.hardware.serial.ISerialManager.Stub.asInterface(b));
+                    }
+                });
+        // The serial service moved to a new package. If someone asks for the old
+        // interface by class then we want to redirect over to the new interface instead
+        // (which extends it).
+        SYSTEM_SERVICE_NAMES.put(android.hardware.SerialManager.class, Context.SERIAL_SERVICE);
 
         registerService(Context.VIBRATOR_MANAGER_SERVICE, VibratorManager.class,
                 new CachedServiceFetcher<VibratorManager>() {
@@ -964,29 +1014,43 @@ public final class SystemServiceRegistry {
                 return new SystemVibrator(ctx);
             }});
 
-        if (assistSettingsPrivacyImprovementsEnabled()) {
-            registerService(Context.VOICE_INTERACTION_MANAGER_SERVICE,
-                    VoiceInteractionManager.class,
-                    new CachedServiceFetcher<>() {
+        registerService(Context.VOICE_INTERACTION_MANAGER_SERVICE,
+                VoiceInteractionManager.class,
+                new CachedServiceFetcher<>() {
+                    @Override
+                    public VoiceInteractionManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        IVoiceInteractionManagerService service;
+                        service = IVoiceInteractionManagerService.Stub.asInterface(
+                                ServiceManager.getServiceOrThrow(
+                                        Context.VOICE_INTERACTION_MANAGER_SERVICE));
+                        return new VoiceInteractionManager(service, ctx);
+                    }
+                });
+
+        if (clockManagerService()) {
+            registerService(Context.CLOCK_MANAGER_SERVICE, ClockManager.class,
+                    new CachedServiceFetcher<ClockManager>() {
                         @Override
-                        public VoiceInteractionManager createService(ContextImpl ctx)
+                        public ClockManager createService(ContextImpl ctx)
                                 throws ServiceNotFoundException {
-                            IVoiceInteractionManagerService service;
-                            service = IVoiceInteractionManagerService.Stub.asInterface(
-                                    ServiceManager.getServiceOrThrow(
-                                            Context.VOICE_INTERACTION_MANAGER_SERVICE));
-                            return new VoiceInteractionManager(service, ctx);
+                            IBinder b = ServiceManager.getService(Context.CLOCK_MANAGER_SERVICE);
+                            return b == null ? null : new ClockManager(
+                                    IClockManagerService.Stub.asInterface(b), ctx);
                         }
                     });
         }
 
         registerService(Context.THEME_SERVICE, ThemeManager.class,
-            new CachedServiceFetcher<ThemeManager>() {
-                @Override
-                public ThemeManager createService(ContextImpl ctx) {
-                    return new ThemeManager();
-                }
-            });
+                new CachedServiceFetcher<ThemeManager>() {
+                    @Override
+                    public ThemeManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        IBinder b = ServiceManager.getService(Context.THEME_SERVICE);
+                        return b == null ? null : new ThemeManager(
+                                IThemeManager.Stub.asInterface(b));
+                    }
+                });
 
         registerService(Context.WALLPAPER_SERVICE, WallpaperManager.class,
                 new CachedServiceFetcher<WallpaperManager>() {
@@ -1118,6 +1182,21 @@ public final class SystemServiceRegistry {
                     });
         }
 
+        if (appInteractionAccessControlEnabled()) {
+            registerService(Context.APP_INTERACTION_SERVICE, AppInteractionManager.class,
+                    new CachedServiceFetcher<>() {
+                        @Override
+                        public AppInteractionManager createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            IBinder b = ServiceManager.getServiceOrThrow(
+                                    Context.APP_INTERACTION_SERVICE);
+                            IAppInteractionManager service =
+                                    IAppInteractionManager.Stub.asInterface(b);
+                            return new AppInteractionManager(service, ctx.getOuterContext());
+                        }
+                    });
+        }
+
       if (enableLskfResetManager()) {
             registerService(Context.LSKF_RESET_SERVICE, LskfResetManager.class,
                     new CachedServiceFetcher<>() {
@@ -1132,7 +1211,6 @@ public final class SystemServiceRegistry {
                         }
                     });
         }
-
 
         registerService(Context.VIRTUAL_DEVICE_SERVICE, VirtualDeviceManager.class,
                 new CachedServiceFetcher<VirtualDeviceManager>() {
@@ -1321,6 +1399,24 @@ public final class SystemServiceRegistry {
                     return null;
                 }
             }});
+
+        if (android.security.Flags.enableCrossDeviceUnlock()) {
+            registerService(Context.CROSS_DEVICE_TRUST_SERVICE, CrossDeviceTrustManager.class,
+                    new CachedServiceFetcher<CrossDeviceTrustManager>() {
+                @Override
+                public CrossDeviceTrustManager createService(ContextImpl ctx)
+                        throws ServiceNotFoundException {
+                    IBinder b = ServiceManager.getService(Context.CROSS_DEVICE_TRUST_SERVICE);
+                    ICrossDeviceTrustManager cdtManager =
+                            ICrossDeviceTrustManager.Stub.asInterface(b);
+                    if (cdtManager != null) {
+                        return new CrossDeviceTrustManager(ctx, cdtManager);
+                    } else {
+                        // not supported
+                        return null;
+                    }
+                }});
+        }
 
         registerService(Context.MEDIA_PROJECTION_SERVICE, MediaProjectionManager.class,
                 new CachedServiceFetcher<MediaProjectionManager>() {
@@ -1771,6 +1867,20 @@ public final class SystemServiceRegistry {
                                 IFileIntegrityService.Stub.asInterface(b));
                     }});
 
+        registerService(
+                Context.KEYCHAIN_SERVICE,
+                KeyChainManager.class,
+                new CachedServiceFetcher<KeyChainManager>() {
+                    @Override
+                    public KeyChainManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        IBinder b =
+                                ServiceManager.getServiceOrThrow(Context.KEYCHAIN_SERVICE);
+                        return new KeyChainManager(ctx.getOuterContext(),
+                                IKeyChainManager.Stub.asInterface(b));
+                    }
+                });
+
         registerService(Context.ATTESTATION_VERIFICATION_SERVICE,
                 AttestationVerificationManager.class,
                 new CachedServiceFetcher<AttestationVerificationManager>() {
@@ -1804,19 +1914,17 @@ public final class SystemServiceRegistry {
                         return b == null ? null : new AppHibernationManager(ctx);
                     }});
 
-        if (enablePccFrameworkSupport()) {
-            registerService(Context.PCC_SANDBOX_SERVICE, PccSandboxManager.class,
-                    new CachedServiceFetcher<PccSandboxManager>() {
-                        @Override
-                        public PccSandboxManager createService(ContextImpl ctx)
-                                throws ServiceNotFoundException {
-                            IPccSandboxManager service;
-                            service = IPccSandboxManager.Stub.asInterface(
-                                    ServiceManager.getServiceOrThrow(Context.PCC_SANDBOX_SERVICE));
-                            return new PccSandboxManager(service, ctx.getOuterContext());
-                        }
-                    });
-        }
+        registerService(Context.PCC_SANDBOX_SERVICE, PccSandboxManager.class,
+                new CachedServiceFetcher<PccSandboxManager>() {
+                    @Override
+                    public PccSandboxManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        IPccSandboxManager service;
+                        service = IPccSandboxManager.Stub.asInterface(
+                                ServiceManager.getServiceOrThrow(Context.PCC_SANDBOX_SERVICE));
+                        return new PccSandboxManager(service, ctx.getOuterContext());
+                    }
+                });
 
         registerService(Context.DREAM_SERVICE, DreamManager.class,
                 new CachedServiceFetcher<DreamManager>() {
@@ -1837,6 +1945,27 @@ public final class SystemServiceRegistry {
                             IPersonalContextManager service =
                                     IPersonalContextManager.Stub.asInterface(iBinder);
                             return new PersonalContextManager(ctx, service);
+                        }
+                    });
+        }
+
+        if (android.service.personalcontext.Flags.enablePersonalContextService()
+                && android.service.personalcontext.Flags.publicApis()) {
+            registerService(
+                    Context.APP_PERSONAL_CONTEXT_SERVICE,
+                    android.app.personalcontext.PersonalContextManager.class,
+                    new CachedServiceFetcher<>() {
+                        @Override
+                        public android.app.personalcontext.PersonalContextManager
+                                createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            IBinder iBinder = ServiceManager.getServiceOrThrow(
+                                    Context.APP_PERSONAL_CONTEXT_SERVICE);
+                            android.app.personalcontext.IPersonalContextManager service =
+                                    android.app.personalcontext.IPersonalContextManager.Stub
+                                            .asInterface(iBinder);
+                            return new android.app.personalcontext.PersonalContextManager(
+                                    ctx, service);
                         }
                     });
         }
@@ -1981,23 +2110,6 @@ public final class SystemServiceRegistry {
                         return new E2eeContactKeysManager(ctx);
                     }});
 
-      registerService(Context.CONTENT_RESTRICTION_SERVICE, ContentRestrictionManager.class,
-                new CachedServiceFetcher<>() {
-                    @Override
-                    public ContentRestrictionManager createService(ContextImpl ctx)
-                            throws ServiceNotFoundException {
-                        if (!android.app.contentrestriction.flags.Flags.contentRestrictionApi()) {
-                            throw new ServiceNotFoundException(
-                                    "ContentRestrictionManager is not supported");
-                        }
-                        IBinder iBinder = ServiceManager.getServiceOrThrow(
-                                Context.CONTENT_RESTRICTION_SERVICE);
-                        IContentRestrictionManager service =
-                                IContentRestrictionManager.Stub.asInterface(iBinder);
-                        return new ContentRestrictionManager(ctx, service);
-                    }
-                });
-
         registerService(Context.SUPERVISION_SERVICE, SupervisionManager.class,
                 new CachedServiceFetcher<>() {
                     @Override
@@ -2057,10 +2169,6 @@ public final class SystemServiceRegistry {
                     @Override
                     public IntrusionDetectionManager createService(ContextImpl ctx)
                             throws ServiceNotFoundException {
-                        if (!android.security.Flags.aflApi()) {
-                            throw new ServiceNotFoundException(
-                                    "Intrusion Detection is not supported");
-                        }
                         IBinder b = ServiceManager.getServiceOrThrow(
                                 Context.INTRUSION_DETECTION_SERVICE);
                         IIntrusionDetectionService service =
@@ -2087,22 +2195,20 @@ public final class SystemServiceRegistry {
                     }
                 });
 
-        if (interactiveChooser()) {
-            registerService(
-                    Context.CHOOSER_SERVICE,
-                    ChooserManager.class,
-                    new StaticServiceFetcher<>() {
-                        @Override
-                        public boolean isServiceEnabled(ContextImpl ctx) {
-                            return isChooserManagerSupported(ctx);
-                        }
+        registerService(
+                Context.CHOOSER_SERVICE,
+                ChooserManager.class,
+                new StaticServiceFetcher<>() {
+                    @Override
+                    public boolean isServiceEnabled(ContextImpl ctx) {
+                        return isChooserManagerSupported(ctx);
+                    }
 
-                        @Override
-                        public ChooserManager createService() {
-                            return new ChooserManager();
-                        }
-                    });
-        }
+                    @Override
+                    public ChooserManager createService() {
+                        return new ChooserManager();
+                    }
+                });
 
         if (aisealHostApis()) {
             registerService(
@@ -2135,6 +2241,18 @@ public final class SystemServiceRegistry {
                     });
         }
 
+        if (com.android.hardware.input.Flags.hidApi()) {
+            registerService(
+                    Context.HID_SERVICE,
+                    HidManager.class,
+                    new CachedServiceFetcher<HidManager>() {
+                        @Override
+                        public HidManager createService(ContextImpl ctx) {
+                            return new HidManager(ctx.getOuterContext());
+                        }
+                    });
+        }
+
         registerService(Context.DYNAMIC_INSTRUMENTATION_SERVICE,
                 DynamicInstrumentationManager.class,
                 new CachedServiceFetcher<DynamicInstrumentationManager>() {
@@ -2155,10 +2273,46 @@ public final class SystemServiceRegistry {
                         @Override
                         public AttentionManager createService(ContextImpl ctx)
                                 throws ServiceNotFoundException {
+                            IBinder binder = ServiceManager.getService(Context.ATTENTION_SERVICE);
+                            if (binder == null) {
+                                return null;
+                            }
                             return new AttentionManager(
-                                    Objects.requireNonNull(IAttentionManager.Stub.asInterface(
-                                            ServiceManager.getService(
-                                                    Context.ATTENTION_SERVICE))));
+                                    IAttentionManager.Stub.asInterface(binder));
+                        }
+                    });
+        }
+
+        registerService(
+                Context.APP_LOCK_SERVICE,
+                AppLockManager.class,
+                new CachedServiceFetcher<AppLockManager>() {
+                    @Override
+                    public AppLockManager createService(ContextImpl ctx)
+                            throws ServiceNotFoundException {
+                        if (!android.security.Flags.appLockApis()
+                                || !android.security.Flags.appLockCore()) {
+                            throw new ServiceNotFoundException(Context.APP_LOCK_SERVICE);
+                        }
+                        final IBinder b = ServiceManager.getService(Context.APP_LOCK_SERVICE);
+                        return b == null ? null
+                                : new AppLockManager(IAppLockManager.Stub.asInterface(b));
+                    }
+                });
+
+        if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+            registerService(Context.DATA_LEAK_PREVENTION_SERVICE, DataLeakPreventionManager.class,
+                    new CachedServiceFetcher<DataLeakPreventionManager>() {
+                        @Override
+                        public DataLeakPreventionManager createService(ContextImpl ctx)
+                                throws ServiceNotFoundException {
+                            IBinder binder = ServiceManager.getService(
+                                Context.DATA_LEAK_PREVENTION_SERVICE);
+                            if (binder == null) {
+                                return null;
+                            }
+                            return new DataLeakPreventionManager(
+                                ctx, IDataLeakPreventionManager.Stub.asInterface(binder));
                         }
                     });
         }
@@ -2208,21 +2362,15 @@ public final class SystemServiceRegistry {
                 ConfigInfrastructureFrameworkInitializer.registerServiceWrappers();
             }
 
-            if (com.android.server.telecom.flags.Flags.telecomMainlineBlockedNumbersManager()) {
-                ProviderFrameworkInitializer.registerServiceWrappers();
-            }
+            ProviderFrameworkInitializer.registerServiceWrappers();
             // This code is executed on zygote during preload, where only read-only
             // flags can be used. Do not use mutable flags.
             if (android.permission.flags.Flags.enhancedConfirmationModeApisEnabled()) {
                 EnhancedConfirmationFrameworkInitializer.registerServiceWrappers();
             }
             ProfilingFrameworkInitializer.registerServiceWrappers();
-            if (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
-                AnomalyDetectorFrameworkInitializer.registerServiceWrappers();
-            }
-            if (android.webkit.Flags.updateServiceIpcWrapper()) {
-                WebViewBootstrapFrameworkInitializer.registerServiceWrappers();
-            }
+            AnomalyDetectorFrameworkInitializer.registerServiceWrappers();
+            WebViewBootstrapFrameworkInitializer.registerServiceWrappers();
             // This is guarded by aconfig flag "com.android.ranging.flags.ranging_stack_enabled"
             // when the build flag RELEASE_RANGING_STACK is enabled. When disabled, this calls the
             // mock RangingFrameworkInitializer#registerServiceWrappers which is no-op. As the
@@ -2247,10 +2395,11 @@ public final class SystemServiceRegistry {
         Preconditions.checkState(sInitializing, "Internal error: %s"
                 + " can only be called during class initialization.", methodName);
     }
+
     /**
      * Creates an array which is used to cache per-Context service instances.
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public static Object[] createServiceCache() {
         return new Object[sServiceCacheSize];
@@ -2285,8 +2434,8 @@ public final class SystemServiceRegistry {
 
     /**
      * Gets a system service from a given context.
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public static Object getSystemService(@NonNull ContextImpl ctx, String name) {
         final ServiceFetcher<?> fetcher = getSystemServiceFetcher(name);
@@ -2337,13 +2486,17 @@ public final class SystemServiceRegistry {
                         return null;
                     }
                     break;
-            }
-            // TODO (b/404593897): make it a case of the switch statement above when the flag is
-            //  removed.
-            if (interactiveChooser()) {
-                if (Context.CHOOSER_SERVICE.equals(name) && !isChooserManagerSupported(ctx)) {
-                    return null;
-                }
+                case Context.ATTENTION_SERVICE:
+                    // Avoid WTF on devices that don't support AttentionService (e.g., Wear OS)
+                    if (hasSystemFeatureOpportunistic(ctx, PackageManager.FEATURE_WATCH)) {
+                        return null;
+                    }
+                    break;
+                case Context.CHOOSER_SERVICE:
+                    if (!isChooserManagerSupported(ctx)) {
+                        return null;
+                    }
+                    break;
             }
             Slog.wtf(TAG, "Manager wrapper not available: " + name);
             return null;
@@ -2363,9 +2516,7 @@ public final class SystemServiceRegistry {
 
     /**
      * Gets a system service which has opted-in to being fetched without a context.
-     * @hide
      */
-    @FlaggedApi(android.webkit.Flags.FLAG_UPDATE_SERVICE_IPC_WRAPPER)
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static @Nullable Object getSystemServiceWithNoContext(@NonNull String name) {
         final ServiceFetcher<?> fetcher = getSystemServiceFetcher(name);
@@ -2383,8 +2534,8 @@ public final class SystemServiceRegistry {
 
     /**
      * Gets the name of the system-level service that is represented by the specified class.
-     * @hide
      */
+    @Hide
     @RavenwoodKeep
     public static String getSystemServiceName(Class<?> serviceClass) {
         if (serviceClass == null) {
@@ -2431,8 +2582,8 @@ public final class SystemServiceRegistry {
      * {@link #getSystemServiceName(Class)}
      *
      * @return system service class name. {@code null} if service name is invalid.
-     * @hide
      */
+    @Hide
     @Nullable
     public static String getSystemServiceClassName(@NonNull String name) {
         return SYSTEM_SERVICE_CLASS_NAMES.get(name);
@@ -2445,8 +2596,6 @@ public final class SystemServiceRegistry {
      * constructor.
      *
      * @param <TServiceClass> type of the service wrapper class.
-     *
-     * @hide
      */
     @SystemApi
     public interface StaticServiceProducerWithoutBinder<TServiceClass> {
@@ -2463,8 +2612,6 @@ public final class SystemServiceRegistry {
      * that's not tied to any context and takes a service binder object in the constructor.
      *
      * @param <TServiceClass> type of the service wrapper class.
-     *
-     * @hide
      */
     @SystemApi
     public interface StaticServiceProducerWithBinder<TServiceClass> {
@@ -2484,8 +2631,6 @@ public final class SystemServiceRegistry {
      * constructor.
      *
      * @param <TServiceClass> type of the service wrapper class.
-     *
-     * @hide
      */
     @SystemApi
     public interface ContextAwareServiceProducerWithoutBinder<TServiceClass> {
@@ -2505,8 +2650,6 @@ public final class SystemServiceRegistry {
      * that's tied to a specific context and takes a service binder object in the constructor.
      *
      * @param <TServiceClass> type of the service wrapper class.
-     *
-     * @hide
      */
     @SystemApi
     public interface ContextAwareServiceProducerWithBinder<TServiceClass> {
@@ -2531,8 +2674,6 @@ public final class SystemServiceRegistry {
      *     {@link android.app.job.JobScheduler}.
      * @param serviceProducer Callback that takes the service binder object with the name
      *     {@code serviceName} and returns an actual service wrapper instance.
-     *
-     * @hide
      */
     @SystemApi
     public static <TServiceClass> void registerStaticService(
@@ -2569,10 +2710,7 @@ public final class SystemServiceRegistry {
      *     {@link android.app.job.JobScheduler}.
      * @param serviceProducer Callback that takes the service binder object with the name
      *     {@code serviceName} and returns an actual service wrapper instance.
-     *
-     * @hide
      */
-    @FlaggedApi(android.webkit.Flags.FLAG_UPDATE_SERVICE_IPC_WRAPPER)
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static <TServiceClass> void registerForeverStaticService(
             @NonNull String serviceName, @NonNull Class<TServiceClass> serviceWrapperClass,
@@ -2599,8 +2737,6 @@ public final class SystemServiceRegistry {
     /**
      * Similar to {@link #registerStaticService(String, Class, StaticServiceProducerWithBinder)},
      * but used for a "service wrapper" that doesn't take a service binder in its constructor.
-     *
-     * @hide
      */
     @SystemApi
     public static <TServiceClass> void registerStaticService(
@@ -2632,8 +2768,6 @@ public final class SystemServiceRegistry {
      *     {@link android.app.job.JobScheduler}.
      * @param serviceProducer lambda that takes the service binder object with the name
      *     {@code serviceName}, a {@link Context} and returns an actual service wrapper instance.
-     *
-     * @hide
      */
     @SystemApi
     public static <TServiceClass> void registerContextAwareService(
@@ -2660,8 +2794,6 @@ public final class SystemServiceRegistry {
      * Similar to {@link #registerContextAwareService(String, Class,
      * ContextAwareServiceProducerWithBinder)},
      * but used for a "service wrapper" that doesn't take a service binder in its constructor.
-     *
-     * @hide
      */
     @SystemApi
     public static <TServiceClass> void registerContextAwareService(
@@ -2889,8 +3021,8 @@ public final class SystemServiceRegistry {
         }
     }
 
-    /** @hide */
-    @RavenwoodKeepWholeClass
+    @Hide
+    @RavenwoodKeep
     public static void onServiceNotFound(ServiceNotFoundException e) {
         // We're mostly interested in tracking down long-lived core system
         // components that might stumble if they obtain bad references; just

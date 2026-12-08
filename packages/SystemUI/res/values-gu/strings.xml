@@ -49,6 +49,8 @@
     <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"હંમેશાં મંજૂરી આપો"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"માત્ર આ વખતે"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"રદ કરો"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"<xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>નું અજાણ્યું ડિવાઇસ"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"અજાણ્યું ડિવાઇસ [<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"જુઓ"</string>
     <string name="always_use_device" msgid="210535878779644679">"જ્યારે <xliff:g id="USB_DEVICE">%2$s</xliff:g> કનેક્ટેડ હોય ત્યારે <xliff:g id="APPLICATION">%1$s</xliff:g>ને હંમેશા ખોલો"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"જ્યારે <xliff:g id="USB_ACCESSORY">%2$s</xliff:g> કનેક્ટેડ હોય ત્યારે <xliff:g id="APPLICATION">%1$s</xliff:g>ને હંમેશા ખોલો"</string>
@@ -67,12 +69,46 @@
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"અજાણી પ્રોડક્ટ (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"મંજૂરી આપો"</string>
     <string name="usb_authorization_deny" msgid="8156333001876101456">"મંજૂરી આપશો નહીં"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"અનુલ્લેખિત ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"ઑડિયો ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"કમ્યુનિકેશન ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"ઇનપુટ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"કીબોર્ડ"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"માઉસ"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"ફિઝિકલ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"છબી ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"પ્રિન્ટર ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"માસ સ્ટોરેજ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"હબ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"CDC-ડેટા classનું device"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"સ્માર્ટ કાર્ડ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"કન્ટેન્ટની સુરક્ષા સંબંધિત ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"વીડિયો ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"વેબકૅમ"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"વ્યક્તિગત આરોગ્યની સારસંભાળના ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"ઑડિયો/વીડિયો ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"બિલબોર્ડ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"USB પ્રકાર-C બ્રિજ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"I3C ડિવાઇસ સંબંધિત ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"ડાયગ્નોસ્ટિક ડિવાઇસ સંબંધિત ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"વાયરલેસ નિયંત્રક ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"વિવિધ વર્ગનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"ઍપ્લિકેશન વિશિષ્ટ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"વિક્રેતા વિશિષ્ટ ક્લાસનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"USB કમ્પોઝિટનું ડિવાઇસ"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"USB ડિવાઇસ"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"જો તમે \'મંજૂરી આપો\' પર ક્લિક કરો, તો આ USB ડિવાઇસ પર સંપૂર્ણ રીતે વિશ્વાસ કરવા માટે 60 સેકન્ડમાં સાઇન ઇન કરો. જો તમે આમ ન કરો, તો તમારે તેને ડિસ્કનેક્ટ કરીને ફરીથી કનેક્ટ કરવું પડશે."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"જો તમે \'મંજૂરી આપો\' પર ક્લિક કરો, તો આ USB ડિવાઇસ પર સંપૂર્ણ રીતે વિશ્વાસ કરવા માટે 60 સેકન્ડમાં સાઇન ઇન કરો. જો તમે આમ ન કરો, તો તમારે તેમને ડિસ્કનેક્ટ કરીને ફરીથી કનેક્ટ કરવા પડશે."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"<xliff:g id="APP_NAME">%1$s</xliff:g>ને હ્યુમન ઇન્ટરફેસ ડિવાઇસ (HID) ઍક્સેસ કરવાની મંજૂરી આપીએ?"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"<xliff:g id="APP_NAME">%1$s</xliff:g>ને નીચેના HIDના સીધા ઍક્સેસની જરૂર છે. ખાતરી કરો કે તમે આ ઍપ પર વિશ્વાસ કરો છો. નોંધ કરો કે એક સમયે માત્ર એક જ ઍપ તમારા HIDને ઍક્સેસ કરી શકે છે."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"નકારો"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"માત્ર આ વખતે"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"હંમેશાં મંજૂરી આપો"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"શું તમે સિસ્ટમની ભાષા બદલીને <xliff:g id="LANGUAGE">%1$s</xliff:g> કરવા માગો છો?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"બીજા ડિવાઇસ દ્વારા સિસ્ટમની ભાષા બદલવાની વિનંતી કરવામાં આવી છે"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"ભાષા બદલો"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"વર્તમાન ભાષા રાખો"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"વાઇ-ફાઇ શેર કરો"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"નેટવર્ક ઉમેરો"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"આ નેટવર્ક પર વાયરલેસ ડિબગીંગની મંજૂરી આપીએ?"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"નેટવર્કનું નામ (SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nવાઇ-ફાઇ ઍડ્રેસ (BSSID)\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
     <string name="wifi_debugging_always" msgid="2968383799517975155">"આ નેટવર્ક પર હંમેશા મંજૂરી આપો"</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"સ્ક્રીનશૉટ સાચવી શકાતો નથી"</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"ઍપ્લિકેશન કે તમારી સંસ્થા દ્વારા સ્ક્રીનશૉટ લેવાની મંજૂરી નથી"</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"તમારા IT ઍડમિન દ્વારા સ્ક્રીનશૉટ લેવાની સુવિધા બ્લૉક કરવામાં આવી છે"</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"કૉપિ કરો"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"\'ક્લિપબોર્ડ પર સ્ક્રીનશૉટ કૉપિ કરો\' બટન"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"ક્લિપબોર્ડ પર સ્ક્રીનશૉટ કૉપિ કરો"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"સ્ક્રીનશૉટ કૉપિ થયો"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"ફેરફાર કરો"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"\'સ્ક્રીનશૉટમાં ફેરફાર કરો\' બટન"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"શેર કરો"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"\'સ્ક્રીનશૉટ શેર કરો\' બટન"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"સ્ક્રીનશૉટમાં ફેરફાર કરો"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"સ્ક્રીનશૉટનો પ્રીવ્યૂ"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"સ્ક્રીનશૉટ શેર કરો"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"વધુ કૅપ્ચર કરો"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"સ્ક્રીનશૉટ છોડી દો"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"ઑફિસની પ્રોફાઇલનો મેસેજ છોડી દો"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"જુઓ"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"Filesમાં સ્ક્રીનશૉટ જોવા માટે બટન"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"Filesમાં સ્ક્રીનશૉટ જુઓ"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"સ્ક્રીનશૉટનો પ્રીવ્યૂ"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"ઉપરની સીમા <xliff:g id="PERCENT">%1$d</xliff:g> ટકા"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"નીચેની સીમા <xliff:g id="PERCENT">%1$d</xliff:g> ટકા"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"એક ઍપ રેકોર્ડ કરો"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"આ સ્ક્રીન રેકોર્ડ કરો"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"%s રેકોર્ડ કરો"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"<xliff:g id="APPNAME">%1$s</xliff:g> તમારી સ્ક્રીન રેકોર્ડ કરવાની વિનંતી કરી રહી છે. જ્યારે તમે તમારી પૂર્ણ સ્ક્રીન રેકોર્ડ કરી રહ્યાં હો, ત્યારે તમારી સ્ક્રીન પર બતાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"<xliff:g id="APPNAME">%1$s</xliff:g> તમારી સ્ક્રીન રેકોર્ડ કરવાની વિનંતી કરી રહી છે. જ્યારે તમે કોઈ ઍપને રેકોર્ડ કરી રહ્યાં હો, ત્યારે એ ઍપમાં બતાવવામાં કે ચલાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"<xliff:g id="APPNAME_0">%1$s</xliff:g> તમારી સ્ક્રીન રેકોર્ડ કરવાની વિનંતી કરી રહી છે. જ્યારે તમે તમારી પૂર્ણ સ્ક્રીન રેકોર્ડ કરી રહ્યાં હો, ત્યારે તમારી સ્ક્રીન પર બતાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો. તમારી સ્ક્રીન રેકોર્ડિંગ ફાઇલ <xliff:g id="APPNAME_1">%2$s</xliff:g> દ્વારા સ્ટોર અને મેનેજ કરવામાં આવશે."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"<xliff:g id="APPNAME_0">%1$s</xliff:g> તમારી સ્ક્રીન રેકોર્ડ કરવાની વિનંતી કરી રહી છે. જ્યારે તમે કોઈ ઍપને રેકોર્ડ કરી રહ્યાં હો, ત્યારે એ ઍપમાં બતાવવામાં કે ચલાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો. તમારી સ્ક્રીન રેકોર્ડિંગ ફાઇલ <xliff:g id="APPNAME_1">%2$s</xliff:g> દ્વારા સ્ટોર અને મેનેજ કરવામાં આવશે."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"જ્યારે તમે તમારી પૂર્ણ સ્ક્રીન રેકોર્ડ કરી રહ્યાં હો, ત્યારે તમારી સ્ક્રીન પર બતાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"જ્યારે તમે કોઈ ઍપને રેકોર્ડ કરી રહ્યાં હો, ત્યારે એ ઍપમાં બતાવવામાં કે ચલાવવામાં આવતી હોય તેવી બધી વસ્તુ રેકોર્ડ કરવામાં આવે છે. તેથી પાસવર્ડ, ચુકવણીની વિગતો, મેસેજ, ફોટા અને ડિવાઇસ પર વાગી રહેલા ઑડિયો તથા વીડિયો જેવી બાબતોને લઈને સાવચેત રહો."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"સ્ક્રીન રેકોર્ડ કરો"</string>
@@ -167,6 +206,7 @@
     <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"માઇક્રોફોનથી રેકોર્ડ કરો"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"રેકોર્ડિંગ વખતે ઑડિયો સેટિંગ ન બદલે"</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"સેલ્ફી કૅમેરા બતાવો"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"કૅમેરાનું બૅકગ્રાઉન્ડ બતાવો"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"ટચ બતાવો"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"રેકોર્ડ કરવા માટે ઍપ પસંદ કરો"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"આગલી બતાવો"</string>
@@ -179,7 +219,6 @@
     <string name="screen_record_undo" msgid="7942716736019800870">"છેલ્લો ફેરફાર રદ કરો"</string>
     <string name="screen_record_take_another" msgid="5877933424208100617">"નવું"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"ફેરફાર કરો"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"ડિલીટ કરો"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"આ રેકોર્ડિંગ ડિલીટ કરીએ?"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"આ રેકોર્ડિંગ ડિલીટ કરવાથી તમારા ડિવાઇસમાંથી વીડિયો ફાઇલ કાયમ માટે ડિલીટ થઈ જશે."</string>
     <string name="screen_record_play" msgid="4732544724679889445">"ચલાવો"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"અનમ્યૂટ કરો"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"<xliff:g id="DURATION">%2$s</xliff:g>માંથી <xliff:g id="ELAPSED_TIME">%1$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"ગોઠવવા માટે સેલ્ફીને પિન્ચ કરો, ખેંચો અને ટૅપ કરો"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"ગોઠવવા માટે ખેંચો અને પિન્ચ કરો"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"તમારી સેલ્ફીને ફરીથી ગોઠવવા માટે તેને ખેંચો અને તેનું કદ બદલવા માટે પિન્ચ કરો."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"આકાર બદલવા માટે ટૅપ કરો"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"તમારી સેલ્ફીના બૅકગ્રાઉન્ડનો આકાર બદલવા માટે તેના પર ટૅપ કરો."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"તમારા IT ઍડમિન દ્વારા સ્ક્રીન કૅપ્ચરની સુવિધા બ્લૉક કરવામાં આવી છે"</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"સંપૂર્ણ સ્ક્રીનનો સ્ક્રીનશૉટ લો"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"પૂર્ણ સ્ક્રીન રેકોર્ડ કરો"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"શેર કરવા માટેનું ડિસ્પ્લે પસંદ કરો"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"ઑડિયો શેર કરો"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"ઍપની વિન્ડો શેર કરો"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"<xliff:g id="APP_NAME">%1$s</xliff:g> સાથે ઍપની વિન્ડો શેર કરો"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"ટૅબ શેર કરો"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"<xliff:g id="APP_NAME">%1$s</xliff:g> સાથે ટૅબ શેર કરો"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"સંપૂર્ણ સ્ક્રીન શેર કરો"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"<xliff:g id="APP_NAME">%1$s</xliff:g> સાથે સંપૂર્ણ સ્ક્રીન શેર કરો"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"જ્યારે તમે કોઈ ઍપને શેર કરી રહ્યાં હો, ત્યારે તે ઍપ પર બતાવવામાં કે ચલાવવામાં આવતું હોય તેવું બધું કન્ટેન્ટ <xliff:g id="APP_NAME">%1$s</xliff:g>ને દેખાય છે. તેથી સંવેદનશીલ માહિતી બાબતે સાવચેત રહો."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"જ્યારે તમે કોઈ ટૅબ શેર કરી રહ્યાં હો, ત્યારે તે ટૅબમાંનું કોઈપણ કન્ટેન્ટ <xliff:g id="APP_NAME">%1$s</xliff:g>ને દેખાય છે. તેથી સંવેદનશીલ માહિતી બાબતે સાવચેત રહો."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"જ્યારે તમે તમારી સંપૂર્ણ સ્ક્રીનને શેર કરી રહ્યાં હો, ત્યારે તમારી સ્ક્રીન પરનું કોઈપણ કન્ટેન્ટ <xliff:g id="APP_NAME">%1$s</xliff:g>ને દેખાય છે. તેથી સંવેદનશીલ માહિતી બાબતે સાવચેત રહો."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"ઍપ શેર કરવાનું બંધ કર્યું: <xliff:g id="APP_NAME">%1$s</xliff:g>. સ્ક્રીન કોઈની સાથે શેર કરવામાં આવી નથી."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"ટૅબ શેર કરવાનું બંધ કર્યું: <xliff:g id="TAB_TITLE">%1$s</xliff:g>. સ્ક્રીન કોઈની સાથે શેર કરવામાં આવી નથી."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"ડિસ્પ્લે શેર કરવાનું બંધ કર્યું: <xliff:g id="DISPLAY_NAME">%1$s</xliff:g>. સ્ક્રીન કોઈની સાથે શેર કરવામાં આવી નથી."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"\'બંધ કરો\' બટન. શેર કરવા પહેલાંનો સંવાદ બંધ કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"ટૅબ શેર કરવાનું બટન. પસંદ કર્યું નથી. ટૅબ શેર કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"ટૅબ શેર કરી રહ્યાં છીએ. ઉપલબ્ધ ટૅબ ચેક કરવા માટે નૅવિગેટ કરો."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"ઍપ શેરિંગ બટન. પસંદ કર્યું નથી. ઍપ શેર કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"ઍપ શેર કરી રહ્યાં છીએ. ઉપલબ્ધ ઍપ ચેક કરવા માટે નૅવિગેટ કરો."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"પૂર્ણસ્ક્રીન બટન. પસંદ કર્યું નથી. પૂર્ણસ્ક્રીન શેર કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"પૂર્ણસ્ક્રીન શેર કરી રહ્યાં છીએ. ઉપલબ્ધ ડિસ્પ્લે ચેક કરવા માટે નૅવિગેટ કરો."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"શેર કરો બટન. બંધ છે. શેર કરવા માટે ઍપ, ટૅબ કે ડિસ્પ્લે પસંદ કરો."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"શેરિંગ ચાલુ છે. <xliff:g id="ITEM">%1$s</xliff:g> પસંદ કરી. શેરિંગ શરૂ કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g>. પસંદ કરી નથી. પસંદ કરવા માટે Enter કી દબાવો."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> પસંદ કરી. શેર કરવાનું શરૂ કરવા માટે શેર કરો બટન પર નૅવિગેટ કરો."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"ટૅબનો ઑડિયો ચાલુ છે"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"ટૅબનો ઑડિયો બંધ છે"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"વિન્ડોનો સ્ક્રીનશૉટ લો"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"વિન્ડો રેકોર્ડ કરો"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"પસંદ કરેલા વિસ્તારનો સ્ક્રીનશૉટ લો"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"ફાઇલ મેનેજરમાં સ્ક્રીન રેકોર્ડિંગ ખોલો"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"સ્ક્રીન રેકોર્ડિંગ ડિલીટ કરો"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"જોવા માટેની ઍપમાં સ્ક્રીન રેકોર્ડિંગ ખોલો"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"સ્ક્રીનશૉટ ડિલીટ કરો"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"આ સ્ક્રીનશૉટ ડિલીટ કરીએ?"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"આ સ્ક્રીનશૉટ ડિલીટ કરવાથી તમારા ડિવાઇસમાંથી છબી ફાઇલ કાયમ માટે ડિલીટ થઈ જશે."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"સ્ક્રીનશૉટ કાઢી નાખો"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"ક્લિક અને કી બતાવો"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"ડિવાઇસનો ઑડિયો"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"માઇક્રોફોન"</string>
@@ -276,12 +313,16 @@
     <string name="issuerecord_title" msgid="286627115110121849">"સમસ્યા રેકોર્ડર"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"સમસ્યા રેકોર્ડિંગ ચાલુ છે"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"કોઈ સમસ્યા સંગ્રહના સત્ર માટે ચાલુ નોટિફિકેશન"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"સમસ્યાનું રેકોર્ડિંગ"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"રેકોર્ડિંગની સમસ્યા"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"શેર કરો"</string>
-    <string name="issuerecord_save_title" msgid="4161043023696751591">"સમસ્યા રેકોર્ડિંગ સાચવવામાં આવ્યું"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"રોકો"</string>
+    <string name="issuerecord_save_title" msgid="4161043023696751591">"સમસ્યાનું રેકોર્ડિંગ સાચવવામાં આવ્યું"</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"જોવા માટે ટૅપ કરો"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"સમસ્યા રેકોર્ડિંગને સાચવવામાં ભૂલ આવી"</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"સમસ્યા રેકોર્ડિંગને શરૂ કરવામાં ભૂલ આવી"</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"સિસ્ટમ ટ્રેસથી રેકોર્ડ કરી રહ્યાં છીએ"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"સમસ્યા રેકોર્ડ કરવાની પ્રક્રિયા ચાલુ છે"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"પૂર્ણ સ્ક્રીન જોઈ રહ્યાં છે"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"બહાર નીકળવા માટે, તમારી સ્ક્રીનની સૌથી ઉપરથી નીચેની તરફ સ્વાઇપ કરો"</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"સમજાઈ ગયું"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"ચહેરો સ્કૅન કરવો"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"મોકલો"</string>
     <string name="cancel" msgid="1089011503403416730">"રદ કરો"</string>
+    <string name="delete" msgid="935459247708791140">"ડિલીટ કરો"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"ઍપનો લોગો"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"કન્ફર્મ કરો"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"ચુકવણી કરવા માટે કન્ફર્મ કરો"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"સાઇન ઇન કરવાનું કન્ફર્મ કરો"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"પ્રમાણીકરણ ચાલુ રાખો"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"ફરી પ્રયાસ કરો"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"પ્રમાણીકરણ રદ કરવા માટે ટૅપ કરો"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"કૃપા કરી ફરી પ્રયાસ કરો"</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"ખોટો પાસવર્ડ"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"ઘણા વધારે ખોટા પ્રયત્નો. \n <xliff:g id="NUMBER">%d</xliff:g> સેકંડમાં ફરી પ્રયાસ કરો."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"ઇમર્જન્સી"</string>
+    <string name="forget_password" msgid="1637384486265447431">"પાસવર્ડ ભૂલી ગયા?"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"ફરી પ્રયાસ કરો. <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g> માંથી <xliff:g id="ATTEMPTS_0">%1$d</xliff:g> પ્રયત્ન."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"તમારો ડેટા ડિલીટ કરવામાં આવશે"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"જો તમે આગલા પ્રયત્નમાં ખોટી પૅટર્ન દાખલ કરશો, તો આ ડિવાઇસનો ડેટા ડિલીટ કરવામાં આવશે."</string>
@@ -354,10 +400,10 @@
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું ફરી સેટઅપ કરો"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"ફિંગરપ્રિન્ટ અનલૉક"</string>
     <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું સેટઅપ કરો"</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું ફરી સેટઅપ કરવા માટે, તમારી ફિંગરપ્રિન્ટની વર્તમાન છબીઓ અને મૉડલ ડિલીટ કરવામાં આવશે.\n\nતે ડિલીટ થયા પછી, તમારા ફોનને અનલૉક કરવા અથવા એ તમે જ છો તેની ચકાસણી કરવા માટે તમારી ફિંગરપ્રિન્ટનો ઉપયોગ કરવા, તમારે ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું ફરી સેટઅપ કરવું જરૂરી રહેશે."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું ફરી સેટઅપ કરવા માટે, તમારી ફિંગરપ્રિન્ટની વર્તમાન છબીઓ અને મૉડલ ડિલીટ કરવામાં આવશે.\n\nતે ડિલીટ થયા પછી, તમારા ફોનને અનલૉક કરવા અથવા એ તમે જ છો તેની ચકાસણી કરવા માટે તમારી ફિંગરપ્રિન્ટનો ઉપયોગ કરવા, તમારે ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું ફરી સેટઅપ કરવું જરૂરી રહેશે."</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"ફિંગરપ્રિન્ટ અનલૉક સુવિધાનું સેટઅપ કરી શક્યા નથી. ફરી પ્રયાસ કરવા માટે સેટિંગ પર જાઓ."</string>
     <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"ફિંગરપ્રિન્ટના સેન્સરને ટચ કરો"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"ચુકવણી કરવા માટે ફિંગરપ્રિન્ટ સેન્સરને ટચ કરો"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"સાઇન ઇન કરવા માટે ફિંગરપ્રિન્ટ સેન્સરને ટચ કરો"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"ચાલુ રાખવા \'અનલૉક કરો\' આઇકન દબાવો"</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"ચહેરો ઓળખાયો નથી. તેને બદલે ફિંગરપ્રિન્ટ વાપરો."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"કૅમેરા ઉપયોગમાં છે"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"માઇક્રોફોન ઉપયોગમાં છે"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"કૅમેરા અને માઇક્રોફોન ઉપયોગમાં છે"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"કૅમેરાનો ઉપયોગ થઈ રહ્યો છે. સ્ક્રીન શેરિંગ ચાલુ છે."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"માઇક્રોફોનનો ઉપયોગ થઈ રહ્યો છે. સ્ક્રીન શેરિંગ ચાલુ છે."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"કૅમેરા અને માઇક્રોફોનનો ઉપયોગ થઈ રહ્યો છે. સ્ક્રીન શેરિંગ ચાલુ છે."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"મોબાઇલ ડેટા થોભાવ્યો છે"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"ડેટા થોભાવ્યો છે"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"તમારા દ્વારા સેટ કરેલ ડેટા મર્યાદા પર તમે પહોંચી ગયાં છો. તમે હવે મોબાઇલ ડેટાનો ઉપયોગ કરી રહ્યાં નથી.\n\nજો તમે ફરી શરૂ કરો છો, તો ડેટા વપરાશ માટે શુલ્ક લાગુ થઈ શકે છે."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"નોટિફિકેશન"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"આસિસ્ટંટ"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"કીબોર્ડ"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"ઇનપુટ પદ્ધતિ પસંદ કરો"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"કીબોર્ડ"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"સેટિંગ"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"ભાષા સંબંધિત સેટિંગ"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"પસંદ કરો"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"છોડી દો"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"સાંભળવામાં મદદ આપતા યંત્રો"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"ચાલુ કરી રહ્યાં છીએ…"</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"ઑટો રોટેટ"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"બાહ્ય ડિસ્પ્લે"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"તમારી સ્ક્રીન વધારવા માટે ડિસ્પ્લે પસંદ કરો"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"થઈ ગયું"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"સેટિંગ"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"સૂચવેલા"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"ડિસ્પ્લે"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"એક્સટેન્ડ કરી રહ્યાં છીએ"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"કનેક્ટ કરી રહ્યાં છીએ"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"કનેક્શન નિષ્ફળ થયું"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"ઑટો રોટેટ સ્ક્રીન"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"લોકેશન"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"કૅમેરાનો ઍક્સેસ"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"કૅમેરા"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"માઇકનો ઍક્સેસ"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"ઉપલબ્ધ છે"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"બ્લૉક કરેલો છે"</string>
@@ -490,12 +552,14 @@
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"ડિવાઇસ શોધી રહ્યાં છીએ..."</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"કોઈ વાઇ-ફાઇ કે ઇથરનેટ કનેક્શન નથી"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"ડિસ્કનેક્ટ કરો"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"ઑડિયો"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"વર્તમાન માઇક આ છે"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"આઉટપુટ"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"ઇનપુટ"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"માઇકનું વૉલ્યૂમ ઑટોમૅટિક રીતે ગોઠવવામાં આવશે"</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"ઇફેક્ટ"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"તેજ"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"બ્રાઇટનેસ સંબંધિત સંવાદ"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"વિપરીત રંગમાં બદલવું"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"રંગ સુધારણા"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"ફૉન્ટનું કદ"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"ચાલુ કરી રહ્યાં છીએ…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"ડેટા સેવર ચાલુ છે"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{# ડિવાઇસ}one{# ડિવાઇસ}other{# ડિવાઇસ}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"ડિવાઇસ અનલૉક કર્યું. હૉટસ્પૉટ ચાલુ કરવા માટે ફરીથી ટૅપ કરો."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"ફ્લૅશલાઇટ"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"કૅમેરાનો ઉપયોગ થાય છે"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"ફ્લૅશલાઇટની પ્રબળતા"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"શરૂ કરો"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"રોકો"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"બગ રિપોર્ટ"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"ટચ, માઉસ અને કીબોર્ડ ઇનપુટ રેકોર્ડ કરો"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"ડિવાઇસ સંબંધી તમારા અનુભવના કયા ભાગને અસર થઈ હતી?"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"સમસ્યાનો પ્રકાર પસંદ કરો"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"સ્ક્રીન રેકોર્ડ કરો"</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"ટૂલ"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"લાઇવ કૅપ્શન"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"સેટિંગ"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"નોંધ"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"નોંધ"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"કીબોર્ડ"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"ડિવાઇસના માઇક્રોફોનને અનબ્લૉક કરીએ?"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"ડિવાઇસના કૅમેરાને અનબ્લૉક કરીએ?"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"ડિવાઇસના કૅમેરા અને માઇક્રોફોનને અનબ્લૉક કરીએ?"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"વિજેટ પસંદ કરો"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"વિજેટ કાઢી નાખો"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"પસંદ કરેલું વિજેટ મૂકો"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"વિજેટને પાછલા સ્થાન પર ખસેડો"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"વિજેટને આગલા સ્થાન પર ખસેડો"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"લૉક સ્ક્રીન વિજેટ"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"તમારું ડિવાઇસ લૉક કરેલું હોય તો પણ કોઈપણ તમારી લૉક સ્ક્રીન પર વિજેટ જોઈ શકે છે."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"વિજેટ નાપસંદ કરો"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"ચાર્જ કરતી વખતે તમારા મનપસંદ વિજેટ અને સ્ક્રીન સેવર ઍક્સેસ કરો."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"ચાલો પ્રારંભ કરીએ"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"ચાર્જ વખતે તમારું મનપસંદ સ્ક્રીનસેવર બતાવો"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"ડ્રીમ પસંદ કરો"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"સ્ક્રીનસેવર પસંદ કરો"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"સ્ક્રીનસેવર પસંદ કરો"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"<xliff:g id="DREAM_NAME">%1$s</xliff:g>માં ફેરફાર કરો"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"<xliff:g id="APP_NAME">%1$s</xliff:g> પર જાઓ"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"વધુ સ્ક્રીનસેવર"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"ડ્રીમ પસંદગી મેનૂ ખોલો"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"વધુ સ્ક્રીનસેવર"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"સ્ક્રીન સેવરની પસંદગી માટેનું મેનૂ ખોલો"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"વપરાશકર્તા સ્વિચ કરો"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"પુલડાઉન મેનૂ"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"આ સત્રમાંની તમામ ઍપ અને ડેટા કાઢી નાખવામાં આવશે."</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"બંધ કરો"</string>
     <string name="sound_settings" msgid="8874581353127418308">"સાઉન્ડ અને વાઇબ્રેશન"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"સેટિંગ"</string>
+    <string name="volume_settings" msgid="827026192222493520">"વૉલ્યૂમના સેટિંગ"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"લાઇવ કૅપ્શન"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"વૉલ્યૂમને વધુ સલામત લેવલ સુધી ઘટાડ્યું"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"હૅડફોનનું વૉલ્યૂમ સુઝાવ આપેલા સમય કરતાં વધારે સમય સુધી ઊંચા વૉલ્યૂમ પર રહ્યું છે"</string>
@@ -915,7 +984,7 @@
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"મ્યૂટ કરી છે"</string>
     <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"વાઇબ્રેટ"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"<xliff:g id="LABEL">%s</xliff:g> વગાડી રહ્યાં છીએ"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"ઑડિયો આના પર વાગશે"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"મીડિયા આના પર ચાલશે"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"કૉલ ચાલુ છે"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"સિસ્ટમ UI ટ્યૂનર"</string>
     <string name="status_bar" msgid="4357390266055077437">"સ્ટેટસ બાર"</string>
@@ -926,7 +995,6 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"અલાર્મ"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"<xliff:g id="MODENAME">%1$s</xliff:g> ચાલુ છે"</string>
     <string name="wallet_title" msgid="5369767670735827105">"Wallet"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"તમારા ફોન વડે વધુ ઝડપી તેમજ સુરક્ષિત ખરીદીઓ કરવાની રીત સેટઅપ કરી લો"</string>
     <string name="wallet_app_button_label" msgid="7123784239111190992">"બધું બતાવો"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"ખોલવા માટે ટૅપ કરો"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"અપડેટ કરી રહ્યાં છીએ"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"માત્ર ઇમર્જન્સી કૉલ કે ઇમર્જન્સી સૅટલાઇટ સહાય"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"સૅટલાઇટ નેટવર્ક"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"<xliff:g id="CARRIER_NAME">%1$s</xliff:g>, <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"સેલ્યુલર"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"કોઈ સિગ્નલ નથી"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"એક બાર"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"બે બાર"</string>
@@ -982,24 +1051,26 @@
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"તમારી વધુ લાંબી વાતચીતોનો હવે તમને ઝડપી રીકેપ આપવા માટે સારાંશ તૈયાર થઈ શકે છે"</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"તમારું ડિવાઇસ અને ઍપ હવે તમને ઝડપી રીકૅપ આપવા માટે લાંબી વાતચીતોનો સારાંશ આપી શકે છે"</string>
     <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"નોટિફિકેશન ઑર્ગેનાઇઝર બંડલ બનાવે છે અને ઓછી પ્રાધાન્યતાવાળા નોટિફિકેશનને સાઇલન્ટ કરે છે. સેટિંગમાં જઈને વધુ કૅટેગરી ઉમેરો."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"ઉચ્ચ પ્રાધાન્યતાવાળા નોટિફિકેશન હાઇલાઇટ કરવામાં આવે છે."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{# નોટિફિકેશન}one{# નોટિફિકેશન}other{# નોટિફિકેશન}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"<xliff:g id="NAME">%1$s</xliff:g>, <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"થઈ ગયું"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"લાગુ કરો"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"બંધ કરો"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"સૉર્સ ડિવાઇસ"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>ના સેટિંગ ખોલો"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"<xliff:g id="BRIDGING_APP">%1$s</xliff:g> દ્વારા સિંક કરાયું"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"ફોન"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"સેટિંગ"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"સાઇલન્ટ"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"ડિફૉલ્ટ"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"ઑટોમૅટિક રીતે"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"આ નોટિફિકેશન તમારા <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> તરફથી છે"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"આ નોટિફિકેશન સિંક થયેલું છે"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"કોઈપણ સાઉન્ડ અથવા વાઇબ્રેશન નથી"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"કોઈ સાઉન્ડ કે વાઇબ્રેશન ન હોવા છતાં વાતચીત વિભાગમાં જોવા મળે છે"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"ડિવાઇસના સેટિંગના આધારે રિંગ અથવા વાઇબ્રેટ થઈ શકે છે"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"ડિવાઇસના સેટિંગના આધારે રિંગ અથવા વાઇબ્રેટ થઈ શકે છે. ડિફૉલ્ટ તરીકે <xliff:g id="APP_NAME">%1$s</xliff:g> બબલની વાતચીત."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"આ નોટિફિકેશન સાઉન્ડ અથવા વાઇબ્રેટ કરી શકશે કે નહીં તે સિસ્ટમને નક્કી કરવા દો"</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"&lt;b&gt;સ્ટેટસ:&lt;/b&gt; ડિફૉલ્ટ તરીકે બઢતી આપવામાં આવી"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"તમારા <xliff:g id="DEVICE_NAME">%1$s</xliff:g> પર સિંક કરેલા નોટિફિકેશનની પ્રાધાન્યતા અને સેટિંગ ગોઠવી શકાય છે"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"તમે સેટિંગમાં જઈને <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>ના નોટિફિકેશન મેનેજ કરી શકો છો"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"&lt;b&gt;સ્ટેટસ:&lt;/b&gt; સાઇલન્ટ પર અવનત કરવામાં આવ્યું"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"&lt;b&gt;સ્ટેટસ:&lt;/b&gt; ઉપલી રેંક આપવામાં આવી"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"&lt;b&gt;સ્ટેટસ:&lt;/b&gt; નીચલી રેંક આપવામાં આવી"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"<xliff:g id="TIME_AMOUNT">%1$s</xliff:g> માટે સ્નૂઝ કરો"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{# કલાક}=2{# કલાક}one{# કલાક}other{# કલાક}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{# મિનિટ}one{# મિનિટ}other{# મિનિટ}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"ડિમોશન મેનૂ ખોલવા માટે"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"છુપાવો"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"ડિમોશન મેનૂ ખોલો"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"<xliff:g id="APP_NAME">%1$s</xliff:g>ના સમય પ્રત્યે સંવેદનશીલ નોટિફિકેશન હાઇલાઇટ કરો"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"બૅટરી સેવર"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"બટન <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"Home"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"Back"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"બ્રાઇટનેસ વધારો"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"બ્રાઇટનેસ ઘટાડો"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"Space"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Enter"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"Home"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"End"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"Insert"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"ક્વિક ઇન્સર્ટ"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"Num Lock"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"Numpad <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"જોડાણ કાઢી નાખો"</string>
@@ -1097,13 +1173,16 @@
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"તાજેતરની ઍપ જુઓ"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"તાજેતરની ઍપ પર આગળ જાઓ"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"તાજેતરની ઍપ પર પાછળ જાઓ"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"સિસ્ટમ વિન્ડો વચ્ચે ફોકસ ફેરવો"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"સિસ્ટમ વિન્ડો વચ્ચે ફોકસને ઉલટા ક્રમમાં ફેરવો"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"ઍપની સૂચિ ખોલો"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"સેટિંગ ખોલો"</string>
-    <string name="group_system_access_google_assistant" msgid="3769929488906534254">"ડિજિટલ આસિસ્ટંટ ખોલો"</string>
+    <string name="group_system_access_google_assistant" msgid="3769929488906534254">"ડિજિટલ આસિસ્ટન્ટ ખોલો"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"સાંદર્ભિક શોધ"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"સાંદર્ભિક કર્સર"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"મૅજિક પૉઇન્ટર"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"લૉક સ્ક્રીન"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"નોંધ લો"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"\'મદદ\' ખોલો"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"એકસાથે એકથી વધુ કાર્યો કરવા"</string>
     <string name="system_multitasking_rhs" msgid="8779289852395243004">"હાલની ઍપને જમણી બાજુએ રાખીને વિભાજિત સ્ક્રીનનો ઉપયોગ કરો"</string>
     <string name="system_multitasking_lhs" msgid="7348595296208696452">"હાલની ઍપને ડાબી બાજુએ રાખીને વિભાજિત સ્ક્રીનનો ઉપયોગ કરો"</string>
@@ -1118,10 +1197,15 @@
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"વિન્ડો મોટી કરો"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"વિન્ડો નાની કરો"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"વર્તમાન વિન્ડો બંધ કરો"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"ડેસ્કટૉપની ઝલક જુઓ/ઝલક જોવાનું બંધ કરો"</string>
     <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"એક ડેસ્કટૉપ પરથી બીજા પર જાઓ"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"સક્રિય વિન્ડોને ડેસ્કટૉપની વચ્ચે ખસેડો"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"ઇનપુટ"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"કીબોર્ડને વધુ બ્રાઇટ બનાવો"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"ડિમ કીબોર્ડ"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"આગલી ભાષા પર સ્વિચ કરો"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"પાછલી ભાષા પર સ્વિચ કરો"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"Caps Lock ચાલુ / બંધ કરો"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"ઇમોજી ઍક્સેસ કરો"</string>
     <string name="input_access_voice_typing" msgid="7291201476395326141">"વૉઇસ ટાઇપિંગ ઍક્સેસ કરો"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"ઍપ્લિકેશનો"</string>
@@ -1181,11 +1265,14 @@
     <string name="left_icon" msgid="5036278531966897006">"ડાબું આઇકન"</string>
     <string name="right_icon" msgid="1103955040645237425">"જમણું આઇકન"</string>
     <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"ફરીથી ગોઠવવા અને કદ બદલવા માટે ટાઇલ પસંદ કરો"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"ટાઇલ કાઢી નાખવા ટૅપ કરો"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"લેઆઉટનું કદ અને ક્રમ બદલો"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"લેઆઉટનો ક્રમ બદલવા માટે ખેંચો"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"ફેરફાર કરો"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"લેઆઉટ"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"મીડિયા પ્લેયર"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"ટાઇલની ગ્રિડ"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"બ્રાઇટનેસમાં ફેરફાર કરવા સ્લાઇડર"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"શીર્ષકના સ્થિતિ નિર્ધારણ માટે ટૅપ કરો"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"ઘટકની સ્થિતિ નક્કી કરવા માટે ટૅપ કરો"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"ટાઇલમાં ફેરફાર કરો"</string>
     <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"ઝડપી સેટિંગ ટાઇલનું કદ બદલો"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"સેટિંગ"</string>
@@ -1203,14 +1290,18 @@
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"ઓછી પ્રાધાન્યતાનું નોટિફિકેશન આઇકન બતાવો"</string>
     <string name="other" msgid="429768510980739978">"અન્ય"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"ટાઇલના કદને ટૉગલ કરો"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"<xliff:g id="TILE_NAME">%1$s</xliff:g> ટાઇલનું કદ વધારો"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"<xliff:g id="TILE_NAME">%1$s</xliff:g> ટાઇલનું કદ ઘટાડો"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"ટાઇલ કાઢી નાખો"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"ટાઇલ મૂકો"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"પ્લેસમેન્ટ મોડ ટૉગલ કરો"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"પસંદગી ટૉગલ કરો"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"પ્લેસમેન્ટ મોડ ચાલુ કરો"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"પ્લેસમેન્ટ મોડ બંધ કરો"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"પસંદ કરો"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"નાપસંદ કરો"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"<xliff:g id="NAME">%1$s</xliff:g>ને છેલ્લા સ્થાને ઉમેરો"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"જગ્યા <xliff:g id="POSITION">%1$d</xliff:g>"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"ટાઇલ પહેલેથી ઉમેરેલી છે"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"નાનું"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"મોટું"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"ટાઇલ ઉમેરી"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"ટાઇલ કાઢી નાખી"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"ઝડપી સેટિંગ એડિટર."</string>
@@ -1234,6 +1325,14 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"ચાલુ કરશો નહીં"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"શૉર્ટકટ ચાલુ કરો"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"આઇકન"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> એ વિપરીત રંગમાં બદલવાની સુવિધાનો ઉપયોગ કરવા માટે કીબોર્ડ શૉર્ટકટ છે. વિપરીત રંગમાં બદલવાની સુવિધાથી લાઇટ સ્ક્રીન ડાર્ક બની જાય છે. તે ડાર્ક સ્ક્રીનને લાઇટ પણ બનાવે છે."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"બાઉન્સ કીનો કીબોર્ડ શૉર્ટકટ ચાલુ કરીએ?"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"આઇકન"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g>, બાઉન્સ કીનો ઉપયોગ કરવા માટેનો કીબોર્ડ શૉર્ટકટ છે. આમ કરવાથી તમારું ડિવાઇસ એક જ કીને વારંવાર ઝડપથી દબાવવાની પ્રક્રિયાને અવગણી શકે છે."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"માઉસ કી કીબોર્ડ શૉર્ટકટ ચાલુ કરીએ?"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> એ માઉસ કીનો ઉપયોગ કરવા માટે કીબોર્ડ શૉર્ટકટ છે. આ તમને કર્સરને નિયંત્રિત કરવા માટે તમારા કીબોર્ડનો ઉપયોગ કરવાની મંજૂરી આપે છે."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"સ્ટીકી કી કીબોર્ડ શૉર્ટકટ ચાલુ કરીએ?"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"આઇકન"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> એ સ્ટિકી કીનો ઉપયોગ કરવા માટે કીબોર્ડ શૉર્ટકટ છે. આનાથી તમે વધુ કીને એકસાથે દબાવી રાખવાને બદલે શૉર્ટકટ માટે એક સમયે એક જ કી દબાવી શકો છો."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"ધીમી કી કીબોર્ડ શૉર્ટકટ ચાલુ કરીએ?"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> એ ધીમી કીનો ઉપયોગ કરવા માટે કીબોર્ડ શૉર્ટકટ છે. કોઈ કી રજિસ્ટર કરવામાં આવે તે પહેલાં તમારે તેને કેટલો સમય દબાવી રાખવાની જરૂર છે, તે તમે આનાથી બદલી શકો છો."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"<xliff:g id="ID_1">%1$s</xliff:g> કીબોર્ડનો શૉર્ટકટ ચાલુ કર્યો"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"આઇકન"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> એ <xliff:g id="ID_4">^4</xliff:g>નો ઉપયોગ કરવા માટે કીબોર્ડ શૉર્ટકટ છે, જે એક ઍક્સેસિબિલિટી સુવિધા છે. આ તમને કન્ટેન્ટને વધારે મોટું કરવા માટે સ્ક્રીન પર ઝડપથી મોટું કરવાની સુવિધા આપે છે. એકવાર મોટું કરવાની સુવિધા ચાલુ કરવામાં આવે, પછી નાનું-મોટું કરવાનું ગોઠવવા માટે <xliff:g id="ID_5">^1</xliff:g> "<annotation id="action_key_icon">"આઇકન"</annotation>" + <xliff:g id="ID_6">^2</xliff:g> અને \"+\" અથવા \"-\" દબાવો."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"શૉર્ટકટ બંધ કરો"</string>
@@ -1376,7 +1475,7 @@
     <string name="accessibility_magnification_right_handle" msgid="9055988237319397605">"જમણું હૅન્ડલ"</string>
     <string name="accessibility_magnification_bottom_handle" msgid="6531646968813821258">"નીચેનું હૅન્ડલ"</string>
     <string name="accessibility_magnification_settings_panel_description" msgid="8174187340747846953">"મોટા કરવાના સેટિંગ"</string>
-    <string name="accessibility_magnifier_size" msgid="3038755600030422334">"મેગ્નિફાયરનું કદ"</string>
+    <string name="accessibility_magnifier_size" msgid="3038755600030422334">"મૅગ્નિફાયરનું કદ"</string>
     <string name="accessibility_magnification_zoom" msgid="4222088982642063979">"નાનું-મોટું કરો"</string>
     <string name="accessibility_magnification_medium" msgid="6994632616884562625">"મધ્યમ"</string>
     <string name="accessibility_magnification_small" msgid="8144502090651099970">"નાનું"</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"<xliff:g id="APP">%s</xliff:g> દ્વારા સૂચવેલા"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"ડિવાઇસ લૉક કરેલું છે"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"લૉક સ્ક્રીનમાંથી ડિવાઇસ બતાવીએ અને નિયંત્રિત કરીએ?"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"તમે તમારા બાહ્ય ડિવાઇસ માટેના નિયંત્રણો લૉક સ્ક્રીન પર ઉમેરી શકો છો.\n\nતમારી ડિવાઇસ ઍપ કદાચ તમને તમારો ફોન કે ટૅબ્લેટ અનલૉક કર્યા વિના અમુક ડિવાઇસ નિયંત્રિત કરવાની મંજૂરી આપી શકે.\n\nતમે ગમે ત્યારે સેટિંગમાં જઈને ફેરફાર કરી શકો છો."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"લૉક સ્ક્રીનમાંથી ડિવાઇસ નિયંત્રિત કરીએ?"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"તમે તમારા ફોન કે ટૅબ્લેટને અનલૉક કર્યા વિના અમુક ડિવાઇસ નિયંત્રિત કરી શકો છો. તમારી ડિવાઇસ ઍપ નક્કી કરે છે કે આ રીતે કયા ડિવાઇસને નિયંત્રિત કરવા."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"ના, આભાર"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"હા"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"પિનમાં અક્ષરો અથવા પ્રતીકોનો સમાવેશ થાય છે"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"<xliff:g id="DEVICE">%s</xliff:g> માટે ફેરફાર કન્ફર્મ કરો"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"વધુ જોવા માટે સ્વાઇપ કરો"</string>
     <string name="retry_face" msgid="416380073082560186">"ચહેરાના પ્રમાણીકરણ માટે ફરીથી પ્રયાસ કરો"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"ફરી ચહેરા વડે અનલૉક કરવાનો પ્રયાસ કરો"</string>
     <string name="controls_seeding_in_progress" msgid="3033855341410264148">"સુઝાવ લોડ કરી રહ્યાં છીએ"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"મીડિયા"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"શું <xliff:g id="APP_NAME">%1$s</xliff:g> માટે મીડિયાના નિયંત્રણો છુપાવીએ?"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"હાલનું મીડિયા સત્ર છુપાવી શકાતું નથી."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"છુપાવો"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"સેટિંગ"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"મીડિયાના સેટિંગ"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"<xliff:g id="APP_LABEL">%2$s</xliff:g> પરથી <xliff:g id="SONG_NAME">%1$s</xliff:g> વાગી રહ્યું છે"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"<xliff:g id="APP_LABEL">%3$s</xliff:g> પર <xliff:g id="ARTIST_NAME">%2$s</xliff:g>નું <xliff:g id="SONG_NAME">%1$s</xliff:g> ગીત ચાલી રહ્યું છે"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="TOTAL_TIME">%2$s</xliff:g>માંથી <xliff:g id="ELAPSED_TIME">%1$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"<xliff:g id="APP_NAME">%1$s</xliff:g> ચાલી રહી છે"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"કનેક્ટ કરી રહ્યાં છીએ"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"આઉટપુટના સેટિંગ ખોલો"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"છેલ્લો ફેરફાર રદ કરો"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"<xliff:g id="DEVICENAME">%1$s</xliff:g> પર ચલાવવા માટે વધુ નજીક ખસેડો"</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"અહીં ચલાવવા માટે, <xliff:g id="DEVICENAME">%1$s</xliff:g>ની નજીક લાવો"</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"<xliff:g id="DEVICENAME">%1$s</xliff:g> પર ચલાવવામાં આવી રહ્યું છે"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"કંઈક ખોટું થયું. ફરી પ્રયાસ કરો."</string>
@@ -1483,10 +1581,12 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"ગ્રૂપ"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"કનેક્ટેડ"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"સ્વિચ કરી શકતા નથી. ફરી પ્રયાસ કરવા માટે ટૅપ કરો."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"ડિવાઇસ કનેક્ટ કરો"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"ડિવાઇસ કનેક્ટ કરો"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"અજાણી ઍપ"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"કાસ્ટ કરવાનું રોકો"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"ઑડિયો આઉટપુટ માટે ઉપલબ્ધ ડિવાઇસ."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"ઑડિયો ઇનપુટ માટે ઉપલબ્ધ ડિવાઇસ."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"ઑડિયો આઉટપુટ અને ઇનપુટ માટે ઉપલબ્ધ ડિવાઇસ."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"વૉલ્યૂમ"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"<xliff:g id="PERCENTAGE">%1$d</xliff:g>%%"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"વધુ ડિવાઇસ જોવા માટે, તમારે <xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g> માટે પરવાનગીઓ આપવી જરૂરી હોઈ શકે છે"</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"વધુ માહિતી માટે ટૅપ કરો"</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"કોઈ અલાર્મ સેટ નથી"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"સ્ક્રીન લૉક દાખલ કરો"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"ફિંગરપ્રિન્ટ સેન્સરને ટચ કરો. ફોનની બાજુમાં આવેલું આ કોઈ નાનું બટન છે"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"પિન દાખલ કરો"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"પાસવર્ડ દાખલ કરો"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"પૅટર્ન દાખલ કરો"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"ફિંગરપ્રિન્ટ સેન્સર"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"ખાતરી કરો"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"ડિવાઇસ અનલૉક કરો"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"ચાલી રહેલી પ્રવૃત્તિ"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"નોટિફિકેશન મોટું કરો"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"નોટિફિકેશન નાનું કરો"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"નોટિફિકેશનનો સારાંશ:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"પાછલું નાનકડું લેબલ"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"આગલું નાનકડું લેબલ"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"મોબાઇલ ડેટા"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"કનેક્ટ કરેલું"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"હંગામી રીતે કનેક્ટ કર્યું"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"બીજા નેટવર્ક પર જવા માટે, ઇથરનેટ ડિસ્કનેક્ટ કરો"</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"ડિવાઇસના અનુભવને બહેતર બનાવવા માટે, વાઇ-ફાઇ બંધ હોય ત્યારે પણ ઍપ અને સેવાઓ કોઈપણ સમયે વાઇ-ફાઇ નેટવર્ક સ્કૅન કરી શકે છે. તમે વાઇ-ફાઇ સ્કૅનિંગના સેટિંગમાં જઈને આને બદલી શકો છો. "<annotation id="link">"બદલો"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"એરપ્લેન મોડ બંધ કરો"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"વાઇ-ફાઇ નેટવર્કને ભૂલી જાઓ"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"ઝડપી સેટિંગમાં <xliff:g id="APPNAME">%1$s</xliff:g> નીચે જણાવેલા ટાઇલ ઉમેરવા માગે છે"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"<xliff:g id="APPNAME">%1$s</xliff:g> \'ઝડપી સેટિંગ\'માં ટાઇલ ઉમેરવા માગે છે. ચાલુ રાખવા માટે ટાઇલનું કદ પસંદ કરો."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"ટાઇલ ઉમેરો"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"માઇક્રોફોન બંધ છે"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{# નોટિફિકેશન}one{# નોટિફિકેશન}other{# નોટિફિકેશન}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>, <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"નોંધ લેવી"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"નોંધ લેવી, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"નોંધ"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"નોંધ, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"ઑડિયો શેર કરી રહ્યાં છીએ"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"શું <xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g>ને ડિવાઇસનો બધો લૉગ ઍક્સેસ કરવાની મંજૂરી આપીએ?"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"એક-વખતના ઍક્સેસની મંજૂરી આપો"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"મંજૂરી આપશો નહીં"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• ઓછામાં ઓછું એક ડિવાઇસ કે ડિવાઇસ પૅનલ ઉપલબ્ધ છે"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"નોંધ લેવાના શૉર્ટકટનો ઉપયોગ કરવા માટે, નોંધ માટેની ડિફૉલ્ટ ઍપ પસંદ કરો"</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"ઍપ પસંદ કરો"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"ઍપ શૉર્ટકટ %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"નવું ઉમેરો"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"ઘણા બધા શૉર્ટકટ"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"તમે લૉક સ્ક્રીન પર વધુમાં વધુ માત્ર %1$d શૉર્ટકટ રાખી શકો છો. નવો શૉર્ટકટ ઉમેરવા માટે, પહેલાં હાલના શૉર્ટકટને ડિલીટ કરવા માટે તેને દબાવી રાખો."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"શૉર્ટકટ ડિલીટ કરો"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"શું તમે ખરેખર “%1$s” ડિલીટ કરવા માગો છો?"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"શું તમે ખરેખર આ શૉર્ટકટ ડિલીટ કરવા માગો છો?"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"ઇન્સ્ટૉલ કરેલી નોંધ ઍપ, લૉક સ્ક્રીન પર તમારી હાલની નોંધના ઍક્સેસની મંજૂરી આપી શકે છે"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"ઓકે"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"લૉક સ્ક્રીન પર નોંધ"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"શૉર્ટકટને ટચ વડે પળભર દબાવી રાખો"</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"રદ કરો"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"હમણાં સ્ક્રીન સ્વિચ કરો"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"વધુ રિઝોલ્યુશન માટે, ફોનને ફ્લિપ કરો"</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"ફોલ્ડ કરી શકાય એવું ડિવાઇસ અનફોલ્ડ કરવામાં આવી રહ્યું છે"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"ફોલ્ડ કરી શકાય એવું ડિવાઇસ ફ્લિપ કરવામાં આવી રહ્યું છે"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"ફ્રન્ટ સ્ક્રીનની સુવિધા ચાલુ કરેલી છે"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"અંદરની સ્ક્રીનનો ઉપયોગ કરવા માટે સ્લાઇડ કરો"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"ફ્રન્ટ સ્ક્રીનનો ઉપયોગ કરવા માટે ફોનને ફેરવો"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"બહાર નીકળવા અને અંદરની સ્ક્રીનનો ઉપયોગ કરવા માટે સ્વાઇપ કરો"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"ફોલ્ડ કરેલું"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"અનફોલ્ડ કરેલું"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"%1$s / %2$s"</string>
@@ -1699,7 +1813,7 @@
     <string name="shortcut_helper_category_system_controls" msgid="3153344561395751020">"સિસ્ટમના નિયંત્રણો"</string>
     <string name="shortcut_helper_category_system_apps" msgid="6001757545472556810">"સિસ્ટમ ઍપ"</string>
     <string name="shortcut_helper_category_multitasking" msgid="7413381961404090136">"એકથી વધુ કાર્યો કરવા"</string>
-    <string name="shortcutHelper_category_split_screen" msgid="1159669813444812244">"સ્ક્રીનને વિભાજિત કરો"</string>
+    <string name="shortcutHelper_category_split_screen" msgid="1159669813444812244">"વિભાજિત સ્ક્રીન"</string>
     <string name="shortcutHelper_category_accessibility" msgid="8068337792277570938">"ઍક્સેસિબિલિટી"</string>
     <string name="shortcut_helper_category_input" msgid="8674018654124839566">"ઇનપુટ"</string>
     <string name="shortcut_helper_category_app_shortcuts" msgid="8010249408308587117">"ઍપ શૉર્ટકટ"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"અથવા"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"વત્તા"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"ફૉરવર્ડ સ્લૅશ"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"ડાબો મોટો કૌંસ"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"જમણો મોટો કૌંસ"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"પૂર્ણ વિરામ"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"બાદબાકી"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"ઑબ્જેક્ટ ખેંચવાનું હૅન્ડલ"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"કીબોર્ડના સેટિંગ"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"શૉર્ટકટ સેટ કરો"</string>
@@ -1828,6 +1946,7 @@
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"ઍમ્બિઅન્ટ સૂચનોનું આઇકન"</string>
     <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"નોટિફિકેશન ખોલવા માટે સૌથી ઉપર ડાબી બાજુએથી નીચે સ્વાઇપ કરો"</string>
     <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"ઝડપી સેટિંગ ખોલવા માટે સૌથી ઉપર જમણી બાજુએથી નીચે સ્વાઇપ કરો"</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(વપરાશકર્તાનું નામ)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"પાછળ"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"સાઇન ઇન કરો"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"ઍક્સેસિબિલિટી"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"આગળ"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"નૅવિગેટ કરીને આગલા પેજ પર જાઓ"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"પાછા જાઓ"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"પાછળ"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"ઑટોમૅટિક રીતે ભરવાની સુવિધા"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"મોટું કરો"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"સચોટ લોકેશન"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"કૅમેરાનો ઉપયોગ થઈ રહ્યો છે"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"માઇકનો ઉપયોગ થઈ રહ્યો છે"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"કૅમેરા, માઇકનો ઉપયોગ થઈ રહ્યો છે"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"સ્ક્રીન શેર કરી રહ્યાં છીએ"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"કૅમેરા ઉપયોગમાં છે, સ્ક્રીન શેર કરી રહ્યાં છીએ"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"માઇક ઉપયોગમાં છે, સ્ક્રીન શેર કરી રહ્યાં છીએ"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"કૅમેરા, માઇક ઉપયોગમાં છે, સ્ક્રીન શેર કરી રહ્યાં છીએ"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"પોર્ટ્રેટ ટચ-અપ કરવાની સુવિધા"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"માઇક્રોફોન"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"કૅમેરા"</string>
@@ -1869,16 +1991,33 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"પોર્ટ્રેટ ટચ-અપ કરવાની સુવિધા"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"કૅમેરા ફ્રેમિંગ"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"સ્ટુડિયો માઇક"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"અવાજ રદ્દીકરણ"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"સ્ટુડિયો-ક્વૉલિટીવાળું માઇક"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"ડિરેક્શનલ ઑડિયો આઇસોલેશન"</string>
     <string name="av_studio_look" msgid="631085505786989852">"સ્ટુડિયો લુક"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"%d ઇફેક્ટ"</string>
     <string name="av_blur" msgid="405131343487260171">"બ્લર કરો"</string>
     <string name="av_live_captions" msgid="802763867449401889">"લાઇવ કૅપ્શન"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"કેટલીક ઇફેક્ટ તમારા માઇક સાથે કામ ન કરે એવું બની શકે છે."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"પાછળ"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"બૅટરી %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"ડાબી બાજુની બૅટરી %1$s    જમણી બાજુની બૅટરી %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"ડાબી બાજુની બૅટરી %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"જમણી બાજુની બૅટરી %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"સાંભળવામાં મદદ આપતા ડિવાઇસનું સ્ટેટસ"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"બૅટરી: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"ડાબી બાજુ: <xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • જમણી બાજુ: <xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"ડાબી બાજુ બૅટરી: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"જમણી બાજુ બૅટરી: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"સાંભળવામાં મદદ આપતા ડિવાઇસનું નિયંત્રણ"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"પ્રીસેટ બદલો"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"ડાબી બાજુના પ્રીસેટ"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"જમણી બાજુના પ્રીસેટ"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"પ્રીસેટ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"ડાબી બાજુનું પ્રીસેટ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"જમણી બાજુનું પ્રીસેટ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"આસપાસના વૉલ્યૂમમાં ઘટાડો"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"આસપાસનું વૉલ્યૂમ વધારો"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"ડાબી બાજુ"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"જમણી બાજુ"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"આસપાસનું વૉલ્યૂમ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"ડાબી બાજુનું આસપાસનું વૉલ્યૂમ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"જમણી બાજુનું આસપાસનું વૉલ્યૂમ: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"ફેરફાર કરો"</string>
     <string name="more_options_move" msgid="2226159413422979066">"ખસેડો"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"બધી કાઢી નાખો"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"સેટિંગ બટન"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"થમ્બ્સ અપ પ્રતિસાદ માટેનું બટન"</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"થમ્બ્સ ડાઉન પ્રતિસાદ માટેનું બટન"</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"&lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;ને &lt;b&gt;પ્રોઍક્ટિવ આસિસ્ટન્સ&lt;/b&gt;નો ઉપયોગ કરવાની મંજૂરી આપીએ?"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"તમને યોગ્ય સમયે મનગમતા બનાવેલા સૂચનો બતાવવા માટે, <xliff:g id="APP_NAME">%1$s</xliff:g>ને પ્રોઍક્ટિવ આસિસ્ટન્સનો ઉપયોગ કરવાની જરૂર છે, જે નીચેની માહિતી ઍક્સેસ કરી શકે છે:"</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"તમારી સ્ક્રીન પર શું છે"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"નોટિફિકેશન"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"લોકેશન"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"મંજૂરી આપો"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"મંજૂરી આપશો નહીં"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"&lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;ને પ્રતિસાદ મોકલીએ?"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"શું તમે આ સૂચન વિશે <xliff:g id="APP_NAME">%1$s</xliff:g> સાથે પ્રતિસાદ શેર કરવા માગો છો?"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"પ્રતિસાદ મોકલો"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"મોકલશો નહીં"</string>
 </resources>

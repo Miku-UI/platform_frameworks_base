@@ -146,7 +146,8 @@ final class IInputMethodManagerImpl extends IInputMethodManager.Stub {
                 @NonNull ResultReceiver imeBackCallbackReceiver, boolean imeRequestedVisible,
                 int startInputSeq);
 
-        void showInputMethodPickerFromClient(IInputMethodClient client, int auxiliarySubtypeMode);
+        void showInputMethodPickerFromClient(IInputMethodClient client, int auxiliarySubtypeMode,
+                @IMPickerEntryPoint int entryPoint);
 
         @PermissionVerified(allOf = {
                 Manifest.permission.INTERACT_ACROSS_USERS_FULL,
@@ -190,8 +191,6 @@ final class IInputMethodManagerImpl extends IInputMethodManager.Stub {
 
         void setExplicitlyEnabledInputMethodSubtypes(String imeId,
                 @NonNull int[] subtypeHashCodes, @UserIdInt int userId);
-
-        int getInputMethodWindowVisibleHeight(IInputMethodClient client);
 
         void reportPerceptible(@NonNull IBinder windowToken, boolean perceptible);
 
@@ -371,8 +370,8 @@ final class IInputMethodManagerImpl extends IInputMethodManager.Stub {
 
     @Override
     public void showInputMethodPickerFromClient(IInputMethodClient client,
-            int auxiliarySubtypeMode) {
-        mCallback.showInputMethodPickerFromClient(client, auxiliarySubtypeMode);
+            int auxiliarySubtypeMode, @IMPickerEntryPoint int entryPoint) {
+        mCallback.showInputMethodPickerFromClient(client, auxiliarySubtypeMode, entryPoint);
     }
 
     @EnforcePermission(allOf = {
@@ -460,11 +459,6 @@ final class IInputMethodManagerImpl extends IInputMethodManager.Stub {
     public void setExplicitlyEnabledInputMethodSubtypes(String imeId, int[] subtypeHashCodes,
             @UserIdInt int userId) {
         mCallback.setExplicitlyEnabledInputMethodSubtypes(imeId, subtypeHashCodes, userId);
-    }
-
-    @Override
-    public int getInputMethodWindowVisibleHeight(IInputMethodClient client) {
-        return mCallback.getInputMethodWindowVisibleHeight(client);
     }
 
     @Override

@@ -25,7 +25,6 @@ import android.view.Display
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.Display.INVALID_DISPLAY
 import androidx.test.filters.SmallTest
-import com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE
 import com.android.window.flags.Flags.FLAG_ENABLE_REMEMBERED_BOUNDS
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.DisplayController
@@ -128,7 +127,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_multipleUsers_addedCorrectly() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -173,7 +171,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_singleUser_addedCorrectly() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -211,7 +208,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_deskRecreationFailed_deskNotAdded() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -238,7 +234,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_defaultDisplayDoesNotSupportDesks_deskNotAdded() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = false
@@ -259,7 +254,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_persistedExternalDisplay_restoredToDefaultDisplayAndPreserved() =
         runTest(StandardTestDispatcher()) {
             val mockDisplay = mock<Display>()
@@ -288,7 +282,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initDisplayNotFound_defaultDisplayNotSupportDesktop_preservesTransientDesk() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = false
@@ -322,7 +315,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initDisplayNotFound_defaultDisplaySupportsDesktop_preservesNonTransientDesk() =
         runTest(StandardTestDispatcher()) {
             // Has DESKTOP_ID_4 in UNIQUE_DISPLAY_ID with two desktop tasks.
@@ -355,7 +347,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_preservedDisplayPresent_deskPreservedAgain() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -386,7 +377,6 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun initWithPersistence_preservedDisplayNotPresent_deskPreservedAgain() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -401,6 +391,7 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
 
             // The preserved desk is not restored.
             assertRestoredDeskIds(deskRootHelper, USER_ID_1, DEFAULT_DISPLAY, listOf())
+
             // Instead, the preserved desk is preserved again.
             assertThat(
                     desktopUserRepositories
@@ -413,7 +404,51 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
         }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
+    @EnableFlags(FLAG_ENABLE_REMEMBERED_BOUNDS)
+    fun initWithPersistence_freshStartEnabled_skipsDeskRestoration_butRestoresBounds() =
+        runTest(StandardTestDispatcher()) {
+            desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
+            desktopState.isFreshStartOnRebootEnabled = true
+
+            // Config user 1 persistent desktop
+            val desktop = Desktop.newBuilder().setDesktopId(DESKTOP_ID_1).build()
+
+            // Config user 1 package remembered bounds ratio
+            val packageName = "com.test.app"
+            val boundsRatio = RectF(0.1f, 0.2f, 0.8f, 0.9f)
+            val boundsRatioProto =
+                RectFProto.newBuilder()
+                    .setLeft(boundsRatio.left)
+                    .setTop(boundsRatio.top)
+                    .setRight(boundsRatio.right)
+                    .setBottom(boundsRatio.bottom)
+                    .build()
+            val packageState =
+                PackageState.newBuilder().setRememberedBoundsRatio(boundsRatioProto).build()
+
+            val repositoryState =
+                DesktopRepositoryState.newBuilder()
+                    .putDesktop(DESKTOP_ID_1, desktop)
+                    .putPackageStateByPackageName(packageName, packageState)
+                    .build()
+
+            whenever(persistentRepository.getUserDesktopRepositoryMap())
+                .thenReturn(mapOf(USER_ID_1 to repositoryState))
+            whenever(persistentRepository.getDesktopRepositoryState(USER_ID_1))
+                .thenReturn(repositoryState)
+            whenever(persistentRepository.readDesktop(USER_ID_1, DESKTOP_ID_1)).thenReturn(desktop)
+
+            repositoryInitializer.initialize(desktopUserRepositories)
+
+            // The desk should NOT be restored when fresh start is enabled.
+            assertRestoredDeskIds(deskRootHelper, USER_ID_1, DEFAULT_DISPLAY, listOf())
+
+            // But package bounds remembrance ratio SHOULD still be restored!
+            val repo = desktopUserRepositories.getProfile(USER_ID_1)
+            assertThat(repo.getRememberedBoundsRatio(packageName)).isEqualTo(boundsRatio)
+        }
+
+    @Test
     fun initWithPersistence_boundsBeforeSnapOrMaximize_areRestored() =
         runTest(StandardTestDispatcher()) {
             desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
@@ -502,6 +537,39 @@ class DesktopRepositoryInitializerTest : ShellTestCase() {
             // Also verify that a task without persisted previous bounds does not have any restored.
             val restoredBounds3 = repo.removeBoundsBeforeSnapOrMaximize(taskId3)
             assertThat(restoredBounds3).isNull()
+        }
+
+    @Test
+    fun initWithPersistence_boundsBeforePeek_areRestored() =
+        runTest(StandardTestDispatcher()) {
+            desktopState.overrideDesktopModeSupportPerDisplay[DEFAULT_DISPLAY] = true
+            val taskId = 100
+            val boundsBeforePeek =
+                RectProto.newBuilder().setLeft(10).setTop(20).setRight(110).setBottom(120).build()
+            val task =
+                DesktopTask.newBuilder()
+                    .setTaskId(taskId)
+                    .setDesktopTaskState(DesktopTaskState.VISIBLE)
+                    .setBoundsBeforePeek(boundsBeforePeek)
+                    .build()
+            val desktop =
+                Desktop.newBuilder()
+                    .setDesktopId(DESKTOP_ID_1)
+                    .addZOrderedTasks(taskId)
+                    .putTasksByTaskId(taskId, task)
+                    .build()
+            val repositoryState =
+                DesktopRepositoryState.newBuilder().putDesktop(DESKTOP_ID_1, desktop).build()
+            whenever(persistentRepository.getUserDesktopRepositoryMap())
+                .thenReturn(mapOf(USER_ID_1 to repositoryState))
+            whenever(persistentRepository.getDesktopRepositoryState(USER_ID_1))
+                .thenReturn(repositoryState)
+            whenever(persistentRepository.readDesktop(USER_ID_1, DESKTOP_ID_1)).thenReturn(desktop)
+
+            repositoryInitializer.initialize(desktopUserRepositories)
+
+            val repository = desktopUserRepositories.getProfile(USER_ID_1)
+            assertThat(repository.removeBoundsBeforePeek(taskId)).isEqualTo(Rect(10, 20, 110, 120))
         }
 
     @Test

@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 package com.android.server.appfunctions.observer;
 
 import static com.android.server.appfunctions.AppFunctionExecutors.THREAD_POOL_EXECUTOR;
@@ -23,6 +24,7 @@ import android.annotation.NonNull;
 import android.app.appfunctions.AppFunctionName;
 import android.app.appfunctions.AppFunctionSearchSpec;
 import android.app.appfunctions.IObserveAppFunctionChangesCallback;
+import android.app.appfunctions.flags.Flags;
 import android.app.appsearch.AppSearchManager;
 import android.app.appsearch.observer.ObserverSpec;
 import android.content.Context;
@@ -39,10 +41,14 @@ import com.android.server.appfunctions.MetadataSyncAdapter;
 import com.android.server.appfunctions.MetadataSyncPerUser;
 import com.android.server.appfunctions.ServiceConfig;
 import com.android.server.appfunctions.VisibilityHelper;
+import com.android.server.appfunctions.allowlist.AppFunctionAllowlistReader;
 import com.android.server.appfunctions.reader.AppFunctionMetadataReader;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Manages AppSearch observer registrations and notification routing for all users.
@@ -51,7 +57,9 @@ import java.util.Set;
  * for changes in AppSearch. It also maintains an {@link InternalObserverCallbackRouter} to dispatch
  * these changes to client-provided callbacks.
  */
-public class AppFunctionMetadataObserver {
+public class AppFunctionMetadataObserver
+        implements AppFunctionAllowlistReader.AllowlistChangeListener {
+
     private static final String TAG = AppFunctionMetadataObserver.class.getSimpleName();
     private static final String ANDROID_PACKAGE = "android";
 
@@ -124,7 +132,9 @@ public class AppFunctionMetadataObserver {
                                                     userCallbackRouter);
                                         }
                                     }
-                                    futureGlobalSearchSession.close();
+                                    if (ex != null || !Flags.closeObserverSessionInRouter()) {
+                                        futureGlobalSearchSession.close();
+                                    }
                                 });
     }
 
@@ -197,5 +207,21 @@ public class AppFunctionMetadataObserver {
         if (router != null) {
             router.onEnabledStatesChanged(functionNames);
         }
+    }
+
+    @Override
+    public CompletableFuture<Void> onAllowlistChanged(@NonNull String agentPackageName) {
+        if (!Flags.enableAllowlistInGetStateApi()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        requireNonNull(agentPackageName);
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        synchronized (mRoutersLock) {
+            for (int i = 0; i < mInternalCallbackRouters.size(); i++) {
+                InternalObserverCallbackRouter router = mInternalCallbackRouters.valueAt(i);
+                futures.add(router.onAllowlistChanged(agentPackageName));
+            }
+        }
+        return CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
     }
 }

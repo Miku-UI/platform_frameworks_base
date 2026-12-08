@@ -63,6 +63,10 @@ public final class Constants {
     @Retention(RetentionPolicy.SOURCE)
     public @interface OomAdjust {}
 
+    // Debug switch for all ProcessStateController package logging.
+    public static final boolean DEBUG = false;
+
+    // LINT.IfChange(oom_scores)
     // Uninitialized value for any major or minor adj fields
     public static final int INVALID_ADJ = -10000;
 
@@ -168,6 +172,7 @@ public final class Constants {
     // This is a system persistent process, such as telephony.  Definitely
     // don't want to kill it, but doing so is not completely fatal.
     public static final int PERSISTENT_PROC_ADJ = -800;
+    // LINT.ThenChange(development/guides/memory/service-bindings.md:oom_scores)
 
     // The system process runs at the default adjustment.
     public static final int SYSTEM_ADJ = -900;
@@ -175,6 +180,13 @@ public final class Constants {
     // Special code for native processes that are not being managed by the system (so
     // don't have an oom adj assigned by the system).
     public static final int NATIVE_ADJ = -1000;
+
+    /**
+     * OOM adjustment score offset reserved for prewarmed applications in the cached bucket.
+     * When Activity Prewarming Service is enabled, score CACHED_APP_MIN_ADJ (900) is reserved
+     * for prewarmed apps, shifting regular non-prewarmed cached apps by PREWARMED_APP_ADJ_OFFSET.
+     */
+    public static final int PREWARMED_APP_ADJ_OFFSET = 1;
 
     @IntDef(prefix = { "SCHED_GROUP_" }, value = {
             SCHED_GROUP_UNDEFINED,
@@ -204,4 +216,6 @@ public final class Constants {
     // Activity manager's version of Process.THREAD_GROUP_FOREGROUND_WINDOW
     // The priority is like between default and top-app.
     public static final int SCHED_GROUP_FOREGROUND_WINDOW = 5;
+
+    public static final String PSC_VALIDATION_TRACK_NAME = "psc_validation";
 }

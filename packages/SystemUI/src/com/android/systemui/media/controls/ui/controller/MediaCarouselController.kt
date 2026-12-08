@@ -36,14 +36,10 @@ import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.annotation.VisibleForTesting
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.app.tracing.traceSection
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.keyguard.KeyguardUpdateMonitorCallback
 import com.android.systemui.Dumpable
-import com.android.systemui.Flags
 import com.android.systemui.Flags.enableSuggestedDeviceUi
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -56,7 +52,6 @@ import com.android.systemui.keyguard.shared.model.KeyguardState.DOZING
 import com.android.systemui.keyguard.shared.model.KeyguardState.GONE
 import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
 import com.android.systemui.keyguard.shared.model.TransitionState
-import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.controls.ui.controller.MediaPlayerData.visiblePlayerKeys
@@ -81,6 +76,7 @@ import com.android.systemui.util.animation.UniqueObjectHostView
 import com.android.systemui.util.animation.requiresRemeasuring
 import com.android.systemui.util.boundsOnScreen
 import com.android.systemui.util.concurrency.DelayableExecutor
+import com.android.systemui.util.kotlin.collectDirect
 import com.android.systemui.util.settings.GlobalSettings
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
@@ -96,13 +92,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "MediaCarouselController"
@@ -452,12 +448,9 @@ constructor(
             }
         )
         keyguardUpdateMonitor.registerCallback(keyguardUpdateMonitorCallback)
-        mediaCarousel.repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                listenForAnyStateToLockscreenTransition(this)
-                listenForAnyStateToDozingTransition(this)
-            }
-        }
+
+        listenForAnyStateToLockscreenTransition(applicationScope)
+        listenForAnyStateToDozingTransition(applicationScope)
         listenForAnyStateToGoneKeyguardTransition(applicationScope)
         listenForLockscreenSettingChanges(applicationScope)
 
@@ -510,10 +503,13 @@ constructor(
         return scope.launch {
             keyguardTransitionInteractor
                 .isFinishedIn(content = Scenes.Gone, stateWithoutSceneContainer = GONE)
-                .filter { it }
-                .collect {
-                    showMediaCarousel()
-                    updateHostVisibility()
+                .collect { isOnGone ->
+                    if (isOnGone) {
+                        showMediaCarousel()
+                        updateHostVisibility()
+                    } else if (!allowMediaPlayerOnLockScreen) {
+                        updateHostVisibility()
+                    }
                 }
         }
     }
@@ -542,7 +538,7 @@ constructor(
                 .map { getMediaLockScreenSetting() }
                 .distinctUntilChanged()
                 .flowOn(backgroundDispatcher)
-                .collectLatest {
+                .collectDirect {
                     allowMediaPlayerOnLockScreen = it
                     updateHostVisibility()
                 }
@@ -552,14 +548,11 @@ constructor(
     @VisibleForTesting
     internal fun listenForAnyStateToDozingTransition(scope: CoroutineScope): Job {
         return scope.launch {
-            keyguardTransitionInteractor
-                .transition(Edge.create(to = DOZING))
-                .filter { it.transitionState == TransitionState.FINISHED }
-                .collect {
-                    if (!allowMediaPlayerOnLockScreen) {
-                        updateHostVisibility()
-                    }
+            keyguardTransitionInteractor.isInTransition(Edge.create(to = DOZING)).collect {
+                if (!allowMediaPlayerOnLockScreen) {
+                    updateHostVisibility()
                 }
+            }
         }
     }
 
@@ -582,29 +575,24 @@ constructor(
 
     private fun reorderAllPlayers() {
         mediaContent.removeAllViews()
-        if (Flags.mediaControlsReorderFix()) {
-            var left = 0
-            val width = mediaCarouselScrollHandler.playerWidthPlusPadding
-            if (isRtl) {
-                left = (MediaPlayerData.players().size - 1) * width
-            }
-            for (mediaPlayer in MediaPlayerData.players()) {
-                mediaPlayer.mediaViewHolder?.let {
-                    val player = it.player
-                    player.layout(left, 0, left + player.width, player.height)
-                    mediaContent.addView(player)
-                    if (isRtl) {
-                        left -= width
-                    } else {
-                        left += width
-                    }
+        var left = 0
+        val width = mediaCarouselScrollHandler.playerWidthPlusPadding
+        if (isRtl) {
+            left = (MediaPlayerData.players().size - 1) * width
+        }
+        for (mediaPlayer in MediaPlayerData.players()) {
+            mediaPlayer.mediaViewHolder?.let {
+                val player = it.player
+                player.layout(left, 0, left + player.width, player.height)
+                mediaContent.addView(player)
+                if (isRtl) {
+                    left -= width
+                } else {
+                    left += width
                 }
             }
-        } else {
-            for (mediaPlayer in MediaPlayerData.players()) {
-                mediaPlayer.mediaViewHolder?.let { mediaContent.addView(it.player) }
-            }
         }
+
         mediaCarouselScrollHandler.onPlayersChanged()
         mediaControlChipInteractor.updateMediaControlChipModelLegacy(
             MediaPlayerData.getFirstActiveMediaData()

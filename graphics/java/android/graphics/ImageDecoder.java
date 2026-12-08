@@ -20,9 +20,11 @@ import static android.system.OsConstants.SEEK_CUR;
 import static android.system.OsConstants.SEEK_SET;
 
 import static java.lang.annotation.RetentionPolicy.SOURCE;
+import static java.lang.ref.Reference.reachabilityFence;
 
 import android.annotation.AnyThread;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -30,7 +32,10 @@ import android.annotation.Nullable;
 import android.annotation.Px;
 import android.annotation.TestApi;
 import android.annotation.WorkerThread;
+import android.app.Application;
 import android.content.ContentResolver;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.content.res.AssetManager.AssetInputStream;
@@ -39,20 +44,26 @@ import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
-import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+import android.os.ServiceSpecificException;
+import android.os.SharedMemory;
 import android.os.Trace;
 import android.ravenwood.annotation.RavenwoodIgnore;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.system.OsConstants;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.Size;
 import android.util.TypedValue;
 
 import com.android.graphics.hwui.flags.Flags;
+import com.android.internal.annotations.GuardedBy;
 
 import dalvik.system.CloseGuard;
 
@@ -179,6 +190,44 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class ImageDecoder implements AutoCloseable {
+    @Hide
+    @NonNull
+    private static ImageDecoder createRemoteImageDecoder(@NonNull ParcelFileDescriptor pfd,
+                                                        long offset, long length,
+                                                        boolean preferAnimation,
+                                                        Source source) throws IOException {
+        IImageDecoderService service = getSandboxServiceOrWait();
+
+        android.graphics.ImageDecoderInfo info = null;
+        try {
+            info = service.createDecoder(pfd, offset, length, preferAnimation);
+        } catch (ServiceSpecificException e) {
+            // Fallback to "local" path for HEIF and AVIF since they are already
+            // sandboxed by the MediaCodec
+            if (e.errorCode == SandboxError.HEIF_AVIF_IMAGE_FORMAT) {
+                FileDescriptor fd = pfd.getFileDescriptor();
+                try {
+                    Os.lseek(fd, offset, SEEK_SET);
+                } catch (ErrnoException ex) {
+                    throw new IOException("Failed to seek for fallback", ex);
+                }
+                return nCreate(fd, length, preferAnimation, source);
+            }
+            SandboxError.throwException(e, source);
+        } catch (RemoteException e) {
+            throw new DecodeException(DecodeException.SANDBOX_UNREACHABLE,
+                    e.getMessage(), null, source);
+        }
+
+        ColorSpace defaultColorSpace = null;
+        if (info.colorSpaceData != null && info.colorSpaceData.length > 0) {
+            defaultColorSpace = nCreateColorSpace(info.colorSpaceData, info.colorType);
+        }
+
+        return new ImageDecoder(pfd, info.handle, info.width, info.height, info.isAnimated,
+                                info.mimeType, defaultColorSpace, info.ninePatchInfo);
+    }
+
     /**
      *  Source of encoded image data.
      *
@@ -205,6 +254,62 @@ public final class ImageDecoder implements AutoCloseable {
 
         int getDensity() { return Bitmap.DENSITY_NONE; }
 
+        private boolean mIsTrusted = false;
+        private boolean mIsTrustedImmutable = false;
+
+        /**
+         *  Specify whether this Source is trusted, allows bypassing the ImageDecoder sandbox.
+         *
+         *  <p>When {@link ImageDecoder#setSandboxEnabled setSandboxEnabled} is used, and a Source
+         *  is marked as trusted, ImageDecoder will bypass the sandbox for this Source. This can be
+         *  used to improve performance for images that the application has already verified are
+         *  safe to decode.</p>
+         *
+         *  <p>If the sandbox is disabled, marking a Source as trusted has no effect. All decodes
+         *  will gracefully bypass the sandbox, no errors will be thrown.</p>
+         *
+         *  <p>By default, assets bundled with the app are treated as trusted while all other
+         *  assests are treated as untrusted.</p>
+         *
+         *  <p>Once a {@link ImageDecoder#decodeBitmap decodeBitmap} or
+         *  {@link ImageDecoder#decodeDrawable decodeDrawable} call has been made on this Source,
+         *  the trusted status becomes immutable and subsequent calls to this method will throw an
+         *  {@link IllegalStateException}.</p>
+         *
+         *  @param trusted whether to trust this Source and bypass the sandbox while decoding.
+         *  @throws IllegalStateException if {@code decodeBitmap} or {@code decodeDrawable} has
+         *  already been called on this Source.
+         */
+        @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+        public void setTrusted(boolean trusted) {
+            synchronized (this) {
+                if (mIsTrustedImmutable) {
+                    throw new IllegalStateException(
+                            "Cannot setTrusted() after decodeBitmap or "
+                            + "decodeDrawable has been called!");
+                }
+                mIsTrusted = trusted;
+            }
+        }
+
+        /**
+         *  Return whether this Source is trusted, which will bypass the sandbox for this Source.
+         *
+         *  @see #setTrusted
+         */
+        @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+        public boolean isTrusted() {
+            synchronized (this) {
+                return mIsTrusted;
+            }
+        }
+
+        final void setTrustedImmutable() {
+            synchronized (this) {
+                mIsTrustedImmutable = true;
+            }
+        }
+
         final int computeDstDensity() {
             Resources res = getResources();
             if (res == null) {
@@ -218,6 +323,63 @@ public final class ImageDecoder implements AutoCloseable {
         abstract ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException;
     };
 
+    private static class ParcelFdSource extends Source {
+        ParcelFdSource(@NonNull ParcelFileDescriptor pfd, long offset, long length) {
+            this(pfd, offset, length, null, Bitmap.DENSITY_NONE);
+        }
+
+        ParcelFdSource(@NonNull ParcelFileDescriptor pfd, long offset, long length,
+                @Nullable Resources res, int density) {
+            mPfd = pfd;
+            mOffset = offset;
+            mLength = length;
+            mResources = res;
+            mDensity = density;
+        };
+        private final ParcelFileDescriptor mPfd;
+        private final long mOffset;
+        private final long mLength;
+        @Nullable
+        private final Resources mResources;
+        private final int mDensity;
+
+        @Override
+        public Resources getResources() { return mResources; }
+
+        @Override
+        public int getDensity() { return mDensity; }
+
+        @Override
+        public ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException {
+            return createFromParcelFileDescriptor(mPfd, mOffset, mLength, preferAnimation, this,
+                                                  true);
+        }
+    }
+
+    @Hide
+    @NonNull
+    public static Source createSource(Resources res, ParcelFileDescriptor pfd,
+            long offset, long length, int density) {
+        return new ParcelFdSource(pfd, offset, length, res, density);
+    }
+
+    /**
+     * Create a new {@link Source Source} from a parcel file descriptor.
+     *
+     * @param pfd the {@link ParcelFileDescriptor} object containing the image data.
+     * @param offset where image data begins.
+     * @param length of image data.
+     * @return a new Source object, which can be passed to
+     *      {@link #decodeDrawable decodeDrawable} or
+     *      {@link #decodeBitmap decodeBitmap}.
+     */
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    @AnyThread
+    @NonNull
+    public static Source createSource(@NonNull ParcelFileDescriptor pfd, long offset, long length) {
+        return new ParcelFdSource(pfd, offset, length);
+    }
+
     private static class ByteArraySource extends Source {
         ByteArraySource(@NonNull byte[] data, int offset, int length) {
             mData = data;
@@ -230,6 +392,10 @@ public final class ImageDecoder implements AutoCloseable {
 
         @Override
         public ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException {
+            if (shouldSandbox(this)) {
+                ParcelFileDescriptor pfd = copyToSharedMemory(mData, mOffset, mLength, this);
+                return createFromParcelFileDescriptor(pfd, 0, mLength, preferAnimation, this, true);
+            }
             return nCreate(mData, mOffset, mLength, preferAnimation, this);
         }
 
@@ -250,6 +416,11 @@ public final class ImageDecoder implements AutoCloseable {
 
         @Override
         public ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException {
+            if (shouldSandbox(this)) {
+                ParcelFileDescriptor pfd = copyToSharedMemory(mBuffer, this);
+                return createFromParcelFileDescriptor(pfd, 0, mLength, preferAnimation, this, true);
+            }
+
             if (!mBuffer.isDirect() && mBuffer.hasArray()) {
                 int offset = mBuffer.arrayOffset() + mBuffer.position();
                 int length = mBuffer.limit() - mBuffer.position();
@@ -322,6 +493,17 @@ public final class ImageDecoder implements AutoCloseable {
     @NonNull
     private static ImageDecoder createFromFile(@NonNull File file,
             boolean preferAnimation, @NonNull Source source) throws IOException {
+        if (shouldSandbox(source)) {
+            ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file,
+                    ParcelFileDescriptor.MODE_READ_ONLY);
+            try {
+                return createFromParcelFileDescriptor(pfd, 0, file.length(), preferAnimation,
+                                                      source, true);
+            } catch (IOException e) {
+                return createFromStream(new FileInputStream(file), true, preferAnimation, source);
+            }
+        }
+
         FileInputStream stream = new FileInputStream(file);
         FileDescriptor fd = stream.getFD();
         try {
@@ -347,20 +529,62 @@ public final class ImageDecoder implements AutoCloseable {
     @NonNull
     private static ImageDecoder createFromStream(@NonNull InputStream is,
             boolean closeInputStream, boolean preferAnimation, Source source) throws IOException {
-        // Arbitrary size matches BitmapFactory.
-        byte[] storage = new byte[16 * 1024];
         ImageDecoder decoder = null;
+        ParcelFileDescriptor pfd = null;
+        byte[] storage = null;
         try {
-            decoder = nCreate(is, storage, preferAnimation, source);
+            if (shouldSandbox(source)) {
+                pfd = copyToSharedMemory(is, source);
+                decoder = createFromParcelFileDescriptor(pfd, 0, pfd.getStatSize(), preferAnimation,
+                                                         source, true);
+            } else {
+                // Arbitrary size matches BitmapFactory.
+                storage = new byte[16 * 1024];
+                decoder = nCreate(is, storage, preferAnimation, source);
+            }
         } finally {
             if (decoder == null) {
                 if (closeInputStream) {
                     IoUtils.closeQuietly(is);
                 }
             } else {
+                decoder.mPfd = pfd;
                 decoder.mInputStream = is;
                 decoder.mOwnsInputStream = closeInputStream;
                 decoder.mTempStorage = storage;
+            }
+        }
+        return decoder;
+    }
+
+    @NonNull
+    private static ImageDecoder createFromParcelFileDescriptor(@NonNull ParcelFileDescriptor pfd,
+            long offset, long length, boolean preferAnimation, Source source, boolean closeOnFail)
+            throws IOException {
+        FileDescriptor fd = pfd.getFileDescriptor();
+        try {
+            Os.lseek(fd, offset, SEEK_SET);
+        } catch (Exception e) {
+            if (closeOnFail) {
+                IoUtils.closeQuietly(pfd);
+            }
+            throw new IOException("Failed to seek file descriptor", e);
+        }
+
+        ImageDecoder decoder = null;
+        try {
+            if (shouldSandbox(source)) {
+                decoder = createRemoteImageDecoder(pfd, offset, length, preferAnimation, source);
+            } else {
+                decoder = nCreate(fd, length, preferAnimation, source);
+            }
+        } finally {
+            if (decoder == null) {
+                if (closeOnFail) {
+                    IoUtils.closeQuietly(pfd);
+                }
+            } else {
+                decoder.mPfd = pfd;
             }
         }
 
@@ -373,17 +597,22 @@ public final class ImageDecoder implements AutoCloseable {
         if (assetFd == null) {
             throw new FileNotFoundException();
         }
-        final FileDescriptor fd = assetFd.getFileDescriptor();
-        final long offset = assetFd.getStartOffset();
 
         ImageDecoder decoder = null;
+        FileDescriptor fd =  assetFd.getFileDescriptor();
         try {
-            try {
-                Os.lseek(fd, offset, SEEK_SET);
-                decoder = nCreate(fd, assetFd.getDeclaredLength(), preferAnimation, source);
-            } catch (ErrnoException e) {
-                decoder = createFromStream(new FileInputStream(fd), true, preferAnimation, source);
+            long offset = assetFd.getStartOffset();
+            long length = assetFd.getDeclaredLength();
+            Os.lseek(fd, offset, SEEK_SET);
+            if (shouldSandbox(source)) {
+                decoder = createFromParcelFileDescriptor(assetFd.getParcelFileDescriptor(), offset,
+                                                         length, preferAnimation, source, false);
+            } else {
+                decoder = nCreate(fd, length, preferAnimation, source);
             }
+        } catch (ErrnoException e) {
+            // both sandbox and local should retry as stream if the previous fails
+            decoder = createFromStream(new FileInputStream(fd), true, preferAnimation, source);
         } finally {
             if (decoder == null) {
                 IoUtils.closeQuietly(assetFd);
@@ -440,9 +669,8 @@ public final class ImageDecoder implements AutoCloseable {
 
     /**
      * Takes ownership of the AssetInputStream.
-     *
-     * @hide
      */
+    @Hide
     public static class AssetInputStreamSource extends Source {
         public AssetInputStreamSource(@NonNull AssetInputStream ais,
                 @NonNull Resources res, @NonNull TypedValue value) {
@@ -456,6 +684,7 @@ public final class ImageDecoder implements AutoCloseable {
             } else {
                 mDensity = Bitmap.DENSITY_NONE;
             }
+            setTrusted(true);
         }
 
         private AssetInputStream mAssetInputStream;
@@ -488,11 +717,64 @@ public final class ImageDecoder implements AutoCloseable {
         }
     }
 
+    /* we don't directly use src, but in order to throw a DecodeException to maintain consistency
+     * with exceptions thrown in local path, we must pass the src through
+     */
+    private static ParcelFileDescriptor copyToSharedMemory(InputStream is, Source src)
+            throws IOException {
+        byte[] data;
+        try {
+            data = is.readAllBytes();
+        } catch (IOException e) {
+            throw new DecodeException(DecodeException.SOURCE_EXCEPTION,
+                    "Exception in stream", e, src);
+        }
+        return copyToSharedMemory(data, 0, data.length, src);
+    }
+
+    private static ParcelFileDescriptor copyToSharedMemory(byte[] data, int offset, int length,
+                                                                Source src) throws IOException {
+        if (length == 0) {
+            throw new DecodeException(DecodeException.SOURCE_MALFORMED_DATA,
+                    "Failed to create image decoder, input length 0. ", null, src);
+        }
+
+        try (SharedMemory mem = SharedMemory.create("ImageDecoderSource", length)) {
+            ByteBuffer byteBuffer = mem.mapReadWrite();
+            byteBuffer.put(data, offset, length);
+            mem.unmap(byteBuffer);
+            mem.setProtect(OsConstants.PROT_READ);
+            return mem.getFdDup();
+        } catch (ErrnoException e) {
+            throw new IOException("Failed to create SharedMemory", e);
+        }
+    }
+
+    private static ParcelFileDescriptor copyToSharedMemory(ByteBuffer buffer, Source src)
+            throws IOException {
+        int length = buffer.limit() - buffer.position();
+        if (length == 0) {
+            throw new DecodeException(DecodeException.SOURCE_MALFORMED_DATA,
+                    "Failed to create image decoder, input length 0. ", null, src);
+        }
+        try (SharedMemory mem = SharedMemory.create("ImageDecoderSource", length)) {
+            ByteBuffer byteBuffer = mem.mapReadWrite();
+            byteBuffer.put(buffer.slice());
+            mem.unmap(byteBuffer);
+            mem.setProtect(OsConstants.PROT_READ);
+            return mem.getFdDup();
+        } catch (ErrnoException e) {
+            throw new IOException("Failed to create SharedMemory", e);
+        }
+    }
+
+
     private static class ResourceSource extends Source {
         ResourceSource(@NonNull Resources res, int resId) {
             mResources = res;
             mResId = resId;
             mResDensity = Bitmap.DENSITY_NONE;
+            setTrusted(true);
         }
 
         final Resources mResources;
@@ -513,10 +795,34 @@ public final class ImageDecoder implements AutoCloseable {
         @Override
         public ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException {
             TypedValue value = new TypedValue();
-            // This is just used in order to access the underlying Asset and
-            // keep it alive.
-            InputStream is = mResources.openRawResource(mResId, value);
+            if (shouldSandbox(this)) {
+                try {
+                    mResources.getValue(mResId, value, true);
+                    synchronized (mLock) {
+                        if (value.density == TypedValue.DENSITY_DEFAULT) {
+                            mResDensity = DisplayMetrics.DENSITY_DEFAULT;
+                        } else if (value.density != TypedValue.DENSITY_NONE) {
+                            mResDensity = value.density;
+                        }
+                    }
+                    // openRawResourceFd returns null if asset is compressed, but does not
+                    // throw exception
+                    AssetFileDescriptor afd = mResources.openRawResourceFd(mResId);
+                    if (afd == null) {
+                        throw new IOException(
+                                "Could not create AssetFileDescriptor, maybe compressed asset?");
+                    }
+                    ImageDecoder decoder =
+                            createFromParcelFileDescriptor(afd.getParcelFileDescriptor(),
+                                afd.getStartOffset(), afd.getDeclaredLength(),
+                                preferAnimation, this, true);
+                    return decoder;
+                } catch (IOException | Resources.NotFoundException e) {
+                    // Expect to fail for compressed assets.
+                }
+            }
 
+            InputStream is = mResources.openRawResource(mResId, value);
             synchronized (mLock) {
                 if (value.density == TypedValue.DENSITY_DEFAULT) {
                     mResDensity = DisplayMetrics.DENSITY_DEFAULT;
@@ -524,7 +830,6 @@ public final class ImageDecoder implements AutoCloseable {
                     mResDensity = value.density;
                 }
             }
-
             return createFromAsset((AssetInputStream) is, preferAnimation, this);
         }
 
@@ -545,6 +850,11 @@ public final class ImageDecoder implements AutoCloseable {
      */
     private static ImageDecoder createFromAsset(AssetInputStream ais,
             boolean preferAnimation, Source source) throws IOException {
+
+        if (shouldSandbox(source)) {
+            return createFromStream(ais, true, preferAnimation, source);
+        }
+
         ImageDecoder decoder = null;
         try {
             long asset = ais.getNativeAsset();
@@ -556,6 +866,7 @@ public final class ImageDecoder implements AutoCloseable {
                 decoder.mInputStream = ais;
                 decoder.mOwnsInputStream = true;
             }
+            reachabilityFence(ais);
         }
         return decoder;
     }
@@ -564,6 +875,7 @@ public final class ImageDecoder implements AutoCloseable {
         AssetSource(@NonNull AssetManager assets, @NonNull String fileName) {
             mAssets = assets;
             mFileName = fileName;
+            setTrusted(true);
         }
 
         private final AssetManager mAssets;
@@ -571,6 +883,18 @@ public final class ImageDecoder implements AutoCloseable {
 
         @Override
         public ImageDecoder createImageDecoder(boolean preferAnimation) throws IOException {
+            if (shouldSandbox(this)) {
+                try {
+                    // openFd throws exception if asset is compressed
+                    AssetFileDescriptor afd = mAssets.openFd(mFileName);
+                    return createFromParcelFileDescriptor(afd.getParcelFileDescriptor(),
+                            afd.getStartOffset(), afd.getDeclaredLength(),
+                            preferAnimation, this, true);
+                } catch (Exception e) {
+                    // Expect to fail for compressed assets.
+                }
+            }
+
             InputStream is = mAssets.open(mFileName);
             return createFromAsset((AssetInputStream) is, preferAnimation, this);
         }
@@ -712,9 +1036,62 @@ public final class ImageDecoder implements AutoCloseable {
 
     };
 
+    /* we want the exceptions thrown for remote decodes to match the ones thrown during local
+     * decodes. we will pass one of the codes below from the sandbox back to the caller so it can
+     * throw the appropriate exception. this must stay in sync with the constants in
+     * ImageDecoderCommon.h
+     */
+    @Hide
+    public final class SandboxError {
+        public static final int INPUT_OUTPUT = 1;
+        public static final int OUT_OF_MEMORY = 2;
+        public static final int ILLEGAL_STATE = 3;
+        public static final int SOURCE_EXCEPTION = 4;
+        public static final int SOURCE_INCOMPLETE = 5;
+        public static final int SOURCE_MALFORMED_DATA = 6;
+        public static final int GAINMAP_EXTRACTION_FAILED = 7;
+        public static final int SANDBOX_UNREACHABLE = 8;
+        public static final int HEIF_AVIF_IMAGE_FORMAT = 9;
+
+        private SandboxError() {}
+
+        /**
+         * Resolves the ServiceSpecificException returned from the sandbox back to
+         * its standard native platform exception type and throws it.
+         */
+        @Hide
+        public static void throwException(@NonNull ServiceSpecificException e, Source source)
+                throws IOException {
+            switch (e.errorCode) {
+                case OUT_OF_MEMORY:
+                    throw new OutOfMemoryError(e.getMessage());
+                case ILLEGAL_STATE:
+                    throw new IllegalStateException(e.getMessage());
+                case SOURCE_EXCEPTION:
+                    throw new DecodeException(DecodeException.SOURCE_EXCEPTION,
+                            e.getMessage(), null, source);
+                case SOURCE_INCOMPLETE:
+                    throw new DecodeException(DecodeException.SOURCE_INCOMPLETE,
+                            e.getMessage(), null, source);
+                case SOURCE_MALFORMED_DATA:
+                    throw new DecodeException(DecodeException.SOURCE_MALFORMED_DATA,
+                            e.getMessage(), null, source);
+                case GAINMAP_EXTRACTION_FAILED:
+                    throw new DecodeException(DecodeException.GAINMAP_EXTRACTION_FAILED,
+                            e.getMessage(), null, source);
+                case SANDBOX_UNREACHABLE:
+                    throw new DecodeException(DecodeException.SANDBOX_UNREACHABLE,
+                            e.getMessage(), null, source);
+                default:
+                    throw new IOException(e.getMessage());
+            }
+        }
+    }
+
     /**
      *  Information about an interrupted decode.
      */
+     // Values need to stay in sync with DecodeException constants in ImageDecoderCommon.h
     public static final class DecodeException extends IOException {
         /**
          *  An Exception was thrown reading the {@link Source}.
@@ -743,11 +1120,25 @@ public final class ImageDecoder implements AutoCloseable {
         @FlaggedApi(Flags.FLAG_IMAGE_DECODER_GAINMAP_FAIL)
         public static final int GAINMAP_EXTRACTION_FAILED = 4;
 
-        /** @hide **/
+        /**
+         * The isolated sandbox service used for decoding was unreachable or the remote call failed.
+         *
+         * <p>This error occurs when communication with the sandboxed image decoder service fails,
+         * for example due to process termination or an IPC binder failure. Because communication
+         * with the sandbox process was interrupted, partial decoding is not available for this
+         * error.</p>
+         *
+         * <p>Callers may attempt to retry the decode request (creating a new {@link ImageDecoder}
+         * instance), as the sandbox service will be re-bound or restarted on subsequent
+         * attempts.</p>
+         */
+        @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+        public static final int SANDBOX_UNREACHABLE = 5;
+
+        @Hide
         @Retention(SOURCE)
         @IntDef(value = { SOURCE_EXCEPTION, SOURCE_INCOMPLETE, SOURCE_MALFORMED_DATA,
-                GAINMAP_EXTRACTION_FAILED },
-                prefix = {"SOURCE_"})
+                GAINMAP_EXTRACTION_FAILED, SANDBOX_UNREACHABLE })
         public @interface Error {};
 
         @Error final int mError;
@@ -801,6 +1192,10 @@ public final class ImageDecoder implements AutoCloseable {
                     return "Input was incomplete.";
                 case SOURCE_MALFORMED_DATA:
                     return "Input contained an error.";
+                case GAINMAP_EXTRACTION_FAILED:
+                    return "Failed to extract gainmap.";
+                case SANDBOX_UNREACHABLE:
+                    return "Could not reach image decoder sandbox.";
                 default:
                     return "";
             }
@@ -845,8 +1240,21 @@ public final class ImageDecoder implements AutoCloseable {
     private final int     mWidth;
     private final int     mHeight;
     private final boolean mAnimated;
-    private final boolean mIsNinePatch;
+    private final String  mMimeType;
+    private final ColorSpace mDefaultColorSpace;
 
+    @Nullable
+    private byte[]  mNinePatchChunk = null;
+    @Nullable
+    private Rect    mPadding = null;
+    @Nullable
+    private Rect    mOpticalInsets = null;
+    @Nullable
+    private Rect    mOutlineInsets = null;
+
+    private float      mOutlineRadius;
+    private int        mOutlineAlpha;
+    private boolean    mIsNinePatch;
     private int        mDesiredWidth;
     private int        mDesiredHeight;
     private int        mAllocator = ALLOCATOR_DEFAULT;
@@ -871,13 +1279,25 @@ public final class ImageDecoder implements AutoCloseable {
     private final AtomicBoolean mClosed = new AtomicBoolean();
     private final CloseGuard    mCloseGuard = CloseGuard.get();
 
+    private static final Object sSandboxLock = new Object();
+    @GuardedBy("sSandboxLock")
+    private static IImageDecoderService sSandboxService = null;
+    @GuardedBy("sSandboxLock")
+    private static boolean sSandboxEnabled = false;
+    @GuardedBy("sSandboxLock")
+    private static boolean sForceUntrusted = false;
+
+    private ParcelFileDescriptor mPfd = null;
+    private IImageDecoder mRemoteDecoder = null;
+
     /**
      * Private constructor called by JNI. {@link #close} must be
      * called after decoding to delete native resources.
      */
     @SuppressWarnings("unused")
     private ImageDecoder(long nativePtr, int width, int height,
-            boolean animated, boolean isNinePatch) {
+            boolean animated, boolean isNinePatch, String mimeType,
+            ColorSpace defaultColorSpace, @Nullable Rect padding) {
         mNativePtr = nativePtr;
         mWidth = width;
         mHeight = height;
@@ -885,6 +1305,34 @@ public final class ImageDecoder implements AutoCloseable {
         mDesiredHeight = height;
         mAnimated = animated;
         mIsNinePatch = isNinePatch;
+        mMimeType = mimeType;
+        mDefaultColorSpace = defaultColorSpace;
+        mPadding = padding;
+        mCloseGuard.open("close");
+    }
+
+    private ImageDecoder(ParcelFileDescriptor pfd, IImageDecoder handle, int width, int height,
+                         boolean animated, String mimeType, ColorSpace defaultColorSpace,
+                         @Nullable NinePatchInfo ninePatchInfo) {
+        mPfd = pfd;
+        mRemoteDecoder = handle;
+        mWidth = width;
+        mHeight = height;
+        mDesiredWidth = width;
+        mDesiredHeight = height;
+        mAnimated = animated;
+        mMimeType = mimeType;
+        mDefaultColorSpace = defaultColorSpace;
+
+        if (ninePatchInfo != null) {
+            mIsNinePatch = true;
+            mNinePatchChunk = ninePatchInfo.ninePatchChunk;
+            mPadding = toGraphicsRect(ninePatchInfo.padding);
+            mOpticalInsets = toGraphicsRect(ninePatchInfo.opticalInsets);
+            mOutlineInsets = toGraphicsRect(ninePatchInfo.outlineInsets);
+            mOutlineRadius = ninePatchInfo.outlineRadius;
+            mOutlineAlpha = ninePatchInfo.outlineAlpha;
+        }
         mCloseGuard.open("close");
     }
 
@@ -983,9 +1431,8 @@ public final class ImageDecoder implements AutoCloseable {
 
     /**
      * Provide Resources for density scaling.
-     *
-     * @hide
      */
+    @Hide
     @AnyThread
     @NonNull
     public static Source createSource(@NonNull ContentResolver cr,
@@ -1084,9 +1531,8 @@ public final class ImageDecoder implements AutoCloseable {
      * Internal API used to generate bitmaps for use by Drawables (i.e. BitmapDrawable)
      *
      * <p>Unlike other Sources, this one cannot be reused.</p>
-     *
-     * @hide
      */
+    @Hide
     @AnyThread
     @NonNull
     public static Source createSource(Resources res, @NonNull InputStream is) {
@@ -1097,8 +1543,6 @@ public final class ImageDecoder implements AutoCloseable {
      * Internal API used to generate bitmaps for use by Drawables (i.e. BitmapDrawable)
      *
      * <p>Unlike other Sources, this one cannot be reused.</p>
-     *
-     * @hide
      */
     @AnyThread
     @TestApi
@@ -1165,11 +1609,28 @@ public final class ImageDecoder implements AutoCloseable {
             throw new IllegalArgumentException("sampleSize must be positive! "
                     + "provided " + sampleSize);
         }
-        if (mNativePtr == 0) {
+
+        if (mNativePtr == 0 && mRemoteDecoder == null) {
             throw new IllegalStateException("ImageDecoder is closed!");
         }
 
-        return nGetSampledSize(mNativePtr, sampleSize);
+        if (mRemoteDecoder != null) {
+            try {
+                android.gui.Size size = mRemoteDecoder.getSampledSize(sampleSize);
+                return new Size(size.width, size.height);
+            } catch (RemoteException e) {
+                // the existing public api doesn't throw a checked exception on setTargetSampleSize
+                // let's just throw a runtime exception. user can handle this case if they'd like
+                // to. otherwise, they will receive the checked exception when they attempt to do
+                // the decode as the mRemoteDecoder will be invalid at decode time as well
+                throw new RuntimeException("Sandbox service unreachble", e);
+            }
+        }
+        try {
+            return nGetSampledSize(mNativePtr, sampleSize);
+        } finally {
+            reachabilityFence(mInputStream);
+        }
     }
 
     // Modifiers
@@ -1307,7 +1768,7 @@ public final class ImageDecoder implements AutoCloseable {
      */
     public static final int ALLOCATOR_HARDWARE = 3;
 
-    /** @hide **/
+    @Hide
     @Retention(SOURCE)
     @IntDef(value = { ALLOCATOR_DEFAULT, ALLOCATOR_SOFTWARE,
               ALLOCATOR_SHARED_MEMORY, ALLOCATOR_HARDWARE },
@@ -1482,11 +1943,10 @@ public final class ImageDecoder implements AutoCloseable {
      *
      *  <p>Like all setters on ImageDecoder, this must be called inside
      *  {@link OnHeaderDecodedListener#onHeaderDecoded onHeaderDecoded}.</p>
-     *
-     *  @hide
      *  Must be public for access from android.graphics.drawable,
      *  but must not be called from outside the UI module.
      */
+    @Hide
     public void setOutPaddingRect(@NonNull Rect outPadding) {
         mOutPaddingRect = outPadding;
     }
@@ -1543,7 +2003,7 @@ public final class ImageDecoder implements AutoCloseable {
      */
     public static final int MEMORY_POLICY_DEFAULT  = 1;
 
-    /** @hide **/
+    @Hide
     @Retention(SOURCE)
     @IntDef(value = { MEMORY_POLICY_DEFAULT, MEMORY_POLICY_LOW_RAM },
               prefix = {"MEMORY_POLICY_"})
@@ -1648,21 +2108,32 @@ public final class ImageDecoder implements AutoCloseable {
         if (!mClosed.compareAndSet(false, true)) {
             return;
         }
-        nClose(mNativePtr);
+
+        if (mNativePtr != 0) {
+            try {
+                nClose(mNativePtr);
+            } finally {
+                reachabilityFence(mInputStream);
+            }
+        }
         mNativePtr = 0;
+
+        mRemoteDecoder = null;
+        IoUtils.closeQuietly(mPfd);
 
         if (mOwnsInputStream) {
             IoUtils.closeQuietly(mInputStream);
         }
         IoUtils.closeQuietly(mAssetFd);
 
+        mPfd = null;
         mInputStream = null;
         mAssetFd = null;
         mTempStorage = null;
     }
 
     private void checkState(boolean animated) {
-        if (mNativePtr == 0) {
+        if (mNativePtr == 0 && mRemoteDecoder == null) {
             throw new IllegalStateException("Cannot use closed ImageDecoder!");
         }
 
@@ -1712,15 +2183,188 @@ public final class ImageDecoder implements AutoCloseable {
         return mDesiredColorSpace.getNativeInstance();
     }
 
+    // these must stay in sync with ImageDecoderCommon.h DecodeOptions
+    private static class DecodeOptions {
+        public static final int NONE = 0;
+        public static final int ALPHA_MASK = 1 << 0;
+        public static final int EXTENDED = 1 << 1;
+        public static final int PREFER_RAM_OVER_QUALITY = 1 << 2;
+        public static final int HAS_POST_PROCESS = 1 << 3;
+        public static final int MUTABLE_REQUIRED = 1 << 4;
+        public static final int UNPREMULTIPLIED_REQUIRED = 1 << 5;
+        public static final int NO_FP16_HARDWARE = 1 << 6;
+    }
+
+    @NonNull
+    private Bitmap decodeBitmapLocal() throws IOException {
+        checkState(false);
+        int flags = DecodeOptions.NONE;
+        if (mDecodeAsAlphaMask) {
+            flags |= DecodeOptions.ALPHA_MASK;
+        }
+        boolean extended = checkForExtended();
+        if (extended) {
+            flags |= DecodeOptions.EXTENDED;
+        }
+        if (mConserveMemory) {
+            flags |= DecodeOptions.PREFER_RAM_OVER_QUALITY;
+        }
+        if (mPostProcessor != null) {
+            flags |= DecodeOptions.HAS_POST_PROCESS;
+        }
+        if (mMutable) {
+            flags |= DecodeOptions.MUTABLE_REQUIRED;
+        }
+        if (mUnpremultipliedRequired) {
+            flags |= DecodeOptions.UNPREMULTIPLIED_REQUIRED;
+        }
+
+        /* it can be a bit expensive to check for fp16 support so only check if there is a chance
+         * we might need it
+         */
+        if (extended && !mMutable
+                && (mAllocator == ALLOCATOR_DEFAULT || mAllocator == ALLOCATOR_HARDWARE)
+                && !nHasFP16Support()) {
+            flags |= DecodeOptions.NO_FP16_HARDWARE;
+        }
+
+        try {
+            return nDecodeBitmap(mNativePtr, this, mDesiredWidth, mDesiredHeight,
+                    mCropRect, mAllocator, flags, getColorSpacePtr(), mAllocationLimit);
+        } finally {
+            reachabilityFence(mInputStream);
+        }
+    }
+
+    @NonNull
+    private Bitmap decodeBitmapSandbox() throws IOException {
+        IImageDecoderService service = getSandboxServiceOrWait();
+
+        byte[] colorSpaceData = null;
+        if (mDesiredColorSpace != null) {
+            colorSpaceData = nSerializeColorSpace(mDesiredColorSpace.getNativeInstance());
+        }
+
+        DecodedBitmap result = null;
+        try {
+            int flags = DecodeOptions.NONE;
+            if (mDecodeAsAlphaMask) {
+                flags |= DecodeOptions.ALPHA_MASK;
+            }
+            boolean extended = checkForExtended();
+            if (extended) {
+                flags |= DecodeOptions.EXTENDED;
+            }
+            if (mConserveMemory) {
+                flags |= DecodeOptions.PREFER_RAM_OVER_QUALITY;
+            }
+            if (mPostProcessor != null) {
+                flags |= DecodeOptions.HAS_POST_PROCESS;
+            }
+            if (mMutable) {
+                flags |= DecodeOptions.MUTABLE_REQUIRED;
+            }
+            if (mUnpremultipliedRequired) {
+                flags |= DecodeOptions.UNPREMULTIPLIED_REQUIRED;
+            }
+            /* it can be a bit expensive to check for fp16 support so only check if there is a
+             * chance we might need it
+             */
+            if (extended && !mMutable
+                    && (mAllocator == ALLOCATOR_DEFAULT || mAllocator == ALLOCATOR_HARDWARE)
+                    && !nHasFP16Support()) {
+                flags |= DecodeOptions.NO_FP16_HARDWARE;
+            }
+
+            android.gui.ARect cropRectAidl = null;
+            if (mCropRect != null) {
+                cropRectAidl = new android.gui.ARect();
+                cropRectAidl.left = mCropRect.left;
+                cropRectAidl.top = mCropRect.top;
+                cropRectAidl.right = mCropRect.right;
+                cropRectAidl.bottom = mCropRect.bottom;
+            }
+            result = mRemoteDecoder.decodeBitmap(mDesiredWidth, mDesiredHeight, cropRectAidl,
+                                                 mAllocator, flags, colorSpaceData,
+                                                 mAllocationLimit);
+        } catch (ServiceSpecificException e) {
+            SandboxError.throwException(e, mSource);
+        } catch (RemoteException e) {
+            throw new DecodeException(DecodeException.SANDBOX_UNREACHABLE,
+                    e.getMessage(), null, mSource);
+        }
+
+        if (result.ashmemPfd == null) {
+            throw new IOException("Sandbox returned empty bitmap");
+        }
+
+        try {
+            boolean createMutable = mMutable || mPostProcessor != null;
+            Bitmap bm = createBitmapFromDecoded(result, createMutable);
+
+            if (result.onPartialImageError != 0) {
+                onPartialImage(result.onPartialImageError, null);
+            }
+
+            if (mPostProcessor != null) {
+                Canvas canvas = new Canvas(bm);
+                if (canvas == null) {
+                    throw new OutOfMemoryError("Failed to create Java Canvas for PostProcess!");
+                }
+                int pixelFormat = mPostProcessor.onPostProcess(canvas);
+                switch (pixelFormat) {
+                    case PixelFormat.UNKNOWN:
+                        break;
+                    case PixelFormat.TRANSLUCENT:
+                        bm.setHasAlpha(true);
+                        bm.setPremultiplied(true);
+                        break;
+                    case PixelFormat.OPAQUE:
+                        bm.setHasAlpha(false);
+                        break;
+                    default:
+                        throw new IllegalArgumentException("invalid return from postProcess: "
+                                                            + pixelFormat);
+                }
+            }
+
+            if (nIsHardwareConfigAllowed(result.colorType, mAllocator, mMutable)) {
+                Bitmap hwBitmap = nCreateHardwareBitmap(bm, bm.getNinePatchChunk(),
+                                                        bm.getNinePatchInsets());
+                if (hwBitmap != null) {
+                    bm.recycle();
+                    bm = hwBitmap;
+                } else if (mAllocator == ALLOCATOR_HARDWARE) {
+                    throw new IOException("Failed to create hardware Bitmap!");
+                }
+            } else if (!mMutable) {
+                // Seal the memory if it's still ashmem
+                bm.setImmutable();
+                nSeal(result.ashmemPfd.getFd());
+            }
+            return bm;
+        } finally {
+            if (result.ashmemPfd != null) {
+                IoUtils.closeQuietly(result.ashmemPfd);
+            }
+            if (result.gainmap != null && result.gainmap.ashmemPfd != null) {
+                IoUtils.closeQuietly(result.gainmap.ashmemPfd);
+            }
+        }
+    }
+
+    private static native Bitmap nCreateHardwareBitmap(Bitmap bitmap, byte[] ninePatchChunk,
+                                                        NinePatch.InsetStruct insetStruct);
+
     @WorkerThread
     @NonNull
     private Bitmap decodeBitmapInternal() throws IOException {
         checkState(false);
-        return nDecodeBitmap(mNativePtr, this, mPostProcessor != null,
-                mDesiredWidth, mDesiredHeight, mCropRect,
-                mMutable, mAllocator, mUnpremultipliedRequired,
-                mConserveMemory, mDecodeAsAlphaMask, getColorSpacePtr(),
-                checkForExtended(), mAllocationLimit);
+        if (mRemoteDecoder != null) {
+            return decodeBitmapSandbox();
+        } else {
+            return decodeBitmapLocal();
+        }
     }
 
     private static OnHeaderDecodedListener sDefaultProcessListener = null;
@@ -1743,7 +2387,6 @@ public final class ImageDecoder implements AutoCloseable {
      * {@link #setDefaultProcessListener(OnHeaderDecodedListener)} to be skipped on that thread.
      * The listener passed to {@link #decodeDrawable} will always run.
      */
-    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_DEFAULT_LISTENER)
     public static void setDefaultThreadListener(@Nullable OnHeaderDecodedListener listener) {
         sDefaultThreadListener.set(listener);
     }
@@ -1752,7 +2395,6 @@ public final class ImageDecoder implements AutoCloseable {
      * Return the thread-level default {@link OnHeaderDecodedListener}.
      */
     @Nullable
-    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_DEFAULT_LISTENER)
     public static OnHeaderDecodedListener getDefaultThreadListener() {
         return sDefaultThreadListener.get();
     }
@@ -1771,7 +2413,6 @@ public final class ImageDecoder implements AutoCloseable {
      * default to be skipped on that thread. The listener passed to {@link #decodeDrawable} will
      * always run.
      */
-    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_DEFAULT_LISTENER)
     public static void setDefaultProcessListener(@Nullable OnHeaderDecodedListener listener) {
         synchronized (sListenerLock) {
             sDefaultProcessListener = listener;
@@ -1782,7 +2423,6 @@ public final class ImageDecoder implements AutoCloseable {
      * Return the process-level default {@link OnHeaderDecodedListener}.
      */
     @Nullable
-    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_DEFAULT_LISTENER)
     public static OnHeaderDecodedListener getDefaultProcessListener() {
         synchronized (sListenerLock) {
             return sDefaultProcessListener;
@@ -1792,13 +2432,8 @@ public final class ImageDecoder implements AutoCloseable {
     private void callHeaderDecoded(@Nullable OnHeaderDecodedListener listener,
             @NonNull Source src) {
 
-        OnHeaderDecodedListener threadListener = null;
-        OnHeaderDecodedListener processListener = null;
-
-        if (Flags.imageDecoderDefaultListener()) {
-            threadListener = getDefaultThreadListener();
-            processListener = getDefaultProcessListener();
-        }
+        OnHeaderDecodedListener threadListener = getDefaultThreadListener();
+        OnHeaderDecodedListener processListener = getDefaultProcessListener();
 
         if (listener != null || threadListener != null || processListener != null) {
             ImageInfo info =
@@ -1829,8 +2464,8 @@ public final class ImageDecoder implements AutoCloseable {
      * @return ImageInfo describing the image.
      * @throws IOException if {@code src} is not found, is an unsupported format, or cannot be
      *     decoded for any reason.
-     * @hide
      */
+    @Hide
     @WorkerThread
     @NonNull
     public static ImageInfo decodeHeader(@NonNull Source src) throws IOException {
@@ -1876,6 +2511,7 @@ public final class ImageDecoder implements AutoCloseable {
     private static Drawable decodeDrawableImpl(@NonNull Source src,
             @Nullable OnHeaderDecodedListener listener) throws IOException {
         Trace.traceBegin(Trace.TRACE_TAG_RESOURCES, "ImageDecoder#decodeDrawable");
+        src.setTrustedImmutable();
         try (ImageDecoder decoder = src.createImageDecoder(true /*preferAnimation*/)) {
             decoder.mSource = src;
             decoder.callHeaderDecoded(listener, src);
@@ -1924,7 +2560,11 @@ public final class ImageDecoder implements AutoCloseable {
                     if (padding == null) {
                         padding = new Rect();
                     }
-                    nGetPadding(decoder.mNativePtr, padding);
+                    if (decoder.mPadding != null) {
+                        padding.set(decoder.mPadding);
+                    } else {
+                        padding.set(new Rect(-1, -1, -1, -1));
+                    }
                     return new NinePatchDrawable(res, bm, np, padding,
                             opticalInsets, null);
                 }
@@ -1984,6 +2624,7 @@ public final class ImageDecoder implements AutoCloseable {
     private static Bitmap decodeBitmapImpl(@NonNull Source src,
             @Nullable OnHeaderDecodedListener listener) throws IOException {
         Trace.traceBegin(Trace.TRACE_TAG_RESOURCES, "ImageDecoder#decodeBitmap");
+        src.setTrustedImmutable();
         try (ImageDecoder decoder = src.createImageDecoder(false /*preferAnimation*/)) {
             decoder.mSource = src;
             decoder.callHeaderDecoded(listener, src);
@@ -1998,7 +2639,11 @@ public final class ImageDecoder implements AutoCloseable {
                 if (padding != null) {
                     byte[] np = bm.getNinePatchChunk();
                     if (np != null && NinePatch.isNinePatchChunk(np)) {
-                        nGetPadding(decoder.mNativePtr, padding);
+                        if (decoder.mPadding != null) {
+                            padding.set(decoder.mPadding);
+                        } else {
+                            padding.set(new Rect(-1, -1, -1, -1));
+                        }
                     }
                 }
                 return bm;
@@ -2084,12 +2729,12 @@ public final class ImageDecoder implements AutoCloseable {
 
     @NonNull
     private String getMimeType() {
-        return nGetMimeType(mNativePtr);
+        return mMimeType;
     }
 
     @Nullable
     private ColorSpace getColorSpace() {
-        return nGetColorSpace(mNativePtr);
+        return mDefaultColorSpace;
     }
 
     /**
@@ -2133,71 +2778,272 @@ public final class ImageDecoder implements AutoCloseable {
         }
     }
 
-    private static boolean sIsP010SupportedForAV1 = false;
-    private static boolean sIsP010SupportedForHEVC = false;
-    private static boolean sIsP010SupportedFlagsInitialized = false;
-    private static final Object sIsP010SupportedLock = new Object();
-
     /**
      * Checks if the device supports decoding 10-bit AV1.
      */
     @SuppressWarnings("AndroidFrameworkCompatChange")  // This is not an app-visible API.
     @RavenwoodIgnore(blockedBy = MediaCodecList.class)
     private static boolean isP010SupportedForAV1() {
-        synchronized (sIsP010SupportedLock) {
-            if (sIsP010SupportedFlagsInitialized) {
-                return sIsP010SupportedForAV1;
-            }
-            checkP010SupportforAV1HEVC();
-            return sIsP010SupportedForAV1;
+        return nIsP010SupportedForAV1();
+    }
+
+    private static native boolean nIsP010SupportedForAV1();
+
+    /**
+     * Spawn a new sandboxed process for image decoding.
+     *
+     * Each process that enables sandboxing will spawn its own isolated process to use to perform
+     * image decoding.
+     *
+     * Disabling the sandbox once it was created will not destroy the sandbox service, it will
+     * only prevent future decode requests from routing to the sandbox. Re-enabling the sandbox
+     * will resume routing to the sandbox.
+     *
+     * Note: trusted assets bypass the sandboxing even when sandboxing is enabled, see
+     * {@link #setTrusted} for more details.
+     *
+     * @throws IOException if the sandbox service could not be enabled when requested.
+     */
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    public static void setSandboxEnabled(boolean enabled) throws IOException {
+        if (enabled) {
+            enableSandboxing();
+        } else {
+            disableSandboxing();
         }
     }
 
-    /**
-     * Checks if the device supports decoding 10-bit HEVC.
-     * This method is called by JNI.
-     */
-    @SuppressWarnings("unused")
-    @RavenwoodIgnore(blockedBy = MediaCodecList.class)
-    private static boolean isP010SupportedForHEVC() {
-        synchronized (sIsP010SupportedLock) {
-            if (sIsP010SupportedFlagsInitialized) {
-                return sIsP010SupportedForHEVC;
-            }
-            checkP010SupportforAV1HEVC();
-            return sIsP010SupportedForHEVC;
-        }
-    }
+    private static void enableSandboxing() throws IOException {
+        synchronized (sSandboxLock) {
+            if (sSandboxEnabled) return;
 
-    /**
-     * Checks if the device supports decoding 10-bit for the given mime type.
-     */
-    private static void checkP010SupportforAV1HEVC() {
-        MediaCodecList codecList = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-        for (MediaCodecInfo mediaCodecInfo : codecList.getCodecInfos()) {
-            if (mediaCodecInfo.isEncoder()) {
-                continue;
+            android.app.Application app = android.app.ActivityThread.currentApplication();
+            if (app == null) {
+                throw new IllegalStateException(
+                        "Failed to enable sandboxing: current application is null");
             }
-            for (String mediaType : mediaCodecInfo.getSupportedTypes()) {
-                if (mediaType.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_AV1)
-                        || mediaType.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_HEVC)) {
-                    MediaCodecInfo.CodecCapabilities codecCapabilities =
-                        mediaCodecInfo.getCapabilitiesForType(mediaType);
-                    for (int i = 0; i < codecCapabilities.colorFormats.length; ++i) {
-                        if (codecCapabilities.colorFormats[i]
-                            == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUVP010) {
-                            if (mediaType.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_AV1)) {
-                                sIsP010SupportedForAV1 = true;
-                            } else {
-                                sIsP010SupportedForHEVC = true;
-                            }
+            android.content.Context context = app.getApplicationContext();
+
+            android.content.Intent intent = new android.content.Intent();
+            intent.setComponent(new android.content.ComponentName("android",
+                                                    "android.graphics.ImageDecoderSandboxService"));
+
+            android.content.ServiceConnection conn = new android.content.ServiceConnection() {
+                @Override
+                public void onServiceConnected(android.content.ComponentName name,
+                                                android.os.IBinder service) {
+                    synchronized (sSandboxLock) {
+                        sSandboxService = IImageDecoderService.Stub.asInterface(service);
+                        try {
+                            // this often catches a dead service sooner than onServiceDisconnected
+                            service.linkToDeath(new android.os.IBinder.DeathRecipient() {
+                                @Override
+                                public void binderDied() {
+                                    synchronized (sSandboxLock) {
+                                        sSandboxService = null;
+                                    }
+                                }
+                            }, 0);
+                        } catch (RemoteException e) {
+                            sSandboxService = null;
                         }
+                        sSandboxLock.notifyAll();
                     }
                 }
+
+                @Override
+                public void onServiceDisconnected(android.content.ComponentName name) {
+                    synchronized (sSandboxLock) {
+                        sSandboxService = null;
+                    }
+                }
+            };
+
+            if (!context.bindService(intent, conn,
+                    android.content.Context.BIND_AUTO_CREATE
+                    | android.content.Context.BIND_IMPORTANT
+                    | android.content.Context.BIND_EXTERNAL_SERVICE)) {
+                sSandboxLock.notifyAll();
+                throw new IOException("Failed to bind to ImageDecoderSandboxService!");
+            }
+            sSandboxEnabled = true;
+        }
+    }
+
+    private static void disableSandboxing() {
+        synchronized (sSandboxLock) {
+            sSandboxEnabled = false;
+            sSandboxLock.notifyAll();
+        }
+    }
+
+    /**
+     * Return whether sandboxed decoding is enabled for this process.
+     */
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    public static boolean isSandboxEnabled() {
+        synchronized (sSandboxLock) {
+            return sSandboxEnabled;
+        }
+    }
+
+    private static Boolean sIsSystemApp = null; // null == unknown
+
+    private static boolean isSystemApp() {
+        synchronized (sSandboxLock) {
+            if (sIsSystemApp != null) {
+                return sIsSystemApp;
+            }
+
+            Application app = android.app.ActivityThread.currentApplication();
+            if (app == null) {
+                // leave sandboxing off, leave status UNKNOWN to retry next time
+                return false;
+            }
+            Context context = app.getApplicationContext();
+            if (context == null) {
+                return false;
+            }
+            ApplicationInfo appInfo = context.getApplicationInfo();
+
+            int systemFlags = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+            if ((appInfo.flags & systemFlags) != 0) {
+                sIsSystemApp = true;
+            } else {
+                sIsSystemApp = false;
+            }
+            return sIsSystemApp;
+        }
+    }
+
+
+    private static boolean shouldSandbox(@Nullable Source source) throws IOException {
+        synchronized (sSandboxLock) {
+            if (source != null && source.isTrusted() && !sForceUntrusted) {
+                return false;
+            }
+
+            if (sSandboxEnabled) {
+                return true;
+            }
+
+            // sandboxing is enabled by default for system apps, launch here if not already online
+            if (Flags.imageDecoderSandbox() && isSystemApp()) {
+                enableSandboxing();
+                getSandboxServiceOrWait();
+            }
+            return sSandboxEnabled;
+        }
+    }
+
+    /* Some notes on crash recovery (times collected on a Pixel 8 XL device):
+     *
+     * First service launch takes ~150ms. This will hit the timeout if we cannot connect after
+     * 3 seconds.
+     *
+     * If a crash happens, there are two phases to recovery:
+     *
+     * 1) ~700ms is spent in tombstone collection
+     *  < sSandboxservice marked as null >
+     * 2) actual service reboot only takes ~50ms
+     *
+     * sSandboxService is our handle to the service. When the service is unavailable, we set this
+     * to null so future calls from the Java ImageDecoder know the service is not online. We set
+     * this to null in onServiceDisconnected() - this is when the activity manager
+     * tears down the service. We also set this to null via linkToDeath() - this is triggered by the
+     * binder driver as soon as the remote processes dies. Unfortunately, both of those happen only
+     * after the tombstone collection, which is the bulk of the recovery phase. This means that not
+     * just in-flight calls, but also subsequent calls to the service after a crash will throw an
+     * exception until the tombstone collection is complete. If we were to retry decodes when a
+     * connection failed, we would also end up retrying the decode that crashed which would cause
+     * multiple consecutive crashes so it seems we will just have to deal with this window of
+     * aborts unless we want to add extra complexity to fix this.
+     */
+    @NonNull
+    private static IImageDecoderService getSandboxServiceOrWait() throws IOException {
+        synchronized (sSandboxLock) {
+            if (!sSandboxEnabled) {
+                throw new IllegalStateException("Sandbox disabled, cannot get sandbox service");
+            }
+
+            if (sSandboxService != null && !sSandboxService.asBinder().pingBinder()) {
+                // sSandboxService was a stale binder handle
+                sSandboxService = null;
+            }
+
+            long deadline = System.currentTimeMillis() + 3000;
+            while (sSandboxService == null && sSandboxEnabled) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    break;
+                }
+                try {
+                    sSandboxLock.wait(remaining);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted waiting for ImageDecoder sandbox", e);
+                }
+            }
+
+            if (!sSandboxEnabled) {
+                throw new IllegalStateException("Sandbox disabled, cannot get sandbox service");
+            }
+
+            if (sSandboxService == null) {
+                throw new IOException("Timed out waiting for the sandbox to come online");
+            }
+
+            return sSandboxService;
+        }
+    }
+
+    /**
+     * Pings the sandbox service for connectivity check.
+     */
+    @TestApi
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    public static void pingSandbox() throws IOException {
+        IImageDecoderService service = getSandboxServiceOrWait();
+        try {
+            service.ping();
+        } catch (RemoteException e) {
+            throw new IOException("Failed to ping sandbox service");
+        }
+    }
+
+    /**
+     * Intentionally crashes the sandbox service for testing recovery.
+     */
+    @TestApi
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    public static void crashSandbox() throws IOException {
+        IImageDecoderService service = getSandboxServiceOrWait();
+
+        try {
+            service.crash();
+        } catch (RemoteException e) {
+            // expected
+            return;
+        }
+
+        throw new IllegalStateException("Failed to crash sandbox");
+    }
+
+    /**
+     * Override to force everything through the sandbox for testing
+     */
+    @TestApi
+    @FlaggedApi(Flags.FLAG_IMAGE_DECODER_SANDBOX)
+    public static void setForceUntrusted(boolean untrusted) {
+        synchronized (sSandboxLock) {
+            if (untrusted) {
+                sForceUntrusted = true;
+            } else {
+                sForceUntrusted = false;
             }
         }
-        sIsP010SupportedFlagsInitialized = true;
     }
+
 
     /**
      * Private method called by JNI.
@@ -2237,9 +3083,8 @@ public final class ImageDecoder implements AutoCloseable {
      * image loads.
      *
      * Example: ID#w=300;h=250;dw=150;dh=150;src=Resource{name=@resource}
-     *
-     * @hide
      */
+    @Hide
     private static String describeDecoderForTrace(@NonNull ImageDecoder decoder) {
         StringBuilder builder = new StringBuilder();
         // Source dimensions
@@ -2267,9 +3112,8 @@ public final class ImageDecoder implements AutoCloseable {
      *
      * It significantly eases debugging of slow resource loads on main thread and
      * possible large memory consumers.
-     *
-     * @hide
      */
+    @Hide
     private static final class ImageDecoderSourceTrace implements AutoCloseable {
 
         private final boolean mResourceTracingEnabled;
@@ -2301,19 +3145,150 @@ public final class ImageDecoder implements AutoCloseable {
     private static native ImageDecoder nCreate(FileDescriptor fd, long length,
             boolean preferAnimation, Source src) throws IOException;
     @NonNull
-    private static native Bitmap nDecodeBitmap(long nativePtr,
-            @NonNull ImageDecoder decoder,
-            boolean doPostProcess,
-            int width, int height,
-            @Nullable Rect cropRect, boolean mutable,
-            int allocator, boolean unpremulRequired,
-            boolean conserveMemory, boolean decodeAsAlphaMask,
-            long desiredColorSpace, boolean extended, long allocationLimit)
+    private static native Bitmap nDecodeBitmap(long nativePtr, @NonNull ImageDecoder decoder,
+            int width, int height, @Nullable Rect cropRect, int allocator, int flags,
+            long desiredColorSpace, long allocationLimit)
         throws IOException;
+
+    @NonNull
+    private static native Bitmap nCreateBitmapFromAshmem(int fd, int width, int height,
+            int colorType, int alphaType, long nativeColorSpacePtr, boolean mutable,
+            boolean premultiplied, @Nullable byte[] ninePatchChunk,
+            @Nullable NinePatch.InsetStruct ninePatchInsets);
+
+    private static native ColorSpace nCreateColorSpace(byte[] data, int colorType);
+
+    private static native byte[] nSerializeColorSpace(long nativeColorSpacePtr);
+
     private static native Size nGetSampledSize(long nativePtr,
                                                int sampleSize);
-    private static native void nGetPadding(long nativePtr, @NonNull Rect outRect);
     private static native void nClose(long nativePtr);
-    private static native String nGetMimeType(long nativePtr);
-    private static native ColorSpace nGetColorSpace(long nativePtr);
+    private static native void nSeal(int fd);
+    private static native boolean nIsHardwareConfigAllowed(int colorType, int allocator,
+                                                           boolean mutable);
+    private static native boolean nHasFP16Support();
+
+    private Bitmap createBitmapFromDecoded(DecodedBitmap result, boolean createMutable)
+            throws IOException {
+        long nativeColorSpacePtr = 0;
+        if (result.colorSpaceData != null && result.colorSpaceData.length > 0) {
+            ColorSpace cs = nCreateColorSpace(result.colorSpaceData, result.colorType);
+            if (cs != null) {
+                nativeColorSpacePtr = cs.getNativeInstance();
+            }
+        }
+
+        byte[] ninePatchChunk = null;
+        Rect opticalInsets = null;
+        Rect outlineInsets = null;
+        float outlineRadius = 0;
+        int outlineAlpha = 0;
+        NinePatch.InsetStruct insetStruct = null;
+
+        if (mPostProcessor == null) {
+            ninePatchChunk = mNinePatchChunk;
+            opticalInsets = mOpticalInsets;
+            outlineInsets = mOutlineInsets;
+            outlineRadius = mOutlineRadius;
+            outlineAlpha = mOutlineAlpha;
+
+            if (result.ninePatchInfo != null) {
+                NinePatchInfo npi = result.ninePatchInfo;
+                if (npi.ninePatchChunk != null) {
+                    ninePatchChunk = npi.ninePatchChunk;
+                }
+                opticalInsets = toGraphicsRect(npi.opticalInsets);
+                outlineInsets = toGraphicsRect(npi.outlineInsets);
+                outlineRadius = npi.outlineRadius;
+                outlineAlpha = npi.outlineAlpha;
+            }
+        }
+
+        if (opticalInsets != null || outlineInsets != null) {
+            int optLeft = opticalInsets != null ? opticalInsets.left : 0;
+            int optTop = opticalInsets != null ? opticalInsets.top : 0;
+            int optRight = opticalInsets != null ? opticalInsets.right : 0;
+            int optBottom = opticalInsets != null ? opticalInsets.bottom : 0;
+
+            int outLeft = outlineInsets != null ? outlineInsets.left : 0;
+            int outTop = outlineInsets != null ? outlineInsets.top : 0;
+            int outRight = outlineInsets != null ? outlineInsets.right : 0;
+            int outBottom = outlineInsets != null ? outlineInsets.bottom : 0;
+
+            insetStruct = new NinePatch.InsetStruct(optLeft, optTop, optRight, optBottom,
+                    outLeft, outTop, outRight, outBottom, outlineRadius, outlineAlpha, 1.0f);
+        }
+
+        Bitmap bm = nCreateBitmapFromAshmem(result.ashmemPfd.getFd(),
+                                     result.width, result.height,
+                                     result.colorType, result.alphaType,
+                                     nativeColorSpacePtr, createMutable,
+                                     !mUnpremultipliedRequired,
+                                     ninePatchChunk, insetStruct);
+        if (bm == null) {
+            throw new IOException("Failed to create bitmap from sandbox FD");
+        }
+
+        if (result.gainmap != null && result.gainmap.ashmemPfd != null) {
+            Bitmap gmContents = nCreateBitmapFromAshmem(result.gainmap.ashmemPfd.getFd(),
+                    result.gainmap.width, result.gainmap.height,
+                    result.gainmap.colorType, result.gainmap.alphaType,
+                    0L, false, true, null, null);
+            if (gmContents != null) {
+                if (isValidFloatArray(result.gainmap.gainmapRatioMin, 3)
+                        && isValidFloatArray(result.gainmap.gainmapRatioMax, 3)
+                        && isValidFloatArray(result.gainmap.gainmapGamma, 3)
+                        && isValidFloatArray(result.gainmap.epsilonSdr, 3)
+                        && isValidFloatArray(result.gainmap.epsilonHdr, 3)) {
+                    Gainmap gainmap = new Gainmap(gmContents);
+                    gainmap.setRatioMin(result.gainmap.gainmapRatioMin[0],
+                                            result.gainmap.gainmapRatioMin[1],
+                                            result.gainmap.gainmapRatioMin[2]);
+                    gainmap.setRatioMax(result.gainmap.gainmapRatioMax[0],
+                                            result.gainmap.gainmapRatioMax[1],
+                                            result.gainmap.gainmapRatioMax[2]);
+                    gainmap.setGamma(result.gainmap.gainmapGamma[0],
+                                        result.gainmap.gainmapGamma[1],
+                                        result.gainmap.gainmapGamma[2]);
+                    gainmap.setEpsilonSdr(result.gainmap.epsilonSdr[0],
+                                            result.gainmap.epsilonSdr[1],
+                                            result.gainmap.epsilonSdr[2]);
+                    gainmap.setEpsilonHdr(result.gainmap.epsilonHdr[0],
+                                            result.gainmap.epsilonHdr[1],
+                                            result.gainmap.epsilonHdr[2]);
+                    gainmap.setDisplayRatioForFullHdr(result.gainmap.displayRatioHdr);
+                    gainmap.setMinDisplayRatioForHdrTransition(result.gainmap.displayRatioSdr);
+                    gainmap.setGainmapDirection(result.gainmap.baseImageType);
+                    if (result.gainmap.alternativeColorSpaceData != null
+                            && result.gainmap.alternativeColorSpaceData.length > 0) {
+                        int colorType = result.gainmap.colorType;
+                        // A8 bitmaps don't support colorspaces, but an alternative colorspace is
+                        // still valid for configuring the gainmap math, so use RGBA8888 instead.
+                        if (colorType == 1 /* kAlpha_8_SkColorType */) {
+                            colorType = 4 /* kRGBA_8888_SkColorType */;
+                        }
+                        ColorSpace alternativeCs =
+                            nCreateColorSpace(result.gainmap.alternativeColorSpaceData,
+                                              colorType);
+                        if (alternativeCs != null) {
+                            gainmap.setAlternativeImagePrimaries(alternativeCs);
+                        }
+                    }
+                    bm.setGainmap(gainmap);
+                } else {
+                    onPartialImage(DecodeException.GAINMAP_EXTRACTION_FAILED, null);
+                }
+            }
+        }
+        return bm;
+    }
+
+    private static android.graphics.Rect toGraphicsRect(android.gui.ARect rect) {
+        if (rect == null) return null;
+        return new android.graphics.Rect(rect.left, rect.top, rect.right, rect.bottom);
+    }
+
+    private static boolean isValidFloatArray(@Nullable float[] array, int minLength) {
+        return array != null && array.length >= minLength;
+    }
 }

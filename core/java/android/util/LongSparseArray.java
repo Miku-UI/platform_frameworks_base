@@ -16,8 +16,12 @@
 
 package android.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
+import android.annotation.SuppressLint;
 import android.os.Parcel;
+import android.util.function.LongObjFunction;
 
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.GrowingArrayUtils;
@@ -147,7 +151,7 @@ public class LongSparseArray<E> implements Cloneable {
         delete(key);
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("unchecked")
     public void removeIf(@NonNull LongObjPredicate<? super E> filter) {
         Objects.requireNonNull(filter);
@@ -213,8 +217,8 @@ public class LongSparseArray<E> implements Cloneable {
      * @param key The key for which to search the array.
      * @return The smallest {@code index} for which {@code (keyAt(index) >= key)} is
      * {@code true}, or {@link #size() size} if no such {@code index} exists.
-     * @hide
      */
+    @Hide
     public int firstIndexOnOrAfter(long key) {
         if (mGarbage) {
             gc();
@@ -229,8 +233,8 @@ public class LongSparseArray<E> implements Cloneable {
      * @param key The key for which to search the array.
      * @return The largest {@code index} for which {@code (keyAt(index) <= key)} is
      * {@code true}, or {@code -1} if no such {@code index} exists.
-     * @hide
      */
+    @Hide
     public int lastIndexOnOrBefore(long key) {
         final int index = firstIndexOnOrAfter(key);
 
@@ -270,6 +274,65 @@ public class LongSparseArray<E> implements Cloneable {
             mValues = GrowingArrayUtils.insert(mValues, mSize, i, value);
             mSize++;
         }
+    }
+
+    /**
+     * Attempts to compute a new mapped value for the specified key based on its current mapping (or
+     * null if there is no current mapping). If the function returns null, the mapping is removed
+     * (or remains absent if initially absent).
+     *
+     * @param key The key to compute the value for.
+     * @param function The function to compute the new value.
+     * @return The new mapped value, or null if none.
+     */
+    @SuppressLint("UnflaggedApi")
+    @Nullable
+    public E compute(long key, @NonNull LongObjFunction<? super E, ? extends E> function) {
+        int i = ContainerHelpers.binarySearch(mKeys, mSize, key);
+
+        // If the key already exists, override with the new mapped value if it's not null, otherwise
+        // mark it as deleted.
+        if (i >= 0) {
+            E oldValue = mValues[i] == DELETED ? null : (E) mValues[i];
+            E newValue = function.apply(key, oldValue);
+            if (newValue == null) {
+                mValues[i] = DELETED;
+                mGarbage = true;
+            } else {
+                mValues[i] = newValue;
+            }
+            return newValue;
+        }
+
+        // If the new mapped value is null, no insertion is needed.
+        E value = function.apply(key, null);
+        if (value == null) {
+            return null;
+        }
+
+        // Get the index of the insertion point.
+        i = ~i;
+
+        // If the insertion point is marked as deleted, override it with the new mapped value.
+        if (i < mSize && mValues[i] == DELETED) {
+            mKeys[i] = key;
+            mValues[i] = value;
+            return value;
+        }
+
+        if (mGarbage && mSize >= mKeys.length) {
+            int preGcSize = mSize;
+            gc();
+            // Search again because indices have changed.
+            if (mSize < preGcSize) {
+                i = ~ContainerHelpers.binarySearch(mKeys, mSize, key);
+            }
+        }
+        mKeys = GrowingArrayUtils.insert(mKeys, mSize, i, key);
+        mValues = GrowingArrayUtils.insert(mValues, mSize, i, value);
+        mSize++;
+
+        return value;
     }
 
     /**
@@ -385,6 +448,8 @@ public class LongSparseArray<E> implements Cloneable {
      * Beware that this is a linear search, unlike lookups by key,
      * and that multiple keys can map to the same value and this will
      * find only one of them.
+     * <p>Note also that unlike most collections' {@code indexOf} methods,
+     * this method compares values using {@code ==} rather than {@code equals}.
      */
     public int indexOfValue(E value) {
         if (mGarbage) {
@@ -407,8 +472,8 @@ public class LongSparseArray<E> implements Cloneable {
      * and that multiple keys can map to the same value and this will
      * find only one of them.
      * <p>Note also that this method uses {@code equals} unlike {@code indexOfValue}.
-     * @hide
      */
+    @Hide
     public int indexOfValueByValue(E value) {
         if (mGarbage) {
             gc();
@@ -495,9 +560,7 @@ public class LongSparseArray<E> implements Cloneable {
         return buffer.toString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class StringParcelling implements
             com.android.internal.util.Parcelling<LongSparseArray<String>> {
         @Override

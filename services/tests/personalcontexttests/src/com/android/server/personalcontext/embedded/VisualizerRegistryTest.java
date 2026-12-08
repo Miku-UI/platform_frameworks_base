@@ -16,14 +16,13 @@
 
 package com.android.server.personalcontext.embedded;
 
-import static com.android.server.personalcontext.util.InsightUtils.fakePublishInsight;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,7 +40,7 @@ import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.insight.BundleInsight;
-import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.ContextInsight;
 
 import androidx.annotation.Nullable;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -92,16 +91,11 @@ public class VisualizerRegistryTest {
     private final TestInjector mTestInjector = new TestInjector();
 
     private class TestInjector implements VisualizerRegistry.Injector {
-        private PackageMonitor mMonitor;
         private final Map<ComponentName, VisualizerConnection> mInstalledServices = new HashMap<>();
 
         public void addInstalledService(
                 ComponentName componentName, VisualizerConnection connection) {
             mInstalledServices.put(componentName, connection);
-        }
-
-        public PackageMonitor getPackageMonitor() {
-            return mMonitor;
         }
 
         @Override
@@ -122,12 +116,10 @@ public class VisualizerRegistryTest {
 
         @Override
         public void registerPackageMonitor(PackageMonitor monitor) {
-            mMonitor = monitor;
         }
 
         @Override
         public void unregisterPackageMonitor(PackageMonitor monitor) {
-            mMonitor = null;
         }
 
         @Override
@@ -169,7 +161,7 @@ public class VisualizerRegistryTest {
         final ComponentName componentName =
                 new ComponentName(VISUALIZER_PACKAGE_NAME, VISUALIZER_SERVICE_NAME);
         mTestInjector.addInstalledService(componentName, mVisualizerConnection);
-        mTestInjector.getPackageMonitor().onPackageAdded(VISUALIZER_PACKAGE_NAME, 0);
+        mVisualizerRegistry.getPackageMonitor().onPackageAdded(VISUALIZER_PACKAGE_NAME, 0);
         assertThat(mVisualizerRegistry.isEmpty()).isFalse();
     }
 
@@ -181,15 +173,14 @@ public class VisualizerRegistryTest {
         mVisualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
         assertThat(mVisualizerRegistry.isEmpty()).isFalse();
 
-        mTestInjector.getPackageMonitor().onPackageRemoved(VISUALIZER_PACKAGE_NAME, 0);
+        mVisualizerRegistry.getPackageMonitor().onPackageRemoved(VISUALIZER_PACKAGE_NAME, 0);
         assertThat(mVisualizerRegistry.isEmpty()).isTrue();
         verify(mVisualizerConnection).onUnregistered();
     }
 
     @Test
     public void testCreateVisualizationForClient() {
-        final PublishedContextInsight insight =
-                fakePublishInsight(new BundleInsight.Builder().build());
+        final ContextInsight insight = new BundleInsight.Builder().build();
         final RenderToken renderToken = new RenderToken(UUID.randomUUID(), null);
 
         final ComponentName componentName =
@@ -206,38 +197,77 @@ public class VisualizerRegistryTest {
         final TestInjector testInjectorSpy = spy(mTestInjector);
         final VisualizerRegistry visualizerRegistry = new VisualizerRegistry(testInjectorSpy);
         visualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
+        visualizerRegistry.stopRegisteringVisualizers();
+
+        // No visualizer services exist at first.
+        assertThat(mVisualizerRegistry.isEmpty()).isTrue();
+
+        // Add a visualizer package.
+        final ComponentName componentName =
+                new ComponentName(VISUALIZER_PACKAGE_NAME, VISUALIZER_SERVICE_NAME);
+        mTestInjector.addInstalledService(componentName, mVisualizerConnection);
+        mVisualizerRegistry.getPackageMonitor().onPackageAdded(VISUALIZER_PACKAGE_NAME, 0);
+
+        // Make sure the registry does not register the visualizer.
+        assertThat(mVisualizerRegistry.isEmpty()).isTrue();
+    }
+
+    @DisableFlags(Flags.FLAG_USE_SHARED_PACKAGE_MONITOR_IN_EMBEDDED_RENDERER)
+    @Test
+    public void testStartRegisteringVisualizers_shareFlagDisabled_registersPackageMonitor() {
+        final TestInjector testInjectorSpy = spy(mTestInjector);
+        final VisualizerRegistry visualizerRegistry = new VisualizerRegistry(testInjectorSpy);
+        visualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
         verify(testInjectorSpy).registerPackageMonitor(any(PackageMonitor.class));
-        visualizerRegistry.stopMonitoringPackagesForVisualizers();
+    }
+
+    @DisableFlags(Flags.FLAG_USE_SHARED_PACKAGE_MONITOR_IN_EMBEDDED_RENDERER)
+    @Test
+    public void testStopRegisteringVisualizers_shareFlagDisabled_unregistersPackageMonitor() {
+        final TestInjector testInjectorSpy = spy(mTestInjector);
+        final VisualizerRegistry visualizerRegistry = new VisualizerRegistry(testInjectorSpy);
+        visualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
+        visualizerRegistry.stopRegisteringVisualizers();
         verify(testInjectorSpy).unregisterPackageMonitor(any(PackageMonitor.class));
+    }
+
+    @EnableFlags(Flags.FLAG_USE_SHARED_PACKAGE_MONITOR_IN_EMBEDDED_RENDERER)
+    @Test
+    public void testStartRegisteringVisualizers_shareFlagEnabled_doesNotRegisterPackageMonitor() {
+        final TestInjector testInjectorSpy = spy(mTestInjector);
+        final VisualizerRegistry visualizerRegistry = new VisualizerRegistry(testInjectorSpy);
+        visualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
+        verify(testInjectorSpy, never()).registerPackageMonitor(any(PackageMonitor.class));
+    }
+
+    @EnableFlags(Flags.FLAG_USE_SHARED_PACKAGE_MONITOR_IN_EMBEDDED_RENDERER)
+    @Test
+    public void testStopRegisteringVisualizers_shareFlagEnabled_doesNotUnregisterPackageMonitor() {
+        final TestInjector testInjectorSpy = spy(mTestInjector);
+        final VisualizerRegistry visualizerRegistry = new VisualizerRegistry(testInjectorSpy);
+        visualizerRegistry.startRegisteringVisualizers(mOnVisualizerDiedCallback);
+        visualizerRegistry.stopRegisteringVisualizers();
+        verify(testInjectorSpy, never()).unregisterPackageMonitor(any(PackageMonitor.class));
     }
 
     private ServiceInfo createServiceInfo(String packageName, String serviceName) {
         final ServiceInfo serviceInfo = new ServiceInfo();
         serviceInfo.packageName = packageName;
         serviceInfo.name = serviceName;
-        serviceInfo.permission = "android.permission.BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE";
         return serviceInfo;
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENFORCE_PERSONAL_CONTEXT_ALLOWLIST_ACCESS_CONTROL)
-    public void testFetchingVisualizerServices_hasPermissionAndAccess() {
-        testFetchingVisualizerServices(true, true);
+    public void testFetchingVisualizerServices_hasAccess() {
+        testFetchingVisualizerServices(true);
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENFORCE_PERSONAL_CONTEXT_ALLOWLIST_ACCESS_CONTROL)
-    public void testFetchingVisualizerServices_serviceLacksPermission() {
-        testFetchingVisualizerServices(false, true);
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ENFORCE_PERSONAL_CONTEXT_ALLOWLIST_ACCESS_CONTROL)
     public void testFetchingVisualizerServices_accessDenied() {
-        testFetchingVisualizerServices(true, false);
+        testFetchingVisualizerServices(false);
     }
 
-    private void testFetchingVisualizerServices(boolean hasPermission, boolean hasAccess) {
+    private void testFetchingVisualizerServices(boolean hasAccess) {
         final Context context = mock(Context.class);
         final PackageManager packageManager = mock(PackageManager.class);
         when(context.getPackageManager()).thenReturn(packageManager);
@@ -245,16 +275,15 @@ public class VisualizerRegistryTest {
         final ResolveInfo resolveInfo = new ResolveInfo();
         resolveInfo.serviceInfo =
                 createServiceInfo(VISUALIZER_PACKAGE_NAME, VISUALIZER_SERVICE_NAME);
-        if (!hasPermission) {
-            resolveInfo.serviceInfo.permission = null;
-        }
+
         when(packageManager.queryIntentServices(any(Intent.class), anyInt()))
                 .thenReturn(List.of(resolveInfo));
 
         when(mOperatingModeProvider.filterAccessFlags(anyInt()))
                 .thenAnswer(invocation -> invocation.getArguments()[0]);
         when(mAccessController.isServiceAllowed(
-                any(), eq(AccessController.ACCESS_REGISTER_VISUALIZER
+                any(), eq(AccessController.ACCESS_REGISTER_VISUALIZER_ALLOWLIST
+                        | AccessController.ACCESS_BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE
                         | AccessController.ACCESS_RECEIVE_INSIGHTS_PERMISSION
                         | AccessController.ACCESS_RECEIVE_INSIGHTS_ALLOWLIST)))
                 .thenReturn(hasAccess);
@@ -264,6 +293,6 @@ public class VisualizerRegistryTest {
                         context, mOperatingModeProvider, mAccessController, Runnable::run);
         final List<ServiceInfo> services =
                 injector.fetchVisualizerServiceInfos(VISUALIZER_PACKAGE_NAME);
-        assertThat(services).hasSize(hasPermission && hasAccess ? 1 : 0);
+        assertThat(services).hasSize(hasAccess ? 1 : 0);
     }
 }

@@ -37,7 +37,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.eq
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 
 @RunWith(JUnit4::class)
 class DeletePackageHelperTest {
@@ -63,15 +66,13 @@ class DeletePackageHelperTest {
 
         mPms = createPackageManagerService()
         doAnswer { false }.`when`(mPms).isPackageDeviceAdmin(any(), any())
-        doAnswer { null }.`when`(mPms).freezePackageForDelete(any(), any(), any(), any(), any())
+        doAnswer { null }.`when`(mPms).freezePackageForDelete(any(), any(), any(), any(),
+            any(), any())
     }
 
     private fun createPackageManagerService(): PackageManagerService {
         val sdkVersion = Build.VERSION_CODES.CUR_DEVELOPMENT
-        val sdkVersionFull = if (android.sdk.Flags.majorMinorVersioningScheme())
-            Build.parseFullVersion(sdkVersion.toString())
-        else
-            0
+        val sdkVersionFull = Build.parseFullVersion(sdkVersion.toString())
         return spy(PackageManagerService(rule.mocks().injector,
             false /*factoryTest*/,
             MockSystem.DEFAULT_VERSION_INFO.fingerprint,
@@ -195,5 +196,17 @@ class DeletePackageHelperTest {
                                           intArrayOf(0), 0, PackageRemovedInfo(), true,
                                           Process.SYSTEM_UID)
         assertFalse(result)
+    }
+
+    @Test
+    fun deletePackage_clearsRegisteredAppStoreTransitionState() {
+        // Verifies that deleting a non-system package triggers clearing the
+        // registered app store transition state for affected users.
+        val dph = DeletePackageHelper(mPms, mock(RemovePackageHelper::class.java),
+            mock(BroadcastHelper::class.java))
+        val result = dph.deletePackageX("a.data.package", 1L, 1, 0, false, 0)
+
+        assertThat(result).isEqualTo(PackageManager.DELETE_SUCCEEDED)
+        verify(mPms).clearRegisteredAppStoreTransitionState(eq("a.data.package"), any())
     }
 }

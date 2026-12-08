@@ -44,13 +44,14 @@ import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
 import static android.util.DisplayMetrics.DENSITY_DEFAULT;
 import static android.view.Surface.ROTATION_90;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doAnswer;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doCallRealMethod;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
+import static com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE;
+import static com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_LANDSCAPE_APP_PADDING;
 import static com.android.internal.policy.DesktopModeLaunchBoundsUtils.centerInScreen;
 import static com.android.internal.policy.SystemBarUtils.getDesktopViewAppHeaderHeightPx;
-import static com.android.server.wm.DesktopModeBoundsCalculator.DESKTOP_MODE_INITIAL_BOUNDS_SCALE;
-import static com.android.server.wm.DesktopModeBoundsCalculator.DESKTOP_MODE_LANDSCAPE_APP_PADDING;
 import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.RESULT_CONTINUE;
 import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.RESULT_DONE;
 import static com.android.server.wm.LaunchParamsController.LaunchParamsModifier.RESULT_SKIP;
@@ -65,6 +66,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -85,14 +87,17 @@ import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.provider.Settings;
 import android.util.Size;
 import android.view.Gravity;
+import android.window.TransitionRequestInfo;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.internal.R;
 import com.android.internal.policy.DesktopModeCompatPolicy;
 import com.android.internal.policy.DesktopModeCompatUtils;
+import com.android.internal.policy.WindowingExemptionsInfo;
 import com.android.window.flags.Flags;
 
 import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
@@ -114,6 +119,7 @@ import java.util.Arrays;
 @SmallTest
 @Presubmit
 @RunWith(WindowTestRunner.class)
+@EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE_MODIFIER_DONE)
 public class DesktopModeLaunchParamsModifierTests extends
         LaunchParamsModifierTestsBase<DesktopModeLaunchParamsModifier> {
     private static final int TEST_USER_ID = 10;
@@ -127,6 +133,7 @@ public class DesktopModeLaunchParamsModifierTests extends
     public TestRule compatChangeRule = new PlatformCompatChangeRule();
 
     public PackageManager mPackageManager = mock(PackageManager.class);
+    private DesktopModeCompatPolicy mDesktopModeCompatPolicy;
     private static final ComponentName LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST = new ComponentName(
             "com.allowlist.package", "");
 
@@ -140,16 +147,19 @@ public class DesktopModeLaunchParamsModifierTests extends
         mResult.reset();
 
         final Context spyContext = spy(mContext);
-        final DesktopModeCompatPolicy desktopModeCompatPolicy =
-                spy(new DesktopModeCompatPolicy(spyContext));
-        mTarget = spy(new DesktopModeLaunchParamsModifier(spyContext, mSupervisor,
-                desktopModeCompatPolicy));
-        doReturn(true).when(mTarget).isEnteringDesktopMode(any(), any(), any(), any());
+        mDesktopModeCompatPolicy = spy(new DesktopModeCompatPolicy(spyContext));
+        mTarget = spy(new DesktopModeLaunchParamsModifier(spyContext, mAtm,
+                mDesktopModeCompatPolicy));
+        doReturn(true).when(mTarget).isEnteringDesktopMode(any(), any(), any(), any(), any());
         doReturn(mPackageManager).when(spyContext).getPackageManager();
-        doReturn(HOME_ACTIVITIES.getPackageName()).when(desktopModeCompatPolicy)
+        doReturn(HOME_ACTIVITIES.getPackageName()).when(mDesktopModeCompatPolicy)
                 .getDefaultHomePackage(anyInt());
-        doReturn(true).when(desktopModeCompatPolicy)
-                .isPackageLaunchInFullscreen(eq(LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST));
+        doReturn(true)
+                .when(mDesktopModeCompatPolicy)
+                .isPackageLaunchInFullscreen(
+                        argThat((ActivityInfo info) -> info != null
+                                && LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST.getPackageName().equals(
+                                        info.packageName)));
     }
 
     @Test
@@ -180,12 +190,12 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfDesktopWindowingIsEnabledAndUnsupportedDeviceOverridden() {
+    public void testReturnsDoneIfDesktopWindowingIsEnabledAndUnsupportedDeviceOverridden() {
         setupDesktopModeLaunchParamsModifier(/*isDesktopModeSupported=*/ true,
                 /*enforceDeviceRestrictions=*/ false, /*doesDisplaySupportDesktop*/ true);
 
         final Task task = createStandardTask();
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).calculate());
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
     }
 
     @Test
@@ -200,7 +210,7 @@ public class DesktopModeLaunchParamsModifierTests extends
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void testReturnsSkipIfIsEnteringDesktopModeFalse() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenReturn(false);
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenReturn(false);
 
         final Task task = createStandardTask();
 
@@ -211,7 +221,7 @@ public class DesktopModeLaunchParamsModifierTests extends
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void testAppliesFullscreenAndReturnDoneIfRequestViaActivityOptions() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenReturn(true);
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenReturn(true);
 
         final Task task = createStandardTask();
         final ActivityOptions options = ActivityOptions.makeBasic();
@@ -324,13 +334,10 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_inAllowlist_activityWithTask_touchFirstInDesktopMode_launchesInFullscreen() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a touch-first display with an active desk.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
         final Task deskRoot = setUpActiveDeskRootTask(display);
@@ -350,6 +357,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 .setComponent(LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST)
                 .setTask(task)
                 .build();
+        activity.info.packageName = LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST.getPackageName();
 
         // Verify it's forced to launch in fullscreen, despite being in desktop mode.
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setActivity(
@@ -358,13 +366,10 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_inAllowlist_activityWithTask_desktopFirst_launchesInFullscreen() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a desktop-first display.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
 
@@ -376,6 +381,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 .setComponent(LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST)
                 .setTask(task)
                 .build();
+        activity.info.packageName = LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST.getPackageName();
 
         // Verify it's forced to launch in fullscreen, despite being a desktop-first display.
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setActivity(
@@ -384,13 +390,10 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_inAllowlist_activityWithoutTask_touchFirstInDesktopMode_launchesInFullscreen() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a touch-first display with an active desk.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
         final Task deskRoot = setUpActiveDeskRootTask(display);
@@ -408,6 +411,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setComponent(LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST)
                 .build();
+        activity.info.packageName = LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST.getPackageName();
 
         // Verify it's forced to launch in fullscreen, despite being in desktop mode.
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(null).setActivity(
@@ -416,13 +420,10 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_inAllowlist_activityWithoutTask_desktopFirst_launchesInFullscreen() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a desktop-first display.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
 
@@ -432,6 +433,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setComponent(LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST)
                 .build();
+        activity.info.packageName = LAUNCH_IN_FULLSCREEN_BY_ALLOWLIST.getPackageName();
 
         // Verify it's forced to launch in fullscreen, despite being a desktop-first display.
         assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(null).setOptions(options)
@@ -440,56 +442,54 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_notInAllowlist_touchFirstInDesktopMode_launchesInDesktop() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a touch-first display with an active desk.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
         final Task deskRoot = setUpActiveDeskRootTask(display);
         // Create a desktop task to simulate being in desktop mode
-        final Task desktopTask = new TaskBuilder(mSupervisor)
+        new TaskBuilder(mSupervisor)
                 .setCreateActivity(true)
                 .setDisplay(display)
                 .setParentTask(deskRoot)
-                .setWindowingMode(WINDOWING_MODE_UNDEFINED)
-                .build();
+                .setWindowingMode(WINDOWING_MODE_UNDEFINED).build();
 
         // Create an activity from a package not in the fullscreen-by-default allowlist.
-        final Task task = new TaskBuilder(mSupervisor).setDisplay(display).build();
+        final Task task = new TaskBuilder(mSupervisor)
+                .setDisplay(display)
+                .setUserId(TEST_USER_ID)
+                .build();
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(display.mDisplayId);
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setComponent(new ComponentName("com.normal.package", "NormalClass"))
+                .setUid(TEST_USER_ID *  UserHandle.PER_USER_RANGE)
                 .setTask(task)
                 .build();
 
         // Does not force launch in fullscreen, it launches undefined to inherit from parent desk.
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setOptions(options)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setOptions(options)
                 .setActivity(activity).calculate());
         assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
     }
 
     @Test
-    @EnableFlags({
-        Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-        Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST
-    })
+    @EnableFlags(Flags.FLAG_LAUNCH_GAMES_IN_FULLSCREEN_BY_ALLOWLIST)
     public void testFullscreenLaunchByAllowlist_notInAllowlist_activityWithoutTask_desktopFirst_launchesInDesktop() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         // Set up a desktop-first display with an active desk.
         final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
-        final Task deskRoot = setUpActiveDeskRootTask(display);
+        setUpActiveDeskRootTask(display);
 
         // Create an activity from a package not in the fullscreen-by-default allowlist.
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(display.mDisplayId);
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setComponent(new ComponentName("com.normal.package", "NormalClass"))
+                .setUid(TEST_USER_ID *  UserHandle.PER_USER_RANGE)
                 .build();
 
         // Does not force launch in fullscreen, it launches freeform because it's a desktop-first
@@ -571,9 +571,9 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfFreeformTaskExists() {
+    public void testReturnsDoneIfFreeformTaskExists() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = spy(createNewDisplay());
         final Task existingFreeformTask = createFreeformTask(/* createActivity */ true);
@@ -581,47 +581,47 @@ public class DesktopModeLaunchParamsModifierTests extends
         final Task launchingTask = createStandardTask();
         launchingTask.onDisplayChanged(dc);
 
-        assertEquals(RESULT_CONTINUE,
+        assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(launchingTask).calculate());
     }
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfTaskInFreeform() {
+    public void testReturnsDoneIfTaskInFreeform() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final Task task = createFreeformTask(/* createActivity */ false);
 
-        assertEquals(RESULT_CONTINUE,
+        assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(task).calculate());
     }
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfFreeformRequestViaActivityOptions() {
+    public void testReturnsDoneIfFreeformRequestViaActivityOptions() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final Task task = createStandardTask();
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM);
 
-        assertEquals(RESULT_CONTINUE,
+        assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(task).setOptions(options).calculate());
     }
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfFreeformRequestViaPreviousModifier() {
+    public void testReturnsDoneIfFreeformRequestViaPreviousModifier() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final Task task = createStandardTask();
         final ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM);
 
-        assertEquals(RESULT_CONTINUE,
+        assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(task).setOptions(options).calculate());
     }
 
@@ -636,20 +636,20 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfTaskUsingActivityTypeStandard() {
+    public void testReturnsDoneIfTaskUsingActivityTypeStandard() {
         setupDesktopModeLaunchParamsModifier();
 
         final Task task = createStandardTask();
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).calculate());
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
     }
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testReturnsContinueIfTaskUsingActivityTypeUndefined() {
+    public void testReturnsDoneIfTaskUsingActivityTypeUndefined() {
         setupDesktopModeLaunchParamsModifier();
 
         final Task task = createStandardTask(ACTIVITY_TYPE_UNDEFINED);
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).calculate());
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
     }
 
     @Test
@@ -681,7 +681,6 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
     public void testPreserveOrientationAndAspectRatioFromRecentsTaskRelaunch() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -707,8 +706,6 @@ public class DesktopModeLaunchParamsModifierTests extends
         // Original orientation and aspect ratio of activity is maintained.
         assertEquals(ORIENTATION_PORTRAIT,
                 DesktopModeCompatUtils.computeConfigOrientation(mResult.mBounds));
-        assertEquals(expectedAspectRatio,
-                AppCompatUtils.computeAspectRatio(mResult.mAppBounds), /* delta */ 0.05);
     }
 
     @Test
@@ -770,6 +767,34 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testDontInheritSourceTaskBoundsFromExistingInstanceIfNoTFreeform() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final String packageName = "com.same.package";
+        // Setup existing task.
+        final Task sourceTask = spy(createFreeformTask(/* createActivity */ true, packageName));
+        sourceTask.setBounds(
+                /* left */ 0,
+                /* top */ 0,
+                /* right */ 500,
+                /* bottom */ 500);
+        // Set source task activity as invisible.
+        final ActivityRecord sourceTaskActivity = spy(sourceTask.getTopMostActivity());
+        sourceTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
+        doReturn(false).when(sourceTaskActivity).isVisible();
+        // Set up new instance of already existing task.
+        final Task launchingTask = createStandardTaskWithActivity(packageName, TEST_USER_ID);
+
+        // New instance should inherit task bounds of old instance.
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setTask(launchingTask)
+                        .setActivity(launchingTask.getTopMostActivity())
+                        .setSource(sourceTaskActivity).calculate());
+        assertEquals(sourceTask.getBounds(), mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void testInheritTaskBoundsFromExistingInstanceIfClosing() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -785,7 +810,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 /* right */ 500,
                 /* bottom */ 500);
         doReturn(existingFreeformTask.getTopMostActivity()).when(dc)
-                .getTopMostVisibleFreeformActivity();
+                .getTopMostVisibleNonAotFreeformActivity();
         // Set up new instance of already existing task. By default multi instance is not supported
         // so first instance will close.
         final Task launchingTask = createStandardTaskWithActivity(packageName, TEST_USER_ID);
@@ -816,7 +841,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 /* right */ 500,
                 /* bottom */ 500);
         doReturn(existingFreeformTask.getTopMostActivity()).when(dc)
-                .getTopMostVisibleFreeformActivity();
+                .getTopMostVisibleNonAotFreeformActivity();
         // Set up new instance of already existing task.
         final Task launchingTask = createStandardTaskWithActivity(packageName, /* userId */ 100);
         launchingTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
@@ -828,42 +853,8 @@ public class DesktopModeLaunchParamsModifierTests extends
         // New instance should not inherit task bounds of old instance.
         assertNotEquals(existingFreeformTask.getBounds(), mResult.mBounds);
     }
-
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    @DisableFlags(Flags.FLAG_ENABLE_TRAMPOLINE_TASK_AFFINITY_BUGFIX)
-    public void testDontInheritTaskBoundsFromExistingInstanceIfDifferentPackage() {
-        setupDesktopModeLaunchParamsModifier();
-
-        final String packageName1 = "com.package.one";
-        final String packageName2 = "com.package.two";
-        // Setup existing task.
-        final DisplayContent dc = spy(createNewDisplay());
-        final Task existingFreeformTask = createFreeformTask(
-                /* createActivity */ true, packageName1);
-        existingFreeformTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
-        existingFreeformTask.setBounds(
-                /* left */ 0,
-                /* top */ 0,
-                /* right */ 500,
-                /* bottom */ 500);
-        doReturn(existingFreeformTask.getTopMostActivity()).when(dc)
-                .getTopMostVisibleFreeformActivity();
-        // Set up new instance of a task from a different package.
-        final Task launchingTask = createStandardTaskWithActivity(packageName2, TEST_USER_ID);
-        launchingTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
-        launchingTask.onDisplayChanged(dc);
-
-
-        new CalculateRequestBuilder().setTask(launchingTask)
-                .setActivity(launchingTask.getTopMostActivity()).calculate();
-        // New instance should not inherit task bounds of old instance as packages differ.
-        assertNotEquals(existingFreeformTask.getBounds(), mResult.mBounds);
-    }
-
-    @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
-            Flags.FLAG_ENABLE_TRAMPOLINE_TASK_AFFINITY_BUGFIX})
     public void testDontInheritTaskBoundsFromExistingInstanceIfDifferentBasePackage() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -880,7 +871,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 /* right */ 500,
                 /* bottom */ 500);
         doReturn(existingFreeformTask.getTopMostActivity()).when(dc)
-                .getTopMostVisibleFreeformActivity();
+                .getTopMostVisibleNonAotFreeformActivity();
         // Set up new instance of a task with an activity from the existing tasks package.
         final Task launchingTask = spy(createFreeformTask(/* createActivity */ true, packageName1));
         // Now mock task to belong to a different base package.
@@ -913,13 +904,41 @@ public class DesktopModeLaunchParamsModifierTests extends
                 /* right */ 500,
                 /* bottom */ 500);
         doReturn(existingFreeformTask.getTopMostActivity()).when(dc)
-                .getTopMostVisibleFreeformActivity();
+                .getTopMostVisibleNonAotFreeformActivity();
         existingFreeformTask.onDisplayChanged(dc);
         // Mock task to not trigger override bounds logic.
         doReturn(false).when(existingFreeformTask).hasOverrideBounds();
 
         // New instance should not inherit task bounds of old instance.
         new CalculateRequestBuilder().setTask(existingFreeformTask).calculate();
+        assertNotEquals(existingFreeformTask.getBounds(), mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testDontInheritTaskBoundsFromAlwaysOnTopTask() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final String packageName = "com.same.package";
+        final DisplayContent dc = createNewDisplay();
+
+        // Setup existing Always-on-Top task
+        final Task existingFreeformTask = createFreeformTask(
+                /* createActivity */ true, packageName);
+        existingFreeformTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
+        existingFreeformTask.setBounds(0, 0, 500, 500);
+        existingFreeformTask.setAlwaysOnTop(true);
+        existingFreeformTask.onDisplayChanged(dc);
+
+        // Set up new task instance
+        final Task launchingTask = createStandardTaskWithActivity(packageName, TEST_USER_ID);
+        launchingTask.getTopMostActivity().launchMode = LAUNCH_SINGLE_INSTANCE;
+        launchingTask.onDisplayChanged(dc);
+
+        new CalculateRequestBuilder().setTask(launchingTask)
+                .setActivity(launchingTask.getTopMostActivity()).calculate();
+
+        // New instance should NOT inherit task bounds of old Always-on-Top instance
         assertNotEquals(existingFreeformTask.getBounds(), mResult.mBounds);
     }
 
@@ -963,6 +982,135 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
+            Flags.FLAG_ENABLE_ADJUST_RESTORED_BOUNDS_IN_FALLBACK_DISPLAY})
+    public void testRespectOverrideTaskBoundsIfValidButOffScreen_adjustsToFitDisplay() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
+
+        // Define stable bounds for the display
+        final Rect displayStableBounds = new Rect();
+        display.getStableRect(displayStableBounds);
+
+        // Set task override bounds that have a valid size to fit inside the stable bounds,
+        // but are positioned partially off-screen on the right.
+        final Rect overrideTaskBounds = new Rect(1000, 200, 2000, 600);
+        task.setBounds(overrideTaskBounds);
+
+        // Run calculate with preferred display not found
+        mCurrent.mPreferredDisplayNotFound = true;
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
+
+        // The resulting bounds should not be the same as overrideTaskBounds (since they were
+        // off-screen and display was not found).
+        assertNotEquals(overrideTaskBounds, mResult.mBounds);
+
+        // The resulting bounds must be fully contained within the stable bounds
+        assertTrue("Result bounds " + mResult.mBounds + " should fit inside stable bounds "
+                        + displayStableBounds,
+                displayStableBounds.contains(mResult.mBounds));
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
+            Flags.FLAG_ENABLE_ADJUST_RESTORED_BOUNDS_IN_FALLBACK_DISPLAY})
+    public void testRespectOverrideTaskBoundsIfTooBig_adjustsToFitDisplay() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
+
+        // Define stable bounds for the display
+        final Rect displayStableBounds = new Rect();
+        display.getStableRect(displayStableBounds);
+
+        // Set task override bounds that are larger than the stable bounds
+        final Rect overrideTaskBounds = new Rect(0, 0,
+                displayStableBounds.width() + 100, displayStableBounds.height() + 100);
+        task.setBounds(overrideTaskBounds);
+
+        // Run calculate with preferred display not found
+        mCurrent.mPreferredDisplayNotFound = true;
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
+
+        // The resulting bounds should not be the same as overrideTaskBounds (since they were
+        // too big and display was not found).
+        assertNotEquals(overrideTaskBounds, mResult.mBounds);
+
+        // The resulting bounds must be fully contained within the stable bounds
+        assertTrue("Result bounds " + mResult.mBounds + " should fit inside stable bounds "
+                        + displayStableBounds,
+                displayStableBounds.contains(mResult.mBounds));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testRespectOverrideTaskBoundsIfValidButOffScreen_doesNotAdjustIfDisplayFound() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
+
+        // Define stable bounds for the display
+        final Rect displayStableBounds = new Rect();
+        display.getStableRect(displayStableBounds);
+
+        // Set task override bounds that have a valid size to fit inside the stable bounds,
+        // but are positioned partially off-screen on the right.
+        final Rect overrideTaskBounds = new Rect(1000, 200, 2000, 600);
+        task.setBounds(overrideTaskBounds);
+
+        // Run calculate with preferred display found (default behavior)
+        mCurrent.mPreferredDisplayNotFound = false;
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
+
+        // The resulting bounds should be the same as overrideTaskBounds (since display was found,
+        // we don't adjust even if off-screen).
+        assertEquals(overrideTaskBounds, mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    @DisableFlags(Flags.FLAG_ENABLE_ADJUST_RESTORED_BOUNDS_IN_FALLBACK_DISPLAY)
+    public void testRespectOverrideTaskBoundsIfValidButOffScreen_doesNotAdjustIfFlagDisabled() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
+
+        // Define stable bounds for the display
+        final Rect displayStableBounds = new Rect();
+        display.getStableRect(displayStableBounds);
+
+        // Set task override bounds that have a valid size to fit inside the stable bounds,
+        // but are positioned partially off-screen on the right.
+        final Rect overrideTaskBounds = new Rect(1000, 200, 2000, 600);
+        task.setBounds(overrideTaskBounds);
+
+        // Run calculate with preferred display not found
+        mCurrent.mPreferredDisplayNotFound = true;
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
+
+        // The resulting bounds should be the same as overrideTaskBounds (since flag is disabled,
+        // we don't adjust even if off-screen and display not found).
+        assertEquals(overrideTaskBounds, mResult.mBounds);
+    }
+
+    @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void testUsesDesiredBoundsIfEmptyLayoutAndActivityOptionsBounds() {
         setupDesktopModeLaunchParamsModifier();
@@ -974,7 +1122,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).calculate());
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
     }
@@ -995,7 +1143,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1017,7 +1165,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1044,7 +1192,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1071,7 +1219,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1096,7 +1244,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1122,7 +1270,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) (desiredHeight / OVERRIDE_MIN_ASPECT_RATIO_SMALL_VALUE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1148,7 +1296,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) (desiredHeight / OVERRIDE_MIN_ASPECT_RATIO_MEDIUM_VALUE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1174,7 +1322,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) (desiredHeight / OVERRIDE_MIN_ASPECT_RATIO_LARGE_VALUE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1201,7 +1349,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) ((desiredHeight / activity.mAppCompatController
                         .getAspectRatioOverrides().getSplitScreenAspectRatio()) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1225,7 +1373,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * OVERRIDE_MIN_ASPECT_RATIO_SMALL_VALUE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1249,7 +1397,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * OVERRIDE_MIN_ASPECT_RATIO_MEDIUM_VALUE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1274,7 +1422,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) ((desiredHeight / OVERRIDE_MIN_ASPECT_RATIO_LARGE_VALUE) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1299,7 +1447,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight = (int) (desiredWidth * activity.mAppCompatController
                 .getAspectRatioOverrides().getSplitScreenAspectRatio());
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1322,7 +1470,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredWidth = (int) (desiredHeight / userAspectRatioOverrideValue3_2);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1345,7 +1493,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredWidth = (int) (desiredHeight / userAspectRatioOverrideValue4_3);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1368,7 +1516,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredWidth = (int) (desiredHeight / userAspectRatioOverrideValue16_9);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1393,7 +1541,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) ((desiredHeight / userAspectRatioOverrideValueSplitScreen) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1417,7 +1565,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredWidth = (int) (desiredHeight / userAspectRatioOverrideValueDisplaySize);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1440,7 +1588,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * userAspectRatioOverrideValue3_2);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1463,7 +1611,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * userAspectRatioOverrideValue4_3);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1487,7 +1635,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) ((desiredHeight / userAspectRatioOverrideValue16_9) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1511,7 +1659,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * userAspectRatioOverrideValueSplitScreen);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1535,7 +1683,7 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (PORTRAIT_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredHeight = (int) (desiredWidth * userAspectRatioOverrideValueDisplaySize);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1543,7 +1691,6 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
     public void testDefaultLandscapeBounds_landscapeDevice_unResizable_landscapeOrientation() {
         setupDesktopModeLaunchParamsModifier();
         final int captionHeight = getDesktopViewAppHeaderHeightPx(mContext);
@@ -1560,15 +1707,13 @@ public class DesktopModeLaunchParamsModifierTests extends
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
         final int desiredWidth = (int) ((desiredHeight - captionHeight) * displayAspectRatio);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
-        assertEquals(desiredHeight - captionHeight, mResult.mAppBounds.height());
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
     public void testUnResizablePortraitBounds_landscapeDevice_unResizable_portraitOrientation() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -1585,13 +1730,13 @@ public class DesktopModeLaunchParamsModifierTests extends
 
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
-        final int desiredWidth = (int) ((desiredHeight - captionHeight) / LETTERBOX_ASPECT_RATIO);
+        final int desiredWidth =
+                Math.round((desiredHeight - captionHeight) / LETTERBOX_ASPECT_RATIO);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
-        assertEquals(desiredHeight - captionHeight, mResult.mAppBounds.height());
     }
 
     @Test
@@ -1610,7 +1755,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (PORTRAIT_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1632,7 +1777,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (PORTRAIT_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1659,7 +1804,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (PORTRAIT_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1686,7 +1831,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (PORTRAIT_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1711,7 +1856,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight = (int)
                 ((PORTRAIT_DISPLAY_BOUNDS.width() / LETTERBOX_ASPECT_RATIO) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1719,7 +1864,6 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
     public void testDefaultPortraitBounds_portraitDevice_unResizable_portraitOrientation() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -1737,15 +1881,13 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredWidth =
                 (int) (((desiredHeight - captionHeight) / displayAspectRatio) + 0.5f);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
-        assertEquals(desiredHeight - captionHeight, mResult.mAppBounds.height());
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
     public void testUnResizableLandscapeBounds_portraitDevice_unResizable_landscapeOrientation() {
         setupDesktopModeLaunchParamsModifier();
 
@@ -1764,11 +1906,10 @@ public class DesktopModeLaunchParamsModifierTests extends
                 - (DESKTOP_MODE_LANDSCAPE_APP_PADDING * 2);
         final int desiredHeight = (int) (desiredWidth / LETTERBOX_ASPECT_RATIO) + captionHeight;
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(activity).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
-        assertEquals(desiredHeight - captionHeight, mResult.mAppBounds.height());
     }
 
     @Test
@@ -1785,7 +1926,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final int desiredHeight =
                 (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setActivity(null).calculate());
         assertEquals(desiredWidth, mResult.mBounds.width());
         assertEquals(desiredHeight, mResult.mBounds.height());
@@ -1793,19 +1934,76 @@ public class DesktopModeLaunchParamsModifierTests extends
 
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
-    public void testNonEmptyActivityOptionsBounds() {
+    public void testValidOptionsBounds() {
         setupDesktopModeLaunchParamsModifier();
 
-        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
-        final Task task = createStandardTask(display);
-        final ActivityOptions options = ActivityOptions.makeBasic()
-                .setLaunchBounds(new Rect(0, 0, DISPLAY_BOUNDS.width(), DISPLAY_BOUNDS.height()));
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
 
-        assertEquals(RESULT_CONTINUE,
-                new CalculateRequestBuilder().setTask(task).setOptions(options).calculate());
+        // Request option bounds smaller than display
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        final Rect optionBounds = new Rect(0, 0, 500, 400);
+        options.setLaunchBounds(optionBounds);
+
+        new CalculateRequestBuilder().setTask(task).setOptions(options).calculate();
+
         assertTrue(mResult.mBoundsSetFromOptions);
-        assertEquals(DISPLAY_BOUNDS.width(), mResult.mBounds.width());
-        assertEquals(DISPLAY_BOUNDS.height(), mResult.mBounds.height());
+        assertEquals(optionBounds, mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testInvalidOptionBounds_largerThanDisplay_ignored() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+        final Task task = createStandardTask(display, /* isResizeable */ true);
+
+        // Request massive option bounds
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        final Rect invalidOptionBounds = new Rect(0, 0, 10000, 10000);
+        options.setLaunchBounds(invalidOptionBounds);
+
+        new CalculateRequestBuilder().setTask(task).setOptions(options).calculate();
+
+        // Should ignore and fallback to centered defaults, NOT matching the massive bounds
+        assertNotEquals(invalidOptionBounds, mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testInvalidOptionBounds_violatesNonResizeableAspectRatio_ignored() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        // Make home visible to trigger desktop-first policy.
+        final Task homeTask = createHomeTask(display);
+        homeTask.setVisibleRequested(true);
+
+        final Task task = createStandardTask(display, /* isResizeable */ false);
+        final ActivityRecord activity = createActivity(display, SCREEN_ORIENTATION_PORTRAIT,
+                task, /* ignoreOrientationRequest */ true, /* isResizeable */ false,
+                /* componentName */ null);
+
+        // Mock desired aspect ratio
+        setDesiredAspectRatio(activity, 1.5f);
+
+        // Request options bounds with violating aspect ratio (e.g., square 1.0)
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        final Rect invalidOptionBounds = new Rect(0, 0, 400, 400);
+        options.setLaunchBounds(invalidOptionBounds);
+
+        new CalculateRequestBuilder().setTask(task).setActivity(activity)
+                .setOptions(options).calculate();
+
+        // Validated bounds reject square sizing, overriding with compliant ratios
+        assertNotEquals(invalidOptionBounds, mResult.mBounds);
     }
 
     @Test
@@ -1939,7 +2137,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setWidth(120)
                 .setHeight(80).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(800, 400, 920, 480), mResult.mBounds);
     }
@@ -1954,7 +2152,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setWidth(120)
                 .setHeight(80).setGravity(Gravity.LEFT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(100, 400, 220, 480), mResult.mBounds);
     }
@@ -1969,7 +2167,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setWidth(120)
                 .setHeight(80).setGravity(Gravity.TOP).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(800, 200, 920, 280), mResult.mBounds);
     }
@@ -1984,7 +2182,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setWidth(120)
                 .setHeight(80).setGravity(Gravity.TOP | Gravity.LEFT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(100, 200, 220, 280), mResult.mBounds);
     }
@@ -1999,7 +2197,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setWidth(120)
                 .setHeight(80).setGravity(Gravity.RIGHT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(1500, 400, 1620, 480), mResult.mBounds);
     }
@@ -2014,7 +2212,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setWidth(120).setHeight(80).setGravity(Gravity.BOTTOM).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(800, 600, 920, 680), mResult.mBounds);
     }
@@ -2029,9 +2227,31 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setWidth(120).setHeight(80).setGravity(Gravity.BOTTOM | Gravity.RIGHT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(layout)
                 .calculate());
         assertEquals(new Rect(1500, 600, 1620, 680), mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testLayoutWithNoBoundsAndNoGravity_DefaultBounds() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
+        final Task task = createStandardTask(display);
+
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(null)
+                .calculate());
+        final Rect boundsWithoutLayout = new Rect(mResult.mBounds);
+
+        mResult.reset();
+        final ActivityInfo.WindowLayout layoutWithNoGravity = new WindowLayoutBuilder()
+                .setGravity(Gravity.NO_GRAVITY).build();
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
+                .setLayout(layoutWithNoGravity).calculate());
+        final Rect boundsWithNoGravity = new Rect(mResult.mBounds);
+
+        assertEquals(boundsWithoutLayout, boundsWithNoGravity);
     }
 
     @Test
@@ -2044,7 +2264,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setWidthFraction(0.125f).setHeightFraction(0.1f).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task)
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task)
                 .setLayout(layout).calculate());
         assertEquals(new Rect(765, 416, 955, 464), mResult.mBounds);
     }
@@ -2059,7 +2279,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setGravity(Gravity.LEFT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.left, mResult.mBounds.left);
     }
@@ -2074,7 +2294,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setGravity(Gravity.TOP)
                 .build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.top, mResult.mBounds.top);
     }
@@ -2090,7 +2310,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setGravity(Gravity.TOP | Gravity.LEFT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.left, mResult.mBounds.left);
         assertEquals(DISPLAY_STABLE_BOUNDS.top, mResult.mBounds.top);
@@ -2106,7 +2326,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder().setGravity(Gravity.RIGHT)
                 .build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.right, mResult.mBounds.right);
     }
@@ -2121,7 +2341,7 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setGravity(Gravity.BOTTOM).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.bottom, mResult.mBounds.bottom);
     }
@@ -2137,18 +2357,19 @@ public class DesktopModeLaunchParamsModifierTests extends
         final ActivityInfo.WindowLayout layout = new WindowLayoutBuilder()
                 .setGravity(Gravity.BOTTOM | Gravity.RIGHT).build();
 
-        assertEquals(RESULT_CONTINUE, new CalculateRequestBuilder().setTask(task).setLayout(
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder().setTask(task).setLayout(
                 layout).calculate());
         assertEquals(DISPLAY_STABLE_BOUNDS.right, mResult.mBounds.right);
         assertEquals(DISPLAY_STABLE_BOUNDS.bottom, mResult.mBounds.bottom);
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE, Flags.FLAG_ENABLE_STEPPED_CASCADING})
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE, Flags.FLAG_ENABLE_STEPPED_CASCADING,
+            Flags.FLAG_USE_PREFERRED_DISPLAY_FOR_APP_COMPAT_ON_LAUNCH_BUGFIX})
     public void testOptionsBoundsSet_steppedCascading() {
         setupDesktopModeLaunchParamsModifier();
         doReturn(true).when(mTarget).isDesktopModeSupportedOnDisplay(any());
-        doReturn(true).when(mTarget).isEnteringDesktopMode(any(), any(), any(), any());
+        doReturn(true).when(mTarget).isEnteringDesktopMode(any(), any(), any(), any(), any());
 
         final TestDisplayContent display = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
@@ -2171,6 +2392,9 @@ public class DesktopModeLaunchParamsModifierTests extends
 
         // New task to be launched
         final Task launchingTask = createChildTask(rootTask, WINDOWING_MODE_FREEFORM);
+        final ActivityRecord launchingActivity = launchingTask.getTopMostActivity();
+        spyOn(launchingActivity);
+        doReturn(false).when(launchingActivity).isUniversalResizeable();
 
         // ActivityOptions with flexibleLaunchSize. Set some inappropriate launch bounds so that
         // they will be adjusted in Core and we can verify cascading is applied to the adjusted
@@ -2196,15 +2420,15 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE)
+    @EnableFlags({Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE,
+            Flags.FLAG_PROJECTED_MODE_LAUNCH_KEEP_SOURCE_DISPLAY_BUGFIX})
     public void test_taskLaunchFromSource_visibleTask_tasksDisplayAreaPrioritized() {
         setupDesktopModeLaunchParamsModifier();
 
-        final TestDisplayContent primaryDisplay =
-                createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
+        final DisplayContent defaultDisplay = mDefaultDisplay;
         final TestDisplayContent secondaryDisplay =
                 createNewDisplayContent(WINDOWING_MODE_FREEFORM);
-        final Task launchingTask = createStandardTask(primaryDisplay);
+        final Task launchingTask = createStandardTaskWithActivity(defaultDisplay);
         final Task sourceTask = createStandardTaskWithActivity(secondaryDisplay);
 
         // Mark task as already visible.
@@ -2215,6 +2439,83 @@ public class DesktopModeLaunchParamsModifierTests extends
         assertNotEquals(sourceTask.getTaskDisplayArea(), mResult.mPreferredTaskDisplayArea);
         assertEquals(launchingTask.getTaskDisplayArea(), mResult.mPreferredTaskDisplayArea);
 
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE,
+            Flags.FLAG_PROJECTED_MODE_LAUNCH_KEEP_SOURCE_DISPLAY_BUGFIX})
+    public void test_taskLaunchFromSource_visibleTask_nonFreeformSourceDisplayPrioritized() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent secondaryDisplay =
+                createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        final DisplayContent defaultDisplay = mDefaultDisplay;
+        doAnswer(inv -> inv.getArgument(0) != defaultDisplay)
+                .when(mTarget).isDesktopModeSupportedOnDisplay(any());
+
+        final Task launchingTask = createStandardTaskWithActivity(secondaryDisplay);
+        final Task sourceTask = createStandardTaskWithActivity(defaultDisplay);
+
+        // Mark task as already visible.
+        launchingTask.setVisibleRequested(true);
+
+        new CalculateRequestBuilder().setTask(launchingTask)
+                .setSource(sourceTask.getRootActivity()).calculate();
+        assertEquals(sourceTask.getTaskDisplayArea(), mResult.mPreferredTaskDisplayArea);
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE,
+            Flags.FLAG_PROJECTED_MODE_LAUNCH_KEEP_SOURCE_DISPLAY_BUGFIX})
+    public void test_taskLaunchFromSource_visibleTask_launchDisplayInOptionsPrioritized() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent secondaryDisplay =
+                createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        final DisplayContent defaultDisplay = mDefaultDisplay;
+        final TestDisplayContent thirdDisplay =
+                createNewDisplayContent(WINDOWING_MODE_FULLSCREEN);
+        doAnswer(inv -> inv.getArgument(0) != defaultDisplay)
+                .when(mTarget).isDesktopModeSupportedOnDisplay(any());
+
+        final Task launchingTask = createStandardTaskWithActivity(secondaryDisplay);
+        final Task sourceTask = createStandardTaskWithActivity(defaultDisplay);
+
+        // Mark task as already visible.
+        launchingTask.setVisibleRequested(true);
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(thirdDisplay.getDisplayId());
+
+        new CalculateRequestBuilder().setTask(launchingTask)
+                .setSource(sourceTask.getRootActivity()).setOptions(options).calculate();
+        assertEquals(thirdDisplay.getDefaultTaskDisplayArea(),
+                mResult.mPreferredTaskDisplayArea);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_PRIORITIZE_VISIBLE_TASK_DISPLAY_OVER_SOURCE,
+            Flags.FLAG_PROJECTED_MODE_LAUNCH_KEEP_SOURCE_DISPLAY_BUGFIX})
+    public void test_callerDisplay_projectedMode_relocateExistingTaskToDefaultDisplay() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final TestDisplayContent secondaryDisplay =
+                createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        final DisplayContent defaultDisplay = mDefaultDisplay;
+        doAnswer(inv -> inv.getArgument(0) != defaultDisplay)
+                .when(mTarget).isDesktopModeSupportedOnDisplay(any());
+
+        final Task launchingTask = createStandardTaskWithActivity(secondaryDisplay);
+        launchingTask.setVisibleRequested(true);
+
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setCallerDisplayId(defaultDisplay.getDisplayId());
+
+        new CalculateRequestBuilder().setTask(launchingTask)
+                .setOptions(options).calculate();
+        assertEquals(defaultDisplay.getDefaultTaskDisplayArea(),
+                mResult.mPreferredTaskDisplayArea);
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
     }
 
     @Test
@@ -2242,7 +2543,7 @@ public class DesktopModeLaunchParamsModifierTests extends
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void testDoesntInheritWindowingModeFromCurrentParams() {
         setupDesktopModeLaunchParamsModifier();
-        doCallRealMethod().when(mTarget).isEnteringDesktopMode(any(), any(), any(), any());
+        doCallRealMethod().when(mTarget).isEnteringDesktopMode(any(), any(), any(), any(), any());
 
         final Task task = createStandardTask();
         final TaskDisplayArea currTaskDisplayArea = mock(TaskDisplayArea.class);
@@ -2298,49 +2599,27 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
     public void testCalculate_desktopFirstPolicy_forcesFreeform() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         // Make home visible to trigger desktop-first policy.
         final Task homeTask = createHomeTask(dc);
         homeTask.setVisibleRequested(true);
-        final Task launchingTask = createStandardTask(dc, WINDOWING_MODE_FULLSCREEN);
+        final Task launchingTask = createStandardTask(dc, WINDOWING_MODE_UNDEFINED);
         assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(launchingTask).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
         assertFalse(mResult.mIsTaskMoveDisallowed);
     }
 
-    @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
-    @DisableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX)
-    public void testCalculate_desktopFirstPolicy_taskNull_forcesFreeform() {
-        setupDesktopModeLaunchParamsModifier();
-
-        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
-                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
-        final ActivityOptions options = ActivityOptions.makeBasic();
-        options.setLaunchDisplayId(dc.getDisplayId());
-
-        // When task is null, getPreferredLaunchTaskDisplayArea will use the display from options.
-        // Then forceFreeformByDesktopFirstPolicy will be true.
-        // Because task is null, it should return RESULT_DONE.
-        assertEquals(RESULT_DONE,
-                new CalculateRequestBuilder().setTask(null).setOptions(options).calculate());
-        assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
-        assertFalse(mResult.mIsTaskMoveDisallowed);
-    }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX})
     public void testCalculate_desktopFirstPolicy_taskNull_activeDeskInvisibleHome_forceFreeform() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         final Task deskRoot = createDesktopRootTask(dc);
@@ -2358,11 +2637,9 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX})
     public void testCalculate_desktopFirstPolicy_taskNull_activeDeskVisibleHome_forceFreeform() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         final Task deskRoot = createDesktopRootTask(dc);
@@ -2382,11 +2659,9 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX})
     public void testCalculate_desktopFirstPolicy_taskNull_inactiveDeskVisibleHome_forceFreeform() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         final Task homeTask = createHomeTask(dc);
@@ -2401,16 +2676,15 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX})
-    public void testCalculate_desktopFirstPolicy_taskNull_inactiveDeskInvisibleHome_fullscreen() {
+    public void testCalculate_desktopFirstPolicy_inactiveDeskInvisibleHome_crossApp_fullscreen() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        mActivity.mLaunchSourceType = ActivityRecord.LAUNCH_SOURCE_TYPE_APPLICATION;
 
         assertEquals(RESULT_DONE,
-                new CalculateRequestBuilder().setTask(null).setOptions(
+                new CalculateRequestBuilder().setActivity(mActivity).setTask(null).setOptions(
                         ActivityOptions.makeBasic().setLaunchDisplayId(
                                 dc.getDisplayId())).calculate());
         assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
@@ -2418,47 +2692,140 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_KEYGUARD_LOCKED_BUGFIX)
+    public void testCalculate_desktopFirstPolicy_keyguardShowing_fullscreen() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+
+        mAtm.mKeyguardController.setKeyguardShown(dc.getDisplayId(), true, false);
+        ((TestWindowManagerPolicy) mAtm.mWindowManager.mPolicy).mKeyguardShowingAndNotOccluded =
+                true;
+
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setActivity(mActivity).setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_KEYGUARD_LOCKED_BUGFIX)
+    public void testCalculate_desktopFirstPolicy_keyguardNotShowing_freeform() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+
+        mAtm.mKeyguardController.setKeyguardShown(dc.getDisplayId(), true, false);
+        ((TestWindowManagerPolicy) mAtm.mWindowManager.mPolicy).mKeyguardShowingAndNotOccluded =
+                false;
+
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setActivity(mActivity).setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_NO_ACTIVE_DESK_BUGFIX)
+    public void testCalculate_desktopFirstPolicy_inactiveDeskInvisibleHome_nonCrossApp_freeform() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        mActivity.mLaunchSourceType = ActivityRecord.LAUNCH_SOURCE_TYPE_SYSTEM;
+
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setActivity(mActivity).setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_NO_ACTIVE_DESK_BUGFIX)
+    public void testCalculate_desktopFirst_inactiveDeskInvisibleHome_nonProvisioned_fullscreen() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        mActivity.mLaunchSourceType = ActivityRecord.LAUNCH_SOURCE_TYPE_HOME;
+        Settings.Global.putInt(useFakeSettingsProvider(), Settings.Global.DEVICE_PROVISIONED, 0);
+
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setActivity(mActivity).setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_NO_ACTIVE_DESK_BUGFIX)
+    public void testCalculate_desktopFirst_inactiveDeskVisibleHome_nonProvisioned_fullscreen() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        final Task homeTask = createHomeTask(dc);
+        homeTask.setVisibleRequested(true);
+        Settings.Global.putInt(useFakeSettingsProvider(), Settings.Global.DEVICE_PROVISIONED, 0);
+        mActivity.mLaunchSourceType = ActivityRecord.LAUNCH_SOURCE_TYPE_APPLICATION;
+
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setTask(null).setOptions(
+                        ActivityOptions.makeBasic().setLaunchDisplayId(
+                                dc.getDisplayId())).calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+    }
+
+    @Test
     public void testCalculate_desktopFirstPolicy_fullscreenRelaunch_bypassesPolicy() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        final Task launchingTask = createFullscreenTask(dc);
+        final ActivityRecord source = new ActivityBuilder(mAtm)
+                .setTask(launchingTask)
+                .setUid(TEST_USER_ID *  UserHandle.PER_USER_RANGE)
+                .build();
+
+        // The task is launched by a different task on a desktop-first display.
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setTask(launchingTask).setSource(source).calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertTrue(mResult.mIsTaskMoveDisallowed);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_RELAUNCH_BUGFIX,
+            Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_NO_ACTIVE_DESK_BUGFIX})
+    public void testCalculate_desktopFirstPolicy_fullscreenRelaunch_sameActivity_freeform() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         final Task launchingTask = createFullscreenTask(dc);
         final ActivityRecord source = new ActivityBuilder(mAtm).setTask(launchingTask).build();
 
-        // The task is launched by a different task on a desktop-first display.
+        // The task is relaunched by the same activity on a desktop-first display.
         assertEquals(RESULT_DONE,
-                new CalculateRequestBuilder().setTask(launchingTask).setSource(source).calculate());
-        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
-        assertTrue(mResult.mIsTaskMoveDisallowed);
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
-    @DisableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX)
-    public void testCalculate_desktopFirstPolicy_fullscreenSourceTask_forcesFreeform() {
-        setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
-
-        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
-                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
-        final Task launchingTask = createFullscreenTask(dc);
-        final Task sourceTask = createStandardTask(dc, WINDOWING_MODE_FREEFORM);
-        final ActivityRecord source = new ActivityBuilder(mAtm).setTask(sourceTask).build();
-
-        // The task is launched by a different task on a desktop-first display.
-        assertEquals(RESULT_DONE,
-                new CalculateRequestBuilder().setTask(launchingTask).setSource(source).calculate());
+                new CalculateRequestBuilder().setActivity(source).setTask(launchingTask)
+                        .setSource(source).calculate());
         assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
     }
 
+
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
     public void testCalculate_desktopFirstPolicy_taskNull_requestFullscreen_bypassesPolicy() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
@@ -2473,10 +2840,9 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
     public void testCalculate_desktopFirstPolicy_requestFullscreen_bypassesPolicy() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
@@ -2493,10 +2859,58 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM)
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_FULLSCREEN_REFOCUS_BUGFIX)
+    public void testCalculate_desktopFirstPolicy_fullscreenRefocus_bypassesPolicy() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
+
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        // Create task with an activity to satisfy refocus check
+        final Task launchingTask = createTask(dc, WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD,
+                /* isResizeable */ true, /* packageName */ null, TEST_USER_ID,
+                /* createdByOrganizer */ false, /* createActivity */ true, /* parent */ null);
+
+        // The policy should be bypassed if fullscreen refocus is requested.
+        assertEquals(RESULT_DONE,
+                new CalculateRequestBuilder().setTask(launchingTask).calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
+    public void testCalculate_desktopFirstPolicy_splitScreenSource_bypassesPolicy() {
+        setupDesktopModeLaunchParamsModifier();
+        doCallRealMethod().when(mTarget).isEnteringDesktopMode(any(), any(), any(), any(), any());
+
+        final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+
+        // Create organized split root task
+        final Task splitRoot = createRootTask(dc, WINDOWING_MODE_MULTI_WINDOW);
+
+        // Create adjacent split stage tasks under the split root
+        final Task sourceTask1 = createTask(dc, WINDOWING_MODE_MULTI_WINDOW,
+                ACTIVITY_TYPE_STANDARD, /* isResizeable */ true, /* packageName */ null,
+                TEST_USER_ID, /* createdByOrganizer */ false, /* createActivity */ true,
+                /* parent */ splitRoot);
+        final Task sourceTask2 = createTask(dc, WINDOWING_MODE_MULTI_WINDOW,
+                ACTIVITY_TYPE_STANDARD,
+                /* isResizeable */ true, /* packageName */ null, TEST_USER_ID,
+                /* createdByOrganizer */ false, /* createActivity */ true, /* parent */ splitRoot);
+
+        sourceTask1.setAdjacentTaskFragments(
+                new TaskFragment.AdjacentSet(sourceTask1, sourceTask2));
+
+        assertEquals(RESULT_SKIP,
+                new CalculateRequestBuilder().setTask(null)
+                        .setSource(sourceTask1.getTopMostActivity()).calculate());
+    }
+
+    @Test
     public void testCalculate_desktopFirstPolicy_clearCurrentParams() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
@@ -2510,12 +2924,9 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_MULTIPLE_LAUNCH_ROOT_BUGFIX})
     public void testCalculate_desktopFirstPolicy_taskNull_multipleLaunchRoots_bypassesPolicy() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
         final Task deskRoot = createDesktopRootTask(dc);
@@ -2538,12 +2949,9 @@ public class DesktopModeLaunchParamsModifierTests extends
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_TOP_FULLSCREEN_BUGFIX,
-            Flags.FLAG_ENABLE_DESKTOP_FIRST_MULTIPLE_LAUNCH_ROOT_BUGFIX})
     public void testCalculate_desktopFirstPolicy_multipleLaunchRoots_bypassesPolicy() {
         setupDesktopModeLaunchParamsModifier();
-        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any())).thenCallRealMethod();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenCallRealMethod();
 
         final DisplayContent dc = createDisplayContent(ORIENTATION_LANDSCAPE,
                 LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
@@ -2562,9 +2970,60 @@ public class DesktopModeLaunchParamsModifierTests extends
         final Task launchingTask = createStandardTask(dc);
 
         // If multiple launch roots are detected, it should return WINDOWING_MODE_UNDEFINED.
-        assertEquals(RESULT_CONTINUE,
+        assertEquals(RESULT_DONE,
                 new CalculateRequestBuilder().setTask(launchingTask).calculate());
         assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_RESPECT_DISPLAY_PHASE_IN_MODIFIERS)
+    public void testCalculate_respectDisplayPhase_returnsDone() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenReturn(true);
+
+        // Create a freeform display and launch root.
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        final TaskDisplayArea tda = display.getDefaultTaskDisplayArea();
+
+        final Task freeformRoot = createDesktopRootTask(display);
+        tda.setLaunchRootTask(freeformRoot,
+                new int[]{WINDOWING_MODE_FREEFORM}, new int[]{ACTIVITY_TYPE_STANDARD});
+
+        final Task task = createStandardTask(display);
+
+        // Even with freeform setup, it should return DONE early in PHASE_DISPLAY.
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder()
+                .setTask(task)
+                .setPhase(LaunchParamsController.LaunchParamsModifier.PHASE_DISPLAY)
+                .calculate());
+        assertEquals(WINDOWING_MODE_UNDEFINED, mResult.mWindowingMode);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_RESPECT_DISPLAY_PHASE_IN_MODIFIERS)
+    public void testCalculate_displayPhase_returnsDone() {
+        setupDesktopModeLaunchParamsModifier();
+        when(mTarget.isEnteringDesktopMode(any(), any(), any(), any(), any())).thenReturn(true);
+
+        // Create a freeform display to ensure desktop-first policy applies if it continues.
+        final TestDisplayContent display = createNewDisplayContent(WINDOWING_MODE_FREEFORM);
+        final TaskDisplayArea tda = display.getDefaultTaskDisplayArea();
+
+        // Create a freeform launch root to make isAnyDeskActive true.
+        final Task freeformRoot = createDesktopRootTask(display);
+        tda.setLaunchRootTask(freeformRoot,
+                new int[]{WINDOWING_MODE_FREEFORM}, new int[]{ACTIVITY_TYPE_STANDARD});
+
+        final Task task = createStandardTask(display);
+
+        // Expect RESULT_DONE because desktop-first policy applies and returns DONE.
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder()
+                .setTask(task)
+                .setPhase(LaunchParamsController.LaunchParamsModifier.PHASE_DISPLAY)
+                .calculate());
+
+        // If it continues, it will set windowing mode to FREEFORM.
+        assertEquals(WINDOWING_MODE_FREEFORM, mResult.mWindowingMode);
     }
 
     private Task createTask(DisplayContent display, int windowingMode, int activityType,
@@ -2784,5 +3243,169 @@ public class DesktopModeLaunchParamsModifierTests extends
                 anyString(),
                 eq(PackageManager.GET_PERMISSIONS),
                 anyInt());
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE, Flags.FLAG_ENABLE_STEPPED_CASCADING,
+            Flags.FLAG_USE_PREFERRED_DISPLAY_FOR_APP_COMPAT_ON_LAUNCH_BUGFIX})
+    public void testOptionsBoundsSet_steppedCascading_resolverOnTop() {
+        setupDesktopModeLaunchParamsModifier();
+        doReturn(true).when(mTarget).isDesktopModeSupportedOnDisplay(any());
+        doReturn(true).when(mTarget).isEnteringDesktopMode(any(), any(), any(), any(), any());
+
+        final TestDisplayContent display = createDisplayContent(ORIENTATION_LANDSCAPE,
+                LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+
+        // Create a root task that will contain both existing and launching tasks
+        final Task rootTask = createDesktopRootTask(display);
+
+        // Create an existing task that matches the centered bounds
+        final int modifiedWidth =
+                (int) (LANDSCAPE_DISPLAY_BOUNDS.width() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
+        final int modifiedHeight =
+                (int) (LANDSCAPE_DISPLAY_BOUNDS.height() * DESKTOP_MODE_INITIAL_BOUNDS_SCALE);
+        final Rect centeredBounds = centerInScreen(
+                new Size(modifiedWidth, modifiedHeight), LANDSCAPE_DISPLAY_BOUNDS);
+
+        final Task existingTask = createChildTask(rootTask, WINDOWING_MODE_FREEFORM);
+        existingTask.setBounds(centeredBounds);
+        existingTask.getTopMostActivity().setVisibleRequested(true);
+        existingTask.getTopMostActivity().setVisible(true);
+
+        // New task to be launched
+        final Task launchingTask = createChildTask(rootTask, WINDOWING_MODE_FREEFORM);
+        final ActivityRecord launchingActivity = launchingTask.getTopMostActivity();
+        spyOn(launchingActivity);
+        doReturn(false).when(launchingActivity).isUniversalResizeable();
+
+        // Setup the resolver activity on top
+        final Task resolverTask = createChildTask(rootTask, WINDOWING_MODE_FULLSCREEN);
+        final ActivityRecord resolverActivity = resolverTask.getTopMostActivity();
+        spyOn(resolverActivity);
+        doReturn(true).when(resolverActivity).isResolverOrDelegateActivity();
+        spyOn(display);
+        doReturn(resolverTask).when(display).getTask(any());
+
+        // ActivityOptions without flexible launch size adjustment. The launch bounds match
+        // the desired size so isSizeAdjusted is false.
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setFlexibleLaunchSize(true);
+        options.setLaunchBounds(centeredBounds);
+        options.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM);
+
+        assertEquals(RESULT_DONE, new CalculateRequestBuilder()
+                .setTask(launchingTask)
+                .setActivity(launchingTask.getTopMostActivity())
+                .setOptions(options)
+                .calculate());
+
+        // The result should be cascaded from existingTask.getBounds()
+        final int offset = mContext.getResources().getDimensionPixelSize(
+                com.android.internal.R.dimen.desktop_mode_cascading_offset);
+        final Rect expectedBounds = new Rect(centeredBounds);
+        expectedBounds.offset(offset, offset);
+
+        assertEquals(expectedBounds, mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_STEPPED_CASCADING)
+    public void testUpdateInitialBounds_transitionRequestMade_cascades() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final Rect optionsBounds = new Rect(0, 0, 100, 100);
+        final Task task = createStandardTask();
+
+        final Transition transition = mock(Transition.class);
+        final TransitionRequestInfo requestInfo = mock(TransitionRequestInfo.class);
+        final TransitionController.Logger logger = new TransitionController.Logger();
+        final int syncId = 123;
+        when(transition.getSyncId()).thenReturn(syncId);
+        when(requestInfo.getDebugId()).thenReturn(syncId);
+        logger.mRequest = requestInfo;
+        try {
+            final java.lang.reflect.Field field = Transition.class.getDeclaredField("mLogger");
+            field.setAccessible(true);
+            field.set(transition, logger);
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            throw new RuntimeException(e);
+        }
+
+        spyOn(task.mTransitionController);
+        doReturn(transition).when(task.mTransitionController).getCollectingTransition();
+
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchBounds(optionsBounds);
+        options.setFlexibleLaunchSize(true);
+
+        DesktopModeBoundsCalculator.updateInitialBounds(task, null, null, options, mDisplayContent,
+                mResult, s -> {});
+
+        // If it cascades, it shouldn't be equal to optionsBounds (which is at 0,0)
+        // because cascading will offset it.
+        assertNotEquals(optionsBounds, mResult.mBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_STEPPED_CASCADING)
+    public void testCascadeWindowStepped_skipNoDisplayActivities() {
+        setupDesktopModeLaunchParamsModifier();
+
+        final Rect stableBounds = new Rect(0, 0, 1000, 1000);
+        final Rect desiredBounds = new Rect(0, 0, 500, 500);
+
+        // Create a root task to hold our freeform tasks
+        final Task rootTask = createStandardTask();
+        rootTask.setWindowingMode(WINDOWING_MODE_FREEFORM);
+
+        // Create the task we are calculating bounds for
+        final Task task = createChildTask(rootTask, WINDOWING_MODE_FREEFORM);
+
+        // Create another task that should be skipped because it's NoDisplay
+        final Task leafTask = createChildTask(rootTask, WINDOWING_MODE_FREEFORM);
+        leafTask.setVisibleRequested(true);
+
+        final ActivityRecord activity = leafTask.getTopMostActivity();
+        spyOn(activity);
+        doReturn(true).when(activity).isVisibleRequested();
+        doReturn(true).when(activity).isNoDisplay();
+
+        final Rect resultBounds = new Rect(desiredBounds);
+        DesktopModeBoundsCalculator.cascadeWindowStepped(task, resultBounds, stableBounds);
+
+        // Since the only other task has an activity with isNoDisplay=true, it should be skipped,
+        // and the bounds should not change.
+        assertEquals(desiredBounds, resultBounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMEMBERED_BOUNDS_TRAMPOLINE_CROSS_PACKAGES_BUGFIX)
+    public void
+            testCalculate_topActivityExemptFromDesktopWindowing_recordsLastNonFullscreenBounds() {
+        setupDesktopModeLaunchParamsModifier();
+        doReturn(true)
+                .when(mDesktopModeCompatPolicy)
+                .isTopActivityExemptFromDesktopWindowing(any(WindowingExemptionsInfo.class));
+
+        final DisplayContent dc =
+                createDisplayContent(
+                        ORIENTATION_LANDSCAPE, LANDSCAPE_DISPLAY_BOUNDS, WINDOWING_MODE_FREEFORM);
+        final Task task = createStandardTask(dc);
+        final ActivityRecord activity =
+                createActivity(
+                        dc, ORIENTATION_LANDSCAPE, task, /* ignoreOrientationRequest= */ true);
+        final Rect bounds = new Rect(10, 20, 30, 40);
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchBounds(bounds);
+
+        assertEquals(
+                RESULT_DONE,
+                new CalculateRequestBuilder()
+                        .setTask(task)
+                        .setActivity(activity)
+                        .setOptions(options)
+                        .calculate());
+        assertEquals(WINDOWING_MODE_FULLSCREEN, mResult.mWindowingMode);
+        assertEquals(bounds, task.mLastNonFullscreenBounds);
     }
 }

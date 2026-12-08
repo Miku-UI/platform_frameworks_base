@@ -16,7 +16,7 @@
 
 package com.android.server.location.contexthub;
 
-import android.chre.flags.Flags;
+import android.annotation.Hide;
 import android.hardware.contexthub.IEndpointCommunication;
 import android.hardware.contexthub.Message;
 import android.hardware.location.ContextHubTransaction;
@@ -54,9 +54,8 @@ import java.util.function.BiConsumer;
  * and executes them through the Context Hub. At any point in time, either the transaction queue is
  * empty, or there is a pending transaction that is waiting for an asynchronous response from the
  * hub. This class also handles synchronous errors and timeouts of each transaction.
- *
- * @hide
  */
+@Hide
 /* package */ class ContextHubTransactionManager {
     private static final String TAG = "ContextHubTransactionManager";
 
@@ -452,8 +451,7 @@ import java.util.function.BiConsumer;
             Message message,
             String packageName,
             IContextHubTransactionCallback transactionCallback) {
-        if (Flags.fmcqShareDataFlowMessageFix()
-                && ((message.flags & Message.FLAG_REQUIRES_DELIVERY_STATUS) == 0)) {
+        if ((message.flags & Message.FLAG_REQUIRES_DELIVERY_STATUS) == 0) {
             throw new IllegalArgumentException(
                     "createSessionMessageTransaction called with a non-reliable message.");
         }

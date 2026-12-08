@@ -17,14 +17,17 @@
 package com.android.server.security.advancedprotection;
 
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_CELLULAR_2G;
+import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_DEBUGGING_FEATURES;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_INSTALL_UNKNOWN_SOURCES;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_USB;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_ENABLE_MTE;
+import static android.security.advancedprotection.AdvancedProtectionFeature.isFeatureProvisioned;
 
 import static com.android.internal.util.ConcurrentUtils.DIRECT_EXECUTOR;
 
 import android.Manifest;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -69,7 +72,9 @@ import com.android.server.security.advancedprotection.AdvancedProtectionConfigLo
 import com.android.server.security.advancedprotection.features.AdvancedProtectionHook;
 import com.android.server.security.advancedprotection.features.AdvancedProtectionProvider;
 import com.android.server.security.advancedprotection.features.DisallowCellular2GAdvancedProtectionHook;
+import com.android.server.security.advancedprotection.features.DisallowDebuggingFeaturesAdvancedProtectionHook;
 import com.android.server.security.advancedprotection.features.DisallowInstallUnknownSourcesAdvancedProtectionHook;
+import com.android.server.security.advancedprotection.features.DisallowStateChangeViaAdbAdvancedProtectionProvider;
 import com.android.server.security.advancedprotection.features.MemoryTaggingExtensionHook;
 import com.android.server.security.advancedprotection.features.UsbDataAdvancedProtectionHook;
 import com.android.server.security.advancedprotection.features.WifiManagerFeatureProvider;
@@ -81,7 +86,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** @hide */
+@Hide
 public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     private static final String TAG = "AdvancedProtectionService";
     private static final int MODE_CHANGED = 0;
@@ -156,6 +161,15 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
                 Slog.e(TAG, "Failed to add hook for DisallowCellular2G", e);
             }
         }
+        if (canAddHook(
+                FEATURE_ID_DISALLOW_DEBUGGING_FEATURES,
+                android.security.Flags.aapmFeatureDisableDebuggingFeatures())) {
+            try {
+                mHooks.add(new DisallowDebuggingFeaturesAdvancedProtectionHook(mContext, enabled));
+            } catch (Exception e) {
+                Slog.e(TAG, "Failed to add hook for DisallowDebuggingFeatures", e);
+            }
+        }
 
         boolean isUsbDataProtectionSupported =
                 SystemProperties.getBoolean(
@@ -177,13 +191,22 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
                 Slog.e(TAG, "Failed to initialize WifiManagerFeatureProvider", e);
             }
         }
-
-        if (android.security.Flags.extendAapmToA11yServices()) {
+        if (android.security.Flags.aapmEnterpriseIntegration()) {
             try {
-                mProviders.add(new AccessibilityServiceAdvancedProtectionProvider());
+                mProviders.add(new DisallowStateChangeViaAdbAdvancedProtectionProvider());
             } catch (Exception e) {
-                Slog.e(TAG, "Failed to initialize extendAapmToA11yServices", e);
+                Slog.e(
+                        TAG,
+                        "Failed to initialize"
+                                + " DisallowStateChangeViaAdbAdvancedProtectionProvider",
+                        e);
             }
+        }
+
+        try {
+            mProviders.add(new AccessibilityServiceAdvancedProtectionProvider());
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to initialize AccessibilityServiceAdvancedProtectionProvider", e);
         }
     }
 
@@ -292,6 +315,8 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     @EnforcePermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
     public void setAdvancedProtectionEnabled(boolean enabled) {
         setAdvancedProtectionEnabled_enforcePermission();
+        checkAdbStateChangeRestriction();
+
         final UserHandle user = Binder.getCallingUserHandle();
         final long identity = Binder.clearCallingIdentity();
         try {
@@ -313,6 +338,8 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
             @Nullable @FeatureId int[] featuresToProvision,
             @Nullable @FeatureId int[] featuresToDeprovision) {
         updateAdvancedProtectionFeaturesProvisioning_enforcePermission();
+        checkAdbStateChangeRestriction();
+
         final UserHandle user = Binder.getCallingUserHandle();
         final long identity = Binder.clearCallingIdentity();
         try {
@@ -401,11 +428,23 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     public void setAdbProvisioned(int featureId, boolean isProvisioned) {
+        // Hard barrier against provisioning this specific feature via ADB to prevent lockout.
+        if (android.security.Flags.aapmEnterpriseIntegration()
+                && featureId
+                        == AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB) {
+            throw new SecurityException(
+                    "Feature DISALLOW_STATE_CHANGE_VIA_ADB cannot be controlled via ADB.");
+        }
+
+        checkAdbStateChangeRestriction();
+
         mStore.saveFeatureAdbProvisioned(featureId, isProvisioned);
         sendModeChanged(isAdvancedProtectionEnabledInternal(), /* isToggle= */ false);
     }
 
     public void removeAdbProvisioning(int featureId) {
+        checkAdbStateChangeRestriction();
+
         mStore.removeFeatureAdbProvisioning(featureId);
         sendModeChanged(isAdvancedProtectionEnabledInternal(), /* isToggle= */ false);
     }
@@ -415,6 +454,8 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     public void setUsbDataProtectionEnabled(boolean enabled) {
+        checkAdbStateChangeRestriction();
+
         final long identity = Binder.clearCallingIdentity();
         try {
             synchronized (mCallbacks) {
@@ -435,7 +476,11 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     @Override
-    @EnforcePermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @EnforcePermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public void logDialogShown(
             @FeatureId int featureId, @SupportDialogType int type, boolean learnMoreClicked) {
         logDialogShown_enforcePermission();
@@ -469,6 +514,10 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
                 return AdvancedProtectionProtoEnums.FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN;
             case AdvancedProtectionManager.FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES:
                 return AdvancedProtectionProtoEnums.FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES;
+            case AdvancedProtectionManager.FEATURE_ID_DISALLOW_DEBUGGING_FEATURES:
+                return AdvancedProtectionProtoEnums.FEATURE_ID_DISALLOW_DEBUGGING_FEATURES;
+            case AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB:
+                return AdvancedProtectionProtoEnums.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB;
             default:
                 return AdvancedProtectionProtoEnums.FEATURE_ID_UNKNOWN;
         }
@@ -538,7 +587,11 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     @Override
-    @EnforcePermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @EnforcePermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public List<AdvancedProtectionFeature> getAdvancedProtectionFeatures(
             @Nullable @FeatureId int[] featureIds) {
         getAdvancedProtectionFeatures_enforcePermission();
@@ -550,7 +603,11 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     @Override
-    @EnforcePermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @EnforcePermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public void registerAdvancedProtectionFeatureCallback(
             @NonNull @FeatureId int[] featureIds,
             @NonNull IAdvancedProtectionFeatureCallback callback)
@@ -566,7 +623,11 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
     }
 
     @Override
-    @EnforcePermission(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE)
+    @EnforcePermission(
+            anyOf = {
+                Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE,
+                Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES
+            })
     public void unregisterAdvancedProtectionFeatureCallback(
             @NonNull IAdvancedProtectionFeatureCallback callback) {
         unregisterAdvancedProtectionFeatureCallback_enforcePermission();
@@ -592,9 +653,7 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
             boolean isFeatureEnabled =
                     isAdvancedProtectionEnabledInternal()
                             && ((isFeatureIdAvailableInConfig
-                                            && provisioningMode
-                                                    < AdvancedProtectionFeature
-                                                            .PROVISIONING_MODE_DEPROVISIONED_BY_DEFAULT)
+                                            && isFeatureProvisioned(provisioningMode))
                                     || provisioningMode
                                             == AdvancedProtectionFeature
                                                     .PROVISIONING_MODE_PROVISIONED_BY_ADB);
@@ -666,13 +725,41 @@ public class AdvancedProtectionService extends IAdvancedProtectionService.Stub {
         }
     }
 
+    @VisibleForTesting
+    int getBinderCallingUid() {
+        return Binder.getCallingUid();
+    }
+
+    private void checkAdbStateChangeRestriction() {
+        if (!android.security.Flags.aapmEnterpriseIntegration()) {
+            return;
+        }
+
+        int callingUid = getBinderCallingUid();
+        boolean isAdbCmd =
+                callingUid == android.os.Process.SHELL_UID
+                        || callingUid == android.os.Process.ROOT_UID;
+        if (!isAdbCmd) {
+            return;
+        }
+
+        int provisioningMode =
+                getProvisioningMode(
+                        AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB);
+        boolean shouldRestrictStateChangeViaAdb = isFeatureProvisioned(provisioningMode);
+
+        if (shouldRestrictStateChangeViaAdb) {
+            throw new SecurityException(
+                    "Advanced Protection is enforced and cannot be modified via ADB.");
+        }
+    }
+
     private boolean treatAsAdminAnyway(UserHandle user) {
         // TODO(b/455113492): On most devices, the SYSTEM is already an Admin. But for HSUM devices,
         //  the HSU is no longer an Admin. Currently, that breaks stuff on HSUM, so - for now -
         //  treat the SYSTEM user as if it were an Admin regardless in these otherwise-broken areas.
         //  However, this Admin requirement is likely inappropriate anyway and should be revisited.
-        return android.multiuser.Flags.hsuNotAdmin()
-                && !android.multiuser.Flags.hsuNotAdminNoExemptions()
+        return !android.multiuser.Flags.hsuNotAdminNoExemptions()
                 && user.isSystem();
     }
 

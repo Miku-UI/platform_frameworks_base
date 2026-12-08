@@ -17,7 +17,10 @@ package com.android.wm.shell.windowdecor.common.viewhost
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Matrix
 import android.graphics.Region
+import android.os.RemoteException
+import android.util.Log
 import android.view.AttachedSurfaceControl
 import android.view.Display
 import android.view.SurfaceControl
@@ -25,6 +28,8 @@ import android.view.SurfaceControlViewHost
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowlessWindowManager
+import android.view.accessibility.IAccessibilityEmbeddedConnection
+import android.window.WindowContainerToken
 import androidx.tracing.Trace
 import com.android.internal.annotations.VisibleForTesting
 
@@ -55,6 +60,8 @@ open class SurfaceControlViewHostAdapter(
 
     private var wwm: WindowDecorWindowlessWindowManager? = null
     @VisibleForTesting var viewHost: SurfaceControlViewHost? = null
+    private var accessibilityEmbeddedConnection: IAccessibilityEmbeddedConnection? = null
+    private var windowMatrix: Matrix? = null
 
     /** Initialize or updates the [SurfaceControlViewHost]. */
     fun prepareViewHost(configuration: Configuration, touchableRegion: Region?) {
@@ -69,6 +76,9 @@ open class SurfaceControlViewHostAdapter(
                     requireWindowlessWindowManager(),
                     "SurfaceControlViewHostAdapter#prepareViewHost",
                 )
+            accessibilityEmbeddedConnection =
+                viewHost?.getSurfacePackage()?.getAccessibilityEmbeddedConnection()
+            windowMatrix?.let { applyWindowMatrix(it) }
         }
         requireWindowlessWindowManager().setConfiguration(configuration)
         requireWindowlessWindowManager().setTouchRegion(requireViewHost(), touchableRegion)
@@ -83,23 +93,59 @@ open class SurfaceControlViewHostAdapter(
     }
 
     /** Update the view hierarchy of the view host. */
-    open fun updateView(view: View, attrs: WindowManager.LayoutParams) {
+    open fun updateView(
+        view: View,
+        attrs: WindowManager.LayoutParams,
+        taskToken: WindowContainerToken?,
+        callback: WindowlessWindowManager.ResizeCompleteCallback? = null,
+    ) {
         if (requireViewHost().view == null) {
             Trace.beginSection("SurfaceControlViewHostAdapter#updateView-setView")
             requireViewHost().setView(view, attrs)
+            if (callback != null) {
+                requireViewHost().relayout(attrs, callback)
+            }
             Trace.endSection()
         } else {
             check(requireViewHost().view == view) { "Changing view is not allowed" }
             Trace.beginSection("SurfaceControlViewHostAdapter#updateView-relayout")
-            requireViewHost().relayout(attrs)
+            if (callback == null) {
+                requireViewHost().relayout(attrs)
+            } else {
+                requireViewHost().relayout(attrs, callback)
+            }
             Trace.endSection()
         }
+        // This needs to be called after setView() in order for the windowless window to be added to
+        // the display
+        requireWindowlessWindowManager()
+            .setAssociatedWindowContainer(requireViewHost().windowToken?.asBinder(), taskToken)
     }
 
     /** Release the view host and remove the backing surface. */
     fun release(t: SurfaceControl.Transaction) {
         viewHost?.release()
+        viewHost = null
+        accessibilityEmbeddedConnection = null
+        windowMatrix = null
         t.remove(rootSurface)
+    }
+
+    /** Updates the window matrix for accessibility. */
+    fun setWindowMatrix(matrix: Matrix) {
+        windowMatrix = Matrix(matrix)
+        applyWindowMatrix(matrix)
+    }
+
+    private fun applyWindowMatrix(matrix: Matrix) {
+        val connection = accessibilityEmbeddedConnection ?: return
+        val values = FloatArray(9)
+        matrix.getValues(values)
+        try {
+            connection.setWindowMatrix(values)
+        } catch (e: RemoteException) {
+            Log.e("SurfaceControlViewHostAdapter", "Error setting window matrix", e)
+        }
     }
 
     /** Whether the view host has had a view hierarchy set. */

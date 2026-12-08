@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"连接的线路ID"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"连接的线路ID限制"</string>
     <string name="CfMmi" msgid="8390012691099787178">"来电转接"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"来电转接\n始终转接"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"来电转接\n占线时"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"来电转接\n无人接听时"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"来电转接\n无法接通时"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"来电转接\n有条件来电转接"</string>
     <string name="CwMmi" msgid="3164609577675404761">"来电等待"</string>
     <string name="BaMmi" msgid="7205614070543372167">"通话限制"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"密码更改"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"默认不显示本机号码，但在下一次通话中显示"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"默认显示本机号码，但在下一次通话中不显示"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"默认显示本机号码，在下一次通话中也显示"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"此应用不符合 16 KB 对齐要求。APK 文件对齐检查失败。此应用将以页面大小兼容模式运行。为获得最佳兼容性，请将此应用重新编译为支持 16 KB。如需了解详情，请参阅 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"此应用不符合 16 KB 对齐要求。ELF 文件对齐检查失败。此应用将以页面大小兼容模式运行。为获得最佳兼容性，请将此应用重新编译为支持 16 KB。如需了解详情，请参阅 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"此应用不符合 16 KB 对齐要求。APK 和 ELF 文件对齐检查失败。此应用将以页面大小兼容模式运行。为获得最佳兼容性，请将此应用重新编译为支持 16 KB。如需了解详情，请参阅 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"由于当前正在测试的是可调试应用，因此系统会显示此警告。如果您不是开发者，请将此问题报告给开发者，并要求提供不可调试的应用。&lt;br&gt;&lt;br&gt;此应用不符合 16 KB 对齐要求。APK 文件对齐检查失败。请按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 中的步骤操作。&lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"由于当前正在测试的是可调试应用，因此系统会显示此警告。如果您不是开发者，请将此问题报告给开发者，并要求提供不可调试的应用。&lt;br&gt;&lt;br&gt;此应用不符合 16 KB 对齐要求。ELF 文件对齐检查失败。请按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 中的步骤操作。&lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"由于当前正在测试的是可调试应用，因此系统会显示此警告。如果您不是开发者，请将此问题报告给开发者，并要求提供不可调试的应用。&lt;br&gt;&lt;br&gt;此应用不符合 16 KB 对齐要求。APK 和 ELF 文件对齐检查失败。请按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 中的步骤操作。&lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"此应用不符合 16 KB 对齐要求。\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"此应用将以页面大小兼容模式运行。为获得最佳兼容性，请将此应用重新编译为支持 16 KB。如需了解详情，请参阅 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"由于当前正在测试的是可调试应用，因此系统会显示此警告。如果您不是开发者，请将此问题报告给开发者，并要求提供不可调试的应用。&lt;br&gt;&lt;br&gt;此应用不符合 16 KB 对齐要求。请按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 中的步骤操作。&lt;br&gt;&lt;br&gt;以下库未进行 16 KB 对齐：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK 文件对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK 文件和 LOAD 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK 文件和 RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD 区段和 RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK 文件、LOAD 区段和 RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK 文件对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK 文件和 LOAD 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK 文件和 RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD 区段和 RELRO 区段对齐检查失败。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK 文件、LOAD 区段和 RELRO 区段对齐检查失败。\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"不再显示"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android 应用兼容性"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s：LOAD 区段未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s：LOAD 区段未对齐&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s：未压缩的库未对齐&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s：LOAD 区段和未压缩的库未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s：RELRO 区段未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s：LOAD 区段和未压缩的库未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s：RELRO 区段和未压缩的库未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s：LOAD 区段和 RELRO 区段未对齐&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s：LOAD 区段、RELRO 区段和未压缩的库未对齐&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s：未知错误&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"未提供服务。"</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"您无法更改来电显示设置。"</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"语音信息"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"WLAN 通话"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM 卡状态"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"此渠道用于 SIM 卡状态更改通知。"</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"安全和隐私"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"高优先顺序 SIM 卡状态"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"对方请求使用“TTY 完整”模式"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"对方请求使用“TTY HCO”模式"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"平板电脑存储空间已满。请删除一些文件以腾出空间。"</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"手表存储空间已满。请删除一些文件以腾出空间。"</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV 设备的存储空间已满。请删除一些文件以腾出空间。"</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"设备存储空间已满。请删除一些文件以腾出空间。"</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"手机存储空间已满。请删除一些文件以腾出空间。"</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{已安装证书授权服务}other{已安装证书授权服务}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"受到不明第三方的监控"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"贵单位会管理该设备，且可能会监控网络流量。点按即可了解详情。"</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"应用可以访问您的位置信息"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"详情请与您的 IT 管理员联系"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"WLAN 热点安全设置已更新"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"IT 管理员更新了 WLAN 热点的安全要求。"</string>
     <string name="geofencing_service" msgid="3826902410740315456">"地理围栏服务"</string>
     <string name="country_detector" msgid="7023275114706088854">"国家/地区检测器"</string>
     <string name="location_service" msgid="2439187616018455546">"位置信息服务"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"您的平板电脑会关闭。"</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"您的 Android TV 设备将关闭。"</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"您的手表即将关机。"</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"您的设备将关机。"</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"您的手机将会关机。"</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"您要关机吗？"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"重新启动并进入安全模式"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"错误报告"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"反馈"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"结束会话"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"退出访客模式"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"屏幕截图"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"待机"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"错误报告"</string>
@@ -390,10 +417,12 @@
     <string name="capability_desc_canPerformGestures" msgid="6619457251067929726">"可执行点按、滑动、双指张合等手势。"</string>
     <string name="capability_title_canCaptureFingerprintGestures" msgid="1189053104594608091">"指纹手势"</string>
     <string name="capability_desc_canCaptureFingerprintGestures" msgid="6861869337457461274">"可以捕捉在设备指纹传感器上执行的手势。"</string>
-    <string name="capability_title_canTakeScreenshot" msgid="3895812893130071930">"截取屏幕截图"</string>
+    <string name="capability_title_canTakeScreenshot" msgid="3895812893130071930">"截屏"</string>
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"可截取显示画面的屏幕截图。"</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"预览，<xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"关闭"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"在登录屏幕上启动 activity"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"允许应用在登录屏幕上启动 activity（登录屏幕是一个中立空间，其中包含专用的登录菜单；它不同于锁屏或用户切换器）。"</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"停用或修改状态栏"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"允许应用停用状态栏或者增删系统图标。"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"用作状态栏"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"允许应用确定附近的设备之间的相对位置"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"首选 NFC 支付服务信息"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"允许应用获取首选 NFC 支付服务信息，例如注册的应用标识符和路线目的地。"</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC 支付卡模拟"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"允许应用注册卡模拟服务。如果任何注册的 AID 是受保护的支付 AID，除非应用拥有此权限，否则整个注册将被拒绝。"</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC 支付卡读取"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"允许应用读取外部 NFC 卡。与受保护的支付 AID 匹配的 SELECT 命令将被阻止，并抛出 SecurityException。"</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"控制近距离通信"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"允许应用与近距离无线通信(NFC)标签、卡和读取器通信。"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"安全元件事务事件"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"允许应用唤醒屏幕。"</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"使用生物特征硬件"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"允许该应用使用生物特征硬件进行身份验证"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"使用神经处理单元硬件"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"允许该应用使用神经处理单元硬件"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"管理指纹硬件"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"允许该应用调用方法来添加和删除可用的指纹模板。"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"使用指纹硬件"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"允许应用在后台访问扩展现实数据。"</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"捕获按键"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"允许应用在系统处理系统快捷键和操作之前捕获按键。"</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"读取居住地时区"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"允许该应用读取居住地时区。"</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"使用生物识别"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"使用生物识别或屏幕锁定凭证"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"验证是您本人在操作"</string>
@@ -716,7 +753,7 @@
     <string name="biometric_error_device_not_secured" msgid="3129845065043995924">"未设置任何 PIN 码、图案和密码"</string>
     <string name="biometric_error_generic" msgid="6784371929985434439">"进行身份验证时出错"</string>
     <string name="screen_lock_app_setting_name" msgid="6054944352976789228">"使用屏幕锁定凭证"</string>
-    <string name="screen_lock_dialog_default_subtitle" msgid="120359538048533695">"输入您的屏幕锁定凭证才能继续"</string>
+    <string name="screen_lock_dialog_default_subtitle" msgid="120359538048533695">"输入您的屏幕解锁方式才能继续"</string>
     <string name="fingerprint_acquired_partial" msgid="4323789264604479684">"请用力按住传感器"</string>
     <string name="fingerprint_acquired_insufficient" msgid="2410176550915730974">"无法识别指纹，请重试。"</string>
     <string name="fingerprint_acquired_imager_dirty" msgid="1770676120848224250">"请清洁指纹传感器，然后重试"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"请将手机拿近一点"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"将设备移近一些"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"请将手机举高一点"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"将设备向上移动"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"请将面部下移"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"请将手机拿低一点"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"将设备向下移动"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"请将面部上移"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"请将手机向左移动"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"将设备向左移动"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"请将手机向右移动"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"将设备向右移动"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"请尽量直视摄像头"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"看不到您的脸，请将手机举到与眼睛齐平的位置"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"看不清您的脸，请将设备举到与眼睛齐平的位置。"</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"未检测到人脸。请检查相机隐私开关。"</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"摄像头过于晃动。请将手机拿稳。"</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"摄像头过于晃动。请拿稳设备。"</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"请重新注册您的面孔。"</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"正确！"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"重试"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"重试"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"点击即可解锁"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"点击或滑动即可解锁"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"按 Enter 键即可解锁"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"按任意键即可解锁"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"解锁即可使用所有功能和数据"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"撤销"</string>
     <string name="redo" msgid="7231448494008532233">"重做"</string>
     <string name="autofill" msgid="511224882647795296">"自动填充"</string>
+    <string name="lookUp" msgid="2415826305167260229">"查询"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"文字选择"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"添加到字典"</string>
     <string name="deleteText" msgid="4200807474529938112">"删除"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"返回"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"切换输入法"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"打开输入法选择器"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"设置"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"存储空间不足"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"某些系统功能可能无法正常使用"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"存储空间即将用尽"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"点按即可管理存储空间并删除未使用的应用或文件"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"系统存储空间不足。请确保您有250MB的可用空间，然后重新启动。"</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”正在运行"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"点按即可了解详情或停止应用。"</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"设为默认选项。"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"使用其他应用"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"在“系统设置”&gt;“应用”&gt;“已下载”中清除默认设置。"</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"请前往“系统设置”，依次选择“应用”和“已下载”，然后清除默认设置。"</string>
     <string name="chooseActivity" msgid="8563390197659779956">"选择操作"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"为USB设备选择一个应用"</string>
     <string name="noApplications" msgid="1186909265235544019">"没有应用可执行此操作。"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"永不允许"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"已取出 SIM 卡"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"移动网络不可用，请插入有效的 SIM 卡并重新启动。"</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM 卡已锁定"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM 卡已锁定"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM 卡已锁定。您需要输入 SIM 卡 PIN 码，才能在其他设备上使用此卡。"</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"查看 PIN 码"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"完成"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"已插入 SIM 卡"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"请重新启动您的设备，以便访问移动网络。"</string>
@@ -1482,10 +1524,19 @@
     <string name="carrier_app_notification_title" msgid="5815477368072060250">"已插入新 SIM 卡"</string>
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"点按即可进行设置"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"您的时区已更改"</string>
-    <string name="time_zone_change_notification_body" msgid="6135793674904665585">"您当前所处的时区是<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body" msgid="6135793674904665585">"当前所处时区为<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，比您居住地的时区早 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>。"</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，比您居住地的时区晚 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>。"</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，与您居住地的时区相同。"</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"时钟更改"</string>
-    <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"时钟已向前调<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您当前所处的时区是<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
-    <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"时钟已向后调<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您当前所处的时区是<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
+    <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"时钟已向前调<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。当前所处时区为<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"时钟已向前调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比您居住地的时区早 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"时钟已向前调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比您居住地的时区晚 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"时钟已向前调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，与您居住地的时区相同。"</string>
+    <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"时钟已向后调<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。当前所处时区为<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"时钟已向后调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比您居住地的时区早 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"时钟已向后调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比您居住地的时区晚 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"时钟已向后调 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。您现在位于<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，与您居住地的时区相同。"</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"设置时间"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"设置日期"</string>
     <string name="date_time_set" msgid="4603445265164486816">"设置"</string>
@@ -1508,7 +1559,7 @@
     <string name="usb_unsupported_audio_accessory_title" msgid="2335775548086533065">"检测到模拟音频配件"</string>
     <string name="usb_unsupported_audio_accessory_message" msgid="1300168007129796621">"连接的设备与此手机不兼容。点按即可了解详情。"</string>
     <string name="adb_active_notification_title" msgid="408390247354560331">"已连接到 USB 调试工具"</string>
-    <string name="adb_active_notification_message" msgid="5617264033476778211">"点按即可关闭 USB 调试"</string>
+    <string name="adb_active_notification_message" msgid="5617264033476778211">"点按即可关闭 USB 调试工具"</string>
     <string name="adb_active_notification_message" product="tv" msgid="6624498401272780855">"选择即可停用 USB 调试功能。"</string>
     <string name="adbwifi_active_notification_title" msgid="6147343659168302473">"已连接到无线调试"</string>
     <string name="adbwifi_active_notification_message" msgid="930987922852867972">"点按即可关闭无线调试功能"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"您的管理员希望获取错误报告，以便排查此设备的问题。报告可能会透露您设备上的应用和数据。"</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"分享"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"拒绝"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"选择输入法"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"语言设置"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"配置“<xliff:g id="DEVICE_NAME">%s</xliff:g>”"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"配置物理键盘"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"点按即可选择语言和布局"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"连接到设备"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"投屏到设备上"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"正在搜索设备…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"投屏时，系统会共享您的屏幕内容和设备音频，但会排除敏感通知。请注意不要展示个人信息。"</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"设置"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"断开连接"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"正在扫描..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"叠加视图 #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>：<xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>，<xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">"，安全"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"您的显示屏无法显示部分安全内容"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"忘记了图案"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"解锁图案错误"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"密码错误"</string>
@@ -1807,8 +1858,8 @@
     <string name="kg_pin_instructions" msgid="7355933174673539021">"输入PIN码"</string>
     <string name="kg_password_instructions" msgid="7179782578809398050">"输入混合密码"</string>
     <string name="kg_puk_enter_puk_hint" msgid="6696187482616360994">"SIM卡已被停用，需要输入PUK码才能继续使用。有关详情，请联系您的运营商。"</string>
-    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"请输入所需的PIN码"</string>
-    <string name="kg_enter_confirm_pin_hint" msgid="6372557107414074580">"请确认所需的PIN码"</string>
+    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"请输入新 PIN 码"</string>
+    <string name="kg_enter_confirm_pin_hint" msgid="6372557107414074580">"请确认新 PIN 码"</string>
     <string name="kg_sim_unlock_progress_dialog_message" msgid="5743634657721110967">"正在解锁 SIM 卡…"</string>
     <string name="kg_password_wrong_pin_code" msgid="9013856346870572451">"PIN码有误。"</string>
     <string name="kg_invalid_sim_pin_hint" msgid="4821601451222564077">"请输入4至8位数的PIN码。"</string>
@@ -1840,7 +1891,7 @@
     <string name="safe_media_volume_warning" product="default" msgid="3751676824423049994">"要将音量调高到建议的音量以上吗？\n\n长时间保持高音量可能会损伤听力。"</string>
     <string name="csd_dose_reached_warning" product="default" msgid="491875107583931974">"继续以高音量聆听？\n\n您以高音量使用耳机的时长超过了建议值，可能会损害您的听力"</string>
     <string name="csd_momentary_exposure_warning" product="default" msgid="7730840903435405501">"检测到高音量\n\n耳机音量水平超过了建议值，可能会损害您的听力"</string>
-    <string name="accessibility_shortcut_warning_dialog_title" msgid="4017995837692622933">"要使用无障碍快捷方式吗？"</string>
+    <string name="accessibility_shortcut_warning_dialog_title" msgid="4017995837692622933">"要使用无障碍功能快捷方式吗？"</string>
     <string name="accessibility_shortcut_toogle_warning" msgid="4161716521310929544">"启用这项快捷方式后，同时按下两个音量按钮 3 秒钟即可启动无障碍功能。"</string>
     <string name="accessibility_shortcut_multiple_service_warning_title" msgid="3135860819356676426">"要开启无障碍功能快捷方式吗？"</string>
     <string name="accessibility_shortcut_multiple_service_warning" msgid="3740723309483706911">"同时按住两个音量键几秒钟，即可开启无障碍功能。这样做可能会改变您设备的工作方式。\n\n当前功能：\n<xliff:g id="SERVICE">%1$s</xliff:g>\n您可以在“设置”&gt;“无障碍”中更改所选功能。"</string>
@@ -1852,19 +1903,19 @@
     <string name="accessibility_shortcut_menu_item_status_on" msgid="6162756705754654002">"已开启"</string>
     <string name="accessibility_shortcut_menu_item_status_off" msgid="6274512913017713543">"已关闭"</string>
     <string name="accessibility_enable_service_title" msgid="3931558336268541484">"要允许“<xliff:g id="SERVICE">%1$s</xliff:g>”完全控制您的设备吗？"</string>
-    <string name="accessibility_service_warning_description" msgid="291674995220940133">"如果需要使用无障碍功能，可以将完全控制权限授予具有相应功能的应用，但大多数应用并不适合获得此权限。"</string>
+    <string name="accessibility_service_warning_description" msgid="291674995220940133">"如需使用无障碍功能，可将完全控制权限授予具有相应功能的应用，但大多数应用并不适合获得此权限。"</string>
     <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"查看和控制屏幕"</string>
     <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"此功能可以读出屏幕上的所有内容，并在其他应用上层显示内容。"</string>
-    <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"查看及执行操作"</string>
+    <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"查看和执行操作"</string>
     <string name="accessibility_service_action_perform_description" msgid="2718852014003170558">"此功能可以跟踪您与应用或硬件传感器的互动，并代表您与应用互动。"</string>
     <string name="accessibility_dialog_button_allow" msgid="2092558122987144530">"允许"</string>
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"拒绝"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"卸载"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"应用遮挡了权限请求，因此我们无法验证您的回复。"</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"点按相应功能即可开始使用："</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"选择一项功能即可开始使用："</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"选择可通过“无障碍”按钮使用的功能"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"选择可通过音量键快捷方式使用的功能"</string>
-    <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"“无障碍”按钮"</string>
+    <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"无障碍功能按钮"</string>
     <string name="accessibility_shortcut_label_volume_keys" msgid="5642990791242136231">"音量键"</string>
     <string name="accessibility_shortcut_label_gesture" msgid="7987298674836890931">"手势"</string>
     <string name="accessibility_shortcut_label_quick_settings" msgid="6851280333772213611">"快捷设置"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"极暗"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"助听设备"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"自动点击（停留时间）"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"防抖键"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"鼠标键"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"粘滞键"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"慢速键"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"已断开连接"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"已连接"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"活跃"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"切换"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"设置"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"正在切换为<xliff:g id="NAME">%1$s</xliff:g>…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"正在切换到新用户…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"正在切换到访客会话…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"正在退出账号…"</string>
     <string name="owner_name" msgid="8713560351570795743">"机主"</string>
     <string name="guest_name" msgid="8502103277839834324">"访客"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g>目前无法使用。该应用是由<xliff:g id="APP_NAME_1">%2$s</xliff:g>所管理。"</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"了解详情"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"取消暂停应用"</string>
-    <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"添加屏幕锁定方式"</string>
-    <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"您可以设置锁屏数字密码、图案或混合密码，此后就可以使用相应方式来解锁设备并访问锁定的应用。"</string>
-    <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"请先添加屏幕锁定方式"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"应用锁"</string>
+    <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"添加屏幕解锁方式"</string>
+    <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"您可以设置数字密码、图案或混合密码作为屏幕解锁方式，此后就可以使用相应方式来解锁设备并访问锁定的应用。"</string>
+    <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"请先添加屏幕解锁方式"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”已锁定"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"无法锁定“<xliff:g id="APP_NAME">%1$s</xliff:g>”"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"已移除应用锁"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"无法锁定“<xliff:g id="APP_NAME">%1$s</xliff:g>”"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"已移除应用锁"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"将为“<xliff:g id="APP_NAME">%1$s</xliff:g>”添加应用锁"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"将为“<xliff:g id="APP_NAME">%1$s</xliff:g>”移除应用锁"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"该应用受到应用锁的保护"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"该应用受到应用锁的保护"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"“<xliff:g id="APP1">%1$s</xliff:g>”和“<xliff:g id="APP2">%2$s</xliff:g>”受到应用锁的保护"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"“<xliff:g id="APP1">%1$s</xliff:g>”“<xliff:g id="APP2">%2$s</xliff:g>”和“<xliff:g id="APP3">%3$s</xliff:g>”受到应用锁的保护"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{“{app1}”“{app2}”“{app3}”和另外 # 个应用受到应用锁的保护}other{“{app1}”“{app2}”“{app3}”和另外 # 个应用受到应用锁的保护}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"如需在此显示屏上访问该应用，请先在其他设备上验证您的身份"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"要为“<xliff:g id="APP_NAME">%1$s</xliff:g>”添加应用锁吗？"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"出于安全考虑，只有您可以使用%1$s或%2$s访问此应用"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"出于安全考虑，只有您可以使用%1$s访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"为保障您的安全，只有您可以使用数字密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"为保障您的安全，只有您可以使用解锁图案来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"为保障您的安全，只有您可以使用混合密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"为保障您的安全，只有您可以使用指纹解锁或数字密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"为保障您的安全，只有您可以使用指纹解锁或解锁图案来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"为保障您的安全，只有您可以使用指纹解锁或密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"为保障您的安全，只有您可以使用人脸解锁或数字密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"为保障您的安全，只有您可以使用人脸解锁或解锁图案来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"为保障您的安全，只有您可以使用人脸解锁或密码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"为保障您的安全，只有您可以使用指纹解锁、人脸解锁或 PIN 码来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"为保障您的安全，只有您可以使用指纹解锁、人脸解锁或解锁图案来访问此应用"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"为保障您的安全，只有您可以使用指纹解锁、人脸解锁或密码来访问此应用"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"应用锁定之后"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"通知内容将被隐藏"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"微件和快捷方式将被移除"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"经您允许可访问“%1$s”的 AI 智能体和服务将仍能够访问该应用的数据"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"添加应用锁"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"人脸解锁"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"刷脸解锁"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"指纹解锁"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"指纹解锁、人脸解锁"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"指纹解锁、刷脸解锁"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"密码"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"解锁图案"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"数字密码"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"您的照片可能仍会在其他应用中显示"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"有权访问您照片的应用"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"您的文件可能仍会在其他应用中显示"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"有权访问您文件的应用"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"您的消息可能仍会在其他应用中显示"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"有权访问您消息的应用"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"查看全部"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"继续"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"现在，您可以一次为多个应用添加应用锁"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”已锁定。您可以随时在“设置”中快速管理应用锁。为了进一步保障安全，您还可以要求仅通过生物识别进行身份验证，从而限制对应用的访问权限。"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"是否为工作应用解除暂停状态？"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"解除暂停"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"紧急呼叫"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"若要删除私密空间，请在此设备上设置屏锁"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"应用无法使用"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"<xliff:g id="APP_NAME">%1$s</xliff:g>目前无法使用。"</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”根据政策屏蔽了此内容"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"此内容已根据政策被屏蔽"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g>不可用"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"权限请求被阻止"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"无法使用摄像头"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"切换到文字输入模式来输入时间。"</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"切换到时钟模式来输入时间。"</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"自动填充选项"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"自动填充建议"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"保存以便用于自动填充"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"无法自动填充内容"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"没有自动填充建议"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"切换用户"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"静音"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"点按即可设为静音"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"其他用户的声音"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"浏览器"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"通讯录"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"电子邮件"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"点按即可查看提升解锁体验的小贴士"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"不闪烁"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"长按电源按钮即可将电视关机"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"家长进行的更新"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"来自家长的更新"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”现已移除"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”现已可用"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"投放到其他设备"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"应用已暂停"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"您今天在此设备上已达到“<xliff:g id="APP_NAME">%1$s</xliff:g>”的使用时限。此时限由家长设置，将于明天重新开始计时。"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"查看应用使用时限"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"已为“<xliff:g id="APP_NAME">%2$s</xliff:g>”设置了 <xliff:g id="TIME_LIMIT">%1$s</xliff:g>的时限"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”即将暂停"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"还剩 <xliff:g id="TIME_LEFT">%1$d</xliff:g> 分钟"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"投放到其他设备"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB 网络共享设备将无法正常工作"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"已连接的设备所使用的 USB 网络共享标准不受支持。请考虑改用 Wi-Fi。"</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"可拖动分隔线"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"亮度当前由顶层应用控制，无法调整"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"无法调整此显示屏的亮度"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"飞行模式同步"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"飞行模式"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"飞行模式现在会在手机和手表之间同步。\n\n您可以在手表和手机的设置中管理模式同步偏好设置。"</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"同步“勿扰设置”"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"勿扰"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"已同步附近设备的勿扰设置"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"与<xliff:g id="DEVICE_NAME">%1$s</xliff:g>的连接已中断。您的任务仍在进行中。"</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"已复制到同步的设备"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"已从“<xliff:g id="DEVICE_NAME">%1$s</xliff:g>”上的剪贴板粘贴内容"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"“<xliff:g id="APP_NAME">%1$s</xliff:g>”已从“<xliff:g id="DEVICE_NAME">%2$s</xliff:g>”上的剪贴板粘贴内容"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"应用商店状态已更改"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"此应用商店已不再是 Android 注册商店。&lt;a href=%1$s&gt;了解详情&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"此应用商店已不再是 Android 注册商店。"</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"注意事项"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"此应用有权在您的设备上安装和管理应用。您可以在"<annotation id="settings_link">"设置"</annotation>"中更新偏好设置"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"关闭"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"此应用现已完成 应用商店注册"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"此应用商店已在 Android 系统中注册，可以在您的设备上安装和管理应用"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"应用评价、下载和更新均由开发者“%1$s”管理。"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"任何应用评价、下载和更新都由开发者管理。"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;详细了解&lt;/a&gt;注册应用商店"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"查看应用商店条款、政策和支持信息"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"知道了"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"安全和隐私"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"“主动协助”处于开启状态"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"“主动协助”功能将基于其可用信息（如屏幕上的内容、通知和位置信息）为您提供个性化建议"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"不再显示"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"跨设备信任"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"跨设备可信代理"</string>
 </resources>

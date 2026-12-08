@@ -29,8 +29,12 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.applicationCoroutineScope
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.log.logcatLogBuffer
+import com.android.systemui.notifications.data.repository.ActiveNotificationsStore
+import com.android.systemui.notifications.visualalerts.briefs.domain.interactor.notificationBriefsInteractor
+import com.android.systemui.notifications.visualalerts.briefs.shared.EnableNotifBriefs
 import com.android.systemui.statusbar.NotificationRemoteInputManager
 import com.android.systemui.statusbar.SbnBuilder
 import com.android.systemui.statusbar.chips.notification.domain.interactor.statusBarNotificationChipsInteractor
@@ -52,13 +56,15 @@ import com.android.systemui.statusbar.notification.collection.notifcollection.No
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifLifetimeExtender.OnEndLifetimeExtensionCallback
 import com.android.systemui.statusbar.notification.collection.notifcollection.UpdateSource
 import com.android.systemui.statusbar.notification.collection.provider.LaunchFullScreenIntentProvider
+import com.android.systemui.statusbar.notification.headsup.FakeAlertModel
 import com.android.systemui.statusbar.notification.headsup.OnHeadsUpChangedListener
 import com.android.systemui.statusbar.notification.headsup.headsUpManager
 import com.android.systemui.statusbar.notification.headsup.mockHeadsUpManager
+import com.android.systemui.statusbar.notification.interruption.FullScreenIntentDecisionProvider.DecisionImpl as FullScreenIntentDecision
 import com.android.systemui.statusbar.notification.interruption.HeadsUpViewBinder
-import com.android.systemui.statusbar.notification.interruption.NotificationInterruptStateProvider.FullScreenIntentDecision
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionLogger
 import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionProvider
+import com.android.systemui.statusbar.notification.interruption.VisualInterruptionDecisionProviderImpl.FullScreenIntentDecisionImpl
 import com.android.systemui.statusbar.notification.row.mockNotificationActionClickManager
 import com.android.systemui.statusbar.notification.shared.LaunchNewFsiOnUpdate
 import com.android.systemui.testKosmos
@@ -102,6 +108,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
             visualInterruptionDecisionProvider,
             remoteInputManager,
             mockNotificationActionClickManager,
+            notificationBriefsInteractor,
             launchFullScreenIntentProvider,
             statusBarNotificationChipsInteractor,
             statusBarChipsUiEventLogger,
@@ -175,6 +182,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     fun setUp() =
         kosmos.run {
             coordinator.attach(notifPipeline)
+            runCurrent()
 
             // capture arguments:
             collectionListener = withArgCaptor {
@@ -213,7 +221,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
             setDefaultShouldHeadsUp(false)
 
             // Set the default FSI decision
-            setDefaultShouldFullScreen(FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setDefaultShouldFullScreen(FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
         }
 
     @Test
@@ -335,7 +343,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     @Test
     fun testOnEntryAdded_shouldNotFullScreen() =
         kosmos.runTest {
-            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
             collectionListener.onEntryAdded(entry)
             verify(launchFullScreenIntentProvider, never()).launchFullScreenIntent(any())
         }
@@ -555,8 +563,9 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
 
     private fun Kosmos.addHUN(entry: NotificationEntry) {
         huns.add(entry)
-        whenever(headsUpManager.getTopEntry()).thenReturn(entry)
-        onHeadsUpChangedListener.onHeadsUpStateChanged(entry, true)
+        val alert = FakeAlertModel(entry)
+        whenever(headsUpManager.getTopEntry()).thenReturn(alert)
+        onHeadsUpChangedListener.onHeadsUpStateChanged(alert, true)
         notifLifetimeExtender.cancelLifetimeExtension(entry)
     }
 
@@ -672,6 +681,69 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
             // THEN HUN is hidden and it's hidden immediately
             verify(headsUpManager)
                 .removeNotification(eq(entry.key), /* releaseImmediately= */ eq(true), any())
+        }
+
+    @Test
+    @EnableNotifBriefs
+    fun onNotificationBriefTapEvent_shownAsHUN() =
+        kosmos.runTest {
+            whenever(notifCollection.getEntry(entry.key)).thenReturn(entry)
+
+            // WHEN brief tapped
+            notificationBriefsInteractor.requestBriefToHeadsUp(
+                ActiveNotificationsStore.Key.Individual(entry.key)
+            )
+            executor.advanceClockToLast()
+            executor.runAllReady()
+            beforeFinalizeFilterListener.onBeforeFinalizeFilter(listOf(entry))
+
+            // THEN HUN is shown
+            finishBind(entry)
+            verify(headsUpManager).showNotification(entry, isFromUserOpenAction = true)
+        }
+
+    @Test
+    @EnableNotifBriefs
+    fun onNotificationBriefTapEvent_noNotifEntry_noHUN() =
+        kosmos.runTest {
+            whenever(notifCollection.getEntry(entry.key)).thenReturn(null)
+
+            // WHEN brief is tapped
+            notificationBriefsInteractor.requestBriefToHeadsUp(
+                ActiveNotificationsStore.Key.Individual(entry.key)
+            )
+            executor.advanceClockToLast()
+            executor.runAllReady()
+            beforeFinalizeFilterListener.onBeforeFinalizeFilter(listOf(entry))
+
+            // THEN nothing happens
+            verify(headsUpViewBinder, never()).bindHeadsUpView(eq(entry), any(), any())
+            verify(headsUpManager, never()).showNotification(eq(entry), any())
+        }
+
+    @Test
+    @EnableNotifBriefs
+    fun onNotificationBriefTapEvent_shownAsHUNEvenIfEntryShouldNot() =
+        kosmos.runTest {
+            whenever(notifCollection.getEntry(entry.key)).thenReturn(entry)
+
+            // First, add the entry as shouldn't HUN
+            setShouldHeadsUp(entry, false)
+            collectionListener.onEntryAdded(entry)
+            beforeTransformGroupsListener.onBeforeTransformGroups(listOf(entry))
+            beforeFinalizeFilterListener.onBeforeFinalizeFilter(listOf(entry))
+
+            // WHEN that entry becomes a brief and is tapped
+            notificationBriefsInteractor.requestBriefToHeadsUp(
+                ActiveNotificationsStore.Key.Individual(entry.key)
+            )
+            executor.advanceClockToLast()
+            executor.runAllReady()
+            beforeFinalizeFilterListener.onBeforeFinalizeFilter(listOf(entry))
+
+            // THEN it's still shown as heads up
+            finishBind(entry)
+            verify(headsUpManager).showNotification(entry, isFromUserOpenAction = true)
         }
 
     @Test
@@ -1157,13 +1229,13 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     fun onEntryAdded_whenNotLaunchingFSI_doesLogDecision() =
         kosmos.runTest {
             // GIVEN A new notification can't FSI
-            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
             collectionListener.onEntryAdded(entry)
 
             verify(launchFullScreenIntentProvider, never()).launchFullScreenIntent(any())
             verifyLoggedFullScreenIntentDecision(
                 entry,
-                FullScreenIntentDecision.NO_FULL_SCREEN_INTENT,
+                FullScreenIntentDecision.NO_FSI_NOT_REQUESTED,
             )
         }
 
@@ -1370,7 +1442,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     fun onEntryUpdated_withNewFsi_doesLaunch() =
         kosmos.runTest {
             // GIVEN A new notification without an FSI.
-            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
             collectionListener.onEntryAdded(entry)
 
             // CHECK not launched on add
@@ -1390,7 +1462,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     fun onEntryUpdated_withNewFsi_doesNotLaunch_withFlagDisabled() =
         kosmos.runTest {
             // GIVEN A new notification without an FSI.
-            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
             collectionListener.onEntryAdded(entry)
 
             // CHECK not launched on add
@@ -1410,7 +1482,7 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
     fun onEntryUpdated_withNewFsiBlockedOnlyByDnd_isCandidateForFSIReconsideration() =
         kosmos.runTest {
             // GIVEN A new notification without an FSI.
-            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FULL_SCREEN_INTENT)
+            setShouldFullScreen(entry, FullScreenIntentDecision.NO_FSI_NOT_REQUESTED)
             collectionListener.onEntryAdded(entry)
 
             // CHECK not launched on add
@@ -1475,32 +1547,32 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
             .thenReturn(DecisionImpl(should))
     }
 
-    private fun Kosmos.setDefaultShouldFullScreen(originalDecision: FullScreenIntentDecision) {
+    private fun Kosmos.setDefaultShouldFullScreen(fsiDecision: FullScreenIntentDecision) {
         val provider = visualInterruptionDecisionProvider
         whenever(provider.makeUnloggedFullScreenIntentDecision(any())).thenAnswer {
             val entry: NotificationEntry = it.getArgument(0)
-            FullScreenIntentDecisionImpl(entry, originalDecision)
+            FullScreenIntentDecisionImpl(entry, fsiDecision)
         }
     }
 
     private fun Kosmos.setShouldFullScreen(
         entry: NotificationEntry,
-        originalDecision: FullScreenIntentDecision,
+        fsiDecision: FullScreenIntentDecision,
     ) {
         whenever(visualInterruptionDecisionProvider.makeUnloggedFullScreenIntentDecision(entry))
-            .thenAnswer { FullScreenIntentDecisionImpl(entry, originalDecision) }
+            .thenAnswer { FullScreenIntentDecisionImpl(entry, fsiDecision) }
     }
 
     private fun Kosmos.verifyLoggedFullScreenIntentDecision(
         entry: NotificationEntry,
-        originalDecision: FullScreenIntentDecision,
+        fsiDecision: FullScreenIntentDecision,
     ) {
         val decision = withArgCaptor {
             verify(visualInterruptionDecisionProvider).logFullScreenIntentDecision(capture())
         }
         check(decision is FullScreenIntentDecisionImpl)
-        assertEquals(entry, decision.originalEntry)
-        assertEquals(originalDecision, decision.originalDecision)
+        assertEquals(entry, decision.entry)
+        assertEquals(fsiDecision, decision.fsiDecision)
     }
 
     private fun Kosmos.verifyNoFullScreenIntentDecisionLogged() {
@@ -1515,16 +1587,6 @@ class HeadsUpCoordinatorTest : SysuiTestCase() {
         override val shouldInterrupt: Boolean,
         override val logReason: String = "unknown",
     ) : VisualInterruptionDecisionProvider.Decision
-
-    private class FullScreenIntentDecisionImpl(
-        val originalEntry: NotificationEntry,
-        val originalDecision: FullScreenIntentDecision,
-    ) : VisualInterruptionDecisionProvider.FullScreenIntentDecision {
-        override val shouldInterrupt = originalDecision.shouldLaunch
-        override val wouldInterruptWithoutDnd =
-            originalDecision == FullScreenIntentDecision.NO_FSI_SUPPRESSED_ONLY_BY_DND
-        override val logReason = originalDecision.name
-    }
 
     private fun Kosmos.finishBind(entry: NotificationEntry) {
         verify(headsUpManager, never()).showNotification(eq(entry), any())

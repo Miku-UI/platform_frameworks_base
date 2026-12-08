@@ -22,9 +22,11 @@ import static android.content.pm.PackageManager.INTENT_FILTER_DOMAIN_VERIFICATIO
 import static android.content.pm.PackageManager.INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_NEVER;
 import static android.content.pm.PackageManager.INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_UNDEFINED;
 
+import android.annotation.Hide;
 import android.annotation.SystemApi;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 import android.util.ArraySet;
 import android.util.Log;
@@ -43,10 +45,9 @@ import java.util.Set;
 /**
  * The {@link com.android.server.pm.PackageManagerService} maintains some
  * {@link IntentFilterVerificationInfo}s for each domain / package name.
- *
- * @hide
  */
 @SystemApi
+@RavenwoodKeepWholeClass
 public final class IntentFilterVerificationInfo implements Parcelable {
     private static final String TAG = IntentFilterVerificationInfo.class.getName();
 
@@ -59,26 +60,26 @@ public final class IntentFilterVerificationInfo implements Parcelable {
     private String mPackageName;
     private int mStatus;
 
-    /** @hide */
+    @Hide
     public IntentFilterVerificationInfo() {
         mPackageName = null;
         mStatus = INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_UNDEFINED;
     }
 
-    /** @hide */
+    @Hide
     public IntentFilterVerificationInfo(String packageName, ArraySet<String> domains) {
         mPackageName = packageName;
         mDomains = domains;
         mStatus = INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_UNDEFINED;
     }
 
-    /** @hide */
+    @Hide
     public IntentFilterVerificationInfo(TypedXmlPullParser parser)
             throws IOException, XmlPullParserException {
         readFromXml(parser);
     }
 
-    /** @hide */
+    @Hide
     public IntentFilterVerificationInfo(Parcel source) {
         readFromParcel(source);
     }
@@ -91,7 +92,7 @@ public final class IntentFilterVerificationInfo implements Parcelable {
         return mStatus;
     }
 
-    /** @hide */
+    @Hide
     public void setStatus(int s) {
         if (s >= INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_UNDEFINED &&
                 s <= INTENT_FILTER_DOMAIN_VERIFICATION_STATUS_NEVER) {
@@ -105,12 +106,12 @@ public final class IntentFilterVerificationInfo implements Parcelable {
         return mDomains;
     }
 
-    /** @hide */
+    @Hide
     public void setDomains(ArraySet<String> list) {
         mDomains = list;
     }
 
-    /** @hide */
+    @Hide
     public String getDomainsString() {
         StringBuilder sb = new StringBuilder();
         for (String str : mDomains) {
@@ -138,7 +139,7 @@ public final class IntentFilterVerificationInfo implements Parcelable {
         return parser.getAttributeInt(null, attribute, defaultValue);
     }
 
-    /** @hide */
+    @Hide
     public void readFromXml(TypedXmlPullParser parser) throws XmlPullParserException,
             IOException {
         mPackageName = getStringFromXml(parser, ATTR_PACKAGE_NAME, null);
@@ -174,7 +175,7 @@ public final class IntentFilterVerificationInfo implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     public void writeToXml(TypedXmlSerializer serializer) throws IOException {
         serializer.attribute(null, ATTR_PACKAGE_NAME, mPackageName);
         serializer.attributeInt(null, ATTR_STATUS, mStatus);
@@ -185,12 +186,12 @@ public final class IntentFilterVerificationInfo implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     public String getStatusString() {
         return getStatusStringFromValue(((long) mStatus) << 32);
     }
 
-    /** @hide */
+    @Hide
     public static String getStatusStringFromValue(long val) {
         StringBuilder sb = new StringBuilder();
         switch ((int)(val >> 32)) {

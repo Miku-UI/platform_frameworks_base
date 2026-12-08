@@ -17,17 +17,22 @@
 package com.android.wm.shell.pip2.tv;
 
 import static android.view.WindowManager.TRANSIT_CLOSE;
+import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_PIP;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 
 import static com.android.wm.shell.common.pip.PipMenuController.ALPHA_NO_CHANGE;
 import static com.android.wm.shell.pip2.phone.transition.PipTransitionUtils.getChangeByToken;
 import static com.android.wm.shell.pip2.phone.transition.PipTransitionUtils.getPipChange;
+import static com.android.wm.shell.pip2.phone.transition.PipTransitionUtils.getPipParams;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_EXIT_PIP;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_PIP_BOUNDS_CHANGE;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_REMOVE_PIP;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
 import android.animation.ValueAnimator;
 import android.annotation.NonNull;
 import android.app.ActivityManager;
@@ -55,18 +60,19 @@ import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.Preconditions;
 import com.android.wm.shell.R;
 import com.android.wm.shell.ShellTaskOrganizer;
+import com.android.wm.shell.common.pip.PipBoundsAlgorithm;
 import com.android.wm.shell.common.pip.PipUtils;
 import com.android.wm.shell.pip.PipTransitionController;
 import com.android.wm.shell.pip.tv.TvPipBoundsAlgorithm;
 import com.android.wm.shell.pip.tv.TvPipBoundsState;
 import com.android.wm.shell.pip.tv.TvPipInterpolators;
-import com.android.wm.shell.pip.tv.TvPipMenuController;
 import com.android.wm.shell.pip2.PipSurfaceTransactionHelper;
 import com.android.wm.shell.pip2.animation.PipAlphaAnimator;
 import com.android.wm.shell.pip2.animation.PipEnterAnimator;
 import com.android.wm.shell.pip2.animation.PipExpandAnimator;
 import com.android.wm.shell.pip2.animation.PipResizeAnimator;
 import com.android.wm.shell.pip2.phone.PipTransitionState;
+import com.android.wm.shell.pip2.phone.PipUiStateChangeController;
 import com.android.wm.shell.pip2.phone.transition.PipTransitionUtils;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.TransitionUtil;
@@ -120,9 +126,12 @@ public class TvPipTransition extends PipTransitionController implements
     //
 
     private Transitions.TransitionFinishCallback mFinishCallback;
-    private ValueAnimator mCurrentAnimator;
+    private Animator mCurrentAnimator;
     private boolean mPendingRemoveWithFadeout;
     private final long mExitFadeOutDuration;
+    private final int mMenuFadeDuration;
+    private final int mMenuEnterOverlapDuration;
+    private final int mMenuExitOverlapDuration;
 
     public TvPipTransition(
             Context context,
@@ -134,7 +143,8 @@ public class TvPipTransition extends PipTransitionController implements
             TvPipMenuController tvPipMenuController,
             TvPipBoundsAlgorithm tvPipBoundsAlgorithm,
             TvPipTaskListener tvPipTaskListener,
-            PipTransitionState pipTransitionState) {
+            PipTransitionState pipTransitionState,
+            PipUiStateChangeController pipUiStateChangeController) {
         super(shellInit, shellTaskOrganizer, transitions, tvPipBoundsState, tvPipMenuController,
                 tvPipBoundsAlgorithm);
         mContext = context;
@@ -145,6 +155,12 @@ public class TvPipTransition extends PipTransitionController implements
         mPipTransitionState.addPipTransitionStateChangedListener(this);
         mExitFadeOutDuration = context.getResources().getInteger(
                 R.integer.config_tvPipExitFadeOutDuration);
+        mMenuFadeDuration = context.getResources().getInteger(
+                R.integer.tv_window_menu_fade_animation_duration);
+        mMenuEnterOverlapDuration = context.getResources().getInteger(
+                R.integer.config_tvPipMenuEnterOverlapDuration);
+        mMenuExitOverlapDuration = context.getResources().getInteger(
+                R.integer.config_tvPipMenuExitOverlapDuration);
     }
 
     @Override
@@ -171,6 +187,7 @@ public class TvPipTransition extends PipTransitionController implements
         if (wct == null) {
             return;
         }
+        mPipTransitionState.setState(PipTransitionState.EXITING_PIP);
         mPendingRemoveWithFadeout = withFadeout;
         mRemoveTransition = mTransitions.startTransition(TRANSIT_REMOVE_PIP, wct, this);
     }
@@ -205,7 +222,7 @@ public class TvPipTransition extends PipTransitionController implements
             // An enter PiP transition has already been scheduled and is waiting to be played.
             return null;
         }
-        if (requestHasPipEnter(request)) {
+        if (isAutoEnterOnTaskSwitch(request) || requestHasPipEnter(request)) {
             ProtoLog.d(WM_SHELL_PICTURE_IN_PICTURE,
                     "%s: handle PiP enter request", TAG);
             // Cache the token so we can identify this transition in startAnimation().
@@ -224,6 +241,17 @@ public class TvPipTransition extends PipTransitionController implements
         return null;
     }
 
+    @Override
+    public void augmentRequest(@NonNull IBinder transition,
+            @NonNull TransitionRequestInfo request, @NonNull WindowContainerTransaction outWct) {
+        if (isAutoEnterOnTaskSwitch(request) || requestHasPipEnter(request)) {
+            outWct.merge(getEnterPipTransaction(request.getPipChange()),
+                    /* transfer= */ true);
+            mEnterTransition = transition;
+            mPipTransitionState.setState(PipTransitionState.SCHEDULED_ENTER_PIP);
+        }
+    }
+
     private WindowContainerTransaction getEnterPipTransaction(
             @NonNull TransitionRequestInfo.PipChange pipChange) {
         final ActivityManager.RunningTaskInfo pipTask = pipChange.getTaskInfo();
@@ -235,16 +263,12 @@ public class TvPipTransition extends PipTransitionController implements
         tvPipBoundsState.setBoundsStateForEntry(pipTask.topActivity, pipTask.topActivityInfo,
                 pipParams, mPipBoundsAlgorithm);
 
-        // Temporarily add insets for menu border and edu text height during bounds calculation
-        // since the task leash is not yet available and menu cannot be attached here.
+        // Temporarily add insets for menu border during bounds calculation since the task leash is
+        // not yet available and menu cannot be attached here.
         int pipMenuBorderWidth = mContext.getResources()
-                .getDimensionPixelSize(R.dimen.pip_menu_border_width);
+                .getDimensionPixelSize(R.dimen.pip2_menu_border_width);
         tvPipBoundsState.setPipMenuPermanentDecorInsets(Insets.of(-pipMenuBorderWidth,
                 -pipMenuBorderWidth, -pipMenuBorderWidth, -pipMenuBorderWidth));
-        final int pipEduTextHeight = mContext.getResources()
-                .getDimensionPixelSize(R.dimen.pip_menu_edu_text_view_height);
-        tvPipBoundsState.setPipMenuTemporaryDecorInsets(Insets.of(0, 0, 0,
-                -pipEduTextHeight));
 
         // Calculate the final PiP bounds.
         final Rect entryBounds =
@@ -253,7 +277,6 @@ public class TvPipTransition extends PipTransitionController implements
 
         // Undo the insets.
         tvPipBoundsState.setPipMenuPermanentDecorInsets(Insets.NONE);
-        tvPipBoundsState.setPipMenuTemporaryDecorInsets(Insets.NONE);
 
         // Create the transaction that tells the core to pin task and move to final bounds.
         WindowContainerToken token = pipChange.getTaskFragmentToken();
@@ -263,7 +286,20 @@ public class TvPipTransition extends PipTransitionController implements
         return wct;
     }
 
-    private boolean startEnterAnimation(@NonNull TransitionInfo info,
+    private boolean isAutoEnterOnTaskSwitch(@NonNull TransitionRequestInfo requestInfo) {
+        final ActivityManager.RunningTaskInfo pipTask = requestInfo.getPipChange() != null
+                ? requestInfo.getPipChange().getTaskInfo() : null;
+        if (pipTask == null) {
+            return false;
+        }
+        if (pipTask.pictureInPictureParams == null) {
+            return false;
+        }
+        return requestInfo.getType() == TRANSIT_OPEN
+                && pipTask.pictureInPictureParams.isAutoEnterEnabled();
+    }
+
+    private boolean startBoundsTypeEnterAnimation(@NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction startTransaction,
             @NonNull SurfaceControl.Transaction finishTransaction,
             @NonNull Transitions.TransitionFinishCallback finishCallback) {
@@ -271,7 +307,6 @@ public class TvPipTransition extends PipTransitionController implements
         if (pipChange == null) {
             return false;
         }
-        mFinishCallback = finishCallback;
 
         TransitionInfo.Change pipActivityChange = PipTransitionUtils.getDeferConfigActivityChange(
                 info, pipChange.getTaskInfo().getToken());
@@ -279,13 +314,23 @@ public class TvPipTransition extends PipTransitionController implements
             return false;
         }
 
+        mFinishCallback = finishCallback;
+
         final SurfaceControl leash = pipChange.getLeash();
         mTvPipMenuController.attach(leash);
 
         final Rect destinationBounds = pipChange.getEndAbsBounds();
+
+        // Update the source rect hint in params in place, to set up initial animator transform.
+        final PictureInPictureParams params = getPipParams(pipChange);
+        final Rect adjustedSourceRectHint = getAdjustedSourceRectHint(pipChange, pipActivityChange);
+        params.copyOnlySet(new PictureInPictureParams.Builder()
+                .setSourceRectHint(adjustedSourceRectHint).build());
+
         final PipEnterAnimator animator = new PipEnterAnimator(mContext,
                 mPipSurfaceTransactionHelper, leash, startTransaction, finishTransaction,
                 destinationBounds, Surface.ROTATION_0);
+        animator.setInterpolator(TvPipInterpolators.ENTER);
 
         // Config-at-end transitions need to have their activities transformed before starting
         // the animation; this makes the buffer seem like it's been updated to final size.
@@ -293,16 +338,70 @@ public class TvPipTransition extends PipTransitionController implements
                 pipActivityChange);
 
         animator.setAnimationStartCallback(() -> animator.setEnterStartState(pipChange));
-        animator.addUpdateListener(animation -> {
-            float fraction = animation.getAnimatedFraction();
-            mTvPipMenuController.movePipMenu(/* pipTx= */ null, destinationBounds, fraction);
+
+        final ValueAnimator fadeMenuAnimator = getFadeMenuAnimator(/* fadeIn= */ true,
+                mMenuFadeDuration, destinationBounds);
+        long enterDuration = animator.getDuration();
+        long startDelay = Math.max(0, enterDuration - mMenuEnterOverlapDuration);
+        fadeMenuAnimator.setStartDelay(startDelay);
+
+        final AnimatorSet animatorSet = new AnimatorSet();
+        animatorSet.playTogether(animator, fadeMenuAnimator);
+        animatorSet.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                finishTransition();
+            }
         });
+
+        mCurrentAnimator = animatorSet;
+        animatorSet.start();
+        return true;
+    }
+
+    /**
+     * Generally enter transitions from full screen will use the bounds-type enter animation, but
+     * for activities launching directly into pip without being initially visible, there will be no
+     * config-at-end activity (pipActivityChange = null) and it should enter through cross-fade
+     * animation.
+     */
+    private boolean startAlphaTypeEnterAnimation(@NonNull TransitionInfo info,
+            @NonNull SurfaceControl.Transaction startTransaction,
+            @NonNull SurfaceControl.Transaction finishTransaction,
+            @NonNull Transitions.TransitionFinishCallback finishCallback) {
+        TransitionInfo.Change pipChange = getPipChange(info);
+        if (pipChange == null) {
+            return false;
+        }
+        mFinishCallback = finishCallback;
+
+        final SurfaceControl pipLeash = pipChange.getLeash();
+        mTvPipMenuController.attach(pipLeash);
+
+        final Rect destinationBounds = pipChange.getEndAbsBounds();
+        startTransaction.setWindowCrop(pipLeash,
+                destinationBounds.width(), destinationBounds.height());
+        startTransaction.setPosition(pipLeash, destinationBounds.left, destinationBounds.top);
+        finishTransaction.setPosition(pipLeash, destinationBounds.left, destinationBounds.top);
+
+        PipAlphaAnimator animator = new PipAlphaAnimator(mContext, mPipSurfaceTransactionHelper,
+                pipLeash, startTransaction, finishTransaction, PipAlphaAnimator.FADE_IN);
+        animator.setInterpolator(TvPipInterpolators.ENTER);
+
         animator.setAnimationEndCallback(() -> {
             finishTransition();
         });
 
-        mCurrentAnimator = animator;
-        animator.start();
+        final ValueAnimator fadeMenuAnimator = getFadeMenuAnimator(/* fadeIn= */ true,
+                mMenuFadeDuration, destinationBounds);
+        long startDelay = Math.max(0, mMenuFadeDuration - mMenuExitOverlapDuration);
+        animator.setStartDelay(startDelay);
+
+        final AnimatorSet animatorSet = new AnimatorSet();
+        animatorSet.playTogether(animator, fadeMenuAnimator);
+
+        mCurrentAnimator = animatorSet;
+        animatorSet.start();
         return true;
     }
 
@@ -362,24 +461,32 @@ public class TvPipTransition extends PipTransitionController implements
         final Rect startBounds = pipChange.getStartAbsBounds();
         final Rect destinationBounds = pipChange.getEndAbsBounds();
 
+        final PictureInPictureParams params = getPipParams(pipChange);
+        final Rect sourceRectHint = PipBoundsAlgorithm.getValidSourceHintRect(params,
+                destinationBounds, startBounds);
+
         final PipExpandAnimator animator = new PipExpandAnimator(mContext,
                 mPipSurfaceTransactionHelper, pipLeash,
                 startTransaction, finishTransaction, destinationBounds, startBounds,
-                destinationBounds, /* sourceRectHint= */ null, Surface.ROTATION_0,
+                destinationBounds, sourceRectHint, Surface.ROTATION_0,
+                /* desktopModeTaskLayerPropertyHandoverTarget= */ null,
                 /* isPipInDesktopMode= */ false);
-
-        animator.addUpdateListener(animation -> {
-            float fraction = animation.getAnimatedFraction();
-            mTvPipMenuController.movePipMenu(/* pipTx= */ null, /* pipBounds= */ null,
-                    1f - fraction);
-        });
+        animator.setInterpolator(TvPipInterpolators.EXIT);
 
         animator.setAnimationEndCallback(() -> {
             finishTransition();
         });
 
-        mCurrentAnimator = animator;
-        animator.start();
+        final ValueAnimator fadeMenuAnimator = getFadeMenuAnimator(/* fadeIn= */ false,
+                mMenuFadeDuration, /* bounds= */ null);
+        long startDelay = Math.max(0, mMenuFadeDuration - mMenuExitOverlapDuration);
+        animator.setStartDelay(startDelay);
+
+        final AnimatorSet animatorSet = new AnimatorSet();
+        animatorSet.playTogether(fadeMenuAnimator, animator);
+
+        mCurrentAnimator = animatorSet;
+        animatorSet.start();
         return true;
     }
 
@@ -389,11 +496,6 @@ public class TvPipTransition extends PipTransitionController implements
             @NonNull Transitions.TransitionFinishCallback finishCallback) {
         TransitionInfo.Change pipChange = getPipChange(info);
         if (pipChange == null) {
-            Log.wtf(TAG, String.format("""
-                        TvPipTransition did not find a PiP change despite waiting for a scheduled
-                        bounds change PiP transition.
-                        callers=%s""", Debug.getCallers(4)));
-            onTransitionAborted();
             return false;
         }
         mFinishCallback = finishCallback;
@@ -428,6 +530,12 @@ public class TvPipTransition extends PipTransitionController implements
         TransitionInfo.Change pipChange = getChangeByToken(info,
                 mPipTransitionState.getPipTaskToken());
         if (pipChange == null) {
+            Log.wtf(TAG, String.format("""
+                        PipTransition did not find a PiP change despite waiting for a scheduled
+                        remove PiP transition.
+                        callers=%s""", Debug.getCallers(4)));
+            mPendingRemoveWithFadeout = false;
+            mPipTransitionState.setState(PipTransitionState.EXITED_PIP);
             return false;
         }
         mFinishCallback = finishCallback;
@@ -445,16 +553,22 @@ public class TvPipTransition extends PipTransitionController implements
             animator.setInterpolator(TvPipInterpolators.EXIT);
             animator.setDuration(mExitFadeOutDuration);     // Override the phone alpha duration.
 
-            animator.addUpdateListener(animation -> {
-                float alpha = (float) animation.getAnimatedValue();
-                mTvPipMenuController.movePipMenu(null, null, alpha);
-            });
+            final ValueAnimator fadeMenuAnimator = getFadeMenuAnimator(/* fadeIn= */ false,
+                    mMenuFadeDuration, /* bounds= */ null);
+            long menuDelay = Math.max(0, mExitFadeOutDuration - mMenuExitOverlapDuration);
+            fadeMenuAnimator.setStartDelay(menuDelay);
 
-            animator.setAnimationEndCallback(() -> {
-                finishTransition();
+            final AnimatorSet animatorSet = new AnimatorSet();
+            animatorSet.playTogether(animator, fadeMenuAnimator);
+
+            animatorSet.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    finishTransition();
+                }
             });
-            mCurrentAnimator = animator;
-            animator.start();
+            mCurrentAnimator = animatorSet;
+            animatorSet.start();
         } else {
             startTransaction.setAlpha(pipChange.getLeash(), 0f);
             startTransaction.apply();
@@ -497,7 +611,16 @@ public class TvPipTransition extends PipTransitionController implements
             extra.putParcelable(PIP_TASK_LEASH, pipChange.getLeash());
             extra.putParcelable(PIP_TASK_INFO, pipChange.getTaskInfo());
             mPipTransitionState.setState(PipTransitionState.ENTERING_PIP, extra);
-            return startEnterAnimation(info, startTransaction, finishTransaction, finishCallback);
+
+            TransitionInfo.Change pipActivityChange = PipTransitionUtils
+                    .getDeferConfigActivityChange(info, pipChange.getTaskInfo().getToken());
+            // If this is a legacy enter pip, then we should run alpha type animation.
+            if (pipActivityChange == null) {
+                return startAlphaTypeEnterAnimation(info, startTransaction, finishTransaction,
+                        finishCallback);
+            }
+            return startBoundsTypeEnterAnimation(info, startTransaction, finishTransaction,
+                    finishCallback);
         } else if (transition == mExitViaExpandTransition) {
             mExitViaExpandTransition = null;
             return startExpandAnimation(info, startTransaction, finishTransaction, finishCallback);
@@ -506,6 +629,15 @@ public class TvPipTransition extends PipTransitionController implements
                     "%s: starting PiP bounds change animation", TAG);
             mBoundsChangeTransition = null;
             TransitionInfo.Change pipChange = getPipChange(info);
+
+            if (pipChange == null) {
+                Log.wtf(TAG, String.format("""
+                        PipTransition did not find a PiP change despite waiting for a scheduled
+                        bounds change PiP transition.
+                        callers=%s""", Debug.getCallers(4)));
+                onTransitionAborted();
+                return false;
+            }
 
             Bundle extra = new Bundle();
             extra.putParcelable(PIP_START_TX, startTransaction);
@@ -541,9 +673,30 @@ public class TvPipTransition extends PipTransitionController implements
             return false;
         }
 
-        final int mode = pipChange.getMode();
-        return info.getType() == TRANSIT_REMOVE_PIP || mode == TRANSIT_CLOSE
-                || mode == TRANSIT_TO_BACK;
+        boolean isPipMovedToBack = info.getType() == TRANSIT_TO_BACK
+                && pipChange.getMode() == TRANSIT_TO_BACK;
+        // If PiP is dismissed by user (i.e. via dismiss button in PiP menu)
+        boolean isPipDismissed = info.getType() == TRANSIT_REMOVE_PIP
+                && pipChange.getMode() == TRANSIT_TO_BACK;
+        // PiP is being removed if the pinned task is either moved to back, closed, or dismissed.
+        return isPipMovedToBack || isPipClosing(info) || isPipDismissed;
+    }
+
+    private boolean isPipClosing(@NonNull TransitionInfo info) {
+        if (mPipTransitionState.getPipTaskToken() == null) {
+            return false;
+        }
+        TransitionInfo.Change pipChange = info.getChange(mPipTransitionState.getPipTaskToken());
+        TransitionInfo.Change pipActivityChange = info.getChanges().stream().filter(change ->
+                        change.getTaskInfo() == null && change.getParent() != null
+                                && change.getParent() == mPipTransitionState.getPipTaskToken())
+                .findFirst().orElse(null);
+
+        boolean isPipTaskClosed = pipChange != null
+                && pipChange.getMode() == TRANSIT_CLOSE;
+        boolean isPipActivityClosed = pipActivityChange != null
+                && pipActivityChange.getMode() == TRANSIT_CLOSE;
+        return isPipTaskClosed || isPipActivityClosed;
     }
 
     private void prepareConfigAtEndActivity(@NonNull SurfaceControl.Transaction startTx,
@@ -567,9 +720,51 @@ public class TvPipTransition extends PipTransitionController implements
                 initActivityPos.y);
     }
 
+    /**
+     * Validates the app-provided source rect hint. If the hint is invalid (e.g., it doesn't fit
+     * the aspect ratio or is too small), it replaces it with a valid "pseudo" source rect hint.
+     */
+    @NonNull
+    private Rect getAdjustedSourceRectHint(@NonNull TransitionInfo.Change pipTaskChange,
+            @Nullable TransitionInfo.Change pipActivityChange) {
+        final Rect startBounds = pipTaskChange.getStartAbsBounds();
+        final Rect endBounds = pipTaskChange.getEndAbsBounds();
+        final PictureInPictureParams params = pipTaskChange.getTaskInfo().pictureInPictureParams;
+
+        // Get the source rect hint provided by the app and check its validity; null if invalid.
+        final Rect sourceRectHint = PipBoundsAlgorithm.getValidSourceHintRect(params, startBounds,
+                endBounds);
+
+        final Rect adjustedSourceRectHint = new Rect();
+        if (sourceRectHint != null && pipActivityChange != null) {
+            adjustedSourceRectHint.set(sourceRectHint);
+        } else {
+            // For non-valid app provided source rect hint, calculate one to crop into.
+            float aspectRatio = mPipBoundsAlgorithm.getAspectRatioOrDefault(params);
+            adjustedSourceRectHint.set(
+                    PipUtils.getPseudoSourceRectHint(startBounds, aspectRatio));
+        }
+        return adjustedSourceRectHint;
+    }
+
+    private ValueAnimator getFadeMenuAnimator(boolean fadeIn, long duration,
+            @Nullable Rect bounds) {
+        float startAlpha = fadeIn ? 0f : 1f;
+        float endAlpha = fadeIn ? 1f : 0f;
+
+        ValueAnimator animator = ValueAnimator.ofFloat(startAlpha, endAlpha);
+        animator.setDuration(duration);
+        animator.setInterpolator(fadeIn ? TvPipInterpolators.ENTER : TvPipInterpolators.EXIT);
+        animator.addUpdateListener(animation -> {
+            float alpha = (float) animation.getAnimatedValue();
+            mTvPipMenuController.movePipMenu(/* pipTx= */ null, bounds, alpha);
+        });
+        return animator;
+    }
+
     @Override
     public void end() {
-        if (mCurrentAnimator != null) {
+        if (mCurrentAnimator != null && mCurrentAnimator.isRunning()) {
             mCurrentAnimator.end();
             mCurrentAnimator = null;
         }
@@ -629,10 +824,24 @@ public class TvPipTransition extends PipTransitionController implements
         int nextState = PipTransitionState.UNDEFINED;
         switch (currentState) {
             case PipTransitionState.SCHEDULED_BOUNDS_CHANGE:
-                nextState = PipTransitionState.CHANGED_PIP_BOUNDS;
+                ProtoLog.d(WM_SHELL_PICTURE_IN_PICTURE,
+                        "%s: onTransitionAborted(): state=scheduled_bounds_change", TAG);
+                Rect actualBounds = getActualBounds();
+                if (actualBounds != null) {
+                    mPipBoundsState.setBounds(actualBounds);
+                    mTvPipMenuController.movePipMenu(null, actualBounds, ALPHA_NO_CHANGE);
+                    nextState = PipTransitionState.CHANGED_PIP_BOUNDS;
+                } else {
+                    // Task vanished during aborted bounds change transition.
+                    nextState = PipTransitionState.EXITED_PIP;
+                }
                 break;
             case PipTransitionState.SCHEDULED_ENTER_PIP:
+                ProtoLog.d(WM_SHELL_PICTURE_IN_PICTURE,
+                        "%s: onTransitionAborted(): state=scheduled_enter_pip", TAG);
                 if (mPipTransitionState.getPipTaskToken() != null) {
+                    mTvPipMenuController.movePipMenu(null, mPipBoundsState.getBounds(),
+                            ALPHA_NO_CHANGE);
                     nextState = PipTransitionState.ENTERED_PIP;
                 } else {
                     removePipCandidateTaskIfNeeded();
@@ -684,11 +893,22 @@ public class TvPipTransition extends PipTransitionController implements
                 mPipTransitionState.setPinnedTaskLeash(null);
                 mPipTransitionState.setPipTaskInfo(null);
                 mPipTransitionState.setPipCandidateTaskInfo(null);
+                mPipBoundsState.setLastPipComponentName(null);
                 break;
             case PipTransitionState.CHANGING_PIP_BOUNDS:
                 Preconditions.checkState(mPipTransitionState.getPinnedTaskLeash() != null,
                         "Unexpected state for " + mPipTransitionState);
                 break;
         }
+    }
+
+    @Nullable
+    private Rect getActualBounds() {
+        if (mPipTransitionState.getPipTaskInfo() == null) {
+            return null;
+        }
+        ActivityManager.RunningTaskInfo taskInfo = mShellTaskOrganizer.getRunningTaskInfo(
+                mPipTransitionState.getPipTaskInfo().taskId);
+        return taskInfo != null ? taskInfo.configuration.windowConfiguration.getBounds() : null;
     }
 }

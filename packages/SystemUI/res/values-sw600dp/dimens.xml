@@ -39,7 +39,8 @@
     <!-- The width of user avatar when on Keyguard -->
     <dimen name="multi_user_avatar_keyguard_size">30dp</dimen>
 
-    <!-- Margin on the left side of the carrier text on Keyguard -->
+    <!-- Margin on the start side of the Keyguard status bar. This will either be applied to the
+     carrier text or the agent icon, whichever appears closer to the start side. -->
     <dimen name="keyguard_carrier_text_margin">24dp</dimen>
 
     <!-- Screen pinning request width -->
@@ -123,12 +124,15 @@
     <!-- Tile Details start -->
     <dimen
         name="tile_details_title_row_button_size"
-        android:featureFlag="com.android.systemui.desktop_sizing">36dp</dimen>
+        android:featureFlag="com.android.systemui.desktop_sizing">48dp</dimen>
     <dimen
         name="tile_details_title_row_start"
-        android:featureFlag="com.android.systemui.desktop_sizing">14dp</dimen>
+        android:featureFlag="com.android.systemui.desktop_sizing">8dp</dimen>
     <dimen
         name="tile_details_title_row_end"
-        android:featureFlag="com.android.systemui.desktop_sizing">14dp</dimen>
+        android:featureFlag="com.android.systemui.desktop_sizing">8dp</dimen>
     <!-- Tile Details end -->
+
+    <dimen name="notification_footer_button_text_size">13sp</dimen>
+
 </resources>

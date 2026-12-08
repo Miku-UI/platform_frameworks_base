@@ -16,6 +16,7 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -29,16 +30,12 @@ import java.util.Objects;
 /**
  * A class containing information about the current state of device policies (e.g. values set by
  * different admins, info about the enforcing admins, resolved policy, etc).
- *
- * @hide
  */
 @SystemApi
 public final class DevicePolicyState implements Parcelable {
     private final Map<UserHandle, Map<PolicyKey, PolicyState<?>>> mPolicies;
 
-    /**
-     * @hide
-     */
+    @Hide
     public DevicePolicyState(Map<UserHandle, Map<PolicyKey, PolicyState<?>>> policies) {
         mPolicies = Objects.requireNonNull(policies);
     }
@@ -51,21 +48,22 @@ public final class DevicePolicyState implements Parcelable {
             mPolicies.put(userHandle, new HashMap<>());
             int policiesSize = source.readInt();
             for (int j = 0; j < policiesSize; j++) {
-                PolicyKey policyKey = source.readParcelable(PolicyKey.class.getClassLoader(),
-                        PolicyKey.class);
-                PolicyState<?> policyState = source.readParcelable(
-                        PolicyState.class.getClassLoader(), PolicyState.class);
+                PolicyKey policyKey =
+                        source.readParcelable(PolicyKey.class.getClassLoader(), PolicyKey.class);
+                PolicyState<?> policyState =
+                        source.readParcelable(
+                                PolicyState.class.getClassLoader(), PolicyState.class);
                 mPolicies.get(userHandle).put(policyKey, policyState);
             }
         }
     }
 
     /**
-     * Returns a {@link Map} of current policies for each {@link UserHandle}, note that users
-     * that do not have any policies set will not be included in the returned map.
+     * Returns a {@link Map} of current policies for each {@link UserHandle}, note that users that
+     * do not have any policies set will not be included in the returned map.
      *
-     * <p> If the device has global policies affecting all users, it will be returned under
-     * {@link UserHandle#ALL}.
+     * <p>If the device has global policies affecting all users, it will be returned under {@link
+     * UserHandle#ALL}.
      */
     @NonNull
     public Map<UserHandle, Map<PolicyKey, PolicyState<?>>> getPoliciesForAllUsers() {
@@ -73,8 +71,8 @@ public final class DevicePolicyState implements Parcelable {
     }
 
     /**
-     * Returns a {@link Map} of current policies for the provided {@code user}, use
-     * {@link UserHandle#ALL} to get global policies affecting all users on the device.
+     * Returns a {@link Map} of current policies for the provided {@code user}, use {@link
+     * UserHandle#ALL} to get global policies affecting all users on the device.
      */
     @NonNull
     public Map<PolicyKey, PolicyState<?>> getPoliciesForUser(@NonNull UserHandle user) {

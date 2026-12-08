@@ -20,7 +20,7 @@ package android {
     field public static final String MODIFY_USER_PREFERRED_DISPLAY_MODE = "android.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE";
     field public static final String OVERRIDE_DISPLAY_MODE_REQUESTS = "android.permission.OVERRIDE_DISPLAY_MODE_REQUESTS";
     field public static final String QUERY_AUDIO_STATE = "android.permission.QUERY_AUDIO_STATE";
-    field @FlaggedApi("android.permission.flags.sensitive_notification_app_protection") public static final String RECORD_SENSITIVE_CONTENT = "android.permission.RECORD_SENSITIVE_CONTENT";
+    field public static final String RECORD_SENSITIVE_CONTENT = "android.permission.RECORD_SENSITIVE_CONTENT";
     field public static final String REMAP_MODIFIER_KEYS = "android.permission.REMAP_MODIFIER_KEYS";
     field public static final String REQUEST_UNIQUE_ID_ATTESTATION = "android.permission.REQUEST_UNIQUE_ID_ATTESTATION";
     field public static final String RESERVED_FOR_TESTING_SIGNATURE = "android.permission.RESERVED_FOR_TESTING_SIGNATURE";
@@ -167,19 +167,11 @@ package android.app {
     method public void setEligibleForLegacyPermissionPrompt(boolean);
     method public static void setExitTransitionTimeout(long);
     method public void setLaunchActivityType(int);
-    method public void setLaunchCookie(@NonNull android.app.ActivityOptions.LaunchCookie);
     method public void setLaunchTaskDisplayAreaFeatureId(int);
-    method public void setLaunchWindowingMode(int);
+    method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void setLaunchWindowingMode(int);
     method public void setLaunchedFromBubble(boolean);
     method public void setTaskAlwaysOnTop(boolean);
     method public void setTaskOverlay(boolean, boolean);
-  }
-
-  public static final class ActivityOptions.LaunchCookie implements android.os.Parcelable {
-    ctor public ActivityOptions.LaunchCookie();
-    method public int describeContents();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.app.ActivityOptions.LaunchCookie> CREATOR;
   }
 
   public static interface ActivityOptions.OnAnimationFinishedListener {
@@ -194,6 +186,7 @@ package android.app {
     method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void clearLaunchParamsForPackages(java.util.List<String>);
     method public static boolean currentUiModeSupportsErrorDialogs(@NonNull android.content.Context);
     method public static int getMaxNumPictureInPictureActions(@NonNull android.content.Context);
+    method @FlaggedApi("android.app.enable_pip_overlay_actions") public static int getMaxNumPictureInPictureOverlayActions(@NonNull android.content.Context);
     method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void moveTaskToRootTask(int, int, boolean);
     method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void removeRootTasksInWindowingModes(@NonNull int[]);
     method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void removeRootTasksWithActivityTypes(@NonNull int[]);
@@ -215,6 +208,17 @@ package android.app {
 
   public class AppDetailsActivity extends android.app.Activity {
     ctor public AppDetailsActivity();
+  }
+
+  @FlaggedApi("android.permission.flags.app_interaction_access_control_enabled") public final class AppInteractionAccessInfo implements android.os.Parcelable {
+    ctor public AppInteractionAccessInfo(@NonNull String, @NonNull String, boolean, boolean, int);
+  }
+
+  @FlaggedApi("android.permission.flags.app_interaction_access_control_enabled") public final class AppInteractionManager {
+    field public static final int ACCESS_FLAG_MASK_ALL = 511; // 0x1ff
+    field public static final int ACCESS_FLAG_MASK_OTHER = 3; // 0x3
+    field public static final int ACCESS_FLAG_MASK_USER = 48; // 0x30
+    field public static final int ACCESS_FLAG_PREGRANTED = 256; // 0x100
   }
 
   public class AppOpsManager {
@@ -244,15 +248,11 @@ package android.app {
     field public static final int HISTORICAL_MODE_DISABLED = 0; // 0x0
     field public static final int HISTORICAL_MODE_ENABLED_ACTIVE = 1; // 0x1
     field public static final int HISTORICAL_MODE_ENABLED_PASSIVE = 2; // 0x2
-    field public static final int HISTORY_FLAGS_ALL = 3; // 0x3
-    field public static final int HISTORY_FLAG_AGGREGATE = 1; // 0x1
-    field public static final int HISTORY_FLAG_DISCRETE = 2; // 0x2
     field public static final String KEY_BG_STATE_SETTLE_TIME = "bg_state_settle_time";
     field public static final String KEY_FG_SERVICE_STATE_SETTLE_TIME = "fg_service_state_settle_time";
     field public static final String KEY_TOP_STATE_SETTLE_TIME = "top_state_settle_time";
     field public static final String OPSTR_ACTIVITY_RECOGNITION = "android:activity_recognition";
     field public static final String OPSTR_ACTIVITY_RECOGNITION_SOURCE = "android:activity_recognition_source";
-    field public static final String OPSTR_MANAGE_ONGOING_CALLS = "android:manage_ongoing_calls";
     field @FlaggedApi("android.service.notification.redact_sensitive_notifications_from_untrusted_listeners") public static final String OPSTR_RECEIVE_SENSITIVE_NOTIFICATIONS = "android:receive_sensitive_notifications";
     field public static final String OPSTR_RECORD_AUDIO_HOTWORD = "android:record_audio_hotword";
     field public static final String OPSTR_RESERVED_FOR_TESTING = "android:reserved_for_testing";
@@ -346,21 +346,20 @@ package android.app {
     field public static final int DEFAULT_MIN_FRACTION_DIGITS = 0; // 0x0
   }
 
-  @FlaggedApi("android.app.api_projected_extender") public static final class Notification.ProjectedExtender implements android.app.Notification.Extender {
+  public static final class Notification.ProjectedExtender implements android.app.Notification.Extender {
     field public static final String EXTRA_PROJECTED_EXTENDER = "android.projected.EXTENSIONS";
     field public static final String KEY_CONTENT_INTENT = "content_intent";
   }
 
   public final class NotificationChannel implements android.os.Parcelable {
     method @NonNull public android.app.NotificationChannel copy();
-    method @FlaggedApi("android.app.nm_contextual_display") public boolean isBundleChannel();
+    method @FlaggedApi("android.app.nm_contextual_display_launch") public boolean isBundleChannel();
     method public boolean isImportanceLockedByCriticalDeviceFunction();
     method public void lockFields(int);
     method public void setDeleted(boolean);
     method public void setDeletedTimeMs(long);
     method public void setDemoted(boolean);
     method public void setImportanceLockedByCriticalDeviceFunction(boolean);
-    method @FlaggedApi("android.service.notification.notification_conversation_channel_management") public void setImportantConversation(boolean);
     method public void setOriginalImportance(int);
     method public void setUserVisibleTaskShown(boolean);
     field public static final String NEWS_ID = "android.app.news";
@@ -391,7 +390,6 @@ package android.app {
     method @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public void requestSystemAdjustments(@NonNull java.util.List<android.service.notification.Adjustment>);
     method public void setAssistantAdjustmentKeyTypeState(int, boolean);
     method public void setCanPostPromotedNotifications(@NonNull String, int, boolean);
-    method @RequiresPermission(android.Manifest.permission.MANAGE_NOTIFICATION_LISTENERS) public void setNotificationListenerAccessGranted(@NonNull android.content.ComponentName, boolean, boolean);
     method @RequiresPermission(android.Manifest.permission.MANAGE_TOAST_RATE_LIMITING) public void setToastRateLimitingEnabled(boolean);
     method public boolean updateAutomaticZenRule(@NonNull String, @NonNull android.app.AutomaticZenRule, boolean);
     method public void updateNotificationChannel(@NonNull String, int, @NonNull android.app.NotificationChannel);
@@ -439,7 +437,7 @@ package android.app {
     method public void clickNotification(@Nullable String, int, int, boolean);
     method @RequiresPermission(android.Manifest.permission.STATUS_BAR) public void collapsePanels();
     method public void expandNotificationsPanel();
-    method @FlaggedApi("android.telecom.flags.release_icon_as_api") @DrawableRes @RequiresPermission(android.Manifest.permission.STATUS_BAR) public int getIcon(@NonNull String);
+    method @DrawableRes @RequiresPermission(android.Manifest.permission.STATUS_BAR) public int getIcon(@NonNull String);
     method @RequiresPermission(android.Manifest.permission.STATUS_BAR) public int getLastSystemKey();
     method @RequiresPermission(android.Manifest.permission.STATUS_BAR) public void handleSystemKey(@NonNull android.view.KeyEvent);
     method public void sendNotificationFeedback(@Nullable String, @Nullable android.os.Bundle);
@@ -458,7 +456,6 @@ package android.app {
   public class TaskInfo {
     method public boolean containsLaunchCookie(@NonNull android.os.IBinder);
     method @NonNull public android.content.res.Configuration getConfiguration();
-    method public int getDisplayId();
     method public int getParentTaskId();
     method @Nullable public android.app.PictureInPictureParams getPictureInPictureParams();
     method @NonNull public android.window.WindowContainerToken getToken();
@@ -491,19 +488,14 @@ package android.app {
 
   public class UiModeManager {
     method @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE) public int getAttentionModeThemeOverlay();
-    method @FlaggedApi("android.view.accessibility.force_invert_color") public int getForceInvertState();
+    method public int getForceInvertState();
     method public boolean isNightModeLocked();
     method public boolean isUiModeLocked();
-    method @RequiresPermission(value=android.Manifest.permission.TOGGLE_AUTOMOTIVE_PROJECTION, conditional=true) public boolean releaseProjection(int);
-    method @RequiresPermission(value=android.Manifest.permission.TOGGLE_AUTOMOTIVE_PROJECTION, conditional=true) public boolean requestProjection(int);
-    field @FlaggedApi("android.view.accessibility.force_invert_color") public static final int FORCE_INVERT_TYPE_DARK = 1; // 0x1
+    field public static final int FORCE_INVERT_TYPE_DARK = 1; // 0x1
     field public static final int MODE_ATTENTION_THEME_OVERLAY_DAY = 1002; // 0x3ea
     field public static final int MODE_ATTENTION_THEME_OVERLAY_NIGHT = 1001; // 0x3e9
     field public static final int MODE_ATTENTION_THEME_OVERLAY_OFF = 1000; // 0x3e8
     field public static final int MODE_ATTENTION_THEME_OVERLAY_UNKNOWN = -1; // 0xffffffff
-    field public static final int PROJECTION_TYPE_ALL = -1; // 0xffffffff
-    field public static final int PROJECTION_TYPE_AUTOMOTIVE = 1; // 0x1
-    field public static final int PROJECTION_TYPE_NONE = 0; // 0x0
   }
 
   public class WallpaperManager {
@@ -579,7 +571,7 @@ package android.app.admin {
     field public static final String SCREEN_CAPTURE_DISABLED_POLICY = "screenCaptureDisabled";
   }
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class DevicePolicyManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class DevicePolicyManager {
     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.INTERACT_ACROSS_USERS}) public void acknowledgeNewUserDisclaimer();
     method @RequiresPermission(android.Manifest.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS) public void calculateHasIncompatibleAccounts();
     method @FlaggedApi("android.app.admin.flags.multi_user_management_device_provisioning") @RequiresPermission(android.Manifest.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS) public void clearMultiuserDeviceManagement(@NonNull String);
@@ -607,6 +599,7 @@ package android.app.admin {
     method public boolean isRemovingAdmin(@NonNull android.content.ComponentName, int);
     method @NonNull public static String operationSafetyReasonToString(int);
     method @NonNull public static String operationToString(int);
+    method @FlaggedApi("android.app.admin.flags.user_login_attempt_security_logging_enabled") @RequiresPermission(anyOf={android.Manifest.permission.BIND_DEVICE_ADMIN, android.Manifest.permission.MANAGE_DEVICE_ADMINS}) public void reportUserLoginAttempt(int, int);
     method @RequiresPermission(android.Manifest.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS) public void resetDefaultCrossProfileIntentFilters(int);
     method @RequiresPermission(android.Manifest.permission.MANAGE_ROLE_HOLDERS) public void resetShouldAllowBypassingDevicePolicyManagementRoleQualificationState();
     method @RequiresPermission(allOf={android.Manifest.permission.MANAGE_DEVICE_ADMINS, android.Manifest.permission.INTERACT_ACROSS_USERS_FULL}) public void setActiveAdmin(@NonNull android.content.ComponentName, boolean, int);
@@ -621,6 +614,8 @@ package android.app.admin {
     field public static final String ACTION_DEVICE_POLICY_CONSTANTS_CHANGED = "android.app.action.DEVICE_POLICY_CONSTANTS_CHANGED";
     field public static final int DEVICE_OWNER_TYPE_DEFAULT = 0; // 0x0
     field public static final int DEVICE_OWNER_TYPE_FINANCED = 1; // 0x1
+    field @FlaggedApi("android.app.admin.flags.user_login_attempt_security_logging_enabled") public static final int LOGIN_ATTEMPT_STATUS_FAILED = 0; // 0x0
+    field @FlaggedApi("android.app.admin.flags.user_login_attempt_security_logging_enabled") public static final int LOGIN_ATTEMPT_STATUS_SUCCESS = 1; // 0x1
     field public static final int OPERATION_CLEAR_APPLICATION_USER_DATA = 23; // 0x17
     field public static final int OPERATION_CREATE_AND_MANAGE_USER = 5; // 0x5
     field public static final int OPERATION_INSTALL_CA_CERT = 24; // 0x18
@@ -637,9 +632,10 @@ package android.app.admin {
     field public static final int OPERATION_SET_ALWAYS_ON_VPN_PACKAGE = 30; // 0x1e
     field public static final int OPERATION_SET_APPLICATION_HIDDEN = 15; // 0xf
     field public static final int OPERATION_SET_APPLICATION_RESTRICTIONS = 16; // 0x10
-    field @FlaggedApi("android.app.appfunctions.flags.enable_app_function_manager") public static final int OPERATION_SET_APP_FUNCTIONS_POLICY = 42; // 0x2a
+    field public static final int OPERATION_SET_APP_FUNCTIONS_POLICY = 42; // 0x2a
     field public static final int OPERATION_SET_CAMERA_DISABLED = 31; // 0x1f
     field @FlaggedApi("android.view.contentprotection.flags.manage_device_policy_enabled") public static final int OPERATION_SET_CONTENT_PROTECTION_POLICY = 41; // 0x29
+    field @FlaggedApi("android.app.dataleakprevention.flags.enable_data_leak_prevention") public static final int OPERATION_SET_DATA_LEAK_PREVENTION_RULES = 43; // 0x2b
     field public static final int OPERATION_SET_FACTORY_RESET_PROTECTION_POLICY = 32; // 0x20
     field public static final int OPERATION_SET_GLOBAL_PRIVATE_DNS = 33; // 0x21
     field public static final int OPERATION_SET_KEEP_UNINSTALLED_PACKAGES = 17; // 0x11
@@ -772,33 +768,19 @@ package android.app.admin {
 
 }
 
-package android.app.appfunctions {
-
-  @FlaggedApi("android.app.appfunctions.flags.enable_app_function_manager") public final class AppFunctionManager {
-    method @FlaggedApi("android.permission.flags.app_function_access_api_enabled") @NonNull @RequiresPermission(android.Manifest.permission.MANAGE_APP_FUNCTION_ACCESS) public java.util.List<android.content.pm.SignedPackage> getAgentAllowlist();
-    field @FlaggedApi("android.permission.flags.app_function_access_api_enabled") public static final int ACCESS_FLAG_MASK_ALL = 63; // 0x3f
-    field @FlaggedApi("android.permission.flags.app_function_access_api_enabled") public static final int ACCESS_FLAG_MASK_OTHER = 48; // 0x30
-    field @FlaggedApi("android.permission.flags.app_function_access_api_enabled") public static final int ACCESS_FLAG_MASK_USER = 12; // 0xc
-  }
-
-}
-
 package android.app.assist {
 
   public final class ActivityId implements android.os.Parcelable {
     ctor public ActivityId(int, @Nullable android.os.IBinder);
-    method public int describeContents();
     method public int getTaskId();
     method @Nullable public android.os.IBinder getToken();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.app.assist.ActivityId> CREATOR;
   }
 
 }
 
 package android.app.blob {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class BlobStoreManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class BlobStoreManager {
     method @Nullable public android.app.blob.LeaseInfo getLeaseInfo(@NonNull android.app.blob.BlobHandle) throws java.io.IOException;
     method public void waitForIdle(long) throws InterruptedException, java.util.concurrent.TimeoutException;
   }
@@ -824,11 +806,12 @@ package android.app.cloudsearch {
 
 }
 
-package android.app.contentrestriction {
+package android.app.contentsafety {
 
-  @FlaggedApi("android.app.contentrestriction.flags.content_restriction_api") public class ContentRestrictionManager {
-    method @FlaggedApi("android.app.contentrestriction.flags.content_restriction_api") public void setShouldAllowBypassingContentRestrictionSandboxingForUser(int, boolean);
-    method @FlaggedApi("android.app.contentrestriction.flags.content_restriction_api") public boolean shouldAllowBypassingContentRestrictionSandboxingForUser(int);
+  @FlaggedApi("android.app.contentsafety.flags.content_restriction_api") public final class ContentSafetyManager {
+    method @FlaggedApi("android.app.contentsafety.flags.content_restriction_api") @RequiresPermission(android.Manifest.permission.BYPASS_ROLE_QUALIFICATION) public void setShouldAllowBypassingContentSafetyRoleQualification(boolean);
+    method @FlaggedApi("android.app.contentsafety.flags.content_restriction_api") public void setShouldAllowBypassingContentSafetySandboxingForUser(int, boolean);
+    method @FlaggedApi("android.app.contentsafety.flags.content_restriction_api") public boolean shouldAllowBypassingContentSafetySandboxingForUser(int);
   }
 
 }
@@ -855,6 +838,10 @@ package android.app.job {
 
   public class JobParameters implements android.os.Parcelable {
     field public static final int INTERNAL_STOP_REASON_USER_UI_STOP = 11; // 0xb
+  }
+
+  public abstract class JobScheduler {
+    method @Nullable @RequiresPermission(android.Manifest.permission.DUMP) public android.app.job.JobInfo getPendingJobForPackage(int, @NonNull String, @Nullable String, int);
   }
 
 }
@@ -919,6 +906,61 @@ package android.app.modes {
 
 }
 
+package android.app.people {
+
+  @FlaggedApi("android.app.people.flags.enable_pwm_service") public final class FeatureId {
+    field public static final int MAX_BASE_FEATURE_ID = 10000; // 0x2710
+  }
+
+}
+
+package android.app.personalcontext {
+
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class PersonalContextManager {
+    method public int getPersonalContextModeEnabledDefault();
+    method @RequiresPermission(android.Manifest.permission.PERSONAL_CONTEXT_WRITE_SETTINGS) public void setPersonalContextModeEnabledDefault(int);
+  }
+
+}
+
+package android.app.personalcontext.hint {
+
+  @FlaggedApi("android.service.personalcontext.public_apis") public interface AugmentedAutofillProxy {
+    method @NonNull public android.os.IBinder asBinder();
+    method @NonNull public android.app.assist.AssistStructure.ViewNode fetchFocusedViewNode(@NonNull android.view.autofill.AutofillId);
+    method @NonNull public android.graphics.Rect fetchViewCoordinates(@NonNull android.view.autofill.AutofillId);
+  }
+
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class ContextHintWrapper implements android.os.Parcelable {
+    ctor public ContextHintWrapper(@NonNull android.app.personalcontext.hint.ContextHint);
+    method public int describeContents();
+    method @NonNull public android.app.personalcontext.hint.ContextHint getContextHint();
+    method @NonNull public static <T extends java.util.Collection<android.app.personalcontext.hint.ContextHint>> T unwrapInto(@NonNull java.util.Collection<android.app.personalcontext.hint.ContextHintWrapper>, @NonNull T);
+    method @NonNull public static java.util.List<android.app.personalcontext.hint.ContextHint> unwrapList(@NonNull java.util.Collection<android.app.personalcontext.hint.ContextHintWrapper>);
+    method @NonNull public static java.util.List<android.app.personalcontext.hint.ContextHintWrapper> wrapList(@Nullable java.util.Collection<android.app.personalcontext.hint.ContextHint>);
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.app.personalcontext.hint.ContextHintWrapper> CREATOR;
+  }
+
+}
+
+package android.app.personalcontext.insight {
+
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class ContextInsightWrapper implements android.os.Parcelable {
+    ctor public ContextInsightWrapper(@NonNull android.app.personalcontext.insight.ContextInsight);
+    method public int describeContents();
+    method @NonNull public android.app.personalcontext.insight.ContextInsight getContextInsight();
+    method @NonNull public static <T extends java.util.Collection<android.app.personalcontext.insight.ContextInsight>> T unwrapInto(@NonNull java.util.Collection<android.app.personalcontext.insight.ContextInsightWrapper>, @NonNull T);
+    method @NonNull public static <T extends java.util.Collection<I>, I extends android.app.personalcontext.insight.ContextInsight> T unwrapInto(@NonNull java.util.Collection<android.app.personalcontext.insight.ContextInsightWrapper>, @NonNull T, @NonNull Class<I>);
+    method @NonNull public static java.util.List<android.app.personalcontext.insight.ContextInsight> unwrapList(@NonNull java.util.Collection<android.app.personalcontext.insight.ContextInsightWrapper>);
+    method @NonNull public static <T extends android.app.personalcontext.insight.ContextInsight> java.util.List<T> unwrapList(@NonNull java.util.Collection<android.app.personalcontext.insight.ContextInsightWrapper>, @NonNull Class<T>);
+    method @NonNull public static java.util.List<android.app.personalcontext.insight.ContextInsightWrapper> wrapList(@NonNull java.util.Collection<? extends android.app.personalcontext.insight.ContextInsight>);
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.app.personalcontext.insight.ContextInsightWrapper> CREATOR;
+  }
+
+}
+
 package android.app.pinner {
 
   @FlaggedApi("android.app.pinner_service_client_api") public final class PinnedFileStat implements android.os.Parcelable {
@@ -952,8 +994,8 @@ package android.app.supervision {
     method public void onServiceBound(@Nullable android.content.Intent);
   }
 
-  @FlaggedApi("android.app.supervision.flags.supervision_manager_apis") public class SupervisionManager {
-    method @FlaggedApi("android.app.supervision.flags.enable_supervision_manager_policy_apis") @RequiresPermission(android.Manifest.permission.BYPASS_ROLE_QUALIFICATION) public void setShouldAllowBypassingSupervisionRoleQualification(boolean);
+  public class SupervisionManager {
+    method @RequiresPermission(android.Manifest.permission.BYPASS_ROLE_QUALIFICATION) public void setShouldAllowBypassingSupervisionRoleQualification(boolean);
     method public void setSupervisionEnabled(boolean);
   }
 
@@ -1005,6 +1047,7 @@ package android.companion {
     ctor public AssociationInfo.Builder(int, int, @NonNull String);
     method @NonNull public android.companion.AssociationInfo build();
     method @NonNull public android.companion.AssociationInfo.Builder setAssociatedDevice(@Nullable android.companion.AssociatedDevice);
+    method @FlaggedApi("android.companion.trust_pairing") @NonNull public android.companion.AssociationInfo.Builder setAssociationToken(@NonNull java.util.UUID);
     method @FlaggedApi("android.companion.association_device_icon") @NonNull public android.companion.AssociationInfo.Builder setDeviceIcon(@Nullable android.graphics.drawable.Icon);
     method @NonNull public android.companion.AssociationInfo.Builder setDeviceId(@Nullable android.companion.DeviceId);
     method @NonNull public android.companion.AssociationInfo.Builder setDeviceMacAddress(@Nullable android.net.MacAddress);
@@ -1022,6 +1065,7 @@ package android.companion {
     method @NonNull public android.companion.AssociationInfo.Builder setTimeApproved(long);
     method @FlaggedApi("android.companion.enable_data_sync") @NonNull public android.companion.AssociationInfo.Builder setTimeMetadataSent(long);
     method @NonNull public android.companion.AssociationInfo.Builder setTransportFlags(int);
+    method @FlaggedApi("android.companion.trust_pairing") @NonNull public android.companion.AssociationInfo.Builder setTrustTypes(@NonNull int[]);
   }
 
   public final class AssociationRequest implements android.os.Parcelable {
@@ -1045,17 +1089,13 @@ package android.companion {
 
 package android.companion.virtual {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public final class VirtualDeviceManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public final class VirtualDeviceManager {
     method public int getAudioPlaybackSessionId(int);
     method public int getAudioRecordingSessionId(int);
     method public int getDeviceIdForDisplayId(int);
     method public int getDevicePolicy(int, int);
     method public boolean isVirtualDeviceOwnedMirrorDisplay(int);
     method public void playSoundEffect(int, int);
-  }
-
-  public static interface VirtualDeviceManager.ActivityListener {
-    method public default void onActivityLaunchRequested(int, @NonNull android.content.ComponentName, int);
   }
 
   public final class VirtualDeviceParams implements android.os.Parcelable {
@@ -1157,7 +1197,6 @@ package android.content {
     field public static final String CONTENT_CAPTURE_MANAGER_SERVICE = "content_capture";
     field public static final String DEVICE_IDLE_CONTROLLER = "deviceidle";
     field public static final String DREAM_SERVICE = "dream";
-    field public static final String FONT_SERVICE = "font";
     field public static final String POWER_EXEMPTION_SERVICE = "power_exemption";
     field @Deprecated public static final String POWER_WHITELIST_MANAGER = "power_whitelist";
     field @Deprecated public static final int RECEIVER_EXPORTED_UNAUDITED = 2; // 0x2
@@ -1233,14 +1272,14 @@ package android.content.pm {
   public class ApplicationInfo extends android.content.pm.PackageItemInfo implements android.os.Parcelable {
     method public boolean hasRequestForegroundServiceExemption();
     method public boolean isOnBackInvokedCallbackEnabled();
-    method @RequiresPermission(android.Manifest.permission.INSTALL_PACKAGES) public boolean isPrivilegedApp();
     method public boolean isSystemApp();
     method public void setEnableOnBackInvokedCallback(boolean);
     field public static final int PRIVATE_FLAG_PRIVILEGED = 8; // 0x8
+    field @FlaggedApi("android.app.privatecompute.flags.pcc_caller_checks_changes") public int pccUid;
     field public int privateFlags;
   }
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class CrossProfileApps {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class CrossProfileApps {
     method public boolean canConfigureInteractAcrossProfiles(@NonNull String);
   }
 
@@ -1262,7 +1301,6 @@ package android.content.pm {
     method @NonNull public java.util.List<android.content.pm.ApplicationInfo> getInstalledApplicationsAsUser(@NonNull android.content.pm.PackageManager.ApplicationInfoFlags, int);
     method @NonNull public abstract java.util.List<android.content.pm.ApplicationInfo> getInstalledApplicationsAsUser(int, int);
     method @Nullable public abstract String[] getNamesForUids(int[]);
-    method @NonNull public String getPermissionControllerPackageName();
     method @NonNull public String getSdkSandboxPackageName();
     method @NonNull public abstract String getServicesSystemSharedLibraryPackageName();
     method @NonNull public abstract String getSharedSystemSharedLibraryPackageName();
@@ -1276,7 +1314,6 @@ package android.content.pm {
     field public static final String FEATURE_COMMUNAL_MODE = "android.software.communal_mode";
     field public static final String FEATURE_FILE_BASED_ENCRYPTION = "android.software.file_based_encryption";
     field public static final String FEATURE_HDMI_CEC = "android.hardware.hdmi.cec";
-    field public static final int FLAG_PERMISSION_REVOKE_WHEN_REQUESTED = 128; // 0x80
     field public static final int MATCH_KNOWN_PACKAGES = 4202496; // 0x402000
     field public static final String SYSTEM_SHARED_LIBRARY_SERVICES = "android.ext.services";
     field public static final String SYSTEM_SHARED_LIBRARY_SHARED = "android.ext.shared";
@@ -1299,7 +1336,7 @@ package android.content.pm {
     method public boolean isVisibleToPublisher();
   }
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class ShortcutManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class ShortcutManager {
     ctor public ShortcutManager(android.content.Context);
   }
 
@@ -1309,7 +1346,6 @@ package android.content.pm {
     ctor public UserInfo(int, String, int);
     ctor public UserInfo(int, String, String, int);
     ctor public UserInfo(int, String, String, int, String);
-    method public boolean canHaveProfile();
     method public int describeContents();
     method public android.os.UserHandle getUserHandle();
     method public boolean isAdmin();
@@ -1660,7 +1696,10 @@ package android.database.sqlite {
 package android.graphics {
 
   public final class ImageDecoder implements AutoCloseable {
+    method @FlaggedApi("com.android.graphics.hwui.flags.image_decoder_sandbox") public static void crashSandbox() throws java.io.IOException;
     method @AnyThread @NonNull public static android.graphics.ImageDecoder.Source createSource(android.content.res.Resources, @NonNull java.io.InputStream, int);
+    method @FlaggedApi("com.android.graphics.hwui.flags.image_decoder_sandbox") public static void pingSandbox() throws java.io.IOException;
+    method @FlaggedApi("com.android.graphics.hwui.flags.image_decoder_sandbox") public static void setForceUntrusted(boolean);
   }
 
   public final class Rect implements android.os.Parcelable {
@@ -1700,29 +1739,6 @@ package android.graphics.drawable {
 
 }
 
-package android.graphics.fonts {
-
-  public class FontManager {
-    method @NonNull @RequiresPermission(android.Manifest.permission.UPDATE_FONTS) public android.text.FontConfig getFontConfig();
-    method @FlaggedApi("com.android.text.flags.insert_font_family") @RequiresPermission(android.Manifest.permission.UPDATE_FONTS) public int updateFontFallbacks(@NonNull java.util.List<android.graphics.fonts.FallbackFontUpdateRequest>);
-    method @RequiresPermission(android.Manifest.permission.UPDATE_FONTS) public int updateFontFamily(@NonNull android.graphics.fonts.FontFamilyUpdateRequest, @IntRange(from=0) int);
-    field public static final int RESULT_ERROR_DOWNGRADING = -5; // 0xfffffffb
-    field public static final int RESULT_ERROR_FAILED_TO_WRITE_FONT_FILE = -1; // 0xffffffff
-    field public static final int RESULT_ERROR_FAILED_UPDATE_CONFIG = -6; // 0xfffffffa
-    field public static final int RESULT_ERROR_FONT_NOT_FOUND = -9; // 0xfffffff7
-    field public static final int RESULT_ERROR_FONT_UPDATER_DISABLED = -7; // 0xfffffff9
-    field @FlaggedApi("com.android.text.flags.insert_font_family") public static final int RESULT_ERROR_INVALID_ARGUMENT = -11; // 0xfffffff5
-    field @FlaggedApi("com.android.text.flags.insert_font_family") public static final int RESULT_ERROR_INVALID_FONT_FAMILY_NAME_TO_INSERT_BEFORE = -10; // 0xfffffff6
-    field public static final int RESULT_ERROR_INVALID_FONT_FILE = -3; // 0xfffffffd
-    field public static final int RESULT_ERROR_INVALID_FONT_NAME = -4; // 0xfffffffc
-    field @FlaggedApi("com.android.text.flags.insert_font_family") public static final int RESULT_ERROR_INVALID_PRIORITY = -12; // 0xfffffff4
-    field public static final int RESULT_ERROR_VERIFICATION_FAILURE = -2; // 0xfffffffe
-    field public static final int RESULT_ERROR_VERSION_MISMATCH = -8; // 0xfffffff8
-    field public static final int RESULT_SUCCESS = 0; // 0x0
-  }
-
-}
-
 package android.hardware {
 
   @Deprecated public class Camera {
@@ -1755,11 +1771,12 @@ package android.hardware {
 
 package android.hardware.biometrics {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class BiometricManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class BiometricManager {
     method @NonNull @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public android.hardware.biometrics.BiometricTestSession createTestSession(int);
     method @NonNull @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public java.util.List<android.hardware.biometrics.SensorProperties> getSensorProperties();
     method @NonNull @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public String getUiPackage();
-    method @FlaggedApi("android.hardware.biometrics.identity_check_test_api") @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public void setIdentityCheckTestStatus(@NonNull android.hardware.biometrics.IdentityCheckStatus);
+    method @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public void setIdentityCheckTestStatus(@NonNull android.hardware.biometrics.IdentityCheckStatus);
+    method @FlaggedApi("android.hardware.biometrics.agent_auth_xdevice_token") @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public void setLastAuthenticationTimeForTest(long);
   }
 
   public class BiometricPrompt {
@@ -1784,7 +1801,15 @@ package android.hardware.biometrics {
     method @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public void startEnroll(int);
   }
 
-  @FlaggedApi("android.hardware.biometrics.identity_check_test_api") public final class IdentityCheckStatus implements android.os.Parcelable {
+  @FlaggedApi("android.hardware.biometrics.embedded_bp_api") public final class EmbeddedBiometricPrompt {
+    method public boolean isBackgroundAuthenticationAllowed();
+  }
+
+  @FlaggedApi("android.hardware.biometrics.embedded_bp_api") public static final class EmbeddedBiometricPrompt.Builder {
+    method @NonNull @RequiresPermission(anyOf={android.Manifest.permission.TEST_BIOMETRIC, "android.permission.USE_BIOMETRIC_INTERNAL"}) public android.hardware.biometrics.EmbeddedBiometricPrompt.Builder setBackgroundAuthenticationAllowed(boolean);
+  }
+
+  public final class IdentityCheckStatus implements android.os.Parcelable {
     method public int describeContents();
     method public boolean isIdentityCheckActive();
     method public boolean isIdentityCheckValueForTestAvailable();
@@ -1792,7 +1817,7 @@ package android.hardware.biometrics {
     field @NonNull public static final android.os.Parcelable.Creator<android.hardware.biometrics.IdentityCheckStatus> CREATOR;
   }
 
-  @FlaggedApi("android.hardware.biometrics.identity_check_test_api") public static final class IdentityCheckStatus.Builder {
+  public static final class IdentityCheckStatus.Builder {
     ctor public IdentityCheckStatus.Builder();
     method @NonNull public android.hardware.biometrics.IdentityCheckStatus build();
     method @NonNull public android.hardware.biometrics.IdentityCheckStatus.Builder setIdentityCheckActive(boolean);
@@ -1826,14 +1851,8 @@ package android.hardware.camera2 {
     method public static android.content.res.CameraCompatibilityInfo getRotationOverride(@Nullable android.content.Context, @Nullable android.content.pm.PackageManager, @Nullable String);
     method public boolean isDefaultAppSocialMediaParityEnabled() throws android.hardware.camera2.CameraAccessException;
     method @RequiresPermission(android.Manifest.permission.CAMERA) public void openCamera(@NonNull String, boolean, @Nullable android.os.Handler, @NonNull android.hardware.camera2.CameraDevice.StateCallback) throws android.hardware.camera2.CameraAccessException;
-    method @RequiresPermission(allOf={android.Manifest.permission.SYSTEM_CAMERA, android.Manifest.permission.CAMERA}) public void openCamera(@NonNull String, int, @NonNull java.util.concurrent.Executor, @NonNull android.hardware.camera2.CameraDevice.StateCallback) throws android.hardware.camera2.CameraAccessException;
     field public static final String LANDSCAPE_TO_PORTRAIT_PROP = "camera.enable_landscape_to_portrait";
     field public static final long OVERRIDE_CAMERA_LANDSCAPE_TO_PORTRAIT = 250678880L; // 0xef10e60L
-  }
-
-  public abstract static class CameraManager.AvailabilityCallback {
-    method @RequiresPermission(android.Manifest.permission.CAMERA_OPEN_CLOSE_LISTENER) public void onCameraClosed(@NonNull String);
-    method @RequiresPermission(android.Manifest.permission.CAMERA_OPEN_CLOSE_LISTENER) public void onCameraOpened(@NonNull String, @NonNull String);
   }
 
   public abstract class CameraMetadata<TKey> {
@@ -1951,7 +1970,8 @@ package android.hardware.display {
     method public boolean isMinimalPostProcessingRequested(int);
     method @RequiresPermission(android.Manifest.permission.ACCESS_SURFACE_FLINGER) public void overrideHdrTypes(int, @NonNull int[]);
     method public void registerDisplayListener(@NonNull android.hardware.display.DisplayManager.DisplayListener, @Nullable android.os.Handler, long, long);
-    method @FlaggedApi("com.android.server.display.feature.flags.delay_implicit_rr_registration_until_rr_accessed") public void resetImplicitRefreshRateCallbackStatus();
+    method public void resetImplicitRefreshRateCallbackStatus();
+    method public void setAppRequestEnabledForTesting(boolean);
     method @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public void setAreUserDisabledHdrTypesAllowed(boolean);
     method @RequiresPermission(android.Manifest.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE) public void setGlobalUserPreferredDisplayMode(@NonNull android.view.Display.Mode);
     method @RequiresPermission(android.Manifest.permission.MODIFY_HDR_CONVERSION_MODE) public void setHdrConversionMode(@NonNull android.hardware.display.HdrConversionMode);
@@ -1979,7 +1999,7 @@ package android.hardware.display {
     method public default void onDisplayDisconnected(int);
   }
 
-  @FlaggedApi("com.android.server.display.feature.flags.display_topology_api") public final class DisplayTopology implements android.os.Parcelable {
+  public final class DisplayTopology implements android.os.Parcelable {
     method @NonNull public android.hardware.display.DisplayTopologyGraph getGraph();
     field public static final int POSITION_BOTTOM = 3; // 0x3
     field public static final int POSITION_LEFT = 0; // 0x0
@@ -1987,16 +2007,16 @@ package android.hardware.display {
     field public static final int POSITION_TOP = 1; // 0x1
   }
 
-  @FlaggedApi("com.android.server.display.feature.flags.display_topology_api") public class DisplayTopologyGraph {
+  public class DisplayTopologyGraph {
     method @NonNull public android.util.SparseArray<android.hardware.display.DisplayTopologyGraph.DisplayNode> getDisplayNodes();
   }
 
-  @FlaggedApi("com.android.server.display.feature.flags.display_topology_api") public static final class DisplayTopologyGraph.AdjacentEdge {
+  public static final class DisplayTopologyGraph.AdjacentEdge {
     method @NonNull public android.hardware.display.DisplayTopologyGraph.DisplayNode getDisplayNode();
     method public int getPosition();
   }
 
-  @FlaggedApi("com.android.server.display.feature.flags.display_topology_api") public static class DisplayTopologyGraph.DisplayNode {
+  public static class DisplayTopologyGraph.DisplayNode {
     method @NonNull public java.util.List<android.hardware.display.DisplayTopologyGraph.AdjacentEdge> getAdjacentEdges();
     method public int getDisplayId();
   }
@@ -2030,24 +2050,24 @@ package android.hardware.input {
   public final class InputManager {
     method @FlaggedApi("com.android.input.flags.device_associations") @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void addUniqueIdAssociationByDescriptor(@NonNull String, @NonNull String);
     method @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void addUniqueIdAssociationByPort(@NonNull String, @NonNull String);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void clearAllControllerButtonToAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @RequiresPermission(android.Manifest.permission.REMAP_MODIFIER_KEYS) public void clearAllModifierKeyRemappings();
     method @NonNull @RequiresPermission(android.Manifest.permission.INJECT_EVENTS) public android.hardware.input.VirtualMouse createVirtualMouse(@NonNull android.hardware.input.VirtualMouseConfig);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<Integer, Integer> getControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<Integer, Integer> getControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
+    method @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<Integer, Integer> getControllerAxisRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
+    method @NonNull @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public java.util.Map<Integer, Integer> getControllerButtonRemappings(@NonNull android.hardware.input.InputDeviceIdentifier);
     method @Nullable @RequiresPermission(android.Manifest.permission.INJECT_EVENTS) public android.graphics.PointF getCursorPosition(int);
     method @NonNull public java.util.List<String> getKeyboardLayoutDescriptors();
     method @NonNull public String getKeyboardLayoutTypeForLayoutDescriptor(@NonNull String);
     method @NonNull @RequiresPermission(android.Manifest.permission.REMAP_MODIFIER_KEYS) public java.util.Map<Integer, Integer> getModifierKeyRemapping();
     method public int getMousePointerSpeed();
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerAxis(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerButton(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerAxis(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerButton(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
     method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void remapControllerButtonToAxis(@NonNull android.hardware.input.InputDeviceIdentifier, int, int);
     method @RequiresPermission(android.Manifest.permission.REMAP_MODIFIER_KEYS) public void remapModifierKey(int, int);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerAxisRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
-    method @FlaggedApi("com.android.hardware.input.controller_remapping") @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerButtonRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerAxisRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
+    method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerButtonRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
     method @RequiresPermission("android.permission.CONTROLLER_REMAPPING") public void removeControllerButtonToAxisRemapping(@NonNull android.hardware.input.InputDeviceIdentifier, int);
     method @FlaggedApi("com.android.input.flags.device_associations") @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void removeUniqueIdAssociationByDescriptor(@NonNull String);
     method @RequiresPermission("android.permission.ASSOCIATE_INPUT_DEVICE_TO_DISPLAY") public void removeUniqueIdAssociationByPort(@NonNull String);
@@ -2106,7 +2126,7 @@ package android.hardware.location {
 
 package android.hardware.serial {
 
-  @FlaggedApi("android.hardware.serial.flags.enable_wired_serial_api") public final class SerialManager {
+  public final class SerialManager {
     method @RequiresPermission("android.permission.MANAGE_SERIAL_PORTS") public void grantSerialPortAccess(@NonNull String, int, boolean, @Nullable android.os.IBinder);
     method @RequiresPermission("android.permission.MANAGE_SERIAL_PORTS") public void revokeSerialPortAccess(@NonNull String, int, boolean, @Nullable android.os.IBinder);
   }
@@ -2168,7 +2188,7 @@ package android.hardware.soundtrigger {
 
 package android.hardware.usb {
 
-  @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class UsbManager {
+  @RestrictedForEnvironment(environments="SDK Runtime", from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class UsbManager {
     method public boolean isUvcGadgetSupportEnabled();
   }
 
@@ -2259,8 +2279,6 @@ package android.media {
     method @FlaggedApi("android.media.audio.focus_freeze_test_api") @RequiresPermission("Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED") public boolean exitAudioFocusFreezeForTest();
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void forceComputeCsdOnAllDevices(boolean);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void forceUseFrameworkMel(boolean);
-    method @NonNull @RequiresPermission(android.Manifest.permission.CALL_AUDIO_INTERCEPTION) public android.media.AudioRecord getCallDownlinkExtractionAudioRecord(@NonNull android.media.AudioFormat);
-    method @NonNull @RequiresPermission(android.Manifest.permission.CALL_AUDIO_INTERCEPTION) public android.media.AudioTrack getCallUplinkInjectionAudioTrack(@NonNull android.media.AudioFormat);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public float getCsd();
     method @Nullable public static android.media.AudioDeviceInfo getDeviceInfoFromType(int);
     method @IntRange(from=0) @RequiresPermission("android.permission.QUERY_AUDIO_STATE") public long getFadeOutDurationOnFocusLossMillis(@NonNull android.media.AudioAttributes);
@@ -2268,6 +2286,7 @@ package android.media {
     method @FlaggedApi("android.media.audio.focus_freeze_test_api") @RequiresPermission("android.permission.QUERY_AUDIO_STATE") public long getFocusFadeOutDurationForTest();
     method @FlaggedApi("android.media.audio.focus_freeze_test_api") @RequiresPermission("android.permission.QUERY_AUDIO_STATE") public long getFocusUnmuteDelayAfterFadeOutForTest();
     method @Nullable public static android.media.AudioHalVersionInfo getHalVersion();
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(android.Manifest.permission.MODIFY_PHONE_STATE) public int getModeSessionSupport();
     method public static final int[] getPublicStreamTypes();
     method @NonNull public java.util.List<android.media.audiopolicy.AudioMix> getRegisteredPolicyMixes();
     method @NonNull public java.util.List<Integer> getReportedSurroundFormats();
@@ -2278,18 +2297,30 @@ package android.media {
     method public boolean hasRegisteredDynamicPolicy();
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public boolean isCsdEnabled();
     method @FlaggedApi("android.media.audio.audio_focus_desktop") public boolean isMultiAudioFocusEnabled();
-    method @RequiresPermission(android.Manifest.permission.CALL_AUDIO_INTERCEPTION) public boolean isPstnCallAudioInterceptable();
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public boolean isVolumeControlUsingVolumeGroups();
     method public void permissionUpdateBarrier();
     method @RequiresPermission("android.permission.QUERY_AUDIO_STATE") public int requestAudioFocusForTest(@NonNull android.media.AudioFocusRequest, @NonNull String, int, int);
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public boolean setBluetoothAudioDeviceCategory(@NonNull String, int, boolean);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void setCsd(float);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void setNotifAliasRingForTest(boolean);
     method public void setRampingRingerEnabled(boolean);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void setRs2Value(float);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_ROUTING) public void setTestDeviceConnectionState(@NonNull android.media.AudioDeviceAttributes, boolean);
     method @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED) public void setVolumeControllerLongPressTimeoutEnabled(boolean);
-    method @FlaggedApi("android.media.audio.focus_exclusive_with_recording") @RequiresPermission(android.Manifest.permission.QUERY_AUDIO_STATE) public boolean shouldNotificationSoundPlay(@NonNull android.media.AudioAttributes);
+    method @Deprecated @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(android.Manifest.permission.QUERY_AUDIO_STATE) public boolean shouldNotificationSoundPlay(@NonNull android.media.AudioAttributes);
+    method @FlaggedApi("android.media.audio.multi_device_support_api") @RequiresPermission(anyOf={android.Manifest.permission.MODIFY_PHONE_STATE, android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED, android.Manifest.permission.QUERY_AUDIO_STATE}) public boolean shouldSonificationPlay(@NonNull android.media.AudioAttributes);
     method public void waitForAudioHandlerBarrier();
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_CARKIT = 4; // 0x4
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_GLASSES = 8; // 0x8
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_HEADPHONES = 3; // 0x3
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_HEARING_AID = 6; // 0x6
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_OTHER = 1; // 0x1
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_RECEIVER = 7; // 0x7
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_SPEAKER = 2; // 0x2
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_UNKNOWN = 0; // 0x0
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int AUDIO_DEVICE_CATEGORY_WATCH = 5; // 0x5
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int MODE_SESSION_SUPPORT_CONCURRENT = 2; // 0x2
+    field @FlaggedApi("android.media.audio.multi_device_support_api") public static final int MODE_SESSION_SUPPORT_MULTI_DEVICE = 1; // 0x1
   }
 
   public static final class AudioRecord.MetricsConstants {
@@ -2716,9 +2747,9 @@ package android.os {
     method public static void invalidateCache(@NonNull String, @NonNull String);
     method public final boolean isDisabled();
     method @Nullable public Result query(@NonNull Query);
-    method @FlaggedApi("android.os.ipc_data_cache_testmode_apis") public static void setCacheTestMode(boolean);
+    method public static void setCacheTestMode(boolean);
     method public static void setTestMode(boolean);
-    field @FlaggedApi("android.os.ipc_data_cache_module_adservices") public static final String MODULE_ADSERVICES = "adservices";
+    field public static final String MODULE_ADSERVICES = "adservices";
     field public static final String MODULE_BLUETOOTH = "bluetooth";
     field public static final String MODULE_SYSTEM = "system_server";
     field public static final String MODULE_TEST = "test";
@@ -2767,15 +2798,15 @@ package android.os {
   public final class PowerManager {
     method public boolean areAutoPowerSaveModesEnabled();
     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_LOW_POWER_STANDBY, android.Manifest.permission.DEVICE_POWER}) public void forceLowPowerStandbyActive(boolean);
-    method @FlaggedApi("com.android.server.power.feature.flags.partial_sleep_wakelocks") @RequiresPermission(android.Manifest.permission.DEVICE_POWER) public void goToSleep(long, int, int);
-    method @FlaggedApi("android.os.battery_saver_supported_check_api") public boolean isBatterySaverSupported();
+    method @RequiresPermission(android.Manifest.permission.DEVICE_POWER) public void goToSleep(long, int, int);
+    method public boolean isBatterySaverSupported();
     method public boolean isInteractive(int);
-    method @FlaggedApi("com.android.server.power.feature.flags.partial_sleep_wakelocks") @NonNull @RequiresPermission(android.Manifest.permission.ACQUIRE_SLEEP_LOCK) public android.os.PowerManager.SleepLock newSleepLock(int, @NonNull String) throws RuntimeException;
+    method @NonNull @RequiresPermission(android.Manifest.permission.ACQUIRE_SLEEP_LOCK) public android.os.PowerManager.SleepLock newSleepLock(int, @NonNull String) throws RuntimeException;
     field public static final String ACTION_ENHANCED_DISCHARGE_PREDICTION_CHANGED = "android.os.action.ENHANCED_DISCHARGE_PREDICTION_CHANGED";
     field @RequiresPermission(android.Manifest.permission.DEVICE_POWER) public static final int SYSTEM_WAKELOCK = -2147483648; // 0x80000000
   }
 
-  @FlaggedApi("com.android.server.power.feature.flags.partial_sleep_wakelocks") public final class PowerManager.SleepLock {
+  public final class PowerManager.SleepLock {
     method @RequiresPermission(android.Manifest.permission.ACQUIRE_SLEEP_LOCK) public void acquire(long);
     method public boolean isHeld();
     method @RequiresPermission(android.Manifest.permission.ACQUIRE_SLEEP_LOCK) public void release();
@@ -2795,7 +2826,9 @@ package android.os {
 
   public final class StrictMode {
     method public static void conditionallyCheckInstanceCounts();
+    method @FlaggedApi("com.android.window.flags.strict_mode_task_trampoline") public static void onTaskTrampolineDetected(@Nullable String);
     method public static void setViolationLogger(android.os.StrictMode.ViolationLogger);
+    method @FlaggedApi("com.android.window.flags.strict_mode_task_trampoline") public static boolean vmTaskTrampolineEnabled();
   }
 
   public static final class StrictMode.ViolationInfo implements android.os.Parcelable {
@@ -2837,7 +2870,6 @@ package android.os {
   }
 
   public class UserManager {
-    method @Deprecated @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS, android.Manifest.permission.QUERY_USERS}) public boolean canAddPrivateProfile();
     method @Nullable @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public android.content.pm.UserInfo createProfileForUser(@Nullable String, @NonNull String, int, int, @Nullable String[]);
     method @Nullable @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public android.content.pm.UserInfo createRestrictedProfile(@Nullable String);
     method @Nullable @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public android.content.pm.UserInfo createUser(@Nullable String, @NonNull String, int);
@@ -2849,13 +2881,15 @@ package android.os {
     method @RequiresPermission(anyOf={android.Manifest.permission.CREATE_USERS, android.Manifest.permission.QUERY_USERS}) public int getUserRemovability(int);
     method @NonNull @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS, android.Manifest.permission.QUERY_USERS}) public String getUserType();
     method @NonNull @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public java.util.List<android.content.pm.UserInfo> getUsers();
-    method @Deprecated @NonNull @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public java.util.List<android.content.pm.UserInfo> getUsers(boolean, boolean, boolean);
     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public boolean hasBaseUserRestriction(@NonNull String, @NonNull android.os.UserHandle);
-    method @Deprecated @FlaggedApi("android.multiuser.query_user_type_supported") @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public boolean isUserTypeEnabled(@NonNull String);
-    method @FlaggedApi("android.multiuser.query_user_type_supported") @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public boolean isUserTypeSupported(@NonNull String);
-    method public boolean isVisibleBackgroundUsersOnDefaultDisplaySupported();
-    method public boolean isVisibleBackgroundUsersSupported();
+    method public boolean isHeadlessSystemUserLoginScreen();
+    method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public boolean isUserTypeSupported(@NonNull String);
+    method @FlaggedApi("android.multiuser.is_vbusers_system_api") public boolean isVisibleBackgroundFullUsersOnDefaultDisplaySupported();
+    method @Deprecated @FlaggedApi("android.multiuser.is_vbusers_system_api") public boolean isVisibleBackgroundUsersOnDefaultDisplaySupported();
+    method @Deprecated @FlaggedApi("android.multiuser.is_vbusers_system_api") public boolean isVisibleBackgroundUsersSupported();
     method @Deprecated @NonNull @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS}) public android.content.pm.UserInfo preCreateUser(@NonNull String) throws android.os.UserManager.UserOperationException;
+    method @FlaggedApi("android.multiuser.user_admin_status_changed_broadcast") @RequiresPermission(allOf={android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, android.Manifest.permission.MANAGE_USERS}) public void revokeUserAdmin(int);
+    method @FlaggedApi("android.multiuser.user_admin_status_changed_broadcast") @RequiresPermission(allOf={android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, android.Manifest.permission.MANAGE_USERS}) public void setUserAdmin(int);
     field public static final int REMOVE_RESULT_USER_IS_REMOVABLE = 3; // 0x3
   }
 
@@ -2869,6 +2903,7 @@ package android.os {
     method public static android.os.VibrationEffect get(int);
     method public static android.os.VibrationEffect get(int, boolean);
     method public abstract long getDuration();
+    method @FlaggedApi("android.os.vibrator.composition_api") public long getRepeatingDurationMillis();
     field public static final int EFFECT_POP = 4; // 0x4
     field public static final int EFFECT_STRENGTH_LIGHT = 0; // 0x0
     field public static final int EFFECT_STRENGTH_MEDIUM = 1; // 0x1
@@ -2881,10 +2916,21 @@ package android.os {
   public static final class VibrationEffect.Composed extends android.os.VibrationEffect {
     method @Nullable public long[] computeCreateWaveformOffOnTimingsOrNull();
     method public long getDuration();
+    method @FlaggedApi("android.os.vibrator.composition_api") @NonNull public java.util.List<android.os.VibrationEffect.Event> getEvents();
     method public int getRepeatIndex();
     method @NonNull public java.util.List<android.os.vibrator.VibrationEffectSegment> getSegments();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.os.VibrationEffect.Composed> CREATOR;
+  }
+
+  @FlaggedApi("android.os.vibrator.composition_api") public static final class VibrationEffect.Event {
+    method @NonNull public android.os.VibrationEffect getEffect();
+    method public long getStartTimeMillis();
+  }
+
+  @FlaggedApi("android.os.vibrator.composition_api") public static final class VibrationEffect.Preset {
+    method public int getId();
+    method public float getScale();
   }
 
   public static final class VibrationEffect.VendorEffect extends android.os.VibrationEffect {
@@ -2892,6 +2938,7 @@ package android.os {
     method public float getAdaptiveScale();
     method public long getDuration();
     method public int getEffectStrength();
+    method @FlaggedApi("android.os.vibrator.composition_api") @NonNull public java.util.List<android.os.VibrationEffect.Event> getEvents();
     method public float getScale();
     method @NonNull public android.os.PersistableBundle getVendorData();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
@@ -2939,8 +2986,9 @@ package android.os {
 package android.os.allowlist {
 
   @FlaggedApi("android.app.appfunctions.flags.enable_app_function_permission_v2") public final class AllowlistManager {
-    method @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void notifyAllowlistChangedListenersForTestProvider(@NonNull java.util.List<android.os.allowlist.AllowlistRequest>);
-    method @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void setTestProviderEnabled(boolean);
+    method @Deprecated @FlaggedApi("android.permission.flags.allowlist_test_provider_enabled") @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void notifyAllowlistChangedListenersForTestProvider(@NonNull java.util.List<android.os.allowlist.AllowlistRequest>);
+    method @FlaggedApi("android.permission.flags.allowlist_test_provider_enabled") @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void setTestAllowlistProvider(@Nullable String);
+    method @Deprecated @FlaggedApi("android.permission.flags.allowlist_test_provider_enabled") @RequiresPermission(android.Manifest.permission.QUERY_ALLOWLIST) public void setTestProviderEnabled(boolean);
     field public static final int ALLOWLIST_ID_TEST = 1; // 0x1
     field public static final String REQUEST_KEY_TEST_RESPONSE_STATUS = "android.allowlist.request.key.TEST_RESPONSE_STATUS";
   }
@@ -3018,6 +3066,7 @@ package android.os.multisensory {
 
   @FlaggedApi("android.os.multisensory.enable_multisensory_feedback") public class MultisensoryManager {
     method @NonNull public static int[] getMultisensoryTokens();
+    method @Nullable public static String getSoundResourceForToken(@NonNull android.content.ContentResolver, int);
   }
 
 }
@@ -3064,7 +3113,7 @@ package android.os.storage {
 
 package android.os.storage.operations {
 
-  @FlaggedApi("android.app.privatecompute.flags.enable_pcc_framework_support") public final class FileOperationEnqueueResult implements android.os.Parcelable {
+  public final class FileOperationEnqueueResult implements android.os.Parcelable {
     ctor public FileOperationEnqueueResult(int);
     ctor public FileOperationEnqueueResult(@NonNull String);
   }
@@ -3084,6 +3133,17 @@ package android.os.vibrator {
     field @NonNull public static final android.os.Parcelable.Creator<android.os.vibrator.BasicPwleSegment> CREATOR;
   }
 
+  @FlaggedApi("android.os.vibrator.beating_effect_api") public final class BeatingSegment extends android.os.vibrator.VibrationEffectSegment {
+    method public int describeContents();
+    method public float getBeatsPerSecond();
+    method public long getDuration();
+    method public float getEndAmplitudeScale();
+    method public float getSharpness();
+    method public float getStartAmplitudeScale();
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.os.vibrator.BeatingSegment> CREATOR;
+  }
+
   public final class PrebakedSegment extends android.os.vibrator.VibrationEffectSegment {
     method public int describeContents();
     method public long getDuration();
@@ -3092,6 +3152,15 @@ package android.os.vibrator {
     method public boolean shouldFallback();
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.os.vibrator.PrebakedSegment> CREATOR;
+  }
+
+  @FlaggedApi("android.os.vibrator.composition_api") public final class PresetSegment extends android.os.vibrator.VibrationEffectSegment {
+    method public int describeContents();
+    method public long getDuration();
+    method public int getPresetId();
+    method public float getScale();
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.os.vibrator.PresetSegment> CREATOR;
   }
 
   public final class PrimitiveSegment extends android.os.vibrator.VibrationEffectSegment {
@@ -3125,6 +3194,7 @@ package android.os.vibrator {
 
   public abstract class VibrationEffectSegment implements android.os.Parcelable {
     method public abstract long getDuration();
+    method @FlaggedApi("android.os.vibrator.composition_api") public long getStartTimeMillis();
     field @NonNull public static final android.os.Parcelable.Creator<android.os.vibrator.VibrationEffectSegment> CREATOR;
   }
 
@@ -3221,10 +3291,6 @@ package android.provider {
     field public static final android.net.Uri CORP_CONTENT_URI;
   }
 
-  public interface InputMethodManagerDeviceConfig {
-    field public static final String KEY_HIDE_IME_WHEN_NO_EDITOR_FOCUS = "hide_ime_when_no_editor_focus";
-  }
-
   public final class Settings {
     field public static final int RESET_MODE_PACKAGE_DEFAULTS = 1; // 0x1
   }
@@ -3258,7 +3324,7 @@ package android.provider {
 
   public static final class Settings.Secure extends android.provider.Settings.NameValueTable {
     field public static final String ACCESSIBILITY_DISPLAY_MAGNIFICATION_ENABLED = "accessibility_display_magnification_enabled";
-    field @FlaggedApi("android.view.accessibility.force_invert_color") public static final String ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED = "accessibility_force_invert_color_enabled";
+    field public static final String ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED = "accessibility_force_invert_color_enabled";
     field public static final String ACCESSIBILITY_MAGNIFICATION_CAPABILITY = "accessibility_magnification_capability";
     field public static final String ACCESSIBILITY_MAGNIFICATION_MODE = "accessibility_magnification_mode";
     field public static final int ACCESSIBILITY_MAGNIFICATION_MODE_ALL = 3; // 0x3
@@ -3344,7 +3410,53 @@ package android.security {
 package android.security.authenticationpolicy {
 
   @FlaggedApi("android.security.secure_lockdown") public final class AuthenticationPolicyManager {
+    method @FlaggedApi("android.hardware.biometrics.agent_auth_xdevice_token") @RequiresPermission(allOf={android.Manifest.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES, android.Manifest.permission.TEST_BIOMETRIC}) public void createTestCrossDeviceAuthenticationRequest(@NonNull android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo, @NonNull android.companion.DeviceId, boolean, @NonNull java.util.concurrent.Executor, @NonNull android.os.OutcomeReceiver<byte[], android.security.authenticationpolicy.CrossDeviceAuthenticationException>);
+    method @FlaggedApi("android.hardware.biometrics.agent_auth_xdevice_token") @RequiresPermission(allOf={android.Manifest.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES, android.Manifest.permission.TEST_BIOMETRIC}) public void createTestCrossDeviceAuthenticationRequest(@NonNull android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo, @NonNull android.companion.DeviceId, @NonNull java.util.concurrent.Executor, @NonNull android.os.OutcomeReceiver<byte[], android.security.authenticationpolicy.CrossDeviceAuthenticationException>);
     method @FlaggedApi("android.security.secure_lock_device") @RequiresPermission(android.Manifest.permission.TEST_BIOMETRIC) public void setSecureLockDeviceTestStatus(boolean);
+  }
+
+  @FlaggedApi("android.hardware.biometrics.agent_auth_xdevice_token") public final class CrossDeviceAuthenticationSourceDeviceInfo implements android.os.Parcelable {
+    method public int describeContents();
+    method @NonNull public static byte[] getBytesFromUuid(@NonNull java.util.UUID);
+    method @NonNull public java.util.List<String> getCallingPackageAliases();
+    method @NonNull public java.util.List<android.content.pm.Signature> getCurrentSignatures();
+    method @NonNull public String getPackageName();
+    method @NonNull public java.util.List<android.content.pm.Signature> getPastSignatures();
+    method @NonNull public java.util.List<String> getRoles();
+    method public int getSignatureSchemeVersion();
+    method @NonNull public java.time.Instant getTimestamp();
+    method @NonNull public java.util.UUID getUuid();
+    method @NonNull public byte[] getUuidBytes();
+    method @NonNull public static java.util.UUID getUuidFromBytes(@NonNull byte[]);
+    method public boolean isCallingPackageInForeground();
+    method public boolean isDeviceAutomotive();
+    method public boolean isDeviceLocked();
+    method public boolean isDevicePc();
+    method public boolean isDeviceSecure();
+    method public boolean isDeviceWatch();
+    method public boolean isDeviceXrPeripheral();
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo> CREATOR;
+  }
+
+  @FlaggedApi("android.hardware.biometrics.agent_auth_xdevice_token") public static final class CrossDeviceAuthenticationSourceDeviceInfo.Builder {
+    ctor public CrossDeviceAuthenticationSourceDeviceInfo.Builder(@NonNull byte[]);
+    ctor public CrossDeviceAuthenticationSourceDeviceInfo.Builder(@NonNull java.util.UUID);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo build();
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setCallingPackageAliases(@NonNull java.util.List<String>);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setCallingPackageInForeground(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setCurrentSignatures(@NonNull java.util.List<android.content.pm.Signature>);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDeviceAutomotive(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDeviceLocked(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDevicePc(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDeviceSecure(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDeviceWatch(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setDeviceXrPeripheral(boolean);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setPackageName(@NonNull String);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setPastSignatures(@NonNull java.util.List<android.content.pm.Signature>);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setRoles(@NonNull java.util.List<String>);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setSignatureSchemeVersion(int);
+    method @NonNull public android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo.Builder setTimestamp(@NonNull java.time.Instant);
   }
 
 }
@@ -3367,7 +3479,7 @@ package android.security.keystore {
 
 package android.security.trusttoken {
 
-  @FlaggedApi("android.security.talisman_service_api") public final class TrustTokenServiceClient {
+  public final class TrustTokenServiceClient {
     ctor public TrustTokenServiceClient(@NonNull android.os.IBinder);
     method @NonNull public android.os.CancellationSignal requestTrustTokens(@NonNull android.security.trusttoken.TrustTokenRequest, @NonNull android.os.OutcomeReceiver<android.security.trusttoken.TrustTokenResponse, android.security.trusttoken.TrustTokenServiceException>);
   }
@@ -3411,10 +3523,6 @@ package android.service.autofill {
     method @Nullable public android.service.autofill.Dataset.DatasetFieldFilter getFilter(int);
     method @Nullable public String getId();
     method public boolean isEmpty();
-  }
-
-  public static final class Dataset.Builder {
-    method @NonNull public android.service.autofill.Dataset.Builder setContent(@NonNull android.view.autofill.AutofillId, @Nullable android.content.ClipData);
   }
 
   public static final class Dataset.DatasetFieldFilter implements android.os.Parcelable {
@@ -3492,20 +3600,6 @@ package android.service.autofill {
 
 }
 
-package android.service.autofill.augmented {
-
-  public final class FillRequest {
-    method @NonNull public android.content.ComponentName getActivityComponent();
-    method @NonNull public android.view.autofill.AutofillId getFocusedId();
-    method @NonNull public android.view.autofill.AutofillValue getFocusedValue();
-    method @Nullable public android.app.assist.AssistStructure.ViewNode getFocusedViewNode();
-    method @Nullable public android.view.inputmethod.InlineSuggestionsRequest getInlineSuggestionsRequest();
-    method @Nullable public android.service.autofill.augmented.PresentationParams getPresentationParams();
-    method public int getTaskId();
-  }
-
-}
-
 package android.service.chooser {
 
   public final class ChooserResult implements android.os.Parcelable {
@@ -3527,6 +3621,10 @@ package android.service.chooser {
 
 package android.service.contentsafety {
 
+  @FlaggedApi("android.app.contentsafety.flags.content_restriction_api") public abstract class ContentSafetyAppService extends android.app.Service {
+    method public void onServiceBound(@Nullable android.content.Intent);
+  }
+
   @FlaggedApi("android.app.contentsafety.flags.enable_contentsafety") public abstract class ContentSafetyService extends android.app.Service {
     method public void onReady();
   }
@@ -3537,7 +3635,7 @@ package android.service.dreams {
 
   public abstract class DreamOverlayService extends android.app.Service {
     ctor public DreamOverlayService();
-    method @FlaggedApi("android.service.dreams.publish_preview_state_to_overlay") public final boolean isDreamInPreviewMode();
+    method public final boolean isDreamInPreviewMode();
     method @Nullable public final android.os.IBinder onBind(@NonNull android.content.Intent);
     method public void onEndDream();
     method public abstract void onStartDream(@NonNull android.view.WindowManager.LayoutParams);
@@ -3554,7 +3652,7 @@ package android.service.dreams {
     field @Nullable public final android.graphics.drawable.Drawable previewImage;
     field @Nullable public final android.content.ComponentName settingsActivity;
     field @NonNull public final boolean showComplications;
-    field @FlaggedApi("android.service.dreams.user_selectable_metadata") public final boolean userSelectable;
+    field public final boolean userSelectable;
   }
 
 }
@@ -3597,6 +3695,11 @@ package android.service.notification {
 
 package android.service.personalcontext {
 
+  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PersonalContextManager {
+    method public int getPersonalContextModeEnabledDefault();
+    method @RequiresPermission(android.Manifest.permission.PERSONAL_CONTEXT_WRITE_SETTINGS) public void setPersonalContextModeEnabledDefault(int);
+  }
+
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class RenderToken implements Comparable<android.service.personalcontext.RenderToken> android.os.Parcelable {
     ctor public RenderToken(@NonNull java.util.UUID, @Nullable String);
   }
@@ -3609,34 +3712,45 @@ package android.service.personalcontext.hint {
     ctor public AutofillInlineRequestHint.Builder(int, int, @NonNull java.time.Instant, @NonNull android.content.ComponentName, @NonNull android.view.autofill.AutofillId, @NonNull android.view.autofill.AutofillValue, @NonNull android.view.inputmethod.InlineSuggestionsRequest, @NonNull android.service.personalcontext.hint.autofill.AugmentedAutofillProxy);
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public abstract class ContextHint {
-    method @NonNull public static android.service.personalcontext.hint.ContextHint createHintFromBundle(@Nullable android.os.Bundle);
-    method @NonNull public android.os.Bundle toBundle();
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class ContextHintWrapper implements android.os.Parcelable {
+    ctor public ContextHintWrapper(@NonNull android.service.personalcontext.hint.ContextHint);
+    method public int describeContents();
+    method @NonNull public android.service.personalcontext.hint.ContextHint getContextHint();
+    method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.hint.ContextHint>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.hint.ContextHintWrapper>, @NonNull T);
+    method @NonNull public static java.util.List<android.service.personalcontext.hint.ContextHint> unwrapList(@NonNull java.util.Collection<android.service.personalcontext.hint.ContextHintWrapper>);
+    method @NonNull public static java.util.List<android.service.personalcontext.hint.ContextHintWrapper> wrapList(@Nullable java.util.Collection<android.service.personalcontext.hint.ContextHint>);
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.hint.ContextHintWrapper> CREATOR;
   }
 
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class HintFilter implements android.os.Parcelable {
     method @NonNull public java.util.Set<android.service.personalcontext.hint.PublishedContextHint> getInterestedHintClusters(@NonNull java.util.Set<android.service.personalcontext.hint.PublishedContextHint>, @NonNull java.util.Set<java.util.UUID>);
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextHint {
-    method public boolean isSignatureValid(@NonNull javax.crypto.spec.SecretKeySpec) throws java.security.GeneralSecurityException;
-    field public static final String HMAC_ALGORITHM = "HmacSHA256";
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class NotificationDetails implements android.os.Parcelable {
+    ctor public NotificationDetails(@NonNull android.app.Notification, @NonNull String, long, @NonNull String, @NonNull android.os.UserHandle);
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public static final class PublishedContextHint.Builder {
-    ctor public PublishedContextHint.Builder(@NonNull android.service.personalcontext.hint.ContextHint, @NonNull javax.crypto.spec.SecretKeySpec);
-    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHint(@NonNull android.service.personalcontext.hint.PublishedContextHint);
-    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHints(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>);
-    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addRenderTokens(@NonNull java.util.Collection<android.service.personalcontext.RenderToken>);
-    method @NonNull public android.service.personalcontext.hint.PublishedContextHint build() throws java.security.GeneralSecurityException;
-    method @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder setOriginatingPackage(@Nullable String);
+  @Deprecated @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextHint {
+    method @Deprecated public boolean isSignatureValid(@NonNull javax.crypto.spec.SecretKeySpec) throws java.security.GeneralSecurityException;
+    field @Deprecated public static final String HMAC_ALGORITHM = "HmacSHA256";
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextHintWrapper implements android.os.Parcelable {
+  @Deprecated @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public static final class PublishedContextHint.Builder {
+    ctor @Deprecated public PublishedContextHint.Builder(@NonNull android.service.personalcontext.hint.ContextHint, @NonNull javax.crypto.spec.SecretKeySpec);
+    method @Deprecated @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHint(@NonNull android.service.personalcontext.hint.PublishedContextHint);
+    method @Deprecated @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addAttributionHints(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>);
+    method @Deprecated @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder addRenderTokens(@NonNull java.util.Collection<android.service.personalcontext.RenderToken>);
+    method @Deprecated @NonNull public android.service.personalcontext.hint.PublishedContextHint build() throws java.security.GeneralSecurityException;
+    method @Deprecated @NonNull public android.service.personalcontext.hint.PublishedContextHint.Builder setOriginatingPackage(@Nullable String);
+  }
+
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class PublishedContextHintWrapper implements android.os.Parcelable {
     ctor public PublishedContextHintWrapper(@NonNull android.service.personalcontext.hint.PublishedContextHint);
     method public int describeContents();
     method @NonNull public android.service.personalcontext.hint.PublishedContextHint getPublishedContextHint();
     method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHintWrapper>, @NonNull T);
+    method @NonNull public static java.util.List<android.service.personalcontext.hint.PublishedContextHint> unwrapList(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHintWrapper>);
     method @NonNull public static java.util.List<android.service.personalcontext.hint.PublishedContextHintWrapper> wrapList(@NonNull java.util.Collection<android.service.personalcontext.hint.PublishedContextHint>);
     method public void writeToParcel(@NonNull android.os.Parcel, int);
     field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.hint.PublishedContextHintWrapper> CREATOR;
@@ -3656,9 +3770,17 @@ package android.service.personalcontext.hint.autofill {
 
 package android.service.personalcontext.insight {
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public abstract class ContextInsight {
-    method @NonNull public static android.service.personalcontext.insight.ContextInsight createInsightFromBundle(@Nullable android.os.Bundle);
-    method @NonNull public android.os.Bundle toBundle();
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class ContextInsightWrapper implements android.os.Parcelable {
+    ctor public ContextInsightWrapper(@NonNull android.service.personalcontext.insight.ContextInsight);
+    method public int describeContents();
+    method @NonNull public android.service.personalcontext.insight.ContextInsight getContextInsight();
+    method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.insight.ContextInsight>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.insight.ContextInsightWrapper>, @NonNull T);
+    method @NonNull public static <T extends java.util.Collection<I>, I extends android.service.personalcontext.insight.ContextInsight> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.insight.ContextInsightWrapper>, @NonNull T, @NonNull Class<I>);
+    method @NonNull public static java.util.List<android.service.personalcontext.insight.ContextInsight> unwrapList(@NonNull java.util.Collection<android.service.personalcontext.insight.ContextInsightWrapper>);
+    method @NonNull public static <T extends android.service.personalcontext.insight.ContextInsight> java.util.List<T> unwrapList(@NonNull java.util.Collection<android.service.personalcontext.insight.ContextInsightWrapper>, @NonNull Class<T>);
+    method @NonNull public static java.util.List<android.service.personalcontext.insight.ContextInsightWrapper> wrapList(@NonNull java.util.Collection<? extends android.service.personalcontext.insight.ContextInsight>);
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.insight.ContextInsightWrapper> CREATOR;
   }
 
   @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public static final class HintInvalidationInsight.Builder {
@@ -3667,9 +3789,15 @@ package android.service.personalcontext.insight {
     method @NonNull public android.service.personalcontext.insight.HintInvalidationInsight build();
   }
 
-  @FlaggedApi("android.service.personalcontext.enable_personal_context_service") public final class PublishedContextInsight {
-    method @NonNull public static android.service.personalcontext.insight.PublishedContextInsight createPublishedInsightFromBundle(@Nullable android.os.Bundle);
-    method @NonNull public android.os.Bundle toBundle();
+  @FlaggedApi("android.service.personalcontext.public_apis") public final class PublishedContextInsightWrapper implements android.os.Parcelable {
+    ctor public PublishedContextInsightWrapper(@NonNull android.service.personalcontext.insight.PublishedContextInsight);
+    method public int describeContents();
+    method @NonNull public android.service.personalcontext.insight.PublishedContextInsight getPublishedContextInsight();
+    method @NonNull public static <T extends java.util.Collection<android.service.personalcontext.insight.PublishedContextInsight>> T unwrapInto(@NonNull java.util.Collection<android.service.personalcontext.insight.PublishedContextInsightWrapper>, @NonNull T);
+    method @NonNull public static java.util.List<android.service.personalcontext.insight.PublishedContextInsight> unwrapList(@NonNull java.util.Collection<android.service.personalcontext.insight.PublishedContextInsightWrapper>);
+    method @NonNull public static java.util.List<android.service.personalcontext.insight.PublishedContextInsightWrapper> wrapList(@NonNull java.util.Collection<android.service.personalcontext.insight.PublishedContextInsight>);
+    method public void writeToParcel(@NonNull android.os.Parcel, int);
+    field @NonNull public static final android.os.Parcelable.Creator<android.service.personalcontext.insight.PublishedContextInsightWrapper> CREATOR;
   }
 
 }
@@ -3821,6 +3949,7 @@ package android.telephony {
 
   public final class CellularIdentifierDisclosure implements android.os.Parcelable {
     ctor public CellularIdentifierDisclosure(int, int, @NonNull String, boolean);
+    ctor @FlaggedApi("com.android.internal.telephony.flags.key_enable_cellular_security_api") public CellularIdentifierDisclosure(int, int, @NonNull String, boolean, long);
   }
 
   public class MbmsDownloadSession implements AutoCloseable {
@@ -3843,6 +3972,7 @@ package android.telephony {
 
   @FlaggedApi("com.android.internal.telephony.flags.network_security_event_indications") public final class NetworkSecurityEvent implements android.os.Parcelable {
     ctor public NetworkSecurityEvent(int, int, @NonNull int[], long, int, int, @NonNull String, int, boolean);
+    ctor @FlaggedApi("com.android.internal.telephony.flags.key_enable_cellular_security_api") public NetworkSecurityEvent(int, int, @NonNull int[], long, int, int, @NonNull String, int, boolean, long);
   }
 
   public class PhoneNumberUtils {
@@ -3855,7 +3985,8 @@ package android.telephony {
   }
 
   public final class SecurityAlgorithmUpdate implements android.os.Parcelable {
-    ctor public SecurityAlgorithmUpdate(int, int, int, boolean);
+    ctor @Deprecated public SecurityAlgorithmUpdate(int, int, int, boolean);
+    ctor @FlaggedApi("com.android.internal.telephony.flags.key_enable_cellular_security_api") public SecurityAlgorithmUpdate(int, int, int, boolean, long);
   }
 
   public class ServiceState implements android.os.Parcelable {
@@ -3896,7 +4027,6 @@ package android.telephony {
     method @RequiresPermission(android.Manifest.permission.MODIFY_PHONE_STATE) public void refreshUiccProfile();
     method @Deprecated public void setCarrierTestOverride(String, String, String, String, String, String, String);
     method public void setCarrierTestOverride(String, String, String, String, String, String, String, String, String);
-    method @FlaggedApi("com.android.server.telecom.flags.telecom_resolve_hidden_dependencies") @RequiresPermission(android.Manifest.permission.BIND_TELECOM_CONNECTION_SERVICE) public void setVoiceServiceStateOverride(boolean);
     field public static final int HAL_SERVICE_DATA = 1; // 0x1
     field public static final int HAL_SERVICE_IMS = 7; // 0x7
     field public static final int HAL_SERVICE_MESSAGING = 2; // 0x2
@@ -3907,6 +4037,10 @@ package android.telephony {
     field public static final android.util.Pair HAL_VERSION_UNKNOWN;
     field public static final android.util.Pair HAL_VERSION_UNSUPPORTED;
     field public static final int UNKNOWN_CARRIER_ID_LIST_VERSION = -1; // 0xffffffff
+  }
+
+  public static final class TelephonyManager.SimAutoPinManagementException extends Exception {
+    ctor @FlaggedApi("android.security.sim_pin_auto_management_additions") public TelephonyManager.SimAutoPinManagementException(int, int);
   }
 
 }
@@ -3927,72 +4061,7 @@ package android.telephony.ims {
 
 }
 
-package android.telephony.ims.feature {
-
-  @Deprecated public static class ImsFeature.Capabilities {
-    field @Deprecated protected int mCapabilities;
-  }
-
-  public static class MmTelFeature.MmTelCapabilities extends android.telephony.ims.feature.ImsFeature.Capabilities {
-  }
-
-}
-
 package android.text {
-
-  public final class FontConfig implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public java.util.List<android.text.FontConfig.Alias> getAliases();
-    method @IntRange(from=0) public int getConfigVersion();
-    method @NonNull public java.util.List<android.text.FontConfig.FontFamily> getFontFamilies();
-    method public long getLastModifiedTimeMillis();
-    method @NonNull public java.util.List<android.text.FontConfig.NamedFamilyList> getNamedFamilyLists();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.text.FontConfig> CREATOR;
-  }
-
-  public static final class FontConfig.Alias implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public String getName();
-    method @NonNull public String getOriginal();
-    method @IntRange(from=0, to=1000) public int getWeight();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.text.FontConfig.Alias> CREATOR;
-  }
-
-  public static final class FontConfig.Font implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public java.io.File getFile();
-    method @Nullable public String getFontFamilyName();
-    method @NonNull public String getFontVariationSettings();
-    method @NonNull public String getPostScriptName();
-    method @NonNull public android.graphics.fonts.FontStyle getStyle();
-    method public int getTtcIndex();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.text.FontConfig.Font> CREATOR;
-  }
-
-  public static final class FontConfig.FontFamily implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public java.util.List<android.text.FontConfig.Font> getFontList();
-    method @NonNull public android.os.LocaleList getLocaleList();
-    method @Deprecated @Nullable public String getName();
-    method @FlaggedApi("com.android.text.flags.insert_font_family") public int getPriority();
-    method public int getVariant();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.text.FontConfig.FontFamily> CREATOR;
-    field public static final int VARIANT_COMPACT = 1; // 0x1
-    field public static final int VARIANT_DEFAULT = 0; // 0x0
-    field public static final int VARIANT_ELEGANT = 2; // 0x2
-  }
-
-  public static final class FontConfig.NamedFamilyList implements android.os.Parcelable {
-    method public int describeContents();
-    method @NonNull public java.util.List<android.text.FontConfig.FontFamily> getFamilies();
-    method @NonNull public String getName();
-    method public void writeToParcel(@NonNull android.os.Parcel, int);
-    field @NonNull public static final android.os.Parcelable.Creator<android.text.FontConfig.NamedFamilyList> CREATOR;
-  }
 
   public class MeasuredParagraph {
     method @FlaggedApi("com.android.text.flags.no_break_no_hyphenation_span") @NonNull public static android.text.MeasuredParagraph buildForStaticLayoutTest(@NonNull android.text.TextPaint, @Nullable android.graphics.text.LineBreakConfig, @NonNull CharSequence, @IntRange(from=0) int, @IntRange(from=0) int, @NonNull android.text.TextDirectionHeuristic, int, boolean, @Nullable android.text.MeasuredParagraph.StyleRunCallback);
@@ -4010,7 +4079,7 @@ package android.text {
     method public void onTextChanged(CharSequence, int, int, int);
   }
 
-  @FlaggedApi("com.android.text.flags.split_show_passwords_to_touch_and_physical") public final class ShowSecretsSetting {
+  public final class ShowSecretsSetting {
     method @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public static void setShouldShowPhysicalInput(@NonNull android.content.Context, boolean);
     method @RequiresPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) public static void setShouldShowTouchInput(@NonNull android.content.Context, boolean);
     field public static final long SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL = 417951523L; // 0x18e96f23L
@@ -4147,6 +4216,7 @@ package android.view {
   }
 
   public final class Display {
+    method public boolean canHostTasks();
     method @RequiresPermission(android.Manifest.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE) public void clearUserPreferredDisplayMode();
     method @Nullable public android.view.DisplayAddress getAddress();
     method @NonNull public android.view.Display.Mode getDefaultMode();
@@ -4159,6 +4229,7 @@ package android.view {
     method @Nullable public String getUniqueId();
     method @Nullable public android.view.Display.Mode getUserPreferredDisplayMode();
     method public boolean hasAccess(int);
+    method public boolean isRefreshRateAllowedByPolicy(float);
     method @RequiresPermission(android.Manifest.permission.MODIFY_USER_PREFERRED_DISPLAY_MODE) public void setUserPreferredDisplayMode(@NonNull android.view.Display.Mode);
     field @FlaggedApi("com.android.server.display.feature.flags.virtual_displays_support_desktop_mode") public static final int FLAG_ALLOWS_CONTENT_MODE_SWITCH = 32768; // 0x8000
     field public static final int FLAG_ALWAYS_UNLOCKED = 512; // 0x200
@@ -4221,7 +4292,7 @@ package android.view {
     method public final int getDisplayId();
     method public final void setDisplayId(int);
     field public static final int FLAG_IS_ACCESSIBILITY_EVENT = 2048; // 0x800
-    field public static final int LAST_KEYCODE = 340; // 0x154
+    field public static final int LAST_KEYCODE = 342; // 0x156
   }
 
   public final class KeyboardShortcutGroup implements android.os.Parcelable {
@@ -4358,6 +4429,8 @@ package android.view.accessibility {
   }
 
   public final class AccessibilityWindowInfo implements android.os.Parcelable {
+    method @FlaggedApi("android.view.accessibility.a11y_window_info_association") public void addControlledWindow(int);
+    method @FlaggedApi("android.view.accessibility.a11y_window_info_association") public void setControllingWindowId(int);
     method public static void setNumInstancesInUseCounter(java.util.concurrent.atomic.AtomicInteger);
   }
 
@@ -4366,7 +4439,7 @@ package android.view.accessibility {
 package android.view.animation {
 
   public class AnimationUtils {
-    method public static void lockAnimationClock(long);
+    method public static void lockAnimationClock(long, long);
     method public static void unlockAnimationClock();
   }
 
@@ -4408,6 +4481,10 @@ package android.view.autofill {
 }
 
 package android.view.contentcapture {
+
+  @FlaggedApi("android.view.contentcapture.flags.ccapi_next_enabled") public abstract class ContentCaptureFrame {
+    method public final int getByteCount();
+  }
 
   public final class ContentCaptureManager {
     method @RequiresPermission(android.Manifest.permission.MANAGE_CONTENT_CAPTURE) public static void resetTemporaryService(int);
@@ -4555,7 +4632,7 @@ package android.view.inputmethod {
     method @RequiresPermission(android.Manifest.permission.TEST_INPUT_METHOD) public boolean isInputMethodPickerShown();
     method @NonNull @RequiresPermission(value=android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, conditional=true) public boolean isStylusHandwritingAvailableAsUser(@NonNull android.os.UserHandle);
     method @RequiresPermission(allOf={android.Manifest.permission.WRITE_SECURE_SETTINGS, android.Manifest.permission.TEST_INPUT_METHOD, android.Manifest.permission.INTERACT_ACROSS_USERS_FULL}, conditional=true) public void resetInputMethodsForTesting(int);
-    method @FlaggedApi("android.view.inputmethod.enforce_device_policy_ime") @RequiresPermission(android.Manifest.permission.TEST_INPUT_METHOD) public void setAllowedImesByPolicyForTest(@Nullable java.util.List<String>);
+    method @RequiresPermission(android.Manifest.permission.TEST_INPUT_METHOD) public void setAllowedImesByPolicyForTest(@Nullable java.util.List<String>);
     method @RequiresPermission(allOf={android.Manifest.permission.WRITE_SECURE_SETTINGS, android.Manifest.permission.TEST_INPUT_METHOD, android.Manifest.permission.INTERACT_ACROSS_USERS_FULL}, conditional=true) public boolean setInputMethodForTesting(@NonNull String, int);
     method @FlaggedApi("android.view.inputmethod.prevent_ime_startup_bypassed_apps") @RequiresPermission(android.Manifest.permission.TEST_INPUT_METHOD) public void setPreventImeStartupBypassedAppsForTest(@Nullable java.util.List<String>);
     method @RequiresPermission(android.Manifest.permission.TEST_INPUT_METHOD) public void setStylusWindowIdleTimeoutForTest(long);
@@ -4669,7 +4746,7 @@ package android.widget {
 
   @android.widget.RemoteViews.RemoteView public class TextView extends android.view.View implements android.view.ViewTreeObserver.OnPreDrawListener {
     method public void onActivityResult(int, int, @Nullable android.content.Intent);
-    method @FlaggedApi("android.view.inputmethod.enforce_device_policy_ime") @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL) public final void setEnforceImePolicyUser(@Nullable android.os.UserHandle);
+    method @RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL) public final void setEnforceImePolicyUser(@Nullable android.os.UserHandle);
     field public static final int PROCESS_TEXT_REQUEST_CODE = 100; // 0x64
   }
 
@@ -4893,9 +4970,7 @@ package android.window {
   public class TaskOrganizer extends android.window.WindowOrganizer {
     ctor public TaskOrganizer();
     method @BinderThread public void copySplashScreenView(int);
-    method @Deprecated @Nullable @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public void createRootTask(int, int, @Nullable android.os.IBinder);
     method @Nullable @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public android.window.TaskAppearedInfo createTask(@NonNull android.window.TaskCreationParams);
-    method @Deprecated @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public boolean deleteRootTask(@NonNull android.window.WindowContainerToken);
     method @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public boolean deleteTask(@NonNull android.window.WindowContainerToken);
     method @Nullable @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public java.util.List<android.app.ActivityManager.RunningTaskInfo> getChildTasks(@NonNull android.window.WindowContainerToken, @NonNull int[]);
     method @Nullable @RequiresPermission(android.Manifest.permission.MANAGE_ACTIVITY_TASKS) public android.window.WindowContainerToken getImeLayeringTarget(int);

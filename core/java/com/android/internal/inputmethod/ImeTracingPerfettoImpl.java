@@ -21,11 +21,7 @@ import static android.tracing.perfetto.DataSourceParams.PERFETTO_DS_BUFFER_EXHAU
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.internal.perfetto.protos.Inputmethodeditor.InputMethodClientsTraceProto;
-import android.internal.perfetto.protos.Inputmethodeditor.InputMethodManagerServiceTraceProto;
-import android.internal.perfetto.protos.Inputmethodeditor.InputMethodServiceTraceProto;
 import android.internal.perfetto.protos.TracePacketOuterClass.TracePacket;
-import android.internal.perfetto.protos.WinscopeExtensionsImplOuterClass.WinscopeExtensionsImpl;
 import android.os.SystemClock;
 import android.os.Trace;
 import android.tracing.inputmethod.InputMethodDataSource;
@@ -34,6 +30,12 @@ import android.tracing.perfetto.InitArguments;
 import android.tracing.perfetto.Producer;
 import android.util.proto.ProtoOutputStream;
 import android.view.inputmethod.InputMethodManager;
+
+import com.android.internal.tracing.winscope.protos.FrameworksBaseWinscope.FrameworksBaseWinscopeExtensions;
+import com.android.internal.tracing.winscope.protos.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket;
+import com.android.internal.tracing.winscope.protos.Inputmethodeditor.InputMethodClientsTraceProto;
+import com.android.internal.tracing.winscope.protos.Inputmethodeditor.InputMethodManagerServiceTraceProto;
+import com.android.internal.tracing.winscope.protos.Inputmethodeditor.InputMethodServiceTraceProto;
 
 import java.io.PrintWriter;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,9 +91,9 @@ final class ImeTracingPerfettoImpl extends ImeTracing {
                 final ProtoOutputStream os = ctx.newTracePacket();
                 os.write(TracePacket.TIMESTAMP, SystemClock.elapsedRealtimeNanos());
                 final long tokenWinscopeExtensions =
-                        os.start(TracePacket.WINSCOPE_EXTENSIONS);
+                        os.start(FrameworksNativeWinscopeTracePacket.WINSCOPE_EXTENSIONS);
                 final long tokenExtensionsField =
-                        os.start(WinscopeExtensionsImpl.INPUTMETHOD_CLIENTS);
+                        os.start(FrameworksBaseWinscopeExtensions.INPUTMETHOD_CLIENTS);
                 os.write(InputMethodClientsTraceProto.WHERE, where);
                 final long tokenClient =
                         os.start(InputMethodClientsTraceProto.CLIENT);
@@ -127,9 +129,9 @@ final class ImeTracingPerfettoImpl extends ImeTracing {
                 final ProtoOutputStream os = ctx.newTracePacket();
                 os.write(TracePacket.TIMESTAMP, SystemClock.elapsedRealtimeNanos());
                 final long tokenWinscopeExtensions =
-                        os.start(TracePacket.WINSCOPE_EXTENSIONS);
+                        os.start(FrameworksNativeWinscopeTracePacket.WINSCOPE_EXTENSIONS);
                 final long tokenExtensionsField =
-                        os.start(WinscopeExtensionsImpl.INPUTMETHOD_SERVICE);
+                        os.start(FrameworksBaseWinscopeExtensions.INPUTMETHOD_SERVICE);
                 os.write(InputMethodServiceTraceProto.WHERE, where);
                 dumper.dumpToProto(os, icProto);
                 os.end(tokenExtensionsField);
@@ -161,9 +163,9 @@ final class ImeTracingPerfettoImpl extends ImeTracing {
                 final ProtoOutputStream os = ctx.newTracePacket();
                 os.write(TracePacket.TIMESTAMP, SystemClock.elapsedRealtimeNanos());
                 final long tokenWinscopeExtensions =
-                        os.start(TracePacket.WINSCOPE_EXTENSIONS);
+                        os.start(FrameworksNativeWinscopeTracePacket.WINSCOPE_EXTENSIONS);
                 final long tokenExtensionsField =
-                        os.start(WinscopeExtensionsImpl.INPUTMETHOD_MANAGER_SERVICE);
+                        os.start(FrameworksBaseWinscopeExtensions.INPUTMETHOD_MANAGER_SERVICE);
                 os.write(InputMethodManagerServiceTraceProto.WHERE, where);
                 dumper.dumpToProto(os, null);
                 os.end(tokenExtensionsField);

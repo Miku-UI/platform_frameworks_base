@@ -18,34 +18,53 @@ package com.android.systemui.animation
 
 import android.content.ComponentName
 import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * A long-lived coordinator for a logical transition.
  *
- * This class manages a [TransitionSource] UI components that correspond to the same logical target.
- * Its primary role is to resolve the "best" active [TransitionSource] from its set when an
- * animation is requested.
+ * This interface manages a set of [TransitionSource] UI components that correspond to the same
+ * logical target. Its primary role is to resolve the "best" active [TransitionSource] from its set
+ * when an animation is requested.
  *
  * This object is designed to be long-lived (e.g., held in a ViewModel or Interactor) to survive
- * configuration changes, while the [TransitionSource] it manages are short-lived and tied to the
+ * configuration changes, while the [TransitionSource]s it manages are short-lived and tied to the
  * View/Composable lifecycle.
  */
-class Expandable(
-    // TODO(b/412899675) remove this once flag rolls out.
-    val transitionSources: MutableSet<TransitionSource> = mutableSetOf()
-) {
+interface Expandable {
+    /**
+     * The collection of currently valid transition sources. Members of this set are guaranteed to
+     * be composed composables or attached views.
+     */
+    val transitionSources: Set<TransitionSource>
 
-    constructor(transitionSource: TransitionSource) : this() {
-        transitionSources.add(transitionSource)
-    }
+    /**
+     * Controls whether the source of this expandable should be present, based on the [default]
+     * value requested by the user and the internal animation override. The latter is backed by a
+     * [MutableState], so this function can be used by Compose if needed.
+     */
+    fun shouldBePresent(default: Boolean): Boolean
 
-    // Hide the source if the associated launch is visible
-    private var isSourceVisible: Boolean = true
+    /**
+     * Controls whether the source of this expandable should be visible, based on the [default]
+     * value requested by the user and the internal animation override. The latter is backed by a
+     * [MutableState], so this function can be used by Compose if needed.
+     */
+    fun shouldBeVisible(default: Boolean): Boolean
 
-    private fun updateSourceVisibility(sourceVisible: Boolean) {
-        isSourceVisible = sourceVisible
-        transitionSources.forEach { source -> source.isSourceVisible = sourceVisible }
-    }
+    /**
+     * Marks this expandable as the target of a requested animation. In effect, this updates its
+     * state so that observers are notified that the source should be made invisible. Once the
+     * animation starts, the state is automatically reset.
+     */
+    fun markWaitingToAnimateIn()
+
+    /** Resets any visibility overrides applied during animation setup. */
+    fun resetVisibilityOverrides()
 
     /**
      * Registers a [TransitionSource] with this coordinator. This should be called when the source
@@ -53,11 +72,7 @@ class Expandable(
      *
      * @param source The [TransitionSource] to add.
      */
-    fun addSource(source: TransitionSource) {
-        source.isSourceVisible = isSourceVisible
-        source.onSourceVisibilityChanged = this::updateSourceVisibility
-        transitionSources.add(source)
-    }
+    fun addSource(source: TransitionSource)
 
     /**
      * Unregisters a [TransitionSource] from this coordinator. This should be called when the source
@@ -66,46 +81,20 @@ class Expandable(
      *
      * @param source The [TransitionSource] to remove.
      */
-    fun removeSource(source: TransitionSource) {
-        transitionSources.remove(source)
-    }
-
-    private fun requiredTransitionSource(): TransitionSource? {
-        val source = transitionSources.firstOrNull()
-
-        // Assuming one 'transitionSource' is always available when dynamic resolution is off
-        if (!TransitionAnimator.dynamicTargetResolutionEnabled() && source == null) {
-            throw IllegalStateException(
-                "No TransitionSource found with dynamicTargetResolution flag disabled"
-            )
-        }
-        return source
-    }
+    fun removeSource(source: TransitionSource)
 
     /**
-     * Create a [DialogTransitionAnimator.Controller] that can be used to expand this [Expandable]
-     * into a Dialog, or return `null` if this [Expandable] should not be animated (e.g. if it is
-     * currently not attached or visible).
+     * Like the overload below but with default values for return-related arguments. Provided so
+     * Java callers can avoid being unnecessarily verbose when they don't need return functionality.
      */
-    fun dialogTransitionController(cuj: DialogCuj? = null): DialogTransitionAnimator.Controller? {
-        val controller = requiredTransitionSource()?.dialogTransitionController(cuj) ?: return null
-        return object : DialogTransitionAnimator.Controller by controller {
-            override val dialogIdentity: Any
-                get() = this@Expandable
-        }
-    }
-
-    fun activityTransitionController(
-        launchCujType: Int? = null
-    ): ActivityTransitionAnimator.Controller? {
-        return activityTransitionController(
+    fun activityTransitionController(launchCujType: Int? = null) =
+        activityTransitionController(
             launchCujType,
             cookie = null,
             component = null,
             returnCujType = null,
             isEphemeral = true,
         )
-    }
 
     /**
      * Create an [ActivityTransitionAnimator.Controller] that can be used to expand this
@@ -127,6 +116,107 @@ class Expandable(
         component: ComponentName? = null,
         returnCujType: Int? = null,
         isEphemeral: Boolean = true,
+    ): ActivityTransitionAnimator.Controller?
+
+    /**
+     * Create a [SharedContainerTransitionAnimator.Controller] that can be used to expand this
+     * [Expandable] into another or another into this one, or return `null` if this [Expandable]
+     * should not be animated (e.g. if it is currently not attached or visible).
+     */
+    suspend fun containerTransitionController(
+        isTarget: Boolean
+    ): SharedContainerTransitionAnimator.Controller?
+
+    /**
+     * Create a [DialogTransitionAnimator.Controller] that can be used to expand this [Expandable]
+     * into a Dialog, or return `null` if this [Expandable] should not be animated (e.g. if it is
+     * currently not attached or visible).
+     */
+    fun dialogTransitionController(cuj: DialogCuj? = null): DialogTransitionAnimator.Controller?
+
+    companion object {
+        /** Creates an Expandable with no active [TransitionSource]s. */
+        @JvmStatic fun empty(): Expandable = fromSources(setOf())
+
+        /** Creates an Expandable with the given [sources]. */
+        @JvmStatic
+        fun fromSources(sources: Set<TransitionSource>): Expandable {
+            return ExpandableImpl(sources)
+        }
+
+        /** Creates an Expandable with the given [view] as a source. */
+        @JvmStatic
+        fun fromView(view: View): Expandable {
+            val transitionSource = TransitionSource.fromView(view)
+            // TODO(b/412899675): make the addition lifecycle aware
+            return ExpandableImpl(transitionSource)
+        }
+    }
+}
+
+private class ExpandableImpl(
+    // TODO(b/412899675) remove this once flag rolls out.
+    transitionSources: Set<TransitionSource> = setOf()
+) : Expandable {
+    override var transitionSources by mutableStateOf(transitionSources)
+        private set
+
+    // Hide the source if the associated launch is visible.
+    private var isSourceVisible by mutableStateOf(true)
+    private var shouldBeInvisibleForAnimation by mutableStateOf(false)
+    private var shouldBePresentForAnimation by mutableStateOf(false)
+
+    constructor(transitionSource: TransitionSource) : this(setOf(transitionSource))
+
+    override fun shouldBeVisible(default: Boolean): Boolean {
+        return if (SharedContainerTransitionAnimator.isEnabled()) {
+            !shouldBeInvisibleForAnimation && default
+        } else {
+            default
+        }
+    }
+
+    override fun shouldBePresent(default: Boolean): Boolean {
+        return if (SharedContainerTransitionAnimator.isEnabled()) {
+            shouldBePresentForAnimation || default
+        } else {
+            default
+        }
+    }
+
+    override fun markWaitingToAnimateIn() {
+        shouldBeInvisibleForAnimation = true
+    }
+
+    override fun resetVisibilityOverrides() {
+        shouldBeInvisibleForAnimation = false
+        shouldBePresentForAnimation = false
+    }
+
+    override fun addSource(source: TransitionSource) {
+        source.isSourceVisible = isSourceVisible
+        source.onSourceVisibilityChanged = this::updateSourceVisibility
+        transitionSources = transitionSources + source
+    }
+
+    override fun removeSource(source: TransitionSource) {
+        transitionSources = transitionSources - source
+    }
+
+    override fun dialogTransitionController(cuj: DialogCuj?): DialogTransitionAnimator.Controller? {
+        val controller = requiredTransitionSource()?.dialogTransitionController(cuj) ?: return null
+        return object : DialogTransitionAnimator.Controller by controller {
+            override val dialogIdentity: Any
+                get() = this@ExpandableImpl
+        }
+    }
+
+    override fun activityTransitionController(
+        launchCujType: Int?,
+        cookie: ActivityTransitionAnimator.TransitionCookie?,
+        component: ComponentName?,
+        returnCujType: Int?,
+        isEphemeral: Boolean,
     ): ActivityTransitionAnimator.Controller? {
         return requiredTransitionSource()
             ?.activityTransitionController(
@@ -138,14 +228,57 @@ class Expandable(
             )
     }
 
-    companion object {
+    override suspend fun containerTransitionController(
+        isTarget: Boolean
+    ): SharedContainerTransitionAnimator.Controller? {
+        SharedContainerTransitionAnimator.assertEnabled()
 
-        @JvmStatic
-        fun fromView(view: View): Expandable {
-            val transitionSource = TransitionSource.fromView(view)
-            // TODO(b/412899675): make the addition lifecycle aware
-            val expandable = Expandable(transitionSource)
-            return expandable
+        if (isTarget) shouldBeInvisibleForAnimation = true
+        shouldBePresentForAnimation = true
+
+        val source =
+            snapshotFlow { transitionSources.maxByOrNull { it.priority.weight } }
+                .first { it != null }!!
+        return source.containerTransitionController()?.let { containerController ->
+            object : SharedContainerTransitionAnimator.Controller by containerController {
+                override fun createTransitionController(): TransitionAnimator.Controller {
+                    val delegate = containerController.createTransitionController()
+                    return object : TransitionAnimator.Controller by delegate {
+                        override fun onTransitionAnimationProgress(
+                            state: TransitionAnimator.State,
+                            progress: Float,
+                            linearProgress: Float,
+                        ) {
+                            delegate.onTransitionAnimationProgress(state, progress, linearProgress)
+                            if (isTarget && state.visible && shouldBeInvisibleForAnimation) {
+                                shouldBeInvisibleForAnimation = false
+                            }
+                        }
+
+                        override fun onTransitionAnimationEnd(isExpandingFullyAbove: Boolean) {
+                            delegate.onTransitionAnimationEnd(isExpandingFullyAbove)
+                            shouldBePresentForAnimation = false
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private fun updateSourceVisibility(sourceVisible: Boolean) {
+        isSourceVisible = sourceVisible
+        transitionSources.forEach { source -> source.isSourceVisible = sourceVisible }
+    }
+
+    private fun requiredTransitionSource(): TransitionSource? {
+        val source = transitionSources.maxByOrNull { it.priority.weight }
+
+        // Assuming one 'transitionSource' is always available when dynamic resolution is off
+        if (!TransitionAnimator.dynamicTargetResolutionEnabled() && source == null) {
+            throw IllegalStateException(
+                "No TransitionSource found with dynamicTargetResolution flag disabled"
+            )
+        }
+        return source
     }
 }

@@ -18,11 +18,11 @@ package com.android.settingslib.metadata.preferencesapi.types
 
 import android.content.Context
 import androidx.annotation.StringRes
+import com.android.settingslib.datastore.ApiContext
 import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.metadata.preferencesapi.resolveString
-import com.android.settingslib.metadata.preferencesapi.safe
+import com.android.settingslib.metadata.preferencesapi.ApiDslValidationException
 import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
-import com.android.settingslib.metadata.preferencesapi.types.EType
 
 /**
  * The context for a GeneratedType, providing access to the [Context] and any necessary
@@ -30,7 +30,7 @@ import com.android.settingslib.metadata.preferencesapi.types.EType
  *
  * @property context The application context, used for accessing system services and resources.
  */
-class GeneratedTypeContext(val context: Context)
+class GeneratedTypeContext(val context: Context, val apiContext: ApiContext)
 
 /**
  * Represents a single possible value for a [GeneratedType].
@@ -60,7 +60,7 @@ inline fun <reified T : Any> GeneratedType(
         Int::class -> EType.Int
         String::class -> EType.String
         Boolean::class -> EType.Boolean
-        else -> error("Unsupported external type.")
+        else -> throw ApiDslValidationException("Unsupported external type.")
     } as EType<T>
     return GeneratedType(externalType, descriptionRes = description, description = null, unit = unit, key = key, lambda = lambda)
 }
@@ -75,7 +75,7 @@ inline fun <reified T : Any> GeneratedType(
         Int::class -> EType.Int
         String::class -> EType.String
         Boolean::class -> EType.Boolean
-        else -> error("Unsupported external type.")
+        else -> throw ApiDslValidationException("Unsupported external type.")
     } as EType<T>
     return GeneratedType(externalType, descriptionRes = null, description = description, unit = unit, key = key, lambda = lambda)
 }
@@ -110,7 +110,9 @@ class GeneratedType<ExternalType : Any> constructor(
     private val key: String? = null,
 ) : DirectFiniteOptionsType<ExternalType> {
     init {
-        require(descriptionRes != null || description != null)
+        if (descriptionRes == null && description == null) {
+            throw ApiDslValidationException("A description (either string or resource) must be provided for GeneratedType.")
+        }
     }
 
     override fun getParametersSchema() = KeyParametersSchema.Builder()
@@ -125,7 +127,8 @@ class GeneratedType<ExternalType : Any> constructor(
     override fun getDescription(context: Context): String =
         resolveString(context, descriptionRes, description)
 
-    override suspend fun getOptions(context: Context) = lambda(GeneratedTypeContext(context)).map{
+    override suspend fun getOptions(context: Context, apiContext: ApiContext) =
+        lambda(GeneratedTypeContext(context, apiContext)).map{
         it.value to it.description
     }
 

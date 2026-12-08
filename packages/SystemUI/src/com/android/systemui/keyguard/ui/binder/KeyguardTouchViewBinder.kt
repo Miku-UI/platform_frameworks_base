@@ -19,7 +19,6 @@ package com.android.systemui.keyguard.ui.binder
 
 import android.view.View
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.common.ui.view.TouchHandlingView
 import com.android.systemui.deviceentry.ui.view.UdfpsAccessibilityOverlayOverlappingTouchHandlingView
@@ -30,6 +29,7 @@ import com.android.systemui.lifecycle.setSnapshotBinding
 import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -81,11 +81,7 @@ object KeyguardTouchViewBinder {
 
                     view.listener =
                         object : TouchHandlingView.Listener {
-                            override fun onLongPressDetected(
-                                view: View,
-                                x: Int,
-                                y: Int,
-                            ) {
+                            override fun onLongPressDetected(view: View, x: Int, y: Int) {
                                 if (falsingManager.isFalseLongTap(FalsingManager.LOW_PENALTY)) {
                                     return
                                 }
@@ -101,12 +97,12 @@ object KeyguardTouchViewBinder {
                                 onSingleTap(x, y)
                             }
 
-                            override fun onDoubleTapDetected(view: View) {
+                            override fun onDoubleTapDetected(view: View, x: Int, y: Int) {
                                 if (falsingManager.isFalseDoubleTap()) {
                                     return
                                 }
 
-                                viewModel.onDoubleClick()
+                                viewModel.onDoubleTap(x.toFloat(), y.toFloat())
                             }
                         }
 

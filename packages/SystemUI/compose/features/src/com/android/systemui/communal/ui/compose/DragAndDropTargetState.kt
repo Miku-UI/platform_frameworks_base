@@ -36,8 +36,6 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.android.systemui.Flags.communalHubCancelAddWidget
-import com.android.systemui.Flags.communalWidgetResizing
 import com.android.systemui.communal.domain.model.CommunalContentModel
 import com.android.systemui.communal.ui.compose.extensions.firstItemAtOffset
 import com.android.systemui.communal.ui.viewmodel.BaseCommunalViewModel
@@ -173,10 +171,8 @@ class DragAndDropTargetState(
     private var isDraggingToCancel = false
 
     private fun widgetShadowDraggingToCancel(value: Boolean) {
-        if (communalHubCancelAddWidget()) {
-            isDraggingToCancel = value
-            setDraggingPlaceHolderAlpha(if (value) 0f else 1f)
-        }
+        isDraggingToCancel = value
+        setDraggingPlaceHolderAlpha(if (value) 0f else 1f)
     }
 
     private val scrollChannel = Channel<Float>()
@@ -219,7 +215,7 @@ class DragAndDropTargetState(
 
     fun onDrop(event: DragAndDropEvent): Boolean {
         viewModel.onAddWidgetDragAndDropEnd()
-        if (communalHubCancelAddWidget() && isDraggingToCancel) {
+        if (isDraggingToCancel) {
             // If the user cancels the new widget; the isDraggingToCancel should be false
             // but the border of the placeholder should remain 0f.
             // This is the reason we are setting them manually instead of using the
@@ -266,18 +262,13 @@ class DragAndDropTargetState(
                 .filter { item -> contentListState.isItemEditable(item.key) }
                 .firstItemAtOffset(dragOffset - contentOffset)
 
-        if (
-            targetItem != null &&
-                (!communalWidgetResizing() || targetItem.key != previousTargetItemKey)
-        ) {
-            if (communalWidgetResizing()) {
-                // Keep track of the previous target item, to avoid rapidly oscillating between
-                // items if the target item doesn't visually move as a result of the index change.
-                // In this case, even after the index changes, we'd still be colliding with the
-                // element, so it would be selected as the target item the next time this function
-                // runs again, which would trigger us to revert the index change we recently made.
-                previousTargetItemKey = targetItem.key
-            }
+        if (targetItem != null && targetItem.key != previousTargetItemKey) {
+            // Keep track of the previous target item, to avoid rapidly oscillating between
+            // items if the target item doesn't visually move as a result of the index change.
+            // In this case, even after the index changes, we'd still be colliding with the
+            // element, so it would be selected as the target item the next time this function
+            // runs again, which would trigger us to revert the index change we recently made.
+            previousTargetItemKey = targetItem.key
 
             val scrollToIndex =
                 if (targetItem.index == state.firstVisibleItemIndex) {
@@ -301,11 +292,7 @@ class DragAndDropTargetState(
             widgetShadowDraggingToCancel(false)
         } else if (targetItem == null) {
             previousTargetItemKey = null
-            if (communalHubCancelAddWidget()) {
-                widgetShadowDraggingToCancel(updateDragPositionForCancel(dragOffset))
-            } else {
-                widgetShadowDraggingToCancel(false)
-            }
+            widgetShadowDraggingToCancel(updateDragPositionForCancel(dragOffset))
         }
     }
 

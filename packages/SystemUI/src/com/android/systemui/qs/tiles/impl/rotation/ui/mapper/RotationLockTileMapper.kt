@@ -18,7 +18,9 @@ package com.android.systemui.qs.tiles.impl.rotation.ui.mapper
 
 import android.content.res.Resources
 import android.hardware.devicestate.DeviceStateManager
+import android.text.TextUtils
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -41,12 +43,14 @@ constructor(
     override fun map(config: QSTileConfig, data: RotationLockTileModel): QSTileState =
         QSTileState.build(resources, theme, config.uiConfig) {
             label = resources.getString(R.string.quick_settings_rotation_unlocked_label)
-            contentDescription = resources.getString(R.string.accessibility_quick_settings_rotation)
-            val iconRes: Int
+            val contentDescriptionLabel =
+                resources.getString(R.string.accessibility_quick_settings_rotation)
+            contentDescription = contentDescriptionLabel
+            val iconResId: Int
             if (data.isRotationLocked) {
                 activationState = QSTileState.ActivationState.INACTIVE
                 secondaryLabel = EMPTY_SECONDARY_STRING
-                iconRes = R.drawable.qs_auto_rotate_icon_off
+                iconResId = R.drawable.qs_auto_rotate_icon_off
             } else {
                 activationState = QSTileState.ActivationState.ACTIVE
                 secondaryLabel =
@@ -55,13 +59,21 @@ constructor(
                     } else {
                         EMPTY_SECONDARY_STRING
                     }
-                iconRes = R.drawable.qs_auto_rotate_icon_on
+                iconResId = R.drawable.qs_auto_rotate_icon_on
             }
-            icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
+            if (iconResId != config.uiConfig.iconRes) {
+                icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+            }
             if (isDeviceFoldable(resources, deviceStateManager)) {
                 secondaryLabel = getSecondaryLabelWithPosture(activationState)
             }
-            stateDescription = secondaryLabel
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                if (!TextUtils.isEmpty(secondaryLabel)) {
+                    contentDescription = "$contentDescriptionLabel, $secondaryLabel"
+                }
+            } else {
+                stateDescription = secondaryLabel
+            }
             sideViewIcon = QSTileState.SideViewIcon.None
             supportedActions =
                 setOf(QSTileState.UserAction.CLICK, QSTileState.UserAction.LONG_CLICK)

@@ -21,8 +21,10 @@ import android.content.Context
 import android.hardware.biometrics.BiometricFaceConstants
 import android.hardware.biometrics.BiometricSourceType
 import android.security.Flags.secureLockDevice
+import android.security.Flags.secureLockDeviceFlexiglass
 import android.service.dreams.Flags.dreamsV2
 import com.android.keyguard.KeyguardUpdateMonitor
+import com.android.systemui.Flags
 import com.android.systemui.biometrics.data.repository.FacePropertyRepository
 import com.android.systemui.biometrics.shared.model.LockoutMode
 import com.android.systemui.biometrics.shared.model.SensorStrength
@@ -53,7 +55,7 @@ import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -61,6 +63,7 @@ import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConn
 import com.android.systemui.user.data.model.SelectionStatus
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
+import com.android.systemui.util.compose.state.SnapshotFlowBuilder
 import com.android.systemui.util.kotlin.pairwise
 import com.android.systemui.util.kotlin.sample
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
@@ -113,11 +116,12 @@ constructor(
     private val powerInteractor: PowerInteractor,
     private val biometricSettingsRepository: BiometricSettingsRepository,
     private val trustManager: TrustManager,
-    private val sceneInteractor: Lazy<SceneInteractor>,
+    private val sceneInteractor: Lazy<LegacySceneInteractor>,
     deviceEntryFaceAuthStatusInteractor: DeviceEntryFaceAuthStatusInteractor,
     cameraSensorPrivacyInteractor: CameraSensorPrivacyInteractor,
     private val mobileConnectionsRepository: MobileConnectionsRepository,
     private val selectedUserInteractor: SelectedUserInteractor,
+    @Main private val snapshotFlowBuilder: SnapshotFlowBuilder,
 ) : DeviceEntryFaceAuthInteractor {
 
     private val listeners: MutableList<FaceAuthenticationListener> = mutableListOf()
@@ -286,15 +290,26 @@ constructor(
             .launchIn(applicationScope)
 
         if (SceneContainerFlag.isEnabled) {
-            sceneInteractor
-                .get()
-                .transitionStateFlow
-                .filter {
-                    it.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Shade) ||
-                        it.isTransitioning(
-                            from = Scenes.Lockscreen,
-                            to = Overlays.NotificationsShade,
-                        )
+            val interactor = sceneInteractor.get()
+            if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                    snapshotFlowBuilder
+                        .snapshotFlow {
+                            val state = interactor.transitionState
+                            state.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Shade) ||
+                                state.isTransitioning(
+                                    from = Scenes.Lockscreen,
+                                    to = Overlays.NotificationsShade,
+                                )
+                        }
+                        .filter { it }
+                } else {
+                    interactor.transitionStateFlow.filter {
+                        it.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Shade) ||
+                            it.isTransitioning(
+                                from = Scenes.Lockscreen,
+                                to = Overlays.NotificationsShade,
+                            )
+                    }
                 }
                 .distinctUntilChanged()
                 .onEach { onShadeExpansionStarted() }
@@ -304,8 +319,16 @@ constructor(
 
     private val isBouncerVisible: Flow<Boolean> by lazy {
         if (SceneContainerFlag.isEnabled) {
-            sceneInteractor.get().transitionStateFlow.map {
-                it.isTransitioning(to = Overlays.Bouncer) || it.isIdle(Overlays.Bouncer)
+            val interactor = sceneInteractor.get()
+            if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                snapshotFlowBuilder.snapshotFlow {
+                    val state = interactor.transitionState
+                    state.isTransitioning(to = Overlays.Bouncer) || state.isIdle(Overlays.Bouncer)
+                }
+            } else {
+                interactor.transitionStateFlow.map {
+                    it.isTransitioning(to = Overlays.Bouncer) || it.isIdle(Overlays.Bouncer)
+                }
             }
         } else {
             primaryBouncerInteractor.get().isShowing
@@ -327,6 +350,13 @@ constructor(
         runFaceAuth(FaceAuthUiEvent.FACE_AUTH_TRIGGERED_SWIPE_UP_ON_BOUNCER, false)
     }
 
+    override fun onRetryButtonClicked() {
+        runFaceAuth(
+            FaceAuthUiEvent.FACE_AUTH_TRIGGERED_RETRY_BUTTON_CLICKED,
+            fallbackToDetect = false,
+        )
+    }
+
     override fun onSecureLockDeviceBiometricAuthRequested() {
         runFaceAuth(FaceAuthUiEvent.FACE_AUTH_UPDATED_BIOMETRIC_ENABLED_ON_KEYGUARD, false)
     }
@@ -335,6 +365,10 @@ constructor(
         if (!secureLockDevice()) return
 
         repository.cancel()
+        if (secureLockDeviceFlexiglass()) {
+            _pendingRetryBiometricAuthInSecureLockDevice.value = false
+            _pendingFaceAuthConfirmationInSecureLockDevice.value = false
+        }
     }
 
     override fun onNotificationPanelClicked() {
@@ -381,13 +415,17 @@ constructor(
         listeners.remove(listener)
     }
 
-    override fun isAuthRunning(): Boolean = repository.isAuthRunning.value
+    override val isAuthRunningFlow: StateFlow<Boolean> = repository.isAuthRunning
+
+    override fun isAuthRunning(): Boolean = isAuthRunningFlow.value
 
     override fun isDetectRunning(): Boolean = repository.isDetectRunning.value
 
     fun isAuthOrDetectRunning(): Boolean = isAuthRunning() || isDetectRunning()
 
-    override fun canFaceAuthRun(): Boolean = repository.canRunFaceAuth.value
+    override val canFaceAuthRunFlow: StateFlow<Boolean> = repository.canRunFaceAuth
+
+    override fun canFaceAuthRun(): Boolean = canFaceAuthRunFlow.value
 
     override fun isFaceAuthStrong(): Boolean =
         facePropertyRepository.sensorInfo.value?.strength == SensorStrength.STRONG
@@ -419,7 +457,10 @@ constructor(
 
     private val faceAuthenticationStatusOverride = MutableStateFlow<FaceAuthenticationStatus?>(null)
 
-    /** Provide the status of face authentication */
+    /**
+     * Provide the status of face authentication after some filtering & processing. For raw
+     * authentication statuses, see [DeviceEntryFaceAuthRepository.authenticationStatus].
+     */
     override val authenticationStatus =
         merge(
             faceAuthenticationStatusOverride.filterNotNull(),
@@ -471,8 +512,10 @@ constructor(
         }
     }
 
-    override fun isFaceAuthEnabledAndEnrolled(): Boolean =
-        biometricSettingsRepository.isFaceAuthEnrolledAndEnabled.value
+    override val isFaceAuthEnabledAndEnrolledFlow: StateFlow<Boolean> =
+        biometricSettingsRepository.isFaceAuthEnrolledAndEnabled
+
+    override fun isFaceAuthEnabledAndEnrolled(): Boolean = isFaceAuthEnabledAndEnrolledFlow.value
 
     private fun observeFaceAuthStateUpdates() {
         authenticationStatus

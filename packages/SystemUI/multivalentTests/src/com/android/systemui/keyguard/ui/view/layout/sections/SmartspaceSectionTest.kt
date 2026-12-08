@@ -39,6 +39,7 @@ import com.android.systemui.statusbar.lockscreen.LockscreenSmartspaceController
 import com.google.common.truth.Truth.assertThat
 import dagger.Lazy
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,8 +79,9 @@ class SmartspaceSectionTest : SysuiTestCase() {
     private val shouldDateWeatherBeBelowSmallClock = MutableStateFlow(true)
     private val shouldDateWeatherBeBelowLargeClock = MutableStateFlow(true)
     private val isWeatherVisibleFlow = MutableStateFlow(false)
-    private val isFullWidthShade = MutableStateFlow(true)
     private val isLargeClockVisible = MutableStateFlow(true)
+
+    private var isFullWidthShade = true
 
     @Before
     fun setup() {
@@ -115,8 +117,17 @@ class SmartspaceSectionTest : SysuiTestCase() {
         whenever(keyguardClockViewModel.clockShouldBeCentered).thenReturn(clockShouldBeCentered)
         whenever(keyguardSmartspaceViewModel.isSmartspaceEnabled).thenReturn(true)
         whenever(keyguardSmartspaceViewModel.isWeatherVisible).thenReturn(isWeatherVisibleFlow)
-        whenever(keyguardSmartspaceViewModel.isFullWidthShade).thenReturn(isFullWidthShade)
+        whenever(keyguardSmartspaceViewModel.isFullWidthShade).thenAnswer { isFullWidthShade }
         constraintSet = ConstraintSet()
+    }
+
+    @After
+    fun tearDown() {
+        runOnMainThreadAndWaitForIdleSync {
+            if (::constraintLayout.isInitialized && constraintLayout.isAttachedToWindow) {
+                ViewUtils.detachView(constraintLayout)
+            }
+        }
     }
 
     @Test
@@ -150,7 +161,7 @@ class SmartspaceSectionTest : SysuiTestCase() {
 
     @Test
     fun testConstraintsWhenShadeLayoutIsWide() {
-        isFullWidthShade.value = false
+        isFullWidthShade = false
 
         underTest.addViews(constraintLayout)
         underTest.applyConstraints(constraintSet)

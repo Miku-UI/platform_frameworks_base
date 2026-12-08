@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"接続回線ID"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"接続回線IDの制限"</string>
     <string name="CfMmi" msgid="8390012691099787178">"着信転送"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"電話の転送\n常に転送"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"電話の転送\n通話中の着信時"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"電話の転送\n不在着信時"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"電話の転送\n着信不能時"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"電話の転送\n条件付きの電話の転送"</string>
     <string name="CwMmi" msgid="3164609577675404761">"通話中着信"</string>
     <string name="BaMmi" msgid="7205614070543372167">"発信制限"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"パスワードの変更"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"既定: 発信者番号非通知、次の発信: 通知"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"既定: 発信者番号通知、次の発信: 非通知"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"既定: 発信者番号通知、次の発信: 通知"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"このアプリは 16 KB アライメントではありません。APK のアライメント チェックが失敗しました。このアプリはページサイズ互換モードを使用して実行されます。最適な互換性を実現するには、16 KB をサポートするようにアプリケーションを再コンパイルしてください。詳しくは、&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; をご覧ください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"このアプリは 16 KB アライメントではありません。ELF のアライメント チェックに失敗しました。このアプリはページサイズ互換モードを使用して実行されます。最適な互換性を実現するには、16 KB をサポートするようにアプリケーションを再コンパイルしてください。詳しくは、&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; をご覧ください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"このアプリは 16 KB アライメントではありません。APK と ELF のアライメント チェックが失敗しました。このアプリはページサイズ互換モードを使用して実行されます。最適な互換性を実現するには、16 KB をサポートするようにアプリケーションを再コンパイルしてください。詳しくは、&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; をご覧ください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"現在テスト中のデバッグ可能なアプリであるため、この警告が表示されています。デベロッパー以外のユーザーは、デベロッパーに報告して、デバッグできないアプリをリクエストしてください。&lt;br&gt;&lt;br&gt;このアプリは 16 KB アライメントではありません。APK のアライメント チェックが失敗しました。&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; の手順に沿って対応してください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"現在テスト中のデバッグ可能なアプリであるため、この警告が表示されています。デベロッパー以外のユーザーは、デベロッパーに報告して、デバッグできないアプリをリクエストしてください。&lt;br&gt;&lt;br&gt;このアプリは 16 KB アライメントではありません。ELF のアライメント チェックに失敗しました。&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; の手順に沿って対応してください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"現在テスト中のデバッグ可能なアプリであるため、この警告が表示されています。デベロッパー以外のユーザーは、デベロッパーに報告して、デバッグできないアプリをリクエストしてください。&lt;br&gt;&lt;br&gt;このアプリは 16 KB アライメントではありません。APK と ELF のアライメント チェックが失敗しました。&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; の手順に沿って対応してください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"このアプリは 16 KB アライメントではありません。\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"このアプリはページサイズ互換モードを使用して実行されます。最適な互換性を実現するには、16 KB をサポートするようにアプリを再コンパイルしてください。詳しくは、&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; をご覧ください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"現在テスト中のデバッグ可能なアプリであるため、この警告が表示されています。デベロッパーではない場合は、デベロッパーに報告して、デバッグ不可能なアプリをリクエストしてください。&lt;br&gt;&lt;br&gt;このアプリは 16 KB アライメントではありません。&lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; の手順に沿って対応してください。&lt;br&gt;&lt;br&gt;以下のライブラリは 16 KB アライメントではありません。&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK と LOAD セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK と RELRO のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD セグメントと RELRO セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK、LOAD セグメント、RELRO セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK と LOAD セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK と RELRO のアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD セグメントと RELRO セグメントのアライメント チェックに失敗しました。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK、LOAD セグメント、RELRO セグメントのアライメント チェックに失敗しました。\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"次回から表示しない"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android アプリの互換性"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD セグメントが一致しません&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s : LOAD セグメントが一致しません&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : 非圧縮ライブラリが一致しません&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD セグメントと非圧縮ライブラリが一致していません&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s : RELRO セグメントが一致しません&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s : LOAD セグメントと非圧縮ライブラリが一致していません&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s : RELRO セグメントと非圧縮ライブラリが一致していません&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD セグメントと RELRO セグメントが一致していません&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD セグメント、RELRO セグメント、非圧縮ライブラリが一致していません&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : 不明なエラー&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"提供可能なサービスがありません。"</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"発信者番号の設定は変更できません。"</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"留守番電話メッセージ"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi 通話"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM のステータス"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"このチャネルは SIM のステータス変更通知に使用されます。"</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"セキュリティとプライバシー"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"高優先度: SIM のステータス"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"ピアから、TTY モードを FULL にするようリクエストされました"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"ピアから、TTYモードをHCOにするようリクエストされました"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"タブレットのストレージに空き領域がありません。ファイルを削除して空き領域を確保してください。"</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"ウォッチのストレージに空き領域がありません。ファイルを削除して空き領域を確保してください。"</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV デバイスのストレージに空き領域がありません。ファイルを削除して空き領域を確保してください。"</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"デバイスに空き容量がありません。ファイルを削除して空き領域を確保してください。"</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"デバイスのストレージに空き領域がありません。ファイルを削除して空き領域を確保してください。"</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{認証局がインストールされました}other{認証局がインストールされました}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"不明な第三者"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"このデバイスは組織によって管理され、ネットワーク トラフィックが監視される場合があります。詳しくはタップしてください。"</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"アプリに位置情報へのアクセスを許可しました"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"詳しくは IT 管理者にお問い合わせください"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Wi-Fi アクセス ポイントのセキュリティが更新されました"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"IT 管理者が Wi-Fi アクセス ポイントのセキュリティ要件を更新しました。"</string>
     <string name="geofencing_service" msgid="3826902410740315456">"ジオフェンス サービス"</string>
     <string name="country_detector" msgid="7023275114706088854">"国の検出"</string>
     <string name="location_service" msgid="2439187616018455546">"位置情報サービス"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"タブレットの電源をOFFにします。"</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Android TV デバイスをシャットダウンします。"</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"ウォッチの電源をOFFにします。"</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"デバイスの電源を切ります。"</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"携帯電話の電源を切ります。"</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"シャットダウンしますか？"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"再起動してセーフモードに変更"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"バグレポート"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"フィードバック"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"セッションを終了"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"ゲストを終了"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"画面の保存"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"スタンバイ"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"バグレポート"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"ディスプレイのスクリーンショットを撮影できます。"</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"プレビュー - <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"閉じる"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"ログイン画面でのアクティビティの起動"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"ログイン画面でのアクティビティの起動をアプリに許可します（ログイン画面は、専用のログイン メニューを備えたニュートラルなスペースです。ロック画面やユーザー スイッチャーとは異なります）。"</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"ステータスバーの無効化や変更"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"ステータスバーの無効化、システムアイコンの追加や削除をアプリに許可します。"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"ステータスバーへの表示"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"付近のデバイス間の相対位置の特定をアプリに許可します"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"優先される NFC お支払いサービスの情報"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"登録されている支援やルートの目的地など、優先される NFC お支払いサービスの情報を取得することをアプリに許可します。"</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC 支払いカード エミュレーション"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"カード エミュレーション サービスを登録することをアプリに許可します。登録された AID のいずれかが保護された支払い AID である場合、アプリがこの権限を保持していない限り、登録全体が拒否されます。"</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC 支払いカードの読み取り"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"外部 NFC カードの読み取りをアプリに許可します。保護された支払い AID に一致する SELECT コマンドはブロックされ、SecurityException がスローされます。"</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"NFCの管理"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"NFCタグ、カード、リーダーとの通信をアプリに許可します。"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"セキュア エレメントのトランザクション イベント"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"画面をオンにすることをアプリに許可します。"</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"生体認証ハードウェアの使用"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"生体認証ハードウェアを認証に使用することをアプリに許可します"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"ニューラル プロセッシング ユニット ハードウェアの使用"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"ニューラル プロセッシング ユニット ハードウェアの使用をアプリに許可します"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"指紋認証ハードウェアの管理"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"使用する指紋テンプレートの追加や削除を行う方法の呼び出しをアプリに許可します。"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"指紋認証ハードウェアの使用"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"XR データへのバックグラウンドでのアクセスをアプリに許可します。"</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"キーを取得"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"システムがシステム ショートカットと操作を処理する前に、キーを取得することをアプリに許可します。"</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"自宅のタイムゾーンの読み取り"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"自宅のタイムゾーンの読み取りをアプリに許可します。"</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"生体認証の使用"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"生体認証または画面ロックの使用"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"本人確認"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"スマートフォンをもっと近づけてください"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"デバイスを近づけてください"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"スマートフォンをもっと上げてください"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"デバイスを上げてください"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"顔の位置を下げてください"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"スマートフォンをもっと下げてください"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"デバイスを下げてください"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"顔の位置を上げてください"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"スマートフォンを左に動かしてください"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"デバイスを左に動かしてください"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"スマートフォンを右に動かしてください"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"デバイスを右に動かしてください"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"もっとまっすぐカメラに顔を向けてください"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"顔を確認できません。目の高さに合わせてください"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"顔を確認できません。デバイスを目の高さに合わせて持ってください。"</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"顔が検出されませんでした。カメラのプライバシー スイッチを確認してください。"</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"あまり動かさないでください。安定させてください。"</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"あまり動かさず、デバイスをしっかり持ってください。"</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"顔を登録し直してください。"</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"一致しました"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"もう一度お試しください"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"もう一度お試しください"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"クリックしてロックを解除"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"クリックまたはスワイプしてロック解除"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"ロック解除するには Enter キーを押します"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"いずれかのキーを押してロックを解除"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"すべての機能とデータを利用するにはロック解除"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"元に戻す"</string>
     <string name="redo" msgid="7231448494008532233">"やり直し"</string>
     <string name="autofill" msgid="511224882647795296">"自動入力"</string>
+    <string name="lookUp" msgid="2415826305167260229">"ルックアップ"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"テキスト選択"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"辞書に追加"</string>
     <string name="deleteText" msgid="4200807474529938112">"削除"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"戻る"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"入力方法の切り替え"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"入力方法の選択ツールを開く"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"設定"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"空き容量わずか"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"一部のシステム機能が動作しない可能性があります"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"空き容量が残りわずかです"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"タップしてストレージを管理し、使用していないアプリやファイルを削除してください"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"システムに十分な容量がありません。250MBの空き容量を確保して再起動してください。"</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g>を実行しています"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"タップすると詳細が表示されるか、アプリが停止します。"</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"常にこの操作で使用する"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"別のアプリを使用"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"[システム設定]&gt;[アプリ]&gt;[ダウンロード済み]でデフォルト設定をクリアします。"</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"[システム設定]、[アプリ]、[ダウンロード済み] の順に移動し、デフォルト設定をクリアします。"</string>
     <string name="chooseActivity" msgid="8563390197659779956">"操作の選択"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"USBデバイス用アプリを選択"</string>
     <string name="noApplications" msgid="1186909265235544019">"この操作を実行できるアプリはありません。"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"許可しない"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM を削除しました"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"有効な SIM で再起動するまで、モバイル ネットワークは利用できません。"</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM カードはロックされています"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM カードはロックされています"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM はロックされています。別のデバイスで使用するには、SIM PIN が必要です。"</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"PIN を表示"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"完了"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM を追加しました"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"モバイルネットワークにアクセスするにはデバイスを再起動してください。"</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"タップして設定"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"タイムゾーンを変更しました"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>）に変更しました"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>進んでいます。"</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>遅れています。"</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>）で、自宅のタイムゾーンと同じです。"</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"時計の変更"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>進みました。現在の時間帯は<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）です。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>進みました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>進んでいます。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>進みました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>遅れています。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>進みました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンと同じです。"</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>戻りました。現在の時間帯は<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）です。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>戻りました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>進んでいます。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>戻りました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンより <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>遅れています。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"時計が <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>戻りました。現在のタイムゾーンは、<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>（<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>）で、自宅のタイムゾーンと同じです。"</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"時刻設定"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"日付設定"</string>
     <string name="date_time_set" msgid="4603445265164486816">"設定"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"管理者からこのデバイスのトラブルシューティングに役立てるためバグレポートを共有するようリクエストがありました。アプリやデータが共有される場合があります。"</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"共有する"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"共有しない"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"入力方法の選択"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"言語設定"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g>の設定"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"物理キーボードの設定"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"タップして言語とレイアウトを選択してください"</string>
@@ -1579,7 +1628,7 @@
     <string name="ext_media_unmounting_notification_message" msgid="5717036261538754203">"取り外さないでください"</string>
     <string name="ext_media_init_action" msgid="2312974060585056709">"セットアップ"</string>
     <string name="ext_media_unmount_action" msgid="966992232088442745">"取り外し"</string>
-    <string name="ext_media_browse_action" msgid="344865351947079139">"外部メディア"</string>
+    <string name="ext_media_browse_action" msgid="344865351947079139">"開く"</string>
     <string name="ext_media_seamless_action" msgid="8837030226009268080">"出力を切り替えます"</string>
     <string name="ext_media_missing_title" msgid="3209472091220515046">"<xliff:g id="NAME">%s</xliff:g>が見つかりません"</string>
     <string name="ext_media_missing_message" msgid="4408988706227922909">"デバイスを挿入し直してください"</string>
@@ -1727,7 +1776,7 @@
     <string name="storage_sd_card" msgid="3404740277075331881">"SDカード"</string>
     <string name="storage_sd_card_label" msgid="7526153141147470509">"<xliff:g id="MANUFACTURER">%s</xliff:g>製SDカード"</string>
     <string name="storage_usb_drive" msgid="448030813201444573">"USBドライブ"</string>
-    <string name="storage_usb_drive_label" msgid="6631740655876540521">"<xliff:g id="MANUFACTURER">%s</xliff:g>製USBドライブ"</string>
+    <string name="storage_usb_drive_label" msgid="6631740655876540521">"<xliff:g id="MANUFACTURER">%s</xliff:g> 製 USB ドライブ"</string>
     <string name="storage_usb" msgid="2391213347883616886">"USBストレージ"</string>
     <string name="extract_edit_menu_button" msgid="63954536535863040">"編集"</string>
     <string name="data_usage_warning_title" msgid="9034893717078325845">"警告するデータ使用量"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"デバイスに接続"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"デバイスに画面をキャスト"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"デバイスを検索しています…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"キャスト中は、画面とデバイスの音声が共有されます（機密性の高い通知を除く）。個人情報が表示されないよう注意してください。"</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"設定"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"接続を解除"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"スキャン中..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"オーバーレイ第<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>、<xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">"、セキュア"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"安全なコンテンツであっても、ディスプレイに表示されないことがあります"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"パターンを忘れた場合"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"パターンが正しくありません"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"パスワードが正しくありません"</string>
@@ -1852,7 +1903,7 @@
     <string name="accessibility_shortcut_menu_item_status_on" msgid="6162756705754654002">"ON"</string>
     <string name="accessibility_shortcut_menu_item_status_off" msgid="6274512913017713543">"OFF"</string>
     <string name="accessibility_enable_service_title" msgid="3931558336268541484">"<xliff:g id="SERVICE">%1$s</xliff:g> にデバイスのフル コントロールを許可しますか？"</string>
-    <string name="accessibility_service_warning_description" msgid="291674995220940133">"フル コントロールは、ユーザー補助機能が必要な場合には適していますが、その他の多くのアプリには不要です。"</string>
+    <string name="accessibility_service_warning_description" msgid="291674995220940133">"フル コントロールは、ユーザー補助機能を提供するアプリには適していますが、その他の多くのアプリには不要です。"</string>
     <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"画面の表示と操作"</string>
     <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"画面上のすべてのコンテンツを読み取り、他のアプリ上にコンテンツを表示することができます。"</string>
     <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"操作の表示と実行"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"許可しない"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"アンインストール"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"権限のリクエストを遮っているアプリがあるため、同意の回答を確認できません。"</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"使用を開始する機能をタップ:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"使用を開始する機能を選択してください。"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"ユーザー補助機能ボタンで使用する機能の選択"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"音量ボタンのショートカットで使用する機能の選択"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"ユーザー補助機能ボタン"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"さらに輝度を下げる"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"補聴器"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"自動クリック（静止時間）"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"バウンスキー"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"マウスキー"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"固定キー"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"スローキー"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"未接続"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"接続済み"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"有効"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"切り替える"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"設定"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"<xliff:g id="NAME">%1$s</xliff:g> に切り替えています…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"新しいユーザーに切り替えています…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"ゲスト セッションに切り替えています…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"ログアウトしています…"</string>
     <string name="owner_name" msgid="8713560351570795743">"所有者"</string>
     <string name="guest_name" msgid="8502103277839834324">"ゲスト"</string>
@@ -2051,7 +2107,7 @@
     <string name="confirm_battery_saver" msgid="5247976246208245754">"OK"</string>
     <string name="battery_saver_description_with_learn_more" msgid="8969945879044849461">"バッテリー セーバーを ON にすると、ダークモードが ON になります。また、バックグラウンド アクティビティ、一部の視覚効果、特定の機能、一部のネットワーク接続が制限されるか OFF になります。"</string>
     <string name="battery_saver_description" msgid="2820475140307374570">"バッテリー セーバーを ON にすると、ダークモードが ON になります。また、バックグラウンド アクティビティ、一部の視覚効果、特定の機能、一部のネットワーク接続が制限されるか OFF になります。"</string>
-    <string name="data_saver_description" msgid="4995164271550590517">"データセーバーは、一部のアプリによるバックグラウンドでのデータ送受信を停止することでデータ使用量を抑制します。使用中のアプリからデータを送受信することはできますが、その頻度は低くなる場合があります。この影響として、たとえば画像はタップしないと表示されないようになります。"</string>
+    <string name="data_saver_description" msgid="4995164271550590517">"データセーバーは、一部のアプリによるバックグラウンドでのデータ送受信を停止することでデータ使用量を抑制します。使用中のアプリはデータを送受信できますが、その頻度は低くなる場合があります。この影響として、たとえば画像はタップしないと表示されないようになります。"</string>
     <string name="data_saver_enable_title" msgid="7080620065745260137">"データセーバーを ON にしますか？"</string>
     <string name="data_saver_enable_button" msgid="4399405762586419726">"ON にする"</string>
     <string name="zen_mode_duration_minutes_summary" msgid="4555514757230849789">"{count,plural, =1{1 分間（{formattedTime} まで）}other{# 分間（{formattedTime} まで）}}"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"現在、<xliff:g id="APP_NAME_0">%1$s</xliff:g> は使用できません。このアプリの使用は [<xliff:g id="APP_NAME_1">%2$s</xliff:g>] で管理されています。"</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"詳細"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"アプリの一時停止を解除"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"アプリのロック"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"画面ロックを追加"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"画面ロックには、PIN、パターン、またはパスワードを使用できます。デバイスのロック解除やロックされたアプリへのアクセスに使用されます。"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"画面ロックを最初に追加してください"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> はロックされています"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> をロックできません"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"アプリのロックを削除しました"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> をロックできません"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"アプリのロックを削除しました"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"<xliff:g id="APP_NAME">%1$s</xliff:g> にアプリのロックを追加します"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"<xliff:g id="APP_NAME">%1$s</xliff:g> からアプリのロックを削除します"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"このアプリは、アプリのロックで保護されています"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"このアプリは、アプリのロックで保護されています"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> と <xliff:g id="APP2">%2$s</xliff:g> はアプリのロックで保護されています"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>、<xliff:g id="APP2">%2$s</xliff:g>、<xliff:g id="APP3">%3$s</xliff:g> はアプリのロックで保護されています"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}、{app2}、{app3}、他 # 個のアプリはアプリのロックで保護されています}other{{app1}、{app2}、{app3}、他 # 個のアプリはアプリのロックで保護されています}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"このディスプレイでアプリにアクセスするには、まず別のデバイスで本人確認を行ってください"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g> にアプリのロックを追加しますか？"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"セキュリティ上の理由から、このアプリを利用するには、%1$sまたは%2$sが必要です"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"セキュリティ上の理由から、このアプリを利用するには%1$sが必要です。"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"セキュリティ上の理由から、このアプリを利用するには PIN が必要です"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"セキュリティ上の理由から、このアプリを利用するにはパターンが必要です"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"セキュリティ上の理由から、このアプリを利用するにはパスワードが必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"セキュリティ上の理由から、このアプリを利用するには、指紋認証または PIN が必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"セキュリティ上の理由から、このアプリを利用するには、指紋認証またはパターンが必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"セキュリティ上の理由から、このアプリを利用するには、指紋認証またはパスワードが必要です"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"セキュリティ上の理由から、このアプリを利用するには、顔認証または PIN が必要です"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"セキュリティ上の理由から、このアプリを利用するには、顔認証またはパターンが必要です"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"セキュリティ上の理由から、このアプリを利用するには、顔認証またはパスワードが必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"セキュリティ上の理由から、このアプリを利用するには、指紋認証、顔認証、または PIN が必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"セキュリティ上の理由から、このアプリを利用するには、指紋認証、顔認証、またはパターンが必要です"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"セキュリティ上の理由から、このアプリを利用するには、指紋認証、顔認証、またはパスワードが必要です"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"アプリのロックあり"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"通知内容は表示されません"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"ウィジェットとショートカットが削除されます"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"%1$s へのアクセスを許可した AI エージェントとサービスは、引き続きそのデータにアクセスできます"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"アプリのロックを追加"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"顔認証"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"顔認証でロック解除"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"指紋認証"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"指紋認証、顔認証"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"指紋認証、顔認証によるロック解除"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"パスワード"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"パターン"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"写真は他のアプリでは表示される可能性があります"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"写真にアクセスする権限があるアプリ"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"ファイルは他のアプリでは表示される可能性があります"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"ファイルにアクセスする権限があるアプリ"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"メッセージは他のアプリにも表示されることがあります"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"メッセージにアクセスできるアプリ"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"すべて表示"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"続行"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"アプリのロックを複数のアプリにまとめて追加できるようになりました"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> はロックされています。アプリのロックは [設定] でいつでもすぐに管理できます。セキュリティを強化するため、生体認証のみを必須にしてアプリへのアクセスを制限することもできます。"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"仕事用アプリの停止解除"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"停止解除"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"緊急通報"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"プライベート スペースを削除するには、このデバイスに画面ロックを設定してください"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"アプリの利用不可"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"現在 <xliff:g id="APP_NAME">%1$s</xliff:g> はご利用になれません。"</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g> がポリシーに基づいてこのコンテンツをブロックしました"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"このコンテンツはポリシーに基づいてブロックされています"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g>は利用できません"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"権限のリクエストが抑制されています"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"カメラ: 使用不可"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"時刻をテキストで入力するモードに切り替えます。"</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"時刻を時計で入力するモードに切り替えます。"</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"自動入力のオプション"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"自動入力の候補"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"保存して自動入力で使用"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"コンテンツを自動入力できません"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"自動入力の候補なし"</string>
@@ -2275,7 +2344,7 @@
     <string name="autofill_update_title_with_2types_expressive" msgid="1911825941498393471"><b>"<xliff:g id="LABEL">%3$s</xliff:g>"</b>"の<xliff:g id="TYPE_0">%1$s</xliff:g>と<xliff:g id="TYPE_1">%2$s</xliff:g>を更新"</string>
     <string name="autofill_update_title_with_3types" msgid="8285767070604652626">"<xliff:g id="TYPE_0">%1$s</xliff:g>、<xliff:g id="TYPE_1">%2$s</xliff:g>、<xliff:g id="TYPE_2">%3$s</xliff:g>を "<b>"<xliff:g id="LABEL">%4$s</xliff:g>"</b>" で更新しますか？"</string>
     <string name="autofill_update_title_with_3types_expressive" msgid="6040725201378429027"><b>"<xliff:g id="LABEL">%4$s</xliff:g>"</b>"の以下の項目を更新: <xliff:g id="TYPE_0">%1$s</xliff:g>、<xliff:g id="TYPE_1">%2$s</xliff:g>、<xliff:g id="TYPE_2">%3$s</xliff:g>"</string>
-    <string name="autofill_save_yes" msgid="8035743017382012850">"はい"</string>
+    <string name="autofill_save_yes" msgid="8035743017382012850">"保存"</string>
     <string name="autofill_save_no" msgid="9212826374207023544">"いいえ"</string>
     <string name="autofill_save_notnow" msgid="2853932672029024195">"後で"</string>
     <string name="autofill_save_never" msgid="6821841919831402526">"なし"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"ユーザーを切り替え"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"ミュート"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"通知音をミュートするにはタップしてください"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"他のユーザーの音"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"ブラウザ"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"連絡先"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"メール"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"タップして、ロック解除の操作を改善するためのヒントをご確認ください"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"点滅なし"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"テレビの電源を切るには電源ボタンを長押しします"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"保護者の方による更新"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"保護者の方による更新"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> は削除されました"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> が利用可能になりました"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"他にキャスト"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"アプリを一時停止しました"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"このデバイスでの今日の <xliff:g id="APP_NAME">%1$s</xliff:g> の利用時間の上限に達しました。この上限は保護者の方が設定したもので、明日再びリセットされます。"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"アプリの制限を表示"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"<xliff:g id="APP_NAME">%2$s</xliff:g> の利用時間の上限が <xliff:g id="TIME_LIMIT">%1$s</xliff:g>に設定されました"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g> はまもなく一時的に利用できなくなります"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"残り <xliff:g id="TIME_LEFT">%1$d</xliff:g> 分"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"他にキャスト"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB テザリング デバイスは使用できません"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"接続されているデバイスは、サポートされていない USB テザリング規格を使用しています。代わりに Wi-Fi をご利用ください。"</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"ドラッグ可能な分割線"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"明るさはトップ アプリによって制御されているため、調整できません"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"このディスプレイでは明るさを調整できません"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"機内モードの同期"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"機内モード"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"機内モードがスマートフォンとスマートウォッチの間で同期されるようになりました。\n\nモードの同期設定は、スマートウォッチとスマートフォンの設定で管理できます。"</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"サイレント モードの同期"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"サイレント モード"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"付近のデバイスから同期しました"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> との接続が解除されました。タスクはまだ進行中です。"</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"同期されたデバイスにコピーしました"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> のクリップボードから貼り付けました"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="DEVICE_NAME">%2$s</xliff:g> のクリップボードから <xliff:g id="APP_NAME">%1$s</xliff:g> に貼り付けました"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"ストアのステータスが変更されました"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"このアプリストアは Android の登録済みアプリストアではなくなりました。&lt;a href=%1$s&gt;詳細&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"このアプリストアは Android の登録済みアプリストアではなくなりました。"</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"留意点"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"このアプリには、デバイスにアプリをインストールして管理する権限があります。この設定は、"<annotation id="settings_link">"設定"</annotation>"で変更できます"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"閉じる"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"このアプリは登録済みアプリストアになりました"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"このアプリストアは Android に登録されており、デバイスにアプリをインストールして管理できます"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"アプリのレビュー、ダウンロード、更新はデベロッパー（%1$s）が管理します。"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"アプリのレビュー、ダウンロード、更新はデベロッパーが管理します。"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"登録済みアプリストアの&lt;a href=%1$s&gt;詳細&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"ストアの利用規約、ポリシー、サポート"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"OK"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"セキュリティとプライバシー"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"先回りアシストが ON です"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"画面に表示されている内容、通知、位置情報など、先回りアシストが使用できる情報に基づいてパーソナライズされた提案が表示されます"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"次回から表示しない"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"クロスデバイス トラスト"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"クロスデバイス信頼エージェント"</string>
 </resources>

@@ -265,10 +265,8 @@ public class UserJourneyLogger {
                 return FrameworkStatsLog
                         .USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_PRIVATE;
             case USER_TYPE_PROFILE_SUPERVISING:
-                if (Flags.enableSupervisionPinMetrics()) {
-                    return FrameworkStatsLog
-                            .USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_SUPERVISING;
-                }
+                return FrameworkStatsLog
+                        .USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_SUPERVISING;
             default:
                 return FrameworkStatsLog.USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__TYPE_UNKNOWN;
         }
@@ -325,7 +323,7 @@ public class UserJourneyLogger {
      * and EVENT_STATE_ERROR
      */
     @VisibleForTesting
-    public void logUserLifecycleEventOccurred(UserJourneySession session,
+    public void logUserLifecycleEventOccurred(@Nullable UserJourneySession session,
             @UserIdInt int targetUserId, @UserLifecycleEvent int event,
             @UserLifecycleEventState int state, @UserJourneyErrorCode int errorCode) {
         if (session == null) {

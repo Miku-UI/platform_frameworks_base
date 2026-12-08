@@ -40,7 +40,6 @@ import android.net.vcn.VcnUtils;
 import android.net.wifi.WifiInfo;
 import android.os.BatteryManager;
 import android.os.Build;
-import android.os.RemoteException;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -51,8 +50,6 @@ import android.telephony.NetworkRegistrationInfo;
 import android.telephony.ServiceState;
 import android.telephony.TelephonyManager;
 import android.util.Log;
-import android.webkit.IWebViewUpdateService;
-import android.webkit.WebViewFactory;
 import android.webkit.WebViewProviderInfo;
 import android.webkit.WebViewUpdateManager;
 
@@ -78,8 +75,6 @@ public class Utils {
 
     private static final String TAG = "Utils";
 
-    public static final String INCOMPATIBLE_CHARGER_WARNING_DISABLED =
-            "incompatible_charger_warning_disabled";
     public static final String KEY_WIRELESS_INCOMPATIBLE_CHARGING_STATE =
             "wireless_incompatible_charging_state";
 
@@ -566,19 +561,8 @@ public class Utils {
 
         WebViewProviderInfo provider = null;
 
-        if (android.webkit.Flags.updateServiceIpcWrapper()) {
-            if (pm.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) {
-                provider = WebViewUpdateManager.getInstance().getDefaultWebViewPackage();
-            }
-        } else {
-            try {
-                IWebViewUpdateService service = WebViewFactory.getUpdateService();
-                if (service != null) {
-                    provider = service.getDefaultWebViewPackage();
-                }
-            } catch (RemoteException e) {
-                Log.e(TAG, "RemoteException when trying to fetch default WebView package Name", e);
-            }
+        if (pm.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) {
+            provider = WebViewUpdateManager.getInstance().getDefaultWebViewPackage();
         }
 
         if (provider != null) {
@@ -809,7 +793,9 @@ public class Utils {
         try {
             // Whether the incompatible charger warning is disabled or not
             if (Settings.Secure.getInt(
-                            context.getContentResolver(), INCOMPATIBLE_CHARGER_WARNING_DISABLED, 0)
+                            context.getContentResolver(),
+                            Settings.Secure.INCOMPATIBLE_CHARGER_WARNING_DISABLED,
+                            0)
                     == 1) {
                 Log.d(tag, "containsIncompatibleChargers: disabled");
                 return false;

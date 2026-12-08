@@ -16,6 +16,7 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -158,7 +159,7 @@ public class ScaleGestureDetector {
     private float mAnchoredScaleStartY;
     private int mAnchoredScaleMode = ANCHORED_SCALE_MODE_NONE;
     private boolean mIsClassifiedPinchMode = false;
-    private float mClassifiedPinchScaleFactor;
+    private float mClassifiedPinchScaleFactor = 1.0f;
 
     private static final long TOUCH_STABILIZE_TIME = 128; // ms
     private static final float SCALE_FACTOR = .5f;
@@ -221,9 +222,8 @@ public class ScaleGestureDetector {
      * @param handler the handler to use for running deferred listener events.
      *
      * @throws NullPointerException if {@code listener} is null.
-     *
-     * @hide
      */
+    @Hide
     public ScaleGestureDetector(@NonNull Context context, @NonNull int spanSlop,
             @NonNull int minSpan, @Nullable Handler handler,
             @NonNull OnScaleGestureListener listener) {
@@ -283,12 +283,17 @@ public class ScaleGestureDetector {
         // TODO(b/297167643): use MotionEvent#get{X,Y}CursorPosition once they're public.
         var focusX = 0.5f * (event.getX(0) + event.getX(1));
         var focusY = 0.5f * (event.getY(0) + event.getY(1));
-        // UncapturedGestureConverter populates the span value in the X axes.
-        var spanX = event.getX(1) - event.getX(0);
-        var spanY = 0;
-        var span = spanX;
-        mClassifiedPinchScaleFactor =
-                event.getAxisValue(MotionEvent.AXIS_GESTURE_PINCH_SCALE_FACTOR, 0);
+        var spanX = Math.abs(event.getX(1) - event.getX(0));
+        var spanY = Math.abs(event.getY(1) - event.getY(0));
+        var span = (float) Math.hypot(spanX, spanY);
+        for (int i = 0; i < event.getHistorySize(); i++) {
+            float historicalScaleFactor = event.getHistoricalAxisValue(
+                    MotionEvent.AXIS_GESTURE_PINCH_SCALE_FACTOR, 0, i);
+            mClassifiedPinchScaleFactor *= historicalScaleFactor;
+        }
+        float currentScaleFactor = event.getAxisValue(
+                MotionEvent.AXIS_GESTURE_PINCH_SCALE_FACTOR, 0);
+        mClassifiedPinchScaleFactor *= currentScaleFactor;
         long eventTime = event.getEventTime();
 
         switch (action) {
@@ -473,6 +478,7 @@ public class ScaleGestureDetector {
             mPrevSpanY = mCurrSpanY;
             mPrevSpan = mCurrSpan;
             mPrevTime = mCurrTime;
+            mClassifiedPinchScaleFactor = 1.0f;
         }
     }
 
@@ -488,6 +494,7 @@ public class ScaleGestureDetector {
         mPrevSpanX = mCurrSpanX = spanX;
         mPrevSpanY = mCurrSpanY = spanY;
         mPrevTime = mCurrTime = eventTime;
+        mClassifiedPinchScaleFactor = 1.0f;
         mInProgress = mListener.onScaleBegin(this);
     }
 

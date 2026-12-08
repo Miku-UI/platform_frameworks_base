@@ -16,7 +16,7 @@
 
 package android.os;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -30,9 +30,10 @@ import java.lang.annotation.RetentionPolicy;
  *
  * <p>This class is immutable and one should use the {@link Builder} to build a new instance.
  */
-@FlaggedApi(Flags.FLAG_CPU_GPU_HEADROOMS)
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class GpuHeadroomParams {
-    /** @hide */
+
+    @Hide
     @IntDef(flag = false, prefix = {"GPU_HEADROOM_CALCULATION_TYPE_"}, value = {
             GPU_HEADROOM_CALCULATION_TYPE_MIN, // 0
             GPU_HEADROOM_CALCULATION_TYPE_AVERAGE, // 1
@@ -61,14 +62,10 @@ public final class GpuHeadroomParams {
      */
     public static final int GPU_HEADROOM_CALCULATION_WINDOW_MILLIS_MAX = 10000;
 
-    /**
-     * @hide
-     */
+    @Hide
     public final GpuHeadroomParamsInternal mInternal;
 
-    /**
-     * @hide
-     */
+    @Hide
     private GpuHeadroomParams() {
         mInternal = new GpuHeadroomParamsInternal();
     }

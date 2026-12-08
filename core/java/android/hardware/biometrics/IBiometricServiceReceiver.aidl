@@ -15,6 +15,8 @@
  */
 package android.hardware.biometrics;
 
+import android.hardware.biometrics.BiometricPromptStyleSpec;
+
 /**
  * Communication channel from BiometricService back to BiometricPrompt
  * @hide
@@ -32,4 +34,10 @@ oneway interface IBiometricServiceReceiver {
     void onDialogDismissed(int reason);
     // Notifies the client that an internal event, e.g. back button has occurred.
     void onSystemEvent(int event);
+    // Notifies the client that an authentication session has started
+    oneway void onSessionStarted(long sessionId);
+    // Notifies that biometric prompt host token is available
+    void onHostTokenAvailable(int hostDisplayId, IBinder hostToken, int maxWidth, int maxHeight);
+    // Notifies that biometric prompt style has changed.
+    void onStyleUpdated(in BiometricPromptStyleSpec styleSpec);
 }

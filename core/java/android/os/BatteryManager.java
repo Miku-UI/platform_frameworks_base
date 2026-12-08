@@ -22,9 +22,13 @@ import static android.os.Flags.FLAG_BATTERY_CHARGING_INFO_API;
 import static android.os.Flags.FLAG_BATTERY_MANUFACTURER_DIAGNOSTICS_API;
 
 import android.Manifest.permission;
+import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
+import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
@@ -35,10 +39,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.hardware.health.V1_0.Constants;
 
+import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.IBatteryStats;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
 /**
  * The BatteryManager class contains strings and constants used for values
@@ -123,24 +131,24 @@ public class BatteryManager {
      * Extra for {@link android.content.Intent#ACTION_BATTERY_CHANGED}:
      * Int value set to nonzero if an unsupported charger is attached
      * to the device.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static final String EXTRA_INVALID_CHARGER = "invalid_charger";
 
     /**
      * Extra for {@link android.content.Intent#ACTION_BATTERY_CHANGED}:
      * Int value set to the maximum charging current supported by the charger in micro amperes.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final String EXTRA_MAX_CHARGING_CURRENT = "max_charging_current";
 
     /**
      * Extra for {@link android.content.Intent#ACTION_BATTERY_CHANGED}:
      * Int value set to the maximum charging voltage supported by the charger in micro volts.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final String EXTRA_MAX_CHARGING_VOLTAGE = "max_charging_voltage";
 
@@ -148,16 +156,16 @@ public class BatteryManager {
      * Extra for {@link android.content.Intent#ACTION_BATTERY_CHANGED}:
      * integer containing the charge counter present in the battery.
      * It shows the available battery power in µAh
-     * @hide
      */
+    @Hide
      @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
      public static final String EXTRA_CHARGE_COUNTER = "charge_counter";
 
     /**
      * Extra for {@link android.content.Intent#ACTION_BATTERY_CHANGED}:
      * Current int sequence number of the update.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SEQUENCE = "seq";
 
     /**
@@ -260,7 +268,6 @@ public class BatteryManager {
     /**
      * Extra for {@link android.content.Intent#ACTION_BATTERY_LEVEL_CHANGED}:
      * Contains list of Bundles representing battery events
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_EVENTS = "android.os.extra.EVENTS";
@@ -269,7 +276,6 @@ public class BatteryManager {
      * Extra for event in {@link android.content.Intent#ACTION_BATTERY_LEVEL_CHANGED}:
      * Long value representing time when event occurred as returned by
      * {@link android.os.SystemClock#elapsedRealtime()}
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_EVENT_TIMESTAMP = "android.os.extra.EVENT_TIMESTAMP";
@@ -287,7 +293,8 @@ public class BatteryManager {
     public static final int BATTERY_HEALTH_OVERHEAT = Constants.BATTERY_HEALTH_OVERHEAT;
     public static final int BATTERY_HEALTH_DEAD = Constants.BATTERY_HEALTH_DEAD;
     public static final int BATTERY_HEALTH_OVER_VOLTAGE = Constants.BATTERY_HEALTH_OVER_VOLTAGE;
-    public static final int BATTERY_HEALTH_UNSPECIFIED_FAILURE = Constants.BATTERY_HEALTH_UNSPECIFIED_FAILURE;
+    public static final int BATTERY_HEALTH_UNSPECIFIED_FAILURE =
+            Constants.BATTERY_HEALTH_UNSPECIFIED_FAILURE;
     public static final int BATTERY_HEALTH_COLD = Constants.BATTERY_HEALTH_COLD;
 
     // values of the "plugged" field in the ACTION_BATTERY_CHANGED intent.
@@ -301,7 +308,21 @@ public class BatteryManager {
     /** Power source is dock. */
     public static final int BATTERY_PLUGGED_DOCK = OsProtoEnums.BATTERY_PLUGGED_DOCK; // = 8
 
-    /** @hide */
+    @Hide
+    public static final int BATTERY_PLUGGED_NONE = OsProtoEnums.BATTERY_PLUGGED_NONE; // = 0
+
+    @Hide
+    @IntDef(prefix = { "BATTERY_PLUGGED_" }, value = {
+            BATTERY_PLUGGED_NONE,
+            BATTERY_PLUGGED_AC,
+            BATTERY_PLUGGED_USB,
+            BATTERY_PLUGGED_WIRELESS,
+            BATTERY_PLUGGED_DOCK,
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface BatteryPluggedType {}
+
+    @Hide
     @IntDef(prefix = { "CHARGING_POLICY_" }, value = {
             CHARGING_POLICY_DEFAULT,
             CHARGING_POLICY_ADAPTIVE_AON,
@@ -314,29 +335,29 @@ public class BatteryManager {
 
 
     // values for "charge policy" property
+
     /**
      * Default policy (e.g. normal).
-     * @hide
      */
     @SystemApi
     public static final int CHARGING_POLICY_DEFAULT = OsProtoEnums.CHARGING_POLICY_DEFAULT; // = 1
+
     /**
      * Optimized for battery health using static thresholds (e.g stop at 80%).
-     * @hide
      */
     @SystemApi
     public static final int CHARGING_POLICY_ADAPTIVE_AON =
                                             OsProtoEnums.CHARGING_POLICY_ADAPTIVE_AON; // = 2
+
     /**
      * Optimized for battery health using adaptive thresholds.
-     * @hide
      */
     @SystemApi
     public static final int CHARGING_POLICY_ADAPTIVE_AC =
                                             OsProtoEnums.CHARGING_POLICY_ADAPTIVE_AC; // = 3
+
     /**
      * Optimized for battery health, devices always connected to power.
-     * @hide
      */
     @SystemApi
     public static final int CHARGING_POLICY_ADAPTIVE_LONGLIFE =
@@ -345,7 +366,6 @@ public class BatteryManager {
     /**
      * Bypassing the "LONGLIFE" policy to charge to full, which recalibrates the battery's capacity
      * estimation to maintain accuracy.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_BATTERY_CHARGING_INFO_API)
@@ -354,8 +374,8 @@ public class BatteryManager {
 
     /**
      * Returns true if the policy is some type of adaptive charging policy.
-     * @hide
      */
+    @Hide
     public static boolean isAdaptiveChargingPolicy(int policy) {
         return policy == CHARGING_POLICY_ADAPTIVE_AC
                 || policy == CHARGING_POLICY_ADAPTIVE_AON
@@ -363,9 +383,9 @@ public class BatteryManager {
     }
 
     // values for "battery part status" property
+
     /**
      * Battery part status is not supported.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_BATTERY_PART_STATUS_API)
@@ -373,7 +393,6 @@ public class BatteryManager {
 
     /**
      * Battery is the original device battery.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_BATTERY_PART_STATUS_API)
@@ -381,13 +400,11 @@ public class BatteryManager {
 
     /**
      * Battery has been replaced.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_BATTERY_PART_STATUS_API)
     public static final int PART_STATUS_REPLACED = 2;
 
-    /** @hide */
     @SuppressLint("UnflaggedApi") // TestApi without associated feature.
     @TestApi
     public static final int BATTERY_PLUGGED_ANY =
@@ -476,7 +493,6 @@ public class BatteryManager {
      *  SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
      *  String dateString = sdf.format(date);
      * </code>
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -491,7 +507,6 @@ public class BatteryManager {
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
      *
      * {@link BATTERY_PROPERTY_MANUFACTURING_DATE for sample code}
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -502,8 +517,6 @@ public class BatteryManager {
      *
      * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -522,8 +535,6 @@ public class BatteryManager {
      *
      * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -535,8 +546,6 @@ public class BatteryManager {
      *
      * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -548,8 +557,6 @@ public class BatteryManager {
      *
      * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -561,8 +568,6 @@ public class BatteryManager {
      *
      * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
@@ -588,23 +593,110 @@ public class BatteryManager {
      * This value should be treated as advisory only, reflecting design goals of the battery
      * subsystem without making any statements about the absolute limits or its guarantees.
      *
-     * <p class="note>
+     * <p class="note">
      * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @RequiresPermission(permission.BATTERY_STATS)
     @SystemApi
     @FlaggedApi(FLAG_BATTERY_MANUFACTURER_DIAGNOSTICS_API)
     public static final int BATTERY_PROPERTY_VOLTAGE_MIN_DESIGN = 15;
 
+    /**
+     * Return whether the device is plugged in.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_PLUGGED_IN = 16;
+
+    /**
+     * Return whether the battery defender is active.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_BATTERY_DEFENDER_ACTIVE = 17;
+
+    /**
+     * Return whether incompatible charging is active.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_INCOMPATIBLE_CHARGING = 18;
+
+    /**
+     * Return whether power save mode is active.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_POWER_SAVE = 19;
+
+    /**
+     * Return whether extreme power save mode is enabled.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_EXTREME_POWER_SAVE = 20;
+
+    /**
+     * Return whether the battery state is unknown (meaning that the battery cannot be detected).
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_STATE_UNKNOWN = 21;
+
+    /**
+     * Return whether the show battery percent setting is enabled.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_SHOW_BATTERY_PERCENT_SETTING = 22;
+
+    /**
+     * Return the battery time remaining estimate.
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_BATTERY_TIME_REMAINING_ESTIMATE = 23;
+
+    /**
+     * Return how the device is plugged in (wired, wireless, dock).
+     * <p>
+     * The sender must hold the {@link android.Manifest.permission#BATTERY_STATS} permission.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public static final int BATTERY_PROPERTY_PLUGGED_TYPE = 24;
+
+    private final Object mCacheLock = new Object();
+    private static final long CACHE_TIMEOUT_MS = 150;
     private final Context mContext;
     private final IBatteryStats mBatteryStats;
     private final IBatteryPropertiesRegistrar mBatteryPropertiesRegistrar;
 
+    @GuardedBy("mCacheLock")
+    private BatteryState mCachedBatteryState = null;
+    @GuardedBy("mCacheLock")
+    private long mCacheTimestampMs = 0;
+
     /**
-     * @removed Was previously made visible by accident.
+     * Removed as was previously made visible by accident.
      */
+    @RemovedFromApi
     public BatteryManager() {
         mContext = null;
         mBatteryStats = IBatteryStats.Stub.asInterface(
@@ -613,7 +705,7 @@ public class BatteryManager {
                 ServiceManager.getService("batteryproperties"));
     }
 
-    /** @hide */
+    @Hide
     public BatteryManager(Context context,
             IBatteryStats batteryStats,
             IBatteryPropertiesRegistrar batteryPropertiesRegistrar) {
@@ -628,11 +720,59 @@ public class BatteryManager {
      * going up (or the battery is fully charged).  Changes in this state are matched by
      * broadcasts of {@link #ACTION_CHARGING} and {@link #ACTION_DISCHARGING}.
      */
+    @SuppressLint("RequiresSystemPermission") // Existing API, do not enforce permission
     public boolean isCharging() {
         try {
             return mBatteryStats.isCharging();
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
+        }
+    }
+
+    @SuppressLint("AndroidFrameworkRequiresPermission")
+    private BatteryState getBatteryStateInternal() throws RemoteException {
+        if (!Flags.batteryStateChangeListener()) {
+            return null;
+        }
+        synchronized (mCacheLock) {
+            if (mCachedBatteryState != null
+                    && (SystemClock.elapsedRealtime() - mCacheTimestampMs) <= CACHE_TIMEOUT_MS) {
+                return mCachedBatteryState;
+            }
+        }
+        if (mBatteryPropertiesRegistrar == null) {
+            return null;
+        }
+        final BatteryState state = mBatteryPropertiesRegistrar.getBatteryState();
+        if (state != null) {
+            synchronized (mCacheLock) {
+                mCachedBatteryState = state;
+                mCacheTimestampMs = SystemClock.elapsedRealtime();
+            }
+        }
+        return state;
+    }
+
+    /**
+     * Set the cache timestamp for testing.
+     */
+    @Hide
+    @VisibleForTesting
+    public void setCacheTimestampForTest(long timestampMs) {
+        synchronized (mCacheLock) {
+            mCacheTimestampMs = timestampMs;
+        }
+    }
+
+    /**
+     * Reset the cached battery state for testing.
+     */
+    @Hide
+    @VisibleForTesting
+    public void resetCacheForTest() {
+        synchronized (mCacheLock) {
+            mCachedBatteryState = null;
+            mCacheTimestampMs = 0;
         }
     }
 
@@ -643,6 +783,44 @@ public class BatteryManager {
      * supported on this system or on other error.
      */
     private long queryProperty(int id) {
+        // If property is not populated in the cached state (e.g. caller lacks permission
+        // or flag is disabled), break out of switch to fall through to
+        // mBatteryPropertiesRegistrar.getProperty() for system_server enforcement.
+        switch (id) {
+            case BATTERY_PROPERTY_CAPACITY:
+            case BATTERY_PROPERTY_STATUS:
+            case BATTERY_PROPERTY_BATTERY_TIME_REMAINING_ESTIMATE:
+            case BATTERY_PROPERTY_PLUGGED_TYPE:
+                try {
+                    BatteryState state = getBatteryStateInternal();
+                    if (state != null) {
+                        if (id == BATTERY_PROPERTY_CAPACITY
+                                && state.hasProperty(BatteryStateFlags.FLAG_BATTERY_LEVEL)) {
+                            final int level = state.getBatteryLevel();
+                            return (level == -1) ? Long.MIN_VALUE : level;
+                        } else if (id == BATTERY_PROPERTY_STATUS
+                                && state.hasProperty(BatteryStateFlags.FLAG_BATTERY_STATUS)) {
+                            final int status = state.getBatteryStatus();
+                            return (status <= 0) ? Long.MIN_VALUE : status;
+                        } else if (id == BATTERY_PROPERTY_BATTERY_TIME_REMAINING_ESTIMATE
+                                && state.hasProperty(
+                                        BatteryStateFlags.FLAG_BATTERY_TIME_REMAINING_ESTIMATE)) {
+                            final long estimate =
+                                    state.getBatteryTimeRemainingEstimateMillis();
+                            return (estimate < 0) ? Long.MIN_VALUE : estimate;
+                        } else if (id == BATTERY_PROPERTY_PLUGGED_TYPE
+                                && state.hasProperty(BatteryStateFlags.FLAG_PLUGGED_TYPE)) {
+                            return state.getPluggedType();
+                        }
+                    }
+                } catch (RemoteException e) {
+                    throw e.rethrowFromSystemServer();
+                }
+                break;
+            default:
+                break;
+        }
+
         long ret;
 
         if (mBatteryPropertiesRegistrar == null) {
@@ -651,10 +829,11 @@ public class BatteryManager {
 
         try {
             BatteryProperty prop = new BatteryProperty();
-            if (mBatteryPropertiesRegistrar.getProperty(id, prop) == 0)
+            if (mBatteryPropertiesRegistrar.getProperty(id, prop) == 0) {
                 ret = prop.getLong();
-            else
+            } else {
                 ret = Long.MIN_VALUE;
+            }
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -682,6 +861,74 @@ public class BatteryManager {
     }
 
     /**
+     * Same as queryProperty, but for booleans.
+     */
+    private boolean queryBooleanProperty(int id) {
+        // If property is not populated in the cached state (e.g. caller lacks permission
+        // or flag is disabled), break out of switch to fall through to
+        // mBatteryPropertiesRegistrar.getProperty() for system_server enforcement.
+        switch (id) {
+            case BATTERY_PROPERTY_PLUGGED_IN:
+            case BATTERY_PROPERTY_BATTERY_DEFENDER_ACTIVE:
+            case BATTERY_PROPERTY_INCOMPATIBLE_CHARGING:
+            case BATTERY_PROPERTY_POWER_SAVE:
+            case BATTERY_PROPERTY_EXTREME_POWER_SAVE:
+            case BATTERY_PROPERTY_STATE_UNKNOWN:
+            case BATTERY_PROPERTY_SHOW_BATTERY_PERCENT_SETTING:
+                try {
+                    BatteryState state = getBatteryStateInternal();
+                    if (state != null) {
+                        if (id == BATTERY_PROPERTY_PLUGGED_IN
+                                && state.hasProperty(BatteryStateFlags.FLAG_PLUGGED_IN)) {
+                            return state.isPluggedIn();
+                        } else if (id == BATTERY_PROPERTY_BATTERY_DEFENDER_ACTIVE
+                                && state.hasProperty(
+                                        BatteryStateFlags.FLAG_BATTERY_DEFENDER_ACTIVE)) {
+                            return state.isBatteryDefenderActive();
+                        } else if (id == BATTERY_PROPERTY_INCOMPATIBLE_CHARGING
+                                && state.hasProperty(
+                                        BatteryStateFlags.FLAG_INCOMPATIBLE_CHARGING)) {
+                            return state.isIncompatibleCharging();
+                        } else if (id == BATTERY_PROPERTY_POWER_SAVE
+                                && state.hasProperty(BatteryStateFlags.FLAG_POWER_SAVE)) {
+                            return state.isPowerSaveEnabled();
+                        } else if (id == BATTERY_PROPERTY_EXTREME_POWER_SAVE
+                                && state.hasProperty(
+                                        BatteryStateFlags.FLAG_EXTREME_POWER_SAVE)) {
+                            return state.isExtremePowerSaveEnabled();
+                        } else if (id == BATTERY_PROPERTY_STATE_UNKNOWN
+                                && state.hasProperty(BatteryStateFlags.FLAG_STATE_UNKNOWN)) {
+                            return state.isStateUnknown();
+                        } else if (id == BATTERY_PROPERTY_SHOW_BATTERY_PERCENT_SETTING
+                                && state.hasProperty(
+                                        BatteryStateFlags.FLAG_SHOW_BATTERY_PERCENT_SETTING)) {
+                            return state.isShowBatteryPercentSettingEnabled();
+                        }
+                    }
+                } catch (RemoteException e) {
+                    throw e.rethrowFromSystemServer();
+                }
+                break;
+            default:
+                break;
+        }
+
+        if (mBatteryPropertiesRegistrar == null) {
+            return false;
+        }
+
+        try {
+            BatteryProperty prop = new BatteryProperty();
+            if (mBatteryPropertiesRegistrar.getProperty(id, prop) == 0) {
+                return prop.getBoolean();
+            }
+            return false;
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Return the value of a battery property of integer type.
      *
      * @param id identifier of the requested property
@@ -690,6 +937,7 @@ public class BatteryManager {
      *    return (a) 0 if {@code targetSdkVersion < VERSION_CODES.P} or (b) Integer.MIN_VALUE
      *    if {@code targetSdkVersion >= VERSION_CODES.P}.
      */
+    @SuppressLint("RequiresSystemPermission") // Existing API, do not enforce permission
     public int getIntProperty(int id) {
         long value = queryProperty(id);
         if (value == Long.MIN_VALUE && mContext != null
@@ -710,6 +958,7 @@ public class BatteryManager {
      *
      * @return the property value, or Long.MIN_VALUE if not supported.
      */
+    @SuppressLint("RequiresSystemPermission") // Existing API, do not enforce permission
     public long getLongProperty(int id) {
         return queryProperty(id);
     }
@@ -724,9 +973,23 @@ public class BatteryManager {
      * @return the property value, or null if not supported.
      */
     @Nullable
+    @SuppressLint("RequiresSystemPermission") // Existing API, do not enforce permission
     @FlaggedApi(FLAG_BATTERY_PART_STATUS_API)
     public String getStringProperty(int id) {
         return queryStringProperty(id);
+    }
+
+    /**
+     * Return the value of a battery property of boolean type.
+     *
+     * @param id identifier of the requested property.
+     *
+     * @return the property value, or {@code false} if not supported or on other error.
+     */
+    @RequiresPermission(permission.BATTERY_STATS)
+    @Hide
+    public boolean getBooleanProperty(int id) {
+        return queryBooleanProperty(id);
     }
 
     /**
@@ -735,8 +998,8 @@ public class BatteryManager {
      *        or {@link #BATTERY_PLUGGED_WIRELESS}
      *
      * @return true if plugType is wired
-     * @hide
      */
+    @Hide
     public static boolean isPlugWired(int plugType) {
         return plugType == BATTERY_PLUGGED_USB || plugType == BATTERY_PLUGGED_AC;
     }
@@ -767,7 +1030,6 @@ public class BatteryManager {
      * @return True if the delay was set successfully.
      *
      * @see ACTION_CHARGING
-     * @hide
      */
     @RequiresPermission(permission.POWER_SAVER)
     @SystemApi
@@ -777,5 +1039,48 @@ public class BatteryManager {
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
+    }
+
+    /**
+     * Allows listeners to register for battery property changes.
+     * Multiple registrations from the same client {@link Executor} will be tracked.
+     * Upon registration, the callback will be immediately invoked with the current
+     * values of the battery properties that are being registered.
+     * @param batteryStateFilter The {@link BatteryStateFilter} acting as a filter for the
+     *                           properties the receivers are interested in.
+     * @param executor Allows the client to specify the thread upon which the callbacks
+     *                 will be invoked.
+     * @param batteryStateChangedCallback The implementation of the
+     *                                    {@link BatteryStateChangedCallback} to receive
+     *                                    the updated properties.
+     * @throws UnsupportedOperationException if this operation is not supported.
+     * @throws NullPointerException if an argument is null.
+     */
+    @Hide
+    public void registerBatteryStateChangedCallback(
+            @NonNull BatteryStateFilter batteryStateFilter,
+            @NonNull @CallbackExecutor Executor executor,
+            @NonNull BatteryStateChangedCallback batteryStateChangedCallback) {
+        Objects.requireNonNull(batteryStateFilter, "batteryStateFilter cannot be null");
+        Objects.requireNonNull(executor, "executor cannot be null");
+        Objects.requireNonNull(batteryStateChangedCallback,
+                "batteryStateChangedCallback cannot be null");
+        throw new UnsupportedOperationException("Not implemented");
+    }
+
+    /**
+     * Allows the listeners of battery property changes to un-register.
+     * @param batteryStateChangedCallback The {@link BatteryStateChangedCallback} object which
+     *                                    needs to be unregistered with the manager.
+     * @throws UnsupportedOperationException if this operation is not supported.
+     * @throws IllegalArgumentException if de-registration fails.
+     * @throws NullPointerException if an argument is null.
+     */
+    @Hide
+    public void unregisterBatteryStateChangedCallback(
+            @NonNull BatteryStateChangedCallback batteryStateChangedCallback) {
+        Objects.requireNonNull(batteryStateChangedCallback,
+                "batteryStateChangedCallback cannot be null");
+        throw new UnsupportedOperationException("Not implemented");
     }
 }

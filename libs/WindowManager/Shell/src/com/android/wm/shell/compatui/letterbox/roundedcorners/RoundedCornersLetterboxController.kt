@@ -16,6 +16,7 @@
 
 package com.android.wm.shell.compatui.letterbox.roundedcorners
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.window.WindowContainerToken
@@ -25,7 +26,9 @@ import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.compatui.letterbox.LetterboxController
 import com.android.wm.shell.compatui.letterbox.LetterboxKey
 import com.android.wm.shell.compatui.letterbox.LetterboxUtils.Maps.runOnItem
+import com.android.wm.shell.compatui.letterbox.offsetToActivityCoordinates
 import com.android.wm.shell.compatui.letterbox.state.LetterboxTaskInfoRepository
+import com.android.wm.shell.compatui.letterbox.toMapKey
 import com.android.wm.shell.dagger.WMSingleton
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_APP_COMPAT
 import com.android.wm.shell.shared.annotations.ShellMainThread
@@ -45,16 +48,21 @@ constructor(
         @JvmStatic private val TAG = "RoundedCornersLetterboxController"
     }
 
-    private val roundedCornersMap = mutableMapOf<Int, RoundedCornersSurface>()
+    // Key is taskId (Int) when appCompatRefactoringUseActivityLeashForLetterboxing is disabled,
+    // and LetterboxKey when enabled.
+    // TODO(b/443245627): Change the key of roundedCornersMap to LetterboxKey when cleaning up the
+    //  flag.
+    private val roundedCornersMap = mutableMapOf<Any, RoundedCornersSurface>()
 
     override fun createLetterboxSurface(
         key: LetterboxKey,
         transaction: SurfaceControl.Transaction,
         parentLeash: SurfaceControl,
         token: WindowContainerToken?,
+        taskLeash: SurfaceControl,
     ) {
         roundedCornersMap.runOnItem(
-            key.taskId,
+            key.toMapKey(),
             onMissed = { k, m ->
                 taskRepository.find(key.taskId)?.let { item ->
                     m[k] = roundedCornersSurfaceBuilder.create(item.configuration, parentLeash)
@@ -67,8 +75,23 @@ constructor(
         key: LetterboxKey,
         transaction: SurfaceControl.Transaction,
     ) {
-        roundedCornersMap.runOnItem(key.taskId, onFound = { item -> item.release() })
-        roundedCornersMap.remove(key.taskId)
+        // When a Task vanishes or is destroyed the destroy request arrives with
+        // activityToken = null. In this case, clean up all letterbox surfaces associated with the
+        // taskId.
+        if (
+            Flags.appCompatRefactoringUseActivityLeashForLetterboxing() && key.activityToken == null
+        ) {
+            val toRemove =
+                roundedCornersMap.filterKeys { k -> (k as? LetterboxKey)?.taskId == key.taskId }
+            toRemove.forEach { (k, item) ->
+                item.release()
+                roundedCornersMap.remove(k)
+            }
+            return
+        }
+        val mapKey = key.toMapKey()
+        roundedCornersMap.runOnItem(mapKey, onFound = { item -> item.release() })
+        roundedCornersMap.remove(mapKey)
     }
 
     override fun updateLetterboxSurfaceVisibility(
@@ -77,7 +100,7 @@ constructor(
         visible: Boolean,
     ) {
         roundedCornersMap.runOnItem(
-            key.taskId,
+            key.toMapKey(),
             onFound = { item ->
                 item.setCornersVisibility(
                     animExecutor,
@@ -93,14 +116,18 @@ constructor(
         transaction: SurfaceControl.Transaction,
         taskBounds: Rect,
         activityBounds: Rect,
+        activityOffset: Point,
     ) {
         roundedCornersMap.runOnItem(
-            key.taskId,
-            onFound = { item -> item.updateSurfaceBounds(activityBounds) },
+            key.toMapKey(),
+            onFound = { item ->
+                val offsetBounds = activityBounds.offsetToActivityCoordinates(activityOffset)
+                item.updateSurfaceBounds(offsetBounds)
+            },
         )
     }
 
     override fun dump() {
-        ProtoLog.v(WM_SHELL_APP_COMPAT, "$TAG: %s", roundedCornersMap)
+        ProtoLog.v(WM_SHELL_APP_COMPAT, "%s", roundedCornersMap)
     }
 }

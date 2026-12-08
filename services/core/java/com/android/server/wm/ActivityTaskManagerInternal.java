@@ -16,6 +16,8 @@
 
 package com.android.server.wm;
 
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -39,6 +41,7 @@ import android.os.IBinder;
 import android.os.LocaleList;
 import android.os.RemoteException;
 import android.service.voice.IVoiceInteractionSession;
+import android.util.IndentingPrintWriter;
 import android.util.IntArray;
 import android.util.proto.ProtoOutputStream;
 import android.window.TaskSnapshot;
@@ -51,14 +54,16 @@ import com.android.server.am.UserState;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Set;
 
 /**
  * Activity Task manager local system service interface.
- * @hide Only for use within system server
  */
+@Hide
 public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer {
 
     /**
@@ -95,6 +100,38 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
      */
     public static final int APP_TRANSITION_RECENTS_ANIM =
             AppProtoEnums.APP_TRANSITION_RECENTS_ANIM; // 5
+
+    @IntDef(prefix = { "APP_LOCK_TASK_VISIBILITY_" }, value = {
+            APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS,
+            APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED,
+            APP_LOCK_TASK_VISIBILITY_ALL_HAVE_APP_LOCK_OVERLAY,
+            APP_LOCK_TASK_VISIBILITY_ONLY_TASKS_WITH_INTERMEDIATE_ACTIVITIES,
+            APP_LOCK_TASK_VISIBILITY_UNLOCKED
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface AppLockTaskVisibility {}
+
+    /** There are no visible tasks belonging to the App Lock enabled package. */
+    public static final int APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS = 0;
+    /**
+     * All the visible non-overlay activities belonging to the App Lock enabled package can be shown
+     * when locked.
+     */
+    // TODO(b/539542067): Rename APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED to
+    // APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_PERMITTED_TO_BYPASS.
+    public static final int APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED = 1;
+    /** All App Lock enabled package tasks have an App Lock overlay. */
+    public static final int APP_LOCK_TASK_VISIBILITY_ALL_HAVE_APP_LOCK_OVERLAY = 2;
+    /**
+     * There are activities in the task belonging to the package, but they are neither visible to
+     * the user (on top) or the owner of the task.
+     */
+    public static final int APP_LOCK_TASK_VISIBILITY_ONLY_TASKS_WITH_INTERMEDIATE_ACTIVITIES = 3;
+    /**
+     * There are already unlocked activities belonging to the App Lock enabled package that are
+     * visible, so the package is unlocked.
+     */
+    public static final int APP_LOCK_TASK_VISIBILITY_UNLOCKED = 4;
 
     /**
      * The id of the task source of assist state.
@@ -181,6 +218,36 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
      */
     @NonNull
     public abstract Set<String> getPackagesWithVisibleAppLockOverlay(int userId);
+
+    /**
+     * Returns the task visibility state of the given package for App Lock.
+     *
+     * <p>The state is determined by evaluating all visible tasks with an activity in the task that
+     * belongs to the package as follows:
+     * <ul>
+     *   <li> {@link #APP_LOCK_TASK_VISIBILITY_NO_VISIBLE_TASKS} is returned if there are no visible
+     *   tasks associated with the package.</li>
+     *   <li> {@link #APP_LOCK_TASK_VISIBILITY_ALL_HAVE_APP_LOCK_OVERLAY} is returned if all the
+     *   visible tasks associated with the package have the App Lock overlay.</li>
+     *   <li> {@link #APP_LOCK_TASK_VISIBILITY_ALL_NON_OVERLAY_CAN_SHOW_WHEN_LOCKED} is returned if
+     *   all the visible tasks associated with the package are non-overlay and can be shown when
+     *   locked.</li>
+     *   <li> {@link #APP_LOCK_TASK_VISIBILITY_ONLY_TASKS_WITH_INTERMEDIATE_ACTIVITIES} is returned
+     *   if there exists activities belonging to the package, but they are neither the top nor the
+     *   owning activity.</li>
+     *   <li> {@link #APP_LOCK_TASK_VISIBILITY_UNLOCKED} is returned if there are visible tasks
+     *   where either the top activity or the owning activity is associated with the package, and at
+     *   least one of them is a non-overlay activity that cannot be shown when locked. This
+     *   indicates that the package is currently unlocked.</li>
+     * </ul>
+     *
+     * @param packageName The package name of the package
+     * @param userId      The userId for the task
+     * @return An {@link AppLockTaskVisibility} state that indicates the visibility of the App
+     * Lock enabled package's tasks
+     */
+    public abstract @AppLockTaskVisibility int getAppLockTaskVisibilityState(
+            @NonNull String packageName, int userId);
 
     /**
      * Returns whether {@code uid} has any resumed activity.
@@ -364,7 +431,7 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
     public abstract boolean isGetTasksAllowed(String caller, int callingPid, int callingUid);
 
     public abstract void onProcessAdded(WindowProcessController proc);
-    public abstract void onProcessRemoved(String name, int uid);
+    public abstract void onProcessRemoved(WindowProcessController proc);
     public abstract void onCleanUpApplicationRecord(WindowProcessController proc);
     public abstract int getTopProcessState();
     public abstract boolean useTopSchedGroupForTopProcess();
@@ -379,7 +446,7 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
     public abstract void showSystemReadyErrorDialogsIfNeeded();
 
     public abstract void onProcessMapped(int pid, WindowProcessController proc);
-    public abstract void onProcessUnMapped(int pid);
+    public abstract void onProcessUnMapped(int pid, WindowProcessController proc);
 
     public abstract void onPackageDataCleared(String name, int userId);
     public abstract void onPackageUninstalled(String name, int userId);
@@ -391,7 +458,8 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
         public final @NonNull CompatibilityInfo compatibilityInfo;
         public final @NonNull Configuration configuration;
 
-        PreBindInfo(@NonNull CompatibilityInfo compatInfo, @NonNull Configuration config) {
+        @VisibleForTesting
+        public PreBindInfo(@NonNull CompatibilityInfo compatInfo, @NonNull Configuration config) {
             compatibilityInfo = compatInfo;
             configuration = config;
         }
@@ -552,9 +620,9 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
             int displayIdFilter);
 
     /** Dump the current state for inclusion in process dump. */
-    public abstract boolean dumpForProcesses(FileDescriptor fd, PrintWriter pw, boolean dumpAll,
-            String dumpPackage, int dumpAppId, boolean needSep, boolean testPssMode,
-            int wakefulness);
+    public abstract boolean dumpForProcesses(FileDescriptor fd, @NonNull IndentingPrintWriter pw,
+            boolean dumpAll, String dumpPackage, int dumpAppId, boolean needSep,
+            boolean testPssMode, int wakefulness);
 
     /** Writes the current window process states to the proto stream. */
     public abstract void writeProcessesToProto(ProtoOutputStream proto, String dumpPackage,
@@ -637,8 +705,18 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
     public abstract TaskSnapshot getTaskSnapshotBlocking(int taskId,
             boolean isLowResolution, @TaskSnapshot.ReferenceFlags int usage);
 
-    /** Returns true if uid is considered foreground for activity start purposes. */
+    /**
+     * Returns whether a uid is considered foreground for activity start purposes on any display.
+     */
     public abstract boolean isUidForeground(int uid);
+
+    /**
+     * Returns whether a uid is considered foreground for activity start purposes on any display
+     * owned by the given deviceId. For {@link android.content.Context#DEVICE_ID_DEFAULT}, this
+     * returns whether the uid is in foreground on any display that doesn't belong to any virtual
+     * device.
+     */
+    public abstract boolean isUidForegroundForDevice(int uid, int deviceId);
 
     /**
      * Called by DevicePolicyManagerService to set the uid of the device owner.
@@ -879,5 +957,9 @@ public abstract class ActivityTaskManagerInternal implements ActiveUids.Observer
         @NonNull HandoffEnablementListener listener);
 
     /** Moves all tasks from the source display to the destination display. */
-    public abstract void moveAllTasks(int fromDisplayId, int toDisplayId);
+    public abstract void moveAllTasks(int fromDisplayId, int toDisplayId, int callingPid,
+            int callingUid);
+
+    /** Moves the currently recorded task to the specified display. */
+    public abstract void moveRecordedTask(int displayId, int callingPid, int callingUid);
 }

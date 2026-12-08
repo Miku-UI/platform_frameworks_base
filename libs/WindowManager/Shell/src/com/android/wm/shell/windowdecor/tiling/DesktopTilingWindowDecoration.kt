@@ -22,7 +22,6 @@ import android.content.Context
 import android.content.pm.ActivityInfo.CONFIG_ASSETS_PATHS
 import android.content.pm.ActivityInfo.CONFIG_UI_MODE
 import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Rect
 import android.os.IBinder
 import android.os.UserHandle
@@ -42,7 +41,7 @@ import android.window.WindowContainerTransaction
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
-import com.android.launcher3.icons.BaseIconFactory
+import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
@@ -52,10 +51,13 @@ import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.ResizeTrigger
+import com.android.wm.shell.desktopmode.DesktopScrimController
 import com.android.wm.shell.desktopmode.DesktopTasksController.SnapPosition
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.ReturnToDragStartAnimator
 import com.android.wm.shell.desktopmode.ToggleResizeDesktopTaskTransitionHandler
+import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekState
+import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.FocusTransitionListener
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
@@ -68,13 +70,14 @@ import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.transition.Transitions.TRANSIT_END_RECENTS_TRANSITION
 import com.android.wm.shell.transition.Transitions.TRANSIT_MINIMIZE
 import com.android.wm.shell.transition.Transitions.TRANSIT_START_RECENTS_TRANSITION
-import com.android.wm.shell.windowdecor.DragPositioningCallbackUtility
-import com.android.wm.shell.windowdecor.DragPositioningCallbackUtility.DragEventListener
-import com.android.wm.shell.windowdecor.DragResizeWindowGeometry
-import com.android.wm.shell.windowdecor.DragResizeWindowGeometry.DisabledEdge.NONE
 import com.android.wm.shell.windowdecor.ResizeVeil
 import com.android.wm.shell.windowdecor.WindowDecorationWrapper
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility.DragEventListener
+import com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.DisabledEdge
+import com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.DisabledEdge.NONE
 import com.android.wm.shell.windowdecor.extension.isFullscreen
 import java.util.function.Supplier
 import kotlin.math.roundToInt
@@ -103,7 +106,10 @@ class DesktopTilingWindowDecoration(
     private val desktopState: DesktopState,
     private val shellController: ShellController,
     private val interactionJankMonitor: InteractionJankMonitor,
+    private val desksOrganizer: DesksOrganizer,
     private val transactionSupplier: Supplier<Transaction> = Supplier { Transaction() },
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
+    private val desktopScrimController: DesktopScrimController,
 ) :
     Transitions.TransitionHandler,
     ShellTaskOrganizer.TaskVanishedListener,
@@ -156,9 +162,9 @@ class DesktopTilingWindowDecoration(
     private lateinit var dividerBounds: Rect
     private var isDarkMode = false
     private var isResizing = false
-    private var isTilingFocused = false
     @VisibleForTesting var isLaunchInProgress = false
     private var hiddenByOverviewAnimation = false
+    @VisibleForTesting var hiddenByMinimize = false
     private lateinit var configuration: Configuration
     private var dividerWidth: Int = 0
 
@@ -168,6 +174,7 @@ class DesktopTilingWindowDecoration(
         position: SnapPosition,
         currentBounds: Rect,
         destinationBoundsOverride: Rect?,
+        onAnimationStart: OnAnimationStartListener? = null,
     ): Boolean {
         val destinationBounds = destinationBoundsOverride ?: getSnapBounds(position)
         val resizeMetadata =
@@ -182,9 +189,12 @@ class DesktopTilingWindowDecoration(
                 mainImmediateScope,
                 bgScope,
                 transactionSupplier,
+                decorThemeUtilFactory,
             )
         val isFirstTiledApp = leftTaskResizingHelper == null && rightTaskResizingHelper == null
-        val isTiled = destinationBounds != taskInfo.configuration.windowConfiguration.bounds
+        val isTiled =
+            destinationBounds != taskInfo.configuration.windowConfiguration.bounds ||
+                taskInfo.displayId != displayId
 
         initTilingApps(resizeMetadata, position, taskInfo)
         configuration = shellController.lastConfiguration
@@ -203,19 +213,47 @@ class DesktopTilingWindowDecoration(
             }
         }
         updateDesktopRepository(taskInfo.taskId, snapPosition = position)
-        logD(
-            "Snapping taskId=%d on deskId=%d to the %s",
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "Snapping taskId=%d on deskId=%d to the %s on display %d",
             taskInfo.taskId,
             deskId,
             position.toString(),
+            displayId,
         )
         if (isTiled) {
             val wct = WindowContainerTransaction().setBounds(taskInfo.token, destinationBounds)
+            // Reparent the task if it is moving to a different desk or display
+            if (deskId != taskInfo.parentTaskId || displayId != taskInfo.displayId) {
+                try {
+                    desksOrganizer.moveTaskToDesk(wct, deskId, taskInfo)
+                } catch (e: IllegalStateException) {
+                    ProtoLog.w(
+                        WM_SHELL_DESKTOP_MODE,
+                        "Task reparent cannot find Desk token for deskId=%d, falling back to TDA",
+                        deskId,
+                    )
+                    val displayAreaInfo = rootTdaOrganizer.getDisplayAreaInfo(displayId)
+                    if (displayAreaInfo != null) {
+                        wct.reparent(taskInfo.token, displayAreaInfo.token, /* onTop= */ true)
+                    } else {
+                        ProtoLog.w(
+                            WM_SHELL_DESKTOP_MODE,
+                            "Task reparent cannot find DisplayAreaInfo for displayId=%d",
+                            displayId,
+                        )
+                    }
+                }
+                // Ensure the task (and its new parent Desk) is brought to the front of the display.
+                wct.reorder(taskInfo.token, /* onTop= */ true, /* includingParents= */ true)
+            }
             toggleResizeDesktopTaskTransitionHandler.startTransition(
                 wct,
+                taskInfo.taskId,
                 currentBounds,
                 callback,
                 isUserResize = true,
+                onAnimationStartCallback = onAnimationStart,
             )
         } else {
             // Handle the case where we attempt to snap resize when already snap resized: the task
@@ -286,30 +324,30 @@ class DesktopTilingWindowDecoration(
             if (!isTilingManagerInitialised) {
                 desktopTilingDividerWindowManager = initTilingManagerForDisplay(displayId, config)
                 if (desktopTilingDividerWindowManager == null) {
-                    logE(
-                        "Could not initialise the tiling divider window manager, abandoning tiling session"
+                    ProtoLog.e(
+                        WM_SHELL_DESKTOP_MODE,
+                        "Could not initialise the tiling divider window manager, " +
+                            "abandoning tiling session",
                     )
                     abandonTilingSession()
                     return
                 }
                 isTilingManagerInitialised = true
+                if (allTiledTasksVisible()) {
+                    notifyScrimController(isVisible = true)
+                } else {
+                    if (Flags.restoreTilingOnUnminimize()) hiddenByMinimize = true
+                }
 
                 focusTransitionObserver.setLocalFocusTransitionListener(this, mainExecutor)
             }
             leftTaskResizingHelper?.initIfNeeded()
             rightTaskResizingHelper?.initIfNeeded()
-            leftTaskResizingHelper
-                ?.windowDecoration
-                ?.updateDisabledResizingEdge(
-                    DragResizeWindowGeometry.DisabledEdge.RIGHT,
-                    /* shouldDelayUpdate = */ false,
-                )
-            rightTaskResizingHelper
-                ?.windowDecoration
-                ?.updateDisabledResizingEdge(
-                    DragResizeWindowGeometry.DisabledEdge.LEFT,
-                    /* shouldDelayUpdate = */ false,
-                )
+            if (Flags.restoreTilingOnUnminimize()) {
+                setUpResizingEdges()
+            } else {
+                disableResizingEdges()
+            }
         } else if (firstTiledApp) {
             shellTaskOrganizer.addTaskVanishedListener(this)
             displayController.addDisplayWindowListener(this)
@@ -325,7 +363,7 @@ class DesktopTilingWindowDecoration(
         rootTdaOrganizer.attachToDisplayArea(displayId, builder)
         val leash = builder.setName(TILING_DIVIDER_TAG).setContainerLayer().build()
         val displayContext = displayController.getDisplayContext(displayId) ?: return null
-        logD("initialising tiling manager for display=%d", displayId)
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "initialising tiling manager for display=%d", displayId)
         val tilingManager =
             displayLayout?.let {
                 dividerBounds = inflateDividerBounds(it)
@@ -343,7 +381,7 @@ class DesktopTilingWindowDecoration(
             }
         // a leash to present the divider on top of, without re-parenting.
         val relativeLeash = leftTaskResizingHelper?.windowDecoration?.taskSurface ?: return null
-        tilingManager?.generateViewHost(relativeLeash)
+        tilingManager?.generateViewHost(relativeLeash, showDivider = !hiddenByMinimize)
         return tilingManager
     }
 
@@ -376,6 +414,25 @@ class DesktopTilingWindowDecoration(
     fun onDividerHandleMoved(dividerBounds: Rect, t: SurfaceControl.Transaction): Boolean {
         val leftTiledTask = leftTaskResizingHelper ?: return false
         val rightTiledTask = rightTaskResizingHelper ?: return false
+        if (
+            !leftTiledTask.windowDecoration.taskSurface.isValid ||
+                !rightTiledTask.windowDecoration.taskSurface.isValid
+        ) {
+            // The task surfaces can become invalid during a resize if, for example, one of the
+            // tasks  vanishes. We need to check for validity to avoid crashes when applying
+            // transactions.
+            // TODO(b/518944878): Remove this check once we migrate to using window decor's resize
+            // veil.
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
+                "%s: onDividerHandleMoved: Task surface is invalid. " +
+                    "Left valid: %b, Right valid: %b",
+                TAG,
+                leftTiledTask.windowDecoration.taskSurface.isValid,
+                rightTiledTask.windowDecoration.taskSurface.isValid,
+            )
+            return false
+        }
         val stableBounds = Rect()
         val displayLayout = displayController.getDisplayLayout(displayId)
         displayLayout?.getStableBounds(stableBounds)
@@ -519,12 +576,29 @@ class DesktopTilingWindowDecoration(
         for (change in info.changes) {
             change.taskInfo?.let { taskInfo ->
                 when {
-                    taskInfo.isFullscreen || isMinimized(change.mode, info.type) ->
+                    taskInfo.isFullscreen ->
                         removeTaskIfTiled(
                             taskInfo.taskId,
                             taskVanished = false,
                             taskInfo.isFullscreen,
                         )
+                    isMinimized(change.mode, info.type) -> {
+                        if (Flags.restoreTilingOnUnminimize()) {
+                            when (taskInfo.taskId) {
+                                leftTaskResizingHelper?.taskInfo?.taskId ->
+                                    handleMinimize(rightTaskResizingHelper)
+
+                                rightTaskResizingHelper?.taskInfo?.taskId ->
+                                    handleMinimize(leftTaskResizingHelper)
+                            }
+                        } else {
+                            removeTaskIfTiled(
+                                taskInfo.taskId,
+                                taskVanished = false,
+                                taskInfo.isFullscreen,
+                            )
+                        }
+                    }
 
                     isEnteringPip(change, info.type) ->
                         removeTaskIfTiled(
@@ -561,9 +635,16 @@ class DesktopTilingWindowDecoration(
         }
 
         if (leftTaskBroughtToFront && rightTaskBroughtToFront) {
-            logD("Tiled tasks brought to front")
-            desktopTilingDividerWindowManager?.showDividerBar(hiddenByOverviewAnimation)
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Tiled tasks brought to front")
+            showDividerBar(hiddenByOverviewAnimation)
             hiddenByOverviewAnimation = false
+            hiddenByMinimize = false
+        } else if (
+            Flags.restoreTilingOnUnminimize() &&
+                hiddenByMinimize &&
+                (leftTaskBroughtToFront || rightTaskBroughtToFront)
+        ) {
+            handleUnminimizingTiledTask(leftTaskBroughtToFront)
         }
 
         if (info.type == TRANSIT_END_RECENTS_TRANSITION) {
@@ -583,6 +664,42 @@ class DesktopTilingWindowDecoration(
             leftTaskResizingHelper?.onAppBecomingVisible()
         } else if (taskId == rightTaskResizingHelper?.taskInfo?.taskId) {
             rightTaskResizingHelper?.onAppBecomingVisible()
+        }
+    }
+
+    /**
+     * Handles the unminimizing of a tiled task.
+     *
+     * @param isLeftTask True if the left task is being brought to the front, false if the right
+     *   task is being brought to the front.
+     */
+    private fun handleUnminimizingTiledTask(isLeftTask: Boolean) {
+        val orderedTasks = desktopUserRepositories.current.getExpandedTasksIdsInDeskOrdered(deskId)
+        // If this is the only visible task on the desk, then just unminimize normally
+        if (orderedTasks.size == 1) return
+
+        val broughtToFrontTaskId: Int?
+        val otherTiledTaskId: Int?
+
+        if (isLeftTask) {
+            broughtToFrontTaskId = leftTaskResizingHelper?.taskInfo?.taskId
+            otherTiledTaskId = rightTaskResizingHelper?.taskInfo?.taskId
+        } else {
+            broughtToFrontTaskId = rightTaskResizingHelper?.taskInfo?.taskId
+            otherTiledTaskId = leftTaskResizingHelper?.taskInfo?.taskId
+        }
+
+        if (broughtToFrontTaskId != null && otherTiledTaskId != null) {
+            // Check if the task is focused (at index 0),
+            // or if its pair is focused and this is next (at index 1).
+            val topTask = orderedTasks.getOrNull(0)
+            val secondTask = orderedTasks.getOrNull(1)
+            val tiledPairFocused = broughtToFrontTaskId == topTask && otherTiledTaskId == secondTask
+
+            if (tiledPairFocused) {
+                showDividerBar(isTilingVisibleAfterRecents = false)
+                hiddenByMinimize = false
+            }
         }
     }
 
@@ -623,6 +740,7 @@ class DesktopTilingWindowDecoration(
         @ShellMainThreadImmediate val mainImmediateScope: CoroutineScope,
         @ShellBackgroundThread val bgScope: CoroutineScope,
         val transactionSupplier: Supplier<Transaction>,
+        val decorThemeUtilFactory: DecorThemeUtil.Factory,
     ) {
         var isInitialised = false
         var newBounds = Rect(bounds)
@@ -651,6 +769,7 @@ class DesktopTilingWindowDecoration(
                     parentSurface = windowDecoration.taskSurface,
                     surfaceControlTransactionSupplier = transactionSupplier,
                     taskInfo = taskInfo,
+                    decorThemeUtilFactory = decorThemeUtilFactory,
                 )
         }
 
@@ -671,25 +790,11 @@ class DesktopTilingWindowDecoration(
 
         fun hideVeil() = resizeVeil.hideVeil()
 
-        private fun createIconFactory(context: Context, dimensions: Int): BaseIconFactory {
-            val resources: Resources = context.resources
-            val densityDpi: Int = resources.getDisplayMetrics().densityDpi
-            val iconSize: Int = resources.getDimensionPixelSize(dimensions)
-            return BaseIconFactory(context, densityDpi, iconSize)
-        }
-
         fun getLeash(): SurfaceControl = windowDecoration.taskSurface
 
         fun dispose() {
             if (isInitialised) resizeVeil.dispose()
         }
-    }
-
-    // Only called if [taskId] relates to a focused task
-    private fun isTilingFocusRemoved(taskId: Int): Boolean {
-        return isTilingFocused &&
-            taskId != leftTaskResizingHelper?.taskInfo?.taskId &&
-            taskId != rightTaskResizingHelper?.taskInfo?.taskId
     }
 
     // Overriding FocusTransitionListener
@@ -698,7 +803,7 @@ class DesktopTilingWindowDecoration(
         isFocusedOnDisplay: Boolean,
         isFocusedGlobally: Boolean,
     ) {
-        if (!isLaunchInProgress) {
+        if (!isLaunchInProgress && isFocusedGlobally) {
             moveTiledPairToFront(runningTaskInfo.taskId, isFocusedOnDisplay)
         }
     }
@@ -713,12 +818,13 @@ class DesktopTilingWindowDecoration(
         val wct = WindowContainerTransaction()
         val leftTiledTask = leftTaskResizingHelper ?: return wct
         val rightTiledTask = rightTaskResizingHelper ?: return wct
+        val includeParents = !Flags.taskPositionChildAtUpdateTopResumedActivity()
         if (leftOnTop) {
-            wct.reorder(rightTiledTask.taskInfo.token, true)
-            wct.reorder(leftTiledTask.taskInfo.token, true)
+            wct.reorder(rightTiledTask.taskInfo.token, true, includeParents)
+            wct.reorder(leftTiledTask.taskInfo.token, true, includeParents)
         } else {
-            wct.reorder(leftTiledTask.taskInfo.token, true)
-            wct.reorder(rightTiledTask.taskInfo.token, true)
+            wct.reorder(leftTiledTask.taskInfo.token, true, includeParents)
+            wct.reorder(rightTiledTask.taskInfo.token, true, includeParents)
         }
         return wct
     }
@@ -731,44 +837,64 @@ class DesktopTilingWindowDecoration(
         val taskRepository = desktopUserRepositories.current
 
         if (taskId == leftTaskResizingHelper?.taskInfo?.taskId) {
-            logD("Removing left tiled task with id=%d", taskId)
-            logV("Stack: %s", Log.getStackTraceString(Throwable()))
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Removing left tiled task with id=%d", taskId)
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "Stack: %s", Log.getStackTraceString(Throwable()))
             removeLeftTiledTaskFromDesk()
             removeTask(leftTaskResizingHelper, taskVanished, shouldDelayUpdate)
             leftTaskResizingHelper = null
             val taskId = rightTaskResizingHelper?.taskInfo?.taskId
-            val callback: (() -> Unit)? = {
-                rightTaskResizingHelper
-                    ?.windowDecoration
-                    ?.updateDisabledResizingEdge(NONE, shouldDelayUpdate)
+            val callback = {
+                onTiledTaskVisibilityChanged(rightTaskResizingHelper, shouldDelayUpdate)
             }
             if (taskId != null && taskRepository.isVisibleTask(taskId)) {
-                callback?.invoke()
+                callback.invoke()
             } else if (rightTaskResizingHelper != null) {
                 rightTaskResizingHelper?.visibilityCallback = callback
             }
+            hiddenByMinimize = false
             tearDownTiling()
             return
         }
 
         if (taskId == rightTaskResizingHelper?.taskInfo?.taskId) {
-            logD("Removing right tiled task with id=%d", taskId)
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Removing right tiled task with id=%d", taskId)
             removeRightTiledTaskFromDesk()
             removeTask(rightTaskResizingHelper, taskVanished, shouldDelayUpdate)
             rightTaskResizingHelper = null
             val taskId = leftTaskResizingHelper?.taskInfo?.taskId
-            val callback: (() -> Unit)? = {
-                leftTaskResizingHelper
-                    ?.windowDecoration
-                    ?.updateDisabledResizingEdge(NONE, shouldDelayUpdate)
+            val callback = {
+                onTiledTaskVisibilityChanged(leftTaskResizingHelper, shouldDelayUpdate)
             }
             if (taskId != null && taskRepository.isVisibleTask(taskId)) {
-                callback?.invoke()
+                callback.invoke()
             } else if (leftTaskResizingHelper != null) {
                 leftTaskResizingHelper?.visibilityCallback = callback
             }
-
+            hiddenByMinimize = false
             tearDownTiling()
+        }
+    }
+
+    /**
+     * Callback to when Tile task's visibility changes.
+     *
+     * @param appResizingHelper The [AppResizingHelper] for the app whose visibility changed.
+     * @param shouldDelayUpdate Whether the update to the resizing edge should be delayed.
+     */
+    private fun onTiledTaskVisibilityChanged(
+        appResizingHelper: AppResizingHelper?,
+        shouldDelayUpdate: Boolean,
+    ) {
+        if (appResizingHelper == null) {
+            return
+        }
+
+        appResizingHelper.enableAllResizingEdges(shouldDelayUpdate)
+        appResizingHelper.hideVeil()
+        if (appResizingHelper.newBounds != appResizingHelper.bounds) {
+            val wct = WindowContainerTransaction()
+            wct.setBounds(appResizingHelper.taskInfo.token, appResizingHelper.newBounds)
+            transitions.startTransition(TRANSIT_CHANGE, wct, this)
         }
     }
 
@@ -781,7 +907,7 @@ class DesktopTilingWindowDecoration(
     }
 
     fun resetTilingSession(shouldPersistTilingData: Boolean = false) {
-        logD("Resetting tiling session.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Resetting tiling session.")
         if (leftTaskResizingHelper != null) {
             if (!shouldPersistTilingData) removeLeftTiledTaskFromDesk()
             removeTask(leftTaskResizingHelper, taskVanished = false, shouldDelayUpdate = true)
@@ -811,18 +937,26 @@ class DesktopTilingWindowDecoration(
         if (appResizingHelper == null) return
         if (!taskVanished) {
             appResizingHelper.windowDecoration.removeDragResizeListener(this)
-            appResizingHelper.windowDecoration.updateDisabledResizingEdge(NONE, shouldDelayUpdate)
+            appResizingHelper.enableAllResizingEdges(shouldDelayUpdate)
         }
         appResizingHelper.dispose()
     }
 
     fun onRecentsAnimationEndedToSameDesk() {
-        desktopTilingDividerWindowManager?.showDividerBar(hiddenByOverviewAnimation)
+        showDividerBar(hiddenByOverviewAnimation)
+        hiddenByOverviewAnimation = false
+    }
+
+    fun onRecentsAnimationEndedToSameDesk(peekState: DesktopHomeScreenPeekState) {
+        if (peekState.isPeeking(deskId)) return
+        // Don't show the divider bar if we come back from recents still in home screen peeking
+        showDividerBar(hiddenByOverviewAnimation)
         hiddenByOverviewAnimation = false
     }
 
     override fun onTaskVanished(taskInfo: RunningTaskInfo?) {
         val taskId = taskInfo?.taskId ?: return
+        isResizing = false
         removeTaskIfTiled(taskId, taskVanished = true, shouldDelayUpdate = true)
     }
 
@@ -830,14 +964,23 @@ class DesktopTilingWindowDecoration(
         desktopTilingDividerWindowManager?.onThemeChange()
     }
 
-    fun onDensityChanged(
-        newConfig: Configuration,
+    fun onDisplayLayoutChanged(
+        newConfig: Configuration?,
         oldStableBounds: Rect,
         newToOldDpiRatio: Double,
     ) {
         updateTiledAppsBounds(oldStableBounds, newToOldDpiRatio)
-        desktopTilingDividerWindowManager?.release()
-        desktopTilingDividerWindowManager = initTilingManagerForDisplay(displayId, newConfig)
+        if (isTilingManagerInitialised) {
+            desktopTilingDividerWindowManager?.release()
+            // If there is a new configuration, use it. If not, it's possible no display change -
+            // re-use what we had.
+            val config = newConfig ?: leftTaskResizingHelper?.taskInfo?.configuration
+            if (config != null) {
+                desktopTilingDividerWindowManager = initTilingManagerForDisplay(displayId, config)
+                isTilingManagerInitialised = desktopTilingDividerWindowManager != null
+            }
+        }
+        notifyScrimController(isVisible = (desktopTilingDividerWindowManager != null))
     }
 
     override fun onDisplayConfigurationChanged(displayId: Int, config: Configuration?) {
@@ -856,7 +999,10 @@ class DesktopTilingWindowDecoration(
         val uiMode =
             config?.uiMode
                 ?: run {
-                    logW("Unexpected null UI mode when running tiling check.")
+                    ProtoLog.w(
+                        WM_SHELL_DESKTOP_MODE,
+                        "Unexpected null UI mode when running tiling check.",
+                    )
                     return
                 }
         val isDeviceInDarkMode = isInDarkMode(uiMode)
@@ -869,11 +1015,22 @@ class DesktopTilingWindowDecoration(
     }
 
     fun hideDividerBar() {
-        desktopTilingDividerWindowManager?.hideDividerBar()
+        val manager = desktopTilingDividerWindowManager ?: return
+        manager.hideDividerBar()
+        notifyScrimController(isVisible = false)
     }
 
     fun showDividerBar(isTilingVisibleAfterRecents: Boolean) {
-        desktopTilingDividerWindowManager?.showDividerBar(isTilingVisibleAfterRecents)
+        disableResizingEdges()
+        val manager = desktopTilingDividerWindowManager ?: return
+        manager.showDividerBar(isTilingVisibleAfterRecents)
+        notifyScrimController(isVisible = true)
+    }
+
+    private fun notifyScrimController(isVisible: Boolean) {
+        if (Flags.desktopScrimUseDividerBarSignal()) {
+            desktopScrimController.onTilingDividerBarStateChanged(displayId, isVisible)
+        }
     }
 
     /**
@@ -888,7 +1045,7 @@ class DesktopTilingWindowDecoration(
         if (!isFocusedOnDisplay) return false
 
         // If a task that isn't tiled is being focused, let the generic handler do the work.
-        logD("Moving tiled pair to front.")
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Moving tiled pair to front.")
         val leftTiledTask = leftTaskResizingHelper ?: return false
         val rightTiledTask = rightTaskResizingHelper ?: return false
         if (!allTiledTasksVisible()) return false
@@ -960,25 +1117,30 @@ class DesktopTilingWindowDecoration(
         return when (position) {
             SnapPosition.LEFT -> {
                 val rightBound =
-                    if (rightTiledTask == null) {
-                        stableBounds.left + destinationWidth - dividerWidth / 2
-                    } else {
-                        rightTiledTask.bounds.left - dividerWidth
+                    when {
+                        leftTiledTask?.isVisible() == true -> leftTiledTask.bounds.right
+                        rightTiledTask?.isVisible() == true ->
+                            rightTiledTask.bounds.left - dividerWidth
+                        else -> stableBounds.left + destinationWidth - dividerWidth / 2
                     }
                 Rect(stableBounds.left, stableBounds.top, rightBound, stableBounds.bottom)
             }
 
             SnapPosition.RIGHT -> {
                 val leftBound =
-                    if (leftTiledTask == null) {
-                        stableBounds.right - destinationWidth + dividerWidth / 2
-                    } else {
-                        leftTiledTask.bounds.right + dividerWidth
+                    when {
+                        rightTiledTask?.isVisible() == true -> rightTiledTask.bounds.left
+                        leftTiledTask?.isVisible() == true ->
+                            leftTiledTask.bounds.right + dividerWidth
+                        else -> stableBounds.right - destinationWidth + dividerWidth / 2
                     }
                 Rect(leftBound, stableBounds.top, stableBounds.right, stableBounds.bottom)
             }
         }
     }
+
+    private fun AppResizingHelper?.isVisible(): Boolean =
+        this?.let { desktopUserRepositories.current.isVisibleTask(taskInfo.taskId) } ?: false
 
     private fun inflateDividerBounds(displayLayout: DisplayLayout): Rect {
         val stableBounds = Rect()
@@ -1020,6 +1182,44 @@ class DesktopTilingWindowDecoration(
         rightTaskResizingHelper?.bounds?.left = newDividerBounds.right
     }
 
+    private fun AppResizingHelper?.enableAllResizingEdges(shouldDelayUpdate: Boolean = false) {
+        this?.windowDecoration?.updateDisabledResizingEdge(NONE, shouldDelayUpdate)
+    }
+
+    private fun handleMinimize(resizingHelper: AppResizingHelper?) {
+        hiddenByMinimize = true
+        hideDividerBar()
+        resizingHelper.enableAllResizingEdges()
+    }
+
+    private fun setUpResizingEdges() {
+        val isLeftTiledTaskVisible =
+            leftTaskResizingHelper?.taskInfo?.let {
+                desktopUserRepositories.current.isVisibleTask(it.taskId)
+            } ?: false
+        val isRightTiledTaskVisible =
+            rightTaskResizingHelper?.taskInfo?.let {
+                desktopUserRepositories.current.isVisibleTask(it.taskId)
+            } ?: false
+
+        when {
+            isLeftTiledTaskVisible && !isRightTiledTaskVisible ->
+                leftTaskResizingHelper.enableAllResizingEdges()
+            isRightTiledTaskVisible && !isLeftTiledTaskVisible ->
+                rightTaskResizingHelper.enableAllResizingEdges()
+            isLeftTiledTaskVisible && isRightTiledTaskVisible -> disableResizingEdges()
+        }
+    }
+
+    private fun disableResizingEdges() {
+        leftTaskResizingHelper
+            ?.windowDecoration
+            ?.updateDisabledResizingEdge(DisabledEdge.RIGHT, shouldDelayUpdate = false)
+        rightTaskResizingHelper
+            ?.windowDecoration
+            ?.updateDisabledResizingEdge(DisabledEdge.LEFT, shouldDelayUpdate = false)
+    }
+
     private fun tearDownTiling() {
         if (isTilingManagerInitialised) {
             focusTransitionObserver.unsetLocalFocusTransitionListener(this)
@@ -1029,33 +1229,11 @@ class DesktopTilingWindowDecoration(
             shellTaskOrganizer.removeTaskVanishedListener(this)
             displayController.removeDisplayWindowListener(this)
         }
-        isTilingFocused = false
         isTilingManagerInitialised = false
+        hiddenByOverviewAnimation = false
+        hiddenByMinimize = false
         desktopTilingDividerWindowManager?.release()
         desktopTilingDividerWindowManager = null
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
+        notifyScrimController(isVisible = false)
     }
 }

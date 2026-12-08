@@ -16,8 +16,10 @@
 
 package android.content.pm;
 
+import android.annotation.Hide;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.proto.ProtoOutputStream;
 
 /**
@@ -34,6 +36,7 @@ import android.util.proto.ProtoOutputStream;
  * claiming to support version 3 of a specific feature must support apps
  * requesting version 1 of that feature.
  */
+@RavenwoodKeepWholeClass
 public class FeatureInfo implements Parcelable {
     /**
      * The name of this feature, for example "android.hardware.camera".  If
@@ -114,7 +117,7 @@ public class FeatureInfo implements Parcelable {
         dest.writeInt(flags);
     }
 
-    /** @hide */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {
         long token = proto.start(fieldId);
         if (name != null) {

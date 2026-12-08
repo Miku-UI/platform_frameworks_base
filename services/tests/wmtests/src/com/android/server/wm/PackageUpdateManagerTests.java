@@ -16,8 +16,6 @@
 
 package com.android.server.wm;
 
-import static com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.Mockito.when;
@@ -26,8 +24,6 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.PersistableBundle;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.util.ArraySet;
 
@@ -60,7 +56,6 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
     private static final String AFFINITY_2 = "affinity2";
     private static final ComponentName COMPONENT_1 = new ComponentName(PKG_1, "TestActivity1");
     private static final ComponentName COMPONENT_2 = new ComponentName(PKG_1, "TestActivity2");
-
     private PackageUpdateManager mManager;
     private PersistableBundle mBundle1;
     private PersistableBundle mBundle2;
@@ -79,47 +74,75 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testAddAndGetPersistentTask_success() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
 
         mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
 
-        PersistableBundle result = mManager.getPersistentStateForTask(task);
+        PersistableBundle result = mManager.getPersistentStateForTask(task,
+                task.getRootActivity());
         assertThat(result).isNotNull();
         assertThat(result).isEqualTo(mBundle1);
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testGetPersistentTask_stateIsRemovedAfterGet() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
 
         mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
 
         // First get should succeed
-        PersistableBundle result1 = mManager.getPersistentStateForTask(task);
+        PersistableBundle result1 = mManager.getPersistentStateForTask(task,
+                task.getRootActivity());
         assertThat(result1).isNotNull();
 
         // Second get for the *same task* should fail, as it's been removed
-        PersistableBundle result2 = mManager.getPersistentStateForTask(task);
+        PersistableBundle result2 = mManager.getPersistentStateForTask(task,
+                task.getRootActivity());
         assertThat(result2).isNull();
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testGetPersistentTask_packageNotFound() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task taskNotAdded = setUpTask(PKG_2, AFFINITY_1, COMPONENT_1);
         mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
 
-        PersistableBundle result = mManager.getPersistentStateForTask(taskNotAdded);
+        PersistableBundle result = mManager.getPersistentStateForTask(taskNotAdded,
+                taskNotAdded.getRootActivity());
 
         assertThat(result).isNull();
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
+    public void testGetPersistentTask_uidMismatch_returnsNull() {
+        final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
+        mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
+
+        final ActivityRecord attackerActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setComponent(COMPONENT_2)
+                .setUid(10099)
+                .build();
+
+        // Accessing with mismatched UID returns null
+        PersistableBundle result = mManager.getPersistentStateForTask(task, attackerActivity);
+        assertThat(result).isNull();
+    }
+
+    @Test
+    public void testGetPersistentTask_matchingUid_returnsBundle() {
+        final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
+        mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
+
+        // Accessing with matching UID returns bundle
+        PersistableBundle result = mManager.getPersistentStateForTask(task,
+                task.getRootActivity());
+        assertThat(result).isNotNull();
+        assertThat(result).isEqualTo(mBundle1);
+    }
+
+    @Test
     public void testAddAndGet_MultipleTasksSamePackage() {
         final Task task1 = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task task2 = setUpTask(PKG_1, AFFINITY_2, COMPONENT_2);
@@ -127,26 +150,29 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
         mManager.addPersistentTaskForPackage(PKG_1, task2.mTaskId, mBundle2);
 
         // Get state for the first task
-        PersistableBundle result1 = mManager.getPersistentStateForTask(task1);
+        PersistableBundle result1 = mManager.getPersistentStateForTask(task1,
+                task1.getRootActivity());
         assertThat(result1).isNotNull();
         assertThat(result1).isEqualTo(mBundle1);
 
         // Get state for the second task
-        PersistableBundle result2 = mManager.getPersistentStateForTask(task2);
+        PersistableBundle result2 = mManager.getPersistentStateForTask(task2,
+                task2.getRootActivity());
         assertThat(result2).isNotNull();
         assertThat(result2).isEqualTo(mBundle2);
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testAddAndGet_MultiplePackages() {
         final Task task1 = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task task2 = setUpTask(PKG_2, AFFINITY_1, COMPONENT_1);
         mManager.addPersistentTaskForPackage(PKG_1, task1.mTaskId, mBundle1);
         mManager.addPersistentTaskForPackage(PKG_2, task2.mTaskId, mBundle2);
 
-        PersistableBundle result1 = mManager.getPersistentStateForTask(task1);
-        PersistableBundle result2 = mManager.getPersistentStateForTask(task2);
+        PersistableBundle result1 = mManager.getPersistentStateForTask(task1,
+                task1.getRootActivity());
+        PersistableBundle result2 = mManager.getPersistentStateForTask(task2,
+                task2.getRootActivity());
 
         assertThat(result1).isNotNull();
         assertThat(result1).isEqualTo(mBundle1);
@@ -155,18 +181,6 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
-    public void testMethods_WhenFlagIsDisabled() {
-        final Task task1 = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
-        mManager.addPersistentTaskForPackage(PKG_1, task1.mTaskId, mBundle1);
-
-        PersistableBundle result = mManager.getPersistentStateForTask(task1);
-
-        assertThat(result).isNull();
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnPackageUpdateFinished_notifiesController() {
         PackageUpdateOrganizer o = new PackageUpdateOrganizer();
         mWm.mAtmService.mTaskOrganizerController.registerTaskOrganizer(o);
@@ -183,7 +197,6 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnPackageUpdateFinished_notifiesControllerForAttachedTasksOnly() {
         // Set up an organizer to capture notifications.
         PackageUpdateOrganizer o = new PackageUpdateOrganizer();
@@ -212,7 +225,6 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnRecentTaskRemoved_removesPersistentState() {
         final Task task1 = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task task2 = setUpTask(PKG_1, AFFINITY_2, COMPONENT_2);
@@ -223,12 +235,12 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
         mManager.onRecentTaskRemoved(task1, false, false, null);
 
         // Verify the state for the first task is removed, but the second still exists
-        assertThat(mManager.getPersistentStateForTask(task1)).isNull();
-        assertThat(mManager.getPersistentStateForTask(task2)).isEqualTo(mBundle2);
+        assertThat(mManager.getPersistentStateForTask(task1, task1.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(task2,
+                task2.getRootActivity())).isEqualTo(mBundle2);
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnRecentTaskRemoved_movesStateToReplacingTask() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task replacingTask = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
@@ -238,12 +250,40 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
         mManager.onRecentTaskRemoved(task, false, false, replacingTask);
 
         // Verify the state is moved to the replacing task
-        assertThat(mManager.getPersistentStateForTask(task)).isNull();
-        assertThat(mManager.getPersistentStateForTask(replacingTask)).isEqualTo(mBundle1);
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isEqualTo(mBundle1);
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
+    public void testOnRecentTaskRemoved_movesStateToReplacingTask_nullAffinity() {
+        final Task task = setUpTask(PKG_1, null, COMPONENT_1);
+        final Task replacingTask = setUpTask(PKG_1, null, COMPONENT_1);
+        mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
+
+        // Remove the original task and provide a replacement with null affinity
+        mManager.onRecentTaskRemoved(task, false, false, replacingTask);
+
+        // Verify the state is moved to the replacing task and it doesn't crash
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isEqualTo(mBundle1);
+    }
+
+    @Test
+    public void testOnRecentTaskRemoved_doesNotMoveStateForDifferentNullAffinity() {
+        final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
+        final Task replacingTask = setUpTask(PKG_1, null, COMPONENT_1); // null affinity
+        mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
+
+        mManager.onRecentTaskRemoved(task, false, false, replacingTask);
+
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isNull();
+    }
+
+    @Test
     public void testOnRecentTaskRemoved_doesNotMoveStateForDifferentPackage() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task replacingTask = setUpTask(PKG_2, AFFINITY_1, COMPONENT_1); // Different pkg
@@ -253,12 +293,12 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
         mManager.onRecentTaskRemoved(task, false, false, replacingTask);
 
         // Verify the state is not moved to the replacing task
-        assertThat(mManager.getPersistentStateForTask(task)).isNull();
-        assertThat(mManager.getPersistentStateForTask(replacingTask)).isNull();
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isNull();
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnRecentTaskRemoved_doesNotMoveStateForDifferentAffinity() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task replacingTask = setUpTask(PKG_1, AFFINITY_2, COMPONENT_1); // Different affinity
@@ -266,12 +306,12 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
 
         mManager.onRecentTaskRemoved(task, false, false, replacingTask);
 
-        assertThat(mManager.getPersistentStateForTask(task)).isNull();
-        assertThat(mManager.getPersistentStateForTask(replacingTask)).isNull();
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isNull();
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnRecentTaskRemoved_doesNotMoveStateForDifferentIntent() {
         final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
         final Task replacingTask = setUpTask(PKG_1, AFFINITY_1, COMPONENT_2); // Different intent
@@ -279,8 +319,28 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
 
         mManager.onRecentTaskRemoved(task, false, false, replacingTask);
 
-        assertThat(mManager.getPersistentStateForTask(task)).isNull();
-        assertThat(mManager.getPersistentStateForTask(replacingTask)).isNull();
+        assertThat(mManager.getPersistentStateForTask(task, task.getRootActivity())).isNull();
+        assertThat(mManager.getPersistentStateForTask(replacingTask,
+                replacingTask.getRootActivity())).isNull();
+    }
+
+    @Test
+    public void testGetPersistentStateForTask_nonRootActivity_returnsNull() {
+        final Task task = setUpTask(PKG_1, AFFINITY_1, COMPONENT_1);
+        mManager.addPersistentTaskForPackage(PKG_1, task.mTaskId, mBundle1);
+
+        final ActivityRecord rootActivity = task.getRootActivity();
+        final ActivityRecord nonRootActivity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setComponent(COMPONENT_2)
+                .setUid(10050)
+                .build();
+
+        assertThat(rootActivity.isRootOfTask()).isTrue();
+        assertThat(nonRootActivity.isRootOfTask()).isFalse();
+
+        assertThat(mManager.getPersistentStateForTask(task, rootActivity)).isEqualTo(mBundle1);
+        assertThat(mManager.getPersistentStateForTask(task, nonRootActivity)).isNull();
     }
 
     static class PackageUpdateOrganizer extends StubOrganizer {
@@ -294,12 +354,20 @@ public class PackageUpdateManagerTests extends WindowTestsBase {
         }
     }
 
+
     private Task setUpTask(String pkg, String affinity, ComponentName component) {
         final Task rootTask = createTask(mDisplayContent);
         when(rootTask.getBasePackageName()).thenReturn(pkg);
+        rootTask.effectiveUid = 10050;
         rootTask.affinity = affinity;
+        final ComponentName comp = new ComponentName(pkg, component.getClassName());
         rootTask.intent = new Intent();
-        rootTask.intent.setComponent(component);
+        rootTask.intent.setComponent(comp);
+        new ActivityBuilder(mAtm)
+                .setTask(rootTask)
+                .setComponent(comp)
+                .setUid(10050)
+                .build();
         return rootTask;
     }
 }

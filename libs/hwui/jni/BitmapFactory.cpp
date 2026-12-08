@@ -6,6 +6,7 @@
 #include <androidfw/ResourceTypes.h>
 #include <cutils/compiler.h>
 #include <fcntl.h>
+#include <hwui/ImageDecoderCommon.h>
 #include <nativehelper/JNIPlatformHelp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +18,6 @@
 #include "CreateJavaOutputStreamAdaptor.h"
 #include "FrontBufferedStream.h"
 #include "GraphicsJNI.h"
-#include "MimeType.h"
 #include "NinePatchPeeker.h"
 #include "SkAndroidCodec.h"
 #include "SkBitmap.h"
@@ -36,6 +36,7 @@
 #include "SkStream.h"
 #include "SkString.h"
 #include "Utils.h"
+#include "utils/MimeType.h"
 
 jfieldID gOptions_justBoundsFieldID;
 jfieldID gOptions_sampleSizeFieldID;
@@ -64,36 +65,9 @@ jmethodID gBitmapConfig_nativeToConfigMethodID;
 
 using namespace android;
 
-const char* getMimeType(SkEncodedImageFormat format) {
-    switch (format) {
-        case SkEncodedImageFormat::kBMP:
-            return "image/bmp";
-        case SkEncodedImageFormat::kGIF:
-            return "image/gif";
-        case SkEncodedImageFormat::kICO:
-            return "image/x-ico";
-        case SkEncodedImageFormat::kJPEG:
-            return "image/jpeg";
-        case SkEncodedImageFormat::kPNG:
-            return "image/png";
-        case SkEncodedImageFormat::kWEBP:
-            return "image/webp";
-        case SkEncodedImageFormat::kHEIF:
-            return "image/heif";
-        case SkEncodedImageFormat::kAVIF:
-            return "image/avif";
-        case SkEncodedImageFormat::kWBMP:
-            return "image/vnd.wap.wbmp";
-        case SkEncodedImageFormat::kDNG:
-            return "image/x-adobe-dng";
-        default:
-            return nullptr;
-    }
-}
-
 jstring getMimeTypeAsJavaString(JNIEnv* env, SkEncodedImageFormat format) {
     jstring jstr = nullptr;
-    const char* mimeType = getMimeType(format);
+    const char* mimeType = android::getMimeType(format);
     if (mimeType) {
         // NOTE: Caller should env->ExceptionCheck() for OOM
         // (can't check for nullptr as it's a valid return value)
@@ -403,10 +377,10 @@ static jobject doDecode(JNIEnv* env, std::unique_ptr<SkStreamRewindable> stream,
 
     // b/276879147, fallback to RGBA_8888 when decoding HEIF and P010 is not supported.
     if (decodeColorType == kRGBA_1010102_SkColorType &&
-        codec->getEncodedFormat() == SkEncodedImageFormat::kHEIF &&
-        env->CallStaticBooleanMethod(gImageDecoder_class,
-                                     gImageDecoder_isP010SupportedForHEVCMethodID) == JNI_FALSE) {
-        decodeColorType = kN32_SkColorType;
+        codec->getEncodedFormat() == SkEncodedImageFormat::kHEIF) {
+        if (!isP010SupportedForHEVC()) {
+            decodeColorType = kN32_SkColorType;
+        }
     }
 
     sk_sp<SkColorSpace> decodeColorSpace = codec->computeOutputColorSpace(
@@ -550,7 +524,7 @@ static jobject doDecode(JNIEnv* env, std::unique_ptr<SkStreamRewindable> stream,
 
     jobject ninePatchInsets = NULL;
     if (peeker.mHasInsets) {
-        ninePatchInsets = peeker.createNinePatchInsets(env, scale);
+        ninePatchInsets = NinePatchPeeker_createNinePatchInsets(env, peeker, scale);
         if (ninePatchInsets == NULL) {
             return nullObjectReturn("nine patch insets == null");
         }
@@ -598,7 +572,7 @@ static jobject doDecode(JNIEnv* env, std::unique_ptr<SkStreamRewindable> stream,
     }
 
     if (padding) {
-        peeker.getPadding(env, padding);
+        NinePatchPeeker_getPadding(env, peeker, padding);
     }
 
     // If we get here, the outputBitmap should have an installed pixelref.

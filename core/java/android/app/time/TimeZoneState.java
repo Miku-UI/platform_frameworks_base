@@ -16,6 +16,7 @@
 
 package android.app.time;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -36,8 +37,6 @@ import java.util.Objects;
  * suggests that the user be asked to confirm the {@code id} value is correct via {@link
  * TimeManager#confirmTimeZone}. If it is not correct, the value can usually be changed via {@link
  * TimeManager#setManualTimeZone}.
- *
- * @hide
  */
 @SystemApi
 public final class TimeZoneState implements Parcelable {
@@ -56,7 +55,7 @@ public final class TimeZoneState implements Parcelable {
     @NonNull private final String mId;
     private final boolean mUserShouldConfirmId;
 
-    /** @hide */
+    @Hide
     public TimeZoneState(@NonNull String id, boolean userShouldConfirmId) {
         mId = Objects.requireNonNull(id);
         mUserShouldConfirmId = userShouldConfirmId;
@@ -74,7 +73,7 @@ public final class TimeZoneState implements Parcelable {
         dest.writeBoolean(mUserShouldConfirmId);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static TimeZoneState parseCommandLineArgs(@NonNull ShellCommand cmd) {
         String zoneIdString = null;
@@ -97,7 +96,7 @@ public final class TimeZoneState implements Parcelable {
         return new TimeZoneState(zoneIdString, userShouldConfirmId);
     }
 
-    /** @hide */
+    @Hide
     public static void printCommandLineOpts(@NonNull PrintWriter pw) {
         pw.println("TimeZoneState options:");
         pw.println("  --zone_id {<Olson ID>}");

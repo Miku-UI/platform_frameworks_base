@@ -16,6 +16,7 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -29,24 +30,18 @@ import java.util.Objects;
 /**
  * Class to identify a most restrictive resolution mechanism that is used to resolve the enforced
  * policy when being set by multiple admins (see {@link PolicyState#getResolutionMechanism()}).
- *
- * @hide
  */
 @TestApi
 public final class MostRestrictive<V> extends ResolutionMechanism<V> {
 
     private final List<PolicyValue<V>> mMostToLeastRestrictive;
 
-    /**
-     * @hide
-     */
+    @Hide
     public MostRestrictive(@NonNull List<PolicyValue<V>> mostToLeastRestrictive) {
         mMostToLeastRestrictive = new ArrayList<>(mostToLeastRestrictive);
     }
 
-    /**
-     * Returns an ordered list of most to least restrictive values for a certain policy.
-     */
+    /** Returns an ordered list of most to least restrictive values for a certain policy. */
     @NonNull
     public List<V> getMostToLeastRestrictiveValues() {
         return mMostToLeastRestrictive.stream().map(PolicyValue::getValue).toList();
@@ -69,9 +64,7 @@ public final class MostRestrictive<V> extends ResolutionMechanism<V> {
         return mMostToLeastRestrictive.hashCode();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public MostRestrictive(Parcel source) {
         mMostToLeastRestrictive = new ArrayList<>();
         int size = source.readInt();

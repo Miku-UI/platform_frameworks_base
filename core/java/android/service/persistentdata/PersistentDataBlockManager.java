@@ -18,9 +18,11 @@ package android.service.persistentdata;
 
 import static android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.RestrictedForEnvironment;
 import android.annotation.SuppressLint;
@@ -47,31 +49,26 @@ public class PersistentDataBlockManager {
 
     /**
      * Indicates that the device's bootloader lock state is UNKNOWN.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLASH_LOCK_UNKNOWN = -1;
+
     /**
      * Indicates that the device's bootloader is UNLOCKED.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLASH_LOCK_UNLOCKED = 0;
+
     /**
      * Indicates that the device's bootloader is LOCKED.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLASH_LOCK_LOCKED = 1;
 
     /**
-     * @removed mistakenly exposed previously
-     *
-     * @hide
+     * mistakenly exposed previously
      */
+    @RemovedFromApi
     @SystemApi
     @IntDef(prefix = { "FLASH_LOCK_" }, value = {
             FLASH_LOCK_UNKNOWN,
@@ -81,9 +78,7 @@ public class PersistentDataBlockManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface FlashLockState {}
 
-    /**
-     * @hide
-     */
+    @Hide
     public PersistentDataBlockManager(IPersistentDataBlockService service) {
         sService = service;
     }
@@ -99,8 +94,6 @@ public class PersistentDataBlockManager {
      * in which case -1 will be returned.
      *
      * @param data the data to write
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("RequiresPermission")
@@ -114,8 +107,6 @@ public class PersistentDataBlockManager {
 
     /**
      * Returns the data block stored on the persistent partition.
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("RequiresPermission")
@@ -131,8 +122,6 @@ public class PersistentDataBlockManager {
      * Retrieves the size of the block currently written to the persistent partition.
      *
      * Return -1 on error.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ACCESS_PDB_STATE)
@@ -148,8 +137,6 @@ public class PersistentDataBlockManager {
      * Retrieves the maximum size allowed for a data block.
      *
      * Returns -1 on error.
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("RequiresPermission")
@@ -166,8 +153,6 @@ public class PersistentDataBlockManager {
      * will erase all data written to the persistent data partition.
      * It will also prevent any further {@link #write} operation until reboot,
      * in order to prevent a potential race condition. See b/30352311.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.OEM_UNLOCK_STATE)
@@ -183,8 +168,6 @@ public class PersistentDataBlockManager {
      * Writes a byte enabling or disabling the ability to "OEM unlock" the device.
      *
      * @deprecated use {@link OemLockManager#setOemUnlockAllowedByUser(boolean)} instead.
-     *
-     * @hide
      */
     @SystemApi
     @Deprecated
@@ -201,8 +184,6 @@ public class PersistentDataBlockManager {
      * Returns whether or not "OEM unlock" is enabled or disabled on this device.
      *
      * @deprecated use {@link OemLockManager#isOemUnlockAllowedByUser()} instead.
-     *
-     * @hide
      */
     @SystemApi
     @Deprecated
@@ -224,8 +205,6 @@ public class PersistentDataBlockManager {
      * @return {@link #FLASH_LOCK_LOCKED} if device bootloader is locked,
      * {@link #FLASH_LOCK_UNLOCKED} if device bootloader is unlocked, or {@link #FLASH_LOCK_UNKNOWN}
      * if this information cannot be ascertained on this device.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(anyOf = {
@@ -243,8 +222,6 @@ public class PersistentDataBlockManager {
 
     /**
      * Returns the package name which can access the persistent data partition.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -274,8 +251,6 @@ public class PersistentDataBlockManager {
      * Attempt to deactivate FRP with the provided secret.  If the provided secret matches the
      * stored FRP secret, FRP is deactivated and the method returns true.  Otherwise, FRP state
      * remains unchanged and the method returns false.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.CONFIGURE_FACTORY_RESET_PROTECTION)
@@ -310,8 +285,6 @@ public class PersistentDataBlockManager {
      *
      * Returns true if the new secret was successfully written.  Returns false if FRP is currently
      * active.
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("RequiresPermission")

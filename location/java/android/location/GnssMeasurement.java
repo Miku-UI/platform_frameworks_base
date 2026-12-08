@@ -29,6 +29,7 @@ import static android.hardware.gnss.V2_1.IGnssMeasurementCallback.GnssMeasuremen
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -89,8 +90,8 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * The status of the multipath indicator.
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({MULTIPATH_INDICATOR_UNKNOWN, MULTIPATH_INDICATOR_DETECTED,
             MULTIPATH_INDICATOR_NOT_DETECTED})
@@ -113,8 +114,8 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * GNSS measurement tracking loop state
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = { "STATE_" }, value = {
             STATE_CODE_LOCK, STATE_BIT_SYNC, STATE_SUBFRAME_SYNC,
             STATE_TOW_DECODED, STATE_MSEC_AMBIGUOUS, STATE_SYMBOL_SYNC, STATE_GLO_STRING_SYNC,
@@ -179,8 +180,8 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * GNSS measurement accumulated delta range state
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = { "ADR_STATE_" }, value = {
             ADR_STATE_UNKNOWN, ADR_STATE_VALID, ADR_STATE_RESET, ADR_STATE_CYCLE_SLIP,
             ADR_STATE_HALF_CYCLE_RESOLVED, ADR_STATE_HALF_CYCLE_REPORTED
@@ -253,7 +254,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * All the 'Accumulated Delta Range' flags.
-     * @hide
      */
     @TestApi
     public static final int ADR_STATE_ALL =
@@ -266,8 +266,8 @@ public final class GnssMeasurement implements Parcelable {
      * GNSS measurement code type.
      * <p>The code type is used to specify the observation descriptor defined in GNSS Observation
      * Data File Header Section Description in the RINEX standard (Version 4.00).
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @StringDef({
         CODE_TYPE_A, CODE_TYPE_B, CODE_TYPE_C, CODE_TYPE_D, CODE_TYPE_E,
@@ -382,9 +382,6 @@ public final class GnssMeasurement implements Parcelable {
     @FlaggedApi(Flags.FLAG_SUPPORT_CODETYPE_IN_GNSS_STATUS)
     public static final String CODE_TYPE_UNKNOWN = "UNKNOWN";
 
-    /**
-     * @hide
-     */
     @TestApi
     public GnssMeasurement() {
         initialize();
@@ -392,7 +389,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets all contents to the values stored in the provided object.
-     * @hide
      */
     @TestApi
     public void set(GnssMeasurement measurement) {
@@ -432,7 +428,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets all the contents to its original state.
-     * @hide
      */
     @TestApi
     public void reset() {
@@ -451,7 +446,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the Satellite ID.
-     * @hide
      */
     @TestApi
     public void setSvid(int value) {
@@ -471,7 +465,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the constellation type.
-     * @hide
      */
     @TestApi
     public void setConstellationType(@GnssStatus.ConstellationType int value) {
@@ -497,7 +490,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the time offset at which the measurement was taken in nanoseconds.
-     * @hide
      */
     @TestApi
     public void setTimeOffsetNanos(double value) {
@@ -518,7 +510,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the sync state.
-     * @hide
      */
     @TestApi
     public void setState(@State int value) {
@@ -998,7 +989,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the received GNSS time in nanoseconds.
-     * @hide
      */
     @TestApi
     public void setReceivedSvTimeNanos(long value) {
@@ -1014,7 +1004,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the received GNSS time uncertainty (1-Sigma) in nanoseconds.
-     * @hide
      */
     @TestApi
     public void setReceivedSvTimeUncertaintyNanos(long value) {
@@ -1036,7 +1025,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the carrier-to-noise density in dB-Hz.
-     * @hide
      */
     @TestApi
     public void setCn0DbHz(double value) {
@@ -1067,8 +1055,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the baseband carrier-to-noise density in dB-Hz.
-     *
-     * @hide
      */
     @TestApi
     public void setBasebandCn0DbHz(double value) {
@@ -1078,8 +1064,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the baseband carrier-to-noise density in dB-Hz.
-     *
-     * @hide
      */
     @TestApi
     public void resetBasebandCn0DbHz() {
@@ -1108,7 +1092,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the pseudorange rate at the timestamp in m/s.
-     * @hide
      */
     @TestApi
     public void setPseudorangeRateMetersPerSecond(double value) {
@@ -1126,7 +1109,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the pseudorange's rate uncertainty (1-Sigma) in m/s.
-     * @hide
      */
     @TestApi
     public void setPseudorangeRateUncertaintyMetersPerSecond(double value) {
@@ -1197,7 +1179,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the 'Accumulated Delta Range' state.
-     * @hide
      */
     @TestApi
     public void setAccumulatedDeltaRangeState(@AdrState int value) {
@@ -1274,7 +1255,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the accumulated delta range in meters.
-     * @hide
      */
     @TestApi
     public void setAccumulatedDeltaRangeMeters(double value) {
@@ -1296,8 +1276,6 @@ public final class GnssMeasurement implements Parcelable {
      * Sets the accumulated delta range's uncertainty (1-sigma) in meters.
      *
      * <p>The status of the value is represented by {@link #getAccumulatedDeltaRangeState()}.
-     *
-     * @hide
      */
     @TestApi
     public void setAccumulatedDeltaRangeUncertaintyMeters(double value) {
@@ -1328,7 +1306,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the Carrier frequency in Hz.
-     * @hide
      */
     @TestApi
     public void setCarrierFrequencyHz(float carrierFrequencyHz) {
@@ -1338,7 +1315,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the Carrier frequency in Hz.
-     * @hide
      */
     @TestApi
     public void resetCarrierFrequencyHz() {
@@ -1375,8 +1351,6 @@ public final class GnssMeasurement implements Parcelable {
      *
      * @deprecated use {@link #setAccumulatedDeltaRangeMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * 
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1390,7 +1364,6 @@ public final class GnssMeasurement implements Parcelable {
      * 
      * @deprecated use {@link #setAccumulatedDeltaRangeMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1434,8 +1407,6 @@ public final class GnssMeasurement implements Parcelable {
      * 
      * @deprecated use {@link #setAccumulatedDeltaRangeMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * 
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1449,8 +1420,6 @@ public final class GnssMeasurement implements Parcelable {
      * 
      * @deprecated use {@link #setAccumulatedDeltaRangeMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * 
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1488,8 +1457,6 @@ public final class GnssMeasurement implements Parcelable {
      * 
      * @deprecated use {@link #setAccumulatedDeltaRangeUncertaintyMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * 
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1503,8 +1470,6 @@ public final class GnssMeasurement implements Parcelable {
      * 
      * @deprecated use {@link #setAccumulatedDeltaRangeUncertaintyMeters(double)}
      * and {@link #setAccumulatedDeltaRangeState(int)} instead.
-     * 
-     * @hide
      */
     @TestApi
     @Deprecated
@@ -1522,7 +1487,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the 'multi-path' indicator.
-     * @hide
      */
     @TestApi
     public void setMultipathIndicator(@MultipathIndicator int value) {
@@ -1565,7 +1529,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the Signal-to-noise ratio (SNR) in dB.
-     * @hide
      */
     @TestApi
     public void setSnrInDb(double snrInDb) {
@@ -1575,7 +1538,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the Signal-to-noise ratio (SNR) in dB.
-     * @hide
      */
     @TestApi
     public void resetSnrInDb() {
@@ -1622,7 +1584,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the Automatic Gain Control level in dB.
-     * @hide
      * @deprecated Use {@link GnssMeasurementsEvent.Builder#setGnssAutomaticGainControls()} instead.
      */
     @Deprecated
@@ -1634,7 +1595,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the Automatic Gain Control level.
-     * @hide
      */
     @TestApi
     public void resetAutomaticGainControlLevel() {
@@ -1674,8 +1634,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the GNSS measurement's code type.
-     *
-     * @hide
      */
     @TestApi
     public void setCodeType(@NonNull @CodeType String codeType) {
@@ -1685,8 +1643,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the GNSS measurement's code type.
-     *
-     * @hide
      */
     @TestApi
     public void resetCodeType() {
@@ -1743,8 +1699,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the GNSS measurement's inter-signal bias in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void setFullInterSignalBiasNanos(double fullInterSignalBiasNanos) {
@@ -1754,8 +1708,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the GNSS measurement's inter-signal bias in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void resetFullInterSignalBiasNanos() {
@@ -1784,8 +1736,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the GNSS measurement's inter-signal bias uncertainty (1 sigma) in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void setFullInterSignalBiasUncertaintyNanos(@FloatRange(from = 0.0)
@@ -1797,8 +1747,6 @@ public final class GnssMeasurement implements Parcelable {
     /**
      * Resets the GNSS measurement's inter-signal bias uncertainty (1 sigma) in
      * nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void resetFullInterSignalBiasUncertaintyNanos() {
@@ -1844,8 +1792,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the GNSS measurement's satellite inter-signal bias in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void setSatelliteInterSignalBiasNanos(double satelliteInterSignalBiasNanos) {
@@ -1855,8 +1801,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the GNSS measurement's satellite inter-signal bias in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void resetSatelliteInterSignalBiasNanos() {
@@ -1885,8 +1829,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the GNSS measurement's satellite inter-signal bias uncertainty (1 sigma) in nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void setSatelliteInterSignalBiasUncertaintyNanos(@FloatRange(from = 0.0)
@@ -1898,8 +1840,6 @@ public final class GnssMeasurement implements Parcelable {
     /**
      * Resets the GNSS measurement's satellite inter-signal bias uncertainty (1 sigma) in
      * nanoseconds.
-     *
-     * @hide
      */
     @TestApi
     public void resetSatelliteInterSignalBiasUncertaintyNanos() {
@@ -1909,10 +1849,8 @@ public final class GnssMeasurement implements Parcelable {
     /**
      * Returns {@code true} if {@link #getSatellitePvt()} is available,
      * {@code false} otherwise.
-     *
-     * @hide
      */
-    @SystemApi
+    @FlaggedApi(Flags.FLAG_ENABLE_PUBLIC_SATELLITE_PVT_API)
     public boolean hasSatellitePvt() {
         return isFlagSet(HAS_SATELLITE_PVT);
     }
@@ -1923,18 +1861,15 @@ public final class GnssMeasurement implements Parcelable {
      * <p>The value is only available if {@link #hasSatellitePvt()} is
      * {@code true}.
      *
-     * @hide
      */
+    @FlaggedApi(Flags.FLAG_ENABLE_PUBLIC_SATELLITE_PVT_API)
     @Nullable
-    @SystemApi
     public SatellitePvt getSatellitePvt() {
         return mSatellitePvt;
     }
 
     /**
      * Sets the Satellite PVT.
-     *
-     * @hide
      */
     @TestApi
     public void setSatellitePvt(@Nullable SatellitePvt satellitePvt) {
@@ -1948,8 +1883,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the Satellite PVT.
-     *
-     * @hide
      */
     @TestApi
     public void resetSatellitePvt() {
@@ -1959,8 +1892,6 @@ public final class GnssMeasurement implements Parcelable {
     /**
      * Returns {@code true} if {@link #getCorrelationVectors()} is available,
      * {@code false} otherwise.
-     *
-     * @hide
      */
     @SystemApi
     public boolean hasCorrelationVectors() {
@@ -1974,8 +1905,6 @@ public final class GnssMeasurement implements Parcelable {
      * <p>To represent correlation values over a 2D spaces (delay and frequency), a
      * CorrelationVector is required per frequency offset, and each CorrelationVector contains
      * correlation values at equally spaced spatial offsets.
-     *
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -1986,8 +1915,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Sets the CorrelationVectors.
-     *
-     * @hide
      */
     @TestApi
     public void setCorrelationVectors(
@@ -2003,8 +1930,6 @@ public final class GnssMeasurement implements Parcelable {
 
     /**
      * Resets the CorrelationVectors.
-     *
-     * @hide
      */
     @TestApi
     public void resetCorrelationVectors() {

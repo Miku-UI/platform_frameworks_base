@@ -103,6 +103,25 @@ class MotionEventHelper(
     }
 
     /**
+     * Drag from [startX], [startY] to [endX], [endY] without holding before moving.
+     */
+    fun drag(startX: Int, startY: Int, endX: Int, endY: Int, steps: Int = 100, sleepTimeBeforeDrop: Long = REGULAR_CLICK_LENGTH) {
+        val downTime = SystemClock.uptimeMillis()
+        actionDown(startX, startY, time = downTime)
+        actionMove(
+            startX,
+            startY,
+            endX,
+            endY,
+            steps,
+            downTime = downTime,
+            withMotionEventInjectDelay = true
+        )
+        SystemClock.sleep(sleepTimeBeforeDrop)
+        actionUp(endX, endY, downTime = downTime)
+    }
+
+    /**
      * Performs a fast double click.
      * This is different from [androidx.test.uiautomator.UiDevice.click] as it won't wait for the
      * animations after inject the input event ([android.app.UiAutomation.injectInputEvent] with
@@ -114,7 +133,7 @@ class MotionEventHelper(
         x: Int,
         y: Int,
         singleClickLength: Long = REGULAR_CLICK_LENGTH,
-        doubleClickGap: Long = REGULAR_CLICK_LENGTH
+        doubleClickGap: Long = DOUBLE_CLICK_GAP_LENGTH
     ) {
         val downTime = SystemClock.uptimeMillis()
         actionDown(x, y, downTime)
@@ -185,5 +204,6 @@ class MotionEventHelper(
     companion object {
         private const val MOTION_EVENT_INJECTION_DELAY_MILLIS = 5L
         private const val REGULAR_CLICK_LENGTH = 100L
+        private const val DOUBLE_CLICK_GAP_LENGTH = 50L
     }
 }

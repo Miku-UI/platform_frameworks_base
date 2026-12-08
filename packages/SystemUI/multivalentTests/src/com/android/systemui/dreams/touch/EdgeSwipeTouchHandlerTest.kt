@@ -16,25 +16,22 @@
 
 package com.android.systemui.dreams.touch
 
-import android.content.Context
-import android.os.Handler
-import android.os.fakeExecutorHandler
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.internal.policy.GestureNavigationSettingsObserver
+import com.android.internal.logging.UiEventLogger
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.ambient.touch.TouchHandler
 import com.android.systemui.dreams.DreamOverlayContainerView
+import com.android.systemui.dreams.ui.metrics.DreamSwitcherUiEvent
 import com.android.systemui.haptics.fake
 import com.android.systemui.haptics.vibratorHelper
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testCase
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
-import com.android.systemui.navigationbar.gestural.GestureNavigationSettingsObserverFactory
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserContextProvider
 import com.android.systemui.shared.system.InputChannelCompat
@@ -63,6 +60,8 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
     private val Kosmos.inputListenerCaptor by
         Kosmos.Fixture { argumentCaptor<InputChannelCompat.InputEventListener>() }
 
+    private val Kosmos.uiEventLogger: UiEventLogger by Kosmos.Fixture { mock() }
+
     private val Kosmos.containerView: DreamOverlayContainerView by
         Kosmos.Fixture {
             val view = mock<DreamOverlayContainerView>()
@@ -76,41 +75,15 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
             mock<UserContextProvider> { on { userContext } doReturn testCase.context }
         }
 
-    private val Kosmos.gestureNavigationSettingsObserver: GestureNavigationSettingsObserver by
-        Kosmos.Fixture {
-            mock {
-                on { getLeftSensitivity(any()) } doReturn EDGE_WIDTH_PX
-                on { getRightSensitivity(any()) } doReturn EDGE_WIDTH_PX
-            }
-        }
-
-    private val Kosmos.gestureNavigationSettingsObserverFactory:
-        GestureNavigationSettingsObserverFactory by
-        Kosmos.Fixture {
-            object : GestureNavigationSettingsObserverFactory {
-                override fun create(
-                    mainHandler: Handler,
-                    bgHandler: Handler,
-                    context: Context,
-                    onSettingsChanged: Runnable,
-                ): GestureNavigationSettingsObserver {
-                    return gestureNavigationSettingsObserver
-                }
-            }
-        }
-
     private val Kosmos.underTest: EdgeSwipeTouchHandler by
         Kosmos.Fixture {
             EdgeSwipeTouchHandler(
                 swipeDelegate = dreamSwipeDelegate,
                 containerView = containerView,
-                mainHandler = fakeExecutorHandler,
-                backgroundHandler = fakeExecutorHandler,
-                context = testCase.context,
                 userContextProvider = userContextProvider,
                 vibratorHelper = vibratorHelper,
                 logger = dreamTouchHandlerLogger,
-                gestureNavigationSettingsObserverFactory = gestureNavigationSettingsObserverFactory,
+                uiEventLogger = uiEventLogger,
             )
         }
 
@@ -118,7 +91,7 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
     fun setUp() {
         // Set a default edge width resource to ensure consistent testing
         context.orCreateTestableResources.addOverride(
-            R.dimen.dream_switcher_swipe_edge_width_default,
+            R.dimen.dream_switcher_swipe_edge_width,
             EDGE_WIDTH_PX,
         )
     }
@@ -391,21 +364,7 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
             val gestureListener = gestureListenerCaptor.firstValue
             val inputListener = inputListenerCaptor.firstValue
 
-            val startX = 10f
-            val downEvent =
-                createMotionEvent(x = startX, y = 100f, action = MotionEvent.ACTION_DOWN)
-            gestureListener.onDown(downEvent)
-
-            val threshold = EDGE_WIDTH_PX * 2f
-
-            // Up event past threshold
-            val upEvent =
-                createMotionEvent(
-                    x = startX + threshold + 10f,
-                    y = 100f,
-                    action = MotionEvent.ACTION_UP,
-                )
-            inputListener.onInputEvent(upEvent)
+            performSwipe(Swipe.RIGHT, gestureListener, inputListener)
 
             val endedCalls = dreamSwipeDelegate.fake.swipeEndedCalls
             assertThat(endedCalls).hasSize(1)
@@ -473,6 +432,62 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
         }
 
     @Test
+    fun onUp_popsSession() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerGestureListener(gestureListenerCaptor.capture())
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+            val gestureListener = gestureListenerCaptor.firstValue
+            val inputListener = inputListenerCaptor.firstValue
+
+            val startX = 10f
+            val downEvent =
+                createMotionEvent(x = startX, y = 100f, action = MotionEvent.ACTION_DOWN)
+            gestureListener.onDown(downEvent)
+
+            val threshold = EDGE_WIDTH_PX * 2f
+
+            // Up event
+            val upEvent =
+                createMotionEvent(
+                    x = startX + threshold - 10f,
+                    y = 100f,
+                    action = MotionEvent.ACTION_UP,
+                )
+            inputListener.onInputEvent(upEvent)
+
+            verify(session).pop()
+        }
+
+    @Test
+    fun onCancel_popsSession() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerGestureListener(gestureListenerCaptor.capture())
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+            val gestureListener = gestureListenerCaptor.firstValue
+            val inputListener = inputListenerCaptor.firstValue
+
+            val startX = 10f
+            val downEvent =
+                createMotionEvent(x = startX, y = 100f, action = MotionEvent.ACTION_DOWN)
+            gestureListener.onDown(downEvent)
+
+            val threshold = EDGE_WIDTH_PX * 2f
+
+            // Cancel event
+            val cancelEvent =
+                createMotionEvent(
+                    x = startX + threshold - 10f,
+                    y = 100f,
+                    action = MotionEvent.ACTION_CANCEL,
+                )
+            inputListener.onInputEvent(cancelEvent)
+
+            verify(session).pop()
+        }
+
+    @Test
     fun onCancel_cancelsSwipe() =
         kosmos.runTest {
             underTest.onSessionStart(session)
@@ -496,6 +511,52 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
             assertThat(endedCalls[0].committed).isFalse() // Not committed (cancelled)
         }
 
+    @Test
+    fun onSwipeFromLeftEdge_committed_logsUiEvent() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerGestureListener(gestureListenerCaptor.capture())
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+            val gestureListener = gestureListenerCaptor.firstValue
+            val inputListener = inputListenerCaptor.firstValue
+
+            performSwipe(Swipe.RIGHT, gestureListener, inputListener)
+
+            verify(uiEventLogger).log(DreamSwitcherUiEvent.DREAM_SWITCHER_SWIPE_FROM_LEFT_EDGE)
+        }
+
+    @Test
+    fun onSwipeFromRightEdge_committed_logsUiEvent() =
+        kosmos.runTest {
+            underTest.onSessionStart(session)
+            verify(session).registerGestureListener(gestureListenerCaptor.capture())
+            verify(session).registerInputListener(inputListenerCaptor.capture())
+            val gestureListener = gestureListenerCaptor.firstValue
+            val inputListener = inputListenerCaptor.firstValue
+
+            performSwipe(Swipe.LEFT, gestureListener, inputListener)
+
+            verify(uiEventLogger).log(DreamSwitcherUiEvent.DREAM_SWITCHER_SWIPE_FROM_RIGHT_EDGE)
+        }
+
+    private fun performSwipe(
+        direction: Swipe,
+        gestureListener: GestureDetector.OnGestureListener,
+        inputListener: InputChannelCompat.InputEventListener,
+    ) {
+        val startX = if (direction == Swipe.RIGHT) 10f else SCREEN_WIDTH_PX - 10f
+
+        val downEvent = createMotionEvent(x = startX, y = 100f, action = MotionEvent.ACTION_DOWN)
+        gestureListener.onDown(downEvent)
+
+        val threshold = EDGE_WIDTH_PX * 2f
+        val endX =
+            if (direction == Swipe.RIGHT) startX + threshold + 10f else startX - threshold - 10f
+
+        val upEvent = createMotionEvent(x = endX, y = 100f, action = MotionEvent.ACTION_UP)
+        inputListener.onInputEvent(upEvent)
+    }
+
     private fun createMotionEvent(x: Float, y: Float, action: Int): MotionEvent {
         return MotionEvent.obtain(0, 0, action, x, y, 0)
     }
@@ -503,5 +564,10 @@ class EdgeSwipeTouchHandlerTest : SysuiTestCase() {
     private companion object {
         const val SCREEN_WIDTH_PX = 1000
         const val EDGE_WIDTH_PX = 50
+
+        enum class Swipe {
+            RIGHT,
+            LEFT,
+        }
     }
 }

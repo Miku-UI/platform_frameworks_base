@@ -17,23 +17,31 @@
 package com.android.server.aiseal;
 
 import android.annotation.NonNull;
+import android.annotation.PermissionManuallyEnforced;
 import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.os.Binder;
 import android.os.Environment;
 import android.os.IBinder;
 import android.os.IBinder.DeathRecipient;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.SELinux;
 import android.os.ServiceManager;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.text.format.DateUtils;
 import android.util.ArraySet;
 import android.util.Slog;
 
 import com.android.internal.aiseal.IAiSealInternalService;
+import com.android.internal.aiseal.IAiSealSystemInternalService;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
 import com.android.server.SystemService;
 import com.android.server.SystemService.TargetUser;
@@ -43,22 +51,38 @@ import java.util.Objects;
 import java.util.Set;
 
 /** AiSeal system service. */
-public class AiSealSystemService extends SystemService {
+public class AiSealSystemService extends SystemService implements ComponentCallbacks2 {
 
     private static final String TAG = "AiSealSystemService";
     private static final String AISEAL_PRIVATE_FOLDER = "AiSeal";
     private static final String KEK_FILENAME = "kek";
+    private static final String AISEAL_SYSTEM_SERVICE_NAME = "aiseal_system_internal";
+    private static final int MAX_UNLOCK_ATTEMPT = 4;
 
     private final Context mContext;
 
     // Synchronizes user state changes with the AiSeal internal service connection.
-    private static final Object sLock = new Object();
+    static final Object sLock = new Object();
 
     @GuardedBy("sLock")
     private IAiSealInternalService mAiSealInternalService;
 
     @GuardedBy("sLock")
     private final Set<Integer> mUnlockedUsers = new ArraySet<>();
+
+    @GuardedBy("sLock")
+    private boolean mPruned = false;
+
+    private final IBinder mServiceBinder =
+            new IAiSealSystemInternalService.Stub() {
+                @Override
+                @PermissionManuallyEnforced
+                public void registerAiSealInternalService(IAiSealInternalService binder) {
+                    enforceSystemOrRoot(
+                            "Calling AiSealSystemInternalService is only allowed for system");
+                    AiSealSystemService.this.registerAiSealInternalService(binder);
+                }
+            };
 
     public AiSealSystemService(Context context) {
         super(context);
@@ -67,13 +91,19 @@ public class AiSealSystemService extends SystemService {
 
     @Override
     public void onStart() {
-        Slog.i(TAG, "AiSealSystemService has started, connecting to AiSeal internal service");
-        connectAiSealInternalService();
+        Slog.i(TAG, "AiSealSystemService has started, publishing " + AISEAL_SYSTEM_SERVICE_NAME);
+        publishService(AISEAL_SYSTEM_SERVICE_NAME, mServiceBinder);
+        getContext().registerComponentCallbacks(this);
         mContext.registerReceiverForAllUsers(
-            new UserActionReceiver(),
-            new IntentFilter(Intent.ACTION_USER_REMOVED),
-            /* broadcastPermission= */ null,
-            /* scheduler= */ null);
+                new UserActionReceiver(),
+                new IntentFilter(Intent.ACTION_USER_REMOVED),
+                /* broadcastPermission= */ null,
+                /* scheduler= */ null);
+    }
+
+    @VisibleForTesting
+    protected void publishService(String name, IBinder service) {
+        publishBinderService(name, service);
     }
 
     @Override
@@ -90,53 +120,32 @@ public class AiSealSystemService extends SystemService {
         }
     }
 
-    private void connectAiSealInternalService() {
+    @VisibleForTesting
+    public void registerAiSealInternalService(IAiSealInternalService binder) {
         synchronized (sLock) {
-            connectAiSealInternalServiceLocked();
-        }
-    }
-
-    @GuardedBy("sLock")
-    private void connectAiSealInternalServiceLocked() {
-        // Reset the service to null if we are currently connected to it.
-        if (mAiSealInternalService != null) {
-            Slog.w(TAG, "Connecting to AiSealInternalService twice");
-            mAiSealInternalService = null;
-        }
-
-        Slog.d(TAG, "Connecting to AiSeal internal service");
-        IBinder binder = ServiceManager.getService("aiseal_internal");
-        if (binder != null) {
-            try {
-                binder.linkToDeath(
-                        new DeathRecipient() {
-                            @Override
-                            public void binderDied() {
-                                Slog.wtf(TAG, "AiSeal died; reconnecting");
-                                connectAiSealInternalService();
-                            }
-                        },
-                        0);
-            } catch (RemoteException e) {
-                binder = null;
+            mAiSealInternalService = binder;
+            if (mAiSealInternalService != null) {
+                try {
+                    mAiSealInternalService
+                            .asBinder()
+                            .linkToDeath(
+                                    new DeathRecipient() {
+                                        @Override
+                                        public void binderDied() {
+                                            synchronized (sLock) {
+                                                Slog.w(TAG, "AiSeal host service died");
+                                                mAiSealInternalService = null;
+                                            }
+                                        }
+                                    },
+                                    0);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "Failed to link to death for AiSeal host callback", e);
+                    mAiSealInternalService = null;
+                    return;
+                }
+                onAiSealInternalServiceConnectedLocked();
             }
-        }
-
-        if (binder != null) {
-            mAiSealInternalService = IAiSealInternalService.Stub.asInterface(binder);
-        } else {
-            Slog.d(TAG, "AiSeal internal service not yet available; trying again");
-        }
-
-        if (mAiSealInternalService == null) {
-            BackgroundThread.getHandler()
-                    .postDelayed(
-                            () -> {
-                                connectAiSealInternalService();
-                            },
-                            DateUtils.SECOND_IN_MILLIS);
-        } else {
-            onAiSealInternalServiceConnectedLocked();
         }
     }
 
@@ -169,17 +178,93 @@ public class AiSealSystemService extends SystemService {
         }
     }
 
-    /** AiSeal notifyUserUnlockingLocked */
+    /**
+     * AiSeal notifyUserUnlockingLocked, note that on seeing repeated failures, it will delete the
+     * KEK file and try again.
+     */
     @GuardedBy("sLock")
     public void notifyUserUnlockingLocked(int userId) {
         Slog.i(TAG, "Unlocking user " + userId);
+        if (!mPruned) {
+            mPruned = true;
+            try {
+                int[] userIds = mContext
+                        .getSystemService(UserManager.class)
+                        .getUsers()
+                        .stream()
+                        .mapToInt(user -> user.id)
+                        .toArray();
+                mAiSealInternalService.pruneUsers(userIds);
+            } catch (Exception e) {
+                Slog.wtf(TAG, "Pruning users failed - carry on", e);
+            }
+        }
+
+        File kekFile = getKekFile(userId);
+        kekFile.getParentFile().mkdirs();
+        SELinux.restorecon(kekFile.getParentFile());
+        // Logic: Attempt to unlock MAX_UNLOCK_ATTEMPT times, (on failure) cleanup, delete user data
+        // for `userId` ->  try MAX_UNLOCK_ATTEMPT times -> (on failure) Give up unlocking.
+        Runnable phase2 =
+                () -> {
+                    synchronized (sLock) {
+                        attemptNotifyUserUnlockingLocked(
+                                userId,
+                                kekFile,
+                                MAX_UNLOCK_ATTEMPT,
+                                () -> {
+                                    Slog.wtf(
+                                            TAG,
+                                            "Unable to unlock user: " + userId + " - giving up.");
+                                });
+                    }
+                };
+
+        Runnable phase1Failure =
+                () -> {
+                    synchronized (sLock) {
+                        Slog.wtf(TAG, "Removing user " + userId + "'s files and key");
+                        try {
+                            mAiSealInternalService.onUserRemoved(userId);
+                        } catch (Exception e) {
+                            Slog.wtf("Failed to remove kek on failed unlock of user " + userId, e);
+                        }
+                        kekFile.delete();
+                        phase2.run();
+                    }
+                };
+
+        attemptNotifyUserUnlockingLocked(userId, kekFile, MAX_UNLOCK_ATTEMPT, phase1Failure);
+    }
+
+    @GuardedBy("sLock")
+    private void attemptNotifyUserUnlockingLocked(
+            int userId, File kekFile, int attemptsLeft, Runnable onFailure) {
+        if (!mUnlockedUsers.contains(userId)) {
+            Slog.w(TAG, "User " + userId + " no longer unlocked, aborting unlock retry");
+            return;
+        }
+
         try {
-            File kekFile = getKekFile(userId);
-            kekFile.getParentFile().mkdirs();
-            SELinux.restorecon(kekFile.getParentFile());
             mAiSealInternalService.onUserUnlocking(userId, kekFile.getAbsolutePath());
+            return;
         } catch (Exception e) {
-            Slog.wtf(TAG, "Unable to unlock user " + userId, e);
+            int attempt = MAX_UNLOCK_ATTEMPT - attemptsLeft + 1;
+            Slog.wtf(TAG, "Unable to unlock user " + userId + " on attempt " + attempt, e);
+
+            if (attemptsLeft > 1) {
+                postDelayed(
+                        () -> {
+                            synchronized (sLock) {
+                                attemptNotifyUserUnlockingLocked(
+                                        userId, kekFile, attemptsLeft - 1, onFailure);
+                            }
+                        },
+                        DateUtils.SECOND_IN_MILLIS);
+                return;
+            } else if (onFailure != null) {
+                onFailure.run();
+            }
         }
     }
 
@@ -202,7 +287,8 @@ public class AiSealSystemService extends SystemService {
             if (Intent.ACTION_USER_REMOVED.equals(intent.getAction())) {
                 UserHandle userHandle = intent.getParcelableExtra(Intent.EXTRA_USER);
                 if (userHandle == null) {
-                    Slog.e(TAG,
+                    Slog.e(
+                            TAG,
                             "Extra " + Intent.EXTRA_USER + " is missing in the intent: " + intent);
                     return;
                 }
@@ -227,7 +313,45 @@ public class AiSealSystemService extends SystemService {
     }
 
     private File getKekFile(int userId) {
-        return Environment.buildPath(Environment.getDataSystemCeDirectory(userId),
-                AISEAL_PRIVATE_FOLDER, KEK_FILENAME);
+        return Environment.buildPath(
+                Environment.getDataSystemCeDirectory(userId), AISEAL_PRIVATE_FOLDER, KEK_FILENAME);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        Slog.i(TAG, "onTrimMemory level=" + level);
+        // We trim on any memory pressure signal.
+        synchronized (sLock) {
+            if (mAiSealInternalService != null) {
+                try {
+                    mAiSealInternalService.trimMemory();
+                } catch (Exception e) {
+                    Slog.e(TAG, "Unable to trim memory", e);
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {}
+
+    @Override
+    public void onLowMemory() {
+        onTrimMemory(TRIM_MEMORY_COMPLETE);
+    }
+
+    @VisibleForTesting
+    protected void postDelayed(Runnable r, long delayMillis) {
+        com.android.internal.os.BackgroundThread.getHandler().postDelayed(r, delayMillis);
+    }
+
+    private static boolean isSystemOrRoot(int uid) {
+        return uid == Process.SYSTEM_UID || uid == Process.ROOT_UID;
+    }
+
+    private static void enforceSystemOrRoot(String message) {
+        if (!isSystemOrRoot(Binder.getCallingUid())) {
+            throw new SecurityException(message);
+        }
     }
 }

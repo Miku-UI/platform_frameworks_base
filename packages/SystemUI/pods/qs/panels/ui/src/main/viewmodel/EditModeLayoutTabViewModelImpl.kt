@@ -17,34 +17,80 @@
 package com.android.systemui.qs.panels.ui.viewmodel
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import com.android.systemui.qs.panels.ui.model.QsShadeComponent
-import com.android.systemui.qs.panels.ui.model.QsShadeComponent.BRIGHTNESS
-import com.android.systemui.qs.panels.ui.model.QsShadeComponent.MEDIA
-import com.android.systemui.qs.panels.ui.model.QsShadeComponent.TILES_GRID
+import com.android.internal.logging.UiEventLogger
+import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.qs.panels.shared.model.QsShadeComponent
+import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
+import com.android.systemui.qs.panels.ui.metrics.QSLayoutEvent
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeLayoutTabViewModel.DragState
-import javax.inject.Inject
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 
-class EditModeLayoutTabViewModelImpl @Inject constructor() : EditModeLayoutTabViewModel {
-    override val components: SnapshotStateList<QsShadeComponent> =
-        mutableStateListOf(BRIGHTNESS, TILES_GRID, MEDIA)
+class EditModeLayoutTabViewModelImpl
+@AssistedInject
+constructor(
+    shadeComponentsViewModelFactory: QsShadeComponentsViewModel.Factory,
+    private val uiEventLogger: UiEventLogger,
+    private val hapticsViewModel: EditModeHapticsViewModel,
+    @Assisted private val isDualShade: Boolean,
+) : HydratedActivatable(), EditModeLayoutTabViewModel {
+    private val shadeComponentsViewModel: QsShadeComponentsViewModel =
+        shadeComponentsViewModelFactory.create(isDualShade)
+
+    override val components: QsShadeComponentOrdering
+        get() = shadeComponentsViewModel.qsShadeComponents
 
     override var dragState: DragState? by mutableStateOf(null)
 
-    override fun onHover(source: QsShadeComponent, target: QsShadeComponent?) {
-        if (target == null || source == target) return
+    override var selectedComponentForMove: QsShadeComponent? by mutableStateOf(null)
+        private set
 
-        components.apply {
-            val targetIndex = components.indexOf(target)
-            components.remove(source)
-            components.add(targetIndex, source)
+    override fun onStartMove(component: QsShadeComponent) {
+        if (selectedComponentForMove == null) {
+            selectedComponentForMove = component
         }
     }
 
+    override fun onEndMove(component: QsShadeComponent) {
+        selectedComponentForMove?.let { source ->
+            if (source != component) {
+                onMove(source, component)
+            }
+            selectedComponentForMove = null
+        }
+    }
+
+    override fun cancelMove() {
+        selectedComponentForMove = null
+    }
+
+    override fun onMove(source: QsShadeComponent, target: QsShadeComponent?) {
+        if (target == null || source == target) return
+
+        val targetIndex = components.elements.indexOf(target)
+        val newOrdering =
+            components.elements.toMutableList().apply {
+                remove(source)
+                add(targetIndex, source)
+            }
+
+        uiEventLogger.logWithPosition(
+            QSLayoutEvent.QS_LAYOUT_COMPONENT_MOVED,
+            0,
+            source.name,
+            targetIndex,
+        )
+
+        shadeComponentsViewModel.setQsShadeComponents(QsShadeComponentOrdering(newOrdering))
+        hapticsViewModel.onReorder()
+    }
+
     override fun onDragStart(component: QsShadeComponent, offset: Int) {
+        hapticsViewModel.onLongPress()
+        selectedComponentForMove = null
         dragState = DragState(component, offset)
     }
 
@@ -55,5 +101,14 @@ class EditModeLayoutTabViewModelImpl @Inject constructor() : EditModeLayoutTabVi
 
     override fun onDragEnd() {
         dragState = null
+    }
+
+    override suspend fun onActivated() {
+        shadeComponentsViewModel.activate()
+    }
+
+    @AssistedFactory
+    interface Factory : EditModeLayoutTabViewModel.Factory {
+        override fun create(isDualShade: Boolean): EditModeLayoutTabViewModelImpl
     }
 }

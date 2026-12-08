@@ -20,6 +20,7 @@ import static android.os.Process.THREAD_PRIORITY_BACKGROUND;
 
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_AM;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_WITH_CLASS_NAME;
+import static com.android.server.am.ActivityManagerUtils.getDefiningUidOrFallback;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -37,6 +38,7 @@ import android.os.Debug;
 import android.os.FileUtils;
 import android.os.Handler;
 import android.os.IBinder.DeathRecipient;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.text.TextUtils;
@@ -97,6 +99,15 @@ public final class AppStartInfoTracker {
 
     @VisibleForTesting
     static final long APP_START_INFO_HISTORY_LENGTH_MS = TimeUnit.DAYS.toMillis(14);
+
+    /**
+     * The maximum allowed window of time in nanoseconds, starting from the process launch
+     * timestamp ({@link ApplicationStartInfo#START_TIMESTAMP_LAUNCH}), during which additional
+     * startup timestamps can be added to the {@link ApplicationStartInfo} record.
+     */
+    @VisibleForTesting
+    static final long START_INFO_TIMESTAMP_ALLOWED_WINDOW_NANOS =
+            TimeUnit.SECONDS.toNanos(5);
 
     /**
      * The max number of records that can be present in {@link mInProgressRecords}.
@@ -297,9 +308,7 @@ public final class AppStartInfoTracker {
             start.setStartType(ApplicationStartInfo.START_TYPE_UNSET);
             start.addStartupTimestamp(ApplicationStartInfo.START_TIMESTAMP_LAUNCH, timestampNanos);
 
-            if (android.app.Flags.appStartInfoComponent()) {
-                start.setStartComponent(ApplicationStartInfo.START_COMPONENT_ACTIVITY);
-            }
+            start.setStartComponent(ApplicationStartInfo.START_COMPONENT_ACTIVITY);
 
             // TODO: handle possible alarm activity start.
             if (intent != null && intent.getCategories() != null
@@ -337,7 +346,8 @@ public final class AppStartInfoTracker {
      * Should only be called for Activity launch sequences from an instance of
      * {@link ActivityMetricsLaunchObserver}.
      */
-    void onActivityLaunched(long id, ComponentName name, long temperature, ProcessRecord app) {
+    void onActivityLaunched(long id, ComponentName name, long temperature, ProcessRecord app,
+            int sourceType, long sourceEventUptimeNs) {
         synchronized (mLock) {
             int index = mInProgressRecords.indexOfKey(id);
             if (index < 0) {
@@ -349,6 +359,10 @@ public final class AppStartInfoTracker {
                 return;
             }
             info.setStartType((int) temperature);
+            if (android.app.Flags.appStartInfoSourceTimestamp() && sourceEventUptimeNs > 0) {
+                info.addStartupTimestamp(ApplicationStartInfo.START_TIMESTAMP_SOURCE_EVENT,
+                        sourceEventUptimeNs);
+            }
             addBaseFieldsFromProcessRecord(info, app);
             ApplicationStartInfo newInfo = addStartInfoLocked(info);
             if (newInfo == null) {
@@ -434,9 +448,7 @@ public final class AppStartInfoTracker {
                     ApplicationStartInfo.START_TIMESTAMP_LAUNCH, startTimeNs);
             start.setStartType(ApplicationStartInfo.START_TYPE_COLD);
 
-            if (android.app.Flags.appStartInfoComponent()) {
-                start.setStartComponent(ApplicationStartInfo.START_COMPONENT_SERVICE);
-            }
+            start.setStartComponent(ApplicationStartInfo.START_COMPONENT_SERVICE);
 
             // TODO: handle possible alarm service start.
             start.setReason(serviceRecord.permission != null
@@ -467,9 +479,7 @@ public final class AppStartInfoTracker {
             }
             start.setIntent(intent);
 
-            if (android.app.Flags.appStartInfoComponent()) {
-                start.setStartComponent(ApplicationStartInfo.START_COMPONENT_BROADCAST);
-            }
+            start.setStartComponent(ApplicationStartInfo.START_COMPONENT_BROADCAST);
 
             addStartInfoLocked(start);
         }
@@ -486,9 +496,7 @@ public final class AppStartInfoTracker {
             start.setStartType(ApplicationStartInfo.START_TYPE_COLD);
             start.setReason(ApplicationStartInfo.START_REASON_CONTENT_PROVIDER);
 
-            if (android.app.Flags.appStartInfoComponent()) {
-                start.setStartComponent(ApplicationStartInfo.START_COMPONENT_CONTENT_PROVIDER);
-            }
+            start.setStartComponent(ApplicationStartInfo.START_COMPONENT_CONTENT_PROVIDER);
 
             addStartInfoLocked(start);
         }
@@ -506,9 +514,7 @@ public final class AppStartInfoTracker {
                     : ApplicationStartInfo.START_TYPE_WARM);
             start.setReason(ApplicationStartInfo.START_REASON_BACKUP);
 
-            if (android.app.Flags.appStartInfoComponent()) {
-                start.setStartComponent(ApplicationStartInfo.START_COMPONENT_OTHER);
-            }
+            start.setStartComponent(ApplicationStartInfo.START_COMPONENT_OTHER);
 
             addStartInfoLocked(start);
         }
@@ -522,17 +528,43 @@ public final class AppStartInfoTracker {
             }
             return;
         }
-        final int definingUid = app.getHostingRecord() != null
-                ? app.getHostingRecord().getDefiningUid() : 0;
         start.setPid(app.getPid());
+        long startSeq;
+        synchronized (app.mService) {
+            startSeq = app.getStartSeq();
+        }
+        start.setStartSeq(startSeq);
         start.setRealUid(app.uid);
         start.setPackageUid(app.info.uid);
-        start.setDefiningUid(definingUid > 0 ? definingUid : app.info.uid);
+        start.setDefiningUid(getDefiningUidOrFallback(app));
         start.setProcessName(app.processName);
         start.setPackageName(app.info.packageName);
         final WindowProcessController wpc = app.getWindowProcessController();
         start.setForceStopped(app.wasForceStopped()
                 || (wpc != null ? wpc.wasForceStopped() : false));
+    }
+
+    /**
+     * Resolves an isolated UID to its parent application's UID.
+     * Note: Resolving an isolated UID to its parent UID here does not allow an isolated process
+     * to query parent process start info or register for callbacks, as API entry points in
+     * ActivityManagerService enforce `enforceNotIsolatedCaller()`, which blocks isolated callers.
+     */
+    private int resolveUid(int uid) {
+        if (UserHandle.isIsolated(uid)) {
+            if (android.app.Flags.appStartInfoIsolatedProcess()) {
+                if (mService != null && mService.mProcessList != null) {
+                    return mService.mProcessList.getAppUidForIsolatedUid(uid);
+                }
+            }
+            return Process.INVALID_UID;
+        } else if (Process.isSdkSandboxUid(uid)) {
+            if (android.app.Flags.appStartInfoIsolatedProcess()) {
+                return uid;
+            }
+            return Process.INVALID_UID;
+        }
+        return uid;
     }
 
     /**
@@ -566,21 +598,75 @@ public final class AppStartInfoTracker {
     }
 
     void addTimestampToStart(ProcessRecord app, long timeNs, int key) {
-        addTimestampToStart(app.info.packageName, app.uid, timeNs, key);
+        if (app == null) return;
+        long startSeq;
+        synchronized (app.mService) {
+            startSeq = app.getStartSeq();
+        }
+        addTimestampToStart(app.info.packageName, app.uid, timeNs, key, app.getPid(),
+                startSeq);
     }
 
-    void addTimestampToStart(String packageName, int uid, long timeNs, int key) {
+    void addTimestampToStart(String packageName, int uid, long timeNs, int key, int pid) {
+        addTimestampToStart(packageName, uid, timeNs, key, pid, 0);
+    }
+
+    void addTimestampToStart(String packageName, int uid, long timeNs, int key, int pid,
+            long startSeq) {
+        int resolvedUid = resolveUid(uid);
+        if (resolvedUid == Process.INVALID_UID) {
+            return;
+        }
         synchronized (mLock) {
-            AppStartInfoContainer container = mData.get(packageName, uid);
-            if (container == null) {
-                // Record was not created, discard new data.
-                if (DEBUG) {
-                    Slog.d(TAG, "No container found for package=" + packageName + " and uid=" + uid
-                            + ". Discarding timestamp key=" + key + " val=" + timeNs);
-                }
-                return;
+            AppStartInfoContainer container = mData.get(packageName, resolvedUid);
+            boolean wasTimestampSet = false;
+            if (container != null) {
+                container.addTimestampToStartLocked(key, timeNs, pid, startSeq);
+                wasTimestampSet = true;
             }
-            container.addTimestampToStartLocked(key, timeNs);
+
+            // SDK sandbox timestamps should update both the sandbox container and parent container
+            if (android.app.Flags.appStartInfoIsolatedProcess() && Process.isSdkSandboxUid(uid)) {
+                int parentUid = Process.getAppUidForSdkSandboxUid(uid);
+                AppStartInfoContainer parentContainer = mData.get(packageName, parentUid);
+                if (parentContainer != null) {
+                    parentContainer.addTimestampToStartLocked(key, timeNs, pid, startSeq);
+                    wasTimestampSet = true;
+                }
+            }
+
+            if (!wasTimestampSet && DEBUG) {
+                Slog.d(TAG, "No container found for package=" + packageName + " and uid=" + uid
+                        + ". Discarding timestamp key=" + key + " val=" + timeNs);
+            }
+        }
+    }
+
+    void onProcessStarted(ProcessRecord app, int pid) {
+        if (app == null || pid <= 0) return;
+        int resolvedUid = resolveUid(app.uid);
+        if (resolvedUid == Process.INVALID_UID) {
+            return;
+        }
+        long startSeq;
+        synchronized (app.mService) {
+            startSeq = app.getStartSeq();
+        }
+        synchronized (mLock) {
+            AppStartInfoContainer container = mData.get(app.info.packageName, resolvedUid);
+            if (container != null) {
+                container.onProcessStartedLocked(startSeq, pid);
+            }
+
+            // SDK sandbox process starts should update both sandbox and parent containers
+            if (android.app.Flags.appStartInfoIsolatedProcess()
+                    && Process.isSdkSandboxUid(app.uid)) {
+                int parentUid = Process.getAppUidForSdkSandboxUid(app.uid);
+                AppStartInfoContainer parentContainer = mData.get(app.info.packageName, parentUid);
+                if (parentContainer != null) {
+                    parentContainer.onProcessStartedLocked(startSeq, pid);
+                }
+            }
         }
     }
 
@@ -594,24 +680,38 @@ public final class AppStartInfoTracker {
 
         final ApplicationStartInfo info = new ApplicationStartInfo(raw);
         int uid = raw.getRealUid();
-
-        // Isolated process starts won't be reasonably accessible if stored by their uid, don't
-        // store them.
         if (UserHandle.isIsolated(uid)) {
-            return null;
+            if (android.app.Flags.appStartInfoIsolatedProcess()) {
+                addStartInfoInnerLocked(raw.getPackageName(), raw.getPackageUid(), info);
+            } else {
+                return null;
+            }
+        } else if (Process.isSdkSandboxUid(uid)) {
+            if (android.app.Flags.appStartInfoIsolatedProcess()) {
+                // SDK sandbox starts are stored under both real and package UID
+                addStartInfoInnerLocked(raw.getPackageName(), uid, info);
+                addStartInfoInnerLocked(raw.getPackageName(), raw.getPackageUid(), info);
+            } else {
+                return null;
+            }
+        } else {
+            addStartInfoInnerLocked(raw.getPackageName(), uid, info);
         }
-
-        AppStartInfoContainer container = mData.get(raw.getPackageName(), uid);
-        if (container == null) {
-            container = new AppStartInfoContainer(mAppStartInfoHistoryListSize);
-            container.mUid = uid;
-            mData.put(raw.getPackageName(), uid, container);
-        }
-        container.addStartInfoLocked(info);
 
         schedulePersistProcessStartInfo(false);
 
         return info;
+    }
+
+    @GuardedBy("mLock")
+    private void addStartInfoInnerLocked(String packageName, int uid, ApplicationStartInfo info) {
+        AppStartInfoContainer container = mData.get(packageName, uid);
+        if (container == null) {
+            container = new AppStartInfoContainer(mAppStartInfoHistoryListSize);
+            container.mUid = uid;
+            mData.put(packageName, uid, container);
+        }
+        container.addStartInfoLocked(info);
     }
 
     /**
@@ -620,11 +720,17 @@ public final class AppStartInfoTracker {
      * the object is complete.
      */
     private void checkCompletenessAndCallback(ApplicationStartInfo startInfo) {
+        if (android.app.Flags.appStartInfoIsolatedProcess()
+                && (UserHandle.isIsolated(startInfo.getRealUid())
+                        || Process.isSdkSandboxUid(startInfo.getRealUid()))) {
+            return;
+        }
         synchronized (mLock) {
             if (startInfo.getStartupState()
                     == ApplicationStartInfo.STARTUP_STATE_FIRST_FRAME_DRAWN) {
+                int uid = startInfo.getRealUid();
                 final List<ApplicationStartInfoCompleteCallback> callbacks =
-                        mCallbacks.get(startInfo.getRealUid());
+                        mCallbacks.get(uid);
                 if (callbacks == null) {
                     return;
                 }
@@ -634,7 +740,7 @@ public final class AppStartInfoTracker {
                         callbacks.get(i).onApplicationStartInfoComplete(startInfo);
                     }
                 }
-                mCallbacks.remove(startInfo.getRealUid());
+                mCallbacks.remove(uid);
             }
         }
     }
@@ -644,13 +750,17 @@ public final class AppStartInfoTracker {
         if (maxNum == 0) {
             maxNum = mAppStartInfoHistoryListSize;
         }
+        int resolvedUid = resolveUid(filterUid);
+        if (resolvedUid == Process.INVALID_UID) {
+            return;
+        }
         final long identity = Binder.clearCallingIdentity();
         try {
             synchronized (mLock) {
                 boolean emptyPackageName = TextUtils.isEmpty(packageName);
                 if (!emptyPackageName) {
                     // fast path
-                    AppStartInfoContainer container = mData.get(packageName, filterUid);
+                    AppStartInfoContainer container = mData.get(packageName, resolvedUid);
                     if (container != null) {
                         container.getStartInfoLocked(filterPid, maxNum, results);
                     }
@@ -661,7 +771,7 @@ public final class AppStartInfoTracker {
                     // get all packages
                     forEachPackageLocked(
                             (name, records) -> {
-                                AppStartInfoContainer container = records.get(filterUid);
+                                AppStartInfoContainer container = records.get(resolvedUid);
                                 if (container != null) {
                                     list.addAll(container.mInfos);
                                 }
@@ -721,22 +831,40 @@ public final class AppStartInfoTracker {
     }
 
     void addStartInfoCompleteListener(
-            final IApplicationStartInfoCompleteListener listener, final int uid) {
+            final IApplicationStartInfoCompleteListener listener, final int uid,
+            final String packageName) {
+        int resolvedUid = resolveUid(uid);
+        if (resolvedUid == Process.INVALID_UID) {
+            return;
+        }
         synchronized (mLock) {
-            ArrayList<ApplicationStartInfoCompleteCallback> callbacks = mCallbacks.get(uid);
+            ArrayList<ApplicationStartInfoCompleteCallback> callbacks = mCallbacks.get(resolvedUid);
             if (callbacks == null) {
-                mCallbacks.set(uid,
+                mCallbacks.set(resolvedUid,
                         callbacks = new ArrayList<ApplicationStartInfoCompleteCallback>());
             }
             callbacks.add(new ApplicationStartInfoCompleteCallback(listener, uid));
+
+            AppStartInfoContainer container = mData.get(packageName, resolvedUid);
+            if (container != null) {
+                ApplicationStartInfo start = container.getLatestStartInfoLocked();
+                if (start != null) {
+                    checkCompletenessAndCallback(start);
+                }
+            }
         }
     }
 
     void removeStartInfoCompleteListener(
             final IApplicationStartInfoCompleteListener listener, final int uid,
             boolean unlinkDeathRecipient) {
+        int resolvedUid = resolveUid(uid);
+        if (resolvedUid == Process.INVALID_UID) {
+            return;
+        }
         synchronized (mLock) {
-            final ArrayList<ApplicationStartInfoCompleteCallback> callbacks = mCallbacks.get(uid);
+            final ArrayList<ApplicationStartInfoCompleteCallback> callbacks =
+                    mCallbacks.get(resolvedUid);
             if (callbacks == null) {
                 return;
             }
@@ -755,7 +883,7 @@ public final class AppStartInfoTracker {
                 callbacks.remove(index);
             }
             if (callbacks.isEmpty()) {
-                mCallbacks.remove(uid);
+                mCallbacks.remove(resolvedUid);
             }
         }
     }
@@ -1190,7 +1318,20 @@ public final class AppStartInfoTracker {
         @GuardedBy("mLock")
         void getStartInfoLocked(
                 final int filterPid, final int maxNum, ArrayList<ApplicationStartInfo> results) {
-            results.addAll(mInfos.size() <= maxNum ? 0 : mInfos.size() - maxNum, mInfos);
+            int added = 0;
+            for (int i = 0; i < mInfos.size(); i++) {
+                if (maxNum > 0 && added >= maxNum) {
+                    break;
+                }
+                ApplicationStartInfo info = mInfos.get(i);
+                results.add(info);
+                added++;
+            }
+        }
+
+        @GuardedBy("mLock")
+        ApplicationStartInfo getLatestStartInfoLocked() {
+            return mInfos.isEmpty() ? null : mInfos.get(0);
         }
 
         @GuardedBy("mLock")
@@ -1202,6 +1343,17 @@ public final class AppStartInfoTracker {
             mInfos.addFirst(info);
         }
 
+        @GuardedBy("mLock")
+        void onProcessStartedLocked(long startSeq, int pid) {
+            for (int i = 0; i < mInfos.size(); i++) {
+                ApplicationStartInfo info = mInfos.get(i);
+                if (info.getStartSeq() == startSeq) {
+                    info.setPid(pid);
+                    break;
+                }
+            }
+        }
+
         /**
          * Add the provided key/timestamp to the most recent start record, if it is currently
          * accepting new timestamps.
@@ -1210,14 +1362,59 @@ public final class AppStartInfoTracker {
          * appropriate.
          */
         @GuardedBy("mLock")
-        void addTimestampToStartLocked(int key, long timestampNs) {
+        void addTimestampToStartLocked(int key, long timestampNs, int pid, long startSeq) {
             if (mInfos.isEmpty()) {
                 if (DEBUG) Slog.d(TAG, "No records to add to.");
                 return;
             }
 
-            // Records are sorted newest to oldest, grab record at index 0.
-            ApplicationStartInfo startInfo = mInfos.get(0);
+            ApplicationStartInfo startInfo = null;
+
+            // 1. Primary match: Match exact startSeq
+            if (startSeq > 0) {
+                final int size = mInfos.size();
+                for (int i = 0; i < size; i++) {
+                    if (mInfos.get(i).getStartSeq() == startSeq) {
+                        startInfo = mInfos.get(i);
+                        break;
+                    }
+                }
+            }
+
+            // 2. Secondary match: Match exact PID.
+            // PID fallback is required because some timestamp reporters may not have
+            // visibility into the original startSeq.
+            if (startInfo == null && pid > 0) {
+                final int size = mInfos.size();
+                for (int i = 0; i < size; i++) {
+                    if (mInfos.get(i).getPid() == pid) {
+                        startInfo = mInfos.get(i);
+                        break;
+                    }
+                }
+            }
+
+            // 3. Backup Safety Net: Match unassigned record (pid == 0)
+            if (startInfo == null && pid > 0) {
+                final int size = mInfos.size();
+                for (int i = 0; i < size; i++) {
+                    ApplicationStartInfo info = mInfos.get(i);
+                    if (info.getPid() == 0) {
+                        startInfo = info;
+                        break;
+                    }
+                }
+            }
+
+            // 4. Default fallback: Most recent record
+            if (startInfo == null && pid <= 0) {
+                startInfo = mInfos.get(0);
+            }
+
+            if (startInfo == null) {
+                if (DEBUG) Slog.d(TAG, "No record found with pid " + pid);
+                return;
+            }
 
             if (!isAddTimestampAllowed(startInfo, key, timestampNs)) {
                 return;
@@ -1231,6 +1428,15 @@ public final class AppStartInfoTracker {
             }
         }
 
+        /**
+         * Checks whether a new timestamp with the given key and value is allowed to be added
+         * to the provided {@link ApplicationStartInfo} record.
+         *
+         * @param startInfo The startup info record to which the timestamp is being added.
+         * @param key The key identifying the startup phase/timestamp.
+         * @param timestampNs The timestamp value in nanoseconds.
+         * @return whether adding the timestamp is allowed.
+         */
         private boolean isAddTimestampAllowed(ApplicationStartInfo startInfo, int key,
                 long timestampNs) {
             int startupState = startInfo.getStartupState();
@@ -1243,12 +1449,29 @@ public final class AppStartInfoTracker {
 
             Map<Integer, Long> timestamps = startInfo.getStartupTimestamps();
 
-            if (startupState == ApplicationStartInfo.STARTUP_STATE_FIRST_FRAME_DRAWN) {
-                switch (key) {
-                    case ApplicationStartInfo.START_TIMESTAMP_FULLY_DRAWN:
-                        // Allowed, continue to confirm it's not already added.
-                        break;
-                    case ApplicationStartInfo.START_TIMESTAMP_INITIAL_RENDERTHREAD_FRAME:
+            if (android.app.Flags.appStartInfo26q4()) {
+                // 1. Reject the timestamp if it exceeds the maximum allowed window
+                // from the process launch.
+                Long launchTimestampNs = timestamps
+                        .get(ApplicationStartInfo.START_TIMESTAMP_LAUNCH);
+                if (launchTimestampNs != null && (timestampNs - launchTimestampNs
+                        > START_INFO_TIMESTAMP_ALLOWED_WINDOW_NANOS)) {
+                    if (DEBUG) Slog.d(TAG, "Timestamp is after the timeout window from launch.");
+                    return false;
+                }
+
+                // 2. Enforce fully drawn cutoff. Once fully drawn is reported, no more
+                // timestamps are allowed.
+                if (timestamps.containsKey(ApplicationStartInfo.START_TIMESTAMP_FULLY_DRAWN)) {
+                    if (DEBUG) {
+                        Slog.d(TAG, "Fully drawn timestamp already exists, "
+                                + "not accepting new timestamps.");
+                    }
+                    return false;
+                }
+
+                if (startupState == ApplicationStartInfo.STARTUP_STATE_FIRST_FRAME_DRAWN) {
+                    if (key == ApplicationStartInfo.START_TIMESTAMP_INITIAL_RENDERTHREAD_FRAME) {
                         Long firstFrameTimeNs = timestamps
                                 .get(ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME);
                         if (firstFrameTimeNs == null) {
@@ -1261,14 +1484,39 @@ public final class AppStartInfoTracker {
                             // Initial renderthread frame has to occur before first frame.
                             return false;
                         }
+                    }
+                    // All other keys (including developer custom keys and system keys)
+                    // are allowed after FIRST_FRAME has been drawn, up to the cutoff.
+                }
+            } else {
+                if (startupState == ApplicationStartInfo.STARTUP_STATE_FIRST_FRAME_DRAWN) {
+                    switch (key) {
+                        case ApplicationStartInfo.START_TIMESTAMP_FULLY_DRAWN:
+                            // Allowed, continue to confirm it's not already added.
+                            break;
+                        case ApplicationStartInfo.START_TIMESTAMP_INITIAL_RENDERTHREAD_FRAME:
+                            Long firstFrameTimeNs = timestamps
+                                    .get(ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME);
+                            if (firstFrameTimeNs == null) {
+                                // This should never happen. State can't be first frame drawn
+                                // if first frame timestamp was not provided.
+                                return false;
+                            }
 
-                        // Allowed, continue to confirm it's not already added.
-                        break;
-                    case ApplicationStartInfo.START_TIMESTAMP_SURFACEFLINGER_COMPOSITION_COMPLETE:
-                        // Allowed, continue to confirm it's not already added.
-                        break;
-                    default:
-                        return false;
+                            if (timestampNs > firstFrameTimeNs) {
+                                // Initial renderthread frame has to occur before first frame.
+                                return false;
+                            }
+
+                            // Allowed, continue to confirm it's not already added.
+                            break;
+                        case ApplicationStartInfo
+                                .START_TIMESTAMP_SURFACEFLINGER_COMPOSITION_COMPLETE:
+                            // Allowed, continue to confirm it's not already added.
+                            break;
+                        default:
+                            return false;
+                    }
                 }
             }
 
@@ -1388,6 +1636,12 @@ public final class AppStartInfoTracker {
                 }
             }
             proto.end(token);
+            if (android.app.Flags.appStartInfoTruncateAfterRead()
+                    && mInfos.size() > getMaxCapacity()) {
+                // Prune the list only after loading everything so that mMonitoringModeEnabled is
+                // correctly restored and the size is calculated correctly.
+                mInfos.subList(getMaxCapacity(), mInfos.size()).clear();
+            }
             return mUid;
         }
     }

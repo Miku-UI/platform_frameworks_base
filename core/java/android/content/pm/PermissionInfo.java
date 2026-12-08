@@ -17,6 +17,7 @@
 package android.content.pm;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -28,7 +29,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.permission.flags.Flags;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 
 import com.android.internal.util.CollectionUtils;
@@ -46,6 +47,7 @@ import java.util.Set;
  * known to the system.  This corresponds to information collected from the
  * AndroidManifest.xml's &lt;permission&gt; tags.
  */
+@RavenwoodKeepWholeClass
 public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * A normal application value for {@link #protectionLevel}, corresponding
@@ -82,7 +84,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      */
     public static final int PROTECTION_INTERNAL = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = false, prefix = { "PROTECTION_" }, value = {
             PROTECTION_NORMAL,
             PROTECTION_DANGEROUS,
@@ -175,8 +177,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>oem</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_OEM = 0x4000;
@@ -185,8 +185,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {${link #protectionLevel}, corresponding
      * to the <code>vendorPrivileged</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_VENDOR_PRIVILEGED = 0x8000;
@@ -195,8 +193,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>text_classifier</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_SYSTEM_TEXT_CLASSIFIER = 0x10000;
@@ -208,7 +204,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      *
      * @deprecated this protectionLevel is obsolete. Permissions previously granted through this
      * protectionLevel have been migrated to use <code>role</code> instead
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_WELLBEING = 0x20000;
@@ -219,7 +214,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      *
      * @deprecated this protectionLevel is obsolete. Permissions previously granted
      * through this protectionLevel have been migrated to use <code>role</code> instead
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_DOCUMENTER = 0x40000;
@@ -227,8 +221,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Additional flag for {@link #protectionLevel}, corresponding to the
      * {@code configurator} value of {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_CONFIGURATOR = 0x80000;
@@ -237,8 +229,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {${link #protectionLevel}, corresponding
      * to the <code>incident_report_approver</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_INCIDENT_REPORT_APPROVER = 0x100000;
@@ -247,8 +237,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>app_predictor</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_APP_PREDICTOR = 0x200000;
@@ -257,8 +245,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>module</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_MODULE = 0x400000;
@@ -267,8 +253,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>companion</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_COMPANION = 0x800000;
@@ -281,8 +265,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * @deprecated This flag has been replaced by the
      *             {@link android.R.string#config_defaultRetailDemo retail demo role} and is a
      *             no-op since {@link Build.VERSION_CODES#VANILLA_ICE_CREAM}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_RETAIL_DEMO = 0x1000000;
@@ -291,8 +273,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Additional flag for {@link #protectionLevel}, corresponding
      * to the <code>recents</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_RECENTS = 0x2000000;
@@ -300,8 +280,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Additional flag for {@link #protectionLevel}, corresponding to the <code>role</code> value of
      * {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_ROLE = 0x4000000;
@@ -309,13 +287,11 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Additional flag for {@link #protectionLevel}, correspoinding to the {@code knownSigner} value
      * of {@link android.R.attr#protectionLevel}.
-     *
-     * @hide
      */
     @SystemApi
     public static final int PROTECTION_FLAG_KNOWN_SIGNER = 0x8000000;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "PROTECTION_FLAG_" }, value = {
             PROTECTION_FLAG_PRIVILEGED,
             PROTECTION_FLAG_SYSTEM,
@@ -399,7 +375,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Flag for {@link #flags}, corresponding to <code>removed</code>
      * value of {@link android.R.attr#permissionFlags}.
-     * @hide
      */
     @SystemApi
     public static final int FLAG_REMOVED = 1<<1;
@@ -441,7 +416,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * Determines whether this permission can be obtained by components
      * running in the Private Compute Core restricted environment.
      */
-    @FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public static final int FLAG_ALLOWED_IN_PRIVATE_COMPUTE_CORE = 1 << 5;
 
     /**
@@ -450,7 +424,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      */
     public static final int FLAG_INSTALLED = 1<<30;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_COSTS_MONEY,
             FLAG_REMOVED,
@@ -479,8 +453,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * A string resource identifier (in the package's resources) used to request the permissions.
      * From the "request" attribute or, if not set, 0.
-     *
-     * @hide
      */
     @SystemApi
     public @StringRes int requestRes;
@@ -493,8 +465,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * access.
      *
      * From the "backgroundPermission" attribute or, if not set null
-     *
-     * @hide
      */
     @SystemApi
     public final @Nullable String backgroundPermission;
@@ -514,8 +484,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
      * A {@link Set} of trusted signing certificate digests. If this permission has the {@link
      * #PROTECTION_FLAG_KNOWN_SIGNER} flag set the permission will be granted to a requesting app
      * if the app is signed by any of these certificates.
-     *
-     * @hide
      */
     // Already being used as mutable and most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -525,8 +493,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Value that indicates no value specified for a field for target SDK version, e.g.
      * {@link #requiresGeneralPurposeTargetSdkVersion}.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.permission.flags.Flags.FLAG_PPD_MANIFEST_ENABLED)
@@ -535,8 +501,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Specifies the minimum target SDK version for which a purpose should be provided.
      * If {@link #NO_TARGET_SDK_VERSION}, purpose is not required.
-     *
-     * @hide
      */
     // Following pattern that most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -547,8 +511,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Specifies the minimum target SDK version for which a general purpose should be provided.
      * If {@link #NO_TARGET_SDK_VERSION}, general purpose is not required.
-     *
-     * @hide
      */
     // Following pattern that most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -559,8 +521,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Specifies the minimum target SDK version for which a purpose string should be provided.
      * If {@link #NO_TARGET_SDK_VERSION}, purpose string is not required.
-     *
-     * @hide
      */
     // Following pattern that most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -571,8 +531,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * A {@link Map} of valid purposes where the key represents the name of the purpose and value
      * represents the {@link ValidPurposeInfo} metadata associated with the purpose.
-     *
-     * @hide
      */
     // Following pattern that most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -583,8 +541,6 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     /**
      * Specifies the set of valid general purposes for this permission. Only applies when app's
      * target version is greater than or equal to {@link #requiresGeneralPurposeTargetSdkVersion}.
-     *
-     * @hide
      */
     // Following pattern that most other fields in this class are also mutable.
     @SuppressLint("MutableBareField")
@@ -593,7 +549,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
     public @NonNull Map<String, ValidGeneralPurposeInfo> validGeneralPurposes =
             Collections.emptyMap();
 
-    /** @hide */
+    @Hide
     public static int fixProtectionLevel(int level) {
         if (level == PROTECTION_SIGNATURE_OR_SYSTEM) {
             level = PROTECTION_SIGNATURE | PROTECTION_FLAG_PRIVILEGED;
@@ -607,7 +563,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
         return level;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static @NonNull String protectionToString(int level) {
         final StringBuilder protLevel = new StringBuilder();
@@ -700,7 +656,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
         return protLevel.toString();
     }
 
-    /** @hide */
+    @Hide
     public static @NonNull String flagsToString(@Flags int flags) {
         StringBuilder sb = new StringBuilder("[");
         while (flags != 0) {
@@ -737,9 +693,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
         return sb.append("]").toString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public PermissionInfo(@Nullable String backgroundPermission) {
         this.backgroundPermission = backgroundPermission;
     }
@@ -844,7 +798,7 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
         dest.writeInt(requiresPurposeStringTargetSdkVersion);
     }
 
-    /** @hide */
+    @Hide
     public int calculateFootprint() {
         int size = name.length();
         if (nonLocalizedLabel != null) {
@@ -856,32 +810,32 @@ public class PermissionInfo extends PackageItemInfo implements Parcelable {
         return size;
     }
 
-    /** @hide */
+    @Hide
     public boolean isHardRestricted() {
         return (flags & PermissionInfo.FLAG_HARD_RESTRICTED) != 0;
     }
 
-    /** @hide */
+    @Hide
     public boolean isSoftRestricted() {
         return (flags & PermissionInfo.FLAG_SOFT_RESTRICTED) != 0;
     }
 
-    /** @hide */
+    @Hide
     public boolean isRestricted() {
         return isHardRestricted() || isSoftRestricted();
     }
 
-    /** @hide */
+    @Hide
     public boolean isAllowedInPrivateComputeCore() {
         return (flags & PermissionInfo.FLAG_ALLOWED_IN_PRIVATE_COMPUTE_CORE) != 0;
     }
 
-    /** @hide */
+    @Hide
     public boolean isAppOp() {
         return (protectionLevel & PermissionInfo.PROTECTION_FLAG_APPOP) != 0;
     }
 
-    /** @hide */
+    @Hide
     public boolean isRuntime() {
         return getProtection() == PROTECTION_DANGEROUS;
     }

@@ -42,6 +42,7 @@ import static android.view.WindowManager.transitTypeToString;
 
 import android.annotation.AnimRes;
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -54,9 +55,11 @@ import android.os.BinderProxy;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
+import android.window.sharedsurface.SharedSurfaceProviderInfo;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -66,15 +69,16 @@ import java.util.Objects;
 
 /**
  * Used to communicate information about what is changing during a transition to a TransitionPlayer.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public final class TransitionInfo implements Parcelable {
     private static final String TAG = "TransitionInfo";
 
     /**
      * Modes are only a sub-set of all the transit-types since they are per-container
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = { "TRANSIT_" }, value = {
             TRANSIT_NONE,
@@ -175,11 +179,14 @@ public final class TransitionInfo implements Parcelable {
     /** This change represents that the task has changes always on top state. */
     public static final int FLAG_ALWAYS_ON_TOP = 1 << 24;
 
-    /** This change represents that the task has changes always on top state. */
+    /** This change represents that the task has changed interactivity state. */
     public static final int FLAG_CHANGED_INTERACTIVE = 1 << 25;
 
+    /** The container is not visible throughout this transition. */
+    public static final int FLAG_INVISIBLE = 1 << 26;
+
     /** The first unused bit. This can be used by remotes to attach custom flags to this change. */
-    public static final int FLAG_FIRST_CUSTOM = 1 << 26;
+    public static final int FLAG_FIRST_CUSTOM = 1 << 27;
 
     /** The change belongs to a window that won't contain activities. */
     public static final int FLAGS_IS_NON_APP_WINDOW =
@@ -188,7 +195,7 @@ public final class TransitionInfo implements Parcelable {
     /** The change will not participate in the animation. */
     public static final int FLAGS_IS_OCCLUDED_NO_ANIMATION = FLAG_IS_OCCLUDED | FLAG_NO_ANIMATION;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"FLAG_"}, flag = true, value = {
             FLAG_NONE,
@@ -217,7 +224,8 @@ public final class TransitionInfo implements Parcelable {
             FLAG_IS_TASK_DISPLAY_AREA,
             FLAG_ALWAYS_ON_TOP,
             FLAG_CHANGED_INTERACTIVE,
-            FLAG_FIRST_CUSTOM
+            FLAG_INVISIBLE,
+            FLAG_FIRST_CUSTOM,
     })
     public @interface ChangeFlags {}
 
@@ -230,7 +238,7 @@ public final class TransitionInfo implements Parcelable {
     /** This is only a BEST-EFFORT id used for log correlation. DO NOT USE for any real work! */
     private int mDebugId = -1;
 
-    /** @hide */
+    @Hide
     public TransitionInfo(@TransitionType int type, @TransitionFlags int flags) {
         mType = type;
         mFlags = flags;
@@ -245,7 +253,7 @@ public final class TransitionInfo implements Parcelable {
         mTrack = in.readInt();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mType);
@@ -270,7 +278,7 @@ public final class TransitionInfo implements Parcelable {
                 }
             };
 
-    /** @hide */
+    @Hide
     @Override
     public int describeContents() {
         return 0;
@@ -440,8 +448,8 @@ public final class TransitionInfo implements Parcelable {
 
     /**
      * Returns a string representation of this transition info.
-     * @hide
      */
+    @Hide
     public String toString(@NonNull String prefix) {
         final boolean shouldPrettyPrint = !prefix.isEmpty() && !mChanges.isEmpty();
         final String innerPrefix = shouldPrettyPrint ? prefix + "    " : "";
@@ -559,6 +567,9 @@ public final class TransitionInfo implements Parcelable {
         if ((flags & FLAG_CHANGED_INTERACTIVE) != 0) {
             sb.append(sb.length() == 0 ? "" : "|").append("FLAG_CHANGED_INTERACTIVE");
         }
+        if ((flags & FLAG_INVISIBLE) != 0) {
+            sb.append(sb.length() == 0 ? "" : "|").append("FLAG_INVISIBLE");
+        }
         return sb.toString();
     }
 
@@ -625,9 +636,9 @@ public final class TransitionInfo implements Parcelable {
         for (int i = mChanges.size() - 1; i >= 0; --i) {
             final Change c = mChanges.get(i);
             c.getLeash().release();
-            if (c.mTopCompatActivityLeash != null) {
-                c.mTopCompatActivityLeash.release();
-                c.mTopCompatActivityLeash = null;
+            if (c.mTopActivityCompatInfo != null && c.mTopActivityCompatInfo.getLeash() != null) {
+                c.mTopActivityCompatInfo.getLeash().release();
+                c.mTopActivityCompatInfo = null;
             }
         }
     }
@@ -673,6 +684,7 @@ public final class TransitionInfo implements Parcelable {
 
 
     /** Represents the change a WindowContainer undergoes during a transition */
+    @RavenwoodKeepWholeClass
     public static final class Change implements Parcelable {
         private final WindowContainerToken mContainer;
         private WindowContainerToken mParent;
@@ -705,7 +717,7 @@ public final class TransitionInfo implements Parcelable {
          * app compat treatment (e.g. Letterboxing in Shell)
          */
         @Nullable
-        private SurfaceControl mTopCompatActivityLeash = null;
+        private TopActivityCompatInfo mTopActivityCompatInfo = null;
         private AnimationOptions mAnimationOptions = null;
         private IBinder mTaskFragmentToken = null;
 
@@ -738,7 +750,7 @@ public final class TransitionInfo implements Parcelable {
             mSnapshot = in.readTypedObject(SurfaceControl.CREATOR);
             mSnapshotLuma = in.readFloat();
             mActivityTransitionInfo = in.readTypedObject(ActivityTransitionInfo.CREATOR);
-            mTopCompatActivityLeash = in.readTypedObject(SurfaceControl.CREATOR);
+            mTopActivityCompatInfo = in.readTypedObject(TopActivityCompatInfo.CREATOR);
             mAnimationOptions = in.readTypedObject(AnimationOptions.CREATOR);
             mTaskFragmentToken = in.readStrongBinder();
         }
@@ -767,7 +779,9 @@ public final class TransitionInfo implements Parcelable {
             if (mActivityTransitionInfo != null) {
                 out.mActivityTransitionInfo = new ActivityTransitionInfo(mActivityTransitionInfo);
             }
-            out.mTopCompatActivityLeash = mTopCompatActivityLeash;
+            if (mTopActivityCompatInfo != null) {
+                out.mTopActivityCompatInfo = new TopActivityCompatInfo(mTopActivityCompatInfo);
+            }
             out.mAnimationOptions = mAnimationOptions;
             out.mTaskFragmentToken = mTaskFragmentToken;
             return out;
@@ -878,10 +892,11 @@ public final class TransitionInfo implements Parcelable {
         }
 
         /**
-         * Sets the app compat activity-specific leash.
+         * Sets the app compat top activity information.
          */
-        public void setTopCompatActivityLeash(@Nullable SurfaceControl topCompatActivityLeash) {
-            mTopCompatActivityLeash = topCompatActivityLeash;
+        public void setTopActivityCompatInfo(
+                @Nullable TopActivityCompatInfo topActivityCompatInfo) {
+            mTopActivityCompatInfo = topActivityCompatInfo;
         }
 
         /**
@@ -935,8 +950,19 @@ public final class TransitionInfo implements Parcelable {
             return mFlags;
         }
 
-        /** Whether this change contains any of the given change flags. */
+        /**
+         * Whether this change contains at least one of the given change flags.
+         *
+         * @deprecated Use {@link #hasAnyFlag(int)} which is clearer about the check being done,
+         * or {@link #hasAllFlags(int)}, which requires all of the flags.
+         */
+        @Deprecated
         public boolean hasFlags(@ChangeFlags int flags) {
+            return (mFlags & flags) != 0;
+        }
+
+        /** Whether this change contains at least one of the given change flags. */
+        public boolean hasAnyFlag(@ChangeFlags int flags) {
             return (mFlags & flags) != 0;
         }
 
@@ -1056,12 +1082,23 @@ public final class TransitionInfo implements Parcelable {
         }
 
         /**
-         * @return the app compat activity-specific leash, or {@code null} if this container is
-         * not a Task.
+         * @return the app compat top activity information, or {@code null} if this container is
+         * not a Task with a top letterboxed activity.
          */
         @Nullable
+        public TopActivityCompatInfo getTopActivityCompatInfo() {
+            return mTopActivityCompatInfo;
+        }
+
+        /**
+         * @return the app compat activity-specific leash, or {@code null} if this container is
+         * not a Task.
+         * @deprecated Use {@link #getTopActivityCompatInfo()} instead.
+         */
+        @Deprecated
+        @Nullable
         public SurfaceControl getTopCompatActivityLeash() {
-            return mTopCompatActivityLeash;
+            return mTopActivityCompatInfo != null ? mTopActivityCompatInfo.getLeash() : null;
         }
 
         /**
@@ -1089,7 +1126,7 @@ public final class TransitionInfo implements Parcelable {
             return mTaskFragmentToken;
         }
 
-        /** @hide */
+        @Hide
         @Override
         public void writeToParcel(@NonNull Parcel dest, int flags) {
             dest.writeTypedObject(mContainer, flags);
@@ -1114,7 +1151,7 @@ public final class TransitionInfo implements Parcelable {
             dest.writeTypedObject(mSnapshot, flags);
             dest.writeFloat(mSnapshotLuma);
             dest.writeTypedObject(mActivityTransitionInfo, flags);
-            dest.writeTypedObject(mTopCompatActivityLeash, flags);
+            dest.writeTypedObject(mTopActivityCompatInfo, flags);
             dest.writeTypedObject(mAnimationOptions, flags);
             dest.writeStrongBinder(mTaskFragmentToken);
         }
@@ -1133,7 +1170,7 @@ public final class TransitionInfo implements Parcelable {
                     }
                 };
 
-        /** @hide */
+        @Hide
         @Override
         public int describeContents() {
             return 0;
@@ -1189,8 +1226,8 @@ public final class TransitionInfo implements Parcelable {
             if (mActivityTransitionInfo != null) {
                 sb.append(" activity=").append(mActivityTransitionInfo);
             }
-            if (mTopCompatActivityLeash != null) {
-                sb.append(" topCompatActivityLeash=").append(mTopCompatActivityLeash);
+            if (mTopActivityCompatInfo != null) {
+                sb.append(" topActivityCompatInfo=").append(mTopActivityCompatInfo);
             }
             if (mTaskInfo != null) {
                 sb.append(" taskParent=");
@@ -1213,6 +1250,7 @@ public final class TransitionInfo implements Parcelable {
 
     /** Represents animation options during a transition */
     @SuppressWarnings("UserHandleName")
+    @RavenwoodKeepWholeClass
     public static final class AnimationOptions implements Parcelable {
 
         /**
@@ -1238,6 +1276,7 @@ public final class TransitionInfo implements Parcelable {
         private CustomActivityTransition mCustomActivityOpenTransition;
         private CustomActivityTransition mCustomActivityCloseTransition;
         private int mUserId;
+        private SharedSurfaceProviderInfo mSharedSurfaceProviderInfo;
 
         private AnimationOptions(int type) {
             mType = type;
@@ -1256,6 +1295,7 @@ public final class TransitionInfo implements Parcelable {
             mCustomActivityOpenTransition = in.readTypedObject(CustomActivityTransition.CREATOR);
             mCustomActivityCloseTransition = in.readTypedObject(CustomActivityTransition.CREATOR);
             mUserId = in.readInt();
+            mSharedSurfaceProviderInfo = in.readTypedObject(SharedSurfaceProviderInfo.CREATOR);
         }
 
         /** Make basic customized animation for a package */
@@ -1295,6 +1335,10 @@ public final class TransitionInfo implements Parcelable {
                 }
             }
             customTransition.addCustomActivityTransition(enterResId, exitResId, backgroundColor);
+        }
+
+        public void setSharedAnimationProvider(@NonNull SharedSurfaceProviderInfo provider) {
+            mSharedSurfaceProviderInfo = provider;
         }
 
         /**
@@ -1419,6 +1463,12 @@ public final class TransitionInfo implements Parcelable {
             return open ? mCustomActivityOpenTransition : mCustomActivityCloseTransition;
         }
 
+        /** Return shared surface animation provider if existed. */
+        @Nullable
+        public SharedSurfaceProviderInfo getSharedSurfaceProviderInfo() {
+            return mSharedSurfaceProviderInfo;
+        }
+
         @Override
         public void writeToParcel(@NonNull Parcel dest, int flags) {
             dest.writeInt(mType);
@@ -1433,6 +1483,7 @@ public final class TransitionInfo implements Parcelable {
             dest.writeTypedObject(mCustomActivityOpenTransition, flags);
             dest.writeTypedObject(mCustomActivityCloseTransition, flags);
             dest.writeInt(mUserId);
+            dest.writeTypedObject(mSharedSurfaceProviderInfo, flags);
         }
 
         @NonNull
@@ -1449,7 +1500,7 @@ public final class TransitionInfo implements Parcelable {
                     }
                 };
 
-        /** @hide */
+        @Hide
         @Override
         public int describeContents() {
             return 0;
@@ -1566,6 +1617,7 @@ public final class TransitionInfo implements Parcelable {
      * part of the screen, the root-leash will only be in that part of the screen. In these cases,
      * it's relative position (from the screen) is stored in {@link Root#getOffset}.
      */
+    @RavenwoodKeepWholeClass
     public static final class Root implements Parcelable {
         private final int mDisplayId;
         private final SurfaceControl mLeash;
@@ -1607,7 +1659,7 @@ public final class TransitionInfo implements Parcelable {
             return mOffset;
         }
 
-        /** @hide */
+        @Hide
         @Override
         public void writeToParcel(@NonNull Parcel dest, int flags) {
             dest.writeInt(mDisplayId);
@@ -1629,7 +1681,7 @@ public final class TransitionInfo implements Parcelable {
                     }
                 };
 
-        /** @hide */
+        @Hide
         @Override
         public int describeContents() {
             return 0;

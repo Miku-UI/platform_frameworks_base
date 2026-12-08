@@ -21,6 +21,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.android.settingslib.datastore.Permissions
+import com.android.settingslib.datastore.ApiContext
 import com.android.settingslib.metadata.PersistentPreference
 import com.android.settingslib.metadata.PreferenceAvailabilityProvider
 import com.android.settingslib.metadata.PreferenceRestrictionProvider
@@ -53,9 +54,12 @@ class GraphTestUtilsTest {
             )
         )
         GraphTestUtils.setRegistryFactories(screen)
-        val factory = PreferenceScreenRegistry.preferenceScreenMetadataFactories?.get("test_screen")
-        assertThat(factory).isNotNull()
-        assertThat(factory?.create(context)).isEqualTo(screen)
+        val apiFactory = PreferenceScreenRegistry.apiPreferenceScreenFactories?.get("test_screen")
+        val uiFactory = PreferenceScreenRegistry.uiPreferenceScreenFactories?.get("test_screen")
+        assertThat(apiFactory).isNotNull()
+        assertThat(apiFactory?.create(context)).isEqualTo(screen)
+        assertThat(uiFactory).isNotNull()
+        assertThat(uiFactory?.create(context)).isEqualTo(screen)
     }
 
     @Test
@@ -283,25 +287,6 @@ class GraphTestUtilsTest {
     }
 
     @Test
-    fun createPersistentPreference_WithThrowsError_throwsErrorWhenConfigured() {
-        val preference = GraphTestUtils.createPersistentPreference<Boolean>(
-            GraphTestUtils.PersistentPreferenceConfig(
-                GraphTestUtils.PreferenceConfig(
-                    key = "test_key",
-                    purpose = R.string.preference_purpose,
-                ),
-                throwsError = true
-            )
-        )
-
-        @Suppress("UNCHECKED_CAST")
-        val persistentPreference = preference as PersistentPreference<Boolean>
-        assertThrows(IllegalStateException::class.java) {
-            persistentPreference.getWritePermit(context, 0, 0)
-        }
-    }
-
-    @Test
     fun createIntRangePreference_createsPreferenceWithCorrectValues() {
         val preference = GraphTestUtils.createIntRangePreference(
             "test_key",
@@ -326,6 +311,14 @@ class GraphTestUtilsTest {
         storage.setValue("preference_key", String::class.javaObjectType, "new_value")
         assertThat(storage.getValue("preference_key", String::class.javaObjectType))
             .isEqualTo("new_value")
+    }
+
+    @Test
+    fun createStorage_withThrowsError_throwsExceptionOnSetValue() {
+        val storage = GraphTestUtils.createStorage("initial_value", "preference_key", throwsError = true)
+        assertThrows(java.lang.RuntimeException::class.java) {
+            storage.setValue("preference_key", String::class.javaObjectType, "new_value")
+        }
     }
 
     @Test
@@ -455,5 +448,20 @@ class GraphTestUtilsTest {
             )
         )
         assertThat(persistentPreference.isUiOnlyPreference(context)).isTrue()
+    }
+    @Test
+    fun setRegistryApiContextGenerator_setsGeneratorCorrectly() {
+        val generator: (Context) -> ApiContext = { ctx -> GraphTestUtils.MockApiContext(ctx) }
+        GraphTestUtils.setRegistryApiContextGenerator(generator)
+        assertThat(PreferenceScreenRegistry.apiContextGenerator).isEqualTo(generator)
+    }
+
+    @Test
+    fun createApiFirstScreenWithWrapper_createsScreenWithCorrectKeyAndPreferences() {
+        val screen = GraphTestUtils.createApiFirstScreenWithWrapper("screen_key", R.string.preference_purpose, "pref1", "pref2")
+        assertThat(screen.key).isEqualTo("screen_key")
+        assertThat(screen.preferences).hasSize(2)
+        assertThat(screen.preferences[0].key).isEqualTo("pref1")
+        assertThat(screen.preferences[1].key).isEqualTo("pref2")
     }
 }

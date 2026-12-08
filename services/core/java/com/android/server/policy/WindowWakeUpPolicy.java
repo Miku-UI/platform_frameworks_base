@@ -25,7 +25,6 @@ import static android.os.PowerManager.WAKE_REASON_WAKE_MOTION;
 import static android.view.KeyEvent.KEYCODE_POWER;
 
 import static com.android.server.policy.Flags.supportInputWakeupDelegate;
-import static com.android.server.power.feature.flags.Flags.perDisplayWakeByTouch;
 
 import android.annotation.Nullable;
 import android.content.Context;
@@ -94,18 +93,11 @@ class WindowWakeUpPolicy {
                         displayId, eventTime, keyCode, isDown, keyEventFlags)) {
             return true;
         }
-        if (perDisplayWakeByTouch()) {
-            wakeUp(
-                    displayId,
-                    eventTime,
-                    keyCode == KEYCODE_POWER ? WAKE_REASON_POWER_BUTTON : WAKE_REASON_WAKE_KEY,
-                    keyCode == KEYCODE_POWER ? "POWER" : "KEY");
-        } else {
-            wakeUp(
-                    eventTime,
-                    keyCode == KEYCODE_POWER ? WAKE_REASON_POWER_BUTTON : WAKE_REASON_WAKE_KEY,
-                    keyCode == KEYCODE_POWER ? "POWER" : "KEY");
-        }
+        wakeUp(
+                displayId,
+                eventTime,
+                keyCode == KEYCODE_POWER ? WAKE_REASON_POWER_BUTTON : WAKE_REASON_WAKE_KEY,
+                keyCode == KEYCODE_POWER ? "POWER" : "KEY");
         return true;
     }
 
@@ -129,11 +121,7 @@ class WindowWakeUpPolicy {
                         displayId, eventTime, source, isDown, deviceGoingToSleep)) {
             return true;
         }
-        if (perDisplayWakeByTouch()) {
-            wakeUp(displayId, eventTime, WAKE_REASON_WAKE_MOTION, "MOTION");
-        } else {
-            wakeUp(eventTime, WAKE_REASON_WAKE_MOTION, "MOTION");
-        }
+        wakeUp(displayId, eventTime, WAKE_REASON_WAKE_MOTION, "MOTION");
         return true;
     }
 
@@ -205,8 +193,7 @@ class WindowWakeUpPolicy {
                 displayId == Display.INVALID_DISPLAY ? Display.DEFAULT_DISPLAY : displayId;
         // When there is a request to wakeup a default display, we would want to wakeup the displays
         // in the default and the adjacent groups
-        if (com.android.server.display.feature.flags.Flags.separateTimeouts()
-                && displayIdToWake == Display.DEFAULT_DISPLAY) {
+        if (displayIdToWake == Display.DEFAULT_DISPLAY) {
             wakeUp(wakeTime, reason, details);
             return;
         }

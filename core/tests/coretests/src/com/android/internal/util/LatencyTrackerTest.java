@@ -25,7 +25,6 @@ import static com.android.internal.util.LatencyTracker.STATSD_ACTION;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
-import android.platform.test.annotations.DisabledOnRavenwood;
 import android.provider.DeviceConfig;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -50,7 +49,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 @RunWith(AndroidJUnit4.class)
-@DisabledOnRavenwood(blockedBy = DeviceConfig.class)
 public class LatencyTrackerTest {
 
     private static final String ENUM_NAME_PREFIX = "UIACTION_LATENCY_REPORTED__ACTION__";
@@ -72,7 +70,9 @@ public class LatencyTrackerTest {
 
     @After
     public void tearDown() throws Exception {
-        mLatencyTracker.stopListeningForLatencyTrackerConfigChanges();
+        if (mLatencyTracker != null) {
+            mLatencyTracker.stopListeningForLatencyTrackerConfigChanges();
+        }
         DeviceConfig.setProperties(
                 new DeviceConfig.Properties.Builder(NAMESPACE_LATENCY_TRACKER).build());
         DeviceConfig.setSyncDisabledMode(mInitialSyncDisabledMode);
@@ -239,6 +239,31 @@ public class LatencyTrackerTest {
         mLatencyTracker.onActionStart(action);
         mLatencyTracker.onActionEnd(action);
         assertThat(mLatencyTracker.getEventsWrittenToFrameworkStats(action)).isEmpty();
+    }
+
+    @Test
+    public void testShouldSample_debuggable() throws Exception {
+        // If the build is debuggable, verify that sampling_interval is ignored and it always logs.
+        org.junit.Assume.assumeTrue(android.os.Build.IS_DEBUGGABLE);
+
+        int action = LatencyTracker.ACTION_SHOW_VOICE_INTERACTION;
+        Map<String, String> deviceConfigProperties = new HashMap<>();
+        deviceConfigProperties.put("action_show_voice_interaction_enable", "true");
+        deviceConfigProperties.put(
+                "action_show_voice_interaction_sample_interval",
+                "100"); // 1% sampling
+        deviceConfigProperties.put("action_show_voice_interaction_trace_threshold", "-1");
+        DeviceConfig.setProperties(
+                new DeviceConfig.Properties(NAMESPACE_LATENCY_TRACKER,
+                        deviceConfigProperties));
+        mLatencyTracker.waitForMatchingActionProperties(
+                new ActionProperties(action, true /* enabled */, 100 /* samplingInterval */,
+                        -1 /* traceThreshold */));
+
+        for (int i = 0; i < 100; i++) {
+            mLatencyTracker.logAction(action, 1234);
+        }
+        assertThat(mLatencyTracker.getEventsWrittenToFrameworkStats(action)).hasSize(100);
     }
 
     @Test

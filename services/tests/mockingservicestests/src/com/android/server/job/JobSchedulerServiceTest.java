@@ -16,28 +16,7 @@
 
 package com.android.server.job;
 
-import static android.app.job.Flags.FLAG_HANDLE_ABANDONED_JOBS;
 import static android.app.usage.UsageStatsManager.REASON_MAIN_TIMEOUT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static android.net.Uri.fromParts;
 import static android.text.format.DateUtils.DAY_IN_MILLIS;
 import static android.text.format.DateUtils.HOUR_IN_MILLIS;
@@ -50,9 +29,33 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spy;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
-import static com.android.server.job.Flags.FLAG_BATCH_ACTIVE_BUCKET_JOBS;
+import static com.android.internal.FrameworksBaseInternedDataOuterClass.FrameworksBaseInternedData.ANDROID_JOB_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_NAME_IID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_DURATIONS_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_REASONS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static com.android.server.job.Flags.FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK;
 import static com.android.server.job.Flags.FLAG_ENFORCE_PROXIED_JOBS_LIMIT;
+import static com.android.server.job.Flags.FLAG_WEAR_CHARGING_BATCH_DELAY;
 import static com.android.server.job.JobSchedulerService.ACTIVE_INDEX;
 import static com.android.server.job.JobSchedulerService.RARE_INDEX;
 import static com.android.server.job.JobSchedulerService.sElapsedRealtimeClock;
@@ -67,6 +70,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,13 +79,16 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.AppGlobals;
+import android.app.AppOpsManager;
 import android.app.IActivityManager;
 import android.app.UiModeManager;
 import android.app.compat.CompatChanges;
@@ -109,9 +116,10 @@ import android.net.NetworkPolicyManager;
 import android.os.BatteryManager;
 import android.os.BatteryManagerInternal;
 import android.os.BatteryManagerInternal.ChargingPolicyChangeListener;
-import android.os.Looper;
+import android.os.HandlerThread;
 import android.os.Parcel;
 import android.os.ParcelDuration;
+import android.os.PermissionEnforcer;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.RemoteException;
@@ -125,7 +133,10 @@ import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
+import android.util.ArraySet;
+import android.util.Slog;
 
+import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.AppStateTracker;
 import com.android.server.AppStateTrackerImpl;
@@ -145,8 +156,10 @@ import com.android.server.usage.AppStandbyInternal;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
+import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
@@ -154,12 +167,18 @@ import org.mockito.Mockito;
 import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
+@SuppressWarnings("GuardedBy")
 public class JobSchedulerServiceTest {
     private static final String SOURCE_PACKAGE = "com.android.frameworks.mockingservicestests";
     private static final String TAG = JobSchedulerServiceTest.class.getSimpleName();
@@ -167,9 +186,18 @@ public class JobSchedulerServiceTest {
     private static final String TEST_NAMESPACE = "JobSchedulerServiceTest";
     private static final int TEST_MAX_JOBS_PER_APP = 5;
     private static final String TEST_PCC_PACKAGE = "com.example.pcc";
+    private static final String TEST_PACKAGE = "com.example.app";
+    private static final int TEST_JOB_ID = 10;
+    private static final int DEFAULT_JOB_ID = 20;
     private static final ComponentName TEST_PCC_COMPONENT =
             new ComponentName(TEST_PCC_PACKAGE, "PccJobService");
     private static final int TEST_MAX_PROXIED_JOBS_PER_APP = 2;
+    private static final long THREAD_JOIN_TIMEOUT_MS = 2000L;
+
+    @ClassRule
+    public static final SetFlagsRule.ClassRule sSetFlagsClassRule = new SetFlagsRule.ClassRule();
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = sSetFlagsClassRule.createSetFlagsRule();
 
     private JobSchedulerService mService;
     private JobStore mJobStore;
@@ -185,18 +213,20 @@ public class JobSchedulerServiceTest {
     private PackageManagerInternal mPackageManagerInternal;
     @Mock
     private IPackageManager mIPackageManager;
-
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+    @Mock
+    private PackageManager mPackageManager;
 
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     private ChargingPolicyChangeListener mChargingPolicyChangeListener;
 
+    private HandlerThread mTestHandlerThread;
+
     private int mSourceUid;
 
-    @Mock
+    // Use RETURNS_SELF to automatically return the mock instance for builder-like fluent methods.
+    @Mock(answer = Answers.RETURNS_SELF)
     private JobPerfettoTracer mMockPerfettoTracer;
 
     private class TestJobSchedulerService extends JobSchedulerService {
@@ -209,6 +239,9 @@ public class JobSchedulerServiceTest {
 
     @Before
     public void setUp() throws Exception {
+        mTestHandlerThread = new HandlerThread("JobSchedulerServiceTestThread");
+        mTestHandlerThread.start();
+
         mMockingSession = mockitoSession()
                 .initMocks(this)
                 .strictness(Strictness.LENIENT)
@@ -217,8 +250,8 @@ public class JobSchedulerServiceTest {
                 .mockStatic(PermissionChecker.class)
                 .mockStatic(ServiceManager.class)
                 .mockStatic(AppGlobals.class)
+                .mockStatic(Slog.class)
                 .startMocking();
-
 
         when(AppGlobals.getPackageManager()).thenReturn(mIPackageManager);
         // Default to not finding the package to keep sourceUid == callingUid (1234)
@@ -229,7 +262,9 @@ public class JobSchedulerServiceTest {
                 .getPackageUid(eq(SOURCE_PACKAGE), anyLong(), anyInt());
 
         // Called in JobSchedulerService constructor.
-        when(mContext.getMainLooper()).thenReturn(Looper.getMainLooper());
+        // Note: A TestLooperManager is not used here because we don't need to manually pump
+        // or assert on messages from the MainLooper. The HandlerThread is purely for isolation.
+        when(mContext.getMainLooper()).thenReturn(mTestHandlerThread.getLooper());
         doReturn(mActivityMangerInternal)
                 .when(() -> LocalServices.getService(ActivityManagerInternal.class));
         doReturn(mock(AppStandbyInternal.class))
@@ -249,6 +284,10 @@ public class JobSchedulerServiceTest {
                 .thenReturn(mock(ConnectivityManager.class));
         when(mContext.getSystemService(NetworkPolicyManager.class))
                 .thenReturn(mock(NetworkPolicyManager.class));
+        when(mContext.getSystemService(Context.PERMISSION_ENFORCER_SERVICE))
+                .thenReturn(new PermissionEnforcer(mContext));
+        when(mContext.getSystemService(PermissionEnforcer.class))
+                .thenReturn(new PermissionEnforcer(mContext));
         // Called in DeviceIdleJobsController constructor.
         doReturn(mock(DeviceIdleInternal.class))
                 .when(() -> LocalServices.getService(DeviceIdleInternal.class));
@@ -259,8 +298,12 @@ public class JobSchedulerServiceTest {
         doReturn(mock(JobSchedulerInternal.class))
                 .when(() -> LocalServices.getService(JobSchedulerInternal.class));
         // Called via IdleController constructor.
-        when(mContext.getPackageManager()).thenReturn(mock(PackageManager.class));
+        when(mContext.getPackageManager()).thenReturn(mPackageManager);
         when(mContext.getResources()).thenReturn(mock(Resources.class));
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mContext)
+                .checkPermission(
+                        eq(android.Manifest.permission.DUMP),
+                        anyInt(), anyInt());
         // Called in QuotaController constructor.
         doReturn(mock(PowerAllowlistInternal.class))
                 .when(() -> LocalServices.getService(PowerAllowlistInternal.class));
@@ -294,10 +337,6 @@ public class JobSchedulerServiceTest {
         mJobStore = JobStore.initAndGetForTesting(mContext, mContext.getFilesDir());
         mService = new TestJobSchedulerService(mContext, TEST_MAX_JOBS_PER_APP, mJobStore,
                 mMockPerfettoTracer);
-        when(mMockPerfettoTracer.startEvent(anyString())).thenReturn(mMockPerfettoTracer);
-        when(mMockPerfettoTracer.addField(anyLong(), anyInt())).thenReturn(mMockPerfettoTracer);
-        when(mMockPerfettoTracer.addField(anyLong(), anyLong())).thenReturn(mMockPerfettoTracer);
-        doNothing().when(mMockPerfettoTracer).emit();
         mService.waitOnAsyncLoadingForTesting();
 
         verify(mBatteryManagerInternal).registerChargingPolicyChangeListener(
@@ -307,15 +346,46 @@ public class JobSchedulerServiceTest {
     }
 
     @After
-    public void tearDown() {
-        if (mService != null) {
-            mService.cancelJobsForUid(TEST_UID, true,
-                    JobParameters.STOP_REASON_UNDEFINED,
-                    JobParameters.INTERNAL_STOP_REASON_UNKNOWN,
-                    "test cleanup");
-        }
-        if (mMockingSession != null) {
-            mMockingSession.finishMocking();
+    public void tearDown() throws Exception {
+        try {
+            try {
+                if (mService != null) {
+                    mService.cancelJobsForUid(TEST_UID, true,
+                            JobParameters.STOP_REASON_UNDEFINED,
+                            JobParameters.INTERNAL_STOP_REASON_UNKNOWN,
+                            "test cleanup");
+                    mService.cancelJobsForUid(Process.myUid(), true,
+                            JobParameters.STOP_REASON_UNDEFINED,
+                            JobParameters.INTERNAL_STOP_REASON_UNKNOWN,
+                            "test cleanup");
+                }
+                if (mJobStore != null) {
+                    mJobStore.waitForWriteToCompleteForTesting(10000);
+                }
+            } finally {
+                if (mJobStore != null) {
+                    mJobStore.shutdownForTesting();
+                }
+            }
+        } finally {
+            try {
+                if (mTestHandlerThread != null) {
+                    mTestHandlerThread.quit();
+                    // join() throws InterruptedException, which will bubble up and fail the test
+                    mTestHandlerThread.join(THREAD_JOIN_TIMEOUT_MS);
+                    if (mTestHandlerThread.isAlive()) {
+                        fail("Failed to join on Looper HandlerThread after "
+                                + THREAD_JOIN_TIMEOUT_MS + "ms");
+                    }
+                }
+            } finally {
+                // finishMocking must happen after joining the handler thread to avoid
+                // races where the handler thread tries to access the Mockito mocks after
+                // they've been torn down.
+                if (mMockingSession != null) {
+                    mMockingSession.finishMocking();
+                }
+            }
         }
     }
 
@@ -1174,7 +1244,6 @@ public class JobSchedulerServiceTest {
      * returns a job with the correct delay for abandoned jobs.
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
     public void testGetRescheduleJobForFailure_abandonedJob() {
         final long nowElapsed = sElapsedRealtimeClock.millis();
         final long initialBackoffMs = MINUTE_IN_MILLIS;
@@ -1251,8 +1320,7 @@ public class JobSchedulerServiceTest {
      * when the number of abandoned jobs is greater than the threshold.
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
-    public void testGetRescheduleJobForFailure_EnableFlagDisableCompatCheckAggressiveBackoff() {
+    public void testGetRescheduleJobForFailure_DisableCompatCheckAggressiveBackoff() {
         // Mock the OVERRIDE_HANDLE_ABANDONED_JOBS compat change overrides.
         when(CompatChanges.isChangeEnabled(
                 eq(JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS), anyInt())).thenReturn(false);
@@ -1269,11 +1337,10 @@ public class JobSchedulerServiceTest {
 
     /**
      * Confirm that {@link JobSchedulerService#shouldUseAggressiveBackoff(int, int)} returns false
-     * always when the compat change is enabled and the flag is enabled.
+     * always when the compat change is enabled.
      */
     @Test
-    @EnableFlags(FLAG_HANDLE_ABANDONED_JOBS)
-    public void testGetRescheduleJobForFailure_EnableFlagEnableCompatCheckAggressiveBackoff() {
+    public void testGetRescheduleJobForFailure_EnableCompatCheckAggressiveBackoff() {
         // Mock the OVERRIDE_HANDLE_ABANDONED_JOBS compat change overrides.
         when(CompatChanges.isChangeEnabled(
                 eq(JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS), anyInt())).thenReturn(true);
@@ -2097,101 +2164,105 @@ public class JobSchedulerServiceTest {
         assertFalse(mService.isBatteryCharging());
     }
 
-    /** Tests that rare job batching works as expected. */
-    @Test
-    public void testConnectivityJobBatching() {
-        mSetFlagsRule.enableFlags(FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK);
-
-        spyOn(mService);
-        doReturn(false).when(mService).evaluateControllerStatesLocked(any());
-        doNothing().when(mService).noteJobsPending(any());
-        doReturn(true).when(mService).isReadyToBeExecutedLocked(any(), anyBoolean());
-        ConnectivityController connectivityController = mService.getConnectivityController();
+    /** Tests that connectivity job batching works as expected. */
+    private Network setupConnectivityTestEnvironment(JobSchedulerService service) {
+        spyOn(service);
+        doReturn(false).when(service).evaluateControllerStatesLocked(any());
+        doNothing().when(service).noteJobsPending(any());
+        doReturn(true).when(service).isReadyToBeExecutedLocked(any(), anyBoolean());
+        ConnectivityController connectivityController = service.getConnectivityController();
         spyOn(connectivityController);
         advanceElapsedClock(24 * HOUR_IN_MILLIS);
 
-        JobSchedulerService.MaybeReadyJobQueueFunctor maybeQueueFunctor =
-                mService.new MaybeReadyJobQueueFunctor();
-        mService.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD.clear();
-        mService.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD
+        service.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD.clear();
+        service.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD
                 .put(NetworkCapabilities.TRANSPORT_CELLULAR, 5);
-        mService.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD
-                .put(NetworkCapabilities.TRANSPORT_WIFI, 2);
-        mService.mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS = HOUR_IN_MILLIS;
+        service.mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS = HOUR_IN_MILLIS;
 
         final Network network = mock(Network.class);
-
-        // Not enough connectivity jobs to run.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         NetworkCapabilities capabilities = new NetworkCapabilities.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                 .build();
         doReturn(capabilities).when(connectivityController).getNetworkCapabilities(network);
         doReturn(false).when(connectivityController).isNetworkInStateForJobRunLocked(any());
+        return network;
+    }
+
+    /** Tests that connectivity job batching works as expected. */
+    @Test
+    @EnableFlags(FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK)
+    public void testConnectivityJobBatching() {
+        final Network network = setupConnectivityTestEnvironment(mService);
+        mService.mConstants.CONN_TRANSPORT_BATCH_THRESHOLD
+                .put(NetworkCapabilities.TRANSPORT_WIFI, 2);
+
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                mService.new MaybeReadyJobQueuePolicyApplier();
+        ConnectivityController connectivityController = mService.getConnectivityController();
+
+        // Not enough connectivity jobs to run.
+        mService.getPendingJobQueue().clear();
+        NetworkCapabilities capabilities = new NetworkCapabilities.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .build();
+        ArraySet<JobStatus> jobs = new ArraySet<>();
         for (int i = 0; i < 4; ++i) {
             JobStatus job = createJobStatus(
                     "testConnectivityJobBatching",
                     createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
             job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
             job.network = network;
-
-            maybeQueueFunctor.accept(job);
-            assertNull(maybeQueueFunctor.mBatches.get(null));
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(network).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
+            jobs.add(job);
+        }
+        maybeQueueFunctor.applyPolicyTo(jobs);
+        for (JobStatus job : jobs) {
             assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
         }
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(0, mService.getPendingJobQueue().size());
 
         // Not enough connectivity jobs to run, but the network is already active
         mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         doReturn(capabilities).when(connectivityController).getNetworkCapabilities(network);
         doReturn(true).when(connectivityController).isNetworkInStateForJobRunLocked(any());
+        ArraySet<JobStatus> jobs2 = new ArraySet<>();
         for (int i = 0; i < 4; ++i) {
             JobStatus job = createJobStatus(
                     "testConnectivityJobBatching",
                     createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
             job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
             job.network = network;
-
-            maybeQueueFunctor.accept(job);
-            assertNull(maybeQueueFunctor.mBatches.get(null));
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(network).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
+            jobs2.add(job);
+        }
+        maybeQueueFunctor.applyPolicyTo(jobs2);
+        for (JobStatus job : jobs2) {
             assertEquals(0, job.getFirstForceBatchedTimeElapsed());
         }
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(4, mService.getPendingJobQueue().size());
 
         // Enough connectivity jobs to run.
         mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         capabilities = new NetworkCapabilities.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .build();
         doReturn(capabilities).when(connectivityController).getNetworkCapabilities(network);
         doReturn(false).when(connectivityController).isNetworkInStateForJobRunLocked(any());
+        ArraySet<JobStatus> jobs3 = new ArraySet<>();
         for (int i = 0; i < 3; ++i) {
             JobStatus job = createJobStatus(
                     "testConnectivityJobBatching",
                     createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
             job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
             job.network = network;
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(network).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
+            jobs3.add(job);
+        }
+        maybeQueueFunctor.applyPolicyTo(jobs3);
+        for (JobStatus job : jobs3) {
             assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
         }
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(3, mService.getPendingJobQueue().size());
 
         // Not enough connectivity jobs to run, but a non-batched job saves the day.
         mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         JobStatus runningJob = createJobStatus(
                 "testConnectivityJobBatching",
                 createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
@@ -2201,51 +2272,43 @@ public class JobSchedulerServiceTest {
                 .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                 .build();
         doReturn(capabilities).when(connectivityController).getNetworkCapabilities(network);
+        ArraySet<JobStatus> jobs4 = new ArraySet<>();
         for (int i = 0; i < 3; ++i) {
             JobStatus job = createJobStatus(
                     "testConnectivityJobBatching",
                     createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
             job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
             job.network = network;
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(network).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
+            jobs4.add(job);
         }
-        maybeQueueFunctor.accept(runningJob);
-        maybeQueueFunctor.postProcessLocked();
+        jobs4.add(runningJob);
+        maybeQueueFunctor.applyPolicyTo(jobs4);
         assertEquals(3, mService.getPendingJobQueue().size());
 
         // Not enough connectivity jobs to run, but an old connectivity job saves the day.
         mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         JobStatus oldConnJob = createJobStatus("testConnectivityJobBatching",
                 createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
         oldConnJob.network = network;
         final long oldBatchTime = sElapsedRealtimeClock.millis()
                 - 2 * mService.mConstants.CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS;
         oldConnJob.setFirstForceBatchedTimeElapsed(oldBatchTime);
+        ArraySet<JobStatus> jobs5 = new ArraySet<>();
         for (int i = 0; i < 2; ++i) {
             JobStatus job = createJobStatus(
                     "testConnectivityJobBatching",
                     createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
             job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
             job.network = network;
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(network).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
+            jobs5.add(job);
         }
-        maybeQueueFunctor.accept(oldConnJob);
+        jobs5.add(oldConnJob);
+        maybeQueueFunctor.applyPolicyTo(jobs5);
         assertEquals(oldBatchTime, oldConnJob.getFirstForceBatchedTimeElapsed());
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(3, mService.getPendingJobQueue().size());
 
         // Transport type doesn't have a set threshold. One job should be the default threshold.
         mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
         capabilities = new NetworkCapabilities.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build();
@@ -2255,187 +2318,187 @@ public class JobSchedulerServiceTest {
                 createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
         job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
         job.network = network;
-        maybeQueueFunctor.accept(job);
-        assertEquals(1, maybeQueueFunctor.mBatches.get(network).size());
-        assertEquals(1, maybeQueueFunctor.runnableJobs.size());
+        maybeQueueFunctor.applyPolicyTo(new ArraySet<>(List.of(job)));
         assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(1, mService.getPendingJobQueue().size());
     }
 
-    /** Tests that active job batching works as expected. */
-    @Test
-    public void testActiveJobBatching_activeBatchingEnabled() {
-        mSetFlagsRule.enableFlags(FLAG_BATCH_ACTIVE_BUCKET_JOBS);
+    private TestJobSchedulerService setUpWearService() throws Exception {
+        PackageManager packageManager = mock(PackageManager.class);
+        when(packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH)).thenReturn(true);
+        when(mContext.getPackageManager()).thenReturn(packageManager);
 
-        spyOn(mService);
-        doReturn(false).when(mService).evaluateControllerStatesLocked(any());
-        doNothing().when(mService).noteJobsPending(any());
-        doReturn(true).when(mService).isReadyToBeExecutedLocked(any(), anyBoolean());
-        advanceElapsedClock(24 * HOUR_IN_MILLIS);
-
-        JobSchedulerService.MaybeReadyJobQueueFunctor maybeQueueFunctor =
-                mService.new MaybeReadyJobQueueFunctor();
-        mService.mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT = 5;
-        mService.mConstants.MAX_CPU_ONLY_JOB_BATCH_DELAY_MS = HOUR_IN_MILLIS;
-
-        // Not enough ACTIVE jobs to run.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        for (int i = 0; i < mService.mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testActiveJobBatching", createJobInfo());
-            job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
-        }
-        maybeQueueFunctor.postProcessLocked();
-        assertEquals(0, mService.getPendingJobQueue().size());
-
-        // Enough ACTIVE jobs to run.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        for (int i = 0; i < mService.mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT; ++i) {
-            JobStatus job = createJobStatus("testActiveJobBatching", createJobInfo());
-            job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
-        }
-        maybeQueueFunctor.postProcessLocked();
-        assertEquals(5, mService.getPendingJobQueue().size());
-
-        // Not enough ACTIVE jobs to run, but a non-batched job saves the day.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        JobStatus expeditedJob = createJobStatus("testActiveJobBatching",
-                createJobInfo().setExpedited(true));
-        spyOn(expeditedJob);
-        when(expeditedJob.shouldTreatAsExpeditedJob()).thenReturn(true);
-        expeditedJob.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
-        for (int i = 0; i < mService.mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testActiveJobBatching", createJobInfo());
-            job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
-        }
-        maybeQueueFunctor.accept(expeditedJob);
-        maybeQueueFunctor.postProcessLocked();
-        assertEquals(3, mService.getPendingJobQueue().size());
-
-        // Not enough ACTIVE jobs to run, but an old ACTIVE job saves the day.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        JobStatus oldActiveJob = createJobStatus("testActiveJobBatching", createJobInfo());
-        oldActiveJob.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
-        final long oldBatchTime = sElapsedRealtimeClock.millis()
-                - 2 * mService.mConstants.MAX_CPU_ONLY_JOB_BATCH_DELAY_MS;
-        oldActiveJob.setFirstForceBatchedTimeElapsed(oldBatchTime);
-        for (int i = 0; i < mService.mConstants.MIN_READY_CPU_ONLY_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testActiveJobBatching", createJobInfo());
-            job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
-        }
-        maybeQueueFunctor.accept(oldActiveJob);
-        assertEquals(oldBatchTime, oldActiveJob.getFirstForceBatchedTimeElapsed());
-        maybeQueueFunctor.postProcessLocked();
-        assertEquals(3, mService.getPendingJobQueue().size());
+        TestJobSchedulerService wearService = new TestJobSchedulerService(mContext,
+                TEST_MAX_JOBS_PER_APP, mJobStore, mMockPerfettoTracer);
+        wearService.waitOnAsyncLoadingForTesting();
+        return wearService;
     }
 
-    /** Tests that rare job batching works as expected. */
+    /**
+     * Tests that Wear charging batch delay scenario works for connectivity jobs on stable power.
+     */
     @Test
-    public void testRareJobBatching() {
+    @EnableFlags({FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK, FLAG_WEAR_CHARGING_BATCH_DELAY})
+    public void testWearChargingBatchDelay_connectivity_stablePower_delayExpired()
+            throws Exception {
+        TestJobSchedulerService wearService = setUpWearService();
+        final Network network = setupConnectivityTestEnvironment(wearService);
+        JobSchedulerService.WearMaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                wearService.new WearMaybeReadyJobQueuePolicyApplier();
+
+        // Watch is charging and battery is not low (stable power).
+        // The delay threshold should be WEAR_CHARGING_JOB_BATCH_DELAY_MS (5 minutes).
+        doReturn(true).when(wearService).isBatteryCharging();
+        doReturn(true).when(wearService).isBatteryNotLow();
+        JobStatus job = createJobStatus(
+                "testWearChargingBatchDelay_connectivity_stablePower_delayExpired",
+                createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
+        job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
+        job.network = network;
+
+        // Set the batch time to 6 minutes ago (expired under 5 mins Wear threshold).
+        final long batchTime = sElapsedRealtimeClock.millis() - (6 * MINUTE_IN_MILLIS);
+        job.setFirstForceBatchedTimeElapsed(batchTime);
+
+        maybeQueueFunctor.applyPolicyTo(new ArraySet<>(List.of(job)));
+        // Since the delay expired (6 mins > 5 mins threshold), it should have run.
+        assertEquals(1, wearService.getPendingJobQueue().size());
+    }
+
+    /**
+     * Tests that Wear charging batch delay does not apply for connectivity jobs if not charging.
+     */
+    @Test
+    @EnableFlags({FLAG_BATCH_CONNECTIVITY_JOBS_PER_NETWORK, FLAG_WEAR_CHARGING_BATCH_DELAY})
+    public void testWearChargingBatchDelay_connectivity_notCharging_delayNotExpired()
+            throws Exception {
+        TestJobSchedulerService wearService = setUpWearService();
+        final Network network = setupConnectivityTestEnvironment(wearService);
+        JobSchedulerService.WearMaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                wearService.new WearMaybeReadyJobQueuePolicyApplier();
+
+        // Watch is NOT charging.
+        // The delay threshold should revert to CONN_MAX_CONNECTIVITY_JOB_BATCH_DELAY_MS (1 hour).
+        doReturn(false).when(wearService).isBatteryCharging();
+        JobStatus job = createJobStatus(
+                "testWearChargingBatchDelay_connectivity_notCharging_delayNotExpired",
+                createJobInfo().setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY));
+        job.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
+        job.network = network;
+
+        // Set the batch time to 6 minutes ago (not expired under 1 hour threshold).
+        final long batchTime = sElapsedRealtimeClock.millis() - (6 * MINUTE_IN_MILLIS);
+        job.setFirstForceBatchedTimeElapsed(batchTime);
+
+        maybeQueueFunctor.applyPolicyTo(new ArraySet<>(List.of(job)));
+        // Since the delay did not expire (6 mins < 1 hour threshold), it should NOT run.
+        assertEquals(0, wearService.getPendingJobQueue().size());
+    }
+
+    private JobSchedulerService.MaybeReadyJobQueuePolicyApplier setupRareJobBatchingTest() {
         spyOn(mService);
         doReturn(false).when(mService).evaluateControllerStatesLocked(any());
         doNothing().when(mService).noteJobsPending(any());
         doReturn(true).when(mService).isReadyToBeExecutedLocked(any(), anyBoolean());
         advanceElapsedClock(24 * HOUR_IN_MILLIS);
 
-        JobSchedulerService.MaybeReadyJobQueueFunctor maybeQueueFunctor =
-                mService.new MaybeReadyJobQueueFunctor();
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                mService.new MaybeReadyJobQueuePolicyApplier();
         mService.mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT = 5;
         mService.mConstants.MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS = HOUR_IN_MILLIS;
 
-        // Not enough RARE jobs to run.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
+        return maybeQueueFunctor;
+    }
+
+    /** Tests that rare job batching holds jobs back when not enough are ready. */
+    @Test
+    public void testRareJobBatching_notEnoughJobs() {
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                setupRareJobBatchingTest();
+
+        ArraySet<JobStatus> rareJobs = new ArraySet<>();
         for (int i = 0; i < mService.mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testRareJobBatching", createJobInfo());
+            JobStatus job = createJobStatus("testRareJobBatching_notEnoughJobs", createJobInfo());
             job.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
+            rareJobs.add(job);
+        }
+        maybeQueueFunctor.applyPolicyTo(rareJobs);
+        for (JobStatus job : rareJobs) {
             assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
         }
-        maybeQueueFunctor.postProcessLocked();
+
         assertEquals(0, mService.getPendingJobQueue().size());
+    }
 
-        // Enough RARE jobs to run.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
+    /** Tests that rare job batching releases jobs when enough are ready. */
+    @Test
+    public void testRareJobBatching_enoughJobs() {
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                setupRareJobBatchingTest();
+
+        ArraySet<JobStatus> rareJobs = new ArraySet<>();
         for (int i = 0; i < mService.mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT; ++i) {
-            JobStatus job = createJobStatus("testRareJobBatching", createJobInfo());
+            JobStatus job = createJobStatus("testRareJobBatching_enoughJobs", createJobInfo());
             job.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
+            rareJobs.add(job);
+        }
+        maybeQueueFunctor.applyPolicyTo(rareJobs);
+        for (JobStatus job : rareJobs) {
             assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
         }
-        maybeQueueFunctor.postProcessLocked();
+
         assertEquals(5, mService.getPendingJobQueue().size());
+    }
+
+    /**
+     * Tests that rare job batching works as expected.
+     */
+    @Test
+    public void testRareJobBatching_activeJobSavesTheDay_activeBatchingDisabled() {
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                setupRareJobBatchingTest();
 
         // Not enough RARE jobs to run, but a non-batched job saves the day.
-        mSetFlagsRule.disableFlags(FLAG_BATCH_ACTIVE_BUCKET_JOBS);
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        JobStatus activeJob = createJobStatus("testRareJobBatching", createJobInfo());
+        JobStatus activeJob = createJobStatus("testRareJobBatching_activeJobSavesTheDay",
+                createJobInfo());
         activeJob.setStandbyBucket(ACTIVE_INDEX, UsageStatsManager.REASON_MAIN_USAGE);
+        ArraySet<JobStatus> rareJobs = new ArraySet<>();
         for (int i = 0; i < mService.mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testRareJobBatching", createJobInfo());
+            JobStatus job = createJobStatus("testRareJobBatching_activeJobSavesTheDay",
+                    createJobInfo());
             job.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
+            rareJobs.add(job);
         }
-        maybeQueueFunctor.accept(activeJob);
-        maybeQueueFunctor.postProcessLocked();
+        rareJobs.add(activeJob);
+        maybeQueueFunctor.applyPolicyTo(rareJobs);
         assertEquals(3, mService.getPendingJobQueue().size());
+    }
+
+    /**
+     * Tests that rare job batching works as expected when an old RARE job saves the day.
+     */
+    @Test
+    public void testRareJobBatching_oldRareJobSavesTheDay_activeBatchingDisabled() {
+        JobSchedulerService.MaybeReadyJobQueuePolicyApplier maybeQueueFunctor =
+                setupRareJobBatchingTest();
 
         // Not enough RARE jobs to run, but an old RARE job saves the day.
-        mService.getPendingJobQueue().clear();
-        maybeQueueFunctor.reset();
-        JobStatus oldRareJob = createJobStatus("testRareJobBatching", createJobInfo());
+        JobStatus oldRareJob = createJobStatus("testRareJobBatching_oldRareJobSavesTheDay",
+                createJobInfo());
         oldRareJob.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
         final long oldBatchTime = sElapsedRealtimeClock.millis()
                 - 2 * mService.mConstants.MAX_NON_ACTIVE_JOB_BATCH_DELAY_MS;
         oldRareJob.setFirstForceBatchedTimeElapsed(oldBatchTime);
+        ArraySet<JobStatus> rareJobs = new ArraySet<>();
         for (int i = 0; i < mService.mConstants.MIN_READY_NON_ACTIVE_JOBS_COUNT / 2; ++i) {
-            JobStatus job = createJobStatus("testRareJobBatching", createJobInfo());
+            JobStatus job = createJobStatus("testRareJobBatching_oldRareJobSavesTheDay",
+                    createJobInfo());
             job.setStandbyBucket(RARE_INDEX, REASON_MAIN_TIMEOUT);
-
-            maybeQueueFunctor.accept(job);
-            assertEquals(i + 1, maybeQueueFunctor.mBatches.get(null).size());
-            assertEquals(i + 1, maybeQueueFunctor.runnableJobs.size());
-            assertEquals(sElapsedRealtimeClock.millis(), job.getFirstForceBatchedTimeElapsed());
+            rareJobs.add(job);
         }
-        maybeQueueFunctor.accept(oldRareJob);
+        rareJobs.add(oldRareJob);
+        maybeQueueFunctor.applyPolicyTo(rareJobs);
         assertEquals(oldBatchTime, oldRareJob.getFirstForceBatchedTimeElapsed());
-        maybeQueueFunctor.postProcessLocked();
         assertEquals(3, mService.getPendingJobQueue().size());
     }
 
@@ -2815,13 +2878,13 @@ public class JobSchedulerServiceTest {
     public void testSchedule_jobCountLimit_systemUid_enhancedException() throws Exception {
         // Schedule up to and including the max number of jobs.
         for (int i = 0; i <= TEST_MAX_JOBS_PER_APP; i++) {
-            JobInfo job = createJobInfo(i).setMinimumLatency(3600_000).build();
+            JobInfo job = createJobInfo(i).setMinimumLatency(HOUR_IN_MILLIS).build();
             assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
                     job, null, Process.SYSTEM_UID, null, 0, TEST_NAMESPACE, ""));
         }
 
         JobInfo extraJob = createJobInfo(TEST_MAX_JOBS_PER_APP + 1).setMinimumLatency(
-                3600_000).build();
+                HOUR_IN_MILLIS).build();
         try {
             mService.scheduleAsPackage(
                     extraJob, null, Process.SYSTEM_UID, null, 0, TEST_NAMESPACE, "");
@@ -2840,13 +2903,13 @@ public class JobSchedulerServiceTest {
     public void testSchedule_jobCountLimit_regularUid() throws Exception {
         // Schedule up to and including the max number of jobs.
         for (int i = 0; i <= TEST_MAX_JOBS_PER_APP; i++) {
-            JobInfo job = createJobInfo(i).setMinimumLatency(3600_000).build();
+            JobInfo job = createJobInfo(i).setMinimumLatency(HOUR_IN_MILLIS).build();
             assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
                     job, null, TEST_UID, null, 0, TEST_NAMESPACE, ""));
         }
 
         JobInfo extraJob = createJobInfo(TEST_MAX_JOBS_PER_APP + 1).setMinimumLatency(
-                3600_000).build();
+                HOUR_IN_MILLIS).build();
         try {
             mService.scheduleAsPackage(
                     extraJob, null, TEST_UID, null, 0, TEST_NAMESPACE, "");
@@ -2866,6 +2929,7 @@ public class JobSchedulerServiceTest {
         final String sourcePackage = "test.source.pkg";
         final int sourceUid = 10001;
         final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
 
         doReturn(sourceUid).when(mIPackageManager)
                 .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
@@ -2873,22 +2937,22 @@ public class JobSchedulerServiceTest {
         // Schedule up to the limit.
         for (int i = 0; i < TEST_MAX_PROXIED_JOBS_PER_APP; i++) {
             final JobInfo job = createJobInfo(i)
-                    .setMinimumLatency(3600_000).build();
+                    .setMinimumLatency(HOUR_IN_MILLIS).build();
             assertEquals("Job " + i + " should succeed", JobScheduler.RESULT_SUCCESS,
                     mService.scheduleAsPackage(
-                            job, null, Process.SYSTEM_UID, sourcePackage,
-                            sourceUserId, TEST_NAMESPACE, ""));
+                            job, null, callingUid, sourcePackage,
+                            sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
         }
 
         // Try to schedule one more, it should fail.
         final JobInfo extraJob =
                 createJobInfo(TEST_MAX_PROXIED_JOBS_PER_APP)
-                        .setMinimumLatency(3600_000).build();
+                        .setMinimumLatency(HOUR_IN_MILLIS).build();
         assertEquals("Scheduling proxied job beyond limit should have failed",
                 JobScheduler.RESULT_FAILURE,
                 mService.scheduleAsPackage(
-                        extraJob, null, Process.SYSTEM_UID, sourcePackage,
-                        sourceUserId, TEST_NAMESPACE, ""));
+                        extraJob, null, callingUid, sourcePackage,
+                        sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
     }
 
     @Test
@@ -2897,20 +2961,251 @@ public class JobSchedulerServiceTest {
         mService.mConstants.MAX_NUM_PROXIED_JOBS_PER_APP = TEST_MAX_PROXIED_JOBS_PER_APP;
         final String sourcePackage = "test.source.pkg";
         final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
 
         // Schedule up to the limit and then some more. All should succeed.
         for (int i = 0; i < TEST_MAX_PROXIED_JOBS_PER_APP + 5; i++) {
             final JobInfo job = createJobInfo(i)
-                    .setMinimumLatency(3600_000).build();
+                    .setMinimumLatency(HOUR_IN_MILLIS).build();
             assertEquals("Job " + i + " should succeed", JobScheduler.RESULT_SUCCESS,
                     mService.scheduleAsPackage(
-                            job, null, Process.SYSTEM_UID, sourcePackage,
-                            sourceUserId, TEST_NAMESPACE, ""));
+                            job, null, callingUid, sourcePackage,
+                            sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
         }
     }
 
     @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_replaceProxyJobWithAnotherProxyJob_keepsCount()
+            throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        // Schedule job 1 as Proxied
+        final JobInfo job1 = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+        assertEquals("Count should be 1 after scheduling Proxy job", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Get the JobStatus for job 1
+        JobStatus js1 = mService.getJobStore().getJobByUidAndJobId(
+                callingUid, TEST_NAMESPACE, 1);
+        assertNotNull(js1);
+
+        // Reschedule/Replace job 1 as Proxied. This cancels the old job 1 and adds the new job 1.
+        // (Proxy -> Proxy)
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+        assertEquals("Count should remain 1 after replacement", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Now simulate the old job 1 completing
+        synchronized (mService.mLock) {
+            mService.onJobCompletedLocked(js1, JobParameters.STOP_REASON_CANCELLED_BY_APP,
+                    JobParameters.INTERNAL_STOP_REASON_CANCELED, false);
+        }
+
+        assertEquals("Count should remain 1 when cancelled job completes", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_replaceProxyJobWithNonProxyJob_decrementsCount()
+            throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        // Schedule job 1 as Proxied
+        final JobInfo job1 = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+        assertEquals("Count should be 1 after scheduling Proxy job", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Replace job 1 with a Non-Proxied job (calling UID = SYSTEM_UID, source = SYSTEM_UID)
+        // (Proxy -> Non-Proxy)
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, null, sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
+
+        assertEquals("Count should decrement to 0 after replacement with Non-Proxy job", 0,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_replaceNonProxyJobWithProxyJob_incrementsCount()
+            throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        // Schedule job 1 as Non-Proxied (calling UID = SYSTEM_UID, source = SYSTEM_UID)
+        final JobInfo job1 = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, null, sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
+        assertEquals("Count should be 0 after scheduling Non-Proxy job", 0,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Replace job 1 with a Proxied job (calling UID = SYSTEM_UID, source = sourceUid)
+        // (Non-Proxy -> Proxy)
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+
+        assertEquals("Count should increment to 1 after replacement with Proxy job", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_replaceNonProxyJobWithAnotherNonProxyJob_keepsCount()
+            throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        // Schedule job 1 as Non-Proxied (calling UID = SYSTEM_UID, source = SYSTEM_UID)
+        final JobInfo job1 = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, null, sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
+        assertEquals("Count should be 0 after scheduling Non-Proxy job", 0,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Replace job 1 with another Non-Proxied job (Non-Proxy -> Non-Proxy)
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, null, sourceUserId, TEST_NAMESPACE, /* tag= */ ""));
+
+        assertEquals("Count should remain 0 after Non-Proxy job -> Non-Proxy job replacement", 0,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_initializeProxiedJobCountsAtBoot_preventsDoubleCounting()
+            throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        // Schedule two proxied jobs (simulating jobs loaded/scheduled before or during boot)
+        final JobInfo job1 = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        final JobInfo job2 = createJobInfo(2).setMinimumLatency(HOUR_IN_MILLIS).build();
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job1, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job2, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+        assertEquals("Count should be 2 after scheduling 2 Proxy jobs", 2,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Simulate boot stage initializing proxied job counts from existing jobs
+        mService.initializeProxiedJobCountsAtBoot();
+
+        // Without clear() in boot init, this would double-count to 4.
+        // With clear(), count remains 2.
+        assertEquals("Count should remain 2 without double-counting after boot initialization", 2,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_removesEntryWhenCountDecrementsToZero() throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+        final int sourceUserId = 0;
+        final int callingUid = Process.SYSTEM_UID;
+
+        doReturn(sourceUid).when(mIPackageManager)
+                .getPackageUid(eq(sourcePackage), anyLong(), eq(sourceUserId));
+
+        final JobInfo job = createJobInfo(1).setMinimumLatency(HOUR_IN_MILLIS).build();
+        // Schedule job 1 as Proxied
+        assertEquals(JobScheduler.RESULT_SUCCESS, mService.scheduleAsPackage(
+                job, null, callingUid, sourcePackage, sourceUserId, TEST_NAMESPACE,
+                /* tag= */ ""));
+
+        assertTrue("Package should be tracked after scheduling proxy job",
+                mService.isTrackingProxiedJobsForPackage(sourcePackage));
+        assertTrue("UID should be tracked after scheduling proxy job",
+                mService.isTrackingProxiedJobForUid(sourceUid, sourcePackage));
+        assertEquals("Count should be 1 after scheduling proxy job", 1,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+
+        // Decrement the proxied job count directly
+        synchronized (mService.mLock) {
+            mService.decrementProxiedJobCountLocked(sourceUid, sourcePackage);
+        }
+
+        assertEquals("Count should decrement to 0 after decrementing proxy job", 0,
+                mService.getProxiedJobCount(sourceUid, sourcePackage));
+        assertFalse("UID should no longer be tracked after count hits 0",
+                mService.isTrackingProxiedJobForUid(sourceUid, sourcePackage));
+        assertFalse("Package should no longer be tracked after count hits 0",
+                mService.isTrackingProxiedJobsForPackage(sourcePackage));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENFORCE_PROXIED_JOBS_LIMIT)
+    public void testProxiedJobCount_decrementBeforeBootInit_doesNotCrash() throws Exception {
+        final String sourcePackage = "test.source.pkg";
+        final int sourceUid = 10001;
+
+        // Simulate decrementing before boot initialization finishes.
+        // It shouldn't crash or throw exceptions even if the package is not tracked yet.
+        try {
+            synchronized (mService.mLock) {
+                mService.decrementProxiedJobCountLocked(sourceUid, sourcePackage);
+            }
+        } catch (Exception e) {
+            fail("Decrementing proxied job count before boot initialization should not crash: "
+                    + e.getMessage());
+        }
+
+        // Verify that no warning or WTF logs were generated.
+        ExtendedMockito.verify(() -> Slog.w(eq(JobSchedulerService.TAG), anyString()), never());
+        ExtendedMockito.verify(() -> Slog.wtf(eq(JobSchedulerService.TAG), anyString()), never());
+    }
+
+    @Test
     public void testPerfettoTracing_ScheduleJob() {
+        runPerfettoTracing_ScheduleJobTest();
+    }
+
+    @Test
+    @EnableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
+    public void testPerfettoTracing_ScheduleJob_InterningEnabled() {
+        runPerfettoTracing_ScheduleJobTest();
+    }
+
+    private void runPerfettoTracing_ScheduleJobTest() {
         // Given the job has been scheduled.
         when(mMockPerfettoTracer.isTraceEnabled()).thenReturn(true);
         final JobInfo job =
@@ -2928,7 +3223,11 @@ public class JobSchedulerServiceTest {
 
         mService.scheduleAsPackage(job, null, TEST_UID, null, 0, "JSSTest", "");
 
-        verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).startEvent(eq(JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME));
+        } else {
+            verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        }
         verify(mMockPerfettoTracer).addField(eq((long) JOB_ID), eq(loggingId));
         verify(mMockPerfettoTracer)
                 .addField(eq((long) SOURCE_UID), eq((long) TEST_UID));
@@ -2981,6 +3280,10 @@ public class JobSchedulerServiceTest {
                 .addField(
                         eq((long) BACK_OFF_POLICY_TYPE),
                         eq((long) JobInfo.BACKOFF_POLICY_EXPONENTIAL + 1));
+        verify(mMockPerfettoTracer, never())
+                .addIntArrayField(eq((long) PENDING_REASONS), any());
+        verify(mMockPerfettoTracer, never())
+                .addLongArrayField(eq((long) PENDING_DURATIONS_MS), any());
         verify(mMockPerfettoTracer)
                 .addField(
                         eq((long) INTERNAL_STOP_REASON),
@@ -2991,11 +3294,28 @@ public class JobSchedulerServiceTest {
                         eq((long) JobProtoEnums.STOP_REASON_UNDEFINED));
         verify(mMockPerfettoTracer)
                 .addField(eq((long) JOB_STATE_FLAGS), eq(expectedFlags));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer)
+                    .addFieldWithInterning(eq((long) JOB_NAME_IID),
+                            eq(jobStatus.getBatteryName()),
+                            eq(ANDROID_JOB_NAME));
+        }
         verify(mMockPerfettoTracer).emit();
     }
 
     @Test
+    @DisableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
     public void testPerfettoTracing_CancelJob() {
+        runPerfettoTracing_CancelJobTest();
+    }
+
+    @Test
+    @EnableFlags(com.android.server.job.Flags.FLAG_INTERN_JOB_NAMES_IN_PERFETTO)
+    public void testPerfettoTracing_CancelJob_InterningEnabled() {
+        runPerfettoTracing_CancelJobTest();
+    }
+
+    private void runPerfettoTracing_CancelJobTest() {
         when(mMockPerfettoTracer.isTraceEnabled()).thenReturn(true);
         // Given the job has been scheduled.
         final JobInfo job =
@@ -3014,6 +3334,8 @@ public class JobSchedulerServiceTest {
                         | JobStatus.JOB_STATE_FLAG_HAS_FLEXIBILITY_CONSTRAINT;
 
         mService.scheduleAsPackage(job, null, TEST_UID, null, 0, "JSSTest", "");
+        final JobStatus scheduledJob = mService.getJobStore().getJobByUidAndJobId(
+                TEST_UID, "JSSTest", job.getId());
         Mockito.clearInvocations(mMockPerfettoTracer);
         mService.cancelJobsForUid(
                 TEST_UID,
@@ -3023,7 +3345,11 @@ public class JobSchedulerServiceTest {
                 "test cancellation");
 
         // Then Perfetto tracing should be called for cancellation.
-        verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).startEvent(eq(JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME));
+        } else {
+            verify(mMockPerfettoTracer).startEvent(eq(jobStatus.getBatteryName()));
+        }
         // Verify cancelled event.
         verify(mMockPerfettoTracer).addField(eq((long) JOB_ID), eq(loggingId));
         verify(mMockPerfettoTracer)
@@ -3041,6 +3367,18 @@ public class JobSchedulerServiceTest {
                         eq((long) PROC_STATE),
                         eq((long) ActivityManager.processStateAmToProto(
                                         ActivityManager.PROCESS_STATE_TOP)));
+        ArgumentCaptor<int[]> reasonsCaptor = ArgumentCaptor.forClass(int[].class);
+        ArgumentCaptor<long[]> durationsCaptor = ArgumentCaptor.forClass(long[].class);
+        verify(mMockPerfettoTracer)
+                .addIntArrayField(eq((long) PENDING_REASONS), reasonsCaptor.capture());
+        verify(mMockPerfettoTracer)
+                .addLongArrayField(eq((long) PENDING_DURATIONS_MS), durationsCaptor.capture());
+        assertArrayEquals(
+                scheduledJob.getPendingJobReasonLoggingStats().getReasons(),
+                reasonsCaptor.getValue());
+        assertArrayEquals(
+                scheduledJob.getPendingJobReasonLoggingStats().getDurationsMs(),
+                durationsCaptor.getValue());
         verify(mMockPerfettoTracer)
                 .addField(
                         eq((long) INTERNAL_STOP_REASON),
@@ -3050,6 +3388,12 @@ public class JobSchedulerServiceTest {
                             eq((long) stopReason));
         verify(mMockPerfettoTracer)
                 .addField(eq((long) JOB_STATE_FLAGS), eq(expectedFlags));
+        if (com.android.server.job.Flags.internJobNamesInPerfetto()) {
+            verify(mMockPerfettoTracer).addFieldWithInterning(
+                    eq((long) JOB_NAME_IID),
+                    eq(jobStatus.getBatteryName()),
+                    eq(ANDROID_JOB_NAME));
+        }
         verify(mMockPerfettoTracer).emit();
     }
 
@@ -3068,10 +3412,9 @@ public class JobSchedulerServiceTest {
     }
 
     private void setupPccMocking(int appUid, int pccUid) throws Exception {
-        PackageManager mockPackageManager = mContext.getPackageManager();
         doReturn(mContext).when(mContext).createContextAsUser(any(UserHandle.class), anyInt());
         ServiceInfo serviceInfo = createMockPccServiceInfo(appUid, pccUid);
-        when(mockPackageManager.getServiceInfo(eq(TEST_PCC_COMPONENT), anyInt()))
+        when(mPackageManager.getServiceInfo(eq(TEST_PCC_COMPONENT), anyInt()))
                 .thenReturn(serviceInfo);
     }
 
@@ -3081,8 +3424,7 @@ public class JobSchedulerServiceTest {
      * UID does not match the service's PCC-aware UID.
      */
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testSchedule_PccServiceCallingUidPccUidDifferentThrowException_FlagEnabled()
+    public void testSchedule_PccServiceCallingUidPccUidDifferentThrowException()
             throws Exception {
         final int testAppUid = Process.myUid();
         final int testPccUid = testAppUid + Process.FIRST_PCC_UID - Process.FIRST_APPLICATION_UID;
@@ -3105,8 +3447,7 @@ public class JobSchedulerServiceTest {
      * support is enabled and the calling UID matches the service's PCC-aware UID.
      */
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testSchedule_PccServiceCallingUidSameAsPccUidSuccess_FlagEnabled()
+    public void testSchedule_PccServiceCallingUidSameAsPccUidSuccess()
             throws Exception {
         final int testAppUid = Process.myUid();
 
@@ -3127,25 +3468,6 @@ public class JobSchedulerServiceTest {
      * support is disabled, even if the service has a different PCC-aware UID,
      * as long as the calling UID matches the base application UID.
      */
-    @Test
-    @DisableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testSchedule_PccService_FlagDisabled() throws Exception {
-        final int testAppUid = Process.myUid();
-        final int testPccUid = testAppUid + Process.FIRST_PCC_UID - Process.FIRST_APPLICATION_UID;
-
-        setupPccMocking(testAppUid, testPccUid);
-
-        JobInfo job = new JobInfo.Builder(1, TEST_PCC_COMPONENT).build();
-
-        try {
-            assertEquals(JobScheduler.RESULT_SUCCESS,
-                    mService.mJobSchedulerStub.schedule(TEST_NAMESPACE, job));
-        } catch (IllegalArgumentException e) {
-            fail("Scheduling with appUid should succeed when PCC support is disabled: "
-                    + e.getMessage());
-        }
-    }
-
     @Test
     @EnableFlags(com.android.server.job.Flags.FLAG_LIMIT_PER_UID_CUMULATIVE_WORKITEM_SIZE)
     public void testTotalJobWorkItemSizeLimit_scheduleJobWorkItems() {
@@ -3208,7 +3530,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testUserStopRemovesPendingPccUid() {
         final String pkgName = "pcc_pkg";
         final int userId = 0;
@@ -3256,7 +3577,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPackageRemovedCancelsPccJobs() {
         final String pkgName = "pcc_pkg";
         final int userId = 0;
@@ -3292,7 +3612,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPackageRemovedCancelsPccJobs_EmptyCache() {
         final String pkgName = "pcc_pkg_empty_cache";
         final int userId = 0;
@@ -3325,7 +3644,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPackageRestartedCancelsPccJobs() {
         final String pkgName = "pcc_pkg";
         final int userId = 0;
@@ -3357,7 +3675,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPackageChangedDisabledCancelsPccJobs() throws Exception {
         final String pkgName = "pcc_pkg";
         final int userId = 0;
@@ -3393,7 +3710,6 @@ public class JobSchedulerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testQueryPackageRestartReturnsOkForPccJobs() {
         final String pkgName = "pcc_pkg";
         final int userId = 0;
@@ -3428,5 +3744,362 @@ public class JobSchedulerServiceTest {
         char[] manyChars = new char[length];
         Arrays.fill(manyChars, 'A');
         return new String(manyChars);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDump_protoArg_flagEnabled() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("--proto");
+
+        assertTrue(output.contains("Unknown option: --proto"));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDump_protoArg_flagDisabled() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("--proto");
+
+        assertFalse(output.contains("Unknown option: --proto"));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDumpHelp_flagEnabled() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("-h");
+
+        assertTrue(output.contains("[-h] [package] ..."));
+        assertFalse(output.contains("--proto"));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDumpHelp_flagDisabled() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("-h");
+
+        assertTrue(output.contains("[-h] [package] [--proto] ..."));
+        assertTrue(output.contains("--proto: output dump in protocol buffer format."));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDumpInternalProto_flagEnabled() throws Exception {
+        int protoSize = getDumpInternalProtoSize(-1);
+
+        assertEquals(0, protoSize);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDumpInternalProto_flagDisabled() throws Exception {
+        int protoSize = getDumpInternalProtoSize(-1);
+
+        assertTrue(protoSize > 0);
+    }
+
+    @Test
+    public void testDump_unknownArg() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("-z");
+
+        assertTrue(output.contains("Unknown option: -z"));
+    }
+
+    @Test
+    public void testDump_invalidPackage() throws Exception {
+        setupPermissionsForDump();
+        when(mPackageManager.getPackageUid(eq("invalid.package.name"), anyInt()))
+                .thenThrow(new PackageManager.NameNotFoundException());
+
+        String output = runDump("invalid.package.name");
+
+        assertTrue(output.contains("Invalid package: invalid.package.name"));
+    }
+
+    @Test
+    public void testDump_validPackage() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump(SOURCE_PACKAGE);
+
+        assertFalse(output.contains("Invalid package"));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_REMOVE_PROTO_DUMPSYS)
+    public void testDump_allAndProtoArgs_flagDisabled() throws Exception {
+        setupPermissionsForDump();
+
+        String output = runDump("-a", "--proto");
+
+        assertFalse(output.contains("Unknown option: --proto"));
+    }
+
+    private void setupPermissionsForDump() {
+        when(mContext.checkCallingOrSelfPermission(anyString()))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+        AppOpsManager appOps = mock(AppOpsManager.class);
+        when(mContext.getSystemService(AppOpsManager.class)).thenReturn(appOps);
+        when(appOps.noteOpNoThrow(anyInt(), anyInt(), any()))
+                .thenReturn(AppOpsManager.MODE_ALLOWED);
+        when(mPackageManager.getPackagesForUid(anyInt()))
+                .thenReturn(new String[] { SOURCE_PACKAGE });
+    }
+
+    private String runDump(String... args) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintWriter pw = new PrintWriter(baos, true);
+        File tempFile = File.createTempFile("dump_out", ".tmp");
+        try {
+            try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                mService.mJobSchedulerStub.dump(fos.getFD(), pw, args);
+            }
+            pw.flush();
+            return baos.toString();
+        } finally {
+            tempFile.delete();
+        }
+    }
+
+    private int getDumpInternalProtoSize(int filterUid) throws Exception {
+        File tempFile = File.createTempFile("dump_proto", ".bin");
+        try {
+            try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                mService.dumpInternalProto(fos.getFD(), filterUid);
+                fos.flush();
+            }
+            return (int) tempFile.length();
+        } finally {
+            tempFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testSchedule_RegisteredAppStoreJob_permissionEnforcement_withoutPermission()
+            throws Exception {
+        final int testUid = Process.myUid();
+        JobInfo job = createJobInfo(1).setCategory(JobInfo.CATEGORY_APP_UPDATES).build();
+        setupValidJobRequestMocking(testUid, job);
+
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(
+                        eq(android.Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE),
+                        anyInt(), eq(testUid));
+        assertThrows(SecurityException.class,
+                () -> mService.mJobSchedulerStub.schedule(null, job));
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testSchedule_RegisteredAppStoreJob_permissionEnforcement_withPermission()
+            throws Exception {
+        final int testUid = Process.myUid();
+        JobInfo job = createJobInfo(2).setCategory(JobInfo.CATEGORY_APP_UPDATES).build();
+        setupValidJobRequestMocking(testUid, job);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mContext)
+                .checkPermission(
+                        eq(android.Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE),
+                        anyInt(), eq(testUid));
+        mService.mJobSchedulerStub.schedule(null, job);
+        JobStatus scheduledJob = mJobStore.getJobByUidAndJobId(testUid, null, 2);
+        assertNotNull(scheduledJob);
+        assertEquals(JobInfo.CATEGORY_APP_UPDATES, scheduledJob.getJob().getCategory());
+    }
+
+    @Test
+    @DisableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testSchedule_RegisteredAppStoreJob_permissionEnforcement_flagDisabled()
+            throws Exception {
+        final int testUid = Process.myUid();
+        JobInfo job = createJobInfo(3).setCategory(JobInfo.CATEGORY_APP_UPDATES).build();
+        setupValidJobRequestMocking(testUid, job);
+
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(
+                        eq(android.Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE),
+                        anyInt(), eq(testUid));
+        mService.mJobSchedulerStub.schedule(null, job);
+        JobStatus scheduledJob = mJobStore.getJobByUidAndJobId(testUid, null, 3);
+        assertNotNull(scheduledJob);
+        assertEquals(JobInfo.CATEGORY_APP_UPDATES, scheduledJob.getJob().getCategory());
+    }
+
+    /**
+     * Helper method to set up package manager mocks required for a valid job schedule request.
+     */
+    private void setupValidJobRequestMocking(int testUid, JobInfo job) throws Exception {
+        PackageManager mockPackageManager = mContext.getPackageManager();
+        doReturn(mContext).when(mContext).createContextAsUser(any(), anyInt());
+        ServiceInfo si = new ServiceInfo();
+        si.applicationInfo = new ApplicationInfo();
+        si.applicationInfo.uid = testUid;
+        si.permission = android.Manifest.permission.BIND_JOB_SERVICE;
+        doReturn(si).when(mockPackageManager)
+                .getServiceInfo(eq(job.getService()), anyInt());
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_success() throws Exception {
+        final int testUid = Process.myUid();
+        final int testUserId = UserHandle.getUserId(testUid);
+
+        JobInfo job = createJobInfo(TEST_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, job);
+        JobInfo defaultJob = createJobInfo(DEFAULT_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, defaultJob);
+
+        doReturn(testUid).when(mIPackageManager)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+        doReturn(testUid).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+
+        // Schedule jobs in TEST_NAMESPACE and default namespace (null)
+        mService.mJobSchedulerStub.schedule(TEST_NAMESPACE, job);
+        mService.mJobSchedulerStub.schedule(null, defaultJob);
+
+        // Query job in TEST_NAMESPACE
+        JobInfo retrievedJob = mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, TEST_NAMESPACE, TEST_JOB_ID);
+        assertNotNull(retrievedJob);
+        assertEquals(TEST_JOB_ID, retrievedJob.getId());
+
+        // Query job in default namespace (null)
+        JobInfo retrievedDefaultJob = mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, null, DEFAULT_JOB_ID);
+        assertNotNull(retrievedDefaultJob);
+        assertEquals(DEFAULT_JOB_ID, retrievedDefaultJob.getId());
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_crossNamespace_returnsNull() throws Exception {
+        final int testUid = Process.myUid();
+        final int testUserId = UserHandle.getUserId(testUid);
+
+        JobInfo job = createJobInfo(TEST_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, job);
+        JobInfo defaultJob = createJobInfo(DEFAULT_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, defaultJob);
+
+        doReturn(testUid).when(mIPackageManager)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+        doReturn(testUid).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+
+        mService.mJobSchedulerStub.schedule(TEST_NAMESPACE, job);
+        mService.mJobSchedulerStub.schedule(null, defaultJob);
+
+        // Cross-namespace queries return null
+        assertNull(mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, null, TEST_JOB_ID));
+        assertNull(mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, TEST_NAMESPACE, DEFAULT_JOB_ID));
+        assertNull(mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, "wrong_namespace", TEST_JOB_ID));
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_notFound_returnsNull() throws Exception {
+        final int testUid = Process.myUid();
+        final int testUserId = UserHandle.getUserId(testUid);
+
+        JobInfo job = createJobInfo(TEST_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, job);
+
+        doReturn(testUid).when(mIPackageManager)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+        doReturn(testUid).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+
+        mService.mJobSchedulerStub.schedule(TEST_NAMESPACE, job);
+
+        // Non-existent jobId returns null
+        JobInfo notFoundJobId = mService.mJobSchedulerStub
+                .getPendingJobForPackage(testUserId, TEST_PACKAGE, TEST_NAMESPACE, 999);
+        assertNull(notFoundJobId);
+
+        // Unknown package returns null
+        doReturn(-1).when(mPackageManagerInternal)
+                .getPackageUid(eq("com.unknown.app"), anyLong(), eq(testUserId));
+        JobInfo notFoundPackage = mService.mJobSchedulerStub
+                .getPendingJobForPackage(
+                        testUserId, "com.unknown.app", TEST_NAMESPACE, TEST_JOB_ID);
+        assertNull(notFoundPackage);
+
+        // Invalid userId (< 0) returns null
+        doReturn(-1).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(-1));
+        JobInfo notFoundUser = mService.mJobSchedulerStub
+                .getPendingJobForPackage(-1, TEST_PACKAGE, TEST_NAMESPACE, TEST_JOB_ID);
+        assertNull(notFoundUser);
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_userIsolation() throws Exception {
+        final int testUid = Process.myUid();
+        final int testUserId = UserHandle.getUserId(testUid);
+
+        JobInfo job = createJobInfo(TEST_JOB_ID).build();
+        setupValidJobRequestMocking(testUid, job);
+
+        doReturn(testUid).when(mIPackageManager)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+        doReturn(testUid).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(testUserId));
+
+        mService.mJobSchedulerStub.schedule(TEST_NAMESPACE, job);
+
+        // User isolation: query for another distinct valid user ID returns null
+        final int secondUserId = testUserId + 10;
+        final int secondUserUid = UserHandle.getUid(secondUserId, UserHandle.getAppId(testUid));
+        doReturn(secondUserUid).when(mPackageManagerInternal)
+                .getPackageUid(eq(TEST_PACKAGE), anyLong(), eq(secondUserId));
+        JobInfo secondUserJob = mService.mJobSchedulerStub
+                .getPendingJobForPackage(secondUserId, TEST_PACKAGE, TEST_NAMESPACE, TEST_JOB_ID);
+        assertNull(secondUserJob);
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_nullPackageName_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () ->
+                mService.mJobSchedulerStub.getPendingJobForPackage(
+                        0, null, TEST_NAMESPACE, TEST_JOB_ID));
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_invalidNamespace_throwsIllegalArgumentException() {
+        final int testUserId = 0;
+
+        // Empty namespace throws IllegalArgumentException
+        assertThrows(IllegalArgumentException.class, () ->
+                mService.mJobSchedulerStub.getPendingJobForPackage(
+                        testUserId, TEST_PACKAGE, "", TEST_JOB_ID));
+
+        // Namespace over 1000 characters throws IllegalArgumentException
+        final String longNamespace = "a".repeat(1001);
+        assertThrows(IllegalArgumentException.class, () ->
+                mService.mJobSchedulerStub.getPendingJobForPackage(
+                        testUserId, TEST_PACKAGE, longNamespace, TEST_JOB_ID));
+    }
+
+    @Test
+    public void testGetPendingJobForPackage_permissionEnforcement() {
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(
+                        eq(android.Manifest.permission.DUMP),
+                        anyInt(), anyInt());
+
+        assertThrows(SecurityException.class, () ->
+                mService.mJobSchedulerStub.getPendingJobForPackage(
+                        0, TEST_PACKAGE, "ns", TEST_JOB_ID));
     }
 }

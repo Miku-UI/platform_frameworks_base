@@ -58,7 +58,7 @@ abstract class MinimizeWindowOnAppOpen : TestScenarioBase() {
     @Before
     fun setup() {
         Assume.assumeTrue(maxNum > 0)
-        tapl.showTaskbarIfHidden()
+        tapl.launcherProcessInfo.showTaskbarIfHidden()
         testAppDesktopHelper.enterDesktopMode(wmHelper, device)
     }
 
@@ -121,9 +121,8 @@ abstract class MinimizeWindowOnAppOpen : TestScenarioBase() {
 
     @After
     fun teardown() {
-        browserAppHelper.exit(wmHelper)
-        mailAppDesktopHelper.exit(wmHelper)
-        testAppDesktopHelper.exit(wmHelper)
-        tapl.goHome()
+        browserAppHelper.exit()
+        mailAppDesktopHelper.exit()
+        testAppDesktopHelper.exit()
     }
 }

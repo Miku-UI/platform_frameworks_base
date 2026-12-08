@@ -33,7 +33,6 @@ import java.util.concurrent.CompletableFuture;
  * Interface for validating that the caller has the correct privilege to call an AppFunctionManager
  * API.
  */
-@VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public interface CallerValidator {
     // TODO(b/357551503): Should we verify NOT instant app?
     // TODO(b/357551503): Verify that user have been unlocked.
@@ -47,6 +46,16 @@ public interface CallerValidator {
      * @throws SecurityException if the package name and uid don't match.
      */
     String validateCallingPackage(@NonNull String claimedCallingPackage);
+
+    /**
+     * Checks if the caller has the {@link Manifest.permission#EXECUTE_APP_FUNCTIONS_SYSTEM}
+     * permission.
+     *
+     * @param callingUid The calling uid.
+     * @param callingPid The calling pid.
+     * @return Whether the caller has the system permission.
+     */
+    boolean isCallingPackageHoldingSystemPermission(int callingUid, int callingPid);
 
     /**
      * Validates that the caller can invoke an AppFunctionManager API in the provided target user

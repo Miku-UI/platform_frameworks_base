@@ -22,7 +22,7 @@ import com.android.systemui.statusbar.NotificationShelf
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
-import com.android.systemui.statusbar.notification.shared.NotificationMinimalism
+import com.android.systemui.statusbar.notification.shared.DualShadePinnedHunFix
 import com.android.systemui.statusbar.notification.shelf.NotificationShelfIconContainer
 import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm.StackScrollAlgorithmState
 import com.android.systemui.util.mockito.mock
@@ -149,7 +149,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testAlignment_splitShade_LTR() {
         // Given: LTR mode, split shade
         val width = 100
@@ -185,7 +184,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testAlignment_nonSplitShade_LTR() {
         // Given: LTR mode, non split shade
         val width = 100
@@ -224,7 +222,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testAlignment_splitShade_RTL() {
         // Given: RTL mode, split shade
         val width = 100
@@ -262,7 +259,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testAlignment_nonSplitShade_RTL() {
         // Given: RTL mode, non split shade
         val width = 100
@@ -298,7 +294,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfLeftBound_splitShade_LTR() {
         // Given: LTR mode, split shade
         val width = 100
@@ -321,7 +316,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfRightBound_splitShade_LTR() {
         // Given: LTR mode, split shade, width 100, actual width 40
         val width = 100
@@ -341,7 +335,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfLeftBound_nonSplitShade_LTR() {
         // Given: LTR mode, non split shade
         val width = 100
@@ -363,7 +356,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfRightBound_nonSplitShade_LTR() {
         // Given: LTR mode, non split shade, width 100, actual width 40
         val width = 100
@@ -382,7 +374,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfLeftBound_splitShade_RTL() {
         // Given: RTL mode, split shade
         val width = 100
@@ -404,7 +395,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfRightBound_splitShade_RTL() {
         // Given: RTL mode, split shade, width 100, actual width 40
         val width = 100
@@ -423,7 +413,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfLeftBound_nonSplitShade_RTL() {
         // Given: RTL mode, non split shade
         val width = 100
@@ -446,7 +435,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
     }
 
     @Test
-    @EnableFlags(NotificationMinimalism.FLAG_NAME)
     fun testGetShelfRightBound_nonSplitShade_RTL() {
         // Given: LTR mode, non split shade, width 100, actual width 40
         val width = 100
@@ -1145,14 +1133,165 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
             )
 
         // check width for partial expansion
-        whenever(ambientState.lStoShadeProgress).thenReturn(0.5f)
-        whenever(ambientState.isCurrentSceneLockscreen).thenReturn(true)
+        whenever(ambientState.shelfWidthFraction).thenReturn(0.5f)
+        whenever(ambientState.isOnKeyguard).thenReturn(true)
         assertEquals(partialWidth, shelfSpy.calcActualWidth(numViewsInShelf))
 
         // check that it reaches full width on full expansion
-        whenever(ambientState.lStoShadeProgress).thenReturn(1.0f)
-        whenever(ambientState.isCurrentSceneLockscreen).thenReturn(true)
+        whenever(ambientState.shelfWidthFraction).thenReturn(1.0f)
+        whenever(ambientState.isOnKeyguard).thenReturn(true)
         assertEquals(fullWidth, shelfSpy.calcActualWidth(numViewsInShelf))
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun updateState_isCanceledLStoShadeTransition_hideShelfAndNoYTranslationUpdate() {
+        // GIVEN
+        val stackTop = 200f
+        val stackHeight = 800f
+        whenever(ambientState.stackScrollTop).thenReturn(stackTop)
+        whenever(ambientState.interpolatedStackHeight).thenReturn(stackHeight)
+        val paddingBetweenElements =
+            context.resources.getDimensionPixelSize(R.dimen.notification_divider_height)
+
+        whenever(ambientState.isShadeExpanded).thenReturn(true)
+        val lastVisibleBackgroundChild = mock<ExpandableView>()
+        val expandableViewState = ExpandableViewState()
+        val initialYTranslation = 123f
+        expandableViewState.setYTranslation(initialYTranslation, "test")
+        whenever(lastVisibleBackgroundChild.viewState).thenReturn(expandableViewState)
+        whenever(ambientState.lastVisibleBackgroundChild).thenReturn(lastVisibleBackgroundChild)
+        val stackScrollAlgorithmState = StackScrollAlgorithmState()
+        stackScrollAlgorithmState.firstViewInShelf = mock()
+
+        // GIVEN isCanceledLStoShadeTransition is true
+        whenever(ambientState.isCurrentSceneLockscreen).thenReturn(true)
+        whenever(ambientState.isOnKeyguard).thenReturn(false)
+        whenever(ambientState.isPulsing).thenReturn(false)
+        whenever(ambientState.isShadeExpanded).thenReturn(false)
+        shelf.setOnKeyguard(false)
+
+        // WHEN
+        shelf.updateState(stackScrollAlgorithmState, ambientState)
+
+        // THEN
+        val shelfState = shelf.viewState as NotificationShelf.ShelfState
+        assertTrue(shelfState.hidden)
+        // yTranslation should NOT be updated to the "hidden" position
+        val hiddenYTranslation = stackTop + stackHeight + paddingBetweenElements
+        assertFalse(shelfState.yTranslation == hiddenYTranslation)
+        assertEquals(initialYTranslation, shelfState.yTranslation)
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun updateState_isNotCanceledLStoShadeTransition_hideShelfAndYTranslationUpdate() {
+        // GIVEN
+        val stackTop = 200f
+        val stackHeight = 800f
+        whenever(ambientState.stackScrollTop).thenReturn(stackTop)
+        whenever(ambientState.interpolatedStackHeight).thenReturn(stackHeight)
+        val paddingBetweenElements =
+            context.resources.getDimensionPixelSize(R.dimen.notification_divider_height)
+
+        whenever(ambientState.isShadeExpanded).thenReturn(true)
+        val lastVisibleBackgroundChild = mock<ExpandableView>()
+        val expandableViewState = ExpandableViewState()
+        val initialYTranslation = 123f
+        expandableViewState.setYTranslation(initialYTranslation, "test")
+        whenever(lastVisibleBackgroundChild.viewState).thenReturn(expandableViewState)
+        whenever(ambientState.lastVisibleBackgroundChild).thenReturn(lastVisibleBackgroundChild)
+        val stackScrollAlgorithmState = StackScrollAlgorithmState()
+        stackScrollAlgorithmState.firstViewInShelf = mock()
+
+        // GIVEN isCanceledLStoShadeTransition is false (e.g. current scene is NOT lockscreen)
+        whenever(ambientState.isCurrentSceneLockscreen).thenReturn(false)
+        shelf.setOnKeyguard(false)
+        // Force hidden = true for some other reason
+        whenever(ambientState.isShadeExpanded).thenReturn(false)
+
+        // WHEN
+        shelf.updateState(stackScrollAlgorithmState, ambientState)
+
+        // THEN
+        val shelfState = shelf.viewState as NotificationShelf.ShelfState
+        assertTrue(shelfState.hidden)
+        // yTranslation SHOULD be updated to the "hidden" position
+        val hiddenYTranslation = stackTop + stackHeight + paddingBetweenElements
+        assertEquals(hiddenYTranslation, shelfState.yTranslation)
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun updateState_isOnKeyguardAndIsCurrentSceneLockscreen_notCanceledTransition_yTranslationUpdate() {
+        // GIVEN
+        val stackTop = 200f
+        val stackHeight = 800f
+        whenever(ambientState.stackScrollTop).thenReturn(stackTop)
+        whenever(ambientState.interpolatedStackHeight).thenReturn(stackHeight)
+        val paddingBetweenElements =
+            context.resources.getDimensionPixelSize(R.dimen.notification_divider_height)
+
+        whenever(ambientState.isShadeExpanded).thenReturn(true)
+        val lastVisibleBackgroundChild = mock<ExpandableView>()
+        val expandableViewState = ExpandableViewState()
+        val initialYTranslation = 123f
+        expandableViewState.setYTranslation(initialYTranslation, "test")
+        whenever(lastVisibleBackgroundChild.viewState).thenReturn(expandableViewState)
+        whenever(ambientState.lastVisibleBackgroundChild).thenReturn(lastVisibleBackgroundChild)
+        val stackScrollAlgorithmState = StackScrollAlgorithmState()
+        stackScrollAlgorithmState.firstViewInShelf = mock()
+
+        // GIVEN current scene is Lockscreen AND we are on keyguard
+        whenever(ambientState.isCurrentSceneLockscreen).thenReturn(true)
+        whenever(ambientState.isOnKeyguard).thenReturn(true)
+        shelf.setOnKeyguard(true)
+        // Force hidden = true for some other reason (e.g. pulsing)
+        whenever(ambientState.isPulsing).thenReturn(true)
+
+        // WHEN
+        shelf.updateState(stackScrollAlgorithmState, ambientState)
+
+        // THEN
+        val shelfState = shelf.viewState as NotificationShelf.ShelfState
+        assertTrue(shelfState.hidden)
+        // isCanceledLStoShadeTransition should be false (because isOnKeyguard() is true)
+        // yTranslation SHOULD be updated to the "hidden" position
+        val hiddenYTranslation = stackTop + stackHeight + paddingBetweenElements
+        assertEquals(hiddenYTranslation, shelfState.yTranslation)
+    }
+
+    @Test
+    @EnableFlags(DualShadePinnedHunFix.FLAG_NAME)
+    fun updateState_withPinnedHun_pushesShelfDown() {
+
+        // Force the shelf to evaluate as "visible". Without mocking these properties,
+        // the shelf evaluates as hidden and bypasses the translation logic entirely.
+        whenever(ambientState.isShadeExpanded).thenReturn(true)
+        val lastView = mock(ExpandableNotificationRow::class.java)
+        val lastViewState = ExpandableViewState()
+        whenever(lastView.viewState).thenReturn(lastViewState)
+        whenever(ambientState.lastVisibleBackgroundChild).thenReturn(lastView)
+
+        // Mock a pinned HUN at the top of the screen
+        val pinnedHun = mock(ExpandableNotificationRow::class.java)
+        val hunState = ExpandableViewState()
+        hunState.setYTranslation(10f, "test")
+        hunState.height = 20
+        whenever(pinnedHun.viewState).thenReturn(hunState)
+        whenever(ambientState.topHeadsUpRowIfPinned).thenReturn(pinnedHun)
+
+        // Mock a view entering the shelf so it doesn't auto-hide
+        val algorithmState = StackScrollAlgorithmState()
+        algorithmState.firstViewInShelf = mock(ExpandableView::class.java)
+        shelf.viewState.setYTranslation(0f, "test")
+
+        // WHEN we update the shelf's state
+        shelf.updateState(algorithmState, ambientState)
+
+        // THEN the shelf's Y translation is pushed down below the pinned HUN
+        val padding = context.resources.getDimensionPixelSize(R.dimen.notification_divider_height)
+        assertEquals(10f + 20 + padding, shelf.viewState.yTranslation)
     }
 
     private fun setFractionToShade(fraction: Float) {
@@ -1172,7 +1311,6 @@ open class NotificationShelfTest(flags: FlagsParameterization) : SysuiTestCase()
         whenever(ambientState.lastVisibleBackgroundChild).thenReturn(row)
         whenever(ambientState.isExpansionChanging).thenReturn(true)
         whenever(ambientState.expansionFraction).thenReturn(expansionFraction)
-        whenever(hostLayoutController.speedBumpIndex).thenReturn(0)
 
         shelf.updateState(StackScrollAlgorithmState(), ambientState)
 

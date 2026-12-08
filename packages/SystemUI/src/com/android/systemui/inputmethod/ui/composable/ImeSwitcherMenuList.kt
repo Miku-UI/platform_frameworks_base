@@ -16,10 +16,11 @@
 
 package com.android.systemui.inputmethod.ui.composable
 
-import android.view.inputmethod.Flags
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -38,15 +41,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.android.compose.theme.AndroidColorScheme
 import com.android.systemui.common.ui.compose.Icon as SysuiIconComposable
 import com.android.systemui.inputmethod.ui.viewmodel.ImeSwitcherMenuViewModel
 import com.android.systemui.res.R
@@ -83,14 +92,14 @@ fun ImeSwitcherMenuList(
         }
     }
 
-    val specs: LayoutSpecs =
-        if (useLargeScreenLayout) LayoutSpecsDefaults.largeScreen() else LayoutSpecsDefaults.base()
     // TODO(b/308488505): Add scroll indicators to the LazyColumn once implemented.
-    if (
-        (Flags.imeSwitcherMenuSystemuiStyleUpdate() && !useLargeScreenLayout) ||
-            (Flags.imeSwitcherMenuSystemuiStyleUpdateDesktop() && useLargeScreenLayout)
-    ) {
-        LazyColumn(state = listState, modifier = Modifier.heightIn(max = 373.dp)) {
+    if (useLargeScreenLayout) {
+        val specs: LayoutSpecs = LayoutSpecsDefaults.largeScreen()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.heightIn(max = 373.dp),
+            verticalArrangement = Arrangement.spacedBy(specs.betweenItemSpacerSize),
+        ) {
             itemsIndexed(items, key = { _, item -> "${item.imeId}:${item.subtypeIndex}" }) {
                 index,
                 item ->
@@ -111,7 +120,6 @@ fun ImeSwitcherMenuList(
                     index == viewModel.selectedIndex.intValue,
                     viewModel,
                     dismissAction,
-                    specs,
                 )
             }
         }
@@ -125,7 +133,6 @@ fun ImeSwitcherMenuList(
  * @param isSelected whether this is the currently selected item in the list.
  * @param viewModel the view model to get the data from.
  * @param dismissAction the action to invoke when the UI should be dismissed.
- * @param specs the layout specs to use.
  */
 @Composable
 private fun ImeSwitcherMenuListItem(
@@ -133,7 +140,6 @@ private fun ImeSwitcherMenuListItem(
     isSelected: Boolean,
     viewModel: ImeSwitcherMenuViewModel,
     dismissAction: () -> Unit,
-    specs: LayoutSpecs,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (item.hasDivider) {
@@ -183,19 +189,18 @@ private fun ImeSwitcherMenuListItem(
                             }
                             dismissAction.invoke()
                         },
+                        indication = ripple(focusRingShape = RoundedCornerShape(28.dp)),
+                        interactionSource = remember { MutableInteractionSource() },
                     )
                     .padding(start = 20.dp, end = 24.dp)
                     .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (specs.showSubtypeIconOrShortLabel) {
-                SubtypeIconOrShortLabel(item, selectedColor, specs)
-            }
             Column(modifier = Modifier.weight(1f)) {
                 val text = if (item.subtypeName.isNullOrEmpty()) item.imeName else item.subtypeName
                 Text(
                     text = text.toString(),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     color = selectedColor,
                     maxLines = 1,
                     modifier = if (isSelected) Modifier.basicMarquee(iterations = 1) else Modifier,
@@ -204,7 +209,7 @@ private fun ImeSwitcherMenuListItem(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = item.layoutName.toString().uppercase(),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier =
@@ -239,28 +244,43 @@ private fun SubtypeIconOrShortLabel(
     color: Color,
     specs: LayoutSpecs,
 ) {
-    Row(modifier = Modifier.padding(specs.subtypeIconPadding)) {
-        val icon = item.subtypeIcon
-        if (icon != null) {
+    Box(
+        modifier = Modifier.padding(specs.iconOrShortLabelPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val modifier = Modifier.size(specs.iconOrShortLabelSize)
+        if (item.subtypeIcon != null) {
             SysuiIconComposable(
-                icon = icon,
-                modifier = Modifier.size(specs.subtypeIconSize).testTag("SubtypeIcon"),
+                icon = item.subtypeIcon,
+                modifier = modifier.testTag("SubtypeIcon"),
                 tint = color,
             )
-        } else if (!item.subtypeShortLabel.isNullOrEmpty()) {
-            Box(
-                modifier = Modifier.size(specs.subtypeIconSize),
-                contentAlignment = Alignment.Center,
-            ) {
+        } else {
+            item.subtypeShortLabel?.let { text ->
                 Text(
-                    text = item.subtypeShortLabel.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = text.toString(),
+                    modifier =
+                        modifier.wrapContentHeight(Alignment.CenterVertically).semantics {
+                            hideFromAccessibility()
+                        },
+                    style =
+                        MaterialTheme.typography.labelSmallEmphasized.copy(
+                            fontSize =
+                                with(LocalDensity.current) {
+                                    when (text.length) {
+                                        1 -> 11.dp.toSp()
+                                        2 -> 11.dp.toSp()
+                                        3 -> 9.dp.toSp()
+                                        else -> 8.dp.toSp()
+                                    }
+                                }
+                        ),
                     color = color,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
-        } else {
-            Spacer(modifier = Modifier.size(specs.subtypeIconSize))
         }
     }
 }
@@ -288,26 +308,35 @@ private fun ImeSwitcherMenuListItemNew(
     Column(modifier = Modifier.fillMaxWidth()) {
         if (item.hasHeader) {
             Text(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = specs.titleRowHeight)
+                        .padding(specs.titleRowPadding)
+                        .wrapContentHeight(Alignment.CenterVertically),
                 text = item.imeName.toString(),
-                color = MaterialTheme.colorScheme.secondary,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.fillMaxWidth().padding(specs.titleRowPadding),
+                color = specs.titleColor,
+                style = MaterialTheme.typography.titleSmallEmphasized,
             )
         } else if (item.hasDivider) {
             Spacer(modifier = Modifier.size(specs.itemDividerSize))
+        } else if (index == 0) {
+            // When the first selectable item does not provide header or divider flags, a fallback
+            // spacer is added. Otherwise, the element would appear too close to the title of the
+            // dialog.
+            Spacer(modifier = Modifier.size(specs.firstItemFallbackDividerSize))
         }
 
         val isSelected = index == viewModel.selectedIndex.intValue
-        val shape = computeShape(index, items, isSelected, specs)
-        val height = if (isSelected) specs.itemRrowSelectedHeight else specs.itemRowHeight
-        val backgroundColor =
-            if (isSelected) MaterialTheme.colorScheme.secondaryContainer
-            else MaterialTheme.colorScheme.surface
-        val iconAndTextColor =
-            if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
-            else MaterialTheme.colorScheme.onSurface
-        val subtitleColor =
-            if (isSelected) iconAndTextColor else MaterialTheme.colorScheme.onSurfaceVariant
+        val shape =
+            specs.computeShape(
+                isFirst = index == 0 || items[index].hasDivider,
+                isLast = index == items.lastIndex || items[index + 1].hasDivider,
+                isSelected,
+            )
+        val height = specs.itemRowHeight(isSelected)
+        val backgroundColor = specs.itemBackgroundColor(isSelected)
+        val iconAndTextColor = specs.itemTitleColor(isSelected)
+        val subtitleColor = specs.itemSubtitleColor(isSelected)
 
         Row(
             modifier =
@@ -330,22 +359,30 @@ private fun ImeSwitcherMenuListItemNew(
                             }
                             dismissAction.invoke()
                         },
+                        indication = ripple(focusRingShape = shape),
+                        interactionSource = remember { MutableInteractionSource() },
                     )
                     .padding(specs.itemPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (specs.showSubtypeIconOrShortLabel) {
-                SubtypeIconOrShortLabel(item, iconAndTextColor, specs)
+                if (item.subtypeIcon != null || !item.subtypeShortLabel.isNullOrEmpty()) {
+                    SubtypeIconOrShortLabel(item, iconAndTextColor, specs)
+                } else {
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
             }
+
             Column(modifier = Modifier.weight(1f)) {
                 val text = if (item.subtypeName.isNullOrEmpty()) item.imeName else item.subtypeName
+                val modifier = if (isSelected) Modifier.basicMarquee(iterations = 1) else Modifier
                 Text(
                     text = text.toString(),
                     style = specs.itemTitleStyle,
                     maxLines = 1,
                     fontWeight = FontWeight.W600,
                     color = iconAndTextColor,
-                    modifier = if (isSelected) Modifier.basicMarquee(iterations = 1) else Modifier,
+                    modifier = modifier,
                 )
                 if (!item.layoutName.isNullOrEmpty()) {
                     Text(
@@ -353,96 +390,141 @@ private fun ImeSwitcherMenuListItemNew(
                         style = specs.itemSubtitleStyle,
                         maxLines = 1,
                         color = subtitleColor,
-                        modifier =
-                            if (isSelected) Modifier.basicMarquee(iterations = 1) else Modifier,
+                        modifier = modifier,
                     )
                 }
             }
 
-            if (isSelected) {
-                Row(modifier = Modifier.padding(specs.subtypeIconPadding)) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_check),
-                        contentDescription = null, // decorative
-                        tint = iconAndTextColor,
-                        modifier = Modifier.size(specs.subtypeIconSize),
-                    )
-                }
+            if (isSelected && specs.showSelectedIcon) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null, // decorative
+                    tint = iconAndTextColor,
+                    modifier =
+                        Modifier.padding(specs.iconOrShortLabelPadding)
+                            .size(specs.iconOrShortLabelSize),
+                )
             }
-        }
-
-        if (index < items.lastIndex && !items[index + 1].hasDivider) {
-            Spacer(modifier = Modifier.size(specs.afterItemSpacerSize))
         }
     }
 }
 
-/**
- * Computes the background shape for the item, following the button group styling.
- *
- * @param index the index of the item in the list.
- * @param items the list of all items.
- * @param isSelected whether this is the currently selected item in the list.
- * @param specs the layout specs to use.
- */
-private fun computeShape(
-    index: Int,
-    items: List<ImeSwitcherMenuViewModel.MenuItem>,
-    isSelected: Boolean,
-    specs: LayoutSpecs,
-): RoundedCornerShape {
-    val topRadius =
-        if (index == 0 || items[index].hasDivider || isSelected) specs.itemBorderRadiusLarge
-        else specs.itemBorderRadiusSmall
-    val bottomRadius =
-        if (index == items.lastIndex || items[index + 1].hasDivider || isSelected)
-            specs.itemBorderRadiusLarge
-        else specs.itemBorderRadiusSmall
-    return RoundedCornerShape(
-        topStart = topRadius,
-        topEnd = topRadius,
-        bottomStart = bottomRadius,
-        bottomEnd = bottomRadius,
-    )
-}
-
 private data class LayoutSpecs(
-    val titleRowPadding: PaddingValues =
-        PaddingValues(top = 20.dp, start = 24.dp, bottom = 8.dp, end = 24.dp),
-    val itemRowHeight: Dp = 56.dp,
-    val itemRrowSelectedHeight: Dp = 64.dp,
-    val itemRowPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
-    val itemPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    val itemTitleStyle: TextStyle = TextStyle.Default,
-    val itemSubtitleStyle: TextStyle = TextStyle.Default,
-    val afterItemSpacerSize: Dp = 2.dp,
-    val itemBorderRadiusLarge: Dp = 20.dp,
-    val itemBorderRadiusSmall: Dp = 4.dp,
-    val showSubtypeIconOrShortLabel: Boolean = false,
-    val subtypeIconSize: Dp = 24.dp,
-    val subtypeIconPadding: PaddingValues = PaddingValues(16.dp),
-    val itemDividerSize: Dp = 16.dp,
-)
+    val titleColor: Color,
+    val titleRowHeight: Dp,
+    val titleRowPadding: PaddingValues,
+    val itemRowHeight: Dp,
+    val itemRowSelectedHeight: Dp,
+    val itemRowPadding: PaddingValues,
+    val itemPadding: PaddingValues,
+    val itemTitleStyle: TextStyle,
+    val itemSubtitleStyle: TextStyle,
+    val betweenItemSpacerSize: Dp,
+    val itemBorderRadiusLarge: Dp,
+    val itemBorderRadiusSmall: Dp,
+    val showSubtypeIconOrShortLabel: Boolean,
+    val iconOrShortLabelSize: Dp,
+    val iconOrShortLabelPadding: PaddingValues,
+    val itemDividerSize: Dp,
+    val firstItemFallbackDividerSize: Dp,
+    val showSelectedIcon: Boolean,
+    val itemBackgroundColor: Color,
+    val itemSelectedBackgroundColor: Color,
+    val itemTitleColor: Color,
+    val itemSelectedTitleColor: Color,
+    val itemSubtitleColor: Color,
+    val itemSelectedSubtitleColor: Color,
+    val hasConnectedButtonsStyle: Boolean,
+) {
+
+    fun itemRowHeight(isSelected: Boolean): Dp =
+        if (isSelected) itemRowSelectedHeight else itemRowHeight
+
+    fun itemBackgroundColor(isSelected: Boolean): Color =
+        if (isSelected) itemSelectedBackgroundColor else itemBackgroundColor
+
+    fun itemTitleColor(isSelected: Boolean): Color =
+        if (isSelected) itemSelectedTitleColor else itemTitleColor
+
+    fun itemSubtitleColor(isSelected: Boolean): Color =
+        if (isSelected) itemSelectedSubtitleColor else itemSubtitleColor
+
+    /**
+     * Computes the background shape for the item, following the button group styling.
+     *
+     * @param isFirst whether this is the first item in the group.
+     * @param isLast whether this is the last item in the group.
+     * @param isSelected whether this is the currently selected item in the list.
+     */
+    fun computeShape(isFirst: Boolean, isLast: Boolean, isSelected: Boolean): RoundedCornerShape {
+        if (!hasConnectedButtonsStyle) {
+            return RoundedCornerShape(itemBorderRadiusLarge)
+        }
+        val topRadius = if (isFirst || isSelected) itemBorderRadiusLarge else itemBorderRadiusSmall
+        val bottomRadius =
+            if (isLast || isSelected) itemBorderRadiusLarge else itemBorderRadiusSmall
+        return RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomStart = bottomRadius,
+            bottomEnd = bottomRadius,
+        )
+    }
+}
 
 private object LayoutSpecsDefaults {
     // Defaults for restyled IME list section in the IME Switcher Menu
     @Composable
     fun base() =
         LayoutSpecs(
+            titleColor = MaterialTheme.colorScheme.secondary,
+            titleRowHeight = 48.dp,
+            titleRowPadding = PaddingValues(start = 24.dp, top = 20.dp, end = 24.dp, bottom = 8.dp),
+            itemRowHeight = 56.dp,
+            itemRowSelectedHeight = 64.dp,
+            itemRowPadding = PaddingValues(horizontal = 16.dp),
+            itemPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             itemTitleStyle = MaterialTheme.typography.titleMedium,
             itemSubtitleStyle = MaterialTheme.typography.titleSmall,
+            betweenItemSpacerSize = 2.dp,
+            itemBorderRadiusLarge = 20.dp,
+            itemBorderRadiusSmall = 4.dp,
+            showSubtypeIconOrShortLabel = false,
+            iconOrShortLabelSize = 24.dp,
+            iconOrShortLabelPadding =
+                PaddingValues(start = 8.dp, top = 8.dp, end = 16.dp, bottom = 8.dp),
+            itemDividerSize = 16.dp,
+            firstItemFallbackDividerSize = 8.dp,
+            showSelectedIcon = true,
+            itemBackgroundColor = MaterialTheme.colorScheme.surface,
+            itemSelectedBackgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+            itemTitleColor = MaterialTheme.colorScheme.onSurface,
+            itemSelectedTitleColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            itemSubtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            itemSelectedSubtitleColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            hasConnectedButtonsStyle = true,
         )
 
     @Composable
     fun largeScreen() =
-        LayoutSpecs(
-            titleRowPadding = PaddingValues(top = 8.dp, start = 24.dp, bottom = 8.dp, end = 24.dp),
-            itemRowHeight = 52.dp,
-            itemRrowSelectedHeight = 52.dp,
-            itemRowPadding = PaddingValues(horizontal = 14.dp),
-            itemPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-            itemTitleStyle = MaterialTheme.typography.titleSmall,
-            itemSubtitleStyle = MaterialTheme.typography.labelMedium,
-            showSubtypeIconOrShortLabel = true,
-        )
+        base()
+            .copy(
+                titleColor = MaterialTheme.colorScheme.onSurface,
+                titleRowHeight = 50.dp,
+                titleRowPadding =
+                    PaddingValues(start = 30.dp, top = 0.dp, end = 30.dp, bottom = 2.dp),
+                itemRowHeight = 52.dp,
+                itemRowSelectedHeight = 52.dp,
+                itemRowPadding = PaddingValues(horizontal = 14.dp),
+                itemPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                itemTitleStyle = MaterialTheme.typography.titleSmallEmphasized,
+                itemSubtitleStyle = MaterialTheme.typography.labelMedium,
+                showSubtypeIconOrShortLabel = true,
+                showSelectedIcon = false,
+                itemBackgroundColor = AndroidColorScheme(LocalContext.current).surfaceEffect1,
+                itemSelectedBackgroundColor = MaterialTheme.colorScheme.primary,
+                itemSelectedTitleColor = MaterialTheme.colorScheme.onPrimary,
+                itemSelectedSubtitleColor = MaterialTheme.colorScheme.onPrimary,
+                hasConnectedButtonsStyle = false,
+            )
 }

@@ -16,13 +16,15 @@
 
 package android.telecom;
 
+import android.annotation.Hide;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.telecom.flags.Flags;
 
 /**
  * Parcelable version of {@link CallScreeningService.CallResponse} used to do IPC.
- * @hide
  */
+@Hide
 public class ParcelableCallResponse implements Parcelable {
     private final boolean mShouldDisallowCall;
     private final boolean mShouldRejectCall;
@@ -32,6 +34,7 @@ public class ParcelableCallResponse implements Parcelable {
     private final boolean mShouldScreenCallViaAudioProcessing;
 
     private final int mCallComposerAttachmentsToShow;
+    private final boolean mShouldRejectAsMissed;
 
     public ParcelableCallResponse(
             boolean shouldDisallowCall,
@@ -40,7 +43,8 @@ public class ParcelableCallResponse implements Parcelable {
             boolean shouldSkipCallLog,
             boolean shouldSkipNotification,
             boolean shouldScreenCallViaAudioProcessing,
-            int callComposerAttachmentsToShow) {
+            int callComposerAttachmentsToShow,
+            boolean shouldRejectAsMissed) {
         mShouldDisallowCall = shouldDisallowCall;
         mShouldRejectCall = shouldRejectCall;
         mShouldSilenceCall = shouldSilenceCall;
@@ -48,6 +52,7 @@ public class ParcelableCallResponse implements Parcelable {
         mShouldSkipNotification = shouldSkipNotification;
         mShouldScreenCallViaAudioProcessing = shouldScreenCallViaAudioProcessing;
         mCallComposerAttachmentsToShow = callComposerAttachmentsToShow;
+        mShouldRejectAsMissed = shouldRejectAsMissed;
     }
 
     protected ParcelableCallResponse(Parcel in) {
@@ -58,18 +63,34 @@ public class ParcelableCallResponse implements Parcelable {
         mShouldSkipNotification = in.readBoolean();
         mShouldScreenCallViaAudioProcessing = in.readBoolean();
         mCallComposerAttachmentsToShow = in.readInt();
+        mShouldRejectAsMissed = in.readBoolean();
     }
 
     public CallScreeningService.CallResponse toCallResponse() {
-        return new CallScreeningService.CallResponse.Builder()
-                .setDisallowCall(mShouldDisallowCall)
-                .setRejectCall(mShouldRejectCall)
-                .setSilenceCall(mShouldSilenceCall)
-                .setSkipCallLog(mShouldSkipCallLog)
-                .setSkipNotification(mShouldSkipNotification)
-                .setShouldScreenCallViaAudioProcessing(mShouldScreenCallViaAudioProcessing)
-                .setCallComposerAttachmentsToShow(mCallComposerAttachmentsToShow)
-                .build();
+        CallScreeningService.CallResponse.Builder builder =
+                new CallScreeningService.CallResponse.Builder();
+        if (mShouldDisallowCall) {
+            builder.setDisallowCall(true);
+            builder.setRejectCall(mShouldRejectCall);
+            builder.setSkipCallLog(mShouldSkipCallLog);
+            builder.setSkipNotification(mShouldSkipNotification);
+            if (Flags.rejectAsMissedApi()) {
+                builder.setRejectedAsMissed(mShouldRejectAsMissed && mShouldRejectCall);
+            }
+        } else {
+            builder.setDisallowCall(false);
+            builder.setSilenceCall(mShouldSilenceCall);
+            builder.setShouldScreenCallViaAudioProcessing(mShouldScreenCallViaAudioProcessing);
+        }
+        builder.setCallComposerAttachmentsToShow(mCallComposerAttachmentsToShow);
+
+        try {
+            return builder.build();
+        } catch (IllegalStateException e) {
+            android.util.Log.e("ParcelableCallResponse",
+                    "Invalid CallResponse state after sanitization", e);
+            return new CallScreeningService.CallResponse.Builder().build();
+        }
     }
 
     public boolean shouldDisallowCall() {
@@ -100,6 +121,13 @@ public class ParcelableCallResponse implements Parcelable {
         return mCallComposerAttachmentsToShow;
     }
 
+    /**
+     * @return Whether the incoming call should be rejected as missed.
+     */
+    public boolean shouldRejectAsMissed() {
+        return mShouldRejectAsMissed;
+    }
+
     public static final Creator<ParcelableCallResponse> CREATOR =
             new Creator<ParcelableCallResponse>() {
                 @Override
@@ -127,5 +155,6 @@ public class ParcelableCallResponse implements Parcelable {
         dest.writeBoolean(mShouldSkipNotification);
         dest.writeBoolean(mShouldScreenCallViaAudioProcessing);
         dest.writeInt(mCallComposerAttachmentsToShow);
+        dest.writeBoolean(mShouldRejectAsMissed);
     }
 }

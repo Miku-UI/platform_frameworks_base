@@ -62,6 +62,7 @@ import com.android.settingslib.media.LocalMediaManager.MediaDeviceState
 import com.android.systemui.ActivityIntentHelper
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.broadcast.BroadcastSender
 import com.android.systemui.communal.domain.interactor.CommunalSceneInteractor
 import com.android.systemui.communal.widgets.CommunalTransitionAnimatorController
@@ -117,6 +118,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when` as whenever
 import org.mockito.junit.MockitoJUnit
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.eq
@@ -1690,6 +1692,23 @@ public class MediaControlPanelTest : SysuiTestCase() {
     }
 
     @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_SUGGESTED_DEVICE_UI)
+    fun clickDeviceSuggestion_isLogged() {
+        player.attachPlayer(viewHolder)
+        player.bindPlayer(
+            mediaData.copy(
+                suggestionData =
+                    createSuggestionData(DEVICE_NAME, MediaDeviceState.STATE_DISCONNECTED)
+            ),
+            PACKAGE,
+        )
+
+        deviceSuggestionContainer.callOnClick()
+
+        verify(logger).logTapDeviceSuggestionChip(anyInt(), eq(PACKAGE), eq(instanceId))
+    }
+
+    @Test
     fun tapContentView_isLogged() {
         val pendingIntent = mock(PendingIntent::class.java)
         val captor = ArgumentCaptor.forClass(View.OnClickListener::class.java)
@@ -1764,7 +1783,11 @@ public class MediaControlPanelTest : SysuiTestCase() {
 
         // THEN keyguard has to be dismissed
         captor.value.onClick(viewHolder.player)
-        verify(activityStarter).postStartActivityDismissingKeyguard(eq(pendingIntent), any())
+        verify(activityStarter)
+            .postStartActivityDismissingKeyguard(
+                eq(pendingIntent),
+                anyOrNull<ActivityTransitionAnimator.Controller>(),
+            )
     }
 
     @Test

@@ -16,13 +16,20 @@
 
 package android.window;
 
+import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.os.Parcel;
 import android.os.Parcelable;
 
 import androidx.annotation.NonNull;
 
+import com.android.window.flags.Flags;
+
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.Objects;
 
 /**
@@ -31,6 +38,48 @@ import java.util.Objects;
  * TrustedPresentationThresholds, Executor, Consumer)}
  */
 public final class TrustedPresentationThresholds implements Parcelable {
+    /**
+     * Signal occlusion based on the trusted presentation thresholds.
+     */
+    @FlaggedApi(Flags.FLAG_TRUSTED_PRESENTATION_STRICT_OCCLUSION)
+    public static final int SIGNAL_MODE_TRUSTED_PRESENTATION = 0;
+
+    /**
+     * Only signal occlusion when the system is certain that the window is obscured
+     * by truly opaque windows.
+     */
+    @FlaggedApi(Flags.FLAG_TRUSTED_PRESENTATION_STRICT_OCCLUSION)
+    public static final int SIGNAL_MODE_STRICT_OCCLUSION = 1;
+
+    /**
+     * Signal trusted presentation for a {@link android.view.SurfaceControlViewHost} by
+     * incorporating host transparent region verification when composited behind its host
+     * window in composition order.
+     * <p>
+     * <b>Verification Requirements & Guarantees:</b>
+     * <ul>
+     *   <li>The system verifies transparent regions in the host window. Sub-pixel or
+     *       negligible cutouts may be ignored during evaluation.</li>
+     *   <li><b>Periodic Sampling Guarantee:</b> Unlike default presentation verification
+     *       (which continuously evaluates visibility on every composition frame), this mode
+     *       relies on periodic sampling (at least several times a second) of host transparent
+     *       regions when the {@link android.view.SurfaceControlViewHost} is behind its host
+     *       window in composition order. Consequently, this mode provides a
+     *       <b>weaker visibility guarantee</b>.</li>
+     * </ul>
+     */
+    @FlaggedApi(Flags.FLAG_VERIFIED_TRANSPARENT_REGION_FOR_TPL)
+    public static final int SIGNAL_MODE_VERIFIED_TRANSPARENT_REGION = 2;
+
+    @Hide
+    @IntDef(prefix = {"SIGNAL_MODE_"}, value = {
+            SIGNAL_MODE_TRUSTED_PRESENTATION,
+            SIGNAL_MODE_STRICT_OCCLUSION,
+            SIGNAL_MODE_VERIFIED_TRANSPARENT_REGION
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface SignalMode {}
+
     /**
      * The min alpha the Window is required to have to be considered inside the
      * threshold.
@@ -50,6 +99,11 @@ public final class TrustedPresentationThresholds implements Parcelable {
      */
     @IntRange(from = 1)
     private final int mStabilityRequirementMs;
+
+    /**
+     * The mode that determines when to signal occlusion.
+     */
+    private final int mSignalMode;
 
     /**
      * The min alpha the Window is required to have to be considered inside the
@@ -74,11 +128,42 @@ public final class TrustedPresentationThresholds implements Parcelable {
         return mStabilityRequirementMs;
     }
 
+    /**
+     * Returns the mode that determines when to signal occlusion.
+     */
+    @FlaggedApi(Flags.FLAG_TRUSTED_PRESENTATION_STRICT_OCCLUSION)
+    public @SignalMode int getSignalMode() {
+        return mSignalMode;
+    }
+
     private void checkValid() {
         if (mMinAlpha <= 0 || mMinFractionRendered <= 0 || mStabilityRequirementMs < 1) {
             throw new IllegalArgumentException(
                     "TrustedPresentationThresholds values are invalid");
         }
+    }
+
+    /**
+     * Creates a new TrustedPresentationThresholds. The default signal mode is
+     * {@link #SIGNAL_MODE_TRUSTED_PRESENTATION}.
+     *
+     * @param minAlpha               The min alpha the Window is required to
+     *                               have to be considered inside the
+     *                               threshold.
+     * @param minFractionRendered    The min fraction of the Window that was presented
+     *                               to the user to be considered
+     *                               inside the threshold.
+     * @param stabilityRequirementMs The time in milliseconds required for the
+     *                               Window to be in the threshold.
+     */
+    public TrustedPresentationThresholds(
+            @FloatRange(from = 0f, fromInclusive = false, to = 1f)
+            float minAlpha,
+            @FloatRange(from = 0f, fromInclusive = false, to = 1f)
+            float minFractionRendered,
+            @IntRange(from = 1) int stabilityRequirementMs) {
+        this(minAlpha, minFractionRendered, stabilityRequirementMs,
+                SIGNAL_MODE_TRUSTED_PRESENTATION);
     }
 
     /**
@@ -92,14 +177,20 @@ public final class TrustedPresentationThresholds implements Parcelable {
      *                               inside the threshold.
      * @param stabilityRequirementMs The time in milliseconds required for the
      *                               Window to be in the threshold.
+     * @param signalMode             The mode that determines when to signal occlusion.
      */
+    @FlaggedApi(Flags.FLAG_TRUSTED_PRESENTATION_STRICT_OCCLUSION)
     public TrustedPresentationThresholds(
-            @FloatRange(from = 0f, fromInclusive = false, to = 1f) float minAlpha,
-            @FloatRange(from = 0f, fromInclusive = false, to = 1f) float minFractionRendered,
-            @IntRange(from = 1) int stabilityRequirementMs) {
+            @FloatRange(from = 0f, fromInclusive = false, to = 1f)
+            float minAlpha,
+            @FloatRange(from = 0f, fromInclusive = false, to = 1f)
+            float minFractionRendered,
+            @IntRange(from = 1) int stabilityRequirementMs,
+            @SignalMode int signalMode) {
         this.mMinAlpha = minAlpha;
         this.mMinFractionRendered = minFractionRendered;
         this.mStabilityRequirementMs = stabilityRequirementMs;
+        this.mSignalMode = signalMode;
         checkValid();
     }
 
@@ -108,7 +199,8 @@ public final class TrustedPresentationThresholds implements Parcelable {
         return "TrustedPresentationThresholds { "
                 + "minAlpha = " + mMinAlpha + ", "
                 + "minFractionRendered = " + mMinFractionRendered + ", "
-                + "stabilityRequirementMs = " + mStabilityRequirementMs
+                + "stabilityRequirementMs = " + mStabilityRequirementMs + ", "
+                + "signalMode = " + mSignalMode
                 + " }";
     }
 
@@ -117,6 +209,7 @@ public final class TrustedPresentationThresholds implements Parcelable {
         dest.writeFloat(mMinAlpha);
         dest.writeFloat(mMinFractionRendered);
         dest.writeInt(mStabilityRequirementMs);
+        dest.writeInt(mSignalMode);
     }
 
     @Override
@@ -127,7 +220,7 @@ public final class TrustedPresentationThresholds implements Parcelable {
 
     @Override
     public int hashCode() {
-        return Objects.hash(mMinAlpha, mMinFractionRendered, mStabilityRequirementMs);
+        return Objects.hash(mMinAlpha, mMinFractionRendered, mStabilityRequirementMs, mSignalMode);
     }
 
     @Override
@@ -140,16 +233,16 @@ public final class TrustedPresentationThresholds implements Parcelable {
         }
         return mMinAlpha == that.mMinAlpha
                 && mMinFractionRendered == that.mMinFractionRendered
-                && mStabilityRequirementMs == that.mStabilityRequirementMs;
+                && mStabilityRequirementMs == that.mStabilityRequirementMs
+                && mSignalMode == that.mSignalMode;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     TrustedPresentationThresholds(@NonNull Parcel in) {
         mMinAlpha = in.readFloat();
         mMinFractionRendered = in.readFloat();
         mStabilityRequirementMs = in.readInt();
+        mSignalMode = in.readInt();
 
         checkValid();
     }

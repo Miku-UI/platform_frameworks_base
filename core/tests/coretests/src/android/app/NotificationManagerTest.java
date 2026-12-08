@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
@@ -35,12 +36,16 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
+import android.os.Looper;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
 
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -60,13 +65,20 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 @SmallTest
 @Presubmit
 public class NotificationManagerTest {
+
+    private static final String TAG = NotificationManagerTest.class.getSimpleName();
+
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
@@ -678,6 +690,29 @@ public class NotificationManagerTest {
     }
 
     @Test
+    public void logHsuNotificationPostStatus_isNotOnMainThread() throws Exception {
+        AtomicBoolean calledFromBgThread = new AtomicBoolean(false);
+        CountDownLatch latch = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            boolean isMain = Looper.getMainLooper().isCurrentThread();
+            Log.d(TAG, "Called from " + Thread.currentThread().getName() + "; isMain=" + isMain);
+            calledFromBgThread.set(!isMain);
+            latch.countDown();
+            return null;
+        }).when(mNotificationManager.mBackendService).logHsuNotificationPostStatus(any(), anyInt());
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                mNotificationManager
+                    .logHsuNotificationPostStatus(mock(StatusBarNotification.class), 42)
+        );
+
+        assertWithMessage("service called ")
+                .that(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertWithMessage("called from background thread")
+                .that(calledFromBgThread.get()).isTrue();
+    }
+
+    @Test
     public void Policy_parceling() {
         NotificationManager.Policy policy = new NotificationManager.Policy(0, 0, 0);
 
@@ -847,6 +882,35 @@ public class NotificationManagerTest {
                 .isFalse();
         assertThat(policy.allowVibrationFor(NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS))
                 .isFalse();
+    }
+
+    @Test
+    @EnableFlags(android.service.notification.
+            Flags.FLAG_SET_NOTIFICATION_POLICY_ACCESS_GRANTED_USER_AWARE)
+    @DisableFlags(android.app.Flags.FLAG_REFACTOR_MODES_CODE)
+    public void setNotificationPolicyAccessGranted_flagEnabled_callsForUser10()
+            throws Exception {
+        mContext.setParameters("com.caller.pkg", "com.caller.pkg", 10);
+
+        mNotificationManager.setNotificationPolicyAccessGranted("com.target.pkg", true);
+
+        verify(mNotificationManager.service()).setNotificationPolicyAccessGrantedForUser(
+                "com.target.pkg", 10, true);
+    }
+
+    @Test
+    @DisableFlags({
+            android.service.notification.
+                    Flags.FLAG_SET_NOTIFICATION_POLICY_ACCESS_GRANTED_USER_AWARE,
+            android.app.Flags.FLAG_REFACTOR_MODES_CODE})
+    public void setNotificationPolicyAccessGranted_flagDisabled_callsLegacyMethod()
+            throws Exception {
+        mContext.setParameters("com.caller.pkg", "com.caller.pkg", 10);
+
+        mNotificationManager.setNotificationPolicyAccessGranted("com.target.pkg", true);
+
+        verify(mNotificationManager.service()).setNotificationPolicyAccessGranted(
+                "com.target.pkg", true);
     }
 
     private Notification exampleNotification() {

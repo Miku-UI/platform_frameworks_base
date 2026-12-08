@@ -16,7 +16,9 @@
 
 package android.util;
 
+import android.annotation.Hide;
 import android.os.SystemClock;
+
 import com.android.internal.annotations.GuardedBy;
 
 import java.util.concurrent.TimeoutException;
@@ -59,9 +61,9 @@ import java.util.concurrent.TimeoutException;
  * </code></pre></p>
  *
  * @param <T> The type of the expected result.
- *
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public abstract class TimedRemoteCaller<T> {
 
     public static final long DEFAULT_CALL_TIMEOUT_MILLIS = 5000;

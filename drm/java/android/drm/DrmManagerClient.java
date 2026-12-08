@@ -16,6 +16,7 @@
 
 package android.drm;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -60,7 +61,7 @@ public class DrmManagerClient implements AutoCloseable {
      */
     public static final int ERROR_UNKNOWN = -2000;
 
-    /** @hide */
+    @Hide
     public static final int INVALID_SESSION = -1;
 
     HandlerThread mInfoThread;
@@ -182,17 +183,20 @@ public class DrmManagerClient implements AutoCloseable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static void notify(
             Object thisReference, int uniqueId, int infoType, String message) {
         DrmManagerClient instance = (DrmManagerClient)((WeakReference)thisReference).get();
 
-        if (null != instance && null != instance.mInfoHandler) {
-            Message m = instance.mInfoHandler.obtainMessage(
-                InfoHandler.INFO_EVENT_TYPE, uniqueId, infoType, message);
-            instance.mInfoHandler.sendMessage(m);
+        if (null != instance) {
+            if (null == instance.mInfoHandler) {
+                instance.createEventThreads();
+            }
+            if (null != instance.mInfoHandler) {
+                Message m = instance.mInfoHandler.obtainMessage(
+                        InfoHandler.INFO_EVENT_TYPE, uniqueId, infoType, message);
+                instance.mInfoHandler.sendMessage(m);
+            }
         }
     }
 
@@ -257,7 +261,6 @@ public class DrmManagerClient implements AutoCloseable {
      */
     public DrmManagerClient(Context context) {
         mContext = context;
-        createEventThreads();
 
         // save the unique id
         mUniqueId = _initialize();
@@ -478,9 +481,8 @@ public class DrmManagerClient implements AutoCloseable {
      * Installs a new DRM plug-in (agent) at runtime.
      *
      * @param engineFilePath File path to the plug-in file to be installed.
-     *
-     * @hide
      */
+    @Hide
     public void installDrmEngine(String engineFilePath) {
         if (null == engineFilePath || engineFilePath.equals("")) {
             throw new IllegalArgumentException(
@@ -530,6 +532,9 @@ public class DrmManagerClient implements AutoCloseable {
             throw new IllegalArgumentException("Given drmInfo is invalid/null");
         }
         int result = ERROR_UNKNOWN;
+        if (null == mEventHandler) {
+            createEventThreads();
+        }
         if (null != mEventHandler) {
             Message msg = mEventHandler.obtainMessage(ACTION_PROCESS_DRM_INFO, drmInfo);
             result = (mEventHandler.sendMessage(msg)) ? ERROR_NONE : result;
@@ -757,6 +762,9 @@ public class DrmManagerClient implements AutoCloseable {
      */
     public int removeAllRights() {
         int result = ERROR_UNKNOWN;
+        if (null == mEventHandler) {
+            createEventThreads();
+        }
         if (null != mEventHandler) {
             Message msg = mEventHandler.obtainMessage(ACTION_REMOVE_ALL_RIGHTS);
             result = (mEventHandler.sendMessage(msg)) ? ERROR_NONE : result;

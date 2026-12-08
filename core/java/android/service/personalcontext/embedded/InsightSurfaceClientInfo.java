@@ -19,10 +19,13 @@ package android.service.personalcontext.embedded;
 import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.StyleRes;
 import android.annotation.SystemApi;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Bundle;
+import android.os.DeadObjectException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.RemoteException;
@@ -43,7 +46,6 @@ import java.util.UUID;
  * Contains the properties of an {@link InsightSurfaceClient} that will be passed through the
  * personal context engine to the visualizer that will be providing a surface to embed in the
  * client. This class will be instantiated by {@link InsightSurfaceClient}.
- * @hide
  */
 @SystemApi(client = PRIVILEGED_APPS)
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -61,6 +63,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     private final int mThemeResourceId;
     private final String mPackageName;
     private final Configuration mConfiguration;
+    private final Bundle mExtras;
     private final IInsightSurfaceClient mClient;
 
     /**
@@ -77,13 +80,13 @@ public final class InsightSurfaceClientInfo implements Parcelable {
      * @param themeResourceId the name of a theme resource specifying client styling
      * @param packageName the package name of the client application
      * @param configuration resource configuration from the client's local context
+     * @param extras extra data bundle from the client application
      * @param client interface used to pass sessions and insights back to the client
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public InsightSurfaceClientInfo(
-            UUID id,
+            @NonNull UUID id,
             int displayId,
             int measureSpecWidth,
             int measureSpecHeight,
@@ -94,6 +97,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
             @StyleRes int themeResourceId,
             @NonNull String packageName,
             @NonNull Configuration configuration,
+            @NonNull Bundle extras,
             @NonNull IInsightSurfaceClient client) {
         mId = id;
         mDisplayId = displayId;
@@ -106,6 +110,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         mPackageName = packageName;
         mThemeResourceId = themeResourceId;
         mConfiguration = configuration;
+        mExtras = extras;
         mClient = client;
     }
 
@@ -122,6 +127,7 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         mPackageName = in.readString8();
         mConfiguration =
                 in.readParcelable(Configuration.class.getClassLoader(), Configuration.class);
+        mExtras = in.readBundle(Bundle.class.getClassLoader());
         mClient = IInsightSurfaceClient.Stub.asInterface(in.readStrongBinder());
     }
 
@@ -259,12 +265,22 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     }
 
     /**
+     * Get the client's extra data {@link Bundle}.
+     *
+     * @return the client's extra data {@link Bundle}
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    @NonNull
+    public Bundle getExtras() {
+        return mExtras;
+    }
+
+    /**
      * Get the {@link IInsightSurfaceClient} interface for the client.
      *
      * @return the client's {@link IInsightSurfaceClient}
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public IInsightSurfaceClient getClient() {
         return mClient;
@@ -275,17 +291,17 @@ public final class InsightSurfaceClientInfo implements Parcelable {
      *
      * @param surfacePackage the created {@link SurfaceControlViewHost.SurfacePackage}
      * @param session the {@link IInsightSurfaceSession} for the surface
-     *
-     * @hide
      */
+    @Hide
     public void onSurfaceCreated(
             @NonNull SurfaceControlViewHost.SurfacePackage surfacePackage,
             @NonNull IInsightSurfaceSession session) {
         try {
             mClient.onSurfaceCreated(surfacePackage, session);
+        } catch (DeadObjectException e) {
+            Log.w(TAG, "Client died while creating SurfacePackage", e);
         } catch (RemoteException e) {
             Log.e(TAG, "Error creating SurfacePackage", e);
-            throw e.rethrowFromSystemServer();
         }
     }
 
@@ -293,15 +309,15 @@ public final class InsightSurfaceClientInfo implements Parcelable {
      * The given {@link SurfaceControlViewHost.SurfacePackage} has been updated.
      *
      * @param surfacePackage the updated {@link SurfaceControlViewHost.SurfacePackage}
-     *
-     * @hide
      */
+    @Hide
     public void onSurfaceUpdated(@NonNull SurfaceControlViewHost.SurfacePackage surfacePackage) {
         try {
             mClient.onSurfaceUpdated(surfacePackage);
+        } catch (DeadObjectException e) {
+            Log.w(TAG, "Client died while updating SurfacePackage", e);
         } catch (RemoteException e) {
             Log.e(TAG, "Error updating SurfacePackage", e);
-            throw e.rethrowFromSystemServer();
         }
     }
 
@@ -309,43 +325,41 @@ public final class InsightSurfaceClientInfo implements Parcelable {
      * The given {@link SurfaceControlViewHost.SurfacePackage} has been released.
      *
      * @param surfacePackage the released {@link SurfaceControlViewHost.SurfacePackage}
-     *
-     * @hide
      */
+    @Hide
     public void onSurfaceReleased(@NonNull SurfaceControlViewHost.SurfacePackage surfacePackage) {
         try {
             mClient.onSurfaceReleased(surfacePackage);
+        } catch (DeadObjectException e) {
+            Log.w(TAG, "Client died while releasing SurfacePackage", e);
         } catch (RemoteException e) {
             Log.e(TAG, "Error releasing SurfacePackage", e);
-            throw e.rethrowFromSystemServer();
         }
     }
 
     /**
      * Called when there has been a visualization error, such as no visualization was produced.
-     *
-     * @hide
      */
+    @Hide
     public void onVisualizationError(@InsightSurfaceSessionException.ClientError int errorCode) {
         try {
             mClient.onVisualizationError(errorCode);
         } catch (RemoteException e) {
             Log.e(TAG, "Error calling onVisualizationError", e);
-            throw e.rethrowFromSystemServer();
+            // We can't rethrow because it could crash system server.
         }
     }
 
     /**
      * The client has been registered with the personal context engine.
-     *
-     * @hide
      */
+    @Hide
     public void onRegistered() {
         try {
             mClient.onRegistered();
         } catch (RemoteException e) {
             Log.e(TAG, "Error calling onRegistered", e);
-            throw e.rethrowFromSystemServer();
+            // We can't rethrow because it could crash system server.
         }
     }
 
@@ -360,9 +374,10 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     public void onReceiveInsight(@NonNull ContextInsight insight) {
         try {
             mClient.onReceiveInsight(new ContextInsightWrapper(insight.copyWithoutHints()));
+        } catch (DeadObjectException e) {
+            Log.w(TAG, "Client died while sending insight to client", e);
         } catch (RemoteException e) {
             Log.e(TAG, "Error sending insight to client", e);
-            throw e.rethrowFromSystemServer();
         }
     }
 
@@ -376,9 +391,64 @@ public final class InsightSurfaceClientInfo implements Parcelable {
     public void onSizeChanged(int width, int height) {
         try {
             mClient.onSizeChanged(width, height);
+        } catch (DeadObjectException e) {
+            Log.w(TAG, "Client died while sending size change to client", e);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error sending insight to client", e);
-            throw e.rethrowFromSystemServer();
+            Log.e(TAG, "Error sending size change to client", e);
+        }
+    }
+
+    /**
+     * Called when a nested scroll has started on the embedded surface along the given axes.
+     *
+     * <p>Possible flag values are {@link android.view.View#SCROLL_AXIS_HORIZONTAL}, {@link
+     * android.view.View#SCROLL_AXIS_VERTICAL}, or {@link android.view.View#SCROLL_AXIS_NONE}.
+     *
+     * @param axes flag containing the axes in which the scroll is occurring
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public void onScrollStart(int axes) {
+        try {
+            mClient.onScrollStart(axes);
+        } catch (RemoteException e) {
+            Log.e(TAG, "Error calling onScrollStart", e);
+        }
+    }
+
+    /**
+     * Called when a nested scroll delta has occurred on the embedded surface.
+     *
+     * @param x scroll delta in pixels in the x direction
+     * @param y scroll delta in pixels in the y direction
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public void onScrollDelta(float x, float y) {
+        try {
+            mClient.onScrollDelta(x, y);
+        } catch (RemoteException e) {
+            Log.e(TAG, "Error calling onScrollDelta", e);
+        }
+    }
+
+    /**
+     * Called when a nested scroll has stopped on the embedded surface with the given velocity.
+     *
+     * <p>May be called multiple times if axes are stopped separately, but will be called only
+     * once for each axis during a scroll.
+     *
+     * <p>Possible flag values are {@link android.view.View#SCROLL_AXIS_HORIZONTAL} or {@link
+     * android.view.View#SCROLL_AXIS_VERTICAL}.
+     *
+     * @param axes bitmask containing the axes in which the scroll has stopped
+     * @param velocityX ending fling velocity in the X direction
+     * @param velocityY ending fling velocity in the Y direction
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public void onScrollStop(int axes, float velocityX, float velocityY) {
+        try {
+            mClient.onScrollStop(axes, velocityX, velocityY);
+        } catch (RemoteException e) {
+            Log.e(TAG, "Error calling onScrollStop", e);
         }
     }
 
@@ -400,15 +470,15 @@ public final class InsightSurfaceClientInfo implements Parcelable {
         dest.writeInt(mThemeResourceId);
         dest.writeString8(mPackageName);
         dest.writeParcelable(mConfiguration, flags);
+        dest.writeBundle(mExtras);
         dest.writeStrongInterface(mClient);
     }
 
     /**
      * Returns a new {@link InsightSurfaceClientInfo} from this info and the updated values in the
      * given {@link InsightSurfaceClientUpdate}.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public InsightSurfaceClientInfo createInfoFromUpdate(InsightSurfaceClientUpdate update) {
         return new InsightSurfaceClientInfo(
@@ -431,6 +501,8 @@ public final class InsightSurfaceClientInfo implements Parcelable {
                 mPackageName,
                 update.hasUpdate(InsightSurfaceClientUpdate.KEY_CONFIGURATION)
                         ? update.getConfiguration() : mConfiguration,
+                update.hasUpdate(InsightSurfaceClientUpdate.KEY_BUNDLE)
+                        ? update.getExtras() : mExtras,
                 mClient);
     }
 

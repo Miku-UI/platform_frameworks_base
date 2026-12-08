@@ -36,6 +36,7 @@ import androidx.test.filters.SmallTest
 import com.android.modules.utils.testing.ExtendedMockitoRule
 import com.android.wm.shell.R
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
+import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
@@ -45,9 +46,11 @@ import com.android.wm.shell.common.pip.PipBoundsAlgorithm
 import com.android.wm.shell.common.pip.PipBoundsState
 import com.android.wm.shell.common.pip.PipDesktopState
 import com.android.wm.shell.common.pip.PipDisplayLayoutState
+import com.android.wm.shell.common.pip.PipMenuController
 import com.android.wm.shell.common.pip.PipSnapAlgorithm
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler
 import com.android.wm.shell.pip2.PipSurfaceTransactionHelper
 import com.android.wm.shell.pip2.animation.PipResizeAnimator
 import com.android.wm.shell.pip2.phone.PipDisplayTransferHandler.ORIGIN_DISPLAY_ID_KEY
@@ -60,7 +63,11 @@ import com.android.wm.shell.pip2.phone.PipTransitionState.EXITED_PIP
 import com.android.wm.shell.pip2.phone.PipTransitionState.EXITING_PIP
 import com.android.wm.shell.pip2.phone.PipTransitionState.SCHEDULED_BOUNDS_CHANGE
 import com.android.wm.shell.pip2.phone.PipTransitionState.UNDEFINED
+import com.android.wm.shell.splitscreen.SplitScreenController
+import com.android.wm.shell.sysui.ShellInit
+import com.android.wm.shell.transition.Transitions
 import com.google.common.truth.Truth.assertThat
+import java.util.Optional.empty
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Before
@@ -68,11 +75,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.anyFloat
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -136,9 +146,10 @@ class PipDisplayTransferHandlerTest : ShellTestCase() {
         whenever(mockFactory.transaction).thenReturn(mockTransaction)
         whenever(mockPipBoundsState.bounds).thenReturn(mockBounds)
         whenever(mockPipBoundsAlgorithm.snapAlgorithm).thenReturn(mockPipSnapAlgorithm)
-        whenever(mockPipSnapAlgorithm.getSnapFraction(any(), any(), any())).thenReturn(0.5f)
+        whenever(mockPipSnapAlgorithm.getSnapFraction(any(), anyOrNull(), anyInt())).thenReturn(0.5f)
         whenever(mockPipBoundsState.minSize).thenReturn(MIN_SIZE)
         whenever(mockPipBoundsState.maxSize).thenReturn(MAX_SIZE)
+        whenever(mockPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(false)
         whenever(mockPipTransitionState.pipTaskInfo).thenReturn(PIP_TASK)
         whenever(
                 mockSurfaceTransactionHelper.setPipTransformations(
@@ -211,12 +222,82 @@ class PipDisplayTransferHandlerTest : ShellTestCase() {
         verify(mockPipDisplayLayoutState).displayId = eq(TARGET_DISPLAY_ID)
         verify(mockPipDisplayLayoutState).displayLayout =
             eq(displayLayouts.get(TARGET_DISPLAY_ID))!!
-        verify(mockPipBoundsAlgorithm)
-            .snapToMovementBoundsEdge(
-                eq(DESTINATION_BOUNDS),
-                eq(displayLayouts.get(TARGET_DISPLAY_ID)),
-            )
+        verify(mockPipSnapAlgorithm).applySnapFraction(
+            eq(DESTINATION_BOUNDS),
+            anyOrNull(),
+            eq(0.5f),
+            anyInt(),
+            anyInt(),
+            anyOrNull(),
+            anyOrNull(),
+        )
         verify(mockPipTransitionState).setState(eq(SCHEDULED_BOUNDS_CHANGE), any())
+    }
+
+    @Test
+    fun scheduleMovePipToDisplay_notUserResized_usesNormalBounds() {
+        val normalBounds = Rect(0, 0, 150, 250)
+        whenever(mockPipBoundsState.hasUserResizedPip()).thenReturn(false)
+        whenever(mockPipBoundsAlgorithm.normalBounds).thenReturn(normalBounds)
+
+        pipDisplayTransferHandler.scheduleMovePipToDisplay(
+            ORIGIN_DISPLAY_ID,
+            TARGET_DISPLAY_ID,
+            DESTINATION_BOUNDS,
+        )
+
+        verify(mockPipSnapAlgorithm).applySnapFraction(
+            eq(normalBounds),
+            anyOrNull(),
+            eq(0.5f),
+            anyInt(),
+            anyInt(),
+            anyOrNull(),
+            anyOrNull(),
+        )
+    }
+
+    @Test
+    fun scheduleMovePipToDisplay_userResized_scalesBoundsWithDisplay() {
+        val expectedScaledBounds = Rect(0, 0, 240, 320)
+        whenever(mockPipBoundsState.hasUserResizedPip()).thenReturn(true)
+        whenever(mockPipBoundsState.boundsScale).thenReturn(0.8f)
+
+        pipDisplayTransferHandler.scheduleMovePipToDisplay(
+            ORIGIN_DISPLAY_ID,
+            TARGET_DISPLAY_ID,
+            DESTINATION_BOUNDS,
+        )
+
+        verify(mockPipSnapAlgorithm).applySnapFraction(
+            eq(expectedScaledBounds),
+            anyOrNull(),
+            eq(0.5f),
+            anyInt(),
+            anyInt(),
+            anyOrNull(),
+            anyOrNull(),
+        )
+    }
+
+    @Test
+    fun scheduleMovePipToDisplay_freeFloating_centersAndSnapsBounds() {
+        val dropBounds = Rect(100, 100, 700, 700)
+        val normalBounds = Rect(0, 0, 200, 200)
+        val expectedCenteredBounds = Rect(300, 300, 500, 500)
+        whenever(mockPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true)
+        whenever(mockPipBoundsState.hasUserResizedPip()).thenReturn(false)
+        whenever(mockPipBoundsAlgorithm.normalBounds).thenReturn(normalBounds)
+
+        pipDisplayTransferHandler.scheduleMovePipToDisplay(
+            ORIGIN_DISPLAY_ID,
+            TARGET_DISPLAY_ID,
+            dropBounds,
+        )
+
+        verify(mockPipBoundsAlgorithm).snapToMovementBoundsEdge(eq(expectedCenteredBounds))
+        verify(mockPipSnapAlgorithm, never())
+            .applySnapFraction(any(), anyOrNull(), anyFloat(), anyInt(), anyInt(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -534,6 +615,94 @@ class PipDisplayTransferHandlerTest : ShellTestCase() {
         pipDisplayTransferHandler.mWaitingForDisplayTransfer = true
 
         assertTrue(pipDisplayTransferHandler.isPipRemovedMidDisplayTransfer(info))
+    }
+
+    @Test
+    fun testDisplayTransfer_onExitedPip_skipsSetPinnedTaskLeashNull() {
+        val realPipTransitionState = PipTransitionState(mock(), mock())
+        val spyPipTransitionState = spy(realPipTransitionState)
+
+        // Set mPinnedTaskLeash, mPipTaskInfo, and mPipCandidateTaskInfo on spyPipTransitionState
+        // directly
+        // since they have been made package-private/package-visible for testing in
+        // PipTransitionState.java
+        spyPipTransitionState.mPinnedTaskLeash = mockLeash
+        spyPipTransitionState.mPipTaskInfo = mockTaskInfo
+        spyPipTransitionState.mPipCandidateTaskInfo = mockTaskInfo
+
+        // Create a local display transfer handler with our spyPipTransitionState natively
+        val localDisplayTransferHandler =
+            PipDisplayTransferHandler(
+                    mContext,
+                    spyPipTransitionState,
+                    mockPipScheduler,
+                    mockRootTaskDisplayAreaOrganizer,
+                    mockPipBoundsState,
+                    mockDisplayController,
+                    mockPipDisplayLayoutState,
+                    mockPipBoundsAlgorithm,
+                    mockSurfaceTransactionHelper,
+                    mockPipDesktopState,
+                )
+                .apply {
+                    setSurfaceControlTransactionFactory(mockFactory)
+                    setSurfaceTransactionHelper(mockSurfaceTransactionHelper)
+                    setPipResizeAnimatorSupplier { _, _, _, _, _, _, _, _, _, _ ->
+                        mockPipResizeAnimator
+                    }
+                }
+
+        // Instantiate PipTransition to automatically register it as a state change listener on
+        // spyPipTransitionState. We do not need to keep a reference to this variable as its
+        // registration is performed natively within its constructor.
+        PipTransition(
+            mContext,
+            mockSurfaceTransactionHelper,
+            mock<ShellInit>(),
+            mock<ShellTaskOrganizer>(),
+            mock<Transitions>(),
+            mockPipBoundsState,
+            mock<PipMenuController>(),
+            mockPipBoundsAlgorithm,
+            mock<PipTaskListener>(),
+            mockPipScheduler,
+            spyPipTransitionState,
+            mockPipDisplayLayoutState,
+            mock<PipUiStateChangeController>(),
+            mockDisplayController,
+            empty<SplitScreenController>(),
+            mockPipDesktopState,
+            mock<DesktopTasksTransitionHandler>(),
+            mock<PipInteractionHandler>(),
+            localDisplayTransferHandler,
+        )
+
+        // Transition state to ENTERED_PIP so isPipStateIdle() returns true
+        spyPipTransitionState.setState(ENTERED_PIP)
+
+        // Step 1: SCHEDULED_BOUNDS_CHANGE sets mWaitingForDisplayTransfer = true on
+        // localDisplayTransferHandler
+        val extra =
+            Bundle().apply {
+                putInt(ORIGIN_DISPLAY_ID_KEY, ORIGIN_DISPLAY_ID)
+                putInt(TARGET_DISPLAY_ID_KEY, TARGET_DISPLAY_ID)
+            }
+        spyPipTransitionState.setState(SCHEDULED_BOUNDS_CHANGE, extra)
+        assertTrue(localDisplayTransferHandler.isWaitingForDisplayTransfer())
+
+        // Step 2: CHANGING_PIP_BOUNDS triggers EXITED_PIP state change
+        val changingExtra =
+            Bundle().apply {
+                putParcelable(PIP_START_TX, SurfaceControl.Transaction())
+                putParcelable(PIP_DESTINATION_BOUNDS, Rect(0, 0, 100, 100))
+            }
+        spyPipTransitionState.setState(CHANGING_PIP_BOUNDS, changingExtra)
+
+        // Verify that setPinnedTaskLeash(null) was never called on spyPipTransitionState
+        verify(spyPipTransitionState, never()).pinnedTaskLeash = null
+        // Verify that setPipTaskInfo(null) and setPipCandidateTaskInfo(null) were called
+        verify(spyPipTransitionState).pipTaskInfo = null
+        verify(spyPipTransitionState).pipCandidateTaskInfo = null
     }
 
     private fun createTransitionInfo(

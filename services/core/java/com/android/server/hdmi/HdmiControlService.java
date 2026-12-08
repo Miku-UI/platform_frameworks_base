@@ -26,7 +26,6 @@ import static android.hardware.hdmi.HdmiControlManager.POWER_CONTROL_MODE_NONE;
 import static android.hardware.hdmi.HdmiControlManager.SOUNDBAR_MODE_DISABLED;
 import static android.hardware.hdmi.HdmiControlManager.SOUNDBAR_MODE_ENABLED;
 import static android.hardware.hdmi.HdmiControlManager.TV_SEND_STANDBY_ON_SLEEP_ENABLED;
-import static android.media.tv.flags.Flags.hdmiControlEnhancedBehavior;
 
 import static com.android.server.hdmi.Constants.ADDR_UNREGISTERED;
 import static com.android.server.hdmi.Constants.DISABLED;
@@ -43,6 +42,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
+import android.app.DreamManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -127,6 +127,7 @@ import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -317,6 +318,9 @@ public class HdmiControlService extends SystemService {
     // Caches the volume behaviors of all audio output devices in AVB_AUDIO_OUTPUT_DEVICES.
     @GuardedBy("mLock")
     private Map<AudioDeviceAttributes, Integer> mAudioDeviceVolumeBehaviors = new HashMap<>();
+
+    // Tracks the latest mute state of the System Audio device.
+    private boolean mSystemAudioMute = false;
 
     // Maximum volume of AudioManager.STREAM_MUSIC. Set upon gaining access to system services.
     private int mStreamMusicMaxVolume;
@@ -578,6 +582,7 @@ public class HdmiControlService extends SystemService {
     private boolean mAddressAllocated = false;
 
     // Whether a CEC-enabled sink is connected to the playback device
+    @ServiceThreadOnly
     private boolean mIsCecAvailable = false;
 
     // Last three caller that init change of the input source
@@ -593,6 +598,13 @@ public class HdmiControlService extends SystemService {
     private final SelectRequestBuffer mSelectRequestBuffer = new SelectRequestBuffer();
 
     private DreamManagerInternal mDreamManagerInternal;
+
+    // List of records for vendor command to be sent before sending <Standby>.
+    @GuardedBy("mLock")
+    private final SparseArray<VendorCommandForStandbyRecord> mVendorCommandForStandbyRecords =
+            new SparseArray<>();
+    // Hard Limit of number of records for vendor command to be sent before sending <Standby>
+    private static final int MAX_VENDOR_COMMANDS_FOR_STANDBY = 100;
 
     /**
      * Constructor for testing.
@@ -734,6 +746,44 @@ public class HdmiControlService extends SystemService {
         }
         if (mMhlController != null) {
             mMhlController.setOption(OPTION_MHL_SERVICE_CONTROL, ENABLED);
+        }
+    }
+
+    @VisibleForTesting
+    int addVendorCommandForStandby(final int deviceType, final int targetAddress,
+            final byte[] params, final boolean hasVendorId) {
+        synchronized (mLock) {
+            int id = 0;
+            while (true) {
+                if (id == Integer.MAX_VALUE) {
+                    Slog.e(TAG, "addVendorCommandForStandby: ID space exhausted");
+                    return -1;
+                }
+                id++;
+                if (mVendorCommandForStandbyRecords.get(id) == null) {
+                    Slog.i(TAG, "addVendorCommandForStandby registered ID: " + id);
+                    break;
+                }
+            }
+            if (mVendorCommandForStandbyRecords.size() >= MAX_VENDOR_COMMANDS_FOR_STANDBY) {
+                Slog.e(TAG, "addVendorCommandForStandby: Quota exceeded");
+                return -1;
+            }
+            VendorCommandForStandbyRecord record =
+                    new VendorCommandForStandbyRecord(Binder.getCallingUid(), deviceType,
+                            targetAddress, params, hasVendorId);
+            mVendorCommandForStandbyRecords.put(id, record);
+            return id;
+        }
+    }
+
+    @VisibleForTesting
+    void removeVendorCommandForStandby(int id) {
+        synchronized (mLock) {
+            VendorCommandForStandbyRecord record = mVendorCommandForStandbyRecords.get(id);
+            if (record != null && record.mUid == Binder.getCallingUid()) {
+                mVendorCommandForStandbyRecords.remove(id);
+            }
         }
     }
 
@@ -1923,6 +1973,9 @@ public class HdmiControlService extends SystemService {
     @Constants.HandleMessageResult
     protected int dispatchMessageToLocalDevice(HdmiCecMessage message) {
         assertRunOnServiceThread();
+        if (!isTvDevice() && message.getSource() == Constants.ADDR_TV && !mIsCecAvailable) {
+            setHdmiCecAvailable(true);
+        }
         for (HdmiCecLocalDevice device : mHdmiCecNetwork.getLocalDeviceList()) {
             @Constants.HandleMessageResult int messageResult = device.dispatchMessage(message);
             if (messageResult != Constants.NOT_HANDLED
@@ -1965,6 +2018,10 @@ public class HdmiControlService extends SystemService {
                 localDevices.add(localDevice);
             }
             allocateLogicalAddress(localDevices, INITIATED_BY_HOTPLUG);
+        } else if (!connected && !isTvDevice()
+                && portInfo != null && portInfo.getType() == HdmiPortInfo.PORT_OUTPUT) {
+            mHdmiCecNetwork.clearDeviceList();
+            setHdmiCecAvailable(false);
         }
 
         for (HdmiCecLocalDevice device : mHdmiCecNetwork.getLocalDeviceList()) {
@@ -2331,6 +2388,25 @@ public class HdmiControlService extends SystemService {
                     mRecordListenerRecord = null;
                 }
             }
+        }
+    }
+
+    static class VendorCommandForStandbyRecord {
+        private final int mUid;
+        private final int mDeviceType;
+        private final int mTargetAddress;
+        private final byte[] mParams;
+        private final boolean mHasVendorId;
+
+        VendorCommandForStandbyRecord(int uid, int deviceType, int targetAddress, byte[] params,
+                boolean hasVendorId) {
+            mUid = uid;
+            mDeviceType = deviceType;
+            mTargetAddress = targetAddress;
+            mParams = (params != null)
+                    ? Arrays.copyOf(params, params.length)
+                    : HdmiCecMessage.EMPTY_PARAM;
+            mHasVendorId = hasVendorId;
         }
     }
 
@@ -2808,19 +2884,8 @@ public class HdmiControlService extends SystemService {
             runOnServiceThread(new Runnable() {
                 @Override
                 public void run() {
-                    HdmiCecLocalDevice device = mHdmiCecNetwork.getLocalDevice(deviceType);
-                    if (device == null) {
-                        Slog.w(TAG, "Local device not available");
-                        return;
-                    }
-                    if (hasVendorId) {
-                        sendCecCommand(HdmiCecMessageBuilder.buildVendorCommandWithId(
-                                device.getDeviceInfo().getLogicalAddress(), targetAddress,
-                                getVendorId(), params));
-                    } else {
-                        sendCecCommand(HdmiCecMessageBuilder.buildVendorCommand(
-                                device.getDeviceInfo().getLogicalAddress(), targetAddress, params));
-                    }
+                    HdmiControlService.this.sendVendorCommand(deviceType, targetAddress, params,
+                            hasVendorId);
                 }
             });
         }
@@ -3019,6 +3084,20 @@ public class HdmiControlService extends SystemService {
         }
 
         @Override
+        public int addVendorCommandForStandby(final int deviceType, final int targetAddress,
+                final byte[] params, final boolean hasVendorId) {
+            initBinderCall();
+            return HdmiControlService.this.addVendorCommandForStandby(deviceType, targetAddress,
+                    params, hasVendorId);
+        }
+
+        @Override
+        public void removeVendorCommandForStandby(int id) {
+            initBinderCall();
+            HdmiControlService.this.removeVendorCommandForStandby(id);
+        }
+
+        @Override
         protected void dump(FileDescriptor fd, final PrintWriter writer, String[] args) {
             if (!DumpUtils.checkDumpPermission(getContext(), TAG, writer)) return;
             final IndentingPrintWriter pw = new IndentingPrintWriter(writer, "  ");
@@ -3078,6 +3157,20 @@ public class HdmiControlService extends SystemService {
                 mCecController.dump(pw);
                 pw.decreaseIndent();
             }
+            pw.println("Vendor commands for standby:");
+            pw.increaseIndent();
+            synchronized (mLock) {
+                for (int i = 0; i < mVendorCommandForStandbyRecords.size(); i++) {
+                    int key = mVendorCommandForStandbyRecords.keyAt(i);
+                    VendorCommandForStandbyRecord r = mVendorCommandForStandbyRecords.valueAt(i);
+                    pw.println("ID=" + key
+                            + " deviceType=" + r.mDeviceType
+                            + " targetAddr=" + r.mTargetAddress
+                            + " hasVendorId=" + r.mHasVendorId
+                            + " paramsLen=" + (r.mParams != null ? r.mParams.length : "null"));
+                }
+            }
+            pw.decreaseIndent();
         }
 
         @Override
@@ -3324,6 +3417,24 @@ public class HdmiControlService extends SystemService {
             return;
         }
         source.queryDisplayStatus(callback);
+    }
+
+    @ServiceThreadOnly
+    void setHdmiCecAvailable(boolean available) {
+        assertRunOnServiceThread();
+        if (mIsCecAvailable != available) {
+            mIsCecAvailable = available;
+            synchronized (mLock) {
+                List<IHdmiControlStatusChangeListener> listeners = new ArrayList<>(
+                        mHdmiControlStatusChangeListenerRecords.size());
+                for (HdmiControlStatusChangeListenerRecord record :
+                        mHdmiControlStatusChangeListenerRecords) {
+                    listeners.add(record.mListener);
+                }
+                invokeHdmiControlStatusChangeListenerLocked(
+                        listeners, mHdmiControlEnabled, mIsCecAvailable);
+            }
+        }
     }
 
     protected HdmiDeviceInfo getActiveSource() {
@@ -3692,11 +3803,13 @@ public class HdmiControlService extends SystemService {
         if (isEnabled == HdmiControlManager.HDMI_CEC_CONTROL_ENABLED) {
             queryDisplayStatus(new IHdmiControlCallback.Stub() {
                 public void onComplete(int status) {
-                    mIsCecAvailable = status != HdmiControlManager.POWER_STATUS_UNKNOWN;
-                    if (!listeners.isEmpty()) {
-                        invokeHdmiControlStatusChangeListenerLocked(listeners,
-                                isEnabled, mIsCecAvailable);
-                    }
+                    runOnServiceThread(() -> {
+                        mIsCecAvailable = status != HdmiControlManager.POWER_STATUS_UNKNOWN;
+                        if (!listeners.isEmpty()) {
+                            invokeHdmiControlStatusChangeListenerLocked(listeners,
+                                    isEnabled, mIsCecAvailable);
+                        }
+                    });
                 }
             });
         } else {
@@ -3979,6 +4092,19 @@ public class HdmiControlService extends SystemService {
         if (shouldAcquireWakeLockOnStandby()) {
             acquireWakeLock();
         }
+
+        SparseArray<VendorCommandForStandbyRecord> snapshot;
+        synchronized (mLock) {
+            snapshot = mVendorCommandForStandbyRecords.clone();
+        }
+        for (int i = 0; i < snapshot.size(); i++) {
+            int key = snapshot.keyAt(i);
+            VendorCommandForStandbyRecord value = snapshot.valueAt(i);
+            sendVendorCommand(value.mDeviceType, value.mTargetAddress, value.mParams,
+                    value.mHasVendorId);
+            Slog.i(TAG, "Send vendor command for standby, Id: " + key);
+        }
+
         mWakeUpMessageReceived = false;
         assertRunOnServiceThread();
         mPowerStatusController.setPowerStatus(HdmiControlManager.POWER_STATUS_TRANSIENT_TO_STANDBY,
@@ -4126,9 +4252,13 @@ public class HdmiControlService extends SystemService {
                     HdmiControlManager.CEC_SETTING_NAME_TV_SEND_STANDBY_ON_SLEEP)
                     == TV_SEND_STANDBY_ON_SLEEP_ENABLED;
         } else if (playback() != null) {
-            sendStandbyOnSleep = !mHdmiCecConfig.getStringValue(
-                            HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE)
+            boolean sendStandbyEnabled = mHdmiCecConfig.getIntValue(
+                    HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP)
+                    == HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED;
+            boolean routingEnabled = !mHdmiCecConfig.getStringValue(
+                    HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE)
                     .equals(POWER_CONTROL_MODE_NONE);
+            sendStandbyOnSleep = sendStandbyEnabled && routingEnabled;
         }
 
         return isCecControlEnabled() && isPowerOnOrTransient() && sendStandbyOnSleep;
@@ -4201,6 +4331,25 @@ public class HdmiControlService extends SystemService {
                 }
             }
             return notifiedVendorCommandToListeners;
+        }
+    }
+
+    @ServiceThreadOnly
+    void sendVendorCommand(final int deviceType, final int targetAddress,
+            final byte[] params, final boolean hasVendorId) {
+        assertRunOnServiceThread();
+        HdmiCecLocalDevice device = mHdmiCecNetwork.getLocalDevice(deviceType);
+        if (device == null) {
+            Slog.w(TAG, "Local device not available");
+            return;
+        }
+        if (hasVendorId) {
+            sendCecCommand(HdmiCecMessageBuilder.buildVendorCommandWithId(
+                    device.getDeviceInfo().getLogicalAddress(), targetAddress,
+                    getVendorId(), params));
+        } else {
+            sendCecCommand(HdmiCecMessageBuilder.buildVendorCommand(
+                    device.getDeviceInfo().getLogicalAddress(), targetAddress, params));
         }
     }
 
@@ -4626,10 +4775,19 @@ public class HdmiControlService extends SystemService {
     void onDeviceVolumeBehaviorChanged(AudioDeviceAttributes device, int volumeBehavior) {
         assertRunOnServiceThread();
         if (AVB_AUDIO_OUTPUT_DEVICES.contains(device)) {
+            boolean wasAbsolute = isAbsoluteVolumeBehaviorEnabled();
             synchronized (mLock) {
                 mAudioDeviceVolumeBehaviors.put(device, volumeBehavior);
             }
             checkAndUpdateAbsoluteVolumeBehavior();
+            boolean isAbsolute = isAbsoluteVolumeBehaviorEnabled();
+
+            // Synchronize the mute state when Absolute Volume Behavior is successfully enabled
+            // (since AudioService ignores mute state when setting behavior, and processes it
+            // asynchronously)
+            if (!wasAbsolute && isAbsolute) {
+                notifyAvbMuteChange(mSystemAudioMute);
+            }
         }
     }
 
@@ -4876,7 +5034,6 @@ public class HdmiControlService extends SystemService {
         // AudioService sets the volume of the stream and device based on the input VolumeInfo
         // when enabling absolute volume behavior, but not the mute state
         notifyAvbMuteChange(audioStatus.getMute());
-
     }
 
     private AbsoluteVolumeChangedListener mAbsoluteVolumeChangedListener;
@@ -5031,6 +5188,7 @@ public class HdmiControlService extends SystemService {
      * effect if AVB is disabled, or the audio output device for AVB is not playing for STREAM_MUSIC
      */
     void notifyAvbMuteChange(boolean mute) {
+        mSystemAudioMute = mute;
         if (!isAbsoluteVolumeBehaviorEnabled()) return;
         List<AudioDeviceAttributes> streamMusicDevices =
                 getAudioManager().getDevicesForAttributes(STREAM_MUSIC_ATTRIBUTES);
@@ -5281,10 +5439,6 @@ public class HdmiControlService extends SystemService {
         }
     }
 
-    protected boolean isHdmiControlEnhancedBehaviorFlagEnabled() {
-        return hdmiControlEnhancedBehavior();
-    }
-
     @VisibleForTesting
     protected boolean shouldDreamOnStandbyMessage() {
         if (!isTvDevice()) {
@@ -5305,7 +5459,17 @@ public class HdmiControlService extends SystemService {
                 == HdmiControlManager.TV_SEND_STANDBY_ON_SLEEP_ENABLED;
     }
 
-    protected void startDreaming() {
+    @VisibleForTesting
+    protected boolean shouldPlaybackSendStandbyOnSleep() {
+        if (playback() == null) {
+            return false;
+        }
+        return mHdmiCecConfig.getIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP)
+                == HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED;
+    }
+
+    protected void startDreaming(@DreamManager.DreamStartReason int reason) {
         if (mDreamManagerInternal == null) {
             // If mDreamManagerInternal is null, attempt to re-fetch it.
             mDreamManagerInternal = LocalServices.getService(DreamManagerInternal.class);
@@ -5318,7 +5482,7 @@ public class HdmiControlService extends SystemService {
             Slog.w(TAG, "Can't start dreaming.");
             return;
         }
-        mDreamManagerInternal.requestDream();
+        mDreamManagerInternal.requestDream(reason);
     }
 
     /**

@@ -18,8 +18,11 @@ package com.android.systemui.dreams.ui.viewmodel
 
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.platform.test.annotations.DisableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.systemui.Flags.FLAG_DREAM_OCCLUSION_REFACTOR
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.dreams.data.repository.dreamRepository
 import com.android.systemui.dreams.data.repository.fake
@@ -28,7 +31,9 @@ import com.android.systemui.dreams.shared.model.DreamAppModel
 import com.android.systemui.dreams.shared.model.DreamItemModel
 import com.android.systemui.dreams.shared.model.DreamPlaylistModel
 import com.android.systemui.dreams.ui.model.DreamItemUiModel
+import com.android.systemui.graphics.ImageLoader
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.advanceTimeBy
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
@@ -36,15 +41,20 @@ import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.plugins.ActivityStartOptions
 import com.android.systemui.plugins.activityStarter
+import com.android.systemui.power.domain.interactor.powerInteractor
 import com.android.systemui.settings.userTracker
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.KArgumentCaptor
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 
 @SmallTest
@@ -55,14 +65,22 @@ class DreamSwitcherDialogViewModelTest : SysuiTestCase() {
 
     private lateinit var activatableJob: Job
 
+    private val Kosmos.imageLoader: ImageLoader by
+        Kosmos.Fixture {
+            mock {
+                on { loadDrawableSync(any<Icon>(), any(), any(), any(), any()) } doReturn mock()
+            }
+        }
+
     private val Kosmos.underTest: DreamSwitcherDialogViewModel by
         Kosmos.Fixture {
             DreamSwitcherDialogViewModel(
-                context,
                 dreamInteractor,
                 userTracker,
                 testDispatcher,
                 activityStarter,
+                powerInteractor,
+                imageLoader,
                 dreamDialogController,
             )
         }
@@ -138,6 +156,65 @@ class DreamSwitcherDialogViewModelTest : SysuiTestCase() {
             assertThat(dreamDialogController.fake.dialogShowing).isFalse()
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @DisableFlags(FLAG_DREAM_OCCLUSION_REFACTOR)
+    fun timeout_afterDelayDialogDismisses() =
+        kosmos.runTest {
+            assertThat(dreamDialogController.fake.dialogShowing).isTrue()
+
+            testScope.testScheduler.advanceTimeBy(DISMISS_DELAY_MS)
+            testScope.testScheduler.runCurrent()
+
+            assertThat(dreamDialogController.fake.dialogShowing).isFalse()
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @DisableFlags(FLAG_DREAM_OCCLUSION_REFACTOR)
+    fun timeout_interactionResetsTimeout() =
+        kosmos.runTest {
+            assertThat(dreamDialogController.fake.dialogShowing).isTrue()
+
+            testScope.testScheduler.advanceTimeBy(DISMISS_DELAY_MS - DELTA_MS)
+            testScope.testScheduler.runCurrent()
+            assertThat(dreamDialogController.fake.dialogShowing).isTrue()
+
+            underTest.onUserInteraction()
+            testScope.testScheduler.runCurrent()
+            testScope.testScheduler.advanceTimeBy(DISMISS_DELAY_MS - DELTA_MS)
+            testScope.testScheduler.runCurrent()
+            assertThat(dreamDialogController.fake.dialogShowing).isTrue()
+
+            testScope.testScheduler.advanceTimeBy(DELTA_MS)
+            testScope.testScheduler.runCurrent()
+
+            assertThat(dreamDialogController.fake.dialogShowing).isFalse()
+        }
+
+    @Test
+    fun hasEditAction_withSettingsActivity_returnsTrue() =
+        kosmos.runTest {
+            setDreamPlaylist(TEST_DREAM_1, activeIndex = 0)
+            assertThat(underTest.hasEditAction).isTrue()
+        }
+
+    @Test
+    fun hasEditAction_withLaunchIntent_returnsTrue() =
+        kosmos.runTest {
+            setDreamPlaylist(TEST_DREAM_2, activeIndex = 0)
+            assertThat(underTest.hasEditAction).isTrue()
+        }
+
+    @Test
+    fun hasEditAction_withoutEditAction_returnsFalse() =
+        kosmos.runTest {
+            val dreamWithoutAction =
+                DreamItemModel(componentName = ComponentName("pkg", "cls3"), title = "title3")
+            setDreamPlaylist(dreamWithoutAction, activeIndex = 0)
+            assertThat(underTest.hasEditAction).isFalse()
+        }
+
     private fun Kosmos.setDreamPlaylist(
         vararg dreams: DreamItemModel,
         activeIndex: Int = 0,
@@ -148,6 +225,8 @@ class DreamSwitcherDialogViewModelTest : SysuiTestCase() {
     }
 
     private companion object {
+        const val DISMISS_DELAY_MS = 5000L
+        const val DELTA_MS = 1000L
         val TEST_DREAM_1_SETTINGS_ACTIVITY = ComponentName("pkg", "settings")
         val TEST_DREAM_1 =
             DreamItemModel(

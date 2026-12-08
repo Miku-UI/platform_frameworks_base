@@ -19,50 +19,90 @@
 package com.android.wm.shell.flicker.utils
 
 import android.graphics.Point
+import android.graphics.Rect
 import android.tools.PlatformConsts.DESKTOP_MODE_CASCADING_OFFSET_DP
+import android.tools.Rotation
 import android.tools.flicker.FlickerTest
 import android.tools.helpers.WindowUtils
-import android.tools.traces.component.IComponentMatcher
+import android.tools.traces.component.ILayerMatcher
+import android.tools.traces.component.IWindowMatcher
 import android.tools.traces.wm.WindowManagerState
+import com.android.internal.policy.DesktopModeLaunchBoundsUtils
+import com.android.internal.policy.DesktopModeLaunchBoundsUtils.CascadingDirection
 import com.android.window.flags.Flags
 
 // Common assertions for Desktop mode features.
 
+/**
+ * Returns whether the cascading effect is applied to the new window relative to the previous
+ * window.
+ */
+fun isCascadingEffectApplied(
+    newBounds: Rect,
+    prevBounds: Rect?,
+    rotation: Rotation,
+    displayDpi: Int,
+    assertCheck: ((String, Boolean, Boolean) -> Unit)? = null,
+): Boolean {
+    if (!Flags.enableSteppedCascading() || prevBounds == null) {
+        val displayAppBounds = WindowUtils.getInsetDisplayBounds(rotation)
+        val onRightSide = newBounds.right == displayAppBounds.right
+        val onLeftSide = newBounds.left == displayAppBounds.left
+        val onTopSide = newBounds.top == displayAppBounds.top
+        val onBottomSide = newBounds.bottom == displayAppBounds.bottom
+        val alignedOnCorners = onRightSide.xor(onLeftSide) and onTopSide.xor(onBottomSide)
+        assertCheck?.invoke("window corner must meet display corner", alignedOnCorners, true)
+        return alignedOnCorners
+    }
+
+    val offset = WindowManagerState.dpToPx(DESKTOP_MODE_CASCADING_OFFSET_DP.toFloat(), displayDpi)
+    val newPosition = Point(newBounds.left, newBounds.top)
+
+    val displayAppBounds = WindowUtils.getInsetDisplayBounds(rotation)
+    val cascadedPositions =
+        CascadingDirection.entries.map {
+            val cascadedBounds = Rect(prevBounds)
+            DesktopModeLaunchBoundsUtils.cascadeOneStep(
+                cascadedBounds,
+                displayAppBounds,
+                it,
+                offset,
+            )
+            Point(cascadedBounds.left, cascadedBounds.top)
+        }
+
+    return if (
+        newBounds.width() != prevBounds.width() || newBounds.height() != prevBounds.height()
+    ) {
+        val actual = newPosition in cascadedPositions
+        assertCheck?.invoke("window with different size must not cascade", actual, false)
+        !actual
+    } else {
+        val actual = newPosition in cascadedPositions
+        assertCheck?.invoke("new window must cascade from previous", actual, true)
+        actual
+    }
+}
+
 fun FlickerTest.cascadingEffectAppliedAtEnd(
-    newComponent: IComponentMatcher,
-    prevComponent: IComponentMatcher,
+    newComponent: IWindowMatcher,
+    prevComponent: IWindowMatcher,
 ) {
     assertWmEnd {
-        if (!Flags.enableSteppedCascading() || prevComponent == null) {
-            val displayAppBounds = WindowUtils.getInsetDisplayBounds(scenario.startRotation)
-            val windowBounds = visibleRegion(newComponent).region.bounds
-
-            val onRightSide = windowBounds.right == displayAppBounds.right
-            val onLeftSide = windowBounds.left == displayAppBounds.left
-            val onTopSide = windowBounds.top == displayAppBounds.top
-            val onBottomSide = windowBounds.bottom == displayAppBounds.bottom
-            val alignedOnCorners = onRightSide.xor(onLeftSide) and onTopSide.xor(onBottomSide)
-
-            check { "window corner must meet display corner" }.that(alignedOnCorners).isEqual(true)
-        } else {
-            val offset =
-                WindowManagerState.dpToPx(
-                    DESKTOP_MODE_CASCADING_OFFSET_DP.toFloat(),
-                    WindowUtils.defaultDisplayDpi,
-                )
-            val newBounds = visibleRegion(newComponent).region.bounds
-            val newPosition = Point(newBounds.left, newBounds.top)
-            val prevBounds = visibleRegion(prevComponent).region.bounds
-            val cascadedPrevPosition = Point(prevBounds.left + offset, prevBounds.top + offset)
-
-            check { "new window must cascade from previous" }
-                .that(newPosition)
-                .isEqual(cascadedPrevPosition)
+        val newBounds = visibleRegion(newComponent).region.bounds
+        val prevBounds = visibleRegion(prevComponent).region.bounds
+        isCascadingEffectApplied(
+            newBounds,
+            prevBounds,
+            scenario.startRotation,
+            WindowUtils.defaultDisplayDpi,
+        ) { message, actual, expected ->
+            check { message }.that(actual).isEqual(expected)
         }
     }
 }
 
-fun FlickerTest.appLayerPositionedBottomRightAtEnd(component: IComponentMatcher) {
+fun FlickerTest.appLayerPositionedBottomRightAtEnd(component: IWindowMatcher) {
     assertWmEnd {
         val displayAppBounds = WindowUtils.getInsetDisplayBounds(scenario.startRotation)
         val windowBounds = visibleRegion(component).region.bounds
@@ -76,7 +116,7 @@ fun FlickerTest.appLayerPositionedBottomRightAtEnd(component: IComponentMatcher)
     }
 }
 
-fun FlickerTest.appLayerHasMaxDisplayHeightAtEnd(component: IComponentMatcher) {
+fun FlickerTest.appLayerHasMaxDisplayHeightAtEnd(component: ILayerMatcher) {
     assertLayersEnd {
         val displayBounds = WindowUtils.getInsetDisplayBounds(scenario.startRotation)
         visibleRegion(component)
@@ -85,7 +125,7 @@ fun FlickerTest.appLayerHasMaxDisplayHeightAtEnd(component: IComponentMatcher) {
     }
 }
 
-fun FlickerTest.appLayerHasMaxDisplayWidthAtEnd(component: IComponentMatcher) {
+fun FlickerTest.appLayerHasMaxDisplayWidthAtEnd(component: ILayerMatcher) {
     assertLayersEnd {
         val displayBounds = WindowUtils.getInsetDisplayBounds(scenario.startRotation)
         visibleRegion(component)
@@ -94,7 +134,7 @@ fun FlickerTest.appLayerHasMaxDisplayWidthAtEnd(component: IComponentMatcher) {
     }
 }
 
-fun FlickerTest.appLayerHasMaxBoundsInOnlyOneDimension(component: IComponentMatcher) {
+fun FlickerTest.appLayerHasMaxBoundsInOnlyOneDimension(component: IWindowMatcher) {
     assertWmEnd {
         val maxDisplayBounds = WindowUtils.getInsetDisplayBounds(scenario.startRotation)
         val windowBounds = visibleRegion(component).region.bounds
@@ -111,7 +151,7 @@ fun FlickerTest.appLayerHasMaxBoundsInOnlyOneDimension(component: IComponentMatc
     }
 }
 
-fun FlickerTest.appLayerMaintainsAspectRatioAlways(component: IComponentMatcher) {
+fun FlickerTest.appLayerMaintainsAspectRatioAlways(component: ILayerMatcher) {
     assertLayers {
         val desktopWindowLayerList = layers { component.layerMatchesAnyOf(it) && it.isVisible }
         desktopWindowLayerList.zipWithNext { previous, current ->
@@ -120,7 +160,7 @@ fun FlickerTest.appLayerMaintainsAspectRatioAlways(component: IComponentMatcher)
     }
 }
 
-fun FlickerTest.resizeVeilKeepsIncreasingInSize(component: IComponentMatcher) {
+fun FlickerTest.resizeVeilKeepsIncreasingInSize(component: ILayerMatcher) {
     assertLayers {
         val layerList = layers {
             component.layerMatchesAnyOf(it) && it.isVisible && it.name.contains("Resize veil")
@@ -132,7 +172,7 @@ fun FlickerTest.resizeVeilKeepsIncreasingInSize(component: IComponentMatcher) {
     }
 }
 
-fun FlickerTest.resizeVeilKeepsDecreasingInSize(component: IComponentMatcher) {
+fun FlickerTest.resizeVeilKeepsDecreasingInSize(component: ILayerMatcher) {
     assertLayers {
         val layerList = layers {
             component.layerMatchesAnyOf(it) && it.isVisible && it.name.contains("Resize veil")
@@ -144,15 +184,15 @@ fun FlickerTest.resizeVeilKeepsDecreasingInSize(component: IComponentMatcher) {
     }
 }
 
-fun FlickerTest.appLayerHasSizeAtEnd(component: IComponentMatcher, widthDp: Int, heightDp: Int) {
+fun FlickerTest.appLayerHasSizeAtEnd(component: ILayerMatcher, widthDp: Int, heightDp: Int) {
     val width = WindowManagerState.dpToPx(widthDp.toFloat(), WindowUtils.defaultDisplayDpi)
     val height = WindowManagerState.dpToPx(heightDp.toFloat(), WindowUtils.defaultDisplayDpi)
     assertLayersEnd { visibleRegion(component).hasSameSize(width, height, diffThreshold = 50) }
 }
 
 fun FlickerTest.leftTiledAppLargerThanRightAtEnd(
-    leftComponent: IComponentMatcher,
-    rightComponent: IComponentMatcher,
+    leftComponent: ILayerMatcher,
+    rightComponent: ILayerMatcher,
 ) {
     assertLayersEnd {
         val rightRegion = visibleRegion(rightComponent)
@@ -165,7 +205,7 @@ fun FlickerTest.leftTiledAppLargerThanRightAtEnd(
  * due to the divider handle.
  */
 fun FlickerTest.appWindowCoversHalfScreenAtEnd(
-    component: IComponentMatcher,
+    component: ILayerMatcher,
     isLeftHalf: Boolean,
     coverageDifferenceThresholdRatio: Double = 0.05,
 ) {
@@ -183,7 +223,7 @@ fun FlickerTest.appWindowCoversHalfScreenAtEnd(
     }
 }
 
-fun FlickerTest.appWindowBecomesPinned(component: IComponentMatcher) {
+fun FlickerTest.appWindowBecomesPinned(component: IWindowMatcher) {
     assertWm {
         invoke("appWindowIsNotPinned") { it.isNotPinned(component) }
             .then()
@@ -192,11 +232,11 @@ fun FlickerTest.appWindowBecomesPinned(component: IComponentMatcher) {
 }
 
 /** Assert that the app window launches on the default display. */
-fun FlickerTest.appWindowOnDefaultDisplayAtEnd(component: IComponentMatcher) {
+fun FlickerTest.appWindowOnDefaultDisplayAtEnd(component: IWindowMatcher) {
     assertWmEnd { this.containsAppWindow(component) }
 }
 
-fun FlickerTest.appWindowReturnsToStartBoundsAndPosition(component: IComponentMatcher) {
+fun FlickerTest.appWindowReturnsToStartBoundsAndPosition(component: ILayerMatcher) {
     assertLayers {
         val startRegion = first().visibleRegion(component)
         val endRegion = last().visibleRegion(component)
@@ -230,8 +270,8 @@ fun FlickerTest.tilingDividerBecomesInvisibleThenVisible() {
 }
 
 fun FlickerTest.layerExactlyCoversAnotherAtEnd(
-    coveredLayer: IComponentMatcher,
-    coveringLayer: IComponentMatcher,
+    coveredLayer: ILayerMatcher,
+    coveringLayer: ILayerMatcher,
 ) {
     assertLayersEnd {
         val coveredLayerBounds = visibleRegion(coveredLayer).region.bounds
@@ -240,8 +280,8 @@ fun FlickerTest.layerExactlyCoversAnotherAtEnd(
 }
 
 fun FlickerTest.layerContainsAnotherAtEnd(
-    outerLayer: IComponentMatcher,
-    innerLayer: IComponentMatcher,
+    outerLayer: IWindowMatcher,
+    innerLayer: IWindowMatcher,
 ) {
     assertWmEnd {
         val outerBounds = visibleRegion(outerLayer).region.bounds

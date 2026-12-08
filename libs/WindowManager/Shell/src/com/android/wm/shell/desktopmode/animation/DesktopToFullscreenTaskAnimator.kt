@@ -15,6 +15,8 @@
  */
 package com.android.wm.shell.desktopmode.animation
 
+import android.animation.Keyframe
+import android.animation.PropertyValuesHolder
 import android.animation.RectEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
@@ -24,7 +26,9 @@ import android.view.Choreographer
 import android.view.SurfaceControl
 import android.window.TransitionInfo
 import androidx.core.animation.addListener
-import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.desktopmode.isVeilLessResizeAnimationEnabled
+import com.android.wm.shell.shared.animation.Interpolators
+import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
 
@@ -34,68 +38,111 @@ import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
  */
 class DesktopToFullscreenTaskAnimator(
     private val context: Context,
+    private val animationConfig: DesktopModeAnimationConfig,
+    private val desktopConfig: DesktopConfig,
     private val transactionSupplier: () -> SurfaceControl.Transaction,
-    private val displayController: DisplayController,
     private val onTaskResizeAnimationListener: OnTaskResizeAnimationListener? = null,
 ) {
     private val rectEvaluator = RectEvaluator()
+    private val desktopToFullscreenTaskAnimatorInterpolator = Interpolators.EMPHASIZED
 
     /** Starts the animation of [change]. */
     fun animate(
         change: TransitionInfo.Change,
         startTransaction: SurfaceControl.Transaction,
+        finishTransaction: SurfaceControl.Transaction,
         finishCallback: Transitions.TransitionFinishCallback,
         onAnimationEnd: (() -> Unit)? = null,
         overrideStartPosition: Point? = null,
     ) {
         val task = change.taskInfo ?: error("Expected non-null task info")
-        val context = displayController.getDisplayContext(task.displayId) ?: this.context
-        val screenWidth = context.resources.displayMetrics.widthPixels
-        val screenHeight = context.resources.displayMetrics.heightPixels
         val leash = change.leash
         val startAbsBounds = change.startAbsBounds
         val endBounds = change.endAbsBounds
         val startPosition = overrideStartPosition ?: Point(startAbsBounds.left, startAbsBounds.top)
         val startBounds =
             Rect(change.startAbsBounds).apply { offsetTo(startPosition.x, startPosition.y) }
-        val scaleX = startBounds.width().toFloat() / screenWidth
-        val scaleY = startBounds.height().toFloat() / screenHeight
+
+        val surfaceControlPropertyValuesHolder =
+            onTaskResizeAnimationListener?.onAnimationCreate(task.taskId, startBounds, endBounds)
+
+        val isVeilLess = isVeilLessResizeAnimationEnabled(task, desktopConfig)
+        val snapshot = change.snapshot
+        val veilLessHelper =
+            if (isVeilLess && snapshot != null) {
+                // Desktop to Fullscreen is Scale-Up
+                VeilLessResizeAnimationHelper(
+                        context,
+                        leash,
+                        snapshot,
+                        isScaleUp = true,
+                        task,
+                        animationConfig,
+                    )
+                    .apply { start(startTransaction, startBounds) }
+            } else {
+                null
+            }
 
         startTransaction
             .setPosition(leash, startBounds.left.toFloat(), startBounds.top.toFloat())
             .setWindowCrop(leash, startBounds.width(), startBounds.height())
-        val startTransactionApplied =
-            onTaskResizeAnimationListener?.onAnimationStart(
-                taskId = task.taskId,
-                t = startTransaction,
-                bounds = startBounds,
-            ) ?: false
-        if (!startTransactionApplied) {
-            startTransaction.apply()
-        }
+        onTaskResizeAnimationListener?.onAnimationStart(
+            change = change,
+            t = startTransaction,
+            bounds = startBounds,
+        )
+        startTransaction.apply()
 
         val updateTransaction = transactionSupplier()
-        ValueAnimator.ofObject(rectEvaluator, startBounds, endBounds).apply {
-            duration = ANIMATION_DURATION_MS
+        val boundsHolder =
+            PropertyValuesHolder.ofKeyframe(
+                    BOUNDS_PROPERTY,
+                    Keyframe.ofObject(0f, startBounds),
+                    Keyframe.ofObject(1f, endBounds).apply {
+                        // Note: Keyframe interpolators are compounded with the base animator
+                        // interpolator. The base animator must be set to LINEAR for this to
+                        // behave as pure desktopToFullscreenTaskAnimatorInterpolator.
+                        interpolator = desktopToFullscreenTaskAnimatorInterpolator
+                    },
+                )
+                .apply { setEvaluator(rectEvaluator) }
+        val holders =
+            if (surfaceControlPropertyValuesHolder == null) arrayOf(boundsHolder)
+            else arrayOf(boundsHolder, surfaceControlPropertyValuesHolder.propertyValuesHolder)
+        ValueAnimator.ofPropertyValuesHolder(*holders).apply {
+            // Use a linear interpolator as the base so that keyframe-level interpolators do not
+            // get compounded with the default AccelerateDecelerateInterpolator of ValueAnimator.
+            interpolator = Interpolators.LINEAR
+            duration = animationConfig.getToFullscreenDuration(task.displayId)
             addUpdateListener { animation ->
-                val rect = animation.animatedValue as Rect
+                val rect = animation.getAnimatedValue(BOUNDS_PROPERTY) as Rect
                 updateTransaction
                     .setPosition(leash, rect.left.toFloat(), rect.top.toFloat())
                     .setWindowCrop(leash, rect.width(), rect.height())
                     .show(leash)
-                    .setFrameTimeline(Choreographer.getInstance().getVsyncId())
-                val updateTransactionApplied =
-                    onTaskResizeAnimationListener?.onBoundsChange(
-                        taskId = task.taskId,
-                        t = updateTransaction,
-                        bounds = rect,
-                    ) ?: false
-                if (!updateTransactionApplied) {
-                    updateTransaction.apply()
+                    .setFrameTimeline(Choreographer.getInstance().vsyncId)
+                surfaceControlPropertyValuesHolder?.let {
+                    val propertyName = it.propertyValuesHolder.propertyName
+                    val value = animation.getAnimatedValue(propertyName)
+                    it.propertyUpdater.invoke(updateTransaction, propertyName, value)
                 }
+                // Calculate the fraction based on EMPHASIZED because EMPHASIZED is used
+                // as the keyframe interpolator for the boundsHolder.
+                val interpolatedFraction =
+                    Interpolators.EMPHASIZED.getInterpolation(animation.animatedFraction)
+                veilLessHelper?.update(updateTransaction, interpolatedFraction, rect)
+
+                onTaskResizeAnimationListener?.onBoundsChange(
+                    taskId = task.taskId,
+                    t = updateTransaction,
+                    bounds = rect,
+                )
+                updateTransaction.apply()
             }
             addListener(
                 onEnd = {
+                    veilLessHelper?.cleanUp(finishTransaction)
                     onTaskResizeAnimationListener?.onAnimationEnd(task.taskId)
                     onAnimationEnd?.invoke()
                     finishCallback.onTransitionFinished(/* wct= */ null)
@@ -106,6 +153,6 @@ class DesktopToFullscreenTaskAnimator(
     }
 
     companion object {
-        private const val ANIMATION_DURATION_MS = 336L
+        private const val BOUNDS_PROPERTY = "bounds"
     }
 }

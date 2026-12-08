@@ -3,6 +3,7 @@
 # --- Configuration ---
 KTFMT_OVERRIDE_PATH=""
 JAVA_FORMAT_OVERRIDE_PATH=""
+KTLINT_OVERRIDE_PATH=""
 
 # Default to AOSP style (4 spaces) for SysUI/Frameworks
 GOOGLE_JAVA_FORMAT_FLAGS="--aosp"
@@ -54,6 +55,13 @@ resolve_java_format_path() {
     if [[ -n "$JAVA_FORMAT_OVERRIDE_PATH" && -x "$JAVA_FORMAT_OVERRIDE_PATH" ]]; then abspath "$JAVA_FORMAT_OVERRIDE_PATH"; return 0; fi
     if [[ -x "./google-java-format" ]]; then abspath "./google-java-format"; return 0; fi
     if [[ -n "$ANDROID_BUILD_TOP" && -x "$ANDROID_BUILD_TOP/prebuilts/tools/common/google-java-format/google-java-format" ]]; then abspath "${ANDROID_BUILD_TOP}/prebuilts/tools/common/google-java-format/google-java-format"; return 0; fi
+    return 1
+}
+
+resolve_ktlint_path() {
+    if [[ -n "$KTLINT_OVERRIDE_PATH" && -x "$KTLINT_OVERRIDE_PATH" ]]; then abspath "$KTLINT_OVERRIDE_PATH"; return 0; fi
+    if [[ -n "$ANDROID_BUILD_TOP" && -x "$ANDROID_BUILD_TOP/prebuilts/ktlint/ktlint.py" ]]; then abspath "${ANDROID_BUILD_TOP}/prebuilts/ktlint/ktlint.py"; return 0; fi
+    if [[ -x "./prebuilts/ktlint/ktlint.py" ]]; then abspath "./prebuilts/ktlint/ktlint.py"; return 0; fi
     return 1
 }
 
@@ -157,6 +165,56 @@ run_ktfmt() {
     return 0
 }
 
+run_ktlint() {
+    local script_path="$1"; local mode="$2"; local in_rebase="$3"; shift 3; local files=("$@")
+    if [[ ${#files[@]} -eq 0 ]]; then return 0; fi
+
+    local args=()
+    if [[ "$mode" == "format" ]]; then
+        args+=("--format")
+    fi
+    args+=("--no-verify-format")
+    args+=("--file" "${files[@]}")
+
+    local out
+    out=$("$script_path" "${args[@]}" 2>&1)
+    local ret=$?
+
+    if [[ $ret -ne 0 ]]; then
+        printf "${RED}ktlint found issues:${RESET}\n" >&2
+        echo "$out" | sed 's/^/  /' >&2
+        if [[ "$mode" == "format" ]]; then
+            if [[ "$auto_yes" == "true" ]]; then
+                printf "\nSome ktlint errors could not be automatically fixed.\n" >&2
+                printf "Do you want to ignore lint issues? (y/n): y\n" >&2
+                return 0
+            fi
+            local prompted=false
+            if [[ -c /dev/tty && -r /dev/tty && -w /dev/tty ]]; then
+                prompted=true
+                while true; do
+                    printf "\nSome ktlint errors could not be automatically fixed.\n" > /dev/tty
+                    printf "Do you want to ignore lint issues? (y/n): " > /dev/tty
+                    read -r ans < /dev/tty; ans=$(echo "$ans" | tr '[:upper:]' '[:lower:]')
+                    case "$ans" in
+                        y|yes) return 0 ;;
+                        n|no) break ;;
+                        *) ;;
+                    esac
+                done
+            fi
+            if [[ "$prompted" != "true" ]]; then
+                log_error "Some ktlint errors could not be automatically fixed."
+            fi
+            if [[ "$in_rebase" == "true" ]]; then
+                log_warn "Please fix errors manually and then run 'git rebase --continue'"
+            fi
+        fi
+        return $ret
+    fi
+    return 0
+}
+
 run_java_format() {
     local script_path="$1"; local action="$2"; local partial="$3"; local diff_base="$4"; shift 4; local files=("$@")
     if [[ ${#files[@]} -eq 0 ]]; then return 0; fi
@@ -220,7 +278,7 @@ run_java_format() {
 }
 
 handle_rebase_step() {
-    local git_root="$1"; local auto_yes="$2"; local ktfmt_path="$3"; local java_path="$4"; local partial="$5"
+    local git_root="$1"; local auto_yes="$2"; local ktfmt_path="$3"; local java_path="$4"; local ktlint_path="$5"; local partial="$6"; local no_lint="$7"
     local commit_hash; commit_hash=$(git log -1 --pretty=%h HEAD)
     local commit_msg; commit_msg=$(git log -1 --pretty=%s HEAD | cut -c 1-60)
 
@@ -238,7 +296,12 @@ handle_rebase_step() {
     if [[ ${#java_files[@]} -gt 0 ]]; then printf " ${BOLD}Java:${RESET}\n"; for f in "${java_files[@]}"; do printf "  • %s\n" "$f"; done; fi
 
     local fail=false
-    if [[ ${#kt_files[@]} -gt 0 ]]; then run_ktfmt "$ktfmt_path" "format" "${kt_files[@]}" || fail=true; fi
+    if [[ ${#kt_files[@]} -gt 0 ]]; then
+        run_ktfmt "$ktfmt_path" "format" "${kt_files[@]}" || fail=true
+        if [[ "$no_lint" != "true" ]]; then
+            run_ktlint "$ktlint_path" "format" "true" "${kt_files[@]}" || fail=true
+        fi
+    fi
     if [[ ${#java_files[@]} -gt 0 ]]; then run_java_format "$java_path" "format" "$partial" "HEAD^" "${java_files[@]}" || fail=true; fi
 
     if [[ "$fail" == "true" ]]; then printf " ➜ Status: %s✘ Error.%s\n" "$RED" "$RESET"; exit 1; fi
@@ -276,6 +339,7 @@ show_help() {
     printf "  -a, --all-lines Format ENTIRE file (Java default is changed lines only; Kotlin is all lines always - this is the current default of our preupload hooks).\n"
     printf "  --base <br>     Defaults to m/main. Set this if you want to rebase against a different base branch.\n"
     printf "  -y, --yes       Auto-confirm.\n"
+    printf "  --no-lint       Disable ktlint checking and formatting.\n"
 }
 
 main() {
@@ -284,15 +348,18 @@ main() {
     local partial_format=true
     local -a files_args
     local dry_run=false
+    local no_lint=false
 
     local ktfmt_path; ktfmt_path=$(resolve_ktfmt_path)
     local java_path; java_path=$(resolve_java_format_path)
+    local ktlint_path; ktlint_path=$(resolve_ktlint_path)
 
     if [[ $# -eq 0 ]]; then show_help; exit 1; fi
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --base) base_branch="$2"; shift 2 ;;
             --check|--dry-run) dry_run=true; shift ;;
+            --no-lint) no_lint=true; shift ;;
             -w|--work) mode="work"; shift ;;
             -r|--rebase) mode="rebase"; shift ;;
             -c|--changed) partial_format=true; shift ;;
@@ -310,6 +377,7 @@ main() {
 
     [[ -z "$ktfmt_path" ]] && die "ktfmt not found."
     [[ -z "$java_path" ]] && die "google-java-format not found."
+    [[ "$no_lint" != "true" && -z "$ktlint_path" ]] && die "ktlint not found."
 
     local git_root; git_root=$(check_inside_git_repo)
     cd "$git_root" || die "Root error."
@@ -318,7 +386,7 @@ main() {
     configure_java_env "$git_root"
 
     if [[ "$internal_rebase_flag" == "true" ]]; then
-        handle_rebase_step "$(pwd)" "$auto_yes" "$ktfmt_path" "$java_path" "$partial_format"
+        handle_rebase_step "$(pwd)" "$auto_yes" "$ktfmt_path" "$java_path" "$ktlint_path" "$partial_format" "$no_lint"
         exit 0
     fi
 
@@ -349,6 +417,7 @@ main() {
         local exec_cmd="$script_abs_path --_format_commit_for_rebase"
         [[ "$auto_yes" == "true" ]] && exec_cmd="$exec_cmd --yes"
         [[ "$partial_format" == "true" ]] && exec_cmd="$exec_cmd --changed"
+        [[ "$no_lint" == "true" ]] && exec_cmd="$exec_cmd --no-lint"
 
         log_info "Starting rebase..."
         if git rebase --quiet --exec "$exec_cmd" "$base_branch"; then
@@ -426,6 +495,11 @@ main() {
 
         if [[ ${#kt_files[@]} -gt 0 ]]; then
             run_ktfmt "$ktfmt_path" "$action" "${kt_files[@]}" || fail=true
+            if [[ "$no_lint" != "true" ]]; then
+                local in_rebase_status="false"
+                is_in_rebase && in_rebase_status="true"
+                run_ktlint "$ktlint_path" "$action" "$in_rebase_status" "${kt_files[@]}" || fail=true
+            fi
         fi
 
         if [[ ${#java_files[@]} -gt 0 ]]; then

@@ -16,6 +16,8 @@
 
 package com.android.server.personalcontext.embedded;
 
+import android.annotation.Hide;
+import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 
@@ -30,9 +32,8 @@ import java.util.UUID;
 
 /**
  * A registry of insight surface clients.
- *
- * @hide
  */
+@Hide
 class ClientRegistry {
     private final Map<UUID, InsightSurfaceClientInfo> mClients = new HashMap<>();
     private final Map<UUID, RenderToken> mRenderTokensByClientId = new HashMap<>();
@@ -59,7 +60,12 @@ class ClientRegistry {
         mClients.put(clientId, clientInfo);
         mRenderTokensByClientId.put(clientId, renderToken);
         mClientIdsByRenderToken.put(renderToken, clientId);
-        clientInfo.onRegistered();
+        if (!Flags.surfaceBasedWorkflows()) {
+            // Don't send onRegistered immediately when the surface-based renderer is also present.
+            // That renderer may delay sending onRegistered until its setup has succeeded or failed
+            // so that clients don't send hints too early and receive a rendering error.
+            clientInfo.onRegistered();
+        }
     }
 
     /**

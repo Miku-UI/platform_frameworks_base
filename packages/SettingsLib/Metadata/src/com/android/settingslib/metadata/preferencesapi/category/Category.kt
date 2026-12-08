@@ -23,6 +23,7 @@ package com.android.settingslib.metadata.preferencesapi.category
 enum class Category(val value: String) {
     NETWORK("top_level_network"),
     COMMUNAL("top_level_communal"),
+    BLUETOOTH("top_level_bluetooth"),
     CONNECTED_DEVICES("top_level_connected_devices"),
     DEVICE("top_level_device"),
     APPS("top_level_apps"),
@@ -40,8 +41,10 @@ enum class Category(val value: String) {
     LOCATION("top_level_location"),
     EMERGENCY("top_level_emergency"),
     ACCOUNTS("top_level_accounts"),
+    ACCOUNTS_AND_BACKUP("top_level_accounts_and_backup"),
     SYSTEM("top_level_system"),
     ABOUT_DEVICE("top_level_about_device"),
     SUPPORT("top_level_support"),
-    SUPERVISION("top_level_supervision")
+    SUPERVISION("top_level_supervision"),
+    PERSONAL_CONTEXT("top_level_personal_context")
 }

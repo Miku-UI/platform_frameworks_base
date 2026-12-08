@@ -17,6 +17,7 @@
 package android.app;
 
 import android.annotation.CurrentTimeMillisLong;
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -103,8 +104,8 @@ public final class AsyncNotedAppOp implements Parcelable {
      *   Message associated with the noteOp. This message is set by the app noting the op
      * @param time
      *   Milliseconds since epoch when the op was noted
-     * @hide
      */
+    @Hide
     @DataClass.Generated.Member
     public AsyncNotedAppOp(
             @IntRange(from = 0) int opCode,
@@ -122,8 +123,7 @@ public final class AsyncNotedAppOp implements Parcelable {
                 "from", 0);
         this.mAttributionTag = attributionTag;
         this.mMessage = message;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mMessage);
+        java.util.Objects.requireNonNull(mMessage);
         this.mTime = time;
         com.android.internal.util.AnnotationValidations.validate(
                 CurrentTimeMillisLong.class, null, mTime);
@@ -186,7 +186,7 @@ public final class AsyncNotedAppOp implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof AsyncNotedAppOp)) return false;
         @SuppressWarnings("unchecked")
         AsyncNotedAppOp that = (AsyncNotedAppOp) o;
         //noinspection PointlessBooleanExpression
@@ -194,7 +194,7 @@ public final class AsyncNotedAppOp implements Parcelable {
                 && mOpCode == that.mOpCode
                 && mNotingUid == that.mNotingUid
                 && java.util.Objects.equals(mAttributionTag, that.mAttributionTag)
-                && java.util.Objects.equals(mMessage, that.mMessage)
+                && mMessage.equals(that.mMessage)
                 && mTime == that.mTime;
     }
 
@@ -208,7 +208,7 @@ public final class AsyncNotedAppOp implements Parcelable {
         _hash = 31 * _hash + mOpCode;
         _hash = 31 * _hash + mNotingUid;
         _hash = 31 * _hash + java.util.Objects.hashCode(mAttributionTag);
-        _hash = 31 * _hash + java.util.Objects.hashCode(mMessage);
+        _hash = 31 * _hash + mMessage.hashCode();
         _hash = 31 * _hash + Long.hashCode(mTime);
         return _hash;
     }
@@ -233,7 +233,7 @@ public final class AsyncNotedAppOp implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ AsyncNotedAppOp(@NonNull android.os.Parcel in) {
@@ -257,8 +257,7 @@ public final class AsyncNotedAppOp implements Parcelable {
                 "from", 0);
         this.mAttributionTag = attributionTag;
         this.mMessage = message;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mMessage);
+        java.util.Objects.requireNonNull(mMessage);
         this.mTime = time;
         com.android.internal.util.AnnotationValidations.validate(
                 CurrentTimeMillisLong.class, null, mTime);
@@ -281,7 +280,7 @@ public final class AsyncNotedAppOp implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1643320606160L,
+            time = 1783571500095L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/app/AsyncNotedAppOp.java",
             inputSignatures = "private final @android.annotation.IntRange int mOpCode\nprivate final @android.annotation.IntRange int mNotingUid\nprivate final @android.annotation.Nullable java.lang.String mAttributionTag\nprivate final @android.annotation.NonNull java.lang.String mMessage\nprivate final @android.annotation.CurrentTimeMillisLong long mTime\npublic @android.annotation.NonNull java.lang.String getOp()\nprivate  void onConstructed()\nprivate  java.lang.String opCodeToString()\nclass AsyncNotedAppOp extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true, genAidl=true, genHiddenConstructor=true, genToString=true)")

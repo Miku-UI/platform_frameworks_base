@@ -21,6 +21,7 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.view.Display.DEFAULT_DISPLAY;
 
+import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_SPLIT_SCREEN;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.CONTROLLED_ACTIVITY_TYPES;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.CONTROLLED_WINDOWING_MODES;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SNAP_TO_2_10_90;
@@ -35,15 +36,20 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.TaskInfo;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.window.DesktopExperienceFlags;
 import android.window.DisplayAreaInfo;
 import android.window.WindowContainerToken;
 
+import com.android.internal.policy.ScreenDecorationsUtils;
+import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ArrayUtils;
 import com.android.wm.shell.Flags;
+import com.android.wm.shell.R;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.recents.RecentTasksController;
@@ -51,13 +57,25 @@ import com.android.wm.shell.shared.split.SplitScreenConstants;
 import com.android.wm.shell.splitscreen.BranchNode;
 import com.android.wm.shell.splitscreen.LayoutNode;
 import com.android.wm.shell.splitscreen.LeafNode;
+import com.android.wm.shell.splitscreen.SplitScreenController;
 import com.android.wm.shell.splitscreen.StageTaskListener;
 
-import java.util.Objects;
+import java.util.function.Supplier;
 
 /** Helper utility class for split screen components to use. */
 public class SplitScreenUtils {
     private static final int LARGE_SCREEN_MIN_EDGE_DP = 600;
+
+    /** Returns the split corner radius. */
+    public static int getSplitInnerCornerRadius(Context context) {
+        if (Flags.splitTighterInnerCornerRadius()) {
+            if (!ScreenDecorationsUtils.supportsRoundedCornersOnWindows(context.getResources())) {
+                return 0;
+            }
+            return context.getResources().getDimensionPixelSize(R.dimen.split_inner_corner_radius);
+        }
+        return (int) ScreenDecorationsUtils.getWindowCornerRadius(context);
+    }
 
     /**
      * Creates a pretty-printed string representation of a LayoutNode tree for debugging.
@@ -93,9 +111,8 @@ public class SplitScreenUtils {
                         sb);
             }
         } else if (node instanceof LeafNode ln) {
-            ln.getTaskInfo();
             sb.append("Leaf (task=")
-                    .append(ln.getTaskInfo().taskId)
+                    .append(ln.getNodeRootId())
                     .append(", w=").append(String.format("%.2f", ln.getWeight()))
                     .append(")\n");
         }
@@ -140,6 +157,11 @@ public class SplitScreenUtils {
 
     private static int getUserIdFromTaskInfo(TaskInfo taskInfo) {
         return taskInfo != null ? taskInfo.userId : -1;
+    }
+
+    /** Retrieve application UID from a TaskInfo. */
+    public static int getTaskUid(@Nullable TaskInfo taskInfo) {
+        return taskInfo != null ? taskInfo.effectiveUid : 0;
     }
 
     /** Generates a common log message for split screen failures */
@@ -188,6 +210,24 @@ public class SplitScreenUtils {
     }
 
     /**
+     * Returns whether left/right split is supported based on display bounds and density.
+     */
+    public static boolean isLeftRightSplit(Context context, int displayId,
+            @Nullable RectF displayBounds, Rect rootBounds) {
+        final RectF bounds = displayBounds != null ? displayBounds : new RectF(rootBounds);
+        final float density = context.getResources().getDisplayMetrics().density;
+        final float smallestEdgeDp = Math.min(bounds.width(), bounds.height()) / density;
+        final boolean isLargeScreen = smallestEdgeDp >= LARGE_SCREEN_MIN_EDGE_DP;
+        final boolean isLandscape = bounds.width() >= bounds.height();
+        return isLeftRightSplit(
+                allowLeftRightSplitInPortrait(context.getResources()),
+                isLargeScreen,
+                isLandscape,
+                displayId
+        );
+    }
+
+    /**
      * Returns whether the current config is a large screen (tablet or unfolded foldable)
      */
     public static boolean isLargeScreen(Configuration config) {
@@ -213,7 +253,7 @@ public class SplitScreenUtils {
      * or a foldable (either screen), we allow it.
      */
     public static boolean allowOffscreenRatios(Resources res) {
-        return Flags.enableFlexibleTwoAppSplit() && (!isLargeScreen(res) || isFoldable(res));
+        return !isLargeScreen(res) || isFoldable(res);
     }
 
     /**
@@ -307,10 +347,56 @@ public class SplitScreenUtils {
     public static int getTargetWindowingModeWhenExitSplit(
             @NonNull RootTaskDisplayAreaOrganizer rootTDAOrganizer, int displayId) {
         final DisplayAreaInfo tdaInfo = rootTDAOrganizer.getDisplayAreaInfo(displayId);
-        Objects.requireNonNull(tdaInfo);
+        if (tdaInfo == null) {
+            ProtoLog.w(WM_SHELL_SPLIT_SCREEN,
+                    "getTargetWindowingModeWhenExitSplit: TDA info not found for display=%d",
+                    displayId);
+            return WINDOWING_MODE_UNDEFINED;
+        }
         final int displayWindowingMode =
                 tdaInfo.configuration.windowConfiguration.getWindowingMode();
         return displayWindowingMode == WINDOWING_MODE_FREEFORM
                 ? WINDOWING_MODE_FULLSCREEN : WINDOWING_MODE_UNDEFINED;
     }
+
+    /**
+     * Returns whether the app handle should be hidden for a task in top/bottom split on a
+     * large screen.
+     *
+     * @param splitScreenController The split screen controller to check split status.
+     * @param taskId The ID of the task to check.
+     * @param displayConfig The display configuration, preferred for determining large screen
+     *                      status as it represents the display's true size even if the task
+     *                      configuration is overridden or adjusted for split.
+     * @param fallbackResources Fallback resources (typically SysUI context resources) used when
+     *                          displayConfig is not available (e.g., in legacy components).
+     * @return {@code true} if the app handle should be hidden; {@code false} otherwise.
+     */
+    public static boolean shouldHideAppHandleInSplitPortrait(
+            @Nullable SplitScreenController splitScreenController,
+            int taskId,
+            @Nullable Configuration displayConfig,
+            @Nullable Resources fallbackResources) {
+        if (!Flags.hideAppHandleInSplitPortrait()) {
+            return false;
+        }
+        if (splitScreenController == null) {
+            return false;
+        }
+
+        boolean isLargeScreen;
+        if (displayConfig != null) {
+            isLargeScreen = isLargeScreen(displayConfig);
+        } else if (fallbackResources != null) {
+            isLargeScreen = isLargeScreen(fallbackResources);
+        } else {
+            return false;
+        }
+
+        boolean isTaskInSplit = splitScreenController.isTaskInSplitScreen(taskId);
+        boolean isTopBottomSplit = isTaskInSplit && !splitScreenController.isLeftRightSplit();
+        return isLargeScreen && isTopBottomSplit;
+    }
 }
+
+

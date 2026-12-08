@@ -27,6 +27,8 @@ import com.android.settingslib.graph.proto.BundleProto.BundleValue
 import com.android.settingslib.graph.proto.IntentProto
 import com.android.settingslib.graph.proto.KeyParametersProto
 import com.android.settingslib.graph.proto.TextProto
+import com.android.settingslib.graph.proto.PreferenceValueProto
+import com.android.settingslib.graph.proto.KeyParametersSchemaProto
 import com.android.settingslib.metadata.ValidatedKeyParameters
 import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.metadata.marshallParcel

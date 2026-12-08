@@ -18,6 +18,7 @@ package android.animation;
 
 import android.annotation.CallSuper;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
@@ -28,6 +29,7 @@ import android.os.Build;
 import android.os.Looper;
 import android.os.SystemProperties;
 import android.os.Trace;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AndroidRuntimeException;
 import android.util.Log;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -77,6 +79,7 @@ import java.util.List;
  * </div>
  */
 @SuppressWarnings("unchecked")
+@RavenwoodKeepWholeClass
 public class ValueAnimator extends Animator implements AnimationHandler.AnimationFrameCallback {
     private static final String TAG = "ValueAnimator";
     private static final boolean DEBUG = false;
@@ -97,6 +100,13 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
 
     private static final ArrayList<WeakReference<DurationScaleChangeListener>>
             sDurationScaleChangeListeners = new ArrayList<>();
+
+    /**
+     * Process wide requirement if {@link #mTraceName} required to be set
+     * {@code false} by default
+     * Can be changed with {@link #setIsTraceNameRequired(boolean)}
+     */
+    private static volatile boolean sIsTraceNameRequired = false;
 
     /**
      * Internal variables
@@ -263,10 +273,17 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
     private AnimationHandler mAnimationHandler;
 
     /**
+     * Optional custom name for this animator used in Perfetto trace slices.
+     * When set via {@link #setTraceName}, overrides the default label returned
+     * by {@link #getNameForTrace}.
+     */
+    private String mTraceName;
+
+    /**
      * Public constants
      */
 
-    /** @hide */
+    @Hide
     @IntDef({RESTART, REVERSE})
     @Retention(RetentionPolicy.SOURCE)
     public @interface RepeatMode {}
@@ -287,13 +304,13 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      */
     public static final int INFINITE = -1;
 
-    /**
-     * @hide
-     */
     @UnsupportedAppUsage
     @TestApi
     @MainThread
     public static void setDurationScale(@FloatRange(from = 0) float durationScale) {
+        if (sDurationScale == durationScale) {
+            return;
+        }
         sDurationScale = durationScale;
         List<WeakReference<DurationScaleChangeListener>> listenerCopy;
 
@@ -393,6 +410,17 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      */
     public static boolean areAnimatorsEnabled() {
         return !(sDurationScale == 0);
+    }
+
+    /**
+     * Sets whether animators started in this process required to have {@link #mTraceName}.
+     * Default value defined at {@link #sIsTraceNameRequired}
+     *
+     * @param isRequired {@code true} if trace name is required, {@code false} otherwise.
+     */
+    @Hide
+    public static void setIsTraceNameRequired(boolean isRequired) {
+        sIsTraceNameRequired = isRequired;
     }
 
     /**
@@ -670,8 +698,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      *
      * @param durationScale The duration scale to set; or {@code -1f} to use the global duration
      *                      scale.
-     * @hide
      */
+    @Hide
     public void overrideDurationScale(float durationScale) {
         mDurationScale = durationScale;
     }
@@ -1101,6 +1129,10 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
         if (Looper.myLooper() == null) {
             throw new AndroidRuntimeException("Animators may only be run on Looper threads");
         }
+        if (sIsTraceNameRequired && (mTraceName == null || mTraceName.isEmpty())) {
+            final String description = "ValueAnimator.start() but mTraceName is missing";
+            Log.wtf(TAG, description, new IllegalStateException(description));
+        }
         mReversing = playBackwards;
         mSelfPulse = !mSuppressSelfPulseRequested;
         // Special case: reversing from seek-to-0 should act as if not seeked at all.
@@ -1265,9 +1297,7 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean canReverse() {
         return true;
@@ -1352,9 +1382,36 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
     }
 
     /**
+     * Sets a custom name for this animator used in Perfetto trace slices.
+     *
+     * <p>This name will be displayed in System Tracing (Perfetto) to identify the animation
+     * instead of the default "animator" label.
+     *
+     * <p>For example, if you set the name to "CollapsePanelAnimation", the trace slice name
+     * will be "CollapsePanelAnimation".
+     *
+     * <p>Example usage:
+     * <pre>
+     * ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+     * anim.setTraceName("CollapsePanelAnimation");
+     * anim.start();
+     * </pre>
+     *
+     * @param name The custom name for this animator, or null to clear a previously set name.
+     */
+    @Hide
+    public void setTraceName(@Nullable String name) {
+        mTraceName = name;
+    }
+
+    /**
      * Returns the name of this animator for debugging purposes.
      */
-    String getNameForTrace() {
+    @Hide
+    public String getNameForTrace() {
+        if (mTraceName != null) {
+            return mTraceName;
+        }
         return "animator";
     }
 
@@ -1496,8 +1553,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      *
      * @param frameTime The frame time.
      * @return true if the animation has ended.
-     * @hide
      */
+    @Hide
     public final boolean doAnimationFrame(long frameTime) {
         if (mStartTime < 0) {
             // First frame. If there is start delay, start delay count down will happen *after* this
@@ -1686,9 +1743,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      *
      * Used by StrictMode internally to annotate violations.
      * May be called on arbitrary threads!
-     *
-     * @hide
      */
+    @Hide
     public static int getCurrentAnimationsCount() {
         return AnimationHandler.getAnimationCount();
     }
@@ -1736,8 +1792,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
      *    queries to {@link #isStarted()}, {@link #isRunning()}, and {@link #isPaused()}
      *    for this reason.</li>
      * </ol>
-     * @hide
      */
+    @Hide
     @Override
     public void setAllowRunningAsynchronously(boolean mayRunAsync) {
         // It is up to subclasses to support this, if they can.
@@ -1745,8 +1801,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
 
     /**
      * @return The {@link AnimationHandler} that will be used to schedule updates for this animator.
-     * @hide
      */
+    @Hide
     public AnimationHandler getAnimationHandler() {
         return mAnimationHandler != null ? mAnimationHandler : AnimationHandler.getInstance();
     }
@@ -1754,8 +1810,8 @@ public class ValueAnimator extends Animator implements AnimationHandler.Animatio
     /**
      * Sets the animation handler used to schedule updates for this animator or {@code null} to use
      * the default handler.
-     * @hide
      */
+    @Hide
     public void setAnimationHandler(@Nullable AnimationHandler animationHandler) {
         mAnimationHandler = animationHandler;
     }

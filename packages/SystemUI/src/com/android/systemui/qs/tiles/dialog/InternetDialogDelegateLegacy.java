@@ -15,11 +15,12 @@
  */
 package com.android.systemui.qs.tiles.dialog;
 
+import static com.android.internal.telephony.flags.Flags.newSatelliteIcon;
 import static com.android.settingslib.satellite.SatelliteDialogUtils.TYPE_IS_WIFI;
 import static com.android.systemui.Prefs.Key.QS_HAS_TURNED_OFF_MOBILE_DATA;
 import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.MAX_WIFI_ENTRY_COUNT;
+import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_CONNECTED;
 import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_NOT_STARTED;
-import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_STARTED;
 
 import android.app.AlertDialog;
 import android.content.Context;
@@ -28,6 +29,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Trace;
 import android.telephony.ServiceState;
 import android.telephony.SignalStrength;
 import android.telephony.SubscriptionManager;
@@ -71,7 +73,9 @@ import com.android.systemui.accessibility.floatingmenu.AnnotationLinkSpan;
 import com.android.systemui.animation.DialogTransitionAnimator;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
-import com.android.systemui.qs.flags.QsDetailedView;
+import com.android.systemui.qs.tiles.dialog.shared.model.EntryState;
+import com.android.systemui.qs.tiles.dialog.shared.model.TroubleshootingState;
+import com.android.systemui.qs.tiles.dialog.ui.viewmodel.TroubleshootingViewModel;
 import com.android.systemui.res.R;
 import com.android.systemui.retail.domain.interactor.RetailModeInteractor;
 import com.android.systemui.shade.ShadeDisplayAware;
@@ -80,11 +84,15 @@ import com.android.systemui.shade.domain.interactor.ShadeModeInteractor;
 import com.android.systemui.statusbar.phone.SystemUIDialog;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.user.data.repository.UserRepository;
+import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.wifitrackerlib.WifiEntry;
 
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
+
+import kotlin.Unit;
+import kotlin.coroutines.Continuation;
 
 import kotlinx.coroutines.CoroutineScope;
 import kotlinx.coroutines.Job;
@@ -120,6 +128,7 @@ public class InternetDialogDelegateLegacy implements
     private final boolean mAboveStatusBar;
     private final SystemUIDialog.Factory mSystemUIDialogFactory;
     private final ShadeDialogContextInteractor mShadeDialogContextInteractor;
+    private final SystemUIDialog.DismissReceiver.Factory mDismissReceiverFactory;
 
     @VisibleForTesting
     protected InternetAdapter mAdapter;
@@ -194,6 +203,11 @@ public class InternetDialogDelegateLegacy implements
     @VisibleForTesting
     MutableLiveData<InternetContent> mDataInternetContent = new MutableLiveData<>();
 
+    private TextView mMobileTroubleshootingEntry;
+    private TroubleshootingViewModel mTroubleshootingViewModel;
+    private Job mTroubleshootingJob;
+    private final JavaAdapter mJavaAdapter;
+
     @AssistedFactory
     public interface Factory {
         InternetDialogDelegateLegacy create(
@@ -219,19 +233,16 @@ public class InternetDialogDelegateLegacy implements
             KeyguardStateController keyguardStateController,
             SystemUIDialog.Factory systemUIDialogFactory,
             ShadeDialogContextInteractor shadeDialogContextInteractor,
+            SystemUIDialog.DismissReceiver.Factory dismissReceiverFactory,
             ShadeModeInteractor shadeModeInteractor,
             RetailModeInteractor retailModeInteractor,
-            UserRepository userRepository) {
-        // TODO (b/393628355): remove this after the details view is supported for single shade.
-        if (shadeModeInteractor.isDualShade() && !retailModeInteractor.isInRetailMode()) {
-            // If `QsDetailedView` is enabled, it should show the details view.
-            // Will still show the dialog if it's not dual shade mode, or it's in retail mode.
-            QsDetailedView.assertInLegacyMode();
-        }
-
+            UserRepository userRepository,
+            TroubleshootingViewModel.Factory troubleshootingViewModelFactory,
+            JavaAdapter javaAdapter) {
         mAboveStatusBar = aboveStatusBar;
         mSystemUIDialogFactory = systemUIDialogFactory;
         mShadeDialogContextInteractor = shadeDialogContextInteractor;
+        mDismissReceiverFactory = dismissReceiverFactory;
         if (DEBUG) {
             Log.d(TAG, "Init InternetDialog");
         }
@@ -241,7 +252,7 @@ public class InternetDialogDelegateLegacy implements
         mBackgroundExecutor = executor;
         mInternetDialogManager = internetDialogManager;
         mInternetDetailsContentController = internetDetailsContentController;
-        mDefaultDataSubId = mInternetDetailsContentController.getDefaultDataSubscriptionId();
+        mDefaultDataSubId = mInternetDetailsContentController.getCachedDefaultDataSubId();
         mCanConfigMobileData = canConfigMobileData;
         mCanConfigWifi = canConfigWifi;
         mCanChangeWifiState = WifiEnterpriseRestrictionUtils.isChangeWifiStateAllowed(context);
@@ -249,8 +260,14 @@ public class InternetDialogDelegateLegacy implements
         mCoroutineScope = coroutineScope;
         mUiEventLogger = uiEventLogger;
         mDialogTransitionAnimator = dialogTransitionAnimator;
+        mTroubleshootingViewModel = troubleshootingViewModelFactory.create();
         mAdapter = new InternetAdapter(
-                mInternetDetailsContentController, coroutineScope, false, userRepository);
+                mInternetDetailsContentController,
+                coroutineScope,
+                false,
+                userRepository,
+                mTroubleshootingViewModel);
+        mJavaAdapter = javaAdapter;
     }
 
     @Override
@@ -338,6 +355,8 @@ public class InternetDialogDelegateLegacy implements
         mWifiRecyclerView.setAdapter(mAdapter);
 
         updateDialogUI(getWifiNetworkContent());
+        mMobileTroubleshootingEntry =
+                mDialogView.requireViewById(R.id.mobile_troubleshooting_entry);
     }
 
     @Override
@@ -352,6 +371,7 @@ public class InternetDialogDelegateLegacy implements
         if (!mCanConfigWifi) {
             hideWifiViews();
         }
+        initializeTroubleshooting();
     }
 
     @VisibleForTesting
@@ -382,6 +402,11 @@ public class InternetDialogDelegateLegacy implements
         mAirplaneModeButton.setOnClickListener(null);
         mInternetDetailsContentController.onStop();
         mInternetDialogManager.destroyDialog();
+        if (com.android.settings.flags.Flags.receiveTroubleshootingMessageOnInternetDialog()) {
+            mMobileTroubleshootingEntry.setOnClickListener(null);
+            mTroubleshootingJob.cancel(null);
+            Trace.endAsyncSection(TAG + "#initializeTroubleshootingUi", 0);
+        }
     }
 
     @Override
@@ -473,6 +498,15 @@ public class InternetDialogDelegateLegacy implements
         return internetContent;
     }
 
+    private String satelliteSummary(Context context, String strConnected) {
+        final String strSat = context.getString(com.android.internal.R.string.satellite_indicator);
+        return context.getString(
+                com.android.settingslib.R.string.preference_summary_default_combination,
+                strConnected,
+                strSat
+                );
+    }
+
     private void setOnClickListener(SystemUIDialog dialog) {
         mMobileNetworkLayout.setOnClickListener(v -> {
             int autoSwitchNonDdsSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
@@ -510,6 +544,49 @@ public class InternetDialogDelegateLegacy implements
         mAirplaneModeButton.setOnClickListener(v -> {
             mInternetDetailsContentController.setAirplaneModeDisabled();
         });
+    }
+
+    private void initializeTroubleshooting() {
+        if (!com.android.settings.flags.Flags.receiveTroubleshootingMessageOnInternetDialog()) {
+            return;
+        }
+        Trace.beginAsyncSection(TAG + "#initializeTroubleshootingUi", 0);
+
+        mMobileTroubleshootingEntry.setOnClickListener(v -> {
+            mInternetDetailsContentController.startActivity(
+                    mTroubleshootingViewModel
+                            .getMobileTroubleshootingPageIntent(mDefaultDataSubId), v);
+        });
+
+        mTroubleshootingJob = mJavaAdapter.callSuspend(
+                (Unit arg, Continuation<? super Unit> continuation) ->
+                        mTroubleshootingViewModel.activate(continuation),
+                Unit.INSTANCE,
+                (result) -> Unit.INSTANCE,
+                (cancellationException) -> Unit.INSTANCE,
+                (throwable) -> Unit.INSTANCE
+        );
+        mJavaAdapter.alwaysCollectFlow(
+                mTroubleshootingViewModel.getUiState(),
+                this::handleUiStateChange
+        );
+    }
+
+    private void handleUiStateChange(TroubleshootingState state) {
+        mAdapter.notifyDataSetChanged();
+        updateTroubleshootingUi(mMobileTroubleshootingEntry, state.mobileState);
+    }
+
+    private void updateTroubleshootingUi(TextView view, EntryState state) {
+        if (view == null) return;
+        boolean shouldShow = state instanceof EntryState.Data data && data.isVisible();
+        if (shouldShow) {
+            EntryState.Data data = (EntryState.Data) state;
+            view.setText(data.getTitle());
+            view.setVisibility(View.VISIBLE);
+        } else {
+            view.setVisibility(View.GONE);
+        }
     }
 
     private void handleWifiToggleClicked(boolean isChecked) {
@@ -559,9 +636,11 @@ public class InternetDialogDelegateLegacy implements
             Log.d(TAG, "setMobileDataLayout, isCarrierNetworkActive = "
                     + internetContent.mIsCarrierNetworkActive);
         }
-        if (mMobileTitleText.getText().isEmpty()) {
-            mMobileNetworkLayout.setVisibility(View.GONE);
+
+        if (showSatelliteUi(context, internetContent)) {
+            return;
         }
+
         if (!internetContent.mHasActiveSubIdOnDds && (!internetContent.mIsWifiEnabled
                 || !internetContent.mIsCarrierNetworkActive)) {
             mMobileNetworkLayout.setVisibility(View.GONE);
@@ -570,165 +649,176 @@ public class InternetDialogDelegateLegacy implements
             }
         } else {
             mMobileNetworkLayout.setVisibility(View.VISIBLE);
-            if (internetContent.mCurrentSatelliteState > SATELLITE_NOT_STARTED) {
-                mMobileTitleText.setText(R.string.satellite_network_title_text);
-                mMobileDataToggle.setVisibility(View.INVISIBLE);
-                mMobileToggleDivider.setVisibility(View.INVISIBLE);
-                mMobileSummaryText.setText("");
-                if (internetContent.mCurrentSatelliteState
-                        == InternetDetailsContentController.SATELLITE_CONNECTED) {
-                    mMobileSummaryText.setText(R.string.mobile_data_connection_active);
-                    mMobileSummaryText.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
-                    mMobileSummaryText.setVisibility(View.VISIBLE);
-                } else {
-                    mMobileSummaryText.setVisibility(View.GONE);
-                }
-                Drawable drawable = context.getResources()
-                        .getDrawable(internetContent.mCurrentSatelliteState > SATELLITE_STARTED
-                                ? R.drawable.ic_satellite_connected_2
-                                : R.drawable.ic_satellite_not_connected);
-                drawable.setTint(context.getColor(R.color.connected_network_primary_color));
-                mSignalIcon.setImageDrawable(drawable);
-            } else {
-                mMobileDataToggle.setChecked(
-                        mInternetDetailsContentController.isMobileDataEnabled());
-                mMobileTitleText.setText(getMobileNetworkTitle(mDefaultDataSubId));
-                int activeDataSubId = internetContent.mActiveDataSubId;
-                int autoSwitchNonDdsSubId = internetContent.mActiveAutoSwitchNonDdsSubId;
-                Log.d(TAG, "setMobileDataLayout(), activeDataSubId: " + activeDataSubId
-                        + ", mDefaultDataSubId:" + mDefaultDataSubId
-                        + ", autoSwitchNonDdsSubId: " + autoSwitchNonDdsSubId);
+            mMobileDataToggle.setChecked(
+                    mInternetDetailsContentController.isMobileDataEnabled());
+            mMobileTitleText.setText(getMobileNetworkTitle(mDefaultDataSubId));
+            int activeDataSubId = internetContent.mActiveDataSubId;
+            int autoSwitchNonDdsSubId = internetContent.mActiveAutoSwitchNonDdsSubId;
+            Log.d(TAG, "setMobileDataLayout(), activeDataSubId: " + activeDataSubId
+                    + ", mDefaultDataSubId:" + mDefaultDataSubId
+                    + ", autoSwitchNonDdsSubId: " + autoSwitchNonDdsSubId);
 
-                // SIM Display Logic for Dual SIM Scenarios
-                // There are three case of two SIMs:
-                // 1. Standard: Displays the Active Data SIM only (DDS SIM is the same as active
-                //    data SIM)
-                // 2. Automatic data switching Enabled & Non-DDS is active data:
-                //    Displays DDS SIM and non-DDS SIM.
-                //    - DDS SIM: Displays "Poor connection."
-                //    - Non-DDS SIM: Displays "Temporarily connected."
-                // 3. CBRS SIMs set (Non-DDS CBRS SIM is active data):
-                //    Displays the Active Data SIM only
-                boolean useActiveDataSubId =
-                        activeDataSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
-                                && autoSwitchNonDdsSubId
-                                == SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+            // SIM Display Logic for Dual SIM Scenarios
+            // There are three case of two SIMs:
+            // 1. Standard: Displays the Active Data SIM only (DDS SIM is the same as active
+            //    data SIM)
+            // 2. Automatic data switching Enabled & Non-DDS is active data:
+            //    Displays DDS SIM and non-DDS SIM.
+            //    - DDS SIM: Displays "Poor connection."
+            //    - Non-DDS SIM: Displays "Temporarily connected."
+            // 3. CBRS SIMs set (Non-DDS CBRS SIM is active data):
+            //    Displays the Active Data SIM only
+            boolean useActiveDataSubId =
+                    activeDataSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                            && autoSwitchNonDdsSubId
+                            == SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+            mBackgroundExecutor.execute(() -> {
+                String summary = getMobileNetworkSummary(
+                        useActiveDataSubId ? activeDataSubId : mDefaultDataSubId);
+                mHandler.post(() -> {
+                    if (!TextUtils.isEmpty(summary)) {
+                        mMobileSummaryText.setText(
+                                Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY));
+                        mMobileSummaryText.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+                        mMobileSummaryText.setVisibility(View.VISIBLE);
+                    } else {
+                        mMobileSummaryText.setVisibility(View.GONE);
+                    }
+                });
+            });
+            mSignalIcon.setImageDrawable(internetContent.mDefaultSubSignalStrengthIcon);
+
+            mMobileDataToggle.setVisibility(
+                    mCanConfigMobileData ? View.VISIBLE : View.INVISIBLE);
+            mMobileToggleDivider.setVisibility(
+                    mCanConfigMobileData ? View.VISIBLE : View.INVISIBLE);
+            int primaryColor = isNetworkConnected
+                    ? R.color.connected_network_primary_color
+                    : R.color.disconnected_network_primary_color;
+            mMobileToggleDivider.setBackgroundColor(context.getColor(primaryColor));
+            // Display the info for the non-DDS if it's actively being used
+
+            int nonDdsVisibility = autoSwitchNonDdsSubId
+                    != SubscriptionManager.INVALID_SUBSCRIPTION_ID ? View.VISIBLE : View.GONE;
+
+            int secondaryRes = isNetworkConnected
+                    ? R.style.TextAppearance_InternetDialog_Secondary_Active
+                    : R.style.TextAppearance_InternetDialog_Secondary;
+            if (nonDdsVisibility == View.VISIBLE) {
+                // non DDS is the currently active sub, set primary visual for it
+                ViewStub stub = mDialogView.findViewById(R.id.secondary_mobile_network_stub);
+                if (stub != null) {
+                    stub.inflate();
+                }
+                mSecondaryMobileNetworkLayout = mDialogView.findViewById(
+                        R.id.secondary_mobile_network_layout);
+                if (mCanConfigMobileData) {
+                    mSecondaryMobileNetworkLayout.setOnClickListener(
+                            this::onClickConnectedSecondarySub);
+                }
+                mSecondaryMobileNetworkLayout.setBackground(mBackgroundOn);
+
+                TextView mSecondaryMobileTitleText = mDialogView.requireViewById(
+                        R.id.secondary_mobile_title);
+                mSecondaryMobileTitleText.setText(getMobileNetworkTitle(autoSwitchNonDdsSubId));
+                mSecondaryMobileTitleText.setTextAppearance(
+                        R.style.TextAppearance_InternetDialog_Active);
+
+                TextView mSecondaryMobileSummaryText =
+                        mDialogView.requireViewById(R.id.secondary_mobile_summary);
                 mBackgroundExecutor.execute(() -> {
-                    String summary = getMobileNetworkSummary(
-                            useActiveDataSubId ? activeDataSubId : mDefaultDataSubId);
+                    String summary = getMobileNetworkSummary(autoSwitchNonDdsSubId);
                     mHandler.post(() -> {
                         if (!TextUtils.isEmpty(summary)) {
-                            mMobileSummaryText.setText(
+                            mSecondaryMobileSummaryText.setText(
                                     Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY));
-                            mMobileSummaryText.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
-                            mMobileSummaryText.setVisibility(View.VISIBLE);
-                        } else {
-                            mMobileSummaryText.setVisibility(View.GONE);
+                            mSecondaryMobileSummaryText.setBreakStrategy(
+                                    Layout.BREAK_STRATEGY_SIMPLE);
+                            mSecondaryMobileSummaryText.setTextAppearance(
+                                    R.style.TextAppearance_InternetDialog_Active);
                         }
                     });
                 });
-                mSignalIcon.setImageDrawable(internetContent.mDefaultSubSignalStrengthIcon);
-
-                mMobileDataToggle.setVisibility(
-                        mCanConfigMobileData ? View.VISIBLE : View.INVISIBLE);
-                mMobileToggleDivider.setVisibility(
-                        mCanConfigMobileData ? View.VISIBLE : View.INVISIBLE);
-                int primaryColor = isNetworkConnected
-                        ? R.color.connected_network_primary_color
-                        : R.color.disconnected_network_primary_color;
-                mMobileToggleDivider.setBackgroundColor(context.getColor(primaryColor));
-                // Display the info for the non-DDS if it's actively being used
-
-                int nonDdsVisibility = autoSwitchNonDdsSubId
-                        != SubscriptionManager.INVALID_SUBSCRIPTION_ID ? View.VISIBLE : View.GONE;
-
-                int secondaryRes = isNetworkConnected
-                        ? R.style.TextAppearance_InternetDialog_Secondary_Active
-                        : R.style.TextAppearance_InternetDialog_Secondary;
-                if (nonDdsVisibility == View.VISIBLE) {
-                    // non DDS is the currently active sub, set primary visual for it
-                    ViewStub stub = mDialogView.findViewById(R.id.secondary_mobile_network_stub);
-                    if (stub != null) {
-                        stub.inflate();
-                    }
-                    mSecondaryMobileNetworkLayout = mDialogView.findViewById(
-                            R.id.secondary_mobile_network_layout);
-                    if (mCanConfigMobileData) {
-                        mSecondaryMobileNetworkLayout.setOnClickListener(
-                                this::onClickConnectedSecondarySub);
-                    }
-                    mSecondaryMobileNetworkLayout.setBackground(mBackgroundOn);
-
-                    TextView mSecondaryMobileTitleText = mDialogView.requireViewById(
-                            R.id.secondary_mobile_title);
-                    mSecondaryMobileTitleText.setText(getMobileNetworkTitle(autoSwitchNonDdsSubId));
-                    mSecondaryMobileTitleText.setTextAppearance(
-                            R.style.TextAppearance_InternetDialog_Active);
-
-                    TextView mSecondaryMobileSummaryText =
-                            mDialogView.requireViewById(R.id.secondary_mobile_summary);
-                    mBackgroundExecutor.execute(() -> {
-                        String summary = getMobileNetworkSummary(autoSwitchNonDdsSubId);
-                        mHandler.post(() -> {
-                            if (!TextUtils.isEmpty(summary)) {
-                                mSecondaryMobileSummaryText.setText(
-                                        Html.fromHtml(summary, Html.FROM_HTML_MODE_LEGACY));
-                                mSecondaryMobileSummaryText.setBreakStrategy(
-                                        Layout.BREAK_STRATEGY_SIMPLE);
-                                mSecondaryMobileSummaryText.setTextAppearance(
-                                        R.style.TextAppearance_InternetDialog_Active);
-                            }
-                        });
+                ImageView mSecondarySignalIcon =
+                        mDialogView.requireViewById(R.id.secondary_signal_icon);
+                mBackgroundExecutor.execute(() -> {
+                    Drawable drawable = getSignalStrengthDrawable(autoSwitchNonDdsSubId);
+                    mHandler.post(() -> {
+                        mSecondarySignalIcon.setImageDrawable(drawable);
                     });
-                    ImageView mSecondarySignalIcon =
-                            mDialogView.requireViewById(R.id.secondary_signal_icon);
-                    mBackgroundExecutor.execute(() -> {
-                        Drawable drawable = getSignalStrengthDrawable(autoSwitchNonDdsSubId);
-                        mHandler.post(() -> {
-                            mSecondarySignalIcon.setImageDrawable(drawable);
-                        });
-                    });
+                });
 
-                    ImageView mSecondaryMobileSettingsIcon =
-                            mDialogView.requireViewById(R.id.secondary_settings_icon);
-                    mSecondaryMobileSettingsIcon.setColorFilter(
-                            context.getColor(R.color.connected_network_primary_color));
-                    mSecondaryMobileSettingsIcon.setVisibility(mCanConfigMobileData
-                            ? View.VISIBLE : View.INVISIBLE);
+                ImageView mSecondaryMobileSettingsIcon =
+                        mDialogView.requireViewById(R.id.secondary_settings_icon);
+                mSecondaryMobileSettingsIcon.setColorFilter(
+                        context.getColor(R.color.connected_network_primary_color));
+                mSecondaryMobileSettingsIcon.setVisibility(mCanConfigMobileData
+                        ? View.VISIBLE : View.INVISIBLE);
 
-                    // set secondary visual for default data sub
-                    mMobileNetworkLayout.setBackground(mBackgroundOff);
-                    mMobileTitleText.setTextAppearance(R.style.TextAppearance_InternetDialog);
-                    mMobileSummaryText.setTextAppearance(
-                            R.style.TextAppearance_InternetDialog_Secondary);
-                    mSignalIcon.setColorFilter(
-                            context.getColor(
-                                    R.color.connected_network_secondary_color));
-                } else {
-                    mMobileNetworkLayout.setBackground(
-                            isNetworkConnected ? mBackgroundOn : mBackgroundOff);
-                    mMobileTitleText.setTextAppearance(isNetworkConnected
-                            ?
-                            R.style.TextAppearance_InternetDialog_Active
-                            : R.style.TextAppearance_InternetDialog);
-                    mMobileSummaryText.setTextAppearance(secondaryRes);
-                }
+                // set secondary visual for default data sub
+                mMobileNetworkLayout.setBackground(mBackgroundOff);
+                mMobileTitleText.setTextAppearance(R.style.TextAppearance_InternetDialog);
+                mMobileSummaryText.setTextAppearance(
+                        R.style.TextAppearance_InternetDialog_Secondary);
+                mSignalIcon.setColorFilter(
+                        context.getColor(
+                                R.color.connected_network_secondary_color));
+            } else {
+                mMobileNetworkLayout.setBackground(
+                        isNetworkConnected ? mBackgroundOn : mBackgroundOff);
+                mMobileTitleText.setTextAppearance(isNetworkConnected
+                        ?
+                        R.style.TextAppearance_InternetDialog_Active
+                        : R.style.TextAppearance_InternetDialog);
+                mMobileSummaryText.setTextAppearance(secondaryRes);
+            }
 
-                if (mSecondaryMobileNetworkLayout != null) {
-                    mSecondaryMobileNetworkLayout.setVisibility(nonDdsVisibility);
-                }
+            if (mSecondaryMobileNetworkLayout != null) {
+                mSecondaryMobileNetworkLayout.setVisibility(nonDdsVisibility);
+            }
 
-                // Set airplane mode to the summary for carrier network
-                if (internetContent.mIsAirplaneModeEnabled) {
-                    mAirplaneModeSummaryText.setVisibility(View.VISIBLE);
-                    mAirplaneModeSummaryText.setText(
-                            context.getText(R.string.airplane_mode));
-                    mAirplaneModeSummaryText.setTextAppearance(secondaryRes);
-                } else {
-                    mAirplaneModeSummaryText.setVisibility(View.GONE);
-                }
+            // Set airplane mode to the summary for carrier network
+            if (internetContent.mIsAirplaneModeEnabled) {
+                mAirplaneModeSummaryText.setVisibility(View.VISIBLE);
+                mAirplaneModeSummaryText.setText(
+                        context.getText(R.string.airplane_mode));
+                mAirplaneModeSummaryText.setTextAppearance(secondaryRes);
+            } else {
+                mAirplaneModeSummaryText.setVisibility(View.GONE);
             }
         }
+    }
+
+    private boolean showSatelliteUi(Context context, InternetContent internetContent) {
+        if (internetContent.mCurrentSatelliteState <= SATELLITE_NOT_STARTED) {
+            return false;
+        }
+        mMobileNetworkLayout.setVisibility(View.VISIBLE);
+        mMobileTitleText.setText(R.string.satellite_network_title_text);
+        mMobileDataToggle.setVisibility(View.INVISIBLE);
+        mMobileToggleDivider.setVisibility(View.INVISIBLE);
+        mMobileSummaryText.setText("");
+        if (internetContent.mCurrentSatelliteState
+                == InternetDetailsContentController.SATELLITE_CONNECTED) {
+            String summary = context.getString(R.string.mobile_data_connection_active);
+            if (newSatelliteIcon()) {
+                mMobileSummaryText.setText(satelliteSummary(context, summary));
+            } else {
+                mMobileSummaryText.setText(summary);
+            }
+            mMobileSummaryText.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            mMobileSummaryText.setVisibility(View.VISIBLE);
+        } else {
+            mMobileSummaryText.setVisibility(View.GONE);
+        }
+        Drawable drawable = context.getResources()
+                .getDrawable(internetContent.mCurrentSatelliteState == SATELLITE_CONNECTED
+                        ? R.drawable.ic_satellite_connected_2
+                        : R.drawable.ic_satellite_not_connected);
+        drawable.setTint(context.getColor(R.color.connected_network_primary_color));
+        mSignalIcon.setImageDrawable(drawable);
+
+        return true;
     }
 
     @MainThread
@@ -791,6 +881,8 @@ public class InternetDialogDelegateLegacy implements
             mWifiRecyclerView.setMinimumHeight(wifiListMinHeight);
         }
         mWifiRecyclerView.setVisibility(View.VISIBLE);
+        InternetDetailsContentManager
+                .updateWifiContentDescription(mWifiRecyclerView, mAdapter.getItemCount());
         mSeeAllLayout.setVisibility(mHasMoreWifiEntries ? View.VISIBLE : View.INVISIBLE);
     }
 
@@ -840,8 +932,12 @@ public class InternetDialogDelegateLegacy implements
         if (mConnectedWifiEntry == null) {
             return;
         }
-        mInternetDetailsContentController.launchWifiDetailsSetting(mConnectedWifiEntry.getKey(),
-                view);
+        if (mConnectedWifiEntry.canSignIn()) {
+            mInternetDetailsContentController.launchSignIn(mConnectedWifiEntry);
+        } else {
+            mInternetDetailsContentController.launchWifiDetailsSetting(mConnectedWifiEntry.getKey(),
+                    view);
+        }
     }
 
     /** For DSDS auto data switch **/
@@ -921,7 +1017,7 @@ public class InternetDialogDelegateLegacy implements
                 .create();
         mAlertDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
         SystemUIDialog.setShowForAllUsers(mAlertDialog, true);
-        SystemUIDialog.registerDismissListener(mAlertDialog);
+        SystemUIDialog.registerDismissListener(mAlertDialog, mDismissReceiverFactory);
         SystemUIDialog.setWindowOnTop(mAlertDialog, mKeyguard.isShowing());
         mDialogTransitionAnimator.showFromDialog(mAlertDialog, dialog, null, false);
     }
@@ -949,13 +1045,14 @@ public class InternetDialogDelegateLegacy implements
                 .create();
         mAlertDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
         SystemUIDialog.setShowForAllUsers(mAlertDialog, true);
-        SystemUIDialog.registerDismissListener(mAlertDialog);
+        SystemUIDialog.registerDismissListener(mAlertDialog, mDismissReceiverFactory);
         SystemUIDialog.setWindowOnTop(mAlertDialog, mKeyguard.isShowing());
         mDialogTransitionAnimator.showFromDialog(mAlertDialog, dialog, null, false);
     }
 
     @Override
     public void onRefreshCarrierInfo() {
+        mDefaultDataSubId = mInternetDetailsContentController.getCachedDefaultDataSubId();
         updateDialog(true /* shouldUpdateMobileNetwork */);
     }
 
@@ -1045,7 +1142,7 @@ public class InternetDialogDelegateLegacy implements
     }
 
     @Override
-    public void onSatelliteModemStateChanged(int state) {
+    public void onSatelliteNetworkStateChanged(int state) {
         updateDialog(true /* shouldUpdateMobileNetwork */);
     }
 

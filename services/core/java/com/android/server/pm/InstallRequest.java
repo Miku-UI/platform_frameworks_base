@@ -172,23 +172,13 @@ final class InstallRequest {
     private final boolean mHasAppMetadataFileFromInstaller;
 
     private boolean mKeepArtProfile = false;
-    private final boolean mDependencyInstallerEnabled;
-    private final int mMissingSharedLibraryCount;
     @Nullable
-    private final DeveloperVerificationStatusInternal mDeveloperVerificationStatus;;
+    private final DeveloperVerificationStatusInternal mDeveloperVerificationStatus;
 
     // New install
     InstallRequest(InstallingSession params) {
         mUserId = params.getUser().getIdentifier();
-        mInstallArgs = new InstallArgs(params.mOriginInfo, params.mMoveInfo, params.mObserver,
-                params.mInstallFlags, params.mDevelopmentInstallFlags, params.mInstallSource,
-                params.mVolumeUuid, params.getUser(), null /*instructionSets*/,
-                params.mPackageAbiOverride, params.mPermissionStates,
-                params.mAllowlistedRestrictedPermissions, params.mAutoRevokePermissionsMode,
-                params.mTraceMethod, params.mTraceCookie, params.mSigningDetails,
-                params.mInstallReason, params.mInstallScenario, params.mForceQueryableOverride,
-                params.mDataLoaderType, params.mPackageSource,
-                params.mApplicationEnabledSettingPersistent, params.mDexoptCompilerFilter);
+        mInstallArgs = new InstallArgs(params);
         mPackageLite = params.mPackageLite;
         mPackageMetrics = new PackageMetrics(this);
         mIsInstallInherit = params.mIsInherit;
@@ -196,8 +186,6 @@ final class InstallRequest {
         mRequireUserAction = params.mRequireUserAction;
         mPreVerifiedDomains = params.mPreVerifiedDomains;
         mHasAppMetadataFileFromInstaller = params.mHasAppMetadataFile;
-        mDependencyInstallerEnabled = params.mDependencyInstallerEnabled;
-        mMissingSharedLibraryCount = params.mMissingSharedLibraryCount;
         mDeveloperVerificationStatus = params.mDeveloperVerificationStatus;
         mWarnings = new ArrayList<>(params.mWarnings);
     }
@@ -219,8 +207,6 @@ final class InstallRequest {
         mInstallerUidForInstallExisting = installerUid;
         mSystem = isSystem;
         mHasAppMetadataFileFromInstaller = false;
-        mDependencyInstallerEnabled = false;
-        mMissingSharedLibraryCount = 0;
         mDeveloperVerificationStatus = null;
         mWarnings = new ArrayList<>();
     }
@@ -250,8 +236,6 @@ final class InstallRequest {
         // TODO(b/465115937): Set this unconditionally.
         mSystem = replaceSystem;
         mHasAppMetadataFileFromInstaller = false;
-        mDependencyInstallerEnabled = false;
-        mMissingSharedLibraryCount = 0;
         mDeveloperVerificationStatus = null;
         mWarnings = new ArrayList<>();
     }
@@ -851,7 +835,7 @@ final class InstallRequest {
     }
 
     public void setPrepareResult(boolean replace, int scanFlags,
-            int parseFlags, PackageState existingPackageState,
+            int parseFlags, @Nullable PackageState existingPackageState,
             ParsedPackage packageToScan, ArchivedPackageParcel archivedPackage,
             boolean clearCodeCache, boolean system,
             PackageSetting originalPs, PackageSetting disabledPs) {
@@ -1112,14 +1096,6 @@ final class InstallRequest {
 
     boolean isKeepArtProfile() {
         return mKeepArtProfile;
-    }
-
-    int getMissingSharedLibraryCount() {
-        return mMissingSharedLibraryCount;
-    }
-
-    boolean isDependencyInstallerEnabled() {
-        return mDependencyInstallerEnabled;
     }
 
     DeveloperVerificationStatusInternal getDeveloperVerificationStatus() {

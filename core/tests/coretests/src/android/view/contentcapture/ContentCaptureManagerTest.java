@@ -34,6 +34,9 @@ import android.os.DeadSystemRuntimeException;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.testing.AndroidTestingRunner;
+import android.testing.TestableLooper;
+import android.util.ArrayMap;
 import android.view.WindowManager;
 
 import com.android.internal.util.RingBuffer;
@@ -42,11 +45,13 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
-import org.mockito.junit.MockitoJUnitRunner;
+import org.mockito.junit.MockitoJUnit;
+import org.mockito.junit.MockitoRule;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Unit test for {@link ContentCaptureManager}.
@@ -54,9 +59,14 @@ import java.util.Set;
  * <p>To run it:
  * {@code atest FrameworksCoreTests:android.view.contentcapture.ContentCaptureManagerTest}
  */
-@RunWith(MockitoJUnitRunner.class)
+@android.platform.test.annotations.DisabledOnRavenwood
+@RunWith(AndroidTestingRunner.class)
+@TestableLooper.RunWithLooper
 @SuppressLint("VisibleForTests") // Suppress "method should only be accessed from tests"
 public class ContentCaptureManagerTest {
+
+    @Rule
+    public final MockitoRule mMockitoRule = MockitoJUnit.rule();
 
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
@@ -260,7 +270,29 @@ public class ContentCaptureManagerTest {
                 /* textChangeFlushingFrequencyMs= */ 0,
                 /* logHistorySize= */ 0,
                 /* enableReceiver= */ true,
+                ContentCaptureSession.VERSION_1,
                 contentProtectionOptions,
-                /* whitelistedComponents= */ null);
+                /* whitelistedComponents= */ null,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
+    }
+
+    @Test
+    public void testGetMainContentCaptureSession_onBackgroundThreadWithoutLooper_doesNotThrow()
+            throws Exception {
+        ContentCaptureManager manager =
+                new ContentCaptureManager(mMockContext, mMockContentCaptureManager, EMPTY_OPTIONS);
+
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        Thread workerThread = new Thread(() -> {
+            try {
+                manager.getMainContentCaptureSession();
+            } catch (Throwable t) {
+                errorRef.set(t);
+            }
+        });
+        workerThread.start();
+        workerThread.join();
+
+        assertThat(errorRef.get()).isNull();
     }
 }

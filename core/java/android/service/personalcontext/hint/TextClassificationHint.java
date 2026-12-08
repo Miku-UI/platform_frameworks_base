@@ -18,8 +18,10 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.text.TextUtils;
@@ -31,7 +33,6 @@ import java.util.Objects;
 
 /**
  * A hint that contains a text classification request from selected text.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -44,10 +45,9 @@ public class TextClassificationHint extends ContextHint {
 
     /**
      * Creates a new {@link TextClassificationHint}
-     *
-     * @hide
      */
-    TextClassificationHint(
+    @Hide
+    public TextClassificationHint(
             @NonNull ConstructorParams baseParams,
             @NonNull TextClassification.Request textClassificationRequest,
             @NonNull String textClassificationSessionId) {
@@ -58,9 +58,8 @@ public class TextClassificationHint extends ContextHint {
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     TextClassificationHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         super(baseParams);
         mTextClassificationSessionId =
@@ -74,10 +73,23 @@ public class TextClassificationHint extends ContextHint {
                         "Bundle must contain classification request");
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    TextClassificationHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                requireNonNull(src.readParcelable(null, TextClassification.Request.class)),
+                requireNonNull(src.readString8()));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeParcelable(mTextClassificationRequest, flags);
+        dest.writeString8(mTextClassificationSessionId);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_TEXT_CLASSIFICATION;
     }
 
@@ -113,8 +125,8 @@ public class TextClassificationHint extends ContextHint {
 
     /**
      * Returns the TextClassification sessionId. This is used by {@link
-     * TextClassificationManagerService} and {@link PersonalContextManagerService} to trace the session
-     * that the {@link TextClassification.Request} originated from.
+     * TextClassificationManagerService} and {@link PersonalContextManagerService}
+     * to trace the session that the {@link TextClassification.Request} originated from.
      *
      * <p>If the session is destroyed by {@link TextClassificationService} before this hint is
      * processed, {@link TextClassificationManagerService} will ignore any insights generated from
@@ -153,7 +165,10 @@ public class TextClassificationHint extends ContextHint {
          * Adds a token to the resulting {@link TextClassificationHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

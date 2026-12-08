@@ -24,11 +24,13 @@ import android.os.Looper;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.service.quicksettings.Tile;
+import android.text.TextUtils;
 import android.widget.Button;
 
 import androidx.annotation.Nullable;
 
 import com.android.app.tracing.TraceUtils;
+import com.android.internal.accessibility.common.ShortcutConstants;
 import com.android.internal.logging.MetricsLogger;
 import com.android.systemui.accessibility.hearingaid.HearingDevicesChecker;
 import com.android.systemui.accessibility.hearingaid.HearingDevicesDialogManager;
@@ -41,6 +43,7 @@ import com.android.systemui.plugins.qs.QSTile.BooleanState;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.qs.QSHost;
 import com.android.systemui.qs.QsEventLogger;
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
@@ -50,7 +53,7 @@ import javax.inject.Inject;
 
 /** Quick settings tile: Hearing Devices **/
 public class HearingDevicesTile extends QSTileImpl<BooleanState> {
-    public static final String TILE_SPEC = "hearing_devices";
+    public static final String TILE_SPEC = ShortcutConstants.TILE_SPEC_HEARING_DEVICES;
 
     private final HearingDevicesDialogManager mDialogManager;
     private final HearingDevicesChecker mDevicesChecker;
@@ -135,7 +138,13 @@ public class HearingDevicesTile extends QSTileImpl<BooleanState> {
             state.state = Tile.STATE_INACTIVE;
             state.secondaryLabel = "";
         }
-        state.stateDescription = state.secondaryLabel;
+        if (QsTilesAccessibilityImprovements.isEnabled()) {
+            if (!TextUtils.isEmpty(state.secondaryLabel)) {
+                state.contentDescription = state.contentDescription + ", " + state.secondaryLabel;
+            }
+        } else {
+            state.stateDescription = state.secondaryLabel;
+        }
     }
 
     @Nullable

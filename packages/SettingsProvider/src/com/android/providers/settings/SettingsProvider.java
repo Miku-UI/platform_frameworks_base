@@ -94,6 +94,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IUserRestrictionsListener;
 import android.os.Looper;
+import android.os.LooperDoctor;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.os.PersistableBundle;
@@ -266,6 +267,7 @@ public class SettingsProvider extends ContentProvider {
     public static final String SETTINGS_PROVIDER_JOBS_NS = "SettingsProviderJobsNamespace";
     // Used for scheduling jobs to make a copy for the settings files
     public static final int WRITE_FALLBACK_SETTINGS_FILES_JOB_ID = 1;
+    public static final String EXTRA_FILE_PATHS = "file_paths";
     public static final long ONE_DAY_INTERVAL_MILLIS = 24 * 60 * 60 * 1000L;
 
     // Overlay specified settings allowlisted for Instant Apps
@@ -349,9 +351,6 @@ public class SettingsProvider extends ContentProvider {
         Settings.System.getCloneFromParentOnValueSettings(sSystemCloneFromParentOnDependency);
     }
 
-    private static final boolean ENABLE_REDACTED_VALUE_FOR_READABLE =
-            android.provider.Flags.enableRedactedValueForReadable();
-
     private static final Set<String> sAllSecureSettings = new ArraySet<>();
     private static final Set<String> sReadableSecureSettings = new ArraySet<>();
     private static final ArrayMap<String, Integer> sReadableSecureSettingsWithMaxTargetSdk =
@@ -417,6 +416,8 @@ public class SettingsProvider extends ContentProvider {
     @GuardedBy("mLock")
     private boolean mSyncConfigDisabledUntilReboot;
 
+    private float mHighestRefreshRate = RefreshRateSettingsUtils.DEFAULT_REFRESH_RATE;
+
     @ChangeId
     @EnabledSince(targetSdkVersion=android.os.Build.VERSION_CODES.S)
     private static final long ENFORCE_READ_PERMISSION_FOR_MULTI_SIM_DATA_CALL = 172670679L;
@@ -429,6 +430,10 @@ public class SettingsProvider extends ContentProvider {
     public boolean onCreate() {
         Settings.setInSystemServer();
 
+        // Query DisplayManagerService before acquiring mLock to prevent a deadlock.
+        mHighestRefreshRate =
+                RefreshRateSettingsUtils.findHighestRefreshRateForDefaultDisplay(getContext());
+
         Handler handler;
         synchronized (mLock) {
             mUserManager = UserManager.get(getContext());
@@ -437,6 +442,7 @@ public class SettingsProvider extends ContentProvider {
             mHandlerThread = new HandlerThread(LOG_TAG,
                     Process.THREAD_PRIORITY_BACKGROUND);
             mHandlerThread.start();
+            LooperDoctor.install(mHandlerThread);
             handler = new Handler(mHandlerThread.getLooper());
             mSettingsRegistry = new SettingsRegistry(mHandlerThread.getLooper());
         }
@@ -892,6 +898,9 @@ public class SettingsProvider extends ContentProvider {
         }
 
         final File cacheFile = getCacheFile(cacheRingtoneSetting, userId);
+        if (cacheFile == null) {
+            throw new FileNotFoundException("Cannot resolve cache file for " + uri);
+        }
         return ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.parseMode(mode));
     }
 
@@ -923,7 +932,17 @@ public class SettingsProvider extends ContentProvider {
         if (cacheName == null) {
             return null;
         }
-        final File cacheFile = new File(getRingtoneCacheDir(actualCacheOwner), cacheName);
+        final File cacheDir = getRingtoneCacheDir(actualCacheOwner);
+        final File cacheFile = new File(cacheDir, cacheName);
+        try {
+            if (!FileUtils.contains(cacheDir.getCanonicalFile(), cacheFile.getCanonicalFile())) {
+                Slog.e(LOG_TAG, "Path traversal attempt detected in getCacheFile: " + cacheName);
+                return null;
+            }
+        } catch (IOException e) {
+            Slog.e(LOG_TAG, "Cannot canonicalize cache file: " + cacheFile, e);
+            return null;
+        }
         return cacheFile;
     }
 
@@ -1074,6 +1093,7 @@ public class SettingsProvider extends ContentProvider {
         IntentFilter userFilter = new IntentFilter();
         userFilter.addAction(Intent.ACTION_USER_ADDED);
         userFilter.addAction(Intent.ACTION_USER_REMOVED);
+        userFilter.addAction(Intent.ACTION_USER_STOPPED);
 
         getContext().registerReceiver(new BroadcastReceiver() {
             @Override
@@ -1096,6 +1116,10 @@ public class SettingsProvider extends ContentProvider {
                                         deviceId);
                             }
                         }
+                        // When adding a new user,
+                        // the job must be reset to ensure that backups are performed
+                        // for the new user as well.
+                        scheduleWriteFallbackFilesJob(true);
                     }
                     case Intent.ACTION_USER_REMOVED -> {
                         synchronized (mLock) {
@@ -1104,6 +1128,12 @@ public class SettingsProvider extends ContentProvider {
                                 mSettingsRegistry.removeUserAndDeviceStateLocked(userId, deviceId,
                                         true);
                             }
+                        }
+                        // The single fallback job will pick up the user removal on its next run.
+                    }
+                    case Intent.ACTION_USER_STOPPED -> {
+                        synchronized (mLock) {
+                            mSettingsRegistry.getGenerationRegistry().onUserStopped(userId);
                         }
                     }
                 }
@@ -1167,9 +1197,11 @@ public class SettingsProvider extends ContentProvider {
                             Setting setting = getSecureSetting(
                                     Settings.Secure.LOCATION_MODE, userId,
                                     Context.DEVICE_ID_DEFAULT);
+                            final boolean makeDefault =
+                                    !Flags.keepDefaultLocationModeWhenUserRestrictionChange();
                             updateSecureSetting(Settings.Secure.LOCATION_MODE,
                                     setting != null ? setting.getValue() : null, null,
-                                            true, userId, true);
+                                            makeDefault, userId, true);
                         }
                     } finally {
                         Binder.restoreCallingIdentity(identity);
@@ -1260,6 +1292,8 @@ public class SettingsProvider extends ContentProvider {
         if (DEBUG) {
             Slog.v(LOG_TAG, "getConfigSetting(" + name + ")");
         }
+
+
 
         // Get the value.
         synchronized (mLock) {
@@ -1472,6 +1506,8 @@ public class SettingsProvider extends ContentProvider {
             Slog.v(LOG_TAG, "getAllConfigFlags() for " + prefix);
         }
 
+
+
         synchronized (mLock) {
             // Get the settings.
             // Note that config settings are applicable only for the default device, hence pass
@@ -1484,22 +1520,20 @@ public class SettingsProvider extends ContentProvider {
             final int nameCount = names.size();
             HashMap<String, String> flagsToValues = new HashMap<>(names.size());
 
-            if (Flags.loadAconfigDefaults()) {
-                Map<String, Map<String, String>> allDefaults =
-                        settingsState.getAconfigDefaultValues();
+            Map<String, Map<String, String>> allDefaults =
+                    settingsState.getAconfigDefaultValues();
 
-                if (allDefaults != null) {
-                    if (prefix != null) {
-                        String namespace = prefix.substring(0, prefix.length() - 1);
+            if (allDefaults != null) {
+                if (prefix != null) {
+                    String namespace = prefix.substring(0, prefix.length() - 1);
 
-                        Map<String, String> namespaceDefaults = allDefaults.get(namespace);
-                        if (namespaceDefaults != null) {
-                            flagsToValues.putAll(namespaceDefaults);
-                        }
-                    } else {
-                        for (Map<String, String> namespaceDefaults : allDefaults.values()) {
-                            flagsToValues.putAll(namespaceDefaults);
-                        }
+                    Map<String, String> namespaceDefaults = allDefaults.get(namespace);
+                    if (namespaceDefaults != null) {
+                        flagsToValues.putAll(namespaceDefaults);
+                    }
+                } else {
+                    for (Map<String, String> namespaceDefaults : allDefaults.values()) {
+                        flagsToValues.putAll(namespaceDefaults);
                     }
                 }
             }
@@ -1508,17 +1542,15 @@ public class SettingsProvider extends ContentProvider {
                 String name = names.get(i);
                 Setting setting = settingsState.getSettingLocked(name);
                 if (prefix == null || name.startsWith(prefix)) {
-                    if (Flags.ignoreXmlForReadOnlyFlags()) {
-                        int slashIndex = name.indexOf("/");
-                        boolean validSlashIndex = slashIndex != -1
-                                && slashIndex != 0
-                                && slashIndex != name.length();
-                        if (validSlashIndex) {
-                            String flagName = name.substring(slashIndex + 1);
-                            if (settingsState.getAconfigFlagType(flagName)
-                                    == ACONFIG_FLAG_TYPE_RO) {
-                                continue;
-                            }
+                    int slashIndex = name.indexOf("/");
+                    boolean validSlashIndex = slashIndex != -1
+                            && slashIndex != 0
+                            && slashIndex != name.length();
+                    if (validSlashIndex) {
+                        String flagName = name.substring(slashIndex + 1);
+                        if (settingsState.getAconfigFlagType(flagName)
+                                == ACONFIG_FLAG_TYPE_RO) {
+                            continue;
                         }
                     }
 
@@ -2457,13 +2489,13 @@ public class SettingsProvider extends ContentProvider {
         return mSettingsRegistry.getSettingsNamesLocked(settingsType, userId, deviceId);
     }
 
-    private static String getEffectiveValue(Setting setting,
+    private String getEffectiveValue(Setting setting,
             @Nullable ArrayMap<String, String> redactedSettingsMap) {
         if (setting == null || setting.isNull()) {
             return null;
         }
 
-        if (!ENABLE_REDACTED_VALUE_FOR_READABLE) {
+        if (!android.provider.Flags.enableRedactedValueForReadableV2()) {
             return setting.getValue();
         }
 
@@ -2472,6 +2504,11 @@ public class SettingsProvider extends ContentProvider {
         }
 
         if (UserHandle.getAppId(Binder.getCallingUid()) < Process.FIRST_APPLICATION_UID) {
+            return setting.getValue();
+        }
+
+        ApplicationInfo ai = getCallingApplicationInfoOrThrow();
+        if (ai.isSystemApp() || ai.isSignedWithPlatformKey()) {
             return setting.getValue();
         }
 
@@ -2601,14 +2638,14 @@ public class SettingsProvider extends ContentProvider {
         // an Instant App that situation is not realistic or supported.
         ApplicationInfo ai = null;
         final String callingPackage = getCallingPackage();
+        final int callingUserId = UserHandle.getCallingUserId();
         try {
-            ai = mPackageManager.getApplicationInfo(callingPackage, 0
-                    , UserHandle.getCallingUserId());
+            ai = mPackageManager.getApplicationInfo(callingPackage, 0, callingUserId);
         } catch (RemoteException ignored) {
         }
         if (ai == null) {
             throw new IllegalStateException("Failed to lookup info for package "
-                    + callingPackage);
+                    + callingPackage + " for user " + callingUserId);
         }
         return ai;
     }
@@ -2653,6 +2690,8 @@ public class SettingsProvider extends ContentProvider {
         throw new SecurityException("Permission denial: " + resolveCallingPackage() + " must have one of: "
             + Arrays.toString(permissions));
     }
+
+
 
     /**
      * Throws an exception if write permissions are not granted for {@code flags}.
@@ -2764,7 +2803,7 @@ public class SettingsProvider extends ContentProvider {
     // In such cases, it is desired that Non-current user (ex. visible background users) can
     // only change settings for certain namespaces.
     private void assertCallingUserDenyList(@NonNull Set<String> flags) {
-        if (!UserManager.isVisibleBackgroundUsersEnabled()) {
+        if (!UserManager.isVisibleBackgroundFullUsersEnabled()) {
             // enforce the deny list only on devices supporting visible background user.
             return;
         }
@@ -2807,11 +2846,7 @@ public class SettingsProvider extends ContentProvider {
             if (!sDeviceConfigAllowlistedNamespaces.isEmpty()) {
                 return sDeviceConfigAllowlistedNamespaces;
             }
-            if (android.provider.flags.Flags.deviceConfigWritableNamespacesApi()) {
-                sDeviceConfigAllowlistedNamespaces.addAll(DeviceConfig.getAdbWritableNamespaces());
-            } else {
-                sDeviceConfigAllowlistedNamespaces.addAll(WritableNamespaces.ALLOWLIST);
-            }
+            sDeviceConfigAllowlistedNamespaces.addAll(DeviceConfig.getAdbWritableNamespaces());
             final long identity = Binder.clearCallingIdentity();
             try {
                 List<String> apexDirectories;
@@ -2914,11 +2949,14 @@ public class SettingsProvider extends ContentProvider {
     private static ArrayMap<String, String> getRedactedSettingsMap(int type) {
         ArrayMap<String, String> redactedSettingsMap = null;
 
-        if (type == SETTINGS_TYPE_GLOBAL && ENABLE_REDACTED_VALUE_FOR_READABLE) {
+        if (type == SETTINGS_TYPE_GLOBAL
+                && android.provider.Flags.enableRedactedValueForReadableV2()) {
             redactedSettingsMap = sReadableGlobalSettingsWithRedactedValue;
-        } else if (type == SETTINGS_TYPE_SECURE && ENABLE_REDACTED_VALUE_FOR_READABLE) {
+        } else if (type == SETTINGS_TYPE_SECURE
+                && android.provider.Flags.enableRedactedValueForReadableV2()) {
             redactedSettingsMap = sReadableSecureSettingsWithRedactedValue;
-        } else if (type == SETTINGS_TYPE_SYSTEM && ENABLE_REDACTED_VALUE_FOR_READABLE) {
+        } else if (type == SETTINGS_TYPE_SYSTEM
+                && android.provider.Flags.enableRedactedValueForReadableV2()) {
             redactedSettingsMap = sReadableSystemSettingsWithRedactedValue;
         }
         return redactedSettingsMap;
@@ -3117,7 +3155,7 @@ public class SettingsProvider extends ContentProvider {
         throw new IllegalArgumentException("Invalid URI:" + uri);
     }
 
-    private static MatrixCursor packageSettingForQuery(Setting setting, String[] projection,
+    private MatrixCursor packageSettingForQuery(Setting setting, String[] projection,
             ArrayMap<String, String> redactedSettingsMap) {
         if (setting.isNull()) {
             return new MatrixCursor(projection, 0);
@@ -3184,6 +3222,11 @@ public class SettingsProvider extends ContentProvider {
             case Process.SHELL_UID -> "com.android.shell";
             default -> getCallingPackage();
         };
+    }
+
+    @VisibleForTesting
+    float getStoredHighestRefreshRate() {
+        return mHighestRefreshRate;
     }
 
     @VisibleForTesting
@@ -3289,45 +3332,71 @@ public class SettingsProvider extends ContentProvider {
     /**
      * Schedule the job service to make a copy of all the settings files.
      */
-    public void scheduleWriteFallbackFilesJob() {
+    public void scheduleWriteFallbackFilesJob(boolean forceReschedule) {
         final Context context = getContext();
-        JobScheduler jobScheduler =
-                (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        JobScheduler jobScheduler = context.getSystemService(JobScheduler.class);
         if (jobScheduler == null) {
             // Might happen: SettingsProvider is created before JobSchedulerService in system server
             return;
         }
-        jobScheduler = jobScheduler.forNamespace(SETTINGS_PROVIDER_JOBS_NS);
-        // Check if the job is already scheduled. If so, skip scheduling another one
-        if (jobScheduler.getPendingJob(WRITE_FALLBACK_SETTINGS_FILES_JOB_ID) != null) {
+        final JobScheduler namespacedJobScheduler = jobScheduler.forNamespace(
+            SETTINGS_PROVIDER_JOBS_NS);
+
+        // Check if the job is already scheduled. If so, skip scheduling another one.
+        // When adding a new user, the job must be reset.
+        // The contents of the job (file paths) will be regenerated on each run.
+        if (namespacedJobScheduler.getPendingJob(WRITE_FALLBACK_SETTINGS_FILES_JOB_ID) != null) {
+            if (!forceReschedule) {
+                return;
+            }
+            // Cancel the old job if forceReschedule is true.
+            namespacedJobScheduler.cancel(WRITE_FALLBACK_SETTINGS_FILES_JOB_ID);
+        }
+        // Back up all settings files for all alive users.
+        // Profile users such as clone profiles or managed profiles also have their own
+        // settings files (secure, system, ssaid). If those files become corrupted and
+        // no fallback exists, readStateSyncLocked() will throw IllegalStateException
+        // and crash system_server on next boot.
+        final List<UserInfo> users = mUserManager.getAliveUsers();
+        if (users.isEmpty()) {
+            Slog.w(LOG_TAG, "No users found to schedule fallback write job for.");
             return;
         }
-        // Back up all settings files.
-        // Note that only default device settings need to be persisted.
+
+        ArrayList<String> allFilePaths = new ArrayList<>();
+        for (UserInfo user : users) {
+            final int userId = user.id;
+            // Global and Config are only for USER_SYSTEM
+            if (userId == UserHandle.USER_SYSTEM) {
+                allFilePaths.add(SettingsRegistry.getSettingsFile(
+                        makeKey(SETTINGS_TYPE_GLOBAL, userId, Context.DEVICE_ID_DEFAULT))
+                        .getAbsolutePath());
+                allFilePaths.add(SettingsRegistry.getSettingsFile(
+                        makeKey(SETTINGS_TYPE_CONFIG, userId, Context.DEVICE_ID_DEFAULT))
+                        .getAbsolutePath());
+            }
+            allFilePaths.add(SettingsRegistry.getSettingsFile(
+                    makeKey(SETTINGS_TYPE_SYSTEM, userId, Context.DEVICE_ID_DEFAULT))
+                    .getAbsolutePath());
+            allFilePaths.add(SettingsRegistry.getSettingsFile(
+                    makeKey(SETTINGS_TYPE_SECURE, userId, Context.DEVICE_ID_DEFAULT))
+                    .getAbsolutePath());
+            allFilePaths.add(SettingsRegistry.getSettingsFile(
+                    makeKey(SETTINGS_TYPE_SSAID, userId, Context.DEVICE_ID_DEFAULT))
+                    .getAbsolutePath());
+        }
+
         final PersistableBundle bundle = new PersistableBundle();
-        final File globalSettingsFile = SettingsRegistry.getSettingsFile(
-                makeKey(SETTINGS_TYPE_GLOBAL, UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT));
-        final File systemSettingsFile = SettingsRegistry.getSettingsFile(
-                makeKey(SETTINGS_TYPE_SYSTEM, UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT));
-        final File secureSettingsFile = SettingsRegistry.getSettingsFile(
-                makeKey(SETTINGS_TYPE_SECURE, UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT));
-        final File ssaidSettingsFile = SettingsRegistry.getSettingsFile(
-                makeKey(SETTINGS_TYPE_SSAID, UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT));
-        final File configSettingsFile = SettingsRegistry.getSettingsFile(
-                makeKey(SETTINGS_TYPE_CONFIG, UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT));
-        bundle.putString(TABLE_GLOBAL, globalSettingsFile.getAbsolutePath());
-        bundle.putString(TABLE_SYSTEM, systemSettingsFile.getAbsolutePath());
-        bundle.putString(TABLE_SECURE, secureSettingsFile.getAbsolutePath());
-        bundle.putString(TABLE_SSAID, ssaidSettingsFile.getAbsolutePath());
-        bundle.putString(TABLE_CONFIG, configSettingsFile.getAbsolutePath());
+        bundle.putStringArray(EXTRA_FILE_PATHS, allFilePaths.toArray(new String[0]));
         // Schedule the job to write the fallback files, once daily when phone is charging
-        jobScheduler.schedule(new JobInfo.Builder(WRITE_FALLBACK_SETTINGS_FILES_JOB_ID,
+        namespacedJobScheduler.schedule(new JobInfo.Builder(WRITE_FALLBACK_SETTINGS_FILES_JOB_ID,
                 new ComponentName(context, WriteFallbackSettingsFilesJobService.class))
                 .setExtras(bundle)
                 .setPeriodic(ONE_DAY_INTERVAL_MILLIS)
                 .setRequiresCharging(true)
                 .setPersisted(true)
                 .build());
+        Slog.i(LOG_TAG, "Scheduled single fallback write job for " + users.size() + " users.");
     }
 
     /**
@@ -3441,8 +3510,9 @@ public class SettingsProvider extends ContentProvider {
 
         SettingsRegistry(Looper looper) {
             mHandler = new MyHandler(looper);
-            // TODO(b/434038260): getMaxSupportedUsers() no longer really exists. Revisit this.
-            mGenerationRegistry = new GenerationRegistry(UserManager.getMaxSupportedUsers());
+            final int maxRunningUsers = Resources.getSystem().getInteger(
+                    com.android.internal.R.integer.config_multiuserMaxRunningUsers);
+            mGenerationRegistry = new GenerationRegistry(maxRunningUsers);
             mBackupManager = new BackupManager(getContext());
         }
 
@@ -4403,7 +4473,8 @@ public class SettingsProvider extends ContentProvider {
                     }
                     case MSG_NOTIFY_DATA_CHANGED -> {
                         mBackupManager.dataChanged();
-                        scheduleWriteFallbackFilesJob();
+                        // There is no need to force a job reset when only the data has changed.
+                        scheduleWriteFallbackFilesJob(false);
                     }
                 }
             }
@@ -4411,20 +4482,13 @@ public class SettingsProvider extends ContentProvider {
 
         @VisibleForTesting
         final class UpgradeController {
-            private static final int SETTINGS_VERSION = 236;
+            private static final int SETTINGS_VERSION = 238;
 
             private final int mUserId;
             private final int mDeviceId;
 
-            private final Injector mInjector;
-
-            UpgradeController(int userId, int deviceId) {
-                this(/* injector= */ null, userId, deviceId);
-            }
-
             @VisibleForTesting
-            UpgradeController(Injector injector, int userId, int deviceId) {
-                mInjector = injector == null ? new Injector() : injector;
+            UpgradeController(int userId, int deviceId) {
                 mUserId = userId;
                 mDeviceId = deviceId;
             }
@@ -5935,13 +5999,13 @@ public class SettingsProvider extends ContentProvider {
                     final Setting magnificationCapabilities =
                             secureSettings.getSettingLocked(
                                     Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY);
-                    final boolean supportMagnificationArea =
-                            resources.getBoolean(
-                                    com.android.internal.R.bool.config_magnification_area);
-                    final String supportShowPrompt = supportMagnificationArea ? "1" : "0";
+                    final boolean supportWindowMagnification =
+                            packageManager.hasSystemFeature(
+                                    PackageManager.FEATURE_WINDOW_MAGNIFICATION);
+                    final String supportShowPrompt = supportWindowMagnification ? "1" : "0";
                     if (magnificationCapabilities.isNull()) {
                         final int capability =
-                                supportMagnificationArea ? resources.getInteger(
+                                supportWindowMagnification ? resources.getInteger(
                                         R.integer.def_accessibility_magnification_capabilities)
                                         : Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN;
                         secureSettings.insertSettingLocked(
@@ -6754,14 +6818,13 @@ public class SettingsProvider extends ContentProvider {
                             systemSettings.getSettingLocked(Settings.System.PEAK_REFRESH_RATE);
                     final Setting minRefreshRateSetting =
                             systemSettings.getSettingLocked(Settings.System.MIN_REFRESH_RATE);
-                    float highestRefreshRate =
-                            mInjector.findHighestRefreshRateForDefaultDisplay(getContext());
 
                     if (!peakRefreshRateSetting.isNull()) {
                         try {
                             float peakRefreshRate =
                                     Float.parseFloat(peakRefreshRateSetting.getValue());
-                            if (Math.round(peakRefreshRate) == Math.round(highestRefreshRate)) {
+                            if (Math.round(peakRefreshRate)
+                                    == Math.round(getStoredHighestRefreshRate())) {
                                 systemSettings.insertSettingLocked(
                                         Settings.System.PEAK_REFRESH_RATE,
                                         String.valueOf(Float.POSITIVE_INFINITY),
@@ -6778,7 +6841,8 @@ public class SettingsProvider extends ContentProvider {
                         try {
                             float minRefreshRate =
                                     Float.parseFloat(minRefreshRateSetting.getValue());
-                            if (Math.round(minRefreshRate) == Math.round(highestRefreshRate)) {
+                            if (Math.round(minRefreshRate)
+                                    == Math.round(getStoredHighestRefreshRate())) {
                                 systemSettings.insertSettingLocked(
                                         Settings.System.MIN_REFRESH_RATE,
                                         String.valueOf(Float.POSITIVE_INFINITY),
@@ -7093,6 +7157,72 @@ public class SettingsProvider extends ContentProvider {
                     currentVersion = 236;
                 }
 
+                if (currentVersion == 236) {
+                    // Version 237: Migrate keyboard_vibration_enabled to
+                    // keyboard_vibration_intensity
+                    final Setting keyboardVibrationEnabled =
+                            systemSettings.getSettingLocked(
+                                    Settings.System.KEYBOARD_VIBRATION_ENABLED);
+                    if (!keyboardVibrationEnabled.isNull()) {
+                        int defaultIntensity =
+                                getContext()
+                                        .getResources()
+                                        .getInteger(
+                                                com.android.internal.R.integer
+                                                        .config_defaultKeyboardVibrationIntensity);
+                        int intensity =
+                                "1".equals(keyboardVibrationEnabled.getValue())
+                                        ? defaultIntensity
+                                        : 0;
+                        systemSettings.insertSettingOverrideableByRestoreLocked(
+                                Settings.System.KEYBOARD_VIBRATION_INTENSITY,
+                                Integer.toString(intensity),
+                                null,
+                                true,
+                                SettingsState.SYSTEM_PACKAGE_NAME);
+                    }
+                    currentVersion = 237;
+                }
+
+                if (currentVersion == 237) {
+                    // Version 238: Correct magnification capabilities and mode for devices
+                    // that don't support window magnification.
+                    if (!packageManager.hasSystemFeature(
+                            PackageManager.FEATURE_WINDOW_MAGNIFICATION)) {
+                        final Setting magnificationCapabilities =
+                                secureSettings.getSettingLocked(
+                                        Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY);
+                        if (!magnificationCapabilities.isNull()
+                                && !String.valueOf(
+                                        Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN)
+                                                .equals(magnificationCapabilities.getValue())) {
+                            secureSettings.insertSettingLocked(
+                                    Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY,
+                                    String.valueOf(
+                                            Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN),
+                                    null,
+                                    false /* makeDefault */,
+                                    SettingsState.SYSTEM_PACKAGE_NAME);
+                        }
+                        final Setting magnificationMode =
+                                secureSettings.getSettingLocked(
+                                        Secure.ACCESSIBILITY_MAGNIFICATION_MODE);
+                        if (!magnificationMode.isNull()
+                                && !String.valueOf(
+                                        Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN)
+                                                .equals(magnificationMode.getValue())) {
+                            secureSettings.insertSettingLocked(
+                                    Secure.ACCESSIBILITY_MAGNIFICATION_MODE,
+                                    String.valueOf(
+                                            Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN),
+                                    null,
+                                    false /* makeDefault */,
+                                    SettingsState.SYSTEM_PACKAGE_NAME);
+                        }
+                    }
+                    currentVersion = 238;
+                }
+
                 // vXXX: Add new settings above this point.
 
                 if (currentVersion != newVersion) {
@@ -7191,14 +7321,6 @@ public class SettingsProvider extends ContentProvider {
 
             private long getBitMask(int capability) {
                 return 1 << (capability - 1);
-            }
-
-            @VisibleForTesting
-            static class Injector {
-                float findHighestRefreshRateForDefaultDisplay(Context context) {
-                    return RefreshRateSettingsUtils.findHighestRefreshRateForDefaultDisplay(
-                            context);
-                }
             }
         }
 

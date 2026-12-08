@@ -31,9 +31,7 @@ const i18n = "i18n.module.public.api"
 const virtualization = "framework-virtualization"
 const location = "framework-location"
 const networkSecurityConfig = "framework-network-security-config"
-const platformCrashrecovery = "framework-platformcrashrecovery"
 const ondeviceintelligence = "framework-ondeviceintelligence-platform"
-const platformTelephony = "framework-platformtelephony"
 const telecom = "framework-telecom"
 
 var core_libraries_modules = []string{art, conscrypt, i18n}
@@ -46,7 +44,7 @@ var core_libraries_modules = []string{art, conscrypt, i18n}
 // APIs.
 // In addition, the modules in this list are allowed to contribute to test APIs
 // stubs.
-var non_updatable_modules = []string{virtualization, location, platformCrashrecovery, ondeviceintelligence, platformTelephony}
+var non_updatable_modules = []string{virtualization, location, ondeviceintelligence}
 
 // Map of RELEASE_ flags and the module associated with the flag.
 type moduleFlagInfo struct {
@@ -67,13 +65,6 @@ var moduleFlagInfos = []moduleFlagInfo{
 		// mainline.
 		include:    false,
 		moduleName: telecom,
-	},
-	moduleFlagInfo{
-		releaseFlag: "RELEASE_CONSCRYPT_NSC",
-		// Do NOT include network-security-config as a non updatable module if the release flag
-		//  is enabled for	 mainline.
-		include:    false,
-		moduleName: networkSecurityConfig,
 	},
 }
 
@@ -180,12 +171,17 @@ type genruleProps struct {
 }
 
 type libraryProps struct {
-	Name            *string
-	Sdk_version     *string
-	Static_libs     proptools.Configurable[[]string]
-	Visibility      []string
-	Defaults        []string
-	Is_stubs_module *bool
+	Name        *string
+	Sdk_version *string
+	Static_libs proptools.Configurable[[]string]
+	// Expected to be identical to static_libs for combined_apis stub modules to ensure that
+	// intermediate physical stub interface jars linked by underlying macro structures are natively
+	// forwarded to downstream consumers compiling against these composite API containers,
+	// ensuring downstream projects pass StrictDeps checks cleanly.
+	Exported_static_libs proptools.Configurable[[]string]
+	Visibility           []string
+	Defaults             []string
+	Is_stubs_module      *bool
 }
 
 type fgProps struct {
@@ -294,15 +290,18 @@ func createMergedAnnotationsFilegroups(ctx android.LoadHookContext, modules, sys
 }
 
 func createMergedPublicStubs(ctx android.LoadHookContext, modules proptools.Configurable[[]string]) {
-	modules = modules.Clone()
-	transformConfigurableArray(modules, "", ".stubs")
-	props := libraryProps{}
-	props.Name = proptools.StringPtr("all-modules-public-stubs")
-	props.Static_libs = modules
-	props.Sdk_version = proptools.StringPtr("module_current")
-	props.Visibility = []string{"//frameworks/base"}
-	props.Is_stubs_module = proptools.BoolPtr(true)
-	ctx.CreateModule(java.LibraryFactory, &props)
+	for _, suffix := range []string{"", ".from-source"} {
+		public_modules := modules.Clone()
+		transformConfigurableArray(public_modules, "", ".stubs"+suffix)
+		props := libraryProps{}
+		props.Name = proptools.StringPtr("all-modules-public-stubs" + suffix)
+		props.Static_libs = public_modules
+		props.Exported_static_libs = public_modules
+		props.Sdk_version = proptools.StringPtr("module_current")
+		props.Visibility = []string{"//frameworks/base"}
+		props.Is_stubs_module = proptools.BoolPtr(true)
+		ctx.CreateModule(java.LibraryFactory, &props)
+	}
 }
 
 func createMergedPublicExportableStubs(ctx android.LoadHookContext, modules proptools.Configurable[[]string]) {
@@ -311,6 +310,7 @@ func createMergedPublicExportableStubs(ctx android.LoadHookContext, modules prop
 	props := libraryProps{}
 	props.Name = proptools.StringPtr("all-modules-public-stubs-exportable")
 	props.Static_libs = modules
+	props.Exported_static_libs = modules
 	props.Sdk_version = proptools.StringPtr("module_current")
 	props.Visibility = []string{"//frameworks/base"}
 	props.Is_stubs_module = proptools.BoolPtr(true)
@@ -318,31 +318,35 @@ func createMergedPublicExportableStubs(ctx android.LoadHookContext, modules prop
 }
 
 func createMergedSystemStubs(ctx android.LoadHookContext, modules proptools.Configurable[[]string], nonUpdatableModules []string) {
-	// First create the all-updatable-modules-system-stubs
-	{
-		updatable_modules := modules.Clone()
-		removeAll(updatable_modules, nonUpdatableModules)
-		transformConfigurableArray(updatable_modules, "", ".stubs.system")
-		props := libraryProps{}
-		props.Name = proptools.StringPtr("all-updatable-modules-system-stubs")
-		props.Static_libs = updatable_modules
-		props.Sdk_version = proptools.StringPtr("module_current")
-		props.Visibility = []string{"//frameworks/base"}
-		props.Is_stubs_module = proptools.BoolPtr(true)
-		ctx.CreateModule(java.LibraryFactory, &props)
-	}
-	// Now merge all-updatable-modules-system-stubs and stubs from non-updatable modules
-	// into all-modules-system-stubs.
-	{
-		static_libs := transformArray(nonUpdatableModules, "", ".stubs.system")
-		static_libs = append(static_libs, "all-updatable-modules-system-stubs")
-		props := libraryProps{}
-		props.Name = proptools.StringPtr("all-modules-system-stubs")
-		props.Static_libs = proptools.NewSimpleConfigurable(static_libs)
-		props.Sdk_version = proptools.StringPtr("module_current")
-		props.Visibility = []string{"//frameworks/base"}
-		props.Is_stubs_module = proptools.BoolPtr(true)
-		ctx.CreateModule(java.LibraryFactory, &props)
+	for _, suffix := range []string{"", ".from-source"} {
+		// First create the all-updatable-modules-system-stubs
+		{
+			updatable_modules := modules.Clone()
+			removeAll(updatable_modules, nonUpdatableModules)
+			transformConfigurableArray(updatable_modules, "", ".stubs.system"+suffix)
+			props := libraryProps{}
+			props.Name = proptools.StringPtr("all-updatable-modules-system-stubs" + suffix)
+			props.Static_libs = updatable_modules
+			props.Exported_static_libs = updatable_modules
+			props.Sdk_version = proptools.StringPtr("module_current")
+			props.Visibility = []string{"//frameworks/base"}
+			props.Is_stubs_module = proptools.BoolPtr(true)
+			ctx.CreateModule(java.LibraryFactory, &props)
+		}
+		// Now merge all-updatable-modules-system-stubs and stubs from non-updatable modules
+		// into all-modules-system-stubs.
+		{
+			static_libs := transformArray(nonUpdatableModules, "", ".stubs.system"+suffix)
+			static_libs = append(static_libs, "all-updatable-modules-system-stubs"+suffix)
+			props := libraryProps{}
+			props.Name = proptools.StringPtr("all-modules-system-stubs" + suffix)
+			props.Static_libs = proptools.NewSimpleConfigurable(static_libs)
+			props.Exported_static_libs = proptools.NewSimpleConfigurable(static_libs)
+			props.Sdk_version = proptools.StringPtr("module_current")
+			props.Visibility = []string{"//frameworks/base"}
+			props.Is_stubs_module = proptools.BoolPtr(true)
+			ctx.CreateModule(java.LibraryFactory, &props)
+		}
 	}
 }
 
@@ -355,6 +359,7 @@ func createMergedSystemExportableStubs(ctx android.LoadHookContext, modules prop
 		props := libraryProps{}
 		props.Name = proptools.StringPtr("all-updatable-modules-system-stubs-exportable")
 		props.Static_libs = updatable_modules
+		props.Exported_static_libs = updatable_modules
 		props.Sdk_version = proptools.StringPtr("module_current")
 		props.Visibility = []string{"//frameworks/base"}
 		props.Is_stubs_module = proptools.BoolPtr(true)
@@ -368,6 +373,7 @@ func createMergedSystemExportableStubs(ctx android.LoadHookContext, modules prop
 		props := libraryProps{}
 		props.Name = proptools.StringPtr("all-modules-system-stubs-exportable")
 		props.Static_libs = proptools.NewSimpleConfigurable(static_libs)
+		props.Exported_static_libs = proptools.NewSimpleConfigurable(static_libs)
 		props.Sdk_version = proptools.StringPtr("module_current")
 		props.Visibility = []string{"//frameworks/base"}
 		props.Is_stubs_module = proptools.BoolPtr(true)
@@ -376,19 +382,23 @@ func createMergedSystemExportableStubs(ctx android.LoadHookContext, modules prop
 }
 
 func createMergedTestStubsForNonUpdatableModules(ctx android.LoadHookContext, nonUpdatableModules []string) {
-	props := libraryProps{}
-	props.Name = proptools.StringPtr("all-non-updatable-modules-test-stubs")
-	props.Static_libs = proptools.NewSimpleConfigurable(transformArray(nonUpdatableModules, "", ".stubs.test"))
-	props.Sdk_version = proptools.StringPtr("module_current")
-	props.Visibility = []string{"//frameworks/base"}
-	props.Is_stubs_module = proptools.BoolPtr(true)
-	ctx.CreateModule(java.LibraryFactory, &props)
+	for _, suffix := range []string{"", ".from-source"} {
+		props := libraryProps{}
+		props.Name = proptools.StringPtr("all-non-updatable-modules-test-stubs" + suffix)
+		props.Static_libs = proptools.NewSimpleConfigurable(transformArray(nonUpdatableModules, "", ".stubs.test"+suffix))
+		props.Exported_static_libs = proptools.NewSimpleConfigurable(transformArray(nonUpdatableModules, "", ".stubs.test"+suffix))
+		props.Sdk_version = proptools.StringPtr("module_current")
+		props.Visibility = []string{"//frameworks/base"}
+		props.Is_stubs_module = proptools.BoolPtr(true)
+		ctx.CreateModule(java.LibraryFactory, &props)
+	}
 }
 
 func createMergedTestExportableStubsForNonUpdatableModules(ctx android.LoadHookContext, nonUpdatableModules []string) {
 	props := libraryProps{}
 	props.Name = proptools.StringPtr("all-non-updatable-modules-test-stubs-exportable")
 	props.Static_libs = proptools.NewSimpleConfigurable(transformArray(nonUpdatableModules, "", ".stubs.exportable.test"))
+	props.Exported_static_libs = proptools.NewSimpleConfigurable(transformArray(nonUpdatableModules, "", ".stubs.exportable.test"))
 	props.Sdk_version = proptools.StringPtr("module_current")
 	props.Visibility = []string{"//frameworks/base"}
 	props.Is_stubs_module = proptools.BoolPtr(true)
@@ -409,6 +419,7 @@ func createMergedFrameworkImpl(ctx android.LoadHookContext, modules proptools.Co
 		props := libraryProps{}
 		props.Name = proptools.StringPtr("updatable-framework-module-impl")
 		props.Static_libs = modules
+		props.Exported_static_libs = modules
 		props.Sdk_version = proptools.StringPtr("module_current")
 		props.Visibility = []string{"//frameworks/base"}
 		ctx.CreateModule(java.LibraryFactory, &props)
@@ -422,6 +433,7 @@ func createMergedFrameworkImpl(ctx android.LoadHookContext, modules proptools.Co
 		props := libraryProps{}
 		props.Name = proptools.StringPtr("all-framework-module-impl")
 		props.Static_libs = proptools.NewSimpleConfigurable(static_libs)
+		props.Exported_static_libs = proptools.NewSimpleConfigurable(static_libs)
 		props.Sdk_version = proptools.StringPtr("core_platform")
 		props.Visibility = []string{"//frameworks/base"}
 		ctx.CreateModule(java.LibraryFactory, &props)
@@ -438,6 +450,7 @@ func createMergedFrameworkModuleLibExportableStubs(ctx android.LoadHookContext, 
 	props := libraryProps{}
 	props.Name = proptools.StringPtr("framework-updatable-stubs-module_libs_api-exportable")
 	props.Static_libs = modules
+	props.Exported_static_libs = modules
 	props.Sdk_version = proptools.StringPtr("module_current")
 	props.Visibility = []string{"//frameworks/base"}
 	props.Is_stubs_module = proptools.BoolPtr(true)
@@ -445,19 +458,22 @@ func createMergedFrameworkModuleLibExportableStubs(ctx android.LoadHookContext, 
 }
 
 func createMergedFrameworkModuleLibStubs(ctx android.LoadHookContext, modules proptools.Configurable[[]string], nonUpdatableModules []string) {
-	modules = modules.Clone()
-	// The user of this module compiles against the "core" SDK and against non-updatable modules,
-	// so remove to avoid dupes.
-	removeAll(modules, core_libraries_modules)
-	removeAll(modules, nonUpdatableModules)
-	transformConfigurableArray(modules, "", ".stubs.module_lib")
-	props := libraryProps{}
-	props.Name = proptools.StringPtr("framework-updatable-stubs-module_libs_api")
-	props.Static_libs = modules
-	props.Sdk_version = proptools.StringPtr("module_current")
-	props.Visibility = []string{"//frameworks/base"}
-	props.Is_stubs_module = proptools.BoolPtr(true)
-	ctx.CreateModule(java.LibraryFactory, &props)
+	for _, suffix := range []string{"", ".from-source"} {
+		module_lib_modules := modules.Clone()
+		// The user of this module compiles against the "core" SDK and against non-updatable modules,
+		// so remove to avoid dupes.
+		removeAll(module_lib_modules, core_libraries_modules)
+		removeAll(module_lib_modules, nonUpdatableModules)
+		transformConfigurableArray(module_lib_modules, "", ".stubs.module_lib"+suffix)
+		props := libraryProps{}
+		props.Name = proptools.StringPtr("framework-updatable-stubs-module_libs_api" + suffix)
+		props.Static_libs = module_lib_modules
+		props.Exported_static_libs = module_lib_modules
+		props.Sdk_version = proptools.StringPtr("module_current")
+		props.Visibility = []string{"//frameworks/base"}
+		props.Is_stubs_module = proptools.BoolPtr(true)
+		ctx.CreateModule(java.LibraryFactory, &props)
+	}
 }
 
 func createMergedFrameworkSystemServerExportableStubs(ctx android.LoadHookContext, bootclasspath, system_server_classpath proptools.Configurable[[]string], nonUpdatableModules []string) {
@@ -478,6 +494,7 @@ func createMergedFrameworkSystemServerExportableStubs(ctx android.LoadHookContex
 	props := libraryProps{}
 	props.Name = proptools.StringPtr("framework-updatable-stubs-system_server_api-exportable")
 	props.Static_libs = bootclasspathModules
+	props.Exported_static_libs = bootclasspathModules
 	props.Sdk_version = proptools.StringPtr("system_server_current")
 	props.Visibility = []string{"//frameworks/base"}
 	props.Is_stubs_module = proptools.BoolPtr(true)

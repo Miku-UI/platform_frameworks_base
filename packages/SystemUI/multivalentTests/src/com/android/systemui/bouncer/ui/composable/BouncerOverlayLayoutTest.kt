@@ -19,6 +19,7 @@ package com.android.systemui.bouncer.ui.composable
 import androidx.test.filters.SmallTest
 import androidx.window.core.layout.WindowSizeClass
 import com.android.compose.layout.ContainerLayout
+import com.android.compose.layout.calculateContainerLayout
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.bouncer.ui.composable.BouncerOverlayLayout.BELOW_USER_SWITCHER
 import com.android.systemui.bouncer.ui.composable.BouncerOverlayLayout.BESIDE_USER_SWITCHER
@@ -107,11 +108,24 @@ class BouncerOverlayLayoutTest : SysuiTestCase() {
             naturallyHeld = Horizontally,
         )
 
+    data object CompactHeightDevice :
+        Device(
+            name = "compact height device",
+            width = Dimensions.COMPACT_WIDTH_COMPACT_HEIGHT,
+            height = Dimensions.COMPACT_WIDTH_COMPACT_HEIGHT,
+            naturallyHeld = Vertically,
+        )
+
     companion object {
         @JvmStatic
         @Parameters(name = "{0}")
         fun testCases() =
             listOf(
+                    CompactHeightDevice to
+                        Expected(
+                            whenNaturallyHeld = SPLIT_BOUNCER,
+                            whenUnnaturallyHeld = SPLIT_BOUNCER,
+                        ),
                     Phone to
                         Expected(
                             whenNaturallyHeld = STANDARD_BOUNCER,
@@ -229,7 +243,7 @@ class BouncerOverlayLayoutTest : SysuiTestCase() {
                         )
                     )
                     .isEqualTo(expectedLayout)
-                assertThat(calculateContainerLayoutInternal(windowSizeClass))
+                assertThat(calculateContainerLayout(windowSizeClass))
                     .isEqualTo(expectedContainerLayout)
             }
         }

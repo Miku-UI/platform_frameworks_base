@@ -19,6 +19,7 @@ package com.android.server.policy.role;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
+import android.app.SearchManager;
 import android.app.admin.DevicePolicyManagerInternal;
 import android.app.role.RoleManager;
 import android.content.ComponentName;
@@ -28,7 +29,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ResolveInfo;
+import android.content.pm.UserPackage;
 import android.os.Environment;
+import android.os.UserHandle;
 import android.permission.flags.Flags;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -335,17 +338,14 @@ public class RoleServicePlatformHelperImpl implements RoleServicePlatformHelper 
             }
         }, userId);
         try {
-            String deviceOwner= "";
+            String deviceManagementApp = "";
             if (devicePolicyManagerInternal != null) {
-                if (devicePolicyManagerInternal.getDeviceOwnerUserId() == userId) {
-                    ComponentName deviceOwnerComponent =
-                        devicePolicyManagerInternal.getDeviceOwnerComponent(false);
-                    if (deviceOwnerComponent != null) {
-                        deviceOwner = deviceOwnerComponent.getPackageName();
-                    }
+                UserPackage userPackage = devicePolicyManagerInternal.getDeviceManagementApp();
+                if (userPackage != null && userPackage.userId == userId) {
+                    deviceManagementApp = userPackage.packageName;
                 }
             }
-            dataOutputStream.writeUTF(deviceOwner);
+            dataOutputStream.writeUTF(deviceManagementApp);
             String profileOwner = "";
             if (devicePolicyManagerInternal != null) {
                 ComponentName profileOwnerComponent =
@@ -363,6 +363,26 @@ public class RoleServicePlatformHelperImpl implements RoleServicePlatformHelper 
             // Never happens for MessageDigestOutputStream and DataOutputStream.
             throw new AssertionError(e);
         }
+
+        if (Flags.searchEngineRoleEnabled()) {
+            // Get search engine role availability from SearchManager, add it to the hash
+            try {
+                Context userContext =
+                        mContext.getUserId() == userId ? mContext : mContext.createContextAsUser(
+                                UserHandle.of(userId), 0);
+                SearchManager userSearchManager = userContext.getSystemService(SearchManager.class);
+                Boolean searchEngineRoleAvailable = null;
+                if (userSearchManager != null) {
+                    searchEngineRoleAvailable = userSearchManager.isSearchEngineRoleAvailable();
+                }
+                dataOutputStream.writeUTF(Objects.toString(searchEngineRoleAvailable));
+                dataOutputStream.flush();
+            } catch (IOException e) {
+                // Never happens for MessageDigestOutputStream and DataOutputStream.
+                throw new AssertionError(e);
+            }
+        }
+
         return mdos.getDigestAsString();
     }
 

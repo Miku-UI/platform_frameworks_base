@@ -18,10 +18,12 @@
 package android.telephony.data;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.net.LinkAddress;
 import android.os.Parcel;
@@ -48,13 +50,11 @@ import java.util.Set;
 
 /**
  * Description of the response of a setup data call connection request.
- *
- * @hide
  */
 @SystemApi
 public final class DataCallResponse implements Parcelable {
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "LINK_STATUS_", value = {
             LINK_STATUS_UNKNOWN,
             LINK_STATUS_INACTIVE,
@@ -76,7 +76,7 @@ public final class DataCallResponse implements Parcelable {
     /** Indicates the data connection is active with physical link up. */
     public static final int LINK_STATUS_ACTIVE = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "HANDOVER_FAILURE_MODE_", value = {
             HANDOVER_FAILURE_MODE_UNKNOWN,
             HANDOVER_FAILURE_MODE_LEGACY,
@@ -152,6 +152,8 @@ public final class DataCallResponse implements Parcelable {
     private final int mPhysicalNetworkSlotIndex;
 
     /**
+     * Removed, use the {@link Builder()} instead.
+     *
      * @param cause Data call fail cause. {@link DataFailCause#NONE} indicates no error.
      * @param suggestedRetryTime The suggested data retry time in milliseconds.
      * @param id The unique id of the data connection.
@@ -171,9 +173,8 @@ public final class DataCallResponse implements Parcelable {
      * Configuration Option) for IMS client.
      * @param mtu MTU (maximum transmission unit) in bytes received from network.
      * Zero or negative values means network has either not sent a value or sent an invalid value.
-     *
-     * @removed Use the {@link Builder()} instead.
      */
+    @RemovedFromApi
     public DataCallResponse(@DataFailureCause int cause, int suggestedRetryTime, int id,
                             @LinkStatus int linkStatus,
                             @ProtocolType int protocolType, @Nullable String interfaceName,
@@ -243,7 +244,7 @@ public final class DataCallResponse implements Parcelable {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public DataCallResponse(Parcel source) {
         mCause = source.readInt();
@@ -426,9 +427,8 @@ public final class DataCallResponse implements Parcelable {
 
     /**
      * @return default QOS of the data connection received from the network
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public Qos getDefaultQos() {
         return mDefaultQos;
@@ -437,9 +437,8 @@ public final class DataCallResponse implements Parcelable {
     /**
      * @return All the dedicated bearer QOS sessions of the data connection received from the
      * network.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public List<QosBearerSession> getQosBearerSessions() {
         return Collections.unmodifiableList(mQosBearerSessions);
@@ -625,9 +624,8 @@ public final class DataCallResponse implements Parcelable {
      *
      * @param handoverFailureMode Handover failure mode
      * @return Handover failure mode in string
-     *
-     * @hide
      */
+    @Hide
     public static String failureModeToString(@HandoverFailureMode int handoverFailureMode) {
         switch (handoverFailureMode) {
             case HANDOVER_FAILURE_MODE_UNKNOWN: return "unknown";
@@ -916,9 +914,8 @@ public final class DataCallResponse implements Parcelable {
          * @param defaultQos QOS (Quality Of Service) received from network.
          *
          * @return The same instance of the builder.
-         *
-         * @hide
          */
+        @Hide
         public @NonNull Builder setDefaultQos(@Nullable Qos defaultQos) {
             mDefaultQos = defaultQos;
             return this;
@@ -931,9 +928,8 @@ public final class DataCallResponse implements Parcelable {
          * from network.
          *
          * @return The same instance of the builder.
-         *
-         * @hide
          */
+        @Hide
         public @NonNull Builder setQosBearerSessions(
                 @NonNull List<QosBearerSession> qosBearerSessions) {
             Objects.requireNonNull(qosBearerSessions);

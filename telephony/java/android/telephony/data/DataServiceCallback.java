@@ -16,6 +16,7 @@
 
 package android.telephony.data;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -34,8 +35,6 @@ import java.util.List;
  * Data service callback, which is for bound data service to invoke for solicited and unsolicited
  * response. The caller is responsible to create a callback object for each single asynchronous
  * request.
- *
- * @hide
  */
 @SystemApi
 public class DataServiceCallback {
@@ -46,8 +45,8 @@ public class DataServiceCallback {
 
     /**
      * Result of data requests
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({RESULT_SUCCESS, RESULT_ERROR_UNSUPPORTED, RESULT_ERROR_INVALID_ARG, RESULT_ERROR_BUSY,
             RESULT_ERROR_ILLEGAL_STATE, RESULT_ERROR_TEMPORARILY_UNAVAILABLE})
@@ -63,15 +62,16 @@ public class DataServiceCallback {
     public static final int RESULT_ERROR_BUSY           = 3;
     /** Request sent in illegal state */
     public static final int RESULT_ERROR_ILLEGAL_STATE  = 4;
+
     /**
      * Service is temporarily unavailable. Frameworks should retry the request again.
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_TEMPORARILY_UNAVAILABLE = 5;
 
     private final IDataServiceCallback mCallback;
 
-    /** @hide */
+    @Hide
     public DataServiceCallback(IDataServiceCallback callback) {
         mCallback = callback;
     }
@@ -199,8 +199,8 @@ public class DataServiceCallback {
      * deactivation of the data call.
      *
      * @param dataCallList List of the current active data connections.
-     * @hide
      */
+    @Hide
     public void onDataCallListUpdated(
             @NonNull List<DataCallResponse> dataCallList) {
         if (mCallback != null) {
@@ -219,9 +219,8 @@ public class DataServiceCallback {
      * Called to indicate result for the request {@link DataService#startHandover}.
      *
      * @param result The result code. Must be one of the {@link ResultCode}
-     *
-     * @hide
      */
+    @Hide
     public void onHandoverStarted(@ResultCode int result) {
         if (mCallback != null) {
             try {
@@ -239,9 +238,8 @@ public class DataServiceCallback {
      * Called to indicate result for the request {@link DataService#cancelHandover}.
      *
      * @param result The result code. Must be one of the {@link ResultCode}
-     *
-     * @hide
      */
+    @Hide
     public void onHandoverCancelled(@ResultCode int result) {
         if (mCallback != null) {
             try {
@@ -260,9 +258,8 @@ public class DataServiceCallback {
      *
      * @param resultCode The result code. Must be one of the {@link ResultCode}
      * @return the string representation
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static String resultCodeToString(@DataServiceCallback.ResultCode int resultCode) {
         switch (resultCode) {

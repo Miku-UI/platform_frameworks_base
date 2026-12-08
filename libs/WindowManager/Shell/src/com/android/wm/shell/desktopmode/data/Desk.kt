@@ -44,6 +44,8 @@ data class Desk(
     val activeTasks: ArraySet<Int> = ArraySet(),
     val visibleTasks: ArraySet<Int> = ArraySet(),
     val minimizedTasks: ArraySet<Int> = ArraySet(),
+    // Minimized tasks for which we expect a call to onNonTransitionTaskClosing() or onTaskClosing()
+    val shouldIgnoreNextRemovalTasks: ArraySet<Int> = ArraySet(),
     // TODO(b/332682201): Remove when the repository state is updated via TransitionObserver
     val closingTasks: ArraySet<Int> = ArraySet(),
     val freeformTasksInZOrder: ArrayList<Int> = ArrayList(),
@@ -61,6 +63,8 @@ data class Desk(
     var boundsByTaskId: MutableMap<Int, Rect> = mutableMapOf()
     // Bounds of tasks in this desk before they got snapped or maximized.
     var boundsBeforeSnapOrMaximizeByTaskId: MutableMap<Int, Rect> = mutableMapOf()
+    // Bounds of tasks in this desk before they got peeked.
+    var boundsBeforePeekByTaskId: MutableMap<Int, Rect> = mutableMapOf()
 
     fun deepCopy(): Desk =
         Desk(
@@ -69,6 +73,7 @@ data class Desk(
                 activeTasks = ArraySet(activeTasks),
                 visibleTasks = ArraySet(visibleTasks),
                 minimizedTasks = ArraySet(minimizedTasks),
+                shouldIgnoreNextRemovalTasks = ArraySet(shouldIgnoreNextRemovalTasks),
                 closingTasks = ArraySet(closingTasks),
                 freeformTasksInZOrder = ArrayList(freeformTasksInZOrder),
                 fullImmersiveTaskId = fullImmersiveTaskId,
@@ -81,6 +86,7 @@ data class Desk(
                 it.boundsByTaskId = boundsByTaskId.toMutableMap()
                 it.boundsBeforeSnapOrMaximizeByTaskId =
                     boundsBeforeSnapOrMaximizeByTaskId.toMutableMap()
+                it.boundsBeforePeekByTaskId = boundsBeforePeekByTaskId.toMutableMap()
             }
 
     // TODO: b/362720497 - remove when multi-desktops is enabled where instances aren't
@@ -89,6 +95,7 @@ data class Desk(
         activeTasks.clear()
         visibleTasks.clear()
         minimizedTasks.clear()
+        shouldIgnoreNextRemovalTasks.clear()
         closingTasks.clear()
         freeformTasksInZOrder.clear()
         fullImmersiveTaskId = null
@@ -97,6 +104,7 @@ data class Desk(
         rightTiledTaskId = null
         boundsByTaskId.clear()
         boundsBeforeSnapOrMaximizeByTaskId.clear()
+        boundsBeforePeekByTaskId.clear()
     }
 }
 

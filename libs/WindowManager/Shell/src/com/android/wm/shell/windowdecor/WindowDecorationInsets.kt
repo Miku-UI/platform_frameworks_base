@@ -24,7 +24,9 @@ import android.view.InsetsSource
 import android.view.WindowInsets
 import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
+import com.android.internal.protolog.ProtoLog
 import com.android.window.flags.Flags
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_WINDOW_DECORATION
 
 /** Adds, removes, and updates caption insets. */
 data class WindowDecorationInsets
@@ -36,7 +38,6 @@ private constructor(
     private val insetsBoundingRects: List<InsetsBoundingRect> = emptyList(),
     @InsetsSource.Flags private val flags: Int = 0,
     private val shouldAddCaptionInset: Boolean = false,
-    private val appBoundsExclusion: AppBoundsExclusion? = null,
 ) {
     private sealed class Frame {
         abstract val height: Int
@@ -46,18 +47,16 @@ private constructor(
         data class Relative(override val height: Int) : Frame()
     }
 
-    private data class AppBoundsExclusion(val taskFrame: Rect)
+    private val insetsId = InsetsSource.createId(owner, INDEX, WindowInsets.Type.captionBar())
 
     constructor(
         token: WindowContainerToken,
         owner: Binder,
         frame: Rect,
-        taskFrame: Rect? = null,
         boundingRects: List<Rect> = emptyList(),
         insetsBoundingRects: List<InsetsBoundingRect> = emptyList(),
         @InsetsSource.Flags flags: Int = 0,
         shouldAddCaptionInset: Boolean = false,
-        excludedFromAppBounds: Boolean = false,
     ) : this(
         token,
         owner,
@@ -66,15 +65,16 @@ private constructor(
         insetsBoundingRects,
         flags,
         shouldAddCaptionInset,
-        if (excludedFromAppBounds) AppBoundsExclusion(checkNotNull(taskFrame)) else null,
     )
 
     /** Updates the caption insets. */
     fun update(wct: WindowContainerTransaction) {
         if (!shouldAddCaptionInset) return
-        logD(
+        ProtoLog.d(
+            WM_SHELL_WINDOW_DECORATION,
+            "%s: update insets with id=%d for wc=%s with frame=%s, rects=%s",
             TAG,
-            "update insets for wc=%s with frame=%s, rects=%s, appBoundsExclusion=%s",
+            insetsId,
             token,
             frame,
             if (com.android.window.flags.Flags.improveFluidResizingPerformance()) {
@@ -82,7 +82,6 @@ private constructor(
             } else {
                 boundingRects
             },
-            appBoundsExclusion,
         )
         if (com.android.window.flags.Flags.improveFluidResizingPerformance()) {
             val rects: Array<InsetsBoundingRect>? =
@@ -177,21 +176,19 @@ private constructor(
                 }
             }
         }
-        if (!Flags.refactorCaptionSandboxingToCore()) {
-            appBoundsExclusion?.let { exclusion ->
-                val appBounds = Rect(exclusion.taskFrame).apply { top += frame.height }
-                wct.setAppBounds(token, appBounds)
-            }
-        }
     }
 
     /** Removes the caption insets. */
     fun remove(wct: WindowContainerTransaction) {
+        ProtoLog.d(
+            WM_SHELL_WINDOW_DECORATION,
+            "%s: removing insets with id=%d for wc=%s",
+            TAG,
+            insetsId,
+            token,
+        )
         wct.removeInsetsSource(token, owner, INDEX, WindowInsets.Type.captionBar())
         wct.removeInsetsSource(token, owner, INDEX, WindowInsets.Type.mandatorySystemGestures())
-        if (!Flags.refactorCaptionSandboxingToCore()) {
-            appBoundsExclusion?.let { wct.setAppBounds(token, Rect()) }
-        }
     }
 
     companion object {

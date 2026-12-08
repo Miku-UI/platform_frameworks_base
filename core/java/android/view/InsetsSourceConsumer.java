@@ -19,16 +19,17 @@ package android.view;
 import static android.view.InsetsController.ANIMATION_TYPE_NONE;
 import static android.view.InsetsController.AnimationType;
 import static android.view.InsetsController.DEBUG;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.ANIMATION_STATE;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.HAS_WINDOW_FOCUS;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.IS_REQUESTED_VISIBLE;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.PENDING_FRAME;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.PENDING_VISIBLE_FRAME;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.SOURCE_CONTROL;
-import static android.internal.perfetto.protos.Insetssourceconsumer.InsetsSourceConsumerProto.TYPE_NUMBER;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.ANIMATION_STATE;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.HAS_WINDOW_FOCUS;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.IS_REQUESTED_VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.PENDING_FRAME;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.PENDING_VISIBLE_FRAME;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.SOURCE_CONTROL;
+import static com.android.internal.tracing.winscope.protos.Insetssourceconsumer.InsetsSourceConsumerProto.TYPE_NUMBER;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Size;
@@ -49,9 +50,8 @@ import java.util.Objects;
 
 /**
  * Controls the visibility and animations of a single window insets source.
- *
- * @hide
  */
+@Hide
 public class InsetsSourceConsumer {
 
     protected static final int ANIMATION_STATE_NONE = 0;
@@ -141,6 +141,7 @@ public class InsetsSourceConsumer {
             final boolean serverVisible = serverSource != null && serverSource.isVisible();
             if (localSource != null) {
                 localSource.setVisible(serverVisible);
+                mController.setVisibleTypes(serverVisible ? mType : 0, mType);
             }
             if (localVisible != serverVisible) {
                 mController.notifyVisibilityChanged();
@@ -320,6 +321,9 @@ public class InsetsSourceConsumer {
             }
             boolean wasVisible = source.isVisible();
             source.setVisible(false);
+            if (wasVisible) {
+                mController.setVisibleTypes(0, mType);
+            }
             // only if it was visible before and is now hidden, we want to notify about the
             // changed state
             return wasVisible;
@@ -330,6 +334,7 @@ public class InsetsSourceConsumer {
         if (DEBUG) Log.d(TAG, String.format("applyLocalVisibilityOverride: %s requestedVisible: %b",
                 mController.getHost().getRootViewTitle(), requestedVisible));
         source.setVisible(requestedVisible);
+        mController.setVisibleTypes(requestedVisible ? mType : 0, mType);
         return true;
     }
 

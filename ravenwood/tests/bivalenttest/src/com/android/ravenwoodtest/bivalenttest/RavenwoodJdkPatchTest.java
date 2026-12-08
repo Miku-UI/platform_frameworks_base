@@ -18,6 +18,7 @@ package com.android.ravenwoodtest.bivalenttest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.platform.test.ravenwood.RavenwoodRule;
@@ -31,6 +32,9 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetSocketAddress;
 import java.util.LinkedHashMap;
 import java.util.regex.Pattern;
 
@@ -68,6 +72,19 @@ public class RavenwoodJdkPatchTest {
         }
     }
 
+    @Test
+    public void testInetSocketAddressConstructor() {
+        assertNotNull(new InetSocketAddress());
+    }
+
+    @Test
+    public void testInetAddressStaticFields() {
+        assertNotNull(Inet6Address.ANY);
+        assertNotNull(Inet4Address.ANY);
+        assertNotNull(Inet6Address.LOOPBACK);
+        assertNotNull(Inet4Address.LOOPBACK);
+    }
+
     private static class SubFileInputStream extends FileInputStream {
 
         SubFileInputStream(FileDescriptor fdObj) {
@@ -88,7 +105,7 @@ public class RavenwoodJdkPatchTest {
         try {
             try (var fis = new FileInputStream(fd)) {
                 if (RavenwoodRule.isOnRavenwood()) {
-                    assertEquals("com.android.ravenwood.RavenwoodFileInputStream",
+                    assertEquals("com.android.ravenwood.jdkpatch.FileInputStream",
                             fis.getClass().getName());
                 }
                 // It should be the exact same instance, don't use assertEquals here
@@ -97,7 +114,7 @@ public class RavenwoodJdkPatchTest {
             assertTrue(fd.valid());
             try (var fos = new FileOutputStream(fd)) {
                 if (RavenwoodRule.isOnRavenwood()) {
-                    assertEquals("com.android.ravenwood.RavenwoodFileOutputStream",
+                    assertEquals("com.android.ravenwood.jdkpatch.FileOutputStream",
                             fos.getClass().getName());
                 }
                 // It should be the exact same instance, don't use assertEquals here

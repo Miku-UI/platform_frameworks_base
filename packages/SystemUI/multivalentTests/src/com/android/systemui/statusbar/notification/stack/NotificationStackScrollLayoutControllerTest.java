@@ -16,7 +16,7 @@
 
 package com.android.systemui.statusbar.notification.stack;
 
-import static com.android.server.notification.Flags.FLAG_SCREENSHARE_NOTIFICATION_HIDING;
+
 import static com.android.systemui.Flags.FLAG_NSSL_TOUCH_DISPATCH_FIX;
 import static com.android.systemui.log.LogBufferHelperKt.logcatLogBuffer;
 import static com.android.systemui.statusbar.StatusBarState.KEYGUARD;
@@ -30,17 +30,17 @@ import static kotlinx.coroutines.flow.FlowKt.emptyFlow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import android.metrics.LogMaker;
 import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.testing.TestableLooper;
 import android.view.MotionEvent;
 import android.view.ViewTreeObserver;
@@ -48,17 +48,22 @@ import android.view.ViewTreeObserver;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
+import com.android.internal.jank.Cuj;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.logging.nano.MetricsProto;
 import com.android.internal.statusbar.IStatusBarService;
 import com.android.systemui.ExpandHelper;
 import com.android.systemui.SysuiTestCase;
+import com.android.systemui.animation.Expandable;
+import com.android.systemui.animation.SharedContainerTransitionAnimator;
 import com.android.systemui.classifier.FalsingCollectorFake;
 import com.android.systemui.classifier.FalsingManagerFake;
+import com.android.systemui.display.domain.interactor.DisplayStateInteractor;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.flags.DisableSceneContainer;
 import com.android.systemui.flags.EnableSceneContainer;
+import com.android.systemui.headline.shared.EnableHeadline;
 import com.android.systemui.keyguard.data.repository.KeyguardTransitionRepository;
 import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.media.controls.ui.controller.KeyguardMediaController;
@@ -85,11 +90,11 @@ import com.android.systemui.statusbar.notification.collection.provider.Notificat
 import com.android.systemui.statusbar.notification.collection.provider.VisibilityLocationProviderDelegator;
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager;
 import com.android.systemui.statusbar.notification.collection.render.NotificationVisibilityProvider;
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpTouchHelper;
 import com.android.systemui.statusbar.notification.init.NotificationsController;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.NotificationGutsManager;
-import com.android.systemui.statusbar.notification.shared.GroupHunAnimationFix;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController.NotificationPanelEvent;
 import com.android.systemui.statusbar.notification.stack.NotificationSwipeHelper.NotificationCallback;
 import com.android.systemui.statusbar.notification.stack.ui.viewbinder.NotificationListViewBinder;
@@ -99,7 +104,13 @@ import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.ResourcesSplitShadeStateController;
 import com.android.systemui.statusbar.policy.SensitiveNotificationProtectionController;
 import com.android.systemui.tuner.TunerService;
+import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.systemui.util.settings.SecureSettings;
+
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+
+import kotlinx.coroutines.flow.StateFlow;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -109,7 +120,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
 import org.mockito.Captor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import javax.inject.Provider;
 
@@ -168,12 +187,32 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     @Mock private ExpandHelper mExpandHelper;
     @Mock private MagneticNotificationRowManager mMagneticNotificationRowManager;
     @Mock private NotificationSectionsManager mSectionsManager;
+    @Mock private HeadsUpNotificationInteractor mHeadsUpNotificationInteractor;
+    @Mock private DisplayStateInteractor mDisplayStateInteractor;
+    @Mock private SharedContainerTransitionAnimator mSharedContainerTransitionAnimator;
+    @Mock private JavaAdapter mJavaAdapter;
+    @Mock private StateFlow<Boolean> mIsLargeScreenFlow;
 
     @Captor
     private ArgumentCaptor<Runnable> mSensitiveStateListenerArgumentCaptor;
 
     @Captor
     private ArgumentCaptor<StatusBarStateController.StateListener> mStateListenerArgumentCaptor;
+
+    @Captor
+    private ArgumentCaptor<Runnable> mOnStartRunnableCaptor;
+
+    @Captor
+    private ArgumentCaptor<Runnable> mOnEndRunnableCaptor;
+
+    @Captor
+    private ArgumentCaptor<Function1<CancellationException, Unit>> mCancellationCallbackCaptor;
+
+    @Captor
+    private ArgumentCaptor<Function1<Throwable, Unit>> mFailureCallbackCaptor;
+
+    @Captor
+    private ArgumentCaptor<Map<String, Expandable>> mHunExpandablesCaptor;
 
     private NotificationStackScrollLayoutController mController;
 
@@ -184,16 +223,21 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
 
         when(mNotificationSwipeHelperBuilder.build()).thenReturn(mNotificationSwipeHelper);
         when(mKeyguardTransitionRepo.getTransitions()).thenReturn(emptyFlow());
+        when(mDisplayStateInteractor.isLargeScreen()).thenReturn(mIsLargeScreenFlow);
     }
 
     @Test
+    @EnableHeadline
     public void testAttach_viewAlreadyAttached() {
         initController(/* viewIsAttached= */ true);
 
         verify(mConfigurationController).addCallback(
                 any(ConfigurationController.ConfigurationListener.class));
+        verify(mJavaAdapter).alwaysCollectFlow(eq(mIsLargeScreenFlow), any());
     }
+
     @Test
+    @EnableHeadline
     public void testAttach_viewAttachedAfterInit() {
         initController(/* viewIsAttached= */ false);
         verify(mConfigurationController, never()).addCallback(
@@ -204,10 +248,10 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
 
         verify(mConfigurationController).addCallback(
                 any(ConfigurationController.ConfigurationListener.class));
+        verify(mJavaAdapter).alwaysCollectFlow(eq(mIsLargeScreenFlow), any());
     }
 
     @Test
-    @EnableFlags(GroupHunAnimationFix.FLAG_NAME)
     public void changeHeadsUpAnimatingAwayToTrue_onEntryAnimatingAwayEndedNotCalled()
             throws Exception {
         // Before: bind an ExpandableNotificationRow,
@@ -220,12 +264,13 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
         // When: call setHeadsUpAnimatingAway to change set mHeadsupDisappearRunning to true
         row.setHeadsUpAnimatingAway(true);
 
-        // Then: mHeadsUpManager.onEntryAnimatingAwayEnded is not called
-        verify(mKosmos.getMockHeadsUpManager(), never()).onEntryAnimatingAwayEnded(any());
+        // Then: mHeadsUpManager.onEntryAnimatingAwayEnded is not called, but
+        // onAlertAnimatingAwayChanged is
+        verify(mKosmos.getMockHeadsUpManager(), never()).onAlertAnimatingAwayEnded(any());
+        verify(mKosmos.getMockHeadsUpManager()).onAlertAnimatingAwayChanged(row);
     }
 
     @Test
-    @EnableFlags(GroupHunAnimationFix.FLAG_NAME)
     public void changeHeadsUpAnimatingAwayToFalse_onEntryAnimatingAwayEndedCalled()
             throws Exception {
         // Before: bind an ExpandableNotificationRow, set its mHeadsupDisappearRunning to true
@@ -236,12 +281,15 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
         ExpandableNotificationRow row = mKosmos.createRow(entry);
         listContainer.bindRow(row);
         row.setHeadsUpAnimatingAway(true);
+        clearInvocations(mKosmos.getMockHeadsUpManager());
 
         // When: call setHeadsUpAnimatingAway to change set mHeadsupDisappearRunning to false
         row.setHeadsUpAnimatingAway(false);
 
-        // Then: mHeadsUpManager.onEntryAnimatingAwayEnded is called
-        verify(mKosmos.getMockHeadsUpManager()).onEntryAnimatingAwayEnded(entry);
+        // Then: mHeadsUpManager.onEntryAnimatingAwayEnded is called, and
+        // onAlertAnimatingAwayChanged is
+        verify(mKosmos.getMockHeadsUpManager()).onAlertAnimatingAwayEnded(entry);
+        verify(mKosmos.getMockHeadsUpManager()).onAlertAnimatingAwayChanged(row);
     }
     @Test
     public void testOnDensityOrFontScaleChanged_reInflatesFooterViews() {
@@ -286,7 +334,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnUserChange_verifyNotSensitive_screenshareNotificationHidingEnabled() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(false);
@@ -306,7 +353,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnUserChange_verifySensitiveProfile_screenshareNotificationHidingEnabled() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(true);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(false);
@@ -326,7 +372,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnUserChange_verifySensitiveActive_screenshareNotificationHidingEnabled() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(true);
@@ -375,7 +420,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_verifyNotSensitive_screenshareNotificationHidingEnabled() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(false);
@@ -392,7 +436,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_verifyIfProfileIsPublic_screenshareNotificationHidingEnabled(
     ) {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(true);
@@ -410,7 +453,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_verifyIfSensitiveActive_screenshareNotificationHidingEnabled(
     ) {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
@@ -460,7 +502,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_goingFullShade_verifyNotSensitive_screenshareHideEnabled(
     ) {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
@@ -479,7 +520,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_goingFullShade_verifyProfileIsPublic_screenshareHideEnabled(
     ) {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(true);
@@ -498,7 +538,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnStatePostChange_goingFullShade_verifySensitiveActive_screenshareHideEnabled(
     ) {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
@@ -517,7 +556,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnProjectionStateChanged_verifyNotSensitive() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive())
@@ -533,7 +571,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnProjectionStateChanged_verifyIfProfileIsPublic() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(true);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(false);
@@ -548,7 +585,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void testOnProjectionStateChanged_verifyIfSensitiveActive() {
         when(mNotificationLockscreenUserManager.isAnyProfilePublicMode()).thenReturn(false);
         when(mSensitiveNotificationProtectionController.isSensitiveStateActive()).thenReturn(true);
@@ -689,14 +725,6 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
     }
 
     @Test
-    @DisableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
-    public void sensitiveNotificationProtectionControllerListenerNotRegistered() {
-        initController(/* viewIsAttached= */ true);
-        verifyNoMoreInteractions(mSensitiveNotificationProtectionController);
-    }
-
-    @Test
-    @EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
     public void sensitiveNotificationProtectionControllerListenerRegistered() {
         initController(/* viewIsAttached= */ true);
         verify(mSensitiveNotificationProtectionController).registerSensitiveStateListener(any());
@@ -892,6 +920,315 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
         verify(mNotificationStackScrollLayout).onInterceptTouchEventScroll(event);
     }
 
+    @Test
+    @EnableHeadline
+    public void updatingActiveHuns_updatesTheNotificationStackInteractor() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: a new active HUN is added.
+        String key1 = "key1";
+        ExpandableNotificationRow row1 = mock(ExpandableNotificationRow.class);
+        when(row1.getKey()).thenReturn(key1);
+        when(row1.getViewState()).thenReturn(new ExpandableViewState());
+        mController.addActiveHun(row1);
+
+        // THEN: the notification stack interactor is updated correctly.
+        verify(mHeadsUpNotificationInteractor).setHunExpandables(mHunExpandablesCaptor.capture());
+        Map<String, Expandable> expandables = mHunExpandablesCaptor.getValue();
+        assertThat(expandables).hasSize(1);
+        assertThat(expandables.get(key1)).isEqualTo(row1.getViewState().getExpandable());
+
+        Mockito.reset(mHeadsUpNotificationInteractor);
+
+        // WHEN: another active HUN is added.
+        String key2 = "key2";
+        ExpandableNotificationRow row2 = mock(ExpandableNotificationRow.class);
+        when(row2.getKey()).thenReturn(key2);
+        when(row2.getViewState()).thenReturn(new ExpandableViewState());
+        mController.addActiveHun(row2);
+
+        // THEN: the notification stack interactor is updated correctly.
+        verify(mHeadsUpNotificationInteractor).setHunExpandables(mHunExpandablesCaptor.capture());
+        expandables = mHunExpandablesCaptor.getValue();
+        assertThat(expandables).hasSize(2);
+        assertThat(expandables.get(key1)).isEqualTo(row1.getViewState().getExpandable());
+        assertThat(expandables.get(key2)).isEqualTo(row2.getViewState().getExpandable());
+
+        Mockito.reset(mHeadsUpNotificationInteractor);
+
+        // WHEN: an existing HUN is removed.
+        mController.removeActiveHun("key1");
+
+        // THEN: the notification stack interactor is updated correctly.
+        verify(mHeadsUpNotificationInteractor).setHunExpandables(mHunExpandablesCaptor.capture());
+        expandables = mHunExpandablesCaptor.getValue();
+        assertThat(expandables).hasSize(1);
+        assertThat(expandables.containsKey(key1)).isFalse();
+        assertThat(expandables.get(key2)).isEqualTo(row2.getViewState().getExpandable());
+
+        Mockito.reset(mHeadsUpNotificationInteractor);
+
+        // WHEN: a non-existing HUN is removed.
+        mController.removeActiveHun("key1");
+
+        // THEN: the notification stack interactor is updated correctly.
+        verify(mHeadsUpNotificationInteractor).setHunExpandables(mHunExpandablesCaptor.capture());
+        expandables = mHunExpandablesCaptor.getValue();
+        assertThat(expandables).hasSize(1);
+        assertThat(expandables.containsKey(key1)).isFalse();
+        assertThat(expandables.get(key2)).isEqualTo(row2.getViewState().getExpandable());
+
+        Mockito.reset(mHeadsUpNotificationInteractor);
+
+        // WHEN: the last HUN is removed.
+        mController.removeActiveHun("key2");
+
+        // THEN: the notification stack interactor is updated correctly.
+        verify(mHeadsUpNotificationInteractor).setHunExpandables(mHunExpandablesCaptor.capture());
+        expandables = mHunExpandablesCaptor.getValue();
+        assertThat(expandables).isEmpty();
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginAppearAnimation_triggersTheAnimation() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin appear animation is triggered and the Expandables are available.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        boolean success = mController.performOriginAppearAnimation(row);
+
+        // THEN: the row state is updated, the animation is created, and the coroutine is started.
+        assertThat(success).isTrue();
+        assertThat(viewState.getExpandable().shouldBeVisible(/* default= */ true)).isFalse();
+        verify(mSharedContainerTransitionAnimator).createRunAnimationTask(
+                eq(chipExpandable),
+                eq(viewState.getExpandable()),
+                mOnStartRunnableCaptor.capture(),
+                mOnEndRunnableCaptor.capture());
+        verify(mJavaAdapter).runSuspend(any(), any(), any(), any());
+        mOnStartRunnableCaptor.getValue().run();
+        verify(mKosmos.getInteractionJankMonitor())
+                .begin(row, Cuj.CUJ_NOTIFICATION_HEADS_UP_EXPAND_FROM_STATUS_BAR);
+        mOnEndRunnableCaptor.getValue().run();
+        verify(mKosmos.getInteractionJankMonitor())
+                .end(Cuj.CUJ_NOTIFICATION_HEADS_UP_EXPAND_FROM_STATUS_BAR);
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginAppearAnimation_cancellationCleansUpState() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin appear animation is triggered and then cancelled.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        boolean success = mController.performOriginAppearAnimation(row);
+        verify(mJavaAdapter).runSuspend(any(), any(), mCancellationCallbackCaptor.capture(), any());
+        mCancellationCallbackCaptor.getValue().invoke(new CancellationException());
+
+        // THEN: the row and chip states are reset.
+        verify(row).setSharedContainerAnimationRunning(false);
+        verify(chipExpandable).resetVisibilityOverrides();
+        verify(mKosmos.getInteractionJankMonitor())
+                .cancel(Cuj.CUJ_NOTIFICATION_HEADS_UP_EXPAND_FROM_STATUS_BAR);
+        assertThat(viewState.getExpandable().shouldBeVisible(true)).isTrue();
+        assertThat(success).isTrue();
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginAppearAnimation_failureCleansUpState() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin disappear animation is triggered and then fails.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        boolean success = mController.performOriginAppearAnimation(row);
+        verify(mJavaAdapter).runSuspend(any(), any(), any(), mFailureCallbackCaptor.capture());
+        mFailureCallbackCaptor.getValue().invoke(new TimeoutException());
+
+        // THEN: the row and chip states are reset.
+        verify(row).setSharedContainerAnimationRunning(false);
+        verify(chipExpandable).resetVisibilityOverrides();
+        verify(mKosmos.getInteractionJankMonitor())
+                .cancel(Cuj.CUJ_NOTIFICATION_HEADS_UP_EXPAND_FROM_STATUS_BAR);
+        assertThat(viewState.getExpandable().shouldBeVisible(true)).isTrue();
+        assertThat(success).isTrue();
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginDisappearAnimation_failsWithNoChip() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin appear animation is triggered but the chip Expandable is not available.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(new ExpandableViewState());
+        boolean success = mController.performOriginAppearAnimation(row);
+
+        // THEN: the row state is reset, the animation is not created, and the coroutine is not
+        // started.
+        assertThat(success).isFalse();
+        verify(row).setSharedContainerAnimationRunning(false);
+        verify(mSharedContainerTransitionAnimator, never())
+                .createRunAnimationTask(any(), any(), any(), any());
+        verify(mJavaAdapter, never()).runSuspend(any(), any(), any(), any());
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginDisappearAnimation_triggersTheAnimation() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin disappear animation is triggered and the Expandables are available.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        Consumer<Boolean> then = (success) -> {};
+        mController.performOriginDisappearAnimation(row, then);
+
+        // THEN: the chip and row states are updated, the animation is created, and the coroutine is
+        // started.
+        verify(chipExpandable).markWaitingToAnimateIn();
+        verify(mHeadsUpNotificationInteractor).removeVisibleHun("key");
+        verify(mSharedContainerTransitionAnimator).createRunAnimationTask(
+                eq(viewState.getExpandable()),
+                eq(chipExpandable),
+                mOnStartRunnableCaptor.capture(),
+                mOnEndRunnableCaptor.capture());
+        verify(mJavaAdapter).runSuspend(any(), any(), any(), any());
+        mOnStartRunnableCaptor.getValue().run();
+        verify(mKosmos.getInteractionJankMonitor())
+                .begin(row, Cuj.CUJ_NOTIFICATION_HEADS_UP_COLLAPSE_INTO_STATUS_BAR);
+        mOnEndRunnableCaptor.getValue().run();
+        verify(mKosmos.getInteractionJankMonitor())
+                .end(Cuj.CUJ_NOTIFICATION_HEADS_UP_COLLAPSE_INTO_STATUS_BAR);
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginDisappearAnimation_cancellationCleansUpState() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin disappear animation is triggered and then cancelled.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        AtomicBoolean done = new AtomicBoolean(false);
+        Consumer<Boolean> then = (success) -> done.set(true);
+        mController.performOriginDisappearAnimation(row, then);
+        verify(mJavaAdapter).runSuspend(any(), any(), mCancellationCallbackCaptor.capture(), any());
+        mCancellationCallbackCaptor.getValue().invoke(new CancellationException());
+
+        // THEN: the row and chip states are reset.
+        verify(row).setSharedContainerAnimationRunning(false);
+        verify(chipExpandable).resetVisibilityOverrides();
+        verify(mKosmos.getInteractionJankMonitor())
+                .cancel(Cuj.CUJ_NOTIFICATION_HEADS_UP_COLLAPSE_INTO_STATUS_BAR);
+        assertThat(viewState.getExpandable().shouldBeVisible(true)).isTrue();
+        assertThat(done.get()).isTrue();
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginDisappearAnimation_failureCleansUpState() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin disappear animation is triggered and then fails.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        ExpandableViewState viewState = new ExpandableViewState();
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(viewState);
+        Map<String, Expandable> chipExpandables = new HashMap<>();
+        Expandable chipExpandable = mock(Expandable.class);
+        chipExpandables.put("key", chipExpandable);
+        mController.setChipExpandables(chipExpandables);
+        AtomicBoolean done = new AtomicBoolean(false);
+        Consumer<Boolean> then = (success) -> done.set(true);
+        mController.performOriginDisappearAnimation(row, then);
+        verify(mJavaAdapter).runSuspend(any(), any(), any(), mFailureCallbackCaptor.capture());
+        mFailureCallbackCaptor.getValue().invoke(new TimeoutException());
+
+        // THEN: the row and chip states are reset.
+        verify(row).setSharedContainerAnimationRunning(false);
+        verify(chipExpandable).resetVisibilityOverrides();
+        verify(mKosmos.getInteractionJankMonitor())
+                .cancel(Cuj.CUJ_NOTIFICATION_HEADS_UP_COLLAPSE_INTO_STATUS_BAR);
+        assertThat(viewState.getExpandable().shouldBeVisible(true)).isTrue();
+        assertThat(done.get()).isTrue();
+    }
+
+    @Test
+    @EnableHeadline
+    public void performOriginDisappearAnimation_directlyExecutesTheFollowup() {
+        // GIVEN: the controller is initialized and Headline<>Hun animations are enabled.
+        initController(/* viewIsAttached= */ true);
+
+        // WHEN: an origin disappear animation is triggered but the chip Expandable is not
+        // available.
+        String key = "key";
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        when(row.getKey()).thenReturn(key);
+        when(row.getViewState()).thenReturn(new ExpandableViewState());
+        AtomicBoolean done = new AtomicBoolean(false);
+        Consumer<Boolean> then = (success) -> done.set(true);
+        mController.performOriginDisappearAnimation(row, then);
+
+        // THEN: the row state is reset, the animation is not created, and the coroutine is not
+        // started.
+        verify(row).setSharedContainerAnimationRunning(false);
+        assertThat(done.get()).isTrue();
+        verify(mSharedContainerTransitionAnimator, never())
+                .createRunAnimationTask(any(), any(), any(), any());
+        verify(mJavaAdapter, never()).runSuspend(any(), any(), any(), any());
+    }
+
     private LogMaker logMatcher(int category, int type) {
         return argThat(new LogMatcher(category, type));
     }
@@ -949,7 +1286,11 @@ public class NotificationStackScrollLayoutControllerTest extends SysuiTestCase {
                 new ResourcesSplitShadeStateController(),
                 mSensitiveNotificationProtectionController,
                 mMagneticNotificationRowManager,
-                mSectionsManager);
+                mSectionsManager,
+                mHeadsUpNotificationInteractor,
+                mDisplayStateInteractor,
+                mSharedContainerTransitionAnimator,
+                mJavaAdapter);
     }
 
 

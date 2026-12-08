@@ -24,7 +24,6 @@ import static android.content.pm.ActivityInfo.CONFIG_NAVIGATION;
 import static android.content.pm.ActivityInfo.CONFIG_TOUCHSCREEN;
 import static android.content.pm.ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS;
 import static android.view.Display.TYPE_INTERNAL;
-import static android.window.DesktopExperienceFlags.ENABLE_AUTO_RECOVERY_FROM_SELF_KILL;
 
 import android.annotation.NonNull;
 import android.app.ActivityOptions;
@@ -225,10 +224,24 @@ class AppCompatDisplayCompatPolicy {
         return configMask;
     }
 
+    private boolean isDisplayCompatModeEnabled() {
+        if (com.android.window.flags.Flags.displayCompatModePerAppOverride()) {
+            if (mActivityRecord.mAppCompatController.getDisplayOverrides()
+                    .isDisplayCompatModeOptOut()) {
+                return false;
+            }
+            if (mActivityRecord.mAppCompatController.getDisplayOverrides()
+                    .isDisplayCompatModeOverrideEnabled()) {
+                return true;
+            }
+        }
+        return mActivityRecord.info.applicationInfo.category == ApplicationInfo.CATEGORY_GAME;
+    }
+
     private int getStaticDisplayCompatModeConfigMask() {
-        if (mActivityRecord.info.applicationInfo.category != ApplicationInfo.CATEGORY_GAME) {
+        if (!isDisplayCompatModeEnabled()) {
             // A large majority of apps that crash with display move are games. Apply this compat
-            // treatment only to games to minimize risk.
+            // treatment to games by default or apps opted in via per-app override.
             return 0;
         }
 
@@ -397,7 +410,7 @@ class AppCompatDisplayCompatPolicy {
 
         void onActivityRelaunching(int configChangeFlags) {
             if ((configChangeFlags & DISPLAY_COMPAT_MODE_CONFIG_MASK) == 0) {
-                // For now, we apply sel-kill recovery only when the activity gets restarted by
+                // For now, we apply self-kill recovery only when the activity gets restarted by
                 // display-related config changes.
                 // TODO(b/446998828): Consider expanding this to more config changes.
                 return;
@@ -423,19 +436,11 @@ class AppCompatDisplayCompatPolicy {
         }
 
         boolean shouldRecoverFromSelfKillOnDisplayMove() {
-            if (!ENABLE_AUTO_RECOVERY_FROM_SELF_KILL.isTrue()) {
-                return false;
-            }
-
             return isInState(SelfKillState.RELAUNCHING_ON_DISPLAY_MOVE)
                     || isInState(SelfKillState.SELF_KILLING_ON_RELAUNCH);
         }
 
         private void startActivityForSelfKillRecoveryIfNeeded(int displayId) {
-            if (!ENABLE_AUTO_RECOVERY_FROM_SELF_KILL.isTrue()) {
-                return;
-            }
-
             if (isInState(SelfKillState.SELF_KILLING_ON_RELAUNCH)) {
                 // Posting to the handler to wait for the activity to be fully destroyed and to use
                 // the system default identity (not app\'s identity) because the app process may

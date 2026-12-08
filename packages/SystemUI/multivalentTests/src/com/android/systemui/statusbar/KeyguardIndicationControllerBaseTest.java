@@ -70,11 +70,9 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryBiometricSe
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFingerprintAuthInteractor;
 import com.android.systemui.dock.DockManager;
-import com.android.systemui.flags.FakeFeatureFlags;
 import com.android.systemui.keyguard.KeyguardIndication;
 import com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController;
 import com.android.systemui.keyguard.ScreenLifecycle;
-import com.android.systemui.keyguard.domain.interactor.KeyguardInteractorFactory;
 import com.android.systemui.keyguard.util.IndicationHelper;
 import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.plugins.FalsingManager;
@@ -209,7 +207,6 @@ public class KeyguardIndicationControllerBaseTest extends SysuiTestCase {
     protected WakeLockFake.Builder mWakeLockBuilder;
     protected WakeLockFake mWakeLock;
     protected Instrumentation mInstrumentation;
-    protected FakeFeatureFlags mFlags;
 
     @Before
     public void setUp() throws Exception {
@@ -281,40 +278,54 @@ public class KeyguardIndicationControllerBaseTest extends SysuiTestCase {
     }
 
     protected void createController() {
+        createController(true);
+    }
+
+    protected void createController(boolean initializeCoExAcquisitionMsgIds) {
         if (Looper.myLooper() == null) {
             Looper.prepare();
         }
 
-        mFlags = new FakeFeatureFlags();
-        mController = new KeyguardIndicationController(
-                mContext,
-                mTestableLooper.getLooper(),
-                mWakeLockBuilder,
-                mKeyguardStateController, mStatusBarStateController, mKeyguardUpdateMonitor,
-                mDockManager, mBroadcastDispatcher, mDevicePolicyManager, mIBatteryStats,
-                mUserManager, mExecutor, mExecutor, mFalsingManager,
-                mAuthController, mLockPatternUtils, mScreenLifecycle,
-                mKeyguardBypassController, mAccessibilityManager,
-                mFaceHelpMessageDeferralFactory, mock(KeyguardLogger.class),
-                mAlternateBouncerInteractor,
-                mBouncerInteractor,
-                mAlarmManager,
-                mUserTracker,
-                mock(BouncerMessageInteractor.class),
-                mIndicationHelper,
-                mDeviceEntryBiometricSettingsInteractor,
-                KeyguardInteractorFactory
-                        .create(mKosmos.getTestDispatcher(), mContext, mFlags)
-                        .getKeyguardInteractor(),
-                mBiometricMessageInteractor,
-                mDeviceEntryFingerprintAuthInteractor,
-                mDeviceEntryFaceAuthInteractor,
-                mUserLogoutInteractor,
-                () -> mSecureLockDeviceInteractor
-        );
+        mController =
+                new KeyguardIndicationController(
+                        mContext,
+                        mTestableLooper.getLooper(),
+                        mWakeLockBuilder,
+                        mKeyguardStateController,
+                        mStatusBarStateController,
+                        mKeyguardUpdateMonitor,
+                        mDockManager,
+                        mBroadcastDispatcher,
+                        mDevicePolicyManager,
+                        mIBatteryStats,
+                        mUserManager,
+                        mExecutor,
+                        mExecutor,
+                        mFalsingManager,
+                        mAuthController,
+                        mLockPatternUtils,
+                        mScreenLifecycle,
+                        mKeyguardBypassController,
+                        mAccessibilityManager,
+                        mFaceHelpMessageDeferralFactory,
+                        mock(KeyguardLogger.class),
+                        mAlternateBouncerInteractor,
+                        mBouncerInteractor,
+                        mAlarmManager,
+                        mUserTracker,
+                        mock(BouncerMessageInteractor.class),
+                        mIndicationHelper,
+                        mDeviceEntryBiometricSettingsInteractor,
+                        mBiometricMessageInteractor,
+                        mDeviceEntryFingerprintAuthInteractor,
+                        mDeviceEntryFaceAuthInteractor,
+                        mUserLogoutInteractor,
+                        () -> mSecureLockDeviceInteractor);
         mController.init();
         mController.setIndicationArea(mIndicationArea);
-        mController.mCoExAcquisitionMsgIdsToShowCallback.accept(emptySet());
+        if (initializeCoExAcquisitionMsgIds) {
+            mController.mCoExAcquisitionMsgIdsToShowCallback.accept(emptySet());
+        }
         verify(mStatusBarStateController).addCallback(mStatusBarStateListenerCaptor.capture());
         mStatusBarStateListener = mStatusBarStateListenerCaptor.getValue();
         verify(mBroadcastDispatcher).registerReceiver(mBroadcastReceiverCaptor.capture(), any());

@@ -21,7 +21,6 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.os.IBinder
 import android.os.SystemClock
-import android.os.SystemProperties
 import android.os.UserHandle
 import android.view.Choreographer
 import android.view.Display.DEFAULT_DISPLAY
@@ -29,33 +28,42 @@ import android.view.SurfaceControl
 import android.view.SurfaceControl.Transaction
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
+import android.view.WindowManager.TRANSIT_TO_BACK
 import android.window.DesktopExperienceFlags
 import android.window.TransitionInfo
 import android.window.TransitionInfo.Change
 import android.window.TransitionRequestInfo
 import android.window.WindowContainerTransaction
 import com.android.internal.annotations.VisibleForTesting
-import com.android.internal.dynamicanimation.animation.SpringForce
 import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG_HOLD
 import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG_RELEASE
 import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_MOVE_FROM_SPLIT_SCREEN
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
 import com.android.internal.util.LatencyTracker
+import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
-import com.android.wm.shell.animation.FloatProperties
+import com.android.wm.shell.animation.SpringBoundsChangeAnimation
 import com.android.wm.shell.bubbles.BubbleController
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
 import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper.Companion.POSITION_SPRING_DAMPING_RATIO
+import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper.Companion.POSITION_SPRING_STIFFNESS
+import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper.Companion.SIZE_SPRING_DAMPING_RATIO
+import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper.Companion.SIZE_SPRING_STIFFNESS
+import com.android.wm.shell.desktopmode.DesktopModeDragAndDropAnimatorHelper.Companion.propertyValue
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_CANCEL_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP
+import com.android.wm.shell.desktopmode.animation.DesktopModeAnimationConfig
+import com.android.wm.shell.desktopmode.animation.VeilLessResizeAnimationHelper
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.shared.animation.Interpolators
 import com.android.wm.shell.shared.animation.PhysicsAnimator
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
+import com.android.wm.shell.shared.bubbles.logging.EntryPoint
 import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT
@@ -84,7 +92,7 @@ import kotlin.math.max
  * TODO(b/356764679): Clean up after the full flag rollout
  */
 sealed class DragToDesktopTransitionHandler(
-    private val context: Context,
+    protected val context: Context,
     private val transitions: Transitions,
     private val taskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer,
     private val desksOrganizer: DesksOrganizer,
@@ -93,7 +101,7 @@ sealed class DragToDesktopTransitionHandler(
     private val bubbleController: Optional<BubbleController>,
     protected val transactionSupplier: Supplier<SurfaceControl.Transaction>,
     private val desktopState: DesktopState,
-    private val desktopConfig: DesktopConfig,
+    protected val desktopConfig: DesktopConfig,
     private val displayController: DisplayController,
 ) : TransitionHandler {
 
@@ -137,7 +145,7 @@ sealed class DragToDesktopTransitionHandler(
         dragCancelCallback: Runnable,
     ) {
         if (inProgress) {
-            logV("Drag to desktop transition already in progress.")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "Drag to desktop transition already in progress.")
             return
         }
 
@@ -152,7 +160,7 @@ sealed class DragToDesktopTransitionHandler(
         val options =
             ActivityOptions.makeBasic().apply {
                 setTransientLaunch()
-                setSourceInfo(SourceInfo.TYPE_DESKTOP_ANIMATION, SystemClock.uptimeMillis())
+                setSourceInfoNanos(SourceInfo.TYPE_DESKTOP_ANIMATION, SystemClock.uptimeNanos())
                 pendingIntentCreatorBackgroundActivityStartMode =
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
                 if (DesktopExperienceFlags.ENABLE_BUG_FIXES_FOR_SECONDARY_DISPLAY.isTrue) {
@@ -168,7 +176,10 @@ sealed class DragToDesktopTransitionHandler(
                 context.createContextAsUser(userToLaunchWith, /* flags= */ 0),
                 /* requestCode= */ 0,
                 launchHomeIntent,
-                FLAG_MUTABLE or FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT or FILL_IN_COMPONENT,
+                FLAG_MUTABLE or
+                    FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT or
+                    FILL_IN_COMPONENT or
+                    PendingIntent.FLAG_CANCEL_CURRENT,
                 options.toBundle(),
                 userToLaunchWith,
             )
@@ -213,7 +224,7 @@ sealed class DragToDesktopTransitionHandler(
      */
     fun finishDragToDesktopTransition(wct: WindowContainerTransaction): IBinder? {
         if (!inProgress) {
-            logV("finishDragToDesktop: not in progress, returning")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "finishDragToDesktop: not in progress, returning")
             // Don't attempt to finish a drag to desktop transition since there is no transition in
             // progress which means that the drag to desktop transition was never successfully
             // started.
@@ -221,14 +232,20 @@ sealed class DragToDesktopTransitionHandler(
         }
         val state = requireTransitionState()
         if (state.startAborted) {
-            logV("finishDragToDesktop: start was aborted, clearing state")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "finishDragToDesktop: start was aborted, clearing state",
+            )
             // Don't attempt to complete the drag-to-desktop since the start transition didn't
             // succeed as expected. Just reset the state as if nothing happened.
             clearState()
             return null
         }
         if (state.startInterrupted) {
-            logV("finishDragToDesktop: start was interrupted, returning")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "finishDragToDesktop: start was interrupted, returning",
+            )
             // If start was interrupted we've either already requested a cancel/end transition - so
             // we should let that request play out, or we're cancelling the drag-to-desktop
             // transition altogether, so just return here.
@@ -247,9 +264,9 @@ sealed class DragToDesktopTransitionHandler(
      * means the user wants to remain in their current windowing mode.
      */
     fun cancelDragToDesktopTransition(cancelState: CancelState) {
-        logV("cancelDragToDesktop cancel=%s", cancelState)
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "cancelDragToDesktop cancel=%s", cancelState)
         if (!inProgress) {
-            logV("cancelDragToDesktop: not in progress, returning")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "cancelDragToDesktop: not in progress, returning")
             // Don't attempt to cancel a drag to desktop transition since there is no transition in
             // progress which means that the drag to desktop transition was never successfully
             // started.
@@ -257,14 +274,20 @@ sealed class DragToDesktopTransitionHandler(
         }
         val state = requireTransitionState()
         if (state.startAborted) {
-            logV("cancelDragToDesktop: start was aborted, clearing state")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "cancelDragToDesktop: start was aborted, clearing state",
+            )
             // Don't attempt to cancel the drag-to-desktop since the start transition didn't
             // succeed as expected. Just reset the state as if nothing happened.
             clearState()
             return
         }
         if (state.startInterrupted) {
-            logV("cancelDragToDesktop: start was interrupted, returning")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "cancelDragToDesktop: start was interrupted, returning",
+            )
             // If start was interrupted we've either already requested a cancel/end transition - so
             // we should let that request play out, or we're cancelling the drag-to-desktop
             // transition altogether, so just return here.
@@ -298,7 +321,8 @@ sealed class DragToDesktopTransitionHandler(
                 } else {
                     SPLIT_POSITION_BOTTOM_OR_RIGHT
                 }
-            logV(
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
                 "cancelDragToDesktop finishing start-transition and starting split-select " +
                     "request to position=%d with state=%s",
                 splitPosition,
@@ -319,7 +343,8 @@ sealed class DragToDesktopTransitionHandler(
             if (requestHandled) {
                 state.onSplitSelectAnimationStarted = finishRunnable
             } else {
-                logW(
+                ProtoLog.w(
+                    WM_SHELL_DESKTOP_MODE,
                     "cancelDragToDesktop: split select request was rejected for task=%d.",
                     draggingTaskId,
                 )
@@ -407,12 +432,16 @@ sealed class DragToDesktopTransitionHandler(
             // Split-select won't start a transition, so apply |wct| here.
             transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
         }
+
+        // Skip home reveal animation. Because Home visibility is deferred during dragging,
+        // Home is already visible upon drop, making an additional scale animation redundant.
         return splitScreenController.requestEnterSplitSelect(
             taskInfo,
             splitPosition,
             taskBounds,
             startRecents,
             /* withRecentsWct= */ if (delegateWctToRecents) wct else null,
+            /* skipHomeRevealAnimation= */ true,
         )
     }
 
@@ -434,11 +463,13 @@ sealed class DragToDesktopTransitionHandler(
         cornerRadius: Float = 0f,
         dragPosition: PointF = PointF(0f, 0f),
     ) {
-        val controller =
-            bubbleController.orElseThrow { IllegalStateException("BubbleController not set") }
+        val controller = bubbleController.orElseThrow {
+            IllegalStateException("BubbleController not set")
+        }
         controller.expandStackAndSelectBubble(
             taskInfo,
             BubbleTransitions.DragData(onLeft, taskScale, cornerRadius, dragPosition),
+            EntryPoint.APP_HANDLE_DRAG,
         )
     }
 
@@ -471,20 +502,20 @@ sealed class DragToDesktopTransitionHandler(
             return false
         }
 
-        logV("startAnimation: state=%s", state.toSimpleString())
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "startAnimation: state=%s", state.toSimpleString())
 
         val layers = calculateStartDragLayers(info)
         val leafTaskFilter = TransitionUtil.LeafTaskFilter(info)
         info.changes.withIndex().forEach { (i, change) ->
             if (TransitionUtil.isWallpaper(change)) {
-                logV("Wallpaper change: change=%s", change)
+                ProtoLog.v(WM_SHELL_DESKTOP_MODE, "Wallpaper change: change=%s", change)
                 val layer = layers.topWallpaperLayer - i
                 startTransaction.apply {
                     setLayer(change.leash, layer)
                     show(change.leash)
                 }
             } else if (isHomeChange(change)) {
-                logV("Home change: change=%s", change)
+                ProtoLog.v(WM_SHELL_DESKTOP_MODE, "Home change: change=%s", change)
                 state.homeChange = change
                 val layer = layers.topHomeLayer - i
                 startTransaction.apply {
@@ -492,9 +523,10 @@ sealed class DragToDesktopTransitionHandler(
                     show(change.leash)
                 }
             } else if (TransitionInfo.isIndependent(change, info)) {
-                logV(
-                    "Independent change: taskId=%s, change=%s",
-                    change.taskInfo?.taskId?.toString(),
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "Independent change: taskId=%d, change=%s",
+                    change.taskInfo?.taskId ?: INVALID_TASK_ID,
                     change,
                 )
                 // Root(s).
@@ -545,7 +577,12 @@ sealed class DragToDesktopTransitionHandler(
                     }
                 }
             } else if (leafTaskFilter.test(change)) {
-                logV("Leaf task: taskId=%s, change=%s", change.taskInfo?.taskId?.toString(), change)
+                ProtoLog.v(
+                    WM_SHELL_DESKTOP_MODE,
+                    "Leaf task: taskId=%d, change=%s",
+                    change.taskInfo?.taskId ?: INVALID_TASK_ID,
+                    change,
+                )
                 // When dragging one of the split tasks, the dragged leaf needs to be re-parented
                 // so that it can be layered separately from the rest of the split root/stages.
                 // The split root including the other split side was layered behind the wallpaper
@@ -645,7 +682,7 @@ sealed class DragToDesktopTransitionHandler(
         state.visualIndicator?.let {
             // Attach the indicator to the transition root so that it's removed at the end of the
             // transition regardless of whether we managed to release the indicator.
-            it.reparentLeash(t, transitionRoot.leash)
+            it.reparentAndShowLeash(t, transitionRoot.leash)
             it.fadeInIndicator()
         }
     }
@@ -672,7 +709,8 @@ sealed class DragToDesktopTransitionHandler(
             return false
         }
         if (!state.startInterrupted) {
-            logW(
+            ProtoLog.w(
+                WM_SHELL_DESKTOP_MODE,
                 "Not interrupted, but received startAnimation for cancel/end drag." +
                     "isCancel=%b, isEnd=%b",
                 isCancelDragToDesktop,
@@ -680,7 +718,8 @@ sealed class DragToDesktopTransitionHandler(
             )
             return false
         }
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "startAnimation: interrupted -> isCancel=%b, isEnd=%b",
             isCancelDragToDesktop,
             isEndDragToDesktop,
@@ -695,8 +734,8 @@ sealed class DragToDesktopTransitionHandler(
                 startTransaction.show(change.leash)
                 finishTransaction.show(change.leash)
             }
+            startTransaction.apply()
         }
-        startTransaction.apply()
         finishCallback.onTransitionFinished(/* wct= */ null)
         clearState()
         return true
@@ -751,14 +790,14 @@ sealed class DragToDesktopTransitionHandler(
             state.cancelState == CancelState.CANCEL_SPLIT_LEFT ||
                 state.cancelState == CancelState.CANCEL_SPLIT_RIGHT
         ) {
-            logV("mergeAnimation: cancel through split")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "mergeAnimation: cancel through split")
             clearState()
             return
         }
         // In case of bubble animation, finish the initial desktop drag animation, but keep the
         // current animation running and have bubbles take over
         if (info.type == TRANSIT_CONVERT_TO_BUBBLE) {
-            logV("mergeAnimation: convert-to-bubble")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "mergeAnimation: convert-to-bubble")
             state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
             clearState()
             return
@@ -778,7 +817,11 @@ sealed class DragToDesktopTransitionHandler(
             state.startTransitionFinishCb
                 ?: error("Start transition expected to be waiting for merge but wasn't")
         if (isEndTransition) {
-            logV("mergeAnimation: end-transition, target=%s", mergeTarget)
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "mergeAnimation: end-transition, target=%s",
+                mergeTarget,
+            )
             state.mergedEndTransition = true
             setupEndDragToDesktop(
                 info,
@@ -793,7 +836,11 @@ sealed class DragToDesktopTransitionHandler(
             return
         }
         if (isCancelTransition) {
-            logV("mergeAnimation: cancel-transition, target=%s", mergeTarget)
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "mergeAnimation: cancel-transition, target=%s",
+                mergeTarget,
+            )
             LatencyTracker.getInstance(context)
                 .onActionCancel(LatencyTracker.ACTION_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG)
             info.changes.forEach { change ->
@@ -809,7 +856,12 @@ sealed class DragToDesktopTransitionHandler(
             clearState()
             return
         }
-        logW("unhandled merge transition: transitionInfo=%s", info)
+
+        if (mergeTransitToBackAnimation(info, startT, finishCallback, state)) {
+            return
+        }
+
+        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "unhandled merge transition: transitionInfo=%s", info)
         // Handle unknown incoming transitions by finishing the start transition. For now, only do
         // this if we've already requested a cancel- or end transition. If we've already merged the
         // end-transition, or if the end-transition is running on its own, then just wait until that
@@ -820,18 +872,64 @@ sealed class DragToDesktopTransitionHandler(
         }
     }
 
+    /** Returns true if [TRANSIT_TO_BACK] animation has been merged. */
+    private fun mergeTransitToBackAnimation(
+        info: TransitionInfo,
+        startT: Transaction,
+        finishCallback: Transitions.TransitionFinishCallback,
+        state: TransitionState,
+    ): Boolean {
+        if (Flags.enableDragToDesktopToBackMerge() && info.type == TRANSIT_TO_BACK) {
+            val taskToBackChange =
+                info.changes.find { change ->
+                    change.mode == TRANSIT_TO_BACK && change.taskInfo?.taskId != state.draggedTaskId
+                }
+            if (taskToBackChange != null) {
+                ProtoLog.v(WM_SHELL_DESKTOP_MODE, "mergeAnimation: handling TO_BACK transition")
+                val leash = taskToBackChange.leash
+                // Ensure the leash stays visible for our animation by adding show to startT
+                startT.show(leash).apply()
+                val tx = transactionSupplier.get()
+                ValueAnimator.ofFloat(1f, 0f).apply {
+                    duration = 300
+                    addUpdateListener { animation ->
+                        val alpha = animation.animatedValue as Float
+                        tx.setAlpha(leash, alpha).apply()
+                    }
+                    addListener(
+                        object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                tx.hide(leash).apply()
+                            }
+                        }
+                    )
+                    finishCallback.onTransitionFinished(/* wct= */ null)
+                    start()
+                }
+                return true
+            }
+        }
+        return false
+    }
+
     private fun isCancelOrEndTransitionRequested(state: TransitionState): Boolean =
         state.cancelTransitionToken != null || state.endTransitionToken != null
 
     private fun interruptStartTransition(state: TransitionState) {
         if (isCancelOrEndTransitionRequested(state)) {
-            logV("interruptStartTransition, bookend requested -> finish start transition")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "interruptStartTransition, bookend requested -> finish start transition",
+            )
             // Finish the start-drag transition, we will finish the overall transition properly when
             // receiving #startAnimation for Cancel/End.
             state.startTransitionFinishCb?.onTransitionFinished(/* wct= */ null)
             state.dragAnimator.cancelAnimator()
         } else {
-            logV("interruptStartTransition, bookend not requested -> animate to Home")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "interruptStartTransition, bookend not requested -> animate to Home",
+            )
             // Animate to Home, and then finish the start-drag transition. Since there is no other
             // (end/cancel) transition requested that will be the end of the overall transition.
             state.dragAnimator.cancelAnimator()
@@ -962,8 +1060,9 @@ sealed class DragToDesktopTransitionHandler(
         if (!aborted) {
             return
         }
+        dragToDesktopStateListener?.onTransitionAborted()
         if (state.startTransitionToken == transition) {
-            logV("onTransitionConsumed() start transition aborted")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "onTransitionConsumed() start transition aborted")
             state.startAborted = true
             // The start-transition (DRAG_HOLD) is aborted, cancel its jank interaction.
             interactionJankMonitor.cancel(CUJ_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG_HOLD)
@@ -1018,6 +1117,7 @@ sealed class DragToDesktopTransitionHandler(
                     tx.apply {
                         setPosition(sc, animX, animY)
                         setScale(sc, scale, scale)
+                        setFrameTimeline(Choreographer.getInstance().vsyncId)
                         show(sc)
                         apply()
                     }
@@ -1067,11 +1167,8 @@ sealed class DragToDesktopTransitionHandler(
             Rect(/* left= */ 0, /* top= */ 0, /* right= */ screenWidth, /* bottom= */ screenHeight)
         // Reset the task's scale
         tx.setScale(sc, /* scaleX= */ 1F, /* scaleY= */ 1F)
-        onTaskResizeAnimationListener.onAnimationStart(
-            state.draggedTaskId,
-            tx,
-            startAnimationBounds,
-        )
+        onTaskResizeAnimationListener.onAnimationStart(draggedTaskChange, tx, startAnimationBounds)
+        tx.apply()
 
         return ValueAnimator.ofObject(rectEvaluator, startAnimationBounds, endAnimationBounds)
             .setDuration(DRAG_TO_DESKTOP_FINISH_ANIM_DURATION_MS)
@@ -1079,6 +1176,7 @@ sealed class DragToDesktopTransitionHandler(
                 addUpdateListener { animator ->
                     val bounds = animator.animatedValue as Rect
                     onTaskResizeAnimationListener.onBoundsChange(state.draggedTaskId, tx, bounds)
+                    tx.apply()
                 }
                 addListener(
                     object : AnimatorListenerAdapter() {
@@ -1191,6 +1289,9 @@ sealed class DragToDesktopTransitionHandler(
 
         /** Indicates that the drag-to-desktop transition has been interrupted. */
         fun onTransitionInterrupted()
+
+        /** Indicates that the drag-to-desktop transition has been aborted. */
+        fun onTransitionAborted()
     }
 
     sealed class TransitionState {
@@ -1293,18 +1394,6 @@ sealed class DragToDesktopTransitionHandler(
         CANCEL_BUBBLE_RIGHT,
     }
 
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
     companion object {
         private const val TAG = "DragToDesktopTransitionHandler"
         /** The duration of the animation to commit or cancel the drag-to-desktop gesture. */
@@ -1330,6 +1419,7 @@ constructor(
     desktopState: DesktopState,
     desktopConfig: DesktopConfig,
     displayController: DisplayController,
+    private val animationConfig: DesktopModeAnimationConfig,
 ) :
     DragToDesktopTransitionHandler(
         context,
@@ -1376,7 +1466,7 @@ constructor(
         val state = requireTransitionState()
         val homeLeash = state.homeChange?.leash
         if (homeLeash == null) {
-            logE("home leash is null")
+            ProtoLog.e(WM_SHELL_DESKTOP_MODE, "home leash is null")
         } else {
             // Hide home on finish to prevent flickering when wallpaper activity flag is enabled
             finishTransaction.hide(homeLeash)
@@ -1401,95 +1491,81 @@ constructor(
         val state = requireTransitionState()
         val draggedTaskChange =
             state.draggedTaskChange ?: error("Expected non-null change of dragged task")
-        val draggedTaskLeash = draggedTaskChange.leash
         val freeformTaskChanges = state.freeformTaskChanges
-        val startBounds = draggedTaskChange.startAbsBounds
         val endBounds = draggedTaskChange.endAbsBounds
         val currentVelocity = state.dragAnimator.computeCurrentVelocity()
 
         // Cancel any animation that may be currently playing; we will use the relevant
         // details of that animation here.
         state.dragAnimator.cancelAnimator()
+        val startState =
+            TransitionUtil.getStartAnimState(draggedTaskChange, System.currentTimeMillis())
+        // state's velocity is px/ms while dragAnimator's is px/s
+        startState.velocityPxPerMs.set(currentVelocity.x / 1000.0f, currentVelocity.y / 1000.0f)
         // We still apply scale to task bounds; as we animate the bounds to their
         // end value, animate scale to 1.
-        val startScale = state.dragAnimator.scale
-        val startPosition = state.dragAnimator.position
-        val startBoundsWithOffset =
-            Rect(startBounds).apply { offsetTo(startPosition.x.toInt(), startPosition.y.toInt()) }
+        startState.scale = state.dragAnimator.scale
+        startState.bounds.offsetTo(state.dragAnimator.position.x, state.dragAnimator.position.y)
 
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "animateEndDragToDesktop: startBounds=%s, endBounds=%s, startScale=%f, " +
-                "startPosition=%s, startBoundsWithOffset=%s",
-            startBounds,
+                "startBoundsWithOffset=%s",
+            draggedTaskChange.startAbsBounds,
             endBounds,
-            startScale,
-            startPosition,
-            startBoundsWithOffset,
+            startState.scale,
+            startState.bounds,
         )
 
+        val taskInfo = checkNotNull(draggedTaskChange.taskInfo)
+        val isVeilLess = isVeilLessResizeAnimationEnabled(taskInfo, desktopConfig)
+        val snapshot = draggedTaskChange.snapshot
+        val veilLessHelper =
+            if (isVeilLess && snapshot != null) {
+                // Enter Desktop is Scale-Down
+                VeilLessResizeAnimationHelper(
+                        context,
+                        draggedTaskChange.leash,
+                        snapshot,
+                        isScaleUp = false,
+                        taskInfo,
+                        animationConfig,
+                    )
+                    .apply { start(startTransaction, draggedTaskChange.startAbsBounds) }
+            } else {
+                null
+            }
+
         dragToDesktopStateListener?.onCommitToDesktopAnimationStart()
-        // Accept the merge by applying the merging transaction (applied by #showResizeVeil)
-        // and finish callback. Show the veil and position the task at the first frame before
-        // starting the final animation.
-        val startTransactionApplied =
-            onTaskResizeAnimationListener.onAnimationStart(
-                state.draggedTaskId,
-                startTransaction,
-                startBoundsWithOffset,
-            )
-        if (!startTransactionApplied) {
-            startTransaction.apply()
-        }
-        val tx: SurfaceControl.Transaction = transactionSupplier.get()
-        PhysicsAnimator.getInstance(startBoundsWithOffset)
-            .spring(
-                FloatProperties.RECT_X,
-                endBounds.left.toFloat(),
-                currentVelocity.x,
+        SpringBoundsChangeAnimation(
+                draggedTaskChange,
+                startState,
+                { transactionSupplier.get() },
+                onTaskResizeAnimationListener,
                 positionSpringConfig,
-            )
-            .spring(
-                FloatProperties.RECT_Y,
-                endBounds.top.toFloat(),
-                currentVelocity.y,
-                positionSpringConfig,
-            )
-            .spring(FloatProperties.RECT_WIDTH, endBounds.width().toFloat(), sizeSpringConfig)
-            .spring(FloatProperties.RECT_HEIGHT, endBounds.height().toFloat(), sizeSpringConfig)
-            .addUpdateListener { animBounds, _ ->
-                val animFraction =
-                    getAnimationFraction(
-                        startBounds = startBounds,
-                        endBounds = endBounds,
-                        animBounds = animBounds,
-                    )
-                val animScale = startScale + animFraction * (1 - startScale)
-                // Freeform animation starts with freeform animation offset relative to the commit
-                // animation and plays until the commit animation ends. For instance:
-                // - if the freeform animation offset is `0.0` the freeform tasks animate alongside
-                // - if the freeform animation offset is `0.6` the freeform tasks will
-                //   start animating at 60% fraction of the commit animation and will complete when
-                //   the commit animation fraction is 100%.
-                // - if the freeform animation offset is `1.0` then freeform tasks will appear
-                //   without animation after commit animation finishes.
-                val freeformAnimFraction =
-                    if (FREEFORM_TASKS_ANIM_OFFSET != 1f) {
-                        max(animFraction - FREEFORM_TASKS_ANIM_OFFSET, 0f) /
-                            (1f - FREEFORM_TASKS_ANIM_OFFSET)
-                    } else {
-                        0f
-                    }
-                val freeformStartScale = FREEFORM_TASKS_INITIAL_SCALE
-                val freeformAnimScale =
-                    freeformStartScale + freeformAnimFraction * (1 - freeformStartScale)
-                tx.apply {
-                    // Update dragged task
-                    setScale(draggedTaskLeash, animScale, animScale)
-                    setPosition(
-                        draggedTaskLeash,
-                        animBounds.left.toFloat(),
-                        animBounds.top.toFloat(),
-                    )
+                sizeSpringConfig,
+                { animFraction, bounds, tx ->
+                    // Freeform animation starts with freeform animation offset relative to the
+                    // commit
+                    // animation and plays until the commit animation ends. For instance:
+                    // - if the freeform animation offset is `0.0` the freeform tasks animate
+                    // alongside
+                    // - if the freeform animation offset is `0.6` the freeform tasks will
+                    //   start animating at 60% fraction of the commit animation and will complete
+                    // when
+                    //   the commit animation fraction is 100%.
+                    // - if the freeform animation offset is `1.0` then freeform tasks will appear
+                    //   without animation after commit animation finishes.
+                    val freeformAnimFraction =
+                        if (FREEFORM_TASKS_ANIM_OFFSET != 1f) {
+                            max(animFraction - FREEFORM_TASKS_ANIM_OFFSET, 0f) /
+                                (1f - FREEFORM_TASKS_ANIM_OFFSET)
+                        } else {
+                            0f
+                        }
+                    val freeformStartScale = FREEFORM_TASKS_INITIAL_SCALE
+                    val freeformAnimScale =
+                        freeformStartScale + freeformAnimFraction * (1 - freeformStartScale)
                     // Update freeform tasks
                     freeformTaskChanges.forEach {
                         val startX =
@@ -1498,70 +1574,30 @@ constructor(
                         val startY =
                             it.endAbsBounds.top +
                                 it.endAbsBounds.height() * (1 - freeformAnimScale) / 2
-                        setPosition(it.leash, startX, startY)
-                        setScale(it.leash, freeformAnimScale, freeformAnimScale)
-                        setAlpha(it.leash, freeformAnimFraction)
+                        tx.setPosition(it.leash, startX, startY)
+                        tx.setScale(it.leash, freeformAnimScale, freeformAnimScale)
+                        tx.setAlpha(it.leash, freeformAnimFraction)
                     }
+
+                    veilLessHelper?.let { helper ->
+                        val currentBounds = Rect(0, 0, bounds.width(), bounds.height())
+                        helper.update(tx, animFraction, currentBounds)
+                    }
+                },
+            ) {
+                state.startTransitionFinishTransaction?.let { finishTransaction ->
+                    veilLessHelper?.cleanUp(finishTransaction)
                 }
-                val updateTransactionApplied =
-                    onTaskResizeAnimationListener.onBoundsChange(
-                        state.draggedTaskId,
-                        tx,
-                        animBounds,
-                    )
-                if (!updateTransactionApplied) {
-                    tx.apply()
-                }
-            }
-            .withEndActions({
-                onTaskResizeAnimationListener.onAnimationEnd(state.draggedTaskId)
                 startTransitionFinishCb.onTransitionFinished(/* wct= */ null)
                 clearState()
                 interactionJankMonitor.end(CUJ_DESKTOP_MODE_ENTER_APP_HANDLE_DRAG_RELEASE)
                 interactionJankMonitor.end(CUJ_DESKTOP_MODE_MOVE_FROM_SPLIT_SCREEN)
-            })
-            .start()
+            }
+            .start(startTransaction)
     }
 
     companion object {
         private const val TAG = "SpringDragToDesktopTransitionHandler"
-
-        fun getAnimationFraction(startBounds: Rect, endBounds: Rect, animBounds: Rect): Float {
-            if (startBounds.width() != endBounds.width()) {
-                return (animBounds.width() - startBounds.width()).toFloat() /
-                    (endBounds.width() - startBounds.width())
-            }
-            if (startBounds.height() != endBounds.height()) {
-                return (animBounds.height() - startBounds.height()).toFloat() /
-                    (endBounds.height() - startBounds.height())
-            }
-            logW(
-                "same start and end sizes, returning 0: startBounds=%s, endBounds=%s, " +
-                    "animBounds=%s",
-                startBounds,
-                endBounds,
-                animBounds,
-            )
-            return 0f
-        }
-
-        // TODO(b/478792808): Remove suppression
-        @SuppressWarnings("ProtoLogNonConstantFormat")
-        private fun logV(msg: String, vararg arguments: Any?) {
-            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
-
-        // TODO(b/478792808): Remove suppression
-        @SuppressWarnings("ProtoLogNonConstantFormat")
-        private fun logW(msg: String, vararg arguments: Any?) {
-            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
-
-        // TODO(b/478792808): Remove suppression
-        @SuppressWarnings("ProtoLogNonConstantFormat")
-        private fun logE(msg: String, vararg arguments: Any?) {
-            ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-        }
 
         /** The freeform tasks initial scale when committing the drag-to-desktop gesture. */
         private val FREEFORM_TASKS_INITIAL_SCALE =
@@ -1570,46 +1606,5 @@ constructor(
         /** The freeform tasks animation offset relative to the whole animation duration. */
         private val FREEFORM_TASKS_ANIM_OFFSET =
             propertyValue("freeform_tasks_anim_offset", scale = 100f, default = 0.5f)
-
-        /** The spring force stiffness used to place the window into the final position. */
-        val POSITION_SPRING_STIFFNESS =
-            propertyValue("position_stiffness", default = SpringForce.STIFFNESS_LOW)
-
-        /** The spring force damping ratio used to place the window into the final position. */
-        val POSITION_SPRING_DAMPING_RATIO =
-            propertyValue(
-                "position_damping_ratio",
-                scale = 100f,
-                default = SpringForce.DAMPING_RATIO_LOW_BOUNCY,
-            )
-
-        /** The spring force stiffness used to resize the window into the final bounds. */
-        val SIZE_SPRING_STIFFNESS =
-            propertyValue("size_stiffness", default = SpringForce.STIFFNESS_LOW)
-
-        /** The spring force damping ratio used to resize the window into the final bounds. */
-        val SIZE_SPRING_DAMPING_RATIO =
-            propertyValue(
-                "size_damping_ratio",
-                scale = 100f,
-                default = SpringForce.DAMPING_RATIO_NO_BOUNCY,
-            )
-
-        /** Drag to desktop transition system properties group. */
-        @VisibleForTesting
-        const val SYSTEM_PROPERTIES_GROUP = "persist.wm.debug.desktop_transitions.drag_to_desktop"
-
-        /**
-         * Drag to desktop transition system property value with [name].
-         *
-         * @param scale an optional scale to apply to the value read from the system property.
-         * @param default a default value to return if the system property isn't set.
-         */
-        @VisibleForTesting
-        fun propertyValue(name: String, scale: Float = 1f, default: Float = 0f): Float =
-            SystemProperties.getInt(
-                /* key= */ "$SYSTEM_PROPERTIES_GROUP.$name",
-                /* def= */ (default * scale).toInt(),
-            ) / scale
     }
 }

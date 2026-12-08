@@ -24,6 +24,7 @@ import android.testing.LeakCheck
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.accessibility.data.model.NightDisplayState
 import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.dagger.NightDisplayListenerModule
 import com.android.systemui.kosmos.testDispatcher
@@ -85,83 +86,79 @@ class NightDisplayRepositoryTest : SysuiTestCase() {
             listenerBuilder,
             userScopedColorDisplayManager,
             locationController,
+            context,
         )
 
     @Test
-    fun nightDisplayState_matchesAutoMode() =
-        scope.runTest {
-            enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
-            val callbackCaptor = argumentCaptor<NightDisplayListener.Callback>()
-            val lastState by collectLastValue(underTest.nightDisplayState(testUser))
+    fun nightDisplayState_matchesAutoMode() = scope.runTest {
+        enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
+        val callbackCaptor = argumentCaptor<NightDisplayListener.Callback>()
+        val lastState by collectLastValue(underTest.nightDisplayState(testUser))
 
-            runCurrent()
+        runCurrent()
 
-            verify(nightDisplayListener).setCallback(callbackCaptor.capture())
-            val callback = callbackCaptor.value
+        verify(nightDisplayListener).setCallback(callbackCaptor.capture())
+        val callback = callbackCaptor.value
 
-            assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_DISABLED)
+        assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_DISABLED)
 
-            callback.onAutoModeChanged(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
-            assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
+        callback.onAutoModeChanged(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
+        assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
 
-            callback.onCustomStartTimeChanged(testStartTime)
-            assertThat(lastState!!.startTime).isEqualTo(testStartTime)
+        callback.onCustomStartTimeChanged(testStartTime)
+        assertThat(lastState!!.startTime).isEqualTo(testStartTime)
 
-            callback.onCustomEndTimeChanged(testEndTime)
-            assertThat(lastState!!.endTime).isEqualTo(testEndTime)
+        callback.onCustomEndTimeChanged(testEndTime)
+        assertThat(lastState!!.endTime).isEqualTo(testEndTime)
 
-            callback.onAutoModeChanged(ColorDisplayManager.AUTO_MODE_TWILIGHT)
+        callback.onAutoModeChanged(ColorDisplayManager.AUTO_MODE_TWILIGHT)
 
-            assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_TWILIGHT)
-        }
-
-    @Test
-    fun nightDisplayState_matchesIsNightDisplayActivated() =
-        scope.runTest {
-            enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
-
-            val callbackCaptor = argumentCaptor<NightDisplayListener.Callback>()
-
-            val lastState by collectLastValue(underTest.nightDisplayState(testUser))
-            runCurrent()
-
-            verify(nightDisplayListener).setCallback(callbackCaptor.capture())
-            val callback = callbackCaptor.value
-            assertThat(lastState!!.isActivated)
-                .isEqualTo(colorDisplayManager.isNightDisplayActivated)
-
-            callback.onActivated(true)
-            assertThat(lastState!!.isActivated).isTrue()
-
-            callback.onActivated(false)
-            assertThat(lastState!!.isActivated).isFalse()
-        }
+        assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_TWILIGHT)
+    }
 
     @Test
-    fun nightDisplayState_matchesController_initiallyCustomAutoMode() =
-        scope.runTest {
-            whenever(colorDisplayManager.nightDisplayAutoMode)
-                .thenReturn(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
-            enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
+    fun nightDisplayState_matchesIsNightDisplayActivated() = scope.runTest {
+        enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
 
-            val lastState by collectLastValue(underTest.nightDisplayState(testUser))
-            runCurrent()
+        val callbackCaptor = argumentCaptor<NightDisplayListener.Callback>()
 
-            assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
-        }
+        val lastState by collectLastValue(underTest.nightDisplayState(testUser))
+        runCurrent()
+
+        verify(nightDisplayListener).setCallback(callbackCaptor.capture())
+        val callback = callbackCaptor.value
+        assertThat(lastState!!.isActivated).isEqualTo(colorDisplayManager.isNightDisplayActivated)
+
+        callback.onActivated(true)
+        assertThat(lastState!!.isActivated).isTrue()
+
+        callback.onActivated(false)
+        assertThat(lastState!!.isActivated).isFalse()
+    }
 
     @Test
-    fun nightDisplayState_matchesController_initiallyTwilightAutoMode() =
-        scope.runTest {
-            whenever(colorDisplayManager.nightDisplayAutoMode)
-                .thenReturn(ColorDisplayManager.AUTO_MODE_TWILIGHT)
-            enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
+    fun nightDisplayState_matchesController_initiallyCustomAutoMode() = scope.runTest {
+        whenever(colorDisplayManager.nightDisplayAutoMode)
+            .thenReturn(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
+        enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
 
-            val lastState by collectLastValue(underTest.nightDisplayState(testUser))
-            runCurrent()
+        val lastState by collectLastValue(underTest.nightDisplayState(testUser))
+        runCurrent()
 
-            assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_TWILIGHT)
-        }
+        assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME)
+    }
+
+    @Test
+    fun nightDisplayState_matchesController_initiallyTwilightAutoMode() = scope.runTest {
+        whenever(colorDisplayManager.nightDisplayAutoMode)
+            .thenReturn(ColorDisplayManager.AUTO_MODE_TWILIGHT)
+        enrollInForcedNightDisplayAutoMode(INITIALLY_FORCE_AUTO_MODE, testUser)
+
+        val lastState by collectLastValue(underTest.nightDisplayState(testUser))
+        runCurrent()
+
+        assertThat(lastState!!.autoMode).isEqualTo(ColorDisplayManager.AUTO_MODE_TWILIGHT)
+    }
 
     /**
      * When the value of the raw auto mode is missing the call to nightDisplayState should not crash
@@ -172,7 +169,7 @@ class NightDisplayRepositoryTest : SysuiTestCase() {
             // only auto mode_available is set, and the raw auto_mode has nothing set
             globalSettings.putString(
                 Settings.Global.NIGHT_DISPLAY_FORCED_AUTO_MODE_AVAILABLE,
-                NIGHT_DISPLAY_FORCED_AUTO_MODE_AVAILABLE
+                NIGHT_DISPLAY_FORCED_AUTO_MODE_AVAILABLE,
             )
 
             val lastState by collectLastValue(underTest.nightDisplayState(testUser))
@@ -182,28 +179,52 @@ class NightDisplayRepositoryTest : SysuiTestCase() {
         }
 
     @Test
-    fun nightDisplayState_matchesForceAutoMode() =
-        scope.runTest {
-            enrollInForcedNightDisplayAutoMode(false, testUser)
-            val lastState by collectLastValue(underTest.nightDisplayState(testUser))
-            runCurrent()
+    fun nightDisplayState_matchesForceAutoMode() = scope.runTest {
+        enrollInForcedNightDisplayAutoMode(false, testUser)
+        val lastState by collectLastValue(underTest.nightDisplayState(testUser))
+        runCurrent()
 
-            assertThat(lastState!!.shouldForceAutoMode).isEqualTo(false)
+        assertThat(lastState!!.shouldForceAutoMode).isEqualTo(false)
 
-            enrollInForcedNightDisplayAutoMode(true, testUser)
-            assertThat(lastState!!.shouldForceAutoMode).isEqualTo(true)
-        }
+        enrollInForcedNightDisplayAutoMode(true, testUser)
+        assertThat(lastState!!.shouldForceAutoMode).isEqualTo(true)
+    }
+
+    @Test
+    fun nightDisplayState_whenUserIsNull_returnsDefaultState() = scope.runTest {
+        val nullUser = UserHandle.of(UserHandle.USER_NULL)
+        val lastState by collectLastValue(underTest.nightDisplayState(nullUser))
+        runCurrent()
+
+        assertThat(lastState).isEqualTo(NightDisplayState())
+    }
+
+    @Test
+    fun setNightDisplayActivated_whenUserIsNull_noOps() = scope.runTest {
+        val nullUser = UserHandle.of(UserHandle.USER_NULL)
+        // This should safely return and not crash/call the service (which would throw NPE on
+        // mock)
+        underTest.setNightDisplayActivated(true, nullUser)
+    }
+
+    @Test
+    fun setNightDisplayAutoMode_whenUserIsNull_noOps() = scope.runTest {
+        val nullUser = UserHandle.of(UserHandle.USER_NULL)
+        // This should safely return and not crash/call the service (which would throw NPE on
+        // mock)
+        underTest.setNightDisplayAutoMode(ColorDisplayManager.AUTO_MODE_CUSTOM_TIME, nullUser)
+    }
 
     private fun enrollInForcedNightDisplayAutoMode(enroll: Boolean, userHandle: UserHandle) {
         globalSettings.putString(
             Settings.Global.NIGHT_DISPLAY_FORCED_AUTO_MODE_AVAILABLE,
             if (enroll) NIGHT_DISPLAY_FORCED_AUTO_MODE_AVAILABLE
-            else NIGHT_DISPLAY_FORCED_AUTO_MODE_UNAVAILABLE
+            else NIGHT_DISPLAY_FORCED_AUTO_MODE_UNAVAILABLE,
         )
         secureSettings.putIntForUser(
             Settings.Secure.NIGHT_DISPLAY_AUTO_MODE,
             if (enroll) NIGHT_DISPLAY_AUTO_MODE_RAW_NOT_SET else NIGHT_DISPLAY_AUTO_MODE_RAW_SET,
-            userHandle.identifier
+            userHandle.identifier,
         )
     }
 

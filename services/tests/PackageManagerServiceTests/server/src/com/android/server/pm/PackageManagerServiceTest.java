@@ -23,21 +23,34 @@ import static com.android.compatibility.common.util.ShellUtils.runShellCommand;
 import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import static java.lang.reflect.Modifier.isFinal;
 import static java.lang.reflect.Modifier.isPublic;
 import static java.lang.reflect.Modifier.isStatic;
 
+import android.Manifest;
 import android.app.AppGlobals;
 import android.app.UiAutomation;
+import android.content.ComponentName;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageManager;
+import android.os.IBinder;
+import android.os.IPermissionController;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import android.os.ServiceManager;
+import android.os.SharedMemory;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.platform.test.annotations.Postsubmit;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
@@ -52,6 +65,7 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Assume;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -59,6 +73,7 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -78,6 +93,9 @@ public class PackageManagerServiceTest {
 
     private IPackageManager mIPackageManager;
     private UiAutomation mUiAutomation;
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     @Before
     public void setUp() throws Exception {
@@ -706,5 +724,137 @@ public class PackageManagerServiceTest {
         final int pccUid = Process.FIRST_PCC_UID;
         Assert.assertEquals(Process.INVALID_UID,
                             mIPackageManager.getAppUidForPrivateComputeCoreUid(pccUid));
+    }
+
+    private void setAndAssertEnabledState(int state) throws Exception {
+        mIPackageManager.setApplicationEnabledSetting(TEST_PKG_NAME,
+                state, 0, UserHandle.myUserId(), PACKAGE_NAME);
+        assertEquals(state, mIPackageManager.getApplicationEnabledSetting(TEST_PKG_NAME,
+                UserHandle.myUserId()));
+    }
+
+    @Test
+    public void testSetApplicationEnabledSetting_stateChangesAndNoOp() throws Exception {
+        final File testApk = new File(TEST_DATA_PATH, TEST_APP_APK);
+        runShellCommand("pm install " + testApk);
+        mUiAutomation.adoptShellPermissionIdentity(
+                Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE);
+
+        try {
+            // 1. Change state to DISABLED
+            setAndAssertEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+
+            // 2. Set state to DISABLED again (No-op fast path)
+            setAndAssertEnabledState(PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
+
+            // 3. Change state to ENABLED
+            setAndAssertEnabledState(PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+
+            // 4. Set state to ENABLED again (No-op fast path)
+            setAndAssertEnabledState(PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+        } finally {
+            runShellCommand("pm uninstall " + TEST_PKG_NAME);
+        }
+    }
+
+    @Test
+    public void testSetApplicationEnabledSetting_nonExistentPackage_throwsException() {
+        mUiAutomation.adoptShellPermissionIdentity(
+                android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE);
+
+        assertThrows(IllegalArgumentException.class, () -> {
+            mIPackageManager.setApplicationEnabledSetting("com.android.nonexistent.package",
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0,
+                    UserHandle.myUserId(), PACKAGE_NAME);
+        });
+    }
+
+    @Test
+    public void testSetComponentEnabledSetting_nonExistentComponent_throwsException() {
+        mUiAutomation.adoptShellPermissionIdentity(
+                android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE);
+
+        assertThrows(IllegalArgumentException.class, () -> {
+            mIPackageManager.setComponentEnabledSetting(
+                    new ComponentName("com.android.nonexistent.package", "NonExistentClass"),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0,
+                    UserHandle.myUserId(), PACKAGE_NAME);
+        });
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.os.binder.flags.Flags.FLAG_INVALIDATE_PERMISSION_CACHE_FIX)
+    public void testPermissionInvalidationCacheNative() throws Exception {
+        IBinder binder = ServiceManager.getService("permission");
+        IPermissionController pc = IPermissionController.Stub.asInterface(binder);
+        assertNotNull("IPermissionController must be registered", pc);
+
+        ParcelFileDescriptor pfd = pc.getPermissionInvalidationCacheFd();
+        assertNotNull("getPermissionInvalidationCacheFd should return a valid FD", pfd);
+
+        try (SharedMemory sharedMemory = SharedMemory.fromFileDescriptor(pfd)) {
+            assertNotNull(sharedMemory);
+            ByteBuffer buffer = sharedMemory.mapReadOnly();
+            // Read initial state
+            int initialVersion = buffer.getInt(0);
+
+            // Trigger invalidation by installing a test package
+            final File testApk = new File(TEST_DATA_PATH, TEST_APP_APK);
+            try {
+                runShellCommand("pm install " + testApk);
+
+                // Read next state
+                int newVersion = buffer.getInt(0);
+                assertTrue("The invalidation cache integer should increment on package install",
+                        newVersion > initialVersion);
+            } finally {
+                runShellCommand("pm uninstall " + TEST_PKG_NAME);
+            }
+        }
+    }
+
+    /**
+     * Verifies that calling {@link IPackageManager#isQualifiedRegisteredAppStore}
+     * without holding the
+     * {@link Manifest.permission#GET_REGISTERED_APP_STORE_INFO}
+     * permission throws a {@link SecurityException}.
+     */
+    @Test
+    public void testIsQualifiedRegisteredAppStore_withoutPermission_throwsSecurityException() {
+        assertThrows(SecurityException.class, () -> {
+            mIPackageManager.isQualifiedRegisteredAppStore(PACKAGE_NAME, UserHandle.myUserId());
+        });
+    }
+
+    /**
+     * Verifies that querying {@link IPackageManager#isQualifiedRegisteredAppStore} for an
+     * installed package
+     * that is not a registered app store candidate returns {@code false}.
+     */
+    @Test
+    @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testIsQualifiedRegisteredAppStore_installedPackageNotCandidate_returnsFalse()
+            throws Exception {
+        mUiAutomation.adoptShellPermissionIdentity(
+                Manifest.permission.GET_REGISTERED_APP_STORE_INFO);
+        boolean isQualified = mIPackageManager.isQualifiedRegisteredAppStore(
+                PACKAGE_NAME, UserHandle.myUserId());
+        assertFalse(isQualified);
+    }
+
+    /**
+     * Verifies that querying {@link IPackageManager#isQualifiedRegisteredAppStore} for a
+     * non-existent package name
+     * returns {@code false}.
+     */
+    @Test
+    @RequiresFlagsEnabled(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testIsQualifiedRegisteredAppStore_nonExistentPackage_returnsFalse()
+            throws Exception {
+        mUiAutomation.adoptShellPermissionIdentity(
+                Manifest.permission.GET_REGISTERED_APP_STORE_INFO);
+        boolean isQualified = mIPackageManager.isQualifiedRegisteredAppStore(
+                "com.android.nonexistent.package", UserHandle.myUserId());
+        assertFalse(isQualified);
     }
 }

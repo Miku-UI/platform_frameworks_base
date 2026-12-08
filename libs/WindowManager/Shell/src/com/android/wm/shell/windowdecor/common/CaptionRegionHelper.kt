@@ -23,6 +23,7 @@ import android.graphics.Region
 import android.view.InsetsBoundingRect
 import android.view.WindowInsets.Side.LEFT
 import android.view.WindowInsets.Side.RIGHT
+import android.view.WindowInsets.Side.TOP
 import com.android.wm.shell.windowdecor.caption.OccludingElement
 import com.android.wm.shell.windowdecor.extension.isRtl
 import com.android.wm.shell.windowdecor.extension.isTransparentCaptionBarAppearance
@@ -51,9 +52,10 @@ object CaptionRegionHelper {
             return null
         }
 
-        val taskPositionInParent = taskInfo.positionInParent
+        val taskBounds = taskInfo.configuration.windowConfiguration.bounds
+        val taskPositionInDisplay = Point(taskBounds.left, taskBounds.top)
         val captionBoundsInDisplay =
-            localCaptionBoundsToDisplay(localCaptionBounds, taskPositionInParent)
+            localCaptionBoundsToDisplay(localCaptionBounds, taskPositionInDisplay)
 
         val boundingRects = calculateBoundingRectsRegion(elements, context, captionBoundsInDisplay)
         val customizableRegion =
@@ -72,7 +74,7 @@ object CaptionRegionHelper {
                 set(captionBoundsInDisplay)
                 op(customizedRegion, Region.Op.DIFFERENCE)
                 // Return resulting region back to window coordinates.
-                translate(-taskPositionInParent.x, -taskPositionInParent.y)
+                translate(-taskPositionInDisplay.x, -taskPositionInDisplay.y)
             }
 
         boundingRects.recycle()
@@ -81,12 +83,16 @@ object CaptionRegionHelper {
         return touchableRegion
     }
 
+    /**
+     * Converts local caption bounds (relative to the task) to display-relative coordinates using
+     * the task's display-relative position.
+     */
     private fun localCaptionBoundsToDisplay(
         localCaptionBounds: Rect,
-        taskPositionInParent: Point,
+        taskPositionInDisplay: Point,
     ): Rect {
         return Rect(localCaptionBounds).apply {
-            offsetTo(taskPositionInParent.x, taskPositionInParent.y)
+            offset(taskPositionInDisplay.x, taskPositionInDisplay.y)
         }
     }
 
@@ -110,9 +116,10 @@ object CaptionRegionHelper {
             // empty.
             return Region.obtain()
         }
-        val taskPositionInParent = taskInfo.positionInParent
+        val taskBounds = taskInfo.configuration.windowConfiguration.bounds
+        val taskPositionInDisplay = Point(taskBounds.left, taskBounds.top)
         val captionBoundsInDisplay =
-            localCaptionBoundsToDisplay(localCaptionBounds, taskPositionInParent)
+            localCaptionBoundsToDisplay(localCaptionBounds, taskPositionInDisplay)
 
         val boundingRects =
             calculateBoundingRectsRegion(
@@ -221,26 +228,29 @@ object CaptionRegionHelper {
             OccludingElement.Alignment.START -> {
                 if (isRtl) {
                     Rect(
-                        captionRect.width() - element.width,
+                        captionRect.width() - element.size,
                         0,
                         captionRect.width(),
                         captionRect.height(),
                     )
                 } else {
-                    Rect(0, 0, element.width, captionRect.height())
+                    Rect(0, 0, element.size, captionRect.height())
                 }
             }
             OccludingElement.Alignment.END -> {
                 if (isRtl) {
-                    Rect(0, 0, element.width, captionRect.height())
+                    Rect(0, 0, element.size, captionRect.height())
                 } else {
                     Rect(
-                        captionRect.width() - element.width,
+                        captionRect.width() - element.size,
                         0,
                         captionRect.width(),
                         captionRect.height(),
                     )
                 }
+            }
+            OccludingElement.Alignment.TOP -> {
+                Rect(0, 0, captionRect.width(), element.size)
             }
         }
     }
@@ -250,14 +260,22 @@ object CaptionRegionHelper {
         captionRect: Rect,
         context: Context,
     ): InsetsBoundingRect {
-        val isRtl = context.isRtl
-        val isStart = element.alignment == OccludingElement.Alignment.START
-        return InsetsBoundingRect(
-            if (isRtl xor isStart) LEFT else RIGHT,
-            0,
-            0,
-            element.width,
-            captionRect.height(),
-        )
+        return when (element.alignment) {
+            OccludingElement.Alignment.START,
+            OccludingElement.Alignment.END -> {
+                val isRtl = context.isRtl
+                val isStart = element.alignment == OccludingElement.Alignment.START
+                InsetsBoundingRect(
+                    if (isRtl xor isStart) LEFT else RIGHT,
+                    0,
+                    0,
+                    element.size,
+                    captionRect.height(),
+                )
+            }
+            OccludingElement.Alignment.TOP -> {
+                InsetsBoundingRect(LEFT or RIGHT or TOP, 0, 0, 0, element.size)
+            }
+        }
     }
 }

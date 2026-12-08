@@ -17,9 +17,11 @@
 package com.android.systemui.biometrics.ui.viewmodel
 
 import android.content.applicationContext
+import com.android.keyguard.domain.interactor.keyguardKeyboardInteractor
 import com.android.systemui.biometrics.domain.interactor.promptCredentialInteractor
 import com.android.systemui.biometrics.domain.interactor.promptSelectorInteractor
 import com.android.systemui.biometrics.ui.biometricPromptLogoProvider
+import com.android.systemui.common.ui.data.repository.configurationRepository
 import com.android.systemui.display.domain.interactor.displayStateInteractor
 import com.android.systemui.haptics.msdl.msdlPlayer
 import com.android.systemui.kosmos.Kosmos
@@ -37,6 +39,8 @@ val Kosmos.credentialViewModelFactory by Fixture {
                 msdlPlayer,
                 displayStateInteractor,
                 biometricPromptLogoProvider,
+                configurationRepository,
+                keyguardKeyboardInteractor,
             )
     }
 }

@@ -21,12 +21,13 @@ import static android.view.DisplayAdjustments.DEFAULT_DISPLAY_ADJUSTMENTS;
 import static android.view.WindowManagerPolicyConstants.FLAG_PASS_TO_USER;
 
 import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_AUTOCLICK;
-import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER;
+import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION;
 import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_FILTER_KEY_EVENTS;
+import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_GAMEPAD_MOUSE;
 import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_INJECT_MOTION_EVENTS;
 import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_MAGNIFICATION_SINGLE_FINGER_TRIPLE_TAP;
 import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_TOUCH_EXPLORATION;
-import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER;
+import static com.android.server.accessibility.AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -54,12 +55,17 @@ import android.annotation.Nullable;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.hardware.display.DisplayManagerGlobal;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
 import android.hardware.input.IInputManager;
+import android.hardware.input.IVirtualMouse;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManagerGlobal;
 import android.os.Handler;
+import android.os.IBinder;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.test.TestLooper;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -85,6 +91,7 @@ import com.android.server.accessibility.magnification.MagnificationKeyHandler;
 import com.android.server.accessibility.magnification.MagnificationProcessor;
 import com.android.server.accessibility.magnification.WindowMagnificationGestureHandler;
 import com.android.server.input.InputManagerInternal;
+import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
 import org.junit.After;
@@ -116,8 +123,8 @@ public class AccessibilityInputFilterTest {
     private final ArrayList<Display> mDisplayList = new ArrayList<>();
     private final int mFeatures = FLAG_FEATURE_AUTOCLICK
             | FLAG_FEATURE_TOUCH_EXPLORATION
-            | FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER
-            | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER
+            | FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION
+            | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION
             | FLAG_FEATURE_INJECT_MOTION_EVENTS
             | FLAG_FEATURE_FILTER_KEY_EVENTS;
 
@@ -138,6 +145,8 @@ public class AccessibilityInputFilterTest {
     private IInputManager mMockInputManager;
     @Mock
     private InputManagerInternal mMockInputManagerInternal;
+    @Mock
+    private UserManagerInternal mMockUserManagerInternal;
     private InputManagerGlobal.TestSession mInputManagerGlobalSession;
     private AccessibilityManagerService mAms;
     private AccessibilityInputFilter mA11yInputFilter;
@@ -179,7 +188,7 @@ public class AccessibilityInputFilterTest {
     }
 
     @Before
-    public void setUp() {
+    public void setUp() throws RemoteException {
         MockitoAnnotations.initMocks(this);
         Context context = Mockito.spy(new ContextWrapper(InstrumentationRegistry.getContext()));
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
@@ -188,9 +197,28 @@ public class AccessibilityInputFilterTest {
         LocalServices.removeServiceForTest(InputManagerInternal.class);
         LocalServices.addService(
                 InputManagerInternal.class, mMockInputManagerInternal);
+        LocalServices.removeServiceForTest(UserManagerInternal.class);
+        LocalServices.addService(
+                UserManagerInternal.class, mMockUserManagerInternal);
         when(mMockWindowManagerService.getAccessibilityController()).thenReturn(
                 mMockA11yController);
         when(mMockA11yController.isAccessibilityTracingEnabled()).thenReturn(false);
+        when(mMockInputManager.createVirtualMouse(
+                any(IBinder.class), any(BaseVirtualInputDeviceConfig.class)))
+                .thenReturn(mock(IVirtualMouse.class));
+        when(mMockInputManager.getInputDeviceIds()).thenReturn(new int[0]);
+        InputDevice testGamepad = new InputDevice.Builder()
+                .setId(1)
+                .setName("Test Gamepad")
+                .setDescriptor("test_descriptor")
+                .setSources(InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)
+                .build();
+        try {
+            when(mMockInputManager.getInputDevice(anyInt())).thenReturn(testGamepad);
+            when(mMockInputManager.getInputDeviceIds()).thenReturn(new int[0]);
+        } catch (RemoteException e) {
+            throw new RuntimeException(e);
+        }
         mInputManagerGlobalSession = InputManagerGlobal.createTestSession(mMockInputManager);
         InputManager inputManager = new InputManager(context);
         when(context.getSystemService(eq(Context.INPUT_SERVICE))).thenReturn(inputManager);
@@ -208,9 +236,18 @@ public class AccessibilityInputFilterTest {
 
     @After
     public void tearDown() {
-        mA11yInputFilter.onUninstalled();
-        mInputManagerGlobalSession.close();
-        mAms.unregisterObservers();
+        if (mA11yInputFilter != null) {
+            mA11yInputFilter.onUninstalled();
+        }
+        if (mInputManagerGlobalSession != null) {
+            mInputManagerGlobalSession.close();
+        }
+        LocalServices.removeServiceForTest(WindowManagerInternal.class);
+        LocalServices.removeServiceForTest(InputManagerInternal.class);
+        LocalServices.removeServiceForTest(UserManagerInternal.class);
+        if (mAms != null) {
+            mAms.unregisterObservers();
+        }
     }
 
     @Test
@@ -299,6 +336,15 @@ public class AccessibilityInputFilterTest {
         }
     }
 
+    @Test
+    @EnableFlags(com.android.input.flags.Flags.FLAG_ENABLE_GAMEPAD_MOUSE)
+    public void testEventHandler_withGamepadMouse_instantiatesGamepadMouseInterceptor() {
+        setDisplayCount(1);
+        mA11yInputFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_GAMEPAD_MOUSE);
+
+        assertThat(mEventHandler.get(DEFAULT_DISPLAY))
+                .isInstanceOf(GamepadMouseInterceptor.class);
+    }
     @Test
     public void testInputEvent_shouldDispatchToCorrespondingEventHandlers() {
         setDisplayCount(2);
@@ -436,43 +482,43 @@ public class AccessibilityInputFilterTest {
     }
 
     @Test
-    public void testChangeMagnificationModeToWindow_expectedMagnificationGestureHandler() {
+    public void testChangeMagnificationModeToWindow_allFeatures() {
         doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN).when(
                 mAms).getMagnificationMode(DEFAULT_DISPLAY);
         mA11yInputFilter.setUserAndEnabledFeatures(0, mFeatures);
-        doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW).when(
-                mAms).getMagnificationMode(DEFAULT_DISPLAY);
         EventStreamTransformation nextEventStream = getMagnificationGestureHandlerFromEventHandler(
                 DEFAULT_DISPLAY).getNext();
 
+        doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW).when(
+                mAms).getMagnificationMode(DEFAULT_DISPLAY);
         mA11yInputFilter.refreshMagnificationMode(mDisplayList.get(DEFAULT_DISPLAY));
 
         MagnificationGestureHandler handler =
                 getMagnificationGestureHandlerFromEventHandler(DEFAULT_DISPLAY);
-        assertNotNull(handler);
-        assertEquals(WindowMagnificationGestureHandler.class, handler.getClass());
-        assertEquals(nextEventStream.getClass(), handler.getNext().getClass());
+        assertThat(handler).isNotNull();
+        assertThat(handler).isInstanceOf(WindowMagnificationGestureHandler.class);
+        assertThat(handler.getNext().getClass()).isEqualTo(nextEventStream.getClass());
     }
 
-    @Test public void
-    testChangeMagnificationModeToWindow_magnifierFeature_expectedMagnificationGestureHandler() {
+    @Test
+    public void testChangeMagnificationModeToWindow_minimalFeatures() {
         doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN).when(
                 mAms).getMagnificationMode(DEFAULT_DISPLAY);
-        final int feature = FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER
-                | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER | FLAG_FEATURE_TOUCH_EXPLORATION;
+        final int feature = FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION
+                | FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION | FLAG_FEATURE_TOUCH_EXPLORATION;
         mA11yInputFilter.setUserAndEnabledFeatures(0, feature);
-        doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW).when(
-                mAms).getMagnificationMode(DEFAULT_DISPLAY);
         EventStreamTransformation nextEventStream = getMagnificationGestureHandlerFromEventHandler(
                 DEFAULT_DISPLAY).getNext();
 
+        doReturn(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW).when(
+                mAms).getMagnificationMode(DEFAULT_DISPLAY);
         mA11yInputFilter.refreshMagnificationMode(mDisplayList.get(DEFAULT_DISPLAY));
 
         MagnificationGestureHandler handler =
                 getMagnificationGestureHandlerFromEventHandler(DEFAULT_DISPLAY);
-        assertNotNull(handler);
-        assertEquals(WindowMagnificationGestureHandler.class, handler.getClass());
-        assertEquals(nextEventStream.getClass(), handler.getNext().getClass());
+        assertThat(handler).isNotNull();
+        assertThat(handler).isInstanceOf(WindowMagnificationGestureHandler.class);
+        assertThat(handler.getNext().getClass()).isEqualTo(nextEventStream.getClass());
     }
 
     @Test
@@ -544,43 +590,8 @@ public class AccessibilityInputFilterTest {
                 .registerAccessibilityPointerMotionFilter(any());
     }
 
-    @Test
-    public void testMotionEvents_midGestureFeatureEnable_shouldPassOrphanedUpToSuper() {
-        mA11yInputFilter = spy(
-                new AccessibilityInputFilter(InstrumentationRegistry.getContext(), mAms,
-                        mEventHandler, mMagnificationGestureHandler,
-                        new Handler(mTestLooper.getLooper())));
-        doNothing().when(mA11yInputFilter).sendInputEvent(any(), anyInt());
-        mA11yInputFilter.onInstalled();
-        mA11yInputFilter.setUserAndEnabledFeatures(0, 0);
-
-        // 1. send down event
-        long downTime = SystemClock.uptimeMillis();
-        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 100,
-                100, 0);
-        downEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        downEvent.setDisplayId(DEFAULT_DISPLAY);
-        mA11yInputFilter.onInputEvent(downEvent, FLAG_PASS_TO_USER);
-
-        // 2. request feature change
-        mA11yInputFilter.setUserAndEnabledFeatures(0, mFeatures);
-
-        // 3. send up event
-        long eventTime = SystemClock.uptimeMillis();
-        MotionEvent upEvent = MotionEvent.obtain(downTime, eventTime, MotionEvent.ACTION_UP, 100,
-                100, 0);
-        upEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        upEvent.setDisplayId(DEFAULT_DISPLAY);
-        mA11yInputFilter.onInputEvent(upEvent, FLAG_PASS_TO_USER);
-
-        verify(mA11yInputFilter).sendInputEvent(eq(upEvent), eq(FLAG_PASS_TO_USER));
-
-        downEvent.recycle();
-        upEvent.recycle();
-    }
 
     @Test
-    @EnableFlags(Flags.FLAG_SEND_A11Y_ACTION_CANCEL_ON_RESET)
     public void testDisableFeatures_withActiveTouch_injectsCancelEvent() {
         // Enable Touch Exploration to track events. Spy on filter to intercept output.
         AccessibilityInputFilter spyFilter = spy(mA11yInputFilter);
@@ -616,7 +627,6 @@ public class AccessibilityInputFilterTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_SEND_A11Y_ACTION_CANCEL_ON_RESET)
     public void testDoubleTap_shouldNotClearEventsOnSecondActionDown() {
         mA11yInputFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_TOUCH_EXPLORATION);
         EventStreamTransformation mockHandler = mock(EventStreamTransformation.class);
@@ -636,7 +646,6 @@ public class AccessibilityInputFilterTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_SEND_A11Y_ACTION_CANCEL_ON_RESET)
     public void testTripleTap_doesNotResetGestureHandler() {
         // This test simulates the specific failure mode where the filter was resetting
         // the gesture handler in the middle of a multi-tap gesture.
@@ -727,5 +736,105 @@ public class AccessibilityInputFilterTest {
             next = next.getNext();
         }
         return null;
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_ORPHANED_EVENTS_BYPASSING_FILTER)
+    public void testStrippedFlagPassToUser_withActiveTouch_doesNotBypassFilter() {
+        AccessibilityInputFilter spyFilter = spy(mA11yInputFilter);
+        doNothing().when(spyFilter).sendInputEvent(any(), anyInt());
+        spyFilter.onInstalled();
+        spyFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_TOUCH_EXPLORATION);
+
+        long downTime = SystemClock.uptimeMillis();
+        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime,
+                MotionEvent.ACTION_DOWN, 100, 100, 0);
+        downEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        downEvent.setDisplayId(DEFAULT_DISPLAY);
+        spyFilter.onInputEvent(downEvent, FLAG_PASS_TO_USER);
+
+        // Verify that down event was consumed by TouchExplorer (not sent to user)
+        verify(spyFilter, never()).sendInputEvent(downEvent, FLAG_PASS_TO_USER);
+
+        // Send ACTION_MOVE with policyFlags = 0 (FLAG_PASS_TO_USER stripped)
+        MotionEvent moveEvent = MotionEvent.obtain(downTime, downTime + 10,
+                MotionEvent.ACTION_MOVE, 100, 100, 0);
+        moveEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        moveEvent.setDisplayId(DEFAULT_DISPLAY);
+        spyFilter.onInputEvent(moveEvent, 0);
+
+        // Verify that move event did NOT bypass the filter
+        verify(spyFilter, never()).sendInputEvent(moveEvent, 0);
+
+        downEvent.recycle();
+        moveEvent.recycle();
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FIX_ORPHANED_EVENTS_BYPASSING_FILTER)
+    public void testStrippedFlagPassToUser_withActiveTouch_bypassesFilter_whenFlagDisabled() {
+        AccessibilityInputFilter spyFilter = spy(mA11yInputFilter);
+        doNothing().when(spyFilter).sendInputEvent(any(), anyInt());
+        spyFilter.onInstalled();
+        spyFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_TOUCH_EXPLORATION);
+
+        long downTime = SystemClock.uptimeMillis();
+        MotionEvent downEvent = MotionEvent.obtain(downTime, downTime,
+                MotionEvent.ACTION_DOWN, 100, 100, 0);
+        downEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        downEvent.setDisplayId(DEFAULT_DISPLAY);
+        spyFilter.onInputEvent(downEvent, FLAG_PASS_TO_USER);
+
+        MotionEvent moveEvent = MotionEvent.obtain(downTime, downTime + 10,
+                MotionEvent.ACTION_MOVE, 100, 100, 0);
+        moveEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        moveEvent.setDisplayId(DEFAULT_DISPLAY);
+        spyFilter.onInputEvent(moveEvent, 0);
+
+        // Verify that move event BYPASSED the filter
+        verify(spyFilter).sendInputEvent(moveEvent, 0);
+
+        downEvent.recycle();
+        moveEvent.recycle();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_KEY_EVENT_STREAM_USE_DEFAULT_DISPLAY_ID)
+    public void testOnInputEvent_keyEventOnSecondaryDisplay_withFlagEnabled_usesDefaultDisplay() {
+        AccessibilityInputFilter spyFilter = spy(mA11yInputFilter);
+        doNothing().when(spyFilter).sendInputEvent(any(), anyInt());
+        spyFilter.onInstalled();
+        spyFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_FILTER_KEY_EVENTS);
+        EventStreamTransformation mockHandler = mock(EventStreamTransformation.class);
+        mEventHandler.put(DEFAULT_DISPLAY, mockHandler);
+
+        final KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0);
+        event.setDisplayId(SECOND_DISPLAY);
+        event.setSource(InputDevice.SOURCE_KEYBOARD);
+        spyFilter.onInputEvent(event, FLAG_PASS_TO_USER);
+
+        // Event should be routed to DEFAULT_DISPLAY handler, not immediately passed on
+        verify(mockHandler).onKeyEvent(eq(event), eq(FLAG_PASS_TO_USER));
+        verify(spyFilter, never()).sendInputEvent(any(), anyInt());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_KEY_EVENT_STREAM_USE_DEFAULT_DISPLAY_ID)
+    public void testOnInputEvent_keyEventOnSecondaryDisplay_withFlagDisabled_bypassesFilter() {
+        AccessibilityInputFilter spyFilter = spy(mA11yInputFilter);
+        doNothing().when(spyFilter).sendInputEvent(any(), anyInt());
+        spyFilter.onInstalled();
+        spyFilter.setUserAndEnabledFeatures(0, FLAG_FEATURE_FILTER_KEY_EVENTS);
+        EventStreamTransformation mockHandler = mock(EventStreamTransformation.class);
+        mEventHandler.put(DEFAULT_DISPLAY, mockHandler);
+
+        final KeyEvent event = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0, 0);
+        event.setDisplayId(SECOND_DISPLAY);
+        event.setSource(InputDevice.SOURCE_KEYBOARD);
+        spyFilter.onInputEvent(event, FLAG_PASS_TO_USER);
+
+        // Event should bypass the handler DEFAULT_DISPLAY and immediately pass to user
+        verify(mockHandler, never()).onKeyEvent(any(), anyInt());
+        verify(spyFilter).sendInputEvent(eq(event), eq(FLAG_PASS_TO_USER));
     }
 }

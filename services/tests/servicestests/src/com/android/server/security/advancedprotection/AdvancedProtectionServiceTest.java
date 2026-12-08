@@ -44,6 +44,7 @@ import android.security.advancedprotection.AdvancedProtectionFeature;
 import android.security.advancedprotection.AdvancedProtectionFeature.ProvisioningMode;
 import android.security.advancedprotection.AdvancedProtectionManager;
 import android.security.advancedprotection.AdvancedProtectionManager.FeatureId;
+import android.security.advancedprotection.AdvancedProtectionProtoEnums;
 import android.security.advancedprotection.IAdvancedProtectionCallback;
 import android.security.advancedprotection.IAdvancedProtectionFeatureCallback;
 
@@ -97,6 +98,7 @@ public class AdvancedProtectionServiceTest {
         mPermissionEnforcer = new FakePermissionEnforcer();
         mPermissionEnforcer.grant(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
         mPermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
         Mockito.when(mUserManager.getUserInfo(ArgumentMatchers.anyInt()))
                 .thenReturn(new UserInfo(0, "user", UserInfo.FLAG_ADMIN));
     }
@@ -141,7 +143,8 @@ public class AdvancedProtectionServiceTest {
     @EnableFlags(Flags.FLAG_AAPM_API_V2)
     @Test
     public void testEnableProtection_withFeatures_canBeForcedEnabled() throws IOException {
-        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on test device.
+        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on test
+        // device.
         mockSystemConfigWithFeatures();
         AdvancedProtectionHook hook = createHook(/* isAvailable */ false, null);
         AdvancedProtectionProvider provider = createProvider();
@@ -167,7 +170,8 @@ public class AdvancedProtectionServiceTest {
     @EnableFlags(Flags.FLAG_AAPM_API_V2)
     @Test
     public void testEnableProtection_withFeatures_canBeForcedDisabled() throws IOException {
-        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on test device.
+        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on test
+        // device.
         mockSystemConfigWithFeatures(HOOK_NAME, PROVIDER_NAME);
         AdvancedProtectionHook hook = createHook(/* isAvailable */ true, null);
         AdvancedProtectionProvider provider = createProvider();
@@ -459,7 +463,8 @@ public class AdvancedProtectionServiceTest {
     @EnableFlags(Flags.FLAG_AAPM_API_V2)
     @Test
     public void testGetFeatures_featuresNotAvailableInHookAndConfig() throws IOException {
-        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on device.
+        // TODO: Fix issue where if a config is not mocked, it does not pull the actual file on
+        // device.
         mockSystemConfigWithFeatures();
         AdvancedProtectionHook hook =
                 createHook(/* isAvailable */ false, /* callbackCaptor */ null);
@@ -504,6 +509,10 @@ public class AdvancedProtectionServiceTest {
             new Object[] {
                 AdvancedProtectionManager.FEATURE_ID_ENABLE_MTE,
                 AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_DEFAULT
+            },
+            new Object[] {
+                AdvancedProtectionManager.FEATURE_ID_DISALLOW_DEBUGGING_FEATURES,
+                AdvancedProtectionFeature.PROVISIONING_MODE_DEPROVISIONED_BY_DEFAULT
             }
         };
     }
@@ -692,6 +701,40 @@ public class AdvancedProtectionServiceTest {
                 features, HOOK_ID, AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_ADB);
     }
 
+    @EnableFlags({Flags.FLAG_AAPM_API_V2, Flags.FLAG_AAPM_ENTERPRISE_INTEGRATION})
+    @Test
+    public void testSetAdbProvisioned_disallowStateChangeViaAdb_throwsException() {
+        AdvancedProtectionService service = createService(null, null);
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        service.setAdbProvisioned(
+                                AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB,
+                                true));
+    }
+
+    @EnableFlags({Flags.FLAG_AAPM_API_V2, Flags.FLAG_AAPM_ENTERPRISE_INTEGRATION})
+    @Test
+    public void testSetAdbProvisioned_disallowStateChangeViaAdb_false_throwsException() {
+        AdvancedProtectionService service = createService(null, null);
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        service.setAdbProvisioned(
+                                AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB,
+                                false));
+    }
+
+    @EnableFlags(Flags.FLAG_AAPM_API_V2)
+    @DisableFlags(Flags.FLAG_AAPM_ENTERPRISE_INTEGRATION)
+    @Test
+    public void testSetAdbProvisioned_disallowStateChangeViaAdb_flagDisabled_doesNotThrow() {
+        AdvancedProtectionService service = createService(null, null);
+        // Should not throw
+        service.setAdbProvisioned(
+                AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB, true);
+    }
+
     @EnableFlags(Flags.FLAG_AAPM_API_V2)
     @Test
     public void testAdbProvisioning_deprovisioned() {
@@ -792,6 +835,81 @@ public class AdvancedProtectionServiceTest {
                 () ->
                         service.updateAdvancedProtectionFeaturesProvisioning(
                                 new int[] {PROVIDER_ID}, new int[] {HOOK_ID}));
+    }
+
+    @EnableFlags({
+        Flags.FLAG_AAPM_API_V2,
+        Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2
+    })
+    @Test
+    public void testGetAdvancedProtectionFeatures_withoutPermission() {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.revoke(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        assertThrows(
+                SecurityException.class,
+                () -> service.getAdvancedProtectionFeatures(new int[] {PROVIDER_ID}));
+    }
+
+    @EnableFlags({
+        Flags.FLAG_AAPM_API_V2,
+        Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2
+    })
+    @Test
+    public void testGetAdvancedProtectionFeatures_withQueryPermission() {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        service.getAdvancedProtectionFeatures(new int[] {PROVIDER_ID});
+    }
+
+    @EnableFlags({
+        Flags.FLAG_AAPM_API_V2,
+        Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2
+    })
+    @Test
+    public void testRegisterAdvancedProtectionFeatureCallback_withoutPermission() {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.revoke(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        service.registerAdvancedProtectionFeatureCallback(
+                                new int[] {PROVIDER_ID},
+                                mock(IAdvancedProtectionFeatureCallback.class)));
+    }
+
+    @EnableFlags({
+        Flags.FLAG_AAPM_API_V2,
+        Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2
+    })
+    @Test
+    public void testRegisterAdvancedProtectionFeatureCallback_withQueryPermission()
+            throws RemoteException {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        service.registerAdvancedProtectionFeatureCallback(
+                new int[] {PROVIDER_ID}, mock(IAdvancedProtectionFeatureCallback.class));
+    }
+
+    @EnableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
+    @Test
+    public void testLogDialogShown_withoutPermission() {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.revoke(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        assertThrows(SecurityException.class, () -> service.logDialogShown(PROVIDER_ID, 0, false));
+    }
+
+    @EnableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN_V2)
+    @Test
+    public void testLogDialogShown_withQueryPermission() {
+        AdvancedProtectionService service = createService(null, null);
+        mPermissionEnforcer.revoke(Manifest.permission.MANAGE_ADVANCED_PROTECTION_MODE);
+        mPermissionEnforcer.grant(Manifest.permission.QUERY_ADVANCED_PROTECTION_FEATURES);
+        service.logDialogShown(PROVIDER_ID, 0, false);
     }
 
     private void assertContainsInAnyOrder(
@@ -900,8 +1018,7 @@ public class AdvancedProtectionServiceTest {
     }
 
     private AdvancedProtectionService createService(
-            AdvancedProtectionHook hook,
-            AdvancedProtectionProvider provider) {
+            AdvancedProtectionHook hook, AdvancedProtectionProvider provider) {
         return new AdvancedProtectionService(
                 mContext,
                 createAdvancedProtectionStore(),
@@ -929,92 +1046,6 @@ public class AdvancedProtectionServiceTest {
     }
 
     private AdvancedProtectionStore createAdvancedProtectionStore() {
-        return new AdvancedProtectionStore(mContext) {
-            private boolean mAdvancedProtectionModeEnabled = false;
-            private boolean mUsbDataProtectionEnabled = false;
-            private Map<Integer, Boolean> mFeatureIdToAdminProvisioned = new HashMap<>();
-            private Map<Integer, Boolean> mFeatureIdToAdbProvisioned = new HashMap<>();
-
-            @Override
-            void saveAdvancedProtectionModeEnabled(boolean enabled) {
-                mAdvancedProtectionModeEnabled = enabled;
-            }
-
-            @Override
-            boolean retrieveAdvancedProtectionModeEnabled() {
-                return mAdvancedProtectionModeEnabled;
-            }
-
-            @Override
-            void saveUsbDataProtectionEnabled(boolean enabled) {
-                mUsbDataProtectionEnabled = enabled;
-            }
-
-            @Override
-            boolean retrieveUsbDataProtectionEnabled() {
-                return mUsbDataProtectionEnabled;
-            }
-
-            @Override
-            void saveFeatureAdminProvisioned(@FeatureId int featureId, boolean isProvisioned) {
-                mFeatureIdToAdminProvisioned.put(featureId, isProvisioned);
-            }
-
-            @Override
-            Boolean retrieveFeatureAdminProvisioned(@FeatureId int featureId) {
-                return mFeatureIdToAdminProvisioned.get(featureId);
-            }
-
-            @Override
-            void saveFeatureAdbProvisioned(@FeatureId int featureId, boolean isProvisioned) {
-                mFeatureIdToAdbProvisioned.put(featureId, isProvisioned);
-            }
-
-            @Override
-            Boolean retrieveFeatureAdbProvisioned(@FeatureId int featureId) {
-                return mFeatureIdToAdbProvisioned.get(featureId);
-            }
-
-            @Override
-            void removeFeatureAdbProvisioning(@FeatureId int featureId) {
-                mFeatureIdToAdbProvisioned.remove(featureId);
-            }
-
-            @Override
-            void saveEnabledChangeTime(long value) {
-                // Do nothing
-            }
-
-            @Override
-            long retrieveEnabledChangeTime() {
-                return 0;
-            }
-
-            @Override
-            void saveDialogShown(
-                    int featureId, int type, boolean learnMoreClicked, int hoursSinceEnabled) {
-                // Do nothing
-            }
-
-            @Override
-            int retrieveLastDialogFeatureId() {
-                return -1;
-            }
-
-            @Override
-            int retrieveLastDialogType() {
-                return -1;
-            }
-
-            @Override
-            boolean retrieveLastDialogLearnMoreClicked() {
-                return false;
-            }
-
-            @Override
-            int retrieveLastDialogHoursSinceEnabled() {
-                return -1;
-            }
-        };
+        return new FakeAdvancedProtectionStore(mContext);
     }
 }

@@ -18,9 +18,13 @@ package com.android.server.wm;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_APP_LOCK;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.AppLockInternal;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.ArraySet;
@@ -39,9 +43,8 @@ import java.util.Set;
 /**
  * Manages the App Lock feature within {@link ActivityTaskManagerService} and
  * {@link WindowManagerService}.
- *
- * @hide
  */
+@Hide
 final class AppLockController {
 
     private static final String TAG = "AppLockController";
@@ -166,6 +169,20 @@ final class AppLockController {
                         packageName, userId);
                 getRecentTasks().onPackageAppLockEnabledChanged(packageName, userId,
                         /* enabled= */ false);
+
+                synchronized (mWmService.mGlobalLock) {
+                    // Only remove snapshots if WindowManager currently thinks the package is locked
+                    // by App Lock. Due to asynchronous updates from AppLockInternal, it's possible
+                    // for onPackageAppLockDisabled to be called while the package is still
+                    // internally marked as locked.
+                    if (!isPackageLockedByAppLockLocked(packageName, userId)) {
+                        ProtoLog.d(WM_DEBUG_APP_LOCK, "onPackageAppLockDisabled: package %s is not "
+                                + "locked by App Lock, not clearing overlay snapshots",
+                                packageName);
+                        return;
+                    }
+                    mAppLockOverlayController.clearAppLockOverlaySnapshots(packageName, userId);
+                }
             } finally {
                 Trace.endSection();
             }
@@ -240,6 +257,17 @@ final class AppLockController {
     }
 
     /**
+     * Registers the given task with the {@link AppLockOverlayController}. Refer to
+     * {@link AppLockOverlayController#registerTask(Task)} for documentation.
+     */
+    @GuardedBy("mWmService.mGlobalLock")
+    void registerTask(@NonNull Task task) {
+        Objects.requireNonNull(task);
+
+        mAppLockOverlayController.registerTask(task);
+    }
+
+    /**
      * Returns {@code true} if the given activity is currently in a locked state by App Lock.
      * Refer to {@link AppLockOverlayController#isActivityLockedByAppLock(ActivityRecord)}
      * for documentation.
@@ -287,5 +315,29 @@ final class AppLockController {
         } finally {
             Trace.endSection();
         }
+    }
+
+    @GuardedBy("mWmService.mGlobalLock")
+    @ActivityTaskManagerInternal.AppLockTaskVisibility
+    int getAppLockTaskVisibilityState(@NonNull String packageName, int userId) {
+        Trace.beginSection(TAG + ".getAppLockTaskVisibilityState");
+        try {
+            return mAppLockOverlayController.getAppLockTaskVisibilityState(packageName, userId);
+        } finally {
+            Trace.endSection();
+        }
+    }
+
+    /**
+     * Determines whether an activity is permitted to bypass App Lock authentication.
+     *
+     * @see AppLockOverlayController#isActivityPermittedToBypassAppLock
+     */
+    @GuardedBy("mWmService.mGlobalLock")
+    boolean isActivityPermittedToBypassAppLock(@Nullable Intent intent,
+            @Nullable ActivityInfo aInfo, @Nullable String resolvedType, int userId,
+            int displayId) {
+        return mAppLockOverlayController.isActivityPermittedToBypassAppLock(
+                intent, aInfo, resolvedType, userId, displayId);
     }
 }

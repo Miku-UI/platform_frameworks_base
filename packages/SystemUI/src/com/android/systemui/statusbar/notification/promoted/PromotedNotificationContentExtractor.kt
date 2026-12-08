@@ -25,38 +25,42 @@ import android.app.Notification.EXTRA_PROGRESS_INDETERMINATE
 import android.app.Notification.EXTRA_PROGRESS_MAX
 import android.app.Notification.MetricStyle
 import android.app.Notification.ProgressStyle
+import android.app.Notification.ResolvedBasicCompactContent
+import android.app.Notification.ResolvedCompactIcon
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import android.service.notification.StatusBarNotification
 import android.view.LayoutInflater
 import androidx.compose.ui.util.trace
 import com.android.internal.R
+import com.android.systemui.Flags
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.notifications.content.chronometerCountDown
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.notifications.content.icon.AppIconProvider
-import com.android.systemui.notifications.content.preferSmallIcon
-import com.android.systemui.notifications.content.subText
-import com.android.systemui.notifications.content.text
-import com.android.systemui.notifications.content.title
-import com.android.systemui.notifications.content.verificationIcon
-import com.android.systemui.notifications.content.verificationText
+import com.android.systemui.notifications.content.icon.NotificationIconStyleProvider
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.NotifIcon
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.OldProgress
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.Style
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.When
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModels
+import com.android.systemui.notifications.shared.ImageModel
+import com.android.systemui.notifications.shared.ImageModelProvider
+import com.android.systemui.notifications.shared.ImageModelProvider.ImageSizeClass.MediumSquare
+import com.android.systemui.notifications.shared.ImageModelProvider.ImageSizeClass.SmallSquare
+import com.android.systemui.notifications.shared.extractMetrics
+import com.android.systemui.notifications.util.extensions.chronometerCountDown
+import com.android.systemui.notifications.util.extensions.preferSmallIcon
+import com.android.systemui.notifications.util.extensions.subText
+import com.android.systemui.notifications.util.extensions.text
+import com.android.systemui.notifications.util.extensions.title
+import com.android.systemui.notifications.util.extensions.verificationIcon
+import com.android.systemui.notifications.util.extensions.verificationText
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.REDACTION_TYPE_NONE
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.NotifIcon
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.OldProgress
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.Style
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.When
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModels
-import com.android.systemui.statusbar.notification.row.icon.NotificationIconStyleProvider
-import com.android.systemui.statusbar.notification.row.shared.ImageModel
-import com.android.systemui.statusbar.notification.row.shared.ImageModelProvider
-import com.android.systemui.statusbar.notification.row.shared.ImageModelProvider.ImageSizeClass.MediumSquare
-import com.android.systemui.statusbar.notification.row.shared.ImageModelProvider.ImageSizeClass.SmallSquare
 import com.android.systemui.statusbar.notification.row.shared.SkeletonImageTransform
-import com.android.systemui.statusbar.notification.shared.NotificationChipFromCompactContent
-import com.android.systemui.statusbar.notification.shared.extractMetrics
 import com.android.systemui.util.time.SystemClock
 import javax.inject.Inject
 
@@ -127,6 +131,7 @@ constructor(
                         publicNotification = publicNotification,
                         imageModelProvider = imageModelProvider,
                         systemUiContext = systemUiContext,
+                        packageContext = packageContext,
                     )
                 }
                     ?: createDefaultPublicVersion(
@@ -149,6 +154,7 @@ constructor(
         publicBuilder: PromotedNotificationContentModel.Builder,
     ) {
         publicBuilder.preferSmallIcon = privateModel.preferSmallIcon
+        publicBuilder.chipAppIcon = privateModel.chipAppIcon
         publicBuilder.skeletonNotifIcon = privateModel.skeletonNotifIcon
         publicBuilder.iconLevel = privateModel.iconLevel
         publicBuilder.appName = privateModel.appName
@@ -166,6 +172,12 @@ constructor(
             .also {
                 it.style =
                     if (privateModel.style == Style.Ineligible) Style.Ineligible else Style.Base
+                it.compactContent =
+                    ResolvedBasicCompactContent(
+                        (privateModel.compactContent as ResolvedBasicCompactContent).icon,
+                        /* text= */ null,
+                        /* semanticStyle= */ Notification.SEMANTIC_STYLE_UNSPECIFIED,
+                    )
                 copyNonSensitiveFields(privateModel, it)
                 inflateNotificationView(it, systemUiContext)
             }
@@ -176,6 +188,7 @@ constructor(
         publicNotification: Notification,
         imageModelProvider: ImageModelProvider,
         systemUiContext: Context,
+        packageContext: Context,
     ): PromotedNotificationContentModel =
         PromotedNotificationContentModel.Builder(key = privateModel.identity.key)
             .also { publicBuilder ->
@@ -187,8 +200,9 @@ constructor(
                         else -> Style.CollapsedBase
                     }
                 copyNonSensitiveFields(privateModel = privateModel, publicBuilder = publicBuilder)
-                publicBuilder.shortCriticalText = publicNotification.shortCriticalText
                 publicBuilder.subText = publicNotification.subText()
+                publicBuilder.compactContent =
+                    publicNotification.resolveCompactContent(packageContext)
                 // The standard public version is extracted as a collapsed notification,
                 //  so avoid using bigTitle or bigText, and instead get the collapsed versions.
                 publicBuilder.title = publicNotification.title(expanded = false)
@@ -217,6 +231,7 @@ constructor(
         // TODO: Pitch a fit if style is unsupported or mandatory fields are missing once
         // FLAG_PROMOTED_ONGOING is set reliably and we're not testing status bar chips.
         contentBuilder.preferSmallIcon = notification.preferSmallIcon()
+
         contentBuilder.skeletonNotifIcon =
             sbn.skeletonAppIcon(packageContext)
                 ?: notification.skeletonSmallIcon(imageModelProvider)
@@ -224,11 +239,9 @@ constructor(
         contentBuilder.appName = notification.loadHeaderAppName(packageContext)
         contentBuilder.subText = notification.subText()
         contentBuilder.time = notification.extractWhen()
-        if (NotificationChipFromCompactContent.isEnabled) {
-            contentBuilder.compactContent = notification.resolveCompactContent(packageContext)
-        } else {
-            contentBuilder.shortCriticalText = notification.shortCriticalText
-        }
+        val compactContent = notification.resolveCompactContent(packageContext)
+        contentBuilder.compactContent = compactContent
+        contentBuilder.chipAppIcon = getOptionalChipAppIcon(sbn, compactContent, appIconProvider)
         contentBuilder.lastAudiblyAlertedMs = lastAudiblyAlertedMs
         contentBuilder.profileBadgeBitmap = recoveredBuilder.profileBadge
         contentBuilder.title = notification.title(expanded = true)
@@ -257,7 +270,7 @@ constructor(
         contentBuilder: PromotedNotificationContentModel.Builder,
         systemUiContext: Context,
     ) {
-        val style = contentBuilder.style ?: return
+        val style = contentBuilder.style
         val res = getLayoutSource(style) ?: return
         // Inflating with `sysuiContext` is intentional here.
         // As we transition to Jetpack Compose, the view layer will no longer have direct
@@ -283,20 +296,41 @@ constructor(
 
     private fun getLayoutSource(style: Style): Int? {
         return when (style) {
-            Style.Base -> R.layout.notification_2025_template_expanded_base
-            Style.CollapsedBase -> R.layout.notification_2025_template_collapsed_base
-            Style.BigText -> R.layout.notification_2025_template_expanded_big_text
-            Style.Call -> R.layout.notification_2025_template_expanded_call
-            Style.CollapsedCall -> R.layout.notification_2025_template_collapsed_call
+            Style.Base -> R.layout.notification_template_expanded_base
+            Style.CollapsedBase -> R.layout.notification_template_collapsed_base
+            Style.BigText -> R.layout.notification_template_expanded_big_text
+            Style.Call -> R.layout.notification_template_expanded_call
+            Style.CollapsedCall -> R.layout.notification_template_collapsed_call
             Style.Progress ->
-                if (apiNotificationActionCustom())
-                    R.layout.notification_2025_template_promoted_progress
-                else R.layout.notification_2025_template_expanded_progress
+                if (apiNotificationActionCustom()) {
+                    R.layout.notification_template_promoted_progress
+                } else {
+                    R.layout.notification_template_expanded_progress
+                }
 
-            Style.Metric -> R.layout.notification_2025_template_expanded_metric
-            Style.MetricSingle -> R.layout.notification_2025_template_promoted_single_metric
+            Style.Metric -> R.layout.notification_template_expanded_metric
+            Style.MetricSingle -> R.layout.notification_template_promoted_single_metric
             Style.Ineligible -> null
         }
+    }
+
+    private fun getOptionalChipAppIcon(
+        sbn: StatusBarNotification,
+        compactContent: Notification.ResolvedCompactContent,
+        appIconProvider: AppIconProvider,
+    ): Drawable? {
+        if (!StatusBarHeadline.isEnabled) {
+            return null
+        }
+        val iconSource = (compactContent as ResolvedBasicCompactContent).icon.source
+        if (iconSource == Notification.ResolvedCompactIcon.SOURCE_PACKAGE_APP_ICON) {
+            return appIconProvider.getOrFetchAppIcon(
+                sbn.packageName,
+                UserHandle.of(sbn.normalizedUserId),
+                instanceKey = "chip",
+            )
+        }
+        return null
     }
 
     private fun Notification.skeletonSmallIcon(

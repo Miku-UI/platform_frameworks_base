@@ -59,6 +59,10 @@ android_test {
 
 android_ravenwood_test {
     name: "PowerStatsTestsRavenwood",
+    import: {
+        name: "PowerStatsTests",
+        include_classes: false,
+    },
     static_libs: [
         "services.core",
         "platformprotosnano",
@@ -78,11 +82,11 @@ android_ravenwood_test {
         "src/com/android/server/power/stats/*.java",
         "src/com/android/server/power/stats/format/*.java",
         "src/com/android/server/power/stats/processor/*.java",
+        "src/com/android/server/power/stats/attribution/*.java",
     ],
     java_resources: [
         "res/xml/power_profile*.xml",
     ],
-    auto_gen_config: true,
 }
 
 test_module_config {
@@ -103,4 +107,14 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["com.android.server.power.stats"],
+}
+
+test_module_config {
+    name: "PowerStatsTests_server_powerstats",
+    base: "PowerStatsTests",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+    include_filters: ["com.android.server.powerstats"],
 }

@@ -20,12 +20,18 @@ import android.content.Context
 import android.graphics.Rect
 import android.graphics.Region
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
+import android.platform.test.annotations.EnableFlags
+import android.platform.test.annotations.UsesFlags
 import android.testing.AndroidTestingRunner
 import android.view.IWindowSession
 import android.view.InputChannel
+import android.view.SurfaceControl
 import android.view.WindowInputChannelParams
 import androidx.test.filters.SmallTest
+import com.android.window.flags.Flags
+import com.android.window.flags.Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.suppliers.WindowSessionSupplier
 import com.android.wm.shell.compatui.letterbox.LetterboxControllerRobotTest.Companion.ANOTHER_TASK_ID
@@ -54,7 +60,18 @@ import org.mockito.kotlin.whenever
  */
 @RunWith(AndroidTestingRunner::class)
 @SmallTest
+@UsesFlags(Flags::class)
 class LetterboxInputControllerTest : ShellTestCase() {
+
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `Input surface parent is taskLeash when flag enabled`() {
+        runTestScenario { r ->
+            r.sendCreateSurfaceRequest()
+
+            r.checkInputSurfaceBuilderInvoked(leash = r.taskLeash)
+        }
+    }
 
     @Test
     fun `When creation is requested the surface is created if not present`() {
@@ -104,6 +121,47 @@ class LetterboxInputControllerTest : ShellTestCase() {
     }
 
     @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `Created spy surface is NOT removed when destroy has specific activityToken`() {
+        runTestScenario { r ->
+            val token = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token)
+            r.checkInputSurfaceBuilderInvoked()
+
+            // Destroy with activityToken (per-activity destroy) -> should NOT stop input detector
+            r.sendDestroySurfaceRequest(activityToken = token)
+            r.checkTransactionRemovedInvoked(times = 0)
+
+            // Destroy with activityToken = null (task-level vanish) -> should stop input detector
+            r.sendDestroySurfaceRequest(activityToken = null)
+            r.checkTransactionRemovedInvoked(times = 1)
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `Created spy surface visibility is NOT updated when visibility update has specific activityToken`() {
+        runTestScenario { r ->
+            val token = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token)
+            r.checkInputSurfaceBuilderInvoked()
+
+            // Visibility update with activityToken (per-activity) -> should NOT update input
+            // surface visibility
+            r.sendUpdateSurfaceVisibilityRequest(visible = false, activityToken = token)
+            r.checkVisibilityUpdated(times = 0, expectedVisibility = false)
+
+            // Visibility update with activityToken = null (task-level) -> should update input
+            // surface visibility
+            r.sendUpdateSurfaceVisibilityRequest(visible = false, activityToken = null)
+            r.checkVisibilityUpdated(times = 1, expectedVisibility = false)
+
+            // Clean up task-level detector
+            r.sendDestroySurfaceRequest(activityToken = null)
+        }
+    }
+
+    @Test
     fun `Only existing surfaces receive visibility update`() {
         runTestScenario { r ->
             r.sendCreateSurfaceRequest()
@@ -139,7 +197,12 @@ class LetterboxInputControllerTest : ShellTestCase() {
 
     /** Runs a test scenario providing a Robot. */
     fun runTestScenario(consumer: Consumer<InputLetterboxControllerRobotTest>) {
-        consumer.accept(InputLetterboxControllerRobotTest(mContext).apply { initController() })
+        val robot = InputLetterboxControllerRobotTest(mContext).apply { initController() }
+        try {
+            consumer.accept(robot)
+        } finally {
+            robot.releaseController()
+        }
     }
 
     class InputLetterboxControllerRobotTest(private val context: Context) :
@@ -162,17 +225,14 @@ class LetterboxInputControllerTest : ShellTestCase() {
             windowSessionSupplier = mock<WindowSessionSupplier>()
             windowSession = mock<IWindowSession>()
             doReturn(windowSession).`when`(windowSessionSupplier).get()
-            whenever(
-                    windowSession.grantInputChannel(any())
-                )
-                .thenAnswer {
-                    val inputChannels =
-                        InputChannel.openInputChannelPair(
-                            "TestChannel-InputLetterboxControllerRobotTest: $TAG"
-                        )
-                    inputChannels.first().dispose()
-                    inputChannels.last()
-                }
+            whenever(windowSession.grantInputChannel(any())).thenAnswer {
+                val inputChannels =
+                    InputChannel.openInputChannelPair(
+                        "TestChannel-InputLetterboxControllerRobotTest: $TAG"
+                    )
+                inputChannels.first().dispose()
+                inputChannels.last()
+            }
         }
 
         override fun buildController(): LetterboxController =
@@ -186,13 +246,14 @@ class LetterboxInputControllerTest : ShellTestCase() {
 
         fun checkInputSurfaceBuilderInvoked(
             times: Int = 1,
+            leash: SurfaceControl = taskLeash,
             name: String = "",
             callSite: String = "",
         ) {
             verify(inputSurfaceBuilder, times(times))
                 .createInputSurface(
                     eq(transaction),
-                    eq(parentLeash),
+                    eq(leash),
                     name.asAnyMode(),
                     callSite.asAnyMode(),
                 )

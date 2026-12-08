@@ -27,22 +27,33 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import android.app.ActivityManagerInternal.FrozenProcessListener;
+import android.app.AlarmManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManagerInternal;
+import android.content.res.Resources;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IMmd;
 import android.os.IMmdProcessWritebackCallback;
 import android.os.MessageQueue;
 import android.os.Process;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -51,13 +62,17 @@ import android.text.TextUtils;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.internal.os.KernelAllocationStats;
+import com.android.internal.util.FrameworkStatsLog;
 import com.android.modules.utils.testing.ExtendedMockitoRule;
 import com.android.modules.utils.testing.TestableDeviceConfig;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
 import com.android.server.am.psc.MockUtils;
+import com.android.server.am.psc.OomAdjuster;
 import com.android.server.appop.AppOpsService;
+import com.android.server.compat.PlatformCompat;
 import com.android.server.wm.ActivityTaskManagerService;
 
 import org.junit.After;
@@ -119,10 +134,14 @@ public final class CachedAppOptimizerTest {
 
     @Rule
     public final ExtendedMockitoRule mExtendedMockitoRule = new ExtendedMockitoRule.Builder(this)
-            .addStaticMockFixtures(TestableDeviceConfig::new).build();
+            .addStaticMockFixtures(TestableDeviceConfig::new)
+            .spyStatic(FrameworkStatsLog.class)
+            .build();
 
     @Before
     public void setUp() {
+        mSetFlagsRule.enableFlags(
+                com.android.server.am.Flags.FLAG_ZRAM_WRITEBACK_USE_ALARM_MANAGER);
         System.loadLibrary("mockingservicestestjni");
         mHandlerThread = new HandlerThread("");
         mHandlerThread.start();
@@ -130,7 +149,42 @@ public final class CachedAppOptimizerTest {
         mThread = new ServiceThread("TestServiceThread", Process.THREAD_PRIORITY_DEFAULT,
                 true /* allowIo */);
         mThread.start();
-        mContext = InstrumentationRegistry.getInstrumentation().getContext();
+        mContext = spy(InstrumentationRegistry.getInstrumentation().getContext());
+        Resources spyResources = spy(mContext.getResources());
+        doReturn(spyResources).when(mContext).getResources();
+        doReturn((int) CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_WAIT_SECONDS)
+                .when(spyResources).getInteger(
+                        com.android.internal.R.integer.config_zramWritebackWaitSeconds);
+        doReturn(OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ)
+                .when(spyResources).getInteger(
+                        com.android.internal.R.integer.config_zramWritebackOomAdj);
+        doReturn((int) CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_THRESHOLD_KB)
+                .when(spyResources).getInteger(
+                        com.android.internal.R.integer.config_zramWritebackThresholdKb);
+        doReturn(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB)
+                .when(spyResources).getInteger(
+                        com.android.internal.R.integer.config_zramWritebackGpuMemThresholdKb);
+        doReturn(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB)
+                .when(spyResources).getInteger(
+                        com.android.internal.R.integer.config_zramWritebackDmabufMemThresholdKb);
+        doReturn(false)
+                .when(spyResources).getBoolean(
+                        com.android.internal.R.bool.config_zramWritebackPerProcessForceEnabled);
+
+        AlarmManager alarmManager = mock(AlarmManager.class);
+        doReturn(alarmManager).when(mContext).getSystemService(AlarmManager.class);
+        doReturn(alarmManager).when(mContext).getSystemService(Context.ALARM_SERVICE);
+        doAnswer(invocation -> {
+            AlarmManager.OnAlarmListener listener = invocation.getArgument(4);
+            Handler handler = invocation.getArgument(5);
+            if (handler != null) {
+                handler.post(() -> listener.onAlarm());
+            } else {
+                listener.onAlarm();
+            }
+            return null;
+        }).when(alarmManager).setWindow(anyInt(), anyLong(), anyLong(), anyString(),
+                any(AlarmManager.OnAlarmListener.class), any(Handler.class));
 
         mUseFreezer = false;
         mFreezer = new TestFreezer();
@@ -160,8 +214,12 @@ public final class CachedAppOptimizerTest {
 
     @After
     public void tearDown() {
-        mHandlerThread.quit();
-        mThread.quit();
+        if (mHandlerThread != null) {
+            mHandlerThread.quit();
+        }
+        if (mThread != null) {
+            mThread.quit();
+        }
         mCountDown = null;
         mFreezeCounter = null;
     }
@@ -207,6 +265,20 @@ public final class CachedAppOptimizerTest {
                     CachedAppOptimizer.DEFAULT_COMPACT_THROTTLE_MAX_OOM_ADJ);
             assertThat(mCachedAppOptimizerUnderTest.mZramWritebackEnabled).isEqualTo(
                     CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_ENABLED);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackPerProcessForceEnabled).isFalse();
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackForceDisableAlarmManager)
+                    .isEqualTo(
+                            CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_FORCE_DISABLE_ALARM_MANAGER);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackWaitSeconds).isEqualTo(
+                    CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_WAIT_SECONDS);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackOomAdj).isEqualTo(
+                    OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackThresholdKb).isEqualTo(
+                    CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_THRESHOLD_KB);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackGpuMemThresholdKb).isEqualTo(
+                    CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB);
+            assertThat(mCachedAppOptimizerUnderTest.mZramWritebackDmabufMemThresholdKb).isEqualTo(
+                    CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB);
         }
 
 
@@ -278,6 +350,26 @@ public final class CachedAppOptimizerTest {
                         ? "false" : "true", false);
         DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
                 CachedAppOptimizer.KEY_ZRAM_WRITEBACK_ENABLED, "true", false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_FORCE_DISABLE_ALARM_MANAGER, "true", false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_WAIT_SECONDS,
+                Long.toString(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_WAIT_SECONDS + 10), false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_OOM_ADJ,
+                Integer.toString(OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ + 10), false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_THRESHOLD_KB,
+                Long.toString(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_THRESHOLD_KB + 100), false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB,
+                Long.toString(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB + 10),
+                false);
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER,
+                CachedAppOptimizer.KEY_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB,
+                Long.toString(
+                        CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB + 10),
+                false);
 
         // Then calling init will read and set that flag.
         mCachedAppOptimizerUnderTest.init();
@@ -306,6 +398,17 @@ public final class CachedAppOptimizerTest {
                 CachedAppOptimizer.DEFAULT_COMPACT_FULL_RSS_THROTTLE_KB + 1);
         assertThat(mCachedAppOptimizerUnderTest.mProcStateThrottle).containsExactly(1, 2, 3);
         assertThat(mCachedAppOptimizerUnderTest.mZramWritebackEnabled).isTrue();
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackForceDisableAlarmManager).isTrue();
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackWaitSeconds).isEqualTo(
+                CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_WAIT_SECONDS + 10);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackOomAdj).isEqualTo(
+                OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ + 10);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackThresholdKb).isEqualTo(
+                CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_THRESHOLD_KB + 100);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackGpuMemThresholdKb).isEqualTo(
+                CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB + 10);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackDmabufMemThresholdKb).isEqualTo(
+                CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB + 10);
 
         Assume.assumeTrue(mAms.isAppFreezerSupported());
         if (mAms.isAppFreezerSupported()) {
@@ -403,6 +506,29 @@ public final class CachedAppOptimizerTest {
 
         // DeviceConfig treats invalid value as false
         assertThat(mCachedAppOptimizerUnderTest.useFreezer()).isFalse();
+    }
+
+    @Test
+    public void useFreezer_freezeAppAsyncImmediately_doesNotThrowNpe() {
+        mUseFreezer = true;
+        initActivityManagerService();
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER_NATIVE_BOOT,
+                CachedAppOptimizer.KEY_USE_FREEZER, "true", false);
+        mCachedAppOptimizerUnderTest.init();
+
+        assertThat(mAms.isAppFreezerSupported()).isTrue();
+        assertThat(mCachedAppOptimizerUnderTest.useFreezer()).isTrue();
+
+        ProcessRecord app = makeProcessRecord(1234, 2, 3, "test_app", "test_pkg");
+        synchronized (mAms) {
+            synchronized (mAms.mProcLock) {
+                // Verify that calling freezeAppAsyncLSP immediately after enabling the freezer
+                // does not throw NullPointerException even if mAm.mHandler has not drained,
+                // and correctly marks the process as pending freeze.
+                mCachedAppOptimizerUnderTest.freezeAppAsyncLSP(app);
+                assertThat(app.mOptRecord.isPendingFreeze()).isTrue();
+            }
+        }
     }
 
     @Test
@@ -766,7 +892,8 @@ public final class CachedAppOptimizerTest {
 
     @EnableFlags({
             com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+            com.android.server.am.Flags.FLAG_CANCEL_ZRAM_WRITEBACK_ON_UNFREEZE
+    })
     @Test
     public void zramWritebackInitiated() throws Exception {
         initActivityManagerService();
@@ -777,24 +904,20 @@ public final class CachedAppOptimizerTest {
                 /*shouldBeCalled*/ true);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackNotInitiatedDueToSwapSize() throws Exception {
         initActivityManagerService();
         setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_ENABLED, "true", true);
-        // 200MB swap size
+        // 400MB swap size
         long[] rssAfter =
                 new long[]{/*totalRSS*/ 9000, /*fileRSS*/ 9000, /*anonRSS*/ 11000, /*swap*/
-                        204800};
+                        409600};
         verifyZramWriteback(rssAfter, /*hasActivities*/ true, /*supportsZramOps*/ true,
                 /*shouldBeCalled*/ false);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackNotInitiatedDueToGpuMemory() throws Exception {
         initActivityManagerService();
@@ -814,9 +937,7 @@ public final class CachedAppOptimizerTest {
                 /*shouldBeCalled*/ false);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackNotInitiatedDueToDmaBuf() throws Exception {
         initActivityManagerService();
@@ -832,9 +953,7 @@ public final class CachedAppOptimizerTest {
                 /*shouldBeCalled*/ false);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackNotInitiatedNoActivities() throws Exception {
         initActivityManagerService();
@@ -845,9 +964,7 @@ public final class CachedAppOptimizerTest {
                 /*shouldBeCalled*/ false);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackNotInitiatedNoZramOpsSupport() throws Exception {
         initActivityManagerService();
@@ -858,9 +975,7 @@ public final class CachedAppOptimizerTest {
                 /*shouldBeCalled*/ false);
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void zramWritebackDisabledByDeviceConfig() throws Exception {
         initActivityManagerService();
@@ -870,6 +985,266 @@ public final class CachedAppOptimizerTest {
         verifyZramWriteback(rssAfter, /*hasActivities*/ true, /*supportsZramOps*/ true,
                 /*shouldBeCalled*/ false);
     }
+
+    @EnableFlags(com.android.server.am.Flags.FLAG_CANCEL_ZRAM_WRITEBACK_ON_UNFREEZE)
+    @Test
+    public void zramWritebackEnabledByForceConfig() throws Exception {
+        initActivityManagerService();
+
+        // Use reflection to set the final private field for testing
+        java.lang.reflect.Field field = CachedAppOptimizer.class.getDeclaredField(
+                "mZramWritebackPerProcessForceEnabled");
+        field.setAccessible(true);
+        field.set(mCachedAppOptimizerUnderTest, true);
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_ENABLED, "false", true);
+        long[] rssAfter =
+                new long[]{/*totalRSS*/ 9000, /*fileRSS*/ 9000, /*anonRSS*/ 11000, /*swap*/9000};
+        verifyZramWriteback(rssAfter, /*hasActivities*/ true, /*supportsZramOps*/ true,
+                /*shouldBeCalled*/ true);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void zramWriteback_listensToDeviceConfigChanges() throws Exception {
+        mCachedAppOptimizerUnderTest.init();
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_FORCE_DISABLE_ALARM_MANAGER, "true", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackForceDisableAlarmManager).isTrue();
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_WAIT_SECONDS, "1200", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackWaitSeconds).isEqualTo(1200);
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_OOM_ADJ, "300", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackOomAdj).isEqualTo(300);
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_THRESHOLD_KB, "204800", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackThresholdKb).isEqualTo(204800);
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB, "100", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackGpuMemThresholdKb).isEqualTo(100);
+
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB, "50", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackDmabufMemThresholdKb).isEqualTo(50);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void zramWriteback_listensToDeviceConfigChangesBadValues() throws Exception {
+        mCachedAppOptimizerUnderTest.init();
+
+        // Negative wait seconds falls back to default
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_WAIT_SECONDS, "-1", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackWaitSeconds)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackWaitSeconds);
+
+        // Non-positive threshold falls back to default
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_THRESHOLD_KB, "-100", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackThresholdKb)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackThresholdKb);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_THRESHOLD_KB, "0", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackThresholdKb)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackThresholdKb);
+
+        // Negative GPU mem threshold falls back to default
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB, "-5", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackGpuMemThresholdKb)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackGpuMemThresholdKb);
+
+        // Negative DMABUF mem threshold falls back to default
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB, "-5", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackDmabufMemThresholdKb)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackDmabufMemThresholdKb);
+
+        // Out-of-bounds OOM adj scores fall back to default
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_OOM_ADJ, "-50", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackOomAdj)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackOomAdj);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_OOM_ADJ, "2000", false);
+        assertThat(mCachedAppOptimizerUnderTest.mZramWritebackOomAdj)
+                .isEqualTo(mCachedAppOptimizerUnderTest.mDefaultZramWritebackOomAdj);
+    }
+
+    @Test
+    public void init_sanitizesInvalidResourceOverlayDefaults() throws Exception {
+        Context mockContext = spy(mContext);
+        Resources spyResources = spy(mContext.getResources());
+        doReturn(spyResources).when(mockContext).getResources();
+
+        // Inject invalid/negative values in the resource overlay
+        doReturn(-1).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackWaitSeconds);
+        doReturn(-50).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackOomAdj);
+        doReturn(-100).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackThresholdKb);
+        doReturn(-10).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackGpuMemThresholdKb);
+        doReturn(-20).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackDmabufMemThresholdKb);
+        doReturn(0).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_defaultFreezerDebounceTimeout);
+        doReturn(false).when(spyResources).getBoolean(
+                com.android.internal.R.bool.config_zramWritebackPerProcessForceEnabled);
+
+        TestInjector injector = new TestInjector(mockContext);
+        ActivityManagerService ams =
+                new ActivityManagerService(injector, mServiceThreadRule.getThread());
+        CachedAppOptimizer cao =
+                new CachedAppOptimizer(ams, () -> {}, mProcessDependencies);
+
+        // Verify that invalid overlay defaults fall back to safe system baselines
+        assertThat(cao.mDefaultZramWritebackWaitSeconds)
+                .isEqualTo(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_WAIT_SECONDS);
+        assertThat(cao.mDefaultZramWritebackOomAdj)
+                .isEqualTo(OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ);
+        assertThat(cao.mDefaultZramWritebackThresholdKb)
+                .isEqualTo(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_THRESHOLD_KB);
+        assertThat(cao.mDefaultZramWritebackGpuMemThresholdKb)
+                .isEqualTo(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_GPU_MEM_THRESHOLD_KB);
+        assertThat(cao.mDefaultZramWritebackDmabufMemThresholdKb)
+                .isEqualTo(CachedAppOptimizer.DEFAULT_ZRAM_WRITEBACK_DMABUF_MEM_THRESHOLD_KB);
+
+        // Also test upper bound for oomAdj (> CACHED_APP_MAX_ADJ)
+        doReturn(2000).when(spyResources).getInteger(
+                com.android.internal.R.integer.config_zramWritebackOomAdj);
+        CachedAppOptimizer cao2 =
+                new CachedAppOptimizer(ams, () -> {}, mProcessDependencies);
+        assertThat(cao2.mDefaultZramWritebackOomAdj)
+                .isEqualTo(OomAdjuster.DEFAULT_ZRAM_WRITEBACK_OOM_ADJ);
+    }
+
+    @EnableFlags({
+            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
+            com.android.server.am.Flags.FLAG_CANCEL_ZRAM_WRITEBACK_ON_UNFREEZE
+    })
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void zramWritebackCancelledOnUnfreeze() throws Exception {
+        initActivityManagerService();
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_ENABLED, "true", true);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_WAIT_SECONDS, "600", false);
+
+        AlarmManager alarmManager = mContext.getSystemService(AlarmManager.class);
+        ArgumentCaptor<AlarmManager.OnAlarmListener> listenerCaptor =
+                ArgumentCaptor.forClass(AlarmManager.OnAlarmListener.class);
+        doNothing().when(alarmManager).setWindow(anyInt(), anyLong(), anyLong(), anyString(),
+                listenerCaptor.capture(), any(Handler.class));
+
+        long[] rssBefore =
+                new long[]{/*totalRSS*/ 10000, /*fileRSS*/ 10000, /*anonRSS*/ 12000, /*swap*/
+                        10000};
+        long[] rssAfter =
+                new long[]{/*totalRSS*/ 9000, /*fileRSS*/ 9000, /*anonRSS*/ 11000, /*swap*/9000};
+        int pid = 1;
+        ProcessRecord processRecord = spy(makeProcessRecord(pid, 2, 3, "p1", "app1"));
+        doReturn(true).when(processRecord).hasActivities();
+        doReturn(true).when(mIMmd).supportsProcessMemoryZramOps();
+
+        mProcessDependencies.setRss(rssBefore);
+        mProcessDependencies.setRssAfterCompaction(rssAfter);
+
+        synchronized (mAms) {
+            synchronized (mAms.mProcLock) {
+                processRecord.mOptRecord.setFrozen(true);
+            }
+        }
+
+        mCachedAppOptimizerUnderTest.compactApp(processRecord,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
+                false);
+        waitForHandler();
+
+        verify(alarmManager).setWindow(anyInt(), anyLong(), anyLong(), anyString(),
+                any(AlarmManager.OnAlarmListener.class), any(Handler.class));
+
+        AlarmManager.OnAlarmListener listener = listenerCaptor.getValue();
+        assertThat(listener).isNotNull();
+        ExtendedMockito.verify(() -> FrameworkStatsLog.write(
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT),
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT__EVENT_TYPE__QUEUED),
+                anyInt(), anyString(), anyBoolean(), anyLong(), anyLong(),
+                anyBoolean(), anyBoolean(), anyLong(), anyLong(), anyLong(), anyInt()
+        ));
+
+        synchronized (mAms) {
+            synchronized (mAms.mProcLock) {
+                mCachedAppOptimizerUnderTest.unfreezeAppLSP(processRecord,
+                        CachedAppOptimizer.UNFREEZE_REASON_NONE);
+            }
+        }
+
+        verify(alarmManager).cancel(eq(listener));
+
+        synchronized (mAms) {
+            synchronized (mAms.mProcLock) {
+                assertThat(processRecord.mOptRecord.getPendingWritebackToken()).isNull();
+            }
+        }
+
+        listener.onAlarm();
+        ExtendedMockito.verify(() -> FrameworkStatsLog.write(
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT),
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT__EVENT_TYPE__CANCELED_UNFROZEN),
+                anyInt(), anyString(), anyBoolean(), anyLong(), anyLong(),
+                anyBoolean(), anyBoolean(), anyLong(), anyLong(), anyLong(), anyInt()
+        ));
+        verify(mIMmd, never()).asyncWritebackProcessZramMemory(any(), any());
+    }
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void zramWritebackSkippedOnSchedule_swapTooHigh() throws Exception {
+        mSetFlagsRule.enableFlags(
+                com.android.server.am.Flags.FLAG_CANCEL_ZRAM_WRITEBACK_ON_UNFREEZE);
+        initActivityManagerService();
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_ENABLED, "true", true);
+        setFlag(CachedAppOptimizer.KEY_ZRAM_WRITEBACK_WAIT_SECONDS, "600", false);
+
+        AlarmManager alarmManager = mContext.getSystemService(AlarmManager.class);
+
+        long[] rssBefore =
+                new long[]{/*totalRSS*/ 10000, /*fileRSS*/ 10000, /*anonRSS*/ 12000, /*swap*/
+                        10000};
+        // Swap is 350000, which is >= default threshold 307200
+        long[] rssAfter =
+                new long[]{/*totalRSS*/ 9000, /*fileRSS*/ 9000, /*anonRSS*/ 11000,
+                        /*swap*/ 350000};
+        int pid = 1;
+        ProcessRecord processRecord = spy(makeProcessRecord(pid, 2, 3, "p1", "app1"));
+        doReturn(true).when(processRecord).hasActivities();
+        doReturn(true).when(mIMmd).supportsProcessMemoryZramOps();
+
+        mProcessDependencies.setRss(rssBefore);
+        mProcessDependencies.setRssAfterCompaction(rssAfter);
+
+        synchronized (mAms) {
+            synchronized (mAms.mProcLock) {
+                processRecord.mOptRecord.setFrozen(true);
+            }
+        }
+
+        mCachedAppOptimizerUnderTest.compactApp(processRecord,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
+                false);
+        waitForHandler();
+
+        // Verify alarm was NEVER scheduled
+        verify(alarmManager, never()).setWindow(anyInt(), anyLong(), anyLong(), anyString(),
+                any(AlarmManager.OnAlarmListener.class), any(Handler.class));
+
+        // Verify we logged SKIPPED_RSS_SWAP_TOO_HIGH
+        ExtendedMockito.verify(() -> FrameworkStatsLog.write(
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT),
+                eq(FrameworkStatsLog.ZRAM_WRITEBACK_EVENT__EVENT_TYPE__SKIPPED_RSS_SWAP_TOO_HIGH),
+                anyInt(), anyString(), anyBoolean(), anyLong(), anyLong(),
+                anyBoolean(), anyBoolean(), anyLong(), anyLong(), anyLong(), anyInt()
+        ));
+    }
+
 
     @SuppressWarnings("GuardedBy")
     private void verifyZramWriteback(long[] rssAfter, boolean hasActivities,
@@ -886,10 +1261,18 @@ public final class CachedAppOptimizerTest {
         doReturn(hasActivities).when(processRecord).hasActivities();
         doReturn(supportsZramOps).when(mIMmd).supportsProcessMemoryZramOps();
 
+        final ActivityManagerService ams = mAms;
+        synchronized (ams) {
+            synchronized (ams.mProcLock) {
+                processRecord.mOptRecord.setFrozen(true);
+            }
+        }
+
         mProcessDependencies.setRss(rssBefore);
         mProcessDependencies.setRssAfterCompaction(rssAfter);
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         if (shouldBeCalled) {
@@ -944,7 +1327,8 @@ public final class CachedAppOptimizerTest {
         mProcessDependencies.setRssAfterCompaction(rssAfter1); //
         // WHEN we try to run compaction
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // THEN process IS compacted.
@@ -962,7 +1346,8 @@ public final class CachedAppOptimizerTest {
                 processRecord.mOptRecord.getLastCompactTime() - 10_000);
         // WHEN we try to run compaction.
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // THEN process IS NOT compacted - values after compaction for process 1 should remain the
@@ -981,7 +1366,8 @@ public final class CachedAppOptimizerTest {
                 processRecord.mOptRecord.getLastCompactTime() - 10_000);
         // WHEN we try to run compaction
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // THEN process IS compacted - values after compaction for process 1 should be updated.
@@ -1025,7 +1411,8 @@ public final class CachedAppOptimizerTest {
         mProcessDependencies.setRssAfterCompaction(rssBelowThresholdAfter);
         // WHEN we try to run compaction
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // THEN process IS NOT compacted.
@@ -1037,7 +1424,8 @@ public final class CachedAppOptimizerTest {
         mProcessDependencies.setRssAfterCompaction(rssAboveThresholdAfter);
         // WHEN we try to run compaction
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // THEN process IS compacted.
@@ -1109,7 +1497,8 @@ public final class CachedAppOptimizerTest {
 
         // Compact process full
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // the process is not compacted
@@ -1118,7 +1507,8 @@ public final class CachedAppOptimizerTest {
 
         // Compact process some
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.SOME, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_SOME,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 false);
         waitForHandler();
         // the process is not compacted
@@ -1130,7 +1520,8 @@ public final class CachedAppOptimizerTest {
 
         // We force a full compaction
         mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                CachedAppOptimizer.CompactProfile.FULL, CachedAppOptimizer.CompactSource.APP,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                CachedAppOptimizer.COMPACT_SOURCE_APP,
                 true);
         waitForHandler();
         // then process is compacted.
@@ -1142,13 +1533,14 @@ public final class CachedAppOptimizerTest {
         if (CachedAppOptimizer.ENABLE_SHARED_AND_CODE_COMPACT) {
             // We force a some compaction
             mCachedAppOptimizerUnderTest.compactApp(processRecord,
-                    CachedAppOptimizer.CompactProfile.SOME, CachedAppOptimizer.CompactSource.APP,
+                    CachedAppOptimizer.COMPACT_PROFILE_SOME,
+                    CachedAppOptimizer.COMPACT_SOURCE_APP,
                     true);
             waitForHandler();
             // then process is compacted.
-            CachedAppOptimizer.CompactProfile executedCompactProfile =
+            @CachedAppOptimizer.CompactProfile int executedCompactProfile =
                     processRecord.mOptRecord.getLastCompactProfile();
-            assertThat(executedCompactProfile).isEqualTo(CachedAppOptimizer.CompactProfile.SOME);
+            assertThat(executedCompactProfile).isEqualTo(CachedAppOptimizer.COMPACT_PROFILE_SOME);
         }
     }
 
@@ -1186,9 +1578,124 @@ public final class CachedAppOptimizerTest {
         assertTrue(mFreezeCounter.await(5, TimeUnit.SECONDS));
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    /**
+     * Verify that when isolated_process_accounting flag is ENABLED, both
+     * compaction and freezing of isolated processes (e.g. webview renderers)
+     * will correctly target and use the parent package UID instead of the process's own UID.
+     * This ensures they are accounted under the parent app package.
+     */
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    @SuppressWarnings("GuardedBy")
+    public void testIsolatedProcessAccounting_enabled() throws Exception {
+        mUseFreezer = true;
+        mProcessDependencies.setRss(new long[] {20000, 20000, 20000, 20000, 20000});
+        mProcessDependencies.setRssAfterCompaction(new long[] {10000, 10000, 10000, 10000, 10000});
+        mProcessDependencies.reset();
+        mFreezer.reset();
+
+        // Workaround for JNI permission check in test
+        Object handler = mCachedAppOptimizerUnderTest.mCompactionHandler;
+        java.lang.reflect.Field mapField = handler.getClass()
+                .getDeclaredField("mProfileValidForMemcgMap");
+        mapField.setAccessible(true);
+        Boolean[] map = (Boolean[]) mapField.get(handler);
+        map[CachedAppOptimizer.COMPACT_PROFILE_FULL] = true;
+        map[CachedAppOptimizer.COMPACT_PROFILE_ANON] = true;
+        map[CachedAppOptimizer.COMPACT_PROFILE_SOME] = true;
+
+        // Force the system to use the freezer
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER_NATIVE_BOOT,
+                CachedAppOptimizer.KEY_USE_FREEZER, "true", false);
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        mCachedAppOptimizerUnderTest.init();
+        initActivityManagerService();
+
+        assertTrue(mAms.isAppFreezerSupported());
+        assertThat(mCachedAppOptimizerUnderTest.useFreezer()).isTrue();
+
+        // Isolated UID (e.g., 99001), Parent package UID (e.g., 10001)
+        int pid = 12345;
+        int isolatedUid = 99001;
+        int parentUid = 10001;
+        ProcessRecord app = makeProcessRecord(pid, isolatedUid, parentUid, "isolated_proc", "app1");
+
+        // Verify freezing uses parent package UID
+        mFreezeCounter = new CountDownLatch(1);
+        mCachedAppOptimizerUnderTest.forceFreezeForTest(app, true);
+        assertTrue(mFreezeCounter.await(5, TimeUnit.SECONDS));
+        assertThat(mFreezer.mLastFrozenUid).isEqualTo(parentUid);
+        assertThat(mFreezer.mLastFrozenPid).isEqualTo(pid);
+        assertThat(mFreezer.mLastFrozenState).isTrue();
+
+        // Verify compaction uses parent package UID
+        mCachedAppOptimizerUnderTest.compactApp(app,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL, CachedAppOptimizer.COMPACT_SOURCE_APP,
+                true);
+        waitForHandler();
+        assertThat(mProcessDependencies.mLastCompactedUid).isEqualTo(parentUid);
+        assertThat(mProcessDependencies.mLastCompactedPid).isEqualTo(pid);
+    }
+
+    /**
+     * Verify that when isolated_process_accounting flag is DISABLED, compaction
+     * and freezing of isolated processes uses the process's own isolated UID.
+     * No nesting under the parent package UID occurs.
+     */
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    @SuppressWarnings("GuardedBy")
+    public void testIsolatedProcessAccounting_disabled() throws Exception {
+        mUseFreezer = true;
+        mProcessDependencies.setRss(new long[] {20000, 20000, 20000, 20000, 20000});
+        mProcessDependencies.setRssAfterCompaction(new long[] {10000, 10000, 10000, 10000, 10000});
+        mProcessDependencies.reset();
+        mFreezer.reset();
+
+        // Workaround for JNI permission check in test
+        Object handler = mCachedAppOptimizerUnderTest.mCompactionHandler;
+        java.lang.reflect.Field mapField = handler.getClass()
+                .getDeclaredField("mProfileValidForMemcgMap");
+        mapField.setAccessible(true);
+        Boolean[] map = (Boolean[]) mapField.get(handler);
+        map[CachedAppOptimizer.COMPACT_PROFILE_FULL] = true;
+        map[CachedAppOptimizer.COMPACT_PROFILE_ANON] = true;
+        map[CachedAppOptimizer.COMPACT_PROFILE_SOME] = true;
+
+        // Force the system to use the freezer
+        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_ACTIVITY_MANAGER_NATIVE_BOOT,
+                CachedAppOptimizer.KEY_USE_FREEZER, "true", false);
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        mCachedAppOptimizerUnderTest.init();
+        initActivityManagerService();
+
+        assertTrue(mAms.isAppFreezerSupported());
+        assertThat(mCachedAppOptimizerUnderTest.useFreezer()).isTrue();
+
+        // Isolated UID (e.g., 99001), Parent package UID (e.g., 10001)
+        int pid = 12345;
+        int isolatedUid = 99001;
+        int parentUid = 10001;
+        ProcessRecord app = makeProcessRecord(pid, isolatedUid, parentUid, "isolated_proc", "app1");
+
+        // Verify freezing uses process's own isolated UID
+        mFreezeCounter = new CountDownLatch(1);
+        mCachedAppOptimizerUnderTest.forceFreezeForTest(app, true);
+        assertTrue(mFreezeCounter.await(5, TimeUnit.SECONDS));
+        assertThat(mFreezer.mLastFrozenUid).isEqualTo(isolatedUid);
+        assertThat(mFreezer.mLastFrozenPid).isEqualTo(pid);
+        assertThat(mFreezer.mLastFrozenState).isTrue();
+
+        // Verify compaction uses process's own isolated UID
+        mCachedAppOptimizerUnderTest.compactApp(app,
+                CachedAppOptimizer.COMPACT_PROFILE_FULL, CachedAppOptimizer.COMPACT_SOURCE_APP,
+                true);
+        waitForHandler();
+        assertThat(mProcessDependencies.mLastCompactedUid).isEqualTo(isolatedUid);
+        assertThat(mProcessDependencies.mLastCompactedPid).isEqualTo(pid);
+    }
+
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void unfreezeWrittenBackProcess_prefetchCalled() throws Exception {
         mUseFreezer = true;
@@ -1230,9 +1737,7 @@ public final class CachedAppOptimizerTest {
         verify(mIMmd).asyncPrefetchProcessZramMemory(any());
     }
 
-    @EnableFlags({
-            com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK,
-            com.android.server.am.Flags.FLAG_LOG_ZRAM_WRITEBACK_EVENTS})
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENABLE_ZRAM_WRITEBACK)
     @Test
     public void unfreezeWrittenBackProcess_prefetchNotCalledForWrongReason() throws Exception {
         mUseFreezer = true;
@@ -1361,8 +1866,65 @@ public final class CachedAppOptimizerTest {
                     // Wait with a timeout of 10s.
                     wait(10000);
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
             }
+        }
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testCompactionFlagsValidForMemcg_fullCompaction() throws Exception {
+        // Configure CAO
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        mCachedAppOptimizerUnderTest.init();
+        initActivityManagerService();
+
+        // Create a dummy app record
+        int pid = 9999;
+        int uid = 10001;
+        ProcessRecord app = makeProcessRecord(pid, uid, uid, "test_proc", "pkg1");
+
+        // This should call compactionFlagsValidForMemcg(3) internally.
+        // With the bug fixed, it should run fine. If JNI fails, it will throw
+        // IllegalArgumentException.
+        synchronized (mAms.mProcLock) {
+            mCachedAppOptimizerUnderTest.compactApp(app,
+                    CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                    CachedAppOptimizer.COMPACT_SOURCE_APP,
+                    true);
+        }
+        waitForHandler();
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testCompactionFlagsValidForMemcg_allProfiles() throws Exception {
+        // Configure CAO
+        setFlag(CachedAppOptimizer.KEY_USE_COMPACTION, "true", true);
+        mCachedAppOptimizerUnderTest.init();
+        initActivityManagerService();
+
+        // Call compactionFlagsValidForMemcg for all defined CompactProfile values
+        // and ensure no native out-of-bounds exception is thrown.
+        int[] profiles = {
+            CachedAppOptimizer.COMPACT_PROFILE_NONE,
+            CachedAppOptimizer.COMPACT_PROFILE_SOME,
+            CachedAppOptimizer.COMPACT_PROFILE_ANON,
+            CachedAppOptimizer.COMPACT_PROFILE_FULL
+        };
+        for (int profile : profiles) {
+            int pid = 9999;
+            int uid = 10001;
+            ProcessRecord app = makeProcessRecord(pid, uid, uid,
+                    "test_proc_" + CachedAppOptimizer.compactProfileToString(profile), "pkg1");
+
+            synchronized (mAms.mProcLock) {
+                mCachedAppOptimizerUnderTest.compactApp(app,
+                        profile, CachedAppOptimizer.COMPACT_SOURCE_APP,
+                        true);
+            }
+            waitForHandler();
         }
     }
 
@@ -1370,6 +1932,11 @@ public final class CachedAppOptimizerTest {
 
         TestInjector(Context context) {
             super(context);
+        }
+
+        @Override
+        public PlatformCompat getPlatformCompat() {
+            return mock(PlatformCompat.class);
         }
 
         @Override
@@ -1386,6 +1953,11 @@ public final class CachedAppOptimizerTest {
         public Freezer getFreezer() {
             return mFreezer;
         }
+
+        @Override
+        public BatteryStatsService getBatteryStatsService() {
+            return mock(BatteryStatsService.class);
+        }
     }
 
     // Test implementation for ProcessDependencies.
@@ -1393,6 +1965,8 @@ public final class CachedAppOptimizerTest {
             implements CachedAppOptimizer.ProcessDependencies {
         private long[] mRss;
         private long[] mRssAfterCompaction;
+        private int mLastCompactedUid = -1;
+        private int mLastCompactedPid = -1;
 
         @Override
         public long[] getRss(int pid) {
@@ -1400,20 +1974,22 @@ public final class CachedAppOptimizerTest {
         }
 
         @Override
-        public void performCompaction(CachedAppOptimizer.CompactProfile profile, int pid)
+        public void performCompaction(@CachedAppOptimizer.CompactProfile int profile, int pid)
                 throws IOException {
             mRss = mRssAfterCompaction;
         }
 
         @Override
         public void performMemcgCompaction(
-                CachedAppOptimizer.CompactProfile profile, int uid, int pid
+                @CachedAppOptimizer.CompactProfile int profile, int uid, int pid
         ) throws IOException {
+            mLastCompactedUid = uid;
+            mLastCompactedPid = pid;
             mRss = mRssAfterCompaction;
         }
 
         @Override
-        public void performNativeCompaction(CachedAppOptimizer.CompactProfile profile, int pid)
+        public void performNativeCompaction(@CachedAppOptimizer.CompactProfile int profile, int pid)
                 throws IOException {
             mRss = mRssAfterCompaction;
         }
@@ -1425,12 +2001,24 @@ public final class CachedAppOptimizerTest {
         public void setRssAfterCompaction(long[] newValues) {
             mRssAfterCompaction = newValues;
         }
+
+        void reset() {
+            mLastCompactedUid = -1;
+            mLastCompactedPid = -1;
+        }
     }
 
     // Intercept Freezer calls.
     private class TestFreezer extends Freezer {
+        private int mLastFrozenPid = -1;
+        private int mLastFrozenUid = -1;
+        private boolean mLastFrozenState = false;
+
         @Override
         public void setProcessFrozen(int pid, int uid, boolean frozen) {
+            mLastFrozenPid = pid;
+            mLastFrozenUid = uid;
+            mLastFrozenState = frozen;
             mFreezeCounter.countDown();
         }
 
@@ -1447,6 +2035,12 @@ public final class CachedAppOptimizerTest {
         @Override
         public boolean isFreezerSupported() {
             return mUseFreezer;
+        }
+
+        void reset() {
+            mLastFrozenPid = -1;
+            mLastFrozenUid = -1;
+            mLastFrozenState = false;
         }
     }
 }

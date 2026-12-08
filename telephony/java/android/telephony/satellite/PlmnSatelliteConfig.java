@@ -17,6 +17,7 @@
 package android.telephony.satellite;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -31,8 +32,6 @@ import java.util.Set;
 
 /**
  * PlmnSatelliteConfig contains per PLMN satellite configuration information.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_SATELLITE_26Q2_APIS)
@@ -41,7 +40,7 @@ public final class PlmnSatelliteConfig implements Parcelable {
     /** The set of services supported by the PLMN. */
     @NonNull @NetworkRegistrationInfo.ServiceType private Set<Integer> mSupportedServices;
 
-    /** @hide */
+    @Hide
     public PlmnSatelliteConfig(
             @NonNull @NetworkRegistrationInfo.ServiceType Set<Integer> supportedServices) {
         mSupportedServices = supportedServices;

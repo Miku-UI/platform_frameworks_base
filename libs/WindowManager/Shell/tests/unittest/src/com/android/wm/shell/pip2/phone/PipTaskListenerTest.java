@@ -19,6 +19,7 @@ package com.android.wm.shell.pip2.phone;
 import static com.android.wm.shell.pip2.phone.PipTaskListener.ANIMATING_ASPECT_RATIO_CHANGE;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -42,7 +43,7 @@ import android.content.res.Resources;
 import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
-import android.platform.test.annotations.EnableFlags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
 import android.util.Rational;
@@ -76,7 +77,7 @@ import java.util.List;
 @SmallTest
 @TestableLooper.RunWithLooper
 @RunWith(AndroidTestingRunner.class)
-@EnableFlags(Flags.FLAG_ENABLE_PIP2)
+@RequiresFlagsEnabled(Flags.FLAG_ENABLE_PIP2)
 public class PipTaskListenerTest {
 
     @Mock private Context mMockContext;
@@ -132,6 +133,16 @@ public class PipTaskListenerTest {
     }
 
     @Test
+    public void supportCompatUI_returnsFalse() {
+        mPipTaskListener = new PipTaskListener(mMockContext, mPipSurfaceTransactionHelper,
+                mMockShellTaskOrganizer,
+                mMockPipTransitionState, mMockPipScheduler, mMockPipBoundsState,
+                mMockPipBoundsAlgorithm, mMockShellExecutor);
+
+        assertFalse(mPipTaskListener.supportCompatUI());
+    }
+
+    @Test
     public void setPictureInPictureParams_updatePictureInPictureParams() {
         mPipTaskListener = new PipTaskListener(mMockContext, mPipSurfaceTransactionHelper,
                 mMockShellTaskOrganizer,
@@ -168,7 +179,7 @@ public class PipTaskListenerTest {
                 aspectRatio, action1));
 
         verify(mMockPipParamsChangedCallback).onActionsChanged(
-                mRemoteActionListCaptor.capture(), any());
+                mRemoteActionListCaptor.capture(), any(), any());
         assertEquals(1, mRemoteActionListCaptor.getValue().size());
         assertEquals(action1, mRemoteActionListCaptor.getValue().get(0).getTitle());
     }
@@ -233,7 +244,7 @@ public class PipTaskListenerTest {
         verify(mMockPipTransitionState, times(0))
                 .setOnIdlePipTransitionStateRunnable(any(Runnable.class));
         verify(mMockPipParamsChangedCallback).onActionsChanged(
-                mRemoteActionListCaptor.capture(), any());
+                mRemoteActionListCaptor.capture(), any(), any());
         assertEquals(1, mRemoteActionListCaptor.getValue().size());
         assertEquals(action1, mRemoteActionListCaptor.getValue().get(0).getTitle());
     }
@@ -250,6 +261,9 @@ public class PipTaskListenerTest {
         when(mMockPipBoundsAlgorithm
                 .isValidPictureInPictureAspectRatio(anyFloat()))
                 .thenReturn(true);
+        when(mMockPipBoundsAlgorithm
+                .getAdjustedDestinationBounds(any(), anyFloat()))
+                .thenReturn(new Rect(0, 0, 100, 100));
 
         Rational aspectRatio = new Rational(4, 3);
         when(mMockPipBoundsState.getAspectRatio()).thenReturn(aspectRatio.toFloat());
@@ -261,7 +275,13 @@ public class PipTaskListenerTest {
         aspectRatio = new Rational(16, 9);
         mPipTaskListener.onTaskInfoChanged(getTaskInfo(aspectRatio, action1));
 
-        verify(mMockPipTransitionState).setOnIdlePipTransitionStateRunnable(any(Runnable.class));
+        final ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+        verify(mMockPipTransitionState).setOnIdlePipTransitionStateRunnable(
+                runnableCaptor.capture());
+        runnableCaptor.getValue().run();
+        assertEquals(aspectRatio, mPipTaskListener.getPictureInPictureParams().getAspectRatio());
+        verify(mMockPipBoundsState).setAspectRatio(eq(aspectRatio.toFloat()));
+        verify(mMockPipBoundsState).updateMinMaxSize(eq(aspectRatio.toFloat()));
         verifyNoMoreInteractions(mMockPipParamsChangedCallback);
     }
 

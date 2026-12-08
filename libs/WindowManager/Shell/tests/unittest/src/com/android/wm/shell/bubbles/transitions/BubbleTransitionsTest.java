@@ -23,10 +23,9 @@ import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
-import static com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK;
-import static com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_BAR;
+import static com.android.window.flags.Flags.FLAG_TRANSIT_MIXPATCHER_BASE;
+import static com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_ANYTHING;
 import static com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER;
-import static com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE;
 import static com.android.wm.shell.bubbles.util.BubbleTestUtils.verifyEnterBubbleTransaction;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_BUBBLE_CONVERT_FLOATING_TO_BAR;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_CONVERT_TO_BUBBLE;
@@ -59,7 +58,7 @@ import android.content.Intent;
 import android.graphics.Point;
 import android.graphics.PointF;
 import android.graphics.Rect;
-import android.graphics.RectF;
+import android.os.Binder;
 import android.os.IBinder;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
@@ -67,7 +66,7 @@ import android.platform.test.annotations.EnableFlags;
 import android.view.SurfaceControl;
 import android.view.ViewRootImpl;
 import android.window.TransitionInfo;
-import android.window.WindowAnimationState;
+import android.window.TransitionRequestInfo;
 import android.window.WindowContainerToken;
 import android.window.WindowContainerTransaction;
 
@@ -99,7 +98,6 @@ import com.android.wm.shell.bubbles.Bubbles;
 import com.android.wm.shell.bubbles.appinfo.PackageManagerBubbleAppInfoProvider;
 import com.android.wm.shell.bubbles.bar.BubbleBarExpandedView;
 import com.android.wm.shell.bubbles.bar.BubbleBarLayerView;
-import com.android.wm.shell.bubbles.transitions.BubbleTransitions.BarToFloatingConversion;
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions.DraggedBubbleIconToFullscreen;
 import com.android.wm.shell.bubbles.user.data.BubbleUserResolver;
 import com.android.wm.shell.bubbles.user.model.BubbleUserInfo;
@@ -107,14 +105,11 @@ import com.android.wm.shell.common.HomeIntentProvider;
 import com.android.wm.shell.common.ShellExecutor;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig;
 import com.android.wm.shell.taskview.TaskView;
 import com.android.wm.shell.taskview.TaskViewRepository;
 import com.android.wm.shell.taskview.TaskViewTaskController;
 import com.android.wm.shell.taskview.TaskViewTransitions;
-import com.android.wm.shell.transition.AnimationPlan;
-import com.android.wm.shell.transition.DetachResult;
-import com.android.wm.shell.transition.ITransitionAnimation;
 import com.android.wm.shell.transition.Transitions;
 
 import org.junit.Before;
@@ -124,7 +119,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -204,11 +198,12 @@ public class BubbleTransitionsTest extends ShellTestCase {
                 return new BubbleViewInfoTask(b, context, expandedViewManager, taskViewFactory,
                         stackView, layerView, factory, skipInflation, c, mBubblePositioner,
                         new PackageManagerBubbleAppInfoProvider(), directExecutor(),
-                        directExecutor(), bubbleUserResolver);
+                        directExecutor(), bubbleUserResolver, new FakeBubbleFeatureConfig());
             }
         };
 
         when(mTransitions.getMainExecutor()).thenReturn(syncExecutor);
+        when(mTaskOrganizer.getExecutor()).thenReturn(syncExecutor);
         mTaskViewTransitions = new TaskViewTransitions(mTransitions, mRepository, mTaskOrganizer,
                 Optional.of(mBubbleHelper), /* taskViewRootTask= */ Optional.empty());
         mBubbleTransitions = new BubbleTransitions(mContext, mTransitions, mTaskOrganizer,
@@ -238,6 +233,8 @@ public class BubbleTransitionsTest extends ShellTestCase {
         doReturn(taskViewTaskController).when(taskView).getController();
         doReturn(taskView).when(bubble).getTaskView();
         doReturn(taskInfo).when(taskView).getTaskInfo();
+        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
+        doReturn(taskLeash).when(taskViewTaskController).getTaskLeash();
         mRepository.add(taskViewTaskController);
         return taskInfo;
     }
@@ -254,10 +251,8 @@ public class BubbleTransitionsTest extends ShellTestCase {
         final ActivityManager.RunningTaskInfo taskInfo = setupBubble(
                 bubble, taskView, taskViewTaskController);
         doReturn(true).when(mBubbleHelper).isAppBubbleTask(taskInfo);
-        if (BubbleFlagHelper.enableRootTaskForBubble()) {
-            doReturn(mRootTaskBinder).when(mRootTaskToken).asBinder();
-            doReturn(mRootTaskToken).when(mBubbleHelper).getAppBubbleRootTaskToken();
-        }
+        doReturn(mRootTaskBinder).when(mRootTaskToken).asBinder();
+        doReturn(mRootTaskToken).when(mBubbleHelper).getAppBubbleRootTaskToken();
         return taskInfo;
     }
 
@@ -391,8 +386,7 @@ public class BubbleTransitionsTest extends ShellTestCase {
         // Verify that the WCT has the task force exclude from recents.
         final WindowContainerTransaction wct = wctCaptor.getValue();
         verifyEnterBubbleTransaction(wct, taskInfo.token.asBinder(), true /* isAppBubble */,
-                false /* reparentToTda */,
-                BubbleFlagHelper.enableRootTaskForBubble() ? mRootTaskBinder : null);
+                false /* reparentToTda */, mRootTaskBinder);
     }
 
     @Test
@@ -412,8 +406,7 @@ public class BubbleTransitionsTest extends ShellTestCase {
         // Verify that the WCT has the disallow-launch-adjacent hierarchy op
         final WindowContainerTransaction wct = wctCaptor.getValue();
         verifyEnterBubbleTransaction(wct, taskInfo.token.asBinder(), true /* isAppBubble */,
-                false /* reparentToTda */,
-                BubbleFlagHelper.enableRootTaskForBubble() ? mRootTaskBinder : null);
+                false /* reparentToTda */, mRootTaskBinder);
     }
 
     @Test
@@ -453,6 +446,7 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
     public void testConvertFromBubble() {
         when(mTransitions.startTransition(anyInt(), any(), any())).thenReturn(mock(IBinder.class));
         final ActivityManager.RunningTaskInfo taskInfo = setupBubble();
@@ -483,6 +477,45 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
+    public void testConvertFromBubble_flagEnabled_updatesStartAbsBounds() {
+        when(mTransitions.startTransition(anyInt(), any(), any())).thenReturn(mock(IBinder.class));
+        final ActivityManager.RunningTaskInfo taskInfo = setupBubble();
+        final BubbleTransitions.BubbleTransition bt =
+                mBubbleTransitions.startConvertFromBubble(mBubble, taskInfo);
+        final BubbleTransitions.ConvertFromBubble cfb = (BubbleTransitions.ConvertFromBubble) bt;
+
+        final TransitionInfo info = new TransitionInfo(TRANSIT_CHANGE, 0);
+        final TransitionInfo.Change chg =
+                new TransitionInfo.Change(taskInfo.token, mock(SurfaceControl.class));
+        chg.setMode(TRANSIT_CHANGE);
+        chg.setTaskInfo(taskInfo);
+        chg.getStartAbsBounds().set(10, 10, 110, 110);
+        info.addChange(chg);
+        info.addRoot(new TransitionInfo.Root(0, mock(SurfaceControl.class), 0, 0));
+
+        final BubbleBarExpandedView bbev = setUpBubbleBarExpandedView(mBubble);
+        doAnswer(
+                        invocation -> {
+                            int[] loc = invocation.getArgument(0);
+                            loc[0] = 300;
+                            loc[1] = 50;
+                            return null;
+                        })
+                .when(bbev)
+                .getLocationOnScreen(any());
+        when(bbev.getWidth()).thenReturn(400);
+        when(bbev.getHeight()).thenReturn(600);
+
+        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        cfb.startAnimation(cfb.mTransition, info, startT, finishT, wct -> {});
+
+        assertThat(chg.getStartAbsBounds()).isEqualTo(new Rect(300, 50, 700, 650));
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
     public void testConvertFromBubble_resetsExcludeTaskFromRecents() {
         final ActivityManager.RunningTaskInfo taskInfo = setupBubble();
         final BubbleTransitions.BubbleTransition bt = mBubbleTransitions.startConvertFromBubble(
@@ -596,11 +629,13 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
     public void convertFloatingBubbleToFullscreen_change() {
         convertFloatingBubbleToFullscreen(TRANSIT_CHANGE);
     }
 
     @Test
+    @DisableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
     public void convertFloatingBubbleToFullscreen_toFront() {
         convertFloatingBubbleToFullscreen(TRANSIT_TO_FRONT);
     }
@@ -809,7 +844,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     public void notifyUnfoldTransitionStarting_bubbleBarEnabled_enqueuesExternal() {
         setupBubble();
         final IBinder unfoldTransition = mock(IBinder.class);
@@ -821,7 +855,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     public void notifyUnfoldTransitionStarting_bubbleBarEnabled_noSelectedBubble() {
         final IBinder unfoldTransition = mock(IBinder.class);
         when(mBubbleData.getSelectedBubble()).thenReturn(null);
@@ -831,7 +864,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     public void notifyUnfoldTransitionStarting_bubblesCollapsed_doesNotEnqueueExternal() {
         setupBubble();
         final IBinder unfoldTransition = mock(IBinder.class);
@@ -843,18 +875,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @DisableFlags(FLAG_ENABLE_BUBBLE_BAR)
-    public void notifyUnfoldTransitionStarting_bubbleBarDisabled() {
-        setupBubble();
-        final IBinder unfoldTransition = mock(IBinder.class);
-        when(mBubbleData.getSelectedBubble()).thenReturn(mBubble);
-        mBubbleTransitions.notifyUnfoldTransitionStarting(unfoldTransition);
-
-        assertThat(mTaskViewTransitions.hasPending()).isFalse();
-    }
-
-    @Test
-    @EnableFlags(FLAG_ENABLE_BUBBLE_BAR)
     public void notifyUnfoldTransitionFinished_removesExternal() {
         setupBubble();
         final IBinder unfoldTransition = mock(IBinder.class);
@@ -945,6 +965,10 @@ public class BubbleTransitionsTest extends ShellTestCase {
                 animCb.capture()
         );
 
+        TransitionRequestInfo transitionRequestInfo =
+                buildTransitionRequestInfo(info.getChange(taskInfo.token).getTaskInfo());
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isTrue();
+
         // Trigger animation callback to finish
         assertThat(finishCalled[0]).isFalse();
         verify(mBubble, never()).setCurrentTransition(isNull());
@@ -954,9 +978,38 @@ public class BubbleTransitionsTest extends ShellTestCase {
         assertThat(finishCalled[0]).isTrue();
 
         // Verify that the playing transition and pending cookie are removed
-        assertThat(mBubbleTransitions.mEnterTransitions).doesNotContainKey(transitionToken);
-        assertThat(mBubbleTransitions.mPendingEnterTransitions).doesNotContainKey(
-                bt.mLaunchCookie.binder);
+        assertThat(mBubbleTransitions.getRunningEnterTransition(transitionToken)).isNull();
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isFalse();
+    }
+
+    @Test
+    public void testLaunchOrConvert_cancelAnimation() {
+        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
+
+        when(mLayerView.canExpandView(mBubble)).thenReturn(true);
+        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
+        doReturn("key").when(mBubble).getKey();
+
+        final BubbleTransitions.LaunchOrConvertToBubble bt =
+                (BubbleTransitions.LaunchOrConvertToBubble)
+                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
+                                mBubble,
+                                mExpandedViewManager,
+                                mTaskViewFactory,
+                                mBubblePositioner,
+                                mStackView,
+                                mLayerView,
+                                mIconFactory,
+                                false /* inflateSync */,
+                                BubbleBarLocation.RIGHT);
+
+        bt.onInflated(mBubble);
+
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        bt.onTransitionConsumed(mock(IBinder.class), true /* aborted */, finishT);
+
+        verify(mBubbleData)
+                .dismissBubbleAndCollapse(eq("key"), eq(Bubbles.DISMISS_ADDING_CANCELED));
     }
 
     @Test
@@ -1033,6 +1086,10 @@ public class BubbleTransitionsTest extends ShellTestCase {
                 animCb.capture()
         );
 
+        TransitionRequestInfo transitionRequestInfo =
+                buildTransitionRequestInfo(info.getChange(taskInfo.token).getTaskInfo());
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isTrue();
+
         // Trigger animation callback to finish
         assertThat(finishCalled[0]).isFalse();
         verify(mBubble, never()).setCurrentTransition(isNull());
@@ -1042,9 +1099,8 @@ public class BubbleTransitionsTest extends ShellTestCase {
         assertThat(finishCalled[0]).isTrue();
 
         // Verify that the playing transition and pending cookie are removed
-        assertThat(mBubbleTransitions.mEnterTransitions).doesNotContainKey(transitionToken);
-        assertThat(mBubbleTransitions.mPendingEnterTransitions).doesNotContainKey(
-                bt.mLaunchCookie.binder);
+        assertThat(mBubbleTransitions.getRunningEnterTransition(transitionToken)).isNull();
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isFalse();
     }
 
     @Test
@@ -1101,14 +1157,17 @@ public class BubbleTransitionsTest extends ShellTestCase {
         assertThat(finishCalled[0]).isFalse();
         verify(mBubble, never()).setCurrentTransition(isNull());
 
+        TransitionRequestInfo transitionRequestInfo =
+                buildTransitionRequestInfo(info.getChange(taskInfo.token).getTaskInfo());
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isTrue();
+
         animCb.getValue().run();
 
         assertThat(finishCalled[0]).isTrue();
 
         // Verify that the playing transition and pending cookie are removed
-        assertThat(mBubbleTransitions.mEnterTransitions).doesNotContainKey(transitionToken);
-        assertThat(mBubbleTransitions.mPendingEnterTransitions).doesNotContainKey(
-                bt.mLaunchCookie.binder);
+        assertThat(mBubbleTransitions.getRunningEnterTransition(transitionToken)).isNull();
+        assertThat(mBubbleTransitions.hasPendingEnterTransition(transitionRequestInfo)).isFalse();
     }
 
     @Test
@@ -1145,12 +1204,11 @@ public class BubbleTransitionsTest extends ShellTestCase {
         bt.onTransitionConsumed(bt.mTransition, true /* abort */,
                 mock(SurfaceControl.Transaction.class));
 
-        verify(mBubbleData).dismissBubbleWithKey(bubbleKey, Bubbles.DISMISS_REPLACE_BY_EXISTING);
+        verify(mBubbleData).dismissBubbleAndCollapse(bubbleKey, Bubbles.DISMISS_ADDING_CANCELED);
         verify(newBubble).setCurrentTransition(isNull());
     }
 
     @Test
-    @EnableFlags(FLAG_ENABLE_BUBBLE_ROOT_TASK)
     public void testLaunchOrConvert_withRootTaskForBubble_setsAlpha() {
         final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
         doReturn(mPendingIntent).when(mBubble).getPendingIntent();
@@ -1191,136 +1249,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_processChangesFindMatching_mutuallyExclusiveAlpha() {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble)
-                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
-                                mBubble,
-                                mExpandedViewManager,
-                                mTaskViewFactory,
-                                mBubblePositioner,
-                                mStackView,
-                                mLayerView,
-                                mIconFactory,
-                                false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final TransitionInfo toFrontTransition =
-                setupToFrontTransition(
-                        taskInfo, taskLeash, null /* snapshot */, bt.mLaunchCookie.binder);
-
-        final IBinder transitionToken = mock(IBinder.class);
-        bt.mPlayingTransition = transitionToken;
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-
-        bt.startAnimation(
-                transitionToken,
-                toFrontTransition,
-                startT,
-                mock(SurfaceControl.Transaction.class),
-                wct -> {});
-
-        verify(startT).setAlpha(taskLeash, 0f);
-        verify(startT, never()).setAlpha(taskLeash, 1f);
-    }
-
-    @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_plan() {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble)
-                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
-                                mBubble,
-                                mExpandedViewManager,
-                                mTaskViewFactory,
-                                mBubblePositioner,
-                                mStackView,
-                                mLayerView,
-                                mIconFactory,
-                                false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-        assertThat(bt.mLaunchCookie).isNotNull();
-
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final TransitionInfo convertTransition =
-                setupConvertTransition(
-                        taskInfo, taskLeash, null /* snapshot */, bt.mLaunchCookie.binder);
-        final IBinder transitionToken = mock(IBinder.class);
-        bt.mPlayingTransition = transitionToken;
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-        final AnimationPlan plan = mock(AnimationPlan.class);
-
-        // Call plan
-        bt.plan(plan, convertTransition, transitionToken, convertTransition, startT);
-
-        // Verify setAnimation was called
-        ArgumentCaptor<ITransitionAnimation> animCaptor =
-                ArgumentCaptor.forClass(ITransitionAnimation.class);
-        verify(plan).setAnimation(eq(taskInfo.token), animCaptor.capture());
-
-        // Verify startTransaction modifications (position)
-        verify(startT).setPosition(taskLeash, 0, 0);
-        verify(startT).apply();
-
-        // Verify side effects
-        verify(mBubbleData)
-                .notificationEntryUpdated(
-                        eq(mBubble), eq(true), eq(false), eq(BubbleBarLocation.RIGHT));
-    }
-
-    @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_plan_animation() {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble)
-                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
-                                mBubble,
-                                mExpandedViewManager,
-                                mTaskViewFactory,
-                                mBubblePositioner,
-                                mStackView,
-                                mLayerView,
-                                mIconFactory,
-                                false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final TransitionInfo convertTransition =
-                setupConvertTransition(
-                        taskInfo, taskLeash, null /* snapshot */, bt.mLaunchCookie.binder);
-        final AnimationPlan plan = mock(AnimationPlan.class);
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-
-        bt.plan(plan, convertTransition, mock(IBinder.class), convertTransition, startT);
-
-        ArgumentCaptor<ITransitionAnimation> animCaptor =
-                ArgumentCaptor.forClass(ITransitionAnimation.class);
-        verify(plan).setAnimation(eq(taskInfo.token), animCaptor.capture());
-
-        ITransitionAnimation animation = animCaptor.getValue();
-        assertThat(animation).isNotNull();
-
-        // Test animation.start()
-        final ITransitionAnimation.IFinishedCallback finishCallback =
-                mock(ITransitionAnimation.IFinishedCallback.class);
-        animation.start(convertTransition, new java.util.ArrayList<>(), finishCallback);
-
-        // Verify it triggers startExpandAnim -> canExpandView
-        verify(mLayerView).canExpandView(eq(mBubble));
-    }
-
-    @Test
     public void launchNewTaskBubbleForExistingTransition_startTransitionBeforeBubbleInflated() {
         final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
 
@@ -1347,7 +1275,11 @@ public class BubbleTransitionsTest extends ShellTestCase {
 
         final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
         final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
-        final Transitions.TransitionFinishCallback finishCb = wct -> {};
+        final boolean[] finishCalled = new boolean[] { false };
+        final Transitions.TransitionFinishCallback finishCb = wct -> {
+            assertThat(finishCalled[0]).isFalse();
+            finishCalled[0] = true;
+        };
 
         // Start playing the transition
         bt.startAnimation(transition, info, startT, finishT, finishCb);
@@ -1373,181 +1305,31 @@ public class BubbleTransitionsTest extends ShellTestCase {
 
         verify(mBubble).setCurrentTransition(null);
         assertThat(mTaskViewTransitions.hasPending()).isFalse();
+        assertThat(finishCalled[0]).isTrue();
     }
 
     @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_plan_usesWindowAnimationState() {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        when(mLayerView.canExpandView(mBubble)).thenReturn(true);
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble) mBubbleTransitions
-                        .startLaunchIntoOrConvertToBubble(
-                                mBubble, mExpandedViewManager, mTaskViewFactory, mBubblePositioner,
-                                mStackView, mLayerView, mIconFactory, false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final SurfaceControl snapshot = new SurfaceControl.Builder().setName("snapshot").build();
-        final TransitionInfo info = setupConvertTransition(taskInfo, taskLeash,
-                snapshot /* snapshot */, bt.mLaunchCookie.binder);
-        final IBinder transitionToken = mock(IBinder.class);
-        final AnimationPlan plan = mock(AnimationPlan.class);
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-        // Call plan
-        bt.plan(plan, info, transitionToken, info, startT);
-        // Verify setAnimation is called and capture the animator
-        ArgumentCaptor<ITransitionAnimation> animCaptor =
-                ArgumentCaptor.forClass(ITransitionAnimation.class);
-        verify(plan).setAnimation(eq(taskInfo.token), animCaptor.capture());
-        // Call start on the captured animator with a state
-        final WindowAnimationState state = new WindowAnimationState();
-        state.bounds = new RectF(50f, 50f, 250f, 150f);
-        state.scale = 0.8f;
+    public void launchNewTaskBubbleForExistingTransition_transitionAborted_shouldNotCrash() {
+        setupAppBubble();
 
-        animCaptor
-                .getValue()
-                .start(info, List.of(state), mock(ITransitionAnimation.IFinishedCallback.class));
-        bt.surfaceCreated();
-        // Verify mStartBounds and mStartScale are updated
-        assertThat(bt.mStartBounds).isEqualTo(new Rect(50, 50, 250, 150));
-        assertThat(bt.mStartScale).isEqualTo(0.8f);
-        verify(mLayerView).animateConvert(
-                any(),
-                eq(new Rect(50, 50, 250, 150)),
-                eq(0.8f),
-                eq(snapshot),
-                eq(taskLeash),
-                any()
-        );
+        when(mLayerView.canExpandView(mBubble)).thenReturn(true);
+
+        final IBinder transition = mock(IBinder.class);
+        final BubbleTransitions.LaunchNewTaskBubbleForExistingTransition bt =
+                (BubbleTransitions.LaunchNewTaskBubbleForExistingTransition) mBubbleTransitions
+                        .startLaunchNewTaskBubbleForExistingTransition(
+                                mBubble, mExpandedViewManager, mTaskViewFactory, mStackView,
+                                mLayerView, mIconFactory, false /* inflateSync */, transition,
+                                transitionHandler -> {});
+
+        verify(mBubble).setCurrentTransition(bt);
+
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        bt.onTransitionConsumed(transition, /* aborted= */ true, finishT);
+
+        verify(mBubble).setCurrentTransition(null);
     }
 
-    @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_detach_defaultState() throws Exception {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        when(mLayerView.canExpandView(mBubble)).thenReturn(true);
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble)
-                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
-                                mBubble,
-                                mExpandedViewManager,
-                                mTaskViewFactory,
-                                mBubblePositioner,
-                                mStackView,
-                                mLayerView,
-                                mIconFactory,
-                                false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final TransitionInfo info =
-                setupConvertTransition(
-                        taskInfo, taskLeash, null /* snapshot */, bt.mLaunchCookie.binder);
-        final IBinder transitionToken = mock(IBinder.class);
-        final AnimationPlan plan = mock(AnimationPlan.class);
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-
-        // Call plan
-        bt.plan(plan, info, transitionToken, info, startT);
-
-        // Verify setAnimation is called and capture the animator
-        ArgumentCaptor<ITransitionAnimation> animCaptor =
-                ArgumentCaptor.forClass(ITransitionAnimation.class);
-        verify(plan).setAnimation(eq(taskInfo.token), animCaptor.capture());
-
-        ITransitionAnimation animation = animCaptor.getValue();
-        assertThat(animation).isNotNull();
-
-        // Start animation
-        animation.start(info, List.of(), mock(ITransitionAnimation.IFinishedCallback.class));
-
-        bt.surfaceCreated();
-
-        // Mock cancelAnimation to return null
-        when(mLayerView.cancelAnimation()).thenReturn(null);
-
-        // Call detach with matching token
-        DetachResult result = animation.detach(List.of(taskInfo.token), startT);
-
-        // Verify cancelAnimation was called
-        verify(mLayerView).cancelAnimation();
-
-        // Verify DetachResult contains a default state
-        WindowAnimationState defaultState = new WindowAnimationState();
-        assertThat(result).isNotNull();
-        List<WindowAnimationState> states = result.get();
-        assertThat(states).hasSize(1);
-        WindowAnimationState resultState = states.get(0);
-        assertThat(resultState.scale).isEqualTo(defaultState.scale);
-        assertThat(resultState.bounds).isNull();
-        assertThat(resultState.timestamp).isEqualTo(defaultState.timestamp);
-    }
-
-    @Test
-    @EnableFlags({FLAG_ENABLE_BUBBLE_ROOT_TASK, FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER})
-    public void testLaunchOrConvert_detach_withState() throws Exception {
-        final ActivityManager.RunningTaskInfo taskInfo = setupAppBubble();
-        when(mLayerView.canExpandView(mBubble)).thenReturn(true);
-        doReturn(mPendingIntent).when(mBubble).getPendingIntent();
-        final BubbleTransitions.LaunchOrConvertToBubble bt =
-                (BubbleTransitions.LaunchOrConvertToBubble)
-                        mBubbleTransitions.startLaunchIntoOrConvertToBubble(
-                                mBubble,
-                                mExpandedViewManager,
-                                mTaskViewFactory,
-                                mBubblePositioner,
-                                mStackView,
-                                mLayerView,
-                                mIconFactory,
-                                false /* inflateSync */,
-                                BubbleBarLocation.RIGHT);
-        bt.onInflated(mBubble);
-        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
-        final TransitionInfo info =
-                setupConvertTransition(
-                        taskInfo, taskLeash, null /* snapshot */, bt.mLaunchCookie.binder);
-        final IBinder transitionToken = mock(IBinder.class);
-        final AnimationPlan plan = mock(AnimationPlan.class);
-        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
-
-        // Call plan
-        bt.plan(plan, info, transitionToken, info, startT);
-
-        // Verify setAnimation is called and capture the animator
-        ArgumentCaptor<ITransitionAnimation> animCaptor =
-                ArgumentCaptor.forClass(ITransitionAnimation.class);
-        verify(plan).setAnimation(eq(taskInfo.token), animCaptor.capture());
-
-        ITransitionAnimation animation = animCaptor.getValue();
-        assertThat(animation).isNotNull();
-
-        // Start animation
-        animation.start(info, List.of(), mock(ITransitionAnimation.IFinishedCallback.class));
-
-        bt.surfaceCreated();
-
-        // Mock cancelAnimation to return a populated state
-        WindowAnimationState state = new WindowAnimationState();
-        state.bounds = new RectF(10f, 20f, 30f, 40f);
-        state.scale = 0.5f;
-        when(mLayerView.cancelAnimation()).thenReturn(state);
-
-        // Call detach with matching token
-        DetachResult result = animation.detach(List.of(taskInfo.token), startT);
-
-        // Verify cancelAnimation was called
-        verify(mLayerView).cancelAnimation();
-
-        // Verify DetachResult contains the state
-        assertThat(result).isNotNull();
-        List<WindowAnimationState> states = result.get();
-        assertThat(states).hasSize(1);
-        assertThat(states.get(0).bounds).isEqualTo(new RectF(10f, 20f, 30f, 40f));
-        assertThat(states.get(0).scale).isEqualTo(0.5f);
-    }
 
     @Test
     public void testJumpcutBubbleSwitch_bubbleBar() {
@@ -1761,7 +1543,6 @@ public class BubbleTransitionsTest extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags({FLAG_ENABLE_CREATE_ANY_BUBBLE, FLAG_ENABLE_BUBBLE_ROOT_TASK})
     public void testStartNewBubbleTaskFromExistingBubble() {
         // Setup a Bubble that's currently expanded
         final Bubble expandedBubble = mock(Bubble.class);
@@ -1841,8 +1622,8 @@ public class BubbleTransitionsTest extends ShellTestCase {
             return null;
         }).when(mBubblePositioner).getTaskViewRestBounds(any());
 
-        BarToFloatingConversion bt = mBubbleTransitions.new BarToFloatingConversion(
-                mBubble, mBubblePositioner);
+        BubbleTransitions.BarToFloatingConversion bt =
+                mBubbleTransitions.new BarToFloatingConversion(mBubble, mBubblePositioner);
 
         verify(mTransitions, never()).startTransition(anyInt(), any(), eq(bt));
 
@@ -1870,8 +1651,8 @@ public class BubbleTransitionsTest extends ShellTestCase {
             return null;
         }).when(mBubblePositioner).getTaskViewRestBounds(any());
 
-        BarToFloatingConversion bt = mBubbleTransitions.new BarToFloatingConversion(
-                mBubble, mBubblePositioner);
+        BubbleTransitions.BarToFloatingConversion bt =
+                mBubbleTransitions.new BarToFloatingConversion(mBubble, mBubblePositioner);
 
         verify(mBubble).setCurrentTransition(bt);
 
@@ -1907,5 +1688,159 @@ public class BubbleTransitionsTest extends ShellTestCase {
 
         verify(mBubble).setCurrentTransition(null);
         assertThat(mTaskViewTransitions.hasPending()).isFalse();
+    }
+
+    @Test
+    @EnableFlags({
+        FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER,
+        FLAG_ENABLE_BUBBLE_ANYTHING,
+        FLAG_TRANSIT_MIXPATCHER_BASE
+    })
+    public void startFloatingToBarConversion_withPlanner() {
+        setupBubble();
+        BubbleTransitions.BubbleTransition bt =
+                mBubbleTransitions.startFloatingToBarConversion(mBubble, mBubblePositioner);
+
+        assertThat(bt).isInstanceOf(FloatingToBarPlanner.class);
+    }
+
+    @Test(expected = NullPointerException.class)
+    @EnableFlags({FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER, FLAG_ENABLE_BUBBLE_ANYTHING})
+    public void startFloatingToBarConversion_nullTaskView_throws() {
+        when(mBubble.getTaskView()).thenReturn(null);
+
+        mBubbleTransitions.startFloatingToBarConversion(mBubble, mBubblePositioner);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
+    public void startFloatingToBarConversion_withPlanner_mergeWithUnfold() {
+        setupBubble();
+        final BubbleBarExpandedView expandedView = setUpBubbleBarExpandedView(mBubble);
+        final ViewRootImpl viewRoot = expandedView.getViewRootImpl();
+        final SurfaceControl bubblesWindowSurface =
+                new SurfaceControl.Builder().setName("bubblesWindowSurface").build();
+        when(viewRoot.updateAndGetBoundsLayer(any(SurfaceControl.Transaction.class)))
+                .thenReturn(bubblesWindowSurface);
+        when(expandedView.getRestingCornerRadius()).thenReturn(6f);
+
+        final SurfaceControl taskViewSurface =
+                new SurfaceControl.Builder().setName("taskViewSurface").build();
+        when(mTaskView.getSurfaceControl()).thenReturn(taskViewSurface);
+
+        doAnswer(
+                        invocation -> {
+                            Rect r = invocation.getArgument(0);
+                            r.set(0, 0, 50, 100);
+                            return null;
+                        })
+                .when(mBubblePositioner)
+                .getTaskViewRestBounds(any());
+
+        final SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        final BubbleTransitions.TransactionProvider transactionProvider = () -> transaction;
+
+        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
+        when(mTaskViewTaskController.getTaskLeash()).thenReturn(taskLeash);
+
+        final FloatingToBarPlanner planner =
+                new FloatingToBarPlanner(
+                        mTransitions, mRepository, mTaskViewTransitions,
+                        mBubbleTransitions, mBubble,
+                        mBubblePositioner, transactionProvider);
+
+        when(mTransitions.startTransition(
+                        eq(TRANSIT_BUBBLE_CONVERT_FLOATING_TO_BAR), any(), isNull()))
+                .thenReturn(new Binder());
+
+        planner.continueExpand();
+        planner.continueConvert();
+
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        planner.mergeWithUnfold(taskLeash, finishT);
+
+        verify(transaction).reparent(taskViewSurface, bubblesWindowSurface);
+        verify(transaction).reparent(taskLeash, taskViewSurface);
+        verify(transaction).setPosition(taskLeash, 0, 0);
+        verify(transaction).setCornerRadius(taskLeash, 6f);
+        verify(transaction).setWindowCrop(taskLeash, 50, 100);
+        verify(finishT).reparent(taskLeash, taskViewSurface);
+        verify(finishT).setPosition(taskLeash, 0, 0);
+        verify(finishT).setWindowCrop(taskLeash, 50, 100);
+    }
+
+    @Test
+    @EnableFlags({
+        FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER,
+        FLAG_ENABLE_BUBBLE_ANYTHING,
+        FLAG_TRANSIT_MIXPATCHER_BASE
+    })
+    public void startBarToFloatingConversion_withPlanner() {
+        setupBubble();
+
+        BubbleTransitions.BubbleTransition bt =
+                mBubbleTransitions.startBarToFloatingConversion(mBubble, mBubblePositioner);
+
+        assertThat(bt).isInstanceOf(BarToFloatingPlanner.class);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TRANSITION_PLANNER)
+    public void startBarToFloatingConversion_withPlanner_mergeWithUnfold() {
+        setupBubble();
+        final BubbleExpandedView expandedView = mock(BubbleExpandedView.class);
+        when(mBubble.getExpandedView()).thenReturn(expandedView);
+        when(expandedView.getCornerRadius()).thenReturn(8f);
+
+        final SurfaceControl taskViewSurface =
+                new SurfaceControl.Builder().setName("taskViewSurface").build();
+        when(mTaskView.getSurfaceControl()).thenReturn(taskViewSurface);
+
+        doAnswer(
+                        invocation -> {
+                            Rect r = invocation.getArgument(0);
+                            r.set(0, 0, 50, 100);
+                            return null;
+                        })
+                .when(mBubblePositioner)
+                .getTaskViewRestBounds(any());
+
+        final SurfaceControl.Transaction transaction = mock(SurfaceControl.Transaction.class);
+        final BubbleTransitions.TransactionProvider transactionProvider = () -> transaction;
+
+        final SurfaceControl taskLeash = new SurfaceControl.Builder().setName("taskLeash").build();
+        when(mTaskViewTaskController.getTaskLeash()).thenReturn(taskLeash);
+
+        final BarToFloatingPlanner planner =
+                new BarToFloatingPlanner(
+                        mTransitions, mRepository, mTaskViewTransitions,
+                        mBubbleTransitions, mBubble,
+                        mBubblePositioner, transactionProvider);
+
+        when(mTransitions.startTransition(eq(TRANSIT_CHANGE), any(), isNull()))
+                .thenReturn(new Binder());
+
+        planner.continueExpand();
+        planner.surfaceCreated();
+
+        final SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        planner.mergeWithUnfold(taskLeash, finishT);
+
+        verify(transaction).show(taskLeash);
+        verify(transaction).reparent(taskLeash, taskViewSurface);
+        verify(transaction).setPosition(taskLeash, 0, 0);
+        verify(transaction).setCornerRadius(taskLeash, 8f);
+        verify(transaction).setWindowCrop(taskLeash, 50, 100);
+        verify(finishT).reparent(taskLeash, taskViewSurface);
+        verify(finishT).setPosition(taskLeash, 0, 0);
+        verify(finishT).setWindowCrop(taskLeash, 50, 100);
+        verify(expandedView).setContentVisibility(true);
+    }
+
+    private TransitionRequestInfo buildTransitionRequestInfo(
+            ActivityManager.RunningTaskInfo taskInfo) {
+        TransitionRequestInfo info = mock(TransitionRequestInfo.class);
+        when(info.getTriggerTask()).thenReturn(taskInfo);
+        return info;
     }
 }

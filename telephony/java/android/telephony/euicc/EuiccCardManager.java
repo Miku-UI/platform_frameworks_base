@@ -16,9 +16,11 @@
 package android.telephony.euicc;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresFeature;
 import android.annotation.SystemApi;
 import android.content.Context;
@@ -60,7 +62,6 @@ import java.util.concurrent.Executor;
 
 /**
  * EuiccCardManager is the application interface to an eSIM card.
- * @hide
  */
 @SystemApi
 @RequiresFeature(PackageManager.FEATURE_TELEPHONY_EUICC)
@@ -70,8 +71,9 @@ public class EuiccCardManager {
     /**
      * Reason for canceling a profile download session
      *
-     * @removed mistakenly exposed previously
+     * Removed as mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"CANCEL_REASON_"}, value = {
             CANCEL_REASON_END_USER_REJECTED,
@@ -104,8 +106,9 @@ public class EuiccCardManager {
     /**
      * Options for resetting eUICC memory
      *
-     * @removed mistakenly exposed previously
+     * Removed as mistakenly exposed previously.
      */
+    @RemovedFromApi
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = {"RESET_OPTION_"}, value = {
             RESET_OPTION_DELETE_OPERATIONAL_PROFILES,
@@ -164,7 +167,7 @@ public class EuiccCardManager {
 
     private final Context mContext;
 
-    /** @hide */
+    @Hide
     public EuiccCardManager(Context context) {
         mContext = context;
     }

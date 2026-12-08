@@ -24,7 +24,6 @@ import com.android.hoststubgen.asm.isAbstract
 import com.android.hoststubgen.asm.isPublic
 import com.android.hoststubgen.asm.startsWithAny
 import com.android.hoststubgen.asm.toHumanReadableClassName
-import com.android.hoststubgen.filters.isRClass
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.objectweb.asm.Type
@@ -84,6 +83,11 @@ fun isTestLookingClass(classes: ClassNodes, className: String): Boolean {
 fun isJUnit3LookingClass(classes: ClassNodes, className: String): Boolean {
     val cn = classes.findClass(className) ?: return false
 
+    // If there is a @RunWith annotation, treat it as a JUnit4 test regardless of its type
+    if (cn.findAnyAnnotation(runWithAnotType.descAsSet) != null) {
+        return false
+    }
+
     // Check if JUnit3 test class
     return cn.superName != null && !cn.isAbstract() &&
             isJUnit3LookingBaseClass(classes, cn.superName) && hasJUnit3TestMethod(cn)
@@ -133,10 +137,7 @@ fun String.isRavenwoodClass(): Boolean {
  * Classes that should never be modified.
  */
 fun String.shouldBypass(): Boolean {
-    if (this.isRavenwoodClass() || this.isRClass()) {
-        return true
-    }
-    return this.startsWithAny(
+    return this.isRavenwoodClass() || this.startsWithAny(
         "java/", // just in case...
         "javax/",
         "junit/",
@@ -165,9 +166,4 @@ fun String.isMockitoFile(): Boolean {
     ) && !this.startsWithAny(
         "org/mockito/kotlin/", // mockito-kotlin
     )
-}
-
-fun includeUnsupportedMockito(classes: ClassNodes): Boolean {
-    return classes.findClass("com/android/dx/DexMaker") != null
-            || classes.findClass("org/mockito/Matchers") != null
 }

@@ -16,10 +16,17 @@
 
 package com.android.server.pm;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.testng.Assert.assertThrows;
 
+import android.content.pm.Flags;
 import android.content.pm.PackageInfoLite;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
+import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
@@ -28,6 +35,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.android.internal.pm.parsing.pkg.PackageImpl;
 import com.android.server.pm.pkg.AndroidPackage;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -38,6 +46,9 @@ import java.util.UUID;
 @RunWith(AndroidJUnit4.class)
 @SmallTest
 public class PackageManagerServiceUtilsTest {
+
+    @Rule
+    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     private static final String PACKAGE_NAME = "com.android.app";
     private static final File CODE_PATH =
@@ -51,7 +62,8 @@ public class PackageManagerServiceUtilsTest {
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
@@ -65,7 +77,8 @@ public class PackageManagerServiceUtilsTest {
         after.versionCode = 1;
         after.baseRevisionCode = 1;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
@@ -76,9 +89,9 @@ public class PackageManagerServiceUtilsTest {
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne };
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionTwo };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
 
         final PackageSetting before = createPackageSetting();
         before.setLongVersionCode(1);
@@ -89,7 +102,8 @@ public class PackageManagerServiceUtilsTest {
         after.splitNames = splitNames;
         after.splitRevisionCodes = afterSplitRevisionCodes;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
@@ -101,9 +115,9 @@ public class PackageManagerServiceUtilsTest {
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionTwo, revisionThree};
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionTwo };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionTwo, revisionThree};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
 
         final PackageSetting before = createPackageSetting();
         before.setLongVersionCode(1);
@@ -114,21 +128,21 @@ public class PackageManagerServiceUtilsTest {
         after.splitNames = splitNames;
         after.splitRevisionCodes = afterSplitRevisionCodes;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
     @Test
-    public void testCheckDowngrade_packageSetting_sameSplitNameRevisionsBigger()
-            throws Exception {
+    public void testCheckDowngrade_packageSetting_sameSplitNameRevisionsBigger() throws Exception {
         final String splitOne = "one";
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne, revisionTwo};
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionThree };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionThree};
 
         final PackageSetting before = createPackageSetting();
         before.setLongVersionCode(1);
@@ -149,10 +163,10 @@ public class PackageManagerServiceUtilsTest {
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] beforeSplitNames = new String[] { splitOne, splitTwo };
-        final String[] afterSplitNames = new String[] { splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne, revisionTwo};
-        final int[] afterSplitRevisionCodes = new int[] { revisionThree };
+        final String[] beforeSplitNames = new String[] {splitOne, splitTwo};
+        final String[] afterSplitNames = new String[] {splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionThree};
 
         final PackageSetting before = createPackageSetting();
         before.setLongVersionCode(1);
@@ -172,10 +186,10 @@ public class PackageManagerServiceUtilsTest {
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
-        final String[] beforeSplitNames = new String[] { splitOne };
-        final String[] afterSplitNames = new String[] { splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionTwo };
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne };
+        final String[] beforeSplitNames = new String[] {splitOne};
+        final String[] afterSplitNames = new String[] {splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne};
 
         final PackageSetting before = createPackageSetting();
         before.setLongVersionCode(1);
@@ -192,25 +206,31 @@ public class PackageManagerServiceUtilsTest {
     @Test
     public void testCheckDowngrade_androidPackage_versionCodeSmaller_throwException()
             throws Exception {
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME).hideAsParsed()
-                .setVersionCode(2).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME).hideAsParsed().setVersionCode(2).hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
     @Test
     public void testCheckDowngrade_androidPackage_baseRevisionCodeSmaller_throwException()
             throws Exception {
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME).setBaseRevisionCode(2)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .setBaseRevisionCode(2)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.baseRevisionCode = 1;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
@@ -221,20 +241,27 @@ public class PackageManagerServiceUtilsTest {
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne };
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionTwo };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
 
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME)
-                .asSplit(splitNames, /* splitCodePaths= */ null,
-                        beforeSplitRevisionCodes, /* splitDependencies= */ null)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .asSplit(
+                                splitNames,
+                                /* splitCodePaths= */ null,
+                                beforeSplitRevisionCodes,
+                                /* splitDependencies= */ null)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.splitNames = splitNames;
         after.splitRevisionCodes = afterSplitRevisionCodes;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
@@ -246,39 +273,51 @@ public class PackageManagerServiceUtilsTest {
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionTwo, revisionThree};
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionTwo };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionTwo, revisionThree};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
 
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME)
-                .asSplit(splitNames, /* splitCodePaths= */ null,
-                        beforeSplitRevisionCodes, /* splitDependencies= */ null)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .asSplit(
+                                splitNames,
+                                /* splitCodePaths= */ null,
+                                beforeSplitRevisionCodes,
+                                /* splitDependencies= */ null)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.splitNames = splitNames;
         after.splitRevisionCodes = afterSplitRevisionCodes;
 
-        assertThrows(PackageManagerException.class,
+        assertThrows(
+                PackageManagerException.class,
                 () -> PackageManagerServiceUtils.checkDowngrade(before, after));
     }
 
     @Test
-    public void testCheckDowngrade_androidPackage_sameSplitNameRevisionsBigger()
-            throws Exception {
+    public void testCheckDowngrade_androidPackage_sameSplitNameRevisionsBigger() throws Exception {
         final String splitOne = "one";
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] splitNames = new String[] { splitOne, splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne, revisionTwo};
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne, revisionThree };
+        final String[] splitNames = new String[] {splitOne, splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne, revisionThree};
 
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME)
-                .asSplit(splitNames, /* splitCodePaths= */ null,
-                        beforeSplitRevisionCodes, /* splitDependencies= */ null)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .asSplit(
+                                splitNames,
+                                /* splitCodePaths= */ null,
+                                beforeSplitRevisionCodes,
+                                /* splitDependencies= */ null)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.splitNames = splitNames;
@@ -294,15 +333,21 @@ public class PackageManagerServiceUtilsTest {
         final int revisionOne = 311;
         final int revisionTwo = 330;
         final int revisionThree = 360;
-        final String[] beforeSplitNames = new String[] { splitOne, splitTwo };
-        final String[] afterSplitNames = new String[] { splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionOne, revisionTwo};
-        final int[] afterSplitRevisionCodes = new int[] { revisionThree };
+        final String[] beforeSplitNames = new String[] {splitOne, splitTwo};
+        final String[] afterSplitNames = new String[] {splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionOne, revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionThree};
 
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME)
-                .asSplit(beforeSplitNames, /* splitCodePaths= */ null,
-                        beforeSplitRevisionCodes, /* splitDependencies= */ null)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .asSplit(
+                                beforeSplitNames,
+                                /* splitCodePaths= */ null,
+                                beforeSplitRevisionCodes,
+                                /* splitDependencies= */ null)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.splitNames = afterSplitNames;
@@ -317,15 +362,21 @@ public class PackageManagerServiceUtilsTest {
         final String splitTwo = "two";
         final int revisionOne = 311;
         final int revisionTwo = 330;
-        final String[] beforeSplitNames = new String[] { splitOne };
-        final String[] afterSplitNames = new String[] { splitTwo };
-        final int[] beforeSplitRevisionCodes = new int[] { revisionTwo };
-        final int[] afterSplitRevisionCodes = new int[] { revisionOne };
+        final String[] beforeSplitNames = new String[] {splitOne};
+        final String[] afterSplitNames = new String[] {splitTwo};
+        final int[] beforeSplitRevisionCodes = new int[] {revisionTwo};
+        final int[] afterSplitRevisionCodes = new int[] {revisionOne};
 
-        final AndroidPackage before = PackageImpl.forTesting(PACKAGE_NAME)
-                .asSplit(beforeSplitNames, /* splitCodePaths= */ null,
-                        beforeSplitRevisionCodes, /* splitDependencies= */ null)
-                .hideAsParsed().setVersionCode(1).hideAsFinal();
+        final AndroidPackage before =
+                PackageImpl.forTesting(PACKAGE_NAME)
+                        .asSplit(
+                                beforeSplitNames,
+                                /* splitCodePaths= */ null,
+                                beforeSplitRevisionCodes,
+                                /* splitDependencies= */ null)
+                        .hideAsParsed()
+                        .setVersionCode(1)
+                        .hideAsFinal();
         final PackageInfoLite after = new PackageInfoLite();
         after.versionCode = 1;
         after.splitNames = afterSplitNames;
@@ -334,8 +385,27 @@ public class PackageManagerServiceUtilsTest {
         PackageManagerServiceUtils.checkDowngrade(before, after);
     }
 
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_REMOVE_SECOND_UUID_FROM_CODEPATH)
+    public void testGetNextCodePath_flagDisabled() {
+        File result = PackageManagerServiceUtils.getNextCodePath(CODE_PATH, PACKAGE_NAME);
+        assertTrue(result.getName().startsWith(PACKAGE_NAME + "-"));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_REMOVE_SECOND_UUID_FROM_CODEPATH)
+    public void testGetNextCodePath_flagEnabled() {
+        File result = PackageManagerServiceUtils.getNextCodePath(CODE_PATH, PACKAGE_NAME);
+        assertEquals(PACKAGE_NAME, result.getName());
+    }
+
     private PackageSetting createPackageSetting() {
-        return new PackageSetting(PACKAGE_NAME, PACKAGE_NAME, CODE_PATH, /* pkgFlags= */ 0,
-                /* privateFlags= */ 0 , UUID.randomUUID());
+        return new PackageSetting(
+                PACKAGE_NAME,
+                PACKAGE_NAME,
+                CODE_PATH,
+                /* pkgFlags= */ 0,
+                /* privateFlags= */ 0,
+                UUID.randomUUID());
     }
 }

@@ -18,6 +18,7 @@ package android.app;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SuppressLint;
@@ -48,17 +49,14 @@ public final class AppInteractionContract implements BaseColumns {
 
     /**
      * This authority is used for querying from the App Interaction provider.
-     *
-     * @hide
      */
+    @Hide
     public static final String AUTHORITY = "com.android.appinteraction.history";
 
     /**
      * The package name of the agent app.
      *
      * <p>Type: TEXT
-     *
-     * @hide
      */
     @SystemApi public static final String COLUMN_AGENT_PACKAGE_NAME = "agent_package_name";
 
@@ -66,8 +64,6 @@ public final class AppInteractionContract implements BaseColumns {
      * The package name of the target app.
      *
      * <p>Type: TEXT
-     *
-     * @hide
      */
     @SystemApi public static final String COLUMN_TARGET_PACKAGE_NAME = "target_package_name";
 
@@ -79,8 +75,6 @@ public final class AppInteractionContract implements BaseColumns {
      * check if the column value is null for that row.
      *
      * <p>Type: INTEGER (int)
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("IntentName")
@@ -94,8 +88,6 @@ public final class AppInteractionContract implements BaseColumns {
      * check if the column value is null for that row.
      *
      * <p>Type: TEXT
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("IntentName")
@@ -129,7 +121,6 @@ public final class AppInteractionContract implements BaseColumns {
      * <p>Type: TEXT
      *
      * @see AppInteractionAttribution.Builder#setInteractionUri
-     * @hide
      */
     @SystemApi
     @SuppressLint("IntentName")
@@ -139,8 +130,6 @@ public final class AppInteractionContract implements BaseColumns {
      * The timestamp (in milliseconds) when the interaction was started.
      *
      * <p>Type: INTEGER (long)
-     *
-     * @hide
      */
     @SystemApi public static final String COLUMN_ACCESS_TIME = "access_time";
 
@@ -159,7 +148,6 @@ public final class AppInteractionContract implements BaseColumns {
      *
      * @param user The target user.
      * @return The {@link Uri} for the App Interaction history table.
-     * @hide
      */
     @SuppressLint("RequiresPermission") // Permission enforced in AppInteractionHistoryProvider
     @SystemApi

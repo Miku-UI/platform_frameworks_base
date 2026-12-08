@@ -23,12 +23,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height as heightDp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +44,17 @@ import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.compose.modifiers.height
+import com.android.internal.policy.SystemBarUtils
 import com.android.keyguard.dagger.KeyguardStatusBarViewComponent
+import com.android.systemui.agenticon.shared.StatusBarAgentIcon
+import com.android.systemui.agenticon.shared.model.AgentIconLocation
+import com.android.systemui.agenticon.ui.composable.AgentIcon
+import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.SysUISingleton
@@ -62,6 +72,7 @@ import com.android.systemui.statusbar.phone.KeyguardStatusBarView
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBattery
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.shared.ui.composable.WithAdaptiveTint
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
@@ -76,12 +87,14 @@ import javax.inject.Inject
 class StatusBarElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val componentFactory: KeyguardStatusBarViewComponent.Factory,
     private val notificationPanelView: Lazy<NotificationPanelView>,
     private val viewModelFactory: KeyguardStatusBarViewModel.Factory,
     private val batteryViewModelFactory: BatteryViewModel.ShowPercentWhenChargingOrSetting.Factory,
     private val systemStatusIconsViewModelFactory: SystemStatusIconsViewModel.Factory,
+    private val agentIconViewModel: AgentIconViewModel,
+    private val agentIconComposer: AgentIcon,
 ) : LockscreenElementProvider {
     override val elements: List<LockscreenElement> by lazy { listOf(StatusBarElement()) }
 
@@ -92,15 +105,36 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
-            StatusBar(viewModelFactory = viewModelFactory, modifier = Modifier.fillMaxWidth())
+            StatusBar(
+                viewModelFactory = viewModelFactory,
+                agentIconViewModel = agentIconViewModel,
+                agentIconComposer = agentIconComposer,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 
     @Composable
     fun StatusBar(
         viewModelFactory: KeyguardStatusBarViewModel.Factory,
+        agentIconViewModel: AgentIconViewModel,
+        agentIconComposer: AgentIcon,
         modifier: Modifier = Modifier,
     ) {
+        val viewModel =
+            rememberViewModel("KeyguardStatusBarViewModel") { viewModelFactory.create() }
+
+        if (viewModel.useDesktopStatusBar) {
+            // When the desktop status bar is enabled, the keyguard status bar should not
+            // be shown. However, the parent LockscreenSceneLayout custom Layout expects a fixed
+            // number of children and will crash at runtime if a child is omitted. We render a
+            // Spacer matching the physical status bar height to satisfy the layout contract
+            // and properly offset the lockscreen content below it.
+            val statusBarHeightPx = SystemBarUtils.getStatusBarHeight(LocalContext.current)
+            Spacer(modifier.heightDp(with(LocalDensity.current) { statusBarHeightPx.toDp() }))
+            return
+        }
+
         val context = LocalContext.current
         val displayCutout = LocalDisplayCutout.current
 
@@ -128,14 +162,16 @@ constructor(
                 componentFactory.build(view, provider).keyguardStatusBarViewController
             }
 
-        val viewModel =
-            rememberViewModel("KeyguardStatusBarViewModel") { viewModelFactory.create() }
+        DisposableEffect(view) {
+            val disposable = KeyguardStatusBarViewBinder.bind(view, viewModel)
+            onDispose { disposable.dispose() }
+        }
+
         AndroidView(
             factory = {
                 notificationPanelView.get().findViewById<View>(R.id.keyguard_header)?.let {
                     (it.parent as ViewGroup).removeView(it)
                 }
-                KeyguardStatusBarViewBinder.bind(view, viewModel)
 
                 if (SystemStatusIconsInCompose.isEnabled) {
                     val systemIconsContainerView =
@@ -163,12 +199,65 @@ constructor(
             },
             modifier =
                 modifier.fillMaxWidth().height { Utils.getStatusBarHeaderHeightKeyguard(context) },
-            update = {
+            update = { view ->
                 viewController.setDisplayCutout(
                     displayCutout().viewDisplayCutoutKeyguardStatusBarView
                 )
+                updateAgentIcon(
+                    parentView = view,
+                    context = context,
+                    viewModel = viewModel,
+                    agentIconViewModel = agentIconViewModel,
+                    agentIconComposer = agentIconComposer,
+                )
             },
         )
+    }
+}
+
+private const val AGENT_ICON_VIEW_TAG = "agent_icon_compose_view"
+
+private fun updateAgentIcon(
+    parentView: View,
+    context: Context,
+    viewModel: KeyguardStatusBarViewModel,
+    agentIconViewModel: AgentIconViewModel,
+    agentIconComposer: AgentIcon,
+) {
+    if (!StatusBarAgentIcon.isEnabled) {
+        return
+    }
+
+    val placeholderView =
+        parentView.findViewById<ViewGroup>(R.id.keyguard_agent_icon_placeholder) ?: return
+
+    val attachedAgentIconView = placeholderView.findViewWithTag<ComposeView>(AGENT_ICON_VIEW_TAG)
+
+    if (agentIconViewModel.iconSceneViewModel.icon != null) {
+        if (attachedAgentIconView == null) {
+            val agentIconComposeView =
+                ComposeView(context).apply {
+                    tag = AGENT_ICON_VIEW_TAG
+                    setContent {
+                        WithAdaptiveTint(
+                            isDarkProvider = { bounds -> viewModel.isAreaDark.isDarkTheme(bounds) }
+                        ) { tint ->
+                            Box(modifier = Modifier.fillMaxHeight()) {
+                                agentIconComposer.StateIconOnlyContent(
+                                    viewModel = agentIconViewModel,
+                                    location = AgentIconLocation.LOCK_SCREEN,
+                                    iconColor = tint,
+                                    modifier =
+                                        Modifier.align(Alignment.CenterStart).padding(end = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            placeholderView.addView(agentIconComposeView)
+        }
+    } else {
+        attachedAgentIconView?.let { placeholderView.removeView(it) }
     }
 }
 
@@ -182,7 +271,8 @@ private fun SystemStatusIconsContainer(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement =
+            Arrangement.spacedBy(dimensionResource(R.dimen.status_bar_composable_icon_spacing)),
         modifier = modifier.fillMaxHeight(),
     ) {
         var bounds by remember { mutableStateOf(Rect()) }
@@ -192,7 +282,7 @@ private fun SystemStatusIconsContainer(
             systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
             tint = tint,
             modifier =
-                modifier.onLayoutRectChanged { relativeLayoutBounds ->
+                Modifier.weight(1f, fill = false).onLayoutRectChanged { relativeLayoutBounds ->
                     bounds =
                         with(relativeLayoutBounds.boundsInScreen) { Rect(left, top, right, bottom) }
                 },
@@ -200,14 +290,10 @@ private fun SystemStatusIconsContainer(
 
         val batteryViewModel =
             rememberViewModel(traceName = "UnifiedBattery") { batteryViewModelFactory.create() }
-        val context = LocalContext.current
-        val height =
-            with(LocalDensity.current) {
-                BatteryViewModel.getStatusBarBatteryHeight(context).toDp()
-            }
+        val height = dimensionResource(R.dimen.status_bar_composable_battery_icon_height)
         UnifiedBattery(
             modifier =
-                modifier.heightDp(height).wrapContentWidth().sysuiResTag(BatteryViewModel.TEST_TAG),
+                Modifier.heightDp(height).wrapContentWidth().sysuiResTag(BatteryViewModel.TEST_TAG),
             viewModel = batteryViewModel,
             isDarkProvider = { isDark },
         )

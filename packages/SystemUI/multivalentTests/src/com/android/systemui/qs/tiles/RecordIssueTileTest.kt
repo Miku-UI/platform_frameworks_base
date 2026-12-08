@@ -35,6 +35,7 @@ import com.android.systemui.qs.pipeline.domain.interactor.PanelInteractor
 import com.android.systemui.recordissue.IssueRecordingServiceConnection
 import com.android.systemui.recordissue.IssueRecordingState
 import com.android.systemui.recordissue.RecordIssueDialogDelegate
+import com.android.systemui.recordissue.RecordIssueModule
 import com.android.systemui.recordissue.TraceurConnection
 import com.android.systemui.res.R
 import com.android.systemui.screenrecord.ScreenRecordUxController
@@ -42,24 +43,28 @@ import com.android.systemui.settings.UserContextProvider
 import com.android.systemui.statusbar.phone.KeyguardDismissUtil
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.policy.KeyguardStateController
-import com.android.systemui.util.mockito.any
-import com.android.systemui.util.mockito.whenever
+import com.android.systemui.util.settings.FakeSettings
 import com.google.common.truth.Truth.assertThat
 import java.util.concurrent.Executors
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.ArgumentMatchers.eq
-import org.mockito.ArgumentMatchers.isA
 import org.mockito.Mock
-import org.mockito.Mockito.verify
 import org.mockito.MockitoAnnotations
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isA
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 /**
  * This class tests the functionality of the RecordIssueTile. The initial state of the tile is
  * always be inactive at the start of these tests.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
 @TestableLooper.RunWithLooper(setAsMainLooper = true)
 @SmallTest
@@ -86,17 +91,18 @@ class RecordIssueTileTest : SysuiTestCase() {
     private lateinit var tile: RecordIssueTile
     private lateinit var irsConnProvider: IssueRecordingServiceConnection.Provider
     private lateinit var traceurConnProvider: TraceurConnection.Provider
+    private val fakeSettings = FakeSettings(UnconfinedTestDispatcher())
 
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
         whenever(host.context).thenReturn(mContext)
-        whenever(delegateFactory.create(any())).thenReturn(dialogDelegate)
+        whenever(delegateFactory.create(any(), any())).thenReturn(dialogDelegate)
         whenever(dialogDelegate.createDialog()).thenReturn(dialog)
 
         irsConnProvider = IssueRecordingServiceConnection.Provider(userContextProvider)
         traceurConnProvider =
-            TraceurConnection.Provider(userContextProvider, Looper.getMainLooper())
+            TraceurConnection.Provider(userContextProvider, fakeSettings, Looper.getMainLooper())
 
         testableLooper = TestableLooper.get(this)
         tile =
@@ -122,6 +128,8 @@ class RecordIssueTileTest : SysuiTestCase() {
                 delegateFactory,
                 screenRecordUxController,
             )
+        tile.initialize()
+        tile.setTileSpec(RecordIssueModule.TILE_SPEC)
     }
 
     @After
@@ -181,10 +189,6 @@ class RecordIssueTileTest : SysuiTestCase() {
         testableLooper.processAllMessages()
 
         verify(keyguardDismissUtil)
-            .executeWhenUnlocked(
-                isA(ActivityStarter.OnDismissAction::class.java),
-                eq(false),
-                eq(true),
-            )
+            .executeWhenUnlocked(isA<ActivityStarter.OnDismissAction>(), eq(false), eq(true))
     }
 }

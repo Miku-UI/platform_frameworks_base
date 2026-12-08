@@ -32,6 +32,7 @@ android_test {
     name: "FrameworksMockingServicesTests",
     defaults: [
         "FrameworksMockingServicesTests-jni-defaults",
+        "FrameworksMockingServicesTests_params-defaults",
         "modules-utils-testable-device-config-defaults",
     ],
 
@@ -43,6 +44,7 @@ android_test {
 
     static_libs: [
         "TestParameterInjector",
+        "kotlin-reflect",
         "androidx.test.core",
         "androidx.test.runner",
         "androidx.test.espresso.core",
@@ -57,14 +59,16 @@ android_test {
         "mockito-kotlin2",
         "mockito-target-extended-minus-junit4",
         "platform-compat-test-rules",
-        "platform-parametric-runner-lib",
+        "platform-parametric-runner-lib-no-robo",
         "platform-test-annotations",
+        "platformprotosnano",
         "PlatformProperties",
         "service-art.stubs.system_server",
         "service-blobstore",
         "service-jobscheduler",
         "service-permission.impl",
         "service-sdksandbox.impl",
+        "services.aiseal",
         "services.backup",
         "services.companion",
         "services.contentrestriction",
@@ -72,6 +76,7 @@ android_test {
         "service-crashrecovery-pre-jarjar",
         "services.devicepolicy",
         "services.net",
+        "services.profcollect",
         "services.supervision",
         "services.usage",
         "services.wallpapereffectsgeneration",
@@ -79,15 +84,18 @@ android_test {
         "servicestests-core-utils",
         "servicestests-psc-utils",
         "servicestests-utils-mockito-extended",
+        "statsdprotolite",
         "StatsdTestUtils",
         "testables",
         "truth",
+        "modules-utils-testable-system-properties",
         // TODO: remove once Android migrates to JUnit 4.12, which provides assertThrows
         "testng",
         "compatibility-device-util-axt",
         "am_flags_lib",
         "device_policy_aconfig_flags_lib",
         "android.content.pm.flags-aconfig-java",
+        "frameworks-base-tracing-javastream-protos",
     ],
 
     libs: [
@@ -134,6 +142,32 @@ java_library {
     ],
     libs: [
         "android.test.runner.stubs.system",
+    ],
+}
+
+java_library {
+    name: "mockingservicestests-pm-utils",
+    srcs: [
+        "src/com/android/server/pm/MockSystem.kt",
+    ],
+    static_libs: [
+        "services.core",
+        "mockito-target-extended-minus-junit4",
+        "servicestests-utils-mockito-extended",
+        "mockingservicestests-utils-mockito",
+        "junit",
+        "servicestests-core-utils",
+        "service-sdksandbox.impl",
+        "modules-utils-testable-system-properties",
+        "modules-utils-extended-mockito-rule",
+    ],
+    visibility: ["//visibility:public"],
+}
+
+java_defaults {
+    name: "FrameworksMockingServicesTests_params-defaults",
+    javacflags: [
+        "-parameters",
     ],
 }
 
@@ -248,6 +282,8 @@ test_module_config {
         "com.android.server.am.BroadcastRecordTest",
         "com.android.server.am.BroadcastQueueImplTest",
         "com.android.server.am.BroadcastControllerTest",
+        "com.android.server.am.BroadcastLoopersTest",
+        "com.android.server.am.ExcessivePendingBroadcastLoggerTest",
     ],
 }
 
@@ -458,4 +494,23 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["com.android.server.MasterClearReceiverTest"],
+}
+
+test_module_config {
+    name: "FrameworksMockingServicesTests_modes",
+    base: "FrameworksMockingServicesTests",
+    team: "trendy_team_notifications",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+    include_filters: ["com.android.server.modes"],
+}
+
+test_module_config {
+    name: "FrameworksMockingServicesTests_profcollect",
+    base: "FrameworksMockingServicesTests",
+    team: "trendy_team_llvm_and_toolchains",
+    test_suites: ["device-tests"],
+    include_filters: ["com.android.server.profcollect"],
 }

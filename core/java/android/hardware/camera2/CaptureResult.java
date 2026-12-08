@@ -17,6 +17,7 @@
 package android.hardware.camera2;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -82,9 +83,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
         /**
          * Visible for testing and vendor extensions only.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public Key(String name, Class<T> type, long vendorId) {
             mKey = new CameraMetadataNative.Key<T>(name, type, vendorId);
@@ -92,9 +92,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
         /**
          * Visible for testing and vendor extensions only.
-         *
-         * @hide
          */
+        @Hide
         public Key(String name, String fallbackName, Class<T> type) {
             mKey = new CameraMetadataNative.Key<T>(name, fallbackName, type);
         }
@@ -112,9 +111,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
         /**
          * Visible for testing and vendor extensions only.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public Key(String name, TypeReference<T> typeReference) {
             mKey = new CameraMetadataNative.Key<T>(name, typeReference);
@@ -140,9 +138,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
         /**
          * Return vendor tag id.
-         *
-         * @hide
          */
+        @Hide
         public long getVendorId() {
             return mKey.getVendorId();
         }
@@ -182,9 +179,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
          * Visible for CameraMetadataNative implementation only; do not use.
          *
          * TODO: Make this private or remove it altogether.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public CameraMetadataNative.Key<T> getNativeKey() {
             return mKey;
@@ -207,8 +203,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * Takes ownership of the passed-in properties object
      *
      * <p>For internal use only</p>
-     * @hide
      */
+    @Hide
     public CaptureResult(String cameraId, CameraMetadataNative results, CaptureRequest parent,
             CaptureResultExtras extras) {
         if (results == null) {
@@ -238,8 +234,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * Takes ownership of the passed-in properties object
      *
      * <p>For internal use only</p>
-     * @hide
      */
+    @Hide
     public CaptureResult(String cameraId, CameraMetadataNative results, CaptureRequest parent,
             int requestId, long frameNumber) {
         if (results == null) {
@@ -263,8 +259,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
     /**
      * Returns a copy of the underlying {@link CameraMetadataNative}.
-     * @hide
      */
+    @Hide
     public CameraMetadataNative getNativeCopy() {
         return new CameraMetadataNative(mResults);
     }
@@ -273,8 +269,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * Creates a request-less result.
      *
      * <p><strong>For testing only.</strong></p>
-     * @hide
      */
+    @Hide
     public CaptureResult(CameraMetadataNative results, int sequenceId) {
         if (results == null) {
             throw new IllegalArgumentException("results was null");
@@ -328,8 +324,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
     /**
      * {@inheritDoc}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("unchecked")
     @Override
     protected <T> T getProtected(Key<?> key) {
@@ -338,8 +334,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
 
     /**
      * {@inheritDoc}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("unchecked")
     @Override
     protected Class<Key<?>> getKeyClass() {
@@ -352,9 +348,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      *
      * <p>Visibility for testing/debugging only. The results will not
      * include any synthesized keys, as they are invisible to the native layer.</p>
-     *
-     * @hide
      */
+    @Hide
     public void dumpToLog() {
         mResults.dumpToLog();
     }
@@ -437,8 +432,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
     /**
      * Builder class for creating {@link CaptureResult} instances. Only the native metadata can be
      * customized and there is no associated {@link CaptureRequest}.
-     *
-     * @hide
      */
     @SystemApi
     public static final class Builder {
@@ -540,6 +533,7 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      *   <li>{@link #COLOR_CORRECTION_MODE_TRANSFORM_MATRIX TRANSFORM_MATRIX}</li>
      *   <li>{@link #COLOR_CORRECTION_MODE_FAST FAST}</li>
      *   <li>{@link #COLOR_CORRECTION_MODE_HIGH_QUALITY HIGH_QUALITY}</li>
+     *   <li>{@link #COLOR_CORRECTION_MODE_CCT CCT}</li>
      * </ul>
      *
      * <p><b>Available values for this device:</b><br>
@@ -560,6 +554,7 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see #COLOR_CORRECTION_MODE_TRANSFORM_MATRIX
      * @see #COLOR_CORRECTION_MODE_FAST
      * @see #COLOR_CORRECTION_MODE_HIGH_QUALITY
+     * @see #COLOR_CORRECTION_MODE_CCT
      */
     @PublicKey
     @NonNull
@@ -677,7 +672,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_COLOR_TEMPERATURE)
     public static final Key<Integer> COLOR_CORRECTION_COLOR_TEMPERATURE =
             new Key<Integer>("android.colorCorrection.colorTemperature", int.class);
 
@@ -706,7 +700,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_COLOR_TEMPERATURE)
     public static final Key<Integer> COLOR_CORRECTION_COLOR_TINT =
             new Key<Integer>("android.colorCorrection.colorTint", int.class);
 
@@ -957,8 +950,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>The weights are relative to weights of other exposure metering regions, so if only one
      * region is used, all non-zero weights will have the same effect. A region with 0
      * weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default
+     * auto-exposure metering behavior.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -1456,8 +1449,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>The weights are relative to weights of other metering regions, so if only one region
      * is used, all non-zero weights will have the same effect. A region with 0 weight is
      * ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device. The capture result will either be a zero weight region as well, or
+     * <p>If all regions have 0 weight, the camera device returns to the default focus metering
+     * behavior. The capture result will either be a zero weight region as well, or
      * the region selected by the camera device as the focus area of interest.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
@@ -2093,8 +2086,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>The weights are relative to weights of other white balance metering regions, so if
      * only one region is used, all non-zero weights will have the same effect. A region with
      * 0 weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default white balance
+     * metering behavior.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -3009,7 +3002,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_ZOOM_METHOD)
     public static final Key<Integer> CONTROL_ZOOM_METHOD =
             new Key<Integer>("android.control.zoomMethod", int.class);
 
@@ -3049,7 +3041,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_AE_PRIORITY)
     public static final Key<Integer> CONTROL_AE_PRIORITY_MODE =
             new Key<Integer>("android.control.aePriorityMode", int.class);
 
@@ -3282,8 +3273,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Range of valid values:</b><br>
      * (-180 - 180], [-90,90], [-inf, inf]</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<double[]> JPEG_GPS_COORDINATES =
             new Key<double[]>("android.jpeg.gpsCoordinates", double[].class);
 
@@ -3292,8 +3283,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * include in EXIF.</p>
      * <p>This tag is also used for HEIC image capture.</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<String> JPEG_GPS_PROCESSING_METHOD =
             new Key<String>("android.jpeg.gpsProcessingMethod", String.class);
 
@@ -3303,8 +3294,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>This tag is also used for HEIC image capture.</p>
      * <p><b>Units</b>: UTC in seconds since January 1, 1970</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Long> JPEG_GPS_TIMESTAMP =
             new Key<Long>("android.jpeg.gpsTimestamp", long.class);
 
@@ -3876,7 +3867,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * normalization. Use {@link CameraCharacteristics#LENS_DISTORTION android.lens.distortion} instead.</p>
      *
      * @see CameraCharacteristics#LENS_DISTORTION
-
      */
     @Deprecated
     @PublicKey
@@ -4002,9 +3992,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
      * @deprecated
      * <p>Not used in HALv3 or newer</p>
-
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final Key<Boolean> QUIRKS_PARTIAL_RESULT =
             new Key<Boolean>("android.quirks.partialResult", boolean.class);
@@ -4020,9 +4009,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
      * @deprecated
      * <p>Not used in HALv3 or newer</p>
-
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final Key<Integer> REQUEST_FRAME_COUNT =
             new Key<Integer>("android.request.frameCount", int.class);
@@ -4035,8 +4023,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Range of valid values:</b><br>
      * Any int</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Integer> REQUEST_ID =
             new Key<Integer>("android.request.id", int.class);
 
@@ -4956,8 +4944,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * This key is available on all devices.</p>
      *
      * @see CaptureRequest#STATISTICS_FACE_DETECT_MODE
-     * @hide
      */
+    @Hide
     public static final Key<int[]> STATISTICS_FACE_IDS =
             new Key<int[]>("android.statistics.faceIds", int[].class);
 
@@ -4993,8 +4981,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CameraCharacteristics#SENSOR_INFO_ACTIVE_ARRAY_SIZE
      * @see CameraCharacteristics#SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE
      * @see CaptureRequest#STATISTICS_FACE_DETECT_MODE
-     * @hide
      */
+    @Hide
     public static final Key<int[]> STATISTICS_FACE_LANDMARKS =
             new Key<int[]>("android.statistics.faceLandmarks", int[].class);
 
@@ -5030,8 +5018,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CameraCharacteristics#SENSOR_INFO_ACTIVE_ARRAY_SIZE
      * @see CameraCharacteristics#SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE
      * @see CaptureRequest#STATISTICS_FACE_DETECT_MODE
-     * @hide
      */
+    @Hide
     public static final Key<android.graphics.Rect[]> STATISTICS_FACE_RECTANGLES =
             new Key<android.graphics.Rect[]>("android.statistics.faceRectangles", android.graphics.Rect[].class);
 
@@ -5044,8 +5032,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>This key is available on all devices.</p>
      *
      * @see CaptureRequest#STATISTICS_FACE_DETECT_MODE
-     * @hide
      */
+    @Hide
     public static final Key<byte[]> STATISTICS_FACE_SCORES =
             new Key<byte[]>("android.statistics.faceScores", byte[].class);
 
@@ -5230,8 +5218,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CameraCharacteristics#REQUEST_MAX_NUM_OUTPUT_RAW
      * @see CameraCharacteristics#SENSOR_INFO_LENS_SHADING_APPLIED
-     * @hide
      */
+    @Hide
     public static final Key<float[]> STATISTICS_LENS_SHADING_MAP =
             new Key<float[]>("android.statistics.lensShadingMap", float[].class);
 
@@ -5251,9 +5239,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CaptureRequest#COLOR_CORRECTION_GAINS
      * @deprecated
      * <p>Never fully implemented or specified; do not use</p>
-
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final Key<float[]> STATISTICS_PREDICTED_COLOR_GAINS =
             new Key<float[]>("android.statistics.predictedColorGains", float[].class);
@@ -5277,9 +5264,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
      * @deprecated
      * <p>Never fully implemented or specified; do not use</p>
-
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final Key<Rational[]> STATISTICS_PREDICTED_COLOR_TRANSFORM =
             new Key<Rational[]>("android.statistics.predictedColorTransform", Rational[].class);
@@ -5439,8 +5425,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
      *
      * @see CaptureResult#SENSOR_TIMESTAMP
-     * @hide
      */
+    @Hide
     public static final Key<long[]> STATISTICS_OIS_TIMESTAMPS =
             new Key<long[]>("android.statistics.oisTimestamps", long[].class);
 
@@ -5458,8 +5444,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * is needed.</p>
      * <p><b>Units</b>: Pixels in active array.</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<float[]> STATISTICS_OIS_X_SHIFTS =
             new Key<float[]>("android.statistics.oisXShifts", float[].class);
 
@@ -5477,8 +5463,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * is needed.</p>
      * <p><b>Units</b>: Pixels in active array.</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<float[]> STATISTICS_OIS_Y_SHIFTS =
             new Key<float[]>("android.statistics.oisYShifts", float[].class);
 
@@ -5537,8 +5523,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
      *
      * @see CaptureResult#SENSOR_TIMESTAMP
-     * @hide
      */
+    @Hide
     public static final Key<long[]> STATISTICS_LENS_INTRINSIC_TIMESTAMPS =
             new Key<long[]>("android.statistics.lensIntrinsicTimestamps", long[].class);
 
@@ -5552,8 +5538,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      *
      * @see CameraCharacteristics#LENS_INTRINSIC_CALIBRATION
      * @see CameraCharacteristics#SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> STATISTICS_LENS_INTRINSIC_SAMPLES =
             new Key<float[]>("android.statistics.lensIntrinsicSamples", float[].class);
 
@@ -5569,8 +5555,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      *
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_BLUE =
             new Key<float[]>("android.tonemap.curveBlue", float[].class);
 
@@ -5586,8 +5572,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      *
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_GREEN =
             new Key<float[]>("android.tonemap.curveGreen", float[].class);
 
@@ -5648,8 +5634,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CameraCharacteristics#TONEMAP_MAX_CURVE_POINTS
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_RED =
             new Key<float[]>("android.tonemap.curveRed", float[].class);
 
@@ -5830,8 +5816,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * <p>The LED <em>may</em> be off if a trusted application is using the data that
      * doesn't violate the above rules.</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> LED_TRANSMIT =
             new Key<Boolean>("android.led.transmit", boolean.class);
 
@@ -5875,7 +5861,6 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_CAMERA_DEVICE_TYPE_API)
     public static final Key<Integer> INFO_DEVICE_TYPE =
             new Key<Integer>("android.info.deviceType", int.class);
 
@@ -5965,8 +5950,8 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
      * @see CameraCharacteristics#REQUEST_PIPELINE_MAX_DEPTH
      * @see #SYNC_FRAME_NUMBER_CONVERGING
      * @see #SYNC_FRAME_NUMBER_UNKNOWN
-     * @hide
      */
+    @Hide
     public static final Key<Long> SYNC_FRAME_NUMBER =
             new Key<Long>("android.sync.frameNumber", long.class);
 
@@ -6267,6 +6252,46 @@ public class CaptureResult extends CameraMetadata<CaptureResult.Key<?>> {
     @FlaggedApi(Flags.FLAG_NIGHT_MODE_INDICATOR)
     public static final Key<Integer> EXTENSION_NIGHT_MODE_INDICATOR =
             new Key<Integer>("android.extension.nightModeIndicator", int.class);
+
+    /**
+     * <p>The raw float array representing the subject segmentation path.</p>
+     * <p>This tag contains the serialized path data populated by the camera HAL
+     * or the extension implementation. It is used to reconstruct the synthetic
+     * {@link android.hardware.camera2.CaptureResult#EXTENSION_SUBJECT_SEGMENTATION_PATH } key.</p>
+     * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
+     */
+    @Hide
+    @FlaggedApi(Flags.FLAG_EXTENSION_GREEN_SCREEN)
+    public static final Key<float[]> EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA =
+            new Key<float[]>("android.extension.subjectSegmentationPathData", float[].class);
+
+    /**
+     * <p>Indicates the path of the persons in the image when the
+     * extension is
+     * {@link android.hardware.camera2.CameraExtensionCharacteristics#EXTENSION_SUBJECT_SEGMENTATION }.</p>
+     * <p>The path segmentation is produced by the camera device, and
+     * indicates the spatial boundaries of the persons/subjects in the frame.</p>
+     * <p>The coordinates of the path points are defined within the boundaries of the
+     * preview output surface buffer. The coordinate origin (0, 0) is at the top-left
+     * corner, and the maximum coordinates match the width and height of the preview
+     * output.</p>
+     * <p>This key is designed for green screen features during screen recording, where the user's
+     * front-facing camera feed is overlaid onto the other contents on the screen. This
+     * path can be used to perform hit-testing to determine if the user is interacting with
+     * the virtual objects on the screen or with the segmented subject.</p>
+     * <p>This key must be available if the capture session is an
+     * {@link android.hardware.camera2.CameraExtensionCharacteristics#EXTENSION_SUBJECT_SEGMENTATION }
+     * extension session.</p>
+     * <p>If no subject is detected in the frame, the path result
+     * is expected to be present but empty.</p>
+     * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
+     */
+    @SystemApi
+    @NonNull
+    @SyntheticKey
+    @FlaggedApi(Flags.FLAG_EXTENSION_GREEN_SCREEN)
+    public static final Key<android.graphics.Path> EXTENSION_SUBJECT_SEGMENTATION_PATH =
+            new Key<android.graphics.Path>("android.extension.subjectSegmentationPath", android.graphics.Path.class);
 
     /*~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~@~
      * End generated code

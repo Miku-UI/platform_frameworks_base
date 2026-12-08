@@ -19,6 +19,7 @@ package com.android.server.input;
 import static com.android.hardware.input.Flags.keyboardGlyphMap;
 
 import android.annotation.AnyRes;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -60,9 +61,8 @@ import java.util.List;
 
 /**
  * Provides information on custom glyphs configured for specific keyboard devices.
- *
- * @hide
  */
+@Hide
 public final class KeyboardGlyphManager implements InputManager.InputDeviceListener {
 
     private static final String TAG = "KeyboardGlyphManager";
@@ -256,11 +256,9 @@ public final class KeyboardGlyphManager implements InputManager.InputDeviceListe
                             if (keycode != 0 && keyGlyph != 0) {
                                 keyGlyphs.put(keycode, keyGlyph);
                             }
-                            if (com.android.hardware.input.Flags.controllerRemapping()) {
-                                String displayName = a.getString(R.styleable.KeyGlyph_displayName);
-                                if (keycode != 0 && !TextUtils.isEmpty(displayName)) {
-                                    keyDisplayNames.put(keycode, displayName);
-                                }
+                            String displayName = a.getString(R.styleable.KeyGlyph_displayName);
+                            if (keycode != 0 && !TextUtils.isEmpty(displayName)) {
+                                keyDisplayNames.put(keycode, displayName);
                             }
                         } finally {
                             a.recycle();

@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -52,7 +53,7 @@ class ListSwitcherDialogFragment : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val context = requireContext()
-        val inflater = LayoutInflater.from(context)
+        val inflater = layoutInflater
         val parent = android.widget.FrameLayout(context)
         val view = inflater.inflate(R.layout.list_switcher_dialog, parent, false)
 
@@ -170,12 +171,27 @@ class ListSwitcherDialogFragment : DialogFragment() {
         private val iconView: ImageView = itemView.findViewById(R.id.item_icon)
         private val titleView: TextView = itemView.findViewById(R.id.item_title)
         private val summaryView: TextView = itemView.findViewById(R.id.item_summary)
+        private val endIconView: ImageView = itemView.findViewById(R.id.item_end_icon)
 
         fun bind(item: ListDialogItemInfo, itemListener: (ListDialogItemInfo) -> Unit) {
             titleView.text = item.title
             summaryView.text = item.summary
             iconView.setCircularIcon(item.icon)
+            if (item.endIcon != null) {
+                endIconView.setImageDrawable(item.endIcon)
+                endIconView.visibility = View.VISIBLE
+            } else {
+                endIconView.setImageDrawable(null)
+                endIconView.visibility = View.GONE
+            }
             itemView.setOnClickListener { itemListener(item) }
+
+            itemView.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.isSelected = (item.endIcon != null)
+                }
+            }
         }
     }
 

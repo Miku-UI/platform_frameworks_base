@@ -22,25 +22,28 @@ import static android.content.pm.ActivityInfo.SIZE_CHANGES_SUPPORTED_OVERRIDE;
 import static android.content.pm.ActivityInfo.SIZE_CHANGES_UNSUPPORTED_METADATA;
 import static android.content.pm.ActivityInfo.SIZE_CHANGES_UNSUPPORTED_OVERRIDE;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
-import static android.internal.perfetto.protos.Windowmanagerservice.ActivityRecordProto.IN_SIZE_COMPAT_MODE;
 
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ActivityRecordProto.IN_SIZE_COMPAT_MODE;
 import static com.android.server.wm.AppCompatSandboxingPolicy.ConfigOverrideHint;
-import static com.android.server.wm.AppCompatUtils.isDesktopFirst;
 import static com.android.server.wm.AppCompatUtils.isInDesktopMode;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.WindowConfiguration;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.util.proto.ProtoOutputStream;
 import android.view.Display;
 
+import com.android.window.flags.Flags;
+
 import java.io.PrintWriter;
 import java.util.function.DoubleSupplier;
+import java.util.function.Function;
 
 /**
- * Encapsulate logic related to the SizeCompatMode.
+ * Encapsulates logic related to the SizeCompatMode.
  */
 class AppCompatSizeCompatModePolicy {
 
@@ -54,7 +57,7 @@ class AppCompatSizeCompatModePolicy {
     private boolean mInSizeCompatModeForBounds = false;
     /**
      * The scale to fit at least one side of the activity to its parent. If the activity uses
-     * 1920x1080, and the actually size on the screen is 960x540, then the scale is 0.5.
+     * 1920x1080, and the actual size on the screen is 960x540, then the scale is 0.5.
      */
     private float mSizeCompatScale = 1f;
 
@@ -89,6 +92,11 @@ class AppCompatSizeCompatModePolicy {
         return mSizeCompatBounds != null;
     }
 
+    @Nullable
+    Rect getSizeCompatBounds() {
+        return mSizeCompatBounds;
+    }
+
     /**
      * @return The {@code true} if the current instance has
      * {@link AppCompatSizeCompatModePolicy#mAppCompatDisplayInsets} without
@@ -102,6 +110,26 @@ class AppCompatSizeCompatModePolicy {
     AppCompatDisplayInsets getAppCompatDisplayInsets() {
         final TransparentPolicy transparentPolicy = mActivityRecord.mAppCompatController
                 .getTransparentPolicy();
+        // If the transparent policy is running but its inherited insets cache was cleared
+        // (e.g., through clearSizeCompatMode), the translucent activity should not fetch
+        // fresh insets from the opaque activity.
+        if (transparentPolicy.isRunning()
+                && transparentPolicy.getInheritedAppCompatDisplayInsets() == null) {
+            return null;
+        }
+        if (Flags.transparentPolicyReachabilityPosition()
+                && transparentPolicy.isRunning()) {
+            final Task task = mActivityRecord.getTask();
+            if (task != null) {
+                final ActivityRecord opaqueActivity = task.getActivity(
+                        ActivityRecord::occludesParent /* callback */,
+                        mActivityRecord /* boundary */, false /* includeBoundary */,
+                        true /* traverseTopToBottom */);
+                if (opaqueActivity != null && opaqueActivity.areBoundsLetterboxed()) {
+                    return opaqueActivity.getAppCompatDisplayInsets();
+                }
+            }
+        }
         if (transparentPolicy.isRunning()) {
             return transparentPolicy.getInheritedAppCompatDisplayInsets();
         }
@@ -113,10 +141,6 @@ class AppCompatSizeCompatModePolicy {
                 : (float) scaleWhenNotAvailable.getAsDouble();
     }
 
-    @NonNull
-    Rect getAppSizeCompatBoundsIfAvailable(@NonNull Rect boundsWhenNotAvailable) {
-        return hasSizeCompatBounds() ? mSizeCompatBounds : boundsWhenNotAvailable;
-    }
 
     @NonNull
     Rect replaceResolvedBoundsIfNeeded(@NonNull Rect resolvedBounds) {
@@ -154,11 +178,34 @@ class AppCompatSizeCompatModePolicy {
 
     void updateSizeCompatScale(@NonNull Rect resolvedAppBounds, @NonNull Rect containerAppBounds,
             @NonNull Configuration newParentConfig) {
-        mSizeCompatScale = mActivityRecord.mAppCompatController.getTransparentPolicy()
-                .findOpaqueNotFinishingActivityBelow()
-                .map(ar -> Math.min(1.0f, ar.getCompatScale()))
-                .orElseGet(() -> calculateSizeCompatScale(
-                        resolvedAppBounds, containerAppBounds, newParentConfig));
+        if (Flags.transparentPolicyReachabilityPosition()
+                && mActivityRecord.mAppCompatController.getTransparentPolicy().isRunning()) {
+            final Task task = mActivityRecord.getTask();
+            if (task != null) {
+                final ActivityRecord opaqueActivity = task.getActivity(
+                        ActivityRecord::occludesParent /* callback */,
+                        mActivityRecord /* boundary */, false /* includeBoundary */,
+                        true /* traverseTopToBottom */);
+                if (opaqueActivity != null && opaqueActivity.areBoundsLetterboxed()) {
+                    mSizeCompatScale = Math.min(1.0f, opaqueActivity.getCompatScale());
+                } else {
+                    mSizeCompatScale = calculateSizeCompatScale(resolvedAppBounds,
+                            containerAppBounds, newParentConfig);
+                }
+            } else {
+                mSizeCompatScale = calculateSizeCompatScale(resolvedAppBounds, containerAppBounds,
+                        newParentConfig);
+            }
+        } else {
+            final ActivityRecord opaqueActivity = mActivityRecord.mAppCompatController
+                    .getTransparentPolicy().getOpaqueNotFinishingActivityBelow();
+            if (opaqueActivity != null) {
+                mSizeCompatScale = Math.min(1.0f, opaqueActivity.getCompatScale());
+            } else {
+                mSizeCompatScale = calculateSizeCompatScale(
+                        resolvedAppBounds, containerAppBounds, newParentConfig);
+            }
+        }
     }
 
     void clearSizeCompatModeAttributes() {
@@ -198,7 +245,7 @@ class AppCompatSizeCompatModePolicy {
         }
         final AppCompatAspectRatioOverrides aspectRatioOverrides =
                 mActivityRecord.mAppCompatController.getAspectRatioOverrides();
-        if (mActivityRecord.isUniversalResizeable()
+        if (mActivityRecord.isUniversalResizeableWithoutForceNonResize()
                 || aspectRatioOverrides.isSystemOverrideToFullscreenEnabled()) {
             clearSizeCompatModeAttributes();
             clearOverrideConfiguration();
@@ -236,13 +283,20 @@ class AppCompatSizeCompatModePolicy {
                 .getAspectRatioPolicy();
         final ConfigOverrideHint overrideHint = mActivityRecord.mAppCompatController
                 .getSandboxingPolicy().getResolveConfigHint();
-        final boolean useResolvedBounds = aspectRatioPolicy.isAspectRatioApplied();
-        final Rect containerBounds = useResolvedBounds
-                ? new Rect(resolvedBounds)
-                : overrideHint.getParentBoundsOverride();
-        final Rect containerAppBounds = useResolvedBounds
-                ? new Rect(resolvedConfig.windowConfiguration.getAppBounds())
-                : overrideHint.getParentAppBoundsOverride();
+        final boolean isTransparentPolicyRunning = Flags.transparentPolicyReachabilityPosition()
+                && mActivityRecord.mAppCompatController.getTransparentPolicy().isRunning();
+        // If transparent policy is running and the reachability position flag is enabled,
+        // the translucent activity inherits resolved bounds
+        // from the opaque activity below, so we should treat them as resolved.
+        final boolean useResolvedBounds = aspectRatioPolicy.isAspectRatioApplied()
+                || isTransparentPolicyRunning;
+
+        final Rect containerBounds = resolveContainerBounds(isTransparentPolicyRunning,
+                useResolvedBounds, resolvedConfig.windowConfiguration,
+                overrideHint.getParentBoundsOverride(), WindowConfiguration::getBounds);
+        final Rect containerAppBounds = resolveContainerBounds(isTransparentPolicyRunning,
+                useResolvedBounds, resolvedConfig.windowConfiguration,
+                overrideHint.getParentAppBoundsOverride(), WindowConfiguration::getAppBounds);
 
         final int requestedOrientation = mActivityRecord.getRequestedConfigurationOrientation();
         final boolean orientationRequested = requestedOrientation != ORIENTATION_UNDEFINED;
@@ -319,7 +373,7 @@ class AppCompatSizeCompatModePolicy {
         // ---------#--------------#-----
         //          #              #
         //          ################
-        // The application is still layouted in "#" since it was launched, and it will be visually
+        // The application is still laid out in "#" since it was launched, and it will be visually
         // scaled and positioned to "*".
 
         final Rect resolvedAppBounds = resolvedConfig.windowConfiguration.getAppBounds();
@@ -601,25 +655,44 @@ class AppCompatSizeCompatModePolicy {
      * enabled in specific scenarios to prevent the app from becoming too small in a parent window,
      * such as when:
      * - Moving from an external display to a smaller phone screen.
-     * - Transitioning from desktop mode to fullscreen.
+     * - Transitioning from desktop mode to fullscreen on a desktop-first device.
      * This treatment is not applied to fullscreen-first, internal displays that ignore orientation
      * requests to maintain consistent scaling behavior with orientation changes on those displays.
      */
     private boolean shouldAllowUpscalingForDisplayOrWindowingModeChange(boolean isInDesktopMode) {
-        final boolean launchedInAndExitedFromDesktop  = getAppCompatDisplayInsets() != null
-                && getAppCompatDisplayInsets().mInDesktopMode && !isInDesktopMode;
+        final boolean launchedInDesktopFirstDesktopAndExitedFromDesktop =
+                getAppCompatDisplayInsets() != null
+                && getAppCompatDisplayInsets().mInDesktopFirstDesktopMode && !isInDesktopMode;
         final boolean hasMovedBetweenDisplays = mActivityRecord.mAppCompatController
                 .getDisplayCompatPolicy().getDisplayChangedWithoutRestart();
         final boolean isOnIgnoreOrientationRequestInternalDisplay = isOnInternalDisplay()
                 && mActivityRecord.getDisplayContent().getIgnoreOrientationRequest();
 
-        return (launchedInAndExitedFromDesktop || hasMovedBetweenDisplays)
-                && (!isOnIgnoreOrientationRequestInternalDisplay
-                        || isDesktopFirst(mActivityRecord.getDisplayArea()));
+        return launchedInDesktopFirstDesktopAndExitedFromDesktop || (hasMovedBetweenDisplays
+                && !isOnIgnoreOrientationRequestInternalDisplay);
     }
 
     /** Returns whether the activity is on an internal display. */
     private boolean isOnInternalDisplay() {
         return mActivityRecord.getDisplayContent().getDisplay().getType() == Display.TYPE_INTERNAL;
+    }
+
+    private Rect resolveContainerBounds(boolean isTransparentPolicyRunning,
+            boolean useResolvedBounds, WindowConfiguration resolvedWinConfig, Rect parentBounds,
+            Function<WindowConfiguration, Rect> boundsSelector) {
+        if (isTransparentPolicyRunning) {
+            // If transparent policy is running, we use the unscaled resolved bounds of the first
+            // opaque activity below as the container bounds. This ensures the translucent activity
+            // aligns (centers) correctly with the opaque activity.
+            // We also use this for app bounds to avoid using empty app bounds (which transparent
+            // policy sets initially) and ensure correct scale calculation if needed.
+            return mActivityRecord.mAppCompatController.getTransparentPolicy()
+                    .getFirstOpaqueActivity()
+                    .map(ar -> boundsSelector.apply(ar.getConfiguration().windowConfiguration))
+                    .orElse(parentBounds);
+        }
+        return useResolvedBounds
+                ? new Rect(boundsSelector.apply(resolvedWinConfig))
+                : parentBounds;
     }
 }

@@ -18,6 +18,8 @@ package com.android.systemui.dreams.dagger;
 
 import static android.os.Flags.lowLightDreamBehavior;
 
+import static com.android.systemui.Flags.dreamOverlayUdf;
+
 import android.annotation.Nullable;
 import android.app.DreamManager;
 import android.app.Service;
@@ -33,16 +35,20 @@ import com.android.systemui.ambient.touch.scrim.dagger.ScrimModule;
 import com.android.systemui.complication.dagger.RegisteredComplicationsModule;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Main;
+import com.android.systemui.dreams.DreamOverlayLifecycleOwner;
+import com.android.systemui.dreams.DreamOverlayLifecycleOwnerImpl;
 import com.android.systemui.dreams.DreamOverlayNotificationCountProvider;
-import com.android.systemui.dreams.DreamOverlayService;
+import com.android.systemui.dreams.DreamOverlayServiceLegacy;
 import com.android.systemui.dreams.DreamStartable;
+import com.android.systemui.dreams.SysUiDreamOverlayService;
 import com.android.systemui.dreams.SystemDialogsCloser;
 import com.android.systemui.dreams.complication.dagger.DreamComplicationComponent;
 import com.android.systemui.dreams.data.repository.DreamRepository;
 import com.android.systemui.dreams.data.repository.DreamRepositoryImpl;
 import com.android.systemui.dreams.homecontrols.HomeControlsDreamService;
-import com.android.systemui.dreams.homecontrols.dagger.HomeControlsDataSourceModule;
 import com.android.systemui.dreams.homecontrols.dagger.HomeControlsRemoteServiceComponent;
+import com.android.systemui.dreams.homecontrols.service.RemoteHomeControlsDataSourceDelegator;
+import com.android.systemui.dreams.homecontrols.shared.model.HomeControlsDataSource;
 import com.android.systemui.dreams.homecontrols.system.HomeControlsRemoteService;
 import com.android.systemui.dreams.suppression.dagger.DreamSuppressionStartableModule;
 import com.android.systemui.lowlightclock.LowLightClockDreamService;
@@ -70,7 +76,6 @@ import javax.inject.Named;
 @Module(includes = {
         RegisteredComplicationsModule.class,
         ScrimModule.class,
-        HomeControlsDataSourceModule.class,
         DreamSettingsRepositoryModule.class,
         DreamSuppressionStartableModule.class,
 },
@@ -98,7 +103,10 @@ public interface DreamModule {
     @Provides
     @Named(DREAM_OVERLAY_SERVICE_COMPONENT)
     static ComponentName providesDreamOverlayService(Context context) {
-        return new ComponentName(context, DreamOverlayService.class);
+        if (dreamOverlayUdf()) {
+            return new ComponentName(context, SysUiDreamOverlayService.class);
+        }
+        return new ComponentName(context, DreamOverlayServiceLegacy.class);
     }
 
     /**
@@ -133,6 +141,12 @@ public interface DreamModule {
     @ClassKey(HomeControlsRemoteService.class)
     Service bindHomeControlsRemoteService(
             HomeControlsRemoteService service);
+
+    /**
+     * Binds the HomeControlsDataSource.
+     */
+    @Binds
+    HomeControlsDataSource bindHomeControlsDataSource(RemoteHomeControlsDataSourceDelegator impl);
 
     /**
      * Provides a touch inset manager for dreams.
@@ -287,6 +301,9 @@ public interface DreamModule {
     CoreStartable bindDreamStartable(DreamStartable impl);
 
     /** */
+    @Binds
+    DreamOverlayLifecycleOwner bindDreamOverlayLifecycleOwner(DreamOverlayLifecycleOwnerImpl impl);
+
     @Binds
     DreamRepository bindDreamRepository(DreamRepositoryImpl impl);
 }

@@ -16,12 +16,13 @@
 
 package com.android.systemui.statusbar.notification.stack;
 
-import static com.android.systemui.Flags.physicalNotificationMovement;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_IN;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_OUT;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR_CLICK;
+import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR;
+import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -33,6 +34,7 @@ import android.view.View;
 import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.dynamicanimation.animation.DynamicAnimation;
+import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.notification.PhysicsPropertyAnimator;
@@ -63,12 +65,10 @@ public class StackStateAnimator {
     public static final int ANIMATION_DURATION_HEADS_UP_APPEAR = 400;
     public static final int ANIMATION_DURATION_HEADS_UP_DISAPPEAR = 400;
     public static final int ANIMATION_DURATION_HEADS_UP_CYCLING = 400;
+    public static final int ANIMATION_DURATION_HEADS_UP_ORIGIN = 0;
     public static final int ANIMATION_DURATION_FOLD_TO_AOD = 600;
     public static final int ANIMATION_DURATION_PRIORITY_CHANGE = 500;
-    public static final int ANIMATION_DELAY_PER_ELEMENT_INTERRUPTING = 80;
-    public static final int ANIMATION_DELAY_PER_ELEMENT_MANUAL = 32;
     public static final int ANIMATION_DELAY_PER_ELEMENT_GO_TO_FULL_SHADE = 48;
-    public static final int DELAY_EFFECT_MAX_INDEX_DIFFERENCE = 2;
     private static final int MAX_STAGGER_COUNT = 5;
 
     @VisibleForTesting
@@ -234,12 +234,8 @@ public class StackStateAnimator {
                         + (long) (100 * longerDurationFactor);
             }
             float newTranslationY = viewState.getYTranslation() + startOffset;
-            if (physicalNotificationMovement()) {
-                PhysicsPropertyAnimator.setProperty(child, PhysicsPropertyAnimator.Y_TRANSLATION,
-                        newTranslationY);
-            } else {
-                child.setTranslationY(newTranslationY);
-            }
+            PhysicsPropertyAnimator.setProperty(child, PhysicsPropertyAnimator.Y_TRANSLATION,
+                    newTranslationY);
         }
     }
 
@@ -276,61 +272,7 @@ public class StackStateAnimator {
         if (mAnimationFilter.customDelay != AnimationFilter.NO_DELAY) {
             return mAnimationFilter.customDelay;
         }
-        long minDelay = 0;
-        for (NotificationStackScrollLayout.AnimationEvent event : mNewEvents) {
-            long delayPerElement = ANIMATION_DELAY_PER_ELEMENT_INTERRUPTING;
-            switch (event.animationType) {
-                case NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_ADD: {
-                    if (physicalNotificationMovement()) {
-                        // We don't want any delays when adding anymore
-                        continue;
-                    }
-                    int ownIndex = viewState.notGoneIndex;
-                    int changingIndex =
-                            ((ExpandableView) (event.mChangingView)).getViewState().notGoneIndex;
-                    int difference = Math.abs(ownIndex - changingIndex);
-                    difference = Math.max(0, Math.min(DELAY_EFFECT_MAX_INDEX_DIFFERENCE,
-                            difference - 1));
-                    long delay = (DELAY_EFFECT_MAX_INDEX_DIFFERENCE - difference) * delayPerElement;
-                    minDelay = Math.max(delay, minDelay);
-                    break;
-                }
-                case NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_REMOVE_SWIPED_OUT:
-                    delayPerElement = ANIMATION_DELAY_PER_ELEMENT_MANUAL;
-                case NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_REMOVE: {
-                    if (physicalNotificationMovement()) {
-                        // We don't want any delays when removing anymore
-                        continue;
-                    }
-                    int ownIndex = viewState.notGoneIndex;
-                    boolean noNextView = event.viewAfterChangingView == null;
-                    ExpandableView viewAfterChangingView = noNextView
-                            ? mHostLayout.getLastChildNotGone()
-                            : (ExpandableView) event.viewAfterChangingView;
-                    if (viewAfterChangingView == null) {
-                        // This can happen when the last view in the list is removed.
-                        // Since the shelf is still around and the only view, the code still goes
-                        // in here and tries to calculate the delay for it when case its properties
-                        // have changed.
-                        continue;
-                    }
-                    int nextIndex = viewAfterChangingView.getViewState().notGoneIndex;
-                    if (ownIndex >= nextIndex) {
-                        // we only have the view afterwards
-                        ownIndex++;
-                    }
-                    int difference = Math.abs(ownIndex - nextIndex);
-                    difference = Math.max(0, Math.min(DELAY_EFFECT_MAX_INDEX_DIFFERENCE,
-                            difference - 1));
-                    long delay = difference * delayPerElement;
-                    minDelay = Math.max(delay, minDelay);
-                    break;
-                }
-                default:
-                    break;
-            }
-        }
-        return minDelay;
+        return 0;
     }
 
     private long calculateDelayGoToFullShade(ExpandableViewState viewState,
@@ -553,9 +495,18 @@ public class StackStateAnimator {
                 mHeadsUpAppearChildren.add(changingView);
 
                 mTmpState.copyFrom(changingView.getViewState());
-                mTmpState.setYTranslation(getHeadsUpYTranslationStart(
-                                event.headsUpFromBottom, event.headsUpHasStatusBarChip),
-                        "StackStateAnimator.processAnimationEvents.headsUpAppear");
+                boolean bypassSpring = false;
+                if (changingView instanceof ExpandableNotificationRow) {
+                    ExpandableNotificationRow row = (ExpandableNotificationRow) changingView;
+                    if (row.usingAnimatedBackground()) {
+                        bypassSpring = true;
+                    }
+                }
+                if (!bypassSpring) {
+                    mTmpState.setYTranslation(getHeadsUpYTranslationStart(
+                                    event.headsUpFromBottom, event.headsUpHasStatusBarChip),
+                            "StackStateAnimator.processAnimationEvents.headsUpAppear");
+                }
                 // set the height and the initial position
                 mTmpState.applyToView(changingView);
                 mAnimationProperties.setCustomInterpolator(View.TRANSLATION_Y,
@@ -715,12 +666,10 @@ public class StackStateAnimator {
                             logAnimationEnd.run();
                         }
                         changingView.setInRemovalAnimation(false);
-                        if (physicalNotificationMovement()) {
-                            // Finish any running animations, in case the content disappear
-                            // animation would finish earlier.
-                            // Note: a cancellation would not be finalized by onAnimationFinished().
-                            changingView.getViewState().finishAnimations(changingView);
-                        }
+                        // Finish any running animations, in case the content disappear
+                        // animation would finish earlier.
+                        // Note: a cancellation would not be finalized by onAnimationFinished().
+                        changingView.getViewState().finishAnimations(changingView);
                         if (tmpEndRunnable != null) {
                             tmpEndRunnable.run();
                         }
@@ -743,6 +692,23 @@ public class StackStateAnimator {
                     endRunnable.run();
                 }
                 needsCustomAnimation |= needsAnimation;
+            } else if (event.animationType == ANIMATION_TYPE_HEADS_UP_ORIGIN_APPEAR) {
+                StatusBarHeadline.expectInNewMode();
+                mTmpState.copyFrom(changingView.getViewState());
+                if (mTmpState.gone) {
+                    // The position for this child was never generated, let's continue.
+                    continue;
+                }
+                if (loggable && isHeadsUp) {
+                    mLogger.logHUNViewAppearingWithAddEvent(key);
+                }
+                mTmpState.applyToView(changingView);
+                mHeadsUpAppearChildren.add(changingView);
+            } else if (event.animationType == ANIMATION_TYPE_HEADS_UP_ORIGIN_DISAPPEAR) {
+                mTmpState.copyFrom(changingView.getViewState());
+                mTmpState.setAlpha(0f, "origin disappear");
+                mTmpState.applyToView(changingView);
+                mHeadsUpDisappearChildren.add(changingView);
             }
             mNewEvents.add(event);
         }

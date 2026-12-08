@@ -19,7 +19,10 @@ package com.android.wm.shell.windowdecor.education
 import android.annotation.ColorInt
 import android.annotation.DimenRes
 import android.annotation.LayoutRes
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Resources
 import android.graphics.Point
 import android.util.Size
@@ -37,10 +40,15 @@ import android.window.WindowContainerTransaction
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.common.DisplayChangeController.OnDisplayChangingListener
 import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.shared.animation.PhysicsAnimator
+import com.android.wm.shell.shared.annotations.ShellMainThread
+import com.android.wm.shell.sysui.KeyguardChangeListener
+import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.windowdecor.WindowManagerWrapper
 import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalSystemViewContainer
 
@@ -50,8 +58,10 @@ import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalSystem
  */
 class DesktopWindowingEducationTooltipController(
     private val context: Context,
+    @ShellMainThread private val mainExecutor: ShellExecutor,
     private val additionalSystemViewContainerFactory: AdditionalSystemViewContainer.Factory,
     private val displayController: DisplayController,
+    private val shellController: ShellController,
 ) : OnDisplayChangingListener {
     private var tooltipView: View? = null
     private var animator: PhysicsAnimator<View>? = null
@@ -62,6 +72,16 @@ class DesktopWindowingEducationTooltipController(
         )
     }
     private var popupWindow: AdditionalSystemViewContainer? = null
+    private var keyguardChangeListener: EducationTooltipKeyguardChangeListener? = null
+    private val closeSystemDialogsReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS == intent?.action) {
+                    mainExecutor.execute { hideEducationTooltip() }
+                }
+            }
+        }
+    private var isReceiverRegistered = false
 
     override fun onDisplayChange(
         displayId: Int,
@@ -88,11 +108,25 @@ class DesktopWindowingEducationTooltipController(
         tooltipView = createEducationTooltipView(tooltipViewConfig, taskId)
         animator = createAnimator()
         animateShowTooltipTransition()
+        if (!isReceiverRegistered) {
+            context.registerReceiver(
+                closeSystemDialogsReceiver,
+                IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+                Context.RECEIVER_EXPORTED,
+            )
+            isReceiverRegistered = true
+        }
         displayController.addDisplayChangingController(this)
+        keyguardChangeListener =
+            EducationTooltipKeyguardChangeListener().also {
+                shellController.addKeyguardChangeListener(it)
+            }
     }
 
     /** Hide the current education view if visible */
-    fun hideEducationTooltip() = animateHideTooltipTransition { cleanUp() }
+    fun hideEducationTooltip() {
+        animateHideTooltipTransition { cleanUp() }
+    }
 
     /** Create education view by inflating layout provided. */
     private fun createEducationTooltipView(
@@ -150,10 +184,9 @@ class DesktopWindowingEducationTooltipController(
     }
 
     /** Create animator for education transitions */
-    private fun createAnimator(): PhysicsAnimator<View>? =
-        tooltipView?.let {
-            PhysicsAnimator.getInstance(it).apply { setDefaultSpringConfig(springConfig) }
-        }
+    private fun createAnimator(): PhysicsAnimator<View>? = tooltipView?.let {
+        PhysicsAnimator.getInstance(it).apply { setDefaultSpringConfig(springConfig) }
+    }
 
     /** Animate show transition for the education view */
     private fun animateShowTooltipTransition() {
@@ -176,11 +209,32 @@ class DesktopWindowingEducationTooltipController(
 
     /** Remove education tooltip and clean up all relative properties */
     private fun cleanUp() {
+        if (isReceiverRegistered) {
+            context.unregisterReceiver(closeSystemDialogsReceiver)
+            isReceiverRegistered = false
+        }
         tooltipView = null
         animator = null
         popupWindow?.releaseView()
         popupWindow = null
         displayController.removeDisplayChangingController(this)
+        removeKeyguardChangeListener()
+    }
+
+    private fun removeKeyguardChangeListener() {
+        keyguardChangeListener?.let { shellController.removeKeyguardChangeListener(it) }
+        keyguardChangeListener = null
+    }
+
+    /** Listens to keyguard changes to hide tooltip when keyguard is visible. */
+    inner class EducationTooltipKeyguardChangeListener : KeyguardChangeListener {
+        override fun onKeyguardVisibilityChanged(
+            visible: Boolean,
+            occluded: Boolean,
+            animatingDismiss: Boolean,
+        ) {
+            if (visible) hideEducationTooltip()
+        }
     }
 
     private fun createTooltipPopupWindow(
@@ -202,21 +256,43 @@ class DesktopWindowingEducationTooltipController(
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 view = tooltipView,
+                ignoreCutouts = true,
+                title = "Desktop Windowing Education Tooltip of Task=$taskId",
             )
     }
 
     private fun View.setTooltipColorScheme(tooltipColorScheme: TooltipColorScheme) {
         requireViewById<LinearLayout>(R.id.tooltip_container).apply {
-            background.setTint(tooltipColorScheme.container)
+            val bg =
+                if (Flags.mutableEduDrawables()) {
+                    background.mutate()
+                } else {
+                    background
+                }
+            bg.setTint(tooltipColorScheme.container)
         }
         requireViewById<ImageView>(R.id.arrow_icon).apply {
-            val wrappedDrawable = DrawableCompat.wrap(this.drawable)
+            val baseDrawable =
+                if (Flags.mutableEduDrawables()) {
+                    drawable.mutate()
+                } else {
+                    drawable
+                }
+            val wrappedDrawable = DrawableCompat.wrap(baseDrawable)
             DrawableCompat.setTint(wrappedDrawable, tooltipColorScheme.container)
             if (isRtl()) scaleX = -1f
         }
-        requireViewById<TextView>(R.id.tooltip_text).apply { setTextColor(tooltipColorScheme.text) }
+        requireViewById<TextView>(R.id.tooltip_text).apply {
+            setTextColor(tooltipColorScheme.text)
+        }
         requireViewById<ImageView>(R.id.tooltip_icon).apply {
-            val wrappedDrawable = DrawableCompat.wrap(this.drawable)
+            val baseDrawable =
+                if (Flags.mutableEduDrawables()) {
+                    drawable.mutate()
+                } else {
+                    drawable
+                }
+            val wrappedDrawable = DrawableCompat.wrap(baseDrawable)
             DrawableCompat.setTint(wrappedDrawable, tooltipColorScheme.icon)
         }
     }

@@ -17,9 +17,11 @@
 package com.android.systemui.keyguard
 
 import android.app.IActivityTaskManager
+import android.app.trust.TrustManager
 import android.os.RemoteException
 import android.util.Log
 import com.android.internal.widget.LockPatternUtils
+import com.android.systemui.Flags as SysuiFlags
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dagger.qualifiers.UiBackground
@@ -28,11 +30,13 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardDismissTransition
 import com.android.systemui.keyguard.domain.interactor.KeyguardShowWhileAwakeInteractor
 import com.android.systemui.keyguard.ui.binder.KeyguardSurfaceBehindParamsApplier
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.statusbar.NotificationShadeWindowController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
-import com.android.window.flags.Flags
+import com.android.window.flags.Flags as WmFlags
 import com.android.wm.shell.keyguard.KeyguardTransitions
 import com.android.wm.shell.shared.compat.SurfaceTransition
+import dagger.Lazy
 import java.util.concurrent.Executor
 import javax.inject.Inject
 
@@ -54,7 +58,9 @@ constructor(
     private val selectedUserInteractor: SelectedUserInteractor,
     private val lockPatternUtils: LockPatternUtils,
     private val keyguardShowWhileAwakeInteractor: KeyguardShowWhileAwakeInteractor,
-    private val deviceEntryInteractor: dagger.Lazy<DeviceEntryInteractor>,
+    private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
+    private val trustManager: TrustManager,
+    private val notificationShadeWindowController: Lazy<NotificationShadeWindowController>,
 ) {
 
     /**
@@ -100,10 +106,16 @@ constructor(
      * - WM calls [onKeyguardGoingAwayRemoteAnimationCancelled] for another reason (such as the 10
      *   second timeout).
      */
-    private var isKeyguardGoingAway = false
+    var isKeyguardGoingAway = false
         private set(goingAway) {
             // TODO(b/278086361): Extricate the keyguard state controller.
             keyguardStateController.notifyKeyguardGoingAway(goingAway)
+            if (SysuiFlags.moveKeyguardGoingAway()) {
+                // Ensure updates happen on the main thread
+                executor.execute {
+                    notificationShadeWindowController.get().setKeyguardGoingAway(goingAway)
+                }
+            }
 
             if (goingAway) {
                 keyguardGoingAwayRequestedForUserId = selectedUserInteractor.getSelectedUserId()
@@ -124,7 +136,7 @@ constructor(
     private var goingAwayRemoteAnimationParams: SurfaceTransition.Params? = null
 
     private val enableNewKeyguardShellTransitions: Boolean =
-        Flags.ensureKeyguardDoesTransitionStartingBugFix()
+        WmFlags.ensureKeyguardDoesTransitionStartingBugFix()
 
     fun onKeyguardServiceSystemReady() {
         keyguardGoingAwayRequestedForUserId = selectedUserInteractor.getSelectedUserId()
@@ -358,10 +370,30 @@ constructor(
                 startKeyguardTransition(lockscreenShowing, aodVisible)
             } else {
                 try {
+                    if (
+                        SceneContainerFlag.isEnabled &&
+                            SysuiFlags.endGoingAwayTransitionOnLockscreenShown()
+                    )
+                        if (lockscreenShowing && isKeyguardGoingAway) {
+                            Log.d(
+                                TAG,
+                                "Re-showing lockscreen while keyguard is going away -" +
+                                    " end going away animation.",
+                            )
+                            // If we're showing lockscreen explicitly while keyguard is going away,
+                            // cancel the going away animation since we're no longer going away.
+                            endKeyguardGoingAwayAnimation()
+                        }
                     activityTaskManagerService.setLockScreenShown(lockscreenShowing, aodVisible)
                 } catch (e: RemoteException) {
                     Log.e(TAG, "Remote exception", e)
                 }
+            }
+            if (SceneContainerFlag.isEnabled) {
+                // Invoking `reportKeyguardShowingChanged` causes TrustManagerService to refresh its
+                // keyguardShowing state from WindowManager. Therefore, call this only after
+                // SystemUI has pushed the latest state to WindowManager.
+                trustManager.reportKeyguardShowingChanged()
             }
         }
     }

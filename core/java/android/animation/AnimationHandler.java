@@ -16,9 +16,12 @@
 
 package android.animation;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.os.SystemClock;
 import android.os.SystemProperties;
+import android.os.Trace;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.TimeUtils;
@@ -26,6 +29,7 @@ import android.view.Choreographer;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.WeakHashMap;
 
 /**
  * This custom, static handler handles the timing pulse that is shared by all active
@@ -36,9 +40,9 @@ import java.util.ArrayList;
  * The handler uses the Choreographer by default for doing periodic callbacks. A custom
  * AnimationFrameCallbackProvider can be set on the handler to provide timing pulse that
  * may be independent of UI frame update. This could be useful in testing.
- *
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public class AnimationHandler {
 
     private static final String TAG = "AnimationHandler";
@@ -52,6 +56,9 @@ public class AnimationHandler {
             new ArrayMap<>();
     private final ArrayList<AnimationFrameCallback> mAnimationCallbacks =
             new ArrayList<>();
+    @Nullable
+    private final AnimationLeakDetector mLeakDetector =
+            AnimationLeakDetector.isEnabled() ? new AnimationLeakDetector() : null;
     private AnimationFrameCallbackProvider mProvider;
 
     // Static flag which allows the pausing behavior to be globally disabled/enabled.
@@ -99,12 +106,12 @@ public class AnimationHandler {
      */
     private long mEndAnimationFrameVsyncId;
 
-    private final Choreographer.FrameCallback mFrameCallback = new Choreographer.FrameCallback() {
+    private final Choreographer.VsyncCallback mFrameCallback = new Choreographer.VsyncCallback() {
         @Override
-        public void doFrame(long frameTimeNanos) {
-            doAnimationFrame(frameTimeNanos / TimeUtils.NANOS_PER_MS);
+        public void onVsync(Choreographer.FrameData data) {
+            doAnimationFrame(data.getFrameTimeNanos() / TimeUtils.NANOS_PER_MS);
             if (mAnimationCallbacks.size() > 0) {
-                getProvider().postFrameCallback(this);
+                getProvider().postVsyncCallback(this);
             }
         }
     };
@@ -128,8 +135,8 @@ public class AnimationHandler {
     /**
      * Sets an instance that will be returned by {@link #getInstance()} on every thread.
      * @return  the previously active test handler, if any.
-     * @hide
      */
+    @Hide
     public static @Nullable AnimationHandler setTestHandler(@Nullable AnimationHandler handler) {
         AnimationHandler oldHandler = sTestHandler;
         sTestHandler = handler;
@@ -310,7 +317,7 @@ public class AnimationHandler {
      */
     public void addAnimationFrameCallback(final AnimationFrameCallback callback, long delay) {
         if (mAnimationCallbacks.size() == 0) {
-            getProvider().postFrameCallback(mFrameCallback);
+            getProvider().postVsyncCallback(mFrameCallback);
         }
         if (!mAnimationCallbacks.contains(callback)) {
             mAnimationCallbacks.add(callback);
@@ -318,6 +325,10 @@ public class AnimationHandler {
 
         if (delay > 0) {
             mDelayedCallbackStartTime.put(callback, (SystemClock.uptimeMillis() + delay));
+        }
+
+        if (mLeakDetector != null) {
+            mLeakDetector.captureStartStackIfNeeded(callback);
         }
     }
 
@@ -327,6 +338,9 @@ public class AnimationHandler {
      */
     public void removeCallback(AnimationFrameCallback callback) {
         mDelayedCallbackStartTime.remove(callback);
+        if (mLeakDetector != null) {
+            mLeakDetector.removeCallback(callback);
+        }
         int id = mAnimationCallbacks.indexOf(callback);
         if (id >= 0) {
             mAnimationCallbacks.set(id, null);
@@ -355,7 +369,7 @@ public class AnimationHandler {
         }
         final Choreographer choreographer = Choreographer.getInstance();
         mLastAnimationFrameVsyncId = choreographer.getVsyncId();
-        getProvider().postFrameCallback(frame -> {
+        getProvider().postVsyncCallback(frame -> {
             mEndAnimationFrameVsyncId = choreographer.getVsyncId();
             // The animation listeners can only get vsyncId of last animation frame in this frame
             // by getLastAnimationFrameVsyncId(currentVsyncId).
@@ -382,7 +396,13 @@ public class AnimationHandler {
                 continue;
             }
             if (isCallbackDue(callback, currentTime)) {
-                callback.doAnimationFrame(frameTime);
+                if (mLeakDetector != null) {
+                    // detectLeaks() always dispatches to callback.doAnimationFrame(); it
+                    // just runs additional leak-tracking checks around that call.
+                    mLeakDetector.detectLeaks(callback, frameTime);
+                } else {
+                    callback.doAnimationFrame(frameTime);
+                }
             }
         }
         cleanUpList();
@@ -470,8 +490,8 @@ public class AnimationHandler {
         final Choreographer mChoreographer = Choreographer.getInstance();
 
         @Override
-        public void postFrameCallback(Choreographer.FrameCallback callback) {
-            mChoreographer.postFrameCallback(callback);
+        public void postVsyncCallback(Choreographer.VsyncCallback callback) {
+            mChoreographer.postVsyncCallback(callback);
         }
 
         @Override
@@ -487,8 +507,8 @@ public class AnimationHandler {
 
     /**
      * Callbacks that receives notifications for animation timing and frame commit timing.
-     * @hide
      */
+    @Hide
     public interface AnimationFrameCallback {
         /**
          * Run animation based on the frame time.
@@ -497,6 +517,19 @@ public class AnimationHandler {
          * @return if the animation has finished.
          */
         boolean doAnimationFrame(long frameTime);
+
+        /**
+         * Returns the name of this callback for tracing purposes.
+         *
+         * <p>Only called while a trace is active and a callback has been flagged as
+         * a potential leak, to build a human-readable trace section name. The
+         * default implementation uses {@link Class#getSimpleName()}, which is
+         * relatively expensive and uncached; implementations on a hot path may
+         * override this to return a constant instead.
+         */
+        default String getNameForTrace() {
+            return getClass().getSimpleName();
+        }
     }
 
     /**
@@ -504,11 +537,10 @@ public class AnimationHandler {
      * Specifically, we can have a custom implementation of the interface below and provide
      * timing pulse without using Choreographer. That way we could use any arbitrary interval for
      * our timing pulse in the tests.
-     *
-     * @hide
      */
+    @Hide
     public interface AnimationFrameCallbackProvider {
-        void postFrameCallback(Choreographer.FrameCallback callback);
+        void postVsyncCallback(Choreographer.VsyncCallback callback);
         long getFrameDelay();
         void setFrameDelay(long delay);
     }

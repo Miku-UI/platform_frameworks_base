@@ -1,12 +1,7 @@
 {
   "presubmit": [
     {
-      "name": "CtsPackageInstallTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ]
+      "name": "CtsPackageInstallTestCases"
     },
     {
       "name": "CtsUsesLibraryHostTestCases"
@@ -30,6 +25,14 @@
     },
     {
       "name": "FrameworksMockingServicesTests_android_server_pm"
+    },
+    {
+      "name": "MultiuserTests",
+      "options": [
+        {
+          "include-filter": "com.android.server.pm"
+        }
+      ]
     },
     {
       "file_patterns": ["(/|^)PackageManagerService\\.java","(/|^)UserManagerService\\.java"],
@@ -76,7 +79,7 @@
     },
     {
       "name": "PackageManagerServiceHostTests",
-      "file_patterns": ["AppsFilter\\.java"],
+      "file_patterns": ["AppsFilter.*\\.java"],
       "options": [
         {
           "include-filter": "com.android.server.pm.test.OverlayActorVisibilityTest"
@@ -102,11 +105,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJDeviceAdminTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -118,11 +116,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -134,11 +127,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaIntentForResultTestCases",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -150,11 +138,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaSessionTestCases",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -166,11 +149,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJMultiUsersTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -182,11 +160,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUninstallationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -198,11 +171,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateOwnerShipTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -214,11 +182,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateSelfTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -230,11 +193,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJDeviceAdminTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -246,11 +204,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -262,11 +215,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaIntentForResultTestCasesV2",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -278,11 +226,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaSessionTestCasesV2",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -294,11 +237,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJMultiUsersTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -310,11 +248,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUninstallationTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -326,11 +259,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateOwnerShipTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -342,11 +270,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateSelfTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -368,11 +291,53 @@
       ]
     },
     {
-      "name": "CtsPackageInstallerCUJDeveloperVerificationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
+      "name": "CtsPackageInstallerCUJDeveloperVerificationTestCases"
+    },
+    {
+      "file_patterns": ["(/|^)PackageManagerService\\.java",
+        "(/|^)PackageInstallerService\\.java",
+        "(/|^)PackageInstallerSession\\.java",
+        "(/|^)RegisteredAppStoreController\\.java",
+        "(/|^)RegisteredAppStoreAllowlistConnector\\.java",
+        "(/|^)ComputerEngine\\.java"
+      ],
+      "name": "CtsRegisteredAppStoreTestCases",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        }
+      ]
+    }
+  ],
+"kernel-presubmit": [
+    {
+      "name": "CtsUsesLibraryHostTestCases"
+    },
+    {
+      "name": "CtsClassloaderSplitsHostTestCases"
+    },
+    {
+      "name": "PackageManagerServiceHostTests",
+      "options": [
+        {
+          "include-annotation": "android.platform.test.annotations.Presubmit"
+        }
+      ]
+    },
+    {
+      "name": "CtsPackageManagerHostTestCases",
+      "options": [
+        { "include-filter": "android.appsecurity.cts.PkgInstallSignatureVerificationTest" },
+        {
+          "include-annotation": "android.platform.test.annotations.Presubmit"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        },
+        { "exclude-annotation": "org.junit.Ignore" }
       ]
     }
   ],
@@ -421,8 +386,7 @@
     {
       "file_patterns": [
         "(/|^)InstallPackageHelper\\.java",
-        "services/core/java/com/android/server/pm/parsing/.*",
-        "services/core/java/com/android/server/pm/pkg/parsing/.*"
+        "parsing/.*"
       ],
       "name": "SdkSandboxManagerServiceUnitTests",
       "options": [
@@ -436,11 +400,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJDeviceAdminTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -452,11 +411,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -468,11 +422,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaIntentForResultTestCases",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -484,11 +433,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaSessionTestCases",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -500,11 +444,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJMultiUsersTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -516,11 +455,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUninstallationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -532,11 +466,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateOwnerShipTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -548,11 +477,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateSelfTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -564,11 +488,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJDeviceAdminTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -580,11 +499,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -596,11 +510,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaIntentForResultTestCasesV2",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -612,11 +521,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJInstallationViaSessionTestCasesV2",
-      "file_patterns": [
-          "core/java/.*Install.*",
-          "services/core/.*Install.*",
-          "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -628,11 +532,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJMultiUsersTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -644,11 +543,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUninstallationTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -660,11 +554,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateOwnerShipTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -676,11 +565,6 @@
     },
     {
       "name": "CtsPackageInstallerCUJUpdateSelfTestCasesV2",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ],
       "options":[
           {
               "exclude-annotation":"androidx.test.filters.FlakyTest"
@@ -702,22 +586,45 @@
       ]
     },
     {
-      "name": "CtsPackageInstallerCUJDeveloperVerificationTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
+      "name": "CtsPackageInstallerCUJDeveloperVerificationTestCases"
+    },
+    {
+      "file_patterns": ["(/|^)PackageManagerService\\.java",
+        "(/|^)PackageInstallerService\\.java",
+        "(/|^)PackageInstallerSession\\.java",
+        "(/|^)RegisteredAppStoreController\\.java",
+        "(/|^)RegisteredAppStoreAllowlistConnector\\.java",
+        "(/|^)ComputerEngine\\.java"
+      ],
+      "name": "CtsRegisteredAppStoreUiTestCases",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        }
       ]
+    },
+    {
+      "file_patterns": ["(/|^)PackageManagerService\\.java",
+        "(/|^)PackageInstallerService\\.java",
+        "(/|^)PackageInstallerSession\\.java",
+        "(/|^)RegisteredAppStoreController\\.java",
+        "(/|^)RegisteredAppStoreAllowlistConnector\\.java",
+        "(/|^)ComputerEngine\\.java"
+      ],
+      "name": "CtsPackageInstallerCUJRegisteredAppStoreTestCases",
+      "options": [
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        }
+      ]
+    },
+    {
+      "name": "MultiuserIntegrationTests"
     }
   ],
   "desktop-presubmit": [
     {
-      "name": "CtsPackageInstallTestCases",
-      "file_patterns": [
-        "core/java/.*Install.*",
-        "services/core/.*Install.*",
-        "services/core/java/com/android/server/pm/.*"
-      ]
+      "name": "CtsPackageInstallTestCases"
     },
     {
       "name": "CtsMultiUserTestCases",
@@ -732,6 +639,9 @@
     },
     {
       "path": "vendor/xts/gts-tests/hostsidetests/stagedinstall"
+    },
+    {
+      "path": "frameworks/base/services/tests/servicestests/multiuser-postsubmit-test-mapping"
     }
   ],
   "hsum-presubmit": [

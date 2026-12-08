@@ -50,6 +50,7 @@ public class StateTrackerTest {
     private static final String WIDGET_STATE_SCROLLING = "Scrolling";
     private StateTracker mStateTracker;
     private Choreographer mChoreographer;
+    private static final int VIEW_LAYER_ID = 1;
 
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
@@ -75,7 +76,7 @@ public class StateTrackerTest {
     @UiThreadTest
     public void setup() {
         mChoreographer = Choreographer.getInstance();
-        mStateTracker = new StateTracker(mChoreographer);
+        mStateTracker = new StateTracker(mChoreographer, VIEW_LAYER_ID);
     }
 
     /**
@@ -221,6 +222,88 @@ public class StateTrackerTest {
 
         stateList.clear();
 
+        mStateTracker.retrieveAllStates(stateList);
+
+        assertEquals(0, stateList.size());
+    }
+
+    /**
+     * Verifies that updateState correctly removes the current state and adds the next state.
+     */
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
+    public void updateState_RemovesCurrentAndAddsNext() {
+        mStateTracker.putState(WIDGET_CATEGORY_SCROLL, "widget1", WIDGET_STATE_IDLE);
+
+        mStateTracker.updateState(WIDGET_CATEGORY_SCROLL, "widget1", WIDGET_STATE_IDLE,
+                WIDGET_STATE_SCROLLING);
+
+        ArrayList<StateData> stateList = new ArrayList<>();
+        mStateTracker.retrieveAllStates(stateList);
+
+        // Should have 1 previous state (Idle) and 1 active state (Scrolling)
+        assertEquals(2, stateList.size());
+
+        int activeCount = 0;
+        int previousCount = 0;
+        for (StateData data : stateList) {
+            if (data.mVsyncIdEnd == Long.MAX_VALUE) {
+                activeCount++;
+                assertEquals(WIDGET_STATE_SCROLLING, data.mWidgetState);
+            } else {
+                previousCount++;
+                assertEquals(WIDGET_STATE_IDLE, data.mWidgetState);
+            }
+        }
+        assertEquals(1, activeCount);
+        assertEquals(1, previousCount);
+    }
+
+    /**
+     * Verifies that adding more than the maximum allowed concurrent states ignores the new states.
+     */
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
+    public void putState_ExceedsMaxConcurrentStates_IgnoresNewStates() {
+        int maxConcurrentStates = 25; // StateTracker.MAX_CONCURRENT_STATE_COUNT
+        for (int i = 0; i < maxConcurrentStates + 5; i++) {
+            mStateTracker.putState(WIDGET_CATEGORY_SCROLL, "widget" + i, WIDGET_STATE_SCROLLING);
+        }
+
+        ArrayList<StateData> stateList = new ArrayList<>();
+        mStateTracker.retrieveAllStates(stateList);
+
+        assertEquals(maxConcurrentStates, stateList.size());
+    }
+
+    /**
+     * Verifies that removing more than the maximum allowed previous states ignores the new
+     * previous states.
+     */
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
+    public void removeState_ExceedsMaxPreviousStates_IgnoresNewPreviousStates() {
+        int maxPreviousStates = 1000; // StateTracker.MAX_PREVIOUSLY_ACTIVE_STATE_COUNT
+        for (int i = 0; i < maxPreviousStates + 5; i++) {
+            mStateTracker.putState(WIDGET_CATEGORY_SCROLL, "widget" + i, WIDGET_STATE_SCROLLING);
+            mStateTracker.removeState(WIDGET_CATEGORY_SCROLL, "widget" + i, WIDGET_STATE_SCROLLING);
+        }
+
+        ArrayList<StateData> stateList = new ArrayList<>();
+        mStateTracker.retrieveAllStates(stateList);
+
+        assertEquals(maxPreviousStates, stateList.size());
+    }
+
+    /**
+     * Verifies that removing a state that does not exist does nothing and does not crash.
+     */
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
+    public void removeState_StateDoesNotExist_DoesNothing() {
+        mStateTracker.removeState(WIDGET_CATEGORY_SCROLL, "nonexistent", WIDGET_STATE_SCROLLING);
+
+        ArrayList<StateData> stateList = new ArrayList<>();
         mStateTracker.retrieveAllStates(stateList);
 
         assertEquals(0, stateList.size());

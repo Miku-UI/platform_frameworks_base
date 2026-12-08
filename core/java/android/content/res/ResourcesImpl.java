@@ -21,6 +21,7 @@ import android.animation.Animator;
 import android.animation.StateListAnimator;
 import android.annotation.AnyRes;
 import android.annotation.AttrRes;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.PluralsRes;
@@ -52,6 +53,7 @@ import android.util.AttributeSet;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.LongSparseArray;
+import android.util.Size;
 import android.util.Slog;
 import android.util.TypedValue;
 import android.util.Xml;
@@ -60,7 +62,7 @@ import android.view.DisplayAdjustments;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.GrowingArrayUtils;
 
-import libcore.util.NativeAllocationRegistry;
+import dalvik.system.VMRuntime;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
@@ -70,6 +72,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.lang.ref.Reference;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -80,9 +83,8 @@ import java.util.Locale;
  * {@link Resources} is just a thing wrapper around this class. When a configuration change
  * occurs, clients can retain the same {@link Resources} reference because the underlying
  * {@link ResourcesImpl} object will be updated or re-created.
- *
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public class ResourcesImpl {
     static final String TAG = "Resources";
@@ -96,6 +98,8 @@ public class ResourcesImpl {
     private static final boolean TRACE_FOR_MISS_PRELOAD = false; // Do we still need it?
 
     private static final int ID_OTHER = 0x01000004;
+
+    private static final int MAX_ICON_SIZE = 2048;
 
     private static final Object sSync = new Object();
 
@@ -149,10 +153,15 @@ public class ResourcesImpl {
 
     // The hash that allows to detect when the shared libraries applied to this object have changed,
     // and it is outdated and needs to be replaced.
-    private final int mAppliedSharedLibsHash;
+    // Guarded by ResourcesManager.mLock
+    private int mAppliedSharedLibsHash;
     private final int[] mCachedXmlBlockCookies = new int[XML_BLOCK_CACHE_SIZE];
     private final String[] mCachedXmlBlockFiles = new String[XML_BLOCK_CACHE_SIZE];
     private final XmlBlock[] mCachedXmlBlocks = new XmlBlock[XML_BLOCK_CACHE_SIZE];
+
+    // The ResourcesKey that this ResourcesImpl was created for.
+    // Guarded by ResourcesManager.mLock
+    private ResourcesKey mResourcesKey;
 
 
     @UnsupportedAppUsage
@@ -215,6 +224,7 @@ public class ResourcesImpl {
         // We know for sure that the other assets are in use, so can't reuse the object here.
         this(orig.getAssets(), orig.getMetrics(), orig.getConfiguration(),
                 orig.getDisplayAdjustments(), false);
+        mResourcesKey = orig.mResourcesKey;
     }
 
     public ResourcesImpl(@NonNull AssetManager assets, @Nullable DisplayMetrics metrics,
@@ -232,22 +242,34 @@ public class ResourcesImpl {
                 Build.VERSION.RESOURCES_SDK_INT_FULL);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     void setLocaleConfig(LocaleConfig config) {
         mLocaleConfig = config;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     LocaleConfig getLocaleConfig() {
         return mLocaleConfig;
     }
 
     public DisplayAdjustments getDisplayAdjustments() {
         return mDisplayAdjustments;
+    }
+
+    /**
+     * Sets the {@link ResourcesKey} associated with this {@link ResourcesImpl}.
+     * Must be called while holding {@link ResourcesManager#mLock}.
+     */
+    public void setResourcesKey(ResourcesKey key) {
+        mResourcesKey = key;
+    }
+
+    /**
+     * Returns the {@link ResourcesKey} associated with this {@link ResourcesImpl}.
+     * Must be called while holding {@link ResourcesManager#mLock}.
+     */
+    public ResourcesKey getResourcesKey() {
+        return mResourcesKey;
     }
 
     @UnsupportedAppUsage
@@ -777,10 +799,17 @@ public class ResourcesImpl {
     Drawable loadDrawable(@NonNull Resources wrapper, @NonNull TypedValue value, int id,
             int density, @Nullable Resources.Theme theme)
             throws NotFoundException {
+        return loadDrawable(wrapper, value, id, density, theme, /* isCapped= */ false);
+    }
+
+    @Nullable
+    Drawable loadDrawable(@NonNull Resources wrapper, @NonNull TypedValue value, int id,
+            int density, @Nullable Resources.Theme theme, boolean isCapped)
+            throws NotFoundException {
         // If the drawable's XML lives in our current density qualifier,
         // it's okay to use a scaled version from the cache. Otherwise, we
         // need to actually load the drawable from XML.
-        final boolean useCache = density == 0 || value.density == mMetrics.densityDpi;
+        final boolean useCache = (density == 0 || value.density == mMetrics.densityDpi);
 
         // Pretend the requested density is actually the display density. If
         // the drawable returned is not the requested density, then force it
@@ -817,7 +846,7 @@ public class ResourcesImpl {
             } else {
                 isColorDrawable = false;
                 caches = mDrawableCache;
-                key = (((long) value.assetCookie) << 32) | value.data;
+                key = cacheKeyForCookieAsset(value.assetCookie, value.data, isCapped);
             }
 
             int cacheGeneration = caches.getGeneration();
@@ -848,7 +877,7 @@ public class ResourcesImpl {
             } else if (isColorDrawable) {
                 dr = new ColorDrawable(value.data);
             } else {
-                dr = loadDrawableForCookie(wrapper, value, id, density);
+                dr = loadDrawableForCookie(wrapper, value, id, density, isCapped);
             }
             // DrawableContainer' constant state has drawables instances. In order to leave the
             // constant state intact in the cache, we need to create a new DrawableContainer after
@@ -977,18 +1006,16 @@ public class ResourcesImpl {
     }
 
     /**
-     * Loads a Drawable from an encoded image stream, or null.
-     *
-     * This call will handle closing ais.
+     * Loads a Drawable from an ImageDecoder.Source
      */
     @Nullable
-    private Drawable decodeImageDrawable(@NonNull AssetInputStream ais,
-            @NonNull Resources wrapper, @NonNull TypedValue value) {
-        ImageDecoder.Source src = new ImageDecoder.AssetInputStreamSource(ais,
-                wrapper, value);
+    private Drawable decodeImageDrawable(@NonNull ImageDecoder.Source src, boolean isCapped) {
         try {
             return ImageDecoder.decodeDrawable(src, (decoder, info, s) -> {
                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                if (isCapped) {
+                    capImageSize(decoder, info);
+                }
             });
         } catch (IOException ioe) {
             // This is okay. This may be something that ImageDecoder does not
@@ -997,18 +1024,89 @@ public class ResourcesImpl {
         }
     }
 
+    /*
+     * Decodes Fabricated Runtime Resource Overlay (FRRO) content.
+     */
     @Nullable
-    private Drawable decodeImageDrawable(@NonNull FileInputStream fis, @NonNull Resources wrapper) {
-        ImageDecoder.Source src = ImageDecoder.createSource(wrapper, fis);
-        try {
-            return ImageDecoder.decodeDrawable(src, (decoder, info, s) -> {
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-            });
-        } catch (IOException ioe) {
-            // This is okay. This may be something that ImageDecoder does not
-            // support, like SVG.
-            return null;
+    private Drawable decodeFrroDrawable(@NonNull Resources wrapper, @NonNull File file,
+            long offset, long size, int density, boolean isCapped) throws IOException {
+        ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file,
+                                                             ParcelFileDescriptor.MODE_READ_ONLY);
+        // input streams are costly to send over ipc, if sandboxing enabled, try the
+        // decode with a plain pfd first then fallback to stream if needed
+        if (ImageDecoder.isSandboxEnabled()) {
+            try {
+                ImageDecoder.Source src = ImageDecoder.createSource(wrapper, pfd, offset, size,
+                                                                    density);
+                return decodeImageDrawable(src, isCapped);
+            } catch (Exception e) {
+                // it is possible decodeImageDrawable closed pfd on failure to create a
+                // decoder, ensure we have an open fd
+                if (pfd == null || pfd.getFileDescriptor() == null
+                        || !pfd.getFileDescriptor().valid()) {
+                    pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                }
+            }
         }
+
+        // input stream ownership transferred to ImageDecoder, do not close
+        AssetFileDescriptor afd = new AssetFileDescriptor(pfd, offset, size);
+        FileInputStream is = afd.createInputStream();
+        ImageDecoder.Source src = ImageDecoder.createSource(wrapper, is);
+        return decodeImageDrawable(src, isCapped);
+    }
+
+    @Nullable
+    private Drawable decodeAssetDrawable(@NonNull Resources wrapper, @NonNull TypedValue value,
+            @NonNull String file, boolean isCapped) throws IOException {
+        // input streams are costly to send over ipc, if sandboxing enabled, try the decode with a
+        // plain pfd first then fallback to stream if needed (openNonAssetFd will fail if the asset
+        // is compressed. in this case, we expect the stream fallback)
+        if (ImageDecoder.isSandboxEnabled()) {
+            try (AssetFileDescriptor afd = mAssets.openNonAssetFd(value.assetCookie, file)) {
+                ImageDecoder.Source src = ImageDecoder.createSource(wrapper,
+                        afd.getParcelFileDescriptor(), afd.getStartOffset(),
+                        afd.getDeclaredLength(), value.density);
+                return decodeImageDrawable(src, isCapped);
+            } catch (Exception e) {
+                // fallback to try via stream
+            }
+        }
+
+        // input stream ownership transferred to ImageDecoder, do not close
+        InputStream is = mAssets.openNonAsset(value.assetCookie, file,
+                AssetManager.ACCESS_STREAMING);
+        final AssetInputStream ais = (AssetInputStream) is;
+        ImageDecoder.Source src = new ImageDecoder.AssetInputStreamSource(ais, wrapper, value);
+        return decodeImageDrawable(src, isCapped);
+    }
+
+    private void capImageSize(@NonNull ImageDecoder decoder, @NonNull ImageDecoder.ImageInfo info) {
+        Size size = info.getSize();
+        int originalWidth = size.getWidth();
+        int originalHeight = size.getHeight();
+        if (originalWidth > MAX_ICON_SIZE || originalHeight > MAX_ICON_SIZE) {
+            int maxDm = Math.max(originalWidth, originalHeight);
+            int targetWidth = Math.max(1, (int) (((long) originalWidth * MAX_ICON_SIZE) / maxDm));
+            int targetHeight = Math.max(1, (int) (((long) originalHeight * MAX_ICON_SIZE) / maxDm));
+            decoder.setTargetSize(targetWidth, targetHeight);
+        }
+    }
+
+    /**
+     * Generates a unique 64-bit cache key from the asset cookie and resource data offset.
+     *
+     * Key Structure (64-bit long):
+     * - Bit 63 (MSB): Partition flag. Set to 1 if the resource is capped (downsampled) to
+     *                 guarantee cache isolation. Set to 0 for standard (uncapped) resources.
+     * - Bits 32-62: Asset cookie (shifted left by 32). Identifies the source package/APK.
+     * - Bits 0-31: Resource data offset/identifier.
+     */
+    private static long cacheKeyForCookieAsset(int assetCookie, int data, boolean isCapped) {
+        long key = (((long) assetCookie) << 32) | data;
+        // assetCookie is always positive - it's 1-based index allocated by native AssetManager.
+        // So, (assetCookie << 32) will always have 0 at bit 31, leaving it free for manipulation.
+        return isCapped ? (key | (1L << 63)) : key;
     }
 
     /**
@@ -1018,7 +1116,7 @@ public class ResourcesImpl {
      */
     @Nullable
     private Drawable loadDrawableForCookie(@NonNull Resources wrapper, @NonNull TypedValue value,
-            int id, int density) {
+            int id, int density, boolean isCapped) {
         if (value.string == null) {
             throw new NotFoundException("Resource \"" + getResourceName(id) + "\" ("
                     + Integer.toHexString(id) + ") is not a Drawable (color or path): " + value);
@@ -1072,19 +1170,9 @@ public class ResourcesImpl {
                             || !f.getCanonicalPath().endsWith(".frro") || !f.canRead()) {
                         throw new NotFoundException("invalid frro path");
                     }
-                    ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f,
-                            ParcelFileDescriptor.MODE_READ_ONLY);
-                    AssetFileDescriptor afd = new AssetFileDescriptor(
-                            pfd,
-                            offset,
-                            size);
-                    FileInputStream is = afd.createInputStream();
-                    dr = decodeImageDrawable(is, wrapper);
+                    dr = decodeFrroDrawable(wrapper, f, offset, size, density, isCapped);
                 } else {
-                    final InputStream is = mAssets.openNonAsset(
-                            value.assetCookie, file, AssetManager.ACCESS_STREAMING);
-                    final AssetInputStream ais = (AssetInputStream) is;
-                    dr = decodeImageDrawable(ais, wrapper, value);
+                    dr = decodeAssetDrawable(wrapper, value, file, isCapped);
                 }
             } finally {
                 stack.pop();
@@ -1184,7 +1272,8 @@ public class ResourcesImpl {
     @Nullable
     private ComplexColor loadComplexColorFromName(Resources wrapper, Resources.Theme theme,
             TypedValue value, int id) {
-        final long key = (((long) value.assetCookie) << 32) | value.data;
+        final long key = cacheKeyForCookieAsset(value.assetCookie, value.data,
+                /* isCapped= */ false);
         final ConfigurationBoundResourceCache<ComplexColor> cache = mComplexColorCache;
         ComplexColor complexColor = cache.getInstance(key, wrapper, theme);
         if (complexColor != null) {
@@ -1228,7 +1317,8 @@ public class ResourcesImpl {
             }
         }
 
-        final long key = (((long) value.assetCookie) << 32) | value.data;
+        final long key = cacheKeyForCookieAsset(value.assetCookie, value.data,
+                /* isCapped= */ false);
 
         // Handle inline color definitions.
         if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT
@@ -1270,7 +1360,8 @@ public class ResourcesImpl {
             }
         }
 
-        final long key = (((long) value.assetCookie) << 32) | value.data;
+        final long key = cacheKeyForCookieAsset(value.assetCookie, value.data,
+                /* isCapped= */ false);
 
         // Handle inline color definitions.
         if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT
@@ -1450,8 +1541,8 @@ public class ResourcesImpl {
     /**
      * Start preloading of resource data using this Resources object.  Only
      * for use by the zygote process for loading common system resources.
-     * @hide
      */
+    @Hide
     public final void startPreloading() {
         synchronized (sSync) {
             if (sPreloaded) {
@@ -1491,9 +1582,7 @@ public class ResourcesImpl {
         return new ThemeImpl();
     }
 
-    private static final NativeAllocationRegistry sThemeRegistry =
-            NativeAllocationRegistry.createMalloced(ResourcesImpl.class.getClassLoader(),
-                    AssetManager.getThemeFreeFunction());
+
 
     void dump(PrintWriter pw, String prefix) {
         pw.println(prefix + "class=" + getClass());
@@ -1501,14 +1590,42 @@ public class ResourcesImpl {
         mAssets.dump(pw, prefix + "  ");
     }
 
+    /**
+     * Updates the applied shared library hash. Must be called while holding
+     * {@link ResourcesManager#mLock}.
+     */
+    public void updateAppliedSharedLibsHash(int libsHash) {
+        if (mAppliedSharedLibsHash != libsHash) {
+            mAppliedSharedLibsHash = libsHash;
+        }
+    }
+
     public class ThemeImpl {
+        // Representative estimate of native C++ Theme struct (64 bytes) plus initial style table
+        // vectors in jemalloc/scudo memory buckets. Avoids JNI overhead of malloc_usable_size().
+        private static final int THEME_NATIVE_ALLOCATION_SIZE_BYTES = 300;
+
+        /**
+         * Shared mutable state holding the active AssetManager.
+         * Since ThemeDestroyer cannot refer to ThemeImpl (to avoid GC leaks) and
+         * ThemeImpl does not keep a reference to ThemeDestroyer, this shared
+         * container allows ThemeImpl.rebase() to update the AssetManager reference
+         * that ThemeDestroyer will use when releasing the theme.
+         */
+        private static final class ThemeState {
+            AssetManager mAssets;
+            ThemeState(AssetManager assets) {
+                mAssets = assets;
+            }
+        }
+
         /**
          * Unique key for the series of styles applied to this theme.
          */
         private final Resources.ThemeKey mKey = new Resources.ThemeKey();
 
         @SuppressWarnings("hiding")
-        private AssetManager mAssets;
+        private final ThemeState mThemeState;
         private final long mTheme;
 
         /**
@@ -1517,15 +1634,37 @@ public class ResourcesImpl {
         private int mThemeResId = 0;
 
         /*package*/ ThemeImpl() {
-            mAssets = ResourcesImpl.this.mAssets;
-            mTheme = mAssets.createTheme();
-            sThemeRegistry.registerNativeAllocation(this, mTheme);
+            mThemeState = new ThemeState(ResourcesImpl.this.mAssets);
+            mTheme = mThemeState.mAssets.createTheme();
+            VMRuntime.getRuntime().registerNativeAllocation(THEME_NATIVE_ALLOCATION_SIZE_BYTES);
+            AssetManager.getCleaner().register(this,
+                    new ThemeDestroyer(mTheme, mThemeState));
         }
 
-        @Override
-        protected void finalize() throws Throwable {
-            super.finalize();
-            mAssets.releaseTheme(mTheme);
+        private static final class ThemeDestroyer implements Runnable {
+            private final long mTheme;
+            private final ThemeState mThemeState;
+
+            ThemeDestroyer(long theme, ThemeState themeState) {
+                mTheme = theme;
+                mThemeState = themeState;
+            }
+
+            @Override
+            public void run() {
+                if (mTheme != 0) {
+                    synchronized (mThemeState) {
+                        mThemeState.mAssets.releaseTheme(mTheme);
+                    }
+                    VMRuntime.getRuntime().registerNativeFree(THEME_NATIVE_ALLOCATION_SIZE_BYTES);
+                }
+            }
+        }
+
+        private AssetManager getAssets() {
+            synchronized (mThemeState) {
+                return mThemeState.mAssets;
+            }
         }
 
         /*package*/ Resources.ThemeKey getKey() {
@@ -1543,22 +1682,35 @@ public class ResourcesImpl {
         @StyleRes
         /*package*/ int getParentThemeIdentifier(@StyleRes int resId) {
             if (resId > 0) {
-                return mAssets.getParentThemeIdentifier(resId);
+                try {
+                    return getAssets().getParentThemeIdentifier(resId);
+                } finally {
+                    Reference.reachabilityFence(this);
+                }
             }
             return 0;
         }
 
         void applyStyle(int resId, boolean force) {
-            mAssets.applyStyleToTheme(mTheme, resId, force);
-            mThemeResId = resId;
-            mKey.append(resId, force);
+            try {
+                getAssets().applyStyleToTheme(mTheme, resId, force);
+                mThemeResId = resId;
+                mKey.append(resId, force);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         void setTo(ThemeImpl other) {
-            mAssets.setThemeTo(mTheme, other.mAssets, other.mTheme);
+            try {
+                getAssets().setThemeTo(mTheme, other.getAssets(), other.mTheme);
 
-            mThemeResId = other.mThemeResId;
-            mKey.setTo(other.getKey());
+                mThemeResId = other.mThemeResId;
+                mKey.setTo(other.getKey());
+            } finally {
+                Reference.reachabilityFence(this);
+                Reference.reachabilityFence(other);
+            }
         }
 
         @NonNull
@@ -1575,8 +1727,12 @@ public class ResourcesImpl {
             // out the attributes from the XML file (applying type information
             // contained in the resources and such).
             final XmlBlock.Parser parser = (XmlBlock.Parser) set;
-            mAssets.applyStyle(mTheme, defStyleAttr, defStyleRes, parser, attrs,
-                    array.mDataAddress, array.mIndicesAddress);
+            try {
+                getAssets().applyStyle(mTheme, defStyleAttr, defStyleRes, parser, attrs,
+                        array.mDataAddress, array.mIndicesAddress);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
             array.mTheme = wrapper;
             array.mXml = parser;
             return array;
@@ -1593,44 +1749,68 @@ public class ResourcesImpl {
             }
 
             final TypedArray array = TypedArray.obtain(wrapper.getResources(), len);
-            mAssets.resolveAttrs(mTheme, 0, 0, values, attrs, array.mData, array.mIndices);
+            try {
+                getAssets().resolveAttrs(mTheme, 0, 0, values, attrs, array.mData, array.mIndices);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
             array.mTheme = wrapper;
             array.mXml = null;
             return array;
         }
 
         boolean resolveAttribute(int resid, TypedValue outValue, boolean resolveRefs) {
-            return mAssets.getThemeValue(mTheme, resid, outValue, resolveRefs);
+            try {
+                return getAssets().getThemeValue(mTheme, resid, outValue, resolveRefs);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         int[] getAllAttributes() {
-            return mAssets.getStyleAttributes(getAppliedStyleResId());
+            try {
+                return getAssets().getStyleAttributes(getAppliedStyleResId());
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         @Config int getChangingConfigurations() {
-            final @NativeConfig int nativeChangingConfig =
-                    AssetManager.nativeThemeGetChangingConfigurations(mTheme);
-            return ActivityInfo.activityInfoConfigNativeToJava(nativeChangingConfig);
+            try {
+                final @NativeConfig int nativeChangingConfig =
+                        AssetManager.nativeThemeGetChangingConfigurations(mTheme);
+                return ActivityInfo.activityInfoConfigNativeToJava(nativeChangingConfig);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         public void dump(int priority, String tag, String prefix) {
-            mAssets.dumpTheme(mTheme, priority, tag, prefix);
+            try {
+                getAssets().dumpTheme(mTheme, priority, tag, prefix);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         String[] getTheme() {
-            final int n = mKey.mCount;
-            final String[] themes = new String[n * 2];
-            for (int i = 0, j = n - 1; i < themes.length; i += 2, --j) {
-                final int resId = mKey.mResId[j];
-                final boolean forced = mKey.mForce[j];
-                try {
-                    themes[i] = getResourceName(resId);
-                } catch (NotFoundException e) {
-                    themes[i] = Integer.toHexString(i);
+            try {
+                final int n = mKey.mCount;
+                final String[] themes = new String[n * 2];
+                for (int i = 0, j = n - 1; i < themes.length; i += 2, --j) {
+                    final int resId = mKey.mResId[j];
+                    final boolean forced = mKey.mForce[j];
+                    try {
+                        themes[i] = getResourceName(resId);
+                    } catch (NotFoundException e) {
+                        themes[i] = Integer.toHexString(i);
+                    }
+                    themes[i + 1] = forced ? "forced" : "not forced";
                 }
-                themes[i + 1] = forced ? "forced" : "not forced";
+                return themes;
+            } finally {
+                Reference.reachabilityFence(this);
             }
-            return themes;
         }
 
         /**
@@ -1639,7 +1819,11 @@ public class ResourcesImpl {
          * {@link #applyStyle(int, boolean)}.
          */
         void rebase() {
-            rebase(mAssets);
+            try {
+                rebase(getAssets());
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         /**
@@ -1650,7 +1834,14 @@ public class ResourcesImpl {
          * {@link #applyStyle(int, boolean)}.
          */
         void rebase(AssetManager newAssets) {
-            mAssets = mAssets.rebaseTheme(mTheme, newAssets, mKey.mResId, mKey.mForce, mKey.mCount);
+            try {
+                synchronized (mThemeState) {
+                    mThemeState.mAssets = mThemeState.mAssets.rebaseTheme(
+                            mTheme, newAssets, mKey.mResId, mKey.mForce, mKey.mCount);
+                }
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
 
         /**
@@ -1674,8 +1865,12 @@ public class ResourcesImpl {
         @Nullable
         public int[] getAttributeResolutionStack(@AttrRes int defStyleAttr,
                 @StyleRes int defStyleRes, @StyleRes int explicitStyleRes) {
-            return mAssets.getAttributeResolutionStack(
-                    mTheme, defStyleAttr, defStyleRes, explicitStyleRes);
+            try {
+                return getAssets().getAttributeResolutionStack(
+                        mTheme, defStyleAttr, defStyleRes, explicitStyleRes);
+            } finally {
+                Reference.reachabilityFence(this);
+            }
         }
     }
 
@@ -1704,6 +1899,10 @@ public class ResourcesImpl {
         }
     }
 
+    /**
+     * Returns the applied shared library hash. Must be called while holding
+     * {@link ResourcesManager#mLock}.
+     */
     public int getAppliedSharedLibsHash() {
         return mAppliedSharedLibsHash;
     }

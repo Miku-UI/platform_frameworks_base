@@ -28,6 +28,7 @@ import static com.google.common.truth.Truth.assertWithMessage;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -37,17 +38,23 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import android.app.Activity;
 import android.app.ActivityThread;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
+import android.os.Bundle;
 import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.DisabledOnRavenwood;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
+import android.util.Log;
 import android.view.Display;
+import android.view.autofill.AutofillManager.AutofillClient;
 import android.window.WindowTokenClient;
 import android.window.WindowTokenClientController;
 
@@ -62,7 +69,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.lang.ref.WeakReference;
+import java.io.File;
 
 /**
  *  Build/Install/Run:
@@ -152,7 +159,6 @@ public class ContextTest {
     }
 
     @Test(expected = RuntimeException.class)
-    @DisabledOnRavenwood(blockedBy = Context.class)
     public void testStartActivityAsUserNonNullIntentNonNullUser() {
         final Context testContext =
                 InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -167,7 +173,6 @@ public class ContextTest {
     }
 
     @Test
-    @DisabledOnRavenwood(blockedBy = Context.class)
     public void testIsUiContext_systemContext_returnsTrue() {
         final Context systemContext =
                 ActivityThread.currentActivityThread().getSystemContext();
@@ -260,7 +265,6 @@ public class ContextTest {
     }
 
     @Test
-    @DisabledOnRavenwood(blockedBy = Context.class)
     public void testDeviceIdForSystemContext() {
         final Context systemContext =
                 ActivityThread.currentActivityThread().getSystemContext();
@@ -278,12 +282,52 @@ public class ContextTest {
     }
 
     @Test
-    @DisabledOnRavenwood(blockedBy = Context.class)
     public void testDeviceIdForTestContext() {
         final Context testContext =
                 InstrumentationRegistry.getInstrumentation().getTargetContext();
 
         assertEquals(testContext.getDeviceId(), DEVICE_ID_DEFAULT);
+    }
+
+    @Test
+    @DisabledOnRavenwood(blockedBy = Context.class)
+    public void testStartActivity_systemContext_doesNotForceDefaultDisplay() throws Exception {
+        final Context systemContext =
+                ActivityThread.currentActivityThread().getSystemContext();
+
+        // Mock Instrumentation
+        android.app.Instrumentation mockInstrumentation = mock(android.app.Instrumentation.class);
+        ActivityThread activityThread = ActivityThread.currentActivityThread();
+        android.app.Instrumentation originalInstrumentation = activityThread.getInstrumentation();
+
+        // Use reflection to set mock instrumentation
+        java.lang.reflect.Field field = ActivityThread.class.getDeclaredField("mInstrumentation");
+        field.setAccessible(true);
+        field.set(activityThread, mockInstrumentation);
+
+        try {
+            Intent intent = new Intent();
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); // Required for SystemContext
+            systemContext.startActivity(intent);
+
+            org.mockito.ArgumentCaptor<Bundle> bundleCaptor = org.mockito.ArgumentCaptor.forClass(
+                    Bundle.class);
+            verify(mockInstrumentation).execStartActivity(
+                    any(), any(), any(), (Activity) org.mockito.ArgumentMatchers.isNull(), any(),
+                    anyInt(), bundleCaptor.capture());
+
+            Bundle capturedBundle = bundleCaptor.getValue();
+            if (capturedBundle != null) {
+                android.app.ActivityOptions options = android.app.ActivityOptions.fromBundle(
+                        capturedBundle);
+                // Verify that launch display ID is not forced to DEFAULT_DISPLAY (0)
+                assertThat(options.getLaunchDisplayId()).isEqualTo(
+                        android.view.Display.INVALID_DISPLAY);
+            }
+        } finally {
+            // Restore original instrumentation
+            field.set(activityThread, originalInstrumentation);
+        }
     }
 
     private Context createUiContext() {
@@ -322,16 +366,94 @@ public class ContextTest {
         doNothing().when(mockController).detachIfNeeded(any());
         WindowTokenClientController.overrideForTesting(mockController);
 
-        WeakReference<Context> windowContextRef = new WeakReference<>(
-                ActivityThread.currentActivityThread()
-                        .createSystemUiContextForTesting(DEFAULT_DISPLAY));
-        final WindowTokenClient token =
-                (WindowTokenClient) windowContextRef.get().getWindowContextToken();
+        try {
+            // Note that we explicitly move temporary Context creation into a standalone method
+            // to avoid any local references that might otherwise interfere with GC.
+            final WindowTokenClient token = createAndGetSystemUiContextToken();
 
-        GcUtils.runGcAndFinalizersSync();
+            GcUtils.runGcAndFinalizersSync();
 
-        verify(mockController).detachIfNeeded(eq(token));
+            verify(mockController).detachIfNeeded(eq(token));
+        } finally {
+            WindowTokenClientController.overrideForTesting(origController);
+        }
+    }
 
-        WindowTokenClientController.overrideForTesting(origController);
+    private WindowTokenClient createAndGetSystemUiContextToken() {
+        Context context = ActivityThread.currentActivityThread()
+                .createSystemUiContextForTesting(DEFAULT_DISPLAY);
+        return (WindowTokenClient) context.getWindowContextToken();
+    }
+
+    @Test
+    @DisabledOnRavenwood(blockedBy = Context.class)
+    @EnableFlags(android.app.Flags.FLAG_IMPROVE_MESSAGE_ON_INVALID_CONTEXT_STORAGE_ACCESS)
+    public void testGetCacheDir_withLogIssues() {
+        Context testContext =
+                InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File cacheDir = testContext.getCacheDir();
+
+        File uncheckedCacheDir = testContext.getCacheDir(/* logIssues= */ true);
+        File uncheckedCacheDir2 = testContext.getCacheDir(/* logIssues= */ false);
+
+        if (cacheDir == null) {
+            assertWithMessage("getCacheDir(true) when cache dir is null")
+                    .that(uncheckedCacheDir).isNull();
+            assertWithMessage("getCacheDir(false) when cache dir is null")
+                    .that(uncheckedCacheDir2).isNull();
+        } else {
+            assertWithMessage("path of getCacheDir(true) when cache dir is not null")
+                    .that(uncheckedCacheDir.getAbsolutePath())
+                    .isEqualTo(cacheDir.getAbsolutePath());
+            assertWithMessage("path of getCacheDir(false) when cache dir is not null")
+                    .that(uncheckedCacheDir2.getAbsolutePath())
+                    .isEqualTo(cacheDir.getAbsolutePath());
+        }
+    }
+
+    @Test
+    @DisableFlags(android.app.Flags.FLAG_IMPROVE_MESSAGE_ON_INVALID_CONTEXT_STORAGE_ACCESS)
+    public void testGetCacheDir_withLogIssues_flagDisabled() {
+        Context testContext =
+                InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> testContext.getCacheDir(/* logIssues= */ true));
+    }
+
+    @Test
+    public void testSetAutofillClient() {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        var ac = mock(AutofillClient.class);
+
+        var orig = context.getAutofillClient();
+        context.setAutofillClient(ac);
+        try {
+            assertThat(context.getAutofillClient()).isSameInstanceAs(ac);
+        } finally {
+            context.setAutofillClient(orig);
+        }
+    }
+
+    @Test
+    public void testAutofillMethods() {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        context.setAutofillOptions(new AutofillOptions(Log.VERBOSE, true));
+        assertThat(context.isAutofillCompatibilityEnabled()).isTrue();
+        var options = context.getAutofillOptions();
+
+        assertThat(options.compatModeEnabled).isTrue();
+    }
+
+    @Test
+    public void testGetNextAutofillId() {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+
+        var id1 = context.getNextAutofillId();
+        var id2 = context.getNextAutofillId();
+
+        assertThat(id1).isNotEqualTo(id2);
     }
 }

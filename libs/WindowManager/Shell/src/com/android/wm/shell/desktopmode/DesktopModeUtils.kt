@@ -18,15 +18,17 @@
 
 package com.android.wm.shell.desktopmode
 
-import android.app.ActivityManager.RecentTaskInfo
 import android.app.ActivityManager.RunningTaskInfo
 import android.app.ActivityOptions
+import android.app.IActivityTaskManager
 import android.app.TaskInfo
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+import android.app.compat.CompatChanges
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
 import android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+import android.content.pm.ActivityInfo.ENABLE_FLUID_RESIZING
 import android.content.pm.ActivityInfo.LAUNCH_MULTIPLE
 import android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE
 import android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK
@@ -37,30 +39,31 @@ import android.content.pm.ActivityInfo.isFixedOrientationPortrait
 import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.content.res.Configuration.ORIENTATION_PORTRAIT
 import android.graphics.Rect
-import android.os.SystemProperties
+import android.os.UserHandle
 import android.util.Size
+import android.view.Display
 import android.view.DragEvent
-import android.window.DesktopExperienceFlags
 import android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON
 import com.android.internal.policy.DesktopModeCompatUtils
+import com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE
+import com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_LANDSCAPE_APP_PADDING
+import com.android.internal.protolog.ProtoLog
 import com.android.window.flags.Flags
 import com.android.wm.shell.ShellTaskOrganizer
+import com.android.wm.shell.apptoweb.isBrowserApp
+import com.android.wm.shell.common.ComponentUtils
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
+import com.android.wm.shell.desktopmode.DesktopTasksController.SnapPosition
 import com.android.wm.shell.desktopmode.data.DesktopRepository
 import com.android.wm.shell.desktopmode.data.DesktopRepository.Companion.INVALID_DESK_ID
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
-import com.android.wm.shell.recents.RecentTasksController
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.shared.ActivityDestinationPackageResolver
+import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-
-@JvmField
-val DESKTOP_MODE_INITIAL_BOUNDS_SCALE: Float =
-    SystemProperties.getInt("persist.wm.debug.desktop_mode_initial_bounds_scale", 72) / 100f
-
-val DESKTOP_MODE_LANDSCAPE_APP_PADDING: Int =
-    SystemProperties.getInt("persist.wm.debug.desktop_mode_landscape_app_padding", 25)
 
 /** Calculates the initial bounds to enter desktop, centered on the display. */
 fun calculateDefaultDesktopTaskBounds(displayLayout: DisplayLayout): Rect {
@@ -93,10 +96,11 @@ fun calculateInitialBounds(
     // Instead default to the desired initial bounds.
     val stableBounds = Rect()
     displayLayout.getStableBoundsForDesktopMode(stableBounds)
-    if (taskInfo.hasFullscreenOverride()) {
-        // If the activity has a fullscreen override applied, it should be treated as
-        // resizeable and match the device orientation. Thus the ideal size can be
-        // applied.
+    val isUniversalResizeable = taskInfo.appCompatTaskInfo.isUniversalResizeable
+    if (taskInfo.hasFullscreenOverride() || isUniversalResizeable) {
+        // If the activity has a fullscreen override applied or is universally resizable,
+        // it should be treated as resizeable and match the device orientation. Thus the ideal size
+        // can be applied.
         return positionInScreen(idealSize, stableBounds)
     }
     val topActivityInfo =
@@ -185,7 +189,11 @@ fun calculateInitialBounds(
  */
 fun calculateMaximizeBounds(displayLayout: DisplayLayout, taskInfo: RunningTaskInfo): Rect {
     val stableBounds = Rect()
-    displayLayout.getStableBounds(stableBounds)
+    if (taskInfo.displayId == Display.DEFAULT_DISPLAY || Flags.hide3buttonNavOnExternalDisplay()) {
+        displayLayout.getStableBounds(stableBounds)
+    } else {
+        displayLayout.getStableBoundsForDesktopMode(stableBounds)
+    }
     if (taskInfo.isResizeable) {
         // if resizable then expand to entire stable bounds (full display minus insets)
         return Rect(stableBounds)
@@ -200,7 +208,15 @@ fun calculateMaximizeBounds(displayLayout: DisplayLayout, taskInfo: RunningTaskI
                 activityAspectRatio,
                 captionInsets,
             )
-        return centerInArea(newSize, stableBounds, stableBounds.left, stableBounds.top)
+        return if (Flags.enableMaximizeNonResizableInPlace()) {
+            centerInBoundsAndOffset(
+                newSize,
+                taskInfo.configuration.windowConfiguration.bounds,
+                stableBounds,
+            )
+        } else {
+            centerInArea(newSize, stableBounds, stableBounds.left, stableBounds.top)
+        }
     }
 }
 
@@ -211,12 +227,7 @@ fun calculateMaximizeBounds(displayLayout: DisplayLayout, taskInfo: RunningTaskI
  */
 fun positionDragAndDropBounds(newBounds: Rect, dragEvent: DragEvent) {
     val shadowSurface = dragEvent.dragSurface
-    if (
-        DesktopExperienceFlags.ENABLE_INTERACTION_DEPENDENT_TAB_TEARING_BOUNDS.isTrue() &&
-            shadowSurface != null &&
-            shadowSurface.isValid &&
-            shadowSurface.width != 0
-    ) {
+    if (shadowSurface != null && shadowSurface.isValid && shadowSurface.width != 0) {
         // Calculate the horizontal offset to maintain the touch point's relative
         // position on the new window.
         val dropOffset =
@@ -288,13 +299,77 @@ fun calculateAspectRatio(taskInfo: TaskInfo): Float {
 /** Returns whether the task is maximized. */
 fun isTaskMaximized(taskInfo: RunningTaskInfo, displayLayout: DisplayLayout): Boolean {
     val stableBounds = Rect()
-    displayLayout.getStableBounds(stableBounds)
-    val currentTaskBounds = taskInfo.configuration.windowConfiguration.bounds
-    return if (taskInfo.isResizeable) {
-        isTaskBoundsEqual(currentTaskBounds, stableBounds)
+    if (taskInfo.displayId == Display.DEFAULT_DISPLAY || Flags.hide3buttonNavOnExternalDisplay()) {
+        displayLayout.getStableBounds(stableBounds)
     } else {
-        isTaskWidthOrHeightEqual(currentTaskBounds, stableBounds)
+        displayLayout.getStableBoundsForDesktopMode(stableBounds)
     }
+    return if (taskInfo.isResizeable) {
+        isTaskBoundsEqual(taskInfo.configuration.windowConfiguration.bounds, stableBounds)
+    } else {
+        isTaskWidthOrHeightEqual(taskInfo.configuration.windowConfiguration.bounds, stableBounds)
+    }
+}
+
+/**
+ * Returns whether the task bounds are stable bounds. It is different from [isTaskMaximized] that
+ * maximized non-resizeable tasks don't necessarily take the vast majority of display space.
+ */
+fun areTaskBoundsStableBounds(
+    displayId: Int,
+    taskBounds: Rect,
+    displayLayout: DisplayLayout?,
+): Boolean {
+    if (displayLayout == null) {
+        return false
+    }
+    val stableBounds = Rect()
+    if (displayId == Display.DEFAULT_DISPLAY || Flags.hide3buttonNavOnExternalDisplay()) {
+        displayLayout.getStableBounds(stableBounds)
+    } else {
+        displayLayout.getStableBoundsForDesktopMode(stableBounds)
+    }
+    return isTaskBoundsEqual(taskBounds, stableBounds)
+}
+
+/** Returns whether the task is snapped. */
+fun isTaskTiledToHalfScreen(displayLayout: DisplayLayout, taskBounds: Rect): Boolean =
+    getTiledBounds(displayLayout, SnapPosition.LEFT) == taskBounds ||
+        getTiledBounds(displayLayout, SnapPosition.RIGHT) == taskBounds
+
+fun getTiledBounds(displayLayout: DisplayLayout, position: SnapPosition): Rect {
+    val stableBounds = Rect().also { displayLayout.getStableBounds(it) }
+
+    val destinationWidth = stableBounds.width() / 2
+    return when (position) {
+        SnapPosition.LEFT -> {
+            Rect(
+                stableBounds.left,
+                stableBounds.top,
+                stableBounds.left + destinationWidth,
+                stableBounds.bottom,
+            )
+        }
+        SnapPosition.RIGHT -> {
+            Rect(
+                stableBounds.right - destinationWidth,
+                stableBounds.top,
+                stableBounds.right,
+                stableBounds.bottom,
+            )
+        }
+    }
+}
+
+fun isMaximizedToStableBoundsEdges(displayLayout: DisplayLayout, taskBounds: Rect): Boolean {
+    val stableBounds = Rect().also { displayLayout.getStableBounds(it) }
+    return isTaskBoundsEqual(taskBounds, stableBounds)
+}
+
+fun isTaskMaximizedOrSnapped(displayLayout: DisplayLayout, taskBounds: Rect): Boolean {
+    val isTiledToHalfScreen = isTaskTiledToHalfScreen(displayLayout, taskBounds)
+    val isMaximizedToBothEdges = isMaximizedToStableBoundsEdges(displayLayout, taskBounds)
+    return isTiledToHalfScreen || isMaximizedToBothEdges
 }
 
 /** Returns true if task's width or height is maximized else returns false. */
@@ -349,7 +424,6 @@ fun getInheritedExistingTaskBounds(
  */
 fun decideDesktopTaskPlacementBounds(
     context: Context,
-    recentTasksController: RecentTasksController?,
     taskRepository: DesktopRepository,
     shellTaskOrganizer: ShellTaskOrganizer,
     displayController: DisplayController,
@@ -401,7 +475,6 @@ fun decideDesktopTaskPlacementBounds(
             if (!task.leafTaskBoundsFromOptions) {
                 cascadeWindow(
                     context,
-                    recentTasksController,
                     taskRepository,
                     shellTaskOrganizer,
                     initialBounds,
@@ -424,7 +497,6 @@ fun decideDesktopTaskPlacementBounds(
  */
 fun cascadeWindow(
     context: Context,
-    recentTasksController: RecentTasksController?,
     taskRepository: DesktopRepository,
     shellTaskOrganizer: ShellTaskOrganizer,
     bounds: Rect,
@@ -442,21 +514,12 @@ fun cascadeWindow(
         expandedTasks
             .firstOrNull { !taskRepository.isClosingTask(it) }
             ?.let { taskId: Int ->
-                val taskInfo =
-                    shellTaskOrganizer.getRunningTaskInfo(taskId)
-                        ?: recentTasksController?.findTaskInBackground(taskId)
+                val taskInfo = shellTaskOrganizer.getRunningTaskInfo(taskId)
                 taskInfo?.let {
                     val taskBounds = it.configuration.windowConfiguration.bounds
                     val prevBounds =
                         if (!taskBounds.isEmpty()) {
                             taskBounds
-                        } else if (it is RecentTaskInfo) {
-                            // RecentsTaskInfo might not have configuration bounds populated yet so
-                            // use
-                            // task lastNonFullscreenBounds if available. If null or empty bounds
-                            // are
-                            // found do not cascade.
-                            it.lastNonFullscreenBounds?.takeIf { !it.isEmpty }
                         } else {
                             null
                         }
@@ -480,17 +543,9 @@ fun cascadeWindow(
             .filter { !taskRepository.isClosingTask(it) }
             .mapNotNull { taskId ->
                 val taskInfo =
-                    shellTaskOrganizer.getRunningTaskInfo(taskId)
-                        ?: recentTasksController?.findTaskInBackground(taskId)
-                        ?: return@mapNotNull null
-
+                    shellTaskOrganizer.getRunningTaskInfo(taskId) ?: return@mapNotNull null
                 val taskBounds = taskInfo.configuration.windowConfiguration.bounds
-                when {
-                    !taskBounds.isEmpty -> taskBounds
-                    taskInfo is RecentTaskInfo ->
-                        taskInfo.lastNonFullscreenBounds?.takeIf { !it.isEmpty }
-                    else -> null
-                }
+                if (!taskBounds.isEmpty) taskBounds else null
             }
     cascadeWindowStepped(
         stableBounds,
@@ -521,6 +576,7 @@ private fun isClosingExitingInstance(intentFlags: Int) =
 fun createActivityOptionsForStartTask(
     deskId: Int = INVALID_DESK_ID,
     desksOrganizer: DesksOrganizer,
+    launchBounds: Rect? = null,
 ): ActivityOptions {
     val activityOptions =
         ActivityOptions.makeBasic().apply {
@@ -529,6 +585,9 @@ fun createActivityOptionsForStartTask(
         }
     if (deskId != INVALID_DESK_ID) {
         desksOrganizer.addLaunchDeskToActivityOptions(activityOptions, deskId)
+    }
+    if (launchBounds != null && !launchBounds.isEmpty) {
+        activityOptions.launchBounds = launchBounds
     }
     return activityOptions
 }
@@ -569,24 +628,11 @@ private fun positionInScreen(desiredSize: Size, stableBounds: Rect): Rect =
  * compatibility treatment. Returns 0 if no compatibility treatment was applied.
  */
 fun TaskInfo.freeformCaptionInsets(displayLayout: DisplayLayout): Int {
-    if (Flags.refactorCaptionSandboxingToCore()) {
-        if (appCompatTaskInfo.hasIsExcludeCaptionInsets()) {
-            return displayLayout.captionBarHeight()
-        }
-        return 0
+    if (appCompatTaskInfo.hasIsExcludeCaptionInsets()) {
+        return displayLayout.captionBarHeight()
     }
-    return this.freeformCaptionInsets
+    return 0
 }
-
-/**
- * Gets the freeform caption insets if task was eligible for exclude caption insets from app bounds
- * compatibility treatment. Returns 0 if no compatibility treatment was applied.
- */
-val TaskInfo.freeformCaptionInsets: Int
-    get() =
-        configuration.windowConfiguration.appBounds?.let {
-            it.top - configuration.windowConfiguration.bounds.top
-        } ?: 0
 
 /**
  * Whether the activity's aspect ratio can be changed or if it should be maintained as if it was
@@ -609,6 +655,26 @@ fun centerInArea(desiredSize: Size, areaBounds: Rect, leftStart: Int, topStart: 
     val newBottom = newTop + desiredSize.height
 
     return Rect(newLeft, newTop, newRight, newBottom)
+}
+
+/**
+ * Adjusts bounds to be positioned in the middle of the current bounds, and offset to stable bounds.
+ */
+fun centerInBoundsAndOffset(desiredSize: Size, currentBounds: Rect, stableBounds: Rect): Rect {
+    val idealLeft = currentBounds.centerX() - desiredSize.width / 2
+    val idealTop = currentBounds.centerY() - desiredSize.height / 2
+
+    val finalLeft =
+        idealLeft
+            .coerceAtLeast(stableBounds.left)
+            .coerceAtMost(stableBounds.right - desiredSize.width)
+
+    val finalTop =
+        idealTop
+            .coerceAtLeast(stableBounds.top)
+            .coerceAtMost(stableBounds.bottom - desiredSize.height)
+
+    return Rect(finalLeft, finalTop, finalLeft + desiredSize.width, finalTop + desiredSize.height)
 }
 
 private fun TaskInfo.hasPortraitTopActivity(screenOrientation: Int?): Boolean {
@@ -640,3 +706,93 @@ private fun TaskInfo.hasFullscreenOverride(): Boolean =
 val TaskInfo.componentNameForRememberedBounds: ComponentName?
     // Prioritize realActivity to properly handle TWA apps.
     get() = realActivity ?: baseActivity
+
+/**
+ * Resolves the package name for remembered bounds from a [ComponentName], handling cross-package
+ * trampolines and TWA/PWA apps.
+ */
+fun ComponentName?.resolvePackageNameForRememberedBounds(
+    context: Context,
+    activityTaskManager: IActivityTaskManager,
+    userId: Int,
+): String? {
+    val originalPackageName = this?.packageName ?: return null
+    return resolvePackageNameForRememberedBounds(
+        originalPackageName = originalPackageName,
+        context = context,
+        activityTaskManager = activityTaskManager,
+        userId = userId,
+    )
+}
+
+/**
+ * Resolves the package name for remembered bounds from a [TaskInfo], handling cross-package
+ * trampolines and TWA/PWA apps.
+ */
+fun TaskInfo.resolvePackageNameForRememberedBounds(
+    context: Context,
+    activityTaskManager: IActivityTaskManager,
+): String? =
+    componentNameForRememberedBounds?.resolvePackageNameForRememberedBounds(
+        context,
+        activityTaskManager,
+        userId,
+    )
+
+/**
+ * Resolves the package name for remembered bounds, handling cross-package trampolines and TWA/PWA
+ * apps.
+ */
+fun resolvePackageNameForRememberedBounds(
+    originalPackageName: String,
+    context: Context,
+    activityTaskManager: IActivityTaskManager,
+    userId: Int,
+): String {
+    if (!Flags.rememberedBoundsTrampolineCrossPackagesBugfix()) {
+        return originalPackageName
+    }
+    val resolvedPackageName =
+        ActivityDestinationPackageResolver.getDestinationPackage(
+            activityTaskManager,
+            originalPackageName,
+        )
+    // Don't resolve TWA apps to their browser package so that they preserve individual
+    // remembered bounds.
+    if (
+        resolvedPackageName != originalPackageName &&
+            !isBrowserApp(context, resolvedPackageName, userId)
+    ) {
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "resolvePackageNameForRememberedBounds: Using destination package=%s instead of" +
+                " original package=%s",
+            resolvedPackageName,
+            originalPackageName,
+        )
+        return resolvedPackageName
+    }
+    return originalPackageName
+}
+
+/**
+ * Returns whether veil-less resize animation is enabled for the given task.
+ * It requires the veil-less animation flag to be enabled and the app to support fluid resizing.
+ */
+fun isVeilLessResizeAnimationEnabled(taskInfo: TaskInfo, desktopConfig: DesktopConfig): Boolean {
+    if (!Flags.enableVeilLessWindowMaximizationForListedApps()) {
+        return false
+    }
+    if (!desktopConfig.isVeiledResizeEnabled) {
+        return true
+    }
+    if (!Flags.enableFluidResizingForListedApps()) {
+        return false
+    }
+    val packageName = ComponentUtils.getPackageName(taskInfo) ?: return false
+    return CompatChanges.isChangeEnabled(
+        ENABLE_FLUID_RESIZING,
+        packageName,
+        UserHandle.of(taskInfo.userId)
+    )
+}

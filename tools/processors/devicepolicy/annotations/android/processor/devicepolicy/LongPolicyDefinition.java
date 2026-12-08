@@ -21,29 +21,16 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/**
- * Metadata for a long policy.
- */
+/** Metadata for a long policy. */
 @Retention(RetentionPolicy.SOURCE)
 @Target({ElementType.FIELD})
 public @interface LongPolicyDefinition {
-    /**
-     * Base data for all policies.
-     */
+    /** Base data for all policies. */
     PolicyDefinition base();
 
-    /**
-     * The minimum value this long policy can take, inclusive.
-     */
-    long minValue() default Long.MIN_VALUE;
+    /** Long validation rules for this policy. */
+    LongValidation validation() default @LongValidation;
 
-    /**
-     * The maximum value this long policy can take, inclusive.
-     */
-    long maxValue() default Long.MAX_VALUE;
-
-    /**
-     * Indicates the conflict resolution mechanism used by this policy.
-     */
+    /** Indicates the conflict resolution mechanism used by this policy. */
     LongResolutionMechanism resolutionMechanism();
 }

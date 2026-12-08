@@ -16,6 +16,7 @@
 
 package android.text.style;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.content.res.ColorStateList;
@@ -234,30 +235,29 @@ public class TextAppearanceSpan extends MetricAffectingSpan implements Parcelabl
     }
 
     public TextAppearanceSpan(Parcel src) {
-        this(/* familyName= */ src.readString(),
-                /* style= */ src.readInt(),
-                /* textSize= */ src.readInt(),
-                /* textColor= */ (src.readInt() != 0)
-                        ? ColorStateList.CREATOR.createFromParcel(src) : null,
-                /* textColorLink= */ (src.readInt() != 0)
-                        ? ColorStateList.CREATOR.createFromParcel(src) : null,
-                /* typeface= */ LeakyTypefaceStorage.readTypefaceFromParcel(src),
-                /* textFontWeight= */ src.readInt(),
-                /* textLocales= */
-                src.readParcelable(LocaleList.class.getClassLoader(), LocaleList.class),
-                /* shadowRadius= */ src.readFloat(),
-                /* shadowDx= */ src.readFloat(),
-                /* shadowDy= */ src.readFloat(),
-                /* shadowColor= */ src.readInt(),
-                /* hasElegantTextHeight= */ src.readBoolean(),
-                /* elegantTextHeight= */ src.readBoolean(),
-                /* hasLetterSpacing= */ src.readBoolean(),
-                /* letterSpacing= */ src.readFloat(),
-                /* fontFeatureSettings= */ src.readString(),
-                /* fontVariationSettings= */ src.readString());
+        mFamilyName = src.readString();
+        mStyle = src.readInt();
+        mTextSize = src.readInt();
+        mTextColor = (src.readInt() != 0)
+                ? ColorStateList.CREATOR.createFromParcel(src) : null;
+        mTextColorLink = (src.readInt() != 0)
+                ? ColorStateList.CREATOR.createFromParcel(src) : null;
+        mTypeface = LeakyTypefaceStorage.readTypefaceFromParcel(src);
+        mTextFontWeight = src.readInt();
+        mTextLocales = src.readParcelable(LocaleList.class.getClassLoader(), LocaleList.class);
+        mShadowRadius = src.readFloat();
+        mShadowDx = src.readFloat();
+        mShadowDy = src.readFloat();
+        mShadowColor = src.readInt();
+        mHasElegantTextHeight = src.readBoolean();
+        mElegantTextHeight = src.readBoolean();
+        mHasLetterSpacing = src.readBoolean();
+        mLetterSpacing = src.readFloat();
+        mFontFeatureSettings = src.readString();
+        mFontVariationSettings = src.readString();
     }
 
-    /** @hide */
+    @Hide
     public TextAppearanceSpan(@Nullable String familyName, int style, int textSize,
             @Nullable ColorStateList textColor, @Nullable ColorStateList textColorLink,
             @Nullable Typeface typeface,
@@ -293,7 +293,7 @@ public class TextAppearanceSpan extends MetricAffectingSpan implements Parcelabl
         return getSpanTypeIdInternal();
     }
 
-    /** @hide */
+    @Hide
     public int getSpanTypeIdInternal() {
         return TextUtils.TEXT_APPEARANCE_SPAN;
     }
@@ -306,7 +306,7 @@ public class TextAppearanceSpan extends MetricAffectingSpan implements Parcelabl
         writeToParcelInternal(dest, flags);
     }
 
-    /** @hide */
+    @Hide
     public void writeToParcelInternal(Parcel dest, int flags) {
         dest.writeString(mFamilyName);
         dest.writeInt(mStyle);
@@ -589,12 +589,12 @@ public class TextAppearanceSpan extends MetricAffectingSpan implements Parcelabl
                 + '}';
     }
 
-    /** @hide */
+    @Hide
     public boolean hasElegantTextHeight() {
         return mHasElegantTextHeight;
     }
 
-    /** @hide */
+    @Hide
     public boolean hasLetterSpacing() {
         return mHasLetterSpacing;
     }

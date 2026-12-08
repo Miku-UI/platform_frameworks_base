@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.android.systemui.Flags.hsuQsChanges
+import com.android.systemui.Flags.qsToolbarTweaks
 import com.android.systemui.animation.Expandable
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.classifier.domain.interactor.runIfNotFalseTap
@@ -129,7 +130,7 @@ constructor(
             }
             if (useInlinePowerMenu) {
                 launch {
-                    shadeInteractor.qsExpansion
+                    shadeInteractor.qsExpansionFlow
                         .map { it == 1.0f }
                         .distinctUntilChanged()
                         .collect { fullyExpanded ->
@@ -203,6 +204,11 @@ constructor(
     }
 
     private companion object {
-        val COLLAPSED_SECURITY_INFO_DELAY = 5.seconds
+        val COLLAPSED_SECURITY_INFO_DELAY =
+            if (qsToolbarTweaks()) {
+                2.seconds
+            } else {
+                5.seconds
+            }
     }
 }

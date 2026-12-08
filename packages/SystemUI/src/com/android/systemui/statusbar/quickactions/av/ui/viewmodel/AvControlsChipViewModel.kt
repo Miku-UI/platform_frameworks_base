@@ -19,17 +19,17 @@ package com.android.systemui.statusbar.quickactions.av.ui.viewmodel
 import androidx.compose.runtime.getValue
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
+import com.android.systemui.display.dagger.DisplayAware
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
 import com.android.systemui.statusbar.quickactions.av.shared.model.AvControlsChipModel
 import com.android.systemui.statusbar.quickactions.av.shared.model.SensorActivityModel
-import com.android.systemui.statusbar.quickactions.popups.ui.viewmodel.StatusBarPopupChipViewModel
 import com.android.systemui.statusbar.quickactions.shared.model.ChipIcon
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
 import com.android.systemui.statusbar.quickactions.ui.compose.ChipColors
+import com.android.systemui.statusbar.quickactions.ui.viewmodel.QuickActionChipViewModel
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.map
@@ -40,10 +40,12 @@ class AvControlsChipViewModel
 constructor(
     @DisplayAware avControlsChipInteractor: AvControlsChipInteractor,
     private val popupViewModelFactory: AvControlsPopupViewModel.Factory,
-) : StatusBarPopupChipViewModel, HydratedActivatable() {
+) : QuickActionChipViewModel, HydratedActivatable() {
     companion object {
+        const val PRIVACY_CHIP_RES_ID = "privacy_chip"
         val CAMERA_DRAWABLE: Int = R.drawable.av_controls_chip_camera
         val MICROPHONE_DRAWABLE: Int = R.drawable.av_controls_chip_mic
+        val SHARE_SCREEN_DRAWABLE: Int = R.drawable.ic_share_screen
     }
 
     override val chip: QuickActionChipModel by
@@ -55,45 +57,74 @@ constructor(
 
     private fun toPopupChipModel(avControlsChipModel: AvControlsChipModel): QuickActionChipModel {
         val chipId = QuickActionChipId.AvControlsIndicator
-        return when (val sensorActivityModel = avControlsChipModel.sensorActivityModel) {
-            is SensorActivityModel.Inactive -> QuickActionChipModel.Hidden(chipId)
-            is SensorActivityModel.Active ->
-                QuickActionChipModel.PopupChip(
-                    chipId = chipId,
-                    icons = icons(sensorActivityModel = sensorActivityModel),
-                    chipContent = null,
-                    colors = ChipColors.AvControlsTheme,
-                    contentDescription =
-                        contentDescription(sensorActivityModel = sensorActivityModel),
-                    popupViewModelFactory = popupViewModelFactory,
-                )
+        val hasActiveSensors = avControlsChipModel.sensorActivityModel is SensorActivityModel.Active
+
+        return if (hasActiveSensors || avControlsChipModel.isScreenSharing) {
+            QuickActionChipModel.PopupChip(
+                chipId = chipId,
+                chipResId = PRIVACY_CHIP_RES_ID,
+                icons = getChipIcons(avControlsChipModel),
+                chipContent = null,
+                colors = ChipColors.AvControlsTheme,
+                contentDescription = contentDescription(avControlsChipModel),
+                popupViewModelFactory = popupViewModelFactory,
+            )
+        } else {
+            QuickActionChipModel.Hidden(chipId)
         }
     }
 
-    private fun contentDescription(
-        sensorActivityModel: SensorActivityModel.Active
-    ): ContentDescription =
-        when (sensorActivityModel.sensors) {
-            SensorActivityModel.Active.Sensors.CAMERA ->
-                ContentDescription.Resource(R.string.accessibility_camera_in_use)
+    private fun contentDescription(avControlsChipModel: AvControlsChipModel): ContentDescription {
+        val sensorActivityModel = avControlsChipModel.sensorActivityModel
+        val isSharing = avControlsChipModel.isScreenSharing
 
-            SensorActivityModel.Active.Sensors.MICROPHONE ->
-                ContentDescription.Resource(R.string.accessibility_microphone_in_use)
+        val description =
+            if (sensorActivityModel is SensorActivityModel.Active) {
+                when (sensorActivityModel.sensors) {
+                    SensorActivityModel.Active.Sensors.CAMERA ->
+                        if (isSharing) R.string.accessibility_camera_and_screen_sharing_in_use
+                        else R.string.accessibility_camera_in_use
 
-            SensorActivityModel.Active.Sensors.CAMERA_AND_MICROPHONE ->
-                ContentDescription.Resource(R.string.accessibility_camera_and_microphone_in_use)
+                    SensorActivityModel.Active.Sensors.MICROPHONE ->
+                        if (isSharing) R.string.accessibility_microphone_and_screen_sharing_in_use
+                        else R.string.accessibility_microphone_in_use
+
+                    SensorActivityModel.Active.Sensors.CAMERA_AND_MICROPHONE ->
+                        if (isSharing)
+                            R.string.accessibility_camera_microphone_and_screen_sharing_in_use
+                        else R.string.accessibility_camera_and_microphone_in_use
+                }
+            } else {
+                R.string.share_screen_privacy_indicator_accessibility_label
+            }
+
+        return ContentDescription.Resource(description)
+    }
+
+    private fun getChipIcons(avControlsChipModel: AvControlsChipModel): List<ChipIcon> {
+        val iconList = mutableListOf<Int>()
+        val sensorActivityModel = avControlsChipModel.sensorActivityModel
+
+        if (sensorActivityModel is SensorActivityModel.Active) {
+            when (sensorActivityModel.sensors) {
+                SensorActivityModel.Active.Sensors.CAMERA -> iconList.add(CAMERA_DRAWABLE)
+                SensorActivityModel.Active.Sensors.MICROPHONE -> iconList.add(MICROPHONE_DRAWABLE)
+                SensorActivityModel.Active.Sensors.CAMERA_AND_MICROPHONE -> {
+                    iconList.add(CAMERA_DRAWABLE)
+                    iconList.add(MICROPHONE_DRAWABLE)
+                }
+            }
         }
 
-    private fun icons(sensorActivityModel: SensorActivityModel.Active): List<ChipIcon> =
-        when (sensorActivityModel.sensors) {
-            SensorActivityModel.Active.Sensors.CAMERA -> listOf(CAMERA_DRAWABLE)
-            SensorActivityModel.Active.Sensors.MICROPHONE -> listOf(MICROPHONE_DRAWABLE)
-            SensorActivityModel.Active.Sensors.CAMERA_AND_MICROPHONE ->
-                listOf(CAMERA_DRAWABLE, MICROPHONE_DRAWABLE)
-        }.map {
+        if (avControlsChipModel.isScreenSharing) {
+            iconList.add(SHARE_SCREEN_DRAWABLE)
+        }
+
+        return iconList.map {
             // TODO(b/414566470): Add content description for accessibility.
             ChipIcon(Icon.Resource(resId = it, contentDescription = null))
         }
+    }
 
     @AssistedFactory
     interface Factory {

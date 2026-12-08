@@ -16,8 +16,10 @@
 
 package com.android.server.notification;
 
+import static android.app.Flags.refactorModesCode;
 import static android.app.NotificationManager.IMPORTANCE_DEFAULT;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -41,7 +43,6 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.permission.PermissionManager;
 import android.service.notification.INotificationListener;
-import android.service.notification.StatusBarNotification;
 import android.telecom.TelecomManager;
 import android.testing.TestableContext;
 import android.testing.TestableLooper;
@@ -50,20 +51,19 @@ import android.util.AtomicFile;
 import androidx.annotation.Nullable;
 import androidx.test.InstrumentationRegistry;
 
-import com.android.internal.config.sysui.TestableFlagResolver;
 import com.android.internal.logging.InstanceIdSequenceFake;
 import com.android.internal.logging.UiEventLogger;
 import com.android.server.LocalServices;
 import com.android.server.bitmapoffload.BitmapOffloadInternal;
 import com.android.server.lights.LightsManager;
-import com.android.server.notification.ManagedServices.ManagedServiceInfo;
+import com.android.server.lights.LogicalLight;
+import com.android.server.modes.ConditionProviders;
+import com.android.server.modes.ContextualModeManagerInternal;
 import com.android.server.notification.NotificationRecordLogger.NotificationReportedEvent;
 import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.utils.quota.MultiRateLimiter;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
-
-import org.mockito.Mock;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -72,6 +72,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class TestableNotificationManagerService extends NotificationManagerService {
+    boolean useOriginalPermissionChecks = false;
     int countSystemChecks = 0;
     boolean isSystemUid = true;
     boolean isSystemAppId = true;
@@ -91,6 +92,10 @@ public class TestableNotificationManagerService extends NotificationManagerServi
     ComponentPermissionChecker permissionChecker;
     TestableLooper mTestableLooper;
     TestableContext mTestableContext;
+    PackageManager mPackageManager;
+    private LogicalLight mAttentionLight;
+    private LogicalLight mNotificationLight;
+    private LogicalLight mPriorityLight;
 
     private static class SensitiveLog {
         public boolean hasPosted;
@@ -115,27 +120,40 @@ public class TestableNotificationManagerService extends NotificationManagerServi
         mTestableContext = context;
         mTestableLooper = looper;
         mComputerControlHelper = new FakeComputerControlHelper();
+        mAttentionLight = mock(LogicalLight.class);
+        mNotificationLight = mock(LogicalLight.class);
+        mPriorityLight = mock(LogicalLight.class);
     }
-    void init() throws IOException {
-        init("<notification-policy></notification-policy", null);
+    void init() {
+        init("<notification-policy></notification-policy>", null);
     }
 
-    void init(String policyXml, String rulesXml) throws IOException {
+    void init(String policyXml, String rulesXml) {
         InstrumentationRegistry.getInstrumentation().getUiAutomation().adoptShellPermissionIdentity(
                 "android.permission.READ_CONTACTS");
         // write to a test file; the system file isn't readable from tests
         mFile = new File(getContext().getCacheDir(), "notification_policy.xml");
         mPolicyFile = new AtomicFile(mFile);
         if (policyXml != null) {
-            FileOutputStream fos = mPolicyFile.startWrite();
-            fos.write(policyXml.getBytes());
+            FileOutputStream fos = null;
+            try {
+                fos = mPolicyFile.startWrite();
+                fos.write(policyXml.getBytes());
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
             mPolicyFile.finishWrite(fos);
         }
         mFile2 = new File(getContext().getCacheDir(), "notification_rules.xml");
         mRulesFile = new AtomicFile(mFile2);
         if (rulesXml != null) {
-            FileOutputStream fos = mRulesFile.startWrite();
-            fos.write(rulesXml.getBytes());
+            FileOutputStream fos = null;
+            try {
+                fos = mRulesFile.startWrite();
+                fos.write(rulesXml.getBytes());
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
             mRulesFile.finishWrite(fos);
         } else {
             mRulesFile.delete();
@@ -146,22 +164,39 @@ public class TestableNotificationManagerService extends NotificationManagerServi
 
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
         LocalServices.addService(WindowManagerInternal.class, mock(WindowManagerInternal.class));
+        LocalServices.removeServiceForTest(ContextualModeManagerInternal.class);
+        LocalServices.addService(ContextualModeManagerInternal.class,
+                mock(ContextualModeManagerInternal.class));
         mTestableContext.addMockSystemService(AppOpsManager.class, mock(AppOpsManager.class));
         mTestableContext.addMockSystemService(Context.ALARM_SERVICE, mock(AlarmManager.class));
+
+        LightsManager lightsManager = mock(LightsManager.class);
+        when(lightsManager.getLight(eq(LightsManager.LIGHT_ID_NOTIFICATIONS))).thenReturn(
+                mNotificationLight);
+        when(lightsManager.getLight(eq(LightsManager.LIGHT_ID_ATTENTION))).thenReturn(
+                mAttentionLight);
+        when(lightsManager.getLight(eq(LightsManager.LIGHT_ID_PRIORITY_NOTIFICATIONS)))
+                .thenReturn(mPriorityLight);
+        LocalServices.removeServiceForTest(LightsManager.class);
+        LocalServices.addService(LightsManager.class, lightsManager);
 
         NotificationAssistants assistants = spy(new NotificationAssistants(
                 mTestableContext, mock(IPackageManager.class)));
 
+        ConditionProviders conditionProviders = refactorModesCode() ? null
+                : new ConditionProviders(mTestableContext, mUserProfiles,
+                mock(IPackageManager.class));
+
+        mDefaultUnsupportedAdjustments = new String[] {};
+
         super.init(spy(new WorkerHandler(mTestableLooper.getLooper())),
                 mock(RankingHandler.class), new Handler(mTestableLooper.getLooper()),
-                mock(IPackageManager.class), mock(PackageManager.class),
-                mock(LightsManager.class),
+                mock(IPackageManager.class), mTestableContext.getPackageManager(),
                 new NotificationListeners(mTestableContext, new Object(),
                         mUserProfiles, mock(IPackageManager.class),
                         new NotificationManagerService.ConfigurableParameters()),
                 assistants,
-                new ConditionProviders(mTestableContext, mUserProfiles,
-                        mock(IPackageManager.class)),
+                conditionProviders,
                 mock(ICompanionDeviceManager.class),
                 mock(SnoozeHelper.class), mock(NotificationUsageStats.class),
                 mPolicyFile, mRulesFile, mock(ActivityManager.class),
@@ -175,7 +210,7 @@ public class TestableNotificationManagerService extends NotificationManagerServi
                 mock(ActivityManagerInternal.class),
                 mock(MultiRateLimiter.class), mock(PermissionHelper.class),
                 mock(UsageStatsManagerInternal.class), mock(TelecomManager.class),
-                mock(NotificationChannelLogger.class), new TestableFlagResolver(),
+                mock(NotificationChannelLogger.class),
                 mock(PermissionManager.class),
                 mock(PowerManager.class),
                 new NotificationManagerService.PostNotificationTrackerFactory() {},
@@ -209,24 +244,27 @@ public class TestableNotificationManagerService extends NotificationManagerServi
     @Override
     protected boolean isCallingUidSystem() {
         countSystemChecks++;
+        if (useOriginalPermissionChecks) {
+            return super.isCallingUidSystem();
+        }
         return isSystemUid;
-    }
-
-    @Override
-    protected boolean isCallingAppIdSystem() {
-        countSystemChecks++;
-        return isSystemUid || isSystemAppId;
     }
 
     @Override
     protected boolean isCallerSystemOrPhone() {
         countSystemChecks++;
+        if (useOriginalPermissionChecks) {
+            return super.isCallerSystemOrPhone();
+        }
         return isSystemUid || isSystemAppId;
     }
 
     @Override
     protected boolean isCallerSystemOrSystemUi() {
         countSystemChecks++;
+        if (useOriginalPermissionChecks) {
+            return super.isCallerSystemOrSystemUi();
+        }
         return isSystemUid || isSystemAppId;
     }
 
@@ -375,5 +413,12 @@ public class TestableNotificationManagerService extends NotificationManagerServi
                 && eventId == lastClassificationChannelLog.eventId
                 && instanceId == lastClassificationChannelLog.instanceId
                 && uid == lastClassificationChannelLog.uid;
+    }
+
+    protected void setLights(LogicalLight attentionLight, LogicalLight notificationLight,
+            LogicalLight priorityLight) {
+        mAttentionLight = attentionLight;
+        mNotificationLight = notificationLight;
+        mPriorityLight = priorityLight;
     }
 }

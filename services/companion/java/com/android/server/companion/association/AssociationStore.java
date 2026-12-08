@@ -22,6 +22,8 @@ import static com.android.server.companion.utils.MetricUtils.logRemoveAssociatio
 import static com.android.server.companion.utils.PermissionsUtils.checkCallerCanManageTrustedAssociations;
 import static com.android.server.companion.utils.PermissionsUtils.enforceCallerCanManageAssociationsForPackage;
 
+import static com.android.server.companion.utils.AssociationUtils.isEqualConstantTime;
+
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -46,6 +48,8 @@ import com.android.internal.util.CollectionUtils;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +57,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.UnaryOperator;
@@ -146,7 +151,6 @@ public class AssociationStore {
 
     @GuardedBy("mLocalListeners")
     private final Set<OnChangeListener> mLocalListeners = new LinkedHashSet<>();
-    @GuardedBy("mRemoteListeners")
     private final RemoteCallbackList<IOnAssociationsChangedListener> mRemoteListeners =
             new RemoteCallbackList<>();
 
@@ -204,7 +208,7 @@ public class AssociationStore {
      */
     public int getNextId() {
         synchronized (mLock) {
-            return getMaxId() + 1;
+            return ++mMaxId;
         }
     }
 
@@ -241,34 +245,76 @@ public class AssociationStore {
     /**
      * Update an association by applying an updater function on an association.
      */
-    public void updateAssociation(int associationId,
+    @NonNull
+    public AssociationInfo updateAssociation(int associationId,
             @NonNull UnaryOperator<AssociationInfo> updater) {
-        synchronized (mLock) {
-            AssociationInfo current = getAssociationWithCallerChecks(associationId);
-            updateAssociation(current, updater.apply(current));
-        }
+        return updateAssociation(associationId, updater, /* writeToDisk */ true);
     }
 
-    private void updateAssociation(@NonNull AssociationInfo current,
-            @NonNull AssociationInfo updated) {
-        Slog.i(TAG, "Updating new association=[" + updated + "]...");
-
-        final int id = updated.getId();
-        final boolean macAddressChanged;
+    /**
+     * Update an association by applying an updater function on an association, optionally
+     * persisting to disk.
+     */
+    @NonNull
+    public AssociationInfo updateAssociation(int associationId,
+            @NonNull UnaryOperator<AssociationInfo> updater, boolean writeToDisk) {
+        final AssociationInfo current;
+        final AssociationInfo updated;
 
         synchronized (mLock) {
+            current = getAssociationWithCallerChecks(associationId);
+            updated = updater.apply(current);
             if (current.equals(updated)) {
                 Slog.w(TAG, "Association is the same.");
-                return;
+                return current;
             }
 
-            mIdToAssociationMap.put(id, updated);
+            mIdToAssociationMap.put(updated.getId(), updated);
+            if (writeToDisk) {
+                writeCacheToDisk(updated.getUserId());
+            }
+        }
 
+        Slog.i(TAG, "Done updating association.");
+
+        broadcastAssociationChange(current, updated);
+        return updated;
+    }
+
+    /**
+     * Update an Association by filtering a device id.
+     */
+    @NonNull
+    public AssociationInfo updateAssociationByDeviceId(int userId, @NonNull DeviceId deviceId,
+            @NonNull UnaryOperator<AssociationInfo> updater) {
+        final AssociationInfo current;
+        final AssociationInfo updated;
+
+        synchronized (mLock) {
+            current = getAssociationByDeviceId(userId, deviceId);
+            if (current == null) {
+                throw new IllegalArgumentException(
+                        "Association is not found for DeviceId=(" + deviceId + ")"
+                );
+            }
+            updated = updater.apply(current);
+            if (current.equals(updated)) {
+                Slog.w(TAG, "Association is the same.");
+                return current;
+            }
+
+            mIdToAssociationMap.put(updated.getId(), updated);
             writeCacheToDisk(updated.getUserId());
         }
 
         Slog.i(TAG, "Done updating association.");
 
+        broadcastAssociationChange(current, updated);
+        return updated;
+    }
+
+    private void broadcastAssociationChange(@NonNull AssociationInfo current,
+            @NonNull AssociationInfo updated) {
         if (current.isActive() && !updated.isActive()) {
             broadcastChange(CHANGE_TYPE_REMOVED, updated);
             return;
@@ -281,12 +327,14 @@ public class AssociationStore {
                 return;
             }
 
-            // Check if the MacAddress has changed.
+            // Check if the MacAddress or trusted state has changed.
             final MacAddress updatedAddress = getMacAddress(updated);
             final MacAddress currentAddress = getMacAddress(current);
-            macAddressChanged = !Objects.equals(currentAddress, updatedAddress);
+            final boolean macAddressChanged = !Objects.equals(currentAddress, updatedAddress);
+            final boolean isTrustedChanged = current.isTrusted() != updated.isTrusted();
 
-            broadcastChange(macAddressChanged ? CHANGE_TYPE_UPDATED_ADDRESS_CHANGED
+            broadcastChange(macAddressChanged || isTrustedChanged
+                    ? CHANGE_TYPE_UPDATED_ADDRESS_CHANGED
                     : CHANGE_TYPE_UPDATED_ADDRESS_UNCHANGED, updated);
             return;
         }
@@ -386,9 +434,11 @@ public class AssociationStore {
      */
     @NonNull
     public List<AssociationInfo> getTrustedAssociations(@UserIdInt int userId) {
+        // Allow PCC permission holders to get associations irrespective of the trust state.
+        final boolean hasPccPermission = checkCallerCanManageTrustedAssociations(mContext);
         synchronized (mLock) {
             return CollectionUtils.filter(getActiveAssociations(),
-                    a -> (a.isTrusted()
+                    a -> ((a.isTrusted() || hasPccPermission)
                             && (userId == UserHandle.USER_ALL || a.getUserId() == userId)));
         }
     }
@@ -458,6 +508,37 @@ public class AssociationStore {
     }
 
     /**
+     * Get the association by association token.
+     */
+    @Nullable
+    public AssociationInfo getAssociationByAssociationToken(
+            int userId, @Nullable UUID associationToken) {
+        if (associationToken == null) {
+            Slog.w(TAG, "getAssociationByAssociationToken: associationToken is null for userId="
+                    + userId);
+            return null;
+        }
+        final String tokenStr = associationToken.toString();
+        final String tokenSuffix = tokenStr.length() >= 4
+                ? tokenStr.substring(tokenStr.length() - 4) : tokenStr;
+
+        final List<AssociationInfo> associationsForUser = getAssociationsByUser(userId);
+
+        for (AssociationInfo ai : associationsForUser) {
+            if (isEqualConstantTime(associationToken, ai.getAssociationToken())) {
+                Slog.i(TAG, "getAssociationByAssociationToken: found match associationId=["
+                        + ai.getId() + "] for userId=" + userId
+                        + ", tokenSuffix=..." + tokenSuffix);
+                return ai;
+            }
+        }
+
+        Slog.i(TAG, "getAssociationByAssociationToken: found no match for userId=" + userId
+                + ", tokenSuffix=..." + tokenSuffix);
+        return null;
+    }
+
+    /**
      * Get a copy of active associations by mac address.
      */
     @NonNull
@@ -520,7 +601,7 @@ public class AssociationStore {
                     "getAssociationWithCallerChecks() Association id=[" + associationId
                             + "] doesn't exist.");
         }
-        if (checkCallerCanManageTrustedAssociations(mContext) && association.isTrusted()) {
+        if (checkCallerCanManageTrustedAssociations(mContext)) {
             return association;
         }
         enforceCallerCanManageAssociationsForPackage(mContext, association.getUserId(),
@@ -591,20 +672,22 @@ public class AssociationStore {
     private void broadcastChange(@ChangeType int changeType, AssociationInfo association) {
         Slog.i(TAG, "Broadcasting association changes - changeType=[" + changeType + "]...");
 
+        final Set<OnChangeListener> localListeners;
         synchronized (mLocalListeners) {
-            for (OnChangeListener listener : mLocalListeners) {
-                listener.onAssociationChanged(changeType, association);
-            }
+            localListeners = new LinkedHashSet<>(mLocalListeners);
         }
-        synchronized (mRemoteListeners) {
-            // Notify listeners if ADDED, REMOVED or UPDATED_ADDRESS_CHANGED.
-            // Do NOT notify when UPDATED_ADDRESS_UNCHANGED, which means a minor tweak in
-            // association's configs, which "listeners" won't (and shouldn't) be able to see.
-            if (changeType != CHANGE_TYPE_UPDATED_ADDRESS_UNCHANGED) {
-                final int userId = association.getUserId();
-                List<AssociationInfo> associationsForCurrentUser =
-                        getActiveAssociationsByUser(userId);
-                List<AssociationInfo> allAssociations = getActiveAssociations();
+        for (OnChangeListener listener : localListeners) {
+            listener.onAssociationChanged(changeType, association);
+        }
+        // Notify listeners if ADDED, REMOVED or UPDATED_ADDRESS_CHANGED.
+        // Do NOT notify when UPDATED_ADDRESS_UNCHANGED, which means a minor tweak in
+        // association's configs, which "listeners" won't (and shouldn't) be able to see.
+        if (changeType != CHANGE_TYPE_UPDATED_ADDRESS_UNCHANGED) {
+            final int userId = association.getUserId();
+            List<AssociationInfo> associationsForCurrentUser =
+                    getActiveAssociationsByUser(userId);
+            List<AssociationInfo> allAssociations = getActiveAssociations();
+            synchronized (mRemoteListeners) {
                 mRemoteListeners.broadcast((listener, callbackUserId) -> {
                     int listenerUserId = (int) callbackUserId;
                     try {

@@ -17,6 +17,7 @@
 package android.graphics;
 
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -130,7 +131,7 @@ public class HardwareRenderer {
      */
     public static final int SYNC_FRAME_DROPPED = 1 << 3;
 
-    /** @hide */
+    @Hide
     @IntDef(value = {
             SYNC_OK, SYNC_REDRAW_REQUESTED, SYNC_LOST_SURFACE_REWARD_IF_FOUND,
             SYNC_CONTEXT_IS_STOPPED, SYNC_FRAME_DROPPED})
@@ -138,40 +139,76 @@ public class HardwareRenderer {
     public @interface SyncAndDrawResult {
     }
 
-    /** @hide */
+    @Hide
     public static final int FLAG_DUMP_FRAMESTATS = 1 << 0;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_DUMP_RESET = 1 << 1;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_DUMP_ALL = FLAG_DUMP_FRAMESTATS;
 
-    /** @hide */
-    @IntDef(flag = true, prefix = {"FLAG_DUMP_"}, value = {
-            FLAG_DUMP_FRAMESTATS,
-            FLAG_DUMP_RESET
-    })
+    @Hide
+    @IntDef(flag = true, prefix = {"FLAG_DUMP_"},
+            value = {FLAG_DUMP_FRAMESTATS, FLAG_DUMP_RESET, FLAG_DUMP_ALL})
     @Retention(RetentionPolicy.SOURCE)
-    public @interface DumpFlags {
+    public @interface DumpFlags {}
+
+    @Hide
+    public static final int CPU_LOAD_RESET_REASON_OTHER = 0;
+
+    @Hide
+    public static final int CPU_LOAD_RESET_REASON_POINTER_MOVE = 1;
+
+    @Hide
+    public static final int CPU_LOAD_RESET_REASON_FIRST_FRAME = 2;
+
+    @Hide
+    @IntDef(
+            prefix = {"CPU_LOAD_RESET_REASON_"},
+            value = {
+                CPU_LOAD_RESET_REASON_OTHER,
+                CPU_LOAD_RESET_REASON_POINTER_MOVE,
+                CPU_LOAD_RESET_REASON_FIRST_FRAME
+            })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface CpuLoadResetReason {}
+
+    /**
+     * Enables Out of Process Rendering for the application.
+     */
+    @Hide
+    public static void enableOopr() {
+        nEnableOopr();
     }
 
+    /**
+     * Checks if Out of Process Rendering is enabled for the application.
+     */
+    @Hide
+    public static boolean isOoprEnabled() {
+        return nIsOoprEnabled();
+    }
 
     /**
      * Trims all Skia caches.
-     * @hide
      */
+    @Hide
     public static final int CACHE_TRIM_ALL = 0;
+
     /**
      * Trims Skia font caches.
-     * @hide
      */
+    @Hide
     public static final int CACHE_TRIM_FONT = 1;
+
     /**
      * Trims Skia resource caches.
-     * @hide
      */
+    @Hide
     public static final int CACHE_TRIM_RESOURCES = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"CACHE_TRIM_"}, value = {
             CACHE_TRIM_ALL,
             CACHE_TRIM_FONT,
@@ -190,7 +227,8 @@ public class HardwareRenderer {
     private static int sDensityDpi = 0;
 
     private final long mNativeProxy;
-    /** @hide */
+
+    @Hide
     protected RenderNode mRootNode;
     private boolean mOpaque = true;
     private int mForceDark = ForceDarkType.NONE;
@@ -261,8 +299,8 @@ public class HardwareRenderer {
     /**
      * Creates a new instance of a HardwareRenderer. The HardwareRenderer will default
      * to opaque with no light source configured.
-     * @hide
      */
+    @Hide
     public HardwareRenderer(boolean useIpcCanvas) {
         ProcessInitializer.sInstance.initUsingContext();
         mRootNode = RenderNode.adopt(nCreateRootRenderNode());
@@ -402,14 +440,13 @@ public class HardwareRenderer {
 
     /**
      * See {@link #setSurface(Surface)}
-     *
-     * @hide
      * @param discardBuffer determines whether the surface will attempt to preserve its contents
      *                      between frames.  If set to true the renderer will attempt to preserve
      *                      the contents of the buffer between frames if the implementation allows
      *                      it.  If set to false no attempt will be made to preserve the buffer's
      *                      contents between frames.
      */
+    @Hide
     public void setSurface(@Nullable Surface surface, boolean discardBuffer) {
         if (surface != null && !surface.isValid()) {
             throw new IllegalArgumentException("Surface is invalid. surface.isValid() == false.");
@@ -417,46 +454,36 @@ public class HardwareRenderer {
         nSetSurface(mNativeProxy, surface, discardBuffer);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public interface CornerRadiiCallback {
-        /**
-         * @hide
-         */
+
+        @Hide
         void onCornerRadiiChanged(float[] cornerRadii);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setCornerRadiiCallback(@Nullable CornerRadiiCallback callback) {
         nSetCornerRadiiCallback(mNativeProxy, callback);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public interface WaitForBufferReleaseCallback {
-        /**
-         * @hide
-         */
+
+        @Hide
         void onWaitForBufferRelease(long durationNanos);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setWaitForBufferReleaseCallback(@Nullable WaitForBufferReleaseCallback callback) {
         nSetWaitForBufferReleaseCallback(mNativeProxy, callback);
     }
 
     /**
      * Sets the SurfaceControl to be used internally inside render thread
-     * @hide
      * @param surfaceControl The surface control to pass to render thread in hwui.
      *        If null, any previous references held in render thread will be discarded.
     */
+    @Hide
     public void setSurfaceControl(@Nullable SurfaceControl surfaceControl,
             @Nullable BLASTBufferQueue blastBufferQueue) {
         nSetSurfaceControl(mNativeProxy, surfaceControl != null ? surfaceControl.mNativeObject : 0);
@@ -482,7 +509,7 @@ public class HardwareRenderer {
                     AnimationUtils.currentAnimationTimeMillis() * TimeUtils.NANOS_PER_MS);
         }
 
-        /** @hide */
+        @Hide
         public void setFrameInfo(FrameInfo info) {
             System.arraycopy(info.frameInfo, 0, mFrameInfo.frameInfo, 0, info.frameInfo.length);
         }
@@ -505,7 +532,7 @@ public class HardwareRenderer {
         public @NonNull FrameRenderRequest setVsyncTime(long vsyncTime) {
             // TODO(b/168552873): populate vsync Id once available to Choreographer public API
             mFrameInfo.setVsync(vsyncTime, vsyncTime, FrameInfo.INVALID_VSYNC_ID, Long.MAX_VALUE,
-                    vsyncTime, -1, -1);
+                    vsyncTime, -1, -1, -1);
             mFrameInfo.addFlags(FrameInfo.FLAG_SURFACE_CANVAS);
             return this;
         }
@@ -588,9 +615,8 @@ public class HardwareRenderer {
 
     /**
      * Syncs the RenderNode tree to the render thread and requests a frame to be drawn.
-     *
-     * @hide
      */
+    @Hide
     @SyncAndDrawResult
     public int syncAndDrawFrame(@NonNull FrameInfo frameInfo) {
         return nSyncAndDrawFrame(mNativeProxy, frameInfo.frameInfo, frameInfo.frameInfo.length);
@@ -612,8 +638,8 @@ public class HardwareRenderer {
      * Surface before getting a new one. However things like SurfaceView will ensure that
      * the old surface remains un-destroyed until after a new frame has been produced with
      * the new surface.
-     * @hide
      */
+    @Hide
     public boolean pause() {
         return nPause(mNativeProxy);
     }
@@ -631,8 +657,8 @@ public class HardwareRenderer {
      * and {@link Activity#onStart()}.
      *
      * @param stopped true to stop all rendering, false to resume
-     * @hide
      */
+    @Hide
     public void setStopped(boolean stopped) {
         nSetStopped(mNativeProxy, stopped);
     }
@@ -681,8 +707,8 @@ public class HardwareRenderer {
 
     /**
      * Whether or not the force-dark feature should be used for this renderer.
-     * @hide
      */
+    @Hide
     public boolean setForceDark(@ForceDarkType.ForceDarkTypeDef int type) {
         if (mForceDark != type) {
             mForceDark = type;
@@ -706,8 +732,8 @@ public class HardwareRenderer {
      * output.
      *
      * @see #setDrawingEnabled(boolean)
-     * @hide
      */
+    @Hide
     public void setRendererDrawingEnabled(boolean enabled) {
         nSetDrawingEnabledForProxy(mNativeProxy, enabled);
     }
@@ -725,8 +751,8 @@ public class HardwareRenderer {
      *
      * TODO: Figure out if we even need/want this. Should HWUI just be doing this in response
      * to setSurface anyway? Vulkan swapchain makes this murky, so delay making it public
-     * @hide
      */
+    @Hide
     public void allocateBuffers() {
         nAllocateBuffers(mNativeProxy);
     }
@@ -737,7 +763,35 @@ public class HardwareRenderer {
      * happen as the renderer wants to avoid producing more than one frame per vsync signal.
      */
     public void notifyFramePending() {
-        nNotifyFramePending(mNativeProxy);
+        nNotifyFramePending(mNativeProxy, CPU_LOAD_RESET_REASON_OTHER);
+    }
+
+    /**
+     * See {@link #notifyFramePending()}.
+     *
+     * @param reason The reason for notifying the renderer of a pending frame. Used to determine if
+     * a CPU performance hint should be sent.
+     */
+    @Hide
+    public void notifyFramePending(@CpuLoadResetReason int reason) {
+        nNotifyFramePending(mNativeProxy, reason);
+    }
+
+    /**
+     * Notifies the hardware renderer that no frame will be produced for the current vsync.
+     * This allows RenderThread-driven animations to run immediately.
+     */
+    @Hide
+    public void notifyNoFrame() {
+        nNotifyNoFrame(mNativeProxy);
+    }
+
+    /**
+     * Notifies the hardware renderer of the vsync id of the frame currently being processed.
+     */
+    @Hide
+    public void notifyFrameVsyncId(long vsyncId) {
+        nNotifyFrameVsyncId(mNativeProxy, vsyncId);
     }
 
     /**
@@ -764,8 +818,8 @@ public class HardwareRenderer {
      * is enabled.
      *
      * @param enabled true if the performance hint session is enabled, false otherwise.
-     * @hide
      */
+    @Hide
     public void setHintSessionEnabled(boolean enabled) {
         nSetHintSessionEnabled(mNativeProxy, enabled);
     }
@@ -779,44 +833,38 @@ public class HardwareRenderer {
         return mOpaque;
     }
 
-    /** @hide */
+    @Hide
     public void setFrameCommitCallback(FrameCommitCallback callback) {
         nSetFrameCommitCallback(mNativeProxy, callback);
     }
 
-    /** @hide */
+    @Hide
     public void setFrameCompleteCallback(FrameCompleteCallback callback) {
         nSetFrameCompleteCallback(mNativeProxy, callback);
     }
 
     /**
      * TODO: Public API this?
-     *
-     * @hide
      */
+    @Hide
     public void addObserver(HardwareRendererObserver observer) {
         nAddObserver(mNativeProxy, observer.getNativeInstance());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void addObserver(long nativeObserver) {
         nAddObserver(mNativeProxy, nativeObserver);
     }
 
     /**
      * TODO: Public API this?
-     *
-     * @hide
      */
+    @Hide
     public void removeObserver(HardwareRendererObserver observer) {
         nRemoveObserver(mNativeProxy, observer.getNativeInstance());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void removeObserver(long nativeObserver) {
         nRemoveObserver(mNativeProxy, nativeObserver);
     }
@@ -826,8 +874,8 @@ public class HardwareRenderer {
      * will use the requested colorMode depends on the hardware support for such rendering.
      *
      * @param colorMode The @{@link ActivityInfo.ColorMode} to request
-     * @hide
      */
+    @Hide
     public float setColorMode(@ActivityInfo.ColorMode int colorMode) {
         if (mColorMode != colorMode) {
             mColorMode = colorMode;
@@ -840,16 +888,15 @@ public class HardwareRenderer {
      * Sets the colormode with the desired SDR white point.
      *
      * The white point only applies if the color mode is an HDR mode
-     *
-     * @hide
      */
+    @Hide
     public void setColorMode(@ActivityInfo.ColorMode int colorMode, float whitePoint) {
         nSetSdrWhitePoint(mNativeProxy, whitePoint);
         mColorMode = colorMode;
         nSetColorMode(mNativeProxy, colorMode);
     }
 
-    /** @hide */
+    @Hide
     public void setTargetHdrSdrRatio(float ratio) {
         if (ratio < 1.f || !Float.isFinite(ratio)) ratio = 1.f;
         nSetTargetSdrHdrRatio(mNativeProxy, ratio);
@@ -860,19 +907,18 @@ public class HardwareRenderer {
      *
      * TODO: Only used for draw finished listeners, but the FrameCompleteCallback does that
      * better
-     *
-     * @hide
      */
+    @Hide
     public void fence() {
         nFence(mNativeProxy);
     }
 
-    /** @hide */
+    @Hide
     public void registerAnimatingRenderNode(RenderNode animator) {
         nRegisterAnimatingRenderNode(mRootNode.mNativeRenderNode, animator.mNativeRenderNode);
     }
 
-    /** @hide */
+    @Hide
     public void registerVectorDrawableAnimator(NativeVectorDrawableAnimator animator) {
         nRegisterVectorDrawableAnimator(mRootNode.mNativeRenderNode,
                 animator.getAnimatorNativePtr());
@@ -885,9 +931,8 @@ public class HardwareRenderer {
      * display list that are no longer valid.
      *
      * TODO: Can we get webview off of this?
-     *
-     * @hide
      */
+    @Hide
     public void stopDrawing() {
         nStopDrawing(mNativeProxy);
     }
@@ -897,8 +942,8 @@ public class HardwareRenderer {
      * method will be treated as a texture layer, instead of as a render target.
      *
      * @return A hardware layer
-     * @hide
      */
+    @Hide
     public TextureLayer createTextureLayer() {
         long layer = nCreateTextureLayer(mNativeProxy);
         return TextureLayer.adoptTextureLayer(this, layer);
@@ -907,22 +952,21 @@ public class HardwareRenderer {
     /**
      * Detaches the layer's surface texture from the GL context and releases
      * the texture id
-     *
-     * @hide
      */
+    @Hide
     public void detachSurfaceTexture(long hardwareLayer) {
         nDetachSurfaceTexture(mNativeProxy, hardwareLayer);
     }
 
 
-    /** @hide */
+    @Hide
     public void buildLayer(RenderNode node) {
         if (node.hasDisplayList()) {
             nBuildLayer(mNativeProxy, node.mNativeRenderNode);
         }
     }
 
-    /** @hide */
+    @Hide
     public boolean copyLayerInto(final TextureLayer layer, final Bitmap bitmap) {
         return nCopyLayerInto(mNativeProxy, layer.getDeferredLayerUpdater(),
             bitmap.getNativeInstance());
@@ -933,8 +977,8 @@ public class HardwareRenderer {
      * as soon as possible.
      *
      * @param layer The hardware layer that needs an update
-     * @hide
      */
+    @Hide
     public void pushLayerUpdate(TextureLayer layer) {
         nPushLayerUpdate(mNativeProxy, layer.getDeferredLayerUpdater());
     }
@@ -942,25 +986,24 @@ public class HardwareRenderer {
     /**
      * Tells the HardwareRenderer that the layer is destroyed. The renderer
      * should remove the layer from any update queues.
-     *
-     * @hide
      */
+    @Hide
     public void onLayerDestroyed(TextureLayer layer) {
         nCancelLayerUpdate(mNativeProxy, layer.getDeferredLayerUpdater());
     }
 
-    /** @hide */
+    @Hide
     protected void setASurfaceTransactionCallback(ASurfaceTransactionCallback callback) {
         nSetASurfaceTransactionCallback(mNativeProxy, callback);
     }
 
-    /** @hide */
+    @Hide
     protected void setPrepareSurfaceControlForWebviewCallback(
             PrepareSurfaceControlForWebviewCallback callback) {
         nSetPrepareSurfaceControlForWebviewCallback(mNativeProxy, callback);
     }
 
-    /** @hide */
+    @Hide
     public void setFrameCallback(FrameDrawingCallback callback) {
         nSetFrameCallback(mNativeProxy, callback);
     }
@@ -972,8 +1015,8 @@ public class HardwareRenderer {
      * @param node       The node to add.
      * @param placeFront If true, the render node will be placed in front of the content node,
      *                   otherwise behind the content node.
-     * @hide
      */
+    @Hide
     public void addRenderNode(RenderNode node, boolean placeFront) {
         nAddRenderNode(mNativeProxy, node.mNativeRenderNode, placeFront);
     }
@@ -982,8 +1025,8 @@ public class HardwareRenderer {
      * Only especially added render nodes can be removed.
      *
      * @param node The node which was added via addRenderNode which should get removed again.
-     * @hide
      */
+    @Hide
     public void removeRenderNode(RenderNode node) {
         nRemoveRenderNode(mNativeProxy, node.mNativeRenderNode);
     }
@@ -993,8 +1036,8 @@ public class HardwareRenderer {
      * nodes will get drawn and the content remains untouched.
      *
      * @param node The node to be drawn.
-     * @hide
      */
+    @Hide
     public void drawRenderNode(RenderNode node) {
         nDrawRenderNode(mNativeProxy, node.mNativeRenderNode);
     }
@@ -1005,22 +1048,18 @@ public class HardwareRenderer {
      * to trigger live updates of the renderer based on properties.
      *
      * @return True if a property has changed.
-     * @hide
      */
+    @Hide
     public boolean loadSystemProperties() {
         return nLoadSystemProperties(mNativeProxy);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static void dumpGlobalProfileInfo(FileDescriptor fd, @DumpFlags int dumpFlags) {
         nDumpGlobalProfileInfo(fd, dumpFlags);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void dumpProfileInfo(FileDescriptor fd, @DumpFlags int dumpFlags) {
         nDumpProfileInfo(mNativeProxy, fd, dumpFlags);
     }
@@ -1034,21 +1073,21 @@ public class HardwareRenderer {
      * @param top    The top side of the protected bounds.
      * @param right  The right side of the protected bounds.
      * @param bottom The bottom side of the protected bounds.
-     * @hide
      */
+    @Hide
     public void setContentDrawBounds(int left, int top, int right, int bottom) {
         nSetContentDrawBounds(mNativeProxy, left, top, right, bottom);
     }
 
     /**
      * Force the new frame to draw, ensuring the UI draw request will attempt a draw this vsync.
-     * @hide
      */
+    @Hide
     public void forceDrawNextFrame() {
         nForceDrawNextFrame(mNativeProxy);
     }
 
-    /** @hide */
+    @Hide
     public void setPictureCaptureCallback(@Nullable PictureCapturedCallback callback) {
         nSetPictureCaptureCallback(mNativeProxy, callback);
     }
@@ -1061,9 +1100,8 @@ public class HardwareRenderer {
 
    /**
      * Interface used to receive callbacks when Webview requests a surface control.
-     *
-     * @hide
      */
+   @Hide
     public interface PrepareSurfaceControlForWebviewCallback {
         /**
          * Invoked when Webview calls to get a surface control.
@@ -1074,9 +1112,8 @@ public class HardwareRenderer {
 
     /**
      * Interface used to receive callbacks when a transaction needs to be merged.
-     *
-     * @hide
      */
+    @Hide
     public interface ASurfaceTransactionCallback {
         /**
          * Invoked during a frame drawing.
@@ -1091,9 +1128,8 @@ public class HardwareRenderer {
 
     /**
      * Interface used to receive callbacks when a frame is being drawn.
-     *
-     * @hide
      */
+    @Hide
     public interface FrameDrawingCallback {
         /**
          * Invoked during a frame drawing.
@@ -1119,9 +1155,8 @@ public class HardwareRenderer {
 
     /**
      * Interface used to be notified when a frame has finished rendering
-     *
-     * @hide
      */
+    @Hide
     public interface FrameCommitCallback {
         /**
          * Invoked after a new frame was drawn
@@ -1135,9 +1170,8 @@ public class HardwareRenderer {
      * Interface used to be notified when RenderThread has finished an attempt to draw. This doesn't
      * mean a new frame has drawn, specifically if there's nothing new to draw, but only that
      * RenderThread had a chance to draw a frame.
-     *
-     * @hide
      */
+    @Hide
     public interface FrameCompleteCallback {
         /**
          * Invoked after a frame draw was attempted.
@@ -1147,10 +1181,11 @@ public class HardwareRenderer {
 
     /**
      * Interface for listening to picture captures
-     * @hide
      */
+    @Hide
     public interface PictureCapturedCallback {
-        /** @hide */
+
+        @Hide
         void onPictureCaptured(Picture picture);
     }
 
@@ -1176,18 +1211,16 @@ public class HardwareRenderer {
 
     /**
      * Notifies the hardware renderer about pending choreographer callbacks.
-     *
-     * @hide
      */
-    public void notifyCallbackPending() {
-        nNotifyCallbackPending(mNativeProxy);
+    @Hide
+    public void notifyCallbackPending(@CpuLoadResetReason int reason) {
+        nNotifyCallbackPending(mNativeProxy, reason);
     }
 
     /**
      * Notifies the hardware renderer about upcoming expensive frames.
-     *
-     * @hide
      */
+    @Hide
     public void notifyExpensiveFrame() {
         nNotifyExpensiveFrame(mNativeProxy);
     }
@@ -1195,9 +1228,8 @@ public class HardwareRenderer {
     /**
      * Notifies the hardware renderer from the UI thread about upcoming expensive frames with
      * rate limiting control.
-     *
-     * @hide
      */
+    @Hide
     public int notifyExpensiveFrameWithRateLimit(String reason) {
         return mNotifyExpensiveFrameRateLimiter.notifyIfAllow(reason);
     }
@@ -1205,9 +1237,8 @@ public class HardwareRenderer {
     /**
      * Notifies the HardwareRenderer that upcoming frames need to increase the
      * GPU work load for speedup the rendering.
-     *
-     * @hide
      */
+    @Hide
     public int notifyRendererForGpuLoadUp(String reason) {
         return mNotifyGpuLoadUpRateLimiter.notifyIfAllow(reason);
     }
@@ -1223,10 +1254,10 @@ public class HardwareRenderer {
      * RenderThread or the RenderThread worker pool, as otherwise we can't guarantee which
      * frame we are syncing with. An exception is applyTransactionInOrder which can be invoked
      * from any thread while maintaining correctness.
-     *
-     * @hide
      */
+    @Hide
     public class SyncInterface {
+
         /**
          * Send a callback that accepts a transaction to BBQ. BBQ will acquire buffers into the a
          * transaction it created and will eventually send the transaction into the callback
@@ -1237,8 +1268,8 @@ public class HardwareRenderer {
          *                            callback will be cleared once a single buffer has been
          *                            acquired. If false, continue to acquire all buffers into the
          *                            transaction until stopContinuousSyncTransaction is called.
-         * @hide
          */
+        @Hide
         public static boolean syncNextTransaction(HardwareRenderer r, boolean acquireSingleBuffer,
                 @NonNull Consumer<SurfaceControl.Transaction> callback) {
             return nSyncNextTransaction(r.mNativeProxy, callback, acquireSingleBuffer);
@@ -1250,8 +1281,8 @@ public class HardwareRenderer {
          * when it is ready.
          * @param callback The callback invoked when the buffer has been added to the transaction. The
          *                 callback will contain the transaction with the buffer.
-         * @hide
          */
+        @Hide
         public static boolean syncNextTransaction(HardwareRenderer r, @NonNull Consumer<SurfaceControl.Transaction> callback) {
             return syncNextTransaction(r, true /* acquireSingleBuffer */, callback);
         }
@@ -1262,8 +1293,8 @@ public class HardwareRenderer {
          * if the specified frameNumber is never drawn.
          *
          * @param frameNumber The frameNumber used to determine which transactions to apply.
-         * @hide
          */
+        @Hide
         public static void applyPendingTransactions(HardwareRenderer r, long frameNumber) {
             nApplyPendingTransactions(r.mNativeProxy, frameNumber);
         }
@@ -1272,8 +1303,8 @@ public class HardwareRenderer {
          * Merge the transaction passed in to the next transaction in BlastBufferQueue. The next
          * transaction will be applied or merged when the next frame with specified frame number
          * is available.
-         * @hide
          */
+        @Hide
         public static void mergeWithNextTransaction(HardwareRenderer r, SurfaceControl.Transaction t, long frameNumber) {
             nMergeWithNextTransaction(r.mNativeProxy, t.mNativeObject, frameNumber);
         }
@@ -1282,9 +1313,8 @@ public class HardwareRenderer {
          * Applies the given transaction with the Transaction queues of the HardwareRenderer
          * meaning the Transaction will be applied after any work already submitted by the
          * HardwareRenderer.
-         *
-         * @hide
          */
+        @Hide
         public static void applyTransactionInOrder(HardwareRenderer r, SurfaceControl.Transaction t) {
             nMergeWithNextTransaction(r.mNativeProxy, t.mNativeObject, 0);
         }
@@ -1292,8 +1322,8 @@ public class HardwareRenderer {
         /**
          * Clear the sync transaction. The callback will not be invoked when the next frame is
          * acquired.
-         * @hide
          */
+        @Hide
         public static void clearSyncTransaction(HardwareRenderer r) {
             nClearSyncTransaction(r.mNativeProxy);
         }
@@ -1306,8 +1336,8 @@ public class HardwareRenderer {
          * @param frameNumber The frameNumber used to determine which transactions to apply.
          * @return a Transaction that contains the merge of all the transactions that were sent to
          *         mergeWithNextTransaction
-         * @hide
          */
+        @Hide
         public static SurfaceControl.Transaction gatherPendingTransactions(HardwareRenderer r,
                 long frameNumber) {
             return nGatherPendingTransactions(r.mNativeProxy, frameNumber);
@@ -1317,18 +1347,16 @@ public class HardwareRenderer {
     /**
      * Update the size of the rendering surface. At the moment only used
      * for out-of-process-rendering
-     *
-     * @hide
      */
+    @Hide
     public void updateRenderTargetSize(long width, long height) {
         nUpdateRenderTargetSize(mNativeProxy, width, height);
     }
 
     /**
      * b/68769804, b/66945974: For low FPS experiments.
-     *
-     * @hide
      */
+    @Hide
     @RavenwoodIgnore
     public static void setFPSDivisor(int divisor) {
         nSetRtAnimationsEnabled(divisor <= 1);
@@ -1339,8 +1367,8 @@ public class HardwareRenderer {
      * called before any OpenGL context is created.
      *
      * @param priority The priority to use. Must be one of EGL_CONTEXT_PRIORITY_* values.
-     * @hide
      */
+    @Hide
     public static void setContextPriority(int priority) {
         nSetContextPriority(priority);
     }
@@ -1348,18 +1376,16 @@ public class HardwareRenderer {
     /**
      * Sets whether or not high contrast text rendering is enabled. The setting is global
      * but only affects content rendered after the change is made.
-     *
-     * @hide
      */
+    @Hide
     public static void setHighContrastText(boolean highContrastText) {
         nSetHighContrastText(highContrastText);
     }
 
     /**
      * If set RenderThread will avoid doing any IPC using instead a fake vsync & DisplayInfo source
-     *
-     * @hide
      */
+    @Hide
     public static void setIsolatedProcess(boolean isIsolated) {
         nSetIsolatedProcess(isIsolated);
         ProcessInitializer.sInstance.setIsolated(isIsolated);
@@ -1367,9 +1393,8 @@ public class HardwareRenderer {
 
     /**
      * Sends device configuration changes to the render thread, for rendering profiling views.
-     *
-     * @hide
      */
+    @Hide
     public static void sendDeviceConfigurationForDebugging(Configuration config) {
         if (config.densityDpi != Configuration.DENSITY_DPI_UNDEFINED
                 && config.densityDpi != sDensityDpi) {
@@ -1380,14 +1405,13 @@ public class HardwareRenderer {
 
     /**
      * If set extra graphics debugging abilities will be enabled such as dumping skp
-     *
-     * @hide
      */
+    @Hide
     public static void setDebuggingEnabled(boolean enable) {
         nSetDebuggingEnabled(enable);
     }
 
-    /** @hide */
+    @Hide
     public abstract static class CopyRequest {
         protected Bitmap mDestinationBitmap;
         final Rect mSrcRect;
@@ -1416,7 +1440,7 @@ public class HardwareRenderer {
         public abstract void onCopyFinished(int result);
     }
 
-    /** @hide */
+    @Hide
     public static void copySurfaceInto(Surface surface, CopyRequest copyRequest) {
         final Rect srcRect = copyRequest.mSrcRect;
         nCopySurfaceInto(surface, srcRect.left, srcRect.top, srcRect.right, srcRect.bottom,
@@ -1427,9 +1451,8 @@ public class HardwareRenderer {
      * Creates a {@link android.graphics.Bitmap.Config#HARDWARE} bitmap from the given
      * RenderNode. Note that the RenderNode should be created as a root node (so x/y of 0,0), and
      * not the RenderNode from a View.
-     *
-     * @hide
-     **/
+     */
+    @Hide
     public static Bitmap createHardwareBitmap(RenderNode node, int width, int height) {
         return nCreateHardwareBitmap(node.mNativeRenderNode, width, height);
     }
@@ -1441,8 +1464,8 @@ public class HardwareRenderer {
      *
      * @param level Hint about the amount of memory that should be trimmed,
      *              see {@link android.content.ComponentCallbacks}
-     * @hide
      */
+    @Hide
     public static void trimMemory(int level) {
         nTrimMemory(level);
     }
@@ -1454,14 +1477,13 @@ public class HardwareRenderer {
      *
      * @param level Hint about which caches to trim. See {@link #CACHE_TRIM_ALL},
      *              {@link #CACHE_TRIM_FONT}, {@link #CACHE_TRIM_RESOURCES}
-     *
-     * @hide
      */
+    @Hide
     public static void trimCaches(@CacheTrimLevel int level) {
         nTrimCaches(level);
     }
 
-    /** @hide */
+    @Hide
     public static void overrideProperty(@NonNull String name, @NonNull String value) {
         if (name == null || value == null) {
             throw new IllegalArgumentException("name and value must be non-null");
@@ -1474,8 +1496,8 @@ public class HardwareRenderer {
      * resources.
      *
      * @param cacheDir A directory the current process can write to
-     * @hide
      */
+    @Hide
     public static void setupDiskCache(File cacheDir) {
         setupPersistentGraphicsCache(
             new File(cacheDir, CACHE_PATH_OPENGL_SHADERS).getAbsolutePath(),
@@ -1483,7 +1505,7 @@ public class HardwareRenderer {
             new File(cacheDir, CACHE_PATH_SKIA_PIPELINES).getAbsolutePath());
     }
 
-    /** @hide */
+    @Hide
     public static void setPackageName(String packageName) {
         ProcessInitializer.sInstance.setPackageName(packageName);
     }
@@ -1492,9 +1514,8 @@ public class HardwareRenderer {
      * Gets a context for process initialization
      *
      * TODO: Remove this once there is a static method for retrieving an application's context.
-     *
-     * @hide
      */
+    @Hide
     public static void setContextForInit(Context context) {
         ProcessInitializer.sInstance.setContext(context);
     }
@@ -1502,9 +1523,8 @@ public class HardwareRenderer {
     /**
      * Sets whether or not the current process is a system or persistent process. Used to influence
      * the chosen memory usage policy.
-     *
-     * @hide
-     **/
+     */
+    @Hide
     public static void setIsSystemOrPersistent() {
         nSetIsSystemOrPersistent(true);
     }
@@ -1549,9 +1569,8 @@ public class HardwareRenderer {
     /**
      * Disable RenderThread animations that schedule draws directly from RenderThread. This is used
      * when we don't want to de-schedule draw requests that come from the UI thread.
-     *
-     * @hide
      */
+    @Hide
     public static void setRtAnimationsEnabled(boolean enabled) {
         nSetRtAnimationsEnabled(enabled);
     }
@@ -1560,9 +1579,8 @@ public class HardwareRenderer {
      * Disable renderThread animations drawn directly from the same window as the renderThread plan.
      * This option is used when we do not want to de-schedule draw requests from the UI thread
      * and do not want to disable the RenderThread animation of other windows in the same process.
-     *
-     * @hide
      */
+    @Hide
     public void setRtAnimationsEnabledForWindow(boolean enabled) {
         nSetRtAnimationsEnabledForContext(mNativeProxy, enabled);
     }
@@ -1750,9 +1768,7 @@ public class HardwareRenderer {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static native void disableVsync();
 
     /**
@@ -1765,8 +1781,8 @@ public class HardwareRenderer {
      * Should only be called after GraphicsEnvironment.chooseDriver().
      *
      * @return the tid of the RenderThread.
-     * @hide
      */
+    @Hide
     public static native int preload();
 
     /**
@@ -1777,16 +1793,14 @@ public class HardwareRenderer {
      * allocation due to just initializing the allocator.
      *
      * Should only be called when a buffer is expected to be used.
-     * @hide
      */
+    @Hide
     public static native void preInitBufferAllocator();
 
-    /**
-     * @hide
-     */
+    @Hide
     protected static native boolean isWebViewOverlaysEnabled();
 
-    /** @hide */
+    @Hide
     protected static native void setupPersistentGraphicsCache(
             String openglShaderCachePath, String skiaShaderCachePath, String skiaPipelineCachePath);
 
@@ -1795,6 +1809,10 @@ public class HardwareRenderer {
     private static native void nSetProcessStatsBuffer(int fd);
 
     private static native int nGetRenderThreadTid(long nativeProxy);
+
+    private static native void nEnableOopr();
+
+    private static native boolean nIsOoprEnabled();
 
     private static native long nCreateRootRenderNode();
 
@@ -1875,7 +1893,11 @@ public class HardwareRenderer {
 
     private static native void nStopDrawing(long nativeProxy);
 
-    private static native void nNotifyFramePending(long nativeProxy);
+    private static native void nNotifyFramePending(long nativeProxy, int reason);
+
+    private static native void nNotifyNoFrame(long nativeProxy);
+
+    private static native void nNotifyFrameVsyncId(long nativeProxy, long vsyncId);
 
     private static native void nDumpProfileInfo(long nativeProxy, FileDescriptor fd,
             @DumpFlags int dumpFlags);
@@ -1950,7 +1972,7 @@ public class HardwareRenderer {
     private static native void nSetRtAnimationsEnabledForContext(long nativeProxy,
             boolean rtAnimationsEnabled);
 
-    private static native void nNotifyCallbackPending(long nativeProxy);
+    private static native void nNotifyCallbackPending(long nativeProxy, int reason);
 
     private static native void nNotifyExpensiveFrame(long nativeProxy);
 

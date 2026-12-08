@@ -40,9 +40,6 @@ import android.util.Log;
 import android.util.Slog;
 import android.window.TaskSnapshot;
 
-/**
- * @hide
- */
 @SystemApi
 public abstract class ContentSuggestionsService extends Service {
 
@@ -127,7 +124,6 @@ public abstract class ContentSuggestionsService extends Service {
         mHandler = new Handler(Looper.getMainLooper(), null, true);
     }
 
-    /** @hide */
     @Override
     public final IBinder onBind(Intent intent) {
         if (SERVICE_INTERFACE.equals(intent.getAction())) {

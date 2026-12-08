@@ -17,9 +17,7 @@
 package com.android.systemui.inputmethod.ui.binder
 
 import android.hardware.display.displayManager
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.view.Display
-import android.view.inputmethod.Flags.FLAG_IME_SWITCHER_MENU_SYSTEMUI
 import android.view.inputmethod.InputMethodManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -42,7 +40,6 @@ import org.mockito.kotlin.whenever
 
 /** Tests for [ImeSwitcherMenuBinder]. */
 @SmallTest
-@RequiresFlagsEnabled(FLAG_IME_SWITCHER_MENU_SYSTEMUI)
 @RunWith(AndroidJUnit4::class)
 class ImeSwitcherMenuBinderTest : SysuiTestCase() {
 
@@ -51,7 +48,7 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
     private val kosmos =
         testKosmos().apply {
             whenever(displayManager.getDisplay(any())).thenReturn(mockDisplay)
-            whenever(imeSwitcherMenuUiFactory.create(any(), any(), any())).thenReturn(mockUi)
+            whenever(imeSwitcherMenuUiFactory.create(any(), any(), any(), any())).thenReturn(mockUi)
         }
     private val repository
         get() = kosmos.imeSwitcherMenuRepository.fake
@@ -68,7 +65,7 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
             val model = createModel()
 
             repository.setModel(userId, model)
-            verify(imeSwitcherMenuUiFactory).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory).create(any(), any(), any(), any())
             verify(mockUi).show()
         }
 
@@ -81,7 +78,7 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
             val model = createModel()
 
             repository.setModel(userId, model)
-            verify(imeSwitcherMenuUiFactory).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory).create(any(), any(), any(), any())
             verify(mockUi).show()
 
             repository.setModel(userId, model = null)
@@ -100,25 +97,25 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
             val secondModel = createModel(selectedImeId = "secondId")
 
             repository.setModel(firstUser, firstModel)
-            verify(imeSwitcherMenuUiFactory, times(1)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(1)).create(any(), any(), any(), any())
             verify(mockUi, times(1)).show()
 
             repository.setModel(secondUser, secondModel)
-            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any(), any())
             verify(mockUi, times(2)).show()
             // No dismiss calls.
             verify(mockUi, never()).dismiss()
 
             repository.setModel(firstUser, model = null)
             // No new create calls.
-            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any(), any())
             // No new show calls.
             verify(mockUi, times(2)).show()
             verify(mockUi, times(1)).dismiss()
 
             repository.setModel(secondUser, model = null)
             // No new create calls.
-            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any(), any())
             // No new show calls.
             verify(mockUi, times(2)).show()
             verify(mockUi, times(2)).dismiss()
@@ -137,12 +134,12 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
             val otherModel = createModel(selectedImeId = "otherId")
 
             repository.setModel(userId, model)
-            verify(imeSwitcherMenuUiFactory).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory).create(any(), any(), any(), any())
             verify(mockUi, times(1)).show()
 
             repository.setModel(userId, otherModel)
             // Just one call from the first show.
-            verify(imeSwitcherMenuUiFactory, times(1)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(1)).create(any(), any(), any(), any())
             // Shown again.
             verify(mockUi, times(2)).show()
         }
@@ -160,24 +157,52 @@ class ImeSwitcherMenuBinderTest : SysuiTestCase() {
             val otherModel = createModel(displayId = 3)
 
             repository.setModel(userId, model)
-            verify(imeSwitcherMenuUiFactory).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory).create(any(), any(), any(), any())
             verify(mockUi, times(1)).show()
 
             repository.setModel(userId, otherModel)
             // Created again for new display.
-            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any())
+            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any(), any())
             // Shown again.
             verify(mockUi, times(2)).show()
         }
 
-    private fun createModel(selectedImeId: String? = "id", displayId: Int = 0) =
+    /**
+     * Verifies that when a model changes for the same user but with a different entry point, the UI
+     * is re-created.
+     */
+    @Test
+    fun onModelChange_sameUserDifferentEntryPoint_recreatesUi() =
+        kosmos.runTest {
+            underTest.start()
+            val userId = 10
+            val model = createModel(entryPoint = InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT)
+            val otherModel =
+                createModel(entryPoint = InputMethodManager.IM_PICKER_ENTRY_POINT_STATUS_BAR_CHIP)
+
+            repository.setModel(userId, model)
+            verify(imeSwitcherMenuUiFactory).create(any(), any(), any(), any())
+            verify(mockUi, times(1)).show()
+
+            repository.setModel(userId, otherModel)
+            // Created again for new entry point.
+            verify(imeSwitcherMenuUiFactory, times(2)).create(any(), any(), any(), any())
+            // Shown again.
+            verify(mockUi, times(2)).show()
+        }
+
+    private fun createModel(
+        selectedImeId: String? = "id",
+        displayId: Int = 0,
+        entryPoint: Int = InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT,
+    ) =
         ImeSwitcherMenuModel(
             items = emptyList(),
             selectedImeId,
             selectedSubtypeIndex = 0,
             selectedImeSettingsIntent = null,
             isScreenLocked = false,
-            entryPoint = InputMethodManager.IM_PICKER_ENTRY_POINT_DEFAULT,
+            entryPoint,
             displayId,
         )
 }

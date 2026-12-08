@@ -19,10 +19,8 @@ package android.content;
 import static android.content.ContentProvider.maybeAddUserId;
 import static android.content.flags.Flags.FLAG_STOP_VOICE_COMMAND;
 import static android.os.Flags.FLAG_ALLOW_PRIVATE_PROFILE;
-import static android.security.Flags.FLAG_PREVENT_INTENT_REDIRECT;
-import static android.security.Flags.preventIntentRedirect;
 import static android.timezone.flags.Flags.FLAG_ENABLE_HOME_TIME_ZONE_API;
-import static android.timezone.flags.Flags.FLAG_ENABLE_TIME_ZONE_OFFSET_CHANGE_BROADCAST;
+import static android.timezone.flags.Flags.FLAG_ENABLE_HOME_TIME_ZONE_USAGE;
 
 import static com.android.internal.util.FrameworkStatsLog.IMPLICIT_URI_GRANT_EVENT_REPORTED;
 import static com.android.internal.util.FrameworkStatsLog.IMPLICIT_URI_GRANT_EVENT_REPORTED__ACCESS_TYPE__READ;
@@ -38,9 +36,11 @@ import android.accessibilityservice.AccessibilityService;
 import android.annotation.AnyRes;
 import android.annotation.BroadcastBehavior;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
@@ -53,7 +53,10 @@ import android.app.Activity;
 import android.app.ActivityThread;
 import android.app.AppGlobals;
 import android.app.StatusBarManager;
+import android.app.compat.CompatChanges;
 import android.bluetooth.BluetoothDevice;
+import android.compat.annotation.ChangeId;
+import android.compat.annotation.EnabledAfter;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
@@ -800,11 +803,45 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Activity Action: Confirm an action with the system's wellbeing app using a speedbump.
-     *
-     * @hide
      */
+    @SystemApi
+    @FlaggedApi(com.android.window.flags.Flags.FLAG_WELLBEING_CONFIRM_WITH_SPEEDBUMP_INTENT)
+    @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_WELLBEING_CONFIRM_WITH_SPEEDBUMP =
             "android.intent.action.WELLBEING_CONFIRM_WITH_SPEEDBUMP";
+
+    /** The name of an extra used to indicate the source of the activity start. */
+    @Hide
+    public static final String EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE =
+            "android.intent.extra.WELLBEING_START_SOURCE";
+
+    /**
+     * Used as an int value for {@link
+     * android.content.Intent#EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE} to represent that the
+     * activity start is from an unknown source.
+     */
+    @Hide public static final int EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE_UNKNOWN = -1;
+
+    /**
+     * Used as an int value for {@link
+     * android.content.Intent#EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE} to represent that the
+     * activity start is from the launcher.
+     */
+    @Hide public static final int EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE_LAUNCHER = 0;
+
+    /**
+     * Used as an int value for {@link
+     * android.content.Intent#EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE} to represent that the
+     * activity start is from a notification.
+     */
+    @Hide public static final int EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE_NOTIFICATION = 1;
+
+    /**
+     * Used as an int value for {@link
+     * android.content.Intent#EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE} to represent that the
+     * activity start is from the lock screen.
+     */
+    @Hide public static final int EXTRA_WELLBEING_SPEEDBUMP_ACTIVITY_START_SOURCE_LOCK_SCREEN = 2;
 
     /**
      * Activity Action: Creates a reminder.
@@ -904,15 +941,13 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p>Input: Nothing.</p>
      * <p>Output: Nothing </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.SERVICE_ACTION)
     public static final String ACTION_ACTIVITY_RECOGNIZER =
             "android.intent.action.ACTIVITY_RECOGNIZER";
 
-    /** @hide */
+    @Hide
     public static void maybeMarkAsMissingCreatorToken(Object object) {
         if (object instanceof Intent intent) {
             maybeMarkAsMissingCreatorTokenInternal(intent);
@@ -937,7 +972,7 @@ public class Intent implements Parcelable, Cloneable {
         boolean isForeign = (intent.mLocalFlags & LOCAL_FLAG_FROM_PARCEL) != 0;
         boolean isWithoutTrustedCreatorToken =
                 (intent.mLocalFlags & Intent.LOCAL_FLAG_TRUSTED_CREATOR_TOKEN_PRESENT) == 0;
-        if (isForeign && isWithoutTrustedCreatorToken && preventIntentRedirect()) {
+        if (isForeign && isWithoutTrustedCreatorToken) {
             intent.addExtendedFlags(EXTENDED_FLAG_MISSING_CREATOR_OR_INVALID_TOKEN);
         }
     }
@@ -1241,6 +1276,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_CALL = "android.intent.action.CALL";
+
     /**
      * Activity Action: Perform a call to an emergency number specified by the
      * data.
@@ -1253,11 +1289,11 @@ public class Intent implements Parcelable, Cloneable {
      * extra (if specified) and may be placed on another {@link PhoneAccount} with the
      * {@link PhoneAccount#CAPABILITY_PLACE_EMERGENCY_CALLS} capability, depending on external
      * factors, such as network conditions and Modem/SIM status.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_CALL_EMERGENCY = "android.intent.action.CALL_EMERGENCY";
+
     /**
      * Activity Action: Dial a emergency number specified by the data.  This shows a
      * UI with the number being dialed, allowing the user to explicitly
@@ -1265,18 +1301,17 @@ public class Intent implements Parcelable, Cloneable {
      * <p>Input: If nothing, an empty emergency dialer is started; else {@link #getData}
      * is a tel: URI of an explicit emergency phone number.
      * <p>Output: nothing.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_DIAL_EMERGENCY = "android.intent.action.DIAL_EMERGENCY";
+
     /**
      * Activity action: Perform a call to any number (emergency or not)
      * specified by the data.
      * <p>Input: {@link #getData} is URI of a phone number to be dialed or a
      * tel: URI of an explicit phone number.
      * <p>Output: nothing.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -1490,7 +1525,6 @@ public class Intent implements Parcelable, Cloneable {
      * additional optional contextual information about where the user was when they
      * requested the voice assist.
      * Output: nothing.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -1537,7 +1571,6 @@ public class Intent implements Parcelable, Cloneable {
      * that should be used to invoke the assist. If not set, invoke the assist on the default
      * display is suggested.
      */
-    @FlaggedApi(com.android.window.flags.Flags.FLAG_ASSIST_DISPLAY_ID_PUBLIC)
     public static final String EXTRA_ASSIST_DISPLAY_ID =
             "android.intent.extra.ASSIST_DISPLAY_ID";
 
@@ -1711,7 +1744,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * This will be sent directly to the registered receiver with the
      * android.permission.APPROVE_INCIDENT_REPORTS permission.
-     * @hide
      */
     @SystemApi
     public static final String ACTION_PENDING_INCIDENT_REPORTS_CHANGED =
@@ -1728,8 +1760,6 @@ public class Intent implements Parcelable, Cloneable {
      * {@link IncidentManager#getIncidentReportList IncidentManager.getIncidentReportList(String)}
      * and then when the reports have been successfully uploaded, call
      * {@link IncidentManager#deleteIncidentReport IncidentManager.deleteIncidentReport(Uri)}.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_INCIDENT_REPORT_READY =
@@ -1750,9 +1780,8 @@ public class Intent implements Parcelable, Cloneable {
      * <p>Output: Nothing.
      * @deprecated As of {@link android.os.Build.VERSION_CODES#M}, setup wizard can be identified
      * using {@link #ACTION_MAIN} and {@link #CATEGORY_SETUP_WIZARD}
-     * @hide
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String ACTION_DEVICE_INITIALIZATION_WIZARD =
@@ -1767,7 +1796,6 @@ public class Intent implements Parcelable, Cloneable {
      * same value.
      * <p>Input: Nothing.
      * <p>Output: Nothing.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -1777,8 +1805,8 @@ public class Intent implements Parcelable, Cloneable {
      * Activity Action: Start the Keyboard Shortcuts Helper screen.
      * <p>Input: Nothing.
      * <p>Output: Nothing.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_SHOW_KEYBOARD_SHORTCUTS =
             "com.android.intent.action.SHOW_KEYBOARD_SHORTCUTS";
@@ -1787,8 +1815,8 @@ public class Intent implements Parcelable, Cloneable {
      * Activity Action: Dismiss the Keyboard Shortcuts Helper screen.
      * <p>Input: Nothing.
      * <p>Output: Nothing.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_DISMISS_KEYBOARD_SHORTCUTS =
             "com.android.intent.action.DISMISS_KEYBOARD_SHORTCUTS";
@@ -1851,8 +1879,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -1865,8 +1891,6 @@ public class Intent implements Parcelable, Cloneable {
      * The system will have a persistent connection to this service.
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.SERVICE_ACTION)
@@ -1879,8 +1903,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -1948,7 +1970,6 @@ public class Intent implements Parcelable, Cloneable {
      * {@link #ACTION_VIEW} to indicate the uid of the package that initiated the install
      * Currently only a system app that hosts the provider authority "downloads" or holds the
      * permission {@link android.Manifest.permission#MANAGE_DOCUMENTS} can use this.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_ORIGINATING_UID
@@ -1978,7 +1999,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Package manager install result code.
-     * @hide because result codes are not yet ready to be exposed.
      */
     @SystemApi
     public static final String EXTRA_INSTALL_RESULT = "android.intent.extra.INSTALL_RESULT";
@@ -2005,7 +2025,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Specify whether the package should be uninstalled for all users.
-     * @hide because these should not be part of normal application flow.
      */
     @SystemApi
     public static final String EXTRA_UNINSTALL_ALL_USERS
@@ -2016,8 +2035,6 @@ public class Intent implements Parcelable, Cloneable {
      * platform that was setup.
      *
      * @see #ACTION_UPGRADE_SETUP
-     *
-     * @hide
      */
     @SystemApi
     public static final String METADATA_SETUP_VERSION = "android.SETUP_VERSION";
@@ -2033,8 +2050,6 @@ public class Intent implements Parcelable, Cloneable {
      * </p>
      *
      * @see #EXTRA_PACKAGE_NAME
-     *
-     * @hide
      * @deprecated Use {@link android.provider.Settings#ACTION_APP_PERMISSIONS_SETTINGS}
      * instead.
      */
@@ -2070,8 +2085,6 @@ public class Intent implements Parcelable, Cloneable {
      * @see #EXTRA_PERMISSION_NAME
      * @see #EXTRA_PERMISSION_GROUP_NAME
      * @see #EXTRA_USER
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
@@ -2087,8 +2100,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Output: Nothing.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2157,8 +2168,6 @@ public class Intent implements Parcelable, Cloneable {
      * @see #EXTRA_INTENT
      * @see #EXTRA_REMOTE_CALLBACK
      * @see #EXTRA_RESULT_NEEDED
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2233,8 +2242,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Output: Nothing.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2251,8 +2258,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Output: Nothing.
      * </p>
-     *
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.MANAGE_ROLE_HOLDERS)
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2267,8 +2272,6 @@ public class Intent implements Parcelable, Cloneable {
      * </p>
      *
      * @see android.app.role.RoleManager
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_ROLE_NAME = "android.intent.extra.ROLE_NAME";
@@ -2281,8 +2284,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Output: Nothing.
      * </p>
-     *
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.MANAGE_ROLE_HOLDERS)
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2295,8 +2296,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Type: IRemoteCallback
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_REMOTE_CALLBACK = "android.intent.extra.REMOTE_CALLBACK";
@@ -2354,8 +2353,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Type: boolean
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_RESULT_NEEDED = "android.intent.extra.RESULT_NEEDED";
@@ -2384,8 +2381,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * @see #EXTRA_PERMISSION_NAME
      * @see #EXTRA_PERMISSION_GROUP_NAME
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -2397,8 +2392,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Type: String
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_PERMISSION_NAME = "android.intent.extra.PERMISSION_NAME";
@@ -2447,8 +2440,6 @@ public class Intent implements Parcelable, Cloneable {
      * @see #EXTRA_PERMISSION_NAME
      * @see #EXTRA_PERMISSION_GROUP_NAME
      * @see #EXTRA_DURATION_MILLIS
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
@@ -2470,8 +2461,6 @@ public class Intent implements Parcelable, Cloneable {
      * </p>
      *
      * @see #EXTRA_PERMISSION_GROUP_NAME
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
@@ -2493,8 +2482,6 @@ public class Intent implements Parcelable, Cloneable {
      * </p>
      *
      * @see #EXTRA_DURATION_MILLIS
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
@@ -2510,8 +2497,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>
      * Output: Nothing.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.REVIEW_ACCESSIBILITY_SERVICES)
@@ -2551,8 +2536,6 @@ public class Intent implements Parcelable, Cloneable {
      * @see #EXTRA_START_TIME
      * @see #EXTRA_END_TIME
      * @see #EXTRA_SHOWING_ATTRIBUTION
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.START_VIEW_PERMISSION_USAGE)
@@ -2576,7 +2559,6 @@ public class Intent implements Parcelable, Cloneable {
      * android:name=app_features_preference_summary and android:resource=@string/<string name> will
      * be used to add a summary line for the "All Services" preference in settings.
      * </p>
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.START_VIEW_APP_FEATURES)
@@ -2607,8 +2589,6 @@ public class Intent implements Parcelable, Cloneable {
      * This intent action requires the {@link android.Manifest.permission#GRANT_RUNTIME_PERMISSIONS}
      * permission.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
@@ -2743,7 +2723,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent by the system.
      */
-    @FlaggedApi(FLAG_ENABLE_TIME_ZONE_OFFSET_CHANGE_BROADCAST)
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @BroadcastBehavior(includeBackground = true, protectedBroadcast = true)
     public static final String ACTION_TIMEZONE_OFFSET_CHANGED =
@@ -2758,19 +2737,43 @@ public class Intent implements Parcelable, Cloneable {
      * </ul>
      *
      * <p class="note">This is a protected intent that can only be sent by the system.
+     * <p class="note">This requires the
+     * {@link android.Manifest.permission#READ_HOME_TIME_ZONE} permission.
      */
     @FlaggedApi(FLAG_ENABLE_HOME_TIME_ZONE_API)
+    @RequiresPermission(android.Manifest.permission.READ_HOME_TIME_ZONE)
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @BroadcastBehavior(includeBackground = true, protectedBroadcast = true)
     public static final String ACTION_HOME_TIME_ZONE_CHANGED =
             "android.intent.action.HOME_TIME_ZONE_CHANGED";
 
     /**
+     * Broadcast Action: Indicates that the user's home time zone offset has changed without the
+     * time zone having changed. This happens for example during seasonal clock changes, or when a
+     * region changes offset.
+     *
+     * <ul>
+     *   <li>{@link #EXTRA_OLD_TIMEZONE_OFFSET} - The old time zone offset in seconds.
+     *   <li>{@link #EXTRA_NEW_TIMEZONE_OFFSET} - The new time zone offset in seconds.
+     * </ul>
+     *
+     * <p class="note">This is a protected intent that can only be sent by the system.
+     * <p class="note">This requires the
+     * {@link android.Manifest.permission#READ_HOME_TIME_ZONE} permission.
+     */
+    @FlaggedApi(FLAG_ENABLE_HOME_TIME_ZONE_USAGE)
+    @RequiresPermission(android.Manifest.permission.READ_HOME_TIME_ZONE)
+    @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
+    @BroadcastBehavior(includeBackground = true, protectedBroadcast = true)
+    public static final String ACTION_HOME_TIME_ZONE_OFFSET_CHANGED =
+            "android.intent.action.HOME_TIME_ZONE_OFFSET_CHANGED";
+
+    /**
      * Alarm Changed Action: This is broadcast when the AlarmClock
      * application's alarm is set or unset.  It is used by the
      * AlarmClock application and the StatusBar service.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final String ACTION_ALARM_CHANGED = "android.intent.action.ALARM_CHANGED";
@@ -2931,6 +2934,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PACKAGE_REMOVED = "android.intent.action.PACKAGE_REMOVED";
+
     /**
      * Broadcast Action: An existing application package has been removed from
      * the device. The data contains the name of the package and the visibility
@@ -2951,9 +2955,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system.
-     *
-     * @hide This broadcast is used internally by the system.
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PACKAGE_REMOVED_INTERNAL =
             "android.intent.action.PACKAGE_REMOVED_INTERNAL";
@@ -3022,38 +3025,36 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide This broadcast is used internally by the system.
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PACKAGE_ENABLE_ROLLBACK =
             "android.intent.action.PACKAGE_ENABLE_ROLLBACK";
+
     /**
      * Broadcast Action: Sent to the system rollback manager when the rollback for a certain
      * package needs to be cancelled.
      *
      * <p class="note">This intent is sent by PackageManagerService to notify RollbackManager
      * that enabling a specific rollback has timed out.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_CANCEL_ENABLE_ROLLBACK =
             "android.intent.action.CANCEL_ENABLE_ROLLBACK";
+
     /**
      * Broadcast Action: A rollback has been committed.
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system. The receiver must hold MANAGE_ROLLBACK permission.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_ROLLBACK_COMMITTED =
             "android.intent.action.ROLLBACK_COMMITTED";
+
     /**
-     * @hide
      * Broadcast Action: Ask system services if there is any reason to
      * restart the given package.  The data contains the name of the
      * package.
@@ -3136,6 +3137,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PACKAGES_UNSUSPENDED = "android.intent.action.PACKAGES_UNSUSPENDED";
+
     /**
      * Broadcast Action: One of the suspend conditions have been modified for the packages.
      * <p>Includes the following extras:
@@ -3146,9 +3148,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system. It is only sent to registered receivers.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PACKAGES_SUSPENSION_CHANGED =
             "android.intent.action.PACKAGES_SUSPENSION_CHANGED";
@@ -3166,8 +3167,8 @@ public class Intent implements Parcelable, Cloneable {
      * by the system. It is only sent to registered receivers.
      *
      * @see PackageManager#setDistractingPackageRestrictions(String[], int)
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_DISTRACTING_PACKAGES_CHANGED =
             "android.intent.action.DISTRACTING_PACKAGES_CHANGED";
@@ -3212,8 +3213,6 @@ public class Intent implements Parcelable, Cloneable {
      * PersistableBundle, String)
      * @see PackageManager#isPackageSuspended()
      * @see #ACTION_PACKAGES_SUSPENDED
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
@@ -3241,7 +3240,6 @@ public class Intent implements Parcelable, Cloneable {
      * PersistableBundle, SuspendDialogInfo)
      * @see PackageManager#isPackageSuspended()
      * @see SuspendDialogInfo#BUTTON_ACTION_MORE_DETAILS
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -3316,8 +3314,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      * @deprecated Superseded by domain verification APIs. See {@link DomainVerificationManager}.
      */
     @Deprecated
@@ -3333,8 +3329,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -3400,9 +3394,8 @@ public class Intent implements Parcelable, Cloneable {
      * be sent.
      *
      * {@link #EXTRA_USER_HANDLE} contains the user ID in question.
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_PREFERRED_ACTIVITY_CHANGED =
             "android.intent.action.ACTION_PREFERRED_ACTIVITY_CHANGED";
@@ -3462,8 +3455,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -3542,8 +3533,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">
      * This broadcast requires {@link android.Manifest.permission#BATTERY_STATS} permission.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_BATTERY_LEVEL_CHANGED =
@@ -3611,6 +3600,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_SHUTDOWN = "android.intent.action.ACTION_SHUTDOWN";
+
     /**
      * Activity Action:  Start this activity to request system shutdown.
      * The optional boolean extra field {@link #EXTRA_KEY_CONFIRM} can be set to true
@@ -3620,9 +3610,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_REQUEST_SHUTDOWN
             = "com.android.internal.intent.action.REQUEST_SHUTDOWN";
     /**
@@ -3657,6 +3646,7 @@ public class Intent implements Parcelable, Cloneable {
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @Deprecated
     public static final String ACTION_DEVICE_STORAGE_OK = "android.intent.action.DEVICE_STORAGE_OK";
+
     /**
      * Broadcast Action: A sticky broadcast that indicates a storage space full
      * condition on the device. This is intended for activities that want to be
@@ -3671,11 +3661,12 @@ public class Intent implements Parcelable, Cloneable {
      *             apps are strongly encouraged to use the improved
      *             {@link Context#getCacheDir()} behavior so the system can
      *             automatically free up storage when needed.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @Deprecated
     public static final String ACTION_DEVICE_STORAGE_FULL = "android.intent.action.DEVICE_STORAGE_FULL";
+
     /**
      * Broadcast Action: Indicates storage space full condition on the device no
      * longer exists.
@@ -3688,8 +3679,8 @@ public class Intent implements Parcelable, Cloneable {
      *             apps are strongly encouraged to use the improved
      *             {@link Context#getCacheDir()} behavior so the system can
      *             automatically free up storage when needed.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     @Deprecated
     public static final String ACTION_DEVICE_STORAGE_NOT_FULL = "android.intent.action.DEVICE_STORAGE_NOT_FULL";
@@ -3770,9 +3761,8 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Broadcast Action:  External media is no longer being shared via USB mass storage.
      * The path to the mount point for the previously shared media is contained in the Intent.mData field.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_MEDIA_UNSHARED = "android.intent.action.MEDIA_UNSHARED";
 
     /**
@@ -3929,9 +3919,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     //@SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_ADVANCED_SETTINGS_CHANGED
             = "android.intent.action.ADVANCED_SETTINGS";
@@ -4065,9 +4054,8 @@ public class Intent implements Parcelable, Cloneable {
      * </p>
      *
      * @see #ACTION_IDLE_MAINTENANCE_END
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_IDLE_MAINTENANCE_START =
             "android.intent.action.ACTION_IDLE_MAINTENANCE_START";
@@ -4094,9 +4082,8 @@ public class Intent implements Parcelable, Cloneable {
      * by the system.
      *
      * @see #ACTION_IDLE_MAINTENANCE_START
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String ACTION_IDLE_MAINTENANCE_END =
             "android.intent.action.ACTION_IDLE_MAINTENANCE_END";
@@ -4107,11 +4094,9 @@ public class Intent implements Parcelable, Cloneable {
      * they added or removed it.
      *
      * <p class="note">At present, this intent is only broadcast to listeners with the
-     * CONFIGURE_FACTORY_RESET_PROTECTION signature|privileged permiession.</p>
+     * CONFIGURE_FACTORY_RESET_PROTECTION signature|privileged permission.</p>
      *
      * <p class="note">This is a protected intent that can only be sent by the system.</p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -4119,6 +4104,19 @@ public class Intent implements Parcelable, Cloneable {
     public static final String
             ACTION_MAIN_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED =
             "android.intent.action.MAIN_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED";
+
+    /**
+     * Broadcast action sent to the user when their lock credential is changed.
+     *
+     * <p class="note">At present, this intent is only broadcast to listeners with the
+     * ACCESS_KEYGUARD_SECURE_STORAGE signature|setup permission.</p>
+     *
+     * <p class="note">This is a protected intent that can only be sent by the system.</p>
+     */
+    @Hide
+    @BroadcastBehavior(protectedBroadcast = true)
+    public static final String ACTION_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED =
+            "com.android.internal.action.USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED";
 
     /**
      * Broadcast Action: a remote intent is to be broadcasted.
@@ -4130,8 +4128,8 @@ public class Intent implements Parcelable, Cloneable {
      * does not trust intent broadcasts from arbitrary intent senders, it should require
      * the sender to hold certain permissions so only trusted sender's broadcast will be
      * let through.
-     * @hide
      */
+    @Hide
     public static final String ACTION_REMOTE_INTENT =
             "com.google.android.c2dm.intent.RECEIVE";
 
@@ -4144,8 +4142,6 @@ public class Intent implements Parcelable, Cloneable {
      * broadcast but before the {@link #ACTION_BOOT_COMPLETED} broadcast. It's
      * only sent when the {@link Build#FINGERPRINT} has changed, and it's only
      * sent to receivers in the system image.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_PRE_BOOT_COMPLETED =
@@ -4214,7 +4210,6 @@ public class Intent implements Parcelable, Cloneable {
      * user's user ID).
      * It is sent to all running users.
      * You must hold {@link android.Manifest.permission#MANAGE_USERS} to receive this broadcast.
-     * @hide
      */
     @SystemApi
     public static final String ACTION_USER_ADDED =
@@ -4233,8 +4228,8 @@ public class Intent implements Parcelable, Cloneable {
      * received. For example, the user could have been removed, started or stopped already,
      * regardless of which broadcast you receive. Because of that, receivers should always check
      * the current state of the user.
-     * @hide
      */
+    @Hide
     public static final String ACTION_USER_STARTED =
             "android.intent.action.USER_STARTED";
 
@@ -4256,8 +4251,8 @@ public class Intent implements Parcelable, Cloneable {
      * received. For example, the user could have been removed, started or stopped already,
      * regardless of which broadcast you receive. Because of that, receivers should always check
      * the current state of the user.
-     * @hide
      */
+    @Hide
     public static final String ACTION_USER_STARTING =
             "android.intent.action.USER_STARTING";
 
@@ -4279,8 +4274,8 @@ public class Intent implements Parcelable, Cloneable {
      * received. For example, the user could have been removed, started or stopped already,
      * regardless of which broadcast you receive. Because of that, receivers should always check
      * the current state of the user.
-     * @hide
      */
+    @Hide
     public static final String ACTION_USER_STOPPING =
             "android.intent.action.USER_STOPPING";
 
@@ -4297,7 +4292,6 @@ public class Intent implements Parcelable, Cloneable {
      * received. For example, the user could have been removed, started or stopped already,
      * regardless of which broadcast you receive. Because of that, receivers should always check
      * the current state of the user.
-     * @hide
      */
     @TestApi
     public static final String ACTION_USER_STOPPED =
@@ -4313,7 +4307,6 @@ public class Intent implements Parcelable, Cloneable {
      * one that has been removed. The user will not be completely removed until all receivers have
      * handled the broadcast. You must hold
      * {@link android.Manifest.permission#MANAGE_USERS} to receive this broadcast.
-     * @hide
      */
     @SystemApi
     public static final String ACTION_USER_REMOVED =
@@ -4335,7 +4328,6 @@ public class Intent implements Parcelable, Cloneable {
      * received. For example, the user could have been removed, started or stopped already,
      * regardless of which broadcast you receive. Because of that, receivers should always check
      * the current state of the user.
-     * @hide
      */
     /*
      * This broadcast is sent after the user switch is complete. In case a task needs to be done
@@ -4364,8 +4356,8 @@ public class Intent implements Parcelable, Cloneable {
      * Broadcast sent to the system when a user's information changes. Carries an extra
      * {@link #EXTRA_USER_HANDLE} to indicate which user's information changed.
      * This is only sent to registered receivers, not manifest receivers. It is sent to all users.
-     * @hide
      */
+    @Hide
     public static final String ACTION_USER_INFO_CHANGED =
             "android.intent.action.USER_INFO_CHANGED";
 
@@ -4374,8 +4366,8 @@ public class Intent implements Parcelable, Cloneable {
      * Broadcast sent to the system when a user's information changes. Carries an extra
      * {@link #EXTRA_USER_HANDLE} to indicate which user's information changed.
      * This is only sent to permission protected manifest receivers. It is sent to all users.
-     * @hide
      */
+    @Hide
     @BroadcastBehavior(includeBackground = true)
     public static final String ACTION_USER_INFO_CHANGED_BACKGROUND =
             "android.intent.action.USER_INFO_CHANGED_BACKGROUND";
@@ -4526,9 +4518,8 @@ public class Intent implements Parcelable, Cloneable {
      * the device was locked or unlocked.
      *
      * This is only sent to registered receivers.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_DEVICE_LOCKED_CHANGED =
             "android.intent.action.DEVICE_LOCKED_CHANGED";
 
@@ -4539,25 +4530,34 @@ public class Intent implements Parcelable, Cloneable {
             "android.intent.action.QUICK_CLOCK";
 
     /**
-     * Activity Action: Shows the brightness setting dialog.
-     * @hide
+     * Broadcast Action: Shows the brightness setting dialog.
+     *
+     * Activity Action: Shows the legacy brightness setting dialog.
      */
+    @Hide
     public static final String ACTION_SHOW_BRIGHTNESS_DIALOG =
             "com.android.intent.action.SHOW_BRIGHTNESS_DIALOG";
 
     /**
      * Intent Extra: holds boolean that determines whether brightness dialog is full width when
      * in landscape mode.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_BRIGHTNESS_DIALOG_IS_FULL_WIDTH =
             "android.intent.extra.BRIGHTNESS_DIALOG_IS_FULL_WIDTH";
+
+    /**
+     * Intent Extra: holds the IBinder window token of the calling window.
+     * This is used to launch the dialog within the bounds of that window.
+     */
+    @Hide
+    public static final String EXTRA_BRIGHTNESS_DIALOG_WINDOW_TOKEN =
+            "android.intent.extra.BRIGHTNESS_DIALOG_WINDOW_TOKEN";
 
     /**
      * Broadcast Action:  A global button was pressed.  Includes a single
      * extra field, {@link #EXTRA_KEY_EVENT}, containing the key event that
      * caused the broadcast.
-     * @hide
      */
     @SystemApi
     public static final String ACTION_GLOBAL_BUTTON = "android.intent.action.GLOBAL_BUTTON";
@@ -4574,9 +4574,8 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This requires {@link android.Manifest.permission#RECEIVE_MEDIA_RESOURCE_USAGE} permission.
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_MEDIA_RESOURCE_GRANTED =
             "android.intent.action.MEDIA_RESOURCE_GRANTED";
 
@@ -4587,8 +4586,8 @@ public class Intent implements Parcelable, Cloneable {
      * android.content.om.IOverlayManager#getOverlayInfo(String, int)}. The
      * most common change is a state change that will change whether the
      * overlay is enabled or not.
-     * @hide
      */
+    @Hide
     public static final String ACTION_OVERLAY_CHANGED = "android.intent.action.OVERLAY_CHANGED";
 
     /**
@@ -4734,9 +4733,8 @@ public class Intent implements Parcelable, Cloneable {
      * exisiting sensor being disconnected.
      *
      * <p class="note">This is a protected intent that can only be sent by the system.</p>
-     *
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String
             ACTION_DYNAMIC_SENSOR_CHANGED = "android.intent.action.DYNAMIC_SENSOR_CHANGED";
@@ -4755,9 +4753,8 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Deprecated - use ACTION_FACTORY_RESET instead.
-     * @hide
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String ACTION_MASTER_CLEAR = "android.intent.action.MASTER_CLEAR";
@@ -4765,7 +4762,6 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Broadcast intent sent by the RecoverySystem to inform listeners that a global clear (wipe)
      * is about to be performed.
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -4778,9 +4774,8 @@ public class Intent implements Parcelable, Cloneable {
      * reset even if {@link android.os.UserManager#DISALLOW_FACTORY_RESET} is set.
      *
      * <p>Deprecated - use {@link #EXTRA_FORCE_FACTORY_RESET} instead.
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_FORCE_MASTER_CLEAR =
             "android.intent.extra.FORCE_MASTER_CLEAR";
@@ -4794,8 +4789,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p>Not for use by third-party applications.
      *
      * @see #EXTRA_FORCE_FACTORY_RESET
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -4806,8 +4799,6 @@ public class Intent implements Parcelable, Cloneable {
      * reset even if {@link android.os.UserManager#DISALLOW_FACTORY_RESET} is set.
      *
      * <p>Not for use by third-party applications.
-     *
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_FORCE_FACTORY_RESET =
@@ -4830,7 +4821,6 @@ public class Intent implements Parcelable, Cloneable {
      * @see #EXTRA_SETTING_PREVIOUS_VALUE
      * @see #EXTRA_SETTING_NEW_VALUE
      * @see #EXTRA_SETTING_RESTORED_FROM_SDK_INT
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("ActionValue")
@@ -4839,7 +4829,6 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * String intent extra to be used with {@link ACTION_SETTING_RESTORED}.
      * Contain the name of the restored setting.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("ActionValue")
@@ -4849,7 +4838,6 @@ public class Intent implements Parcelable, Cloneable {
      * String intent extra to be used with {@link ACTION_SETTING_RESTORED}.
      * Contain the value of the {@link EXTRA_SETTING_NAME} settings entry prior to the restore
      * operation.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("ActionValue")
@@ -4858,7 +4846,6 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * String intent extra to be used with {@link ACTION_SETTING_RESTORED}.
      * Contain the value of the {@link EXTRA_SETTING_NAME} settings entry being restored.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("ActionValue")
@@ -4868,7 +4855,6 @@ public class Intent implements Parcelable, Cloneable {
      * Int intent extra to be used with {@link ACTION_SETTING_RESTORED}.
      * Contain the version of the SDK that the setting has been restored from (corresponds to
      * {@link android.os.Build.VERSION#SDK_INT}).
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("ActionValue")
@@ -4884,6 +4870,15 @@ public class Intent implements Parcelable, Cloneable {
     public static final String ACTION_PROCESS_TEXT = "android.intent.action.PROCESS_TEXT";
 
     /**
+     * Activity Action: Launch an activity to look up the user's selected text.
+     * <p>Input: {@link #EXTRA_TEXT} contains the selected text to look up.</p>
+     * <p>Output: Nothing.</p>
+     */
+    @FlaggedApi(android.widget.flags.Flags.FLAG_ENABLE_CONTEXT_MENU_LOOK_UP)
+    @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
+    public static final String ACTION_LOOK_UP_TEXT = "android.intent.action.LOOK_UP_TEXT";
+
+    /**
      * Broadcast Action: The sim card state has changed.
      * For more details see TelephonyIntents.ACTION_SIM_STATE_CHANGED. This is here
      * because TelephonyIntents is an internal class.
@@ -4895,8 +4890,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED} or
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
-     *
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -4916,80 +4909,80 @@ public class Intent implements Parcelable, Cloneable {
      * @see #SIM_STATE_READY
      * @see #SIM_STATE_IMSI
      * @see #SIM_STATE_LOADED
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String EXTRA_SIM_STATE = "ss";
 
     /**
      * The intent value UNKNOWN represents the SIM state unknown
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_UNKNOWN = "UNKNOWN";
 
     /**
      * The intent value NOT_READY means that the SIM is not ready eg. radio is off or powering on
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_NOT_READY = "NOT_READY";
 
     /**
      * The intent value ABSENT means the SIM card is missing
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_ABSENT = "ABSENT";
 
     /**
      * The intent value PRESENT means the device has a SIM card inserted
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_PRESENT = "PRESENT";
 
     /**
      * The intent value CARD_IO_ERROR means for three consecutive times there was SIM IO error
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     static public final String SIM_STATE_CARD_IO_ERROR = "CARD_IO_ERROR";
 
     /**
      * The intent value CARD_RESTRICTED means card is present but not usable due to carrier
      * restrictions
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     static public final String SIM_STATE_CARD_RESTRICTED = "CARD_RESTRICTED";
 
     /**
      * The intent value LOCKED means the SIM is locked by PIN or by network
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_LOCKED = "LOCKED";
 
     /**
      * The intent value READY means the SIM is ready to be accessed
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_READY = "READY";
 
     /**
      * The intent value IMSI means the SIM IMSI is ready in property
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_IMSI = "IMSI";
 
     /**
      * The intent value LOADED means all SIM records, including IMSI, are loaded
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_STATE_LOADED = "LOADED";
 
     /**
@@ -5000,54 +4993,52 @@ public class Intent implements Parcelable, Cloneable {
      * @see #SIM_LOCKED_ON_PUK
      * @see #SIM_LOCKED_NETWORK
      * @see #SIM_ABSENT_ON_PERM_DISABLED
-     *
-     * @hide
      * @deprecated Use
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     public static final String EXTRA_SIM_LOCKED_REASON = "reason";
 
     /**
      * The intent value PIN means the SIM is locked on PIN1
-     * @hide
      * @deprecated Use
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_LOCKED_ON_PIN = "PIN";
 
     /**
      * The intent value PUK means the SIM is locked on PUK1
-     * @hide
      * @deprecated Use
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     /* PUK means ICC is locked on PUK1 */
     public static final String SIM_LOCKED_ON_PUK = "PUK";
 
     /**
      * The intent value NETWORK means the SIM is locked on NETWORK PERSONALIZATION
-     * @hide
      * @deprecated Use
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_LOCKED_NETWORK = "NETWORK";
 
     /**
      * The intent value PERM_DISABLED means SIM is permanently disabled due to puk fails
-     * @hide
      * @deprecated Use
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     public static final String SIM_ABSENT_ON_PERM_DISABLED = "PERM_DISABLED";
 
     /**
      * The extra used with {@link #ACTION_SIM_STATE_CHANGED} for indicating whether this broadcast
      * is a rebroadcast on unlock. Defaults to {@code false} if not specified.
-     *
-     * @hide
      * @deprecated Use {@link android.telephony.TelephonyManager#ACTION_SIM_CARD_STATE_CHANGED} or
      * {@link android.telephony.TelephonyManager#ACTION_SIM_APPLICATION_STATE_CHANGED}
      */
+    @Hide
     public static final String EXTRA_REBROADCAST_ON_UNLOCK = "rebroadcastOnUnlock";
 
     /**
@@ -5081,13 +5072,12 @@ public class Intent implements Parcelable, Cloneable {
      * Requires the READ_PHONE_STATE permission.
      *
      * <p class="note">This is a protected intent that can only be sent by the system.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable} and the helper
      * functions {@code ServiceStateTable.getUriForSubscriptionIdAndField} and
      * {@code ServiceStateTable.getUriForSubscriptionId} to subscribe to changes to the ServiceState
      * for a given subscription id and field with a ContentObserver or using JobScheduler.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     @SdkConstant(SdkConstant.SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -5104,8 +5094,6 @@ public class Intent implements Parcelable, Cloneable {
      * Data loader service providers must be privileged apps.
      * See {@link com.android.server.pm.PackageManagerShellCommandDataLoader} as an example of such
      * data loader service provider.
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstant.SdkConstantType.SERVICE_ACTION)
@@ -5118,10 +5106,9 @@ public class Intent implements Parcelable, Cloneable {
      * @see android.telephony.ServiceState#STATE_IN_SERVICE
      * @see android.telephony.ServiceState#STATE_OUT_OF_SERVICE
      * @see android.telephony.ServiceState#STATE_POWER_OFF
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#VOICE_REG_STATE}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_VOICE_REG_STATE = "voiceRegState";
@@ -5132,10 +5119,9 @@ public class Intent implements Parcelable, Cloneable {
      * @see android.telephony.ServiceState#STATE_IN_SERVICE
      * @see android.telephony.ServiceState#STATE_OUT_OF_SERVICE
      * @see android.telephony.ServiceState#STATE_POWER_OFF
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#DATA_REG_STATE}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_REG_STATE = "dataRegState";
@@ -5143,10 +5129,9 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which indicates the voice roaming
      * type.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#VOICE_ROAMING_TYPE}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_VOICE_ROAMING_TYPE = "voiceRoamingType";
@@ -5154,10 +5139,9 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which indicates the data roaming
      * type.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#DATA_ROAMING_TYPE}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_ROAMING_TYPE = "dataRoamingType";
@@ -5166,11 +5150,10 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} which represents the current
      * registered voice operator name in long alphanumeric format.
      * {@code null} if the operator name is not known or unregistered.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#VOICE_OPERATOR_ALPHA_LONG}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_OPERATOR_ALPHA_LONG = "operator-alpha-long";
@@ -5179,11 +5162,10 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} which represents the current
      * registered voice operator name in short alphanumeric format.
      * {@code null} if the operator name is not known or unregistered.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#VOICE_OPERATOR_ALPHA_SHORT}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_OPERATOR_ALPHA_SHORT = "operator-alpha-short";
@@ -5192,10 +5174,9 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} containing the MCC
      * (Mobile Country Code, 3 digits) and MNC (Mobile Network code, 2-3 digits) for the mobile
      * network.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#VOICE_OPERATOR_NUMERIC}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_OPERATOR_NUMERIC = "operator-numeric";
@@ -5204,11 +5185,10 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} which represents the current
      * registered data operator name in long alphanumeric format.
      * {@code null} if the operator name is not known or unregistered.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#DATA_OPERATOR_ALPHA_LONG}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_OPERATOR_ALPHA_LONG = "data-operator-alpha-long";
@@ -5217,11 +5197,10 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} which represents the current
      * registered data operator name in short alphanumeric format.
      * {@code null} if the operator name is not known or unregistered.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#DATA_OPERATOR_ALPHA_SHORT}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_OPERATOR_ALPHA_SHORT = "data-operator-alpha-short";
@@ -5230,10 +5209,9 @@ public class Intent implements Parcelable, Cloneable {
      * A string extra used with {@link #ACTION_SERVICE_STATE} containing the MCC
      * (Mobile Country Code, 3 digits) and MNC (Mobile Network code, 2-3 digits) for the
      * data operator.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#DATA_OPERATOR_NUMERIC}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_OPERATOR_NUMERIC = "data-operator-numeric";
@@ -5242,11 +5220,10 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean extra used with {@link #ACTION_SERVICE_STATE} which indicates whether the current
      * network selection mode is manual.
      * Will be {@code true} if manual mode, {@code false} if automatic mode.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#IS_MANUAL_NETWORK_SELECTION}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_MANUAL = "manual";
@@ -5254,11 +5231,10 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which represents the current voice
      * radio technology.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#RIL_VOICE_RADIO_TECHNOLOGY}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_VOICE_RADIO_TECH = "radioTechnology";
@@ -5266,11 +5242,10 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which represents the current data
      * radio technology.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#RIL_DATA_RADIO_TECHNOLOGY}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_DATA_RADIO_TECH = "dataRadioTechnology";
@@ -5279,10 +5254,9 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean extra used with {@link #ACTION_SERVICE_STATE} which represents concurrent service
      * support on CDMA network.
      * Will be {@code true} if support, {@code false} otherwise.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#CSS_INDICATOR}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_CSS_INDICATOR = "cssIndicator";
@@ -5290,10 +5264,9 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which represents the CDMA network
      * id. {@code Integer.MAX_VALUE} if unknown.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#NETWORK_ID}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_NETWORK_ID = "networkId";
@@ -5301,10 +5274,9 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} which represents the CDMA system id.
      * {@code Integer.MAX_VALUE} if unknown.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#SYSTEM_ID}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_SYSTEM_ID = "systemId";
@@ -5312,10 +5284,9 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} represents the TSB-58 roaming
      * indicator if registered on a CDMA or EVDO system or {@code -1} if not.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#CDMA_ROAMING_INDICATOR}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_CDMA_ROAMING_INDICATOR = "cdmaRoamingIndicator";
@@ -5323,11 +5294,10 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} represents the default roaming
      * indicator from the PRL if registered on a CDMA or EVDO system {@code -1} if not.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#CDMA_DEFAULT_ROAMING_INDICATOR}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_CDMA_DEFAULT_ROAMING_INDICATOR = "cdmaDefaultRoamingIndicator";
@@ -5336,10 +5306,9 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean extra used with {@link #ACTION_SERVICE_STATE} which indicates if under emergency
      * only mode.
      * {@code true} if in emergency only mode, {@code false} otherwise.
-     * @hide
-     * @removed
      * @deprecated Use {@link android.provider.Telephony.ServiceStateTable#IS_EMERGENCY_ONLY}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_EMERGENCY_ONLY = "emergencyOnly";
@@ -5348,11 +5317,10 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean extra used with {@link #ACTION_SERVICE_STATE} which indicates whether data network
      * registration state is roaming.
      * {@code true} if registration indicates roaming, {@code false} otherwise
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#IS_DATA_ROAMING_FROM_REGISTRATION}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_IS_DATA_ROAMING_FROM_REGISTRATION =
@@ -5362,11 +5330,10 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean extra used with {@link #ACTION_SERVICE_STATE} which indicates if carrier
      * aggregation is in use.
      * {@code true} if carrier aggregation is in use, {@code false} otherwise.
-     * @hide
-     * @removed
      * @deprecated Use
      * {@link android.provider.Telephony.ServiceStateTable#IS_USING_CARRIER_AGGREGATION}.
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_IS_USING_CARRIER_AGGREGATION = "isUsingCarrierAggregation";
@@ -5374,9 +5341,8 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * An integer extra used with {@link #ACTION_SERVICE_STATE} representing the offset which
      * is reduced from the rsrp threshold while calculating signal strength level.
-     * @hide
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     @SystemApi
     public static final String EXTRA_LTE_EARFCN_RSRP_BOOST = "LteEarfcnRsrpBoost";
@@ -5396,33 +5362,33 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Broadcast action: reports when a new thermal event has been reached. When the device
      * is reaching its maximum temperatue, the thermal level reported
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_THERMAL_EVENT = "android.intent.action.THERMAL_EVENT";
 
-    /** @hide */
+    @Hide
     public static final String EXTRA_THERMAL_STATE = "android.intent.extra.THERMAL_STATE";
 
     /**
      * Thermal state when the device is normal. This state is sent in the
      * {@link #ACTION_THERMAL_EVENT} broadcast as {@link #EXTRA_THERMAL_STATE}.
-     * @hide
      */
+    @Hide
     public static final int EXTRA_THERMAL_STATE_NORMAL = 0;
 
     /**
      * Thermal state where the device is approaching its maximum threshold. This state is sent in
      * the {@link #ACTION_THERMAL_EVENT} broadcast as {@link #EXTRA_THERMAL_STATE}.
-     * @hide
      */
+    @Hide
     public static final int EXTRA_THERMAL_STATE_WARNING = 1;
 
     /**
      * Thermal state where the device has reached its maximum threshold. This state is sent in the
      * {@link #ACTION_THERMAL_EVENT} broadcast as {@link #EXTRA_THERMAL_STATE}.
-     * @hide
      */
+    @Hide
     public static final int EXTRA_THERMAL_STATE_EXCEEDED = 2;
 
     /**
@@ -5430,9 +5396,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_DOCK_IDLE = "android.intent.action.DOCK_IDLE";
 
     /**
@@ -5440,9 +5405,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p class="note">This is a protected intent that can only be sent
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_DOCK_ACTIVE = "android.intent.action.DOCK_ACTIVE";
 
     /**
@@ -5450,8 +5414,6 @@ public class Intent implements Parcelable, Cloneable {
      * downloaded and applied (packages installed, runtime resource overlays
      * enabled, xml files copied, ...), and that it is time for components that
      * need to for example clear their caches to do so now.
-     *
-     * @hide
      */
     @SystemApi
     public static final String ACTION_DEVICE_CUSTOMIZATION_READY =
@@ -5573,7 +5535,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     public static final int CAPTURE_CONTENT_FOR_NOTE_BLOCKED_BY_ADMIN = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(value = {
             CAPTURE_CONTENT_FOR_NOTE_SUCCESS, CAPTURE_CONTENT_FOR_NOTE_FAILED,
             CAPTURE_CONTENT_FOR_NOTE_WINDOW_MODE_UNSUPPORTED,
@@ -5589,8 +5551,6 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
@@ -5603,9 +5563,8 @@ public class Intent implements Parcelable, Cloneable {
      * <p class="note">
      * This is a protected intent that can only be sent by the system.
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static final String ACTION_SHOW_FOREGROUND_SERVICE_MANAGER =
             "android.intent.action.SHOW_FOREGROUND_SERVICE_MANAGER";
 
@@ -5636,7 +5595,6 @@ public class Intent implements Parcelable, Cloneable {
      * android.service.personalcontext.PersonalContextManager#isPersonalContextModeEnabled(String)}.
      *
      * <p class="note">This is a protected intent that can only be sent by the system.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(android.service.personalcontext.Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -5727,23 +5685,33 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_LEANBACK_LAUNCHER = "android.intent.category.LEANBACK_LAUNCHER";
+
     /**
      * Indicates the preferred entry-point activity when an application is launched from a Car
      * launcher. If not present, Car launcher can optionally use {@link #CATEGORY_LAUNCHER} as a
      * fallback, or exclude the application entirely.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_CAR_LAUNCHER = "android.intent.category.CAR_LAUNCHER";
     /**
-     * Used to indicate that the activity can be used in communal mode.
-     * @hide
+     * Indicates that the activity should be used as a launcher on a connected XR device
+     * where applications are projected.
      */
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
+    @FlaggedApi(android.xr.Flags.FLAG_XR_MANIFEST_ENTRIES)
+    public static final String CATEGORY_XR_PROJECTED_LAUNCHER =
+            "android.intent.category.XR_PROJECTED_LAUNCHER";
+
+    /**
+     * Used to indicate that the activity can be used in communal mode.
+     */
+    @Hide
+    @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_COMMUNAL_MODE = "android.intent.category.COMMUNAL_MODE";
+
     /**
      * Indicates a Leanback settings activity to be displayed in the Leanback launcher.
-     * @hide
      */
     @SystemApi
     public static final String CATEGORY_LEANBACK_SETTINGS = "android.intent.category.LEANBACK_SETTINGS";
@@ -5760,11 +5728,12 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_HOME = "android.intent.category.HOME";
+
     /**
      * This is the home activity that is displayed when the device is finished setting up and ready
      * for use.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_HOME_MAIN = "android.intent.category.HOME_MAIN";
     /**
@@ -5772,21 +5741,23 @@ public class Intent implements Parcelable, Cloneable {
      */
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_SECONDARY_HOME = "android.intent.category.SECONDARY_HOME";
+
     /**
      * This is the setup wizard activity, that is the first activity that is displayed
      * when the user sets up the device for the first time.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_SETUP_WIZARD = "android.intent.category.SETUP_WIZARD";
+
     /**
      * This is the home activity, that is the activity that serves as the launcher app
      * from there the user can start other apps. Often components with lower/higher
      * priority intent filters handle the home intent, for example SetupWizard, to
      * setup the device and we need to be able to distinguish the home app from these
      * setup helpers.
-     * @hide
      */
+    @Hide
     @SdkConstant(SdkConstantType.INTENT_CATEGORY)
     public static final String CATEGORY_LAUNCHER_APP = "android.intent.category.LAUNCHER_APP";
     /**
@@ -6176,18 +6147,16 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * An int representing the user ID to be used.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_USER_ID = "android.intent.extra.USER_ID";
 
     /**
      * An int representing the task id to be retrieved. This is used when a launch from recents is
      * intercepted by another action such as credentials confirmation to remember which task should
      * be resumed when complete.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_TASK_ID = "android.intent.extra.TASK_ID";
 
     /**
@@ -6224,7 +6193,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p> Applications can use this extra to improve their permission usage explanation
      * experience. </p>
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_SHOWING_ATTRIBUTION =
@@ -6326,7 +6294,7 @@ public class Intent implements Parcelable, Cloneable {
     public static final String EXTRA_CHOOSER_CONTENT_TYPE_HINT =
             "android.intent.extra.CHOOSER_CONTENT_TYPE_HINT";
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"CHOOSER_CONTENT_TYPE_"}, value = {
             CHOOSER_CONTENT_TYPE_ALBUM,
     })
@@ -6510,7 +6478,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * A {@link IntentSender} to start after instant app installation success.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_SUCCESS =
@@ -6518,7 +6485,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * A {@link IntentSender} to start after instant app installation failure.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_FAILURE =
@@ -6526,7 +6492,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * The host name that triggered an instant app resolution.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_HOSTNAME =
@@ -6534,7 +6499,6 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * An opaque token to track instant app resolution.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_TOKEN =
@@ -6542,14 +6506,12 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * The action that triggered an instant application resolution.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_ACTION = "android.intent.extra.INSTANT_APP_ACTION";
 
     /**
      * An array of {@link Bundle}s containing details about resolved instant apps..
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_BUNDLES =
@@ -6560,7 +6522,6 @@ public class Intent implements Parcelable, Cloneable {
      * installed. This data is populated from the response to
      * {@link android.content.pm.InstantAppResolveInfo#getExtras()} as provided by the registered
      * instant application resolver.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_INSTANT_APP_EXTRAS =
@@ -6570,7 +6531,6 @@ public class Intent implements Parcelable, Cloneable {
      * A boolean value indicating that the instant app resolver was unable to state with certainty
      * that it did or did not have an app for the sanitized {@link Intent} defined at
      * {@link #EXTRA_INTENT}.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_UNKNOWN_INSTANT_APP =
@@ -6579,21 +6539,19 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * The version code of the app to install components from.
      * @deprecated Use {@link #EXTRA_LONG_VERSION_CODE).
-     * @hide
      */
+    @Hide
     @Deprecated
     public static final String EXTRA_VERSION_CODE = "android.intent.extra.VERSION_CODE";
 
     /**
      * The version code of the app to install components from.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_LONG_VERSION_CODE = "android.intent.extra.LONG_VERSION_CODE";
 
     /**
      * The app that triggered the instant app installation.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_CALLING_PACKAGE
@@ -6602,7 +6560,6 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Optional calling app provided bundle containing additional launch information the
      * installer may use.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_VERIFICATION_BUNDLE
@@ -6681,17 +6638,15 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Set to true in {@link #ACTION_REQUEST_SHUTDOWN} to request confirmation from the user
      * before shutting down.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_KEY_CONFIRM = "android.intent.extra.KEY_CONFIRM";
 
     /**
      * Set to true in {@link #ACTION_REQUEST_SHUTDOWN} to indicate that the shutdown is
      * requested by the user.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_USER_REQUESTED_SHUTDOWN =
             "android.intent.extra.USER_REQUESTED_SHUTDOWN";
 
@@ -6738,11 +6693,11 @@ public class Intent implements Parcelable, Cloneable {
     public static final String EXTRA_DATA_REMOVED = "android.intent.extra.DATA_REMOVED";
 
     /**
-     * @hide
      * Used as a boolean extra field in {@link android.content.Intent#ACTION_PACKAGE_REMOVED}
      * intents to indicate that at this point the package has been removed for
      * all users on the device.
      */
+    @Hide
     public static final String EXTRA_REMOVED_FOR_ALL_USERS
             = "android.intent.extra.REMOVED_FOR_ALL_USERS";
 
@@ -6766,8 +6721,8 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Used as a boolean extra field in {@link android.content.Intent#ACTION_PACKAGE_REMOVED}
      * intents to indicate that this is a system update uninstall.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SYSTEM_UPDATE_UNINSTALL =
             "android.intent.extra.SYSTEM_UPDATE_UNINSTALL";
 
@@ -6890,37 +6845,36 @@ public class Intent implements Parcelable, Cloneable {
      * This field is part of
      * {@link android.content.Intent#ACTION_PACKAGES_SUSPENDED},
      * and only present if the packages were quarantined.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_QUARANTINED =
             "android.intent.extra.quarantined";
 
     /**
      * An integer denoting a bitwise combination of restrictions set on distracting packages via
      * {@link PackageManager#setDistractingPackageRestrictions(String[], int)}
-     *
-     * @hide
      * @see PackageManager.DistractionRestriction
      * @see PackageManager#setDistractingPackageRestrictions(String[], int)
      */
+    @Hide
     public static final String EXTRA_DISTRACTION_RESTRICTIONS =
             "android.intent.extra.distraction_restrictions";
 
     /**
-     * @hide
      * Magic extra system code can use when binding, to give a label for
      * who it is that has bound to a service.  This is an integer giving
      * a framework string resource that can be displayed to the user.
      */
+    @Hide
     public static final String EXTRA_CLIENT_LABEL =
             "android.intent.extra.client_label";
 
     /**
-     * @hide
      * Magic extra system code can use when binding, to give a PendingIntent object
      * that can be launched for the user to disable the system's use of this
      * service.
      */
+    @Hide
     public static final String EXTRA_CLIENT_INTENT =
             "android.intent.extra.client_intent";
 
@@ -6957,8 +6911,6 @@ public class Intent implements Parcelable, Cloneable {
      * The user ID integer carried with broadcast intents related to addition,
      * removal and switching of users and managed profiles - {@link #ACTION_USER_ADDED},
      * {@link #ACTION_USER_REMOVED} and {@link #ACTION_USER_SWITCHED}.
-     *
-     * @hide
      */
     @SystemApi
     @SuppressLint("ActionValue")
@@ -7038,7 +6990,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p>Type: int, the offset in seconds.
      */
-    @FlaggedApi(FLAG_ENABLE_TIME_ZONE_OFFSET_CHANGE_BROADCAST)
     public static final String EXTRA_NEW_TIMEZONE_OFFSET =
             "android.intent.extra.NEW_TIMEZONE_OFFSET";
 
@@ -7048,7 +6999,6 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p>Type: int, the offset in seconds.
      */
-    @FlaggedApi(FLAG_ENABLE_TIME_ZONE_OFFSET_CHANGE_BROADCAST)
     public static final String EXTRA_OLD_TIMEZONE_OFFSET =
             "android.intent.extra.OLD_TIMEZONE_OFFSET";
 
@@ -7067,23 +7017,24 @@ public class Intent implements Parcelable, Cloneable {
      * user has set their time format preference. See {@link #EXTRA_TIME_PREF_VALUE_USE_12_HOUR},
      * {@link #EXTRA_TIME_PREF_VALUE_USE_24_HOUR} and
      * {@link #EXTRA_TIME_PREF_VALUE_USE_LOCALE_DEFAULT}. The value must not be negative.
-     *
-     * @hide for internal use only.
      */
+    @Hide
     public static final String EXTRA_TIME_PREF_24_HOUR_FORMAT =
             "android.intent.extra.TIME_PREF_24_HOUR_FORMAT";
-    /** @hide */
+
+    @Hide
     public static final int EXTRA_TIME_PREF_VALUE_USE_12_HOUR = 0;
-    /** @hide */
+
+    @Hide
     public static final int EXTRA_TIME_PREF_VALUE_USE_24_HOUR = 1;
-    /** @hide */
+
+    @Hide
     public static final int EXTRA_TIME_PREF_VALUE_USE_LOCALE_DEFAULT = 2;
 
     /**
      * Intent extra: the reason that the operation associated with this intent is being performed.
      *
      * <p>Type: String
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_REASON = "android.intent.extra.REASON";
@@ -7092,30 +7043,30 @@ public class Intent implements Parcelable, Cloneable {
      * Intent extra: Whether to show the wipe progress UI or to skip it.
      *
      * <p>Type: boolean
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SHOW_WIPE_PROGRESS = "android.intent.extra.SHOW_WIPE_PROGRESS";
 
     /**
-     * @hide
      * This extra will be send together with {@link #ACTION_FACTORY_RESET}
      */
+    @Hide
     public static final String EXTRA_WIPE_EXTERNAL_STORAGE = "android.intent.extra.WIPE_EXTERNAL_STORAGE";
 
     /**
-     * @hide
      * This extra will be set to true when the user choose to wipe the data on eSIM during factory
      * reset for the device with eSIM. This extra will be sent together with
      * {@link #ACTION_FACTORY_RESET}
      */
+    @Hide
     public static final String EXTRA_WIPE_ESIMS = "com.android.internal.intent.extra.WIPE_ESIMS";
 
     /**
      * Optional {@link android.app.PendingIntent} extra used to deliver the result of the SIM
      * activation request.
      * TODO: Add information about the structure and response data used with the pending intent.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SIM_ACTIVATION_RESPONSE =
             "android.intent.extra.SIM_ACTIVATION_RESPONSE";
 
@@ -7134,8 +7085,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * <p>The value is boolean. By default false.
      * @see #ACTION_QUICK_VIEW
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public static final String EXTRA_QUICK_VIEW_ADVANCED =
             "android.intent.extra.QUICK_VIEW_ADVANCED";
@@ -7190,9 +7141,8 @@ public class Intent implements Parcelable, Cloneable {
      * intents to specify the resource type granted. Possible values are
      * {@link #EXTRA_MEDIA_RESOURCE_TYPE_VIDEO_CODEC} or
      * {@link #EXTRA_MEDIA_RESOURCE_TYPE_AUDIO_CODEC}.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_MEDIA_RESOURCE_TYPE =
             "android.intent.extra.MEDIA_RESOURCE_TYPE";
 
@@ -7207,17 +7157,15 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Used as an int value for {@link #EXTRA_MEDIA_RESOURCE_TYPE}
      * to represent that a video codec is allowed to use.
-     *
-     * @hide
      */
+    @Hide
     public static final int EXTRA_MEDIA_RESOURCE_TYPE_VIDEO_CODEC = 0;
 
     /**
      * Used as an int value for {@link #EXTRA_MEDIA_RESOURCE_TYPE}
      * to represent that a audio codec is allowed to use.
-     *
-     * @hide
      */
+    @Hide
     public static final int EXTRA_MEDIA_RESOURCE_TYPE_AUDIO_CODEC = 1;
 
     /**
@@ -7233,18 +7181,16 @@ public class Intent implements Parcelable, Cloneable {
      * Used as an int array extra field in
      * {@link android.content.Intent#ACTION_PACKAGE_REMOVED_INTERNAL}
      * intents to indicate that visibility allow list of this removed package.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_VISIBILITY_ALLOW_LIST =
             "android.intent.extra.VISIBILITY_ALLOW_LIST";
 
     /**
      * A boolean extra used with {@link #ACTION_PACKAGE_DATA_CLEARED} which indicates if the intent
      * is broadcast as part of a restore operation.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_IS_RESTORE =
             "android.intent.extra.IS_RESTORE";
 
@@ -7282,14 +7228,14 @@ public class Intent implements Parcelable, Cloneable {
     // ---------------------------------------------------------------------
     // Intent flags (see mFlags variable).
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_GRANT_" }, value = {
             FLAG_GRANT_READ_URI_PERMISSION, FLAG_GRANT_WRITE_URI_PERMISSION,
             FLAG_GRANT_PERSISTABLE_URI_PERMISSION, FLAG_GRANT_PREFIX_URI_PERMISSION })
     @Retention(RetentionPolicy.SOURCE)
     public @interface GrantUriMode {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_GRANT_" }, value = {
             FLAG_GRANT_READ_URI_PERMISSION, FLAG_GRANT_WRITE_URI_PERMISSION })
     @Retention(RetentionPolicy.SOURCE)
@@ -7298,15 +7244,14 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Test if given mode flags specify an access mode, which must be at least
      * read and/or write.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isAccessUriMode(int modeFlags) {
         return (modeFlags & (Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) != 0;
     }
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_GRANT_READ_URI_PERMISSION,
             FLAG_GRANT_WRITE_URI_PERMISSION,
@@ -7358,7 +7303,7 @@ public class Intent implements Parcelable, Cloneable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface Flags {}
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_FROM_BACKGROUND,
             FLAG_DEBUG_LOG_RESOLUTION,
@@ -7495,16 +7440,15 @@ public class Intent implements Parcelable, Cloneable {
      */
     public static final int FLAG_DIRECT_BOOT_AUTO = 0x00000100;
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static final int FLAG_DEBUG_TRIAGED_MISSING = FLAG_DIRECT_BOOT_AUTO;
 
     /**
      * Internal flag used to indicate ephemeral applications should not be
      * considered when resolving the intent.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_IGNORE_EPHEMERAL = 0x80000000;
 
     /**
@@ -7852,17 +7796,17 @@ public class Intent implements Parcelable, Cloneable {
      * background priority class.
      */
     public static final int FLAG_RECEIVER_FOREGROUND = 0x10000000;
+
     /**
      * If set, when sending a broadcast the recipient will be run on the offload queue.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_RECEIVER_OFFLOAD = 0x80000000;
+
     /**
      * If set, when sending a broadcast the recipient will run on the system dedicated queue.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_RECEIVER_OFFLOAD_FOREGROUND = 0x00000800;
 
     /**
@@ -7871,6 +7815,7 @@ public class Intent implements Parcelable, Cloneable {
      * later receivers from seeing the broadcast.
      */
     public static final int FLAG_RECEIVER_NO_ABORT = 0x08000000;
+
     /**
      * If set, when sending a broadcast <i>before the system has fully booted up
      * (which is even before {@link #ACTION_LOCKED_BOOT_COMPLETED} has been sent)"</i> only
@@ -7884,18 +7829,18 @@ public class Intent implements Parcelable, Cloneable {
      * of boot completion.
      *
      * <p>This is useful to system server mainline modules
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT = 0x04000000;
+
     /**
      * Set when this broadcast is for a boot upgrade, a special mode that
      * allows the broadcast to be sent before the system is ready and launches
      * the app process with no providers running in it.
-     * @hide
      */
+    @Hide
     public static final int FLAG_RECEIVER_BOOT_UPGRADE = 0x02000000;
+
     /**
      * If set, the broadcast will always go to manifest receivers in background (cached
      * or not running) apps, regardless of whether that would be done by default.  By
@@ -7904,23 +7849,23 @@ public class Intent implements Parcelable, Cloneable {
      *
      * NOTE: dumpstate uses this flag numerically, so when its value is changed
      * the broadcast code there must also be changed to match.
-     *
-     * @hide
      */
     @SystemApi
     public static final int FLAG_RECEIVER_INCLUDE_BACKGROUND = 0x01000000;
+
     /**
      * If set, the broadcast will never go to manifest receivers in background (cached
      * or not running) apps, regardless of whether that would be done by default.  By
      * default they will receive broadcasts if the broadcast has specified an
      * explicit component or package name.
-     * @hide
      */
+    @Hide
     public static final int FLAG_RECEIVER_EXCLUDE_BACKGROUND = 0x00800000;
+
     /**
      * If set, this broadcast is being sent from the shell.
-     * @hide
      */
+    @Hide
     public static final int FLAG_RECEIVER_FROM_SHELL = 0x00400000;
 
     /**
@@ -7932,8 +7877,9 @@ public class Intent implements Parcelable, Cloneable {
     public static final int FLAG_RECEIVER_VISIBLE_TO_INSTANT_APPS = 0x00200000;
 
     /**
-     * @hide Flags that can't be changed with PendingIntent.
+     * Flags that can't be changed with PendingIntent.
      */
+    @Hide
     public static final int IMMUTABLE_FLAGS = FLAG_GRANT_READ_URI_PERMISSION
             | FLAG_GRANT_WRITE_URI_PERMISSION | FLAG_GRANT_PERSISTABLE_URI_PERMISSION
             | FLAG_GRANT_PREFIX_URI_PERMISSION;
@@ -7972,7 +7918,8 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * Local flag indicating this instance was created by the system.
      */
-    /** @hide */
+
+    @Hide
     public static final int LOCAL_FLAG_FROM_SYSTEM = 1 << 5;
 
     /**
@@ -7980,7 +7927,7 @@ public class Intent implements Parcelable, Cloneable {
      */
     private static final int LOCAL_FLAG_TRUSTED_CREATOR_TOKEN_PRESENT = 1 << 6;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "EXTENDED_FLAG_" }, value = {
             EXTENDED_FLAG_FILTER_MISMATCH,
             EXTENDED_FLAG_MISSING_CREATOR_OR_INVALID_TOKEN,
@@ -7992,31 +7939,27 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * This flag is not normally set by application code, but set for you by the system if
      * an external intent does not match the receiving component's intent filter.
-     *
-     * @hide
      */
     @TestApi
     public static final int EXTENDED_FLAG_FILTER_MISMATCH = 1 << 0;
 
     /**
      * This flag indicates the creator token of this intent is either missing or invalid.
-     *
-     * @hide
      */
+    @Hide
     public static final int EXTENDED_FLAG_MISSING_CREATOR_OR_INVALID_TOKEN = 1 << 1;
 
     /**
      * This flag indicates this intent called {@link #collectExtraIntentKeys()}.
-     *
-     * @hide
      */
+    @Hide
     public static final int EXTENDED_FLAG_NESTED_INTENT_KEYS_COLLECTED = 1 << 2;
 
     // ---------------------------------------------------------------------
     // ---------------------------------------------------------------------
     // toUri() and parseUri() options.
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"URI_"}, value = {
             URI_ALLOW_UNSAFE,
             URI_ANDROID_APP_SCHEME,
@@ -8153,7 +8096,19 @@ public class Intent implements Parcelable, Cloneable {
     private static final int COPY_MODE_FILTER = 1;
     private static final int COPY_MODE_HISTORY = 2;
 
-    /** @hide */
+    /**
+     * If enabled, implicit URI permissions are no longer automatically granted during intent
+     * delivery for {@link #ACTION_SEND}, {@link #ACTION_SEND_MULTIPLE}, and
+     * {@link MediaStore#ACTION_IMAGE_CAPTURE} related intents. Calling applications must
+     * explicitly grant the required URI permissions using {@link #FLAG_GRANT_READ_URI_PERMISSION}
+     * and/or {@link #FLAG_GRANT_WRITE_URI_PERMISSION}.
+     */
+    @Hide
+    @ChangeId
+    @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
+    public static final long RESTRICT_IMPLICIT_URI_GRANTS = 295238578L;
+
+    @Hide
     @IntDef(prefix = { "COPY_MODE_" }, value = {
             COPY_MODE_ALL,
             COPY_MODE_FILTER,
@@ -8239,8 +8194,8 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Make a copy of all members important to identify an intent with its creator token.
-     * @hide
      */
+    @Hide
     public @NonNull Intent cloneForCreatorToken() {
         Intent clone = new Intent()
                 .setAction(this.mAction)
@@ -8870,12 +8825,12 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
+    @Hide
     public interface CommandOptionHandler {
         boolean handleOption(String opt, ShellCommand cmd);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @SuppressWarnings("AndroidFrameworkEfficientCollections")
     public static Intent parseCommandArgs(ShellCommand cmd, CommandOptionHandler optionHandler)
@@ -9298,7 +9253,7 @@ public class Intent implements Parcelable, Cloneable {
         return intent;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static void printIntentArgsHelp(PrintWriter pw, String prefix) {
         final String[] lines = new String[] {
@@ -9431,17 +9386,19 @@ public class Intent implements Parcelable, Cloneable {
 
 
     /**
-     * @hide For the experimental component alias feature. Do not use, unless you know what it is.
+     * For the experimental component alias feature. Do not use, unless you know what it is.
      */
+    @Hide
     @Nullable
-    public Intent getOriginalIntent() {
+    public final Intent getOriginalIntent() {
         return mOriginalIntent;
     }
 
     /**
-     * @hide For the experimental component alias feature. Do not use, unless you know what it is.
+     * For the experimental component alias feature. Do not use, unless you know what it is.
      */
-    public void setOriginalIntent(@Nullable Intent originalIntent) {
+    @Hide
+    public final void setOriginalIntent(@Nullable Intent originalIntent) {
         mOriginalIntent = originalIntent;
     }
 
@@ -9567,18 +9524,18 @@ public class Intent implements Parcelable, Cloneable {
         return mClipData;
     }
 
-    /** @hide */
+    @Hide
     public @CanBeCURRENT @UserIdInt int getContentUserHint() {
         return mContentUserHint;
     }
 
-    /** @hide */
-    public String getLaunchToken() {
+    @Hide
+    public final String getLaunchToken() {
         return mLaunchToken;
     }
 
-    /** @hide */
-    public void setLaunchToken(String launchToken) {
+    @Hide
+    public final void setLaunchToken(String launchToken) {
         mLaunchToken = launchToken;
     }
 
@@ -9612,7 +9569,7 @@ public class Intent implements Parcelable, Cloneable {
         return mExtras != null && mExtras.hasFileDescriptors();
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void setAllowFds(boolean allowFds) {
         if (mExtras != null) {
@@ -9620,8 +9577,8 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
-    public void setDefusable(boolean defusable) {
+    @Hide
+    public final void setDefusable(boolean defusable) {
         if (mExtras != null) {
             mExtras.setDefusable(defusable);
         }
@@ -9636,11 +9593,11 @@ public class Intent implements Parcelable, Cloneable {
      * or null if none was found.
      *
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
-    public Object getExtra(String name) {
+    public final Object getExtra(String name) {
         return getExtra(name, null);
     }
 
@@ -10157,11 +10114,11 @@ public class Intent implements Parcelable, Cloneable {
      * @see #putExtra(String, IBinder)
      *
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
-    public IBinder getIBinderExtra(String name) {
+    public final IBinder getIBinderExtra(String name) {
         return mExtras == null ? null : mExtras.getIBinder(name);
     }
 
@@ -10178,11 +10135,11 @@ public class Intent implements Parcelable, Cloneable {
      * @see #putExtra
      *
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
-    public Object getExtra(String name, Object defaultValue) {
+    public final Object getExtra(String name, Object defaultValue) {
         Object result = defaultValue;
         if (mExtras != null) {
             Object result2 = mExtras.get(name);
@@ -10208,9 +10165,9 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Returns the total size of the extras in bytes, or 0 if no extras are present.
-     * @hide
      */
-    public int getExtrasTotalSize() {
+    @Hide
+    public final int getExtrasTotalSize() {
         return (mExtras != null)
                 ? mExtras.getSize()
                 : 0;
@@ -10219,18 +10176,18 @@ public class Intent implements Parcelable, Cloneable {
     /**
      * @return Whether {@link #maybeStripForHistory} will return an lightened intent or
      * return itself as-is.
-     * @hide
      */
-    public boolean canStripForHistory() {
+    @Hide
+    public final boolean canStripForHistory() {
         return ((mExtras != null) && mExtras.isParcelled()) || (mClipData != null);
     }
 
     /**
      * Call it when the system needs to keep an intent for logging purposes to remove fields
      * that are not needed for logging.
-     * @hide
      */
-    public Intent maybeStripForHistory() {
+    @Hide
+    public final Intent maybeStripForHistory() {
         // TODO Scan and remove possibly heavy instances like Bitmaps from unparcelled extras?
 
         if (!canStripForHistory()) {
@@ -10261,17 +10218,15 @@ public class Intent implements Parcelable, Cloneable {
      * @return The currently set extended flags.
      * @see #addExtendedFlags
      * @see #removeExtendedFlags
-     *
-     * @hide
      */
     @TestApi
     public @ExtendedFlags int getExtendedFlags() {
         return mExtendedFlags;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
-    public boolean isExcludingStopped() {
+    public final boolean isExcludingStopped() {
         return (mFlags&(FLAG_EXCLUDE_STOPPED_PACKAGES|FLAG_INCLUDE_STOPPED_PACKAGES))
                 == FLAG_EXCLUDE_STOPPED_PACKAGES;
     }
@@ -10418,8 +10373,8 @@ public class Intent implements Parcelable, Cloneable {
      * intents to system apps.  Throws an exception if there are
      * multiple potential matches to the Intent.  Returns null if
      * there are no matches.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable ComponentName resolveSystemService(@NonNull PackageManager pm,
             @PackageManager.ComponentInfoFlagsBits int flags) {
@@ -10784,8 +10739,8 @@ public class Intent implements Parcelable, Cloneable {
      * This is NOT a secure mechanism to identify the user who sent the intent.
      * When the intent is sent to a different user, it is used to fix uris by adding the user ID
      * who sent the intent.
-     * @hide
      */
+    @Hide
     public void prepareToLeaveUser(int userId) {
         // If mContentUserHint is not UserHandle.USER_CURRENT, the intent has already left a user.
         // We want mContentUserHint to refer to the original user, so don't do anything.
@@ -11457,8 +11412,8 @@ public class Intent implements Parcelable, Cloneable {
      * @see #getIBinderExtra(String)
      *
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public @NonNull Intent putExtra(String name, IBinder value) {
@@ -11606,8 +11561,6 @@ public class Intent implements Parcelable, Cloneable {
      *         a single statement.
      * @see #getExtendedFlags
      * @see #removeExtendedFlags
-     *
-     * @hide
      */
     @TestApi
     public @NonNull Intent addExtendedFlags(@ExtendedFlags int flags) {
@@ -11633,10 +11586,9 @@ public class Intent implements Parcelable, Cloneable {
      * @param flags The flags to remove.
      * @see #getExtendedFlags
      * @see #addExtendedFlags
-     *
-     * @hide
      */
-    public void removeExtendedFlags(@ExtendedFlags int flags) {
+    @Hide
+    public final void removeExtendedFlags(@ExtendedFlags int flags) {
         mExtendedFlags &= ~flags;
     }
 
@@ -11766,7 +11718,7 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FILL_IN_" }, value = {
             FILL_IN_ACTION,
             FILL_IN_DATA,
@@ -12024,10 +11976,9 @@ public class Intent implements Parcelable, Cloneable {
      * <p> Note the extras data in this intent is treated as the {@code first} param
      * and the extras data in {@code other} intent is treated as the {@code last} param
      * when using the passed in {@link BundleMerger} object.
-     *
-     * @hide
      */
-    public void mergeExtras(@NonNull Intent other, @NonNull BundleMerger extrasMerger) {
+    @Hide
+    public final void mergeExtras(@NonNull Intent other, @NonNull BundleMerger extrasMerger) {
         mExtras = extrasMerger.merge(mExtras, other.mExtras);
     }
 
@@ -12141,16 +12092,16 @@ public class Intent implements Parcelable, Cloneable {
         return b.toString();
     }
 
-    /** @hide */
+    @Hide
     public void toString(@NonNull StringBuilder b) {
         b.append("Intent { ");
         toShortString(b, true, true, true, false);
         b.append(" }");
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
-    public String toInsecureString() {
+    public final String toInsecureString() {
         StringBuilder b = new StringBuilder(128);
 
         b.append("Intent { ");
@@ -12160,14 +12111,14 @@ public class Intent implements Parcelable, Cloneable {
         return b.toString();
     }
 
-    /** @hide */
-    public String toShortString(boolean secure, boolean comp, boolean extras, boolean clip) {
+    @Hide
+    public final String toShortString(boolean secure, boolean comp, boolean extras, boolean clip) {
         StringBuilder b = new StringBuilder(128);
         toShortString(b, secure, comp, extras, clip);
         return b.toString();
     }
 
-    /** @hide */
+    @Hide
     public void toShortString(StringBuilder b, boolean secure, boolean comp, boolean extras,
             boolean clip) {
         boolean first = true;
@@ -12283,19 +12234,19 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
-    public void dumpDebug(ProtoOutputStream proto, long fieldId) {
+    @Hide
+    public final void dumpDebug(ProtoOutputStream proto, long fieldId) {
         // Same input parameters that toString() gives to toShortString().
         dumpDebug(proto, fieldId, true, true, true, false);
     }
 
-    /** @hide */
-    public void dumpDebug(ProtoOutputStream proto) {
+    @Hide
+    public final void dumpDebug(ProtoOutputStream proto) {
         // Same input parameters that toString() gives to toShortString().
         dumpDebugWithoutFieldId(proto, true, true, true, false);
     }
 
-    /** @hide */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId, boolean secure, boolean comp,
             boolean extras, boolean clip) {
         long token = proto.start(fieldId);
@@ -12555,11 +12506,10 @@ public class Intent implements Parcelable, Cloneable {
         private ArraySet<NestedIntentKey> mNestedIntentKeys;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static class NestedIntentKey {
-        /** @hide */
+
+        @Hide
         @IntDef(flag = true, prefix = {"NESTED_INTENT_KEY_TYPE"}, value = {
                 NESTED_INTENT_KEY_TYPE_EXTRA_PARCEL,
                 NESTED_INTENT_KEY_TYPE_EXTRA_PARCEL_ARRAY,
@@ -12619,30 +12569,30 @@ public class Intent implements Parcelable, Cloneable {
 
     private @Nullable CreatorTokenInfo mCreatorTokenInfo;
 
-    /** @hide */
-    public void removeCreatorTokenInfo() {
+    @Hide
+    public final void removeCreatorTokenInfo() {
         mCreatorTokenInfo = null;
     }
 
-    /** @hide */
-    public void removeCreatorToken() {
+    @Hide
+    public final void removeCreatorToken() {
         if (mCreatorTokenInfo != null) {
             mCreatorTokenInfo.mCreatorToken = null;
         }
     }
 
-    /** @hide */
+    @Hide
     public @Nullable IBinder getCreatorToken() {
         return mCreatorTokenInfo == null ? null : mCreatorTokenInfo.mCreatorToken;
     }
 
-    /** @hide */
-    public Set<NestedIntentKey> getExtraIntentKeys() {
+    @Hide
+    public final Set<NestedIntentKey> getExtraIntentKeys() {
         return mCreatorTokenInfo == null ? null : mCreatorTokenInfo.mNestedIntentKeys;
     }
 
-    /** @hide */
-    public void setCreatorToken(@NonNull IBinder creatorToken) {
+    @Hide
+    public final void setCreatorToken(@NonNull IBinder creatorToken) {
         if (mCreatorTokenInfo == null) {
             mCreatorTokenInfo = new CreatorTokenInfo();
         }
@@ -12653,9 +12603,9 @@ public class Intent implements Parcelable, Cloneable {
      * Collects keys in the extra bundle whose value are intents.
      * With these keys collected on the client side, the system server would only unparcel values
      * of these keys and create IntentCreatorToken for them.
-     * @hide
      */
-    public void collectExtraIntentKeys() {
+    @Hide
+    public final void collectExtraIntentKeys() {
         collectExtraIntentKeys(false);
     }
 
@@ -12669,12 +12619,10 @@ public class Intent implements Parcelable, Cloneable {
      *
      * @param forceUnparcel if it is true, unparcel everything to determine if an object is an
      *                      intent. Otherwise, do not unparcel anything.
-     * @hide
      */
-    public void collectExtraIntentKeys(boolean forceUnparcel) {
-        if (preventIntentRedirect()) {
-            collectNestedIntentKeysRecur(new ArraySet<>(), forceUnparcel);
-        }
+    @Hide
+    public final void collectExtraIntentKeys(boolean forceUnparcel) {
+        collectNestedIntentKeysRecur(new ArraySet<>(), forceUnparcel);
     }
 
     private void collectNestedIntentKeysRecur(Set<Intent> visited, boolean forceUnparcel) {
@@ -12783,8 +12731,8 @@ public class Intent implements Parcelable, Cloneable {
         }
     };
 
-    /** @hide */
-    public void checkCreatorToken() {
+    @Hide
+    public final void checkCreatorToken() {
         forEachNestedCreatorToken(MARK_TRUSTED_TOKEN_PRESENT_ACTION, ENABLE_TOKEN_VERIFY_ACTION);
         if (mExtras != null) {
             // mark the bundle as intent extras after calls to getParcelable.
@@ -12797,14 +12745,21 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
-    public void forEachNestedCreatorToken(Consumer<? super Intent> action) {
+    @Hide
+    public final void forEachNestedCreatorToken(Consumer<? super Intent> action) {
         forEachNestedCreatorToken(action, null);
     }
 
     private void forEachNestedCreatorToken(Consumer<? super Intent> action,
             Consumer<? super Intent> postAction) {
+        forEachNestedCreatorToken(action, postAction, new ArraySet<>());
+    }
+
+    private void forEachNestedCreatorToken(Consumer<? super Intent> action,
+            Consumer<? super Intent> postAction, Set<Intent> visited) {
         if (mExtras == null && mClipData == null) return;
+        if (visited.contains(this)) return;
+        visited.add(this);
 
         if (mCreatorTokenInfo != null && mCreatorTokenInfo.mNestedIntentKeys != null) {
             int N = mCreatorTokenInfo.mNestedIntentKeys.size();
@@ -12813,10 +12768,12 @@ public class Intent implements Parcelable, Cloneable {
                 Intent extraIntent = extractIntentFromKey(key);
 
                 if (extraIntent != null) {
-                    action.accept(extraIntent);
-                    extraIntent.forEachNestedCreatorToken(action);
-                    if (postAction != null) {
-                        postAction.accept(extraIntent);
+                    if (!visited.contains(extraIntent)) {
+                        action.accept(extraIntent);
+                        extraIntent.forEachNestedCreatorToken(action, postAction, visited);
+                        if (postAction != null) {
+                            postAction.accept(extraIntent);
+                        }
                     }
                 } else {
                     Log.w(TAG, getLogMessageForKey(key));
@@ -12896,7 +12853,6 @@ public class Intent implements Parcelable, Cloneable {
      * permission to launch or block it from granting URI access to the tagert it cannot access.
      * This method provides a way to opt out this feature.
      */
-    @FlaggedApi(FLAG_PREVENT_INTENT_REDIRECT)
     public void removeLaunchSecurityProtection() {
         mExtendedFlags &= ~EXTENDED_FLAG_MISSING_CREATOR_OR_INVALID_TOKEN;
         removeCreatorTokenInfo();
@@ -12952,25 +12908,23 @@ public class Intent implements Parcelable, Cloneable {
             out.writeInt(0);
         }
 
-        if (preventIntentRedirect()) {
-            if (mCreatorTokenInfo == null) {
-                out.writeInt(0);
-            } else {
-                out.writeInt(1);
-                out.writeStrongBinder(mCreatorTokenInfo.mCreatorToken);
+        if (mCreatorTokenInfo == null) {
+            out.writeInt(0);
+        } else {
+            out.writeInt(1);
+            out.writeStrongBinder(mCreatorTokenInfo.mCreatorToken);
 
-                if (mCreatorTokenInfo.mNestedIntentKeys != null) {
-                    final int N = mCreatorTokenInfo.mNestedIntentKeys.size();
-                    out.writeInt(N);
-                    for (int i = 0; i < N; i++) {
-                        NestedIntentKey key = mCreatorTokenInfo.mNestedIntentKeys.valueAt(i);
-                        out.writeInt(key.mType);
-                        out.writeString8(key.mKey);
-                        out.writeInt(key.mIndex);
-                    }
-                } else {
-                    out.writeInt(0);
+            if (mCreatorTokenInfo.mNestedIntentKeys != null) {
+                final int N = mCreatorTokenInfo.mNestedIntentKeys.size();
+                out.writeInt(N);
+                for (int i = 0; i < N; i++) {
+                    NestedIntentKey key = mCreatorTokenInfo.mNestedIntentKeys.valueAt(i);
+                    out.writeInt(key.mType);
+                    out.writeString8(key.mKey);
+                    out.writeInt(key.mIndex);
                 }
+            } else {
+                out.writeInt(0);
             }
         }
     }
@@ -12985,15 +12939,15 @@ public class Intent implements Parcelable, Cloneable {
         }
     };
 
-    /** @hide */
+    @Hide
     protected Intent(Parcel in) {
-        // Remember that we came from a remote process to help detect security
-        // issues caused by later unsafe launches
-        mLocalFlags = LOCAL_FLAG_FROM_PARCEL;
         readFromParcel(in);
     }
 
     public void readFromParcel(Parcel in) {
+        // Remember that we came from a remote process to help detect security
+        // issues caused by later unsafe launches
+        mLocalFlags = LOCAL_FLAG_FROM_PARCEL;
         setAction(in.readString8());
         mData = Uri.CREATOR.createFromParcel(in);
         mType = in.readString8();
@@ -13031,21 +12985,19 @@ public class Intent implements Parcelable, Cloneable {
             mOriginalIntent = new Intent(in);
         }
 
-        if (preventIntentRedirect()) {
-            if (in.readInt() != 0) {
-                mCreatorTokenInfo = new CreatorTokenInfo();
-                mCreatorTokenInfo.mCreatorToken = in.readStrongBinder();
+        if (in.readInt() != 0) {
+            mCreatorTokenInfo = new CreatorTokenInfo();
+            mCreatorTokenInfo.mCreatorToken = in.readStrongBinder();
 
-                N = in.readInt();
-                if (N > 0) {
-                    mCreatorTokenInfo.mNestedIntentKeys = new ArraySet<>(N);
-                    for (int i = 0; i < N; i++) {
-                        int type = in.readInt();
-                        String key = in.readString8();
-                        int index = in.readInt();
-                        mCreatorTokenInfo.mNestedIntentKeys.append(
-                                new NestedIntentKey(type, key, index));
-                    }
+            N = in.readInt();
+            if (N > 0) {
+                mCreatorTokenInfo.mNestedIntentKeys = new ArraySet<>(N);
+                for (int i = 0; i < N; i++) {
+                    int type = in.readInt();
+                    String key = in.readString8();
+                    int index = in.readInt();
+                    mCreatorTokenInfo.mNestedIntentKeys.append(
+                            new NestedIntentKey(type, key, index));
                 }
             }
         }
@@ -13128,8 +13080,8 @@ public class Intent implements Parcelable, Cloneable {
         return intent;
     }
 
-    /** @hide */
-    public void saveToXml(XmlSerializer out) throws IOException {
+    @Hide
+    public final void saveToXml(XmlSerializer out) throws IOException {
         if (mAction != null) {
             out.attribute(null, ATTR_ACTION, mAction);
         }
@@ -13159,7 +13111,7 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
+    @Hide
     public static Intent restoreFromXml(XmlPullParser in) throws IOException,
             XmlPullParserException {
         Intent intent = new Intent();
@@ -13245,12 +13197,11 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Prepare this {@link Intent} to leave an app process.
-     *
-     * @hide
      */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
-    public void prepareToLeaveProcess(Context context) {
+    public final void prepareToLeaveProcess(Context context) {
         final boolean leavingPackage;
         if (mComponent != null) {
             leavingPackage = !Objects.equals(mComponent.getPackageName(), context.getPackageName());
@@ -13267,17 +13218,14 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Prepare this {@link Intent} to leave an app process.
-     *
-     * @hide
      */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
-    public void prepareToLeaveProcess(boolean leavingPackage) {
+    public final void prepareToLeaveProcess(boolean leavingPackage) {
         prepareToLeaveProcess(leavingPackage, true);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     void prepareToLeaveProcess(boolean leavingPackage, boolean isTopLevel) {
         setAllowFds(false);
 
@@ -13374,11 +13322,10 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
-    public void prepareToEnterProcess(boolean fromProtectedComponent, AttributionSource source) {
+    public final void prepareToEnterProcess(boolean fromProtectedComponent,
+            AttributionSource source) {
         if (fromProtectedComponent) {
             prepareToEnterProcess(LOCAL_FLAG_FROM_PROTECTED_COMPONENT, source);
         } else {
@@ -13386,11 +13333,9 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
-    public void prepareToEnterProcess(int localFlags, AttributionSource source) {
+    public final void prepareToEnterProcess(int localFlags, AttributionSource source) {
         // We just entered destination process, so we should be able to read all
         // parcelables inside.
         setDefusable(true);
@@ -13434,8 +13379,8 @@ public class Intent implements Parcelable, Cloneable {
         }
     }
 
-    /** @hide */
-    public boolean hasWebURI() {
+    @Hide
+    public final boolean hasWebURI() {
         if (getData() == null) {
             return false;
         }
@@ -13446,8 +13391,8 @@ public class Intent implements Parcelable, Cloneable {
         return scheme.equals(IntentFilter.SCHEME_HTTP) || scheme.equals(IntentFilter.SCHEME_HTTPS);
     }
 
-    /** @hide */
-    public boolean isWebIntent() {
+    @Hide
+    public final boolean isWebIntent() {
         return ACTION_VIEW.equals(mAction)
                 && hasWebURI();
     }
@@ -13460,8 +13405,8 @@ public class Intent implements Parcelable, Cloneable {
                 || MediaStore.ACTION_VIDEO_CAPTURE.equals(mAction));
     }
 
-    /** @hide */
-    public boolean isImplicitImageCaptureIntent() {
+    @Hide
+    public final boolean isImplicitImageCaptureIntent() {
         return mPackage == null && mComponent == null && isImageCaptureIntent();
     }
 
@@ -13491,9 +13436,7 @@ public class Intent implements Parcelable, Cloneable {
         return (mExtendedFlags & EXTENDED_FLAG_FILTER_MISMATCH) != 0;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
      public void fixUris(int contentUserHint) {
         Uri data = getData();
@@ -13532,10 +13475,10 @@ public class Intent implements Parcelable, Cloneable {
      * intents in {@link #ACTION_CHOOSER}.
      *
      * @return Whether any contents were migrated.
-     * @hide
      */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
-    public boolean migrateExtraStreamToClipData() {
+    public final boolean migrateExtraStreamToClipData() {
         return migrateExtraStreamToClipData(AppGlobals.getInitialApplication());
     }
 
@@ -13546,8 +13489,8 @@ public class Intent implements Parcelable, Cloneable {
      *
      * @param context app context
      * @return Whether any contents were migrated.
-     * @hide
      */
+    @Hide
     @android.ravenwood.annotation.RavenwoodThrow
     public boolean migrateExtraStreamToClipData(Context context) {
         // Refuse to touch if extras already parcelled
@@ -13599,15 +13542,19 @@ public class Intent implements Parcelable, Cloneable {
                         String errorMessage =
                                 "Implicit URI grant for " + ACTION_SEND + " action will be "
                                         + "discontinued from Android 18 onwards. Please set the "
-                                        + "grant explicitly in the app.";
+                                        + "grant explicitly in the app."
+                                        + " See https://goo.gle/implicit-uri-grants for more info.";
                         if (android.security.Flags.strictModeViolationForImplicitUriGrantsEnabled()
                                 && StrictMode.vmImplicitUriPermissionGrantEnabled()) {
                             StrictMode.onImplicitUriPermissionGrant(errorMessage);
                         }
                         int grantType;
-                        if (android.security.Flags.implicitUriGrantsRestrictedForSendAction()) {
-                            Log.e(TAG, "Skipping implicit URI grants for " + ACTION_SEND
-                                    + " action because it is restricted", new Throwable());
+                        if (isImplicitUriGrantRestrictedForSend()) {
+                            Log.e(TAG, "Implicit URI read grant for " + ACTION_SEND
+                                    + " action is restricted and was not granted. Please set the"
+                                    + " grant explicitly in the app."
+                                    + " See https://goo.gle/implicit-uri-grants for more info.",
+                                    new Throwable());
                             grantType = IMPLICIT_URI_GRANT_EVENT_REPORTED__GRANT_TYPE__RESTRICTED;
                         } else {
                             Log.e(TAG, errorMessage, new Throwable());
@@ -13619,7 +13566,8 @@ public class Intent implements Parcelable, Cloneable {
                                 context.getApplicationInfo().uid,
                                 grantType,
                                 IMPLICIT_URI_GRANT_EVENT_REPORTED__ACCESS_TYPE__READ,
-                                IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__SEND);
+                                IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__SEND,
+                                context.getApplicationInfo().targetSdkVersion);
                     }
                     return true;
                 }
@@ -13662,16 +13610,18 @@ public class Intent implements Parcelable, Cloneable {
                     if (streams != null && isMissingGrantFlag(FLAG_GRANT_READ_URI_PERMISSION)) {
                         String errorMessage = "Implicit URI grant for " + ACTION_SEND_MULTIPLE
                                 + " action will be discontinued from Android 18 onwards. Please"
-                                + " set the grant explicitly in the app.";
+                                + " set the grant explicitly in the app."
+                                + " See https://goo.gle/implicit-uri-grants for more info.";
                         if (android.security.Flags.strictModeViolationForImplicitUriGrantsEnabled()
                                 && StrictMode.vmImplicitUriPermissionGrantEnabled()) {
                             StrictMode.onImplicitUriPermissionGrant(errorMessage);
                         }
                         int grantType;
-                        if (android.security.Flags
-                                .implicitUriGrantsRestrictedForSendmultipleImagecaptureActions()) {
-                            Log.e(TAG, "Skipping implicit URI grants for "
-                                    + ACTION_SEND_MULTIPLE + " action because it is restricted",
+                        if (isImplicitUriGrantRestrictedForSendMultipleOrImageCapture()) {
+                            Log.e(TAG, "Implicit URI read grant for " + ACTION_SEND_MULTIPLE
+                                    + " action is restricted and was not granted. Please set the"
+                                    + " grant explicitly in the app."
+                                    + " See https://goo.gle/implicit-uri-grants for more info.",
                                     new Throwable());
                             grantType = IMPLICIT_URI_GRANT_EVENT_REPORTED__GRANT_TYPE__RESTRICTED;
                         } else {
@@ -13684,7 +13634,8 @@ public class Intent implements Parcelable, Cloneable {
                                 context.getApplicationInfo().uid,
                                 grantType,
                                 IMPLICIT_URI_GRANT_EVENT_REPORTED__ACCESS_TYPE__READ,
-                                IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__SEND_MULTIPLE);
+                                IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__SEND_MULTIPLE,
+                                context.getApplicationInfo().targetSdkVersion);
                     }
                     return true;
                 }
@@ -13705,19 +13656,22 @@ public class Intent implements Parcelable, Cloneable {
                 setClipData(ClipData.newRawUri("", output));
 
                 if (isMissingGrantFlag(FLAG_GRANT_READ_URI_PERMISSION)) {
-                    String errorMessage = "Implicit URI read grant for ImageCapture action will be "
-                                    + "discontinued from Android 18 onwards. Please set the grant"
-                                    + " explicitly in the app.";
+                    String errorMessage = "Implicit URI read grant for ImageCapture action ("
+                            + action + ") will be discontinued from Android 18 onwards. Please"
+                            + " set the grant explicitly in the app."
+                            + " See https://goo.gle/implicit-uri-grants for more info.";
                     if (android.security.Flags.strictModeViolationForImplicitUriGrantsEnabled()
                             && StrictMode.vmImplicitUriPermissionGrantEnabled()) {
                         StrictMode.onImplicitUriPermissionGrant(errorMessage);
                     }
                     int grantType;
-                    if (android.security.Flags
-                            .implicitUriGrantsRestrictedForSendmultipleImagecaptureActions()) {
+                    if (isImplicitUriGrantRestrictedForSendMultipleOrImageCapture()) {
                         Log.e(TAG,
-                                "Skipping implicit URI read grants for ImageCapture action "
-                                        + "because it is restricted", new Throwable());
+                                "Implicit URI read grant for ImageCapture action (" + action
+                                        + ") is restricted and was not granted. Please set the"
+                                        + " grant explicitly in the app."
+                                        + " See https://goo.gle/implicit-uri-grants for more info.",
+                                        new Throwable());
                         grantType = IMPLICIT_URI_GRANT_EVENT_REPORTED__GRANT_TYPE__RESTRICTED;
                     } else {
                         Log.e(TAG, errorMessage, new Throwable());
@@ -13728,23 +13682,26 @@ public class Intent implements Parcelable, Cloneable {
                             context.getApplicationInfo().uid,
                             grantType,
                             IMPLICIT_URI_GRANT_EVENT_REPORTED__ACCESS_TYPE__READ,
-                            IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__IMAGE_CAPTURE);
+                            IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__IMAGE_CAPTURE,
+                            context.getApplicationInfo().targetSdkVersion);
                 }
                 if (isMissingGrantFlag(FLAG_GRANT_WRITE_URI_PERMISSION)) {
-                    String errorMessage =
-                            "Implicit URI write grant for ImageCapture action will be "
-                                    + "discontinued from Android 18 onwards. Please set the grant"
-                                    + " explicitly in the app.";
+                    String errorMessage = "Implicit URI write grant for ImageCapture action ("
+                            + action + ") will be discontinued from Android 18 onwards. Please"
+                            + " set the grant explicitly in the app."
+                            + " See https://goo.gle/implicit-uri-grants for more info.";
                     if (android.security.Flags.strictModeViolationForImplicitUriGrantsEnabled()
                             && StrictMode.vmImplicitUriPermissionGrantEnabled()) {
                         StrictMode.onImplicitUriPermissionGrant(errorMessage);
                     }
                     int grantType;
-                    if (android.security.Flags
-                            .implicitUriGrantsRestrictedForSendmultipleImagecaptureActions()) {
+                    if (isImplicitUriGrantRestrictedForSendMultipleOrImageCapture()) {
                         Log.e(TAG,
-                                "Skipping implicit URI write grants for ImageCapture action "
-                                        + "because it is restricted", new Throwable());
+                                "Implicit URI write grant for ImageCapture action (" + action
+                                        + ") is restricted and was not granted. Please set the"
+                                        + " grant explicitly in the app."
+                                        + " See https://goo.gle/implicit-uri-grants for more info.",
+                                        new Throwable());
                         grantType = IMPLICIT_URI_GRANT_EVENT_REPORTED__GRANT_TYPE__RESTRICTED;
                     } else {
                         Log.e(TAG, errorMessage, new Throwable());
@@ -13755,13 +13712,25 @@ public class Intent implements Parcelable, Cloneable {
                             context.getApplicationInfo().uid,
                             grantType,
                             IMPLICIT_URI_GRANT_EVENT_REPORTED__ACCESS_TYPE__WRITE,
-                            IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__IMAGE_CAPTURE);
+                            IMPLICIT_URI_GRANT_EVENT_REPORTED__ACTION_TYPE__IMAGE_CAPTURE,
+                            context.getApplicationInfo().targetSdkVersion);
                 }
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static boolean isImplicitUriGrantRestrictedForSend() {
+        return android.security.Flags.implicitUriGrantsRestrictedForSendAction()
+                && CompatChanges.isChangeEnabled(RESTRICT_IMPLICIT_URI_GRANTS);
+    }
+
+    private static boolean isImplicitUriGrantRestrictedForSendMultipleOrImageCapture() {
+        return android.security.Flags
+                        .implicitUriGrantsRestrictedForSendmultipleImagecaptureActions()
+                && CompatChanges.isChangeEnabled(RESTRICT_IMPLICIT_URI_GRANTS);
     }
 
     private boolean isMissingGrantFlag(int grantFlagToCheck) {
@@ -13788,8 +13757,8 @@ public class Intent implements Parcelable, Cloneable {
 
     /**
      * Convert the dock state to a human readable format.
-     * @hide
      */
+    @Hide
     public static String dockStateToString(int dock) {
         switch (dock) {
             case EXTRA_DOCK_STATE_HE_DESK:
@@ -13815,8 +13784,8 @@ public class Intent implements Parcelable, Cloneable {
         return new ClipData.Item(text, htmlText, null, uri);
     }
 
-    /** @hide */
-    public boolean isDocument() {
+    @Hide
+    public final boolean isDocument() {
         return (mFlags & FLAG_ACTIVITY_NEW_DOCUMENT) == FLAG_ACTIVITY_NEW_DOCUMENT;
     }
 }

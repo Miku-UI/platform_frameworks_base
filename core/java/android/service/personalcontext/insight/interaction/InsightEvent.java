@@ -16,34 +16,38 @@
 
 package android.service.personalcontext.insight.interaction;
 
+import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
+
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SystemApi;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
+import android.service.personalcontext.insight.ContextInsight;
+import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.service.personalcontext.insight.PublishedContextInsight;
-import android.service.personalcontext.insight.PublishedContextInsightWrapper;
 
 import androidx.annotation.NonNull;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.UUID;
 
 /**
  * Provides information about an event that occurred on an insight.
- *
- * @hide
  */
-@SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@SystemApi(client = PRIVILEGED_APPS)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public final class InsightEvent implements Parcelable {
+    // TODO(b/516534291): Make this public.
+
     /**
      * Enumeration of event types.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"EVENT_"},
             value = {
@@ -56,6 +60,8 @@ public final class InsightEvent implements Parcelable {
                     EVENT_USER_ATTRIBUTION_REQUESTED,
                     EVENT_USER_FEEDBACK_POSITIVE,
                     EVENT_USER_FEEDBACK_NEGATIVE,
+                    EVENT_RETIRED,
+                    EVENT_USER_EGRESS_REQUESTED,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface EventType {
@@ -88,32 +94,34 @@ public final class InsightEvent implements Parcelable {
     /** Event type for when the user enters negative feedback on the insight. */
     public static final int EVENT_USER_FEEDBACK_NEGATIVE = 8;
 
+    /** Event type reported when the user requests egress for the insight. */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public static final int EVENT_USER_EGRESS_REQUESTED = 9;
+
+    /** Event type for when the insight is no longer used by renderers. */
+    // TODO(b/516534291): Make this public.
+    @Hide
+    public static final int EVENT_RETIRED = 10;
+
     private final @EventType int mEventType;
-    private final PublishedContextInsight mPublishedContextInsight;
+    private final ContextInsight mContextInsight;
     private final long mTimestamp;
 
-    @NonNull
-    private final RenderToken mRenderToken;
-
-    /** @hide */
+    @Hide
     public InsightEvent(
             @EventType int eventType,
-            @NonNull PublishedContextInsight publishedInsight,
-            long timestamp,
-            @NonNull RenderToken renderToken) {
+            @NonNull ContextInsight insight,
+            long timestamp) {
         mEventType = eventType;
-        mPublishedContextInsight = publishedInsight;
+        mContextInsight = insight;
         mTimestamp = timestamp;
-        mRenderToken = renderToken;
     }
 
     private InsightEvent(Parcel in) {
         mEventType = in.readInt();
-        mPublishedContextInsight = in.readParcelable(
-                /* classLoader= */ null, PublishedContextInsightWrapper.class)
-                .getPublishedContextInsight();
+        mContextInsight = in.readParcelable(
+                /* classLoader= */ null, ContextInsightWrapper.class).getContextInsight();
         mTimestamp = in.readLong();
-        mRenderToken = in.readParcelable(null, RenderToken.class);
     }
 
     /** Gets the type of event that occurred. */
@@ -123,8 +131,24 @@ public final class InsightEvent implements Parcelable {
 
     /** Gets the insight that the event occurred on. */
     @NonNull
+    @SystemApi
     public PublishedContextInsight getInsight() {
-        return mPublishedContextInsight;
+        // TODO(b/516534291): Make this deprecated.
+        return new PublishedContextInsight(mContextInsight);
+    }
+
+    @NonNull
+    public android.app.personalcontext.insight.ContextInsight getEventInsight() {
+        return android.service.personalcontext.hint.HintConversionUtils.toApp(mContextInsight);
+    }
+
+    /** Gets the insight that the event occurred on. */
+    @Hide
+    @NonNull
+    public ContextInsight getContextInsight() {
+        // TODO(b/516534291): Make this public.
+
+        return mContextInsight;
     }
 
     /** Gets the system timethat the event occurred at. */
@@ -134,8 +158,10 @@ public final class InsightEvent implements Parcelable {
 
     /** Gets the RenderToken of the Renderer that triggered the event. */
     @NonNull
+    @SystemApi
     public RenderToken getRenderToken() {
-        return mRenderToken;
+        // TODO(b/516534291): Make this deprecated.
+        return new RenderToken(UUID.randomUUID(), null);
     }
 
     @NonNull
@@ -159,8 +185,7 @@ public final class InsightEvent implements Parcelable {
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mEventType);
-        dest.writeParcelable(new PublishedContextInsightWrapper(mPublishedContextInsight), 0);
+        dest.writeParcelable(new ContextInsightWrapper(mContextInsight), 0);
         dest.writeLong(mTimestamp);
-        dest.writeParcelable(mRenderToken, flags);
     }
 }

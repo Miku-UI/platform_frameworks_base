@@ -38,11 +38,14 @@ import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.common.split.SplitScreenUtils
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.DrawableInsets
-import com.android.wm.shell.windowdecor.common.createBackgroundDrawable
+import com.android.wm.shell.windowdecor.common.OPACITY_100
+import com.android.wm.shell.windowdecor.common.OPACITY_38
+import com.android.wm.shell.windowdecor.common.createFocusableBackgroundDrawable
 import com.android.wm.shell.windowdecor.extension.isFullscreen
 import com.android.wm.shell.windowdecor.extension.isPinned
 import com.android.wm.shell.windowdecor.extension.isRtl
@@ -93,12 +96,16 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
     private val iconButtonDrawableInsetEnd
         get() = if (context.isRtl) iconButtonDrawableInsetsLeft else iconButtonDrawableInsetsRight
 
-    private val decorThemeUtil = DecorThemeUtil(context)
+    private val focusStrokeWidth =
+        context.resources.getDimensionPixelSize(R.dimen.desktop_mode_button_focus_stroke_width)
+
+    private lateinit var decorThemeUtil: DecorThemeUtil
+    private lateinit var bubbleFeatureConfig: BubbleFeatureConfig
     private lateinit var style: MenuStyle
 
     private val fullscreenBtn: ImageButton
     private val splitscreenBtn: ImageButton
-    private val floatingBtn: ImageButton
+    private val bubbleBtn: ImageButton
     private val desktopBtn: ImageButton
 
     private lateinit var taskInfo: RunningTaskInfo
@@ -106,38 +113,35 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
     private lateinit var desktopModeUiEventLogger: DesktopModeUiEventLogger
     private var shouldShowDesktopModeButton = false
 
-    private lateinit var onPillItemClicked: (() -> Unit)
+    private var onPillItemClicked: (() -> Unit)? = null
 
     init {
         LayoutInflater.from(context)
             .inflate(R.layout.desktop_mode_window_decor_windowing_pill, this, true)
 
-        fullscreenBtn = requireViewById<ImageButton>(R.id.fullscreen_button)
-        splitscreenBtn = requireViewById<ImageButton>(R.id.split_screen_button)
-        floatingBtn = requireViewById<ImageButton>(R.id.floating_button)
-        desktopBtn = requireViewById<ImageButton>(R.id.desktop_button)
+        fullscreenBtn = requireViewById(R.id.fullscreen_button)
+        splitscreenBtn = requireViewById(R.id.split_screen_button)
+        bubbleBtn = requireViewById(R.id.floating_button)
+        desktopBtn = requireViewById(R.id.desktop_button)
     }
 
-    /**
-     * Initializes the view. This method must be called unless the view is invisible.
-     *
-     * @param windowDecorationActions The [WindowDecorationActions] to perform windowing actions.
-     * @param desktopModeUiEventLogger The logger for desktop mode UI events.
-     * @param shouldShowDesktopModeButton Whether to show the desktop mode button.
-     * @param onPillItemClicked A lambda to be invoked when any pill item is clicked.
-     */
+    /** Initializes the view. This method must be called unless the view is invisible */
     fun initialize(
         windowDecorationActions: WindowDecorationActions,
         desktopModeUiEventLogger: DesktopModeUiEventLogger,
         shouldShowDesktopModeButton: Boolean,
-        onPillItemClicked: (() -> Unit),
+        decorThemeUtilFactory: DecorThemeUtil.Factory,
+        bubbleFeatureConfig: BubbleFeatureConfig,
+        onPillItemClicked: () -> Unit,
     ) {
         this.windowDecorationActions = windowDecorationActions
         this.desktopModeUiEventLogger = desktopModeUiEventLogger
         this.shouldShowDesktopModeButton = shouldShowDesktopModeButton
         this.onPillItemClicked = onPillItemClicked
+        this.decorThemeUtil = decorThemeUtilFactory.create(context)
+        this.bubbleFeatureConfig = bubbleFeatureConfig
 
-        listOf(fullscreenBtn, splitscreenBtn, desktopBtn, floatingBtn).forEach {
+        listOf(fullscreenBtn, splitscreenBtn, desktopBtn, bubbleBtn).forEach {
             it.setOnClickListener(this)
         }
 
@@ -228,6 +232,17 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
                 ),
                 null,
             )
+
+            // Update a11y announcement to say "double tap to enter Bubble"
+            ViewCompat.replaceAccessibilityAction(
+                bubbleBtn,
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                getString(
+                    R.string.app_handle_menu_accessibility_announce,
+                    getString(R.string.float_button_text),
+                ),
+                null,
+            )
         }
     }
 
@@ -259,8 +274,11 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
 
         background.setTint(style.backgroundColor)
 
-        if (!BubbleFlagHelper.enableBubbleToFullscreen() || taskInfo.isFreeform) {
-            floatingBtn.visibility = View.GONE
+        val isBubbleFeatureSupported =
+            BubbleFlagHelper.enableBubbleToFullscreen() &&
+                bubbleFeatureConfig.areAppBubblesSupported()
+        if (!isBubbleFeatureSupported || taskInfo.isFreeform || isInSplitScreen) {
+            bubbleBtn.visibility = View.GONE
         }
 
         if (!Flags.enableNonDefaultDisplaySplitBugfix() && taskInfo.displayId != DEFAULT_DISPLAY) {
@@ -273,75 +291,101 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
         fullscreenBtn.isSelected = taskInfo.isFullscreen && !isInSplitScreen
         fullscreenBtn.isEnabled = !taskInfo.isFullscreen || isInSplitScreen
         fullscreenBtn.imageTintList = style.buttonColor
+        fullscreenBtn.imageAlpha =
+            if (fullscreenBtn.isEnabled) style.enabledOpacity else style.disabledOpacity
+
         splitscreenBtn.isSelected = isInSplitScreen
         splitscreenBtn.isEnabled = !isInSplitScreen
         splitscreenBtn.imageTintList = style.buttonColor
-        floatingBtn.isSelected = taskInfo.isPinned
-        floatingBtn.isEnabled = !taskInfo.isPinned
-        floatingBtn.imageTintList = style.buttonColor
+        splitscreenBtn.imageAlpha =
+            if (splitscreenBtn.isEnabled) style.enabledOpacity else style.disabledOpacity
+
+        bubbleBtn.isSelected = taskInfo.isPinned
+        bubbleBtn.isEnabled = !taskInfo.isPinned
+        bubbleBtn.imageTintList = style.buttonColor
+        bubbleBtn.imageAlpha =
+            if (bubbleBtn.isEnabled) style.enabledOpacity else style.disabledOpacity
+
         desktopBtn.isGone = !shouldShowDesktopModeButton
         desktopBtn.isSelected = taskInfo.isFreeform
         desktopBtn.isEnabled = !taskInfo.isFreeform
         desktopBtn.imageTintList = style.buttonColor
+        desktopBtn.imageAlpha =
+            if (desktopBtn.isEnabled) style.enabledOpacity else style.disabledOpacity
 
-        fullscreenBtn.apply {
-            background =
-                createBackgroundDrawable(
-                    color = style.textColor,
-                    cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = iconButtonDrawableInsetStart,
-                )
-        }
+        fullscreenBtn.background =
+            createFocusableBackgroundDrawable(
+                color = style.hoverAndFocusColor,
+                cornerRadius = iconButtonRippleRadius,
+                drawableInsets = iconButtonDrawableInsetsBase,
+                strokeWidth = focusStrokeWidth,
+            )
 
-        splitscreenBtn.apply {
-            background =
-                createBackgroundDrawable(
-                    color = style.textColor,
-                    cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = iconButtonDrawableInsetsBase,
-                )
-        }
+        splitscreenBtn.background =
+            createFocusableBackgroundDrawable(
+                color = style.hoverAndFocusColor,
+                cornerRadius = iconButtonRippleRadius,
+                drawableInsets = iconButtonDrawableInsetsBase,
+                strokeWidth = focusStrokeWidth,
+            )
         updateSplitScreenButtonOrientation(taskInfo.configuration)
 
-        floatingBtn.apply {
-            background =
-                createBackgroundDrawable(
-                    color = style.textColor,
-                    cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = iconButtonDrawableInsetsBase,
-                )
-        }
+        bubbleBtn.background =
+            createFocusableBackgroundDrawable(
+                color = style.hoverAndFocusColor,
+                cornerRadius = iconButtonRippleRadius,
+                drawableInsets = iconButtonDrawableInsetsBase,
+                strokeWidth = focusStrokeWidth,
+            )
 
-        desktopBtn.apply {
-            background =
-                createBackgroundDrawable(
-                    color = style.textColor,
-                    cornerRadius = iconButtonRippleRadius,
-                    drawableInsets = iconButtonDrawableInsetEnd,
-                )
-        }
+        desktopBtn.background =
+            createFocusableBackgroundDrawable(
+                color = style.hoverAndFocusColor,
+                cornerRadius = iconButtonRippleRadius,
+                drawableInsets = iconButtonDrawableInsetsBase,
+                strokeWidth = focusStrokeWidth,
+            )
     }
 
     /** Update the split screen button (horizontal vs. vertical split) orientation. */
     fun updateSplitScreenButtonOrientation(configuration: Configuration) {
-        splitscreenBtn.rotation =
-            if (
-                SplitScreenUtils.isLeftRightSplit(
-                    SplitScreenUtils.allowLeftRightSplitInPortrait(context.resources),
-                    configuration,
-                    taskInfo.displayId,
-                )
-            ) {
-                0f
-            } else {
-                90f
+        val isLeftRightSplit =
+            SplitScreenUtils.isLeftRightSplit(
+                SplitScreenUtils.allowLeftRightSplitInPortrait(context.resources),
+                configuration,
+                taskInfo.displayId,
+            )
+        splitscreenBtn.rotation = if (isLeftRightSplit) 0f else 90f
+    }
+
+    /** Request accessibility focus on the first enabled button. */
+    fun requestButtonAccessibilityFocus() {
+        val viewToFocus =
+            listOf(fullscreenBtn, splitscreenBtn, bubbleBtn, desktopBtn).firstOrNull {
+                it.visibility == View.VISIBLE && it.isEnabled
             }
+        viewToFocus?.performAccessibilityAction(
+            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+            null,
+        )
+    }
+
+    /** Request focus on the first enabled button. */
+    fun requestButtonFocus(): Boolean {
+        val viewToFocus =
+            listOf(fullscreenBtn, splitscreenBtn, bubbleBtn, desktopBtn).firstOrNull {
+                it.visibility == View.VISIBLE && it.isEnabled
+            }
+        return viewToFocus?.requestFocus() ?: false
     }
 
     private data class MenuStyle(
         @ColorInt val backgroundColor: Int,
         @ColorInt val textColor: Int,
+        @ColorInt val hoverAndFocusColor: Int,
         val buttonColor: ColorStateList,
+        val enabledOpacity: Int = OPACITY_100,
+        val disabledOpacity: Int = OPACITY_38,
     )
 
     private fun calculateMenuStyle(taskInfo: RunningTaskInfo): MenuStyle {
@@ -349,6 +393,7 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
         return MenuStyle(
             backgroundColor = colorScheme.surfaceBright.toArgb(),
             textColor = colorScheme.onSurface.toArgb(),
+            hoverAndFocusColor = colorScheme.primary.toArgb(),
             buttonColor =
                 ColorStateList(
                     arrayOf(
@@ -360,10 +405,12 @@ class WindowingPillView(private val context: Context, attrs: AttributeSet) :
                     intArrayOf(
                         colorScheme.onSurface.toArgb(),
                         colorScheme.onSurface.toArgb(),
-                        colorScheme.primary.toArgb(),
+                        colorScheme.onSurface.toArgb(),
                         colorScheme.onSurface.toArgb(),
                     ),
                 ),
+            enabledOpacity = OPACITY_100,
+            disabledOpacity = OPACITY_38,
         )
     }
 }

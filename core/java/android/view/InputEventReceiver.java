@@ -16,14 +16,18 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.MessageQueue;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 import android.util.SparseIntArray;
+
+import com.android.input.flags.Flags;
 
 import dalvik.system.CloseGuard;
 
@@ -33,13 +37,15 @@ import java.lang.ref.WeakReference;
 
 /**
  * Provides a low-level mechanism for an application to receive input events.
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public abstract class InputEventReceiver {
     private static final String TAG = "InputEventReceiver";
 
     private final CloseGuard mCloseGuard = CloseGuard.get();
+
+    private Throwable mAllocationSite;
 
     private long mReceiverPtr;
 
@@ -52,7 +58,7 @@ public abstract class InputEventReceiver {
 
     private static native long nativeInit(WeakReference<InputEventReceiver> receiver,
             InputChannel inputChannel, MessageQueue messageQueue);
-    private static native void nativeDispose(long receiverPtr);
+    private static native void nativeDispose(long receiverPtr, boolean finalized);
     private static native void nativeFinishInputEvent(long receiverPtr, int seq, boolean handled);
     private static native boolean nativeProbablyHasInput(long receiverPtr);
     private static native boolean nativeConsumeBatchedInputEvents(long receiverPtr,
@@ -82,6 +88,9 @@ public abstract class InputEventReceiver {
                 inputChannel, mLooper.getQueue());
 
         mCloseGuard.open("InputEventReceiver.dispose");
+        if (Build.IS_DEBUGGABLE && Flags.migrateToNewInputConsumer()) {
+            mAllocationSite = new Throwable("InputEventReceiver allocated here");
+        }
     }
 
     @Override
@@ -131,7 +140,35 @@ public abstract class InputEventReceiver {
         }
 
         if (mReceiverPtr != 0) {
-            nativeDispose(mReceiverPtr);
+            if (finalized && Flags.migrateToNewInputConsumer()) {
+                final Throwable allocationSite = mAllocationSite;
+                // Post to the Looper to prevent the finalizer from catching the exception.
+                Runnable crashRunnable = () -> {
+                    final String fixMessage = "InputEventReceiver was not disposed! To fix this, "
+                            + "you must explicitly call dispose() on this InputEventReceiver "
+                            + "object when you are done with it. You must call dispose() from "
+                            + "the exact same Looper thread to which the receiver is attached.";
+
+                    if (allocationSite != null) {
+                        throw new IllegalStateException(fixMessage + " See the cause of this "
+                                + "exception for the allocation stack trace.", allocationSite);
+                    } else {
+                        throw new IllegalStateException(fixMessage);
+                    }
+                };
+
+                boolean posted = new Handler(mLooper).post(crashRunnable);
+                if (!posted) {
+                    // If the background looper is already dead/quitting, post() returns false.
+                    // Fallback to the main looper to guarantee the crash still gets reported.
+                    Looper mainLooper = Looper.getMainLooper();
+                    if (mLooper != mainLooper && mainLooper != null) {
+                        posted = new Handler(mainLooper).post(crashRunnable);
+                    }
+                }
+            }
+
+            nativeDispose(mReceiverPtr, finalized);
             mReceiverPtr = 0;
         }
 
@@ -153,14 +190,14 @@ public abstract class InputEventReceiver {
     }
 
     /**
-     * Called when a focus event is received.
+     * Called when the window focus has changed.
      *
      * @param hasFocus if true, the window associated with this input channel has just received
      *                 focus
      *                 if false, the window associated with this input channel has just lost focus
+     * @param direction The direction of focus change, if applicable.
      */
-    // Called from native code.
-    public void onFocusEvent(boolean hasFocus) {
+    public void onFocusEvent(boolean hasFocus, @View.FocusDirection int direction) {
     }
 
     /**
@@ -173,7 +210,6 @@ public abstract class InputEventReceiver {
      * @see View#requestPointerCapture()
      * @see View#releasePointerCapture()
      */
-    // Called from native code.
     public void onPointerCaptureEvent(boolean pointerCaptureEnabled) {
     }
 
@@ -184,7 +220,8 @@ public abstract class InputEventReceiver {
      *                 drag
      *                 if true, the window associated with this input channel has just lost drag
      */
-    public void onDragEvent(boolean isExiting, float x, float y, int displayId) {
+    public void onDragEvent(boolean isExiting, float x, float y, int displayId, int inputSource,
+            int metaState) {
     }
 
     /**
@@ -274,11 +311,79 @@ public abstract class InputEventReceiver {
     }
 
     // Called from native code.
+    private static boolean dispatchFocusEvent(
+            WeakReference<InputEventReceiver> weakReceiver, int seq, boolean hasFocus,
+            int direction) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.onFocusEvent(hasFocus, direction);
+        nativeFinishInputEvent(receiver.mReceiverPtr, seq, true);
+        return true;
+    }
+
+    // Called from native code.
+    private static boolean dispatchPointerCaptureEvent(
+            WeakReference<InputEventReceiver> weakReceiver,
+            int seq, boolean pointerCaptureEnabled) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.onPointerCaptureEvent(pointerCaptureEnabled);
+        nativeFinishInputEvent(receiver.mReceiverPtr, seq, true);
+        return true;
+    }
+
+    // Called from native code.
+    private static boolean dispatchDragEvent(
+            WeakReference<InputEventReceiver> weakReceiver,
+            int seq, boolean isExiting, float x, float y, int displayId,
+            int inputSource, int metaState) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.onDragEvent(isExiting, x, y, displayId, inputSource, metaState);
+        nativeFinishInputEvent(receiver.mReceiverPtr, seq, true);
+        return true;
+    }
+
+    // Called from native code.
+    private static boolean dispatchTouchModeChanged(
+            WeakReference<InputEventReceiver> weakReceiver, int seq, boolean inTouchMode) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.onTouchModeChanged(inTouchMode);
+        nativeFinishInputEvent(receiver.mReceiverPtr, seq, true);
+        return true;
+    }
+
+    // Called from native code.
+    private static boolean dispatchBatchedInputEventPending(
+            WeakReference<InputEventReceiver> weakReceiver, int source) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.onBatchedInputEventPending(source);
+        return true;
+    }
+
+    // Called from native code.
     @SuppressWarnings("unused")
-    @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
-    private void dispatchInputEvent(int seq, InputEvent event) {
-        mSeqMap.put(event.getSequenceNumber(), seq);
-        onInputEvent(event);
+    private static boolean dispatchInputEvent(
+            WeakReference<InputEventReceiver> weakReceiver, int seq, InputEvent event) {
+        final InputEventReceiver receiver = weakReceiver.get();
+        if (receiver == null || receiver.mReceiverPtr == 0) {
+            return false;
+        }
+        receiver.mSeqMap.put(event.getSequenceNumber(), seq);
+        receiver.onInputEvent(event);
+        return true;
     }
 
     /**

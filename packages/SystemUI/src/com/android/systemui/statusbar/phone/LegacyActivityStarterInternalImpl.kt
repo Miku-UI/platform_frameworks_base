@@ -36,7 +36,7 @@ import com.android.app.displaylib.PerDisplayRepository
 import com.android.keyguard.KeyguardUpdateMonitor
 import com.android.systemui.ActivityIntentHelper
 import com.android.systemui.animation.ActivityTransitionAnimator
-import com.android.systemui.animation.DelegateTransitionAnimatorController
+import com.android.systemui.animation.DelegateActivityTransitionController
 import com.android.systemui.assist.AssistManager
 import com.android.systemui.camera.CameraIntents
 import com.android.systemui.communal.domain.interactor.CommunalSceneInteractor
@@ -599,7 +599,11 @@ constructor(
             // TODO (b/338578036): Factor this transition out of BiometricUnlockController.
             biometricUnlockControllerLazy
                 .get()
-                .startWakeAndUnlock(BiometricUnlockController.MODE_WAKE_AND_DISMISS_PULSING, null)
+                .startWakeAndUnlock(
+                    BiometricUnlockController.MODE_WAKE_AND_DISMISS_PULSING,
+                    null,
+                    /* userId */ -1,
+                ) // userId is never used in legacy
         }
         if (keyguardStateController.isShowing) {
             statusBarKeyguardViewManagerLazy
@@ -722,7 +726,7 @@ constructor(
         animationController: ActivityTransitionAnimator.Controller?,
     ): ActivityTransitionAnimator.Controller? {
         return animationController?.let {
-            object : DelegateTransitionAnimatorController(it) {
+            object : DelegateActivityTransitionController(it) {
                 override fun onIntentStarted(willAnimate: Boolean) {
                     delegate.onIntentStarted(willAnimate)
                     if (willAnimate) {

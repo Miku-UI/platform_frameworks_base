@@ -28,12 +28,12 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager;
+import android.app.admin.PackageDetails;
+import android.app.admin.PackageDetailsCodec;
 import android.app.admin.SecurityLog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.content.pm.DataLoaderType;
-import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.SigningDetails;
@@ -238,6 +238,43 @@ public final class PackageMetrics {
     }
 
     public void onInstallFailed() {
+        if (android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()) {
+            String packageName = null;
+            long versionCode = 0;
+            // Fallback strategy depending on when/where the installation failed:
+            // 1. Fully parsed package (AndroidPackage): Prioritize manifest metadata from the
+            //    parsed APK instance.
+            // 2. Mid-stage parsed manifest (ParsedPackage): Retrieve from ParsedPackage if the
+            //    installation failed before AndroidPackage was built.
+            // 3. Early-stage lightweight parser (PackageLite): Retrieve from lightweight APK
+            //    header parser if full parsing failed or was bypassed.
+            // 4. Session label / Scanned PackageSetting fallback: Retrieve from session name or
+            //    scanned PackageSetting if available.
+            if (mInstallRequest.getPkg() != null) {
+                packageName = mInstallRequest.getPkg().getPackageName();
+                versionCode = mInstallRequest.getPkg().getLongVersionCode();
+            } else if (mInstallRequest.getParsedPackage() != null) {
+                packageName = mInstallRequest.getParsedPackage().getPackageName();
+                versionCode = mInstallRequest.getParsedPackage().getLongVersionCode();
+            } else if (mInstallRequest.getPackageLite() != null) {
+                packageName = mInstallRequest.getPackageLite().getPackageName();
+                versionCode = mInstallRequest.getPackageLite().getVersionCode();
+            } else {
+                packageName = mInstallRequest.getName();
+                final PackageSetting ps = mInstallRequest.getScannedPackageSetting();
+                if (ps != null) {
+                    versionCode = ps.getVersionCode();
+                }
+            }
+            final String finalPackageName = packageName;
+            final long finalVersionCode = versionCode;
+            final int finalUserId = mInstallRequest.getUserId();
+            // Dispatch security log reporting to background thread to avoid blocking caller
+            // and holding PackageManager locks (e.g. mPm.mLock or mPm.mInstallLock).
+            BackgroundThread.getHandler().post(() ->
+                    reportInstallationFailureToSecurityLog(
+                            finalPackageName, finalVersionCode, finalUserId));
+        }
         reportInstallationStats(false /* success */);
     }
 
@@ -319,9 +356,8 @@ public final class PackageMetrics {
                 mInstallRequest.isInstallForUsers() /* is_installing_existing_as_user */,
                 mInstallRequest.isInstallMove() /* is_move_install */,
                 false /* is_staged */,
-                mInstallRequest
-                        .isDependencyInstallerEnabled() /* is_install_dependencies_enabled */,
-                mInstallRequest.getMissingSharedLibraryCount() /* missing_dependencies_count */,
+                false /* is_install_dependencies_enabled */,
+                0 /* missing_dependencies_count */,
                 mInstallRequest.getAppImportance() /* app_importance */,
                 isPqcSigned /* is_pqc_signed */
         );
@@ -422,7 +458,12 @@ public final class PackageMetrics {
         }
     }
 
-    public static void onUninstallSucceeded(PackageRemovedInfo info, int deleteFlags, int userId) {
+
+    /**
+     * Report package uninstallation succeeded metrics to statsd and security log.
+     */
+    public static void onUninstallSucceeded(PackageRemovedInfo info, int deleteFlags, int userId,
+            boolean isUninstallingRegisteredAppStore, int callingUid) {
         if (info.mIsUpdate) {
             // Not logging uninstalls caused by app updates
             return;
@@ -440,10 +481,27 @@ public final class PackageMetrics {
         FrameworkStatsLog.write(FrameworkStatsLog.PACKAGE_UNINSTALLATION_REPORTED,
                 getUid(info.mUid, userId), removedUsers, removedUserTypes, originalUsers,
                 originalUserTypes, deleteFlags, PackageManager.DELETE_SUCCEEDED,
-                info.mIsRemovedPackageSystemUpdate, !info.mRemovedForAllUsers);
+                info.mIsRemovedPackageSystemUpdate, !info.mRemovedForAllUsers,
+                isUninstallingRegisteredAppStore, callingUid);
         final String packageName = info.mRemovedPackage;
         final long versionCode = info.mRemovedPackageVersionCode;
         reportUninstallationToSecurityLog(packageName, versionCode, userId);
+    }
+
+    /**
+     * Reports package uninstallation failure event.
+     *
+     * <p>The security log write operation is dispatched to a background thread to prevent
+     * blocking caller threads and avoid executing write operations and IPC calls while
+     * holding {@code PackageManagerService.mLock}.
+     */
+    public static void onUninstallFailed(String packageName, long versionCode, int userId) {
+        if (android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()) {
+            // Dispatch to background thread since uninstallation failure checks are called while
+            // holding PackageManagerService.mLock.
+            BackgroundThread.getHandler().post(() ->
+                    reportUninstallationFailureToSecurityLog(packageName, versionCode, userId));
+        }
     }
 
     public static void onVerificationFailed(VerifyingSession verifyingSession) {
@@ -489,53 +547,9 @@ public final class PackageMetrics {
         );
     }
 
-    static void onDependencyInstallationFailure(
-            int sessionId, String packageName, int errorCode, int installerPackageUid,
-            PackageInstaller.SessionParams params, int missingDependenciesCount) {
-        if (params == null) {
-            return;
-        }
-        int dataLoaderType = DataLoaderType.NONE;
-        if (params.dataLoaderParams != null) {
-            dataLoaderType = params.dataLoaderParams.getType();
-        }
-
-        FrameworkStatsLog.write(FrameworkStatsLog.PACKAGE_INSTALLATION_SESSION_REPORTED,
-                sessionId /* session_id */,
-                packageName /* package_name */,
-                INVALID_UID /* uid */,
-                null /* user_ids */,
-                null /* user_types */,
-                null /* original_user_ids */,
-                null /* original_user_types */,
-                errorCode /* public_return_code */,
-                0 /* internal_error_code */,
-                0 /* apks_size_bytes */,
-                0 /* version_code */,
-                null /* install_steps */,
-                null /* step_duration_millis */,
-                0 /* total_duration_millis */,
-                0 /* install_flags */,
-                installerPackageUid /* installer_package_uid */,
-                INVALID_UID /* original_installer_package_uid */,
-                dataLoaderType /* data_loader_type */,
-                params.requireUserAction /* user_action_required_type */,
-                (params.installFlags & PackageManager.INSTALL_INSTANT_APP) != 0 /* is_instant */,
-                false /* is_replace */,
-                false /* is_system */,
-                params.mode
-                        == PackageInstaller.SessionParams.MODE_INHERIT_EXISTING /* is_inherit */,
-                false /* is_installing_existing_as_user */,
-                false /* is_move_install */,
-                params.isStaged /* is_staged */,
-                true /* is_install_dependencies_enabled */,
-                missingDependenciesCount /* missing_dependencies_count */,
-                0 /* app_importance */,
-                false /* is_pqc_signed */
-        );
-    }
-
     private void reportInstallationToSecurityLog(int userId) {
+        // TODO(b/535140688): We will audit the security log enabling check under MUM
+        //  environment, given it will be a per-user check.
         if (!SecurityLog.isLoggingEnabled()) {
             return;
         }
@@ -563,11 +577,69 @@ public final class PackageMetrics {
 
     private static void reportUninstallationToSecurityLog(String packageName, long versionCode,
             int userId) {
+        // TODO(b/535140688): We will audit the security log enabling check under MUM
+        //  environment, given it will be a per-user check.
         if (!SecurityLog.isLoggingEnabled()) {
             return;
         }
         SecurityLog.writeEvent(SecurityLog.TAG_PACKAGE_UNINSTALLED, packageName, versionCode,
                 userId);
+    }
+
+    /**
+     * Reports an app uninstallation failure to the security log.
+     *
+     * <p>Note: This method performs metadata generation, serialization, and native logging,
+     * so it is dispatched to a background thread to avoid holding locks such as
+     * {@code PackageManagerService.mLock}.
+     */
+    private static void reportUninstallationFailureToSecurityLog(
+            String packageName, long versionCode, int userId) {
+        if (!android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()) {
+            return;
+        }
+        // TODO(b/535140688): We will audit the security log enabling check under MUM
+        //  environment, given it will be a per-user check.
+        if (!SecurityLog.isLoggingEnabled()) {
+            return;
+        }
+        if (packageName != null) {
+            final PackageDetails event =
+                    PackageMetricsHelper.getPackageDetailsForUninstallFailed(
+                            packageName, versionCode, userId);
+            SecurityLog.writeEvent(
+                    SecurityLog.TAG_PACKAGE_UNINSTALL_FAILED,
+                    userId,
+                    PackageDetailsCodec.encode(event));
+        }
+    }
+
+    /**
+     * Reports an app installation failure to the security log.
+     *
+     * <p>Note: This method performs metadata generation, serialization, and native logging,
+     * so it is dispatched to a background thread to avoid holding locks such as
+     * {@code PackageManagerService.mLock} or {@code PackageManagerService.mInstallLock}.
+     */
+    private void reportInstallationFailureToSecurityLog(
+            @Nullable String packageName, long versionCode, int userId) {
+        if (!android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()) {
+            return;
+        }
+        // TODO(b/535140688): We will audit the security log enabling check under MUM
+        //  environment, given it will be a per-user check.
+        if (!SecurityLog.isLoggingEnabled()) {
+            return;
+        }
+        if (packageName != null) {
+            final PackageDetails event =
+                    PackageMetricsHelper.getPackageDetailsForInstallFailed(
+                            mInstallRequest, packageName, versionCode, userId);
+            SecurityLog.writeEvent(
+                    SecurityLog.TAG_PACKAGE_INSTALL_FAILED,
+                    userId,
+                    PackageDetailsCodec.encode(event));
+        }
     }
 
     public static class ComponentStateMetrics {
@@ -613,7 +685,7 @@ public final class PackageMetrics {
             return false;
         }
 
-        private boolean isSameComponent(ActivityInfo activityInfo) {
+        private boolean isSameComponent(@Nullable ActivityInfo activityInfo) {
             if (activityInfo == null) {
                 return false;
             }

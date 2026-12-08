@@ -20,6 +20,7 @@ import android.util.Log;
 
 import com.android.internal.infra.AndroidFuture;
 import com.android.internal.util.FunctionalUtils.ThrowingConsumer;
+import com.android.internal.util.FunctionalUtils.ThrowingFunction;
 import com.android.server.companion.datatransfer.crossdevicesync.common.Utils;
 
 import com.google.android.submerge.StorageInterface.StorageException;
@@ -56,13 +57,18 @@ public class StorageNamespaceDecorator implements IStorage {
     }
 
     @Override
+    public boolean isOpen() {
+        return mOpen.get();
+    }
+
+    @Override
     public byte[] getDocument(String docId) throws StorageException {
         requireOpen();
         return mDelegate.getDocument(decoratedDocId(docId));
     }
 
     @Override
-    public void persistDocument(String docId, byte[] document) throws StorageException {
+    public void persistDocument(String docId, byte[] document) throws Exception {
         requireOpen();
         mDelegate.persistDocument(decoratedDocId(docId), document);
     }
@@ -74,7 +80,7 @@ public class StorageNamespaceDecorator implements IStorage {
     }
 
     @Override
-    public void persistDocumentSchema(String docId, byte[] documentSchema) throws StorageException {
+    public void persistDocumentSchema(String docId, byte[] documentSchema) throws Exception {
         requireOpen();
         mDelegate.persistDocumentSchema(decoratedDocId(docId), documentSchema);
     }
@@ -87,7 +93,7 @@ public class StorageNamespaceDecorator implements IStorage {
     }
 
     @Override
-    public void persistMetadata(String docId, byte[] metadata) throws StorageException {
+    public void persistMetadata(String docId, byte[] metadata) throws Exception {
         requireOpen();
         mDelegate.persistMetadata(decoratedDocId(docId), metadata);
     }
@@ -99,7 +105,15 @@ public class StorageNamespaceDecorator implements IStorage {
     }
 
     @Override
-    public void deleteDocuments(List<String> docIds) throws StorageException {
+    @Nullable
+    public <T> T transactAndReturn(ThrowingFunction<IStorage, T> transactionApplier)
+            throws Exception {
+        requireOpen();
+        return mDelegate.transactAndReturn(unused -> transactionApplier.applyOrThrow(this));
+    }
+
+    @Override
+    public void deleteDocuments(List<String> docIds) throws Exception {
         requireOpen();
         mDelegate.deleteDocuments(decorateDocIds(docIds));
     }
@@ -153,8 +167,10 @@ public class StorageNamespaceDecorator implements IStorage {
 
     @Override
     public void close() {
-        // Do not close the delegated storage which may be used by other features.
-        mOpen.set(false);
+        if (mOpen.getAndSet(false)) {
+            // Ensure open() and close() are balanced.
+            mDelegate.close();
+        }
     }
 
     private void requireOpen() throws StorageException {

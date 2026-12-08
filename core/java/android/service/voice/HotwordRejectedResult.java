@@ -17,6 +17,7 @@
 package android.service.voice;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SystemApi;
 import android.os.Parcelable;
@@ -29,8 +30,6 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * Represents a result supporting the rejected hotword trigger.
- *
- * @hide
  */
 @DataClass(
         genConstructor = false,
@@ -59,7 +58,7 @@ public final class HotwordRejectedResult implements Parcelable {
     @FlaggedApi(Flags.FLAG_ALLOW_HOTWORD_BUMP_EGRESS)
     public static final int CONFIDENCE_LEVEL_VERY_HIGH = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"CONFIDENCE_LEVEL_"}, value = {
             CONFIDENCE_LEVEL_NONE,
             CONFIDENCE_LEVEL_LOW,
@@ -93,7 +92,7 @@ public final class HotwordRejectedResult implements Parcelable {
     //@formatter:off
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "CONFIDENCE_LEVEL_", value = {
         CONFIDENCE_LEVEL_NONE,
         CONFIDENCE_LEVEL_LOW,
@@ -105,9 +104,9 @@ public final class HotwordRejectedResult implements Parcelable {
     @DataClass.Generated.Member
     public @interface ConfidenceLevel {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String confidenceLevelToString(@ConfidenceLevel int value) {
+    public static @android.annotation.NonNull String confidenceLevelToString(@ConfidenceLevel int value) {
         switch (value) {
             case CONFIDENCE_LEVEL_NONE:
                     return "CONFIDENCE_LEVEL_NONE";
@@ -127,8 +126,6 @@ public final class HotwordRejectedResult implements Parcelable {
     /* package-private */ HotwordRejectedResult(
             @HotwordConfidenceLevelValue int confidenceLevel) {
         this.mConfidenceLevel = confidenceLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                HotwordConfidenceLevelValue.class, null, mConfidenceLevel);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -160,7 +157,7 @@ public final class HotwordRejectedResult implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof HotwordRejectedResult)) return false;
         @SuppressWarnings("unchecked")
         HotwordRejectedResult that = (HotwordRejectedResult) o;
         //noinspection PointlessBooleanExpression
@@ -192,7 +189,7 @@ public final class HotwordRejectedResult implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ HotwordRejectedResult(@android.annotation.NonNull android.os.Parcel in) {
@@ -202,8 +199,6 @@ public final class HotwordRejectedResult implements Parcelable {
         int confidenceLevel = in.readInt();
 
         this.mConfidenceLevel = confidenceLevel;
-        com.android.internal.util.AnnotationValidations.validate(
-                HotwordConfidenceLevelValue.class, null, mConfidenceLevel);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -269,7 +264,7 @@ public final class HotwordRejectedResult implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1701990933632L,
+            time = 1783571617657L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/service/voice/HotwordRejectedResult.java",
             inputSignatures = "public static final  int CONFIDENCE_LEVEL_NONE\npublic static final  int CONFIDENCE_LEVEL_LOW\npublic static final  int CONFIDENCE_LEVEL_MEDIUM\npublic static final  int CONFIDENCE_LEVEL_HIGH\npublic static final @android.annotation.FlaggedApi int CONFIDENCE_LEVEL_VERY_HIGH\nprivate final @android.service.voice.HotwordRejectedResult.HotwordConfidenceLevelValue int mConfidenceLevel\nprivate static  int defaultConfidenceLevel()\nclass HotwordRejectedResult extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genConstructor=false, genBuilder=true, genEqualsHashCode=true, genHiddenConstDefs=true, genParcelable=true, genToString=true)")

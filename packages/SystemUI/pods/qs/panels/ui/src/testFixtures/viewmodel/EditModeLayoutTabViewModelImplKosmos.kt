@@ -16,9 +16,19 @@
 
 package com.android.systemui.qs.panels.ui.viewmodel
 
+import com.android.internal.logging.uiEventLoggerFake
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 
-val Kosmos.editModeTabViewModelImpl: EditModeLayoutTabViewModelImpl by Fixture {
-    EditModeLayoutTabViewModelImpl()
+val Kosmos.editModeLayoutTabViewModelFactory: EditModeLayoutTabViewModel.Factory by Fixture {
+    object : EditModeLayoutTabViewModelImpl.Factory {
+        override fun create(isDualShade: Boolean): EditModeLayoutTabViewModelImpl {
+            return EditModeLayoutTabViewModelImpl(
+                qsShadeComponentsViewModelFactory,
+                uiEventLoggerFake,
+                editModeHapticsViewModel,
+                isDualShade,
+            )
+        }
+    }
 }

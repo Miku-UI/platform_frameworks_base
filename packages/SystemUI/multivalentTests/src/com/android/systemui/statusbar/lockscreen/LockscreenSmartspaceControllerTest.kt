@@ -68,26 +68,31 @@ import com.android.systemui.util.concurrency.FakeExecutor
 import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.argThat
 import com.android.systemui.util.mockito.capture
-import com.android.systemui.util.mockito.eq
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.time.FakeSystemClock
 import java.util.Optional
 import java.util.concurrent.Executor
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
 import org.mockito.Captor
 import org.mockito.Mock
+import org.mockito.Mockito.anyBoolean
 import org.mockito.Mockito.anyInt
+import org.mockito.Mockito.atLeastOnce
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.mockito.MockitoAnnotations
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 
 @SmallTest
@@ -182,20 +187,20 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
 
     private val fakePrivateLockscreenSettingUri = Uri.Builder().appendPath("test").build()
     private val fakeNotifOnLockscreenSettingUri = Uri.Builder().appendPath("notif").build()
+    private val fakeMediaControlsSettingUri = Uri.Builder().appendPath("media").build()
 
     private val userHandlePrimary: UserHandle = UserHandle(0)
     private val userHandleManaged: UserHandle = UserHandle(2)
     private val userHandleSecondary: UserHandle = UserHandle(3)
+    private val userHandleSystem: UserHandle = UserHandle(4)
 
     @Mock private lateinit var userContextPrimary: Context
     @Mock private lateinit var userContextSecondary: Context
+    @Mock private lateinit var userContextSystem: Context
 
-    private val userList =
-        listOf(
-            mockUserInfo(userHandlePrimary, isManagedProfile = false),
-            mockUserInfo(userHandleManaged, isManagedProfile = true),
-            mockUserInfo(userHandleSecondary, isManagedProfile = false),
-        )
+    private lateinit var userInfoPrimary: UserInfo
+    private lateinit var userInfoSecondary: UserInfo
+    private lateinit var userList: List<UserInfo>
 
     private lateinit var controller: LockscreenSmartspaceController
 
@@ -207,13 +212,14 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
             .thenReturn(fakePrivateLockscreenSettingUri)
         `when`(secureSettings.getUriFor(NOTIF_ON_LOCKSCREEN_SETTING))
             .thenReturn(fakeNotifOnLockscreenSettingUri)
+        `when`(secureSettings.getUriFor(Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN))
+            .thenReturn(fakeMediaControlsSettingUri)
         `when`(smartspaceManager.createSmartspaceSession(any())).thenReturn(smartspaceSession)
         `when`(datePlugin.getView(any()))
             .thenReturn(createDateSmartspaceView(), createDateSmartspaceView())
         `when`(weatherPlugin.getView(any()))
             .thenReturn(createWeatherSmartspaceView(), createWeatherSmartspaceView())
         `when`(plugin.getView(any())).thenReturn(createSmartspaceView(), createSmartspaceView())
-        `when`(userTracker.userProfiles).thenReturn(userList)
         `when`(statusBarStateController.dozeAmount).thenReturn(0.5f)
         `when`(deviceProvisionedController.isDeviceProvisioned).thenReturn(true)
         `when`(deviceProvisionedController.isCurrentUserSetup).thenReturn(true)
@@ -221,11 +227,23 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
         `when`(userContextPrimary.getSystemService(SmartspaceManager::class.java))
             .thenReturn(smartspaceManager)
 
-        setActiveUser(userHandlePrimary, userContextPrimary)
+        userInfoPrimary =
+            mockUserInfo(userHandlePrimary, isManagedProfile = false, isFullUser = true)
+        userInfoSecondary =
+            mockUserInfo(userHandlePrimary, isManagedProfile = false, isFullUser = true)
+        userList =
+            listOf(
+                userInfoPrimary,
+                mockUserInfo(userHandleManaged, isManagedProfile = true, isFullUser = false),
+                userInfoSecondary,
+            )
+
+        setActiveUser(userHandlePrimary, userInfoPrimary, userContextPrimary, userList)
         setAllowPrivateNotifications(userHandlePrimary, true)
         setAllowPrivateNotifications(userHandleManaged, true)
         setAllowPrivateNotifications(userHandleSecondary, true)
         setShowNotifications(userHandlePrimary, true)
+        setShowMediaControls(userHandlePrimary, true)
 
         smartspaceViewModelFactory = testKosmos().smartspaceViewModelFactory
 
@@ -358,6 +376,46 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
     }
 
     @Test
+    fun testViewBuild_doesNotBindBeforeAttach() {
+        // GIVEN a view is built but NOT attached
+        val view = controller.buildAndConnectView(context)!!
+
+        // Capture the listeners added to the view
+        val listenerCaptor = ArgumentCaptor.forClass(View.OnAttachStateChangeListener::class.java)
+        verify(view, atLeastOnce()).addOnAttachStateChangeListener(listenerCaptor.capture())
+
+        val stateChangeListener = controller.stateChangeListener
+        // Find if there is any listener other than the controller's own listener
+        val repeatWhenAttachedListener = listenerCaptor.allValues.find { it != stateChangeListener }
+
+        // THEN there should be no repeatWhenAttached listener (it has not been bound yet)
+        assertNull("Should NOT have found repeatWhenAttached listener before attach", repeatWhenAttachedListener)
+    }
+
+    @Test
+    fun testViewDetach_disposesHandles() {
+        // GIVEN a view is built (it is already a spy in this test suite)
+        val view = controller.buildAndConnectView(context)!!
+
+        // Attach the view to trigger binding
+        controller.stateChangeListener.onViewAttachedToWindow(view)
+
+        // Capture the listeners added to the view (binder's listener is added on attach)
+        val listenerCaptor = ArgumentCaptor.forClass(View.OnAttachStateChangeListener::class.java)
+        verify(view, atLeastOnce()).addOnAttachStateChangeListener(listenerCaptor.capture())
+
+        val stateChangeListener = controller.stateChangeListener
+        // Find the listener added by the binder (repeatWhenAttached)
+        val repeatWhenAttachedListener = listenerCaptor.allValues.find { it != stateChangeListener }
+
+        assertNotNull("Should have found repeatWhenAttached listener", repeatWhenAttachedListener)
+        // WHEN the view is detached
+        controller.stateChangeListener.onViewDetachedFromWindow(view)
+        // THEN the binder's listener should be removed (indicating dispose() was called)
+        verify(view).removeOnAttachStateChangeListener(repeatWhenAttachedListener)
+    }
+
+    @Test
     fun testUserChange_reloadsSmartspace() {
         // GIVEN a connected smartspace session
         connectSession()
@@ -421,6 +479,24 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
         verify(dateSmartspaceView).setPrimaryTextColor(anyInt())
         verify(weatherSmartspaceView).setPrimaryTextColor(anyInt())
         verify(smartspaceView).setPrimaryTextColor(anyInt())
+    }
+
+    @Test
+    fun onDensityOrFontScaleChanged_reloadsSmartspace() {
+        connectSession()
+
+        configChangeListener.onDensityOrFontScaleChanged()
+
+        verify(smartspaceSession).requestSmartspaceUpdate()
+    }
+
+    @Test
+    fun onLayoutDirectionChanged_reloadsSmartspace() {
+        connectSession()
+
+        configChangeListener.onLayoutDirectionChanged(true)
+
+        verify(smartspaceSession).requestSmartspaceUpdate()
     }
 
     @Test
@@ -765,7 +841,7 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
 
         // WHEN the secondary user becomes the active user
         // Note: it doesn't switch to the SmartspaceManager for userContextSecondary
-        setActiveUser(userHandleSecondary, userContextSecondary)
+        setActiveUser(userHandleSecondary, userInfoSecondary, userContextSecondary, userList)
         userListener.onUserChanged(userHandleSecondary.identifier, context)
 
         // WHEN we receive a new list of targets
@@ -783,6 +859,30 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
 
         // THEN only non-sensitive content from the secondary user is shown
         verify(plugin).onTargetsAvailable(listOf(targets[1], targets[4]))
+    }
+
+    @Test
+    fun testSystemUserNoConnectThenPrimaryUserConnect() {
+        // GIVEN the active user is the HSUM system user
+        val userInfoSystem =
+            mockUserInfo(userHandleSystem, isManagedProfile = false, isFullUser = false)
+        val systemUserList = listOf(userInfoSystem)
+        setActiveUser(userHandleSystem, userInfoSystem, userContextSystem, userList)
+
+        // WHEN a view is attached
+        val dateView = controller.buildAndConnectDateView(context, false)
+        dateSmartspaceView = dateView as SmartspaceView
+        controller.stateChangeListener.onViewAttachedToWindow(dateView)
+
+        // THEN no smartspace session is established via the HSUM system user context
+        verifyNoInteractions(userContextSystem)
+
+        // WHEN we switch to the primary user and try to connect to a session
+        setActiveUser(userHandlePrimary, userInfoPrimary, userContextPrimary, userList)
+        connectSession()
+
+        // THEN a session is created for the primary user
+        verify(smartspaceManager).createSmartspaceSession(any())
     }
 
     @Test
@@ -898,6 +998,49 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
         verify(smartspaceView).setMediaTarget(target)
     }
 
+    @Test
+    fun mediaTargetChanges_settingsDisabled_mediaTargetIsNull() {
+        setShowMediaControls(userHandlePrimary, false)
+        connectSession()
+
+        val mediaComponent = ComponentName("testpackage", "media")
+        val action =
+            SmartspaceAction.Builder("deviceMediaTitle", "TITLE").setSubtitle("ARTIST").build()
+        val target =
+            SmartspaceTarget.Builder("deviceMedia", mediaComponent, userHandlePrimary)
+                .setFeatureType(41) // MEDIA_CURRENT_PLAYING
+                .setHeaderAction(action)
+                .build()
+
+        controller.setMediaTarget(target)
+        verify(smartspaceView).setMediaTarget(null)
+    }
+
+    @Test
+    fun mediaSettingChanges_mediaTargetIsUpdated() {
+        connectSession()
+        val mediaComponent = ComponentName("testpackage", "media")
+        val target =
+            SmartspaceTarget.Builder("deviceMedia", mediaComponent, userHandlePrimary)
+                .setFeatureType(41) // MEDIA_CURRENT_PLAYING
+                .build()
+        controller.setMediaTarget(target)
+        verify(smartspaceView).setMediaTarget(target)
+        clearInvocations(smartspaceView)
+
+        // Media controls setting changes to disabled
+        setShowMediaControls(userHandlePrimary, false)
+        settingsObserver.onChange(true, fakeMediaControlsSettingUri)
+
+        verify(smartspaceView).setMediaTarget(null)
+
+        // Media controls setting changes back to enabled
+        setShowMediaControls(userHandlePrimary, true)
+        settingsObserver.onChange(true, fakeMediaControlsSettingUri)
+
+        verify(smartspaceView).setMediaTarget(target)
+    }
+
     private fun connectSession() {
         val dateView = controller.buildAndConnectDateView(context, false)
         dateSmartspaceView = dateView as SmartspaceView
@@ -975,16 +1118,28 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
         clearInvocations(smartspaceView)
     }
 
-    private fun setActiveUser(userHandle: UserHandle, userContext: Context) {
+    private fun setActiveUser(
+        userHandle: UserHandle,
+        userInfo: UserInfo,
+        userContext: Context,
+        userList: List<UserInfo>,
+    ) {
         `when`(userTracker.userId).thenReturn(userHandle.identifier)
         `when`(userTracker.userHandle).thenReturn(userHandle)
+        `when`(userTracker.userInfo).thenReturn(userInfo)
         `when`(userTracker.userContext).thenReturn(userContext)
+        `when`(userTracker.userProfiles).thenReturn(userList)
     }
 
-    private fun mockUserInfo(userHandle: UserHandle, isManagedProfile: Boolean): UserInfo {
+    private fun mockUserInfo(
+        userHandle: UserHandle,
+        isFullUser: Boolean,
+        isManagedProfile: Boolean,
+    ): UserInfo {
         val userInfo = mock(UserInfo::class.java)
         `when`(userInfo.userHandle).thenReturn(userHandle)
         `when`(userInfo.isManagedProfile).thenReturn(isManagedProfile)
+        `when`(userInfo.isFull).thenReturn(isFullUser)
         return userInfo
     }
 
@@ -1058,6 +1213,17 @@ class LockscreenSmartspaceControllerTest : SysuiTestCase() {
                 )
             )
             .thenReturn(if (value) 1 else 0)
+    }
+
+    private fun setShowMediaControls(user: UserHandle, value: Boolean) {
+        `when`(
+                secureSettings.getBoolForUser(
+                    eq(Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN),
+                    anyBoolean(),
+                    eq(user.identifier),
+                )
+            )
+            .thenReturn(value)
     }
 
     // Separate function for the date view, which implements a specific subset of all functions.

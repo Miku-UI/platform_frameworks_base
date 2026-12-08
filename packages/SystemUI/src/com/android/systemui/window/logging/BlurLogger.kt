@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@ import com.android.systemui.window.shared.model.BlurEffect
 import javax.inject.Inject
 
 @SysUISingleton
-class BlurLogger @Inject constructor(@WindowBackgroundBlurLog private val buffer: LogBuffer) {
+class BlurLogger @Inject constructor(@param:WindowBackgroundBlurLog private val buffer: LogBuffer) {
     fun logRequestWindowBackgroundBlur(
         currentScene: SceneKey,
         currentOverlays: Set<OverlayKey>,
@@ -68,6 +68,63 @@ class BlurLogger @Inject constructor(@WindowBackgroundBlurLog private val buffer
                 "Skip applying blur (same as last applied): radius=$double1, scale=$str3 " +
                     "(scheduled=$bool1, lastScheduled=$str1)"
             },
+        )
+    }
+
+    fun logRegisterOnDrawListener() {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            {},
+            { "registerOnDrawListener: registering OnDrawListener to retry blur application" },
+        )
+    }
+
+    fun logUnregisterOnDrawListener() {
+        buffer.log(TAG, LogLevel.DEBUG, {}, { "unregisterOnDrawListener: removing OnDrawListener" })
+    }
+
+    fun logRetryBlurAttempt(blurEffect: BlurEffect) {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            {
+                double1 = blurEffect.radius.toDouble()
+                str1 = blurEffect.scale.toString()
+            },
+            { "OnDrawListener trigger: retrying applyBlur with radius=$double1, scale=$str1" },
+        )
+    }
+
+    fun logSurfaceControlInvalid(blurEffect: BlurEffect) {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            {
+                double1 = blurEffect.radius.toDouble()
+                str1 = blurEffect.scale.toString()
+            },
+            {
+                "applyBlur: surfaceControl is invalid, registering onDrawListener and returning early. blurEffect=(radius=$double1, scale=$str1)"
+            },
+        )
+    }
+
+    fun logDetachedFromWindow() {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            {},
+            { "onViewDetachedFromWindow: unregistering OnDrawListener due to detachment" },
+        )
+    }
+
+    fun logBlurThrottlingApplied(throttled: Boolean) {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            { bool1 = throttled },
+            { "applyBlurThrottling, throttled=$bool1" },
         )
     }
 

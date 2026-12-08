@@ -13,18 +13,35 @@
 // limitations under the License.
 //
 
+// pod-lint-disable: whole-file
+
 /**
  * Rule defaults for sysui pod build rules
  */
 
-// Represents code in the "main" folder of a pod
+// Deprecated: use sysui_impl
 java_defaults {
     name: "sysui_main",
+    defaults: [
+        "sysui_impl",
+    ],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
+}
+
+// Represents code in the "impl" folder of a pod
+java_defaults {
+    name: "sysui_impl",
     defaults: [
         "sysui_pod_defaults",
         "SystemUI_compile_dagger",
     ],
     srcs: [
+        "src/impl/**/*.kt",
+        "src/impl/**/*.java",
+        // Deprecated: use impl
         "src/main/**/*.kt",
         "src/main/**/*.java",
     ],
@@ -32,7 +49,15 @@ java_defaults {
         "jsr330", // javax.inject.*
         "dagger2", // Dagger-specific annotations
     ],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    visibility: [
+        // TODO(b/517205598): Replace this with a gallery-specific grant once gallery migrates
+        // into AOSP
+        "//vendor:__subpackages__",
+    ],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
 }
 
 // Represents code in the "api" folder of a pod
@@ -40,6 +65,7 @@ java_defaults {
     name: "sysui_api",
     defaults: ["sysui_pod_defaults"],
     srcs: [
+        "src/api/**/*.aidl",
         "src/api/**/*.kt",
         "src/api/**/*.java",
     ],
@@ -47,7 +73,13 @@ java_defaults {
         "jsr330", // javax.inject.*
     ],
     visibility: ["//visibility:public"],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
+    aidl: {
+        local_include_dirs: ["src/api"],
+    },
 }
 
 // Represents code in the "dagger" folder of a pod
@@ -68,7 +100,10 @@ java_defaults {
     visibility: [
         "//frameworks/base/packages/SystemUI/pods/bundle:__subpackages__",
     ],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
 }
 
 // Represents code in the "test" folder of a pod
@@ -87,18 +122,25 @@ java_defaults {
         // extracting all fixtures that pod tests require into their own fixture pods).
         "SystemUI_test_fixtures",
 
-        "androidx.test.ext.junit",
+        "androidx.test.ext.junit-nodeps", // For the AndroidJUnit4 test runner
         "androidx.test.ext.truth",
         "androidx.test.rules",
+        "androidx.test.runner-nodeps", // For androidx.test.filters.SmallTest etc.
         "hamcrest-library",
+        "junit",
         "kotlinx_coroutines_test",
+        "mockito",
         "mockito-kotlin-nodeps",
         "mockito-target-extended-minus-junit4",
         "platform-test-annotations",
+        "testables",
         "truth",
     ],
     visibility: ["//visibility:public"],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
 }
 
 // Represents code in the "testFixtures" folder (unlike other targets, this should be a
@@ -109,7 +151,10 @@ filegroup_defaults {
         "src/testFixtures/**/*.kt",
     ],
     visibility: ["//frameworks/base/packages/SystemUI/pods"],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
 }
 
 // Represents code in the "preview" folder of a pod
@@ -122,7 +167,10 @@ java_defaults {
     libs: [
         "androidx.compose.ui_ui-tooling-preview",
     ],
-    defaults_visibility: ["//frameworks/base/packages/SystemUI/pods:__subpackages__"],
+    defaults_visibility: [
+        "//frameworks/base/packages/SystemUI/pods:__subpackages__",
+        "//vendor:__subpackages__",
+    ],
 }
 
 java_defaults {
@@ -137,4 +185,6 @@ java_defaults {
         "-Xannotation-default-target=param-property",
     ],
     defaults_visibility: ["//visibility:private"],
+    strict_deps: "error",
+    libs: ["kotlin-stdlib"],
 }

@@ -15,6 +15,7 @@
  */
 package android.content;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -22,10 +23,13 @@ import android.annotation.TestApi;
 import android.app.ActivityThread;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
 import android.view.contentcapture.ContentCaptureManager;
 import android.view.contentcapture.ContentCaptureManager.ContentCaptureClient;
+import android.view.contentcapture.ContentCaptureSession;
+import android.view.contentcapture.flags.Flags;
 
 import com.android.internal.annotations.VisibleForTesting;
 
@@ -41,8 +45,6 @@ import java.util.stream.IntStream;
  *
  * <p>This object is created by the Content Capture System Service and passed back to the app when
  * the application is created.
- *
- * @hide
  */
 @TestApi
 public final class ContentCaptureOptions implements Parcelable {
@@ -76,25 +78,36 @@ public final class ContentCaptureOptions implements Parcelable {
 
     /**
      * Is the content capture receiver enabled.
-     *
-     * @hide
      */
+    @Hide
     public final boolean enableReceiver;
 
     /**
-     * Options for the content protection flow.
-     *
-     * @hide
+     * The Content Capture API version enabled for this package.
      */
+    @Hide
+    @ContentCaptureSession.ContentCaptureVersion
+    public final int contentCaptureVersion;
+
+    /**
+     * Options for the content protection flow.
+     */
+    @Hide
     @NonNull public final ContentProtectionOptions contentProtectionOptions;
 
     /**
      * List of activities explicitly allowlisted for content capture (or {@code null} if allowlisted
-     * for all acitivites in the package).
+     * for all activities in the package).
      */
     @Nullable
     @SuppressLint("NullableCollection")
     public final ArraySet<ComponentName> whitelistedComponents;
+
+    /**
+     * Map of activities explicitly allowlisted for specific Content Capture versions.
+     */
+    @Hide
+    public final ArrayMap<ComponentName, Integer> componentNameVersionMapping;
 
     /**
      * Used to enable just a small set of APIs so it can used by activities belonging to the
@@ -115,13 +128,15 @@ public final class ContentCaptureOptions implements Parcelable {
                 /* textChangeFlushingFrequencyMs= */ 0,
                 /* logHistorySize= */ 0,
                 /* enableReceiver= */ false,
+                ContentCaptureManager.DEFAULT_CONTENT_CAPTURE_VERSION,
                 new ContentProtectionOptions(
                         /* enableReceiver= */ false,
                         /* bufferSize= */ 0,
                         /* requiredGroups= */ Collections.emptyList(),
                         /* optionalGroups= */ Collections.emptyList(),
                         /* optionalGroupsThreshold= */ 0),
-                /* whitelistedComponents= */ null);
+                /* whitelistedComponents= */ null,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
     }
 
     /** Default constructor. */
@@ -141,11 +156,13 @@ public final class ContentCaptureOptions implements Parcelable {
                 textChangeFlushingFrequencyMs,
                 logHistorySize,
                 ContentCaptureManager.DEFAULT_ENABLE_CONTENT_CAPTURE_RECEIVER,
+                ContentCaptureManager.DEFAULT_CONTENT_CAPTURE_VERSION,
                 new ContentProtectionOptions(),
-                whitelistedComponents);
+                whitelistedComponents,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
     }
 
-    /** @hide */
+    @Hide
     public ContentCaptureOptions(
             int loggingLevel,
             int maxBufferSize,
@@ -153,9 +170,12 @@ public final class ContentCaptureOptions implements Parcelable {
             int textChangeFlushingFrequencyMs,
             int logHistorySize,
             boolean enableReceiver,
+            @ContentCaptureSession.ContentCaptureVersion int contentCaptureVersion,
             @NonNull ContentProtectionOptions contentProtectionOptions,
             @SuppressLint({"ConcreteCollection", "NullableCollection"}) @Nullable
-                    ArraySet<ComponentName> whitelistedComponents) {
+                    ArraySet<ComponentName> whitelistedComponents,
+            @SuppressLint("ConcreteCollection")
+                    ArrayMap<ComponentName, Integer> componentNameVersionMapping) {
         this(
                 /* lite= */ false,
                 loggingLevel,
@@ -164,11 +184,13 @@ public final class ContentCaptureOptions implements Parcelable {
                 textChangeFlushingFrequencyMs,
                 logHistorySize,
                 enableReceiver,
+                contentCaptureVersion,
                 contentProtectionOptions,
-                whitelistedComponents);
+                whitelistedComponents,
+                componentNameVersionMapping);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ContentCaptureOptions(@Nullable ArraySet<ComponentName> whitelistedComponents) {
         this(
@@ -178,8 +200,10 @@ public final class ContentCaptureOptions implements Parcelable {
                 ContentCaptureManager.DEFAULT_TEXT_CHANGE_FLUSHING_FREQUENCY_MS,
                 ContentCaptureManager.DEFAULT_LOG_HISTORY_SIZE,
                 ContentCaptureManager.DEFAULT_ENABLE_CONTENT_CAPTURE_RECEIVER,
+                ContentCaptureManager.DEFAULT_CONTENT_CAPTURE_VERSION,
                 new ContentProtectionOptions(),
-                whitelistedComponents);
+                whitelistedComponents,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
     }
 
     private ContentCaptureOptions(
@@ -190,9 +214,12 @@ public final class ContentCaptureOptions implements Parcelable {
             int textChangeFlushingFrequencyMs,
             int logHistorySize,
             boolean enableReceiver,
+            @ContentCaptureSession.ContentCaptureVersion int contentCaptureVersion,
             @NonNull ContentProtectionOptions contentProtectionOptions,
             @SuppressLint({"ConcreteCollection", "NullableCollection"}) @Nullable
-                    ArraySet<ComponentName> whitelistedComponents) {
+                    ArraySet<ComponentName> whitelistedComponents,
+            @SuppressLint("ConcreteCollection")
+                    ArrayMap<ComponentName, Integer> componentNameVersionMapping) {
         this.lite = lite;
         this.loggingLevel = loggingLevel;
         this.maxBufferSize = maxBufferSize;
@@ -200,8 +227,38 @@ public final class ContentCaptureOptions implements Parcelable {
         this.textChangeFlushingFrequencyMs = textChangeFlushingFrequencyMs;
         this.logHistorySize = logHistorySize;
         this.enableReceiver = enableReceiver;
+        this.contentCaptureVersion = contentCaptureVersion;
         this.contentProtectionOptions = contentProtectionOptions;
         this.whitelistedComponents = whitelistedComponents;
+        this.componentNameVersionMapping = componentNameVersionMapping;
+    }
+
+    /**
+     * Resolves the version of Content Capture for the given component.
+     */
+    @Hide
+    @ContentCaptureSession.ContentCaptureVersion
+    public int getContentCaptureVersion(@NonNull ComponentName componentName) {
+        // Resolution hierarchy:
+        // 1. Check if aflag is enabled (V1 if not).
+        // 2. ComponentName query.
+        // 3. Package level default.
+        if (!Flags.ccapiNextEnabled()) return ContentCaptureSession.VERSION_1;
+        Integer version = componentNameVersionMapping.get(componentName);
+        if (version != null) {
+            return version;
+        }
+        return contentCaptureVersion;
+    }
+
+    /**
+     * Returns the Content Capture version assigned for this package.
+     */
+    @Hide
+    @ContentCaptureSession.ContentCaptureVersion
+    public int getContentCaptureVersion() {
+        if (!Flags.ccapiNextEnabled()) return ContentCaptureSession.VERSION_1;
+        return contentCaptureVersion;
     }
 
     public static ContentCaptureOptions forWhitelistingItself() {
@@ -213,7 +270,8 @@ public final class ContentCaptureOptions implements Parcelable {
         final String packageName = at.getApplication().getPackageName();
 
         if (!"android.contentcaptureservice.cts".equals(packageName)
-                && !"android.translation.cts".equals(packageName)) {
+                && !"android.translation.cts".equals(packageName)
+                && !"android.personalcontext.cts".equals(packageName)) {
             Log.e(TAG, "forWhitelistingItself(): called by " + packageName);
             throw new SecurityException("Thou shall not pass!");
         }
@@ -226,7 +284,7 @@ public final class ContentCaptureOptions implements Parcelable {
         return options;
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public boolean isWhitelisted(@NonNull Context context) {
         if (whitelistedComponents == null) return true; // whole package is allowlisted
@@ -257,15 +315,20 @@ public final class ContentCaptureOptions implements Parcelable {
                 .append(logHistorySize)
                 .append(", enableReceiver=")
                 .append(enableReceiver)
+                .append(", contentCaptureVersion=")
+                .append(contentCaptureVersion)
                 .append(", contentProtectionOptions=")
                 .append(contentProtectionOptions);
         if (whitelistedComponents != null) {
             string.append(", whitelisted=").append(whitelistedComponents);
         }
+        if (!componentNameVersionMapping.isEmpty()) {
+            string.append(", componentNameVersionMapping=").append(componentNameVersionMapping);
+        }
         return string.append(']').toString();
     }
 
-    /** @hide */
+    @Hide
     public void dumpShort(@NonNull PrintWriter pw) {
         pw.print("logLvl="); pw.print(loggingLevel);
         if (lite) {
@@ -282,11 +345,16 @@ public final class ContentCaptureOptions implements Parcelable {
         pw.print(logHistorySize);
         pw.print(", enableReceiver=");
         pw.print(enableReceiver);
+        pw.print(", contentCaptureVersion=");
+        pw.print(contentCaptureVersion);
         pw.print(", contentProtectionOptions=[");
         contentProtectionOptions.dumpShort(pw);
         pw.print("]");
         if (whitelistedComponents != null) {
             pw.print(", whitelisted="); pw.print(whitelistedComponents);
+        }
+        if (!componentNameVersionMapping.isEmpty()) {
+            pw.print(", componentNameVersionMapping="); pw.print(componentNameVersionMapping);
         }
     }
 
@@ -306,8 +374,14 @@ public final class ContentCaptureOptions implements Parcelable {
         parcel.writeInt(textChangeFlushingFrequencyMs);
         parcel.writeInt(logHistorySize);
         parcel.writeBoolean(enableReceiver);
+        parcel.writeInt(contentCaptureVersion);
         contentProtectionOptions.writeToParcel(parcel);
         parcel.writeArraySet(whitelistedComponents);
+        parcel.writeInt(componentNameVersionMapping.size());
+        for (int i = 0; i < componentNameVersionMapping.size(); i++) {
+            componentNameVersionMapping.keyAt(i).writeToParcel(parcel, flags);
+            parcel.writeInt(componentNameVersionMapping.valueAt(i));
+        }
     }
 
     public static final @android.annotation.NonNull Parcelable.Creator<ContentCaptureOptions> CREATOR =
@@ -325,11 +399,20 @@ public final class ContentCaptureOptions implements Parcelable {
                     final int textChangeFlushingFrequencyMs = parcel.readInt();
                     final int logHistorySize = parcel.readInt();
                     final boolean enableReceiver = parcel.readBoolean();
+                    final int contentCaptureVersion = parcel.readInt();
                     final ContentProtectionOptions contentProtectionOptions =
                             ContentProtectionOptions.createFromParcel(parcel);
                     @SuppressWarnings("unchecked")
                     final ArraySet<ComponentName> whitelistedComponents =
                             (ArraySet<ComponentName>) parcel.readArraySet(null);
+                    final int size = parcel.readInt();
+                    final ArrayMap<ComponentName, Integer> componentNameVersionMapping =
+                            new ArrayMap<>(size);
+                    for (int i = 0; i < size; i++) {
+                        ComponentName cn = ComponentName.CREATOR.createFromParcel(parcel);
+                        int ver = parcel.readInt();
+                        componentNameVersionMapping.put(cn, ver);
+                    }
                     return new ContentCaptureOptions(
                             loggingLevel,
                             maxBufferSize,
@@ -337,8 +420,10 @@ public final class ContentCaptureOptions implements Parcelable {
                             textChangeFlushingFrequencyMs,
                             logHistorySize,
                             enableReceiver,
+                            contentCaptureVersion,
                             contentProtectionOptions,
-                            whitelistedComponents);
+                            whitelistedComponents,
+                            componentNameVersionMapping);
                 }
 
                 @Override
@@ -351,52 +436,45 @@ public final class ContentCaptureOptions implements Parcelable {
      * Content protection options for a given package.
      *
      * <p>Does not implement {@code Parcelable} since it is an inner class without a matching AIDL.
-     *
-     * @hide
      */
+    @Hide
     public static class ContentProtectionOptions {
 
         /**
          * Is the content protection receiver enabled.
-         *
-         * @hide
          */
+        @Hide
         public final boolean enableReceiver;
 
         /**
          * Size of the in-memory ring buffer for the content protection flow.
-         *
-         * @hide
          */
+        @Hide
         public final int bufferSize;
 
         /**
          * The list of required groups of strings to match.
-         *
-         * @hide
          */
+        @Hide
         @NonNull public final List<List<String>> requiredGroups;
 
         /**
          * The list of optional groups of strings to match.
-         *
-         * @hide
          */
+        @Hide
         @NonNull public final List<List<String>> optionalGroups;
 
         /**
          * The minimal number of optional groups that have to be matched. This is the threshold
          * value and comparison is done with greater than or equals.
-         *
-         * @hide
          */
+        @Hide
         public final int optionalGroupsThreshold;
 
         /**
          * Empty constructor with default values.
-         *
-         * @hide
          */
+        @Hide
         public ContentProtectionOptions() {
             this(
                     ContentCaptureManager.DEFAULT_ENABLE_CONTENT_PROTECTION_RECEIVER,
@@ -408,9 +486,8 @@ public final class ContentCaptureOptions implements Parcelable {
 
         /**
          * Full primary constructor.
-         *
-         * @hide
          */
+        @Hide
         public ContentProtectionOptions(
                 boolean enableReceiver,
                 int bufferSize,

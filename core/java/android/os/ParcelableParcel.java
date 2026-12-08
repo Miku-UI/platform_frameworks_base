@@ -16,13 +16,15 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.util.MathUtils;
 
 /**
  * Parcelable containing a raw Parcel of data.
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public class ParcelableParcel implements Parcelable {
     final Parcel mParcel;
     final ClassLoader mClassLoader;

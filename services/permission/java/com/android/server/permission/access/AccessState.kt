@@ -19,7 +19,6 @@
 package com.android.server.permission.access
 
 import android.content.pm.PermissionGroupInfo
-import android.content.pm.SignedPackage
 import com.android.server.SystemConfig
 import com.android.server.permission.access.immutable.*
 import com.android.server.permission.access.permission.Permission
@@ -28,27 +27,50 @@ import com.android.server.pm.pkg.PackageState
 
 private typealias ExternalStateReference = MutableReference<ExternalState, MutableExternalState>
 
-private typealias SystemStateReference = MutableReference<SystemState, MutableSystemState>
+private typealias PermissionSystemStateReference =
+    MutableReference<PermissionSystemState, MutablePermissionSystemState>
 
-typealias UserStates = IntReferenceMap<UserState, MutableUserState>
+typealias PermissionUserStates = IntReferenceMap<PermissionUserState, MutablePermissionUserState>
 
-typealias MutableUserStates = MutableIntReferenceMap<UserState, MutableUserState>
+typealias MutablePermissionUserStates =
+    MutableIntReferenceMap<PermissionUserState, MutablePermissionUserState>
 
-private typealias UserStatesReference = MutableReference<UserStates, MutableUserStates>
+private typealias PermissionUserStatesReference =
+    MutableReference<PermissionUserStates, MutablePermissionUserStates>
+
+private typealias AppInteractionSystemStateReference =
+    MutableReference<AppInteractionSystemState, MutableAppInteractionSystemState>
+
+typealias AppInteractionUserStates =
+    IntReferenceMap<AppInteractionUserState, MutableAppInteractionUserState>
+
+typealias MutableAppInteractionUserStates =
+    MutableIntReferenceMap<AppInteractionUserState, MutableAppInteractionUserState>
+
+private typealias AppInteractionUserStatesReference =
+    MutableReference<AppInteractionUserStates, MutableAppInteractionUserStates>
 
 sealed class AccessState(
     internal val externalStateReference: ExternalStateReference,
-    internal val systemStateReference: SystemStateReference,
-    internal val userStatesReference: UserStatesReference,
+    internal val permissionSystemStateReference: PermissionSystemStateReference,
+    internal val permissionUserStatesReference: PermissionUserStatesReference,
+    internal val appInteractionSystemStateReference: AppInteractionSystemStateReference,
+    internal val appInteractionUserStatesReference: AppInteractionUserStatesReference,
 ) : Immutable<MutableAccessState> {
     val externalState: ExternalState
         get() = externalStateReference.get()
 
-    val systemState: SystemState
-        get() = systemStateReference.get()
+    val permissionSystemState: PermissionSystemState
+        get() = permissionSystemStateReference.get()
 
-    val userStates: UserStates
-        get() = userStatesReference.get()
+    val permissionUserStates: PermissionUserStates
+        get() = permissionUserStatesReference.get()
+
+    val appInteractionSystemState: AppInteractionSystemState
+        get() = appInteractionSystemStateReference.get()
+
+    val appInteractionUserStates: AppInteractionUserStates
+        get() = appInteractionUserStatesReference.get()
 
     override fun toMutable(): MutableAccessState = MutableAccessState(this)
 }
@@ -56,36 +78,82 @@ sealed class AccessState(
 class MutableAccessState
 private constructor(
     externalStateReference: ExternalStateReference,
-    systemStateReference: SystemStateReference,
-    userStatesReference: UserStatesReference,
-) : AccessState(externalStateReference, systemStateReference, userStatesReference) {
+    permissionSystemStateReference: PermissionSystemStateReference,
+    permissionUserStatesReference: PermissionUserStatesReference,
+    appInteractionSystemStateReference: AppInteractionSystemStateReference,
+    appInteractionUserStatesReference: AppInteractionUserStatesReference,
+) :
+    AccessState(
+        externalStateReference,
+        permissionSystemStateReference,
+        permissionUserStatesReference,
+        appInteractionSystemStateReference,
+        appInteractionUserStatesReference,
+    ) {
     constructor() :
         this(
             ExternalStateReference(MutableExternalState()),
-            SystemStateReference(MutableSystemState()),
-            UserStatesReference(MutableUserStates()),
+            PermissionSystemStateReference(MutablePermissionSystemState()),
+            PermissionUserStatesReference(MutablePermissionUserStates()),
+            AppInteractionSystemStateReference(MutableAppInteractionSystemState()),
+            AppInteractionUserStatesReference(MutableAppInteractionUserStates()),
         )
 
     internal constructor(
         accessState: AccessState
     ) : this(
         accessState.externalStateReference.toImmutable(),
-        accessState.systemStateReference.toImmutable(),
-        accessState.userStatesReference.toImmutable(),
+        accessState.permissionSystemStateReference.toImmutable(),
+        accessState.permissionUserStatesReference.toImmutable(),
+        accessState.appInteractionSystemStateReference.toImmutable(),
+        accessState.appInteractionUserStatesReference.toImmutable(),
     )
 
     fun mutateExternalState(): MutableExternalState = externalStateReference.mutate()
 
-    fun mutateSystemState(writeMode: Int = WriteMode.ASYNCHRONOUS): MutableSystemState =
-        systemStateReference.mutate().apply { requestWriteMode(writeMode) }
+    fun mutatePermissionSystemState(
+        writeMode: Int = WriteMode.ASYNCHRONOUS
+    ): MutablePermissionSystemState =
+        permissionSystemStateReference.mutate().apply { requestWriteMode(writeMode) }
 
-    fun mutateUserStatesNoWrite(): MutableUserStates = userStatesReference.mutate()
+    fun mutatePermissionUserStatesNoWrite(): MutablePermissionUserStates =
+        permissionUserStatesReference.mutate()
 
-    fun mutateUserState(userId: Int, writeMode: Int = WriteMode.ASYNCHRONOUS): MutableUserState? =
-        mutateUserStatesNoWrite().mutate(userId)?.apply { requestWriteMode(writeMode) }
+    fun mutatePermissionUserState(
+        userId: Int,
+        writeMode: Int = WriteMode.ASYNCHRONOUS,
+    ): MutablePermissionUserState? =
+        mutatePermissionUserStatesNoWrite().mutate(userId)?.apply { requestWriteMode(writeMode) }
 
-    fun mutateUserStateAt(index: Int, writeMode: Int = WriteMode.ASYNCHRONOUS): MutableUserState =
-        mutateUserStatesNoWrite().mutateAt(index).apply { requestWriteMode(writeMode) }
+    fun mutatePermissionUserStateAt(
+        index: Int,
+        writeMode: Int = WriteMode.ASYNCHRONOUS,
+    ): MutablePermissionUserState =
+        mutatePermissionUserStatesNoWrite().mutateAt(index).apply { requestWriteMode(writeMode) }
+
+    fun mutateAppInteractionSystemState(
+        writeMode: Int = WriteMode.ASYNCHRONOUS
+    ): MutableAppInteractionSystemState =
+        appInteractionSystemStateReference.mutate().apply { requestWriteMode(writeMode) }
+
+    fun mutateAppInteractionUserStatesNoWrite(): MutableAppInteractionUserStates =
+        appInteractionUserStatesReference.mutate()
+
+    fun mutateAppInteractionUserState(
+        userId: Int,
+        writeMode: Int = WriteMode.ASYNCHRONOUS,
+    ): MutableAppInteractionUserState? =
+        mutateAppInteractionUserStatesNoWrite().mutate(userId)?.apply {
+            requestWriteMode(writeMode)
+        }
+
+    fun mutateAppInteractionUserStateAt(
+        index: Int,
+        writeMode: Int = WriteMode.ASYNCHRONOUS,
+    ): MutableAppInteractionUserState =
+        mutateAppInteractionUserStatesNoWrite().mutateAt(index).apply {
+            requestWriteMode(writeMode)
+        }
 }
 
 private typealias UserIdsReference = MutableReference<IntSet, MutableIntSet>
@@ -110,7 +178,6 @@ sealed class ExternalState(
     permissionAllowlist: PermissionAllowlist,
     implicitToSourcePermissions: IndexedMap<String, IndexedListSet<String>>,
     isSystemReady: Boolean,
-    agentAllowlist: Set<SignedPackage>?,
 ) : Immutable<MutableExternalState> {
     val userIds: IntSet
         get() = userIdsReference.get()
@@ -147,9 +214,6 @@ sealed class ExternalState(
     var isSystemReady: Boolean = isSystemReady
         protected set
 
-    var agentAllowlist: Set<SignedPackage>? = agentAllowlist
-        protected set
-
     override fun toMutable(): MutableExternalState = MutableExternalState(this)
 }
 
@@ -166,7 +230,6 @@ private constructor(
     permissionAllowlist: PermissionAllowlist,
     implicitToSourcePermissions: IndexedMap<String, IndexedListSet<String>>,
     isSystemReady: Boolean,
-    agentAllowlist: Set<SignedPackage>?,
 ) :
     ExternalState(
         userIdsReference,
@@ -180,7 +243,6 @@ private constructor(
         permissionAllowlist,
         implicitToSourcePermissions,
         isSystemReady,
-        agentAllowlist,
     ) {
     constructor() :
         this(
@@ -195,7 +257,6 @@ private constructor(
             PermissionAllowlist(),
             MutableIndexedMap(),
             false,
-            null,
         )
 
     internal constructor(
@@ -212,7 +273,6 @@ private constructor(
         externalState.permissionAllowlist,
         externalState.implicitToSourcePermissions,
         externalState.isSystemReady,
-        externalState.agentAllowlist,
     )
 
     fun mutateUserIds(): MutableIntSet = userIdsReference.mutate()
@@ -267,11 +327,6 @@ private constructor(
     fun setSystemReady(isSystemReady: Boolean) {
         this.isSystemReady = isSystemReady
     }
-
-    @JvmName("setAgentAllowlistPublic")
-    fun setAgentAllowlist(agentAllowlist: Set<SignedPackage>?) {
-        this.agentAllowlist = agentAllowlist
-    }
 }
 
 private typealias PermissionGroupsReference =
@@ -286,12 +341,12 @@ private typealias PermissionTreesReference =
 private typealias PermissionsReference =
     MutableReference<IndexedMap<String, Permission>, MutableIndexedMap<String, Permission>>
 
-sealed class SystemState(
+sealed class PermissionSystemState(
     val permissionGroupsReference: PermissionGroupsReference,
     val permissionTreesReference: PermissionTreesReference,
     val permissionsReference: PermissionsReference,
     writeMode: Int,
-) : WritableState, Immutable<MutableSystemState> {
+) : WritableState, Immutable<MutablePermissionSystemState> {
     val permissionGroups: IndexedMap<String, PermissionGroupInfo>
         get() = permissionGroupsReference.get()
 
@@ -301,20 +356,24 @@ sealed class SystemState(
     val permissions: IndexedMap<String, Permission>
         get() = permissionsReference.get()
 
+    @AccessPersistence.StateType
+    override val stateType: Int
+        get() = AccessPersistence.STATE_TYPE_PERMISSION
+
     override var writeMode: Int = writeMode
         protected set
 
-    override fun toMutable(): MutableSystemState = MutableSystemState(this)
+    override fun toMutable(): MutablePermissionSystemState = MutablePermissionSystemState(this)
 }
 
-class MutableSystemState
+class MutablePermissionSystemState
 private constructor(
     permissionGroupsReference: PermissionGroupsReference,
     permissionTreesReference: PermissionTreesReference,
     permissionsReference: PermissionsReference,
     writeMode: Int,
 ) :
-    SystemState(
+    PermissionSystemState(
         permissionGroupsReference,
         permissionTreesReference,
         permissionsReference,
@@ -330,11 +389,11 @@ private constructor(
         )
 
     internal constructor(
-        systemState: SystemState
+        permissionSystemState: PermissionSystemState
     ) : this(
-        systemState.permissionGroupsReference.toImmutable(),
-        systemState.permissionTreesReference.toImmutable(),
-        systemState.permissionsReference.toImmutable(),
+        permissionSystemState.permissionGroupsReference.toImmutable(),
+        permissionSystemState.permissionTreesReference.toImmutable(),
+        permissionSystemState.permissionsReference.toImmutable(),
         WriteMode.NONE,
     )
 
@@ -362,13 +421,6 @@ typealias MutableAppIdPermissionFlags =
 
 private typealias AppIdPermissionFlagsReference =
     MutableReference<AppIdPermissionFlags, MutableAppIdPermissionFlags>
-
-typealias AppIdAppFunctionAccessFlags = IntReferenceMap<IntIntMap, MutableIntIntMap>
-
-typealias MutableAppIdAppFunctionAccessFlags = MutableIntReferenceMap<IntIntMap, MutableIntIntMap>
-
-private typealias AppIdAppFunctionAccessFlagsReference =
-    MutableReference<AppIdAppFunctionAccessFlags, MutableAppIdAppFunctionAccessFlags>
 
 typealias DevicePermissionFlags =
     IndexedReferenceMap<String, IndexedMap<String, Int>, MutableIndexedMap<String, Int>>
@@ -402,17 +454,15 @@ typealias MutablePackageAppOpModes =
 private typealias PackageAppOpModesReference =
     MutableReference<PackageAppOpModes, MutablePackageAppOpModes>
 
-sealed class UserState(
+sealed class PermissionUserState(
     internal val packageVersionsReference: PackageVersionsReference,
     internal val appIdPermissionFlagsReference: AppIdPermissionFlagsReference,
     internal val appIdDevicePermissionFlagsReference: AppIdDevicePermissionFlagsReference,
     internal val appIdAppOpModesReference: AppIdAppOpModesReference,
     internal val packageAppOpModesReference: PackageAppOpModesReference,
-    internal val appIdAppFunctionAccessFlagsReference: AppIdAppFunctionAccessFlagsReference,
-    defaultPermissionGrantFingerprint: String?,
-    appFunctionAccessPregrantFingerprint: String?,
+    pregrantFingerprint: String?,
     writeMode: Int,
-) : WritableState, Immutable<MutableUserState> {
+) : WritableState, Immutable<MutablePermissionUserState> {
     val packageVersions: IndexedMap<String, Int>
         get() = packageVersionsReference.get()
 
@@ -428,41 +478,36 @@ sealed class UserState(
     val packageAppOpModes: PackageAppOpModes
         get() = packageAppOpModesReference.get()
 
-    val appIdAppFunctionAccessFlags: AppIdAppFunctionAccessFlags
-        get() = appIdAppFunctionAccessFlagsReference.get()
-
-    var defaultPermissionGrantFingerprint: String? = defaultPermissionGrantFingerprint
+    var pregrantFingerprint: String? = pregrantFingerprint
         protected set
 
-    var appFunctionAccessPregrantFingerprint: String? = appFunctionAccessPregrantFingerprint
+    @AccessPersistence.StateType
+    override val stateType: Int
+        get() = AccessPersistence.STATE_TYPE_PERMISSION
 
     override var writeMode: Int = writeMode
         protected set
 
-    override fun toMutable(): MutableUserState = MutableUserState(this)
+    override fun toMutable(): MutablePermissionUserState = MutablePermissionUserState(this)
 }
 
-class MutableUserState
+class MutablePermissionUserState
 private constructor(
     packageVersionsReference: PackageVersionsReference,
     appIdPermissionFlagsReference: AppIdPermissionFlagsReference,
     appIdDevicePermissionFlagsReference: AppIdDevicePermissionFlagsReference,
     appIdAppOpModesReference: AppIdAppOpModesReference,
     packageAppOpModesReference: PackageAppOpModesReference,
-    appIdAppFunctionAccessFlagsReference: AppIdAppFunctionAccessFlagsReference,
-    defaultPermissionGrantFingerprint: String?,
-    appFunctionAccessPregrantFingerprint: String?,
+    pregrantFingerprint: String?,
     writeMode: Int,
 ) :
-    UserState(
+    PermissionUserState(
         packageVersionsReference,
         appIdPermissionFlagsReference,
         appIdDevicePermissionFlagsReference,
         appIdAppOpModesReference,
         packageAppOpModesReference,
-        appIdAppFunctionAccessFlagsReference,
-        defaultPermissionGrantFingerprint,
-        appFunctionAccessPregrantFingerprint,
+        pregrantFingerprint,
         writeMode,
     ),
     MutableWritableState {
@@ -473,23 +518,19 @@ private constructor(
             AppIdDevicePermissionFlagsReference(MutableAppIdDevicePermissionFlags()),
             AppIdAppOpModesReference(MutableAppIdAppOpModes()),
             PackageAppOpModesReference(MutablePackageAppOpModes()),
-            AppIdAppFunctionAccessFlagsReference(MutableAppIdAppFunctionAccessFlags()),
-            null,
             null,
             WriteMode.NONE,
         )
 
     internal constructor(
-        userState: UserState
+        permissionUserState: PermissionUserState
     ) : this(
-        userState.packageVersionsReference.toImmutable(),
-        userState.appIdPermissionFlagsReference.toImmutable(),
-        userState.appIdDevicePermissionFlagsReference.toImmutable(),
-        userState.appIdAppOpModesReference.toImmutable(),
-        userState.packageAppOpModesReference.toImmutable(),
-        userState.appIdAppFunctionAccessFlagsReference.toImmutable(),
-        userState.defaultPermissionGrantFingerprint,
-        userState.appFunctionAccessPregrantFingerprint,
+        permissionUserState.packageVersionsReference.toImmutable(),
+        permissionUserState.appIdPermissionFlagsReference.toImmutable(),
+        permissionUserState.appIdDevicePermissionFlagsReference.toImmutable(),
+        permissionUserState.appIdAppOpModesReference.toImmutable(),
+        permissionUserState.packageAppOpModesReference.toImmutable(),
+        permissionUserState.pregrantFingerprint,
         WriteMode.NONE,
     )
 
@@ -505,12 +546,114 @@ private constructor(
 
     fun mutatePackageAppOpModes(): MutablePackageAppOpModes = packageAppOpModesReference.mutate()
 
-    fun mutateAppIdAppFunctionAccessFlags(): MutableAppIdAppFunctionAccessFlags =
-        appIdAppFunctionAccessFlagsReference.mutate()
+    @JvmName("setPregrantFingerprintPublic")
+    fun setPregrantFingerprint(pregrantFingerprint: String?) {
+        this.pregrantFingerprint = pregrantFingerprint
+    }
 
-    @JvmName("setDefaultPermissionGrantFingerprintPublic")
-    fun setDefaultPermissionGrantFingerprint(defaultPermissionGrantFingerprint: String?) {
-        this.defaultPermissionGrantFingerprint = defaultPermissionGrantFingerprint
+    override fun requestWriteMode(writeMode: Int) {
+        this.writeMode = maxOf(this.writeMode, writeMode)
+    }
+}
+
+sealed class AppInteractionSystemState(writeMode: Int) :
+    WritableState, Immutable<MutableAppInteractionSystemState> {
+    @AccessPersistence.StateType
+    override val stateType: Int
+        get() = AccessPersistence.STATE_TYPE_APP_INTERACTION
+
+    override var writeMode: Int = writeMode
+        protected set
+
+    override fun toMutable(): MutableAppInteractionSystemState =
+        MutableAppInteractionSystemState(this)
+}
+
+class MutableAppInteractionSystemState private constructor(writeMode: Int) :
+    AppInteractionSystemState(writeMode), MutableWritableState {
+    constructor() : this(WriteMode.NONE)
+
+    internal constructor(
+        appInteractionSystemState: AppInteractionSystemState
+    ) : this(WriteMode.NONE)
+
+    override fun requestWriteMode(writeMode: Int) {
+        this.writeMode = maxOf(this.writeMode, writeMode)
+    }
+}
+
+typealias AppInteractionAppIdAccessFlags = IntReferenceMap<IntIntMap, MutableIntIntMap>
+
+typealias MutableAppInteractionAppIdAccessFlags =
+    MutableIntReferenceMap<IntIntMap, MutableIntIntMap>
+
+private typealias AppInteractionAppIdAccessFlagsReference =
+    MutableReference<AppInteractionAppIdAccessFlags, MutableAppInteractionAppIdAccessFlags>
+
+sealed class AppInteractionUserState(
+    internal val packageVersionsReference: PackageVersionsReference,
+    internal val appIdAccessFlagsReference: AppInteractionAppIdAccessFlagsReference,
+    pregrantFingerprint: String?,
+    writeMode: Int,
+) : WritableState, Immutable<MutableAppInteractionUserState> {
+    val packageVersions: IndexedMap<String, Int>
+        get() = packageVersionsReference.get()
+
+    val appIdAccessFlags: AppInteractionAppIdAccessFlags
+        get() = appIdAccessFlagsReference.get()
+
+    var pregrantFingerprint: String? = pregrantFingerprint
+        protected set
+
+    @AccessPersistence.StateType
+    override val stateType: Int
+        get() = AccessPersistence.STATE_TYPE_APP_INTERACTION
+
+    override var writeMode: Int = writeMode
+        protected set
+
+    override fun toMutable(): MutableAppInteractionUserState = MutableAppInteractionUserState(this)
+}
+
+class MutableAppInteractionUserState
+private constructor(
+    packageVersionsReference: PackageVersionsReference,
+    appIdAccessFlagsReference: AppInteractionAppIdAccessFlagsReference,
+    pregrantFingerprint: String?,
+    writeMode: Int,
+) :
+    AppInteractionUserState(
+        packageVersionsReference,
+        appIdAccessFlagsReference,
+        pregrantFingerprint,
+        writeMode,
+    ),
+    MutableWritableState {
+    constructor() :
+        this(
+            PackageVersionsReference(MutableIndexedMap<String, Int>()),
+            AppInteractionAppIdAccessFlagsReference(MutableAppInteractionAppIdAccessFlags()),
+            null,
+            WriteMode.NONE,
+        )
+
+    internal constructor(
+        appInteractionUserState: AppInteractionUserState
+    ) : this(
+        appInteractionUserState.packageVersionsReference.toImmutable(),
+        appInteractionUserState.appIdAccessFlagsReference.toImmutable(),
+        appInteractionUserState.pregrantFingerprint,
+        WriteMode.NONE,
+    )
+
+    fun mutatePackageVersions(): MutableIndexedMap<String, Int> = packageVersionsReference.mutate()
+
+    fun mutateAppIdAccessFlags(): MutableAppInteractionAppIdAccessFlags =
+        appIdAccessFlagsReference.mutate()
+
+    @JvmName("setPregrantFingerprintPublic")
+    fun setPregrantFingerprint(pregrantFingerprint: String?) {
+        this.pregrantFingerprint = pregrantFingerprint
     }
 
     override fun requestWriteMode(writeMode: Int) {
@@ -525,6 +668,8 @@ object WriteMode {
 }
 
 interface WritableState {
+    @AccessPersistence.StateType val stateType: Int
+
     val writeMode: Int
 }
 

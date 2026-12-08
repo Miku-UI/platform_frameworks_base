@@ -32,7 +32,6 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.doze.DozeMachine
 import com.android.systemui.doze.DozeTransitionCallback
 import com.android.systemui.doze.DozeTransitionListener
-import com.android.systemui.dreams.DreamOverlayCallbackController
 import com.android.systemui.keyguard.shared.model.BiometricUnlockMode
 import com.android.systemui.keyguard.shared.model.BiometricUnlockModel
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
@@ -40,6 +39,8 @@ import com.android.systemui.keyguard.shared.model.CameraLaunchSourceModel
 import com.android.systemui.keyguard.shared.model.DismissAction
 import com.android.systemui.keyguard.shared.model.DozeStateModel
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
+import com.android.systemui.keyguard.shared.model.DreamStartReason
+import com.android.systemui.keyguard.shared.model.DreamingModel
 import com.android.systemui.keyguard.shared.model.KeyguardDone
 import com.android.systemui.keyguard.shared.model.LockAfterDelayTimerState
 import com.android.systemui.keyguard.shared.model.StatusBarState
@@ -47,6 +48,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import com.android.systemui.util.kotlin.mapDirect
 import com.android.systemui.util.time.SystemClock
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
@@ -65,9 +67,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 /** Defines interface for classes that encapsulate application state for the keyguard. */
 interface KeyguardRepository {
@@ -112,7 +115,7 @@ interface KeyguardRepository {
     /**
      * Observable for the signal that keyguard is about to go away.
      *
-     * TODO(b/278086361): Remove once KEYGUARD_WM_STATE_REFACTOR flag is removed.
+     * TODO(b/278086361): Remove once scene_container flag is removed.
      */
     @Deprecated(
         "Use KeyguardTransitionInteractor flows instead. The closest match for 'going " +
@@ -125,14 +128,19 @@ interface KeyguardRepository {
      * Whether the keyguard is enabled, per [KeyguardService]. If the keyguard is not enabled, the
      * lockscreen cannot be shown and the device will go from AOD/DOZING directly to GONE.
      *
-     * Keyguard can be disabled by selecting Security: "None" in settings, or by apps that hold
-     * permission to do so (such as Phone).
-     *
-     * If the keyguard is disabled while we're locked, we will transition to GONE unless we're in
-     * lockdown mode. If the keyguard is re-enabled, we'll transition back to LOCKSCREEN if we were
-     * locked when it was disabled.
+     * Keyguard can be disabeld through KeyguardService by apps that hold permission to do so (such
+     * as Phone), or by the system (e.g. for the "lock task mode"). Note that selecting Security:
+     * "None" in Settings does *not* cause the keyguard to be disabled through [KeyguardService],
+     * and this will remain `true` in that case - keyguard is then disabled through
+     * [LockPatternUtils], see [KeyguardEnabledInteractor] for more details.
      */
-    val isKeyguardEnabled: StateFlow<Boolean>
+    val isKeyguardEnabledPerKeyguardService: StateFlow<Boolean>
+
+    /** Whether the system is ready. */
+    val isSystemReady: StateFlow<Boolean>
+
+    /** Sets whether the system is ready. */
+    fun setSystemReady(value: Boolean)
 
     /**
      * Whether we can transition directly back to GONE from AOD/DOZING without any authentication
@@ -175,20 +183,30 @@ interface KeyguardRepository {
     val topClippingBounds: MutableStateFlow<Int?>
 
     /**
+     * Observable for whether the device is dreaming with associated metadata.
+     *
+     * **Note**: This maps to whether a dream service is running, and **not a dream activity**. See
+     * the [DreamingModel] documentation for exactly what this models.
+     */
+    val dreamingModel: StateFlow<DreamingModel>
+
+    /**
      * Observable for whether the device is dreaming.
      *
      * Dozing/AOD is a specific type of dream, but it is also possible for other non-systemui dreams
      * to be active, such as screensavers.
      */
-    val isDreaming: MutableStateFlow<Boolean>
+    @Deprecated("Use dreamingModel instead") val isDreaming: MutableStateFlow<Boolean>
 
     /** Observable for whether the device is dreaming with an overlay, see [DreamOverlayService] */
-    val isDreamingWithOverlay: Flow<Boolean>
+    @Deprecated("Use dreamingModel instead") val isDreamingWithOverlay: Flow<Boolean>
 
     /** Doze state information, as it transitions */
     val dozeTransitionModel: StateFlow<DozeTransitionModel>
 
     val lastDozeTapToWakePosition: StateFlow<Point?>
+
+    val lastDoubleTapToSleepPosition: StateFlow<Point?>
 
     /** Last point that [KeyguardRootView] was tapped */
     val lastRootViewTapPosition: MutableStateFlow<Point?>
@@ -205,6 +223,7 @@ interface KeyguardRepository {
     fun setBiometricUnlockState(
         unlockMode: BiometricUnlockMode,
         unlockSource: BiometricUnlockSource?,
+        userId: Int,
     )
 
     /** Approximate location on the screen of the fingerprint sensor. */
@@ -237,11 +256,11 @@ interface KeyguardRepository {
     /**
      * Emits after the keyguard is done animating away.
      *
-     * TODO(b/278086361): Remove once KEYGUARD_WM_STATE_REFACTOR flag is removed.
+     * TODO(b/278086361): Remove once scene_container flag is removed.
      */
     @Deprecated(
         "Use KeyguardTransitionInteractor flows instead. The closest match for " +
-            "'keyguardDoneAnimationsFinished' is when the GONE transition is finished."
+            "'keyguardDoneAnimationsFinished' is when the Scenes.Gone transition is finished."
     )
     val keyguardDoneAnimationsFinished: Flow<Unit>
 
@@ -275,8 +294,14 @@ interface KeyguardRepository {
     /** Sets the zoom out scale of spatial model pushback from e.g. pulling down the shade. */
     fun setZoomOut(zoomOutFromShadeRadius: Float)
 
+    /** Sets whether the dream overlay service is currently active. */
+    fun setDreamOverlayActive(isOverlayActive: Boolean)
+
     /** Whether the device is actively dreaming */
-    fun setDreaming(isDreaming: Boolean)
+    fun setDreaming(
+        isDreaming: Boolean,
+        dreamStartReason: DreamStartReason = DreamStartReason.UNKNOWN,
+    )
 
     /**
      * Returns whether the keyguard bottom area should be constrained to the top of the lock icon
@@ -287,6 +312,8 @@ interface KeyguardRepository {
     fun setQuickSettingsVisible(isVisible: Boolean)
 
     fun setLastDozeTapToWakePosition(position: Point)
+
+    fun setLastDoubleTapToSleepPosition(position: Point)
 
     fun setIsDozing(isDozing: Boolean)
 
@@ -302,16 +329,18 @@ interface KeyguardRepository {
     /**
      * Updates signal that the keyguard done animations are finished
      *
-     * TODO(b/278086361): Remove once KEYGUARD_WM_STATE_REFACTOR flag is removed.
+     * TODO(b/278086361): Remove once scene_container flag is removed.
      */
     @Deprecated(
         "Use KeyguardTransitionInteractor flows instead. The closest match for " +
-            "'keyguardDoneAnimationsFinished' is when the GONE transition is finished."
+            "'keyguardDoneAnimationsFinished' is when the Scenes.Gone transition is finished."
     )
     fun keyguardDoneAnimationsFinished()
 
-    /** Sets whether the keyguard is enabled (see [isKeyguardEnabled]). */
-    fun setKeyguardEnabled(enabled: Boolean)
+    /**
+     * Sets whether the keyguard is enabled according to KeyguardService (see [isKeyguardEnabled]).
+     */
+    fun setKeyguardEnabledPerKeyguardService(enabled: Boolean)
 }
 
 /** Encapsulates application state for the keyguard. */
@@ -324,14 +353,12 @@ constructor(
     private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
     private val dozeTransitionListener: DozeTransitionListener,
     private val authController: AuthController,
-    private val dreamOverlayCallbackController: DreamOverlayCallbackController,
     @Main private val mainDispatcher: CoroutineDispatcher,
     @Application private val scope: CoroutineScope,
     @Application private val applicationContext: Context,
     private val systemClock: SystemClock,
     facePropertyRepository: FacePropertyRepository,
     private val userTracker: UserTracker,
-    lockPatternUtils: LockPatternUtils,
 ) : KeyguardRepository {
     private val _dismissAction: MutableStateFlow<DismissAction> =
         MutableStateFlow(DismissAction.None)
@@ -400,8 +427,12 @@ constructor(
      * on initialization, because the framework will only notify systemui of false after it is
      * initialized / systemui has restarted.
      */
-    private val _isKeyguardEnabled = MutableStateFlow(true)
-    override val isKeyguardEnabled: StateFlow<Boolean> = _isKeyguardEnabled.asStateFlow()
+    private val _isKeyguardEnabledPerKeyguardService = MutableStateFlow(true)
+    override val isKeyguardEnabledPerKeyguardService: StateFlow<Boolean> =
+        _isKeyguardEnabledPerKeyguardService.asStateFlow()
+
+    private val _isSystemReady = MutableStateFlow(false)
+    override val isSystemReady: StateFlow<Boolean> = _isSystemReady.asStateFlow()
 
     private val _canIgnoreAuthAndReturnToGone = MutableStateFlow(false)
     override val canIgnoreAuthAndReturnToGone = _canIgnoreAuthAndReturnToGone.asStateFlow()
@@ -437,33 +468,25 @@ constructor(
         _lastDozeTapToWakePosition.value = position
     }
 
+    private val _lastDoubleTapToSleepPosition = MutableStateFlow<Point?>(null)
+    override val lastDoubleTapToSleepPosition = _lastDoubleTapToSleepPosition.asStateFlow()
+
+    override fun setLastDoubleTapToSleepPosition(position: Point) {
+        _lastDoubleTapToSleepPosition.value = position
+    }
+
     override val lastRootViewTapPosition: MutableStateFlow<Point?> = MutableStateFlow(null)
 
     override val ambientIndicationVisible: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    private val _dreamingModel = MutableStateFlow(DreamingModel())
+    override val dreamingModel: StateFlow<DreamingModel> = _dreamingModel.asStateFlow()
+
+    @Deprecated("Use dreamingModel instead")
     override val isDreamingWithOverlay: Flow<Boolean> =
-        conflatedCallbackFlow {
-                val callback =
-                    object : DreamOverlayCallbackController.Callback {
-                        override fun onStartDream() {
-                            trySendWithFailureLogging(true, TAG, "updated isDreamingWithOverlay")
-                        }
+        dreamingModel.map { it.isOverlayActive }.distinctUntilChanged()
 
-                        override fun onWakeUp() {
-                            trySendWithFailureLogging(false, TAG, "updated isDreamingWithOverlay")
-                        }
-                    }
-                dreamOverlayCallbackController.addCallback(callback)
-                trySendWithFailureLogging(
-                    dreamOverlayCallbackController.isDreaming,
-                    TAG,
-                    "initial isDreamingWithOverlay",
-                )
-
-                awaitClose { dreamOverlayCallbackController.removeCallback(callback) }
-            }
-            .distinctUntilChanged()
-
+    @Deprecated("Use dreamingModel instead")
     override val isDreaming: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override val dozeTransitionModel: StateFlow<DozeTransitionModel> =
@@ -519,7 +542,7 @@ constructor(
             }
             .filter { userId -> userId == userTracker.userId }
             .onStart { emit(userTracker.userId) }
-            .mapLatest { userId -> keyguardUpdateMonitor.isEncryptedOrLockdown(userId) }
+            .mapDirect { userId -> keyguardUpdateMonitor.isEncryptedOrLockdown(userId) }
             // KeyguardUpdateMonitor#registerCallback needs to be called on the main thread.
             .flowOn(mainDispatcher)
 
@@ -552,15 +575,16 @@ constructor(
             )
 
     private val _biometricUnlockState: MutableStateFlow<BiometricUnlockModel> =
-        MutableStateFlow(BiometricUnlockModel(BiometricUnlockMode.NONE, null))
+        MutableStateFlow(BiometricUnlockModel(BiometricUnlockMode.NONE, null, -1))
     override val biometricUnlockState: StateFlow<BiometricUnlockModel> =
         _biometricUnlockState.asStateFlow()
 
     override fun setBiometricUnlockState(
         unlockMode: BiometricUnlockMode,
         unlockSource: BiometricUnlockSource?,
+        userId: Int,
     ) {
-        _biometricUnlockState.value = BiometricUnlockModel(unlockMode, unlockSource)
+        _biometricUnlockState.value = BiometricUnlockModel(unlockMode, unlockSource, userId)
     }
 
     override val fingerprintSensorLocation: Flow<Point?> = conflatedCallbackFlow {
@@ -638,8 +662,19 @@ constructor(
         zoomOut.value = zoomOutFromShadeRadius
     }
 
-    override fun setDreaming(isDreaming: Boolean) {
+    override fun setDreaming(isDreaming: Boolean, dreamStartReason: DreamStartReason) {
+        _dreamingModel.update { current ->
+            if (isDreaming) {
+                current.copy(isDreaming = true, lastStartReason = dreamStartReason)
+            } else {
+                current.copy(isDreaming = false)
+            }
+        }
         this.isDreaming.value = isDreaming
+    }
+
+    override fun setDreamOverlayActive(isOverlayActive: Boolean) {
+        _dreamingModel.update { current -> current.copy(isOverlayActive = isOverlayActive) }
     }
 
     override fun isUdfpsSupported(): Boolean = keyguardUpdateMonitor.isUdfpsSupported
@@ -648,8 +683,12 @@ constructor(
         _isQuickSettingsVisible.value = isVisible
     }
 
-    override fun setKeyguardEnabled(enabled: Boolean) {
-        _isKeyguardEnabled.value = enabled
+    override fun setKeyguardEnabledPerKeyguardService(enabled: Boolean) {
+        _isKeyguardEnabledPerKeyguardService.value = enabled
+    }
+
+    override fun setSystemReady(value: Boolean) {
+        _isSystemReady.value = value
     }
 
     private fun statusBarStateIntToObject(value: Int): StatusBarState {

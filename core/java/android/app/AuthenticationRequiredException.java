@@ -16,8 +16,7 @@
 
 package android.app;
 
-import android.content.ContentProvider;
-import android.content.ContentResolver;
+import android.annotation.Hide;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -36,12 +35,13 @@ import java.util.Objects;
  * invoked by the user.
  * </p>
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class AuthenticationRequiredException extends SecurityException implements Parcelable {
     private static final String TAG = "AuthenticationRequiredException";
 
     private final PendingIntent mUserAction;
 
-    /** @hide */
+    @Hide
     public AuthenticationRequiredException(Parcel in) {
         this(new SecurityException(in.readString()), PendingIntent.CREATOR.createFromParcel(in));
     }

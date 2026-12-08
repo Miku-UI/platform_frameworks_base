@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +35,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberScrollState
@@ -46,15 +50,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,24 +68,28 @@ import com.android.compose.animation.scene.SceneKey
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
 import com.android.compose.animation.scene.animateContentFloatAsState
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.rememberMutableSceneTransitionLayoutState
 import com.android.compose.animation.scene.transitions
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.lifecycle.LaunchedEffectWithLifecycle
+import com.android.compose.modifiers.padding
 import com.android.compose.modifiers.thenIf
 import com.android.compose.windowsizeclass.LocalWindowSizeClass
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.systemui.Flags
+import com.android.systemui.blur.ui.composable.blur
 import com.android.systemui.common.ui.compose.windowinsets.CutoutLocation
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
-import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesParentViewModel
-import com.android.systemui.notifications.ui.composable.HeadsUpNotificationPlaceholder
+import com.android.systemui.notifications.ui.composable.HeadsUpPlaceholder
 import com.android.systemui.notifications.ui.composable.ScrollingNotificationPanel
+import com.android.systemui.notifications.ui.composable.StackPlaceholder
+import com.android.systemui.notifications.ui.modifier.drawPunchHole
 import com.android.systemui.qs.composefragment.ui.GridAnchor
 import com.android.systemui.qs.footer.ui.compose.FooterActionsWithAnimatedVisibility
 import com.android.systemui.qs.panels.ui.compose.EditMode
@@ -94,6 +102,7 @@ import com.android.systemui.res.R
 import com.android.systemui.scene.session.ui.composable.SaveableSession
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.Scene
+import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.ui.composable.CollapsedShadeHeader
 import com.android.systemui.shade.ui.composable.ExpandedShadeHeader
 import com.android.systemui.shade.ui.composable.MikuQsHeaderArt
@@ -101,10 +110,8 @@ import com.android.systemui.shade.ui.composable.ShadePanelScrim
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
-import com.android.systemui.util.kotlin.toDp
 import dagger.Lazy
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 
 /** The Quick Settings (AKA "QS") scene shows the quick setting tiles. */
@@ -117,7 +124,6 @@ constructor(
     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
     private val actionsViewModelFactory: QuickSettingsUserActionsViewModel.Factory,
     private val contentViewModelFactory: QuickSettingsSceneContentViewModel.Factory,
-    private val notificationRulesParentViewModelFactory: NotificationRulesParentViewModel.Factory,
     private val jankMonitor: InteractionJankMonitor,
 ) : ExclusiveActivatable(), Scene {
     override val key = Scenes.QuickSettings
@@ -127,6 +133,7 @@ constructor(
     }
 
     override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+    override val userActionsInitialized = actionsViewModel.actionsInitialized
 
     override val alwaysCompose: Boolean = true
 
@@ -142,15 +149,6 @@ constructor(
             rememberViewModel("QuickSettingsScene-notifPlaceholderViewModel") {
                 notificationsPlaceholderViewModelFactory.create(Scenes.QuickSettings)
             }
-        val notificationRulesParentViewModel =
-            if (NmContextualDisplayLaunch.isEnabled) {
-                rememberViewModel("QuickSettingsScene-notifRulesParentViewModel") {
-                    notificationRulesParentViewModelFactory.create()
-                }
-            } else {
-                null
-            }
-
         val brightnessMirrorShowing =
             viewModel.qsContainerViewModel.brightnessSliderViewModel.showMirror
         val contentAlpha by
@@ -175,7 +173,6 @@ constructor(
             viewModel = viewModel,
             headerViewModel = viewModel.qsContainerViewModel.shadeHeaderViewModel,
             notificationsPlaceholderViewModel = notificationsPlaceholderViewModel,
-            notificationRulesParentViewModel = notificationRulesParentViewModel,
             modifier =
                 modifier
                     .graphicsLayer { alpha = contentAlpha }
@@ -209,7 +206,6 @@ private fun ContentScope.QuickSettingsScene(
     viewModel: QuickSettingsSceneContentViewModel,
     headerViewModel: ShadeHeaderViewModel,
     notificationsPlaceholderViewModel: NotificationsPlaceholderViewModel,
-    notificationRulesParentViewModel: NotificationRulesParentViewModel?,
     modifier: Modifier = Modifier,
     shadeSession: SaveableSession,
     jankMonitor: InteractionJankMonitor,
@@ -220,19 +216,20 @@ private fun ContentScope.QuickSettingsScene(
         }
     val animatedBlurRadiusPx: Float by
         animateFloatAsState(targetValue = targetBlur, label = "QS-blurRadius")
-    val onlyPunchHolesInThisScene =
-        layoutState.isTransitioningBetween(Scenes.Gone, Scenes.QuickSettings) ||
-            layoutState.isTransitioningBetween(Scenes.Lockscreen, Scenes.QuickSettings)
-    Box(
-        modifier
-            .fillMaxSize()
-            .blur(with(LocalDensity.current) { animatedBlurRadiusPx.toDp() })
-            .thenIf(onlyPunchHolesInThisScene) {
-                // Render the scene to an offscreen buffer so that BlendMode.DstOut only clears
-                // this scene (and not the one under it) during a scene transition.
-                Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+
+    val isTransitioningFromQuickSettingsToShade: Boolean by
+        remember(layoutState) {
+            derivedStateOf {
+                isTransitioningFromQuickSettingsToShade(
+                    layoutState.transitionState,
+                    layoutState.currentTransition,
+                )
             }
-    ) {
+        }
+
+    val density = LocalDensity.current
+
+    Box(modifier.fillMaxSize().blur("QS-scene") { animatedBlurRadiusPx }) {
         // This is the background for the whole scene, as the elements don't necessarily provide
         // a background that extends to the edges.
         ShadePanelScrim(viewModel.isTransparencyEnabled)
@@ -264,11 +261,15 @@ private fun ContentScope.QuickSettingsScene(
                 sceneState.setTargetScene(QS, coroutineScope)
             }
         }
-
+        val scrimCornerRadiusPx =
+            with(density) { dimensionResource(R.dimen.notification_scrim_corner_radius).toPx() }
         NestedSceneTransitionLayout(
             state = sceneState,
             debugName = "QuickSettingsScene",
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize().drawPunchHole {
+                    notificationsPlaceholderViewModel.singleShadeRoundedRect(scrimCornerRadiusPx)
+                },
         ) {
             scene(QS) {
                 Element(QS.rootElementKey, Modifier) {
@@ -277,6 +278,7 @@ private fun ContentScope.QuickSettingsScene(
                         viewModel,
                         headerViewModel,
                         this@QuickSettingsScene.verticalOverscrollEffect,
+                        { isTransitioningFromQuickSettingsToShade },
                     )
                 }
             }
@@ -287,10 +289,13 @@ private fun ContentScope.QuickSettingsScene(
                     EditMode(
                         viewModel.qsContainerViewModel.editModeViewModel,
                         Modifier.testTag("edit_mode_scene")
+                            // Apply horizontal display cutout padding to cover landscape mode.
+                            .windowInsetsPadding(
+                                WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                            )
                             .padding(horizontal = QuickSettingsShade.Dimensions.HorizontalPadding)
                             .padding(
-                                top =
-                                    headerViewModel.statusBarHeightPx.toDp(LocalContext.current).dp
+                                top = with(density) { headerViewModel.statusBarHeightPx.toDp() }
                             ),
                     )
                 }
@@ -298,20 +303,35 @@ private fun ContentScope.QuickSettingsScene(
         }
 
         val shadeHorizontalPadding =
-            dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
-        HeadsUpNotificationPlaceholder(
+            if (Flags.unifiedShadeDimensions()) {
+                ShadeDimens.QuickSettings.contentPaddingHorizontal
+            } else {
+                dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
+            }
+
+        HeadsUpPlaceholder(
             tag = "QSScene",
             stackScrollView = notificationStackScrollView,
             viewModel = notificationsPlaceholderViewModel,
             modifier =
                 Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
+                    .then(
+                        if (Flags.unifiedShadeDimensions()) {
+                            Modifier.padding(
+                                bottom = ShadeDimens.QuickSettings.contentPaddingBottom
+                            )
+                        } else {
+                            Modifier.navigationBarsPadding()
+                        }
+                    )
                     .padding(horizontal = shadeHorizontalPadding),
         )
 
         if (isAlwaysComposedContentVisible()) {
-            val screenHeight =
-                with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+            val windowInfo = LocalWindowInfo.current
+            val screenHeightDp = windowInfo.containerDpSize.height
+            val screenHeightPx = windowInfo.containerSize.height
+
             /**
              * The minimum possible value for the top of the notification stack. In other words: how
              * high is the notification stack allowed to get when the scene is at rest. It may still
@@ -321,30 +341,49 @@ private fun ContentScope.QuickSettingsScene(
              * A 1 pixel is added to compensate for any kind of rounding errors to make sure 100%
              * that the notification stack is entirely "below" the entire screen.
              */
-            val minNotificationStackTop = screenHeight.roundToInt() + 1
-            val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues()
-            // TODO(b/436646848): remove ScrollingNotificationPanel from QuickSettings
+            val minNotificationStackTop = screenHeightPx + 1
+            val shadeDimensions =
+                if (Flags.unifiedShadeDimensions()) {
+                    ShadeDimens.QuickSettings
+                } else {
+                    null
+                }
+            val paddingTop =
+                shadeDimensions?.contentPaddingTop
+                    ?: dimensionResource(id = R.dimen.notification_side_paddings_single)
+            val navigationBarsPaddings = WindowInsets.navigationBars.asPaddingValues()
+            val paddingBottom: () -> Dp =
+                if (shadeDimensions != null) {
+                    { shadeDimensions.contentPaddingBottom }
+                } else {
+                    { navigationBarsPaddings.calculateBottomPadding() }
+                }
+
             ScrollingNotificationPanel(
                 tag = "QSScene",
                 shadeSession = shadeSession,
                 stackScrollView = notificationStackScrollView,
                 viewModel = notificationsPlaceholderViewModel,
-                notificationRulesParentViewModel = notificationRulesParentViewModel,
                 jankMonitor = jankMonitor,
-                shouldPunchHoleBehindScrim = true,
                 shouldFillMaxHeight = true,
-                isTransparencyEnabled = viewModel.isTransparencyEnabled,
-                stackTopPadding = dimensionResource(id = R.dimen.notification_side_paddings_single),
-                stackBottomPadding = { navigationBarPadding.calculateBottomPadding() },
-                shouldIncludeHeadsUpSpace = false,
+                stackTopPadding = { paddingTop.roundToPx() },
+                stackBottomPadding = { paddingBottom().roundToPx() },
                 isActivated = false,
                 modifier =
-                    Modifier.fillMaxWidth()
+                    Modifier.semantics { hideFromAccessibility() }
+                        .fillMaxWidth()
                         // Match the screen height with the scrim, so it covers the whole screen,
                         // when the stack "passes by" during the QS -> Gone transition.
-                        .height(LocalWindowInfo.current.containerSize.height.dp)
+                        .height(screenHeightDp)
                         .offset { IntOffset(x = 0, y = minNotificationStackTop) }
                         .padding(horizontal = shadeHorizontalPadding),
+                scrollableContent = {
+                    StackPlaceholder(
+                        tag = "QSScene",
+                        viewModel = notificationsPlaceholderViewModel,
+                        stackScrollView = notificationStackScrollView,
+                    )
+                },
             )
         }
     }
@@ -352,17 +391,35 @@ private fun ContentScope.QuickSettingsScene(
 
 @Composable
 private fun ContentScope.QuickSettingsContent(
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     viewModel: QuickSettingsSceneContentViewModel,
     headerViewModel: ShadeHeaderViewModel,
     verticalOverscrollEffect: OverscrollEffect,
+    isTransitioningFromQuickSettingsToShade: () -> Boolean,
 ) {
     val cutoutLocation = LocalDisplayCutout.current().location
 
     val shadeHorizontalPadding =
-        dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
+        if (Flags.unifiedShadeDimensions()) {
+            ShadeDimens.QuickSettings.contentPaddingHorizontal
+        } else {
+            dimensionResource(id = R.dimen.notification_panel_margin_horizontal)
+        }
 
-    // TODO(b/280887232): implement the real UI.
+    val shadeDimensions =
+        if (Flags.unifiedShadeDimensions()) {
+            ShadeDimens.QuickSettings
+        } else {
+            null
+        }
+    val navigationBarsPaddings = WindowInsets.navigationBars.asPaddingValues()
+    val paddingBottomPx: Density.() -> Int =
+        if (shadeDimensions != null) {
+            { shadeDimensions.contentPaddingBottom.roundToPx() }
+        } else {
+            { navigationBarsPaddings.calculateBottomPadding().roundToPx() }
+        }
+
     Box(
         modifier =
             modifier.fillMaxSize().thenIf(cutoutLocation != CutoutLocation.CENTER) {
@@ -381,9 +438,12 @@ private fun ContentScope.QuickSettingsContent(
         val scrollState = rememberScrollState()
         // When animating into the scene, we don't want it to be able to scroll, as it could mess
         // up with the expansion animation.
-        val isScrollable =
-            layoutState.isIdle(Scenes.QuickSettings) ||
-                layoutState.isTransitioning(from = Scenes.QuickSettings)
+        val isScrollable by remember {
+            derivedStateOf {
+                layoutState.isIdle(Scenes.QuickSettings) ||
+                    layoutState.isTransitioning(from = Scenes.QuickSettings)
+            }
+        }
 
         LaunchedEffectWithLifecycle(isScrollable) {
             if (!isScrollable) {
@@ -391,17 +451,12 @@ private fun ContentScope.QuickSettingsContent(
             }
         }
 
-        // ############# NAV BAR paddings ###############
-
-        val navBarInsets = WindowInsets.navigationBars.asPaddingValues()
-
-        // ############# Media ###############
-        val mediaInRow = viewModel.qsContainerViewModel.showMediaInRow
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
-                Modifier.fillMaxSize().overscroll(verticalOverscrollEffect).padding(navBarInsets),
+                Modifier.fillMaxSize()
+                    .overscroll(verticalOverscrollEffect)
+                    .padding(bottom = paddingBottomPx),
         ) {
             Box(modifier = Modifier.fillMaxSize().weight(1f)) {
                 MikuQsHeaderArt(
@@ -434,9 +489,11 @@ private fun ContentScope.QuickSettingsContent(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     QuickSettingsContent(
-                        viewModel.qsContainerViewModel,
-                        mediaInRow,
-                        Modifier.padding(horizontal = shadeHorizontalPadding),
+                        viewModel = viewModel.qsContainerViewModel,
+                        mediaInRow = viewModel.qsContainerViewModel.showMediaInRow,
+                        isTransitioningFromQuickSettingsToShade =
+                            isTransitioningFromQuickSettingsToShade,
+                        modifier = Modifier.padding(horizontal = shadeHorizontalPadding),
                     )
                 }
             }
@@ -452,4 +509,12 @@ private fun ContentScope.QuickSettingsContent(
             )
         }
     }
+}
+
+private fun isTransitioningFromQuickSettingsToShade(
+    transitionState: TransitionState,
+    currentTransition: TransitionState.Transition?,
+): Boolean {
+    return transitionState.isTransitioning(from = Scenes.QuickSettings, to = Scenes.Shade) &&
+        currentTransition?.progress?.let { it in 0f..0.5f } == true
 }

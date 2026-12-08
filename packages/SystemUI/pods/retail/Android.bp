@@ -19,18 +19,50 @@ package {
 }
 
 java_library {
-    name: "com.android.systemui.retail-impl",
-    srcs: ["src/main/**/*.kt"],
-    libs: [
-        "dagger2",
-        "SystemUICommon",
-        "kotlinx_coroutines",
-    ],
-    defaults: [
-        "SystemUI_pod_defaults_impl",
-    ],
+    name: "com.android.systemui.retail_api",
+    defaults: ["sysui_api"],
     static_libs: [
-        "com.android.systemui.retail.data-impl",
-        "com.android.systemui.retail.domain-impl",
+        // go/keep-sorted start
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
+}
+
+java_library {
+    name: "com.android.systemui.retail_main",
+    defaults: ["sysui_main"],
+    static_libs: [
+        // go/keep-sorted start
+        "SystemUI-shared-utils",
+        "SystemUISharedLib",
+        "com.android.systemui.retail_api",
+        "com.android.systemui.util.settings_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
+}
+
+java_library {
+    name: "com.android.systemui.retail_dagger",
+    defaults: ["sysui_dagger"],
+    static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.retail_api",
+        "com.android.systemui.retail_main",
+        // go/keep-sorted end
+    ],
+}
+
+java_library {
+    name: "com.android.systemui.retail_testlib",
+    defaults: ["sysui_testlib"],
+    static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.retail_api",
+        "com.android.systemui.retail_main",
+        "com.android.systemui.util.settings_api",
+        "kairos",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
     ],
 }

@@ -16,9 +16,12 @@
 
 package com.android.systemui.keyguard.domain.interactor
 
+import android.util.Log
 import com.android.compose.animation.scene.ObservableTransitionState.Idle
 import com.android.compose.animation.scene.ObservableTransitionState.Transition
 import com.android.compose.animation.scene.SceneKey
+import com.android.systemui.Flags.lockscreenGoneVisibilityRaceFix
+import com.android.systemui.Flags.supervisionLockscreenScene
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
@@ -31,9 +34,9 @@ import com.android.systemui.keyguard.shared.model.TransitionState
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.scene.data.model.asIterable
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.OnBootTransitionInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -51,6 +54,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -68,7 +72,7 @@ constructor(
     fromBouncerInteractor: FromPrimaryBouncerTransitionInteractor,
     fromAlternateBouncerInteractor: FromAlternateBouncerTransitionInteractor,
     notificationLaunchAnimationInteractor: NotificationLaunchAnimationInteractor,
-    sceneInteractor: Lazy<SceneInteractor>,
+    sceneInteractor: Lazy<LegacySceneInteractor>,
     private val sceneBackInteractor: Lazy<SceneBackInteractor>,
     private val deviceEntryInteractor: Lazy<DeviceEntryInteractor>,
     wakeToGoneInteractor: KeyguardWakeDirectlyToGoneInteractor,
@@ -138,7 +142,13 @@ constructor(
                     when {
                         state.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Gone) ||
                             state.isTransitioning(from = Scenes.Communal, to = Scenes.Gone) ||
-                            state.isTransitioning(from = Scenes.Shade, to = Scenes.Gone) ->
+                            (supervisionLockscreenScene() &&
+                                state.isTransitioning(
+                                    from = Scenes.Supervision,
+                                    to = Scenes.Gone,
+                                )) ||
+                            state.isTransitioning(from = Scenes.Shade, to = Scenes.Gone) ||
+                            state.isTransitioning(from = Scenes.QuickSettings, to = Scenes.Gone) ->
                             isDeviceEntered
                         state.isTransitioning(from = Overlays.Bouncer, to = Scenes.Gone) ->
                             (state as Transition).progress.map { progress ->
@@ -216,6 +226,24 @@ constructor(
         }
 
     /**
+     * Lockscreen visibility during [Scenes.Lockscreen] -> [Scenes.Gone] transition.
+     *
+     * The lockscreen needs to remain hidden if waking up directly to GONE, such as when going from
+     * AOD -> GONE or DOZING -> GONE. Otherwise, if the device is awake and unlocking, the
+     * lockscreen should remain visible.
+     */
+    private val lockscreenToGoneLsVisibility: Flow<Pair<Boolean, String>> =
+        transitionInteractor.startedKeyguardTransitionStep
+            // Wait for the transition to UNDEFINED (which KTF uses to represent leaving the
+            // lockscreen). This ensures we read the correct 'from' state after
+            // LockscreenSceneTransitionInteractor has updated it.
+            .filter { step -> step.to == KeyguardState.UNDEFINED }
+            .map { step ->
+                val isAwakening = deviceIsAsleepInState(step.from, Scenes.Lockscreen)
+                !isAwakening to "Lockscreen -> Gone, isAwakening=$isAwakening from=${step.from}"
+            }
+
+    /**
      * WM lockscreen visibility during Gone -> Lockscreen.
      *
      * Lockscreen only needs to remain non-visible (unlocked app content visible) in order to play
@@ -235,7 +263,7 @@ constructor(
             .map {
                 if (it.powerButtonLaunchGestureTriggered) {
                     false to "Gone -> Lockscreen, power button launch"
-                } else if (!keyguardInteractor.isAodAvailable.value) {
+                } else if (!it.isAwake() && !keyguardInteractor.isAodAvailable.value) {
                     // If AOD is disabled, we don't need to keep the app content visible for the
                     // screen off animation since we're doing the screenshot fade. However, to
                     // ensure there's no flicker when doing the double-tap power gesture, we need
@@ -300,6 +328,10 @@ constructor(
 
                                 is Transition.ChangeScene ->
                                     when {
+                                        lockscreenGoneVisibilityRaceFix() &&
+                                            it.fromScene == Scenes.Lockscreen &&
+                                            it.toScene == Scenes.Gone ->
+                                            lockscreenToGoneLsVisibility
                                         // If transitioning from Dream, report that the keyguard is
                                         // not visible if the device is unlocked. This allows the
                                         // dream to go directly to the gone state when dismissed.
@@ -320,13 +352,13 @@ constructor(
                                             it.toScene == Scenes.Lockscreen ->
                                             goneToLockscreenLsVisibility
                                         // Look for animation from lockscreen/shade -> gone
-                                        it.fromScene == Scenes.Shade &&
+                                        it.fromScene in shadeScenes &&
                                             it.toScene == Scenes.Gone -> {
                                             val animatingOverLockscreen =
                                                 it.key == WithAnimationOverLockscreen
                                             flowOf(
                                                 animatingOverLockscreen to
-                                                    "shade to gone with animation"
+                                                    "shade/qs to gone with animation"
                                             )
                                         }
                                         // Otherwise, default to showing the lockscreen if the
@@ -479,7 +511,10 @@ constructor(
             } else {
                 lockscreenVisibilityLegacy
             }
-            .distinctUntilChangedBy { it.first }
+            .distinctUntilChangedBy {
+                Log.i(TAG, "WmLsVisInteractor#lockscreenVisibility: ${it.first} (${it.second})")
+                it.first
+            }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.WhileSubscribed(),
@@ -505,5 +540,7 @@ constructor(
          * Scenes that show "shade" like content and can show whether the device is entered or not.
          */
         private val shadeScenes: Set<SceneKey> = setOf(Scenes.Shade, Scenes.QuickSettings)
+
+        private val TAG = "WindowManagerLsVis"
     }
 }

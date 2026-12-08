@@ -23,6 +23,7 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
+import androidx.annotation.VisibleForTesting
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import com.android.app.tracing.coroutines.launchInTraced
@@ -30,12 +31,12 @@ import com.android.internal.logging.UiEventLogger
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.mediaprojection.MediaProjectionCaptureTarget
-import com.android.systemui.res.R
 import com.android.systemui.screencapture.ScreenCaptureEvent
 import com.android.systemui.screencapture.common.ScreenCapture
 import com.android.systemui.screencapture.common.shared.model.ScreenCaptureUiParameters
 import com.android.systemui.screencapture.common.ui.viewmodel.DrawableLoaderViewModel
 import com.android.systemui.screencapture.domain.interactor.ScreenCaptureUiInteractor
+import com.android.systemui.screencapture.record.domain.interactor.WarningMessageInteractor
 import com.android.systemui.screencapture.record.largescreen.domain.interactor.AppWindowInteractor
 import com.android.systemui.screencapture.record.largescreen.domain.interactor.LargeScreenCaptureParametersInteractor
 import com.android.systemui.screencapture.record.largescreen.domain.interactor.ScreenshotInteractor
@@ -73,6 +74,7 @@ constructor(
     private val uiEventLogger: UiEventLogger,
     @ScreenCapture private val screenCaptureUiParams: ScreenCaptureUiParameters,
     toolbarViewModelFactory: PreCaptureToolbarViewModel.Factory,
+    private val warningMessageInteractor: WarningMessageInteractor,
     private val appWindowInteractor: AppWindowInteractor,
     private val context: Context,
 ) : HydratedActivatable(), DrawableLoaderViewModel by drawableLoaderViewModel {
@@ -116,13 +118,6 @@ constructor(
         captureRegion: ScreenCaptureRegion,
     ): Boolean {
         if (
-            captureType == ScreenCaptureType.SCREENSHOT &&
-                captureRegion == ScreenCaptureRegion.APP_WINDOW
-        ) {
-            return toolbarViewModel.appWindowRegionSupported
-        }
-
-        if (
             captureType == ScreenCaptureType.RECORDING &&
                 captureRegion == ScreenCaptureRegion.PARTIAL
         ) {
@@ -153,6 +148,7 @@ constructor(
         }
     }
 
+    @VisibleForTesting
     fun updateCaptureType(selectedType: ScreenCaptureType) {
         // This fixes the crash when select partial capture region first and then click Record radio
         // button (b/458133150). We need to remove this code once region recording is supported.
@@ -171,8 +167,19 @@ constructor(
         )
     }
 
-    private suspend fun showDisclaimer(resId: Int) {
-        val newMessage = context.getString(resId)
+    /**
+     * Upon handling capture type radio button click, update the selected capture type or begin
+     * capture if the same type is selected twice.
+     */
+    fun onCaptureTypeClicked(selectedType: ScreenCaptureType) {
+        if (captureTypeSource.value == selectedType) {
+            beginCapture()
+            return
+        }
+        updateCaptureType(selectedType)
+    }
+
+    private suspend fun showDisclaimer(newMessage: String) {
         if (snackbarHostState.currentSnackbarData?.visuals?.message == newMessage) {
             return
         }
@@ -204,13 +211,12 @@ constructor(
     }
 
     fun updateTaskSelectionFromHover(pointerPosition: Point) {
-        val task =
-            runningTasks.firstOrNull {
-                it.configuration.windowConfiguration.bounds.contains(
-                    pointerPosition.x,
-                    pointerPosition.y,
-                )
-            }
+        val task = runningTasks.firstOrNull {
+            it.configuration.windowConfiguration.bounds.contains(
+                pointerPosition.x,
+                pointerPosition.y,
+            )
+        }
         topTaskSource.value = task
 
         if (task != null) {
@@ -363,22 +369,17 @@ constructor(
     }
 
     private fun beginRecording(recordingTarget: MediaProjectionCaptureTarget?) {
-        // Hide the pre-capture UI before starting the recording.
-        // TODO(b/437970158): Show the countdown before starting recording.
+        screenRecordingServiceInteractor.startRecordingDelayed(
+            ScreenRecordingParameters(
+                captureTarget = recordingTarget,
+                audioSource = toolbarViewModel.recordParametersViewModel.audioSource,
+                displayId = displayId,
+                shouldShowTaps = toolbarViewModel.recordParametersViewModel.shouldShowTaps,
+                outputUri = toolbarViewModel.recordParametersViewModel.outputUri,
+            )
+        )
         hideUi()
         closeUi()
-
-        backgroundScope.launch {
-            screenRecordingServiceInteractor.startRecordingDelayed(
-                // TODO(b/437971334): Get options from the UI.
-                ScreenRecordingParameters(
-                    captureTarget = recordingTarget,
-                    audioSource = toolbarViewModel.recordParametersViewModel.audioSource,
-                    displayId = displayId,
-                    shouldShowTaps = toolbarViewModel.recordParametersViewModel.shouldShowTaps,
-                )
-            )
-        }
     }
 
     /**
@@ -397,18 +398,22 @@ constructor(
         )
     }
 
+    /** Closes the UI when Escape is pressed and logs the event. */
+    fun dismissByEsc() {
+        uiEventLogger.log(ScreenCaptureEvent.SCREEN_CAPTURE_LARGE_SCREEN_CLOSE_UI_BY_ESC)
+        closeUi()
+    }
+
     override suspend fun onActivated() {
         coroutineScope {
             combine(captureTypeSource, captureRegionSource) { type, region -> type to region }
                 .mapLatest { (type, region) ->
                     if (type == ScreenCaptureType.RECORDING) {
-                        val resId =
-                            if (region == ScreenCaptureRegion.FULLSCREEN) {
-                                R.string.screenrecord_permission_dialog_warning_entire_screen
-                            } else {
-                                R.string.screenrecord_permission_dialog_warning_single_app
-                            }
-                        showDisclaimer(resId)
+                        showDisclaimer(
+                            warningMessageInteractor.getMessage(
+                                region == ScreenCaptureRegion.FULLSCREEN
+                            )
+                        )
                     } else {
                         hideDisclaimer()
                     }

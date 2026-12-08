@@ -27,43 +27,14 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
+import static android.companion.virtualdevice.flags.Flags.supportSingleAppMirroring;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSET;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.APP_TRANSITION;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.CURRENT_FOCUS_IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_FRAMES;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_INFO;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_POLICY;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_READY;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_ROTATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.DPI;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.ENGAGEMENT_MODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.FOCUSED_APP;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.FOCUSED_ROOT_TASK_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.IME_POLICY;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_CONTROL_TARGET_IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_INPUT_TARGET_IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_LAYERING_TARGET_IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INSETS_STATE_CONTROLLER;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.IS_SLEEPING;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.KEEP_CLEAR_AREAS;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.MIN_SIZE_OF_RESIZEABLE_TASK_DP;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.REMOTE_INSETS_CONTROL_TARGET;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.RESUMED_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.ROOT_DISPLAY_AREA;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.SLEEP_TOKENS;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.TITLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.USER_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.ANIMATING_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.REQUESTED_VISIBLE_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.DISPLAY_CONTENT;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.InputConstants.DEFAULT_DISPATCHING_TIMEOUT_MILLIS;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
@@ -135,6 +106,37 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ORIENTATIO
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SCREEN_ON;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SLEEP_TOKEN;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_SHOW_TRANSACTIONS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.APP_TRANSITION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.CURRENT_FOCUS_IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_FRAMES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_INFO;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_POLICY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_READY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DISPLAY_ROTATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.DPI;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.ENGAGEMENT_MODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.FOCUSED_APP;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.FOCUSED_ROOT_TASK_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.IME_POLICY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_CONTROL_TARGET_IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_INPUT_TARGET_IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INPUT_METHOD_LAYERING_TARGET_IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INSETS_STATE_CONTROLLER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.IS_SLEEPING;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.KEEP_CLEAR_AREAS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.MIN_SIZE_OF_RESIZEABLE_TASK_DP;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.REMOTE_INSETS_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.RESUMED_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.ROOT_DISPLAY_AREA;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.SLEEP_TOKENS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.TITLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.USER_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.ANIMATING_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.RemoteInsetsControlTargetProto.REQUESTED_VISIBLE_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.DISPLAY_CONTENT;
 import static com.android.internal.util.LatencyTracker.ACTION_ROTATE_SCREEN;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_ANIM;
 import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_LAYOUT;
@@ -192,6 +194,7 @@ import android.hardware.HardwareBuffer;
 import android.hardware.devicestate.DeviceState;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.VirtualDisplayConfig;
+import android.hardware.input.InputManager;
 import android.metrics.LogMaker;
 import android.os.Bundle;
 import android.os.Debug;
@@ -208,6 +211,8 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.WorkSource;
 import android.provider.Settings;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.ArraySet;
 import android.util.DisplayMetrics;
 import android.util.DisplayUtils;
@@ -231,6 +236,7 @@ import android.view.IDecorViewGestureListener;
 import android.view.IDisplayWindowInsetsController;
 import android.view.ISystemGestureExclusionListener;
 import android.view.IWindow;
+import android.view.IWindowId;
 import android.view.InputApplicationHandle;
 import android.view.InputChannel;
 import android.view.InputDevice;
@@ -249,6 +255,7 @@ import android.view.WindowInsets.Type.InsetsType;
 import android.view.WindowManager;
 import android.view.WindowManager.DisplayImePolicy;
 import android.view.WindowManager.EngagementModeFlags;
+import android.view.WindowManagerPolicyConstants;
 import android.view.WindowManagerPolicyConstants.PointerEventListener;
 import android.view.inputmethod.ImeTracker;
 import android.window.DesktopExperienceFlags;
@@ -271,7 +278,6 @@ import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ToBooleanFunction;
 import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.internal.util.function.pooled.PooledPredicate;
-import com.android.server.input.InputManagerService;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.wm.utils.RegionUtils;
@@ -296,6 +302,7 @@ import java.util.function.Predicate;
  * Utility class for keeping track of the WindowStates and other pertinent contents of a
  * particular Display.
  */
+@TrackedType(entryPointProto = DISPLAY_CONTENT, parentProto = ROOT_DISPLAY_AREA)
 class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.DisplayContentInfo {
     private static final String TAG = TAG_WITH_CLASS_NAME ? "DisplayContent" : TAG_WM;
 
@@ -310,7 +317,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     private static final float CLIENT_RENDERING_LIMITATION_FRAME_RATE_OVERRIDE = 10;
 
     private final boolean mVisibleBackgroundUserEnabled =
-            UserManager.isVisibleBackgroundUsersEnabled();
+            UserManager.isVisibleBackgroundFullUsersEnabled();
 
     /**
      * Default engagement mode: visuals and audio are on.
@@ -325,6 +332,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * Bitmask of flags (e.g. VISUALS_ON, AUDIO_ON).
      */
     @EngagementModeFlags
+    @TrackedField(proto = ENGAGEMENT_MODE)
     private int mEngagementMode = DEFAULT_ENGAGEMENT_MODE;
 
     @IntDef(prefix = { "FORCE_SCALING_MODE_" }, value = {
@@ -347,10 +355,18 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     final ActivityTaskManagerService mAtmService;
 
     /**
+     * Whether system decorations have been started for this display.
+     * For the default display, decorations and home are started directly via
+     * systemReady() during boot.
+     */
+    boolean mSystemDecorationsStarted = false;
+
+    /**
      * Unique logical identifier of this display.
      *
      * @see DisplayInfo#displayId
      */
+    @TrackedField(proto = ID)
     final int mDisplayId;
 
     /**
@@ -401,6 +417,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     /**
      * The default per Display minimal size of tasks. Calculated at construction.
      */
+    @TrackedField(proto = MIN_SIZE_OF_RESIZEABLE_TASK_DP)
     int mMinSizeOfResizeableTaskDp = -1;
 
     @VisibleForTesting
@@ -474,6 +491,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * but can be set from Settings or via shell command "adb shell wm density".
      * @see WindowManagerService#setForcedDisplayDensityForUser(int, int, int)
      */
+    @TrackedField(proto = DPI)
     int mBaseDisplayDensity = 0;
 
     /**
@@ -495,6 +513,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      */
     boolean mDisplayScalingDisabled;
     final Display mDisplay;
+    @TrackedField(proto = DISPLAY_INFO)
     private final DisplayInfo mDisplayInfo = new DisplayInfo();
 
     /**
@@ -506,9 +525,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     private final DisplayMetrics mDisplayMetrics = new DisplayMetrics();
     @NonNull
+    @TrackedField(proto = DISPLAY_POLICY)
     private final DisplayPolicy mDisplayPolicy;
+    @TrackedField(proto = DISPLAY_ROTATION)
     private final DisplayRotation mDisplayRotation;
 
+    @TrackedField(proto = DISPLAY_FRAMES)
     DisplayFrames mDisplayFrames;
     final DeferredDisplayUpdater mDisplayUpdater;
 
@@ -588,9 +610,6 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     private final Configuration mTmpConfiguration = new Configuration();
 
-    /** Remove this display when animation on it has completed. */
-    private boolean mDeferredRemoval;
-
     @NonNull
     final PinnedTaskController mPinnedTaskController;
 
@@ -617,6 +636,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * Window that is currently interacting with the user. This window is responsible for receiving
      * key events and pointer events from the user.
      */
+    @TrackedField(transform = TrackedField.Transform.IDENTITY_HASH,
+            proto = {CURRENT_FOCUS_IDENTIFIER, HASH_CODE})
     WindowState mCurrentFocus = null;
 
     /**
@@ -693,6 +714,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * @see WindowState#canBeImeLayeringTarget
      */
     @Nullable
+    @TrackedField(transform = TrackedField.Transform.IDENTITY_HASH,
+            proto = {INPUT_METHOD_LAYERING_TARGET_IDENTIFIER, HASH_CODE})
     private WindowState mImeLayeringTarget;
 
     /**
@@ -741,6 +764,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     private final ImeContainer mImeContainer = new ImeContainer(mWmService);
 
     /**
+     * The display ID that should be used as a fallback for IME if this display doesn't show it
+     * locally.
+     */
+    private int mImeFallbackDisplayId = INVALID_DISPLAY;
+
+    /**
      * The {@link WindowContainer} whose surface is used to reparent the {@link #mImeContainer}'s
      * surface.
      *
@@ -767,10 +796,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     private final PointerEventDispatcher mPointerEventDispatcher;
 
+    @TrackedField(proto = INSETS_STATE_CONTROLLER)
     private final InsetsStateController mInsetsStateController;
+    @TrackedField(proto = DisplayContentProto.INSETS_POLICY)
     private final InsetsPolicy mInsetsPolicy;
 
     final SparseArray<ShellRoot> mShellRoots = new SparseArray<>();
+    @TrackedField(proto = REMOTE_INSETS_CONTROL_TARGET)
     RemoteInsetsControlTarget mRemoteInsetsControlTarget = null;
     private final IBinder.DeathRecipient mRemoteInsetsDeath =
             () -> {
@@ -787,6 +819,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     /** All tokens used to put activities on this display to sleep (including mOffToken) */
     final ArrayList<RootWindowContainer.SleepToken> mAllSleepTokens = new ArrayList<>();
 
+    @TrackedField(proto = IS_SLEEPING)
     private boolean mSleeping;
 
     /** We started the process of removing the display from the system. */
@@ -894,9 +927,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     };
 
     private final Consumer<WindowState> mScheduleToastTimeout = w -> {
-        final int lostFocusUid = mTmpWindow.mOwnerUid;
+        final int lostFocusUid = mTmpWindow.getUid();
         final Handler handler = mWmService.mH;
-        if (w.mAttrs.type == TYPE_TOAST && w.mOwnerUid == lostFocusUid) {
+        if (w.mAttrs.type == TYPE_TOAST && w.getUid() == lostFocusUid) {
             if (!handler.hasMessages(WINDOW_HIDE_TIMEOUT, w)) {
                 handler.sendMessageDelayed(handler.obtainMessage(WINDOW_HIDE_TIMEOUT, w),
                         w.mAttrs.hideTimeoutMilliseconds);
@@ -920,6 +953,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
         if (!canReceiveKeys) {
             return false;
+        }
+
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            if ((w.mAttrs.inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH) != 0) {
+                return false;
+            }
         }
 
         // IME windows remain visibleRequested while switching apps to maintain a smooth animation.
@@ -964,8 +1004,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         // win.mActivityRecord (return win) or mFocusedApp (return null).
         if (activity != null && w.mAttrs.type != TYPE_APPLICATION_STARTING) {
             final boolean reachedEnd;
-            if (Flags.fixTfAdjacentFocus()
-                    && focusedApp.getTask() != null && activity.getTask() != null) {
+            if (focusedApp.getTask() != null && activity.getTask() != null) {
                 // If the current window is below the Task of the focused app, it will never get
                 // the focus. Activities in the same task but below the focused app are still
                 // considered because of adjacent TaskFragments: if the focused app doesn't have
@@ -982,18 +1021,34 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 return true;
             }
 
-            // If the candidate activity is currently being embedded in the focused task, it
-            // becomes focused if it is in the same TaskFragment as the focusedApp. Otherwise, we
-            // tentatively set the window to mTmpWindow and continue the search. If there is a
-            // focusable window in the focusedApp TaskFragment, then that window becomes focused; if
-            // we reach the end without finding another window, then this window becomes focused.
-            TaskFragment parent = activity.getTaskFragment();
-            if (parent != null && parent.isEmbedded()) {
-                if (activity.getTask() == focusedApp.getTask()
-                        && activity.getTaskFragment() != focusedApp.getTaskFragment()) {
-                    if (Flags.fixTfAdjacentFocus()
-                            && focusedApp.isInAdjacentTaskFragment(activity)
-                            && mTmpWindow == null) {
+            final TaskFragment parent = activity.getTaskFragment();
+            if (parent != null && parent.isEmbedded()
+                    && activity.getTask() == focusedApp.getTask()) {
+                // If a TaskFragment is dimming on the parent Task, it should be preferred for
+                // focus (e.g. a dialog window).
+                if (parent.isDimmingOnParentTask() && parent.hasVisibleDimmingWindow()) {
+                    mTmpWindow = w;
+                    ProtoLog.v(WM_DEBUG_FOCUS_LIGHT, "findFocusedWindow: Found window (%s)"
+                            + " in dimming TaskFragment", w);
+                    return true;
+                }
+
+                // If an adjacent TaskFragment is dimming on the parent Task, it should be preferred
+                // for focus, so we skip the current TaskFragment (even if it contains the focused
+                // activity) if the dimming TaskFragment is below.
+                if (parent.forOtherAdjacentTaskFragments(tf ->
+                        tf.isDimmingOnParentTask() && tf.hasVisibleDimmingWindow()
+                                && parent.compareTo(tf) > 0)) {
+                    return false;
+                }
+
+                // If the candidate activity is being embedded in the focused task but in a
+                // different TaskFragment from the focusedApp, we tentatively set the window to
+                // mTmpWindow and continue the search. If there is a focusable window in the
+                // focusedApp TaskFragment, then that window becomes focused; if we reach the end
+                // without finding another window, then this window becomes focused.
+                if (activity.getTaskFragment() != focusedApp.getTaskFragment()) {
+                    if (focusedApp.isInAdjacentTaskFragment(activity) && mTmpWindow == null) {
                         mTmpWindow = w;
                         ProtoLog.v(WM_DEBUG_FOCUS_LIGHT, "findFocusedWindow: Found window (%s)"
                                 + " in adjacent TaskFragment and continue searching", w);
@@ -1015,18 +1070,26 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 // window that matches the focused app. If no match is found, the current window
                 // will be focused.
                 mTmpWindow = w;
-                final boolean isAlwaysOnTop = activity != null && activity.getRootTask() != null
-                        && activity.getRootTask().isAlwaysOnTop();
-                if (focusedApp != null && isAlwaysOnTop) {
-                    // Only always-on-top windows can be skipped to search for the focused app.
+                if (Flags.focusLauncherBehind()
+                        && w.getActivityRecord() != null
+                        && !mTransitionController.inTransition(w)) {
                     ProtoLog.v(WM_DEBUG_FOCUS_LIGHT,
                             "findFocusedWindow: Found candidate for new focus @ %s", w);
                     return false;
+                } else {
+                    final boolean isAlwaysOnTop = activity != null && activity.getRootTask() != null
+                            && activity.getRootTask().isAlwaysOnTop();
+                    if (focusedApp != null && isAlwaysOnTop) {
+                        // Only always-on-top windows can be skipped to search for the focused app.
+                        ProtoLog.v(WM_DEBUG_FOCUS_LIGHT,
+                                "findFocusedWindow: Found candidate for new focus @ %s", w);
+                        return false;
+                    }
+                    ProtoLog.v(WM_DEBUG_FOCUS_LIGHT,
+                            "findFocusedWindow: Found new focus (top non-AoT & "
+                                    + "canReceiveKeys) @ %s", w);
+                    return true;
                 }
-                ProtoLog.v(WM_DEBUG_FOCUS_LIGHT,
-                        "findFocusedWindow: Found new focus (top non-AoT & canReceiveKeys) @ %s",
-                        w);
-                return true;
             }
             // otherwise, there is a candidate but haven't found a correct window for focused app
             // yet, therefore continue.
@@ -1216,7 +1279,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             }
         }
 
-        w.handleWindowMovedIfNeeded();
+        if (com.android.window.flags.Flags.simplifyWindowMovement()) {
+            w.performMoveAnimationIfNeeded();
+        } else {
+            // TODO(b/493116196): Remove handleWindowMovedIfNeeded, hasMoved, IWindow#moved,
+            //  mMovedByResize, canPlayMoveAnimation, hasMovementAnimations.
+            w.handleWindowMovedIfNeeded();
+        }
 
         //Slog.i(TAG, "Window " + this + " clearing mContentChanged - done placing");
         w.resetContentChanged();
@@ -1284,6 +1353,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         mSystemGestureExclusionLimit = mWmService.mConstants.mSystemGestureExclusionLimitDp
                 * mDisplayMetrics.densityDpi / DENSITY_DEFAULT;
         isDefaultDisplay = mDisplayId == DEFAULT_DISPLAY;
+        mSystemDecorationsStarted = isDefaultDisplay;
         mInsetsStateController = new InsetsStateController(this);
         initializeDisplayBaseInfo();
         mDisplayFrames = new DisplayFrames(mInsetsStateController.getRawInsetsState(),
@@ -1317,7 +1387,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         // If the display cannot host task, make sure there is no system decoration initially.
         // This needs to be applied before the DisplayPolicy is created, as this is where it is
         // first used.
-        if (!display.canHostTasks()) {
+        if (!canHostTasks()) {
             // Using the internal version as the DisplayPolicy hasn't been created yet.
             mWmService.mDisplayWindowSettings.setShouldShowSystemDecorsInternalLocked(this, false);
         }
@@ -1591,6 +1661,14 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         if (mA11yEmbeddedConnectionReceiver == receiver) {
             return;
         }
+        if (mA11yEmbeddedConnectionReceiver != null) {
+            // Send a "null" connection back to the client to tell it to close
+            // the existing connection.
+            try {
+                mA11yEmbeddedConnectionReceiver.send(0, new Bundle());
+            } catch (RemoteException e) {
+            }
+        }
         mA11yEmbeddedConnectionReceiver = receiver;
         handleA11yEmbeddedConnectionUpdatesForFocusedWindow();
     }
@@ -1721,7 +1799,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         transaction
                 .setInputWindowInfo(mPointerEventDispatcherOverlayLayer, handle)
                 .setLayer(mPointerEventDispatcherOverlayLayer,
-                        InputManagerService.INPUT_OVERLAY_POINTER_EVENT_DISPATCHER)
+                        InputManager.INPUT_OVERLAY_POINTER_EVENT_DISPATCHER)
                 .setCrop(mPointerEventDispatcherOverlayLayer, null /* crop to parent surface */);
     }
 
@@ -1947,13 +2025,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
         if (configChanged) {
             mWaitingForConfig = true;
-            if (mLastHasContent && mTransitionController.isShellTransitionsEnabled()) {
+            if (mLastHasContent && !mTransitionController.isFlushing()) {
                 final Rect startBounds = currentDisplayConfig.windowConfiguration.getBounds();
                 final Rect endBounds = mTmpConfiguration.windowConfiguration.getBounds();
                 final ActionChain chain = mAtmService.mChainTracker.startTransit("recfgDisp");
                 if (!chain.isCollecting()) {
                     final TransitionRequestInfo.DisplayChange change;
-                    if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
+                    if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
                         final DisplayAreaInfo displayAreaInfo = mDisplayContent
                                         .getDisplayAreaInfo();
                         displayAreaInfo.configuration.setTo(mTmpConfiguration);
@@ -2005,7 +2083,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 : null;
         if (displayConfig != null) {
             mTransitionController.waitFor(displayConfig);
-        } else if (mTransitionController.isShellTransitionsEnabled() && mLastHasContent) {
+        } else if (mLastHasContent) {
             Slog.d(TAG, "Direct invocation of sendNewConfiguration: " + this);
         }
         final boolean configUpdated = updateDisplayOverrideConfigurationLocked();
@@ -2169,19 +2247,25 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * different fixed orientations will still keep their original appearances.
      */
     void applyFixedRotationForNonTopVisibleActivityIfNeeded() {
+        if (getIgnoreOrientationRequest()) {
+            return;
+        }
         final ActivityRecord orientationSrcApp = getLastOrientationSourceApp();
         if (orientationSrcApp == null || orientationSrcApp.fillsParent()) {
             return;
         }
         final int topOrientation = orientationSrcApp.getRequestedOrientation();
-        if (topOrientation == SCREEN_ORIENTATION_UNSPECIFIED) {
+        if (topOrientation == SCREEN_ORIENTATION_UNSPECIFIED
+                || topOrientation == SCREEN_ORIENTATION_LOCKED) {
             return;
         }
         forAllActivities(ar -> {
             if (!ar.isVisibleRequested()) {
                 return true;
             }
-            applyFixedRotationForNonTopVisibleActivityIfNeeded(ar, topOrientation);
+            if (!Flags.animateNonTopRotationChange() || ar != orientationSrcApp) {
+                applyFixedRotationForNonTopVisibleActivityIfNeeded(ar, topOrientation);
+            }
             return false;
         }, true /* traverseTopToBottom */);
     }
@@ -2192,10 +2276,21 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * then the bottom one will apply the fixed rotation transform for its orientation.
      */
     void applyFixedRotationForNonTopVisibleActivityIfNeeded(@NonNull ActivityRecord ar) {
+        if (getIgnoreOrientationRequest()) {
+            return;
+        }
         final ActivityRecord orientationSrcApp = getLastOrientationSourceApp();
-        if (orientationSrcApp != null) {
-            applyFixedRotationForNonTopVisibleActivityIfNeeded(ar,
-                    orientationSrcApp.getRequestedOrientation());
+        if (orientationSrcApp == null) {
+            return;
+        }
+        if (Flags.animateNonTopRotationChange()
+                && mTransitionController.isTransientLaunch(orientationSrcApp)) {
+            // Transient launch won't affect display orientation.
+            return;
+        }
+        final int topOrientation = orientationSrcApp.getRequestedOrientation();
+        if (topOrientation != SCREEN_ORIENTATION_LOCKED) {
+            applyFixedRotationForNonTopVisibleActivityIfNeeded(ar, topOrientation);
         }
     }
 
@@ -2205,6 +2300,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      */
     private void applyFixedRotationForNonTopVisibleActivityIfNeeded(@NonNull ActivityRecord ar,
             @ActivityInfo.ScreenOrientation int topOrientation) {
+        if (ar.inMultiWindowMode() || ar.getTask().inMultiWindowMode()) {
+            return;
+        }
         int orientation = ar.getRequestedOrientation();
         if (orientation == ActivityInfo.SCREEN_ORIENTATION_BEHIND) {
             final ActivityRecord nextCandidate = getActivityBelowForDefiningOrientation(ar);
@@ -2212,7 +2310,23 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 orientation = nextCandidate.getRequestedOrientation();
             }
         }
-        if (orientation == topOrientation || orientation == SCREEN_ORIENTATION_UNSPECIFIED) {
+        if (Flags.animateNonTopRotationChange()) {
+            if (orientation == topOrientation || !ActivityInfo.isFixedOrientation(orientation)) {
+                if (mFixedRotationLaunchingApp != null) {
+                    // Reuse the transform if the non-top activity has the same orientation as
+                    // the rotated launching top.
+                    if (!ar.isVisible()) {
+                        ar.linkFixedRotationTransform(mFixedRotationLaunchingApp);
+                    } else if (mFixedRotationLaunchingApp.getWindowConfiguration().getRotation()
+                            != ar.getWindowConfiguration().getRotation()) {
+                        mTransitionController.collect(ar);
+                        mTransitionController.collectVisibleChange(ar);
+                        ar.linkFixedRotationTransform(mFixedRotationLaunchingApp);
+                    }
+                }
+                return;
+            }
+        } else if (orientation == topOrientation || orientation == SCREEN_ORIENTATION_UNSPECIFIED) {
             if (mFixedRotationLaunchingApp != null) {
                 // Reuse the transform if the non-top-visible activity has the same orientation as
                 // the rotated launching top.
@@ -2220,9 +2334,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             }
             return;
         }
-        if (ar.inMultiWindowMode()
-                || ar.getTask().inMultiWindowMode()
-                || ar.getRequestedConfigurationOrientation() == ORIENTATION_UNDEFINED) {
+        if (ar.getRequestedConfigurationOrientation() == ORIENTATION_UNDEFINED) {
             return;
         }
         final int displayRotation = getRotation();
@@ -2940,7 +3052,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
             final int sources = device.getSources();
             final int presenceFlag = device.isExternal()
-                    ? WindowManagerPolicy.PRESENCE_EXTERNAL : WindowManagerPolicy.PRESENCE_INTERNAL;
+                    ? WindowManagerPolicyConstants.PRESENCE_EXTERNAL
+                    : WindowManagerPolicyConstants.PRESENCE_INTERNAL;
 
             if (mWmService.mIsTouchDevice) {
                 if ((sources & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
@@ -2967,7 +3080,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
         if (config.navigation == Configuration.NAVIGATION_NONAV && mWmService.mHasPermanentDpad) {
             config.navigation = Configuration.NAVIGATION_DPAD;
-            navigationPresence |= WindowManagerPolicy.PRESENCE_INTERNAL;
+            navigationPresence |= WindowManagerPolicyConstants.PRESENCE_INTERNAL;
         }
 
         // Determine whether a hard keyboard is available and enabled.
@@ -3160,18 +3273,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         final int userId = UserHandle.getUserId(uid);
 
         // - The system user has access to all displays.
-        // - The current user has access to its assigned displays.
-        //   If the allow_current_user_access_unassigned_displays flag is true,
-        //   the current user has access to all unassigned displays.
+        // - The current user has access to its assigned displays and all unassigned displays.
         // - A non-current non-system user has access to its assigned displays.
         if (userId == UserHandle.USER_SYSTEM) {
           return true;
         }
-        if (Flags.currentUserAccessUnassignedDisplays()) {
-          // Note that getUserAssignedToDisplay returns the current user for unassigned displays.
-          return userId == mWmService.mUmInternal.getUserAssignedToDisplay(mDisplayId);
-        }
-        return mWmService.mUmInternal.isUserVisible(userId, mDisplayId);
+        // Note that getUserAssignedToDisplay returns the current user for unassigned displays.
+        return userId == mWmService.mUmInternal.getUserAssignedToDisplay(mDisplayId);
     }
 
     boolean isPrivate() {
@@ -3385,7 +3493,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     }
 
     @Override
-    void onDisplayChanged(DisplayContent dc) {
+    void onDisplayChanged(@NonNull DisplayContent dc) {
         super.onDisplayChanged(dc);
         updateSystemGestureExclusionLimit();
     }
@@ -3436,7 +3544,6 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     private void updateBaseDisplayMetricsIfNeeded(DisplayInfo newDisplayInfo) {
         // Get real display metrics without overrides from WM.
         mDisplayInfo.copyFrom(newDisplayInfo);
-        final int currentRotation = getRotation();
         final int orientation = mDisplayInfo.rotation;
         final boolean rotated = (orientation == ROTATION_90 || orientation == ROTATION_270);
         final int newWidth = rotated ? mDisplayInfo.logicalHeight : mDisplayInfo.logicalWidth;
@@ -3502,7 +3609,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
             if (physicalDisplayChanged) {
                 mDisplayPolicy.physicalDisplayUpdated();
-                if (Flags.syncedDisplayModeUpdates()) {
+                if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
                     if (mDisplayContent.isDefaultDisplay) {
                         mWmService.mRoot.mDisplayUnblocker
                                 .onDefaultDisplayContentDisplayPropertiesPostChanged();
@@ -3689,7 +3796,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 return;
             }
 
-            final boolean shouldShowContent = mDisplay.canHostTasks();
+            final boolean shouldShowContent = canHostTasks();
             if (shouldShowContent == mWmService.mDisplayWindowSettings
                 .shouldShowSystemDecorsLocked(this)) {
                 return;
@@ -3721,7 +3828,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
      * decorations, such as wallpapaer, status bar and navigation bar.
      * If the content mode is mirroring, the display will not show home activity or system
      * decorations.
-     * The content mode is switched when {@link Display#canHostTasks()} changes.
+     * The content mode is switched when {@link #canHostTasks()} changes.
      *
      * Note that we only allow displays that are able to show system decorations to use the content
      * mode switch; however, not all displays that are able to show system decorations are allowed
@@ -3756,13 +3863,22 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     }
 
     void updateShouldShowSystemDecorations() {
-        final boolean shouldShow = mDisplay.canHostTasks();
+        final boolean shouldShow = canHostTasks();
         if (allowContentModeSwitch() &&
                 (shouldShow != mWmService.mDisplayWindowSettings
                         .shouldShowSystemDecorsLocked(this))) {
             mWmService.mDisplayWindowSettings
                     .setShouldShowSystemDecorsInternalLocked(this, shouldShow);
         }
+    }
+
+    /**
+     * Uses {@code mDisplayInfo.canHostTasks} instead of {@link Display#canHostTasks()} because
+     * the former one represents the actual display state in WM, while the later one relies on
+     * the cached state in DisplayManagerGlobal, which could be out-of-sync.
+     */
+    private boolean canHostTasks() {
+        return mDisplayInfo.canHostTasks;
     }
 
     DisplayCutout loadDisplayCutout(int displayWidth, int displayHeight) {
@@ -3837,7 +3953,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     @Override
     void removeIfPossible() {
         if (shouldDeferRemoval()) {
-            mDeferredRemoval = true;
+            setRemovalRequested(true);
             return;
         }
         removeImmediately();
@@ -3845,7 +3961,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     @Override
     void removeImmediately() {
-        mDeferredRemoval = false;
+        if (!com.android.window.flags.Flags.transitInvisibleExistenceChangeV2()) {
+            // skip removal request reset on actual removal
+            setRemovalRequested(false);
+        }
         try {
             if (DesktopExperienceFlags.ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT.isTrue()
                     && mWmService.mDisplayWindowSettings.shouldShowSystemDecorsLocked(this)) {
@@ -3853,6 +3972,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             }
             mUnknownAppVisibilityController.clear();
             mTransitionController.unregisterLegacyListener(mFixedRotationTransitionListener);
+            enableHighPerfTransition(false);
             mDeviceStateController.unregisterDeviceStateCallback(mDeviceStateListener);
             super.removeImmediately();
             if (DEBUG_DISPLAY) Slog.v(TAG_WM, "Removing display=" + this);
@@ -3870,6 +3990,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             mWmService.mDisplayNotificationController.dispatchDisplayRemoved(this);
             mDisplayRotation.onDisplayRemoved();
             mWmService.mAccessibilityController.onDisplayRemoved(mDisplayId);
+            mWmService.mFocusNotificationController.onDisplayRemoved(mDisplayId);
+            mWmService.mSystemPerformanceHinter.onDisplayRemoved(mDisplayId);
             mRootWindowContainer.mTaskSupervisor
                     .getKeyguardController().onDisplayRemoved(this);
             mWmService.mDisplayWindowSettings.onDisplayRemoved(this);
@@ -3891,7 +4013,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         final boolean stillDeferringRemoval =
                 super.handleCompleteDeferredRemoval() || shouldDeferRemoval();
 
-        if (!stillDeferringRemoval && mDeferredRemoval) {
+        if (!stillDeferringRemoval && isRemovalRequested()) {
             removeImmediately();
             return false;
         }
@@ -4093,9 +4215,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         for (Rect r : mUnrestrictedKeepClearAreas) {
             r.dumpDebug(proto, KEEP_CLEAR_AREAS);
         }
-        if (com.android.window.flags.Flags.deviceEngagementMode()) {
-            proto.write(ENGAGEMENT_MODE, mEngagementMode);
-        }
+        proto.write(ENGAGEMENT_MODE, mEngagementMode);
         mDisplayPolicy.dumpDebug(proto, DISPLAY_POLICY);
         mInsetsPolicy.dumpDebug(proto, DisplayContentProto.INSETS_POLICY);
         proto.end(token);
@@ -4135,7 +4255,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         pw.print("x"); pw.print(mDisplayInfo.smallestNominalAppHeight);
         pw.print("-"); pw.print(mDisplayInfo.largestNominalAppWidth);
         pw.print("x"); pw.println(mDisplayInfo.largestNominalAppHeight);
-        pw.print(subPrefix + "deferred=" + mDeferredRemoval
+        pw.print(subPrefix + "isRemovalRequested=" + isRemovalRequested()
                 + " mLayoutNeeded=" + mLayoutNeeded);
 
         pw.println();
@@ -4297,18 +4417,18 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         // Also if the app is focused adding more than one toast at
         // a time for better backwards compatibility.
         final WindowState focusedWindowForUid = getWindow(w ->
-                w.mOwnerUid == uid && w.isFocused());
+                w.getUid() == uid && w.isFocused());
         if (focusedWindowForUid != null) {
             return true;
         }
         final WindowState win = getWindow(w ->
-                w.mAttrs.type == TYPE_TOAST && w.mOwnerUid == uid && !w.mPermanentlyHidden
+                w.mAttrs.type == TYPE_TOAST && w.getUid() == uid && !w.mPermanentlyHidden
                         && !w.mWindowRemovalAllowed);
         return win == null;
     }
 
     void scheduleToastWindowsTimeoutIfNeededLocked(WindowState oldFocus, WindowState newFocus) {
-        if (oldFocus == null || (newFocus != null && newFocus.mOwnerUid == oldFocus.mOwnerUid)) {
+        if (oldFocus == null || (newFocus != null && newFocus.getUid() == oldFocus.getUid())) {
             return;
         }
 
@@ -4426,6 +4546,35 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             }
         }
 
+        return setFocusedWindowLocked(newFocus, mode, updateInputWindows, imeLayeringTargetChanged);
+    }
+
+    boolean setFocusedWindowLocked(WindowState newFocus, int mode, boolean updateInputWindows,
+            Boolean imeLayeringTargetChanged) {
+        if (mCurrentFocus == newFocus) {
+            return false;
+        }
+        boolean resolvedImeTargetChanged = false;
+        if (imeLayeringTargetChanged == null) {
+            if (mImeWindow != null) {
+                final WindowState prevTarget = mImeLayeringTarget;
+                final WindowState newTarget = computeImeLayeringTarget(true /* update*/);
+                resolvedImeTargetChanged = prevTarget != newTarget;
+
+                if (mode != UPDATE_FOCUS_WILL_ASSIGN_LAYERS
+                        && mode != UPDATE_FOCUS_WILL_PLACE_SURFACES) {
+                    assignWindowLayers(false /* setLayoutNeeded */);
+                }
+
+                if (resolvedImeTargetChanged) {
+                    mWmService.mWindowsChanged = true;
+                    setLayoutNeeded();
+                }
+            }
+        } else {
+            resolvedImeTargetChanged = imeLayeringTargetChanged;
+        }
+
         ProtoLog.d(WM_DEBUG_FOCUS_LIGHT, "Changing focus from %s to %s displayId=%d Callers=%s",
                 mCurrentFocus, newFocus, getDisplayId(), Debug.getCallers(4));
         final WindowState oldFocus = mCurrentFocus;
@@ -4446,7 +4595,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         getDisplayPolicy().focusChangedLw(oldFocus, newFocus);
         mAtmService.mBackNavigationController.onFocusChanged(newFocus);
 
-        if (imeLayeringTargetChanged && oldFocus != mImeWindow) {
+        if (resolvedImeTargetChanged && oldFocus != mImeWindow) {
             // Focus of the input method window changed. Perform layout if needed.
             if (mode == UPDATE_FOCUS_PLACING_SURFACES) {
                 performLayout(true /*initial*/,  updateInputWindows);
@@ -4511,6 +4660,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             onLastFocusedTaskDisplayAreaChanged(newFocus.getDisplayArea());
         }
         if (mFocusedApp == newFocus) {
+            ProtoLog.i(WM_DEBUG_FOCUS_LIGHT, "Same focused app=%s", mFocusedApp);
             return false;
         }
         ProtoLog.i(WM_DEBUG_FOCUS_LIGHT, "setFocusedApp %s displayId=%d Callers=%s",
@@ -4712,8 +4862,20 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 && target.getDisplayContent().getImePolicy() == DISPLAY_IME_POLICY_LOCAL) {
             return target;
         }
-        final DisplayContent defaultDc = getUserMainDisplayContent();
-        return defaultDc.mRemoteInsetsControlTarget;
+        final DisplayContent fallbackDc = getImeFallbackDisplayContent();
+        return fallbackDc.mRemoteInsetsControlTarget;
+    }
+
+    private DisplayContent getImeFallbackDisplayContent() {
+        if (mImeFallbackDisplayId != INVALID_DISPLAY) {
+            final DisplayContent fallbackDc = mWmService.mRoot
+                    .getDisplayContent(mImeFallbackDisplayId);
+            if (fallbackDc != null) {
+                return fallbackDc;
+            }
+        }
+        // Visible background users may have other than DEFAULT_DISPLAY marked as their main display
+        return getUserMainDisplayContent();
     }
 
     private DisplayContent getUserMainDisplayContent() {
@@ -4765,14 +4927,28 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         return mImeParent;
     }
 
-    // IMPORTANT: When introducing new dependencies in this method, make sure that
-    // changes to those result in RootWindowContainer.updateDisplayImePolicyCache()
+    // IMPORTANT: When introducing new dependencies in this method or getImeFallbackDisplayId(),
+    // make sure that changes to those result in RootWindowContainer.updateDisplayImePolicyCache()
     // being called.
     @DisplayImePolicy int getImePolicy() {
         if (!isTrusted()) {
             return DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
         return mWmService.mDisplayWindowSettings.getImePolicyLocked(this);
+    }
+
+    int getImeFallbackDisplayId() {
+        if (mImeFallbackDisplayId != INVALID_DISPLAY) {
+            return mImeFallbackDisplayId;
+        }
+        return getUserMainDisplayContent().getDisplayId();
+    }
+
+    void setImeFallbackDisplayId(int fallbackDisplayId) {
+        if (mImeFallbackDisplayId != fallbackDisplayId) {
+            mImeFallbackDisplayId = fallbackDisplayId;
+            mWmService.mRoot.updateDisplayImePolicyCache();
+        }
     }
 
     /** @see WindowManagerInternal#onToggleImeRequested */
@@ -4911,12 +5087,59 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // TODO(b/421886264) Verify the case when the current display policy doesn't allow
             //  showing the IME and use default display remoteInsetsControlTarget instead.
             // The IME is not visible by definition of WindowInsets.Type.defaultVisible()
-            mImeControlTarget.setImeInputTargetRequestedVisibility(false /* visible */,
-                    null /* statsToken */);
+
+            // Race condition when switching focused displays but the RICT has to stay active
+            // because the secondary display uses fallback IME policy
+            // If the focused display is using THIS RICT as its fallback, we must not override
+            // its visibility state.
+            if (!isUsedAsFallbackDisplayForIme()) {
+                mImeControlTarget.setImeInputTargetRequestedVisibility(false /* visible */,
+                        null /* statsToken */);
+            }
         }
         if (refreshImeSecureFlag(getPendingTransaction())) {
             mWmService.requestTraversal();
         }
+    }
+
+    /**
+     * Returns {@code true} if this display is used as fallback to show IME by any active display.
+     *
+     * @see DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+     */
+    boolean isUsedAsFallbackDisplayForIme() {
+        if (mVisibleBackgroundUserEnabled) {
+            // For MUMD case, we don't have a top focused display so, we need to go through all
+            // displays and check for displays that have fallback ime policy that rely on current
+            // display content to show IME using RICT.
+            final int userId = mWmService.mUmInternal.getUserAssignedToDisplay(mDisplayId);
+            final int[] displays = mWmService.mUmInternal.getDisplaysAssignedToUser(userId);
+            if (displays != null) {
+                for (int displayId : displays) {
+                    final DisplayContent dc = mWmService.mRoot.getDisplayContent(displayId);
+                    if (isUsedAsFallbackDisplayForIme(dc)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } else {
+            final DisplayContent topFocusedDc = mWmService.mRoot.getTopFocusedDisplayContent();
+            return isUsedAsFallbackDisplayForIme(topFocusedDc);
+        }
+    }
+
+    /**
+     * Returns {@code true} if this display is used as fallback to show IME by the provided display
+     * content.
+     *
+     * @see DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+     */
+    boolean isUsedAsFallbackDisplayForIme(@Nullable DisplayContent dc) {
+        return dc != null && dc != this
+                && dc.getImePolicy() == DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+                && dc.getImeInputTarget() != null
+                && dc.getImeFallbackDisplayContent() == this;
     }
 
     /**
@@ -5219,6 +5442,15 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         final IBinder token = win != null ? win.mClient.asBinder() : null;
         // Note: not allowed to call into IMMS with the WM lock held, hence the post.
         mWmService.mH.post(() -> InputMethodManagerInternal.get().reportImeControl(token));
+
+        // It is possible that the IME control target for fallback display is null, so we should
+        // recompute it if the current DC uses a fallback display to show IME.
+        if (getImePolicy() == DISPLAY_IME_POLICY_FALLBACK_DISPLAY) {
+            final DisplayContent fallbackDc = getImeFallbackDisplayContent();
+            if (fallbackDc != this) {
+                fallbackDc.updateImeControlTarget(false /* forceUpdateImeParent */);
+            }
+        }
     }
 
     /**
@@ -5267,8 +5499,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 mInsetsStateController.getImeSourceProvider()
                         .reportImeDrawnForOrganizerIfNeeded(mImeControlTarget);
             }
+            final int displayId = getDisplayId();
             mWmService.mH.post(
-                    () -> InputMethodManagerInternal.get().onImeParentChanged(getDisplayId()));
+                    () -> InputMethodManagerInternal.get().onImeParentChanged(displayId));
         } else if (mImeControlTarget != null && mImeControlTarget == mImeLayeringTarget) {
             // Even if the IME parent is not changed, the IME layering target belonging to
             // the parent may have changes. Then attempt to reassign if the IME control target is
@@ -5297,11 +5530,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // multi-windowing mode, return null target until the next input target updated.
             // The control target could be the RemoteInsetsControlTarget if the focussed
             // view is on a virtual display that can not show the IME (and therefore it will
-            // be shown on the default display)
-            final boolean isFocusedOnAnotherDisplay =
-                    mWmService.mRoot.getTopFocusedDisplayContent() != this;
-            if (isFocusedOnAnotherDisplay && mRemoteInsetsControlTarget != null
-                    && isUserMainDisplay()) {
+            // be shown on the fallback display which is generally default display)
+            if (isUsedAsFallbackDisplayForIme() && mRemoteInsetsControlTarget != null) {
                 return mRemoteInsetsControlTarget;
             }
             return null;
@@ -5314,16 +5544,6 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         } else {
             return imeInputTargetWindow;
         }
-    }
-
-    /**
-     * Returns {@code true} if {@link #mDisplayId} corresponds to the user's main display.
-     *
-     * <p>Visible background users may have other than DEFAULT_DISPLAY marked as their main display.
-     */
-    private boolean isUserMainDisplay() {
-        final int userId = mWmService.mUmInternal.getUserAssignedToDisplay(mDisplayId);
-        return mDisplayId == mWmService.mUmInternal.getMainDisplayAssignedToUser(userId);
     }
 
     /**
@@ -5778,22 +5998,18 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
 
     @Override
     boolean okToDisplay() {
-        return okToDisplay(false /* ignoreFrozen */, false /* ignoreScreenOn */);
-    }
-
-    boolean okToDisplay(boolean ignoreFrozen, boolean ignoreScreenOn) {
         if (mDisplayId == DEFAULT_DISPLAY) {
-            return mWmService.mDisplayEnabled
-                    && (ignoreScreenOn || mWmService.mPolicy.isScreenOn());
+            return mWmService.mDisplayEnabled && mWmService.mPolicy.isScreenOn();
         }
         return mDisplayInfo.state == Display.STATE_ON;
     }
 
     @Override
-    boolean okToAnimate(boolean ignoreFrozen, boolean ignoreScreenOn) {
-        return okToDisplay(ignoreFrozen, ignoreScreenOn)
-                && (mDisplayId != DEFAULT_DISPLAY || mWmService.mPolicy.okToAnimate(ignoreScreenOn))
-                && (ignoreFrozen || mDisplayPolicy.isScreenOnFully());
+    boolean okToAnimate() {
+        return okToDisplay()
+                && (mDisplayId != DEFAULT_DISPLAY
+                        || mWmService.mPolicy.okToAnimate(false /* ignoreScreenOn */))
+                && mDisplayPolicy.isScreenOnFully();
     }
 
     private static final class ApplySurfaceChangesTransactionState {
@@ -6565,7 +6781,10 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     static boolean alwaysCreateRootTask(int windowingMode, int activityType) {
         // Always create a root task for fullscreen, freeform, and multi windowing
         // modes so that we can manage visual ordering and return types correctly.
-        return (activityType == ACTIVITY_TYPE_STANDARD || activityType == ACTIVITY_TYPE_RECENTS)
+        return (activityType == ACTIVITY_TYPE_STANDARD
+                || activityType == ACTIVITY_TYPE_RECENTS
+                || (activityType == ACTIVITY_TYPE_DREAM
+                        && Flags.alwaysCreateRootTaskForDream()))
                 && (windowingMode == WINDOWING_MODE_FULLSCREEN
                 || windowingMode == WINDOWING_MODE_FREEFORM
                 || windowingMode == WINDOWING_MODE_PINNED
@@ -6708,7 +6927,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             Slog.i(TAG, "Override config changes=" + Integer.toHexString(changes) + " "
                     + mTempConfig + " for displayId=" + mDisplayId);
             final ActionChain chain = mAtmService.mChainTracker.startTransit("dispOverCfg");
-            if (isReady() && mTransitionController.isShellTransitionsEnabled() && mLastHasContent) {
+            if (isReady() && mLastHasContent) {
                 if (chain.isCollecting()) {
                     collectDisplayChange(chain.getTransition());
                 } else {
@@ -6974,7 +7193,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         setIsSleeping(false);
 
         // Prepare transition before resume top activity, so it can be collected.
-        if (mTransitionController.isShellTransitionsEnabled() && !chain.isCollecting()) {
+        if (!chain.isCollecting()) {
             Task startTask = null;
             int flags = 0;
             if (isKeyguardOccluded()) {
@@ -7007,7 +7226,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
             // have redundant configuration changes due to apply outdated display
             // orientation (from keyguard) to activity.
             rootTask.ensureActivitiesVisible(null /* starting */);
-        });
+        }, false /* traverseTopToBottom */);
         if (newWakeTransition != null) {
             newWakeTransition.setAllReady();
         }
@@ -7180,6 +7399,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         forAllTasks((t) -> { t.getRootTask().removeChild(t, "removeAllTasks"); });
     }
 
+    @VisibleForTesting
+    void disposePointerEventDispatcher() {
+        mPointerEventDispatcher.dispose();
+    }
+
     @NonNull
     Context getDisplayUiContext() {
         return mDisplayPolicy.getSystemUiContext();
@@ -7260,6 +7484,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                     if (!nextWindow.canReceiveKeys()) {
                         return false; /* continue */
                     }
+                    if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+                        if ((nextWindow.mAttrs.inputFeatures
+                                & WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH)
+                                        != 0) {
+                            return false;
+                        }
+                    }
                 } else {
                     Task task = nextWindow.getTask();
                     if (task == null || !task.isTaskId(taskId)) {
@@ -7326,6 +7557,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         getContentRecorder().setContentRecordingSession(session);
     }
 
+    @VisibleForTesting
+    @Nullable
+    ContentRecordingSession getContentRecordingSession() {
+        return getContentRecorder().getContentRecordingSession();
+    }
+
     /**
      * This is to enable mirroring on virtual displays that specify the
      * {@link android.hardware.display.DisplayManager#VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR} but don't
@@ -7374,9 +7611,23 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         }
 
         // Create a session for mirroring the display content to this virtual display.
-        ContentRecordingSession session = ContentRecordingSession
-                .createDisplaySession(mirrorDc.getDisplayId())
-                .setVirtualDisplayId(mDisplayId);
+        ContentRecordingSession session;
+        if (supportSingleAppMirroring()) {
+            IWindowId lowestExcludedLayer = mWmService.mDisplayWindowSettings
+                    .getLowestExcludedLayer(this);
+            if (lowestExcludedLayer != null) {
+                int ownerUid = mDisplayInfo.ownerUid;
+                session = ContentRecordingSession.createOverlaySession(
+                        mirrorDc.getDisplayId(), ownerUid, lowestExcludedLayer)
+                        .setVirtualDisplayId(mDisplayId);
+            } else {
+                session = ContentRecordingSession.createDisplaySession(mirrorDc.getDisplayId())
+                        .setVirtualDisplayId(mDisplayId);
+            }
+        } else {
+            session = ContentRecordingSession.createDisplaySession(mirrorDc.getDisplayId())
+                    .setVirtualDisplayId(mDisplayId);
+        }
         setContentRecordingSession(session);
         ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
                 "Content Recording: Successfully created a ContentRecordingSession for "
@@ -7407,6 +7658,15 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         return mContentRecorder != null && mContentRecorder.isCurrentlyRecording();
     }
 
+    @Nullable
+    Task getCurrentlyRecordedTask() {
+        return mContentRecorder != null ? mContentRecorder.getCurrentlyRecordedTask() : null;
+    }
+
+    boolean isRecordingContentTask() {
+        return mContentRecorder != null && mContentRecorder.isRecordingContentTask();
+    }
+
     /** The entry for proceeding to handle {@link #mFixedRotationLaunchingApp}. */
     class FixedRotationTransitionListener extends WindowManagerInternal.AppTransitionListener {
 
@@ -7420,10 +7680,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
          */
         boolean shouldDeferRotation() {
             ActivityRecord source = null;
-            if (mTransitionController.isShellTransitionsEnabled()) {
-                if (hasFixedRotationTransientLaunch()) {
-                    source = mFixedRotationLaunchingApp;
-                }
+            if (hasFixedRotationTransientLaunch()) {
+                source = mFixedRotationLaunchingApp;
             }
             if (source == null || source.getRequestedConfigurationOrientation(
                     true /* forDisplay */) == ORIENTATION_UNDEFINED) {
@@ -7478,13 +7736,16 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         }
     }
 
+    @TrackedType(identityHashProto = {IDENTIFIER, HASH_CODE})
     class RemoteInsetsControlTarget implements InsetsControlTarget {
         private final IDisplayWindowInsetsController mRemoteInsetsController;
         private final boolean mCanShowTransient;
 
         /** The actual requested visible inset types for this display */
+        @TrackedField(proto = REQUESTED_VISIBLE_TYPES)
         private @InsetsType int mRequestedVisibleTypes = WindowInsets.Type.defaultVisible();
 
+        @TrackedField(proto = ANIMATING_TYPES)
         private @InsetsType int mAnimatingTypes = 0;
 
         /** The component name of the top focused window on this display */
@@ -7592,11 +7853,30 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 @NonNull ImeTracker.Token statsToken) {
             // TODO(b/353463205) we won't have the statsToken in all cases, but should still log
             try {
+                if (android.view.inputmethod.Flags
+                        .delayStartInputWhenWindowWithUnfocusedEditorLaunches()) {
+                    mWmService.updateDisplayWindowRequestedVisibleTypesInternal(
+                            mDisplayId,
+                            visible ? WindowInsets.Type.ime() : 0,
+                            WindowInsets.Type.ime(),
+                            statsToken);
+                }
                 mRemoteInsetsController.setImeInputTargetRequestedVisibility(visible,
                         statsToken);
             } catch (RemoteException e) {
                 // TODO(b/353463205) fail statsToken
                 Slog.w(TAG, "Failed to deliver setImeInputTargetRequestedVisibility", e);
+            }
+        }
+
+        void onSwipeFromTop() {
+            if (!com.android.window.flags.Flags.enableSwipeDownToShowFullscreenHeader()) {
+                return;
+            }
+            try {
+                mRemoteInsetsController.onSwipeFromTop(mDisplayId);
+            } catch (RemoteException e) {
+                Slog.w(TAG, "Failed to deliver onSwipeFromTop", e);
             }
         }
 

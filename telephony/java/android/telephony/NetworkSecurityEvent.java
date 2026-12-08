@@ -17,6 +17,7 @@
 package android.telephony;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -30,13 +31,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.Arrays;
 import java.util.Objects;
-import android.telephony.ServiceState;
-import android.telephony.ServiceState.RilRadioTechnology;
 
 /**
  * A single occurrence capturing a network security event detected by the modem.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_NETWORK_SECURITY_EVENT_INDICATIONS)
@@ -82,7 +79,7 @@ public final class NetworkSecurityEvent implements Parcelable {
     /** Unauthenticated emergency message. */
     public static final int ALERT_CATEGORY_UNAUTH_EMERGENCY_MSG = 12;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"ALERT_CATEGORY_"},
@@ -121,7 +118,7 @@ public final class NetworkSecurityEvent implements Parcelable {
     /** Modem detected and took unspecified action. */
     public static final int ALERT_STATUS_MITIGATED_UNSPECIFIED = 5;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"ALERT_STATUS_"},
@@ -252,7 +249,7 @@ public final class NetworkSecurityEvent implements Parcelable {
      */
     public static final int REASON_CODE_UNAUTH_EMERGENCY_SOURCE_CELL_NOT_AUTHENTICATED = 27;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"REASON_CODE_"},
@@ -290,9 +287,8 @@ public final class NetworkSecurityEvent implements Parcelable {
 
     /**
      * RIL Radio Annotation
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"RIL_RADIO_TECHNOLOGY_"},
@@ -322,11 +318,10 @@ public final class NetworkSecurityEvent implements Parcelable {
     private final @NonNull String mPlmn;
     private final @RilRadioTechnology int mRat;
     private final boolean mIsEmergency;
+    private final long mTimestampMillis;
 
     /**
      * Constructor for new NetworkSecurityEvent instances.
-     *
-     * @hide
      */
     @TestApi
     public NetworkSecurityEvent(
@@ -339,6 +334,26 @@ public final class NetworkSecurityEvent implements Parcelable {
             @NonNull String plmn,
             @RilRadioTechnology int rat,
             boolean isEmergency) {
+        this(alertCategory, alertStatus, reasonCodes, cellId, physicalCellId, arfcn, plmn, rat,
+                isEmergency, 0L /* timestampMillis */);
+    }
+
+    /**
+     * Constructor for new NetworkSecurityEvent instances with timestamp.
+     */
+    @FlaggedApi(Flags.FLAG_KEY_ENABLE_CELLULAR_SECURITY_API)
+    @TestApi
+    public NetworkSecurityEvent(
+            @AlertCategory int alertCategory,
+            @AlertStatus int alertStatus,
+            @NonNull @ReasonCode int[] reasonCodes,
+            long cellId,
+            int physicalCellId,
+            int arfcn,
+            @NonNull String plmn,
+            @RilRadioTechnology int rat,
+            boolean isEmergency,
+            long timestampMillis) {
         mAlertCategory = alertCategory;
         mAlertStatus = alertStatus;
         mReasonCodes = reasonCodes;
@@ -348,6 +363,7 @@ public final class NetworkSecurityEvent implements Parcelable {
         mPlmn = plmn;
         mRat = rat;
         mIsEmergency = isEmergency;
+        mTimestampMillis = timestampMillis;
     }
 
     private NetworkSecurityEvent(Parcel in) {
@@ -360,6 +376,7 @@ public final class NetworkSecurityEvent implements Parcelable {
         mPlmn = in.readString8();
         mRat = in.readInt();
         mIsEmergency = in.readBoolean();
+        mTimestampMillis = in.readLong();
     }
 
     /**
@@ -427,6 +444,14 @@ public final class NetworkSecurityEvent implements Parcelable {
         return mIsEmergency;
     }
 
+    /**
+     * @return the event time stamp in millis.
+     */
+    @FlaggedApi(Flags.FLAG_KEY_ENABLE_CELLULAR_SECURITY_API)
+    public long getTimestampMillis() {
+        return mTimestampMillis;
+    }
+
     @Override
     public int describeContents() {
         return 0;
@@ -443,6 +468,7 @@ public final class NetworkSecurityEvent implements Parcelable {
         out.writeString8(mPlmn);
         out.writeInt(mRat);
         out.writeBoolean(mIsEmergency);
+        out.writeLong(mTimestampMillis);
     }
 
     public static final @NonNull Parcelable.Creator<NetworkSecurityEvent> CREATOR =
@@ -466,6 +492,8 @@ public final class NetworkSecurityEvent implements Parcelable {
                 + mAlertStatus
                 + ", mReasonCodes="
                 + Arrays.toString(mReasonCodes)
+                + " mTimestampMillis = "
+                + mTimestampMillis
                 + '}';
     }
 
@@ -482,7 +510,8 @@ public final class NetworkSecurityEvent implements Parcelable {
                 && mPlmn.equals(that.mPlmn)
                 && mRat == that.mRat
                 && mIsEmergency == that.mIsEmergency
-                && Arrays.equals(mReasonCodes, that.mReasonCodes);
+                && Arrays.equals(mReasonCodes, that.mReasonCodes)
+                && mTimestampMillis == that.mTimestampMillis;
     }
 
     @Override
@@ -496,7 +525,8 @@ public final class NetworkSecurityEvent implements Parcelable {
                         mArfcn,
                         mPlmn,
                         mRat,
-                        mIsEmergency);
+                        mIsEmergency,
+                        mTimestampMillis);
         result = 31 * result + Arrays.hashCode(mReasonCodes);
         return result;
     }

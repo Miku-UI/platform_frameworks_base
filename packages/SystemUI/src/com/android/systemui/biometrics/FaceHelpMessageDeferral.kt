@@ -38,8 +38,8 @@ import javax.inject.Inject
 class FaceHelpMessageDeferralFactory
 @Inject
 constructor(
-    @Main private val resources: Resources,
-    @BiometricLog private val logBuffer: LogBuffer,
+    @param:Main private val resources: Resources,
+    @param:BiometricLog private val logBuffer: LogBuffer,
     private val dumpManager: DumpManager,
     private val systemClock: Lazy<SystemClock>,
 ) {
@@ -189,6 +189,5 @@ open class BiometricMessageDeferral(
             val helpFaceAuthStatus = getMessageToShow(systemClock.get().elapsedRealtime())
             return acquiredInfoToHelpString[helpFaceAuthStatus?.msgId]
         }
-        return null
     }
 }

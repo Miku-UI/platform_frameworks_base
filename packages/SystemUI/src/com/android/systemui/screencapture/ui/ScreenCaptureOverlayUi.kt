@@ -14,18 +14,18 @@
  * limitations under the License.
  */
 
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.android.systemui.screencapture.ui
 
-import android.content.Context
-import android.graphics.PixelFormat
 import android.graphics.Region
-import android.view.ViewTreeObserver.InternalInsetsInfo
-import android.view.Window
-import android.view.WindowManager
+import android.view.Display
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.transformable
@@ -38,9 +38,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,25 +64,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.android.compose.modifiers.thenIf
-import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.res.R
-import com.android.systemui.screencapture.common.ScreenCaptureScope
+import com.android.systemui.screencapture.record.camera.domain.model.CameraTooltip as CameraTooltipModel
 import com.android.systemui.screencapture.record.camera.ui.viewmodel.ScreenCaptureCameraTransformationViewModel
 import com.android.systemui.screencapture.record.camera.ui.viewmodel.ScreenCaptureCameraViewModel
-import com.android.systemui.screencapture.ui.viewmodel.ScreenCaptureOverlayUiDialogViewModel
-import com.android.systemui.statusbar.phone.EdgeToEdgeDialogDelegate
-import com.android.systemui.statusbar.phone.SystemUIDialogFactory
-import com.android.systemui.statusbar.phone.create
-import com.android.systemui.util.view.listenToComputeInternalInsets
-import javax.inject.Inject
-import kotlin.coroutines.resume
+import com.android.systemui.screencapture.record.smallscreen.ui.compose.CameraTooltip
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Sample duration for the [android.view.ViewTreeObserver.OnComputeInternalInsetsListener] region
@@ -88,206 +82,176 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  */
 private val outsideRegionUpdateSampleDuration = 200.milliseconds
 
-@ScreenCaptureScope
-class ScreenCaptureOverlayUi
-@Inject
-constructor(
-    @Application context: Context,
-    dialogFactory: SystemUIDialogFactory,
-    dialogViewModel: ScreenCaptureOverlayUiDialogViewModel,
-    private val cameraViewModelFactory: ScreenCaptureCameraViewModel.Factory,
-    private val cameraTransformationViewModel: ScreenCaptureCameraTransformationViewModel.Factory,
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ScreenCaptureOverlayUi(
+    cameraViewModelFactory: ScreenCaptureCameraViewModel.Factory,
+    cameraTransformationViewModelFactory: ScreenCaptureCameraTransformationViewModel.Factory,
+    cameraTouchableRegion: Region,
+    tooltip: CameraTooltipModel,
+    onDismissTooltip: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    Box(modifier = modifier) {
+        Camera(
+            outTouchableRegion = cameraTouchableRegion,
+            cameraViewModelFactory = cameraViewModelFactory,
+            cameraTransformationViewModelFactory = cameraTransformationViewModelFactory,
+            tooltip = tooltip,
+            onDismissTooltip = onDismissTooltip,
+            modifier = Modifier,
+        )
+    }
+}
 
-    private val dialog =
-        dialogFactory
-            .create(
-                context = context,
-                theme = R.style.Theme_SystemUI_Dialog_ScreenCapture,
-                dialogDelegate =
-                    EdgeToEdgeDialogDelegate(
-                        touchEvent = { _, event -> dialogViewModel.onTouchEvent(event) }
-                    ),
-                dismissOnDeviceLock = false,
-                isTransient = true,
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Camera(
+    outTouchableRegion: Region,
+    cameraViewModelFactory: ScreenCaptureCameraViewModel.Factory,
+    cameraTransformationViewModelFactory: ScreenCaptureCameraTransformationViewModel.Factory,
+    tooltip: CameraTooltipModel,
+    onDismissTooltip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val display: Display? = getDisplay()
+    val viewModel =
+        rememberViewModel("ScreenCaptureCameraViewModel") { cameraViewModelFactory.create() }
+    LightLaunchedEffect(display, viewModel) {
+        if (display != null) viewModel.onDisplayReady(display)
+    }
+    val surfaceSize = viewModel.surfaceSize?.let { IntSize(width = it.width, height = it.height) }
+    val shouldShowCamera = viewModel.shouldShowCamera
+    val shouldEmptyOutTouchableRegion = shouldShowCamera != true || surfaceSize == null
+    ConditionalLaunchedEffect(shouldEmptyOutTouchableRegion) { outTouchableRegion.setEmpty() }
+    if (shouldShowCamera != null && surfaceSize != null) {
+        val transformationViewModel =
+            rememberViewModel("ScreenCaptureCameraTransformationViewModel") {
+                cameraTransformationViewModelFactory.create()
+            }
+        var windowBounds: Rect by remember { mutableStateOf(Rect.Zero) }
+        transformationViewModel.OnUiBoundsChangedWithInsets(windowBounds)
+        transformationViewModel.FillTouchableRegionInto(outTouchableRegion)
+        ConditionalLaunchedEffect(!shouldEmptyOutTouchableRegion) {
+            outTouchableRegion.set(transformationViewModel.touchableRegion)
+        }
+
+        Box(
+            contentAlignment = Alignment.BottomEnd,
+            modifier =
+                modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { layoutCoordinates ->
+                        windowBounds = layoutCoordinates.boundsInWindow()
+                    }
+                    .selfieTransformableModifier(
+                        viewModel = transformationViewModel,
+                        isEverywhere = true,
+                    )
+                    .showDebugIfNeeded(transformationViewModel),
+        ) {
+            val surfaceAlpha by
+                animateFloatAsState(
+                    targetValue = if (shouldShowCamera) 1f else 0f,
+                    animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                )
+            val sizeModifier =
+                Modifier.fillMaxSmallDimension(windowBounds)
+                    .aspectRatio(viewModel.outputStreamSize?.run { width.toFloat() / height } ?: 1f)
+            AndroidEmbeddedExternalSurface(
+                surfaceSize = surfaceSize,
+                isOpaque = false,
+                transform = transformationViewModel.surfaceTransformation,
+                modifier = sizeModifier.graphicsLayer { alpha = surfaceAlpha },
             ) {
-                LaunchedEffect(dialogViewModel) { dialogViewModel.activate() }
-                DialogContent(it.window!!)
-            }
-            .apply {
-                setupWindow(window!!)
-                setCancelable(false)
-                setCanceledOnTouchOutside(false)
-            }
-
-    private fun setupWindow(window: Window) {
-        window.attributes =
-            window.attributes.apply {
-                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                title = "ScreenCaptureOverlayUi"
-                format = PixelFormat.TRANSLUCENT
-            }
-        with(window) {
-            addFlags(
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-            )
-            addPrivateFlags(WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY)
-            setWindowAnimations(-1)
-        }
-    }
-
-    @Composable
-    private fun DialogContent(window: Window) {
-        val drawingTouchableRegion = remember { Region() }
-        val cameraTouchableRegion = remember { Region() }
-        LaunchedEffect(window.decorView.viewTreeObserver) {
-            window.decorView.viewTreeObserver.listenToComputeInternalInsets {
-                setTouchableInsets(InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
-                touchableRegion.op(drawingTouchableRegion, Region.Op.UNION)
-                touchableRegion.op(cameraTouchableRegion, Region.Op.UNION)
-            }
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            Camera(outTouchableRegion = cameraTouchableRegion, modifier = Modifier)
-        }
-    }
-
-    @Composable
-    private fun Camera(outTouchableRegion: Region, modifier: Modifier = Modifier) {
-        val display = LocalContext.current.display
-        val viewModel =
-            rememberViewModel("ScreenCaptureCameraViewModel") { cameraViewModelFactory.create() }
-        LightLaunchedEffect(display, viewModel) { viewModel.onDisplayReady(display) }
-        val surfaceSize =
-            viewModel.surfaceSize?.let { IntSize(width = it.width, height = it.height) }
-        val shouldShowCamera = viewModel.shouldShowCamera
-        ConditionalLaunchedEffect(shouldShowCamera != true || surfaceSize == null) {
-            outTouchableRegion.setEmpty()
-        }
-        if (shouldShowCamera != null && surfaceSize != null) {
-            val transformationViewModel =
-                rememberViewModel("ScreenCaptureCameraTransformationViewModel") {
-                    cameraTransformationViewModel.create()
+                onSurface { surface, width, height ->
+                    viewModel.onSurfaceReady(surface = surface, width = width, height = height)
+                    surface.onChanged { newWidth, newHeight ->
+                        viewModel.onSurfaceReady(
+                            surface = surface,
+                            width = newWidth,
+                            height = newHeight,
+                        )
+                    }
+                    surface.onDestroyed { viewModel.onSurfaceDestroyed() }
                 }
-            var windowBounds: Rect by remember { mutableStateOf(Rect.Zero) }
-            transformationViewModel.onUiBoundsChangedWithInsets(windowBounds)
-            transformationViewModel.fillTouchableRegionInto(outTouchableRegion)
-
-            Box(
-                contentAlignment = Alignment.BottomEnd,
+            }
+            Spacer(
                 modifier =
-                    modifier
-                        .fillMaxSize()
+                    sizeModifier
                         .onGloballyPositioned { layoutCoordinates ->
-                            windowBounds = layoutCoordinates.boundsInWindow()
+                            val boundsInWindow = layoutCoordinates.boundsInWindow(false)
+                            transformationViewModel.onSurfaceScreenBoundsUpdated(boundsInWindow)
+                        }
+                        .graphicsLayer {
+                            translationX = transformationViewModel.offsetX
+                            translationY = transformationViewModel.offsetY
+                            rotationZ = transformationViewModel.rotation
+                            scaleX = transformationViewModel.scale
+                            scaleY = transformationViewModel.scale
                         }
                         .selfieTransformableModifier(
                             viewModel = transformationViewModel,
-                            isEverywhere = true,
+                            isEverywhere = false,
                         )
-                        .showDebugIfNeeded(transformationViewModel),
-            ) {
-                val surfaceAlpha by
-                    animateFloatAsState(
-                        targetValue = if (shouldShowCamera) 1f else 0f,
-                        animationSpec = spring(stiffness = Spring.StiffnessHigh),
-                    )
-                val sizeModifier =
-                    Modifier.fillMaxSmallDimension(windowBounds)
-                        .aspectRatio(
-                            viewModel.outputStreamSize?.run { width.toFloat() / height } ?: 1f
-                        )
-                AndroidEmbeddedExternalSurface(
-                    surfaceSize = surfaceSize,
-                    isOpaque = false,
-                    transform = transformationViewModel.surfaceTransformation,
-                    modifier = sizeModifier.graphicsLayer { alpha = surfaceAlpha },
-                ) {
-                    onSurface { surface, width, height ->
-                        viewModel.onSurfaceReady(surface = surface, width = width, height = height)
-                        surface.onChanged { newWidth, newHeight ->
-                            viewModel.onSurfaceReady(
-                                surface = surface,
-                                width = newWidth,
-                                height = newHeight,
+                        .thenIf(viewModel.areTapsSupported) {
+                            Modifier.clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { viewModel.onSurfaceClicked() },
                             )
                         }
-                        surface.onDestroyed { viewModel.onSurfaceDestroyed() }
-                    }
+                        .thenIf(transformationViewModel.shouldShowTouchBounds) {
+                            Modifier.background(Color.Green.copy(alpha = 0.5f))
+                        }
+            )
+            Crossfade(targetState = tooltip, modifier = Modifier.fillMaxSize()) { currentTooltip ->
+                if (currentTooltip is CameraTooltipModel.Visible) {
+                    val paddingPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+                    CameraTooltip(
+                        icon = currentTooltip.icon,
+                        title = currentTooltip.title,
+                        message = currentTooltip.message,
+                        onDismiss = { onDismissTooltip() },
+                        modifier =
+                            Modifier.widthIn(max = 348.dp).graphicsLayer {
+                                val position =
+                                    transformationViewModel.calculateTooltipPosition(
+                                        size.width.toInt(),
+                                        size.height.toInt(),
+                                        paddingPx,
+                                    )
+                                translationX = position.x
+                                translationY = position.y
+                            },
+                    )
                 }
-                Spacer(
-                    modifier =
-                        sizeModifier
-                            .onGloballyPositioned { layoutCoordinates ->
-                                val boundsInWindow = layoutCoordinates.boundsInWindow(false)
-                                transformationViewModel.onSurfaceScreenBoundsUpdated(boundsInWindow)
-                            }
-                            .graphicsLayer {
-                                translationX = transformationViewModel.offsetX
-                                translationY = transformationViewModel.offsetY
-                                rotationZ = transformationViewModel.rotation
-                                scaleX = transformationViewModel.scale
-                                scaleY = transformationViewModel.scale
-                            }
-                            .selfieTransformableModifier(
-                                viewModel = transformationViewModel,
-                                isEverywhere = false,
-                            )
-                            .thenIf(viewModel.areTapsSupported) {
-                                Modifier.clickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    onClick = { viewModel.onSurfaceClicked() },
-                                )
-                            }
-                            .thenIf(transformationViewModel.shouldShowTouchBounds) {
-                                Modifier.background(Color.Green.copy(alpha = 0.5f))
-                            }
-                )
             }
         }
     }
+}
 
-    private fun Modifier.fillMaxSmallDimension(bounds: Rect): Modifier {
-        return widthIn(max = 414.dp)
-            .then(if (bounds.width > bounds.height) fillMaxHeight() else fillMaxWidth())
-    }
+private fun Modifier.fillMaxSmallDimension(bounds: Rect): Modifier {
+    return widthIn(max = 414.dp)
+        .then(
+            if (bounds.width > bounds.height) Modifier.fillMaxHeight() else Modifier.fillMaxWidth()
+        )
+}
 
-    private fun Modifier.selfieTransformableModifier(
-        viewModel: ScreenCaptureCameraTransformationViewModel,
-        isEverywhere: Boolean,
-    ): Modifier {
-        return if (isEverywhere == viewModel.transformableByTouchAnywhere) {
-            transformable(viewModel.transformableState)
-        } else {
-            this
-        }
-    }
-
-    /**
-     * Shows the UI and suspends until it's dismissed. Cancelling the suspension dismisses the UI
-     */
-    suspend fun show(): Unit = suspendCancellableCoroutine { invocation ->
-        dialog.setOnDismissListener {
-            if (invocation.isActive) {
-                invocation.resume(Unit)
-            }
-        }
-        dialog.show()
-        invocation.invokeOnCancellation { hide() }
-    }
-
-    private fun hide() {
-        dialog.dismissWithoutAnimation()
+private fun Modifier.selfieTransformableModifier(
+    viewModel: ScreenCaptureCameraTransformationViewModel,
+    isEverywhere: Boolean,
+): Modifier {
+    return if (isEverywhere == viewModel.transformableByTouchAnywhere) {
+        transformable(viewModel.transformableState)
+    } else {
+        this
     }
 }
 
 @OptIn(FlowPreview::class)
 @Composable
-private fun ScreenCaptureCameraTransformationViewModel.fillTouchableRegionInto(outRegion: Region) {
+private fun ScreenCaptureCameraTransformationViewModel.FillTouchableRegionInto(outRegion: Region) {
     LaunchedEffect(this, outRegion) {
         snapshotFlow { touchableRegion }
             .sample(outsideRegionUpdateSampleDuration)
@@ -297,15 +261,16 @@ private fun ScreenCaptureCameraTransformationViewModel.fillTouchableRegionInto(o
 }
 
 @Composable
-private fun ScreenCaptureCameraTransformationViewModel.onUiBoundsChangedWithInsets(
+private fun ScreenCaptureCameraTransformationViewModel.OnUiBoundsChangedWithInsets(
     windowBounds: Rect
 ) {
     val insets: WindowInsets = WindowInsets.safeGestures
+    val rotation: Int = LocalContext.current.display.rotation
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    LaunchedEffect(this, density, layoutDirection, windowBounds, insets) {
-        onUiBoundsChanged(
-            uiBounds = windowBounds,
+    SideEffect(this, windowBounds) { onUiBoundsChanged(uiBounds = windowBounds) }
+    SideEffect(this, density, layoutDirection, windowBounds, insets, rotation) {
+        onSafeGestureBoundsChanged(
             safeGestureBounds =
                 Rect(
                     left = windowBounds.left + insets.getLeft(density, layoutDirection),
@@ -313,6 +278,7 @@ private fun ScreenCaptureCameraTransformationViewModel.onUiBoundsChangedWithInse
                     right = windowBounds.right - insets.getRight(density, layoutDirection),
                     bottom = windowBounds.bottom - insets.getBottom(density),
                 ),
+            safeGestureBoundsRotation = rotation,
         )
     }
 }
@@ -328,6 +294,17 @@ private fun Modifier.showDebugIfNeeded(vm: ScreenCaptureCameraTransformationView
         this
     }
 }
+
+@Composable
+@ReadOnlyComposable
+private fun getDisplay(): Display? =
+    LocalContext.current.run {
+        if (associatedDisplayId == Display.INVALID_DISPLAY) {
+            null
+        } else {
+            display
+        }
+    }
 
 /** Runs [action] if the [condition] is met. */
 @Composable

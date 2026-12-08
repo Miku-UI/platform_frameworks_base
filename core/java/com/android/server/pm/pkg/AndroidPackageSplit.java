@@ -20,6 +20,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.processor.immutability.Immutable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.R;
 
@@ -31,11 +32,10 @@ import java.util.List;
  * The information here is very minimal, mostly used for loading a specific class, and most
  * important state is collected across all splits for a package into the parent
  * {@link AndroidPackage} values.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
+@RavenwoodKeepWholeClass
 public interface AndroidPackageSplit {
 
     /**

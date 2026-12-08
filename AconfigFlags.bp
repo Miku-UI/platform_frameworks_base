@@ -27,13 +27,14 @@ aconfig_declarations_group {
         "android.aiseal.flags-aconfig-java",
         "android.app.appfunctions.flags-aconfig-java",
         "android.app.assist.flags-aconfig-java",
-        "android.app.contentrestriction.flags-aconfig-java",
         "android.app.contentsafety-aconfig-java",
         "android.app.contextualsearch.flags-aconfig-java",
+        "android.app.dataleakprevention.flags-aconfig-java",
         "android.app.flags-aconfig-java",
         "android.app.jank.flags-aconfig-java",
         "android.app.lskfreset.flags-aconfig-java",
         "android.app.ondeviceintelligence-aconfig-java",
+        "android.app.people.flags-aconfig-java",
         "android.app.privatecompute.flags-aconfig-java",
         "android.app.search.flags-aconfig-java",
         "android.app.smartspace.flags-aconfig-java",
@@ -103,6 +104,7 @@ aconfig_declarations_group {
         "art_exported_aconfig_flags_lib",
         "backstage_power_flags_lib",
         "backup_flags_lib",
+        "blobstore_framework_flags_java",
         "bluetooth_exported_flags_java_lib",
         "camera_platform_flags_core_java_lib",
         "com.android.bettertogether.d2d_connectivity_aconfig_exported",
@@ -118,6 +120,7 @@ aconfig_declarations_group {
         "com.android.media.flags.bettertogether-aconfig-java",
         "com.android.media.flags.editing-aconfig-java",
         "com.android.media.flags.mediasession-aconfig-java",
+        "com.android.media.flags.playback-aconfig-java",
         "com.android.media.flags.projection-aconfig-java",
         "com.android.media.mediadrm.flags-aconfig-java",
         "com.android.media.metrics.flags-aconfig-java",
@@ -130,6 +133,7 @@ aconfig_declarations_group {
         "com.android.server.contextualsearch.flags-java",
         "com.android.server.flags.services-aconfig-java",
         "com.android.server.lights.feature.flags-java",
+        "com.android.server.storage.flags-aconfig-java",
         "com.android.server.voiceinteraction.flags-java",
         "com.android.text.flags-aconfig-java",
         "com.android.webapp.flags-aconfig-exported-java",
@@ -151,6 +155,7 @@ aconfig_declarations_group {
         "libgui_flags_java_lib",
         "mediaprovider_exported_aconfig_flag_lib",
         "networksecurity_exported_aconfig_flags_lib",
+        "notification_flags_lib",
         "npumanager_aconfig_flags_lib",
         "power_flags_lib",
         "sdk_sandbox_exported_flags_lib",
@@ -158,8 +163,10 @@ aconfig_declarations_group {
         "telecom_flags_core_java_lib",
         "telecom_module_flags-export-java",
         "telephony_flags_core_java_lib",
+        "telephony_module_flags_exported_lib",
         "timezone_flags_core_java_lib",
         "uilatencystats_flags_core_java_lib",
+        "update_engine_flags_java_lib",
         // go/keep-sorted end
     ],
 }
@@ -226,6 +233,11 @@ java_aconfig_library {
     aconfig_declarations: "libcore-aconfig-flags",
     mode: "exported",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    min_sdk_version: "30",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.profiling",
+    ],
 }
 
 // See b/368409430 - This is for libcore flags to be generated with
@@ -350,6 +362,11 @@ java_aconfig_library {
     name: "com.android.window.flags.window-aconfig-java",
     aconfig_declarations: "com.android.window.flags.window-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    apex_available: [
+        "//apex_available:platform",
+        // TODO(b/509758732): remove it along with the future flag removal
+        "com.android.car.framework",
+    ],
 }
 
 java_aconfig_library {
@@ -380,6 +397,13 @@ cc_aconfig_library {
             enabled: true,
         },
     },
+}
+
+cc_aconfig_library {
+    name: "com.android.window.flags.window-aconfig_flags_c_lib_test",
+    aconfig_declarations: "com.android.window.flags.window-aconfig",
+    host_supported: true,
+    mode: "test",
 }
 
 // DeviceStateManager
@@ -558,17 +582,11 @@ aconfig_declarations {
     exportable: true,
     container: "system",
     srcs: [
+        "core/java/android/security/cross_device_authentication_flags.aconfig",
         "core/java/android/security/flags.aconfig",
         "core/java/android/security/keychain_flags.aconfig",
         "core/java/android/security/responsible_apis_flags.aconfig",
-    ] + select(release_flag("RELEASE_CONSCRYPT_NSC"), {
-        true: [
-            "core/java/android/security/conscrypt_nsc_on.aconfig",
-        ],
-        default: [
-            "core/java/android/security/conscrypt_nsc_off.aconfig",
-        ],
-    }),
+    ],
 }
 
 aconfig_declarations {
@@ -676,6 +694,7 @@ java_aconfig_library {
         "com.android.mediaprovider",
         "com.android.permission",
         "com.android.neuralnetworks",
+        "com.android.profiling",
     ],
 }
 
@@ -1105,6 +1124,30 @@ cc_aconfig_library {
     aconfig_declarations: "com.android.media.flags.editing-aconfig",
 }
 
+// Media Playback
+aconfig_declarations {
+    name: "com.android.media.flags.playback-aconfig",
+    exportable: true,
+    package: "com.android.media.playback.flags",
+    container: "system",
+    srcs: [
+        "media/java/android/media/flags/playback.aconfig",
+    ],
+}
+
+java_aconfig_library {
+    name: "com.android.media.flags.playback-aconfig-java",
+    aconfig_declarations: "com.android.media.flags.playback-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "com.android.media.flags.playback-aconfig-java-host",
+    aconfig_declarations: "com.android.media.flags.playback-aconfig",
+    host_supported: true,
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
 // MediaSession
 aconfig_declarations {
     name: "com.android.media.flags.mediasession-aconfig",
@@ -1324,6 +1367,7 @@ cc_aconfig_library {
     name: "android.server.display.flags-aconfig-cc",
     host_supported: true,
     aconfig_declarations: "display_flags",
+    mode: "test",
     target: {
         windows: {
             enabled: true,
@@ -1384,6 +1428,7 @@ java_aconfig_library {
         "//apex_available:platform",
         "com.android.wifi",
         "com.android.telephonycore",
+        "com.android.permission",
     ],
     min_sdk_version: "30",
 }
@@ -1460,6 +1505,7 @@ java_aconfig_library {
     apex_available: [
         "//apex_available:platform",
         "com.android.permission",
+        "com.android.profiling",
     ],
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
@@ -1535,21 +1581,6 @@ java_aconfig_library {
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
-// Content Restriction
-aconfig_declarations {
-    name: "android.app.contentrestriction.flags-aconfig",
-    exportable: true,
-    package: "android.app.contentrestriction.flags",
-    container: "system",
-    srcs: ["core/java/android/app/contentrestriction/flags.aconfig"],
-}
-
-java_aconfig_library {
-    name: "android.app.contentrestriction.flags-aconfig-java",
-    aconfig_declarations: "android.app.contentrestriction.flags-aconfig",
-    defaults: ["framework-minus-apex-aconfig-java-defaults"],
-}
-
 // Contextual Search system service
 aconfig_declarations {
     name: "com.android.server.contextualsearch.flags-aconfig",
@@ -1596,6 +1627,20 @@ aconfig_declarations {
 java_aconfig_library {
     name: "com.android.server.flags.services-aconfig-java",
     aconfig_declarations: "com.android.server.flags.services-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+// Storage Server Flags
+aconfig_declarations {
+    name: "com.android.server.storage.flags-aconfig",
+    package: "com.android.server.storage.flags",
+    container: "system",
+    srcs: ["services/core/java/com/android/server/storage/*.aconfig"],
+}
+
+java_aconfig_library {
+    name: "com.android.server.storage.flags-aconfig-java",
+    aconfig_declarations: "com.android.server.storage.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
@@ -1790,6 +1835,7 @@ java_aconfig_library {
     apex_available: [
         "//apex_available:platform",
         "com.android.permission",
+        "com.android.wifi",
     ],
 }
 
@@ -1885,6 +1931,7 @@ java_aconfig_library {
 aconfig_declarations {
     name: "android.service.personalcontext.flags-aconfig",
     package: "android.service.personalcontext",
+    exportable: true,
     container: "system",
     srcs: ["core/java/android/service/personalcontext/flags.aconfig"],
 }
@@ -1893,6 +1940,18 @@ java_aconfig_library {
     name: "android.service.personalcontext.flags-aconfig-java",
     aconfig_declarations: "android.service.personalcontext.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "android.service.personalcontext.flags-aconfig-java-export",
+    aconfig_declarations: "android.service.personalcontext.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    mode: "exported",
+    min_sdk_version: "30",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.permission",
+    ],
 }
 
 // Quick Settings
@@ -1917,6 +1976,7 @@ aconfig_declarations {
     package: "android.app.contextualsearch.flags",
     container: "system",
     srcs: ["core/java/android/app/contextualsearch/flags.aconfig"],
+    exportable: true,
 }
 
 java_aconfig_library {
@@ -1969,13 +2029,40 @@ java_aconfig_library {
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }
 
+// Data Leak Prevention
+aconfig_declarations {
+    name: "android.app.dataleakprevention.flags-aconfig",
+    exportable: true,
+    package: "android.app.dataleakprevention.flags",
+    container: "system",
+    srcs: ["core/java/android/app/dataleakprevention/flags.aconfig"],
+}
+
+java_aconfig_library {
+    name: "android.app.dataleakprevention.flags-aconfig-java",
+    aconfig_declarations: "android.app.dataleakprevention.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "android.app.dataleakprevention.flags-aconfig-java-export",
+    aconfig_declarations: "android.app.dataleakprevention.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    min_sdk_version: "30",
+    mode: "exported",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.permission",
+    ],
+}
+
 // Supervision
 aconfig_declarations {
     name: "android.app.supervision.flags-aconfig",
     exportable: true,
     package: "android.app.supervision.flags",
     container: "system",
-    srcs: ["core/java/android/app/supervision/flags.aconfig"],
+    srcs: ["core/java/android/app/supervision/*.aconfig"],
 }
 
 java_aconfig_library {
@@ -2041,6 +2128,18 @@ java_aconfig_library {
     name: "android.view.contentcapture.flags-aconfig-java",
     aconfig_declarations: "android.view.contentcapture.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+java_aconfig_library {
+    name: "android.view.contentcapture.flags-aconfig-java-export",
+    aconfig_declarations: "android.view.contentcapture.flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+    mode: "exported",
+    min_sdk_version: "30",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.permission",
+    ],
 }
 
 // USB
@@ -2126,6 +2225,11 @@ java_aconfig_library {
     name: "android.webkit.flags-aconfig-java",
     aconfig_declarations: "android.webkit.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+cc_aconfig_library {
+    name: "android.webkit.flags-aconfig-cc",
+    aconfig_declarations: "android.webkit.flags-aconfig",
 }
 
 // Provider
@@ -2424,6 +2528,22 @@ rust_aconfig_library {
     aconfig_declarations: "backstage_power_flags",
 }
 
+// BlobStore
+aconfig_declarations {
+    name: "blobstore-service-flags-aconfig",
+    package: "android.app.blob",
+    container: "system",
+    srcs: [
+        "apex/blobstore/service/blobstore_flags.aconfig",
+    ],
+}
+
+java_aconfig_library {
+    name: "blobstore_framework_flags_java",
+    aconfig_declarations: "blobstore-service-flags-aconfig",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
 // Dropbox data
 aconfig_declarations {
     name: "dropbox_flags",
@@ -2549,6 +2669,7 @@ java_aconfig_library {
         "com.android.healthfitness",
         "com.android.mediaprovider",
         "com.android.permission",
+        "com.android.telephonycore",
     ],
 }
 
@@ -2625,11 +2746,13 @@ java_aconfig_library {
         "com.android.art",
         "com.android.art.debug",
         "com.android.extservices",
+        "com.android.files",
         "com.android.healthfitness",
         "com.android.mediaprovider",
         "com.android.permission",
         "com.android.bt",
         "com.android.telephonycore",
+        "com.android.tethering",
     ],
 }
 
@@ -2646,6 +2769,12 @@ java_aconfig_library {
     name: "android.aiseal.flags-aconfig-java",
     aconfig_declarations: "android.aiseal.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+rust_aconfig_library {
+    name: "libandroid_aiseal_flags_rust",
+    crate_name: "android_aiseal_flags",
+    aconfig_declarations: "android.aiseal.flags-aconfig",
 }
 
 aconfig_declarations {
@@ -2680,5 +2809,19 @@ java_aconfig_library {
 java_aconfig_library {
     name: "android.graphics.egl.flags-aconfig-java",
     aconfig_declarations: "egl_flags",
+    defaults: ["framework-minus-apex-aconfig-java-defaults"],
+}
+
+// App People
+aconfig_declarations {
+    name: "android.app.people.flags-aconfig",
+    package: "android.app.people.flags",
+    container: "system",
+    srcs: ["core/java/android/app/people/flags.aconfig"],
+}
+
+java_aconfig_library {
+    name: "android.app.people.flags-aconfig-java",
+    aconfig_declarations: "android.app.people.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
 }

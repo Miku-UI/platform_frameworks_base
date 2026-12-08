@@ -33,6 +33,7 @@ import static com.android.server.am.ActivityManagerDebugConfig.TAG_AM;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_WITH_CLASS_NAME;
 import static com.android.window.flags.Flags.balDontAddBalTokenInSetAllowBgActivityStarts;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -424,9 +425,8 @@ public final class PendingIntentRecord extends IIntentSender.Stub {
     /**
      * Default {@link BackgroundStartPrivileges} to be used if the intent sender has not made an
      * explicit choice.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(
             allOf = {
                     android.Manifest.permission.READ_COMPAT_CHANGE_CONFIG,
@@ -510,6 +510,13 @@ public final class PendingIntentRecord extends IIntentSender.Stub {
                     if ((changes & Intent.FILL_IN_DATA) == 0) {
                         resolvedType = key.requestResolvedType;
                     }
+
+                    // Strip any IMMUTABLE_FLAGS injected by the caller via fillIn(),
+                    // and strictly restore only the flags originally set by the creator.
+                    final int creatorImmutableFlags = key.requestIntent != null
+                            ? (key.requestIntent.getFlags() & Intent.IMMUTABLE_FLAGS) : 0;
+                    finalIntent.setFlags((finalIntent.getFlags() & ~Intent.IMMUTABLE_FLAGS)
+                            | creatorImmutableFlags);
                 } else {
                     resolvedType = key.requestResolvedType;
                 }
@@ -548,11 +555,10 @@ public final class PendingIntentRecord extends IIntentSender.Stub {
             }
 
             // Extract options before clearing calling identity
-            mergedOptions = key.options;
-            if (mergedOptions == null) {
+            if (key.options == null) {
                 mergedOptions = new SafeActivityOptions(opts, callingPid, callingUid);
             } else {
-                mergedOptions.setCallerOptions(opts, callingPid, callingUid);
+                mergedOptions = key.options.cloneWithCallerOptions(opts, callingPid, callingUid);
             }
 
             if (mAllowlistDuration != null) {

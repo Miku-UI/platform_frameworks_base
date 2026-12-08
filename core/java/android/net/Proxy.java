@@ -16,7 +16,9 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
 import android.annotation.SystemApi;
@@ -52,6 +54,7 @@ public final class Proxy {
      */
     @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
     public static final String PROXY_CHANGE_ACTION = "android.intent.action.PROXY_CHANGE";
+
     /**
      * Intent extra included with {@link #PROXY_CHANGE_ACTION} intents.
      * It describes the new proxy being used (as a {@link ProxyInfo} object).
@@ -60,8 +63,8 @@ public final class Proxy {
      * {@link ConnectivityManager#getDefaultProxy()} or
      * {@link ConnectivityManager#getLinkProperties(Network)}.{@link LinkProperties#getHttpProxy()}
      * to get the proxy for the Network(s) they are using.
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public static final String EXTRA_PROXY_INFO = "android.intent.extra.PROXY_INFO";
 
@@ -78,8 +81,8 @@ public final class Proxy {
      * @return Proxy (java.net) object containing the host name. If the
      *         user did not set a hostname it returns the default host.
      *         A null value means that no host is to be used.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static final java.net.Proxy getProxy(Context ctx, String url) {
         String host = "";
@@ -186,7 +189,7 @@ public final class Proxy {
         return false;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @Deprecated
     public static void setHttpProxySystemProperty(ProxyInfo p) {
@@ -197,7 +200,6 @@ public final class Proxy {
      * Set HTTP proxy configuration for the process to match the provided ProxyInfo.
      *
      * If the provided ProxyInfo is null, the proxy configuration will be cleared.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static void setHttpProxyConfiguration(@Nullable ProxyInfo p) {
@@ -214,7 +216,7 @@ public final class Proxy {
         setHttpProxyConfiguration(host, port, exclList, pacFileUrl);
     }
 
-    /** @hide */
+    @Hide
     public static void setHttpProxyConfiguration(String host, String port, String exclList,
             Uri pacFileUrl) {
         if (exclList != null) exclList = exclList.replace(",", "|");
@@ -243,7 +245,9 @@ public final class Proxy {
         if (!Uri.EMPTY.equals(pacFileUrl)) {
             ProxySelector.setDefault(new PacProxySelector());
         } else {
-            ProxySelector.setDefault(sDefaultProxySelector);
+            if (ProxySelector.getDefault() != sDefaultProxySelector) {
+                ProxySelector.setDefault(sDefaultProxySelector);
+            }
         }
     }
 }

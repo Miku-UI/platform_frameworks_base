@@ -22,12 +22,16 @@ import android.content.applicationContext
 import android.content.packageManager
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.hardware.biometrics.BiometricFingerprintConstants
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.hardware.biometrics.EmbeddedBiometricPrompt
 import android.hardware.biometrics.FallbackOption
 import android.hardware.biometrics.PromptContentItemBulletedText
 import android.hardware.biometrics.PromptContentView
@@ -38,15 +42,16 @@ import android.hardware.face.FaceSensorPropertiesInternal
 import android.hardware.fingerprint.FingerprintSensorProperties
 import android.hardware.fingerprint.FingerprintSensorPropertiesInternal
 import android.os.UserHandle
+import android.os.VibrationAttributes
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.SurfaceControlViewHost
 import android.view.accessibility.accessibilityManager
 import androidx.test.filters.SmallTest
 import com.android.app.activityTaskManager
-import com.android.keyguard.AuthInteractionProperties
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.biometrics.AuthController
@@ -84,6 +89,7 @@ import com.android.systemui.res.R
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.withArgCaptor
 import com.google.android.msdl.data.model.MSDLToken
+import com.google.android.msdl.domain.InteractionProperties
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -99,6 +105,7 @@ import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mock
 import org.mockito.Mockito
+import org.mockito.Mockito.mock
 import org.mockito.junit.MockitoJUnit
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
@@ -139,7 +146,12 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
     private val defaultLogoDescriptionWithBadge = "Work app"
     private val logoDescriptionFromApp = "Test Cake App"
 
-    private val authInteractionProperties = AuthInteractionProperties()
+    private val authInteractionProperties =
+        InteractionProperties.SoundControlProperties(
+            playAudio = false,
+            vibrationAttributes =
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK),
+        )
 
     /** Prompt panel size padding */
     private val smallHorizontalGuidelinePadding =
@@ -684,6 +696,22 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
                 }
             }
         }
+    }
+
+    @Test
+    fun testSurfacePackageAndLayoutParams_updatesOnSurfacePackageAvailable() = runGenericTest {
+        val surfacePackage by collectLastValue(kosmos.promptViewModel.surfacePackage)
+        val surfaceViewLayoutParams by
+            collectLastValue(kosmos.promptViewModel.surfaceViewLayoutParams)
+
+        assertThat(surfacePackage).isNull()
+        assertThat(surfaceViewLayoutParams).isEqualTo(Pair(0, 0))
+
+        val mockPackage = mock(SurfaceControlViewHost.SurfacePackage::class.java)
+        kosmos.promptViewModel.onSurfacePackageAvailable(mockPackage, 525, 1080)
+
+        assertThat(surfacePackage).isEqualTo(mockPackage)
+        assertThat(surfaceViewLayoutParams).isEqualTo(Pair(525, 1080))
     }
 
     private fun getSfpsAsset_fingerprintAuthenticating(): Int =
@@ -1494,11 +1522,7 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
         // TODO(b/251476085): remove Spaghetti, migrate logic, and update this test
         kosmos.promptViewModel.onSwitchToCredential()
 
-        if (Flags.largeScreenBp()) {
-            assertThat(size).isEqualTo(PromptSize.MEDIUM)
-        } else {
-            assertThat(size).isEqualTo(PromptSize.LARGE)
-        }
+        assertThat(size).isEqualTo(PromptSize.MEDIUM)
     }
 
     @Test
@@ -1620,15 +1644,6 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
     } // TODO(b/335278136): Add test for no sensor landscape
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_BP)
-    fun position_bottom_forceLarge() = runGenericTest {
-        kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_270)
-        kosmos.promptViewModel.onSwitchToCredential()
-        val position by collectLastValue(kosmos.promptViewModel.position)
-        assertThat(position).isEqualTo(PromptPosition.Bottom)
-    }
-
-    @Test
     fun position_bottom_largeScreen() = runGenericTest {
         kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_270)
         kosmos.displayStateRepository.setIsLargeScreen(true)
@@ -1637,7 +1652,6 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_BP)
     fun position_center_extraLargeScreen() = runGenericTest {
         kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_0)
         kosmos.displayStateRepository.setIsExtraLargeScreen(true)
@@ -1664,6 +1678,31 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
     }
 
     @Test
+    fun position_bottom_fallbackShowing_rotation90() = runGenericTest {
+        kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_90)
+        kosmos.promptSelectorInteractor.onSwitchToFallback()
+        val position by collectLastValue(kosmos.promptViewModel.position)
+        assertThat(position).isEqualTo(PromptPosition.Bottom)
+    }
+
+    @Test
+    fun position_bottom_fallbackShowing_rotation270() = runGenericTest {
+        kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_270)
+        kosmos.promptSelectorInteractor.onSwitchToFallback()
+        val position by collectLastValue(kosmos.promptViewModel.position)
+        assertThat(position).isEqualTo(PromptPosition.Bottom)
+    }
+
+    @Test
+    fun position_fallbackShowing_embeddedLandscape_bottomPosition() =
+        runGenericTest(isEmbeddedMode = true) {
+            kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_90)
+            kosmos.promptSelectorInteractor.onSwitchToFallback()
+            val position by collectLastValue(kosmos.promptViewModel.position)
+            assertThat(position).isEqualTo(PromptPosition.Bottom)
+        }
+
+    @Test
     fun position_top_rotation180() = runGenericTest {
         kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_180)
         val position by collectLastValue(kosmos.promptViewModel.position)
@@ -1673,6 +1712,46 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
             assertThat(position).isEqualTo(PromptPosition.Bottom)
         }
     }
+
+    @Test
+    fun position_bottom_onePaneLargeScreenLandscape() = runGenericTest {
+        kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_90)
+        kosmos.displayStateRepository.setIsLargeScreen(true)
+        val position by collectLastValue(kosmos.promptViewModel.position)
+        assertThat(position).isEqualTo(PromptPosition.Bottom)
+    }
+
+    @Test
+    fun position_center_desktop() =
+        runGenericTest(isDesktop = true) {
+            val position by collectLastValue(kosmos.promptViewModel.position)
+            assertThat(position).isEqualTo(PromptPosition.Center)
+        }
+
+    @Test
+    fun position_right_desktopTwoPaneLandscape() {
+        val maxHeight =
+            mContext.resources.getInteger(R.integer.biometric_prompt_desktop_two_pane_max_height)
+        val config =
+            Configuration(mContext.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+                screenHeightDp = maxHeight - 100
+            }
+        mContext.resources.updateConfiguration(config, mContext.resources.displayMetrics)
+
+        runGenericTest(isDesktop = true, isLandscape = true) {
+            kosmos.displayStateRepository.setCurrentRotation(DisplayRotation.ROTATION_90)
+            val position by collectLastValue(kosmos.promptViewModel.position)
+            assertThat(position).isEqualTo(PromptPosition.Right)
+        }
+    }
+
+    @Test
+    fun size_medium_desktop() =
+        runGenericTest(isDesktop = true) {
+            val size by collectLastValue(kosmos.promptViewModel.size)
+            assertThat(size).isEqualTo(PromptSize.MEDIUM)
+        }
 
     @Test
     fun guideline_bottom() = runGenericTest {
@@ -1783,6 +1862,542 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
             }
         }
 
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun promptContentDisplayed_inNonEmbeddedMode() =
+        runGenericTest(
+            title = "Test Title",
+            subtitle = "Test Subtitle",
+            description = "Test Description",
+            isEmbeddedMode = false,
+        ) {
+            val promptTitle by collectLastValue(kosmos.promptViewModel.title)
+            val promptSubtitle by collectLastValue(kosmos.promptViewModel.subtitle)
+            val promptDescription by collectLastValue(kosmos.promptViewModel.description)
+            val promptContentView by collectLastValue(kosmos.promptViewModel.contentView)
+            val promptLogoInfo by collectLastValue(kosmos.promptViewModel.logoInfo)
+
+            assertThat(promptTitle).isEqualTo("Test Title")
+            assertThat(promptSubtitle).isEqualTo("Test Subtitle")
+            assertThat(promptDescription).isEqualTo("Test Description")
+            assertThat(promptContentView).isEqualTo(promptContentView)
+            assertThat(promptLogoInfo).isNotNull()
+            assertThat(promptLogoInfo!!.first).isEqualTo(defaultLogoIconFromAppInfo)
+            assertThat(promptLogoInfo!!.second).isEqualTo(defaultLogoDescriptionFromAppInfo)
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun promptContentHidden_inEmbeddedMode() =
+        runGenericTest(
+            title = "Test Title",
+            subtitle = "Test Subtitle",
+            description = "Test Description",
+            contentView = promptContentView,
+            isEmbeddedMode = true,
+        ) {
+            val promptTitle by collectLastValue(kosmos.promptViewModel.title)
+            val promptSubtitle by collectLastValue(kosmos.promptViewModel.subtitle)
+            val promptDescription by collectLastValue(kosmos.promptViewModel.description)
+            val promptContentView by collectLastValue(kosmos.promptViewModel.contentView)
+            val promptLogoInfo by collectLastValue(kosmos.promptViewModel.logoInfo)
+
+            assertThat(promptTitle).isEmpty()
+            assertThat(promptSubtitle).isEmpty()
+            assertThat(promptDescription).isEmpty()
+            assertThat(promptContentView).isNull()
+            assertThat(promptLogoInfo?.first).isNull()
+            assertThat(promptLogoInfo?.second).isEmpty()
+        }
+
+    @Test
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_payment() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm_payment))
+            }
+        }
+    }
+
+    @Test
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_login() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_LOGIN) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_LOGIN)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm_login))
+            }
+        }
+    }
+
+    @Test
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_unknown() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm))
+            }
+        }
+    }
+
+    @Test
+    @DisableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_payment_flagDisabled() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm))
+            }
+        }
+    }
+
+    @Test
+    @DisableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_login_flagDisabled() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_LOGIN) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm))
+            }
+        }
+    }
+
+    @Test
+    @DisableFlags(android.hardware.biometrics.Flags.FLAG_PROMPT_AUTH_PURPOSE)
+    fun authPurposeAndConfirmButtonText_unknown_flagDisabled() {
+        val expectConfirmation = testCase.expectConfirmation(atLeastOneFailure = false)
+        runGenericTest(authenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN) {
+            val authenticationPurpose by collectLastValue(underTest.authenticationPurpose)
+            assertThat(authenticationPurpose)
+                .isEqualTo(BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN)
+
+            if (expectConfirmation) {
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, DELAY)
+                val positiveButtonState by
+                    collectLastValue(kosmos.promptViewModel.positiveButtonState)
+                assertThat(positiveButtonState)
+                    .isInstanceOf(PositiveButtonState.Confirm::class.java)
+                assertThat((positiveButtonState as PositiveButtonState.Confirm).text)
+                    .isEqualTo(context.getString(R.string.biometric_dialog_confirm))
+            }
+        }
+    }
+
+    @Test
+    fun standardPrompt_noMessageShownDuringImplicitAuth() =
+        runGenericTest(isEmbeddedMode = false) {
+            if (!testCase.shouldStartAsImplicitFlow) return@runGenericTest
+
+            val message by collectLastValue(kosmos.promptViewModel.message)
+            val messageVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+
+            assertThat(message).isEqualTo(PromptMessage.Empty)
+            assertThat(messageVisible).isFalse()
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_immediate_noMessageShownDuringImplicitAuth_messageShownOnError() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+        ) {
+            if (!testCase.shouldStartAsImplicitFlow) return@runGenericTest
+
+            val message by collectLastValue(kosmos.promptViewModel.message)
+            val messageVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+
+            assertThat(message).isEqualTo(PromptMessage.Empty)
+            assertThat(messageVisible).isFalse()
+
+            val errorMessage = "face error"
+            kosmos.promptViewModel.ensureFingerprintHasStarted(isDelayed = true)
+            val errorJob = launch {
+                kosmos.promptViewModel.showTemporaryError(
+                    errorMessage,
+                    messageAfterError = kosmos.promptViewModel.getDefaultHelpMessage(),
+                    authenticateAfterError = testCase.isCoex,
+                    failedModality = BiometricModality.Face,
+                )
+            }
+            assertThat(message).isEqualTo(PromptMessage.Error(errorMessage))
+            assertThat(messageVisible).isTrue()
+
+            errorJob.join()
+
+            if (testCase.isCoex) {
+                assertThat(message)
+                    .isEqualTo(PromptMessage.Help(kosmos.promptViewModel.getDefaultHelpMessage()))
+                assertThat(messageVisible).isTrue()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_immediateUnlessOccluded_whenFits_noMessageShownDuringImplicitAuth_messageShownOnError() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE_UNLESS_OCCLUDED,
+        ) {
+            if (!testCase.shouldStartAsImplicitFlow) return@runGenericTest
+
+            val message by collectLastValue(kosmos.promptViewModel.message)
+            val messageVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+
+            assertThat(message).isEqualTo(PromptMessage.Empty)
+            assertThat(messageVisible).isFalse()
+
+            val errorMessage = "face error"
+            kosmos.promptViewModel.ensureFingerprintHasStarted(isDelayed = true)
+            val errorJob = launch {
+                kosmos.promptViewModel.showTemporaryError(
+                    errorMessage,
+                    messageAfterError = kosmos.promptViewModel.getDefaultHelpMessage(),
+                    authenticateAfterError = testCase.isCoex,
+                    failedModality = BiometricModality.Face,
+                )
+            }
+            assertThat(message).isEqualTo(PromptMessage.Error(errorMessage))
+            assertThat(messageVisible).isTrue()
+
+            errorJob.join()
+
+            if (testCase.isCoex) {
+                assertThat(message)
+                    .isEqualTo(PromptMessage.Help(kosmos.promptViewModel.getDefaultHelpMessage()))
+                assertThat(messageVisible).isTrue()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_immediateUnlessOccluded_afterResumed_noMessageShownDuringImplicitAuth_messageShownOnError() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE_UNLESS_OCCLUDED,
+        ) {
+            if (!testCase.shouldStartAsImplicitFlow) return@runGenericTest
+
+            kosmos.promptViewModel.pauseAuthentication()
+            kosmos.promptViewModel.resumeAuthentication()
+
+            val message by collectLastValue(kosmos.promptViewModel.message)
+            val messageVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+
+            assertThat(message).isEqualTo(PromptMessage.Empty)
+            assertThat(messageVisible).isFalse()
+
+            val errorMessage = "face error"
+            kosmos.promptViewModel.ensureFingerprintHasStarted(isDelayed = true)
+            val errorJob = launch {
+                kosmos.promptViewModel.showTemporaryError(
+                    errorMessage,
+                    messageAfterError = kosmos.promptViewModel.getDefaultHelpMessage(),
+                    authenticateAfterError = testCase.isCoex,
+                    failedModality = BiometricModality.Face,
+                )
+            }
+            assertThat(message).isEqualTo(PromptMessage.Error(errorMessage))
+            assertThat(messageVisible).isTrue()
+
+            errorJob.join()
+
+            if (testCase.isCoex) {
+                assertThat(message)
+                    .isEqualTo(PromptMessage.Help(kosmos.promptViewModel.getDefaultHelpMessage()))
+                assertThat(messageVisible).isTrue()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_deferred_afterResumed_noMessageShownDuringImplicitAuth_messageShownOnError() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_DEFERRED,
+        ) {
+            if (!testCase.shouldStartAsImplicitFlow) return@runGenericTest
+
+            kosmos.promptViewModel.resumeAuthentication()
+
+            val message by collectLastValue(kosmos.promptViewModel.message)
+            val messageVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+
+            assertThat(message).isEqualTo(PromptMessage.Empty)
+            assertThat(messageVisible).isFalse()
+
+            val errorMessage = "face error"
+            kosmos.promptViewModel.ensureFingerprintHasStarted(isDelayed = true)
+            val errorJob = launch {
+                kosmos.promptViewModel.showTemporaryError(
+                    errorMessage,
+                    messageAfterError = kosmos.promptViewModel.getDefaultHelpMessage(),
+                    authenticateAfterError = testCase.isCoex,
+                    failedModality = BiometricModality.Face,
+                )
+            }
+            assertThat(message).isEqualTo(PromptMessage.Error(errorMessage))
+            assertThat(messageVisible).isTrue()
+
+            errorJob.join()
+
+            if (testCase.isCoex) {
+                assertThat(message)
+                    .isEqualTo(PromptMessage.Help(kosmos.promptViewModel.getDefaultHelpMessage()))
+                assertThat(messageVisible).isTrue()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_immediate_hidesButtonsOnPause() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+            allowCredentialFallback = true,
+        ) {
+            // Hides try again if was showing error
+            if (testCase.isFaceOnly) {
+                val errorJob = launch {
+                    kosmos.promptViewModel.showTemporaryError(
+                        "error",
+                        messageAfterError = "",
+                        authenticateAfterError = false,
+                        failedModality = BiometricModality.Face,
+                    )
+                }
+                assertButtonsVisible(credential = true, tryAgain = true)
+                kosmos.promptViewModel.pauseAuthentication()
+                assertButtonsVisible()
+                errorJob.cancel()
+            }
+
+            // Hides cancel/confirm if was pending confirmation
+            if (testCase.expectConfirmation(atLeastOneFailure = false)) {
+                kosmos.promptViewModel.resumeAuthentication()
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, 0)
+                assertButtonsVisible(cancel = true, confirm = true)
+                kosmos.promptViewModel.pauseAuthentication()
+                assertButtonsVisible()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_immediateUnlessOccluded_whenFits_hidesButtonsOnPause() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE_UNLESS_OCCLUDED,
+            allowCredentialFallback = true,
+        ) {
+            // Hides try again if was showing error
+            if (testCase.isFaceOnly) {
+                val errorJob = launch {
+                    kosmos.promptViewModel.showTemporaryError(
+                        "error",
+                        messageAfterError = "",
+                        authenticateAfterError = false,
+                        failedModality = BiometricModality.Face,
+                    )
+                }
+                assertButtonsVisible(credential = true, tryAgain = true)
+                kosmos.promptViewModel.pauseAuthentication()
+                assertButtonsVisible()
+                errorJob.cancel()
+            }
+
+            // Hides cancel/confirm if was pending confirmation
+            if (testCase.expectConfirmation(atLeastOneFailure = false)) {
+                kosmos.promptViewModel.resumeAuthentication()
+                kosmos.promptViewModel.showAuthenticated(testCase.authenticatedModality, 0)
+                assertButtonsVisible(cancel = true, confirm = true)
+                kosmos.promptViewModel.pauseAuthentication()
+                assertButtonsVisible()
+            }
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_explicitAuth_pendingConfirm_pauseAndResume_rerequiresAuth() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+            allowCredentialFallback = true,
+        ) {
+            if (!testCase.confirmationRequested || !testCase.authenticatedByFace) {
+                return@runGenericTest
+            }
+
+            val authenticating by collectLastValue(kosmos.promptViewModel.isAuthenticating)
+            val authenticated by collectLastValue(kosmos.promptViewModel.isAuthenticated)
+
+            kosmos.promptViewModel.showAuthenticated(BiometricModality.Face, 0)
+            assertThat(authenticated?.isAuthenticated).isTrue()
+            assertButtonsVisible(cancel = true, confirm = true)
+
+            kosmos.promptViewModel.pauseAuthentication()
+            assertThat(authenticating).isFalse()
+            assertThat(authenticated?.isAuthenticated).isFalse()
+            assertButtonsVisible()
+
+            kosmos.promptViewModel.resumeAuthentication()
+            assertThat(authenticating).isTrue()
+            assertThat(authenticated?.isAuthenticated).isFalse()
+            assertButtonsVisible(credential = true)
+        }
+
+    @EnableFlags(android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API)
+    @Test
+    fun embeddedPrompt_faceOnly_implicitAuth_afterFaceError_pendingConfirm_pauseAndResume() =
+        runGenericTest(
+            isEmbeddedMode = true,
+            embeddedPromptStartMode = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+            allowCredentialFallback = true,
+        ) {
+            if (!testCase.isFaceOnly || testCase.confirmationRequested) {
+                return@runGenericTest
+            }
+
+            val authenticating by collectLastValue(kosmos.promptViewModel.isAuthenticating)
+            val authenticated by collectLastValue(kosmos.promptViewModel.isAuthenticated)
+
+            val errorJob = launch {
+                kosmos.promptViewModel.showTemporaryError(
+                    "error",
+                    messageAfterError = "",
+                    authenticateAfterError = false,
+                    failedModality = BiometricModality.Face,
+                )
+            }
+            assertButtonsVisible(credential = true, tryAgain = true)
+
+            kosmos.promptViewModel.showAuthenticated(BiometricModality.Face, 0)
+            assertThat(authenticated?.isAuthenticated).isTrue()
+            assertThat(authenticated?.needsUserConfirmation).isTrue()
+            assertButtonsVisible(cancel = true, confirm = true)
+
+            kosmos.promptViewModel.pauseAuthentication()
+            assertThat(authenticating).isFalse()
+            assertThat(authenticated?.isAuthenticated).isFalse()
+            assertButtonsVisible()
+
+            kosmos.promptViewModel.resumeAuthentication()
+            assertThat(authenticating).isTrue()
+            assertThat(authenticated?.isAuthenticated).isFalse()
+            assertButtonsVisible(credential = true)
+
+            errorJob.cancel()
+        }
+
+    @Test
+    fun opPackageName_reflectsRequesterPackage() =
+        runGenericTest(packageName = "com.test.requester") {
+            assertThat(kosmos.promptViewModel.opPackageName.value).isEqualTo("com.test.requester")
+        }
+
+    @Test
+    fun getDefaultHelpMessage_fingerprint_reflectsPurpose() {
+        if (!testCase.isFingerprintOnly) return
+        runGenericTest(
+            authenticationPurpose =
+                android.hardware.biometrics.BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT
+        ) {
+            val msg = kosmos.promptViewModel.getDefaultHelpMessage()
+            assertThat(msg)
+                .isEqualTo(context.getString(R.string.fingerprint_dialog_touch_sensor_payment))
+        }
+    }
+
+    @Test
+    fun getDefaultHelpMessage_faceOnly_returnsEmpty() {
+        if (!testCase.isFaceOnly) return
+        runGenericTest {
+            val msg = kosmos.promptViewModel.getDefaultHelpMessage()
+            assertThat(msg).isEmpty()
+        }
+    }
+
+    @Test
+    fun setIsAuthenticationDelayed_updatesStateAndClearsMessage() = runGenericTest {
+        val isAuthenticating by collectLastValue(kosmos.promptViewModel.isAuthenticating)
+        val isDelayed by collectLastValue(kosmos.promptViewModel.isAuthenticationDelayed)
+        val message by collectLastValue(kosmos.promptViewModel.message)
+
+        kosmos.promptViewModel.showAuthenticating("test msg")
+        assertThat(isAuthenticating).isTrue()
+
+        kosmos.promptViewModel.setIsAuthenticationDelayed(true)
+        assertThat(isDelayed).isTrue()
+        assertThat(isAuthenticating).isFalse()
+        assertThat(message).isEqualTo(PromptMessage.Empty)
+
+        kosmos.promptViewModel.resumeAuthentication("custom resume")
+        assertThat(isDelayed).isFalse()
+        assertThat(isAuthenticating).isTrue()
+        assertThat(message?.message).isEqualTo("custom resume")
+    }
+
+    @Test
+    fun isIndicatorMessageVisible_falseWhenFallbackShowing() = runGenericTest {
+        val isIndicatorVisible by collectLastValue(kosmos.promptViewModel.isIndicatorMessageVisible)
+        kosmos.promptViewModel.showAuthenticating("visible help")
+        kosmos.promptViewModel.onSwitchToFallback()
+        assertThat(isIndicatorVisible).isFalse()
+    }
+
     /** Asserts that the selected buttons are visible now. */
     private suspend fun TestScope.assertButtonsVisible(
         tryAgain: Boolean = false,
@@ -1820,6 +2435,7 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
     private fun runGenericTest(
         doNotStart: Boolean = false,
         allowCredentialFallback: Boolean = false,
+        title: String? = "t",
         subtitle: String? = "s",
         description: String? = null,
         contentView: PromptContentView? = null,
@@ -1829,8 +2445,17 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
         packageName: String = OP_PACKAGE_NAME_WITH_APP_LOGO,
         userId: Int = USER_ID,
         fallbackOptions: List<FallbackOption> = emptyList(),
+        isEmbeddedMode: Boolean = false,
+        embeddedPromptStartMode: Int = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+        authenticationPurpose: Int = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN,
+        isDesktop: Boolean = false,
+        isLandscape: Boolean = false,
         block: suspend TestScope.() -> Unit,
     ) {
+        if (isDesktop) {
+            whenever(kosmos.packageManager.hasSystemFeature(PackageManager.FEATURE_PC))
+                .thenReturn(true)
+        }
         val topActivity = ComponentName(packageName, "test app")
         runningTaskInfo.topActivity = topActivity
         whenever(kosmos.activityTaskManager.getTasks(1)).thenReturn(listOf(runningTaskInfo))
@@ -1841,6 +2466,7 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
             allowCredentialFallback = allowCredentialFallback,
             fingerprint = testCase.fingerprint,
             face = testCase.face,
+            titleFromApp = title,
             subtitleFromApp = subtitle,
             descriptionFromApp = description,
             contentViewFromApp = contentView,
@@ -1850,6 +2476,10 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
             packageName = packageName,
             userId = userId,
             fallbackOptions = fallbackOptions,
+            isEmbeddedMode = isEmbeddedMode,
+            embeddedPromptStartMode = embeddedPromptStartMode,
+            authenticationPurposeFromApp = authenticationPurpose,
+            isLandscape = isLandscape,
         )
 
         kosmos.biometricStatusRepository.setFingerprintAcquiredStatus(
@@ -1862,7 +2492,8 @@ internal class PromptViewModelTest(private val testCase: TestCase) : SysuiTestCa
         // put the view model in the initial authenticating state, unless explicitly skipped
         val startMode =
             when {
-                doNotStart -> null
+                doNotStart ||
+                    embeddedPromptStartMode == EmbeddedBiometricPrompt.START_MODE_DEFERRED -> null
                 testCase.isCoex -> FingerprintStartMode.Delayed
                 else -> FingerprintStartMode.Normal
             }
@@ -2034,7 +2665,7 @@ internal data class TestCase(
         when {
             isCoex && authenticatedModality == BiometricModality.Face ->
                 atLeastOneFailure || confirmationRequested
-            isFaceOnly -> confirmationRequested
+            isFaceOnly -> atLeastOneFailure || confirmationRequested
             else -> false
         }
 
@@ -2069,6 +2700,7 @@ private fun PromptSelectorInteractor.initializePrompt(
     face: FaceSensorPropertiesInternal? = null,
     requireConfirmation: Boolean = false,
     allowCredentialFallback: Boolean = false,
+    titleFromApp: String? = "t",
     subtitleFromApp: String? = "s",
     descriptionFromApp: String? = null,
     contentViewFromApp: PromptContentView? = null,
@@ -2078,20 +2710,27 @@ private fun PromptSelectorInteractor.initializePrompt(
     packageName: String = OP_PACKAGE_NAME_WITH_APP_LOGO,
     userId: Int = USER_ID,
     fallbackOptions: List<FallbackOption> = emptyList(),
+    isEmbeddedMode: Boolean = false,
+    embeddedPromptStartMode: Int = EmbeddedBiometricPrompt.START_MODE_IMMEDIATE,
+    authenticationPurposeFromApp: Int = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN,
+    isLandscape: Boolean = false,
 ) {
     val info =
         PromptInfo().apply {
             logoDescription = logoDescriptionFromApp
-            title = "t"
+            title = titleFromApp
             subtitle = subtitleFromApp
             description = descriptionFromApp
             contentView = contentViewFromApp
             authenticators = listOf(face, fingerprint).extractAuthenticatorTypes()
             isDeviceCredentialAllowed = allowCredentialFallback
             isConfirmationRequested = requireConfirmation
+            authenticationPurpose = authenticationPurposeFromApp
             for (option in fallbackOptions) {
                 addFallbackOption(option)
             }
+            setIsEmbeddedPrompt(isEmbeddedMode)
+            setEmbeddedPromptStartMode(embeddedPromptStartMode)
         }
     if (logoBitmapFromApp != null) {
         info.setLogo(logoResFromApp, logoBitmapFromApp)
@@ -2108,7 +2747,7 @@ private fun PromptSelectorInteractor.initializePrompt(
         CHALLENGE,
         packageName,
         onSwitchToCredential = false,
-        isLandscape = false,
+        isLandscape = isLandscape,
     )
 }
 

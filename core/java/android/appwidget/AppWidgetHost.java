@@ -20,6 +20,7 @@ import static android.appwidget.flags.Flags.FLAG_ENGAGEMENT_METRICS;
 import static android.appwidget.flags.Flags.engagementMetrics;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Activity;
@@ -65,10 +66,9 @@ public class AppWidgetHost {
     static final int HANDLE_UPDATE = 1;
     static final int HANDLE_PROVIDER_CHANGED = 2;
     static final int HANDLE_PROVIDERS_CHANGED = 3;
-    @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
-    static final int HANDLE_VIEW_DATA_CHANGED = 4;
-    static final int HANDLE_APP_WIDGET_REMOVED = 5;
-    static final int HANDLE_VIEW_UPDATE_DEFERRED = 6;
+    static final int HANDLE_APP_WIDGET_REMOVED = 4;
+    static final int HANDLE_VIEW_UPDATE_DEFERRED = 5;
+    static final int HANDLE_OPTIONS_CHANGED = 6;
 
     @UnsupportedAppUsage
     static IAppWidgetService sService;
@@ -159,22 +159,21 @@ public class AppWidgetHost {
             handler.obtainMessage(HANDLE_PROVIDERS_CHANGED).sendToTarget();
         }
 
-        public void viewDataChanged(int appWidgetId, int viewId) {
-            Handler handler = mWeakHandler.get();
-            if (handler == null) {
-                return;
-            }
-            Message msg = handler.obtainMessage(HANDLE_VIEW_DATA_CHANGED,
-                    appWidgetId, viewId);
-            msg.sendToTarget();
-        }
-
         public void updateAppWidgetDeferred(int appWidgetId) {
             Handler handler = mWeakHandler.get();
             if (handler == null) {
                 return;
             }
             Message msg = handler.obtainMessage(HANDLE_VIEW_UPDATE_DEFERRED, appWidgetId, 0, null);
+            msg.sendToTarget();
+        }
+
+        public void appWidgetOptionsChanged(int appWidgetId, Bundle options) {
+            Handler handler = mWeakHandler.get();
+            if (handler == null) {
+                return;
+            }
+            Message msg = handler.obtainMessage(HANDLE_OPTIONS_CHANGED, appWidgetId, 0, options);
             msg.sendToTarget();
         }
 
@@ -190,30 +189,13 @@ public class AppWidgetHost {
 
         public void handleMessage(Message msg) {
             switch (msg.what) {
-                case HANDLE_UPDATE: {
-                    updateAppWidgetView(msg.arg1, (RemoteViews)msg.obj);
-                    break;
-                }
-                case HANDLE_APP_WIDGET_REMOVED: {
-                    dispatchOnAppWidgetRemoved(msg.arg1);
-                    break;
-                }
-                case HANDLE_PROVIDER_CHANGED: {
-                    onProviderChanged(msg.arg1, (AppWidgetProviderInfo)msg.obj);
-                    break;
-                }
-                case HANDLE_PROVIDERS_CHANGED: {
-                    onProvidersChanged();
-                    break;
-                }
-                case HANDLE_VIEW_DATA_CHANGED: {
-                    viewDataChanged(msg.arg1, msg.arg2);
-                    break;
-                }
-                case HANDLE_VIEW_UPDATE_DEFERRED: {
-                    updateAppWidgetDeferred(msg.arg1);
-                    break;
-                }
+                case HANDLE_UPDATE -> updateAppWidgetView(msg.arg1, (RemoteViews) msg.obj);
+                case HANDLE_APP_WIDGET_REMOVED -> dispatchOnAppWidgetRemoved(msg.arg1);
+                case HANDLE_PROVIDER_CHANGED ->
+                        onProviderChanged(msg.arg1, (AppWidgetProviderInfo) msg.obj);
+                case HANDLE_PROVIDERS_CHANGED -> onProvidersChanged();
+                case HANDLE_VIEW_UPDATE_DEFERRED -> updateAppWidgetDeferred(msg.arg1);
+                case HANDLE_OPTIONS_CHANGED -> updateAppWidgetOptions(msg.arg1, (Bundle) msg.obj);
             }
         }
     }
@@ -231,17 +213,13 @@ public class AppWidgetHost {
         return tempListener;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public AppWidgetHost(Context context, int hostId, InteractionHandler handler, Looper looper) {
         this(context, hostId, handler, looper, sServiceFactory);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public AppWidgetHost(Context context, int hostId, InteractionHandler handler, Looper looper,
             Function<Context, IAppWidgetService> serviceFactory) {
         mContextOpPackageName = context.getOpPackageName();
@@ -287,9 +265,6 @@ public class AppWidgetHost {
                     break;
                 case PendingHostUpdate.TYPE_PROVIDER_CHANGED:
                     onProviderChanged(update.appWidgetId, update.widgetInfo);
-                    break;
-                case PendingHostUpdate.TYPE_VIEW_DATA_CHANGED:
-                    viewDataChanged(update.appWidgetId, update.viewId);
                     break;
                 case PendingHostUpdate.TYPE_APP_WIDGET_REMOVED:
                     dispatchOnAppWidgetRemoved(update.appWidgetId);
@@ -340,9 +315,8 @@ public class AppWidgetHost {
      * @throws android.content.ActivityNotFoundException If configuration activity is not found.
      *
      * @see #startAppWidgetConfigureActivityForResult
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public final IntentSender getIntentSenderForConfigureActivity(int appWidgetId,
             int intentFlags)  {
@@ -399,9 +373,8 @@ public class AppWidgetHost {
 
     /**
      * Set the visibiity of all widgets associated with this host to hidden
-     *
-     * @hide
      */
+    @Hide
     public void setAppWidgetHidden() {
         if (mService == null) {
             return;
@@ -416,9 +389,8 @@ public class AppWidgetHost {
 
     /**
      * Set the host's interaction handler.
-     *
-     * @hide
      */
+    @Hide
     public void setInteractionHandler(InteractionHandler interactionHandler) {
         mInteractionHandler = interactionHandler;
     }
@@ -536,25 +508,22 @@ public class AppWidgetHost {
     /**
      * This interface specifies the actions to be performed on the app widget based on the calls
      * from the service
-     *
-     * @hide
      */
+    @Hide
     public interface AppWidgetHostListener {
 
         /**
          * This function is called when the service want to reset the app widget provider info
          * @param appWidget The new app widget provider info
-         *
-         * @hide
          */
+        @Hide
         void onUpdateProviderInfo(@Nullable AppWidgetProviderInfo appWidget);
 
         /**
          * This function is called when the {@code RemoteViews} of the app widget is updated
          * @param views The new {@code RemoteViews} to be set for the app widget
-         *
-         * @hide
          */
+        @Hide
         void updateAppWidget(@Nullable RemoteViews views);
 
         /**
@@ -562,9 +531,8 @@ public class AppWidgetHost {
          * implementation is to update the widget directly.
          * @param packageName The package name used for uid verification on the service side
          * @param appWidgetId The widget id of the listener
-         *
-         * @hide
          */
+        @Hide
         default void updateAppWidgetDeferred(String packageName, int appWidgetId) {
             RemoteViews latestViews = null;
             try {
@@ -577,23 +545,18 @@ public class AppWidgetHost {
         }
 
         /**
-         * This function is called when the view ID is changed for the app widget
-         * @param viewId The new view ID to be be set for the widget
-         *
-         * @hide
-         */
-        void onViewDataChanged(int viewId);
-
-        /**
          * This function returns the current set of widget event data being tracked by this widget.
-         *
-         * @hide
          */
+        @Hide
         @FlaggedApi(FLAG_ENGAGEMENT_METRICS)
         @Nullable
         default AppWidgetEvent collectWidgetEvent() {
             return null;
         }
+
+        /** Called when a provider updates its widget options */
+        @Hide
+        default void onUpdateAppWidgetOptions(@Nullable Bundle options) { }
     }
 
     void dispatchOnAppWidgetRemoved(int appWidgetId) {
@@ -622,8 +585,8 @@ public class AppWidgetHost {
      * The AppWidgetHost retains a pointer to the newly-created listener.
      * @param appWidgetId The ID of the app widget for which to add the listener
      * @param listener The listener interface that deals with actions towards the widget view
-     * @hide
      */
+    @Hide
     public void setListener(int appWidgetId, @NonNull AppWidgetHostListener listener) {
         synchronized (mListeners) {
             mListeners.put(appWidgetId, listener);
@@ -642,9 +605,8 @@ public class AppWidgetHost {
     /**
      * Delete the listener for the given widget
      * @param appWidgetId The ID of the app widget for which the listener is to be deleted
-
-     * @hide
      */
+    @Hide
     public void removeListener(int appWidgetId) {
         reportEventForWidget(appWidgetId);
         synchronized (mListeners) {
@@ -659,13 +621,6 @@ public class AppWidgetHost {
         }
     }
 
-    void viewDataChanged(int appWidgetId, int viewId) {
-        AppWidgetHostListener v = getListener(appWidgetId);
-        if (v != null) {
-            v.onViewDataChanged(viewId);
-        }
-    }
-
     private void updateAppWidgetDeferred(int appWidgetId) {
         AppWidgetHostListener v = getListener(appWidgetId);
         if (v == null) {
@@ -673,6 +628,13 @@ public class AppWidgetHost {
             return;
         }
         v.updateAppWidgetDeferred(mContextOpPackageName, appWidgetId);
+    }
+
+    private void updateAppWidgetOptions(int appWidgetId, Bundle options) {
+        AppWidgetHostListener v = getListener(appWidgetId);
+        if (v != null) {
+            v.onUpdateAppWidgetOptions(options);
+        }
     }
 
     /**
@@ -687,9 +649,8 @@ public class AppWidgetHost {
 
     /**
      * Report any pending widget event data to the AppWidgetService.
-     *
-     * @hide
      */
+    @Hide
     public void reportAllWidgetEvents() {
         if (mService == null || !engagementMetrics()) {
             return;
@@ -723,9 +684,8 @@ public class AppWidgetHost {
 
     /**
      * Report a pending widget event to the AppWidgetService.
-     *
-     * @hide
      */
+    @Hide
     public void reportEventForWidget(int appWidgetId) {
         if (mService == null || !engagementMetrics()) {
             return;

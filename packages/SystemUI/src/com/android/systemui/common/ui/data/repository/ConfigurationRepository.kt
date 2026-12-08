@@ -68,7 +68,7 @@ class ConfigurationRepositoryImpl
 constructor(
     @Assisted private val configurationController: ConfigurationController,
     @Assisted private val context: Context,
-    @Application private val scope: CoroutineScope,
+    @Assisted private val scope: CoroutineScope,
     private val displayUtils: DisplayUtilsWrapper,
 ) : ConfigurationRepository {
     private val displayInfo = MutableStateFlow(DisplayInfo())
@@ -82,6 +82,10 @@ constructor(
 
                 override fun onThemeChanged() {
                     sendUpdate("ConfigurationRepository#onThemeChanged")
+                }
+
+                override fun onLocaleListChanged() {
+                    sendUpdate("ConfigurationRepository#onLocaleListChanged")
                 }
 
                 override fun onConfigChanged(newConfig: Configuration) {
@@ -167,6 +171,7 @@ constructor(
         fun create(
             context: Context,
             configurationController: ConfigurationController,
+            scope: CoroutineScope,
         ): ConfigurationRepositoryImpl
     }
 }
@@ -193,8 +198,9 @@ abstract class ConfigurationRepositoryModule {
             context: Context,
             @Main configurationController: ConfigurationController,
             factory: ConfigurationRepositoryImpl.Factory,
+            @Application applicationScope: CoroutineScope,
         ): ConfigurationRepository {
-            return factory.create(context, configurationController)
+            return factory.create(context, configurationController, applicationScope)
         }
     }
 }

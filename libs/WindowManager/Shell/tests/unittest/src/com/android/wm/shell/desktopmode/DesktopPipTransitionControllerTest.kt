@@ -19,9 +19,9 @@ package com.android.wm.shell.desktopmode
 import android.app.ActivityTaskManager
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+import android.graphics.Rect
 import android.os.Binder
-import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.FlagsParameterization
+import android.testing.AndroidTestingRunner
 import android.view.Display
 import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
@@ -29,8 +29,6 @@ import android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_R
 import android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_REORDER
 import androidx.compose.ui.input.key.type
 import androidx.test.filters.SmallTest
-import com.android.window.flags.Flags
-
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.DisplayController
@@ -39,6 +37,7 @@ import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterRe
 import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFreeformTask
 import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFullscreenTask
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
@@ -50,7 +49,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
-import android.testing.AndroidTestingRunner
 
 /**
  * Tests for [DesktopPipTransitionController].
@@ -66,6 +64,7 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
     private val mockDesktopRepository = mock<DesktopRepository>()
     private val mockPipDesktopState = mock<PipDesktopState>()
     private val mockDisplayController = mock<DisplayController>()
+    private val mockDeskExitPolicy = mock<DeskExitPolicy>()
 
     private lateinit var controller: DesktopPipTransitionController
 
@@ -102,6 +101,7 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
                 mockDesktopUserRepositories,
                 mockPipDesktopState,
                 mockDisplayController,
+                mockDeskExitPolicy,
             )
     }
 
@@ -155,7 +155,6 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
                 bounds = anyOrNull(),
                 transitionHandler = anyOrNull(),
                 enterReason = any(),
-                captionInsets = any(),
             )
     }
 
@@ -179,7 +178,6 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
                 displayId = eq(newDisplay),
                 bounds = anyOrNull(),
                 enterReason = eq(EnterReason.EXIT_PIP),
-                captionInsets = any(),
             )
     }
 
@@ -236,7 +234,12 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
         controller.maybeReparentTaskToDesk(wct, taskInfo, isMultiActivityPip = false)
 
         verify(mockDesktopTasksController, never())
-            .addMoveToDeskTaskChanges(wct = any(), task = any(), deskId = any())
+            .addMoveToDeskTaskChanges(
+                wct = any(),
+                task = any(),
+                deskId = any(),
+                minimized = any(),
+            )
     }
 
     @Test
@@ -273,7 +276,7 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
         controller.maybeReparentTaskToDesk(wct, taskInfo, isMultiActivityPip = false)
 
         verify(mockDesktopTasksController, never())
-            .addMoveToDeskTaskChanges(wct = any(), task = any(), deskId = any())
+            .addMoveToDeskTaskChanges(wct = any(), task = any(), deskId = any(), minimized = any())
     }
 
     @Test
@@ -302,6 +305,7 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
                 deskId = DESK_ID,
                 wct = wct,
                 newTask = taskInfo,
+                pendingTaskBounds = null,
                 userId = mockDesktopRepository.userId,
                 displayId = DISPLAY_ID,
                 enterReason = EnterReason.EXIT_PIP,
@@ -310,6 +314,30 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
             .addMoveToDeskTaskChanges(wct = wct, task = taskInfo, deskId = DESK_ID)
         assertThat(wct.hierarchyOps).hasSize(1)
         wct.assertReorderAt(index = 0, taskInfo.token, toTop = true)
+    }
+
+    @Test
+    fun maybeReparentTaskToDesk_noDeskActive_passesCalculatedBoundsToAddDeskActivationChanges() {
+        val wct = WindowContainerTransaction()
+        val taskBounds = Rect(100, 100, 500, 500)
+        whenever(mockDesktopRepository.getActiveDeskId(any())).thenReturn(null)
+        whenever(mockPipDesktopState.isDisplayDesktopFirst(any())).thenReturn(true)
+        whenever(mockDesktopRepository.getDefaultDeskId(any())).thenReturn(DESK_ID)
+        whenever(mockDesktopTasksController.addMoveToDeskTaskChanges(any(), any(), any(), any()))
+            .thenReturn(taskBounds)
+
+        controller.maybeReparentTaskToDesk(wct, taskInfo, isMultiActivityPip = false)
+
+        verify(mockDesktopTasksController)
+            .addDeskActivationChanges(
+                deskId = DESK_ID,
+                wct = wct,
+                newTask = taskInfo,
+                pendingTaskBounds = taskBounds,
+                userId = mockDesktopRepository.userId,
+                displayId = DISPLAY_ID,
+                enterReason = EnterReason.EXIT_PIP,
+            )
     }
 
     @Test
@@ -363,6 +391,41 @@ class DesktopPipTransitionControllerTest : ShellTestCase() {
             }
 
         assertThat(hasRemoveTaskOp).isFalse()
+    }
+
+    @Test
+    fun updateRemoveWctForDesktop_taskNotFound_noOp() {
+        val unknownTask = createFreeformTask()
+        whenever(mockShellTaskOrganizer.getRunningTaskInfo(unknownTask.taskId)).thenReturn(null)
+
+        controller.updateRemoveWctForDesktop(wct = wct, pipTaskId = unknownTask.taskId)
+
+        verify(mockDesktopTasksController, never())
+            .addMoveToDeskTaskChanges(any(), any(), any(), any())
+    }
+
+    @Test
+    fun updateRemoveWctForDesktop_invalidDeskId_noOp() {
+        whenever(mockDesktopRepository.getActiveDeskId(DISPLAY_ID)).thenReturn(null)
+        whenever(mockPipDesktopState.isDisplayDesktopFirst(DISPLAY_ID)).thenReturn(false)
+
+        controller.updateRemoveWctForDesktop(wct = wct, pipTaskId = taskInfo.taskId)
+
+        verify(mockDesktopTasksController, never())
+            .addMoveToDeskTaskChanges(any(), any(), any(), any())
+    }
+
+    @Test
+    fun updateRemoveWctForDesktop_validDesk_movesTaskToDeskMinimized() {
+        controller.updateRemoveWctForDesktop(wct = wct, pipTaskId = taskInfo.taskId)
+
+        verify(mockDesktopTasksController)
+            .addMoveToDeskTaskChanges(
+                wct = wct,
+                task = taskInfo,
+                deskId = DESK_ID,
+                minimized = true,
+            )
     }
 
     private companion object {

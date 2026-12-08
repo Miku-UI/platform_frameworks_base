@@ -42,7 +42,9 @@ class SystemUIIssueRegistry : IssueRegistry() {
                 ExposeFlowFromUiLayerDetector.ISSUE,
                 FlowDetector.SHARED_FLOW_CREATION,
                 IncludeRunWithAnnotationDetector.ISSUE,
+                KosmosFixturePackageDetector.ISSUE,
                 MainThreadCoroutineScopeDetector.ISSUE,
+                FlowLatestDetector.ISSUE,
                 MissingApacheLicenseDetector.ISSUE,
                 NonInjectedMainThreadDetector.ISSUE,
                 NonInjectedServiceDetector.ISSUE,
@@ -53,6 +55,7 @@ class SystemUIIssueRegistry : IssueRegistry() {
                 RegisterContentObserverSyncViaSettingsProxyDetector.SYNC_WARNING,
                 RegisterContentObserverViaContentResolverDetector.CONTENT_RESOLVER_ERROR,
                 RegisterReceiverViaContextDetector.ISSUE,
+                RenderEffectCreateBlurEffectDetector.ISSUE,
                 RunBlockingDetector.ISSUE,
                 RunTestShouldUseKosmosDetector.ISSUE,
                 ShadeDisplayAwareDetector.ISSUE,
@@ -64,6 +67,7 @@ class SystemUIIssueRegistry : IssueRegistry() {
                 TestFunctionNameViolationDetector.ISSUE,
                 UseNoMetricInFunctionalDetector.ISSUE_BEFORE,
                 UseNoMetricInFunctionalDetector.ISSUE_AFTER,
+                UserHandleCurrentDetector.ISSUE,
                 ViewModelCoroutineScopeBanDetector.ISSUE,
             )
 

@@ -529,7 +529,7 @@ public class ZoomButtonsController implements View.OnTouchListener {
     }
 
     /**
-     * @hide The ZoomButtonsController implements the OnTouchListener, but this
+     * The ZoomButtonsController implements the OnTouchListener, but this
      *       does not need to be shown in its public API.
      */
     public boolean onTouch(View v, MotionEvent event) {

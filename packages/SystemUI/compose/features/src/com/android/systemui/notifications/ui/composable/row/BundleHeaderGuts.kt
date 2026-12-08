@@ -42,6 +42,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
@@ -86,7 +87,7 @@ private fun TopRow(viewModel: BundleHeaderGutsViewModel, modifier: Modifier = Mo
     ) {
         BundleIcon(viewModel.bundleIcon, large = true, modifier = Modifier.padding(end = 16.dp))
         Text(
-            text = stringResource(viewModel.titleText),
+            text = viewModel.titleText.getComposableText(),
             style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.primary,
             overflow = TextOverflow.Ellipsis,
@@ -120,9 +121,10 @@ private fun ContentRow(viewModel: BundleHeaderGutsViewModel, modifier: Modifier 
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(size = 20.dp),
                 )
+                .clip(RoundedCornerShape(size = 20.dp))
+                .clickable { viewModel.switchState = !viewModel.switchState }
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .minimumInteractiveComponentSize()
-                .clickable { viewModel.switchState = !viewModel.switchState }
                 .semantics(mergeDescendants = true) {
                     role = Role.Switch
                     toggleableState =
@@ -185,8 +187,7 @@ private fun BottomRow(viewModel: BundleHeaderGutsViewModel, modifier: Modifier =
             style = MaterialTheme.typography.titleSmallEmphasized,
             color = MaterialTheme.colorScheme.primary,
             modifier =
-                modifier
-                    .padding(vertical = 13.dp)
+                Modifier.padding(vertical = 13.dp)
                     .clickable(
                         onClick = { viewModel.onDismissClicked() },
                         indication = null,
@@ -201,8 +202,7 @@ private fun BottomRow(viewModel: BundleHeaderGutsViewModel, modifier: Modifier =
             style = MaterialTheme.typography.titleSmallEmphasized,
             color = MaterialTheme.colorScheme.primary,
             modifier =
-                modifier
-                    .padding(vertical = 13.dp)
+                Modifier.padding(vertical = 13.dp)
                     .clickable(
                         onClick = { viewModel.onDoneOrApplyClicked() },
                         indication = null,

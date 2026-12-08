@@ -22,7 +22,6 @@ import static android.content.Intent.EXTRA_BRIGHTNESS_DIALOG_IS_FULL_WIDTH;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static android.view.WindowManagerPolicyConstants.EXTRA_FROM_BRIGHTNESS_KEY;
 
-import static com.android.systemui.shared.Flags.brightnessDialogOnSystemUser;
 import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
 
 import android.content.Intent;
@@ -48,6 +47,7 @@ import androidx.compose.ui.platform.ComposeView;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+import com.android.systemui.brightness.dialog.shared.flag.BrightnessSystemUiDialogFlag;
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel;
 import com.android.systemui.broadcast.BroadcastSender;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -108,8 +108,9 @@ public class BrightnessDialog extends ComponentActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        BrightnessSystemUiDialogFlag.assertInLegacyMode();
         super.onCreate(savedInstanceState);
-        if (brightnessDialogOnSystemUser() && getUserId() != UserHandle.USER_SYSTEM) {
+        if (getUserId() != UserHandle.USER_SYSTEM) {
             requestFinish();
             return;
         }
@@ -156,9 +157,7 @@ public class BrightnessDialog extends ComponentActivity {
 
     private void setWindowAttributes() {
         final Window window = getWindow();
-        if (brightnessDialogOnSystemUser()) {
-            window.addPrivateFlags(WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS);
-        }
+        window.addPrivateFlags(WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS);
 
         if (mIsExpandedAudioTileDetailsEnabled) {
             window.setGravity(Gravity.TOP | Gravity.END);
@@ -296,9 +295,7 @@ public class BrightnessDialog extends ComponentActivity {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
                 || keyCode == KeyEvent.KEYCODE_VOLUME_UP
                 || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
-            if (mCancelTimeoutRunnable != null) {
-                mCancelTimeoutRunnable.run();
-            }
+            cancelTimeout();
             requestFinish();
         }
 
@@ -309,18 +306,25 @@ public class BrightnessDialog extends ComponentActivity {
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (triggeredByBrightnessKey()) {
             final int action = ev.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                // Cancel timeout if active
-                if (mCancelTimeoutRunnable != null) {
-                    mCancelTimeoutRunnable.run();
-                    mCancelTimeoutRunnable = null;
-                }
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                // Schedule timeout when done
-                scheduleTimeout();
-            }
+            maybeCancelTimeoutOrReschedule(
+                    /* cancel= */ action == MotionEvent.ACTION_DOWN,
+                    /* rescheduleIfNotCancelled= */ action == MotionEvent.ACTION_UP
+                            || action == MotionEvent.ACTION_CANCEL);
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (triggeredByBrightnessKey()
+                && (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
+                        || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            final int action = event.getAction();
+            maybeCancelTimeoutOrReschedule(
+                    /* cancel= */ action == KeyEvent.ACTION_DOWN,
+                    /* rescheduleIfNotCancelled= */ action == KeyEvent.ACTION_UP);
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     protected void requestFinish() {
@@ -331,10 +335,27 @@ public class BrightnessDialog extends ComponentActivity {
         return getIntent().getBooleanExtra(EXTRA_FROM_BRIGHTNESS_KEY, false);
     }
 
-    private void scheduleTimeout() {
+    /**
+     * Cancels the dialog timeout if {@code cancel} is true. When it's false, reschedules it if
+     * {@code rescheduleIfNotCancelled} is true.
+     */
+    private void maybeCancelTimeoutOrReschedule(boolean cancel, boolean rescheduleIfNotCancelled) {
+        if (cancel) {
+            cancelTimeout();
+        } else if (rescheduleIfNotCancelled) {
+            scheduleTimeout();
+        }
+    }
+
+    private void cancelTimeout() {
         if (mCancelTimeoutRunnable != null) {
             mCancelTimeoutRunnable.run();
+            mCancelTimeoutRunnable = null;
         }
+    }
+
+    private void scheduleTimeout() {
+        cancelTimeout();
         final int timeout = mAccessibilityMgr.getRecommendedTimeoutMillis(DIALOG_TIMEOUT_MILLIS,
                 AccessibilityManager.FLAG_CONTENT_CONTROLS);
         mCancelTimeoutRunnable = mMainExecutor.executeDelayed(this::requestFinish, timeout);

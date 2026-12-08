@@ -29,9 +29,11 @@ import static android.os.UserHandle.PER_USER_RANGE;
 
 import android.annotation.BytesLong;
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SuppressLint;
@@ -78,6 +80,9 @@ import android.os.UserHandle;
 import android.provider.DeviceConfig;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.ravenwood.annotation.RavenwoodKeep;
+import android.ravenwood.annotation.RavenwoodKeepPartialClass;
+import android.ravenwood.annotation.RavenwoodKeepStaticInitializer;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -137,31 +142,41 @@ import java.util.regex.Pattern;
  * expected output.
  */
 @SystemService(Context.STORAGE_SERVICE)
+@RavenwoodKeepPartialClass
+@RavenwoodKeepStaticInitializer
 public class StorageManager {
     private static final String TAG = "StorageManager";
     private static final boolean LOCAL_LOGV = Log.isLoggable(TAG, Log.VERBOSE);
 
-    /** @hide */
+    @Hide
     public static final String PROP_PRIMARY_PHYSICAL = "ro.vold.primary_physical";
-    /** @hide */
+
+    @Hide
     public static final String PROP_HAS_ADOPTABLE = "vold.has_adoptable";
-    /** @hide */
+
+    @Hide
     public static final String PROP_HAS_RESERVED = "vold.has_reserved";
-    /** @hide */
+
+    @Hide
     public static final String PROP_ADOPTABLE = "persist.sys.adoptable";
-    /** @hide */
+
+    @Hide
     public static final String PROP_SDCARDFS = "persist.sys.sdcardfs";
-    /** @hide */
+
+    @Hide
     public static final String PROP_VIRTUAL_DISK = "persist.sys.virtual_disk";
-    /** @hide */
+
+    @Hide
     public static final String PROP_FORCED_SCOPED_STORAGE_WHITELIST =
             "forced_scoped_storage_whitelist";
 
-    /** @hide */
+    @Hide
     public static final String UUID_PRIVATE_INTERNAL = null;
-    /** @hide */
+
+    @Hide
     public static final String UUID_PRIMARY_PHYSICAL = "primary_physical";
-    /** @hide */
+
+    @Hide
     public static final String UUID_SYSTEM = "system";
 
     // NOTE: See comments around #convert for more details.
@@ -185,11 +200,11 @@ public class StorageManager {
     public static final UUID UUID_DEFAULT = UUID
             .fromString("41217664-9172-527a-b3d5-edabb50a7d69");
 
-    /** @hide */
+    @Hide
     public static final UUID UUID_PRIMARY_PHYSICAL_ = UUID
             .fromString("0f95a519-dae7-5abf-9519-fbd6209e05fd");
 
-    /** @hide */
+    @Hide
     public static final UUID UUID_SYSTEM_ = UUID
             .fromString("5d258386-e60d-59e3-826d-0089cdd42cc0");
 
@@ -248,27 +263,34 @@ public class StorageManager {
      */
     public static final String EXTRA_REQUESTED_BYTES = "android.os.storage.extra.REQUESTED_BYTES";
 
-    /** @hide */
+    @Hide
     public static final int DEBUG_ADOPTABLE_FORCE_ON = 1 << 0;
-    /** @hide */
+
+    @Hide
     public static final int DEBUG_ADOPTABLE_FORCE_OFF = 1 << 1;
-    /** @hide */
+
+    @Hide
     public static final int DEBUG_SDCARDFS_FORCE_ON = 1 << 2;
-    /** @hide */
+
+    @Hide
     public static final int DEBUG_SDCARDFS_FORCE_OFF = 1 << 3;
-    /** @hide */
+
+    @Hide
     public static final int DEBUG_VIRTUAL_DISK = 1 << 4;
 
-    /** @hide */
+    @Hide
     public static final int FLAG_STORAGE_DE = IInstalld.FLAG_STORAGE_DE;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_STORAGE_CE = IInstalld.FLAG_STORAGE_CE;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_STORAGE_EXTERNAL = IInstalld.FLAG_STORAGE_EXTERNAL;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_STORAGE_SDK = IInstalld.FLAG_STORAGE_SDK;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "FLAG_STORAGE_", value = {
             FLAG_STORAGE_DE,
             FLAG_STORAGE_CE,
@@ -279,21 +301,28 @@ public class StorageManager {
     public @interface StorageFlags {
     }
 
-    /** @hide */
+    @Hide
     public static final int FLAG_FOR_WRITE = 1 << 8;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_REAL_STATE = 1 << 9;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_INCLUDE_INVISIBLE = 1 << 10;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_INCLUDE_RECENT = 1 << 11;
-    /** @hide */
+
+    @Hide
     public static final int FLAG_INCLUDE_SHARED_PROFILE = 1 << 12;
 
-    /** @hide */
+    @Hide
     public static final int FSTRIM_FLAG_DEEP = IVold.FSTRIM_FLAG_DEEP_TRIM;
 
-    /** @hide The volume is not encrypted. */
+    /**
+     * The volume is not encrypted.
+     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int ENCRYPTION_STATE_NONE = 1;
 
@@ -343,7 +372,7 @@ public class StorageManager {
                     .api("getVolumeList").maxEntries(VOLUME_LIST_CACHE_MAX), "getVolumeList",
                     sVolumeListQuery);
 
-    /** @hide */
+    @Hide
     public static void invalidateVolumeListCache() {
         sVolumeListCache.invalidateCache();
     }
@@ -504,7 +533,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public static StorageManager from(Context context) {
@@ -521,8 +550,8 @@ public class StorageManager {
      *               {@link android.content.Context#getSystemService(java.lang.String)} with an
      *               argument
      *               of {@link android.content.Context#STORAGE_SERVICE}.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public StorageManager(Context context, Looper looper) throws ServiceNotFoundException {
         mContext = context;
@@ -538,8 +567,8 @@ public class StorageManager {
      *
      * @param listener A {@link android.os.storage.StorageEventListener StorageEventListener}
      *                 object.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void registerListener(StorageEventListener listener) {
         synchronized (mDelegates) {
@@ -559,8 +588,8 @@ public class StorageManager {
      *
      * @param listener A {@link android.os.storage.StorageEventListener StorageEventListener}
      *                 object.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void unregisterListener(StorageEventListener listener) {
         synchronized (mDelegates) {
@@ -650,9 +679,8 @@ public class StorageManager {
 
     /**
      * Enables USB Mass Storage (UMS) on the device.
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void enableUsbMassStorage() {
@@ -660,9 +688,8 @@ public class StorageManager {
 
     /**
      * Disables USB Mass Storage (UMS) on the device.
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void disableUsbMassStorage() {
@@ -672,8 +699,8 @@ public class StorageManager {
      * Query if a USB Mass Storage (UMS) host is connected.
      *
      * @return true if UMS host is connected.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public boolean isUsbMassStorageConnected() {
@@ -684,8 +711,8 @@ public class StorageManager {
      * Query if a USB Mass Storage (UMS) is enabled on the device.
      *
      * @return true if UMS host is enabled.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public boolean isUsbMassStorageEnabled() {
@@ -835,7 +862,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @NonNull List<DiskInfo> getDisks() {
         try {
@@ -845,7 +872,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable DiskInfo findDiskById(String id) {
         Preconditions.checkNotNull(id);
@@ -858,7 +885,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public @Nullable VolumeInfo findVolumeById(String id) {
         Preconditions.checkNotNull(id);
@@ -871,7 +898,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable VolumeInfo findVolumeByUuid(String fsUuid) {
         Preconditions.checkNotNull(fsUuid);
@@ -884,7 +911,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     public @Nullable VolumeRecord findRecordByUuid(String fsUuid) {
         Preconditions.checkNotNull(fsUuid);
         // TODO; go directly to service to make this faster
@@ -896,7 +923,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     public @Nullable VolumeInfo findPrivateForEmulated(VolumeInfo emulatedVol) {
         if (emulatedVol != null) {
             String id = emulatedVol.getId();
@@ -910,7 +937,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable VolumeInfo findEmulatedForPrivate(VolumeInfo privateVol) {
         if (privateVol != null) {
@@ -921,7 +948,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public @Nullable VolumeInfo findVolumeByQualifiedUuid(String volumeUuid) {
         if (Objects.equals(StorageManager.UUID_PRIVATE_INTERNAL, volumeUuid)) {
             return findVolumeById(VolumeInfo.ID_PRIVATE_INTERNAL);
@@ -968,7 +995,7 @@ public class StorageManager {
         throw new FileNotFoundException("Failed to find a storage device for " + path);
     }
 
-    /** @hide */
+    @Hide
     public @NonNull File findPathForUuid(String volumeUuid) throws FileNotFoundException {
         final VolumeInfo vol = findVolumeByQualifiedUuid(volumeUuid);
         if (vol != null) {
@@ -990,7 +1017,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @NonNull List<VolumeInfo> getVolumes() {
         try {
@@ -1000,7 +1027,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public @NonNull List<VolumeInfo> getWritablePrivateVolumes() {
         try {
             final ArrayList<VolumeInfo> res = new ArrayList<>();
@@ -1015,7 +1042,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public @NonNull List<VolumeRecord> getVolumeRecords() {
         try {
             return Arrays.asList(mStorageManager.getVolumeRecords(0));
@@ -1024,7 +1051,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable String getBestVolumeDescription(VolumeInfo vol) {
         if (vol == null) return null;
@@ -1048,7 +1075,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public @Nullable VolumeInfo getPrimaryPhysicalVolume() {
         final List<VolumeInfo> vols = getVolumes();
@@ -1060,7 +1087,7 @@ public class StorageManager {
         return null;
     }
 
-    /** @hide */
+    @Hide
     public void mount(String volId) {
         try {
             mStorageManager.mount(volId);
@@ -1069,7 +1096,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public void unmount(String volId) {
         try {
@@ -1079,7 +1106,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void format(String volId) {
         try {
@@ -1089,7 +1116,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public long benchmark(String volId) {
         final CompletableFuture<PersistableBundle> result = new CompletableFuture<>();
@@ -1112,7 +1139,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void benchmark(String volId, IVoldTaskListener listener) {
         try {
             mStorageManager.benchmark(volId, listener);
@@ -1121,7 +1148,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void partitionPublic(String diskId) {
         try {
@@ -1131,7 +1158,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void partitionPrivate(String diskId) {
         try {
             mStorageManager.partitionPrivate(diskId);
@@ -1140,7 +1167,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void partitionMixed(String diskId, int ratio) {
         try {
             mStorageManager.partitionMixed(diskId, ratio);
@@ -1149,8 +1176,8 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
-    public void wipeAdoptableDisks() {
+    @Hide
+    public final void wipeAdoptableDisks() {
         // We only wipe devices in "adoptable" locations, which are in a
         // long-term stable slot/location on the device, where apps have a
         // reasonable chance of storing sensitive data. (Apps need to go through
@@ -1173,7 +1200,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void setVolumeNickname(String fsUuid, String nickname) {
         try {
             mStorageManager.setVolumeNickname(fsUuid, nickname);
@@ -1182,7 +1209,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void setVolumeInited(String fsUuid, boolean inited) {
         try {
             mStorageManager.setVolumeUserFlags(fsUuid, inited ? VolumeRecord.USER_FLAG_INITED : 0,
@@ -1192,7 +1219,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void setVolumeSnoozed(String fsUuid, boolean snoozed) {
         try {
             mStorageManager.setVolumeUserFlags(fsUuid, snoozed ? VolumeRecord.USER_FLAG_SNOOZED : 0,
@@ -1202,7 +1229,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void forgetVolume(String fsUuid) {
         try {
             mStorageManager.forgetVolume(fsUuid);
@@ -1213,10 +1240,9 @@ public class StorageManager {
 
     /**
      * This is not the API you're looking for.
-     *
-     * @hide
      * @see PackageManager#getPrimaryStorageCurrentVolume()
      */
+    @Hide
     public String getPrimaryStorageUuid() {
         try {
             return mStorageManager.getPrimaryStorageUuid();
@@ -1227,10 +1253,9 @@ public class StorageManager {
 
     /**
      * This is not the API you're looking for.
-     *
-     * @hide
      * @see PackageManager#movePrimaryStorage(VolumeInfo)
      */
+    @Hide
     public void setPrimaryStorageUuid(String volumeUuid, IPackageMoveObserver callback) {
         try {
             mStorageManager.setPrimaryStorageUuid(volumeUuid, callback);
@@ -1278,12 +1303,12 @@ public class StorageManager {
         throw new IllegalStateException("Unknown volume for " + uri);
     }
 
-    /** @hide */
+    @Hide
     public static @Nullable StorageVolume getStorageVolume(File file, int userId) {
         return getStorageVolume(getVolumeList(userId, 0), file);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     private static @Nullable StorageVolume getStorageVolume(StorageVolume[] volumes, File file) {
         if (file == null) {
@@ -1317,9 +1342,8 @@ public class StorageManager {
 
     /**
      * Gets the state of a volume via its mountpoint.
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public @NonNull String getVolumeState(String mountPoint) {
@@ -1392,20 +1416,20 @@ public class StorageManager {
         return getVolumeList(mContext.getUserId(), FLAG_REAL_STATE | FLAG_INCLUDE_INVISIBLE)[0];
     }
 
-    /** @hide */
+    @Hide
     public static Pair<String, Long> getPrimaryStoragePathAndSize() {
         return Pair.create(null,
                 FileUtils.roundStorageSize(Environment.getDataDirectory().getTotalSpace()
                         + Environment.getRootDirectory().getTotalSpace()));
     }
 
-    /** @hide */
+    @Hide
     public long getPrimaryStorageSize() {
         return FileUtils.roundStorageSize(Environment.getDataDirectory().getTotalSpace()
                 + Environment.getRootDirectory().getTotalSpace());
     }
 
-    /** @hide */
+    @Hide
     public long getInternalStorageBlockDeviceSize() {
         try {
             return mStorageManager.getInternalStorageBlockDeviceSize();
@@ -1414,7 +1438,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void mkdirs(File file) {
         BlockGuard.getVmPolicy().onPathAccess(file.getAbsolutePath());
         try {
@@ -1424,12 +1448,12 @@ public class StorageManager {
         }
     }
 
-    /** @removed */
+    @RemovedFromApi
     public @NonNull StorageVolume[] getVolumeList() {
         return getVolumeList(mContext.getUserId(), 0);
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public static @NonNull StorageVolume[] getVolumeList(int userId, int flags) {
         try {
@@ -1455,9 +1479,8 @@ public class StorageManager {
 
     /**
      * Returns list of paths for all mountable volumes.
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
     public @NonNull String[] getVolumePaths() {
@@ -1470,12 +1493,12 @@ public class StorageManager {
         return paths;
     }
 
-    /** @removed */
+    @RemovedFromApi
     public @NonNull StorageVolume getPrimaryVolume() {
         return getPrimaryVolume(getVolumeList());
     }
 
-    /** @hide */
+    @Hide
     public static @NonNull StorageVolume getPrimaryVolume(StorageVolume[] volumes) {
         for (StorageVolume volume : volumes) {
             if (volume.isPrimary()) {
@@ -1488,40 +1511,39 @@ public class StorageManager {
     /**
      * Devices having above STORAGE_THRESHOLD_PERCENT_HIGH of total space free are considered to be
      * in high free space category.
-     *
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_STORAGE_THRESHOLD_PERCENT_HIGH = 20;
-    /** @hide */
+
     @TestApi
     public static final String
             STORAGE_THRESHOLD_PERCENT_HIGH_KEY = "storage_threshold_percent_high";
+
     /**
      * Devices having below STORAGE_THRESHOLD_PERCENT_LOW of total space free are considered to be
      * in low free space category and can be configured via
      * Settings.Global.SYS_STORAGE_THRESHOLD_PERCENTAGE.
-     *
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_STORAGE_THRESHOLD_PERCENT_LOW = 5;
+
     /**
      * For devices in high free space category, CACHE_RESERVE_PERCENT_HIGH percent of total space is
      * allocated for cache.
-     *
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_CACHE_RESERVE_PERCENT_HIGH = 10;
-    /** @hide */
+
     @TestApi
     public static final String CACHE_RESERVE_PERCENT_HIGH_KEY = "cache_reserve_percent_high";
+
     /**
      * For devices in low free space category, CACHE_RESERVE_PERCENT_LOW percent of total space is
      * allocated for cache.
-     *
-     * @hide
      */
+    @Hide
     public static final int DEFAULT_CACHE_RESERVE_PERCENT_LOW = 2;
-    /** @hide */
+
     @TestApi
     public static final String CACHE_RESERVE_PERCENT_LOW_KEY = "cache_reserve_percent_low";
 
@@ -1532,9 +1554,8 @@ public class StorageManager {
     /**
      * Return the number of available bytes until the given path is considered
      * running low on storage.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public long getStorageBytesUntilLow(File path) {
         return path.getUsableSpace() - getStorageFullBytes(path);
@@ -1543,9 +1564,8 @@ public class StorageManager {
     /**
      * Return the number of available bytes at which the given path is
      * considered running low on storage.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public long getStorageLowBytes(File path) {
         final long lowPercent = Settings.Global.getInt(mResolver,
@@ -1565,8 +1585,6 @@ public class StorageManager {
      * to getStorageCacheBytes.
      *
      * Input File path must point to a storage volume.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @TestApi
@@ -1608,9 +1626,8 @@ public class StorageManager {
     /**
      * Return the minimum number of bytes of storage on the device that should
      * be reserved for cached data.
-     *
-     * @hide
      */
+    @Hide
     public long getStorageCacheBytes(@NonNull File path, @AllocateFlags int flags) {
         if ((flags & StorageManager.FLAG_ALLOCATE_AGGRESSIVE) != 0) {
             return 0;
@@ -1626,9 +1643,8 @@ public class StorageManager {
     /**
      * Return the number of available bytes at which the given path is
      * considered full.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public long getStorageFullBytes(File path) {
         return Settings.Global.getLong(mResolver, Settings.Global.SYS_STORAGE_FULL_THRESHOLD_BYTES,
@@ -1637,9 +1653,8 @@ public class StorageManager {
 
     /**
      * Locks the user's credential-encrypted (CE) storage.
-     *
-     * @hide
      */
+    @Hide
     public void lockCeStorage(int userId) {
         try {
             mStorageManager.lockCeStorage(userId);
@@ -1650,9 +1665,8 @@ public class StorageManager {
 
     /**
      * Returns true if the user's credential-encrypted (CE) storage is unlocked.
-     *
-     * @hide
      */
+    @Hide
     public static boolean isCeStorageUnlocked(int userId) {
         if (sStorageManager == null) {
             sStorageManager = IStorageManager.Stub
@@ -1687,7 +1701,6 @@ public class StorageManager {
     }
 
     /**
-     * @hide
      * Is this device encrypted?
      * <p>
      * Note: all devices launching with Android 10 (API level 29) or later are
@@ -1696,16 +1709,17 @@ public class StorageManager {
      *
      * @return true if encrypted, false if not encrypted
      */
+    @Hide
     public static boolean isEncrypted() {
         return RoSystemProperties.CRYPTO_ENCRYPTED;
     }
 
     /**
-     * @hide
      * Does this device have file-based encryption (FBE) enabled?
      *
      * @return true if the device has file-based encryption enabled.
      */
+    @Hide
     public static boolean isFileEncrypted() {
         if (!isEncrypted()) {
             return false;
@@ -1713,7 +1727,7 @@ public class StorageManager {
         return RoSystemProperties.CRYPTO_FILE_ENCRYPTED;
     }
 
-    /** @hide */
+    @Hide
     public static boolean hasAdoptable() {
         switch (SystemProperties.get(PROP_ADOPTABLE)) {
             case "force_on":
@@ -1728,8 +1742,6 @@ public class StorageManager {
     /**
      * Return if the currently booted device has the "isolated storage" feature
      * flag enabled.
-     *
-     * @hide
      */
     @SystemApi
     public static boolean hasIsolatedStorage() {
@@ -1737,9 +1749,9 @@ public class StorageManager {
     }
 
     /**
-     * @hide
      * @deprecated disabled now that FUSE has been replaced by sdcardfs
      */
+    @Hide
     @Deprecated
     public static File maybeTranslateEmulatedPathToInternal(File path) {
         // Disabled now that FUSE has been replaced by sdcardfs
@@ -1749,9 +1761,8 @@ public class StorageManager {
     /**
      * Translate given shared storage path from a path in an app sandbox
      * namespace to a path in the system namespace.
-     *
-     * @hide
      */
+    @Hide
     public File translateAppToSystem(File file, int pid, int uid) {
         return file;
     }
@@ -1759,18 +1770,16 @@ public class StorageManager {
     /**
      * Translate given shared storage path from a path in the system namespace
      * to a path in an app sandbox namespace.
-     *
-     * @hide
      */
+    @Hide
     public File translateSystemToApp(File file, int pid, int uid) {
         return file;
     }
 
     /**
      * Check that given app holds both permission and appop.
-     *
-     * @hide
      */
+    @Hide
     public static boolean checkPermissionAndAppOp(Context context, boolean enforce, int pid,
             int uid, String packageName, @NonNull String featureId, String permission, int op) {
         return checkPermissionAndAppOp(context, enforce, pid, uid, packageName, featureId,
@@ -1779,9 +1788,8 @@ public class StorageManager {
 
     /**
      * Check that given app holds both permission and appop but do not noteOp.
-     *
-     * @hide
      */
+    @Hide
     public static boolean checkPermissionAndCheckOp(Context context, boolean enforce,
             int pid, int uid, String packageName, String permission, int op) {
         return checkPermissionAndAppOp(context, enforce, pid, uid, packageName,
@@ -1790,9 +1798,8 @@ public class StorageManager {
 
     /**
      * Check that given app holds both permission and appop.
-     *
-     * @hide
      */
+    @Hide
     private static boolean checkPermissionAndAppOp(Context context, boolean enforce, int pid,
             int uid, String packageName, @Nullable String featureId, String permission, int op,
             boolean note) {
@@ -1883,9 +1890,8 @@ public class StorageManager {
      * @deprecated This method should not be used since it check slegacy permissions,
      * no longer valid. Clients should check the appropriate permissions directly
      * instead (e.g. READ_MEDIA_IMAGES).
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     public boolean checkPermissionReadImages(boolean enforce,
             int pid, int uid, String packageName, @Nullable String featureId) {
@@ -1915,7 +1921,7 @@ public class StorageManager {
         return checkPermissionAndAppOp(enforce, pid, uid, packageName, featureId, permission, op);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public @NonNull ParcelFileDescriptor openProxyFileDescriptor(
             int mode, ProxyFileDescriptorCallback callback, Handler handler, ThreadFactory factory)
@@ -1967,7 +1973,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public @NonNull ParcelFileDescriptor openProxyFileDescriptor(
             int mode, ProxyFileDescriptorCallback callback)
             throws IOException {
@@ -2005,7 +2011,7 @@ public class StorageManager {
         return openProxyFileDescriptor(mode, callback, handler, null);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public int getProxyFileDescriptorMountPointId() {
         synchronized (mFuseAppLoopLock) {
@@ -2087,7 +2093,7 @@ public class StorageManager {
     }
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"MOUNT_MODE_"}, value = {
             MOUNT_MODE_EXTERNAL_NONE,
             MOUNT_MODE_EXTERNAL_DEFAULT,
@@ -2101,30 +2107,25 @@ public class StorageManager {
 
     /**
      * No external storage should be mounted.
-     *
-     * @hide
      */
     @SystemApi
     public static final int MOUNT_MODE_EXTERNAL_NONE = IVold.REMOUNT_MODE_NONE;
+
     /**
      * Default external storage should be mounted.
-     *
-     * @hide
      */
     @SystemApi
     public static final int MOUNT_MODE_EXTERNAL_DEFAULT = IVold.REMOUNT_MODE_DEFAULT;
+
     /**
      * Mount mode for package installers which should give them access to
      * all obb dirs in addition to their package sandboxes
-     *
-     * @hide
      */
     @SystemApi
     public static final int MOUNT_MODE_EXTERNAL_INSTALLER = IVold.REMOUNT_MODE_INSTALLER;
+
     /**
      * The lower file system should be bind mounted directly on external storage
-     *
-     * @hide
      */
     @SystemApi
     public static final int MOUNT_MODE_EXTERNAL_PASS_THROUGH = IVold.REMOUNT_MODE_PASS_THROUGH;
@@ -2132,12 +2133,11 @@ public class StorageManager {
     /**
      * Use the regular scoped storage filesystem, but Android/ should be writable.
      * Used to support the applications hosting DownloadManager and the MTP server.
-     *
-     * @hide
      */
     @SystemApi
     public static final int MOUNT_MODE_EXTERNAL_ANDROID_WRITABLE =
             IVold.REMOUNT_MODE_ANDROID_WRITABLE;
+
     /**
      * Flag indicating that a disk space allocation request should operate in an
      * aggressive mode. This flag should only be rarely used in situations that
@@ -2150,8 +2150,6 @@ public class StorageManager {
      * {@link android.Manifest.permission#ALLOCATE_AGGRESSIVE} permission for
      * this flag to take effect.
      * </p>
-     *
-     * @hide
      * @see #getAllocatableBytes(UUID, int)
      * @see #allocateBytes(UUID, long, int)
      * @see #allocateBytes(FileDescriptor, long, int)
@@ -2163,17 +2161,15 @@ public class StorageManager {
     /**
      * Flag indicating that a disk space allocation request should be allowed to
      * clear up to all reserved disk space.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_ALLOCATE_DEFY_ALL_RESERVED = 1 << 1;
 
     /**
      * Flag indicating that a disk space allocation request should be allowed to
      * clear up to half of all reserved disk space.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_ALLOCATE_DEFY_HALF_RESERVED = 1 << 2;
 
     /**
@@ -2181,9 +2177,8 @@ public class StorageManager {
      * freeable cached space when determining allocatable space.
      *
      * Intended for use with {@link #getAllocatableBytes()}.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_ALLOCATE_NON_CACHE_ONLY = 1 << 3;
 
     /**
@@ -2191,12 +2186,11 @@ public class StorageManager {
      * cached space when determining allocatable space.
      *
      * Intended for use with {@link #getAllocatableBytes()}.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_ALLOCATE_CACHE_ONLY = 1 << 4;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"FLAG_ALLOCATE_"}, value = {
             FLAG_ALLOCATE_AGGRESSIVE,
             FLAG_ALLOCATE_DEFY_ALL_RESERVED,
@@ -2252,7 +2246,6 @@ public class StorageManager {
         return getAllocatableBytes(storageUuid, 0);
     }
 
-    /** @hide */
     @SystemApi
     @WorkerThread
     @SuppressLint("RequiresPermission")
@@ -2301,7 +2294,6 @@ public class StorageManager {
         allocateBytes(storageUuid, bytes, 0);
     }
 
-    /** @hide */
     @SystemApi
     @WorkerThread
     @SuppressLint("RequiresPermission")
@@ -2325,7 +2317,6 @@ public class StorageManager {
      * @return {@code MountMode} for the given uid and packageName.
      * @param uid UID of the application
      * @param packageName name of the package
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.WRITE_MEDIA_STORAGE)
     @SystemApi
@@ -2372,7 +2363,6 @@ public class StorageManager {
         allocateBytes(fd, bytes, 0);
     }
 
-    /** @hide */
     @SystemApi
     @WorkerThread
     @SuppressLint("RequiresPermission")
@@ -2418,40 +2408,35 @@ public class StorageManager {
 
 
     // Project IDs below must match android_projectid_config.h
+
     /**
      * Default project ID for files on external storage
-     *
-     * @hide
      */
+    @Hide
     public static final int PROJECT_ID_EXT_DEFAULT = 1000;
 
     /**
      * project ID for audio files on external storage
-     *
-     * @hide
      */
+    @Hide
     public static final int PROJECT_ID_EXT_MEDIA_AUDIO = 1001;
 
     /**
      * project ID for video files on external storage
-     *
-     * @hide
      */
+    @Hide
     public static final int PROJECT_ID_EXT_MEDIA_VIDEO = 1002;
 
     /**
      * project ID for image files on external storage
-     *
-     * @hide
      */
+    @Hide
     public static final int PROJECT_ID_EXT_MEDIA_IMAGE = 1003;
 
     /**
      * Constant for use with
      * {@link #updateExternalStorageFileQuotaType(String, int)} (String, int)}, to indicate the file
      * is not a media file.
-     *
-     * @hide
      */
     @SystemApi
     public static final int QUOTA_TYPE_MEDIA_NONE = 0;
@@ -2460,8 +2445,6 @@ public class StorageManager {
      * Constant for use with
      * {@link #updateExternalStorageFileQuotaType(String, int)} (String, int)}, to indicate the file
      * is an image file.
-     *
-     * @hide
      */
     @SystemApi
     public static final int QUOTA_TYPE_MEDIA_IMAGE = 1;
@@ -2470,8 +2453,6 @@ public class StorageManager {
      * Constant for use with
      * {@link #updateExternalStorageFileQuotaType(String, int)} (String, int)}, to indicate the file
      * is an audio file.
-     *
-     * @hide
      */
     @SystemApi
     public static final int QUOTA_TYPE_MEDIA_AUDIO = 2;
@@ -2480,13 +2461,11 @@ public class StorageManager {
      * Constant for use with
      * {@link #updateExternalStorageFileQuotaType(String, int)} (String, int)}, to indicate the file
      * is a video file.
-     *
-     * @hide
      */
     @SystemApi
     public static final int QUOTA_TYPE_MEDIA_VIDEO = 3;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"QUOTA_TYPE_"}, value = {
             QUOTA_TYPE_MEDIA_NONE,
@@ -2529,7 +2508,6 @@ public class StorageManager {
      * @throws IllegalArgumentException if {@code quotaType} does not correspond to a valid
      *                                  quota type.
      * @throws IOException              if the quota type could not be updated.
-     * @hide
      */
     @SystemApi
     public void updateExternalStorageFileQuotaType(@NonNull File path,
@@ -2604,8 +2582,8 @@ public class StorageManager {
      * permissions of a directory to what they should anyway be.
      *
      * @param path the path for which we should fix up the permissions
-     * @hide
      */
+    @Hide
     public void fixupAppDir(@NonNull File path) {
         try {
             mStorageManager.fixupAppDir(path.getCanonicalPath());
@@ -2616,7 +2594,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     private static void setCacheBehavior(File path, String name, boolean enabled)
             throws IOException {
         if (!path.isDirectory()) {
@@ -2640,7 +2618,7 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
+    @Hide
     private static boolean isCacheBehavior(File path, String name) throws IOException {
         try {
             Os.getxattr(path.getAbsolutePath(), name);
@@ -2715,12 +2693,13 @@ public class StorageManager {
      * Returns true if {@code uuid} is a FAT volume identifier. FAT Volume identifiers
      * are 32 randomly generated bits that are represented in string form as AAAA-AAAA.
      */
+    @RavenwoodKeep
     private static boolean isFatVolumeIdentifier(String uuid) {
         return uuid.length() == 9 && uuid.charAt(4) == '-';
     }
 
-    /** @hide */
     @TestApi
+    @RavenwoodKeep
     public static @NonNull UUID convert(@Nullable String uuid) {
         // UUID_PRIVATE_INTERNAL is null, so this accepts nullable input
         if (Objects.equals(uuid, UUID_PRIVATE_INTERNAL)) {
@@ -2747,8 +2726,8 @@ public class StorageManager {
         }
     }
 
-    /** @hide */
     @TestApi
+    @RavenwoodKeep
     public static @NonNull String convert(@NonNull UUID storageUuid) {
         if (UUID_DEFAULT.equals(storageUuid)) {
             return UUID_PRIVATE_INTERNAL;
@@ -2787,16 +2766,12 @@ public class StorageManager {
 
     /**
      * Reason to provide if app IO is blocked/resumed for unknown reasons
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final int APP_IO_BLOCKED_REASON_UNKNOWN = 0;
 
     /**
      * Reason to provide if app IO is blocked/resumed because of transcoding
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final int APP_IO_BLOCKED_REASON_TRANSCODING = 1;
@@ -2805,9 +2780,8 @@ public class StorageManager {
      * Constants for use with
      * {@link #notifyAppIoBlocked} and {@link notifyAppIoResumed}, to specify the reason an app's
      * IO is blocked/resumed.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = {"APP_IO_BLOCKED_REASON_"}, value = {
             APP_IO_BLOCKED_REASON_TRANSCODING,
@@ -2830,7 +2804,6 @@ public class StorageManager {
      * @param uid        the UID of the app blocked on IO
      * @param tid        the tid of the app blocked on IO
      * @param reason     the reason the app is blocked on IO
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void notifyAppIoBlocked(@NonNull UUID volumeUuid, int uid, int tid,
@@ -2856,7 +2829,6 @@ public class StorageManager {
      * @param uid        the UID of the app resuming IO
      * @param tid        the tid of the app resuming IO
      * @param reason     the reason the app is resuming IO
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void notifyAppIoResumed(@NonNull UUID volumeUuid, int uid, int tid,
@@ -2879,7 +2851,6 @@ public class StorageManager {
      * @param uid        the UID of the app to check IO blocked status
      * @param tid        the tid of the app to check IO blocked status
      * @param reason     the reason to check IO blocked status for
-     * @hide
      */
     @TestApi
     public boolean isAppIoBlocked(@NonNull UUID volumeUuid, int uid, int tid,
@@ -2899,7 +2870,6 @@ public class StorageManager {
      * holding the {@link android.Manifest.permission#WRITE_MEDIA_STORAGE} permission.
      *
      * @param authority the authority of the content provider
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void setCloudMediaProvider(@Nullable String authority) {
@@ -2915,8 +2885,6 @@ public class StorageManager {
      * {@link android.service.storage.ExternalStorageService} holding the
      * {@link android.Manifest.permission#WRITE_MEDIA_STORAGE} permission via
      * {@link #setCloudMediaProvider(String)}.
-     *
-     * @hide
      */
     @Nullable
     @TestApi
@@ -2934,10 +2902,11 @@ public class StorageManager {
     @GuardedBy("mFuseAppLoopLock")
     private @Nullable FuseAppLoop mFuseAppLoop = null;
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int CRYPT_TYPE_PASSWORD = 0;
-    /** @hide */
+
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public static final int CRYPT_TYPE_DEFAULT = 1;
 
@@ -2947,7 +2916,6 @@ public class StorageManager {
      * information is available, -1 is returned.
      *
      * @return Percentage of the remaining useful lifetime of the internal storage device.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)

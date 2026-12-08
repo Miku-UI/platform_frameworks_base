@@ -16,23 +16,23 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.content.pm.ActivityInfo.Config;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 /**
  * An abstract class which is extended by default interpolators.
  */
+@RavenwoodKeepWholeClass
 abstract public class BaseInterpolator implements Interpolator {
     private @Config int mChangingConfiguration;
-    /**
-     * @hide
-     */
+
+    @Hide
     public @Config int getChangingConfiguration() {
         return mChangingConfiguration;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     void setChangingConfiguration(@Config int changingConfiguration) {
         mChangingConfiguration = changingConfiguration;
     }

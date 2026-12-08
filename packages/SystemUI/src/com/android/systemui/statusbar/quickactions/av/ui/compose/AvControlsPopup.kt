@@ -32,6 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.android.systemui.Flags
+import com.android.systemui.compose.modifiers.sysUiResTagContainer
+import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.shade.ui.ShadeColors
 import com.android.systemui.statusbar.quickactions.av.ui.viewmodel.AvControlsPopupViewModel
 import com.android.systemui.statusbar.quickactions.av.ui.viewmodel.PageType
@@ -45,9 +48,17 @@ fun AvControlsChipPopup(viewModel: AvControlsPopupViewModel, modifier: Modifier 
     val setCurrentPage: (PageType) -> Unit = { screen = it }
     val returnToMainPage = { screen = PageType.MAIN }
 
+    val width = if (Flags.desktopAvControlsStudioMicDrillIn()) 380.dp else 376.dp
+
     Surface(
         // TODO(469370207): consider wrapping the hardcoded dimensions in s resource
-        modifier = modifier.width(376.dp).clip(shape = RoundedCornerShape(36.dp)).fillMaxWidth(),
+        modifier =
+            modifier
+                .width(width)
+                .clip(shape = RoundedCornerShape(36.dp))
+                .fillMaxWidth()
+                .sysUiResTagContainer()
+                .sysuiResTag(PRIVACY_DIALOG_RES_ID),
         // color = Color(ShadeColors.shadePanelScrimBehind(LocalContext.current)),
         color =
             Color(
@@ -87,7 +98,16 @@ fun AvControlsChipPopup(viewModel: AvControlsPopupViewModel, modifier: Modifier 
                         returnToMainPage = returnToMainPage,
                     )
                 }
+
+                PageType.STUDIO_MIC -> {
+                    StudioMicDrillIn(
+                        viewModelFactory = viewModel.studioMicDrillInViewModelFactory,
+                        returnToMainPage = returnToMainPage,
+                    )
+                }
             }
         }
     }
 }
+
+private const val PRIVACY_DIALOG_RES_ID = "privacy_dialog"

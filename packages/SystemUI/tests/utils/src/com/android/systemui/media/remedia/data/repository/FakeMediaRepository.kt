@@ -23,17 +23,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.android.internal.logging.InstanceId
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.remedia.data.model.MediaDataModel
 import com.android.systemui.util.settings.FakeSettings
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 
 @SysUISingleton
 @SuppressLint("VisibleForTests")
@@ -44,6 +42,7 @@ constructor(
     private val applicationScope: CoroutineScope,
     val backgroundDispatcher: CoroutineDispatcher,
     private val fakeUserSettings: FakeSettings,
+    private val deviceUnlockedInteractor: DeviceUnlockedInteractor,
 ) :
     MediaRepository,
     MediaPipelineRepository(
@@ -51,6 +50,7 @@ constructor(
         applicationScope,
         backgroundDispatcher,
         fakeUserSettings,
+        deviceUnlockedInteractor,
     ) {
 
     override var currentMedia by mutableStateOf(emptyList<MediaDataModel>())
@@ -61,10 +61,16 @@ constructor(
     override var isUserInitiatedRemovalQueued = true
     override var isGutsVisible by mutableStateOf(false)
     override val allowMediaOnLockscreen = true
-    override val visualStabilityListenerFlow: Flow<Unit> = emptyFlow()
-    override val isReorderingAllowed = true
+
+    private var _isReorderingAllowed by mutableStateOf(true)
+    override val isReorderingAllowed: Boolean
+        get() = _isReorderingAllowed
 
     override fun seek(sessionKey: InstanceId, to: Long) = Unit
+
+    override fun setReorderingAllowed(isReorderingAllowed: Boolean) {
+        _isReorderingAllowed = isReorderingAllowed
+    }
 
     override fun reorderMedia() {
         currentCarouselIndex = FIRST_INDEX_OF_CAROUSEL
@@ -111,20 +117,21 @@ constructor(
     fun setFakeCurrentMedia(mediaList: List<MediaDataModel>) {
         currentMedia = mediaList
         // Sync with MediaPipelineRepository to ensure hasActiveMedia() evaluates correctly
-        mutableUserEntries.value = LinkedHashMap(
-            mediaList.associateBy(
-                { it.instanceId },
-                { item ->
-                    MediaData(
-                        instanceId = item.instanceId,
-                        appUid = item.appUid,
-                        packageName = item.packageName,
-                        app = item.appName,
-                        active = item.isActive,
-                    )
-                }
+        mutableUserEntries.value =
+            LinkedHashMap(
+                mediaList.associateBy(
+                    { it.instanceId },
+                    { item ->
+                        MediaData(
+                            instanceId = item.instanceId,
+                            appUid = item.appUid,
+                            packageName = item.packageName,
+                            app = item.appName,
+                            active = item.isActive,
+                        )
+                    },
+                )
             )
-        )
     }
 
     private companion object {

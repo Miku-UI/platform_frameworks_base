@@ -24,7 +24,7 @@ import com.android.systemui.statusbar.notification.collection.PipelineDumper
 import com.android.systemui.statusbar.notification.collection.coordinator.dagger.CoordinatorScope
 import com.android.systemui.statusbar.notification.collection.listbuilder.pluggable.NotifSectioner
 import com.android.systemui.statusbar.notification.collection.provider.SectionStyleProvider
-import com.android.systemui.statusbar.notification.shared.NotificationMinimalism
+import com.android.systemui.statusbar.notification.stack.shared.HighlightsSectionUi
 import javax.inject.Inject
 
 /**
@@ -44,7 +44,7 @@ constructor(
     unseenKeyguardCoordinator: OriginalUnseenKeyguardCoordinator,
     lockScreenMinimalismCoordinator: LockScreenMinimalismCoordinator,
     rankingCoordinator: RankingCoordinator,
-    colorizedFgsCoordinator: ColorizedFgsCoordinator,
+    ongoingNotifsCoordinator: OngoingNotifsCoordinator,
     deviceProvisionedCoordinator: DeviceProvisionedCoordinator,
     bubbleCoordinator: BubbleCoordinator,
     headsUpCoordinator: HeadsUpCoordinator,
@@ -82,12 +82,10 @@ constructor(
         mCoordinators.add(hideLocallyDismissedNotifsCoordinator)
         mCoordinators.add(hideNotifsForOtherUsersCoordinator)
         mCoordinators.add(keyguardCoordinator)
-        if (NotificationMinimalism.isEnabled) {
-            mCoordinators.add(lockScreenMinimalismCoordinator)
-        }
+        mCoordinators.add(lockScreenMinimalismCoordinator)
         mCoordinators.add(unseenKeyguardCoordinator)
         mCoordinators.add(rankingCoordinator)
-        mCoordinators.add(colorizedFgsCoordinator)
+        mCoordinators.add(ongoingNotifsCoordinator)
         mCoordinators.add(deviceProvisionedCoordinator)
         mCoordinators.add(bubbleCoordinator)
         mCoordinators.add(debugModeCoordinator)
@@ -121,20 +119,17 @@ constructor(
             mCoordinators.add(hsuCoordinator)
         }
 
-        // Manually add Ordered Sections
-        if (NotificationMinimalism.isEnabled) {
-            mOrderedSections.add(lockScreenMinimalismCoordinator.topOngoingSectioner) // Top Ongoing
-        }
+        mOrderedSections.add(lockScreenMinimalismCoordinator.topOngoingSectioner) // Top Ongoing
         mOrderedSections.add(headsUpCoordinator.sectioner) // HeadsUp
-        if (NotificationMinimalism.isEnabled) {
-            mOrderedSections.add(lockScreenMinimalismCoordinator.topUnseenSectioner) // Top Unseen
-        }
-        mOrderedSections.add(colorizedFgsCoordinator.sectioner) // ForegroundService
-        if (NmContextualDisplayLaunch.isEnabled) {
+        mOrderedSections.add(lockScreenMinimalismCoordinator.topUnseenSectioner) // Top Unseen
+        mOrderedSections.add(ongoingNotifsCoordinator.sectioner) // Ongoing
+        if (HighlightsSectionUi.isEnabled) {
             mOrderedSections.add(highlightsCoordinator.highlightsSectioner) // Highlights
+            mOrderedSections.add(conversationCoordinator.peopleAlertingSectioner) // People Alerting
+        } else {
+            mOrderedSections.add(conversationCoordinator.priorityPeopleSectioner) // Priority People
+            mOrderedSections.add(conversationCoordinator.peopleAlertingSectioner) // People Alerting
         }
-        mOrderedSections.add(conversationCoordinator.priorityPeopleSectioner) // Priority People
-        mOrderedSections.add(conversationCoordinator.peopleAlertingSectioner) // People Alerting
         mOrderedSections.add(rankingCoordinator.alertingSectioner) // Alerting
         mOrderedSections.add(rankingCoordinator.silentSectioner) // Silent
         mOrderedSections.add(rankingCoordinator.minimizedSectioner) // Minimized

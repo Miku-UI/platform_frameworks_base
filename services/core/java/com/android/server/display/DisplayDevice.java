@@ -19,6 +19,7 @@ package com.android.server.display;
 import static android.view.Surface.ROTATION_270;
 import static android.view.Surface.ROTATION_90;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.graphics.Point;
@@ -68,6 +69,7 @@ public abstract class DisplayDevice {
     // the display manager service.  The display device shouldn't really be looking at these.
     private int mCurrentLayerStack = -1;
     private int mCurrentFlags = 0;
+    private int mDisplayExclusionMask = 0;
     private int mCurrentOrientation = -1;
     private int mLastDisplayWidth;
     private int mLastDisplayHeight;
@@ -135,6 +137,7 @@ public abstract class DisplayDevice {
      * @return The display token, or null if the display is not being managed
      * by Surface Flinger.
      */
+    @Nullable
     public final IBinder getDisplayTokenLocked() {
         return mDisplayToken;
     }
@@ -267,6 +270,14 @@ public abstract class DisplayDevice {
     }
 
     /**
+     * Sets the downgraded display mode for external display.
+     * This might happen if userPreferred mode set failed.
+     */
+    public boolean setDowngradedPreferredModeLocked(Display.Mode mode) {
+        return false;
+    }
+
+    /**
      * Returns the user preferred display mode.
      */
     public Display.Mode getUserPreferredDisplayModeLocked() {
@@ -283,8 +294,8 @@ public abstract class DisplayDevice {
     /**
      * Returns the display mode that was being used when this display was first found by
      * display manager.
-     * @hide
      */
+    @Hide
     public Display.Mode getActiveDisplayModeAtStartLocked() {
         return EMPTY_DISPLAY_MODE;
     }
@@ -359,6 +370,16 @@ public abstract class DisplayDevice {
     }
 
     /**
+     * Sets the display exclusion mask while in a transaction.
+     */
+    public final void setDisplayExclusionMaskLocked(SurfaceControl.Transaction t, int mask) {
+        if (mDisplayExclusionMask != mask) {
+            mDisplayExclusionMask = mask;
+            t.setDisplayExclusionMask(mDisplayToken, mask);
+        }
+    }
+
+    /**
      * Sets the display projection while in a transaction.
      *
      * @param orientation defines the display's orientation
@@ -368,11 +389,16 @@ public abstract class DisplayDevice {
      *            mapped to. displayRect is specified post-orientation, that is
      *            it uses the orientation seen by the end-user
      * @param debugTransactionDetails optional object to populate filled transaction details to
+     * @param forceProjectionUpdate if true, forces updating the display projection regardless of
+     *                              the local orientation and viewport cache state
      */
     public final void setProjectionLocked(SurfaceControl.Transaction t, int orientation,
             Rect layerStackRect, Rect displayRect,
-            @Nullable DebugTransactionDetails debugTransactionDetails) {
-        if (mCurrentOrientation != orientation
+            @Nullable DebugTransactionDetails debugTransactionDetails,
+            boolean forceProjectionUpdate) {
+        final DisplayDeviceInfo info = getDisplayDeviceInfoLocked();
+        if (forceProjectionUpdate
+                || mCurrentOrientation != orientation
                 || mCurrentLayerStackRect == null
                 || !mCurrentLayerStackRect.equals(layerStackRect)
                 || mCurrentDisplayRect == null
@@ -433,7 +459,14 @@ public abstract class DisplayDevice {
     public final void setSurfaceLocked(SurfaceControl.Transaction t, Surface surface) {
         if (mCurrentSurface != surface) {
             mCurrentSurface = surface;
-            t.setDisplaySurface(mDisplayToken, surface);
+            try {
+                t.setDisplaySurface(mDisplayToken, surface);
+            } catch (IllegalArgumentException e) {
+                // The native call failed, likely because the buffer producer is no longer valid.
+                // This can happen if the app owning the Surface has died. Prevents DMS crashes.
+                Slog.e(TAG, "Failed to set display surface for " + mUniqueId + ": "
+                        + e.getMessage());
+            }
         }
     }
 
@@ -507,7 +540,6 @@ public abstract class DisplayDevice {
     }
 
     private DisplayDeviceConfig loadDisplayDeviceConfig() {
-        return DisplayDeviceConfig.create(mContext, /* useConfigXml= */ false,
-                mDisplayAdapter.getFeatureFlags());
+        return DisplayDeviceConfig.create(mContext, /* useConfigXml= */ false);
     }
 }

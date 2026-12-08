@@ -34,7 +34,6 @@ import android.hardware.broadcastradio.ProgramInfo;
 import android.hardware.broadcastradio.Properties;
 import android.hardware.broadcastradio.Result;
 import android.hardware.broadcastradio.VendorKeyValue;
-import android.hardware.radio.Flags;
 import android.hardware.radio.ProgramList;
 import android.hardware.radio.ProgramSelector;
 import android.hardware.radio.RadioAlert;
@@ -90,14 +89,16 @@ final class ConversionUtils {
         throw new UnsupportedOperationException("ConversionUtils class is noninstantiable");
     }
 
-    @SuppressLint("AndroidFrameworkRequiresPermission")
-    static boolean isAtLeastU(int uid) {
-        return CompatChanges.isChangeEnabled(RADIO_U_VERSION_REQUIRED, uid);
-    }
+    static final class RadioVersionWrapper {
+        @SuppressLint("AndroidFrameworkRequiresPermission")
+        static boolean isAtLeastU(int uid) {
+            return CompatChanges.isChangeEnabled(RADIO_U_VERSION_REQUIRED, uid);
+        }
 
-    @SuppressLint("AndroidFrameworkRequiresPermission")
-    static boolean isAtLeastV(int uid) {
-        return CompatChanges.isChangeEnabled(RADIO_V_VERSION_REQUIRED, uid);
+        @SuppressLint("AndroidFrameworkRequiresPermission")
+        static boolean isAtLeastV(int uid) {
+            return CompatChanges.isChangeEnabled(RADIO_V_VERSION_REQUIRED, uid);
+        }
     }
 
     static RuntimeException throwOnError(RuntimeException halException, String action) {
@@ -668,18 +669,6 @@ final class ConversionUtils {
                 }
             }
         }
-        if (!Flags.hdRadioEmergencyAlertSystem()) {
-            return new RadioManager.ProgramInfo(
-                    Objects.requireNonNull(programSelectorFromHalProgramSelector(info.selector)),
-                    identifierFromHalProgramIdentifier(info.logicallyTunedTo),
-                    identifierFromHalProgramIdentifier(info.physicallyTunedTo),
-                    relatedContent,
-                    info.infoFlags,
-                    info.signalQuality,
-                    radioMetadataFromHalMetadata(info.metadata),
-                    vendorInfoFromHalVendorKeyValues(info.vendorInfo)
-            );
-        }
         return new RadioManager.ProgramInfo(
                 Objects.requireNonNull(programSelectorFromHalProgramSelector(info.selector)),
                 identifierFromHalProgramIdentifier(info.logicallyTunedTo),
@@ -736,12 +725,12 @@ final class ConversionUtils {
 
     private static boolean identifierMeetsSdkVersionRequirement(ProgramSelector.Identifier id,
             int uid) {
-        if (!isAtLeastV(uid)) {
+        if (!RadioVersionWrapper.isAtLeastV(uid)) {
             if (id.getType() == ProgramSelector.IDENTIFIER_TYPE_HD_STATION_LOCATION) {
                 return false;
             }
         }
-        if (!isAtLeastU(uid)) {
+        if (!RadioVersionWrapper.isAtLeastU(uid)) {
             return id.getType() != ProgramSelector.IDENTIFIER_TYPE_DAB_DMB_SID_EXT;
         }
         return true;
@@ -800,7 +789,7 @@ final class ConversionUtils {
     }
 
     static boolean configFlagMeetsSdkVersionRequirement(int configFlag, int uid) {
-        if (!isAtLeastV(uid)) {
+        if (!RadioVersionWrapper.isAtLeastV(uid)) {
             return configFlag != ConfigFlag.FORCE_ANALOG_AM
                     && configFlag != ConfigFlag.FORCE_ANALOG_FM;
         }

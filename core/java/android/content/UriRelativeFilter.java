@@ -17,6 +17,7 @@
 package android.content;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -24,6 +25,7 @@ import android.content.pm.Flags;
 import android.net.Uri;
 import android.os.Parcel;
 import android.os.PatternMatcher;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.proto.ProtoOutputStream;
 
 import org.xmlpull.v1.XmlPullParser;
@@ -40,6 +42,7 @@ import java.lang.annotation.RetentionPolicy;
  * matched against either a URI path, query or fragment
  */
 @FlaggedApi(Flags.FLAG_RELATIVE_REFERENCE_INTENT_FILTERS)
+@RavenwoodKeepWholeClass
 public final class UriRelativeFilter {
     private static final String FILTER_STR = "filter";
     private static final String PART_STR = "part";
@@ -59,7 +62,7 @@ public final class UriRelativeFilter {
      */
     public static final int FRAGMENT = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(value = {
             PATH,
             QUERY,
@@ -160,7 +163,7 @@ public final class UriRelativeFilter {
         return false;
     }
 
-    /** @hide */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {
         long token = proto.start(fieldId);
         proto.write(UriRelativeFilterProto.URI_PART, mUriPart);
@@ -169,7 +172,7 @@ public final class UriRelativeFilter {
         proto.end(token);
     }
 
-    /** @hide */
+    @Hide
     public void writeToXml(XmlSerializer serializer) throws IOException {
         serializer.startTag(null, URI_RELATIVE_FILTER_STR);
         serializer.attribute(null, PATTERN_STR, Integer.toString(mPatternType));
@@ -217,7 +220,7 @@ public final class UriRelativeFilter {
                 + " }";
     }
 
-    /** @hide */
+    @Hide
     public UriRelativeFilterParcel toParcel() {
         UriRelativeFilterParcel parcel = new UriRelativeFilterParcel();
         parcel.uriPart = mUriPart;
@@ -246,28 +249,28 @@ public final class UriRelativeFilter {
         return _hash;
     }
 
-    /** @hide */
+    @Hide
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mUriPart);
         dest.writeInt(mPatternType);
         dest.writeString(mFilter);
     }
 
-    /** @hide */
+    @Hide
     UriRelativeFilter(@NonNull android.os.Parcel in) {
         mUriPart = in.readInt();
         mPatternType = in.readInt();
         mFilter = in.readString();
     }
 
-    /** @hide */
+    @Hide
     public UriRelativeFilter(XmlPullParser parser) throws XmlPullParserException, IOException {
         mUriPart = Integer.parseInt(parser.getAttributeValue(null, PART_STR));
         mPatternType = Integer.parseInt(parser.getAttributeValue(null, PATTERN_STR));
         mFilter = parser.getAttributeValue(null, FILTER_STR);
     }
 
-    /** @hide */
+    @Hide
     public UriRelativeFilter(UriRelativeFilterParcel parcel) {
         mUriPart = parcel.uriPart;
         mPatternType = parcel.patternType;

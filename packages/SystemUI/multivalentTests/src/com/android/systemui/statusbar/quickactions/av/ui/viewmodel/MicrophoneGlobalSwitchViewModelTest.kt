@@ -35,6 +35,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MicrophoneGlobalSwitchViewModelTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
+
     private val Kosmos.underTest by
         Kosmos.Fixture {
             val res = microphoneGlobalSwitchViewModelFactory.create()
@@ -47,8 +48,7 @@ class MicrophoneGlobalSwitchViewModelTest : SysuiTestCase() {
     fun initialState_micEnabled() =
         kosmos.runTest {
             assertThat(underTest.state.isEnabled).isTrue()
-            assertThat(underTest.state.image)
-                .isEqualTo(com.android.systemui.res.R.drawable.gs_mic)
+            assertThat(underTest.state.image).isEqualTo(com.android.systemui.res.R.drawable.gs_mic)
         }
 
     @Test

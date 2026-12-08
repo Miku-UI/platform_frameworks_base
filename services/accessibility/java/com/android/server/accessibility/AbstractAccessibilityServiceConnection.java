@@ -35,9 +35,7 @@ import static android.view.accessibility.AccessibilityNodeInfo.ACTION_CLEAR_ACCE
 import static android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK;
 import static android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK;
 
-import static com.android.server.accessibility.Flags.keyEventDispatcherFixFlushRaceCondition;
 import static com.android.server.pm.UserManagerService.enforceCurrentUserIfVisibleBackgroundEnabled;
-import static com.android.window.flags.Flags.scvhSurfaceControlLifetimeFix;
 
 import android.accessibilityservice.AccessibilityGestureEvent;
 import android.accessibilityservice.AccessibilityService;
@@ -48,19 +46,20 @@ import android.accessibilityservice.IAccessibilityServiceConnection;
 import android.accessibilityservice.IBrailleDisplayController;
 import android.accessibilityservice.MagnificationConfig;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
-import android.app.PendingIntent;
+import android.annotation.UserIdInt;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.graphics.ParcelableColorSpace;
+import android.graphics.Rect;
 import android.graphics.Region;
 import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
@@ -93,6 +92,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityCache;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.FocusType;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
 import android.view.accessibility.IWindowSurfaceInfoCallback;
@@ -107,8 +107,10 @@ import com.android.internal.inputmethod.IAccessibilityInputMethodSession;
 import com.android.internal.inputmethod.IRemoteAccessibilityInputConnection;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.util.DumpUtils;
+import com.android.internal.util.LatencyTracker;
 import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.accessibility.AccessibilityWindowManager.RemoteAccessibilityConnection;
+import com.android.server.accessibility.Flags;
 import com.android.server.accessibility.magnification.MagnificationProcessor;
 import com.android.server.wm.WindowManagerInternal;
 
@@ -144,9 +146,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     /** Display type for displays associated with an AccessibilityDisplayProxy user. */
     public static final int DISPLAY_TYPE_PROXY = 1 << 1;
 
-    protected static final String TAKE_SCREENSHOT = "takeScreenshot";
     protected final Context mContext;
-    protected final SystemSupport mSystemSupport;
+    protected final AccessibilitySystemSupport mSystemSupport;
     protected final WindowManagerInternal mWindowManagerService;
     private final SystemActionPerformer mSystemActionPerformer;
     final AccessibilityWindowManager mA11yWindowManager;
@@ -160,6 +161,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     public final InvocationHandler mInvocationHandler;
 
     final int mId;
+    @UserIdInt
+    protected final int mAssignedUserId;
 
     protected final AccessibilityServiceInfo mAccessibilityServiceInfo;
 
@@ -218,6 +221,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
 
     boolean mRequestAccessibilityButton;
 
+    boolean mRequireShortcut;
+
     boolean mReceivedAccessibilityButtonCallbackSinceBind;
 
     boolean mLastAccessibilityButtonCallbackState;
@@ -256,7 +261,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
      */
     private SparseArray<Long> mRequestTakeScreenshotOfWindowTimestampMs = new SparseArray<>();
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, prefix = { "DISPLAY_TYPE_" }, value = {
             DISPLAY_TYPE_DEFAULT,
@@ -264,107 +269,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     })
     public @interface DisplayTypes {}
 
-    public interface SystemSupport {
-        /**
-         * @return The current dispatcher for key events
-         */
-        @NonNull KeyEventDispatcher getKeyEventDispatcher();
-
-        /**
-         * @param displayId The display id.
-         * @return The current injector of motion events used on the display, if one exists.
-         */
-        @Nullable MotionEventInjector getMotionEventInjectorForDisplayLocked(int displayId);
-
-        /**
-         * @return The current dispatcher for fingerprint gestures, if one exists
-         */
-        @Nullable FingerprintGestureDispatcher getFingerprintGestureDispatcher();
-
-        /**
-         * @return The magnification processor
-         */
-        @NonNull
-        MagnificationProcessor getMagnificationProcessor();
-
-        /**
-         * Called back to notify system that the client has changed
-         *
-         * @param serviceInfoChanged True if the client's AccessibilityServiceInfo changed.
-         */
-        void onClientChangeLocked(boolean serviceInfoChanged);
-
-        /**
-         * Called back to notify the system the proxy client for a device has changed.
-         *
-         * Changes include if the proxy is unregistered, if its service info list has changed, or if
-         * its focus appearance has changed.
-         */
-        void onProxyChanged(int deviceId);
-
-        int getCurrentUserIdLocked();
-
-        Pair<float[], MagnificationSpec> getWindowTransformationMatrixAndMagnificationSpec(
-                int windowId);
-
-        boolean isAccessibilityButtonShown();
-
-        /**
-         * Persists the component names in the specified setting in a
-         * colon separated fashion.
-         *
-         * @param settingName The setting name.
-         * @param componentNames The component names.
-         * @param userId The user id to persist the setting for.
-         */
-        void persistComponentNamesToSettingLocked(String settingName,
-                Set<ComponentName> componentNames, int userId);
-
-        /* This is exactly PendingIntent.getActivity, separated out for testability */
-        PendingIntent getPendingIntentActivity(Context context, int requestCode, Intent intent,
-                int flags);
-
-        void setGestureDetectionPassthroughRegion(int displayId, Region region);
-
-        void setTouchExplorationPassthroughRegion(int displayId, Region region);
-
-        void setServiceDetectsGesturesEnabled(int displayId, boolean mode);
-
-        void requestTouchExploration(int displayId);
-
-        void requestDragging(int displayId, int pointerId);
-
-        void requestDelegating(int displayId);
-
-        void onDoubleTap(int displayId);
-
-        void onDoubleTapAndHold(int displayId);
-
-        void requestImeLocked(AbstractAccessibilityServiceConnection connection);
-
-        void unbindImeLocked(AbstractAccessibilityServiceConnection connection);
-
-        void attachAccessibilityOverlayToDisplay(
-                int interactionId,
-                int displayId,
-                SurfaceControl sc,
-                IAccessibilityInteractionConnectionCallback callback);
-
-        int performScreenCapture(
-                ScreenCaptureInternal.LayerCaptureArgs captureArgs,
-                ScreenCaptureInternal.ScreenCaptureListener captureListener);
-    }
-
     public AbstractAccessibilityServiceConnection(Context context, ComponentName componentName,
             AccessibilityServiceInfo accessibilityServiceInfo, int id, Handler mainHandler,
-            Object lock, AccessibilitySecurityPolicy securityPolicy, SystemSupport systemSupport,
+            Object lock, AccessibilitySecurityPolicy securityPolicy,
+            AccessibilitySystemSupport systemSupport,
             AccessibilityTrace trace, WindowManagerInternal windowManagerInternal,
             SystemActionPerformer systemActionPerfomer,
-            AccessibilityWindowManager a11yWindowManager) {
+            AccessibilityWindowManager a11yWindowManager, @UserIdInt int userId) {
         super(PermissionEnforcer.fromContext(context));
         mContext = context;
         mWindowManagerService = windowManagerInternal;
         mId = id;
+        mAssignedUserId = userId;
         mComponentName = componentName;
         mAccessibilityServiceInfo = accessibilityServiceInfo;
         mLock = lock;
@@ -390,6 +306,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                     }
                 };
         setDynamicallyConfigurableProperties(accessibilityServiceInfo);
+    }
+
+    @UserIdInt
+    int getAssignedUserId() {
+        return mAssignedUserId;
     }
 
     @Override
@@ -468,6 +389,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                 & AccessibilityServiceInfo.FLAG_REQUEST_FINGERPRINT_GESTURES) != 0;
         mRequestAccessibilityButton = (info.flags
                 & AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON) != 0;
+        mRequireShortcut = android.view.accessibility.Flags.newShortcutLifecycle()
+                && (info.flags & AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT) != 0;
         mRequestImeApis = (info.flags
                 & AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR) != 0;
     }
@@ -475,6 +398,14 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     protected boolean supportsFlagForNotImportantViews(AccessibilityServiceInfo info) {
         return info.getResolveInfo().serviceInfo.applicationInfo.targetSdkVersion
                 >= Build.VERSION_CODES.JELLY_BEAN;
+    }
+
+    protected int resolveCallingUserId() {
+        // TODO(b/517676587): To ensure safety, concurrent user support is currently restricted
+        // to UiAutomation. Standard A11yServices will continue to hardcode the global current
+        // user until concurrent accessibility services are fully supported, at which point
+        // the UiAutomationService override will be lifted into this base class.
+        return mSystemSupport.getCurrentUserIdLocked();
     }
 
     public boolean canReceiveEventsLocked() {
@@ -531,9 +462,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             Slog.e(LOG_TAG, "Observing motion events requires permission "
                     + ACCESSIBILITY_MOTION_EVENT_OBSERVING);
             info.setObservedMotionEventSources(0);
-            if (Flags.resetMotionEventSourcesOnDeniedPermission()) {
-                info.setMotionEventSources(0);
-            }
+            info.setMotionEventSources(0);
         }
         final long identity = Binder.clearCallingIdentity();
         try {
@@ -549,7 +478,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                 } else {
                     setDynamicallyConfigurableProperties(info);
                 }
-                mSystemSupport.onClientChangeLocked(true);
+                mSystemSupport.onClientChangeLocked(true, mAssignedUserId);
                 if (!oldRequestIme && mRequestImeApis) {
                     mSystemSupport.requestImeLocked(this);
                 } else if (oldRequestIme && !mRequestImeApis) {
@@ -610,7 +539,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                 final AccessibilityWindowInfo.WindowListSparseArray allWindows =
                         new AccessibilityWindowInfo.WindowListSparseArray();
                 final ArrayList<Integer> displayList = mA11yWindowManager.getDisplayListLocked(
-                        mDisplayTypes);
+                        mDisplayTypes, mAssignedUserId);
                 final int displayListCounts = displayList.size();
                 if (displayListCounts > 0) {
                     for (int i = 0; i < displayListCounts; i++) {
@@ -644,7 +573,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
         int displayId = Display.INVALID_DISPLAY;
         if (windowId != AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
             displayId = mA11yWindowManager.getDisplayIdByUserIdAndWindowId(
-                    mSystemSupport.getCurrentUserIdLocked(), windowId);
+                    resolveCallingUserId(), windowId);
         }
         synchronized (mLock) {
             ensureWindowsAvailableTimedLocked(displayId);
@@ -663,7 +592,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             final long identity = Binder.clearCallingIdentity();
             try {
                 AccessibilityWindowInfo window =
-                        mA11yWindowManager.findA11yWindowInfoByIdLocked(windowId);
+                        mA11yWindowManager.findA11yWindowInfoByIdLocked(
+                                resolveCallingUserId(), windowId);
                 if (window != null) {
                     AccessibilityWindowInfo windowClone = AccessibilityWindowInfo.obtain(window);
                     windowClone.setConnectionId(mId);
@@ -700,12 +630,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
             final boolean permissionGranted =
                     mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                            mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId);
+                            resolveCallingUserId(), this, resolvedWindowId);
             if (!permissionGranted) {
                 return null;
             } else {
                 connection = mA11yWindowManager.getConnectionLocked(
-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                        resolveCallingUserId(), resolvedWindowId);
                 if (connection == null) {
                     return null;
                 }
@@ -776,12 +706,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
             final boolean permissionGranted =
                     mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                            mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId);
+                            resolveCallingUserId(), this, resolvedWindowId);
             if (!permissionGranted) {
                 return null;
             } else {
                 connection = mA11yWindowManager.getConnectionLocked(
-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                        resolveCallingUserId(), resolvedWindowId);
                 if (connection == null) {
                     return null;
                 }
@@ -853,12 +783,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
             final boolean permissionGranted =
                     mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                            mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId);
+                            resolveCallingUserId(), this, resolvedWindowId);
             if (!permissionGranted) {
                 return null;
             } else {
                 connection = mA11yWindowManager.getConnectionLocked(
-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                        resolveCallingUserId(), resolvedWindowId);
                 if (connection == null) {
                     return null;
                 }
@@ -911,7 +841,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     @RequiresNoPermission
     @Override
     public String[] findFocus(int accessibilityWindowId, long accessibilityNodeId,
-            int focusType, int interactionId,
+            @FocusType int focusType, int interactionId,
             IAccessibilityInteractionConnectionCallback callback, long interrogatingTid)
             throws RemoteException {
         if (svcConnTracingEnabled()) {
@@ -932,12 +862,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                     accessibilityWindowId, focusType);
             final boolean permissionGranted =
                     mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                            mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId);
+                            resolveCallingUserId(), this, resolvedWindowId);
             if (!permissionGranted) {
                 return null;
             } else {
                 connection = mA11yWindowManager.getConnectionLocked(
-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                        resolveCallingUserId(), resolvedWindowId);
                 if (connection == null) {
                     return null;
                 }
@@ -1009,12 +939,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
             final boolean permissionGranted =
                     mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                            mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId);
+                            resolveCallingUserId(), this, resolvedWindowId);
             if (!permissionGranted) {
                 return null;
             } else {
                 connection = mA11yWindowManager.getConnectionLocked(
-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                        resolveCallingUserId(), resolvedWindowId);
                 if (connection == null) {
                     return null;
                 }
@@ -1101,7 +1031,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             }
             resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
             if (!mSecurityPolicy.canGetAccessibilityNodeInfoLocked(
-                    mSystemSupport.getCurrentUserIdLocked(), this, resolvedWindowId)) {
+                    resolveCallingUserId(), this, resolvedWindowId)) {
                 return false;
             }
         }
@@ -1109,7 +1039,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             return false;
         }
         return performAccessibilityActionInternal(
-                mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId, accessibilityNodeId,
+                resolveCallingUserId(), resolvedWindowId, accessibilityNodeId,
                 action, arguments, interactionId, callback, mFetchFlags, interrogatingTid);
     }
 
@@ -1458,7 +1388,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
         final long identity = Binder.clearCallingIdentity();
         try {
             RemoteAccessibilityConnection connection = mA11yWindowManager.getConnectionLocked(
-                    mSystemSupport.getCurrentUserIdLocked(),
+                    resolveCallingUserId(),
                     resolveAccessibilityWindowIdLocked(accessibilityWindowId));
             if (connection == null) {
                 callback.sendTakeScreenshotOfWindowError(
@@ -1467,11 +1397,28 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             }
             IWindowSurfaceInfoCallback infoCallback =
                     new IWindowSurfaceInfoCallback.Stub() {
+
                         @Override
                         public void provideWindowSurfaceInfo(
+                                int windowFlags, int processUid, SurfaceControl surfaceControl) {
+                            processSurfaceInfo(windowFlags, processUid, surfaceControl, new Rect());
+                        }
+
+                        @Override
+                        public void provideWindowSurfaceInfoWithBounds(
                                 int windowFlags,
                                 int processUid,
-                                SurfaceControl surfaceControl) {
+                                SurfaceControl surfaceControl,
+                                Rect boundsInSurface) {
+                            processSurfaceInfo(
+                                    windowFlags, processUid, surfaceControl, boundsInSurface);
+                        }
+
+                        private void processSurfaceInfo(
+                                int windowFlags,
+                                int processUid,
+                                SurfaceControl surfaceControl,
+                                @NonNull Rect boundsInSurface) {
                             final boolean canCaptureSecureLayers = canCaptureSecureLayers();
                             if (!canCaptureSecureLayers
                                     && (windowFlags & WindowManager.LayoutParams.FLAG_SECURE)
@@ -1490,13 +1437,22 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                             final int secureContentPolicy = canCaptureSecureLayers
                                     ? ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE
                                     : ScreenCaptureParams.SECURE_CONTENT_POLICY_REDACT;
-                            final ScreenCaptureInternal.LayerCaptureArgs captureArgs =
+
+                            ScreenCaptureInternal.LayerCaptureArgs.Builder builder =
                                     new ScreenCaptureInternal.LayerCaptureArgs.Builder(
                                                     surfaceControl)
                                             .setChildrenOnly(false)
                                             .setUid(processUid)
-                                            .setSecureContentPolicy(secureContentPolicy)
-                                            .build();
+                                            .setSecureContentPolicy(secureContentPolicy);
+
+                            if (android.view.accessibility.Flags.fixTakeScreenshotOfWindowBounds()
+                                    && !boundsInSurface.isEmpty()) {
+                                builder.setSourceCrop(boundsInSurface);
+                            }
+
+                            final ScreenCaptureInternal.LayerCaptureArgs captureArgs =
+                                    builder.build();
+
                             if (mSystemSupport.performScreenCapture(captureArgs, listener)
                                     != 0) {
                                 try {
@@ -1682,9 +1638,10 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
      * @param displayId The id of the logical display that was added.
      */
     void addWindowTokenForDisplay(int displayId) {
+        final IBinder overlayWindowToken = new Binder();
+        boolean postRemoval = false;
         final long identity = Binder.clearCallingIdentity();
         try {
-            final IBinder overlayWindowToken = new Binder();
             if (wmTracingEnabled()) {
                 logTraceWM("addWindowToken",
                         overlayWindowToken + ";TYPE_ACCESSIBILITY_OVERLAY;" + displayId + ";null");
@@ -1692,10 +1649,27 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             mWindowManagerService.addWindowToken(overlayWindowToken, TYPE_ACCESSIBILITY_OVERLAY,
                     displayId, null /* options */);
             synchronized (mLock) {
-                mOverlayWindowTokens.put(displayId, overlayWindowToken);
+                if (Flags.enableConcurrentUiAutomation() && mClientBinder == null) {
+                    // The connection was reset while we were adding the token.
+                    // Remove it immediately to avoid leak.
+                    postRemoval = true;
+                } else {
+                    mOverlayWindowTokens.put(displayId, overlayWindowToken);
+                }
             }
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+
+        if (postRemoval) {
+            mMainHandler.post(() -> {
+                if (wmTracingEnabled()) {
+                    logTraceWM("removeWindowToken",
+                            overlayWindowToken + ";true;" + displayId);
+                }
+                mWindowManagerService.removeWindowToken(
+                        overlayWindowToken, true, displayId);
+            });
         }
     }
 
@@ -1721,19 +1695,43 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
      * @param displayId The id of the logical display that was added.
      */
     public void onDisplayRemoved(int displayId) {
-        final long identity = Binder.clearCallingIdentity();
-        if (wmTracingEnabled()) {
-            logTraceWM(
-                    "addWindowToken", mOverlayWindowTokens.get(displayId) + ";true;" + displayId);
-        }
-        try {
-            mWindowManagerService.removeWindowToken(mOverlayWindowTokens.get(displayId), true,
-                    displayId);
+        if (android.view.accessibility.Flags.fixBadTokenExceptionOnTeardown()) {
+            final IBinder overlayWindowToken;
             synchronized (mLock) {
+                overlayWindowToken = mOverlayWindowTokens.get(displayId);
                 mOverlayWindowTokens.remove(displayId);
             }
-        } finally {
-            Binder.restoreCallingIdentity(identity);
+
+            if (overlayWindowToken == null) {
+                return;
+            }
+
+            mMainHandler.post(() -> {
+                final long identity = Binder.clearCallingIdentity();
+                try {
+                    if (wmTracingEnabled()) {
+                        logTraceWM("removeWindowToken", overlayWindowToken + ";true;" + displayId);
+                    }
+                    mWindowManagerService.removeWindowToken(overlayWindowToken, true, displayId);
+                } finally {
+                    Binder.restoreCallingIdentity(identity);
+                }
+            });
+        } else {
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                if (wmTracingEnabled()) {
+                    logTraceWM("addWindowToken",
+                            mOverlayWindowTokens.get(displayId) + ";true;" + displayId);
+                }
+                mWindowManagerService.removeWindowToken(mOverlayWindowTokens.get(displayId), true,
+                        displayId);
+                synchronized (mLock) {
+                    mOverlayWindowTokens.remove(displayId);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
         }
     }
 
@@ -1783,9 +1781,6 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
 
     public void resetLocked() {
         mAccessibilityServiceInfo.resetDynamicallyConfigurableProperties();
-        if (!keyEventDispatcherFixFlushRaceCondition()) {
-            mSystemSupport.getKeyEventDispatcher().flush(this);
-        }
         try {
             // Clear the proxy in the other process so this
             // IAccessibilityServiceConnection can be garbage collected.
@@ -2223,7 +2218,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     private int resolveAccessibilityWindowIdLocked(int accessibilityWindowId) {
         if (accessibilityWindowId == AccessibilityWindowInfo.ACTIVE_WINDOW_ID) {
             final int focusedWindowId =
-                    mA11yWindowManager.getActiveWindowId(mSystemSupport.getCurrentUserIdLocked());
+                    mA11yWindowManager.getActiveWindowId(resolveCallingUserId());
             if (!mA11yWindowManager.windowIdBelongsToDisplayType(focusedWindowId, mDisplayTypes)) {
                 return AccessibilityWindowInfo.UNDEFINED_WINDOW_ID;
             }
@@ -2232,7 +2227,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
         return accessibilityWindowId;
     }
 
-    int resolveAccessibilityWindowIdForFindFocusLocked(int windowId, int focusType) {
+    int resolveAccessibilityWindowIdForFindFocusLocked(int windowId, @FocusType int focusType) {
         if (windowId == AccessibilityWindowInfo.ANY_WINDOW_ID) {
             final int focusedWindowId = mA11yWindowManager.getFocusedWindowId(focusType);
             // If the caller is a proxy and the found window doesn't belong to a proxy display
@@ -2265,7 +2260,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
         // we may have to register one but it didn't happen yet.
         if (!mA11yWindowManager.isTrackingWindowsLocked(displayId)) {
             // Invokes client change to make sure tracking window enabled.
-            mSystemSupport.onClientChangeLocked(false);
+            mSystemSupport.onClientChangeLocked(false, mAssignedUserId);
         }
         // We have no windows but do not care about them, done.
         if (!mA11yWindowManager.isTrackingWindowsLocked(displayId)) {
@@ -2314,11 +2309,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                         userId, resolvedWindowId);
             }
             final AccessibilityWindowInfo a11yWindowInfo =
-                    mA11yWindowManager.findA11yWindowInfoByIdLocked(resolvedWindowId);
+                    mA11yWindowManager.findA11yWindowInfoByIdLocked(userId, resolvedWindowId);
             if (a11yWindowInfo != null && a11yWindowInfo.isInPictureInPictureMode()
-                    && mA11yWindowManager.getPictureInPictureActionReplacingConnection() != null
+                    && mA11yWindowManager
+                            .getPictureInPictureActionReplacingConnection(userId) != null
                     && !isA11yFocusAction) {
-                connection = mA11yWindowManager.getPictureInPictureActionReplacingConnection();
+                connection = mA11yWindowManager
+                        .getPictureInPictureActionReplacingConnection(userId);
             }
         }
         final int interrogatingPid = Binder.getCallingPid();
@@ -2331,6 +2328,14 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
 
             if (action == ACTION_CLICK || action == ACTION_LONG_CLICK) {
                 mA11yWindowManager.notifyOutsideTouch(userId, resolvedWindowId);
+            }
+            if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_DRAG_START.getId()) {
+                mWindowManagerService.getAccessibilityController()
+                        .setAccessibilityDragWindowToken(windowToken);
+            } else if (action == AccessibilityNodeInfo
+                    .AccessibilityAction.ACTION_DRAG_DROP.getId()) {
+                mWindowManagerService.getAccessibilityController()
+                        .setAccessibilityDropWindowToken(windowToken);
             }
             if (windowToken != null) {
                 mWindowManagerService.requestWindowFocus(windowToken);
@@ -2370,19 +2375,21 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     private IAccessibilityInteractionConnectionCallback replaceCallbackIfNeeded(
             IAccessibilityInteractionConnectionCallback originalCallback, int resolvedWindowId,
             int interactionId, int interrogatingPid, long interrogatingTid) {
-        final RemoteAccessibilityConnection pipActionReplacingConnection =
-                mA11yWindowManager.getPictureInPictureActionReplacingConnection();
         synchronized (mLock) {
+            final int currentUserId = resolveCallingUserId();
+            final RemoteAccessibilityConnection pipActionReplacingConnection =
+                    mA11yWindowManager.getPictureInPictureActionReplacingConnection(currentUserId);
             final AccessibilityWindowInfo windowInfo =
-                    mA11yWindowManager.findA11yWindowInfoByIdLocked(resolvedWindowId);
+                    mA11yWindowManager.findA11yWindowInfoByIdLocked(
+                            currentUserId, resolvedWindowId);
             if ((windowInfo == null) || !windowInfo.isInPictureInPictureMode()
                 || (pipActionReplacingConnection == null)) {
                 return originalCallback;
             }
+            return new ActionReplacingCallback(originalCallback,
+                    pipActionReplacingConnection.getRemote(), interactionId,
+                    interrogatingPid, interrogatingTid);
         }
-        return new ActionReplacingCallback(originalCallback,
-                pipActionReplacingConnection.getRemote(), interactionId,
-                interrogatingPid, interrogatingTid);
     }
 
     private List<AccessibilityWindowInfo> getWindowsByDisplayLocked(int displayId) {
@@ -2656,7 +2663,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
         try {
             synchronized (mLock) {
                 mUsesAccessibilityCache = enabled;
-                mSystemSupport.onClientChangeLocked(true);
+                mSystemSupport.onClientChangeLocked(true, mAssignedUserId);
             }
         } finally {
             Binder.restoreCallingIdentity(identity);
@@ -2824,17 +2831,17 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             IAccessibilityInteractionConnectionCallback callback) {
         final long identity = Binder.clearCallingIdentity();
         try {
+            SurfaceControl scForOverlay = new SurfaceControl(
+                    sc, "attachAccessibilityOverlayToDisplay");
+
+            // AccessibilityManagerService#attachAccessibilityOverlayToDisplay releases the
+            // SurfaceControl supplied to it. In order to reparent any attached overlays when
+            // the session is removed, we need a not-released SurfaceControl. For this purpose,
+            // we created a copy of the overlay that we can store in mOverlays.
             mSystemSupport.attachAccessibilityOverlayToDisplay(
                     interactionId, displayId, sc, callback);
-            if (scvhSurfaceControlLifetimeFix()) {
-                // AccessibilityManagerService#attachAccessibilityOverlayToDisplay releases the
-                // SurfaceControl supplied to it. In order to reparent any attached overlays when
-                // the session is removed, we need a not-released SurfaceControl. For this purpose,
-                // we store a copy of the provided SurfaceControl in mOverlays.
-                mOverlays.add(new SurfaceControl(sc, "attachAccessibilityOverlayToDisplay"));
-            } else {
-                mOverlays.add(sc);
-            }
+
+            mOverlays.add(scForOverlay);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -2856,7 +2863,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
             synchronized (mLock) {
                 RemoteAccessibilityConnection connection =
                         mA11yWindowManager.getConnectionLocked(
-                                mSystemSupport.getCurrentUserIdLocked(),
+                                resolveCallingUserId(),
                                 resolveAccessibilityWindowIdLocked(accessibilityWindowId));
                 if (connection == null) {
                     callback.sendAttachOverlayResult(
@@ -2907,5 +2914,31 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
     public void setTestBrailleDisplayData(List<Bundle> brailleDisplays) {
         setTestBrailleDisplayData_enforcePermission();
         throw new UnsupportedOperationException();
+    }
+
+    @RequiresNoPermission
+    @Override
+    public void reportServiceReady() {
+        if (!android.view.accessibility.Flags.newShortcutLifecycle()) {
+            return;
+        }
+        if (svcConnTracingEnabled()) {
+            logTraceSvcConn("reportServiceReady", "componentName=" + mComponentName);
+        }
+        LatencyTracker.getInstance(mContext).onActionEnd(
+                LatencyTracker.ACTION_A11Y_SERVICE_STARTUP_CLIENT_INIT);
+    }
+
+    @RequiresNoPermission
+    @Override
+    public void reportUiDrawn() {
+        if (!android.view.accessibility.Flags.newShortcutLifecycle()) {
+            return;
+        }
+        if (svcConnTracingEnabled()) {
+            logTraceSvcConn("reportUiDrawn", "componentName=" + mComponentName);
+        }
+        LatencyTracker.getInstance(mContext).onActionEnd(
+                LatencyTracker.ACTION_A11Y_SERVICE_STARTUP_CLIENT_UI);
     }
 }

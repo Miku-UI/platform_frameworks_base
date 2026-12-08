@@ -16,12 +16,18 @@
 
 package com.android.systemui.personalcontext
 
+import android.app.personalcontext.insight.AugmentedAutofillInsight as AppAugmentedAutofillInsight
+import android.app.personalcontext.insight.AugmentedAutofillOptionInsight as AppAugmentedAutofillOptionInsight
+import android.app.personalcontext.insight.ContextInsightWrapper
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.service.personalcontext.PersonalContextManager
 import android.service.personalcontext.RenderToken
+import android.service.personalcontext.hint.HintConversionUtils
+import android.service.personalcontext.insight.AugmentedAutofillInsight as ServiceAugmentedAutofillInsight
+import android.service.personalcontext.insight.AugmentedAutofillOptionInsight as ServiceAugmentedAutofillOptionInsight
 import android.service.personalcontext.insight.PublishedContextInsight
 import android.service.personalcontext.insight.PublishedContextInsightWrapper
 import android.service.personalcontext.insight.interaction.InsightEvent
@@ -45,6 +51,8 @@ constructor(
         broadcastDispatcher.registerReceiver(
             receiver = this,
             filter = IntentFilter(ACTION_ATTRIBUTION_TRIGGERED),
+            // Not exported is okay since SysUI creates the PendingIntent as well.
+            flags = Context.RECEIVER_NOT_EXPORTED,
         )
     }
 
@@ -59,6 +67,36 @@ constructor(
             return
         }
 
+        if (intent.hasExtra(EXTRA_APP_AUTOFILL_INSIGHT)) {
+            // Surface-based workflow.
+            val appInsight =
+                intent.getParcelableExtra(
+                    EXTRA_APP_AUTOFILL_INSIGHT,
+                    ContextInsightWrapper::class.java,
+                )
+            val parentInsight =
+                intent.getParcelableExtra(EXTRA_PARENT_INSIGHT, ContextInsightWrapper::class.java)
+
+            val serviceInsight =
+                HintConversionUtils.toService(appInsight?.contextInsight)
+                    as? ServiceAugmentedAutofillOptionInsight
+            val serviceParentInsight =
+                HintConversionUtils.toService(parentInsight?.contextInsight)
+                    as? ServiceAugmentedAutofillInsight
+
+            if (serviceInsight == null || serviceParentInsight == null) {
+                Log.e(TAG, "onReceive: failed to unpack parent or child insight from intent")
+                return
+            }
+            personalContextManager.reportInsightEvent(
+                serviceParentInsight,
+                serviceInsight,
+                InsightEvent.EVENT_USER_ATTRIBUTION_REQUESTED,
+            )
+            return
+        }
+
+        // Legacy insight + render token workflow
         val insight =
             intent.getParcelableExtra(
                 EXTRA_AUTOFILL_INSIGHT,
@@ -96,16 +134,38 @@ constructor(
         private const val TAG = "AutofillAttributionStar"
 
         const val ACTION_ATTRIBUTION_TRIGGERED = "action_attribution_triggered"
+        const val EXTRA_PARENT_INSIGHT = "parent_insight"
+        const val EXTRA_APP_AUTOFILL_INSIGHT = "app_autofill_insight"
         const val EXTRA_AUTOFILL_INSIGHT = "autofill_insight"
         const val EXTRA_RENDER_TOKEN = "render_token"
         const val EXTRA_INSIGHT_INDEX = "insight_index"
 
         /**
          * Creates an intent to broadcast back to SysUI containing the necessary info to trigger
-         * attribution.
+         * attribution for an [AppAugmentedAutofillOptionInsight].
+         *
+         * @param parentInsight the parent container insight containing publisher information
+         * @param insight the context insight to request attribution for
+         */
+        fun getAttributionIntent(
+            context: Context,
+            parentInsight: AppAugmentedAutofillInsight,
+            insight: AppAugmentedAutofillOptionInsight,
+        ): Intent {
+            return Intent(ACTION_ATTRIBUTION_TRIGGERED)
+                .setPackage(context.packageName)
+                .putExtra(EXTRA_PARENT_INSIGHT, ContextInsightWrapper(parentInsight))
+                .putExtra(EXTRA_APP_AUTOFILL_INSIGHT, ContextInsightWrapper(insight))
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+        }
+
+        /**
+         * Creates an intent to broadcast back to SysUI containing the necessary info to trigger
+         * attribution for a [PublishedContextInsight].
          *
          * @param insight the published insight to request attribution for
-         * @param renderToken
+         * @param renderToken the render token of the renderer
+         * @param index the index of the insight inside the collection
          */
         fun getAttributionIntent(
             context: Context,

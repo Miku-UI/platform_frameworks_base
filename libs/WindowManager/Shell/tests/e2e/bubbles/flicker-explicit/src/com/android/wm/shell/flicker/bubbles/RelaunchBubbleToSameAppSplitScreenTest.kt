@@ -18,15 +18,12 @@ package com.android.wm.shell.flicker.bubbles
 
 import android.platform.test.annotations.Presubmit
 import android.platform.test.annotations.RequiresFlagsDisabled
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.NavBar
 import android.tools.traces.component.IComponentNameMatcher
 import androidx.test.filters.RequiresDevice
 import com.android.server.wm.flicker.helpers.NewTasksAppHelper
-import com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK
-import com.android.window.flags.Flags.FLAG_INHERIT_CONSECUTIVE_LAUNCH_CALLER_UID
 import com.android.wm.shell.Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING
-import com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE
+import com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_PINNING
 import com.android.wm.shell.Utils.testSetupRule
 import com.android.wm.shell.flicker.bubbles.RelaunchBubbleToSameAppSplitScreenTest.Companion.primaryApp
 import com.android.wm.shell.flicker.bubbles.RelaunchBubbleToSameAppSplitScreenTest.Companion.secondaryApp
@@ -68,13 +65,10 @@ import org.junit.runners.MethodSorters
  * - [AppReplacesPreviousAppInSplitScreenTestCases]: Verifies the [testApp] replaces the
  *   [primaryApp] in split-screen.
  */
-// TODO(b/479182156) Remove this when bubbling is supported in desktop mode.
-@RequiresFlagsDisabled(FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING)
-@RequiresFlagsEnabled(
-    FLAG_ENABLE_CREATE_ANY_BUBBLE,
-    FLAG_ENABLE_BUBBLE_ROOT_TASK,
-    FLAG_INHERIT_CONSECUTIVE_LAUNCH_CALLER_UID,
-)
+// TODO(b/479182156) Remove FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING when bubbling is
+//  supported in desktop mode.
+// TODO(b/502625345) Migrate tests to execute with pinning enabled.
+@RequiresFlagsDisabled(FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING, FLAG_ENABLE_BUBBLE_PINNING)
 @RequiresDevice
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @Presubmit

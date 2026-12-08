@@ -50,6 +50,8 @@ final class OnDeviceIntelligenceShellCommand extends ShellCommand {
                 return setBroadcastKeys();
             case "set-deviceconfig-namespace":
                 return setDeviceConfigNamespace();
+            case "refresh-backends":
+                return refreshBackends();
             default:
                 return handleDefaultCommands(cmd);
         }
@@ -80,6 +82,7 @@ final class OnDeviceIntelligenceShellCommand extends ShellCommand {
                 "  set-deviceconfig-namespace [DeviceConfigNamespace] "
                         + "[DURATION] To set the device config namespace "
                         + "to use for cts tests.");
+        pw.println("  refresh-backends To refresh the list of available gateway backends.");
     }
 
     private int setTemporaryServices() {
@@ -110,9 +113,9 @@ final class OnDeviceIntelligenceShellCommand extends ShellCommand {
 
     private int getConfiguredServices() {
         final PrintWriter out = getOutPrintWriter();
-        String[] services = mService.getServiceNames();
-        out.println("OnDeviceIntelligenceService set to :  " + services[0]
-                + " \n and \n OnDeviceTrustedInferenceService set to : " + services[1]);
+        String[] configs = mService.getConfigurations();
+        out.println("OnDeviceIntelligenceService set to :  " + configs[0]
+                + " \n and \n OnDeviceTrustedInferenceService set to : " + configs[1]);
         return 0;
     }
 
@@ -154,4 +157,17 @@ final class OnDeviceIntelligenceShellCommand extends ShellCommand {
         return 0;
     }
 
+    /**
+     * Refreshes the list of cached available gateway backends.
+     * This is useful during CTS testing when gateway service packages have had their permission
+     * state dynamically overridden (via UiAutomation.addOverridePermissionState), and the
+     * system service needs to refresh its cache to reflect the new state without a full
+     * boot/reboot.
+     */
+    private int refreshBackends() {
+        final PrintWriter out = getOutPrintWriter();
+        mService.updateCachedBackends();
+        out.println("OnDeviceIntelligence available gateway backends refreshed.");
+        return 0;
+    }
 }

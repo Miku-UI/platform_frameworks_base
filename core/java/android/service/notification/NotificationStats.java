@@ -16,6 +16,7 @@
 package android.service.notification;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -31,7 +32,6 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * Information about how the user has interacted with a given notification.
- * @hide
  */
 @SystemApi
 public final class NotificationStats implements Parcelable {
@@ -44,7 +44,7 @@ public final class NotificationStats implements Parcelable {
     private boolean mViewedSettings;
     private boolean mInteracted;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "DISMISSAL_SURFACE_" }, value = {
             DISMISSAL_NOT_DISMISSED, DISMISSAL_OTHER, DISMISSAL_PEEK, DISMISSAL_AOD,
             DISMISSAL_SHADE, DISMISSAL_BUBBLE, DISMISSAL_LOCKSCREEN
@@ -76,18 +76,20 @@ public final class NotificationStats implements Parcelable {
      * Notification has been dismissed from the notification shade.
      */
     public static final int DISMISSAL_SHADE = 3;
+
     /**
      * Notification has been dismissed as a bubble.
-     * @hide
      */
+    @Hide
     public static final int DISMISSAL_BUBBLE = 4;
+
     /**
      * Notification has been dismissed from the lock screen.
-     * @hide
      */
+    @Hide
     public static final int DISMISSAL_LOCKSCREEN = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "DISMISS_SENTIMENT_" }, value = {
             DISMISS_SENTIMENT_UNKNOWN, DISMISS_SENTIMENT_NEGATIVE, DISMISS_SENTIMENT_NEUTRAL,
             DISMISS_SENTIMENT_POSITIVE
@@ -121,9 +123,6 @@ public final class NotificationStats implements Parcelable {
     public NotificationStats() {
     }
 
-    /**
-     * @hide
-     */
     @SystemApi
     protected NotificationStats(Parcel in) {
         mSeen = in.readByte() != 0;

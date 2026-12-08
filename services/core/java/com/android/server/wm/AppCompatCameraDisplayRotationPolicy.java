@@ -132,7 +132,7 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
     /**
      * Determines orientation for Camera compatibility.
      *
-     * <p>The goal of this function is to compute a orientation which would align orientations of
+     * <p>The goal of this function is to compute an orientation which would align orientations of
      * portrait app window and natural orientation of the device and set opposite to natural
      * orientation for a landscape app window. This is one of the strongest assumptions that apps
      * make when they implement camera previews. Since app and natural display orientations aren't
@@ -453,6 +453,20 @@ final class AppCompatCameraDisplayRotationPolicy implements AppCompatCameraState
                 ProtoLog.v(WM_DEBUG_CAMERA_COMPAT, "%s: Display id=%d is notified that Camera"
                         + " is closed, updating rotation.", TAG_CAMERA_COMPAT, displayId);
                 displayContent.updateOrientation();
+            }
+        }
+    }
+
+    void onActivityDisplayChanged(@NonNull ActivityRecord activity,
+            @Nullable DisplayContent prevDc, @NonNull DisplayContent newDc) {
+        final Task task = activity.getTask();
+        if (task != null && mActiveCameraCompat.contains(task.mTaskId)) {
+            mActiveCameraCompat.put(task.mTaskId, newDc.mDisplayId);
+            if (prevDc != null && isTreatmentEnabledForDisplay(prevDc)) {
+                prevDc.updateOrientation();
+            }
+            if (isTreatmentEnabledForDisplay(newDc)) {
+                newDc.updateOrientation();
             }
         }
     }

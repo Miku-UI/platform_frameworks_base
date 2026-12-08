@@ -18,17 +18,19 @@ package com.android.server.wm;
 
 import android.annotation.NonNull;
 import android.content.pm.PackageManager;
+import android.tracing.changelogging.TrackedField;
 
 import com.android.server.wm.utils.OptPropFactory;
 
 /**
- * Encapsulate logic related to operations guarded by an app override.
+ * Encapsulates logic related to operations guarded by an app override.
  */
 public class AppCompatOverrides {
 
     @NonNull
     private final AppCompatOrientationOverrides mOrientationOverrides;
     @NonNull
+    @TrackedField(isProtoInlined = true)
     private final AppCompatCameraOverrides mCameraOverrides;
     @NonNull
     private final AppCompatAspectRatioOverrides mAspectRatioOverrides;
@@ -65,7 +67,7 @@ public class AppCompatOverrides {
                 optPropBuilder);
         mLetterboxOverrides = new AppCompatLetterboxOverrides(activityRecord,
                 appCompatConfiguration);
-        mDisplayOverrides = new AppCompatDisplayOverrides(activityRecord);
+        mDisplayOverrides = new AppCompatDisplayOverrides(activityRecord, optPropBuilder);
         mSandboxOverrides = new AppCompatSandboxOverrides(activityRecord, optPropBuilder);
     }
 

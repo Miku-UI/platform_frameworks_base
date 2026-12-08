@@ -29,6 +29,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -37,6 +38,7 @@ import android.content.res.TypedArray;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -44,7 +46,9 @@ import android.service.dreams.DreamService;
 import android.service.dreams.Flags;
 import android.service.dreams.IDreamOverlayCallback;
 import android.testing.TestableLooper;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 
 import androidx.test.filters.SmallTest;
@@ -56,6 +60,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.lang.ref.WeakReference;
@@ -63,8 +68,7 @@ import java.lang.ref.WeakReference;
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class DreamServiceTest {
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private static final String TEST_PACKAGE_NAME = "com.android.frameworks.dreamservicetests";
 
@@ -87,15 +91,14 @@ public class DreamServiceTest {
                 "com.android.frameworks.dreamservicetests/.TestDreamSettingsActivity";
         final DreamService.DreamMetadata metadata = getDreamMetadata(testDreamClassName);
 
-        assertThat(metadata.settingsActivity).isEqualTo(
-                ComponentName.unflattenFromString(testSettingsActivity));
+        assertThat(metadata.settingsActivity)
+                .isEqualTo(ComponentName.unflattenFromString(testSettingsActivity));
         assertFalse(metadata.showComplications);
         assertThat(metadata.dreamCategory).isEqualTo(DreamService.DREAM_CATEGORY_HOME_PANEL);
         assertThat(metadata.userSelectable).isTrue();
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_USER_SELECTABLE_METADATA)
     public void testMetadataParsing_userSelectableDisabled()
             throws PackageManager.NameNotFoundException {
         final String testDreamClassName =
@@ -103,17 +106,6 @@ public class DreamServiceTest {
         final DreamService.DreamMetadata metadata = getDreamMetadata(testDreamClassName);
 
         assertThat(metadata.userSelectable).isFalse();
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_USER_SELECTABLE_METADATA)
-    public void testMetadataParsing_userSelectable_withFlagDisabled()
-            throws PackageManager.NameNotFoundException {
-        final String testDreamClassName =
-                "com.android.server.dreams.TestDreamServiceUserSelectableDisabled";
-        final DreamService.DreamMetadata metadata = getDreamMetadata(testDreamClassName);
-
-        assertThat(metadata.userSelectable).isTrue();
     }
 
     @Test
@@ -164,74 +156,74 @@ public class DreamServiceTest {
     private DreamService.DreamMetadata getDreamMetadata(String dreamClassName)
             throws PackageManager.NameNotFoundException {
         final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        final ServiceInfo si = context.getPackageManager().getServiceInfo(
-                new ComponentName(TEST_PACKAGE_NAME, dreamClassName),
-                PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA));
+        final ServiceInfo si =
+                context.getPackageManager()
+                        .getServiceInfo(
+                                new ComponentName(TEST_PACKAGE_NAME, dreamClassName),
+                                PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA));
         return DreamService.getDreamMetadata(context, si);
     }
 
-    /**
-     * Verifies progressing a {@link DreamService} to creation
-     */
+    /** Verifies progressing a {@link DreamService} to creation */
     @Test
     public void testCreate() throws Exception {
-        final TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setShouldShowComplications(true)
-                .build();
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setShouldShowComplications(true)
+                        .build();
         assertTrue(environment.advance(TestDreamEnvironment.DREAM_STATE_CREATE));
     }
 
-    /**
-     * Verifies progressing a {@link DreamService}  to binding
-     */
+    /** Verifies progressing a {@link DreamService} to binding */
     @Test
     public void testBind() throws Exception {
-        final TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setShouldShowComplications(true)
-                .build();
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setShouldShowComplications(true)
+                        .build();
         assertTrue(environment.advance(TestDreamEnvironment.DREAM_STATE_BIND));
     }
 
     /**
-     * Verifies progressing a {@link DreamService} through
-     * {@link android.service.dreams.DreamActivity} creation.
+     * Verifies progressing a {@link DreamService} through {@link
+     * android.service.dreams.DreamActivity} creation.
      */
     @Test
     public void testDreamActivityCreate() throws Exception {
-        final TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setShouldShowComplications(true)
-                .build();
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setShouldShowComplications(true)
+                        .build();
         assertTrue(environment.advance(TestDreamEnvironment.DREAM_STATE_DREAM_ACTIVITY_CREATED));
     }
 
-    /**
-     * Verifies progressing a {@link DreamService} through starting.
-     */
+    /** Verifies progressing a {@link DreamService} through starting. */
     @Test
     public void testStart() throws Exception {
-        final TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setShouldShowComplications(true)
-                .build();
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setShouldShowComplications(true)
+                        .build();
         assertTrue(environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED));
     }
 
-    /**
-     * Verifies progressing a {@link DreamService} through waking.
-     */
+    /** Verifies progressing a {@link DreamService} through waking. */
     @Test
     public void testWake() throws Exception {
-        final TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setShouldShowComplications(true)
-                .build();
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setShouldShowComplications(true)
+                        .build();
         assertTrue(environment.advance(TestDreamEnvironment.DREAM_STATE_WOKEN));
     }
 
     @Test
     public void testRedirect() throws Exception {
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setDreamOverlayPresent(true)
-                .setShouldShowComplications(true)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDreamOverlayPresent(true)
+                        .setShouldShowComplications(true)
+                        .build();
 
         environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
         final IDreamOverlayCallback overlayCallback = environment.getDreamOverlayCallback();
@@ -246,8 +238,8 @@ public class DreamServiceTest {
         final IBinder binder = new Binder();
         final DreamService service = Mockito.mock(DreamService.class);
         final WeakReference<DreamService> serviceRef = new WeakReference<>(service);
-        DreamService.DreamActivityCallbacks callbacks = new DreamService.DreamActivityCallbacks(
-                binder, serviceRef);
+        DreamService.DreamActivityCallbacks callbacks =
+                new DreamService.DreamActivityCallbacks(binder, serviceRef);
         callbacks.onActivityDestroyed();
         assertThat(mockingDetails(service).getInvocations().size()).isNotEqualTo(0);
         clearInvocations(service);
@@ -256,10 +248,9 @@ public class DreamServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DREAM_HANDLES_CONFIRM_KEYS)
     public void testPartialKeyHandling() throws Exception {
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper).build();
         environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
 
         // Ensure service does not crash from only receiving up event.
@@ -267,10 +258,83 @@ public class DreamServiceTest {
     }
 
     @Test
+    @EnableFlags({
+        Flags.FLAG_DREAM_OVERLAY_TRIGGER_ACTIONS_FROM_KEY_EVENTS,
+        Flags.FLAG_DREAMS_SWITCHER
+    })
+    public void testConfirmKeyLongPressAllFlagsEnabledTriggersDreamSwitcher() throws Exception {
+        verifyConfirmKeyLongPressSwitcherBehavior(
+                /* switcherConfigEnabled= */ true, /* expectedTriggered= */ true);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_DREAM_OVERLAY_TRIGGER_ACTIONS_FROM_KEY_EVENTS)
+    @EnableFlags({Flags.FLAG_DREAMS_SWITCHER})
+    public void testConfirmKeyLongPressTriggerActionsFromKeyEventsDisabledDoesNotTrigger()
+            throws Exception {
+        verifyConfirmKeyLongPressSwitcherBehavior(
+                /* switcherConfigEnabled= */ true, /* expectedTriggered= */ false);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_DREAMS_SWITCHER)
+    @EnableFlags({
+        Flags.FLAG_DREAM_OVERLAY_TRIGGER_ACTIONS_FROM_KEY_EVENTS
+    })
+    public void testConfirmKeyLongPressDreamsSwitcherDisabledDoesNotTrigger() throws Exception {
+        verifyConfirmKeyLongPressSwitcherBehavior(
+                /* switcherConfigEnabled= */ true, /* expectedTriggered= */ false);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_DREAM_OVERLAY_TRIGGER_ACTIONS_FROM_KEY_EVENTS,
+        Flags.FLAG_DREAMS_SWITCHER
+    })
+    public void testConfirmKeyLongPressConfigDisabledDoesNotTrigger() throws Exception {
+        verifyConfirmKeyLongPressSwitcherBehavior(
+                /* switcherConfigEnabled= */ false, /* expectedTriggered= */ false);
+    }
+
+    private void verifyConfirmKeyLongPressSwitcherBehavior(
+            boolean switcherConfigEnabled, boolean expectedTriggered) throws Exception {
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDreamOverlayPresent(true)
+                        .setDreamSwitcherEnabledConfig(switcherConfigEnabled)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        // Send initial press
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+
+        // Send long press repeat event
+        KeyEvent longPressEvent =
+                new KeyEvent(
+                        0,
+                        0,
+                        KeyEvent.ACTION_DOWN,
+                        KeyEvent.KEYCODE_ENTER,
+                        1,
+                        0,
+                        0,
+                        0,
+                        KeyEvent.FLAG_LONG_PRESS);
+        environment.dispatchKeyEvent(longPressEvent);
+
+        // Verify dream switcher dialog triggered
+        if (expectedTriggered) {
+            verify(environment.getDreamOverlayClient()).triggerDreamSwitcherDialog();
+        } else {
+            verify(environment.getDreamOverlayClient(), never()).triggerDreamSwitcherDialog();
+        }
+    }
+
+    @Test
     public void testSetBrightness() throws Exception {
         final float screenBrightness = .45f;
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper).build();
         environment.advance(TestDreamEnvironment.DREAM_STATE_DREAM_ACTIVITY_CREATED);
         environment.setDreamScreenBrightness(screenBrightness);
         final WindowManager.LayoutParams params = environment.getLatestLayoutParams();
@@ -280,19 +344,19 @@ public class DreamServiceTest {
     @Test
     public void testSetBrightnessNoWindowEarlyExits() throws Exception {
         final float screenBrightness = .45f;
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper).build();
 
         // This call should not crash
         environment.setDreamScreenBrightness(screenBrightness);
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DREAM_HANDLES_BEING_OBSCURED)
     public void testComeToFront() throws Exception {
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setDreamOverlayPresent(true)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDreamOverlayPresent(true)
+                        .build();
         environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
 
         // Call comeToFront through binder.
@@ -305,12 +369,12 @@ public class DreamServiceTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DREAM_HANDLES_BEING_OBSCURED)
     public void testComeToFront_noOverlay() throws Exception {
         // Dream environment with no overlay present
-        TestDreamEnvironment environment = new TestDreamEnvironment.Builder(mTestableLooper)
-                .setDreamOverlayPresent(false)
-                .build();
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDreamOverlayPresent(false)
+                        .build();
         environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
 
         // Call comeToFront through binder.
@@ -320,5 +384,172 @@ public class DreamServiceTest {
 
         // Overlay client does not receives call.
         verify(environment.getDreamOverlayClient(), never()).comeToFront();
+    }
+
+    @Test
+    public void testConfirmKey_dismissKeyguardSucceeded_wakesUp() throws Exception {
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper).build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final KeyguardManager keyguardManager = Mockito.mock(KeyguardManager.class);
+        when(keyguardManager.isKeyguardLocked()).thenReturn(true);
+
+        final ArgumentCaptor<KeyguardManager.KeyguardDismissCallback> callbackCaptor =
+                ArgumentCaptor.forClass(KeyguardManager.KeyguardDismissCallback.class);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.setKeyguardManager(keyguardManager);
+        service.resetWakeUpCalled();
+
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+
+        verify(keyguardManager)
+                .requestDismissKeyguard(eq(service.getActivity()), callbackCaptor.capture());
+        assertFalse(service.wakeUpCalled());
+
+        callbackCaptor.getValue().onDismissSucceeded();
+        assertTrue(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testConfirmKey_keyguardNotLocked_wakesUp() throws Exception {
+        TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper).build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final KeyguardManager keyguardManager = Mockito.mock(KeyguardManager.class);
+        when(keyguardManager.isKeyguardLocked()).thenReturn(false);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.setKeyguardManager(keyguardManager);
+        service.resetWakeUpCalled();
+
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+
+        verify(keyguardManager, never()).requestDismissKeyguard(any(), any());
+        assertTrue(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testMouseMovement_interactiveDreamConfigEnabled_wakesUp() throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnMouseMove(true)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        final long time = SystemClock.uptimeMillis();
+        final MotionEvent event = MotionEvent.obtain(
+                time, time, MotionEvent.ACTION_HOVER_MOVE, 100f, 100f, 0);
+        event.setSource(InputDevice.SOURCE_MOUSE);
+
+        environment.dispatchGenericMotionEvent(event);
+
+        assertTrue(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testMouseDrag_interactiveDreamConfigEnabled_wakesUp() throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnMouseMove(true)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        final long time = SystemClock.uptimeMillis();
+        final MotionEvent event = MotionEvent.obtain(
+                time, time, MotionEvent.ACTION_MOVE, 100f, 100f, 0);
+        event.setSource(InputDevice.SOURCE_MOUSE);
+
+        environment.dispatchTouchEvent(event);
+
+        assertTrue(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testMouseMovement_interactiveDreamConfigDisabled_doesNotWakeUp() throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnMouseMove(false)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        final long time = SystemClock.uptimeMillis();
+        final MotionEvent event = MotionEvent.obtain(
+                time, time, MotionEvent.ACTION_HOVER_MOVE, 100f, 100f, 0);
+        event.setSource(InputDevice.SOURCE_MOUSE);
+
+        environment.dispatchGenericMotionEvent(event);
+
+        assertFalse(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testKeyPress_dismissInteractiveDreamOnKeyEnabled_wakesUpOnActionUp()
+            throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnKey(true)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A));
+
+        assertTrue(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testKeyPress_dismissInteractiveDreamOnKeyEnabled_doesNotWakeUpOnActionDown()
+            throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnKey(true)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A));
+
+        assertFalse(service.wakeUpCalled());
+    }
+
+    @Test
+    public void testKeyPress_dismissInteractiveDreamOnKeyDisabled_doesNotWakeUpOnActionUp()
+            throws Exception {
+        final TestDreamEnvironment environment =
+                new TestDreamEnvironment.Builder(mTestableLooper)
+                        .setDismissInteractiveDreamOnKey(false)
+                        .build();
+        environment.advance(TestDreamEnvironment.DREAM_STATE_STARTED);
+
+        final TestDreamService service = environment.getService();
+        service.setInteractive(true);
+        service.resetWakeUpCalled();
+
+        environment.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_A));
+
+        assertFalse(service.wakeUpCalled());
     }
 }

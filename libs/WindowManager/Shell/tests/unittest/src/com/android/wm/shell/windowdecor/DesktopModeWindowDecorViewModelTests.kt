@@ -44,9 +44,7 @@ import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
-import android.view.Display
 import android.view.Display.DEFAULT_DISPLAY
-import android.view.DisplayInfo
 import android.view.ISystemGestureExclusionListener
 import android.view.InputDevice
 import android.view.InsetsSource
@@ -61,6 +59,7 @@ import android.view.View
 import android.view.ViewRootImpl
 import android.view.WindowInsets.Type.statusBars
 import android.window.TaskSnapshot
+import android.window.TransitionInfo
 import android.window.WindowContainerTransaction
 import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito
@@ -77,17 +76,20 @@ import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopTasksController.SnapPosition
 import com.android.wm.shell.desktopmode.common.ToggleTaskSizeInteraction
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource
+import com.android.wm.shell.splitscreen.SplitScreen
 import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.windowdecor.DesktopModeWindowDecorViewModel.DefaultWindowDecorationActions
+import com.android.wm.shell.windowdecor.common.WindowDecorationGestureExclusionTracker
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallback
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility
 import com.google.common.truth.Truth.assertThat
 import java.util.ArrayList
 import junit.framework.Assert.assertFalse
 import junit.framework.Assert.assertTrue
 import junit.framework.Assert.fail
+import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,6 +99,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -137,17 +140,8 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS)
-    fun createWindowDecoration_displayRetrievedFromDisplayManagerWhenUnavailableInDisplayController() {
-        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
-        setUpMockDecorationForTask(task)
-        val display = Display(mock(), task.displayId, DisplayInfo(), context.resources)
-        whenever(mockDisplayController.getDisplayContext(task.displayId)).thenReturn(null)
-        whenever(mockDisplayController.getDisplay(task.displayId)).thenReturn(display)
-        val taskSurface = SurfaceControl()
-        onTaskOpening(task, taskSurface)
-        // Verify display was retrieved from the display manager
-        verify(spyContext).createDisplayContext(display)
+    fun testSetLayerPropertyTargetByIdToRecents() {
+        verify(mockLayerPropertyTargetHelper).taskLayerPropertyHandoverTargetById = any()
     }
 
     @Test
@@ -228,10 +222,19 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
             task,
             INITIAL_BOUNDS,
             DesktopTasksController.SnapPosition.LEFT,
+            DEFAULT_DISPLAY,
         )
 
         verify(mockTilingWindowDecoration, times(1))
-            .snapToHalfScreen(any(), anyOrNull(), any(), any(), isNull())
+            .snapToHalfScreen(
+                any(),
+                anyOrNull(),
+                any(),
+                any(),
+                eq(DEFAULT_DISPLAY),
+                isNull(),
+                anyOrNull(),
+            )
 
         desktopModeWindowDecorViewModel.snapPersistedTaskToHalfScreen(
             task,
@@ -240,7 +243,15 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
         )
 
         verify(mockTilingWindowDecoration, times(1))
-            .snapToHalfScreen(any(), anyOrNull(), any(), any(), isNotNull())
+            .snapToHalfScreen(
+                any(),
+                anyOrNull(),
+                any(),
+                any(),
+                eq(DEFAULT_DISPLAY),
+                isNotNull(),
+                anyOrNull(),
+            )
     }
 
     @Test
@@ -410,6 +421,22 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_SWIPE_DOWN_TO_SHOW_FULLSCREEN_HEADER)
+    fun testOnSwipeFromTop_notifiesOnlyDecorsInDisplay() {
+        val task1 = createTask(windowingMode = WINDOWING_MODE_FREEFORM, displayId = 1)
+        val decoration1 = setUpMockDecorationForTask(task1)
+        onTaskOpening(task1)
+        val task2 = createTask(windowingMode = WINDOWING_MODE_FREEFORM, displayId = 2)
+        val decoration2 = setUpMockDecorationForTask(task2)
+        onTaskOpening(task2)
+
+        desktopModeOnInsetsChangedListener.onSwipeFromTop(2 /* displayId */)
+
+        verify(decoration1, never()).onSwipeFromTop()
+        verify(decoration2).onSwipeFromTop()
+    }
+
+    @Test
     fun testKeyguardState_notifiesAllDecors() {
         val decoration1 = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
         val decoration2 = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
@@ -421,9 +448,26 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
             false, /* animatingDismiss */
         )
 
+        verify(decoration1).cancelDrag()
         verify(decoration1).onKeyguardStateChanged(true /* visible */, true /* occluded */)
+        verify(decoration2).cancelDrag()
         verify(decoration2).onKeyguardStateChanged(true /* visible */, true /* occluded */)
+        verify(decoration3).cancelDrag()
         verify(decoration3).onKeyguardStateChanged(true /* visible */, true /* occluded */)
+    }
+
+    @Test
+    fun testKeyguardState_invisible_doesNotCancelDrag() {
+        val decoration = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+
+        desktopModeOnKeyguardChangedListener.onKeyguardVisibilityChanged(
+            false /* visible */,
+            false /* occluded */,
+            false, /* animatingDismiss */
+        )
+
+        verify(decoration, never()).cancelDrag()
+        verify(decoration).onKeyguardStateChanged(false /* visible */, false /* occluded */)
     }
 
     @Test
@@ -462,13 +506,31 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
 
         verify(mockDesktopTasksController)
             .toggleDesktopTaskSize(
-                decor.taskInfo,
-                ToggleTaskSizeInteraction(
-                    ToggleTaskSizeInteraction.Direction.MAXIMIZE,
-                    ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
-                    InputMethod.UNKNOWN_INPUT_METHOD,
+                eq(decor.taskInfo),
+                eq(
+                    ToggleTaskSizeInteraction(
+                        ToggleTaskSizeInteraction.Direction.MAXIMIZE,
+                        ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
+                        InputMethod.UNKNOWN_INPUT_METHOD,
+                    )
                 ),
+                anyOrNull(),
             )
+    }
+
+    @Test
+    fun testOnDecorMaximizedOrRestored_isPinned_doesNothing() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val decor = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+        whenever(mockPinnedLayerController.isPinned(decor.taskInfo.taskId)).thenReturn(true)
+
+        windowDecorationActions.onMaximizeOrRestore(
+            decor.taskInfo.taskId,
+            ToggleTaskSizeInteraction.AmbiguousSource.HEADER_BUTTON,
+            InputMethod.UNKNOWN_INPUT_METHOD,
+        )
+
+        verify(mockDesktopTasksController, never()).toggleDesktopTaskSize(any(), any(), anyOrNull())
     }
 
     @Test
@@ -487,12 +549,15 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
 
         verify(mockDesktopTasksController)
             .toggleDesktopTaskSize(
-                decor.taskInfo,
-                ToggleTaskSizeInteraction(
-                    ToggleTaskSizeInteraction.Direction.MAXIMIZE,
-                    ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
-                    InputMethod.UNKNOWN_INPUT_METHOD,
+                eq(decor.taskInfo),
+                eq(
+                    ToggleTaskSizeInteraction(
+                        ToggleTaskSizeInteraction.Direction.MAXIMIZE,
+                        ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
+                        InputMethod.UNKNOWN_INPUT_METHOD,
+                    )
                 ),
+                anyOrNull(),
             )
     }
 
@@ -510,12 +575,15 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
 
         verify(mockDesktopTasksController)
             .toggleDesktopTaskSize(
-                decor.taskInfo,
-                ToggleTaskSizeInteraction(
-                    ToggleTaskSizeInteraction.Direction.RESTORE,
-                    ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_RESTORE,
-                    InputMethod.UNKNOWN_INPUT_METHOD,
+                eq(decor.taskInfo),
+                eq(
+                    ToggleTaskSizeInteraction(
+                        ToggleTaskSizeInteraction.Direction.RESTORE,
+                        ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_RESTORE,
+                        InputMethod.UNKNOWN_INPUT_METHOD,
+                    )
                 ),
+                anyOrNull(),
             )
     }
 
@@ -549,11 +617,12 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
         verify(mockDesktopTasksController, never())
             .snapToHalfScreen(
                 eq(decor.taskInfo),
-                any(),
                 eq(currentBounds),
                 eq(SnapPosition.LEFT),
                 eq(ResizeTrigger.MAXIMIZE_BUTTON),
                 eq(InputMethod.UNKNOWN_INPUT_METHOD),
+                eq(DEFAULT_DISPLAY),
+                onAnimationStart = anyOrNull(),
             )
     }
 
@@ -587,11 +656,12 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
         verify(mockDesktopTasksController, never())
             .snapToHalfScreen(
                 eq(decor.taskInfo),
-                any(),
                 eq(currentBounds),
                 eq(SnapPosition.RIGHT),
                 eq(ResizeTrigger.MAXIMIZE_BUTTON),
                 eq(InputMethod.UNKNOWN_INPUT_METHOD),
+                eq(DEFAULT_DISPLAY),
+                onAnimationStart = anyOrNull(),
             )
     }
 
@@ -611,22 +681,7 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
                 any(),
                 eq(DesktopModeTransitionSource.APP_HANDLE_MENU_BUTTON),
                 anyOrNull(),
-                anyOrNull(),
-                anyOrNull(),
             )
-    }
-
-    @Test
-    fun testDecor_onClickToDesktop_addsCaptionInsets() {
-        val windowDecorationActions = createDefaultWindowActions()
-        val decor = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FULLSCREEN)
-
-        windowDecorationActions.onToDesktop(
-            decor.taskInfo.taskId,
-            DesktopModeTransitionSource.APP_HANDLE_MENU_BUTTON,
-        )
-
-        verify(decor).addCaptionInset(any())
     }
 
     @Test
@@ -656,6 +711,17 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
                 decor.taskInfo.taskId,
                 SplitScreenController.EXIT_REASON_DESKTOP_MODE,
             )
+    }
+
+    @Test
+    fun testDecor_onClickToFullscreen_nullDecoration_doesNothing() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val nonExistentTaskId = 999
+
+        windowDecorationActions.onToFullscreen(nonExistentTaskId)
+
+        verify(mockDesktopTasksController, never()).moveToFullscreen(any(), any(), anyOrNull())
+        verify(mockSplitScreenController, never()).moveTaskToFullscreen(any(), any())
     }
 
     @Test
@@ -743,6 +809,19 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
             .setAppHandleEducationTooltipCallbacks(any(), any())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @EnableFlags(com.android.wm.shell.Flags.FLAG_ENABLE_APP_HANDLE_EDU_POPUP)
+    @DisableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
+    fun testDecor_appHandleEduPopupEnabled_setsAppHandleEducationTooltipClickCallbacks() {
+        desktopState.canEnterDesktopMode = true
+
+        shellInit.init()
+
+        verify(mockAppHandleEducationController, times(1))
+            .setAppHandleEducationTooltipCallbacks(any(), any())
+    }
+
     @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
     fun testDecor_invokeOpenHandleMenuCallback_openHandleMenu() {
@@ -768,7 +847,10 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
+    @DisableFlags(
+        Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION,
+        com.android.wm.shell.Flags.FLAG_ENABLE_APP_HANDLE_EDU_POPUP,
+    )
     fun testDecor_openTaskWithFlagDisabled_doNotOpenHandleMenu() {
         desktopState.canEnterDesktopMode = true
         val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
@@ -849,6 +931,35 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    fun testOpenHandleMenu_nullDecoration_doesNotExecuteOnBgThread() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val nonExistentTaskId = 999
+
+        windowDecorationActions.onOpenHandleMenu(nonExistentTaskId)
+
+        verify(mockActivityTaskManager, never()).getRecentTasks(any(), any(), any())
+    }
+
+    @Test
+    fun testOpenHandleMenu_nullTaskInfoOnBgThread_doesNotCreateHandleMenu() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val decor = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskId = decor.taskInfo.taskId
+        val handleMenuController = mock<HandleMenuController>()
+        whenever(decor.handleMenuController).thenReturn(handleMenuController)
+
+        // Simulate taskInfo becoming null before background execution
+        whenever(decor.taskInfo).thenReturn(null)
+
+        windowDecorationActions.onOpenHandleMenu(taskId)
+        bgExecutor.flushAll()
+        testShellExecutor.flushAll()
+
+        verify(mockActivityTaskManager, never()).getRecentTasks(any(), any(), any())
+        verify(handleMenuController, never()).createHandleMenu(any())
+    }
+
+    @Test
     @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
     fun testDecor_invokeOnToDesktopCallback_setsAppHandleEducationTooltipClickCallbacks() {
         desktopState.canEnterDesktopMode = true
@@ -865,14 +976,7 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
         )
 
         verify(mockDesktopTasksController, times(1))
-            .moveTaskToDefaultDeskAndActivate(
-                any(),
-                any(),
-                any(),
-                anyOrNull(),
-                anyOrNull(),
-                anyOrNull(),
-            )
+            .moveTaskToDefaultDeskAndActivate(any(), any(), any(), anyOrNull())
     }
 
     @Test
@@ -1025,6 +1129,22 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    fun testOnTopologyChanged_cancelsDrag() {
+        val decoration1 = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+        val decoration2 = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+        val decoration3 = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+
+        val listenerArgumentCaptor = argumentCaptor<DisplayController.OnDisplaysChangedListener>()
+        verify(mockDisplayController, atLeastOnce())
+            .addDisplayWindowListener(listenerArgumentCaptor.capture())
+        listenerArgumentCaptor.allValues.forEach { it.onTopologyChanged(mock()) }
+
+        verify(decoration1).cancelDrag()
+        verify(decoration2).cancelDrag()
+        verify(decoration3).cancelDrag()
+    }
+
+    @Test
     fun testCloseButtonInFreeform_closeWindow_ignoreMoveEventsWithoutBoundsChange() {
         val onClickListenerCaptor = argumentCaptor<View.OnClickListener>()
         val gestureInterceptorCaptor = argumentCaptor<WindowDecorLinearLayout.GestureInterceptor>()
@@ -1037,7 +1157,8 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
 
         mockTaskPositioner.stub {
             on { onDragPositioningStart(any(), any(), any(), any(), any()) } doReturn INITIAL_BOUNDS
-            on { onDragPositioningMove(any(), any(), any()) } doReturn INITIAL_BOUNDS
+            on { onDragPositioningMove(any(), any(), any()) } doReturn
+                DragPositioningCallback.OnDragPositioningResult(INITIAL_BOUNDS)
             on { onDragPositioningEnd(any(), any(), any()) } doReturn INITIAL_BOUNDS
         }
 
@@ -1135,6 +1256,7 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun testImmersiveRestoreButtonClick_exitsImmersiveMode() {
         val onClickListenerCaptor = argumentCaptor<View.OnClickListener>()
         val decor =
@@ -1172,16 +1294,20 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
 
         verify(mockDesktopTasksController)
             .toggleDesktopTaskSize(
-                decor.taskInfo,
-                ToggleTaskSizeInteraction(
-                    ToggleTaskSizeInteraction.Direction.MAXIMIZE,
-                    ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
-                    InputMethod.UNKNOWN_INPUT_METHOD,
+                eq(decor.taskInfo),
+                eq(
+                    ToggleTaskSizeInteraction(
+                        ToggleTaskSizeInteraction.Direction.MAXIMIZE,
+                        ToggleTaskSizeInteraction.Source.HEADER_BUTTON_TO_MAXIMIZE,
+                        InputMethod.UNKNOWN_INPUT_METHOD,
+                    )
                 ),
+                anyOrNull(),
             )
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun testImmersiveMenuOptionClick_entersImmersiveMode() {
         val windowDecorationActions = createDefaultWindowActions()
         val decor =
@@ -1199,6 +1325,7 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun testImmersiveMenuOptionClick_exitsTiling() {
         val windowDecorationActions = createDefaultWindowActions()
         val decor =
@@ -1235,6 +1362,108 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_DEFER_WINDOW_DECOR_RELAYOUT_DURING_TOGGLE_RESIZE)
+    fun testOnTaskInfoChanged_duringToggleResizing_defersRelayout() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+
+        onTaskOpening(task, taskSurface)
+        assertTrue(windowDecorByTaskIdSpy.contains(task.taskId))
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(true)
+
+        desktopModeWindowDecorViewModel.onTaskInfoChanged(task)
+
+        verify(decoration, never()).relayout(any(), any(), any())
+        verify(decoration).updateTaskInfo(task)
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(false)
+
+        resizeListener.onAnimationEnd(task.taskId)
+
+        verify(decoration).relayout(eq(task), any(), anyOrNull())
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DEFER_WINDOW_DECOR_RELAYOUT_DURING_TOGGLE_RESIZE)
+    fun testOnTaskInfoChanged_duringToggleResizing_transitionConsumed_triggersRelayout() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+
+        onTaskOpening(task, taskSurface)
+        assertTrue(windowDecorByTaskIdSpy.contains(task.taskId))
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(true)
+
+        desktopModeWindowDecorViewModel.onTaskInfoChanged(task)
+
+        verify(decoration, never()).relayout(any(), any(), any())
+        verify(decoration).updateTaskInfo(task)
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(false)
+
+        resizeListener.onTransitionConsumed(task.taskId)
+
+        verify(decoration).relayout(eq(task), any(), anyOrNull())
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_DEFER_WINDOW_DECOR_RELAYOUT_DURING_TOGGLE_RESIZE)
+    fun testOnTaskInfoChanged_duringToggleResizing_flagDisabled_doesNotDeferRelayout() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+
+        onTaskOpening(task, taskSurface)
+        assertTrue(windowDecorByTaskIdSpy.contains(task.taskId))
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(true)
+
+        desktopModeWindowDecorViewModel.onTaskInfoChanged(task)
+
+        verify(decoration).relayout(eq(task), any(), anyOrNull())
+        verify(decoration, never()).updateTaskInfo(task)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DEFER_WINDOW_DECOR_RELAYOUT_DURING_TOGGLE_RESIZE)
+    fun testOnTaskInfoChanged_flagEnabled_notToggleResizing_doesNotDeferRelayout() {
+        shellInit.init()
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+
+        onTaskOpening(task, taskSurface)
+        assertTrue(windowDecorByTaskIdSpy.contains(task.taskId))
+
+        whenever(mockDesktopTasksController.isToggleResizing(task.taskId)).thenReturn(false)
+
+        desktopModeWindowDecorViewModel.onTaskInfoChanged(task)
+
+        verify(decoration).relayout(eq(task), any(), anyOrNull())
+        verify(decoration, never()).updateTaskInfo(task)
+    }
+
+    @Test
     @DisableFlags(Flags.FLAG_ENABLE_BUG_FIXES_FOR_SECONDARY_DISPLAY)
     fun testGestureExclusionChanged_updatesDecorations() {
         val captor = argumentCaptor<ISystemGestureExclusionListener>()
@@ -1264,9 +1493,12 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     fun testGestureExclusionChanged_updatesDecorations_onlyOnItsDisplayId() {
         val gestureExclusionCaptor = argumentCaptor<ISystemGestureExclusionListener>()
         val displayListenerCaptor = argumentCaptor<DisplayController.OnDisplaysChangedListener>()
-        verify(mockDisplayController).addDisplayWindowListener(displayListenerCaptor.capture())
-        displayListenerCaptor.firstValue.onDisplayAdded(DEFAULT_DISPLAY)
-        displayListenerCaptor.firstValue.onDisplayAdded(SECOND_DISPLAY)
+        verify(mockDisplayController, times(2))
+            .addDisplayWindowListener(displayListenerCaptor.capture())
+        val gestureTrackerListener =
+            displayListenerCaptor.allValues.first { it is WindowDecorationGestureExclusionTracker }
+        gestureTrackerListener.onDisplayAdded(DEFAULT_DISPLAY)
+        gestureTrackerListener.onDisplayAdded(SECOND_DISPLAY)
         verify(mockWindowManager)
             .registerSystemGestureExclusionListener(
                 gestureExclusionCaptor.capture(),
@@ -1325,12 +1557,8 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
     @DisableFlags(Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS)
     fun testOnTaskOpening_startingAppBubbleTask_skipsWindowDecorationCreation() {
-        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble())
-        assumeTrue(BubbleFlagHelper.enableRootTaskForBubble())
-
         val taskInfo = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
         bubbleHelper.stub { on { isAppBubbleTask(taskInfo) } doReturn true }
 
@@ -1370,8 +1598,6 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     @Test
     @DisableFlags(Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS)
     fun testOnTaskChanging_collapsedBubbleTask_skipsWindowDecorationCreation() {
-        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble())
-
         val taskInfo = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
         bubbleController.stub { on { hasStableBubbleForTask(taskInfo.taskId) } doReturn true }
 
@@ -1388,8 +1614,6 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     @Test
     @DisableFlags(Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS)
     fun testOnTaskChanging_convertTaskToBubble_destroysWindowDecoration() {
-        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble())
-
         val taskInfo = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
         bubbleController.stub { on { hasStableBubbleForTask(taskInfo.taskId) } doReturn true }
         val mockDecoration = mock<WindowDecorationWrapper>()
@@ -1425,7 +1649,8 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
             mockTaskPositioner.stub {
                 on { onDragPositioningStart(any(), any(), any(), any(), any()) } doReturn
                     INITIAL_BOUNDS
-                on { onDragPositioningMove(any(), any(), any()) } doReturn BOUNDS_AFTER_FIRST_MOVE
+                on { onDragPositioningMove(any(), any(), any()) } doReturn
+                    DragPositioningCallback.OnDragPositioningResult(BOUNDS_AFTER_FIRST_MOVE)
                 on { onDragPositioningEnd(any(), any(), any()) } doReturn
                     BOUNDS_ON_DRAG_END_DESKTOP_ACCEPTED
             }
@@ -1503,7 +1728,9 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
                 windowDecoration = any(),
                 position = any(),
                 currentBounds = any(),
+                destinationDisplayId = any(),
                 destinationBounds = any(),
+                onAnimationStart = anyOrNull(),
             )
     }
 
@@ -1527,7 +1754,9 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
                 windowDecoration = any(),
                 position = any(),
                 currentBounds = any(),
+                destinationDisplayId = any(),
                 destinationBounds = any(),
+                onAnimationStart = anyOrNull(),
             )
     }
 
@@ -1551,7 +1780,8 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
             mockTaskPositioner.stub {
                 on { onDragPositioningStart(any(), any(), any(), any(), any()) } doReturn
                     INITIAL_BOUNDS
-                on { onDragPositioningMove(any(), any(), any()) } doReturn BOUNDS_AFTER_FIRST_MOVE
+                on { onDragPositioningMove(any(), any(), any()) } doReturn
+                    DragPositioningCallback.OnDragPositioningResult(BOUNDS_AFTER_FIRST_MOVE)
                 on { onDragPositioningEnd(any(), any(), any()) } doReturn
                     BOUNDS_IGNORED_ON_NON_DESKTOP
             }
@@ -1649,6 +1879,66 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_NO_DROP_CURSOR_ON_FULLSCREEN_CAPTION_DRAG)
+    fun testFullscreenCaptionHeaderDrag_setsNoDropCursorIcon_andResetsOnUp() {
+        val gestureInterceptorCaptor = argumentCaptor<WindowDecorLinearLayout.GestureInterceptor>()
+        val decor =
+            createOpenTaskDecoration(
+                windowingMode = WINDOWING_MODE_FULLSCREEN,
+                gestureInterceptor = gestureInterceptorCaptor,
+            )
+        whenever(decor.isFullscreenHeader).thenReturn(true)
+
+        val touchListener = gestureInterceptorCaptor.firstValue
+        assertIs<DesktopModeTouchEventListener>(touchListener)
+        val mockInputToken = mock<IBinder>()
+        val mockViewRootImpl = mock<ViewRootImpl> { on { inputToken } doReturn mockInputToken }
+        val fullscreenHeaderView =
+            mock<WindowDecorLinearLayout> { on { getViewRootImpl() } doReturn mockViewRootImpl }
+
+        touchListener.handleMotionEvent(
+            fullscreenHeaderView,
+            MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 0f, 0f, 0).apply {
+                displayId = DEFAULT_DISPLAY
+            },
+        )
+
+        touchListener.handleMotionEvent(
+            fullscreenHeaderView,
+            MotionEvent.obtain(0L, 1L, MotionEvent.ACTION_MOVE, 10f, 10f, 0).apply {
+                displayId = DEFAULT_DISPLAY
+            },
+        )
+
+        // Verify pointer icon set to TYPE_NO_DROP
+        verify(mockInputManager)
+            .setPointerIcon(
+                argThat { icon -> icon.type == PointerIcon.TYPE_NO_DROP },
+                eq(DEFAULT_DISPLAY),
+                any(),
+                eq(0),
+                eq(mockInputToken),
+            )
+
+        touchListener.handleMotionEvent(
+            fullscreenHeaderView,
+            MotionEvent.obtain(0L, 2L, MotionEvent.ACTION_UP, 10f, 10f, 0).apply {
+                displayId = DEFAULT_DISPLAY
+            },
+        )
+
+        // Verify pointer icon reset to TYPE_ARROW
+        verify(mockInputManager)
+            .setPointerIcon(
+                argThat { icon -> icon.type == PointerIcon.TYPE_ARROW },
+                eq(DEFAULT_DISPLAY),
+                any(),
+                eq(0),
+                eq(mockInputToken),
+            )
+    }
+
+    @Test
     fun testOnTaskResizeAnimationEnd_requestsMaximizeButtonFocus() {
         // Capture the listener set on DesktopTasksController during initialization.
         val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
@@ -1729,6 +2019,34 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     }
 
     @Test
+    fun testOnManageWindows_nullDecoration_doesNotExecuteOnBgThread() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val nonExistentTaskId = 999
+
+        windowDecorationActions.onManageWindows(nonExistentTaskId)
+
+        verify(mockActivityTaskManager, never()).getRecentTasks(any(), any(), any())
+    }
+
+    @Test
+    fun testOnManageWindows_nullTaskInfoOnBgThread_doesNotGetTaskSnapshots() {
+        val mockManageWindowsMenuController = mock<ManageWindowsMenuController>()
+        val decor = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskId = decor.taskInfo.taskId
+        whenever(decor.manageWindowsMenuController).thenReturn(mockManageWindowsMenuController)
+
+        // Simulate taskInfo becoming null before background execution
+        whenever(decor.taskInfo).thenReturn(null)
+
+        createDefaultWindowActions().onManageWindows(taskId)
+        bgExecutor.flushAll()
+        testShellExecutor.flushAll()
+
+        verify(mockActivityTaskManager, never()).getRecentTasks(any(), any(), any())
+        verify(mockManageWindowsMenuController, never()).createManageWindowsMenu(any())
+    }
+
+    @Test
     fun testMoveTaskToFrontViaWindowDecorationActions() {
         val windowDecorationActions = createDefaultWindowActions()
         val decor = createOpenTaskDecoration(windowingMode = WINDOWING_MODE_FREEFORM)
@@ -1739,6 +2057,258 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
         windowDecorationActions.onCaptionViewReceivedInteraction(decor.taskInfo)
 
         verify(mockDesktopTasksController).moveTaskToFront(decor.taskInfo)
+    }
+
+    @Test
+    fun testOnOpenPinnedSettings_startsSettingsActivity() {
+        val windowDecorationActions = createDefaultWindowActions()
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val packageName = "com.test.package"
+        task.baseActivity = ComponentName(packageName, "TestActivity")
+        task.baseIntent = Intent().setComponent(task.baseActivity)
+        val decor = createOpenTaskDecoration(task)
+
+        windowDecorationActions.onOpenPinnedSettings(task.taskId)
+
+        verify(spyContext)
+            .startActivityAsUser(
+                argThat { intent ->
+                    intent.action == android.provider.Settings.ACTION_PICTURE_IN_PICTURE_SETTINGS &&
+                        intent.data == Uri.fromParts("package", packageName, null) &&
+                        (intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0
+                },
+                eq(mockUserHandle),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_ADD_WINDOW_DECORATION_TO_ALL_TASKS)
+    fun testOnTaskOpening_convertTaskToBubble_destroysWindowDecoration() {
+        val taskInfo = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
+        bubbleController.stub { on { hasStableBubbleForTask(taskInfo.taskId) } doReturn true }
+        val mockDecoration = mock<WindowDecorationWrapper>()
+        windowDecorByTaskIdSpy.put(taskInfo.taskId, mockDecoration)
+
+        desktopModeWindowDecorViewModel.onTaskOpening(
+            taskInfo,
+            SurfaceControl(), /* taskSurface */
+            StubTransaction(), /* startT */
+            StubTransaction(), /* finishT */
+        )
+
+        verify(mockDecoration).close()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
+    fun testCommitsCornerRadiusOnLaunches() {
+        val secondaryDisplay = createVirtualDisplay() ?: return
+        val secondaryDisplayId = secondaryDisplay.display.displayId
+        val task =
+            createTask(displayId = secondaryDisplayId, windowingMode = WINDOWING_MODE_FREEFORM)
+        val windowDecor = setUpMockDecorationForTask(task)
+
+        val startT = StubTransaction()
+        desktopModeWindowDecorViewModel.onTaskOpening(
+            task,
+            SurfaceControl(),
+            startT,
+            StubTransaction(),
+        )
+        verify(windowDecor).commitTaskCornerRadius(t = startT, onlyCommitWhenChanged = false)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_VEIL_LESS_WINDOW_MAXIMIZATION_FOR_LISTED_APPS)
+    fun testOnAnimationStart_isVeiledResizeDisabled_doesNotShowResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        desktopConfig.isVeiledResizeEnabled = false
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+        change.setSnapshot(SurfaceControl(), 0f)
+        change.startAbsBounds.set(0, 0, 100, 100)
+        change.endAbsBounds.set(0, 0, 200, 200)
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        verify(decoration, never()).showResizeVeil(any(), any())
+        verify(decoration).setAnimatingTaskResizeOrReposition(true)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_VEIL_LESS_WINDOW_MAXIMIZATION_FOR_LISTED_APPS)
+    fun testOnAnimationStart_isVeiledResizeDisabled_noSnapshot_showsResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        desktopConfig.isVeiledResizeEnabled = false
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+        change.startAbsBounds.set(0, 0, 100, 100)
+        change.endAbsBounds.set(0, 0, 200, 200)
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        verify(decoration).showResizeVeil(tx, bounds)
+        verify(decoration).setAnimatingTaskResizeOrReposition(true)
+    }
+
+    @Test
+    fun testOnAnimationStart_isVeiledResizeEnabled_showsResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+        change.startAbsBounds.set(0, 0, 100, 100)
+        change.endAbsBounds.set(0, 0, 200, 200)
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        verify(decoration).showResizeVeil(tx, bounds)
+        verify(decoration).setAnimatingTaskResizeOrReposition(true)
+    }
+
+    @Test
+    fun testOnAnimationStart_repositionOnly_doesNotShowResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        desktopConfig.isVeiledResizeEnabled = false
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+        // Position change, same size
+        change.startAbsBounds.set(0, 0, 100, 100)
+        change.endAbsBounds.set(100, 0, 200, 100)
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        verify(decoration, never()).showResizeVeil(any(), any())
+        verify(decoration).setAnimatingTaskResizeOrReposition(true)
+    }
+
+    @Test
+    fun testOnAnimationStart_repositionOnly_isVeiledResizeEnabled_showsResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        desktopConfig.isVeiledResizeEnabled = true
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+        // Position change, same size
+        change.startAbsBounds.set(0, 0, 100, 100)
+        change.endAbsBounds.set(100, 0, 200, 100)
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        verify(decoration).showResizeVeil(tx, bounds)
+        verify(decoration).setAnimatingTaskResizeOrReposition(true)
+    }
+
+    @Test
+    fun testOnBoundsChange_updatesResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        resizeListener.onBoundsChange(task.taskId, tx, bounds)
+
+        verify(decoration).updateResizeVeil(tx, bounds)
+    }
+
+    @Test
+    fun testOnAnimationEnd_hidesResizeVeil() {
+        val listenerCaptor = argumentCaptor<OnTaskResizeAnimationListener>()
+        shellInit.init()
+        verify(mockDesktopTasksController)
+            .setOnTaskResizeAnimationListener(listenerCaptor.capture())
+        val resizeListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_FREEFORM)
+        val taskSurface = SurfaceControl()
+        val decoration = setUpMockDecorationForTask(task)
+        onTaskOpening(task, taskSurface)
+        val tx = mock<SurfaceControl.Transaction>()
+        val bounds = Rect(0, 0, 100, 100)
+        val change = TransitionInfo.Change(task.token, taskSurface)
+        change.taskInfo = task
+
+        resizeListener.onAnimationStart(change, tx, bounds)
+        resizeListener.onAnimationEnd(task.taskId)
+
+        verify(decoration).hideResizeVeil()
+        verify(decoration).setAnimatingTaskResizeOrReposition(false)
+    }
+
+    @Test
+    fun testConstructor_registersStatusBarHoverListener() {
+        verify(mockShellController).addStatusBarHoverListener(desktopModeWindowDecorViewModel)
+    }
+
+    @Test
+    fun testDestroy_unregistersStatusBarHoverListener() {
+        desktopModeWindowDecorViewModel.destroy()
+        verify(mockShellController).removeStatusBarHoverListener(desktopModeWindowDecorViewModel)
     }
 
     private fun createOpenTaskDecoration(
@@ -1773,7 +2343,7 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
     ): WindowDecorationWrapper {
         val decor = setUpMockDecorationForTask(task)
         onTaskOpening(decor.taskInfo, taskSurface)
-        whenever(decor.taskSurface).thenReturn(taskSurface)
+        doReturn(taskSurface).whenever(decor).taskSurface
         return decor
     }
 
@@ -1844,6 +2414,86 @@ class DesktopModeWindowDecorViewModelTests : DesktopModeWindowDecorViewModelTest
                 classification,
             )!!
         return ev
+    }
+
+    @Test
+    fun splitScreenListener_onSplitBoundsChangeFinished_relayoutsDecorations() {
+        val listenerCaptor = argumentCaptor<SplitScreen.SplitScreenListener>()
+        verify(mockSplitScreenController).registerSplitScreenListener(listenerCaptor.capture())
+        val splitScreenListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
+        val decor = createOpenTaskDecoration(task)
+        whenever(mockSplitScreenController.isTaskInAppHandleImmersiveSplitScreen(task.taskId))
+            .thenReturn(true)
+
+        splitScreenListener.onSplitBoundsChangeFinished(
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            true,
+        )
+
+        verify(decor).relayout(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun splitScreenListener_onSplitBoundsChanging_relayoutsDecorationsOnStateChange() {
+        val listenerCaptor = argumentCaptor<SplitScreen.SplitScreenListener>()
+        verify(mockSplitScreenController).registerSplitScreenListener(listenerCaptor.capture())
+        val splitScreenListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
+        val decor = createOpenTaskDecoration(task)
+        whenever(mockSplitScreenController.isTaskInAppHandleImmersiveSplitScreen(task.taskId))
+            .thenReturn(true)
+        whenever(mockSplitScreenController.isDividerMoving).thenReturn(true)
+
+        // Divider starts moving -> relayout called
+        splitScreenListener.onSplitBoundsChanging()
+        verify(decor, times(1)).relayout(any(), any(), anyOrNull())
+
+        // Subsequent onSplitBoundsChanging while divider is still moving -> no duplicate relayout
+        splitScreenListener.onSplitBoundsChanging()
+        verify(decor, times(1)).relayout(any(), any(), anyOrNull())
+
+        // Divider stops moving via onSplitBoundsChangeFinished -> relayout called again
+        whenever(mockSplitScreenController.isDividerMoving).thenReturn(false)
+        splitScreenListener.onSplitBoundsChangeFinished(
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            true,
+        )
+        verify(decor, times(2)).relayout(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun splitScreenListener_onSplitBoundsChangeFinished_whenBoundsUnchanged_relayoutsDecorations() {
+        val listenerCaptor = argumentCaptor<SplitScreen.SplitScreenListener>()
+        verify(mockSplitScreenController).registerSplitScreenListener(listenerCaptor.capture())
+        val splitScreenListener = listenerCaptor.firstValue
+
+        val task = createTask(windowingMode = WINDOWING_MODE_MULTI_WINDOW)
+        val decor = createOpenTaskDecoration(task)
+        whenever(mockSplitScreenController.isTaskInAppHandleImmersiveSplitScreen(task.taskId))
+            .thenReturn(true)
+        whenever(mockSplitScreenController.isDividerMoving).thenReturn(true)
+
+        // Divider starts moving -> relayout called
+        splitScreenListener.onSplitBoundsChanging()
+        verify(decor, times(1)).relayout(any(), any(), anyOrNull())
+
+        // Simulate divider drag ending at the original position (changed = false)
+        whenever(mockSplitScreenController.isDividerMoving).thenReturn(false)
+        splitScreenListener.onSplitBoundsChangeFinished(
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            BOUNDS_AFTER_FIRST_MOVE,
+            /* changed= */ false,
+        )
+
+        verify(decor, times(2)).relayout(any(), any(), anyOrNull())
     }
 
     private companion object {

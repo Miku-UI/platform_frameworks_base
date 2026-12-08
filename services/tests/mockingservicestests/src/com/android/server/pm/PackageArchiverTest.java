@@ -62,6 +62,7 @@ import android.os.Bundle;
 import android.os.ParcelableException;
 import android.os.UserHandle;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.text.TextUtils;
 import android.util.SparseArray;
 
@@ -100,6 +101,8 @@ public class PackageArchiverTest {
 
     @Rule
     public final MockSystemRule rule = new MockSystemRule();
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Mock
     private IntentSender mIntentSender;
@@ -131,6 +134,7 @@ public class PackageArchiverTest {
                     INSTALLER_PACKAGE,
                     Binder.getCallingUid(),
                     Binder.getCallingUid(),
+                    INSTALLER_PACKAGE,
                     INSTALLER_PACKAGE,
                     /* installerAttributionTag= */ null,
                     /* packageSource= */ 0);
@@ -214,7 +218,7 @@ public class PackageArchiverTest {
                 installerAi);
         when(installerAi.loadLabel(any())).thenReturn(INSTALLER_LABEL);
         when(mInstallerService.createSessionInternal(any(), any(), any(), anyInt(),
-                anyInt())).thenReturn(1);
+                anyInt(), anyInt())).thenReturn(1);
         when(mInstallerService.getExistingDraftSessionId(anyInt(), any(), anyInt())).thenReturn(
                 PackageInstaller.SessionInfo.INVALID_ID);
         PackageInstallerSession session = mock(PackageInstallerSession.class);
@@ -290,6 +294,7 @@ public class PackageArchiverTest {
                         /* installerPackageName= */ null,
                         Binder.getCallingUid(),
                         Binder.getCallingUid(),
+                        /* originalInstallerPackageName= */ null,
                         /* updateOwnerPackageName= */ null,
                         /* installerAttributionTag= */ null,
                         /* packageSource= */ 0);
@@ -512,6 +517,7 @@ public class PackageArchiverTest {
                         /* installerPackageName= */ null,
                         Binder.getCallingUid(),
                         Binder.getCallingUid(),
+                        /* originalInstallerPackageName= */ null,
                         /* updateOwnerPackageName= */ null,
                         /* installerAttributionTag= */ null,
                         /* packageSource= */ 0);
@@ -554,6 +560,179 @@ public class PackageArchiverTest {
         assertThat(
                 intent.getBooleanExtra(PackageInstaller.EXTRA_UNARCHIVE_ALL_USERS, true)).isFalse();
         assertThat(intent.getPackage()).isEqualTo(INSTALLER_PACKAGE);
+    }
+
+    @Test
+    public void unarchiveApp_isInstallerRegisteredAppStore_success() {
+        mSetFlagsRule.enableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE);
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES))).thenReturn(
+                PackageManager.PERMISSION_DENIED);
+        when(mCallerPackageState.getAndroidPackage().getRequestedPermissions()).thenReturn(
+                Set.of(Manifest.permission.REQUEST_INSTALL_PACKAGES));
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE))).thenReturn(
+                PackageManager.PERMISSION_GRANTED);
+        InstallSource installSource =
+                InstallSource.create(
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        Binder.getCallingUid(),
+                        Binder.getCallingUid(),
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        /* installerAttributionTag= */ null,
+                        /* packageSource= */ 0);
+        when(mPackageState.getInstallSource()).thenReturn(installSource);
+        mUserState.setArchiveState(createArchiveState()).setInstalled(false);
+
+        mArchiveManager.requestUnarchive(PACKAGE, CALLER_PACKAGE, mIntentSender,
+                UserHandle.CURRENT);
+        rule.mocks().getHandler().flush();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mContext).sendOrderedBroadcastAsUser(
+                intentCaptor.capture(),
+                eq(UserHandle.CURRENT),
+                /* receiverPermission = */ isNull(),
+                eq(AppOpsManager.OP_NONE),
+                any(Bundle.class),
+                /* resultReceiver= */ isNull(),
+                /* scheduler= */ isNull(),
+                /* initialCode= */ eq(0),
+                /* initialData= */ isNull(),
+                /* initialExtras= */ isNull());
+        Intent intent = intentCaptor.getValue();
+        assertThat(intent.getFlags() & FLAG_RECEIVER_FOREGROUND).isNotEqualTo(0);
+        assertThat(intent.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_ID, -1)).isEqualTo(1);
+        assertThat(intent.getStringExtra(PackageInstaller.EXTRA_UNARCHIVE_PACKAGE_NAME)).isEqualTo(
+                PACKAGE);
+        assertThat(
+                intent.getBooleanExtra(PackageInstaller.EXTRA_UNARCHIVE_ALL_USERS, true)).isFalse();
+        assertThat(intent.getPackage()).isEqualTo(CALLER_PACKAGE);
+    }
+
+    @Test
+    public void unarchiveApp_registeredAppStoreNotInstaller_requestsConfirmation()
+            throws Exception {
+        mSetFlagsRule.enableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE);
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES))).thenReturn(
+                PackageManager.PERMISSION_DENIED);
+        when(mCallerPackageState.getAndroidPackage().getRequestedPermissions()).thenReturn(
+                Set.of(Manifest.permission.REQUEST_INSTALL_PACKAGES));
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE))).thenReturn(
+                PackageManager.PERMISSION_GRANTED);
+        mUserState.setArchiveState(createArchiveState()).setInstalled(false);
+
+        mArchiveManager.requestUnarchive(PACKAGE, CALLER_PACKAGE, mIntentSender,
+                UserHandle.CURRENT);
+        rule.mocks().getHandler().flush();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mIntentSender).sendIntent(
+                eq(mContext),
+                eq(0),
+                intentCaptor.capture(),
+                /* requiredPermission= */ isNull(),
+                any(Bundle.class),
+                /* executor= */ isNull(),
+                /* onFinished= */ isNull());
+        Intent intent = intentCaptor.getValue();
+        assertThat(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)).isEqualTo(PACKAGE);
+        assertThat(intent.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS, -1))
+                .isEqualTo(PackageInstaller.STATUS_PENDING_USER_ACTION);
+    }
+
+    @Test
+    public void unarchiveApp_registeredAppStoreFlagDisabled_requestsConfirmation()
+            throws Exception {
+        mSetFlagsRule.disableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE);
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES))).thenReturn(
+                PackageManager.PERMISSION_DENIED);
+        when(mCallerPackageState.getAndroidPackage().getRequestedPermissions()).thenReturn(
+                Set.of(Manifest.permission.REQUEST_INSTALL_PACKAGES));
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE))).thenReturn(
+                PackageManager.PERMISSION_GRANTED);
+        InstallSource installSource =
+                InstallSource.create(
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        Binder.getCallingUid(),
+                        Binder.getCallingUid(),
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        /* installerAttributionTag= */ null,
+                        /* packageSource= */ 0);
+        when(mPackageState.getInstallSource()).thenReturn(installSource);
+        mUserState.setArchiveState(createArchiveState()).setInstalled(false);
+
+        mArchiveManager.requestUnarchive(PACKAGE, CALLER_PACKAGE, mIntentSender,
+                UserHandle.CURRENT);
+        rule.mocks().getHandler().flush();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mIntentSender).sendIntent(
+                eq(mContext),
+                eq(0),
+                intentCaptor.capture(),
+                /* requiredPermission= */ isNull(),
+                any(Bundle.class),
+                /* executor= */ isNull(),
+                /* onFinished= */ isNull());
+        Intent intent = intentCaptor.getValue();
+        assertThat(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)).isEqualTo(PACKAGE);
+        assertThat(intent.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS, -1))
+                .isEqualTo(PackageInstaller.STATUS_PENDING_USER_ACTION);
+    }
+
+    @Test
+    public void unarchiveApp_onlyRequestInstallPackages_requestsConfirmation() throws Exception {
+        mSetFlagsRule.enableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE);
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES))).thenReturn(
+                PackageManager.PERMISSION_DENIED);
+        when(mCallerPackageState.getAndroidPackage().getRequestedPermissions()).thenReturn(
+                Set.of(Manifest.permission.REQUEST_INSTALL_PACKAGES));
+        when(mContext.checkCallingOrSelfPermission(
+                eq(Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE))).thenReturn(
+                PackageManager.PERMISSION_DENIED);
+        InstallSource installSource =
+                InstallSource.create(
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        Binder.getCallingUid(),
+                        Binder.getCallingUid(),
+                        CALLER_PACKAGE,
+                        CALLER_PACKAGE,
+                        /* installerAttributionTag= */ null,
+                        /* packageSource= */ 0);
+        when(mPackageState.getInstallSource()).thenReturn(installSource);
+        mUserState.setArchiveState(createArchiveState()).setInstalled(false);
+
+        mArchiveManager.requestUnarchive(PACKAGE, CALLER_PACKAGE, mIntentSender,
+                UserHandle.CURRENT);
+        rule.mocks().getHandler().flush();
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mIntentSender).sendIntent(
+                eq(mContext),
+                eq(0),
+                intentCaptor.capture(),
+                /* requiredPermission= */ isNull(),
+                any(Bundle.class),
+                /* executor= */ isNull(),
+                /* onFinished= */ isNull());
+        Intent intent = intentCaptor.getValue();
+        assertThat(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)).isEqualTo(PACKAGE);
+        assertThat(intent.getIntExtra(PackageInstaller.EXTRA_UNARCHIVE_STATUS, -1))
+                .isEqualTo(PackageInstaller.STATUS_PENDING_USER_ACTION);
     }
 
     @Test
@@ -610,5 +789,14 @@ public class PackageArchiverTest {
                 .setName(PACKAGE).setCodePath("/data/app/" + PACKAGE + "-randompath")
                 .setInstallState(UserHandle.CURRENT.getIdentifier(), /* installed= */ true)
                 .build();
+    }
+
+    @Test
+    public void testIsAppArchivable_enforcesCrossUserPermissionWithCallingPid() {
+        mArchiveManager.isAppArchivable(PACKAGE, UserHandle.of(mUserId));
+
+        verify(mComputer).enforceCrossUserPermission(
+                eq(Binder.getCallingPid()), eq(Binder.getCallingUid()), eq(mUserId),
+                eq(true), eq(true), eq(false), eq("isAppArchivable"));
     }
 }

@@ -34,21 +34,23 @@ import com.android.systemui.flags.SystemPropertiesHelper
 import com.android.systemui.keyguard.domain.interactor.BiometricUnlockInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardEnabledInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+import com.android.systemui.keyguard.domain.interactor.KeyguardSoundInteractor
 import com.android.systemui.keyguard.domain.interactor.LockAfterDelayInteractor
+import com.android.systemui.keyguard.domain.interactor.LockAfterDelayInteractor.LockType
 import com.android.systemui.keyguard.domain.interactor.TrustInteractor
 import com.android.systemui.keyguard.shared.model.AuthenticationFlags
 import com.android.systemui.keyguard.shared.model.LockAfterDelayTimerState
-import com.android.systemui.keyguard.shared.model.toDeviceUnlockSource
+import com.android.systemui.keyguard.shared.model.toBiometricDeviceUnlockSource
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.power.domain.interactor.PowerInteractor
-import com.android.systemui.power.shared.model.WakeSleepReason
 import com.android.systemui.scene.domain.SceneFrameworkTableLog
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor
 import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.user.data.repository.UserSwitcherRepository
+import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
 import dagger.Lazy
 import javax.inject.Inject
@@ -88,11 +90,13 @@ constructor(
     private val systemPropertiesHelper: SystemPropertiesHelper,
     private val secureSettingsRepository: SecureSettingsRepository,
     private val keyguardInteractor: KeyguardInteractor,
+    private val selectedUserInteractor: SelectedUserInteractor,
     @SceneFrameworkTableLog private val tableLogBuffer: TableLogBuffer,
     biometricUnlockInteractor: BiometricUnlockInteractor,
     private val keyguardEnabledInteractor: KeyguardEnabledInteractor,
     private val lockAfterDelayInteractor: LockAfterDelayInteractor,
     private val userSwitcherRepository: UserSwitcherRepository,
+    private val keyguardSoundInteractor: Lazy<KeyguardSoundInteractor>,
 ) : ExclusiveActivatable() {
     private val faceEnrolledAndEnabled = biometricSettingsInteractor.isFaceAuthEnrolledAndEnabled
     private val fingerprintEnrolledAndEnabled =
@@ -122,12 +126,20 @@ constructor(
                     faceAuthInteractor.isLockedOut,
                     fingerprintAuthInteractor.isLockedOut,
                     trustInteractor.isTrustAgentCurrentlyAllowed,
-                ) { authFlags, isFaceLockedOut, isFingerprintLockedOut, trustManaged ->
+                    biometricSettingsInteractor.isNonStrongBiometricExplicitlyDisallowed,
+                ) {
+                    authFlags,
+                    isFaceLockedOut,
+                    isFingerprintLockedOut,
+                    trustManaged,
+                    isNonStrongBiometricExplicitlyDisallowed ->
                     authFlags.getDeviceEntryRestrictionReason(
                         isFaceLockedOut = isFaceLockedOut,
                         isFingerprintLockedOut = isFingerprintLockedOut,
                         trustEnabled = trustEnabled,
                         trustManaged = trustManaged,
+                        isNonStrongBiometricExplicitlyDisallowed =
+                            isNonStrongBiometricExplicitlyDisallowed,
                     )
                 }
             } else {
@@ -150,6 +162,8 @@ constructor(
                 isFingerprintLockedOut = fingerprintAuthInteractor.isLockedOut.value,
                 trustEnabled = trustAgentEnabled.value,
                 trustManaged = trustInteractor.isTrustAgentCurrentlyAllowed.value,
+                isNonStrongBiometricExplicitlyDisallowed =
+                    biometricSettingsInteractor.isNonStrongBiometricExplicitlyDisallowed.value,
             )
         } else {
             when {
@@ -195,7 +209,10 @@ constructor(
         }
 
     /** Indicates when a device has been unlocked from successful authentication on the bouncer. */
-    private val onUnlockFromBouncer = authenticationInteractor.onAuthenticationResult.filter { it }
+    private val onUnlockFromBouncer =
+        authenticationInteractor.onAuthenticationResult.filter {
+            it.isSuccessful && it.userId == selectedUserInteractor.getSelectedUserId()
+        }
 
     private val deviceUnlockSource =
         /**
@@ -213,9 +230,13 @@ constructor(
                 merge(
                     biometricUnlockInteractor.unlockState
                         .map { biometricUnlockModel ->
-                            return@map biometricUnlockModel.toDeviceUnlockSource()
+                            return@map biometricUnlockModel.toBiometricDeviceUnlockSource()
                         }
-                        .filterNotNull(),
+                        .filterNotNull()
+                        .filter {
+                            // check the biometric unlock came from the current selected user
+                            selectedUserInteractor.getSelectedUserId() == it.userId
+                        },
                     trustInteractor.isTrusted.filter { it }.map { DeviceUnlockSource.TrustAgent },
                     onUnlockFromBouncer.map { DeviceUnlockSource.BouncerInput },
                     unlockForPowerButtonGestureRequests.receiveAsFlow().map {
@@ -298,9 +319,22 @@ constructor(
         }
     }
 
-    /** Locks the device instantly. */
-    fun lockNow(debuggingReason: String) {
-        lockNowRequests.trySend(debuggingReason)
+    /**
+     * Locks the device instantly if [overrideTrustState] is true. Otherwise, the device may be kept
+     * unlocked by the TrustManager's trust state and may not actually lock.
+     *
+     * @return whether the device is expected go into a locked state
+     */
+    fun tryLockNow(debuggingReason: String, overrideTrustState: Boolean = true): Boolean {
+        if (!overrideTrustState && trustInteractor.isTrusted.value) {
+            Log.d(TAG, "Skip lockNow request for $debuggingReason. Device is trusted.")
+            repository.deviceUnlockStatus.value =
+                DeviceUnlockStatus(true, DeviceUnlockSource.TrustAgent)
+            return false
+        } else {
+            lockNowRequests.trySend(debuggingReason)
+            return true
+        }
     }
 
     /**
@@ -310,8 +344,13 @@ constructor(
      * launch gesture, which has the unilateral authority to cancel a lock and go back to being
      * unlocked.
      */
-    fun unlockNowForPowerButtonGesture(debuggingReason: String) {
+    fun unlockNowForPowerButtonGesture(debuggingReason: String): Boolean {
+        if (selectedUserInteractor.isUserSwitching.value) {
+            Log.w(TAG, "Power gesture detected with user switch in progress. Ignoring unlock")
+            return false
+        }
         unlockForPowerButtonGestureRequests.trySend(debuggingReason)
+        return true
     }
 
     private suspend fun handleLockAndUnlockEvents() {
@@ -356,53 +395,21 @@ constructor(
                                 } else {
                                     powerInteractor.detailedWakefulness
                                 }
-                                .map {
-                                    Triple(
-                                        it.isAsleep(),
-                                        it.lastSleepReason,
-                                        it.powerButtonLaunchGestureTriggered,
-                                    )
-                                }
-                                .distinctUntilChangedBy { it.first }
-                                .flatMapLatestConflated {
-                                    (isAsleep, lastSleepReason, launchGestureTriggered) ->
-                                    if (isAsleep) {
-                                        if (lastSleepReason == WakeSleepReason.POWER_BUTTON) {
-                                            if (
-                                                !launchGestureTriggered &&
-                                                    authenticationInteractor
-                                                        .getPowerButtonInstantlyLocks()
-                                            ) {
-                                                flowOf(
-                                                    LockImmediately(
-                                                        "locked instantly from power button"
-                                                    )
-                                                )
-                                            } else {
-                                                flowOf(
-                                                    ExpectLockWithDelay(
-                                                        "lock with delay from power button"
-                                                    )
-                                                )
-                                            }
-                                        } else if (
-                                            lastSleepReason == WakeSleepReason.SLEEP_BUTTON
-                                        ) {
-                                            flowOf(
-                                                LockImmediately(
-                                                    "locked instantly from sleep button"
-                                                )
+                                .distinctUntilChangedBy { it.isAsleep() }
+                                .flatMapLatestConflated { wakefulnessModel ->
+                                    if (wakefulnessModel.isAsleep()) {
+                                        val lockAction =
+                                            lockAfterDelayInteractor.determineLockActionOnSleep(
+                                                wakefulnessModel.lastSleepReason,
+                                                wakefulnessModel.powerButtonLaunchGestureTriggered,
+                                                wakefulnessModel.asleepFromPreviouslyEnteredDevice(),
                                             )
-                                        } else if (lastSleepReason == WakeSleepReason.FOLD) {
-                                            flowOf(LockImmediately("locked instantly from fold"))
-                                        } else if (lastSleepReason == WakeSleepReason.LID_CLOSE) {
-                                            flowOf(
-                                                LockImmediately("locked instantly from lid close")
-                                            )
-                                        } else if (lastSleepReason == WakeSleepReason.TIMEOUT) {
-                                            flowOf(ExpectLockWithDelay("screen timeout with delay"))
+                                        if (lockAction.type == LockType.LOCK_IMMEDIATELY) {
+                                            flowOf(LockImmediately(lockAction.reason))
+                                        } else if (lockAction.type == LockType.LOCK_AFTER_DELAY) {
+                                            flowOf(ExpectLockWithDelay(lockAction.reason))
                                         } else {
-                                            flowOf(ExpectLockWithDelay("unknown sleep reason"))
+                                            emptyFlow<LockEvent>()
                                         }
                                     } else {
                                         emptyFlow<LockEvent>()
@@ -434,16 +441,20 @@ constructor(
         when (event) {
             is LockImmediately -> {
                 Log.i(TAG, "locking without delay due to \"$debugReason\"")
+                val wasUnlocked = repository.deviceUnlockStatus.value.isUnlocked
                 repository.deviceUnlockStatus.value = DeviceUnlockStatus(false, null)
+
+                val authFlags = biometricSettingsInteractor.authenticationFlags.value
+                // Avoid playing the lock sound during the initial login.
+                val isInitialLockState = authFlags.isPrimaryAuthRequiredAfterReboot
+
+                if (Flags.playKeyguardSoundsInFlexiglass() && wasUnlocked && !isInitialLockState) {
+                    keyguardSoundInteractor.get().playLockSound()
+                }
             }
 
             is ExpectLockWithDelay -> {
-                if (lockAfterDelayInteractor.delayLockIsImmediate()) {
-                    Log.i(TAG, "lock timeout is 0, so locking immediately due to \"$debugReason\"")
-                    repository.deviceUnlockStatus.value = DeviceUnlockStatus(false, null)
-                } else {
-                    Log.i(TAG, "waiting for lock timeout due to \"$debugReason\"")
-                }
+                Log.i(TAG, "waiting for lock timeout due to \"$debugReason\"")
             }
         }
     }
@@ -470,6 +481,7 @@ constructor(
             DeviceEntryRestrictionReason.UnattendedUpdate -> false
             DeviceEntryRestrictionReason.NonStrongFaceLockedOut -> false
             DeviceEntryRestrictionReason.UserNotUnlockedSinceSignOut -> false
+            DeviceEntryRestrictionReason.NonStrongBiometricsIdleTimeout -> false
         }
     }
 
@@ -482,6 +494,7 @@ constructor(
         isFingerprintLockedOut: Boolean,
         trustEnabled: Boolean,
         trustManaged: Boolean,
+        isNonStrongBiometricExplicitlyDisallowed: Boolean,
     ): DeviceEntryRestrictionReason? {
         return when {
             isPrimaryAuthRequiredForSecureLockDevice ->
@@ -512,6 +525,11 @@ constructor(
                 DeviceEntryRestrictionReason.TrustAgentDisabled
             strongerAuthRequiredAfterNonStrongBiometricsTimeout ->
                 DeviceEntryRestrictionReason.NonStrongBiometricsSecurityTimeout
+            // If isStrongBiometricAuthRequiredForSecureLockDevice is false, then
+            // isNonStrongBiometricExplicitlyDisallowed can only be true because of the idle
+            // timeout.
+            isNonStrongBiometricExplicitlyDisallowed ->
+                DeviceEntryRestrictionReason.NonStrongBiometricsIdleTimeout
             else -> null
         }
     }

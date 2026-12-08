@@ -17,6 +17,7 @@ package com.android.settingslib.media;
 
 import static android.media.MediaRoute2Info.TYPE_AUX_LINE;
 import static android.media.MediaRoute2Info.TYPE_BLE_HEADSET;
+import static android.media.MediaRoute2Info.TYPE_BLE_HEARING_AID;
 import static android.media.MediaRoute2Info.TYPE_BLUETOOTH_A2DP;
 import static android.media.MediaRoute2Info.TYPE_BUILTIN_SPEAKER;
 import static android.media.MediaRoute2Info.TYPE_DOCK;
@@ -71,7 +72,6 @@ import androidx.annotation.IntDef;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.VisibleForTesting;
 
-import com.android.media.flags.Flags;
 import com.android.settingslib.R;
 
 import java.lang.annotation.Retention;
@@ -118,9 +118,13 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
         int SELECTION_BEHAVIOR_GO_TO_APP = 2;
     }
 
+    /** Suggestion provider unspecified. Set when {@link MediaDevice#isSuggestedDevice} is false. */
     public static final int SUGGESTION_PROVIDER_UNSPECIFIED = 0;
+    /** Suggestion is set by {@link RouteListingPreference.Item#FLAG_SUGGESTED}. */
     public static final int SUGGESTION_PROVIDER_RLP = 1;
+    /** Suggestion is set by a media app calling {@link MediaRouter2#setDeviceSuggestions}. */
     public static final int SUGGESTION_PROVIDER_DEVICE_SUGGESTION_APP = 2;
+    /** Suggestion is set by another source, such as Android system. */
     public static final int SUGGESTION_PROVIDER_DEVICE_SUGGESTION_OTHER = 3;
 
     @Retention(RetentionPolicy.SOURCE)
@@ -158,9 +162,7 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
         mRlpItem = rlpItem;
         mDynamicRouteAttributes = dynamicRouteAttributes;
         setType(routeInfo);
-        if (Flags.enableSuggestedDeviceApi()) {
-            mState = LocalMediaManager.MediaDeviceState.STATE_DISCONNECTED;
-        }
+        mState = LocalMediaManager.MediaDeviceState.STATE_DISCONNECTED;
     }
 
     // MediaRoute2Info.getType was made public on API 34, but exists since API 30.
@@ -196,6 +198,7 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
             case TYPE_HEARING_AID:
             case TYPE_BLUETOOTH_A2DP:
             case TYPE_BLE_HEADSET:
+            case TYPE_BLE_HEARING_AID:
                 mType = MediaDeviceType.TYPE_BLUETOOTH_DEVICE;
                 break;
             case TYPE_REMOTE_AUDIO_VIDEO_RECEIVER:
@@ -288,17 +291,12 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
      */
     @SelectionBehavior
     public int getSelectionBehavior() {
-        if (Flags.makeDeviceSelectionBehaviourRespectRouteListingPreference()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                    && mRlpItem != null) {
-                return mRlpItem.getSelectionBehavior();
-            }
-            return isTransferable() ? SELECTION_BEHAVIOR_TRANSFER : SELECTION_BEHAVIOR_NONE;
-        } else {
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                    && mRlpItem != null ? mRlpItem.getSelectionBehavior()
-                    : SELECTION_BEHAVIOR_TRANSFER;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                && mRlpItem != null) {
+            return mRlpItem.getSelectionBehavior();
         }
+        return isTransferable() ? SELECTION_BEHAVIOR_TRANSFER : SELECTION_BEHAVIOR_NONE;
+
     }
 
     /**
@@ -456,7 +454,8 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
     // MediaRoute2Info.getType was made public on API 34, but exists since API 30.
     @SuppressWarnings("NewApi")
     public boolean isBLEDevice() {
-        return mRouteInfo.getType() == TYPE_BLE_HEADSET;
+        return mRouteInfo.getType() == TYPE_BLE_HEADSET
+                || mRouteInfo.getType() == TYPE_BLE_HEARING_AID;
     }
 
     public boolean isInputDevice() {
@@ -464,10 +463,11 @@ public abstract class MediaDevice implements Comparable<MediaDevice> {
     }
 
     /**
-     * Get application label from MediaDevice.
+     * Get device type from MediaDevice.
      *
-     * @return application label.
+     * @return device type of MediaDevice.
      */
+    @MediaDeviceType
     public int getDeviceType() {
         return mType;
     }

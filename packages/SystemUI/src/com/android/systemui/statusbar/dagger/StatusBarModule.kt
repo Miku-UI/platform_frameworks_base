@@ -25,13 +25,13 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.display.data.repository.DisplayWindowPropertiesRepositoryImpl
+import com.android.systemui.headline.shared.HeadlineLog
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.LogBufferFactory
 import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
 import com.android.systemui.statusbar.data.StatusBarDataLayerModule
 import com.android.systemui.statusbar.data.repository.LightBarControllerStore
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
-import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarContentInsetsViewModel
 import com.android.systemui.statusbar.phone.AutoHideController
 import com.android.systemui.statusbar.phone.AutoHideControllerImpl
 import com.android.systemui.statusbar.phone.LightBarController
@@ -149,14 +149,6 @@ interface StatusBarModule {
         }
 
         @Provides
-        @SysUISingleton
-        fun contentInsetsViewModel(
-            insetsProvider: StatusBarContentInsetsProvider
-        ): StatusBarContentInsetsViewModel {
-            return StatusBarContentInsetsViewModel(insetsProvider)
-        }
-
-        @Provides
         @StatusBarMain
         fun provideDefaultStatusBarContext(
             repo: DisplayWindowPropertiesRepositoryImpl,
@@ -164,5 +156,11 @@ interface StatusBarModule {
         ): Context {
             return repo.get(Display.DEFAULT_DISPLAY, TYPE_STATUS_BAR)?.context ?: appContext
         }
+
+        @Provides
+        @SysUISingleton
+        @HeadlineLog
+        fun provideHeadlineLogBuffer(factory: LogBufferFactory): LogBuffer =
+            factory.create("Headline", 75)
     }
 }

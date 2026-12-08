@@ -17,7 +17,6 @@
 package com.android.systemui.statusbar.notification.row;
 
 import static com.android.systemui.Flags.notificationColorUpdateLogger;
-import static com.android.systemui.Flags.physicalNotificationMovement;
 
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
@@ -41,17 +40,19 @@ import androidx.dynamicanimation.animation.SpringForce;
 
 import com.android.app.animation.Interpolators;
 import com.android.systemui.Dumpable;
+import com.android.systemui.dump.util.DumpUtilsKt;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.StatusBarIconView;
 import com.android.systemui.statusbar.notification.PhysicsProperty;
 import com.android.systemui.statusbar.notification.Roundable;
 import com.android.systemui.statusbar.notification.RoundableState;
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus;
+import com.android.systemui.statusbar.notification.shared.AlphaPropagationHelper;
+import com.android.systemui.statusbar.notification.shared.ParentAlphaListener;
 import com.android.systemui.statusbar.notification.stack.ExpandableViewState;
 import com.android.systemui.statusbar.notification.stack.MagneticRowListener;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout;
 import com.android.systemui.util.Compile;
-import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -60,7 +61,8 @@ import java.util.List;
 /**
  * An abstract view for expandable views.
  */
-public abstract class ExpandableView extends FrameLayout implements Dumpable, Roundable {
+public abstract class ExpandableView extends FrameLayout implements Dumpable, Roundable,
+        ParentAlphaListener {
     public static final int TAG_ANIMATOR_HEIGHT = R.id.height_animator_tag;
     public static final PhysicsProperty HEIGHT_PROPERTY = new PhysicsProperty(TAG_ANIMATOR_HEIGHT,
             new FloatProperty<>("ActualHeight") {
@@ -79,6 +81,8 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
     /** whether the dump() for this class should include verbose details */
     protected static final boolean DUMP_VERBOSE = Compile.IS_DEBUG
             && (Log.isLoggable(TAG, Log.VERBOSE) || notificationColorUpdateLogger());
+
+    private final AlphaPropagationHelper mAlphaPropagationHelper = new AlphaPropagationHelper(this);
 
     private RoundableState mRoundableState = null;
     protected OnHeightChangedListener mOnHeightChangedListener;
@@ -172,6 +176,17 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
      */
     public boolean canExpandableViewBeDismissed() {
         return false;
+    }
+
+    @Override
+    public void setAlpha(float alpha) {
+        super.setAlpha(alpha);
+        mAlphaPropagationHelper.setSelfAlpha(alpha);
+    }
+
+    @Override
+    public void onParentAlphaChanged(float alpha) {
+        mAlphaPropagationHelper.setParentAlpha(alpha);
     }
 
     /** Cancel any trailing animations on the translation of the view */
@@ -314,17 +329,12 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
      * animation. This may be different than the current value if we're animating away an offset.
      */
     public void setFinalActualHeight(int childHeight) {
-        if (physicalNotificationMovement()) {
-            HEIGHT_PROPERTY.setFinalValue(this, childHeight);
-        } else {
-            setActualHeight(childHeight);
-        }
+        HEIGHT_PROPERTY.setFinalValue(this, childHeight);
     }
 
     /**
-     * Once the physical notification movement flag is enabled, don't use
-     * this directly as a public method since it may not update the property values and misbehave
-     * during animations. Use #setFinalActualHeight instead.
+     * Don't use this directly as a public method since it may not update the property
+     * values and misbehave during animation. Use #setFinalActualHeight instead.
      *
      * Sets the actual height of this notification. This is different than the laid out
      * {@link View#getHeight()}, as we want to avoid layouting during scrolling and expanding.

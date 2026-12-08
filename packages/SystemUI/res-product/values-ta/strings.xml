@@ -25,6 +25,7 @@
     <string name="dock_alignment_not_charging" product="desktop" msgid="1650693501464120367">"வயர்லெஸ் சார்ஜிங்கிற்கு சாதனத்தை மீண்டும் சரியாக பொருத்தவும்"</string>
     <string name="inattentive_sleep_warning_message" product="tv" msgid="6844464574089665063">"Android TV விரைவில் ஆஃப் ஆகும். இதைத் தொடர்ந்து ஆனில் வைக்க ஒரு பட்டனைத் தட்டவும்."</string>
     <string name="inattentive_sleep_warning_message" product="default" msgid="5693904520452332224">"இந்தச் சாதனம் விரைவில் ஆஃப் ஆகும். இதைத் தொடர்ந்து ஆனில் வைக்கத் தட்டவும்."</string>
+    <string name="inattentive_sleep_warning_message" product="desktop" msgid="5693904520452332224">"இந்தச் சாதனம் விரைவில் ஆஃப் ஆகும். இதைத் தொடர்ந்து ஆனில் வைக்கத் தட்டவும்."</string>
     <string name="keyguard_missing_sim_message" product="tablet" msgid="408124574073032188">"டேப்லெட்டில் சிம் இல்லை."</string>
     <string name="keyguard_missing_sim_message" product="default" msgid="2605468359948247208">"மொபைலில் சிம் இல்லை."</string>
     <string name="keyguard_missing_sim_message" product="desktop" msgid="6678465505993388400">"சாதனத்தில் சிம் இல்லை."</string>
@@ -91,8 +92,8 @@
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"இந்த மொபைல் பவர் ஆஃப் செய்யப்பட்டிருக்கும்போதும் Find Hub மூலம் இதன் இருப்பிடத்தைக் கண்டறியலாம்"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"இந்த டேப்லெட் பவர் ஆஃப் செய்யப்பட்டிருக்கும்போதும் Find Hub மூலம் இதன் இருப்பிடத்தைக் கண்டறியலாம்"</string>
     <string name="find_hub_active" product="desktop" msgid="5324909071852240549">"இந்தச் சாதனம் பவர் ஆஃப் செய்யப்பட்டிருக்கும்போதும் Find Hub மூலம் இதன் இருப்பிடத்தைக் கண்டறியலாம்"</string>
-    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"உங்கள் மொபைல் சார்ஜ் செய்யப்படும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
-    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"உங்கள் டேப்லெட் சார்ஜ் செய்யப்படும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"உங்கள் மொபைல் சார்ஜ் ஆகும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"உங்கள் டேப்லெட் சார்ஜ் ஆகும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
     <string name="dream_setup_description" product="device" msgid="3098487756905462324">"உங்கள் சாதனம் சார்ஜ் செய்யப்படும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
     <string name="dream_setup_description" product="desktop" msgid="3098487756905462324">"உங்கள் சாதனம் சார்ஜ் செய்யப்படும்போது கடிகாரம், படங்கள் அல்லது வானிலையைக் காட்டலாம்"</string>
     <string name="accessibility_retry_face_auth" product="default" msgid="92100916134164459">"முகம் காட்டித் திறத்தலை முயல்க"</string>
@@ -127,4 +128,18 @@
     <string name="keyguard_face_successful_unlock_press_alt_1" product="desktop" msgid="1612731733090835687">"முகம் மூலம் திறக்கப்பட்டது. திறக்க அழுத்தவும்."</string>
     <string name="keyguard_face_successful_unlock" product="default" msgid="5544493091450184889">"முகத்தால் அன்லாக் செய்யப்பட்டது"</string>
     <string name="keyguard_face_successful_unlock" product="desktop" msgid="5348626087316804379">"முகத்தால் அன்லாக் செய்யப்பட்டது"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="default" msgid="8616552657290332929">"\'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க, உங்களுடைய தற்போதைய கைரேகைப் படங்களும் மாடல்களும் நீக்கப்படும்.\n\nஅவை நீக்கப்பட்ட பிறகு, உங்கள் கைரேகையைப் பயன்படுத்தி மொபைலை அன்லாக் செய்யவோ நீங்கள்தான் என்பதை உறுதிப்படுத்தவோ \'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க வேண்டும்."</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="desktop" msgid="1785574730772858727">"\'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க, உங்களுடைய தற்போதைய கைரேகைப் படங்களும் மாடல்களும் நீக்கப்படும்.\n\nஅவை நீக்கப்பட்ட பிறகு, உங்கள் கைரேகையைப் பயன்படுத்தி சாதனத்தை அன்லாக் செய்யவோ நீங்கள்தான் என்பதை உறுதிப்படுத்தவோ \'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க வேண்டும்."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="default" msgid="8193784117226074218">"\'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க, உங்களுடைய தற்போதைய கைரேகைப் படங்களும் மாடலும் நீக்கப்படும்.\n\nஅவை நீக்கப்பட்ட பிறகு, உங்கள் கைரேகையைப் பயன்படுத்தி மொபைலை அன்லாக் செய்யவோ நீங்கள்தான் என்பதை உறுதிப்படுத்தவோ \'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க வேண்டும்."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="desktop" msgid="6907734329879181545">"\'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க, உங்களுடைய தற்போதைய கைரேகைப் படங்களும் மாடலும் நீக்கப்படும்.\n\nஅவை நீக்கப்பட்ட பிறகு, உங்கள் கைரேகையைப் பயன்படுத்தி சாதனத்தைத் திறக்கவோ நீங்கள்தான் என்பதை உறுதிப்படுத்தவோ \'கைரேகை அன்லாக்\' அம்சத்தை மீண்டும் அமைக்க வேண்டும்."</string>
+    <string name="wallet_empty_state_label" product="default" msgid="516492458001888407">"உங்கள் மொபைல் மூலம் விரைவாகவும் பாதுகாப்பாகவும் பர்ச்சேஸ்கள் செய்ய அமையுங்கள்"</string>
+    <string name="wallet_empty_state_label" product="desktop" msgid="4695130960406489618">"உங்கள் சாதனத்தின் மூலம் விரைவாகவும் பாதுகாப்பாகவும் பர்ச்சேஸ்கள் செய்ய அமையுங்கள்"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="default" msgid="4251233913751455329">"வெளிப்புறச் சாதனங்களுக்கான கட்டுப்பாடுகளை உங்கள் லாக் ஸ்கிரீனில் சேர்க்கலாம்.\n\nஉங்கள் மொபைலையோ டேப்லெட்டையோ அன்லாக் செய்யாமலேயே சில சாதனங்களைக் கட்டுப்படுத்த சாதன ஆப்ஸ் உங்களை அனுமதிக்கக்கூடும்.\n\nஅமைப்புகளுக்குச் சென்று எப்போது வேண்டுமானாலும் மாற்றங்களைச் செய்யலாம்."</string>
+    <string name="controls_settings_show_controls_dialog_message" product="desktop" msgid="8120667096264928743">"வெளிப்புறச் சாதனங்களுக்கான கட்டுப்பாடுகளை உங்கள் லாக் ஸ்கிரீனில் சேர்க்கலாம்.\n\nஉங்கள் சாதனத்தை அன்லாக் செய்யாமலேயே சில சாதனங்களைக் கட்டுப்படுத்த சாதன ஆப்ஸ் உங்களை அனுமதிக்கக்கூடும்.\n\nஅமைப்புகளுக்குச் சென்று எப்போது வேண்டுமானாலும் மாற்றங்களைச் செய்யலாம்."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="default" msgid="2133309861715575655">"உங்கள் மொபைலையோ டேப்லெட்டையோ அன்லாக் செய்யாமலேயே சில சாதனங்களை நீங்கள் கட்டுப்படுத்தலாம். எந்தெந்தச் சாதனங்களை இப்படிக் கட்டுப்படுத்தலாம் என்பதை உங்கள் சாதன ஆப்ஸ் தீர்மானிக்கும்."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="desktop" msgid="2887342684779044084">"உங்கள் சாதனத்தை அன்லாக் செய்யாமலேயே சில சாதனங்களை நீங்கள் கட்டுப்படுத்தலாம். எந்தெந்தச் சாதனங்களை இப்படிக் கட்டுப்படுத்தலாம் என்பதை உங்கள் சாதன ஆப்ஸ் தீர்மானிக்கும்."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="default" msgid="7369888280857798779">"கைரேகை சென்சாரைத் தொடவும். இது மொபைலின் பக்கவாட்டில் உள்ள சிறிய பட்டன் ஆகும்."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="desktop" msgid="406271738901949923">"கைரேகை சென்சாரைத் தொடவும். இது சாதனத்தின் பக்கவாட்டில் உள்ள பட்டன் ஆகும்."</string>
+    <string name="media_move_closer_to_start_cast" product="default" msgid="4572105582834476815">"<xliff:g id="DEVICENAME">%1$s</xliff:g> சாதனத்தில் இயக்க உங்கள் சாதனத்தை அருகில் எடுத்துச் செல்லுங்கள்"</string>
+    <string name="media_move_closer_to_start_cast" product="desktop" msgid="4572105582834476815">"<xliff:g id="DEVICENAME">%1$s</xliff:g> சாதனத்தில் இயக்க உங்கள் சாதனத்தை அருகில் எடுத்துச் செல்லுங்கள்"</string>
 </resources>

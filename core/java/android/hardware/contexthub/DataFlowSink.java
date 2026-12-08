@@ -18,6 +18,7 @@ package android.hardware.contexthub;
 
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,9 +31,8 @@ import android.os.OutcomeReceiver;
 import android.os.SystemClock;
 import android.system.SystemCleaner;
 import android.util.CloseGuard;
-
 import android.util.Log;
-import java.nio.ByteBuffer;
+
 import java.time.Duration;
 import java.util.ConcurrentModificationException;
 import java.util.Objects;
@@ -61,8 +61,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * HubEndpointDiscoveryCallback, long)}), or a call to any of the API methods fails with a {@link
  * RuntimeException}, indicating a lower-level error in communication that makes this data flow
  * unusable.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_FMCQ_API)
@@ -149,7 +147,7 @@ public final class DataFlowSink implements AutoCloseable {
     @Override
     @RequiresPermission(android.Manifest.permission.ACCESS_CONTEXT_HUB)
     public void close() {
-        closeInternal();
+        closeInternal(/* notifySource= */ true);
     }
 
     /**
@@ -162,6 +160,7 @@ public final class DataFlowSink implements AutoCloseable {
      *     was available to be read or if {@code allOrNothing} is {@code true} and there are fewer
      *     than {@code count} elements to read
      * @throws IllegalStateException if this sink has been stopped
+     * @throws IllegalArgumentException if the element count is less than 1
      * @throws ConcurrentModificationException if another API is being called concurrently or an
      *     async operation is in progress
      */
@@ -187,6 +186,7 @@ public final class DataFlowSink implements AutoCloseable {
      * @return A {@link DataFlowData} containing {@code elementCount} elements
      * @throws TimeoutException if the operation times out
      * @throws IllegalStateException if this sink has been stopped
+     * @throws IllegalArgumentException if the element count is less than 1
      * @throws ConcurrentModificationException if another API is being called concurrently or an
      *     async operation is in progress
      */
@@ -266,6 +266,7 @@ public final class DataFlowSink implements AutoCloseable {
      * @param receiver The {@link OutcomeReceiver} to dispatch when a dispatched pop operation
      *     either succeeds or fails
      * @throws IllegalStateException if this sink has been stopped
+     * @throws IllegalArgumentException if the element count is less than 1
      * @throws ConcurrentModificationException if another API is being called concurrently or an
      *     async operation is in progress
      */
@@ -353,7 +354,7 @@ public final class DataFlowSink implements AutoCloseable {
                         "seekToSource() offset must be less than or equal to the current size of"
                                 + " the data flow.");
             }
-            mEndpoint.sinkSyncToSource(mContext, offsetFromSource);
+            mEndpoint.sinkSyncToSource(this, offsetFromSource);
         }
     }
 
@@ -368,7 +369,7 @@ public final class DataFlowSink implements AutoCloseable {
     @RequiresPermission(android.Manifest.permission.ACCESS_CONTEXT_HUB)
     public boolean canSourceOverwriteReadPosition() {
         try (ApiGuard guard = acquireApiGuard()) {
-            return mEndpoint.sinkSourceCanOverwriteReadPosition(mContext);
+            return mEndpoint.sinkSourceCanOverwriteReadPosition(this);
         }
     }
 
@@ -387,7 +388,8 @@ public final class DataFlowSink implements AutoCloseable {
     }
 
     /**
-     * Returns the size of the data flow in bytes with respect to this sink's read position.
+     * Returns the size of the data flow with respect to this sink's read position, in elements for
+     * flows of fixed-size elements and in bytes for flows of variable-size elements.
      *
      * @throws IllegalStateException if this sink has been stopped
      * @throws ConcurrentModificationException if another API is being called concurrently or an
@@ -397,7 +399,7 @@ public final class DataFlowSink implements AutoCloseable {
     @IntRange(from = 0)
     public int size() {
         try (ApiGuard guard = acquireApiGuard()) {
-            return mEndpoint.sinkSize(mContext);
+            return mEndpoint.sinkSize(this);
         }
     }
 
@@ -421,7 +423,8 @@ public final class DataFlowSink implements AutoCloseable {
      * @param event The event to notify for this sink.
      * @return true if the event was handled, false otherwise.
      */
-    /** @hide */
+
+    @Hide
     boolean onNotificationCallback(int event) {
         synchronized (mNotificationLock) {
             if (event == DataFlowCallback.SINK_EVENT_READABLE && mNotificationFuture != null) {
@@ -436,9 +439,10 @@ public final class DataFlowSink implements AutoCloseable {
     /**
      * Package-private implementation of {@link #close()}.
      *
-     * @hide
+     * @param bool notifySource If true, notify the source that this sink is closed.
      */
-    /* package */ void closeInternal() {
+    @Hide
+    /* package */ void closeInternal(boolean notifySource) {
         if (mClosed) {
             return;
         }
@@ -459,12 +463,17 @@ public final class DataFlowSink implements AutoCloseable {
                 cancelOp.mGuard.close();
             }
         }
-        mEndpoint.removeSink(mContext);
+        mEndpoint.removeSink(mContext.id, notifySource);
     }
 
     /** Cancels this sink due to a runtime event like permissions revocation. */
     /* package */ void cancel() {
         mCancelled.set(true);
+    }
+
+    /** Returns the id of the data flow this sink reads from. */
+    /* package */ DataFlowId getDataFlowId() {
+        return mContext.id;
     }
 
     /**
@@ -476,7 +485,7 @@ public final class DataFlowSink implements AutoCloseable {
             return;
         }
         if (mCancellationStarted.compareAndSet(/* expectedValue= */ false, /* newValue= */ true)) {
-            closeInternal();
+            closeInternal(/* notifySource= */ false);
         }
         throw new SecurityException("DataFlowSink permissions revoked.");
     }
@@ -534,8 +543,7 @@ public final class DataFlowSink implements AutoCloseable {
     }
 
     private DataFlowData requestDataInternal(int elementCount, boolean allOrNothing) {
-        byte[] buffer = mEndpoint.sinkRequestData(mContext, elementCount, allOrNothing);
-        return buffer == null ? null : new DataFlowData(ByteBuffer.wrap(buffer), mConfig);
+        return mEndpoint.sinkRequestData(this, elementCount, allOrNothing);
     }
 
     private ApiGuard acquireApiGuard() {

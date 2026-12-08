@@ -21,27 +21,43 @@ package {
 
 android_library {
     name: "AccessibilityMenuSource",
+    strict_deps: "error",
     srcs: [
         "src/**/*.java",
         "src/**/*.kt",
     ],
     resource_dirs: ["res"],
     use_resource_processor: true,
+    flags_packages: ["android.view.accessibility.flags-aconfig"],
+    // Required to invoke hidden telemetry APIs in AccessibilityInteractionClient
+    platform_apis: true,
 
     kotlincflags: ["-Xjvm-default=all"],
     static_libs: [
+        "androidx.activity_activity",
+        "androidx.annotation_annotation",
         "androidx.coordinatorlayout_coordinatorlayout",
         "androidx.core_core",
+        "androidx.fragment_fragment",
+        "androidx.lifecycle_lifecycle-common",
+        "androidx.lifecycle_lifecycle-viewmodel",
+        "androidx.navigationevent_navigationevent",
         "androidx.preference_preference",
+        "androidx.recyclerview_recyclerview",
+        "androidx.savedstate_savedstate",
         "androidx.viewpager2_viewpager2",
         "com_android_systemui_flags_lib",
+        "kotlinx_coroutines",
+        "kotlinx_coroutines_android",
         "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibDataStore",
         "SettingsLibDisplayUtils",
+        "SettingsLibIpc",
+        "SettingsLibMetadata",
         "SettingsLibPreference",
         "SettingsLibService",
         "SettingsLibSettingsTheme",
         "SystemUI-shared-utils",
-        "com_android_a11y_menu_flags_lib",
         "//frameworks/libs/systemui:view_capture",
     ],
 
@@ -50,15 +66,7 @@ android_library {
         optimize: true,
         shrink: true,
         shrink_resources: true,
-        proguard_compatibility: false,
     },
-}
-
-android_library {
-    name: "AccessibilityFloatingMenu-res",
-    resource_dirs: ["res"],
-    use_resource_processor: true,
-    manifest: "AndroidManifest-floatingmenu.xml",
 }
 
 android_app {
@@ -74,9 +82,9 @@ android_app {
         optimize: true,
         shrink: true,
         shrink_resources: true,
-        proguard_compatibility: false,
     },
 
+    libs: ["org.apache.http.legacy.stubs"],
     uses_libs: [
         "org.apache.http.legacy",
     ],

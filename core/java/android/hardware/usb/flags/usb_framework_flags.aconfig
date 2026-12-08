@@ -82,6 +82,13 @@ flag {
 }
 
 flag {
+    name: "enable_uaoa_p9"
+    namespace: "usb"
+    description: "Enables AOA userspace implementation only for pixel 9 series devices"
+    bug: "508344955"
+}
+
+flag {
     name: "enable_uaoa_p10"
     namespace: "usb"
     description: "Enables AOA userspace implementation only for pixel 10 series devices"
@@ -89,10 +96,41 @@ flag {
 }
 
 flag {
-    name: "mtp_ffs_handle_close_concurrency_fix"
+    name: "enable_uaoa_next"
     namespace: "usb"
-    description: "Fix a race condition when shutting down MtpFfsHandle while new events are being added."
-    bug: "372823688"
+    description: "Enables AOA userspace implementation for new devices"
+    bug: "501092669"
+}
+
+flag {
+    name: "enable_aoa_connection_encapsulation"
+    namespace: "usb"
+    description: "Feature flag to enable encapsulation of AOA connection parameters"
+    bug: "477908233"
+}
+
+flag {
+    name: "mtp_harden_protocol_parsing"
+    namespace: "usb"
+    description: "Harden MTP protocol parsing with bounds checking and safe memory access."
+    bug: "490478157"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_mtp_legacy_dev_handle_removal"
+    namespace: "usb"
+    description: "Flag-guards the removal of legacy MtpDevHandle fallback in MtpServer."
+    bug: "526413491"
+}
+
+flag {
+    name: "enable_mtp_parameter_leak_fix"
+    namespace: "usb"
+    description: "Flag-guards the fix for MTP query loop format parameter leak causing property omissions."
+    bug: "542907336"
     metadata {
         purpose: PURPOSE_BUGFIX
     }

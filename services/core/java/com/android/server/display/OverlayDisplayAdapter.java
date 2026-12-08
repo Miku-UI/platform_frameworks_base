@@ -38,7 +38,6 @@ import android.view.SurfaceControl;
 
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.IndentingPrintWriter;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.mode.DisplayModeDirector;
 
 import java.io.PrintWriter;
@@ -192,8 +191,8 @@ final class OverlayDisplayAdapter extends DisplayAdapter {
     // Called with SyncRoot lock held.
     public OverlayDisplayAdapter(DisplayManagerService.SyncRoot syncRoot,
             Context context, Handler handler, Listener listener, Handler uiHandler,
-            DisplayManagerFlags featureFlags, ModeRequestManager modeRequestManager) {
-        super(syncRoot, context, handler, listener, TAG, featureFlags);
+            ModeRequestManager modeRequestManager) {
+        super(syncRoot, context, handler, listener, TAG);
         mUiHandler = uiHandler;
         mModeRequestManager = modeRequestManager;
     }
@@ -471,8 +470,7 @@ final class OverlayDisplayAdapter extends DisplayAdapter {
                 if (mFlags.mType != Display.TYPE_OVERLAY) {
                     mInfo.address = DisplayAddress.fromPhysicalDisplayId(
                             /* physicalDisplayId= */ getUniqueId().hashCode(),
-                            /* port= */ mPort,
-                            /* stableEdidsFlag= */ true);
+                            /* port= */ mPort);
                 }
                 mInfo.name = mName;
                 mInfo.uniqueId = getUniqueId();
@@ -497,7 +495,8 @@ final class OverlayDisplayAdapter extends DisplayAdapter {
                 if (mFlags.mShouldShowSystemDecorations) {
                     mInfo.flags |= DisplayDeviceInfo.FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
                 }
-                if (getFeatureFlags().isDisplayContentModeManagementEnabled()) {
+                if (com.android.server.display.feature.flags.Flags
+                        .enableDisplayContentModeManagement()) {
                     if (!mFlags.mFixedContentMode
                             && !mFlags.mOwnContentOnly
                             && !mFlags.mShouldShowSystemDecorations) {

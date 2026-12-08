@@ -18,10 +18,11 @@ package com.android.systemui.display.dagger
 
 import com.android.systemui.SysUICutoutProvider
 import com.android.systemui.common.ui.ConfigurationState
-import com.android.systemui.decor.dagger.PerDisplaySystemDecorationsModule
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.decor.dagger.SystemDecorationsSubcomponentRepository
+import com.android.systemui.display.DisplayLifecycleListener
 import com.android.systemui.display.data.repository.DisplayStateRepository
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
+import com.android.systemui.fold.domain.interactor.FoldPostureInteractor
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsViewModel
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
@@ -33,14 +34,12 @@ import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEvent
 import com.android.systemui.statusbar.gesture.SwipeStatusBarAwayGestureHandler
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher
-import com.android.systemui.statusbar.pipeline.shared.domain.interactor.StatusBarVisibilityInteractor
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.HomeStatusBarVisibilityInteractor
 import com.android.systemui.statusbar.quickactions.av.domain.interactor.AvControlsChipInteractor
+import com.android.systemui.statusbar.systemstatusicons.shared.SharedSystemStatusIconCache
 import com.android.systemui.statusbar.ui.SystemBarUtilsState
 import com.android.systemui.statusbar.window.StatusBarWindowStateController
 import dagger.BindsInstance
-import dagger.Subcomponent
-import javax.inject.Qualifier
-import javax.inject.Scope
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -52,9 +51,9 @@ import kotlinx.coroutines.CoroutineScope
  * cancelled in the background, so any teardown logic should be threadsafe. Cancelling on the main
  * thread is not feasible as it would cause jank.
  */
-@PerDisplaySingleton
-@Subcomponent(modules = [PerDisplaySystemUIModule::class, PerDisplaySystemDecorationsModule::class])
 interface SystemUIDisplaySubcomponent {
+
+    @get:DisplayAware val systemDecorationsSubcomponentRepo: SystemDecorationsSubcomponentRepository
 
     @get:DisplayAware val avControlsChipInteractor: AvControlsChipInteractor
 
@@ -66,13 +65,15 @@ interface SystemUIDisplaySubcomponent {
 
     @get:DisplayAware val statusBarIconRefreshInteractor: StatusBarIconRefreshInteractor
 
-    @get:DisplayAware val lifecycleListeners: Set<LifecycleListener>
+    @get:DisplayAware val lifecycleListeners: Set<DisplayLifecycleListener>
 
     @get:DisplayAware val statusBarWindowStateController: StatusBarWindowStateController
 
     @get:DisplayAware val ongoingActivityChipsViewModel: OngoingActivityChipsViewModel
 
-    @get:DisplayAware val statusBarVisibilityInteractor: StatusBarVisibilityInteractor
+    @get:DisplayAware val sharedSystemStatusIconCache: SharedSystemStatusIconCache
+
+    @get:DisplayAware val homeStatusBarVisibilityInteractor: HomeStatusBarVisibilityInteractor
 
     @get:DisplayAware val statusBarContentInsetsProvider: StatusBarContentInsetsProvider
 
@@ -98,52 +99,9 @@ interface SystemUIDisplaySubcomponent {
 
     @get:DisplayAware val systemStatusEventAnimationInteractor: SystemStatusEventAnimationInteractor
 
-    @Subcomponent.Factory
+    @get:DisplayAware val foldPostureInteractor: FoldPostureInteractor
+
     interface Factory {
         fun create(@BindsInstance @DisplayId displayId: Int): SystemUIDisplaySubcomponent
-    }
-
-    /** Scope annotation for singletons associated to a display. */
-    @MustBeDocumented
-    @Retention(AnnotationRetention.RUNTIME)
-    @Scope
-    annotation class PerDisplaySingleton
-
-    /** Qualifier used to represent that the object is provided/bound with the proper display. */
-    @Qualifier @Retention(AnnotationRetention.RUNTIME) annotation class DisplayAware
-
-    /** Same as [DisplayAware] but specific to status bar. */
-    @Qualifier @Retention(AnnotationRetention.RUNTIME) annotation class DisplayAwareStatusBar
-
-    /** Annotates the display id inside the subcomponent. */
-    @Qualifier @Retention(AnnotationRetention.RUNTIME) annotation class DisplayId
-
-    /**
-     * Annotates the displaylib implementation of a class.
-     *
-     * TODO(b/408503553): Remove this annotation once the flag is cleaned up.
-     */
-    @Qualifier @Retention(AnnotationRetention.RUNTIME) annotation class DisplayLib
-
-    /**
-     * Listens for lifecycle events of the [SystemUIDisplaySubcomponent], which correspond to the
-     * lifecycle of the display associated with this [Subcomponent].
-     */
-    interface LifecycleListener {
-        /**
-         * Called when the display associated with this [SystemUIDisplaySubcomponent] has been
-         * created, and the [Subcomponent] has been created.
-         */
-        fun start() {}
-
-        /**
-         * Called when the display associated with this [SystemUIDisplaySubcomponent] has been
-         * removed, and the component will be destroyed.
-         */
-        fun stop() {}
-
-        companion object {
-            val NOP: LifecycleListener = object : LifecycleListener {}
-        }
     }
 }

@@ -33,19 +33,19 @@
       "name": "FrameworksMockingServicesTests_android_server_am_Presubmit"
     },
     {
-      "file_patterns": ["Battery[^/]*\\.java", "MeasuredEnergy[^/]*\\.java"],
+      "file_patterns": ["Battery[^/]*\\.java"],
       "name": "FrameworksCoreTests_battery_stats"
     },
     {
-      "file_patterns": ["Battery[^/]*\\.java", "MeasuredEnergy[^/]*\\.java"],
+      "file_patterns": ["Battery[^/]*\\.java"],
       "name": "FrameworksServicesTests_battery_stats"
     },
     {
-      "file_patterns": ["Battery[^/]*\\.java", "MeasuredEnergy[^/]*\\.java"],
+      "file_patterns": ["Battery[^/]*\\.java"],
       "name": "PowerStatsTests"
     },
     {
-      "file_patterns": ["Broadcast.*"],
+      "file_patterns": [".*Broadcast.*"],
       "name": "FrameworksMockingServicesTests_android_server_am_broadcast"
     },
     {
@@ -54,6 +54,10 @@
     {
       "file_patterns": ["Broadcast.*"],
       "name": "CtsBroadcastTestCases_android_server_am"
+    },
+    {
+      "file_patterns": ["Broadcast.*"],
+      "name": "CtsBroadcastSecurityTestCases_android_server_am"
     },
     {
       "file_patterns": [
@@ -73,11 +77,57 @@
     {
       "file_patterns": ["AppExit.*"],
       "name": "CtsStatsdAtomHostTestCases_appexit_appexithosttest"
+    },
+    {
+      "file_patterns": ["MemoryBudget.*"],
+      "name": "CtsMemoryBudgetManagerTestCases"
+    }
+  ],
+  "kernel-presubmit": [
+    {
+      "name": "CtsAppTestCases",
+      "options": [
+        { "include-filter": "android.app.cts.TaskDescriptionTest" },
+        { "include-filter": "android.app.cts.ActivityManagerTest" },
+        { "include-filter": "android.app.cts.ActivityManagerProcessStateTest" },
+        { "include-filter": "android.app.cts.ServiceTest" },
+        { "include-filter": "android.app.cts.ForceStopTest" },
+        {
+          "include-annotation": "android.platform.test.annotations.Presubmit"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        },
+        { "exclude-annotation": "org.junit.Ignore" }
+      ]
+    },
+    {
+      "name": "CtsAppDataIsolationHostTestCases",
+      "options": [
+        { "include-filter": "android.appsecurity.cts.AppDataIsolationTests" },
+        {
+          "exclude-annotation": "androidx.test.filters.LargeTest"
+        },
+        {
+          "exclude-annotation": "androidx.test.filters.FlakyTest"
+        },
+        { "exclude-annotation": "org.junit.Ignore" }
+      ]
+    },
+    {
+      "file_patterns": ["MemoryLimiter.*"],
+      "name": "MemoryLimiterTests"
     }
   ],
   "postsubmit": [
     {
       "name": "FrameworksServicesTests_android_server_am"
+    },
+    {
+      "name": "FrameworksServicesTestsRavenwood_Am"
     },
     {
       "name": "CtsAppDataIsolationHostTestCases"

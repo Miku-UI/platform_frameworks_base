@@ -19,6 +19,7 @@ package android.view;
 import static android.graphics.FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
@@ -193,8 +194,8 @@ public final class FrameMetrics {
      * Identifiers for metrics available for each frame.
      *
      * @see #getMetric(int)
-     * @hide
      */
+    @Hide
     @IntDef({
             UNKNOWN_DELAY_DURATION,
             INPUT_HANDLING_DURATION,
@@ -220,9 +221,8 @@ public final class FrameMetrics {
      * May change from release to release.
      *
      * Must be kept in sync with frameworks/base/libs/hwui/FrameInfo.h.
-     *
-     * @hide
      */
+    @Hide
     @IntDef ({
             Index.FLAGS,
             Index.FRAME_TIMELINE_VSYNC_ID,
@@ -261,19 +261,20 @@ public final class FrameMetrics {
         int FRAME_INTERVAL = 11;
         int WORKLOAD_TARGET = 12;
         int ANIMATION_TIME = 13;
-        int SYNC_QUEUED = 14;
-        int SYNC_START = 15;
-        int ISSUE_DRAW_COMMANDS_START = 16;
-        int SWAP_BUFFERS = 17;
-        int FRAME_COMPLETED = 18;
-        int DEQUEUE_BUFFER_DURATION = 19;
-        int QUEUE_BUFFER_DURATION = 20;
-        int GPU_COMPLETED = 21;
-        int SWAP_BUFFERS_COMPLETED = 22;
-        int DISPLAY_PRESENT_TIME = 23;
-        int COMMAND_SUBMISSION_COMPLETED = 24;
+        int ANIMATION_COUNTER = 14;
+        int SYNC_QUEUED = 15;
+        int SYNC_START = 16;
+        int ISSUE_DRAW_COMMANDS_START = 17;
+        int SWAP_BUFFERS = 18;
+        int FRAME_COMPLETED = 19;
+        int DEQUEUE_BUFFER_DURATION = 20;
+        int QUEUE_BUFFER_DURATION = 21;
+        int GPU_COMPLETED = 22;
+        int SWAP_BUFFERS_COMPLETED = 23;
+        int DISPLAY_PRESENT_TIME = 24;
+        int COMMAND_SUBMISSION_COMPLETED = 25;
 
-        int FRAME_STATS_COUNT = 25; // must always be last and in sync with
+        int FRAME_STATS_COUNT = 26; // must always be last and in sync with
                                     // FrameInfoIndex::NumIndexes in libs/hwui/FrameInfo.h
     }
 
@@ -314,9 +315,7 @@ public final class FrameMetrics {
         Index.INTENDED_VSYNC, Index.FRAME_DEADLINE,
     };
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public final long[] mTimingData;
 
@@ -334,9 +333,7 @@ public final class FrameMetrics {
         System.arraycopy(other.mTimingData, 0, mTimingData, 0, mTimingData.length);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public FrameMetrics() {
         mTimingData = new long[Index.FRAME_STATS_COUNT];
     }

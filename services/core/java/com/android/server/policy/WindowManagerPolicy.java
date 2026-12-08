@@ -62,7 +62,14 @@ import static android.view.WindowManager.LayoutParams.TYPE_VOICE_INTERACTION_STA
 import static android.view.WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY;
 import static android.view.WindowManager.LayoutParams.TYPE_WALLPAPER;
 import static android.view.WindowManager.LayoutParams.isSystemAlertWindowType;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_ABOVE_SUB_PANEL_SUBLAYER;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_LAYER;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_MEDIA_OVERLAY_SUBLAYER;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_MEDIA_SUBLAYER;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_PANEL_SUBLAYER;
+import static android.view.WindowManagerPolicyConstants.APPLICATION_SUB_PANEL_SUBLAYER;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -76,6 +83,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.RemoteException;
+import android.tracing.changelogging.TrackedType;
 import android.util.Slog;
 import android.util.proto.ProtoOutputStream;
 import android.view.Display;
@@ -84,7 +92,8 @@ import android.view.KeyEvent;
 import android.view.KeyboardShortcutGroup;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
-import android.view.WindowManagerPolicyConstants;
+import android.view.WindowManagerPolicyConstants.PointerEventListener;
+import android.view.WindowManagerPolicyConstants.PolicyFlag;
 
 import com.android.internal.policy.IKeyguardDismissCallback;
 import com.android.internal.policy.IShortcutService;
@@ -136,7 +145,8 @@ import java.util.function.Consumer;
  * even more restrictive than <var>Lw</var>.
  * </dl>
  */
-public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
+@TrackedType(isPolymorphic = true)
+public interface WindowManagerPolicy {
 
     /**
      * Pass this event to the user / app.  To be returned from
@@ -155,8 +165,8 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
     /**
      * Register shortcuts for window manager to dispatch.
      * Shortcut code is packed as (metaState << Integer.SIZE) | keyCode
-     * @hide
      */
+    @Hide
     void registerShortcutKey(long shortcutCode, IShortcutService shortcutKeyReceiver)
             throws RemoteException;
 
@@ -396,7 +406,7 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
     // NOTE: screen off reasons are in order of significance, with more
     // important ones lower than less important ones.
 
-    /** @hide */
+    @Hide
     @IntDef({USER_ROTATION_FREE, USER_ROTATION_LOCKED})
     @Retention(RetentionPolicy.SOURCE)
     public @interface UserRotationMode {}
@@ -693,7 +703,7 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
      *
      * @return Actions flags: may be {@link #ACTION_PASS_TO_USER}.
      */
-    public int interceptKeyBeforeQueueing(KeyEvent event, int policyFlags);
+    int interceptKeyBeforeQueueing(KeyEvent event, @PolicyFlag int policyFlags);
 
     /**
      * Return the set of applicaition launch keyboard shortcuts the system supports.
@@ -720,7 +730,7 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
      * @return Actions flags: may be {@link #ACTION_PASS_TO_USER}.
      */
     int interceptMotionBeforeQueueingNonInteractive(int displayId, int source, int action,
-            long whenNanos, int policyFlags);
+            long whenNanos, @PolicyFlag int policyFlags);
 
     /**
      * Called from the input dispatcher thread before a key is dispatched to a window.
@@ -1102,8 +1112,8 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
      *
      * @param newValue {@code true} if the software keyboard is shown and the back key is expected
      *                 to dismiss the software keyboard.
-     * @hide
      */
+    @Hide
     default void setDismissImeOnBackKeyPressed(boolean newValue) {
         // Default implementation does nothing.
     }
@@ -1111,9 +1121,8 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
     /**
      * An internal getter to check whether the back key should dismiss the software keyboard (IME)
      * or not. Also see {@link #setDismissImeOnBackKeyPressed}.
-     *
-     * @hide
      */
+    @Hide
     // TODO(b/454308783): remove this and use IMMS's listener once it is ready.
     default boolean getDismissImeOnBackKeyPressed() {
         return false;
@@ -1121,14 +1130,14 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
 
     /**
      * Show the recents task list app.
-     * @hide
      */
+    @Hide
     public void showRecentApps();
 
     /**
      * Show the global actions dialog.
-     * @hide
      */
+    @Hide
     public void showGlobalActions();
 
     /**
@@ -1171,7 +1180,7 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
     /**
      * Write the WindowManagerPolicy's state into the protocol buffer.
      * The message is described in
-     * {@link android.internal.perfetto.protos.Windowmanagerservice.WindowManagerPolicyProto}
+     * {@link com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowManagerPolicyProto}
      *
      * @param proto The protocol buffer output stream to write to.
      */

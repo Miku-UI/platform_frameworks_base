@@ -24,6 +24,7 @@ import static com.android.settingslib.RestrictedLockUtils.EnforcedAdmin;
 import android.app.AppOpsManager;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.EnforcingAdmin;
+import android.app.supervision.flags.Flags;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.os.Build;
@@ -31,7 +32,9 @@ import android.os.Process;
 import android.os.UserHandle;
 import android.util.AttributeSet;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -61,6 +64,7 @@ public class RestrictedSwitchPreference extends SwitchPreferenceCompat implement
             int defStyleAttr, int defStyleRes) {
         super(context, attrs, defStyleAttr, defStyleRes);
         mHelper = new RestrictedPreferenceHelper(context, this, attrs);
+        mHelper.setOnStateChangedListener(this::notifyChanged);
         if (attrs != null) {
             final TypedArray attributes = context.obtainStyledAttributes(attrs,
                     R.styleable.RestrictedSwitchPreference);
@@ -166,6 +170,51 @@ public class RestrictedSwitchPreference extends SwitchPreferenceCompat implement
                 // class would have already changed it if there is no summary to display.
             }
         }
+
+        if (Flags.enableSupervisionSettingsSessionUpdates()) {
+            final View widgetFrame = holder.findViewById(android.R.id.widget_frame);
+            if (mHelper.hasTrailingIcon()) {
+                if (widgetFrame instanceof LinearLayout) {
+                    LinearLayout widgetViewGroup = (LinearLayout) widgetFrame;
+                    widgetViewGroup.setVisibility(View.VISIBLE);
+                    widgetViewGroup.setOrientation(LinearLayout.HORIZONTAL);
+
+                    ImageView trailingIcon = (ImageView) widgetViewGroup.findViewWithTag(
+                            RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+                    if (trailingIcon == null) {
+                        trailingIcon = new ImageView(getContext());
+                        trailingIcon.setTag(RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+                        trailingIcon.setImageDrawable(mHelper.getTrailingIcon());
+
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT);
+                        params.gravity = Gravity.CENTER_VERTICAL;
+                        int marginEndPx = (int) TypedValue.applyDimension(
+                                TypedValue.COMPLEX_UNIT_DIP, 12,
+                                getContext().getResources().getDisplayMetrics());
+                        params.setMarginEnd(marginEndPx);
+                        trailingIcon.setLayoutParams(params);
+                        widgetViewGroup.addView(trailingIcon, 0);
+                    } else {
+                        trailingIcon.setVisibility(View.VISIBLE);
+                        trailingIcon.setImageDrawable(mHelper.getTrailingIcon());
+                    }
+                }
+            } else {
+                if (widgetFrame instanceof ViewGroup) {
+                    ViewGroup widgetViewGroup = (ViewGroup) widgetFrame;
+                    View trailingIcon = widgetViewGroup.findViewWithTag(
+                            RestrictedPreferenceHelper.TAG_TRAILING_ICON);
+                    if (trailingIcon != null) {
+                        widgetViewGroup.removeView(trailingIcon);
+                    }
+                    if (widgetViewGroup.getChildCount() == 0 && !mHelper.isDisabledByAdmin()) {
+                        widgetViewGroup.setVisibility(View.GONE);
+                    }
+                }
+            }
+        }
     }
 
     private static String getUpdatableEnterpriseString(
@@ -219,12 +268,42 @@ public class RestrictedSwitchPreference extends SwitchPreferenceCompat implement
         super.onAttachedToHierarchy(preferenceManager);
     }
 
+    @Override
+    public void onAttached() {
+        super.onAttached();
+        mHelper.onAttached();
+    }
+
+    @Override
+    public void onDetached() {
+        super.onDetached();
+        mHelper.onDetached();
+    }
+
+    public void setUserRestriction(@Nullable String userRestriction) {
+        if (mHelper.setUserRestriction(userRestriction)) {
+            notifyChanged();
+        }
+    }
+
     public void checkRestrictionAndSetDisabled(String userRestriction) {
         mHelper.checkRestrictionAndSetDisabled(userRestriction, UserHandle.myUserId());
     }
 
     public void checkRestrictionAndSetDisabled(String userRestriction, int userId) {
         mHelper.checkRestrictionAndSetDisabled(userRestriction, userId);
+    }
+
+    /**
+     * Sets whether the supervision restriction on this preference is overridable.
+     *
+     * @param overridable if true, makes the preference enabled and overridable with parent
+     *     verification; if false, makes the preference disabled and non-overridable.
+     */
+    public void setSupervisionOverridable(boolean overridable) {
+        if (mHelper.setSupervisionOverridable(overridable)) {
+            notifyChanged();
+        }
     }
 
     /**

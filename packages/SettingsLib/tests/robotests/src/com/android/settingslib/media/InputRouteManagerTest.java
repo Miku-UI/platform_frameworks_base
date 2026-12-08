@@ -21,8 +21,9 @@ import static com.android.settingslib.media.InputRouteManager.PRESETS;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import static org.mockito.Mockito.atLeast;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -30,7 +31,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.content.Context;
+import android.content.Intent;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -48,6 +52,9 @@ import org.mockito.MockitoAnnotations;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowBluetoothDevice;
+import org.robolectric.shadows.ShadowLooper;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,6 +63,7 @@ import java.util.List;
 @RunWith(RobolectricTestRunner.class)
 @Config(shadows = {ShadowRouter2Manager.class})
 public class InputRouteManagerTest {
+
     private static final int BUILTIN_MIC_ID = 1;
     private static final int INPUT_WIRED_HEADSET_ID = 2;
     private static final int INPUT_USB_DEVICE_ID = 3;
@@ -74,6 +82,9 @@ public class InputRouteManagerTest {
     private static final String PRODUCT_NAME_USB_DEVICE_2 = "USB Device 2";
     private static final String PRODUCT_NAME_USB_ACCESSORY = "My USB Accessory";
     private static final String PRODUCT_NAME_HDMI_DEVICE = "HDMI device";
+    private static final int INPUT_BLUETOOTH_SCO_ID = 8;
+    private static final String BT_DEVICE_ADDRESS = "11:22:33:44:55:66";
+    private static final String PRODUCT_NAME_BT_SCO = "BT SCO Headset";
 
     @Mock InfoMediaManager mInfoMediaManager;
     @Mock AudioManager mAudioManager;
@@ -158,6 +169,17 @@ public class InputRouteManagerTest {
         return info;
     }
 
+    private AudioDeviceInfo mockBluetoothScoInfo() {
+        final AudioDeviceInfo info = mock(AudioDeviceInfo.class);
+        when(info.getType()).thenReturn(AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
+        when(info.getId()).thenReturn(INPUT_BLUETOOTH_SCO_ID);
+        when(info.getAddress()).thenReturn(BT_DEVICE_ADDRESS);
+        when(info.getProductName()).thenReturn(PRODUCT_NAME_BT_SCO);
+        when(info.isSource()).thenReturn(true);
+        when(info.isSink()).thenReturn(false);
+        return info;
+    }
+
     private AudioDeviceInfo mockUsbHeadsetOutputInfo() {
         final AudioDeviceInfo info = mock(AudioDeviceInfo.class);
         when(info.getType()).thenReturn(AudioDeviceInfo.TYPE_USB_HEADSET);
@@ -227,6 +249,8 @@ public class InputRouteManagerTest {
     @Before
     public void setUp() {
         MockitoAnnotations.initMocks(this);
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                .thenReturn(new AudioDeviceInfo[0]);
 
         mInputRouteManager = new InputRouteManager(mContext, mAudioManager, mInfoMediaManager);
     }
@@ -320,6 +344,37 @@ public class InputRouteManagerTest {
     }
 
     @Test
+    public void selectDeviceById_selectsDevice() {
+        final AudioDeviceInfo usbHeadsetInfo = mockUsbHeadsetInfo();
+        AudioDeviceInfo[] devices = {usbHeadsetInfo};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(devices);
+
+        final MediaDevice usbHeadsetDevice =
+                InputMediaDevice.create(
+                        mContext,
+                        String.valueOf(INPUT_USB_HEADSET_ID),
+                        "",
+                        AudioDeviceInfo.TYPE_USB_HEADSET,
+                        MAX_VOLUME,
+                        CURRENT_VOLUME,
+                        VOLUME_FIXED_TRUE,
+                        /* isSelected= */ false,
+                        PRODUCT_NAME_USB_HEADSET);
+        mInputRouteManager.mInputMediaDevices.add(usbHeadsetDevice);
+        clearInvocations(mAudioManager);
+
+        mInputRouteManager.selectDeviceById(String.valueOf(INPUT_USB_HEADSET_ID));
+
+        for (@MediaRecorder.Source int preset : PRESETS) {
+            verify(mAudioManager, atLeastOnce())
+                    .setPreferredDeviceForCapturePreset(preset, getUsbHeadsetDeviceAttributes());
+        }
+        verify(mAudioManager, atLeastOnce())
+                .setPreferredDeviceForCapturePreset(
+                        MediaRecorder.AudioSource.HOTWORD, getUsbHeadsetDeviceAttributes());
+    }
+
+    @Test
     public void selectDevice() {
         final MediaDevice builtinMicDevice =
                 InputMediaDevice.create(
@@ -333,12 +388,53 @@ public class InputRouteManagerTest {
                         /* isSelected= */ false,
                         PRODUCT_NAME_BUILTIN_MIC);
         mInputRouteManager.mInputMediaDevices.add(builtinMicDevice);
+
+        // Setup mock for retrieveDefaultSelectedInputDeviceAttrs in constructor.
+        when(mAudioManager.getDevicesForAttributes(INPUT_ATTRIBUTES))
+                .thenReturn(Collections.singletonList(getWiredHeadsetDeviceAttributes()));
+        mInputRouteManager = new InputRouteManager(mContext, mAudioManager, mInfoMediaManager);
+        mInputRouteManager.mInputMediaDevices.add(builtinMicDevice);
+
         mInputRouteManager.selectDevice(builtinMicDevice);
 
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, atLeastOnce())
+            verify(mAudioManager, times(1))
                     .setPreferredDeviceForCapturePreset(preset, getBuiltinMicDeviceAttributes());
         }
+        verify(mAudioManager, times(1))
+                .setPreferredDeviceForCapturePreset(
+                        MediaRecorder.AudioSource.HOTWORD, getBuiltinMicDeviceAttributes());
+    }
+
+    @Test
+    public void selectDevice_bluetoothSco_setsHotwordToBuiltinMic() {
+        final MediaDevice btScoDevice =
+                InputMediaDevice.create(
+                        mContext,
+                        String.valueOf(INPUT_BLUETOOTH_SCO_ID),
+                        BT_DEVICE_ADDRESS,
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                        MAX_VOLUME,
+                        CURRENT_VOLUME,
+                        VOLUME_FIXED_TRUE,
+                        /* isSelected= */ false,
+                        PRODUCT_NAME_BT_SCO);
+        mInputRouteManager.mInputMediaDevices.add(btScoDevice);
+
+        mInputRouteManager.selectDevice(btScoDevice);
+
+        for (@MediaRecorder.Source int preset : PRESETS) {
+            verify(mAudioManager, times(1))
+                    .setPreferredDeviceForCapturePreset(preset, new AudioDeviceAttributes(
+                            AudioDeviceAttributes.ROLE_INPUT,
+                            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                            BT_DEVICE_ADDRESS));
+        }
+
+        verify(mAudioManager, times(1))
+                .setPreferredDeviceForCapturePreset(
+                        MediaRecorder.AudioSource.HOTWORD,
+                        createInputDeviceAttributes(AudioDeviceInfo.TYPE_BUILTIN_MIC, "bottom"));
     }
 
     @Test
@@ -365,13 +461,29 @@ public class InputRouteManagerTest {
                 .isEqualTo(AudioDeviceInfo.TYPE_BUILTIN_MIC);
 
         // 2. Action: Select the first USB device.
-        MediaDevice usbDevice1 = getInputDeviceById(INPUT_USB_DEVICE_ID);
+        // Ensure we're starting from a clean state with a different default.
+        when(mAudioManager.getDevicesForAttributes(INPUT_ATTRIBUTES))
+                .thenReturn(Collections.singletonList(getWiredHeadsetDeviceAttributes()));
+        mInputRouteManager = new InputRouteManager(mContext, mAudioManager, mInfoMediaManager);
+
+        // Make sure the device list is populated correctly.
+        AudioDeviceInfo[] allDevices = {builtinMicInfo, usbDevice1Info, usbDevice2Info};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(allDevices);
+        // Trigger the list update.
+        onPreferredDevicesForCapturePresetChanged();
+
+        InputMediaDevice usbDevice1 = getInputDeviceById(INPUT_USB_DEVICE_ID);
+        assertThat(usbDevice1).isNotNull();
+
         mInputRouteManager.selectDevice(usbDevice1);
-        onPreferredDevicesForCapturePresetChanged(); // This triggers dispatchInputDeviceListUpdate.
+        when(mAudioManager.getDevicesForAttributes(INPUT_ATTRIBUTES))
+                .thenReturn(
+                        Collections.singletonList(getUsbDeviceAttributesWithAddress("address1")));
 
         // 3. Assertions.
         // Verify the selected device in the list is correct.
         InputMediaDevice selectedDevice = getSelectedInputDevice();
+        assertThat(selectedDevice).isNotNull();
         assertThat(selectedDevice.getId()).isEqualTo(String.valueOf(INPUT_USB_DEVICE_ID));
 
         // Verify other devices are not selected.
@@ -382,37 +494,35 @@ public class InputRouteManagerTest {
     }
 
     @Test
-    public void onInitiation_shouldApplyDefaultSelectedDeviceToAllPresets() {
-        verify(mAudioManager, atLeastOnce()).getDevicesForAttributes(INPUT_ATTRIBUTES);
+    public void onInitiation_shouldNotApplyDefaultSelectedDeviceToAllPresets() {
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, atLeastOnce())
+            verify(mAudioManager, never())
                     .setPreferredDeviceForCapturePreset(preset, getBuiltinMicDeviceAttributes());
         }
     }
 
     @Test
-    public void onAudioDevicesAdded_shouldActivateAddedDevice() {
+    public void onAudioDevicesAdded_shouldNotActivateAddedDevice() {
         AudioDeviceInfo[] devices = {mockWiredHeadsetInfo()};
         mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(devices);
 
-        // The only added wired headset will be activated.
+        // The added wired headset will NOT be activated.
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, atLeast(1))
+            verify(mAudioManager, never())
                     .setPreferredDeviceForCapturePreset(preset, getWiredHeadsetDeviceAttributes());
         }
     }
 
     @Test
-    public void onAudioDevicesAdded_shouldActivateLastAddedDevice() {
+    public void onAudioDevicesAdded_shouldNotActivateLastAddedDevice() {
         AudioDeviceInfo[] devices = {mockWiredHeadsetInfo(), mockUsbHeadsetInfo()};
         mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(devices);
 
-        // When adding multiple valid input devices, the last added device (usb headset in this
-        // case) will be activated.
+        // No device will be activated.
         for (@MediaRecorder.Source int preset : PRESETS) {
             verify(mAudioManager, never())
                     .setPreferredDeviceForCapturePreset(preset, getWiredHeadsetDeviceAttributes());
-            verify(mAudioManager, atLeast(1))
+            verify(mAudioManager, never())
                     .setPreferredDeviceForCapturePreset(preset, getUsbHeadsetDeviceAttributes());
         }
     }
@@ -459,7 +569,7 @@ public class InputRouteManagerTest {
     }
 
     @Test
-    public void onAudioDevicesRemoved_shouldApplyDefaultSelectedDeviceToAllPresets() {
+    public void onAudioDevicesRemoved_shouldNotApplyDefaultSelectedDeviceToAllPresets() {
         AudioDeviceInfo[] devices = {mockWiredHeadsetInfo()};
         MediaDevice inputWiredHeadset = createInputMediaDeviceFromDeviceInfo(devices[0]);
 
@@ -467,12 +577,11 @@ public class InputRouteManagerTest {
         mInputRouteManager.selectDevice(inputWiredHeadset);
         mInputRouteManager.mAudioDeviceCallback.onAudioDevicesRemoved(devices);
 
-        // Called three times, one after initiation, one at devices added
-        // and the other after onAudioDevicesRemoved call.
-        verify(mAudioManager, times(3)).getDevicesForAttributes(INPUT_ATTRIBUTES);
+        // It was called once when the device was selected.
+        // Default is not applied at devices added call or onAudioDevicesRemoved call.
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, times(3))
-                    .setPreferredDeviceForCapturePreset(preset, getBuiltinMicDeviceAttributes());
+            verify(mAudioManager, times(1))
+                    .setPreferredDeviceForCapturePreset(preset, getWiredHeadsetDeviceAttributes());
         }
     }
 
@@ -495,11 +604,14 @@ public class InputRouteManagerTest {
         mInputRouteManager.selectDevice(usbAccessory);
         mInputRouteManager.mAudioDeviceCallback.onAudioDevicesRemoved(devices);
 
-        // Called two times, one after init, one at devices added
-        verify(mAudioManager, atLeast(2)).getDevicesForAttributes(INPUT_ATTRIBUTES);
+        // Called one time when device was selected.
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, times(2))
-                    .setPreferredDeviceForCapturePreset(preset, getBuiltinMicDeviceAttributes());
+            verify(mAudioManager, times(1))
+                    .setPreferredDeviceForCapturePreset(
+                            preset,
+                            createInputDeviceAttributes(
+                                    ((InputMediaDevice) usbAccessory).getAudioDeviceInfoType(),
+                                    ((InputMediaDevice) usbAccessory).getAddress()));
         }
     }
 
@@ -509,11 +621,91 @@ public class InputRouteManagerTest {
 
         mInputRouteManager.mAudioDeviceCallback.onAudioDevicesRemoved(devices);
 
-        // Called just once after init.
+        // Should not be called.
         for (@MediaRecorder.Source int preset : PRESETS) {
-            verify(mAudioManager, times(1))
+            verify(mAudioManager, never())
                     .setPreferredDeviceForCapturePreset(preset, getBuiltinMicDeviceAttributes());
         }
+    }
+
+    @Test
+    public void onAudioDevicesRemoved_outputDeviceRemoved_updatesInputsAndNotifiesCallback() {
+        AudioDeviceInfo builtinMicInfo = mockBuiltinMicInfo();
+        AudioDeviceInfo usbHeadsetInputInfo = mockUsbHeadsetInfo();
+        AudioDeviceInfo[] initialInputDevices = {builtinMicInfo, usbHeadsetInputInfo};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                .thenReturn(initialInputDevices);
+
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(initialInputDevices);
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(2);
+
+        InputRouteManager.InputDeviceCallback callback =
+                mock(InputRouteManager.InputDeviceCallback.class);
+        mInputRouteManager.registerCallback(callback);
+        clearInvocations(callback);
+
+        // Simulate USB headset output removal where the input device was also removed from
+        // AudioManager.
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                .thenReturn(new AudioDeviceInfo[] {builtinMicInfo});
+
+        AudioDeviceInfo[] removedOutputDevices = {mockUsbHeadsetOutputInfo()};
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesRemoved(removedOutputDevices);
+
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(1);
+        assertThat(mInputRouteManager.mInputMediaDevices.get(0).getId())
+                .isEqualTo(String.valueOf(BUILTIN_MIC_ID));
+        verify(callback).onInputDeviceListUpdated(mInputRouteManager.mInputMediaDevices);
+    }
+
+    @Test
+    public void onAudioDevicesAdded_inputDeviceAdded_updatesInputsAndNotifiesCallback() {
+        AudioDeviceInfo builtinMicInfo = mockBuiltinMicInfo();
+        AudioDeviceInfo[] initialInputDevices = {builtinMicInfo};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                .thenReturn(initialInputDevices);
+
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(initialInputDevices);
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(1);
+
+        InputRouteManager.InputDeviceCallback callback =
+                mock(InputRouteManager.InputDeviceCallback.class);
+        mInputRouteManager.registerCallback(callback);
+        clearInvocations(callback);
+
+        // Simulate a USB headset input device being added.
+        AudioDeviceInfo usbHeadsetInputInfo = mockUsbHeadsetInfo();
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))
+                .thenReturn(new AudioDeviceInfo[] {builtinMicInfo, usbHeadsetInputInfo});
+
+        AudioDeviceInfo[] addedInputDevices = {usbHeadsetInputInfo};
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(addedInputDevices);
+
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(2);
+        verify(callback).onInputDeviceListUpdated(mInputRouteManager.mInputMediaDevices);
+    }
+
+    @Test
+    public void onAudioDevicesRemoved_outputOnlyRemoved_inputsUnchanged_notifiesCallback() {
+        AudioDeviceInfo builtinMicInfo = mockBuiltinMicInfo();
+        AudioDeviceInfo[] inputDevices = {builtinMicInfo};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(inputDevices);
+
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(inputDevices);
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(1);
+
+        InputRouteManager.InputDeviceCallback callback =
+                mock(InputRouteManager.InputDeviceCallback.class);
+        mInputRouteManager.registerCallback(callback);
+        clearInvocations(callback);
+
+        // An output-only device is removed and the input device list is unaffected. The callback
+        // is still notified because input updates are dispatched on any add/remove event.
+        AudioDeviceInfo[] removedOutputDevices = {mockUsbHeadsetOutputInfo()};
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesRemoved(removedOutputDevices);
+
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(1);
+        verify(callback).onInputDeviceListUpdated(mInputRouteManager.mInputMediaDevices);
     }
 
     @Test
@@ -529,6 +721,63 @@ public class InputRouteManagerTest {
     @Test
     public void isInputGainFixed() {
         assertThat(mInputRouteManager.isInputGainFixed()).isTrue();
+    }
+
+    @Test
+    public void destroy_unregistersCallbacks() {
+        mInputRouteManager.destroy();
+
+        verify(mAudioManager)
+                .unregisterAudioDeviceCallback(mInputRouteManager.mAudioDeviceCallback);
+        verify(mAudioManager).removeOnPreferredDevicesForCapturePresetChangedListener(any());
+    }
+
+    @Test
+    public void onAudioDevicesAdded_bluetoothDevice_shouldUseAliasAsName() {
+        BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+        assertThat(bluetoothAdapter).isNotNull();
+
+        BluetoothDevice bluetoothDevice = bluetoothAdapter.getRemoteDevice(BT_DEVICE_ADDRESS);
+        ShadowBluetoothDevice shadowDevice = Shadow.extract(bluetoothDevice);
+        shadowDevice.setAlias("Bluetooth_Alias_A");
+
+        AudioDeviceInfo[] devices = {mockBluetoothScoInfo()};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(devices);
+
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(devices);
+        onPreferredDevicesForCapturePresetChanged();
+
+        assertThat(mInputRouteManager.mInputMediaDevices).hasSize(1);
+        assertThat(mInputRouteManager.mInputMediaDevices.get(0).getName())
+                .isEqualTo("Bluetooth_Alias_A");
+    }
+
+    @Test
+    public void onBluetoothAliasChanged_shouldUpdateDeviceName() {
+        BluetoothAdapter bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothDevice bluetoothDevice = bluetoothAdapter.getRemoteDevice(BT_DEVICE_ADDRESS);
+        ShadowBluetoothDevice shadowDevice = Shadow.extract(bluetoothDevice);
+        shadowDevice.setAlias("Bluetooth_Alias_A");
+
+        AudioDeviceInfo[] devices = {mockBluetoothScoInfo()};
+        when(mAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(devices);
+        mInputRouteManager.mAudioDeviceCallback.onAudioDevicesAdded(devices);
+        onPreferredDevicesForCapturePresetChanged();
+
+        assertThat(mInputRouteManager.mInputMediaDevices.get(0).getName())
+                .isEqualTo("Bluetooth_Alias_A");
+
+        shadowDevice.setAlias("Bluetooth_Alias_B");
+
+        Intent intent = new Intent(BluetoothDevice.ACTION_ALIAS_CHANGED);
+        intent.putExtra(BluetoothDevice.EXTRA_DEVICE, bluetoothDevice);
+        mContext.sendBroadcast(intent);
+
+        // Idle the main looper to process the broadcast
+        ShadowLooper.idleMainLooper();
+
+        assertThat(mInputRouteManager.mInputMediaDevices.get(0).getName())
+                .isEqualTo("Bluetooth_Alias_B");
     }
 
     @Test
@@ -594,5 +843,8 @@ public class InputRouteManagerTest {
                         .filter(d -> d.getId().equals(String.valueOf(deviceId)))
                         .findFirst()
                         .orElse(null);
+    }
+    private AudioDeviceAttributes createInputDeviceAttributes(int type, String address) {
+        return new AudioDeviceAttributes(AudioDeviceAttributes.ROLE_INPUT, type, address);
     }
 }

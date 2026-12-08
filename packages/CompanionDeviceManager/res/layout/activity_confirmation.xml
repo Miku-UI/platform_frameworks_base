@@ -118,7 +118,7 @@
                     <View
                         android:id="@+id/border_bottom"
                         app:layout_constraintBottom_toBottomOf="parent"
-                        style="@style/DeviceListBorder" />
+                        style="@style/Border" />
 
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -126,23 +126,17 @@
             </RelativeLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:layout_marginTop="16dp"
-                android:importantForAccessibility="no">
+                style="@style/ConfirmationButtonContainer">
 
                 <!-- Do NOT change the IDs of the buttons: they are referenced in CTS tests. -->
 
-                <Button
+                <com.android.companiondevicemanager.SecureButton
                     android:id="@+id/btn_positive"
                     style="@style/PositiveButton"
                     android:text="@string/consent_yes" />
 
                 <Button
                     android:id="@+id/btn_negative"
-                    android:layout_marginBottom="12dp"
                     style="@style/NegativeButton"
                     android:text="@string/consent_no" />
 

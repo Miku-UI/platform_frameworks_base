@@ -65,11 +65,16 @@ abstract class ResizeAppWithCornerResize(
             verticalChange,
         )
         val finalBounds = wmHelper.getWindowRegion(testApp).bounds
-        assertWindowExpandedFromTopRight(initialBounds, finalBounds)
+        assertWindowResizedFromTopRight(
+            initialBounds,
+            finalBounds,
+            horizontalChange,
+            verticalChange,
+        )
     }
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

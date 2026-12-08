@@ -16,10 +16,11 @@
 
 
 package android.util;
+import android.annotation.Hide;
 
-/**
- * @hide
- */
+
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public final class SuperNotCalledException extends AndroidRuntimeException {
     public SuperNotCalledException(String msg) {
         super(msg);

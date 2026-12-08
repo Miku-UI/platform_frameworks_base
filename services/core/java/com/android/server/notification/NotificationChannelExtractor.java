@@ -15,8 +15,12 @@
 */
 package com.android.server.notification;
 
+import static android.app.Flags.nmContextualDisplayLaunch;
+import static android.app.Flags.highlightsSectionUi;
 import static android.app.Notification.CATEGORY_ALARM;
+import static android.app.NotificationRule.RESERVED_ID_PRIORITY_CONVERSATIONS;
 import static android.media.AudioAttributes.USAGE_NOTIFICATION;
+import static android.service.notification.Adjustment.KEY_NOTIFICATION_RULES;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -25,10 +29,14 @@ import android.compat.annotation.LoggingOnly;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.RemoteException;
+import android.service.notification.Adjustment;
 import android.util.Slog;
 
 import com.android.internal.compat.IPlatformCompat;
+
+import java.util.ArrayList;
 
 /**
  * Stores the latest notification channel information for this notification
@@ -55,7 +63,7 @@ public class NotificationChannelExtractor implements NotificationSignalExtractor
         mPlatformCompat = platformCompat;
     }
 
-    public RankingReconsideration process(NotificationRecord record) {
+    public RankingReconsideration process(NotificationRecord old, NotificationRecord record) {
         if (record == null || record.getNotification() == null) {
             if (DBG) Slog.d(TAG, "skipping empty notification");
             return null;
@@ -69,7 +77,9 @@ public class NotificationChannelExtractor implements NotificationSignalExtractor
                 record.getSbn().getPackageName(),
                 record.getSbn().getUid(), record.getChannel().getId(),
                 record.getSbn().getShortcutId(), true, false);
-        record.updateSystemNotificationChannel(updatedChannel);
+        if (!record.getChannel().equals(updatedChannel)) {
+            record.updateSystemNotificationChannel(updatedChannel);
+        }
 
         AudioAttributes attributes = record.getChannel().getAudioAttributes();
         if (attributes == null) {
@@ -101,6 +111,24 @@ public class NotificationChannelExtractor implements NotificationSignalExtractor
             record.updateSystemNotificationChannel(clone);
         }
 
+        // priority conversations are handled as a 'system rule', so now that we know the final
+        // (system) channel for the notification, add a priority convo adjustment for priority
+        // conversations
+        if (nmContextualDisplayLaunch() && highlightsSectionUi()) {
+            if (record.getChannel().isImportantConversation() && !record.getChannel().isDemoted()
+                && !(record.getSbn().isAppGroup() && record.getNotification().isGroupSummary())) {
+                addPriorityConversationRuleAdjustment(record);
+            } else {
+                if (record.getMatchingRulesAdjustment() != null &&
+                        record.getMatchingRulesAdjustment().getSignals().getIntegerArrayList(
+                                KEY_NOTIFICATION_RULES) != null) {
+                    record.getMatchingRulesAdjustment().getSignals().getIntegerArrayList(
+                            KEY_NOTIFICATION_RULES).remove(
+                            Integer.valueOf(RESERVED_ID_PRIORITY_CONVERSATIONS));
+                }
+            }
+        }
+
         return null;
     }
 
@@ -120,8 +148,21 @@ public class NotificationChannelExtractor implements NotificationSignalExtractor
         mConfig = config;
     }
 
-    @Override
-    public void setZenHelper(ZenModeHelper helper) {
-
+    private void addPriorityConversationRuleAdjustment(NotificationRecord record) {
+        Adjustment ruleAdjustment = record.getMatchingRulesAdjustment();
+        if (ruleAdjustment == null) {
+            ruleAdjustment = new Adjustment(record.getSbn().getPackageName(),
+                    record.getKey(), new Bundle(), "", record.getUserId());
+            record.addAdjustment(ruleAdjustment);
+        }
+        if (!ruleAdjustment.getSignals().containsKey(KEY_NOTIFICATION_RULES)) {
+            ruleAdjustment.getSignals().putIntegerArrayList(
+                    KEY_NOTIFICATION_RULES, new ArrayList<>());
+        }
+        ArrayList<Integer> ruleIds = ruleAdjustment.getSignals().getIntegerArrayList(
+                KEY_NOTIFICATION_RULES);
+        if (!ruleIds.contains(RESERVED_ID_PRIORITY_CONVERSATIONS)) {
+            ruleIds.add(RESERVED_ID_PRIORITY_CONVERSATIONS);
+        }
     }
 }

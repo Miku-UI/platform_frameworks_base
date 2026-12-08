@@ -18,6 +18,7 @@ package com.android.server.textclassifier.personalcontext;
 
 import android.annotation.NonNull;
 import android.app.RemoteAction;
+import android.content.Context;
 import android.os.Bundle;
 import android.os.OutcomeReceiver;
 import android.os.RemoteException;
@@ -26,6 +27,7 @@ import android.service.textclassifier.TextClassifierService;
 import android.util.Log;
 import android.util.Slog;
 import android.view.textclassifier.TextClassification;
+import android.view.textclassifier.TextClassifier;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
@@ -64,13 +66,29 @@ public class PersonalContextBridgeImpl extends PersonalContextBridge {
 
     @Override
     public ITextClassifierCallback wrap(
+            @NonNull Context context,
             @NonNull String sessionId,
             @NonNull TextClassification.Request request,
             @NonNull ITextClassifierCallback callback) {
-        if (!isPersonalContextEnabled()) {
+        if (!isPersonalContextEnabled(context)
+                || LocalServices.getService(PersonalContextManagerInternal.class) == null) {
+            Slog.w(TAG, "Personal context not enabled. Skipping wrapping callback.");
             return callback;
         }
-        return new MergeCallback(new TextClassificationKey(sessionId, request), callback);
+        long timeoutInMillis = mConfig.mTimeoutInMillis();
+        Bundle extras = request.getExtras();
+        if (extras != null
+                && extras.containsKey(TextClassifier.EXTRA_CLASSIFICATION_TIMEOUT_MS)) {
+            long requestTimeout = extras.getLong(
+                    TextClassifier.EXTRA_CLASSIFICATION_TIMEOUT_MS);
+            if (requestTimeout == TextClassifier.TIMEOUT_NO_TIMEOUT) {
+                timeoutInMillis = 0;
+            } else {
+                timeoutInMillis = requestTimeout;
+            }
+        }
+        return new MergeCallback(
+                new TextClassificationKey(sessionId, request), callback, timeoutInMillis);
     }
 
     @Override
@@ -81,31 +99,38 @@ public class PersonalContextBridgeImpl extends PersonalContextBridge {
     private class MergeCallback extends ITextClassifierCallback.Stub {
         private final TextClassificationKey mSession;
         private final ITextClassifierCallback mWrappedCallback;
+        private final long mTimeoutInMillis;
 
         MergeCallback(
-                TextClassificationKey session, @NonNull ITextClassifierCallback wrappedCallback) {
+                TextClassificationKey session,
+                @NonNull ITextClassifierCallback wrappedCallback,
+                long timeoutInMillis) {
             mSession = session;
             mWrappedCallback = Objects.requireNonNull(wrappedCallback);
+            mTimeoutInMillis = timeoutInMillis;
         }
 
         @Override
         public void onSuccess(Bundle result) {
-            merge(result);
+            merge(result, false);
         }
 
         @Override
         public void onFailure() {
-            try {
-                mWrappedCallback.onFailure();
-            } catch (RemoteException e) {
-                Slog.e(TAG, "Failed to forward failure callback.");
-            }
+            Bundle emptyResult = new Bundle();
+            TextClassification emptyClassification =
+                    new TextClassification.Builder()
+                            .setText(mSession.text())
+                            .build();
+            TextClassifierService.putResponse(emptyResult, emptyClassification);
+            merge(emptyResult, true);
         }
 
-        private void merge(Bundle result) {
+        private void merge(Bundle result, boolean isNativeFailure) {
             TextClassification originalResult = TextClassifierService.getResponse(result);
             mReceiver.getAsync(
                     mSession,
+                    mTimeoutInMillis,
                     new OutcomeReceiver<>() {
                         @Override
                         public void onResult(TextClassification personalContextResult) {
@@ -114,6 +139,14 @@ public class PersonalContextBridgeImpl extends PersonalContextBridge {
                                             originalResult.getActions(),
                                             personalContextResult.getActions(),
                                             mConfig.mMergeStrategy());
+                            if (isNativeFailure && mergedActions.isEmpty()) {
+                                try {
+                                    mWrappedCallback.onFailure();
+                                } catch (RemoteException e) {
+                                    Slog.e(TAG, "Failed to forward failure callback.");
+                                }
+                                return;
+                            }
                             try {
                                 TextClassifierService.putResponse(
                                         result,
@@ -205,11 +238,19 @@ public class PersonalContextBridgeImpl extends PersonalContextBridge {
                                     TAG,
                                     "Timed out waiting for personal context results.",
                                     exception);
-                            try {
-                                // Pass through original text classification result
-                                mWrappedCallback.onSuccess(result);
-                            } catch (RemoteException e) {
-                                Slog.e(TAG, "Failed to forward success callback.");
+                            if (isNativeFailure) {
+                                try {
+                                    mWrappedCallback.onFailure();
+                                } catch (RemoteException e) {
+                                    Slog.e(TAG, "Failed to forward failure callback.");
+                                }
+                            } else {
+                                try {
+                                    // Pass through original text classification result
+                                    mWrappedCallback.onSuccess(result);
+                                } catch (RemoteException e) {
+                                    Slog.e(TAG, "Failed to forward success callback.");
+                                }
                             }
                         }
                     });

@@ -49,6 +49,11 @@ LIBHWUI { # platform-only /* HWUI isn't current a module, so all of these are st
 LIBHWUI_PLATFORM {
   global:
     extern "C++" {
+      android::EnsureDecodersRegistered*;
+      /* required by libandroid_runtime */
+      android::AsSkPath*;
+      SkPath::*;
+      SkMatrix::*;
       /* required by libwebviewchromium_plat_support */
       android::uirenderer::ColorSpaceToADataSpace*;
       android::uirenderer::WebViewFunctor_*;
@@ -58,15 +63,18 @@ LIBHWUI_PLATFORM {
       SkColorSpace::transferFn*;
       /* required by libjnigraphics */
       android::ImageDecoder::*;
+      android::isP010SupportedForAV1*;
+      android::isP010SupportedForHEVC*;
       android::uirenderer::DataSpaceToColorSpace*;
       android::uirenderer::ColorSpaceToADataSpace*;
-      getMimeType*;
+      android::getMimeType*;
       SkAndroidCodec::*;
       SkCodec::MakeFromStream*;
       SkColorInfo::*;
       SkFILEStream::SkFILEStream*;
       SkImageInfo::*;
       SkMemoryStream::SkMemoryStream*;
+      SkRegion::*;
       android::uirenderer::logBitmapDecode*;
       android::MinikinFontSkiaFactory::init*;
     };

@@ -21,30 +21,37 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.fragment.app.Fragment
+import com.android.settingslib.datastore.ApiContext
 import com.android.settingslib.datastore.KeyValueStore
 import com.android.settingslib.datastore.NoOpKeyedObservable
 import com.android.settingslib.datastore.Permissions
 import com.android.settingslib.metadata.FixedArrayMap
 import com.android.settingslib.metadata.IntRangeValuePreference
+import com.android.settingslib.metadata.IntroducedVersion.API_CINNAMON_BUN
 import com.android.settingslib.metadata.PersistentPreference
 import com.android.settingslib.metadata.PreferenceAvailabilityProvider
-import com.android.settingslib.metadata.preferencesapi.preconditions.PreconditionStability
 import com.android.settingslib.metadata.PreferenceCategory
 import com.android.settingslib.metadata.PreferenceHierarchy
 import com.android.settingslib.metadata.PreferenceMetadata
 import com.android.settingslib.metadata.PreferenceRestrictionProvider
 import com.android.settingslib.metadata.PreferenceScreenMetadata
+import com.android.settingslib.metadata.PreferenceScreenMetadataFactory
 import com.android.settingslib.metadata.PreferenceScreenRegistry
 import com.android.settingslib.metadata.ReadWritePermit
 import com.android.settingslib.metadata.SensitivityLevel
 import com.android.settingslib.metadata.UI_ONLY_PREFERENCE
 import com.android.settingslib.metadata.preferenceHierarchy
+import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
+import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
+import com.android.settingslib.metadata.preferencesapi.Stability
+import com.android.settingslib.metadata.preferencesapi.category.Category
+import com.android.settingslib.metadata.preferencesapi.preconditions.Allowed
+import com.android.settingslib.metadata.preferencesapi.types.AnyBoolean
+import com.android.settingslib.metadata.preferencesapi.types.DirectFiniteOptionsType
 import kotlinx.coroutines.CoroutineScope
 import org.mockito.kotlin.whenever
 
-/**
- * Utility class for testing preference graphs.
- */
+/** Utility class for testing preference graphs. */
 object GraphTestUtils {
 
     /**
@@ -59,8 +66,6 @@ object GraphTestUtils {
      * @property readPermit The permit level for reading.
      * @property writePermission Permission required for writing.
      * @property writePermit The permit level for writing.
-     * @property throwsError Whether an error should be thrown during certain operations (like write
-     * permit check).
      *
      */
     data class PersistentPreferenceConfig(
@@ -72,7 +77,6 @@ object GraphTestUtils {
         val readPermit: @ReadWritePermit Int = ReadWritePermit.ALLOW,
         val writePermission: String? = Manifest.permission.INTERACT_ACROSS_PROFILES,
         val writePermit: @ReadWritePermit Int? = ReadWritePermit.ALLOW,
-        val throwsError: Boolean = false,
     )
 
     /**
@@ -94,7 +98,8 @@ object GraphTestUtils {
         val isEnabled: Boolean = true,
         val isUiOnly: Boolean = false,
         val sensitivityLevel: @SensitivityLevel Int = SensitivityLevel.NO_SENSITIVITY,
-        val summary: Int = 0
+        val summary: Int = 0,
+        val delegateKey: String? = null
     )
 
     /**
@@ -139,12 +144,25 @@ object GraphTestUtils {
      * @param preferenceScreens The preference screens to register.
      */
     fun setRegistryFactories(vararg preferenceScreens: PreferenceScreenMetadata) {
-        PreferenceScreenRegistry.preferenceScreenMetadataFactories =
-            FixedArrayMap(preferenceScreens.size) { screens ->
+        val factories =
+            FixedArrayMap<String, PreferenceScreenMetadataFactory>(preferenceScreens.size) { screens ->
                 for (preferenceScreen in preferenceScreens) {
-                    screens.put(preferenceScreen.key) { _ -> preferenceScreen }
+                    screens.put(preferenceScreen.key, object : PreferenceScreenMetadataFactory {
+                        override fun create(context: Context) = preferenceScreen
+                    })
                 }
             }
+        PreferenceScreenRegistry.apiPreferenceScreenFactories = factories
+        PreferenceScreenRegistry.uiPreferenceScreenFactories = factories
+    }
+
+    /**
+     * Sets the [ApiContext] generator in [PreferenceScreenRegistry].
+     *
+     * @param lambda The generator function to create a [ApiContext] from a [Context].
+     */
+    fun setRegistryApiContextGenerator(lambda: (Context) -> ApiContext) {
+        PreferenceScreenRegistry.apiContextGenerator = lambda
     }
 
     /**
@@ -165,7 +183,7 @@ object GraphTestUtils {
         ): PreferenceHierarchy = preferenceHierarchy(context) {
             for (preference in screenConfig.preferences) {
                 // use string syntax for screens since that is the common one
-                if(preference is PreferenceScreenMetadata)
+                if (preference is PreferenceScreenMetadata)
                     +(preference.key)
                 else +preference
             }
@@ -188,86 +206,83 @@ object GraphTestUtils {
      */
     fun <T : Any> createMagicScreen(
         persistentPreferenceConfig: PersistentPreferenceConfig,
-        preferences: List<PreferenceMetadata>
-    ) : PreferenceScreenMetadata = object : PreferenceScreenMetadata, PersistentPreference<T>,
-        PreferenceAvailabilityProvider, PreferenceRestrictionProvider {
+        preferences: List<PreferenceMetadata>,
+    ): PreferenceScreenMetadata =
+        object :
+            PreferenceScreenMetadata,
+            PersistentPreference<T>,
+            PreferenceAvailabilityProvider,
+            PreferenceRestrictionProvider {
 
-        override fun fragmentClass(): Class<out Fragment>? = null
-        override fun getPreferenceHierarchy(
-            context: Context,
-            coroutineScope: CoroutineScope
-        ): PreferenceHierarchy = preferenceHierarchy(context) {
-            for (preference in preferences) {
-                if(preference is PreferenceScreenMetadata)
-                    +(preference.key)
-                else +preference
-            }
+            override fun fragmentClass(): Class<out Fragment>? = null
+
+            override fun getPreferenceHierarchy(
+                context: Context,
+                coroutineScope: CoroutineScope,
+            ): PreferenceHierarchy =
+                preferenceHierarchy(context) {
+                    for (preference in preferences) {
+                        if (preference is PreferenceScreenMetadata) +(preference.key)
+                        else +preference
+                    }
+                }
+
+            override val key: String
+                get() = persistentPreferenceConfig.preferenceConfig.key
+
+            override val purpose: Int
+                get() = persistentPreferenceConfig.preferenceConfig.purpose
+
+            @Suppress("UNCHECKED_CAST")
+            override val valueType: Class<T>
+                get() = persistentPreferenceConfig.valueType as Class<T>
+
+            override val summary: Int
+                get() = persistentPreferenceConfig.preferenceConfig.summary
+
+            override fun storage(context: Context) = persistentPreferenceConfig.storage
+
+            override val sensitivityLevel =
+                persistentPreferenceConfig.preferenceConfig.sensitivityLevel
+
+            override fun getReadPermit(
+                context: Context,
+                callingPid: Int,
+                callingUid: Int,
+            ): @ReadWritePermit Int = persistentPreferenceConfig.readPermit
+
+            override fun getReadPermissions(context: Context): Permissions? =
+                persistentPreferenceConfig.readPermission?.let { Permissions.allOf(it) }
+
+            override fun getWritePermit(
+                context: Context,
+                callingPid: Int,
+                callingUid: Int,
+            ): @ReadWritePermit Int? = persistentPreferenceConfig.writePermit
+
+            override val supportsWrite = true
+
+            override fun getWritePermissions(context: Context) =
+                persistentPreferenceConfig.writePermission?.let { Permissions.allOf(it) }
+
+            override val availabilityDescription: String = "availability description"
+
+            override fun isAvailable(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isAvailable
+
+            override fun getAvailabilityStability() = Stability.UNSTABLE
+
+            override fun isRestricted(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isRestricted
+
+            override fun isEnabled(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isEnabled
+
+            override fun tags(context: Context): Array<String> =
+                if (persistentPreferenceConfig.preferenceConfig.isUiOnly)
+                    arrayOf(UI_ONLY_PREFERENCE)
+                else arrayOf()
         }
-
-        override val key: String
-            get() = persistentPreferenceConfig.preferenceConfig.key
-
-        override val purpose: Int
-            get() = persistentPreferenceConfig.preferenceConfig.purpose
-
-        @Suppress("UNCHECKED_CAST")
-        override val valueType: Class<T>
-            get() = persistentPreferenceConfig.valueType as Class<T>
-
-        override val summary: Int
-            get() = persistentPreferenceConfig.preferenceConfig.summary
-
-        override fun storage(context: Context) = persistentPreferenceConfig.storage
-
-        override val sensitivityLevel = persistentPreferenceConfig.preferenceConfig.sensitivityLevel
-
-        override fun getReadPermit(
-            context: Context,
-            callingPid: Int,
-            callingUid: Int
-        ): @ReadWritePermit Int =
-            persistentPreferenceConfig.readPermit
-
-        override fun getReadPermissions(context: Context): Permissions? =
-            persistentPreferenceConfig.readPermission?.let {
-                Permissions.allOf(it)
-            }
-
-        override fun getWritePermit(
-            context: Context,
-            callingPid: Int,
-            callingUid: Int
-        ): @ReadWritePermit Int? =
-            if (!persistentPreferenceConfig.throwsError)
-                persistentPreferenceConfig.writePermit
-            else error("Write permit failed")
-
-        override val supportsWrite = true
-
-        override fun getWritePermissions(context: Context) =
-            persistentPreferenceConfig.writePermission?.let {
-                Permissions.allOf(it)
-            }
-
-        override val availabilityDescription: String = "availability description"
-
-        override fun isAvailable(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isAvailable
-
-        override fun getAvailabilityStability() = PreconditionStability.UNSTABLE
-
-        override fun isRestricted(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isRestricted
-
-        override fun isEnabled(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isEnabled
-
-        override fun tags(context: Context): Array<String> =
-            if (persistentPreferenceConfig.preferenceConfig.isUiOnly)
-                arrayOf(UI_ONLY_PREFERENCE)
-            else arrayOf()
-    }
-
 
     private fun PreferenceHierarchy.addCategories(
         categories: List<PreferenceCategoryConfig>,
@@ -276,7 +291,7 @@ object GraphTestUtils {
         for (category in categories) {
             +PreferenceCategory(category.key, purpose, 0) += {
                 for (preference in category.preferences) {
-                    if(preference is PreferenceScreenMetadata)
+                    if (preference is PreferenceScreenMetadata)
                         +(preference.key)
                     else +preference
                 }
@@ -291,41 +306,37 @@ object GraphTestUtils {
      * @param preferenceConfig The configuration for a plain preference
      * @return A simple [PreferenceMetadata] implementation.
      */
-    fun createSimplePreference(
-        preferenceConfig: PreferenceConfig,
-    ): PreferenceMetadata = object : PreferenceMetadata,
-        PreferenceAvailabilityProvider,
-        PreferenceRestrictionProvider {
+    fun createSimplePreference(preferenceConfig: PreferenceConfig): PreferenceMetadata =
+        object : PreferenceMetadata, PreferenceAvailabilityProvider, PreferenceRestrictionProvider {
 
-        override val key: String
-            get() = preferenceConfig.key
+            override val delegateKey: String?
+                get() = preferenceConfig.delegateKey
 
-        override val purpose: Int
-            get() = preferenceConfig.purpose
+            override val key: String
+                get() = preferenceConfig.key
 
-        override val summary: Int
-            get() = preferenceConfig.summary
+            override val purpose: Int
+                get() = preferenceConfig.purpose
 
-        override val sensitivityLevel: Int
-            get() = preferenceConfig.sensitivityLevel
+            override val summary: Int
+                get() = preferenceConfig.summary
 
-        override fun isEnabled(context: Context): Boolean =
-            preferenceConfig.isEnabled
+            override val sensitivityLevel: Int
+                get() = preferenceConfig.sensitivityLevel
 
-        override val availabilityDescription: String = "availability description"
-        override fun getAvailabilityStability() = PreconditionStability.UNSTABLE
+            override fun isEnabled(context: Context): Boolean = preferenceConfig.isEnabled
 
-        override fun isAvailable(context: Context): Boolean =
-            preferenceConfig.isAvailable
+            override val availabilityDescription: String = "availability description"
 
-        override fun isRestricted(context: Context): Boolean =
-            preferenceConfig.isRestricted
+            override fun getAvailabilityStability() = Stability.UNSTABLE
 
-        override fun tags(context: Context): Array<String> =
-            if (preferenceConfig.isUiOnly)
-                arrayOf(UI_ONLY_PREFERENCE)
-            else arrayOf()
-    }
+            override fun isAvailable(context: Context): Boolean = preferenceConfig.isAvailable
+
+            override fun isRestricted(context: Context): Boolean = preferenceConfig.isRestricted
+
+            override fun tags(context: Context): Array<String> =
+                if (preferenceConfig.isUiOnly) arrayOf(UI_ONLY_PREFERENCE) else arrayOf()
+        }
 
     /**
      * Creates a [PersistentPreference] with the given configurations.
@@ -336,72 +347,69 @@ object GraphTestUtils {
      */
     fun <T : Any> createPersistentPreference(
         persistentPreferenceConfig: PersistentPreferenceConfig
-    ): PreferenceMetadata = object : PersistentPreference<T>,
-        PreferenceAvailabilityProvider,
-        PreferenceRestrictionProvider {
+    ): PreferenceMetadata =
+        object :
+            PersistentPreference<T>, PreferenceAvailabilityProvider, PreferenceRestrictionProvider {
 
-        @Suppress("UNCHECKED_CAST")
-        override val valueType: Class<T>
-            get() = persistentPreferenceConfig.valueType as Class<T>
+            override val delegateKey: String?
+                get() = persistentPreferenceConfig.preferenceConfig.delegateKey
 
-        override val key: String
-            get() = persistentPreferenceConfig.preferenceConfig.key
+            @Suppress("UNCHECKED_CAST")
+            override val valueType: Class<T>
+                get() = persistentPreferenceConfig.valueType as Class<T>
 
-        override val purpose: Int
-            get() = persistentPreferenceConfig.preferenceConfig.purpose
+            override val key: String
+                get() = persistentPreferenceConfig.preferenceConfig.key
 
-        override val summary: Int
-            get() = persistentPreferenceConfig.preferenceConfig.summary
+            override val purpose: Int
+                get() = persistentPreferenceConfig.preferenceConfig.purpose
 
-        override fun storage(context: Context) = persistentPreferenceConfig.storage
+            override val summary: Int
+                get() = persistentPreferenceConfig.preferenceConfig.summary
 
-        override val sensitivityLevel = persistentPreferenceConfig.preferenceConfig.sensitivityLevel
+            override fun storage(context: Context) = persistentPreferenceConfig.storage
 
-        override fun getReadPermit(
-            context: Context,
-            callingPid: Int,
-            callingUid: Int
-        ): @ReadWritePermit Int =
-            persistentPreferenceConfig.readPermit
+            override val sensitivityLevel =
+                persistentPreferenceConfig.preferenceConfig.sensitivityLevel
 
-        override fun getReadPermissions(context: Context): Permissions? =
-            persistentPreferenceConfig.readPermission?.let {
-                Permissions.allOf(it)
-            }
+            override fun getReadPermit(
+                context: Context,
+                callingPid: Int,
+                callingUid: Int,
+            ): @ReadWritePermit Int = persistentPreferenceConfig.readPermit
 
-        override fun getWritePermit(
-            context: Context,
-            callingPid: Int,
-            callingUid: Int
-        ): @ReadWritePermit Int? =
-            if (!persistentPreferenceConfig.throwsError)
-                persistentPreferenceConfig.writePermit
-            else error("Write permit failed")
+            override fun getReadPermissions(context: Context): Permissions? =
+                persistentPreferenceConfig.readPermission?.let { Permissions.allOf(it) }
 
-        override val supportsWrite = true
+            override fun getWritePermit(
+                context: Context,
+                callingPid: Int,
+                callingUid: Int,
+            ): @ReadWritePermit Int? = persistentPreferenceConfig.writePermit
 
-        override fun getWritePermissions(context: Context) =
-            persistentPreferenceConfig.writePermission?.let {
-                Permissions.allOf(it)
-            }
+            override val supportsWrite = true
 
-        override val availabilityDescription: String = "availability description"
-        override fun getAvailabilityStability() = PreconditionStability.UNSTABLE
+            override fun getWritePermissions(context: Context) =
+                persistentPreferenceConfig.writePermission?.let { Permissions.allOf(it) }
 
-        override fun isAvailable(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isAvailable
+            override val availabilityDescription: String = "availability description"
 
-        override fun isRestricted(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isRestricted
+            override fun getAvailabilityStability() = Stability.UNSTABLE
 
-        override fun isEnabled(context: Context): Boolean =
-            persistentPreferenceConfig.preferenceConfig.isEnabled
+            override fun isAvailable(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isAvailable
 
-        override fun tags(context: Context): Array<String> =
-            if (persistentPreferenceConfig.preferenceConfig.isUiOnly)
-                arrayOf(UI_ONLY_PREFERENCE)
-            else arrayOf()
-    }
+            override fun isRestricted(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isRestricted
+
+            override fun isEnabled(context: Context): Boolean =
+                persistentPreferenceConfig.preferenceConfig.isEnabled
+
+            override fun tags(context: Context): Array<String> =
+                if (persistentPreferenceConfig.preferenceConfig.isUiOnly)
+                    arrayOf(UI_ONLY_PREFERENCE)
+                else arrayOf()
+        }
 
     /**
      * Creates an [IntRangeValuePreference].
@@ -444,9 +452,14 @@ object GraphTestUtils {
      *
      * @param defaultValue The initial value to store.
      * @param defaultKey The key to use for getting and setting the value in this store.
+     * @property throwsError Whether an error should be thrown during set operation.
      * @return A simple [KeyValueStore] implementation.
      */
-    fun createStorage(defaultValue: Any? = null, defaultKey: String): KeyValueStore {
+    fun createStorage(
+        defaultValue: Any? = null,
+        defaultKey: String,
+        throwsError: Boolean = false
+    ): KeyValueStore {
         return object : NoOpKeyedObservable<String>(), KeyValueStore {
             val hashMap = HashMap<String, Any>().also {
                 if (defaultValue != null)
@@ -468,7 +481,178 @@ object GraphTestUtils {
                 valueType: Class<T>,
                 value: T?
             ) {
+                if (throwsError) throw java.lang.RuntimeException("Storage error")
                 hashMap[defaultKey] = value as Any
+            }
+        }
+    }
+
+    /**
+     * A mock implementation of [ApiContext] that tracks service invocations.
+     *
+     * Useful for verifying that API-first preferences correctly delegate their operations
+     * to the provided system service wrapper instance.
+     *
+     * @property context The base application context.
+     */
+    class MockApiContext(private val context: Context) : ApiContext {
+        var getPreconditionServiceCalls = 0
+        var setPreconditionServiceCalls = 0
+        var getExecuteServiceCalls = 0
+        var setExecuteServiceCalls = 0
+        var preferencePreconditionServiceCalls = 0
+        var preferenceOptionsServiceCalls = 0
+        var parameterOptionsServiceCalls = 0
+        var prepareScreenExtrasServiceCalls = 0
+
+        override fun getString(resId: Int): String {
+            return context.getString(resId)
+        }
+
+        fun callGetPreconditionService() {
+            getPreconditionServiceCalls++
+        }
+
+        fun callSetPreconditionService() {
+            setPreconditionServiceCalls++
+        }
+
+        fun callGetExecuteService() {
+            getExecuteServiceCalls++
+        }
+
+        fun callSetExecuteService() {
+            setExecuteServiceCalls++
+        }
+
+        fun callPreferencePreconditionService() {
+            preferencePreconditionServiceCalls++
+        }
+
+        fun callPreferenceOptionsService() {
+            preferenceOptionsServiceCalls++
+        }
+
+        fun callParameterOptionsService() {
+            parameterOptionsServiceCalls++
+        }
+
+        fun callPrepareScreenExtrasService() {
+            prepareScreenExtrasServiceCalls++
+        }
+    }
+
+    object WrappedPreferenceType : DirectFiniteOptionsType<Boolean> by AnyBoolean {
+        override suspend fun getOptions(
+            context: Context,
+            apiContext: ApiContext
+        ): List<Pair<SafetyAnnotated<Boolean>, SafetyAnnotated<String>>> {
+            (apiContext as MockApiContext).callPreferenceOptionsService()
+            return AnyBoolean.getOptions(context, apiContext)
+        }
+    }
+
+    object WrappedParameterType : DirectFiniteOptionsType<Boolean> by AnyBoolean {
+        override suspend fun getOptions(
+            context: Context,
+            apiContext: ApiContext
+        ): List<Pair<SafetyAnnotated<Boolean>, SafetyAnnotated<String>>> {
+            (apiContext as MockApiContext).callParameterOptionsService()
+            return AnyBoolean.getOptions(context, apiContext)
+        }
+    }
+
+    /**
+     * Creates a [PreferencesApiScreen] implementation configured to use wrapped types.
+     *
+     * The screen defines a parameter and two preferences whose operations delegate to
+     * tracking hooks inside [MockApiContext].
+     *
+     * @param key The unique screen key.
+     * @param purpose The screen purpose string resource id.
+     * @param preferenceKey The key for the first preference.
+     * @param preferenceKey2 The key for the second preference.
+     * @return A configured [PreferencesApiScreen] instance.
+     */
+    fun createApiFirstScreenWithWrapper(
+        key: String,
+        purpose: Int,
+        preferenceKey: String,
+        preferenceKey2: String,
+    ): PreferencesApiScreen = object : PreferencesApiScreen(
+        key = key,
+        topLevelSettingsCategory = Category.ABOUT_DEVICE,
+        fragment = Fragment::class,
+        purpose = purpose
+    ) {
+        init {
+            parameters {
+                parameter("parameter", purpose, type = WrappedParameterType)
+                prepareScreenExtras {
+                    (apiContext as MockApiContext).callPrepareScreenExtrasService()
+                }
+            }
+            preference(
+                key = preferenceKey,
+                purpose = purpose,
+                type = WrappedPreferenceType,
+                introducedVersion = API_CINNAMON_BUN,
+            ) {
+                sensitivityLevel(SensitivityLevel.NO_SENSITIVITY)
+                precondition("Preference precondition using wrapper") {
+                    (apiContext as MockApiContext).callPreferencePreconditionService()
+                    Allowed
+                }
+                get {
+                    precondition("Preference get precondition using wrapper") {
+                        (apiContext as MockApiContext).callGetPreconditionService()
+                        Allowed
+                    }
+                    execute {
+                        (apiContext as MockApiContext).callGetExecuteService()
+                        true
+                    }
+                }
+                set {
+                    precondition("Preference set precondition using wrapper") {
+                        (apiContext as MockApiContext).callSetPreconditionService()
+                        Allowed
+                    }
+                    execute {
+                        (apiContext as MockApiContext).callSetExecuteService()
+                    }
+                }
+            }
+            preference(
+                key = preferenceKey2,
+                purpose = purpose,
+                type = WrappedPreferenceType,
+                introducedVersion = API_CINNAMON_BUN,
+            ) {
+                sensitivityLevel(SensitivityLevel.NO_SENSITIVITY)
+                precondition("Preference precondition using wrapper") {
+                    (apiContext as MockApiContext).callPreferencePreconditionService()
+                    Allowed
+                }
+                get {
+                    precondition("Preference get precondition using wrapper") {
+                        (apiContext as MockApiContext).callGetPreconditionService()
+                        Allowed
+                    }
+                    execute {
+                        (apiContext as MockApiContext).callGetExecuteService()
+                        true
+                    }
+                }
+                set {
+                    precondition("Preference set precondition using wrapper") {
+                        (apiContext as MockApiContext).callSetPreconditionService()
+                        Allowed
+                    }
+                    execute {
+                        (apiContext as MockApiContext).callSetExecuteService()
+                    }
+                }
             }
         }
     }

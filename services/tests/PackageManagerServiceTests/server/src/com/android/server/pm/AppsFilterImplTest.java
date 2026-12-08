@@ -35,6 +35,7 @@ import android.app.PropertyInvalidatedCache;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.Signature;
@@ -779,6 +780,92 @@ public class AppsFilterImplTest {
                         SYSTEM_USER));
     }
 
+    @Test
+    public void testDynamicForceQueryable_DoesntFilter() throws Exception {
+        final AppsFilterImpl appsFilter =
+                new AppsFilterImpl(
+                        mFeatureConfigMock,
+                        new String[] {}, /* systemAppsQueryable */
+                        false, /* overlayProvider */
+                        null,
+                        mMockHandler);
+        simulateAddBasicAndroid(appsFilter);
+        appsFilter.onSystemReady(mPmInternal);
+
+        PackageSetting target =
+                simulateAddPackage(appsFilter, pkg("com.some.package"), DUMMY_TARGET_APPID);
+        PackageSetting calling =
+                simulateAddPackage(appsFilter, pkg("com.calling.package"), DUMMY_CALLING_APPID);
+
+        assertTrue(
+                appsFilter.shouldFilterApplication(
+                        mSnapshot, DUMMY_CALLING_APPID, calling, target, SYSTEM_USER));
+
+        appsFilter.addDynamicForceQueryablePackage(mSnapshot, "com.some.package");
+        assertFalse(
+                appsFilter.shouldFilterApplication(
+                        mSnapshot, DUMMY_CALLING_APPID, calling, target, SYSTEM_USER));
+
+        appsFilter.removePackage(mSnapshot, target);
+        assertTrue(
+                appsFilter.shouldFilterApplication(
+                        mSnapshot, DUMMY_CALLING_APPID, calling, target, SYSTEM_USER));
+    }
+
+    @Test
+    public void testDynamicForceQueryable_packageNotFound_doesNothing() throws Exception {
+        final AppsFilterImpl appsFilter =
+                new AppsFilterImpl(
+                        mFeatureConfigMock,
+                        new String[] {}, /* systemAppsQueryable */
+                        false, /* overlayProvider */
+                        null,
+                        mMockHandler);
+        simulateAddBasicAndroid(appsFilter);
+        appsFilter.onSystemReady(mPmInternal);
+
+        final WatchableTester watcher = new WatchableTester(appsFilter, "onChange");
+        watcher.register();
+
+        // Attempt to add a package that doesn't exist in the snapshot
+        appsFilter.addDynamicForceQueryablePackage(mSnapshot, "com.does.not.exist");
+
+        // Verify that no changes are reported and it returns early
+        watcher.verifyNoChangeReported("addDynamicForceQueryablePackage");
+    }
+
+    @Test
+    public void testDynamicForceQueryable_cacheNotReady_updatesCorrectly() throws Exception {
+        final AppsFilterImpl appsFilter =
+                new AppsFilterImpl(
+                        mFeatureConfigMock,
+                        new String[] {}, /* systemAppsQueryable */
+                        false, /* overlayProvider */
+                        null,
+                        mMockHandler);
+        simulateAddBasicAndroid(appsFilter);
+        // We intentionally do not call appsFilter.onSystemReady(mPmInternal)
+        // so that mCacheReady remains false.
+
+        PackageSetting target =
+                simulateAddPackage(appsFilter, pkg("com.some.package"), DUMMY_TARGET_APPID);
+        PackageSetting calling =
+                simulateAddPackage(appsFilter, pkg("com.calling.package"), DUMMY_CALLING_APPID);
+
+        final WatchableTester watcher = new WatchableTester(appsFilter, "onChange");
+        watcher.register();
+
+        // Add the package to dynamic force queryable
+        appsFilter.addDynamicForceQueryablePackage(mSnapshot, "com.some.package");
+
+        // Verify that a change is reported even if the cache is not ready
+        watcher.verifyChangeReported("addDynamicForceQueryablePackage");
+
+        // Verify that the package is not filtered
+        assertFalse(
+                appsFilter.shouldFilterApplication(
+                        mSnapshot, DUMMY_CALLING_APPID, calling, target, SYSTEM_USER));
+    }
 
     @Test
     public void testSystemQueryable_DoesntFilter() throws Exception {
@@ -1772,8 +1859,9 @@ public class AppsFilterImplTest {
             boolean isInitiatingPackageUninstalled) {
         final InstallSource installSource = InstallSource.create(initiatingPackageName,
                 originatingPackageName, installerPackageName, installerPackageUid,
-                installerPackageUid /* originalInstallerUid */,
-                updateOwnerPackageName, installerAttributionTag, /* isOrphaned= */ false,
+                installerPackageUid /* originalInstallerUid */, installerPackageName,
+                updateOwnerPackageName, installerAttributionTag,
+                PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED, /* isOrphaned= */ false,
                 isInitiatingPackageUninstalled);
         return setting -> setting.setInstallSource(installSource);
     }

@@ -45,7 +45,7 @@ constructor(
             // TODO(b/265510619): Add proper ProtoLog warning/error logging for mapping failures.
             ProtoLog.v(
                 WM_SHELL_DESKTOP_AI,
-                "$TAG: Failed to map TriggerEvent to a ContextHint: %s",
+                "Failed to map TriggerEvent to a ContextHint: %s",
                 triggerEvent,
             )
         }

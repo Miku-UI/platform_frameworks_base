@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.chips.notification.domain.interactor
 
+import android.app.Notification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
@@ -26,15 +27,15 @@ import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.kosmos.collectValues
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
+import com.android.systemui.notifications.data.model.ActiveNotificationModel
+import com.android.systemui.notifications.data.model.CallType
+import com.android.systemui.notifications.data.repository.ActiveNotificationsStoreImpl
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.notification.data.model.activeNotificationModel
-import com.android.systemui.statusbar.notification.data.repository.ActiveNotificationsStore
 import com.android.systemui.statusbar.notification.data.repository.activeNotificationListRepository
 import com.android.systemui.statusbar.notification.data.repository.addNotif
 import com.android.systemui.statusbar.notification.data.repository.removeNotif
 import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentBuilder
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
-import com.android.systemui.statusbar.notification.shared.CallType
 import com.android.systemui.testKosmos
 import com.android.systemui.util.time.fakeSystemClock
 import com.google.common.truth.Truth.assertThat
@@ -96,7 +97,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
 
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(icon)
         }
 
     @Test
@@ -128,9 +128,7 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
 
             assertThat(latest).hasSize(2)
             assertThat(latest!![0].key).isEqualTo("notif1")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(firstIcon)
             assertThat(latest!![1].key).isEqualTo("notif2")
-            assertThat(latest!![1].statusBarChipIconView).isEqualTo(secondIcon)
         }
 
     @Test
@@ -217,7 +215,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             )
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(firstIcon)
 
             setNotifs(
                 listOf(
@@ -230,7 +227,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             )
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(secondIcon)
 
             setNotifs(
                 listOf(
@@ -243,7 +239,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             )
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(thirdIcon)
         }
 
     @Test
@@ -334,7 +329,7 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             // WHEN notif1 gets an update
             val notif1NewPromotedContent =
                 PromotedNotificationContentBuilder("notif1").applyToShared {
-                    this.shortCriticalText = "Arrived"
+                    this.compactContent = EXAMPLE_COMPACT_CONTENT
                 }
             setNotifs(
                 listOf(
@@ -582,7 +577,7 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             // WHEN notif2 gets an update
             val notif2NewPromotedContent =
                 PromotedNotificationContentBuilder("notif2").applyToShared {
-                    this.shortCriticalText = "Arrived"
+                    this.compactContent = EXAMPLE_COMPACT_CONTENT
                 }
             setNotifs(
                 listOf(
@@ -658,7 +653,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             )
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif|uid1")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(firstIcon)
 
             // WHEN a notification changes UID, which is a key change
             setNotifs(
@@ -674,7 +668,6 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
             // THEN we correctly update
             assertThat(latest).hasSize(1)
             assertThat(latest!![0].key).isEqualTo("notif|uid2")
-            assertThat(latest!![0].statusBarChipIconView).isEqualTo(secondIcon)
         }
 
     @Test
@@ -708,10 +701,22 @@ class StatusBarNotificationChipsInteractorTest : SysuiTestCase() {
 
     private fun Kosmos.setNotifs(notifs: List<ActiveNotificationModel>) {
         activeNotificationListRepository.activeNotifications.value =
-            ActiveNotificationsStore.Builder()
+            ActiveNotificationsStoreImpl.Builder()
                 .apply { notifs.forEach { addIndividualNotif(it) } }
                 .build()
     }
 
     private data class NotifInfo(val key: String, val icon: StatusBarIconView, val uid: Int)
+
+    companion object {
+        val EXAMPLE_COMPACT_CONTENT =
+            Notification.ResolvedBasicCompactContent(
+                Notification.ResolvedCompactIcon(
+                    Notification.ResolvedCompactIcon.SOURCE_SMALL_ICON,
+                    null,
+                ),
+                Notification.Metric.FixedInt(123),
+                Notification.SEMANTIC_STYLE_UNSPECIFIED,
+            )
+    }
 }

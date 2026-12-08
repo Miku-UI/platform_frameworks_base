@@ -39,12 +39,18 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @RunWith(AndroidJUnit4.class)
 @SmallTest
@@ -54,6 +60,14 @@ public class UsageStatsDatabaseTest {
     private static final String KEY_USAGE_STATS = "usage_stats";
     private static final int MAX_TESTED_VERSION = 5;
     private static final int OLDER_VERSION_MAX_EVENT_TYPE = 29;
+
+    private static final String TEST_APP1_PKG = "com.test.app1";
+    private static final String TEST_APP1_CLASS = "com.test.app1.MainActivity";
+    private static final long TEST_APP1_TIMESTAMP = 123456789L;
+
+    private static final String TEST_APP2_PKG = "com.test.app2";
+    private static final String TEST_APP2_CLASS = "com.test.app2.SecondActivity";
+    private static final long TEST_APP2_TIMESTAMP = 987654321L;
 
     private Context mContext;
     private File mTestDir;
@@ -741,5 +755,164 @@ public class UsageStatsDatabaseTest {
         verifyPackageDataIsNotRemoved(newDB, UsageStatsManager.INTERVAL_WEEKLY, installedPackages);
         verifyPackageDataIsNotRemoved(newDB, UsageStatsManager.INTERVAL_MONTHLY, installedPackages);
         verifyPackageDataIsNotRemoved(newDB, UsageStatsManager.INTERVAL_YEARLY, installedPackages);
+    }
+
+    @Test
+    public void testPrune_dailyStats_customRetentionDays() throws Exception {
+        UsageStatsDatabase db = new UsageStatsDatabase(mTestDir, MAX_TESTED_VERSION);
+        final int retentionDays = 20;
+        db.setDailyRetentionDays(retentionDays);
+        long currentTime = System.currentTimeMillis();
+        db.init(currentTime);
+
+        File dailyDir = new File(mTestDir, "daily");
+        assertThat(dailyDir.exists()).isTrue();
+
+        // Create valid stats files at 5, 15, and 35 days old
+        IntervalStats stats5DaysOld = new IntervalStats();
+        stats5DaysOld.beginTime = currentTime - 6 * UnixCalendar.DAY_IN_MILLIS;
+        stats5DaysOld.endTime = currentTime - 5 * UnixCalendar.DAY_IN_MILLIS;
+        db.putUsageStats(UsageStatsManager.INTERVAL_DAILY, stats5DaysOld);
+
+        IntervalStats stats15DaysOld = new IntervalStats();
+        stats15DaysOld.beginTime = currentTime - 16 * UnixCalendar.DAY_IN_MILLIS;
+        stats15DaysOld.endTime = currentTime - 15 * UnixCalendar.DAY_IN_MILLIS;
+        db.putUsageStats(UsageStatsManager.INTERVAL_DAILY, stats15DaysOld);
+
+        IntervalStats stats35DaysOld = new IntervalStats();
+        stats35DaysOld.beginTime = currentTime - 36 * UnixCalendar.DAY_IN_MILLIS;
+        stats35DaysOld.endTime = currentTime - 35 * UnixCalendar.DAY_IN_MILLIS;
+        db.putUsageStats(UsageStatsManager.INTERVAL_DAILY, stats35DaysOld);
+        db.writeMappingsLocked();
+
+        int daysToRetain = db.getDailyStatRetentionDays();
+        assertThat(daysToRetain).isEqualTo(retentionDays);
+
+        db.prune(currentTime);
+        File[] retainedFiles = dailyDir.listFiles();
+        assertThat(retainedFiles).isNotNull();
+        assertThat(retainedFiles).hasLength(2);
+
+        Set<String> retainedFileNames =
+                Arrays.stream(retainedFiles).map(File::getName).collect(Collectors.toSet());
+        Set<String> expectedFileNames = new HashSet<>();
+        expectedFileNames.add(Long.toString(stats5DaysOld.beginTime));
+        expectedFileNames.add(Long.toString(stats15DaysOld.beginTime));
+
+        assertThat(retainedFileNames).containsExactlyElementsIn(expectedFileNames);
+    }
+
+    @Test
+    public void testReplaceUsageStats_rollbackOnError() throws Exception {
+        final long oldStats1Time = 1000L;
+        final long oldStats2Time = 2000L;
+
+        // Subclass to inject failure during committing phase rename
+        UsageStatsDatabase db = new UsageStatsDatabase(mTestDir) {
+            private int mRenameTimes = 0;
+
+            @Override
+            void moveFile(File from, File to) throws IOException {
+                // If it is the rename/commit phase (from tmp to final name)
+                if (from.getName().endsWith(".tmp") && !to.getName().endsWith(".tmp")) {
+                    mRenameTimes++;
+                    if (mRenameTimes > 1) { // Fail on the second rename
+                        throw new IOException("Simulated rename failure");
+                    }
+                }
+                super.moveFile(from, to);
+            }
+        };
+
+        db.readMappingsLocked();
+        db.init(mEndTime);
+
+        // Populate initial database state (old stats)
+        IntervalStats oldStats1 = new IntervalStats();
+        oldStats1.beginTime = oldStats1Time;
+        db.putUsageStats(UsageStatsManager.INTERVAL_DAILY, oldStats1);
+
+        IntervalStats oldStats2 = new IntervalStats();
+        oldStats2.beginTime = oldStats2Time;
+        db.putUsageStats(UsageStatsManager.INTERVAL_DAILY, oldStats2);
+        db.writeMappingsLocked();
+
+        // Prepare new stats to write
+        IntervalStats newStats1 = new IntervalStats();
+        newStats1.beginTime = 3000L;
+
+        IntervalStats newStats2 = new IntervalStats();
+        newStats2.beginTime = 4000L;
+
+        List<IntervalStats> newStats = Arrays.asList(newStats1, newStats2);
+        List<Long> oldFilesBeginTimes = Arrays.asList(oldStats1Time, oldStats2Time);
+
+        // Execute replaceUsageStats and expect it to fail and catch the IOException
+        try {
+            db.replaceUsageStats(UsageStatsManager.INTERVAL_DAILY, newStats, oldFilesBeginTimes);
+            assertWithMessage("replaceUsageStats should have thrown IOException").fail();
+        } catch (IOException expected) {
+            // Success
+        }
+
+        // Verify the old files were NOT deleted (rollback preserved them)
+        File dailyDir = new File(mTestDir, "daily");
+        File oldFile1 = new File(dailyDir, Long.toString(oldStats1Time));
+        File oldFile2 = new File(dailyDir, Long.toString(oldStats2Time));
+        assertThat(oldFile1.exists()).isTrue();
+        assertThat(oldFile2.exists()).isTrue();
+
+        // Verify no new files were committed (3000 and 4000 should not exist)
+        File newFile1 = new File(dailyDir, "3000");
+        File newFile2 = new File(dailyDir, "4000");
+        assertThat(newFile1.exists()).isFalse();
+        assertThat(newFile2.exists()).isFalse();
+
+        // Verify no leftover .tmp files exist in dailyDir
+        File newFile1Tmp = new File(dailyDir, "3000.tmp");
+        File newFile2Tmp = new File(dailyDir, "4000.tmp");
+        assertThat(newFile1Tmp.exists()).isFalse();
+        assertThat(newFile2Tmp.exists()).isFalse();
+    }
+
+    @Test
+    public void testWriteReadPendingEvents_correctness() throws Exception {
+        LinkedList<Event> events = new LinkedList<>();
+        Event event1 = createTestEvent(TEST_APP1_PKG, TEST_APP1_CLASS,
+                TEST_APP1_TIMESTAMP, Event.ACTIVITY_RESUMED);
+        events.add(event1);
+
+        Event event2 = createTestEvent(TEST_APP2_PKG, TEST_APP2_CLASS,
+                TEST_APP2_TIMESTAMP, Event.ACTIVITY_PAUSED);
+        events.add(event2);
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        UsageStatsProtoV2.writePendingEvents(baos, events);
+
+        ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
+        LinkedList<Event> deserializedEvents = new LinkedList<>();
+        UsageStatsProtoV2.readPendingEvents(bais, deserializedEvents);
+
+        assertThat(deserializedEvents.size()).isEqualTo(2);
+        compareUsageEvent(event1, deserializedEvents.get(0), 0, MAX_TESTED_VERSION);
+        compareUsageEvent(event2, deserializedEvents.get(1), 1, MAX_TESTED_VERSION);
+    }
+
+    /**
+     * Helper method to construct a new {@link Event} for testing with matching properties.
+     *
+     * @param pkg the package name.
+     * @param clazz the class name.
+     * @param timestamp the timestamp of the event.
+     * @param eventType the type of the event.
+     * @return the constructed {@link Event} instance.
+     */
+    private Event createTestEvent(String pkg, String clazz, long timestamp, int eventType) {
+        Event event = new Event();
+        event.mPackage = pkg;
+        event.mClass = clazz;
+        event.mTimeStamp = timestamp;
+        event.mEventType = eventType;
+        return event;
     }
 }

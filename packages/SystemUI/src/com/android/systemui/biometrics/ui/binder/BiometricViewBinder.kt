@@ -21,9 +21,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.biometrics.BiometricAuthenticator
 import android.hardware.biometrics.BiometricConstants
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.hardware.biometrics.Flags.embeddedBpApi
 import android.hardware.face.FaceManager
-import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -39,16 +40,14 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieCompositionFactory
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.theme.PlatformTheme
-import com.android.systemui.Flags
 import com.android.systemui.biometrics.BiometricAuthIconAssets
 import com.android.systemui.biometrics.Utils.ellipsize
 import com.android.systemui.biometrics.shared.model.BiometricModalities
@@ -56,7 +55,7 @@ import com.android.systemui.biometrics.shared.model.BiometricModality
 import com.android.systemui.biometrics.shared.model.asBiometricModality
 import com.android.systemui.biometrics.ui.NegativeButtonState
 import com.android.systemui.biometrics.ui.PositiveButtonState
-import com.android.systemui.biometrics.ui.PromptSize
+import com.android.systemui.biometrics.ui.PromptPosition
 import com.android.systemui.biometrics.ui.view.BiometricPromptFallbackView
 import com.android.systemui.biometrics.ui.viewmodel.FingerprintStartMode
 import com.android.systemui.biometrics.ui.viewmodel.PromptFallbackViewModel
@@ -68,8 +67,11 @@ import com.android.systemui.deviceentry.ui.view.UdfpsAccessibilityOverlay
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.VibratorHelper
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
+import com.android.systemui.utils.lifecycle.sysuiLifecycleScope
 import com.google.android.msdl.domain.MSDLPlayer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -80,6 +82,24 @@ private const val TAG = "BiometricViewBinder"
 /** Top-most view binder for BiometricPrompt views. */
 object BiometricViewBinder {
     const val MAX_LOGO_DESCRIPTION_CHARACTER_NUMBER = 30
+
+    /**
+     * Duration (ms) of fade out animation for exiting elements when pausing or resuming
+     * authentication for embedded biometric prompt.
+     */
+    const val EMBEDDED_DELAYED_AUTH_EXIT_DURATION_MS = 150L
+
+    /**
+     * Start delay (ms) for fade in animation of entering elements when pausing or resuming
+     * authentication for embedded biometric prompt.
+     */
+    const val EMBEDDED_DELAYED_AUTH_ENTER_DELAY_MS = 150L
+
+    /**
+     * Duration (ms) of fade in animation for entering elements when pausing or resuming
+     * authentication for embedded biometric prompt.
+     */
+    const val EMBEDDED_DELAYED_AUTH_ENTER_DURATION_MS = 200L
 
     /** Binds a Biometric Prompt View to a [PromptViewModel]. */
     @SuppressLint("ClickableViewAccessibility")
@@ -98,7 +118,10 @@ object BiometricViewBinder {
         val accessibilityManager = view.context.getSystemService(AccessibilityManager::class.java)!!
 
         val textColorError =
-            view.resources.getColor(R.color.biometric_dialog_error, view.context.theme)
+            view.resources.getColor(
+                com.android.internal.R.color.materialColorError,
+                view.context.theme,
+            )
 
         val attributes =
             view.context.obtainStyledAttributes(
@@ -115,6 +138,7 @@ object BiometricViewBinder {
         val descriptionView = view.requireViewById<TextView>(R.id.description)
         val customizedViewContainer =
             view.requireViewById<LinearLayout>(R.id.customized_view_container)
+        val scrollView = view.requireViewById<View>(R.id.scrollView)
 
         // set selected to enable marquee unless a screen reader is enabled
         titleView.isSelected =
@@ -136,6 +160,7 @@ object BiometricViewBinder {
         // Positive-side (right) buttons
         val confirmationButton = view.requireViewById<Button>(R.id.button_confirm)
         val retryButton = view.requireViewById<Button>(R.id.button_try_again)
+        val delayedAuthenticationButton = view.requireViewById<Button>(R.id.button_delayed_auth)
 
         val moreOptionsScreen = view.requireViewById<ComposeView>(R.id.fallback_view)
         moreOptionsScreen.setContent {
@@ -169,12 +194,30 @@ object BiometricViewBinder {
                 applicationScope = applicationScope,
             )
 
-        // bind to prompt
         var boundSize = false
-
         view.repeatWhenAttached {
+            val updateRotation = {
+                if (embeddedBpApi() && viewModel.isEmbeddedPrompt.value) {
+                    val display = view.display ?: view.rootView.display ?: view.context.display
+                    display?.let { viewModel.iconViewModel.onDisplayRotationChanged(it.rotation) }
+                }
+            }
+            updateRotation()
+            val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                updateRotation()
+            }
+            view.addOnLayoutChangeListener(layoutListener)
+            sysuiLifecycleScope.launch {
+                try {
+                    awaitCancellation()
+                } finally {
+                    view.removeOnLayoutChangeListener(layoutListener)
+                }
+            }
+
             // these do not change and need to be set before any size transitions
             val modalities = viewModel.modalities.first()
+            val authenticationPurpose = viewModel.authenticationPurpose.value
 
             val coexAssets = BiometricAuthIconAssets.getCoexAssetsList(hasSfps = true)
             val fingerprintAssets = BiometricAuthIconAssets.getFingerprintAssetsList(hasSfps = true)
@@ -200,13 +243,36 @@ object BiometricViewBinder {
 
             val logoInfo = viewModel.logoInfo.first()
             logoView.setImageDrawable(logoInfo.first)
+            logoView.visibility = if (logoInfo.first != null) View.VISIBLE else View.GONE
             // The ellipsize effect on xml happens only when the TextView does not have any free
             // space on the screen to show the text. So we need to manually truncate.
-            logoDescriptionView.text =
-                logoInfo.second?.ellipsize(MAX_LOGO_DESCRIPTION_CHARACTER_NUMBER)
-            titleView.text = viewModel.title.first()
-            subtitleView.text = viewModel.subtitle.first()
-            descriptionView.text = viewModel.description.first()
+            val logoDesc = logoInfo.second?.ellipsize(MAX_LOGO_DESCRIPTION_CHARACTER_NUMBER)
+            logoDescriptionView.text = logoDesc
+            logoDescriptionView.visibility =
+                if (!logoDesc.isNullOrBlank()) View.VISIBLE else View.GONE
+            val titleText = viewModel.title.first()
+            titleView.text = titleText
+            titleView.visibility = if (titleText.isNotBlank()) View.VISIBLE else View.GONE
+            val subtitleText = viewModel.subtitle.first()
+            subtitleView.text = subtitleText
+            subtitleView.visibility = if (subtitleText.isNotBlank()) View.VISIBLE else View.GONE
+            val descriptionText = viewModel.description.first()
+            descriptionView.text = descriptionText
+            descriptionView.visibility =
+                if (descriptionText.isNotBlank()) View.VISIBLE else View.GONE
+
+            if (!viewModel.isEmbeddedPrompt.value && !viewModel.isAuthenticationDelayed.first()) {
+                scrollView.visibility = View.VISIBLE
+            }
+            val isImplicitCoex =
+                modalities.hasFaceAndFingerprint && !viewModel.isConfirmationRequired.first()
+            if (isImplicitCoex) {
+                viewModel.showAuthenticating()
+            } else {
+                viewModel.showAuthenticating(
+                    modalities.asDefaultHelpMessage(view.context, authenticationPurpose)
+                )
+            }
 
             if (modalities.hasUdfps) {
                 val udfpsGuidanceViewStub =
@@ -241,6 +307,24 @@ object BiometricViewBinder {
                 viewModel.showAuthenticating(isRetry = true)
                 legacyCallback.onButtonTryAgain()
             }
+            delayedAuthenticationButton.setOnClickListener {
+                if (isImplicitCoex) {
+                    viewModel.resumeAuthentication()
+                } else {
+                    viewModel.resumeAuthentication(
+                        modalities.asDefaultHelpMessage(view.context, authenticationPurpose)
+                    )
+                }
+                legacyCallback.onResumeAuthentication()
+            }
+
+            sysuiLifecycleScope.launch {
+                viewModel.isEmbeddedPrompt.collect { isEmbedded ->
+                    if (isEmbedded) {
+                        backgroundView.setOnClickListener { legacyCallback.onTappedOutside() }
+                    }
+                }
+            }
 
             adapter.attach(this, modalities, legacyCallback)
 
@@ -257,12 +341,13 @@ object BiometricViewBinder {
                             subtitleView,
                             descriptionView,
                             customizedViewContainer,
+                            scrollView,
                         ),
                     jankListener = jankListener,
                 )
             }
 
-            lifecycleScope.launch {
+            sysuiLifecycleScope.launch {
                 viewModel.hideSensorIcon.collect { showWithoutIcon ->
                     if (!showWithoutIcon) {
                         PromptIconViewBinder.bind(iconView, viewModel)
@@ -275,7 +360,7 @@ object BiometricViewBinder {
             // AuthContainerView#onDialogAnimatedIn in all cases but the implicit coex flow
             // (delayed mode). In that case, start it on the first transition to delayed
             // which will be triggered by any auth failure.
-            lifecycleScope.launch {
+            sysuiLifecycleScope.launch {
                 val oldMode = viewModel.fingerprintStartMode.first()
                 viewModel.fingerprintStartMode.collect { newMode ->
                     // trigger sensor to start
@@ -289,31 +374,6 @@ object BiometricViewBinder {
             }
 
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (!Flags.largeScreenBp()) {
-                    // handle background clicks
-                    launch {
-                        combine(viewModel.isAuthenticated, viewModel.size) {
-                                (authenticated, _),
-                                size ->
-                                when {
-                                    authenticated -> false
-                                    size == PromptSize.SMALL -> false
-                                    size == PromptSize.LARGE -> false
-                                    else -> true
-                                }
-                            }
-                            .collect { dismissOnClick ->
-                                backgroundView.setOnClickListener {
-                                    if (dismissOnClick) {
-                                        legacyCallback.onUserCanceled()
-                                    } else {
-                                        Log.w(TAG, "Ignoring background click")
-                                    }
-                                }
-                            }
-                    }
-                }
-
                 launch {
                     viewModel.isShadeInteracted.collect { isShadeInteracted ->
                         if (isShadeInteracted) {
@@ -324,74 +384,309 @@ object BiometricViewBinder {
 
                 // set messages
                 launch {
-                    viewModel.isIndicatorMessageVisible.collect { show ->
-                        indicatorMessageView.visibility = show.asVisibleOrHidden()
-                    }
+                    combine(
+                            viewModel.isIndicatorMessageVisible,
+                            viewModel.isAuthenticationDelayed,
+                            ::Pair,
+                        )
+                        .collect { (show, isDelayed) ->
+                            val isEmbedded = embeddedBpApi() && viewModel.isEmbeddedPrompt.value
+                            if (!isDelayed || !isEmbedded) {
+                                indicatorMessageView.visibility = show.asVisibleOrHidden()
+                            }
+                        }
                 }
 
                 launch {
-                    viewModel.positiveButtonState.collect { state ->
-                        when (state) {
-                            is PositiveButtonState.Confirm -> {
-                                confirmationButton.visibility = View.VISIBLE
-                                retryButton.visibility = View.GONE
-                            }
-                            is PositiveButtonState.TryAgain -> {
-                                confirmationButton.visibility = View.GONE
-                                retryButton.visibility = View.VISIBLE
-                            }
-                            is PositiveButtonState.Gone -> {
-                                confirmationButton.visibility = View.GONE
-                                retryButton.visibility = View.GONE
+                    combine(
+                            viewModel.positiveButtonState,
+                            viewModel.isAuthenticationDelayed,
+                            ::Pair,
+                        )
+                        .collect { (state, isDelayed) ->
+                            if (isDelayed) {
+                                confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                retryButton.resetAnimationParameters(View.GONE, 0f)
+                            } else {
+                                when (state) {
+                                    is PositiveButtonState.Confirm -> {
+                                        confirmationButton.text = state.text
+                                        confirmationButton.resetAnimationParameters(
+                                            View.VISIBLE,
+                                            1f,
+                                        )
+                                        retryButton.resetAnimationParameters(View.GONE, 0f)
+                                    }
+                                    is PositiveButtonState.TryAgain -> {
+                                        confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                        retryButton.resetAnimationParameters(View.VISIBLE, 1f)
+                                    }
+                                    is PositiveButtonState.Gone -> {
+                                        confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                        retryButton.resetAnimationParameters(View.GONE, 0f)
+                                    }
+                                }
                             }
                         }
-                    }
                 }
                 launch {
-                    viewModel.negativeButtonState.collect { state ->
-                        // Set all buttons gone to start
-                        negativeButton.visibility = View.GONE
-                        cancelButton.visibility = View.GONE
-                        credentialFallbackButton.visibility = View.GONE
-                        fallbackButton.visibility = View.GONE
+                    var previousDelayed: Boolean? = null
+                    combine(
+                            viewModel.negativeButtonState,
+                            viewModel.isAuthenticationDelayed,
+                            viewModel.position,
+                            ::Triple,
+                        )
+                        .collect { (negState, isDelayed, position) ->
+                            val isDelayedChanged =
+                                previousDelayed != null && previousDelayed != isDelayed
+                            val isInitial = previousDelayed == null
+                            previousDelayed = isDelayed
 
-                        when (state) {
-                            is NegativeButtonState.Cancel -> {
-                                cancelButton.text = state.text
-                                cancelButton.visibility = View.VISIBLE
+                            if (isDelayed) {
+                                val arrowDrawable =
+                                    when (position) {
+                                        PromptPosition.Right ->
+                                            view.context.getDrawable(R.drawable.arrow_right)
+                                        PromptPosition.Left ->
+                                            view.context.getDrawable(R.drawable.arrow_left)
+                                        else -> view.context.getDrawable(R.drawable.arrow_downward)
+                                    }
+                                delayedAuthenticationButton.setCompoundDrawablesWithIntrinsicBounds(
+                                    null,
+                                    arrowDrawable,
+                                    null,
+                                    null,
+                                )
                             }
-                            is NegativeButtonState.SetNegative -> {
-                                negativeButton.text = state.text
-                                negativeButton.visibility = View.VISIBLE
-                                negativeButton.setOnClickListener {
-                                    legacyCallback.onButtonNegative()
+
+                            val activeNegativeButton =
+                                when (negState) {
+                                    is NegativeButtonState.Cancel -> {
+                                        cancelButton.text = negState.text
+                                        cancelButton
+                                    }
+                                    is NegativeButtonState.SetNegative -> {
+                                        negativeButton.text = negState.text
+                                        negativeButton.setOnClickListener {
+                                            legacyCallback.onButtonNegative()
+                                        }
+                                        negativeButton
+                                    }
+                                    is NegativeButtonState.SingleFallback -> {
+                                        negativeButton.text = negState.text
+                                        negativeButton.setOnClickListener {
+                                            legacyCallback.onFallbackOptionPressed(0)
+                                        }
+                                        negativeButton
+                                    }
+                                    is NegativeButtonState.UseCredential -> {
+                                        credentialFallbackButton.text = negState.text
+                                        credentialFallbackButton
+                                    }
+                                    is NegativeButtonState.FallbackOptions -> {
+                                        fallbackButton.text = negState.text
+                                        fallbackButton
+                                    }
+                                    is NegativeButtonState.Gone -> null
                                 }
-                            }
-                            is NegativeButtonState.SingleFallback -> {
-                                negativeButton.text = state.text
-                                negativeButton.visibility = View.VISIBLE
-                                // If using the negative button to show a fallback, there's only
-                                // one
-                                negativeButton.setOnClickListener {
-                                    legacyCallback.onFallbackOptionPressed(0)
+
+                            listOf(
+                                    cancelButton,
+                                    negativeButton,
+                                    credentialFallbackButton,
+                                    fallbackButton,
+                                )
+                                .filter { it != activeNegativeButton }
+                                .forEach {
+                                    it.animate().cancel()
+                                    it.visibility = View.GONE
                                 }
-                            }
-                            is NegativeButtonState.UseCredential -> {
-                                credentialFallbackButton.text = state.text
-                                credentialFallbackButton.visibility = View.VISIBLE
-                            }
-                            is NegativeButtonState.FallbackOptions -> {
-                                fallbackButton.text = state.text
-                                fallbackButton.visibility = View.VISIBLE
-                            }
-                            is NegativeButtonState.Gone -> {
-                                negativeButton.visibility = View.GONE
-                                cancelButton.visibility = View.GONE
-                                credentialFallbackButton.visibility = View.GONE
-                                fallbackButton.visibility = View.GONE
+
+                            val isEmbedded = embeddedBpApi() && viewModel.isEmbeddedPrompt.value
+                            if (isEmbedded) {
+                                val isDesktop = viewModel.isDesktop
+                                val promptViews =
+                                    listOfNotNull(
+                                        activeNegativeButton,
+                                        confirmationButton,
+                                        retryButton,
+                                        iconView,
+                                        indicatorMessageView,
+                                    )
+
+                                if (isDelayed) {
+                                    val isTwoPaneLandscape =
+                                        position == PromptPosition.Left ||
+                                            position == PromptPosition.Right
+                                    val getTargetVisibilityWhenPaused = { v: View ->
+                                        if (isDesktop) {
+                                            View.GONE
+                                        } else if (v == confirmationButton || v == retryButton) {
+                                            View.GONE
+                                        } else if (
+                                            isTwoPaneLandscape && v == activeNegativeButton
+                                        ) {
+                                            View.GONE
+                                        } else {
+                                            View.INVISIBLE
+                                        }
+                                    }
+                                    if (
+                                        isDelayedChanged &&
+                                            (!isDesktop || adapter.hasDialogAnimatedIn)
+                                    ) {
+                                        if (isDesktop && activeNegativeButton != null) {
+                                            activeNegativeButton.resetAnimationParameters(
+                                                View.GONE,
+                                                0f,
+                                            )
+                                        }
+                                        val viewsToFade =
+                                            if (isDesktop) {
+                                                promptViews.filter { it != activeNegativeButton }
+                                            } else {
+                                                promptViews
+                                            }
+                                        viewsToFade.forEach { view ->
+                                            view.animate().cancel()
+                                            val targetVisibility =
+                                                getTargetVisibilityWhenPaused(view)
+                                            if (view.isVisible || view.alpha > 0f) {
+                                                view
+                                                    .animate()
+                                                    .setStartDelay(0L)
+                                                    .alpha(0f)
+                                                    .setDuration(
+                                                        EMBEDDED_DELAYED_AUTH_EXIT_DURATION_MS
+                                                    )
+                                                    .withEndAction {
+                                                        view.translationY = 0f
+                                                        view.translationX = 0f
+                                                        view.visibility = targetVisibility
+                                                    }
+                                                    .start()
+                                            } else {
+                                                view.resetAnimationParameters(targetVisibility, 0f)
+                                            }
+                                        }
+                                        confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                        retryButton.resetAnimationParameters(View.GONE, 0f)
+
+                                        delayedAuthenticationButton.resetAnimationParameters(
+                                            View.VISIBLE,
+                                            0f,
+                                        )
+                                        delayedAuthenticationButton
+                                            .animate()
+                                            .setStartDelay(EMBEDDED_DELAYED_AUTH_ENTER_DELAY_MS)
+                                            .alpha(1f)
+                                            .setDuration(EMBEDDED_DELAYED_AUTH_ENTER_DURATION_MS)
+                                            .start()
+                                    } else if (
+                                        isInitial || (isDesktop && !adapter.hasDialogAnimatedIn)
+                                    ) {
+                                        promptViews.forEach { view ->
+                                            view.resetAnimationParameters(
+                                                getTargetVisibilityWhenPaused(view),
+                                                0f,
+                                            )
+                                        }
+                                        confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                        retryButton.resetAnimationParameters(View.GONE, 0f)
+                                        delayedAuthenticationButton.resetAnimationParameters(
+                                            View.VISIBLE,
+                                            1f,
+                                        )
+                                    } else {
+                                        promptViews.forEach { view ->
+                                            view.resetAnimationParameters(
+                                                getTargetVisibilityWhenPaused(view),
+                                                0f,
+                                            )
+                                        }
+                                        confirmationButton.resetAnimationParameters(View.GONE, 0f)
+                                        retryButton.resetAnimationParameters(View.GONE, 0f)
+                                    }
+                                } else {
+                                    if (isDelayedChanged) {
+                                        if (isDesktop) {
+                                            delayedAuthenticationButton.resetAnimationParameters(
+                                                View.GONE,
+                                                0f,
+                                            )
+                                        } else {
+                                            delayedAuthenticationButton.animate().cancel()
+                                            delayedAuthenticationButton
+                                                .animate()
+                                                .setStartDelay(0L)
+                                                .alpha(0f)
+                                                .setDuration(EMBEDDED_DELAYED_AUTH_EXIT_DURATION_MS)
+                                                .withEndAction {
+                                                    delayedAuthenticationButton.visibility =
+                                                        View.GONE
+                                                    delayedAuthenticationButton.translationY = 0f
+                                                    delayedAuthenticationButton.translationX = 0f
+                                                    delayedAuthenticationButton
+                                                        .setCompoundDrawablesWithIntrinsicBounds(
+                                                            null,
+                                                            null,
+                                                            null,
+                                                            null,
+                                                        )
+                                                }
+                                                .start()
+                                        }
+
+                                        val enteringViews =
+                                            listOfNotNull(
+                                                activeNegativeButton,
+                                                iconView,
+                                                indicatorMessageView,
+                                            )
+                                        enteringViews.forEach { view ->
+                                            view.resetAnimationParameters(View.VISIBLE, 0f)
+                                            view
+                                                .animate()
+                                                .setStartDelay(EMBEDDED_DELAYED_AUTH_ENTER_DELAY_MS)
+                                                .alpha(1f)
+                                                .setDuration(
+                                                    EMBEDDED_DELAYED_AUTH_ENTER_DURATION_MS
+                                                )
+                                                .start()
+                                        }
+                                    } else if (isInitial) {
+                                        delayedAuthenticationButton.resetAnimationParameters(
+                                            View.GONE,
+                                            0f,
+                                        )
+                                        delayedAuthenticationButton
+                                            .setCompoundDrawablesWithIntrinsicBounds(
+                                                null,
+                                                null,
+                                                null,
+                                                null,
+                                            )
+                                        listOfNotNull(activeNegativeButton, iconView).forEach { view
+                                            ->
+                                            view.visibility = View.VISIBLE
+                                            view.alpha = 1f
+                                        }
+                                        if (indicatorMessageView.text.isNotBlank()) {
+                                            indicatorMessageView.visibility = View.VISIBLE
+                                            indicatorMessageView.alpha = 1f
+                                        } else {
+                                            indicatorMessageView.visibility = View.INVISIBLE
+                                        }
+                                    } else {
+                                        ensureActiveNegativeButtonVisible(activeNegativeButton)
+                                    }
+                                }
+                            } else { // Standard non-embedded prompt
+                                delayedAuthenticationButton.visibility = View.GONE
+                                ensureActiveNegativeButtonVisible(activeNegativeButton)
                             }
                         }
-                    }
                 }
 
                 // reuse the icon as a confirm button
@@ -545,11 +840,15 @@ class Spaghetti(
         fun onAuthenticatedAndConfirmed()
 
         fun onFallbackOptionPressed(optionIndex: Int)
+
+        fun onTappedOutside()
     }
 
-    private var lifecycleScope: CoroutineScope? = null
+    private var sysuiLifecycleScope: CoroutineScope? = null
     private var modalities: BiometricModalities = BiometricModalities()
     private var legacyCallback: Callback? = null
+    var hasDialogAnimatedIn: Boolean = false
+        private set
 
     // hacky way to suppress lockout errors
     private val lockoutErrorStrings =
@@ -570,20 +869,27 @@ class Spaghetti(
         lifecycleOwner.lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onCreate(owner: LifecycleOwner) {
-                    lifecycleScope = owner.lifecycleScope
+                    sysuiLifecycleScope = owner.sysuiLifecycleScope
                 }
 
                 override fun onDestroy(owner: LifecycleOwner) {
-                    lifecycleScope = null
+                    sysuiLifecycleScope = null
+                    hasDialogAnimatedIn = false
                 }
             }
         )
     }
 
     fun onDialogAnimatedIn(fingerprintWasStarted: Boolean) {
+        hasDialogAnimatedIn = true
         if (fingerprintWasStarted) {
             viewModel.ensureFingerprintHasStarted(isDelayed = false)
-            viewModel.showAuthenticating(modalities.asDefaultHelpMessage(applicationContext))
+            viewModel.showAuthenticating(
+                modalities.asDefaultHelpMessage(
+                    applicationContext,
+                    viewModel.authenticationPurpose.value,
+                )
+            )
         } else {
             viewModel.showAuthenticating()
         }
@@ -626,7 +932,11 @@ class Spaghetti(
         applicationScope.launch {
             viewModel.showTemporaryError(
                 failureReason,
-                messageAfterError = modalities.asDefaultHelpMessage(applicationContext),
+                messageAfterError =
+                    modalities.asDefaultHelpMessage(
+                        applicationContext,
+                        viewModel.authenticationPurpose.value,
+                    ),
                 authenticateAfterError = modalities.hasFingerprint,
                 suppressIf = { currentMessage, history ->
                     modalities.hasFaceAndFingerprint &&
@@ -647,7 +957,11 @@ class Spaghetti(
         applicationScope.launch {
             viewModel.showTemporaryError(
                 error,
-                messageAfterError = modalities.asDefaultHelpMessage(applicationContext),
+                messageAfterError =
+                    modalities.asDefaultHelpMessage(
+                        applicationContext,
+                        viewModel.authenticationPurpose.value,
+                    ),
                 authenticateAfterError = modalities.hasFingerprint,
             )
             delay(BiometricPrompt.HIDE_DIALOG_DELAY.toLong())
@@ -664,7 +978,11 @@ class Spaghetti(
             // help messages from the HAL should be displayed as temporary (i.e. soft) errors
             viewModel.showTemporaryError(
                 help,
-                messageAfterError = modalities.asDefaultHelpMessage(applicationContext),
+                messageAfterError =
+                    modalities.asDefaultHelpMessage(
+                        applicationContext,
+                        viewModel.authenticationPurpose.value,
+                    ),
                 authenticateAfterError = modalities.hasFingerprint,
                 hapticFeedback = false,
             )
@@ -698,11 +1016,39 @@ class Spaghetti(
         viewModel.fingerprintStartMode.value == FingerprintStartMode.Pending
 }
 
-private fun BiometricModalities.asDefaultHelpMessage(context: Context): String =
+private fun BiometricModalities.asDefaultHelpMessage(
+    context: Context,
+    authenticationPurpose: Int,
+): String =
     when {
-        hasFingerprint -> context.getString(R.string.fingerprint_dialog_touch_sensor)
+        hasFingerprint -> {
+            when (authenticationPurpose) {
+                BiometricManager.AUTHENTICATION_PURPOSE_PAYMENT ->
+                    context.getString(R.string.fingerprint_dialog_touch_sensor_payment)
+                BiometricManager.AUTHENTICATION_PURPOSE_LOGIN ->
+                    context.getString(R.string.fingerprint_dialog_touch_sensor_login)
+                else -> context.getString(R.string.fingerprint_dialog_touch_sensor)
+            }
+        }
         else -> ""
     }
+
+private fun View.resetAnimationParameters(visibility: Int, alpha: Float = 0f) {
+    animate().cancel()
+    translationX = 0f
+    translationY = 0f
+    this.visibility = visibility
+    this.alpha = alpha
+}
+
+private fun ensureActiveNegativeButtonVisible(activeNegativeButton: View?) {
+    if (
+        activeNegativeButton != null &&
+            (activeNegativeButton.visibility != View.VISIBLE || activeNegativeButton.alpha < 1f)
+    ) {
+        activeNegativeButton.resetAnimationParameters(View.VISIBLE, 1f)
+    }
+}
 
 private fun Boolean.asVisibleOrGone(): Int = if (this) View.VISIBLE else View.GONE
 

@@ -17,6 +17,7 @@
 package com.android.server.devicepolicy.handlers;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.admin.IntegerPolicyValue;
 import android.app.admin.ListOfStringPolicyValue;
 import android.app.admin.LongPolicyValue;
@@ -91,8 +92,8 @@ public abstract class PolicyValueConvertor<T> {
      * @param <T> The type of the policy.
      * @return The convertor.
      */
-    @NonNull
     @SuppressWarnings({"rawtypes", "unchecked"})
+    @Nullable
     public static <T> PolicyValueConvertor<T> getInstance(PolicyMetadata<T> metadata) {
         return (PolicyValueConvertor<T>)
                 switch (metadata) {
@@ -109,6 +110,7 @@ public abstract class PolicyValueConvertor<T> {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
+    @Nullable
     private static <T> PolicyValueConvertor<List<T>> getListInstance(
             ListPolicyMetadata<T> listPolicy) {
         // Cast is safe since metadata already checked the type when building.
@@ -118,6 +120,9 @@ public abstract class PolicyValueConvertor<T> {
         return (PolicyValueConvertor)
                 switch (listPolicy.getElementMetadata()) {
                     case StringPolicyMetadata s -> LIST_OF_STRING_POLICY_VALUE_CONVERTOR;
+                    // Always use the ListOfPackageIdentifierPolicyHandler for
+                    // package list policies, which does not use this convertor.
+                    case PackagePolicyMetadata p -> null;
                     default ->
                             throw new UnsupportedOperationException(
                                     "Unsupported list policy: " + listPolicy.getId().getId());

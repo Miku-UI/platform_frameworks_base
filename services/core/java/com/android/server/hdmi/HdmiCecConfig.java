@@ -30,7 +30,6 @@ import android.os.Environment;
 import android.os.SystemProperties;
 import android.provider.Settings.Global;
 import android.util.ArrayMap;
-import android.util.ArraySet;
 import android.util.Slog;
 
 import com.android.internal.R;
@@ -437,6 +436,30 @@ public class HdmiCecConfig {
                 R.bool.config_cecTvSendStandbyOnSleepDisabled_allowed,
                 R.bool.config_cecTvSendStandbyOnSleepDisabled_default);
 
+        Setting playbackSendStandbyOnSleep = registerSetting(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                R.bool.config_cecPlaybackSendStandbyOnSleep_userConfigurable);
+        playbackSendStandbyOnSleep.registerValue(
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED,
+                R.bool.config_cecPlaybackSendStandbyOnSleepEnabled_allowed,
+                R.bool.config_cecPlaybackSendStandbyOnSleepEnabled_default);
+        playbackSendStandbyOnSleep.registerValue(
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_DISABLED,
+                R.bool.config_cecPlaybackSendStandbyOnSleepDisabled_allowed,
+                R.bool.config_cecPlaybackSendStandbyOnSleepDisabled_default);
+
+        Setting sourceAvoidWakeupIfInteractive = registerSetting(
+                HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE,
+                R.bool.config_cecSourceAvoidWakeupIfInteractive_userConfigurable);
+        sourceAvoidWakeupIfInteractive.registerValue(
+                HdmiControlManager.SOURCE_AVOID_WAKEUP_IF_INTERACTIVE_ENABLED,
+                R.bool.config_cecSourceAvoidWakeupIfInteractiveEnabled_allowed,
+                R.bool.config_cecSourceAvoidWakeupIfInteractiveEnabled_default);
+        sourceAvoidWakeupIfInteractive.registerValue(
+                HdmiControlManager.SOURCE_AVOID_WAKEUP_IF_INTERACTIVE_DISABLED,
+                R.bool.config_cecSourceAvoidWakeupIfInteractiveDisabled_allowed,
+                R.bool.config_cecSourceAvoidWakeupIfInteractiveDisabled_default);
+
         Setting setMenuLanguage = registerSetting(
                 HdmiControlManager.CEC_SETTING_NAME_SET_MENU_LANGUAGE,
                 R.bool.config_cecSetMenuLanguage_userConfigurable);
@@ -822,6 +845,11 @@ public class HdmiCecConfig {
                 HdmiControlManager.TV_SEND_STANDBY_ON_SLEEP_ENABLED,
                 HdmiControlManager.TV_SEND_STANDBY_ON_SLEEP_DISABLED);
 
+        migrateIntSetting(resolver, LEGACY_GLOBAL_HDMI_CONTROL_AUTO_DEVICE_OFF_ENABLED,
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_DISABLED);
+
         migrateIntSetting(resolver, LEGACY_GLOBAL_HDMI_CONTROL_VOLUME_CONTROL_ENABLED,
                 HdmiControlManager.CEC_SETTING_NAME_VOLUME_CONTROL_MODE,
                 HdmiControlManager.VOLUME_CONTROL_ENABLED,
@@ -918,6 +946,8 @@ public class HdmiCecConfig {
                 return STORAGE_SHARED_PREFS;
             case HdmiControlManager.CEC_SETTING_NAME_TV_SEND_STANDBY_ON_SLEEP:
                 return STORAGE_SHARED_PREFS;
+            case HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP:
+                return STORAGE_SHARED_PREFS;
             case HdmiControlManager.CEC_SETTING_NAME_SET_MENU_LANGUAGE:
                 return STORAGE_SHARED_PREFS;
             case HdmiControlManager.CEC_SETTING_NAME_RC_PROFILE_TV:
@@ -966,6 +996,8 @@ public class HdmiCecConfig {
             case HdmiControlManager.CEC_SETTING_NAME_TV_BEHAVIOR_ON_STANDBY_MESSAGE:
                 return STORAGE_SHARED_PREFS;
             case HdmiControlManager.SETTING_NAME_EARC_ENABLED:
+                return STORAGE_SHARED_PREFS;
+            case HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE:
                 return STORAGE_SHARED_PREFS;
             default:
                 throw new VerificationException("Invalid CEC setting '" + setting.getName()
@@ -997,6 +1029,8 @@ public class HdmiCecConfig {
                 return setting.getName();
             case HdmiControlManager.CEC_SETTING_NAME_TV_SEND_STANDBY_ON_SLEEP:
                 return setting.getName();
+            case HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP:
+                return setting.getName();
             case HdmiControlManager.CEC_SETTING_NAME_SET_MENU_LANGUAGE:
                 return setting.getName();
             case HdmiControlManager.CEC_SETTING_NAME_RC_PROFILE_TV:
@@ -1045,6 +1079,8 @@ public class HdmiCecConfig {
             case HdmiControlManager.CEC_SETTING_NAME_TV_BEHAVIOR_ON_STANDBY_MESSAGE:
                 return setting.getName();
             case HdmiControlManager.SETTING_NAME_EARC_ENABLED:
+                return setting.getName();
+            case HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE:
                 return setting.getName();
             default:
                 throw new VerificationException("Invalid CEC setting '" + setting.getName()

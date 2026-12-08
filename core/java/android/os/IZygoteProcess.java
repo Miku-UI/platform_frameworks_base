@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.ApplicationInfo;
@@ -25,8 +26,8 @@ import android.util.Pair;
 import java.io.IOException;
 import java.util.Map;
 
-/** @hide */
-interface IZygoteProcess {
+@Hide
+public interface IZygoteProcess {
     /**
      * Start a new process.
      *
@@ -72,7 +73,7 @@ interface IZygoteProcess {
      */
     Process.ProcessStartResult start(@NonNull String processClass,
                                      String niceName,
-                                     int uid, int gid, @Nullable int[] gids,
+                                     int uid, int cgroupUid, int gid, @Nullable int[] gids,
                                      int runtimeFlags, int mountExternal,
                                      int targetSdkVersion,
                                      @Nullable String seInfo,
@@ -117,8 +118,45 @@ interface IZygoteProcess {
      * @param instructionSet null-ok the instruction set to use.
      * @param uidRangeStart The first UID in the range the child zygote may setuid()/setgid() to
      * @param uidRangeEnd The last UID in the range the child zygote may setuid()/setgid() to
-     * @param appInfo The ApplicationInfo used to derive the linker namespace parameters, the target
-     *                SDK version, and zygotePreloadNativeLib/zygotePreloadNativeFunc from.
+     * @param appInfo The ApplicationInfo used to derive the linker namespace parameters and the
+     *                target SDK version.
+     * @param nativePreloadLibrary The name of the native library to preload in the child zygote.
+     *                             Only used for native-only services.
+     * @param nativePreloadInit The name of the function to call in the preloaded native library.
+     *                          Only used for native-only services.
+     */
+    default ChildZygoteProcess startChildZygote(String processClass,
+                                        String niceName,
+                                        int uid, int gid, int[] gids,
+                                        int runtimeFlags,
+                                        String seInfo,
+                                        String abi,
+                                        String acceptedAbiList,
+                                        String instructionSet,
+                                        int uidRangeStart,
+                                        int uidRangeEnd,
+                                        ApplicationInfo appInfo,
+                                        String nativePreloadLibrary,
+                                        String nativePreloadInit) {
+        return startChildZygote(processClass, niceName, uid, gid, gids, runtimeFlags, seInfo,
+                abi, acceptedAbiList, instructionSet, uidRangeStart, uidRangeEnd, appInfo,
+                nativePreloadLibrary, nativePreloadInit,
+                /*nativeReservedAddress=*/ 0, /*nativeReservedSize=*/ 0,
+                /*nativeLibraryRelroPath=*/ null);
+    }
+
+    /**
+     * Starts a new zygote process as a child of this zygote.
+     *
+     * @see #startChildZygote(String, String, int, int, int[], int, String, String, String, String,
+     *                        int, int, ApplicationInfo, String, String)
+     *
+     * @param nativeReservedAddress The memory address reserved for the native library. Only used
+     *                              for native-only services.
+     * @param nativeReservedSize The size of the memory region reserved for the native library.
+     *                           Only used for native-only services.
+     * @param nativeLibraryRelroPath The path to the RELRO file to use for the preloaded native
+     *                               library. Only used for native-only services.
      */
     ChildZygoteProcess startChildZygote(String processClass,
                                         String niceName,
@@ -130,7 +168,12 @@ interface IZygoteProcess {
                                         String instructionSet,
                                         int uidRangeStart,
                                         int uidRangeEnd,
-                                        ApplicationInfo appInfo);
+                                        ApplicationInfo appInfo,
+                                        String nativePreloadLibrary,
+                                        String nativePreloadInit,
+                                        long nativeReservedAddress,
+                                        long nativeReservedSize,
+                                        String nativeLibraryRelroPath);
 
     /**
      * Return the socket address for the primary zygote.

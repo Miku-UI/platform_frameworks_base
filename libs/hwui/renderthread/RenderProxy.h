@@ -28,6 +28,7 @@
 #include "ColorMode.h"
 #include "CopyRequest.h"
 #include "DrawFrameTask.h"
+#include "HintSessionWrapper.h"
 #include "SwapBehavior.h"
 #include "hwui/Bitmap.h"
 #include "utils/ForceDark.h"
@@ -139,8 +140,10 @@ public:
     void fence();
     static int maxTextureSize();
     void stopDrawing();
-    void notifyFramePending();
-    void notifyCallbackPending();
+    void notifyFramePending(HintSessionWrapper::CpuLoadResetReason reason);
+    void notifyNoFrame();
+    void notifyFrameVsyncId(int64_t vsyncId);
+    void notifyCallbackPending(HintSessionWrapper::CpuLoadResetReason reason);
     void notifyExpensiveFrame();
     void notifyGpuLoadUp();
 

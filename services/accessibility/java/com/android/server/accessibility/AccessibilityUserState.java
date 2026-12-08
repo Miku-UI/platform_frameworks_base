@@ -49,7 +49,6 @@ import android.content.pm.ResolveInfo;
 import android.os.Binder;
 import android.os.RemoteCallbackList;
 import android.provider.Settings;
-import android.provider.Settings.Secure.AccessibilityMagnificationCursorFollowingMode;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -71,6 +70,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -87,6 +87,7 @@ public class AccessibilityUserState {
     private static final String LOG_TAG = AccessibilityUserState.class.getSimpleName();
 
     final int mUserId;
+    final UiAutomationManager mUiAutomationManager;
 
     // Non-transient state.
 
@@ -156,25 +157,10 @@ public class AccessibilityUserState {
     private int mInteractiveUiTimeout = 0;
     private int mLastSentClientState = -1;
 
-    /** {@code true} if the device config supports window magnification. */
-    private final boolean mSupportWindowMagnification;
     // The magnification modes on displays.
     private final SparseIntArray mMagnificationModes = new SparseIntArray();
     // The magnification capabilities used to know magnification mode could be switched.
     private int mMagnificationCapabilities = ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN;
-    // The magnification cursor following mode.
-    @AccessibilityMagnificationCursorFollowingMode
-    private int mMagnificationCursorFollowingMode =
-            Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CONTINUOUS;
-    // Whether the following typing focus feature for magnification is enabled.
-    private boolean mMagnificationFollowTypingEnabled = true;
-    // Whether the following keyboard focus feature for magnification is enabled.
-    // Default to true if magnification viewport prioritization is enabled to prevent viewport
-    // jitter. False otherwise.
-    private boolean mMagnificationFollowKeyboardEnabled =
-            Flags.enableMagnificationViewportPrioritization();
-    // Whether the always on magnification feature is enabled.
-    private boolean mAlwaysOnMagnificationEnabled = false;
 
     /** The stroke width of the focus rectangle in pixels */
     private int mFocusStrokeWidth;
@@ -186,17 +172,20 @@ public class AccessibilityUserState {
     private final int mFocusColorDefaultValue;
     /** Whether mouse keys feature is enabled. */
     private boolean mMouseKeysEnabled = false;
+    /** Whether gamepad mouse feature is enabled. */
+    private boolean mGamepadMouseEnabled = false;
     private final Map<ComponentName, ComponentName> mA11yServiceToTileService = new ArrayMap<>();
     private final Map<ComponentName, ComponentName> mA11yActivityToTileService = new ArrayMap<>();
 
     private Context mContext;
+    private final boolean mWindowMagnificationSupported;
 
     @SoftKeyboardShowMode
     private int mSoftKeyboardShowMode = SHOW_MODE_AUTO;
 
     boolean isValidMagnificationModeLocked(int displayId) {
         final int mode = getMagnificationModeLocked(displayId);
-        if (!mSupportWindowMagnification
+        if (!mWindowMagnificationSupported
                 && mode == Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW) {
             return false;
         }
@@ -208,19 +197,20 @@ public class AccessibilityUserState {
     }
 
     AccessibilityUserState(int userId, @NonNull Context context,
-            @NonNull ServiceInfoChangeListener serviceInfoChangeListener) {
+            @NonNull ServiceInfoChangeListener serviceInfoChangeListener,
+            @NonNull Object lock) {
         mUserId = userId;
         mContext = context;
+        mWindowMagnificationSupported = mContext.getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_WINDOW_MAGNIFICATION);
         mServiceInfoChangeListener = serviceInfoChangeListener;
+        mUiAutomationManager = new UiAutomationManager(lock, mUserId);
         mFocusStrokeWidthDefaultValue = mContext.getResources().getDimensionPixelSize(
                 R.dimen.accessibility_focus_highlight_stroke_width);
         mFocusColorDefaultValue = mContext.getResources().getColor(
                 R.color.accessibility_focus_highlight_color);
         mFocusStrokeWidth = mFocusStrokeWidthDefaultValue;
         mFocusColor = mFocusColorDefaultValue;
-        mSupportWindowMagnification = mContext.getResources().getBoolean(
-                R.bool.config_magnification_area) && mContext.getPackageManager().hasSystemFeature(
-                PackageManager.FEATURE_WINDOW_MAGNIFICATION);
 
         mShortcutTargets.put(HARDWARE, new ArraySet<>());
         mShortcutTargets.put(SOFTWARE, new ArraySet<>());
@@ -233,6 +223,10 @@ public class AccessibilityUserState {
 
     boolean isHandlingAccessibilityEventsLocked() {
         return !mBoundServices.isEmpty() || !mBindingServices.isEmpty();
+    }
+
+    UiAutomationManager getUiAutomationManager() {
+        return mUiAutomationManager;
     }
 
     void onSwitchToAnotherUserLocked() {
@@ -269,11 +263,6 @@ public class AccessibilityUserState {
         mMagnificationModes.clear();
         mFocusStrokeWidth = mFocusStrokeWidthDefaultValue;
         mFocusColor = mFocusColorDefaultValue;
-        mMagnificationCursorFollowingMode =
-                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CONTINUOUS;
-        mMagnificationFollowTypingEnabled = true;
-        mMagnificationFollowKeyboardEnabled = Flags.enableMagnificationViewportPrioritization();
-        mAlwaysOnMagnificationEnabled = false;
     }
 
     void addServiceLocked(AccessibilityServiceConnection serviceConnection) {
@@ -605,14 +594,14 @@ public class AccessibilityUserState {
                 .append(String.valueOf(mMagnificationCapabilities));
         pw.append(", audioDescriptionByDefaultEnabled=")
                 .append(String.valueOf(mIsAudioDescriptionByDefaultRequested));
-        pw.append(", magnificationCursorFollowingMode=").append(
-                String.valueOf(mMagnificationCursorFollowingMode));
-        pw.append(", magnificationFollowTypingEnabled=")
-                .append(String.valueOf(mMagnificationFollowTypingEnabled));
-        pw.append(", magnificationFollowKeyboardEnabled=")
-                .append(String.valueOf(mMagnificationFollowKeyboardEnabled));
-        pw.append(", alwaysOnMagnificationEnabled=")
-                .append(String.valueOf(mAlwaysOnMagnificationEnabled));
+        pw.append(", textHighContrastEnabled=")
+                .append(String.valueOf(mIsTextHighContrastEnabled));
+        pw.append(", mouseKeysEnabled=")
+                .append(String.valueOf(mMouseKeysEnabled));
+        pw.append(", gamepadMouseEnabled=")
+                .append(String.valueOf(mGamepadMouseEnabled));
+        pw.append(", permittedAccessibilityServices=")
+                .append(String.valueOf(mPermittedAccessibilityServices));
         pw.append("}");
         pw.println();
         pw.append("     button mode: ");
@@ -629,6 +618,29 @@ public class AccessibilityUserState {
         dumpShortcutTargets(pw, TOP_ROW_KEY, "top row key");
         dumpShortcutTargets(pw, QUICK_ACCESS, "quick access dialog");
         dumpShortcutTargets(pw, KEY_GESTURE, "keyboard shortcuts targets");
+        pw.append("     Installed services:{");
+        if (!mInstalledServicesMap.isEmpty()) {
+            pw.println();
+            List<AccessibilityServiceInfo> services =
+                    new ArrayList<>(mInstalledServicesMap.values());
+            // Sort services by ComponentName for consistent output order
+            Collections.sort(
+                    services,
+                    Comparator.comparing(
+                            info -> info.getComponentName().flattenToString()));
+
+            int index = 0;
+            for (AccessibilityServiceInfo info : services) {
+                pw.append("      ").append(String.valueOf(index++)).append(" : ")
+                        .append(info.getComponentName().toShortString());
+                if (info.isAccessibilityTool()) {
+                    pw.append(" (A11yTool)");
+                }
+                pw.println();
+            }
+            pw.append("     ");
+        }
+        pw.println("}");
         pw.append("     Bound services:{");
         final int serviceCount = mBoundServices.size();
         for (int j = 0; j < serviceCount; j++) {
@@ -685,6 +697,9 @@ public class AccessibilityUserState {
                     mUserClients.getRegisteredCallbackCookie(i);
             pw.append(Arrays.toString(client.mPackageNames));
         }
+        if (mUiAutomationManager.isUiAutomationRunningLocked()) {
+            mUiAutomationManager.dumpUiAutomationService(fd, pw, args);
+        }
         pw.println("}]");
     }
 
@@ -722,6 +737,13 @@ public class AccessibilityUserState {
 
     public boolean isMouseKeysEnabled() {
         return mMouseKeysEnabled;
+    }
+
+    public void setGamepadMouseEnabled(boolean enabled) {
+        mGamepadMouseEnabled = enabled;
+    }
+    public boolean isGamepadMouseEnabled() {
+        return mGamepadMouseEnabled;
     }
 
     public int getInteractiveUiTimeoutLocked() {
@@ -797,53 +819,6 @@ public class AccessibilityUserState {
      */
     public void setMagnificationCapabilitiesLocked(int capabilities) {
         mMagnificationCapabilities = capabilities;
-    }
-
-    /**
-     * Gets the magnification cursor following mode.
-     * @return magnification cursor following mode
-     *
-     * @see Settings.Secure#ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CONTINUOUS
-     * @see Settings.Secure#ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CENTER
-     * @see Settings.Secure#ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_EDGE
-     */
-    @AccessibilityMagnificationCursorFollowingMode
-    public int getMagnificationCursorFollowingMode() {
-        return mMagnificationCursorFollowingMode;
-    }
-
-    /**
-     * Sets the magnification cursor following mode.
-     *
-     * @param mode The magnification cursor following mode.
-     */
-    public void setMagnificationCursorFollowingMode(
-            @AccessibilityMagnificationCursorFollowingMode int mode) {
-        mMagnificationCursorFollowingMode = mode;
-    }
-
-    public void setMagnificationFollowTypingEnabled(boolean enabled) {
-        mMagnificationFollowTypingEnabled = enabled;
-    }
-
-    public boolean isMagnificationFollowTypingEnabled() {
-        return mMagnificationFollowTypingEnabled;
-    }
-
-    public void setMagnificationFollowKeyboardEnabled(boolean enabled) {
-        mMagnificationFollowKeyboardEnabled = enabled;
-    }
-
-    public boolean isMagnificationFollowKeyboardEnabled() {
-        return mMagnificationFollowKeyboardEnabled;
-    }
-
-    public void setAlwaysOnMagnificationEnabled(boolean enabled) {
-        mAlwaysOnMagnificationEnabled = enabled;
-    }
-
-    public boolean isAlwaysOnMagnificationEnabled() {
-        return mAlwaysOnMagnificationEnabled;
     }
 
     /**

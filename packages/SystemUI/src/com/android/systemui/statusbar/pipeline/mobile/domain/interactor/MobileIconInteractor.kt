@@ -35,6 +35,7 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.model.NetworkTypeIc
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.satellite.ui.model.SatelliteIconModel
 import com.android.systemui.statusbar.pipeline.shared.data.model.DataActivityModel
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.ConnectivityInteractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -151,10 +152,13 @@ class MobileIconInteractorImpl(
     connectionRepository: MobileConnectionRepository,
     private val context: Context,
     val carrierIdOverrides: MobileIconCarrierIdOverrides = MobileIconCarrierIdOverridesImpl(),
+    private val connectivityInteractor: ConnectivityInteractor,
 ) : MobileIconInteractor {
     override val subscriptionId = connectionRepository.subId
 
     override val tableLogBuffer: TableLogBuffer = connectionRepository.tableLogBuffer
+
+    private val connectedNetworkCapabilities = connectivityInteractor.connectedNetworkCapabilities
 
     override val activity = connectionRepository.dataActivityDirection
 
@@ -173,11 +177,20 @@ class MobileIconInteractorImpl(
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
     override val networkName =
-        combine(connectionRepository.operatorAlphaShort, connectionRepository.networkName) {
-                operatorAlphaShort,
-                networkName ->
-                if (networkName is NetworkNameModel.Default && operatorAlphaShort != null) {
-                    NetworkNameModel.IntentDerived(operatorAlphaShort)
+        combine(
+                connectionRepository.operatorAlphaShort,
+                connectionRepository.networkName,
+                connectionRepository.carrierName,
+                connectionRepository.isInService,
+            ) { operatorAlphaShort, networkName, carrierName, isInService ->
+                if (networkName is NetworkNameModel.Default) {
+                    if (operatorAlphaShort != null) {
+                        NetworkNameModel.IntentDerived(operatorAlphaShort)
+                    } else if (isInService && carrierName is NetworkNameModel.SubscriptionDerived) {
+                        carrierName
+                    } else {
+                        networkName
+                    }
                 } else {
                     networkName
                 }
@@ -308,7 +321,17 @@ class MobileIconInteractorImpl(
 
     override val isAllowedDuringAirplaneMode = connectionRepository.isAllowedDuringAirplaneMode
 
-    /** Whether or not to show the error state of [SignalDrawable] for cellular connections */
+    private val isSatelliteRestrictedOrConstrained: Flow<Boolean> =
+        combine(connectionRepository.isNonTerrestrial, connectedNetworkCapabilities) {
+            isNonTerrestrial,
+            model ->
+            isNonTerrestrial &&
+                model != null &&
+                model.hasSatelliteTransport &&
+                (model.isRestricted || model.isConstrained)
+        }
+
+    /** Whether or not to show the error state of [SignalDrawable] for cellular */
     private val showExclamationMarkForCellular: StateFlow<Boolean> =
         combine(defaultSubscriptionHasDataEnabled, isDefaultConnectionFailed, isInService) {
                 isDefaultDataEnabled,
@@ -318,9 +341,29 @@ class MobileIconInteractorImpl(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(), true)
 
-    /** Whether or not to show the error state of [SignalDrawable] for satellite connection */
-    private val showExclamationMarkForSatellite: StateFlow<Boolean> =
-        isInService.map { !it }.stateIn(scope, SharingStarted.WhileSubscribed(), true)
+    /** Whether or not to show the error state of [SignalDrawable] for satellite */
+    private val showExclamationMarkForSatellite: Flow<Boolean> =
+        combine(
+            defaultSubscriptionHasDataEnabled,
+            isDefaultConnectionFailed,
+            isInService,
+            isSatelliteRestrictedOrConstrained,
+            connectionRepository.satelliteLevel,
+        ) {
+            isDefaultDataEnabled,
+            isDefaultConnectionFailed,
+            isInService,
+            isSatelliteRestrictedOrConstrained,
+            satelliteLevel ->
+            val defaultConnectionFailed =
+                if (isSatelliteRestrictedOrConstrained) {
+                    false
+                } else {
+                    isDefaultConnectionFailed
+                }
+            val serviceState = isInService || (satelliteLevel > 0)
+            !isDefaultDataEnabled || defaultConnectionFailed || !serviceState
+        }
 
     private val cellularShownLevel: StateFlow<Int> =
         combine(level, isInService, connectionRepository.inflateSignalStrength) {
@@ -344,7 +387,7 @@ class MobileIconInteractorImpl(
                 isInService,
                 connectionRepository.inflateSignalStrength,
             ) { level, inService, inflate ->
-                if (inService) {
+                if (inService || level > 0) {
                     if (inflate) level + 1 else level
                 } else {
                     0
@@ -358,34 +401,34 @@ class MobileIconInteractorImpl(
             numberOfLevels,
             showExclamationMarkForCellular,
             carrierNetworkChangeActive,
-        ) { cellularShownLevel, numberOfLevels, showExclamationMark, carrierNetworkChange ->
+        ) { cellularShownLevel, numberOfLevels, showExclamationMarkForCellular, carrierNetworkChange
+            ->
             SignalIconModel.CellularTypeIconModel.Cellular(
                 cellularShownLevel,
                 numberOfLevels,
-                showExclamationMark,
+                showExclamationMarkForCellular,
                 carrierNetworkChange,
             )
         }
 
-    private val satelliteIcon: Flow<SignalIconModel.Satellite> =
-        satelliteShownLevel.map {
-            SignalIconModel.Satellite(
-                level = it,
-                icon =
-                    SatelliteIconModel.fromSignalStrength(it)
-                        ?: SatelliteIconModel.fromSignalStrength(0)!!,
-            )
-        }
+    private val satelliteIcon: Flow<SignalIconModel.Satellite> = satelliteShownLevel.map {
+        SignalIconModel.Satellite(
+            level = it,
+            icon =
+                SatelliteIconModel.fromSignalStrength(it)
+                    ?: SatelliteIconModel.fromSignalStrength(0)!!,
+        )
+    }
 
     private val satelliteIconV2: Flow<SignalIconModel.CellularTypeIconModel.SatelliteV2> =
         combine(satelliteShownLevelV2, numberOfLevels, showExclamationMarkForSatellite) {
             shownLevel,
             numberOfLevels,
-            showExclamationMark ->
+            showExclamationMarkForSatellite ->
             SignalIconModel.CellularTypeIconModel.SatelliteV2(
                 shownLevel,
                 numberOfLevels,
-                showExclamationMark,
+                showExclamationMarkForSatellite,
             )
         }
 

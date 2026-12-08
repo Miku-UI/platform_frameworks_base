@@ -76,9 +76,11 @@
     <string name="bubble_accessibility_action_collapse_menu" msgid="2975310870146231463">"tolestu menua"</string>
     <string name="bubble_accessibility_action_move_bar_left" msgid="4803535120353716759">"Eraman ezkerrera"</string>
     <string name="bubble_accessibility_action_move_bar_right" msgid="7686542531917510421">"Eraman eskuinera"</string>
+    <string name="bubble_accessibility_pane_title" msgid="5551863063839759152">"<xliff:g id="APP_NAME">%1$s</xliff:g>, burbuila modua"</string>
     <string name="bubbles_app_settings" msgid="3617224938701566416">"<xliff:g id="NOTIFICATION_TITLE">%1$s</xliff:g> aplikazioaren ezarpenak"</string>
     <string name="bubble_dismiss_text" msgid="8816558050659478158">"Baztertu burbuila"</string>
-    <string name="bubble_fullscreen_text" msgid="1006758103218086231">"Joan pantaila osora"</string>
+    <string name="bubble_minimize_text" msgid="2352447195893849380">"Minimizatu burbuila"</string>
+    <string name="bubble_fullscreen_text" msgid="1006758103218086231">"Erabili pantaila osoko modua"</string>
     <string name="bubbles_dont_bubble_conversation" msgid="310000317885712693">"Ez erakutsi elkarrizketak burbuila gisa"</string>
     <string name="bubbles_user_education_title" msgid="2112319053732691899">"Txateatu burbuilen bidez"</string>
     <string name="bubbles_user_education_description" msgid="4215862563054175407">"Elkarrizketa berriak ikono gainerakor edo burbuila gisa agertzen dira. Sakatu burbuila irekitzeko. Arrasta ezazu mugitzeko."</string>
@@ -99,7 +101,7 @@
     <string name="camera_compat_treatment_suggested_button_description" msgid="8103916969024076767">"Arazoak dauzkazu kamerarekin?\nBerriro doitzeko, sakatu hau."</string>
     <string name="camera_compat_treatment_applied_button_description" msgid="2944157113330703897">"Ez al da konpondu?\nLeheneratzeko, sakatu hau."</string>
     <string name="camera_compat_dismiss_button_description" msgid="2795364433503817511">"Ez daukazu arazorik kamerarekin? Baztertzeko, sakatu hau."</string>
-    <string name="windowing_app_handle_education_tooltip" msgid="2929643449849791854">"Aplikazioaren menua dago hemen"</string>
+    <string name="windowing_app_handle_education_tooltip" msgid="8458095842905841271">"Sakatu kontrol-puntua menua eta pantailako aukerak atzitzeko"</string>
     <string name="windowing_desktop_mode_image_button_education_tooltip" msgid="7171915734817051666">"Sartu ordenagailuan leihoak doitzeko modua aplikazio bat baino gehiago batera irekitzeko"</string>
     <string name="windowing_desktop_mode_exit_education_tooltip" msgid="5225660258192054132">"Pantaila osoko modura itzultzeko, erabili aplikazioaren menua"</string>
     <string name="letterbox_education_dialog_title" msgid="7739895354143295358">"Ikusi eta egin gauza gehiago"</string>
@@ -117,6 +119,7 @@
     <string name="restore_button_text" msgid="5377571986086775288">"Leheneratu <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="minimize_button_text" msgid="5213953162664451152">"Minimizatu <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="exit_fullscreen_button_text" msgid="7970660979589417830">"Irten <xliff:g id="APP_NAME">%1$s</xliff:g> aplikazioaren pantaila osotik"</string>
+    <string name="exit_immersive_button_text" msgid="1120212604281703292">"Irten leiho murgiltzailetik <xliff:g id="APP_NAME">%1$s</xliff:g> aplikazioan"</string>
     <string name="close_button_text" msgid="4544839489310949894">"Itxi <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="back_button_text" msgid="1469718707134137085">"Atzera"</string>
     <string name="handle_text" msgid="4419667835599523257">"Aplikazioaren kontrol-puntua"</string>
@@ -125,7 +128,7 @@
     <string name="desktop_text" msgid="9058641752519570266">"Ordenagailuan leihoak doitzeko modua"</string>
     <string name="split_screen_text" msgid="1396336058129570886">"Pantaila zatitzea"</string>
     <string name="more_button_text" msgid="3655388105592893530">"Gehiago"</string>
-    <string name="float_button_text" msgid="9221657008391364581">"Leiho gainerakorra"</string>
+    <string name="float_button_text" msgid="5621391742015609792">"Burbuila"</string>
     <string name="select_text" msgid="5139083974039906583">"Hautatu"</string>
     <string name="screenshot_text" msgid="1477704010087786671">"Pantaila-argazkia"</string>
     <string name="open_in_browser_text" msgid="9181692926376072904">"Ireki arakatzailean"</string>
@@ -146,6 +149,9 @@
     <string name="desktop_mode_talkback_state_minimizing" msgid="7406911785134757827">"Minimizatu da aplikazioaren leihoa"</string>
     <string name="desktop_mode_talkback_state_focused" msgid="6287982923335568236">"<xliff:g id="APP_NAME">%1$s</xliff:g> (fokuratuta)"</string>
     <string name="desktop_mode_talkback_state_not_focused" msgid="4640618691603218929">"<xliff:g id="APP_NAME">%1$s</xliff:g> (fokuratu gabe)"</string>
+    <string name="desktop_mode_talkback_state_peeked" msgid="1505577054237541357">"Mahaigaina une batez erakutsi da"</string>
+    <string name="desktop_mode_talkback_state_unpeeked" msgid="4529710923449923317">"Mahaigaina ezkutatu da"</string>
+    <string name="desktop_mode_peek_touch_region_description" msgid="1099017895958417037">"Ezkutatu mahaigaina"</string>
     <string name="desktop_mode_layout_menu_immersive_button_text" msgid="9009888844507160172">"Murgiltzailea"</string>
     <string name="desktop_mode_layout_menu_immersive_restore_button_text" msgid="3110073879417912032">"Leheneratu"</string>
     <string name="desktop_mode_layout_menu_maximize_button_text" msgid="5586863071181530250">"Maximizatu"</string>
@@ -156,6 +162,8 @@
     <string name="desktop_mode_a11y_action_snap_right" msgid="4577032451624261787">"Aldatu aplikazioaren leihoaren tamaina eta eraman eskuinera"</string>
     <string name="desktop_mode_a11y_action_maximize_restore" msgid="8026037983417986686">"Maximizatu edo leheneratu leihoaren tamaina"</string>
     <string name="desktop_mode_a11y_action_exit_fullscreen" msgid="1854054435132984004">"Irten pantaila osotik"</string>
+    <string name="desktop_mode_a11y_action_fullscreen" msgid="1318438318416995994">"Sartu pantaila osoan"</string>
+    <string name="desktop_mode_a11y_action_split_screen" msgid="1306212451867307795">"Sartu pantaila zatituan"</string>
     <string name="app_handle_chip_accessibility_announce" msgid="499881698947450536">"Ireki menua"</string>
     <string name="app_handle_menu_accessibility_announce" msgid="7928858564852785398">"Idatzi <xliff:g id="WINDOWING_MODE">%1$s</xliff:g>"</string>
     <string name="layout_menu_talkback_action_snap_left_text" msgid="8141501620544883986">"Aldatu leihoaren tamaina eta eraman ezkerrera"</string>
@@ -169,6 +177,7 @@
     <string name="app_header_talkback_action_minimize_button_text" msgid="7491054416186901764">"Minimizatu aplikazioaren leihoa"</string>
     <string name="app_header_talkback_action_close_button_text" msgid="5159612596378268926">"Itxi aplikazioaren leihoa"</string>
     <string name="fullscreen_header_talkback_action_exit_fullscreen_button_text" msgid="5271884324741706388">"Irten pantaila osotik"</string>
+    <string name="fullscreen_header_talkback_action_exit_immersive_button_text" msgid="1351133215204470253">"Irten leiho murgiltzailetik"</string>
     <string name="open_by_default_settings_text" msgid="2526548548598185500">"Modu lehenetsian irekitzearen ezarpenak"</string>
     <string name="open_by_default_dialog_subheader_text" msgid="1729599730664063881">"Aukeratu nola ireki web-estekak aplikazio honetan"</string>
     <string name="open_by_default_dialog_in_app_text" msgid="6978022419634199806">"Aplikazioan"</string>
@@ -181,4 +190,6 @@
     <string name="open_by_default_splash_dialog_app_text" msgid="2680408983754147907">"Gelditu aplikazioan"</string>
     <string name="open_by_default_splash_dialog_ask_me_later_text" msgid="2706872945449736432">"Galdetu geroago"</string>
     <string name="package_update_text" msgid="196015273357188152">"Eguneratzen…"</string>
+    <string name="enter_tablet_mode_text" msgid="2972588101152295979">"Tableta modura aldatu da"</string>
+    <string name="exit_tablet_mode_text" msgid="832655976705458452">"Ordenagailuetarako modura aldatu da"</string>
 </resources>

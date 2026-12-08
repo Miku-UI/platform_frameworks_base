@@ -16,8 +16,10 @@
 
 package com.android.server.notification;
 
+import static android.Manifest.permission.STATUS_BAR_SERVICE;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.app.Flags.FLAG_REFACTOR_MODES_CODE;
 import static android.app.NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED;
 import static android.app.NotificationManager.ACTION_EFFECTS_SUPPRESSOR_CHANGED;
 import static android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED;
@@ -36,10 +38,12 @@ import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_ON
 import static android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR;
 import static android.content.pm.PackageManager.FEATURE_TELECOM;
 import static android.content.pm.PackageManager.FEATURE_WATCH;
+import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.os.Build.VERSION_CODES.O_MR1;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Process.INVALID_UID;
 import static android.provider.Settings.Global.ZEN_MODE_IMPORTANT_INTERRUPTIONS;
+import static android.provider.Settings.Global.ZEN_MODE_NO_INTERRUPTIONS;
 import static android.service.notification.Condition.SOURCE_CONTEXT;
 import static android.service.notification.Condition.SOURCE_USER_ACTION;
 import static android.service.notification.Condition.STATE_TRUE;
@@ -47,7 +51,9 @@ import static android.service.notification.Flags.splitSoundVibrationForNotificat
 import static android.service.notification.NotificationListenerService.HINT_HOST_DISABLE_CALL_EFFECTS;
 import static android.service.notification.NotificationListenerService.HINT_HOST_DISABLE_EFFECTS;
 import static android.service.notification.NotificationListenerService.HINT_HOST_DISABLE_NOTIFICATION_EFFECTS;
+import static android.service.notification.ZenModeConfig.ORIGIN_SYSTEM;
 
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.server.notification.Flags.FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER;
 import static com.android.server.notification.NotificationManagerService.TAG;
 
@@ -111,6 +117,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.ShortcutServiceInternal;
 import android.content.pm.UserInfo;
@@ -118,7 +125,6 @@ import android.content.res.Resources;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Binder;
-import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -156,12 +162,13 @@ import android.view.accessibility.AccessibilityManager;
 import androidx.test.InstrumentationRegistry;
 import androidx.test.filters.SmallTest;
 
+import com.android.compatibility.common.util.ThrowingRunnable;
 import com.android.internal.R;
-import com.android.internal.config.sysui.TestableFlagResolver;
 import com.android.internal.logging.InstanceIdSequence;
 import com.android.internal.logging.InstanceIdSequenceFake;
 import com.android.internal.logging.testing.UiEventLoggerFake;
 import com.android.internal.widget.LockPatternUtils;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
 import com.android.server.DeviceIdleInternal;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
@@ -171,10 +178,13 @@ import com.android.server.bitmapoffload.BitmapOffloadInternal;
 import com.android.server.job.JobSchedulerInternal;
 import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
+import com.android.server.modes.ConditionProviders;
+import com.android.server.modes.ContextualModeManagerService;
+import com.android.server.modes.ZenModeHelper;
+import com.android.server.modes.ZenModeHelper.Callback;
 import com.android.server.notification.NotificationManagerService.NotificationAssistants;
 import com.android.server.notification.NotificationManagerService.NotificationListeners;
 import com.android.server.notification.NotificationManagerService.PostNotificationTrackerFactory;
-import com.android.server.notification.ZenModeHelper.Callback;
 import com.android.server.personalcontext.PersonalContextManagerInternal;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.policy.PermissionPolicyInternal;
@@ -203,6 +213,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
+import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
 
 import java.io.File;
@@ -218,6 +229,7 @@ import platform.test.runner.parameterized.Parameters;
 @SmallTest
 @RunWithLooper
 @RunWith(ParameterizedAndroidJunit4.class)
+@DisableFlags(FLAG_REFACTOR_MODES_CODE)
 @SuppressLint("GuardedBy") // It's ok for this test to access guarded methods from the service.
 public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     private static final String TEST_CHANNEL_ID = "NotificationManagerServiceTestChannelId";
@@ -235,6 +247,10 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Rule
     public TestRule compatChangeRule = new PlatformCompatChangeRule();
+
+    @Rule
+    public final ExtendedMockitoRule extendedMockitoRule =
+            new ExtendedMockitoRule.Builder(this).setStrictness(Strictness.LENIENT).build();
 
     private TestableNotificationManagerService mService;
     private INotificationManager mBinderService;
@@ -346,7 +362,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     NotificationRecordLoggerFake mNotificationRecordLogger = new NotificationRecordLoggerFake();
     TestableNotificationManagerService.StrongAuthTrackerFake mStrongAuthTracker;
 
-    TestableFlagResolver mTestFlagResolver = new TestableFlagResolver();
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
     private InstanceIdSequence mNotificationInstanceIdSequence = new InstanceIdSequenceFake(
@@ -359,6 +374,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     private NotificationManagerService.WorkerHandler mWorkerHandler;
     private Handler mBroadcastsHandler;
+    private ZenModeHelper mZenModeHelper;
 
     @Parameters(name = "{0}")
     public static List<FlagsParameterization> getParams() {
@@ -460,6 +476,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
                 });
         when(mPackageManagerClient.getPackageUidAsUser(any(), anyInt())).thenReturn(mUid);
         when(mLightsManager.getLight(anyInt())).thenReturn(mock(LogicalLight.class));
+        LocalServices.removeServiceForTest(LightsManager.class);
+        LocalServices.addService(LightsManager.class, mLightsManager);
         when(mAudioManager.getRingerModeInternal()).thenReturn(AudioManager.RINGER_MODE_NORMAL);
         when(mPackageManagerClient.hasSystemFeature(FEATURE_WATCH)).thenReturn(false);
         when(mUgmInternal.newUriPermissionOwner(anyString())).thenReturn(mPermOwner);
@@ -530,6 +548,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         when(mAssistants.getConfig()).thenReturn(assistantConfig);
         ManagedServices.Config dndConfig = new ManagedServices.Config();
         dndConfig.xmlTag = ConditionProviders.TAG_ENABLED_DND_APPS;
+        dndConfig.bindPermission = Manifest.permission.BIND_CONDITION_PROVIDER_SERVICE;
         when(mConditionProviders.getConfig()).thenReturn(dndConfig);
 
         when(mAssistants.isAdjustmentAllowed(anyInt(), anyString())).thenReturn(true);
@@ -547,12 +566,15 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
                     return wl;
                 });
 
-        // TODO (b/291907312): remove feature flag
-        // NOTE: Prefer using the @EnableFlags annotation where possible. Do not add any android.app
-        //  flags here.
-        mSetFlagsRule.disableFlags(Flags.FLAG_POLITE_NOTIFICATIONS);
-
         initNMS();
+
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.STATUS_BAR_SERVICE,
+                PackageManager.PERMISSION_DENIED);
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.MANAGE_NOTIFICATIONS,
+                PackageManager.PERMISSION_DENIED);
+        mService.useOriginalPermissionChecks = true;
     }
 
     private void initNMS() throws Exception {
@@ -562,6 +584,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @SuppressLint("MissingPermission")
     private void initNMS(int upToBootPhase) throws Exception {
         mService = new TestableNotificationManagerService(mContext, mTestableLooper);
+        spyOn(mService);
 
         // apps allowed as convos
         mService.setStringArrayResourceValue(PKG_O);
@@ -573,16 +596,20 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         mGroupHelper = spy(mService.getGroupHelper());
 
         mService.init(mWorkerHandler, mRankingHandler, mBroadcastsHandler, mPackageManager,
-                mPackageManagerClient, mLightsManager, mListeners, mAssistants, mConditionProviders,
+                mPackageManagerClient, mListeners, mAssistants, mConditionProviders,
                 mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mRulesFile,
                 mActivityManager, mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager,
                 mUgm, mUgmInternal, mAppOpsManager, mHistoryManager, mStatsManager, mAmi,
                 mToastRateLimiter, mPermissionHelper, mock(UsageStatsManagerInternal.class),
-                mTelecomManager, mLogger, mTestFlagResolver, mPermissionManager, mPowerManager,
+                mTelecomManager, mLogger, mPermissionManager, mPowerManager,
                 mock(PostNotificationTrackerFactory.class), mUiEventLogger, mBitmapOffloader,
-                new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING),
+                new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING,
+                        MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING),
                 mNotificationRecordLogger,
                 mNotificationInstanceIdSequence, new TestPreferencesHelperFactory());
+
+        mZenModeHelper = mService.mZenModeHelper;
+        spyOn(mZenModeHelper);
 
         mService.setAttentionHelper(mAttentionHelper);
         mService.setLockPatternUtils(mock(LockPatternUtils.class));
@@ -674,14 +701,16 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void tearDown() throws Exception {
         if (mFile != null) mFile.delete();
 
-        mService.clearNotifications();
+        if (mService != null) {
+            mService.clearNotifications();
+        }
         if (mTestableLooper != null) {
             mTestableLooper.processAllMessages();
         }
 
         try {
             mService.onDestroy();
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (Exception e) {
             Log.e(TAG, "failed to destroy", e);
             // can throw if a broadcast receiver was never registered
         }
@@ -722,20 +751,60 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         );
     }
 
+    private void runAsSystem(ThrowingRunnable runnable) {
+        mContext.getTestablePermissions().setPermission(
+                Manifest.permission.MANAGE_NOTIFICATIONS,
+                PERMISSION_GRANTED);
+        mContext.getTestablePermissions().setPermission(
+                android.Manifest.permission.STATUS_BAR_SERVICE,
+                PERMISSION_GRANTED);
+        try {
+            runnable.run();
+        } catch (Exception e) {
+            throw new RuntimeException("Caught exception", e);
+        } finally {
+            mContext.getTestablePermissions().setPermission(
+                    Manifest.permission.MANAGE_NOTIFICATIONS,
+                    PackageManager.PERMISSION_DENIED);
+            mContext.getTestablePermissions().setPermission(
+                    android.Manifest.permission.STATUS_BAR_SERVICE,
+                    PackageManager.PERMISSION_DENIED);
+        }
+
+    }
+
     /** Prepares for a zen-related test that uses a mocked {@link ZenModeHelper}. */
-    private ZenModeHelper setUpMockZenTest() {
-        ZenModeHelper zenModeHelper = mock(ZenModeHelper.class);
-        mService.setZenHelper(zenModeHelper);
+    private ZenModeHelper setUpMockZenTest() throws Exception {
         when(mConditionProviders.isPackageOrComponentAllowed(anyString(), anyInt()))
                 .thenReturn(true);
-        when(zenModeHelper.getActivityInfo(any())).thenReturn(new ActivityInfo());
-        when(zenModeHelper.getServiceInfo(any())).thenReturn(new ServiceInfo());
+        ApplicationInfo appInfoSpy = spy(new ApplicationInfo());
+        when(appInfoSpy.loadLabel(any())).thenReturn("Test App");
+        ResolveInfo resolveInfo = new ResolveInfo();
+        resolveInfo.activityInfo = new ActivityInfo();
+        resolveInfo.activityInfo.applicationInfo = appInfoSpy;
+        ServiceInfo serviceInfo = new ServiceInfo();
+        serviceInfo.packageName = mPkg;
+        serviceInfo.name = "fake";
+        serviceInfo.permission = Manifest.permission.BIND_CONDITION_PROVIDER_SERVICE;
+        serviceInfo.applicationInfo = appInfoSpy;
+        resolveInfo.serviceInfo = serviceInfo;
+
+        when(mPackageManagerClient.getApplicationInfo(
+                anyString(), anyInt())).thenReturn(appInfoSpy);
+        when(mPackageManagerClient.getPackagesForUid(anyInt())).thenReturn(new String[] {mPkg});
+        when(mPackageManagerClient.queryIntentServicesAsUser(any(), anyInt(), anyInt())).thenReturn(
+                List.of(resolveInfo));
+        when(mPackageManagerClient.getResourcesForApplication(anyString())).thenReturn(mResources);
+        when(mPackageManagerClient.queryIntentActivitiesAsUser(
+                any(), anyInt(), anyInt())).thenReturn(List.of(resolveInfo));
+        when(mPmi.isSameApp(mPkg, 0L, mUid, mUserId)).thenReturn(true);
+        when(mPackageManagerClient.getPackageUidAsUser(mPkg, mUserId)).thenReturn(mUid);
         if (splitSoundVibrationForNotificationBreakthrough()) {
-            when(zenModeHelper.getNotificationPolicy(any())).thenReturn(
-                    getSplitSoundVibrationNotificationPolicy()
-            );
+            mZenModeHelper.setNotificationPolicy(mUser, getSplitSoundVibrationNotificationPolicy(),
+                    ORIGIN_SYSTEM, 1000);
         }
-        return zenModeHelper;
+        Mockito.clearInvocations(mZenModeHelper);
+        return mZenModeHelper;
     }
 
     private Policy getSplitSoundVibrationNotificationPolicy() {
@@ -767,7 +836,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
         // Ensure that there is a zen configuration for the user running the test (won't be
         // USER_SYSTEM if running on HSUM).
-        mService.mZenModeHelper.onUserSwitched(mUserId);
+        mZenModeHelper.onUserSwitched(mUserId);
     }
 
 
@@ -775,8 +844,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void testSetDndAccessForUser() throws Exception {
         UserHandle user = UserHandle.of(mContext.getUserId() + 10);
         ComponentName c = ComponentName.unflattenFromString("package/Component");
-        mBinderService.setNotificationPolicyAccessGrantedForUser(
-                c.getPackageName(), user.getIdentifier(), true);
+        runAsSystem(() -> mBinderService.setNotificationPolicyAccessGrantedForUser(
+                c.getPackageName(), user.getIdentifier(), true));
 
         verify(mContext, times(1)).sendBroadcastAsUser(any(), eq(user), any());
         verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
@@ -791,7 +860,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void testSetDndAccess() throws Exception {
         ComponentName c = ComponentName.unflattenFromString("package/Component");
 
-        mBinderService.setNotificationPolicyAccessGranted(c.getPackageName(), true);
+        runAsSystem(() -> mBinderService.setNotificationPolicyAccessGranted(
+                c.getPackageName(), true));
 
         verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
                 c.getPackageName(), mContext.getUserId(), true, true);
@@ -805,7 +875,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void testSetDndAccess_onLowRam() throws Exception {
         when(mActivityManager.isLowRamDevice()).thenReturn(true);
         ComponentName c = ComponentName.unflattenFromString("package/Component");
-        mBinderService.setNotificationPolicyAccessGranted(c.getPackageName(), true);
+        runAsSystem(() -> mBinderService.setNotificationPolicyAccessGranted(
+                c.getPackageName(), true));
 
         verify(mListeners).migrateToXml();
         verify(mConditionProviders).setPackageOrComponentEnabled(
@@ -820,7 +891,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         when(mActivityManager.isLowRamDevice()).thenReturn(true);
         ComponentName c = ComponentName.unflattenFromString("package/Component");
 
-        mBinderService.setNotificationPolicyAccessGranted(c.getPackageName(), true);
+        runAsSystem(() -> mBinderService.setNotificationPolicyAccessGranted(
+                c.getPackageName(), true));
 
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 anyString(), anyInt(), anyBoolean(), anyBoolean());
@@ -831,11 +903,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_preP_setOldFields() {
+    public void testSetNotificationPolicy_preP_setOldFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_SCREEN_ON | SUPPRESSED_EFFECT_SCREEN_OFF);
@@ -850,11 +922,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_preP_setNewFields() {
+    public void testSetNotificationPolicy_preP_setNewFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_NOTIFICATION_LIST);
@@ -866,11 +938,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_preP_setOldNewFields() {
+    public void testSetNotificationPolicy_preP_setOldNewFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_SCREEN_ON | SUPPRESSED_EFFECT_STATUS_BAR);
@@ -883,11 +955,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_P_setOldFields() {
+    public void testSetNotificationPolicy_P_setOldFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_SCREEN_ON | SUPPRESSED_EFFECT_SCREEN_OFF);
@@ -901,11 +973,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_P_setNewFields() {
+    public void testSetNotificationPolicy_P_setNewFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_NOTIFICATION_LIST | SUPPRESSED_EFFECT_AMBIENT
@@ -920,11 +992,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testSetNotificationPolicy_P_setOldNewFields() {
+    public void testSetNotificationPolicy_P_setOldNewFields() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Policy userPolicy =
                 new Policy(0, 0, 0, SUPPRESSED_EFFECT_BADGE);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(userPolicy);
+        doReturn(userPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         Policy appPolicy = new Policy(0, 0, 0,
                 SUPPRESSED_EFFECT_SCREEN_ON | SUPPRESSED_EFFECT_STATUS_BAR);
@@ -947,13 +1019,15 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     public void clearDefaultDnDPackageShouldEnableIt() throws RemoteException {
+        mService.useOriginalPermissionChecks = false;
+        mService.isSystemUid = true;
         ArrayMap<Boolean, ArrayList<ComponentName>> changed = new ArrayMap<>();
         changed.put(true, new ArrayList<>());
         changed.put(false, new ArrayList<>());
 
         when(mAssistants.resetComponents(anyString(), anyInt())).thenReturn(changed);
         when(mListeners.resetComponents(anyString(), anyInt())).thenReturn(changed);
-        mService.getBinderService().clearData("pkgName", 0, false);
+        runAsSystem(() -> mService.getBinderService().clearData("pkgName", 0, false));
         verify(mConditionProviders, times(1)).resetPackage(
                         eq("pkgName"), eq(0));
     }
@@ -964,7 +1038,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         ComponentName owner = new ComponentName(mContext, this.getClass());
         ZenPolicy zenPolicy = new ZenPolicy.Builder().allowAlarms(true).build();
         boolean isEnabled = true;
-        AutomaticZenRule badRule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        AutomaticZenRule badRule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 zenPolicy, NotificationManager.INTERRUPTION_FILTER_NONE, isEnabled);
 
         IllegalArgumentException expected = assertThrows(IllegalArgumentException.class,
@@ -973,33 +1047,33 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         assertThat(expected).hasMessageThat().isEqualTo(
                 "ZenPolicy is only applicable to INTERRUPTION_FILTER_PRIORITY filters");
 
-        AutomaticZenRule goodRule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        AutomaticZenRule goodRule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 zenPolicy, NotificationManager.INTERRUPTION_FILTER_PRIORITY, isEnabled);
         mBinderService.addAutomaticZenRule(goodRule, mContext.getPackageName(), false);
 
-        goodRule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        goodRule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 null, NotificationManager.INTERRUPTION_FILTER_NONE, isEnabled);
         mBinderService.addAutomaticZenRule(goodRule, mContext.getPackageName(), false);
     }
 
     @Test
     public void testAddAutomaticZenRule_systemCallTakesPackageFromOwner() throws Exception {
-        mService.isSystemUid = true;
-
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         when(mPmi.isSameApp(eq("com.android.settings"), anyLong(), eq(mUid), eq(mUserId)))
                 .thenReturn(true);
 
+        when(mService.isCallingAppIdSystem()).thenReturn(true);
+
         ComponentName owner = new ComponentName("android", "ProviderName");
         ZenPolicy zenPolicy = new ZenPolicy.Builder().allowAlarms(true).build();
         boolean isEnabled = true;
-        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 zenPolicy, NotificationManager.INTERRUPTION_FILTER_PRIORITY, isEnabled);
-        mBinderService.addAutomaticZenRule(rule, "com.android.settings", false);
+        runAsSystem(() -> mBinderService.addAutomaticZenRule(rule, "com.android.settings", false));
 
         // verify that zen mode helper gets passed in a package name of "android"
         verify(zenModeHelper).addAutomaticZenRule(any(), eq("android"), eq(rule),
-                eq(ZenModeConfig.ORIGIN_SYSTEM), anyString(), anyInt());
+                eq(ORIGIN_SYSTEM), anyString(), anyInt());
     }
 
     @Test
@@ -1008,25 +1082,24 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         // *appid* is the system.
         when(mPmi.isSameApp("com.android.settings", 0L, mUid, mUserId))
                 .thenReturn(true);
-        mService.isSystemUid = false;
-        mService.isSystemAppId = true;
+
+        when(mService.isCallingAppIdSystem()).thenReturn(true);
+
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         ComponentName owner = new ComponentName("android", "ProviderName");
         ZenPolicy zenPolicy = new ZenPolicy.Builder().allowAlarms(true).build();
         boolean isEnabled = true;
-        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 zenPolicy, NotificationManager.INTERRUPTION_FILTER_PRIORITY, isEnabled);
-        mBinderService.addAutomaticZenRule(rule, "com.android.settings", false);
+        runAsSystem(() -> mBinderService.addAutomaticZenRule(rule, "com.android.settings", false));
 
         // verify that zen mode helper gets passed in a package name of "android"
         verify(zenModeHelper).addAutomaticZenRule(any(), eq("android"), eq(rule),
-                eq(ZenModeConfig.ORIGIN_SYSTEM), anyString(), anyInt());
+                eq(ORIGIN_SYSTEM), anyString(), anyInt());
     }
 
     @Test
     public void testAddAutomaticZenRule_nonSystemCallTakesPackageFromArg() throws Exception {
-        mService.isSystemUid = false;
-        mService.isSystemAppId = false;
         when(mPmi.isSameApp(eq("another.package"), anyLong(), eq(mUid), anyInt()))
                 .thenReturn(true);
 
@@ -1034,7 +1107,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         ComponentName owner = new ComponentName("android", "ProviderName");
         ZenPolicy zenPolicy = new ZenPolicy.Builder().allowAlarms(true).build();
         boolean isEnabled = true;
-        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, mock(Uri.class),
+        AutomaticZenRule rule = new AutomaticZenRule("test", owner, owner, Uri.EMPTY,
                 zenPolicy, NotificationManager.INTERRUPTION_FILTER_PRIORITY, isEnabled);
         mBinderService.addAutomaticZenRule(rule, "another.package", false);
 
@@ -1046,13 +1119,12 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void testAddAutomaticZenRule_typeManagedCanBeUsedByDeviceOwners() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
 
         AutomaticZenRule rule = new AutomaticZenRule.Builder("rule", Uri.parse("uri"))
                 .setType(AutomaticZenRule.TYPE_MANAGED)
                 .setOwner(new ComponentName(mPkg, "cls"))
                 .build();
-        when(mDevicePolicyManager.isActiveDeviceOwner(anyInt())).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(anyInt())).thenReturn(true);
 
         mBinderService.addAutomaticZenRule(rule, mPkg, /* fromUser= */ false);
 
@@ -1074,7 +1146,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void testAddAutomaticZenRule_typeBedtimeCanBeUsedByWellbeing() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
         when(mResources
                 .getString(R.string.config_systemWellbeing))
                 .thenReturn(mPkg);
@@ -1105,30 +1176,28 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     private void addAutomaticZenRule_restrictedRuleTypeCanBeUsedBySystem(
             @AutomaticZenRule.Type int ruleType) throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
         AutomaticZenRule rule = new AutomaticZenRule.Builder("rule", Uri.parse("uri"))
                 .setType(ruleType)
                 .setOwner(new ComponentName(mPkg, "cls"))
                 .build();
-        when(mDevicePolicyManager.isActiveDeviceOwner(anyInt())).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(anyInt())).thenReturn(true);
 
-        mBinderService.addAutomaticZenRule(rule, mPkg, /* fromUser= */ false);
+        runAsSystem(() -> mBinderService.addAutomaticZenRule(rule, mPkg, /* fromUser= */ false));
 
         verify(zenModeHelper).addAutomaticZenRule(any(), eq(mPkg), eq(rule), anyInt(), any(),
                 anyInt());
     }
 
     private void addAutomaticZenRule_restrictedRuleTypeCannotBeUsedByRegularApps(
-            @AutomaticZenRule.Type int ruleType) {
-        mService.setCallerIsNormalPackage();
+            @AutomaticZenRule.Type int ruleType) throws Exception {
         setUpMockZenTest();
 
         AutomaticZenRule rule = new AutomaticZenRule.Builder("rule", Uri.parse("uri"))
                 .setType(ruleType)
                 .setOwner(new ComponentName(mPkg, "cls"))
                 .build();
-        when(mDevicePolicyManager.isActiveDeviceOwner(anyInt())).thenReturn(false);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(anyInt())).thenReturn(false);
 
         IllegalArgumentException expected = assertThrows(IllegalArgumentException.class,
                 () -> mBinderService.addAutomaticZenRule(rule, mPkg, /* fromUser= */ false));
@@ -1138,10 +1207,10 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void addAutomaticZenRule_fromUser_mappedToOriginUser() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
         when(mPmi.isSameApp("pkg", 0L, mUid, mUserId)).thenReturn(true);
 
-        mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, "pkg", /* fromUser= */ true);
+        runAsSystem(() -> mBinderService.addAutomaticZenRule(
+                SOME_ZEN_RULE, "pkg", /* fromUser= */ true));
 
         verify(zenModeHelper).addAutomaticZenRule(any(), eq("pkg"), eq(SOME_ZEN_RULE),
                 eq(ZenModeConfig.ORIGIN_USER_IN_SYSTEMUI), anyString(), anyInt());
@@ -1150,19 +1219,18 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void addAutomaticZenRule_fromSystemNotUser_mappedToOriginSystem() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
         when(mPmi.isSameApp("pkg", 0L, mUid, mUserId)).thenReturn(true);
 
-        mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, "pkg", /* fromUser= */ false);
+        runAsSystem(() -> mBinderService.addAutomaticZenRule(
+                SOME_ZEN_RULE, "pkg", /* fromUser= */ false));
 
         verify(zenModeHelper).addAutomaticZenRule(any(), eq("pkg"), eq(SOME_ZEN_RULE),
-                eq(ZenModeConfig.ORIGIN_SYSTEM), anyString(), anyInt());
+                eq(ORIGIN_SYSTEM), anyString(), anyInt());
     }
 
     @Test
     public void addAutomaticZenRule_fromApp_mappedToOriginApp() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
         when(mPmi.isSameApp("pkg", 0L, mUid, mUserId)).thenReturn(true);
 
         mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, "pkg", /* fromUser= */ false);
@@ -1174,8 +1242,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void addAutomaticZenRule_fromAppFromUser_blocked() throws Exception {
         setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
-
         assertThrows(SecurityException.class, () ->
                 mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, "pkg", /* fromUser= */ true));
     }
@@ -1183,18 +1249,18 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void updateAutomaticZenRule_fromUserFromSystem_allowed() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
-        mBinderService.updateAutomaticZenRule("id", SOME_ZEN_RULE, /* fromUser= */ true);
+        String id = mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, mPkg, /* fromUser= */ false);
+        runAsSystem(() -> mBinderService.updateAutomaticZenRule(
+                id, SOME_ZEN_RULE, /* fromUser= */ true));
 
-        verify(zenModeHelper).updateAutomaticZenRule(any(), eq("id"), eq(SOME_ZEN_RULE),
+        verify(zenModeHelper).updateAutomaticZenRule(any(), eq(id), eq(SOME_ZEN_RULE),
                 eq(ZenModeConfig.ORIGIN_USER_IN_SYSTEMUI), anyString(), anyInt());
     }
 
     @Test
     public void updateAutomaticZenRule_fromUserFromApp_blocked() throws Exception {
         setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
 
         assertThrows(SecurityException.class, () ->
                 mBinderService.addAutomaticZenRule(SOME_ZEN_RULE, "pkg", /* fromUser= */ true));
@@ -1203,9 +1269,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void removeAutomaticZenRule_fromUserFromSystem_allowed() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
-        mBinderService.removeAutomaticZenRule("id", /* fromUser= */ true);
+        runAsSystem(()-> mBinderService.removeAutomaticZenRule("id", /* fromUser= */ true));
 
         verify(zenModeHelper).removeAutomaticZenRule(any(), eq("id"),
                 eq(ZenModeConfig.ORIGIN_USER_IN_SYSTEMUI), anyString(), anyInt());
@@ -1214,8 +1279,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void removeAutomaticZenRule_fromUserFromApp_blocked() throws Exception {
         setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
-
         assertThrows(SecurityException.class, () ->
                 mBinderService.removeAutomaticZenRule("id", /* fromUser= */ true));
     }
@@ -1224,8 +1287,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void setAutomaticZenRuleState_fromAppWithConditionFromUser_originUserInApp()
             throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
-
         Condition withSourceUser = new Condition(Uri.parse("uri"), "summary", STATE_TRUE,
                 SOURCE_USER_ACTION);
         mBinderService.setAutomaticZenRuleState("id", withSourceUser);
@@ -1238,7 +1299,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void setAutomaticZenRuleState_fromAppWithConditionNotFromUser_originApp()
             throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
 
         Condition withSourceContext = new Condition(Uri.parse("uri"), "summary", STATE_TRUE,
                 SOURCE_CONTEXT);
@@ -1252,37 +1312,34 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     public void setAutomaticZenRuleState_fromSystemWithConditionFromUser_originUserInSystemUi()
             throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
         Condition withSourceContext = new Condition(Uri.parse("uri"), "summary", STATE_TRUE,
                 SOURCE_USER_ACTION);
-        mBinderService.setAutomaticZenRuleState("id", withSourceContext);
+        runAsSystem(() -> mBinderService.setAutomaticZenRuleState("id", withSourceContext));
 
-        verify(zenModeHelper).setAutomaticZenRuleState(any(), eq("id"), eq(withSourceContext),
-                eq(ZenModeConfig.ORIGIN_USER_IN_SYSTEMUI), anyInt());
+        runAsSystem(()-> verify(zenModeHelper).setAutomaticZenRuleState(any(), eq("id"),
+                eq(withSourceContext), eq(ZenModeConfig.ORIGIN_USER_IN_SYSTEMUI), anyInt()));
     }
     @Test
     public void setAutomaticZenRuleState_fromSystemWithConditionNotFromUser_originSystem()
             throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
         Condition withSourceContext = new Condition(Uri.parse("uri"), "summary", STATE_TRUE,
                 SOURCE_CONTEXT);
-        mBinderService.setAutomaticZenRuleState("id", withSourceContext);
+        runAsSystem(() -> mBinderService.setAutomaticZenRuleState("id", withSourceContext));
 
-        verify(zenModeHelper).setAutomaticZenRuleState(any(), eq("id"), eq(withSourceContext),
-                eq(ZenModeConfig.ORIGIN_SYSTEM), anyInt());
+        runAsSystem(()-> verify(zenModeHelper).setAutomaticZenRuleState(any(), eq("id"),
+                eq(withSourceContext), eq(ORIGIN_SYSTEM), anyInt()));
     }
 
 
     @Test
     public void getAutomaticZenRules_fromSystem_readsWithCurrentUser() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
 
         // Representative used to verify getCallingZenUser().
-        mBinderService.getAutomaticZenRules();
+        runAsSystem(() -> mBinderService.getAutomaticZenRules());
 
         verify(zenModeHelper).getAutomaticZenRules(eq(UserHandle.CURRENT), anyInt());
     }
@@ -1290,7 +1347,6 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     @Test
     public void getAutomaticZenRules_fromNormalPackage_readsWithBinderUser() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
 
         // Representative used to verify getCallingZenUser().
         mBinderService.getAutomaticZenRules();
@@ -1300,7 +1356,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_getAutomaticZenRules() {
+    public void internalService_getAutomaticZenRules() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
 
@@ -1311,7 +1367,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_isAutomaticZenRuleActive() {
+    public void internalService_isAutomaticZenRuleActive() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
         String id = "id";
@@ -1323,7 +1379,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_isManualZenRuleActive() {
+    public void internalService_isManualZenRuleActive() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
 
@@ -1334,7 +1390,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_setManualZenRuleActive() {
+    public void internalService_setManualZenRuleActive() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
 
@@ -1352,7 +1408,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_setAutomaticZenRuleActive() {
+    public void internalService_setAutomaticZenRuleActive() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
         String id = "id";
@@ -1366,7 +1422,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
                         /* interruptionFilter= */ NotificationManager
                         .INTERRUPTION_FILTER_PRIORITY,
                         /* enabled= */ true);
-        when(zenModeHelper.getAutomaticZenRule(eq(user), eq(id), anyInt())).thenReturn(rule);
+        doReturn(rule).when(zenModeHelper).getAutomaticZenRule(eq(user), eq(id), anyInt());
 
         mService.getInternalService().setAutomaticZenRuleActive(user, id, true);
 
@@ -1383,7 +1439,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_addCallback() {
+    public void internalService_addCallback() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         Callback callback = new Callback();
 
@@ -1394,7 +1450,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     @EnableFlags(android.service.notification.Flags.FLAG_ENABLE_DND_SYNC)
-    public void internalService_hasZenModeConfig() {
+    public void internalService_hasZenModeConfig() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         UserHandle user = UserHandle.of(1);
 
@@ -1431,8 +1487,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         Context context102 = mock(Context.class);
         doReturn(context102).when(mContext).createContextAsUser(eq(UserHandle.of(102)), anyInt());
 
-        mService.getBinderService().setZenMode(Settings.Global.ZEN_MODE_NO_INTERRUPTIONS, null,
-                "testing!", false);
+        runAsSystem(() -> mService.getBinderService().setZenMode(ZEN_MODE_NO_INTERRUPTIONS, null,
+                "testing!", false));
         waitForIdle();
 
         // Verify broadcasts per user: registered receivers first, then DND packages.
@@ -1472,7 +1528,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     public void onAutomaticRuleStatusChanged_sendsBroadcastToRuleOwner() throws Exception {
-        mService.mZenModeHelper.getCallbacks().forEach(c -> c.onAutomaticRuleStatusChanged(
+        mZenModeHelper.getCallbacks().forEach(c -> c.onAutomaticRuleStatusChanged(
                 mUserId, "rule.owner.pkg", "rule_id", AUTOMATIC_RULE_STATUS_ACTIVATED));
 
         Intent expected = new Intent(ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED)
@@ -1486,7 +1542,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
     @Test
     public void onConfigApplied_sendsInternalZenChangedBroadcast() throws Exception {
-        mService.mZenModeHelper.getCallbacks().forEach(c -> c.onConfigApplied());
+        mZenModeHelper.getCallbacks().forEach(c -> c.onConfigApplied());
 
         Intent expected = new Intent(NotificationManager.ACTION_ZEN_CONFIGURATION_CHANGED_INTERNAL)
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT);
@@ -1505,8 +1561,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_USE_SSM_USER_SWITCH_SIGNAL)
-    public void onUserSwitched_updatesZenModeAndChannelsBypassingDnd() {
+    public void onUserSwitched_updatesZenModeAndChannelsBypassingDnd() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         mService.setPreferencesHelper(mPreferencesHelper);
 
@@ -1517,23 +1572,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
         mService.onUserSwitching(new TargetUser(prevUser), new TargetUser(newUser));
 
-        InOrder inOrder = inOrder(mPreferencesHelper, mService.mZenModeHelper);
-        inOrder.verify(zenModeHelper).onUserSwitched(eq(20));
-        inOrder.verify(mPreferencesHelper).syncHasPriorityChannels();
-        inOrder.verifyNoMoreInteractions();
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_USE_SSM_USER_SWITCH_SIGNAL)
-    public void onUserSwitched_broadcast_updatesZenModeAndChannelsBypassingDnd() {
-        Intent intent = new Intent(Intent.ACTION_USER_SWITCHED);
-        intent.putExtra(Intent.EXTRA_USER_HANDLE, 20);
-        ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setPreferencesHelper(mPreferencesHelper);
-
-        mUserIntentReceiver.onReceive(mContext, intent);
-
-        InOrder inOrder = inOrder(mPreferencesHelper, mService.mZenModeHelper);
+        InOrder inOrder = inOrder(mPreferencesHelper, mZenModeHelper);
         inOrder.verify(zenModeHelper).onUserSwitched(eq(20));
         inOrder.verify(mPreferencesHelper).syncHasPriorityChannels();
         inOrder.verifyNoMoreInteractions();
@@ -1566,7 +1605,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker, never()).check(any(), anyInt(), anyInt(), anyBoolean());
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(notReal), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1584,7 +1623,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker, never()).check(any(), anyInt(), anyInt(), anyBoolean());
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(notReal), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1603,7 +1642,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(packageName), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1623,7 +1662,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(packageName), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1642,7 +1681,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1662,7 +1701,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
@@ -1673,14 +1712,14 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(uid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(uid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isTrue();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
@@ -1692,14 +1731,14 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(uid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(uid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isTrue();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName, mUserId);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     /**
@@ -1714,15 +1753,15 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(callingUid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(callingUid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isFalse();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(callingUid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(callingUid);
     }
 
     /**
@@ -1738,15 +1777,15 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(callingUid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(callingUid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isFalse();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName, mUserId);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(callingUid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(callingUid);
     }
 
     @Test
@@ -1764,7 +1803,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
@@ -1783,7 +1822,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
@@ -1829,9 +1868,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setNotificationPolicy_mappedToImplicitRule() throws RemoteException {
-        mService.setCallerIsNormalPackage();
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setNotificationPolicy_mappedToImplicitRule() throws Exception {
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
 
         ZenModeHelper zenModeHelper = setUpMockZenTest();
@@ -1846,12 +1884,11 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     @EnableFlags(android.service.notification.Flags
             .FLAG_SPLIT_SOUND_VIBRATION_FOR_NOTIFICATION_BREAKTHROUGH)
     public void setNotificationPolicy_mappedToImplicitRule_splitSoundVibration_defaultCtor()
-            throws RemoteException {
-        mService.setCallerIsNormalPackage();
+            throws Exception {
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
 
         ZenModeHelper zenModeHelper = setUpMockZenTest();
@@ -1866,82 +1903,80 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setNotificationPolicy_systemCaller_setsGlobalPolicy() throws RemoteException {
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setNotificationPolicy_systemCaller_setsGlobalPolicy() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
 
         NotificationManager.Policy policy = (splitSoundVibrationForNotificationBreakthrough())
                 ? getSplitSoundVibrationNotificationPolicy()
                 : new NotificationManager.Policy(0, 0, 0);
-        mBinderService.setNotificationPolicy("package", policy, false);
+        runAsSystem(() -> mBinderService.setNotificationPolicy("package", policy, false));
 
         verify(zenModeHelper).setNotificationPolicy(any(), eq(policy), anyInt(), anyInt());
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     @EnableFlags(android.service.notification.Flags
             .FLAG_SPLIT_SOUND_VIBRATION_FOR_NOTIFICATION_BREAKTHROUGH)
     public void
     setNotificationPolicy_systemCaller_setsGlobalPolicy_splitSoundVibration_defaultCtor()
-            throws RemoteException {
+            throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
 
         NotificationManager.Policy policy = new NotificationManager.Policy(0, 0, 0);
-        mBinderService.setNotificationPolicy("package", policy, false);
+        runAsSystem(() -> mBinderService.setNotificationPolicy("package", policy, false));
 
         NotificationManager.Policy expectedPolicy = getSplitSoundVibrationNotificationPolicy();
         verify(zenModeHelper).setNotificationPolicy(any(), eq(expectedPolicy), anyInt(), anyInt());
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void setNotificationPolicy_watchCompanionApp_setsGlobalPolicy()
-            throws RemoteException {
+            throws Exception {
         setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
                 AssociationRequest.DEVICE_PROFILE_WATCH, true,
                 splitSoundVibrationForNotificationBreakthrough());
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     @EnableFlags(android.service.notification.Flags
             .FLAG_SPLIT_SOUND_VIBRATION_FOR_NOTIFICATION_BREAKTHROUGH)
     public void
     setNotificationPolicy_watchCompanionApp_setsGlobalPolicy_splitSoundVibration_defaultCtor()
-            throws RemoteException {
+            throws Exception {
         setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
                 AssociationRequest.DEVICE_PROFILE_WATCH, true, false);
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void setNotificationPolicy_autoCompanionApp_setsGlobalPolicy()
-            throws RemoteException {
+            throws Exception {
         setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
                 AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION, true,
                 splitSoundVibrationForNotificationBreakthrough());
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     @EnableFlags(android.service.notification.Flags
             .FLAG_SPLIT_SOUND_VIBRATION_FOR_NOTIFICATION_BREAKTHROUGH)
     public void
     setNotificationPolicy_autoCompanionApp_setsGlobalPolicy_splitSoundVibration_defaultCtor()
-            throws RemoteException {
+            throws Exception {
         setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
                 AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION, true, false);
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void setNotificationPolicy_otherCompanionApp_doesNotSetGlobalPolicy()
-            throws RemoteException {
+            throws Exception {
         setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
                 AssociationRequest.DEVICE_PROFILE_NEARBY_DEVICE_STREAMING, false,
                 splitSoundVibrationForNotificationBreakthrough());
@@ -1950,8 +1985,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     private void setNotificationPolicy_dependingOnCompanionAppDevice_maySetGlobalPolicy(
             @AssociationRequest.DeviceProfile String deviceProfile, boolean canSetGlobalPolicy,
             boolean splitSoundVibrationPolicy)
-            throws RemoteException {
-        mService.setCallerIsNormalPackage();
+            throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         when(mCompanionMgr.getAssociations(anyString(), anyInt()))
                 .thenReturn(ImmutableList.of(
@@ -1981,10 +2015,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @DisableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setNotificationPolicy_withoutCompat_setsGlobalPolicy() throws RemoteException {
-        mService.setCallerIsNormalPackage();
-
+    @DisableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setNotificationPolicy_withoutCompat_setsGlobalPolicy() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
 
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
@@ -1998,14 +2030,12 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @DisableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @DisableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     @EnableFlags(android.service.notification.Flags
             .FLAG_SPLIT_SOUND_VIBRATION_FOR_NOTIFICATION_BREAKTHROUGH)
     public void
     setNotificationPolicy_withoutCompat_setsGlobalPolicy_splitSoundVibration_defaultCtor()
-            throws RemoteException {
-        mService.setCallerIsNormalPackage();
-
+            throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
 
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
@@ -2019,10 +2049,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void getNotificationPolicy_mappedFromImplicitRule() throws RemoteException {
-        mService.setCallerIsNormalPackage();
-
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void getNotificationPolicy_mappedFromImplicitRule() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
 
         when(mPmi.getPackageUid("package", 0L, mUserId)).thenReturn(mUid);
@@ -2033,10 +2061,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setInterruptionFilter_mappedToImplicitRule() throws RemoteException {
-        mService.setCallerIsNormalPackage();
-
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setInterruptionFilter_mappedToImplicitRule() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
 
         when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
@@ -2048,46 +2074,43 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setInterruptionFilter_systemCaller_setsGlobalPolicy() throws RemoteException {
-        mService.setCallerIsNormalPackage();
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setInterruptionFilter_systemCaller_setsGlobalPolicy() throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.isSystemUid = true;
-        when(mPmi.isSameApp("package", 0L, mUid, mUserId)).thenReturn(true);
 
-        mBinderService.setInterruptionFilter("package", INTERRUPTION_FILTER_PRIORITY, false);
+        runAsSystem(() -> mBinderService.setInterruptionFilter(
+                "package", INTERRUPTION_FILTER_PRIORITY, false));
 
         verify(zenModeHelper).setManualZenMode(any(), eq(ZEN_MODE_IMPORTANT_INTERRUPTIONS),
-                eq(null), eq(ZenModeConfig.ORIGIN_SYSTEM), anyString(), eq("package"), anyInt());
+                eq(null), eq(ORIGIN_SYSTEM), anyString(), eq("package"), anyInt());
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setInterruptionFilter_watchCompanionApp_setsGlobalZen() throws RemoteException {
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setInterruptionFilter_watchCompanionApp_setsGlobalZen() throws Exception {
         setInterruptionFilter_dependingOnCompanionAppDevice_maySetGlobalZen(
                 AssociationRequest.DEVICE_PROFILE_WATCH, true);
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
-    public void setInterruptionFilter_autoCompanionApp_setsGlobalZen() throws RemoteException {
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    public void setInterruptionFilter_autoCompanionApp_setsGlobalZen() throws Exception {
         setInterruptionFilter_dependingOnCompanionAppDevice_maySetGlobalZen(
                 AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION, true);
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void setInterruptionFilter_otherCompanionApp_doesNotSetGlobalZen()
-            throws RemoteException {
+            throws Exception {
         setInterruptionFilter_dependingOnCompanionAppDevice_maySetGlobalZen(
                 AssociationRequest.DEVICE_PROFILE_NEARBY_DEVICE_STREAMING, false);
     }
 
     private void setInterruptionFilter_dependingOnCompanionAppDevice_maySetGlobalZen(
             @AssociationRequest.DeviceProfile String deviceProfile, boolean canSetGlobalPolicy)
-            throws RemoteException {
+            throws Exception {
         ZenModeHelper zenModeHelper = setUpMockZenTest();
-        mService.setCallerIsNormalPackage();
         when(mCompanionMgr.getAssociations(anyString(), anyInt()))
                 .thenReturn(ImmutableList.of(
                         new AssociationInfo.Builder(1, mUserId, "package")
@@ -2108,10 +2131,9 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void requestInterruptionFilterFromListener_fromApp_doesNotSetGlobalZen()
             throws Exception {
-        mService.setCallerIsNormalPackage();
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         ManagedServices.ManagedServiceInfo info = mock(ManagedServices.ManagedServiceInfo.class);
         when(mListeners.checkServiceTokenLocked(any())).thenReturn(info);
@@ -2125,28 +2147,26 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void requestInterruptionFilterFromListener_fromSystem_setsGlobalZen()
             throws Exception {
-        mService.isSystemUid = true;
         ZenModeHelper zenModeHelper = setUpMockZenTest();
         ManagedServices.ManagedServiceInfo info = mock(ManagedServices.ManagedServiceInfo.class);
         when(mListeners.checkServiceTokenLocked(any())).thenReturn(info);
         info.component = new ComponentName("pkg", "cls");
 
-        mBinderService.requestInterruptionFilterFromListener(mock(INotificationListener.class),
-                INTERRUPTION_FILTER_PRIORITY);
+        runAsSystem(() -> mBinderService.requestInterruptionFilterFromListener(
+                mock(INotificationListener.class), INTERRUPTION_FILTER_PRIORITY));
 
         verify(zenModeHelper).setManualZenMode(any(),
-                eq(ZEN_MODE_IMPORTANT_INTERRUPTIONS), eq(null), eq(ZenModeConfig.ORIGIN_SYSTEM),
+                eq(ZEN_MODE_IMPORTANT_INTERRUPTIONS), eq(null), eq(ORIGIN_SYSTEM),
                 anyString(), eq("pkg"), eq(mUid));
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void updateAutomaticZenRule_implicitRuleWithoutCPS_disallowedFromApp() throws Exception {
         setUpRealZenTest();
-        mService.setCallerIsNormalPackage();
         assertThat(mBinderService.getAutomaticZenRules().getList()).isEmpty();
 
         // Create an implicit zen rule by calling setNotificationPolicy from an app.
@@ -2168,10 +2188,9 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @EnableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void updateAutomaticZenRule_implicitRuleWithoutCPS_allowedFromSystem() throws Exception {
         setUpRealZenTest();
-        mService.setCallerIsNormalPackage();
         assertThat(mBinderService.getAutomaticZenRules().getList()).isEmpty();
 
         // Create an implicit zen rule by calling setNotificationPolicy from an app.
@@ -2183,9 +2202,12 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         assertThat(rule.mRule.getConfigurationActivity()).isNull();
 
         // Now update said rule from Settings (e.g. disable it). Should work!
-        mService.isSystemUid = true;
         rule.mRule.setEnabled(false);
-        mBinderService.updateAutomaticZenRule(rule.mId, rule.mRule, false);
+        runAsSystem(() -> {
+            assertThat(mContext.checkCallingPermission(STATUS_BAR_SERVICE)
+                    == PERMISSION_GRANTED).isTrue();
+            mBinderService.updateAutomaticZenRule(rule.mId, rule.mRule, false);
+        });
 
         AutomaticZenRule.AzrWithId updatedRule = getOnlyElement(
                 (List<AutomaticZenRule.AzrWithId>) mBinderService.getAutomaticZenRules().getList());
@@ -2197,14 +2219,16 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
             throws Exception {
         setUpRealZenTest();
         // Start with hasPriorityChannels=true, allowPriorityChannels=true ("default").
-        mService.mZenModeHelper.setNotificationPolicy(UserHandle.CURRENT,
+        mZenModeHelper.setNotificationPolicy(UserHandle.CURRENT,
                 new Policy(0, 0, 0, 0, Policy.policyState(true, true), 0),
-                ZenModeConfig.ORIGIN_SYSTEM, Process.SYSTEM_UID);
+                ORIGIN_SYSTEM, Process.SYSTEM_UID);
 
         // The caller will supply states with "wrong" hasPriorityChannels.
         int stateBlockingPriorityChannels = Policy.policyState(false, false);
-        mBinderService.setNotificationPolicy(mPkg,
-                new Policy(1, 0, 0, 0, stateBlockingPriorityChannels, 0), false);
+        runAsSystem(() ->
+                mBinderService.setNotificationPolicy(mPkg,
+                        new NotificationManager.Policy(1, 0, 0, 0,
+                                stateBlockingPriorityChannels, 0), false));
 
         // hasPriorityChannels is untouched and allowPriorityChannels was updated.
         assertThat(mBinderService.getNotificationPolicy(mPkg).priorityCategories).isEqualTo(1);
@@ -2213,8 +2237,9 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
 
         // Same but setting allowPriorityChannels to true.
         int stateAllowingPriorityChannels = Policy.policyState(false, true);
-        mBinderService.setNotificationPolicy(mPkg,
-                new Policy(2, 0, 0, 0, stateAllowingPriorityChannels, 0), false);
+        runAsSystem(() -> mBinderService.setNotificationPolicy(mPkg,
+                new NotificationManager.Policy(2, 0, 0, 0,
+                        stateAllowingPriorityChannels, 0), false));
 
         assertThat(mBinderService.getNotificationPolicy(mPkg).priorityCategories).isEqualTo(2);
         assertThat(mBinderService.getNotificationPolicy(mPkg).state).isEqualTo(
@@ -2222,15 +2247,14 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
     }
 
     @Test
-    @DisableCompatChanges(NotificationManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
+    @DisableCompatChanges(ContextualModeManagerService.MANAGE_GLOBAL_ZEN_VIA_IMPLICIT_RULES)
     public void setNotificationPolicy_fromRegularAppThatCanModifyPolicy_ignoresState()
             throws Exception {
         setUpRealZenTest();
         // Start with hasPriorityChannels=true, allowPriorityChannels=true ("default").
-        mService.mZenModeHelper.setNotificationPolicy(UserHandle.CURRENT,
+        mZenModeHelper.setNotificationPolicy(UserHandle.CURRENT,
                 new Policy(0, 0, 0, 0, Policy.policyState(true, true), 0),
-                ZenModeConfig.ORIGIN_SYSTEM, Process.SYSTEM_UID);
-        mService.setCallerIsNormalPackage();
+                ORIGIN_SYSTEM, Process.SYSTEM_UID);
 
         mBinderService.setNotificationPolicy(mPkg,
                 new Policy(1, 0, 0, 0, Policy.policyState(false, false), 0), false);
@@ -2252,7 +2276,8 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         Policy currentUserPolicy = new Policy(
                 priorityCategories, 0, 0, 0, 0, 0,
                 Policy.PRIORITY_CATEGORY_CALLS, priorityCategories);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(currentUserPolicy);
+        mZenModeHelper.setNotificationPolicy(mUser, currentUserPolicy, ORIGIN_SYSTEM, mUid);
+        Mockito.clearInvocations(mZenModeHelper);
 
         // new policy -- allow all breakthrough for both alarms and calls
         Policy appPolicy = new Policy(
@@ -2260,11 +2285,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
                 priorityCategories, priorityCategories);
         mBinderService.setNotificationPolicy(mPkg, appPolicy, false);
 
-        ArgumentCaptor<Policy> policyCaptor = ArgumentCaptor.forClass(Policy.class);
-        verify(zenModeHelper).setNotificationPolicy(any(), policyCaptor.capture(), anyInt(),
-                anyInt());
-
-        Policy resultingPolicy = policyCaptor.getValue();
+        NotificationManager.Policy resultingPolicy = mBinderService.getNotificationPolicy(mPkg);
         assertThat(resultingPolicy.allowSoundForPriorityCategory).isEqualTo(priorityCategories);
         assertThat(resultingPolicy.allowVibrationForPriorityCategory).isEqualTo(priorityCategories);
     }
@@ -2281,17 +2302,14 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         Policy currentUserPolicy = new Policy(
                 priorityCategories, 0, 0, 0, 0, 0,
                 Policy.PRIORITY_CATEGORY_CALLS, priorityCategories);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(currentUserPolicy);
+        mZenModeHelper.setNotificationPolicy(mUser, currentUserPolicy, ORIGIN_SYSTEM, mUid);
+        Mockito.clearInvocations(mZenModeHelper);
 
         // new policy -- no granular settings
         Policy appPolicy = new Policy(priorityCategories, 0, 0, 0, 0);
         mBinderService.setNotificationPolicy(mPkg, appPolicy, false);
 
-        ArgumentCaptor<Policy> policyCaptor = ArgumentCaptor.forClass(Policy.class);
-        verify(zenModeHelper).setNotificationPolicy(any(), policyCaptor.capture(), anyInt(),
-                anyInt());
-
-        Policy resultingPolicy = policyCaptor.getValue();
+        NotificationManager.Policy resultingPolicy = mBinderService.getNotificationPolicy(mPkg);
         assertThat(resultingPolicy.allowSoundForPriorityCategory).isEqualTo(
                 Policy.PRIORITY_CATEGORY_CALLS);
         assertThat(resultingPolicy.allowVibrationForPriorityCategory)
@@ -2310,7 +2328,7 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         Policy currentUserPolicy = new Policy(
                 priorityCategories, 0, 0, 0, 0, 0,
                 Policy.PRIORITY_CATEGORY_ALARMS, priorityCategories);
-        when(zenModeHelper.getNotificationPolicy(any())).thenReturn(currentUserPolicy);
+        doReturn(currentUserPolicy).when(zenModeHelper).getNotificationPolicy(any());
 
         // new policy -- no granular settings
         int newPriorityCategories =
@@ -2318,75 +2336,28 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         Policy appPolicy = new Policy(newPriorityCategories, 0, 0, 0, 0);
         mBinderService.setNotificationPolicy(mPkg, appPolicy, false);
 
-        ArgumentCaptor<Policy> policyCaptor = ArgumentCaptor.forClass(Policy.class);
-        verify(zenModeHelper).setNotificationPolicy(any(), policyCaptor.capture(), anyInt(),
-                anyInt());
-
-        Policy resultingPolicy = policyCaptor.getValue();
-        assertThat(resultingPolicy.allowSoundForPriorityCategory).isEqualTo(
-                Policy.PRIORITY_CATEGORY_REMINDERS);
+        NotificationManager.Policy resultingPolicy = mBinderService.getNotificationPolicy(mPkg);
+        assertThat(resultingPolicy.allowSoundForPriorityCategory).isEqualTo(newPriorityCategories);
         assertThat(resultingPolicy.allowVibrationForPriorityCategory).isEqualTo(
                 newPriorityCategories);
     }
 
-
     @Test
-    public void testGetEffectsSuppressor_noSuppressor() throws Exception {
-        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
-        when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
-        assertThat(mBinderService.getEffectsSuppressor()).isNull();
-    }
-
-    @Test
-    public void testGetEffectsSuppressor_suppressorSameApp() throws Exception {
-        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
-        when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
-        mService.isSystemUid = false;
-        mService.isSystemAppId = false;
-        mBinderService.requestHintsFromListener(mock(INotificationListener.class),
-                HINT_HOST_DISABLE_EFFECTS);
-        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(mListener.component);
-    }
-
-    @Test
-    public void testGetEffectsSuppressor_suppressorDiffApp() throws Exception {
-        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
-        when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
-        mService.isSystemUid = false;
-        mService.isSystemAppId = false;
-        mBinderService.requestHintsFromListener(mock(INotificationListener.class),
-                HINT_HOST_DISABLE_EFFECTS);
-        when(mPmi.isSameApp(anyString(), anyLong(), anyInt(), anyInt())).thenReturn(false);
-        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(null);
-    }
-
-    @Test
-    public void testGetEffectsSuppressor_suppressorDiffAppSystemCaller() throws Exception {
-        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
-        when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
-        mService.isSystemUid = true;
-        mBinderService.requestHintsFromListener(mock(INotificationListener.class),
-                HINT_HOST_DISABLE_EFFECTS);
-        when(mPmi.isSameApp(anyString(), anyLong(), anyInt(), anyInt())).thenReturn(false);
-        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(mListener.component);
-    }
-
-    @Test
-    public void requestHintsFromListener_changingEffectsButNotSuppressor_noBroadcast()
-            throws Exception {
+    public void requestHintsFromListener_changingEffectsButNotSuppressor_noBroadcast() {
         when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
         when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
         INotificationListener token = mock(INotificationListener.class);
-        mService.isSystemUid = true;
 
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_CALL_EFFECTS);
+        runAsSystem(() -> mBinderService.requestHintsFromListener(
+                token, HINT_HOST_DISABLE_CALL_EFFECTS));
         moveTimeForwardAndWaitForIdle(500); // more than ZEN_BROADCAST_DELAY
 
         verify(mContext, times(1)).sendBroadcastMultiplePermissions(
                 isIntentWithAction(ACTION_EFFECTS_SUPPRESSOR_CHANGED), any(), any(), any());
 
         // Same suppressor suppresses something else.
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS);
+        runAsSystem(() -> mBinderService.requestHintsFromListener(
+                token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS));
         moveTimeForwardAndWaitForIdle(500); // more than ZEN_BROADCAST_DELAY
 
         // Still 1 total calls (the previous one).
@@ -2399,16 +2370,17 @@ public class NotificationManagerServiceZenTest extends UiServiceTestCase {
         when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
         when(mListeners.checkServiceTokenLocked(any())).thenReturn(mListener);
         INotificationListener token = mock(INotificationListener.class);
-        mService.isSystemUid = true;
 
         // Several updates in quick succession.
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_CALL_EFFECTS);
-        mBinderService.clearRequestedListenerHints(token);
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS);
-        mBinderService.clearRequestedListenerHints(token);
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_CALL_EFFECTS);
-        mBinderService.clearRequestedListenerHints(token);
-        mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS);
+        runAsSystem(() -> {
+            mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_CALL_EFFECTS);
+            mBinderService.clearRequestedListenerHints(token);
+            mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS);
+            mBinderService.clearRequestedListenerHints(token);
+            mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_CALL_EFFECTS);
+            mBinderService.clearRequestedListenerHints(token);
+            mBinderService.requestHintsFromListener(token, HINT_HOST_DISABLE_NOTIFICATION_EFFECTS);
+        });
 
         // No broadcasts yet!
         verify(mContext, never()).sendBroadcastMultiplePermissions(any(), any(), any(), any());

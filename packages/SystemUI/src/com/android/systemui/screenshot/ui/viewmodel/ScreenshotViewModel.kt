@@ -44,6 +44,8 @@ class ScreenshotViewModel @Inject constructor() {
     val isAnimating: StateFlow<Boolean> = _isAnimating
     private val _scrollableRect = MutableStateFlow<Rect?>(null)
     val scrollableRect: StateFlow<Rect?> = _scrollableRect
+    private val _pendingAction = MutableStateFlow<(() -> Unit)?>(null)
+    val pendingAction: StateFlow<(() -> Unit)?> = _pendingAction
 
     fun setScreenshotBitmap(bitmap: Bitmap?) {
         _preview.value = bitmap
@@ -58,17 +60,26 @@ class ScreenshotViewModel @Inject constructor() {
     }
 
     fun setPreviewAction(previewAction: PreviewAction) {
-        _previewAction.value = previewAction
+        _previewAction.value =
+            PreviewAction(previewAction.contentDescription) {
+                if (isAnimating.value) {
+                    setPendingAction(previewAction.onClick)
+                } else {
+                    previewAction.onClick.invoke()
+                }
+            }
     }
 
-    fun addAction(
-        actionAppearance: ActionButtonAppearance,
-        showDuringEntrance: Boolean,
-        onClicked: (() -> Unit),
-    ): Int {
+    fun addAction(action: ActionButton): Int {
         val actionList = _actions.value.toMutableList()
-        val action =
-            ActionButtonViewModel.withNextId(actionAppearance, showDuringEntrance, onClicked)
+        val wrappedOnClicked = {
+            if (isAnimating.value) {
+                setPendingAction(action.onClick)
+            } else {
+                action.onClick.invoke()
+            }
+        }
+        val action = ActionButtonViewModel.withNextId(action.appearance, wrappedOnClicked)
         actionList.add(action)
         _actions.value = actionList
         return action.id
@@ -83,7 +94,6 @@ class ScreenshotViewModel @Inject constructor() {
                     actionList[index].appearance,
                     actionId,
                     visible,
-                    actionList[index].showDuringEntrance,
                     actionList[index].onClicked,
                 )
             _actions.value = actionList
@@ -92,18 +102,12 @@ class ScreenshotViewModel @Inject constructor() {
         }
     }
 
-    fun updateActionAppearance(actionId: Int, appearance: ActionButtonAppearance) {
+    fun updateActionLabel(actionId: Int, label: CharSequence) {
         val actionList = _actions.value.toMutableList()
         val index = actionList.indexOfFirst { it.id == actionId }
         if (index >= 0) {
-            actionList[index] =
-                ActionButtonViewModel(
-                    appearance,
-                    actionId,
-                    actionList[index].visible,
-                    actionList[index].showDuringEntrance,
-                    actionList[index].onClicked,
-                )
+            val appearance = actionList[index].appearance.copy(label = label)
+            actionList[index] = actionList[index].copy(appearance = appearance)
             _actions.value = actionList
         } else {
             Log.w(TAG, "Attempted to update unknown action id $actionId")
@@ -133,6 +137,10 @@ class ScreenshotViewModel @Inject constructor() {
         _scrollableRect.value = rect
     }
 
+    fun setPendingAction(action: (() -> Unit)?) {
+        _pendingAction.value = action
+    }
+
     fun reset() {
         _preview.value = null
         _scrollingScrim.value = null
@@ -142,6 +150,7 @@ class ScreenshotViewModel @Inject constructor() {
         _animationState.value = AnimationState.NOT_STARTED
         _isAnimating.value = false
         _scrollableRect.value = null
+        _pendingAction.value = null
     }
 
     companion object {

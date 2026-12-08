@@ -21,6 +21,7 @@ import com.android.app.tracing.coroutines.flow.collectLatestTraced
 import com.android.app.tracing.coroutines.flow.collectTraced
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.Flags
+import com.android.systemui.Flags.nsslUnclippedSinglePassRendering
 import com.android.systemui.common.ui.view.onLayoutChanged
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.AndroidUi
@@ -29,6 +30,7 @@ import com.android.systemui.lifecycle.WindowLifecycleState
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.statusbar.notification.shared.NsslTouchDispatchFix
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationScrollViewModel
@@ -40,6 +42,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.stateIn
 
 /** Binds the [NotificationScrollView], SceneContainer only. */
 @SysUISingleton
@@ -89,6 +92,7 @@ constructor(
                     .collectTraced { view.setClippingShape(it) }
             }
 
+            launch { viewModel.shelfWidthFraction.collectTraced { view.setShelfWidthFraction(it) } }
             launch { viewModel.animationsEnabled.collectTraced { view.setAnimationsEnabled(it) } }
 
             launch { viewModel.maxAlpha.collectTraced { view.setMaxAlpha(it) } }
@@ -101,18 +105,27 @@ constructor(
             if (Flags.notificationShadeBlur() || Flags.fixNsslBlockingQs()) {
                 launch { viewModel.interactive.collectTraced(view::setInteractive) }
             }
-            launch {
-                viewModel.lockScreenToShadeTransitionProgress.collectTraced {
-                    view.setLStoShadeProgress(it)
+            launch { viewModel.isFullWidthShade.collectTraced { view.setFullWidthShade(it) } }
+            if (DualShadeFlag.isEnabled) {
+                launch {
+                    viewModel.useAccordionExpansion.collectTraced {
+                        view.setUseAccordionExpansion(it)
+                    }
                 }
             }
-            launch { viewModel.isSplitShade.collectTraced { view.setSplitShade(it) } }
+
             launch {
+                val shouldAnimate =
+                    viewModel.shouldAnimateLockscreenDisplayConfigChange.stateIn(this)
+
                 viewModel
                     .getLockscreenDisplayConfig(view::calculateMaxNotifications)
                     .collectLatestTraced { (isOnLockscreen, maxNotifications) ->
                         view.setOnLockscreen(isOnLockscreen)
                         view.setMaxDisplayedNotifications(maxNotifications)
+                        if (maxNotifications == -1 && shouldAnimate.value) {
+                            view.animateGoToFullShade()
+                        }
                     }
             }
             launch {
@@ -128,6 +141,11 @@ constructor(
             launch {
                 viewModel.isCurrentSceneLockscreen.collectTraced {
                     view.setCurrentSceneLockscreen(it)
+                }
+            }
+            if (DualShadeFlag.isEnabled && nsslUnclippedSinglePassRendering()) {
+                launch {
+                    viewModel.unclippedChildTypes.collectTraced { view.setUnclippedChildTypes(it) }
                 }
             }
             launch { viewModel.isScrollable.collectTraced { view.setScrollingEnabled(it) } }
@@ -155,7 +173,9 @@ constructor(
 
             launchAndDispose {
                 buildDisposableHandle {
-                    bind(viewModel.syntheticScrollConsumer) { view.setSyntheticScrollConsumer(it) }
+                    bind(viewModel.syntheticScrollEventConsumer) {
+                        view.setSyntheticScrollEventConsumer(it)
+                    }
                     if (!NsslTouchDispatchFix.isEnabled) {
                         bind(viewModel.currentGestureExpandingNotifConsumer) {
                             view.setCurrentGestureExpandingNotificationConsumer(it)

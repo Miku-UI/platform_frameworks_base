@@ -41,7 +41,7 @@
       "name": "FrameworksUiServicesZenTests"
     },
     {
-      "name": "FrameworksInputMethodSystemServerTests_server_inputmethod"
+      "name": "FrameworksInputMethodSystemServerTests"
     },
     {
       "name": "ExtServicesUnitTests-tplus"
@@ -72,6 +72,35 @@
     },
     {
       "name": "FrameworksCoreTests_jank"
+    },
+    {
+      "name": "CtsMemoryBudgetManagerTestCases",
+      "file_patterns": [
+        "(/|^)MemoryBudget*\\.java",
+        "(/|^)MemoryLimiter\\.java",
+        "(/|^)ManifestMemoryBudgets\\.java",
+        "(/|^)*MemoryBudgetManager\\.cpp",
+        "(/|^)IMemoryBudgetService\\.aidl"
+      ]
+    },
+    {
+      "name": "MemoryLimiterTests",
+      "file_patterns": [
+        "(/|^)MemoryLimiter\\.java",
+        "services/tests/MemoryLimiterTests/.*"
+      ]
+    },
+    {
+      "name": "FrameworksServicesTests",
+      "options": [
+        {
+          "include-filter": "com.android.server.am.ManifestMemoryBudgetsTest"
+        }
+      ],
+      "file_patterns": [
+        "(/|^)MemoryLimiter\\.java",
+        "(/|^)ManifestMemoryBudgets\\.java"
+      ]
     }
   ],
   "postsubmit-managedprofile-stress": [

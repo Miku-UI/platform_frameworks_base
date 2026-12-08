@@ -23,6 +23,7 @@ import android.app.admin.DevicePolicyManager.RESOURCE_PER_USER
 import android.app.admin.NoArgsPolicyKey
 import android.app.admin.PackageIdentifier
 import android.app.admin.PolicyIdentifier
+import android.app.admin.PolicyIdentifier.SimplePolicyIdentifier
 import android.app.admin.PolicyValueTransport
 import android.app.admin.metadata.EnumPolicyMetadata
 import android.app.admin.metadata.IntegerPolicyMetadata
@@ -37,6 +38,7 @@ import com.android.server.devicepolicy.ListOfStringPolicySerializer
 import com.android.server.devicepolicy.LongPolicySerializer
 import com.android.server.devicepolicy.MostRecent
 import com.android.server.devicepolicy.PackagePolicySerializer
+import com.android.server.devicepolicy.PackageSetPolicySerializer
 import com.android.server.devicepolicy.PolicyDefinition
 import com.android.server.devicepolicy.PolicyEnforcerCallbacks
 import com.android.server.devicepolicy.StringPolicySerializer
@@ -57,7 +59,7 @@ object EnumPolicy {
     val name = "theEnumPolicy"
     const val VALUE_1 = 1
     const val VALUE_2 = 2
-    val key = PolicyIdentifier<Int>(name)
+    val key = SimplePolicyIdentifier.createForTesting<Int>(name)
     val metadata =
         EnumPolicyMetadata(
             key,
@@ -66,8 +68,11 @@ object EnumPolicy {
             /*requiredPermission=*/ "testPermission",
             /*requiredCrossUserPermission=*/ "testCrossUserPermission",
             /*allowedDpcTypes=*/ setOf(),
+            /*featureFlag=*/ null,
+            /*applyOnFullUsersOnly=*/ false,
             /*resolutionMechanism=*/ null,
             /*allowedValues=*/ setOf(VALUE_1, VALUE_2),
+            /*defaultValue= */ 0,
         )
     val anyTransportValue: PolicyValueTransport = PolicyValueTransport.integerField(VALUE_1)
 
@@ -88,6 +93,8 @@ fun EnumPolicyMetadata.copy(
     requiredPermission: String? = null,
     requiredCrossUserPermission: String? = null,
     allowedDpcTypes: Set<Int>? = null,
+    featureFlag: String? = null,
+    applyOnFullUsersOnly: Boolean? = null,
     allowedValues: Set<Int>? = null,
     resolutionMechanism: ResolutionMechanismMetadata<Int>? = null,
 ) =
@@ -98,13 +105,16 @@ fun EnumPolicyMetadata.copy(
         requiredPermission ?: this.requiredPermission,
         requiredCrossUserPermission ?: this.requiredCrossUserPermission,
         allowedDpcTypes ?: this.allowedDpcTypes,
+        featureFlag ?: this.featureFlag,
+        applyOnFullUsersOnly ?: this.applyOnFullUsersOnly,
         resolutionMechanism ?: this.resolutionMechanism,
         allowedValues ?: this.allowedValues,
+        /*defaultValue= */ 0,
     )
 
 object StringPolicy {
     val name = "theStringPolicy"
-    val key = PolicyIdentifier<String>(name)
+    val key = SimplePolicyIdentifier.createForTesting<String>(name)
     val metadata =
         StringPolicyMetadata(
             key,
@@ -113,9 +123,13 @@ object StringPolicy {
             /*requiredPermission=*/ "testPermission",
             /*requiredCrossUserPermission=*/ "testCrossUserPermission",
             /*allowedDpcTypes=*/ setOf(),
+            /*featureFlag=*/ null,
+            /*applyOnFullUsersOnly=*/ false,
             /*resolutionMechanism=*/ ResolutionMechanismMetadata.MostRestrictive<String>(),
             /*emptyStringAllowed=*/ false,
             /*unprintableCharactersAllowed=*/ false,
+            /*pureWhitespaceAllowed=*/ false,
+            /*unstrippedStringAllowed=*/ false,
             /*maxLength=*/ Integer.MAX_VALUE,
         )
     val anyTransportValue: PolicyValueTransport = PolicyValueTransport.stringField("a string value")
@@ -136,9 +150,12 @@ fun StringPolicyMetadata.copy(
     requiredPermission: String? = null,
     requiredCrossUserPermission: String? = null,
     allowedDpcTypes: Set<Int>? = null,
+    featureFlag: String? = null,
     emptyStringAllowed: Boolean? = null,
     unprintableCharactersAllowed: Boolean? = null,
+    pureWhitespaceAllowed: Boolean? = null,
     maxLength: Int? = null,
+    unstrippedStringAllowed: Boolean? = null,
 ) =
     StringPolicyMetadata(
         id ?: this.id,
@@ -147,31 +164,43 @@ fun StringPolicyMetadata.copy(
         requiredPermission ?: this.requiredPermission,
         requiredCrossUserPermission ?: this.requiredCrossUserPermission,
         allowedDpcTypes ?: this.allowedDpcTypes,
+        featureFlag ?: this.featureFlag,
+        /*applyOnFullUsersOnly=*/ false,
         this.resolutionMechanism,
         emptyStringAllowed ?: this.isEmptyStringAllowed,
         unprintableCharactersAllowed ?: this.isUnprintableCharactersAllowed,
+        pureWhitespaceAllowed ?: this.isPureWhitespaceAllowed,
+        unstrippedStringAllowed ?: this.isUnstrippedStringAllowed,
         maxLength ?: this.maxLength,
     )
 
 object ListOfStringPolicy {
     val name = "theStringListPolicy"
-    val id = PolicyIdentifier<List<String>>(name)
+    val id = SimplePolicyIdentifier.createForTesting<List<String>>(name)
     val metadata =
         ListPolicyMetadata(
             /* id= */ id,
             /* elementMetadata= */ StringPolicyMetadata(
-                /* id= */ PolicyIdentifier<String>(name + "#elements"),
+                /* id= */ SimplePolicyIdentifier.createForTesting<String>(name + "#elements"),
                 /* allowedScopes= */ setOf(POLICY_SCOPE_USER, POLICY_SCOPE_DEVICE),
                 /* affectedResource= */ RESOURCE_PER_USER,
                 /*requiredPermission=*/ "testPermission",
                 /*requiredCrossUserPermission=*/ "testCrossUserPermission",
                 /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
+                /* resolutionMechanism= */ null,
                 /* emptyStringAllowed= */ false,
                 /* unprintableCharactersAllowed= */ false,
+                /* pureWhitespaceAllowed= */ false,
+                /* unstrippedStringAllowed= */ false,
                 /* maxLength= */ Integer.MAX_VALUE,
             ),
+            /* applyOnFullUsersOnly= */ false,
             /* resolutionMechanism= */ null,
             /* emptyListAllowed= */ false,
+            /* maxListLength= */ 10000,
+            /* featureFlag= */ null,
         )
     val anyTransportValue: PolicyValueTransport =
         PolicyValueTransport.listOfStringField(listOf("anyValue"))
@@ -192,38 +221,52 @@ fun ListPolicyMetadata<String>.copy(
     requiredPermission: String? = null,
     requiredCrossUserPermission: String? = null,
     allowedDpcTypes: Set<Int>? = null,
+    featureFlag: String? = null,
     emptyStringAllowed: Boolean? = null,
     unprintableCharactersAllowed: Boolean? = null,
-    maxLength: Int? = null,
+    pureWhitespaceAllowed: Boolean? = null,
+    maxStringLength: Int? = null,
+    unstrippedStringAllowed: Boolean? = null,
     emptyListAllowed: Boolean? = null,
+    maxListLength: Int? = null,
     resolutionMechanism: ResolutionMechanismMetadata<List<String>>? = null,
 ) =
     ListPolicyMetadata(
         /* id= */ id ?: this.id,
         /* elementMetadata= */ StringPolicyMetadata(
-            /* id= */ id?.run { PolicyIdentifier<String>("$id#elements") }
-                ?: PolicyIdentifier<String>("${this.id.id}#elements"),
+            /* id= */ id?.run { SimplePolicyIdentifier.createForTesting<String>("$id#elements") }
+                ?: SimplePolicyIdentifier.createForTesting<String>("${this.id.id}#elements"),
             /* allowedScopes= */ allowedScopes ?: this.elementMetadata.allowedScopes,
             /* affectedResource= */ affectedResource ?: this.elementMetadata.affectedResource,
             /* requiredPermission= */ requiredPermission ?: this.elementMetadata.requiredPermission,
             /* requiredCrossUserPermission= */ requiredCrossUserPermission
                 ?: this.elementMetadata.requiredCrossUserPermission,
             /* allowedDpcTypes= */ allowedDpcTypes ?: this.elementMetadata.allowedDpcTypes,
+            /* featureFlag= */ featureFlag ?: this.elementMetadata.featureFlag,
+            /* applyOnFullUsersOnly= */ false,
+            /* resolutionMechanism= */ null,
             /* emptyStringAllowed= */ emptyStringAllowed
                 ?: (this.elementMetadata as StringPolicyMetadata).isEmptyStringAllowed,
             /* unprintableCharactersAllowed= */ unprintableCharactersAllowed
                 ?: (this.elementMetadata as StringPolicyMetadata).isUnprintableCharactersAllowed,
-            /* maxLength= */ maxLength
+            /* pureWhitespaceAllowed= */ pureWhitespaceAllowed
+                ?: (this.elementMetadata as StringPolicyMetadata).isPureWhitespaceAllowed,
+            /* unstrippedStringAllowed= */ unstrippedStringAllowed
+                ?: (this.elementMetadata as StringPolicyMetadata).isUnstrippedStringAllowed,
+            /* maxLength= */ maxStringLength
                 ?: (this.elementMetadata as StringPolicyMetadata).maxLength,
         ),
+        /* applyOnFullUsersOnly= */ false,
         /* resolutionMechanism= */ resolutionMechanism ?: this.resolutionMechanism,
         /* emptyListAllowed= */ emptyListAllowed ?: this.isEmptyListAllowed,
+        /* maxListLength= */ maxListLength ?: this.maxListLength,
+        /* featureFlag= */ featureFlag ?: this.featureFlag,
     )
 
 // A sample int policy that can be used in the tests.
 object IntegerPolicy {
     val name = "integerPolicy"
-    val key = PolicyIdentifier<Int>(name)
+    val key = SimplePolicyIdentifier.createForTesting<Int>(name)
     const val MIN = -100
     const val MAX = 100
 
@@ -235,6 +278,8 @@ object IntegerPolicy {
             /*requiredPermission=*/ "testPermission",
             /*requiredCrossUserPermission=*/ "testCrossUserPermission",
             /*allowedDpcTypes=*/ setOf(),
+            /*featureFlag=*/ null,
+            /*applyOnFullUsersOnly=*/ false,
             /*resolutionMechanism=*/ null,
             MIN,
             MAX,
@@ -249,7 +294,11 @@ object IntegerPolicy {
         )
 }
 
-fun IntegerPolicyMetadata.copy(minValue: Int? = null, maxValue: Int? = null) =
+fun IntegerPolicyMetadata.copy(
+    featureFlag: String? = null,
+    minValue: Int? = null,
+    maxValue: Int? = null,
+) =
     IntegerPolicyMetadata(
         this.id,
         this.allowedScopes,
@@ -257,6 +306,8 @@ fun IntegerPolicyMetadata.copy(minValue: Int? = null, maxValue: Int? = null) =
         this.requiredPermission,
         this.requiredCrossUserPermission,
         this.allowedDpcTypes,
+        featureFlag ?: this.featureFlag,
+        /*applyOnFullUsersOnly=*/ false,
         this.resolutionMechanism,
         minValue ?: this.minValue,
         maxValue ?: this.maxValue,
@@ -265,7 +316,7 @@ fun IntegerPolicyMetadata.copy(minValue: Int? = null, maxValue: Int? = null) =
 // A sample long policy that can be used in the tests.
 object LongPolicy {
     val name = "theLongPolicy"
-    val key = PolicyIdentifier<Long>(name)
+    val key = SimplePolicyIdentifier.createForTesting<Long>(name)
     val metadata =
         LongPolicyMetadata(
             key,
@@ -274,6 +325,8 @@ object LongPolicy {
             /*requiredPermission=*/ "testPermission",
             /*requiredCrossUserPermission=*/ "testCrossUserPermission",
             /*allowedDpcTypes=*/ setOf(),
+            /*featureFlag=*/ null,
+            /*applyOnFullUsersOnly=*/ false,
             /*resolutionMechanism=*/ null,
             /*minValue=*/ 10L,
             /*maxValue=*/ 20L,
@@ -289,7 +342,11 @@ object LongPolicy {
         )
 }
 
-fun LongPolicyMetadata.copy(minValue: Long? = null, maxValue: Long? = null) =
+fun LongPolicyMetadata.copy(
+    featureFlag: String? = null,
+    minValue: Long? = null,
+    maxValue: Long? = null,
+) =
     LongPolicyMetadata(
         this.id,
         this.allowedScopes,
@@ -297,6 +354,8 @@ fun LongPolicyMetadata.copy(minValue: Long? = null, maxValue: Long? = null) =
         this.requiredPermission,
         this.requiredCrossUserPermission,
         this.allowedDpcTypes,
+        featureFlag ?: this.featureFlag,
+        /*applyOnFullUsersOnly=*/ false,
         this.resolutionMechanism,
         minValue ?: this.minValue,
         maxValue ?: this.maxValue,
@@ -304,7 +363,7 @@ fun LongPolicyMetadata.copy(minValue: Long? = null, maxValue: Long? = null) =
 
 object PackagePolicy {
     val name = "thePackagePolicy"
-    val key = PolicyIdentifier<PackageIdentifier>(name)
+    val key = SimplePolicyIdentifier.createForTesting<PackageIdentifier>(name)
     val metadata =
         PackagePolicyMetadata(
             key,
@@ -313,6 +372,9 @@ object PackagePolicy {
             /*requiredPermission=*/ "testPermission",
             /*requiredCrossUserPermission=*/ "testCrossUserPermission",
             /*allowedDpcTypes=*/ setOf(),
+            /*featureFlag=*/ null,
+            /*applyOnFullUsersOnly=*/ false,
+            /*resolutionMechanism=*/ null,
         )
     val anyTransportValue: PolicyValueTransport =
         PolicyValueTransport.packageField(PackageIdentifier("com.example.app").createTransport())
@@ -325,3 +387,78 @@ object PackagePolicy {
             PackagePolicySerializer(),
         )
 }
+
+object ListOfPackagePolicy {
+    val name = "thePackageListPolicy"
+    val key = SimplePolicyIdentifier.createForTesting<List<PackageIdentifier>>(name)
+    val metadata =
+        ListPolicyMetadata(
+            /* id= */ key,
+            /* elementMetadata= */ PackagePolicyMetadata(
+                /* id= */ SimplePolicyIdentifier.createForTesting<PackageIdentifier>(
+                    name + "#elements"
+                ),
+                /* allowedScopes= */ setOf(POLICY_SCOPE_USER, POLICY_SCOPE_DEVICE),
+                /* affectedResource= */ RESOURCE_PER_USER,
+                /*requiredPermission=*/ "testPermission",
+                /*requiredCrossUserPermission=*/ "testCrossUserPermission",
+                /* allowedDpcTypes= */ setOf(),
+                /* featureFlag= */ null,
+                /* applyOnFullUsersOnly= */ false,
+                /* resolutionMechanism= */ null,
+            ),
+            /* applyOnFullUsersOnly= */ false,
+            /* resolutionMechanism= */ null,
+            /* emptyListAllowed= */ false,
+            /* maxListLength= */ 10000,
+            /* featureFlag= */ null,
+        )
+    val anyTransportValue: PolicyValueTransport =
+        PolicyValueTransport.listOfPackageField(
+            listOf(PackageIdentifier("com.example.app").createTransport())
+        )
+    val definition =
+        PolicyDefinition<Set<String>>(
+            NoArgsPolicyKey(name),
+            MostRecent(),
+            PolicyEnforcerCallbacks::noOp,
+            PackageSetPolicySerializer(),
+        )
+}
+
+fun ListPolicyMetadata<PackageIdentifier>.copy(
+    id: PolicyIdentifier<List<PackageIdentifier>>? = null,
+    allowedScopes: Set<Int>? = null,
+    affectedResource: Int? = null,
+    requiredPermission: String? = null,
+    requiredCrossUserPermission: String? = null,
+    allowedDpcTypes: Set<Int>? = null,
+    featureFlag: String? = null,
+    emptyListAllowed: Boolean? = null,
+    maxListLength: Int? = null,
+) =
+    ListPolicyMetadata(
+        /* id= */ id ?: this.id,
+        /* elementMetadata= */ PackagePolicyMetadata(
+            /* id= */ id?.run {
+                SimplePolicyIdentifier.createForTesting<PackageIdentifier>("$id#elements")
+            }
+                ?: SimplePolicyIdentifier.createForTesting<PackageIdentifier>(
+                    "${this.id.id}#elements"
+                ),
+            /* allowedScopes= */ allowedScopes ?: this.elementMetadata.allowedScopes,
+            /* affectedResource= */ affectedResource ?: this.elementMetadata.affectedResource,
+            /* requiredPermission= */ requiredPermission ?: this.elementMetadata.requiredPermission,
+            /* requiredCrossUserPermission= */ requiredCrossUserPermission
+                ?: this.elementMetadata.requiredCrossUserPermission,
+            /* allowedDpcTypes= */ allowedDpcTypes ?: this.elementMetadata.allowedDpcTypes,
+            /* featureFlag= */ featureFlag ?: this.elementMetadata.featureFlag,
+            /* applyOnFullUsersOnly= */ false,
+            /* resolutionMechanism= */ null,
+        ),
+        /* applyOnFullUsersOnly= */ false,
+        /* resolutionMechanism= */ null,
+        /* emptyListAllowed= */ emptyListAllowed ?: this.isEmptyListAllowed,
+        /* maxListLength= */ maxListLength ?: this.maxListLength,
+        /* featureFlag= */ featureFlag ?: this.featureFlag,
+    )

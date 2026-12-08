@@ -24,8 +24,8 @@ import static android.Manifest.permission.SET_UNRESTRICTED_GESTURE_EXCLUSION;
 import static android.Manifest.permission.SET_UNRESTRICTED_KEEP_CLEAR_AREAS;
 import static android.Manifest.permission.START_TASKS_FROM_RECENTS;
 import static android.Manifest.permission.STATUS_BAR_SERVICE;
-import static android.Manifest.permission.SYSTEM_APPLICATION_OVERLAY;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.content.ClipDescription.EXTRA_ACTIVITY_OPTIONS;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_ACTIVITY;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_SHORTCUT;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_TASK;
@@ -45,6 +45,7 @@ import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
 import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.content.AttributionSource;
 import android.content.ClipData;
@@ -65,8 +66,10 @@ import android.os.Trace;
 import android.os.UserHandle;
 import android.permission.PermissionManager;
 import android.text.TextUtils;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Slog;
+import android.view.AddWindowResult;
 import android.view.IWindow;
 import android.view.IWindowId;
 import android.view.IWindowSession;
@@ -83,6 +86,9 @@ import android.view.WindowRelayoutResult;
 import android.view.inputmethod.ImeTracker;
 import android.window.InputTransferToken;
 import android.window.OnBackInvokedCallbackInfo;
+import android.window.sharedsurface.ISharedAnimationProvider;
+import android.window.sharedsurface.SharedAnimationFilter;
+import android.window.sharedsurface.SharedAnimationParams;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.logging.MetricsLoggerWrapper;
@@ -110,6 +116,8 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     final WindowProcessController mProcess;
     private final String mStringName;
     private final ArrayList<WindowState> mAddedWindows = new ArrayList<>();
+    private final ArrayList<IBinder> mGestureMonitorInputTokens = new ArrayList<>();
+
     /** Set of visible alert/app-overlay windows connected to this session. */
     private final ArraySet<WindowState> mAlertWindows = new ArraySet<>();
     private final DragDropController mDragDropController;
@@ -128,6 +136,8 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     protected String mPackageName;
     private String mRelayoutTag;
     final boolean mSetsUnrestrictedKeepClearAreas;
+    private final ArrayMap<IBinder, ISharedAnimationProvider> mSharedAnimationProviders =
+            new ArrayMap<>();
 
     public Session(WindowManagerService service, IWindowSessionCallback callback) {
         this(service, callback, Binder.getCallingPid(), Binder.getCallingUid());
@@ -198,27 +208,20 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
         if (mCanCreateSystemApplicationOverlay) {
             return true;
         }
-        if (com.android.window.flags.Flags.virtualDisplayCanCreateSystemApplicationOverlay()
-                && windowState.isOnVirtualDisplay()) {
+        if (windowState.isOnVirtualDisplay()) {
             return windowState.getDisplayContent().getDisplayInfo().ownerUid == mUid;
         }
         return false;
     }
 
     void updateCanCreateSystemApplicationOverlay(PermissionManager permissionManager) {
-        if (com.android.media.projection.flags.Flags.recordingOverlay()) {
-            mCanCreateSystemApplicationOverlay = permissionManager.checkPermissionForPreflight(
-                    Manifest.permission.SYSTEM_APPLICATION_OVERLAY,
-                    new AttributionSource(mUid, mPackageName, null))
-                    == PermissionManager.PERMISSION_GRANTED;
+        mCanCreateSystemApplicationOverlay = permissionManager.checkPermissionForPreflight(
+                Manifest.permission.SYSTEM_APPLICATION_OVERLAY,
+                new AttributionSource(mUid, mPackageName, null))
+                == PermissionManager.PERMISSION_GRANTED;
 
-            for (int i = 0; i < mAddedWindows.size(); i++) {
-                mAddedWindows.get(i).updateTrustedOverlay();
-            }
-        } else {
-            mCanCreateSystemApplicationOverlay = mService.mContext.checkCallingOrSelfPermission(
-                    SYSTEM_APPLICATION_OVERLAY)
-                    == PERMISSION_GRANTED;
+        for (int i = 0; i < mAddedWindows.size(); i++) {
+            mAddedWindows.get(i).updateTrustedOverlay();
         }
     }
 
@@ -229,7 +232,7 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
             return super.onTransact(code, data, reply, flags);
         } catch (RuntimeException e) {
             // Log all 'real' exceptions thrown to the caller
-            if (!(e instanceof SecurityException)) {
+            if (!(e instanceof SecurityException || e instanceof IllegalArgumentException)) {
                 Slog.wtf(TAG_WM, "Window Session Crash", e);
             }
             throw e;
@@ -254,6 +257,13 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
                     }
                     w.removeIfPossible();
                 }
+                for (int i = mGestureMonitorInputTokens.size() - 1; i >= 0; i--) {
+                    mService.removeGestureMonitorInputChannel(mGestureMonitorInputTokens.get(i));
+                }
+                mGestureMonitorInputTokens.clear();
+                for (int i = mSharedAnimationProviders.size() - 1; i >= 0; i--) {
+                    removeSharedAnimationProvider(mSharedAnimationProviders.valueAt(i));
+                }
             } finally {
                 killSessionLocked();
             }
@@ -261,19 +271,17 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     }
 
     @Override
-    public int addToDisplay(IWindow window, WindowManager.LayoutParams attrs,
-            int viewVisibility, int displayId, @InsetsType int requestedVisibleTypes,
-            InputChannel outInputChannel, WindowRelayoutResult result) {
+    public AddWindowResult addToDisplay(IWindow window, WindowManager.LayoutParams attrs,
+            int viewVisibility, int displayId, @InsetsType int requestedVisibleTypes) {
         return mService.addWindow(this, window, attrs, viewVisibility, displayId,
-                UserHandle.getUserId(mUid), requestedVisibleTypes, outInputChannel, result);
+                UserHandle.getUserId(mUid), requestedVisibleTypes);
     }
 
     @Override
-    public int addToDisplayAsUser(IWindow window, WindowManager.LayoutParams attrs,
-            int viewVisibility, int displayId, int userId, @InsetsType int requestedVisibleTypes,
-            InputChannel outInputChannel, WindowRelayoutResult result) {
+    public AddWindowResult addToDisplayAsUser(IWindow window, WindowManager.LayoutParams attrs,
+            int viewVisibility, int displayId, int userId, @InsetsType int requestedVisibleTypes) {
         return mService.addWindow(this, window, attrs, viewVisibility, displayId, userId,
-                requestedVisibleTypes, outInputChannel, result);
+                requestedVisibleTypes);
     }
 
     @Override
@@ -287,39 +295,23 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     }
 
     @Override
-    public int relayout(IWindow window, WindowManager.LayoutParams attrs,
+    public int relayout(@NonNull IWindow window, @Nullable WindowManager.LayoutParams attrs,
             int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int syncSeqId, WindowRelayoutResult outRelayoutResult, SurfaceControl outSurface) {
+            int syncSeqId, @Nullable SurfaceControl surface,
+            @Nullable WindowRelayoutResult outRelayoutResult) {
         Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, mRelayoutTag);
         int res = mService.relayoutWindow(this, window, attrs, requestedWidth,
-                requestedHeight, viewFlags, flags, seq, syncSeqId, outRelayoutResult, outSurface);
+                requestedHeight, viewFlags, flags, seq, syncSeqId, outRelayoutResult, surface);
         Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
         return res;
     }
 
     @Override
-    public int relayout2(@NonNull IWindow window, @Nullable WindowManager.LayoutParams attrs,
-            int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int syncSeqId, @Nullable SurfaceControl surface,
-            @Nullable WindowRelayoutResult outRelayoutResult) {
-        return relayout(window, attrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
-                syncSeqId, outRelayoutResult, surface);
-    }
-
-    @Override
-    public void relayoutAsync(IWindow window, WindowManager.LayoutParams attrs,
-            int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int lastSyncSeqId) {
-        relayout(window, attrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
-                lastSyncSeqId, null /* outRelayoutResult */, null /* outSurface */);
-    }
-
-    @Override
-    public void relayoutAsync2(@NonNull IWindow window, @Nullable WindowManager.LayoutParams attrs,
+    public void relayoutAsync(@NonNull IWindow window, @Nullable WindowManager.LayoutParams attrs,
             int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
             int lastSyncSeqId, @Nullable SurfaceControl surface) {
         relayout(window, attrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
-                lastSyncSeqId, null /* outRelayoutResult */, surface);
+                lastSyncSeqId, surface, null /* outRelayoutResult */);
     }
 
     @Override
@@ -340,6 +332,11 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     }
 
     @Override
+    public boolean prepareFrame(IWindow window, int seqId) {
+        return mService.prepareFrame(this, window, seqId);
+    }
+
+    @Override
     public void finishDrawing(IWindow window,
             @Nullable SurfaceControl.Transaction postDrawTransaction, int seqId) {
         if (DEBUG) Slog.v(TAG_WM, "IWindow finishDrawing called for " + window);
@@ -354,13 +351,13 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
 
     @Override
     public IBinder performDrag(IWindow window, int flags, SurfaceControl surface, int touchSource,
-            int touchDeviceId, int touchPointerId, float touchX, float touchY, float thumbCenterX,
-            float thumbCenterY, ClipData data) {
+            int touchDeviceId, int touchPointerId, int metaState, float touchX, float touchY,
+            float thumbCenterX, float thumbCenterY, ClipData data) {
         final int callingUid = Binder.getCallingUid();
         final int callingPid = Binder.getCallingPid();
         // Validate and resolve ClipDescription data before clearing the calling identity
         validateAndResolveDragMimeTypeExtras(data, callingUid, callingPid, mPackageName);
-        validateDragFlags(flags, callingUid);
+        flags = validateAndSanitizeDragFlags(data, flags, callingUid);
         final long ident = Binder.clearCallingIdentity();
         try {
             // TODO(b/491220041): Block Drag-n-Drop for visible background users. Re-enable once
@@ -377,8 +374,8 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
             }
 
             return mDragDropController.performDrag(mPid, mUid, window, flags, surface, touchSource,
-                    touchDeviceId, touchPointerId, touchX, touchY, thumbCenterX, thumbCenterY,
-                    data);
+                    touchDeviceId, touchPointerId, metaState, touchX, touchY, thumbCenterX,
+                    thumbCenterY, data);
         } finally {
             Binder.restoreCallingIdentity(ident);
         }
@@ -396,10 +393,12 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
     }
 
     /**
-     * Validates the given drag flags.
+     * Validates & sanitizes the given drag flags given the requested drag data & caller.
+     *
+     * @return The sanitized drag flags.
      */
     @VisibleForTesting
-    void validateDragFlags(int flags, int callingUid) {
+    int validateAndSanitizeDragFlags(ClipData data, int flags, int callingUid) {
         if ((flags & View.DRAG_FLAG_DISABLE_DEFAULT_POINTER_ICON) != 0
                 || (flags & View.DRAG_FLAG_REQUEST_SURFACE_FOR_RETURN_ANIMATION) != 0) {
             if (!mCanStartTasksFromRecents) {
@@ -411,6 +410,11 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
                 throw new SecurityException("Caller is not the assistant");
             }
         }
+        if (data == null || data.getDescription() == null) {
+            Slog.w(TAG_WM, "Drag started with null data/description, defaulting to a local drag");
+            flags &= ~View.DRAG_FLAG_GLOBAL;
+        }
+        return flags;
     }
 
     /**
@@ -447,24 +451,38 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
         }
 
         if (hasActivity) {
-            long origId = Binder.clearCallingIdentity();
+            final long origId = Binder.clearCallingIdentity();
             try {
                 // Resolve the activity info for each intent
                 for (int i = 0; i < data.getItemCount(); i++) {
                     final ClipData.Item item = data.getItemAt(i);
                     final Intent intent = item.getIntent();
                     final PendingIntent pi = intent.getParcelableExtra(
-                            ClipDescription.EXTRA_PENDING_INTENT);
-                    final UserHandle user = intent.getParcelableExtra(Intent.EXTRA_USER);
+                            ClipDescription.EXTRA_PENDING_INTENT, PendingIntent.class);
+                    final UserHandle user =
+                            intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class);
                     if (pi == null || user == null) {
                         throw new IllegalArgumentException("Clip data must include the pending "
                                 + "intent to launch and its associated user to launch for.");
                     }
+
+                    // Validate the launch user (downstream can handle if it's CURRENT)
+                    ActivityManager.handleIncomingUser(callingPid, callingUid, user.getIdentifier(),
+                            false /* allowAll */, true /* requireFull */, "validateDrag",
+                            callingPackage);
+
                     final Intent launchIntent = mService.mAmInternal.getIntentForIntentSender(
                             pi.getIntentSender().getTarget());
                     final ActivityInfo info = mService.mAtmService.resolveActivityInfoForIntent(
                             launchIntent, null /* resolvedType */, user.getIdentifier(),
                             callingUid, callingPid);
+                    if (intent.hasExtra(EXTRA_ACTIVITY_OPTIONS)) {
+                        // Validate the app-provided options before we pass them downstream
+                        final Bundle rawOpts = intent.getBundleExtra(EXTRA_ACTIVITY_OPTIONS);
+                        SafeActivityOptions.fromBundle(rawOpts, callingPid, callingUid)
+                                .getOptions(launchIntent, info, null,
+                                        mService.mAtmService.mTaskSupervisor);
+                    }
                     item.setActivityInfo(info);
                 }
             } finally {
@@ -481,7 +499,8 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
                 final Intent intent = item.getIntent();
                 final String shortcutId = intent.getStringExtra(EXTRA_SHORTCUT_ID);
                 final String packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME);
-                final UserHandle user = intent.getParcelableExtra(Intent.EXTRA_USER);
+                final UserHandle user =
+                        intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class);
                 if (TextUtils.isEmpty(shortcutId)
                         || TextUtils.isEmpty(packageName)
                         || user == null) {
@@ -776,6 +795,106 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
         }
     }
 
+    @Override
+    public void addSharedAnimationProvider(IWindow window, ISharedAnimationProvider provider,
+            SharedAnimationParams animationParams,
+            List<SharedAnimationFilter> filters) {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return;
+        }
+        synchronized (mService.mGlobalLock) {
+            if (isClientDead()) {
+                Slog.e(TAG_WM, "addSharedAnimationProvider(): Client dead for package:"
+                        + mPackageName);
+                return;
+            }
+            final WindowState windowState = mService.windowForClient(this, window);
+            if (windowState == null) {
+                Slog.i(TAG_WM, "addSharedAnimationProvider(): No window state for package:"
+                        + mPackageName);
+            } else {
+                if (windowState.mActivityRecord == null) {
+                    // Non-Task Window (Task -> Window) has to restricted to System Windows
+                    if (!mCanAddInternalSystemWindow) {
+                        throw new SecurityException("Registering a non-task "
+                                + "SharedAnimationProvider requires INTERNAL_SYSTEM_WINDOW "
+                                + "permission");
+                    }
+                    // TODO (b/475737659) Remove permission check for Activity when public API.
+                } else if (!mCanStartTasksFromRecents) {
+                    throw new SecurityException("Registering a task SharedAnimationProvider "
+                            + "requires START_TASKS_FROM_RECENTS permission");
+                }
+                mSharedAnimationProviders.put(provider.asBinder(), provider);
+                mService.mSharedSurfaceAnimationManager.addSharedAnimationProvider(provider,
+                        windowState, animationParams, filters);
+            }
+        }
+    }
+
+    @Override
+    public void removeSharedAnimationProvider(ISharedAnimationProvider provider) {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return;
+        }
+        // TODO (b/475737659) Remove permission check when public API.
+        if (!mCanStartTasksFromRecents && !mCanAddInternalSystemWindow) {
+            throw new SecurityException("Removing a SharedAnimationProvider "
+                    + "requires START_TASKS_FROM_RECENTS or INTERNAL_SYSTEM_WINDOW permission");
+        }
+
+        synchronized (mService.mGlobalLock) {
+            final ISharedAnimationProvider iProvider = mSharedAnimationProviders.remove(
+                    provider.asBinder());
+            if (iProvider == null) {
+                return;
+            }
+            mService.mSharedSurfaceAnimationManager.removeAnimationProvider(provider);
+        }
+    }
+
+    void onSharedAnimationProviderBinderDiedLocked(IBinder token) {
+        mSharedAnimationProviders.remove(token);
+    }
+
+    @Override
+    public void updateSharedAnimationFilters(ISharedAnimationProvider provider,
+            List<SharedAnimationFilter> filters) {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return;
+        }
+        // TODO (b/475737659) Remove permission check when public API.
+        if (!mCanStartTasksFromRecents && !mCanAddInternalSystemWindow) {
+            throw new SecurityException("Updating SharedAnimationFilter "
+                    + "requires START_TASKS_FROM_RECENTS or INTERNAL_SYSTEM_WINDOW permission");
+        }
+        synchronized (mService.mGlobalLock) {
+            if (!mSharedAnimationProviders.containsKey(provider.asBinder())) {
+                return;
+            }
+            mService.mSharedSurfaceAnimationManager.updateAnimationFilters(provider, filters);
+        }
+    }
+
+    @Override
+    public void updateSharedAnimationParams(ISharedAnimationProvider provider,
+            SharedAnimationParams params) {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return;
+        }
+        // TODO (b/475737659) Remove permission check when public API.
+        if (!mCanStartTasksFromRecents && !mCanAddInternalSystemWindow) {
+            throw new SecurityException("Updating SharedAnimationParams "
+                    + "requires START_TASKS_FROM_RECENTS or INTERNAL_SYSTEM_WINDOW permission");
+        }
+        synchronized (mService.mGlobalLock) {
+            if (!mSharedAnimationProviders.containsKey(provider.asBinder())) {
+                return;
+            }
+            mService.mSharedSurfaceAnimationManager.updateAnimationParams(provider, params);
+        }
+    }
+
     void onWindowAdded(WindowState w) {
         if (mPackageName == null) {
             mPackageName = mProcess.mInfo.packageName;
@@ -937,7 +1056,49 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
         final long identity = Binder.clearCallingIdentity();
         try {
             sanitizeInputChannelParams(params);
-            return mService.grantInputChannel(this, mUid, mPid, params);
+            final String pkgName = mProcess.mInfo.packageName;
+            return mService.grantInputChannel(this, mUid, mPid, pkgName, params);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    @NonNull
+    @Override
+    public InputChannel prepareSurfaceForGestureMonitoring(
+            @NonNull SurfaceControl sc, @NonNull String name, int displayId) {
+        prepareSurfaceForGestureMonitoring_enforcePermission();
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            final InputChannel channel =
+                    mService.prepareSurfaceForGestureMonitoringUnchecked(sc, name, displayId);
+            synchronized (mService.mGlobalLock) {
+                if (isClientDead()) {
+                    mService.removeGestureMonitorInputChannel(channel.getToken());
+                    channel.dispose();
+                    throw new IllegalStateException(
+                            "Client is dead; cannot prepare surface for gesture monitoring");
+                }
+                mGestureMonitorInputTokens.add(channel.getToken());
+            }
+            return channel;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    @Override
+    public void removeGestureMonitorInputChannel(@NonNull IBinder inputToken) {
+        removeGestureMonitorInputChannel_enforcePermission();
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            synchronized (mService.mGlobalLock) {
+                if (mGestureMonitorInputTokens.remove(inputToken)) {
+                    mService.removeGestureMonitorInputChannel(inputToken);
+                }
+            }
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -954,7 +1115,20 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
         }
     }
 
-    private void sanitizeInputChannelParams(@NonNull WindowInputChannelParams params) {
+    @VisibleForTesting
+    void sanitizeInputChannelParams(@NonNull WindowInputChannelParams params) {
+        if (params.attachedToToken != null) {
+            if (!mCanStartTasksFromRecents) {
+                throw new SecurityException(
+                        "Container association requires START_TASKS_FROM_RECENTS");
+            } else if (WindowContainer.fromBinder(params.attachedToToken.asBinder()) == null) {
+                throw new SecurityException("Container for association not found");
+            }
+            if (params.windowToken != null) {
+                params.attachedToToken = null;
+                Slog.w(TAG_WM, "Container association ignored for window token");
+            }
+        }
         if (!mCanAddInternalSystemWindow) {
             params.privateFlags = 0;
         }
@@ -1043,7 +1217,7 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
             // TODO(b/353463205) check if we can use mService.getDefaultDisplayContentLocked()
             //  instead of window
             final WindowState win = mService.windowForClient(this, window);
-            if (win != null) {
+            if (win != null && win == win.getDisplayContent().getImeWindow()) {
                 final InsetsStateController insetsStateController =
                         win.getDisplayContent().getInsetsStateController();
                 ProtoLog.d(WM_DEBUG_IME, "notifyImeWindowVisibilityChangedFromClient: %s",
@@ -1053,6 +1227,9 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
                 insetsStateController.getImeSourceProvider().receiveImeStatsToken(visible,
                         statsToken);
             } else {
+                Slog.i(TAG_WM,
+                        "notifyImeWindowVisibilityChangedFromClient(): Not a valid IME window:"
+                                + win);
                 ImeTracker.forLogging().onFailed(statsToken,
                         ImeTracker.PHASE_SERVER_NOTIFY_IME_VISIBILITY_CHANGED_FROM_CLIENT);
             }

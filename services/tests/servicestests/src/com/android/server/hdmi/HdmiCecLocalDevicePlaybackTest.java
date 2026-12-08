@@ -47,7 +47,6 @@ import android.os.RemoteException;
 import android.os.test.TestLooper;
 import android.platform.test.annotations.Presubmit;
 import android.sysprop.HdmiProperties;
-import android.util.Log;
 import android.view.KeyEvent;
 
 import androidx.test.InstrumentationRegistry;
@@ -151,11 +150,6 @@ public class HdmiCecLocalDevicePlaybackTest {
                     @Override
                     protected void sendBroadcastAsUser(@RequiresPermission Intent intent) {
                         // do nothing
-                    }
-
-                    @Override
-                    protected boolean isHdmiControlEnhancedBehaviorFlagEnabled() {
-                        return true;
                     }
                 };
 
@@ -1069,6 +1063,100 @@ public class HdmiCecLocalDevicePlaybackTest {
 
         assertThat(mNativeWrapper.getResultMessages()).doesNotContain(standbyMessageToTv);
         assertThat(mNativeWrapper.getResultMessages()).doesNotContain(standbyMessageToAudioSystem);
+        assertThat(mNativeWrapper.getResultMessages()).doesNotContain(standbyMessageBroadcast);
+        assertThat(mNativeWrapper.getResultMessages()).contains(inactiveSource);
+    }
+
+    @Test
+    public void handleOnStandby_ScreenOff_ActiveSource_SendStandbyEnabled_PowerControlTv() {
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED);
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setStringValue(
+                HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE,
+                HdmiControlManager.POWER_CONTROL_MODE_TV);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+        mHdmiCecLocalDevicePlayback.onStandby(false, HdmiControlService.STANDBY_SCREEN_OFF);
+        mTestLooper.dispatchAll();
+
+        HdmiCecMessage standbyMessageToTv =
+                HdmiCecMessageBuilder.buildStandby(
+                        mHdmiCecLocalDevicePlayback.getDeviceInfo().getLogicalAddress(), ADDR_TV);
+        HdmiCecMessage inactiveSource = HdmiCecMessageBuilder.buildInactiveSource(
+                mPlaybackLogicalAddress, mPlaybackPhysicalAddress);
+
+        assertThat(mNativeWrapper.getResultMessages()).contains(standbyMessageToTv);
+        assertThat(mNativeWrapper.getResultMessages()).doesNotContain(inactiveSource);
+    }
+
+    @Test
+    public void handleOnStandby_ScreenOff_ActiveSource_SendStandbyEnabled_PowerControlBroadcast() {
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_ENABLED);
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setStringValue(
+                HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE,
+                HdmiControlManager.POWER_CONTROL_MODE_BROADCAST);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+        mHdmiCecLocalDevicePlayback.onStandby(false, HdmiControlService.STANDBY_SCREEN_OFF);
+        mTestLooper.dispatchAll();
+
+        HdmiCecMessage standbyMessageBroadcast =
+                HdmiCecMessageBuilder.buildStandby(
+                        mHdmiCecLocalDevicePlayback.getDeviceInfo().getLogicalAddress(),
+                        ADDR_BROADCAST);
+        HdmiCecMessage inactiveSource = HdmiCecMessageBuilder.buildInactiveSource(
+                mPlaybackLogicalAddress, mPlaybackPhysicalAddress);
+
+        assertThat(mNativeWrapper.getResultMessages()).contains(standbyMessageBroadcast);
+        assertThat(mNativeWrapper.getResultMessages()).doesNotContain(inactiveSource);
+    }
+
+    @Test
+    public void handleOnStandby_ScreenOff_ActiveSource_SendStandbyDisabled_PowerControlTv() {
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_DISABLED);
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setStringValue(
+                HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE,
+                HdmiControlManager.POWER_CONTROL_MODE_TV);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+        mHdmiCecLocalDevicePlayback.onStandby(false, HdmiControlService.STANDBY_SCREEN_OFF);
+        mTestLooper.dispatchAll();
+
+        HdmiCecMessage standbyMessageToTv =
+                HdmiCecMessageBuilder.buildStandby(
+                        mHdmiCecLocalDevicePlayback.getDeviceInfo().getLogicalAddress(), ADDR_TV);
+        HdmiCecMessage inactiveSource = HdmiCecMessageBuilder.buildInactiveSource(
+                mPlaybackLogicalAddress, mPlaybackPhysicalAddress);
+
+        assertThat(mNativeWrapper.getResultMessages()).doesNotContain(standbyMessageToTv);
+        assertThat(mNativeWrapper.getResultMessages()).contains(inactiveSource);
+    }
+
+    @Test
+    public void handleOnStandby_ScreenOff_ActiveSource_SendStandbyDisabled_PowerControlBroadcast() {
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_PLAYBACK_SEND_STANDBY_ON_SLEEP,
+                HdmiControlManager.PLAYBACK_SEND_STANDBY_ON_SLEEP_DISABLED);
+        mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setStringValue(
+                HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE,
+                HdmiControlManager.POWER_CONTROL_MODE_BROADCAST);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+        mHdmiCecLocalDevicePlayback.onStandby(false, HdmiControlService.STANDBY_SCREEN_OFF);
+        mTestLooper.dispatchAll();
+
+        HdmiCecMessage standbyMessageBroadcast =
+                HdmiCecMessageBuilder.buildStandby(
+                        mHdmiCecLocalDevicePlayback.getDeviceInfo().getLogicalAddress(),
+                        ADDR_BROADCAST);
+        HdmiCecMessage inactiveSource = HdmiCecMessageBuilder.buildInactiveSource(
+                mPlaybackLogicalAddress, mPlaybackPhysicalAddress);
+
         assertThat(mNativeWrapper.getResultMessages()).doesNotContain(standbyMessageBroadcast);
         assertThat(mNativeWrapper.getResultMessages()).contains(inactiveSource);
     }
@@ -2498,7 +2586,7 @@ public class HdmiCecLocalDevicePlaybackTest {
     }
 
     @Test
-    public void onActiveSourceLostToTv_requestActiveSourceNotAnswered_assertActiveSource() {
+    public void onActiveSourceLostToTv_requestActiveSourceNotAnswered_dontAssertActiveSource() {
         mHdmiCecLocalDevicePlayback.mService.getHdmiCecConfig().setStringValue(
                 HdmiControlManager.CEC_SETTING_NAME_POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST,
                 HdmiControlManager.POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST_STANDBY_NOW);
@@ -2533,14 +2621,11 @@ public class HdmiCecLocalDevicePlaybackTest {
         mTestLooper.moveTimeForward(TIMEOUT_MS);
         mTestLooper.dispatchAll();
 
-        // Pop-up is not shown, playback device asserts active source since TV doesn't answer the
-        // request.
+        // Pop-up is not shown, and playback device does NOT assert active source when TV doesn't
+        // answer the request.
         assertThat(mHdmiCecLocalDevicePlayback.isActiveSourceLostPopupLaunched()).isFalse();
-        assertThat(mNativeWrapper.getResultMessages().contains(activeSourceFromPlayback)).isTrue();
-        assertThat(mHdmiCecLocalDevicePlayback.getActiveSource().logicalAddress)
-                .isEqualTo(mPlaybackLogicalAddress);
-        assertThat(mHdmiCecLocalDevicePlayback.getActiveSource().physicalAddress)
-                .isEqualTo(mPlaybackPhysicalAddress);
+        assertThat(mNativeWrapper.getResultMessages().contains(activeSourceFromPlayback)).isFalse();
+        assertThat(mHdmiCecLocalDevicePlayback.getActiveSource().logicalAddress).isEqualTo(ADDR_TV);
     }
 
     @Test
@@ -3154,5 +3239,53 @@ public class HdmiCecLocalDevicePlaybackTest {
         mPowerManagerInternal.setIdleDuration(idleDuration);
         mTestLooper.moveTimeForward(STANDBY_AFTER_ACTIVE_SOURCE_LOST_DELAY_MS);
         mTestLooper.dispatchAll();
+    }
+
+    @Test
+    public void testWakeUpIfActiveSource_AvoidWakeup_Interactive_SkipWakeup() {
+        mHdmiControlService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE,
+                HdmiControlManager.SOURCE_AVOID_WAKEUP_IF_INTERACTIVE_ENABLED);
+        mPowerManager.setInteractive(true);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+
+        mWokenUp = false;
+        mHdmiCecLocalDevicePlayback.wakeUpIfActiveSource();
+        mTestLooper.dispatchAll();
+
+        assertThat(mWokenUp).isFalse();
+    }
+
+    @Test
+    public void testWakeUpIfActiveSource_AvoidWakeup_NonInteractive_Wakeup() {
+        mHdmiControlService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE,
+                HdmiControlManager.SOURCE_AVOID_WAKEUP_IF_INTERACTIVE_ENABLED);
+        mPowerManager.setInteractive(false);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+
+        mWokenUp = false;
+        mHdmiCecLocalDevicePlayback.wakeUpIfActiveSource();
+        mTestLooper.dispatchAll();
+
+        assertThat(mWokenUp).isTrue();
+    }
+
+    @Test
+    public void testWakeUpIfActiveSource_NormalWakeup_Interactive_Wakeup() {
+        mHdmiControlService.getHdmiCecConfig().setIntValue(
+                HdmiControlManager.CEC_SETTING_NAME_SOURCE_AVOID_WAKEUP_IF_INTERACTIVE,
+                HdmiControlManager.SOURCE_AVOID_WAKEUP_IF_INTERACTIVE_DISABLED);
+        mPowerManager.setInteractive(true);
+        mHdmiCecLocalDevicePlayback.setActiveSource(mPlaybackLogicalAddress,
+                mPlaybackPhysicalAddress, "HdmiCecLocalDevicePlaybackTest");
+
+        mWokenUp = false;
+        mHdmiCecLocalDevicePlayback.wakeUpIfActiveSource();
+        mTestLooper.dispatchAll();
+
+        assertThat(mWokenUp).isTrue();
     }
 }

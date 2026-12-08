@@ -16,9 +16,7 @@
 
 package com.android.server.am;
 
-import static com.android.aconfig_new_storage.Flags.enableAconfigStorageDaemon;
-import static com.android.aconfig_new_storage.Flags.enableAconfigdFromMainline;
-import static com.android.aconfig_new_storage.Flags.supportClearLocalOverridesImmediately;
+
 import static com.android.aconfig_new_storage.Flags.supportImmediateLocalOverrides;
 import static com.android.server.am.Flags.rolloutPixelFaceauth;
 
@@ -28,6 +26,7 @@ import android.aconfigd.Aconfigd.StorageRequestMessage;
 import android.aconfigd.Aconfigd.StorageRequestMessages;
 import android.aconfigd.Aconfigd.StorageReturnMessage;
 import android.aconfigd.Aconfigd.StorageReturnMessages;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.ContentResolver;
 import android.database.ContentObserver;
@@ -59,8 +58,8 @@ import java.util.HashSet;
 /**
  * Maps system settings to system properties.
  * <p>The properties are dynamically updated when settings change.
- * @hide
  */
+@Hide
 public class SettingsToPropertiesMapper {
 
     private static final String TAG = "SettingsToPropertiesMapper";
@@ -216,10 +215,7 @@ public class SettingsToPropertiesMapper {
             (DeviceConfig.Properties properties) -> {
 
               // send prop stage request to new storage
-              if (enableAconfigStorageDaemon()) {
-                  stageFlagsInNewStorage(properties);
-                  return;
-              }
+              stageFlagsInNewStorage(properties);
         });
 
         // add prop sync callback for flag local overrides
@@ -227,10 +223,7 @@ public class SettingsToPropertiesMapper {
             NAMESPACE_LOCAL_OVERRIDES,
             AsyncTask.THREAD_POOL_EXECUTOR,
             (DeviceConfig.Properties properties) -> {
-                if (enableAconfigStorageDaemon()) {
-                    setLocalOverridesInNewStorage(properties);
-                    return;
-                }
+                setLocalOverridesInNewStorage(properties);
         });
     }
 
@@ -249,14 +242,12 @@ public class SettingsToPropertiesMapper {
             }
         }
 
-        if (enableAconfigdFromMainline()) {
-            returns = sendAconfigdRequests("aconfigd_mainline", requests);
-            if (returns != null) {
-                try {
-                    parseAndLogAconfigdReturn(returns);
-                } catch (IOException ioe) {
-                    logErr("failed to parse aconfigd return", ioe);
-                }
+        returns = sendAconfigdRequests("aconfigd_mainline", requests);
+        if (returns != null) {
+            try {
+                parseAndLogAconfigdReturn(returns);
+            } catch (IOException ioe) {
+                logErr("failed to parse aconfigd return", ioe);
             }
         }
     }
@@ -432,11 +423,7 @@ public class SettingsToPropertiesMapper {
             String realFlagName = fullFlagName.substring(idx+1);
 
             if (Flags.syncLocalOverridesRemovalNewStorage() && flagValue == null) {
-              if (supportClearLocalOverridesImmediately()) {
-                writeFlagOverrideRemovalRequest(requests, packageName, realFlagName, true);
-              } else {
-                writeFlagOverrideRemovalRequest(requests, packageName, realFlagName, false);
-              }
+              writeFlagOverrideRemovalRequest(requests, packageName, realFlagName, true);
             } else {
               writeFlagOverrideRequest(requests, packageName, realFlagName, flagValue, true);
             }

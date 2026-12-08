@@ -16,14 +16,15 @@
 
 package com.android.server.grammaticalinflection;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.app.backup.BackupRestoreEventLogger;
 import android.content.res.Configuration;
 
 /**
  * System-server internal interface to the {@link android.app.GrammaticalInflectionManager}.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class GrammaticalInflectionManagerInternal {
     /**
      * Returns the app-gender to be backed up as a data-blob.
@@ -73,10 +74,12 @@ public abstract class GrammaticalInflectionManagerInternal {
     /**
      * Returns the system-gender to be backed up as a data-blob.
      */
-    public abstract @Nullable byte[] getSystemBackupPayload(int userId);
+    public abstract @Nullable byte[] getSystemBackupPayload(int userId,
+            @Nullable BackupRestoreEventLogger logger);
 
     /**
      * Restores the system-gender that were previously backed up.
      */
-    public abstract void applyRestoredSystemPayload(byte[] payload, int userId);
+    public abstract void applyRestoredSystemPayload(byte[] payload, int userId,
+            @Nullable BackupRestoreEventLogger logger);
 }

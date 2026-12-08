@@ -43,6 +43,7 @@ import static android.net.ipsec.ike.SaProposal.PSEUDORANDOM_FUNCTION_SHA2_256;
 import static android.net.ipsec.ike.SaProposal.PSEUDORANDOM_FUNCTION_SHA2_384;
 import static android.net.ipsec.ike.SaProposal.PSEUDORANDOM_FUNCTION_SHA2_512;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.Context;
 import android.net.Ikev2VpnProfile;
@@ -74,6 +75,7 @@ import android.net.ipsec.ike.IkeTrafficSelector;
 import android.net.ipsec.ike.TunnelModeChildSessionParams;
 import android.net.ipsec.ike.exceptions.IkeException;
 import android.net.ipsec.ike.exceptions.IkeProtocolException;
+import android.net.platform.flags.Flags;
 import android.system.OsConstants;
 import android.util.Log;
 
@@ -84,6 +86,7 @@ import com.android.net.module.util.IpRange;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -93,9 +96,8 @@ import java.util.concurrent.Executor;
 
 /**
  * Utility class to build and convert IKEv2/IPsec parameters.
- *
- * @hide
  */
+@Hide
 public class VpnIkev2Utils {
     private static final String TAG = VpnIkev2Utils.class.getSimpleName();
 
@@ -140,10 +142,16 @@ public class VpnIkev2Utils {
             @NonNull Ikev2VpnProfile profile, @NonNull IkeSessionParams.Builder builder) {
         switch (profile.getType()) {
             case VpnProfile.TYPE_IKEV2_IPSEC_USER_PASS:
-                final EapSessionConfig eapConfig =
+                final EapSessionConfig.Builder eapBuilder =
                         new EapSessionConfig.Builder()
-                                .setEapMsChapV2Config(profile.getUsername(), profile.getPassword())
-                                .build();
+                                .setEapMsChapV2Config(profile.getUsername(), profile.getPassword());
+                if (Flags.enableVpnEapIdentity()) {
+                    final String eapIdentity = profile.getEapIdentity();
+                    if (eapIdentity != null && !eapIdentity.isEmpty()) {
+                        eapBuilder.setEapIdentity(eapIdentity.getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+                final EapSessionConfig eapConfig = eapBuilder.build();
                 builder.setAuthEap(profile.getServerRootCaCert(), eapConfig);
                 break;
             case VpnProfile.TYPE_IKEV2_IPSEC_PSK:

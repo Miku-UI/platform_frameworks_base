@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"ፈቃድ ያስፈልጋል"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"መጫን ታግዷል"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"&lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; መተግበሪያዎችን እንዲጭን ይፈቀድ?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"መተግበሪያን በማዘጋጀት ላይ…"</string>
     <string name="title_install" msgid="6806728682404990326">"ይህ መተግበሪያ ይጫን?"</string>
     <string name="title_installing" msgid="3738380766257176010">"በመጫን ላይ…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> ተሰናክሏል"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> አልተጫነም"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"የሆነ ስሕተት ተከስቷል"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"ይህ የመተግበሪያ መደብር ይጫን?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"ይህ የመተግበሪያ መደብር ይዘመን?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"ይህ የመተግበሪያ መደብር በAndroid ተመዝግቧል"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"ይህን መደብር መጫን በመሣሪያዎ ላይ መተግበሪያዎችን እንዲጭን እና እንዲያስተዳድር ያስችለዋል።"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"ይህ መደብር በመሣሪያዎ ላይ መተግበሪያዎችን መጫን እና ማስተዳደር ይችላል"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"ማናቸውም የመተግበሪያ ግምገማዎች፣ ውርዶች እና ዝማኔዎች በገንቢው፣ <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g> ይተዳደራሉ።"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"ማናቸውም የመተግበሪያ ግምገማዎች፣ ውርዶች እና ዝማኔዎች በመደብር ገንቢው ይተዳደራሉ"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"የመደብር ደንቦች፣ መመሪያዎች እና ድጋፍን ይመልከቱ"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987">"ስለተመዘገቡ የመተግበሪያ መደብሮች "<annotation id="link">"የበለጠ ይወቁ"</annotation></string>
+    <string name="title_store_installed" msgid="381818133713397157">"መደብር ተጭኗል"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"መደብር ተዘምኗል"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"መደብር አልተጫነም"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"መደብር አልተዘመነም"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"ይህ መተግበሪያ በተለምዶ ዝማኔዎችን ከ&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; ይቀበላል። የተለየ ምንጭ በመጠቀም በማዘመን በጡባዊዎ ላይ ካለ ማንኛውም ምንጭ የወደፊት ዝማኔዎችን ሊቀበሉ ይችላሉ። የመተግበሪያ ተግባራዊነት ሊለወጥ ይችላል።"</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"ይህ መተግበሪያ በተለምዶ ዝማኔዎችን ከ&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; ይቀበላል። የተለየ ምንጭ በመጠቀም በማዘመን በቲቪዎ ላይ ካለ ማንኛውም ምንጭ የወደፊት ዝማኔዎችን ሊቀበሉ ይችላሉ። የመተግበሪያ ተግባራዊነት ሊለወጥ ይችላል።"</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"ይህ መተግበሪያ በተለምዶ ዝማኔዎችን ከ&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; ይቀበላል። የተለየ ምንጭ በመጠቀም በማዘመን በስልክዎ ላይ ካለ ማንኛውም ምንጭ የወደፊት ዝማኔዎችን ሊቀበሉ ይችላሉ። የመተግበሪያ ተግባራዊነት ሊለወጥ ይችላል።"</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"ለእርስዎ ደህንነት ሲባል በአሁኑ ጊዜ የእርስዎ ቲቪ ከዚህ ምንጭ ያልታወቁ መተግበሪያዎችን እንዲጭን አይፈቀድለትም። ይህን በቅንብሮች ውስጥ መቀየር ይችላሉ።"</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"ለእርስዎ ደህንነት ሲባል በአሁኑ ጊዜ የእጅ ሰዓትዎ ያልታወቁ መተግበሪያዎችን ከዚህ ምንጭ እንዲጭን አይፈቀድለትም። ይህን በቅንብሮች ውስጥ መቀየር ይችላሉ።"</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"ለእርስዎ ደህንነት ሲባል በአሁኑ ጊዜ ስልክዎ ከዚህ ምንጭ ያልታወቁ መተግበሪያዎችን እንዲጭን አልተፈቀደለትም። ይህን በቅንብሮች ውስጥ መቀየር ይችላሉ።"</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"የእርስዎ መሣሪያ በአሁኑ ጊዜ ከዚህ ምንጭ መተግበሪያዎችን ለመጫን አልተዋቀረም። ይህ ምንጭ መተግበሪያዎችን እንዲጭን መፍቀድ የእርስዎን መሣሪያ እና ውሂብ አደጋ ላይ ሊጥል ይችላል። ይህን ፈቃድ በ<xliff:g id="SETTINGS_LINK">%1$s</xliff:g> ውስጥ መቆጣጠር ይችላሉ።"</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"የእርስዎ ቲቪ በአሁኑ ጊዜ ከዚህ ምንጭ መተግበሪያዎችን ለመጫን አልተዋቀረም። ይህ ምንጭ መተግበሪያዎችን እንዲጭን መፍቀድ የእርስዎን መሣሪያ እና ውሂብ አደጋ ላይ ሊጥል ይችላል። ይህን ፈቃድ በ<xliff:g id="SETTINGS_LINK">%1$s</xliff:g> ውስጥ መቆጣጠር ይችላሉ።"</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"የእርስዎ የእጅ ሰዓት በአሁኑ ጊዜ ከዚህ ምንጭ መተግበሪያዎችን ለመጫን አልተዋቀረም። ይህ ምንጭ መተግበሪያዎችን እንዲጭን መፍቀድ የእርስዎን መሣሪያ እና ውሂብ አደጋ ላይ ሊጥል ይችላል። ይህን ፈቃድ በ<xliff:g id="SETTINGS_LINK">%1$s</xliff:g> ውስጥ መቆጣጠር ይችላሉ።"</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"የእርስዎ ጡባዊ በአሁኑ ጊዜ ከዚህ ምንጭ መተግበሪያዎችን ለመጫን አልተዋቀረም። ይህ ምንጭ መተግበሪያዎችን እንዲጭን መፍቀድ የእርስዎን መሣሪያ እና ውሂብ አደጋ ላይ ሊጥል ይችላል። ይህን ፈቃድ በ<xliff:g id="SETTINGS_LINK">%1$s</xliff:g> ውስጥ መቆጣጠር ይችላሉ።"</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"የእርስዎ ስልክ እና ግላዊ ውሂብ በማይታወቁ መተግበሪያዎች ለሚደርሱ ጥቃቶች በይልበልጥ ተጋላጭ ናቸው። ይህን መተግበሪያ በመጫንዎ በእርስዎ ስልክ ላይ ለሚደርስ ማንኛውም ጉዳት ወይም መተግበሪያውን በመጠቀም ለሚከሰት የውሂብ መጥፋት ኃላፊነቱን እንደሚወስዱ ተስማምተዋል።"</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"የእርስዎ ጡባዊ እና ግላዊ ውሂብ በማይታወቁ መተግበሪያዎች ለሚደርሱ ጥቃቶች በይበልጥ ተጋላጭ ናቸው። ይህን መተግበሪያ በመጫንዎ በእርስዎ ጡባዊ ላይ ለሚደርስ ማንኛውም ጉዳት ወይም መተግበሪያውን በመጠቀም ለሚከሰት የውሂብ መጥፋት ኃላፊነቱን እንደሚወስዱ ተስማምተዋል።"</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"የእርስዎ ቲቪ እና ግላዊ ውሂብ በማይታወቁ መተግበሪያዎች ለሚደርሱ ጥቃቶች በይበልጥ ተጋላጭ ናቸው። ይህን መተግበሪያ በመጫንዎ በእርስዎ ቴሌቪዥን ላይ ለሚደርስ ማንኛወም ጉዳት ወይም መተግበሪያውን በመጠቀም ለሚከሰት የውሂብ መጥፋት ኃላፊነቱን እንደሚወስዱ ተስማምተዋል።"</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"ወደነበረበት መልስ"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"ዝማኔዎችን አትጫን"</string>
     <string name="button_settings" msgid="3837571366246132287">"ቅንብሮች"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"ቅንብሮች"</string>
     <string name="button_retry" msgid="6736082260813816198">"እንደገና ይሞክሩ"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"ሁልጊዜ ፍቀድ"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"አሁን ብቻ"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"አትፍቀድ"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"የ<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g> ብዜት"</string>
 </resources>

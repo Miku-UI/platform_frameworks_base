@@ -20,7 +20,6 @@ import android.app.Instrumentation
 import android.tools.Rotation
 import android.tools.device.apphelpers.BrowserAppHelper
 import android.tools.device.apphelpers.CalculatorAppHelper
-import android.tools.device.apphelpers.CameraAppHelper
 import android.tools.device.apphelpers.ClockAppHelper
 import android.tools.device.apphelpers.StandardAppHelper
 import android.tools.traces.parsers.WindowManagerStateHelper
@@ -44,19 +43,15 @@ abstract class TaskbarInDesktopMode(val rotation: Rotation = Rotation.ROTATION_0
     private val device = UiDevice.getInstance(instrumentation)
 
     private val simpleAppHelper = SimpleAppHelper(instrumentation)
-    private val cameraAppHelper = CameraAppHelper(instrumentation)
     private val browserAppHelper = BrowserAppHelper(instrumentation)
     private val clockAppHelper = ClockAppHelper(instrumentation)
     private val calculatorAppHelper = CalculatorAppHelper(instrumentation)
 
     private val appHelpers =
-        listOf(
-            simpleAppHelper,
-            cameraAppHelper,
-            browserAppHelper,
-            clockAppHelper,
-            calculatorAppHelper,
-        )
+        listOf(simpleAppHelper, browserAppHelper, clockAppHelper, calculatorAppHelper)
+
+    // This is a subset of the list above to test taskbar app icons.
+    private val appHelpersToTestTaskbarAppIcons = listOf(simpleAppHelper, browserAppHelper)
 
     // This is a subset of the list above, having only apps that are reliable for identifying a
     // taskbar visual indicator using content description labels.
@@ -69,6 +64,9 @@ abstract class TaskbarInDesktopMode(val rotation: Rotation = Rotation.ROTATION_0
     private val appsMap: Map<DesktopModeAppHelper, StandardAppHelper> =
         appHelpers.associateBy { DesktopModeAppHelper(it) }
 
+    private val appHelpersToTestTaskbarAppIconsMap: Map<DesktopModeAppHelper, StandardAppHelper> =
+        appHelpersToTestTaskbarIndicator.associateBy { DesktopModeAppHelper(it) }
+
     private val appsToTestTaskbarIndicatorMap: Map<DesktopModeAppHelper, StandardAppHelper> =
         appHelpersToTestTaskbarIndicator.associateBy { DesktopModeAppHelper(it) }
 
@@ -78,7 +76,7 @@ abstract class TaskbarInDesktopMode(val rotation: Rotation = Rotation.ROTATION_0
 
     @Test
     open fun taskbarHasOpenedAppsIcons() {
-        appsMap.entries.forEachIndexed { index, entry ->
+        appHelpersToTestTaskbarAppIconsMap.entries.forEachIndexed { index, entry ->
             val desktopApp = entry.key
             val appHelper = entry.value
 
@@ -87,6 +85,7 @@ abstract class TaskbarInDesktopMode(val rotation: Rotation = Rotation.ROTATION_0
             } else {
                 desktopApp.launchViaIntent(wmHelper)
             }
+
             assertThat(tapl.launchedAppState.taskbar?.getAppIcon(appHelper.appName)).isNotNull()
         }
     }
@@ -130,7 +129,7 @@ abstract class TaskbarInDesktopMode(val rotation: Rotation = Rotation.ROTATION_0
 
     @After
     fun teardown() {
-        appsMap.keys.reversed().forEach { desktopApp -> desktopApp.exit(wmHelper) }
+        appsMap.keys.reversed().forEach { desktopApp -> desktopApp.exit() }
     }
 
     private companion object {

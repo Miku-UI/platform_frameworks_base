@@ -16,35 +16,28 @@
 
 package com.android.systemui.screenshot
 
-import android.content.applicationContext
-import android.content.packageManager
-import com.android.internal.logging.uiEventLogger
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
 import com.android.systemui.screencapture.record.domain.interactor.screenCaptureRecordFeaturesInteractor
 import java.util.UUID
 
-val Kosmos.screenshotActionsProviderFactory by
-    Kosmos.Fixture {
-        object : ScreenshotActionsProvider.Factory {
-            override fun create(
-                requestId: UUID,
-                request: ScreenshotData,
-                actionExecutor: ActionExecutor,
-                actionsCallback: ScreenshotActionsController.ActionsCallback,
-            ): ScreenshotActionsProvider {
-                return DefaultScreenshotActionsProvider(
-                    context = applicationContext,
-                    uiEventLogger = uiEventLogger,
-                    actionIntentCreator = actionIntentCreator,
-                    applicationScope = applicationCoroutineScope,
-                    screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
-                    requestId = requestId,
-                    request = request,
-                    actionExecutor = actionExecutor,
-                    actionsCallback = actionsCallback,
-                    packageManager = packageManager,
-                )
-            }
+val Kosmos.screenshotActionsProviderFactory by Kosmos.Fixture {
+    object : ScreenshotActionsProvider.Factory {
+        override fun create(
+            requestId: UUID,
+            request: ScreenshotData,
+            actionExecutor: ActionExecutor,
+            actionsCallback: ScreenshotActionsController.ActionsCallback,
+        ): ScreenshotActionsProvider {
+            return DefaultScreenshotActionsProvider(
+                actionsFactory = defaultScreenshotActionsFactory,
+                screenCaptureRecordFeaturesInteractor = screenCaptureRecordFeaturesInteractor,
+                applicationScope = applicationCoroutineScope,
+                requestId = requestId,
+                request = request,
+                actionExecutor = actionExecutor,
+                actionsCallback = actionsCallback,
+            )
         }
     }
+}

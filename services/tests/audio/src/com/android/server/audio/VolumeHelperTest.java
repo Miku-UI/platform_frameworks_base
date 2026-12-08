@@ -41,6 +41,7 @@ import static android.view.KeyEvent.ACTION_DOWN;
 import static android.view.KeyEvent.KEYCODE_VOLUME_UP;
 
 import static com.android.media.audio.Flags.FLAG_DISABLE_PRESCALE_ABSOLUTE_VOLUME;
+import static com.android.media.audio.Flags.FLAG_DROP_EXT_VOLUME_ON_MODE_SWITCH;
 import static com.android.media.audio.Flags.FLAG_RING_MY_CAR;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -71,6 +72,7 @@ import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -93,6 +95,7 @@ import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
+import android.provider.Settings;
 import android.util.SparseIntArray;
 import android.view.KeyEvent;
 
@@ -109,6 +112,7 @@ import org.mockito.Spy;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -147,6 +151,8 @@ public class VolumeHelperTest {
     @Spy
     private NoOpSystemServerAdapter mSpySystemServer;
     @Mock
+    private AudioStatsLogAdapter mSpyAudioStats;
+    @Mock
     private AppOpsManager mMockAppOpsManager;
     @Mock
     private PermissionEnforcer mMockPermissionEnforcer;
@@ -176,12 +182,14 @@ public class VolumeHelperTest {
 
         MyAudioService(Context context, AudioSystemAdapter audioSystem,
                 SystemServerAdapter systemServer, SettingsAdapter settings,
+                @NonNull AudioStatsLogAdapter audioStatsLogAdapter,
                 AudioVolumeGroupHelperBase audioVolumeGroupHelper, AudioPolicyFacade audioPolicy,
                 @Nullable Looper looper, AppOpsManager appOps,
                 @NonNull PermissionEnforcer enforcer,
                 AudioServerPermissionProvider permissionProvider) {
-            super(context, audioSystem, systemServer, settings, audioVolumeGroupHelper,
-                    audioPolicy, looper, appOps, enforcer, permissionProvider, r -> r.run());
+            super(context, audioSystem, systemServer, settings, audioStatsLogAdapter,
+                    audioVolumeGroupHelper, audioPolicy, looper, appOps, enforcer,
+                    permissionProvider, r -> r.run());
         }
 
         public void setDeviceForStream(int stream, int device) {
@@ -276,7 +284,7 @@ public class VolumeHelperTest {
                 .configureAudioProductStrategies(mAm.getAudioProductStrategies());
 
         mAudioService = new MyAudioService(mContext, mSpyAudioSystem, mSpySystemServer,
-                mSettingsAdapter, mAudioVolumeGroupHelper, mMockAudioPolicy,
+                mSettingsAdapter, mSpyAudioStats, mAudioVolumeGroupHelper, mMockAudioPolicy,
                 mTestLooper.getLooper(), mMockAppOpsManager, mMockPermissionEnforcer,
                 mMockPermissionProvider);
         mAudioService.setMuteAffectedStreams(AudioSystem.DEFAULT_MUTE_STREAMS_AFFECTED);
@@ -305,7 +313,8 @@ public class VolumeHelperTest {
                 .adoptShellPermissionIdentity(Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED,
                         Manifest.permission.MODIFY_AUDIO_ROUTING,
                         Manifest.permission.MODIFY_PHONE_STATE,
-                        android.Manifest.permission.STATUS_BAR_SERVICE);
+                        Manifest.permission.STATUS_BAR_SERVICE,
+                        Manifest.permission.MANAGE_ASSISTANT_AUDIO);
     }
 
     private void prepareAudioServiceState() throws Exception {
@@ -886,5 +895,147 @@ public class VolumeHelperTest {
             return streamMinVolume;
         }
         return streamVolume + 1;
+    }
+
+    @Test
+    public void testNotificationSoundPreference_observerDynamicallyUpdatesRingerMode()
+            throws Exception {
+        mSetFlagsRule.enableFlags(
+                com.android.systemui.shared.Flags.FLAG_NOTIFICATION_SOUND_ENABLED_PREFERENCE);
+        ((NoOpAudioSystemAdapter) mSpyAudioSystem).configurePlatformType(AudioSystem.PLATFORM_PC);
+
+        Field singleVolumeField = AudioService.class.getDeclaredField("mIsSingleVolume");
+        singleVolumeField.setAccessible(true);
+        singleVolumeField.setBoolean(mAudioService, true);
+
+        Field showPrefField = AudioService.class.getDeclaredField(
+                "mShowNotificationSoundPreference");
+        showPrefField.setAccessible(true);
+        showPrefField.setBoolean(mAudioService, true);
+
+        Field observerField = AudioService.class.getDeclaredField("mSettingsObserver");
+        observerField.setAccessible(true);
+        ContentObserver observer = (ContentObserver) observerField.get(mAudioService);
+        assumeNotNull(observer);
+
+        mSettingsAdapter.putSystemIntForUser(mContext.getContentResolver(),
+                Settings.System.NOTIFICATION_SOUND_ENABLED, 0, UserHandle.USER_CURRENT);
+        observer.onChange(false);
+        mTestLooper.dispatchAll();
+
+        assertEquals(
+                "Ringer mode should dynamically switch to silent when setting disabled",
+                AudioManager.RINGER_MODE_SILENT, mAudioService.getRingerModeInternal());
+
+        mSettingsAdapter.putSystemIntForUser(mContext.getContentResolver(),
+                Settings.System.NOTIFICATION_SOUND_ENABLED, 1, UserHandle.USER_CURRENT);
+        observer.onChange(false);
+        mTestLooper.dispatchAll();
+
+        assertEquals(
+                "Ringer mode should dynamically switch to normal when setting enabled",
+                AudioManager.RINGER_MODE_NORMAL, mAudioService.getRingerModeInternal());
+    }
+
+    @Test
+    public void testNotificationSoundPreference_ignoredOnRegularDevice() throws Exception {
+        mSetFlagsRule.enableFlags(
+                com.android.systemui.shared.Flags.FLAG_NOTIFICATION_SOUND_ENABLED_PREFERENCE);
+        ((NoOpAudioSystemAdapter) mSpyAudioSystem).configurePlatformType(
+                AudioSystem.PLATFORM_VOICE);
+
+        Field singleVolumeField = AudioService.class.getDeclaredField("mIsSingleVolume");
+        singleVolumeField.setAccessible(true);
+        singleVolumeField.setBoolean(mAudioService, false);
+
+        // Employs MyAudioService.setRingerModeAffectedStreams to populate base
+        // mapping bitmasks cleanly
+        ((MyAudioService) mAudioService).setRingerModeAffectedStreams(1 << AudioSystem.STREAM_RING);
+
+        assertTrue("STREAM_RING should remain affected by ringer mode on regular device",
+                mAudioService.isStreamAffectedByRingerMode(AudioSystem.STREAM_RING));
+
+        Field observerField = AudioService.class.getDeclaredField("mSettingsObserver");
+        observerField.setAccessible(true);
+        ContentObserver observer = (ContentObserver) observerField.get(mAudioService);
+        assumeNotNull(observer);
+
+        mAudioService.setRingerModeInternal(AudioManager.RINGER_MODE_NORMAL, "test");
+
+        mSettingsAdapter.putSystemIntForUser(mContext.getContentResolver(),
+                Settings.System.NOTIFICATION_SOUND_ENABLED, 0, UserHandle.USER_CURRENT);
+        observer.onChange(false);
+        mTestLooper.dispatchAll();
+
+        assertEquals("Ringer mode should remain unchanged on regular multi-volume device",
+                AudioManager.RINGER_MODE_NORMAL, mAudioService.getRingerModeInternal());
+    }
+
+    @Test
+    @EnableFlags(FLAG_DROP_EXT_VOLUME_ON_MODE_SWITCH)
+    public void externalVolumeEvents_duringDrivingStreamTransition_areIgnored() throws Exception {
+        assumeFalse("Skipping test on automotive", mIsAutomotive);
+
+        final AudioDeviceAttributes a2dpDevice = new AudioDeviceAttributes(
+                AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP, "a2dp_addr");
+        mAudioService.setDeviceForStream(STREAM_MUSIC, AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP);
+        mAudioService.setDeviceForStream(AudioManager.STREAM_ASSISTANT,
+                AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP);
+        mAudioService.setAvrcpAbsoluteVolumeSupported(true);
+        Binder modeToken = new Binder();
+        mAudioService.setMode(AudioManager.MODE_ASSISTANT_CONVERSATION, modeToken,
+                mContext.getOpPackageName());
+        mTestLooper.dispatchAll();
+
+        int originalMusicVol = mAudioService.getStreamVolume(STREAM_MUSIC);
+
+        // Change mode to NORMAL, but do not dispatch looper yet so driving stream transition
+        // is pending
+        mAudioService.setMode(AudioManager.MODE_NORMAL, modeToken, mContext.getOpPackageName());
+
+        // 1. Try setStreamVolume with abs volume flag -> should be ignored
+        int externalNewVol = originalMusicVol + 2;
+        mAudioService.setStreamVolume(STREAM_MUSIC, externalNewVol, FLAG_BLUETOOTH_ABS_VOLUME,
+                mContext.getOpPackageName());
+        assertEquals(originalMusicVol, mAudioService.getStreamVolume(STREAM_MUSIC));
+
+        // 2. Try notifyAbsoluteVolumeChanged -> should be ignored
+        VolumeInfo volInfo = new VolumeInfo.Builder(STREAM_MUSIC)
+                .setVolumeIndex(externalNewVol)
+                .build();
+        mAudioService.notifyAbsoluteVolumeChanged(volInfo, a2dpDevice, mContext.getOpPackageName());
+        assertEquals(originalMusicVol, mAudioService.getStreamVolume(STREAM_MUSIC));
+
+        // 3. Try adjustStreamVolume with abs volume flag -> should be ignored
+        mAudioService.adjustStreamVolume(STREAM_MUSIC, ADJUST_RAISE, FLAG_BLUETOOTH_ABS_VOLUME,
+                mContext.getOpPackageName());
+        assertEquals(originalMusicVol, mAudioService.getStreamVolume(STREAM_MUSIC));
+
+        // Dispatch looper to complete driving stream transition
+        mTestLooper.dispatchAll();
+
+        // After transition completes, external volume events should be accepted
+
+        // 1. setStreamVolume should work
+        mAudioService.setStreamVolume(STREAM_MUSIC, externalNewVol, FLAG_BLUETOOTH_ABS_VOLUME,
+                mContext.getOpPackageName());
+        mTestLooper.dispatchAll();
+        assertEquals(externalNewVol, mAudioService.getStreamVolume(STREAM_MUSIC));
+
+        // 2. notifyAbsoluteVolumeChanged should work
+        int externalNewVol2 = externalNewVol + 2;
+        VolumeInfo volInfo2 = new VolumeInfo.Builder(STREAM_MUSIC)
+                .setVolumeIndex(externalNewVol2)
+                .build();
+        mAudioService.notifyAbsoluteVolumeChanged(
+                volInfo2, a2dpDevice, mContext.getOpPackageName());
+        mTestLooper.dispatchAll();
+        assertEquals(externalNewVol2, mAudioService.getStreamVolume(STREAM_MUSIC));
+
+        // 3. adjustStreamVolume should work
+        mAudioService.adjustStreamVolume(STREAM_MUSIC, ADJUST_RAISE, FLAG_BLUETOOTH_ABS_VOLUME,
+                mContext.getOpPackageName());
+        mTestLooper.dispatchAll();
+        assertTrue(mAudioService.getStreamVolume(STREAM_MUSIC) > externalNewVol2);
     }
 }

@@ -22,11 +22,13 @@ import com.android.internal.jank.Cuj
 import com.android.internal.logging.InstanceId
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.ComposableControllerFactory
+import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.Logger
 import com.android.systemui.plugins.ActivityStarter
@@ -70,7 +72,7 @@ constructor(
     @Application private val scope: CoroutineScope,
     interactor: CallChipInteractor,
     private val notifChipsInteractor: StatusBarNotificationChipsInteractor,
-    headsUpNotificationInteractor: HeadsUpNotificationInteractor,
+    private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
     systemClock: SystemClock,
     private val activityStarter: ActivityStarter,
     @StatusBarChipsLog private val logBuffer: LogBuffer,
@@ -80,6 +82,9 @@ constructor(
     /** The transition cookie used to register and unregister launch and return animations. */
     private val cookie =
         ActivityTransitionAnimator.TransitionCookie("${CallChipViewModel::class.java}")
+
+    /** The cross-container animation coordinator for the chip. */
+    private val expandable = Expandable.empty()
 
     /**
      * Used internally to determine when a launch or return animation is in progress, as these
@@ -247,28 +252,27 @@ constructor(
                 }
             }
 
-        val oldChip =
-            oldState?.let {
-                if (oldState is OngoingCallModel.NoCall) {
-                    TransitionAwareChipModel.Inactive(cookie)
-                } else {
-                    TransitionAwareChipModel.Active(
-                        cookie = cookie,
-                        component =
-                            if (oldState is OngoingCallModel.InCall) {
-                                oldState.intent?.intent?.component
-                            } else {
-                                null
-                            },
-                        isAppVisible =
-                            if (oldState is OngoingCallModel.InCall) {
-                                oldState.isAppVisible
-                            } else {
-                                false
-                            },
-                    )
-                }
+        val oldChip = oldState?.let {
+            if (oldState is OngoingCallModel.NoCall) {
+                TransitionAwareChipModel.Inactive(cookie)
+            } else {
+                TransitionAwareChipModel.Active(
+                    cookie = cookie,
+                    component =
+                        if (oldState is OngoingCallModel.InCall) {
+                            oldState.intent?.intent?.component
+                        } else {
+                            null
+                        },
+                    isAppVisible =
+                        if (oldState is OngoingCallModel.InCall) {
+                            oldState.isAppVisible
+                        } else {
+                            false
+                        },
+                )
             }
+        }
         val newChip =
             TransitionAwareChipModel.Active(
                 cookie = cookie,
@@ -311,6 +315,12 @@ constructor(
                     headsUpState = headsUpState,
                 ),
             isHidden = isHidden,
+            expandable =
+                if (StatusBarHeadline.isEnabled) {
+                    expandable
+                } else {
+                    null
+                },
             transitionManager = transitionManager,
             instanceId = instanceId,
         )

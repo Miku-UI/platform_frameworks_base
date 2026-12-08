@@ -34,6 +34,8 @@ fun ShortcutHelper(
     useSinglePane: @Composable () -> Boolean = { shouldUseSinglePane() },
     onShortcutCustomizationRequested: (ShortcutCustomizationRequestInfo) -> Unit = {},
     onCustomizationModeToggled: (Boolean) -> Unit = {},
+    isDialog: Boolean = false,
+    onClose: () -> Unit = {},
 ) {
     when (shortcutsUiState) {
         is ShortcutsUiState.Active -> {
@@ -45,6 +47,8 @@ fun ShortcutHelper(
                 modifier,
                 onKeyboardSettingsClicked,
                 onShortcutCustomizationRequested,
+                isDialog,
+                onClose,
             )
         }
 
@@ -60,9 +64,11 @@ private fun ActiveShortcutHelper(
     useSinglePane: @Composable () -> Boolean,
     onSearchQueryChanged: (String) -> Unit,
     onCustomizationModeToggled: (Boolean) -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     onKeyboardSettingsClicked: () -> Unit,
     onShortcutCustomizationRequested: (ShortcutCustomizationRequestInfo) -> Unit = {},
+    isDialog: Boolean,
+    onClose: () -> Unit,
 ) {
     var selectedCategoryType by
         remember(shortcutsUiState.defaultSelectedCategory) {
@@ -87,6 +93,8 @@ private fun ActiveShortcutHelper(
             shortcutsUiState,
             modifier,
             onShortcutCustomizationRequested,
+            isDialog,
+            onClose,
         )
     }
 }

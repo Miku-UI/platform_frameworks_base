@@ -25,13 +25,15 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayInsetsController
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.dagger.DynamicOverride
 import com.android.wm.shell.dagger.WMShellConcurrencyModule
 import com.android.wm.shell.dagger.WMShellCoroutinesModule
 import com.android.wm.shell.dagger.WMSingleton
 import com.android.wm.shell.hierarchy.ContainerHierarchy
 import com.android.wm.shell.hierarchy.ContainerHierarchyCommandHandler
 import com.android.wm.shell.hierarchy.ContainerHierarchyController
-import com.android.wm.shell.hierarchy.modes.FormFactorModes
+import com.android.wm.shell.hierarchy.modes.FormFactorCapabilities
+import com.android.wm.shell.hierarchy.modes.PresentationState
 import com.android.wm.shell.hierarchy.updates.HierarchyUpdateRequester
 import com.android.wm.shell.hierarchy.updates.HierarchyUpdateRequesterImpl
 import com.android.wm.shell.hierarchy.updates.HierarchyUpdater
@@ -41,6 +43,7 @@ import com.android.wm.shell.sysui.ShellCommandHandler
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
+import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.Provides
 import java.util.Optional
@@ -49,36 +52,36 @@ import java.util.Optional
  * Provides basic dependencies from {@link com.android.wm.shell.hierarchy}, these dependencies are
  * only accessible from components within the WM subcomponent.
  *
- * This module requires certain form-factor dependencies to be declared (ie. FormFactorModes) in
- * their form-factor specific modules.
+ * This module requires certain form-factor dependencies to be declared (ie. FormFactorCapabilities)
+ * in their form-factor specific modules.
  */
-@Module(
-    includes = [
-        WMShellConcurrencyModule::class,
-        WMShellCoroutinesModule::class
-    ]
-)
+@Module(includes = [WMShellConcurrencyModule::class, WMShellCoroutinesModule::class])
 abstract class ContainerHierarchyModule {
+
+    @BindsOptionalOf
+    @DynamicOverride
+    abstract fun optionalFormFactorCapabilities(): FormFactorCapabilities
+
     companion object {
         @WMSingleton
         @Provides
         fun provideContainerHierarchy(): ContainerHierarchy {
-            return ContainerHierarchy();
+            return ContainerHierarchy()
         }
 
         @WMSingleton
         @Provides
         fun provideContainerHierarchyCommandHandler(
             hierarchy: ContainerHierarchy,
-            formFactorModes: FormFactorModes,
+            formFactorCapabilities: FormFactorCapabilities,
             shellInit: ShellInit,
             shellCommandHandler: ShellCommandHandler,
         ): ContainerHierarchyCommandHandler {
             return ContainerHierarchyCommandHandler(
                 hierarchy,
-                formFactorModes,
+                formFactorCapabilities,
                 shellInit,
-                shellCommandHandler
+                shellCommandHandler,
             )
         }
 
@@ -91,13 +94,17 @@ abstract class ContainerHierarchyModule {
             updater: HierarchyUpdater,
             shellTaskOrganizer: ShellTaskOrganizer,
         ): HierarchyUpdateRequester {
-            return HierarchyUpdateRequesterImpl(
-                displayController,
-                transitions,
-                hierarchy,
-                updater,
-                shellTaskOrganizer,
-            )
+            return if (Flags.enableShellModes()) {
+                HierarchyUpdateRequesterImpl(
+                    displayController,
+                    transitions,
+                    hierarchy,
+                    updater,
+                    shellTaskOrganizer,
+                )
+            } else {
+                object : HierarchyUpdateRequester {}
+            }
         }
 
         @WMSingleton
@@ -110,9 +117,8 @@ abstract class ContainerHierarchyModule {
             displayInsetsController: DisplayInsetsController,
             deviceStateManager: DeviceStateManager,
             hierarchy: ContainerHierarchy,
-            formFactorModes: FormFactorModes,
             shellInit: ShellInit,
-            @ShellMainThread mainExector: ShellExecutor,
+            @ShellMainThread mainExecutor: ShellExecutor,
             @ShellMainThread mainHandler: Handler,
         ): HierarchyUpdater {
             return HierarchyUpdater(
@@ -123,9 +129,8 @@ abstract class ContainerHierarchyModule {
                 displayInsetsController,
                 deviceStateManager,
                 hierarchy,
-                formFactorModes,
                 shellInit,
-                mainExector,
+                mainExecutor,
                 mainHandler,
             )
         }
@@ -133,7 +138,13 @@ abstract class ContainerHierarchyModule {
         // NOTE: To be removed once b/463244413 is fixed
         @WMSingleton
         @Provides
+        @Suppress("UnusedParameter")
         fun provideInitialHierarchyPopulator(
+            // Requested first so HandheldCapabilities registers its ShellInit callback before
+            // InitialHierarchyPopulator. This ensures modes receive onDisplayAdded correctly
+            // during initial hierarchy population.
+            // TODO(b/543049398): remove when resolved.
+            formFactorCapabilities: FormFactorCapabilities,
             shellTaskOrganizer: ShellTaskOrganizer,
             rootDisplayAreaOrganizer: RootDisplayAreaOrganizer,
             taskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer,
@@ -158,9 +169,10 @@ abstract class ContainerHierarchyModule {
             shellCommandHandler: ShellCommandHandler,
             displayController: DisplayController,
             hierarchy: ContainerHierarchy,
+            hierarchyUpdateRequester: HierarchyUpdateRequester,
         ): Optional<ContainerHierarchyController> {
             if (!Flags.enableShellModes()) {
-                return Optional.empty();
+                return Optional.empty()
             }
             return Optional.of(
                 ContainerHierarchyController(
@@ -168,19 +180,46 @@ abstract class ContainerHierarchyModule {
                     shellCommandHandler,
                     displayController,
                     hierarchy,
+                    hierarchyUpdateRequester,
                 )
             )
         }
 
         @WMSingleton
         @Provides
+        @Suppress("UnusedParameter")
         fun provideContainerHierarchyDependency(
-            initialHierarchyPopulator: InitialHierarchyPopulator,
+            initialHierarchyPopulator: InitialHierarchyPopulator
         ): Optional<ContainerHierarchyDependency> {
             // Depending on InitialHierarchyPopulator (and indirectly HierarchyUpdater) ensures that
             // we add the root task hook and populate the hierarchy before any other shell component
             // creates their own root tasks.
             return Optional.empty()
+        }
+
+        @WMSingleton
+        @Provides
+        fun provideFormFactorModes(
+            @DynamicOverride formFactorCapabilities: Optional<FormFactorCapabilities>
+        ): FormFactorCapabilities {
+            if (formFactorCapabilities.isPresent) {
+                return formFactorCapabilities.get()
+            }
+            return object : FormFactorCapabilities {
+                override fun exitState(
+                    state: PresentationState,
+                    request: PresentationState.ExitStateParams,
+                ) {}
+
+                override fun enterState(
+                    state: PresentationState,
+                    request: PresentationState.EnterStateParams,
+                ) {}
+
+                override fun getAvailableStatesForDisplay(displayId: Int): List<PresentationState> {
+                    return emptyList()
+                }
+            }
         }
 
         //
@@ -190,14 +229,15 @@ abstract class ContainerHierarchyModule {
         @WMSingleton
         @ContainerHierarchyCreateTriggerOverride
         @Provides
+        @Suppress("UnusedParameter")
         fun provideIndependentContainerHierarchyComponentsToCreate(
             initialContainerHierarchyPopulator: InitialHierarchyPopulator,
             containerHierarchyUpdater: HierarchyUpdater,
             containerHierarchyUpdateRequester: HierarchyUpdateRequester,
             containerHierarchyCommandHandler: ContainerHierarchyCommandHandler,
-            containerHierarchyController: Optional<ContainerHierarchyController>
+            containerHierarchyController: Optional<ContainerHierarchyController>,
         ): Object {
-            return Object();
+            return Object()
         }
     }
 }

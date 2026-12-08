@@ -43,20 +43,20 @@ abstract class CreateDesksUntilLimit : TestScenarioBase() {
 
     @Test
     open fun createDeskUntilLimit() {
-        var overview = Utils.switchToOverview(tapl)
+        var overview = Utils.switchToOverview(tapl, wmHelper)
         // All tasks / desks were removed from overview during set up, but it's still possible that
         // one desk is there when desktop-first displays force-recreate a default desk. So account
         // for the possibility of 0 or 1 desks existing here before creating up to the limit.
         val numOfDesks = overview.desktopTasksCount
         val remainingDesks = DESK_LIMIT - numOfDesks
-        repeat(remainingDesks) { overview = overview.createDeskViaClickAddDesktopButton() }
+        repeat(remainingDesks) { overview = overview.createDesk() }
         // Fling to the 1st (right-most) task to check the "add desk" button is now gone.
         overview.flingToFirstTask()
     }
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 
     private companion object {

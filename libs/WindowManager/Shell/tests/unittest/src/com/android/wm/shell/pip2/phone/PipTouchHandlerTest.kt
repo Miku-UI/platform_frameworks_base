@@ -18,6 +18,7 @@ package com.android.wm.shell.pip2.phone
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
 import android.view.InputDevice.SOURCE_MOUSE
@@ -47,6 +48,7 @@ import com.android.wm.shell.pip2.PipSurfaceTransactionHelper
 import com.android.wm.shell.sysui.ShellCommandHandler
 import com.android.wm.shell.sysui.ShellInit
 import java.util.Optional
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -156,6 +158,7 @@ class PipTouchHandlerTest : ShellTestCase() {
         whenever(mockPipBoundsState.displayBounds).thenReturn(DISPLAY_BOUNDS)
         whenever(mockPipBoundsState.motionBoundsState).thenReturn(mockMotionBoundsState)
         whenever(pipTouchHandler.possiblyMotionBounds).thenReturn(PIP_BOUNDS)
+        whenever(mockPipResizeGestureHandler.userResizeBounds).thenReturn(PIP_BOUNDS)
         whenever(mockDisplayController.getDisplayLayout(anyInt())).thenReturn(mockDisplayLayout)
         whenever(MultiDisplayDragMoveBoundsCalculator.convertGlobalDpToLocalPxForRect(any(), any()))
             .thenReturn(PIP_BOUNDS)
@@ -448,6 +451,233 @@ class PipTouchHandlerTest : ShellTestCase() {
 
         // Assert: Verify that the system's accessibility connection is cleared.
         verify(mockAccessibilityManager).setPictureInPictureActionReplacingConnection(null)
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun onRegistrationChanged_isRegistered_withOverlayActions_unregistersAccessibilityConnection() {
+        // Prepare overlay actions so action-replacing connection should not intercept a11y nodes.
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+
+        pipTouchHandler.onRegistrationChanged(true)
+
+        // Verify action-replacing connection is cleared so TalkBack interacts with overlay buttons.
+        verify(mockAccessibilityManager).setPictureInPictureActionReplacingConnection(null)
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun onPipMenuStateChangeFinish_menuStateFull_cleansUpDismissTarget() {
+        // Capture the registered PipMenuListener from MenuController.
+        val listenerCaptor =
+            org.mockito.ArgumentCaptor.forClass(PhonePipMenuController.Listener::class.java)
+        verify(mockMenuPhoneController).addListener(listenerCaptor.capture())
+        val listener = listenerCaptor.value
+
+        listener.onPipMenuStateChangeFinish(PhonePipMenuController.MENU_STATE_FULL)
+
+        // Verify dismiss target is cleaned up when menu opens so it does not linger in
+        // WindowManager.
+        verify(mockPipDismissTargetHandler).cleanUpDismissTarget()
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun onPipMenuStateChangeFinish_menuStateNone_doesNotCleanUpDismissTarget() {
+        // Capture the registered PipMenuListener from MenuController.
+        val listenerCaptor =
+            org.mockito.ArgumentCaptor.forClass(PhonePipMenuController.Listener::class.java)
+        verify(mockMenuPhoneController).addListener(listenerCaptor.capture())
+        val listener = listenerCaptor.value
+
+        listener.onPipMenuStateChangeFinish(PhonePipMenuController.MENU_STATE_NONE)
+
+        // Verify dismiss target is not cleaned up when menu closes.
+        verify(mockPipDismissTargetHandler, never()).cleanUpDismissTarget()
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun handleTouchEvent_withOverlayActions_queriesMenuController() {
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+
+        val realEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+
+        pipTouchHandler.handleTouchEvent(realEvent)
+
+        verify(mockMenuPhoneController).hasOverlayActions()
+        realEvent.recycle()
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun handleTouchEvent_withOverlayActions_consumesTouchOnMenuClick() {
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+        whenever(mockMenuPhoneController.handlePointerEvent(any())).thenReturn(true)
+
+        val realEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+
+        val consumed = pipTouchHandler.handleTouchEvent(realEvent)
+
+        assertTrue(consumed)
+        verify(mockMenuPhoneController).handlePointerEvent(any())
+        realEvent.recycle()
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun handleTouchEvent_withOverlayActions_doesNotConsumeTouchOnNonMenuClick() {
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+        whenever(mockMenuPhoneController.handlePointerEvent(any())).thenReturn(false)
+
+        val realEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+
+        val consumed = pipTouchHandler.handleTouchEvent(realEvent)
+
+        assertTrue(consumed)
+        verify(mockMenuPhoneController).handlePointerEvent(any())
+        realEvent.recycle()
+    }
+
+    @Test
+    fun handleTouchEvent_menuConsumed_isolatesGestureAndCleansUp() {
+        // Setup menu controller to consume the DOWN touch event
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+        whenever(mockMenuPhoneController.handlePointerEvent(any())).thenReturn(true)
+
+        val downEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+        assertTrue(pipTouchHandler.handleTouchEvent(downEvent))
+        downEvent.recycle()
+
+        // Move event should be delivered to the menu, and should not show the dismiss target
+        val moveEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_MOVE, 120f, 120f, 0)
+        assertTrue(pipTouchHandler.handleTouchEvent(moveEvent))
+        moveEvent.recycle()
+        verify(mockPipDismissTargetHandler, never()).showDismissTargetMaybe()
+
+        // Up event should trigger reset and clean up dismiss target
+        val upEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_UP, 120f, 120f, 0)
+        assertTrue(pipTouchHandler.handleTouchEvent(upEvent))
+        upEvent.recycle()
+
+        verify(pipTouchState).reset()
+        verify(mockPipDismissTargetHandler).cleanUpDismissTarget()
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun updateMovementBounds_withOverlayActions_doesNotFitMenu() {
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+        whenever(mockMenuPhoneController.getEstimatedMinMenuSize())
+            .thenReturn(android.util.Size(100, 100))
+        whenever(mockPipResizeGestureHandler.userResizeBounds).thenReturn(Rect())
+        whenever(mockSizeSpecSource.getDefaultSize(any())).thenReturn(android.util.Size(200, 200))
+
+        pipTouchHandler.updateMovementBounds()
+
+        verify(mockPipBoundsAlgorithm).adjustNormalBoundsToFitMenu(any(), eq(null))
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun updateMovementBounds_withoutOverlayActions_fitsMenu() {
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(false)
+        val estimatedSize = android.util.Size(100, 100)
+        whenever(mockMenuPhoneController.getEstimatedMinMenuSize()).thenReturn(estimatedSize)
+        whenever(mockPipResizeGestureHandler.userResizeBounds).thenReturn(Rect())
+        whenever(mockSizeSpecSource.getDefaultSize(any())).thenReturn(android.util.Size(200, 200))
+
+        pipTouchHandler.updateMovementBounds()
+
+        verify(mockPipBoundsAlgorithm).adjustNormalBoundsToFitMenu(any(), eq(estimatedSize))
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun onPipShowMenu_withOverlayActions_doesNotResizeMenu() {
+        val listenerCaptor =
+            org.mockito.ArgumentCaptor.forClass(PhonePipMenuController.Listener::class.java)
+        verify(mockMenuPhoneController).addListener(listenerCaptor.capture())
+        val listener = listenerCaptor.value
+
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(true)
+        whenever(mockMenuPhoneController.getEstimatedMinMenuSize())
+            .thenReturn(android.util.Size(100, 100))
+        whenever(mockPipBoundsState.bounds).thenReturn(Rect(0, 0, 50, 50))
+        pipTouchHandler.mEnableResize = true
+
+        listener.onPipShowMenu()
+
+        verify(mockMenuPhoneController).showMenu(any(), any(), any(), eq(false))
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    fun onPipShowMenu_withoutOverlayActions_resizesMenuIfSmaller() {
+        val listenerCaptor =
+            org.mockito.ArgumentCaptor.forClass(PhonePipMenuController.Listener::class.java)
+        verify(mockMenuPhoneController).addListener(listenerCaptor.capture())
+        val listener = listenerCaptor.value
+
+        whenever(mockMenuPhoneController.hasOverlayActions()).thenReturn(false)
+        whenever(mockMenuPhoneController.getEstimatedMinMenuSize())
+            .thenReturn(android.util.Size(100, 100))
+        whenever(mockPipBoundsState.bounds).thenReturn(Rect(0, 0, 50, 50))
+        pipTouchHandler.mEnableResize = true
+
+        listener.onPipShowMenu()
+
+        verify(mockMenuPhoneController).showMenu(any(), any(), any(), eq(true))
+    }
+
+    @Test
+    fun transitionState_swipingToPip_registersInputConsumerEarly() {
+        pipTouchHandler.onPipTransitionStateChanged(
+            PipTransitionState.UNDEFINED,
+            PipTransitionState.SWIPING_TO_PIP,
+            null,
+        )
+        // Verified invariant: InputConsumer is registered early at the start of the transition
+        // (SWIPING_TO_PIP)
+        // so that touch does not leak to the underlying app when entering PiP.
+        verify(mockPipInputConsumer).registerInputConsumer()
+    }
+
+    @Test
+    fun transitionState_enteringPip_registersInputConsumerEarly() {
+        pipTouchHandler.onPipTransitionStateChanged(
+            PipTransitionState.SCHEDULED_ENTER_PIP,
+            PipTransitionState.ENTERING_PIP,
+            null,
+        )
+        // Verified invariant: InputConsumer is also registered early on in-app ENTERING_PIP.
+        verify(mockPipInputConsumer).registerInputConsumer()
+    }
+
+    @Test
+    fun transitionState_exitedPip_unregistersInputConsumer() {
+        pipTouchHandler.onPipTransitionStateChanged(
+            PipTransitionState.ENTERED_PIP,
+            PipTransitionState.EXITED_PIP,
+            null,
+        )
+
+        // Verified invariant: InputConsumer is cleanly unregistered on exit
+        // so that expanding to fullscreen does not swallow touches or freeze UI.
+        verify(mockPipInputConsumer).unregisterInputConsumer()
+        verify(pipTouchState).setAllowInputEvents(false)
+    }
+
+    @Test
+    fun handleTouchEvent_duringTransition_whenInputEventsNotAllowed_consumesAndDrops() {
+        whenever(pipTouchState.allowInputEvents).thenReturn(false)
+        val realEvent = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 100f, 100f, 0)
+
+        val consumed = pipTouchHandler.handleTouchEvent(realEvent)
+
+        assertTrue(consumed)
+        verify(mockMenuPhoneController, never()).handlePointerEvent(any())
+        realEvent.recycle()
     }
 
     private companion object {

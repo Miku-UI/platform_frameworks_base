@@ -20,21 +20,17 @@ import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
-import static android.window.TransitionInfo.FLAG_FILLS_TASK;
-import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
 import android.annotation.NonNull;
 import android.content.Context;
-import android.graphics.Point;
-import android.graphics.Rect;
 import android.os.IBinder;
 import android.view.SurfaceControl;
 import android.view.animation.Animation;
 import android.window.TransitionInfo;
 
 import com.android.internal.R;
-import com.android.internal.policy.ScreenDecorationsUtils;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.TransitionAnimation;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayInsetsController;
@@ -43,8 +39,7 @@ import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.TransitionUtil;
 
 /**
- * An isolated planner that specifically handles simple Activity Open and Close animations
- * within the Mixpatcher framework, avoiding the legacy DefaultTransitionHandler logic entirely.
+ * An isolated planner that specifically handles simple Activity Open and Close animations.
  */
 public class ActivityPlanner implements ITransitionPlanner {
 
@@ -59,11 +54,20 @@ public class ActivityPlanner implements ITransitionPlanner {
     public ActivityPlanner(Context context, TransactionPool pool,
             DisplayController displayController, DisplayInsetsController displayInsetsController,
             ShellExecutor mainExecutor, ShellExecutor animExecutor) {
+        this(pool, displayController, displayInsetsController, mainExecutor, animExecutor,
+                new TransitionAnimation(context, false, "ActivityPlanner"));
+    }
+
+    @VisibleForTesting
+    ActivityPlanner(TransactionPool pool,
+            DisplayController displayController, DisplayInsetsController displayInsetsController,
+            ShellExecutor mainExecutor, ShellExecutor animExecutor,
+            TransitionAnimation transitionAnimation) {
         mTransactionPool = pool;
         mDisplayController = displayController;
         mMainExecutor = mainExecutor;
         mAnimExecutor = animExecutor;
-        mTransitionAnimation = new TransitionAnimation(context, false, "ActivityPlanner");
+        mTransitionAnimation = transitionAnimation;
         mRotator = new CounterRotatorHelper();
         mRoundedContentBounds = new TransitionAnimationHelper.RoundedContentTracker(
                 displayController, displayInsetsController);
@@ -84,70 +88,17 @@ public class ActivityPlanner implements ITransitionPlanner {
             Animation a = loadSimpleActivityAnimation(type, change);
 
             if (a == null) {
-                plan.setAnimation(change.getContainer(), new NoAnimation(mMainExecutor));
+                plan.setAnimation(change.getContainer(), new NoAnimation());
                 continue;
             }
 
-            var isClosingType = TransitionUtil.isClosingType(change.getMode());
-            int rootIdx = TransitionUtil.rootIndexFor(change, plannableInfo);
-
-            final int displayId = plannableInfo.getRoot(rootIdx).getDisplayId();
-            final Context displayContext = mDisplayController.getDisplayContext(displayId);
-
-            if (displayContext != null
-                    && displayContext.getResources().getConfiguration().isScreenRound()) {
-                a.setHasRoundedCorners(true);
-            }
-
-            final float cornerRadius = a.hasRoundedCorners() && displayContext != null
-                    ? ScreenDecorationsUtils.getWindowCornerRadius(displayContext)
-                    : 0f;
-
-            final Rect clipRect = isClosingType
-                    ? new Rect(mRotator.getEndBoundsInStartRotation(change))
-                    : new Rect(change.getEndAbsBounds());
-            clipRect.offsetTo(0, 0);
-
-            final TransitionInfo.Root animRoot = plannableInfo.getRoot(rootIdx);
-            final Rect boundsForOffset =
-                    com.android.window.flags.Flags.refineAncestorSearchAndBounds()
-                            && isClosingType
-                            ? change.getStartAbsBounds() : change.getEndAbsBounds();
-
-            final Point animRelOffset = new Point(
-                    boundsForOffset.left - animRoot.getOffset().x,
-                    boundsForOffset.top - animRoot.getOffset().y);
-
-            animRelOffset.x = Math.max(animRelOffset.x, change.getEndRelOffset().x);
-            animRelOffset.y = Math.max(animRelOffset.y, change.getEndRelOffset().y);
-
-            if (!a.isInitialized()) {
-                final Rect animationRange = isClosingType
-                        ? change.getStartAbsBounds() : change.getEndAbsBounds();
-                a.initialize(animationRange.width(), animationRange.height(),
-                        change.getEndAbsBounds().width(), change.getEndAbsBounds().height());
-            }
-            a.restrictDuration(TransitionAnimation.MAX_ANIMATION_DURATION);
-
-            WindowAnimation winAnim = DefaultSurfaceAnimator.buildWindowAnimation(
-                    a, change, change.getLeash(),
-                    (anim) -> { /* Hook for explicit finish, managed natively by Mixpatcher
-                        start() override */
-                    },
-                    mTransactionPool, mMainExecutor,
-                    animRelOffset, cornerRadius, clipRect,
-                    mRoundedContentBounds.forDisplay(change.getEndDisplayId()));
-
-            startTransaction.setPosition(change.getLeash(), animRelOffset.x, animRelOffset.y);
-            if (a.getExtensionEdges() != 0x0
-                    && (change.hasFlags(FLAG_FILLS_TASK | FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY))) {
-                startTransaction.setEdgeExtensionEffect(change.getLeash(),
-                        a.getExtensionEdges());
-            }
+            WindowAnimation winAnim = PlannerAnimationHelper.setupWindowAnimation(
+                    a, change, plannableInfo, mDisplayController, mRotator,
+                    mTransactionPool, mMainExecutor, mRoundedContentBounds, startTransaction);
 
             if (transitionWindowAnimation == null) {
                 transitionWindowAnimation = new TransitionWindowAnimation(mMainExecutor,
-                        mAnimExecutor);
+                        mAnimExecutor, mTransactionPool);
             }
             transitionWindowAnimation.addWindowAnimation(winAnim);
             plan.setAnimation(change.getContainer(), transitionWindowAnimation);

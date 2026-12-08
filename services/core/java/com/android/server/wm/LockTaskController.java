@@ -20,7 +20,6 @@ import static android.app.ActivityManager.LOCK_TASK_MODE_LOCKED;
 import static android.app.ActivityManager.LOCK_TASK_MODE_NONE;
 import static android.app.ActivityManager.LOCK_TASK_MODE_PINNED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.content.Context.DEVICE_POLICY_SERVICE;
 import static android.content.Context.STATUS_BAR_SERVICE;
 import static android.content.Intent.ACTION_CALL_EMERGENCY;
@@ -69,6 +68,7 @@ import com.android.internal.telephony.CellBroadcastUtils;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.server.LocalServices;
 import com.android.server.am.ActivityManagerService;
+import com.android.server.pm.UserManagerInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
 import java.io.PrintWriter;
@@ -124,11 +124,9 @@ public class LockTaskController {
                 new Pair<>(StatusBarManager.DISABLE_NONE,
                         StatusBarManager.DISABLE2_GLOBAL_ACTIONS));
 
-        if (android.app.supervision.flags.Flags.enableLockTaskFeatureQuickSettings()) {
-            STATUS_BAR_FLAG_MAP_LOCKED.append(DevicePolicyManager.LOCK_TASK_FEATURE_QUICK_SETTINGS,
-                    new Pair<>(StatusBarManager.DISABLE_NONE,
-                            StatusBarManager.DISABLE2_QUICK_SETTINGS));
-        }
+        STATUS_BAR_FLAG_MAP_LOCKED.append(DevicePolicyManager.LOCK_TASK_FEATURE_QUICK_SETTINGS,
+                new Pair<>(StatusBarManager.DISABLE_NONE,
+                        StatusBarManager.DISABLE2_QUICK_SETTINGS));
     }
 
     /** Tag used for disabling of keyguard */
@@ -163,6 +161,8 @@ public class LockTaskController {
     LockPatternUtils mLockPatternUtils;
     @VisibleForTesting
     TelecomManager mTelecomManager;
+    @VisibleForTesting
+    UserManagerInternal mUserManagerInternal;
 
     /**
      * The chain of tasks in LockTask mode, in the order of when they first entered LockTask mode.
@@ -270,12 +270,15 @@ public class LockTaskController {
         // should be finish together in the Task.
         if (activity != taskRoot || activity != taskTop) {
             final TaskFragment taskFragment = activity.getTaskFragment();
-            if (taskFragment.asTask() != null
-                    || !taskFragment.isDelayLastActivityRemoval()
-                    || !taskFragment.hasAdjacentTaskFragment()) {
-                // Don't block activity from finishing if the TaskFragment don't have any adjacent
-                // TaskFragment, or it won't finish together with its adjacent TaskFragment.
-                return false;
+            if (!com.android.window.flags.Flags.lockTaskBlockFinishEmbedded()) {
+                if (taskFragment.asTask() != null
+                        || !taskFragment.isDelayLastActivityRemoval()
+                        || !taskFragment.hasAdjacentTaskFragment()) {
+                    // Don't block activity from finishing if the TaskFragment don't have any
+                    // adjacent TaskFragment, or it won't finish together with its adjacent
+                    // TaskFragment.
+                    return false;
+                }
             }
 
             final boolean hasOtherActivityInTaskFragment =
@@ -286,14 +289,36 @@ public class LockTaskController {
                 return false;
             }
 
-            final boolean hasOtherActivityInTask = task.getActivity(a -> !a.finishing
-                    && a != activity && !taskFragment.isAdjacentTo(a.getTaskFragment())) != null;
-            if (hasOtherActivityInTask) {
-                // Do not block activity from finishing if there are another running activities
-                // after the current and adjacent TaskFragments are removed. Note that we don't
-                // check activities in adjacent TaskFragment because it will be finished together
-                // with TaskFragment regardless of numbers of activities.
-                return false;
+            if (com.android.window.flags.Flags.lockTaskBlockFinishEmbedded()) {
+                final TaskFragment bottomTaskFragment = taskRoot.getTaskFragment();
+                if (bottomTaskFragment == taskFragment.getCompanionTaskFragment()
+                        && bottomTaskFragment.shouldBeFinishedWithCompanionTaskFragment()) {
+                    // Fall through to block the activity from finishing if the bottom-most
+                    // TaskFragment should be finished with the companion TaskFragment.
+                } else {
+                    final boolean hasOtherActivityInTask = task.getActivity(
+                            a -> !a.finishing && a != activity
+                                    && !taskFragment.isAdjacentTo(a.getTaskFragment())) != null;
+                    if (hasOtherActivityInTask) {
+                        // Do not block activity from finishing if there are another running
+                        // activities after the current and adjacent TaskFragments are removed.
+                        // Note that we don't check activities in adjacent TaskFragment because
+                        // it will be finished together with TaskFragment regardless of numbers
+                        // of activities.
+                        return false;
+                    }
+                }
+            } else {
+                final boolean hasOtherActivityInTask = task.getActivity(
+                        a -> !a.finishing && a != activity
+                                && !taskFragment.isAdjacentTo(a.getTaskFragment())) != null;
+                if (hasOtherActivityInTask) {
+                    // Do not block activity from finishing if there are another running activities
+                    // after the current and adjacent TaskFragments are removed. Note that we don't
+                    // check activities in adjacent TaskFragment because it will be finished
+                    // together with TaskFragment regardless of numbers of activities.
+                    return false;
+                }
             }
         }
 
@@ -771,9 +796,9 @@ public class LockTaskController {
                 rootTask.mDisplayContent.executeAppTransition();
             }
         } else if (lockTaskModeState != LOCK_TASK_MODE_NONE) {
-            mSupervisor.handleNonResizableTaskIfNeeded(task, WINDOWING_MODE_UNDEFINED,
+            mSupervisor.handleNonResizableTaskIfNeeded(task,
                     mSupervisor.mRootWindowContainer.getDefaultTaskDisplayArea(),
-                    task.getRootTask(), true /* forceNonResizable */);
+                    true /* forceNonResizable */);
         }
     }
 
@@ -948,12 +973,23 @@ public class LockTaskController {
             flags2 = statusBarFlags.second;
         }
 
+        // For managed profiles, the status bar is managed by the parent user.
+        final int parentUserId = getProfileParentId(userId);
         try {
-            statusBar.disableForUser(flags1, mToken, mContext.getPackageName(), userId);
-            statusBar.disable2ForUser(flags2, mToken, mContext.getPackageName(), userId);
+            statusBar.disableForUser(flags1, mToken, mContext.getPackageName(), parentUserId);
+            statusBar.disable2ForUser(flags2, mToken, mContext.getPackageName(), parentUserId);
         } catch (RemoteException e) {
             Slog.e(TAG, "Failed to set status bar flags", e);
         }
+    }
+
+    private int getProfileParentId(int userId) {
+        if (mUserManagerInternal == null) {
+            mUserManagerInternal = mSupervisor.mService.getUserManagerInternal();
+        }
+        return mUserManagerInternal != null
+                ? mUserManagerInternal.getProfileParentId(userId)
+                : userId;
     }
 
     /**

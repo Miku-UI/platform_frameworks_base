@@ -16,6 +16,7 @@
 
 package com.android.server.personalcontext.component;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.content.ComponentName;
 import android.os.Bundle;
@@ -26,17 +27,15 @@ import android.service.personalcontext.insight.interaction.InsightEvent;
 
 import androidx.annotation.NonNull;
 
-import com.android.server.personalcontext.RefinerWorkflow;
+import com.android.server.personalcontext.LegacyRefinerWorkflow;
 
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
  * Interface to abstract away in-process / service-based refiners.
- *
- * @hide
  */
+@Hide
 public interface Refiner extends Component {
     /** Gets the ComponentName that this component represents. */
     @Nullable
@@ -46,20 +45,29 @@ public interface Refiner extends Component {
 
     /** Gets a grouping of hints the refiner is interested in. */
     @Nullable
-    Set<Set<PublishedContextHint>> getInterestedHintClusters(
-            @NonNull Set<PublishedContextHint> allContextHints,
-            @NonNull Set<UUID> seenIDs,
-            boolean isFirstRun);
+    Set<ContextHint> getInterestedHintClusters(
+            @NonNull Set<ContextHint> allContextHints);
 
     /** Refines hints into more hints. */
     void refine(
+            @NonNull Set<ContextHint> inputHints,
+            @NonNull Consumer<Set<ContextHint>> callback);
+
+    /** Gets a grouping of hints the refiner is interested in. Legacy. */
+    @Nullable
+    Set<PublishedContextHint> getInterestedHintClustersLegacy(
+            @NonNull Set<PublishedContextHint> allContextHints);
+
+    /** Refines hints into more hints. Legacy. */
+    void refine(
             @NonNull Set<PublishedContextHint> inputHints,
             @NonNull Consumer<Set<ContextHint>> callback,
-            @NonNull RefinerWorkflow.InsightConsumer insightCallback);
+            @NonNull LegacyRefinerWorkflow.InsightConsumer insightCallback);
 
-    /** Reports an event for logging. */
+    /** Reports an event for logging. Legacy. */
     void handleEvent(@NonNull String packageName, @NonNull InsightEvent event);
 
-    /** Reports user feedback. */
-    void handleFeedback(@NonNull PublishedContextInsight insight, @Nullable Bundle feedback);
+    /** Reports user feedback. Legacy. */
+    void handleFeedback(
+            @NonNull PublishedContextInsight insight, @Nullable Bundle feedback);
 }

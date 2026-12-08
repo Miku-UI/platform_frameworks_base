@@ -16,9 +16,7 @@
 
 package android.net.wifi.nl80211;
 
-import static android.net.wifi.flags.Flags.FLAG_DEPRECATE_WIFICOND;
-
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.net.wifi.ScanResult;
@@ -35,12 +33,9 @@ import java.util.Objects;
  *
  * Contains the WiFi physical layer attributes and capabilities of the device.
  * It is used to collect these attributes from the device driver via wificond.
- *
- * @hide
  * @deprecated Wificond functionality has moved to the Wi-Fi mainline module.
  *             See {@link com.android.server.wifi.nl80211.Nl80211Native}.
  */
-@FlaggedApi(FLAG_DEPRECATE_WIFICOND)
 @Deprecated
 @SystemApi
 public final class DeviceWiphyCapabilities implements Parcelable {
@@ -80,21 +75,17 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      * @return {@code true} if supported, {@code false} otherwise.
      */
     public boolean isWifiStandardSupported(@WifiStandard int standard) {
-        switch (standard) {
-            case ScanResult.WIFI_STANDARD_LEGACY:
-                return true;
-            case ScanResult.WIFI_STANDARD_11N:
-                return m80211nSupported;
-            case ScanResult.WIFI_STANDARD_11AC:
-                return m80211acSupported;
-            case ScanResult.WIFI_STANDARD_11AX:
-                return m80211axSupported;
-            case ScanResult.WIFI_STANDARD_11BE:
-                return m80211beSupported;
-            default:
+        return switch (standard) {
+            case ScanResult.WIFI_STANDARD_LEGACY -> true;
+            case ScanResult.WIFI_STANDARD_11N -> m80211nSupported;
+            case ScanResult.WIFI_STANDARD_11AC -> m80211acSupported;
+            case ScanResult.WIFI_STANDARD_11AX -> m80211axSupported;
+            case ScanResult.WIFI_STANDARD_11BE -> m80211beSupported;
+            default -> {
                 Log.e(TAG, "isWifiStandardSupported called with invalid standard: " + standard);
-                return false;
-        }
+                yield false;
+            }
+        };
     }
 
     /**
@@ -106,20 +97,12 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      */
     public void setWifiStandardSupport(@WifiStandard int standard, boolean support) {
         switch (standard) {
-            case ScanResult.WIFI_STANDARD_11N:
-                m80211nSupported = support;
-                break;
-            case ScanResult.WIFI_STANDARD_11AC:
-                m80211acSupported = support;
-                break;
-            case ScanResult.WIFI_STANDARD_11AX:
-                m80211axSupported = support;
-                break;
-            case ScanResult.WIFI_STANDARD_11BE:
-                m80211beSupported = support;
-                break;
-            default:
-                Log.e(TAG, "setWifiStandardSupport called with invalid standard: " + standard);
+            case ScanResult.WIFI_STANDARD_11N -> m80211nSupported = support;
+            case ScanResult.WIFI_STANDARD_11AC -> m80211acSupported = support;
+            case ScanResult.WIFI_STANDARD_11AX -> m80211axSupported = support;
+            case ScanResult.WIFI_STANDARD_11BE -> m80211beSupported = support;
+            default -> Log.e(TAG,
+                    "setWifiStandardSupport called with invalid standard: " + standard);
         }
     }
 
@@ -131,24 +114,21 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      * @return {@code true} if supported, {@code false} otherwise.
      */
     public boolean isChannelWidthSupported(@ChannelWidth int chWidth) {
-        switch (chWidth) {
-            case ScanResult.CHANNEL_WIDTH_20MHZ:
-                return true;
-            case ScanResult.CHANNEL_WIDTH_40MHZ:
-                return (m80211nSupported || m80211acSupported || m80211axSupported
+        return switch (chWidth) {
+            case ScanResult.CHANNEL_WIDTH_20MHZ -> true;
+            case ScanResult.CHANNEL_WIDTH_40MHZ -> (m80211nSupported || m80211acSupported
+                    || m80211axSupported || m80211beSupported);
+            case ScanResult.CHANNEL_WIDTH_80MHZ -> (m80211acSupported || m80211axSupported
                     || m80211beSupported);
-            case ScanResult.CHANNEL_WIDTH_80MHZ:
-                return (m80211acSupported || m80211axSupported || m80211beSupported);
-            case ScanResult.CHANNEL_WIDTH_160MHZ:
-                return mChannelWidth160MhzSupported;
-            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ:
-                return mChannelWidth80p80MhzSupported;
-            case ScanResult.CHANNEL_WIDTH_320MHZ:
-                return mChannelWidth320MhzSupported;
-            default:
-                Log.e(TAG, "isChannelWidthSupported called with invalid channel width: " + chWidth);
-        }
-        return false;
+            case ScanResult.CHANNEL_WIDTH_160MHZ -> mChannelWidth160MhzSupported;
+            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ -> mChannelWidth80p80MhzSupported;
+            case ScanResult.CHANNEL_WIDTH_320MHZ -> mChannelWidth320MhzSupported;
+            default -> {
+                Log.e(TAG, "isChannelWidthSupported called with invalid channel width: "
+                        + chWidth);
+                yield false;
+            }
+        };
     }
 
     /**
@@ -158,23 +138,16 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      *        {@link ScanResult#CHANNEL_WIDTH_80MHZ_PLUS_MHZ} and
      *        {@link ScanResult#CHANNEL_WIDTH_320MHZ}
      * @param support {@code true} if supported, {@code false} otherwise.
-     *
-     * @hide
      */
+    @Hide
     public void setChannelWidthSupported(@ChannelWidth int chWidth, boolean support) {
         switch (chWidth) {
-            case ScanResult.CHANNEL_WIDTH_160MHZ:
-                mChannelWidth160MhzSupported = support;
-                break;
-            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ:
-                mChannelWidth80p80MhzSupported = support;
-                break;
-            case ScanResult.CHANNEL_WIDTH_320MHZ:
-                mChannelWidth320MhzSupported = support;
-                break;
-            default:
-                Log.e(TAG, "setChannelWidthSupported called with Invalid channel width: "
-                        + chWidth);
+            case ScanResult.CHANNEL_WIDTH_160MHZ -> mChannelWidth160MhzSupported = support;
+            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ ->
+                    mChannelWidth80p80MhzSupported = support;
+            case ScanResult.CHANNEL_WIDTH_320MHZ -> mChannelWidth320MhzSupported = support;
+            default -> Log.e(TAG, "setChannelWidthSupported called with Invalid channel width: "
+                    + chWidth);
         }
     }
 
@@ -191,9 +164,8 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      * Set maximum number of transmit spatial streams
      *
      * @param streams number of spatial streams
-     *
-     * @hide
      */
+    @Hide
     public void setMaxNumberTxSpatialStreams(int streams) {
         mMaxNumberTxSpatialStreams = streams;
     }
@@ -218,9 +190,8 @@ public final class DeviceWiphyCapabilities implements Parcelable {
 
     /**
      * Set the maximum number of AKM suites supported in the connection request to the driver.
-     *
-     * @hide
      */
+    @Hide
     public void setMaxNumberAkms(int akms) {
         mMaxNumberAkms = akms;
     }
@@ -229,9 +200,8 @@ public final class DeviceWiphyCapabilities implements Parcelable {
      * Set maximum number of receive spatial streams
      *
      * @param streams number of streams
-     *
-     * @hide
      */
+    @Hide
     public void setMaxNumberRxSpatialStreams(int streams) {
         mMaxNumberRxSpatialStreams = streams;
     }

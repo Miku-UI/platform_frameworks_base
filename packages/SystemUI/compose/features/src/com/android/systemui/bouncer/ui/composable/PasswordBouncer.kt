@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -35,6 +36,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,23 +54,39 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.compose.PlatformIconButton
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.modifiers.thenIf
+import com.android.compose.theme.LocalAndroidColorScheme
+import com.android.compose.ui.graphics.painter.rememberDrawablePainter
+import com.android.systemui.Flags.bouncerImeTransitionSync
+import com.android.systemui.Flags.focusAnythingOnBouncer2
 import com.android.systemui.bouncer.ui.viewmodel.PasswordBouncerViewModel
-import com.android.systemui.common.ui.compose.SelectedUserAwareInputConnection
 import com.android.systemui.common.ui.compose.SelectedUserAwareLocalContext
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.inputmethod.data.model.InputMethodModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.ui.composable.syncImeWithTransition
+import com.android.systemui.scene.ui.composable.transitions.BOUNCER_INITIAL_TRANSLATION
+import com.android.systemui.user.useraware.ui.compose.SelectedUserAwareInputConnection
 import kotlinx.coroutines.awaitCancellation
 
 /** UI for the input part of a password-requiring version of the bouncer. */
@@ -95,30 +113,36 @@ internal fun ContentScope.PasswordBouncer(
         }
     }
 
-    val isInputEnabled: Boolean by viewModel.isInputEnabled.collectAsStateWithLifecycle()
-    val animateFailure: Boolean by viewModel.animateFailure.collectAsStateWithLifecycle()
     val isImeSwitcherButtonVisible by
         viewModel.isImeSwitcherButtonVisible.collectAsStateWithLifecycle()
+    val imeSubtype = viewModel.imeSubtype
     val isPasswordRevealed by viewModel.isPasswordRevealed.collectAsStateWithLifecycle()
-    val selectedUserId by viewModel.selectedUserId.collectAsStateWithLifecycle()
+    val selectedUserId: Int = viewModel.selectedUserId
 
-    DisposableEffect(Unit) { onDispose { viewModel.resetTextFieldFocus() } }
+    if (!focusAnythingOnBouncer2()) {
+        DisposableEffect(Unit) { onDispose { viewModel.resetTextFieldFocus() } }
+    }
 
-    LaunchedEffect(animateFailure) {
-        if (animateFailure) {
+    LaunchedEffect(viewModel.animateFailure) {
+        if (viewModel.animateFailure) {
             // We don't currently have a failure animation for password, just consume it:
             viewModel.onFailureAnimationShown()
         }
     }
 
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val textColor = MaterialTheme.colorScheme.onSurface
+    val textFieldBackground = LocalAndroidColorScheme.current.surfaceEffect1
+    val accessibilityLabel = stringResource(R.string.keyguard_accessibility_password)
+    val initialTranslationPx = with(LocalDensity.current) { BOUNCER_INITIAL_TRANSLATION.toPx() }
+    val imeProgressCalculator =
+        remember(initialTranslationPx) { VerticalImeProgressCalculator(initialTranslationPx) }
 
-    DisableSoftKeyboardWhenNotVisible() {
+    DisableSoftKeyboardWhenNotVisible(viewModel) {
         SelectedUserAwareInputConnection(selectedUserId) {
             SelectedUserAwareLocalContext(selectedUserId) {
                 OutlinedSecureTextField(
                     state = viewModel.textFieldState,
-                    enabled = isInputEnabled,
+                    enabled = viewModel.isInputEnabled(),
                     textStyle =
                         LocalTextStyle.current.copy(
                             textAlign =
@@ -137,9 +161,37 @@ internal fun ContentScope.PasswordBouncer(
                     modifier =
                         modifier
                             .width(dimensionResource(id = R.dimen.keyguard_password_field_width))
-                            .sysuiResTag("bouncer_text_entry")
+                            // The tag is relevant for tests and some a11y tools.
+                            .sysuiResTag("passwordEntry")
                             .focusRequester(focusRequester)
-                            .onFocusChanged { viewModel.onTextFieldFocusChanged(it.isFocused) }
+                            .thenIf(!focusAnythingOnBouncer2()) {
+                                Modifier.onFocusChanged {
+                                    viewModel.onTextFieldFocusChanged(it.isFocused)
+                                }
+                            }
+                            .semantics {
+                                isTraversalGroup = true
+                                contentDescription = accessibilityLabel
+                                password()
+                                if (viewModel.textObfuscationMode != TextObfuscationMode.Visible) {
+                                    val maskedText =
+                                        AnnotatedString(
+                                            PinInputBullet.repeat(
+                                                viewModel.textFieldState.text.length
+                                            )
+                                        )
+                                    editableText = maskedText
+                                    text = maskedText
+                                }
+                            }
+                            .thenIf(bouncerImeTransitionSync()) {
+                                Modifier.syncImeWithTransition(
+                                    contentScope = this@PasswordBouncer,
+                                    elementKey = Bouncer.Elements.Content,
+                                    targetContentKey = Overlays.Bouncer,
+                                    progressCalculator = imeProgressCalculator,
+                                )
+                            }
                             .onInterceptKeyBeforeSoftKeyboard { keyEvent ->
                                 if (keyEvent.key == Key.Back) {
                                     viewModel.onImeDismissed()
@@ -151,19 +203,26 @@ internal fun ContentScope.PasswordBouncer(
                     trailingIcon =
                         if (hasAnyTrailingIcons(viewModel, isImeSwitcherButtonVisible)) {
                             {
-                                trailingIcons(
+                                TrailingIcons(
                                     viewModel,
-                                    color,
                                     isImeSwitcherButtonVisible,
                                     isPasswordRevealed,
+                                    imeSubtype,
                                 )
                             }
                         } else null,
                     shape = RoundedCornerShape(28.dp),
                     colors =
                         OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = color,
-                            unfocusedBorderColor = color,
+                            focusedContainerColor = textFieldBackground,
+                            unfocusedContainerColor = textFieldBackground,
+                            disabledContainerColor = textFieldBackground,
+                            focusedTextColor = textColor,
+                            unfocusedTextColor = textColor,
+                            focusedBorderColor = MaterialTheme.colorScheme.secondary,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent,
+                            cursorColor = textColor,
                         ),
                 )
             }
@@ -183,22 +242,25 @@ private fun hasAnyTrailingIcons(
 }
 
 @Composable
-private fun trailingIcons(
+private fun TrailingIcons(
     viewModel: PasswordBouncerViewModel,
-    color: Color,
     isImeSwitcherButtonVisible: Boolean,
     isPasswordRevealed: Boolean,
+    subtype: InputMethodModel.Subtype?,
 ) {
+    val iconColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val iconBackground = MaterialTheme.colorScheme.secondaryContainer
+
     if (!viewModel.isMoreIndicatorsAndButtonsEnabled) {
         if (isImeSwitcherButtonVisible) {
-            ImeSwitcherButton(viewModel, color)
+            ImeSwitcherButton(viewModel, iconColor, iconBackground, subtype)
         }
         return
     }
 
     Row() {
         if (isImeSwitcherButtonVisible) {
-            ImeSwitcherButton(viewModel, color)
+            ImeSwitcherButton(viewModel, iconColor, iconBackground, subtype)
         }
         IconButton(
             onClick = {
@@ -210,14 +272,18 @@ private fun trailingIcons(
             },
             colors =
                 IconButtonDefaults.filledIconButtonColors(
-                    contentColor = color,
-                    containerColor = Color.Transparent,
+                    contentColor = iconColor,
+                    containerColor = iconBackground,
                 ),
         ) {
             Icon(
                 imageVector =
                     if (isPasswordRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                contentDescription = null,
+                contentDescription =
+                    stringResource(
+                        if (isPasswordRevealed) R.string.accessibility_hide_password
+                        else R.string.accessibility_show_password
+                    ),
                 // 24p matches the size of ImeSwitcherButton's icon
                 modifier = Modifier.size(24.dp),
             )
@@ -227,18 +293,51 @@ private fun trailingIcons(
 
 /** Button for changing the password input method (IME). */
 @Composable
-private fun ImeSwitcherButton(viewModel: PasswordBouncerViewModel, color: Color) {
+private fun ImeSwitcherButton(
+    viewModel: PasswordBouncerViewModel,
+    iconColor: Color,
+    iconBackground: Color,
+    subtype: InputMethodModel.Subtype?,
+) {
     val context = LocalContext.current
-    PlatformIconButton(
+    val subtypeIcon =
+        subtype?.icon?.let { icon ->
+            android.graphics.drawable.Icon.createWithResource(icon.packageName, icon.resId)
+                .loadDrawable(context)
+        }
+
+    IconButton(
         onClick = { viewModel.onImeSwitcherButtonClicked(context.displayId) },
-        iconResource = R.drawable.ic_lockscreen_ime,
-        contentDescription = stringResource(R.string.accessibility_ime_switch_button),
         colors =
             IconButtonDefaults.filledIconButtonColors(
-                contentColor = color,
-                containerColor = Color.Transparent,
+                contentColor = iconColor,
+                containerColor = iconBackground,
             ),
-    )
+    ) {
+        when {
+            subtypeIcon != null -> {
+                Icon(
+                    painter = rememberDrawablePainter(subtypeIcon),
+                    contentDescription = stringResource(R.string.accessibility_ime_switch_button),
+                    tint = iconColor,
+                )
+            }
+            !subtype?.shortLabel.isNullOrBlank() -> {
+                Text(
+                    text = subtype.shortLabel!!,
+                    color = iconColor,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            else -> {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_lockscreen_ime),
+                    contentDescription = stringResource(R.string.accessibility_ime_switch_button),
+                    tint = iconColor,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -247,8 +346,7 @@ private fun ImeSwitcherButton(viewModel: PasswordBouncerViewModel, color: Color)
  */
 @Composable
 private fun RequestFocus(focusRequester: FocusRequester, viewModel: PasswordBouncerViewModel) {
-    val isTextFieldFocusRequested by
-        viewModel.isTextFieldFocusRequested.collectAsStateWithLifecycle()
+    val isTextFieldFocusRequested = viewModel.isTextFieldFocusRequested
     LaunchedEffect(isTextFieldFocusRequested) {
         if (isTextFieldFocusRequested) {
             focusRequester.requestFocus()
@@ -258,18 +356,26 @@ private fun RequestFocus(focusRequester: FocusRequester, viewModel: PasswordBoun
 
 /** Disables the visibility of the IME when the bouncer is not visible. */
 @Composable
-fun ContentScope.DisableSoftKeyboardWhenNotVisible(content: @Composable () -> Unit) {
+fun ContentScope.DisableSoftKeyboardWhenNotVisible(
+    viewModel: PasswordBouncerViewModel,
+    content: @Composable () -> Unit,
+) {
     val shouldImeBeVisible by remember {
         derivedStateOf { shouldImeBeVisible(layoutState.transitionState) }
     }
-    DisableSoftKeyboard(!shouldImeBeVisible) { content() }
+    DisableSoftKeyboard(!shouldImeBeVisible, viewModel) { content() }
 }
 
 /** Disables the visibility of the IME without affecting the text field focus. */
 @Composable
-fun DisableSoftKeyboard(disabled: Boolean, content: @Composable () -> Unit) {
+private fun DisableSoftKeyboard(
+    disabled: Boolean,
+    viewModel: PasswordBouncerViewModel,
+    content: @Composable () -> Unit,
+) {
     InterceptPlatformTextInput(
         interceptor = { request, nextHandler ->
+            viewModel.logImeInterception(disabled)
             if (disabled) {
                 awaitCancellation()
             } else {
@@ -286,6 +392,14 @@ private fun shouldImeBeVisible(transitionState: TransitionState): Boolean {
     if (transitionState.isIdle(Overlays.Bouncer)) return true
 
     val transition = transitionState as? TransitionState.Transition
+
+    if (bouncerImeTransitionSync()) {
+        // Permit IME soft keyboard start immediately during transitions. Returning true
+        // prevents the DisableSoftKeyboard wrapper from intercepting and cancelling the IME,
+        // allowing the ImeTransitionSyncModifier to request and drive the window insets animation.
+        return transitionState.isTransitioningFromOrTo(Overlays.Bouncer)
+    }
+
     val progressThresholdForShowingIME = 0.75
     if (transition?.isTransitioning(to = Overlays.Bouncer) == true) {
         return when {

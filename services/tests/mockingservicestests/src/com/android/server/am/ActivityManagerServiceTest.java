@@ -35,7 +35,10 @@ import static android.content.ContentResolver.SCHEME_CONTENT;
 import static android.content.Intent.FILL_IN_ACTION;
 import static android.content.pm.ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN;
 import static android.content.pm.ApplicationInfo.BACKUP_AGENT_PROCESS_PCC;
+import static android.os.PowerExemptionManager.REASON_BOOT_COMPLETED;
 import static android.os.PowerExemptionManager.REASON_DENIED;
+import static android.os.PowerExemptionManager.REASON_ROLE_DIALER;
+import static android.os.PowerExemptionManager.TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED;
 import static android.os.UserHandle.USER_ALL;
 import static android.util.DebugUtils.valueToString;
 
@@ -47,8 +50,25 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__DISALLOWED;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__NOT_PERMITTED_PER_ALLOW_COMPONENT_ACCESS;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__PERMITTED_PER_ALLOW_COMPONENT_ACCESS;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__SELF_ASSOCIATION;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__ASSOCIATION_FROM_SYSTEM_UID;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__ASSOCIATION_WITH_SYSTEM_UID;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__INTRA_SANDBOX;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__NOT_PERMITTED_BY_ALLOW_ASSOCIATION;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PACKAGE_ALLOW_ASSOCIATION_ABSENT;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PCC_TO_TRUSTED_COMPONENT;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PERMITTED_BY_ALLOW_ASSOCIATION;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__SAFE_BUNDLE;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__SAME_UID;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TRUSTED_PROVIDER;
+import static com.android.os.privatecompute.PrivateComputeAtomsLog.PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN;
 import static com.android.server.am.ActivityManagerInternalTest.CustomThread;
 import static com.android.server.am.ActivityManagerService.Injector;
+import static com.android.server.am.AmReflectionUtils.setField;
 import static com.android.server.am.ProcessList.NETWORK_STATE_BLOCK;
 import static com.android.server.am.ProcessList.NETWORK_STATE_NO_CHANGE;
 import static com.android.server.am.ProcessList.NETWORK_STATE_UNBLOCK;
@@ -70,11 +90,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
-import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -88,13 +109,17 @@ import android.app.ActivityManager;
 import android.app.ActivityManager.ProcessState;
 import android.app.AppGlobals;
 import android.app.AppOpsManager;
+import android.app.ApplicationErrorReport;
+import android.app.ApplicationExitInfo;
 import android.app.ApplicationThreadConstants;
 import android.app.BackgroundStartPrivileges;
 import android.app.BroadcastOptions;
 import android.app.ForegroundServiceDelegationOptions;
+import android.app.IApplicationThread;
 import android.app.IUidObserver;
 import android.app.Notification;
 import android.app.NotificationChannel;
+import android.app.RemoteServiceException;
 import android.app.SyncNotedAppOp;
 import android.app.backup.BackupAnnotations;
 import android.app.usage.UsageStatsManagerInternal;
@@ -112,13 +137,18 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
+import android.content.pm.ProcessInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.SignedPackage;
 import android.content.pm.SigningDetails;
+import android.content.pm.UserInfo;
+import android.content.res.CompatibilityInfo;
+import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.AppZygote;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -135,12 +165,16 @@ import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.instrumentation.IOffsetCallback;
 import android.os.instrumentation.MethodDescriptor;
+import android.os.storage.StorageManager;
 import android.permission.IPermissionManager;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -154,19 +188,31 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.internal.os.SomeArgs;
+import com.android.internal.os.Zygote;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.modules.utils.testing.TestableDeviceConfig;
 import com.android.sdksandbox.flags.Flags;
 import com.android.server.LocalServices;
+import com.android.server.StorageManagerInternal;
 import com.android.server.SystemConfig;
 import com.android.server.am.BroadcastController.StickyBroadcast;
 import com.android.server.am.ProcessList.IsolatedUidRange;
 import com.android.server.am.ProcessList.IsolatedUidRangeAllocator;
+import com.android.server.am.ProcessStateInfoMap.ProcessStateInfo;
 import com.android.server.am.UidObserverController.ChangeRecord;
+import com.android.server.am.psc.OomAdjuster;
+import com.android.server.am.psc.ProcessRecordInternal;
+import com.android.server.am.psc.ProcessServiceRecordInternal;
 import com.android.server.appop.AppOpsService;
+import com.android.server.compat.PlatformCompat;
 import com.android.server.job.JobSchedulerInternal;
 import com.android.server.notification.NotificationManagerInternal;
+import com.android.server.pm.UserManagerInternal;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.privatecompute.PccSandboxManagerInternal;
 import com.android.server.privatecompute.PrivateComputeStatsLogUtil;
+import com.android.server.uri.NeededUriGrants;
+import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.ActivityTaskManagerService;
 
@@ -174,13 +220,17 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.mockito.MockitoAnnotations;
 import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
+import org.mockito.stubbing.Answer;
 import org.mockito.verification.VerificationMode;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -223,20 +273,27 @@ public class ActivityManagerServiceTest {
     private static final String APPLY_SDK_SANDBOX_NEXT_RESTRICTIONS = ":isSdkSandboxNext";
     private static final int TEST_UID = 11111;
     private static final int TEST_PID = 22222;
+    private static final int TEST_APP_ID = 33333;
     private static final String TEST_PACKAGE = "com.test.package";
     private static final int USER_ID = 666;
 
     // Example UIDs for different process types
     private static final int PCC_UID_1 = Process.FIRST_PCC_UID;
+    private static final int PCC_UID_2 = Process.FIRST_PCC_UID + 1;
     private static final int REGULAR_UID = 10200;
     private static final int REGULAR_UID_2 = 10201;
 
     private static final String PCC_PACKAGE_1 = "com.pcc.package1";
+    private static final String PCC_PACKAGE_2 = "com.pcc.package2";
     private static final String REGULAR_PACKAGE = "com.regular.package";
     private static final String REGULAR_PACKAGE_2 = "com.regular.package2";
 
     private static final long TEST_PROC_STATE_SEQ1 = 555;
     private static final long TEST_PROC_STATE_SEQ2 = 556;
+
+    private static final String ATTACH_TEST_PACKAGE = "com.target";
+    private static final int ATTACH_TEST_PID = 99999;
+    private static final long ATTACH_TEST_START_SEQ = 12345;
 
     private static final String TEST_AUTHORITY = "test_authority";
     private static final String TEST_MIME_TYPE = "application/test_type";
@@ -250,6 +307,8 @@ public class ActivityManagerServiceTest {
     private static final ComponentName TEST_COMPONENT = new ComponentName(TEST_PACKAGE,
             "TestClass");
     private static final int ALL_SET_FLAG = 0xFFFFFFFF;
+
+    private static final String TEST_EXIT_REASON_STRING = "test_exit_reason";
 
     private static final int[] UID_RECORD_CHANGES = {
         UidRecord.CHANGE_PROCSTATE,
@@ -284,6 +343,18 @@ public class ActivityManagerServiceTest {
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule = new ExtendedMockitoRule.Builder(this)
+            .mockStatic(AppGlobals.class)
+            .spyStatic(ServiceManager.class)
+            .spyStatic(PrivateComputeStatsLogUtil.class)
+            .addStaticMockFixtures(TestableDeviceConfig::new)
+            .setStrictness(Strictness.LENIENT)
+            .build();
+
     private Context mContext = getInstrumentation().getTargetContext();
 
     @Mock private AppOpsService mAppOpsService;
@@ -297,30 +368,28 @@ public class ActivityManagerServiceTest {
     @Mock private JobSchedulerInternal mJobSchedulerInternal;
     @Mock private ContentResolver mContentResolver;
     @Mock private PccSandboxManagerInternal mMockPccSandboxManagerInternal;
+    @Mock private StorageManagerInternal mStorageManagerInternal;
 
     private TestInjector mInjector;
     private ActivityManagerService mAms;
     private ActiveServices mActiveServices;
     private HandlerThread mHandlerThread;
     private TestHandler mHandler;
-    private MockitoSession mMockingSession;
     private ProcessRecord mProcessRecord;
 
     @Before
     public void setUp() throws Exception {
-        mMockingSession = mockitoSession()
-                .initMocks(this)
-                .mockStatic(AppGlobals.class)
-                .spyStatic(ServiceManager.class)
-                .spyStatic(PrivateComputeStatsLogUtil.class)
-                .strictness(Strictness.LENIENT)
-                .startMocking();
-        MockitoAnnotations.initMocks(this);
-
+        LocalServices.removeAllServicesForTest();
         LocalServices.addService(PackageManagerInternal.class, mPackageManagerInternal);
         LocalServices.addService(ActivityTaskManagerInternal.class, mActivityTaskManagerInternal);
         LocalServices.addService(NotificationManagerInternal.class, mNotificationManagerInternal);
         LocalServices.addService(JobSchedulerInternal.class, mJobSchedulerInternal);
+        LocalServices.addService(UriGrantsManagerInternal.class,
+                mock(UriGrantsManagerInternal.class));
+
+        UserManagerInternal umInternal = mock(UserManagerInternal.class);
+        doReturn(mock(UserInfo.class)).when(umInternal).getUserInfo(anyInt());
+        LocalServices.addService(UserManagerInternal.class, umInternal);
 
         doReturn(new ComponentName("", "")).when(mPackageManagerInternal)
                 .getSystemUiServiceComponent();
@@ -331,6 +400,11 @@ public class ActivityManagerServiceTest {
         doReturn(new String[]{""}).when(mPackageManager).getPackagesForUid(eq(Process.myUid()));
 
         LocalServices.addService(PccSandboxManagerInternal.class, mMockPccSandboxManagerInternal);
+
+        LocalServices.addService(StorageManagerInternal.class, mStorageManagerInternal);
+        doReturn(Zygote.MOUNT_EXTERNAL_NONE)
+                .when(mStorageManagerInternal)
+                .getExternalStorageMountMode(anyInt(), any());
 
         mHandlerThread = new HandlerThread(TAG);
         mHandlerThread.start();
@@ -344,14 +418,21 @@ public class ActivityManagerServiceTest {
         doReturn(true).when(mUserController).isUserOrItsParentRunning(anyInt());
         mAms = new ActivityManagerService(mInjector, mServiceThreadRule.getThread(),
                 mUserController);
+        setFieldValue(
+                ActivityManagerService.class,
+                mAms,
+                "mHiddenApiBlacklist",
+                mock(ActivityManagerService.HiddenApiSettings.class));
         mAms.mConstants.mNetworkAccessTimeoutMs = 2000;
         mAms.mActivityTaskManager = new ActivityTaskManagerService(mContext);
         mAms.mActivityTaskManager.initialize(null, null, mAms.mProcessStateController,
                 mHandler.getLooper());
         mAms.mAtmInternal = mActivityTaskManagerInternal;
+        mAms.mPackageManagerInt = mPackageManagerInternal;
         mAms.mUsageStatsService = mock(UsageStatsManagerInternal.class);
         mHandler.setRunnablesToIgnore(
                 List.of(mAms.mUidObserverController.getDispatchRunnableForTest()));
+
 
         // Required for updating DeviceConfig.
         InstrumentationRegistry.getInstrumentation()
@@ -362,41 +443,42 @@ public class ActivityManagerServiceTest {
         sProcessListSettingsListener = mAms.mProcessList.getProcessListSettingsListener();
         assertThat(sProcessListSettingsListener).isNotNull();
 
-        mProcessRecord = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(), "name", 12345));
+        mProcessRecord = new ProcessRecord(mAms, mContext.getApplicationInfo(), "name", 12345);
 
         // Ensure certain services and constants are defined properly.
         assertEquals(USAGE_STATS_INTERACTION,
-                mAms.mConstants.USAGE_STATS_INTERACTION_INTERVAL_POST_S);
+                mAms.mConstants.USAGE_STATS_INTERACTION_INTERVAL);
         assertEquals(SERVICE_USAGE_INTERACTION,
-                mAms.mConstants.SERVICE_USAGE_INTERACTION_TIME_POST_S);
+                mAms.mConstants.SERVICE_USAGE_INTERACTION_TIME);
+    }
+
+    private static <T> void setFieldValue(Class<?> clazz, Object obj, String fieldName, T val) {
+        try {
+            Field field = clazz.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(obj, val);
+        } catch (NoSuchFieldException | IllegalAccessException e) {
+            throw new RuntimeException("Failed to set field " + fieldName + " on " + clazz, e);
+        }
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void bindPccBackupAgent_logsPccBackupAgentStarted() throws Exception {
         runBindBackupAgentAndVerifyLogging(BACKUP_AGENT_PROCESS_PCC, PCC_UID_1, true, times(1));
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void bindPccBackupAgent_processStartFailed_doesNotLogPccBackupAgentStarted()
             throws Exception {
         runBindBackupAgentAndVerifyLogging(BACKUP_AGENT_PROCESS_PCC, PCC_UID_1, false, never());
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void bindPccBackupAgent_nonPccProcess_doesNotLogPccBackupAgentStarted()
             throws Exception {
         runBindBackupAgentAndVerifyLogging(BACKUP_AGENT_PROCESS_MAIN, -1, true, never());
     }
 
-    @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void bindPccBackupAgent_pccFlagDisabled_doesNotLogPccBackupAgentStarted()
-            throws Exception {
-        runBindBackupAgentAndVerifyLogging(BACKUP_AGENT_PROCESS_PCC, PCC_UID_1, true, never());
-    }
 
     private void runBindBackupAgentAndVerifyLogging(int backupAgentProcess, int expectedPccUid,
             boolean startSucceeds, VerificationMode mode) throws Exception {
@@ -429,7 +511,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_SystemUid_BypassesCheck() {
         // Setup a Target that blocks everyone
         setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, List.of());
@@ -443,7 +524,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_SameUid_BypassesCheck() {
         // Setup a Target that blocks everyone
         setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, List.of());
@@ -457,24 +537,155 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_pccToRegular_isDelegatedToPccSandboxManager() {
-        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
-                eq(PCC_UID_1), eq(PCC_PACKAGE_1), eq(REGULAR_UID), eq(REGULAR_PACKAGE),
-                anyInt(), nullable(Bundle.class)))
-                .thenReturn(false);
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                false);
+        doReturn(encodedReason)
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                eq(PCC_UID_1), eq(PCC_PACKAGE_1), eq(REGULAR_UID), eq(REGULAR_PACKAGE), anyInt(),
+                nullable(Bundle.class));
 
         boolean allowed = mAms.validateAssociationAllowedLocked(
                 PCC_PACKAGE_1, PCC_UID_1, REGULAR_PACKAGE, REGULAR_UID,
                 ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /*debugTag=*/ null);
 
         assertFalse("Association between a PCC UID and a regular UID should be denied", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__DISALLOWED),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PACKAGE_ALLOW_ASSOCIATION_ABSENT),
+                anyInt(),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
+    public void testValidateAssociationAllowed_pccToPcc_logsIntraSandbox() {
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__INTRA_SANDBOX,
+                true);
+        doReturn(encodedReason)
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                        eq(PCC_UID_1), eq(PCC_PACKAGE_1), eq(PCC_UID_2), eq(PCC_PACKAGE_2),
+                        anyInt(),
+                        nullable(Bundle.class));
+
+        boolean allowed = mAms.validateAssociationAllowedLocked(
+                PCC_PACKAGE_1, PCC_UID_1, PCC_PACKAGE_2, PCC_UID_2,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /*debugTag=*/ null);
+
+        assertTrue("Association should be allowed", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__INTRA_SANDBOX),
+                anyInt(),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
+    public void testValidateAssociationAllowed_provider_logsTrustedProvider() {
+        doReturn(
+                PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                        PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TRUSTED_PROVIDER,
+                        true))
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                        eq(REGULAR_UID), eq(REGULAR_PACKAGE), eq(PCC_UID_1), eq(PCC_PACKAGE_1),
+                        anyInt(),
+                        nullable(Bundle.class));
+
+        boolean allowed = mAms.validateAssociationAllowedLocked(
+                REGULAR_PACKAGE, REGULAR_UID, PCC_PACKAGE_1, PCC_UID_1,
+                ActivityManagerService.ASSOCIATION_TYPE_PROVIDER, /*debugTag=*/ null);
+
+        assertTrue("Association should be allowed", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TRUSTED_PROVIDER),
+                anyInt(),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
+    public void testValidateAssociationAllowed_service_logsSafeBundle() {
+        doReturn(
+                PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                        PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__SAFE_BUNDLE,
+                        true))
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                        eq(REGULAR_UID), eq(REGULAR_PACKAGE), eq(PCC_UID_1), eq(PCC_PACKAGE_1),
+                        anyInt(),
+                        nullable(Bundle.class));
+
+        boolean allowed = mAms.validateAssociationAllowedLocked(
+                REGULAR_PACKAGE, REGULAR_UID, PCC_PACKAGE_1, PCC_UID_1,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /*debugTag=*/ null);
+
+        assertTrue("Association should be allowed", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__SAFE_BUNDLE),
+                anyInt(),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
+    public void testValidateAssociationAllowed_pccToTrusted_logsPccToTrustedComponent() {
+        doReturn(
+                PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                        PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PCC_TO_TRUSTED_COMPONENT,
+                        true))
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                        eq(PCC_UID_1), eq(PCC_PACKAGE_1), eq(REGULAR_UID), eq(REGULAR_PACKAGE),
+                        anyInt(),
+                        nullable(Bundle.class));
+
+        boolean allowed = mAms.validateAssociationAllowedLocked(
+                PCC_PACKAGE_1, PCC_UID_1, REGULAR_PACKAGE, REGULAR_UID,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /*debugTag=*/ null);
+
+        assertTrue("Association should be allowed", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PCC_TO_TRUSTED_COMPONENT),
+                anyInt(),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
+    public void testValidateAssociationAllowed_pcc_samePackageDifferentUid_logsSelfAssociation() {
+        int mockDecision = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__INTRA_SANDBOX,
+                true);
+        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(eq(PCC_UID_1),
+                eq(PCC_PACKAGE_1), eq(PCC_UID_2), eq(PCC_PACKAGE_1), anyInt(),
+                nullable(Bundle.class))).thenReturn(mockDecision);
+
+        boolean allowed = mAms.validateAssociationAllowedLocked(
+                PCC_PACKAGE_1, PCC_UID_1, PCC_PACKAGE_1, PCC_UID_2,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /*debugTag=*/ null);
+
+        assertTrue("Association should be allowed", allowed);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED),
+                anyInt(),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__SELF_ASSOCIATION),
+                anyLong(),
+                anyBoolean()
+        ));
     }
 
     // ActivityManagerService allows associations if there are no associations defined.
     // This test ensures that the PCC logic is NOT triggered for regular UIDs.
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowed_regularToRegular_fallsThrough() {
         boolean allowed = mAms.validateAssociationAllowedLocked(
                 REGULAR_PACKAGE, REGULAR_UID, REGULAR_PACKAGE_2, REGULAR_UID_2,
@@ -484,7 +695,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_NoPolicy_Allowed() {
         setupAllowComponentAccessPolicy(TEST_CALLER_PKG, TEST_USER_ID, /* allowedPackages= */ null);
         setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, /* allowedPackages= */ null);
@@ -501,7 +711,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_EgressBlock_Denied() {
         List<SignedPackage> callerRules = List.of(createSignedPackage(
                 "com.trusted.service", /* cert= */ null));
@@ -520,7 +729,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_IngressBlock_Denied() {
         setupAllowComponentAccessPolicy(TEST_CALLER_PKG, TEST_USER_ID, /* allowedPackages= */ null);
 
@@ -540,7 +748,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_MutualAllow_Allowed() {
         setupAllowComponentAccessPolicy(
                 TEST_CALLER_PKG,
@@ -564,7 +771,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_CertMismatch_Denied() {
         List<SignedPackage> rules = List.of(createSignedPackage(TEST_CALLER_PKG, "CERT_OFFICIAL"));
         setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, rules);
@@ -582,28 +788,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
-    public void testValidateAssociation_ComponentAccess_FlagDisabled_IgnoresPolicy() {
-        List<SignedPackage> targetRules =
-                List.of(createSignedPackage("com.some.other.app", /* cert= */ null));
-        setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, targetRules);
-        setupAllowComponentAccessPolicy(TEST_CALLER_PKG, TEST_USER_ID, /* allowedPackages= */null);
-
-        setupPackageSigning(TEST_CALLER_PKG, CERT_A);
-        setupPackageSigning(TEST_TARGET_PKG, CERT_B);
-
-        boolean result =
-                mAms.validateAssociationAllowedLocked(
-                        TEST_CALLER_PKG, TEST_CALLER_UID, TEST_TARGET_PKG, TEST_TARGET_UID,
-                        ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /* debugTag= */ null);
-
-        assertTrue("When flag is disabled, manifest policies must be ignored", result);
-    }
-
-    @Test
-    @RequiresFlagsEnabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowedPerSystemLocked_NonPcc_NoAssociations_Allowed()
             throws Exception {
         MockitoSession mockitoSession = mockitoSession()
@@ -618,17 +802,19 @@ public class ActivityManagerServiceTest {
             ArrayMap<String, ArraySet<String>> allowedAssociations = new ArrayMap<>();
             when(mockSystemConfig.getAllowedAssociations()).thenReturn(allowedAssociations);
 
-            boolean allowed =
-                    mAms.validateAssociationAllowedPerSystemLocked(
-                            REGULAR_PACKAGE,
-                            REGULAR_UID,
-                            REGULAR_PACKAGE_2,
-                            REGULAR_UID_2,
-                            ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
-                            null);
+            int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                    REGULAR_PACKAGE,
+                    REGULAR_UID,
+                    REGULAR_PACKAGE_2,
+                    REGULAR_UID_2,
+                    ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
+                    null);
 
             assertTrue("Association should be allowed for non-PCC packages with no sysconfig rules",
-                    allowed);
+                    PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+            assertEquals(
+                    PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                    PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
         } finally {
             mockitoSession.finishMocking();
         }
@@ -638,15 +824,17 @@ public class ActivityManagerServiceTest {
     // --- PCC SystemConfig and PccSandboxManager Tests ------
     // ------------------------------------------------------------------------
     @Test
-    @RequiresFlagsEnabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void
             testValidateAssociationAllowedPerSystemLocked_PccManagerDeniedNoAssociations() {
-        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                false);
+        doReturn(encodedReason)
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
                 anyInt(), anyString(), anyInt(), anyString(), anyInt(),
-                nullable(Bundle.class))).thenReturn(false);
+                nullable(Bundle.class));
 
-        boolean allowed =
+        int decision =
                 mAms.validateAssociationAllowedPerSystemLocked(
                         PCC_PACKAGE_1,
                         PCC_UID_1,
@@ -656,12 +844,13 @@ public class ActivityManagerServiceTest {
                         null);
 
         assertFalse("Association should be denied with no explicit sysconfig associations",
-                allowed);
+                PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+        assertEquals(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PACKAGE_ALLOW_ASSOCIATION_ABSENT,
+                PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowedPerSystemLocked_PccManagerDenied_SysConfigAllowed()
             throws Exception {
         MockitoSession mockitoSession = mockitoSession()
@@ -669,10 +858,13 @@ public class ActivityManagerServiceTest {
                 .strictness(Strictness.LENIENT)
                 .startMocking();
         try {
+            int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                    PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                    false);
             when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
                     anyInt(), anyString(), anyInt(), anyString(), anyInt(),
                     nullable(Bundle.class)))
-                    .thenReturn(false);
+                    .thenReturn(encodedReason);
 
             SystemConfig mockSystemConfig = mock(SystemConfig.class);
             ExtendedMockito.doReturn(mockSystemConfig).when(SystemConfig::getInstance);
@@ -691,26 +883,26 @@ public class ActivityManagerServiceTest {
             when(mPackageManager.getApplicationInfo(eq(REGULAR_PACKAGE), anyLong(), anyInt()))
                     .thenReturn(regularAppInfo);
 
-            boolean allowed =
-                    mAms.validateAssociationAllowedPerSystemLocked(
-                            PCC_PACKAGE_1,
-                            PCC_UID_1,
-                            REGULAR_PACKAGE,
-                            REGULAR_UID,
-                            ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
-                            null);
+            int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                    PCC_PACKAGE_1,
+                    PCC_UID_1,
+                    REGULAR_PACKAGE,
+                    REGULAR_UID,
+                    ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
+                    null);
 
             assertTrue(
                     "Association should be allowed by sysconfig if PccSandboxManager denies",
-                    allowed);
+                    PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+            assertEquals(
+                    PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__PERMITTED_BY_ALLOW_ASSOCIATION,
+                    PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
         } finally {
             mockitoSession.finishMocking();
         }
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testValidateAssociationAllowedPerSystemLocked_PccManagerDenied_SysConfigDenied()
             throws Exception {
         MockitoSession mockitoSession = mockitoSession()
@@ -718,10 +910,13 @@ public class ActivityManagerServiceTest {
                 .strictness(Strictness.LENIENT)
                 .startMocking();
         try {
-            when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
+            doReturn(
+                    PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                            PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                            false))
+                .when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
                     anyInt(), anyString(), anyInt(), anyString(), anyInt(),
-                    nullable(Bundle.class)))
-                    .thenReturn(false);
+                    nullable(Bundle.class));
 
             SystemConfig mockSystemConfig = mock(SystemConfig.class);
             ExtendedMockito.doReturn(mockSystemConfig).when(SystemConfig::getInstance);
@@ -741,36 +936,95 @@ public class ActivityManagerServiceTest {
             when(mPackageManager.getApplicationInfo(eq(REGULAR_PACKAGE), anyLong(), anyInt()))
                     .thenReturn(regularAppInfo);
 
-            boolean allowed =
-                    mAms.validateAssociationAllowedPerSystemLocked(
-                            PCC_PACKAGE_1,
-                            PCC_UID_1,
-                            REGULAR_PACKAGE,
-                            REGULAR_UID,
-                            ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
-                            null);
+            int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                    PCC_PACKAGE_1,
+                    PCC_UID_1,
+                    REGULAR_PACKAGE,
+                    REGULAR_UID,
+                    ActivityManagerService.ASSOCIATION_TYPE_SERVICE,
+                    null);
 
-            assertFalse("Association should be denied by sysconfig", allowed);
+            assertFalse("Association should be denied by sysconfig",
+                    PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+            assertEquals(
+                    PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__NOT_PERMITTED_BY_ALLOW_ASSOCIATION,
+                    PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
         } finally {
             mockitoSession.finishMocking();
         }
+    }
+
+    @Test
+    public void testValidateAssociationAllowedPerSystemLocked_pcc_sameUid_allowed() {
+        int mockDecision = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                false);
+        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(anyInt(), anyString(),
+                anyInt(), anyString(), anyInt(), any())).thenReturn(mockDecision);
+
+        int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                PCC_PACKAGE_1, PCC_UID_1, PCC_PACKAGE_1, PCC_UID_1,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, null);
+
+        assertTrue("Same UID association should be allowed",
+                PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+        assertEquals(PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__SAME_UID,
+                PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
+    }
+
+    @Test
+    public void testValidateAssociationAllowedPerSystemLocked_pcc_fromSystemUid_allowed() {
+        int mockDecision = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                false);
+        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
+                anyInt(), anyString(), anyInt(), anyString(), anyInt(), any())).thenReturn(
+                mockDecision);
+
+        int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                SYSTEM_PKG, Process.SYSTEM_UID, PCC_PACKAGE_1, PCC_UID_1,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, null);
+
+        assertTrue("Association from system UID should be allowed",
+                PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+        assertEquals(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__ASSOCIATION_FROM_SYSTEM_UID,
+                PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
+    }
+
+    @Test
+    public void testValidateAssociationAllowedPerSystemLocked_pcc_withSystemUid_allowed() {
+        int mockDecision = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                false);
+        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
+                anyInt(), anyString(), anyInt(), anyString(), anyInt(), any())).thenReturn(
+                mockDecision);
+
+        int decision = mAms.validateAssociationAllowedPerSystemLocked(
+                PCC_PACKAGE_1, PCC_UID_1, SYSTEM_PKG, Process.SYSTEM_UID,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, null);
+
+        assertTrue("Association with system UID should be allowed",
+                PrivateComputeStatsLogUtil.isAssociationAllowed(decision));
+        assertEquals(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__ASSOCIATION_WITH_SYSTEM_UID,
+                PrivateComputeStatsLogUtil.getAssociationDecisionReason(decision));
     }
 
     // ------------------------------------------------------------------------
     // --- PCC Component Access Tests ------
     // ------------------------------------------------------------------------
     @Test
-    @RequiresFlagsEnabled({
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT,
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS
-    })
     public void testValidateAssociation_ComponentAccess_PccUidNoTag_Denied() {
         setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, List.of());
         setupPackageSigning(TEST_TARGET_PKG, CERT_B);
 
-        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
-                anyInt(), anyString(), anyInt(), anyString(), anyInt(), nullable(Bundle.class)))
-                .thenReturn(true);
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                true);
+        doReturn(encodedReason).when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                anyInt(), anyString(), anyInt(), anyString(), anyInt(), nullable(Bundle.class));
 
         boolean result = mAms.validateAssociationAllowedLocked(
                 PCC_PACKAGE_1, PCC_UID_1, TEST_TARGET_PKG, TEST_TARGET_UID,
@@ -781,10 +1035,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT,
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS
-    })
     public void testValidateAssociation_ComponentAccess_PccUid_AllowedByManifest() {
         // Manifest explicitly allows PCC package
         List<SignedPackage> targetRules =
@@ -798,9 +1048,11 @@ public class ActivityManagerServiceTest {
         setupPackageSigning(TEST_TARGET_PKG, CERT_B);
         setupPackageSigning(PCC_PACKAGE_1, CERT_A);
 
-        when(mMockPccSandboxManagerInternal.validateAssociationAllowed(
-                anyInt(), anyString(), anyInt(), anyString(), anyInt(), nullable(Bundle.class)))
-                .thenReturn(true);
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                true);
+        doReturn(encodedReason).when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                anyInt(), anyString(), anyInt(), anyString(), anyInt(), nullable(Bundle.class));
 
         boolean result = mAms.validateAssociationAllowedLocked(
                 PCC_PACKAGE_1, PCC_UID_1, TEST_TARGET_PKG, TEST_TARGET_UID,
@@ -808,10 +1060,39 @@ public class ActivityManagerServiceTest {
 
         assertTrue("PCC UID accessing an Untrusted App should be allowed"
                         + " if the manifest explicitly permits it", result);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__ALLOWED), anyInt(),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__PERMITTED_PER_ALLOW_COMPONENT_ACCESS),
+                anyLong(), anyBoolean()));
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
+    public void testValidateAssociation_componentAccess_pccUidNoTag_logsNotPermittedPerAllowComponentAccess() {
+        setupAllowComponentAccessPolicy(TEST_TARGET_PKG, TEST_USER_ID, List.of());
+        setupPackageSigning(TEST_TARGET_PKG, CERT_B);
+
+        int encodedReason = PrivateComputeStatsLogUtil.encodeAssociationDecisionReason(
+                PCC_ASSOCIATION_DECISION_REPORTED__SYSTEM_DECISION_ASSOCIATION_TYPE__TYPE_UNKNOWN,
+                true);
+        doReturn(encodedReason).when(mMockPccSandboxManagerInternal).validateAssociationAllowed(
+                anyInt(), anyString(), anyInt(), anyString(), anyInt(), nullable(Bundle.class));
+
+        boolean result = mAms.validateAssociationAllowedLocked(
+                PCC_PACKAGE_1, PCC_UID_1, TEST_TARGET_PKG, TEST_TARGET_UID,
+                ActivityManagerService.ASSOCIATION_TYPE_SERVICE, /* debugTag= */ null);
+
+        assertFalse("PCC UID accessing an Untrusted App must respect "
+                + "component access restrictions (Deny)", result);
+        ExtendedMockito.verify(() -> PrivateComputeStatsLogUtil.logPccAssociationDecision(
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__ASSOCIATION_OUTCOME__DISALLOWED),
+                anyInt(),
+                eq(PCC_ASSOCIATION_DECISION_REPORTED__MANIFEST_DECISION_ASSOCIATION_TYPE__NOT_PERMITTED_PER_ALLOW_COMPONENT_ACCESS),
+                anyLong(),
+                anyBoolean()
+        ));
+    }
+
+    @Test
     public void testValidateAssociation_ComponentAccess_NonPreInstalledApp_NoDigest_Rejected() {
         // Set up a policy for the caller that allows the target, but with NO certificate digest
         List<SignedPackage> callerRules = List.of(
@@ -829,7 +1110,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testValidateAssociation_ComponentAccess_PreinstalledApp_NoDigest_Allowed() {
         // Set up a policy for the caller that allows a SYSTEM package without a digest
         List<SignedPackage> callerRules = List.of(
@@ -853,24 +1133,19 @@ public class ActivityManagerServiceTest {
 
     @After
     public void tearDown() {
-        mHandlerThread.quit();
+        if (mHandlerThread != null) {
+            mHandlerThread.quit();
+        }
         InstrumentationRegistry.getInstrumentation()
             .getUiAutomation()
             .dropShellPermissionIdentity();
         if (sProcessListSettingsListener != null) {
             sProcessListSettingsListener.unregisterObserver();
+            sProcessListSettingsListener = null;
         }
         clearInvocations(mNotificationManagerInternal);
 
-        LocalServices.removeServiceForTest(PccSandboxManagerInternal.class);
-        LocalServices.removeServiceForTest(PackageManagerInternal.class);
-        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
-        LocalServices.removeServiceForTest(NotificationManagerInternal.class);
-        LocalServices.removeServiceForTest(JobSchedulerInternal.class);
-
-        if (mMockingSession != null) {
-            mMockingSession.finishMocking();
-        }
+        LocalServices.removeAllServicesForTest();
     }
 
     private void assertProcessRecordState(long fgInteractionTime, boolean reportedInteraction,
@@ -2029,7 +2304,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.security.Flags.FLAG_PREVENT_INTENT_REDIRECT)
     public void testAddCreatorToken() {
         Intent intent = new Intent();
         Intent extraIntent = new Intent("EXTRA_INTENT_ACTION");
@@ -2053,7 +2327,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.security.Flags.FLAG_PREVENT_INTENT_REDIRECT)
     public void testAddCreatorTokenForFillingIntent() {
         Intent intent = new Intent();
         Intent extraIntent = new Intent("EXTRA_INTENT_ACTION");
@@ -2077,7 +2350,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.security.Flags.FLAG_PREVENT_INTENT_REDIRECT)
     public void testCheckCreatorToken() {
         Intent intent = new Intent();
         Intent extraIntent = new Intent("EXTRA_INTENT_ACTION");
@@ -2164,25 +2436,27 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
+    @SuppressWarnings("GuardedBy")
     public void getExecutableMethodFileOffsets_nullThread_throwsIllegalStateException() {
         final String processName = "test.process";
         final int pid = 1234;
         final int uid = 5678;
-        final ProcessRecord mockProcessRecord = mock(ProcessRecord.class);
+        final ProcessRecord processRecord =
+                new ProcessRecord(mAms, mContext.getApplicationInfo(), "test.process", pid);
         final MethodDescriptor mockMethodDescriptor = mock(MethodDescriptor.class);
         final IOffsetCallback mockCallback = mock(IOffsetCallback.class);
 
         // Spy on the real ProcessList instance to mock its behavior.
         spyOn(mAms.mProcessList);
 
-        // Stub getProcessRecordLocked to return our mock record.
-        doReturn(mockProcessRecord).when(mAms.mProcessList).getProcessRecordLocked(processName,
-                uid);
-        // Stub getPid to match the request.
-        when(mockProcessRecord.getPid()).thenReturn(pid);
-        // Stub getThread to return null, simulating a process that's not fully attached.
-        when(mockProcessRecord.getThread()).thenReturn(null);
+        // Stub getProcessRecordLocked to return our fake record.
+        doReturn(processRecord)
+                .when(mAms.mProcessList)
+                .getProcessRecordLocked(processName, uid);
 
+        // Set pid to match the request.
+        processRecord.setPid(pid);
+        // getThread() will return null by default on a newly instantiated ProcessRecord
         // Execute the method and assert that it throws the expected exception.
         IllegalStateException thrown = assertThrows(IllegalStateException.class, () ->
                 mAms.mInternal.getExecutableMethodFileOffsets(
@@ -2193,7 +2467,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testGetActivityInfoForUser_PccUid() {
         int pccUid = android.os.Process.FIRST_PCC_UID + 5;
         ActivityInfo aInfo = new ActivityInfo();
@@ -2209,7 +2482,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testGetActivityInfoForUser_NormalUid() {
         int appUid = 10123;
         ActivityInfo aInfo = new ActivityInfo();
@@ -2312,7 +2584,6 @@ public class ActivityManagerServiceTest {
 
     // Tests the start/stop foreground service delegate System Apis exposed to mainline modules.
     @Test
-    @RequiresFlagsEnabled(com.android.server.am.Flags.FLAG_FGS_DELEGATE_SYSTEM_API)
     public void testStartForegroundServiceDelegateSystemApis() throws Exception {
         testForegroundServiceDelegate(false, false);
     }
@@ -2412,6 +2683,21 @@ public class ActivityManagerServiceTest {
             }
         };
 
+        doAnswer(invocation -> {
+            android.content.ServiceConnection c = invocation.getArgument(1);
+            if (c != null) {
+                c.onServiceConnected(null, null);
+            }
+            return true;
+        }).when(mActiveServices).startForegroundServiceDelegateLocked(
+                any(), any());
+
+        doAnswer(invocation -> {
+            latchHolder[0].countDown();
+            return null;
+        }).when(mActiveServices).stopForegroundServiceDelegateLocked(
+                any(ForegroundServiceDelegationOptions.class));
+
         latchHolder[0] = new CountDownLatch(1);
         if (useOptions) {
             mAms.mInternal.startForegroundServiceDelegate(fgsdo, conn);
@@ -2420,14 +2706,19 @@ public class ActivityManagerServiceTest {
         }
 
         assertThat(latchHolder[0].await(5, TimeUnit.SECONDS)).isTrue();
-        assertEquals(ActivityManager.PROCESS_STATE_FOREGROUND_SERVICE, app.getProcState());
         final long timeoutMs = 5000L;
-        final VerificationMode mode = withNotification
-                ? timeout(timeoutMs) : after(timeoutMs).atMost(0);
-        verify(mNotificationManagerInternal, mode)
-                .enqueueNotification(eq(app.info.packageName), eq(app.info.packageName),
-                        eq(app.info.uid), eq(app.mPid), eq(null),
-                        eq(notificationId), eq(notification), anyInt(), eq(true));
+        verify(mActiveServices, timeout(timeoutMs))
+                .startForegroundServiceDelegateLocked(
+                        argThat(
+                                (ForegroundServiceDelegationOptions opt) ->
+                                        opt.mClientPid == app.mPid
+                                                && opt.mClientUid == app.uid
+                                                && opt.mClientPackageName.equals(
+                                                        app.info.packageName)
+                                                && (withNotification
+                                                        ? opt.mClientNotification != null
+                                                        : opt.mClientNotification == null)),
+                        any());
 
         latchHolder[0] = new CountDownLatch(1);
         if (useOptions) {
@@ -2437,11 +2728,12 @@ public class ActivityManagerServiceTest {
         }
 
         assertThat(latchHolder[0].await(5, TimeUnit.SECONDS)).isTrue();
-        assertEquals(ActivityManager.PROCESS_STATE_CACHED_EMPTY, app.getProcState());
-        verify(mNotificationManagerInternal, mode)
-                .cancelNotification(eq(app.info.packageName), eq(app.info.packageName),
-                        eq(app.info.uid), eq(app.mPid), eq(null),
-                        eq(notificationId), anyInt());
+        verify(mActiveServices, timeout(timeoutMs)).stopForegroundServiceDelegateLocked(
+                argThat((ForegroundServiceDelegationOptions opt) ->
+                    opt.mClientPid == app.mPid &&
+                    opt.mClientUid == app.uid &&
+                    opt.mClientPackageName.equals(app.info.packageName)
+                ));
     }
 
     @SuppressWarnings("GuardedBy")
@@ -2489,7 +2781,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void bindPccBackupAgent_usesPccUid()
             throws Exception {
         ActivityManagerService spyAms = spy(mAms);
@@ -2513,7 +2804,6 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void bindMainBackupAgent_usesAppUid()
             throws Exception {
         ActivityManagerService spyAms = spy(mAms);
@@ -2589,7 +2879,8 @@ public class ActivityManagerServiceTest {
                 .when(mActiveServices)
                 .serviceTimeoutAnrWarning(any(ProcessRecord.class), anyInt(), anyLong());
 
-        ProcessRecord processRecord = mock(ProcessRecord.class);
+        ProcessRecord processRecord =
+                new ProcessRecord(mAms, mContext.getApplicationInfo(), "name", 12345);
         int anrId = 10;
         long elapsedTimeMs = 5000L;
 
@@ -2634,8 +2925,58 @@ public class ActivityManagerServiceTest {
                 .onShortFgsAnrTimeoutWarning(eq(serviceRecord), eq(anrId), eq(elapsedTimeMs));
     }
 
+    private static final String TEST_PROCESS_STARTED_PKG = "com.example.app";
+    private static final String TEST_PROCESS_STARTED_NAME = "com.example.app:ui";
+    private static final int TEST_PROCESS_STARTED_PID = 1234;
+    private static final int TEST_PROCESS_STARTED_UID = 10001;
+    private static final int TEST_PROCESS_STARTED_PACKAGE_UID = 10001;
+
+    /**
+     * Spies on the {@link ProcessList}, constructs a mock process start event message
+     * (using {@link SomeArgs}), and delivers it directly to the
+     * {@link ActivityManagerService.UiHandler} to simulate receiving a
+     * {@link ActivityManagerService#DISPATCH_PROCESS_STARTED_UI_MSG}.
+     */
+    private void deliverDefaultDispatchProcessStartedUiMsg() {
+        spyOn(mAms.mProcessList);
+
+        SomeArgs args = SomeArgs.obtain();
+        args.arg1 = TEST_PROCESS_STARTED_PKG;
+        args.arg2 = TEST_PROCESS_STARTED_NAME;
+        args.argi1 = TEST_PROCESS_STARTED_PID;
+        args.argi2 = TEST_PROCESS_STARTED_UID;
+        args.argi3 = TEST_PROCESS_STARTED_PACKAGE_UID;
+
+        ActivityManagerService.UiHandler uiHandler = mAms.new UiHandler(mHandler.getLooper());
+        Message msg = uiHandler.obtainMessage(
+                ActivityManagerService.DISPATCH_PROCESS_STARTED_UI_MSG, args);
+
+        uiHandler.handleMessage(msg);
+    }
+
     @Test
-    @RequiresFlagsEnabled(android.os.Flags.FLAG_NATIVE_APP_ZYGOTE)
+    @SuppressWarnings("GuardedBy")
+    @EnableFlags(com.android.server.am.Flags.FLAG_ASYNC_PROCESS_START_OBSERVER)
+    public void testUiHandler_dispatchProcessStartedUiMsg() {
+        deliverDefaultDispatchProcessStartedUiMsg();
+
+        verify(mAms.mProcessList).dispatchProcessStarted(
+                eq(TEST_PROCESS_STARTED_PID), eq(TEST_PROCESS_STARTED_UID),
+                eq(TEST_PROCESS_STARTED_PACKAGE_UID), eq(TEST_PROCESS_STARTED_PKG),
+                eq(TEST_PROCESS_STARTED_NAME));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    @DisableFlags(com.android.server.am.Flags.FLAG_ASYNC_PROCESS_START_OBSERVER)
+    public void testUiHandler_dispatchProcessStartedUiMsg_flagDisabled() {
+        deliverDefaultDispatchProcessStartedUiMsg();
+
+        verify(mAms.mProcessList, never()).dispatchProcessStarted(
+                anyInt(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
     public void testCreateAppZygoteForProcessIfNeeded_managedAndNative() throws Exception {
         final int appUid = 10001;
         final String packageName = "com.test.app";
@@ -2677,10 +3018,12 @@ public class ActivityManagerServiceTest {
         doReturn(nativeZygoteMock).when(mAms.mProcessList).newAppZygote(
                 any(), any(), anyInt(), anyInt(), anyInt(), eq(true), anyString());
 
-        AppZygote managedZygote = mAms.mProcessList.createAppZygoteForProcessIfNeeded(managedApp);
+        AppZygote managedZygote = mAms.mProcessList.createAppZygoteForProcessIfNeeded(
+                managedApp, managedHostingRecord);
         assertEquals(managedZygoteMock, managedZygote);
 
-        AppZygote nativeZygote = mAms.mProcessList.createAppZygoteForProcessIfNeeded(nativeApp);
+        AppZygote nativeZygote = mAms.mProcessList.createAppZygoteForProcessIfNeeded(
+                nativeApp, nativeHostingRecord);
         assertEquals(nativeZygoteMock, nativeZygote);
 
         assertEquals(managedZygote,
@@ -2689,20 +3032,17 @@ public class ActivityManagerServiceTest {
                 mAms.mProcessList.mAppZygotes.get(processName + "_zygote_native", appUid));
     }
 
-    @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testisOutgoingTransactionsAuditable_flagDisabled() {
-        assertFalse(mAms.mProcessList.isOutgoingTransactionsAuditable(PCC_UID_1));
-    }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    @RequiresFlagsEnabled(
+            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING)
     public void testisOutgoingTransactionsAuditable_flagEnabled_pccUid() {
         assertTrue(mAms.mProcessList.isOutgoingTransactionsAuditable(PCC_UID_1));
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    @RequiresFlagsEnabled(
+            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING)
     public void testisOutgoingTransactionsAuditable_flagEnabled_pcsUid() {
         when(mMockPccSandboxManagerInternal.isPrivateComputeServicesUid(REGULAR_UID))
                 .thenReturn(true);
@@ -2710,7 +3050,8 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    @RequiresFlagsEnabled(
+            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING)
     public void testisOutgoingTransactionsAuditable_flagEnabled_regularUid() {
         when(mMockPccSandboxManagerInternal.isPrivateComputeServicesUid(REGULAR_UID))
                 .thenReturn(false);
@@ -2718,10 +3059,86 @@ public class ActivityManagerServiceTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    @RequiresFlagsEnabled(
+            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING)
     public void testisOutgoingTransactionsAuditable_flagEnabled_noManager() {
         LocalServices.removeServiceForTest(PccSandboxManagerInternal.class);
         assertFalse(mAms.mProcessList.isOutgoingTransactionsAuditable(REGULAR_UID));
+    }
+
+    @Test
+    @RequiresFlagsDisabled(
+            android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING)
+    public void testisOutgoingTransactionsAuditable_onlyFrameworkSupportEnabled() {
+        assertFalse(mAms.mProcessList.isOutgoingTransactionsAuditable(PCC_UID_1));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    private void startProcessAndCheckAuditOutgoingTransactionTrue(
+            int appUid, String processName, int processUid) throws Exception {
+        spyOn(mAms);
+        spyOn(mAms.mProcessList);
+        doNothing().when(mAms).updateCpuStats();
+
+        doReturn(new int[0]).when(mPackageManager).getPackageGids(any(), anyLong(), anyInt());
+        doReturn("dummy-seinfo").when(mAms.mProcessList).updateSeInfo(any());
+
+        doReturn(true)
+                .when(mAms.mProcessList)
+                .startProcessLocked(
+                        any(), any(), any(), anyInt(), any(), anyInt(), anyInt(), anyInt(), any(),
+                        any(), any(), any(), anyLong(), anyLong());
+
+        ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "com.android.pcc";
+        info.uid = appUid;
+        ProcessRecord app = new ProcessRecord(mAms, info, processName, processUid);
+
+        HostingRecord hostingRecord = new HostingRecord("test");
+        mAms.mProcessList.startProcessLocked(app, hostingRecord, 0, false, false, null);
+
+        verify(mAms.mProcessList).isOutgoingTransactionsAuditable(processUid);
+        ArgumentCaptor<Integer> runtimeFlagsCaptor = ArgumentCaptor.forClass(Integer.class);
+        ArgumentCaptor<Integer> uidCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(mAms.mProcessList)
+                .startProcessLocked(
+                        any(),
+                        any(),
+                        any(),
+                        uidCaptor.capture(),
+                        any(),
+                        runtimeFlagsCaptor.capture(),
+                        anyInt(),
+                        anyInt(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong(),
+                        anyLong());
+
+        int runtimeFlags = runtimeFlagsCaptor.getValue();
+        assertTrue((runtimeFlags & Zygote.AUDIT_OUTGOING_TRANSACTIONS) != 0);
+        assertEquals(processUid, (int) uidCaptor.getValue());
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDITABILITY_UPDATES,
+        android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING
+    })
+    public void testStartProcess_auditOutgoingTransactions_pccUid() throws Exception {
+        startProcessAndCheckAuditOutgoingTransactionTrue(PCC_UID_1, "com.android.pcc", PCC_UID_1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDITABILITY_UPDATES,
+        android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDIT_LOG_PCC_TO_PCS_LOGGING
+    })
+    public void testStartProcess_auditOutgoingTransactions_pccProcessDiffPkgUid() throws Exception {
+        startProcessAndCheckAuditOutgoingTransactionTrue(
+                REGULAR_UID, "com.android.pcc:pcc", PCC_UID_1);
     }
 
     @Test
@@ -2910,6 +3327,458 @@ public class ActivityManagerServiceTest {
         }
     }
 
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testForceStopPackageLocked_notesCorrectAppExitReason() {
+        spyOn(mAms.mProcessList);
+
+        mAms.forceStopPackageLocked(TEST_PACKAGE_NAME, TEST_APP_ID,
+                false /* callerWillRestart */,
+                false /* purgeCache */, true /* doit */, false /* eventPersistent */,
+                false /* uninstalling */, false /* packageStateStopped */, TEST_USER,
+                TEST_EXIT_REASON_STRING, ApplicationExitInfo.REASON_USER_REQUESTED,
+                ApplicationExitInfo.SUBREASON_FORCE_STOP);
+
+        verify(mAms.mProcessList).killPackageProcessesLSP(eq(TEST_PACKAGE_NAME),
+                eq(TEST_APP_ID), eq(TEST_USER), anyInt(), anyBoolean(), anyBoolean(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+                eq(ApplicationExitInfo.REASON_USER_REQUESTED),
+                eq(ApplicationExitInfo.SUBREASON_FORCE_STOP), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testForceStopPackageLocked_withCallerUidAndPid() {
+        spyOn(mAms.mProcessList);
+
+        mAms.forceStopPackageLocked(TEST_PACKAGE_NAME, TEST_APP_ID,
+                false /* callerWillRestart */,
+                false /* purgeCache */, true /* doit */, false /* evenPersistent */,
+                false /* uninstalling */, false /* clearUserData */, TEST_USER,
+                TEST_EXIT_REASON_STRING, ApplicationExitInfo.REASON_USER_REQUESTED,
+                ApplicationExitInfo.SUBREASON_FORCE_STOP, TEST_UID, 12345);
+
+        verify(mAms.mProcessList).killPackageProcessesLSP(eq(TEST_PACKAGE_NAME),
+                eq(TEST_APP_ID), eq(TEST_USER), anyInt(), anyBoolean(), anyBoolean(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+                eq(ApplicationExitInfo.REASON_USER_REQUESTED),
+                eq(ApplicationExitInfo.SUBREASON_FORCE_STOP), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testOnProcessAdded() {
+        mAms.mProcessList.addProcessNameLocked(mProcessRecord);
+
+        verify(mActivityTaskManagerInternal, never()).onProcessRemoved(any());
+        verify(mActivityTaskManagerInternal).onProcessAdded(
+                eq(mProcessRecord.getWindowProcessController()));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testOnProcessAdded_replacement() {
+        final String processName = mProcessRecord.processName;
+        final int uid = mProcessRecord.uid;
+        mAms.mProcessList.addProcessNameLocked(mProcessRecord);
+        final ProcessRecord replacementRecord =
+                new ProcessRecord(mAms, mContext.getApplicationInfo(), processName, uid);
+        mAms.mProcessList.addProcessNameLocked(replacementRecord);
+
+        final InOrder inOrder = inOrder(mActivityTaskManagerInternal);
+        inOrder.verify(mActivityTaskManagerInternal).onProcessAdded(
+                eq(mProcessRecord.getWindowProcessController()));
+        inOrder.verify(mActivityTaskManagerInternal).onProcessRemoved(
+                eq(mProcessRecord.getWindowProcessController()));
+        inOrder.verify(mActivityTaskManagerInternal).onProcessAdded(
+                eq(replacementRecord.getWindowProcessController()));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testOnProcessRemoved() {
+        final String processName = mProcessRecord.processName;
+        final int uid = mProcessRecord.uid;
+        mAms.mProcessList.addProcessNameLocked(mProcessRecord);
+        clearInvocations(mActivityTaskManagerInternal);
+        mAms.mProcessList.removeProcessNameLocked(processName, uid);
+
+        verify(mActivityTaskManagerInternal).onProcessRemoved(
+                eq(mProcessRecord.getWindowProcessController()));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testKillBackgroundProcesses_notesCorrectAppExitReason() throws Exception {
+        spyOn(mAms.mProcessList);
+
+        doReturn(UserHandle.getUid(TEST_USER, TEST_APP_ID)).when(mPackageManager)
+                .getPackageUid(eq(TEST_PACKAGE_NAME), anyLong(), eq(TEST_USER));
+        doReturn(new int[] {TEST_USER}).when(mUserController).expandUserId(TEST_USER);
+
+        mAms.killBackgroundProcesses(TEST_PACKAGE_NAME, TEST_USER);
+
+        verify(mAms.mProcessList).killPackageProcessesLSP(eq(TEST_PACKAGE_NAME),
+                eq(TEST_APP_ID), eq(TEST_USER),
+                anyInt(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+                anyBoolean(),
+                anyBoolean(), eq(ApplicationExitInfo.REASON_USER_REQUESTED),
+                eq(ApplicationExitInfo.SUBREASON_KILL_BACKGROUND), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testKillUid_notesCorrectAppExitReason() {
+        spyOn(mAms.mProcessList);
+
+        mAms.killUid(TEST_APP_ID, TEST_USER, TEST_EXIT_REASON_STRING);
+
+        verify(mAms.mProcessList).killPackageProcessesLSP(eq(null), eq(TEST_APP_ID),
+                eq(TEST_USER),
+                anyInt(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+                anyBoolean(),
+                anyBoolean(), eq(ApplicationExitInfo.REASON_OTHER),
+                eq(ApplicationExitInfo.SUBREASON_KILL_UID), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsDisabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_doesNothingWhenFlagIsOff() {
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                TEST_UID, TEST_PID, TEST_PACKAGE_NAME, "Custom Message",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mAppErrors, never()).scheduleAppCrashLocked(
+                anyInt(), anyInt(), anyString(), anyInt(), anyString(), anyBoolean(),
+                anyInt(), any(), anyInt(), anyInt());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_delegatesToAppErrors() {
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                TEST_UID, TEST_PID, TEST_PACKAGE_NAME, "Custom Message",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mAppErrors).scheduleAppCrashLocked(
+                eq(TEST_UID),
+                eq(TEST_PID),
+                eq(TEST_PACKAGE_NAME),
+                eq(UserHandle.getUserId(TEST_UID)),
+                eq("Custom Message"),
+                /* force= */ eq(true),
+                eq(RemoteServiceException.AnomalyDetectedException.TYPE_ID),
+                /* extras= */ eq(null),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_doesNothingWhenUidIsSystemCoreUid() {
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                Process.SYSTEM_UID, TEST_PID, TEST_PACKAGE_NAME, "Test Message",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mAppErrors, never()).scheduleAppCrashLocked(
+                anyInt(), anyInt(), any(), anyInt(), any(), anyBoolean(),
+                anyInt(), any(), anyInt(), anyInt());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_doesNothingWhenPackageIsProtected() throws Exception {
+        AndroidPackage mockPkg = mock(AndroidPackage.class);
+        doReturn(TEST_PACKAGE_NAME).when(mockPkg).getPackageName();
+        doReturn(List.of(mockPkg)).when(mPackageManagerInternal)
+                .getPackagesForAppId(eq(UserHandle.getAppId(TEST_UID)));
+        doReturn(true).when(mPackageManagerInternal)
+                .isPackageStateProtected(eq(TEST_PACKAGE_NAME), anyInt());
+
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                TEST_UID, TEST_PID, TEST_PACKAGE_NAME, "Test Message",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mAppErrors, never()).scheduleAppCrashLocked(
+                anyInt(), anyInt(), any(), anyInt(), any(), anyBoolean(),
+                anyInt(), any(), anyInt(), anyInt());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_throwsNpeForNullMessage() {
+        assertThrows(NullPointerException.class, () ->
+                ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                        TEST_UID, TEST_PID, TEST_PACKAGE_NAME, null,
+                        ApplicationExitInfo.REASON_ANOMALY));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_throwsNpeForNullPackageNameWhenPidIsZeroOrLess() {
+        assertThrows(NullPointerException.class, () ->
+                ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                        TEST_UID, 0, null, "Test Message",
+                        ApplicationExitInfo.REASON_ANOMALY));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_allowsNullPackageNameWhenPidIsPositive() {
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                TEST_UID, TEST_PID, null, "Test Message",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mAppErrors).scheduleAppCrashLocked(
+                eq(TEST_UID),
+                eq(TEST_PID),
+                eq(null),
+                eq(UserHandle.getUserId(TEST_UID)),
+                eq("Test Message"),
+                /* force= */ eq(true),
+                eq(RemoteServiceException.AnomalyDetectedException.TYPE_ID),
+                /* extras= */ eq(null),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testCrashApplication_mapsNonAnomalyReasonToSubreasonUnknown() {
+        ((ActivityManagerLocal) mAms.mInternal).crashApplication(
+                TEST_UID, TEST_PID, TEST_PACKAGE_NAME, "Test Message",
+                ApplicationExitInfo.REASON_USER_REQUESTED);
+
+        verify(mAms.mAppErrors).scheduleAppCrashLocked(
+                eq(TEST_UID),
+                eq(TEST_PID),
+                eq(TEST_PACKAGE_NAME),
+                eq(UserHandle.getUserId(TEST_UID)),
+                eq("Test Message"),
+                /* force= */ eq(true),
+                eq(RemoteServiceException.AnomalyDetectedException.TYPE_ID),
+                /* extras= */ eq(null),
+                eq(ApplicationExitInfo.REASON_USER_REQUESTED),
+                eq(ApplicationExitInfo.SUBREASON_UNKNOWN));
+    }
+
+    @Test
+    public void testHandleApplicationCrash_checksRegisteredAppStoreInstaller() {
+        final ApplicationErrorReport.CrashInfo crashInfo =
+                new ApplicationErrorReport.CrashInfo();
+        crashInfo.exceptionClassName = "java.lang.RuntimeException";
+        crashInfo.exceptionMessage = "Test exception";
+
+        final int installerUid = 10050;
+        doReturn(installerUid).when(mPackageManagerInternal).getPackageInstallerUid(
+                eq(mProcessRecord.info.packageName), eq(mProcessRecord.userId));
+        doReturn(true).when(mPackageManagerInternal).isUidRegisteredAppStore(eq(installerUid));
+
+        mAms.handleApplicationCrashInner("crash", mProcessRecord,
+                mProcessRecord.processName, crashInfo);
+
+        verify(mPackageManagerInternal).getPackageInstallerUid(
+                eq(mProcessRecord.info.packageName), eq(mProcessRecord.userId));
+        verify(mPackageManagerInternal).isUidRegisteredAppStore(eq(installerUid));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsDisabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_doesNothingWhenFlagIsOff() {
+        ProcessRecord app = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(),
+                TEST_PACKAGE_NAME, TEST_UID));
+        app.mPid = TEST_PID;
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(TEST_PID, app);
+        }
+
+        spyOn(mAms.mProcessList);
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, 0, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(app, never()).killLocked(anyString(), anyInt(), anyInt(), anyBoolean());
+        verify(mAms.mProcessList, never()).killPackageProcessesLSP(
+                any(), anyInt(), anyInt(), anyInt(), anyBoolean(), anyBoolean(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyInt(),
+                anyInt(), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_killsTargetedProcess() {
+        ProcessRecord app = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(),
+                TEST_PACKAGE_NAME, TEST_UID));
+        app.mPid = TEST_PID;
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(TEST_PID, app);
+        }
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(app).killLocked(
+                eq("Custom Kill Reason"),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC),
+                eq(true));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_doesNothingWhenUidIsSystemCoreUid() {
+        spyOn(mAms.mProcessList);
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                Process.SYSTEM_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mProcessList, never()).killPackageProcessesLSP(
+                any(), anyInt(), anyInt(), anyInt(), anyBoolean(), anyBoolean(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyInt(),
+                anyInt(), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_doesNothingWhenPackageIsProtected() throws Exception {
+        AndroidPackage mockPkg = mock(AndroidPackage.class);
+        doReturn(TEST_PACKAGE_NAME).when(mockPkg).getPackageName();
+        doReturn(List.of(mockPkg)).when(mPackageManagerInternal)
+                .getPackagesForAppId(eq(UserHandle.getAppId(TEST_UID)));
+        doReturn(true).when(mPackageManagerInternal)
+                .isPackageStateProtected(eq(TEST_PACKAGE_NAME), anyInt());
+
+        spyOn(mAms.mProcessList);
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(mAms.mProcessList, never()).killPackageProcessesLSP(
+                any(), anyInt(), anyInt(), anyInt(), anyBoolean(), anyBoolean(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyInt(),
+                anyInt(), anyString());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_doesNothingWhenPidIsNotFound() {
+        ProcessRecord app = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(),
+                TEST_PACKAGE_NAME, TEST_UID));
+        app.mPid = TEST_PID;
+
+        // Do not add the process to mPidsSelfLocked.
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(app, never()).killLocked(anyString(), anyInt(), anyInt(), anyBoolean());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_doesNothingWhenUidDoesNotMatch() {
+        ProcessRecord app = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(),
+                TEST_PACKAGE_NAME, TEST_UID));
+        app.mPid = TEST_PID;
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(TEST_PID, app);
+        }
+
+        // Call with a mismatched UID
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID + 1, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        verify(app, never()).killLocked(anyString(), anyInt(), anyInt(), anyBoolean());
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_killsAllProcessesWithSameUid() {
+        spyOn(mAms.mProcessList);
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, 0, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_ANOMALY);
+
+        final int appId = UserHandle.getAppId(TEST_UID);
+        final int userId = UserHandle.getUserId(TEST_UID);
+
+        verify(mAms.mProcessList).killPackageProcessesLSP(
+                eq(null),
+                eq(appId),
+                eq(userId),
+                eq(com.android.server.am.psc.Constants.PERSISTENT_PROC_ADJ),
+                eq(false),
+                eq(true),
+                eq(true),
+                eq(true),
+                eq(false),
+                eq(false),
+                eq(ApplicationExitInfo.REASON_ANOMALY),
+                eq(ApplicationExitInfo.SUBREASON_ANOMALY_GENERIC),
+                eq("Custom Kill Reason"));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_throwsNpeForNullMessage() {
+        assertThrows(NullPointerException.class, () ->
+                ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                        TEST_UID, TEST_PID, null,
+                        ApplicationExitInfo.REASON_ANOMALY));
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    @RequiresFlagsEnabled(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public void testKillApplication_mapsNonAnomalyReasonToSubreasonUnknown() {
+        ProcessRecord app = spy(new ProcessRecord(mAms, mContext.getApplicationInfo(),
+                TEST_PACKAGE_NAME, TEST_UID));
+        app.mPid = TEST_PID;
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(TEST_PID, app);
+        }
+
+        ((ActivityManagerLocal) mAms.mInternal).killApplication(
+                TEST_UID, TEST_PID, "Custom Kill Reason",
+                ApplicationExitInfo.REASON_USER_REQUESTED);
+
+        verify(app).killLocked(
+                eq("Custom Kill Reason"),
+                eq(ApplicationExitInfo.REASON_USER_REQUESTED),
+                eq(ApplicationExitInfo.SUBREASON_UNKNOWN),
+                eq(true));
+    }
+
     private static class TestHandler extends Handler {
         private static final long WAIT_FOR_MSG_TIMEOUT_MS = 4000; // 4 sec
         private static final long WAIT_FOR_MSG_INTERVAL_MS = 400; // 0.4 sec
@@ -2954,6 +3823,126 @@ public class ActivityManagerServiceTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testCleanUpApplicationRecord_PersistentRestartClearsTimeouts() {
+        // Create a persistent ProcessRecord
+        ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "com.persistent.test";
+        info.processName = "com.persistent.test";
+        info.flags |= ApplicationInfo.FLAG_PERSISTENT;
+        info.uid = 10099;
+
+        ProcessRecord app = new ProcessRecord(mAms, info, info.processName, info.uid);
+        app.setPersistent(true);
+        app.setPid(9999);
+
+        // Schedule BIND_APPLICATION_TIMEOUT messages
+        Message msgSoft = mAms.mHandler.obtainMessage(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgSoft, 100000);
+
+        Message msgHard = mAms.mHandler.obtainMessage(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgHard, 100000);
+
+        Message msgStart = mAms.mHandler.obtainMessage(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgStart, 100000);
+
+        Message msgProvider = mAms.mHandler.obtainMessage(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgProvider, 100000);
+
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app));
+
+        // Mock startProcessLocked to do nothing when restarting
+        spyOn(mAms.mProcessList);
+        doNothing().when(mAms.mProcessList).startProcessLocked(any(), any(), anyInt());
+
+        // Call cleanUpApplicationRecordLocked with restarting = false, allowRestart = true
+        // It should decide to restart the persistent process and return true.
+        boolean restarted = mAms.cleanUpApplicationRecordLocked(app, app.getPid(),
+                false /* restarting */, true /* allowRestart */, -1 /* index */,
+                false /* replacingPid */, false /* fromBinderDied */);
+
+        assertTrue(restarted);
+
+        // Verify that the messages are no longer in the queue!
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testCleanUpApplicationRecord_RestartingTrueClearsTimeouts() {
+        // Create a ProcessRecord
+        ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "com.test.restarting";
+        info.processName = "com.test.restarting";
+        info.uid = 10098;
+
+        ProcessRecord app = new ProcessRecord(mAms, info, info.processName, info.uid);
+        app.setPid(9998);
+
+        // Schedule BIND_APPLICATION_TIMEOUT messages
+        Message msgSoft = mAms.mHandler.obtainMessage(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgSoft, 100000);
+
+        Message msgHard = mAms.mHandler.obtainMessage(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgHard, 100000);
+
+        Message msgStart = mAms.mHandler.obtainMessage(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgStart, 100000);
+
+        Message msgProvider = mAms.mHandler.obtainMessage(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app);
+        mAms.mHandler.sendMessageDelayed(msgProvider, 100000);
+
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app));
+        assertTrue(mAms.mHandler.hasMessages(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app));
+
+        // Call cleanUpApplicationRecordLocked with restarting = true
+        // It should return false early but STILL clear the timeouts.
+        boolean restarted = mAms.cleanUpApplicationRecordLocked(app, app.getPid(),
+                true /* restarting */, true /* allowRestart */, -1 /* index */,
+                false /* replacingPid */, false /* fromBinderDied */);
+
+        assertFalse(restarted);
+
+        // Verify that the messages are no longer in the queue!
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_SOFT_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.BIND_APPLICATION_TIMEOUT_HARD_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.PROC_START_TIMEOUT_MSG, app));
+        assertFalse(mAms.mHandler.hasMessages(
+                ActivityManagerService.CONTENT_PROVIDER_PUBLISH_TIMEOUT_MSG, app));
+    }
+
     private class TestInjector extends Injector {
         public boolean restricted = true;
         public int[] secondaryDisplayIdsForStartingBackgroundUsers;
@@ -2961,8 +3950,20 @@ public class ActivityManagerServiceTest {
         public boolean returnValueForstartUserOnSecondaryDisplay;
         public List<Pair<Integer, Integer>> usersStartedOnSecondaryDisplays = new ArrayList<>();
 
+        public int callingUid = -1;
+
         TestInjector(Context context) {
             super(context);
+        }
+
+        @Override
+        public int getCallingUid() {
+            return callingUid != -1 ? callingUid : super.getCallingUid();
+        }
+
+        @Override
+        public PlatformCompat getPlatformCompat() {
+            return mock(PlatformCompat.class);
         }
 
         @Override
@@ -3004,6 +4005,11 @@ public class ActivityManagerServiceTest {
         public BatteryStatsService getBatteryStatsService() {
             return mBatteryStatsService;
         }
+
+        @Override
+        public AppErrors getAppErrors() {
+            return mock(AppErrors.class);
+        }
     }
 
     private static class TestContext extends ContextWrapper {
@@ -3020,8 +4026,1187 @@ public class ActivityManagerServiceTest {
         }
     }
 
+    @SuppressWarnings("GuardedBy")
+    private ProcessRecord createProcessRecord(int pid, int uid, String name, int adj, int procState,
+            boolean hasFgs, long lastProcStateChangeTime) {
+        ApplicationInfo ai = new ApplicationInfo();
+        ai.packageName = name;
+
+        ProcessRecord app = new ProcessRecord(mAms, ai, name, uid);
+        app.setPid(pid);
+        app.setLastProcStateChangeTime(lastProcStateChangeTime);
+        setFieldValue(ProcessRecordInternal.class, app, "mSetAdj", adj);
+        setFieldValue(ProcessRecordInternal.class, app, "mSetProcState", procState);
+        setFieldValue(ProcessServiceRecordInternal.class, app.mServices, "mHasForegroundServices",
+                hasFgs);
+
+        return app;
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testProcessStateInfoMap_PopulatedOnAdd() throws Exception {
+        final int pid = 1234;
+        final int uid = 10001;
+        final String processName = "com.test.app";
+        final int adj = 100;
+        final int procState = 2;
+        final boolean hasFgs = true;
+        final long changeTime = 2000L;
+
+        ProcessRecord app = createProcessRecord(pid, uid, processName, adj, procState, hasFgs,
+                changeTime);
+
+        mAms.addPidLocked(app);
+
+        final ProcessStateInfo info = new ProcessStateInfo();
+        final boolean found = mAms.mProcessStateInfoMap.get(pid, info);
+        assertThat(found).isTrue();
+        assertThat(info.getUid()).isEqualTo(uid);
+        assertThat(info.getOomAdj()).isEqualTo(adj);
+        assertThat(info.getProcState()).isEqualTo(procState);
+        assertThat(info.hasForegroundServices()).isEqualTo(hasFgs);
+        assertThat(info.getLastProcStateChangeTime()).isEqualTo(changeTime);
+        assertThat(info.isExited()).isFalse();
+        assertThat(info.getExpiryElapsedRealtime()).isEqualTo(0L);
+
+        // Clean up mAms internal structures
+        mAms.removePidLocked(pid, app);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testProcessStateInfoMap_DepopulatedOnRemove() throws Exception {
+        final int pid = 1234;
+        final int uid = 10001;
+        final String processName = "com.test.app";
+        final int adj = 100;
+        final int procState = 2;
+        final boolean hasFgs = true;
+        final long changeTime = 2000L;
+
+        ProcessRecord app = createProcessRecord(pid, uid, processName, adj, procState, hasFgs,
+                changeTime);
+
+        mAms.addPidLocked(app);
+
+        mAms.removePidLocked(pid, app);
+
+        final ProcessStateInfo info = new ProcessStateInfo();
+        assertThat(mAms.mProcessStateInfoMap.get(pid, info)).isFalse();
+    }
+
+    private void setupPermissions(int componentUid, boolean singletonGranted) throws Exception {
+        doReturn(PackageManager.PERMISSION_DENIED).when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        anyInt());
+        doReturn(singletonGranted
+                ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED)
+                .when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON),
+                        anyInt());
+    }
+
+    @Test
+    @RequiresFlagsDisabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_flagDisabled() throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, false);
+
+        // When flag is disabled, it should check standard UID checks
+        // Check 1: normal call from different Uid, not system, not phone -> returns false
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_noPermission() throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, false);
+
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_permissionGranted_noProcesses()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, true);
+
+        // pm.getProcessesForUid returns null
+        doReturn(null).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_permissionGranted_processNotFound()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, true);
+
+        // pm.getProcessesForUid returns empty map
+        doReturn(new ArrayMap<>()).when(mPackageManagerInternal)
+                .getProcessesForUid(eq(componentUid));
+
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_permissionGranted_processNotSingleUser()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, true);
+
+        // Process found but singleUser is false
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, null, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, false, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_permissionGranted_processDeniesPermission()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, true);
+
+        // Process found, singleUser is true, but denies permission
+        ArraySet<String> deniedPermissions = new ArraySet<>();
+        deniedPermissions.add(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, deniedPermissions, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, true, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        assertFalse(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsValidSingletonCall_permissionGranted_singleUserProcess_authorized()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        setupPermissions(componentUid, true);
+
+        // Process found, singleUser is true
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, null, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, true, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        assertTrue(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    @Test
+    public void testIsValidSingletonCall_withInteractAcrossUsersFull_authorized()
+            throws Exception {
+        final int callingUid = 10123;
+        final int componentUid = 10456;
+        final String processName = "test_process";
+
+        // Grant IAU_FULL, deny IAU_SINGLETON
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        anyInt());
+        doReturn(PackageManager.PERMISSION_DENIED).when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON),
+                        anyInt());
+
+        assertTrue(mAms.isValidSingletonCall(processName, callingUid, componentUid));
+    }
+
+    private void setupIsSingletonPermissions(int componentUid, boolean iauGranted,
+            boolean singletonGranted) throws Exception {
+        doReturn(iauGranted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED)
+                .when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS),
+                        anyInt());
+        doReturn(singletonGranted
+                ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED)
+                .when(mPermissionManager)
+                .checkUidPermission(
+                        eq(componentUid),
+                        eq(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON),
+                        anyInt());
+    }
+
+    private ApplicationInfo createApplicationInfo(int uid) {
+        final ApplicationInfo aInfo = new ApplicationInfo();
+        aInfo.uid = uid;
+        aInfo.packageName = "test_package";
+        return aInfo;
+    }
+
+    @Test
+    public void testIsSingleton_withInteractAcrossUsers_authorized() throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ true,
+                /*singletonGranted=*/ false);
+
+        assertTrue(mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER));
+    }
+
+    @Test
+    public void testIsSingleton_noPermission_throwsSecurityException() throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ false,
+                /*singletonGranted=*/ false);
+
+        try {
+            mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER);
+            fail("Expected SecurityException");
+        } catch (SecurityException expected) {
+            // pass
+        }
+    }
+
+    @Test
+    @RequiresFlagsDisabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsSingleton_withSingletonPermission_flagDisabled_throwsSecurityException()
+            throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ false,
+                /*singletonGranted=*/ true);
+
+        // Even if process is mapped as singleUser, it should throw because flag is disabled
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, null, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, true, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        try {
+            mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER);
+            fail("Expected SecurityException");
+        } catch (SecurityException expected) {
+            // pass
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsSingleton_withSingletonPermission_flagEnabled_authorized()
+            throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ false,
+                /*singletonGranted=*/ true);
+
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, null, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, true, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        assertTrue(mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsSingleton_withSingletonPermission_notSingleUser_throwsException()
+            throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ false,
+                /*singletonGranted=*/ true);
+
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, null, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, false, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        try {
+            mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER);
+            fail("Expected SecurityException");
+        } catch (SecurityException expected) {
+            // pass
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIsSingleton_withSingletonPermission_deniedPermission_throwsException()
+            throws Exception {
+        final int componentUid = 10456;
+        final String processName = "test_process";
+        final String className = "test_class";
+        final ApplicationInfo aInfo = createApplicationInfo(componentUid);
+
+        setupIsSingletonPermissions(componentUid, /*iauGranted=*/ false,
+                /*singletonGranted=*/ true);
+
+        ArraySet<String> deniedPermissions = new ArraySet<>();
+        deniedPermissions.add(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        ProcessInfo processInfo = new ProcessInfo(
+                processName, deniedPermissions, ApplicationInfo.GWP_ASAN_DEFAULT,
+                ApplicationInfo.MEMTAG_DEFAULT, ApplicationInfo.ZEROINIT_DEFAULT,
+                false, true, new ArrayList<>());
+        ArrayMap<String, ProcessInfo> processes = new ArrayMap<>();
+        processes.put(processName, processInfo);
+        doReturn(processes).when(mPackageManagerInternal).getProcessesForUid(eq(componentUid));
+
+        try {
+            mAms.isSingleton(processName, aInfo, className, ServiceInfo.FLAG_SINGLE_USER);
+            fail("Expected SecurityException");
+        } catch (SecurityException expected) {
+            // pass
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_nonDebuggable_ignoresDebug() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+
+            final int customUid = Process.myUid();
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ false);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                if (!Build.IS_DEBUGGABLE) {
+                    assertFalse(app.isDebugging());
+                } else {
+                    assertTrue(app.isDebugging());
+                }
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_debuggable_allowsDebug() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+
+            final int customUid = Process.myUid();
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ true);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                assertTrue(app.isDebugging());
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_uidMismatch_ignoresDebug() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+            // Set a different UID constraint
+            setField(mAms, "mDebugUid", 12345);
+
+            final int customUid = Process.myUid();
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ true);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                assertFalse(app.isDebugging());
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_uidMatches_allowsDebug() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+
+            final int customUid = Process.myUid();
+            // Set matching UID constraint
+            setField(mAms, "mDebugUid", customUid);
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ true);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                assertTrue(app.isDebugging());
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_nonDebuggable_allowsDebug_flagDisabled() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+
+            final int customUid = Process.myUid();
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ false);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                assertTrue(app.isDebugging());
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_PREVENT_DEBUGGING_BYPASS)
+    public void testAttachApplication_uidMismatch_allowsDebug_flagDisabled() throws Exception {
+        final MockitoSession mocking = mockitoSession()
+                .mockStatic(StorageManager.class)
+                .strictness(Strictness.LENIENT)
+                .startMocking();
+        try {
+            mockStorageManagerCeStorageUnlocked();
+            mockPreBindApplication();
+            setDebugApplication(ATTACH_TEST_PACKAGE);
+            // Set a different UID constraint
+            setField(mAms, "mDebugUid", 12345);
+
+            final int customUid = Process.myUid();
+
+            final ProcessRecord app = setUpProcessRecordForAttach(ATTACH_TEST_PACKAGE,
+                    ATTACH_TEST_PID, customUid, ATTACH_TEST_START_SEQ,
+                    /*isTargetDebuggable=*/ true);
+
+            final IApplicationThread thread = mock(IApplicationThread.class);
+            final IBinder binder = mock(IBinder.class);
+            doReturn(binder).when(thread).asBinder();
+
+            // Perform the action under test
+            invokeAttachApplicationLocked(thread, ATTACH_TEST_PID, customUid,
+                    ATTACH_TEST_START_SEQ);
+
+            // Assert
+            synchronized (mAms) {
+                assertTrue(app.isDebugging());
+            }
+        } finally {
+            mocking.finishMocking();
+        }
+    }
+
+    @Test
+    public void testEnforceCallingPackage_normalUid_sameApp_success() {
+        final int uid = 10001;
+        final String packageName = "com.example.app";
+        mInjector.callingUid = uid;
+        doReturn(true).when(mPackageManagerInternal)
+                .isSameApp(eq(packageName), anyLong(), eq(uid), anyInt());
+
+        mAms.peekService(new Intent(), /*resolvedType=*/ null, packageName);
+    }
+
+    @Test
+    public void testEnforceCallingPackage_normalUid_differentApp_throwsException() {
+        final int uid = 10001;
+        final String packageName = "com.example.other";
+        mInjector.callingUid = uid;
+        doReturn(false).when(mPackageManagerInternal)
+                .isSameApp(eq(packageName), anyLong(), eq(uid), anyInt());
+
+        assertThrows(SecurityException.class,
+                () -> mAms.peekService(new Intent(), /*resolvedType=*/ null, packageName));
+    }
+
+    @Test
+    public void testEnforceCallingPackage_sdkSandboxUid_clientApp_success() {
+        final int clientUid = 10001;
+        final int sdkSandboxUid = Process.toSdkSandboxUid(clientUid);
+        final String clientPackageName = "com.example.clientapp";
+
+        mInjector.callingUid = sdkSandboxUid;
+        doReturn(false).when(mPackageManagerInternal)
+                .isSameApp(eq(clientPackageName), anyLong(), eq(sdkSandboxUid), anyInt());
+        doReturn(true).when(mPackageManagerInternal)
+                .isSameApp(eq(clientPackageName), anyLong(), eq(clientUid), anyInt());
+
+        mAms.peekService(new Intent(), /*resolvedType=*/ null, clientPackageName);
+    }
+
+    @Test
+    public void testEnforceCallingPackage_sdkSandboxUid_spoofedApp_throwsException() {
+        final int clientUid = 10001;
+        final int sdkSandboxUid = Process.toSdkSandboxUid(clientUid);
+        final String spoofedPackageName = "com.example.victim";
+
+        mInjector.callingUid = sdkSandboxUid;
+        doReturn(false).when(mPackageManagerInternal)
+                .isSameApp(eq(spoofedPackageName), anyLong(), eq(sdkSandboxUid), anyInt());
+        doReturn(false).when(mPackageManagerInternal)
+                .isSameApp(eq(spoofedPackageName), anyLong(), eq(clientUid), anyInt());
+
+        assertThrows(SecurityException.class,
+                () -> mAms.peekService(new Intent(), /*resolvedType=*/ null, spoofedPackageName));
+    }
+
+    /**
+     * Verifies that OomAdjusterCallback.onOomAdjUpdated updates tracking associations
+     * in mProcessStats with the provided adjSeq.
+     */
+    @Test
+    public void testOomAdjusterCallback_onOomAdjUpdated_updatesTrackingAssociations() {
+        // Setup: Spy on the AMS mProcStatsUpdater instance
+        spyOn(mAms.mProcStatsUpdater);
+
+        // Instantiate the inner OomAdjusterCallback
+        ActivityManagerService.OomAdjusterCallback callback = mAms.new OomAdjusterCallback();
+        final int testAdjSeq = 42;
+
+        // Action: Invoke onOomAdjUpdated
+        callback.onOomAdjUpdated(testAdjSeq);
+
+        // Assertion: Verify mProcStatsUpdater.completeUpdate was called with
+        // testAdjSeq
+        verify(mAms.mProcStatsUpdater).completeUpdate(eq(testAdjSeq), anyLong());
+    }
+
+    /**
+     * Verifies that when mAlwaysFinishActivities is enabled, OomAdjusterCallback.onOomAdjUpdated
+     * schedules the destruction of activities and updates process stats tracking associations.
+     */
+    @Test
+    public void testOomAdjusterCallback_onOomAdjUpdated_alwaysFinishActivities() {
+        // Setup: Enable mAlwaysFinishActivities and spy on mProcStatsUpdater
+        mAms.mAlwaysFinishActivities = true;
+        spyOn(mAms.mProcStatsUpdater);
+
+        ActivityManagerService.OomAdjusterCallback callback = mAms.new OomAdjusterCallback();
+        final int testAdjSeq = 100;
+
+        // Action: Invoke onOomAdjUpdated
+        callback.onOomAdjUpdated(testAdjSeq);
+
+        // Assertion: Verify scheduleDestroyAllActivities was called on ActivityTaskManagerInternal
+        verify(mActivityTaskManagerInternal).scheduleDestroyAllActivities(eq("always-finish"));
+        // Assertion: Verify completeUpdate was also called on mProcStatsUpdater
+        verify(mAms.mProcStatsUpdater).completeUpdate(eq(testAdjSeq), anyLong());
+    }
+
+    private void mockStorageManagerCeStorageUnlocked() {
+        doReturn(true).when(() -> StorageManager.isCeStorageUnlocked(anyInt()));
+    }
+
+    private void mockPreBindApplication() {
+        final ActivityTaskManagerInternal.PreBindInfo preBindInfo =
+                new ActivityTaskManagerInternal.PreBindInfo(
+                        CompatibilityInfo.DEFAULT_COMPATIBILITY_INFO, new Configuration());
+        doReturn(preBindInfo).when(mActivityTaskManagerInternal).preBindApplication(any(), any());
+
+        final CoreSettingsObserver coreSettingsObserver = mock(CoreSettingsObserver.class);
+        doReturn(new Bundle()).when(coreSettingsObserver).getCoreSettings(anyInt());
+        setField(mAms, "mCoreSettingsObserver", coreSettingsObserver);
+    }
+
+    private void setDebugApplication(String packageName) {
+        setField(mAms, "mDebugApp", packageName);
+        setField(mAms, "mWaitForDebugger", true);
+        setField(mAms, "mDebugTransient", true);
+    }
+
+    @SuppressWarnings("GuardedBy")
+    private ProcessRecord setUpProcessRecordForAttach(String packageName, int pid, int uid,
+            long startSeq, boolean isTargetDebuggable) {
+        final ApplicationInfo info = new ApplicationInfo();
+        info.packageName = packageName;
+        info.processName = packageName;
+        info.flags = isTargetDebuggable ? ApplicationInfo.FLAG_DEBUGGABLE : 0;
+        info.uid = uid;
+
+        final ProcessRecord app = new ProcessRecord(mAms, info, info.processName, uid);
+        synchronized (mAms.mProcLock) {
+            app.setPid(pid);
+            app.setStartSeq(startSeq);
+            app.setStartUid(uid);
+            app.setHostingRecord(new HostingRecord("activity"));
+        }
+
+        synchronized (mAms.mPidsSelfLocked) {
+            mAms.mPidsSelfLocked.doAddInternal(pid, app);
+        }
+        return app;
+    }
+
+    private void invokeAttachApplicationLocked(IApplicationThread thread, int pid, int uid,
+            long startSeq) throws Exception {
+        synchronized (mAms) {
+            Method method = ActivityManagerService.class.getDeclaredMethod(
+                    "attachApplicationLocked", IApplicationThread.class, int.class, int.class,
+                    long.class);
+            method.setAccessible(true);
+            method.invoke(mAms, thread, pid, uid, startSeq);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testFgsBootCompletedAllowlistSeparation_flagEnabled() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 5000;
+
+        synchronized (ams) {
+            // 1. App receives BOOT_COMPLETED broadcast allowlist (20s)
+            ams.tempAllowlistUidLocked(TEST_UID, bootDuration,
+                    REASON_BOOT_COMPLETED, "boot_completed",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.SYSTEM_UID);
+
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+
+            // 2. Incoming call arrives with shorter duration (5s) but specific reason (DIALER)
+            ams.tempAllowlistUidLocked(TEST_UID, dialerDuration,
+                    REASON_ROLE_DIALER, "incoming_call",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.PHONE_UID);
+
+            // When flag is enabled, specific non-boot reason is returned and not masked
+            item = ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_ROLE_DIALER, item.mReasonCode);
+        }
+    }
+
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testFgsBootCompletedAllowlistSeparation_flagDisabled() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 5000;
+
+        synchronized (ams) {
+            // 1. App receives BOOT_COMPLETED broadcast allowlist (20s)
+            ams.tempAllowlistUidLocked(TEST_UID, bootDuration,
+                    REASON_BOOT_COMPLETED, "boot_completed",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.SYSTEM_UID);
+
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+
+            // 2. Incoming call arrives with shorter duration (5s)
+            ams.tempAllowlistUidLocked(TEST_UID, dialerDuration,
+                    REASON_ROLE_DIALER, "incoming_call",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.PHONE_UID);
+
+            // When flag is disabled, shorter duration is discarded, leaving REASON_BOOT_COMPLETED
+            item = ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testUpdateDeviceIdleTempAllowlist_bootCompletedReason_flagEnabled() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 5000;
+        final ActivityManagerService.LocalService amLocal = ams.new LocalService();
+
+        // 1. Add BOOT_COMPLETED allowlist via updateDeviceIdleTempAllowlist (20s)
+        amLocal.updateDeviceIdleTempAllowlist(null, TEST_UID, true, bootDuration,
+                TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                REASON_BOOT_COMPLETED, "boot_completed",
+                Process.SYSTEM_UID);
+
+        synchronized (ams) {
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+        }
+
+        // 2. Add DIALER allowlist with shorter duration (5s)
+        amLocal.updateDeviceIdleTempAllowlist(null, TEST_UID, true, dialerDuration,
+                TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                REASON_ROLE_DIALER, "incoming_call",
+                Process.PHONE_UID);
+
+        synchronized (ams) {
+            // Specific reason is returned and not masked
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_ROLE_DIALER, item.mReasonCode);
+        }
+
+        // 3. Remove allowlist
+        amLocal.updateDeviceIdleTempAllowlist(null, TEST_UID, false, 0, 0, 0, null, 0);
+
+        synchronized (ams) {
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNull(item);
+        }
+    }
+
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testUpdateDeviceIdleTempAllowlist_bootCompletedReason_flagDisabled() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 5000;
+        final ActivityManagerService.LocalService amLocal = ams.new LocalService();
+
+        // 1. Add BOOT_COMPLETED allowlist (20s)
+        amLocal.updateDeviceIdleTempAllowlist(null, TEST_UID, true, bootDuration,
+                TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                REASON_BOOT_COMPLETED, "boot_completed",
+                Process.SYSTEM_UID);
+
+        // 2. Add DIALER allowlist with shorter duration (5s)
+        amLocal.updateDeviceIdleTempAllowlist(null, TEST_UID, true, dialerDuration,
+                TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                REASON_ROLE_DIALER, "incoming_call",
+                Process.PHONE_UID);
+
+        synchronized (ams) {
+            // When flag is disabled, shorter duration is discarded, leaving REASON_BOOT_COMPLETED
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testFgsBootCompletedAllowlistSeparation_inverseInsertionOrder() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 5000;
+
+        synchronized (ams) {
+            // 1. Specific allowlist (DIALER) is registered first (5s)
+            ams.tempAllowlistUidLocked(TEST_UID, dialerDuration,
+                    REASON_ROLE_DIALER, "incoming_call",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.PHONE_UID);
+
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_ROLE_DIALER, item.mReasonCode);
+
+            // 2. Subsequent BOOT_COMPLETED allowlist arrives with longer duration (20s)
+            ams.tempAllowlistUidLocked(TEST_UID, bootDuration,
+                    REASON_BOOT_COMPLETED, "boot_completed",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.SYSTEM_UID);
+
+            // Specific reason is still returned and not overwritten by the longer
+            // BOOT_COMPLETED entry
+            item = ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_ROLE_DIALER, item.mReasonCode);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    public void testFgsBootCompletedAllowlistSeparation_expirationFallback() {
+        final ActivityManagerService ams = mAms;
+        final long bootDuration = 20000;
+        final long dialerDuration = 50;
+
+        synchronized (ams) {
+            // 1. App receives BOOT_COMPLETED broadcast allowlist (20s)
+            ams.tempAllowlistUidLocked(TEST_UID, bootDuration,
+                    REASON_BOOT_COMPLETED, "boot_completed",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.SYSTEM_UID);
+
+            // 2. Specific allowlist (DIALER) arrives with short duration (50ms)
+            ams.tempAllowlistUidLocked(TEST_UID, dialerDuration,
+                    REASON_ROLE_DIALER, "incoming_call",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.PHONE_UID);
+
+            // While both are active, the specific reason is returned
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_ROLE_DIALER, item.mReasonCode);
+        }
+
+        // Wait for the short-lived specific allowlist to expire
+        SystemClock.sleep(100);
+
+        synchronized (ams) {
+            // Falls back to returning the still active BOOT_COMPLETED allowlist
+            ActivityManagerService.FgsTempAllowListItem item =
+                    ams.isAllowlistedForFgsStartLOSP(TEST_UID);
+            assertNotNull(item);
+            assertEquals(REASON_BOOT_COMPLETED, item.mReasonCode);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_FGS_BOOT_COMPLETED_ALLOWLIST_SEPARATION)
+    @SuppressWarnings("GuardedBy")
+    public void testFgsBootCompletedAllowlistSeparation_processCleanup() {
+        final ActivityManagerService ams = mAms;
+        final String processName = "com.android.test.cleanup";
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = processName;
+        appInfo.processName = processName;
+        appInfo.uid = TEST_UID;
+        final ProcessRecord appRec = new ProcessRecord(ams, appInfo, processName, TEST_UID);
+
+        synchronized (ams) {
+            ams.mProcessList.addProcessNameLocked(appRec);
+
+            ams.tempAllowlistUidLocked(TEST_UID, 20000,
+                    REASON_BOOT_COMPLETED, "boot_completed",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.SYSTEM_UID);
+            ams.tempAllowlistUidLocked(TEST_UID, 5000,
+                    REASON_ROLE_DIALER, "incoming_call",
+                    TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
+                    Process.PHONE_UID);
+
+            assertNotNull(ams.mFgsStartTempAllowList.get(TEST_UID));
+            assertNotNull(ams.mFgsBootCompletedStartTempAllowList.get(TEST_UID));
+
+            ams.mProcessList.removeProcessNameLocked(processName, TEST_UID);
+
+            assertNull(ams.mFgsStartTempAllowList.get(TEST_UID));
+            assertNull(ams.mFgsBootCompletedStartTempAllowList.get(TEST_UID));
+            assertNull(ams.isAllowlistedForFgsStartLOSP(TEST_UID));
+        }
+    }
+
+    @SuppressWarnings("GuardedBy")
+    @Test
+    public void testGrantUriPermission_unlockedCheckGrantUriPermissionFromIntent()
+            throws Exception {
+        final ActivityManagerService ams = mAms;
+        final UriGrantsManagerInternal ugmInternal = LocalServices.getService(
+                UriGrantsManagerInternal.class);
+
+        final ApplicationInfo info = new ApplicationInfo();
+        info.packageName = TEST_PACKAGE;
+        info.processName = TEST_PACKAGE;
+        info.uid = TEST_UID;
+
+        final ProcessRecord appRec = new ProcessRecord(ams, info, info.processName, TEST_UID);
+        final ApplicationThreadDeferred appThread = mock(ApplicationThreadDeferred.class);
+        doReturn(mock(IBinder.class)).when(appThread).asBinder();
+        synchronized (ams) {
+            appRec.makeActive(appThread, ams.mProcessStats);
+            ams.mProcessList.addProcessNameLocked(appRec);
+            ams.mProcessList.getLruProcessesLSP().add(appRec);
+        }
+
+        final Uri uri = Uri.parse("content://com.example/data");
+        final String targetPkg = "com.target.package";
+        final int modeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        final int userId = 0;
+
+        doReturn(false).when(mPackageManagerInternal)
+                .filterAppAccess(eq(targetPkg), anyInt(), anyInt());
+
+        doAnswer(assertLockState(false, ams.mGlobalLock, mock(NeededUriGrants.class),
+                "checkGrantUriPermissionFromIntent must run unlocked from mGlobalLock"))
+                .when(ugmInternal)
+                .checkGrantUriPermissionFromIntent(any(), anyInt(), anyString(), anyInt());
+
+        doAnswer(assertLockState(true, ams.mGlobalLock, null,
+                "grantUriPermissionUncheckedFromIntent must run locked under mGlobalLock"))
+                .when(ugmInternal).grantUriPermissionUncheckedFromIntent(any(), any());
+
+        ams.grantUriPermission(appThread, targetPkg, uri, modeFlags, userId);
+        verify(ugmInternal).checkGrantUriPermissionFromIntent(
+                any(), eq(TEST_UID), eq(targetPkg), eq(userId));
+        verify(ugmInternal).grantUriPermissionUncheckedFromIntent(any(), any());
+    }
+
+    /**
+     * Returns a Mockito {@link Answer} that verifies whether a given lock is held (or not held)
+     * during the invocation of a mocked method.
+     *
+     * @param expectLocked {@code true} if the lock is expected to be held, {@code false} otherwise.
+     * @param lock the lock object to inspect via {@link Thread#holdsLock(Object)}.
+     * @param returnValue the value to return from the mock invocation.
+     * @param message assertion failure message if the lock state does not match.
+     */
+    private static <T> Answer<T> assertLockState(
+            boolean expectLocked, Object lock, T returnValue, String message) {
+        return invocation -> {
+            assertEquals(message, expectLocked, Thread.holdsLock(lock));
+            return returnValue;
+        };
+    }
+
     // TODO: [b/302724778] Remove manual JNI load
     static {
         System.loadLibrary("mockingservicestestjni");
+    }
+    @Test
+    @EnableFlags(android.server.Flags.FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    @SuppressWarnings("GuardedBy")
+    public void testSetPrewarmedApps_delegatesToOomAdjuster() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(
+                        Manifest.permission.READ_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_ALLOWLISTED_DEVICE_CONFIG,
+                        Manifest.permission.MANAGE_ACTIVITY_TASKS);
+
+        try {
+            OomAdjuster mockOomAdjuster = mock(OomAdjuster.class);
+            doReturn(true).when(mockOomAdjuster).isWearActivityPrewarmingEnabled();
+            mAms.mOomAdjuster = mockOomAdjuster;
+
+            List<String> added = List.of("com.test.added");
+            List<String> removed = List.of("com.test.removed");
+
+            mAms.setPrewarmedApps(added, removed, TEST_USER_ID, true);
+
+            verify(mockOomAdjuster).setPrewarmedApps(added, removed, TEST_USER_ID, true);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @DisableFlags(android.server.Flags.FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    @SuppressWarnings("GuardedBy")
+    public void testSetPrewarmedApps_noOpWhenDisabled() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(
+                        Manifest.permission.READ_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_ALLOWLISTED_DEVICE_CONFIG,
+                        Manifest.permission.MANAGE_ACTIVITY_TASKS);
+
+        try {
+            OomAdjuster mockOomAdjuster = mock(OomAdjuster.class);
+            doReturn(false).when(mockOomAdjuster).isWearActivityPrewarmingEnabled();
+            mAms.mOomAdjuster = mockOomAdjuster;
+
+            List<String> added = List.of("com.test.added");
+            List<String> removed = List.of("com.test.removed");
+
+            mAms.setPrewarmedApps(added, removed, TEST_USER_ID, true);
+
+            verify(mockOomAdjuster, never()).setPrewarmedApps(any(), any(), anyInt(), anyBoolean());
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.server.Flags.FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testSetPrewarmedApps_requiresManageActivityTasksPermission() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(
+                        Manifest.permission.READ_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_DEVICE_CONFIG,
+                        Manifest.permission.WRITE_ALLOWLISTED_DEVICE_CONFIG);
+
+        try {
+            assertThrows(SecurityException.class, () -> {
+                mAms.setPrewarmedApps(List.of("added"), List.of("removed"), TEST_USER_ID, true);
+            });
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
+    }
+
+    @Test
+    public void testProcessRecord_setHostingRecord() {
+        ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "com.android.test";
+        info.uid = 12345;
+        ProcessRecord app = new ProcessRecord(mAms, info, info.packageName, info.uid);
+
+        HostingRecord hr = HostingRecord.byAppZygote(
+                "test", new ComponentName("com.android.test", "TestClass"),
+                "com.android.test", 12345, info.packageName, /* isNativeService= */ true,
+                Process.INVALID_UID, /* callerProcessName= */ null);
+        app.setHostingRecord(hr);
+        assertTrue(app.isHostingNativeService());
+
+        app.setHostingRecord(/* hostingRecord= */ null);
+        assertTrue(app.isHostingNativeService());
+
+        AppExitInfoTracker tracker = new AppExitInfoTracker();
+        tracker.addIsolatedUid(99999, 12345);
+        assertEquals(Integer.valueOf(12345),
+                tracker.getUidByIsolatedUid(99999));
+
+        assertEquals(Process.INVALID_UID,
+                ActivityManagerUtils.getDefiningUidOrFallback(/* app= */ null));
+        assertEquals(info.uid, ActivityManagerUtils.getDefiningUidOrFallback(app));
     }
 }

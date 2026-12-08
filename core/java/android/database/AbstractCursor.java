@@ -16,7 +16,9 @@
 
 package android.database;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.ContentResolver;
 import android.net.Uri;
@@ -42,18 +44,21 @@ public abstract class AbstractCursor implements CrossProcessCursor {
     private static final String TAG = "Cursor";
 
     /**
-     * @removed This field should not be used.
+     * This field should not be used.
      */
+    @RemovedFromApi
     protected HashMap<Long, Map<String, Object>> mUpdatedRows;
 
     /**
-     * @removed This field should not be used.
+     * This field should not be used.
      */
+    @RemovedFromApi
     protected int mRowIdColumnIndex;
 
     /**
-     * @removed This field should not be used.
+     * This field should not be used.
      */
+    @RemovedFromApi
     protected Long mCurrentRowID;
 
     /**
@@ -151,7 +156,7 @@ public abstract class AbstractCursor implements CrossProcessCursor {
         onDeactivateOrClose();
     }
 
-    /** @hide */
+    @Hide
     protected void onDeactivateOrClose() {
         if (mSelfObserver != null) {
             mContentResolver.unregisterContentObserver(mSelfObserver);
@@ -447,8 +452,8 @@ public abstract class AbstractCursor implements CrossProcessCursor {
      * disabling the use of a self observer, which is sensible if either
      * a) the cursor's owner calls {@link #onChange(boolean)} whenever the content changes, or
      * b) the cursor is known not to have any content observers.
-     * @hide
      */
+    @Hide
     public void setNotificationUris(ContentResolver cr, List<Uri> notifyUris, int userHandle,
             boolean registerSelfObserver) {
         synchronized (mSelfObserverLock) {

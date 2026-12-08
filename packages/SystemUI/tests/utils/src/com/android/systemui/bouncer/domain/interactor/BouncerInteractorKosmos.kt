@@ -24,16 +24,22 @@ import com.android.systemui.classifier.domain.interactor.falsingInteractor
 import com.android.systemui.common.ui.domain.interactor.configurationInteractor
 import com.android.systemui.deviceentry.domain.interactor.activeUnlockInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryFaceAuthInteractor
+import com.android.systemui.deviceentry.domain.interactor.deviceEntryHapticsInteractor
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.log.sessionTracker
 import com.android.systemui.power.domain.interactor.powerInteractor
+import com.android.systemui.scene.domain.interactor.largeScreenSpecificBehaviorInteractor
 import com.android.systemui.scene.domain.interactor.sceneBackInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.statusbar.policy.domain.interactor.deviceProvisioningInteractor
+import com.android.systemui.user.domain.interactor.selectedUserInteractor
+import com.android.systemui.user.domain.interactor.userLockedInteractor
+import com.android.systemui.user.domain.interactor.userLogoutInteractor
 import kotlinx.coroutines.flow.flowOf
 
 val Kosmos.bouncerInteractor by Fixture {
@@ -44,12 +50,18 @@ val Kosmos.bouncerInteractor by Fixture {
         deviceEntryFaceAuthInteractor = deviceEntryFaceAuthInteractor,
         falsingInteractor = falsingInteractor,
         powerInteractor = powerInteractor,
+        largeScreenSpecificBehaviorInteractor = largeScreenSpecificBehaviorInteractor,
         uiEventLogger = uiEventLogger,
         sessionTracker = sessionTracker,
         sceneInteractor = sceneInteractor,
         sceneBackInteractor = sceneBackInteractor,
         configurationInteractor = configurationInteractor,
         activeUnlockInteractor = activeUnlockInteractor,
+        userLogoutInteractor = userLogoutInteractor,
+        userLockedInteractor = userLockedInteractor,
+        deviceProvisioningInteractor = deviceProvisioningInteractor,
+        selectedUserInteractor = selectedUserInteractor,
+        deviceEntryHapticsInteractor = deviceEntryHapticsInteractor,
     )
 }
 

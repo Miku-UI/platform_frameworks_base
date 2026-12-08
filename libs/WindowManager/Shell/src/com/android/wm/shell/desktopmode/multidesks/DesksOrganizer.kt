@@ -18,6 +18,8 @@ package com.android.wm.shell.desktopmode.multidesks
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.TaskInfo
+import android.graphics.Rect
+import android.view.SurfaceControl
 import android.window.TransitionInfo
 import android.window.WindowContainerTransaction
 
@@ -28,6 +30,9 @@ interface DesksOrganizer {
 
     /** Creates a new desk container to use in the given display for the given user. */
     fun createDesk(displayId: Int, userId: Int, callback: OnCreateCallback)
+
+    /** Whether a desk creation request is currently in progress for the given display and user. */
+    fun isDeskCreationInProgress(displayId: Int, userId: Int): Boolean
 
     /**
      * Creates and returns the id of a new desk container to use in the given display for the given
@@ -51,6 +56,7 @@ interface DesksOrganizer {
         deskId: Int,
         task: TaskInfo,
         minimized: Boolean = false,
+        toTop: Boolean = true,
     )
 
     /** Reorders a desk's task to the front. */
@@ -101,6 +107,8 @@ interface DesksOrganizer {
     /** Whether the task is in the given desk. */
     fun isTaskInDesk(taskId: Int, deskId: Int): Boolean
 
+    fun isMinimizedInDesk(taskId: Int, deskId: Int): Boolean
+
     /** Allows for other classes to respond to task changes this organizer receives. */
     fun addOnDesktopTaskInfoChangedListener(listener: (ActivityManager.RunningTaskInfo) -> Unit)
 
@@ -120,6 +128,33 @@ interface DesksOrganizer {
 
     /** Adds launch root task token to activity options to reparent task to desk after reboot. */
     fun addLaunchDeskToActivityOptions(activityOptions: ActivityOptions, deskId: Int)
+
+    /** Shows the leash of the given [deskId] in the [transaction]. */
+    fun showDesk(deskId: Int, transaction: SurfaceControl.Transaction)
+
+    /** Hides the leash of the given [deskId] in the [transaction]. */
+    fun hideDesk(deskId: Int, transaction: SurfaceControl.Transaction)
+
+    /**
+     * Re-parents the provided [sc] to the leash of the provided [deskId] in the transaction [t].
+     *
+     * @return true if the reparenting was successful, false otherwise.
+     */
+    fun reparentToDesk(deskId: Int, sc: SurfaceControl, t: SurfaceControl.Transaction): Boolean
+
+    /**
+     * Finds the leash of the given [taskId] if available, and applies the position and window crop
+     * from [targetBounds] to both [startTransaction] and [finishTransaction].
+     *
+     * TODO(b/525152579): Needed to apply crop and position in cases where task is not collected in
+     *   transition changes. Can be removed once missing task resolved.
+     */
+    fun findLeashAndApplyCropAndPosition(
+        taskId: Int,
+        targetBounds: Rect,
+        startTransaction: SurfaceControl.Transaction,
+        finishTransaction: SurfaceControl.Transaction,
+    ) {}
 
     /** A callback that is invoked when the desk container is created. */
     fun interface OnCreateCallback {

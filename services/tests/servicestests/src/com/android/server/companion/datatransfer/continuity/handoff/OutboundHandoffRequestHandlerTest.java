@@ -16,7 +16,6 @@
 
 package com.android.server.companion.datatransfer.continuity.handoff;
 
-import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,34 +25,30 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import android.app.ActivityManager;
 import android.app.HandoffActivityData;
 import android.companion.datatransfer.continuity.TaskContinuityManager;
 import android.content.ComponentName;
-import android.content.Intent;
-import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
 import android.os.PersistableBundle;
-import com.android.server.LocalServices;
+
 import com.android.server.companion.datatransfer.continuity.TaskContinuityTest;
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffActivityDataMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffActivityDataMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.tasks.RemoteTaskListenerHolder;
 import com.android.server.companion.datatransfer.continuity.messages.TaskContinuityMessage;
-import com.android.server.companion.datatransfer.continuity.tasks.RemoteTaskListenerHolder;
-import com.android.server.wm.ActivityTaskManagerInternal;
-import java.util.ArrayList;
-import java.util.List;
-import org.junit.After;
+
 import org.junit.Before;
 import org.junit.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
 
     @Mock private RemoteTaskListenerHolder mMockRemoteTaskListenerHolder;
+    @Mock private HandoffActivityStarter mMockHandoffActivityStarter;
 
     private OutboundHandoffRequestHandler mOutboundHandoffRequestHandler;
 
@@ -61,7 +56,9 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
     public void setUp() {
         mOutboundHandoffRequestHandler =
                 new OutboundHandoffRequestHandler(
-                        mMockContext, mMockTaskContinuityMessenger, mMockRemoteTaskListenerHolder);
+                        mMockSystemDataTransportMessenger,
+                        mMockRemoteTaskListenerHolder,
+                        mMockHandoffActivityStarter);
     }
 
     @Test
@@ -69,20 +66,20 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         int associationId = 1;
         int taskId = 1;
         FakeHandoffRequestCallback callbackHolder = new FakeHandoffRequestCallback();
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
 
         // Request a handoff to a device.
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callbackHolder);
 
         // Verify HandoffRequestMessage was sent.
-        verify(mMockTaskContinuityMessenger)
+        verify(mMockSystemDataTransportMessenger)
                 .sendMessage(
                         eq(associationId),
                         eq(
                                 new TaskContinuityMessage.Builder()
-                                        .setHandoffRequestMessage(new HandoffRequestMessage(taskId))
+                                        .setData(new HandoffRequestMessage(taskId))
                                         .build()));
 
         // Simulate a response message.
@@ -94,32 +91,21 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
                 new HandoffActivityData.Builder(expectedComponentName)
                         .setExtras(expectedExtras)
                         .build();
-        when(mMockPackageManager.getActivityInfo(
-                        eq(expectedComponentName), eq(PackageManager.MATCH_DEFAULT_ONLY)))
-                .thenReturn(new ActivityInfo());
-        doReturn(ActivityManager.START_SUCCESS)
-                .when(mMockActivityTaskManagerInternal)
-                .startActivityWithConfig(any(), any(), any(), any(), anyInt());
+        HandoffActivityDataMessage activityDataMessage =
+                new HandoffActivityDataMessage(handoffActivityData, List.of());
+
+        when(mMockHandoffActivityStarter.start(eq(activityDataMessage))).thenReturn(true);
 
         HandoffRequestResultMessage handoffRequestResultMessage =
                 new HandoffRequestResultMessage(
                         taskId,
                         TaskContinuityManager.HANDOFF_REQUEST_RESULT_SUCCESS,
-                        List.of(new HandoffActivityDataMessage(handoffActivityData, List.of())));
+                        List.of(activityDataMessage));
         mOutboundHandoffRequestHandler.onHandoffRequestResultMessageReceived(
                 associationId, handoffRequestResultMessage);
 
-        // Verify the intent was launched.
-        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
-        verify(mMockActivityTaskManagerInternal, times(1))
-                .startActivityWithConfig(any(), any(), intentCaptor.capture(), any(), anyInt());
-        Intent actualIntent = intentCaptor.getValue();
-        assertThat(actualIntent.getComponent()).isEqualTo(expectedComponentName);
-        assertThat(actualIntent.getExtras().size()).isEqualTo(1);
-        for (String key : actualIntent.getExtras().keySet()) {
-            assertThat(actualIntent.getExtras().getString(key))
-                    .isEqualTo(expectedExtras.getString(key));
-        }
+        // Verify the starter was called.
+        verify(mMockHandoffActivityStarter).start(eq(activityDataMessage));
 
         // Verify the callback was invoked.
         callbackHolder.verifyInvoked(
@@ -134,8 +120,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         int associationId = 1;
         int taskId = 1;
         FakeHandoffRequestCallback callbackHolder = new FakeHandoffRequestCallback();
-        doReturn(TaskContinuityMessenger.SendMessageResult.FAILURE_ASSOCIATION_NOT_FOUND)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.FAILURE_ASSOCIATION_NOT_FOUND)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
 
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callbackHolder);
@@ -151,8 +137,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
     public void testRequestHandoff_multipleTimes_sendsMultipleMessages() throws Exception {
         int associationId = 1;
         int taskId = 1;
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
 
         // Request handoff multiple times.
@@ -161,12 +147,12 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, firstCallback);
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, secondCallback);
 
-        verify(mMockTaskContinuityMessenger, times(2))
+        verify(mMockSystemDataTransportMessenger, times(2))
                 .sendMessage(
                         eq(associationId),
                         eq(
                                 new TaskContinuityMessage.Builder()
-                                        .setHandoffRequestMessage(new HandoffRequestMessage(taskId))
+                                        .setData(new HandoffRequestMessage(taskId))
                                         .build()));
     }
 
@@ -175,8 +161,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         // Request a handoff
         int associationId = 1;
         int taskId = 1;
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
         FakeHandoffRequestCallback callback = new FakeHandoffRequestCallback();
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callback);
@@ -200,8 +186,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         // Request a handoff
         int associationId = 1;
         int taskId = 1;
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
         FakeHandoffRequestCallback callback = new FakeHandoffRequestCallback();
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callback);
@@ -218,9 +204,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
                 taskId,
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_OTHER_INTERNAL_ERROR);
 
-        // Verify no intent was launched.
-        verify(mMockActivityTaskManagerInternal, never())
-                .startActivityWithConfig(any(), any(), any(), any(), anyInt());
+        // Verify no activity was started.
+        verify(mMockHandoffActivityStarter, never()).start(any());
     }
 
     @Test
@@ -228,8 +213,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         // Request a handoff
         int associationId = 1;
         int taskId = 1;
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
         FakeHandoffRequestCallback callback = new FakeHandoffRequestCallback();
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callback);
@@ -249,29 +234,28 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
                 taskId,
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_OTHER_INTERNAL_ERROR);
 
-        // Verify no intent was launched.
-        verify(mMockActivityTaskManagerInternal, never())
-                .startActivityWithConfig(any(), any(), any(), any(), anyInt());
+        // Verify no activity was started.
+        verify(mMockHandoffActivityStarter, never()).start(any());
     }
 
     @Test
     public void testRequestHandoff_serializationFailure_returnsFailure() {
-        verifyTaskContinuityMessengerFailureCausesFailure(
-                TaskContinuityMessenger.SendMessageResult.FAILURE_MESSAGE_SERIALIZATION_FAILED,
+        verifySystemDataTransportMessengerFailureCausesFailure(
+                SystemDataTransportMessenger.SendMessageResult.FAILURE_MESSAGE_SERIALIZATION_FAILED,
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_OTHER_INTERNAL_ERROR);
     }
 
     @Test
     public void testRequestHandoff_internalError_returnsFailure() {
-        verifyTaskContinuityMessengerFailureCausesFailure(
-                TaskContinuityMessenger.SendMessageResult.FAILURE_INTERNAL_ERROR,
+        verifySystemDataTransportMessengerFailureCausesFailure(
+                SystemDataTransportMessenger.SendMessageResult.FAILURE_INTERNAL_ERROR,
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_OTHER_INTERNAL_ERROR);
     }
 
     @Test
     public void testRequestHandoff_associationNotFound_returnsFailure() {
-        verifyTaskContinuityMessengerFailureCausesFailure(
-                TaskContinuityMessenger.SendMessageResult.FAILURE_ASSOCIATION_NOT_FOUND,
+        verifySystemDataTransportMessengerFailureCausesFailure(
+                SystemDataTransportMessenger.SendMessageResult.FAILURE_ASSOCIATION_NOT_FOUND,
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_DEVICE_NOT_FOUND);
     }
 
@@ -280,8 +264,8 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
         int associationId = 1;
         int taskId = 1;
         FakeHandoffRequestCallback callbackHolder = new FakeHandoffRequestCallback();
-        doReturn(TaskContinuityMessenger.SendMessageResult.SUCCESS)
-                .when(mMockTaskContinuityMessenger)
+        doReturn(SystemDataTransportMessenger.SendMessageResult.SUCCESS)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callbackHolder);
         mOutboundHandoffRequestHandler.cancelAllOutboundRequests();
@@ -291,18 +275,17 @@ public class OutboundHandoffRequestHandlerTest extends TaskContinuityTest {
                 TaskContinuityManager.HANDOFF_REQUEST_RESULT_FAILURE_HANDOFF_DISABLED);
     }
 
-    private void verifyTaskContinuityMessengerFailureCausesFailure(
-            TaskContinuityMessenger.SendMessageResult sendMessageResult, int expectedStatusCode) {
+    private void verifySystemDataTransportMessengerFailureCausesFailure(
+            SystemDataTransportMessenger.SendMessageResult sendMessageResult, int expectedStatusCode) {
 
         int associationId = 1;
         int taskId = 1;
         doReturn(sendMessageResult)
-                .when(mMockTaskContinuityMessenger)
+                .when(mMockSystemDataTransportMessenger)
                 .sendMessage(eq(associationId), any());
         FakeHandoffRequestCallback callback = new FakeHandoffRequestCallback();
         mOutboundHandoffRequestHandler.requestHandoff(associationId, taskId, callback);
         callback.verifyInvoked(associationId, taskId, expectedStatusCode);
-        verify(mMockActivityTaskManagerInternal, never())
-                .startActivityWithConfig(any(), any(), any(), any(), anyInt());
+        verify(mMockHandoffActivityStarter, never()).start(any());
     }
 }

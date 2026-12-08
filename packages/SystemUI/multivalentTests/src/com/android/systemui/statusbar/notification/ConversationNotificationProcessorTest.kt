@@ -32,8 +32,8 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.statusbar.RankingBuilder
 import com.android.systemui.statusbar.notification.collection.buildNotificationEntry
 import com.android.systemui.statusbar.notification.collection.coordinator.SummarizationDecorator
+import com.android.systemui.statusbar.notification.collection.coordinator.shared.NotificationSummarizationAllowAnimation
 import com.android.systemui.statusbar.notification.collection.makeEntryOfPeopleType
-import com.android.systemui.statusbar.notification.data.repository.SummarizationAnimationRepository
 import com.android.systemui.statusbar.notification.row.NotificationRowContentBinderLogger
 import com.android.systemui.statusbar.notification.row.notificationRowContentBinderLogger
 import com.android.systemui.testKosmos
@@ -52,7 +52,6 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
     private lateinit var launcherApps: LauncherApps
     private lateinit var logger: NotificationRowContentBinderLogger
     private lateinit var conversationNotificationManager: ConversationNotificationManager
-    private lateinit var summarizationRepository: SummarizationAnimationRepository
     private lateinit var summarizationDecorator: SummarizationDecorator
 
     @Before
@@ -60,12 +59,10 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
         launcherApps = kosmos.launcherApps
         conversationNotificationManager = kosmos.conversationNotificationManager
         logger = kosmos.notificationRowContentBinderLogger
-        summarizationRepository = SummarizationAnimationRepository()
         summarizationDecorator = SummarizationDecorator(kosmos.testableContext)
 
         conversationNotificationProcessor =
             ConversationNotificationProcessor(
-                context,
                 launcherApps,
                 conversationNotificationManager,
                 summarizationDecorator,
@@ -83,7 +80,8 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(NmSummarizationAllFlag.FLAG_NAME)
-    fun processNotification_messagingStyleWithSummarization_flagOff() {
+    @DisableFlags(NotificationSummarizationAllowAnimation.FLAG_NAME)
+    fun processNotification_messagingStyleWithSummarization_allFlagEnabled() {
         val summarization = "hello"
         val entry = kosmos.makeEntryOfPeopleType()
         entry.setRanking(RankingBuilder(entry.ranking).setSummarization(summarization).build())
@@ -96,6 +94,23 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
 
     @Test
     @DisableFlags(NmSummarizationAllFlag.FLAG_NAME)
+    @EnableFlags(NotificationSummarizationAllowAnimation.FLAG_NAME)
+    fun processNotification_messagingStyleWithSummarization_animateFlagEnabled() {
+        val summarization = "hello"
+        val entry = kosmos.makeEntryOfPeopleType()
+        entry.setRanking(RankingBuilder(entry.ranking).setSummarization(summarization).build())
+        val builder = Notification.Builder.recoverBuilder(context, entry.sbn.notification)
+
+        assertThat(conversationNotificationProcessor.processNotification(entry, builder, logger))
+            .isNotNull()
+        assertThat(builder.build().extras.getCharSequence(EXTRA_SUMMARIZED_CONTENT)).isNull()
+    }
+
+    @Test
+    @DisableFlags(
+        NmSummarizationAllFlag.FLAG_NAME,
+        NotificationSummarizationAllowAnimation.FLAG_NAME,
+    )
     fun processNotification_messagingStyleWithSummarization() {
         val summarization = "hello"
         val entry = kosmos.makeEntryOfPeopleType()
@@ -120,7 +135,10 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(NmSummarizationAllFlag.FLAG_NAME)
+    @DisableFlags(
+        NmSummarizationAllFlag.FLAG_NAME,
+        NotificationSummarizationAllowAnimation.FLAG_NAME,
+    )
     fun processNotification_messagingStyleUpdateSummarizationToNull() {
         val entry = kosmos.makeEntryOfPeopleType()
         entry.setRanking(RankingBuilder(entry.ranking).setSummarization("hello").build())
@@ -136,7 +154,10 @@ class ConversationNotificationProcessorTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(NmSummarizationAllFlag.FLAG_NAME)
+    @DisableFlags(
+        NmSummarizationAllFlag.FLAG_NAME,
+        NotificationSummarizationAllowAnimation.FLAG_NAME,
+    )
     fun processNotification_messagingStyleWithoutSummarization() {
         val entry = kosmos.makeEntryOfPeopleType()
         val builder = Notification.Builder.recoverBuilder(context, entry.sbn.notification)

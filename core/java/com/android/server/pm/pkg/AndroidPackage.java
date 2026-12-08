@@ -19,7 +19,9 @@ package com.android.server.pm.pkg;
 import android.annotation.Dimension;
 import android.annotation.DrawableRes;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.NonPccIdInt;
 import android.annotation.Nullable;
 import android.annotation.StringRes;
 import android.annotation.StyleRes;
@@ -33,6 +35,7 @@ import android.content.pm.ConfigurationInfo;
 import android.content.pm.FeatureGroupInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.InstrumentationInfo;
+import android.content.pm.MemoryBudgetInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
@@ -42,6 +45,7 @@ import android.content.pm.SigningDetails;
 import android.os.Bundle;
 import android.os.storage.StorageManager;
 import android.processor.immutability.Immutable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.ArraySet;
 import android.util.Pair;
 import android.util.SparseArray;
@@ -85,11 +89,10 @@ import java.util.UUID;
  *
  * The data available here is immutable and will throw {@link UnsupportedOperationException} if any
  * collection type is mutated.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
+@RavenwoodKeepWholeClass
 public interface AndroidPackage {
 
     /**
@@ -112,6 +115,14 @@ public interface AndroidPackage {
      */
     @Nullable
     String getBackupAgentName();
+
+    /**
+     * The memory budgets specified for this application.
+     */
+    @Hide
+    @Immutable.Ignore
+    @NonNull
+    List<MemoryBudgetInfo> getMemoryBudgets();
 
     /**
      * @see ApplicationInfo#banner
@@ -276,8 +287,8 @@ public interface AndroidPackage {
 
     /**
      * @see R.styleable#AndroidManifestApplication_emergencyInstaller
-     * @hide
      */
+    @Hide
     @Nullable
     String getEmergencyInstaller();
 
@@ -323,8 +334,8 @@ public interface AndroidPackage {
 
     /**
      * @see R.styleable#AndroidManifestStaticLibrary_version
-     * @hide
      */
+    @Hide
     long getStaticSharedLibraryVersion();
 
     /**
@@ -677,7 +688,6 @@ public interface AndroidPackage {
      * Security Configuration file</a> instead.
      */
     @Deprecated
-    @FlaggedApi("android.security.deprecate_uses_cleartext_traffic2")
     boolean isCleartextTrafficAllowed();
 
     /**
@@ -712,8 +722,8 @@ public interface AndroidPackage {
      * @see ActivityInfo
      * @see PackageInfo#activities
      * @see R.styleable#AndroidManifestActivity
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedActivity> getActivities();
@@ -723,23 +733,23 @@ public interface AndroidPackage {
      * ParsingPackageUtils#TAG_ADOPT_PERMISSIONS}.
      *
      * @see R.styleable#AndroidManifestAdoptPermissions_name
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getAdoptPermissions();
 
     /**
      * @see R.styleable#AndroidManifestApexSystemService
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedApexSystemService> getApexSystemServices();
 
     /**
      * @see R.styleable#AndroidManifestAttribution
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedAttribution> getAttributions();
@@ -749,8 +759,8 @@ public interface AndroidPackage {
      * @see ApplicationInfo#AUTO_REVOKE_DISCOURAGED
      * @see ApplicationInfo#AUTO_REVOKE_DISALLOWED
      * @see R.styleable#AndroidManifestApplication_autoRevokePermissions
-     * @hide
      */
+    @Hide
     int getAutoRevokePermissions();
 
     /**
@@ -758,9 +768,8 @@ public interface AndroidPackage {
      * @see ApplicationInfo#getBaseCodePath
      *
      * @deprecated Use {@link #getSplits()}[0].{@link AndroidPackageSplit#getPath() getPath()}
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @NonNull
     String getBaseApkPath();
@@ -768,23 +777,23 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#compileSdkVersion
      * @see R.styleable#AndroidManifest_compileSdkVersion
-     * @hide
      */
+    @Hide
     int getCompileSdkVersion();
 
     /**
      * @see ApplicationInfo#compileSdkVersionCodename
      * @see R.styleable#AndroidManifest_compileSdkVersionCodename
-     * @hide
      */
+    @Hide
     @Nullable
     String getCompileSdkVersionCodeName();
 
     /**
      * @see PackageInfo#configPreferences
      * @see R.styleable#AndroidManifestUsesConfiguration
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ConfigurationInfo> getConfigPreferences();
@@ -792,8 +801,8 @@ public interface AndroidPackage {
     /**
      * @see PackageInfo#featureGroups
      * @see R.styleable#AndroidManifestUsesFeature
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<FeatureGroupInfo> getFeatureGroups();
@@ -801,24 +810,24 @@ public interface AndroidPackage {
     /**
      * Permissions requested but not in the manifest. These may have been split or migrated from
      * previous versions/definitions.
-     * @hide
      */
+    @Hide
     @NonNull
     Set<String> getImplicitPermissions();
 
     /**
      * @see ApplicationInfo#installLocation
      * @see R.styleable#AndroidManifest_installLocation
-     * @hide
      */
+    @Hide
     int getInstallLocation();
 
     /**
      * @see InstrumentationInfo
      * @see PackageInfo#instrumentation
      * @see R.styleable#AndroidManifestInstrumentation
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedInstrumentation> getInstrumentations();
@@ -829,8 +838,8 @@ public interface AndroidPackage {
      *
      * @see R.styleable#AndroidManifestKeySet
      * @see R.styleable#AndroidManifestPublicKey
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     Map<String, ArraySet<PublicKey>> getKeySetMapping();
@@ -838,8 +847,8 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#mKnownActivityEmbeddingCerts
      * @see R.styleable#AndroidManifestApplication_knownActivityEmbeddingCerts
-     * @hide
      */
+    @Hide
     @SuppressWarnings("JavadocReference")
     @NonNull
     Set<String> getKnownActivityEmbeddingCerts();
@@ -847,61 +856,67 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#manageSpaceActivityName
      * @see R.styleable#AndroidManifestApplication_manageSpaceActivity
-     * @hide
      */
+    @Hide
     @Nullable
     String getManageSpaceActivityName();
 
     /**
-     * The package name as declared in the manifest, since the package can be renamed. For example,
-     * static shared libs use synthetic package names.
-     * @hide
+     * Returns the package name as declared literally in the manifest (e.g., the {@code package}
+     * attribute in the {@code <manifest>} tag).
+     * <p>
+     * This may differ from the effective package name returned by {@link #getPackageName()} if the
+     * package is renamed, such as for static shared libraries (which use synthetic package names)
+     * or renamed packages (which adopt the name of an older package they replace).
+     *
+     * @see #getPackageName()
      */
+    @Hide
     @NonNull
     String getManifestPackageName();
 
     /**
      * @see R.styleable#AndroidManifestUsesSdk_maxSdkVersion
-     * @hide
      */
+    @Hide
     int getMaxSdkVersion();
 
     /**
      * @see ApplicationInfo#getMemtagMode()
      * @see R.styleable#AndroidManifestApplication_memtagMode
-     * @hide
      */
+    @Hide
     @ApplicationInfo.MemtagMode
     int getMemtagMode();
 
     /**
      * @see ApplicationInfo#getPageSizeAppCompatFlags()
      * @see R.styleable#AndroidManifestApplication_pageSizeCompat
-     * @hide
      */
+    @Hide
     @ApplicationInfo.PageSizeAppCompatFlags
     int getPageSizeAppCompatFlags();
 
     /**
      * TODO(b/135203078): Make all the Bundles immutable (and non-null by shared empty reference?)
      * @see R.styleable#AndroidManifestMetaData
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     Bundle getMetaData();
 
     /**
      * @see R.attr#mimeGroup
-     * @hide
      */
+    @Hide
     @Nullable
     Set<String> getMimeGroups();
 
     /**
      * @see R.styleable#AndroidManifestExtensionSdk
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     SparseIntArray getMinExtensionVersions();
@@ -909,21 +924,21 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#minSdkVersion
      * @see R.styleable#AndroidManifestUsesSdk_minSdkVersion
-     * @hide
      */
+    @Hide
     int getMinSdkVersion();
 
     /**
      * @see ApplicationInfo#nativeLibraryDir
-     * @hide
      */
+    @Hide
     @Nullable
     String getNativeLibraryDir();
 
     /**
      * @see ApplicationInfo#nativeLibraryRootDir
-     * @hide
      */
+    @Hide
     @Nullable
     String getNativeLibraryRootDir();
 
@@ -933,8 +948,8 @@ public interface AndroidPackage {
      *
      * @see ApplicationInfo#nonLocalizedLabel
      * @see R.styleable#AndroidManifestApplication_label
-     * @hide
      */
+    @Hide
     @Nullable
     CharSequence getNonLocalizedLabel();
 
@@ -943,76 +958,88 @@ public interface AndroidPackage {
      * available.
      *
      * @see R.styleable#AndroidManifestOriginalPackage
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getOriginalPackages();
 
     /**
      * @see PackageInfo#overlayCategory
      * @see R.styleable#AndroidManifestResourceOverlay_category
-     * @hide
      */
+    @Hide
     @Nullable
     String getOverlayCategory();
 
     /**
      * @see PackageInfo#overlayPriority
      * @see R.styleable#AndroidManifestResourceOverlay_priority
-     * @hide
      */
+    @Hide
     int getOverlayPriority();
 
     /**
      * @see PackageInfo#overlayTarget
      * @see R.styleable#AndroidManifestResourceOverlay_targetPackage
-     * @hide
      */
+    @Hide
     @Nullable
     String getOverlayTarget();
 
     /**
      * @see PackageInfo#targetOverlayableName
      * @see R.styleable#AndroidManifestResourceOverlay_targetName
-     * @hide
      */
+    @Hide
     @Nullable
     String getOverlayTargetOverlayableName();
 
     /**
      * Map of overlayable name to actor name.
-     * @hide
      */
+    @Hide
     @NonNull
     Map<String, String> getOverlayables();
 
     /**
+     * Returns the unique name of this package.
+     * <p>
+     * Note that this may differ from the package name declared in the manifest
+     * (returned by {@link #getManifestPackageName()}) in cases such as:
+     * <ul>
+     * <li>The package is a static shared library, in which case a synthetic package name is
+     * generated to allow multiple versions of the library to coexist on the device.</li>
+     * <li>The package was renamed to match a previously installed package name (e.g., via
+     * {@code <original-package>} in the manifest).</li>
+     * </ul>
+     *
      * @see PackageInfo#packageName
-     * @hide
+     * @see #getManifestPackageName()
      */
+    @Hide
     String getPackageName();
 
     /**
      * @see ApplicationInfo#scanSourceDir
      * @see ApplicationInfo#getCodePath
-     * @hide
      */
+    @Hide
     @NonNull
     String getPath();
 
     /**
      * @see ApplicationInfo#permission
      * @see R.styleable#AndroidManifestApplication_permission
-     * @hide
      */
+    @Hide
     @Nullable
     String getPermission();
 
     /**
      * @see android.content.pm.PermissionGroupInfo
      * @see R.styleable#AndroidManifestPermissionGroup
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedPermissionGroup> getPermissionGroups();
@@ -1020,8 +1047,8 @@ public interface AndroidPackage {
     /**
      * @see PermissionInfo
      * @see PackageInfo#permissions
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedPermission> getPermissions();
@@ -1031,8 +1058,8 @@ public interface AndroidPackage {
      * <p>
      * Map of component className to intent info inside that component. TODO(b/135203078): Is this
      * actually used/working?
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<Pair<String, ParsedIntentInfo>> getPreferredActivityFilters();
@@ -1040,16 +1067,16 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#processName
      * @see R.styleable#AndroidManifestApplication_process
-     * @hide
      */
+    @Hide
     @NonNull
     String getProcessName();
 
     /**
      * @see android.content.pm.ProcessInfo
      * @see R.styleable#AndroidManifestProcess
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     Map<String, ParsedProcess> getProcesses();
@@ -1057,8 +1084,8 @@ public interface AndroidPackage {
     /**
      * Returns the properties set on the application
      * @see R.styleable#AndroidManifestProperty
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     Map<String, PackageManager.Property> getProperties();
@@ -1067,8 +1094,8 @@ public interface AndroidPackage {
      * System protected broadcasts.
      *
      * @see R.styleable#AndroidManifestProtectedBroadcast
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getProtectedBroadcasts();
 
@@ -1084,8 +1111,8 @@ public interface AndroidPackage {
      * @see ProviderInfo
      * @see PackageInfo#providers
      * @see R.styleable#AndroidManifestProvider
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedProvider> getProviders();
@@ -1094,8 +1121,8 @@ public interface AndroidPackage {
      * Intents that this package may query or require and thus requires visibility into.
      *
      * @see R.styleable#AndroidManifestQueriesIntent
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<Intent> getQueriesIntents();
@@ -1104,8 +1131,8 @@ public interface AndroidPackage {
      * Other packages that this package may query or require and thus requires visibility into.
      *
      * @see R.styleable#AndroidManifestQueriesPackage
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getQueriesPackages();
 
@@ -1113,8 +1140,8 @@ public interface AndroidPackage {
      * Authorities that this package may query or require and thus requires visibility into.
      *
      * @see R.styleable#AndroidManifestQueriesProvider
-     * @hide
      */
+    @Hide
     @NonNull
     Set<String> getQueriesProviders();
 
@@ -1135,8 +1162,8 @@ public interface AndroidPackage {
      * @see ActivityInfo
      * @see PackageInfo#receivers
      * @see R.styleable#AndroidManifestReceiver
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedActivity> getReceivers();
@@ -1144,8 +1171,8 @@ public interface AndroidPackage {
     /**
      * @see PackageInfo#reqFeatures
      * @see R.styleable#AndroidManifestUsesFeature
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<FeatureInfo> getRequestedFeatures();
@@ -1157,8 +1184,8 @@ public interface AndroidPackage {
      *
      * @see PackageInfo#requestedPermissions
      * @see R.styleable#AndroidManifestUsesPermission
-     * @hide
      */
+    @Hide
     @NonNull
     Set<String> getRequestedPermissions();
 
@@ -1169,8 +1196,8 @@ public interface AndroidPackage {
      * @see ApplicationInfo#PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE
      * @see ApplicationInfo#PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_UNRESIZEABLE
      * @see R.styleable#AndroidManifestApplication_resizeableActivity
-     * @hide
      */
+    @Hide
     @Nullable
     Boolean getResizeableActivity();
 
@@ -1178,22 +1205,22 @@ public interface AndroidPackage {
      * SHA-512 hash of the only APK that can be used to update a system package.
      *
      * @see R.styleable#AndroidManifestRestrictUpdate
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     byte[] getRestrictUpdateHash();
 
     /**
      * @see R.styleable#AndroidManifestSdkLibrary_versionMajor
-     * @hide
      */
+    @Hide
     int getSdkLibVersionMajor();
 
     /**
      * @see ApplicationInfo#secondaryNativeLibraryDir
-     * @hide
      */
+    @Hide
     @Nullable
     String getSecondaryNativeLibraryDir();
 
@@ -1209,8 +1236,8 @@ public interface AndroidPackage {
      * @see ServiceInfo
      * @see PackageInfo#services
      * @see R.styleable#AndroidManifestService
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     List<ParsedService> getServices();
@@ -1218,8 +1245,8 @@ public interface AndroidPackage {
     /**
      * The signature data of all APKs in this package, which must be exactly the same across the
      * base and splits.
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     SigningDetails getSigningDetails();
@@ -1227,8 +1254,8 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#splitClassLoaderNames
      * @see R.styleable#AndroidManifestApplication_classLoader
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     String[] getSplitClassLoaderNames();
@@ -1236,24 +1263,24 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#splitSourceDirs
      * @see ApplicationInfo#getSplitCodePaths
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     String[] getSplitCodePaths();
 
     /**
      * @see ApplicationInfo#splitDependencies
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     SparseArray<int[]> getSplitDependencies();
 
     /**
      * Flags of any split APKs; ordered by parsed splitName
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     int[] getSplitFlags();
@@ -1263,16 +1290,16 @@ public interface AndroidPackage {
      *
      * @see ApplicationInfo#splitNames
      * @see PackageInfo#splitNames
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     String[] getSplitNames();
 
     /**
      * @see PackageInfo#splitRevisionCodes
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     int[] getSplitRevisionCodes();
@@ -1280,15 +1307,15 @@ public interface AndroidPackage {
     /**
      * @see ApplicationInfo#targetSandboxVersion
      * @see R.styleable#AndroidManifest_targetSandboxVersion
-     * @hide
      */
+    @Hide
     int getTargetSandboxVersion();
 
     /**
      * @see ApplicationInfo#taskAffinity
      * @see R.styleable#AndroidManifestApplication_taskAffinity
-     * @hide
      */
+    @Hide
     @Nullable
     String getTaskAffinity();
 
@@ -1297,9 +1324,10 @@ public interface AndroidPackage {
      * {@link android.os.UserHandle#SYSTEM}.
      *
      * @deprecated Use {@link PackageState#getAppId()} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
+    @NonPccIdInt
     int getUid();
 
     /**
@@ -1307,22 +1335,22 @@ public interface AndroidPackage {
      * ParsingPackageUtils#TAG_KEY_SETS}.
      *
      * @see R.styleable#AndroidManifestUpgradeKeySet
-     * @hide
      */
+    @Hide
     @NonNull
     Set<String> getUpgradeKeySets();
 
     /**
      * @see R.styleable#AndroidManifestUsesLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesLibraries();
 
     /**
      * @see R.styleable#AndroidManifestUsesNativeLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesNativeLibraries();
 
@@ -1332,8 +1360,8 @@ public interface AndroidPackage {
      * absence manually.
      *
      * @see R.styleable#AndroidManifestUsesLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesOptionalLibraries();
 
@@ -1343,16 +1371,15 @@ public interface AndroidPackage {
      * handle absence manually.
      *
      * @see R.styleable#AndroidManifestUsesNativeLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesOptionalNativeLibraries();
 
     /**
      * A mapping of the requested permission name to its {@link ParsedUsesPermission} object.
-     *
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @NonNull
     Map<String, ParsedUsesPermission> getUsesPermissionMapping();
@@ -1361,23 +1388,23 @@ public interface AndroidPackage {
      * TODO(b/135203078): Move SDK library stuff to an inner data class
      *
      * @see R.styleable#AndroidManifestUsesSdkLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesSdkLibraries();
 
     /**
      * @see R.styleable#AndroidManifestUsesSdkLibrary_certDigest
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     String[][] getUsesSdkLibrariesCertDigests();
 
     /**
      * @see R.styleable#AndroidManifestUsesSdkLibrary_versionMajor
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     long[] getUsesSdkLibrariesVersionsMajor();
@@ -1385,8 +1412,8 @@ public interface AndroidPackage {
 
     /**
      * @see R.styleable#AndroidManifestUsesSdkLibrary_optional
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     boolean[] getUsesSdkLibrariesOptional();
@@ -1395,94 +1422,94 @@ public interface AndroidPackage {
      * TODO(b/135203078): Move static library stuff to an inner data class
      *
      * @see R.styleable#AndroidManifestUsesStaticLibrary
-     * @hide
      */
+    @Hide
     @NonNull
     List<String> getUsesStaticLibraries();
 
     /**
      * @see R.styleable#AndroidManifestUsesStaticLibrary_certDigest
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     String[][] getUsesStaticLibrariesCertDigests();
 
     /**
      * @see R.styleable#AndroidManifestUsesStaticLibrary_version
-     * @hide
      */
+    @Hide
     @Immutable.Ignore
     @Nullable
     long[] getUsesStaticLibrariesVersions();
 
     /**
      * @see ApplicationInfo#volumeUuid
-     * @hide
      */
+    @Hide
     @Nullable
     String getVolumeUuid();
 
-    /** @hide */
+    @Hide
     boolean hasPreserveLegacyExternalStorage();
 
     /**
      * @see ApplicationInfo#PRIVATE_FLAG_EXT_REQUEST_FOREGROUND_SERVICE_EXEMPTION
      * @see R.styleable#AndroidManifestApplication_requestForegroundServiceExemption
-     * @hide
      */
+    @Hide
     boolean hasRequestForegroundServiceExemption();
 
     /**
      * @see ApplicationInfo#getRequestRawExternalStorageAccess()
      * @see R.styleable#AndroidManifestApplication_requestRawExternalStorageAccess
-     * @hide
      */
+    @Hide
     Boolean hasRequestRawExternalStorageAccess();
 
-    /** @hide */
+    @Hide
     boolean isApex();
 
 
     /**
      * @see R.styleable#AndroidManifestApplication_updatableSystem
-     * @hide
      */
+    @Hide
     boolean isUpdatableSystem();
 
     /**
      * @see ApplicationInfo#enabled
      * @see R.styleable#AndroidManifestApplication_enabled
-     * @hide
      */
+    @Hide
     boolean isEnabled();
 
     /**
      * @see ApplicationInfo#FLAG_EXTERNAL_STORAGE
-     * @hide
      */
+    @Hide
     boolean isExternalStorage();
 
     /**
      * @see ApplicationInfo#FLAG_IS_GAME
      * @see R.styleable#AndroidManifestApplication_isGame
-     * @hide
      * @deprecated
      */
+    @Hide
     @Deprecated
     boolean isGame();
 
     /**
      * @see ApplicationInfo#PRIVATE_FLAG_HAS_DOMAIN_URLS
      * @see R.styleable#AndroidManifestIntentFilter
-     * @hide
      */
+    @Hide
     boolean isHasDomainUrls();
 
     /**
      * @see PackageInfo#mOverlayIsStatic
-     * @hide
      */
+    @Hide
     boolean isOverlayIsStatic();
 
     /**
@@ -1491,8 +1518,8 @@ public interface AndroidPackage {
      * @see R.styleable#AndroidManifestProvider_directBootAware
      * @see R.styleable#AndroidManifestReceiver_directBootAware
      * @see R.styleable#AndroidManifestService_directBootAware
-     * @hide
      */
+    @Hide
     boolean isPartiallyDirectBootAware();
 
     /**
@@ -1501,35 +1528,35 @@ public interface AndroidPackage {
      *
      * @see R.styleable#AndroidManifestSupportsScreens_resizeable
      * @see ApplicationInfo#FLAG_RESIZEABLE_FOR_SCREENS
-     * @hide
      */
+    @Hide
     boolean isResizeable();
 
     /**
      * @see ApplicationInfo#PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION
      * @see R.styleable#AppWidgetProviderInfo_resizeMode
-     * @hide
      */
+    @Hide
     boolean isResizeableActivityViaSdkVersion();
 
     /**
      * True means that this package/app contains an SDK library.
      * @see R.styleable#AndroidManifestSdkLibrary
-     * @hide
      */
+    @Hide
     boolean isSdkLibrary();
 
     /**
      * @see ApplicationInfo#PRIVATE_FLAG_STATIC_SHARED_LIBRARY
      * @see R.styleable#AndroidManifestStaticLibrary
-     * @hide
      */
+    @Hide
     boolean isStaticSharedLibrary();
 
     /**
      * @see PackageInfo#isStub
-     * @hide
      */
+    @Hide
     boolean isStub();
 
     /**
@@ -1538,21 +1565,21 @@ public interface AndroidPackage {
      * @see R.styleable#AndroidManifestActivity_visibleToInstantApps
      * @see R.styleable#AndroidManifestProvider_visibleToInstantApps
      * @see R.styleable#AndroidManifestService_visibleToInstantApps
-     * @hide
      */
+    @Hide
     boolean isVisibleToInstantApps();
 
     /**
      * @see ApplicationInfo#allowCrossUidActivitySwitchFromBelow
      * @see R.styleable#AndroidManifestApplication_allowCrossUidActivitySwitchFromBelow
-     * @hide
      */
+    @Hide
     boolean isAllowCrossUidActivitySwitchFromBelow();
 
     /**
      * Returns the intent matching flags.
-     * @hide
      */
+    @Hide
     int getIntentMatchingFlags();
 
     /**
@@ -1563,16 +1590,15 @@ public interface AndroidPackage {
      * @see ServiceInfo#FLAG_RUN_IN_PCC_SANDBOX
      * @see ProviderInfo#FLAG_RUN_IN_PCC_SANDBOX
      * @see R.styleable#AndroidManifestPrivateCompute
-     *
-     * @hide
      */
+    @Hide
     boolean hasPccComponents();
 
     /**
      * Returns the process that the backup agent will run in.
      * @see R.styleable#AndroidManifestApplication_backupAgentProcess
-     * @hide
      */
+    @Hide
     @ApplicationInfo.BackupAgentProcess
     int getBackupAgentProcess();
 
@@ -1582,8 +1608,14 @@ public interface AndroidPackage {
      *
      * @return The parsed {@link ParsedAllowComponentAccessPolicy} object, or null if the
      * {@code <allow-component-access>} tag was not declared.
-     * @hide
      */
+    @Hide
     ParsedAllowComponentAccessPolicy getParsedAllowComponentAccessPolicy();
+
+    /**
+     * Returns true if this package is a candidate to be a registered app store.
+     */
+    @Hide
+    boolean isRegisteredAppStoreCandidate();
 
 }

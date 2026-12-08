@@ -16,7 +16,13 @@
 
 package com.android.systemui.personalcontext
 
+import android.app.personalcontext.insight.AugmentedAutofillInsight
+import android.app.personalcontext.insight.AugmentedAutofillOptionInsight
+import android.app.personalcontext.insight.ContextInsightWrapper
+import android.app.personalcontext.insight.InsightDisplayDetails as AppInsightDisplayDetails
+import android.content.Intent
 import android.service.personalcontext.RenderToken
+import android.service.personalcontext.hint.HintConversionUtils
 import android.service.personalcontext.insight.DisplayInsight
 import android.service.personalcontext.insight.InsightDisplayDetails
 import android.service.personalcontext.insight.interaction.InsightEvent
@@ -32,6 +38,7 @@ import java.util.UUID
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.verify
 
@@ -56,34 +63,105 @@ class AutofillAttributionStartableTest : SysuiTestCase() {
     }
 
     @Test
-    fun testSendAttributionIntent_reportsEvent() =
-        kosmos.runTest {
-            underTest.start()
+    fun testSendAttributionIntent_reportsEvent() = kosmos.runTest {
+        underTest.start()
 
-            assertThat(broadcastDispatcher.numReceiversRegistered).isEqualTo(1)
+        assertThat(broadcastDispatcher.numReceiversRegistered).isEqualTo(1)
 
-            val title = "test title"
-            val publishedContextInsight =
-                DisplayInsight.Builder(InsightDisplayDetails.Builder(title).build())
-                    .build()
-                    .fakePublish()
-            val renderToken = RenderToken(UUID.randomUUID(), null)
+        val title = "test title"
+        val publishedContextInsight =
+            DisplayInsight(InsightDisplayDetails.Builder(title).build(), null).fakePublish()
+        val renderToken = RenderToken(UUID.randomUUID(), null)
 
-            val attributionIntent =
-                AutofillAttributionStartable.getAttributionIntent(
-                    context,
-                    publishedContextInsight,
-                    renderToken,
-                    /*index=*/ 0,
+        val attributionIntent =
+            AutofillAttributionStartable.getAttributionIntent(
+                context,
+                publishedContextInsight,
+                renderToken,
+                /*index=*/ 0,
+            )
+
+        broadcastDispatcher.sendIntentToMatchingReceiversOnly(context, attributionIntent, null)
+
+        verify(personalContextManager)
+            .reportInsightEvent(
+                publishedContextInsight,
+                InsightEvent.EVENT_USER_ATTRIBUTION_REQUESTED,
+                renderToken,
+            )
+    }
+
+    // Tests attribution for the surface-based flow which uses android.app Insights.
+    @Test
+    fun testSendAttributionIntent_appInsight_reportsEvent() = kosmos.runTest {
+        underTest.start()
+
+        assertThat(broadcastDispatcher.numReceiversRegistered).isEqualTo(1)
+
+        val title = "test title"
+        val optionInsight =
+            AugmentedAutofillOptionInsight.Builder(AppInsightDisplayDetails.Builder(title).build())
+                .build()
+        val parentInsight = AugmentedAutofillInsight(listOf(optionInsight))
+
+        val attributionIntent =
+            AutofillAttributionStartable.getAttributionIntent(context, parentInsight, optionInsight)
+
+        broadcastDispatcher.sendIntentToMatchingReceiversOnly(context, attributionIntent, null)
+
+        val serviceInsight =
+            HintConversionUtils.toService(optionInsight)
+                as android.service.personalcontext.insight.AugmentedAutofillOptionInsight
+        val serviceParentInsight =
+            HintConversionUtils.toService(parentInsight)
+                as android.service.personalcontext.insight.AugmentedAutofillInsight
+
+        verify(personalContextManager)
+            .reportInsightEvent(
+                serviceParentInsight,
+                serviceInsight,
+                InsightEvent.EVENT_USER_ATTRIBUTION_REQUESTED,
+            )
+    }
+
+    @Test
+    fun testSendAttributionIntent_noParentInsight_doesNotReportEvent() = kosmos.runTest {
+        underTest.start()
+
+        val title = "test title"
+        val optionInsight =
+            AugmentedAutofillOptionInsight.Builder(AppInsightDisplayDetails.Builder(title).build())
+                .build()
+
+        val attributionIntent =
+            Intent(AutofillAttributionStartable.ACTION_ATTRIBUTION_TRIGGERED)
+                .setPackage(context.packageName)
+                .putExtra(
+                    AutofillAttributionStartable.EXTRA_APP_AUTOFILL_INSIGHT,
+                    ContextInsightWrapper(optionInsight),
                 )
 
-            broadcastDispatcher.sendIntentToMatchingReceiversOnly(context, attributionIntent, null)
+        broadcastDispatcher.sendIntentToMatchingReceiversOnly(context, attributionIntent, null)
 
-            verify(personalContextManager)
-                .reportInsightEvent(
-                    publishedContextInsight,
-                    InsightEvent.EVENT_USER_ATTRIBUTION_REQUESTED,
-                    renderToken,
+        verifyNoInteractions(personalContextManager)
+    }
+
+    @Test
+    fun testSendAttributionIntent_noChildInsight_doesNotReportEvent() = kosmos.runTest {
+        underTest.start()
+
+        val parentInsight = AugmentedAutofillInsight(emptyList<AugmentedAutofillOptionInsight>())
+
+        val attributionIntent =
+            Intent(AutofillAttributionStartable.ACTION_ATTRIBUTION_TRIGGERED)
+                .setPackage(context.packageName)
+                .putExtra(
+                    AutofillAttributionStartable.EXTRA_PARENT_INSIGHT,
+                    ContextInsightWrapper(parentInsight),
                 )
-        }
+
+        broadcastDispatcher.sendIntentToMatchingReceiversOnly(context, attributionIntent, null)
+
+        verifyNoInteractions(personalContextManager)
+    }
 }

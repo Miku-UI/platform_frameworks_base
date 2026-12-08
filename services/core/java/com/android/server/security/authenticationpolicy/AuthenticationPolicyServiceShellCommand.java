@@ -31,6 +31,11 @@ import android.security.authenticationpolicy.IAuthenticationPolicyService;
 
 import java.io.PrintWriter;
 
+/**
+ * Shell command implementation for the {@link AuthenticationPolicyService}.
+ *
+ * See available commands with {@code adb shell cmd authentication_policy help}.
+ */
 class AuthenticationPolicyServiceShellCommand extends ShellCommand {
     private IAuthenticationPolicyService mService;
     private UserHandle mCallingUser;
@@ -61,10 +66,14 @@ class AuthenticationPolicyServiceShellCommand extends ShellCommand {
                     return getSecureLockDeviceAvailability(pw);
                 case "set-secure-lock-device-test-status":
                     return setSecureLockDeviceTestStatus(pw);
-                case "is-agent-authorized":
-                    return isAgentAuthorized(pw);
-                case "set-agent-authorized":
-                   return setAgentAuthorized(pw);
+                case "set-cross-device-message-validity-interval":
+                    return setCrossDeviceMessageValidityInterval(pw);
+                case "get-cross-device-message-validity-interval":
+                    return getCrossDeviceMessageValidityInterval(pw);
+                case "set-cross-device-last-strong-auth-interval":
+                    return setCrossDeviceLastStrongAuthInterval(pw);
+                case "get-cross-device-last-strong-auth-interval":
+                    return getCrossDeviceLastStrongAuthInterval(pw);
             }
         } catch (RemoteException e) {
             pw.println("Remote exception: " + e);
@@ -88,10 +97,10 @@ class AuthenticationPolicyServiceShellCommand extends ShellCommand {
         pw.println("  get-secure-lock-device-availability");
         pw.println("  on-strong-face-auth-success-confirmed");
         pw.println("  set-secure-lock-device-test-status [true/false]");
-        pw.println("  is-agent-authorized [--device-id] [id]");
-        pw.println("      --device-id: Use VDM deviceId instead of CDM associationId.");
-        pw.println("  set-agent-authorized [--device-id] [id] [true/false]");
-        pw.println("      --device-id: Use VDM deviceId instead of CDM associationId.");
+        pw.println("  set-cross-device-message-validity-interval [minutes]");
+        pw.println("  get-cross-device-message-validity-interval");
+        pw.println("  set-cross-device-last-strong-auth-interval [minutes]");
+        pw.println("  get-cross-device-last-strong-auth-interval");
     }
 
     @SuppressLint("AndroidFrameworkRequiresPermission")
@@ -147,34 +156,38 @@ class AuthenticationPolicyServiceShellCommand extends ShellCommand {
         return 0;
     }
 
-    private int isAgentAuthorized(@NonNull PrintWriter pw) throws RemoteException {
-        try {
-            final boolean useDeviceId = "--device-id".equals(getNextOption());
-            final int id = Integer.parseInt(getNextArgRequired());
-            final boolean result = useDeviceId
-                    ? mService.isAgentAuthorizedByDeviceId(mCallingUser, id)
-                    : mService.isAgentAuthorizedByAssociationId(mCallingUser, id);
-            pw.println("authorized: " + result);
-        } catch (Exception e) {
-            pw.println("invalid id or not enabled");
-            e.printStackTrace(pw);
-        }
+    @SuppressLint("AndroidFrameworkRequiresPermission")
+    private int setCrossDeviceMessageValidityInterval(
+            @NonNull PrintWriter pw) throws RemoteException {
+        final int minutes = Integer.parseInt(getNextArgRequired());
+        mService.setCrossDeviceMessageValidityIntervalMinutes(mCallingUser, minutes);
+        pw.println("Cross-device message validity interval set to " + minutes + " minutes");
         return 0;
     }
 
-    private int setAgentAuthorized(@NonNull PrintWriter pw) throws RemoteException {
-        try {
-            final boolean useDeviceId = "--device-id".equals(getNextOption());
-            final int id = Integer.parseInt(getNextArgRequired());
-            final boolean authorized = Boolean.parseBoolean(getNextArgRequired());
-            final boolean result = useDeviceId
-                    ? mService.setAgentAuthorizedByDeviceId(mCallingUser, id, authorized)
-                    : mService.setAgentAuthorizedByAssociationId(mCallingUser, id, authorized);
-            pw.println("authorized: " + result);
-        } catch (Exception e) {
-            pw.println("invalid params or not enabled");
-            e.printStackTrace(pw);
-        }
+    @SuppressLint("AndroidFrameworkRequiresPermission")
+    private int getCrossDeviceMessageValidityInterval(
+            @NonNull PrintWriter pw) throws RemoteException {
+        final int minutes = mService.getCrossDeviceMessageValidityIntervalMinutes(mCallingUser);
+        pw.println("Cross-device message validity interval is " + minutes + " minutes");
+        return 0;
+    }
+
+    @SuppressLint("AndroidFrameworkRequiresPermission")
+    private int setCrossDeviceLastStrongAuthInterval(
+            @NonNull PrintWriter pw) throws RemoteException {
+        final int minutes = Integer.parseInt(getNextArgRequired());
+        mService.setCrossDeviceLastStrongAuthenticationIntervalMinutes(mCallingUser, minutes);
+        pw.println("Cross-device last strong auth interval set to " + minutes + " minutes");
+        return 0;
+    }
+
+    @SuppressLint("AndroidFrameworkRequiresPermission")
+    private int getCrossDeviceLastStrongAuthInterval(
+            @NonNull PrintWriter pw) throws RemoteException {
+        final int minutes = mService
+                .getCrossDeviceLastStrongAuthenticationIntervalMinutes(mCallingUser);
+        pw.println("Cross-device last strong auth interval is " + minutes + " minutes");
         return 0;
     }
 }

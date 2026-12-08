@@ -22,7 +22,9 @@ import static android.content.pm.PackageManager.RESTRICTION_NONE;
 
 import static com.android.server.pm.PackageManagerService.PLATFORM_PACKAGE_NAME;
 
+import android.Manifest;
 import android.annotation.NonNull;
+import android.annotation.NonPccUidInt;
 import android.annotation.Nullable;
 import android.annotation.SpecialUsers;
 import android.annotation.UserIdInt;
@@ -35,7 +37,9 @@ import android.content.pm.AuxiliaryResolveInfo;
 import android.content.pm.Checksum;
 import android.content.pm.IOnChecksumsReadyListener;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageManager.RegisteredAppStoreTransitionStatus;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ProcessInfo;
 import android.content.pm.ProviderInfo;
@@ -298,9 +302,17 @@ abstract class PackageManagerInternalBase extends PackageManagerInternal {
 
     @Override
     @Deprecated
+    @NonPccUidInt
     public final int getPackageUid(String packageName,
             @PackageManager.PackageInfoFlagsBits long flags, int userId) {
         return snapshot().getPackageUidInternal(packageName, flags, userId, Process.SYSTEM_UID);
+    }
+
+    @Override
+    public final int getPccUidForPackage(String packageName,
+            @PackageManager.PackageInfoFlagsBits long flags, int userId) {
+        return snapshot().getPackageUidInternal(
+                packageName, flags, userId, Process.SYSTEM_UID, true /* forPcc */);
     }
 
     @Override
@@ -320,8 +332,9 @@ abstract class PackageManagerInternalBase extends PackageManagerInternal {
     @Override
     @Deprecated
     public final List<ResolveInfo> queryIntentActivities(
-            Intent intent, String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags,
-            int filterCallingUid, int userId) {
+            Intent intent, @Nullable String resolvedType,
+            @PackageManager.ResolveInfoFlagsBits long flags, int filterCallingUid,
+            int userId) {
         return snapshot().queryIntentActivitiesInternal(intent, resolvedType, flags,
                 filterCallingUid, userId);
     }
@@ -331,7 +344,7 @@ abstract class PackageManagerInternalBase extends PackageManagerInternal {
     public final List<ResolveInfo> queryIntentReceivers(
             Intent intent, String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags,
             int filterCallingUid, int callingPid, int userId, boolean forSend,
-            String[] includedPackages) {
+            @Nullable String[] includedPackages) {
         final List<ResolveInfo> result = getResolveIntentHelper().queryIntentReceiversInternal(
                 snapshot(), intent,
                 resolvedType, flags, userId, filterCallingUid, callingPid, forSend);
@@ -829,5 +842,72 @@ abstract class PackageManagerInternalBase extends PackageManagerInternal {
     @Deprecated
     public final void shutdown() {
         mService.shutdown();
+    }
+
+    @Override
+    public @RegisteredAppStoreTransitionStatus int getRegisteredAppStoreTransitionState(
+            @NonNull String packageName, int userId) {
+        RegisteredAppStoreController controller =
+                mService.mInstallerService.getRegisteredAppStoreController();
+        if (controller == null) {
+            return PackageManager.REGISTERED_APP_STORE_STATUS_NO_CHANGE;
+        }
+        return controller.getRegisteredAppStoreTransitionState(packageName, userId);
+    }
+
+    @Override
+    public void clearRegisteredAppStoreTransitionState(
+            @NonNull String packageName, int userId) {
+        RegisteredAppStoreController controller =
+                mService.mInstallerService.getRegisteredAppStoreController();
+        if (controller != null) {
+            controller.clearRegisteredAppStoreTransitionState(packageName, userId);
+        }
+    }
+
+    @Nullable
+    @Override
+    public PackageInstaller.RegisteredAppStoreInfo getRegisteredAppStoreInfo(
+            @NonNull String packageName, int userId) {
+        RegisteredAppStoreController controller =
+                mService.mInstallerService.getRegisteredAppStoreController();
+        return controller != null
+                ? controller.getRegisteredAppStoreInfo(packageName, userId) : null;
+    }
+
+    @Override
+    public boolean isCompliantRegisteredAppStore(@NonNull String packageName, int userId) {
+        return mService.isCompliantRegisteredAppStore(packageName, userId);
+    }
+
+    @Override
+    public void scheduleWritePackageRestrictions(int userId) {
+        mService.scheduleWritePackageRestrictions(userId);
+    }
+
+    @Override
+    public int getPackageInstallerUid(@NonNull String packageName, int userId) {
+        final Computer snapshot = mService.snapshotComputer();
+        final PackageStateInternal ps = snapshot.getPackageStateInternal(packageName);
+        if (ps != null && ps.getInstallSource() != null) {
+            int installerUid = ps.getInstallSource().mInstallerPackageUid;
+            if (installerUid == Process.INVALID_UID
+                    && ps.getInstallSource().mInstallerPackageName != null) {
+                installerUid = snapshot.getPackageUid(
+                        ps.getInstallSource().mInstallerPackageName, 0, userId);
+            }
+            return installerUid;
+        }
+        return Process.INVALID_UID;
+    }
+
+    @Override
+    public boolean isUidRegisteredAppStore(int uid) {
+        if (uid == Process.INVALID_UID) {
+            return false;
+        }
+        return mService.snapshotComputer().checkUidPermission(
+                Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                uid) == PackageManager.PERMISSION_GRANTED;
     }
 }

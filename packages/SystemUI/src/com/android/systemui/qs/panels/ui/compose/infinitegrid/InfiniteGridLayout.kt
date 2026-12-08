@@ -16,7 +16,12 @@
 
 package com.android.systemui.qs.panels.ui.compose.infinitegrid
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.nonInteractiveScrollbar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -28,7 +33,9 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.scene.ContentScope
@@ -43,6 +50,7 @@ import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.bounceableInfo
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.EditModeHapticsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.EditTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.IconTilesViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.InfiniteGridViewModel
@@ -50,7 +58,9 @@ import com.android.systemui.qs.panels.ui.viewmodel.TextFeedbackContentViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements.toElementKey
+import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.res.R
+import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -64,6 +74,8 @@ constructor(
     override val viewModelFactory: InfiniteGridViewModel.Factory,
     private val textFeedbackContentViewModelFactory: TextFeedbackContentViewModel.Factory,
     private val tileHapticsViewModelFactory: TileHapticsViewModel.Factory,
+    private val shadeModeInteractor: ShadeModeInteractor,
+    private val editModeHapticsViewModel: EditModeHapticsViewModel,
 ) : PaginatableGridLayout {
 
     @Composable
@@ -110,7 +122,7 @@ constructor(
         ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
             val it = sizedTiles[spanIndex]
 
-            Element(it.tile.spec.toElementKey(), Modifier) {
+            Element(it.tile.spec.toElementKey(enableRevealEffect), Modifier) {
                 Tile(
                     tile = it.tile,
                     iconOnly = iconTilesViewModel.isIconTile(it.tile.spec),
@@ -149,6 +161,52 @@ constructor(
         val viewModel =
             rememberViewModel(traceName = "InfiniteGridLayout.EditTileGrid") {
                 viewModelFactory.create()
+            }
+        val showDualShadeScrollbar =
+            shadeModeInteractor.isDualShade &&
+                booleanResource(R.bool.config_enableScrollbarInDualShadeQSEditMode)
+        val dualShadeHorizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
+
+        val scrollbarModifierFactory: (@Composable (ScrollState) -> Modifier)? =
+            remember(showDualShadeScrollbar, dualShadeHorizontalPadding) {
+                if (showDualShadeScrollbar) {
+                    @Composable { scrollState: ScrollState ->
+                        val scrollIndicatorState = scrollState.scrollIndicatorState
+                        if (scrollIndicatorState != null) {
+                            Modifier.nonInteractiveScrollbar(
+                                    state = scrollIndicatorState,
+                                    orientation = Orientation.Vertical,
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    thickness = 4.dp,
+                                    isFadeEnabled = false,
+                                )
+                                .padding(horizontal = dualShadeHorizontalPadding)
+                        } else {
+                            Modifier
+                        }
+                    }
+                } else {
+                    null
+                }
+            }
+        // If the scrollbar is enabled, the horizontal padding is not set in the container so that
+        // to position the scrollbar at the edge. Therefore, we need to add the horizontal padding
+        // to the top bar.
+        val topBarModifier =
+            remember(showDualShadeScrollbar, dualShadeHorizontalPadding) {
+                if (showDualShadeScrollbar) {
+                    Modifier.padding(horizontal = dualShadeHorizontalPadding)
+                } else {
+                    Modifier
+                }
+            }
+        val isLayoutModeEnabled = viewModel.isLayoutModeEnabled
+        val layoutTabViewModel =
+            rememberViewModel(traceName = "InfiniteGridLayout.EditTileGrid") {
+                viewModel.editModeLayoutTabViewModelFactory.create(
+                    isDualShade = shadeModeInteractor.isDualShade
+                )
             }
         val columnsViewModel =
             rememberViewModel(traceName = "InfiniteGridLayout.EditTileGrid") {
@@ -189,12 +247,13 @@ constructor(
 
         val currentTiles by rememberUpdatedState(tiles.filter { it.isCurrent })
         val listState =
-            remember(columns, largeTilesSpan) {
+            remember(columns, largeTilesSpan, isLayoutModeEnabled) {
                 EditTileListState(
                     currentTiles,
                     largeTiles,
                     columns = columns,
                     largeTilesSpan = largeTilesSpan,
+                    hapticsViewModel = editModeHapticsViewModel.takeIf { isLayoutModeEnabled },
                 )
             }
         LaunchedEffect(currentTiles, largeTiles) { listState.updateTiles(currentTiles, largeTiles) }
@@ -207,6 +266,13 @@ constructor(
             snapshotViewModel = snapshotViewModel,
             onStopEditing = onStopEditing,
             topBarActions = actions,
+            useSingleLineTopBar = shadeModeInteractor.isDualShade,
+            isLayoutModeEnabled = isLayoutModeEnabled,
+            layoutTabViewModel = layoutTabViewModel,
+            layoutTabComposer = viewModel.editModeLayoutTabComposer,
+            editModeTabsComposer = viewModel.editModeTabsComposer,
+            scrollbarModifierFactory = scrollbarModifierFactory,
+            topBarModifier = topBarModifier,
         ) { action ->
             // Opening the dialog doesn't require a snapshot
             if (action != EditAction.ResetGrid) {

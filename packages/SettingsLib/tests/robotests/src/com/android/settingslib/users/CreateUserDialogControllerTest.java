@@ -27,11 +27,15 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.settings.SettingsEnums;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.os.Looper;
+import android.os.UserManager;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -42,6 +46,7 @@ import androidx.fragment.app.FragmentActivity;
 
 import com.android.settingslib.R;
 import com.android.settingslib.RestrictedLockUtils;
+import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -76,7 +81,7 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, null,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, null,
                 cancelCallback);
         dialog.show();
         assertThat(dialog.findViewById(R.id.button_ok).isEnabled()).isEqualTo(true);
@@ -93,7 +98,7 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, false, true, null,
+                mActivityStarter, false, true, UserManager.USER_TYPE_FULL_SECONDARY, null,
                 cancelCallback);
         dialog.show();
         assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
@@ -114,8 +119,8 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, false, successCallback,
-                cancelCallback);
+                mActivityStarter, true, false, UserManager.USER_TYPE_FULL_SECONDARY,
+                successCallback, cancelCallback);
         dialog.show();
         assertThat(dialog.findViewById(R.id.button_ok).isEnabled()).isEqualTo(true);
         Button next = dialog.findViewById(R.id.button_ok);
@@ -123,6 +128,7 @@ public class CreateUserDialogControllerTest {
         ((RadioButton) dialog.findViewById(R.id.grant_admin_yes)).setChecked(true);
         assertThat(next.getText().toString()).isEqualTo("Done");
         next.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
         verify(successCallback, times(1))
                 .onSuccess(eq("New user"), any(Drawable.class), isNull(), eq(true));
         verifyNoInteractions(cancelCallback);
@@ -132,7 +138,7 @@ public class CreateUserDialogControllerTest {
     public void editUserInfoController_shouldOnlyBeVisibleOnLastStage() {
         Runnable cancelCallback = mock(Runnable.class);
         final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, null,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, null,
                 cancelCallback);
         dialog.show();
         assertThat(dialog.findViewById(R.id.user_info_editor).getVisibility()).isEqualTo(View.GONE);
@@ -151,7 +157,7 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, null,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, null,
                 cancelCallback);
         dialog.show();
         assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
@@ -172,10 +178,11 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, successCallback,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, successCallback,
                 cancelCallback);
         dialog.show();
         dialog.cancel();
+        shadowOf(Looper.getMainLooper()).idle();
         verifyNoInteractions(successCallback);
         verify(cancelCallback, times(1))
                 .run();
@@ -187,11 +194,12 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, successCallback,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, successCallback,
                 cancelCallback);
         dialog.show();
         Button back = dialog.findViewById(R.id.button_cancel);
         back.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
         verifyNoInteractions(successCallback);
         verify(cancelCallback, times(1))
                 .run();
@@ -203,7 +211,7 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, successCallback,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, successCallback,
                 cancelCallback);
         dialog.show();
         Button next = dialog.findViewById(R.id.button_ok);
@@ -221,7 +229,7 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, true, true, successCallback,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, successCallback,
                 cancelCallback);
         // No photo chosen
         when(mUnderTest.getPhotoController().getNewUserPhotoDrawable()).thenReturn(null);
@@ -234,9 +242,36 @@ public class CreateUserDialogControllerTest {
         EditText editText = dialog.findViewById(R.id.user_name);
         editText.setText(expectedNewName);
         next.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
         verify(successCallback, times(1))
                 .onSuccess(expectedNewName, null, null, true);
         verifyNoInteractions(cancelCallback);
+    }
+
+    @Test
+    public void grantAdminRadioButtons_logMetrics() {
+        NewUserData successCallback = mock(NewUserData.class);
+        Runnable cancelCallback = mock(Runnable.class);
+
+        MetricsFeatureProvider mockMetricsProvider = mock(MetricsFeatureProvider.class);
+        mUnderTest.setMetricsFeatureProvider(mockMetricsProvider);
+        AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, successCallback,
+                cancelCallback);
+        // No photo chosen
+        when(mUnderTest.getPhotoController().getNewUserPhotoDrawable()).thenReturn(null);
+        dialog.show();
+        Button next = dialog.findViewById(R.id.button_ok);
+        next.performClick();
+
+        ((RadioButton) dialog.findViewById(R.id.grant_admin_yes)).setChecked(true);
+        verify(mockMetricsProvider, times(1))
+                .action(mActivity,
+                        SettingsEnums.ACTION_GRANT_ADMIN_FROM_SETTINGS_CREATION_DIALOG);
+        ((RadioButton) dialog.findViewById(R.id.grant_admin_no)).setChecked(true);
+        verify(mockMetricsProvider, times(1))
+                .action(mActivity,
+                        SettingsEnums.ACTION_NOT_GRANT_ADMIN_FROM_SETTINGS_CREATION_DIALOG);
     }
 
     @Test
@@ -245,8 +280,8 @@ public class CreateUserDialogControllerTest {
         Runnable cancelCallback = mock(Runnable.class);
 
         AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
-                mActivityStarter, false, true, successCallback,
-                cancelCallback);
+                mActivityStarter, false, true, UserManager.USER_TYPE_FULL_SECONDARY,
+                successCallback, cancelCallback);
         // No photo chosen
         when(mUnderTest.getPhotoController().getNewUserPhotoDrawable()).thenReturn(null);
         dialog.show();
@@ -256,9 +291,81 @@ public class CreateUserDialogControllerTest {
         EditText editText = dialog.findViewById(R.id.user_name);
         editText.setText(expectedNewName);
         next.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
         verify(successCallback, times(1))
                 .onSuccess(expectedNewName, null, null, false);
         verifyNoInteractions(cancelCallback);
+    }
+
+    @Test
+    public void isThisDialog_returnsTrueForManagedDialog() {
+        AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, null, null);
+        assertThat(mUnderTest.isThisDialog(dialog)).isTrue();
+    }
+
+    @Test
+    public void isThisDialog_returnsFalseForOtherDialog() {
+        mUnderTest.createDialog(mActivity,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_SECONDARY, null, null);
+        AlertDialog otherDialog = new AlertDialog.Builder(mActivity).create();
+        assertThat(mUnderTest.isThisDialog(otherDialog)).isFalse();
+    }
+
+    @Test
+    public void positiveButton_isRestrictedUser_shouldSkipGrantAdminStage() {
+        Runnable cancelCallback = mock(Runnable.class);
+
+        final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_RESTRICTED, null,
+                cancelCallback);
+        dialog.show();
+        assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
+        assertThat(dialog.findViewById(R.id.button_ok).isEnabled()).isEqualTo(true);
+        Button next = dialog.findViewById(R.id.button_ok);
+        next.performClick();
+        assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
+        assertThat(dialog.findViewById(R.id.button_ok).isEnabled()).isEqualTo(true);
+        Button back = dialog.findViewById(R.id.button_cancel);
+        back.performClick();
+        assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
+        dialog.dismiss();
+    }
+
+    @Test
+    public void createDialog_isRestrictedUser_usesProfileTitleAndProfilePlaceholder() {
+        NewUserData successCallback = mock(NewUserData.class);
+        Runnable cancelCallback = mock(Runnable.class);
+
+        final AlertDialog dialog = (AlertDialog) mUnderTest.createDialog(mActivity,
+                mActivityStarter, true, true, UserManager.USER_TYPE_FULL_RESTRICTED,
+                successCallback, cancelCallback);
+        // No photo chosen
+        when(mUnderTest.getPhotoController().getNewUserPhotoDrawable()).thenReturn(null);
+        dialog.show();
+
+        // 1. Initial stage
+        Button next = dialog.findViewById(R.id.button_ok);
+        next.performClick();
+
+        // 2. We should be at the EDIT_NAME_DIALOG stage directly, check title and default name
+        assertThat(dialog.findViewById(R.id.grant_admin_view).getVisibility()).isEqualTo(View.GONE);
+        assertThat(dialog.findViewById(R.id.user_info_editor).getVisibility())
+                .isEqualTo(View.VISIBLE);
+
+        // Check default name is set to "New profile" resource (using mActivity.getString)
+        EditText editText = dialog.findViewById(R.id.user_name);
+        assertThat(editText.getText().toString())
+                .isEqualTo(mActivity.getString(R.string.user_new_profile_name));
+
+        // Submit default name
+        next.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        // Verify that success callback received default profile name
+        verify(successCallback, times(1))
+                .onSuccess(eq(mActivity.getString(R.string.user_new_profile_name)), isNull(),
+                        isNull(), eq(false));
     }
 
     private class TestCreateUserDialogController extends CreateUserDialogController {

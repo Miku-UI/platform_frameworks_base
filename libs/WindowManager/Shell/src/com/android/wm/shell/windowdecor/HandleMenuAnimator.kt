@@ -35,21 +35,24 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.window.DesktopExperienceFlags
 import androidx.core.animation.doOnEnd
+import androidx.core.animation.doOnStart
 import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import com.android.app.animation.Interpolators.EMPHASIZED
+import com.android.wm.shell.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.shared.animation.Interpolators
+import com.android.wm.shell.windowdecor.common.DrawingHandle
 import kotlin.math.max
 
 /** Animates the Handle Menu opening. */
 class HandleMenuAnimator(
-    private val context: Context,
+    context: Context,
     private val handleMenu: View,
     private val menuWidth: Int,
     private val captionHeight: Float,
-) {
+) : WindowDecorationMenuAnimator() {
     companion object {
         // Open animation constants
         private const val MENU_Y_TRANSLATION_OPEN_DURATION: Long = 150
@@ -91,7 +94,7 @@ class HandleMenuAnimator(
     private val argbEvaluator: ArgbEvaluator = ArgbEvaluator.getInstance()
     private var runningAnimation: AnimatorSet? = null
 
-    private val appInfoPill: ViewGroup = handleMenu.requireViewById(R.id.app_info_pill)
+    private val appInfoPill: ViewGroup = handleMenu.requireViewById(R.id.app_pill)
     private val windowingPill: ViewGroup = handleMenu.requireViewById(R.id.windowing_pill)
     private val moreActionsPill: ViewGroup = handleMenu.requireViewById(R.id.more_actions_pill)
     private val openInAppOrBrowserPill: ViewGroup =
@@ -109,7 +112,7 @@ class HandleMenuAnimator(
         context.resources.getDimensionPixelSize(R.dimen.desktop_mode_handle_menu_width).toFloat()
     private val appInfoPillHeight: Float =
         context.resources
-            .getDimensionPixelSize(R.dimen.desktop_mode_handle_menu_app_info_pill_height)
+            .getDimensionPixelSize(R.dimen.desktop_mode_handle_menu_app_pill_height)
             .toFloat()
     private val marginMenuTop =
         context.resources.getDimensionPixelSize(R.dimen.desktop_mode_handle_menu_margin_top)
@@ -117,18 +120,26 @@ class HandleMenuAnimator(
         context.resources.getDimensionPixelSize(
             R.dimen.desktop_mode_handle_menu_padding_left_bottom_right
         )
+    private val menuColor: Int =
+        handleMenu.context.getColor(com.android.internal.R.color.materialColorSurfaceBright)
     private val menuItemElevation: Int =
         context.getResources().getDimensionPixelSize(R.dimen.app_menu_elevation)
     private val menuAppIconHeight: Int =
         context.resources.getDimensionPixelSize(R.dimen.desktop_mode_handle_menu_icon_radius)
     private val headerAppIconHeight: Int =
-        context.resources.getDimensionPixelSize(R.dimen.desktop_mode_caption_icon_radius)
+        context.resources.getDimensionPixelSize(R.dimen.desktop_mode_caption_icon_size)
+    override val animatingContainers =
+        mutableListOf<View>(appInfoPill, windowingPill, moreActionsPill, openInAppOrBrowserPill)
+    override val animatingControls =
+        mutableListOf<View>().apply {
+            animatingContainers.forEach { view -> this.addAll((view as ViewGroup).children) }
+        }
 
     /**
      * Animates the App Header from resting state to the menu, giving an illusion they are the same
      * surface.
      */
-    fun animateCaptionHeaderExpandToOpen(headerView: View) {
+    fun animateCaptionHeaderExpandToOpen(headerView: View, onEnd: (() -> Unit)? = null) {
         if (DesktopExperienceFlags.ENABLE_DRAWING_APP_HANDLE.isTrue) {
             setupHeaderAnimator(headerView, true /* expand */)
         } else {
@@ -141,10 +152,9 @@ class HandleMenuAnimator(
         }
         val animationCallback: () -> Unit = {
             appInfoPill.post {
-                appInfoPill
-                    .requireViewById<View>(R.id.collapse_menu_button)
-                    .sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+                appInfoPill.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
             }
+            onEnd?.invoke()
         }
         if (!handleMenu.isAttachedToWindow) {
             handleMenu.addOnAttachStateChangeListener(
@@ -162,14 +172,23 @@ class HandleMenuAnimator(
         }
     }
 
+    /** Animates the header menu to open below the caption. */
+    fun animateOpenMenuBelowCaption(onEnd: (() -> Unit)? = null) {
+        animateOpenMenu(onEnd)
+    }
+
+    /** Animates the header menu to close below the caption. */
+    fun animateCloseMenuBelowHeader(onEnd: () -> Unit) {
+        animateCloseMenu(onEnd)
+    }
+
     /**
      * Animates the opening of the handle menu. The caption handle in full screen and split screen
      * will expand until it assumes the shape of the app info pill. Then, the other two pills will
      * appear.
      */
-    fun animateCaptionHandleExpandToOpen(handleView: View) {
+    fun animateCaptionHandleExpandToOpen(handleView: View, onEnd: (() -> Unit)? = null) {
         if (DesktopExperienceFlags.ENABLE_DRAWING_APP_HANDLE.isTrue) {
-
             setupHandleAnimator(handleView, true /* expand */)
         } else {
             prepareMenuForAnimation()
@@ -181,10 +200,9 @@ class HandleMenuAnimator(
         }
         val animationCallback: () -> Unit = {
             appInfoPill.post {
-                appInfoPill
-                    .requireViewById<View>(R.id.collapse_menu_button)
-                    .sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+                appInfoPill.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
             }
+            onEnd?.invoke()
         }
         if (!handleMenu.isAttachedToWindow) {
             handleMenu.addOnAttachStateChangeListener(
@@ -243,6 +261,17 @@ class HandleMenuAnimator(
     }
 
     private fun setupHandleAnimator(handleView: View, expand: Boolean) {
+        val widthDiff = (handleMenuWidth - handleView.width).toInt()
+        val targetWidth = handleView.width + widthDiff * WIDTH_SWAP_FRACTION
+        val swapScale = targetWidth / handleMenuWidth
+        val targetHeight = targetWidth * appInfoPillHeight / handleMenuWidth
+
+        // Calculating deltas
+        val handleWidthDelta = targetWidth - handleWidth
+        val handleHeightDelta = targetHeight - handleHeight
+
+        val handleMenuLayerType = handleMenu.layerType
+
         val showMenuAnimation =
             if (expand) {
                     ValueAnimator.ofFloat(0f, 1f)
@@ -252,60 +281,93 @@ class HandleMenuAnimator(
                 .apply {
                     duration = HANDLE_MENU_OPEN_CLOSE_DURATION
                     interpolator = EMPHASIZED
+                    doOnStart {
+                        handleMenu.pivotY = 0f
+                        // Use alpha instead of toggling visibility during expansion to prevent
+                        // extra relayout.
+                        handleMenu.alpha = if (expand) 0f else 1f
+                        handleMenu.isVisible = true
+                        if (Flags.enableAppHandleMenuAnimation()) {
+                            handleMenu.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                            handleView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        }
+                    }
+                    doOnEnd {
+                        if (Flags.enableAppHandleMenuAnimation()) {
+                            handleMenu.setLayerType(handleMenuLayerType, null)
+                            // Handle must be a DrawingHandle when enableAppHandleMenuAnimation
+                            // is enabled.
+                            require(handleView is DrawingHandle) {
+                                "Handle view must be a DrawingHandle"
+                            }
+                            handleView.restoreLayerType()
+                        }
+                    }
+                    addUpdateListener { animator ->
+                        val progress = animator.animatedValue as Float
+                        val showHandle = progress <= WIDTH_SWAP_FRACTION
+
+                        // Set handle and menu visibility
+                        handleView.isVisible = showHandle
+                        handleMenu.alpha = if (showHandle) 0f else 1f
+
+                        if (showHandle) {
+                            val handleAnimationProgress = progress / WIDTH_SWAP_FRACTION
+                            if (Flags.enableAppHandleMenuAnimation()) {
+                                val drawingHandle = handleView as DrawingHandle
+                                val color =
+                                    argbEvaluator.evaluate(
+                                        handleAnimationProgress,
+                                        drawingHandle.handleColor,
+                                        menuColor,
+                                    ) as Int
+                                val translationY = handleHeight * progress * 2
+                                val currentWidth =
+                                    handleWidth + handleWidthDelta * handleAnimationProgress
+                                val currentHeight =
+                                    handleHeight + handleHeightDelta * handleAnimationProgress
+                                drawingHandle.updateHandle(
+                                    currentWidth,
+                                    currentHeight,
+                                    translationY,
+                                    color,
+                                )
+                            } else {
+                                val heightIncrement = handleHeightDelta * handleAnimationProgress
+                                val widthIncrement = handleWidthDelta * handleAnimationProgress
+                                val scaleYGrowth = (heightIncrement + handleHeight) / handleHeight
+                                val scaleXGrowth = (widthIncrement + handleWidth) / handleWidth
+                                handleView.pivotY = windowDecorHeight / 2
+                                handleView.pivotX = handleWidth / 2
+                                handleView.scaleX = scaleXGrowth
+                                handleView.scaleY = scaleYGrowth
+                                handleView.translationY =
+                                    heightIncrement / 2 * handleAnimationProgress
+                            }
+                        } else {
+                            val menuAnimationProgress =
+                                (progress - WIDTH_SWAP_FRACTION) / (1 - WIDTH_SWAP_FRACTION)
+                            val oldCenterY =
+                                captionHeight / 2 +
+                                    (handleHeight + handleHeightDelta * progress) / 2
+                            val currentMenuScale =
+                                swapScale + (1 - swapScale) * menuAnimationProgress
+                            val finalCenterY =
+                                currentMenuScale * appInfoPillHeight / 2 + marginMenuTop
+                            val diff = oldCenterY - finalCenterY
+                            handleMenu.translationY = diff * (1 - menuAnimationProgress)
+                            handleMenu.pivotX = handleMenu.width.toFloat() / 2
+                            handleMenu.scaleX = currentMenuScale
+                            handleMenu.scaleY = currentMenuScale
+
+                            appInfoPill.apply {
+                                elevation = menuItemElevation * progress
+                                children.forEach { it.alpha = progress }
+                            }
+                            animateMenuPills(menuAnimationProgress)
+                        }
+                    }
                 }
-        val widthDiff: Int = (handleMenuWidth - handleWidth).toInt()
-        val targetWidth: Float = handleWidth + widthDiff * WIDTH_SWAP_FRACTION
-        val swapScale: Float = targetWidth / handleMenuWidth
-        val targetHeight: Float = targetWidth / handleMenuWidth * appInfoPillHeight
-
-        // Calculating deltas
-        val handleWidthDelta: Float = targetWidth - handleWidth
-        val handleHeightDelta = targetHeight - handleHeight
-
-        if (expand) {
-            // Use alpha instead of toggling visibility during expansion to prevent extra relayout.
-            handleMenu.alpha = 0f
-            handleMenu.isVisible = true
-        }
-        showMenuAnimation.addUpdateListener { animator ->
-            val progress: Float = animator.animatedValue as Float
-            val showHandle: Boolean = (progress <= WIDTH_SWAP_FRACTION)
-            handleView.isVisible = showHandle
-            if (expand) {
-                handleMenu.alpha = if (showHandle) 0f else 1f
-            } else {
-                handleMenu.isVisible = !showHandle
-            }
-            if (showHandle) {
-                val handleAnimationProgress: Float = progress / WIDTH_SWAP_FRACTION
-                val heightIncrement = handleHeightDelta * handleAnimationProgress
-                val widthIncrement = handleWidthDelta * handleAnimationProgress
-                val scaleYGrowth: Float = (heightIncrement + handleHeight) / handleHeight
-                val scaleXGrowth: Float = (widthIncrement + handleWidth) / handleWidth
-                handleView.pivotY = windowDecorHeight / 2
-                handleView.pivotX = handleWidth / 2
-                handleView.scaleX = scaleXGrowth
-                handleView.scaleY = scaleYGrowth
-                handleView.translationY = heightIncrement / 2 * handleAnimationProgress
-            } else {
-                val menuAnimationProgress: Float =
-                    (progress - WIDTH_SWAP_FRACTION) / (1 - WIDTH_SWAP_FRACTION)
-                val oldCenterY =
-                    captionHeight / 2 + (handleHeight + handleHeightDelta * progress) / 2
-                val currentMenuScale = swapScale + (1 - swapScale) * menuAnimationProgress
-                val finalCenterY = currentMenuScale * appInfoPillHeight / 2 + marginMenuTop
-                val diff = oldCenterY - finalCenterY
-                handleMenu.translationY = diff * (1 - menuAnimationProgress)
-                handleMenu.pivotY = 0f
-                handleMenu.pivotX = handleMenu.width.toFloat() / 2
-                handleMenu.scaleX = currentMenuScale
-                handleMenu.scaleY = currentMenuScale
-
-                appInfoPill.children.forEach { it.alpha = progress }
-                appInfoPill.elevation = menuItemElevation * progress
-                animateRestOfTheMenu(menuAnimationProgress)
-            }
-        }
         animators += showMenuAnimation
     }
 
@@ -392,28 +454,27 @@ class HandleMenuAnimator(
             }
             val collapsedMenuButtonAnimationProgress: Float =
                 (progress - HEADER_ICON_NAME_SWAP_FRACTION) / (1 - HEADER_ICON_NAME_SWAP_FRACTION)
-            val collapseMenuButton = appInfoPill.findViewById<View>(R.id.collapse_menu_button)
+            val collapseMenuButton = appInfoPill.findViewById<View>(R.id.collapse_menu_image)
             collapseMenuButton.alpha = collapsedMenuButtonAnimationProgress
 
-            animateRestOfTheMenu(progress)
+            animateMenuPills(progress)
         }
         animators += showMenuAnimation
     }
 
-    private fun animateRestOfTheMenu(progress: Float) {
+    /** Handles the animations of the remaining pills on the menu pill level. */
+    private fun animateMenuPills(progress: Float) {
         val showMenuStagesCount = 3
         val actionsBackgroundAlpha =
             max(0f, (progress - 1f / showMenuStagesCount) * (showMenuStagesCount - 1))
         val actionItemsAlpha = max(0f, (progress - 2f / showMenuStagesCount) * showMenuStagesCount)
-        windowingPill.setAlpha(actionsBackgroundAlpha)
-        windowingPill.setElevation(menuItemElevation * actionsBackgroundAlpha)
-        windowingPill.children.forEach { it.alpha = actionItemsAlpha }
-        moreActionsPill.setAlpha(actionsBackgroundAlpha)
-        moreActionsPill.setElevation(menuItemElevation * actionsBackgroundAlpha)
-        moreActionsPill.children.forEach { it.alpha = actionItemsAlpha }
-        openInAppOrBrowserPill.setAlpha(actionsBackgroundAlpha)
-        openInAppOrBrowserPill.setElevation(menuItemElevation * actionsBackgroundAlpha)
-        openInAppOrBrowserPill.children.forEach { it.alpha = actionItemsAlpha }
+        listOf(windowingPill, moreActionsPill, openInAppOrBrowserPill).forEach { pill ->
+            pill.apply {
+                alpha = actionsBackgroundAlpha
+                elevation = menuItemElevation * actionsBackgroundAlpha
+                children.forEach { it.alpha = actionItemsAlpha }
+            }
+        }
     }
 
     /**

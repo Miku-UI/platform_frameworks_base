@@ -19,12 +19,13 @@ package com.android.systemui.statusbar.notification.data.model
 import android.app.PendingIntent
 import android.graphics.drawable.Icon
 import com.android.internal.logging.InstanceId
+import com.android.systemui.notifications.content.shared.model.NotificationBriefContentModel
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModels
+import com.android.systemui.notifications.data.model.ActiveNotificationModel
+import com.android.systemui.notifications.data.model.CallType
+import com.android.systemui.notifications.data.model.NotifStyle
+import com.android.systemui.notifications.stack.shared.BUCKET_UNKNOWN
 import com.android.systemui.statusbar.StatusBarIconView
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModels
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
-import com.android.systemui.statusbar.notification.shared.CallType
-import com.android.systemui.statusbar.notification.shared.NotifStyle
-import com.android.systemui.statusbar.notification.stack.BUCKET_UNKNOWN
 
 /** Simple ActiveNotificationModel builder for use in tests. */
 fun activeNotificationModel(
@@ -37,7 +38,7 @@ fun activeNotificationModel(
     isRowDismissed: Boolean = false,
     isSilent: Boolean = false,
     isLastMessageFromReply: Boolean = false,
-    isSuppressedFromStatusBar: Boolean = false,
+    isSuppressedFromStatusBarForAmbient: Boolean = false,
     isPulsing: Boolean = false,
     aodIcon: Icon? = null,
     shelfIcon: Icon? = null,
@@ -53,8 +54,10 @@ fun activeNotificationModel(
     callType: CallType = CallType.None,
     requestedPromotion: Boolean = false,
     promotedContent: PromotedNotificationContentModels? = null,
+    briefContent: NotificationBriefContentModel? = null,
     notifStyle: NotifStyle? = null,
     isScreenShareNotification: Boolean = false,
+    isSuppressedFromStatusBarForAgentTask: Boolean = false,
 ) =
     ActiveNotificationModel(
         key = key,
@@ -66,12 +69,12 @@ fun activeNotificationModel(
         isRowDismissed = isRowDismissed,
         isSilent = isSilent,
         isLastMessageFromReply = isLastMessageFromReply,
-        isSuppressedFromStatusBar = isSuppressedFromStatusBar,
+        isSuppressedFromStatusBar = isSuppressedFromStatusBarForAmbient,
         isPulsing = isPulsing,
         aodIcon = aodIcon,
         shelfIcon = shelfIcon,
         statusBarIcon = statusBarIcon,
-        statusBarChipIconView = statusBarChipIcon,
+        statusBarChipIconViewProxy = statusBarChipIcon,
         uid = uid,
         packageName = packageName,
         appName = appName,
@@ -82,6 +85,8 @@ fun activeNotificationModel(
         callType = callType,
         requestedPromotion = requestedPromotion,
         promotedContent = promotedContent,
+        briefContent = briefContent,
         style = notifStyle,
         isScreenShareNotification = isScreenShareNotification,
+        isAgentTaskHidingStatusBarIcon = isSuppressedFromStatusBarForAgentTask,
     )

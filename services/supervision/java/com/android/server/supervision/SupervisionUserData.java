@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
 public class SupervisionUserData {
     public final @UserIdInt int userId;
     public boolean supervisionEnabled;
-    @Nullable public String supervisionAppPackage;
+    @Deprecated @Nullable public String supervisionAppPackage;
     public boolean supervisionLockScreenEnabled;
     @Nullable public PersistableBundle supervisionLockScreenOptions;
     ArraySet<String> supervisionRoleHolders = new ArraySet<>();
@@ -105,6 +105,11 @@ public class SupervisionUserData {
 
         public List<Policy> getPolicies() {
             return values().stream().map(d -> d.policy).collect(Collectors.toList());
+        }
+
+        public Policy getPolicy(PolicyKey k) {
+            PolicyData data = get(k);
+            return (data != null) ? data.policy : null;
         }
     }
 }

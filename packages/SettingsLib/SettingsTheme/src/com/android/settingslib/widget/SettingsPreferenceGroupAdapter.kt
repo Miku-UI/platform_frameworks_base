@@ -52,6 +52,7 @@ open class SettingsPreferenceGroupAdapter @JvmOverloads constructor(
 
     private val mPreferenceGroup = preferenceGroup
     private var mItemPositionStates = intArrayOf()
+    private var mPreferenceToStateMap = emptyMap<Preference, Int>()
     private var mNormalPaddingStart = 0
     private var mGroupPaddingStart = 0
     private var mNormalPaddingEnd = 0
@@ -119,28 +120,26 @@ open class SettingsPreferenceGroupAdapter @JvmOverloads constructor(
             return
         }
 
-        val oldItemPositionStates = mItemPositionStates
+        val oldMap = mPreferenceToStateMap
         mItemPositionStates = buildItemPositionStates()
-        if (!(mItemPositionStates contentEquals oldItemPositionStates)) {
-            notifyOnlyChangedItems(oldItemPositionStates, mItemPositionStates)
+
+        val newMap = mutableMapOf<Preference, Int>()
+        for (position in 0 until itemCount) {
+            val preference = getItem(position) ?: continue
+            val state = mItemPositionStates[position]
+            newMap[preference] = state
         }
-    }
+        mPreferenceToStateMap = newMap
 
-    /** Notify any registered observers if the new list's items changed. */
-    private fun notifyOnlyChangedItems(oldList: IntArray, newList: IntArray) {
-        val minLength = minOf(oldList.size, newList.size)
+        /** Notify any registered observers if the new list's items changed. */
+        for (position in 0 until itemCount) {
+            val preference = getItem(position) ?: continue
+            val newState = newMap[preference]
+            val oldState = oldMap[preference]
 
-        for (position in 0 until minLength) {
-            if (oldList[position] != newList[position]) {
+            if (oldState != null && oldState != newState) {
                 notifyItemChanged(position)
             }
-        }
-
-        // If the remaining items are from the new list, notify about all of them
-        val remainingItems = newList.size - minLength
-
-        if (remainingItems > 0) {
-            notifyItemRangeChanged(minLength, remainingItems)
         }
     }
 
@@ -329,7 +328,6 @@ open class SettingsPreferenceGroupAdapter @JvmOverloads constructor(
 
     companion object {
         private val TAG = "SettingsPrefGroupAdapter"
-        private val STATE_SET_NONE = intArrayOf()
         private val STATE_SET_SINGLE = intArrayOf(android.R.attr.state_single)
         private val STATE_SET_FIRST = intArrayOf(android.R.attr.state_first)
         private val STATE_SET_MIDDLE = intArrayOf(android.R.attr.state_middle)

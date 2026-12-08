@@ -21,14 +21,18 @@ import static java.util.concurrent.TimeUnit.NANOSECONDS;
 
 import android.annotation.Nullable;
 import android.app.admin.DeviceAdminReceiver;
+import android.app.admin.DevicePolicyManagerInternal.AdvancedSecurityTelemetrySource;
 import android.app.admin.IAuditLogEventsCallback;
 import android.app.admin.SecurityLog;
 import android.app.admin.SecurityLog.SecurityEvent;
+import android.app.admin.flags.Flags;
+import android.content.pm.ParceledListSlice;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.Slog;
 import android.util.SparseArray;
@@ -49,56 +53,60 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
- * A class managing access to the security logs. It maintains an internal buffer of pending
- * logs to be retrieved by the device owner. The logs are retrieved from the logd daemon via
- * JNI binding, and kept until device owner has retrieved to prevent loss of logs. Access to
- * the logs from the device owner is rate-limited, and device owner is notified when the logs
- * are ready to be retrieved. This happens every two hours, or when our internal buffer is
- * larger than a certain threshold.
+ * A class managing access to the security logs. It maintains an internal buffer of pending logs to
+ * be retrieved by the device owner. The logs are retrieved from the logd daemon via JNI binding,
+ * and kept until device owner has retrieved to prevent loss of logs. Access to the logs from the
+ * device owner is rate-limited, and device owner is notified when the logs are ready to be
+ * retrieved. This happens every two hours, or when our internal buffer is larger than a certain
+ * threshold.
  */
 class SecurityLogMonitor implements Runnable {
     private final DevicePolicyManagerService mService;
 
     private final Lock mLock = new ReentrantLock();
 
+    // TODO: b/515300275 - Remove this field after multi-user management reporting launch.
     private int mEnabledUser;
 
-    SecurityLogMonitor(DevicePolicyManagerService service, Handler handler) {
+    private final Injector mInjector;
+
+    SecurityLogMonitor(DevicePolicyManagerService service, Handler handler, Injector injector) {
         mService = service;
         mId = 0;
         mLastForceNanos = System.nanoTime();
         mHandler = handler;
+        mInjector = injector;
     }
 
-    private static final boolean DEBUG = false;  // STOPSHIP if true.
+    private static final boolean DEBUG = false; // STOPSHIP if true.
     private static final String TAG = "SecurityLogMonitor";
+
     /**
-     * Each log entry can hold up to 4K bytes (but as of {@link android.os.Build.VERSION_CODES#N}
-     * it should be less than 100 bytes), setting 1024 entries as the threshold to notify Device
-     * Owner.
+     * Each log entry can hold up to 4K bytes (but as of {@link android.os.Build.VERSION_CODES#N} it
+     * should be less than 100 bytes), setting 1024 entries as the threshold to notify Device Owner.
      */
     @VisibleForTesting static final int BUFFER_ENTRIES_NOTIFICATION_LEVEL = 1024;
+
     /**
      * The maximum number of entries we should store before dropping earlier logs, to limit the
      * memory usage.
      */
     private static final int BUFFER_ENTRIES_MAXIMUM_LEVEL = BUFFER_ENTRIES_NOTIFICATION_LEVEL * 10;
-    /**
-     * Critical log buffer level, 90% of capacity.
-     */
+
+    /** Critical log buffer level, 90% of capacity. */
     private static final int BUFFER_ENTRIES_CRITICAL_LEVEL = BUFFER_ENTRIES_MAXIMUM_LEVEL * 9 / 10;
-    /**
-     * How often should Device Owner be notified under normal circumstances.
-     */
+
+    /** How often should Device Owner be notified under normal circumstances. */
     private static final long RATE_LIMIT_INTERVAL_MS = TimeUnit.HOURS.toMillis(2);
+
     /**
      * How often to retry the notification about available logs if it is ignored or missed by DO.
      */
     private static final long BROADCAST_RETRY_INTERVAL_MS = TimeUnit.MINUTES.toMillis(30);
-    /**
-     * Internally how often should the monitor poll the security logs from logd.
-     */
+
+    /** Internally how often should the monitor poll the security logs from logd. */
     private static final long POLLING_INTERVAL_MS = TimeUnit.MINUTES.toMillis(1);
+
     /**
      * Overlap between two subsequent log requests, required to avoid losing out of order events.
      */
@@ -108,15 +116,67 @@ class SecurityLogMonitor implements Runnable {
     private static final long FORCE_FETCH_THROTTLE_NS = TimeUnit.SECONDS.toNanos(10);
 
     /**
+     * Represents the logging state for a specific user. Every time logging is enabled for a user, a
+     * new UserLogState is created (with mNextId initialized to 0). When logging is disabled for a
+     * user, the UserLogState is deleted to release resources.
+     */
+    private static class UserLogState {
+        final int mTargetUserId;
+        boolean mDeviceWideSecurityLoggingEnabled = false;
+        boolean mUserSpecificSecurityLoggingEnabled = false;
+        // mPendingLogs contains both the target user's events and non-user-specific events.
+        ArrayList<SecurityEvent> mPendingLogs = new ArrayList<>();
+        // TODO: b/515300275 - Support mAuditLogEnabled in the future.
+        boolean mAllowedToRetrieve = false;
+        boolean mCriticalLevelLogged = false;
+        long mNextAllowedRetrievalTimeMillis = -1;
+        long mNextId = 0;
+
+        UserLogState(int targetUserId) {
+            mTargetUserId = targetUserId;
+        }
+
+        boolean canAccessNonUserSpecificEvent() {
+            return mDeviceWideSecurityLoggingEnabled;
+        }
+
+        boolean isBatchLogEnabled() {
+            return mDeviceWideSecurityLoggingEnabled || mUserSpecificSecurityLoggingEnabled;
+        }
+
+        List<SecurityEvent> copyAndAssignIds(List<SecurityEvent> logs) {
+            ArrayList<SecurityEvent> copiedLogs = new ArrayList<>();
+            for (SecurityEvent event : logs) {
+                SecurityEvent copy = event.copy();
+                assignLogId(copy);
+                copiedLogs.add(copy);
+            }
+            return copiedLogs;
+        }
+
+        private void assignLogId(SecurityEvent event) {
+            event.setId(mNextId);
+            mNextId++;
+        }
+    }
+
+    @GuardedBy("mLock")
+    private final SparseArray<UserLogState> mUserLogStates = new SparseArray<>();
+
+    /**
      * Monitor thread is not null iff SecurityLogMonitor is running, i.e. started and not stopped.
      * Pausing doesn't change it.
      */
     @GuardedBy("mLock")
     private Thread mMonitorThread = null;
+
+    // TODO: b/515300275 - Remove this field after multi-user management reporting launch.
     @GuardedBy("mLock")
     private ArrayList<SecurityEvent> mPendingLogs = new ArrayList<>();
+
     @GuardedBy("mLock")
     private long mId;
+
     @GuardedBy("mLock")
     private boolean mAllowedToRetrieve = false;
 
@@ -124,7 +184,9 @@ class SecurityLogMonitor implements Runnable {
     @GuardedBy("mLock")
     private boolean mCriticalLevelLogged = false;
 
-    private boolean mLegacyLogEnabled;
+    // TODO: b/515300275 - Remove this field after multi-user management reporting launch.
+    private boolean mBatchLogEnabled;
+    // TODO: b/515300275 - support multi-user for auditlog.
     private boolean mAuditLogEnabled;
 
     /**
@@ -132,15 +194,18 @@ class SecurityLogMonitor implements Runnable {
      * we are sure there will be no overlap anymore, e.g. when we get empty batch.
      */
     private final ArrayList<SecurityEvent> mLastEvents = new ArrayList<>();
+
     /** Timestamp of the very last event, -1 means request from the beginning of time. */
     private long mLastEventNanos = -1;
 
+    // TODO: b/515300275 - Remove this field after multi-user management reporting launch.
     /**
-     * When DO will be allowed to retrieve the log, in milliseconds since boot (as per
-     * {@link SystemClock#elapsedRealtime()}). After that it will mark the time to retry broadcast.
+     * When DO will be allowed to retrieve the log, in milliseconds since boot (as per {@link
+     * SystemClock#elapsedRealtime()}). After that it will mark the time to retry broadcast.
      */
     @GuardedBy("mLock")
     private long mNextAllowedRetrievalTimeMillis = -1;
+
     @GuardedBy("mLock")
     private boolean mPaused = false;
 
@@ -151,18 +216,13 @@ class SecurityLogMonitor implements Runnable {
     @GuardedBy("mForceSemaphore")
     private long mLastForceNanos = 0;
 
-    /**
-     * Handler shared with DPMS.
-     */
+    /** Handler shared with DPMS. */
     private final Handler mHandler;
 
-    /**
-     * Oldest events get purged from audit log buffer if total number exceeds this value.
-     */
+    /** Oldest events get purged from audit log buffer if total number exceeds this value. */
     private static final int MAX_AUDIT_LOG_EVENTS = 10000;
-    /**
-     * Events older than this get purged from audit log buffer.
-     */
+
+    /** Events older than this get purged from audit log buffer. */
     private static final long MAX_AUDIT_LOG_EVENT_AGE_NS = TimeUnit.HOURS.toNanos(8);
 
     /**
@@ -171,9 +231,9 @@ class SecurityLogMonitor implements Runnable {
      * mAuditLogEventsBuffer. To ensure this, before a callback is put into this map, it must be
      * scheduled to receive all the events in the buffer, and conversely, before a new chunk of
      * events is added to the buffer, it must be scheduled to be sent to all callbacks already in
-     * this list. All scheduling should happen on mHandler, so that they aren't reordered, and
-     * while holding the lock. This ensures that no callback misses an event or receives a duplicate
-     * or out of order events.
+     * this list. All scheduling should happen on mHandler, so that they aren't reordered, and while
+     * holding the lock. This ensures that no callback misses an event or receives a duplicate or
+     * out of order events.
      */
     @GuardedBy("mLock")
     private final SparseArray<IAuditLogEventsCallback> mAuditLogCallbacks = new SparseArray<>();
@@ -189,40 +249,141 @@ class SecurityLogMonitor implements Runnable {
     @Nullable
     private Consumer<List<SecurityEvent>> mInternalEventsCallback;
 
+    /**
+     * Returns whether multi-user security logging is enabled.
+     *
+     * <p>Requires both {@link Flags#policyStreamliningSecurityLoggingEnabled()} and {@link
+     * Flags#multiUserManagementReporting()} to be enabled.
+     */
+    private static boolean isMultiUserLoggingEnabled() {
+        return Flags.policyStreamliningSecurityLoggingEnabled()
+                && Flags.multiUserManagementReporting();
+    }
+
+    void setAdvancedSecurityTelemetrySource(@Nullable AdvancedSecurityTelemetrySource source) {
+        // TODO(b/532837736): Implement XDR telemetry source registration for security logs
+    }
+
     void stop() {
         Slog.i(TAG, "Stopping security logging.");
         mLock.lock();
         try {
             if (mMonitorThread != null) {
                 stopMonitorThreadLocked();
-                resetLegacyBufferLocked();
+                if (isMultiUserLoggingEnabled()) {
+                    mUserLogStates.clear();
+                } else {
+                    resetBatchBufferLocked();
+                }
             }
         } finally {
             mLock.unlock();
         }
     }
 
-    void setLoggingParams(int enabledUser, boolean legacyLogEnabled, boolean auditLogEnabled) {
-        Slogf.i(TAG, "Setting logging params, user = %d -> %d, legacy: %b -> %b, audit %b -> %b",
-                mEnabledUser, enabledUser, mLegacyLogEnabled, legacyLogEnabled, mAuditLogEnabled,
+    // TODO: b/515300275 - Remove this method after multi-user management reporting launch.
+    void setLoggingParams(int enabledUser, boolean batchLogEnabled, boolean auditLogEnabled) {
+        Slogf.i(
+                TAG,
+                "Setting logging params, user = %d -> %d, legacy: %b -> %b, audit %b -> %b",
+                mEnabledUser,
+                enabledUser,
+                mBatchLogEnabled,
+                batchLogEnabled,
+                mAuditLogEnabled,
                 auditLogEnabled);
         mLock.lock();
         try {
             mEnabledUser = enabledUser;
-            if (mMonitorThread == null && (legacyLogEnabled || auditLogEnabled)) {
+            if (mMonitorThread == null && (batchLogEnabled || auditLogEnabled)) {
                 startMonitorThreadLocked();
-            } else if (mMonitorThread != null && !legacyLogEnabled && !auditLogEnabled) {
+            } else if (mMonitorThread != null && !batchLogEnabled && !auditLogEnabled) {
                 stopMonitorThreadLocked();
             }
-
-            if (mLegacyLogEnabled != legacyLogEnabled) {
-                resetLegacyBufferLocked();
-                mLegacyLogEnabled = legacyLogEnabled;
+            if (mBatchLogEnabled != batchLogEnabled) {
+                resetBatchBufferLocked();
+                mBatchLogEnabled = batchLogEnabled;
             }
-
             if (mAuditLogEnabled != auditLogEnabled) {
                 resetAuditBufferLocked();
                 mAuditLogEnabled = auditLogEnabled;
+            }
+        } finally {
+            mLock.unlock();
+        }
+    }
+
+    /**
+     * Sets the logging parameters.
+     *
+     * @param enabledUser The user on which the logging is enabled.
+     * @param deviceWide Whether it's to enable device-wide or user-specific logging.
+     * @param batchLogEnabled Whether batch logging is enabled.
+     * @param auditLogEnabled Whether audit logging is enabled.
+     */
+    void setLoggingParams(
+            int enabledUser, boolean deviceWide, boolean batchLogEnabled, boolean auditLogEnabled) {
+        if (!Flags.multiUserManagementReporting()) {
+            Slogf.wtf(TAG, "Multi-user management reporting is not enabled.");
+            return;
+        }
+        if (enabledUser == UserHandle.USER_NULL) {
+            Slogf.wtf(TAG, "setLoggingParams called with USER_NULL");
+            return;
+        }
+        Slogf.i(
+                TAG,
+                "Setting logging params, user = %d -> %d, deviceWide: %b, "
+                        + "legacy: %b -> %b, audit %b -> %b",
+                mEnabledUser,
+                enabledUser,
+                deviceWide,
+                mBatchLogEnabled,
+                batchLogEnabled,
+                mAuditLogEnabled,
+                auditLogEnabled);
+        mLock.lock();
+        try {
+            // mEnabledUser is still used in audit log.
+            if (auditLogEnabled) {
+                mEnabledUser = enabledUser;
+            }
+            UserLogState state = mUserLogStates.get(enabledUser);
+            if (state == null && batchLogEnabled) {
+                state = new UserLogState(enabledUser);
+                mUserLogStates.put(enabledUser, state);
+            }
+
+            if (state != null) {
+                if (deviceWide) {
+                    state.mDeviceWideSecurityLoggingEnabled = batchLogEnabled;
+                } else {
+                    state.mUserSpecificSecurityLoggingEnabled = batchLogEnabled;
+                }
+
+                if (!state.isBatchLogEnabled()) {
+                    mUserLogStates.remove(enabledUser);
+                }
+            }
+            if (mAuditLogEnabled != auditLogEnabled) {
+                resetAuditBufferLocked();
+                mAuditLogEnabled = auditLogEnabled;
+            }
+
+            boolean anyBatchLogEnabled = false;
+            for (int i = 0; i < mUserLogStates.size(); i++) {
+                UserLogState s = mUserLogStates.valueAt(i);
+                if (s.isBatchLogEnabled()) {
+                    anyBatchLogEnabled = true;
+                    break;
+                }
+            }
+            if (mMonitorThread == null && (anyBatchLogEnabled || mAuditLogEnabled)) {
+                mInjector.securityLogSetLoggingEnabledProperty(true);
+                startMonitorThreadLocked();
+            } else if (mMonitorThread != null && !anyBatchLogEnabled && !mAuditLogEnabled) {
+                stopMonitorThreadLocked();
+                mInjector.securityLogSetLoggingEnabledProperty(false);
             }
         } finally {
             mLock.unlock();
@@ -251,8 +412,9 @@ class SecurityLogMonitor implements Runnable {
         SecurityLog.writeEvent(SecurityLog.TAG_LOGGING_STOPPED);
     }
 
+    // TODO: b/515300275 - Remove this method after multi-user management reporting launch.
     @GuardedBy("mLock")
-    private void resetLegacyBufferLocked() {
+    private void resetBatchBufferLocked() {
         mPendingLogs = new ArrayList<>();
         mCriticalLevelLogged = false;
         mAllowedToRetrieve = false;
@@ -274,14 +436,24 @@ class SecurityLogMonitor implements Runnable {
         Slog.i(TAG, "Paused.");
 
         mLock.lock();
-        mPaused = true;
-        mAllowedToRetrieve = false;
-        mLock.unlock();
+        try {
+            mPaused = true;
+            if (isMultiUserLoggingEnabled()) {
+                for (int i = 0; i < mUserLogStates.size(); i++) {
+                    mUserLogStates.valueAt(i).mAllowedToRetrieve = false;
+                }
+            } else {
+                mAllowedToRetrieve = false;
+            }
+        } finally {
+            mLock.unlock();
+        }
     }
 
     /**
      * If logs are being collected, start notifying the device owner when logs are ready to be
      * retrieved again (if it was paused).
+     *
      * <p>If logging is enabled and there are logs ready to be retrieved, this method will attempt
      * to notify the device owner. Therefore calling identity should be cleared before calling it
      * (in case the method is called from a user other than the DO's user).
@@ -294,42 +466,59 @@ class SecurityLogMonitor implements Runnable {
                 return;
             }
             mPaused = false;
-            mAllowedToRetrieve = false;
+            if (isMultiUserLoggingEnabled()) {
+                for (int i = 0; i < mUserLogStates.size(); i++) {
+                    mUserLogStates.valueAt(i).mAllowedToRetrieve = false;
+                }
+            } else {
+                mAllowedToRetrieve = false;
+            }
         } finally {
             mLock.unlock();
         }
 
         Slog.i(TAG, "Resumed.");
         try {
-            notifyDeviceOwnerOrProfileOwnerIfNeeded(false /* force */);
+            notifyDeviceManagementAppIfNeeded(false /* force */);
         } catch (InterruptedException e) {
             Log.w(TAG, "Thread interrupted.", e);
         }
     }
 
-    /**
-     * Discard all collected logs.
-     */
+    /** Discard all collected logs. */
     void discardLogs() {
         mLock.lock();
-        mAllowedToRetrieve = false;
-        mPendingLogs = new ArrayList<>();
-        mCriticalLevelLogged = false;
-        mLock.unlock();
-        Slog.i(TAG, "Discarded all logs.");
+        try {
+            // Only need to discard for DO.
+            if (isMultiUserLoggingEnabled()) {
+                UserLogState state = mUserLogStates.get(UserHandle.USER_ALL);
+                if (state != null) {
+                    state.mAllowedToRetrieve = false;
+                    state.mPendingLogs = new ArrayList<>();
+                    state.mCriticalLevelLogged = false;
+                }
+            } else {
+                mAllowedToRetrieve = false;
+                mPendingLogs = new ArrayList<>();
+                mCriticalLevelLogged = false;
+            }
+        } finally {
+            mLock.unlock();
+        }
     }
 
+    // TODO: b/515300275 - Remove this method after multi-user management reporting launch.
     /**
-     * Returns the new batch of logs since the last call to this method. Returns null if
-     * rate limit is exceeded.
+     * Returns the new batch of logs since the last call to this method. Returns null if rate limit
+     * is exceeded.
      */
     List<SecurityEvent> retrieveLogs() {
         mLock.lock();
         try {
             if (mAllowedToRetrieve) {
                 mAllowedToRetrieve = false;
-                mNextAllowedRetrievalTimeMillis = SystemClock.elapsedRealtime()
-                        + RATE_LIMIT_INTERVAL_MS;
+                mNextAllowedRetrievalTimeMillis =
+                        SystemClock.elapsedRealtime() + RATE_LIMIT_INTERVAL_MS;
                 List<SecurityEvent> result = mPendingLogs;
                 mPendingLogs = new ArrayList<>();
                 mCriticalLevelLogged = false;
@@ -343,27 +532,59 @@ class SecurityLogMonitor implements Runnable {
     }
 
     /**
-     * Requests the next (or the first) batch of events from the log with appropriate timestamp.
+     * Returns the new batch of logs for the given user since the last call to this method. Returns
+     * null if rate limit is exceeded.
      */
+    List<SecurityEvent> retrieveLogs(int userId) {
+        if (!Flags.multiUserManagementReporting()) {
+            Slog.wtf(TAG, "Multi-user management reporting is not enabled.");
+            return null;
+        }
+        if (userId == UserHandle.USER_NULL) {
+            Slogf.wtf(TAG, "retrieveLogs called with USER_NULL");
+            return null;
+        }
+        mLock.lock();
+        try {
+            UserLogState state = mUserLogStates.get(userId);
+            if (state != null && state.mAllowedToRetrieve) {
+                state.mAllowedToRetrieve = false;
+                state.mNextAllowedRetrievalTimeMillis =
+                        SystemClock.elapsedRealtime() + RATE_LIMIT_INTERVAL_MS;
+                List<SecurityEvent> result = state.mPendingLogs;
+                state.mPendingLogs = new ArrayList<>();
+                state.mCriticalLevelLogged = false;
+                return result;
+            } else {
+                return null;
+            }
+        } finally {
+            mLock.unlock();
+        }
+    }
+
+    /** Requests the next (or the first) batch of events from the log with appropriate timestamp. */
     private void getNextBatch(ArrayList<SecurityEvent> newLogs) throws IOException {
         if (mLastEventNanos < 0) {
             // Non-blocking read that returns all logs immediately.
             if (DEBUG) Slog.d(TAG, "SecurityLog.readEvents");
-            SecurityLog.readEvents(newLogs);
+            mInjector.securityLogReadEvents(newLogs);
         } else {
             // If we have last events from the previous batch, request log events with time overlap
             // with previously retrieved messages to avoid losing events due to reordering in logd.
-            final long startNanos = mLastEvents.isEmpty()
-                    ? mLastEventNanos : Math.max(0, mLastEventNanos - OVERLAP_NS);
+            final long startNanos =
+                    mLastEvents.isEmpty()
+                            ? mLastEventNanos
+                            : Math.max(0, mLastEventNanos - OVERLAP_NS);
             if (DEBUG) Slog.d(TAG, "SecurityLog.readEventsSince: " + startNanos);
             // Non-blocking read that returns all logs with timestamps >= startNanos immediately.
-            SecurityLog.readEventsSince(startNanos, newLogs);
+            mInjector.securityLogReadEventsSince(startNanos, newLogs);
         }
 
         // Sometimes events may be reordered in logd due to simultaneous readers and writers. In
         // this case, we have to sort it to make overlap checking work. This is very unlikely.
         for (int i = 0; i < newLogs.size() - 1; i++) {
-            if (newLogs.get(i).getTimeNanos() > newLogs.get(i+1).getTimeNanos()) {
+            if (newLogs.get(i).getTimeNanos() > newLogs.get(i + 1).getTimeNanos()) {
                 if (DEBUG) Slog.d(TAG, "Got out of order events, sorting.");
                 // Sort using comparator that compares timestamps.
                 newLogs.sort((e1, e2) -> Long.signum(e1.getTimeNanos() - e2.getTimeNanos()));
@@ -373,9 +594,7 @@ class SecurityLogMonitor implements Runnable {
         if (DEBUG) Slog.d(TAG, "Got " + newLogs.size() + " new events.");
     }
 
-    /**
-     * Save the last events for overlap checking with the next batch.
-     */
+    /** Save the last events for overlap checking with the next batch. */
     private void saveLastEvents(ArrayList<SecurityEvent> newLogs) {
         mLastEvents.clear();
         if (newLogs.isEmpty()) {
@@ -451,7 +670,31 @@ class SecurityLogMonitor implements Runnable {
                 final Consumer<List<SecurityEvent>> callback = mInternalEventsCallback;
                 mHandler.post(() -> callback.accept(events));
             }
-            SecurityLog.redactEvents(dedupedLogs, mEnabledUser);
+            if (isMultiUserLoggingEnabled()) {
+                for (int i = 0; i < mUserLogStates.size(); i++) {
+                    UserLogState state = mUserLogStates.valueAt(i);
+                    if (!state.isBatchLogEnabled()) {
+                        continue;
+                    }
+                    ArrayList<SecurityEvent> userLogs = new ArrayList<>(dedupedLogs);
+                    SecurityLog.redactEvents(
+                            userLogs,
+                            state.canAccessNonUserSpecificEvent(),
+                            (state.mTargetUserId == UserHandle.USER_ALL
+                                            || state.mUserSpecificSecurityLoggingEnabled)
+                                    ? state.mTargetUserId
+                                    : UserHandle.USER_NULL);
+                    // Copy the event and assign new id as the original event might be
+                    // used in the Audit Log.
+                    List<SecurityEvent> copiedUserLogs = state.copyAndAssignIds(userLogs);
+                    addToBatchBufferLocked(copiedUserLogs, state);
+                }
+                if (mAuditLogEnabled) {
+                    SecurityLog.redactEvents(dedupedLogs, mEnabledUser);
+                }
+            } else {
+                SecurityLog.redactEvents(dedupedLogs, mEnabledUser);
+            }
         }
 
         // Assign an id to the new logs, after the overlap with mLastEvents.
@@ -459,17 +702,17 @@ class SecurityLogMonitor implements Runnable {
             assignLogId(event);
         }
 
-        if (mLegacyLogEnabled) {
-            addToLegacyBufferLocked(dedupedLogs);
+        if (!isMultiUserLoggingEnabled() && mBatchLogEnabled) {
+            addToBatchBufferLocked(dedupedLogs);
         }
-
         if (mAuditLogEnabled) {
             addAuditLogEventsLocked(dedupedLogs);
         }
     }
 
+    // TODO: b/515300275 - Remove this method after multi-user management reporting launch.
     @GuardedBy("mLock")
-    private void addToLegacyBufferLocked(List<SecurityEvent> dedupedLogs) {
+    private void addToBatchBufferLocked(List<SecurityEvent> dedupedLogs) {
         // Save the rest of the new batch.
         mPendingLogs.addAll(dedupedLogs);
 
@@ -477,26 +720,34 @@ class SecurityLogMonitor implements Runnable {
 
         if (mPendingLogs.size() > BUFFER_ENTRIES_MAXIMUM_LEVEL) {
             // Truncate buffer down to half of BUFFER_ENTRIES_MAXIMUM_LEVEL.
-            mPendingLogs = new ArrayList<>(mPendingLogs.subList(
-                    mPendingLogs.size() - (BUFFER_ENTRIES_MAXIMUM_LEVEL / 2),
-                    mPendingLogs.size()));
+            mPendingLogs =
+                    new ArrayList<>(
+                            mPendingLogs.subList(
+                                    mPendingLogs.size() - (BUFFER_ENTRIES_MAXIMUM_LEVEL / 2),
+                                    mPendingLogs.size()));
             mCriticalLevelLogged = false;
             Slog.i(TAG, "Pending logs buffer full. Discarding old logs.");
         }
         if (DEBUG) {
             if (mPendingLogs.size() > 0) {
-                Slog.d(TAG, mPendingLogs.size() + " pending events in the buffer after merging,"
-                        + " with ids " + mPendingLogs.get(0).getId()
-                        + " to " + mPendingLogs.get(mPendingLogs.size() - 1).getId());
+                Slog.d(
+                        TAG,
+                        mPendingLogs.size()
+                                + " pending events in the buffer after merging,"
+                                + " with ids "
+                                + mPendingLogs.get(0).getId()
+                                + " to "
+                                + mPendingLogs.get(mPendingLogs.size() - 1).getId());
             } else {
                 Slog.d(TAG, "0 pending events in the buffer after merging");
             }
         }
     }
 
+    // TODO: b/515300275 - Remove this method after multi-user management reporting launch.
     @GuardedBy("mLock")
     private void checkCriticalLevel() {
-        if (!SecurityLog.isLoggingEnabled()) {
+        if (!mInjector.securityLogIsLoggingEnabled()) {
             return;
         }
 
@@ -509,14 +760,42 @@ class SecurityLogMonitor implements Runnable {
     }
 
     @GuardedBy("mLock")
+    private void addToBatchBufferLocked(List<SecurityEvent> dedupedLogs, UserLogState state) {
+        state.mPendingLogs.addAll(dedupedLogs);
+        checkCriticalLevel(state);
+        if (state.mPendingLogs.size() > BUFFER_ENTRIES_MAXIMUM_LEVEL) {
+            // Truncate buffer down to half of BUFFER_ENTRIES_MAXIMUM_LEVEL.
+            state.mPendingLogs =
+                    new ArrayList<>(
+                            state.mPendingLogs.subList(
+                                    state.mPendingLogs.size() - (BUFFER_ENTRIES_MAXIMUM_LEVEL / 2),
+                                    state.mPendingLogs.size()));
+            state.mCriticalLevelLogged = false;
+            Slog.i(
+                    TAG,
+                    "Pending logs buffer full. Discarding old logs for user "
+                            + state.mTargetUserId);
+        }
+    }
+
+    @GuardedBy("mLock")
+    private void checkCriticalLevel(UserLogState state) {
+        if (!mInjector.securityLogIsLoggingEnabled()) {
+            return;
+        }
+
+        if (state.mPendingLogs.size() >= BUFFER_ENTRIES_CRITICAL_LEVEL) {
+            if (!state.mCriticalLevelLogged) {
+                state.mCriticalLevelLogged = true;
+                SecurityLog.writeEvent(SecurityLog.TAG_LOG_BUFFER_SIZE_CRITICAL);
+            }
+        }
+    }
+
+    @GuardedBy("mLock")
     private void assignLogId(SecurityEvent event) {
         event.setId(mId);
-        if (mId == Long.MAX_VALUE) {
-            Slog.i(TAG, "Reached maximum id value; wrapping around.");
-            mId = 0;
-        } else {
-            mId++;
-        }
+        mId++;
     }
 
     @Override
@@ -540,8 +819,24 @@ class SecurityLogMonitor implements Runnable {
                 saveLastEvents(newLogs);
                 newLogs.clear();
 
-                if (mLegacyLogEnabled) {
-                    notifyDeviceOwnerOrProfileOwnerIfNeeded(force);
+                boolean shouldNotify = false;
+                if (isMultiUserLoggingEnabled()) {
+                    mLock.lockInterruptibly();
+                    try {
+                        for (int i = 0; i < mUserLogStates.size(); i++) {
+                            if (mUserLogStates.valueAt(i).isBatchLogEnabled()) {
+                                shouldNotify = true;
+                                break;
+                            }
+                        }
+                    } finally {
+                        mLock.unlock();
+                    }
+                } else {
+                    shouldNotify = mBatchLogEnabled;
+                }
+                if (shouldNotify) {
+                    notifyDeviceManagementAppIfNeeded(force);
                 }
             } catch (IOException e) {
                 Log.e(TAG, "Failed to read security log", e);
@@ -563,40 +858,77 @@ class SecurityLogMonitor implements Runnable {
         Slog.i(TAG, "MonitorThread exit.");
     }
 
-    private void notifyDeviceOwnerOrProfileOwnerIfNeeded(boolean force)
-            throws InterruptedException {
-        boolean allowRetrievalAndNotifyDOOrPO = false;
+    private void notifyDeviceManagementAppIfNeeded(boolean force) throws InterruptedException {
+        List<Integer> usersToNotify = new ArrayList<>();
         mLock.lockInterruptibly();
         try {
             if (mPaused) {
                 return;
             }
-            final int logSize = mPendingLogs.size();
-            if (logSize >= BUFFER_ENTRIES_NOTIFICATION_LEVEL || (force && logSize > 0)) {
-                // Allow DO to retrieve logs if too many pending logs or if forced.
-                if (!mAllowedToRetrieve) {
-                    allowRetrievalAndNotifyDOOrPO = true;
+            if (isMultiUserLoggingEnabled()) {
+                for (int i = 0; i < mUserLogStates.size(); i++) {
+                    UserLogState state = mUserLogStates.valueAt(i);
+                    if (!state.isBatchLogEnabled()) continue;
+
+                    boolean allowRetrieval = false;
+                    final int logSize = state.mPendingLogs.size();
+                    if (logSize >= BUFFER_ENTRIES_NOTIFICATION_LEVEL || (force && logSize > 0)) {
+                        // Allow device management app to retrieve logs if too
+                        // many pending logs or if forced.
+                        if (!state.mAllowedToRetrieve || force) {
+                            allowRetrieval = true;
+                        }
+                        if (DEBUG) Slog.d(TAG, "Number of log entries over threshold: " + logSize);
+                    }
+                    if (logSize > 0
+                            && SystemClock.elapsedRealtime()
+                                    >= state.mNextAllowedRetrievalTimeMillis) {
+                        // Rate limit reset
+                        allowRetrieval = true;
+                        if (DEBUG) Slog.d(TAG, "Timeout reached");
+                    }
+                    if (allowRetrieval) {
+                        state.mAllowedToRetrieve = true;
+                        // Set the timeout to retry the notification if the
+                        // device management app misses it.
+                        state.mNextAllowedRetrievalTimeMillis =
+                                SystemClock.elapsedRealtime() + BROADCAST_RETRY_INTERVAL_MS;
+                        usersToNotify.add(state.mTargetUserId);
+                    }
                 }
-                if (DEBUG) Slog.d(TAG, "Number of log entries over threshold: " + logSize);
-            }
-            if (logSize > 0 && SystemClock.elapsedRealtime() >= mNextAllowedRetrievalTimeMillis) {
-                // Rate limit reset
-                allowRetrievalAndNotifyDOOrPO = true;
-                if (DEBUG) Slog.d(TAG, "Timeout reached");
-            }
-            if (allowRetrievalAndNotifyDOOrPO) {
-                mAllowedToRetrieve = true;
-                // Set the timeout to retry the notification if the DO misses it.
-                mNextAllowedRetrievalTimeMillis = SystemClock.elapsedRealtime()
-                        + BROADCAST_RETRY_INTERVAL_MS;
+            } else {
+                boolean allowRetrievalAndNotifyDeviceManagementApp = false;
+                final int logSize = mPendingLogs.size();
+                if (logSize >= BUFFER_ENTRIES_NOTIFICATION_LEVEL || (force && logSize > 0)) {
+                    // Allow device management app to retrieve logs if too many
+                    // pending logs or if forced.
+                    if (!mAllowedToRetrieve || force) {
+                        allowRetrievalAndNotifyDeviceManagementApp = true;
+                    }
+                    if (DEBUG) Slog.d(TAG, "Number of log entries over threshold: " + logSize);
+                }
+                if (logSize > 0
+                        && SystemClock.elapsedRealtime() >= mNextAllowedRetrievalTimeMillis) {
+                    // Rate limit reset
+                    allowRetrievalAndNotifyDeviceManagementApp = true;
+                    if (DEBUG) Slog.d(TAG, "Timeout reached");
+                }
+                if (allowRetrievalAndNotifyDeviceManagementApp) {
+                    mAllowedToRetrieve = true;
+                    // Set the timeout to retry the notification if the device
+                    // management app misses it.
+                    mNextAllowedRetrievalTimeMillis =
+                            SystemClock.elapsedRealtime() + BROADCAST_RETRY_INTERVAL_MS;
+                    usersToNotify.add(mEnabledUser);
+                }
             }
         } finally {
             mLock.unlock();
         }
-        if (allowRetrievalAndNotifyDOOrPO) {
-            Slog.i(TAG, "notify DO or PO");
-            mService.sendDeviceOwnerOrProfileOwnerCommand(
-                    DeviceAdminReceiver.ACTION_SECURITY_LOGS_AVAILABLE, null, mEnabledUser);
+        for (int userId : usersToNotify) {
+            Slog.i(TAG, "notify device management app (DO, PO, DC) for user " + userId);
+            mService.sendDeviceManagementAppCommand(
+                    DeviceAdminReceiver.ACTION_SECURITY_LOGS_AVAILABLE, null, userId);
         }
     }
 
@@ -655,14 +987,16 @@ class SecurityLogMonitor implements Runnable {
             }
         }
         if (DEBUG) {
-            Slogf.d(TAG, "Adding audit %d events to %d already present in the buffer",
-                    events.size(), mAuditLogEventBuffer.size());
+            Slogf.d(
+                    TAG,
+                    "Adding audit %d events to %d already present in the buffer",
+                    events.size(),
+                    mAuditLogEventBuffer.size());
         }
         mAuditLogEventBuffer.addAll(events);
         trimAuditLogBufferLocked();
         if (DEBUG) {
-            Slogf.d(TAG, "Audit event buffer size after trimming: %d",
-                    mAuditLogEventBuffer.size());
+            Slogf.d(TAG, "Audit event buffer size after trimming: %d", mAuditLogEventBuffer.size());
         }
     }
 
@@ -697,7 +1031,7 @@ class SecurityLogMonitor implements Runnable {
             if (DEBUG) {
                 Slogf.d(TAG, "Sending %d audit log events to UID %d", size, uid);
             }
-            callback.onNewAuditLogEvents(events);
+            callback.onNewAuditLogEvents(new ParceledListSlice<>(events));
             if (DEBUG) {
                 Slogf.d(TAG, "Sent %d audit log events to UID %d", size, uid);
             }

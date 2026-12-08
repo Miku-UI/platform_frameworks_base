@@ -16,6 +16,7 @@
 
 package android.uilatencystats;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 
 import java.lang.annotation.Retention;
@@ -25,58 +26,56 @@ import java.lang.annotation.RetentionPolicy;
  * Represents a UI latency event type and event-specific data associated with {@link
  * android.uilatencystats.Event}. {@link android.uilatencystats.UiLatencyEventListener} will receive
  * events of these types and convert them to statsd metrics.
- *
- * @hide
  */
+@Hide
 public sealed interface EventType {
     int EVENT_USER_SWITCH = 0;
     int EVENT_LAUNCHER_SHOWN = 1;
     int EVENT_LOCK_SCREEN_UNLOCK_START = 2;
+    int EVENT_BOOT_COMPLETED = 3;
 
     /**
      * Integer IDs for event types.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"EVENT_"},
             value = {
                 EVENT_USER_SWITCH,
                 EVENT_LAUNCHER_SHOWN,
                 EVENT_LOCK_SCREEN_UNLOCK_START,
+                EVENT_BOOT_COMPLETED,
             })
     @Retention(RetentionPolicy.SOURCE)
     @interface Id {}
 
     /**
      * Returns the ID of the event.
-     *
-     * @hide
      */
+    @Hide
     @Id
     int getId();
 
     /**
      * Returns the name of the event.
-     *
-     * @hide
      */
+    @Hide
     String getName();
 
     /**
      * The launcher is rendered to the user for the first time in the app lifecycle. Launchers still
      * will send this multiple times as they restart.
-     *
-     * @hide
      */
+    @Hide
     record LauncherShown() implements EventType {
-        /** @hide */
+
+        @Hide
         @Override
         public @Id int getId() {
             return EVENT_LAUNCHER_SHOWN;
         }
 
-        /** @hide */
+        @Hide
         @Override
         public String getName() {
             return "LauncherShown";
@@ -85,17 +84,17 @@ public sealed interface EventType {
 
     /**
      * The lockscreen unlocking starts.
-     *
-     * @hide
      */
+    @Hide
     record LockScreenUnlockStart() implements EventType {
-        /** @hide */
+
+        @Hide
         @Override
         public @Id int getId() {
             return EVENT_LOCK_SCREEN_UNLOCK_START;
         }
 
-        /** @hide */
+        @Hide
         @Override
         public String getName() {
             return "LockScreenUnlockStart";
@@ -104,20 +103,39 @@ public sealed interface EventType {
 
     /**
      * A user switch has occurred.
-     *
-     * @hide
      */
+    @Hide
     record UserSwitch(int toUserId) implements EventType {
-        /** @hide */
+
+        @Hide
         @Override
         public @Id int getId() {
             return EVENT_USER_SWITCH;
         }
 
-        /** @hide */
+        @Hide
         @Override
         public String getName() {
             return "UserSwitch";
+        }
+    }
+
+    /**
+     * Boot has completed (SystemService.PHASE_BOOT_COMPLETED).
+     */
+    @Hide
+    record BootCompleted() implements EventType {
+
+        @Hide
+        @Override
+        public @Id int getId() {
+            return EVENT_BOOT_COMPLETED;
+        }
+
+        @Hide
+        @Override
+        public String getName() {
+            return "BootCompleted";
         }
     }
 }

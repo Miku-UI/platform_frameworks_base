@@ -17,26 +17,13 @@
 package com.android.systemui.screenshot
 
 import android.app.assist.AssistContent
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.util.Log
-import androidx.appcompat.content.res.AppCompatResources
-import com.android.internal.logging.UiEventLogger
-import com.android.systemui.Flags
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.log.DebugLogger.debugLog
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
-import com.android.systemui.screenshot.ScreenshotEvent.SCREENSHOT_COPY_TAPPED
-import com.android.systemui.screenshot.ScreenshotEvent.SCREENSHOT_EDIT_TAPPED
-import com.android.systemui.screenshot.ScreenshotEvent.SCREENSHOT_OPEN_TAPPED
-import com.android.systemui.screenshot.ScreenshotEvent.SCREENSHOT_PREVIEW_TAPPED
-import com.android.systemui.screenshot.ScreenshotEvent.SCREENSHOT_SHARE_TAPPED
-import com.android.systemui.screenshot.ui.viewmodel.ActionButtonAppearance
-import com.android.systemui.screenshot.ui.viewmodel.PreviewAction
+import com.android.systemui.screenshot.ScreenshotActionsController.Companion.BUTTON_UNINITIALIZED
+import com.android.systemui.screenshot.ui.viewmodel.ActionButton
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -53,7 +40,7 @@ typealias ScrollClickCallback = ((Uri) -> Unit)
 interface ScreenshotActionsProvider {
     fun onScrollChipReady(onClick: ScrollClickCallback)
 
-    fun onScrollChipInvalidated()
+    fun onScrollChipInvalidated(remove: Boolean = false)
 
     fun setCompletedScreenshot(result: ScreenshotSavedResult)
 
@@ -76,153 +63,59 @@ interface ScreenshotActionsProvider {
 class DefaultScreenshotActionsProvider
 @AssistedInject
 constructor(
-    private val context: Context,
-    private val uiEventLogger: UiEventLogger,
-    private val actionIntentCreator: ActionIntentCreator,
-    private val packageManager: PackageManager,
-    @Application private val applicationScope: CoroutineScope,
+    actionsFactory: DefaultScreenshotActions.Factory,
     screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
+    @param:Application private val applicationScope: CoroutineScope,
     @Assisted val requestId: UUID,
     @Assisted val request: ScreenshotData,
     @Assisted val actionExecutor: ActionExecutor,
     @Assisted val actionsCallback: ScreenshotActionsController.ActionsCallback,
 ) : ScreenshotActionsProvider {
-    private var addedScrollChip = false
     private var onScrollClick: ScrollClickCallback? = null
+    private var scrollButtonId: Int = BUTTON_UNINITIALIZED
     private var pendingAction: (suspend (ScreenshotSavedResult) -> Unit)? = null
     private var result: ScreenshotSavedResult? = null
-    private var webUri: Uri? = null
+    private val actions: DefaultScreenshotActions =
+        actionsFactory.create(actionExecutor, request, this::defer)
+
+    val scrollAppearance =
+        actions.resolveIds(R.drawable.ic_screenshot_scroll, null, R.string.screenshot_scroll_label)
 
     init {
-        actionsCallback.providePreviewAction(
-            PreviewAction(context.resources.getString(R.string.screenshot_edit_description)) {
-                debugLog(LogConfig.DEBUG_ACTIONS) { "Preview tapped" }
-                uiEventLogger.log(SCREENSHOT_PREVIEW_TAPPED, 0, request.packageNameString)
-                onDeferrableActionTapped { result ->
-                    actionExecutor.startSharedTransition(
-                        actionIntentCreator.createEdit(result.uri),
-                        result.user,
-                        true,
-                    )
-                }
+        actionsCallback.providePreviewAction(actions.previewAction())
+        actionsCallback.provideActionButton(actions.shareButton())
+        if (screenCaptureRecordFeaturesInteractor.isLargeScreen) {
+            actionsCallback.provideActionButton(actions.copyButton())
+            if (actions.hasImageViewer()) {
+                // Check if there is an appropriate package to open up the screenshot's directory
+                // before showing the open button.
+                actionsCallback.provideActionButton(actions.openButton())
             }
-        )
-
-        actionsCallback.provideActionButton(
-            ActionButtonAppearance(
-                AppCompatResources.getDrawable(context, R.drawable.ic_screenshot_share),
-                context.resources.getString(R.string.screenshot_share_label),
-                context.resources.getString(R.string.screenshot_share_description),
-            ),
-            showDuringEntrance = true,
-        ) {
-            debugLog(LogConfig.DEBUG_ACTIONS) { "Share tapped" }
-            uiEventLogger.log(SCREENSHOT_SHARE_TAPPED, 0, request.packageNameString)
-            onDeferrableActionTapped { result ->
-                val uri = webUri
-                val shareIntent =
-                    if (uri != null) {
-                        actionIntentCreator.createShareWithText(
-                            result.uri,
-                            extraText = uri.toString(),
-                        )
-                    } else {
-                        actionIntentCreator.createShareWithSubject(result.uri, result.subject)
-                    }
-
-                actionExecutor.startSharedTransition(shareIntent, result.user, false)
-            }
-        }
-
-        if (screenCaptureRecordFeaturesInteractor.isLargeScreenScreencaptureEnabled) {
-            actionsCallback.provideActionButton(
-                ActionButtonAppearance(
-                    AppCompatResources.getDrawable(context, R.drawable.ic_content_copy),
-                    context.resources.getString(R.string.screenshot_copy_label),
-                    context.resources.getString(R.string.screenshot_copy_description),
-                ),
-                showDuringEntrance = true,
-            ) {
-                debugLog(LogConfig.DEBUG_ACTIONS) { "Copy tapped" }
-                uiEventLogger.log(SCREENSHOT_COPY_TAPPED, 0, request.packageNameString)
-                onDeferrableActionTapped { result ->
-                    actionExecutor.copyScreenshotToClipboard(result.uri)
-                }
-            }
+            actionsCallback.provideActionButton(actions.deleteButton(applicationScope))
         } else {
             // The edit button is intentionally hidden on large-screen devices since the screenshot
             // thumbnail serves the same action.
-            actionsCallback.provideActionButton(
-                ActionButtonAppearance(
-                    AppCompatResources.getDrawable(context, R.drawable.ic_screenshot_edit),
-                    context.resources.getString(R.string.screenshot_edit_label),
-                    context.resources.getString(R.string.screenshot_edit_description),
-                ),
-                showDuringEntrance = true,
-            ) {
-                debugLog(LogConfig.DEBUG_ACTIONS) { "Edit tapped" }
-                uiEventLogger.log(SCREENSHOT_EDIT_TAPPED, 0, request.packageNameString)
-                onDeferrableActionTapped { result ->
-                    actionExecutor.startSharedTransition(
-                        actionIntentCreator.createEdit(result.uri),
-                        result.user,
-                        true,
-                    )
-                }
-            }
-        }
-
-        // Check if there is an appropriate package to open up the screenshot's directory before
-        // showing the open button.
-        if (
-            screenCaptureRecordFeaturesInteractor.isLargeScreenScreencaptureEnabled &&
-                shouldShowOpenButton()
-        ) {
-            actionsCallback.provideActionButton(
-                ActionButtonAppearance(
-                    context.getDrawable(R.drawable.ic_screen_capture_folder),
-                    context.resources.getString(R.string.screenshot_open_in_folder_label),
-                    context.resources.getString(R.string.screenshot_open_in_folder_description),
-                ),
-                showDuringEntrance = true,
-            ) {
-                debugLog(LogConfig.DEBUG_ACTIONS) { "Open tapped" }
-                uiEventLogger.log(SCREENSHOT_OPEN_TAPPED, 0, request.packageNameString)
-                onDeferrableActionTapped { result ->
-                    val intent = actionIntentCreator.createOpenInFiles(result.uri)
-                    if (intent != null) {
-                        actionExecutor.startSharedTransition(intent, result.user, false)
-                    } else {
-                        Log.e(TAG, "Failed to create Intent for mediaStoreUri: ${result.uri} ")
-                    }
-                }
-            }
+            actionsCallback.provideActionButton(actions.editButton())
         }
     }
 
     override fun onScrollChipReady(onClick: ScrollClickCallback) {
         onScrollClick = onClick
-        if (!addedScrollChip) {
-            actionsCallback.provideActionButton(
-                ActionButtonAppearance(
-                    AppCompatResources.getDrawable(context, R.drawable.ic_screenshot_scroll),
-                    context.resources.getString(R.string.screenshot_scroll_label),
-                    context.resources.getString(R.string.screenshot_scroll_label),
-                ),
-                showDuringEntrance = true,
-            ) {
-                if (Flags.deleteAfterScrollCapture()) {
-                    onDeferrableActionTapped { result -> onScrollClick?.invoke(result.uri) }
-                } else {
-                    onScrollClick?.invoke(Uri.EMPTY)
-                }
-            }
-            addedScrollChip = true
+        if (scrollButtonId == BUTTON_UNINITIALIZED) {
+            scrollButtonId =
+                actionsCallback.provideActionButton(
+                    ActionButton(scrollAppearance) {
+                        defer { result -> onScrollClick?.invoke(result.uri) }
+                    }
+                )
         }
     }
 
-    override fun onScrollChipInvalidated() {
+    override fun onScrollChipInvalidated(remove: Boolean) {
         onScrollClick = null
+        if (remove && scrollButtonId != BUTTON_UNINITIALIZED) {
+            actionsCallback.updateActionButtonVisibility(scrollButtonId, false)
+        }
     }
 
     override fun setCompletedScreenshot(result: ScreenshotSavedResult) {
@@ -235,23 +128,12 @@ constructor(
     }
 
     override fun onAssistContent(assistContent: AssistContent?) {
-        webUri = assistContent?.webUri
+        actions.webUri = assistContent?.webUri
     }
 
-    private fun onDeferrableActionTapped(onResult: suspend (ScreenshotSavedResult) -> Unit) {
+    private fun defer(onResult: suspend (ScreenshotSavedResult) -> Unit) {
         result?.let { applicationScope.launch { onResult.invoke(it) } }
             ?: run { pendingAction = onResult }
-    }
-
-    private fun shouldShowOpenButton(): Boolean {
-        val filesIntent = Intent(Intent.ACTION_VIEW)
-        filesIntent.setType(DocumentsContract.Document.MIME_TYPE_DIR)
-        filesIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        filesIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        filesIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val result = packageManager.resolveActivity(filesIntent, 0) != null
-
-        return result
     }
 
     @AssistedFactory

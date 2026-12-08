@@ -21,11 +21,13 @@ import android.app.TaskInfo
 import android.graphics.Rect
 import android.os.Parcel
 import android.testing.AndroidTestingRunner
+import android.util.SparseArray
 import android.view.Display.DEFAULT_DISPLAY
 import android.window.IWindowContainerToken
 import android.window.WindowContainerToken
 import androidx.test.filters.SmallTest
 import com.android.wm.shell.ShellTestCase
+import com.android.wm.shell.shared.ExtraTaskInfo
 import com.android.wm.shell.shared.GroupedTaskInfo
 import com.android.wm.shell.shared.GroupedTaskInfo.TYPE_DESK
 import com.android.wm.shell.shared.GroupedTaskInfo.TYPE_FULLSCREEN
@@ -248,13 +250,17 @@ class GroupedTaskInfoTest : ShellTestCase() {
 
     @Test
     fun testTaskProperties_singleTasks() {
-        val task1 = createTaskInfo(id = 1234)
+        val task1 = createTaskInfo(id = 1)
+        val taskExtras = SparseArray<ExtraTaskInfo>()
+        taskExtras.put(1, ExtraTaskInfo(1000L, 1f))
 
-        val taskInfo = GroupedTaskInfo.forFullscreenTasks(task1)
+        val taskInfo = GroupedTaskInfo.forFullscreenTasks(task1, taskExtras)
 
-        assertThat(taskInfo.getTaskById(1234)).isEqualTo(task1)
-        assertThat(taskInfo.containsTask(1234)).isTrue()
+        assertThat(taskInfo.getTaskById(1)).isEqualTo(task1)
+        assertThat(taskInfo.containsTask(1)).isTrue()
         assertThat(taskInfo.taskInfoList).isEqualTo(listOf(task1))
+        assertThat(taskInfo.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
+        assertThat(taskInfo.getExtraInfoById(1)?.cornerRadius).isEqualTo(1f)
     }
 
     @Test
@@ -262,20 +268,30 @@ class GroupedTaskInfoTest : ShellTestCase() {
         val task1 = createTaskInfo(id = 1)
         val task2 = createTaskInfo(id = 2)
         val splitBounds = SplitBounds(Rect(), Rect(), 1, 2, SNAP_TO_2_50_50)
+        val taskExtras = SparseArray<ExtraTaskInfo>()
+        taskExtras.put(1, ExtraTaskInfo(1000L, 1f))
+        taskExtras.put(2, ExtraTaskInfo(2000L, 2f))
 
-        val taskInfo = GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds)
+        val taskInfo = GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds, taskExtras)
 
         assertThat(taskInfo.getTaskById(1)).isEqualTo(task1)
         assertThat(taskInfo.getTaskById(2)).isEqualTo(task2)
         assertThat(taskInfo.containsTask(1)).isTrue()
         assertThat(taskInfo.containsTask(2)).isTrue()
         assertThat(taskInfo.taskInfoList).isEqualTo(listOf(task1, task2))
+        assertThat(taskInfo.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
+        assertThat(taskInfo.getExtraInfoById(1)?.cornerRadius).isEqualTo(1f)
+        assertThat(taskInfo.getExtraInfoById(2)?.lastFocusedTime).isEqualTo(2000L)
+        assertThat(taskInfo.getExtraInfoById(2)?.cornerRadius).isEqualTo(2f)
     }
 
     @Test
     fun testTaskProperties_DeskTasks() {
         val task1 = createTaskInfo(id = 1)
         val task2 = createTaskInfo(id = 2)
+        val taskExtras = SparseArray<ExtraTaskInfo>()
+        taskExtras.put(1, ExtraTaskInfo(1000L, 1f))
+        taskExtras.put(2, ExtraTaskInfo(2000L, 2f))
 
         val taskInfo =
             GroupedTaskInfo.forDeskTasks(
@@ -283,6 +299,7 @@ class GroupedTaskInfoTest : ShellTestCase() {
                 DEFAULT_DISPLAY,
                 listOf(task1, task2),
                 setOf(),
+                taskExtras,
             )
 
         assertThat(taskInfo.deskId).isEqualTo(500)
@@ -291,6 +308,10 @@ class GroupedTaskInfoTest : ShellTestCase() {
         assertThat(taskInfo.containsTask(1)).isTrue()
         assertThat(taskInfo.containsTask(2)).isTrue()
         assertThat(taskInfo.taskInfoList).isEqualTo(listOf(task1, task2))
+        assertThat(taskInfo.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
+        assertThat(taskInfo.getExtraInfoById(1)?.cornerRadius).isEqualTo(1f)
+        assertThat(taskInfo.getExtraInfoById(2)?.lastFocusedTime).isEqualTo(2000L)
+        assertThat(taskInfo.getExtraInfoById(2)?.cornerRadius).isEqualTo(2f)
     }
 
     @Test
@@ -300,8 +321,14 @@ class GroupedTaskInfoTest : ShellTestCase() {
         val task3 = createTaskInfo(id = 3)
         val splitBounds = SplitBounds(Rect(), Rect(), 1, 2, SNAP_TO_2_50_50)
 
-        val splitTasks = GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds)
-        val fullscreenTasks = GroupedTaskInfo.forFullscreenTasks(task3)
+        val splitExtras = SparseArray<ExtraTaskInfo>()
+        splitExtras.put(1, ExtraTaskInfo(1000L, 1f))
+        splitExtras.put(2, ExtraTaskInfo(2000L, 2f))
+        val fullscreenExtras = SparseArray<ExtraTaskInfo>()
+        fullscreenExtras.put(3, ExtraTaskInfo(3000L, 3f))
+
+        val splitTasks = GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds, splitExtras)
+        val fullscreenTasks = GroupedTaskInfo.forFullscreenTasks(task3, fullscreenExtras)
         val mixedTasks = GroupedTaskInfo.forMixed(listOf(splitTasks, fullscreenTasks))
 
         assertThat(mixedTasks.getTaskById(1)).isEqualTo(task1)
@@ -311,6 +338,51 @@ class GroupedTaskInfoTest : ShellTestCase() {
         assertThat(mixedTasks.containsTask(2)).isTrue()
         assertThat(mixedTasks.containsTask(3)).isTrue()
         assertThat(mixedTasks.taskInfoList).isEqualTo(listOf(task1, task2, task3))
+        assertThat(mixedTasks.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
+        assertThat(mixedTasks.getExtraInfoById(2)?.lastFocusedTime).isEqualTo(2000L)
+        assertThat(mixedTasks.getExtraInfoById(3)?.lastFocusedTime).isEqualTo(3000L)
+        assertThat(mixedTasks.getExtraInfoById(1)?.cornerRadius).isEqualTo(1f)
+        assertThat(mixedTasks.getExtraInfoById(2)?.cornerRadius).isEqualTo(2f)
+        assertThat(mixedTasks.getExtraInfoById(3)?.cornerRadius).isEqualTo(3f)
+    }
+
+    @Test
+    fun testTaskProperties_taskExtras_mixedScenario() {
+        val task1 = createTaskInfo(id = 1)
+        val task2 = createTaskInfo(id = 2)
+        val task3 = createTaskInfo(id = 3)
+
+        // Desk task extra timings
+        val deskExtras = SparseArray<ExtraTaskInfo>()
+        deskExtras.put(1, ExtraTaskInfo(1000L, 1f))
+        deskExtras.put(2, ExtraTaskInfo(2000L, 2f))
+
+        val deskTask =
+            GroupedTaskInfo.forDeskTasks(
+                /* deskId = */ 1,
+                DEFAULT_DISPLAY,
+                listOf(task1, task2),
+                emptySet(),
+                deskExtras,
+            )
+
+        // Fullscreen task extra timings
+        val fullscreenExtras = SparseArray<ExtraTaskInfo>()
+        fullscreenExtras.put(3, ExtraTaskInfo(3000L, 3f))
+
+        val fullscreenTask = GroupedTaskInfo.forFullscreenTasks(task3, fullscreenExtras)
+
+        // Mixed task containing both desk and fullscreen tasks
+        val mixedTasks = GroupedTaskInfo.forMixed(listOf(deskTask, fullscreenTask))
+
+        // Verify getExtraInfoById delegates and returns correct unwrapped information
+        assertThat(mixedTasks.getExtraInfoById(1)?.lastFocusedTime).isEqualTo(1000L)
+        assertThat(mixedTasks.getExtraInfoById(1)?.cornerRadius).isEqualTo(1f)
+        assertThat(mixedTasks.getExtraInfoById(2)?.lastFocusedTime).isEqualTo(2000L)
+        assertThat(mixedTasks.getExtraInfoById(2)?.cornerRadius).isEqualTo(2f)
+        assertThat(mixedTasks.getExtraInfoById(3)?.lastFocusedTime).isEqualTo(3000L)
+        assertThat(mixedTasks.getExtraInfoById(3)?.cornerRadius).isEqualTo(3f)
+        assertThat(mixedTasks.getExtraInfoById(4)).isNull()
     }
 
     private fun createTaskInfo(id: Int) =
@@ -321,14 +393,14 @@ class GroupedTaskInfoTest : ShellTestCase() {
 
     private fun singleTaskGroupInfo(id: Int = 1): GroupedTaskInfo {
         val task = createTaskInfo(id)
-        return GroupedTaskInfo.forFullscreenTasks(task)
+        return GroupedTaskInfo.forFullscreenTasks(task, /* taskExtras= */ null)
     }
 
     private fun splitTasksGroupInfo(firstId: Int = 1, secondId: Int = 2): GroupedTaskInfo {
         val task1 = createTaskInfo(firstId)
         val task2 = createTaskInfo(secondId)
         val splitBounds = SplitBounds(Rect(), Rect(), 1, 2, SNAP_TO_2_50_50)
-        return GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds)
+        return GroupedTaskInfo.forSplitTasks(task1, task2, splitBounds, /* taskExtras= */ null)
     }
 
     private fun deskTasksGroupInfo(
@@ -341,6 +413,7 @@ class GroupedTaskInfoTest : ShellTestCase() {
             DEFAULT_DISPLAY,
             freeformTaskIds.map { createTaskInfo(it) }.toList(),
             minimizedTaskIds.toSet(),
+            /* taskExtras= */ null,
         )
     }
 

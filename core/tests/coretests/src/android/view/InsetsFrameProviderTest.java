@@ -17,10 +17,11 @@
 package android.view;
 
 
-import static android.internal.perfetto.protos.Windowlayoutparams.WindowLayoutParamsProto.PROVIDED_INSETS;
 import static android.server.wm.ProtoExtractors.extract;
 import static android.view.InsetsFrameProvider.SOURCE_ARBITRARY_RECTANGLE;
 import static android.view.WindowInsets.Type.statusBars;
+
+import static com.android.internal.tracing.winscope.protos.Windowlayoutparams.WindowLayoutParamsProto.PROVIDED_INSETS;
 
 import static org.junit.Assert.assertEquals;
 
@@ -32,15 +33,15 @@ import android.view.WindowManager.LayoutParams;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import com.android.internal.tracing.winscope.protos.lite.Rect.RectProto;
+import com.android.internal.tracing.winscope.protos.lite.Windowlayoutparams;
+
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.List;
-
-import perfetto.protos.Rect.RectProto;
-import perfetto.protos.Windowlayoutparams;
 
 /**
  * Tests for {@link InsetsFrameProvider}.
@@ -51,6 +52,7 @@ import perfetto.protos.Windowlayoutparams;
  * {@link com.android.server.wm.test.filters.FrameworksTestsFilter}.
  */
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(AndroidJUnit4.class)
 public class InsetsFrameProviderTest {

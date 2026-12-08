@@ -20,11 +20,17 @@ import static com.android.server.pm.shortcutmanagertest.ShortcutManagerTestUtils
 import static com.android.server.pm.shortcutmanagertest.ShortcutManagerTestUtils.set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 import android.content.ComponentName;
 import android.content.pm.ShortcutInfo;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
@@ -32,10 +38,13 @@ import androidx.test.runner.AndroidJUnit4;
 import com.android.frameworks.servicestests.R;
 import com.android.server.pm.ShortcutService.ConfigConstants;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
-import org.junit.runner.RunWith;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Tests related to shortcut rank auto-adjustment.
@@ -44,6 +53,9 @@ import org.junit.Test;
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private static final String CALLING_PACKAGE = CALLING_PACKAGE_1;
 
@@ -88,7 +100,8 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 genPackageAddIntent(CALLING_PACKAGE, USER_10));
     }
 
-    public void disabled_testSetDynamicShortcuts_noManifestShortcuts() {
+    @Test
+    public void testSetDynamicShortcuts_noManifestShortcuts() {
         mManager.setDynamicShortcuts(list(
                 shortcut("s1", A1)
         ));
@@ -179,12 +192,12 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 .haveRanksInOrder("ms1");
     }
 
-    public void disabled_Shortcuts_withManifestShortcuts() {
-        runTestWithManifestShortcuts(() ->
-                disabled_testSetDynamicShortcuts_noManifestShortcuts());
+    @Test
+    public void testSetDynamicShortcuts_withManifestShortcuts() {
+        runTestWithManifestShortcuts(() -> testSetDynamicShortcuts_noManifestShortcuts());
     }
 
-    public void disabled_testAddDynamicShortcuts_noManifestShortcuts() {
+    public void testAddDynamicShortcuts_noManifestShortcuts() {
         mManager.addDynamicShortcuts(list(
                 shortcut("s1", A1)
         ));
@@ -273,12 +286,12 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 .haveIds("s1", "s2", "s4", "s5", "s10");
     }
 
-    public void disabled_testAddDynamicShortcuts_withManifestShortcuts() {
-        runTestWithManifestShortcuts(() ->
-                disabled_testAddDynamicShortcuts_noManifestShortcuts());
+    @Test
+    public void testAddDynamicShortcuts_withManifestShortcuts() {
+        runTestWithManifestShortcuts(() -> testAddDynamicShortcuts_noManifestShortcuts());
     }
 
-    public void disabled_testUpdateShortcuts_noManifestShortcuts() {
+    public void testUpdateShortcuts_noManifestShortcuts() {
         mManager.addDynamicShortcuts(list(
                 shortcut("s5", A1, 0),
                 shortcut("s4", A1),
@@ -384,12 +397,13 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 .haveIds("s3", "s2");
     }
 
-    public void disabled_testUpdateShortcuts_withManifestShortcuts() {
-        runTestWithManifestShortcuts(() ->
-                disabled_testUpdateShortcuts_noManifestShortcuts());
+    @Test
+    public void testUpdateShortcuts_withManifestShortcuts() {
+        runTestWithManifestShortcuts(() -> testUpdateShortcuts_noManifestShortcuts());
     }
 
-    public void disabled_testDeleteDynamicShortcuts_noManifestShortcuts() {
+    @Test
+    public void testDeleteDynamicShortcuts_noManifestShortcuts() {
         mManager.addDynamicShortcuts(list(
                 shortcut("s5", A1, 0),
                 shortcut("s4", A1),
@@ -446,12 +460,13 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 .haveIds("s2", "s4");
     }
 
-    public void disabled_testDeleteDynamicShortcuts_withManifestShortcuts() {
-        runTestWithManifestShortcuts(() ->
-                disabled_testDeleteDynamicShortcuts_noManifestShortcuts());
+    @Test
+    public void testDeleteDynamicShortcuts_withManifestShortcuts() {
+        runTestWithManifestShortcuts(() -> testDeleteDynamicShortcuts_noManifestShortcuts());
     }
 
-    public void disabled_testDisableShortcuts_noManifestShortcuts() {
+    @Test
+    public void testDisableShortcuts_noManifestShortcuts() {
         mManager.addDynamicShortcuts(list(
                 shortcut("s5", A1, 0),
                 shortcut("s4", A1),
@@ -520,9 +535,9 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
                 .haveIds("s4", "x2");
     }
 
-    public void disabled_testDisableShortcuts_withManifestShortcuts() {
-        runTestWithManifestShortcuts(() ->
-                disabled_testDisableShortcuts_noManifestShortcuts());
+    @Test
+    public void testDisableShortcuts_withManifestShortcuts() {
+        runTestWithManifestShortcuts(() -> testDisableShortcuts_noManifestShortcuts());
     }
 
     @Test
@@ -551,5 +566,57 @@ public class ShortcutManagerTest3 extends BaseShortcutManagerTest {
         ));
 
         assertEquals(3, getCallerSharingShortcutCount());
+    }
+
+    @Test
+    @EnableFlags(android.content.pm.Flags.FLAG_APP_LOCK_SHORTCUT_REMOVAL)
+    public void testFindAll_appLockEnabled_notCached_isFilteredOut() {
+        mManager.addDynamicShortcuts(list(
+                shortcut("s1", A1)
+        ));
+
+        ShortcutPackage p = mService.getPackageShortcutForTest(CALLING_PACKAGE_1, USER_10);
+        List<ShortcutInfo> result = new ArrayList<>();
+        p.findAll(result, null, 0);
+        assertEquals(1, result.size());
+
+        // App-lock enabled
+        when(mMockPackageManagerInternal.isPackageAppLockEnabled(
+                eq(CALLING_PACKAGE_1), eq(USER_10))).thenReturn(true);
+
+        result.clear();
+        p.findAll(result, null, 0);
+        assertEquals(0, result.size());
+    }
+
+    @Test
+    @EnableFlags(android.content.pm.Flags.FLAG_APP_LOCK_SHORTCUT_REMOVAL)
+    public void testFindAll_appLockEnabled_isCached_clearsFlags() {
+        mManager.addDynamicShortcuts(list(
+                shortcut("s1", A1)
+        ));
+
+        ShortcutPackage p = mService.getPackageShortcutForTest(CALLING_PACKAGE_1, USER_10);
+
+        // Make it cached
+        ShortcutInfo si = p.findShortcutById("s1");
+        assertNotNull(si);
+        si.addFlags(ShortcutInfo.FLAG_CACHED_NOTIFICATIONS);
+        assertTrue(si.isDynamic());
+
+        // App-lock enabled
+        when(mMockPackageManagerInternal.isPackageAppLockEnabled(
+                eq(CALLING_PACKAGE_1), eq(USER_10))).thenReturn(true);
+
+        List<ShortcutInfo> result = new ArrayList<>();
+        p.findAll(result, null, 0);
+
+        assertEquals(1, result.size());
+        ShortcutInfo filtered = result.get(0);
+
+        assertTrue(filtered.isCached());
+        assertFalse(filtered.isDynamic());
+        assertFalse(filtered.isPinned());
+        assertFalse(filtered.isDeclaredInManifest());
     }
 }

@@ -3,10 +3,10 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
-    name: "accessibility_menu_inputs_for_hiding"
+    name: "accessibility_key_launch_suw_assistive_options_in_oobe"
     namespace: "accessibility"
-    bug: "470300647"
-    description: "allows escape key and Back system action to close A11y menu."
+    description: "Makes accessibility top row key shortcut open the Setup Wizard assistive options activity during OOBE."
+    bug: "510437318"
     metadata {
       purpose: PURPOSE_BUGFIX
     }
@@ -17,16 +17,6 @@ flag {
     namespace: "accessibility"
     description: "Adds an accessibility button on the bouncer screen for desktop for accessing accessibility services."
     bug: "446014706"
-}
-
-flag {
-    name: "edt_not_allowed_on_status_bar"
-    namespace: "accessibility"
-    description: "Prevents EDT from applying to the status bar and incorrectly inverting icons"
-    bug: "482405546"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -54,10 +44,30 @@ flag {
 }
 
 flag {
-    name: "floating_menu_magnification_status"
+    name: "floating_menu_layout_update"
     namespace: "accessibility"
-    description: "Exposes magnification activated status to floating menu magnification targets"
-    bug: "449812613"
+    description: "floating menu updates its position in response to layout updates"
+    bug: "466252014"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "floating_menu_magnification_status_fix"
+    namespace: "accessibility"
+    description: "Fixes magnification status update timing issue when toggled via FAB."
+    bug: "518552366"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "floating_menu_magnification_status_leak_fix"
+    namespace: "accessibility"
+    description: "Symmetrically manages the magnification listener and status checks to fix a memory leak and state timing issue in the floating menu."
+    bug: "515624061"
     metadata {
       purpose: PURPOSE_BUGFIX
     }
@@ -78,27 +88,20 @@ flag {
 }
 
 flag {
-    name: "floating_menu_uniform_padding"
+    name: "hearing_device_control_notification"
     namespace: "accessibility"
-    description: "Normalizes padding across all FAB buttons to ensure a minimum touch target size"
-    bug: "474236415"
+    description: "Display a notification to show the control of a hearing device when it's connected"
+    bug: "514534852"
+}
+
+flag {
+    name: "magnification_fullscreen_border_fix_corners"
+    namespace: "accessibility"
+    description: "Fixes the thin corners observed in Magnification's fullscreen orange border"
+    bug: "503119660"
     metadata {
       purpose: PURPOSE_BUGFIX
     }
-}
-
-flag {
-    name: "hearing_device_status_notification"
-    namespace: "accessibility"
-    description: "Display a notification to show the status of a hearing device when it's connected"
-    bug: "467224908"
-}
-
-flag {
-    name: "launch_accessibility_quick_access_dialog_permission"
-    namespace: "accessibility"
-    description: "Adds a permission to allow applications to launch the accessibility quick access dialog."
-    bug: "446014706"
 }
 
 flag {
@@ -118,10 +121,5 @@ flag {
     bug: "288056772"
 }
 
-flag {
-    name: "status_bar_region_sampling"
-    namespace: "accessibility"
-    description: "Uses region sampling in the Status Bar to avoid contrast bugs in the status bar when expanded dark theme is enabled"
-    bug: "379760792"
-}
+
 # go/keep-sorted end

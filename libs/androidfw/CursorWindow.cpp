@@ -32,9 +32,6 @@ namespace android {
  */
 static constexpr const size_t kInlineSize = 16384;
 
-static constexpr const size_t kSlotShift = 4;
-static constexpr const size_t kSlotSizeBytes = 1 << kSlotShift;
-
 CursorWindow::CursorWindow() {
 }
 
@@ -265,20 +262,6 @@ void CursorWindow::updateSlotsData() {
     mSlotsEnd = static_cast<uint8_t*>(mData) + mSlotsOffset;
 }
 
-void* CursorWindow::offsetToPtr(uint32_t offset, uint32_t bufferSize = 0) {
-    if (offset > mSize) {
-        LOG(ERROR) << "Offset " << offset
-                << " out of bounds, max value " << mSize;
-        return nullptr;
-    }
-    if (offset + bufferSize > mSize) {
-        LOG(ERROR) << "End offset " << (offset + bufferSize)
-                << " out of bounds, max value " << mSize;
-        return nullptr;
-    }
-    return static_cast<uint8_t*>(mData) + offset;
-}
-
 uint32_t CursorWindow::offsetFromPtr(void* ptr) {
     return static_cast<uint8_t*>(ptr) - static_cast<uint8_t*>(mData);
 }
@@ -349,18 +332,17 @@ status_t CursorWindow::alloc(size_t size, uint32_t* outOffset) {
     return OK;
 }
 
-CursorWindow::FieldSlot* CursorWindow::getFieldSlot(uint32_t row, uint32_t column) {
-    // This is carefully tuned to use as few cycles as
-    // possible, since this is an extremely hot code path;
-    // see CursorWindow_bench.cpp for more details
-    void *result = static_cast<uint8_t*>(mSlotsStart)
-            - (((row * mNumColumns) + column) << kSlotShift);
-    if (result < mSlotsEnd || result > mSlotsStart || column >= mNumColumns) {
-        LOG(ERROR) << "Failed to read row " << row << ", column " << column
-                << " from a window with " << mNumRows << " rows, " << mNumColumns << " columns";
-        return nullptr;
+void CursorWindow::logFieldSlotError(uint32_t row, uint32_t column) {
+    LOG(ERROR) << "Failed to read row " << row << ", column " << column << " from a window with "
+               << mNumRows << " rows, " << mNumColumns << " columns";
+}
+
+void CursorWindow::logOffsetToPtrError(uint32_t offset, uint32_t bufferSize) {
+    if (offset > mSize) {
+        LOG(ERROR) << "Offset " << offset << " out of bounds, max value " << mSize;
     } else {
-        return static_cast<FieldSlot*>(result);
+        LOG(ERROR) << "End offset " << (static_cast<uint64_t>(offset) + bufferSize)
+                   << " out of bounds, max value " << mSize;
     }
 }
 

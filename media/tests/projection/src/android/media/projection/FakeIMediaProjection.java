@@ -17,12 +17,15 @@
 package android.media.projection;
 
 import static android.Manifest.permission.MANAGE_MEDIA_PROJECTION;
+import static android.Manifest.permission.REMOTE_DISPLAY_PROVIDER;
 
 import android.annotation.EnforcePermission;
 import android.app.ActivityOptions.LaunchCookie;
+import android.os.IBinder;
 import android.os.PermissionEnforcer;
 import android.os.RemoteException;
 import android.view.Display;
+import android.view.IWindowId;
 
 /**
  * The connection between MediaProjection and system server is represented by IMediaProjection;
@@ -115,7 +118,10 @@ public final class FakeIMediaProjection extends IMediaProjection.Stub {
     }
 
     @Override
-    @EnforcePermission(MANAGE_MEDIA_PROJECTION)
+    @EnforcePermission(anyOf = {
+            MANAGE_MEDIA_PROJECTION,
+            REMOTE_DISPLAY_PROVIDER,
+    })
     public void setRecordingOverlay(boolean isRecordingOverlay) throws RemoteException {
         setRecordingOverlay_enforcePermission();
         mRecordingOverlay = isRecordingOverlay;

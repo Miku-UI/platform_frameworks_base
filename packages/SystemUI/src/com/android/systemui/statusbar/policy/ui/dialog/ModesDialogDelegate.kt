@@ -30,8 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 import com.android.compose.PlatformButton
 import com.android.compose.PlatformOutlinedButton
 import com.android.compose.dialog.AlertDialogContent
@@ -50,7 +48,6 @@ import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.tiles.dialog.QSEnableDndDialogMetricsLogger
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
-import com.android.systemui.statusbar.phone.ComponentSystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.create
@@ -79,9 +76,10 @@ constructor(
     @Main private val mainCoroutineContext: CoroutineContext,
     @Background private val bgContext: CoroutineContext,
     private val shadeDisplayContextRepository: ShadeDialogContextInteractor,
+    private val dismissReceiverFactory: SystemUIDialog.DismissReceiver.Factory,
 ) : SystemUIDialog.Delegate {
     // NOTE: This should only be accessed/written from the main thread.
-    @VisibleForTesting var currentDialog: ComponentSystemUIDialog? = null
+    @VisibleForTesting var currentDialog: SystemUIDialog? = null
     private val dndDurationDialogLogger by lazy { QSEnableDndDialogMetricsLogger(context) }
 
     override fun createDialog(): SystemUIDialog {
@@ -92,21 +90,18 @@ constructor(
         }
 
         currentDialog =
-            sysuiDialogFactory.create(context = shadeDisplayContextRepository.context) {
+            sysuiDialogFactory.create(
+                context = shadeDisplayContextRepository.context,
+                dialogDelegate = this,
+            ) {
                 ModesDialogContent(it)
             }
-        currentDialog
-            ?.lifecycle
-            ?.addObserver(
-                object : DefaultLifecycleObserver {
-                    override fun onStop(owner: LifecycleOwner) {
-                        Assert.isMainThread()
-                        currentDialog = null
-                    }
-                }
-            )
 
         return currentDialog!!
+    }
+
+    override fun onStop(dialog: SystemUIDialog?) {
+        currentDialog = null
     }
 
     @Composable
@@ -210,8 +205,9 @@ constructor(
             )
         }
 
-        val animationController =
-            currentDialog?.let { dialogTransitionAnimator.createActivityTransitionController(it) }
+        val animationController = currentDialog?.let {
+            dialogTransitionAnimator.createActivityTransitionController(it)
+        }
         if (animationController == null) {
             currentDialog?.dismiss()
         }
@@ -234,7 +230,7 @@ constructor(
                 .createDialog()
         SystemUIDialog.applyFlags(dialog)
         SystemUIDialog.setShowForAllUsers(dialog, true)
-        SystemUIDialog.registerDismissListener(dialog)
+        SystemUIDialog.registerDismissListener(dialog, dismissReceiverFactory)
         SystemUIDialog.setDialogSize(dialog)
         return dialog
     }

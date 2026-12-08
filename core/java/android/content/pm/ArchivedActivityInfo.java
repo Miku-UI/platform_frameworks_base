@@ -17,6 +17,7 @@
 package android.content.pm;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.ComponentName;
@@ -82,16 +83,16 @@ public final class ArchivedActivityInfo {
 
     /**
      * Convert a generic drawable into a bitmap.
-     * @hide
      */
+    @Hide
     public static Bitmap drawableToBitmap(Drawable drawable) {
         return drawableToBitmap(drawable, /* iconSize= */ 0);
     }
 
     /**
      * Same as above, but scale the resulting image to fit iconSize.
-     * @hide
      */
+    @Hide
     public static Bitmap drawableToBitmap(Drawable drawable, int iconSize) {
         Bitmap bitmap;
         if (drawable instanceof BitmapDrawable) {
@@ -129,8 +130,8 @@ public final class ArchivedActivityInfo {
 
     /**
      * Compress bitmap to PNG format.
-     * @hide
      */
+    @Hide
     public static byte[] bytesFromBitmap(Bitmap bitmap) {
         if (bitmap == null) {
             return null;
@@ -207,8 +208,7 @@ public final class ArchivedActivityInfo {
     @DataClass.Generated.Member
     public @NonNull ArchivedActivityInfo setLabel(@NonNull CharSequence value) {
         mLabel = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mLabel);
+        Objects.requireNonNull(mLabel);
         return this;
     }
 
@@ -218,8 +218,7 @@ public final class ArchivedActivityInfo {
     @DataClass.Generated.Member
     public @NonNull ArchivedActivityInfo setComponentName(@NonNull ComponentName value) {
         mComponentName = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mComponentName);
+        Objects.requireNonNull(mComponentName);
         return this;
     }
 
@@ -243,7 +242,7 @@ public final class ArchivedActivityInfo {
     }
 
     @DataClass.Generated(
-            time = 1708042076897L,
+            time = 1783571503012L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/content/pm/ArchivedActivityInfo.java",
             inputSignatures = "private static final  java.lang.String TAG\nprivate @android.annotation.NonNull java.lang.CharSequence mLabel\nprivate @android.annotation.NonNull android.content.ComponentName mComponentName\nprivate @android.annotation.Nullable android.graphics.drawable.Drawable mIcon\nprivate @android.annotation.Nullable android.graphics.drawable.Drawable mMonochromeIcon\n @android.annotation.NonNull android.content.pm.ArchivedActivityParcel getParcel()\npublic static  android.graphics.Bitmap drawableToBitmap(android.graphics.drawable.Drawable)\npublic static  android.graphics.Bitmap drawableToBitmap(android.graphics.drawable.Drawable,int)\npublic static  byte[] bytesFromBitmap(android.graphics.Bitmap)\nprivate static  android.graphics.drawable.Drawable drawableFromCompressedBitmap(byte[])\nclass ArchivedActivityInfo extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genBuilder=false, genConstructor=false, genSetters=true)")

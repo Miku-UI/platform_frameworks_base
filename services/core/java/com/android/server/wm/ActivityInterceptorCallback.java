@@ -16,6 +16,7 @@
 
 package com.android.server.wm;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -33,7 +34,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Callback to intercept activity starts and possibly block/redirect them. The callback methods will
  * be called with the WindowManagerGlobalLock held.
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public interface ActivityInterceptorCallback {
@@ -60,7 +60,7 @@ public interface ActivityInterceptorCallback {
      *
      * <p>The intent included in the ActivityInterceptorInfo may have changed from the one sent in
      * {@link #onInterceptActivityLaunch(ActivityInterceptorInfo)}, due to the changes might applied
-     * during internception.
+     * during interception.
      *
      * <p>There is no callback in case that the {@link android.app.Activity} is failed to launch,
      * and this is not necessary to be added for the known use-cases.
@@ -77,8 +77,8 @@ public interface ActivityInterceptorCallback {
     /**
      * The unique id of each interceptor registered by a system service which determines the order
      * it will execute in.
-     * @hide
      */
+    @Hide
     @IntDef(suffix = { "_ORDERED_ID" }, value = {
             // Order Ids for system services
             SYSTEM_FIRST_ORDERED_ID,
@@ -86,6 +86,7 @@ public interface ActivityInterceptorCallback {
             VIRTUAL_DEVICE_SERVICE_ORDERED_ID,
             DREAM_MANAGER_ORDERED_ID,
             PRODUCT_ORDERED_ID,
+            DATA_LEAK_PREVENTION_ORDERED_ID,
             SYSTEM_LAST_ORDERED_ID, // Update this when adding new ids
             // Order Ids for mainline module services
             MAINLINE_FIRST_ORDERED_ID,
@@ -97,48 +98,55 @@ public interface ActivityInterceptorCallback {
 
     /**
      * The first id, used by the framework to determine the valid range of ids.
-     * @hide
      */
+    @Hide
     int SYSTEM_FIRST_ORDERED_ID = 0;
 
     /**
      * The identifier for {@link com.android.server.policy.PermissionPolicyService} interceptor
-     * @hide
      */
+    @Hide
     int PERMISSION_POLICY_ORDERED_ID = 1;
 
     /**
      * The identifier for {@link com.android.server.companion.virtual.VirtualDeviceManagerService}
      * interceptor.
-     * @hide
      */
+    @Hide
     int VIRTUAL_DEVICE_SERVICE_ORDERED_ID = 3;
 
     /**
      * The identifier for {@link com.android.server.dreams.DreamManagerService} interceptor.
-     * @hide
      */
+    @Hide
     int DREAM_MANAGER_ORDERED_ID = 4;
 
     /**
      * The identifier for an interceptor which is specific to the type of android product like
      * automotive, wear, TV etc.
-     * @hide
      */
+    @Hide
     int PRODUCT_ORDERED_ID = 5;
+
+    /**
+     * The identifier for {@link com.android.server.dataleakprevention.DataLeakPreventionService}
+     * interceptor.
+     */
+    @Hide
+    int DATA_LEAK_PREVENTION_ORDERED_ID = 6;
 
     /**
      * The final id, used by the framework to determine the valid range of ids. Update this when
      * adding new ids.
-     * @hide
      */
-    int SYSTEM_LAST_ORDERED_ID = PRODUCT_ORDERED_ID;
+    @Hide
+    int SYSTEM_LAST_ORDERED_ID = DATA_LEAK_PREVENTION_ORDERED_ID;
 
     /**
      * The first mainline module id, used by the framework to determine the valid range of ids
      * could be used by mainline modules.
-     * @hide
      */
+    @Hide
     int MAINLINE_FIRST_ORDERED_ID = 1000;
 
     /**
@@ -150,15 +158,15 @@ public interface ActivityInterceptorCallback {
     /**
      * The final mainline module id, used by the framework to determine the valid range of ids
      * could be used by mainline modules. Update this when adding new ids for mainline modules.
-     * @hide
      */
+    @Hide
     int MAINLINE_LAST_ORDERED_ID = MAINLINE_SDK_SANDBOX_ORDER_ID;
 
     /**
      * Returns {@code true} if the id is in the range of valid system services including mainline
      * module services.
-     * @hide
      */
+    @Hide
     static boolean isValidOrderId(int id) {
         return isValidMainlineOrderId(id)
                 || (id >= SYSTEM_FIRST_ORDERED_ID && id <= SYSTEM_LAST_ORDERED_ID);
@@ -166,15 +174,14 @@ public interface ActivityInterceptorCallback {
 
     /**
      * Returns {@code true} if the id is in the range of valid mainline module services.
-     * @hide
      */
+    @Hide
     static boolean isValidMainlineOrderId(int id) {
         return id >= MAINLINE_FIRST_ORDERED_ID && id <= MAINLINE_LAST_ORDERED_ID;
     }
 
     /**
      * Data class for storing the various arguments needed for activity interception.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     final class ActivityInterceptorInfo {
@@ -200,9 +207,7 @@ public interface ActivityInterceptorCallback {
         @Nullable
         private final Runnable mClearOptionsAnimation;
 
-        /**
-         * @hide
-         */
+        @Hide
         public ActivityInterceptorInfo(Builder builder) {
             this.mCallingUid = builder.mCallingUid;
             this.mCallingPid = builder.mCallingPid;
@@ -327,8 +332,8 @@ public interface ActivityInterceptorCallback {
             /**
              * Sets the value for the source displayId.
              * @param sourceDisplayId the source displayId.
-             * @hide
              */
+            @Hide
             @NonNull
             public Builder setSourceDisplayId(int sourceDisplayId) {
                 mSourceDisplayId = sourceDisplayId;
@@ -417,8 +422,8 @@ public interface ActivityInterceptorCallback {
         /**
          * Returns the displayId on which the activity is being launched from, or
          * {@link Display#INVALID_DISPLAY} if the source display is not known.
-         * @hide
          */
+        @Hide
         public int getSourceDisplayId() {
             return mSourceDisplayId;
         }
@@ -426,7 +431,6 @@ public interface ActivityInterceptorCallback {
 
     /**
      * Data class for storing the intercept result.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     final class ActivityInterceptResult {
@@ -441,8 +445,8 @@ public interface ActivityInterceptorCallback {
         /**
          * This constructor should only be used if both {@link ActivityInfo} and {@link ResolveInfo}
          * did not get resolved while interception.
-         * @hide
          */
+        @Hide
         public ActivityInterceptResult(@NonNull Intent intent,
                 @NonNull ActivityOptions activityOptions) {
             this(intent, activityOptions, false /* activityResolved */);

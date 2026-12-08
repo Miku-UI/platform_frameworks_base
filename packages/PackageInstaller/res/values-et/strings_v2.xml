@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Vaja on luba"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Installimine blokeeriti"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Kas lubada allikal &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; rakendusi installida?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Rakenduse ettevalmistamine…"</string>
     <string name="title_install" msgid="6806728682404990326">"Kas installida see rakendus?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Installimine…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> on keelatud"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"Rakendust <xliff:g id="INSTALLER_NAME">%1$s</xliff:g> pole installitud"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Midagi läks valesti"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Kas installida see rakenduste pood?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Kas värskendada seda rakenduste poodi?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"See rakenduste pood on Androidis registreeritud."</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Kõnealuse poe installimine võimaldab sellel teie seadmes rakendusi installida ja hallata."</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"See pood saab teie seadmes rakendusi installida ja hallata"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Kõiki rakenduse arvustusi, allalaadimisi ja värskendusi haldab arendaja <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>."</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Kõiki rakenduse arvustusi, allalaadimisi ja värskendusi haldab arendaja."</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Vaadake poe tingimusi, eeskirju ja tuge"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Lisateave"</annotation>" registreeritud rakenduste poodide kohta"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Pood on installitud"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Poodi on värskendatud."</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Poodi pole installitud"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Poodi ei värskendatud"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"See rakendus saab tavaliselt värskendusi allikast &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Muust allikast värskendamisel võite edaspidi saada tahvelarvutis värskendusi mis tahes allikast. Rakenduse funktsioonid võivad muutuda."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"See rakendus saab tavaliselt värskendusi allikast &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Muust allikast värskendamisel võite edaspidi saada teleris värskendusi mis tahes allikast. Rakenduse funktsioonid võivad muutuda."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"See rakendus saab tavaliselt värskendusi allikast &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Muust allikast värskendamisel võite edaspidi saada telefonis värskendusi mis tahes allikast. Rakenduse funktsioonid võivad muutuda."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Teie turvalisuse huvides ei ole teleril praegu lubatud installida sellest allikast tundmatuid rakendusi. Saate seda seadetes muuta."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Teie turvalisuse huvides ei ole kellal praegu lubatud installida sellest allikast tundmatuid rakendusi. Saate seda seadetes muuta."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Teie turvalisuse huvides ei ole telefonil praegu lubatud installida sellest allikast tundmatuid rakendusi. Saate seda seadetes muuta."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Teie seade pole praegu seadistatud sellest allikast rakendusi installima. Sellest allikast rakenduste installimise lubamine võib teie seadme ja andmed ohtu seada. Seda luba saate hallata siin: <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Teie teler pole praegu seadistatud sellest allikast rakendusi installima. Sellest allikast rakenduste installimise lubamine võib teie seadme ja andmed ohtu seada. Seda luba saate hallata siin: <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Teie kell pole praegu seadistatud sellest allikast rakendusi installima. Sellest allikast rakenduste installimise lubamine võib teie seadme ja andmed ohtu seada. Seda luba saate hallata siin: <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Teie tahvelarvuti pole praegu seadistatud sellest allikast rakenduste installimiseks. Sellest allikast rakenduste installimise lubamine võib teie seadme ja andmed ohtu seada. Seda luba saate hallata siin: <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Teie telefon ja isiklikud andmed on tundmatute rakenduste rünnakute suhtes haavatavamad. Selle rakenduse installimisel nõustute, et vastutate telefoni kahjude ja andmekao eest, mis võivad tuleneda selliste rakenduste kasutamisest."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Teie tahvelarvuti ja isiklikud andmed on tundmatute rakenduste rünnakute suhtes haavatavamad. Selle rakenduse installimisel nõustute, et vastutate tahvelarvuti kahjude ja andmekao eest, mis võivad tuleneda selliste rakenduste kasutamisest."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Teie teler ja isiklikud andmed on tundmatute rakenduste rünnakute suhtes haavatavamad. Selle rakenduse installimisel nõustute, et vastutate teleri kahjude ja andmekao eest, mis võivad tuleneda selliste rakenduste kasutamisest."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Taasta"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Desinstalli värskendused"</string>
     <string name="button_settings" msgid="3837571366246132287">"Seaded"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"seaded"</string>
     <string name="button_retry" msgid="6736082260813816198">"Proovi uuesti"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Luba alati"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Ainult see kord"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Ära luba"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Üksuse <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g> kloon"</string>
 </resources>

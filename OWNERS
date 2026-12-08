@@ -14,7 +14,6 @@ lorenzo@google.com #{LAST_RESORT_SUGGESTION}
 michaelwr@google.com #{LAST_RESORT_SUGGESTION}
 nandana@google.com #{LAST_RESORT_SUGGESTION}
 narayan@google.com #{LAST_RESORT_SUGGESTION}
-ogunwale@google.com #{LAST_RESORT_SUGGESTION}
 omakoto@google.com #{LAST_RESORT_SUGGESTION}
 roosa@google.com #{LAST_RESORT_SUGGESTION}
 yamasani@google.com #{LAST_RESORT_SUGGESTION}
@@ -27,10 +26,16 @@ per-file */api/*current.txt = *
 # Test mapping changes can be made by anyone
 per-file */TEST_MAPPING = *
 
+# Anyone can add new aconfig declaration files.
+per-file AconfigFlags.bp = *
+
 # Support bulk translation updates
 per-file */res*/values*/*.xml = byi@google.com, delphij@google.com
 
-per-file AconfigFlags.bp=file:platform/build/release:main:/OWNERS
+# Give tools/lint owners ownership of all lint baseline files
+per-file lint-baseline.xml = file:platform/tools/lint_checks:main:/OWNERS
+per-file **/lint-baseline.xml = file:platform/tools/lint_checks:main:/OWNERS
+
 per-file **.bp,**.mk=file:platform/build/soong:main:/OWNERS_lastresort
 per-file TestProtoLibraries.bp = file:platform/platform_testing:/libraries/health/OWNERS
 per-file TestProtoLibraries.bp = file:platform/tools/tradefederation:/OWNERS
@@ -57,6 +62,16 @@ per-file SDK_OWNERS = file:/SDK_OWNERS
 per-file PREUPLOAD_OWNERS = file:/PREUPLOAD_OWNERS
 per-file THERMAL_OWNERS = file:/THERMAL_OWNERS
 per-file PERFETTO_OWNERS = file:/PERFETTO_OWNERS
+per-file CONTENT_RESTRICTION_OWNERS = file:/CONTENT_RESTRICTION_OWNERS
 per-file CONTENT_SAFETY_OWNERS = file:/CONTENT_SAFETY_OWNERS
 per-file SECURITY_STATE_OWNERS = file:/SECURITY_STATE_OWNERS
 per-file MEMORY_OWNERS = file:/MEMORY_OWNERS
+per-file HAPTICS_OWNERS = file:/HAPTICS_OWNERS
+per-file SUPERVISION_OWNERS = file:/SUPERVISION_OWNERS
+per-file DATA_LEAK_PREVENTION_OWNERS = file:/DATA_LEAK_PREVENTION_OWNERS
+per-file CROSS_DEVICE_AUTHENTICATION_OWNERS = file:/CROSS_DEVICE_AUTHENTICATION_OWNERS
+per-file LT_APP_COMPAT_OWNERS = file:/LT_APP_COMPAT_OWNERS
+per-file BPF_TELEMETRY_OWNERS = file:/BPF_TELEMETRY_OWNERS
+
+# Mainline Modularization team ownership of root METADATA
+per-file METADATA = file:platform/packages/modules/common:main:/OWNERS

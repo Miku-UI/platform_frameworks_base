@@ -17,7 +17,9 @@
 package android.provider;
 
 import android.Manifest;
+import android.annotation.BroadcastBehavior;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -39,14 +41,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.ContentObserver;
 import android.database.Cursor;
-import android.database.sqlite.SqliteWrapper;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteQueryBuilder;
+import android.database.sqlite.SqliteWrapper;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Process;
-import android.os.UserHandle;
 import android.telephony.CarrierConfigManager;
 import android.telephony.Rlog;
 import android.telephony.ServiceState;
@@ -64,8 +64,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -135,8 +135,8 @@ public final class Telephony {
 
     /**
      * Not instantiable.
-     * @hide
      */
+    @Hide
     private Telephony() {
     }
 
@@ -145,7 +145,6 @@ public final class Telephony {
      * be marked as restricted by the message creator if it's granted the
      * {@link AppOpsManager#OP_WRITE_RESTRICTED_MESSAGES} app op. A restricted message can be
      * accessed only by an app with a {@link AppOpsManager#OP_READ_RESTRICTED_MESSAGES} app op.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
@@ -153,8 +152,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private ReadRestriction() {}
 
         /**
@@ -162,7 +161,6 @@ public final class Telephony {
          * as restricted by the message creator if it's granted the
          * {@link AppOpsManager#OP_WRITE_RESTRICTED_MESSAGES} app op.
          * <P>Type: INTEGER</P>
-         * @hide
          */
         @TestApi
         @FlaggedApi(Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
@@ -170,34 +168,33 @@ public final class Telephony {
 
         /**
          * Mask for the message read restriction information.
-         * @hide
          */
+        @Hide
         public static final int READ_RESTRICTION_MASK = 0xFF0000;
 
         /**
          * Bit shift for the read restriction information.
-         * @hide
          */
+        @Hide
         public static final int READ_RESTRICTION_SHIFT = 16;
 
         /**
          * Bit values for the read restriction column that can be set within the
          * {@link #READ_RESTRICTION_MASK} in the {@link #READ_RESTRICTION_COLUMN_NAME}.
-         * @hide
          */
         @TestApi
         @FlaggedApi(Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
         public static final class ReadRestrictionValues {
+
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private ReadRestrictionValues() {}
 
             /**
              * The message is restricted and can be accessed only by apps with a read restricted
              * messages app op.
-             * @hide
              */
             @TestApi
             @FlaggedApi(Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
@@ -208,9 +205,8 @@ public final class Telephony {
          * Verifies that the client has permission to write restricted messages and appends the
          * {@code ReadRestriction#READ_RESTRICTION_COLUMN_NAME} value into the {@code values}, so
          * that it can be persisted in either sms or pdu table.
-         *
-         * @hide
          */
+        @Hide
         public static void setReadRestrictionValueOnInsert(
                 @NonNull Context context,
                 @NonNull ContentValues values,
@@ -244,9 +240,8 @@ public final class Telephony {
          * {@code ReadRestriction#READ_RESTRICTION_COLUMN_NAME} value into the {@code values}, so
          * that it can be persisted in either sms or pdu table. A message can be only be updated to
          * an unrestricted state.
-         *
-         * @hide
          */
+        @Hide
         public static void setReadRestrictionValueOnUpdate(ContentValues values,
                 boolean canWriteRestrictedMessages) {
             if (!Flags.secureAccessToRestrictedRcsMessages()) {
@@ -287,8 +282,8 @@ public final class Telephony {
          * "sms_baseline".
          * @param canReadRestrictedMessages Whether the caller can read restricted messages. If
          * false, the restricted messages will be filtered out.
-         * @hide
          */
+        @Hide
         public static void appendRestrictedToQuery(@NonNull SQLiteQueryBuilder qb,
                 @Nullable String restrictedViewName, boolean canReadRestrictedMessages) {
             if (Flags.secureAccessToRestrictedRcsMessages() && !canReadRestrictedMessages) {
@@ -315,8 +310,8 @@ public final class Telephony {
          * "pdu_baseline" and "sms_baseline".
          * @param canReadRestrictedMessages Whether the caller can read restricted messages. If
          * false, the restricted messages will be filtered out.
-         * @hide
          */
+        @Hide
         public static void appendRestrictedToQuery(@NonNull SQLiteQueryBuilder qb,
                 @NonNull String joinAssignmentClause,
                 @NonNull String restrictedViewName,
@@ -344,8 +339,8 @@ public final class Telephony {
          * "threads", "canonical_addresses".
          * @param canReadRestrictedMessages Whether the caller can read restricted messages. If
          * false, the restricted messages will be filtered out.
-         * @hide
          */
+        @Hide
         public static void appendReadRestrictionToQuery(@NonNull SQLiteQueryBuilder qb,
                 @Nullable String tableName, boolean canReadRestrictedMessages) {
             if (Flags.secureAccessToRestrictedRcsMessages() && !canReadRestrictedMessages) {
@@ -366,8 +361,8 @@ public final class Telephony {
          *
          * @param contentResolver The content resolver to use for the update operation.
          * @param messageUri The URI of the message to unrestrict.
-         * @hide
          */
+        @Hide
         public static void unrestrictMessage(ContentResolver contentResolver, Uri messageUri) {
             if (Flags.secureAccessToRestrictedRcsMessages()) {
                 if (messageUri == null) {
@@ -396,8 +391,8 @@ public final class Telephony {
          * @param whereClause The where clause to use for the update.
          * @param whereArgs The where arguments to use for the update.
          * @return The number of rows updated.
-         * @hide
          */
+        @Hide
         public static int performReadRestrictionDatabaseUpdate(SQLiteDatabase db,
             String table,
             ContentValues values,
@@ -435,7 +430,6 @@ public final class Telephony {
          * "pdu_restricted".
          *
          * <p>Type: BOOLEAN</p>
-         * @hide
          */
         @SystemApi
         @FlaggedApi(Flags.FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
@@ -577,8 +571,8 @@ public final class Telephony {
 
         /**
          * The MTU size of the mobile interface to which the APN connected
-         * @hide
          */
+        @Hide
         public static final String MTU = "mtu";
 
         /**
@@ -598,20 +592,20 @@ public final class Telephony {
 
         /**
          * A helper constant bit shift for the OTP subtype information.
-         * @hide
          */
+        @Hide
         public static final int OTP_SUBTYPE_SHIFT = 8;
 
         /**
          * Mask for OTP type information.
-         * @hide
          */
+        @Hide
         public static final int OTP_TYPE_MASK = 0xFF;
 
         /**
          * Mask for OTP subtype information.
-         * @hide
          */
+        @Hide
         public static final int OTP_SUBTYPE_MASK = 0xFF00;
 
         /**
@@ -635,7 +629,6 @@ public final class Telephony {
          * Note that if all the subtype field is unset, then it is regarded as a Generic OTP.
          *
          * <P>Type: INTEGER</P>
-         * @hide
          */
         @FlaggedApi(com.android.internal.telephony.flags.Flags.FLAG_REDACT_OTP_SMS_API)
         @TestApi
@@ -643,7 +636,6 @@ public final class Telephony {
 
         /**
          * The message does not contain an OTP
-         * @hide
          */
         @FlaggedApi(com.android.internal.telephony.flags.Flags.FLAG_REDACT_OTP_SMS_API)
         @TestApi
@@ -651,7 +643,6 @@ public final class Telephony {
 
         /**
          * The message does contain an OTP
-         * @hide
          */
         @FlaggedApi(com.android.internal.telephony.flags.Flags.FLAG_REDACT_OTP_SMS_API)
         @TestApi
@@ -659,7 +650,6 @@ public final class Telephony {
 
         /**
          * The message is pending classification for an OTP
-         * @hide
          */
         @FlaggedApi(com.android.internal.telephony.flags.Flags.FLAG_REDACT_OTP_SMS_API)
         @TestApi
@@ -667,13 +657,12 @@ public final class Telephony {
 
         /**
          * The message does not have any OTP subtype (e.g. a generic OTP).
-         * @hide
          */
+        @Hide
         public static final int OTP_SUBTYPE_NONE = 0 << OTP_SUBTYPE_SHIFT;
 
         /**
          * The message is an SMS Retriever OTP.
-         * @hide
          */
         @FlaggedApi(android.view.flags.Flags.FLAG_REDACT_OTP_APP_COMPAT_API)
         @TestApi
@@ -681,7 +670,6 @@ public final class Telephony {
 
         /**
          * The message is WebOTP.
-         * @hide
          */
         @FlaggedApi(android.view.flags.Flags.FLAG_REDACT_OTP_APP_COMPAT_API)
         @TestApi
@@ -693,8 +681,8 @@ public final class Telephony {
          * {@link AppOpsManager#OP_WRITE_RESTRICTED_MESSAGES} app op. The values that can be stored
          * in this column defined in {@link ReadRestriction}.
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String READ_RESTRICTION = ReadRestriction.READ_RESTRICTION_COLUMN_NAME;
 
         /**
@@ -719,65 +707,66 @@ public final class Telephony {
 
     /**
      * Columns in sms_changes table.
-     * @hide
      */
+    @Hide
     public interface TextBasedSmsChangesColumns {
+
         /**
          * The {@code content://} style URL for this table.
-         * @hide
          */
+        @Hide
         public static final Uri CONTENT_URI = Uri.parse("content://sms-changes");
 
         /**
          * Primary key.
          * <P>Type: INTEGER (long)</P>
-         * @hide
          */
+        @Hide
         public static final String ID = "_id";
 
         /**
          * Triggers on sms table create a row in this table for each update/delete.
          * This column is the "_id" of the row from sms table that was updated/deleted.
          * <P>Type: INTEGER (long)</P>
-         * @hide
          */
+        @Hide
         public static final String ORIG_ROW_ID = "orig_rowid";
 
         /**
          * Triggers on sms table create a row in this table for each update/delete.
          * This column is the "sub_id" of the row from sms table that was updated/deleted.
-         * @hide
          * <P>Type: INTEGER (long)</P>
          */
+        @Hide
         public static final String SUB_ID = "sub_id";
 
         /**
          * The type of operation that created this row.
          *    {@link #TYPE_UPDATE} = update op
          *    {@link #TYPE_DELETE} = delete op
-         * @hide
          * <P>Type: INTEGER (long)</P>
          */
+        @Hide
         public static final String TYPE = "type";
 
         /**
          * One of the possible values for the above column "type". Indicates it is an update op.
-         * @hide
          */
+        @Hide
         public static final int TYPE_UPDATE = 0;
 
         /**
          * One of the possible values for the above column "type". Indicates it is a delete op.
-         * @hide
          */
+        @Hide
         public static final int TYPE_DELETE = 1;
 
         /**
          * This column contains a non-null value only if the operation on sms table is an update op
          * and the column "read" is changed by the update op.
          * <P>Type: INTEGER (boolean)</P>
-         * @hide
          */
+        @Hide
         public static final String NEW_READ_STATUS = "new_read_status";
     }
 
@@ -803,8 +792,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private Sms() {
         }
 
@@ -839,8 +828,8 @@ public final class Telephony {
 
         /**
          * Determine whether a given method should be checked for an OTP
-         * @hide
          */
+        @Hide
         public static boolean shouldCheckForOtp(Context context, String message) {
             if (!isOtpRedactionEnabled(context)) {
                 return false;
@@ -850,8 +839,8 @@ public final class Telephony {
 
         /**
          * Checks if OTP redaction in SMS is enabled
-         * @hide
          */
+        @Hide
         public static boolean isOtpRedactionEnabled(Context context) {
             if (!Flags.redactOtpSms()) {
                 return false;
@@ -862,16 +851,16 @@ public final class Telephony {
 
         /**
          * Return cursor for table query.
-         * @hide
          */
+        @Hide
         public static Cursor query(ContentResolver cr, String[] projection) {
             return cr.query(CONTENT_URI, projection, null, null, DEFAULT_SORT_ORDER);
         }
 
         /**
          * Return cursor for table query.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
         public static Cursor query(ContentResolver cr, String[] projection,
                 String where, String orderBy) {
@@ -901,8 +890,8 @@ public final class Telephony {
          * @param read true if the message has been read, false if not
          * @param deliveryReport true if a delivery report was requested, false if not
          * @return the URI for the new message
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static Uri addMessageToUri(ContentResolver resolver,
                 Uri uri, String address, String body, String subject,
@@ -924,8 +913,8 @@ public final class Telephony {
          * @param deliveryReport true if a delivery report was requested, false if not
          * @param subId the subscription which the message belongs to
          * @return the URI for the new message
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static Uri addMessageToUri(int subId, ContentResolver resolver,
                 Uri uri, String address, String body, String subject,
@@ -947,8 +936,8 @@ public final class Telephony {
          * @param deliveryReport true if a delivery report was requested, false if not
          * @param threadId the thread_id of the message
          * @return the URI for the new message
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static Uri addMessageToUri(ContentResolver resolver,
                 Uri uri, String address, String body, String subject,
@@ -972,8 +961,8 @@ public final class Telephony {
          * @param threadId the thread_id of the message
          * @param subId the subscription which the message belongs to
          * @return the URI for the new message
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static Uri addMessageToUri(int subId, ContentResolver resolver,
                 Uri uri, String address, String body, String subject,
@@ -1005,8 +994,8 @@ public final class Telephony {
          * @param uri the message to move
          * @param folder the folder to move to
          * @return true if the operation succeeded
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static boolean moveMessageToFolder(Context context,
                 Uri uri, int folder, int error) {
@@ -1049,8 +1038,8 @@ public final class Telephony {
         /**
          * Returns true iff the folder (message type) identifies an
          * outgoing message.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static boolean isOutgoingFolder(int messageType) {
             return  (messageType == MESSAGE_TYPE_FAILED)
@@ -1066,8 +1055,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Inbox() {
             }
 
@@ -1091,8 +1080,8 @@ public final class Telephony {
              * @param date the timestamp for the message
              * @param read true if the message has been read, false if not
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage
             public static Uri addMessage(ContentResolver resolver,
                     String address, String body, String subject, Long date,
@@ -1112,8 +1101,8 @@ public final class Telephony {
              * @param read true if the message has been read, false if not
              * @param subId the subscription which the message belongs to
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
             public static Uri addMessage(int subId, ContentResolver resolver,
                     String address, String body, String subject, Long date, boolean read) {
@@ -1129,8 +1118,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Sent() {
             }
 
@@ -1153,8 +1142,8 @@ public final class Telephony {
              * @param subject the pseudo-subject of the message
              * @param date the timestamp for the message
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage
             public static Uri addMessage(ContentResolver resolver,
                     String address, String body, String subject, Long date) {
@@ -1172,8 +1161,8 @@ public final class Telephony {
              * @param date the timestamp for the message
              * @param subId the subscription which the message belongs to
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
             public static Uri addMessage(int subId, ContentResolver resolver,
                     String address, String body, String subject, Long date) {
@@ -1189,8 +1178,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Draft() {
             }
 
@@ -1199,9 +1188,7 @@ public final class Telephony {
              */
             public static final Uri CONTENT_URI = Uri.parse("content://sms/draft");
 
-           /**
-            * @hide
-            */
+           @Hide
             @UnsupportedAppUsage
             public static Uri addMessage(ContentResolver resolver,
                     String address, String body, String subject, Long date) {
@@ -1219,8 +1206,8 @@ public final class Telephony {
              * @param date the timestamp for the message
              * @param subId the subscription which the message belongs to
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
             public static Uri addMessage(int subId, ContentResolver resolver,
                     String address, String body, String subject, Long date) {
@@ -1241,8 +1228,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Outbox() {
             }
 
@@ -1266,8 +1253,8 @@ public final class Telephony {
              * @param date the timestamp for the message
              * @param deliveryReport whether a delivery report was requested for the message
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
             public static Uri addMessage(ContentResolver resolver,
                     String address, String body, String subject, Long date,
@@ -1288,8 +1275,8 @@ public final class Telephony {
              * @param deliveryReport whether a delivery report was requested for the message
              * @param subId the subscription which the message belongs to
              * @return the URI for the new message
-             * @hide
              */
+            @Hide
             public static Uri addMessage(int subId, ContentResolver resolver,
                     String address, String body, String subject, Long date,
                     boolean deliveryReport, long threadId) {
@@ -1314,8 +1301,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Conversations() {
             }
 
@@ -1349,8 +1336,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Intents() {
             }
 
@@ -1471,6 +1458,8 @@ public final class Telephony {
              *   subscription.</li>
              *   <li><em>"errorCode"</em> - An optional int error code associated with receiving
              *   the message.</li>
+             *   <li><em>"NETWORK_SECURITY_EVENT_ALERT_CATEGORY"</em> - An optional int indicating
+             *   the {@link NetworkSecurityEvent.AlertCategory} detected for the SMS message.</li>
              * </ul>
              *
              * <p>The extra values can be extracted using
@@ -1501,6 +1490,8 @@ public final class Telephony {
              * <ul>
              *   <li><em>"pdus"</em> - An Object[] of byte[]s containing the PDUs
              *   that make up the message.</li>
+             *   <li><em>"NETWORK_SECURITY_EVENT_ALERT_CATEGORY"</em> - An optional int indicating
+             *   the {@link NetworkSecurityEvent.AlertCategory} detected for the SMS message.</li>
              * </ul>
              *
              * <p>The extra values can be extracted using
@@ -1519,6 +1510,35 @@ public final class Telephony {
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             public static final String SMS_RECEIVED_ACTION =
                     "android.provider.Telephony.SMS_RECEIVED";
+
+            /**
+             * Broadcast Action: A new text-based SMS message has been received
+             * by the device while connected to an insecure base station.
+             * This intent will be delivered to the Safety Center. The intent will have the
+             * following extra values:</p>
+             *
+             * <ul>
+             *   <li><em>"messageId"</em> - A unique identifier for the SMS message.</li>
+             *   <li><em>"event"</em> - A NetworkSecurityEvent describing the concern with the
+             *   network connection and other metadata for the security event.</li>
+             * </ul>
+             *
+             * <p>The extra values can be extracted using
+             * {@link #getMessagesFromIntent(Intent)}.</p>
+             *
+             * <p>If a BroadcastReceiver encounters an error while processing
+             * this intent it should set the result code appropriately.</p>
+             *
+             *
+             * <p>Requires {@link android.Manifest.permission#RECEIVE_RADIO_NETWORK_SECURITY_EVENT}
+             *  to receive.</p>
+             */
+            @SystemApi
+            @FlaggedApi(Flags.FLAG_SMS_NETWORK_SECURITY_EVENTS)
+            @BroadcastBehavior(protectedBroadcast = true)
+            @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
+            public static final String ACTION_SMS_NETWORK_SECURITY_EVENT_RECEIVED =
+                    "android.provider.action.SMS_NETWORK_SECURITY_EVENT_RECEIVED";
 
             /**
              * Broadcast Action: A new data based SMS message has been received
@@ -1649,7 +1669,6 @@ public final class Telephony {
             /**
              * Action: A SMS based carrier provision intent. Used to identify default
              * carrier provisioning app on the device.
-             * @hide
              */
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             @TestApi
@@ -1675,7 +1694,6 @@ public final class Telephony {
              *
              * <p>Requires {@link android.Manifest.permission#RECEIVE_EMERGENCY_BROADCAST} to
              * receive.</p>
-             * @hide
              */
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             @SystemApi
@@ -1736,8 +1754,8 @@ public final class Telephony {
              * Broadcast Action: An incoming MMS has been downloaded. The intent is sent to all
              * users, except for secondary users where SMS has been disabled and to managed
              * profiles.
-             * @hide
              */
+            @Hide
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             public static final String MMS_DOWNLOADED_ACTION =
                 "android.provider.Telephony.MMS_DOWNLOADED";
@@ -1800,9 +1818,8 @@ public final class Telephony {
              * this is the initial create of the db.
              *
              * @see #EXTRA_IS_INITIAL_CREATE
-             *
-             * @hide
              */
+            @Hide
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             public static final String ACTION_SMS_MMS_DB_CREATED =
                     "android.provider.action.SMS_MMS_DB_CREATED";
@@ -1814,9 +1831,8 @@ public final class Telephony {
              * happens only in error scenarios) will have this flag set to false.
              *
              * @see #ACTION_SMS_MMS_DB_CREATED
-             *
-             * @hide
              */
+            @Hide
             public static final String EXTRA_IS_INITIAL_CREATE =
                     "android.provider.extra.IS_INITIAL_CREATE";
 
@@ -1825,9 +1841,8 @@ public final class Telephony {
              * corrupted. A boolean is specified in {@link #EXTRA_IS_CORRUPTED} to indicate if the
              * database is corrupted. Requires the
              * {@link android.Manifest.permission#READ_PRIVILEGED_PHONE_STATE permission.
-             *
-             * @hide
              */
+            @Hide
             @SdkConstant(SdkConstantType.BROADCAST_INTENT_ACTION)
             public static final String ACTION_SMS_MMS_DB_LOST =
                     "android.provider.action.SMS_MMS_DB_LOST";
@@ -1837,9 +1852,8 @@ public final class Telephony {
              * whether the DB got corrupted or not.
              *
              * @see #ACTION_SMS_MMS_DB_LOST
-             *
-             * @hide
              */
+            @Hide
             public static final String EXTRA_IS_CORRUPTED =
                     "android.provider.extra.IS_CORRUPTED";
 
@@ -1887,8 +1901,8 @@ public final class Telephony {
 
     /**
      * Base column for the table that contain Carrier Public key.
-     * @hide
      */
+    @Hide
     public interface CarrierColumns extends BaseColumns {
 
         /**
@@ -2145,8 +2159,8 @@ public final class Telephony {
          * The {@code delivery-time-token} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String DELIVERY_TIME_TOKEN = "d_tm_tok";
 
@@ -2166,8 +2180,8 @@ public final class Telephony {
          * The {@code sender-visibility} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String SENDER_VISIBILITY = "s_vis";
 
@@ -2175,8 +2189,8 @@ public final class Telephony {
          * The {@code reply-charging} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_CHARGING = "r_chg";
 
@@ -2184,8 +2198,8 @@ public final class Telephony {
          * The {@code reply-charging-deadline-token} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_CHARGING_DEADLINE_TOKEN = "r_chg_dl_tok";
 
@@ -2193,8 +2207,8 @@ public final class Telephony {
          * The {@code reply-charging-deadline} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_CHARGING_DEADLINE = "r_chg_dl";
 
@@ -2202,8 +2216,8 @@ public final class Telephony {
          * The {@code reply-charging-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_CHARGING_ID = "r_chg_id";
 
@@ -2211,8 +2225,8 @@ public final class Telephony {
          * The {@code reply-charging-size} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_CHARGING_SIZE = "r_chg_sz";
 
@@ -2220,8 +2234,8 @@ public final class Telephony {
          * The {@code previously-sent-by} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String PREVIOUSLY_SENT_BY = "p_s_by";
 
@@ -2229,8 +2243,8 @@ public final class Telephony {
          * The {@code previously-sent-date} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String PREVIOUSLY_SENT_DATE = "p_s_d";
 
@@ -2238,8 +2252,8 @@ public final class Telephony {
          * The {@code store} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String STORE = "store";
 
@@ -2247,8 +2261,8 @@ public final class Telephony {
          * The {@code mm-state} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MM_STATE = "mm_st";
 
@@ -2256,8 +2270,8 @@ public final class Telephony {
          * The {@code mm-flags-token} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MM_FLAGS_TOKEN = "mm_flg_tok";
 
@@ -2265,8 +2279,8 @@ public final class Telephony {
          * The {@code mm-flags} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MM_FLAGS = "mm_flg";
 
@@ -2274,8 +2288,8 @@ public final class Telephony {
          * The {@code store-status} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String STORE_STATUS = "store_st";
 
@@ -2283,8 +2297,8 @@ public final class Telephony {
          * The {@code store-status-text} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String STORE_STATUS_TEXT = "store_st_txt";
 
@@ -2292,8 +2306,8 @@ public final class Telephony {
          * The {@code stored} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String STORED = "stored";
 
@@ -2301,8 +2315,8 @@ public final class Telephony {
          * The {@code totals} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String TOTALS = "totals";
 
@@ -2310,8 +2324,8 @@ public final class Telephony {
          * The {@code mbox-totals} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MBOX_TOTALS = "mb_t";
 
@@ -2319,8 +2333,8 @@ public final class Telephony {
          * The {@code mbox-totals-token} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MBOX_TOTALS_TOKEN = "mb_t_tok";
 
@@ -2328,8 +2342,8 @@ public final class Telephony {
          * The {@code quotas} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String QUOTAS = "qt";
 
@@ -2337,8 +2351,8 @@ public final class Telephony {
          * The {@code mbox-quotas} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MBOX_QUOTAS = "mb_qt";
 
@@ -2346,8 +2360,8 @@ public final class Telephony {
          * The {@code mbox-quotas-token} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MBOX_QUOTAS_TOKEN = "mb_qt_tok";
 
@@ -2355,8 +2369,8 @@ public final class Telephony {
          * The {@code message-count} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String MESSAGE_COUNT = "m_cnt";
 
@@ -2364,8 +2378,8 @@ public final class Telephony {
          * The {@code start} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String START = "start";
 
@@ -2373,8 +2387,8 @@ public final class Telephony {
          * The {@code distribution-indicator} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String DISTRIBUTION_INDICATOR = "d_ind";
 
@@ -2382,8 +2396,8 @@ public final class Telephony {
          * The {@code element-descriptor} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String ELEMENT_DESCRIPTOR = "e_des";
 
@@ -2391,8 +2405,8 @@ public final class Telephony {
          * The {@code limit} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String LIMIT = "limit";
 
@@ -2400,8 +2414,8 @@ public final class Telephony {
          * The {@code recommended-retrieval-mode} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String RECOMMENDED_RETRIEVAL_MODE = "r_r_mod";
 
@@ -2409,8 +2423,8 @@ public final class Telephony {
          * The {@code recommended-retrieval-mode-text} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String RECOMMENDED_RETRIEVAL_MODE_TEXT = "r_r_mod_txt";
 
@@ -2418,8 +2432,8 @@ public final class Telephony {
          * The {@code status-text} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String STATUS_TEXT = "st_txt";
 
@@ -2427,8 +2441,8 @@ public final class Telephony {
          * The {@code applic-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String APPLIC_ID = "apl_id";
 
@@ -2436,8 +2450,8 @@ public final class Telephony {
          * The {@code reply-applic-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLY_APPLIC_ID = "r_apl_id";
 
@@ -2445,8 +2459,8 @@ public final class Telephony {
          * The {@code aux-applic-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String AUX_APPLIC_ID = "aux_apl_id";
 
@@ -2454,8 +2468,8 @@ public final class Telephony {
          * The {@code drm-content} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String DRM_CONTENT = "drm_c";
 
@@ -2463,8 +2477,8 @@ public final class Telephony {
          * The {@code adaptation-allowed} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String ADAPTATION_ALLOWED = "adp_a";
 
@@ -2472,8 +2486,8 @@ public final class Telephony {
          * The {@code replace-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String REPLACE_ID = "repl_id";
 
@@ -2481,8 +2495,8 @@ public final class Telephony {
          * The {@code cancel-id} of the message.
          * <P>Type: TEXT</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String CANCEL_ID = "cl_id";
 
@@ -2490,8 +2504,8 @@ public final class Telephony {
          * The {@code cancel-status} of the message.
          * <P>Type: INTEGER</P>
          * @deprecated this column is no longer supported.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String CANCEL_STATUS = "cl_st";
 
@@ -2514,8 +2528,8 @@ public final class Telephony {
          * {@link AppOpsManager#OP_WRITE_RESTRICTED_MESSAGES} app op. The values that can be stored
          * in this column defined in {@link ReadRestriction}.
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String READ_RESTRICTION = ReadRestriction.READ_RESTRICTION_COLUMN_NAME;
 
         /**
@@ -2545,8 +2559,8 @@ public final class Telephony {
          * The subscription to which the message belongs to. Its value will be less than 0
          * if the sub id cannot be determined.
          * <p>Type: INTEGER (long) </p>
-         * @hide
          */
+        @Hide
         public static final String SUBSCRIPTION_ID = "sub_id";
 
         /**
@@ -2554,8 +2568,8 @@ public final class Telephony {
          * if it's used exclusively in threads that are restricted. This column is not directly
          * accessible by any apps and modified only by the system.
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String READ_RESTRICTION = ReadRestriction.READ_RESTRICTION_COLUMN_NAME;
     }
 
@@ -2630,8 +2644,8 @@ public final class Telephony {
          * The subscription to which the message belongs to. Its value will be less than 0
          * if the sub id cannot be determined.
          * <p>Type: INTEGER (long) </p>
-         * @hide
          */
+        @Hide
         public static final String SUBSCRIPTION_ID = "sub_id";
 
         /**
@@ -2640,8 +2654,8 @@ public final class Telephony {
          * the {@link AppOpsManager#OP_READ_RESTRICTED_MESSAGES} app op. This column is not
          * directly accessible by any apps and modified only by the system.
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String READ_RESTRICTION = ReadRestriction.READ_RESTRICTION_COLUMN_NAME;
     }
 
@@ -2687,8 +2701,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private Threads() {
         }
 
@@ -2752,8 +2766,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private Mms() {
         }
 
@@ -2779,6 +2793,8 @@ public final class Telephony {
          */
         public static final String DEFAULT_SORT_ORDER = "date DESC";
 
+        private static final int MAX_EMAIL_ADDRESS_LENGTH = 512;
+
         /**
          * Regex pattern for names and email addresses.
          * <ul>
@@ -2786,16 +2802,16 @@ public final class Telephony {
          *     <li><em>name-addr</em> = {@code [display-name] angle-addr}</li>
          *     <li><em>angle-addr</em> = {@code [CFWS] "<" addr-spec ">" [CFWS]}</li>
          * </ul>
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static final Pattern NAME_ADDR_EMAIL_PATTERN =
-                Pattern.compile("\\s*(\"[^\"]*\"|[^<>\"]+)\\s*<([^<>]+)>\\s*");
+                Pattern.compile("\\s*+(\"[^\"]*+\"|[^<>\"]++)\\s*+<([^<>]++)>\\s*+");
 
         /**
          * Helper method to query this table.
-         * @hide
          */
+        @Hide
         public static Cursor query(
                 ContentResolver cr, String[] projection) {
             return cr.query(CONTENT_URI, projection, null, null, DEFAULT_SORT_ORDER);
@@ -2803,8 +2819,8 @@ public final class Telephony {
 
         /**
          * Helper method to query this table.
-         * @hide
          */
+        @Hide
         public static Cursor query(
                 ContentResolver cr, String[] projection,
                 String where, String orderBy) {
@@ -2814,10 +2830,13 @@ public final class Telephony {
 
         /**
          * Helper method to extract email address from address string.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static String extractAddrSpec(String address) {
+            if (address == null || address.length() > MAX_EMAIL_ADDRESS_LENGTH) {
+                return address;
+            }
             Matcher match = NAME_ADDR_EMAIL_PATTERN.matcher(address);
 
             if (match.matches()) {
@@ -2831,8 +2850,8 @@ public final class Telephony {
          *
          * @param address the input address to test
          * @return true if address is an email address; false otherwise.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static boolean isEmailAddress(String address) {
             if (TextUtils.isEmpty(address)) {
@@ -2849,8 +2868,8 @@ public final class Telephony {
          *
          * @param number the input number to test
          * @return true if number is a phone number; false otherwise.
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public static boolean isPhoneNumber(String number) {
             if (TextUtils.isEmpty(number)) {
@@ -2868,8 +2887,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Inbox() {
             }
 
@@ -2892,8 +2911,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Sent() {
             }
 
@@ -2916,8 +2935,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Draft() {
             }
 
@@ -2940,8 +2959,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Outbox() {
             }
 
@@ -2964,8 +2983,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Addr() {
             }
 
@@ -3004,8 +3023,8 @@ public final class Telephony {
              * The subscription to which the message belongs to. Its value will be less than 0
              * if the sub id cannot be determined.
              * <p>Type: INTEGER (long) </p>
-             * @hide
              */
+            @Hide
             public static final String SUBSCRIPTION_ID = "sub_id";
 
             /**
@@ -3033,8 +3052,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Part() {
             }
 
@@ -3132,8 +3151,8 @@ public final class Telephony {
              * The subscription to which the message belongs to. Its value will be less than 0
              * if the sub id cannot be determined.
              * <p>Type: INTEGER (long) </p>
-             * @hide
              */
+            @Hide
             public static final String SUBSCRIPTION_ID = "sub_id";
 
             /**
@@ -3159,8 +3178,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Rate() {
             }
 
@@ -3180,8 +3199,8 @@ public final class Telephony {
              * The subscription to which the message belongs to. Its value will be less than 0
              * if the sub id cannot be determined.
              * <p>Type: INTEGER (long) </p>
-             * @hide
              */
+            @Hide
             public static final String SUBSCRIPTION_ID = "sub_id";
         }
 
@@ -3192,8 +3211,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private Intents() {
             }
 
@@ -3220,8 +3239,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private MmsSms() {
         }
 
@@ -3316,8 +3335,8 @@ public final class Telephony {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private PendingMessages() {
             }
 
@@ -3383,14 +3402,14 @@ public final class Telephony {
 
         /**
          * Words table used by provider for full-text searches.
-         * @hide
          */
+        @Hide
         public static final class WordsTable {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private WordsTable() {}
 
             /**
@@ -3421,8 +3440,8 @@ public final class Telephony {
              * The subscription to which the message belongs to. Its value will be less than 0
              * if the sub id cannot be determined.
              * <p>Type: INTEGER (long) </p>
-             * @hide
              */
+            @Hide
             public static final String SUBSCRIPTION_ID = "sub_id";
         }
     }
@@ -3434,8 +3453,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private Carriers() {}
 
         /**
@@ -3464,8 +3483,8 @@ public final class Telephony {
         /**
          * The {@code content://} style URL to be called from DevicePolicyManagerService,
          * can manage DPC-owned APNs.
-         * @hide
          */
+        @Hide
         public static final @NonNull Uri DPC_URI = Uri.parse("content://telephony/carriers/dpc");
 
         /**
@@ -3474,31 +3493,29 @@ public final class Telephony {
          * non-DPC-owned APNs are returned. For MSIM, this will return APNs for the default
          * subscription {@link SubscriptionManager#getDefaultSubscriptionId()}. To specify subId
          * for MSIM, use {@link Uri#withAppendedPath(Uri, String)} to append with subscription id.
-         * @hide
          */
+        @Hide
         public static final Uri FILTERED_URI = Uri.parse("content://telephony/carriers/filtered");
 
         /**
          * The {@code content://} style URL to be called from DevicePolicyManagerService
          * or Telephony to manage whether DPC-owned APNs are enforced.
-         * @hide
          */
+        @Hide
         public static final Uri ENFORCE_MANAGED_URI = Uri.parse(
                 "content://telephony/carriers/enforce_managed");
 
         /**
          * The {@code content://} style URL for the perferred APN used for internet.
-         *
-         * @hide
          */
+        @Hide
         public static final Uri PREFERRED_APN_URI = Uri.parse(
                 "content://telephony/carriers/preferapn/subId");
 
         /**
          * The {@code content://} style URL for the perferred APN set id.
-         *
-         * @hide
          */
+        @Hide
         public static final Uri PREFERRED_APN_SET_URI = Uri.parse(
                 "content://telephony/carriers/preferapnset/subId");
 
@@ -3506,14 +3523,14 @@ public final class Telephony {
          * The id of preferred APN.
          *
          * @see #PREFERRED_APN_URI
-         * @hide
          */
+        @Hide
         public static final String APN_ID = "apn_id";
 
         /**
          * The column name for ENFORCE_MANAGED_URI, indicates whether DPC-owned APNs are enforced.
-         * @hide
          */
+        @Hide
         public static final String ENFORCE_KEY = "enforced";
 
         /**
@@ -3669,9 +3686,9 @@ public final class Telephony {
          * RAT/bearer 2 and so on.
          * Bitmask for a radio tech R is (1 << (R - 1))
          * <P>Type: INTEGER</P>
-         * @hide
          * @deprecated this column is no longer supported, use {@link #NETWORK_TYPE_BITMASK} instead
          */
+        @Hide
         @Deprecated
         public static final String BEARER_BITMASK = "bearer_bitmask";
 
@@ -3690,8 +3707,8 @@ public final class Telephony {
          * {@link android.telephony.TelephonyManager}.
          * Bitmask for a radio tech R is (1 << (R - 1))
          * <P>Type: INTEGER (long)</P>
-         * @hide
          */
+        @Hide
         public static final String LINGERING_NETWORK_TYPE_BITMASK =
                 "lingering_network_type_bitmask";
 
@@ -3708,8 +3725,8 @@ public final class Telephony {
          * 3 (INFRASTRUCTURE_CELLULAR | INFRASTRUCTURE_SATELLITE).
          *
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String INFRASTRUCTURE_BITMASK = "infrastructure_bitmask";
 
         /**
@@ -3717,8 +3734,8 @@ public final class Telephony {
          * used for eSIM bootstrap provisioning).
          *
          * <P>Type: INTEGER</P>
-         * @hide
          */
+        @Hide
         public static final String ESIM_BOOTSTRAP_PROVISIONING = "esim_bootstrap_provisioning";
 
         /**
@@ -3757,14 +3774,13 @@ public final class Telephony {
         /**
          * The profile_id to which the APN saved in modem.
          * <p>Type: INTEGER</p>
-         *@hide
          */
+        @Hide
         public static final String PROFILE_ID = "profile_id";
 
         /**
          * If set to {@code true}, then the APN setting will persist to the modem.
          * <p>Type: INTEGER (boolean)</p>
-         *@hide
          */
         @SystemApi
         public static final String MODEM_PERSIST = "modem_cognitive";
@@ -3772,7 +3788,6 @@ public final class Telephony {
         /**
          * The max number of connections of this APN.
          * <p>Type: INTEGER</p>
-         *@hide
          */
         @SystemApi
         public static final String MAX_CONNECTIONS = "max_conns";
@@ -3780,7 +3795,6 @@ public final class Telephony {
         /**
          * The wait time for retrying the APN, in milliseconds.
          * <p>Type: INTEGER</p>
-         *@hide
          */
         @SystemApi
         public static final String WAIT_TIME_RETRY = "wait_time";
@@ -3789,7 +3803,6 @@ public final class Telephony {
          * The max number of seconds this APN will support its maximum number of connections
          * as defined in {@link #MAX_CONNECTIONS}.
          * <p>Type: INTEGER</p>
-         *@hide
          */
         @SystemApi
         public static final String TIME_LIMIT_FOR_MAX_CONNECTIONS = "max_conns_time";
@@ -3798,7 +3811,6 @@ public final class Telephony {
          * The MTU (maximum transmit unit) size of the mobile interface to which the APN is
          * connected, in bytes.
          * <p>Type: INTEGER </p>
-         * @hide
          * @deprecated use {@link #MTU_V4} or {@link #MTU_V6} instead
          */
         @SystemApi
@@ -3830,7 +3842,6 @@ public final class Telephony {
          *     <li>{@link #CARRIER_DELETED}</li>
          * </ul>
          * <p>Type: INTEGER </p>
-         * @hide
          */
         @SystemApi
         public static final String EDITED_STATUS = "edited";
@@ -3849,15 +3860,14 @@ public final class Telephony {
 
         /**
          * Integer value denoting an invalid APN id
-         * @hide
          */
+        @Hide
         public static final int INVALID_APN_ID = -1;
 
         /**
          * {@link #EDITED_STATUS APN edit status} indicates that this APN has not been edited or
          * fails to edit.
          * <p>Type: INTEGER </p>
-         * @hide
          */
         @SystemApi
         public static final @EditStatus int UNEDITED = 0;
@@ -3865,7 +3875,6 @@ public final class Telephony {
         /**
          * {@link #EDITED_STATUS APN edit status} indicates that this APN has been edited by users.
          * <p>Type: INTEGER </p>
-         * @hide
          */
         @SystemApi
         public static final @EditStatus int USER_EDITED = 1;
@@ -3873,7 +3882,6 @@ public final class Telephony {
         /**
          * {@link #EDITED_STATUS APN edit status} indicates that this APN has been deleted by users.
          * <p>Type: INTEGER </p>
-         * @hide
          */
         @SystemApi
         public static final @EditStatus int USER_DELETED = 2;
@@ -3882,15 +3890,14 @@ public final class Telephony {
          * {@link #EDITED_STATUS APN edit status} is an intermediate value used to indicate that an
          * entry deleted by the user is still present in the new APN database and therefore must
          * remain tagged as user deleted rather than completely removed from the database.
-         * @hide
          */
+        @Hide
         public static final int USER_DELETED_BUT_PRESENT_IN_XML = 3;
 
         /**
          * {@link #EDITED_STATUS APN edit status} indicates that this APN has been edited by
          * carriers.
          * <p>Type: INTEGER </p>
-         * @hide
          */
         @SystemApi
         public static final @EditStatus int CARRIER_EDITED = 4;
@@ -3901,44 +3908,43 @@ public final class Telephony {
          * If they are used, delete() will have to change accordingly. Currently it is hardcoded to
          * USER_DELETED.
          * <p>Type: INTEGER </p>
-         * @hide
          */
+        @Hide
         public static final @EditStatus int CARRIER_DELETED = 5;
 
         /**
          * {@link #EDITED_STATUS APN edit status} is an intermediate value used to indicate that an
          * entry deleted by the carrier is still present in the new APN database and therefore must
          * remain tagged as user deleted rather than completely removed from the database.
-         * @hide
          */
+        @Hide
         public static final int CARRIER_DELETED_BUT_PRESENT_IN_XML = 6;
 
         /**
          * The owner of the APN.
          * <p>Type: INTEGER</p>
-         * @hide
          */
+        @Hide
         public static final String OWNED_BY = "owned_by";
 
         /**
          * Possible value for the OWNED_BY field.
          * APN is owned by DPC.
-         * @hide
          */
+        @Hide
         public static final int OWNED_BY_DPC = 0;
 
         /**
          * Possible value for the OWNED_BY field.
          * APN is owned by other sources.
-         * @hide
          */
+        @Hide
         public static final int OWNED_BY_OTHERS = 1;
 
         /**
          * The APN set id. When the user manually selects an APN or the framework sets an APN as
          * preferred, the device can only use APNs with the same set id as the selected APN.
          * <p>Type: INTEGER</p>
-         * @hide
          */
         @SystemApi
         public static final String APN_SET_ID = "apn_set_id";
@@ -3946,7 +3952,6 @@ public final class Telephony {
         /**
          * Possible value for the {@link #APN_SET_ID} field. By default APNs are added to set 0.
          * <p>Type: INTEGER</p>
-         * @hide
          */
         @SystemApi
         public static final int NO_APN_SET_ID = 0;
@@ -3956,7 +3961,6 @@ public final class Telephony {
          * APNs with MATCH_ALL_APN_SET_ID will be used regardless of any set ids of
          * the selected APN.
          * <p>Type: INTEGER</p>
-         * @hide
          */
         @SystemApi
         public static final int MATCH_ALL_APN_SET_ID = -1;
@@ -3976,37 +3980,33 @@ public final class Telephony {
          * {@link #SKIP_464XLAT_DISABLE}: the APN will NOT skip 464xlat
          * {@link #SKIP_464XLAT_ENABLE}: the APN will skip 464xlat
          * <p>Type: INTEGER</p>
-         *
-         * @hide
          */
+        @Hide
         public static final String SKIP_464XLAT = "skip_464xlat";
 
         /**
          * Possible value for the {@link #SKIP_464XLAT} field.
          * <p>Type: INTEGER</p>
-         *
-         * @hide
          */
+        @Hide
         public static final int SKIP_464XLAT_DEFAULT = -1;
 
         /**
          * Possible value for the {@link #SKIP_464XLAT} field.
          * <p>Type: INTEGER</p>
-         *
-         * @hide
          */
+        @Hide
         public static final int SKIP_464XLAT_DISABLE = 0;
 
         /**
          * Possible value for the {@link #SKIP_464XLAT} field.
          * <p>Type: INTEGER</p>
-         *
-         * @hide
          */
+        @Hide
         public static final int SKIP_464XLAT_ENABLE = 1;
 
 
-        /** @hide */
+        @Hide
         @IntDef({
                 UNEDITED,
                 USER_EDITED,
@@ -4023,8 +4023,8 @@ public final class Telephony {
          * In API level 30 and beyond, accessing the APN database will require the
          * {@link android.Manifest.permission#WRITE_APN_SETTINGS} permission. This change ID tracks
          * apps that are affected because they don't hold this permission.
-         * @hide
          */
+        @Hide
         @ChangeId
         @EnabledAfter(targetSdkVersion = android.os.Build.VERSION_CODES.Q)
         public static final long APN_READING_PERMISSION_CHANGE_ID = 124107808L;
@@ -4032,15 +4032,14 @@ public final class Telephony {
 
     /**
      * Contains received cell broadcast messages. More details are available in 3GPP TS 23.041.
-     * @hide
      */
     @SystemApi
     public static final class CellBroadcasts implements BaseColumns {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private CellBroadcasts() {}
 
         /**
@@ -4088,15 +4087,12 @@ public final class Telephony {
          * sharepreference data to mainlined cellbroadcastreceiver app, should have a
          * contentprovider with authority: cellbroadcast-legacy. Mainlined cellbroadcastreceiver
          * will interact with this URI to retrieve data and persists to mainlined cellbroadcast app.
-         *
-         * @hide
          */
         @SystemApi
         public static final @NonNull String AUTHORITY_LEGACY = "cellbroadcast-legacy";
 
         /**
          * A content:// style uri to the authority for the legacy cellbroadcast provider.
-         * @hide
          */
         @SystemApi
         public static final @NonNull Uri AUTHORITY_LEGACY_URI =
@@ -4119,7 +4115,6 @@ public final class Telephony {
          *     <li>{@link #ENABLE_EMERGENCY_PERF}</li>
          *     <li>{@link #ENABLE_CMAS_IN_SECOND_LANGUAGE_PREF}</li>
          * </ul>
-         * @hide
          */
         @SystemApi
         public static final @NonNull String CALL_METHOD_GET_PREFERENCE = "get_preference";
@@ -4128,15 +4123,14 @@ public final class Telephony {
          * Arg name to {@link android.content.ContentProvider#call(String, String, Bundle)}
          * for {@link #AUTHORITY_LEGACY}.
          * Contains all supported shared preferences for cellbroadcast.
-         *
-         * @hide
          */
         @SystemApi
         public static final class Preference {
+
             /**
              * Not Instantiatable.
-             * @hide
              */
+            @Hide
             private Preference() {}
 
             /** Preference to enable area update info alert */
@@ -4448,8 +4442,8 @@ public final class Telephony {
 
         /**
          * Query columns for instantiating com.android.cellbroadcastreceiver.CellBroadcastMessage.
-         * @hide
          */
+        @Hide
         @NonNull
         public static final String[] QUERY_COLUMNS = {
                 _ID,
@@ -4483,8 +4477,8 @@ public final class Telephony {
 
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private ServiceStateTable() {}
 
         /**
@@ -4597,10 +4591,11 @@ public final class Telephony {
      * Contains carrier identification information for the current subscriptions.
      */
     public static final class CarrierId implements BaseColumns {
+
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private CarrierId() {}
 
         /**
@@ -4610,8 +4605,8 @@ public final class Telephony {
 
         /**
          * The authority string for the CarrierId Provider
-         * @hide
          */
+        @Hide
         public static final String AUTHORITY = "carrier_id";
 
 
@@ -4699,20 +4694,20 @@ public final class Telephony {
          * A carrier id with a valid parent_carrier_id is considered fine-grained specific carrier
          * ID, will not be returned as {@link #CARRIER_ID} but {@link #SPECIFIC_CARRIER_ID}.
          * <P>Type: INTEGER </P>
-         * @hide
          */
+        @Hide
         public static final String PARENT_CARRIER_ID = "parent_carrier_id";
 
         /**
          * Contains mappings between matching rules with carrier id for all carriers.
-         * @hide
          */
+        @Hide
         public static final class All implements BaseColumns {
 
             /**
              * Not instantiable.
-             * @hide
              */
+            @Hide
             private All() {
             }
 
@@ -4779,29 +4774,80 @@ public final class Telephony {
     }
 
     /**
-     * Contains SIM Information
-     * @hide
+     * Constants for Segmented Carrier Privileges provider.
      */
+    @Hide
+    public static final class CarrierPrivileges {
+        /** Not instantiable. */
+        private CarrierPrivileges() {}
+
+        /** The {@code content://} style URI for this provider. */
+        @NonNull
+        public static final Uri PROVIDER_URI = Uri.parse("content://carrier_privileges");
+
+        /** The {@code content://} style URI for the data table in this provider. */
+        @NonNull
+        public static final Uri CONTENT_URI = Uri.parse("content://carrier_privileges/all");
+
+        /**
+         * The authority string for the CarrierPrivileges Provider
+         */
+        @Hide
+        public static final String AUTHORITY = "carrier_privileges";
+
+        /**
+         * Column for unique carrier id.
+         *
+         * <p>Type: INTEGER
+         */
+        public static final String COLUMN_CARRIER_ID = "carrier_id";
+
+        /**
+         * Column for package name.
+         *
+         * <p>Type: TEXT
+         */
+        public static final String COLUMN_PACKAGE_NAME = "package_name";
+
+        /**
+         * Column for certificate hash.
+         *
+         * <p>Type: BLOB
+         */
+        public static final String COLUMN_CERTIFICATE_HASH = "certificate_hash";
+
+        /**
+         * Column for allowed segments.
+         *
+         * <p>Type: TEXT
+         */
+        public static final String COLUMN_ALLOWED_SEGMENTS = "allowed_segments";
+    }
+
+    /**
+     * Contains SIM Information
+     */
+    @Hide
     public static final class SimInfo {
+
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private SimInfo() {}
 
         /**
          * The {@code content://} style URI for this provider.
-         * @hide
          */
+        @Hide
         @NonNull
         public static final Uri CONTENT_URI = Uri.parse("content://telephony/siminfo");
 
         /**
          * TelephonyProvider unique key column name is the subscription id.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_UNIQUE_KEY_SUBSCRIPTION_ID = "_id";
 
         /**
@@ -4809,23 +4855,21 @@ public final class Telephony {
          * specific subscription type. For example, it contains SIM ICC Identifier subscriptions
          * on Local SIMs. and Mac-address for Remote-SIM Subscriptions for Bluetooth devices.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ICC_ID = "icc_id";
 
         /**
          * TelephonyProvider column name for user SIM_SlOT_INDEX
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SIM_SLOT_INDEX = "sim_id";
 
         /**
          * SIM is not inserted
-         * @hide
          */
+        @Hide
         public static final int SIM_NOT_INSERTED = -1;
 
         /**
@@ -4833,9 +4877,8 @@ public final class Telephony {
          * <P>Type: INTEGER (int)</P> {@link #SUBSCRIPTION_TYPE_LOCAL_SIM} for Local-SIM
          * Subscriptions, {@link #SUBSCRIPTION_TYPE_REMOTE_SIM} for Remote-SIM Subscriptions.
          * Default value is 0.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SUBSCRIPTION_TYPE = "subscription_type";
 
         /**
@@ -4843,9 +4886,8 @@ public final class Telephony {
          * <p> A Local-SIM can be a physical SIM inserted into a sim-slot in the device, or eSIM on
          * the device.
          * </p>
-         *
-         * @hide
          */
+        @Hide
         public static final int SUBSCRIPTION_TYPE_LOCAL_SIM = 0;
 
         /**
@@ -4871,9 +4913,8 @@ public final class Telephony {
          * phone; i.e., new Remote-SIM subscription treats the reconnected phone as a Remote-SIM
          * that was never seen before.
          * </p>
-         *
-         * @hide
          */
+        @Hide
         public static final int SUBSCRIPTION_TYPE_REMOTE_SIM = 1;
 
         /**
@@ -4887,8 +4928,8 @@ public final class Telephony {
          * Default value is empty string.
          * @deprecated This column is no longer supported. Use
          * {@link #COLUMN_ENABLED_MOBILE_DATA_POLICIES} instead.
-         * @hide
          */
+        @Hide
         @Deprecated
         public static final String COLUMN_DATA_ENABLED_OVERRIDE_RULES =
                 "data_enabled_override_rules";
@@ -4898,231 +4939,212 @@ public final class Telephony {
          * A list of mobile data policies, each of which represented by an integer and joint by ",".
          *
          * Default value is empty string.
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ENABLED_MOBILE_DATA_POLICIES =
                 "enabled_mobile_data_policies";
 
         /**
          * TelephonyProvider column name for user displayed name.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_DISPLAY_NAME = "display_name";
 
         /**
          * TelephonyProvider column name for the service provider name for the SIM.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CARRIER_NAME = "carrier_name";
 
         /**
          * TelephonyProvider column name for source of the user displayed name.
          * <P>Type: INT (int)</P> with one of the NAME_SOURCE_XXXX values below
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_NAME_SOURCE = "name_source";
 
         /**
          * The name source is unknown.
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_UNKNOWN = -1;
 
         /**
          * The name_source is from the carrier id.
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_CARRIER_ID = 0;
 
         /**
          * The name_source is from SIM EF_SPN.
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_SIM_SPN = 1;
 
         /**
          * The name_source is from user input
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_USER_INPUT = 2;
 
         /**
          * The name_source is carrier (carrier app, carrier config, etc.)
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_CARRIER = 3;
 
         /**
          * The name_source is from SIM EF_PNN.
-         * @hide
          */
+        @Hide
         public static final int NAME_SOURCE_SIM_PNN = 4;
 
         /**
          * TelephonyProvider column name for the color of a SIM.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_COLOR = "color";
 
         /**
          * The default color of a SIM
-         * @hide
          */
+        @Hide
         public static final int COLOR_DEFAULT = 0;
 
         /**
          * TelephonyProvider column name for the phone number of a SIM.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_NUMBER = "number";
 
         /**
          * TelephonyProvider column name for the number display format of a SIM.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_DISPLAY_NUMBER_FORMAT = "display_number_format";
 
         /**
          * TelephonyProvider column name for the default display format of a SIM
-         * @hide
          */
+        @Hide
         public static final int DISPLAY_NUMBER_DEFAULT = 1;
 
         /**
          * TelephonyProvider column name for whether data roaming is enabled.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_DATA_ROAMING = "data_roaming";
 
         /**
          * Indicates that data roaming is enabled for a subscription
-         * @hide
          */
+        @Hide
         public static final int DATA_ROAMING_ENABLE = 1;
 
         /**
          * Indicates that data roaming is disabled for a subscription
-         * @hide
          */
+        @Hide
         public static final int DATA_ROAMING_DISABLE = 0;
 
         /**
          * TelephonyProvider column name for subscription carrier id.
          * @see TelephonyManager#getSimCarrierId()
          * <p>Type: INTEGER (int) </p>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CARRIER_ID = "carrier_id";
 
         /**
          * A comma-separated list of EHPLMNs associated with the subscription
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_EHPLMNS = "ehplmns";
 
         /**
          * A comma-separated list of HPLMNs associated with the subscription
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_HPLMNS = "hplmns";
 
         /**
          * TelephonyProvider column name for the MCC associated with a SIM, stored as a string.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_MCC_STRING = "mcc_string";
 
         /**
          * TelephonyProvider column name for the MNC associated with a SIM, stored as a string.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_MNC_STRING = "mnc_string";
 
         /**
          * TelephonyProvider column name for the MCC associated with a SIM.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_MCC = "mcc";
 
         /**
          * TelephonyProvider column name for the MNC associated with a SIM.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_MNC = "mnc";
 
         /**
          * TelephonyProvider column name for the iso country code associated with a SIM.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ISO_COUNTRY_CODE = "iso_country_code";
 
         /**
          * TelephonyProvider column name for the sim provisioning status associated with a SIM.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SIM_PROVISIONING_STATUS = "sim_provisioning_status";
 
         /**
          * The sim is provisioned
-         * @hide
          */
+        @Hide
         public static final int SIM_PROVISIONED = 0;
 
         /**
          * TelephonyProvider column name for whether a subscription is embedded (that is, present on
          * an eSIM).
          * <p>Type: INTEGER (int), 1 for embedded or 0 for non-embedded.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_EMBEDDED = "is_embedded";
 
         /**
          * TelephonyProvider column name for SIM card identifier. For UICC card it is the ICCID of
          * the current enabled profile on the card, while for eUICC card it is the EID of the card.
          * <P>Type: TEXT (String)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CARD_ID = "card_id";
 
         /**
          * TelephonyProvider column name for the encoded {@link UiccAccessRule}s from
          * {@link UiccAccessRule#encodeRules}. Only present if {@link #COLUMN_IS_EMBEDDED} is 1.
          * <p>TYPE: BLOB
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ACCESS_RULES = "access_rules";
 
         /**
@@ -5130,9 +5152,8 @@ public final class Telephony {
          * {@link UiccAccessRule#encodeRules} but for the rules that come from CarrierConfigs.
          * Only present if there are access rules in CarrierConfigs
          * <p>TYPE: BLOB
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ACCESS_RULES_FROM_CARRIER_CONFIGS =
                 "access_rules_from_carrier_configs";
 
@@ -5142,83 +5163,82 @@ public final class Telephony {
          * is removed. Otherwise, they will remain accessible unless explicitly deleted. Only
          * present if {@link #COLUMN_IS_EMBEDDED} is 1.
          * <p>TYPE: INTEGER (int), 1 for removable or 0 for non-removable.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_REMOVABLE = "is_removable";
 
         /**
          * TelephonyProvider column name for extreme threat in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_EXTREME_THREAT_ALERT =
                 "enable_cmas_extreme_threat_alerts";
 
         /**
          * TelephonyProvider column name for severe threat in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_SEVERE_THREAT_ALERT =
                 "enable_cmas_severe_threat_alerts";
 
         /**
          * TelephonyProvider column name for amber alert in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_AMBER_ALERT = "enable_cmas_amber_alerts";
 
         /**
          * TelephonyProvider column name for emergency alert in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_EMERGENCY_ALERT = "enable_emergency_alerts";
 
         /**
          * TelephonyProvider column name for alert sound duration in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_ALERT_SOUND_DURATION = "alert_sound_duration";
 
         /**
          * TelephonyProvider column name for alert reminder interval in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_ALERT_REMINDER_INTERVAL = "alert_reminder_interval";
 
         /**
          * TelephonyProvider column name for enabling vibrate in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_ALERT_VIBRATE = "enable_alert_vibrate";
 
         /**
          * TelephonyProvider column name for enabling alert speech in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_ALERT_SPEECH = "enable_alert_speech";
 
         /**
          * TelephonyProvider column name for ETWS test alert in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_ETWS_TEST_ALERT = "enable_etws_test_alerts";
 
         /**
          * TelephonyProvider column name for enable channel50 alert in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_CHANNEL_50_ALERT = "enable_channel_50_alerts";
 
         /**
          * TelephonyProvider column name for CMAS test alert in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_CMAS_TEST_ALERT = "enable_cmas_test_alerts";
 
         /**
          * TelephonyProvider column name for Opt out dialog in CB settings
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CB_OPT_OUT_DIALOG = "show_cmas_opt_out_dialog";
 
         /**
@@ -5226,55 +5246,52 @@ public final class Telephony {
          *
          * If this setting is not initialized (set to -1)  then we use the Carrier Config value
          * {@link CarrierConfigManager#KEY_ENHANCED_4G_LTE_ON_BY_DEFAULT_BOOL}.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ENHANCED_4G_MODE_ENABLED = "volte_vt_enabled";
 
         /**
          * TelephonyProvider column name for enable VT (Video Telephony over IMS)
-         * @hide
          */
+        @Hide
         public static final String COLUMN_VT_IMS_ENABLED = "vt_ims_enabled";
 
         /**
          * TelephonyProvider column name for enable Wifi calling
-         * @hide
          */
+        @Hide
         public static final String COLUMN_WFC_IMS_ENABLED = "wfc_ims_enabled";
 
         /**
          * TelephonyProvider column name for Wifi calling mode
-         * @hide
          */
+        @Hide
         public static final String COLUMN_WFC_IMS_MODE = "wfc_ims_mode";
 
         /**
          * TelephonyProvider column name for Wifi calling mode in roaming
-         * @hide
          */
+        @Hide
         public static final String COLUMN_WFC_IMS_ROAMING_MODE = "wfc_ims_roaming_mode";
 
         /**
          * TelephonyProvider column name for enable Wifi calling in roaming
-         * @hide
          */
+        @Hide
         public static final String COLUMN_WFC_IMS_ROAMING_ENABLED = "wfc_ims_roaming_enabled";
 
         /**
          * TelephonyProvider column name for determining if the user has enabled IMS RCS User
          * Capability Exchange (UCE) for this subscription.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IMS_RCS_UCE_ENABLED = "ims_rcs_uce_enabled";
 
         /**
          * TelephonyProvider column name for determining if the user has enabled cross SIM calling
          * for this subscription.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_CROSS_SIM_CALLING_ENABLED = "cross_sim_calling_enabled";
 
         /**
@@ -5282,51 +5299,46 @@ public final class Telephony {
          * whether the network it connects to is limited in functionality or coverage.
          * For example, CBRS.
          * <p>Type: INTEGER (int), 1 for opportunistic or 0 for non-opportunistic.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_OPPORTUNISTIC = "is_opportunistic";
 
         /**
          * TelephonyProvider column name for group ID. Subscriptions with same group ID
          * are considered bundled together, and should behave as a single subscription at
          * certain scenarios.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_GROUP_UUID = "group_uuid";
 
         /**
          * TelephonyProvider column name for group owner. It's the package name who created
          * the subscription group.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_GROUP_OWNER = "group_owner";
 
         /**
          * TelephonyProvider column name for whether a subscription is metered or not, that is,
          * whether the network it connects to charges for subscription or not. For example, paid
          * CBRS or unpaid.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_METERED = "is_metered";
 
         /**
          * TelephonyProvider column name for the profile class of a subscription
          * Only present if {@link #COLUMN_IS_EMBEDDED} is 1.
          * <P>Type: INTEGER (int)</P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_PROFILE_CLASS = "profile_class";
 
         /**
          * TelephonyProvider column name for the port index of the active UICC port.
          * <P>Type: INTEGER (int)</P>
-         * @hide
          */
+        @Hide
         public static final String COLUMN_PORT_INDEX = "port_index";
 
         /**
@@ -5334,59 +5346,53 @@ public final class Telephony {
          * the eUICC and provides connectivity to test equipment
          * for the purpose of testing the device and the eUICC. It
          * is not intended to store any operator credentials.
-         *
-         * @hide
          */
+        @Hide
         public static final int PROFILE_CLASS_TESTING = 0;
 
         /**
          * A provisioning profile is pre-loaded onto the eUICC and
          * provides connectivity to a mobile network solely for the
          * purpose of provisioning profiles.
-         *
-         * @hide
          */
+        @Hide
         public static final int PROFILE_CLASS_PROVISIONING = 1;
 
         /**
          * An operational profile can be pre-loaded or downloaded
          * onto the eUICC and provides services provided by the
          * operator.
-         *
-         * @hide
          */
+        @Hide
         public static final int PROFILE_CLASS_OPERATIONAL = 2;
 
         /**
          * The profile class is unset. This occurs when profile class
          * info is not available. The subscription either has no profile
          * metadata or the profile metadata did not encode profile class.
-         *
-         * @hide
          */
+        @Hide
         public static final int PROFILE_CLASS_UNSET = -1;
 
         /**
          * IMSI (International Mobile Subscriber Identity).
          * <P>Type: TEXT </P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IMSI = "imsi";
 
         /**
          * Whether uicc applications is set to be enabled or disabled. By default it's enabled.
-         * @hide
          */
+        @Hide
         public static final String COLUMN_UICC_APPLICATIONS_ENABLED = "uicc_applications_enabled";
 
         /**
          * TelephonyProvider column name for allowed network types. Indicate which network types
          * are allowed. Default is -1.
          * <P>Type: BIGINT (long) </P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ALLOWED_NETWORK_TYPES = "allowed_network_types";
 
         /**
@@ -5397,145 +5403,127 @@ public final class Telephony {
          * {@link TelephonyManager#ALLOWED_NETWORK_TYPES_REASON_CARRIER},
          * {@link TelephonyManager#ALLOWED_NETWORK_TYPES_REASON_ENABLE_2G}.
          * <P>Type: TEXT </P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_ALLOWED_NETWORK_TYPES_FOR_REASONS =
                 "allowed_network_types_for_reasons";
 
         /**
          * TelephonyProvider column name for RCS configuration.
          * <p>TYPE: BLOB
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_RCS_CONFIG = "rcs_config";
 
         /**
          * TelephonyProvider column name for device to device sharing status.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_D2D_STATUS_SHARING = "d2d_sharing_status";
 
         /**
          * TelephonyProvider column name for VoIMS provisioning. Default is 0.
          * <P>Type: INTEGER </P>
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_VOIMS_OPT_IN_STATUS = "voims_opt_in_status";
 
         /**
          * TelephonyProvider column name for information selected contacts that allow device to
          * device sharing.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_D2D_STATUS_SHARING_SELECTED_CONTACTS =
                 "d2d_sharing_contacts";
 
         /**
         * TelephonyProvider column name for NR Advanced calling
         * Determines if the user has enabled VoNR settings for this subscription.
-        *
-        * @hide
         */
+        @Hide
         public static final String COLUMN_NR_ADVANCED_CALLING_ENABLED =
                 "nr_advanced_calling_enabled";
 
         /**
          * TelephonyProvider column name for the phone number from source CARRIER
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_PHONE_NUMBER_SOURCE_CARRIER =
                 "phone_number_source_carrier";
 
         /**
          * TelephonyProvider column name for the phone number from source IMS
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_PHONE_NUMBER_SOURCE_IMS =
                 "phone_number_source_ims";
 
         /**
          * TelephonyProvider column name for the phone number from source TS43
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_PHONE_NUMBER_SOURCE_TS43 =
                 "phone_number_source_ts43";
 
         /**
          * TelephonyProvider column name for last used TP - message Reference
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_TP_MESSAGE_REF = "tp_message_ref";
 
         /**
          * TelephonyProvider column name for the device's preferred usage setting.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_USAGE_SETTING = "usage_setting";
 
         /**
          * TelephonyProvider column name for user handle associated with this sim.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_USER_HANDLE = "user_handle";
 
         /**
          * TelephonyProvider column name for satellite enabled.
          * By default, it's disabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENABLED = "satellite_enabled";
 
         /**
          * TelephonyProvider column name for satellite attach enabled for carrier. The value of this
          * column is set based on user settings.
          * By default, it's enabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ATTACH_ENABLED_FOR_CARRIER =
                 "satellite_attach_enabled_for_carrier";
 
         /**
          * TelephonyProvider column name to identify eSIM profile of a non-terrestrial network.
          * By default, it's disabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_ONLY_NTN = "is_only_ntn";
 
         /**
          * TelephonyProvider column name for transferred status
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_TRANSFER_STATUS = "transfer_status";
 
         /**
          * TelephonyProvider column name to indicate the service capability bitmasks.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SERVICE_CAPABILITIES = "service_capabilities";
 
         /**
          * TelephonyProvider column name for satellite entitlement status. The value of this column
          * is set based on entitlement query result for satellite configuration.
          * By default, it's disabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_STATUS =
                 "satellite_entitlement_status";
 
@@ -5543,9 +5531,8 @@ public final class Telephony {
          * TelephonyProvider column name for satellite entitlement plmns. The value of this
          * column is set based on entitlement query result for satellite configuration.
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_PLMNS =
                 "satellite_entitlement_plmns";
 
@@ -5553,18 +5540,16 @@ public final class Telephony {
          * TelephonyProvider column name to indicate the satellite ESOS supported. The value of this
          * column is set based on {@link CarrierConfigManager#KEY_SATELLITE_ESOS_SUPPORTED_BOOL}.
          * By default, it's disabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ESOS_SUPPORTED = "satellite_esos_supported";
 
         /**
          * TelephonyProvider column name for satellite provisioned status. The value of this
          * column is set based on whether carrier roaming or OEM-enabled NB-IOT satellite service is
          * provisioned or not. By default, it's disabled.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_SATELLITE_PROVISIONED_FOR_NON_IP_DATAGRAM =
                 "is_satellite_provisioned_for_non_ip_datagram";
 
@@ -5573,9 +5558,8 @@ public final class Telephony {
          * comma [,]. The value of this column is set based on entitlement query result for
          * satellite configuration. Ex : 31026,302820,40445
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_BARRED_PLMNS =
                 "satellite_entitlement_barred_plmns";
 
@@ -5586,9 +5570,8 @@ public final class Telephony {
          * entitlement query result for satellite configuration.
          * Ex : {"302820":0,"31026":1, "40445":0}
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_DATA_PLAN_PLMNS =
                 "satellite_entitlement_data_plan_plmns";
 
@@ -5598,9 +5581,8 @@ public final class Telephony {
          * entitlement query result for satellite configuration.
          * Ex : {"302820":[1,3],"31026":[2,3],"40445":[1,3]}
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_SERVICE_TYPE_MAP =
                 "satellite_entitlement_service_type_map";
 
@@ -5610,9 +5592,8 @@ public final class Telephony {
          * on entitlement query result for satellite configuration.
          * Ex : {"302820":2, "31026":1}
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_DATA_SERVICE_POLICY =
                 "satellite_entitlement_data_service_policy";
 
@@ -5622,18 +5603,16 @@ public final class Telephony {
          * based on entitlement query result for satellite configuration.
          * Ex : {"302820":2, "31026":1}.
          * By default, it's empty.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_SATELLITE_ENTITLEMENT_VOICE_SERVICE_POLICY =
                 "satellite_entitlement_voice_service_policy";
 
         /**
          * TelephonyProvider column name for whether a subscription is for private network.
          * <p>Type: INTEGER (int), 1 for private network or 0 for not.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_IS_PRIVATE_NETWORK = "is_private_network";
 
         /**
@@ -5648,9 +5627,8 @@ public final class Telephony {
          * <p>
          * The value may be {@link android.telephony.SubscriptionPlan#BITRATE_UNKNOWN} if this
          * information is not available from the carrier or not applicable to the plan.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_STREAMING_APP_MAX_DOWNLINK_KBPS =
                 "streaming_app_max_downlink_kbps";
 
@@ -5666,9 +5644,8 @@ public final class Telephony {
          * <p>
          * The value may be {@link android.telephony.SubscriptionPlan#BITRATE_UNKNOWN} if this
          * information is not available from the carrier or not applicable to the plan.
-         *
-         * @hide
          */
+        @Hide
         public static final String COLUMN_STREAMING_APP_MAX_UPLINK_KBPS =
                 "streaming_app_max_uplink_kbps";
 
@@ -5763,9 +5740,8 @@ public final class Telephony {
 
         /**
          * @return All columns in {@link SimInfo} table.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public static List<String> getAllColumns() {
             return ALL_COLUMNS;
@@ -5774,13 +5750,14 @@ public final class Telephony {
 
     /**
      * Stores incoming satellite datagrams.
-     * @hide
      */
+    @Hide
     public static final class SatelliteDatagrams {
+
         /**
          * Not instantiable.
-         * @hide
          */
+        @Hide
         private SatelliteDatagrams() {}
 
         /**
@@ -5800,22 +5777,22 @@ public final class Telephony {
 
         /**
          * The {@code content://} style URI for this provider.
-         * @hide
          */
+        @Hide
         public static final Uri CONTENT_URI = Uri.parse(URL);
 
         /**
          * SatelliteProvider unique key column name is the datagram id.
          * <P>Type: INTEGER (int)</P>
-         * @hide
          */
+        @Hide
         public static final String COLUMN_UNIQUE_KEY_DATAGRAM_ID = "datagram_id";
 
         /**
          * SatelliteProvider column name for storing datagram.
          * <p>TYPE: BLOB
-         * @hide
          */
+        @Hide
         public static final String COLUMN_DATAGRAM = "datagram";
 
         /** All columns in {@link SatelliteDatagrams} table. */
@@ -5826,8 +5803,8 @@ public final class Telephony {
 
         /**
          * @return All columns in {@link SatelliteDatagrams} table.
-         * @hide
          */
+        @Hide
         @NonNull
         public static List<String> getAllColumns() {
             return ALL_COLUMNS;

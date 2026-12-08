@@ -90,6 +90,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** Tests for {@link com.android.server.usb.UsbAuthManager} atest UsbTests:UsbAuthManagerTest */
 @RunWith(AndroidJUnit4.class)
@@ -274,7 +275,7 @@ public class UsbAuthManagerTest {
                         mHandler,
                         mAtomicFile);
         mDeviceProvisionedListener.setAuthManager(mUsbAuthManager);
-        mUsbAuthManager.systemReady();
+        mUsbAuthManager.bootCompleted();
     }
 
     @After
@@ -382,6 +383,26 @@ public class UsbAuthManagerTest {
     }
 
     @Test
+    public void testLogin_bootedUntilScreenUnlocked() throws Exception {
+        // We start booted.
+        assertEquals(mUsbAuthManager.getSystemState(), UsbAuthorizationSystemState.BOOTED);
+
+        // Displaying lock screen without a logged in user should remain booted.
+        mUsbAuthManager.onUpdateScreenLockedState(true);
+        assertEquals(mUsbAuthManager.getSystemState(), UsbAuthorizationSystemState.BOOTED);
+
+        // We shouldn't go from BOOTED to SCREEN_LOCKED without going through LOGGED_IN first.
+        mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        assertEquals(mUsbAuthManager.getSystemState(), UsbAuthorizationSystemState.BOOTED);
+
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+        assertEquals(mUsbAuthManager.getSystemState(), UsbAuthorizationSystemState.LOGGED_IN);
+
+        mUsbAuthManager.onUpdateScreenLockedState(true);
+        assertEquals(mUsbAuthManager.getSystemState(), UsbAuthorizationSystemState.SCREEN_LOCKED);
+    }
+
+    @Test
     public void testLoginFullUser_screenUnlocked_isLoggedIn() throws Exception {
         reset(mService);
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
@@ -392,16 +413,31 @@ public class UsbAuthManagerTest {
 
     @Test
     public void testLoginFullUser_screenLocked_isScreenLocked() throws Exception {
+        // First get to logged in by setting user and no screen lock.
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+
+        // Now lock the screen.
         mUsbAuthManager.onUpdateScreenLockedState(true);
         verify(mService).setSystemState(UsbAuthorizationSystemState.SCREEN_LOCKED);
     }
 
     @Test
-    public void testLoginGuestUser_screenUnlocked_isScreenLocked() throws Exception {
-        mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
-        reset(mService);
+    public void testLoginGuestUser_booted_isBooted() throws Exception {
+        mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_GUEST);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
 
+        verify(mService).setSystemState(UsbAuthorizationSystemState.BOOTED);
+    }
+
+    @Test
+    public void testLoginGuestUser_screenUnlocked_isScreenLocked() throws Exception {
+        // Log in and lock screen
+        mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+        mUsbAuthManager.onUpdateScreenLockedState(true);
+
+        // Switch to guest user
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_GUEST);
         mUsbAuthManager.onUpdateScreenLockedState(false);
 
@@ -509,6 +545,57 @@ public class UsbAuthManagerTest {
     }
 
     @Test
+    public void testCallbacks_askDevice_cancelsOnDeviceRemoval() throws Exception {
+        TestData fake0 = mTestData.get(FAKE0);
+        TestData fake1 = mTestData.get(FAKE1);
+
+        // Inject the last intent into map with device address as key.
+        final ArrayMap<String, Intent> lastAlertIntent = new ArrayMap<>();
+        doAnswer(
+                        (invocation) -> {
+                            Intent intent = invocation.getArgument(0);
+                            UsbDevice device =
+                                    intent.getParcelableExtra(
+                                            UsbManager.EXTRA_DEVICE, UsbDevice.class);
+                            if (device != null) {
+                                lastAlertIntent.put(device.getDeviceName(), intent);
+                            }
+
+                            return null;
+                        })
+                .when(mContext)
+                .startActivityAsUser(any(), any());
+
+        Predicate<Intent> isDetached =
+                (intent) -> {
+                    return intent.getBooleanExtra(
+                            UsbAuthManager.AUTH_ACTIVITY_EXTRA_DETACHED, false);
+                };
+
+        // Add a device as ask device.
+        addConnectedDevice(fake0);
+        mUsbAuthManager.usbDeviceAdded(fake0.deviceAddress);
+        mUsbAuthManager.getEventsListenerForTest().onDeviceAskForAuthorization(fake0.deviceInfo);
+
+        // We should have seen an attached device.
+        assertTrue(lastAlertIntent.containsKey(fake0.deviceAddress));
+        assertFalse(isDetached.test(lastAlertIntent.get(fake0.deviceAddress)));
+        lastAlertIntent.remove(fake0.deviceAddress);
+
+        // Now remove it and make sure we saw a detached intent.
+        mUsbAuthManager.usbDeviceRemoved(fake0.deviceAddress, fake0.device);
+        assertTrue(lastAlertIntent.containsKey(fake0.deviceAddress));
+        assertTrue(isDetached.test(lastAlertIntent.get(fake0.deviceAddress)));
+        lastAlertIntent.remove(fake0.deviceAddress);
+
+        // Try the same without adding to ask list.
+        addConnectedDevice(fake1);
+        mUsbAuthManager.usbDeviceAdded(fake1.deviceAddress);
+        mUsbAuthManager.usbDeviceRemoved(fake1.deviceAddress, fake1.device);
+        assertFalse(lastAlertIntent.containsKey(fake1.deviceAddress));
+    }
+
+    @Test
     public void testCallbacks_allowPersistDevice() throws Exception {
         TestData fake0 = mTestData.get(FAKE0);
         TestData fake1 = mTestData.get(FAKE1);
@@ -552,9 +639,11 @@ public class UsbAuthManagerTest {
                 ArgumentCaptor.forClass(Notification.class);
 
         // Put system into screen locked state.
-        mUsbAuthManager.onUpdateScreenLockedState(true);
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+        mUsbAuthManager.onUpdateScreenLockedState(true);
         verify(mService).setSystemState(UsbAuthorizationSystemState.SCREEN_LOCKED);
+        reset(mService);
 
         // Now send a DenyDefer notice and expect notification to be created
         mUsbAuthManager
@@ -568,7 +657,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
                         notificationCaptor.capture(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
 
         // Assert singular variant.
         assertEquals(
@@ -589,7 +678,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
                         notificationCaptor.capture(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
 
         // Assert multiple devices variant.
         assertEquals(
@@ -613,7 +702,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
                         notificationCaptor.capture(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
     }
 
     @Test
@@ -627,8 +716,9 @@ public class UsbAuthManagerTest {
         mUsbAuthManager.usbDeviceAdded(fake1.deviceAddress);
 
         // Put system into screen locked state.
-        mUsbAuthManager.onUpdateScreenLockedState(true);
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+        mUsbAuthManager.onUpdateScreenLockedState(true);
         verify(mService).setSystemState(UsbAuthorizationSystemState.SCREEN_LOCKED);
 
         // Expect notification to be started when we get the deny + defer.
@@ -643,7 +733,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
 
         // Send another deny defer to update the notification.
         mUsbAuthManager
@@ -656,36 +746,39 @@ public class UsbAuthManagerTest {
         Mockito.clearInvocations(mNotificationManager);
 
         // The first removal should just update the notification.
-        mUsbAuthManager.usbDeviceRemoved(fake1.deviceAddress);
+        mUsbAuthManager.usbDeviceRemoved(fake1.deviceAddress, fake1.device);
         verify(mNotificationManager)
                 .notifyAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
 
         Mockito.clearInvocations(mNotificationManager);
 
         // Remove the second device and expect the notification to be cancelled.
-        mUsbAuthManager.usbDeviceRemoved(fake0.deviceAddress);
+        mUsbAuthManager.usbDeviceRemoved(fake0.deviceAddress, fake0.device);
         verify(mNotificationManager)
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
     }
 
     @Test
-    public void testBooted_processAwaitingOnSystemReady() throws Exception {
+    public void testBooted_processAwaitingOnBootCompleted() throws Exception {
         TestData fake0 = mTestData.get(FAKE0);
         TestData fake1 = mTestData.get(FAKE1);
+        TestData fake2 = mTestData.get(FAKE2);
+
+        // Intercept the start dialog activity and do nothing.
+        doNothing().when(mContext).startActivityAsUser(any(), any());
 
         addConnectedDevice(fake0);
         addConnectedDevice(fake1);
-        mUsbAuthManager.usbDeviceAdded(fake0.deviceAddress);
-        mUsbAuthManager.usbDeviceAdded(fake1.deviceAddress);
+        addConnectedDevice(fake2);
 
-        List<UsbAuthDeviceInfo> askList = List.of(fake0.deviceInfo);
+        List<UsbAuthDeviceInfo> askList = List.of(fake0.deviceInfo, fake2.deviceInfo);
         List<UsbAuthDeviceInfo> allowPersistList = List.of(fake1.deviceInfo);
 
         // Persist the fake used for ask (so we can just check authorization result).
@@ -697,15 +790,24 @@ public class UsbAuthManagerTest {
         // We should be starting in booted state.
         verify(mService).setSystemState(UsbAuthorizationSystemState.BOOTED);
 
-        // No device should have been authorized at this point.
+        // Add the devices.
+        mUsbAuthManager.usbDeviceAdded(fake0.deviceAddress);
+        mUsbAuthManager.usbDeviceAdded(fake1.deviceAddress);
+        mUsbAuthManager.usbDeviceAdded(fake2.deviceAddress);
+
+        // No device should have been authorized at this point and we shouldn't have started any
+        // alerts.
         verify(mService, never()).setAuthorizationStatus(any(), anyInt());
+        verify(mContext, never()).startActivityAsUser(any(), any());
 
-        // Trigger system ready which will get the pending devices and run callback handling.
-        mUsbAuthManager.systemReady();
+        // Trigger boot completed which will get the pending devices and run callback handling.
+        mUsbAuthManager.bootCompleted();
 
-        // Ask device should be authorized and allowPersist device should be denied.
+        // Devices should result in authorized, denied and starting an alert.
         verify(mService).setAuthorizationStatus(fake0.deviceInfo, AUTHORIZED);
         verify(mService).setAuthorizationStatus(fake1.deviceInfo, DENIED);
+        verify(mService, never()).setAuthorizationStatus(eq(fake2.deviceInfo), anyInt());
+        verify(mContext).startActivityAsUser(any(), any());
     }
 
     @Test
@@ -729,7 +831,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
         verify(mHandler).postDelayed(mTimeoutCaptor.capture(), eq(UsbAuthManager.LOGIN_TIMEOUT_MS));
         mTimeoutCaptor.getValue().run();
         verify(mService).setAuthorizationStatus(fake0.deviceInfo, DENIED);
@@ -737,7 +839,7 @@ public class UsbAuthManagerTest {
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
 
         Mockito.clearInvocations(mService);
         Mockito.clearInvocations(mNotificationManager);
@@ -751,7 +853,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
         verify(mHandler).postDelayed(any(), eq(UsbAuthManager.LOGIN_TIMEOUT_MS));
 
         // Send dismiss broadcast intent directly to the captured notification.
@@ -764,7 +866,7 @@ public class UsbAuthManagerTest {
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
     }
 
     @Test
@@ -787,7 +889,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         notificationCaptor.capture(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
 
         // There should have been no timers running and we simply added a new one.
         verify(mHandler, never()).removeCallbacks(any());
@@ -811,7 +913,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         notificationCaptor.capture(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
 
         // We should have cancelled the previous timer and added a new one.
         verify(mHandler).removeCallbacks(any());
@@ -843,7 +945,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
 
         Mockito.clearInvocations(mNotificationManager);
         Mockito.clearInvocations(mHandler);
@@ -857,7 +959,7 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
         verify(mHandler).removeCallbacks(any());
         verify(mHandler).postDelayed(any(), eq(UsbAuthManager.LOGIN_TIMEOUT_MS));
 
@@ -865,7 +967,7 @@ public class UsbAuthManagerTest {
         Mockito.clearInvocations(mHandler);
 
         // Removing one device should update notification and not update timer.
-        mUsbAuthManager.usbDeviceRemoved(fake1.deviceAddress);
+        mUsbAuthManager.usbDeviceRemoved(fake1.deviceAddress, fake1.device);
         verify(mHandler, never()).removeCallbacks(any());
         verify(mHandler, never()).postDelayed(any(), eq(UsbAuthManager.LOGIN_TIMEOUT_MS));
         verify(mNotificationManager)
@@ -873,18 +975,17 @@ public class UsbAuthManagerTest {
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
                         any(),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.SYSTEM));
 
         Mockito.clearInvocations(mNotificationManager);
 
         // Remove the device and expect the notification to be cancelled.
-        mUsbAuthManager.usbDeviceRemoved(fake0.deviceAddress);
+        mUsbAuthManager.usbDeviceRemoved(fake0.deviceAddress, fake0.device);
         verify(mNotificationManager)
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
-                        eq(UserHandle.ALL));
-
+                        eq(UserHandle.SYSTEM));
     }
 
     @Test
@@ -912,12 +1013,12 @@ public class UsbAuthManagerTest {
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_FINISH_LOGGING_IN_REMINDER),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
         verify(mNotificationManager)
                 .cancelAsUser(
                         any(),
                         eq(SystemMessage.NOTE_USB_AUTH_SCREEN_LOCKED_REMINDER),
-                        eq(UserHandle.ALL));
+                        eq(UserHandle.of(TEST_USER_ID_FULL_ADMIN)));
     }
 
     @Test
@@ -1015,9 +1116,10 @@ public class UsbAuthManagerTest {
         fingerprints = mUsbAuthManager.getPersistedFingerprintsCopyForTesting();
         assertEquals(2, fingerprints.size());
 
-        // Go into locked state
-        mUsbAuthManager.onUpdateScreenLockedState(true);
+        // Go into locked state by first unlocking and then locking.
         mUsbAuthManager.onUpdateLoggedInState(true, TEST_USER_ID_FULL_ADMIN);
+        mUsbAuthManager.onUpdateScreenLockedState(false);
+        mUsbAuthManager.onUpdateScreenLockedState(true);
         verify(mService).setSystemState(UsbAuthorizationSystemState.SCREEN_LOCKED);
 
         // On entering locked (from BOOTED), we should have removed the stale entry.

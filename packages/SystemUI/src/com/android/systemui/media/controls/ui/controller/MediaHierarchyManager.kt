@@ -41,7 +41,6 @@ import com.android.systemui.communal.ui.viewmodel.CommunalTransitionViewModel
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.dreams.DreamOverlayStateController
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.keyguard.WakefulnessLifecycle
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
@@ -49,7 +48,6 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInterac
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.ui.view.MediaHost
-import com.android.systemui.media.dream.MediaDreamComplication
 import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
@@ -66,14 +64,14 @@ import com.android.systemui.statusbar.phone.KeyguardBypassController
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.statusbar.policy.SplitShadeStateController
-import com.android.systemui.statusbar.quickactions.popups.StatusBarPopupChips
+import com.android.systemui.statusbar.quickactions.StatusBarQuickActionChips
 import com.android.systemui.util.animation.UniqueObjectHostView
+import com.android.systemui.util.kotlin.collectDirect
 import com.android.systemui.util.kotlin.mapDirect
 import com.android.systemui.util.settings.SecureSettings
 import java.io.PrintWriter
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -114,7 +112,6 @@ constructor(
     private val mediaCarouselController: MediaCarouselController,
     private val mediaReorderController: MediaReorderController,
     private val mediaManager: MediaDataManager,
-    private val dreamOverlayStateController: DreamOverlayStateController,
     private val keyguardInteractor: KeyguardInteractor,
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
     private val communalTransitionViewModel: CommunalTransitionViewModel,
@@ -386,7 +383,7 @@ constructor(
     /** Is the Media Control StatusBarPopup showing */
     var isMediaControlPopupShowing: Boolean = false
         set(value) {
-            if (field != value && StatusBarPopupChips.isEnabled) {
+            if (field != value && StatusBarQuickActionChips.isEnabled) {
                 field = value
                 updateDesiredLocation(forceNoAnimation = true)
             }
@@ -428,24 +425,6 @@ constructor(
                 if (!value) {
                     updateDesiredLocation()
                 }
-            }
-        }
-
-    /** Is the dream overlay currently active */
-    private var dreamOverlayActive: Boolean = false
-        private set(value) {
-            if (field != value) {
-                field = value
-                updateDesiredLocation(forceNoAnimation = true)
-            }
-        }
-
-    /** Is the dream media complication currently active */
-    private var dreamMediaComplicationActive: Boolean = false
-        private set(value) {
-            if (field != value) {
-                field = value
-                updateDesiredLocation(forceNoAnimation = true)
             }
         }
 
@@ -568,21 +547,6 @@ constructor(
             }
         )
 
-        dreamOverlayStateController.addCallback(
-            object : DreamOverlayStateController.Callback {
-                override fun onComplicationsChanged() {
-                    dreamMediaComplicationActive =
-                        dreamOverlayStateController.complications.any {
-                            it is MediaDreamComplication
-                        }
-                }
-
-                override fun onStateChanged() {
-                    dreamOverlayStateController.isOverlayActive.also { dreamOverlayActive = it }
-                }
-            }
-        )
-
         wakefulnessLifecycle.addObserver(
             object : WakefulnessLifecycle.Observer {
                 override fun onFinishedGoingToSleep() {
@@ -643,7 +607,7 @@ constructor(
         }
 
         coroutineScope.launch {
-            shadeInteractor.shadeExpansion.collect { expansion ->
+            shadeInteractor.shadeExpansionFlow.collect { expansion ->
                 if (expansion >= 1f || expansion <= 0f) {
                     // Shade has fully expanded or collapsed: force transition amount update
                     setTransitionToFullShadeAmount(expansion)
@@ -652,7 +616,7 @@ constructor(
         }
 
         coroutineScope.launch {
-            shadeModeInteractor.shadeMode.collect { shadeMode ->
+            shadeModeInteractor.shadeModeFlow.collect { shadeMode ->
                 inSplitShade = shadeMode is ShadeMode.Split
                 updateConfiguration()
                 updateDesiredLocation(forceNoAnimation = true, forceStateUpdate = true)
@@ -691,12 +655,12 @@ constructor(
                     // keep on communal before the shade is expanded enough to show the elements
                     // in
                     // QS
-                    shadeInteractor.shadeExpansion
+                    shadeInteractor.shadeExpansionFlow
                         .mapDirect { it < EXPANSION_THRESHOLD }
                         .distinctUntilChanged(),
                     ::Triple,
                 )
-                .collectLatest { (communalShowing, isDreaming, isShadeExpanding) ->
+                .collectDirect { (communalShowing, isDreaming, isShadeExpanding) ->
                     isCommunalShowing = communalShowing
                     onCommunalDreamingAndShadeExpanding =
                         communalShowing && isDreaming && isShadeExpanding
@@ -1283,9 +1247,8 @@ constructor(
             (onCommunalNotDreaming && qsExpansion == 0.0f) || onCommunalDreamingAndShadeExpanding
         val location =
             when {
-                isMediaControlPopupShowing && StatusBarPopupChips.isEnabled ->
+                isMediaControlPopupShowing && StatusBarQuickActionChips.isEnabled ->
                     LOCATION_STATUS_BAR_POPUP
-                dreamOverlayActive && dreamMediaComplicationActive -> LOCATION_DREAM_OVERLAY
                 onCommunal -> LOCATION_COMMUNAL_HUB
                 (qsExpansion > 0.0f || inSplitShade) && !onLockscreen -> LOCATION_QS
                 qsExpansion > EXPANSION_THRESHOLD && onLockscreen -> LOCATION_QS
@@ -1434,9 +1397,6 @@ constructor(
         /** Attached on the lock screen */
         const val LOCATION_LOCKSCREEN = 2
 
-        /** Attached on the dream overlay */
-        const val LOCATION_DREAM_OVERLAY = 3
-
         /** Attached to a view in the communal UI grid */
         const val LOCATION_COMMUNAL_HUB = 4
 
@@ -1486,7 +1446,6 @@ private annotation class TransformationType
             MediaHierarchyManager.LOCATION_QS,
             MediaHierarchyManager.LOCATION_QQS,
             MediaHierarchyManager.LOCATION_LOCKSCREEN,
-            MediaHierarchyManager.LOCATION_DREAM_OVERLAY,
             MediaHierarchyManager.LOCATION_COMMUNAL_HUB,
             MediaHierarchyManager.LOCATION_STATUS_BAR_POPUP,
             MediaHierarchyManager.LOCATION_UNKNOWN,

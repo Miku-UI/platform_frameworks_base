@@ -36,6 +36,7 @@ import com.android.systemui.keyguard.shared.model.KeyguardSlotPickerRepresentati
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shared.Flags
 import com.android.systemui.util.kotlin.FlowDumperImpl
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import java.io.PrintWriter
@@ -75,21 +76,22 @@ constructor(
 
     // Configs for all keyguard quick affordances, mapped by the quick affordance ID as key
     private val configsByAffordanceId: Map<String, KeyguardQuickAffordanceConfig> =
-        configs.associateBy { it.key }
-    private val userId: Flow<Int> =
-        conflatedCallbackFlow {
-            val callback =
-                object : UserTracker.Callback {
-                    override fun onUserChanged(newUser: Int, userContext: Context) {
-                        trySendWithFailureLogging(newUser, TAG)
-                    }
-                }
-
-            userTracker.addCallback(callback) { it.run() }
-            trySendWithFailureLogging(userTracker.userId, TAG)
-
-            awaitClose { userTracker.removeCallback(callback) }
+        configs.associateBy {
+            it.key
         }
+    private val userId: Flow<Int> = conflatedCallbackFlow {
+        val callback =
+            object : UserTracker.Callback {
+                override fun onUserChanged(newUser: Int, userContext: Context) {
+                    trySendWithFailureLogging(newUser, TAG)
+                }
+            }
+
+        userTracker.addCallback(callback) { it.run() }
+        trySendWithFailureLogging(userTracker.userId, TAG)
+
+        awaitClose { userTracker.removeCallback(callback) }
+    }
 
     private val selectionManager: StateFlow<KeyguardQuickAffordanceSelectionManager> =
         userId
@@ -160,6 +162,7 @@ constructor(
      */
     suspend fun getAffordancePickerRepresentations():
         List<KeyguardQuickAffordancePickerRepresentation> {
+        val isCustomizationEnabled = Flags.enableLockscreenShortcutEnablementDialogCustomization()
         return configsByAffordanceId.values
             .associateWith { config -> config.getPickerScreenState() }
             .filterNot { (_, pickerState) ->
@@ -174,22 +177,51 @@ constructor(
                     id = config.key,
                     name = config.pickerName(),
                     iconResourceId = config.pickerIconResourceId,
+                    iconPackageName = config.pickerIconPackageName(),
                     isEnabled =
                         pickerState is KeyguardQuickAffordanceConfig.PickerScreenState.Default,
-                    explanation = disabledPickerState?.explanation,
-                    actionText = disabledPickerState?.actionText,
-                    actionIntent =
-                        disabledPickerState?.actionIntent?.apply {
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                            )
+                    enablementTitle =
+                        if (isCustomizationEnabled) disabledPickerState?.enablementTitle else null,
+                    enablementExplanation = disabledPickerState?.enablementExplanation,
+                    enablementActionText = disabledPickerState?.enablementActionText,
+                    enablementActionIntent =
+                        disabledPickerState?.enablementActionIntent?.apply {
+                            if (!ACTIVITIES_WITH_RESULT.contains(action)) {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+                                )
+                            }
+                        },
+                    enablementCancelIntent =
+                        if (isCustomizationEnabled) {
+                            disabledPickerState?.enablementCancelIntent?.apply {
+                                if (!ACTIVITIES_WITH_RESULT.contains(action)) {
+                                    addFlags(
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_NEW_TASK
+                                    )
+                                }
+                            }
+                        } else {
+                            null
                         },
                     configureIntent =
-                        defaultPickerState?.configureIntent?.apply {
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                            )
+                        defaultPickerState?.configureIntent?.let { intent ->
+                            if (ACTIVITIES_WITH_RESULT.contains(intent.action)) {
+                                intent
+                            } else {
+                                intent.apply {
+                                    addFlags(
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_NEW_TASK
+                                    )
+                                }
+                            }
                         },
+                    deleteTitle = defaultPickerState?.deleteTitle,
+                    deleteDescription = defaultPickerState?.deleteDescription,
+                    deleteConfirmationActionIntent =
+                        defaultPickerState?.deleteConfirmationActionIntent,
                 )
             }
             .sortedBy { it.name }
@@ -258,5 +290,11 @@ constructor(
     companion object {
         private const val TAG = "KeyguardQuickAffordanceRepository"
         private const val SLOT_CONFIG_DELIMITER = ":"
+        const val ACTION_LAUNCH_QUICK_AFFORDANCE_APP_PICKER =
+            "com.android.systemui.action.LAUNCH_QUICK_AFFORDANCE_APP_PICKER"
+
+        // Activities that return results shouldn't have flag FLAG_ACTIVITY_NEW_TASK or
+        // FLAG_ACTIVITY_CLEAR_TOP or the result won't get delivered
+        private val ACTIVITIES_WITH_RESULT = setOf(ACTION_LAUNCH_QUICK_AFFORDANCE_APP_PICKER)
     }
 }

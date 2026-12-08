@@ -23,11 +23,16 @@ import androidx.compose.ui.Modifier
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.UserAction
 import com.android.compose.animation.scene.UserActionResult
+import com.android.compose.animation.scene.animateContentDpAsState
 import com.android.compose.animation.scene.animateContentFloatAsState
+import com.android.systemui.Flags.startOnGoneSceneIfNoLockscreen
+import com.android.systemui.common.ui.compose.windowinsets.LocalScreenCornerRadius
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.ui.composable.elements.NotificationStackElementProvider
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.notifications.ui.composable.SnoozableHeadsUpNotificationPlaceholder
+import com.android.systemui.notifications.ui.composable.Notifications
+import com.android.systemui.notifications.ui.composable.SnoozableHeadsUpPlaceholder
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.viewmodel.GoneUserActionsViewModel
@@ -47,6 +52,7 @@ class GoneScene
 constructor(
     private val notificationStackScrollView: Lazy<NotificationScrollView>,
     private val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
+    private val notificationStackElementProvider: Lazy<NotificationStackElementProvider>,
     private val viewModelFactory: GoneUserActionsViewModel.Factory,
 ) : ExclusiveActivatable(), Scene {
     override val key = Scenes.Gone
@@ -54,6 +60,7 @@ constructor(
     private val actionsViewModel: GoneUserActionsViewModel by lazy { viewModelFactory.create() }
 
     override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+    override val userActionsInitialized = actionsViewModel.actionsInitialized
 
     override val alwaysCompose: Boolean = false
 
@@ -63,12 +70,24 @@ constructor(
 
     @Composable
     override fun ContentScope.Content(modifier: Modifier) {
+        // Ensure that the NotificationStackElementProvider is instantiated - only after it
+        // initializes SharedNotificationContainerBinder can the SharedNotificationContainer be
+        // placed in the Notification Shade.
+        if (startOnGoneSceneIfNoLockscreen()) {
+            notificationStackElementProvider.get()
+        }
+
         animateContentFloatAsState(
             value = QuickSettings.SharedValues.SquishinessValues.GoneSceneStarting,
             key = QuickSettings.SharedValues.TilesSquishiness,
         )
+        animateContentDpAsState(
+            value = LocalScreenCornerRadius.current,
+            key = Notifications.SharedValues.NotificationScrimCornerRadius,
+            canOverflow = false,
+        )
         Spacer(modifier.fillMaxSize())
-        SnoozableHeadsUpNotificationPlaceholder(
+        SnoozableHeadsUpPlaceholder(
             tag = "GoneScene",
             stackScrollView = notificationStackScrollView.get(),
             viewModel =

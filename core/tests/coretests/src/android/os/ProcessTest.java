@@ -18,6 +18,7 @@
 package android.os;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -109,7 +110,6 @@ public class ProcessTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPccUidMapping() {
         int appUid = Process.FIRST_APPLICATION_UID + 123;
         int pccUid = Process.FIRST_PCC_UID + 123;
@@ -119,17 +119,60 @@ public class ProcessTest {
     }
 
     @Test(expected = IllegalArgumentException.class)
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testGetAppUidForPrivateComputeCoreUid_invalidInput() {
         int appUid = Process.FIRST_APPLICATION_UID + 123;
         Process.getAppUidForPrivateComputeCoreUid(appUid);
     }
 
     @Test(expected = IllegalArgumentException.class)
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testGetPrivateComputeCoreUidForAppUid_invalidInput() {
         int pccUid = Process.FIRST_PCC_UID + 123;
         Process.getPrivateComputeCoreUidForAppUid(pccUid);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_PCC_CALLER_CHECKS_CHANGES)
+    public void testAreUidsForSameApplication_sameUids() {
+        assertTrue(Process.areUidsForSameApplication(Process.FIRST_APPLICATION_UID,
+                Process.FIRST_APPLICATION_UID));
+        assertTrue(Process.areUidsForSameApplication(Process.FIRST_PCC_UID,
+                Process.FIRST_PCC_UID));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_PCC_CALLER_CHECKS_CHANGES)
+    public void testAreUidsForSameApplication_equivalentMapping() {
+        assertTrue(
+                Process.areUidsForSameApplication(
+                        Process.FIRST_PCC_UID, Process.FIRST_APPLICATION_UID));
+        assertTrue(
+                Process.areUidsForSameApplication(
+                        Process.LAST_PCC_UID, Process.LAST_APPLICATION_UID));
+
+        int intermediateAppUid = Process.FIRST_APPLICATION_UID + 5000;
+        int intermediatePccUid = Process.FIRST_PCC_UID + 5000;
+        assertTrue(Process.areUidsForSameApplication(intermediatePccUid,
+                intermediateAppUid));
+
+        int user1AppUid = UserHandle.getUid(1, Process.FIRST_APPLICATION_UID);
+        int user1PccUid = UserHandle.getUid(1, Process.FIRST_PCC_UID);
+        assertTrue(Process.areUidsForSameApplication(user1PccUid, user1AppUid));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_PCC_CALLER_CHECKS_CHANGES)
+    public void testAreUidsForSameApplication_nonEquivalentMapping() {
+        assertFalse(
+                Process.areUidsForSameApplication(
+                        Process.FIRST_APPLICATION_UID, Process.FIRST_APPLICATION_UID + 1));
+
+        assertFalse(
+                Process.areUidsForSameApplication(
+                        Process.FIRST_PCC_UID, Process.FIRST_APPLICATION_UID + 1));
+
+        int user1AppUid = UserHandle.getUid(1, Process.FIRST_APPLICATION_UID);
+        int user0PccUid = Process.FIRST_PCC_UID;
+        assertFalse(Process.areUidsForSameApplication(user0PccUid, user1AppUid));
     }
 
     @Test

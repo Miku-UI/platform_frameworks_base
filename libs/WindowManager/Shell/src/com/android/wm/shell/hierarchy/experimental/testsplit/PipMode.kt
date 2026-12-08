@@ -22,6 +22,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.SurfaceControl
 import android.view.View
@@ -30,7 +31,6 @@ import android.view.WindowManager.TRANSIT_CHANGE
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.util.TypedValue
 import android.window.TaskCreationParams
 import android.window.TransitionInfo
 import android.window.WindowAnimationState
@@ -40,35 +40,38 @@ import com.android.wm.shell.hierarchy.ContainerHierarchy
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.containers.ViewOverlayContainer
 import com.android.wm.shell.hierarchy.modes.Mode
-import com.android.wm.shell.hierarchy.modes.handheld.HandheldModeRequester
+import com.android.wm.shell.hierarchy.modes.PresentationState
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.properties.TaskContainerProperties
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot
-import com.android.wm.shell.hierarchy.utils.HierarchyUtils
+import com.android.wm.shell.hierarchy.updates.HierarchyUpdateRequester
 import com.android.wm.shell.transition.AnimationPlan
 import com.android.wm.shell.transition.DetachResult
 import com.android.wm.shell.transition.ITransitionAnimation
 import java.io.PrintWriter
 
 /**
- * A Simple mode to simulate PIP.
- * Draws a small window in bottom right corner with overlay buttons to exit the mode.
+ * A Simple mode to simulate PIP. Draws a small window in bottom right corner with overlay buttons
+ * to exit the mode.
  */
 class PipMode(
     private val appContext: Context,
     private val hierarchy: ContainerHierarchy,
-    private val modeRequester: HandheldModeRequester,
+    private val hierarchyUpdateRequester: HierarchyUpdateRequester,
 ) : Mode {
+    // A temporary callback, in general modes should not request other modes.
+    var createSplitRequest: ((Int, Container) -> WindowContainerTransaction)? = null
     private val TAG = PipMode::class.simpleName
 
     private val rootsPerDisplay = mutableMapOf<Int, Container>()
     private val overlays = mutableMapOf<WindowContainerToken, ViewOverlayContainer>()
+    private val modeState = DefaultState()
 
     private var activeContainer: Container? = null
 
-    override fun prepareForDisplay(updateContext: Mode.UpdateContext, display: Container) {
+    override fun onDisplayAdded(updateModeParams: Mode.UpdateModeParams, display: Container) {
         val displayId = display.props<DisplayContainerProperties>().displayId
-        Log.d(TAG, "prepareForDisplay: $displayId")
+        Log.d(TAG, "onDisplayAdded: $displayId")
 
         // Create root task for PIP
         // TaskOrganizer.createTask throws IllegalArgumentException with PINNED and non-activity.
@@ -80,15 +83,18 @@ class PipMode(
                 .setWindowingMode(WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW)
                 .build()
 
-        val pipRoot = hierarchy.update.createTask(params, this)
+        val pipRoot = hierarchyUpdateRequester.createTask(params, this)
         rootsPerDisplay[displayId] = pipRoot
 
         val windowContext = display.displayProps().createWindowContext(appContext)
-        setupOverlay(updateContext, pipRoot, windowContext)
+        setupOverlay(updateModeParams, pipRoot, windowContext)
     }
 
-    private fun setupOverlay(updateContext: Mode.UpdateContext, root: Container, windowContext: Context) {
-        val density = root.props.config.densityDpi / 160f
+    private fun setupOverlay(
+        updateModeParams: Mode.UpdateModeParams,
+        root: Container,
+        windowContext: Context,
+    ) {
         val overlay =
             ViewOverlayContainer(
                 WindowContainerToken.createProxy(":pip_mode_overlay"),
@@ -99,7 +105,7 @@ class PipMode(
         overlay.initialize(windowContext)
         overlays[root.token] = overlay
 
-        val tx = updateContext.preTransitionTx!!
+        val tx = updateModeParams.preTransitionTx
         overlay.surface.setLayer(tx, Integer.MAX_VALUE).hide(tx)
     }
 
@@ -110,35 +116,36 @@ class PipMode(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            containerLayout.addView(
-                createOverlayButton(context, "CLEAR", Color.argb(200, 255, 0, 0)) {
-                    exitPipMode(root)
-                },
-                LinearLayout.LayoutParams(0, MATCH_PARENT).apply { weight = 1f },
-            )
+        containerLayout.addView(
+            createOverlayButton(context, "CLEAR", Color.argb(200, 255, 0, 0)) { exitPipMode(root) },
+            LinearLayout.LayoutParams(0, MATCH_PARENT).apply { weight = 1f },
+        )
 
-            containerLayout.addView(
-                createOverlayButton(context, "SplitMode", Color.argb(200, 0, 0, 255)) {
-                    val child = activeContainer
-                    if (child != null) {
-                        val display = HierarchyUtils.getAncestorDisplay(child)
-                        val wct = modeRequester.requestEnterSplitMode(child,
-                            Mode.EnterRequestContext(display!!.displayProps().displayId)
-                        )
-                        wct?.let {
-                            hierarchy.update.wm("PIP back to split", TRANSIT_CHANGE, it)
-                        }
+        containerLayout.addView(
+            createOverlayButton(context, "SplitMode", Color.argb(200, 0, 0, 255)) {
+                val child = activeContainer
+                if (child != null) {
+                    val display = child.findParent(Container::isDisplay)
+                    val displayId = display!!.displayProps().displayId
+                    createSplitRequest?.invoke(displayId, child)?.let { wct ->
+                        hierarchyUpdateRequester.wm("PIP back to split", TRANSIT_CHANGE, wct)
                         activeContainer = null
                     }
-                },
-                LinearLayout.LayoutParams(0, MATCH_PARENT).apply { weight = 1f },
-            )
+                }
+            },
+            LinearLayout.LayoutParams(0, MATCH_PARENT).apply { weight = 1f },
+        )
 
-            parent.addView(containerLayout, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            return parent
+        parent.addView(containerLayout, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        return parent
     }
 
-    private fun createOverlayButton(context: Context, label: String, color: Int, onClick: () -> Unit): FrameLayout {
+    private fun createOverlayButton(
+        context: Context,
+        label: String,
+        color: Int,
+        onClick: () -> Unit,
+    ): FrameLayout {
         return FrameLayout(context).apply {
             setBackgroundColor(color)
             addView(
@@ -160,7 +167,7 @@ class PipMode(
         Log.d(TAG, "Exiting PIP mode for $child")
 
         val displayId = root.props<TaskContainerProperties>().taskInfo.displayId
-        val tda = HierarchyUtils.getTaskDisplayArea(hierarchy.root, displayId)
+        val tda = hierarchy.getTaskDisplayArea(displayId)
 
         val wct = WindowContainerTransaction()
         wct.reparent(child.token, tda?.token, true)
@@ -171,20 +178,19 @@ class PipMode(
             // TODO: Hide overlay via transaction?
         }
 
-        hierarchy.update.wm("Exit PIP", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("Exit PIP", TRANSIT_CHANGE, wct)
         activeContainer = null
     }
 
-    override fun requestEnterMode(
-        task: Container,
-        request: Mode.EnterRequestContext,
-        wct: WindowContainerTransaction,
-    ): Boolean {
+    override fun createEnterModeTransaction(
+        request: Mode.EnterModeParams
+    ): WindowContainerTransaction {
+        val task = request.tasks.first()
         Log.d(TAG, "Entering PIP mode for $task")
         val displayId = request.displayId
-        val root = rootsPerDisplay[displayId] ?: return false
-        wct.reparent(task.token, root.token, true)
-        wct.reorder(root.token, true)
+        val root =
+            rootsPerDisplay[displayId]
+                ?: throw IllegalStateException("No root for the display displayId: $displayId")
 
         // Initial bounds
         val displayBounds = root.props.bounds
@@ -196,19 +202,19 @@ class PipMode(
         val left = right - sizePx
         val top = bottom - sizePx
 
-        wct.setBounds(task.token, Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()))
-
         activeContainer = task
-        return true
+        return WindowContainerTransaction()
+            .reparent(task.token, root.token, true)
+            .reorder(root.token, true)
+            .setBounds(task.token, Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()))
     }
 
     override fun containersChanged(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         enteringContainers: List<Container>,
         changedContainers: List<Container>,
         globalStateChanged: Boolean,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {
         val subject = (enteringContainers + changedContainers).firstOrNull() ?: return
         val displayId = subject.props<TaskContainerProperties>().taskInfo.displayId
@@ -217,7 +223,7 @@ class PipMode(
         val overlay = overlays[root.token] ?: return
         val child = activeContainer
 
-        val tx = updateContext.preTransitionTx ?: return
+        val tx = updateModeParams.preTransitionTx
 
         if (child != null && child.parent == root) {
             val displayBounds = root.props.bounds
@@ -239,25 +245,13 @@ class PipMode(
         } else {
             overlay.surface.hide(tx)
         }
-
-        if (animationPlan != null) {
-            val changes = snapshot.getChanges(subject)
-            val parentChanged = changes.get(HierarchySnapshot.CHANGED_PARENT)
-            val modeChanged = changes.get(HierarchySnapshot.CHANGED_MODE)
-            val windowingModeChanged = changes.get(HierarchySnapshot.CHANGED_WINDOWING_MODE)
-
-            if (parentChanged || modeChanged || windowingModeChanged) {
-                animationPlan.setAnimation(subject.token, PipEnterAnimation(subject, snapshot))
-            }
-        }
     }
 
     override fun containersRemoved(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         leavingContainers: List<Container>,
         removedContainers: List<Container>,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {
         val child = activeContainer
         if (child != null && leavingContainers.contains(child)) {
@@ -265,8 +259,8 @@ class PipMode(
             val displayId = child.props<TaskContainerProperties>().taskInfo.displayId
             val root = rootsPerDisplay[displayId]
             val overlay = root?.let { overlays[it.token] }
-            val tx = updateContext.preTransitionTx
-            if (overlay != null && tx != null) {
+            val tx = updateModeParams.preTransitionTx
+            if (overlay != null) {
                 overlay.surface.hide(tx)
             }
             activeContainer = null
@@ -299,8 +293,7 @@ class PipMode(
 
     override fun onShellCommand(displayId: Int, args: MutableList<String>, pw: PrintWriter) {}
 
-    private inner class PipEnterAnimation(val subject: Container, val snapshot: HierarchySnapshot) :
-        ITransitionAnimation {
+    private inner class PipEnterAnimation(val subject: Container) : ITransitionAnimation {
         override fun getDebugName() = "PipEnterAnimation"
 
         override fun detach(
@@ -310,16 +303,30 @@ class PipMode(
             return DetachResult(emptyList())
         }
 
+        override fun end() {}
+
         override fun start(
             info: TransitionInfo,
             from: List<WindowAnimationState>,
             cb: ITransitionAnimation.IFinishedCallback,
         ) {
+            var animState: WindowAnimationState? = null
+            // TODO: Move logic into helper util
+            for ((i, change) in info.changes.withIndex()) {
+                val token = change.container
+                if (token == null || subject.token != token) {
+                    continue
+                }
+                animState = from[i]
+            }
+            if (animState == null) {
+                throw IllegalStateException("Animation state not found for $subject")
+            }
+
             // TODO: Use the `from` WindowAnimationState to seamlessly continue mid-animation
             //  transitions.
             // start bounds from snapshot
-            val startState = snapshot.snapshots[subject]
-            val startBounds = startState?.props?.bounds
+            val startBounds = animState.bounds
             val endBounds = subject.props.bounds
 
             Log.d(TAG, "Anim Start: subject=$subject startBounds=$startBounds endBounds=$endBounds")
@@ -376,6 +383,31 @@ class PipMode(
                 }
             )
             anim.start()
+        }
+    }
+
+    override fun getDefaultState(): PresentationState {
+        return modeState
+    }
+
+    inner class DefaultState : PresentationState {
+
+        override fun detachForTransition(container: Container): WindowAnimationState {
+            return WindowAnimationState().apply {
+                // TODO: Fill this properly
+                bounds = RectF(container.props.bounds)
+                scale = 1f
+                timestamp = System.currentTimeMillis()
+            }
+        }
+
+        override fun planTransition(
+            enteringContainers: List<Container>,
+            changedContainers: List<Container>,
+            animationPlan: AnimationPlan,
+        ) {
+            val subject = (enteringContainers + changedContainers).firstOrNull() ?: return
+            animationPlan.setAnimation(subject.token, PipEnterAnimation(subject))
         }
     }
 }

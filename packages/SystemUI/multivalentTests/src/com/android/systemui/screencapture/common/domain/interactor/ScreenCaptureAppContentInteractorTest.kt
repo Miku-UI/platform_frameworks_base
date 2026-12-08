@@ -16,6 +16,7 @@
 
 package com.android.systemui.screencapture.common.domain.interactor
 
+import android.graphics.drawable.Icon
 import android.media.projection.MediaProjectionAppContent
 import android.os.UserHandle
 import androidx.core.graphics.createBitmap
@@ -24,8 +25,8 @@ import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
+import com.android.systemui.mediaprojection.data.repository.fakeMediaProjectionRepository
 import com.android.systemui.screencapture.common.data.repository.fakeScreenCaptureAppContentRepository
-import com.android.systemui.screencapture.common.domain.model.ScreenCaptureAppContent
 import com.android.systemui.screencapture.common.repository.FakeAppContentProjectionCallback
 import com.android.systemui.screencapture.common.shared.model.ScreenCaptureUiParameters
 import com.android.systemui.testKosmosNew
@@ -42,10 +43,12 @@ class ScreenCaptureAppContentInteractorTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
 
     private val fakeUserHandle = UserHandle.of(123)
+    private val fakeIconBitmap1 = createBitmap(50, 50)
     private val fakeMediaProjectionAppContent1 =
         MediaProjectionAppContent.Builder(456)
             .setTitle("FakeTitle1")
             .setThumbnail(createBitmap(100, 100))
+            .setIcon(Icon.createWithBitmap(fakeIconBitmap1))
             .build()
     private val fakeMediaProjectionAppContent2 =
         MediaProjectionAppContent.Builder(789)
@@ -55,14 +58,16 @@ class ScreenCaptureAppContentInteractorTest : SysuiTestCase() {
     private val fakeThrowable = IllegalStateException("FakeMessage")
 
     @Test
-    fun appContentsFor_singlePackage_propagatesSuccess() =
+    fun appContentsFor_singlePackage_propagatesSuccess() {
         kosmos.runTest {
             // Arrange
             val interactor =
                 ScreenCaptureAppContentInteractor(
+                    context = context,
                     repository = fakeScreenCaptureAppContentRepository,
                     parameters =
                         ScreenCaptureUiParameters.ShareScreen(hostAppUserHandle = fakeUserHandle),
+                    mediaProjectionRepository = fakeMediaProjectionRepository,
                 )
             var result: Result<SingleAppContent>? = null
 
@@ -89,25 +94,32 @@ class ScreenCaptureAppContentInteractorTest : SysuiTestCase() {
             }
             assertThat(result?.isSuccess).isTrue()
             val (appContentList, callback) = result?.getOrNull()!!
-            assertThat(appContentList)
-                .containsExactly(
-                    ScreenCaptureAppContent("FakePackage", fakeMediaProjectionAppContent1)
-                )
+            assertThat(appContentList).hasSize(1)
+            with(appContentList.first()) {
+                assertThat(packageName).isEqualTo("FakePackage")
+                assertThat(contentId).isEqualTo(456)
+                assertThat(label).isEqualTo("FakeTitle1")
+                assertThat(thumbnail?.sameAs(fakeMediaProjectionAppContent1.thumbnail)).isTrue()
+                assertThat(icon?.sameAs(fakeIconBitmap1)).isTrue()
+            }
             assertThat(callback).isNotNull()
 
             // Cleanup
             job.cancel()
         }
+    }
 
     @Test
-    fun appContentsFor_singlePackage_propagatesFailure() =
+    fun appContentsFor_singlePackage_propagatesFailure() {
         kosmos.runTest {
             // Arrange
             val interactor =
                 ScreenCaptureAppContentInteractor(
+                    context = context,
                     repository = fakeScreenCaptureAppContentRepository,
                     parameters =
                         ScreenCaptureUiParameters.ShareScreen(hostAppUserHandle = fakeUserHandle),
+                    mediaProjectionRepository = fakeMediaProjectionRepository,
                 )
             var result: Result<SingleAppContent>? = null
 
@@ -136,4 +148,5 @@ class ScreenCaptureAppContentInteractorTest : SysuiTestCase() {
             // Cleanup
             job.cancel()
         }
+    }
 }

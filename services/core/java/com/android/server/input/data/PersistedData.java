@@ -16,6 +16,7 @@
 
 package com.android.server.input.data;
 
+import android.annotation.NonNull;
 import android.util.Xml;
 
 import com.android.modules.utils.TypedXmlPullParser;
@@ -72,7 +73,8 @@ abstract class PersistedData<T> {
      * @param dataList    The list of data objects to write.
      * @throws IOException If there is an issue writing to the stream.
      */
-    void writeData(OutputStream stream, boolean utf8Encoded, List<T> dataList) throws IOException {
+    void writeData(OutputStream stream, boolean utf8Encoded, @NonNull List<T> dataList)
+            throws IOException {
         final TypedXmlSerializer serializer;
         if (utf8Encoded) {
             serializer = Xml.newFastSerializer();
@@ -83,9 +85,35 @@ abstract class PersistedData<T> {
         writeListToXml(serializer, dataList);
     }
 
+    /**
+     * Indicates the system directory where this data should be stored.
+     *
+     * * @return the {@link StorageType} to use, defaulting to DE storage
+     */
+    public abstract StorageType getStorageType();
+
     protected abstract List<T> readListFromXml(TypedXmlPullParser parser)
             throws XmlPullParserException, IOException;
 
-    protected abstract void writeListToXml(TypedXmlSerializer serializer, List<T> dataList)
-            throws IOException;
+    protected abstract void writeListToXml(
+            @NonNull TypedXmlSerializer serializer, @NonNull List<T> dataList) throws IOException;
+
+    /**
+     * Defines the type of storage to use for the persisted data.
+     *
+     * <ul>
+     *     <li>{@code DEVICE_ENCRYPTED}: Storage that is accessible before the user unlocks the
+     *     device. This should be used for data that is needed early in the boot process or
+     *     is not tied to user credentials.</li>
+     *     <li>{@code CREDENTIAL_ENCRYPTED}: Storage that is only accessible after the user
+     *     has unlocked the device. This should be used for sensitive user data or settings
+     *     that do not need to be available before unlock. Generally, new input settings should
+     *     prefer {@code CREDENTIAL_ENCRYPTED} unless there is a specific need for
+     *     device-encrypted storage.</li>
+     * </ul>
+     */
+    public enum StorageType {
+        DEVICE_ENCRYPTED,
+        CREDENTIAL_ENCRYPTED
+    }
 }

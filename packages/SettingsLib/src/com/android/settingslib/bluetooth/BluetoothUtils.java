@@ -89,17 +89,26 @@ public class BluetoothUtils {
     private static final String KEY_HEARABLE_CONTROL_SLICE = "HEARABLE_CONTROL_SLICE_WITH_WIDTH";
     private static final String KEY_BATTERY_ALL_THE_TIME = "BATT";
     private static final Set<Integer> SA_PROFILES =
-            ImmutableSet.of(
-                    BluetoothProfile.A2DP, BluetoothProfile.LE_AUDIO);
+            ImmutableSet.of(BluetoothProfile.A2DP, BluetoothProfile.LE_AUDIO);
     private static final List<Integer> BLUETOOTH_DEVICE_CLASS_HEADSET =
             List.of(
                     BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
                     BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET);
+    static final List<Integer> BLUETOOTH_DEVICE_CLASS_SPEAKER =
+            List.of(
+                    BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+                    BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
+                    BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+                    BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX);
+    static final List<Integer> BLUETOOTH_DEVICE_CLASS_CAR =
+            List.of(
+                    BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO);
+    static final List<Integer> BLUETOOTH_DEVICE_CLASS_WATCH =
+            List.of(BluetoothClass.Device.WEARABLE_WRIST_WATCH);
 
     private static final String TEMP_BOND_TYPE = "TEMP_BOND_TYPE";
     private static final String TEMP_BOND_DEVICE_METADATA_VALUE = "le_audio_sharing";
     private static final String BLUETOOTH_DIAGNOSIS_KEY = "cs_bt_diagnostics_enabled";
-
 
     private static ErrorListener sErrorListener;
 
@@ -193,6 +202,33 @@ public class BluetoothUtils {
                     context.getString(R.string.bluetooth_talkback_hearing_aids));
         }
 
+        if (Flags.enableBluetoothDeviceTypeIcon()) {
+            if (isWatch(cachedDevice.getDevice())) {
+                Log.d(TAG, "getBtClassDrawableWithDescription: device is a watch");
+                return new Pair<>(
+                        getBluetoothDrawable(
+                                context,
+                                R.drawable.ic_media_smartwatch),
+                        context.getString(R.string.bluetooth_talkback_watch));
+            }
+            if (isCar(cachedDevice.getDevice())) {
+                Log.d(TAG, "getBtClassDrawableWithDescription: device is a car");
+                return new Pair<>(
+                        getBluetoothDrawable(
+                                context,
+                                R.drawable.ic_media_car),
+                        context.getString(R.string.bluetooth_talkback_car));
+            }
+            if (isSpeaker(cachedDevice.getDevice())) {
+                Log.d(TAG, "getBtClassDrawableWithDescription: device is a speaker");
+                return new Pair<>(
+                        getBluetoothDrawable(
+                                context,
+                                R.drawable.ic_media_speaker_device),
+                        context.getString(R.string.bluetooth_talkback_speaker));
+            }
+        }
+
         List<LocalBluetoothProfile> profiles = cachedDevice.getProfiles();
         int resId = 0;
         for (LocalBluetoothProfile profile : profiles) {
@@ -202,8 +238,8 @@ public class BluetoothUtils {
                 // profiles
                 if (profile instanceof HearingAidProfile || profile instanceof HapClientProfile) {
                     return new Pair<>(
-                            getBluetoothDrawable(context,
-                                    com.android.internal.R.drawable.ic_bt_hearing_aid),
+                            getBluetoothDrawable(
+                                    context, com.android.internal.R.drawable.ic_bt_hearing_aid),
                             context.getString(R.string.bluetooth_talkback_hearing_aids));
                 }
                 if (resId == 0) {
@@ -340,22 +376,9 @@ public class BluetoothUtils {
         if (isUntetheredHeadset(bluetoothDevice)) {
             return true;
         }
-        if (Flags.enableDeterminingAdvancedDetailsHeaderWithMetadata()) {
-            // A FastPair device that use advanced details header must have METADATA_MAIN_ICON
-            if (getUriMetaData(bluetoothDevice, BluetoothDevice.METADATA_MAIN_ICON) != null) {
-                Log.d(TAG, "isAdvancedDetailsHeader is true with main icon uri");
-                return true;
-            }
-            return false;
-        }
-        // The metadata is for Android S
-        String deviceType =
-                getStringMetaData(bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
-        if (TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_UNTETHERED_HEADSET)
-                || TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_WATCH)
-                || TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_DEFAULT)
-                || TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_STYLUS)) {
-            Log.d(TAG, "isAdvancedDetailsHeader: deviceType is " + deviceType);
+        // A FastPair device that use advanced details header must have METADATA_MAIN_ICON
+        if (getUriMetaData(bluetoothDevice, BluetoothDevice.METADATA_MAIN_ICON) != null) {
+            Log.d(TAG, "isAdvancedDetailsHeader is true with main icon uri");
             return true;
         }
         return false;
@@ -373,16 +396,6 @@ public class BluetoothUtils {
         }
         if (isUntetheredHeadset(bluetoothDevice)) {
             return true;
-        }
-        if (!Flags.enableDeterminingAdvancedDetailsHeaderWithMetadata()) {
-            // The METADATA_IS_UNTETHERED_HEADSET of an untethered FastPair headset is always true,
-            // so there's no need to check the device type.
-            String deviceType =
-                    getStringMetaData(bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
-            if (TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_UNTETHERED_HEADSET)) {
-                Log.d(TAG, "isAdvancedUntetheredDevice: is untethered device");
-                return true;
-            }
         }
         return false;
     }
@@ -428,6 +441,71 @@ public class BluetoothUtils {
         }
         BluetoothClass btClass = bluetoothDevice.getBluetoothClass();
         return btClass != null && BLUETOOTH_DEVICE_CLASS_HEADSET.contains(btClass.getDeviceClass());
+    }
+
+    /** Checks whether the bluetooth device is a speaker. */
+    public static boolean isSpeaker(@NonNull BluetoothDevice bluetoothDevice) {
+        String deviceType =
+                BluetoothUtils.getStringMetaData(
+                        bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
+        if (!TextUtils.isEmpty(deviceType)) {
+            boolean isSpeaker = BluetoothDevice.DEVICE_TYPE_SPEAKER.equals(deviceType);
+            if (isSpeaker) {
+                Log.d(TAG, "isSpeaker: device is a speaker by metadata");
+            }
+            return isSpeaker;
+        }
+        BluetoothClass btClass = bluetoothDevice.getBluetoothClass();
+        boolean isSpeaker =
+                btClass != null
+                        && BLUETOOTH_DEVICE_CLASS_SPEAKER.contains(btClass.getDeviceClass());
+        if (isSpeaker) {
+            Log.d(TAG, "isSpeaker: device is a speaker by btClass");
+        }
+        return isSpeaker;
+    }
+
+    /** Checks whether the bluetooth device is a car. */
+    public static boolean isCar(@NonNull BluetoothDevice bluetoothDevice) {
+        String deviceType =
+                BluetoothUtils.getStringMetaData(
+                        bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
+        if (!TextUtils.isEmpty(deviceType)) {
+            boolean isCar = BluetoothDevice.DEVICE_TYPE_CARKIT.equals(deviceType);
+            if (isCar) {
+                Log.d(TAG, "isCar: device is a car by metadata");
+            }
+            return isCar;
+        }
+        BluetoothClass btClass = bluetoothDevice.getBluetoothClass();
+        boolean isCar =
+                btClass != null && BLUETOOTH_DEVICE_CLASS_CAR.contains(btClass.getDeviceClass());
+        if (isCar) {
+            Log.d(TAG, "isCar: device is a car by btClass");
+        }
+        return isCar;
+    }
+
+    /** Checks whether the bluetooth device is a watch. */
+    public static boolean isWatch(@NonNull BluetoothDevice bluetoothDevice) {
+        String deviceType =
+                BluetoothUtils.getStringMetaData(
+                        bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
+        if (!TextUtils.isEmpty(deviceType)) {
+            boolean isWatch = BluetoothDevice.DEVICE_TYPE_WATCH.equals(deviceType);
+            if (isWatch) {
+                Log.d(TAG, "isWatch: device is a watch by metadata");
+            }
+            return isWatch;
+        }
+        BluetoothClass btClass = bluetoothDevice.getBluetoothClass();
+        boolean isWatch =
+                btClass != null
+                        && BLUETOOTH_DEVICE_CLASS_WATCH.contains(btClass.getDeviceClass());
+        if (isWatch) {
+            Log.d(TAG, "isWatch: device is a watch by btClass");
+        }
+        return isWatch;
     }
 
     /** Create an Icon pointing to a drawable. */
@@ -700,8 +778,9 @@ public class BluetoothUtils {
     /** Returns if the le audio sharing UI is available. */
     public static boolean isAudioSharingUIAvailable(@Nullable Context context) {
         return (Flags.enableLeAudioSharing()
-                || (context != null && Flags.audioSharingDeveloperOption()
-                && getAudioSharingPreviewValue(context.getContentResolver())))
+                        || (context != null
+                                && Flags.audioSharingDeveloperOption()
+                                && getAudioSharingPreviewValue(context.getContentResolver())))
                 && isAudioSharingSupported();
     }
 
@@ -709,8 +788,9 @@ public class BluetoothUtils {
     @WorkerThread
     public static boolean isAudioSharingHysteresisModeFixAvailable(@Nullable Context context) {
         return (audioSharingHysteresisModeFix() && Flags.enableLeAudioSharing())
-                || (context != null && Flags.audioSharingDeveloperOption()
-                && getAudioSharingPreviewValue(context.getContentResolver()));
+                || (context != null
+                        && Flags.audioSharingDeveloperOption()
+                        && getAudioSharingPreviewValue(context.getContentResolver()));
     }
 
     /** Returns if the le audio sharing is enabled. */
@@ -739,13 +819,17 @@ public class BluetoothUtils {
             int sourceSupportedCode = adapter.isLeAudioBroadcastSourceSupported();
             int assistantSupportedCode = adapter.isLeAudioBroadcastAssistantSupported();
             return (sourceSupportedCode == BluetoothStatusCodes.FEATURE_SUPPORTED
-                    || (sourceSupportedCode == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
-                    && BluetoothProperties.isProfileBapBroadcastSourceEnabled().orElse(false)
-                    && !disabledModes.contains(mode)))
+                            || (sourceSupportedCode
+                                            == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
+                                    && BluetoothProperties.isProfileBapBroadcastSourceEnabled()
+                                            .orElse(false)
+                                    && !disabledModes.contains(mode)))
                     && (assistantSupportedCode == BluetoothStatusCodes.FEATURE_SUPPORTED
-                    || (assistantSupportedCode == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
-                    && BluetoothProperties.isProfileBapBroadcastAssistEnabled().orElse(false)
-                    && !disabledModes.contains(mode)));
+                            || (assistantSupportedCode
+                                            == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
+                                    && BluetoothProperties.isProfileBapBroadcastAssistEnabled()
+                                            .orElse(false)
+                                    && !disabledModes.contains(mode)));
         } catch (IllegalStateException e) {
             Log.d(TAG, "Fail to check isAudioSharingSupported, e = ", e);
             return false;
@@ -1103,26 +1187,17 @@ public class BluetoothUtils {
                 BluetoothCsipSetCoordinator.GROUP_ID_INVALID);
     }
 
-    /**
-     * Get primary device group id in broadcast.
-     *
-     * If Flags.adoptPrimaryGroupManagementApiV2 is enabled, get group id by API,
-     * Otherwise, still get value from SettingsProvider.
-     */
+    /** Get primary device group id in broadcast. */
     @WorkerThread
-    public static int getPrimaryGroupIdForBroadcast(@NonNull ContentResolver contentResolver,
-            @Nullable LocalBluetoothManager manager) {
-        if (Flags.adoptPrimaryGroupManagementApiV2()) {
-            LeAudioProfile leaProfile = manager == null ? null :
-                    manager.getProfileManager().getLeAudioProfile();
-            if (leaProfile == null) {
-                Log.d(TAG, "getPrimaryGroupIdForBroadcast: profile is null");
-                return BluetoothCsipSetCoordinator.GROUP_ID_INVALID;
-            }
-            return leaProfile.getBroadcastToUnicastFallbackGroup();
-        } else {
-            return getPrimaryGroupIdForBroadcast(contentResolver);
+    public static int getPrimaryGroupIdForBroadcast(
+            @NonNull ContentResolver contentResolver, @Nullable LocalBluetoothManager manager) {
+        LeAudioProfile leaProfile =
+                manager == null ? null : manager.getProfileManager().getLeAudioProfile();
+        if (leaProfile == null) {
+            Log.d(TAG, "getPrimaryGroupIdForBroadcast: profile is null");
+            return BluetoothCsipSetCoordinator.GROUP_ID_INVALID;
         }
+        return leaProfile.getBroadcastToUnicastFallbackGroup();
     }
 
     /** Get develop option value for audio sharing preview. */
@@ -1130,10 +1205,9 @@ public class BluetoothUtils {
     public static boolean getAudioSharingPreviewValue(@Nullable ContentResolver contentResolver) {
         if (contentResolver == null) return false;
         return Settings.Global.getInt(
-                contentResolver,
-                DEVELOPER_OPTION_PREVIEW_KEY,
-                0 // value off
-        ) == 1;
+                        contentResolver, DEVELOPER_OPTION_PREVIEW_KEY, 0 // value off
+                        )
+                == 1;
     }
 
     /** Get secondary {@link CachedBluetoothDevice} in broadcast. */
@@ -1230,16 +1304,15 @@ public class BluetoothUtils {
      * Set temp bond metadata to device
      *
      * @param device the BluetoothDevice to be marked as temp bond
-     *
-     * Note: It is a workaround since Bluetooth API is not ready.
-     *       Avoid using this method if possible
+     *     <p>Note: It is a workaround since Bluetooth API is not ready. Avoid using this method if
+     *     possible
      */
     public static void setTemporaryBondMetadata(@Nullable BluetoothDevice device) {
         if (device == null) return;
-        String fastPairCustomizedMeta = getStringMetaData(device,
-                METADATA_FAST_PAIR_CUSTOMIZED_FIELDS);
-        String fullContentWithTag = generateExpressionWithTag(TEMP_BOND_TYPE,
-                TEMP_BOND_DEVICE_METADATA_VALUE);
+        String fastPairCustomizedMeta =
+                getStringMetaData(device, METADATA_FAST_PAIR_CUSTOMIZED_FIELDS);
+        String fullContentWithTag =
+                generateExpressionWithTag(TEMP_BOND_TYPE, TEMP_BOND_DEVICE_METADATA_VALUE);
         if (TextUtils.isEmpty(fastPairCustomizedMeta)) {
             fastPairCustomizedMeta = fullContentWithTag;
         } else {
@@ -1280,16 +1353,16 @@ public class BluetoothUtils {
     }
 
     /**
-     * Identifies whether a device is a stylus using the associated {@link InputDevice} or
-     * {@link CachedBluetoothDevice}.
-     * InputDevices are only available when the device is USI or Bluetooth-connected, whereas
-     * CachedBluetoothDevices are available for Bluetooth devices when connected or paired,
-     * so to handle all cases, both are needed.
+     * Identifies whether a device is a stylus using the associated {@link InputDevice} or {@link
+     * CachedBluetoothDevice}. InputDevices are only available when the device is USI or
+     * Bluetooth-connected, whereas CachedBluetoothDevices are available for Bluetooth devices when
+     * connected or paired, so to handle all cases, both are needed.
      *
-     * @param inputDevice           The associated input device of the stylus
+     * @param inputDevice The associated input device of the stylus
      * @param cachedBluetoothDevice The associated bluetooth device of the stylus
      */
-    public static boolean isDeviceStylus(@Nullable InputDevice inputDevice,
+    public static boolean isDeviceStylus(
+            @Nullable InputDevice inputDevice,
             @Nullable CachedBluetoothDevice cachedBluetoothDevice) {
         if (inputDevice != null && inputDevice.supportsSource(InputDevice.SOURCE_STYLUS)) {
             return true;
@@ -1297,8 +1370,9 @@ public class BluetoothUtils {
 
         if (cachedBluetoothDevice != null) {
             BluetoothDevice bluetoothDevice = cachedBluetoothDevice.getDevice();
-            String deviceType = BluetoothUtils.getStringMetaData(bluetoothDevice,
-                    BluetoothDevice.METADATA_DEVICE_TYPE);
+            String deviceType =
+                    BluetoothUtils.getStringMetaData(
+                            bluetoothDevice, BluetoothDevice.METADATA_DEVICE_TYPE);
             return TextUtils.equals(deviceType, BluetoothDevice.DEVICE_TYPE_STYLUS);
         }
 
@@ -1323,7 +1397,8 @@ public class BluetoothUtils {
     @NonNull
     public static Set<Integer> getSelectedChannelIndex(
             @NonNull LocalBluetoothProfileManager profileManager,
-            @NonNull BluetoothDevice sink, @IntRange(from = 0x00, to = 0xFF) int sourceId) {
+            @NonNull BluetoothDevice sink,
+            @IntRange(from = 0x00, to = 0xFF) int sourceId) {
         LocalBluetoothLeBroadcastAssistant assistant =
                 profileManager.getLeAudioBroadcastAssistantProfile();
         if (assistant == null) {
@@ -1340,9 +1415,10 @@ public class BluetoothUtils {
             Log.d(TAG, "getSelectedChannelIndex(): subgroup is null or empty");
             return UNKNOWN_CHANNEL;
         }
-        return subgroups.getFirst().getChannels().stream().filter(
-                BluetoothLeBroadcastChannel::isSelected).map(
-                BluetoothLeBroadcastChannel::getChannelIndex).collect(toSet());
+        return subgroups.getFirst().getChannels().stream()
+                .filter(BluetoothLeBroadcastChannel::isSelected)
+                .map(BluetoothLeBroadcastChannel::getChannelIndex)
+                .collect(toSet());
     }
 
     /**
@@ -1352,8 +1428,10 @@ public class BluetoothUtils {
      */
     public static void modifySelectedChannelIndex(
             @NonNull LocalBluetoothProfileManager profileManager,
-            @NonNull BluetoothDevice sink, @IntRange(from = 0x00, to = 0xFF) int sourceId,
-            @NonNull Set<Integer> channelIndex, boolean shouldSelect) {
+            @NonNull BluetoothDevice sink,
+            @IntRange(from = 0x00, to = 0xFF) int sourceId,
+            @NonNull Set<Integer> channelIndex,
+            boolean shouldSelect) {
         LocalBluetoothLeBroadcastAssistant assistant =
                 profileManager.getLeAudioBroadcastAssistantProfile();
         if (assistant == null) {
@@ -1372,16 +1450,24 @@ public class BluetoothUtils {
         }
         BluetoothLeBroadcastSubgroup firstSubgroup = subgroups.getFirst();
         List<BluetoothLeBroadcastChannel> channels = firstSubgroup.getChannels();
-        if (!channels.stream().map(BluetoothLeBroadcastChannel::getChannelIndex).collect(
-                toSet()).containsAll(channelIndex)) {
+        if (!channels.stream()
+                .map(BluetoothLeBroadcastChannel::getChannelIndex)
+                .collect(toSet())
+                .containsAll(channelIndex)) {
             Log.d(TAG, "modifySelectedChannelIndex(): no channel found for given index");
             return;
         }
-        List<BluetoothLeBroadcastChannel> updatedChannels = channels.stream()
-                .map(c ->
-                        channelIndex.contains(c.getChannelIndex()) && c.isSelected() != shouldSelect
-                        ? new BluetoothLeBroadcastChannel.Builder(c).setSelected(
-                        shouldSelect).build() : c).toList();
+        List<BluetoothLeBroadcastChannel> updatedChannels =
+                channels.stream()
+                        .map(
+                                c ->
+                                        channelIndex.contains(c.getChannelIndex())
+                                                        && c.isSelected() != shouldSelect
+                                                ? new BluetoothLeBroadcastChannel.Builder(c)
+                                                        .setSelected(shouldSelect)
+                                                        .build()
+                                                : c)
+                        .toList();
         if (updatedChannels.equals(channels)) {
             Log.d(TAG, "modifySelectedChannelIndex(): no change needed");
             return;
@@ -1394,8 +1480,12 @@ public class BluetoothUtils {
         var updatedBuilder = new BluetoothLeBroadcastMetadata.Builder(original).clearSubgroup();
         subgroups.forEach(updatedBuilder::addSubgroup);
         BluetoothLeBroadcastMetadata updated = updatedBuilder.build();
-        Log.d(TAG, "modifySelectedChannelIndex(): existedMetadata = " + original
-                + " updatedMetadata = " + updated);
+        Log.d(
+                TAG,
+                "modifySelectedChannelIndex(): existedMetadata = "
+                        + original
+                        + " updatedMetadata = "
+                        + updated);
         assistant.modifySource(sink, sourceId, updated);
     }
 

@@ -63,7 +63,6 @@ import androidx.annotation.VisibleForTesting;
 import com.android.internal.accessibility.util.AccessibilityUtils;
 import com.android.server.accessibility.AccessibilityTraceManager;
 import com.android.server.accessibility.BaseEventStreamTransformation;
-import com.android.server.accessibility.Flags;
 
 /**
  * Implements "Automatically click on mouse stop" feature, targeting users with limited dexterity
@@ -355,8 +354,7 @@ public class AutoclickController extends BaseEventStreamTransformation implement
                         mContext.getContentResolver(),
                         mClickScheduler,
                         mAutoclickIndicatorScheduler);
-            } else if (Flags.enableAutoclickForConnectedDisplays()
-                    && mCurrentDisplayId != displayId) {
+            } else if (mCurrentDisplayId != displayId) {
                 mWindowManager.removeView(mAutoclickIndicatorView);
                 mAutoclickTypePanel.hide();
                 mAutoclickScrollPanel.hide();
@@ -414,9 +412,6 @@ public class AutoclickController extends BaseEventStreamTransformation implement
             // Use the original context in test environments.
             baseContext = mContext;
         }
-        if (!Flags.enableAutoclickForConnectedDisplays()) {
-            return baseContext;
-        }
         DisplayManager displayManager = mContext.getSystemService(DisplayManager.class);
         Display display = displayManager.getDisplay(mCurrentDisplayId);
         if (display == null) {
@@ -438,16 +433,11 @@ public class AutoclickController extends BaseEventStreamTransformation implement
             mWindowManager = mContext.getSystemService(WindowManager.class);
         }
 
-        if (Flags.enableAutoclickForConnectedDisplays()) {
-            mAutoclickIndicatorView = new AutoclickIndicatorView(
-                    displayContext.createWindowContext(
-                            WindowManager.LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY, null));
-            mWindowContext = displayContext.createWindowContext(
-                    WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL, null);
-        } else {
-            mAutoclickIndicatorView = new AutoclickIndicatorView(displayContext);
-            mWindowContext = displayContext;
-        }
+        mAutoclickIndicatorView = new AutoclickIndicatorView(
+                displayContext.createWindowContext(
+                        WindowManager.LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY, null));
+        mWindowContext = displayContext.createWindowContext(
+                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL, null);
         mAutoclickTypePanel = new AutoclickTypePanel(
                 mWindowContext, mWindowManager, mUserId, clickPanelController);
         mAutoclickScrollPanel = new AutoclickScrollPanel(
@@ -568,10 +558,7 @@ public class AutoclickController extends BaseEventStreamTransformation implement
             case MotionEvent.ACTION_HOVER_EXIT:
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (Flags.enableAutoclickPanelBugFixes()) {
-                    break;
-                }
-                // Fall through if flag not enabled.
+                break;
             default:
                 cancelPendingClick();
         }
@@ -732,9 +719,6 @@ public class AutoclickController extends BaseEventStreamTransformation implement
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         // When system configuration is changed, update the indicator view
         // and type panel configuration.
-        if (mAutoclickIndicatorView != null && !Flags.enableAutoclickForConnectedDisplays()) {
-            mAutoclickIndicatorView.onConfigurationChanged(newConfig);
-        }
         if (mAutoclickTypePanel != null) {
             mAutoclickTypePanel.onConfigurationChanged(newConfig);
         }

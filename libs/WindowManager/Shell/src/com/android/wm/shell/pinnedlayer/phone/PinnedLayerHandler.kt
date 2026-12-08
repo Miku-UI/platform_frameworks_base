@@ -23,21 +23,25 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.app.TaskInfo
 import android.app.TaskWindowingLayerRequestHandler.RESULT_FAILED_BAD_STATE
 import android.os.IBinder
+import android.os.RemoteException
 import android.view.SurfaceControl
+import android.window.IWindowingLayerChangeCallback
 import android.window.TransitionInfo
 import android.window.TransitionRequestInfo
 import android.window.TransitionRequestInfo.WindowingLayerChange
 import android.window.WindowContainerTransaction
+import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.ExitReason
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.NormalAppLayerController
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController.UnpinStrategy
-import com.android.wm.shell.pinnedlayer.phone.PinnedLayerLogs.logV
-import com.android.wm.shell.pinnedlayer.phone.PinnedLayerLogs.logW
+import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_WINDOWING_LAYER
 import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
+import com.android.wm.shell.transition.WindowingLayerRequestHandler
 
 /**
  * A [WINDOWING_LAYER_PINNED] [Transitions.TransitionHandler] that handles incoming transition
@@ -51,7 +55,8 @@ class PinnedLayerHandler(
     private val normalLayerController: NormalAppLayerController,
     private val desktopUserRepositories: DesktopUserRepositories?,
     private val desktopTasksController: DesktopTasksController?,
-) : Transitions.TransitionHandler {
+    private val deskExitPolicy: DeskExitPolicy?,
+) : Transitions.TransitionHandler, WindowingLayerRequestHandler {
 
     init {
         shellInit.addInitCallback(this::onInit, this)
@@ -59,6 +64,7 @@ class PinnedLayerHandler(
 
     private fun onInit() {
         transitions.addHandler(this)
+        transitions.setWindowingLayerRequestHandler(this)
     }
 
     override fun handleRequest(
@@ -79,7 +85,8 @@ class PinnedLayerHandler(
         val isLayerPinningRequest = windowingLayerChange.isLayerPinningRequest()
         val isLayerOpeningPinnedRequest = request.isOpeningPinnedRequest()
         val isRequestingLocation = request.isRequestLocationOfPinnedTask()
-        logV(
+        ProtoLog.v(
+            WM_SHELL_WINDOWING_LAYER,
             "Creating a transition: isLayerPinningRequest=%b, isOpeningPinnedRequest=%b, " +
                 "isRequestingLocation=%b",
             isLayerPinningRequest,
@@ -97,7 +104,11 @@ class PinnedLayerHandler(
             if (pinWct == null) {
                 // Pin is not supported for the task, handler should reject the callback (if
                 // provided) and do not request any changes
-                logV("Pinning is not supported for task=%s", triggerTask)
+                ProtoLog.v(
+                    WM_SHELL_WINDOWING_LAYER,
+                    "Pinning is not supported for task=%s",
+                    triggerTask,
+                )
                 windowingLayerChange?.remoteCallback?.let {
                     pinnedLayerController.sendWindowingLayerResult(RESULT_FAILED_BAD_STATE, it)
                 }
@@ -122,7 +133,8 @@ class PinnedLayerHandler(
         val isClosePinnedRequest = request.isClosingPinnedRequest()
         val isSwitchingToAnotherLayer =
             request.windowingLayerChange.isSwitchingToAnotherLayerRequest()
-        logV(
+        ProtoLog.v(
+            WM_SHELL_WINDOWING_LAYER,
             "Creating an unpinning transition: isClosePinnedRequest=%b, " +
                 "isSwitchingToAnotherLayer=%b",
             isClosePinnedRequest,
@@ -143,13 +155,43 @@ class PinnedLayerHandler(
         return wct
     }
 
+    override fun handleWindowingLayerChange(
+        transition: IBinder,
+        taskInfo: RunningTaskInfo,
+        change: TransitionRequestInfo.WindowingLayerChange,
+        callback: IWindowingLayerChangeCallback,
+    ): Boolean {
+        if (change.windowingLayer != WINDOWING_LAYER_PINNED) {
+            return false
+        }
+        val wct = WindowContainerTransaction()
+        val pinWct = pinnedLayerController.pinTask(transition, taskInfo, change.remoteCallback)
+        if (pinWct != null) {
+            cleanUpDesktopIfNeeded(transition, taskInfo, pinWct)
+            wct.merge(pinWct, true)
+        }
+        try {
+            callback.onResult(wct)
+        } catch (e: RemoteException) {
+            ProtoLog.w(WM_SHELL_WINDOWING_LAYER, "Failed to invoke callback, error=%s", e)
+        }
+        return true
+    }
+
     private fun cleanUpDesktopIfNeeded(
         transition: IBinder,
         taskInfo: TaskInfo,
         wct: WindowContainerTransaction,
     ) {
-        if (desktopUserRepositories == null || desktopTasksController == null) {
-            logV("cleanUpDesktopIfNeeded: desktop mode is not supported, skipping.")
+        if (
+            desktopUserRepositories == null ||
+                desktopTasksController == null ||
+                deskExitPolicy == null
+        ) {
+            ProtoLog.v(
+                WM_SHELL_WINDOWING_LAYER,
+                "cleanUpDesktopIfNeeded: desktop mode is not supported, skipping.",
+            )
             return
         }
 
@@ -157,7 +199,8 @@ class PinnedLayerHandler(
         val deskId = repository.getDeskIdForTask(taskInfo.taskId)
         val activeDesk = repository.getActiveDeskId(taskInfo.displayId)
         if (deskId == null || deskId != activeDesk) {
-            logV(
+            ProtoLog.v(
+                WM_SHELL_WINDOWING_LAYER,
                 "cleanUpDesktopIfNeeded: task=%d is not in the active desk=%d, " +
                     "but in the desk=%d, skipping.",
                 taskInfo.taskId,
@@ -167,27 +210,21 @@ class PinnedLayerHandler(
             return
         }
 
-        val isLastTask =
-            repository.isOnlyVisibleNonClosingTaskInDesk(
-                taskInfo.taskId,
-                deskId,
-                taskInfo.displayId,
+        val exitAction =
+            deskExitPolicy.getDeskExitAction(
+                triggerTaskId = taskInfo.taskId,
+                deskId = deskId,
+                displayId = taskInfo.displayId,
+                userId = taskInfo.userId,
+                triggerSite = "PinnedLayerHandler#cleanUpDesktopIfNeeded",
             )
-        if (!isLastTask) {
-            logV(
-                "cleanUpDesktopIfNeeded: task with id=%d is not the last one, skipping.",
-                taskInfo.taskId,
-            )
-            return
-        }
-
         val runOnTransitionStart =
             desktopTasksController.performDesktopExitCleanUp(
                 wct = wct,
                 deskId = deskId,
                 displayId = taskInfo.displayId,
                 userId = taskInfo.userId,
-                willExitDesktop = true,
+                exitAction = exitAction,
                 removingLastTaskId = taskInfo.taskId,
                 exitReason = ExitReason.TASK_MOVED_FROM_DESK,
             )
@@ -214,7 +251,10 @@ class PinnedLayerHandler(
             WINDOWING_LAYER_UNDEFINED,
             null -> {}
             else -> {
-                logW("PinnedLayerHandler tried to move a task, but the layer is skipped.")
+                ProtoLog.w(
+                    WM_SHELL_WINDOWING_LAYER,
+                    "PinnedLayerHandler tried to move a task, but the layer is skipped.",
+                )
             }
         }
     }
@@ -228,9 +268,10 @@ class PinnedLayerHandler(
             isSwitchingToAnotherLayer -> UnpinStrategy.CLEAN
             else ->
                 UnpinStrategy.CLOSE.also {
-                    logW(
-                        "Defaulting to the unpin type=%s. Check that your unpin " +
-                            "condition is added to the heuristics.",
+                    ProtoLog.w(
+                        WM_SHELL_WINDOWING_LAYER,
+                        "Defaulting to the unpin type=%s. " +
+                            "Check that your unpin condition is added to the heuristics.",
                         it,
                     )
                 }
@@ -308,6 +349,7 @@ class PinnedLayerHandler(
      * @param request the transition request.
      * @param outWct the [WindowContainerTransaction] to augment.
      */
+    @Suppress("UnusedParameter")
     fun augmentRequestDismissPinnedTask(
         transition: IBinder,
         request: TransitionRequestInfo,

@@ -22,7 +22,6 @@ import android.platform.test.flag.junit.DeviceFlagsValueProvider
 import android.tools.Tag
 import android.tools.device.apphelpers.StandardAppHelper
 import android.tools.flicker.assertions.SubjectsParser
-import android.tools.flicker.subject.events.EventLogSubject
 import android.tools.flicker.subject.events.FocusEventSubject
 import android.tools.flicker.subject.layers.LayerTraceEntrySubject
 import android.tools.flicker.subject.layers.LayersTraceSubject
@@ -87,12 +86,11 @@ abstract class BubbleFlickerTestBase : BubbleFlickerSubjects {
     /** The last [LayerTraceEntry] of the Layers trace. */
     final override lateinit var layerTraceEntrySubjectAtEnd: LayerTraceEntrySubject
 
-    // TODO(b/396020056): Verify bubble scenarios in 3-button mode.
     /** Indicates whether the device uses gesture navigation bar or not. */
     override val isGesturalNavBar = tapl.navigationModel == NavigationModel.ZERO_BUTTON
 
-    /** Indicates whether the device is a tablet. */
-    override val isTablet = tapl.isTablet
+    /** Indicates whether the device has a large screen. */
+    override val isLargeScreen = tapl.launcherProcessInfo.isLargeScreen
 
     /**
      * The app used in flicker tests to verify with.
@@ -106,19 +104,11 @@ abstract class BubbleFlickerTestBase : BubbleFlickerSubjects {
     @Before
     open fun setUp() {
         try {
-            if (!android.tracing.Flags.nativeProtoLogging()) {
-                focusEventSubject =
-                    EventLogSubject(
-                        traceDataReader.readEventLogTrace() ?: error("Failed to read event log"),
-                        traceDataReader,
-                    )
-            } else {
-                focusEventSubject =
-                    ProtoLogSubject(
-                        traceDataReader.readProtoLogTrace() ?: error("Failed to read protolog"),
-                        traceDataReader,
-                    )
-            }
+            focusEventSubject =
+                ProtoLogSubject(
+                    traceDataReader.readProtoLogTrace() ?: error("Failed to read protolog"),
+                    traceDataReader,
+                )
             wmTraceSubject =
                 WindowManagerTraceSubject(
                     traceDataReader.readWmTrace() ?: error("Failed to read WM trace")

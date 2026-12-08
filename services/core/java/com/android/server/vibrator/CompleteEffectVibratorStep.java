@@ -17,7 +17,6 @@
 package com.android.server.vibrator;
 
 import android.annotation.NonNull;
-import android.os.SystemClock;
 import android.os.Trace;
 import android.os.VibrationEffect;
 import android.util.Slog;
@@ -37,7 +36,8 @@ final class CompleteEffectVibratorStep extends AbstractVibratorStep {
 
     CompleteEffectVibratorStep(VibrationStepConductor conductor, long startTime, boolean cancelled,
             HalVibrator vibrator, long pendingVibratorOffDeadline) {
-        super(conductor, startTime, vibrator, pendingVibratorOffDeadline);
+        super(conductor, startTime, /* intendedStartTime= */ 0, vibrator,
+                pendingVibratorOffDeadline);
         mCancelled = cancelled;
     }
 
@@ -53,7 +53,7 @@ final class CompleteEffectVibratorStep extends AbstractVibratorStep {
     public List<Step> cancel() {
         if (mCancelled) {
             // Double cancelling will just turn off the vibrator right away.
-            return Arrays.asList(new TurnOffVibratorStep(conductor, SystemClock.uptimeMillis(),
+            return Arrays.asList(new TurnOffVibratorStep(conductor, conductor.clock.uptimeMillis(),
                     vibrator, /* isCleanUp= */ true));
         }
         return super.cancel();
@@ -76,7 +76,7 @@ final class CompleteEffectVibratorStep extends AbstractVibratorStep {
                 return VibrationStepConductor.EMPTY_STEP_LIST;
             }
 
-            long now = SystemClock.uptimeMillis();
+            long now = conductor.clock.uptimeMillis();
             float currentAmplitude = vibrator.getCurrentAmplitude();
             long remainingOnDuration =
                     mPendingVibratorOffDeadline - now
@@ -117,8 +117,8 @@ final class CompleteEffectVibratorStep extends AbstractVibratorStep {
                     currentAmplitude / (rampDownDuration / ((float) STEP_DURATION_IN_MILLIS));
             float amplitudeTarget = currentAmplitude - amplitudeDelta;
             return Arrays.asList(
-                    new RampOffVibratorStep(conductor, startTime, amplitudeTarget, amplitudeDelta,
-                            vibrator, rampOffVibratorOffDeadline));
+                    new RampOffVibratorStep(conductor, getStartTime(), amplitudeTarget,
+                            amplitudeDelta, vibrator, rampOffVibratorOffDeadline));
         } finally {
             Trace.traceEnd(Trace.TRACE_TAG_VIBRATOR);
         }

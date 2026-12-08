@@ -563,6 +563,18 @@ status_t ResStringPool::setTo(incfs::map_ptr<void> data, size_t size, bool copyD
         return (mError=BAD_TYPE);
     }
     mSize = mHeader->header.size;
+
+    if (mHeader->stringsStart > mSize) {
+        ALOGW("Bad string block: string pool starts at %u, after total size %u\n",
+                (unsigned int)mHeader->stringsStart, (unsigned int)mSize);
+        return (mError=BAD_TYPE);
+    }
+    if (mHeader->stylesStart > mSize) {
+        ALOGW("Bad string block: style pool starts at %u, after total size %u\n",
+                (unsigned int)mHeader->stylesStart, (unsigned int)mSize);
+        return (mError=BAD_TYPE);
+    }
+
     mEntries = data.offset(mHeader->header.headerSize).convert<uint32_t>();
 
     if (mHeader->stringCount > 0) {
@@ -657,30 +669,32 @@ status_t ResStringPool::setTo(incfs::map_ptr<void> data, size_t size, bool copyD
             return (mError=BAD_TYPE);
         }
 
-        if ((mEntryStyles.convert<uint8_t>() - mHeader.convert<uint8_t>()) > (int)size) {
-            ALOGW("Bad string block: entry of %d styles extends past data size %d\n",
-                    (int)(mEntryStyles.convert<uint8_t>()-mHeader.convert<uint8_t>()),
-                    (int)size);
+        const size_t styleOffsetsStart =
+            mEntryStyles.convert<uint8_t>() - mHeader.convert<uint8_t>();
+        // Check for integer overflow before calculating styleOffsetsSize.
+        if (mHeader->styleCount >
+            std::numeric_limits<decltype(mHeader->styleCount)>::max() / sizeof(uint32_t)) {
+            ALOGW("Bad string block: integer overflow calculating style offsets size\n");
+            return (mError = BAD_TYPE);
+        }
+        const size_t styleOffsetsSize = mHeader->styleCount * sizeof(uint32_t);
+        if (styleOffsetsSize > size || styleOffsetsStart > (size - styleOffsetsSize)) {
+            ALOGW("Bad string block: entry of %d styles extends past data size %zu\n",
+                    (int)mHeader->styleCount, size);
             return (mError=BAD_TYPE);
         }
+
+        if (styleOffsetsStart > mHeader->stringsStart ||
+            styleOffsetsSize > (mHeader->stringsStart - styleOffsetsStart)) {
+          ALOGW("Bad string block: style offsets extend past style data start\n");
+          return (mError = BAD_TYPE);
+        }
+
         mStyles = data.offset(mHeader->stylesStart).convert<uint32_t>();
         if (mHeader->stylesStart >= mHeader->header.size) {
             ALOGW("Bad string block: style pool starts %d, after total size %d\n",
                     (int)mHeader->stylesStart, (int)mHeader->header.size);
             return (mError=BAD_TYPE);
-        }
-
-        if (mHeader->styleCount >
-            std::numeric_limits<decltype(mHeader->styleCount)>::max() / sizeof(uint32_t)) {
-          ALOGW("Bad string block: potential integer overflow when finding style entries\n");
-          return (mError = BAD_TYPE);
-        }
-
-        const size_t styleOffsetsStart =
-            mEntryStyles.convert<uint8_t>() - mHeader.convert<uint8_t>();
-        if (mHeader->styleCount * sizeof(uint32_t) > (mHeader->stringsStart - styleOffsetsStart)) {
-          ALOGW("Bad string block: style offsets extend past style data start\n");
-          return (mError = BAD_TYPE);
         }
 
         mStylePoolSize =
@@ -2385,6 +2399,10 @@ int ResTable_config::diff(const ResTable_config& o) const {
     if (diff) diffs |= CONFIG_LOCALE;
 
     return diffs;
+}
+
+bool ResTable_config::hasSameLocale(const ResTable_config& o) const {
+    return compareLocales(*this, o) == 0;
 }
 
 // There isn't a well specified "importance" order between variants and
@@ -7160,8 +7178,7 @@ status_t ResTable::parsePackage(const ResTable_package* const pkg,
 
             const uint32_t typeSize = dtohl(type->header.size);
             const size_t newEntryCount = dtohl(type->entryCount);
-            const size_t entrySize = type->flags & ResTable_type::FLAG_OFFSET16 ?
-                                       sizeof(uint16_t) : sizeof(uint32_t);
+            const size_t entrySize = type_offset_size(type->flags);
             if (kDebugLoadTableNoisy) {
                 printf("Type off %p: type=0x%x, headerSize=0x%x, size=%u\n",
                         (void*)(base-(const uint8_t*)chunk),

@@ -27,10 +27,15 @@ import android.hardware.display.DisplayManagerInternal;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.IThermalService;
 import android.os.PowerManager;
+import android.os.RemoteException;
+import android.os.ServiceManager;
+import android.os.Temperature;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.MathUtils;
+import android.util.Slog;
 import android.view.SurfaceControlHdrLayerInfoListener;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -39,10 +44,11 @@ import com.android.server.display.DisplayBrightnessState;
 import com.android.server.display.DisplayDeviceConfig;
 import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.config.HdrBrightnessData;
-import com.android.server.display.feature.DisplayManagerFlags;
+import com.android.server.display.config.SensorData;
 import com.android.server.display.plugin.PluginManager;
 import com.android.server.display.plugin.PluginType;
 import com.android.server.display.plugin.types.HdrBoostOverride;
+import com.android.server.display.utils.SensorUtils;
 
 
 import java.io.PrintWriter;
@@ -51,8 +57,10 @@ import java.util.Objects;
 
 public class HdrBrightnessModifier implements BrightnessStateModifier,
         BrightnessClamperController.DisplayDeviceDataListener,
-        BrightnessClamperController.StatefulModifier {
+        BrightnessClamperController.StatefulModifier,
+        BrightnessClamperController.UserSwitchListener {
 
+    private static final String TAG = "HdrBrightnessModifier";
     static final float DEFAULT_MAX_HDR_SDR_RATIO = 1.0f;
     private static final float DEFAULT_HDR_LAYER_SIZE = -1.0f;
 
@@ -79,7 +87,6 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     private final Handler mHandler;
     private final BrightnessClamperController.ClamperChangeListener mClamperChangeListener;
     private final Injector mInjector;
-    private final DisplayManagerFlags mFlags;
     private final Runnable mDebouncer;
 
     // display token for HDRLayerListener subscription
@@ -100,6 +107,9 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     private boolean mLowPowerMode = false;
     private final LowPowerModeSettingObserver mLowPowerModeSettingObserver;
 
+    private @PowerManager.ThermalStatus int mThermalStatus = PowerManager.THERMAL_STATUS_NONE;
+    private final ThermalStatusObserver mThermalStatusObserver;
+
     private @Nullable HdrBoostOverride mHdrBoostOverride = null;
     private Mode mMode = Mode.NO_HDR;
     // The maximum brightness allowed for current lux
@@ -113,19 +123,18 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     private float mHdrBrightnessBoostLevel = 1;
     private final HdrSettingsObserver mHdrSettingsObserver;
 
-    HdrBrightnessModifier(Handler handler, Context context, DisplayManagerFlags flags,
+    HdrBrightnessModifier(Handler handler, Context context,
             PluginManager pluginManager,
             BrightnessClamperController.ClamperChangeListener clamperChangeListener,
             BrightnessClamperController.DisplayDeviceData displayData) {
-        this(new Handler(handler.getLooper()), flags, clamperChangeListener,
+        this(new Handler(handler.getLooper()), clamperChangeListener,
                 new Injector(context, pluginManager), displayData);
     }
 
     @VisibleForTesting
-    HdrBrightnessModifier(Handler handler, DisplayManagerFlags flags,
+    HdrBrightnessModifier(Handler handler,
             BrightnessClamperController.ClamperChangeListener clamperChangeListener,
             Injector injector, BrightnessClamperController.DisplayDeviceData displayData) {
-        mFlags = flags;
         mHandler = handler;
         mClamperChangeListener = clamperChangeListener;
         mInjector = injector;
@@ -136,6 +145,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         };
         mLowPowerModeSettingObserver = new LowPowerModeSettingObserver(mHandler);
         mHdrSettingsObserver = new HdrSettingsObserver(mHandler);
+        mThermalStatusObserver = new ThermalStatusObserver(
+                mInjector::getThermalService, mHandler, this::onThermalStatusChange);
         mHandler.post(() -> onDisplayChanged(displayData));
     }
 
@@ -183,6 +194,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         pw.println("  mHdrLayerSize=" + mHdrLayerSize);
         pw.println("  mAmbientLux=" + mAmbientLux);
         pw.println("  mLowPowerMode=" + mLowPowerMode);
+        pw.println("  mThermalStatus=" + mThermalStatus);
         pw.println("  mMode=" + mMode);
         pw.println("  mMaxBrightness=" + mMaxBrightness);
         pw.println("  mPendingMaxBrightness=" + mPendingMaxBrightness);
@@ -192,6 +204,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         pw.println("  mHdrOverrideListener registered=" + (mRegisteredUniqueDisplayId != null));
         pw.println("  mLowPowerModeSettingObserver.mRegistered="
                 + mLowPowerModeSettingObserver.mRegistered);
+        mThermalStatusObserver.dump(pw);
         pw.println("  mHdrSettingsObserver.mRegistered=" + mHdrSettingsObserver.mRegistered);
         pw.println("  mHdrBrightnessEnabled=" + mHdrBrightnessEnabled);
         pw.println("  mHdrBrightnessBoostLevel=" + mHdrBrightnessBoostLevel);
@@ -205,6 +218,7 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         unregisterHdrListener();
         unregisterHdrBoostOverrideListener();
         mLowPowerModeSettingObserver.unregister();
+        mThermalStatusObserver.stopObserving();
         mHdrSettingsObserver.unregister();
         mHandler.removeCallbacksAndMessages(null);
     }
@@ -249,6 +263,11 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
             mLowPowerModeSettingObserver.unregister();
         } else {
             mLowPowerModeSettingObserver.register();
+        }
+        if (data == null || data.allowInMaxThermalStatus >= PowerManager.THERMAL_STATUS_SHUTDOWN) {
+            mThermalStatusObserver.stopObserving();
+        } else {
+            mThermalStatusObserver.registerSensor(displayData.getTempSensor());
         }
 
         Mode newMode = recalculateMode(data, mHdrBoostOverride);
@@ -338,6 +357,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         }
         // low power mode and not allowed in low power mode
         if (!data.allowInLowPowerMode && mLowPowerMode) {
+            return Mode.NO_HDR;
+        }
+        // thermal status reached or exceeded max allowed status
+        if (mThermalStatus > data.allowInMaxThermalStatus) {
             return Mode.NO_HDR;
         }
         // HDR layer < minHdr % for Nbm
@@ -510,6 +533,16 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         }
     }
 
+    private void onThermalStatusChange(int status) {
+        mThermalStatus = status;
+        Mode newMode = recalculateMode(mHdrBrightnessData, mHdrBoostOverride);
+        if (newMode != mMode) {
+            mMode = newMode;
+            mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+            mClamperChangeListener.onChanged();
+        }
+    }
+
     private final class HdrSettingsObserver extends ContentObserver {
         private static final Uri HDR_BRIGHTNESS_ENABLED_SETTING = Settings.Secure.getUriFor(
                 Settings.Secure.HDR_BRIGHTNESS_ENABLED);
@@ -571,6 +604,17 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         }
     }
 
+    @Override
+    public void onSwitchUser() {
+        if (mHdrBrightnessData == null) {
+            return;
+        }
+        mHandler.post(() -> {
+            mHdrSettingsObserver.updateHdrBrightnessEnabled();
+            mHdrSettingsObserver.updateHdrBrightnessBoostLevel();
+        });
+    }
+
     @SuppressLint("MissingPermission")
     static class Injector {
         private final Context mContext;
@@ -615,10 +659,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         void registerHdrSettingsObserver(ContentObserver observer) {
             mContext.getContentResolver().registerContentObserver(
                     HdrSettingsObserver.HDR_BRIGHTNESS_ENABLED_SETTING, false, observer,
-                    UserHandle.USER_CURRENT);
+                    UserHandle.USER_ALL);
             mContext.getContentResolver().registerContentObserver(
                     HdrSettingsObserver.HDR_BRIGHTNESS_BOOST_LEVEL_SETTING, false, observer,
-                    UserHandle.USER_CURRENT);
+                    UserHandle.USER_ALL);
         }
 
         void unregisterHdrSettingObserver(ContentObserver observer) {
@@ -640,6 +684,12 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
             return Settings.Secure.getFloatForUser(mContext.getContentResolver(),
                     Settings.Secure.HDR_BRIGHTNESS_BOOST_LEVEL, /* def= */ 1,
                     UserHandle.USER_CURRENT);
+        }
+
+        @Nullable
+        IThermalService getThermalService() {
+            return IThermalService.Stub.asInterface(
+                    ServiceManager.getService(Context.THERMAL_SERVICE));
         }
     }
 }

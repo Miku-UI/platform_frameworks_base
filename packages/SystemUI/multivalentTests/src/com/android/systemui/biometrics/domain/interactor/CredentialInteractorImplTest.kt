@@ -3,7 +3,6 @@ package com.android.systemui.biometrics.domain.interactor
 import android.app.admin.DevicePolicyManager
 import android.app.admin.DevicePolicyResourcesManager
 import android.content.pm.UserInfo
-import android.hardware.biometrics.Flags
 import android.os.UserManager
 import android.platform.test.annotations.EnableFlags
 import android.security.Flags.FLAG_SECURE_LOCK_DEVICE
@@ -18,6 +17,7 @@ import com.android.systemui.biometrics.domain.model.BiometricOperationInfo
 import com.android.systemui.biometrics.domain.model.BiometricPromptRequest
 import com.android.systemui.biometrics.promptInfo
 import com.android.systemui.biometrics.shared.model.BiometricUserInfo
+import com.android.systemui.biometrics.shared.model.CredentialKind
 import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.res.R
 import com.android.systemui.util.mockito.any
@@ -99,6 +99,25 @@ class CredentialInteractorImplTest : SysuiTestCase() {
     }
 
     @Test
+    fun testCredentialKind() {
+        val testCases =
+            listOf(
+                LockPatternUtils.CREDENTIAL_TYPE_PIN to CredentialKind.Pin,
+                LockPatternUtils.CREDENTIAL_TYPE_PATTERN to CredentialKind.Pattern,
+                LockPatternUtils.CREDENTIAL_TYPE_PASSWORD to CredentialKind.Password,
+                LockPatternUtils.CREDENTIAL_TYPE_NONE to CredentialKind.None,
+                -1 to CredentialKind.None,
+            )
+
+        for ((lockPatternType, expectedKind) in testCases) {
+            whenever(lockPatternUtils.getCredentialTypeForUser(eq(USER_ID)))
+                .thenReturn(lockPatternType)
+
+            assertThat(interactor.getCredentialKind(USER_ID)).isEqualTo(expectedKind)
+        }
+    }
+
+    @Test
     fun testParentProfile() {
         for (value in listOf(12, 8, 4)) {
             whenever(userManager.getProfileParent(eq(USER_ID)))
@@ -129,15 +148,10 @@ class CredentialInteractorImplTest : SysuiTestCase() {
 
     @Test fun pinCredentialWhenBadAndThrottled() = pinCredential(badCredential(timeout = 5_000))
 
-    @EnableFlags(Flags.FLAG_PRIVATE_SPACE_BP)
-    @Test
-    fun pinCredentialTiedProfileWhenGood() = pinCredential(goodCredential(), OWNER_ID)
+    @Test fun pinCredentialTiedProfileWhenGood() = pinCredential(goodCredential(), OWNER_ID)
 
-    @EnableFlags(Flags.FLAG_PRIVATE_SPACE_BP)
-    @Test
-    fun pinCredentialTiedProfileWhenBad() = pinCredential(badCredential(), OWNER_ID)
+    @Test fun pinCredentialTiedProfileWhenBad() = pinCredential(badCredential(), OWNER_ID)
 
-    @EnableFlags(Flags.FLAG_PRIVATE_SPACE_BP)
     @Test
     fun pinCredentialTiedProfileWhenBadAndThrottled() =
         pinCredential(badCredential(timeout = 5_000), OWNER_ID)

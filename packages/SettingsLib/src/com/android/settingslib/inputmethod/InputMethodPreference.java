@@ -25,6 +25,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.UserHandle;
 import android.text.TextUtils;
 import android.util.Log;
@@ -45,8 +46,10 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.settingslib.PrimarySwitchPreference;
 import com.android.settingslib.R;
 import com.android.settingslib.RestrictedLockUtilsInternal;
+import com.android.settingslib.flags.Flags;
 
 import java.text.Collator;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -165,28 +168,21 @@ public class InputMethodPreference extends PrimarySwitchPreference
 
     @Override
     public boolean onPreferenceChange(final Preference preference, final Object newValue) {
-        // Always returns false to prevent default behavior.
-        // See {@link TwoStatePreference#onClick()}.
         if (isChecked()) {
-            // Disable this IME.
             setCheckedInternal(false);
-            return false;
-        }
-        if (mImi.isSystem()) {
-            // Enable a system IME. No need to show a security warning dialog,
-            // but we might need to prompt if it's not Direct Boot aware.
-            // TV doesn't doesn't need to worry about this, but other platforms should show
-            // a warning.
-            if (mImi.getServiceInfo().directBootAware || isTv()) {
-                setCheckedInternal(true);
-            } else if (!isTv()){
-                showDirectBootWarnDialog();
-            }
+        } else if (Flags.warnDialogsForUnsupportedImes()) {
+            maybeShowSecurityWarnDialog(
+                    () -> maybeShowUnsupportedWarnDialog(
+                            () -> maybeShowDirectBootWarnDialog(
+                                    () -> setCheckedInternal(true))));
         } else {
-            // Once security is confirmed, we might prompt if the IME isn't
-            // Direct Boot aware.
-            showSecurityWarnDialog();
+            maybeShowSecurityWarnDialog(
+                    /* skipOrOkayAction= */ () -> maybeShowDirectBootWarnDialog(
+                            /* skipOrOkayAction= */ () -> setCheckedInternal(true)));
         }
+
+        // Returns false to NOT have the state of the preference updated with the new value. Such
+        // updates should only be done explicitly via setCheckedInternal() when applicable.
         return false;
     }
 
@@ -252,37 +248,58 @@ public class InputMethodPreference extends PrimarySwitchPreference
         notifyChanged();
     }
 
-    private void showSecurityWarnDialog() {
+    private void maybeShowSecurityWarnDialog(Runnable skipOrOkayAction) {
+        if (mImi.isSystem()) {
+            skipOrOkayAction.run();
+            return;
+        }
+
         if (mDialog != null && mDialog.isShowing()) {
             mDialog.dismiss();
         }
         final Context context = getContext();
-        final AlertDialog.Builder builder = new AlertDialog.Builder(context);
-        builder.setCancelable(true /* cancelable */);
-        builder.setTitle(android.R.string.dialog_alert_title);
         final CharSequence label = mImi.getServiceInfo().applicationInfo.loadLabel(
                 context.getPackageManager());
-        builder.setMessage(context.getString(R.string.ime_security_warning, label));
-        builder.setPositiveButton(android.R.string.ok, (dialog, which) -> {
-            // The user confirmed to enable a 3rd party IME, but we might
-            // need to prompt if it's not Direct Boot aware.
-            // TV doesn't doesn't need to worry about this, but other platforms should show
-            // a warning.
-            if (mImi.getServiceInfo().directBootAware || isTv()) {
-                setCheckedInternal(true);
-            } else {
-                showDirectBootWarnDialog();
-            }
-        });
-        builder.setNegativeButton(android.R.string.cancel, (dialog, which) -> {
-            // The user canceled to enable a 3rd party IME.
-            setCheckedInternal(false);
-        });
-        builder.setOnCancelListener((dialog) -> {
-            // The user canceled to enable a 3rd party IME.
-            setCheckedInternal(false);
-        });
-        mDialog = builder.create();
+        mDialog = new AlertDialog.Builder(context)
+                .setCancelable(true /* cancelable */)
+                .setTitle(android.R.string.dialog_alert_title)
+                .setMessage(context.getString(R.string.ime_security_warning, label))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> skipOrOkayAction.run())
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {})
+                .create();
+        mDialog.show();
+    }
+
+    private void maybeShowUnsupportedWarnDialog(Runnable skipOrOkayAction) {
+        Context context = getContext();
+        Resources resources = context.getResources();
+
+        boolean shouldSkip =
+                !resources.getBoolean(R.bool.config_enableUnsupportedImeWarnDialog)
+                        || Arrays.stream(
+                                        resources.getStringArray(
+                                                R.array.config_supportedImePackageNames))
+                                .anyMatch(item -> TextUtils.equals(item, mImi.getPackageName()));
+        if (shouldSkip) {
+            skipOrOkayAction.run();
+            return;
+        }
+
+        if (mDialog != null && mDialog.isShowing()) {
+            mDialog.dismiss();
+        }
+        mDialog =
+                new AlertDialog.Builder(context)
+                        .setCancelable(true)
+                        .setTitle(
+                                context.getString(
+                                        R.string.ime_unsupported_warning_dialog_title, getTitle()))
+                        .setMessage(R.string.ime_unsupported_warning_dialog_message)
+                        .setPositiveButton(
+                                R.string.ime_unsupported_warning_dialog_turn_on_anyway_button_label,
+                                (dialog, which) -> skipOrOkayAction.run())
+                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> {})
+                        .create();
         mDialog.show();
     }
 
@@ -291,18 +308,22 @@ public class InputMethodPreference extends PrimarySwitchPreference
                 & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
-    private void showDirectBootWarnDialog() {
+    private void maybeShowDirectBootWarnDialog(Runnable skipOrOkayAction) {
+        if (mImi.getServiceInfo().directBootAware || isTv()) {
+            skipOrOkayAction.run();
+            return;
+        }
+
         if (mDialog != null && mDialog.isShowing()) {
             mDialog.dismiss();
         }
         final Context context = getContext();
-        final AlertDialog.Builder builder = new AlertDialog.Builder(context);
-        builder.setCancelable(true /* cancelable */);
-        builder.setMessage(context.getText(R.string.direct_boot_unaware_dialog_message));
-        builder.setPositiveButton(android.R.string.ok, (dialog, which) -> setCheckedInternal(true));
-        builder.setNegativeButton(android.R.string.cancel,
-                (dialog, which) -> setCheckedInternal(false));
-        mDialog = builder.create();
+        mDialog = new AlertDialog.Builder(context)
+                .setCancelable(true /* cancelable */)
+                .setMessage(context.getText(R.string.direct_boot_unaware_dialog_message))
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> skipOrOkayAction.run())
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {})
+                .create();
         mDialog.show();
     }
 

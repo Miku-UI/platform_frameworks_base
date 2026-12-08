@@ -22,32 +22,81 @@ package {
     default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
 }
 
+genrule {
+    name: "PlatformComposeCore_tunable_gen",
+    defaults: ["tunable_definitions_gen_defaults"],
+    srcs: [
+        "tunables/**/*.defaults.txtpb",
+        "tunables/**/*.proto",
+    ],
+    out: ["PlatformComposeCore_tunable_gen.srcjar"],
+}
+
+java_library {
+    name: "PlatformComposeCore_tunable",
+    defaults: ["tunable_definitions_defaults"],
+    srcs: [
+        ":PlatformComposeCore_tunable_gen",
+    ],
+}
+
 android_library {
     name: "PlatformComposeCore",
     manifest: "AndroidManifest.xml",
+    strict_deps: "error",
 
     srcs: [
         "src/**/*.kt",
     ],
 
     static_libs: [
+        "//frameworks/libs/systemui:mechanics",
+        "//frameworks/libs/systemui:tracinglib-platform",
         "PlatformAnimationLib",
+        "PlatformComposeCore_tunable",
         "PlatformMotionTestingComposeValues",
-
-        "androidx.compose.runtime_runtime",
+        "androidx.annotation_annotation",
+        "androidx.collection_collection",
+        "androidx.compose.animation_animation",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.foundation_foundation-layout",
         "androidx.compose.material3_material3",
         "androidx.compose.material3_material3-window-size-class",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.runtime_runtime-annotation",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-text",
+        "androidx.compose.ui_ui-unit",
+        "androidx.compose.ui_ui-util",
+        "androidx.core_core-animation",
+        "androidx.lifecycle_lifecycle-common",
+        "androidx.lifecycle_lifecycle-runtime",
+        "androidx.lifecycle_lifecycle-runtime-compose",
         "androidx.lifecycle_lifecycle-viewmodel",
         "androidx.savedstate_savedstate",
         "androidx.window_window",
         "androidx.window_window-core",
-        "//frameworks/libs/systemui:tracinglib-platform",
-        "//frameworks/libs/systemui:mechanics",
+        "animationlib",
+        "com.android.tunable",
+        "com.android.tunable_types",
+        "com_android_systemui_flags_lib",
+        "libprotobuf-java-lite",
+        "kotlinx_coroutines",
     ],
 
     kotlincflags: [
-        "-Xjvm-default=all",
         "-P plugin:androidx.compose.compiler.plugins.kotlin:sourceInformation=true",
+        "-Xjvm-default=all",
     ],
     use_resource_processor: true,
+
+    // Compose has a non-trivial cost when statically linked and at runtime,
+    // and we  expect all clients to enable full optimization to minimize this.
+    required_downstream_optimization: {
+        enabled: true,
+        optimize: true,
+    },
 }

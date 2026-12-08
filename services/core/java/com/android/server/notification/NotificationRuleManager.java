@@ -44,8 +44,10 @@ import static android.service.notification.Adjustment.KEY_LIGHT;
 import static android.service.notification.Adjustment.KEY_MODE_BREAKTHROUGH_LIST;
 import static android.service.notification.Adjustment.KEY_SOUND;
 import static android.service.notification.Adjustment.KEY_TYPE;
+import static android.service.notification.Adjustment.TYPE_CONTENT_RECOMMENDATION;
 import static android.service.notification.Adjustment.TYPE_NEWS;
 import static android.service.notification.Adjustment.TYPE_PROMOTION;
+import static android.service.notification.Adjustment.TYPE_SOCIAL_MEDIA;
 
 import static com.android.server.notification.ManagedServices.ATT_USER_ID;
 import static com.android.server.notification.NotificationManagerService.NotificationAssistants.ATT_DENIED_KEY;
@@ -74,24 +76,31 @@ import android.service.notification.Adjustment;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.Pair;
 import android.util.Slog;
 
+import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.util.CollectionUtils;
 import com.android.internal.util.XmlUtils;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.pm.pkg.AndroidPackage;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -107,6 +116,8 @@ public class NotificationRuleManager {
     private NotificationManagerPrivate mNmPrivate;
     private UserManagerInternal mUmInternal;
     PackageManagerInternal mPmInternal;
+
+    Clock mClock;
 
     // tags and attributes for persistence
     private final int mVersion = 1;
@@ -136,11 +147,13 @@ public class NotificationRuleManager {
             new ArrayMap<>();
 
 
-    public NotificationRuleManager(Context context, NotificationManagerPrivate nmPrivate) {
+    public NotificationRuleManager(Context context, NotificationManagerPrivate nmPrivate,
+            Clock clock) {
         mContext = context;
         mNmPrivate = nmPrivate;
         mUmInternal = LocalServices.getService(UserManagerInternal.class);
         mPmInternal = LocalServices.getService(PackageManagerInternal.class);
+        mClock = clock;
     }
 
     // for bugreports
@@ -181,24 +194,38 @@ public class NotificationRuleManager {
                     int ruleUser = parser.getAttributeInt(null, USER_ATTR, USER_ALL);
                     int targetUser = forRestore ? userId : ruleUser;
                     if (targetUser != USER_ALL) {
-                        try {
-                            NotificationRule rule = NotificationRule.readXml(parser, forRestore,
-                                    mContext);
-                            List<NotificationRule> rulesForUser =
-                                    mNotificationRules.getOrDefault(targetUser, new ArrayList<>());
-                            // the static bundle rule might already exist if we're upgrading
-                            // since the policy xml is read before the rules xml. update it with
-                            // the latest info if so.
-                            if (RESERVED_ID_STATIC_BUNDLES == rule.getId() &&
-                                    doesStaticBundleRuleExist(targetUser)) {
-                                updateNotificationRule(targetUser, rule);
-                            } else {
-                                rulesForUser.add(rule);
-                                mNotificationRules.put(targetUser, rulesForUser);
+                        if (mUmInternal.exists(targetUser)) {
+                            try {
+                                NotificationRule rule = NotificationRule.readXml(parser, forRestore,
+                                        userId, mClock.millis(), mContext);
+                                List<NotificationRule> rulesForUser =
+                                        mNotificationRules.getOrDefault(targetUser,
+                                                new ArrayList<>());
+                                boolean exists = CollectionUtils.any(rulesForUser,
+                                        notificationRule -> rule.getId()
+                                                == notificationRule.getId());
+                                // this rule may already exist in one of the following cases:
+                                //  - the static bundle rule might already exist if we're upgrading
+                                //    since the policy xml is read before the rules xml.
+                                //  - if forRestore, default system rules may have been initialized
+                                //    for the user before restoring previous settings.
+                                //  - (very unlikely) if forRestore, the user may have newly created
+                                //    a rule with the same ID as a previously existing one in the
+                                //    payload.
+                                // in all cases, we update the existing rule with the info from XML.
+                                if (exists) {
+                                    updateNotificationRule(targetUser, rule);
+                                } else {
+                                    rulesForUser.add(rule);
+                                    mNotificationRules.put(targetUser, rulesForUser);
+                                }
+                                successfulReads++;
+                            } catch (Exception e) {
+                                Slog.d(TAG, "failed to restore rule", e);
+                                unsuccessfulReads++;
                             }
-                            successfulReads++;
-                        } catch (Exception e) {
-                            Slog.d(TAG, "failed to restore rule", e);
+                        } else {
+                            Slog.d(TAG, "failed to restore rule, bad user " + targetUser);
                             unsuccessfulReads++;
                         }
                     } else {
@@ -313,39 +340,42 @@ public class NotificationRuleManager {
     // cleaned up
     protected void writeLegacyBundleStorageTags(TypedXmlSerializer out) throws IOException {
         if (nmContextualDisplayLaunch()) {
-            for (int user : mNotificationRules.keySet()) {
-                out.startTag(null, TAG_ENABLED_TYPES);
-                out.attributeInt(null, ATT_USER_ID, user);
-                out.attribute(null, ATT_TYPES,
-                        TextUtils.join(",", getAllowedClassificationTypes(user)));
-                out.endTag(null, TAG_ENABLED_TYPES);
-            }
-
-            List<Integer> classificationPrefSetByUsers = new ArrayList<>();
-            for (int user : mNotificationRules.keySet()) {
-                NotificationRule staticBundleRule = getStaticBundleRule(user);
-                List<UserHandle> users = staticBundleRule.getFilters().getFirst().getUsers();
-                if (users.isEmpty() || !users.contains(UserHandle.of(user))) {
-                    classificationPrefSetByUsers.add(user);
-                }
-                Optional<UserHandle> profileUser = users.stream().filter(userHandle ->
-                        !UserHandle.of(user).equals(userHandle)).findFirst();
-                if (profileUser.isPresent()) {
-                    classificationPrefSetByUsers.add(profileUser.get().getIdentifier());
-                }
-            }
-            out.startTag(null, TAG_SET_BY_USERS);
-            out.attribute(null, ATT_USER_LIST, TextUtils.join(",", classificationPrefSetByUsers));
-            out.endTag(null, TAG_SET_BY_USERS);
-
-            for (int user : mNotificationRules.keySet()) {
-                Set<String> pkgs = getClassificationDeniedPackages(user);
-                if (!pkgs.isEmpty()) {
-                    out.startTag(null, TAG_DENIED_KEY);
+            synchronized (mLock) {
+                for (int user : mNotificationRules.keySet()) {
+                    out.startTag(null, TAG_ENABLED_TYPES);
                     out.attributeInt(null, ATT_USER_ID, user);
-                    out.attribute(null, ATT_DENIED_KEY, KEY_TYPE);
-                    out.attribute(null, ATT_DENIED_KEY_APPS, TextUtils.join(",", pkgs));
-                    out.endTag(null, TAG_DENIED_KEY);
+                    out.attribute(null, ATT_TYPES,
+                            TextUtils.join(",", getAllowedClassificationTypes(user)));
+                    out.endTag(null, TAG_ENABLED_TYPES);
+                }
+
+                List<Integer> classificationPrefSetByUsers = new ArrayList<>();
+                for (int user : mNotificationRules.keySet()) {
+                    NotificationRule staticBundleRule = getStaticBundleRule(user);
+                    List<UserHandle> users = staticBundleRule.getFilters().getFirst().getUsers();
+                    if (users.isEmpty() || !users.contains(UserHandle.of(user))) {
+                        classificationPrefSetByUsers.add(user);
+                    }
+                    Optional<UserHandle> profileUser = users.stream().filter(userHandle ->
+                            !UserHandle.of(user).equals(userHandle)).findFirst();
+                    if (profileUser.isPresent()) {
+                        classificationPrefSetByUsers.add(profileUser.get().getIdentifier());
+                    }
+                }
+                out.startTag(null, TAG_SET_BY_USERS);
+                out.attribute(null, ATT_USER_LIST,
+                        TextUtils.join(",", classificationPrefSetByUsers));
+                out.endTag(null, TAG_SET_BY_USERS);
+
+                for (int user : mNotificationRules.keySet()) {
+                    Set<String> pkgs = getClassificationDeniedPackages(user);
+                    if (!pkgs.isEmpty()) {
+                        out.startTag(null, TAG_DENIED_KEY);
+                        out.attributeInt(null, ATT_USER_ID, user);
+                        out.attribute(null, ATT_DENIED_KEY, KEY_TYPE);
+                        out.attribute(null, ATT_DENIED_KEY_APPS, TextUtils.join(",", pkgs));
+                        out.endTag(null, TAG_DENIED_KEY);
+                    }
                 }
             }
         } else {
@@ -412,6 +442,10 @@ public class NotificationRuleManager {
     private void readLegacyClassificationAdjustmentStateTags(TypedXmlPullParser parser) {
         final int user = XmlUtils.readIntAttribute(parser, ATT_USER_ID,
                 mContext.getUserId());
+        if (!mUmInternal.exists(user)) {
+            Slog.d(TAG, "Skipping TAG_DENIED for non-existent user " + user);
+            return;
+        }
         final String keys = XmlUtils.readStringAttribute(parser, ATT_TYPES);
         synchronized (mLock) {
             boolean disabled = Arrays.asList(keys.split(",")).contains(KEY_TYPE);
@@ -428,6 +462,10 @@ public class NotificationRuleManager {
     private void readAllowedClassificationTypes(TypedXmlPullParser parser) {
         final int user = XmlUtils.readIntAttribute(parser, ATT_USER_ID,
                 mContext.getUserId());
+        if (!mUmInternal.exists(user)) {
+            Slog.d(TAG, "Skipping TAG_ENABLED_TYPES for non-existent user " + user);
+            return;
+        }
         final String types = XmlUtils.readStringAttribute(parser, ATT_TYPES);
         synchronized (mLock) {
             if (nmContextualDisplayLaunch()) {
@@ -474,7 +512,10 @@ public class NotificationRuleManager {
             if (nmContextualDisplayLaunch()) {
                 List<Integer> userSet = new ArrayList<>();
                 for (String userIdString : Arrays.asList(users.split(","))) {
-                    userSet.add(Integer.parseInt(userIdString));
+                    int user = Integer.parseInt(userIdString);
+                    if (mUmInternal.exists(user)) {
+                        userSet.add(user);
+                    }
                 }
                 for (UserInfo user : mUmInternal.getUsers(USER_FILTER_WITH_DYING_USERS)) {
                     if (user.isManagedProfile() && !userSet.contains(user.id)) {
@@ -511,6 +552,10 @@ public class NotificationRuleManager {
     private void readClassificationDeniedPkgsTag(TypedXmlPullParser parser) {
         final int user = XmlUtils.readIntAttribute(parser, ATT_USER_ID,
                 mContext.getUserId());
+        if (!mUmInternal.exists(user)) {
+            Slog.d(TAG, "Skipping TAG_DENIED_KEY for non-existent user " + user);
+            return;
+        }
         final String key = XmlUtils.readStringAttribute(parser, ATT_DENIED_KEY);
         final String pkgs = XmlUtils.readStringAttribute(parser, ATT_DENIED_KEY_APPS);
         if (!TextUtils.isEmpty(key) && !TextUtils.isEmpty(pkgs)) {
@@ -596,7 +641,10 @@ public class NotificationRuleManager {
                 Set<String> excludedPackages = new ArraySet<>();
                 for (int excludedUid : excludedUids) {
                     if (UserHandle.getUserId(excludedUid) == userId) {
-                        excludedPackages.add(mPmInternal.getPackage(excludedUid).getPackageName());
+                        AndroidPackage pkg = mPmInternal.getPackage(excludedUid);
+                        if (pkg != null) {
+                            excludedPackages.add(pkg.getPackageName());
+                        }
                     }
                 }
                 return excludedPackages;
@@ -687,6 +735,10 @@ public class NotificationRuleManager {
 
     protected boolean isClassificationAdjustmentAllowed(@UserIdInt int userId) {
         NotificationRule staticBundleRule = getStaticBundleRule(userId);
+        if (staticBundleRule == null || staticBundleRule.getFilters().isEmpty()) {
+            Slog.wtf(TAG, "Malformed bundle rule for user " + userId, new RuntimeException(""));
+            return true;
+        }
         NotificationRule.Filter filter = staticBundleRule.getFilters().getFirst();
         return staticBundleRule.isEnabled() && (filter.getUsers().isEmpty()
                 || filter.getUsers().contains(UserHandle.of(userId)));
@@ -746,14 +798,18 @@ public class NotificationRuleManager {
                     mNotificationRules.getOrDefault(user, new ArrayList<>());
             Optional<NotificationRule> match = rulesForUser.stream().filter(
                     notificationRule -> ruleId == notificationRule.getId()).findFirst();
-            return match.get();
+            try {
+                return match.get();
+            } catch (NoSuchElementException e) {
+                return null;
+            }
         }
     }
 
     private boolean doesStaticBundleRuleExist(@UserIdInt int user) {
         List<NotificationRule> rulesForUser =
                 mNotificationRules.getOrDefault(user, new ArrayList<>());
-        return rulesForUser.stream().anyMatch(
+        return CollectionUtils.any(rulesForUser,
                 notificationRule -> RESERVED_ID_STATIC_BUNDLES == notificationRule.getId());
     }
 
@@ -869,8 +925,10 @@ public class NotificationRuleManager {
 
     /**
      * Adds system/NAS rules for the given user.
+     *
+     * @return whether system rules were added.
      */
-    void onUserAdded(@UserIdInt int user) {
+    boolean onUserAdded(@UserIdInt int user) {
         int potentialParent = mUmInternal.getProfileParentId(user);
         if (potentialParent == user) {
             synchronized (mLock) {
@@ -879,7 +937,44 @@ public class NotificationRuleManager {
                 rulesForUser.addAll(getDefaultSystemRules(user));
                 mNotificationRules.put(user, rulesForUser);
             }
+            return true;
         }
+        return false;
+    }
+
+    /**
+     * Potentially updates rules when a profile user is added. If the profile's parent has any
+     * restored rules that referred to a then-not-yet-existent profile, restore it to the actual
+     * user list.
+     * @return a list of changed rules, in the form of (user ID, rule) pairs.
+     */
+    List<Pair<Integer, NotificationRule>> onProfileUserAdded(@UserIdInt int profileUser) {
+        List<Pair<Integer, NotificationRule>> updatedRules = new ArrayList<>();
+        int parent = mUmInternal.getProfileParentId(profileUser);
+        if (parent == profileUser) {
+            // not actually a profile; shouldn't have called this method, but check to be safe.
+            return updatedRules;
+        }
+
+        // Added profile: determine if any of the parent's rules refer to the profile and
+        // update if so.
+        UserInfo info = mUmInternal.getUserInfo(profileUser);
+        if (info != null && info.isManagedProfile()) {
+            synchronized (mLock) {
+                for (NotificationRule rule : mNotificationRules.getOrDefault(parent,
+                        new ArrayList<>())) {
+                    if (rule.getFilters().isEmpty()) {
+                        continue;
+                    }
+                    boolean updated = rule.getFilters().getFirst().maybeRestoreUserInfo(profileUser,
+                            parent, mContext);
+                    if (updated) {
+                        updatedRules.add(Pair.create(parent, rule));
+                    }
+                }
+            }
+        }
+        return updatedRules;
     }
 
     /**
@@ -897,11 +992,11 @@ public class NotificationRuleManager {
      * a collection of behavioral signals to apply. In order to be 'valid', a rule must have the
      * same primary action as the highest priority matching rule.
      */
-    List<Adjustment> getAdjustmentsForRules(Adjustment ruleIdAdjustment) {
+    List<Adjustment> getAdjustmentsForRules(Adjustment ruleIdAdjustment, int staticBundleType) {
         List<Integer> ruleIds = ruleIdAdjustment.getSignals().getIntegerArrayList(
                 Adjustment.KEY_NOTIFICATION_RULES);
         List<Adjustment> behavioralAdjustments = new ArrayList<>();
-        int userId = ruleIdAdjustment.getUser();
+        int userId = mUmInternal.getProfileParentId(ruleIdAdjustment.getUser());
         if (userId == USER_ALL) {
             userId = USER_SYSTEM;
         }
@@ -915,6 +1010,19 @@ public class NotificationRuleManager {
                             .toList();
             int highestPriorityPrimaryAction = PRIMARY_ACTION_NONE;
             for (NotificationRule rule : matchingRules) {
+                if (rule.getId() == RESERVED_ID_IMPORTANT_NOTIFICATIONS
+                        && !android.app.Flags.highlightsSectionUi()) {
+                    continue;
+                }
+                if (rule.getId() == RESERVED_ID_STATIC_BUNDLES) {
+                    int adjustmentUser = ruleIdAdjustment.getUser();
+                    if (!isClassificationTypeAllowed(adjustmentUser, staticBundleType)
+                            || !isClassificationAdjustmentAllowed(adjustmentUser)
+                            || !isClassificationAllowedForPackage(adjustmentUser,
+                            ruleIdAdjustment.getPackage())) {
+                        continue;
+                    }
+                }
                 NotificationRule.Action action = rule.getAction();
                 Bundle signals = new Bundle();
                 if (highestPriorityPrimaryAction == PRIMARY_ACTION_NONE) {
@@ -933,11 +1041,16 @@ public class NotificationRuleManager {
                             signals.putInt(KEY_IMPORTANCE, IMPORTANCE_LOW);
                             break;
                         case PRIMARY_ACTION_BUNDLE:
+                            int id = staticBundleType != Adjustment.TYPE_OTHER
+                                    ? staticBundleType
+                                    : rule.getId();
+                            String label  = staticBundleType != Adjustment.TYPE_OTHER
+                                    ? getClassificationChannelName(staticBundleType)
+                                    : action.getDynamicBundleName();
                             signals.putParcelable(KEY_DYNAMIC_BUNDLE,
                                     new NotificationRule.DynamicBundle(
-                                            NotificationChannel.getChannelIdForBundleType(
-                                                    rule.getId()),
-                                            action.getDynamicBundleName(),
+                                            NotificationChannel.getChannelIdForBundleType(id),
+                                            label,
                                             action.getDynamicBundleEmojiIcon()));
                             break;
                         case PRIMARY_ACTION_BLOCK:
@@ -956,6 +1069,20 @@ public class NotificationRuleManager {
             }
         }
         return behavioralAdjustments;
+    }
+
+    private String getClassificationChannelName(int type) {
+        return switch (type) {
+            case TYPE_PROMOTION ->
+                    mContext.getString(R.string.promotional_notification_channel_label);
+            case TYPE_CONTENT_RECOMMENDATION ->
+                    mContext.getString(R.string.recs_notification_channel_label);
+            case TYPE_NEWS ->
+                    mContext.getString(R.string.news_notification_channel_label);
+            case TYPE_SOCIAL_MEDIA ->
+                    mContext.getString(R.string.social_notification_channel_label);
+            default -> null;
+        };
     }
 
     private void addActionOverrideBehaviors(NotificationRule.Action action, Bundle signals) {
@@ -1013,6 +1140,7 @@ public class NotificationRuleManager {
                 RESERVED_ID_IMPORTANT_NOTIFICATIONS,
                 new NotificationRule.Action.Builder(PRIMARY_ACTION_HIGHLIGHT).build())
                 .setCanBeDisabled(true)
+                .setEditIntentAction("android.settings.NOTIFICATION_INTELLIGENCE_HIGHLIGHTS")
                 .build();
         rules.add(important);
 
@@ -1031,5 +1159,68 @@ public class NotificationRuleManager {
                         .build())
                 .setCanBeDisabled(true)
                 .build();
+    }
+
+    /**
+     * Handle any changes that need to occur to rules in response to packages changing.
+     *
+     * If a package is newly installed, this means finding any rules that hay have restored data
+     * involving this package, and resolving that information into the now-known UID.
+     *
+     * If a package is being removed, this means finding any rules whose filters include or exclude
+     * the package and remove the package from the filter.
+     *
+     * @return List of changed rules, mapping user ID -> modified NotificationRule.
+     */
+    public List<Pair<Integer, NotificationRule>> onPackagesChanged(boolean removingPackage,
+            String[] pkgList, int[] uidList) {
+        List<Pair<Integer,NotificationRule>> updatedRules = new ArrayList<>();
+        if (pkgList == null || pkgList.length == 0) {
+            return updatedRules;
+        }
+
+        int size = Math.min(pkgList.length, uidList.length);
+        for (int i = 0; i < size; i++) {
+            final String pkg = pkgList[i];
+            final int uid = uidList[i];
+            final @UserIdInt int initialUserId = UserHandle.getUserId(uid);
+            final @UserIdInt int parentOrSelfId =
+                    mUmInternal.getProfileParentId(initialUserId);
+            synchronized (mLock) {
+                List<NotificationRule> rulesForUser =
+                        mNotificationRules.getOrDefault(parentOrSelfId, new ArrayList<>());
+                for (NotificationRule rule : rulesForUser) {
+                    if (rule.getFilters().isEmpty()) {
+                        continue;
+                    }
+                    NotificationRule.Filter filter = rule.getFilters().getFirst();
+                    boolean updated = false;
+                    if (removingPackage) {
+                        updated |= filter.getExcludedPackageUids().remove(Integer.valueOf(uid));
+                        updated |= filter.getIncludedPackageUids().remove(Integer.valueOf(uid));
+                        for (int si = filter.getShortcutIds().size() - 1; si >= 0; si--) {
+                            if (filter.getShortcutIds().get(si).getUser().getIdentifier()
+                                    == initialUserId
+                                    && Objects.equals(
+                                    filter.getShortcutIds().get(si).getPackageName(),
+                                    pkg)) {
+                                filter.getShortcutIds().remove(si);
+                                updated = true;
+                            }
+                        }
+                    } else {
+                        // Package install or upgrade; check filter for whether the package info
+                        // included in any of the restored-but-not-yet-installed package lists.
+                        updated |= filter.maybeRestorePackageInfo(pkg, uid, parentOrSelfId,
+                                mContext);
+                    }
+                    if (updated) {
+                        updatedRules.add(Pair.create(parentOrSelfId, rule));
+                    }
+                }
+            }
+        }
+
+        return updatedRules;
     }
 }

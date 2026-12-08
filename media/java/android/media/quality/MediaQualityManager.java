@@ -19,6 +19,7 @@ package android.media.quality;
 import android.annotation.CallbackExecutor;
 import android.annotation.ColorInt;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,6 +31,7 @@ import android.media.tv.flags.Flags;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.os.PersistableBundle;
 import android.os.RemoteException;
 import android.os.UserHandle;
 
@@ -73,11 +75,11 @@ public final class MediaQualityManager {
 
     /**
      * A query option to include parameters in the profile. The default value is {@code false}.
-     * @hide
      */
+    @Hide
     public static final String OPTION_INCLUDE_PARAMETERS = "include_parameters";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({AMBIENT_BACKLIGHT_EVENT_ENABLED, AMBIENT_BACKLIGHT_EVENT_DISABLED,
             AMBIENT_BACKLIGHT_EVENT_METADATA,
@@ -86,34 +88,32 @@ public final class MediaQualityManager {
 
     /**
      * Event type for ambient backlight events. The ambient backlight is enabled.
-     * @hide
      */
+    @Hide
     public static final int AMBIENT_BACKLIGHT_EVENT_ENABLED = 1;
 
     /**
      * Event type for ambient backlight events. The ambient backlight is disabled.
-     * @hide
      */
+    @Hide
     public static final int AMBIENT_BACKLIGHT_EVENT_DISABLED = 2;
 
     /**
      * Event type for ambient backlight events. The ambient backlight metadata is
      * available.
-     * @hide
      */
+    @Hide
     public static final int AMBIENT_BACKLIGHT_EVENT_METADATA = 3;
 
     /**
      * Event type for ambient backlight events. The ambient backlight event is
      * preempted by another application.
-     * @hide
      */
+    @Hide
     public static final int AMBIENT_BACKLIGHT_EVENT_INTERRUPTED = 4;
 
 
-    /**
-     * @hide
-     */
+    @Hide
     public MediaQualityManager(Context context, IMediaQualityManager service) {
         mContext = context;
         mUserHandle = context.getUser();
@@ -312,7 +312,6 @@ public final class MediaQualityManager {
      *
      * @param packageName the package name of the profiles.
      * @param options the options of the query. {@code null} if default options are used.
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -354,8 +353,6 @@ public final class MediaQualityManager {
      * @return PictureProfile the default profile of the application.
      *
      * @see PictureProfile
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
@@ -378,8 +375,6 @@ public final class MediaQualityManager {
      * @return {@code true} if it's set successfully; {@code false} otherwise.
      *
      * @see PictureProfile#getProfileId()
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
@@ -461,8 +456,6 @@ public final class MediaQualityManager {
      * @return An {@link EqualizerSettings} object containing the current settings for all
      *         equalizer bands, or {@code null} if the settings are not available.
      * @throws SecurityException if the caller does not have the required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -488,8 +481,6 @@ public final class MediaQualityManager {
      * @param settings The {@link EqualizerSettings} object containing the new desired settings.
      *                 {@code null} means equalizer is not used.
      * @throws SecurityException if the caller does not have the required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -497,6 +488,129 @@ public final class MediaQualityManager {
     public void setEqualizerSettings(@Nullable EqualizerSettings settings) {
         try {
             mService.setEqualizerSettings(settings, mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Gets the static Dolby Audio Processing capabilities of the device.
+     *
+     * <p>This includes information like the supported sound modes and whether features
+     * like Atmos, Volume Leveler, and Surround Virtualizer are supported by the hardware.
+     * This information is static and is not expected to change at runtime.
+     *
+     * @return A {@link DolbyAudioProcessingCapabilities} object describing the hardware's
+     * Dolby Audio Processing capabilities, or {@code null} if the information is not available.
+     */
+    @Hide
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @Nullable
+    public DolbyAudioProcessingCapabilities getDolbyAudioProcessingCapabilities() {
+        try {
+            return mService.getDolbyAudioProcessingCapabilities(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Gets the current Dolby Audio Processing settings.
+     *
+     * <p>This returns the current sound mode and the enabled state of features like
+     * Atmos, Volume Leveler, and Surround Virtualizer.
+     *
+     * @return A {@link DolbyAudioProcessingSettings} object containing the current settings for
+     * Dolby Audio Processing, or {@code null} if the settings are not available.
+     */
+    @Hide
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @Nullable
+    public DolbyAudioProcessingSettings getDolbyAudioProcessingSettings() {
+        try {
+            return mService.getDolbyAudioProcessingSettings(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Sets the current Dolby Audio Processing settings.
+     *
+     * <p>This updates the sound mode and the enabled state of features like
+     * Atmos, Volume Leveler, and Surround Virtualizer for the device.
+     *
+     * @param settings A {@link DolbyAudioProcessingSettings} object containing the desired
+     * configurations, or {@code null} to use default settings.
+     */
+    @Hide
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    public void setDolbyAudioProcessingSettings(@Nullable DolbyAudioProcessingSettings settings) {
+        try {
+            mService.setDolbyAudioProcessingSettings(settings, mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Gets the static DTS Virtual:X capabilities of the device.
+     *
+     * <p>This includes information about supported features like TbHdx, Limiter,
+     * TruSurroundX, and others. This information is static and is not expected
+     * to change at runtime.
+     *
+     * @return A {@link DtsVirtualXCapabilities} object describing the hardware's
+     * DTS Virtual:X capabilities, or {@code null} if the information is not available.
+     */
+    @Hide
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @Nullable
+    public DtsVirtualXCapabilities getDtsVirtualXCapabilities() {
+        try {
+            return mService.getDtsVirtualXCapabilities(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Gets the current DTS Virtual:X settings.
+     *
+     * <p>This returns the current enabled state of features like TbHdx, Limiter,
+     * TruSurroundX, etc.
+     *
+     * @return A {@link DtsVirtualXSettings} object containing the current settings for
+     * DTS Virtual:X, or {@code null} if the settings are not available.
+     */
+    @Hide
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @Nullable
+    public DtsVirtualXSettings getDtsVirtualXSettings() {
+        try {
+            return mService.getDtsVirtualXSettings(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Sets the current DTS Virtual:X settings.
+     *
+     * <p>This updates the enabled state of DTS Virtual:X features for the device.
+     *
+     * @param settings A {@link DtsVirtualXSettings} object containing the desired
+     * configurations, or {@code null} to use default settings.
+     */
+    @Hide
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    public void setDtsVirtualXSettings(@Nullable DtsVirtualXSettings settings) {
+        try {
+            mService.setDtsVirtualXSettings(settings, mContext.getUserId());
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -528,7 +642,6 @@ public final class MediaQualityManager {
      * Gets all package names whose picture profiles are available.
      *
      * @see #getPictureProfilesByPackage(String, boolean)
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -543,8 +656,8 @@ public final class MediaQualityManager {
 
     /**
      * Gets picture profile handle by profile ID.
-     * @hide
      */
+    @Hide
     public List<PictureProfileHandle> getPictureProfileHandle(String[] id) {
         try {
             return mService.getPictureProfileHandle(id, mUserHandle.getIdentifier());
@@ -565,8 +678,6 @@ public final class MediaQualityManager {
      * @return A {@link List} of PictureProfileHandle objects. Returns an empty list if the input
      *         IDs is empty. If no matching profile for an ID, the corresponding element in the
      *         returned list is {@code null}.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -582,8 +693,8 @@ public final class MediaQualityManager {
 
     /**
      * Gets picture profile handle for TV input.
-     * @hide
      */
+    @Hide
     public long getPictureProfileForTvInput(String inputId) {
         try {
             return mService.getPictureProfileForTvInput(inputId, mUserHandle.getIdentifier());
@@ -603,8 +714,6 @@ public final class MediaQualityManager {
      * @return The PictureProfileHandle associated with the input, or PictureProfileHandle.NONE
      * if the input ID is invalid or has no associated profile.
      * @see android.media.tv.TvInputManager
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -629,8 +738,6 @@ public final class MediaQualityManager {
      * Cannot be {@code null}.
      * @return The {@link PictureProfile} associated with the input, or {@code null} if
      * no profile is currently set or if the input ID is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -655,8 +762,6 @@ public final class MediaQualityManager {
      * Cannot be {@code null}.
      * @return A list of {@link PictureProfile} objects supported by the input, or an empty list
      * if no profiles are available.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -673,8 +778,8 @@ public final class MediaQualityManager {
 
     /**
      * Gets sound profile handle by profile ID.
-     * @hide
      */
+    @Hide
     public List<SoundProfileHandle> getSoundProfileHandle(String[] id) {
         try {
             return mService.getSoundProfileHandle(id, mUserHandle.getIdentifier());
@@ -695,8 +800,6 @@ public final class MediaQualityManager {
      * @return A {@link List} of SoundProfileHandle objects. Returns an empty list if the input
      *         IDs is empty. If no matching profile for an ID, the corresponding element in the
      *         returned list is {@code null}.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -742,6 +845,26 @@ public final class MediaQualityManager {
         }
     }
 
+    /**
+     * Updates a specific stream status variant for an existing picture profile.
+     *
+     * @param profileId the id of the profile to be updated.
+     * @param streamStatus the stream status (e.g. {@link PictureProfile#STATUS_HDR10}).
+     * @param params the new parameters for the variant.
+     */
+    @Hide
+    public void updatePictureProfileVariant(
+            @NonNull String profileId,
+            @NonNull @MediaQualityContract.StreamStatusValue String streamStatus,
+            @NonNull PersistableBundle params) {
+        try {
+            mService.updatePictureProfileVariant(
+                    profileId, streamStatus, params, mUserHandle.getIdentifier());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
 
     /**
      * Removes a picture profile from the system.
@@ -759,8 +882,8 @@ public final class MediaQualityManager {
     /**
      * Trigger a status change of the given picture profile.
      * <p>For testing only. TODO: make it a @TestApi.
-     * @hide
      */
+    @Hide
     public void changeStreamStatus(@NonNull String profileId, @NonNull String newStatus) {
         try {
             mService.changeStreamStatus(profileId, newStatus, mUserHandle.getIdentifier());
@@ -833,8 +956,6 @@ public final class MediaQualityManager {
      *
      * @param packageName the package name of the profiles.
      * @param options the options of the query. {@code null} if default options are used.
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -876,8 +997,6 @@ public final class MediaQualityManager {
      * @return SoundProfile the application default sound profile.
      *
      * @see SoundProfile
-     *
-     * @hide
      */
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
     @Nullable
@@ -899,8 +1018,6 @@ public final class MediaQualityManager {
      * @return {@code true} if it's set successfully; {@code false} otherwise.
      *
      * @see SoundProfile#getProfileId()
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -916,8 +1033,6 @@ public final class MediaQualityManager {
      * Gets all package names whose sound profiles are available.
      *
      * @see #getSoundProfilesByPackage(String, boolean)
-     *
-     * @hide
      */
     @SystemApi
     @NonNull
@@ -999,7 +1114,6 @@ public final class MediaQualityManager {
      *
      * @see #createPictureProfile(PictureProfile)
      * @see #removePictureProfile(String)
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
@@ -1014,7 +1128,6 @@ public final class MediaQualityManager {
 
     /**
      * Sets the allowlist of packages that can create and removed picture profiles
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
@@ -1031,7 +1144,6 @@ public final class MediaQualityManager {
      *
      * @see #createSoundProfile(SoundProfile)
      * @see #removeSoundProfile(String)
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -1046,7 +1158,6 @@ public final class MediaQualityManager {
 
     /**
      * Sets the allowlist of packages that can create and removed sound profiles
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -1060,8 +1171,8 @@ public final class MediaQualityManager {
 
     /**
      * Returns {@code true} if media quality HAL is implemented; {@code false} otherwise.
-     * @hide
      */
+    @Hide
     public boolean isSupported() {
         try {
             return mService.isSupported(mUserHandle.getIdentifier());
@@ -1076,7 +1187,6 @@ public final class MediaQualityManager {
      * different use cases.
      *
      * @param enabled {@code true} to enable, {@code false} to disable.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
@@ -1104,7 +1214,6 @@ public final class MediaQualityManager {
      * <p>Super resolution is a feature to improve resolution.
      *
      * @param enabled {@code true} to enable, {@code false} to disable.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
@@ -1133,7 +1242,6 @@ public final class MediaQualityManager {
      * different use cases.
      *
      * @param enabled {@code true} to enable, {@code false} to disable.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -1516,8 +1624,6 @@ public final class MediaQualityManager {
 
     /**
      * Adds an active picture listener for all contents.
-     *
-     * @hide
      */
     @SuppressLint("PairedRegistration")
     @SystemApi
@@ -1549,6 +1655,42 @@ public final class MediaQualityManager {
                     break;
                 }
             }
+        }
+    }
+
+    /**
+     * Controls the hardware-level mute state of the entire display panel.
+     *
+     * When panel mute is enabled, the display output is completely driven to black
+     * at the hardware/SoC level, including OSD and System UI.
+     *
+     * @param enabled True to force the panel to black, false to restore output.
+     * @return true if the operation was successful, false otherwise.
+     */
+    @Hide
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
+    public boolean setPanelMute(boolean enabled) {
+        try {
+            return mService.setPanelMute(enabled, mUserHandle.getIdentifier());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Retrieves the current mute state of the display panel.
+     *
+     * @return True if the entire panel is currently blanked.
+     */
+    @Hide
+    @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_D)
+    @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_PICTURE_QUALITY_SERVICE)
+    public boolean isPanelMuted() {
+        try {
+            return mService.isPanelMuted(mUserHandle.getIdentifier());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
         }
     }
 
@@ -1592,7 +1734,7 @@ public final class MediaQualityManager {
             mParametersIncluded = in.readBoolean();
         }
 
-        /** @hide */
+        @Hide
         public ProfileQueryParams(boolean parametersIncluded) {
             mParametersIncluded = parametersIncluded;
         }

@@ -18,6 +18,7 @@ package android.app.search;
 import android.annotation.CallbackExecutor;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.app.search.ISearchCallback.Stub;
 import android.content.Context;
@@ -71,8 +72,6 @@ import java.util.function.Consumer;
  *    }
  *
  * }}</pre>
- *
- * @hide
  */
 @SystemApi
 public final class SearchSession implements AutoCloseable {
@@ -228,8 +227,8 @@ public final class SearchSession implements AutoCloseable {
      * will throw {@link IllegalStateException}.
      *
      * @deprecated
-     * @removed
      */
+    @RemovedFromApi
     @Deprecated
     public void destroy() {
         if (!mIsClosed.getAndSet(true)) {

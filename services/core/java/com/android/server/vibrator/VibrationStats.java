@@ -20,14 +20,23 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.CombinedVibration;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.VibratorInfo;
+import android.os.vibrator.BasicPwleSegment;
 import android.os.vibrator.PrebakedSegment;
+import android.os.vibrator.PresetSegment;
 import android.os.vibrator.PrimitiveSegment;
 import android.os.vibrator.PwlePoint;
+import android.os.vibrator.StepSegment;
+import android.os.vibrator.VibrationEffectSegment;
 import android.util.Slog;
+import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.FrameworkStatsLog;
+
+import java.util.List;
 
 /** Holds basic stats about the vibration playback and interaction with the vibrator HAL. */
 final class VibrationStats {
@@ -43,6 +52,7 @@ final class VibrationStats {
     //        even started when the vibration is ignored or cancelled.
     // Created and ended times set by VibratorManagerService only, guarded by its lock.
     // Start time set by VibrationThread only (single-threaded).
+    private final VibrationClock mClock;
     private long mCreateUptimeMillis;
     private long mStartUptimeMillis;
     private long mEndUptimeMillis;
@@ -84,13 +94,164 @@ final class VibrationStats {
     private int mVibratorComposeCount;
     private int mVibratorComposePwleCount;
 
+    // Pre-fallback metrics for requested vibration effects before HAL adaptation/fallback:
+    private int mFallbackedPwleCount;
+    private int mFallbackedPwleSize;
+    private int mFallbackedWaveformCount;
+    private int mFallbackedWaveformSize;
+    private int mFallbackedPrimitiveCount;
+    // Number of events in timelined vibration effects:
+    private int mEventsSize;
+
     // Ids of vibration effects and primitives used by this vibration, with support flag.
     // Set by VibrationThread only (single-threaded).
     private SparseBooleanArray mVibratorEffectsUsed = new SparseBooleanArray();
     private SparseBooleanArray mVibratorPrimitivesUsed = new SparseBooleanArray();
 
+    void recordOriginalEffectsStats(CombinedVibration combinedEffect,
+            DeviceAdapter adapter) {
+        if (combinedEffect == null || adapter == null) {
+            return;
+        }
+        SparseArray<HalVibrator> availableVibrators = adapter.getAvailableVibrators();
+        if (availableVibrators == null) {
+            return;
+        }
+        int[] targetVibratorIds = adapter.getTargetVibratorIds(combinedEffect);
+        if (targetVibratorIds == null) {
+            return;
+        }
+        boolean fallbackEnabled = android.os.vibrator.Flags.hapticsFallbackSupport();
+        for (int vibratorId : targetVibratorIds) {
+            HalVibrator halVibrator = availableVibrators.get(vibratorId);
+            if (halVibrator == null) {
+                continue;
+            }
+            VibratorInfo info = halVibrator.getInfo();
+            VibrationEffect effect = null;
+            if (combinedEffect instanceof CombinedVibration.Mono mono) {
+                effect = mono.getEffect();
+            } else if (combinedEffect instanceof CombinedVibration.Stereo stereo) {
+                effect = stereo.getEffects().get(vibratorId);
+            }
+            if (effect instanceof VibrationEffect.Composed composed) {
+                recordOriginalEffectStatsForVibrator(composed, info, fallbackEnabled);
+            }
+        }
+    }
+
+    private void recordOriginalEffectStatsForVibrator(VibrationEffect.Composed composed,
+            VibratorInfo info, boolean fallbackEnabled) {
+        List<VibrationEffectSegment> segments = composed.getSegments();
+        if (segments == null || segments.isEmpty()) {
+            return;
+        }
+
+        for (int i = 0; i < segments.size(); i++) {
+            if (segments.get(i).getStartTimeMillis() >= 0) {
+                mEventsSize++;
+            }
+        }
+
+        if (!fallbackEnabled) {
+            return;
+        }
+        // 1. Basic PWLE envelope fallback tracking using VibrationAdapterUtil.isPWLESupported(info)
+        if (!VibrationAdapterUtil.isPWLESupported(info)) {
+            recordBasicPwleSegmentsFallback(segments);
+        }
+
+        // 2. Waveform with different amplitudes falling back to simple binary On/Off
+        if (!info.hasAmplitudeControl()) {
+            recordWaveformSegmentsFallback(segments);
+        }
+
+        // 3. Primitive composition fallback tracking
+        recordPrimitiveSegmentsFallback(segments, info);
+    }
+
+    private void recordWaveformSegmentsFallback(List<VibrationEffectSegment> segments) {
+        int waveStepCount = 0;
+        boolean hasNonBinaryAmp = false;
+        for (int i = 0; i < segments.size(); i++) {
+            VibrationEffectSegment seg = segments.get(i);
+            if (seg instanceof StepSegment step) {
+                if (waveStepCount > 0 && seg.getStartTimeMillis() >= 0) {
+                    if (hasNonBinaryAmp) {
+                        mFallbackedWaveformCount++;
+                        mFallbackedWaveformSize += waveStepCount;
+                    }
+                    waveStepCount = 0;
+                    hasNonBinaryAmp = false;
+                }
+                waveStepCount++;
+                float amp = step.getAmplitude();
+                if (amp != 0f && amp != 1f && amp != VibrationEffect.DEFAULT_AMPLITUDE) {
+                    hasNonBinaryAmp = true;
+                }
+            } else {
+                if (waveStepCount > 0 && hasNonBinaryAmp) {
+                    mFallbackedWaveformCount++;
+                    mFallbackedWaveformSize += waveStepCount;
+                }
+                waveStepCount = 0;
+                hasNonBinaryAmp = false;
+            }
+        }
+        if (waveStepCount > 0 && hasNonBinaryAmp) {
+            mFallbackedWaveformCount++;
+            mFallbackedWaveformSize += waveStepCount;
+        }
+    }
+
+    private void recordBasicPwleSegmentsFallback(List<VibrationEffectSegment> segments) {
+        int currentBlockPoints = 0;
+        for (int i = 0; i < segments.size(); i++) {
+            VibrationEffectSegment seg = segments.get(i);
+            if (seg instanceof BasicPwleSegment) {
+                if (currentBlockPoints > 0 && seg.getStartTimeMillis() >= 0) {
+                    mFallbackedPwleCount++;
+                    mFallbackedPwleSize += currentBlockPoints;
+                    currentBlockPoints = 0;
+                }
+                currentBlockPoints += (currentBlockPoints == 0) ? 2 : 1;
+            } else {
+                if (currentBlockPoints > 0) {
+                    mFallbackedPwleCount++;
+                    mFallbackedPwleSize += currentBlockPoints;
+                    currentBlockPoints = 0;
+                }
+            }
+        }
+        if (currentBlockPoints > 0) {
+            mFallbackedPwleCount++;
+            mFallbackedPwleSize += currentBlockPoints;
+        }
+    }
+
+    private void recordPrimitiveSegmentsFallback(List<VibrationEffectSegment> segments,
+            VibratorInfo info) {
+        for (int i = 0; i < segments.size(); i++) {
+            VibrationEffectSegment seg = segments.get(i);
+            if (seg instanceof PrimitiveSegment primitive) {
+                if (!info.isPrimitiveSupported(primitive.getPrimitiveId())) {
+                    mFallbackedPrimitiveCount++;
+                }
+            } else if (seg instanceof PresetSegment preset) {
+                if (!info.isPrimitiveSupported(preset.getPresetId())) {
+                    mFallbackedPrimitiveCount++;
+                }
+            }
+        }
+    }
+
     VibrationStats() {
-        mCreateUptimeMillis = SystemClock.uptimeMillis();
+        this(new VibrationClock.Default());
+    }
+
+    VibrationStats(VibrationClock clock) {
+        mClock = clock;
+        mCreateUptimeMillis = mClock.uptimeMillis();
         mCreateTimeDebug = System.currentTimeMillis();
         // Set invalid UID and VibrationAttributes.USAGE values to indicate fields are unset.
         mEndedByUid = -1;
@@ -157,7 +318,7 @@ final class VibrationStats {
             // Vibration already started or ended, keep first time set and ignore this one.
             return;
         }
-        mStartUptimeMillis = SystemClock.uptimeMillis();
+        mStartUptimeMillis = mClock.uptimeMillis();
         mStartTimeDebug = System.currentTimeMillis();
     }
 
@@ -165,7 +326,7 @@ final class VibrationStats {
      * Set status and end cause for this vibration to end, and the current system time as this
      * vibration end time, for debugging purposes.
      *
-     * <p>This might be triggered before {@link #reportStarted()}, which indicates this
+     * <p>This might be triggered before {@link #reportStarted}, which indicates this
      * vibration was cancelled or ignored before it started triggering the vibrator.
      *
      * @return true if the status was accepted. This method will only accept given values if
@@ -180,7 +341,7 @@ final class VibrationStats {
             mEndedByUid = endedBy.uid;
             mEndedByUsage = endedBy.attrs.getUsage();
         }
-        mEndUptimeMillis = SystemClock.uptimeMillis();
+        mEndUptimeMillis = mClock.uptimeMillis();
         mEndTimeDebug = System.currentTimeMillis();
 
         return true;
@@ -337,6 +498,12 @@ final class VibrationStats {
         public final int[] halSupportedEffectsUsed;
         public final int[] halUnsupportedCompositionPrimitivesUsed;
         public final int[] halUnsupportedEffectsUsed;
+        public final int fallbackedPwleCount;
+        public final int fallbackedPwleSize;
+        public final int fallbackedWaveformCount;
+        public final int fallbackedWaveformSize;
+        public final int fallbackedPrimitiveCount;
+        public final int eventsSize;
         private boolean mIsWritten;
 
         StatsInfo(int uid, int vibrationType, int usage, VibrationSession.Status status,
@@ -352,7 +519,7 @@ final class VibrationStats {
             repeatCount = stats.mRepeatCount;
 
             // Consider this vibration is being completed now.
-            long completionUptimeMillis = SystemClock.uptimeMillis();
+            long completionUptimeMillis = stats.mClock.uptimeMillis();
 
             // This duration goes from the time this object was created until the time it was
             // completed. We can use latencies to detect the times between first and last
@@ -389,6 +556,12 @@ final class VibrationStats {
                     filteredKeys(stats.mVibratorPrimitivesUsed, /* supported= */ false);
             halUnsupportedEffectsUsed =
                     filteredKeys(stats.mVibratorEffectsUsed, /* supported= */ false);
+            fallbackedPwleCount = stats.mFallbackedPwleCount;
+            fallbackedPwleSize = stats.mFallbackedPwleSize;
+            fallbackedWaveformCount = stats.mFallbackedWaveformCount;
+            fallbackedWaveformSize = stats.mFallbackedWaveformSize;
+            fallbackedPrimitiveCount = stats.mFallbackedPrimitiveCount;
+            eventsSize = stats.mEventsSize;
         }
 
         @VisibleForTesting
@@ -411,7 +584,9 @@ final class VibrationStats {
                     halSetExternalControlCount, halSupportedCompositionPrimitivesUsed,
                     halSupportedEffectsUsed, halUnsupportedCompositionPrimitivesUsed,
                     halUnsupportedEffectsUsed, halCompositionSize, halPwleSize, adaptiveScale,
-                    halPerformVendorCount);
+                    halPerformVendorCount, fallbackedPwleCount, fallbackedPwleSize,
+                    fallbackedWaveformCount, fallbackedWaveformSize, fallbackedPrimitiveCount,
+                    eventsSize);
         }
 
         private static int[] filteredKeys(SparseBooleanArray supportArray, boolean supported) {

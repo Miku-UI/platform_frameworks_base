@@ -16,13 +16,14 @@
 
 package com.android.server.personalcontext.embedded;
 
-import static com.android.server.personalcontext.util.InsightUtils.fakePublishInsight;
+import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
 
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -188,7 +189,7 @@ public class VisualizerConnectionTest {
 
         // Trigger the service binding.
         connection.createVisualizationForClient(
-                fakePublishInsight(insight), createClient(), renderToken, (success) -> {});
+                insight, createClient(), renderToken, (success) -> {});
 
         // Capture the arguments passed to context.bindService to verify the flags.
         final ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
@@ -257,6 +258,24 @@ public class VisualizerConnectionTest {
         verify(mOnVisualizerDiedCallback).accept(any());
     }
 
+    @Test
+    public void testCreateVisualizationForClient_remoteException_callsOnVisualizationError()
+            throws RemoteException {
+        final InsightSurfaceClientInfo client = createClient();
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        final RenderToken renderToken = new RenderToken(UUID.randomUUID(), null);
+
+        // Make the visualizer throw a RemoteException.
+        doThrow(new RemoteException("test exception"))
+                .when(mVisualizer).createVisualizationForClient(any(), any(), any(), any(), any());
+
+        mVisualizerConnection.createVisualizationForClient(
+                insight, client, renderToken, (success) -> {});
+
+        // Verify that onVisualizationError was called on the client.
+        verify(client).onVisualizationError(ERROR_FAILED_TO_CREATE_SESSION);
+    }
+
     private InsightSurfaceClientInfo createClient() {
         final InsightSurfaceClientInfo client = mock(InsightSurfaceClientInfo.class);
         when(client.getId()).thenReturn(UUID.randomUUID());
@@ -272,12 +291,11 @@ public class VisualizerConnectionTest {
                 ArgumentCaptor.forClass(IVisualizationResult.class);
 
         mVisualizerConnection.createVisualizationForClient(
-                fakePublishInsight(insight), client, renderToken, (success) -> {});
+                insight, client, renderToken, (success) -> {});
         verify(mVisualizer).createVisualizationForClient(
-                argThat(wrapper ->
-                        wrapper.getPublishedContextInsight().getInsight() == insight),
+                argThat(wrapper -> wrapper.getContextInsight() == insight),
                 any(),
-                eq(renderToken),
+                eq(RenderToken.toApp(renderToken)),
                 resultCaptor.capture(),
                 any());
         resultCaptor.getValue().onResult(shouldSucceed);

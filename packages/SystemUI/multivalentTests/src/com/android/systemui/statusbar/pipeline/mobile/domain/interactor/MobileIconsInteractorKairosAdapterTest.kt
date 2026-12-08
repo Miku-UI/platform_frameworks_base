@@ -21,7 +21,6 @@ import androidx.test.filters.SmallTest
 import com.android.settingslib.SignalIcon
 import com.android.settingslib.mobile.MobileMappings
 import com.android.settingslib.mobile.TelephonyIcons
-import com.android.systemui.flags.featureFlagsClassic
 import com.android.systemui.kairos.BuildScope
 import com.android.systemui.kairos.Events
 import com.android.systemui.kairos.Incremental
@@ -48,16 +47,16 @@ import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConn
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepositoryKairos
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.mobileMappingsProxy
 import com.android.systemui.statusbar.pipeline.shared.data.model.DataActivityModel
-import com.android.systemui.statusbar.pipeline.shared.data.repository.connectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.connectivityInteractor
 import com.android.systemui.statusbar.policy.data.repository.FakeUserSetupRepository
-import com.android.systemui.util.lifecycle.kairos.KairosBuilder
-import com.android.systemui.util.lifecycle.kairos.kairosBuilder
+import com.android.systemui.util.lifecycle.kairos.BaseKairosActivatableWithBuilder
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
+
     override fun Kosmos.createInteractor(): MobileIconsInteractor {
         val userSetupRepo = FakeUserSetupRepository()
         val repoK =
@@ -69,10 +68,9 @@ class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
                     mobileConnectionsRepo = repoK,
                     carrierConfigTracker = carrierConfigTracker,
                     tableLogger = mock(),
-                    connectivityRepository = connectivityRepository,
+                    connectivityInteractor = connectivityInteractor,
                     userSetupRepo = userSetupRepo,
                     context = context,
-                    featureFlagsClassic = featureFlagsClassic,
                 )
                 .also { activateKairosActivatable(it) }
         return MobileIconsInteractorKairosAdapter(
@@ -94,62 +92,49 @@ class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
 
     /** Allows us to wrap a (likely fake) MobileConnectionsRepository into a Kairos version. */
     private class MobileConnectionsRepoWrapper(val unwrapped: MobileConnectionsRepository) :
-        MobileConnectionsRepositoryKairos, KairosBuilder by kairosBuilder() {
+        MobileConnectionsRepositoryKairos, BaseKairosActivatableWithBuilder() {
 
         override val mobileConnectionsBySubId: Incremental<Int, MobileConnectionRepositoryKairos> =
-            buildIncremental {
+            builder.buildIncremental {
                 unwrapped.subscriptions
                     .toState()
-                    .map { it.associate { it.subscriptionId to Unit } }
+                    .map { it.associate { sub -> sub.subscriptionId to Unit } }
                     .asIncremental()
                     .mapValues { (subId, _) ->
                         buildSpec { wrapRepo(unwrapped.getRepoForSubId(subId)) }
                     }
                     .applyLatestSpecForKey()
             }
-        override val subscriptions: State<Collection<SubscriptionModel>> = buildState {
-            unwrapped.subscriptions.toState()
-        }
-        override val activeMobileDataSubscriptionId: State<Int?> = buildState {
-            unwrapped.activeMobileDataSubscriptionId.toState()
-        }
+        override val subscriptions: State<Collection<SubscriptionModel>> =
+            builder.buildState { unwrapped.subscriptions.toState() }
+        override val activeMobileDataSubscriptionId: State<Int?> =
+            builder.buildState { unwrapped.activeMobileDataSubscriptionId.toState() }
         override val activeMobileDataRepository: State<MobileConnectionRepositoryKairos?> =
-            buildState {
+            builder.buildState {
                 unwrapped.activeMobileDataRepository.toState().mapLatestBuild {
                     it?.let { wrapRepo(it) }
                 }
             }
-        override val activeSubChangedInGroupEvent: Events<Unit> = buildEvents {
-            unwrapped.activeSubChangedInGroupEvent.toEvents()
-        }
-        override val defaultDataSubId: State<Int?> = buildState {
-            unwrapped.defaultDataSubId.toState()
-        }
-        override val mobileIsDefault: State<Boolean> = buildState {
-            unwrapped.mobileIsDefault.toState()
-        }
-        override val hasCarrierMergedConnection: State<Boolean> = buildState {
-            unwrapped.hasCarrierMergedConnection.toState(false)
-        }
-        override val defaultConnectionIsValidated: State<Boolean> = buildState {
-            unwrapped.defaultConnectionIsValidated.toState()
-        }
-        override val defaultDataSubRatConfig: State<MobileMappings.Config?> = buildState {
-            unwrapped.defaultDataSubRatConfig.toState()
-        }
+        override val activeSubChangedInGroupEvent: Events<Unit> =
+            builder.buildEvents { unwrapped.activeSubChangedInGroupEvent.toEvents() }
+        override val defaultDataSubId: State<Int?> =
+            builder.buildState { unwrapped.defaultDataSubId.toState() }
+        override val mobileIsDefault: State<Boolean> =
+            builder.buildState { unwrapped.mobileIsDefault.toState() }
+        override val hasCarrierMergedConnection: State<Boolean> =
+            builder.buildState { unwrapped.hasCarrierMergedConnection.toState(false) }
+        override val defaultConnectionIsValidated: State<Boolean> =
+            builder.buildState { unwrapped.defaultConnectionIsValidated.toState() }
+        override val defaultDataSubRatConfig: State<MobileMappings.Config?> =
+            builder.buildState { unwrapped.defaultDataSubRatConfig.toState() }
         override val defaultMobileIconMapping: State<Map<String, SignalIcon.MobileIconGroup>> =
-            buildState {
-                unwrapped.defaultMobileIconMapping.toState(emptyMap())
-            }
-        override val defaultMobileIconGroup: State<SignalIcon.MobileIconGroup> = buildState {
-            unwrapped.defaultMobileIconGroup.toState(TelephonyIcons.THREE_G)
-        }
-        override val isDeviceEmergencyCallCapable: State<Boolean> = buildState {
-            unwrapped.isDeviceEmergencyCallCapable.toState()
-        }
-        override val isAnySimSecure: State<Boolean> = buildState {
-            unwrapped.isDeviceEmergencyCallCapable.toState()
-        }
+            builder.buildState { unwrapped.defaultMobileIconMapping.toState(emptyMap()) }
+        override val defaultMobileIconGroup: State<SignalIcon.MobileIconGroup> =
+            builder.buildState { unwrapped.defaultMobileIconGroup.toState(TelephonyIcons.THREE_G) }
+        override val isDeviceEmergencyCallCapable: State<Boolean> =
+            builder.buildState { unwrapped.isDeviceEmergencyCallCapable.toState() }
+        override val isAnySimSecure: State<Boolean> =
+            builder.buildState { unwrapped.isDeviceEmergencyCallCapable.toState() }
         override val isInEcmMode: State<Boolean> = stateOf(false)
     }
 

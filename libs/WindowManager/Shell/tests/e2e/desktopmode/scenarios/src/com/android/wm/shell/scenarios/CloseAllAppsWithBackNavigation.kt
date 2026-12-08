@@ -27,9 +27,7 @@ import com.android.server.wm.flicker.helpers.DesktopModeAppHelper
 import com.android.server.wm.flicker.helpers.MailAppHelper
 import com.android.server.wm.flicker.helpers.NonResizeableAppHelper
 import com.android.server.wm.flicker.helpers.SimpleAppHelper
-import com.android.window.flags.Flags
 import org.junit.After
-import org.junit.Assume
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
@@ -51,8 +49,6 @@ abstract class CloseAllAppsWithBackNavigation(
 
     @Before
     fun setup() {
-        Assume.assumeTrue(Flags.enableDesktopWindowingBackNavigation())
-
         // Set up apps
         testApp.enterDesktopMode(wmHelper, device)
         appsInZOrder.add(testApp)
@@ -76,6 +72,6 @@ abstract class CloseAllAppsWithBackNavigation(
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

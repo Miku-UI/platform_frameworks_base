@@ -16,16 +16,21 @@
 
 package com.android.systemui.biometrics.ui.view
 
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.hardware.biometrics.PromptInfo
 import android.view.Surface
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -47,10 +52,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
@@ -59,7 +72,7 @@ import com.android.systemui.biometrics.domain.interactor.BiometricPromptView
 import com.android.systemui.biometrics.domain.model.BiometricOperationInfo
 import com.android.systemui.biometrics.domain.model.BiometricPromptRequest
 import com.android.systemui.biometrics.shared.model.BiometricUserInfo
-import com.android.systemui.biometrics.shared.model.PromptKind
+import com.android.systemui.biometrics.shared.model.CredentialKind
 import com.android.systemui.biometrics.ui.viewmodel.BiometricPromptHeaderViewModelImpl
 import com.android.systemui.biometrics.ui.viewmodel.CredentialHeaderViewModel
 import com.android.systemui.biometrics.ui.viewmodel.CredentialViewModel
@@ -78,16 +91,30 @@ fun CredentialScreen(
 ) {
     val viewModel = rememberViewModel("CredentialScreen") { viewModelFactory.create() }
     val credentialKind by
-        viewModel.credentialKind.collectAsStateWithLifecycle(initialValue = PromptKind.None)
+        viewModel.credentialKind.collectAsStateWithLifecycle(initialValue = CredentialKind.None)
     val currentView by
         viewModel.currentView.collectAsStateWithLifecycle(
             initialValue = BiometricPromptView.BIOMETRIC
         )
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle(initialValue = "")
+    val isKeyboardConnected by
+        viewModel.isAnyKeyboardConnected.collectAsStateWithLifecycle(initialValue = false)
+    val context = LocalContext.current
+    val accessibilityManager =
+        remember(context) {
+            context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
+                as AccessibilityManager
+        }
     LaunchedEffect(errorMessage) {
         if (errorMessage.isNotBlank()) {
-            // TODO: Pull this out and consider a11y
-            val maxErrorDuration = 3000L
+            val maxErrorDuration =
+                accessibilityManager
+                    .getRecommendedTimeoutMillis(
+                        3000,
+                        AccessibilityManager.FLAG_CONTENT_TEXT or
+                            AccessibilityManager.FLAG_CONTENT_CONTROLS,
+                    )
+                    .toLong()
             delay(maxErrorDuration)
             viewModel.resetErrorMessage()
         }
@@ -102,15 +129,12 @@ fun CredentialScreen(
         viewModel.fallbackOptions.collectAsStateWithLifecycle(initialValue = emptyList())
     val showFallback by
         viewModel.showFallbackButton.collectAsStateWithLifecycle(initialValue = false)
-    val context = LocalContext.current
+    val fallbackButtonText = stringResource(R.string.biometric_dialog_fallback_button)
     val (fallbackText, fallbackAction) =
-        remember(fallbackOptions) {
+        remember(fallbackOptions, fallbackButtonText) {
             if (fallbackOptions.size > 1) {
                 // Show fallback page button if several options
-                Pair(
-                    context.getString(R.string.biometric_dialog_fallback_button),
-                    { viewModel.onSwitchToFallbackScreen() },
-                )
+                Pair(fallbackButtonText, { viewModel.onSwitchToFallbackScreen() })
             } else if (fallbackOptions.size == 1) {
                 // Show first option directly if only one
                 Pair(fallbackOptions[0].text.toString(), { onFallbackSelected(0) })
@@ -158,36 +182,43 @@ fun CredentialScreen(
             val rotation = view.display?.rotation ?: Surface.ROTATION_0
             rotation == Surface.ROTATION_270
         }
+    val focusRequester = remember { FocusRequester() }
 
     PlatformTheme {
-        BoxWithConstraints(
-            modifier = Modifier.wrapContentHeight().sysUiResTagContainer(),
-            contentAlignment = Alignment.Center,
+        Box(
+            modifier =
+                Modifier.wrapContentHeight().sysUiResTagContainer().pointerInput(Unit) {
+                    detectTapGestures(onTap = { _ -> focusRequester.requestFocus() })
+                },
+            contentAlignment = if (isTwoPane) Alignment.Center else Alignment.BottomCenter,
         ) {
             val credentialInput =
                 @Composable {
                     when (credentialKind) {
-                        PromptKind.Pin -> {
+                        CredentialKind.Pin -> {
                             CredentialPinView(
                                 onVerify = verifyPinPassAction,
                                 onSuccess = { credential -> handleSuccess(credential) },
                                 onPinPress = viewModel::performPinPressFeedback,
                                 isVisible = currentView == BiometricPromptView.CREDENTIAL,
                                 error = errorMessage,
+                                isKeyboardConnected = isKeyboardConnected,
+                                focusRequester = focusRequester,
                             )
                         }
 
-                        PromptKind.Password -> {
+                        CredentialKind.Password -> {
                             CredentialPasswordView(
                                 onVerify = verifyPinPassAction,
                                 onSuccess = { credential -> handleSuccess(credential) },
                                 isVisible = currentView == BiometricPromptView.CREDENTIAL,
                                 error = errorMessage,
                                 userId = header.user.userIdForPasswordEntry,
+                                focusRequester = focusRequester,
                             )
                         }
 
-                        PromptKind.Pattern -> {
+                        CredentialKind.Pattern -> {
                             CredentialPatternView(
                                 onVerify = verifyPatternAction,
                                 onSuccess = { credential -> handleSuccess(credential) },
@@ -198,7 +229,7 @@ fun CredentialScreen(
                             )
                         }
 
-                        else -> {}
+                        CredentialKind.None -> {}
                     }
                 }
 
@@ -219,8 +250,10 @@ fun CredentialScreen(
                     content = credentialInput,
                     footer = footer,
                     onCancel = onCancel,
+                    isPin = credentialKind == CredentialKind.Pin,
                     isReversed = isSeascape,
                     onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
+                    focusRequester = focusRequester,
                 )
             } else {
                 PortraitCredentialLayout(
@@ -228,8 +261,9 @@ fun CredentialScreen(
                     content = credentialInput,
                     footer = footer,
                     onCancel = onCancel,
-                    isPin = credentialKind == PromptKind.Pin,
+                    isPin = credentialKind == CredentialKind.Pin,
                     onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
+                    focusRequester = focusRequester,
                 )
             }
         }
@@ -244,12 +278,20 @@ private fun PortraitCredentialLayout(
     onCancel: () -> Unit,
     isPin: Boolean = false,
     onContentViewMoreOptionsButtonPressed: () -> Unit,
+    focusRequester: FocusRequester,
 ) {
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(scrollState.isScrollInProgress, isPin) {
+        if (!scrollState.isScrollInProgress && isPin) {
+            focusRequester.requestFocus()
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val maxContentHeight = maxHeight * 0.6f
         Column(
-            modifier =
-                Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 32.dp),
+            modifier = Modifier.fillMaxWidth().imePadding().padding(top = 24.dp, bottom = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -257,7 +299,14 @@ private fun PortraitCredentialLayout(
                 modifier =
                     Modifier.fillMaxWidth()
                         .weight(weight = 1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
+                        .drawScrollbar(
+                            scrollState = scrollState,
+                            trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl,
+                        )
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 30.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 PromptHeader(
@@ -265,18 +314,24 @@ private fun PortraitCredentialLayout(
                     onContentViewMoreOptionsButtonPressed = onContentViewMoreOptionsButtonPressed,
                 )
             }
-            if (isPin) {
-                // Constrain pin to max of 60% of screen height
-                Box(
-                    modifier = Modifier.heightIn(max = maxContentHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (isPin) {
+                    // Constrain pin to max of 60% of screen height
+                    Box(
+                        modifier = Modifier.heightIn(max = maxContentHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        content()
+                    }
+                } else {
                     content()
                 }
-            } else {
-                content()
+                footer()
             }
-            footer()
         }
 
         FilledIconButton(
@@ -302,81 +357,187 @@ private fun LandscapeCredentialLayout(
     content: @Composable () -> Unit,
     footer: @Composable () -> Unit,
     onCancel: () -> Unit,
+    isPin: Boolean = false,
     isReversed: Boolean,
     onContentViewMoreOptionsButtonPressed: () -> Unit,
+    focusRequester: FocusRequester,
 ) {
-    Row(
+    val context = LocalContext.current
+    val isDesktop =
+        remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_PC) }
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(scrollState.isScrollInProgress, isPin) {
+        if (!scrollState.isScrollInProgress && isPin) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    Box(
         modifier =
             Modifier.fillMaxWidth()
                 .fillMaxHeight()
                 .navigationBarsPadding()
                 .padding(24.dp)
-                .widthIn(max = 800.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceEvenly,
+                .widthIn(max = 800.dp)
     ) {
-        val headerPane =
-            @Composable {
-                Box(modifier = Modifier.weight(1f)) {
-                    Column(
-                        modifier =
-                            Modifier.fillMaxHeight()
-                                .padding(
-                                    end = if (isReversed) 0.dp else 24.dp,
-                                    start = if (isReversed) 24.dp else 0.dp,
-                                ),
-                        horizontalAlignment = Alignment.Start,
-                    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            val headerPane =
+                @Composable {
+                    Box(modifier = Modifier.weight(1f)) {
                         Column(
-                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
+                            modifier = Modifier.fillMaxHeight(),
+                            horizontalAlignment = Alignment.Start,
                         ) {
-                            PromptHeaderLandscape(
-                                header = header,
-                                onContentViewMoreOptionsButtonPressed =
-                                    onContentViewMoreOptionsButtonPressed,
-                            )
+                            Column(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .weight(1f)
+                                        .drawScrollbar(
+                                            scrollState = scrollState,
+                                            trackColor =
+                                                MaterialTheme.colorScheme.secondaryContainer,
+                                            thumbColor = MaterialTheme.colorScheme.primary,
+                                            isRtl =
+                                                LocalLayoutDirection.current == LayoutDirection.Rtl,
+                                        )
+                                        .verticalScroll(scrollState)
+                                        .padding(
+                                            start = if (isReversed) 30.dp else 6.dp,
+                                            end = if (isReversed) 6.dp else 30.dp,
+                                        )
+                            ) {
+                                PromptHeaderLandscape(
+                                    header = header,
+                                    onContentViewMoreOptionsButtonPressed =
+                                        onContentViewMoreOptionsButtonPressed,
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier.padding(
+                                        start = if (isReversed) 24.dp else 0.dp,
+                                        end = if (isReversed) 0.dp else 24.dp,
+                                    )
+                            ) {
+                                footer()
+                            }
                         }
-                        footer()
-                    }
 
-                    FilledIconButton(
-                        onClick = onCancel,
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        modifier =
-                            Modifier.align(Alignment.TopEnd)
-                                .padding(end = if (isReversed) 0.dp else 24.dp),
+                        if (!isDesktop) {
+                            FilledIconButton(
+                                onClick = onCancel,
+                                colors =
+                                    IconButtonDefaults.filledIconButtonColors(
+                                        containerColor =
+                                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                modifier =
+                                    Modifier.align(Alignment.TopEnd)
+                                        .padding(end = if (isReversed) 0.dp else 24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.cancel),
+                                )
+                            }
+                        }
+                    }
+                }
+
+            val inputPane =
+                @Composable {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cancel),
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            content()
+                        }
                     }
                 }
-            }
 
-        val inputPane =
-            @Composable {
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().imePadding(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        content()
-                    }
-                }
+            if (isReversed) {
+                inputPane()
+                headerPane()
+            } else {
+                headerPane()
+                inputPane()
             }
+        }
 
-        // TODO: UX clarification on bio flip
-        if (isReversed) {
-            inputPane()
-            headerPane()
-        } else {
-            headerPane()
-            inputPane()
+        if (isDesktop) {
+            FilledIconButton(
+                onClick = onCancel,
+                colors =
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.cancel),
+                )
+            }
         }
     }
 }
+
+private fun Modifier.drawScrollbar(
+    scrollState: ScrollState,
+    trackColor: androidx.compose.ui.graphics.Color,
+    thumbColor: androidx.compose.ui.graphics.Color,
+    isRtl: Boolean,
+): Modifier =
+    this.drawWithContent {
+        drawContent()
+        val height = size.height
+        val scrollValue = scrollState.value
+        val maxValue = scrollState.maxValue
+
+        val showScrollbar = maxValue > 0
+        if (showScrollbar) {
+            val width = 4.dp.toPx()
+            val xOffset = if (isRtl) 0f else size.width - width
+
+            val verticalPadding = 4.dp.toPx()
+            val trackHeight = height - (verticalPadding * 2)
+
+            // Draw Track
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(xOffset, verticalPadding),
+                size = Size(width, trackHeight),
+                cornerRadius = CornerRadius(width / 2, width / 2),
+            )
+
+            // Draw Thumb
+            val contentHeight = height + maxValue
+            val minThumbHeight = 24.dp.toPx()
+            val thumbHeight =
+                (trackHeight * (height / contentHeight))
+                    .coerceAtLeast(minThumbHeight)
+                    .coerceAtMost(trackHeight)
+
+            val availableScrollTrack = trackHeight - thumbHeight
+            val thumbTop =
+                verticalPadding + availableScrollTrack * (scrollValue.toFloat() / maxValue)
+
+            drawRoundRect(
+                color = thumbColor,
+                topLeft = Offset(xOffset, thumbTop),
+                size = Size(width, thumbHeight),
+                cornerRadius = CornerRadius(width / 2, width / 2),
+            )
+        }
+    }

@@ -47,6 +47,7 @@ import androidx.annotation.MainThread;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.statusbar.IStatusBarService;
+import com.android.systemui.dump.util.DumpUtilsKt;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.RemoteInputController;
@@ -61,7 +62,6 @@ import com.android.systemui.statusbar.notification.row.wrapper.NotificationCompa
 import com.android.systemui.statusbar.notification.row.wrapper.NotificationCustomViewWrapper;
 import com.android.systemui.statusbar.notification.row.wrapper.NotificationHeaderViewWrapper;
 import com.android.systemui.statusbar.notification.row.wrapper.NotificationViewWrapper;
-import com.android.systemui.statusbar.phone.ExpandHeadsUpOnInlineReply;
 import com.android.systemui.statusbar.policy.InflatedSmartReplyState;
 import com.android.systemui.statusbar.policy.InflatedSmartReplyViewHolder;
 import com.android.systemui.statusbar.policy.RemoteInputView;
@@ -71,7 +71,6 @@ import com.android.systemui.statusbar.policy.SmartReplyStateInflaterKt;
 import com.android.systemui.statusbar.policy.SmartReplyView;
 import com.android.systemui.statusbar.policy.dagger.RemoteInputViewSubcomponent;
 import com.android.systemui.util.Compile;
-import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -123,7 +122,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     private InflatedSmartReplyViewHolder mExpandedInflatedSmartReplies;
     private InflatedSmartReplyViewHolder mHeadsUpInflatedSmartReplies;
     private InflatedSmartReplyState mCurrentSmartReplyState;
-
+    @Nullable private SmartSuggestionsReport mLastReportedSmartSuggestions = null;
     private NotificationViewWrapper mContractedWrapper;
     private NotificationViewWrapper mExpandedWrapper;
     private NotificationViewWrapper mHeadsUpWrapper;
@@ -208,8 +207,24 @@ public class NotificationContentView extends FrameLayout implements Notification
 
     private boolean mIsHUNCompact;
 
+    private final AccessibilityDelegate mAccessibilityDelegate = new AccessibilityDelegate() {
+        @Override
+        public void sendAccessibilityEvent(@NonNull View host, int eventType) {
+            super.sendAccessibilityEvent(host, eventType);
+            if (mContainingNotification == null) {
+                return;
+            }
+            if (eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED) {
+                mContainingNotification.onAccessibilityFocusChanged(true);
+            } else if (eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED) {
+                mContainingNotification.onAccessibilityFocusChanged(false);
+            }
+        }
+    };
+
     public NotificationContentView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        setAccessibilityDelegate(mAccessibilityDelegate);
         mHybridGroupManager = new HybridGroupManager(getContext());
         reinflate();
     }
@@ -248,13 +263,20 @@ public class NotificationContentView extends FrameLayout implements Notification
 
     public void reinflate() {
         mMinContractedHeight = getResources().getDimensionPixelSize(
-                R.dimen.min_notification_layout_height);
-        //TODO (b/217799515): single-line view height is the greater of two heights: text view
-        // height and icon height (when there's an icon). icon height is fixed to be
-        // conversation_single_line_face_pile_size (24dp), the text view's height is 16sp,
-        // its pixel height changes with the system's font scaling factor.
-        mMinSingleLineHeight = getResources().getDimensionPixelSize(
-                R.dimen.conversation_single_line_face_pile_size);
+                R.dimen.notification_content_min_height);
+
+        // Single-line view height is the greater of two heights: text view
+        // height and icon height (when there's an icon).
+        int iconHeight =
+                getResources()
+                        .getDimensionPixelSize(
+                                R.dimen.notification_single_line_face_pile_size);
+        int textHeight =
+                getResources()
+                        .getDimensionPixelSize(com.android.internal.R.dimen.notification_text_size);
+        mMinSingleLineHeight = Math.max(iconHeight, textHeight);
+
+        setAccessibilityDelegate(mAccessibilityDelegate);
     }
 
     public void setHeights(int smallHeight, int headsUpMaxHeight, int maxHeight) {
@@ -372,7 +394,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     private int getExtraRemoteInputHeight(RemoteInputView remoteInput) {
         if (remoteInput != null && (remoteInput.isActive() || remoteInput.isSending())) {
             return getResources().getDimensionPixelSize(
-                    com.android.internal.R.dimen.notification_2025_margin);
+                    com.android.internal.R.dimen.notification_margin);
         }
         return 0;
     }
@@ -393,11 +415,15 @@ public class NotificationContentView extends FrameLayout implements Notification
         }
         updateClipping();
         invalidateOutline();
-        selectLayout(false /* animate */, mForceSelectNextLayout /* force */);
+        selectLayout(/* animate= */ false, /* force= */ mForceSelectNextLayout);
         mForceSelectNextLayout = false;
-        // TODO(b/182314698): move this to onMeasure.  This requires switching to getMeasuredHeight,
-        //  and also requires revisiting all of the logic called earlier in this method.
-        updateExpandButtonsDuringLayout(mExpandable, true /* duringLayout */);
+
+        // TODO(b/182314698): Move the following logic (selectLayout and smart suggestion reporting)
+        //  to onMeasure. This requires switching to getMeasuredHeight and revisiting the logic
+        //  called earlier in this method.
+        reportSmartSuggestionsVisible();
+
+        updateExpandButtonsDuringLayout(mExpandable, /* duringLayout= */ true);
     }
 
     @Override
@@ -495,7 +521,7 @@ public class NotificationContentView extends FrameLayout implements Notification
                 mTransformationStartVisibleType = VISIBLE_TYPE_NONE;
             }
             if (mVisibleType == VISIBLE_TYPE_EXPANDED) {
-                selectLayout(false /* animate */, true /* force */);
+                selectLayout(/* animate= */ false, /* force= */ true);
             }
             return;
         }
@@ -548,7 +574,7 @@ public class NotificationContentView extends FrameLayout implements Notification
                 mTransformationStartVisibleType = VISIBLE_TYPE_NONE;
             }
             if (mVisibleType == VISIBLE_TYPE_HEADSUP) {
-                selectLayout(false /* animate */, true /* force */);
+                selectLayout(/* animate= */ false, /* force= */ true);
             }
             return;
         }
@@ -680,7 +706,7 @@ public class NotificationContentView extends FrameLayout implements Notification
                 - getExtraRemoteInputHeight(mExpandedRemoteInput)
                 - getExtraRemoteInputHeight(mHeadsUpRemoteInput);
         mContentHeight = Math.min(mUnrestrictedContentHeight, maxContentHeight);
-        selectLayout(mAnimate /* animate */, false /* force */);
+        selectLayout(/* animate= */ mAnimate, /* force= */ false);
 
         if (mContractedChild == null) {
             // Contracted child may be null if this is the public content view and we don't need to
@@ -705,13 +731,31 @@ public class NotificationContentView extends FrameLayout implements Notification
     }
 
     /**
+     * Binds animation callbacks for all child wrappers and single line view.
+     */
+    public void bindAnimationCallbacks() {
+        if (mContractedWrapper != null) {
+            mContractedWrapper.bindAnimationCallbacks();
+        }
+        if (mExpandedWrapper != null) {
+            mExpandedWrapper.bindAnimationCallbacks();
+        }
+        if (mHeadsUpWrapper != null) {
+            mHeadsUpWrapper.bindAnimationCallbacks();
+        }
+        if (mSingleLineView != null) {
+            mSingleLineView.bindAnimationCallbacks();
+        }
+    }
+
+    /**
      * @return the minimum apparent height that the wrapper should allow for the purpose
      *         of aligning elements at the bottom edge. If this is larger than the content
      *         height, the notification is clipped instead of being further shrunk.
      */
     private int getMinContentHeightHint() {
         int actionListHeight = mContext.getResources().getDimensionPixelSize(
-                com.android.internal.R.dimen.notification_2025_action_list_height);
+                com.android.internal.R.dimen.notification_action_list_height);
         if (mIsChildInGroup && isVisibleOrTransitioning(VISIBLE_TYPE_SINGLELINE)) {
             return actionListHeight;
         }
@@ -789,7 +833,7 @@ public class NotificationContentView extends FrameLayout implements Notification
             getViewForVisibleType(visibleType).setVisibility(View.VISIBLE);
             hiddenView.transformTo(shownView, 0.0f);
             mVisibleType = visibleType;
-            updateBackgroundColor(true /* animate */);
+            updateBackgroundColor(/* animate= */ true);
         }
         if (mForceSelectNextLayout) {
             forceUpdateVisibilities();
@@ -860,7 +904,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     }
 
     private int getViewHeight(int visibleType) {
-        return getViewHeight(visibleType, false /* forceNoHeader */);
+        return getViewHeight(visibleType, /* forceNoHeader= */ false);
     }
 
     private int getViewHeight(int visibleType, boolean forceNoHeader) {
@@ -874,7 +918,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     }
 
     public int getMinHeight() {
-        return getMinHeight(false /* likeGroupExpanded */);
+        return getMinHeight(/* likeGroupExpanded= */ false);
     }
 
     public int getMinHeight(boolean likeGroupExpanded) {
@@ -973,9 +1017,6 @@ public class NotificationContentView extends FrameLayout implements Notification
                 View visibleView = getViewForVisibleType(visibleType);
                 if (visibleView != null) {
                     visibleView.setVisibility(VISIBLE);
-                    if (!ExpandHeadsUpOnInlineReply.isEnabled()) {
-                        transferRemoteInputFocus(visibleType);
-                    }
                 }
 
                 if (animate && ((visibleType == VISIBLE_TYPE_EXPANDED && mExpandedChild != null)
@@ -1201,7 +1242,7 @@ public class NotificationContentView extends FrameLayout implements Notification
      * @param visibleType one of the static enum types in this view
      * @return the corresponding view according to the given visible type
      */
-    private View getViewForVisibleType(int visibleType) {
+    public View getViewForVisibleType(int visibleType) {
         switch (visibleType) {
             case VISIBLE_TYPE_EXPANDED:
                 return mExpandedChild;
@@ -1249,7 +1290,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     public int calculateVisibleType() {
         if (mUserExpanding) {
             int height = !mIsChildInGroup || isGroupExpanded()
-                    || mContainingNotification.isExpanded(true /* allowOnKeyguard */)
+                    || mContainingNotification.isExpanded(/* allowOnKeyguard= */ true)
                     ? mContainingNotification.getMaxContentHeight()
                     : mContainingNotification.getShowingLayout().getMinHeight();
             if (height == 0) {
@@ -1280,42 +1321,43 @@ public class NotificationContentView extends FrameLayout implements Notification
 
     @VisibleForTesting
     public int getVisualTypeForHeight(float viewHeight) {
-        boolean noExpandedChild = mExpandedChild == null;
-        if (!noExpandedChild && viewHeight == getViewHeight(VISIBLE_TYPE_EXPANDED)) {
+        boolean expandedExists = mExpandedChild != null;
+        if (expandedExists && viewHeight == getViewHeight(VISIBLE_TYPE_EXPANDED)) {
             return VISIBLE_TYPE_EXPANDED;
         }
-        final boolean isSingleLinePresent =  mSingleLineView != null;
 
-        if (!mUserExpanding && shouldShowSingleLineView() && isSingleLinePresent) {
+        boolean singleLineExists = mSingleLineView != null;
+        if (singleLineExists && !mUserExpanding && shouldShowSingleLineView()) {
             return VISIBLE_TYPE_SINGLELINE;
         }
 
-        if (Flags.richOngoingImprovements() && !noExpandedChild
+        if (Flags.richOngoingImprovements() && expandedExists
                 && mContainingNotification.isPromotedOngoing()
                 && mContainingNotification.canPromotedNotificationShowExpanded(
-                        /* allowOnKeyguard = */false)) {
+                        /* allowOnKeyguard= */ false)) {
             return VISIBLE_TYPE_EXPANDED;
         }
 
-        if ((mIsHeadsUp || mHeadsUpAnimatingAway) && mHeadsUpChild != null
+        boolean headsUpExists = mHeadsUpChild != null;
+        if (headsUpExists && (mIsHeadsUp || mHeadsUpAnimatingAway)
                 && mContainingNotification.canShowHeadsUp()) {
-            if (viewHeight <= getViewHeight(VISIBLE_TYPE_HEADSUP) || noExpandedChild) {
-                return VISIBLE_TYPE_HEADSUP;
-            } else {
+            if (expandedExists && viewHeight > getViewHeight(VISIBLE_TYPE_HEADSUP)) {
                 return VISIBLE_TYPE_EXPANDED;
             }
-        } else {
-            if (noExpandedChild || (mContractedChild != null
-                    && viewHeight <= getViewHeight(VISIBLE_TYPE_CONTRACTED)
-                    && (!mIsChildInGroup || isGroupExpanded()
-                    || !mContainingNotification.isExpanded(true /* allowOnKeyguard */)))) {
-                return VISIBLE_TYPE_CONTRACTED;
-            } else if (!noExpandedChild) {
-                return VISIBLE_TYPE_EXPANDED;
-            } else {
-                return VISIBLE_TYPE_NONE;
-            }
+            return VISIBLE_TYPE_HEADSUP;
         }
+
+        boolean contractedExists = mContractedChild != null;
+        if (contractedExists && viewHeight <= getViewHeight(VISIBLE_TYPE_CONTRACTED)
+                && (!mIsChildInGroup || isGroupExpanded()
+                || !mContainingNotification.isExpanded(/* allowOnKeyguard= */ true))) {
+            return VISIBLE_TYPE_CONTRACTED;
+        }
+
+        if (expandedExists) {
+            return VISIBLE_TYPE_EXPANDED;
+        }
+        return VISIBLE_TYPE_CONTRACTED;
     }
 
     public boolean isContentExpandable() {
@@ -1324,7 +1366,7 @@ public class NotificationContentView extends FrameLayout implements Notification
 
     public void setHeadsUp(boolean headsUp) {
         mIsHeadsUp = headsUp;
-        selectLayout(false /* animate */, true /* force */);
+        selectLayout(/* animate= */ false, /* force= */ true);
         updateExpandButtons(mExpandable);
     }
 
@@ -1396,7 +1438,7 @@ public class NotificationContentView extends FrameLayout implements Notification
      */
     private static boolean hasFreeformRemoteInput(StatusBarNotification sbn) {
         Notification notification = sbn.getNotification();
-        return null != notification.findRemoteInputActionPair(true /* freeform */);
+        return null != notification.findRemoteInputActionPair(/* freeform= */ true);
     }
 
     private void applyRemoteInputAndSmartReply() {
@@ -1449,38 +1491,10 @@ public class NotificationContentView extends FrameLayout implements Notification
         mCachedExpandedRemoteInput = null;
         mCachedExpandedRemoteInputViewController = null;
 
-        if (ExpandHeadsUpOnInlineReply.isEnabled()) {
-            mHeadsUpRemoteInput = null;
-            mHeadsUpRemoteInputController = null;
-            mCachedHeadsUpRemoteInput = null;
-            mCachedHeadsUpRemoteInputViewController = null;
-        } else {
-            ExpandHeadsUpOnInlineReply.assertInLegacyMode();
-            if (mHeadsUpChild != null) {
-                RemoteInputViewData headsUpData = applyRemoteInput(mHeadsUpChild,
-                        hasFreeformRemoteInput, mPreviousHeadsUpRemoteInputIntent,
-                        mCachedHeadsUpRemoteInput, mCachedHeadsUpRemoteInputViewController,
-                        mHeadsUpWrapper);
-                mHeadsUpRemoteInput = headsUpData.mView;
-                mHeadsUpRemoteInputController = headsUpData.mController;
-                if (mHeadsUpRemoteInputController != null) {
-                    mHeadsUpRemoteInputController.bind();
-                }
-            } else {
-                mHeadsUpRemoteInput = null;
-                if (mHeadsUpRemoteInputController != null) {
-                    mHeadsUpRemoteInputController.unbind();
-                }
-                mHeadsUpRemoteInputController = null;
-            }
-            if (mCachedHeadsUpRemoteInput != null
-                    && mCachedHeadsUpRemoteInput != mHeadsUpRemoteInput) {
-                // We had a cached remote input but didn't reuse it. Clean up required.
-                mCachedHeadsUpRemoteInput.dispatchFinishTemporaryDetach();
-            }
-            mCachedHeadsUpRemoteInput = null;
-            mCachedHeadsUpRemoteInputViewController = null;
-        }
+        mHeadsUpRemoteInput = null;
+        mHeadsUpRemoteInputController = null;
+        mCachedHeadsUpRemoteInput = null;
+        mCachedHeadsUpRemoteInputViewController = null;
     }
 
     private RemoteInputViewData applyRemoteInput(View view,
@@ -1678,33 +1692,61 @@ public class NotificationContentView extends FrameLayout implements Notification
             applyExternalSmartReplyState(mExpandedChild, mCurrentSmartReplyState);
             mExpandedSmartReplyView = applySmartReplyView(mExpandedChild, mCurrentSmartReplyState,
                     mContainingNotification, mSbn, mExpandedInflatedSmartReplies);
-            if (mExpandedSmartReplyView != null) {
-                SmartReplyView.SmartReplies smartReplies =
-                        mCurrentSmartReplyState.getSmartReplies();
-                SmartReplyView.SmartActions smartActions =
-                        mCurrentSmartReplyState.getSmartActions();
-                if (smartReplies != null || smartActions != null) {
-                    int numSmartReplies = smartReplies == null ? 0 : smartReplies.choices.size();
-                    int numSmartActions = smartActions == null ? 0 : smartActions.actions.size();
-                    boolean fromAssistant = smartReplies == null
-                            ? smartActions.fromAssistant
-                            : smartReplies.fromAssistant;
-                    boolean editBeforeSending = smartReplies != null
-                            && mSmartReplyConstants.getEffectiveEditChoicesBeforeSending(
-                            smartReplies.remoteInput.getEditChoicesBeforeSending());
-                    String key;
-                    key = mContainingNotification.getEntryAdapter().getKey();
-
-                    mSmartReplyController.smartSuggestionsAdded(key, numSmartReplies,
-                            numSmartActions, fromAssistant, editBeforeSending);
-                }
-            }
         }
         if (mHeadsUpChild != null) {
             applyExternalSmartReplyState(mHeadsUpChild, mCurrentSmartReplyState);
             if (mSmartReplyConstants.getShowInHeadsUp()) {
                 mHeadsUpSmartReplyView = applySmartReplyView(mHeadsUpChild, mCurrentSmartReplyState,
                         mContainingNotification, mSbn, mHeadsUpInflatedSmartReplies);
+            }
+        }
+    }
+
+    private void reportSmartSuggestionsVisible() {
+        if (mExpandedSmartReplyView != null && mCurrentSmartReplyState != null) {
+            final SmartReplyView.SmartReplies smartReplies =
+                    mCurrentSmartReplyState.getSmartReplies();
+            final SmartReplyView.SmartActions smartActions =
+                    mCurrentSmartReplyState.getSmartActions();
+            if (smartReplies == null && smartActions == null) {
+                return;
+            }
+            final SmartReplyView smartReplyContainer = mExpandedSmartReplyView;
+            int numSmartReplies = 0;
+            int numSmartActions = 0;
+            int numAnimatedReplies = 0;
+            int numAnimatedActions = 0;
+            final int childCount = smartReplyContainer.getChildCount();
+            for (int index = 0; index < childCount; index++) {
+                final View child = smartReplyContainer.getChildAt(index);
+                final SmartReplyView.LayoutParams lp =
+                        (SmartReplyView.LayoutParams) child.getLayoutParams();
+                if (!lp.isShown()) continue;
+                switch (lp.getButtonType()) {
+                    case SmartReplyView.SmartButtonType.REPLY -> numSmartReplies++;
+                    case SmartReplyView.SmartButtonType.ACTION -> numSmartActions++;
+                    case SmartReplyView.SmartButtonType.ANIMATED_ACTION -> numAnimatedActions++;
+                    case SmartReplyView.SmartButtonType.ANIMATED_REPLY -> numAnimatedReplies++;
+                }
+            }
+            boolean fromAssistant = smartReplies == null
+                    ? smartActions != null && smartActions.fromAssistant
+                    : smartReplies.fromAssistant;
+            boolean editBeforeSending = smartReplies != null
+                    && mSmartReplyConstants.getEffectiveEditChoicesBeforeSending(
+                            smartReplies.remoteInput.getEditChoicesBeforeSending());
+
+            String key = mContainingNotification.getEntryAdapter().getKey();
+
+            SmartSuggestionsReport currentReport = new SmartSuggestionsReport(
+                    numSmartReplies, numSmartActions, numAnimatedReplies, numAnimatedActions,
+                    fromAssistant, editBeforeSending);
+
+            if (!currentReport.equals(mLastReportedSmartSuggestions)) {
+                mLastReportedSmartSuggestions = currentReport;
+                mSmartReplyController.smartSuggestionsAdded(key, numSmartReplies,
+                        numSmartActions, numAnimatedReplies, numAnimatedActions,
+                        fromAssistant, editBeforeSending);
             }
         }
     }
@@ -1794,6 +1836,11 @@ public class NotificationContentView extends FrameLayout implements Notification
             boolean colorized = sbn.getNotification().isColorized();
             smartReplyView.setBackgroundTintColor(backgroundColor, colorized);
             smartReplyContainer.setVisibility(View.VISIBLE);
+            if (com.android.systemui.Flags.preventClippingSmartActionButtons()) {
+                smartReplyView.setClipChildren(false);
+                smartReplyContainer.setClipChildren(false);
+                smartReplyContainer.setClipToPadding(false);
+            }
         }
         return smartReplyView;
     }
@@ -1811,6 +1858,7 @@ public class NotificationContentView extends FrameLayout implements Notification
         if (inflatedSmartReplies == null) {
             mExpandedSmartReplyView = null;
         }
+        mLastReportedSmartSuggestions = null; // force report on next layout
     }
 
     /**
@@ -1837,6 +1885,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     public void setInflatedSmartReplyState(
             @NonNull InflatedSmartReplyState smartReplyState) {
         mCurrentSmartReplyState = smartReplyState;
+        mLastReportedSmartSuggestions = null; // force report on next layout
     }
 
     /**
@@ -1867,7 +1916,7 @@ public class NotificationContentView extends FrameLayout implements Notification
     }
 
     public void updateExpandButtons(boolean expandable) {
-        updateExpandButtonsDuringLayout(expandable, false /* duringLayout */);
+        updateExpandButtonsDuringLayout(expandable, /* duringLayout= */ false);
     }
 
     private void updateExpandButtonsDuringLayout(boolean expandable, boolean duringLayout) {
@@ -2001,7 +2050,7 @@ public class NotificationContentView extends FrameLayout implements Notification
 
     public void setHeadsUpAnimatingAway(boolean headsUpAnimatingAway) {
         mHeadsUpAnimatingAway = headsUpAnimatingAway;
-        selectLayout(false /* animate */, true /* force */);
+        selectLayout(/* animate= */ false, /* force= */ true);
     }
 
     public void setFocusOnVisibilityChange() {
@@ -2458,6 +2507,51 @@ public class NotificationContentView extends FrameLayout implements Notification
         NotificationViewWrapper wrapper = getNotificationViewWrapper();
         if (wrapper instanceof NotificationHeaderViewWrapper headerViewWrapper) {
             headerViewWrapper.setNotificationWhen(whenMillis);
+        }
+    }
+    /**
+     * Represents the state of smart suggestions (replies and actions) that were reported
+     * to the status bar service, used for deduplication.
+     */
+    private static class SmartSuggestionsReport {
+        /** The number of non-animated smart replies. */
+        final int numSmartReplies;
+        /** The number of non-animated smart actions. */
+        final int numSmartActions;
+        /** The number of animated smart replies. */
+        final int numAnimatedReplies;
+        /** The number of animated smart actions. */
+        final int numAnimatedActions;
+        /** Whether the suggestions were generated by the Assistant (NAS). */
+        final boolean fromAssistant;
+        /** Whether the user can edit the choices before sending. */
+        final boolean editBeforeSending;
+
+        SmartSuggestionsReport(int numSmartReplies, int numSmartActions, int numAnimatedReplies,
+                int numAnimatedActions, boolean fromAssistant, boolean editBeforeSending) {
+            this.numSmartReplies = numSmartReplies;
+            this.numSmartActions = numSmartActions;
+            this.numAnimatedReplies = numAnimatedReplies;
+            this.numAnimatedActions = numAnimatedActions;
+            this.fromAssistant = fromAssistant;
+            this.editBeforeSending = editBeforeSending;
+        }
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof SmartSuggestionsReport)) return false;
+            SmartSuggestionsReport that = (SmartSuggestionsReport) o;
+            return numSmartReplies == that.numSmartReplies &&
+                   numSmartActions == that.numSmartActions &&
+                   numAnimatedReplies == that.numAnimatedReplies &&
+                   numAnimatedActions == that.numAnimatedActions &&
+                   fromAssistant == that.fromAssistant &&
+                   editBeforeSending == that.editBeforeSending;
+        }
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(numSmartReplies, numSmartActions, numAnimatedReplies,
+                    numAnimatedActions, fromAssistant, editBeforeSending);
         }
     }
 

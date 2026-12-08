@@ -19,12 +19,16 @@ package com.android.server.devicepolicy.handlers
 import android.app.admin.DevicePolicyManager.POLICY_SCOPE_DEVICE
 import android.app.admin.DevicePolicyManager.POLICY_SCOPE_PARENT_USER
 import android.app.admin.DevicePolicyManager.POLICY_SCOPE_USER
+import android.app.admin.PackageIdentifier
 import android.app.admin.PolicyIdentifier
 import android.app.admin.metadata.PolicyMetadata
 import android.app.admin.metadata.ResolutionMechanismMetadata
+import com.android.server.devicepolicy.ListUnion
+import com.android.server.devicepolicy.MostRecent
 import com.google.common.truth.Truth.assertThat
 import com.google.testing.junit.testparameterinjector.TestParameter
 import com.google.testing.junit.testparameterinjector.TestParameterInjector
+import kotlin.test.assertFailsWith
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.times
@@ -36,7 +40,12 @@ open class PolicyDefinitionFactoryTest {
     val LAST_ENUM_VALUE = EnumPolicy.VALUE_2
 
     fun <T> createPolicyDefinition(metadata: PolicyMetadata<T>) =
-        PolicyDefinitionFactory.createPrePopulatedBuilder(metadata).build()
+        PolicyDefinitionFactory.build(metadata, /* factories= */ mapOf())
+
+    fun <T> createPolicyDefinition(
+        metadata: PolicyMetadata<T>,
+        factory: PolicyDefinitionFactory.Factory<T>,
+    ) = PolicyDefinitionFactory.build(metadata, /* factories= */ mapOf(metadata.id to factory))
 
     enum class PolicyDefinitionGlobalFlagTestCase(
         val allowedScopes: Set<Int>,
@@ -63,7 +72,7 @@ open class PolicyDefinitionFactoryTest {
 
         val policyDefinition = createPolicyDefinition(metadata)
 
-        assertThat(policyDefinition.isGlobalOnlyPolicy()).isEqualTo(testCase.expectedValue)
+        assertThat(policyDefinition?.isGlobalOnlyPolicy()).isEqualTo(testCase.expectedValue)
     }
 
     enum class PolicyDefinitionLocalFlagTestCase(
@@ -96,7 +105,7 @@ open class PolicyDefinitionFactoryTest {
 
         val policyDefinition = createPolicyDefinition(metadata)
 
-        assertThat(policyDefinition.isLocalOnlyPolicy()).isEqualTo(testCase.expectedValue)
+        assertThat(policyDefinition?.isLocalOnlyPolicy()).isEqualTo(testCase.expectedValue)
     }
 
     @Test
@@ -107,7 +116,7 @@ open class PolicyDefinitionFactoryTest {
                 StringPolicy.metadata.copy(id = PolicyIdentifier<String>("THE_POLICY_NAME"))
             )
 
-        assertThat(policyDefinition.getPolicyKey().getIdentifier()).isEqualTo("THE_POLICY_NAME")
+        assertThat(policyDefinition?.getPolicyKey()?.getIdentifier()).isEqualTo("THE_POLICY_NAME")
     }
 
     @Test
@@ -130,7 +139,7 @@ open class PolicyDefinitionFactoryTest {
                 "IntegerPolicyValue { mValue= 1 }" +
                 "] " +
                 "}"
-        assertThat(policyDefinition.getResolutionMechanism().toString()).isEqualTo(expected)
+        assertThat(policyDefinition?.getResolutionMechanism()?.toString()).isEqualTo(expected)
     }
 
     @Test
@@ -143,7 +152,7 @@ open class PolicyDefinitionFactoryTest {
         val policyDefinition = createPolicyDefinition(metadata)
 
         val expected = "ListUnion<String> {}"
-        assertThat(policyDefinition.getResolutionMechanism().toString()).isEqualTo(expected)
+        assertThat(policyDefinition?.getResolutionMechanism()?.toString()).isEqualTo(expected)
     }
 
     @Test
@@ -156,6 +165,50 @@ open class PolicyDefinitionFactoryTest {
         val policyDefinition = createPolicyDefinition(metadata)
 
         val expected = "LeastRecent {}"
-        assertThat(policyDefinition.getResolutionMechanism().toString()).isEqualTo(expected)
+        assertThat(policyDefinition?.getResolutionMechanism()?.toString()).isEqualTo(expected)
+    }
+
+    @Test
+    fun getPolicyDefinition_conflictResolutionSetInFactory_works() {
+        val metadata = ListOfStringPolicy.metadata
+        assertThat(metadata.resolutionMechanism).isNull()
+
+        val policyDefinition =
+            createPolicyDefinition(
+                metadata,
+                { builder -> builder.get().setResolutionMechanism(ListUnion.STRING).build() },
+            )
+
+        assertThat(policyDefinition?.getResolutionMechanism()?.toString())
+            .isEqualTo("ListUnion<String> {}")
+    }
+
+    @Test
+    fun getPolicyDefinition_ConflictResolutionInMetadataAndFactory_errorsOut() {
+        val metadata =
+            EnumPolicy.metadata.copy(
+                id = PolicyIdentifier<Int>("MY_POLICY"),
+                resolutionMechanism = ResolutionMechanismMetadata.MostRestrictive<Int>(),
+            )
+
+        val error =
+            assertFailsWith<IllegalStateException> {
+                createPolicyDefinition(
+                    metadata,
+                    { builder -> builder.get().setResolutionMechanism(MostRecent()).build() },
+                )
+            }
+
+        assertThat(error.message).contains("Resolution mechanism of MY_POLICY is set twice")
+    }
+
+    @Test
+    fun getPolicyDefinition_listOfPackageIdentifier_noSerializer_notThrowError() {
+        val metadata =
+            ListOfPackagePolicy.metadata.copy(
+                id = PolicyIdentifier<List<PackageIdentifier>>("MY_LIST_OF_PACKAGE_POLICY")
+            )
+        val policyDefinition = createPolicyDefinition(metadata, { builder -> null })
+        assertThat(policyDefinition).isNull()
     }
 }

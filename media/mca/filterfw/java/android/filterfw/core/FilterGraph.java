@@ -17,6 +17,7 @@
 
 package android.filterfw.core;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.filterpacks.base.FrameBranch;
 import android.filterpacks.base.NullFilter;
@@ -30,9 +31,7 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.Stack;
 
-/**
- * @hide
- */
+@Hide
 public class FilterGraph {
 
     private HashSet<Filter> mFilters = new HashSet<Filter>();
@@ -327,7 +326,7 @@ public class FilterGraph {
                 } else {
                     throw new RuntimeException("TODO: Unsynced branches not implemented yet!");
                 }
-                KeyValueMap branchParams = new KeyValueMap();
+
                 branch.initWithAssignmentList("outputs", inputPorts.size());
                 addFilter(branch);
                 outputPort.connectTo(branch.getInputPort("in"));

@@ -18,7 +18,9 @@ package com.android.systemui.qs.tiles.impl.alarm.ui.mapper
 
 import android.content.res.Resources
 import android.content.res.Resources.Theme
+import android.widget.Button
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -84,10 +86,17 @@ constructor(
                     secondaryLabel = resources.getString(R.string.qs_alarm_tile_no_alarm)
                 }
             }
-            val iconRes = R.drawable.ic_alarm
-            icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
+            val iconResId = R.drawable.ic_alarm
+            if (iconResId != config.uiConfig.iconRes) {
+                icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+            }
             sideViewIcon = QSTileState.SideViewIcon.Chevron
-            contentDescription = label
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                contentDescription = "$label, $secondaryLabel"
+                expandedAccessibilityClass = Button::class
+            } else {
+                contentDescription = label
+            }
             supportedActions = setOf(QSTileState.UserAction.CLICK)
         }
 }

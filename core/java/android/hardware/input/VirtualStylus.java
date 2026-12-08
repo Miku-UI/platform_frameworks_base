@@ -17,6 +17,7 @@
 package android.hardware.input;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.RemoteException;
@@ -31,8 +32,6 @@ import java.io.Closeable;
  *
  * <p>This registers an {@link android.view.InputDevice} that is interpreted like a
  * physically-connected device and dispatches received events to it.</p>
- *
- * @hide
  */
 @SystemApi
 public class VirtualStylus implements Closeable {
@@ -43,7 +42,7 @@ public class VirtualStylus implements Closeable {
 
     private final VirtualStylusConfig mConfig;
 
-    /** @hide */
+    @Hide
     public VirtualStylus(VirtualStylusConfig config, IVirtualStylus virtualStylus) {
         mConfig = config;
         mVirtualStylus = virtualStylus;
@@ -54,7 +53,6 @@ public class VirtualStylus implements Closeable {
      *
      * @return The input device id of this device.
      * @see InputDevice#getId()
-     * @hide
      */
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_CREATE_VIRTUAL_KEYBOARD_API)
     @SystemApi

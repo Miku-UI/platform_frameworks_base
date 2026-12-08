@@ -16,6 +16,7 @@
 
 package com.android.server.am.psc;
 
+import static com.android.server.am.psc.Constants.OomAdjust;
 import static com.android.server.am.psc.Constants.SchedGroup;
 
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -62,8 +63,18 @@ public final class MockUtils {
         verify(proc, mode).setCurAdj(adj);
     }
 
+    /** Returns the internal transient OOM adjustment for the given process record. */
+    public static int getCurAdj(ProcessRecordInternal proc) {
+        return proc.getCurAdj();
+    }
+
+    /** Returns the current raw OOM adjustment for the given process record. */
+    public static @OomAdjust int getCurRawAdj(ProcessRecordInternal proc) {
+        return proc.getCurRawAdj();
+    }
+
     /** Sets the current raw OOM adjustment for the given process record. */
-    public static void setCurRawAdj(ProcessRecordInternal proc, int adj) {
+    public static void setCurRawAdj(ProcessRecordInternal proc, @OomAdjust int adj) {
         proc.setCurRawAdj(adj);
     }
 

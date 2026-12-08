@@ -17,14 +17,18 @@
 package android.companion.virtual.camera;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
+import android.app.AppGlobals;
 import android.companion.virtual.IVirtualDevice;
 import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceParams;
 import android.companion.virtualdevice.flags.Flags;
+import android.content.pm.PackageManager;
 import android.hardware.HardwareBuffer;
+import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraDevice;
 import android.os.RemoteException;
 
@@ -49,7 +53,6 @@ import java.util.concurrent.Executor;
  * @see VirtualCameraConfig.Builder#setVirtualCameraCallback(Executor, VirtualCameraCallback)
  * @see android.hardware.camera2.CameraManager#openCamera(String, CameraDevice.StateCallback,
  *     android.os.Handler)
- * @hide
  */
 @SystemApi
 public final class VirtualCamera implements Closeable {
@@ -65,8 +68,8 @@ public final class VirtualCamera implements Closeable {
      *
      * @param virtualDevice The Binder object representing this camera in the server.
      * @param config Configuration for the new virtual camera
-     * @hide
      */
+    @Hide
     public VirtualCamera(
             @NonNull IVirtualDevice virtualDevice,
             @NonNull String cameraId,
@@ -76,30 +79,59 @@ public final class VirtualCamera implements Closeable {
         mConfig = Objects.requireNonNull(config);
     }
 
-    /** @hide */
+    @Hide
     public static boolean isSupported() {
         if (!Flags.virtualCameraSupportApi()) {
             throw new UnsupportedOperationException(
                     "Flag " + Flags.FLAG_VIRTUAL_CAMERA_SUPPORT_API + " is not enabled");
         }
 
-        final int checkWidth = 640;
-        final int checkHeight = 480;
-
         if (sVirtualCameraSupported != null) {
             return sVirtualCameraSupported;
         }
 
-        final long usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
-                | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-                | HardwareBuffer.USAGE_CPU_WRITE_OFTEN
-                | HardwareBuffer.USAGE_CPU_READ_OFTEN;
-        sVirtualCameraSupported = HardwareBuffer.isSupported(
-                checkWidth,
-                checkHeight,
-                HardwareBuffer.YCBCR_420_888,
-                1 /* layers */,
-                usage);
+        try {
+            if (!AppGlobals.getPackageManager()
+                    .hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY, 0)) {
+                sVirtualCameraSupported = false;
+                return false;
+            }
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+
+        final int checkWidth = 640;
+        final int checkHeight = 480;
+
+        // Fast Path Check
+        final long yuvUsage =
+                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
+                        | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+                        | HardwareBuffer.USAGE_CPU_WRITE_OFTEN
+                        | HardwareBuffer.USAGE_CPU_READ_OFTEN;
+        boolean fastPathSupported =
+                HardwareBuffer.isSupported(
+                        checkWidth,
+                        checkHeight,
+                        HardwareBuffer.YCBCR_420_888,
+                        1 /* layers */,
+                        yuvUsage);
+
+        // Fallback Path Check
+        final long rgbaUsage =
+                HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+                        | HardwareBuffer.USAGE_CPU_READ_OFTEN
+                        | HardwareBuffer.USAGE_CPU_WRITE_OFTEN;
+        boolean fallbackPathSupported =
+                Flags.virtualCameraYuvTargetExtensionFallback()
+                        && HardwareBuffer.isSupported(
+                                checkWidth,
+                                checkHeight,
+                                HardwareBuffer.RGBA_8888,
+                                1 /* layers */,
+                                rgbaUsage);
+
+        sVirtualCameraSupported = fastPathSupported || fallbackPathSupported;
         return sVirtualCameraSupported;
     }
 
@@ -111,7 +143,6 @@ public final class VirtualCamera implements Closeable {
 
     /**
      * Returns the id of this virtual camera instance.
-     * @hide
      */
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
     @TestApi
@@ -131,6 +162,22 @@ public final class VirtualCamera implements Closeable {
     public void closeSessionOnError() {
         try {
             mVirtualDevice.closeVirtualCameraSession(mConfig);
+        } catch (RemoteException e) {
+            e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Notifies the virtual camera of a request error for the given frame.
+     * The app using the virtual camera will receive
+     * {@link CameraCaptureSession.CaptureCallback#onCaptureFailed} for the specified frame.
+     *
+     * @param frameId The frame number where the error occurred.
+     */
+    @FlaggedApi(Flags.FLAG_VIRTUAL_CAMERA_NOTIFY_ERROR)
+    public void notifyRequestError(long frameId) {
+        try {
+            mVirtualDevice.notifyVirtualCameraRequestError(mConfig, frameId);
         } catch (RemoteException e) {
             e.rethrowFromSystemServer();
         }

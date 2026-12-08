@@ -27,8 +27,6 @@ import java.util.List;
 
 /**
  * In-process API for server side permission related infrastructure.
- *
- * @hide
  */
 @Keep
 @TestApi
@@ -40,8 +38,6 @@ public interface PermissionManagerLocal {
      * Get whether signature permission allowlist is enforced even on debuggable builds.
      *
      * @return whether the signature permission allowlist is force enforced
-     *
-     * @hide
      */
     @TestApi
     boolean isSignaturePermissionAllowlistForceEnforced();
@@ -50,8 +46,6 @@ public interface PermissionManagerLocal {
      * Set whether signature permission allowlist is enforced even on debuggable builds.
      *
      * @param forceEnforced whether the signature permission allowlist is force enforced
-     *
-     * @hide
      */
     @TestApi
     void setSignaturePermissionAllowlistForceEnforced(boolean forceEnforced);
@@ -62,17 +56,11 @@ public interface PermissionManagerLocal {
      * permission checks, while all other Java or native services should still call into system
      * server via binder instead.
      * <p>
-     * Currently only the following permissions are allowed to be used with this API:
-     * <ul>
-     * <li>{@link android.Manifest.permission.INTERNET}</li>
-     * <li>{@link android.Manifest.permission.ACCESS_LOCAL_NETWORK}</li>
-     * <li>{@link android.Manifest.permission.UPDATE_DEVICE_STATS}</li>
-     * </ul>
+     * Currently only the permissions listed in {@code PermissionService.ALLOWED_BPF_PERMISSIONS}
+     * are allowed to be used with this API.
      *
      * @param bpfMap          the BPF map to register for permission state updates
      * @param permissionNames the names of the permissions to be monitored
-     *
-     * @hide
      */
     @FlaggedApi(android.permission.flags.Flags.FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
@@ -82,8 +70,6 @@ public interface PermissionManagerLocal {
      * Unregister a BPF map to stop receiving permission updates.
      *
      * @param bpfMap the BPF map to unregister
-     *
-     * @hide
      */
     @FlaggedApi(android.permission.flags.Flags.FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)

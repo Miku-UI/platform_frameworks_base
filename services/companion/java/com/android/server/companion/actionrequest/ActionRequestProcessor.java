@@ -24,6 +24,7 @@ import static android.companion.ActionResult.RESULT_DEACTIVATED;
 import static android.companion.ActionResult.RESULT_FAILED_TO_ACTIVATE;
 
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.companion.ActionRequest;
@@ -55,7 +56,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Manages the lifecycle of action requests sent to companion apps and processes the results.
  * This class handles the {@code requestAction -> notifyActionRequestResult} communication loop.
  */
-public class ActionRequestProcessor implements AssociationStore.OnChangeListener {
+public class ActionRequestProcessor implements AssociationStore.OnChangeListener,
+        CompanionAppBinder.AppBindingListener {
     private static final String TAG = "CDM_ActionRequestProcessor";
 
     private @Nullable List<String> mRequestActionAllowList = null;
@@ -94,6 +96,7 @@ public class ActionRequestProcessor implements AssociationStore.OnChangeListener
         this.mDevicePresenceProcessor = devicePresenceProcessor;
         this.mCompanionAppBinder = companionAppBinder;
         this.mAssociationStore.registerLocalListener(this);
+        this.mCompanionAppBinder.addAppBindingListener(this);
     }
 
     /**
@@ -106,9 +109,43 @@ public class ActionRequestProcessor implements AssociationStore.OnChangeListener
 
         Slog.i(TAG, "Association " + associationId + " was removed. Cleaning up active "
                 + "action services cache.");
-        mActiveActionStates.remove(associationId);
+        clearCacheAndNotifyForAssociation(associationId);
         for (ActionResultListener listener : mActionResultListeners) {
             listener.mAssociationIdFilter.remove(associationId);
+        }
+    }
+
+    /**
+     * Implements
+     * {@link CompanionAppBinder.AppBindingListener#onAppBindingDied(int, String)}
+     */
+    @Override
+    public void onAppBindingDied(int userId, @NonNull String packageName) {
+        Slog.i(TAG, "Binder died for companion app: " + packageName
+            + " for userId: " + userId
+            + ". Cleaning up active action services cache.");
+
+        final List<AssociationInfo> associations =
+                mAssociationStore.getActiveAssociationsByPackage(userId, packageName);
+
+        for (AssociationInfo association : associations) {
+            clearCacheAndNotifyForAssociation(association.getId());
+        }
+    }
+
+    private void clearCacheAndNotifyForAssociation(int associationId) {
+        final Map<Integer, ActionState> associationActions =
+                mActiveActionStates.remove(associationId);
+        if (associationActions != null) {
+            for (Map.Entry<Integer, ActionState> entry : associationActions.entrySet()) {
+                final int action = entry.getKey();
+                final ActionState state = entry.getValue();
+                final int resultCode = state.mState == ActionState.STATE_PENDING_ACTIVATION
+                        ? RESULT_FAILED_TO_ACTIVATE : RESULT_DEACTIVATED;
+                final ActionResult result =
+                        new ActionResult.Builder(action, resultCode).build();
+                broadcastToRequestingServices(state, associationId, result);
+            }
         }
     }
 
@@ -299,8 +336,8 @@ public class ActionRequestProcessor implements AssociationStore.OnChangeListener
 
     /**
      * Set the requestAction allowlist.
-     * @hide
      */
+    @Hide
     public void setRequestActionAllowList(@Nullable List<String> allowList) {
         Slog.i(TAG, "Setting requestAction allow-list to: " + allowList);
         if (allowList == null) {

@@ -23,25 +23,34 @@ import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentat
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.companion.virtualdevice.flags.Flags;
 import android.graphics.PointF;
 import android.hardware.display.DisplayManagerInternal;
+import android.hardware.input.AidlViewBehaviorConfig;
+import android.hardware.input.AidlVirtualTouchpadButtonEvent;
 import android.hardware.input.IInputDevicesChangedListener;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
+import android.hardware.input.IVirtualTouchpad;
 import android.hardware.input.IVirtualTouchscreen;
 import android.hardware.input.InputManagerGlobal;
 import android.hardware.input.ViewBehaviorConfig;
+import android.hardware.input.VirtualGamepadMotionEvent;
 import android.hardware.input.VirtualKeyEvent;
 import android.hardware.input.VirtualMouseButtonEvent;
 import android.hardware.input.VirtualMouseRelativeEvent;
@@ -50,7 +59,10 @@ import android.hardware.input.VirtualTouchEvent;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.RemoteException;
+import android.platform.test.annotations.DisabledOnRavenwood;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableContext;
 import android.testing.TestableLooper;
@@ -62,6 +74,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 import com.android.server.LocalServices;
+import com.android.server.wm.WindowManagerInternal;
 
 import org.junit.After;
 import org.junit.Before;
@@ -72,7 +85,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.mockito.invocation.InvocationOnMock;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -86,6 +98,9 @@ import java.util.stream.IntStream;
 @RunWith(AndroidTestingRunner.class)
 @TestableLooper.RunWithLooper(setAsMainLooper = true)
 public class VirtualInputDeviceControllerTest {
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     private static final Binder TOKEN_1 = new Binder("deviceToken1");
     private static final Binder TOKEN_2 = new Binder("deviceToken2");
     private static final int DISPLAY_ID_1 = 1;
@@ -118,10 +133,12 @@ public class VirtualInputDeviceControllerTest {
 
     @Mock
     private DisplayManagerInternal mDisplayManagerInternalMock;
-    @Mock
+
     private VirtualInputDeviceController.NativeWrapper mNativeWrapperMock;
     @Mock
     private InputManagerService mInputManagerService;
+    @Mock
+    private WindowManagerInternal mWindowManagerInternalMock;
 
     @Captor
     private ArgumentCaptor<InputManagerService.ConfigurationOverride> mConfigurationOverrideCaptor;
@@ -130,21 +147,7 @@ public class VirtualInputDeviceControllerTest {
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
         mTestableLooper = TestableLooper.get(this);
-
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputMouse(anyString(), anyInt(), anyInt(), anyString());
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputDpad(anyString(), anyInt(), anyInt(), anyString());
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputKeyboard(anyString(), anyInt(), anyInt(), anyString());
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputTouchscreen(anyString(), anyInt(), anyInt(), anyString(), anyInt(),
-                        anyInt());
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputStylus(anyString(), anyInt(), anyInt(), anyString(), anyInt(),
-                        anyInt());
-        doAnswer(this::handleNativeOpenInputDevice).when(mNativeWrapperMock)
-                .openUinputRotaryEncoder(anyString(), anyInt(), anyInt(), anyString());
+        mNativeWrapperMock = spy(new TestNativeWrapper());
 
         doAnswer(inv -> mDevicesChangedListener = inv.getArgument(0))
                 .when(mInputManagerService).registerInputDevicesChangedListener(notNull());
@@ -171,6 +174,10 @@ public class VirtualInputDeviceControllerTest {
         setUpDisplay(DISPLAY_ID_2);
         LocalServices.removeServiceForTest(DisplayManagerInternal.class);
         LocalServices.addService(DisplayManagerInternal.class, mDisplayManagerInternalMock);
+        LocalServices.removeServiceForTest(WindowManagerInternal.class);
+        LocalServices.addService(WindowManagerInternal.class, mWindowManagerInternalMock);
+        doReturn(Display.INVALID_DISPLAY).when(mDisplayManagerInternalMock)
+                .getDisplayIdToMirror(anyInt());
 
         // Allow virtual devices to be created on the looper thread for testing.
         final VirtualInputDeviceController.DeviceCreationThreadVerifier threadVerifier = () -> true;
@@ -182,6 +189,7 @@ public class VirtualInputDeviceControllerTest {
     @After
     public void tearDown() {
         mInputSession.close();
+        LocalServices.removeServiceForTest(WindowManagerInternal.class);
     }
 
     private void setUpDisplay(int displayId) {
@@ -194,16 +202,153 @@ public class VirtualInputDeviceControllerTest {
         mDisplayIdMapping.put(uniqueId, displayId);
     }
 
-    private long handleNativeOpenInputDevice(InvocationOnMock inv) {
-        final String phys = inv.getArgument(3);
+    private class TestNativeWrapper extends VirtualInputDeviceController.NativeWrapper {
+        @Override
+        public long openUinputMouse(String deviceName, int vendorId, int productId, String phys) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputDpad(String deviceName, int vendorId, int productId, String phys) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputKeyboard(String deviceName, int vendorId, int productId,
+                String phys) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputTouchscreen(String deviceName, int vendorId, int productId,
+                String phys, int height, int width) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputTouchpad(String deviceName, int vendorId,
+                int productId, String phys, int height, int width, int densityXDpi,
+                int densityYDpi) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputGamepad(String deviceName, int vendorId,
+                int productId, String phys, boolean registerTriggerAxes) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputStylus(String deviceName, int vendorId, int productId, String phys,
+                int height, int width) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public long openUinputRotaryEncoder(String deviceName, int vendorId, int productId,
+                String phys) {
+            return addTestInputDevice(deviceName, vendorId, productId, phys);
+        }
+
+        @Override
+        public void closeUinput(long ptr) {
+            // No-op for tests.
+        }
+
+        @Override
+        public boolean writeDpadKeyEvent(long ptr, int androidKeyCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeKeyEvent(long ptr, int androidKeyCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeGamepadKeyEvent(long ptr, int androidKeyCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeGamepadMotionEvent(long ptr, VirtualGamepadMotionEvent event) {
+            return true;
+        }
+
+        @Override
+        public boolean writeButtonEvent(long ptr, int buttonCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeTouchEvent(long ptr, int pointerId, int toolType, int action,
+                float locationX, float locationY, float pressure, float majorAxisSize,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeTouchpadEvent(long ptr, int pointerId, int toolType, int action,
+                float locationX, float locationY, float pressure, float majorAxisSize,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeTouchpadButtonEvent(long ptr, int buttonCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeSyncTouchpadEvent(long ptr, long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeRelativeEvent(long ptr, float relativeX, float relativeY,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeScrollEvent(long ptr, float xAxisMovement, float yAxisMovement,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeStylusMotionEvent(long ptr, int toolType, int action, int locationX,
+                int locationY, int pressure, int tiltX, int tiltY, long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeStylusButtonEvent(long ptr, int buttonCode, int action,
+                long eventTimeNanos) {
+            return true;
+        }
+
+        @Override
+        public boolean writeRotaryEncoderScrollEvent(long ptr, float scrollAmount,
+                long eventTimeNanos) {
+            return true;
+        }
+    }
+
+    private long addTestInputDevice(String name, int vendorId, int productId, String phys) {
         final int displayId = mUniqueIdAssociationByPort.containsKey(phys)
                 ? mDisplayIdMapping.get(mUniqueIdAssociationByPort.get(phys)) :
                 Display.INVALID_DISPLAY;
         final InputDevice device = new InputDevice.Builder()
                 .setId(mDevices.size())
-                .setName(inv.getArgument(0))
-                .setVendorId(inv.getArgument(1))
-                .setProductId(inv.getArgument(2))
+                .setName(name)
+                .setVendorId(vendorId)
+                .setProductId(productId)
                 .setDescriptor(phys)
                 .setExternal(true)
                 .setIsVirtualDevice(mVirtualDevices.contains(phys))
@@ -243,6 +388,18 @@ public class VirtualInputDeviceControllerTest {
     }
 
     @Test
+    public void createVirtualTouchpad_opensUinput() {
+        final int height = 50;
+        final int width = 60;
+        final int density = 160;
+        mInputController.createVirtualTouchpad(NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                height, width, density, density);
+        verify(mNativeWrapperMock)
+                .openUinputTouchpad(eq(NAME), eq(VENDOR_ID), eq(PRODUCT_ID), anyString(),
+                        eq(height), eq(width), eq(density), eq(density));
+    }
+
+    @Test
     public void createRotaryEncoder_opensUinput() {
         mInputController.createRotaryEncoder(
                 NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* viewBehaviorConfig= */ null);
@@ -254,8 +411,8 @@ public class VirtualInputDeviceControllerTest {
     public void createNavigationTouchpad_setsDeviceConfigurationAssociation() {
         ViewBehaviorConfig viewBehaviorConfig = createViewBehaviorConfig();
         mInputController.createNavigationTouchpad(NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1,
-                DISPLAY_ID_1, /* touchpadHeight= */ 50, /* touchpadWidth= */ 50,
-                viewBehaviorConfig);
+                DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                viewBehaviorConfig.toAidl());
         verify(mInputManagerService).setConfigurationOverride(
                 startsWith("virtualNavigationTouchpad:"), mConfigurationOverrideCaptor.capture());
         assertThat(mConfigurationOverrideCaptor.getValue().getDeviceType()).isEqualTo(
@@ -273,7 +430,7 @@ public class VirtualInputDeviceControllerTest {
     public void createTouchscreen_setsDeviceConfigurationAssociation() {
         ViewBehaviorConfig viewBehaviorConfig = createViewBehaviorConfig();
         mInputController.createTouchscreen(NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
-                /* height= */ 50, /* width= */ 50, viewBehaviorConfig);
+                /* height= */ 50, /* width= */ 50, viewBehaviorConfig.toAidl());
         verify(mInputManagerService).setConfigurationOverride(
                 startsWith("virtualTouchscreen:"), mConfigurationOverrideCaptor.capture());
         assertThat(mConfigurationOverrideCaptor.getValue().getDeviceType()).isNull();
@@ -445,6 +602,42 @@ public class VirtualInputDeviceControllerTest {
     }
 
     @Test
+    public void sendTouchpadEvent_writesEvent() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        final int pointerId = 1;
+        final float x = 10.5f;
+        final float y = 20.5f;
+        final float pressure = 1.0f;
+        final float majorAxisSize = 10.0f;
+        when(mNativeWrapperMock.writeTouchpadEvent(PTR, pointerId,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, x, y, pressure,
+                majorAxisSize, EVENT_TIMESTAMP))
+                .thenReturn(true);
+        when(mNativeWrapperMock.writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP))
+                .thenReturn(true);
+
+        assertThat(touchpad.sendTouchEvents(new VirtualTouchEvent[] {
+                new VirtualTouchEvent.Builder()
+                        .setX(x)
+                        .setY(y)
+                        .setAction(VirtualTouchEvent.ACTION_DOWN)
+                        .setPointerId(pointerId)
+                        .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                        .setPressure(pressure)
+                        .setMajorAxisSize(majorAxisSize)
+                        .setEventTimeNanos(EVENT_TIMESTAMP)
+                        .build()
+                }))
+                .isTrue();
+        verify(mNativeWrapperMock).writeTouchpadEvent(PTR, pointerId,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, x, y, pressure,
+                majorAxisSize, EVENT_TIMESTAMP);
+        verify(mNativeWrapperMock).writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP);
+    }
+
+    @Test
     public void sendTouchEvent_writesEvent() throws Exception {
         IVirtualTouchscreen touchscreen = mInputController.createTouchscreen(NAME, VENDOR_ID,
                 PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
@@ -503,6 +696,190 @@ public class VirtualInputDeviceControllerTest {
     }
 
     @Test
+    public void sendTouchpadEvent_withoutPressureOrMajorAxisSize_writesEvent() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        final int pointerId = 1;
+        final float x = 10.5f;
+        final float y = 20.5f;
+        when(mNativeWrapperMock.writeTouchpadEvent(PTR, pointerId,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, x, y, Float.NaN,
+                Float.NaN, EVENT_TIMESTAMP))
+                .thenReturn(true);
+        when(mNativeWrapperMock.writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP))
+                .thenReturn(true);
+
+        assertThat(touchpad.sendTouchEvents(new VirtualTouchEvent[] {
+                new VirtualTouchEvent.Builder()
+                        .setX(x)
+                        .setY(y)
+                        .setAction(VirtualTouchEvent.ACTION_DOWN)
+                        .setPointerId(pointerId)
+                        .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                        .setEventTimeNanos(EVENT_TIMESTAMP)
+                        .build()
+                }))
+                .isTrue();
+        verify(mNativeWrapperMock).writeTouchpadEvent(PTR, pointerId,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, x, y, Float.NaN,
+                Float.NaN, EVENT_TIMESTAMP);
+        verify(mNativeWrapperMock).writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP);
+    }
+
+    @Test
+    public void sendTouchpadEvent_emptyEvents_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> touchpad.sendTouchEvents(new VirtualTouchEvent[0]));
+    }
+
+    @Test
+    public void sendTouchpadEvent_nullEvent_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> touchpad.sendTouchEvents(new VirtualTouchEvent[] { null }));
+    }
+
+    @Test
+    public void sendTouchpadEvent_inconsistentTimestamps_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> touchpad.sendTouchEvents(new VirtualTouchEvent[] {
+                        new VirtualTouchEvent.Builder()
+                                .setX(10f)
+                                .setY(20f)
+                                .setAction(VirtualTouchEvent.ACTION_DOWN)
+                                .setPointerId(1)
+                                .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                                .setEventTimeNanos(EVENT_TIMESTAMP)
+                                .build(),
+                        new VirtualTouchEvent.Builder()
+                                .setX(30f)
+                                .setY(40f)
+                                .setAction(VirtualTouchEvent.ACTION_DOWN)
+                                .setPointerId(2)
+                                .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                                .setEventTimeNanos(EVENT_TIMESTAMP + 1)
+                                .build()
+                }));
+    }
+
+    @Test
+    public void sendTouchpadEvent_multiplePointersWriteFailure_sendsSyncEvent() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+
+        // Failure for first pointer, success for second.
+        when(mNativeWrapperMock.writeTouchpadEvent(eq(PTR), eq(1), anyInt(), anyInt(),
+                anyFloat(), anyFloat(), anyFloat(), anyFloat(), eq(EVENT_TIMESTAMP)))
+                .thenReturn(false);
+        when(mNativeWrapperMock.writeTouchpadEvent(eq(PTR), eq(2), anyInt(), anyInt(),
+                anyFloat(), anyFloat(), anyFloat(), anyFloat(), eq(EVENT_TIMESTAMP)))
+                .thenReturn(true);
+        when(mNativeWrapperMock.writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP))
+                .thenReturn(true);
+
+        VirtualTouchEvent event1 = new VirtualTouchEvent.Builder()
+                .setPointerId(1)
+                .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                .setAction(VirtualTouchEvent.ACTION_DOWN)
+                .setX(10f).setY(20f).setEventTimeNanos(EVENT_TIMESTAMP).build();
+        VirtualTouchEvent event2 = new VirtualTouchEvent.Builder()
+                .setPointerId(2)
+                .setToolType(VirtualTouchEvent.TOOL_TYPE_FINGER)
+                .setAction(VirtualTouchEvent.ACTION_DOWN)
+                .setX(30f).setY(40f).setEventTimeNanos(EVENT_TIMESTAMP).build();
+
+        assertThat(touchpad.sendTouchEvents(new VirtualTouchEvent[] { event1, event2 }))
+                .isFalse();
+
+        verify(mNativeWrapperMock).writeTouchpadEvent(PTR, 1,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, 10f, 20f,
+                Float.NaN, Float.NaN, EVENT_TIMESTAMP);
+        verify(mNativeWrapperMock).writeTouchpadEvent(PTR, 2,
+                VirtualTouchEvent.TOOL_TYPE_FINGER, VirtualTouchEvent.ACTION_DOWN, 30f, 40f,
+                Float.NaN, Float.NaN, EVENT_TIMESTAMP);
+        verify(mNativeWrapperMock).writeSyncTouchpadEvent(PTR, EVENT_TIMESTAMP);
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "AidlVirtualTouchpadButtonEvent is not supported on Ravenwood")
+    public void sendTouchpadButtonEvent_writesEvent() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        when(mNativeWrapperMock.writeTouchpadButtonEvent(PTR,
+                MotionEvent.BUTTON_PRIMARY,
+                MotionEvent.ACTION_BUTTON_PRESS,
+                EVENT_TIMESTAMP))
+                .thenReturn(true);
+
+        AidlVirtualTouchpadButtonEvent event = new AidlVirtualTouchpadButtonEvent();
+        event.action = MotionEvent.ACTION_BUTTON_PRESS;
+        event.buttonCode = MotionEvent.BUTTON_PRIMARY;
+        event.eventTimeNanos = EVENT_TIMESTAMP;
+
+        assertThat(touchpad.sendButtonEvent(event)).isTrue();
+        verify(mNativeWrapperMock).writeTouchpadButtonEvent(PTR,
+                MotionEvent.BUTTON_PRIMARY,
+                MotionEvent.ACTION_BUTTON_PRESS,
+                EVENT_TIMESTAMP);
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "AidlVirtualTouchpadButtonEvent is not supported on Ravenwood")
+    public void sendTouchpadButtonEvent_invalidAction_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        AidlVirtualTouchpadButtonEvent event = new AidlVirtualTouchpadButtonEvent();
+        event.action = -1;
+        event.buttonCode = MotionEvent.BUTTON_PRIMARY;
+        event.eventTimeNanos = EVENT_TIMESTAMP;
+
+        assertThrows(IllegalArgumentException.class, () -> touchpad.sendButtonEvent(event));
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "AidlVirtualTouchpadButtonEvent is not supported on Ravenwood")
+    public void sendTouchpadButtonEvent_invalidButtonCode_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        AidlVirtualTouchpadButtonEvent event = new AidlVirtualTouchpadButtonEvent();
+        event.action = MotionEvent.ACTION_BUTTON_PRESS;
+        event.buttonCode = -1;
+        event.eventTimeNanos = EVENT_TIMESTAMP;
+
+        assertThrows(IllegalArgumentException.class, () -> touchpad.sendButtonEvent(event));
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "AidlVirtualTouchpadButtonEvent is not supported on Ravenwood")
+    public void sendTouchpadButtonEvent_negativeEventTime_throwsException() throws Exception {
+        IVirtualTouchpad touchpad = mInputController.createVirtualTouchpad(NAME, VENDOR_ID,
+                PRODUCT_ID, TOKEN_1, DISPLAY_ID_1, /* height= */ 50, /* width= */ 50,
+                /* densityXDpi= */ 160, /* densityYDpi= */ 160);
+        AidlVirtualTouchpadButtonEvent event = new AidlVirtualTouchpadButtonEvent();
+        event.action = MotionEvent.ACTION_BUTTON_PRESS;
+        event.buttonCode = MotionEvent.BUTTON_PRIMARY;
+        event.eventTimeNanos = -1L;
+
+        assertThrows(IllegalArgumentException.class, () -> touchpad.sendButtonEvent(event));
+    }
+
+    @Test
     public void createKeyboard_noDisplayAssociation_injectKeyEventsPermission() {
         mContext.getTestablePermissions().setPermission(
                 android.Manifest.permission.INJECT_KEY_EVENTS,
@@ -534,11 +911,177 @@ public class VirtualInputDeviceControllerTest {
                 startsWith("virtualKeyboard:"));
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void overrideDisplayForNonPointerVirtualInputDevice_nonPointerDevices_areRedirected()
+            throws RemoteException {
+        // Create Keyboard
+        final int keyboardId = mInputController.createKeyboard(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                LANGUAGE_TAG, LAYOUT_TYPE, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String keyboardPhys = mPhysByDeviceId.get(keyboardId);
+
+        // Create Dpad
+        final int dpadId = mInputController.createDpad(
+                NAME_2, VENDOR_ID, PRODUCT_ID, TOKEN_2, DISPLAY_ID_1,
+                /* viewBehaviorConfig= */ null).getInputDeviceId();
+        final String dpadPhys = mPhysByDeviceId.get(dpadId);
+
+        // Create Rotary Encoder
+        final Binder token3 = new Binder("deviceToken3");
+        final int rotaryId = mInputController.createRotaryEncoder(
+                "rotary", VENDOR_ID, PRODUCT_ID, token3, DISPLAY_ID_1,
+                /* viewBehaviorConfig= */ null).getInputDeviceId();
+        final String rotaryPhys = mPhysByDeviceId.get(rotaryId);
+
+        // Trigger display association change
+        clearInvocations(mInputManagerService);
+        mInputController.overrideDisplayForNonPointerVirtualInputDevice(DISPLAY_ID_1, DISPLAY_ID_2);
+
+        // Verify all are redirected
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(keyboardPhys), eq("uniqueId:" + DISPLAY_ID_2));
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(dpadPhys), eq("uniqueId:" + DISPLAY_ID_2));
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(rotaryPhys), eq("uniqueId:" + DISPLAY_ID_2));
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+        mInputController.unregisterInputDevice(TOKEN_2);
+        mInputController.unregisterInputDevice(token3);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void overrideDisplayForNonPointerVirtualInputDevice_pointerDevices_areNotRedirected()
+            throws RemoteException {
+        // Create Mouse
+        final int mouseId = mInputController.createMouse(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                /* viewBehaviorConfig= */ null).getInputDeviceId();
+        final String mousePhys = mPhysByDeviceId.get(mouseId);
+
+        // Create Touchscreen
+        final int touchscreenId = mInputController.createTouchscreen(
+                NAME_2, VENDOR_ID, PRODUCT_ID, TOKEN_2, DISPLAY_ID_1,
+                /* height= */ 50, /* width= */ 50, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String touchscreenPhys = mPhysByDeviceId.get(touchscreenId);
+
+        // Create Stylus
+        final Binder token3 = new Binder("deviceToken3");
+        final int stylusId = mInputController.createStylus(
+                "stylus", VENDOR_ID, PRODUCT_ID, token3, DISPLAY_ID_1,
+                /* height= */ 50, /* width= */ 50, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String stylusPhys = mPhysByDeviceId.get(stylusId);
+
+        // Trigger display association change
+        clearInvocations(mInputManagerService);
+        mInputController.overrideDisplayForNonPointerVirtualInputDevice(DISPLAY_ID_1, DISPLAY_ID_2);
+
+        // Verify none of them are redirected
+        verify(mInputManagerService, never()).addUniqueIdAssociationByPort(
+                eq(mousePhys), anyString());
+        verify(mInputManagerService, never()).addUniqueIdAssociationByPort(
+                eq(touchscreenPhys), anyString());
+        verify(mInputManagerService, never()).addUniqueIdAssociationByPort(
+                eq(stylusPhys), anyString());
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+        mInputController.unregisterInputDevice(TOKEN_2);
+        mInputController.unregisterInputDevice(token3);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void clearDisplayOverrideForNonPointerVirtualInputDevice_resetsToOriginalDisplay()
+            throws RemoteException {
+        final int keyboardId = mInputController.createKeyboard(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                LANGUAGE_TAG, LAYOUT_TYPE, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String keyboardPhys = mPhysByDeviceId.get(keyboardId);
+
+        // Redirect first
+        mInputController.overrideDisplayForNonPointerVirtualInputDevice(DISPLAY_ID_1, DISPLAY_ID_2);
+
+        clearInvocations(mInputManagerService);
+        // Clear association to reset back to original virtual display
+        mInputController.clearDisplayOverrideForNonPointerVirtualInputDevice(DISPLAY_ID_1);
+
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(keyboardPhys), eq("uniqueId:" + DISPLAY_ID_1));
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void onDisplayRemoved_clearsDisplayOverride() throws RemoteException {
+        // Set association override
+        mInputController.overrideDisplayForNonPointerVirtualInputDevice(DISPLAY_ID_1, DISPLAY_ID_2);
+
+        // Simulate display removal
+        mInputController.onDisplayRemoved(DISPLAY_ID_1);
+
+        // Create a new device on DISPLAY_ID_1
+        final int keyboardId = mInputController.createKeyboard(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                LANGUAGE_TAG, LAYOUT_TYPE, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String keyboardPhys = mPhysByDeviceId.get(keyboardId);
+
+        // Verify it is NOT redirected to DISPLAY_ID_2, but maps to DISPLAY_ID_1 instead
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(keyboardPhys), eq("uniqueId:" + DISPLAY_ID_1));
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void associateVirtualInputDeviceToDisplay_remountsDeviceToTargetDisplay()
+            throws RemoteException {
+        final int keyboardId = mInputController.createKeyboard(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                LANGUAGE_TAG, LAYOUT_TYPE, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String keyboardPhys = mPhysByDeviceId.get(keyboardId);
+
+        clearInvocations(mInputManagerService);
+        mInputController.associateVirtualInputDeviceToDisplay(TOKEN_1, DISPLAY_ID_2);
+
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(keyboardPhys), eq("uniqueId:" + DISPLAY_ID_2));
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void createDevice_afterOverride_routesToTargetDisplay()
+            throws RemoteException {
+        mInputController.overrideDisplayForNonPointerVirtualInputDevice(DISPLAY_ID_1, DISPLAY_ID_2);
+
+        final int keyboardId = mInputController.createKeyboard(
+                NAME, VENDOR_ID, PRODUCT_ID, TOKEN_1, DISPLAY_ID_1,
+                LANGUAGE_TAG, LAYOUT_TYPE, /* viewBehaviorConfig= */ null)
+                .getInputDeviceId();
+        final String keyboardPhys = mPhysByDeviceId.get(keyboardId);
+
+        verify(mInputManagerService).addUniqueIdAssociationByPort(
+                eq(keyboardPhys), eq("uniqueId:" + DISPLAY_ID_2));
+
+        mInputController.unregisterInputDevice(TOKEN_1);
+    }
+
     private static void assertViewBehaviorConfigsEqual(
-            ViewBehaviorConfig expected, ViewBehaviorConfig actual) {
-        assertThat(actual.getPrimaryDirectionalMotionAxis()).isEqualTo(
+            ViewBehaviorConfig expected, AidlViewBehaviorConfig actual) {
+        assertThat(actual.primaryDirectionalMotionAxis).isEqualTo(
                 expected.getPrimaryDirectionalMotionAxis());
-        assertThat(actual.shouldSmoothScroll()).isEqualTo(expected.shouldSmoothScroll());
+        assertThat(actual.shouldSmoothScroll).isEqualTo(expected.shouldSmoothScroll());
     }
 
     private static ViewBehaviorConfig createViewBehaviorConfig() {

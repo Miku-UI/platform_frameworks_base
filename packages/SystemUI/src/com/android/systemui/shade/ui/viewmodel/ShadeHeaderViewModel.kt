@@ -17,20 +17,26 @@
 package com.android.systemui.shade.ui.viewmodel
 
 import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.view.ViewGroup
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.IntRect
-import com.android.systemui.battery.BatteryMeterViewController
+import com.android.app.displaylib.PerDisplayRepository
+import com.android.systemui.agenticon.ui.composable.AgentIcon
+import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
 import com.android.systemui.clock.domain.interactor.ClockInteractor
+import com.android.systemui.clock.ui.viewmodel.AmPmStyle
+import com.android.systemui.clock.ui.viewmodel.ClockViewModel
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
+import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.kairos.KairosNetwork
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.privacy.AbstractOngoingPrivacyChip
 import com.android.systemui.privacy.PrivacyItem
+import com.android.systemui.privacy.PrivacyType
 import com.android.systemui.scene.domain.interactor.DualShadeEducationInteractor
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.domain.model.DualShadeEducationModel
@@ -42,9 +48,7 @@ import com.android.systemui.shade.data.repository.QsHeaderArt
 import com.android.systemui.shade.data.repository.QsHeaderArtRepository
 import com.android.systemui.shade.domain.interactor.PrivacyChipInteractor
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
-import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.ui.composable.ChipHighlightModel
-import com.android.systemui.statusbar.phone.StatusBarLocation
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.phone.domain.interactor.ShadeDarkIconInteractor
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
@@ -53,14 +57,21 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.CarrierT
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsViewModelKairos
+import com.android.systemui.statusbar.quickactions.av.shared.model.AvControlsChipModel
+import com.android.systemui.statusbar.quickactions.av.shared.model.SensorActivityModel
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.EmptySystemStatusIconBlockListInteractor
+import com.android.systemui.statusbar.systemstatusicons.domain.interactor.ShadeHeaderStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
 import com.android.systemui.statusbar.ui.SystemBarUtilsState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Models UI state for the shade header. */
 class ShadeHeaderViewModel
@@ -69,15 +80,20 @@ constructor(
     private val activityStarter: ActivityStarter,
     private val sceneInteractor: SceneInteractor,
     private val shadeInteractor: ShadeInteractor,
-    private val carrierTextInteractor: CarrierTextInteractor,
-    private val shadeModeInteractor: ShadeModeInteractor,
+    carrierTextInteractor: CarrierTextInteractor,
     shadeDarkIconInteractor: ShadeDarkIconInteractor,
     mobileIconsInteractor: MobileIconsInteractor,
     val mobileIconsViewModel: dagger.Lazy<MobileIconsViewModel>,
-    val systemStatusIconsBlockListInteractor: EmptySystemStatusIconBlockListInteractor,
+    val collapsedShadeHeaderStatusIconBlocklistInteractor:
+        ShadeHeaderStatusIconBlocklistInteractor.Collapsed,
+    val expandedShadeHeaderStatusIconBlocklistInteractor:
+        ShadeHeaderStatusIconBlocklistInteractor.Expanded,
+    val emptySystemStatusIconBlocklistInteractor: EmptySystemStatusIconBlockListInteractor,
     private val privacyChipInteractor: PrivacyChipInteractor,
+    private val perDisplaySubcomponentRepo: PerDisplayRepository<SystemUIDisplaySubcomponent>,
+    @ShadeDisplayAware private val context: Context,
     private val clockInteractor: ClockInteractor,
-    private val batteryMeterViewControllerFactory: BatteryMeterViewController.Factory,
+    clockViewModelFactory: ClockViewModel.Factory,
     val statusBarIconController: StatusBarIconController,
     val batteryViewModelFactory: BatteryViewModel.AlwaysShowPercent.Factory,
     val systemStatusIconsViewModelFactory: SystemStatusIconsViewModel.Factory,
@@ -85,6 +101,8 @@ constructor(
     val mobileIconsViewModelKairos: dagger.Lazy<MobileIconsViewModelKairos>,
     private val dualShadeEducationInteractor: DualShadeEducationInteractor,
     desktopInteractor: DesktopInteractor,
+    val agentIconComposer: AgentIcon,
+    val agentIconViewModel: AgentIconViewModel,
     @ShadeDisplayAware systemBarUtilsState: SystemBarUtilsState,
     private val qsHeaderArtRepository: QsHeaderArtRepository,
     @Assisted private val ignoreTestHarness: Boolean,
@@ -95,9 +113,7 @@ constructor(
     val isShadeAreaDark: IsAreaDark by
         shadeDarkIconInteractor.isShadeAreaDark.hydratedStateOf(initialValue = IsAreaDark { true })
 
-    val createBatteryMeterViewController:
-        (ViewGroup, StatusBarLocation) -> BatteryMeterViewController =
-        batteryMeterViewControllerFactory::create
+    val clockViewModel = clockViewModelFactory.create(AmPmStyle.Gone)
 
     /** True if there is exactly one mobile connection. */
     val isSingleCarrier: Boolean by
@@ -113,21 +129,54 @@ constructor(
 
     val carrierText: CharSequence? by carrierTextInteractor.carrierText.hydratedStateOf()
 
-    /** The list of PrivacyItems to be displayed by the privacy chip. */
-    val privacyItems: List<PrivacyItem> by privacyChipInteractor.privacyItems.hydratedStateOf()
+    val isInSatelliteMode: Boolean by
+        carrierTextInteractor.isInSatelliteMode.hydratedStateOf(initialValue = false)
 
-    /** Whether or not mic & camera indicators are enabled in the device privacy config. */
+    /** Whether mic & camera indicators are enabled in the device privacy config. */
     val isMicCameraIndicationEnabled: Boolean by
         privacyChipInteractor.isMicCameraIndicationEnabled.hydratedStateOf()
 
-    /** Whether or not location indicators are enabled in the device privacy config. */
+    /** Whether location indicators are enabled in the device privacy config. */
     val isLocationIndicationEnabled: Boolean by
         privacyChipInteractor.isLocationIndicationEnabled.hydratedStateOf()
+
+    private val isShowingAvChipFlow =
+        (perDisplaySubcomponentRepo.getOrDefault(context.displayId)?.avControlsChipInteractor?.model
+                ?: flowOf(AvControlsChipModel(sensorActivityModel = SensorActivityModel.Inactive)))
+            .map { it.sensorActivityModel is SensorActivityModel.Active || it.isScreenSharing }
+
+    /**
+     * Whether the new AV controls chip (VC panel) is currently active. On large screens / laptops,
+     * when the AV controls chip is showing, camera and microphone indicators in the shade header
+     * are suppressed to prevent redundant privacy indicators with the status bar AV controls chip.
+     */
+    val isShowingAvChip: Boolean by isShowingAvChipFlow.hydratedStateOf(initialValue = false)
+
+    /**
+     * The list of PrivacyItems to be displayed by the privacy chip in the shade header.
+     *
+     * On desktop / large screens when the AV controls chip is active (isShowingAvChip = true),
+     * camera and microphone privacy items are filtered out to avoid redundancy with the status bar
+     * AV controls chip. Non-AV indicators such as location are retained since they are not covered
+     * by the status bar AV chip.
+     */
+    val privacyItems: List<PrivacyItem> by
+        combine(privacyChipInteractor.privacyItems, isShowingAvChipFlow) { list, isAvActive ->
+                if (isAvActive) {
+                    list.filter {
+                        it.privacyType != PrivacyType.TYPE_CAMERA &&
+                            it.privacyType != PrivacyType.TYPE_MICROPHONE
+                    }
+                } else {
+                    list
+                }
+            }
+            .hydratedStateOf(initialValue = emptyList())
 
     /** Whether or not the privacy chip should be visible. */
     val isPrivacyChipVisible: Boolean by derivedStateOf { privacyItems.isNotEmpty() }
 
-    /** Whether or not the privacy chip is enabled in the device privacy config. */
+    /** Whether the privacy chip is enabled in the device privacy config. */
     val isPrivacyChipEnabled: Boolean by derivedStateOf {
         isMicCameraIndicationEnabled || isLocationIndicationEnabled
     }
@@ -150,18 +199,6 @@ constructor(
             !disableEducationTooltips &&
                 dualShadeEducationInteractor.education ==
                     DualShadeEducationModel.ForQuickSettingsShade
-
-    val longerDateText: String by
-        combine(clockInteractor.longerDateFormat, clockInteractor.currentTime) { format, time ->
-                format.format(time)
-            }
-            .hydratedStateOf(initialValue = "")
-
-    val shorterDateText: String by
-        combine(clockInteractor.shorterDateFormat, clockInteractor.currentTime) { format, time ->
-                format.format(time)
-            }
-            .hydratedStateOf(initialValue = "")
 
     val inactiveChipHighlight: ChipHighlightModel
         get() =
@@ -189,64 +226,42 @@ constructor(
 
     /** Notifies that the clock was clicked. */
     fun onClockClicked() {
-        if (shadeModeInteractor.isDualShade && useDesktopStatusBar) {
-            toggleNotificationShade(
-                loggingReason = "ShadeHeaderViewModel.onClockChipClicked",
-                launchClockActivityOnCollapse = false,
-            )
-        } else {
-            clockInteractor.launchClockActivity()
-        }
+        clockInteractor.launchClockActivity()
     }
 
-    /** Notifies that the notification icons container was clicked. */
-    fun onNotificationIconChipClicked() {
-        if (!shadeModeInteractor.isDualShade) {
-            return
-        }
-        toggleNotificationShade(
-            loggingReason = "ShadeHeaderViewModel.onNotificationIconChipClicked",
-            launchClockActivityOnCollapse = !useDesktopStatusBar,
-        )
-    }
-
-    private fun toggleNotificationShade(
-        loggingReason: String,
-        launchClockActivityOnCollapse: Boolean,
-    ) {
-        val currentOverlays = sceneInteractor.currentOverlays.value
-        if (Overlays.NotificationsShade in currentOverlays) {
+    /** Notifies that the Notifications chip was clicked. Only called in Dual Shade. */
+    fun onNotificationsChipClicked() {
+        val loggingReason = "ShadeHeaderViewModel.onNotificationsChipClicked"
+        if (Overlays.NotificationsShade in sceneInteractor.currentOverlaysAsState) {
             shadeInteractor.collapseNotificationsShade(
                 loggingReason = loggingReason,
                 transitionKey = SlightlyFasterShadeTransition,
             )
-            if (launchClockActivityOnCollapse) {
-                clockInteractor.launchClockActivity()
-            }
         } else {
             shadeInteractor.expandNotificationsShade(loggingReason)
         }
     }
 
-    /** Notifies that the system icons container was clicked. */
-    fun onSystemIconChipClicked() {
-        val loggingReason = "ShadeHeaderViewModel.onSystemIconChipClicked"
-        if (shadeModeInteractor.isDualShade) {
-            val currentOverlays = sceneInteractor.currentOverlays.value
-            if (Overlays.QuickSettingsShade in currentOverlays) {
-                shadeInteractor.collapseQuickSettingsShade(
-                    loggingReason = loggingReason,
-                    transitionKey = SlightlyFasterShadeTransition,
-                )
-            } else {
-                shadeInteractor.expandQuickSettingsShade(loggingReason)
-            }
-        } else {
-            shadeInteractor.collapseEitherShade(
+    /** Notifies that the Quick Settings chip was clicked. Only called in Dual Shade. */
+    fun onQuickSettingsChipClicked() {
+        val loggingReason = "ShadeHeaderViewModel.onQuickSettingsChipClicked"
+        if (Overlays.QuickSettingsShade in sceneInteractor.currentOverlaysAsState) {
+            shadeInteractor.collapseQuickSettingsShade(
                 loggingReason = loggingReason,
                 transitionKey = SlightlyFasterShadeTransition,
             )
+        } else {
+            shadeInteractor.expandQuickSettingsShade(loggingReason)
         }
+    }
+
+    /** Notifies that the system icons container was clicked. Only called in non-Dual Shade. */
+    fun onSystemIconsGroupClicked() {
+        val loggingReason = "ShadeHeaderViewModel.onSystemIconsGroupClicked"
+        shadeInteractor.collapseEitherShade(
+            loggingReason = loggingReason,
+            transitionKey = SlightlyFasterShadeTransition,
+        )
     }
 
     /** Notifies that the shadeCarrierGroup was clicked. */
@@ -255,6 +270,13 @@ constructor(
             Intent(Settings.ACTION_WIRELESS_SETTINGS),
             0,
         )
+    }
+
+    override suspend fun onActivated() {
+        coroutineScope {
+            launch { clockViewModel.activate() }
+            awaitCancellation()
+        }
     }
 
     fun onDualShadeEducationElementBoundsChange(

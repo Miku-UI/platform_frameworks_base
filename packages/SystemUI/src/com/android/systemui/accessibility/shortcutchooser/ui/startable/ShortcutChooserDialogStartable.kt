@@ -16,13 +16,11 @@
 
 package com.android.systemui.accessibility.shortcutchooser.ui.startable
 
-import android.view.accessibility.Flags as AccessibilityFlags
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.systemui.CoreStartable
-import com.android.systemui.Flags as SystemUIFlags
 import com.android.systemui.accessibility.shortcutchooser.shared.model.AccessibilityTargetModel
 import com.android.systemui.accessibility.shortcutchooser.ui.composable.NavBarMoreOptionsDialogContent
 import com.android.systemui.accessibility.shortcutchooser.ui.composable.QuickAccessDialogContent
@@ -34,7 +32,7 @@ import com.android.systemui.accessibility.shortcutchooser.ui.viewmodel.ShortcutC
 import com.android.systemui.accessibility.shortcutchooser.ui.viewmodel.ShortcutChooserDialogViewModel.DialogType
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.statusbar.phone.ComponentSystemUIDialog
+import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.create
 import javax.inject.Inject
@@ -51,17 +49,10 @@ constructor(
 
     private val viewModel = viewModelFactory.create()
 
-    private var dialogInstance: ComponentSystemUIDialog? = null
-    private var warningDialogInstance: ComponentSystemUIDialog? = null
+    private var dialogInstance: SystemUIDialog? = null
+    private var warningDialogInstance: SystemUIDialog? = null
 
     override fun start() {
-        if (
-            !AccessibilityFlags.enableA11yTopRowShortcut() &&
-                !SystemUIFlags.launchAccessibilityQuickAccessDialogPermission()
-        ) {
-            return
-        }
-
         with(applicationScope) {
             launchTraced { observeDialogState() }
             launchTraced { observeWarningDialogState() }
@@ -107,7 +98,7 @@ constructor(
                         DialogType.TUTORIAL -> {
                             TopRowKeyTutorialDialogContent(
                                 onAddFeaturesClick = viewModel::showEditDialog,
-                                onCancelClick = viewModel::dismissDialog,
+                                onCancelClick = ::dismissDialog,
                             )
                         }
                         DialogType.EDIT_TARGETS -> {
@@ -147,14 +138,16 @@ constructor(
                                 targets = assignedTargets,
                                 showEditButton = isEditButtonVisible,
                                 onEditClick = viewModel::showEditDialog,
-                                onDoneClick = viewModel::dismissDialog,
+                                onDoneClick = ::dismissDialog,
                                 onTargetClick = { target ->
                                     viewModel.performAccessibilityShortcut(
                                         displayId,
                                         shortcutType,
                                         target.targetName,
                                     )
-                                    viewModel.dismissDialog()
+                                    if (!target.isToggleable) {
+                                        dismissDialog()
+                                    }
                                 },
                             )
                         }
@@ -165,7 +158,7 @@ constructor(
                                     }
                                     .collectAsStateWithLifecycle(emptyList())
                             QuickAccessDialogContent(
-                                onDoneClick = { viewModel.dismissDialog() },
+                                onDoneClick = ::dismissDialog,
                                 onTargetClick = { target ->
                                     if (!viewModel.showWarningDialogIfNeeded(target)) {
                                         viewModel.performAccessibilityShortcut(
@@ -173,7 +166,9 @@ constructor(
                                             shortcutType,
                                             target.targetName,
                                         )
-                                        viewModel.dismissDialog()
+                                        if (!target.isToggleable) {
+                                            dismissDialog()
+                                        }
                                     }
                                 },
                                 targets = allTargets,
@@ -185,10 +180,16 @@ constructor(
                                         viewModel.getAssignedAccessibilityTargets(shortcutType)
                                     }
                                     .collectAsStateWithLifecycle(emptyList())
-
+                            val isEditButtonVisible by
+                                viewModel.isEditButtonVisible.collectAsStateWithLifecycle(false)
+                            val selectedTarget by
+                                viewModel.accessibilityButtonTargetComponent
+                                    .collectAsStateWithLifecycle(null)
                             NavBarMoreOptionsDialogContent(
                                 targets = assignedTargets,
-                                selectedTarget = viewModel.accessibilityButtonTargetComponent,
+                                selectedTarget = selectedTarget,
+                                showEditButton = isEditButtonVisible,
+                                onEditClick = viewModel::showEditDialog,
                                 onTargetSelected = { target ->
                                     with(applicationScope) {
                                         launchTraced {
@@ -196,16 +197,32 @@ constructor(
                                         }
                                     }
                                 },
-                                onDoneClick = { viewModel.dismissDialog() },
+                                onDoneClick = {
+                                    val component = selectedTarget
+                                    if (
+                                        android.view.accessibility.Flags
+                                            .a11yButtonUsabilityImprovements() && component != null
+                                    )
+                                        viewModel.performAccessibilityShortcut(
+                                            displayId,
+                                            shortcutType,
+                                            component,
+                                        )
+                                    dismissDialog()
+                                },
                             )
                         }
                         else -> {}
                     }
                 }
                 .apply {
-                    setOnDismissListener { viewModel.dismissDialog() }
+                    setOnDismissListener { dismissDialog() }
                     show()
                 }
+    }
+
+    private fun dismissDialog() {
+        with(applicationScope) { launchTraced { viewModel.dismissDialog() } }
     }
 
     private fun showWarningDialog(target: AccessibilityTargetModel) {

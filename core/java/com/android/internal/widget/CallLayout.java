@@ -32,7 +32,6 @@ import android.os.Bundle;
 import android.util.AttributeSet;
 import android.view.RemotableViewMethod;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.RemoteViews;
 
 import com.android.internal.R;
@@ -40,8 +39,8 @@ import com.android.internal.R;
 /**
  * A custom-built layout for the Notification.CallStyle.
  */
-@RemoteViews.RemoteView
-public class CallLayout extends FrameLayout {
+@RemoteViews.NotificationOnlyRemoteView
+public class CallLayout extends NotificationFrameLayout {
     private final PeopleHelper mPeopleHelper = new PeopleHelper();
 
     /**

@@ -21,6 +21,7 @@ import static android.content.PermissionChecker.PERMISSION_GRANTED;
 import android.Manifest;
 import android.accounts.Account;
 import android.accounts.AccountManagerInternal;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -67,7 +68,6 @@ import android.os.ResultReceiver;
 import android.os.ShellCallback;
 import android.os.UserHandle;
 import android.text.TextUtils;
-import android.text.format.DateUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
@@ -78,7 +78,6 @@ import android.util.SparseIntArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.BinderDeathDispatcher;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
@@ -97,23 +96,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * @hide
- */
+@Hide
 public final class ContentService extends IContentService.Stub {
     static final String TAG = "ContentService";
     static final boolean DEBUG = false;
 
     /** Do a WTF if a single observer is registered more than this times. */
     private static final int TOO_MANY_OBSERVERS_THRESHOLD = 1000;
-
-    /**
-     * Delay to apply to content change notifications dispatched to apps running
-     * in the background. This is used to help prevent stampeding when the user
-     * is performing CPU/RAM intensive foreground tasks, such as when capturing
-     * burst photos.
-     */
-    private static final long BACKGROUND_OBSERVER_DELAY = 10 * DateUtils.SECOND_IN_MILLIS;
 
     /**
      * Enables checking for account access for the calling uid on all sync-related APIs.
@@ -222,6 +211,13 @@ public final class ContentService extends IContentService.Stub {
                 mSyncManager = new SyncManager(mContext, mFactoryTest);
             }
             return mSyncManager;
+        }
+    }
+
+    @VisibleForTesting
+    void setSyncManager(SyncManager syncManager) {
+        synchronized (mSyncManagerLock) {
+            mSyncManager = syncManager;
         }
     }
 
@@ -358,7 +354,8 @@ public final class ContentService extends IContentService.Stub {
      * Register a content observer tied to a specific user's view of the provider.
      * @param userHandle the user whose view of the provider is to be observed.  May be
      *     the calling user without requiring any permission, otherwise the caller needs to
-     *     hold the INTERACT_ACROSS_USERS_FULL permission or hold a read uri grant to the uri.
+     *     hold INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission
+     *     or hold a read uri grant to the uri.
      *     Pseudousers USER_ALL and USER_CURRENT are properly handled; all other pseudousers
      *     are forbidden.
      */
@@ -421,7 +418,8 @@ public final class ContentService extends IContentService.Stub {
      * Notify observers of a particular user's view of the provider.
      * @param userHandle the user whose view of the provider is to be notified.  May be
      *     the calling user without requiring any permission, otherwise the caller needs to
-     *     hold the INTERACT_ACROSS_USERS_FULL permission or hold a write uri grant to the uri.
+     *     hold INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission
+     *     or hold a write uri grant to the uri.
      *     Pseudousers USER_ALL and USER_CURRENT are properly interpreted; no other pseudousers are
      *     allowed.
      */
@@ -440,7 +438,7 @@ public final class ContentService extends IContentService.Stub {
         final int callingUserId = UserHandle.getCallingUserId();
 
         // Set of notification events that we need to dispatch
-        final ObserverCollector collector = new ObserverCollector();
+        final ContentObserverCollector collector = new ContentObserverCollector();
 
         // Set of content provider authorities that we've validated the caller
         // has access to, mapped to the package name hosting that provider
@@ -483,6 +481,13 @@ public final class ContentService extends IContentService.Stub {
             }
         }
 
+        if (com.android.server.signalcollector.flags.Flags.contentObserverSignalCollector()) {
+            // Log notifyChange call with the number of observers at the time of the call.
+            final int observerCount = collector.getObserverCount();
+            FrameworkStatsLog.write(FrameworkStatsLog.NOTIFY_CHANGE_CALL_REPORTED,
+                    callingUid, uris.length, observerCount);
+        }
+
         final long token = clearCallingIdentity();
         try {
             // Actually dispatch all the notifications we collected
@@ -522,90 +527,6 @@ public final class ContentService extends IContentService.Stub {
                     uri, pid, uid, modeFlags, userHandle, null);
         } catch (RemoteException e) {
             return PackageManager.PERMISSION_DENIED;
-        }
-    }
-
-    /**
-     * Collection of detected change notifications that should be delivered.
-     * <p>
-     * To help reduce Binder transaction overhead, this class clusters together
-     * multiple {@link Uri} where all other arguments are identical.
-     */
-    @VisibleForTesting
-    public static class ObserverCollector {
-        private final ArrayMap<Key, List<Uri>> collected = new ArrayMap<>();
-
-        private static class Key {
-            final IContentObserver observer;
-            final int uid;
-            final boolean selfChange;
-            final int flags;
-            final int userId;
-
-            Key(IContentObserver observer, int uid, boolean selfChange, int flags, int userId) {
-                this.observer = observer;
-                this.uid = uid;
-                this.selfChange = selfChange;
-                this.flags = flags;
-                this.userId = userId;
-            }
-
-            @Override
-            public boolean equals(Object o) {
-                if (!(o instanceof Key)) {
-                    return false;
-                }
-                final Key other = (Key) o;
-                return Objects.equals(observer, other.observer)
-                        && (uid == other.uid)
-                        && (selfChange == other.selfChange)
-                        && (flags == other.flags)
-                        && (userId == other.userId);
-            }
-
-            @Override
-            public int hashCode() {
-                return Objects.hash(observer, uid, selfChange, flags, userId);
-            }
-        }
-
-        public void collect(IContentObserver observer, int uid, boolean selfChange, Uri uri,
-                int flags, int userId) {
-            final Key key = new Key(observer, uid, selfChange, flags, userId);
-            List<Uri> value = collected.get(key);
-            if (value == null) {
-                value = new ArrayList<>();
-                collected.put(key, value);
-            }
-            value.add(uri);
-        }
-
-        public void dispatch() {
-            for (int i = 0; i < collected.size(); i++) {
-                final Key key = collected.keyAt(i);
-                final List<Uri> value = collected.valueAt(i);
-
-                final Runnable task = () -> {
-                    try {
-                        key.observer.onChangeEtc(key.selfChange,
-                                value.toArray(new Uri[value.size()]), key.flags, key.userId);
-                    } catch (RemoteException ignored) {
-                    }
-                };
-
-                // Immediately dispatch notifications to foreground apps that
-                // are important to the user; all other background observers are
-                // delayed to avoid stampeding
-                final boolean noDelay = (key.flags & ContentResolver.NOTIFY_NO_DELAY) != 0;
-                @ProcessState final int procState = LocalServices.getService(
-                                ActivityManagerInternal.class)
-                        .getUidProcessState(key.uid);
-                if (procState <= ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND || noDelay) {
-                    task.run();
-                } else {
-                    BackgroundThread.getHandler().postDelayed(task, BACKGROUND_OBSERVER_DELAY);
-                }
-            }
         }
     }
 
@@ -665,8 +586,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     public void syncAsUser(SyncRequest request, int userId, String callingPackage) {
@@ -732,8 +653,8 @@ public final class ContentService extends IContentService.Stub {
      * Clear all scheduled sync operations that match the uri and cancel the active sync
      * if they match the authority and account, if they are present.
      *
-     * <p> If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * <p> If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      *
      * @param account filter the pending and active syncs to cancel using this account, or null.
      * @param authority filter the pending and active syncs to cancel using this authority, or
@@ -812,8 +733,8 @@ public final class ContentService extends IContentService.Stub {
     /**
      * Get information about the SyncAdapters that are known to the system for a particular user.
      *
-     * <p> If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * <p> If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      *
      * @return an array of SyncAdapters that have registered with the system
      */
@@ -873,8 +794,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     public boolean getSyncAutomaticallyAsUser(Account account, String providerName, int userId) {
@@ -1044,8 +965,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     public int getIsSyncableAsUser(Account account, String providerName, int userId) {
@@ -1076,9 +997,7 @@ public final class ContentService extends IContentService.Stub {
         setIsSyncableAsUser(account, providerName, syncable, UserHandle.getCallingUserId());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void setIsSyncableAsUser(Account account, String providerName, int syncable,
             int userId) {
@@ -1115,8 +1034,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     public boolean getMasterSyncAutomaticallyAsUser(int userId) {
@@ -1186,8 +1105,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     public List<SyncInfo> getCurrentSyncsAsUser(int userId) {
@@ -1218,8 +1137,8 @@ public final class ContentService extends IContentService.Stub {
     }
 
     /**
-     * If the user id supplied is different to the calling user, the caller must hold the
-     * INTERACT_ACROSS_USERS_FULL permission.
+     * If the user id supplied is different to the calling user, the caller must hold
+     * INTERACT_ACROSS_USERS_FULL or INTERACT_ACROSS_USERS_SINGLETON permission.
      */
     @Override
     @Nullable
@@ -1411,8 +1330,22 @@ public final class ContentService extends IContentService.Stub {
         }
 
         if (userId == UserHandle.USER_ALL) {
-            mContext.enforceCallingOrSelfPermission(
-                    Manifest.permission.INTERACT_ACROSS_USERS_FULL, "No access to " + uri);
+            if (android.multiuser.Flags.singletonProcessPermissionFeature()) {
+                if (mContext.checkCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_FULL)
+                        != PackageManager.PERMISSION_GRANTED
+                        && mContext.checkCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    throw new SecurityException("No access to " + uri + ": neither user " + uid
+                            + " nor current process has "
+                            + Manifest.permission.INTERACT_ACROSS_USERS_FULL
+                            + " or " + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+                }
+            } else {
+                mContext.enforceCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_FULL, "No access to " + uri);
+            }
         } else if (userId < 0) {
             throw new IllegalArgumentException("Invalid user: " + userId);
         } else if (userId != UserHandle.getCallingUserId()) {
@@ -1423,16 +1356,31 @@ public final class ContentService extends IContentService.Stub {
                         Manifest.permission.INTERACT_ACROSS_USERS_FULL)
                                 == PackageManager.PERMISSION_GRANTED) {
                     allow = true;
+                } else if (android.multiuser.Flags.singletonProcessPermissionFeature()
+                        && mContext.checkCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON)
+                                == PackageManager.PERMISSION_GRANTED) {
+                    allow = true;
                 } else if (allowNonFull && mContext.checkCallingOrSelfPermission(
                         Manifest.permission.INTERACT_ACROSS_USERS)
                                 == PackageManager.PERMISSION_GRANTED) {
                     allow = true;
                 }
                 if (!allow) {
-                    final String permissions = allowNonFull
-                            ? (Manifest.permission.INTERACT_ACROSS_USERS_FULL + " or " +
-                                    Manifest.permission.INTERACT_ACROSS_USERS)
-                            : Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+                    final String permissions;
+                    if (android.multiuser.Flags.singletonProcessPermissionFeature()) {
+                        permissions = allowNonFull
+                                ? (Manifest.permission.INTERACT_ACROSS_USERS_FULL + ", "
+                                        + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON
+                                        + ", or " + Manifest.permission.INTERACT_ACROSS_USERS)
+                                : (Manifest.permission.INTERACT_ACROSS_USERS_FULL + " or "
+                                        + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+                    } else {
+                        permissions = allowNonFull
+                                ? (Manifest.permission.INTERACT_ACROSS_USERS_FULL + " or "
+                                        + Manifest.permission.INTERACT_ACROSS_USERS)
+                                : Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+                    }
                     throw new SecurityException("No access to " + uri + ": neither user " + uid
                             + " nor current process has " + permissions);
                 }
@@ -1444,7 +1392,7 @@ public final class ContentService extends IContentService.Stub {
 
     /**
      * Checks if the request is from the system or an app that has INTERACT_ACROSS_USERS_FULL
-     * permission, if the userHandle is not for the caller.
+     * or INTERACT_ACROSS_USERS_SINGLETON permission, if the userHandle is not for the caller.
      *
      * @param userHandle the user handle of the user we want to act on behalf of.
      * @param message the message to log on security exception.
@@ -1452,8 +1400,21 @@ public final class ContentService extends IContentService.Stub {
     private void enforceCrossUserPermission(int userHandle, String message) {
         final int callingUser = UserHandle.getCallingUserId();
         if (callingUser != userHandle) {
-            mContext.enforceCallingOrSelfPermission(
-                    Manifest.permission.INTERACT_ACROSS_USERS_FULL, message);
+            if (android.multiuser.Flags.singletonProcessPermissionFeature()) {
+                if (mContext.checkCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_FULL)
+                        != PackageManager.PERMISSION_GRANTED
+                        && mContext.checkCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    throw new SecurityException("Permission Denial: " + message + " requires "
+                            + Manifest.permission.INTERACT_ACROSS_USERS_FULL + " or "
+                            + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+                }
+            } else {
+                mContext.enforceCallingOrSelfPermission(
+                        Manifest.permission.INTERACT_ACROSS_USERS_FULL, message);
+            }
         }
     }
 
@@ -1664,7 +1625,7 @@ public final class ContentService extends IContentService.Stub {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final class ObserverNode {
         private class ObserverEntry implements IBinder.DeathRecipient {
@@ -1848,7 +1809,8 @@ public final class ContentService extends IContentService.Stub {
                     mObservers.remove(i);
                     // We no longer need to listen for death notifications. Remove it.
                     sObserverDeathDispatcher.unlinkToDeath(observer, entry);
-                    break;
+                    i--;
+                    size--;
                 }
             }
 
@@ -1859,8 +1821,8 @@ public final class ContentService extends IContentService.Stub {
         }
 
         private void collectMyObserversLocked(Uri uri, boolean leaf, IContentObserver observer,
-                                              boolean observerWantsSelfNotifications, int flags,
-                                              int targetUserHandle, ObserverCollector collector) {
+                boolean observerWantsSelfNotifications, int flags,
+                int targetUserHandle, ContentObserverCollector collector) {
             int N = mObservers.size();
             IBinder observerBinder = observer == null ? null : observer.asBinder();
             for (int i = 0; i < N; i++) {
@@ -1909,7 +1871,7 @@ public final class ContentService extends IContentService.Stub {
         @VisibleForTesting
         public void collectObserversLocked(Uri uri, int index,
                 IContentObserver observer, boolean observerWantsSelfNotifications, int flags,
-                int targetUserHandle, ObserverCollector collector) {
+                int targetUserHandle, ContentObserverCollector collector) {
             collectObserversLocked(uri, countUriSegments(uri), index, observer,
                     observerWantsSelfNotifications, flags, targetUserHandle, collector);
         }
@@ -1919,7 +1881,7 @@ public final class ContentService extends IContentService.Stub {
          */
         public void collectObserversLocked(Uri uri, int segmentCount, int index,
                 IContentObserver observer, boolean observerWantsSelfNotifications, int flags,
-                int targetUserHandle, ObserverCollector collector) {
+                int targetUserHandle, ContentObserverCollector collector) {
             String segment = null;
             if (index >= segmentCount) {
                 // This is the leaf node, notify all observers

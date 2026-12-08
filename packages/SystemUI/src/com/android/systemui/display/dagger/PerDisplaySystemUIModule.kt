@@ -26,15 +26,15 @@ import com.android.systemui.SysUICutoutProviderImpl
 import com.android.systemui.coroutines.newTracingContext
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayId
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.decor.dagger.PerDisplaySystemDecorationsModule
+import com.android.systemui.display.DisplayLifecycleListener
 import com.android.systemui.display.data.repository.DisplayStateRepository
 import com.android.systemui.display.data.repository.DisplayStateRepositoryImpl
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.display.domain.interactor.DisplayStateInteractorImpl
 import com.android.systemui.display.shared.DisplayNotFoundException
 import com.android.systemui.plugins.DarkIconDispatcher
+import com.android.systemui.scene.PerDisplaySceneContainerFrameworkModule
 import com.android.systemui.statusbar.dagger.PerDisplayStatusBarModule
 import com.android.systemui.statusbar.phone.DarkIconDispatcherImpl
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher
@@ -52,16 +52,16 @@ import kotlinx.coroutines.CoroutineScope
 @Module(
     includes =
         [
-            PerDisplayStatusBarModule::class,
             PerDisplayConfigurationModule::class,
+            PerDisplaySceneContainerFrameworkModule::class,
+            PerDisplayStatusBarModule::class,
+            PerDisplaySystemDecorationsModule::class,
             PerDisplayWallpaperModule::class,
         ]
 )
 interface PerDisplaySystemUIModule {
 
-    @Multibinds
-    @DisplayAware
-    fun lifecycleListeners(): Set<SystemUIDisplaySubcomponent.LifecycleListener>
+    @Multibinds @DisplayAware fun lifecycleListeners(): Set<DisplayLifecycleListener>
 
     @Binds
     @PerDisplaySingleton
@@ -85,7 +85,7 @@ interface PerDisplaySystemUIModule {
     @IntoSet
     fun bindDarkIconDispatcherLifecycleListener(
         impl: DarkIconDispatcherImpl
-    ): SystemUIDisplaySubcomponent.LifecycleListener
+    ): DisplayLifecycleListener
 
     @Binds
     @DisplayAware

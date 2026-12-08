@@ -25,8 +25,12 @@ import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.view.View;
 
+import androidx.annotation.Nullable;
+
 import com.android.app.animation.Interpolators;
 import com.android.internal.dynamicanimation.animation.DynamicAnimation;
+import com.android.systemui.animation.Expandable;
+import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.PhysicsPropertyAnimator;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
@@ -91,9 +95,12 @@ public class ExpandableViewState extends ViewState {
     public static final int VISIBLE_LOCATIONS = ExpandableViewState.LOCATION_FIRST_HUN
             | ExpandableViewState.LOCATION_MAIN_AREA;
 
+    @Nullable
+    private final Expandable mExpandable =
+            StatusBarHeadline.isEnabled() ? Expandable.empty() : null;
+
     public int height;
     public boolean hideSensitive;
-    public boolean belowSpeedBump;
     public boolean inShelf;
 
     /**
@@ -132,7 +139,6 @@ public class ExpandableViewState extends ViewState {
             ExpandableViewState svs = (ExpandableViewState) viewState;
             height = svs.height;
             hideSensitive = svs.hideSensitive;
-            belowSpeedBump = svs.belowSpeedBump;
             clipTopAmount = svs.clipTopAmount;
             notGoneIndex = svs.notGoneIndex;
             location = svs.location;
@@ -178,6 +184,11 @@ public class ExpandableViewState extends ViewState {
                 expandableView.markHeadsUpSeen();
             }
         }
+    }
+
+    @Nullable
+    public Expandable getExpandable() {
+        return mExpandable;
     }
 
     private float calculateMaxOvershoot(ExpandableView expandableView) {
@@ -263,6 +274,16 @@ public class ExpandableViewState extends ViewState {
         if (headsUpIsVisible) {
             expandableView.markHeadsUpSeen();
         }
+    }
+
+    @Override
+    protected boolean shouldHideForAnimation(View view) {
+        Expandable expandable =
+                view instanceof ExpandableView expandableView
+                        ? expandableView.getViewState().getExpandable()
+                        : getExpandable();
+        return StatusBarHeadline.isEnabled() && expandable != null
+                && !expandable.shouldBeVisible(/* default */ true);
     }
 
     private void startHeightAnimationInterpolator(final ExpandableView child,

@@ -20,12 +20,14 @@ import android.graphics.RectF
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.view.Display
+import android.view.inputmethod.InputMethodManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.inputmethod.data.model.InputMethodModel
 import com.android.systemui.inputmethod.data.repository.fakeInputMethodRepository
 import com.android.systemui.kosmos.Kosmos
@@ -42,8 +44,8 @@ import com.android.systemui.statusbar.policy.data.repository.fakeUserSetupReposi
 import com.android.systemui.statusbar.quickactions.av.ui.viewmodel.avControlsPopupViewModelFactory
 import com.android.systemui.statusbar.quickactions.domain.interactor.quickActionsInteractor
 import com.android.systemui.statusbar.quickactions.media.ui.viewmodel.mediaControlPopupViewModelFactory
-import com.android.systemui.statusbar.quickactions.screenrecord.ui.viewmodel.largeScreenStopRecordingPopupViewModel2Factory
-import com.android.systemui.statusbar.quickactions.shared.model.ChipContent
+import com.android.systemui.statusbar.quickactions.screenrecord.ui.viewmodel.largeScreenStopRecordingPopupViewModelFactory
+import com.android.systemui.statusbar.quickactions.shared.model.LaunchChipContent
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionPanelModel
@@ -61,6 +63,7 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
 @RunWith(AndroidJUnit4::class)
+@EnableSceneContainer
 class ImeIndicatorChipViewModelTest : SysuiTestCase() {
 
     private val kosmos = testKosmosNew()
@@ -98,6 +101,50 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP)
+    fun chip_showInputMethodPickerOnSameDisplay_isSelected() =
+        kosmos.runTest {
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+            fakeInputMethodRepository.showInputMethodPicker(
+                showAuxiliarySubtypes = true,
+                InputMethodManager.IM_PICKER_ENTRY_POINT_STATUS_BAR_CHIP,
+                Display.DEFAULT_DISPLAY,
+            )
+
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+            assertThat(chip.isSelected).isTrue()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP)
+    fun chip_hideInputMethodPicker_isNotSelected() =
+        kosmos.runTest {
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+            fakeInputMethodRepository.hideInputMethodPicker(Display.DEFAULT_DISPLAY)
+
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+            assertThat(chip.isSelected).isFalse()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP)
+    fun chip_showInputMethodPickerOnDifferentDisplay_isNotSelected() =
+        kosmos.runTest {
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+
+            val anotherDisplayId = 2
+            assertThat(anotherDisplayId).isNotEqualTo(Display.DEFAULT_DISPLAY)
+            fakeInputMethodRepository.showInputMethodPicker(
+                showAuxiliarySubtypes = true,
+                InputMethodManager.IM_PICKER_ENTRY_POINT_STATUS_BAR_CHIP,
+                anotherDisplayId,
+            )
+
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+            assertThat(chip.isSelected).isFalse()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP)
     fun chip_selectedSubtypeWithIcon_showsIcon() =
         kosmos.runTest {
             val subtypeIcon =
@@ -117,7 +164,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
             fakeInputMethodRepository.setSelectedInputMethodSubtypeId(subtype.subtypeId)
 
             val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
-            val content = assertIs<ChipContent.IconOnly>(chip.chipContent)
+            val content = assertIs<LaunchChipContent.IconOnly>(chip.chipContent)
             val loadedIcon = assertIs<Icon.Loaded>(content.icon)
 
             assertThat(loadedIcon.resId).isEqualTo(subtypeIcon.resId)
@@ -146,7 +193,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
             fakeInputMethodRepository.setSelectedInputMethodSubtypeId(subtype.subtypeId)
 
             val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
-            val content = assertIs<ChipContent.Text>(chip.chipContent)
+            val content = assertIs<LaunchChipContent.TextAsIcon>(chip.chipContent)
 
             assertThat(content.text).isEqualTo("EN")
         }
@@ -167,7 +214,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
             fakeInputMethodRepository.setSelectedInputMethodSubtypeId(subtype.subtypeId)
 
             val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
-            val content = assertIs<ChipContent.IconOnly>(chip.chipContent)
+            val content = assertIs<LaunchChipContent.IconOnly>(chip.chipContent)
 
             assertThat(content.icon)
                 .isEqualTo(
@@ -187,7 +234,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
             fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
 
             val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
-            val content = assertIs<ChipContent.IconOnly>(chip.chipContent)
+            val content = assertIs<LaunchChipContent.IconOnly>(chip.chipContent)
 
             assertThat(content.icon)
                 .isEqualTo(
@@ -213,11 +260,65 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
 
             assertThat(fakeInputMethodRepository.inputMethodPickerShownDisplayId)
                 .isEqualTo(Display.DEFAULT_DISPLAY)
+            assertThat(fakeInputMethodRepository.inputMethodPickerAuxShown).isFalse()
 
             chip.onClick(context)
             testScope.runCurrent()
 
             assertThat(fakeInputMethodRepository.inputMethodPickerShownDisplayId).isNull()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP, Flags.FLAG_DUAL_SHADE)
+    fun chip_onClick_hidesNotificationsPopup() =
+        kosmos.runTest {
+            enableDualShade()
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+
+            sceneInteractor.showOverlay(Overlays.NotificationsShade, LOGGING_REASON)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.NotificationsShade)
+
+            chip.onClick(context)
+            testScope.runCurrent()
+
+            assertThat(sceneInteractor.currentOverlaysAsState)
+                .doesNotContain(Overlays.NotificationsShade)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP, Flags.FLAG_DUAL_SHADE)
+    fun chip_onClick_hidesQuickSettingsPopup() =
+        kosmos.runTest {
+            enableDualShade()
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+
+            sceneInteractor.showOverlay(Overlays.QuickSettingsShade, LOGGING_REASON)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickSettingsShade)
+
+            chip.onClick(context)
+            testScope.runCurrent()
+
+            assertThat(sceneInteractor.currentOverlaysAsState)
+                .doesNotContain(Overlays.QuickSettingsShade)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP, Flags.FLAG_DUAL_SHADE)
+    fun chip_onClick_hidesOtherQuickActionsPopups() =
+        kosmos.runTest {
+            enableDualShade()
+            fakeInputMethodRepository.selectedInputMethodSubtypes = INPUT_METHOD_SUBTYPES
+            val chip = assertIs<QuickActionChipModel.LaunchChip>(underTest.chip)
+
+            sceneInteractor.showOverlay(Overlays.QuickAction, LOGGING_REASON)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
+
+            chip.onClick(context)
+            testScope.runCurrent()
+
+            assertThat(sceneInteractor.currentOverlaysAsState).doesNotContain(Overlays.QuickAction)
         }
 
     @Test
@@ -270,13 +371,6 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
             testScope.runCurrent()
 
             assertThat(fakeInputMethodRepository.inputMethodPickerShownDisplayId).isNull()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_IME_CHIP)
-    fun chip_onAssistantChipShown_hidesInputMethodPicker() =
-        kosmos.runTest {
-            // TODO: b/478352392 - Add test coverage.
         }
 
     @Test
@@ -396,7 +490,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
                 QuickActionPanelModel(
                     QuickActionChipId.ScreenRecording,
                     ANCHOR_BOUNDS,
-                    largeScreenStopRecordingPopupViewModel2Factory,
+                    largeScreenStopRecordingPopupViewModelFactory,
                 )
             )
             testScope.runCurrent()
@@ -411,7 +505,7 @@ class ImeIndicatorChipViewModelTest : SysuiTestCase() {
                 QuickActionPanelModel(
                     QuickActionChipId.ScreenRecording,
                     ANCHOR_BOUNDS,
-                    largeScreenStopRecordingPopupViewModel2Factory,
+                    largeScreenStopRecordingPopupViewModelFactory,
                 )
             )
             testScope.runCurrent()

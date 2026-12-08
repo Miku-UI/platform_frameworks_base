@@ -22,9 +22,7 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
-import static android.permission.flags.Flags.FLAG_SENSITIVE_CONTENT_IMPROVEMENTS;
-import static android.permission.flags.Flags.FLAG_SENSITIVE_CONTENT_RECENTS_SCREENSHOT_BUGFIX;
-import static android.permission.flags.Flags.FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION;
+import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.FLAG_OWN_FOCUS;
 import static android.view.Display.INVALID_DISPLAY;
@@ -44,6 +42,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
 import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD_DIALOG;
+import static android.view.WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL;
 import static android.view.WindowManager.LayoutParams.TYPE_NOTIFICATION_SHADE;
 import static android.view.WindowManager.LayoutParams.TYPE_SCREENSHOT;
 import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
@@ -56,8 +55,10 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.never;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
+import static com.android.hardware.input.Flags.FLAG_ENABLE_HID_API_INPUT_REPORTS;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND_FLOATING;
+import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_OVERRIDE_UNSET;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_SOLID_COLOR;
 import static com.android.server.wm.AppCompatConfiguration.LETTERBOX_BACKGROUND_WALLPAPER;
 
@@ -75,12 +76,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.description;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -89,10 +90,15 @@ import static org.mockito.Mockito.when;
 import android.app.ActivityManager;
 import android.app.ActivityThread;
 import android.app.IApplicationThread;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdictAllow;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdictBlock;
+import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
+import android.hardware.input.InputSettings;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.InputConfig;
@@ -110,9 +116,11 @@ import android.provider.Settings;
 import android.util.ArraySet;
 import android.util.AtomicFile;
 import android.util.MergedConfiguration;
+import android.view.AddWindowResult;
 import android.view.ContentRecordingSession;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.IFocusListener;
 import android.view.IWindow;
 import android.view.InputChannel;
 import android.view.InputDevice;
@@ -133,6 +141,7 @@ import android.window.ConfigurationChangeSetting;
 import android.window.IDisplayEngagementModeCallback;
 import android.window.InputTransferToken;
 import android.window.ScreenCaptureInternal;
+import android.window.TaskSnapshot;
 import android.window.WindowContainerToken;
 
 import androidx.test.filters.SmallTest;
@@ -143,6 +152,7 @@ import com.android.internal.os.ApplicationSharedMemory;
 import com.android.internal.os.IResultReceiver;
 import com.android.server.LocalServices;
 import com.android.server.StorageManagerInternal;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.wm.SensitiveContentPackages.PackageInfo;
 import com.android.server.wm.WindowManagerService.WindowContainerInfo;
 import com.android.window.flags.Flags;
@@ -183,11 +193,14 @@ public class WindowManagerServiceTests extends WindowTestsBase {
             .getApplicationThread();
 
     private ApplicationSharedMemory mSavedSharedMemory;
+    private DataLeakPreventionManagerInternal mDlpManagerInternal;
 
     @Override
     protected void onBeforeSystemServicesCreated() {
         mSavedSharedMemory = ApplicationSharedMemory.sInstance;
         ApplicationSharedMemory.sInstance = ApplicationSharedMemory.create();
+        mDlpManagerInternal = mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, mDlpManagerInternal);
     }
 
     @Rule
@@ -214,6 +227,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         ApplicationSharedMemory.sInstance = mSavedSharedMemory;
         mWm.mSensitiveContentPackages.clearBlockedApps();
         Settings.System.clearProviderForTest();
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
     }
 
     @Test
@@ -288,19 +302,80 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    public void testTaskFocusChange_rootTaskHomeTypeWithSameTaskDisplayArea_focusDoesNotChange()
+    @EnableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testTaskFocusChange_rootTaskHomeTypeWithSameTaskDisplayArea_focusChangesToHome()
             throws RemoteException {
-        DisplayContent display = createNewDisplay();
+        // Tapped home task
+        Task tappedTask = mDisplayContent.getDefaultTaskDisplayArea().getOrCreateRootHomeTask();
+        ActivityRecord homeActivity = createActivityRecord(tappedTask);
         // Current focused window
         Task focusedRootTask = createTask(
-                display, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+                mDisplayContent, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
         Task focusedTask = createTaskInRootTask(focusedRootTask, 0 /* userId */);
-        WindowState focusedWindow = createAppWindow(focusedTask, TYPE_APPLICATION, "App Window");
-        mDisplayContent.mCurrentFocus = focusedWindow;
+        mDisplayContent.mCurrentFocus = createAppWindow(focusedTask, TYPE_APPLICATION,
+                "App Window");
+        spyOn(mWm.mAtmService);
+
+        mWm.handleTaskFocusChange(tappedTask, homeActivity);
+
+        verify(mWm.mAtmService, never()).setFocusedTask(anyInt(), any());
+        assertEquals(homeActivity, mDisplayContent.mFocusedApp);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testTaskFocusChange_rootTaskHomeTypeWithSameTaskDisplayArea_focusDoesNotChange()
+            throws RemoteException {
         // Tapped home task
-        Task tappedRootTask = createTask(
-                display, WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_HOME);
-        Task tappedTask = createTaskInRootTask(tappedRootTask, 0 /* userId */);
+        Task tappedTask = mDisplayContent.getDefaultTaskDisplayArea().getOrCreateRootHomeTask();
+        // Current focused window
+        Task focusedRootTask = createTask(
+                mDisplayContent, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        Task focusedTask = createTaskInRootTask(focusedRootTask, 0 /* userId */);
+        mDisplayContent.mCurrentFocus = createAppWindow(focusedTask, TYPE_APPLICATION,
+                "App Window");
+        spyOn(mWm.mAtmService);
+
+        mWm.handleTaskFocusChange(tappedTask, null /* window */);
+
+        verify(mWm.mAtmService, never()).setFocusedTask(tappedTask.mTaskId, null);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testTaskFocusChange_rootTaskHomeTypeWithSameTDA_curFocusNull_focusChangesToHome()
+            throws RemoteException {
+        // Tapped home task
+        Task tappedTask = mDisplayContent.getDefaultTaskDisplayArea().getOrCreateRootHomeTask();
+        ActivityRecord homeActivity = createActivityRecord(tappedTask);
+        // Current focused app but no current focus window
+        Task focusedRootTask = createTask(
+                mDisplayContent, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        Task focusedTask = createTaskInRootTask(focusedRootTask, 0 /* userId */);
+        ActivityRecord focusedApp = createActivityRecord(focusedTask);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = focusedApp;
+        spyOn(mWm.mAtmService);
+
+        mWm.handleTaskFocusChange(tappedTask, homeActivity);
+
+        verify(mWm.mAtmService, never()).setFocusedTask(anyInt(), any());
+        assertEquals(homeActivity, mDisplayContent.mFocusedApp);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testTaskFocusChange_rootTaskHomeTypeWithSameTDA_curFocusNull_focusDoesNotChange()
+            throws RemoteException {
+        // Tapped home task
+        Task tappedTask = mDisplayContent.getDefaultTaskDisplayArea().getOrCreateRootHomeTask();
+        // Current focused app but no current focus window
+        Task focusedRootTask = createTask(
+                mDisplayContent, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        Task focusedTask = createTaskInRootTask(focusedRootTask, 0 /* userId */);
+        ActivityRecord focusedApp = createActivityRecord(focusedTask);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = focusedApp;
         spyOn(mWm.mAtmService);
 
         mWm.handleTaskFocusChange(tappedTask, null /* window */);
@@ -322,8 +397,44 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         mDisplayContent.mCurrentFocus = focusedWindow;
         // Tapped home task on another task display area
         Task tappedRootTask = createTask(secondTda, WINDOWING_MODE_FULLSCREEN,
-                ACTIVITY_TYPE_STANDARD);
+                ACTIVITY_TYPE_HOME);
         Task tappedTask = createTaskInRootTask(tappedRootTask, 0 /* userId */);
+        spyOn(mWm.mAtmService);
+
+        mWm.handleTaskFocusChange(tappedTask, null /* window */);
+
+        verify(mWm.mAtmService).setFocusedTask(tappedTask.mTaskId, null);
+    }
+
+    @Test
+    public void testTaskFocusChange_rootTaskHomeTypeWithDiffTDA_curFocusNull_focusChanges() {
+        final TaskDisplayArea secondTda = createTaskDisplayArea(
+                mDisplayContent, mWm, "Tapped TDA", FEATURE_VENDOR_FIRST);
+        // Current focused app but no current focus window
+        Task focusedRootTask = createTask(
+                mDisplayContent, WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD);
+        Task focusedTask = createTaskInRootTask(focusedRootTask, 0 /* userId */);
+        ActivityRecord focusedApp = createActivityRecord(focusedTask);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = focusedApp;
+        // Tapped home task on another task display area
+        Task tappedRootTask = createTask(secondTda, WINDOWING_MODE_FULLSCREEN,
+                ACTIVITY_TYPE_HOME);
+        Task tappedTask = createTaskInRootTask(tappedRootTask, 0 /* userId */);
+        spyOn(mWm.mAtmService);
+
+        mWm.handleTaskFocusChange(tappedTask, null /* window */);
+
+        verify(mWm.mAtmService).setFocusedTask(tappedTask.mTaskId, null);
+    }
+
+    @Test
+    public void testTaskFocusChange_rootTaskHomeType_curFocusAndAppNull_focusChanges() {
+        // Current focused app and window are null
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = null;
+        // Tapped home task
+        Task tappedTask = mDisplayContent.getDefaultTaskDisplayArea().getOrCreateRootHomeTask();
         spyOn(mWm.mAtmService);
 
         mWm.handleTaskFocusChange(tappedTask, null /* window */);
@@ -434,18 +545,16 @@ public class WindowManagerServiceTests extends WindowTestsBase {
 
         // If the previous relayout-to-invisible comes after the next visible request, it doesn't
         // need to destroy the surface.
-        if (com.android.window.flags.Flags.avoidIntermediateDestroyingState()) {
-            win.mActivityRecord.mAppStopped = false;
-            win.mViewVisibility = View.VISIBLE;
-            win.mHasSurface = true;
-            win.mWinAnimator.mSurfaceControl = mock(SurfaceControl.class);
-            requestTransition(win.mActivityRecord, WindowManager.TRANSIT_OPEN);
-            win.mActivityRecord.setVisibility(true);
-            mWm.relayoutWindow(win.mSession, win.mClient, win.mAttrs, w, h, View.GONE, 0, 0, 0,
-                    outRelayoutResult, outSurfaceControl);
-            assertFalse(win.mDestroying);
-            assertTrue(win.mHasSurface);
-        }
+        win.mActivityRecord.mAppStopped = false;
+        win.mViewVisibility = View.VISIBLE;
+        win.mHasSurface = true;
+        win.mWinAnimator.mSurfaceControl = mock(SurfaceControl.class);
+        requestTransition(win.mActivityRecord, WindowManager.TRANSIT_OPEN);
+        win.mActivityRecord.setVisibility(true);
+        mWm.relayoutWindow(win.mSession, win.mClient, win.mAttrs, w, h, View.GONE, 0, 0, 0,
+                outRelayoutResult, outSurfaceControl);
+        assertFalse(win.mDestroying);
+        assertTrue(win.mHasSurface);
 
         // Invisible requested activity should not get the last config even if its view is visible.
         win.mActivityRecord.setVisibleRequested(false);
@@ -634,11 +743,11 @@ public class WindowManagerServiceTests extends WindowTestsBase {
             int startPrivateFlags, int newFlags, int newPrivateFlags, int expectedChangedFlags,
             int expectedChangedPrivateFlags, int expectedFlagsValue,
             int expectedPrivateFlagsValue) {
-            testRelayoutFlagChanges(firstRelayout, startFlags, startPrivateFlags, newFlags,
-                    newPrivateFlags, expectedChangedFlags, expectedChangedPrivateFlags,
-                    expectedFlagsValue, expectedPrivateFlagsValue,
-                    true /* internalSystemWindowGranted */,
-                    true /* manageActivityTasksGranted */);
+        testRelayoutFlagChanges(firstRelayout, startFlags, startPrivateFlags, newFlags,
+                newPrivateFlags, expectedChangedFlags, expectedChangedPrivateFlags,
+                expectedFlagsValue, expectedPrivateFlagsValue,
+                true /* internalSystemWindowGranted */,
+                true /* manageActivityTasksGranted */);
     }
 
     // Helper method to test relayout of a window, either for the initial layout, or a subsequent
@@ -727,6 +836,36 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
+    public void testMoveDisplayToTopInternal_withActionChain() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        mWm.mRoot.positionChildAt(WindowContainer.POSITION_TOP, secondaryDisplay,
+                false /* includingParents */);
+        assertThat(mWm.mRoot.getTopChild()).isEqualTo(secondaryDisplay);
+
+        final ActionChain chain = mAtm.mChainTracker.startTransit("testChain");
+        try {
+            final boolean moved = mWm.moveDisplayToTopInternal(DEFAULT_DISPLAY, chain);
+            assertTrue(moved);
+            assertThat(mWm.mRoot.getTopChild()).isEqualTo(mDefaultDisplay);
+            assertNotNull(chain.getTransition());
+        } finally {
+            mAtm.mChainTracker.endPartial();
+        }
+    }
+
+    @Test
+    public void testMoveDisplayToTopInternal_withoutActionChain() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+        mWm.mRoot.positionChildAt(WindowContainer.POSITION_TOP, secondaryDisplay,
+                false /* includingParents */);
+        assertThat(mWm.mRoot.getTopChild()).isEqualTo(secondaryDisplay);
+
+        final boolean moved = mWm.moveDisplayToTopInternal(DEFAULT_DISPLAY);
+        assertTrue(moved);
+        assertThat(mWm.mRoot.getTopChild()).isEqualTo(mDefaultDisplay);
+    }
+
+    @Test
     public void testAttachWindowContextToWindowToken_InvalidToken_EarlyReturn() {
         spyOn(mWm.mWindowContextListenerController);
 
@@ -806,8 +945,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         accessibilityParams.token = accessibilityToken;
         final IWindow accessibilityWindow = new TestIWindow();
         mWm.addWindow(session, accessibilityWindow, accessibilityParams, View.VISIBLE,
-                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
+                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
 
         // Generate an activity launch transition
         final ActivityRecord activity = new ActivityBuilder(mAtm)
@@ -826,8 +964,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
                 new WindowManager.LayoutParams(TYPE_SCREENSHOT);
         final IWindow screenshotWindow = new TestIWindow();
         mWm.addWindow(session, screenshotWindow, screenshotParams, View.VISIBLE, DEFAULT_DISPLAY,
-                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
+                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
 
         final WindowState screenshotWindowState = mWm.windowForClient(session, screenshotWindow);
         assertTrue(player.mLastTransit.isInTransition(screenshotWindowState));
@@ -873,28 +1010,21 @@ public class WindowManagerServiceTests extends WindowTestsBase {
                 .hasListener(eq(windowContextToken));
         doReturn(TYPE_INPUT_METHOD).when(mWm.mWindowContextListenerController)
                 .getWindowType(eq(windowContextToken));
-        // Clean up with the allow_current_user_access_unassigned_displays_in_mumd flag.
-        if (Flags.currentUserAccessUnassignedDisplays()) {
-            doReturn(UserHandle.getUserId(session.mUid))
+        doReturn(UserHandle.getUserId(session.mUid))
                 .when(mWm.mUmInternal).getUserAssignedToDisplay(anyInt());
-        } else {
-            doReturn(true).when(mWm.mUmInternal).isUserVisible(anyInt(), anyInt());
-        }
 
         mWm.addWindow(session, new TestIWindow(), params, View.VISIBLE, DEFAULT_DISPLAY,
-                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
+                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
 
         verify(mWm.mWindowContextListenerController, never()).registerWindowContainerListener(any(),
                 any(), any(), anyInt(), anyBoolean(), any(), anyBoolean());
 
         // Even if the given display id is INVALID_DISPLAY, the specified params.token should be
         // able to map the corresponding display.
-        final int result = mWm.addWindow(
+        final AddWindowResult result = mWm.addWindow(
                 session, new TestIWindow(), params, View.VISIBLE, INVALID_DISPLAY,
-                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
-        assertThat(result).isAtLeast(WindowManagerGlobal.ADD_OKAY);
+                UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
+        assertThat(result.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
 
         assertTrue(parentWin.hasChild());
         assertTrue(parentWin.isAttached());
@@ -919,10 +1049,9 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final IWindow staleImeWindow = new TestIWindow();
         final Session session = createTestSession(mAtm, 1234 /* pid */, Process.SYSTEM_UID);
 
-        final int result = mWm.addWindow(session, staleImeWindow, params, View.VISIBLE,
-                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
-        assertThat(result).isAtLeast(WindowManagerGlobal.ADD_OKAY);
+        final AddWindowResult result = mWm.addWindow(session, staleImeWindow, params, View.VISIBLE,
+                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
+        assertThat(result.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
 
         final WindowState win = mWm.windowForClient(session, staleImeWindow);
         // The display's IME window should not be set to the stale window
@@ -942,14 +1071,33 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final IWindow activeImeWindow = new TestIWindow();
         final Session session = createTestSession(mAtm, 1234 /* pid */, Process.SYSTEM_UID);
 
-        final int result = mWm.addWindow(session, activeImeWindow, params, View.VISIBLE,
-                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible(), null,
-                new WindowRelayoutResult());
-        assertThat(result).isAtLeast(WindowManagerGlobal.ADD_OKAY);
+        final AddWindowResult result = mWm.addWindow(session, activeImeWindow, params, View.VISIBLE,
+                DEFAULT_DISPLAY, UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
+        assertThat(result.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
 
         final WindowState win = mWm.windowForClient(session, activeImeWindow);
         // The display's IME window should be set to the valid window
         assertThat(mDisplayContent.getImeWindow()).isEqualTo(win);
+    }
+
+    @EnableFlags(Flags.FLAG_ASYNC_RELAYOUT_ON_ACTIVITY_LAUNCH)
+    @Test
+    public void testAddActivityWindow_fillsResultConfiguration() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                TYPE_BASE_APPLICATION);
+        params.token = activity.token;
+        final AddWindowResult addResult = mWm.addWindow(getTestSession(), new TestIWindow(), params,
+                View.VISIBLE, DEFAULT_DISPLAY, UserHandle.USER_SYSTEM,
+                WindowInsets.Type.defaultVisible());
+        final WindowRelayoutResult result = addResult.relayoutResult;
+        final WindowState window = activity.findMainWindow();
+
+        assertNotNull(window);
+        assertTrue(window.isLastConfigReportedToClient());
+        assertEquals(window.getMergedOverrideConfiguration(),
+                result.mergedConfiguration.getOverrideConfiguration());
+        assertNotNull(result.activityWindowInfo);
     }
 
     @Test
@@ -1214,6 +1362,69 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void setContentRecordingSession_dlpBlocked_returnsFalse() {
+        WindowManagerInternal wmInternal = LocalServices.getService(WindowManagerInternal.class);
+
+        Task task = createTask(mDefaultDisplay);
+        WindowState appWindow = createAppWindow(task,
+                android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION, "appWindow");
+        makeWindowVisible(appWindow);
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(any())).thenReturn(true);
+        when(mDlpManagerInternal.checkScreenRecordingAction(any(), anyInt(), anyInt()))
+                .thenReturn(mock(DataLeakPreventionVerdictBlock.class));
+
+        ContentRecordingSession session =
+                ContentRecordingSession.createDisplaySession(mDefaultDisplay.getDisplayId());
+        session.setVirtualDisplayId(DEFAULT_DISPLAY);
+        session.setRecordingOwnerUid(12345);
+
+        boolean result = wmInternal.setContentRecordingSession(session);
+
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void setContentRecordingSession_dlpAllowed_returnsTrue() {
+        WindowManagerInternal wmInternal = LocalServices.getService(WindowManagerInternal.class);
+
+        Task task = createTask(mDefaultDisplay);
+        WindowState appWindow = createAppWindow(task,
+                android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION, "appWindow");
+        makeWindowVisible(appWindow);
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(any())).thenReturn(true);
+        when(mDlpManagerInternal.checkScreenRecordingAction(any(), anyInt(), anyInt()))
+                .thenReturn(mock(DataLeakPreventionVerdictAllow.class));
+
+        ContentRecordingSession session =
+                ContentRecordingSession.createDisplaySession(mDefaultDisplay.getDisplayId());
+        session.setVirtualDisplayId(DEFAULT_DISPLAY);
+        session.setRecordingOwnerUid(12345);
+
+        boolean result = wmInternal.setContentRecordingSession(session);
+
+        assertThat(result).isTrue();
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void setContentRecordingSession_missingRecordingOwnerUid_returnsFalse() {
+        WindowManagerInternal wmInternal = LocalServices.getService(WindowManagerInternal.class);
+
+        ContentRecordingSession session =
+                ContentRecordingSession.createDisplaySession(mDefaultDisplay.getDisplayId());
+        session.setVirtualDisplayId(DEFAULT_DISPLAY);
+        session.setRecordingOwnerUid(android.os.Process.INVALID_UID);
+
+        boolean result = wmInternal.setContentRecordingSession(session);
+
+        assertThat(result).isFalse();
+    }
+
+    @Test
     public void setContentRecordingSession_sessionContentTask_noMatchingTask_returnsFalse() {
         WindowManagerInternal wmInternal = LocalServices.getService(WindowManagerInternal.class);
         IBinder launchCookie = new Binder();
@@ -1254,7 +1465,6 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
     public void shouldBlockScreenCaptureForNotificationApps() {
         String testPackage = "test";
         int ownerId1 = 20;
@@ -1295,8 +1505,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            {FLAG_SENSITIVE_CONTENT_APP_PROTECTION, FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION})
+    @RequiresFlagsEnabled(FLAG_SENSITIVE_CONTENT_APP_PROTECTION)
     public void shouldBlockScreenCaptureForApps() {
         String testPackage = "test";
         int ownerId1 = 20;
@@ -1357,32 +1566,40 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            {FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION, FLAG_SENSITIVE_CONTENT_IMPROVEMENTS,
-                    FLAG_SENSITIVE_CONTENT_RECENTS_SCREENSHOT_BUGFIX})
     public void addBlockScreenCaptureForApps_appNotInForeground_invalidateSnapshot() {
         spyOn(mWm.mTaskSnapshotController);
 
-        // createAppWindow uses package name of "test" and uid of "0"
-        String testPackage = "test";
-        int ownerId1 = 0;
+        final String testPackage = "test";
+        final int testUid = UserHandle.getUid(200, Process.FIRST_APPLICATION_UID + 456);
+        final int testUserId = UserHandle.getUserId(testUid);
 
         final Task task = createTask(mDisplayContent);
-        final WindowState win = createAppWindow(task, ACTIVITY_TYPE_STANDARD, "appWindow");
+        task.mUserId = testUserId;
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(task)
+                .setOnTop(true)
+                .setComponent(new ComponentName(testPackage, "SnapshotActivity"))
+                .setUid(testUid)
+                .build();
+
+        final WindowState win = newWindowBuilder("appWindow", ACTIVITY_TYPE_STANDARD)
+                .setWindowToken(activity)
+                .build();
         mWm.mWindowMap.put(win.mClient.asBinder(), win);
-        final ActivityRecord activity = win.mActivityRecord;
+
         activity.setVisibleRequested(false);
         activity.setVisible(false);
         win.setHasSurface(false);
 
-        PackageInfo blockedPackage = new PackageInfo(testPackage, ownerId1);
+        PackageInfo blockedPackage = new PackageInfo(testPackage, testUid);
         ArraySet<PackageInfo> blockedPackages = new ArraySet();
         blockedPackages.add(blockedPackage);
 
         WindowManagerInternal wmInternal = LocalServices.getService(WindowManagerInternal.class);
         wmInternal.addBlockScreenCaptureForApps(blockedPackages);
 
-        verify(mWm.mTaskSnapshotController).removeAndDeleteSnapshot(anyInt(), eq(ownerId1));
+        verify(mWm.mTaskSnapshotController)
+                .removeAndDeleteSnapshot(eq(task.mTaskId), eq(testUserId));
     }
 
     @Test
@@ -1461,34 +1678,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    public void restoreDisplayWindowSettings_fileNotFound_doesNotRestore()
-            throws Exception {
-        MockitoSession mockitoSession = mockitoSession()
-                .mockStatic(DisplayWindowSettingsProvider.class)
-                .initMocks(this)
-                .startMocking();
-        try {
-            final int userId = UserHandle.USER_SYSTEM;
-            final byte[] payload = "test_payload".getBytes(StandardCharsets.UTF_8);
-            File settingsFile = new File(mTemporaryFolder.getRoot(), "display_settings.xml");
-            AtomicFile atomicFile = new AtomicFile(settingsFile);
-
-            doReturn(atomicFile).when(
-                    () -> DisplayWindowSettingsProvider.getOverrideSettingsFileForUser(userId));
-            spyOn(mWm.mDisplayWindowSettingsProvider);
-            WindowManagerInternal wmInternal =
-                    LocalServices.getService(WindowManagerInternal.class);
-            wmInternal.restoreDisplayWindowSettings(userId, payload);
-
-            byte[] writtenContent = Files.readAllBytes(settingsFile.toPath());
-            assertThat(writtenContent).isEqualTo(payload);
-            verify(mWm.mDisplayWindowSettingsProvider).setOverrideSettingsForUser(userId);
-        } finally {
-            mockitoSession.finishMocking();
-        }
-    }
-
-    @Test
+    @DisableFlags(Flags.FLAG_MERGE_DISPLAY_WINDOW_SETTINGS_ON_RESTORE)
     public void restoreDisplayWindowSettings_writesPayloadAndReloadsSettings()
             throws Exception {
         MockitoSession mockitoSession = mockitoSession()
@@ -1517,6 +1707,75 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_MERGE_DISPLAY_WINDOW_SETTINGS_ON_RESTORE)
+    public void restoreDisplayWindowSettings_flagEnabled_shouldRestoreNonExistingSettingsOnly()
+            throws Exception {
+        MockitoSession mockitoSession = mockitoSession()
+                .mockStatic(DisplayWindowSettingsProvider.class)
+                .initMocks(this)
+                .startMocking();
+        try {
+            final int userId = UserHandle.USER_SYSTEM;
+            final String displayIdentifier1 = "test_display_1";
+            final String displayIdentifier2 = "test_display_2";
+
+            String existingContents = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                    + "<display-settings>\n"
+                    + "  <display name=\"" + displayIdentifier1 + "\" windowingMode=\""
+                    + WINDOWING_MODE_PINNED
+                    + "\" shouldShowSystemDecors=\"true\"/>\n"
+                    + "</display-settings>\n";
+
+            File settingsFile = new File(mTemporaryFolder.getRoot(), "display_settings.xml");
+            AtomicFile atomicFile = new AtomicFile(settingsFile);
+            try (var fos = atomicFile.startWrite()) {
+                fos.write(existingContents.getBytes(StandardCharsets.UTF_8));
+                atomicFile.finishWrite(fos);
+            }
+
+            String payloadContents = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                    + "<display-settings>\n"
+                    + "  <display name=\"" + displayIdentifier1 + "\" windowingMode=\""
+                    + WINDOWING_MODE_FULLSCREEN
+                    + "\" forcedDensity=\"180\"/>\n"
+                    + "  <display name=\"" + displayIdentifier2 + "\" windowingMode=\""
+                    + WINDOWING_MODE_FREEFORM
+                    + "\" forcedDensity=\"256\"/>\n"
+                    + "</display-settings>\n";
+            final byte[] payload = payloadContents.getBytes(StandardCharsets.UTF_8);
+
+            doReturn(atomicFile).when(
+                    () -> DisplayWindowSettingsProvider.getOverrideSettingsFileForUser(userId));
+            spyOn(mWm.mDisplayWindowSettingsProvider);
+
+            WindowManagerInternal wmInternal =
+                    LocalServices.getService(WindowManagerInternal.class);
+            wmInternal.restoreDisplayWindowSettings(userId, payload);
+
+            try (InputStream is = atomicFile.openRead()) {
+                DisplayWindowSettingsXmlHelper.FileData data =
+                        DisplayWindowSettingsXmlHelper.FileData.readSettings(is);
+                DisplayWindowSettings.SettingsProvider.SettingsEntry settings1 =
+                        data.mSettings.get(displayIdentifier1);
+                assertNotNull(settings1);
+                assertThat(settings1.mWindowingMode).isEqualTo(WINDOWING_MODE_PINNED);
+                assertThat(settings1.mShouldShowSystemDecors).isTrue();
+                assertThat(settings1.mForcedDensity).isEqualTo(0);
+                DisplayWindowSettings.SettingsProvider.SettingsEntry settings2 =
+                        data.mSettings.get(displayIdentifier2);
+                assertNotNull(settings2);
+                assertThat(settings2.mWindowingMode).isEqualTo(WINDOWING_MODE_FREEFORM);
+                assertThat(settings2.mShouldShowSystemDecors).isNull();
+                assertThat(settings2.mForcedDensity).isEqualTo(256);
+            }
+
+            verify(mWm.mDisplayWindowSettingsProvider).mergeOverrideSettings(eq(userId), any());
+        } finally {
+            mockitoSession.finishMocking();
+        }
+    }
+
+    @Test
     public void testisLetterboxBackgroundMultiColored() {
         assertThat(setupLetterboxConfigurationWithBackgroundType(
                 LETTERBOX_BACKGROUND_APP_COLOR_BACKGROUND_FLOATING)).isTrue();
@@ -1527,6 +1786,37 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         assertThat(setupLetterboxConfigurationWithBackgroundType(
                 LETTERBOX_BACKGROUND_SOLID_COLOR)).isFalse();
     }
+
+    /**
+     * Verifies that {@link WindowManagerService#setLetterboxBackgroundTypeOverride(int)} updates
+     * the letterbox background type when the flag is enabled.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_APP_COMPAT_ENABLE_BLUR_WALLPAPER_IN_SHELL)
+    public void testSetLetterboxBackgroundTypeOverride_updatesBackgroundType() {
+        mWm.setLetterboxBackgroundTypeOverride(LETTERBOX_BACKGROUND_WALLPAPER);
+
+        assertEquals(LETTERBOX_BACKGROUND_WALLPAPER,
+                mWm.mAppCompatConfiguration.getLetterboxBackgroundType());
+    }
+
+    /**
+     * Verifies that passing {@link AppCompatConfiguration#LETTERBOX_BACKGROUND_OVERRIDE_UNSET}
+     * resets the letterbox background type override.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_APP_COMPAT_ENABLE_BLUR_WALLPAPER_IN_SHELL)
+    public void testSetLetterboxBackgroundTypeOverride_unset_resetsBackgroundType() {
+        mWm.setLetterboxBackgroundTypeOverride(LETTERBOX_BACKGROUND_WALLPAPER);
+        assertEquals(LETTERBOX_BACKGROUND_WALLPAPER,
+                mWm.mAppCompatConfiguration.getLetterboxBackgroundType());
+
+        mWm.setLetterboxBackgroundTypeOverride(LETTERBOX_BACKGROUND_OVERRIDE_UNSET);
+
+        assertNotEquals(LETTERBOX_BACKGROUND_WALLPAPER,
+                mWm.mAppCompatConfiguration.getLetterboxBackgroundType());
+    }
+
 
     @Test
     public void testCaptureDisplay() {
@@ -1571,6 +1861,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.FIRST_APPLICATION_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1586,7 +1877,8 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         invalidParams.inputFeatures = INPUT_FEATURE_SPY;
         invalidParams.inputHandleName = "TestInputChannel";
         assertThrows(SecurityException.class, () ->
-                mWm.grantInputChannel(session, callingUid, callingPid, invalidParams));
+                mWm.grantInputChannel(session, callingUid, callingPid, callingPackage,
+                        invalidParams));
     }
 
     @Test
@@ -1594,6 +1886,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.SYSTEM_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1608,7 +1901,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         params.privateFlags = PRIVATE_FLAG_TRUSTED_OVERLAY;
         params.inputFeatures = INPUT_FEATURE_SPY;
         params.inputHandleName = "TestInputChannel";
-        mWm.grantInputChannel(session, callingUid, callingPid, params);
+        mWm.grantInputChannel(session, callingUid, callingPid, callingPackage, params);
 
         verify(mTransaction).setInputWindowInfo(
                 eq(surfaceControl),
@@ -1620,6 +1913,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.FIRST_APPLICATION_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1634,7 +1928,8 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         invalidParams.inputFeatures = INPUT_FEATURE_DISPLAY_TOPOLOGY_AWARE;
         invalidParams.inputHandleName = "TestInputChannel";
         assertThrows(SecurityException.class, () ->
-                mWm.grantInputChannel(session, callingUid, callingPid, invalidParams));
+                mWm.grantInputChannel(session, callingUid, callingPid, callingPackage,
+                        invalidParams));
     }
 
     @Test
@@ -1642,6 +1937,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.FIRST_APPLICATION_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1656,7 +1952,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         params.privateFlags = PRIVATE_FLAG_TRUSTED_OVERLAY;
         params.inputHandleName = "TestInputChannel";
         final InputChannel inputChannel = mWm.grantInputChannel(session, callingUid, callingPid,
-                params);
+                callingPackage, params);
         verify(mTransaction).setInputWindowInfo(
                 eq(surfaceControl),
                 argThat(h -> (h.inputConfig & InputConfig.SPY) == 0));
@@ -1676,6 +1972,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.SYSTEM_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1690,7 +1987,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         params.privateFlags = PRIVATE_FLAG_TRUSTED_OVERLAY;
         params.inputHandleName = "TestInputChannel";
         final InputChannel inputChannel = mWm.grantInputChannel(session, callingUid, callingPid,
-                params);
+                callingPackage, params);
         verify(mTransaction).setInputWindowInfo(
                 eq(surfaceControl),
                 argThat(h -> (h.inputConfig & InputConfig.SPY) == 0));
@@ -1713,6 +2010,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final Session session = mock(Session.class);
         final int callingUid = Process.FIRST_APPLICATION_UID;
         final int callingPid = 1234;
+        final String callingPackage = mContext.getPackageName();
         final SurfaceControl surfaceControl = mock(SurfaceControl.class);
         final IBinder window = new Binder();
         final InputTransferToken inputTransferToken = mock(InputTransferToken.class);
@@ -1727,7 +2025,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         invalidParams.inputFeatures = INPUT_FEATURE_SENSITIVE_FOR_PRIVACY;
         invalidParams.inputHandleName = "TestInputChannel";
         assertThrows(SecurityException.class, () -> mWm.grantInputChannel(session, callingUid,
-                callingPid, invalidParams));
+                callingPid, callingPackage, invalidParams));
 
         final WindowInputChannelParams params = new WindowInputChannelParams();
         params.displayId = DEFAULT_DISPLAY;
@@ -1738,7 +2036,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         params.flags = FLAG_NOT_FOCUSABLE;
         params.inputHandleName = "TestInputChannel";
         final InputChannel inputChannel = mWm.grantInputChannel(session, callingUid, callingPid,
-                params);
+                callingPackage, params);
 
         final WindowInputChannelParams updateParams = new WindowInputChannelParams();
         updateParams.displayId = DEFAULT_DISPLAY;
@@ -1908,26 +2206,21 @@ public class WindowManagerServiceTests extends WindowTestsBase {
 
     @Test
     public void testAddOverlayWindowToUnassignedDisplay_notAllowed_ForVisibleBackgroundUsers() {
-        doReturn(true).when(() -> UserManager.isVisibleBackgroundUsersEnabled());
+        doReturn(true).when(() -> UserManager.isVisibleBackgroundFullUsersEnabled());
         int uid = 100000; // uid for non-system user
         Session session = createTestSession(mAtm, 1234 /* pid */, uid);
         DisplayContent dc = createNewDisplay();
         int displayId = dc.getDisplayId();
         int userId = UserHandle.getUserId(uid);
-        // Clean up with the allow_current_user_access_unassigned_displays_in_mumd flag.
-        if (Flags.currentUserAccessUnassignedDisplays()) {
-            doReturn(UserHandle.USER_SYSTEM).when(mWm.mUmInternal)
+        doReturn(UserHandle.USER_SYSTEM).when(mWm.mUmInternal)
                 .getUserAssignedToDisplay(displayId);
-        } else {
-            doReturn(false).when(mWm.mUmInternal).isUserVisible(eq(userId), eq(displayId));
-        }
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 LayoutParams.TYPE_APPLICATION_OVERLAY);
 
-        int result = mWm.addWindow(session, new TestIWindow(), params, View.VISIBLE, displayId,
-                userId, WindowInsets.Type.defaultVisible(), null, new WindowRelayoutResult());
+        final AddWindowResult result = mWm.addWindow(session, new TestIWindow(), params,
+                View.VISIBLE, displayId, userId, WindowInsets.Type.defaultVisible());
 
-        assertThat(result).isEqualTo(WindowManagerGlobal.ADD_INVALID_DISPLAY);
+        assertThat(result.returnCode).isEqualTo(WindowManagerGlobal.ADD_INVALID_DISPLAY);
     }
 
     /** Mocks some deps to associate a display content to a specific display id. */
@@ -2156,6 +2449,23 @@ public class WindowManagerServiceTests extends WindowTestsBase {
                 currentUserId);
     }
 
+    @Test
+    public void setForcedDisplayDensityRatio_userCurrent_resolvesToCurrentUser() {
+        // Prepare display info and verify USER_CURRENT resolves to getCurrentUser without stubs.
+        final DisplayInfo displayInfo = new DisplayInfo(mDisplayInfo);
+        displayInfo.displayId = DEFAULT_DISPLAY + 1;
+        displayInfo.type = Display.TYPE_INTERNAL;
+        mDisplayContent = createNewDisplay(displayInfo);
+        final int currentUserId = ActivityManager.getCurrentUser();
+        final float forcedDensityRatio = 2f;
+
+        mWm.setForcedDisplayDensityRatio(displayInfo.displayId, forcedDensityRatio,
+                UserHandle.USER_CURRENT);
+
+        // Verify the resolved current user ID is forwarded to DisplayContent.
+        verify(mDisplayContent).setForcedDensityRatio(forcedDensityRatio, currentUserId);
+    }
+
 
     @Test
     public void setForcedDisplayDensity_forExternalDisplay_resetsRatio() {
@@ -2194,19 +2504,6 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
-    public void testSetDisplayEngagementMode_flagDisabled() {
-        spyOn(mDefaultDisplay);
-
-        final int testMode = WindowManager.ENGAGEMENT_MODE_FLAG_VISUALS_ON;
-        mWm.setDisplayEngagementMode(mDefaultDisplay.getDisplayId(), testMode);
-
-        waitUntilHandlersIdle();
-        verify(mDefaultDisplay, never()).setEngagementMode(anyInt());
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testSetDisplayEngagementMode_success() {
         spyOn(mDefaultDisplay);
 
@@ -2221,7 +2518,6 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testSetDisplayEngagementMode_dispatchesCallbackWhenModeChanges() {
         spyOn(mWm);
 
@@ -2237,7 +2533,6 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testSetDisplayEngagementMode_invalidDisplay() {
         spyOn(mDefaultDisplay);
 
@@ -2249,7 +2544,6 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testDisplayEngagementModeCallback() throws RemoteException {
         spyOn(mDefaultDisplay);
 
@@ -2278,14 +2572,12 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testGetDisplayEngagementMode_invalidDisplay_returnsDefault() {
         final int result = mWm.getDisplayEngagementMode(Display.INVALID_DISPLAY);
         assertEquals(DisplayContent.DEFAULT_ENGAGEMENT_MODE, result);
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DEVICE_ENGAGEMENT_MODE)
     public void testSetDisplayEngagementMode_multipleDisplays() {
         final DisplayContent dc = createNewDisplay();
         spyOn(mDefaultDisplay);
@@ -2357,6 +2649,11 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         final AppLockController appLockController = mWm.mAppLockController;
         spyOn(appLockController);
         doNothing().when(appLockController).systemReady();
+
+        if (mWm.mFocusCycler != null) {
+            spyOn(mWm.mFocusCycler);
+            doNothing().when(mWm.mFocusCycler).systemReady();
+        }
 
         // Mock other methods in systemReady().
         spyOn(mWm.mAnimatorScale);
@@ -2442,11 +2739,11 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         doReturn(isPackageLockedByAppLock).when(appLockController).isPackageLockedByAppLockLocked(
                 DEFAULT_COMPONENT_PACKAGE_NAME, TEST_USER_ID_1);
 
-        final int addWindowRes = mWm.addWindow(session, client, params, View.VISIBLE,
-                DEFAULT_DISPLAY, TEST_USER_ID_1, WindowInsets.Type.defaultVisible(),
-                null /* outInputChannel */, new WindowRelayoutResult());
+        final AddWindowResult addWindowRes = mWm.addWindow(
+                session, client, params, View.VISIBLE, DEFAULT_DISPLAY, TEST_USER_ID_1,
+                WindowInsets.Type.defaultVisible());
 
-        assertThat(addWindowRes).isAtLeast(WindowManagerGlobal.ADD_OKAY);
+        assertThat(addWindowRes.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
         final WindowState win = mWm.mWindowMap.get(client.asBinder());
         assertThat(win).isNotNull();
         final boolean hideRes = win.hide(true /* doAnimation */, true /* requestAnim */);
@@ -2615,6 +2912,31 @@ public class WindowManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
+    public void testSetCanStealTopFocusForDisplay_validDisplay_updatesSetting() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+        final DisplayContent dc = createNewDisplay();
+
+        // By default, a new display can steal top focus
+        assertTrue(dc.canStealTopFocus());
+
+        // Update the setting
+        wmInternal.setCanStealTopFocusForDisplay(dc.getDisplayId(), false);
+
+        // Verify the observable state is updated
+        assertFalse(dc.canStealTopFocus());
+    }
+
+    @Test
+    public void testSetCanStealTopFocusForDisplay_invalidDisplay_doesNotCrash() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+
+        // Verify that providing an invalid display ID is handled gracefully without crashing
+        wmInternal.setCanStealTopFocusForDisplay(INVALID_DISPLAY, false);
+    }
+
+    @Test
     @EnableFlags(Flags.FLAG_SYNC_BEFORE_ENABLING_SCREEN)
     public void testSyncBeforeEnablingScreen() throws Exception {
         final StorageManagerInternal smInternal = mock(StorageManagerInternal.class);
@@ -2684,7 +3006,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         doReturn(true).when(mWm.mPmInternal).isSameApp(eq("test1"), eq(uid1), anyInt());
 
         final IWindow client1 = new TestIWindow();
-        final int res1 =
+        final AddWindowResult res1 =
                 mWm.addWindow(
                         session1,
                         client1,
@@ -2692,10 +3014,8 @@ public class WindowManagerServiceTests extends WindowTestsBase {
                         View.VISIBLE,
                         DEFAULT_DISPLAY,
                         0 /* requestUserId */,
-                        WindowInsets.Type.defaultVisible(),
-                        null,
-                        new WindowRelayoutResult());
-        assertThat(res1).isAtLeast(WindowManagerGlobal.ADD_OKAY);
+                        WindowInsets.Type.defaultVisible());
+        assertThat(res1.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
 
         // Add second window with same token but different UID to bypass the canAddToastWindowForUid
         // check
@@ -2714,7 +3034,7 @@ public class WindowManagerServiceTests extends WindowTestsBase {
         doReturn(true).when(mWm.mPmInternal).isSameApp(eq("test2"), eq(uid2), anyInt());
 
         final IWindow client2 = new TestIWindow();
-        final int res2 =
+        final AddWindowResult res2 =
                 mWm.addWindow(
                         session2,
                         client2,
@@ -2722,9 +3042,1025 @@ public class WindowManagerServiceTests extends WindowTestsBase {
                         View.VISIBLE,
                         DEFAULT_DISPLAY,
                         0 /* requestUserId */,
-                        WindowInsets.Type.defaultVisible(),
-                        null,
-                        new WindowRelayoutResult());
-        assertThat(res2).isEqualTo(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
+                        WindowInsets.Type.defaultVisible());
+        assertThat(res2.returnCode).isEqualTo(WindowManagerGlobal.ADD_BAD_APP_TOKEN);
+    }
+
+    /**
+     * Verifies that, when addWindow fails the validation, any added WindowTokens are removed.
+     */
+    @Test
+    public void testAddWindow_validateFails_removesWindowToken() {
+        final WindowManager.LayoutParams params =
+                new WindowManager.LayoutParams(TYPE_APPLICATION_OVERLAY);
+        params.token = new Binder();
+        final Session session = createTestSession(mAtm, 1234 /* pid */, Process.SYSTEM_UID);
+
+        final DisplayPolicy displayPolicy = mDisplayContent.getDisplayPolicy();
+        spyOn(displayPolicy);
+        doReturn(WindowManagerGlobal.ADD_PERMISSION_DENIED).when(displayPolicy)
+                .validateAddingWindowLw(eq(params), anyInt(), anyInt());
+        final AddWindowResult result = mWm.addWindow(session, new TestIWindow(), params,
+                View.VISIBLE, DEFAULT_DISPLAY, UserHandle.USER_SYSTEM,
+                WindowInsets.Type.defaultVisible());
+        assertThat(result.returnCode).isEqualTo(WindowManagerGlobal.ADD_PERMISSION_DENIED);
+
+        assertNull(mDisplayContent.getWindowToken(params.token));
+        // Input channel is not created when window validation fails
+        assertNull(result.inputChannel);
+    }
+
+    /**
+     * Verifies that when addWindow succeeds, an input channel is populated in AddWindowResult
+     * if INPUT_FEATURE_NO_INPUT_CHANNEL is not set.
+     */
+    @Test
+    public void testAddWindow_success_createsInputChannelAndPopulatesResult() {
+        final WindowManager.LayoutParams params =
+                new WindowManager.LayoutParams(TYPE_APPLICATION_OVERLAY);
+        params.token = new Binder();
+        final Session session = createTestSession(mAtm, 1234 /* pid */, Process.SYSTEM_UID);
+        mDisplayContent.setInTouchMode(true);
+
+        final AddWindowResult addWindowResult = mWm.addWindow(session, new TestIWindow(), params,
+                View.VISIBLE, DEFAULT_DISPLAY, UserHandle.USER_SYSTEM,
+                WindowInsets.Type.defaultVisible());
+        assertThat(addWindowResult.returnCode).isEqualTo(WindowManagerGlobal.ADD_OKAY);
+        assertThat(addWindowResult.inTouchMode).isTrue();
+        assertThat(addWindowResult.appVisible).isTrue();
+
+        assertNotNull(addWindowResult.inputChannel);
+
+        // Clean up input channel to avoid native descriptor leaks
+        addWindowResult.inputChannel.dispose();
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void requestWindowFocus_hasSkipFocusOnTouchFlag_doesNotChangeFocus() {
+        final Session session = createTestSession(
+                mAtm, 1234 /* pid */, android.os.Process.SYSTEM_UID);
+
+        // Create target win (Status Bar) with the skip flag!
+        final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.TYPE_STATUS_BAR);
+        params.packageName = "test";
+        // Set the skip flag
+        params.inputFeatures |= WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH;
+        final IWindow client = new TestIWindow();
+        final AddWindowResult addResult =
+                mWm.addWindow(session, client, params, View.VISIBLE, DEFAULT_DISPLAY,
+                        UserHandle.USER_SYSTEM, WindowInsets.Type.defaultVisible());
+        final WindowState win;
+        synchronized (mWm.mGlobalLock) {
+            win = mWm.windowForClient(session, client);
+        }
+        assertThat(win).isNotNull();
+
+        // Create otherWin (App Window) to hold focus!
+        final WindowManager.LayoutParams paramsOther =
+                new WindowManager.LayoutParams(TYPE_APPLICATION);
+        paramsOther.packageName = "otherTest";
+        final IWindow clientOther = new TestIWindow();
+        final AddWindowResult otherAddResult = mWm.addWindow(session, clientOther, paramsOther,
+                View.VISIBLE, DEFAULT_DISPLAY, UserHandle.USER_SYSTEM,
+                WindowInsets.Type.defaultVisible());
+        final WindowState otherWin;
+        synchronized (mWm.mGlobalLock) {
+            otherWin = mWm.windowForClient(session, clientOther);
+        }
+
+        // Set focus to otherWin!
+        mWm.mRoot.getDisplayContent(DEFAULT_DISPLAY).mCurrentFocus = otherWin;
+        assertThat(mWm.mRoot.getDisplayContent(DEFAULT_DISPLAY).mCurrentFocus).isEqualTo(otherWin);
+
+        // Emulate input detecting tap outside of focused window
+        mWm.mInputManagerCallback.onPointerDownOutsideFocus(win.mInputChannelToken);
+        waitUntilHandlersIdle();
+
+        // Verify focus did NOT change to 'win'!
+        assertThat(mWm.mRoot.getDisplayContent(DEFAULT_DISPLAY).mCurrentFocus).isEqualTo(otherWin);
+
+        addResult.inputChannel.dispose();
+        assertThat(otherAddResult.inputChannel).isNull();
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void addWindow_setSkipFocusOnTouch_withoutPermission_throwsException() {
+        synchronized (mWm.mGlobalLock) {
+            final Session session = createTestSession(mAtm, 1234 /* pid */, 10123 /* uid */);
+            final WindowManager.LayoutParams params = new WindowManager.LayoutParams(TYPE_TOAST);
+            params.packageName = "test";
+
+            final ApplicationInfo appInfo = new ApplicationInfo();
+            appInfo.targetSdkVersion = android.os.Build.VERSION_CODES.O;
+            doReturn(appInfo)
+                    .when(mWm.mPmInternal)
+                    .getApplicationInfo(eq("test"), anyLong(), anyInt(), anyInt());
+            doReturn(true).when(mWm.mPmInternal).isSameApp(eq("test"), eq(10123), anyInt());
+
+            // Explicitly set the flag
+            params.inputFeatures |= WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH;
+            final IWindow client = new TestIWindow();
+
+            final IBinder token = new Binder();
+            mWm.addWindowToken(token, TYPE_TOAST, DEFAULT_DISPLAY, null /* options */);
+            params.token = token;
+
+            // Mock permission denied
+            spyOn(mWm.mContext);
+            doReturn(PackageManager.PERMISSION_DENIED).when(mWm.mContext).checkPermission(
+                    eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS), anyInt(), anyInt());
+
+            assertThrows(SecurityException.class, () -> {
+                mWm.addWindow(session, client, params, View.VISIBLE, DEFAULT_DISPLAY,
+                        0 /* requestUserId */, WindowInsets.Type.defaultVisible());
+            });
+        }
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void addWindow_setSkipFocusDuringSearch_withoutPermission_throwsException() {
+        synchronized (mWm.mGlobalLock) {
+            final Session session = createTestSession(mAtm, 1234 /* pid */, 10123 /* uid */);
+            final WindowManager.LayoutParams params = new WindowManager.LayoutParams(TYPE_TOAST);
+            params.packageName = "test";
+
+            final ApplicationInfo appInfo = new ApplicationInfo();
+            appInfo.targetSdkVersion = android.os.Build.VERSION_CODES.O;
+            doReturn(appInfo)
+                    .when(mWm.mPmInternal)
+                    .getApplicationInfo(eq("test"), anyLong(), anyInt(), anyInt());
+            doReturn(true).when(mWm.mPmInternal).isSameApp(eq("test"), eq(10123), anyInt());
+
+            // Explicitly set the flag
+            params.inputFeatures
+                    |= WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+            final IWindow client = new TestIWindow();
+
+            final IBinder token = new Binder();
+            mWm.addWindowToken(token, TYPE_TOAST, DEFAULT_DISPLAY, null /* options */);
+            params.token = token;
+
+            // Mock permission denied
+            spyOn(mWm.mContext);
+            doReturn(PackageManager.PERMISSION_DENIED).when(mWm.mContext).checkPermission(
+                    eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS), anyInt(), anyInt());
+
+            assertThrows(SecurityException.class, () -> {
+                mWm.addWindow(session, client, params, View.VISIBLE, DEFAULT_DISPLAY,
+                        0 /* requestUserId */, WindowInsets.Type.defaultVisible());
+            });
+        }
+    }
+
+    @Test
+    public void testReportFocusChanged_notifiesFocusCycler() {
+        final FocusCycler mockFocusCycler = mock(FocusCycler.class);
+        final FocusCycler originalFocusCycler = mWm.mFocusCycler;
+        mWm.mFocusCycler = mockFocusCycler;
+
+        try {
+            final WindowState window;
+            final IBinder token = new Binder();
+            synchronized (mWm.mGlobalLock) {
+                window = newWindowBuilder("testWindow", TYPE_APPLICATION).build();
+                mWm.mInputToWindowMap.put(token, window);
+            }
+
+            mWm.reportFocusChanged(null /* oldToken */, token /* newToken */);
+
+            verify(mockFocusCycler).onFocusedInputTargetChanged(window);
+
+            synchronized (mWm.mGlobalLock) {
+                mWm.mInputToWindowMap.remove(token);
+            }
+        } finally {
+            mWm.mFocusCycler = originalFocusCycler;
+        }
+    }
+
+    @Test
+    public void testReportFocusChanged_notifiesNullToFocusCyclerWhenFocusLost() {
+        final FocusCycler mockFocusCycler = mock(FocusCycler.class);
+        final FocusCycler originalFocusCycler = mWm.mFocusCycler;
+        mWm.mFocusCycler = mockFocusCycler;
+
+        try {
+            final WindowState window;
+            final IBinder token = new Binder();
+            synchronized (mWm.mGlobalLock) {
+                window = newWindowBuilder("testWindow", TYPE_APPLICATION).build();
+                mWm.mInputToWindowMap.put(token, window);
+            }
+
+            // Focus gained
+            mWm.reportFocusChanged(null /* oldToken */, token /* newToken */);
+            verify(mockFocusCycler).onFocusedInputTargetChanged(window);
+
+            // Focus lost
+            mWm.reportFocusChanged(token /* oldToken */, null /* newToken */);
+            verify(mockFocusCycler).onFocusedInputTargetChanged(null);
+
+            synchronized (mWm.mGlobalLock) {
+                mWm.mInputToWindowMap.remove(token);
+            }
+        } finally {
+            mWm.mFocusCycler = originalFocusCycler;
+        }
+    }
+
+    @Test
+    public void testReportFocusChanged_dropsUnknownTokensAndDoesNotNotifyFocusCycler() {
+        final FocusCycler mockFocusCycler = mock(FocusCycler.class);
+        final FocusCycler originalFocusCycler = mWm.mFocusCycler;
+        mWm.mFocusCycler = mockFocusCycler;
+
+        try {
+            final IBinder oldToken = new Binder();
+            final IBinder newToken = new Binder();
+
+            mWm.reportFocusChanged(oldToken, newToken);
+
+            verify(mockFocusCycler, never()).onFocusedInputTargetChanged(any());
+        } finally {
+            mWm.mFocusCycler = originalFocusCycler;
+        }
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void testRelayoutWindow_changeInputFeatureSkipFocusDuringSearch_triggersFocusUpdate() {
+        final Task task = createTask(mDisplayContent);
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(task).build();
+
+        final IWindow client1 = mock(IWindow.class);
+        final IWindow client0 = mock(IWindow.class);
+        doReturn(new Binder()).when(client1).asBinder();
+        doReturn(new Binder()).when(client0).asBinder();
+
+        // Create win1 (bottom) and win0 (top) belonging to the same activity.
+        // Building win0 last puts it on top of win1 in Z-order.
+        final WindowState win1 = newWindowBuilder("win1", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity)
+                .setClientWindow(client1)
+                .build();
+        final WindowState win0 = newWindowBuilder("win0", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity)
+                .setClientWindow(client0)
+                .build();
+        activity.setVisibleRequested(true);
+        win0.setVisibleRequested(true);
+        win1.setVisibleRequested(true);
+        win0.mHasSurface = true;
+        win1.mHasSurface = true;
+
+        mDisplayContent.setFocusedApp(activity);
+        mDisplayContent.mCurrentFocus = win0;
+        mWm.mWindowMap.put(win0.mClient.asBinder(), win0);
+        mWm.mWindowMap.put(win1.mClient.asBinder(), win1);
+
+        spyOn(mWm.mWindowPlacerLocked);
+        doNothing().when(mWm.mWindowPlacerLocked).performSurfacePlacement(anyBoolean());
+
+        final int w = 100;
+        final int h = 200;
+        final ClientWindowFrames outFrames = new ClientWindowFrames();
+        final MergedConfiguration outConfig = new MergedConfiguration();
+        final SurfaceControl outSurfaceControl = new SurfaceControl();
+        final InsetsState outInsetsState = new InsetsState();
+        final InsetsSourceControl.Array outControls = new InsetsSourceControl.Array();
+        final WindowRelayoutResult outRelayoutResult = new WindowRelayoutResult(outFrames,
+                outConfig, outInsetsState, outControls);
+
+        // Transition from false -> true (set SKIP_FOCUS_DURING_SEARCH).
+        // Since we are setting SKIP_FOCUS_DURING_SEARCH on the top focused window (win0),
+        // WMS should detect this change, trigger focus recalculation, skip win0, and focus win1.
+        final WindowManager.LayoutParams attrsWithSkip = new WindowManager.LayoutParams();
+        attrsWithSkip.copyFrom(win0.mAttrs);
+        attrsWithSkip.inputFeatures |= LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+
+        mWm.relayoutWindow(win0.mSession, win0.mClient, attrsWithSkip, w, h,
+                View.VISIBLE, 0, 0, 0, outRelayoutResult, outSurfaceControl);
+
+        // Focus should move to win1.
+        assertEquals(win1, mDisplayContent.mCurrentFocus);
+
+        // Transition from true -> false (clear SKIP_FOCUS_DURING_SEARCH).
+        // Since we are clearing SKIP_FOCUS_DURING_SEARCH on win0 (which is above win1),
+        // WMS should detect this change, trigger focus recalculation, and focus win0 again.
+        final WindowManager.LayoutParams attrsWithoutSkip = new WindowManager.LayoutParams();
+        attrsWithoutSkip.copyFrom(win0.mAttrs);
+        attrsWithoutSkip.inputFeatures &= ~LayoutParams.INPUT_FEATURE_SKIP_FOCUS_DURING_SEARCH;
+
+        mWm.relayoutWindow(win0.mSession, win0.mClient, attrsWithoutSkip, w, h,
+                View.VISIBLE, 0, 0, 0, outRelayoutResult, outSurfaceControl);
+
+        // Focus should move back to win0.
+        assertEquals(win0, mDisplayContent.mCurrentFocus);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_FOCUS_LAUNCHER_BEHIND)
+    public void testDelayTouchOutside_homeWithWindowFocused() {
+        final DisplayContent display = createNewDisplay();
+        // 1. Create Home task/activity/window
+        final Task homeTask = createTask(display, WINDOWING_MODE_FULLSCREEN,
+                ACTIVITY_TYPE_HOME);
+        final ActivityRecord homeActivity = new ActivityBuilder(mAtm).setTask(homeTask).build();
+        final WindowState homeWin = newWindowBuilder("homeWin", TYPE_BASE_APPLICATION)
+                .setWindowToken(homeActivity)
+                .build();
+        homeActivity.setVisibleRequested(true);
+        homeWin.setVisibleRequested(true);
+
+        // 2. Create a Freeform task/activity/window (focused)
+        final Task freeformTask = createTask(display, WINDOWING_MODE_FREEFORM,
+                ACTIVITY_TYPE_STANDARD);
+        final ActivityRecord freeformActivity = new ActivityBuilder(mAtm).setTask(freeformTask)
+                .build();
+        final WindowState freeformWin = newWindowBuilder("freeformWin", TYPE_BASE_APPLICATION)
+                .setWindowToken(freeformActivity)
+                .build();
+        freeformActivity.setVisibleRequested(true);
+        freeformWin.setVisibleRequested(true);
+
+        // Focus freeform window
+        display.mCurrentFocus = freeformWin;
+        display.setFocusedApp(freeformActivity);
+
+        // Emulate input detecting tap outside of focused window (touches Home)
+        mWm.mInputManagerCallback.onPointerDownOutsideFocus(homeWin.mInputChannelToken);
+
+        // Verify focus did NOT change immediately (because it's delayed)
+        assertEquals(freeformWin, display.mCurrentFocus);
+
+        // Simulate back gesture canceling the focus change
+        mWm.clearPointerDownOutsideFocusRunnable();
+
+        // Idle handlers to ensure any non-delayed messages are processed.
+        waitUntilHandlersIdle();
+
+        // Verify focus remains on freeform window
+        assertEquals(freeformWin, display.mCurrentFocus);
+    }
+
+    @Test
+    public void testOnPointerDownOutsideFocus_nonFocusableWindow_movesDisplayToTop() {
+        final DisplayContent secondaryDisplay = createNewDisplay();
+
+        mDefaultDisplay.mCurrentFocus = newWindowBuilder("primaryWin",
+                TYPE_BASE_APPLICATION).build();
+        assertEquals(mDefaultDisplay, mWm.mRoot.getTopFocusedDisplayContent());
+
+        final WindowState navBarWin = newWindowBuilder("navBarWin",
+                TYPE_NAVIGATION_BAR_PANEL).setDisplay(secondaryDisplay).build();
+        mWm.mInputToWindowMap.put(navBarWin.mInputChannelToken, navBarWin);
+
+        mWm.mInputManagerCallback.onPointerDownOutsideFocus(navBarWin.mInputChannelToken);
+        waitUntilHandlersIdle();
+
+        assertEquals(secondaryDisplay, mWm.mRoot.getTopFocusedDisplayContent());
+    }
+
+    @Test
+    public void testOnRectangleOnScreenRequested_withEmbeddedWindow_taskAssociationResolved() {
+        final AccessibilityController.AccessibilityControllerInternalImpl a11yController =
+                mock(AccessibilityController.AccessibilityControllerInternalImpl.class);
+        when(a11yController.hasWindowManagerEventDispatcher()).thenReturn(true);
+
+        MockitoSession mockitoSession = mockitoSession()
+                .mockStatic(AccessibilityController.class)
+                .strictness(org.mockito.quality.Strictness.LENIENT)
+                .initMocks(this)
+                .startMocking();
+        try {
+            doReturn(a11yController).when(() ->
+                    AccessibilityController.getAccessibilityControllerInternal(any()));
+
+            final Task task;
+            final IBinder clientToken = new Binder();
+            synchronized (mWm.mGlobalLock) {
+                task = createTask(mDisplayContent);
+                // Set task bounds for offset calculation
+                spyOn(task);
+                doReturn(new Rect(50, 60, 200, 300)).when(task).getBounds();
+                doReturn(true).when(task).isFocused();
+
+                final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                        new EmbeddedWindowController.EmbeddedWindow(mock(Session.class), mWm,
+                                clientToken, null /* hostWindow */, 0 /* callingUid */,
+                                0 /* callingPid */, "" /* callingPackage */, TYPE_APPLICATION,
+                                mDisplayContent.getDisplayId(), mock(InputTransferToken.class),
+                                "inputHandleName", true /* isFocusable */);
+                embeddedWindow.setAttachedToWindowContainer(
+                        task.getOrCreateRemoteToken().toWindowContainerToken());
+
+                mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
+            }
+
+            final Rect localRect = new Rect(10, 20, 50, 60);
+            final Rect expectedScreenRect = new Rect(localRect);
+            expectedScreenRect.offset(50, 60); // Offset by task bounds left=50, top=60
+
+            mWm.onRectangleOnScreenRequested(clientToken, localRect, 0 /* source */);
+
+            verify(a11yController).onRectangleOnScreenRequested(
+                    eq(mDisplayContent.getDisplayId()), eq(expectedScreenRect), eq(0));
+
+            synchronized (mWm.mGlobalLock) {
+                mWm.mEmbeddedWindowController.remove(clientToken);
+            }
+        } finally {
+            mockitoSession.finishMocking();
+        }
+    }
+
+    // --- DLP Screen Capture Blocking Tests ---
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testCaptureDisplay_dlpBlocked_throwsSecurityException() {
+        // 1. Create a visible window on the display
+        final WindowState w;
+        final int sourceUid = 10001;
+        synchronized (mWm.mGlobalLock) {
+            w = newWindowBuilder("testWindow", TYPE_APPLICATION)
+                    .setOwnerId(sourceUid)
+                    .build();
+            spyOn(w);
+            doReturn(true).when(w).isVisible();
+        }
+
+        final int testUid = Binder.getCallingUid();
+
+        // 2. Stub DLP to enable pre-flight and return BLOCK
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(any())).thenReturn(true);
+        when(mDlpManagerInternal.checkScreenCaptureAction(any(), eq(testUid)))
+                .thenReturn(new DataLeakPreventionVerdictBlock());
+
+        final ScreenCaptureInternal.ScreenCaptureListener listener =
+                new ScreenCaptureInternal.ScreenCaptureListener((buf, res) -> {});
+
+        assertThrows(SecurityException.class, () -> {
+            mWm.captureDisplay(DEFAULT_DISPLAY, null, listener);
+        });
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testCaptureDisplay_dlpBlocked_multiUser() {
+        final int blockedUserId = 10;
+        final int allowedUserId = 11;
+        final int blockedUid = android.os.UserHandle.getUid(blockedUserId, 10001);
+        final int allowedUid = android.os.UserHandle.getUid(allowedUserId, 10002);
+        final int testUid = Binder.getCallingUid();
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(
+                argThat(list -> list != null && list.contains(blockedUserId))))
+                .thenReturn(true);
+
+        when(mDlpManagerInternal.checkScreenCaptureAction(
+                argThat(list -> list != null && list.contains(blockedUid)), eq(testUid)))
+                .thenReturn(new DataLeakPreventionVerdictBlock());
+        when(mDlpManagerInternal.checkScreenCaptureAction(
+                argThat(list -> list != null && !list.contains(blockedUid)
+                        && list.contains(allowedUid)),
+                eq(testUid)))
+                .thenReturn(new DataLeakPreventionVerdictAllow());
+
+        final ScreenCaptureInternal.ScreenCaptureListener listener =
+                new ScreenCaptureInternal.ScreenCaptureListener((buf, res) -> {});
+
+        // Scenario A: Only allowed window is visible -> should succeed
+        final WindowState wAllowed;
+        synchronized (mWm.mGlobalLock) {
+            wAllowed = newWindowBuilder("allowedWindow", TYPE_APPLICATION)
+                    .setOwnerId(allowedUid)
+                    .build();
+            spyOn(wAllowed);
+            doReturn(true).when(wAllowed).isVisible();
+        }
+        mWm.captureDisplay(DEFAULT_DISPLAY, null, listener);
+
+        // Scenario B: Both windows are visible -> should throw
+        final WindowState wBlocked;
+        synchronized (mWm.mGlobalLock) {
+            wBlocked = newWindowBuilder("blockedWindow", TYPE_APPLICATION)
+                    .setOwnerId(blockedUid)
+                    .build();
+            spyOn(wBlocked);
+            doReturn(true).when(wBlocked).isVisible();
+        }
+        assertThrows(SecurityException.class, () -> {
+            mWm.captureDisplay(DEFAULT_DISPLAY, null, listener);
+        });
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testCaptureDisplay_dlpAllowed_succeeds() {
+        // 1. Create a visible window on the display
+        final WindowState w;
+        final int sourceUid = 10001;
+        synchronized (mWm.mGlobalLock) {
+            w = newWindowBuilder("testWindow", TYPE_APPLICATION)
+                    .setOwnerId(sourceUid)
+                    .build();
+            spyOn(w);
+            doReturn(true).when(w).isVisible();
+        }
+
+        final int testUid = Binder.getCallingUid();
+
+        // 2. Stub DLP to enable pre-flight and return ALLOW
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(any())).thenReturn(true);
+        when(mDlpManagerInternal.checkScreenCaptureAction(any(), eq(testUid)))
+                .thenReturn(new DataLeakPreventionVerdictAllow());
+
+        final ScreenCaptureInternal.ScreenCaptureListener listener =
+                new ScreenCaptureInternal.ScreenCaptureListener((buf, res) -> {});
+
+        mWm.captureDisplay(DEFAULT_DISPLAY, null, listener);
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testTakeTaskSnapshot_dlpBlocked_returnsNull() {
+        final WindowState w;
+        final int sourceUid = 10001;
+        synchronized (mWm.mGlobalLock) {
+            w = newWindowBuilder("testTakeTaskSnapshot_dlpBlocked", TYPE_APPLICATION)
+                    .setOwnerId(sourceUid)
+                    .build();
+            spyOn(w);
+            doReturn(true).when(w).isVisible();
+        }
+
+        final Task task = w.getTask();
+        task.effectiveUid = sourceUid;
+        final int userId = UserHandle.getUserId(sourceUid);
+        final int callingUid = Binder.getCallingUid();
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(eq(List.of(userId))))
+                .thenReturn(true);
+        when(mDlpManagerInternal.checkScreenCaptureAction(eq(List.of(sourceUid)), eq(callingUid)))
+                .thenReturn(new DataLeakPreventionVerdictBlock());
+
+        final TaskSnapshot snapshot = mWm.mSnapshotController.mSnapshotManagerService
+                .takeTaskSnapshot(task.mTaskId, false /* updateCache */, false /* lowResolution */,
+                        false /* includeDecors */);
+
+        assertNull(snapshot);
+        verify(mDlpManagerInternal).checkScreenCaptureAction(
+                eq(List.of(sourceUid)), eq(callingUid));
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testTakeTaskSnapshot_dlpBlocked_callerRecents_ignoresDlp() {
+        final WindowState w;
+        final int sourceUid = 10001;
+        synchronized (mWm.mGlobalLock) {
+            w = newWindowBuilder("testTakeTaskSnapshot_callerRecents", TYPE_APPLICATION)
+                    .setOwnerId(sourceUid)
+                    .build();
+            spyOn(w);
+            doReturn(true).when(w).isVisible();
+        }
+
+        final Task task = w.getTask();
+        task.effectiveUid = sourceUid;
+        final int callingUid = Binder.getCallingUid();
+
+        spyOn(mWm.mAtmService);
+        doReturn(true).when(mWm.mAtmService).isCallerRecents(eq(callingUid));
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(any()))
+                .thenReturn(true);
+        when(mDlpManagerInternal.checkScreenCaptureAction(any(), anyInt()))
+                .thenReturn(new DataLeakPreventionVerdictBlock());
+
+        mWm.mSnapshotController.mSnapshotManagerService
+                .takeTaskSnapshot(task.mTaskId, true /* updateCache */, false /* lowResolution */,
+                        false /* includeDecors */);
+
+        verify(mDlpManagerInternal, never()).checkScreenCaptureAction(any(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testTakeTaskSnapshot_dlpAllowed_succeeds() {
+        final WindowState w;
+        final int sourceUid = 10001;
+        synchronized (mWm.mGlobalLock) {
+            w = newWindowBuilder("testTakeTaskSnapshot_dlpAllowed", TYPE_APPLICATION)
+                    .setOwnerId(sourceUid)
+                    .build();
+            spyOn(w);
+            doReturn(true).when(w).isVisible();
+        }
+
+        final Task task = w.getTask();
+        task.effectiveUid = sourceUid;
+        final int userId = UserHandle.getUserId(sourceUid);
+        final int callingUid = Binder.getCallingUid();
+
+        when(mDlpManagerInternal.isScreenCaptureDataLeakPreventionEnabled(eq(List.of(userId))))
+                .thenReturn(true);
+        when(mDlpManagerInternal.checkScreenCaptureAction(eq(List.of(sourceUid)), eq(callingUid)))
+                .thenReturn(new DataLeakPreventionVerdictAllow());
+
+        mWm.mSnapshotController.mSnapshotManagerService
+                .takeTaskSnapshot(task.mTaskId, false /* updateCache */, false /* lowResolution */,
+                        false /* includeDecors */);
+
+        verify(mDlpManagerInternal).checkScreenCaptureAction(
+                eq(List.of(sourceUid)), eq(callingUid));
+    }
+
+    @Test
+    public void testGetDisplayIdForInputToken_validToken_returnsDisplayId() {
+        final WindowState window;
+        final IBinder token = new Binder();
+        synchronized (mWm.mGlobalLock) {
+            window = newWindowBuilder("testInputTokenWindow", TYPE_APPLICATION).build();
+            mWm.mInputToWindowMap.put(token, window);
+        }
+
+        try {
+            final WindowManagerInternal wmInternal =
+                    LocalServices.getService(WindowManagerInternal.class);
+            assertEquals(window.getDisplayContent().getDisplayId(),
+                    wmInternal.getDisplayIdForInputToken(token));
+        } finally {
+            synchronized (mWm.mGlobalLock) {
+                mWm.mInputToWindowMap.remove(token);
+            }
+        }
+    }
+
+    @Test
+    public void testGetDisplayIdForInputToken_embeddedWindowToken_returnsDisplayId() {
+        final IBinder clientToken = new Binder();
+        final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                new EmbeddedWindowController.EmbeddedWindow(mock(Session.class), mWm, clientToken,
+                        null /* hostWindow */, 0 /* callingUid */, 0 /* callingPid */,
+                        "" /* callingPackage */, TYPE_APPLICATION_OVERLAY,
+                        mDisplayContent.getDisplayId(),
+                        mock(android.window.InputTransferToken.class),
+                        "inputHandleName", true /* isFocusable */);
+        synchronized (mWm.mGlobalLock) {
+            mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
+        }
+
+        try {
+            final WindowManagerInternal wmInternal =
+                    LocalServices.getService(WindowManagerInternal.class);
+            assertEquals(mDisplayContent.getDisplayId(),
+                    wmInternal.getDisplayIdForInputToken(clientToken));
+        } finally {
+            synchronized (mWm.mGlobalLock) {
+                mWm.mEmbeddedWindowController.remove(clientToken);
+            }
+        }
+    }
+
+    @Test
+    public void testGetDisplayIdForInputToken_invalidToken_returnsInvalidDisplay() {
+        final IBinder invalidToken = new Binder();
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+        assertEquals(INVALID_DISPLAY, wmInternal.getDisplayIdForInputToken(invalidToken));
+        assertEquals(INVALID_DISPLAY, wmInternal.getDisplayIdForInputToken(null));
+    }
+
+    @Test
+    public void testIsSensitiveContentProtectionEnabled_fallbackToDisplayInfo() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+        final int fakeDisplayId = 12345;
+        final DisplayInfo fakeDisplayInfo = new DisplayInfo();
+        fakeDisplayInfo.displayId = fakeDisplayId;
+        fakeDisplayInfo.uniqueId = "fake_unique_id";
+
+        // Mock DisplayManagerInternal to return our fake DisplayInfo
+        doReturn(fakeDisplayInfo).when(mWm.mDisplayManagerInternal).getDisplayInfo(fakeDisplayId);
+
+        // Setup fake DisplayInfo to have sensitive content protection enabled
+        synchronized (mWm.mGlobalLock) {
+            mWm.mDisplayWindowSettings.setSensitiveContentProtectionEnabledLocked(
+                    fakeDisplayInfo, true);
+        }
+
+        // Assert that even though displayContent is null (fakeDisplayId is not registered in WMS),
+        // it falls back to DisplayManagerInternal + DisplayWindowSettings and returns true!
+        assertTrue(wmInternal.isSensitiveContentProtectionEnabled(fakeDisplayId));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testReportFocusChanged_notifiesFocusController_EmbeddedWindow()
+            throws Exception {
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkCallingPermission(android.Manifest.permission.MONITOR_INPUT);
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        try {
+            final IBinder embeddedToken = new Binder();
+            final int embeddedUid = 10100;
+            final int embeddedPid = 2000;
+            final int displayId = DEFAULT_DISPLAY;
+
+            // Mock EmbeddedWindow
+            final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                    mock(EmbeddedWindowController.EmbeddedWindow.class);
+            when(embeddedWindow.getUid()).thenReturn(embeddedUid);
+            when(embeddedWindow.getPid()).thenReturn(embeddedPid);
+            when(embeddedWindow.getDisplayId()).thenReturn(displayId);
+
+            // Spy on EmbeddedWindowController
+            spyOn(mWm.mEmbeddedWindowController);
+            doReturn(embeddedWindow).when(mWm.mEmbeddedWindowController).get(embeddedToken);
+
+            // Trigger focus change
+            mWm.reportFocusChanged(null /* oldToken */, embeddedToken /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+
+            // Verify listener got called with embedded window details
+            verify(mockListener).onFocusChanged(displayId, embeddedUid, embeddedPid);
+        } finally {
+            // Clean up listener
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testReportFocusChanged_notifiesFocusController_RegularWindow()
+            throws Exception {
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkCallingPermission(android.Manifest.permission.MONITOR_INPUT);
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        WindowState window = null;
+        InputChannel channel = null;
+        try {
+            // Create a regular window
+            window = newWindowBuilder("testWindow", TYPE_APPLICATION).build();
+            // Open input channel to populate mInputToWindowMap
+            channel = window.openInputChannel();
+
+            final IBinder inputToken = window.mInputChannelToken;
+            final int uid = window.getUid();
+            final int pid = window.getPid();
+            final int displayId = window.getDisplayId();
+
+            // Trigger focus change
+            mWm.reportFocusChanged(null /* oldToken */, inputToken /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+
+            // Verify listener got called with window details
+            verify(mockListener).onFocusChanged(displayId, uid, pid);
+        } finally {
+            if (channel != null) {
+                channel.dispose();
+            }
+            if (window != null) {
+                window.disposeInputChannel();
+            }
+            // Clean up listener
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testReportFocusChanged_focusLoss_notifiesFocusController()
+            throws Exception {
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkCallingPermission(android.Manifest.permission.MONITOR_INPUT);
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        WindowState window = null;
+        InputChannel channel = null;
+        try {
+            window = newWindowBuilder("testWindow", TYPE_APPLICATION).build();
+            channel = window.openInputChannel();
+            final IBinder inputToken = window.mInputChannelToken;
+
+            // Set initial focus
+            mWm.reportFocusChanged(null /* oldToken */, inputToken /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+            reset(mockListener); // Clear initial notifications
+
+            // Action: Clear focus (newToken is null)
+            mWm.reportFocusChanged(inputToken /* oldToken */, null /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+
+            // Verify: Focus loss reported
+            verify(mockListener).onFocusChanged(window.getDisplayId(), -1, -1);
+        } finally {
+            if (channel != null) {
+                channel.dispose();
+            }
+            if (window != null) {
+                window.disposeInputChannel();
+            }
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testReportFocusChanged_crossDisplay_notifiesLossAndGain()
+            throws Exception {
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkCallingPermission(android.Manifest.permission.MONITOR_INPUT);
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        WindowState windowA = null;
+        WindowState windowB = null;
+        InputChannel channelA = null;
+        InputChannel channelB = null;
+        try {
+            windowA = newWindowBuilder("windowA", TYPE_APPLICATION)
+                    .setDisplay(mDefaultDisplay).build();
+            channelA = windowA.openInputChannel();
+
+            final TestDisplayContent secondDisplay =
+                    addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+            windowB = newWindowBuilder("windowB", TYPE_APPLICATION)
+                    .setDisplay(secondDisplay).build();
+            channelB = windowB.openInputChannel();
+
+            // Set initial focus to Window A
+            mWm.reportFocusChanged(null /* oldToken */, windowA.mInputChannelToken /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+            reset(mockListener);
+
+            // Action: Move focus to Window B
+            mWm.reportFocusChanged(windowA.mInputChannelToken /* oldToken */,
+                    windowB.mInputChannelToken /* newToken */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(com.android.internal.os.BackgroundThread.getHandler());
+
+            // Verify: Loss on A, Gain on B
+            verify(mockListener).onFocusChanged(mDefaultDisplay.getDisplayId(), -1, -1);
+            verify(mockListener).onFocusChanged(
+                    secondDisplay.getDisplayId(), windowB.getUid(), windowB.getPid());
+        } finally {
+            if (channelA != null) {
+                channelA.dispose();
+            }
+            if (windowA != null) {
+                windowA.disposeInputChannel();
+            }
+            if (channelB != null) {
+                channelB.dispose();
+            }
+            if (windowB != null) {
+                windowB.disposeInputChannel();
+            }
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    /**
+     * Verifies that {@link WindowManagerInternal#getFocusedWindowToken()} delegates to
+     * {@link AccessibilityController#getFocusedWindowToken()}.
+     */
+    @Test
+    public void testGetFocusedWindowToken_delegatesToAccessibilityController() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+        final IBinder expectedToken = new Binder();
+
+        spyOn(mWm.mAccessibilityController);
+        doReturn(expectedToken).when(mWm.mAccessibilityController).getFocusedWindowToken();
+
+        final IBinder actualToken = wmInternal.getFocusedWindowToken();
+
+        assertThat(actualToken).isEqualTo(expectedToken);
+        verify(mWm.mAccessibilityController).getFocusedWindowToken();
+    }
+
+    /**
+     * Verifies that {@link WindowManagerInternal#getFocusedWindowTokenFromWindowStates()}
+     * returns the client IBinder of the currently focused window.
+     */
+    @Test
+    public void testGetFocusedWindowTokenFromWindowStates_withFocusedWindow_returnsClientBinder() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+        final WindowState window = newWindowBuilder("focusedWindow", TYPE_APPLICATION).build();
+
+        mDisplayContent.mCurrentFocus = window;
+
+        final IBinder token = wmInternal.getFocusedWindowTokenFromWindowStates();
+        assertThat(token).isEqualTo(window.mClient.asBinder());
+    }
+
+    /**
+     * Verifies that {@link WindowManagerInternal#getFocusedWindowTokenFromWindowStates()}
+     * returns {@code null} when there is no focused window.
+     */
+    @Test
+    public void testGetFocusedWindowTokenFromWindowStates_noFocusedWindow_returnsNull() {
+        final WindowManagerInternal wmInternal =
+                LocalServices.getService(WindowManagerInternal.class);
+
+        mDisplayContent.mCurrentFocus = null;
+
+        final IBinder token = wmInternal.getFocusedWindowTokenFromWindowStates();
+        assertThat(token).isNull();
+    }
+
+    /**
+     * Verifies that setting NaN for maximum obscuring opacity for touch falls back to the
+     * default threshold instead of bypassing validation checks.
+     */
+    @Test
+    public void testUpdateMaximumObscuringOpacityForTouch_nanValue_fallsBackToDefault() {
+        try (TouchOpacitySettingsSession session = new TouchOpacitySettingsSession()) {
+            // Store Float.NaN into settings for maximum obscuring opacity
+            session.set(Float.NaN);
+
+            // Verify that NaN is rejected and falls back to default opacity
+            assertEquals(InputSettings.DEFAULT_MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH,
+                    mWm.mMaximumObscuringOpacityForTouch, 0.001f);
+        }
+    }
+
+    /**
+     * Verifies that valid and out-of-bounds float values for maximum obscuring opacity for touch
+     * are handled correctly.
+     */
+    @Test
+    public void testUpdateMaximumObscuringOpacityForTouch_validAndInvalidValues() {
+        try (TouchOpacitySettingsSession session = new TouchOpacitySettingsSession()) {
+            // Valid value in range [0.0, 1.0]
+            session.set(0.5f);
+            assertEquals(0.5f, mWm.mMaximumObscuringOpacityForTouch, 0.001f);
+
+            // Out of bounds (< 0.0)
+            session.set(-0.1f);
+            assertEquals(InputSettings.DEFAULT_MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH,
+                    mWm.mMaximumObscuringOpacityForTouch, 0.001f);
+
+            // Out of bounds (> 1.0)
+            session.set(1.2f);
+            assertEquals(InputSettings.DEFAULT_MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH,
+                    mWm.mMaximumObscuringOpacityForTouch, 0.001f);
+        }
+    }
+
+    private class TouchOpacitySettingsSession implements AutoCloseable {
+        private final ContentResolver mResolver = mContext.getContentResolver();
+        private final String mInitialValue;
+
+        TouchOpacitySettingsSession() {
+            mInitialValue = Settings.Global.getString(mResolver,
+                    Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH);
+        }
+
+        void set(float opacity) {
+            Settings.Global.putFloat(mResolver,
+                    Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH, opacity);
+            mWm.mSettingsObserver.updateMaximumObscuringOpacityForTouch();
+        }
+
+        @Override
+        public void close() {
+            Settings.Global.putString(mResolver,
+                    Settings.Global.MAXIMUM_OBSCURING_OPACITY_FOR_TOUCH, mInitialValue);
+            mWm.mSettingsObserver.updateMaximumObscuringOpacityForTouch();
+        }
     }
 }
+

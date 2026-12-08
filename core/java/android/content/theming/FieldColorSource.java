@@ -23,6 +23,7 @@ import static java.lang.annotation.ElementType.PARAMETER;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.StringDef;
 
 import androidx.annotation.Nullable;
@@ -31,16 +32,25 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 import java.util.Objects;
 
-/** @hide */
+@Hide
 @FlaggedApi(android.server.Flags.FLAG_ENABLE_THEME_SERVICE)
 public final class FieldColorSource extends ThemeSettingsField<String, String> {
     public static final String VALUE_PRESET = "preset";
     public static final String VALUE_HOME_WALLPAPER = "home_wallpaper";
+    /**
+     * @deprecated Legacy color source value mapped to {@link #VALUE_HOME_WALLPAPER} during
+     * parsing.
+     */
+    @Deprecated
+    public static final String VALUE_LOCK_WALLPAPER = "lock_wallpaper";
 
     @Override
     @Nullable
     @Type
     public String parse(String primitive) {
+        if (VALUE_LOCK_WALLPAPER.equals(primitive)) {
+            return VALUE_HOME_WALLPAPER;
+        }
         return primitive;
     }
 

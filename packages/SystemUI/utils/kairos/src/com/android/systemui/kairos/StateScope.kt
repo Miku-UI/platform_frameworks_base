@@ -21,13 +21,15 @@ import com.android.systemui.kairos.util.Maybe
 import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.NameTag
 import com.android.systemui.kairos.util.WithPrev
+import com.android.systemui.kairos.util.flatMap
 import com.android.systemui.kairos.util.map
-import com.android.systemui.kairos.util.mapMaybeValues
 import com.android.systemui.kairos.util.maybeOf
 import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.kairos.util.operatorName
 import com.android.systemui.kairos.util.plus
 import com.android.systemui.kairos.util.toNameData
 import com.android.systemui.kairos.util.zipWith
+import java.util.Collections.singletonMap
 
 // TODO: caching story? should each Scope have a cache of applied Stateful instances?
 /** A computation that can accumulate [Events] into [State]. */
@@ -258,7 +260,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A, B> Events<A>.mapStateful(transform: StateScope.(A) -> B): Events<B> =
-        mapStateful(nameTag("Events.mapStateful").toNameData("Events.mapStateful"), this, transform)
+        mapStateful(operatorName("Events.mapStateful"), this, transform)
 
     /**
      * Returns a [State] the holds the result of applying the [Stateful] held by the original
@@ -274,7 +276,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> State<Stateful<A>>.applyStatefuls(): State<A> =
-        applyStatefuls(nameTag("State.applyStatefuls").toNameData("State.applyStatefuls"), this)
+        applyStatefuls(operatorName("State.applyStatefuls"), this)
 
     /**
      * Returns an [Events] that acts like the most recent [Events] to be emitted from the original
@@ -286,8 +288,7 @@ interface StateScope : TransactionScope {
      *
      * @see switchEvents
      */
-    fun <A> Events<Events<A>>.flatten(): Events<A> =
-        flatten(nameTag("Events.flatten").toNameData("Events.flatten"), this)
+    fun <A> Events<Events<A>>.flatten(): Events<A> = flatten(operatorName("Events.flatten"), this)
 
     /**
      * Returns an [Events] containing the results of applying [transform] to each value of the
@@ -302,11 +303,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A, B> Events<A>.mapLatestStateful(transform: StateScope.(A) -> B): Events<B> =
-        mapLatestStateful(
-            nameTag("Events.mapLatestStateful").toNameData("Events.mapLatestStateful"),
-            this,
-            transform,
-        )
+        mapLatestStateful(operatorName("Events.mapLatestStateful"), this, transform)
 
     /**
      * Returns an [Events] that switches to a new [Events] produced by [transform] every time the
@@ -323,11 +320,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A, B> Events<A>.flatMapLatestStateful(transform: StateScope.(A) -> Events<B>): Events<B> =
-        flatMapLatestStateful(
-            nameTag("Events.flatMapLatestStateful").toNameData("Events.flatMapLatestStateful"),
-            this,
-            transform,
-        )
+        flatMapLatestStateful(operatorName("Events.flatMapLatestStateful"), this, transform)
 
     /**
      * Returns an [Events] containing the results of applying each [Stateful] emitted from the
@@ -339,10 +332,7 @@ interface StateScope : TransactionScope {
      * @sample com.android.systemui.kairos.KairosSamples.applyLatestStateful
      */
     fun <A> Events<Stateful<A>>.applyLatestStateful(): Events<A> =
-        applyLatestStateful(
-            nameTag("Events.applyLatestStateful").toNameData("Events.applyLatestStateful"),
-            this,
-        )
+        applyLatestStateful(operatorName("Events.applyLatestStateful"), this)
 
     /**
      * Returns a [State] containing the value returned by applying the [Stateful] held by the
@@ -352,10 +342,7 @@ interface StateScope : TransactionScope {
      * stopped.
      */
     fun <A> State<Stateful<A>>.applyLatestStateful(): State<A> =
-        applyLatestStateful(
-            nameTag("State.applyLatestStateful").toNameData("State.applyLatestStateful"),
-            this,
-        )
+        applyLatestStateful(operatorName("State.applyLatestStateful"), this)
 
     /**
      * Returns an [Events] containing the results of applying each [Stateful] emitted from the
@@ -540,7 +527,7 @@ interface StateScope : TransactionScope {
         transform: StateScope.(A) -> B,
     ): Pair<Events<MapPatch<K, B>>, DeferredValue<Map<K, B>>> =
         mapLatestStatefulForKey(
-            nameTag("Events.mapLatestStatefulForKey").toNameData("Events.mapLatestStatefulForKey"),
+            operatorName("Events.mapLatestStatefulForKey"),
             this,
             initialValues,
             numKeys,
@@ -573,7 +560,7 @@ interface StateScope : TransactionScope {
         transform: StateScope.(A) -> B,
     ): Events<MapPatch<K, B>> =
         mapLatestStatefulForKey(
-            nameTag("Events.mapLatestStatefulForKey").toNameData("Events.mapLatestStatefulForKey"),
+            operatorName("Events.mapLatestStatefulForKey"),
             this,
             numKeys,
             transform,
@@ -593,8 +580,7 @@ interface StateScope : TransactionScope {
      *       }
      * ```
      */
-    fun <A> Events<A>.nextOnly(): Events<A> =
-        nextOnly(nameTag("Events.nextOnly").toNameData("Events.nextOnly"), this)
+    fun <A> Events<A>.nextOnly(): Events<A> = nextOnly(operatorName("Events.nextOnly"), this)
 
     /**
      * Returns an [Events] that skips the next emission of the original [Events].
@@ -605,7 +591,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> Events<A>.skipNext(): Events<A> =
-        skipNext(nameTag("Events.skipNext").toNameData("Events.skipNext"), events = this)
+        skipNext(operatorName("Events.skipNext"), events = this)
 
     /**
      * Returns an [Events] that emits values from the original [Events] up until [stop] emits a
@@ -620,7 +606,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> Events<A>.takeUntil(stop: Events<*>): Events<A> =
-        takeUntil(nameTag("Events.takeUntil").toNameData("Events.takeUntil"), this, stop)
+        takeUntil(operatorName("Events.takeUntil"), this, stop)
 
     /**
      * Invokes [stateful] in a new [StateScope] that is a child of this one.
@@ -645,11 +631,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> Events<A>.takeUntil(predicate: TransactionScope.(A) -> Boolean): Events<A> =
-        takeUntil(
-            nameTag("Events.takeUntilPredicate").toNameData("Events.takeUntilPredicate"),
-            this,
-            predicate,
-        )
+        takeUntil(operatorName("Events.takeUntilPredicate"), this, predicate)
 
     /**
      * Returns a [State] that is incrementally updated when this [Events] emits a value, by applying
@@ -701,12 +683,7 @@ interface StateScope : TransactionScope {
         initialValue: DeferredValue<B>,
         transform: TransactionScope.(A, B) -> B,
     ): State<B> =
-        foldStateDeferred(
-            nameTag("Events.foldStateDeferred").toNameData("Events.foldStateDeferred"),
-            this,
-            initialValue,
-            transform,
-        )
+        foldStateDeferred(operatorName("Events.foldStateDeferred"), this, initialValue, transform)
 
     /**
      * Returns a [State] that holds onto the result of applying the most recently emitted [Stateful]
@@ -727,11 +704,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> Events<Stateful<A>>.holdLatestStateful(init: Stateful<A>): State<A> =
-        holdLatestStateful(
-            nameTag("Events.holdLatestStateful").toNameData("Events.holdLatestStateful"),
-            this,
-            init,
-        )
+        holdLatestStateful(operatorName("Events.holdLatestStateful"), this, init)
 
     /**
      * Returns an [Events] that emits the two most recent emissions from the original [Events].
@@ -740,18 +713,14 @@ interface StateScope : TransactionScope {
      * Shorthand for `sample(hold(init)) { new, old -> Pair(old, new) }`
      */
     fun <S, T : S> Events<T>.pairwise(initialValue: S): Events<WithPrev<S, T>> =
-        pairwise(
-            nameTag("Events.pairwiseInit").toNameData("Events.pairwiseInit"),
-            this,
-            initialValue,
-        )
+        pairwise(operatorName("Events.pairwiseInit"), this, initialValue)
 
     /**
      * Returns an [Events] that emits the two most recent emissions from the original [Events]. Note
      * that the returned [Events] will not emit until the original [Events] has emitted twice.
      */
     fun <A> Events<A>.pairwise(): Events<WithPrev<A, A>> =
-        pairwise(nameTag("Events.pairwise").toNameData("Events.pairwise"), this)
+        pairwise(operatorName("Events.pairwise"), this)
 
     /**
      * Returns a [State] that holds both the current and previous values of the original [State].
@@ -760,7 +729,7 @@ interface StateScope : TransactionScope {
      * Shorthand for `sample(hold(init)) { new, old -> Pair(old, new) }`
      */
     fun <S, T : S> State<T>.pairwise(initialPreviousValue: S): State<WithPrev<S, T>> =
-        pairwise(nameTag("State.pairwise").toNameData("State.pairwise"), this, initialPreviousValue)
+        pairwise(operatorName("State.pairwise"), this, initialPreviousValue)
 
     /**
      * Returns a [State] holding a [Map] that is updated incrementally whenever this emits a value.
@@ -792,7 +761,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> Events<A>.withIndex(): Events<IndexedValue<A>> =
-        withIndex(nameTag("Events.withIndex").toNameData("Events.withIndex"), this)
+        withIndex(operatorName("Events.withIndex"), this)
 
     /**
      * Returns an [Events] containing the results of applying [transform] to each value of the
@@ -806,7 +775,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A, B> Events<A>.mapIndexed(transform: TransactionScope.(Int, A) -> B): Events<B> =
-        mapIndexed(nameTag("Events.mapIndexed").toNameData("Events.mapIndexed"), this, transform)
+        mapIndexed(operatorName("Events.mapIndexed"), this, transform)
 
     /**
      * Returns an [Events] where all subsequent repetitions of the same value are filtered out.
@@ -823,11 +792,7 @@ interface StateScope : TransactionScope {
     fun <A> Events<A>.distinctUntilChanged(
         areEquivalent: (new: A, old: A) -> Boolean = { new, old -> new == old }
     ): Events<A> =
-        distinctUntilChanged(
-            nameTag("Events.distinctUntilChanged").toNameData("Events.distinctUntilChanged"),
-            this,
-            areEquivalent,
-        )
+        distinctUntilChanged(operatorName("Events.distinctUntilChanged"), this, areEquivalent)
 
     /**
      * Returns a new [Events] that emits at the same rate as the original [Events], but combines the
@@ -849,13 +814,7 @@ interface StateScope : TransactionScope {
     fun <A, B, C> Events<A>.sample(
         other: Events<B>,
         transform: TransactionScope.(A, B) -> C,
-    ): Events<C> =
-        sample(
-            nameTag("Events.sampleEvents").toNameData("Events.sampleEvents"),
-            this,
-            other,
-            transform,
-        )
+    ): Events<C> = sample(operatorName("Events.sampleEvents"), this, other, transform)
 
     /**
      * Returns a [State] that samples the [Transactional] held by the given [State] within the same
@@ -869,10 +828,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A> State<Transactional<A>>.sampleTransactionals(): State<A> =
-        sampleTransactionals(
-            nameTag("State.sampleTransactionals").toNameData("State.sampleTransactionals"),
-            this,
-        )
+        sampleTransactionals(operatorName("State.sampleTransactionals"), this)
 
     /**
      * Returns a [State] that transforms the value held inside this [State] by applying it to the
@@ -887,11 +843,7 @@ interface StateScope : TransactionScope {
      * ```
      */
     fun <A, B> State<A>.mapTransactionally(transform: TransactionScope.(A) -> B): State<B> =
-        mapTransactionally(
-            nameTag("State.mapTransactionally").toNameData("State.mapTransactionally"),
-            this,
-            transform,
-        )
+        mapTransactionally(operatorName("State.mapTransactionally"), this, transform)
 
     /**
      * Returns a [State] whose value is generated with [transform] by combining the current values
@@ -990,11 +942,7 @@ interface StateScope : TransactionScope {
     fun <A, B> State<A>.flatMapTransactionally(
         transform: TransactionScope.(A) -> State<B>
     ): State<B> =
-        flatMapTransactionally(
-            nameTag("State.flatMapTransactionally").toNameData("State.flatMapTransactionally"),
-            this,
-            transform,
-        )
+        flatMapTransactionally(operatorName("State.flatMapTransactionally"), this, transform)
 
     /**
      * Returns a [State] whose value is generated with [transform] by combining the current values
@@ -1048,70 +996,6 @@ interface StateScope : TransactionScope {
         other: State<B>,
         transform: TransactionScope.(A, B) -> C,
     ): State<C> = combineTransactionally(this, other, transform)
-
-    /**
-     * Returns an [Incremental] that reflects the state of the original [Incremental], but also adds
-     * / removes entries based on the state of the original's values.
-     *
-     * ```
-     *   fun <K, V> Incremental<K, State<Maybe<V>>>.applyStateIncrementally(): Incremental<K, V> =
-     *       mapValues { (_, v) -> v.changes }
-     *           .mergeEventsIncrementallyPromptly()
-     *           .foldStateMapIncrementally(
-     *               deferredStateScope { sample().mapMaybeValues { (_, s) -> s.sample() } }
-     *           )
-     * ```
-     */
-    fun <K, V> Incremental<K, State<Maybe<V>>>.applyStateIncrementally(): Incremental<K, V> =
-        applyStateIncrementally(
-            nameTag("Incremental.applyStateIncrementally")
-                .toNameData("Incremental.applyStateIncrementally"),
-            this,
-        )
-
-    /**
-     * Returns an [Incremental] that reflects the state of the original [Incremental], but also adds
-     * / removes entries based on the [State] returned from applying [transform] to the original's
-     * entries.
-     *
-     * ```
-     *   fun <K, V, U> Incremental<K, V>.mapIncrementalState(
-     *       transform: KairosScope.(Map.Entry<K, V>) -> State<Maybe<U>>
-     *   ): Incremental<K, U> = mapValues { transform(it) }.applyStateIncrementally()
-     * ```
-     */
-    fun <K, V, U> Incremental<K, V>.mapIncrementalState(
-        transform: KairosScope.(Map.Entry<K, V>) -> State<Maybe<U>>
-    ): Incremental<K, U> =
-        mapIncrementalState(
-            nameTag("Incremental.mapIncrementalState")
-                .toNameData("Incremental.mapIncrementalState"),
-            this,
-            transform,
-        )
-
-    /**
-     * Returns an [Incremental] that reflects the state of the original [Incremental], but also adds
-     * / removes entries based on the [State] returned from applying [transform] to the original's
-     * entries, such that entries are added when that state is `true`, and removed when `false`.
-     *
-     * ```
-     *   fun <K, V> Incremental<K, V>.filterIncrementally(
-     *       transform: KairosScope.(Map.Entry<K, V>) -> State<Boolean>
-     *   ): Incremental<K, V> = mapIncrementalState { entry ->
-     *       transform(entry).map { if (it) Maybe.present(entry.value) else Maybe.absent }
-     *   }
-     * ```
-     */
-    fun <K, V> Incremental<K, V>.filterIncrementally(
-        transform: KairosScope.(Map.Entry<K, V>) -> State<Boolean>
-    ): Incremental<K, V> =
-        filterIncrementally(
-            nameTag("Incremental.filterIncrementally")
-                .toNameData("Incremental.filterIncrementally"),
-            this,
-            transform,
-        )
 
     /**
      * Returns an [Incremental] that samples the [Transactionals][Transactional] held by the
@@ -1259,9 +1143,14 @@ internal fun <A, B> StateScope.applyLatestStateful(
     init: Stateful<A>,
 ): Pair<Events<B>, DeferredValue<A>> {
     val singletonMap =
-        events.mapCheap(nameData + "singletonMap") { spec -> mapOf(Unit to maybeOf(spec)) }
+        events.mapCheap(nameData + "singletonMap") { spec -> singletonMap(Unit, maybeOf(spec)) }
     val (events, result) =
-        applyLatestStatefulForKey(nameData, singletonMap, init = mapOf(Unit to init), numKeys = 1)
+        applyLatestStatefulForKey(
+            nameData,
+            singletonMap,
+            init = singletonMap(Unit, init),
+            numKeys = 1,
+        )
     val outEvents: Events<B> =
         events.mapMaybe(nameData + "outEvents") {
             checkNotNull(it[Unit]) { "applyLatest: expected result, but none present in: $it" }
@@ -1391,7 +1280,12 @@ internal fun <A> StateScope.takeUntil(
         events
     } else {
         childStateScope(stop, nameData) {
-                holdState(nameData + "forTruncate", emptyEvents, events).switchEvents(nameData)
+                holdState(
+                        nameData + "switchedIn",
+                        stop.mapCheap(nameData + "switchOff") { emptyEvents },
+                        events,
+                    )
+                    .switchEvents(nameData)
             }
             .defer()
     }
@@ -1500,7 +1394,7 @@ internal fun <A> StateScope.distinctUntilChanged(
     return events.filter(nameData) {
         val old = state.sample()
         @Suppress("UNCHECKED_CAST")
-        old !== initialValue && !areEquivalent(it, old as A)
+        old === initialValue || !areEquivalent(it, old as A)
     }
 }
 
@@ -1604,39 +1498,6 @@ internal fun <A, Z> StateScope.combineTransactionally(
     states: Iterable<State<A>>,
     transform: TransactionScope.(List<A>) -> Z,
 ): State<Z> = mapTransactionally(nameData, states.combine(nameData + "combinedToList"), transform)
-
-internal fun <K, V> StateScope.applyStateIncrementally(
-    nameData: NameData,
-    incremental: Incremental<K, State<Maybe<V>>>,
-): Incremental<K, V> =
-    incremental
-        .mapValues(nameData + "getChanges") { (_, v) -> v.changes }
-        .mergeEventsIncrementallyPromptly(nameData + "mergeChanges")
-        .foldStateMapIncrementally(
-            deferredStateScope { incremental.sample().mapMaybeValues { (_, s) -> s.sample() } },
-            nameData,
-        )
-
-internal fun <K, V, U> StateScope.mapIncrementalState(
-    nameData: NameData,
-    incremental: Incremental<K, V>,
-    transform: KairosScope.(Map.Entry<K, V>) -> State<Maybe<U>>,
-): Incremental<K, U> =
-    applyStateIncrementally(
-        nameData,
-        incremental.mapValues(nameData + "transformValues") { transform(it) },
-    )
-
-internal fun <K, V> StateScope.filterIncrementally(
-    nameData: NameData,
-    incremental: Incremental<K, V>,
-    transform: KairosScope.(Map.Entry<K, V>) -> State<Boolean>,
-): Incremental<K, V> =
-    mapIncrementalState(nameData, incremental) { entry ->
-        transform(entry).map(nameData + { "filter[key=${entry.key}]" }) {
-            if (it) maybeOf(entry.value) else maybeOf()
-        }
-    }
 
 internal fun <K, V> StateScope.sampleTransactionals(
     nameData: NameData,

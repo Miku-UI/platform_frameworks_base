@@ -22,22 +22,12 @@ package {
     default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
 }
 
-genrule {
-    name: "statslog-SystemUI-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module sysui --javaPackage com.android.systemui.shared.system --javaClass SysUiStatsLog",
-    out: ["com/android/systemui/shared/system/SysUiStatsLog.java"],
-}
-
-java_library {
+java_stats_log_library {
     name: "SystemUI-statsd",
-
-    srcs: [
-        ":statslog-SystemUI-java-gen",
-    ],
-    libs: [
-        "androidx.annotation_annotation",
-    ],
+    module_name: "sysui",
+    package_name: "com.android.systemui.shared.system",
+    class_name: "SysUiStatsLog",
+    sdk_version: "system_current",
 }
 
 android_library {
@@ -49,30 +39,42 @@ android_library {
         "src/**/*.aidl",
     ],
     static_libs: [
+        "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
+        "//frameworks/libs/systemui:msdl-platform",
+        "//frameworks/libs/systemui:tracinglib-platform",
+        "//frameworks/libs/systemui:view_capture",
         "BiometricsSharedLib",
         "PlatformAnimationLib",
+        "PluginAnnotationLib",
         "PluginCoreLib",
-        "SystemUIPluginLib",
-        "SystemUIUnfoldLib",
-        "SystemUISharedLib-Keyguard",
+        "SystemUI-compile-constants",
+        "SystemUI-shared-utils",
         "SystemUIFlagsLib",
-        "WindowManager-Shell-shared",
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
+        "SystemUIPluginLib",
+        "SystemUISharedLib-Keyguard",
+        "SystemUIUnfoldLib",
         "WindowManager-Shell-aidls",
+        "WindowManager-Shell-shared",
         "WindowManager-Shell-shared-aidls",
-        "//frameworks/libs/systemui:tracinglib-platform",
-        "androidx.dynamicanimation_dynamicanimation",
+        "am_flags_lib",
+        "androidx.annotation_annotation",
         "androidx.concurrent_concurrent-futures",
+        "androidx.core_core",
+        "androidx.dynamicanimation_dynamicanimation",
+        "androidx.lifecycle_lifecycle-common",
         "androidx.lifecycle_lifecycle-runtime-ktx",
         "androidx.lifecycle_lifecycle-viewmodel-ktx",
         "androidx.recyclerview_recyclerview",
-        "kotlinx_coroutines_android",
-        "kotlinx_coroutines",
+        "animationlib",
+        "com_android_launcher3_flags_lib",
+        "com_android_systemui_flags_lib",
+        "com_android_wm_shell_flags_lib",
         "dagger2",
         "jsr330",
-        "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
-        "//frameworks/libs/systemui:msdl",
-        "//frameworks/libs/systemui:view_capture",
-        "am_flags_lib",
+        "kotlinx_coroutines",
+        "kotlinx_coroutines_android",
     ],
     resource_dirs: [
         "res",
@@ -84,7 +86,9 @@ android_library {
     },
     min_sdk_version: "current",
     plugins: ["dagger2-compiler"],
+    enable_ksp: true,
     kotlincflags: ["-Xjvm-default=all"],
+    strict_deps: "error",
 }
 
 java_library {
@@ -94,6 +98,7 @@ java_library {
     static_kotlin_stdlib: false,
     java_version: "1.8",
     min_sdk_version: "current",
+    strict_deps: "error",
 }
 
 java_library {
@@ -102,6 +107,7 @@ java_library {
     static_kotlin_stdlib: false,
     libs: [
         "androidx.concurrent_concurrent-futures",
+        "guava-listenablefuture-prebuilt-jar",
     ],
     static_libs: [
         "SystemUI-flag-types",
@@ -111,4 +117,5 @@ java_library {
     },
     java_version: "1.8",
     min_sdk_version: "current",
+    strict_deps: "error",
 }

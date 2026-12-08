@@ -20,22 +20,22 @@ import android.content.Context
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionManager.PROFILE_CLASS_PROVISIONING
+import com.android.internal.telephony.flags.Flags
 import com.android.settingslib.SignalIcon.MobileIconGroup
 import com.android.settingslib.mobile.TelephonyIcons
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.flags.FeatureFlagsClassic
-import com.android.systemui.flags.Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
+import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepository
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.shared.data.model.ConnectivitySlot
-import com.android.systemui.statusbar.pipeline.shared.data.repository.ConnectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.ConnectivityInteractor
 import com.android.systemui.statusbar.policy.data.repository.UserSetupRepository
 import com.android.systemui.util.CarrierConfigTracker
 import com.android.systemui.util.kotlin.mapDirect
@@ -153,11 +153,10 @@ constructor(
     private val mobileConnectionsRepo: MobileConnectionsRepository,
     private val carrierConfigTracker: CarrierConfigTracker,
     @MobileSummaryLog private val tableLogger: TableLogBuffer,
-    connectivityRepository: ConnectivityRepository,
+    private val connectivityInteractor: ConnectivityInteractor,
     userSetupRepo: UserSetupRepository,
     @Background private val scope: CoroutineScope,
     private val context: Context,
-    private val featureFlagsClassic: FeatureFlagsClassic,
 ) : MobileIconsInteractor {
 
     // Weak reference lookup for created interactors
@@ -189,10 +188,16 @@ constructor(
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
     override val activeDataIconInteractor: StateFlow<MobileIconInteractor?> =
-        mobileConnectionsRepo.activeMobileDataSubscriptionId
-            .mapDirect {
-                if (it != null) {
-                    getMobileConnectionInteractorForSubId(it)
+        combine(
+                mobileConnectionsRepo.activeMobileDataSubscriptionId,
+                connectivityInteractor.vcnSubId,
+            ) { activeId, vcnSubId ->
+                // TODO(b/551690905): Remove manual VCN subId fallback once Telephony provides a
+                // unified API for the effective data subscription ID (which factors in VCN
+                // natively).
+                val subIdToKeep = vcnSubId ?: activeId
+                if (subIdToKeep != null) {
+                    getMobileConnectionInteractorForSubId(subIdToKeep)
                 } else {
                     null
                 }
@@ -220,10 +225,8 @@ constructor(
             .distinctUntilChanged()
 
     private fun List<SubscriptionModel>.filterBasedOnProvisioning(): List<SubscriptionModel> =
-        if (!featureFlagsClassic.isEnabled(FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS)) {
-            this
-        } else {
-            this.filter { it.profileClass != PROFILE_CLASS_PROVISIONING }
+        filter {
+            it.profileClass != PROFILE_CLASS_PROVISIONING
         }
 
     /**
@@ -256,7 +259,7 @@ constructor(
         combine(
                 subscriptionsBasedFilteredSubs,
                 mobileConnectionsRepo.activeMobileDataSubscriptionId,
-                connectivityRepository.vcnSubId,
+                connectivityInteractor.vcnSubId,
             ) { preFilteredSubs, activeId, vcnSubId ->
                 filterSubsBasedOnOpportunistic(preFilteredSubs, activeId, vcnSubId)
             }
@@ -274,6 +277,13 @@ constructor(
         activeId: Int?,
         vcnSubId: Int?,
     ): List<SubscriptionModel> {
+        var subList = subList
+        // If the subscription is opportunistic, only show it when selected as the active data
+        // subscription regardless whether grouped or standalone.
+        if (Flags.hideNonActiveOpportunisticSubscriptions()) {
+            subList = subList.filter { !it.isOpportunistic || it.subscriptionId == activeId }
+        }
+
         // Based on the old logic,
         if (subList.size != 2) {
             return subList
@@ -304,6 +314,8 @@ constructor(
             // cases where the system has tried to switch but found no connection. In these
             // scenarios, VCN will always have the subId that we want to use, so use that
             // value instead of the activeId reported by telephony
+            // TODO(b/551690905): Remove manual VCN subId fallback once Telephony provides a
+            // unified API for the effective data subscription ID (which factors in VCN natively).
             val subIdToKeep = vcnSubId ?: activeId
 
             return if (info1.subscriptionId == subIdToKeep) {
@@ -331,12 +343,23 @@ constructor(
                 } else {
                     combine(icons.map { it.signalLevelIcon }) { signalLevelIcons ->
                         // These are only stackable if:
-                        // - They are cellular
+                        // - They are CellularTypeIconModel
                         // - There's exactly two
                         // - They have the same number of levels
-                        signalLevelIcons
-                            .filterIsInstance<SignalIconModel.CellularTypeIconModel.Cellular>()
-                            .let { it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels }
+                        val cellularIcons =
+                            if (NewSatelliteIcon.isEnabled) {
+                                signalLevelIcons.filterIsInstance<
+                                    SignalIconModel.CellularTypeIconModel
+                                >()
+                            } else {
+                                signalLevelIcons.filterIsInstance<
+                                    SignalIconModel.CellularTypeIconModel.Cellular
+                                >()
+                            }
+
+                        cellularIcons.let {
+                            it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels
+                        }
                     }
                 }
             }
@@ -437,7 +460,7 @@ constructor(
     override val isUserSetUp: StateFlow<Boolean> = userSetupRepo.isUserSetUp
 
     override val isForceHidden: Flow<Boolean> =
-        connectivityRepository.forceHiddenSlots
+        connectivityInteractor.forceHiddenSlots
             .map { it.contains(ConnectivitySlot.MOBILE) }
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
@@ -462,6 +485,7 @@ constructor(
                 isForceHidden,
                 mobileConnectionsRepo.getRepoForSubId(subId),
                 context,
+                connectivityInteractor = connectivityInteractor,
             )
             .also { reuseCache[subId] = WeakReference(it) }
 

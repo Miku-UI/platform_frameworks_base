@@ -24,12 +24,11 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.PackageManager.NameNotFoundException;
 import android.graphics.drawable.Icon;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
@@ -42,12 +41,13 @@ import android.print.PrintJobId;
 import android.print.PrintJobInfo;
 import android.print.PrintManager;
 import android.print.PrinterId;
-import android.printservice.PrintService;
+import android.print.flags.Flags;
 import android.service.print.PrintSpoolerStateProto;
 import android.util.Slog;
 import android.util.TimedRemoteCaller;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.TransferPipe;
 import com.android.internal.util.dump.DualDumpOutputStream;
 
@@ -57,6 +57,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
+import java.util.function.LongSupplier;
 
 /**
  * This represents the remote print spooler as a local object to the
@@ -78,6 +79,52 @@ final class RemotePrintSpooler {
 
     private static final long BIND_SPOOLER_SERVICE_TIMEOUT =
             (Build.IS_ENG) ? 120000 : 10000;
+
+    /**
+     * Delay in milliseconds before automatically unbinding the print spooler service after going
+     * idle.
+     */
+    @VisibleForTesting static final long UNBIND_SPOOLER_DELAY_TIMEOUT = 15000;
+
+    /** Handler for posting delayed idle unbind operations. */
+    private final Handler mHandler;
+
+    /** Supplier of current time in milliseconds for calculating idle durations. */
+    private final LongSupplier mClock;
+
+    /** Whether an idle unbind task is currently scheduled in {@link #mHandler}. */
+    @GuardedBy("mLock")
+    private boolean mUnbindScheduled;
+
+    /** Timestamp when active operations last reached zero. */
+    @GuardedBy("mLock")
+    private long mLastOperationCompletedTimeMillis;
+
+    @GuardedBy("mLock")
+    private boolean mHasActivePrintJobs;
+
+    /** Runnable posted to {@link #mHandler} to execute delayed unbinding. */
+    private final Runnable mUnbindRunnable =
+            new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (mLock) {
+                        if (mActiveOperationCount == 0 && !mHasActivePrintJobs) {
+                            final long elapsedMs =
+                                    mClock.getAsLong() - mLastOperationCompletedTimeMillis;
+                            if (elapsedMs >= UNBIND_SPOOLER_DELAY_TIMEOUT) {
+                                mUnbindScheduled = false;
+                                unbindLocked();
+                            } else {
+                                mHandler.postDelayed(
+                                        mUnbindRunnable, UNBIND_SPOOLER_DELAY_TIMEOUT - elapsedMs);
+                            }
+                        } else {
+                            mUnbindScheduled = false;
+                        }
+                    }
+                }
+            };
 
     private final Object mLock = new Object();
 
@@ -110,17 +157,79 @@ final class RemotePrintSpooler {
 
     private final PrintSpoolerCallbacks mCallbacks;
 
+    @GuardedBy("mLock")
     private boolean mIsLowPriority;
 
+    /**
+     * The active IPC interface to the remote print spooler.
+     *
+     * <p>Invariants and Usage:
+     *
+     * <ul>
+     *   <li>Non-null if and only if a valid service connection is established.
+     *   <li>Null when disconnected, unbound, or binding fails.
+     *   <li>Callers must acquire this proxy via getRemoteInstanceLazy() under mLock rather than
+     *       reading the field directly.
+     * </ul>
+     */
+    @GuardedBy("mLock")
     private IPrintSpooler mRemoteInstance;
 
+    @GuardedBy("mLock")
     private boolean mDestroyed;
 
-    private boolean mCanUnbind;
+    @GuardedBy("mLock")
+    private int mActiveOperationCount;
 
-    /** Whether a thread is currently trying to {@link #bindLocked() bind to the print service} */
+    /**
+     * Whether a thread is currently trying to {@link #bindLocked() bind to the print service}.
+     *
+     * <p>Invariants and Usage:
+     *
+     * <ul>
+     *   <li>True while a binding request has been initiated but has not yet completed or failed.
+     *   <li>Used to synchronize concurrent callers under mLock so that multiple threads wait for a
+     *       single binding attempt rather than initiating duplicate requests.
+     * </ul>
+     */
     @GuardedBy("mLock")
     private boolean mIsBinding;
+
+    /**
+     * Indicates whether an active framework service binding exists that requires unbinding.
+     *
+     * <p>Invariants and Usage:
+     *
+     * <ul>
+     *   <li>True if and only if a framework service binding registration exists that requires
+     *       unbinding.
+     *   <li>Evaluated by unbinding operations to determine whether releasing the framework service
+     *       connection is necessary, even if mRemoteInstance is null.
+     * </ul>
+     */
+    @GuardedBy("mLock")
+    private boolean mNeedsUnbind;
+
+    /** Marks the start of an IPC operation. Must be called under {@link #mLock}. */
+    @GuardedBy("mLock")
+    private void onOperationStartLocked() {
+        mActiveOperationCount++;
+    }
+
+    /** Marks the completion of an IPC operation. Must be called under {@link #mLock}. */
+    @GuardedBy("mLock")
+    private void onOperationEndLocked() {
+        mActiveOperationCount--;
+        mLock.notifyAll();
+
+        if (Flags.enablePrintSpoolerAutoUnbind() && mActiveOperationCount == 0) {
+            mLastOperationCompletedTimeMillis = mClock.getAsLong();
+            if (!mUnbindScheduled) {
+                mUnbindScheduled = true;
+                mHandler.postDelayed(mUnbindRunnable, UNBIND_SPOOLER_DELAY_TIMEOUT);
+            }
+        }
+    }
 
     public static interface PrintSpoolerCallbacks {
         public void onPrintJobQueued(PrintJobInfo printJob);
@@ -128,39 +237,52 @@ final class RemotePrintSpooler {
         public void onPrintJobStateChanged(PrintJobInfo printJob);
     }
 
-    public RemotePrintSpooler(Context context, int userId, boolean lowPriority,
-            PrintSpoolerCallbacks callbacks) {
+    RemotePrintSpooler(
+            Context context,
+            int userId,
+            boolean lowPriority,
+            PrintSpoolerCallbacks callbacks,
+            Handler handler,
+            LongSupplier clock) {
         mContext = context;
         mUserHandle = new UserHandle(userId);
         mCallbacks = callbacks;
         mIsLowPriority = lowPriority;
         mClient = new PrintSpoolerClient(this);
+        mHandler = handler;
+        mClock = clock;
         mIntent = new Intent();
         mIntent.setComponent(new ComponentName(PrintManager.PRINT_SPOOLER_PACKAGE_NAME,
                 PrintManager.PRINT_SPOOLER_PACKAGE_NAME + ".model.PrintSpoolerService"));
     }
 
+    public void setHasActivePrintJobs(boolean hasActiveJobs) {
+        synchronized (mLock) {
+            mHasActivePrintJobs = hasActiveJobs;
+        }
+    }
+
     public void increasePriority() {
-        if (mIsLowPriority) {
+        synchronized (mLock) {
+            throwIfDestroyedLocked();
+            if (!mIsLowPriority) {
+                return;
+            }
             mIsLowPriority = false;
 
-            synchronized (mLock) {
-                throwIfDestroyedLocked();
-
-                while (!mCanUnbind) {
-                    try {
-                        mLock.wait();
-                    } catch (InterruptedException e) {
-                        Slog.e(LOG_TAG, "Interrupted while waiting for operation to complete");
-                    }
+            while (mActiveOperationCount > 0 && mRemoteInstance != null) {
+                try {
+                    mLock.wait();
+                } catch (InterruptedException e) {
+                    Slog.e(LOG_TAG, "Interrupted while waiting for operation to complete");
                 }
-
-                if (DEBUG) {
-                    Slog.i(LOG_TAG, "Unbinding as previous binding was low priority");
-                }
-
-                unbindLocked();
             }
+
+            if (DEBUG) {
+                Slog.i(LOG_TAG, "Unbinding as previous binding was low priority");
+            }
+
+            unbindLocked();
         }
     }
 
@@ -169,7 +291,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             return mGetPrintJobInfosCaller.getPrintJobInfos(getRemoteInstanceLazy(),
@@ -181,8 +303,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] getPrintJobInfos()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
         return null;
@@ -192,7 +313,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().createPrintJob(printJob);
@@ -203,8 +324,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] createPrintJob()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -213,7 +333,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().writePrintJobData(fd, printJobId);
@@ -227,8 +347,7 @@ final class RemotePrintSpooler {
             // side is responsible to close it, so close the local copy.
             IoUtils.closeQuietly(fd);
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -237,7 +356,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             return mGetPrintJobInfoCaller.getPrintJobInfo(getRemoteInstanceLazy(),
@@ -249,8 +368,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] getPrintJobInfo()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
         return null;
@@ -260,7 +378,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             return mSetPrintJobStatusCaller.setPrintJobState(getRemoteInstanceLazy(),
@@ -272,8 +390,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] setPrintJobState()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
         return false;
@@ -290,7 +407,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().setProgress(printJobId, progress);
@@ -301,8 +418,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] setProgress()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -317,7 +433,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().setStatus(printJobId, status);
@@ -328,8 +444,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] setStatus()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -346,7 +461,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().setStatusRes(printJobId, status, appPackageName);
@@ -357,8 +472,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] setStatus()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -375,7 +489,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             mCustomPrinterIconLoadedCaller.onCustomPrinterIconLoaded(getRemoteInstanceLazy(),
@@ -388,8 +502,7 @@ final class RemotePrintSpooler {
                         "[user: " + mUserHandle.getIdentifier() + "] onCustomPrinterIconLoaded()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -407,7 +520,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             return mGetCustomPrinterIconCaller.getCustomPrinterIcon(getRemoteInstanceLazy(),
@@ -421,8 +534,7 @@ final class RemotePrintSpooler {
                         "[user: " + mUserHandle.getIdentifier() + "] getCustomPrinterIcon()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -434,7 +546,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             mClearCustomPrinterIconCache.clearCustomPrinterIconCache(getRemoteInstanceLazy());
@@ -447,8 +559,7 @@ final class RemotePrintSpooler {
                                 + "] clearCustomPrinterIconCache()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -457,7 +568,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             return mSetPrintJobTagCaller.setPrintJobTag(getRemoteInstanceLazy(),
@@ -469,8 +580,7 @@ final class RemotePrintSpooler {
                 Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] setPrintJobTag()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
         return false;
@@ -480,7 +590,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().setPrintJobCancelling(printJobId,
@@ -493,35 +603,7 @@ final class RemotePrintSpooler {
                         + "] setPrintJobCancelling()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
-            }
-        }
-    }
-
-    /**
-     * Remove all approved {@link PrintService print services} that are not in the given set.
-     *
-     * @param servicesToKeep The {@link ComponentName names } of the services to keep
-     */
-    public final void pruneApprovedPrintServices(List<ComponentName> servicesToKeep) {
-        throwIfCalledOnMainThread();
-        synchronized (mLock) {
-            throwIfDestroyedLocked();
-            mCanUnbind = false;
-        }
-        try {
-            getRemoteInstanceLazy().pruneApprovedPrintServices(servicesToKeep);
-        } catch (RemoteException | TimeoutException | InterruptedException e) {
-            Slog.e(LOG_TAG, "Error pruning approved print services.", e);
-        } finally {
-            if (DEBUG) {
-                Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier()
-                        + "] pruneApprovedPrintServices()");
-            }
-            synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -530,7 +612,7 @@ final class RemotePrintSpooler {
         throwIfCalledOnMainThread();
         synchronized (mLock) {
             throwIfDestroyedLocked();
-            mCanUnbind = false;
+            onOperationStartLocked();
         }
         try {
             getRemoteInstanceLazy().removeObsoletePrintJobs();
@@ -542,8 +624,7 @@ final class RemotePrintSpooler {
                         + "] removeObsoletePrintJobs()");
             }
             synchronized (mLock) {
-                mCanUnbind = true;
-                mLock.notifyAll();
+                onOperationEndLocked();
             }
         }
     }
@@ -557,7 +638,6 @@ final class RemotePrintSpooler {
             throwIfDestroyedLocked();
             unbindLocked();
             mDestroyed = true;
-            mCanUnbind = false;
         }
     }
 
@@ -569,6 +649,11 @@ final class RemotePrintSpooler {
 
             dumpStream.write("is_destroyed", PrintSpoolerStateProto.IS_DESTROYED, mDestroyed);
             dumpStream.write("is_bound", PrintSpoolerStateProto.IS_BOUND, mRemoteInstance != null);
+
+            if (mDestroyed) {
+                return;
+            }
+            onOperationStartLocked();
         }
 
         try {
@@ -581,6 +666,10 @@ final class RemotePrintSpooler {
             }
         } catch (IOException | TimeoutException | RemoteException | InterruptedException e) {
             Slog.e(LOG_TAG, "Failed to dump remote instance", e);
+        } finally {
+            synchronized (mLock) {
+                onOperationEndLocked();
+            }
         }
     }
 
@@ -607,6 +696,22 @@ final class RemotePrintSpooler {
         mCallbacks.onPrintJobStateChanged(printJob);
     }
 
+    /**
+     * Retrieves the active IPrintSpooler remote service instance, binding lazily if needed.
+     *
+     * <p>Invariants:
+     *
+     * <ul>
+     *   <li>Non-null return guarantee: This method does not return null. It either returns a valid
+     *       IPrintSpooler proxy or throws a TimeoutException or InterruptedException.
+     *   <li>Concurrent reset safety: The returned proxy reference remains valid for the caller even
+     *       if a concurrent connection callback resets mRemoteInstance to null.
+     * </ul>
+     *
+     * @return A non-null IPrintSpooler instance.
+     * @throws TimeoutException if binding fails, times out, or returns a null binding.
+     * @throws InterruptedException if interrupted while waiting for binding.
+     */
     private IPrintSpooler getRemoteInstanceLazy() throws TimeoutException, InterruptedException {
         synchronized (mLock) {
             if (mRemoteInstance != null) {
@@ -617,7 +722,26 @@ final class RemotePrintSpooler {
         }
     }
 
+    /**
+     * Ensures that the remote PrintSpooler service is bound.
+     *
+     * <p>Invariants:
+     *
+     * <ul>
+     *   <li>Non-null completion: When this method completes normally, mRemoteInstance is non-null.
+     *   <li>Failure contract: If binding fails or times out, this method throws a TimeoutException.
+     *       It does not complete normally with a null mRemoteInstance.
+     *   <li>Binding state completion: When this method returns (normally or abruptly), mIsBinding
+     *       is false.
+     *   <li>Unbind status: mNeedsUnbind is true if and only if a framework service binding
+     *       registration exists that requires unbinding.
+     * </ul>
+     *
+     * @throws TimeoutException if binding fails or times out.
+     * @throws InterruptedException if interrupted while waiting for binding to complete.
+     */
     @GuardedBy("mLock")
+    @SuppressWarnings("AndroidFrameworkRequiresPermission") // Runs in system_server (SYSTEM_UID)
     private void bindLocked() throws TimeoutException, InterruptedException {
         while (mIsBinding) {
             mLock.wait();
@@ -627,7 +751,9 @@ final class RemotePrintSpooler {
             return;
         }
 
-        mIsBinding = true;
+        // Ensure any previous binds are released.  Since mRemoteInstance is null, this can't
+        // accidentally release an active binding.
+        unbindLocked();
 
         if (DEBUG) {
             Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] bindLocked() " +
@@ -635,6 +761,7 @@ final class RemotePrintSpooler {
         }
 
         try {
+            mIsBinding = true;
             int flags;
             if (mIsLowPriority) {
                 flags = Context.BIND_AUTO_CREATE;
@@ -642,13 +769,16 @@ final class RemotePrintSpooler {
                 flags = Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE;
             }
 
-            mContext.bindServiceAsUser(mIntent, mServiceConnection, flags, mUserHandle);
+            boolean bound =
+                    mContext.bindServiceAsUser(mIntent, mServiceConnection, flags, mUserHandle);
+            mNeedsUnbind = true;
+            if (!bound) {
+                unbindLocked();
+                throw new TimeoutException("Failed to initiate binding to print spooler service");
+            }
 
             final long startMillis = SystemClock.uptimeMillis();
-            while (true) {
-                if (mRemoteInstance != null) {
-                    break;
-                }
+            while (mIsBinding) {
                 final long elapsedMillis = SystemClock.uptimeMillis() - startMillis;
                 final long remainingMillis = BIND_SPOOLER_SERVICE_TIMEOUT - elapsedMillis;
                 if (remainingMillis <= 0) {
@@ -656,26 +786,55 @@ final class RemotePrintSpooler {
                 }
                 mLock.wait(remainingMillis);
             }
-
-            mCanUnbind = true;
+            if (mRemoteInstance == null) {
+                // Not strictly a timeout, but indicates that binding failed.
+                throw new TimeoutException("Failed to bind to print spooler service");
+            }
         } finally {
             mIsBinding = false;
             mLock.notifyAll();
         }
     }
 
+    @GuardedBy("mLock")
     private void unbindLocked() {
+        if (mUnbindScheduled) {
+            mHandler.removeCallbacks(mUnbindRunnable);
+            mUnbindScheduled = false;
+        }
+        if (!mNeedsUnbind) {
+            return;
+        }
         if (mRemoteInstance == null) {
+            // If mNeedsUnbind is true and mRemoteInstance was already cleared, it means a previous
+            // connection died or produced a null binding.  We can clean up immediately without
+            // waiting for operations to finish.
+            if (DEBUG) {
+                Slog.i(
+                        LOG_TAG,
+                        "[user: "
+                                + mUserHandle.getIdentifier()
+                                + "] unbindLocked() (dead connection)");
+            }
+            mNeedsUnbind = false;
+            mIsBinding = false;
+            mContext.unbindService(mServiceConnection);
+            mLock.notifyAll();
             return;
         }
         while (true) {
-            if (mCanUnbind) {
+            if (mActiveOperationCount == 0 || mRemoteInstance == null) {
                 if (DEBUG) {
                     Slog.i(LOG_TAG, "[user: " + mUserHandle.getIdentifier() + "] unbindLocked()");
                 }
-                clearClientLocked();
-                mRemoteInstance = null;
+                if (mRemoteInstance != null) {
+                    clearClientLocked();
+                    mRemoteInstance = null;
+                }
+                mNeedsUnbind = false;
+                mIsBinding = false;
                 mContext.unbindService(mServiceConnection);
+                mLock.notifyAll();
                 return;
             }
             try {
@@ -684,9 +843,9 @@ final class RemotePrintSpooler {
                 /* ignore */
             }
         }
-
     }
 
+    @GuardedBy("mLock")
     private void setClientLocked() {
         try {
             mRemoteInstance.setClient(mClient);
@@ -695,6 +854,7 @@ final class RemotePrintSpooler {
         }
     }
 
+    @GuardedBy("mLock")
     private void clearClientLocked() {
         try {
             mRemoteInstance.setClient(null);
@@ -722,6 +882,8 @@ final class RemotePrintSpooler {
             synchronized (mLock) {
                 mRemoteInstance = IPrintSpooler.Stub.asInterface(service);
                 setClientLocked();
+                mIsBinding = false;
+                mNeedsUnbind = true;
                 mLock.notifyAll();
             }
         }
@@ -733,6 +895,33 @@ final class RemotePrintSpooler {
                     clearClientLocked();
                     mRemoteInstance = null;
                 }
+                mIsBinding = false;
+                mLock.notifyAll();
+            }
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            synchronized (mLock) {
+                if (mRemoteInstance != null) {
+                    clearClientLocked();
+                    mRemoteInstance = null;
+                }
+                mIsBinding = false;
+                mLock.notifyAll();
+            }
+        }
+
+        @Override
+        public void onNullBinding(ComponentName name) {
+            synchronized (mLock) {
+                if (mRemoteInstance != null) {
+                    clearClientLocked();
+                    mRemoteInstance = null;
+                }
+                mIsBinding = false;
+                mNeedsUnbind = true;
+                mLock.notifyAll();
             }
         }
     }

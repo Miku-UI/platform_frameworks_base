@@ -19,6 +19,7 @@ package com.android.systemui.bouncer.domain.interactor
 import android.app.StatusBarManager.SESSION_KEYGUARD
 import android.app.compat.CompatChanges
 import android.content.res.Configuration
+import android.os.UserHandle
 import android.text.ShowSecretsSetting
 import com.android.app.tracing.FlowTracing.traceAsCounter
 import com.android.app.tracing.coroutines.asyncTraced as async
@@ -26,6 +27,7 @@ import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.SceneKey
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.authentication.domain.interactor.AuthenticationInteractor
+import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.Password
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.Pattern
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.Pin
@@ -41,29 +43,35 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.deviceentry.domain.interactor.ActiveUnlockInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor
+import com.android.systemui.deviceentry.domain.interactor.DeviceEntryHapticsInteractor
 import com.android.systemui.log.SessionTracker
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.scene.domain.interactor.LargeScreenSpecificBehaviorInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
+import com.android.systemui.user.domain.interactor.SelectedUserInteractor
+import com.android.systemui.user.domain.interactor.UserLockedInteractor
+import com.android.systemui.user.domain.interactor.UserLogoutInteractor
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
-import com.android.text.flags.Flags as TextFlags
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /** Encapsulates business logic and application state accessing use-cases. */
 @SysUISingleton
@@ -76,15 +84,24 @@ constructor(
     private val deviceEntryFaceAuthInteractor: DeviceEntryFaceAuthInteractor,
     private val falsingInteractor: FalsingInteractor,
     private val powerInteractor: PowerInteractor,
+    private val largeScreenSpecificBehaviorInteractor: LargeScreenSpecificBehaviorInteractor,
     private val uiEventLogger: UiEventLogger,
     private val sessionTracker: SessionTracker,
-    sceneInteractor: SceneInteractor,
+    sceneInteractor: LegacySceneInteractor,
     sceneBackInteractor: SceneBackInteractor,
     private val activeUnlockInteractor: ActiveUnlockInteractor,
     @ShadeDisplayAware private val configurationInteractor: ConfigurationInteractor,
+    private val userLogoutInteractor: UserLogoutInteractor,
+    private val userLockedInteractor: UserLockedInteractor,
+    private val deviceProvisioningInteractor: DeviceProvisioningInteractor,
+    private val selectedUserInteractor: SelectedUserInteractor,
+    private val deviceEntryHapticsInteractor: DeviceEntryHapticsInteractor,
 ) {
     private val _onIncorrectBouncerInput = MutableSharedFlow<Unit>()
     val onIncorrectBouncerInput: SharedFlow<Unit> = _onIncorrectBouncerInput
+
+    /** Whether a user switch is currently in progress. */
+    val isUserSwitching: StateFlow<Boolean> = selectedUserInteractor.isUserSwitching
 
     /** Whether the auto confirm feature is enabled for the currently-selected user. */
     val isAutoConfirmEnabled: StateFlow<Boolean> = authenticationInteractor.isAutoConfirmEnabled
@@ -99,56 +116,89 @@ constructor(
     val isPinEnhancedPrivacyEnabled: StateFlow<Boolean> =
         authenticationInteractor.isPinEnhancedPrivacyEnabled
 
-    /** Whether the user switcher should be displayed within the bouncer UI on large screens. */
-    val isUserSwitcherVisible: Flow<Boolean> =
-        authenticationInteractor.authenticationMethod.map { authMethod ->
-            when (authMethod) {
-                Sim -> false
-                else -> repository.isUserSwitcherEnabledInConfig
-            }
+    private fun calculateIsUserSwitcherVisible(authMethod: AuthenticationMethodModel): Boolean {
+        return when (authMethod) {
+            Sim -> false
+            else -> repository.isUserSwitcherEnabledInConfig
         }
+    }
+
+    private fun calculateIsOneHandedModeSupported(
+        isUserSwitcherVisible: Boolean,
+        authMethod: AuthenticationMethodModel,
+    ): Boolean {
+        return isUserSwitcherVisible ||
+            (repository.isOneHandedBouncerSupportedInConfig && authMethod !is Password)
+    }
+
+    /** Whether the user switcher should be displayed within the bouncer UI on large screens. */
+    val isUserSwitcherVisible: StateFlow<Boolean> =
+        authenticationInteractor.authenticationMethod
+            .map { authMethod -> calculateIsUserSwitcherVisible(authMethod) }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.WhileSubscribed(),
+                initialValue =
+                    calculateIsUserSwitcherVisible(
+                        authenticationInteractor.authenticationMethod.value
+                    ),
+            )
 
     /**
      * Whether one handed bouncer mode is supported on large screen devices. This allows user to
      * double tap on the half of the screen to bring the bouncer input to that side of the screen.
      */
-    val isOneHandedModeSupported: Flow<Boolean> =
+    val isOneHandedModeSupported: StateFlow<Boolean> =
         combine(
-            isUserSwitcherVisible,
-            authenticationInteractor.authenticationMethod,
-            configurationInteractor.onAnyConfigurationChange,
-        ) { userSwitcherVisible, authMethod, _ ->
-            userSwitcherVisible ||
-                (repository.isOneHandedBouncerSupportedInConfig && (authMethod !is Password))
-        }
+                isUserSwitcherVisible,
+                authenticationInteractor.authenticationMethod,
+                configurationInteractor.onAnyConfigurationChange,
+            ) { userSwitcherVisible, authMethod, _ ->
+                calculateIsOneHandedModeSupported(userSwitcherVisible, authMethod)
+            }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.WhileSubscribed(),
+                initialValue =
+                    calculateIsOneHandedModeSupported(
+                        isUserSwitcherVisible =
+                            calculateIsUserSwitcherVisible(
+                                authenticationInteractor.authenticationMethod.value
+                            ),
+                        authMethod = authenticationInteractor.authenticationMethod.value,
+                    ),
+            )
 
     /** Whether characters in password/secret fields should be obfuscated based on input source. */
     val isPasswordObfuscationRequired: Flow<Boolean> =
-        if (!TextFlags.splitShowPasswordsToTouchAndPhysical()) {
-            flowOf(false)
-        } else {
-            combine(
-                configurationInteractor.configurationValues,
-                authenticationInteractor.isShowPasswordsTouchEnabled,
-                authenticationInteractor.isShowPasswordsPhysicalEnabled,
-            ) { config, touchEnabled, physicalEnabled ->
-                if (
-                    !CompatChanges.isChangeEnabled(
-                        ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL
-                    )
-                ) {
-                    false
-                } else {
-                    val keyboardConnected = config.keyboard != Configuration.KEYBOARD_NOKEYS
-                    val shouldShow = if (keyboardConnected) physicalEnabled else touchEnabled
-                    !shouldShow
-                }
+        combine(
+            configurationInteractor.configurationValues,
+            authenticationInteractor.isShowPasswordsTouchEnabled,
+            authenticationInteractor.isShowPasswordsPhysicalEnabled,
+        ) { config, touchEnabled, physicalEnabled ->
+            if (
+                !CompatChanges.isChangeEnabled(
+                    ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL
+                )
+            ) {
+                false
+            } else {
+                val keyboardConnected = config.keyboard != Configuration.KEYBOARD_NOKEYS
+                val shouldShow = if (keyboardConnected) physicalEnabled else touchEnabled
+                !shouldShow
             }
         }
 
     /** Whether interactions should be improved for large-screen (non-handheld) form factor. */
     val isImproveLargeScreenInteractionEnabled: Boolean
-        get() = repository.isImproveLargeScreenInteractionEnabledInConfig
+        get() = largeScreenSpecificBehaviorInteractor.isImproveLargeScreenInteractionEnabled
+
+    /**
+     * Whether to show a "back" button on bouncer. This is enabled for large screen interaction as
+     * these typically don't rely on touch gestures to go back.
+     */
+    val isBackButtonOnBouncerEnabled: Boolean
+        get() = largeScreenSpecificBehaviorInteractor.isBackButtonOnBouncerEnabled
 
     /** Whether showing the accessibility button on the bouncer is enabled. */
     val isShowAccessibilityButtonOnBouncerEnabled: Boolean =
@@ -181,16 +231,13 @@ constructor(
     /** Emits a [Unit] each time a lockout is started for the selected user. */
     val onLockoutStarted: Flow<Unit> =
         authenticationInteractor.onAuthenticationResult
-            .filter { successfullyAuthenticated ->
-                !successfullyAuthenticated && authenticationInteractor.lockoutEndTime != null
+            .filter { result ->
+                !result.isSuccessful && authenticationInteractor.lockoutEndTime != null
             }
             .map {}
 
     /** X coordinate of the last recorded touch position on the lockscreen. */
     val lastRecordedLockscreenTouchPosition = repository.lastRecordedLockscreenTouchPosition
-
-    /** Value between 0-1 that specifies by how much the bouncer UI should be scaled down. */
-    val scale: StateFlow<Float> = repository.scale.asStateFlow()
 
     /** The scene to show when bouncer is dismissed. */
     val dismissDestination: Flow<SceneKey> =
@@ -221,6 +268,16 @@ constructor(
             .distinctUntilChanged()
             .traceAsCounter("bouncer_expansion") { (it * 100f).toInt() }
 
+    /** Flow indicating if the user should be signed out when going back on the bouncer. */
+    val shouldSignOutOnBouncerBack: Flow<Boolean> =
+        combine(
+            userLogoutInteractor.isLogoutToSystemUserEnabled,
+            userLockedInteractor.isUserUnlocked(UserHandle.CURRENT),
+            deviceProvisioningInteractor.isDeviceProvisioned,
+        ) { isLogoutEnabled, isUnlocked, isProvisioned ->
+            isLogoutEnabled && !isUnlocked && isProvisioned
+        }
+
     /**
      * Returns true if a passive authentication method (such as face authentication or watch unlock)
      * may authenticate the device before the user has the opportunity to enter their
@@ -239,6 +296,16 @@ constructor(
 
     fun isFalseBackgroundTap(): Boolean {
         return falsingInteractor.isFalseTap(FalsingManager.MODERATE_PENALTY)
+    }
+
+    /**
+     * Notifies that the background of the bouncer was tapped. If the tap is determined not to be a
+     * false tap, registers intentional user input.
+     */
+    fun onBackgroundTap() {
+        if (!isFalseBackgroundTap()) {
+            onIntentionalUserInput()
+        }
     }
 
     /**
@@ -279,22 +346,6 @@ constructor(
         // todo (b/375245685) investigate why this is not working as expected when it is
         //  wired up with SBKVM
         repository.recordLockscreenTouchPosition(x)
-    }
-
-    fun onBackEventProgressed(progress: Float) {
-        // this is applicable only for compose bouncer without flexiglass
-        SceneContainerFlag.assertInLegacyMode()
-        repository.scale.value = (mapBackEventProgressToScale(progress))
-    }
-
-    fun onBackEventCancelled() {
-        // this is applicable only for compose bouncer without flexiglass
-        SceneContainerFlag.assertInLegacyMode()
-        repository.scale.value = DEFAULT_SCALE
-    }
-
-    fun resetScale() {
-        repository.scale.value = DEFAULT_SCALE
     }
 
     /**
@@ -376,6 +427,8 @@ constructor(
     suspend fun onImeHiddenByUser() {
         _onImeHiddenByUser.emit(Unit)
     }
+
+    fun shouldPlayUnlockSound() = deviceEntryHapticsInteractor.isEntrySoundEnabled()
 
     private fun mapBackEventProgressToScale(progress: Float): Float {
         // TODO(b/263819310): Update the interpolator to match spec.

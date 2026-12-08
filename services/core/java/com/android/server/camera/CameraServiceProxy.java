@@ -23,6 +23,7 @@ import static com.android.internal.util.FrameworkStatsLog.CAMERA_FEATURE_COMBINA
 import static com.android.internal.util.FrameworkStatsLog.CAMERA_FEATURE_COMBINATION_QUERY_EVENT__STATUS_CODE__ERROR_ILLEGAL_ARGUMENT;
 import static com.android.internal.util.FrameworkStatsLog.CAMERA_FEATURE_COMBINATION_QUERY_EVENT__STATUS_CODE__ERROR_INVALID_OPERATION;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -124,25 +125,12 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * CameraServiceProxy is the system_server analog to the camera service running in cameraserver.
- *
- * @hide
  */
+@Hide
 public class CameraServiceProxy extends SystemService
         implements Handler.Callback, IBinder.DeathRecipient {
     private static final String TAG = "CameraService_proxy";
-    private static final boolean DEBUG;
-
-    // TODO(b/442009819): inline DEBUG once Flag is ramped-up
-    static {
-        boolean debug = false;
-        try {
-            debug = Log.isLoggable(TAG, Log.DEBUG) || Flags.fixManagedProfilesReceiver();
-        } catch (Throwable t) {
-            Slogf.e(TAG, t, "Error setting DEBUG (most likely reading "
-                    + "Flags.fixManagedProfilesReceiver()");
-        }
-        DEBUG = debug;
-    }
+    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
     /**
      * This must match the ICameraService.aidl definition
@@ -205,9 +193,11 @@ public class CameraServiceProxy extends SystemService
     // Handler message codes
     private static final int MSG_SWITCH_USER = 1;
     private static final int MSG_NOTIFY_DEVICE_STATE = 2;
+    private static final int MSG_NOTIFY_USB_DEVICE_HOTPLUG = 3;
 
     private static final int RETRY_DELAY_TIME = 20; //ms
     private static final int RETRY_TIMES = 60;
+    private static final int RETRY_TIMES_FOR_LAZY_CAMERA_SERVICE = 180;
 
     @IntDef(flag = true, prefix = { "DEVICE_STATE_" }, value = {
             ICameraService.DEVICE_STATE_BACK_COVERED,
@@ -262,6 +252,8 @@ public class CameraServiceProxy extends SystemService
     private ScheduledThreadPoolExecutor mLogWriterService = new ScheduledThreadPoolExecutor(
             /*corePoolSize*/ 1);
 
+    private final boolean mEnableCameraRefreshRateRange;
+
     /**
      * Interface to track camera analytics
      */
@@ -298,9 +290,12 @@ public class CameraServiceProxy extends SystemService
         private int mErrorState;
 
         private long mDurationOrStartTimeMs;  // Either start time, or duration once completed
-        public CameraExtensionSessionStats mExtSessionStats = null;
+        @Nullable
+        public CameraExtensionSessionStats mExtSessionStats;
         private final boolean mSharedMode;
         private final int mInputFormat;
+        private int mExtensionNightModeIndicator;
+        private int mAeMode;
 
         CameraUsageEvent(String cameraId, int facing, String clientName, int apiLevel,
                 boolean isNdk, int action, int latencyMs, int operatingMode, boolean deviceError,
@@ -322,6 +317,8 @@ public class CameraServiceProxy extends SystemService
             mSharedMode = sharedMode;
             mInputFormat = inputFormat;
             mMostRequestedFpsRange = new Range<Integer>(0, 0);
+            mExtensionNightModeIndicator = 0;
+            mAeMode = -1;
         }
 
         public void markCompleted(int internalReconfigure, long requestCount,
@@ -329,7 +326,8 @@ public class CameraServiceProxy extends SystemService
                 List<CameraStreamStats>  streamStats, String userTag,
                 int videoStabilizationMode, boolean usedUltraWide,
                 boolean usedZoomOverride, Range<Integer> mostRequestedFpsRange,
-                CameraExtensionSessionStats extStats, int errorState) {
+                CameraExtensionSessionStats extStats, int errorState,
+                int extensionNightModeIndicator, int aeMode) {
             if (mCompleted) {
                 return;
             }
@@ -347,6 +345,8 @@ public class CameraServiceProxy extends SystemService
             mExtSessionStats = extStats;
             mMostRequestedFpsRange = mostRequestedFpsRange;
             mErrorState = errorState;
+            mExtensionNightModeIndicator = extensionNightModeIndicator;
+            mAeMode = aeMode;
             if (CameraServiceProxy.DEBUG) {
                 Slog.v(TAG, "A camera facing " + cameraFacingToString(mCameraFacing) +
                         " was in use by " + mClientName + " for " +
@@ -421,10 +421,13 @@ public class CameraServiceProxy extends SystemService
                 String mostRequestedFpsRangeDebug = Flags.analytics24q3()
                         ? ", mostRequestedFpsRange " + mMostRequestedFpsRange
                         : "";
-                String extensionCaptureFormatDebug = Flags.analytics24q3()
-                        ? " extensionCaptureFormat " + mExtSessionStats.captureFormat
-                        : "";
+                String extensionCaptureFormatDebug = "";
+                if (Flags.analytics24q3()) {
+                    extensionCaptureFormatDebug = mExtSessionStats != null
+                            ? ", extensionCaptureFormat " + mExtSessionStats.captureFormat
+                            : ", no mExtSessionStats";
 
+                }
                 Slog.v(TAG, "CAMERA_ACTION_EVENT: action " + mAction
                         + " clientName " + mClientName
                         + ", duration " + getDuration()
@@ -451,7 +454,9 @@ public class CameraServiceProxy extends SystemService
                         + ", inputFormat " + mInputFormat
                         + ", mExtSessionStats {type " + extensionType
                         + " isAdvanced " + extensionIsAdvanced
-                        + extensionCaptureFormatDebug + "}");
+                        + extensionCaptureFormatDebug + "}"
+                        + ", extensionNightModeIndicator " + mExtensionNightModeIndicator
+                        + ", aeMode " + mAeMode);
             }
 
             // Convert from CameraStreamStats to CameraStreamProto
@@ -520,7 +525,9 @@ public class CameraServiceProxy extends SystemService
                     mUsedZoomOverride,
                     mMostRequestedFpsRange.getLower(), mMostRequestedFpsRange.getUpper(),
                     extensionCaptureFormat, /* errorState */ mErrorState,
-                    mSharedMode, getMultiResolutionMode(), hasInputStream, mInputFormat);
+                    mSharedMode, getMultiResolutionMode(), hasInputStream, mInputFormat,
+                    mExtensionNightModeIndicator,
+                    mAeMode);
 
         }
 
@@ -688,8 +695,18 @@ public class CameraServiceProxy extends SystemService
                         UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE,
                                 android.hardware.usb.UsbDevice.class);
                         if (device != null) {
-                            notifyUsbDeviceHotplugLocked(device,
-                                    action.equals(UsbManager.ACTION_USB_DEVICE_ATTACHED));
+                            Slogf.d(TAG, "USB device %s: %s",
+                                    action.equals(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                                    ? "attached" : "detached", device);
+                            if (Flags.lazyCameraserver()) {
+                                notifyUsbDeviceHotplugWithRetries(
+                                        RETRY_TIMES_FOR_LAZY_CAMERA_SERVICE,
+                                        device, action.equals(
+                                        UsbManager.ACTION_USB_DEVICE_ATTACHED));
+                            } else {
+                                notifyUsbDeviceHotplugLocked(device,
+                                        action.equals(UsbManager.ACTION_USB_DEVICE_ATTACHED));
+                            }
                         }
                     }
                     break;
@@ -1012,6 +1029,7 @@ public class CameraServiceProxy extends SystemService
         public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
                 String[] args, ShellCallback callback, ResultReceiver resultReceiver)
                 throws RemoteException {
+            Binder.enforceShellCommandUid(resultReceiver);
             new CSPShellCmd(CameraServiceProxy.this)
                 .exec(this, in, out, err, args, callback, resultReceiver);
         }
@@ -1110,6 +1128,9 @@ public class CameraServiceProxy extends SystemService
                 clearDeviceStateFlags(ICameraService.DEVICE_STATE_FOLDED);
             }
         });
+
+        mEnableCameraRefreshRateRange = context.getResources().getBoolean(
+                com.android.internal.R.bool.config_cameraRefreshRateRangeEnabled);
     }
 
     /**
@@ -1160,6 +1181,15 @@ public class CameraServiceProxy extends SystemService
             } break;
             case MSG_NOTIFY_DEVICE_STATE: {
                 notifyDeviceStateWithRetries(msg.arg1);
+            } break;
+            case MSG_NOTIFY_USB_DEVICE_HOTPLUG: {
+                if (Flags.lazyCameraserver()) {
+                    boolean attached = msg.arg2 == 1;
+                    UsbDevice device = (UsbDevice) msg.obj;
+                    notifyUsbDeviceHotplugWithRetries(msg.arg1, device, attached);
+                } else {
+                    Slog.e(TAG, "CameraServiceProxy error, invalid message: " + msg.what);
+                }
             } break;
             default: {
                 Slog.e(TAG, "CameraServiceProxy error, invalid message: " + msg.what);
@@ -1501,30 +1531,54 @@ public class CameraServiceProxy extends SystemService
         return true;
     }
 
-    private boolean notifyUsbDeviceHotplugLocked(@NonNull UsbDevice device, boolean attached) {
-        // Only handle external USB camera devices
-        if (device.getHasVideoCapture()) {
-            // Forward the usb hotplug event to the native camera service running in the
-            // cameraserver
-            // process.
-            ICameraService cameraService = getCameraServiceRawLocked();
-            if (cameraService == null) {
-                Slog.w(TAG, "Could not notify cameraserver, camera service not available.");
-                return false;
+    private void notifyUsbDeviceHotplugWithRetries(int retries, @NonNull UsbDevice device,
+            boolean attached) {
+        synchronized (mLock) {
+            if (!device.getHasVideoCapture()) {
+                Slogf.d(TAG,
+                        "Ignoring USB device hotplug: UsbDevice %s does not have video capture",
+                        device.getDeviceName());
+                return;
             }
-
-            try {
-                int eventType = attached ? ICameraService.EVENT_USB_DEVICE_ATTACHED
-                        : ICameraService.EVENT_USB_DEVICE_DETACHED;
-                mCameraServiceRaw.notifySystemEvent(eventType, new int[]{device.getDeviceId()});
-            } catch (RemoteException e) {
-                Slog.w(TAG, "Could not notify cameraserver, remote exception: " + e);
-                // Not much we can do if camera service is dead.
-                return false;
+            if (notifyUsbDeviceHotplugLocked(device, attached)) {
+                return;
             }
-            return true;
+            if (retries <= 0 || !attached) {
+                return;
+            }
+            Slog.i(TAG, "Could not notify camera service of USB hotplug, retrying...");
+            Message msg = mHandler.obtainMessage(MSG_NOTIFY_USB_DEVICE_HOTPLUG, retries - 1,
+                    attached ? 1 : 0, device);
+            mHandler.sendMessageDelayed(msg, RETRY_DELAY_TIME);
         }
-        return false;
+    }
+
+    @GuardedBy("mLock")
+    private boolean notifyUsbDeviceHotplugLocked(@NonNull UsbDevice device, boolean attached) {
+        if (!Flags.lazyCameraserver()) {
+            // Only handle external USB camera devices
+            if (!device.getHasVideoCapture()) {
+                return false;
+            }
+        }
+        // Forward the usb hotplug event to the native camera service running in the
+        // cameraserverprocess.
+        ICameraService cameraService = getCameraServiceRawLocked();
+        if (cameraService == null) {
+            Slog.w(TAG, "Could not notify cameraserver, camera service not available.");
+            return false;
+        }
+
+        try {
+            int eventType = attached ? ICameraService.EVENT_USB_DEVICE_ATTACHED
+                    : ICameraService.EVENT_USB_DEVICE_DETACHED;
+            mCameraServiceRaw.notifySystemEvent(eventType, new int[]{device.getDeviceId()});
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Could not notify cameraserver, remote exception: " + e);
+            // Not much we can do if camera service is dead.
+            return false;
+        }
+        return true;
     }
 
     private float getMinFps(CameraSessionStats cameraState) {
@@ -1556,6 +1610,8 @@ public class CameraServiceProxy extends SystemService
         int sessionIdx = cameraState.getSessionIndex();
         int errorState = cameraState.getErrorState();
         boolean sharedMode = cameraState.getSharedMode();
+        int extensionNightModeIndicator = cameraState.getExtensionNightModeIndicator();
+        int aeMode = cameraState.getAeMode();
         CameraExtensionSessionStats extSessionStats = cameraState.getExtensionSessionStats();
         Range<Integer> mostRequestedFpsRange = Flags.analytics24q3()
                 ? cameraState.getMostRequestedFpsRange()
@@ -1598,7 +1654,7 @@ public class CameraServiceProxy extends SystemService
                     }
                     // If not already active, notify window manager about this new package using a
                     // camera
-                    if (!alreadyActivePackage) {
+                    if (!alreadyActivePackage && mEnableCameraRefreshRateRange) {
                         WindowManagerInternal wmi =
                                 LocalServices.getService(WindowManagerInternal.class);
                         float minFps = getMinFps(cameraState);
@@ -1619,7 +1675,8 @@ public class CameraServiceProxy extends SystemService
                                 /*resultErrorCount*/0, /*deviceError*/false, streamStats,
                                 /*userTag*/"", /*videoStabilizationMode*/-1, /*usedUltraWide*/false,
                                 /*usedZoomOverride*/false, new Range<Integer>(0, 0),
-                                new CameraExtensionSessionStats(), errorState);
+                                new CameraExtensionSessionStats(),
+                                errorState, 0, -1);
                         mCameraEventHistory.add(oldEvent);
                     }
                     break;
@@ -1631,7 +1688,8 @@ public class CameraServiceProxy extends SystemService
                         doneEvent.markCompleted(internalReconfigureCount, requestCount,
                                 resultErrorCount, deviceError, streamStats, userTag,
                                 videoStabilizationMode, usedUltraWide, usedZoomOverride,
-                                mostRequestedFpsRange, extSessionStats, errorState);
+                                mostRequestedFpsRange, extSessionStats,
+                                errorState, extensionNightModeIndicator, aeMode);
                         mCameraEventHistory.add(doneEvent);
                         // Do not double count device error
                         deviceError = false;

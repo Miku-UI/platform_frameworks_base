@@ -32,17 +32,24 @@ namespace io {
 // and copied into memory when opened. Otherwise it is mmapped from the ZIP archive.
 class ZipFile : public IFile {
  public:
-  ZipFile(::ZipArchiveHandle handle, const ::ZipEntry& entry, const android::Source& source);
+  ZipFile(::ZipArchiveHandle handle, const ::ZipEntry64& entry, const android::Source& source);
 
   std::unique_ptr<IData> OpenAsData() override;
   std::unique_ptr<android::InputStream> OpenInputStream() override;
   const android::Source& GetSource() const override;
   bool WasCompressed() override;
+  bool UsesMaxCompression() override;
+  bool UsesMinCompression() override;
+  std::unique_ptr<IData> OpenAsRawData() override;
   bool GetModificationTime(struct tm* buf) const override;
+
+  const ::ZipEntry64* GetZipEntry() const {
+    return &zip_entry_;
+  }
 
  private:
   ::ZipArchiveHandle zip_handle_;
-  ::ZipEntry zip_entry_;
+  ::ZipEntry64 zip_entry_;
   android::Source source_;
 };
 

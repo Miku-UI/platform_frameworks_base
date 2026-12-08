@@ -16,6 +16,7 @@
 
 package com.android.server.display;
 
+import static android.Manifest.permission.ACCESS_PRIVATE_DISPLAYS;
 import static android.Manifest.permission.ADD_ALWAYS_UNLOCKED_DISPLAY;
 import static android.Manifest.permission.ADD_TRUSTED_DISPLAY;
 import static android.Manifest.permission.CAPTURE_SECURE_VIDEO_OUTPUT;
@@ -25,14 +26,17 @@ import static android.Manifest.permission.CONTROL_DISPLAY_BRIGHTNESS;
 import static android.Manifest.permission.INTERNAL_SYSTEM_WINDOW;
 import static android.Manifest.permission.MANAGE_DISPLAYS;
 import static android.Manifest.permission.MODIFY_HDR_CONVERSION_MODE;
+import static android.Manifest.permission.READ_FRAME_BUFFER;
 import static android.Manifest.permission.RESTRICT_DISPLAY_MODES;
 import static android.Manifest.permission.WRITE_SETTINGS;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED;
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
+import static android.companion.virtualdevice.flags.Flags.supportSingleAppMirroring;
 import static android.hardware.display.DisplayManager.BRIGHTNESS_UNIT_NITS;
 import static android.hardware.display.DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE;
-import static android.hardware.display.DisplayManager.EXTERNAL_DISPLAY_CONNECTION_PREFERENCE_DEFAULT;
+import static android.hardware.display.DisplayManager.BRIGHTNESS_UNIT_RAW;
 import static android.hardware.display.DisplayManager.DEFAULT_HDR_PREFERENCE;
+import static android.hardware.display.DisplayManager.EXTERNAL_DISPLAY_CONNECTION_PREFERENCE_DEFAULT;
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH;
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED;
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
@@ -47,6 +51,7 @@ import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_SECUR
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED;
 import static android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED;
+import static android.hardware.display.DisplayManager.brightnessUnitToString;
 import static android.hardware.display.DisplayManagerGlobal.DisplayEvent;
 import static android.hardware.display.DisplayManagerGlobal.InternalEventFlag;
 import static android.hardware.display.DisplayManagerGlobal.eventsToString;
@@ -68,6 +73,22 @@ import static android.provider.Settings.Secure.RESOLUTION_MODE_UNKNOWN;
 import static android.text.TextUtils.formatSimple;
 import static android.view.Display.HdrCapabilities.HDR_TYPE_INVALID;
 
+import static com.android.internal.util.Preconditions.checkNotNull;
+import static com.android.server.display.DisplayGroupEvent.DISPLAY_GROUP_EVENT_ADDED;
+import static com.android.server.display.DisplayGroupEvent.DISPLAY_GROUP_EVENT_CHANGED;
+import static com.android.server.display.DisplayGroupEvent.DISPLAY_GROUP_EVENT_REMOVED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_ADDED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_BASIC_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_COMMITTED_STATE_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_CONNECTED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_DEVICE_STATE_TRANSITION;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_DISCONNECTED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_FRAME_RATE_OVERRIDES_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_HDR_SDR_RATIO_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_REFRESH_RATE_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_REMOVED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_STATE_CHANGED;
+import static com.android.server.display.LogicalDisplayEvent.LOGICAL_DISPLAY_EVENT_SWAPPED;
 import static com.android.server.display.brightness.BrightnessUtils.isValidBrightnessValue;
 import static com.android.server.display.layout.Layout.Display.POSITION_REAR;
 
@@ -86,7 +107,6 @@ import android.app.TaskStackListener;
 import android.app.backup.BackupManager;
 import android.app.compat.CompatChanges;
 import android.companion.virtual.IVirtualDevice;
-import android.companion.virtual.VirtualDeviceManager;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.content.BroadcastReceiver;
@@ -113,12 +133,15 @@ import android.hardware.display.AmbientBrightnessDayStats;
 import android.hardware.display.BrightnessChangeEvent;
 import android.hardware.display.BrightnessConfiguration;
 import android.hardware.display.BrightnessInfo;
+import android.hardware.display.BrightnessRangeOverrideRequest;
 import android.hardware.display.Curve;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManagerGlobal;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.DisplayManagerInternal.DisplayGroupListener;
+import android.hardware.display.DisplayManagerInternal.DisplayInfos;
 import android.hardware.display.DisplayManagerInternal.DisplayTransactionListener;
+import android.hardware.display.DisplayManagerInternal.MultiDisplayListener;
 import android.hardware.display.DisplayTopology;
 import android.hardware.display.DisplayTopologyGraph;
 import android.hardware.display.DisplayViewport;
@@ -160,6 +183,7 @@ import android.provider.DeviceConfigInterface;
 import android.provider.Settings;
 import android.sysprop.DisplayProperties;
 import android.text.TextUtils;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.CopyOnWriteSparseArray;
 import android.util.EventLog;
@@ -178,7 +202,9 @@ import android.view.DisplayInfo;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceControl.RefreshRateRange;
+import android.view.WindowId;
 import android.window.DisplayWindowPolicyController;
+import android.window.InputTransferToken;
 import android.window.ScreenCapture;
 import android.window.ScreenCapture.ScreenCaptureParams;
 import android.window.ScreenCaptureInternal;
@@ -194,6 +220,7 @@ import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.SettingsWrapper;
+import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.AnimationThread;
 import com.android.server.DisplayThread;
 import com.android.server.LocalServices;
@@ -203,9 +230,10 @@ import com.android.server.UiThread;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 import com.android.server.display.LogicalDisplay.CachedDisplayInfo;
 import com.android.server.display.ModeRequestManager.RequestStatus;
+import com.android.server.display.brightness.BrightnessOverride;
+import com.android.server.display.brightness.BrightnessRangeOverride;
 import com.android.server.display.config.SensorData;
 import com.android.server.display.feature.DeviceConfigParameterProvider;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.layout.Layout;
 import com.android.server.display.mode.DisplayModeDirector;
@@ -228,13 +256,19 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 /**
@@ -347,6 +381,9 @@ public final class DisplayManagerService extends SystemService {
     // It is read from DeviceConfig and is updated via a listener if the config changes.
     private volatile boolean mIsHdrOutputControlEnabled;
 
+    // The number of connected external displays in the topology.
+    private final AtomicInteger mExternalDisplayCountInTopology = new AtomicInteger(0);
+
     // Display mode chosen by user.
     private Display.Mode mUserPreferredMode;
     @HdrConversionMode.ConversionMode
@@ -397,7 +434,8 @@ public final class DisplayManagerService extends SystemService {
     private final HighBrightnessModeMetadataMapper mHighBrightnessModeMetadataMapper =
             new HighBrightnessModeMetadataMapper();
 
-    private final ModeRequestManager mModeRequestManager;
+    @VisibleForTesting
+    final ModeRequestManager mModeRequestManager;
 
     // List of all currently registered display adapters.
     private final ArrayList<DisplayAdapter> mDisplayAdapters = new ArrayList<>();
@@ -421,6 +459,10 @@ public final class DisplayManagerService extends SystemService {
     /** List of all display group listeners. */
     private final CopyOnWriteArrayList<DisplayGroupListener> mDisplayGroupListeners =
             new CopyOnWriteArrayList<>();
+
+    /** List of all multi-display listeners. */
+    @GuardedBy("mSyncRoot")
+    private final ArrayMap<MultiDisplayListener, Handler> mMultiDisplayListeners = new ArrayMap<>();
 
     /** All {@link DisplayPowerController}s indexed by {@link LogicalDisplay} ID. */
     private final SparseArray<DisplayPowerController> mDisplayPowerControllers =
@@ -551,6 +593,11 @@ public final class DisplayManagerService extends SystemService {
     // Lists of UIDs that are present on the displays. Maps displayId -> array of UIDs.
     private volatile SparseArray<IntArray> mDisplayAccessUIDs = new SparseArray<>();
 
+    // Tracks UIDs explicitly authorized to access private displays via valid host
+    // InputTransferTokens. The mapping is from displayId to the set of UIDs.
+    @GuardedBy("mSyncRoot")
+    private SparseArray<IntArray> mHostTokenAllowedUids = new SparseArray<>();
+
     private final Injector mInjector;
 
     // The minimum brightness curve, which guarantees that any brightness curve that dips below it
@@ -592,7 +639,6 @@ public final class DisplayManagerService extends SystemService {
     // Whether default display should be included in the display topology. Note that this should
     // only be used for the devices in projected mode.
     private boolean mIncludeDefaultDisplayInTopology = true;
-    private final boolean mStableEdidsFlag;
 
     private final BroadcastReceiver mIdleModeReceiver = new BroadcastReceiver() {
         @Override
@@ -641,7 +687,6 @@ public final class DisplayManagerService extends SystemService {
 
     private final DeviceConfigParameterProvider mConfigParameterProvider;
 
-    private final DisplayManagerFlags mFlags;
 
     private final DisplayNotificationManager mDisplayNotificationManager;
     private final ExternalDisplayStatsService mExternalDisplayStatsService;
@@ -689,19 +734,22 @@ public final class DisplayManagerService extends SystemService {
         Looper displayThreadLooper = DisplayThread.get().getLooper();
         mInjector = injector;
         mContext = context;
-        mFlags = injector.getFlags();
         mHandler = new DisplayManagerHandler(displayThreadLooper);
         mHandlerExecutor = new HandlerExecutor(mHandler);
         mUiHandler = UiThread.getHandler();
         mPersistentDataStore = mInjector.getPersistentDataStore();
-        mStableEdidsFlag = Boolean.parseBoolean(
-                SystemProperties.get("persist.debug.sf.stable_edid_ids", "false"))
-                ||  com.android.graphics.surfaceflinger.flags.Flags.stableEdidIds();
         mDisplayDeviceRepo = new DisplayDeviceRepository(
-                mSyncRoot, mPersistentDataStore, mStableEdidsFlag);
+                mSyncRoot, mPersistentDataStore);
         final var backupManager = new BackupManager(mContext);
         Consumer<Pair<DisplayTopology, DisplayTopologyGraph>> topologyChangedCallback =
                 update -> {
+                    DisplayTopology topology = update.first;
+                    int count = topology.allNodesIdMap().size();
+                    if (topology.allNodesIdMap().containsKey(Display.DEFAULT_DISPLAY)) {
+                        count--;
+                    }
+                    mExternalDisplayCountInTopology.set(count);
+
                     if (mInputManagerInternal != null) {
                         Slog.d(TAG,
                                 "Sending topology graph to Input Manager: " + update.second);
@@ -709,27 +757,36 @@ public final class DisplayManagerService extends SystemService {
                     } else {
                         Slog.w(TAG, "Not sending topology, mInputManagerInternal is null");
                     }
-                    deliverTopologyUpdate(update.first);
+                    deliverTopologyUpdate(topology);
                 };
-        mDisplayTopologyCoordinator = new DisplayTopologyCoordinator(
-                this::isExtendedDisplayAllowed, this::shouldIncludeDefaultDisplayInTopology,
+        mDisplayTopologyCoordinator = injector.getDisplayTopologyCoordinator(
+                this::isExtendedDisplayAllowed,
+                () -> mContext.getResources().getInteger(
+                        com.android.internal.R.integer.config_defaultExternalDisplayPosition),
+                this::shouldIncludeDefaultDisplayInTopology,
                 topologyChangedCallback, new HandlerExecutor(mHandler), mSyncRoot,
-                backupManager::dataChanged, mFlags,
-                displayId -> getDisplayInfoInternal(displayId, Process.myUid()));
+                backupManager::dataChanged,
+                displayId -> getDisplayInfoInternal(displayId, Process.myUid()),
+                this::getDisplayDeviceInfoInternal);
         Predicate<DisplayInfo> isDisplayAllowedInTopoogy =
                 mDisplayTopologyCoordinator::isDisplayAllowedInTopology;
-        mModeRequestManager = new ModeRequestManager(mHandler.getLooper(),
-                (ModeRequestManager.UserPreferredModeRequest[] originalData) -> {
+        mModeRequestManager = injector.getModeRequestManager(mHandler.getLooper(),
+                (ModeRequestManager.UserPreferredModeRequest[] requests) -> {
                     synchronized (mSyncRoot) {
-                        handleModeRequestRollbackLocked(originalData);
+                        setUserPreferredDisplayModesInternal(requests);
                     }
-                });
+                }, () -> {
+                    synchronized (mSyncRoot) {
+                        handleModeRequestDowngradeLocked();
+                    }
+                },  () -> scheduleTraversalLocked(false));
         mLogicalDisplayMapper = new LogicalDisplayMapper(mContext, foldSettingProvider,
-                mDisplayDeviceRepo, new LogicalDisplayListener(), mSyncRoot, mHandler, mFlags,
-                isDisplayAllowedInTopoogy, mStableEdidsFlag, mDisplayInfoCache,
-                mModeRequestManager);
+                mDisplayDeviceRepo, new LogicalDisplayListener(), mSyncRoot, mHandler,
+                isDisplayAllowedInTopoogy,
+                mDisplayTopologyCoordinator::lookUpUniqueIdOfDefaultSecondaryDisplay,
+                mDisplayInfoCache, mModeRequestManager);
         mDisplayModeDirector = new DisplayModeDirector(
-                context, mHandler, mFlags, mDisplayDeviceConfigProvider, mModeRequestManager);
+                context, mHandler, mDisplayDeviceConfigProvider, mModeRequestManager);
         mBrightnessSynchronizer = new BrightnessSynchronizer(mContext, displayThreadLooper);
         Resources resources = mContext.getResources();
         mDefaultDisplayDefaultColorMode = mContext.getResources().getInteger(
@@ -760,7 +817,7 @@ public final class DisplayManagerService extends SystemService {
                 mExternalDisplayStatsService);
         mExternalDisplayPolicy = new ExternalDisplayPolicy(new ExternalDisplayPolicyInjector());
         mPluginManager =
-                new PluginManager(context, new PluginProviderDependencyInjector() , mFlags);
+                new PluginManager(context, new PluginProviderDependencyInjector());
         mSecondaryDisplayPolicy =
                 new SecondaryDisplayPolicy(mContext, () -> mInjector.canEnterDesktopMode(mContext));
     }
@@ -851,7 +908,17 @@ public final class DisplayManagerService extends SystemService {
 
     @Override
     public void onUserUnlocked(@NonNull final TargetUser to) {
-        scheduleTopologiesReload(to.getUserIdentifier(), /*isUserSwitching=*/ true);
+        if (Flags.reloadTopologiesCurrentThread()
+                && mDisplayTopologyCoordinator.getTopology().hasMultipleDisplays()) {
+            // If there are multiple displays in the topology, restore the saved topology
+            // immediately.
+            mDisplayTopologyCoordinator.reloadUserTopologies(
+                    to.getUserIdentifier(), /* isUserSwitching= */ true);
+        } else {
+            scheduleUserTopologiesReload(to.getUserIdentifier(), /* isUserSwitching= */ true);
+        }
+        mLogicalDisplayMapper.forEachLocked(logicalDisplay ->
+                configurePreferredDisplayModeLocked(logicalDisplay, to.getUserIdentifier()));
     }
 
     @Override
@@ -862,9 +929,12 @@ public final class DisplayManagerService extends SystemService {
             boolean userSwitching = mCurrentUserId != newUserId;
             if (userSwitching) {
                 mCurrentUserId = newUserId;
+                handleIncludeDefaultDisplayInTopologySettingChangeLocked();
             }
             mDisplayModeDirector.onSwitchUser();
+
             mLogicalDisplayMapper.forEachLocked(logicalDisplay -> {
+                configurePreferredDisplayModeLocked(logicalDisplay, newUserId);
                 if (logicalDisplay.getDisplayInfoLocked().type != Display.TYPE_INTERNAL) {
                     return;
                 }
@@ -890,7 +960,7 @@ public final class DisplayManagerService extends SystemService {
             });
             handleMinimalPostProcessingAllowedSettingChange();
 
-            if (mFlags.isDisplayContentModeManagementEnabled()) {
+            if (Flags.enableDisplayContentModeManagement()) {
                 if (updateMirrorBuiltInDisplaySettingLocked(
                         /*shouldSendDisplayChangeEvent=*/ true)) {
                     mExternalDisplayPolicy.handleMirrorBuiltInDisplaySettingChangeLocked(
@@ -900,7 +970,16 @@ public final class DisplayManagerService extends SystemService {
 
             final UserManager userManager = getUserManager();
             if (null != userManager && userManager.isUserUnlockingOrUnlocked(mCurrentUserId)) {
-                scheduleTopologiesReload(mCurrentUserId, /*isUserSwitching=*/ true);
+                if (Flags.reloadTopologiesCurrentThread()
+                        && mDisplayTopologyCoordinator.getTopology().hasMultipleDisplays()) {
+                    // If there are multiple displays in the topology, restore the saved topology
+                    // immediately.
+                    mDisplayTopologyCoordinator.reloadUserTopologies(
+                            to.getUserIdentifier(), /* isUserSwitching= */ true);
+                } else {
+                    scheduleUserTopologiesReload(to.getUserIdentifier(),
+                            /* isUserSwitching= */ true);
+                }
             }
         }
     }
@@ -958,7 +1037,7 @@ public final class DisplayManagerService extends SystemService {
             if (mIsHdrOutputControlEnabled) {
                 updateHdrConversionModeSettingsLocked();
             }
-            if (mFlags.isDisplayContentModeManagementEnabled()) {
+            if (Flags.enableDisplayContentModeManagement()) {
                 updateMirrorBuiltInDisplaySettingLocked(/*shouldSendDisplayChangeEvent=*/ false);
             }
 
@@ -997,7 +1076,8 @@ public final class DisplayManagerService extends SystemService {
 
         mSmallAreaDetectionController = SmallAreaDetectionController.create(mContext);
 
-        scheduleTopologiesReload(mCurrentUserId, /*isUserSwitching=*/ false);
+        Slog.d(TAG, "Scheduling topologies load");
+        BackgroundThread.getHandler().post(mDisplayTopologyCoordinator::loadTopologies);
 
         mSecondaryDisplayPolicy.forceEnableMirrorBuiltInDisplaySettingIfNeeded();
     }
@@ -1058,10 +1138,12 @@ public final class DisplayManagerService extends SystemService {
         return mDisplayNotificationManager;
     }
 
-    private void scheduleTopologiesReload(final int userId, final boolean isUserSwitching) {
+    private void scheduleUserTopologiesReload(final int userId, final boolean isUserSwitching) {
         // Need background thread due to xml files read operations not allowed on Display thread
+        Slog.d(TAG, "Scheduling user topologies reload, userId=" + userId + " isUserSwitching="
+                + isUserSwitching);
         BackgroundThread.getHandler().post(() ->
-                mDisplayTopologyCoordinator.reloadTopologies(
+                mDisplayTopologyCoordinator.reloadUserTopologies(
                         userId, isUserSwitching));
     }
 
@@ -1232,6 +1314,12 @@ public final class DisplayManagerService extends SystemService {
                 if (procs == null) {
                     return;
                 }
+                for (int i = 0; i < procs.size(); i++) {
+                    CallbackRecord cb = procs.valueAt(i);
+                    if (cb != null) {
+                        cb.setImportance(importance);
+                    }
+                }
                 if (cached) {
                     setCachedLocked(procs);
                 } else {
@@ -1290,7 +1378,7 @@ public final class DisplayManagerService extends SystemService {
                     Settings.Secure.getUriFor(
                         Settings.Secure.MINIMAL_POST_PROCESSING_ALLOWED), false, this);
 
-            if (mFlags.isDisplayContentModeManagementEnabled()) {
+            if (Flags.enableDisplayContentModeManagement()) {
                 mContext.getContentResolver().registerContentObserver(
                         Settings.Secure.getUriFor(
                                 MIRROR_BUILT_IN_DISPLAY), false, this, UserHandle.USER_ALL);
@@ -1317,7 +1405,7 @@ public final class DisplayManagerService extends SystemService {
                     return;
                 }
                 synchronized (mSyncRoot) {
-                    if (mFlags.isDisplayContentModeManagementEnabled()) {
+                    if (Flags.enableDisplayContentModeManagement()) {
                         if (updateMirrorBuiltInDisplaySettingLocked(
                                 /*shouldSendDisplayChangeEvent=*/ true)) {
                             mExternalDisplayPolicy.handleMirrorBuiltInDisplaySettingChangeLocked(
@@ -1371,11 +1459,27 @@ public final class DisplayManagerService extends SystemService {
         Slog.i(TAG, "Update mirrorBuiltInDisplaySetting: " + mirrorBuiltInDisplay
                 + ", shouldSendDisplayChangeEvent: " + shouldSendDisplayChangeEvent);
         mMirrorBuiltInDisplay = mirrorBuiltInDisplay;
-        if (mFlags.isDisplayContentModeManagementEnabled()) {
+        if (Flags.enableDisplayContentModeManagement()) {
+
+            final AtomicBoolean changed = new AtomicBoolean(false);
             mLogicalDisplayMapper.forEachLocked(logicalDisplay -> {
-                    updateCanHostTasksIfNeededLocked(logicalDisplay,
-                            shouldSendDisplayChangeEvent);
+                if (updateCanHostTasksIfNeededLocked(logicalDisplay,
+                        shouldSendDisplayChangeEvent)) {
+                    changed.set(true);
+                }
             });
+
+            // Invoke multi-display callback for all displays at once if any changed
+            if (changed.get() && shouldSendDisplayChangeEvent) {
+                if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                    deliverDisplaysChangedEventLocked(/* transaction= */ null);
+                }
+            }
+
+            if (Flags.virtualDisplaysSupportDesktopMode()
+                      && Flags.virtualDisplaysConnectedDisplaysInDms() && changed.get()) {
+                mLogicalDisplayMapper.updateLogicalDisplaysLocked();
+            }
         }
         // setting changed.
         return true;
@@ -1414,7 +1518,7 @@ public final class DisplayManagerService extends SystemService {
     private boolean getIncludeDefaultDisplayInTopologySetting() {
         ContentResolver resolver = mContext.getContentResolver();
         return Settings.Secure.getIntForUser(resolver, INCLUDE_DEFAULT_DISPLAY_IN_TOPOLOGY, 0,
-                UserHandle.USER_CURRENT) != 0;
+                mCurrentUserId) != 0;
     }
 
     private void restoreResolutionFromBackup() {
@@ -1451,10 +1555,18 @@ public final class DisplayManagerService extends SystemService {
             Display.Mode newMode = new Display.Mode(res.x, res.y, /*refreshRate=*/ 0);
             Slog.i(TAG, "Restoring resolution from backup: (" + savedMode + ") "
                     + res.x + "x" + res.y);
-            setUserPreferredDisplayModeInternal(Display.DEFAULT_DISPLAY, newMode);
+            if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                setUserPreferredDisplayModesInternal(
+                        new ModeRequestManager.UserPreferredModeRequest[]{
+                                new ModeRequestManager.UserPreferredModeRequest(
+                                        Display.DEFAULT_DISPLAY, newMode, true)});
+            } else {
+                setUserPreferredDisplayModeInternal(Display.DEFAULT_DISPLAY, newMode);
+            }
         }
     }
 
+    @GuardedBy("mSyncRoot")
     private void updateUserDisabledHdrTypesFromSettingsLocked() {
         mAreUserDisabledHdrTypesAllowed = (Settings.Global.getInt(
                 mContext.getContentResolver(),
@@ -1513,40 +1625,46 @@ public final class DisplayManagerService extends SystemService {
                 device.setUserPreferredDisplayModeLocked(mode);
             });
         } else {
-            mLogicalDisplayMapper.forEachLocked(this::configurePreferredDisplayModeLocked);
+            mLogicalDisplayMapper.forEachLocked(display ->
+                    configurePreferredDisplayModeLocked(display, mCurrentUserId));
         }
     }
 
     private DisplayInfo getDisplayInfoForOverrides(
             DisplayEventReceiver.FrameRateOverride[] frameRateOverrides,
             DisplayInfo info, int callingUid) {
+        boolean hasPresentationOverride = hasPresentationOverride(info, callingUid);
+        float frameRateOverrideHz = getFrameRateOverrideHz(frameRateOverrides, info, callingUid);
+
+        if (!hasPresentationOverride
+                && frameRateOverrideHz == Display.INVALID_DISPLAY_REFRESH_RATE) {
+            return info;
+        }
+
         final DisplayInfo overriddenInfo = new DisplayInfo();
         overriddenInfo.copyFrom(info);
-        applyFrameRateOverride(frameRateOverrides, overriddenInfo, callingUid);
-        applyPresentationMaskingOverride(overriddenInfo, callingUid);
+
+        if (frameRateOverrideHz != Display.INVALID_DISPLAY_REFRESH_RATE) {
+            applyFrameRateOverride(frameRateOverrideHz, overriddenInfo, callingUid);
+        }
+        if (hasPresentationOverride) {
+            overriddenInfo.flags &= ~Display.FLAG_PRESENTATION;
+        }
+
         return overriddenInfo;
     }
 
-    private void applyPresentationMaskingOverride(DisplayInfo info, int callingUid) {
-        if (!com.android.window.flags.Flags.maskPresentationFlagsOnInternalDisplays()) {
-            return;
-        }
-
-        if (info.type != Display.TYPE_INTERNAL
-                || (info.flags & Display.FLAG_PRESENTATION) == 0) {
-            return;
-        }
-
-        if (isApp(callingUid) && CompatChanges.isChangeEnabled(
-                ActivityInfo.MASK_PRESENTATION_FLAGS_ON_INTERNAL_DISPLAYS, callingUid)) {
-            info.flags &= ~Display.FLAG_PRESENTATION;
-        }
+    private boolean hasPresentationOverride(DisplayInfo info, int callingUid) {
+        return info.type == Display.TYPE_INTERNAL
+                && (info.flags & Display.FLAG_PRESENTATION) != 0
+                && isApp(callingUid)
+                && CompatChanges.isChangeEnabled(
+                        ActivityInfo.MASK_PRESENTATION_FLAGS_ON_INTERNAL_DISPLAYS, callingUid);
     }
 
-    private void applyFrameRateOverride(
+    private float getFrameRateOverrideHz(
             DisplayEventReceiver.FrameRateOverride[] frameRateOverrides,
             DisplayInfo info, int callingUid) {
-        // Start with the display frame rate
         float frameRateHz = info.renderFrameRate;
 
         // If the app has a specific override, use that instead
@@ -1557,15 +1675,9 @@ public final class DisplayManagerService extends SystemService {
             }
         }
 
-        if (frameRateHz == 0) {
-            return;
+        if (frameRateHz == Display.INVALID_DISPLAY_REFRESH_RATE) {
+            return Display.INVALID_DISPLAY_REFRESH_RATE;
         }
-
-        // For non-apps users we always return the physical refresh rate from display mode
-        boolean displayModeReturnsPhysicalRefreshRate =
-                callingUid < FIRST_APPLICATION_UID
-                        || CompatChanges.isChangeEnabled(
-                                DISPLAY_MODE_RETURNS_PHYSICAL_REFRESH_RATE, callingUid);
 
         // Override the refresh rate only if it is a divisor of the current
         // vsync rate. This calculation needs to be in sync with the native code
@@ -1575,9 +1687,23 @@ public final class DisplayManagerService extends SystemService {
         float numPeriods = vsyncRate / frameRateHz;
         float numPeriodsRound = Math.round(numPeriods);
         if (Math.abs(numPeriods - numPeriodsRound) > THRESHOLD_FOR_REFRESH_RATES_DIVISORS) {
-            return;
+            return Display.INVALID_DISPLAY_REFRESH_RATE;
         }
         frameRateHz = vsyncRate / numPeriodsRound;
+
+        return frameRateHz;
+    }
+
+    private void applyFrameRateOverride(
+            float frameRateHz,
+            DisplayInfo info, int callingUid) {
+        // For non-apps users we always return the physical refresh rate from display mode
+        boolean displayModeReturnsPhysicalRefreshRate =
+                callingUid < FIRST_APPLICATION_UID
+                        || CompatChanges.isChangeEnabled(
+                                DISPLAY_MODE_RETURNS_PHYSICAL_REFRESH_RATE, callingUid);
+
+        Display.Mode currentMode = info.getMode();
 
         // If there is a mode that matches the override, use that one.
         // On ARR devices, this logic is not needed as the mode doesn't change based
@@ -1676,15 +1802,23 @@ public final class DisplayManagerService extends SystemService {
         }
     }
 
-    private DisplayManagerInternal.DisplayInfos getNonOverrideDisplayInfosInternal() {
+    private DisplayInfos getNonOverrideDisplayInfosInternal() {
         SparseArray<DisplayInfo> infos = new SparseArray<>();
         synchronized (mSyncRoot) {
             mLogicalDisplayMapper.forEachLocked(display -> {
+                if (!display.isValidLocked()) {
+                    return;
+                }
                 int displayId = display.getDisplayIdLocked();
-                infos.put(displayId, mModeRequestManager.getDisplayInfo(displayId,
-                        display.getDisplayInfoLocked()));
-            }, /* includeDisabled= */false);
-            return new DisplayManagerInternal.DisplayInfos(infos);
+                final DisplayInfo baseDisplayInfo = new DisplayInfo();
+                display.getNonOverrideDisplayInfoLocked(baseDisplayInfo);
+                DisplayInfo info = mModeRequestManager.getDisplayInfo(displayId,
+                        baseDisplayInfo);
+                if (info != null) {
+                    infos.put(displayId, info);
+                }
+            }, /* includeDisabled= */ false);
+            return new DisplayInfos(infos);
         }
     }
 
@@ -1693,29 +1827,56 @@ public final class DisplayManagerService extends SystemService {
             int callingUid, @InternalEventFlag long internalEventFlagsMask) {
         synchronized (mSyncRoot) {
             CallbackRecord record = mCallbacks.get(callingPid);
-
             if (record != null) {
                 record.updateEventFlagsMaskLocked(internalEventFlagsMask);
                 return;
             }
+        }
 
-            record = new CallbackRecord(callingPid, callingUid, callback, internalEventFlagsMask);
-            try {
-                IBinder binder = callback.asBinder();
-                binder.linkToDeath(record, 0);
-            } catch (RemoteException ex) {
-                // give up
-                throw new RuntimeException(ex);
-            }
+        int initialImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED;
+        if (mActivityManagerInternal != null) {
+            int procState = mActivityManagerInternal.getUidProcessState(callingUid);
+            initialImportance =
+                    ActivityManager.RunningAppProcessInfo.procStateToImportance(procState);
+        }
 
-            mCallbacks.put(callingPid, record);
-            SparseArray<CallbackRecord> uidPeers = mCallbackRecordByPidByUid.get(record.mUid);
-            if (uidPeers == null) {
-                uidPeers = new SparseArray<CallbackRecord>();
-                mCallbackRecordByPidByUid.put(record.mUid, uidPeers);
+        // Create CallbackRecord outside mSyncRoot to prevent lock inversion with ActivityManager
+        // during cross-service initialization in the constructor.
+        CallbackRecord newRecord =
+                new CallbackRecord(callingPid, callingUid, callback, internalEventFlagsMask,
+                        initialImportance);
+
+        boolean registerFrozenCallback = false;
+        synchronized (mSyncRoot) {
+            // Re-check in case another thread from the same PID registered concurrently
+            // while unlocked
+            CallbackRecord record = mCallbacks.get(callingPid);
+            if (record != null) {
+                record.updateEventFlagsMaskLocked(internalEventFlagsMask);
+            } else {
+                try {
+                    callback.asBinder().linkToDeath(newRecord, 0);
+                } catch (RemoteException ex) {
+                    // Client died before registration completed
+                    throw new RuntimeException(ex);
+                }
+
+                mCallbacks.put(callingPid, newRecord);
+                SparseArray<CallbackRecord> uidPeers =
+                        mCallbackRecordByPidByUid.get(newRecord.mUid);
+                if (uidPeers == null) {
+                    uidPeers = new SparseArray<>();
+                    mCallbackRecordByPidByUid.put(newRecord.mUid, uidPeers);
+                }
+                uidPeers.put(newRecord.mPid, newRecord);
+                newRecord.sendSnapshotEventIfNeededLocked(
+                        /* oldFlagsMask= */ 0L, internalEventFlagsMask);
+                registerFrozenCallback = true;
             }
-            uidPeers.put(record.mPid, record);
-            record.sendSnapshotEventIfNeededLocked(/*oldFlagsMask=*/ 0L, internalEventFlagsMask);
+        }
+
+        if (registerFrozenCallback) {
+            newRecord.registerFrozenStateChangeCallback();
         }
     }
 
@@ -2010,11 +2171,15 @@ public final class DisplayManagerService extends SystemService {
         return false;
     }
 
+    private boolean checkCallingPermissionWithoutLog(String permission) {
+        return mContext.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private int createVirtualDisplayInternal(VirtualDisplayConfig virtualDisplayConfig,
             IVirtualDisplayCallback callback, IMediaProjection projection,
             IVirtualDevice virtualDevice, DisplayWindowPolicyController dwpc, String packageName,
             int ownerUid) {
-        final int callingUid = Binder.getCallingUid();
+        final int callingUid = mInjector.getCallingUid();
         if (!validatePackageName(ownerUid, packageName)) {
             throw new SecurityException("packageName must match the owner uid");
         }
@@ -2024,10 +2189,17 @@ public final class DisplayManagerService extends SystemService {
         if (virtualDisplayConfig == null) {
             throw new IllegalArgumentException("virtualDisplayConfig must not be null");
         }
+        if (supportSingleAppMirroring() && projection != null
+                && virtualDisplayConfig.getMirroringDisplayConfig() != null
+                && virtualDisplayConfig.getMirroringDisplayConfig().getTaskToMirror() != null) {
+            throw new IllegalArgumentException(
+                    "Cannot set both taskToMirror and mediaProjection");
+        }
         final Surface surface = virtualDisplayConfig.getSurface();
         int flags = virtualDisplayConfig.getFlags();
         if (virtualDevice != null) {
-            final VirtualDeviceManager vdm = mContext.getSystemService(VirtualDeviceManager.class);
+            final VirtualDeviceManagerInternal vdm =
+                    getLocalService(VirtualDeviceManagerInternal.class);
             if (vdm != null) {
                 try {
                     if (!vdm.isValidVirtualDeviceId(virtualDevice.getDeviceId())) {
@@ -2036,11 +2208,7 @@ public final class DisplayManagerService extends SystemService {
                 } catch (RemoteException ex) {
                     throw new SecurityException("Unable to validate virtual device");
                 }
-                final VirtualDeviceManagerInternal localVdm =
-                        getLocalService(VirtualDeviceManagerInternal.class);
-                if (localVdm != null) {
-                    flags |= localVdm.getBaseVirtualDisplayFlags(virtualDevice);
-                }
+                flags |= vdm.getBaseVirtualDisplayFlags(virtualDevice);
             }
         }
 
@@ -2117,9 +2285,16 @@ public final class DisplayManagerService extends SystemService {
         // Put the display in the virtual device's display group only if it's not a mirror display,
         // it is a trusted display, and it doesn't need its own display group. So effectively,
         // mirror and untrusted displays go into the default display group.
+        // Virtual Displays that are intended for connected displays mode (content mode switch &
+        // public & trusted) may be not put in separate groups - bypassing the
+        // VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP allows DisplayGroupAllocator to make the
+        // decision instead.
         if ((flags & VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP) == 0
                 && (flags & VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) == 0
                 && (flags & VIRTUAL_DISPLAY_FLAG_TRUSTED) == VIRTUAL_DISPLAY_FLAG_TRUSTED
+                && !(Flags.virtualDisplaysSupportDesktopMode()
+                        && Flags.virtualDisplaysConnectedDisplaysInDms()
+                        && (flags & VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH) != 0)
                 && virtualDevice != null) {
             Slog.d(TAG, "Own content displays owned by virtual devices are put in that device's "
                     + "display group, hence adding VIRTUAL_DISPLAY_FLAG_DEVICE_DISPLAY_GROUP.");
@@ -2130,6 +2305,7 @@ public final class DisplayManagerService extends SystemService {
         // MediaProjection instance. Don't start recording if so; MediaProjectionManagerService
         // decides how to respond based on the target SDK.
         boolean waitForPermissionConsent = false;
+        boolean userPermissionGranted = false;
         final long firstToken = Binder.clearCallingIdentity();
         try {
             if (projection != null) {
@@ -2146,6 +2322,13 @@ public final class DisplayManagerService extends SystemService {
                     // dialog.
                     waitForPermissionConsent = true;
                 }
+                // If a MediaProjection is present, the virtual display is being created for
+                // screen recording/casting, which requires capturing layers from all UIDs:
+                // - Fresh projection (projection.isValid() == true): User consent was granted.
+                // - Token reuse (projection.isValid() == false): The display is configured for
+                //   all UIDs upfront, but actual capture is held by waitForPermissionConsent
+                //   until the user re-grants consent.
+                userPermissionGranted = true;
                 flags = projection.applyVirtualDisplayFlags(flags);
             }
         } catch (RemoteException e) {
@@ -2248,6 +2431,26 @@ public final class DisplayManagerService extends SystemService {
             flags &= ~VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS;
         }
 
+        if (supportSingleAppMirroring()
+                && virtualDisplayConfig.getMirroringDisplayConfig() != null
+                && (flags & VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) == 0) {
+            VirtualDisplayConfig.MirroringDisplayConfig mirroringConfig =
+                    virtualDisplayConfig.getMirroringDisplayConfig();
+            // Ideally we could simply check if someone set a MirroringDisplayConfig without the
+            // VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR flag. Unfortunately, for compatibility with legacy
+            // displays, we need to allow setting just displayIdToMirror to ensure that displays
+            // created via DisplayManager.createVirtualDisplay remain compatible.
+            // To maintain backward compatibility for non-auto-mirroring legacy displays, we have
+            // to check each mirroring configuration field separately.
+            if (mirroringConfig.getTaskToMirror() != null
+                    || mirroringConfig.isSensitiveContentProtectionEnabled()
+                    || mirroringConfig.getCaptureLayersBelow() != null) {
+                throw new IllegalArgumentException(
+                        "Mirroring configurations can only be set on "
+                        + "auto-mirror virtual displays.");
+            }
+        }
+
         // Sometimes users can have sensitive information in system decoration windows. An app
         // could create a virtual display with system decorations support and read the user info
         // from the surface.
@@ -2261,6 +2464,9 @@ public final class DisplayManagerService extends SystemService {
                 && !checkCallingPermission(INTERNAL_SYSTEM_WINDOW, "createVirtualDisplay()")) {
             throw new SecurityException("Requires INTERNAL_SYSTEM_WINDOW permission");
         }
+
+        boolean includeContentFromAllUids =
+                shouldIncludeContentFromAllUids(callingUid, userPermissionGranted);
 
         final long secondToken = Binder.clearCallingIdentity();
         try {
@@ -2295,6 +2501,27 @@ public final class DisplayManagerService extends SystemService {
                 }
             }
 
+            if (supportSingleAppMirroring()) {
+                VirtualDisplayConfig.MirroringDisplayConfig mirroringConfig =
+                        virtualDisplayConfig.getMirroringDisplayConfig();
+                if (mirroringConfig != null
+                        && mirroringConfig.isSensitiveContentProtectionEnabled()) {
+                    mWindowManagerInternal.setSensitiveContentProtectionEnabled(
+                            displayUniqueId, Display.TYPE_VIRTUAL, true);
+                    shouldClearDisplayWindowSettings = true;
+                }
+            }
+
+            if (virtualDisplayConfig.getMirroringDisplayConfig() != null
+                    && virtualDisplayConfig.getMirroringDisplayConfig()
+                            .getCaptureLayersBelow() != null) {
+                mWindowManagerInternal.setCaptureLayersBelow(displayUniqueId,
+                        Display.TYPE_VIRTUAL,
+                        virtualDisplayConfig.getMirroringDisplayConfig()
+                                .getCaptureLayersBelow().getTarget());
+                shouldClearDisplayWindowSettings = true;
+            }
+
             synchronized (mSyncRoot) {
                 displayId =
                         createVirtualDisplayLocked(
@@ -2307,7 +2534,8 @@ public final class DisplayManagerService extends SystemService {
                                 dwpc,
                                 surface,
                                 flags,
-                                virtualDisplayConfig);
+                                virtualDisplayConfig,
+                                includeContentFromAllUids);
                 if (displayId != Display.INVALID_DISPLAY && virtualDevice != null && dwpc != null) {
                     mDisplayWindowPolicyControllers.put(
                             displayId, Pair.create(virtualDevice, dwpc));
@@ -2321,8 +2549,9 @@ public final class DisplayManagerService extends SystemService {
                 mWindowManagerInternal.clearDisplaySettings(displayUniqueId, Display.TYPE_VIRTUAL);
             }
 
-            // Build a session describing the MediaProjection instance, if there is one. A session
-            // for a VirtualDisplay or physical display mirroring is handled in DisplayContent.
+            // Build a session describing the task recording instance for single-app mirroring if
+            // configured, or the MediaProjection instance if there is one. A session for full
+            // VirtualDisplay or physical display mirroring is handled in DisplayContent.
             ContentRecordingSession session = null;
             try {
                 if (projection != null) {
@@ -2332,70 +2561,133 @@ public final class DisplayManagerService extends SystemService {
                     if (taskWindowContainerToken == null) {
                         if (projection.isRecordingOverlay()) {
                             // Record an overlay session.
+                            int displayIdToMirror = Display.DEFAULT_DISPLAY;
+                            WindowId lowestExcludedLayer = null;
+                            if (virtualDisplayConfig.getMirroringDisplayConfig() != null) {
+                                displayIdToMirror = virtualDisplayConfig.getMirroringDisplayConfig()
+                                        .getDisplayIdToMirror();
+                                lowestExcludedLayer = virtualDisplayConfig
+                                        .getMirroringDisplayConfig().getCaptureLayersBelow();
+                            }
                             session = ContentRecordingSession.createOverlaySession(
-                                    virtualDisplayConfig.getDisplayIdToMirror(), ownerUid);
+                                    displayIdToMirror, ownerUid,
+                                    lowestExcludedLayer == null ? null
+                                            : lowestExcludedLayer.getTarget());
                         } else {
                             // Record a particular display.
+                            int displayIdToMirror = Display.DEFAULT_DISPLAY;
+                            if (virtualDisplayConfig.getMirroringDisplayConfig() != null) {
+                                displayIdToMirror = virtualDisplayConfig.getMirroringDisplayConfig()
+                                        .getDisplayIdToMirror();
+                            }
                             session = ContentRecordingSession.createDisplaySession(
-                                    virtualDisplayConfig.getDisplayIdToMirror());
+                                    displayIdToMirror);
                         }
                     } else {
                         // Record a single task indicated by the launch cookie.
+                        session =
+                                ContentRecordingSession.createTaskSession(
+                                        taskWindowContainerToken, taskId);
+                    }
+                } else if (supportSingleAppMirroring()
+                        && virtualDisplayConfig.getMirroringDisplayConfig() != null
+                        && virtualDisplayConfig.getMirroringDisplayConfig().getTaskToMirror()
+                                != null) {
+                    // Initialize task recording session for VDM single-app mirroring.
+                    IBinder taskWindowContainerToken =
+                            virtualDisplayConfig.getMirroringDisplayConfig()
+                                    .getTaskToMirror().binder;
+                    if (taskWindowContainerToken != null) {
                         session = ContentRecordingSession.createTaskSession(
-                                taskWindowContainerToken, taskId);
+                                taskWindowContainerToken);
                     }
                 }
             } catch (RemoteException e) {
                 Slog.e(TAG, "Unable to retrieve the projection's launch cookie", e);
             }
 
-            // Ensure session details are only set when mirroring (through VirtualDisplay flags or
-            // MediaProjection).
-            final boolean shouldMirror =
-                    projection != null || (flags & VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) != 0;
-            // When calling WindowManagerService#setContentRecordingSession, WindowManagerService
-            // attempts to acquire a lock before executing its main body. Due to this, we need
-            // to be sure that it isn't called while the DisplayManagerService is also holding
-            // a lock, to avoid a deadlock scenario.
-            if (shouldMirror && displayId != Display.INVALID_DISPLAY && session != null) {
-                // Only attempt to set content recording session if there are details to set and a
-                // VirtualDisplay has been successfully constructed.
+            // Configure and register the content recording session.
+            //
+            // Note: WindowManagerService#setContentRecordingSession acquires the global WMS lock.
+            // To avoid DMS-WMS deadlocks, we must perform this registration at the very end
+            // of the method, after all DMS lock-sensitive operations have completed.
+            //
+            // We route the registration based on the presence of a projection:
+            // - MediaProjection-based mirroring goes through the Projection Service.
+            // - VDM-based single-app mirroring bypasses the Projection Service and registers
+            //   directly with Window Manager.
+            //
+            // If registration fails on either path, we perform a clean rollback by releasing
+            // the constructed virtual display to avoid resource leaks.
+            if (displayId != Display.INVALID_DISPLAY && session != null) {
                 session.setVirtualDisplayId(displayId);
-                // Don't start mirroring until user re-grants consent.
-                session.setWaitingForConsent(waitForPermissionConsent);
-
-                // We set the content recording session here on the server side instead of using
-                // a second AIDL call in MediaProjection. By ensuring that a virtual display has
-                // been constructed before calling setContentRecordingSession, we avoid a race
-                // condition between the DisplayManagerService & WindowManagerService which could
-                // lead to the MediaProjection being pre-emptively torn down.
-                try {
-                    if (!getProjectionService().setContentRecordingSession(session, projection)) {
-                        // Unable to start mirroring, so release VirtualDisplay. Projection service
-                        // handles stopping the projection.
-                        Slog.w(TAG, "Content Recording: failed to start mirroring - "
-                                + "releasing virtual display " + displayId);
-                        releaseVirtualDisplayInternal(callback.asBinder());
-                        return Display.INVALID_DISPLAY;
-                    } else if (projection != null) {
-                        // Indicate that this projection has been used to record, and can't be used
-                        // again.
+                if (projection != null) {
+                    // We set the content recording session here on the server side instead of
+                    // using a second AIDL call in MediaProjection. By ensuring that a virtual
+                    // display has been constructed before calling setContentRecordingSession, we
+                    // avoid a race condition between the DisplayManagerService &
+                    // WindowManagerService which could lead to the MediaProjection being
+                    // pre-emptively torn down.
+                    // Don't start mirroring until user re-grants consent.
+                    session.setWaitingForConsent(waitForPermissionConsent);
+                    try {
+                        if (!getProjectionService().setContentRecordingSession(
+                                session, projection)) {
+                            // Unable to start mirroring, so release VirtualDisplay.
+                            // Projection service handles stopping the projection.
+                            Slog.w(TAG, "Content Recording: failed to start mirroring - "
+                                    + "releasing virtual display " + displayId);
+                            releaseVirtualDisplayInternal(callback.asBinder());
+                            return Display.INVALID_DISPLAY;
+                        }
+                        // Indicate that this projection has been used to record, and
+                        // can't be used again.
                         Slog.d(TAG, "Content Recording: notifying MediaProjection of successful"
                                 + " VirtualDisplay creation.");
                         projection.notifyVirtualDisplayCreated(displayId);
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Unable to set content recording session on projection", e);
+                        return Display.INVALID_DISPLAY;
                     }
-                } catch (RemoteException e) {
-                    Slog.e(TAG, "Unable to tell MediaProjectionManagerService to set the "
-                            + "content recording session", e);
-                    return displayId;
+                } else {
+                    // VDM-based single-app mirroring bypasses the projection service and calls
+                    // Window Manager directly to initiate task-level recording.
+                    session.setWaitingForConsent(false);
+                    // Set recordingOwnerUid for WMS to evaluate recording app targeting
+                    // policy control.
+                    session.setRecordingOwnerUid(ownerUid);
+                    if (!mWindowManagerInternal.setContentRecordingSession(session)) {
+                        // Clean rollback: if Window Manager fails to establish the session,
+                        // release the constructed virtual display to avoid resource leaks.
+                        Slog.w(TAG, "Content Recording: failed to start VDM mirroring - "
+                                + "releasing virtual display " + displayId);
+                        releaseVirtualDisplayInternal(callback.asBinder());
+                        return Display.INVALID_DISPLAY;
+                    }
                 }
-                Slog.d(TAG, "Virtual Display: successfully set up virtual display "
-                        + displayId);
+                Slog.d(TAG, "Virtual Display: successfully set up virtual display " + displayId);
             }
             return displayId;
         } finally {
             Binder.restoreCallingIdentity(secondToken);
         }
+    }
+
+    private boolean shouldIncludeContentFromAllUids(int callingUid,
+            boolean userPermissionGranted) {
+        // Skip UID and permission checks if virtual display content filter is disabled.
+        if (!com.android.graphics.surfaceflinger.flags.Flags.virtualDisplayContentFiltering()) {
+            return true;
+        }
+        if (callingUid == Process.SYSTEM_UID) {
+            return true;
+        }
+        if (userPermissionGranted) {
+            return true;
+        }
+        return checkCallingPermissionWithoutLog(CAPTURE_VIDEO_OUTPUT)
+              || checkCallingPermissionWithoutLog(CAPTURE_SECURE_VIDEO_OUTPUT)
+              || checkCallingPermissionWithoutLog(READ_FRAME_BUFFER);
     }
 
     private int createVirtualDisplayLocked(
@@ -2408,7 +2700,8 @@ public final class DisplayManagerService extends SystemService {
             DisplayWindowPolicyController dwpc,
             Surface surface,
             int flags,
-            VirtualDisplayConfig virtualDisplayConfig) {
+            VirtualDisplayConfig virtualDisplayConfig,
+            boolean includeContentFromAllUids) {
         if (mVirtualDisplayAdapter == null) {
             Slog.w(
                     TAG,
@@ -2420,7 +2713,7 @@ public final class DisplayManagerService extends SystemService {
         Slog.d(TAG, "Virtual Display: creating DisplayDevice with VirtualDisplayAdapter");
         DisplayDevice device = mVirtualDisplayAdapter.createVirtualDisplayLocked(
                 callback, projection, callingUid, packageName, uniqueId, surface, flags,
-                virtualDisplayConfig);
+                virtualDisplayConfig, includeContentFromAllUids);
         if (device == null) {
             Slog.w(TAG, "Virtual Display: VirtualDisplayAdapter failed to create DisplayDevice");
             return -1;
@@ -2545,8 +2838,8 @@ public final class DisplayManagerService extends SystemService {
         synchronized (mSyncRoot) {
             // main display adapter
             registerDisplayAdapterLocked(mInjector.getLocalDisplayAdapter(mSyncRoot, mContext,
-                    mHandler, mDisplayDeviceRepo, mFlags,
-                    mDisplayNotificationManager, mStableEdidsFlag, mModeRequestManager));
+                    mHandler, mDisplayDeviceRepo,
+                    mDisplayNotificationManager, mModeRequestManager));
 
             // Standalone VR devices rely on a virtual display as their primary display for
             // 2D UI. We register virtual display adapter along side the main display adapter
@@ -2554,7 +2847,7 @@ public final class DisplayManagerService extends SystemService {
             // early apps like SetupWizard/Launcher. In particular, SUW is displayed using
             // the virtual display inside VR before any VR-specific apps even run.
             mVirtualDisplayAdapter = mInjector.getVirtualDisplayAdapter(mSyncRoot, mContext,
-                    mHandler, mDisplayDeviceRepo, mFlags);
+                    mHandler, mDisplayDeviceRepo);
             if (mVirtualDisplayAdapter != null) {
                 registerDisplayAdapterLocked(mVirtualDisplayAdapter);
             }
@@ -2572,7 +2865,7 @@ public final class DisplayManagerService extends SystemService {
 
     private void registerOverlayDisplayAdapterLocked() {
         registerDisplayAdapterLocked(new OverlayDisplayAdapter(
-                mSyncRoot, mContext, mHandler, mDisplayDeviceRepo, mUiHandler, mFlags,
+                mSyncRoot, mContext, mHandler, mDisplayDeviceRepo, mUiHandler,
                 mModeRequestManager));
     }
 
@@ -2582,7 +2875,7 @@ public final class DisplayManagerService extends SystemService {
                 || SystemProperties.getInt(FORCE_WIFI_DISPLAY_ENABLE, -1) == 1) {
             mWifiDisplayAdapter = new WifiDisplayAdapter(
                     mSyncRoot, mContext, mHandler, mDisplayDeviceRepo,
-                    mPersistentDataStore, mFlags);
+                    mPersistentDataStore);
             registerDisplayAdapterLocked(mWifiDisplayAdapter);
         }
     }
@@ -2613,8 +2906,9 @@ public final class DisplayManagerService extends SystemService {
         mExternalDisplayPolicy.handleLogicalDisplayDisconnectedLocked(display);
     }
 
+    @GuardedBy("mSyncRoot")
     @RequiresPermission(Manifest.permission.READ_DEVICE_CONFIG)
-    private void setupLogicalDisplay(LogicalDisplay display) {
+    private void setupLogicalDisplayLocked(LogicalDisplay display) {
         final DisplayDevice device = display.getPrimaryDisplayDeviceLocked();
         final int displayId = display.getDisplayIdLocked();
         final boolean isDefault = displayId == Display.DEFAULT_DISPLAY;
@@ -2630,7 +2924,7 @@ public final class DisplayManagerService extends SystemService {
         if (mUserPreferredMode != null) {
             device.setUserPreferredDisplayModeLocked(mUserPreferredMode);
         } else {
-            configurePreferredDisplayModeLocked(display);
+            configurePreferredDisplayModeLocked(display, mCurrentUserId);
         }
 
         DisplayPowerController dpc = addDisplayPowerControllerLocked(display);
@@ -2657,7 +2951,7 @@ public final class DisplayManagerService extends SystemService {
         mDisplayBrightnesses.append(displayId,
                 new BrightnessPair(brightnessDefault, brightnessDefault));
 
-        if (mFlags.isDisplayContentModeManagementEnabled()) {
+        if (Flags.enableDisplayContentModeManagement()) {
             updateCanHostTasksIfNeededLocked(display, /*shouldSendDisplayChangeEvent=*/ false);
         }
 
@@ -2674,7 +2968,7 @@ public final class DisplayManagerService extends SystemService {
 
     @SuppressLint("AndroidFrameworkRequiresPermission")
     private void handleLogicalDisplayConnectedPreProcessLocked(LogicalDisplay display) {
-        setupLogicalDisplay(display);
+        setupLogicalDisplayLocked(display);
 
         if (ExternalDisplayPolicy.isExternalDisplayLocked(display)) {
             mExternalDisplayPolicy.handleExternalDisplayConnectedLocked(display);
@@ -2687,7 +2981,7 @@ public final class DisplayManagerService extends SystemService {
     }
 
     private boolean isExtendedDisplayAllowed() {
-        if (mFlags.isDisplayContentModeManagementEnabled()) {
+        if (Flags.enableDisplayContentModeManagement()) {
             return true;
         }
         try {
@@ -2728,6 +3022,14 @@ public final class DisplayManagerService extends SystemService {
         // upon calling onDisplayBelongToTopologyChanged().
         if (display.getDisplayIdLocked() == Display.DEFAULT_DISPLAY) {
             mDisplayTopologyCoordinator.onDisplayAdded(display.getDisplayInfoLocked());
+        } else if (Flags.reloadTopologiesCurrentThread()) {
+            // Make sure that the topologies are ready
+            mDisplayTopologyCoordinator.loadTopologies();
+            var userManager = getUserManager();
+            if (userManager != null && userManager.isUserUnlocked(mCurrentUserId)) {
+                mDisplayTopologyCoordinator.reloadUserTopologies(
+                        mCurrentUserId, /* isUserSwitching= */ false);
+            }
         }
     }
 
@@ -2800,7 +3102,7 @@ public final class DisplayManagerService extends SystemService {
 
     private void handleLogicalDisplayFrameRateOverridesChangedLocked(
             @NonNull LogicalDisplay display) {
-        int event = (mFlags.isFramerateOverrideTriggersRrCallbacksEnabled())
+        int event = (Flags.framerateOverrideTriggersRrCallbacks())
                 ? DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED
                 : DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED;
         // We don't bother invalidating the display info caches here because any changes to the
@@ -2838,6 +3140,9 @@ public final class DisplayManagerService extends SystemService {
         }
         mDisplayStates.delete(displayId);
         mDisplayBrightnesses.delete(displayId);
+        synchronized (mSyncRoot) {
+            mHostTokenAllowedUids.delete(displayId);
+        }
         DisplayManagerGlobal.invalidateLocalDisplayInfoCaches();
 
         if (mDisplayWindowPolicyControllers.contains(displayId)) {
@@ -2924,18 +3229,19 @@ public final class DisplayManagerService extends SystemService {
         }
     }
 
-    private void configurePreferredDisplayModeLocked(LogicalDisplay display) {
+    private void configurePreferredDisplayModeLocked(LogicalDisplay display, int userId) {
         DisplayDevice device = display.getPrimaryDisplayDeviceLocked();
-        Display.Mode mode = getStoredUserPreferredModeLocked(device);
+        Display.Mode mode = getStoredUserPreferredModeLocked(device, userId);
         if (mode != null) {
             device.setUserPreferredDisplayModeLocked(mode);
         }
     }
 
     @Nullable
-    private Display.Mode getStoredUserPreferredModeLocked(@Nullable DisplayDevice device) {
+    private Display.Mode getStoredUserPreferredModeLocked(
+            @Nullable DisplayDevice device, int userId) {
         UserManager userManager = getUserManager();
-        int userSerial = userManager != null ? userManager.getUserSerialNumber(mCurrentUserId)
+        int userSerial = userManager != null ? userManager.getUserSerialNumber(userId)
                 : UserHandle.USER_SERIAL_SYSTEM;
         DisplayMode userPreferredDisplayMode = mPersistentDataStore.getUserPreferredDisplayMode(
                 userSerial, device);
@@ -2985,12 +3291,14 @@ public final class DisplayManagerService extends SystemService {
         }
     }
 
-    private void updateCanHostTasksIfNeededLocked(LogicalDisplay display,
+    private boolean updateCanHostTasksIfNeededLocked(LogicalDisplay display,
             boolean shouldSendDisplayChangeEvent) {
-        if (display.setCanHostTasksLocked(!mMirrorBuiltInDisplay) && shouldSendDisplayChangeEvent) {
+        boolean changed = display.setCanHostTasksLocked(!mMirrorBuiltInDisplay);
+        if (changed && shouldSendDisplayChangeEvent) {
             sendDisplayEventsIfEnabledLocked(display,
                     DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED);
         }
+        return changed;
     }
 
     private void recordTopInsetLocked(@Nullable LogicalDisplay d) {
@@ -3046,9 +3354,16 @@ public final class DisplayManagerService extends SystemService {
                 mode = new Display.Mode(width, height, refreshRate);
             } else {
                 DisplayDevice displayDevice = getDeviceForDisplayLocked(displayId);
-                mode = getStoredUserPreferredModeLocked(displayDevice);
+                mode = getStoredUserPreferredModeLocked(displayDevice, mCurrentUserId);
             }
-            setUserPreferredDisplayModeInternal(displayId, mode, false);
+            if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                setUserPreferredDisplayModesInternal(
+                        new ModeRequestManager.UserPreferredModeRequest[] {
+                            new ModeRequestManager.UserPreferredModeRequest(displayId, mode, false)
+                            });
+            } else {
+                setUserPreferredDisplayModeInternal(displayId, mode, false);
+            }
         }
     }
 
@@ -3150,53 +3465,144 @@ public final class DisplayManagerService extends SystemService {
             return;
         }
 
-        // return if there are already other requests in progress
         if (mModeRequestManager.hasActiveRequests()) {
             Slog.w(ModeRequestManager.TAG, "There is an ongoing mode change request. "
-                    + "Requests ignored.");
+                    + "This request is saved and will be processed later.");
+            mModeRequestManager.addNewPendingRequests(requests, mUserPreferredMode);
             return;
         }
         synchronized (mSyncRoot) {
             boolean requestSuccessful =
-                    mLogicalDisplayMapper.onUserPreferredModesRequestedLocked(requests);
+                    mLogicalDisplayMapper.onUserPreferredModesRequestedLocked(requests,
+                            mUserPreferredMode);
 
             if (requestSuccessful) {
-                boolean changed = false;
+                if (mModeRequestManager.isRollingBack()) {
+                    restoreGlobalUserPreferredModeLocked();
+                }
+                AtomicBoolean changed = new AtomicBoolean(false);
+                Set<String> processedDisplays = new HashSet<>();
                 for (ModeRequestManager.UserPreferredModeRequest request : requests) {
                     boolean storeMode = request.mStoreMode;
 
-                    DisplayDevice displayDevice = getDeviceForDisplayLocked(request.mDisplayId);
-                    if (displayDevice == null) {
-                        Slog.w(ModeRequestManager.TAG, "Device not found for at least one"
-                                + " of the requested displays in a mode change. Requests cleared.");
-                        mModeRequestManager.onDisplayRemoved(request.mDisplayId);
-                        return;
+                    if (request.mDisplayId == Display.INVALID_DISPLAY) {
+                        mUserPreferredMode = request.mMode;
+                        if (storeMode) {
+                            storeModeLocked(Display.INVALID_DISPLAY, request.mMode);
+                        }
+                        // For a global request, set waitingForDeviceInfo once on INVALID_DISPLAY
+                        mModeRequestManager.waitingForDeviceInfo(Display.INVALID_DISPLAY);
+                        mLogicalDisplayMapper.forEachLocked((LogicalDisplay display) -> {
+                            DisplayDevice device = display.getPrimaryDisplayDeviceLocked();
+                            if (device != null) {
+                                int displayId = display.getDisplayIdLocked();
+                                if (device.setUserPreferredDisplayModeLocked(request.mMode)) {
+                                    changed.set(true);
+                                }
+                                mModeRequestManager.storeMode(displayId,
+                                        device.getUserPreferredDisplayModeLocked());
+                                processedDisplays.add(device.getUniqueId());
+                            }
+                        });
+                    } else {
+                        DisplayDevice displayDevice = getDeviceForDisplayLocked(request.mDisplayId);
+                        if (displayDevice == null) {
+                            Slog.w(ModeRequestManager.TAG, "Device not found for at least one"
+                                    + " of the requested displays in a mode change."
+                                    + "Request removed.");
+                            mModeRequestManager.onDisplayRemoved(request.mDisplayId);
+                            return;
+                        }
+                        LogicalDisplay display =
+                                mLogicalDisplayMapper.getDisplayLocked(displayDevice);
+                        if (display != null) {
+                            if (storeMode) {
+                                storeModeLocked(request.mDisplayId, request.mMode);
+                            }
+                            int displayId = display.getDisplayIdLocked();
+                            mModeRequestManager.waitingForDeviceInfo(displayId);
+                            if (displayDevice.setUserPreferredDisplayModeLocked(request.mMode)) {
+                                changed.set(true);
+                            }
+                            mModeRequestManager.storeMode(displayId,
+                                    displayDevice.getUserPreferredDisplayModeLocked());
+                            processedDisplays.add(displayDevice.getUniqueId());
+                        }
                     }
-                    mModeRequestManager.waitingForDeviceInfo(request.mDisplayId);
-
-                    if (storeMode) {
-                        storeModeLocked(request.mDisplayId, request.mMode);
-                    }
-                    if (displayDevice.setUserPreferredDisplayModeLocked(request.mMode)) {
-                        changed = true;
-                    }
-                    mModeRequestManager.storeMode(request.mDisplayId,
-                            displayDevice.getUserPreferredDisplayModeLocked());
                 }
+                mDisplayDeviceRepo.forEachLocked(displayDevice -> {
+                    if (!processedDisplays.contains(displayDevice.getUniqueId())
+                            && displayDevice.setDowngradedPreferredModeLocked(null)) {
+                        changed.set(true);
+                    }
+                });
 
-                if (changed) {
+                if (changed.get()) {
                     mLogicalDisplayMapper.updateLogicalDisplaysLocked();
+                    boolean modeSwitchNotNeeded = true;
                     for (ModeRequestManager.UserPreferredModeRequest request : requests) {
                         DisplayInfo displayInfo = getDisplayInfoInternal(request.mDisplayId,
                                 Process.myUid());
-                        if (!mModeRequestManager.infoUpdated(request.mDisplayId, displayInfo)) {
+                        if (!mModeRequestManager.infoUpdated(request.mDisplayId,
+                                displayId -> getDisplayInfoInternal(displayId, Process.myUid()))) {
                             mModeRequestManager.cancelAndRollback();
                             break;
                         }
+                        modeSwitchNotNeeded = modeSwitchNotNeeded
+                                && userPreferredModeSelected(displayInfo);
+                    }
+                    if (modeSwitchNotNeeded) {
+                        mModeRequestManager.clearRequests();
                     }
                 } else {
-                    mModeRequestManager.cancelAndRollback();
+                    mModeRequestManager.clearRequests();
                 }
+            }
+        }
+    }
+
+    private boolean userPreferredModeSelected(DisplayInfo displayInfo) {
+        if (displayInfo == null) {
+            return false;
+        }
+        Display.Mode[] supportedModes = displayInfo.supportedModes;
+        int userPreferredModeId = displayInfo.userPreferredModeId;
+        int activeModeId = displayInfo.modeId;
+        // same mode
+        if (userPreferredModeId == activeModeId) {
+            return true;
+        }
+
+        Display.Mode userPreferredMode = null;
+        Display.Mode activeMode = null;
+
+        for (int i = 0; i < supportedModes.length; i++) {
+            Display.Mode currentMode = supportedModes[i];
+            if (currentMode.getModeId() == userPreferredModeId) {
+                userPreferredMode = currentMode;
+            }
+            if (currentMode.getModeId() == activeModeId) {
+                activeMode = currentMode;
+            }
+            if (activeMode != null && userPreferredMode != null) {
+                break;
+            }
+        }
+
+        if (activeMode != null && userPreferredMode != null) {
+            // if active mode is parent of requested mode - no mode switch will happen
+            return activeMode.getModeId() == userPreferredMode.getParentModeId();
+        }
+
+        return false;
+    }
+
+    @GuardedBy("mSyncRoot")
+    private void restoreGlobalUserPreferredModeLocked() {
+        if (mModeRequestManager.isGlobalRequestInProgress()) {
+            mUserPreferredMode = mModeRequestManager.getGlobalPriorUserPreferredMode();
+            if (mModeRequestManager.shouldRestoreGlobalSettingsOnRollback()) {
+                storeModeLocked(Display.INVALID_DISPLAY, mUserPreferredMode);
             }
         }
     }
@@ -3456,7 +3862,7 @@ public final class DisplayManagerService extends SystemService {
     }
 
     @VisibleForTesting
-    void validateBrightnessConfiguration(BrightnessConfiguration config) {
+    void validateBrightnessConfiguration(@Nullable BrightnessConfiguration config) {
         if (config == null) {
             return;
         }
@@ -3509,7 +3915,11 @@ public final class DisplayManagerService extends SystemService {
             final SurfaceControl.Transaction displayTransaction =
                     displayTransactions.get(display.getDisplayIdLocked(), t);
             if (device != null) {
-                configureDisplayLocked(displayTransaction, device);
+                final DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
+                final boolean forceProjectionUpdate =
+                        Flags.forceProjectionUpdateOnExternalDisplays() && (displayTransaction != t)
+                                && (info.type != Display.TYPE_INTERNAL);
+                configureDisplayLocked(displayTransaction, device, forceProjectionUpdate);
                 mModeRequestManager.setSpecs(display.getDisplayIdLocked(), device,
                         display.getDesiredDisplayModeSpecsLocked());
             }
@@ -3517,9 +3927,10 @@ public final class DisplayManagerService extends SystemService {
 
         if (mModeRequestManager.allDisplaysReachedStatus(RequestStatus.MODE_SPECS_SET)) {
             mDisplayAdapters.forEach(adapter -> {
-                adapter.applyBatchDisplayModeUpdatesLocked(mModeRequestManager.getSpecs());
+                adapter.applyBatchDisplayModeUpdatesLocked(
+                        mModeRequestManager.getActiveApplyToken(), mModeRequestManager.getSpecs());
             });
-            mModeRequestManager.clearRequests();
+            mModeRequestManager.onSpecsSentToSf();
         }
 
         // Tell the input system about these new viewports.
@@ -3650,7 +4061,13 @@ public final class DisplayManagerService extends SystemService {
     // Checks if provided UID's content is present on the display and UID has access to it.
     private boolean isUidPresentOnDisplayInternal(int uid, int displayId) {
         final IntArray displayUIDs = mDisplayAccessUIDs.get(displayId);
-        return displayUIDs != null && displayUIDs.indexOf(uid) != -1;
+        if (displayUIDs != null && displayUIDs.indexOf(uid) != -1) {
+            return true;
+        }
+        synchronized (mSyncRoot) {
+            final IntArray tokenAllowedUids = mHostTokenAllowedUids.get(displayId);
+            return tokenAllowedUids != null && tokenAllowedUids.indexOf(uid) != -1;
+        }
     }
 
     @Nullable
@@ -3850,7 +4267,8 @@ public final class DisplayManagerService extends SystemService {
         return Optional.empty();
     }
 
-    private void configureDisplayLocked(SurfaceControl.Transaction t, DisplayDevice device) {
+    private void configureDisplayLocked(SurfaceControl.Transaction t, DisplayDevice device,
+            boolean forceProjectionUpdate) {
         final DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
 
         // Find the logical display that the display device is showing.
@@ -3865,10 +4283,11 @@ public final class DisplayManagerService extends SystemService {
             return;
         }
         display.configureDisplayLocked(t, device, info.state == Display.STATE_OFF,
-                mHandlerExecutor);
+                mHandlerExecutor, forceProjectionUpdate);
         final Optional<Integer> viewportType = getViewportType(info);
         if (viewportType.isPresent()) {
-            populateViewportLocked(viewportType.get(), display.getDisplayIdLocked(), device, info);
+            populateViewportLocked(viewportType.get(), display.getDisplayIdLocked(), device, info,
+                    display.getDisplayInfoLocked().logicalDensityDpi);
         }
     }
 
@@ -3904,13 +4323,13 @@ public final class DisplayManagerService extends SystemService {
     }
 
     private void populateViewportLocked(int viewportType, int displayId, DisplayDevice device,
-            DisplayDeviceInfo info) {
+            DisplayDeviceInfo info, int densityDpi) {
         final DisplayViewport viewport = getViewportLocked(viewportType, info.uniqueId);
         device.populateViewportLocked(viewport);
         viewport.valid = true;
         viewport.displayId = displayId;
         viewport.isActive = Display.isActiveState(info.state);
-        viewport.densityDpi = info.densityDpi;
+        viewport.densityDpi = densityDpi;
         viewport.xDpi = info.xDpi;
         viewport.yDpi = info.yDpi;
     }
@@ -3960,8 +4379,7 @@ public final class DisplayManagerService extends SystemService {
     private void sendEventsLocked(@NonNull LogicalDisplay display, int eventMask, int messageType) {
         int displayId = display.getDisplayIdLocked();
         Message msg = mHandler.obtainMessage(messageType, displayId, eventMask);
-        if (mFlags.isDisplayEventsLoggingEnabled()
-                && ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED) != 0)) {
+        if ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED) != 0) {
             msg.obj = new DisplayInfoChangedFields(display.getDisplayInfoGroupsChangedLocked(),
                     display.getDisplayInfoChangeSourceLocked());
         }
@@ -4030,15 +4448,13 @@ public final class DisplayManagerService extends SystemService {
             }
         }
 
-        if (mFlags.isDisplayEventsLoggingEnabled()) {
-            // Log DisplayEventCallbackOccurred atom
-            mStatsLogger.logDisplayEvents(notifiedUidsToEvents);
+        // Log DisplayEventCallbackOccurred atom
+        mStatsLogger.logDisplayEvents(notifiedUidsToEvents);
 
-            // Log DisplayInfoChanged atom
-            if ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED) != 0) {
-                mStatsLogger.logDisplayInfoChanged(displayInfoChangedFields.changedGroups(),
-                        displayInfoChangedFields.source());
-            }
+        // Log DisplayInfoChanged atom
+        if ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED) != 0) {
+            mStatsLogger.logDisplayInfoChanged(displayInfoChangedFields.changedGroups(),
+                    displayInfoChangedFields.source());
         }
 
         mTempCallbacks.clear();
@@ -4104,23 +4520,40 @@ public final class DisplayManagerService extends SystemService {
         }
 
         switch (event) {
-            case LogicalDisplayMapper.DISPLAY_GROUP_EVENT_ADDED:
+            case DISPLAY_GROUP_EVENT_ADDED:
                 for (DisplayGroupListener listener : mDisplayGroupListeners) {
                     listener.onDisplayGroupAdded(groupId);
                 }
                 break;
 
-            case LogicalDisplayMapper.DISPLAY_GROUP_EVENT_CHANGED:
+            case DISPLAY_GROUP_EVENT_CHANGED:
                 for (DisplayGroupListener listener : mDisplayGroupListeners) {
                     listener.onDisplayGroupChanged(groupId);
                 }
                 break;
 
-            case LogicalDisplayMapper.DISPLAY_GROUP_EVENT_REMOVED:
+            case DISPLAY_GROUP_EVENT_REMOVED:
                 for (DisplayGroupListener listener : mDisplayGroupListeners) {
                     listener.onDisplayGroupRemoved(groupId);
                 }
                 break;
+        }
+    }
+
+    private void deliverDisplaysChangedEventLocked(
+            @Nullable SurfaceControl.Transaction transaction) {
+        if (DEBUG) {
+            Slog.d(TAG, "Delivering displays changed event, has transaction = "
+                            + (transaction != null));
+        }
+
+        final DisplayInfos displayInfos = getNonOverrideDisplayInfosInternal();
+
+        for (int i = 0; i < mMultiDisplayListeners.size(); i++) {
+            final MultiDisplayListener listener = mMultiDisplayListeners.keyAt(i);
+            final Handler handler = mMultiDisplayListeners.valueAt(i);
+            handler.post(PooledLambda.obtainRunnable(MultiDisplayListener::onDisplaysChanged,
+                            listener, displayInfos, transaction).recycleOnUse());
         }
     }
 
@@ -4146,6 +4579,7 @@ public final class DisplayManagerService extends SystemService {
         return mProjectionService;
     }
 
+    @Nullable
     private UserManager getUserManager() {
         return mContext.getSystemService(UserManager.class);
     }
@@ -4272,7 +4706,6 @@ public final class DisplayManagerService extends SystemService {
         mPluginManager.dump(ipw);
 
         pw.println();
-        mFlags.dump(pw);
     }
 
     private static float[] getFloatArray(TypedArray array) {
@@ -4379,20 +4812,24 @@ public final class DisplayManagerService extends SystemService {
     @VisibleForTesting
     static class Injector {
         VirtualDisplayAdapter getVirtualDisplayAdapter(SyncRoot syncRoot, Context context,
-                Handler handler, DisplayAdapter.Listener displayAdapterListener,
-                DisplayManagerFlags flags) {
-            return new VirtualDisplayAdapter(syncRoot, context, handler, displayAdapterListener,
-                    flags);
+                Handler handler, DisplayAdapter.Listener displayAdapterListener) {
+            return new VirtualDisplayAdapter(syncRoot, context, handler, displayAdapterListener);
         }
 
         LocalDisplayAdapter getLocalDisplayAdapter(SyncRoot syncRoot, Context context,
                 Handler handler, DisplayAdapter.Listener displayAdapterListener,
-                DisplayManagerFlags flags,
-                DisplayNotificationManager displayNotificationManager, boolean stableEdidsFlag,
+                DisplayNotificationManager displayNotificationManager,
                                                    ModeRequestManager modeRequestManager) {
 
             return new LocalDisplayAdapter(syncRoot, context, handler, displayAdapterListener,
-                    flags, displayNotificationManager, stableEdidsFlag, modeRequestManager);
+                    displayNotificationManager, modeRequestManager);
+        }
+
+        ModeRequestManager getModeRequestManager(Looper looper,
+                ModeRequestManager.ModeSetter modeSetter, Runnable downgradeRunnable,
+                                                 Runnable  performTraversalScheduler) {
+            return new ModeRequestManager(looper, modeSetter, downgradeRunnable,
+                    performTraversalScheduler);
         }
 
         long getDefaultDisplayDelayTimeout() {
@@ -4423,9 +4860,6 @@ public final class DisplayManagerService extends SystemService {
             return  IMediaProjectionManager.Stub.asInterface(b);
         }
 
-        DisplayManagerFlags getFlags() {
-            return new DisplayManagerFlags();
-        }
 
         DisplayPowerController getDisplayPowerController(Context context,
                 DisplayPowerController.Injector injector,
@@ -4433,10 +4867,10 @@ public final class DisplayManagerService extends SystemService {
                 SensorManager sensorManager, DisplayBlanker blanker, LogicalDisplay logicalDisplay,
                 BrightnessTracker brightnessTracker, BrightnessSetting brightnessSetting,
                 Runnable onBrightnessChangeRunnable, HighBrightnessModeMetadata hbmMetadata,
-                boolean bootCompleted, DisplayManagerFlags flags, PluginManager pluginManager) {
+                boolean bootCompleted, PluginManager pluginManager) {
             return new DisplayPowerController(context, injector, callbacks, handler, sensorManager,
                     blanker, logicalDisplay, brightnessTracker, brightnessSetting,
-                    onBrightnessChangeRunnable, hbmMetadata, bootCompleted, flags, pluginManager);
+                    onBrightnessChangeRunnable, hbmMetadata, bootCompleted, pluginManager);
         }
 
         boolean isDesktopModeSupportedOnInternalDisplay(Context context) {
@@ -4447,12 +4881,31 @@ public final class DisplayManagerService extends SystemService {
             return DesktopModeHelper.canEnterDesktopMode(context);
         }
 
+        int getCallingUid() {
+            return Binder.getCallingUid();
+        }
+
         PersistentDataStoreDelegate getPersistentDataStore() {
             return new PersistentDataStoreDelegate();
         }
 
         boolean doesCallingUidHaveAccessToDisplay(int uid, DisplayInfo info) {
             return info.hasAccess(uid);
+        }
+
+        DisplayTopologyCoordinator getDisplayTopologyCoordinator(
+                BooleanSupplier isExtendedDisplayAllowed,
+                IntSupplier defaultPositionProvider,
+                BooleanSupplier shouldIncludeDefaultDisplayInTopology,
+                Consumer<Pair<DisplayTopology, DisplayTopologyGraph>> onTopologyChangedCallback,
+                Executor executor, DisplayManagerService.SyncRoot syncRoot,
+                Runnable topologySavedCallback,
+                DisplayManagerService.DisplayInfoProvider displayInfoProvider,
+                DisplayDeviceInfoProvider displayDeviceInfoProvider) {
+            return new DisplayTopologyCoordinator(isExtendedDisplayAllowed, defaultPositionProvider,
+                    shouldIncludeDefaultDisplayInTopology, onTopologyChangedCallback,
+                    executor, syncRoot, topologySavedCallback,
+                    displayInfoProvider, displayDeviceInfoProvider);
         }
     }
 
@@ -4515,7 +4968,7 @@ public final class DisplayManagerService extends SystemService {
         displayPowerController = mInjector.getDisplayPowerController(
                 mContext, /* injector= */ null, mDisplayPowerCallbacks, mPowerHandler,
                 mSensorManager, mDisplayBlanker, display, mBrightnessTracker, brightnessSetting,
-                () -> handleBrightnessChange(display), hbmMetadata, mBootCompleted, mFlags,
+                () -> handleBrightnessChange(display), hbmMetadata, mBootCompleted,
                 mPluginManager);
         mDisplayPowerControllers.append(display.getDisplayIdLocked(), displayPowerController);
         return displayPowerController;
@@ -4572,6 +5025,18 @@ public final class DisplayManagerService extends SystemService {
         }
     }
 
+    @VisibleForTesting
+    float getCurrentScreenBrightness(int displayId) {
+        synchronized (mSyncRoot) {
+            DisplayPowerController dpc = mDisplayPowerControllers.get(displayId);
+            if (dpc != null) {
+                return dpc.getCurrentScreenBrightness();
+            } else {
+                return PowerManager.BRIGHTNESS_INVALID_FLOAT;
+            }
+        }
+    }
+
     private boolean setTemporaryBrightnessModeInternal(int displayId, int brightnessMode) {
         if (brightnessMode != Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
                 && brightnessMode != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) {
@@ -4585,12 +5050,27 @@ public final class DisplayManagerService extends SystemService {
         return dpc != null && dpc.overrideBrightnessMode(brightnessMode);
     }
 
+    private void setBrightnessRangeOverrideInternal(int displayId,
+            @NonNull BrightnessRangeOverrideRequest request, @NonNull IBinder token) {
+        if (!Flags.minBrightnessOverrideEnabled()) {
+            return;
+        }
+        checkNotNull(request);
+        checkNotNull(token);
+        DisplayPowerController dpc;
+        synchronized (mSyncRoot) {
+            dpc = mDisplayPowerControllers.get(displayId);
+        }
+        if (dpc != null) {
+            dpc.setBrightnessRangeOverrideRequest(toBrightnessRangeOverride(dpc, request, token));
+        }
+    }
+
     private void setBrightnessInternal(int displayId, float brightness) {
         if (Float.isNaN(brightness)) {
             Slog.w(TAG, "Attempted to set invalid brightness: " + brightness);
             return;
         }
-        MathUtils.constrain(brightness, PowerManager.BRIGHTNESS_MIN, PowerManager.BRIGHTNESS_MAX);
         synchronized (mSyncRoot) {
             DisplayPowerController dpc = mDisplayPowerControllers.get(displayId);
             if (dpc != null) {
@@ -4670,9 +5150,95 @@ public final class DisplayManagerService extends SystemService {
     }
 
     @GuardedBy("mSyncRoot")
-    private void handleModeRequestRollbackLocked(
-            ModeRequestManager.UserPreferredModeRequest[] originalData) {
-        setUserPreferredDisplayModesInternal(originalData);
+    private void handleModeRequestDowngradeLocked() {
+        // return if there is no active request
+        if (!mModeRequestManager.hasActiveRequests()) {
+            Slog.w(ModeRequestManager.TAG, "There is no ongoing mode change request. "
+                    + "Ignoring downgrade");
+            return;
+        }
+        List<Integer> downgradedDisplays = mLogicalDisplayMapper
+                .downgradePreferredModesLocked();
+        if (downgradedDisplays.isEmpty()) {
+            Slog.w(ModeRequestManager.TAG, "No displays to downgrade. Canceling request");
+            mModeRequestManager.cancelAndRollback();
+        } else {
+            mLogicalDisplayMapper.updateLogicalDisplaysLocked();
+            for (int displayId : downgradedDisplays) {
+                DisplayInfo displayInfo = getDisplayInfoInternal(displayId,
+                        Process.myUid());
+                if (!mModeRequestManager.infoUpdated(displayId, displayInfo)) {
+                    Slog.w(ModeRequestManager.TAG, "Info not updated for downgrade. "
+                            + "Canceling request");
+                    mModeRequestManager.cancelAndRollback();
+                    break;
+                }
+            }
+        }
+    }
+
+    private static BrightnessRangeOverride toBrightnessRangeOverride(
+            DisplayPowerController dpc, BrightnessRangeOverrideRequest request, IBinder token) {
+        float minBrightness = request.getMinBrightness();
+        float maxBrightness = request.getMaxBrightness();
+        int brightnessUnit = request.getBrightnessUnit();
+        float rawMinBrightness = minBrightness == BrightnessRangeOverrideRequest.BRIGHTNESS_UNSET
+                ? PowerManager.BRIGHTNESS_MIN
+                : convertBrightnessToRawUnit(dpc, minBrightness, brightnessUnit);
+        float rawMaxBrightness = maxBrightness == BrightnessRangeOverrideRequest.BRIGHTNESS_UNSET
+                ? PowerManager.BRIGHTNESS_MAX
+                : convertBrightnessToRawUnit(dpc, maxBrightness, brightnessUnit);
+        if (rawMinBrightness > rawMaxBrightness) {
+            throw new IllegalArgumentException(
+                    "Invalid brightness range: [" + minBrightness + ", " + maxBrightness + "] unit="
+                            + brightnessUnitToString(brightnessUnit));
+        }
+        return new BrightnessRangeOverride(
+                rawMinBrightness,
+                rawMaxBrightness,
+                request.getReason(),
+                request.getAnimationDurationMillis(),
+                token);
+    }
+
+    private void checkBrightnessUnit(@DisplayManager.BrightnessUnit int unit, int pid, int uid) {
+        if (unit == BRIGHTNESS_UNIT_NITS) {
+            // The nits unit isn't a public API, it needs a signature permission.
+            if (mContext.checkPermission(CONTROL_DISPLAY_BRIGHTNESS, pid, uid)
+                    == PackageManager.PERMISSION_DENIED) {
+                throw new IllegalArgumentException(
+                        "Nits require CONTROL_DISPLAY_BRIGHTNESS permission");
+            }
+        } else if (unit < BRIGHTNESS_UNIT_PERCENTAGE || unit > BRIGHTNESS_UNIT_RAW) {
+            throw new IllegalArgumentException("Unknown brightness unit: " + unit);
+        }
+    }
+
+    private static float convertBrightnessToRawUnit(DisplayPowerController dpc, float value,
+            @DisplayManager.BrightnessUnit int fromUnit) {
+        if (!DisplayManagerInternal.isValidBrightnessValue(value, fromUnit)) {
+            throw new IllegalArgumentException(
+                    "Invalid brightness: value=" + value + " unit=" + brightnessUnitToString(
+                            fromUnit));
+        }
+        if (fromUnit == BRIGHTNESS_UNIT_PERCENTAGE) {
+            // Convert from user-perception to power-linear scale
+            float linearBrightness = BrightnessUtils.convertGammaToLinear(value / 100);
+
+            // Interpolate to the range [currentlyAllowedMin, currentlyAllowedMax]
+            BrightnessInfo info = dpc.getBrightnessInfo();
+            return MathUtils.lerp(info.brightnessMinimum, info.brightnessMaximum, linearBrightness);
+        } else if (fromUnit == BRIGHTNESS_UNIT_NITS) {
+            float brightnessFloat = dpc.getBrightnessFromAdjustedNits(value);
+            if (!isValidBrightnessValue(brightnessFloat)) {
+                throw new IllegalArgumentException("This device does not support nits");
+            }
+            return brightnessFloat;
+        } else if (fromUnit == BRIGHTNESS_UNIT_RAW) {
+            return value;
+        } else {
+            throw new IllegalArgumentException("Invalid brightness unit: " + fromUnit);
+        }
     }
 
     private final class DisplayManagerHandler extends Handler {
@@ -4762,18 +5328,15 @@ public final class DisplayManagerService extends SystemService {
         @Override
         public void onLogicalDisplayEventLocked(LogicalDisplay display, int eventMask) {
             // Does not send message of type MSG_DELIVER_DISPLAY_EVENT
-            if ((eventMask
-                    & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_DEVICE_STATE_TRANSITION) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_DEVICE_STATE_TRANSITION) != 0) {
                 handleLogicalDisplayDeviceStateTransitionLocked(display);
             }
             // Sends message of type MSG_DELIVER_DISPLAY_EVENT_FRAME_RATE_OVERRIDE
-            if ((eventMask
-                    & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_FRAME_RATE_OVERRIDES_CHANGED)
-                    != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_FRAME_RATE_OVERRIDES_CHANGED) != 0) {
                 handleLogicalDisplayFrameRateOverridesChangedLocked(display);
             }
             // Sends MSG_DELIVER_DISPLAY_EVENT message but uses traces
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_SWAPPED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_SWAPPED) != 0) {
                 handleLogicalDisplaySwappedLocked(display);
             }
 
@@ -4787,42 +5350,57 @@ public final class DisplayManagerService extends SystemService {
             // It is important to keep the "before" and "after" logic in this order
             // and separated to avoid race conditions.
             handleAfterLogicalDisplayEventsLocked(display, eventMask);
+
+            DisplayInfo baseInfo = new DisplayInfo();
+            display.getNonOverrideDisplayInfoLocked(baseInfo);
+            if (mModeRequestManager.onLogicalDisplayUpdated(display.getDisplayIdLocked(),
+                    baseInfo, display.getPrimaryDisplayDeviceLocked())) {
+                // TODO (b/449172888) : call deliverDisplaysChangedEventLocked(@Notnull transaction)
+                //  once the token-based synchronization is ready on the SurfaceFlinger side
+                deliverDisplaysChangedEventLocked(/* transaction= */ null);
+            }
+        }
+
+        @GuardedBy("mSyncRoot")
+        @Override
+        public void onDisplaysChangedLocked() {
+            deliverDisplaysChangedEventLocked(/* transaction= */ null);
         }
 
         /** Handles all preliminary logic before display events are sent. */
         private void handleBeforeLogicalDisplayEventsLocked(LogicalDisplay display, int eventMask) {
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
                 handleLogicalDisplayRemovedPreProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
                 handleLogicalDisplayDisconnectedPreProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
                 handleLogicalDisplayConnectedPreProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
                 handleLogicalDisplayChangedPreProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
                 handleLogicalDisplayAddedPreProcessLocked(display);
             }
         }
 
         /** Handles all follow-up logic after display events have been sent. */
         private void handleAfterLogicalDisplayEventsLocked(LogicalDisplay display, int eventMask) {
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
                 handleLogicalDisplayRemovedPostProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
                 handleLogicalDisplayDisconnectedPostProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
                 handleLogicalDisplayConnectedPostProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
                 handleLogicalDisplayChangedPostProcessLocked(display);
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
                 handleLogicalDisplayAddedPostProcessLocked(display);
             }
         }
@@ -4830,38 +5408,34 @@ public final class DisplayManagerService extends SystemService {
         /** Calculates the eventMask mask for events that should be sent. */
         private int getSendDisplayEventMaskLocked(LogicalDisplay display, int eventMask) {
             int mask = 0;
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_REMOVED) != 0) {
                 mask |= DisplayManagerGlobal.EVENT_DISPLAY_REMOVED;
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_DISCONNECTED) != 0) {
                 mask |= DisplayManagerGlobal.EVENT_DISPLAY_DISCONNECTED;
             }
-            if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
+            if ((eventMask & LOGICAL_DISPLAY_EVENT_CONNECTED) != 0) {
                 if (!ExternalDisplayPolicy.isExternalDisplayLocked(display)) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_CONNECTED;
                 }
             }
             if (shouldSendDisplayEventsIfEnabledLocked(display, eventMask)) {
-                if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_BASIC_CHANGED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_BASIC_CHANGED;
                 }
-                if ((eventMask
-                        & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_REFRESH_RATE_CHANGED) != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_REFRESH_RATE_CHANGED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED;
                 }
-                if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_STATE_CHANGED) != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_STATE_CHANGED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_STATE_CHANGED;
                 }
-                if ((eventMask
-                        & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_COMMITTED_STATE_CHANGED)
-                        != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_COMMITTED_STATE_CHANGED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_COMMITTED_STATE_CHANGED;
                 }
-                if ((eventMask & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_ADDED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_ADDED;
                 }
-                if ((eventMask
-                        & LogicalDisplayMapper.LOGICAL_DISPLAY_EVENT_HDR_SDR_RATIO_CHANGED) != 0) {
+                if ((eventMask & LOGICAL_DISPLAY_EVENT_HDR_SDR_RATIO_CHANGED) != 0) {
                     mask |= DisplayManagerGlobal.EVENT_DISPLAY_HDR_SDR_RATIO_CHANGED;
                 }
             }
@@ -4916,6 +5490,7 @@ public final class DisplayManagerService extends SystemService {
 
         // Process states: a process is ready to receive events if it is neither cached nor
         // frozen.
+        private volatile int mImportance;
         @GuardedBy("mCallback")
         private boolean mCached;
         @GuardedBy("mCallback")
@@ -4924,7 +5499,7 @@ public final class DisplayManagerService extends SystemService {
         private boolean mAlive;
 
         CallbackRecord(int pid, int uid, @NonNull IDisplayManagerCallback callback,
-                @InternalEventFlag long internalEventFlagsMask) {
+                @InternalEventFlag long internalEventFlagsMask, int initialImportance) {
             mPid = pid;
             mUid = uid;
             mCallback = callback;
@@ -4932,9 +5507,15 @@ public final class DisplayManagerService extends SystemService {
             mCached = false;
             mFrozen = false;
             mAlive = true;
+            mImportance = initialImportance;
 
+            String[] packageNames = mContext.getPackageManager().getPackagesForUid(uid);
+            mPackageName = packageNames == null ? null : packageNames[0];
+        }
+
+        private void registerFrozenStateChangeCallback() {
             try {
-                callback.asBinder().addFrozenStateChangeCallback(this);
+                mCallback.asBinder().addFrozenStateChangeCallback(this);
             } catch (UnsupportedOperationException e) {
                 // Ignore the exception.  The callback is not supported on this platform or on
                 // this binder.  The callback is never supported for local binders.  There is
@@ -4945,21 +5526,28 @@ public final class DisplayManagerService extends SystemService {
                 // This is unexpected.  Just give up.
                 throw new RuntimeException(e);
             }
+        }
 
-            String[] packageNames = mContext.getPackageManager().getPackagesForUid(uid);
-            mPackageName = packageNames == null ? null : packageNames[0];
+        @VisibleForTesting
+        void setImportance(int importance) {
+            mImportance = importance;
         }
 
         public boolean shouldReceiveRefreshRateWithChangeUpdate(int eventMask) {
-            if (mFlags.isRefreshRateEventForForegroundAppsEnabled()
-                    && (eventMask & DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED) != 0
-                    && mActivityManagerInternal != null) {
-                int procState = mActivityManagerInternal.getUidProcessState(mUid);
-                int importance = ActivityManager.RunningAppProcessInfo
-                        .procStateToImportance(procState);
-                return importance <= mMaxImportanceForRRCallbacks || mUid <= Process.SYSTEM_UID;
+            if ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED) != 0) {
+                if (Flags.deferRefreshRateEventsForSleepingApps2()) {
+                    return mImportance <= mMaxImportanceForRRCallbacks
+                            || mUid <= Process.SYSTEM_UID;
+                } else {
+                    if (mActivityManagerInternal != null) {
+                        int procState = mActivityManagerInternal.getUidProcessState(mUid);
+                        int importance = ActivityManager.RunningAppProcessInfo
+                                .procStateToImportance(procState);
+                        return importance <= mMaxImportanceForRRCallbacks
+                                || mUid <= Process.SYSTEM_UID;
+                    }
+                }
             }
-
             return true;
         }
 
@@ -4971,9 +5559,6 @@ public final class DisplayManagerService extends SystemService {
         private void sendSnapshotEventIfNeededLocked(
                 @InternalEventFlag long oldFlagsMask,
                 @InternalEventFlag long newFlagsMask) {
-            if (!Flags.displayIdsCache()) {
-                return;
-            }
 
             var isConnectedRequested = isConnectedNewlyRequested(oldFlagsMask, newFlagsMask);
             var isAddedRequested = isAddedNewlyRequested(oldFlagsMask, newFlagsMask);
@@ -5033,6 +5618,35 @@ public final class DisplayManagerService extends SystemService {
                     && !mPendingDisplayEvents.isEmpty();
             boolean pendingTopology = mPendingTopology != null;
             return isReadyLocked() && (pendingDisplayEvents || pendingTopology) && mAlive;
+        }
+
+        /**
+         * Return true if there are pending events that should prevent new events from being
+         * delivered immediately to preserve event ordering.
+         * If {@link Flags.FLAG_DEFER_REFRESH_RATE_EVENTS_FOR_SLEEPING_APPS2} is enabled, there
+         * might be refresh rate events in the queue, but they should not stop other events from
+         * being sent if the app is sleeping.
+         */
+        @GuardedBy("mCallback")
+        private boolean hasPendingNonRrEventsLocked() {
+            if (mPendingDisplayEvents == null) {
+                return false;
+            }
+            if (!Flags.deferRefreshRateEventsForSleepingApps2()) {
+                return !mPendingDisplayEvents.isEmpty();
+            }
+            for (int i = 0; i < mPendingDisplayEvents.size(); i++) {
+                Event event = mPendingDisplayEvents.get(i);
+                if (event instanceof PendingDisplayEvent displayEvent) {
+                    if ((displayEvent.eventMask()
+                            & ~DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED) != 0) {
+                        return true;
+                    }
+                } else {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -5109,8 +5723,7 @@ public final class DisplayManagerService extends SystemService {
 
             // Access check, except for removed and disconnected events where the process is not
             // present on the display any more.
-            if (Flags.displayIdsCache()
-                    && (eventMask & DisplayManagerGlobal.EVENT_DISPLAY_REMOVED) == 0
+            if ((eventMask & DisplayManagerGlobal.EVENT_DISPLAY_REMOVED) == 0
                     && (eventMask & DisplayManagerGlobal.EVENT_DISPLAY_DISCONNECTED) == 0
                     && getDisplayInfoInternal(displayId, mUid) == null) {
                 if (DEBUG || extraLogging(mPackageName)) {
@@ -5122,13 +5735,9 @@ public final class DisplayManagerService extends SystemService {
             }
 
             synchronized (mCallback) {
-                // Add the new eventMask to the pending list if the client frozen or cached (not
-                // ready) or if there are existing pending events.  The latter condition
-                // occurs as the client is transitioning to ready but pending events have not
-                // been dispatched.  The new eventMask must be added to the pending list to
-                // preserve eventMask ordering.
-                if (!isReadyLocked() || (mPendingDisplayEvents != null
-                        && !mPendingDisplayEvents.isEmpty())) {
+                // Add the new eventMask to the pending list if the client is frozen or cached (not
+                // ready) or if there are existing pending events that need ordering preserved.
+                if (!isReadyLocked() || hasPendingNonRrEventsLocked()) {
                     // The client is interested in the eventMask but is not ready to receive it.
                     // Put the new events on the pending list.
                     if (extraLogging(mPackageName)) {
@@ -5144,22 +5753,39 @@ public final class DisplayManagerService extends SystemService {
                 }
             }
 
-            if (!shouldReceiveRefreshRateWithChangeUpdate(eventMask)) {
-                // The client is not visible to the user and is not a system service, so do nothing.
-                // Remove the DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED from the
-                // mask
-                eventMask = eventMask
-                        & ~DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED;
-                if (extraLogging(mPackageName)) {
-                    Slog.i(TAG,
-                            "Not sending refresh rate event because the pid is not in "
-                                    + "the foreground. New eventMask " + eventMask
-                                    + ", mInternalEventFlagsMask:" + mInternalEventFlagsMask
-                                    + " uid " + mUid + " pid " + mPid);
+            int rrEvent = eventMask & DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED;
+
+            // We want to keep the refresh rate event in the pending events list if the app is not
+            // in the foreground
+            if (rrEvent != 0 && !shouldReceiveRefreshRateWithChangeUpdate(rrEvent)) {
+                if (Flags.deferRefreshRateEventsForSleepingApps2()) {
+                    // Defer the refresh rate event
+                    synchronized (mCallback) {
+                        addDisplayEvents(displayId, rrEvent);
+                    }
+                    // Remove it from the mask to transmit now
+                    eventMask &= ~DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED;
+
+                    if (extraLogging(mPackageName)) {
+                        Slog.i(TAG,
+                                "Deferring refresh rate event because the pid is not in "
+                                        + "the foreground. uid " + mUid + " pid " + mPid);
+                    }
+                } else {
+                    // Remove it from the mask to transmit now (discard)
+                    eventMask &= ~DisplayManagerGlobal.EVENT_DISPLAY_REFRESH_RATE_CHANGED;
+                    if (extraLogging(mPackageName)) {
+                        Slog.i(TAG,
+                                "Not sending refresh rate event because the pid is not in "
+                                        + "the foreground. New eventMask " + eventMask
+                                        + ", mInternalEventFlagsMask:" + mInternalEventFlagsMask
+                                        + " uid " + mUid + " pid " + mPid);
+                    }
                 }
-                if (eventMask == 0) {
-                    return 0;
-                }
+            }
+
+            if (eventMask == 0) {
+                return 0;
             }
 
             try {
@@ -5261,66 +5887,47 @@ public final class DisplayManagerService extends SystemService {
             if (mPendingDisplayEvents == null) {
                 mPendingDisplayEvents = new ArrayList<>();
             }
-            if (Flags.enableDisplayEventMerging()) {
-                // A mask for events that should not be merged. Events such as BASIC_CHANGED,
-                // REFRESH_RATE_CHANGED can be merged with any other event.
-                final int nonMergeableEvents = DisplayManagerGlobal.EVENT_DISPLAY_ADDED
-                        | DisplayManagerGlobal.EVENT_DISPLAY_CONNECTED
-                        | DisplayManagerGlobal.EVENT_DISPLAY_REMOVED
-                        | DisplayManagerGlobal.EVENT_DISPLAY_DISCONNECTED;
+            // A mask for events that should not be merged. Events such as BASIC_CHANGED,
+            // REFRESH_RATE_CHANGED can be merged with any other event.
+            final int nonMergeableEvents = DisplayManagerGlobal.EVENT_DISPLAY_ADDED
+                    | DisplayManagerGlobal.EVENT_DISPLAY_CONNECTED
+                    | DisplayManagerGlobal.EVENT_DISPLAY_REMOVED
+                    | DisplayManagerGlobal.EVENT_DISPLAY_DISCONNECTED;
 
-                // Iterate backwards to find the last event for this display.
-                for (int i = mPendingDisplayEvents.size() - 1; i >= 0; i--) {
-                    if (mPendingDisplayEvents.get(i) instanceof PendingDisplayEvent last) {
-                        if (last.displayId() == displayId) {
-                            // Check for all mergeable conditions:
-                            // 1. The new event is a subset of the last one.
-                            // 2. The last event is a subset of the new one.
-                            // 3. The last event is a simple, mergeable type e.g. BASIC_CHANGED can
-                            //    be merged with ADDED.
-                            // 4. The new event is a simple, mergeable type.
-                            if ((last.eventMask | eventMask) == last.eventMask
-                                    || (last.eventMask | eventMask) == eventMask
-                                    || (last.eventMask & nonMergeableEvents) == 0
-                                    || (eventMask & nonMergeableEvents) == 0) {
-                                int newMask = last.eventMask | eventMask;
-                                Event updatedEvent = new PendingDisplayEvent(displayId, newMask);
-                                mPendingDisplayEvents.set(i, updatedEvent); // Replace old event
-                                if (DEBUG) {
-                                    Slog.d(TAG, "Merge display eventMasks. Display ID: "
-                                            + displayId + "/" + eventsToString(eventMask) + " to "
-                                            + mUid + "/" + mPid + ". New mask: "
-                                            + eventsToString(newMask));
-                                }
-                                return eventMask & ~last.eventMask; // get only the new events
+            // Iterate backwards to find the last event for this display.
+            for (int i = mPendingDisplayEvents.size() - 1; i >= 0; i--) {
+                if (mPendingDisplayEvents.get(i) instanceof PendingDisplayEvent last) {
+                    if (last.displayId() == displayId) {
+                        // Check for all mergeable conditions:
+                        // 1. The new event is a subset of the last one.
+                        // 2. The last event is a subset of the new one.
+                        // 3. The last event is a simple, mergeable type e.g. BASIC_CHANGED can
+                        //    be merged with ADDED.
+                        // 4. The new event is a simple, mergeable type.
+                        if ((last.eventMask | eventMask) == last.eventMask
+                                || (last.eventMask | eventMask) == eventMask
+                                || (last.eventMask & nonMergeableEvents) == 0
+                                || (eventMask & nonMergeableEvents) == 0) {
+                            int newMask = last.eventMask | eventMask;
+                            Event updatedEvent = new PendingDisplayEvent(displayId, newMask);
+                            mPendingDisplayEvents.set(i, updatedEvent); // Replace old event
+                            if (DEBUG) {
+                                Slog.d(TAG, "Merge display eventMasks. Display ID: "
+                                        + displayId + "/" + eventsToString(eventMask) + " to "
+                                        + mUid + "/" + mPid + ". New mask: "
+                                        + eventsToString(newMask));
                             }
-                            // If we found the last event for this display but couldn't merge,
-                            // we must stop and add the new event to the end to preserve order.
-                            break;
+                            return eventMask & ~last.eventMask; // get only the new events
                         }
-                    } else {
-                        // if we found that the last event is non-display event, e.g. Snapshot
-                        // we need to stop and add the new event to the end to preserve order.
+                        // If we found the last event for this display but couldn't merge,
+                        // we must stop and add the new event to the end to preserve order.
                         break;
                     }
+                } else {
+                    // if we found that the last event is non-display event, e.g. Snapshot
+                    // we need to stop and add the new event to the end to preserve order.
+                    break;
                 }
-            } else if (!mPendingDisplayEvents.isEmpty()) {
-                int lastIndex = mPendingDisplayEvents.size() - 1;
-                if (mPendingDisplayEvents.get(lastIndex) instanceof PendingDisplayEvent last) {
-                    if (last.displayId() == displayId) {
-                        int newMask = last.eventMask | eventMask;
-                        var updatedEvent = new PendingDisplayEvent(last.displayId, newMask);
-                        mPendingDisplayEvents.set(lastIndex, updatedEvent); // Replace old event
-                        if (DEBUG) {
-                            Slog.d(TAG, "Merge display eventMasks. Display ID: " + displayId + "/"
-                                    + eventsToString(eventMask) + " to " + mUid + "/" + mPid
-                                    + ". New mask: " + eventsToString(newMask));
-                        }
-                        return eventMask & ~last.eventMask; // get only the new events
-                    }
-                }
-                // else if we found that the last event is non-display event, e.g. Snapshot
-                // we need to add the new event to the end to preserve order.
             }
             mPendingDisplayEvents.add(new PendingDisplayEvent(displayId, eventMask));
             return eventMask;
@@ -5402,13 +6009,9 @@ public final class DisplayManagerService extends SystemService {
          */
         public boolean notifyDisplaySnapshotAsync(PendingSnapshotEvent snapshot) {
             synchronized (mCallback) {
-                // Add the snapshot in pending list if the client frozen or cached (not
-                // ready) or if there are existing pending events.  The latter condition
-                // occurs as the client is transitioning to ready but pending events have not
-                // been dispatched.  The new snapshot must be added to the pending list to
-                // preserve eventMask ordering.
-                if (!isReadyLocked() || (mPendingDisplayEvents != null
-                        && !mPendingDisplayEvents.isEmpty())) {
+                // Add the snapshot in pending list if the client is frozen or cached (not
+                // ready) or if there are existing pending events that need ordering preserved.
+                if (!isReadyLocked() || hasPendingNonRrEventsLocked()) {
                     // The client is interested in the snapshot but is not ready to receive it.
                     // Put the snapshot on the pending list.
                     addDisplaySnapshotEvent(snapshot);
@@ -5440,9 +6043,53 @@ public final class DisplayManagerService extends SystemService {
                 }
 
                 if (mPendingDisplayEvents != null && !mPendingDisplayEvents.isEmpty()) {
-                    pendingDisplayEvents = new Event[mPendingDisplayEvents.size()];
-                    pendingDisplayEvents = mPendingDisplayEvents.toArray(pendingDisplayEvents);
-                    mPendingDisplayEvents.clear();
+                    if (Flags.deferRefreshRateEventsForSleepingApps2()) {
+                        ArrayList<Event> toTransmit = new ArrayList<>();
+                        for (int i = 0; i < mPendingDisplayEvents.size(); i++) {
+                            Event event = mPendingDisplayEvents.get(i);
+                            if (event instanceof PendingDisplayEvent displayEvent) {
+                                int eventMask = displayEvent.eventMask;
+                                int rrEvent = eventMask & DisplayManagerGlobal
+                                        .EVENT_DISPLAY_REFRESH_RATE_CHANGED;
+                                int otherEvents = eventMask & ~DisplayManagerGlobal
+                                        .EVENT_DISPLAY_REFRESH_RATE_CHANGED;
+
+                                int eventsToTransmit = otherEvents;
+                                if (rrEvent != 0
+                                        && shouldReceiveRefreshRateWithChangeUpdate(rrEvent)) {
+                                    eventsToTransmit |= rrEvent;
+                                }
+
+                                if (eventsToTransmit != 0) {
+                                    toTransmit.add(new PendingDisplayEvent(displayEvent.displayId,
+                                            eventsToTransmit));
+                                    // Update the event in the queue to remove what we are
+                                    // transmitting
+                                    int remaining = eventMask & ~eventsToTransmit;
+                                    if (remaining == 0) {
+                                        mPendingDisplayEvents.remove(i);
+                                        i--; // Adjust index after remove
+                                    } else {
+                                        mPendingDisplayEvents.set(i,
+                                                new PendingDisplayEvent(displayEvent.displayId,
+                                                        remaining));
+                                    }
+                                }
+                            } else {
+                                // Snapshot is always dispatchable
+                                toTransmit.add(event);
+                                mPendingDisplayEvents.remove(i);
+                                i--;
+                            }
+                        }
+                        if (!toTransmit.isEmpty()) {
+                            pendingDisplayEvents = toTransmit.toArray(new Event[0]);
+                        }
+                    } else {
+                        pendingDisplayEvents = new Event[mPendingDisplayEvents.size()];
+                        pendingDisplayEvents = mPendingDisplayEvents.toArray(pendingDisplayEvents);
+                        mPendingDisplayEvents.clear();
+                    }
                 }
 
                 pendingTopology = mPendingTopology;
@@ -5459,8 +6106,8 @@ public final class DisplayManagerService extends SystemService {
                                         + displayEvent.displayId + "/"
                                         + eventMask + " to " + mUid + "/" + mPid);
                             }
-
-                            if (!shouldReceiveRefreshRateWithChangeUpdate(eventMask)) {
+                            if (!Flags.deferRefreshRateEventsForSleepingApps2()
+                                    && !shouldReceiveRefreshRateWithChangeUpdate(eventMask)) {
                                 // Remove the DisplayManagerGlobal
                                 // .EVENT_DISPLAY_REFRESH_RATE_CHANGED from the mask
                                 eventMask = eventMask
@@ -5564,6 +6211,50 @@ public final class DisplayManagerService extends SystemService {
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
+        }
+
+        @Override // Binder call
+        public int getDisplayIdForHostToken(@NonNull InputTransferToken inputTransferToken) {
+            if (inputTransferToken == null || mWindowManagerInternal == null) {
+                return Display.INVALID_DISPLAY;
+            }
+            final int callingUid = Binder.getCallingUid();
+            final long token = Binder.clearCallingIdentity();
+            try {
+                int displayId = mWindowManagerInternal.getDisplayIdForInputToken(
+                        inputTransferToken.getToken());
+                if (displayId == Display.INVALID_DISPLAY) {
+                    return displayId;
+                }
+                synchronized (mSyncRoot) {
+                    LogicalDisplay display = mLogicalDisplayMapper.getDisplayLocked(displayId);
+                    if (display == null || (display.getDisplayInfoLocked().flags
+                            & Display.FLAG_PRIVATE) == 0) {
+                        return displayId;
+                    }
+                    IntArray allowedUids = mHostTokenAllowedUids.get(displayId);
+                    if (allowedUids == null) {
+                        allowedUids = new IntArray();
+                        mHostTokenAllowedUids.put(displayId, allowedUids);
+                    }
+                    if (allowedUids.indexOf(callingUid) == -1) {
+                        allowedUids.add(callingUid);
+                        DisplayManagerGlobal.invalidateLocalDisplayInfoCaches();
+                    }
+                }
+                return displayId;
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
+        }
+
+        @Override // Binder call
+        @SuppressLint("AndroidFrameworkRequiresPermission")
+        public boolean canAccessPrivateDisplays(int uid) {
+            // Most of the time this is a second binder call in the chain, we cannot use
+            // Binder.getCallingPid(), which would return the pid of the system server.
+            return mContext.checkPermission(ACCESS_PRIVATE_DISPLAYS, /* pid= */ -1, uid)
+                    == PackageManager.PERMISSION_GRANTED;
         }
 
         /**
@@ -5889,6 +6580,7 @@ public final class DisplayManagerService extends SystemService {
 
             final int callingUid = Binder.getCallingUid();
             AppOpsManager appOpsManager = mContext.getSystemService(AppOpsManager.class);
+            appOpsManager.checkPackage(callingUid, callingPackage);
             final int mode = appOpsManager.noteOp(AppOpsManager.OP_GET_USAGE_STATS,
                     callingUid, callingPackage);
             final boolean hasUsageStats;
@@ -5907,7 +6599,7 @@ public final class DisplayManagerService extends SystemService {
             try {
                 synchronized (mSyncRoot) {
                     return mDisplayPowerControllers.get(Display.DEFAULT_DISPLAY)
-                            .getBrightnessEvents(userId, hasUsageStats);
+                            .getBrightnessEvents(userId, hasUsageStats, callingPackage);
                 }
             } finally {
                 Binder.restoreCallingIdentity(token);
@@ -5933,8 +6625,8 @@ public final class DisplayManagerService extends SystemService {
 
         @EnforcePermission(android.Manifest.permission.CONFIGURE_DISPLAY_BRIGHTNESS)
         @Override // Binder call
-        public void setBrightnessConfigurationForUser(
-                BrightnessConfiguration c, @UserIdInt int userId, String packageName) {
+        public void setBrightnessConfigurationForUser(@Nullable BrightnessConfiguration c,
+                @UserIdInt int userId, String packageName) {
             setBrightnessConfigurationForUser_enforcePermission();
             if (userId != UserHandle.getCallingUserId()) {
                 mContext.enforceCallingOrSelfPermission(
@@ -6085,6 +6777,14 @@ public final class DisplayManagerService extends SystemService {
 
         @EnforcePermission(CONTROL_DISPLAY_BRIGHTNESS)
         @Override // Binder call
+        public void setBrightnessRangeOverride(int displayId,
+                BrightnessRangeOverrideRequest request, IBinder token) {
+            setBrightnessRangeOverride_enforcePermission();
+            setBrightnessRangeOverrideInternal(displayId, request, token);
+        }
+
+        @EnforcePermission(CONTROL_DISPLAY_BRIGHTNESS)
+        @Override // Binder call
         public void setBrightness(int displayId, float brightness) {
             setBrightness_enforcePermission();
             final long token = Binder.clearCallingIdentity();
@@ -6100,41 +6800,14 @@ public final class DisplayManagerService extends SystemService {
         public void setBrightnessByUnit(int displayId, float value,
                 @DisplayManager.BrightnessUnit int unit) {
             setBrightnessByUnit_enforcePermission();
+            checkBrightnessUnit(unit, Binder.getCallingPid(), Binder.getCallingUid());
             synchronized (mSyncRoot) {
-                float brightnessFloat;
-                if (unit == BRIGHTNESS_UNIT_PERCENTAGE) {
-                    if (value < 0 || value > 100) {
-                        throw new IllegalArgumentException(
-                                "Attempted to set invalid brightness percentage: " + value + "%");
-                    }
-
-                    BrightnessInfo info = getBrightnessInfoInternal(displayId);
-                    if (info == null) {
-                        Slog.w(TAG,
-                                "setBrightnessByUnit: no BrightnessInfo for display " + displayId);
-                        return;
-                    }
-
-                    // Convert from user-perception to power-linear scale
-                    float linearBrightness = BrightnessUtils.convertGammaToLinear(value / 100);
-
-                    // Interpolate to the range [currentlyAllowedMin, currentlyAllowedMax]
-                    brightnessFloat = MathUtils.lerp(info.brightnessMinimum, info.brightnessMaximum,
-                            linearBrightness);
-                } else if (unit == BRIGHTNESS_UNIT_NITS) {
-                    DisplayPowerController dpc = mDisplayPowerControllers.get(displayId);
-                    if (dpc == null) {
-                        throw new IllegalArgumentException(
-                                "No DisplayPowerController for display " + displayId);
-                    }
-                    brightnessFloat = dpc.getBrightnessFromAdjustedNits(value);
-                    if (!isValidBrightnessValue(brightnessFloat)) {
-                        throw new IllegalArgumentException("This device does not support nits");
-                    }
-                } else {
-                    throw new IllegalArgumentException("Invalid brightness unit: " + unit);
+                DisplayPowerController dpc = mDisplayPowerControllers.get(displayId);
+                if (dpc == null) {
+                    throw new IllegalArgumentException(
+                            "No DisplayPowerController for display " + displayId);
                 }
-                setBrightnessInternal(displayId, brightnessFloat);
+                setBrightnessInternal(displayId, convertBrightnessToRawUnit(dpc, value, unit));
             }
         }
 
@@ -6152,6 +6825,7 @@ public final class DisplayManagerService extends SystemService {
 
         @Override // Binder call
         public float getBrightnessByUnit(int displayId, @DisplayManager.BrightnessUnit int unit) {
+            checkBrightnessUnit(unit, Binder.getCallingPid(), Binder.getCallingUid());
             synchronized (mSyncRoot) {
                 float brightnessFloat = getBrightnessInternal(displayId);
                 if (unit == BRIGHTNESS_UNIT_PERCENTAGE) {
@@ -6177,6 +6851,8 @@ public final class DisplayManagerService extends SystemService {
                                 "No DisplayPowerController for display " + displayId);
                     }
                     return dpc.convertToAdjustedNits(brightnessFloat);
+                } else if (unit == BRIGHTNESS_UNIT_RAW && Flags.layoutParamsBrightnessUnit()) {
+                    return brightnessFloat;
                 } else {
                     throw new IllegalArgumentException("Invalid brightness unit: " + unit);
                 }
@@ -6258,7 +6934,7 @@ public final class DisplayManagerService extends SystemService {
         public void onShellCommand(FileDescriptor in, FileDescriptor out,
                 FileDescriptor err, @NonNull String[] args, ShellCallback callback,
                 @NonNull ResultReceiver resultReceiver) {
-            new DisplayManagerShellCommand(DisplayManagerService.this, mFlags).exec(this, in, out,
+            new DisplayManagerShellCommand(DisplayManagerService.this).exec(this, in, out,
                     err, args, callback, resultReceiver);
         }
 
@@ -6289,7 +6965,14 @@ public final class DisplayManagerService extends SystemService {
             setUserPreferredDisplayMode_enforcePermission();
             final long token = Binder.clearCallingIdentity();
             try {
-                setUserPreferredDisplayModeInternal(displayId, mode, storeMode);
+                if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                    setUserPreferredDisplayModesInternal(
+                            new ModeRequestManager.UserPreferredModeRequest[]{
+                                    new ModeRequestManager.UserPreferredModeRequest(
+                                            displayId, mode, storeMode)});
+                } else {
+                    setUserPreferredDisplayModeInternal(displayId, mode, storeMode);
+                }
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
@@ -6471,6 +7154,11 @@ public final class DisplayManagerService extends SystemService {
             DisplayManagerService.this.enableConnectedDisplay(displayId, false);
         }
 
+        @Override
+        public void setAppRequestEnabledForTesting(boolean enabled) {
+            mDisplayModeDirector.setAppRequestEnabledForTesting(enabled);
+        }
+
         @EnforcePermission(MANAGE_DISPLAYS)
         public boolean requestDisplayPower(int displayId, int state) {
             requestDisplayPower_enforcePermission();
@@ -6585,7 +7273,20 @@ public final class DisplayManagerService extends SystemService {
             for (int i = 0; i < dpcs.size(); ++i) {
                 final int displayId = dpcs.keyAt(i);
                 final DisplayPowerController dpc = dpcs.valueAt(i);
-                dpc.setBrightnessOverrideRequest(brightnessOverrides.get(displayId));
+                DisplayBrightnessOverrideRequest request = brightnessOverrides.get(displayId);
+                BrightnessOverride requestInternal = null;
+                if (request != null) {
+                    try {
+                        checkBrightnessUnit(request.brightnessUnit(), request.pid(), request.uid());
+                        float rawBrightness = convertBrightnessToRawUnit(dpc, request.brightness(),
+                                request.brightnessUnit());
+                        requestInternal = new BrightnessOverride(rawBrightness, request.tag());
+                    } catch (IllegalArgumentException e) {
+                        Slog.e(TAG, e.toString());
+                        continue;
+                    }
+                }
+                dpc.setBrightnessOverrideRequest(requestInternal);
             }
         }
 
@@ -6651,6 +7352,24 @@ public final class DisplayManagerService extends SystemService {
         }
 
         @Override
+        public void registerMultiDisplayListener(MultiDisplayListener listener, Handler handler) {
+            if (!com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                throw new IllegalStateException("registerMultiDisplaysListener should not be "
+                        + "called when modeset multi-display flag is disabled");
+            }
+            synchronized (mSyncRoot) {
+                mMultiDisplayListeners.put(listener, handler);
+            }
+        }
+
+        @Override
+        public void unregisterMultiDisplayListener(MultiDisplayListener listener) {
+            synchronized (mSyncRoot) {
+                mMultiDisplayListeners.remove(listener);
+            }
+        }
+
+        @Override
         public ScreenCaptureInternal.ScreenshotHardwareBuffer systemScreenshot(int displayId) {
             return systemScreenshotInternal(displayId);
         }
@@ -6704,6 +7423,11 @@ public final class DisplayManagerService extends SystemService {
                 Slog.d(TAG, "possibleInfos=" + possibleInfo);
                 return possibleInfo;
             }
+        }
+
+        @Override
+        public int getExternalDisplayCountInTopology() {
+            return mExternalDisplayCountInTopology.get();
         }
 
         @Override
@@ -6868,8 +7592,8 @@ public final class DisplayManagerService extends SystemService {
                 final DisplayDeviceConfig config = device.getDisplayDeviceConfig();
                 SensorData sensorData = config.getProximitySensor();
                 if (sensorData != null && sensorData.matches(sensorName, sensorType)) {
-                    return new RefreshRateRange(sensorData.minRefreshRate,
-                            sensorData.maxRefreshRate);
+                    return new RefreshRateRange(sensorData.minRefreshRate(),
+                            sensorData.maxRefreshRate());
                 }
             }
             return null;
@@ -6885,7 +7609,7 @@ public final class DisplayManagerService extends SystemService {
                 }
                 config = device.getDisplayDeviceConfig();
             }
-            return config.getRefreshRateLimitations();
+            return config.getRefreshRateData().limitationsData().list();
         }
 
         @Override
@@ -7005,7 +7729,7 @@ public final class DisplayManagerService extends SystemService {
                     return null;
                 }
                 SensorData data = device.getDisplayDeviceConfig().getAmbientLightSensor();
-                return new AmbientLightSensorData(data.name, data.type);
+                return new AmbientLightSensorData(data.name(), data.type());
             }
         }
 
@@ -7096,17 +7820,15 @@ public final class DisplayManagerService extends SystemService {
 
         @Override
         public void stylusGestureStarted(long eventTime) {
-            if (mFlags.isBlockAutobrightnessChangesOnStylusUsage()) {
-                DisplayPowerController displayPowerController;
-                synchronized (mSyncRoot) {
-                    displayPowerController = mDisplayPowerControllers.get(
-                            Display.DEFAULT_DISPLAY);
-                }
-                // We assume that the stylus is being used on the default display. This should
-                // be changed to the displayId on which it is being used once we start getting this
-                // information from the input manager service
-                displayPowerController.stylusGestureStarted(eventTime);
+            DisplayPowerController displayPowerController;
+            synchronized (mSyncRoot) {
+                displayPowerController = mDisplayPowerControllers.get(
+                        Display.DEFAULT_DISPLAY);
             }
+            // We assume that the stylus is being used on the default display. This should
+            // be changed to the displayId on which it is being used once we start getting this
+            // information from the input manager service
+            displayPowerController.stylusGestureStarted(eventTime);
         }
 
         @Override
@@ -7133,7 +7855,7 @@ public final class DisplayManagerService extends SystemService {
         public void reloadTopologies(final int userId) {
             // Reload topologies only if the userId matches the current user id.
             if (userId == mCurrentUserId) {
-                scheduleTopologiesReload(mCurrentUserId, /*isUserSwitching=*/ false);
+                scheduleUserTopologiesReload(mCurrentUserId, /* isUserSwitching= */ false);
             }
         }
     }
@@ -7141,23 +7863,31 @@ public final class DisplayManagerService extends SystemService {
     class DesiredDisplayModeSpecsObserver
             implements DisplayModeDirector.DesiredDisplayModeSpecsListener {
 
-        private final Consumer<LogicalDisplay> mSpecsChangedConsumer = display -> {
-            int displayId = display.getDisplayIdLocked();
-            DisplayModeDirector.DesiredDisplayModeSpecs desiredDisplayModeSpecs =
-                    mDisplayModeDirector.getDesiredDisplayModeSpecs(displayId);
-            DisplayModeDirector.DesiredDisplayModeSpecs existingDesiredDisplayModeSpecs =
-                    display.getDesiredDisplayModeSpecsLocked();
-            if (DEBUG) {
-                Slog.i(TAG,
-                        "Comparing display specs: " + desiredDisplayModeSpecs
-                                + ", existing: " + existingDesiredDisplayModeSpecs);
-            }
-            if (!desiredDisplayModeSpecs.equals(existingDesiredDisplayModeSpecs)) {
-                display.setDesiredDisplayModeSpecsLocked(desiredDisplayModeSpecs);
-                mChanged = true;
-            }
-            mModeRequestManager.onSpecsSet(displayId);
-        };
+        private final Consumer<LogicalDisplay> mSpecsChangedConsumer =
+                new Consumer<LogicalDisplay>() {
+                    @Override
+                    @GuardedBy("mSyncRoot")
+                    public void accept(LogicalDisplay display) {
+                        int displayId = display.getDisplayIdLocked();
+                        DisplayModeDirector.DesiredDisplayModeSpecs desiredDisplayModeSpecs =
+                                mDisplayModeDirector.getDesiredDisplayModeSpecs(displayId);
+                        DisplayModeDirector.DesiredDisplayModeSpecs
+                                existingDesiredDisplayModeSpecs =
+                                        display.getDesiredDisplayModeSpecsLocked();
+                        if (DEBUG) {
+                            Slog.i(TAG,
+                                    "Comparing display specs: " + desiredDisplayModeSpecs
+                                            + ", existing: " + existingDesiredDisplayModeSpecs);
+                        }
+                        if (!desiredDisplayModeSpecs.equals(existingDesiredDisplayModeSpecs)) {
+                            display.setDesiredDisplayModeSpecsLocked(desiredDisplayModeSpecs);
+                            mChanged = true;
+                        }
+                        if (mModeRequestManager.onSpecsSet(displayId, desiredDisplayModeSpecs)) {
+                            mChanged = true;
+                        }
+                    }
+                };
 
         @GuardedBy("mSyncRoot")
         private boolean mChanged = false;
@@ -7239,14 +7969,6 @@ public final class DisplayManagerService extends SystemService {
                     Context.THERMAL_SERVICE));
         }
 
-        /**
-         * @return display manager flags.
-         */
-        @Override
-        @NonNull
-        public DisplayManagerFlags getFlags() {
-            return mFlags;
-        }
 
         /**
          * @return Logical display mapper.
@@ -7292,11 +8014,25 @@ public final class DisplayManagerService extends SystemService {
         public ExternalDisplayStatsService getExternalDisplayStatsService() {
             return mExternalDisplayStatsService;
         }
+
+        /**
+         * @return whether external displays should be auto-enabled on connect via config overlay.
+         */
+        @Override
+        public boolean isExternalDisplayAutoEnabled() {
+            return mContext.getResources().getBoolean(
+                    com.android.internal.R.bool.config_external_display_auto_enable);
+        }
     }
 
     interface DisplayInfoProvider {
         @Nullable
         DisplayInfo get(int displayId);
+    }
+
+    interface DisplayDeviceInfoProvider {
+        @Nullable
+        DisplayDeviceInfo get(int displayId);
     }
 
     private record DisplayInfoChangedFields(int changedGroups,

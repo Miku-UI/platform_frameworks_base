@@ -17,7 +17,6 @@
 #ifndef ANDROID_HWUI_FEATURE_FLAGS_H
 #define ANDROID_HWUI_FEATURE_FLAGS_H
 
-#include <android_view_accessibility.h>
 #include <com_android_text_flags.h>
 
 namespace android {
@@ -33,16 +32,8 @@ inline bool use_fontation_by_default() {
     return flag;
 }
 
+
 }  // namespace text_feature
-
-namespace view_accessibility_flags {
-
-inline bool force_invert_color() {
-    static bool flag = android::view::accessibility::force_invert_color();
-    return flag;
-}
-
-}  // namespace view_accessibility_flags
 
 }  // namespace android
 

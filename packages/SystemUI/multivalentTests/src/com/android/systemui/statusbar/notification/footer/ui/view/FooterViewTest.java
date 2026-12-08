@@ -55,7 +55,7 @@ public class FooterViewTest extends SysuiTestCase {
     @Before
     public void setUp() {
         mView = (FooterView) LayoutInflater.from(mSpyContext).inflate(
-                R.layout.notification_2025_footer, null, false);
+                R.layout.notification_footer, null, false);
         mView.setAnimationDuration(0);
     }
 
@@ -168,5 +168,25 @@ public class FooterViewTest extends SysuiTestCase {
         mView.setFooterLabelVisible(false);
         assertThat(mView.findViewById(R.id.unlock_prompt_footer).getVisibility())
                 .isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void testInitialState_clearAllButtonIsInvisibleAndNotFocusable() {
+        assertThat(mView.findSecondaryView().getVisibility()).isEqualTo(View.INVISIBLE);
+        assertFalse(mView.findSecondaryView().isFocusable());
+    }
+
+    @Test
+    public void testSetClearAllButtonVisible_whenVisible_isFocusable() {
+        mView.setClearAllButtonVisible(/* visible= */ true, /* animate= */ false);
+        assertThat(mView.findSecondaryView().getVisibility()).isEqualTo(View.VISIBLE);
+        assertTrue(mView.findSecondaryView().isFocusable());
+    }
+
+    @Test
+    public void testSetClearAllButtonVisible_whenInvisible_isNotFocusable() {
+        mView.setClearAllButtonVisible(/* visible= */ false, /* animate= */ false);
+        assertThat(mView.findSecondaryView().getVisibility()).isEqualTo(View.INVISIBLE);
+        assertFalse(mView.findSecondaryView().isFocusable());
     }
 }

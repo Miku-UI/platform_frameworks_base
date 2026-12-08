@@ -30,6 +30,7 @@ import static android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WindowConfiguration;
@@ -49,9 +50,8 @@ import java.io.PrintWriter;
 
 /**
  * Controller for IME predictive back animation
- *
- * @hide
  */
+@Hide
 public class ImeBackAnimationController implements OnBackAnimationCallback {
 
     private static final String TAG = "ImeBackAnimationController";
@@ -81,8 +81,14 @@ public class ImeBackAnimationController implements OnBackAnimationCallback {
             // adjustResize, since we can't relayout the whole app for every frame. We also don't
             // want to reveal any black areas behind the IME. Therefore let's not play any animation
             // in that case for now.
-            Log.d(TAG, "onBackStarted -> not playing predictive back animation due to softinput"
-                    + " mode adjustResize AND no animation callback registered");
+            if (com.android.window.flags.Flags.syncedInsetsAnimation()
+                    && com.android.window.flags.Flags.predictiveBackSyncedImeAnimation()) {
+                Log.d(TAG, "onBackStarted -> not playing predictive back animation due to no "
+                        + "animation callback registered");
+            } else {
+                Log.d(TAG, "onBackStarted -> not playing predictive back animation due to softinput"
+                        + " mode adjustResize AND no animation callback registered");
+            }
             return;
         }
         if (isHideAnimationInProgress()) {
@@ -189,7 +195,14 @@ public class ImeBackAnimationController implements OnBackAnimationCallback {
                 BACK_GESTURE.getInterpolation(mLastProgress) * PEEK_FRACTION, targetProgress);
         Interpolator interpolator;
         long duration;
-        if (triggerBack && mViewRoot.mView.hasWindowInsetsAnimationCallback()
+        boolean isAdjustResize =
+                (mViewRoot.mWindowAttributes.softInputMode & SOFT_INPUT_MASK_ADJUST)
+                        == SOFT_INPUT_ADJUST_RESIZE;
+        final boolean isSyncedAnimation =
+                com.android.window.flags.Flags.predictiveBackSyncedImeAnimation()
+                        && mViewRoot.usesSyncedInsetsAnimationByDefault()
+                        && isAdjustResize;
+        if (triggerBack && (mViewRoot.mView.hasWindowInsetsAnimationCallback() || isSyncedAnimation)
                 && mWindowInsetsAnimationController.getShownStateInsets().bottom != 0) {
             interpolator = SYNC_IME_INTERPOLATOR;
             duration = ANIMATION_DURATION_SYNC_IME_MS;
@@ -268,11 +281,14 @@ public class ImeBackAnimationController implements OnBackAnimationCallback {
         // otherwise, the predictive back animation is allowed in all cases except when
         // 1. softInputMode is adjust_resize AND
         // 2. there is no app-registered WindowInsetsAnimationCallback AND
-        // 3. edge-to-edge is not enabled.
+        // 3. edge-to-edge is not enabled AND
+        // 4. the synchronized insets animation flags are not enabled.
         return (mViewRoot.mWindowAttributes.softInputMode & SOFT_INPUT_MASK_ADJUST)
                 != SOFT_INPUT_ADJUST_RESIZE
                 || (mViewRoot.mView != null && mViewRoot.mView.hasWindowInsetsAnimationCallback())
-                || mViewRoot.mAttachInfo.mContentOnApplyWindowInsetsListener == null;
+                || mViewRoot.mAttachInfo.mContentOnApplyWindowInsetsListener == null
+                || (com.android.window.flags.Flags.syncedInsetsAnimation()
+                        && com.android.window.flags.Flags.predictiveBackSyncedImeAnimation());
     }
 
     private boolean isAdjustPan() {

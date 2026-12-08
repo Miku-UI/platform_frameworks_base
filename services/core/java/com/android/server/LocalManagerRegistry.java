@@ -16,6 +16,7 @@
 
 package com.android.server;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -31,8 +32,6 @@ import java.util.Objects;
  * <p>
  * In-process module interfaces should be named with the suffix {@code ManagerLocal} for
  * consistency.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public final class LocalManagerRegistry {
@@ -57,9 +56,8 @@ public final class LocalManagerRegistry {
 
     /**
      * Returns a manager from the registry, or throws {@link ManagerNotFoundException} if not found.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static <T> T getManagerOrThrow(@NonNull Class<T> managerClass)
             throws ManagerNotFoundException {
@@ -91,9 +89,8 @@ public final class LocalManagerRegistry {
 
     /**
      * Removes a manager from the registry for testing. Must be only used in tests.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static <T> void removeManagerForTesting(@NonNull Class<T> managerClass) {
         synchronized (sManagers) {
@@ -103,9 +100,8 @@ public final class LocalManagerRegistry {
 
     /**
      * Exception thrown when no local manager published for given class.
-     *
-     * @hide
      */
+    @Hide
     public static class ManagerNotFoundException extends Exception {
         public <T> ManagerNotFoundException(@NonNull Class<T> managerClass) {
             super("Local manager " + managerClass.getName() + " does not exist or is not ready");

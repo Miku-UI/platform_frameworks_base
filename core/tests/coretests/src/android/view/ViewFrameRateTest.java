@@ -24,7 +24,6 @@ import static android.view.Surface.FRAME_RATE_CATEGORY_NORMAL;
 import static android.view.Surface.FRAME_RATE_CATEGORY_NO_PREFERENCE;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.flags.Flags.FLAG_TOOLKIT_FRAME_RATE_TOUCH_BOOST_25Q1;
-import static android.view.flags.Flags.FLAG_TOOLKIT_INITIAL_TOUCH_BOOST;
 import static android.view.flags.Flags.FLAG_TOOLKIT_SET_FRAME_RATE_READ_ONLY;
 import static android.view.flags.Flags.FLAG_VIEW_VELOCITY_API;
 import static android.view.flags.Flags.toolkitDisableCategoryOnMrr;
@@ -71,7 +70,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.ActivityTestRule;
 
 import com.android.frameworks.coretests.R;
-import com.android.graphics.hwui.flags.Flags;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -84,6 +82,7 @@ import java.io.InputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class ViewFrameRateTest {
@@ -125,7 +124,7 @@ public class ViewFrameRateTest {
             return;
         }
         waitForFrameRateCategoryToSettle();
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH_HINT;
         mActivityRule.runOnUiThread(() -> {
@@ -200,7 +199,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_TOOLKIT_INITIAL_TOUCH_BOOST)
     public void initialTouchBoost() throws Throwable {
         if (!ViewProperties.vrr_enabled().orElse(true)) {
             return;
@@ -293,7 +291,7 @@ public class ViewFrameRateTest {
         mActivityRule.runOnUiThread(() -> {
             mMovingView.offsetLeftAndRight(100);
             runAfterDraw(() -> {
-                int expected = hasArrSupport()
+                int expected = hasNoArrSupport()
                         ? FRAME_RATE_CATEGORY_DEFAULT
                         : FRAME_RATE_CATEGORY_NORMAL;
                 float frameRate = mViewRoot.getLastPreferredFrameRate();
@@ -337,7 +335,7 @@ public class ViewFrameRateTest {
             mMovingView.setOnClickListener((v) -> {});
         });
         waitForFrameRateCategoryToSettle();
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_LOW;
         mActivityRule.runOnUiThread(() -> assertEquals(expected,
@@ -402,7 +400,7 @@ public class ViewFrameRateTest {
         params.width = width * 2;
         params.height = height * 2;
 
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH_HINT;
 
@@ -449,7 +447,9 @@ public class ViewFrameRateTest {
         mActivityRule.runOnUiThread(() -> {
             mMovingView.setFrameContentVelocity(1f);
             mMovingView.invalidate();
-            runAfterDraw(() -> assertEquals(60f, mViewRoot.getLastPreferredFrameRate(), 0f));
+            float expectedFrameRate = hasNoArrSupport() ? 0f : 60f;
+            runAfterDraw(() -> assertEquals(expectedFrameRate,
+                    mViewRoot.getLastPreferredFrameRate(), 0f));
         });
         waitForAfterDraw();
     }
@@ -472,7 +472,9 @@ public class ViewFrameRateTest {
                     200f * mMovingView.getContext().getResources().getDisplayMetrics().density;
             mMovingView.setFrameContentVelocity(midSpeed);
             mMovingView.invalidate();
-            runAfterDraw(() -> assertEquals(80f, mViewRoot.getLastPreferredFrameRate(), 0f));
+            float expectedFrameRate = hasNoArrSupport() ? 0f : 80f;
+            runAfterDraw(() -> assertEquals(expectedFrameRate,
+                    mViewRoot.getLastPreferredFrameRate(), 0f));
         });
         waitForAfterDraw();
     }
@@ -499,7 +501,9 @@ public class ViewFrameRateTest {
             frameLayout.setFrameContentVelocity(1f);
             mMovingView.offsetTopAndBottom(100);
             frameLayout.invalidate();
-            runAfterDraw(() -> assertEquals(60f, mViewRoot.getLastPreferredFrameRate(), 0f));
+            float expectedFrameRate = hasNoArrSupport() ? 0f : 60f;
+            runAfterDraw(() -> assertEquals(expectedFrameRate,
+                    mViewRoot.getLastPreferredFrameRate(), 0f));
         });
         waitForAfterDraw();
     }
@@ -520,8 +524,9 @@ public class ViewFrameRateTest {
         mActivityRule.runOnUiThread(() -> {
             mMovingView.setFrameContentVelocity(1_000_000_000f);
             mMovingView.invalidate();
+            float expectedFrameRate = hasNoArrSupport() ? 0f : 120f;
             runAfterDraw(() -> {
-                assertEquals(120f, mViewRoot.getLastPreferredFrameRate(), 0f);
+                assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate(), 0f);
             });
         });
         waitForAfterDraw();
@@ -552,7 +557,7 @@ public class ViewFrameRateTest {
         // Now that it is small, any invalidation should have a normal category
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(
@@ -585,7 +590,7 @@ public class ViewFrameRateTest {
         // Now that it is small, any invalidation should have a normal category
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(
@@ -618,7 +623,7 @@ public class ViewFrameRateTest {
         // Now that it is small, any invalidation should have a normal category
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(
@@ -651,7 +656,7 @@ public class ViewFrameRateTest {
         // Now that it is small, any invalidation should have a high category
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(
@@ -684,7 +689,7 @@ public class ViewFrameRateTest {
         // Now that it is small, any invalidation should have a high category
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(
@@ -709,7 +714,7 @@ public class ViewFrameRateTest {
         waitForFrameRateCategoryToSettle();
         mActivityRule.runOnUiThread(() -> {
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             runAfterDraw(() -> assertEquals(expected,
@@ -730,13 +735,14 @@ public class ViewFrameRateTest {
             mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_LOW);
             mMovingView.setFrameContentVelocity(1f);
             mMovingView.invalidate();
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_LOW;
             runAfterDraw(() -> {
                 assertEquals(expected,
                         mViewRoot.getLastPreferredFrameRateCategory());
-                assertEquals(60f, mViewRoot.getLastPreferredFrameRate());
+                float expectedFrameRate = hasNoArrSupport() ? 0f : 60f;
+                assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
             });
         });
         waitForAfterDraw();
@@ -753,7 +759,7 @@ public class ViewFrameRateTest {
             mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_LOW);
         });
         waitForFrameRateCategoryToSettle();
-        int expectedLow = hasArrSupport()
+        int expectedLow = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_LOW;
         mActivityRule.runOnUiThread(() -> {
@@ -762,7 +768,7 @@ public class ViewFrameRateTest {
                     mViewRoot.getLastPreferredFrameRateCategory()));
         });
         waitForAfterDraw();
-        int expectedNormal = hasArrSupport()
+        int expectedNormal = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NORMAL;
         mActivityRule.runOnUiThread(() -> {
@@ -835,7 +841,7 @@ public class ViewFrameRateTest {
         }
         mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE);
         waitForFrameRateCategoryToSettle();
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
 
@@ -912,7 +918,7 @@ public class ViewFrameRateTest {
             mMovingView.setOnClickListener((v) -> {});
         });
         waitForFrameRateCategoryToSettle();
-        int expectedLow = hasArrSupport()
+        int expectedLow = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_LOW;
         mActivityRule.runOnUiThread(() -> assertEquals(expectedLow,
@@ -936,7 +942,7 @@ public class ViewFrameRateTest {
         );
         down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         instrumentation.sendPointerSync(down);
-        int expectedHighHint = hasArrSupport()
+        int expectedHighHint = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH_HINT;
         assertEquals(expectedHighHint, mViewRoot.getLastPreferredFrameRateCategory());
@@ -982,7 +988,7 @@ public class ViewFrameRateTest {
         );
         down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         instrumentation.sendPointerSync(down);
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH_HINT;
         assertEquals(expected, mViewRoot.getLastPreferredFrameRateCategory());
@@ -1001,7 +1007,7 @@ public class ViewFrameRateTest {
         // Wait for idle timeout - 100 ms logner to avoid flaky
         Thread.sleep(3100);
 
-        expected = hasArrSupport()
+        expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
         // Should not touch boost after the time out
@@ -1019,7 +1025,7 @@ public class ViewFrameRateTest {
             return;
         }
         waitForFrameRateCategoryToSettle();
-        int expectedHigh = hasArrSupport()
+        int expectedHigh = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH;
         mActivityRule.runOnUiThread(() -> {
@@ -1033,7 +1039,7 @@ public class ViewFrameRateTest {
 
         // Wait for idle timeout
         Thread.sleep(1000);
-        int expectedNoPreference = hasArrSupport()
+        int expectedNoPreference = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
         assertEquals(0f, mViewRoot.getLastPreferredFrameRate());
@@ -1075,8 +1081,9 @@ public class ViewFrameRateTest {
 
         // Wait for idle timeout
         Thread.sleep(1000);
-        assertEquals(45f, mViewRoot.getLastPreferredFrameRate());
-        int expectedNormal = hasArrSupport()
+        float expectedFrameRate = hasNoArrSupport() ? 0f : 45f;
+        assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
+        int expectedNormal = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NORMAL;
         assertEquals(expectedNormal, mViewRoot.getLastPreferredFrameRateCategory());
@@ -1084,10 +1091,10 @@ public class ViewFrameRateTest {
         // Removing the vector drawable with NORMAL should drop the category to LOW
         mActivityRule.runOnUiThread(() -> parents[0].removeView(progressBars[1]));
         Thread.sleep(1000);
-        int expectedLow = hasArrSupport()
+        int expectedLow = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_LOW;
-        assertEquals(45f, mViewRoot.getLastPreferredFrameRate());
+        assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
         assertEquals(expectedLow,
                 mViewRoot.getLastPreferredFrameRateCategory());
         // Removing the one voting for frame rate should leave only the category
@@ -1099,7 +1106,7 @@ public class ViewFrameRateTest {
         // Removing the last one should leave it with no preference
         mActivityRule.runOnUiThread(() -> parents[0].removeView(progressBars[0]));
         Thread.sleep(1000);
-        int expectedNoPreference = hasArrSupport()
+        int expectedNoPreference = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
         assertEquals(0f, mViewRoot.getLastPreferredFrameRate());
@@ -1125,7 +1132,7 @@ public class ViewFrameRateTest {
             renderNodeAnimator[0].setTarget(mMovingView);
             renderNodeAnimator[0].start();
             mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_LOW);
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_LOW;
             runAfterDraw(() -> {
@@ -1142,7 +1149,7 @@ public class ViewFrameRateTest {
 
         // Wait for idle timeout
         Thread.sleep(1000);
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
         assertEquals(0f, mViewRoot.getLastPreferredFrameRate());
@@ -1164,7 +1171,7 @@ public class ViewFrameRateTest {
         renderNodeAnimator[0] = new RenderNodeAnimator(RenderNodeAnimator.ALPHA, 0f);
         renderNodeAnimator[0].setDuration(100000);
 
-        int expectedLow = hasArrSupport()
+        int expectedLow = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_LOW;
 
@@ -1187,7 +1194,7 @@ public class ViewFrameRateTest {
         });
 
         Thread.sleep(1000);
-        int expectedNoPreference = hasArrSupport()
+        int expectedNoPreference = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_NO_PREFERENCE;
         assertEquals(0f, mViewRoot.getLastPreferredFrameRate());
@@ -1230,7 +1237,7 @@ public class ViewFrameRateTest {
             return;
         }
         waitForFrameRateCategoryToSettle();
-        int expected = hasArrSupport()
+        int expected = hasNoArrSupport()
                 ? FRAME_RATE_CATEGORY_DEFAULT
                 : FRAME_RATE_CATEGORY_HIGH_HINT;
         mActivityRule.runOnUiThread(() -> {
@@ -1285,7 +1292,7 @@ public class ViewFrameRateTest {
 
             // The frame rate should be "Normal" during fling gestures,
             // even if there's a moving View.
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             assertEquals(expected,
@@ -1329,7 +1336,7 @@ public class ViewFrameRateTest {
 
             // The frame rate should be "Normal" during fling gestures,
             // even if there's a moving View.
-            int expected = hasArrSupport()
+            int expected = hasNoArrSupport()
                     ? FRAME_RATE_CATEGORY_DEFAULT
                     : FRAME_RATE_CATEGORY_NORMAL;
             assertEquals(expected,
@@ -1339,7 +1346,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANIMATED_IMAGE_FRAME_RATE_HINT)
     public void frameRateHintListenerRegistered() throws Throwable {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         // Load a real animated image
@@ -1360,7 +1366,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANIMATED_IMAGE_FRAME_RATE_HINT)
     public void frameRateHintListenerUnregistered() throws Throwable {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         // Load a real animated image
@@ -1390,7 +1395,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANIMATED_IMAGE_FRAME_RATE_HINT)
     public void frameRateHintListenerCalledOnStop() {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         // Load a real animated image
@@ -1413,7 +1417,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANIMATED_IMAGE_FRAME_RATE_HINT)
     public void imageViewSetsFrameRateHint() throws Throwable {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         ImageView imageView = spy(new ImageView(mActivity));
@@ -1436,7 +1439,6 @@ public class ViewFrameRateTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ANIMATED_IMAGE_FRAME_RATE_HINT)
     public void imageViewListenerClearedOnDrawableChange() throws Throwable {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         ImageView imageView = spy(new ImageView(mActivity));
@@ -1496,6 +1498,47 @@ public class ViewFrameRateTest {
         }
     }
 
+    @Test
+    public void mrrCategoryOverridesFloat() throws Throwable {
+        if (!ViewProperties.vrr_enabled().orElse(true)) {
+            return;
+        }
+
+        // 1. only set the frame rate. We should see the frame rate go through
+        mActivityRule.runOnUiThread(() -> {
+            mMovingView.setRequestedFrameRate(120f);
+            mMovingView.invalidate();
+            runAfterDraw(() -> {
+                float expectedFrameRate = hasNoArrSupport() ? 0f : 120f;
+                assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
+            });
+        });
+        waitForAfterDraw();
+
+        // 2. set frame rate category to Normal. We should see the frame rate to be 0 on MRR
+        mActivityRule.runOnUiThread(() -> {
+            mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL);
+            mMovingView.invalidate();
+            runAfterDraw(() -> {
+                float expectedFrameRate = hasNoArrSupport() ? 0f : 120f;
+                assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
+            });
+        });
+        waitForAfterDraw();
+
+        // 3. set frame rate category to no_preference,
+        // we should see the frame rate go through again.
+        mActivityRule.runOnUiThread(() -> {
+            mMovingView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE);
+            mMovingView.invalidate();
+            runAfterDraw(() -> {
+                float expectedFrameRate = hasNoArrSupport() ? 0f : 120f;
+                assertEquals(expectedFrameRate, mViewRoot.getLastPreferredFrameRate());
+            });
+        });
+        waitForAfterDraw();
+    }
+
 
     private void runAfterDraw(@NonNull Runnable runnable) {
         Handler handler = new Handler(Looper.getMainLooper());
@@ -1524,7 +1567,7 @@ public class ViewFrameRateTest {
         }
     }
 
-    private boolean hasArrSupport() {
+    private boolean hasNoArrSupport() {
         return toolkitDisableCategoryOnMrr() && !mViewRoot.getHasArrSupport();
     }
 

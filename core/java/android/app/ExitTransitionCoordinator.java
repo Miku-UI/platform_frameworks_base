@@ -18,6 +18,7 @@ package android.app;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.SharedElementCallback.OnSharedElementsReadyListener;
 import android.content.Intent;
@@ -38,6 +39,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.view.OneShotPreDrawListener;
 
 import java.util.ArrayList;
@@ -46,9 +48,8 @@ import java.util.ArrayList;
  * This ActivityTransitionCoordinator is created in ActivityOptions#makeSceneTransitionAnimation
  * to govern the exit of the Scene and the shared elements when calling an Activity as well as
  * the reentry of the Scene when coming back from the called Activity.
- *
- * @hide
  */
+@Hide
 public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
     private static final String TAG = "ExitTransitionCoordinator";
     static long sMaxWaitMillis = 1000;
@@ -77,11 +78,13 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
     }
 
     @Override
-    protected void onReceiveResult(int resultCode, Bundle resultData) {
+    @VisibleForTesting
+    public void onReceiveResult(int resultCode, Bundle resultData) {
         switch (resultCode) {
             case MSG_SET_REMOTE_RECEIVER:
                 stopCancel();
-                mResultReceiver = resultData.getParcelable(KEY_REMOTE_RECEIVER, android.os.ResultReceiver.class);
+                mResultReceiver = resultData.getParcelable(KEY_REMOTE_RECEIVER,
+                        android.os.ResultReceiver.class);
                 if (mIsCanceled) {
                     mResultReceiver.send(MSG_CANCEL, null);
                     mResultReceiver = null;
@@ -105,7 +108,11 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
                 break;
             case MSG_CANCEL:
                 mIsCanceled = true;
-                finish();
+                if (mIsReturning) {
+                    finish();
+                } else {
+                    resetViews();
+                }
                 break;
         }
     }
@@ -474,7 +481,7 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
 
     private void finish() {
         stopCancel();
-        if (mExitCallbacks != null) {
+        if (mIsReturning && mExitCallbacks != null) {
             mExitCallbacks.onFinish();
             mExitCallbacks = null;
         }
@@ -483,7 +490,8 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
     }
 
     @Override
-    protected void clearState() {
+    @VisibleForTesting
+    public void clearState() {
         mHandler = null;
         mSharedElementBundle = null;
         if (mBackgroundAnimator != null) {
@@ -491,6 +499,7 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
             mBackgroundAnimator = null;
         }
         mExitSharedElementBundle = null;
+        mExitCallbacks = null;
         super.clearState();
     }
 
@@ -516,9 +525,7 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public interface ExitTransitionCallbacks {
 
         /**
@@ -538,14 +545,19 @@ public class ExitTransitionCoordinator extends ActivityTransitionCoordinator {
     }
 
     /**
-     * @hide
+     * Callbacks that finish the associated Activity upon transition completion.
      */
+    @VisibleForTesting
     public static class ActivityExitTransitionCallbacks implements ExitTransitionCallbacks {
 
         @NonNull
         final Activity mActivity;
 
-        ActivityExitTransitionCallbacks(@NonNull Activity activity) {
+        /**
+         * Creates exit callbacks for the given Activity.
+         */
+        @VisibleForTesting
+        public ActivityExitTransitionCallbacks(@NonNull Activity activity) {
             mActivity = activity;
         }
 

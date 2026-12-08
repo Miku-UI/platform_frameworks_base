@@ -17,8 +17,10 @@
 package android.hardware.biometrics;
 
 import static android.hardware.biometrics.BiometricManager.Authenticators;
+import static android.hardware.biometrics.Flags.FLAG_EMBEDDED_BP_API;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Build;
@@ -31,9 +33,8 @@ import java.lang.annotation.RetentionPolicy;
  *
  * NOTE: The error messages must be consistent between BiometricConstants, Biometric*Constants,
  *       and the frameworks/support/biometric/.../BiometricConstants files.
- *
- * @hide
  */
+@Hide
 public interface BiometricConstants {
     //
     // Error messages from biometric hardware during initilization, enrollment, authentication or
@@ -43,8 +44,8 @@ public interface BiometricConstants {
     /**
      * This was not added here since it would update BiometricPrompt API. But, is used in
      * BiometricManager.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_SUCCESS = 0;
 
     /**
@@ -80,9 +81,8 @@ public interface BiometricConstants {
     /**
      * The {@link BiometricManager#remove} call failed. Typically this will happen when the provided
      * biometric id was incorrect.
-     *
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_UNABLE_TO_REMOVE = 6;
 
     /**
@@ -126,8 +126,8 @@ public interface BiometricConstants {
     /**
      * The user pressed the negative button. This is a placeholder that is currently only used
      * by the support library.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_NEGATIVE_BUTTON = 13;
 
     /**
@@ -147,20 +147,20 @@ public interface BiometricConstants {
 
     /**
      * Authentication cannot proceed because re-enrollment is required.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_RE_ENROLL = 16;
 
     /**
      * The privacy setting has been enabled and will block use of the sensor.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_SENSOR_PRIVACY_ENABLED = 18;
 
     /**
      * A power press stopped this biometric operation.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_POWER_PRESSED = 19;
 
     /**
@@ -169,34 +169,29 @@ public interface BiometricConstants {
      * This device either doesn't have this feature enabled, or it's not considered in a
      * high-risk environment that requires extra security measures for accessing sensitive data.
      */
-    @FlaggedApi(Flags.FLAG_IDENTITY_CHECK_API)
     int BIOMETRIC_ERROR_IDENTITY_CHECK_NOT_ACTIVE = 20;
 
     /**
      * Biometrics is not allowed to verify the user in apps.
      */
-    @FlaggedApi(Flags.FLAG_IDENTITY_CHECK_API)
     int BIOMETRIC_ERROR_NOT_ENABLED_FOR_APPS = 21;
 
 
     /**
      * The user pressed the more options button on prompt content. This is a placeholder that is
      * currently only used by the support library.
-     *
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ERROR_CONTENT_VIEW_MORE_OPTIONS_BUTTON = 22;
 
     /**
      * This constant is only used by SystemUI. It notifies SystemUI that authentication was paused
      * because the authentication attempt was unsuccessful.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_PAUSED_REJECTED = 100;
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     int BIOMETRIC_ERROR_VENDOR_BASE = 1000;
 
@@ -227,9 +222,7 @@ public interface BiometricConstants {
     // Image acquisition messages.
     //
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef({BIOMETRIC_ACQUIRED_GOOD,
             BIOMETRIC_ACQUIRED_PARTIAL,
             BIOMETRIC_ACQUIRED_INSUFFICIENT,
@@ -281,12 +274,11 @@ public interface BiometricConstants {
     /**
      * Hardware vendors may extend this list if there are conditions that do not fall under one of
      * the above categories. Vendors are responsible for providing error strings for these errors.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_ACQUIRED_VENDOR = 6;
-    /**
-     * @hide
-     */
+
+    @Hide
     int BIOMETRIC_ACQUIRED_VENDOR_BASE = 1000;
 
     //
@@ -298,30 +290,54 @@ public interface BiometricConstants {
      * immediately when the user cancels authentication for example by tapping the back button or
      * tapping the scrim. This is before {@link #BIOMETRIC_ERROR_USER_CANCELED}, which is sent when
      * dismissal animation completes.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_SYSTEM_EVENT_EARLY_USER_CANCEL = 1;
 
     /**
-     * No lockout.
-     * @hide
+     * Sent when biometric authentication has been resumed.
      */
+    @Hide
+    int BIOMETRIC_SYSTEM_EVENT_AUTHENTICATION_RESUMED = 2;
+
+    /**
+     * Sent when biometric authentication has been paused.
+     */
+    @Hide
+    int BIOMETRIC_SYSTEM_EVENT_AUTHENTICATION_PAUSED = 3;
+
+    /**
+     * Sent when the user taps outside the bounds of the prompt.
+     */
+    @Hide
+    int BIOMETRIC_SYSTEM_EVENT_TAPOUT = 4;
+
+    /**
+     * Sent when the user triggers a back gesture or back key press.
+     */
+    @Hide
+    int BIOMETRIC_SYSTEM_EVENT_BACK_PRESSED = 5;
+
+    /**
+     * No lockout.
+     */
+    @Hide
     int BIOMETRIC_LOCKOUT_NONE = 0;
+
     /**
      * The biometric is in a temporary lockout state that will expire after some time.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_LOCKOUT_TIMED = 1;
+
     /**
      * The biometric is locked out until a reset occurs. Resets are typically triggered by
      * successfully authenticating via a stronger method than the one that is locked out.
-     * @hide
      */
+    @Hide
     int BIOMETRIC_LOCKOUT_PERMANENT = 2;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({BIOMETRIC_LOCKOUT_NONE, BIOMETRIC_LOCKOUT_TIMED, BIOMETRIC_LOCKOUT_PERMANENT})
     @interface LockoutMode {}
@@ -335,4 +351,11 @@ public interface BiometricConstants {
      * been no successful authentication for the given authenticator since boot.
      */
     long BIOMETRIC_NO_AUTHENTICATION = -1;
+
+    /**
+     * Returned by {@link IAuthService#getCurrentAuthenticationRequestId} when
+     * no authentication session has been started.
+     */
+    @Hide
+    long BIOMETRIC_REQUEST_ID_UNSET = -1;
 }

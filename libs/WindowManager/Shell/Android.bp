@@ -27,28 +27,36 @@ filegroup {
     name: "wm_shell-sources",
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
     ],
     path: "src",
+}
+
+filegroup {
+    name: "wm_shell_bubbles-sources",
+    srcs: [
+        "bubbles/src/**/*.java",
+        "bubbles/src/**/*.kt",
+    ],
+    path: "bubbles/src",
 }
 
 // Aidls which can be used directly downstream of this library
 java_library {
     name: "WindowManager-Shell-aidls",
-    srcs: ["src/**/*.aidl"],
+    srcs: [
+        "src/**/*.aidl",
+        "bubbles/src/**/*.aidl",
+    ],
     aidl: {
         include_dirs: ["frameworks/native/libs/gui"],
-        local_include_dirs: ["shared/src/"],
+        local_include_dirs: [
+            "shared/src/",
+            "src",
+            "bubbles/src",
+        ],
     },
     static_libs: ["WindowManager-Shell-shared"],
-}
-
-// TODO(b/168581922) protologtool do not support kotlin(*.kt)
-filegroup {
-    name: "wm_shell-sources-kt",
-    srcs: [
-        "src/**/*.kt",
-    ],
-    path: "src",
 }
 
 java_genrule {
@@ -56,20 +64,20 @@ java_genrule {
     srcs: [
         ":protolog-impl",
         ":wm_shell-sources",
+        ":wm_shell_bubbles-sources",
         ":wm_shell_protolog-groups",
     ],
     tools: [
         "protologtool",
-        "soong_javac_wrapper",
     ],
     cmd: "$(location protologtool) transform-protolog-calls " +
         "--protolog-class com.android.internal.protolog.ProtoLog " +
         "--loggroups-class com.android.wm.shell.protolog.ShellProtoLogGroup " +
         "--loggroups-jar $(location :wm_shell_protolog-groups) " +
-        "--javac-wrapper-path $(location soong_javac_wrapper) " +
         "--viewer-config-file-path /system_ext/etc/wmshell.protolog.pb " +
         "--output-srcjar $(out) " +
-        "$(locations :wm_shell-sources)",
+        "$(locations :wm_shell-sources) " +
+        "$(locations :wm_shell_bubbles-sources)",
     out: ["wm_shell_protolog.srcjar"],
 }
 
@@ -92,10 +100,13 @@ android_library {
     name: "WindowManager-Shell",
     defaults: ["WindowManager-Shell-defaults"],
     srcs: [
-        // TODO(b/168581922) protologtool do not support kotlin(*.kt)
-        ":wm_shell-sources-kt",
         ":wm_shell_protolog_src",
         "src/com/android/wm/shell/EventLogTags.logtags",
+        // Workaround for Soong to actually run the annotation processor on the Kotlin sources in
+        // the srcjar. If there are no Kotlin files eexplicitly mentioned in here, the Kotlin
+        // compilation logic is skipped completely by Soong.
+        // See b/502929517
+        "src/com/android/wm/shell/protolog/Empty.kt",
     ],
 }
 
@@ -114,6 +125,7 @@ java_defaults {
     ],
     static_libs: [
         "android.gui.boxshadow-java",
+        "//frameworks/base/libs/WindowManager/Shell/bubbles/api:com.android.wm.shell.bubbles.bubbles_api",
         "//frameworks/base/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/user/model:bubbles-user-model",
         "//frameworks/base/packages/SystemUI/aconfig:com_android_systemui_flags_lib",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
@@ -162,11 +174,14 @@ java_defaults {
     kotlincflags: ["-Xjvm-default=all"],
     manifest: "AndroidManifest.xml",
     plugins: ["dagger2-compiler"],
+    enable_ksp: true,
     use_resource_processor: true,
     lint: {
         extra_check_modules: [
             "ProtoLogLintChecker",
         ],
+        // TODO(b/500985194) Fix errors and remove baseline
+        baseline_filename: "lint-baseline.xml",
     },
     errorprone: {
         extra_check_modules: [
@@ -186,8 +201,8 @@ android_library {
     name: "WindowManager-Shell-untransformed",
     defaults: ["WindowManager-Shell-defaults"],
     srcs: [
-        ":wm_shell-sources-kt",
         ":wm_shell-sources",
+        ":wm_shell_bubbles-sources",
         "src/com/android/wm/shell/EventLogTags.logtags",
     ],
     lint: {

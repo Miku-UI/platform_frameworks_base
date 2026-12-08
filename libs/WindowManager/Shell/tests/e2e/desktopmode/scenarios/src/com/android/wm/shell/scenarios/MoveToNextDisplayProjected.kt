@@ -60,7 +60,7 @@ abstract class MoveToNextDisplayProjected {
     @Test
     open fun moveToNextDisplayProjected() {
         val connectedDisplayId = connectedDisplayRule.setupTestDisplay()
-        testApp.launchViaIntent(wmHelper)
+        testApp.launchViaIntentOnDisplay(wmHelper, DEFAULT_DISPLAY)
 
         // Move from internal to external
         testApp.moveToNextDisplayViaKeyboard(wmHelper, connectedDisplayId)
@@ -71,6 +71,6 @@ abstract class MoveToNextDisplayProjected {
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

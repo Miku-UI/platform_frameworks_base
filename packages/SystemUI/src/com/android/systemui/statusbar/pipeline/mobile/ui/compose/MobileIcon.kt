@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -45,8 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,7 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.NetworkType
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconState
 import com.android.systemui.statusbar.pipeline.shared.ui.composable.ActivityIndicators
 
@@ -71,7 +74,7 @@ fun MobileIcon(state: MobileIconState, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
-            modifier.semantics {
+            modifier.clearAndSetSemantics {
                 contentDescription?.let {
                     this.contentDescription = it.loadContentDescription(context)
                 }
@@ -96,6 +99,8 @@ private fun MobileIcon(state: MobileIconState, iconModel: SignalIconModel.Cellul
     val activityContainerVisible = state.activityContainerVisible
     val contentColor = LocalContentColor.current
     val spacing = with(LocalDensity.current) { MobileIconDimensions.IconSpacingSp.toDp() }
+    val netTypeSpacing =
+        with(LocalDensity.current) { MobileIconDimensions.NetworkTypeIconSpacing.toDp() }
 
     if (activityContainerVisible) {
         Column {
@@ -105,22 +110,38 @@ private fun MobileIcon(state: MobileIconState, iconModel: SignalIconModel.Cellul
                 color = contentColor,
             )
         }
+
+        Spacer(Modifier.size(spacing))
     }
 
     networkTypeIcon?.let { networkIcon ->
         val height = with(LocalDensity.current) { MobileIconDimensions.IconHeightSp.toDp() }
-        Box(modifier = Modifier.height(height), contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(networkIcon.resId),
-                contentDescription = networkIcon.contentDescription?.load(),
-                modifier = Modifier.height(height),
-                colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
-                contentScale = ContentScale.FillHeight,
-            )
-        }
-    }
 
-    Spacer(Modifier.size(spacing))
+        // Provide the RAT context needed for the resource overlays
+        key(state.mobileContext) {
+            CompositionLocalProvider(LocalContext provides state.mobileContext) {
+                Box(modifier = Modifier.height(height), contentAlignment = Alignment.Center) {
+                    when (networkIcon) {
+                        is NetworkType.Drawable -> {
+                            Image(
+                                painter = painterResource(networkIcon.wrapped.resId),
+                                contentDescription = networkIcon.wrapped.contentDescription?.load(),
+                                modifier = Modifier.height(height),
+                                colorFilter = ColorFilter.tint(contentColor, BlendMode.SrcIn),
+                                contentScale = ContentScale.FillHeight,
+                            )
+                        }
+
+                        is NetworkType.Text -> {
+                            networkIcon.text.load()?.let { TextIcon(it) }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.size(netTypeSpacing))
+    }
 
     MobileSignalIcon(viewModel = iconModel, color = contentColor)
 
@@ -164,12 +185,13 @@ private fun MobileSignalIcon(
             val horizontalPaddingPx = dimensions.barsHorizontalPadding.roundToPx()
             val totalPaddingWidthPx = horizontalPaddingPx * (numberOfBars - 1)
             val barWidthPx = (size.width - totalPaddingWidthPx) / numberOfBars
-            val baseBarHeightPx = dimensions.barBaseHeight.toPx()
-            val levelIncrementPx = dimensions.barsLevelIncrement.toPx()
+            val barHeightsByIndex = dimensions.barHeightsByIndex
 
             var xOffsetPx = 0f
-            for (bar in 1..numberOfBars) {
-                val barHeightPx = baseBarHeightPx + (levelIncrementPx * (bar - 1))
+            // Iterate specifically over the `numberOfBars` defined in the dimension here so it's
+            // safer to use the `!!` operator when iterating the map of per-bar heights
+            for (bar in 1..dimensions.numberOfBars) {
+                val barHeightPx = barHeightsByIndex[bar]!!.toPx()
                 val barYOffsetPx = size.height - barHeightPx
 
                 drawMobileSignalBar(
@@ -250,24 +272,25 @@ private fun DrawScope.drawSignalExclamationCutout(color: Color) {
 private data class MobileSignalBarsDimensions(
     val totalWidth: TextUnit,
     val barsHorizontalPadding: TextUnit,
-    val barBaseHeight: TextUnit,
-    val barsLevelIncrement: TextUnit,
+    /** 1-based index of the bar, so a level of N means N bars are highlighted */
+    val numberOfBars: Int,
+    val barHeightsByIndex: Map<Int, TextUnit>,
 )
 
 private val mobileSignalFourBarsDimensions =
     MobileSignalBarsDimensions(
-        totalWidth = 17.sp,
+        totalWidth = 16.sp,
         barsHorizontalPadding = 2.sp,
-        barBaseHeight = 6.sp,
-        barsLevelIncrement = 2.sp,
+        numberOfBars = 4,
+        barHeightsByIndex = mapOf(1 to 5.sp, 2 to 7.5.sp, 3 to 10.sp, 4 to 12.sp),
     )
 
 private val mobileSignalFiveBarsDimensions =
     MobileSignalBarsDimensions(
-        totalWidth = 18.5.sp,
-        barsHorizontalPadding = 1.5.sp,
-        barBaseHeight = 4.5.sp,
-        barsLevelIncrement = 1.75.sp,
+        totalWidth = 20.5.sp,
+        barsHorizontalPadding = 2.sp,
+        numberOfBars = 5,
+        barHeightsByIndex = mapOf(1 to 5.sp, 2 to 7.sp, 3 to 9.sp, 4 to 10.5.sp, 5 to 12.sp),
     )
 
 private object MobileSignalDimensions {
@@ -281,6 +304,7 @@ private object MobileSignalDimensions {
 private object MobileIconDimensions {
     val IconHeightSp = 12.sp
     val IconSpacingSp = 2.sp
+    val NetworkTypeIconSpacing = 6.sp
     val RoamingIconHeightSp = 10.sp
     val RoamingIconPaddingTopSp = 1.sp
 }

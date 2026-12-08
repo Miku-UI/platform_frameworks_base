@@ -19,8 +19,9 @@ package com.android.server.devicepolicy;
 import static com.android.server.devicepolicy.PolicyDefinition.APP_FUNCTIONS;
 import static com.android.server.devicepolicy.PolicyDefinition.AUDIT_LOGGING;
 import static com.android.server.devicepolicy.PolicyDefinition.COMMON_CRITERIA_MODE;
-import static com.android.server.devicepolicy.PolicyDefinition.CONTENT_PROTECTION;
+import static com.android.server.devicepolicy.PolicyDefinition.CONTENT_SAFETY_APPS;
 import static com.android.server.devicepolicy.PolicyDefinition.CROSS_PROFILE_WIDGET_PROVIDER;
+import static com.android.server.devicepolicy.PolicyDefinition.DATA_LEAK_PREVENTION_RULES;
 import static com.android.server.devicepolicy.PolicyDefinition.GENERIC_ACCOUNT_MANAGEMENT_DISABLED;
 import static com.android.server.devicepolicy.PolicyDefinition.GENERIC_APPLICATION_HIDDEN;
 import static com.android.server.devicepolicy.PolicyDefinition.GENERIC_APPLICATION_RESTRICTIONS;
@@ -29,7 +30,6 @@ import static com.android.server.devicepolicy.PolicyDefinition.GENERIC_PERMISSIO
 import static com.android.server.devicepolicy.PolicyDefinition.GENERIC_PERSISTENT_PREFERRED_ACTIVITY;
 import static com.android.server.devicepolicy.PolicyDefinition.KEYGUARD_DISABLED_FEATURES;
 import static com.android.server.devicepolicy.PolicyDefinition.LOCK_TASK;
-import static com.android.server.devicepolicy.PolicyDefinition.MEMORY_TAGGING;
 import static com.android.server.devicepolicy.PolicyDefinition.PACKAGES_SUSPENDED;
 import static com.android.server.devicepolicy.PolicyDefinition.PASSWORD_COMPLEXITY;
 import static com.android.server.devicepolicy.PolicyDefinition.PERMITTED_INPUT_METHODS;
@@ -48,11 +48,15 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.DevicePolicyIdentifiers;
 import android.app.admin.PolicyKey;
+import android.app.admin.PolicyValue;
 import android.app.admin.UserRestrictionPolicyKey;
 import android.app.admin.flags.Flags;
+import android.app.admin.policy.ApplicationManagement;
 import android.os.UserManager;
 
 import com.android.modules.utils.TypedXmlPullParser;
+import com.android.server.devicepolicy.engine.PolicyPropagationRule;
+import com.android.server.devicepolicy.engine.PolicyRepository;
 import com.android.server.utils.Slogf;
 
 import org.xmlpull.v1.XmlPullParserException;
@@ -62,11 +66,12 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-public class PolicyDefinitionMap {
+public class PolicyDefinitionMap implements PolicyRepository {
     static final String TAG = "PolicyDefinitionMap";
     private final Map<String, PolicyDefinition<?>> mPolicyDefinitions;
 
@@ -83,8 +88,8 @@ public class PolicyDefinitionMap {
     /**
      * Create the PolicyDefinitionMap with all supported policy definitions.
      *
-     * The resulting map will contain both the policy definitions passed in plus
-     * the policy definitions hard-coded in this class.
+     * <p>The resulting map will contain both the policy definitions passed in plus the policy
+     * definitions hard-coded in this class.
      */
     PolicyDefinitionMap(Collection<PolicyDefinition<?>> extraPolicyDefinitions) {
         this(merge(loadPolicyDefinitions(), extraPolicyDefinitions), loadGenericPolicies());
@@ -93,7 +98,7 @@ public class PolicyDefinitionMap {
     /**
      * Create the PolicyDefinitionMap with all supported policy definitions.
      *
-     * The resulting map will contain both the policy definitions hard-coded in this class.
+     * <p>The resulting map will contain both the policy definitions hard-coded in this class.
      */
     PolicyDefinitionMap() {
         this(Set.of());
@@ -103,7 +108,7 @@ public class PolicyDefinitionMap {
      * Allow overriding the policy definition for unit testing. Does not set any generic policy
      * definitions.
      */
-    PolicyDefinitionMap(Map<String, PolicyDefinition<?>> policyDefinitions) {
+    public PolicyDefinitionMap(Map<String, PolicyDefinition<?>> policyDefinitions) {
         this(policyDefinitions, new HashSet<>());
     }
 
@@ -132,6 +137,8 @@ public class PolicyDefinitionMap {
                                 + identifier
                                 + "\" was not found.");
             }
+
+            genericPolicyDefinitions.add(definition);
         }
 
         mGenericPolicyDefinitions = Collections.unmodifiableSet(genericPolicyDefinitions);
@@ -176,8 +183,6 @@ public class PolicyDefinitionMap {
                 DevicePolicyIdentifiers.PERSONAL_APPS_SUSPENDED_POLICY, PERSONAL_APPS_SUSPENDED);
         policyDefinitions.put(
                 DevicePolicyIdentifiers.USB_DATA_SIGNALING_POLICY, USB_DATA_SIGNALING);
-        policyDefinitions.put(
-                DevicePolicyIdentifiers.CONTENT_PROTECTION_POLICY, CONTENT_PROTECTION);
         policyDefinitions.put(DevicePolicyIdentifiers.APP_FUNCTIONS_POLICY, APP_FUNCTIONS);
         // Intentionally not flagged since if the flag is flipped off on a device already
         // having PASSWORD_COMPLEXITY policy in the on-device XML, it will cause the
@@ -186,12 +191,18 @@ public class PolicyDefinitionMap {
                 DevicePolicyIdentifiers.PASSWORD_COMPLEXITY_POLICY, PASSWORD_COMPLEXITY);
         policyDefinitions.put(
                 DevicePolicyIdentifiers.PACKAGES_SUSPENDED_POLICY, PACKAGES_SUSPENDED);
-        policyDefinitions.put(DevicePolicyIdentifiers.MEMORY_TAGGING_POLICY, MEMORY_TAGGING);
         policyDefinitions.put(
                 DevicePolicyIdentifiers.CROSS_PROFILE_WIDGET_PROVIDER_POLICY,
                 CROSS_PROFILE_WIDGET_PROVIDER);
         policyDefinitions.put(
                 DevicePolicyIdentifiers.COMMON_CRITERIA_MODE_POLICY, COMMON_CRITERIA_MODE);
+        policyDefinitions.put(
+                ApplicationManagement.CONTENT_SAFETY_APPS.getId(), CONTENT_SAFETY_APPS);
+        if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+            policyDefinitions.put(
+                    DevicePolicyIdentifiers.DATA_LEAK_PREVENTION_RULES_POLICY,
+                    DATA_LEAK_PREVENTION_RULES);
+        }
 
         // User Restriction Policies
         Map<String, Integer> userRestrictionFlags = new HashMap<>();
@@ -220,6 +231,9 @@ public class PolicyDefinitionMap {
         userRestrictionFlags.put(UserManager.DISALLOW_CONFIG_SCREEN_TIMEOUT, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, /* flags= */ 0);
         userRestrictionFlags.put(
+                UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES,
+                /* flags= */ 0);
+        userRestrictionFlags.put(
                 UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY,
                 POLICY_FLAG_GLOBAL_ONLY_POLICY);
         userRestrictionFlags.put(UserManager.DISALLOW_CONFIG_BLUETOOTH, /* flags= */ 0);
@@ -241,7 +255,7 @@ public class PolicyDefinitionMap {
         userRestrictionFlags.put(UserManager.DISALLOW_NETWORK_RESET, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_FACTORY_RESET, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_ADD_USER, /* flags= */ 0);
-        userRestrictionFlags.put(UserManager.DISALLOW_ADD_GUEST, /*flags= */ 0);
+        userRestrictionFlags.put(UserManager.DISALLOW_ADD_GUEST, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_ADD_MANAGED_PROFILE, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_ADD_CLONE_PROFILE, /* flags= */ 0);
         userRestrictionFlags.put(UserManager.DISALLOW_ADD_PRIVATE_PROFILE, /* flags= */ 0);
@@ -307,6 +321,9 @@ public class PolicyDefinitionMap {
             userRestrictionFlags.put(
                     UserManager.DISALLOW_THREAD_NETWORK, POLICY_FLAG_GLOBAL_ONLY_POLICY);
         }
+        if (android.companion.Flags.taskContinuity()) {
+            userRestrictionFlags.put(UserManager.DISALLOW_TASK_CONTINUITY_HANDOFF, /* flags= */ 0);
+        }
         userRestrictionFlags.forEach(
                 (restriction, flags) -> {
                     createAndAddUserRestrictionPolicyDefinition(
@@ -318,6 +335,7 @@ public class PolicyDefinitionMap {
 
     /**
      * Merges the policies inside {@code right} into the map {@code left}.
+     *
      * @throws {@link IllegalStateException} if a naming conflict is encountered.
      */
     private static Map<String, PolicyDefinition<?>> merge(
@@ -348,8 +366,9 @@ public class PolicyDefinitionMap {
 
     /**
      * Adds legacy policies to mLegacyPolicies.
+     *
      * @param policyDefinitions - map of all policies. Must be populated with items. Otherwise it
-     *                         throws an {@link IllegalStateException}.
+     *     throws an {@link IllegalStateException}.
      */
     private void populateLegacyPolicies(
             @NonNull Map<String, PolicyDefinition<?>> policyDefinitions) {
@@ -357,34 +376,44 @@ public class PolicyDefinitionMap {
             throw new IllegalStateException(
                     "addLegacyPolicies must be called after policyDefinitions are filled.");
         }
-        populateLegacyPolicy(policyDefinitions,
-                DevicePolicyIdentifiers.MANAGED_PROFILE_CALLER_ID_ACCESS_POLICY, null);
-        populateLegacyPolicy(policyDefinitions,
-                DevicePolicyIdentifiers.MANAGED_PROFILE_CONTACTS_ACCESS_POLICY, null);
-        populateLegacyPolicy(policyDefinitions, DevicePolicyIdentifiers.MAX_TIME_TO_LOCK_POLICY,
+        populateLegacyPolicy(
+                policyDefinitions,
+                DevicePolicyIdentifiers.MANAGED_PROFILE_CALLER_ID_ACCESS_POLICY,
                 null);
-        populateLegacyPolicy(policyDefinitions, DevicePolicyIdentifiers.PASSWORD_QUALITY_POLICY,
+        populateLegacyPolicy(
+                policyDefinitions,
+                DevicePolicyIdentifiers.MANAGED_PROFILE_CONTACTS_ACCESS_POLICY,
                 null);
-        populateLegacyPolicy(policyDefinitions, DevicePolicyIdentifiers.PASSWORD_COMPLEXITY_POLICY,
+        populateLegacyPolicy(
+                policyDefinitions, DevicePolicyIdentifiers.MAX_TIME_TO_LOCK_POLICY, null);
+        populateLegacyPolicy(
+                policyDefinitions, DevicePolicyIdentifiers.PASSWORD_QUALITY_POLICY, null);
+        populateLegacyPolicy(
+                policyDefinitions,
+                DevicePolicyIdentifiers.PASSWORD_COMPLEXITY_POLICY,
                 () -> Flags.unmanagedModeMigration());
     }
 
     /**
      * Specifies a policy as a legacy one and adds it to mLegacyPolicies. Ensures that each policy
-     * is either legacy or migrated into policy engine.
-     * Must be invoked only after policyDefinitions is filled in.
+     * is either legacy or migrated into policy engine. Must be invoked only after policyDefinitions
+     * is filled in.
      *
      * @param flag - migration flag for the policy. null if the policy isn't being migrated.
      * @param policyDefinitions - must be populated with existing policy definitions.
      */
-    private void populateLegacyPolicy(@NonNull Map<String, PolicyDefinition<?>> policyDefinitions,
-            @NonNull String identifier, @Nullable BooleanSupplier flag) {
+    private void populateLegacyPolicy(
+            @NonNull Map<String, PolicyDefinition<?>> policyDefinitions,
+            @NonNull String identifier,
+            @Nullable BooleanSupplier flag) {
         // If there's no flag, it means that there's no ongoing migration going on for the
         // legacy policy. In that case, that policy shouldn't exist in the policyDefinitions yet.
         if (flag == null && policyDefinitions.containsKey(identifier)) {
-            throw new IllegalStateException("Policy with identifier (" + identifier
-                    + ") is already defined as legacy policy. Remove it from policyDefinitions "
-                    + "before adding it as a legacy policy.");
+            throw new IllegalStateException(
+                    "Policy with identifier ("
+                            + identifier
+                            + ") is already defined as legacy policy. Remove it from"
+                            + " policyDefinitions before adding it as a legacy policy.");
         }
         // If there's a migration going on, only add it to the legacy policies if the migration
         // flag is off.
@@ -394,19 +423,20 @@ public class PolicyDefinitionMap {
     }
 
     private static void createAndAddUserRestrictionPolicyDefinition(
-            Map<String, PolicyDefinition<?>> policyDefinitions,
-            String restriction,
-            int flags
-    ) {
+            Map<String, PolicyDefinition<?>> policyDefinitions, String restriction, int flags) {
         String identifier = DevicePolicyIdentifiers.getIdentifierForUserRestriction(restriction);
         UserRestrictionPolicyKey key = new UserRestrictionPolicyKey(identifier, restriction);
         flags |= (POLICY_FLAG_USER_RESTRICTION_POLICY | POLICY_FLAG_INHERITABLE);
-        PolicyDefinition<Boolean> definition = new PolicyDefinition<>(
-                key,
-                TRUE_MORE_RESTRICTIVE,
-                flags,
-                PolicyEnforcerCallbacks::setUserRestriction,
-                new BooleanPolicySerializer());
+        PolicyDefinition<Boolean> definition =
+                new PolicyDefinition<>(
+                        key,
+                        TRUE_MORE_RESTRICTIVE,
+                        flags,
+                        PolicyEnforcerCallbacks::setUserRestriction,
+                        new BooleanPolicySerializer(),
+                        (flags & POLICY_FLAG_GLOBAL_ONLY_POLICY) != 0
+                                ? () -> Flags.globalOnlyUserRestrictionsInEngineV2()
+                                : () -> Flags.userRestrictionsInEngineV2());
         policyDefinitions.put(key.getIdentifier(), definition);
     }
 
@@ -429,8 +459,9 @@ public class PolicyDefinitionMap {
 
     /**
      * Checks if the policy is a legacy policy that's not yet supported by DevicePolicyEngine. If
-     * the policy has a ongoing migration to DevicePolicyEngine, this method will return true
-     * only when the migration flag is disabled.
+     * the policy has a ongoing migration to DevicePolicyEngine, this method will return true only
+     * when the migration flag is disabled.
+     *
      * @param identifier - {@link DevicePolicyIdentifiers} constant of the policy.
      */
     boolean isLegacyPolicy(@NonNull String identifier) {
@@ -474,5 +505,43 @@ public class PolicyDefinitionMap {
 
     <V> boolean isGenericDefinition(PolicyDefinition<V> definition) {
         return mGenericPolicyDefinitions.contains(definition);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    @NonNull
+    public <V> PolicyDefinition<V> getPolicyDefinition(PolicyKey policyKey) {
+        PolicyDefinition<V> policyDef = (PolicyDefinition<V>) getPolicyDefinitionOrDie(policyKey);
+        if (!isGenericDefinition(policyDef)) {
+            return policyDef;
+        }
+        return policyDef.createPolicyDefinition(policyKey);
+    }
+
+    @Override
+    public boolean shouldSkipEnforcementIfNotChanged(PolicyKey policyKey) {
+        return getPolicyDefinitionOrDie(policyKey).shouldSkipEnforcementIfNotChanged();
+    }
+
+    @Override
+    @NonNull
+    public List<PolicyPropagationRule> getPropagationRules(PolicyKey policyKey) {
+        return getPolicyDefinitionOrDie(policyKey).getPropagationRules();
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <V> PolicyValue<V> makePolicyValue(PolicyKey policyKey, V value) {
+        PolicyDefinition<V> policyDef = (PolicyDefinition<V>) getPolicyDefinitionOrDie(policyKey);
+        return policyDef.makePolicyValue(value);
+    }
+
+    @NonNull
+    private PolicyDefinition<?> getPolicyDefinitionOrDie(PolicyKey policyKey) {
+        PolicyDefinition<?> policyDef = getPolicyDefinitionForIdentifier(policyKey.getIdentifier());
+        if (policyDef == null) {
+            throw new IllegalArgumentException("Unknown policy key: " + policyKey.getIdentifier());
+        }
+        return policyDef;
     }
 }

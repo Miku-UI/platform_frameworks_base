@@ -20,10 +20,10 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.admin.DevicePolicyManager.NEARBY_STREAMING_NOT_CONTROLLED_BY_POLICY;
 import static android.app.admin.DevicePolicyManager.NEARBY_STREAMING_SAME_MANAGED_ACCOUNT_ONLY;
+import static android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_CUSTOM;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_DEFAULT;
 import static android.companion.virtual.VirtualDeviceParams.DEVICE_POLICY_INVALID;
-import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_ACTIVITY;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_RECENTS;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_SENSORS;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_THERMAL;
@@ -31,6 +31,7 @@ import static android.content.Context.DEVICE_ID_DEFAULT;
 import static android.content.Context.DEVICE_ID_INVALID;
 import static android.content.Intent.ACTION_VIEW;
 import static android.content.pm.ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES;
+import static android.content.pm.PackageManager.PERMISSION_DENIED;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -41,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -48,6 +50,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -56,6 +59,9 @@ import static org.testng.Assert.assertThrows;
 
 import static java.util.Objects.requireNonNull;
 
+import android.Manifest;
+import android.app.AppOpsManager;
+import android.app.AppOpsManagerInternal;
 import android.app.admin.DevicePolicyManager;
 import android.companion.AssociationInfo;
 import android.companion.AssociationRequest;
@@ -80,6 +86,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.hardware.Sensor;
 import android.hardware.display.DisplayManager;
@@ -103,12 +111,14 @@ import android.os.Handler;
 import android.os.IPowerManager;
 import android.os.IThermalService;
 import android.os.LocaleList;
+import android.os.Parcel;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.WorkSource;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -132,6 +142,8 @@ import com.android.server.companion.virtual.camera.VirtualCameraController;
 import com.android.server.input.InputManagerInternal;
 import com.android.server.power.thermal.ThermalManagerInternal;
 import com.android.server.sensors.SensorManagerInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
+import com.android.server.wm.WindowManagerInternal;
 
 import com.google.android.collect.Sets;
 
@@ -145,6 +157,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -183,6 +197,7 @@ public class VirtualDeviceManagerServiceTest {
     private static final int FLAG_CANNOT_DISPLAY_ON_REMOTE_DEVICES = 0x00000;
     private static final int VIRTUAL_DEVICE_ID_1 = 42;
     private static final int VIRTUAL_DEVICE_ID_2 = 43;
+    private static final int COMPUTER_CONTROL_DEVICE_ID = 44;
 
     private static final VirtualDpadConfig DPAD_CONFIG =
             new VirtualDpadConfig.Builder()
@@ -271,6 +286,8 @@ public class VirtualDeviceManagerServiceTest {
     @Mock
     private ThermalManagerInternal mThermalManagerInternalMock;
     @Mock
+    private ActivityTaskManagerInternal mActivityTaskManagerInternalMock;
+    @Mock
     private VirtualSensorCallback mSensorCallback;
     @Mock
     private IVirtualDeviceActivityListener mActivityListener;
@@ -296,6 +313,14 @@ public class VirtualDeviceManagerServiceTest {
     private ApplicationInfo mApplicationInfoMock;
     @Mock
     private ViewConfigurationController mViewConfigurationControllerMock;
+    @Mock
+    private WindowManagerInternal mWindowManagerInternalMock;
+    @Mock
+    private AppOpsManagerInternal mAppOpsManagerInternalMock;
+    @Mock
+    private PackageManager mPackageManagerMock;
+    @Mock
+    private AppOpsManager mAppOpsManagerMock;
 
     private Intent createRestrictedActivityBlockedIntent(Set<String> displayCategories,
             String targetDisplayCategory) {
@@ -323,6 +348,7 @@ public class VirtualDeviceManagerServiceTest {
         gwpc.canActivityBeLaunched(activityInfo, blockedAppIntent,
                 WINDOWING_MODE_FULLSCREEN, DISPLAY_ID_1, /* isNewTask= */ false,
                 /* isResultExpected = */ false, /* intentSender= */ null);
+        TestableLooper.get(this).processAllMessages();
         return blockedAppIntent;
     }
 
@@ -360,6 +386,13 @@ public class VirtualDeviceManagerServiceTest {
         LocalServices.removeServiceForTest(ThermalManagerInternal.class);
         LocalServices.addService(ThermalManagerInternal.class, mThermalManagerInternalMock);
 
+        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
+        LocalServices.addService(ActivityTaskManagerInternal.class,
+                mActivityTaskManagerInternalMock);
+
+        LocalServices.removeServiceForTest(AppOpsManagerInternal.class);
+        LocalServices.addService(AppOpsManagerInternal.class, mAppOpsManagerInternalMock);
+
         final DisplayInfo displayInfo = new DisplayInfo();
         displayInfo.uniqueId = UNIQUE_ID;
         doReturn(displayInfo).when(mDisplayManagerInternalMock).getDisplayInfo(anyInt());
@@ -367,6 +400,9 @@ public class VirtualDeviceManagerServiceTest {
                 .getDisplayIdToMirror(anyInt());
         LocalServices.removeServiceForTest(DisplayManagerInternal.class);
         LocalServices.addService(DisplayManagerInternal.class, mDisplayManagerInternalMock);
+
+        LocalServices.removeServiceForTest(WindowManagerInternal.class);
+        LocalServices.addService(WindowManagerInternal.class, mWindowManagerInternalMock);
 
         mContext = Mockito.spy(new ContextWrapper(
                 InstrumentationRegistry.getInstrumentation().getTargetContext()));
@@ -437,6 +473,67 @@ public class VirtualDeviceManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void getDeviceIdForDisplayId_computerControlDevice_withoutPermission_returnsDefault() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        addVirtualDisplay(device, DISPLAY_ID_1);
+
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        assertThat(mVdm.getDeviceIdForDisplayId(DISPLAY_ID_1)).isEqualTo(Context.DEVICE_ID_DEFAULT);
+        assertThat(mLocalService.getDeviceIdForDisplayId(DISPLAY_ID_1))
+                .isEqualTo(device.getDeviceId());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void getDeviceIdForDisplayId_computerControlDevice_withPermission_returnsDeviceId() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        addVirtualDisplay(device, DISPLAY_ID_1);
+
+        doReturn(PackageManager.PERMISSION_GRANTED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        assertThat(mVdm.getDeviceIdForDisplayId(DISPLAY_ID_1)).isEqualTo(device.getDeviceId());
+        assertThat(mLocalService.getDeviceIdForDisplayId(DISPLAY_ID_1))
+                .isEqualTo(device.getDeviceId());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void getDeviceIdForDisplayId_computerControlDevice_recents_returnsDeviceId() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        addVirtualDisplay(device, DISPLAY_ID_1);
+
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+        doReturn(true).when(mActivityTaskManagerInternalMock).isCallerRecents(anyInt());
+
+        assertThat(mVdm.getDeviceIdForDisplayId(DISPLAY_ID_1)).isEqualTo(device.getDeviceId());
+        assertThat(mLocalService.getDeviceIdForDisplayId(DISPLAY_ID_1))
+                .isEqualTo(device.getDeviceId());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void getDeviceIdForDisplayId_computerControlDevice_flagDisabled_returnsDeviceId() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        addVirtualDisplay(device, DISPLAY_ID_1);
+
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        assertThat(mVdm.getDeviceIdForDisplayId(DISPLAY_ID_1)).isEqualTo(device.getDeviceId());
+        assertThat(mLocalService.getDeviceIdForDisplayId(DISPLAY_ID_1))
+                .isEqualTo(device.getDeviceId());
+    }
+
+    @Test
     public void isDeviceIdValid_invalidDeviceId_returnsFalse() {
         assertThat(mVdm.isValidVirtualDeviceId(DEVICE_ID_INVALID)).isFalse();
         assertThat(mLocalService.isValidVirtualDeviceId(DEVICE_ID_INVALID)).isFalse();
@@ -458,6 +555,62 @@ public class VirtualDeviceManagerServiceTest {
     public void isDeviceIdValid_nonExistentDeviceId_returnsFalse() {
         assertThat(mVdm.isValidVirtualDeviceId(mDeviceImpl.getDeviceId() + 1)).isFalse();
         assertThat(mLocalService.isValidVirtualDeviceId(mDeviceImpl.getDeviceId() + 1)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void isDeviceIdValid_computerControlDevice_withoutPermission_returnsFalse() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        // The public API should hide the device
+        assertThat(mVdm.isValidVirtualDeviceId(device.getDeviceId())).isFalse();
+        // The internal local service should still consider it valid
+        assertThat(mLocalService.isValidVirtualDeviceId(device.getDeviceId())).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void isDeviceIdValid_computerControlDevice_withPermission_returnsTrue() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        doReturn(PackageManager.PERMISSION_GRANTED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        assertThat(mVdm.isValidVirtualDeviceId(device.getDeviceId())).isTrue();
+        assertThat(mLocalService.isValidVirtualDeviceId(device.getDeviceId())).isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void isDeviceIdValid_computerControlDevice_recents_returnsTrue() {
+        VirtualDeviceImpl device = createComputerControlVirtualDevice();
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+        doReturn(true).when(mActivityTaskManagerInternalMock).isCallerRecents(anyInt());
+
+        assertThat(mVdm.isValidVirtualDeviceId(device.getDeviceId())).isTrue();
+        assertThat(mLocalService.isValidVirtualDeviceId(device.getDeviceId())).isTrue();
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_NORMALIZE_COMPUTER_CONTROL)
+    public void isDeviceIdValid_computerControlDevice_flagDisabled_returnsTrue() {
+        // Verifies that the device is visible when the normalization flag is disabled
+        VirtualDeviceImpl ccDevice = createVirtualDevice(VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1,
+                new VirtualDeviceParams.Builder().setBlockedActivities(BLOCKED_ACTIVITIES).build(),
+                VirtualDevice.DEVICE_PROFILE_COMPUTER_CONTROL);
+
+        doReturn(PackageManager.PERMISSION_DENIED)
+                .when(mContext).checkPermission(eq("android.permission.ACCESS_ALL_VIRTUAL_DEVICES"),
+                        anyInt(), anyInt());
+
+        assertThat(mVdm.isValidVirtualDeviceId(ccDevice.getDeviceId())).isTrue();
+        assertThat(mLocalService.isValidVirtualDeviceId(ccDevice.getDeviceId())).isTrue();
     }
 
     @Test
@@ -547,71 +700,6 @@ public class VirtualDeviceManagerServiceTest {
     }
 
     @Test
-    public void getDevicePolicyForDisplayId() {
-        VirtualDeviceParams params = new VirtualDeviceParams.Builder()
-                .setDevicePolicy(POLICY_TYPE_RECENTS, DEVICE_POLICY_CUSTOM)
-                .setDevicePolicy(POLICY_TYPE_ACTIVITY, DEVICE_POLICY_CUSTOM)
-                .setDevicePolicy(POLICY_TYPE_SENSORS, DEVICE_POLICY_CUSTOM)
-                .build();
-        mDeviceImpl.close();
-        mDeviceImpl = createVirtualDevice(VIRTUAL_DEVICE_ID_1, DEVICE_OWNER_UID_1, params);
-        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1, Display.FLAG_TRUSTED);
-
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_RECENTS))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_ACTIVITY))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_SENSORS))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-
-        mDeviceImpl.setDevicePolicyForDisplay(
-            DISPLAY_ID_1, POLICY_TYPE_RECENTS, DEVICE_POLICY_DEFAULT);
-        mDeviceImpl.setDevicePolicyForDisplay(
-            DISPLAY_ID_1, POLICY_TYPE_ACTIVITY, DEVICE_POLICY_DEFAULT);
-
-        // Device-level policy is unchanged.
-        assertThat(mVdm.getDevicePolicy(mDeviceImpl.getDeviceId(), POLICY_TYPE_RECENTS))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-        assertThat(mVdm.getDevicePolicy(mDeviceImpl.getDeviceId(), POLICY_TYPE_ACTIVITY))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-
-        // Display-level policy is changed.
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_RECENTS))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_ACTIVITY))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_1, POLICY_TYPE_SENSORS))
-                .isEqualTo(DEVICE_POLICY_CUSTOM);
-    }
-
-    @Test
-    public void getDevicePolicyForDisplayId_unownedDisplay() {
-        VirtualDeviceParams params = new VirtualDeviceParams.Builder()
-                .setDevicePolicy(POLICY_TYPE_RECENTS, DEVICE_POLICY_CUSTOM)
-                .setDevicePolicy(POLICY_TYPE_ACTIVITY, DEVICE_POLICY_CUSTOM)
-                .setDevicePolicy(POLICY_TYPE_SENSORS, DEVICE_POLICY_CUSTOM)
-                .build();
-        mDeviceImpl.close();
-        mDeviceImpl = createVirtualDevice(VIRTUAL_DEVICE_ID_1, DEVICE_OWNER_UID_1, params);
-        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1, Display.FLAG_TRUSTED);
-
-        assertThat(mVdm.getDevicePolicyForDisplayId(Display.DEFAULT_DISPLAY, POLICY_TYPE_RECENTS))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(Display.DEFAULT_DISPLAY, POLICY_TYPE_ACTIVITY))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(Display.DEFAULT_DISPLAY, POLICY_TYPE_SENSORS))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-
-        // Non-existent display.
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_2, POLICY_TYPE_RECENTS))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_2, POLICY_TYPE_ACTIVITY))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-        assertThat(mVdm.getDevicePolicyForDisplayId(DISPLAY_ID_2, POLICY_TYPE_SENSORS))
-                .isEqualTo(DEVICE_POLICY_DEFAULT);
-    }
-
-    @Test
     public void allowedUsers_nearbyStreamingNotControlled_onlyAllowedUsers() {
         when(mUserManager.getAllProfiles()).thenReturn(
                 List.of(UserHandle.of(10), UserHandle.of(20), UserHandle.of(30)));
@@ -663,6 +751,33 @@ public class VirtualDeviceManagerServiceTest {
         assertThat(isUserAllowed(DISPLAY_ID_1, 10)).isTrue();
         assertThat(isUserAllowed(DISPLAY_ID_1, 20)).isTrue();
         assertThat(isUserAllowed(DISPLAY_ID_1, 30)).isTrue();
+    }
+
+    @Test
+    public void allowedUsers_systemOwnerWithClientAttributionSource_includesBothProfiles() {
+        when(mUserManager.getAllProfiles()).thenReturn(List.of(UserHandle.of(0)));
+        Context clientContext = spy(new ContextWrapper(mContext));
+        UserManager clientUserManager = mock(UserManager.class);
+        doReturn(clientContext).when(mContext)
+                .createContextAsUser(eq(UserHandle.of(10)), anyInt());
+        doReturn(clientUserManager).when(clientContext).getSystemService(Context.USER_SERVICE);
+        doReturn(mDevicePolicyManagerMock).when(clientContext)
+                .getSystemService(Context.DEVICE_POLICY_SERVICE);
+        when(clientUserManager.getAllProfiles()).thenReturn(
+                List.of(UserHandle.of(10), UserHandle.of(11)));
+        when(mDevicePolicyManagerMock.getNearbyAppStreamingPolicy(anyInt()))
+                .thenReturn(NEARBY_STREAMING_NOT_CONTROLLED_BY_POLICY);
+
+        AttributionSource clientAttributionSource = new AttributionSource(
+                UserHandle.getUid(10, 1000), VIRTUAL_DEVICE_OWNER_PACKAGE, null);
+        VirtualDeviceParams params = new VirtualDeviceParams.Builder()
+                .setClientAttributionSource(clientAttributionSource)
+                .build();
+        VirtualDeviceImpl device =
+                createVirtualDevice(VIRTUAL_DEVICE_ID_2, Process.SYSTEM_UID, params);
+
+        assertThat(device.getAllowedUserHandles()).containsExactly(
+                UserHandle.of(0), UserHandle.of(10), UserHandle.of(11));
     }
 
     @Test
@@ -781,7 +896,7 @@ public class VirtualDeviceManagerServiceTest {
 
         assertThat(mLocalService.isInputDeviceOwnedByVirtualDevice(INPUT_DEVICE_ID)).isFalse();
 
-        mInputController.createMouse(BINDER, MOUSE_CONFIG);
+        mInputController.createMouse(BINDER, MOUSE_CONFIG.getAidlConfig());
         assertThat(mLocalService.isInputDeviceOwnedByVirtualDevice(INPUT_DEVICE_ID)).isTrue();
 
         mInputController.removeDeviceForTesting(BINDER);
@@ -862,14 +977,14 @@ public class VirtualDeviceManagerServiceTest {
     @Test
     public void getPreferredLocaleListForApp_keyboardAttached_returnLocaleHints() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1, Display.FLAG_TRUSTED);
-        mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG, BINDER);
+        mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG.getAidlConfig(), BINDER);
 
         mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
                 Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
 
         LocaleList localeList = mLocalService.getPreferredLocaleListForUid(UID_1);
         assertThat(localeList).isEqualTo(
-                LocaleList.forLanguageTags(KEYBOARD_CONFIG.getLanguageTag()));
+                LocaleList.forLanguageTags(KEYBOARD_CONFIG.getAidlConfig().languageTag));
     }
 
     @Test
@@ -910,8 +1025,8 @@ public class VirtualDeviceManagerServiceTest {
         when(mInputManagerInternalMock.createVirtualKeyboard(eq(secondBinder), any()))
                 .thenReturn(mVirtualKeyboard);
 
-        mDeviceImpl.createVirtualKeyboard(firstKeyboardConfig, BINDER);
-        secondDevice.createVirtualKeyboard(secondKeyboardConfig, secondBinder);
+        mDeviceImpl.createVirtualKeyboard(firstKeyboardConfig.getAidlConfig(), BINDER);
+        secondDevice.createVirtualKeyboard(secondKeyboardConfig.getAidlConfig(), secondBinder);
 
         mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
                 Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
@@ -920,7 +1035,7 @@ public class VirtualDeviceManagerServiceTest {
 
         LocaleList localeList = mLocalService.getPreferredLocaleListForUid(UID_1);
         assertThat(localeList).isEqualTo(
-                LocaleList.forLanguageTags(firstKeyboardConfig.getLanguageTag()));
+                LocaleList.forLanguageTags(firstKeyboardConfig.getAidlConfig().languageTag));
     }
 
     @Test
@@ -1003,6 +1118,51 @@ public class VirtualDeviceManagerServiceTest {
     }
 
     @Test
+    public void getAllPersistentDeviceIds_crossUser_notVisibleWithoutPermission() {
+        AssociationInfo crossUserAssociation = new AssociationInfo.Builder(
+                2, /* userId= */ 10, /* packageName= */ null)
+                .setDeviceMacAddress(MacAddress.BROADCAST_ADDRESS)
+                .setDisplayName("Cross User")
+                .setDeviceProfile(AssociationRequest.DEVICE_PROFILE_APP_STREAMING)
+                .setSelfManaged(true)
+                .build();
+        mVdms.onCdmAssociationsChanged(List.of(crossUserAssociation));
+        TestableLooper.get(this).processAllMessages();
+
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS),
+                        eq(-1), anyInt());
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        eq(-1), anyInt());
+
+        assertThat(mVdm.getAllPersistentDeviceIds()).isEmpty();
+    }
+
+    @Test
+    public void getAllPersistentDeviceIds_crossUser_visibleWithPermission() {
+        AssociationInfo crossUserAssociation = new AssociationInfo.Builder(
+                2, /* userId= */ 10, /* packageName= */ null)
+                .setDeviceMacAddress(MacAddress.BROADCAST_ADDRESS)
+                .setDisplayName("Cross User")
+                .setDeviceProfile(AssociationRequest.DEVICE_PROFILE_APP_STREAMING)
+                .setSelfManaged(true)
+                .build();
+        mVdms.onCdmAssociationsChanged(List.of(crossUserAssociation));
+        TestableLooper.get(this).processAllMessages();
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS),
+                        eq(-1), anyInt());
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        eq(-1), anyInt());
+
+        assertThat(mVdm.getAllPersistentDeviceIds()).containsExactly(
+                VirtualDeviceImpl.createPersistentDeviceId(2));
+    }
+
+    @Test
     public void getDisplayNameForPersistentDeviceId_nonExistentPeristentId_returnsNull() {
         assertThat(mVdm.getDisplayNameForPersistentDeviceId("nonExistentPersistentId")).isNull();
     }
@@ -1034,6 +1194,52 @@ public class VirtualDeviceManagerServiceTest {
                 mVdm.getDisplayNameForPersistentDeviceId(
                         VirtualDeviceImpl.createPersistentDeviceId(2));
         assertThat(persistentIdDisplayName.toString()).isEqualTo(displayName.toString());
+    }
+
+    @Test
+    public void getDisplayNameForPersistentDeviceId_crossUser_notVisibleWithoutPermission() {
+        AssociationInfo crossUserAssociation = new AssociationInfo.Builder(
+                2, /* userId= */ 10, /* packageName= */ null)
+                .setDeviceMacAddress(MacAddress.BROADCAST_ADDRESS)
+                .setDisplayName("Cross User")
+                .setDeviceProfile(AssociationRequest.DEVICE_PROFILE_APP_STREAMING)
+                .setSelfManaged(true)
+                .build();
+        mVdms.onCdmAssociationsChanged(List.of(crossUserAssociation));
+        TestableLooper.get(this).processAllMessages();
+
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS),
+                        eq(-1), anyInt());
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        eq(-1), anyInt());
+
+        assertThat(mVdm.getDisplayNameForPersistentDeviceId(
+                VirtualDeviceImpl.createPersistentDeviceId(2))).isNull();
+    }
+
+    @Test
+    public void getDisplayNameForPersistentDeviceId_crossUser_visibleWithPermission() {
+        AssociationInfo crossUserAssociation = new AssociationInfo.Builder(
+                2, /* userId= */ 10, /* packageName= */ null)
+                .setDeviceMacAddress(MacAddress.BROADCAST_ADDRESS)
+                .setDisplayName("Cross User")
+                .setDeviceProfile(AssociationRequest.DEVICE_PROFILE_APP_STREAMING)
+                .setSelfManaged(true)
+                .build();
+        mVdms.onCdmAssociationsChanged(List.of(crossUserAssociation));
+        TestableLooper.get(this).processAllMessages();
+
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS),
+                        eq(-1), anyInt());
+        doReturn(PackageManager.PERMISSION_DENIED).when(mContext)
+                .checkPermission(eq(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL),
+                        eq(-1), anyInt());
+
+        assertThat(mVdm.getDisplayNameForPersistentDeviceId(
+                VirtualDeviceImpl.createPersistentDeviceId(2)).toString()).isEqualTo("Cross User");
     }
 
     @Test
@@ -1078,68 +1284,70 @@ public class VirtualDeviceManagerServiceTest {
     @Test
     public void createVirtualDpad_noDisplay_failsSecurityException() {
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualDpad(DPAD_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualDpad(DPAD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualDpad_untrustedDisplay_failsSecurityException() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualDpad(DPAD_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualDpad(DPAD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualKeyboard_noDisplay_failsSecurityException() {
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualKeyboard_untrustedDisplay_failsSecurityException() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualKeyboard(KEYBOARD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualMouse_noDisplay_failsSecurityException() {
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualMouse(MOUSE_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualMouse(MOUSE_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualMouse_untrustedDisplay_failsSecurityException() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualMouse(MOUSE_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualMouse(MOUSE_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualTouchscreen_noDisplay_failsSecurityException() {
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualTouchscreen(TOUCHSCREEN_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualTouchscreen(
+                        TOUCHSCREEN_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualTouchscreen_untrustedDisplay_failsSecurityException() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualTouchscreen(TOUCHSCREEN_CONFIG, BINDER));
+                () -> mDeviceImpl.createVirtualTouchscreen(
+                        TOUCHSCREEN_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualNavigationTouchpad_noDisplay_failsSecurityException() {
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualNavigationTouchpad(NAVIGATION_TOUCHPAD_CONFIG,
-                        BINDER));
+                () -> mDeviceImpl.createVirtualNavigationTouchpad(
+                        NAVIGATION_TOUCHPAD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
     public void createVirtualNavigationTouchpad_untrustedDisplay_failsSecurityException() {
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
         assertThrows(SecurityException.class,
-                () -> mDeviceImpl.createVirtualNavigationTouchpad(NAVIGATION_TOUCHPAD_CONFIG,
-                        BINDER));
+                () -> mDeviceImpl.createVirtualNavigationTouchpad(
+                        NAVIGATION_TOUCHPAD_CONFIG.getAidlConfig(), BINDER));
     }
 
     @Test
@@ -1160,7 +1368,7 @@ public class VirtualDeviceManagerServiceTest {
                         .build();
 
         addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1, Display.FLAG_TRUSTED);
-        mDeviceImpl.createVirtualKeyboard(configWithoutExplicitLayoutInfo, BINDER);
+        mDeviceImpl.createVirtualKeyboard(configWithoutExplicitLayoutInfo.getAidlConfig(), BINDER);
         assertThat(mDeviceImpl.getDeviceLocaleList()).isEqualTo(
                 LocaleList.forLanguageTags(VirtualKeyboardConfig.DEFAULT_LANGUAGE_TAG));
     }
@@ -1257,9 +1465,9 @@ public class VirtualDeviceManagerServiceTest {
                 .setProductId(PRODUCT_ID)
                 .build();
 
-        mDeviceImpl.createVirtualMouse(config1, BINDER);
-        mDeviceImpl.createVirtualMouse(config2, BINDER);
-        mDeviceImpl.createVirtualMouse(config3, BINDER);
+        mDeviceImpl.createVirtualMouse(config1.getAidlConfig(), BINDER);
+        mDeviceImpl.createVirtualMouse(config2.getAidlConfig(), BINDER);
+        mDeviceImpl.createVirtualMouse(config3.getAidlConfig(), BINDER);
         clearInvocations(mInputManagerInternalMock);
         mDeviceImpl.setShowPointerIcon(false);
 
@@ -1379,6 +1587,7 @@ public class VirtualDeviceManagerServiceTest {
         gwpc.canActivityBeLaunched(activityInfo, blockedAppIntent,
                 WINDOWING_MODE_FULLSCREEN, DISPLAY_ID_1, /* isNewTask= */ false,
                 /* isResultExpected = */ false, /* intentSender= */ null);
+        TestableLooper.get(this).processAllMessages();
 
         verify(mContext, never()).startActivityAsUser(argThat(intent ->
                 intent.filterEquals(blockedAppIntent)), any(), any());
@@ -1401,6 +1610,7 @@ public class VirtualDeviceManagerServiceTest {
         gwpc.canActivityBeLaunched(activityInfo, blockedAppIntent,
                 WINDOWING_MODE_FULLSCREEN, DISPLAY_ID_1, /* isNewTask= */ false,
                 /* isResultExpected = */ false, /* intentSender= */ null);
+        TestableLooper.get(this).processAllMessages();
 
         verify(mContext).startActivityAsUser(argThat(intent ->
                 intent.filterEquals(blockedAppIntent)), any(), any());
@@ -1423,6 +1633,7 @@ public class VirtualDeviceManagerServiceTest {
         gwpc.canActivityBeLaunched(activityInfo, blockedAppIntent,
                 WINDOWING_MODE_FULLSCREEN, DISPLAY_ID_1, /* isNewTask= */ false,
                 /* isResultExpected = */ false, /* intentSender= */ null);
+        TestableLooper.get(this).processAllMessages();
 
         verify(mContext).startActivityAsUser(argThat(intent ->
                 intent.filterEquals(blockedAppIntent)), any(), any());
@@ -1648,6 +1859,101 @@ public class VirtualDeviceManagerServiceTest {
         verify(mViewConfigurationControllerMock).close();
     }
 
+    @Test
+    public void virtualDeviceParams_clientAttributionSource_defaultAndExplicit() {
+        VirtualDeviceParams defaultParams = new VirtualDeviceParams.Builder().build();
+        assertThat(defaultParams.getClientAttributionSource()).isNull();
+
+        final AttributionSource clientAttributionSource = new AttributionSource(
+                Process.myUid(), "com.client.app", null);
+        VirtualDeviceParams customParams = new VirtualDeviceParams.Builder()
+                .setClientAttributionSource(clientAttributionSource)
+                .build();
+        assertThat(customParams.getClientAttributionSource()).isEqualTo(clientAttributionSource);
+
+        Parcel parcel = Parcel.obtain();
+        customParams.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        Binder.setIsDirectlyHandlingTransactionOverride(true);
+        try {
+            VirtualDeviceParams unparceledParams =
+                    VirtualDeviceParams.CREATOR.createFromParcel(parcel);
+            assertThat(unparceledParams).isEqualTo(customParams);
+            assertThat(unparceledParams.getClientAttributionSource())
+                    .isEqualTo(clientAttributionSource);
+        } finally {
+            Binder.setIsDirectlyHandlingTransactionOverride(false);
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void virtualDeviceImpl_logsWithClientAttributionSource_whenSpecified() {
+        mDeviceImpl.close();
+        final int clientUid = 54321;
+        final AttributionSource clientAttributionSource = new AttributionSource(
+                clientUid, "com.client.app", null);
+        VirtualDeviceParams params = new VirtualDeviceParams.Builder()
+                .setClientAttributionSource(clientAttributionSource)
+                .build();
+        VirtualDeviceImpl device = createVirtualDevice(
+                VIRTUAL_DEVICE_ID_2, Process.SYSTEM_UID, params);
+
+        StringWriter sw = new StringWriter();
+        mVirtualDeviceLog.dump(new PrintWriter(sw));
+        assertThat(sw.toString()).contains(
+                "START Device ID: " + VIRTUAL_DEVICE_ID_2 + " " + clientUid);
+    }
+
+    @Test
+    public void virtualDeviceImpl_logsWithOwnerUid_whenClientAttributionSourceNonSystemOwner() {
+        mDeviceImpl.close();
+        final int clientUid = 54321;
+        final AttributionSource clientAttributionSource = new AttributionSource(
+                clientUid, "com.client.app", null);
+        VirtualDeviceParams params = new VirtualDeviceParams.Builder()
+                .setClientAttributionSource(clientAttributionSource)
+                .build();
+        VirtualDeviceImpl device = createVirtualDevice(
+                VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1, params);
+
+        StringWriter sw = new StringWriter();
+        mVirtualDeviceLog.dump(new PrintWriter(sw));
+        assertThat(sw.toString()).contains(
+                "START Device ID: " + VIRTUAL_DEVICE_ID_2 + " " + DEVICE_OWNER_UID_1);
+
+        device.close();
+        sw = new StringWriter();
+        mVirtualDeviceLog.dump(new PrintWriter(sw));
+        assertThat(sw.toString()).contains(
+                "CLOSE Device ID: " + VIRTUAL_DEVICE_ID_2 + " " + DEVICE_OWNER_UID_1);
+    }
+
+    @Test
+    public void virtualDeviceImpl_logsWithOwnerUid_whenClientAttributionSourceUnspecified() {
+        mDeviceImpl.close();
+        VirtualDeviceParams params = new VirtualDeviceParams.Builder().build();
+        VirtualDeviceImpl device = createVirtualDevice(
+                VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1, params);
+
+        StringWriter sw = new StringWriter();
+        mVirtualDeviceLog.dump(new PrintWriter(sw));
+        assertThat(sw.toString()).contains(
+                "START Device ID: " + VIRTUAL_DEVICE_ID_2 + " " + DEVICE_OWNER_UID_1);
+
+        device.close();
+        sw = new StringWriter();
+        mVirtualDeviceLog.dump(new PrintWriter(sw));
+        assertThat(sw.toString()).contains(
+                "CLOSE Device ID: " + VIRTUAL_DEVICE_ID_2 + " " + DEVICE_OWNER_UID_1);
+    }
+
+    private VirtualDeviceImpl createComputerControlVirtualDevice() {
+        return createVirtualDevice(COMPUTER_CONTROL_DEVICE_ID, DEVICE_OWNER_UID_1,
+                new VirtualDeviceParams.Builder().build(),
+                VirtualDevice.DEVICE_PROFILE_COMPUTER_CONTROL);
+    }
+
     private VirtualDeviceImpl createVirtualDevice(int virtualDeviceId, int ownerUid) {
         VirtualDeviceParams params = new VirtualDeviceParams.Builder()
                 .setBlockedActivities(BLOCKED_ACTIVITIES)
@@ -1657,6 +1963,12 @@ public class VirtualDeviceManagerServiceTest {
 
     private VirtualDeviceImpl createVirtualDevice(int virtualDeviceId, int ownerUid,
             VirtualDeviceParams params) {
+        return createVirtualDevice(virtualDeviceId, ownerUid, params,
+                VirtualDevice.DEVICE_PROFILE_APP_STREAMING);
+    }
+
+    private VirtualDeviceImpl createVirtualDevice(int virtualDeviceId, int ownerUid,
+            VirtualDeviceParams params, int deviceProfile) {
         VirtualDeviceImpl virtualDeviceImpl =
                 new VirtualDeviceImpl(
                         mContext,
@@ -1667,7 +1979,7 @@ public class VirtualDeviceManagerServiceTest {
                         new AttributionSource(
                                 ownerUid, VIRTUAL_DEVICE_OWNER_PACKAGE, "virtualdevice"),
                         virtualDeviceId,
-                        VirtualDevice.DEVICE_PROFILE_APP_STREAMING,
+                        deviceProfile,
                         mInputController,
                         mCameraAccessController,
                         mPendingTrampolineCallback,
@@ -1744,5 +2056,554 @@ public class VirtualDeviceManagerServiceTest {
         activityInfo.flags = FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES;
         return gwpc.canContainActivity(
                 activityInfo, WINDOWING_MODE_FULLSCREEN, displayId, /* isNewTask = */ true);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_PUBLIC_DEVICE_PROFILE)
+    public void publicVirtualDeviceObject_flagEnabled_returnsActualProfile() {
+        VirtualDevice publicDevice = mDeviceImpl.getPublicVirtualDeviceObject();
+        assertThat(publicDevice.getDeviceProfile())
+                .isEqualTo(VirtualDevice.DEVICE_PROFILE_APP_STREAMING);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_PUBLIC_DEVICE_PROFILE)
+    public void publicVirtualDeviceObject_flagDisabled_returnsUnknownProfile() {
+        VirtualDevice publicDevice = mDeviceImpl.getPublicVirtualDeviceObject();
+        assertThat(publicDevice.getDeviceProfile())
+                .isEqualTo(VirtualDevice.DEVICE_PROFILE_UNKNOWN);
+    }
+
+    @Test
+    @DisableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferTasksFromVirtualDisplay_flagDisabled_throwsException() {
+        assertThrows(UnsupportedOperationException.class,
+                () -> mDeviceImpl.transferTasksFromVirtualDisplay(1, 2));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferTasksFromVirtualDisplay_sameDisplays_returnsEarly() {
+        mDeviceImpl.transferTasksFromVirtualDisplay(1, 1);
+        verify(mActivityTaskManagerInternalMock, never()).moveAllTasks(anyInt(), anyInt(),
+                anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferTasksFromVirtualDisplay_validDisplays_invokesMoveAllTasks() {
+        int fromDisplayId = 10;
+        addVirtualDisplay(mDeviceImpl, fromDisplayId);
+        mDeviceImpl.transferTasksFromVirtualDisplay(fromDisplayId, Display.DEFAULT_DISPLAY);
+        verify(mActivityTaskManagerInternalMock).moveAllTasks(
+                eq(fromDisplayId), eq(Display.DEFAULT_DISPLAY), anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferTasksFromVirtualDisplay_unownedDisplay_noPermission_throws() {
+        doReturn(PERMISSION_DENIED).when(mContext).checkCallingOrSelfPermission(
+                eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS));
+        VirtualDeviceImpl unownedDevice =
+                createVirtualDevice(VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_2);
+        assertThrows(SecurityException.class,
+                () -> unownedDevice.transferTasksFromVirtualDisplay(10, 20));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferMirroredTasksToVirtualDisplay_notRecordingTask_throwsException() {
+        int displayId = 10;
+        addVirtualDisplay(mDeviceImpl, displayId, Display.FLAG_TRUSTED);
+        when(mWindowManagerInternalMock.isRecordingContentTask(eq(displayId))).thenReturn(false);
+        assertThrows(IllegalArgumentException.class,
+                () -> mDeviceImpl.transferMirroredTasksToVirtualDisplay(displayId));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferMirroredTasksToVirtualDisplay_validTarget_invokesMoveRecordedTask() {
+        int displayId = 10;
+        addVirtualDisplay(mDeviceImpl, displayId, Display.FLAG_TRUSTED);
+        when(mWindowManagerInternalMock.isRecordingContentTask(eq(displayId))).thenReturn(true);
+        mDeviceImpl.transferMirroredTasksToVirtualDisplay(displayId);
+        verify(mActivityTaskManagerInternalMock).moveRecordedTask(eq(displayId),
+                anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferMirroredTasksToVirtualDisplay_unownedDisplay_noPermission_throws() {
+        doReturn(PERMISSION_DENIED).when(mContext).checkCallingOrSelfPermission(
+                eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS));
+        VirtualDeviceImpl unownedDevice =
+                createVirtualDevice(VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_2);
+        when(mWindowManagerInternalMock.isRecordingContentTask(eq(10))).thenReturn(true);
+        assertThrows(SecurityException.class,
+                () -> unownedDevice.transferMirroredTasksToVirtualDisplay(10));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void transferMirroredTasksToVirtualDisplay_untrustedDisplay_movesTask() {
+        int displayId = 10;
+        addVirtualDisplay(mDeviceImpl, displayId, /* flags= */ 0);
+        when(mWindowManagerInternalMock.isRecordingContentTask(eq(displayId))).thenReturn(true);
+        mDeviceImpl.transferMirroredTasksToVirtualDisplay(displayId);
+        verify(mActivityTaskManagerInternalMock).moveRecordedTask(eq(displayId),
+                anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_isRestrictedAndSetRestricted() {
+        int opCodeAudio = AppOpsManager.OP_RECORD_AUDIO;
+        int opCodeCamera = AppOpsManager.OP_CAMERA;
+        int deviceId = mDeviceImpl.getDeviceId();
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCodeAudio)).isFalse();
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCodeAudio}, true);
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCodeAudio)).isTrue();
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCodeAudio}), eq(UID_1));
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCodeAudio}, false);
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCodeAudio)).isFalse();
+        verify(mAppOpsManagerInternalMock, times(2)).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCodeAudio}), eq(UID_1));
+
+        clearInvocations(mAppOpsManagerInternalMock);
+        mDeviceImpl.setAppOpsRestricted(
+                new int[]{opCodeAudio, opCodeCamera}, true);
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCodeAudio, opCodeCamera}),
+                eq(UID_1));
+
+        clearInvocations(mAppOpsManagerInternalMock);
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCodeAudio}, true);
+        verify(mAppOpsManagerInternalMock, never()).notifyAppOpsChangedForUid(any(), anyInt());
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCodeCamera}, true);
+        verify(mAppOpsManagerInternalMock, never()).notifyAppOpsChangedForUid(any(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_isRestricted_onAppropriateContexts() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+        int deviceId = mDeviceImpl.getDeviceId();
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode}, true);
+
+        // Not running on any virtual device yet
+        // Accessing default device resource, running on default device context
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode)).isFalse();
+        // Accessing virtual device resource, running on default device context
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isFalse();
+
+        VirtualDeviceImpl secondDevice = createVirtualDevice(
+                VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1);
+        int secondDeviceId = secondDevice.getDeviceId();
+
+        // Simulate app running on the first device
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        // VDMS restricts it globally across all contexts if it's restricted on any active context
+        // Restricted accessing default device context resources
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode)).isTrue();
+        // Restricted accessing first device context resources
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isTrue();
+        // Restricted accessing resources from the second device as well, even though it's not
+        // running there
+        assertThat(mLocalService.isAppOpRestricted(UID_1, secondDeviceId, opCode)).isTrue();
+
+        // Simulate app running also on second device
+        addVirtualDisplay(secondDevice, DISPLAY_ID_2);
+        secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_2, PACKAGE_2)));
+        TestableLooper.get(this).processAllMessages();
+
+        // The first device doesn't influence other uids that don't run in its context
+        assertThat(mLocalService.isAppOpRestricted(
+                UID_2, Context.DEVICE_ID_DEFAULT, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_2, deviceId, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_2, secondDeviceId, opCode)).isFalse();
+
+        // Removed from the first device context, no longer restricted for UID_1
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet());
+        TestableLooper.get(this).processAllMessages();
+
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, secondDeviceId, opCode)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_invalidDeviceId_doesNothing() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_INVALID, opCode)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_runningAppsChanged_withoutRestrictedAppOps_doesNotNotify() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+
+        // App starts
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        verifyNoMoreInteractions(mAppOpsManagerInternalMock);
+        // Ensure not restricted
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode))
+                .isFalse();
+
+        // App stops
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet());
+        TestableLooper.get(this).processAllMessages();
+
+        verifyNoMoreInteractions(mAppOpsManagerInternalMock);
+        // Ensure still not restricted
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode))
+                .isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_runningAppsChanged_notifiesAppOpsManager() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode}, true);
+
+        VirtualDeviceImpl secondDevice = createVirtualDevice(VIRTUAL_DEVICE_ID_2,
+                DEVICE_OWNER_UID_1);
+        secondDevice.setAppOpsRestricted(new int[]{opCode}, true);
+
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        addVirtualDisplay(secondDevice, DISPLAY_ID_2);
+
+        // App starts
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // No change
+        ArraySet<Pair<Integer, String>> runningApps = Sets.newArraySet(
+                new Pair<>(UID_1, PACKAGE_1));
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                runningApps);
+        TestableLooper.get(this).processAllMessages();
+
+        verifyNoMoreInteractions(mAppOpsManagerInternalMock);
+
+        // App jump between devices
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet());
+        secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        // Because UID_1 was already running on a VD, and is still running on a VD,
+        // the set of UIDs running on *any* VD hasn't changed.
+        verifyNoMoreInteractions(mAppOpsManagerInternalMock);
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode))
+                .isTrue();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, secondDevice.getDeviceId(), opCode))
+                .isTrue();
+
+        // Multiple apps change (UID_1 stops, UID_2 starts) on secondDevice
+        secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_2, PACKAGE_2)));
+        TestableLooper.get(this).processAllMessages();
+
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_1));
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_2));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // App stops
+        secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
+                Sets.newArraySet());
+        TestableLooper.get(this).processAllMessages();
+
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_2));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_runningAppsChanged_multipleDevicesMultipleOps_notifiesAppOpsManager() {
+        int opCode1 = AppOpsManager.OP_RECORD_AUDIO;
+        int opCode2 = AppOpsManager.OP_CAMERA;
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode1}, true);
+
+        VirtualDeviceImpl secondDevice = createVirtualDevice(VIRTUAL_DEVICE_ID_2,
+                DEVICE_OWNER_UID_1);
+        secondDevice.setAppOpsRestricted(new int[]{opCode2}, true);
+
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        addVirtualDisplay(secondDevice, DISPLAY_ID_2);
+
+        // App starts on device 1 (restricted for opCode1)
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode1}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // App starts on device 2 (restricted for opCode2)
+        secondDevice.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_2).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        // Should notify for ONLY the newly restricted op, which is opCode2
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode2}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // Both are restricted
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode1))
+                .isTrue();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode2))
+                .isTrue();
+
+        // App stops on device 1
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet());
+        TestableLooper.get(this).processAllMessages();
+
+        // Should notify that opCode1 is no longer restricted
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode1}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // opCode2 is still restricted
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode1))
+                .isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode2))
+                .isTrue();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_runningAppsChanged_oneRestrictedOneNot_doesNotAffectUnrestricted() {
+        int opCode1 = AppOpsManager.OP_RECORD_AUDIO;
+        int opCode2 = AppOpsManager.OP_CAMERA;
+
+        // Restrict only opCode1
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode1}, true);
+
+        // Initially neither are restricted globally because app isn't running on the VD
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode1)).isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, DEVICE_ID_DEFAULT, opCode2)).isFalse();
+
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+
+        // App starts on device 1
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+
+        // Should notify for ONLY opCode1
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode1}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // Check restrictions
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode1))
+                .isTrue();  // Restricted
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode2))
+                .isFalse(); // Not restricted
+
+        // App stops on device 1
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet());
+        TestableLooper.get(this).processAllMessages();
+
+        // Should notify that opCode1 is no longer restricted
+        verify(mAppOpsManagerInternalMock).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode1}), eq(UID_1));
+        clearInvocations(mAppOpsManagerInternalMock);
+
+        // Ensure both are unrestricted again
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode1))
+                .isFalse();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, mDeviceImpl.getDeviceId(), opCode2))
+                .isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_displayRemoved_notifiesAppOpsManager() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+        int deviceId = mDeviceImpl.getDeviceId();
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode}, true);
+
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isTrue();
+
+        // Remove the display
+        mDeviceImpl.onVirtualDisplayRemoved(DISPLAY_ID_1);
+        TestableLooper.get(this).processAllMessages();
+
+        // Verify AppOpsManager was notified and op is no longer restricted
+        verify(mAppOpsManagerInternalMock, times(2)).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_1));
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_VDM_APP_OPS)
+    public void appOps_deviceClosed_notifiesAppOpsManager() {
+        int opCode = AppOpsManager.OP_RECORD_AUDIO;
+        int deviceId = mDeviceImpl.getDeviceId();
+
+        mDeviceImpl.setAppOpsRestricted(new int[]{opCode}, true);
+
+        addVirtualDisplay(mDeviceImpl, DISPLAY_ID_1);
+        mDeviceImpl.getDisplayWindowPolicyControllerForTest(DISPLAY_ID_1).onRunningAppsChanged(
+                Sets.newArraySet(new Pair<>(UID_1, PACKAGE_1)));
+        TestableLooper.get(this).processAllMessages();
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isTrue();
+
+        // Close the device
+        mDeviceImpl.close();
+        TestableLooper.get(this).processAllMessages();
+
+        // Verify AppOpsManager was notified and op is no longer restricted
+        verify(mAppOpsManagerInternalMock, times(2)).notifyAppOpsChangedForUid(
+                aryEq(new int[]{opCode}), eq(UID_1));
+        assertThat(mLocalService.isAppOpRestricted(UID_1, deviceId, opCode)).isFalse();
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void createVirtualDevice_mirrorCapable_defaultAppOps_temporarilyAllowsOverlays()
+            throws Exception {
+        when(mContext.getPackageManager()).thenReturn(mPackageManagerMock);
+        when(mContext.getSystemService(AppOpsManager.class)).thenReturn(mAppOpsManagerMock);
+        when(mContext.checkCallingOrSelfPermission(Manifest.permission.ADD_MIRROR_DISPLAY))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        PackageInfo packageInfo = new PackageInfo();
+        packageInfo.requestedPermissions = new String[] { Manifest.permission.SYSTEM_ALERT_WINDOW };
+        when(mPackageManagerMock.getPackageInfoAsUser(
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE), anyInt(), anyInt()))
+                .thenReturn(packageInfo);
+        when(mAppOpsManagerMock.unsafeCheckOpRawNoThrow(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE)))
+                .thenReturn(AppOpsManager.MODE_DEFAULT, AppOpsManager.MODE_ALLOWED);
+        when(mAppOpsManagerMock.unsafeCheckOpRawNoThrow(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY), anyInt(),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE)))
+                .thenReturn(AppOpsManager.MODE_DEFAULT, AppOpsManager.MODE_ALLOWED);
+
+        VirtualDeviceImpl deviceImpl = createVirtualDevice(VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1);
+
+        verify(mAppOpsManagerMock).setMode(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW),
+                eq(DEVICE_OWNER_UID_1),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE),
+                eq(AppOpsManager.MODE_ALLOWED));
+        verify(mAppOpsManagerMock).setUidMode(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY),
+                eq(DEVICE_OWNER_UID_1),
+                eq(AppOpsManager.MODE_ALLOWED));
+
+        deviceImpl.close();
+
+        verify(mAppOpsManagerMock).setMode(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW),
+                eq(DEVICE_OWNER_UID_1),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE),
+                eq(AppOpsManager.MODE_DEFAULT));
+        verify(mAppOpsManagerMock).setUidMode(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY),
+                eq(DEVICE_OWNER_UID_1),
+                eq(AppOpsManager.MODE_DEFAULT));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void createVirtualDevice_notMirrorCapable_doesNotChangeAppOps() throws Exception {
+        when(mContext.getPackageManager()).thenReturn(mPackageManagerMock);
+        when(mContext.getSystemService(AppOpsManager.class)).thenReturn(mAppOpsManagerMock);
+        when(mContext.checkCallingOrSelfPermission(Manifest.permission.ADD_MIRROR_DISPLAY))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+
+        VirtualDeviceImpl deviceImpl = createComputerControlVirtualDevice();
+
+        verify(mAppOpsManagerMock, never()).setMode(anyInt(), anyInt(), anyString(), anyInt());
+        verify(mAppOpsManagerMock, never()).setUidMode(anyInt(), anyInt(), anyInt());
+
+        deviceImpl.close();
+
+        verify(mAppOpsManagerMock, never()).setMode(anyInt(), anyInt(), anyString(), anyInt());
+        verify(mAppOpsManagerMock, never()).setUidMode(anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void createVirtualDevice_userDeniedAppOp_doesNotOverrideDeniedState() throws Exception {
+        when(mContext.getPackageManager()).thenReturn(mPackageManagerMock);
+        when(mContext.getSystemService(AppOpsManager.class)).thenReturn(mAppOpsManagerMock);
+        when(mContext.checkCallingOrSelfPermission(Manifest.permission.ADD_MIRROR_DISPLAY))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        PackageInfo packageInfo = new PackageInfo();
+        packageInfo.requestedPermissions = new String[] { Manifest.permission.SYSTEM_ALERT_WINDOW };
+        when(mPackageManagerMock.getPackageInfoAsUser(
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE), anyInt(), anyInt()))
+                .thenReturn(packageInfo);
+        when(mAppOpsManagerMock.unsafeCheckOpRawNoThrow(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE)))
+                .thenReturn(AppOpsManager.MODE_IGNORED);
+        when(mAppOpsManagerMock.unsafeCheckOpRawNoThrow(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY), anyInt(),
+                eq(VIRTUAL_DEVICE_OWNER_PACKAGE)))
+                .thenReturn(AppOpsManager.MODE_ERRORED);
+
+        VirtualDeviceImpl deviceImpl = createVirtualDevice(VIRTUAL_DEVICE_ID_2, DEVICE_OWNER_UID_1);
+
+        verify(mAppOpsManagerMock, never()).setMode(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString(), anyInt());
+        verify(mAppOpsManagerMock, never()).setUidMode(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY), anyInt(), anyInt());
+
+        deviceImpl.close();
+
+        verify(mAppOpsManagerMock, never()).setMode(
+                eq(AppOpsManager.OP_SYSTEM_ALERT_WINDOW), anyInt(), anyString(), anyInt());
+        verify(mAppOpsManagerMock, never()).setUidMode(
+                eq(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY), anyInt(), anyInt());
     }
 }

@@ -16,20 +16,23 @@
 
 package android.content.pm.pkg;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.pm.PackageManager;
 import android.content.pm.overlay.OverlayPaths;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * @hide
  * @deprecated Unused by framework.
  */
+@Hide
 @Deprecated
+@RavenwoodKeepWholeClass
 class FrameworkPackageUserStateDefault implements FrameworkPackageUserState {
 
     @Override

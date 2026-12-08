@@ -20,6 +20,7 @@ import static android.permission.flags.Flags.FLAG_SHOULD_REGISTER_ATTRIBUTION_SO
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -57,7 +58,7 @@ public final class ContextParams {
     private final @NonNull Set<String> mRenouncedPermissions;
     private final boolean mShouldRegisterAttributionSource;
 
-    /** @hide */
+    @Hide
     public static final ContextParams EMPTY = new ContextParams.Builder().build();
 
     private ContextParams(@Nullable String attributionTag,
@@ -81,7 +82,6 @@ public final class ContextParams {
 
     /**
      * @return The set of permissions to treat as renounced.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.RENOUNCE_PERMISSIONS)
@@ -89,7 +89,7 @@ public final class ContextParams {
         return mRenouncedPermissions;
     }
 
-    /** @hide */
+    @Hide
     public boolean isRenouncedPermission(@NonNull String permission) {
         return mRenouncedPermissions.contains(permission);
     }
@@ -204,7 +204,7 @@ public final class ContextParams {
          * which have no intention of interacting with data or services that are
          * protected by the renounced permissions.
          * <p>
-         * Note that only {@link PermissionInfo#PROTECTION_DANGEROUS}
+         * Note that only {@link android.content.pm.PermissionInfo#PROTECTION_DANGEROUS}
          * permissions are supported by this mechanism. Additionally, this
          * mechanism only applies to calls made through services obtained via
          * {@link Context#getSystemService}; it has no effect on static or raw
@@ -213,7 +213,6 @@ public final class ContextParams {
          * @param renouncedPermissions The set of permissions to treat as
          *            renounced, which is as if not granted.
          * @return This builder.
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.RENOUNCE_PERMISSIONS)

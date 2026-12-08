@@ -17,6 +17,7 @@
 package android.hardware.camera2;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -27,6 +28,7 @@ import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.utils.HashCodeHelpers;
 import android.hardware.camera2.utils.SurfaceUtils;
 import android.hardware.camera2.utils.TypeReference;
+import android.os.BadParcelableException;
 import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -111,9 +113,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
         /**
          * Visible for testing and vendor extensions only.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public Key(String name, Class<T> type, long vendorId) {
             mKey = new CameraMetadataNative.Key<T>(name, type, vendorId);
@@ -132,9 +133,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
         /**
          * Visible for testing and vendor extensions only.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public Key(String name, TypeReference<T> typeReference) {
             mKey = new CameraMetadataNative.Key<T>(name, typeReference);
@@ -160,9 +160,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
         /**
          * Return vendor tag id.
-         *
-         * @hide
          */
+        @Hide
         public long getVendorId() {
             return mKey.getVendorId();
         }
@@ -202,9 +201,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
          * Visible for CameraMetadataNative implementation only; do not use.
          *
          * TODO: Make this private or remove it altogether.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public CameraMetadataNative.Key<T> getNativeKey() {
             return mKey;
@@ -246,26 +244,20 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
     // Enumeration values for types of CaptureRequest
     //
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int REQUEST_TYPE_REGULAR = 0;
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int REQUEST_TYPE_REPROCESS = 1;
 
-    /**
-     * @hide
-     */
+    @Hide
     public static final int REQUEST_TYPE_ZSL_STILL = 2;
 
     /**
      * Note: To add another request type, the FrameNumberTracker in CameraDeviceImpl must be
      * adjusted accordingly.
-     * @hide
      */
+    @Hide
     public static final int REQUEST_TYPE_COUNT = 3;
 
 
@@ -273,12 +265,13 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
     private static final String SET_TAG_STRING_PREFIX =
             "android.hardware.camera2.CaptureRequest.setTag.";
+
     /**
      * Get the type of the capture request
      *
      * Return one of REGULAR, ZSL_STILL, or REPROCESS.
-     * @hide
      */
+    @Hide
     public int getRequestType() {
         if (mRequestType == -1) {
             if (mIsReprocess) {
@@ -301,18 +294,16 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
     /**
      * Get the stream ids corresponding to the target surfaces.
-     *
-     * @hide
      */
+    @Hide
     public int[] getStreamIds() {
         return mStreamIdxArray;
     };
 
     /**
      * Get the surface ids corresponding to the target surfaces.
-     *
-     * @hide
      */
+    @Hide
     public int[] getSurfaceIds() {
         return mSurfaceIdxArray;
     };
@@ -435,8 +426,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
     /**
      * {@inheritDoc}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("unchecked")
     @Override
     protected <T> T getProtected(Key<?> key) {
@@ -445,8 +436,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
     /**
      * {@inheritDoc}
-     * @hide
      */
+    @Hide
     @SuppressWarnings("unchecked")
     @Override
     protected Class<Key<?>> getKeyClass() {
@@ -512,17 +503,16 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @return {@code true} if this request is part of a constrained high speed request list,
      * {@code false} otherwise.
-     *
-     * @hide
      */
+    @Hide
     public boolean isPartOfCRequestList() {
         return mIsPartOfCHSRequestList;
     }
 
     /**
      * Returns a copy of the underlying {@link CameraMetadataNative}.
-     * @hide
      */
+    @Hide
     public CameraMetadataNative getNativeCopy() {
         return new CameraMetadataNative(mLogicalCameraSettings);
     }
@@ -533,8 +523,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * @return the reprocessable session ID this reprocess capture request is associated with
      *
      * @throws IllegalStateException if this capture request is not a reprocess capture request.
-     * @hide
      */
+    @Hide
     public int getReprocessableSessionId() {
         if (mIsReprocess == false ||
                 mReprocessableSessionId == CameraCaptureSession.SESSION_ID_NONE) {
@@ -599,8 +589,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * needed to receive CaptureRequests with aidl.
      *
      * @param in The parcel from which the object should be read
-     * @hide
      */
+    @Hide
     private void readFromParcel(Parcel in) {
         int physicalCameraCount = in.readInt();
         if (physicalCameraCount <= 0) {
@@ -618,6 +608,10 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
             String physicalId = in.readString();
             CameraMetadataNative physicalCameraSettings = new CameraMetadataNative();
             physicalCameraSettings.readFromParcel(in);
+            if (mPhysicalCameraSettings.containsKey(physicalId)) {
+                throw new BadParcelableException("Physical camera id " + physicalId
+                        + " has already been read");
+            }
             mPhysicalCameraSettings.put(physicalId, physicalCameraSettings);
         }
 
@@ -704,16 +698,12 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean containsTarget(Surface surface) {
         return mSurfaceSet.contains(surface);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage
     public Collection<Surface> getTargets() {
         return Collections.unmodifiableCollection(mSurfaceSet);
@@ -721,15 +711,13 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
 
     /**
      * Retrieves the logical camera id.
-     * @hide
      */
+    @Hide
     public String getLogicalCameraId() {
         return mLogicalCameraId;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void convertSurfaceToStreamId(
             final SparseArray<OutputConfiguration> configuredOutputs) {
         synchronized (mSurfacesLock) {
@@ -796,9 +784,7 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void recoverStreamIdToSurface() {
         synchronized (mSurfacesLock) {
             if (!mSurfaceConverted) {
@@ -863,8 +849,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
          *
          * @throws IllegalArgumentException If creating a reprocess capture request with an invalid
          *                                  reprocessableSessionId.
-         * @hide
          */
+        @Hide
         public Builder(CameraMetadataNative template, boolean reprocess,
                 int reprocessableSessionId, String logicalCameraId,
                 Set<String> physicalCameraIdSet) {
@@ -1015,9 +1001,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
          * A constrained high speed request list contains some constrained high speed capture
          * requests with certain interleaved pattern that is suitable for high speed preview/video
          * streaming.</p>
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage
         public void setPartOfCHSRequestList(boolean partOfCHSList) {
             mRequest.mIsPartOfCHSRequestList = partOfCHSList;
@@ -1040,9 +1025,7 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
             return new CaptureRequest(mRequest);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public boolean isEmpty() {
             return mRequest.mLogicalCameraSettings.isEmpty();
         }
@@ -1101,6 +1084,7 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *   <li>{@link #COLOR_CORRECTION_MODE_TRANSFORM_MATRIX TRANSFORM_MATRIX}</li>
      *   <li>{@link #COLOR_CORRECTION_MODE_FAST FAST}</li>
      *   <li>{@link #COLOR_CORRECTION_MODE_HIGH_QUALITY HIGH_QUALITY}</li>
+     *   <li>{@link #COLOR_CORRECTION_MODE_CCT CCT}</li>
      * </ul>
      *
      * <p><b>Available values for this device:</b><br>
@@ -1121,6 +1105,7 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * @see #COLOR_CORRECTION_MODE_TRANSFORM_MATRIX
      * @see #COLOR_CORRECTION_MODE_FAST
      * @see #COLOR_CORRECTION_MODE_HIGH_QUALITY
+     * @see #COLOR_CORRECTION_MODE_CCT
      */
     @PublicKey
     @NonNull
@@ -1238,7 +1223,6 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_COLOR_TEMPERATURE)
     public static final Key<Integer> COLOR_CORRECTION_COLOR_TEMPERATURE =
             new Key<Integer>("android.colorCorrection.colorTemperature", int.class);
 
@@ -1267,7 +1251,6 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_COLOR_TEMPERATURE)
     public static final Key<Integer> COLOR_CORRECTION_COLOR_TINT =
             new Key<Integer>("android.colorCorrection.colorTint", int.class);
 
@@ -1518,8 +1501,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p>The weights are relative to weights of other exposure metering regions, so if only one
      * region is used, all non-zero weights will have the same effect. A region with 0
      * weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default
+     * auto-exposure metering behavior.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -1767,8 +1750,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p>The weights are relative to weights of other metering regions, so if only one region
      * is used, all non-zero weights will have the same effect. A region with 0 weight is
      * ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device. The capture result will either be a zero weight region as well, or
+     * <p>If all regions have 0 weight, the camera device returns to the default focus metering
+     * behavior. The capture result will either be a zero weight region as well, or
      * the region selected by the camera device as the focus area of interest.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
@@ -1993,8 +1976,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p>The weights are relative to weights of other white balance metering regions, so if
      * only one region is used, all non-zero weights will have the same effect. A region with
      * 0 weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default white balance
+     * metering behavior.</p>
      * <p>If the metering region is outside the used {@link CaptureRequest#SCALER_CROP_REGION android.scaler.cropRegion} returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -2541,8 +2524,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CaptureRequest#CONTROL_AF_REGIONS
      * @see CaptureRequest#SENSOR_PIXEL_MODE
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> CONTROL_AF_REGIONS_SET =
             new Key<Boolean>("android.control.afRegionsSet", boolean.class);
 
@@ -2556,8 +2539,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CaptureRequest#CONTROL_AE_REGIONS
      * @see CaptureRequest#SENSOR_PIXEL_MODE
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> CONTROL_AE_REGIONS_SET =
             new Key<Boolean>("android.control.aeRegionsSet", boolean.class);
 
@@ -2571,8 +2554,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CaptureRequest#CONTROL_AWB_REGIONS
      * @see CaptureRequest#SENSOR_PIXEL_MODE
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> CONTROL_AWB_REGIONS_SET =
             new Key<Boolean>("android.control.awbRegionsSet", boolean.class);
 
@@ -2725,7 +2708,6 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_ZOOM_METHOD)
     public static final Key<Integer> CONTROL_ZOOM_METHOD =
             new Key<Integer>("android.control.zoomMethod", int.class);
 
@@ -2765,7 +2747,6 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      */
     @PublicKey
     @NonNull
-    @FlaggedApi(Flags.FLAG_AE_PRIORITY)
     public static final Key<Integer> CONTROL_AE_PRIORITY_MODE =
             new Key<Integer>("android.control.aePriorityMode", int.class);
 
@@ -2953,8 +2934,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p><b>Range of valid values:</b><br>
      * (-180 - 180], [-90,90], [-inf, inf]</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<double[]> JPEG_GPS_COORDINATES =
             new Key<double[]>("android.jpeg.gpsCoordinates", double[].class);
 
@@ -2963,8 +2944,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * include in EXIF.</p>
      * <p>This tag is also used for HEIC image capture.</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<String> JPEG_GPS_PROCESSING_METHOD =
             new Key<String>("android.jpeg.gpsProcessingMethod", String.class);
 
@@ -2974,8 +2955,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p>This tag is also used for HEIC image capture.</p>
      * <p><b>Units</b>: UTC in seconds since January 1, 1970</p>
      * <p>This key is available on all devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Long> JPEG_GPS_TIMESTAMP =
             new Key<Long>("android.jpeg.gpsTimestamp", long.class);
 
@@ -3350,8 +3331,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p><b>Range of valid values:</b><br>
      * Any int</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Integer> REQUEST_ID =
             new Key<Integer>("android.request.id", int.class);
 
@@ -3587,8 +3568,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CaptureRequest#SCALER_CROP_REGION
      * @see CaptureRequest#SENSOR_PIXEL_MODE
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> SCALER_CROP_REGION_SET =
             new Key<Boolean>("android.scaler.cropRegionSet", boolean.class);
 
@@ -4047,8 +4028,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_BLUE =
             new Key<float[]>("android.tonemap.curveBlue", float[].class);
 
@@ -4064,8 +4045,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      *
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_GREEN =
             new Key<float[]>("android.tonemap.curveGreen", float[].class);
 
@@ -4126,8 +4107,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * @see CameraCharacteristics#INFO_SUPPORTED_HARDWARE_LEVEL
      * @see CameraCharacteristics#TONEMAP_MAX_CURVE_POINTS
      * @see CaptureRequest#TONEMAP_MODE
-     * @hide
      */
+    @Hide
     public static final Key<float[]> TONEMAP_CURVE_RED =
             new Key<float[]>("android.tonemap.curveRed", float[].class);
 
@@ -4308,8 +4289,8 @@ public final class CaptureRequest extends CameraMetadata<CaptureRequest.Key<?>>
      * <p>The LED <em>may</em> be off if a trusted application is using the data that
      * doesn't violate the above rules.</p>
      * <p><b>Optional</b> - The value for this key may be {@code null} on some devices.</p>
-     * @hide
      */
+    @Hide
     public static final Key<Boolean> LED_TRANSMIT =
             new Key<Boolean>("android.led.transmit", boolean.class);
 

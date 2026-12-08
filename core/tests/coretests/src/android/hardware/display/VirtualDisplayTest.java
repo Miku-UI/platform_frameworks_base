@@ -18,7 +18,17 @@ package android.hardware.display;
 
 import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
 
+import static com.android.server.display.feature.flags.Flags.showLockScreenOnPrivateMirrorDisplays;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
 import android.annotation.ColorInt;
+import android.app.Activity;
 import android.app.Dialog;
 import android.app.Presentation;
 import android.content.Context;
@@ -32,7 +42,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.test.AndroidTestCase;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -46,9 +55,20 @@ import android.widget.ImageView;
 
 import androidx.test.filters.LargeTest;
 
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.rule.ActivityTestRule;
+
 import java.nio.ByteBuffer;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
 
 /**
  * Tests that applications can create virtual displays and present content on them.
@@ -56,8 +76,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * Contains additional tests that cannot be included in CTS because they require
  * system permissions.  See also the CTS version of VirtualDisplayTest.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @LargeTest
-public class VirtualDisplayTest extends AndroidTestCase {
+@RunWith(AndroidJUnit4.class)
+public class VirtualDisplayTest {
     private static final String TAG = "VirtualDisplayTest";
 
     private static final String NAME = TAG;
@@ -74,35 +96,35 @@ public class VirtualDisplayTest extends AndroidTestCase {
     private static final int BLUEISH = 0xff1122ee;
     private static final int GREENISH = 0xff33dd44;
 
+    @Rule
+    public ActivityTestRule<Activity> mActivityRule = new ActivityTestRule<>(Activity.class);
+
+    private Context mContext;
     private DisplayManager mDisplayManager;
-    private Handler mHandler;
     private final Lock mImageReaderLock = new ReentrantLock(true /*fair*/);
     private ImageReader mImageReader;
     private Surface mSurface;
     private ImageListener mImageListener;
 
-    @Override
-    protected void setUp() throws Exception {
-        super.setUp();
-
-        mDisplayManager = (DisplayManager)mContext.getSystemService(Context.DISPLAY_SERVICE);
-        mHandler = new Handler(Looper.getMainLooper());
+    @Before
+    public void setUp() throws Exception {
+        mContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
         mImageListener = new ImageListener();
+        mDisplayManager = mContext.getSystemService(DisplayManager.class);
 
         mImageReaderLock.lock();
         try {
             mImageReader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2);
-            mImageReader.setOnImageAvailableListener(mImageListener, mHandler);
+            mImageReader.setOnImageAvailableListener(
+                    mImageListener, mContext.getMainThreadHandler());
             mSurface = mImageReader.getSurface();
         } finally {
             mImageReaderLock.unlock();
         }
     }
 
-    @Override
-    protected void tearDown() throws Exception {
-        super.tearDown();
-
+    @After
+    public void tearDown() throws Exception {
         mImageReaderLock.lock();
         try {
             mImageReader.close();
@@ -117,6 +139,7 @@ public class VirtualDisplayTest extends AndroidTestCase {
      * Ensures that an application can create a private virtual display and show
      * its own windows on it.
      */
+    @Test
     public void testPrivateVirtualDisplay() {
         VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME,
                 WIDTH, HEIGHT, DENSITY, mSurface, 0);
@@ -138,6 +161,7 @@ public class VirtualDisplayTest extends AndroidTestCase {
      * Ensures that an application can create a private presentation virtual display and show
      * its own windows on it.
      */
+    @Test
     public void testPrivatePresentationVirtualDisplay() {
         VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME,
                 WIDTH, HEIGHT, DENSITY, mSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION);
@@ -163,6 +187,7 @@ public class VirtualDisplayTest extends AndroidTestCase {
      * type to create the window.  Another choice might be SYSTEM_ALERT_WINDOW but
      * that requires a permission.
      */
+    @Test
     public void testPublicPresentationVirtualDisplay() {
         VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME,
                 WIDTH, HEIGHT, DENSITY, mSurface,
@@ -172,7 +197,9 @@ public class VirtualDisplayTest extends AndroidTestCase {
 
         Display display = virtualDisplay.getDisplay();
         try {
-            assertDisplayRegistered(display, Display.FLAG_PRESENTATION);
+            int autoMirrorFlag =
+                    showLockScreenOnPrivateMirrorDisplays() ? Display.FLAG_AUTO_MIRROR : 0;
+            assertDisplayRegistered(display, Display.FLAG_PRESENTATION | autoMirrorFlag);
 
             // Mirroring case.
             // Show a window on the default display.  It should be mirrored to the
@@ -209,6 +236,7 @@ public class VirtualDisplayTest extends AndroidTestCase {
      * type to create the window.  Another choice might be SYSTEM_ALERT_WINDOW but
      * that requires a permission.
      */
+    @Test
     public void testSecurePublicPresentationVirtualDisplay() {
         VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME,
                 WIDTH, HEIGHT, DENSITY, mSurface,
@@ -219,7 +247,10 @@ public class VirtualDisplayTest extends AndroidTestCase {
 
         Display display = virtualDisplay.getDisplay();
         try {
-            assertDisplayRegistered(display, Display.FLAG_PRESENTATION | Display.FLAG_SECURE);
+            int autoMirrorFlag =
+                    showLockScreenOnPrivateMirrorDisplays() ? Display.FLAG_AUTO_MIRROR : 0;
+            assertDisplayRegistered(display, Display.FLAG_PRESENTATION | Display.FLAG_SECURE
+                    | autoMirrorFlag);
 
             // Mirroring case with secure window (and display is secure).
             // Show a window on the default display.  It should be mirrored to the
@@ -242,6 +273,7 @@ public class VirtualDisplayTest extends AndroidTestCase {
      * Ensures that an application can create a trusted virtual display with the permission
      * {@code ADD_TRUSTED_DISPLAY}.
      */
+    @Test
     public void testTrustedVirtualDisplay() {
         VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME,
                 WIDTH, HEIGHT, DENSITY, mSurface,
@@ -251,6 +283,72 @@ public class VirtualDisplayTest extends AndroidTestCase {
         Display display = virtualDisplay.getDisplay();
         try {
             assertDisplayRegistered(display, Display.FLAG_PRIVATE | Display.FLAG_TRUSTED);
+        } finally {
+            virtualDisplay.release();
+        }
+        assertDisplayUnregistered(display);
+    }
+
+    @Test
+    public void testPublicOwnContentVirtualDisplay() {
+        VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME, WIDTH, HEIGHT,
+                DENSITY, mSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                        | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        assertNotNull("virtual display must not be null", virtualDisplay);
+
+        Display display = virtualDisplay.getDisplay();
+        try {
+            assertDisplayRegistered(display, /* flags= */ 0);
+        } finally {
+            virtualDisplay.release();
+        }
+        assertDisplayUnregistered(display);
+    }
+
+    @Test
+    public void testPublicAutoMirrorVirtualDisplay() {
+        VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME, WIDTH, HEIGHT,
+                DENSITY, mSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                        | DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR);
+        assertNotNull("virtual display must not be null", virtualDisplay);
+
+        Display display = virtualDisplay.getDisplay();
+        try {
+            int autoMirrorFlag =
+                    showLockScreenOnPrivateMirrorDisplays() ? Display.FLAG_AUTO_MIRROR : 0;
+            assertDisplayRegistered(display, autoMirrorFlag);
+        } finally {
+            virtualDisplay.release();
+        }
+        assertDisplayUnregistered(display);
+    }
+
+    @Test
+    public void testPrivateOwnContentVirtualDisplay() {
+        VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME, WIDTH, HEIGHT,
+                DENSITY, mSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        assertNotNull("virtual display must not be null", virtualDisplay);
+
+        Display display = virtualDisplay.getDisplay();
+        try {
+            assertDisplayRegistered(display, Display.FLAG_PRIVATE);
+        } finally {
+            virtualDisplay.release();
+        }
+        assertDisplayUnregistered(display);
+    }
+
+    @Test
+    public void testPrivateAutoMirrorVirtualDisplay() {
+        VirtualDisplay virtualDisplay = mDisplayManager.createVirtualDisplay(NAME, WIDTH, HEIGHT,
+                DENSITY, mSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR);
+        assertNotNull("virtual display must not be null", virtualDisplay);
+
+        Display display = virtualDisplay.getDisplay();
+        try {
+            int autoMirrorFlag =
+                    showLockScreenOnPrivateMirrorDisplays() ? Display.FLAG_AUTO_MIRROR : 0;
+            assertDisplayRegistered(display, Display.FLAG_PRIVATE | autoMirrorFlag);
         } finally {
             virtualDisplay.release();
         }
@@ -310,13 +408,13 @@ public class VirtualDisplayTest extends AndroidTestCase {
         final Dialog[] dialogs = new Dialog[1];
         try {
             // Show the presentation.
-            runOnUiThread(() -> {
+            runOnUiThread(message + " show dialog", () -> {
                 if (display.getDisplayId() == Display.DEFAULT_DISPLAY) {
-                    final Context windowContext = getContext().createWindowContext(display,
+                    final Context windowContext = mContext.createWindowContext(display,
                             TYPE_APPLICATION_OVERLAY, null /* options */);
                     dialogs[0] = new TestDialog(windowContext, color, windowFlags);
                 } else {
-                    dialogs[0] = new TestPresentation(getContext(), display, color, windowFlags);
+                    dialogs[0] = new TestPresentation(mContext, display, color, windowFlags);
                 }
                 dialogs[0].show();
             });
@@ -326,29 +424,32 @@ public class VirtualDisplayTest extends AndroidTestCase {
                     mImageListener.waitForColor(color, TIMEOUT));
         } finally {
             if (dialogs[0] != null) {
-                runOnUiThread(() -> dialogs[0].dismiss());
+                runOnUiThread(message + " dismiss dialog", () -> dialogs[0].dismiss());
             }
         }
     }
 
-    private void runOnUiThread(Runnable runnable) {
+    private void runOnUiThread(String message, Runnable runnable) {
+        final CountDownLatch latch = new CountDownLatch(1);
         final Throwable[] thrown = new Throwable[1];
-        assertTrue("Timed out", mHandler.runWithScissors(() -> {
+        mActivityRule.getActivity().runOnUiThread(() -> {
             try {
                 runnable.run();
             } catch (Throwable t) {
-                t.printStackTrace();
                 thrown[0] = t;
+            } finally {
+                latch.countDown();
             }
-        }, TIMEOUT));
+        });
+        try {
+            assertTrue(message + ": timeout waiting for UI thread",
+                    latch.await(TIMEOUT, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail(message + ": interrupted while waiting for UI thread");
+        }
         if (thrown[0] != null) {
-            if (thrown[0] instanceof RuntimeException) {
-                throw (RuntimeException) thrown[0];
-            }
-            if (thrown[0] instanceof Error) {
-                throw (Error) thrown[0];
-            }
-            throw new RuntimeException(thrown[0]);
+            throw new RuntimeException(message + ": error while running on UI thread", thrown[0]);
         }
     }
 

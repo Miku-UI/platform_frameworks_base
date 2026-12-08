@@ -33,6 +33,7 @@ import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito.anyBoolean
 import com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession
 import com.android.window.flags.Flags
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility
 import junit.framework.Assert.assertFalse
 import junit.framework.Assert.assertTrue
 import org.junit.Before
@@ -127,6 +128,29 @@ class DesktopModeWindowDecorViewModelAppHandleOnlyTest :
         whenever(decor.handleMenuController).thenReturn(handleMenuController)
         val openHandleMenuCallbackCaptor = argumentCaptor<(Int) -> Unit>()
         // Set task as gmail
+        val gmailPackageName = "com.google.android.gm"
+        val baseComponent = ComponentName(gmailPackageName, /* class */ "")
+        task.baseActivity = baseComponent
+
+        onTaskOpening(task)
+        verify(mockAppHandleEducationController, times(1))
+            .setAppHandleEducationTooltipCallbacks(openHandleMenuCallbackCaptor.capture(), any())
+        openHandleMenuCallbackCaptor.lastValue.invoke(task.taskId)
+        bgExecutor.flushAll()
+        testShellExecutor.flushAll()
+
+        verify(handleMenuController, times(1)).createHandleMenu(anyBoolean())
+    }
+
+    @Test
+    @EnableFlags(com.android.wm.shell.Flags.FLAG_ENABLE_APP_HANDLE_EDU_POPUP)
+    @DisableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_APP_HANDLE_EDUCATION)
+    fun testDecor_appHandleEduPopupEnabled_setsAppHandleEducationTooltipClickCallbacks() {
+        val task = createTask()
+        val decor = setUpMockDecorationForTask(task)
+        val handleMenuController = mock<HandleMenuController>()
+        whenever(decor.handleMenuController).thenReturn(handleMenuController)
+        val openHandleMenuCallbackCaptor = argumentCaptor<(Int) -> Unit>()
         val gmailPackageName = "com.google.android.gm"
         val baseComponent = ComponentName(gmailPackageName, /* class */ "")
         task.baseActivity = baseComponent

@@ -136,7 +136,37 @@ TEST(AnnotationProcessorTest, EmitsHideAnnotationAndRemovesFromComment) {
   EXPECT_THAT(annotations, HasSubstr("This is an internal API"));
 }
 
-TEST(AnnotationProcessorTest, EmitsSystemApiAndHideAnnotationAndRemovesFromComment) {
+TEST(AnnotationProcessorTest, EmitsDocOnlyAnnotationAndRemovesFromComment) {
+  AnnotationProcessor processor;
+  processor.AppendComment("@doconly This is a doconly API");
+
+  std::string annotations;
+  StringOutputStream out(&annotations);
+  Printer printer(&out);
+  processor.Print(&printer);
+  out.Flush();
+
+  EXPECT_THAT(annotations, HasSubstr("@android.annotation.DocOnly"));
+  EXPECT_THAT(annotations, Not(HasSubstr("@doconly")));
+  EXPECT_THAT(annotations, HasSubstr("This is a doconly API"));
+}
+
+TEST(AnnotationProcessorTest, EmitsRemovedAnnotationAndRemovesFromComment) {
+  AnnotationProcessor processor;
+  processor.AppendComment("@removed This is a removed API");
+
+  std::string annotations;
+  StringOutputStream out(&annotations);
+  Printer printer(&out);
+  processor.Print(&printer);
+  out.Flush();
+
+  EXPECT_THAT(annotations, HasSubstr("@android.annotation.RemovedFromApi"));
+  EXPECT_THAT(annotations, Not(HasSubstr("@removed")));
+  EXPECT_THAT(annotations, HasSubstr("This is a removed API"));
+}
+
+TEST(AnnotationProcessorTest, EmitsSystemApiRemovesFromComment) {
   AnnotationProcessor processor;
   processor.AppendComment("@SystemApi @hide This is a system API");
 
@@ -148,9 +178,26 @@ TEST(AnnotationProcessorTest, EmitsSystemApiAndHideAnnotationAndRemovesFromComme
 
   EXPECT_THAT(annotations, HasSubstr("@android.annotation.SystemApi"));
   EXPECT_THAT(annotations, Not(HasSubstr("@SystemApi")));
-  EXPECT_THAT(annotations, HasSubstr("@android.annotation.Hide"));
+  EXPECT_THAT(annotations, Not(HasSubstr("@android.annotation.Hide")));
   EXPECT_THAT(annotations, Not(HasSubstr("@hide")));
   EXPECT_THAT(annotations, HasSubstr("This is a system API"));
+}
+
+TEST(AnnotationProcessorTest, EmitsTestApiRemovesFromComment) {
+  AnnotationProcessor processor;
+  processor.AppendComment("@TestApi @hide This is a test API");
+
+  std::string annotations;
+  StringOutputStream out(&annotations);
+  Printer printer(&out);
+  processor.Print(&printer);
+  out.Flush();
+
+  EXPECT_THAT(annotations, HasSubstr("@android.annotation.TestApi"));
+  EXPECT_THAT(annotations, Not(HasSubstr("@TestApi")));
+  EXPECT_THAT(annotations, Not(HasSubstr("@android.annotation.Hide")));
+  EXPECT_THAT(annotations, Not(HasSubstr("@hide")));
+  EXPECT_THAT(annotations, HasSubstr("This is a test API"));
 }
 
 TEST(AnnotationProcessorTest, NotEmitSystemApiAnnotation) {
@@ -198,6 +245,33 @@ TEST(AnnotationProcessorTest, ExtractsFirstSentence) {
   EXPECT_THAT(AnnotationProcessor::ExtractFirstSentence(
                   "This is the first sentence with a {@link android.R.styleable.Theme}."),
               Eq("This is the first sentence with a {@link android.R.styleable.Theme}."));
+}
+
+TEST(AnnotationProcessorTest, SanitizesJavadocTermination) {
+  AnnotationProcessor processor;
+  processor.AppendComment("Comment with Javadoc terminator */ and injected code");
+  processor.AppendComment("Comment with Unicode bypass *\\u002f and injected code");
+  processor.AppendComment("Comment with Unicode bypass \\u002a/ and injected code");
+  processor.AppendComment("Comment with multi-u Unicode bypass *\\uu002f and injected code");
+  processor.AppendComment("Comment with adjacent Unicode bypass \\u002a\\u002f and injected code");
+  processor.AppendComment(
+      "Comment with backslash before Unicode bypass \\\\u002f and injected code");
+
+  std::string annotations;
+  StringOutputStream out(&annotations);
+  Printer printer(&out);
+  processor.Print(&printer);
+  out.Flush();
+
+  EXPECT_THAT(annotations,
+              Eq("/**\n"
+                 " * Comment with Javadoc terminator *&#47; and injected code\n"
+                 " * Comment with Unicode bypass *&#92;u002f and injected code\n"
+                 " * Comment with Unicode bypass &#92;u002a/ and injected code\n"
+                 " * Comment with multi-u Unicode bypass *&#92;uu002f and injected code\n"
+                 " * Comment with adjacent Unicode bypass &#92;u002a&#92;u002f and injected code\n"
+                 " * Comment with backslash before Unicode bypass \\&#92;u002f and injected code\n"
+                 " */\n"));
 }
 
 }  // namespace aapt

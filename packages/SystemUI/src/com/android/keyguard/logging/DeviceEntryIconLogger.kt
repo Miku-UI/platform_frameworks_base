@@ -17,6 +17,7 @@
 package com.android.keyguard.logging
 
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryForegroundViewModel.ForegroundIconViewModel
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.core.LogLevel.DEBUG
@@ -31,7 +32,7 @@ private const val GENERIC_TAG = "DeviceEntryIconLogger"
 @SysUISingleton
 class DeviceEntryIconLogger
 @Inject
-constructor(@DeviceEntryIconLog private val logBuffer: LogBuffer) {
+constructor(@param:DeviceEntryIconLog private val logBuffer: LogBuffer) {
     fun i(@CompileTimeConstant msg: String) = log(msg, INFO)
 
     fun d(@CompileTimeConstant msg: String) = log(msg, DEBUG)
@@ -45,6 +46,7 @@ constructor(@DeviceEntryIconLog private val logBuffer: LogBuffer) {
         handleTouchesForSecureLockDeviceBiometricAuth: Boolean,
         alternateBouncerVisible: Boolean,
         hideAffordancesRequest: Boolean,
+        isDozingAndScreenOffUdfpsEnabled: Boolean,
     ) {
         logBuffer.log(
             "DeviceEntryUdfpsTouchOverlay",
@@ -55,12 +57,41 @@ constructor(@DeviceEntryIconLog private val logBuffer: LogBuffer) {
                 bool3 = hideAffordancesRequest
                 bool4 = shouldHandleTouches
                 bool5 = handleTouchesForSecureLockDeviceBiometricAuth
+                str1 = isDozingAndScreenOffUdfpsEnabled.toString()
             },
             {
                 "shouldHandleTouches=$bool4 canTouchDeviceEntryViewAlpha=$bool1 " +
                     "alternateBouncerVisible=$bool2 hideAffordancesRequest=$bool3 " +
-                    "handleTouchesForSecureLockDeviceBiometricAuth=$bool5 "
+                    "handleTouchesForSecureLockDeviceBiometricAuth=$bool5 " +
+                    "isDozingAndScreenOffUdfpsEnabled=$str1"
             },
+        )
+    }
+
+    fun logUpdateDeviceEntryIconImageState(viewModel: ForegroundIconViewModel) {
+        logBuffer.log(
+            GENERIC_TAG,
+            DEBUG,
+            { str1 = "$viewModel" },
+            { "Updating device entry icon image state to: $str1" },
+        )
+    }
+
+    fun logDeviceEntryIconIsLongPressEnabled(enabled: Boolean) {
+        logBuffer.log(
+            GENERIC_TAG,
+            DEBUG,
+            { bool1 = enabled },
+            { "Device entry icon isLongPressEnabled=$bool1" },
+        )
+    }
+
+    fun logDeviceEntryIconIsClickable(isClickable: Boolean) {
+        logBuffer.log(
+            GENERIC_TAG,
+            DEBUG,
+            { bool1 = isClickable },
+            { "Device entry icon isClickable=$bool1" },
         )
     }
 }

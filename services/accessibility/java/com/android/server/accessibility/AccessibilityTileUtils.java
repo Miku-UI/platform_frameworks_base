@@ -35,6 +35,7 @@ import android.text.TextUtils;
 import android.util.ArraySet;
 import android.util.Slog;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
@@ -44,6 +45,7 @@ import java.util.Set;
 public class AccessibilityTileUtils {
     private AccessibilityTileUtils() {}
     private static final String TAG = AccessibilityTileUtils.class.getSimpleName();
+    static final int MAX_COMPONENT_NAME_LENGTH = 500;
 
     /**
      * Checks if a given {@link ComponentName} corresponds to a valid and enabled TileService
@@ -59,9 +61,15 @@ public class AccessibilityTileUtils {
         Intent intent = new Intent(TileService.ACTION_QS_TILE);
         intent.setComponent(componentName);
 
+        long flags = 0;
+        if (Flags.tileUtilsValidatesWithBootAwareFlags()) {
+            flags = PackageManager.MATCH_DIRECT_BOOT_AWARE
+                    | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+        }
+
         ResolveInfo resolveInfo = pm.resolveService(intent,
                 intent.resolveTypeIfNeeded(context.getContentResolver()),
-                /* flags= */ 0L,
+                flags,
                 userId,
                 android.os.Process.myUid());
 
@@ -85,6 +93,13 @@ public class AccessibilityTileUtils {
         int enabledSetting = pm.getComponentEnabledSetting(componentName, Process.myUid(), userId);
         if (!resolveEnabledComponent(enabledSetting, serviceInfo.enabled)) {
             Slog.w(TAG, "TileService is not enabled: " + componentName.flattenToShortString());
+            return false;
+        }
+
+        final int length = componentName.flattenToString().getBytes(StandardCharsets.UTF_8).length;
+        if (length > MAX_COMPONENT_NAME_LENGTH) {
+            Slog.w(TAG, "ComponentName exceeds the max length of "
+                    + MAX_COMPONENT_NAME_LENGTH + ": " + length);
             return false;
         }
 

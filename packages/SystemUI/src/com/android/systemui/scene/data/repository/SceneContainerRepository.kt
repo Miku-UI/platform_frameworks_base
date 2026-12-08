@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -70,6 +71,8 @@ constructor(
     private val defaultTransitionStateFlowValue =
         ObservableTransitionState.Idle(config.initialSceneKey)
     private val _transitionStateFlow = MutableStateFlow<Flow<ObservableTransitionState>?>(null)
+    val customTransitionStateFlow: StateFlow<Flow<ObservableTransitionState>?> =
+        _transitionStateFlow.asStateFlow()
     val transitionStateFlow: StateFlow<ObservableTransitionState> =
         _transitionStateFlow
             .flatMapLatest { innerFlowOrNull ->
@@ -91,7 +94,7 @@ constructor(
      * The [TransitionState.Idle] scene that's currently being composed by the UI or `null`, if none
      * is being composed or if not currently `Idle`.
      */
-    var composedIdleScene: SceneKey? by mutableStateOf<SceneKey?>(null)
+    var composedIdleScene: SceneKey? by mutableStateOf(null)
 
     /**
      * Whether the device is provisioned (setup wizard finished). Note: this is _not_ the

@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"የተገናኘ መስመር መታወቂያ"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"የተገናኘ መስመር መታወቂያ ገደብ"</string>
     <string name="CfMmi" msgid="8390012691099787178">"ጥሪ ማስተላለፍ"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"ጥሪ አስተላልፍ\nሁልጊዜ አስተላልፍ"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"ጥሪ አስተላልፍ\nተይዞ ሳለ"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"ጥሪ አስተላልፍ\nመልስ ሳይሰጥ ሲቀር"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"ጥሪ አስተላልፍ\nበማይደረስበት ጊዜ"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"ጥሪ አስተላልፍ\nሁኔታዊ ጥሪ አስተላልፍ"</string>
     <string name="CwMmi" msgid="3164609577675404761">"ጥሪ በመጠበቅ ላይ"</string>
     <string name="BaMmi" msgid="7205614070543372167">"ጥሪ ከልክል"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"የይለፍ ቃል ለውጥ"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"የደዋይ  ID  ወደ ተከልክሏል ነባሪዎች።ቀጥሎ ጥሪ፡ አልተከለከለም"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"የደዋይ  ID  ወደ አልተከለከለም ነባሪዎች።ቀጥሎ ጥሪ፡ ተከልክሏል"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"የደዋይ ID ነባሪዎች ወደአልተከለከለም። ቀጥሎ ጥሪ፡አልተከለከለም"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"ይህ መተግበሪያ ለ16 ኪባ ተኳዃኝ አይደለም። የኤፒኬ አሰላለፍ ፍተሻ አልተሳካም። ይህ መተግበሪያ የገፅ መጠን ተኳዃኝ ሁነታን በመጠቀም ይሄዳል። ለምርጥ ተኳዃኝነት እባክዎ መተግበሪያውን በ16 ኪባ ድጋፍ እንደገና ያጠናቅሩ። ለተጨማሪ መረጃ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; የሚለውን ይመልከቱ፣ የሚከተሉት ቤተ መጽሐፍት 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"ይህ መተግበሪያ ለ16 ኪባ ተኳዃኝ አይደለም። የELF አሰላለፍ ፍተሻ አልተሳካም። ይህ መተግበሪያ የገፅ መጠን ተኳዃኝ ሁነታን በመጠቀም ይሄዳል። ለምርጥ ተኳዃኝነት እባክዎ መተግበሪያውን በ16 ኪባ ድጋፍ እንደገና ያጠናቅሩ። ለተጨማሪ መረጃ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; የሚለውን ይመልከቱ፣ የሚከተሉት ቤተ መጽሐፍት 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"ይህ መተግበሪያ ለ16 ኪባ ተኳዃኝ አይደለም። ኤፒኬ እና ELF አሰላለፍ ፍተሻዎች አልተሳኩም። ይህ መተግበሪያ የገፅ መጠን ተኳዃኝ ሁነታን በመጠቀም ይሄዳል። ለምርጥ ተኳዃኝነት እባክዎ መተግበሪያውን በ16 ኪባ ድጋፍ እንደገና ያጠናቅሩ። ለተጨማሪ መረጃ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; የሚለውን ይመልከቱ፣ የሚከተሉት ቤተ መጽሐፍት 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"በአሁኑ ጊዜ እየተሞከረ ያለው ሊታረም የሚችል መተግበሪያ ስለሆነ ይህ ማስጠንቀቂያ እየታየ ነው። እርስዎ ገንቢው ካልሆኑ፣ እባክዎ ይህን ለገንቢው ሪፖርት ያድርጉ እና ሊታረም የማይችል መተግበሪያ ይጠይቁ። &lt;br&gt;&lt;br&gt; ይህ መተግበሪያ 16 ኪባ ተኳዃኝ አይደለም። የኤፒኬ አሰላለፍ ፍተሻ አልተሳካም። እባክዎ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; ላይ ያሉትን እርምጃዎች ይከተሉ የሚከተሉት ቤተ መጽሐፍቶች 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"በአሁኑ ጊዜ እየተሞከረ ያለው ሊታረም የሚችል መተግበሪያ ስለሆነ ይህ ማስጠንቀቂያ እየታየ ነው። እርስዎ ገንቢው ካልሆኑ፣ እባክዎ ይህን ለገንቢው ሪፖርት ያድርጉ እና ሊታረም የማይችል መተግበሪያ ይጠይቁ። &lt;br&gt;&lt;br&gt; ይህ መተግበሪያ 16 ኪባ ተኳዃኝ አይደለም። የELF አሰላለፍ ፍተሻ አልተሳካም። እባክዎ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; ላይ ያሉትን እርምጃዎች ይከተሉ የሚከተሉት ቤተ መጽሐፍቶች 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"በአሁኑ ጊዜ እየተሞከረ ያለው ሊታረም የሚችል መተግበሪያ ስለሆነ ይህ ማስጠንቀቂያ እየታየ ነው። እርስዎ ገንቢው ካልሆኑ፣ እባክዎ ይህን ለገንቢው ሪፖርት ያድርጉ እና ሊታረም የማይችል መተግበሪያ ይጠይቁ። &lt;br&gt;&lt;br&gt; ይህ መተግበሪያ 16 ኪባ ተኳዃኝ አይደለም። ኤፒኬ እና ELF አሰላለፍ ፍተሻዎች አልተሳኩም። እባክዎ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; ላይ ያሉትን እርምጃዎች ይከተሉ። &lt;br&gt;&lt;br&gt; የሚከተሉት ቤተ መጽሐፍቶች 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"ይህ መተግበሪያ ለ16 ኪባ ተኳዃኝ አይደለም።\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"ይህ መተግበሪያ የገጽ መጠን ተኳዃኝ ሁነታን በመጠቀም ይሄዳል። ለምርጥ ተኳዃኝነት፣ እባክዎ መተግበሪያውን በ16 ኪባ ድጋፍ እንደገና ያጠናቅሩ። ለተጨማሪ መረጃ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; የሚለውን ይመልከቱ፣ የሚከተሉት ቤተ መጽሐፍት 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"በአሁኑ ጊዜ እየተሞከረ ያለው ሊታረም የሚችል መተግበሪያ ስለሆነ ይህ ማስጠንቀቂያ እየታየ ነው። እርስዎ ገንቢው ካልሆኑ፣ እባክዎ ይህን ለገንቢው ሪፖርት ያድርጉ እና ሊታረም የማይችል መተግበሪያ ይጠይቁ። &lt;br&gt;&lt;br&gt; ይህ መተግበሪያ 16 ኪባ ተኳዃኝ አይደለም። እባክዎ &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; ላይ ያሉትን እርምጃዎች ይከተሉ። &lt;br&gt;&lt;br&gt; የሚከተሉት ቤተ መጽሐፍቶች 16 ኪባ አልተሰለፉም፦ &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"የኤፒኬ አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"የLOAD ክፍል አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"የኤፒኬ እና የLOAD ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"የRELRO አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"የኤፒኬ እና የRELRO አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"የLOAD ክፍል እና የRELRO ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"የኤፒኬ፣ የLOAD ክፍል እና የRELRO ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"የኤፒኬ አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"የLOAD ክፍል አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"የኤፒኬ እና የLOAD ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"የRELRO አሰላለፍ ፍተሻ አልተሳካም።\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"የኤፒኬ እና የRELRO አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"የLOAD ክፍል እና የRELRO ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"የኤፒኬ፣ የLOAD ክፍል እና የRELRO ክፍል አሰላለፍ ፍተሻዎች አልተሳኩም።\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"በድጋሚ አታሳይ"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"የAndroid መተግበሪያ ተኳዃኝነት"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s ፦ LOAD ክፍል አልተሰለፈም&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s ፦ LOAD ክፍል አልተሰለፈም&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s ፦ ያልታመቀ ቤተ መጽሐፍት አልተሰለፈም&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s ፦ LOAD ክፍል እና ያልታመቀ ቤተ መጽሐፍት አልተሰለፉም&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s ፦ RELRO ክፍል አልተሰለፈም&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s ፦ LOAD ክፍል እና ያልታመቀ ቤተ መጽሐፍት አልተሰለፉም&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s ፦ RELRO ክፍል እና ያልታመቀ ቤተ መጽሐፍት አልተሰለፉም&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s ፦ የLOAD ክፍል እና የRELRO ክፍል አልተሰለፉም&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s ፦ LOAD ክፍል፣ RELRO ክፍል እና ያልታመቀ ቤተ መጽሐፍት አልተሰለፉም&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s ፦ ያልታወቀ ስህተት&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"አገልግሎት አልቀረበም።"</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"የደዋይ መታወቂያ ቅንብሮች  መለወጥ አትችልም፡፡"</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"የድምጽ መልዕክቶች"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"የWi-Fi ጥሪ"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"የሲም ሁኔታ"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"ይህ ሰርጥ ለሲም ሁኔታ ለውጥ ማሳወቂያዎች ጥቅም ላይ ይውላል።"</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"ደኅንነት እና ግላዊነት"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"ከፍተኛ ቅድሚያ ተሰጪ የሲም ኹናቴ"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"ቢጤ መልዕክት መጻጻፊያ ስልክ ሁነታ FULL ጠይቋል"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"ቢጤ መልዕክት መጻጻፊያ ስልክ ሁነታ HCO ጠይቋል"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"የጡባዊ ተኮ ማከማቻ ሙሉ ነው! ቦታ ነፃ ለማድረግ አንዳንድ ፋይሎች ሰርዝ።"</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"የእጅ ሰዓት ማከማቻ ሙሉ ነው። ቦታ ለማስለቀቅ አንዳንድ ፋይሎችን ይሰርዙ።"</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV መሣሪያ ማከማቻ ሙሉ ነው። ባዶ ቦታን ነፃ ለማድረግ አንዳንድ ፋይሎችን ይሰርዙ።"</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"የመሣሪያ ማከማቻ ሞልቷል። ቦታ ነፃ ለማድረግ አንዳንድ ፋይሎችን ይሰርዙ።"</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"የስልክ ማከማቻ ሙሉ ነው! ቦታ ነፃ ለማድረግ አንዳንድ ፋይሎች ሰርዝ።"</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{የእውቅና ማረጋገጫ ባለስልጣን ተጭኗል}one{የእውቅና ማረጋገጫ ባለስልጣናት ተጭነዋል}other{የእውቅና ማረጋገጫ ባለስልጣናት ተጭነዋል}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"ባልታወቀ ሶስተኛ ወገን"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"የእርስዎ ድርጅት ይህን መሣሪያ ያስተዳድራል፣ እና የአውታረ መረብ ትራፊክን ሊከታተል ይችላል። ዝርዝሮችን ለማግኘት መታ ያድርጉ።"</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"መተግበሪያዎች የእርስዎን አካባቢ መድረስ ይችላሉ"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"ተጨማሪ ለማወቅ የአይቲ አስተዳዳሪዎን ያነጋግሩ"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"የWi-Fi መገናኛ ነጥብ ደህንነት ተዘምኗል"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"የአይቲ አስተዳዳሪዎ የእርስዎን የWi-Fi መገናኛ ነጥብ የደህንነት መስፈርቶች አዘምነዋል።"</string>
     <string name="geofencing_service" msgid="3826902410740315456">"የጂዮ አጥር አገልግሎት"</string>
     <string name="country_detector" msgid="7023275114706088854">"የአገር ማወቂያ"</string>
     <string name="location_service" msgid="2439187616018455546">"የአካባቢ አገልግሎት"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"ጡባዊዎ ይዘጋል።"</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"የእርስዎ Android TV መሣሪያ ይዘጋል።"</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"የእርስዎ የእጅ ሰዓት ይዘጋል።"</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"መሣሪያዎ ይዘጋል።"</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"ስልክዎ ይዘጋል።"</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"ዘግተህ መውጣት  ትፈልጋለህ?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"በአስተማማኝ ኹነታ ውስጥ ዳግም አስጀምር"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"የሳንካ ሪፖርት"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"ግብረመልስ"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"ክፍለ-ጊዜን አብቃ"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"እንግዳ አስወጣ"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"ቅጽበታዊ ገፅ ዕይታ"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"ተጠባባቂ"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"የሳንካ ሪፖርት"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"የማሳያው ቅጽበታዊ ገፅ እይታን ማንሳት ይችላል።"</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"ቅድመ ዕይታ፣ <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"አሰናብት"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"በመግቢያ ማያ ገጹ ላይ እንቅስቃሴዎችን ያስጀምሩ"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"መተግበሪያው በመግቢያ ማያ ገጹ ላይ እንቅስቃሴዎችን እንዲጀምር ያስችለዋል (የተወሰነ የመግቢያ ምናሌን የሚያስተናግድ ገለልተኛ ቦታ፤ ይህ ከማያ ገጽ ቆልፍ ወይም የተጠቃሚ መቀየሪያ የተለየ ነው)።"</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"የሁኔቴ አሞሌ አቦዝን ወይም ቀይር"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"የስርዓት አዶዎችን ወደ ሁኔታ አሞሌ ላለማስቻል ወይም ለማከል እና ለማስወገድ ለመተግበሪያው ይፈቅዳሉ፡፡"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"የሁኔታ አሞሌ መሆን"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"መተግበሪያው በአቅራቢያ ባሉ መሣሪያዎች መካከል ያለውን አንጻራዊ አካባቢ ለማወቅ እንዲችል ይፍቀዱለት"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"ተመራጭ NFC የክፍያ አገልግሎት መረጃ"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"እንደ የተመዘገቡ እርዳታዎች እና የጉዞ መሥመር መዳረሻ የመሳሰለ ተመራጭ nfc የክፍያ አገልግሎት መረጃን ለማግኘት ለመተግበሪያው ያፈቅድለታል።"</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"የኤንኤፍሲ ክፍያ ካርድ ማስመሰል"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"መተግበሪያዎች የካርድ ማስመሰል አገልግሎቶችን እንዲመዘግቡ ይፈቅድላቸዋል። ማንኛውም የተመዘገበ AID ጥበቃ የሚደረግለት ክፍያ AID ከሆነ መተግበሪያው ይህን ፈቃድ ካልያዘ በስተቀር ሙሉው ምዝገባ ውድቅ ይደረጋል።"</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"የኤንኤፍሲ የክፍያ ካርድ ንባብ"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"መተግበሪያዎች ውጫዊ ኤንኤፍሲ ካርዶችን እንዲያነቡ ይፈቅድላቸዋል። ጥበቃ ከተደረገላቸው የክፍያ AIDዎች ጋር የሚዛመዱ የSELECT ትዕዛዞች ይታገዳሉ፣ ይህም SecurityException ያስከትላል።"</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"ቅርብ የግኑኙነትመስክ (NFC) ተቆጣጠር"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"ከቅርብ ግኑኙነት መስክ (NFC) መለያዎች፣ ካርዶች እና አንባቢ ጋር ለማገናኘት ለመተግበሪያው ይፈቅዳሉ።"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"የክፍለ አካል ግብይት ክስተትን ደህንነቱ የተጠበቀ ያድርጉ"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"መተግበሪያው ማያ ገጹን እንዲያበራ ይፈቅድለታል።"</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"ባዮሜትራዊ ሃርድዌርን መጠቀም"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"መተግበሪያው የባዮሜትራዊ ሃርድዌር ለማረጋገጥ ሥራ እንዲጠቀም ያስችለዋል"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"የነርቭ ማሰናጃ አሃድ ሃርድዌርን ይጠቀሙ"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"መተግበሪያው የነርቭ ማሰናጃ ክፍል ሃርድዌርን እንዲጠቀም ያስችለዋል"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"የጣት አሻራ ሃርድዌርን አስተዳድር"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"መተግበሪያው ጥቅም ላይ እንዲውሉ የጣት አሻራ ቅንብር ደንቦችን ለማከል እና ለመሰረዝ የሚያስችሉ ስልቶችን እንዲያስጀምር ያስችለዋል።"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"የጣት አሻራ ሃርድዌርን ተጠቀም"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"መተግበሪያው በዳራ ውስጥ XR ውሂብን እንዲደርስ ይፈቅዳል።"</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"ቁልፎችን ያዝ"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"ሥርዓቱ የሥርዓት አቋራጮችን እና እርምጃዎችን ከማሰናደቱ በፊት መተግበሪያው ቁልፎችን እንዲይዝ ይፈቅዳል።"</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"የቤት የሰዓት ሰቅን ያንብቡ"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"መተግበሪያው የቤት የሰዓት ሰቅን እንዲያነብ ይፈቅዳል።"</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"ባዮሜትሪኮችን ይጠቀሙ"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"ባዮሜትሪክስ ወይም ማያ ገፅ መቆለፊያን ይጠቀሙ"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"እርስዎን መሆንዎን ያረጋግጡ"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"ስልኩን ያቅርቡት"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"መሣሪያውን ያቅርቡት"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"ስልኩን ከፍ ወዳለ ቦታ ይውሰዱት"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"መሣሪያውን ከፍ ያድርጉት"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"ፊትን ዝቅ ያድርጉ"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"ስልኩን ወደ ታች ዝቅ ያድርጉ"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"መሣሪያን ወደታች ያንቀሳቅሱ"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"ፊትን ከፍ ያድርጉ"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"ስልክዎን ወደ በስተግራዎ ይውሰዱት"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"መሣሪያውን ወደ ግራዎ ያንቀሳቅሱት"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"ስልኩን ወደ በስተቀኝዎ ይውሰዱት"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"መሣሪያውን ወደ ቀኝዎ ያንቀሳቅሱ"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"ካሜራዎን ይበልጥ በቀጥታ ይመልከቱ"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"የእርስዎን መልክ ማየት አይችልም። ስልክዎን በዓይን ትክክል ይያዙ።"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"የእርስዎን መልክ መመልከት አልተቻለም። የእርስዎን መሣሪያ ከዓይን ትይዩ ጋር ይያዙት።"</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"መልክ አልተገኘም። የካሜራ ግላዊነት ማብሪያ/ማጥፊያን ይፈትሹ።"</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"ከልክ በላይ ብዙ እንቅስቃሴ። ስልኩን ቀጥ አድርገው ይያዙት።"</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"ከልክ በላይ ብዙ እንቅስቃሴ። መሣሪያውን እንዳይንቀሳቀስ አድርገው ይያዙ።"</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"እባክዎ ፊትዎን እንደገና ያስመዝግቡ"</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"ትክክል!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"እንደገና ሞክር"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"እንደገና ሞክር"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"ለመክፈት ጠቅ ያድርጉ"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"ለመክፈት ጠቅ ያድርጉ ወይም ያንሸራትቱ"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"ለመክፈት አስገባን ይጫኑ"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"ለመክፈት ማንኛውንም ቁልፍ ይጫኑ"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"ለሁሉም ባህሪያት እና ውሂብ ያስከፍቱ"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"ቀልብስ"</string>
     <string name="redo" msgid="7231448494008532233">"ድገም"</string>
     <string name="autofill" msgid="511224882647795296">"ራስ-ሙላ"</string>
+    <string name="lookUp" msgid="2415826305167260229">"ወደ ላይ መመልከት"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"የፅሁፍ ምርጫ"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"ወደ መዝገበ ቃላት አክል"</string>
     <string name="deleteText" msgid="4200807474529938112">"ሰርዝ"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"ተመለስ"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"የግቤት ስልትን ቀይር"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"የግቤት ስልት መራጭን ክፈት"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"ቅንብሮች"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"የማከማቻ ቦታ እያለቀ ነው"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"አንዳንድ የስርዓት ተግባራት ላይሰሩ ይችላሉ"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"ማከማቻ ሊሞላ ነው"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"ማከማቻን ለማስተዳደር እና ጥቅም ላይ ያልዋሉ መተግበሪያዎችን ወይም ፋይሎችን ለመሰረዝ መታ ያድርጉ"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"ለስርዓቱ የሚሆን በቂ ቦታ የለም። 250 ሜባ ነፃ ቦታ እንዳለዎት ያረጋግጡና ዳግም ያስጀምሩ።"</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> እያሄደ ነው"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"ተጨማሪ መረጃ ለማግኘት ወይም መተግበሪያውን ለማቆም መታ ያድርጉ።"</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"ለዕርምጃ ነባሪ ተጠቀም።"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"የተለየ መተግበሪያ ይጠቀሙ"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"ነባሪ አጽዳ በስርዓት ቅንብሮች  ውስጥ  &gt; Apps &amp;gt፤ወርዷል፡፡"</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"ነባሪን በሥርዓት ቅንብሮች፣ ከዚያም መተግበሪያዎች፣ ከዚያም የወረዱ ውስጥ ያጽዱ።"</string>
     <string name="chooseActivity" msgid="8563390197659779956">"ድርጊት ምረጥ"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"ለUSB መሣሪያ መተግበሪያ ምረጥ"</string>
     <string name="noApplications" msgid="1186909265235544019">"ምንም መተግበሪያዎች ይህን ድርጊት ማከናወን አይችሉም።"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"በጭራሽ አትፍቀድ"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"ሲም ተወግዷል"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"በትክክለኛ ሲም እንደገና እስከሚያስጀምሩ ድረስ የተንቀሳቃሽ ስልክ አውታረ መረቡ አይገኝም።"</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM ካርድ ተቆልፏል"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM ካርድ ተቆልፏል"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"ሲምዎ ተቆልፏል። በሌላ መሣሪያ ላይ ለመጠቀም የሲም ፒኑ ያስፈልግዎታል።"</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"ፒን አሳይ"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"ተከናውኗል"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"ሲም ታክሏል"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"የተንቀሳቃሽ አውታረ መረብን ለመድረስ መሣሪያህን ድጋሚ አስነሳ።"</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"ለማዋቀር መታ ያድርጉ"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"የእርስዎ የሰዓት ሰቅ ተለውጧል"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) ውስጥ ነዎት"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> ቀድሟል።"</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> ዘግይቷል።"</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ ጋር ተመሳሳይ ጊዜ ነው።"</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"የሰዓት ለውጥ"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደፊት ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት።"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደፊት ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> ቀድሟል።"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደፊት ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> ዘግይቷል።"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደፊት ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ ጋር ተመሳሳይ ጊዜ ነው።"</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደ ኋላ ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት።"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደ ኋላ ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> ቀድሟል።"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደ ኋላ ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> ዘግይቷል።"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"ሰዓቶች በ<xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> ወደ ኋላ ተንቀሳቅሰዋል። አሁን <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) ውስጥ ነዎት፣ ይህም ከቤትዎ የሰዓት ሰቅ ጋር ተመሳሳይ ጊዜ ነው።"</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"ጊዜ አዘጋጅ"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"ውሂብ አዘጋጅ"</string>
     <string name="date_time_set" msgid="4603445265164486816">"አዘጋጅ"</string>
@@ -1495,7 +1546,7 @@
     <string name="no_permissions" msgid="5729199278862516390">"ምንም ፍቃዶች አይጠየቁም"</string>
     <string name="perm_costs_money" msgid="749054595022779685">"ይህ ገንዘብ ሊያስወጣዎት ይችላል"</string>
     <string name="dlg_ok" msgid="5103447663504839312">"እሺ"</string>
-    <string name="usb_charging_notification_title" msgid="1674124518282666955">"ይህን መሣሪያ በዩኤስቢ በኩል ኃይል በመሙላት ላይ"</string>
+    <string name="usb_charging_notification_title" msgid="1674124518282666955">"መሣሪያን በዩኤስቢ ኃይል በመሙላት ላይ"</string>
     <string name="usb_supplying_notification_title" msgid="5378546632408101811">"በዩኤስቢ በኩል የተገናኘን መሣሪያ ኃይል በመሙላት ላይ"</string>
     <string name="usb_mtp_notification_title" msgid="1065989144124499810">"የዩኤስቢ ፋይል ሰደዳ በርቷል"</string>
     <string name="usb_ptp_notification_title" msgid="5043437571863443281">"PTP በዩኤስቢ በኩል በርቷል"</string>
@@ -1507,7 +1558,7 @@
     <string name="usb_power_notification_message" msgid="7284765627437897702">"የተገናኘ መሣሪያን ኃይል በመሙላት ላይ። ለተጨማሪ አማራጮች መታ ያድርጉ።"</string>
     <string name="usb_unsupported_audio_accessory_title" msgid="2335775548086533065">"የአናሎግ ኦዲዮ ረዳት እንዳለ ተደርሶበታል"</string>
     <string name="usb_unsupported_audio_accessory_message" msgid="1300168007129796621">"ዓባሪ የተያያዘው መሣሪያ ከዚህ ስልክ ጋር ተኳዃኝ አይደለም። የበለጠ ለመረዳት መታ ያድርጉ።"</string>
-    <string name="adb_active_notification_title" msgid="408390247354560331">"USB አድስ ተያይዟል"</string>
+    <string name="adb_active_notification_title" msgid="408390247354560331">"ዩኤስቢ ማረሚያ ተገናኝቷል"</string>
     <string name="adb_active_notification_message" msgid="5617264033476778211">"የዩኤስቢ ማረሚያን ለማጥፋት መታ ያድርጉ"</string>
     <string name="adb_active_notification_message" product="tv" msgid="6624498401272780855">"USB ማረሚያ ላለማንቃት ምረጥ።"</string>
     <string name="adbwifi_active_notification_title" msgid="6147343659168302473">"ገመድ-አልባ debugging ተገናኝቷል"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"የእርስዎ አስተዳዳሪ ለዚህ መሣሪያ መላ ለመፈለግ የሳንካ ሪፖርት ጠይቀዋል። መተግበሪያዎች እና ውሂብ ሊጋሩ ይችላሉ።"</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"አጋራ"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"አትቀበል"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"የግቤት ስልት ምረጥ"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"የቋንቋ ቅንብሮች"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g>ን ያዋቅሩ"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"አካላዊ የቁልፍ ሰሌዳዎችን ያዋቅሩ"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"ቋንቋ እና አቀማመጥን ለመምረጥ መታ ያድርጉ"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"ከመሳሪያ ጋር ያገናኙ"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"ማያ ገጽን ወደ መሣሪያ ይውሰዱ"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"መሳሪያዎችን በመፈለግ ላይ…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"cast እያደረጉ ሳለ ልዩ ጥንቃቄ ከሚያስፈልጋቸው ማሳወቂያዎች በስተቀር የእርስዎ ማያ ገጽ እና የመሣሪያ ኦዲዮ ይጋራሉ። የግል መረጃን በማሳየት ላይ ጥንቃቄ ያድርጉ።"</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"ቅንብሮች"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"ግንኙነት አቋርጥ"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"በመቃኘት ላይ..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"ተደራቢ #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>፦ <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>፣ <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">"፣ የተጠበቀ"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"አንዳንድ ደኅንነቱ የተጠበቀ ይዘት በእርስዎ ማሳያ ላይ ሊታይ አይችልም"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"ስርዓተ ጥለቱን እርሳ"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"የተሳሳተ ሥርዓተ ጥለት"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"የተሳሳተ ይለፍ ቃል"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"ከልክል"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"አራግፍ"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"አንድ መተግበሪያ የፍቃድ ጥያቄውን እያደበዘዘ ነው ስለዚህ የእርስዎ ምላሽ ሊረጋገጥ አይችልም።"</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"አንድ ባህሪን መጠቀም ለመጀመር መታ ያድርጉት፦"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"አንድ ባህሪ መጠቀም ለመጀመር ይምረጡት፦"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"በተደራሽነት አዝራር የሚጠቀሙባቸው ባሕሪያት ይምረጡ"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"በድምፅ ቁልፍ አቋራጭ የሚጠቀሙባቸው ባህሪያት ይምረጡ"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"የተደራሽነት አዝራር"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"ተጨማሪ ደብዛዛ"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"የመስሚያ መሣሪያዎች"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"ራስ-ሰር ጠቅ ማድረግ (መቆያ ጊዜ)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"የወጡ ቁልፎች"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"የመዳፊት ቁልፎች"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"ተጣባቂ ቁልፎች"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"ቀርፋፋ ቁልፎች"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"ግንኙነት ተቋርጧል"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"ተገናኝቷል"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"ገቢር"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"ቀይር"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"ቅንብሮች"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"ወደ <xliff:g id="NAME">%1$s</xliff:g> በመቀየር ላይ…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"ወደ አዲስ ተጠቃሚ በመቀየር ላይ…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"ወደ የእንግዳ ክፍለ-ጊዜ በመቀየር ላይ…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"ዘግቶ በመውጣት ላይ…"</string>
     <string name="owner_name" msgid="8713560351570795743">"ባለቤት"</string>
     <string name="guest_name" msgid="8502103277839834324">"እንግዳ"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> አሁን ላይ አይገኝም። በ<xliff:g id="APP_NAME_1">%2$s</xliff:g> የሚተዳደር ነው።"</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"የበለጠ ለመረዳት"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"መተግበሪያን ላፍታ እንዳይቆም አድርግ"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"የመተግበሪያ መቆለፊያ"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"የማያ ገጽ መቆለፊያን አክል"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"የማያ ገጽ መቆለፊያዎ ፒን፣ ሥርዓተ ጥለት ወይም የይለፍ ቃል ሊሆን ይችላል። ይህን ተጠቅመው መሣሪያዎን ይከፍታሉ እና የተቆለፉ መተግበሪያዎችን ይደርሳሉ።"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"መጀመሪያ፣ ማያ ገጽ መቆለፊያ ያክሉ"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ተቆልፏል"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g>ን መቆለፍ አልተቻለም"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"የመተግበሪያ መቆለፊያ ተወግዷል"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g>ን መቆለፍ አልተቻለም"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"የመተግበሪያ መቆለፊያ ተወግዷል"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"የመተግበሪያ መቆለፊያ ወደ <xliff:g id="APP_NAME">%1$s</xliff:g> ይታከላል"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"የመተግበሪያ መቆለፊያ ከ<xliff:g id="APP_NAME">%1$s</xliff:g> ይወገዳል"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"ይህ መተግበሪያ በመተግበሪያ መቆለፊያ የተጠበቀ ነው"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"ይህ መተግበሪያ በመተግበሪያ መቆለፊያ የተጠበቀ ነው"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> እና <xliff:g id="APP2">%2$s</xliff:g> በመተግበሪያ መቆለፊያ የተጠበቁ ናቸው"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>፣ <xliff:g id="APP2">%2$s</xliff:g> እና <xliff:g id="APP3">%3$s</xliff:g> በመተግበሪያ መቆለፊያ የተጠበቁ ናቸው"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}፣ {app2}፣ {app3} እና # ሌላ መተግበሪያ በመተግበሪያ መቆለፊያ የተጠበቁ ናቸው}one{{app1}፣ {app2}፣ {app3} እና # ሌላ መተግበሪያ በመተግበሪያ መቆለፊያ የተጠበቁ ናቸው}other{{app1}፣ {app2}፣ {app3} እና # ሌሎች መተግበሪያዎች በመተግበሪያ መቆለፊያ የተጠበቁ ናቸው}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"በዚህ ማሳያ ላይ ያለውን መተግበሪያ ለመድረስ መጀመሪያ በሌላኛው መሣሪያዎ ላይ እርስዎ መሆንዎን ያረጋግጡ"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"የመተግበሪያ መቆለፊያ ወደ <xliff:g id="APP_NAME">%1$s</xliff:g> ይታከል?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"ለደህንነትዎ ሲባል በ%1$s ወይም በእርስዎ %2$s ይህን መተግበሪያ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"ለደህንነትዎ ሲባል በ%1$s ይህን መተግበሪያ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በፒንዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በሥርዓተ ጥለትዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በይለፍ ቃልዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ ወይም በፒንዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ ወይም በሥርዓተ ጥለትዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ ወይም በይለፍ ቃልዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በመልክ መክፈት ወይም በፒንዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በመልክ መክፈት ወይም በሥርዓተ ጥለትዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በመልክ መክፈት ወይም በይለፍ ቃልዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ እና በመልክ መክፈት ወይም በፒንዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ፣ በመልክ መክፈት ወይም በሥርዓተ ጥለትዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"ለደኅንነትዎ ሲባል፣ ይህን መተግበሪያ በጣት አሻራ መክፈቻ፣ በመልክ መክፈት ወይም በይለፍ ቃልዎ መድረስ የሚችሉት እርስዎ ብቻ ነዎት"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"በመተግበሪያ መቆለፊያ"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"የማሳወቂያ ይዘት ይደበቃል"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"ምግብሮች እና አቋራጮች ይወገዳሉ"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"%1$s እንዲደርሱ የፈቀዷቸው ሰው ሠራሽ አስተውሎት ወኪሎች እና አገልግሎቶች አሁንም ውሂቡን መድረስ ይችላሉ"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"የመተግበሪያ መቆለፊያ ያክሉ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"በመልክ መክፈት"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"በመልክ ይክፈቱ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"በጣት አሻራ መክፈቻ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"በጣት አሻራ መክፈቻ፣ በመልክ መክፈቻ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"በጣት አሻራ መክፈቻ፣ በመልክ ይክፈቱ"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"የይለፍ ቃል"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"ሥርዓተ ጥለት"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"ፒን"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"ፎቶዎችዎ አሁንም በሌሎች መተግበሪያዎች ውስጥ ሊታዩ ይችላሉ"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"የፎቶዎችዎ መዳረሻ ያላቸው መተግበሪያዎች"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"ፋይሎችዎ አሁንም በሌሎች መተግበሪያዎች ውስጥ ሊታዩ ይችላሉ"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"የፋይሎችዎ መዳረሻ ያላቸው መተግበሪያዎች"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"መልዕክቶችዎ አሁንም በሌሎች መተግበሪያዎች ውስጥ ሊታዩ ይችላሉ"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"የመልዕክቶችህ መዳረሻ ያላቸው መተግበሪያዎች"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"ሁሉንም አሳይ"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"ቀጥል"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"አሁን በአንድ ጊዜ በርካታ መተግበሪያዎች ላይ የመተግበሪያ መቆለፊያ ማከል ይችላሉ"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> ተቆልፏል። በማንኛውም ጊዜ በቅንብሮች ውስጥ የመተግበሪያ መቆለፊያን በፍጥነት ያስተዳድሩ። ለተጨማሪ ደህንነት፣ የእርስዎን ባዮሜትሪክስ ብቻ በመጠየቅ የመተግበሪያዎችዎን መዳረሻ መገደብ ይችላሉ።"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"የሥራ መተግበሪያዎች ከቆሙበት ይቀጥሉ?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"ከቆመበት ቀጥል"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"ድንገተኛ አደጋ"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"የግል ቦታን ለመሰረዝ በዚህ መሣሪያ ላይ ማያ ገጽ መቆለፊያ ያቀናብሩ"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"መተግበሪያ አይገኝም"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"<xliff:g id="APP_NAME">%1$s</xliff:g> አሁን አይገኝም።"</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g> ይህን ይዘት በመመሪያ ላይ በመመሥረት አግዶታል"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"ይህ ይዘት በመመሪያ ላይ በመመሥረት ታግዷል"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> አይገኝም"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"የፈቃድ ጥያቄ ታፍኗል"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"ካሜራ አይገኝም"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"ለጊዜ ግቤቱ ወደ የጽሑፍ ግቤት ሁነታ ቀይር።"</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"ለጊዜ ግቤቱ ወደ የሰዓት ሁነታ ቀይር።"</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"የራስ-ሙላ አማራጮች"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"የራስ-ሙላ ጥቆማ"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"ለራስ-ሙላ አስቀምጥ"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"ይዘቶች በራስ-ሰር ሊሞሉ አይችሉም"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"ራስ-ሙላ ጥቆማዎች የሉም"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"ተጠቃሚ ቀይር"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"ድምፀ-ከል አድርግ"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"ድምፀ-ከል አድርግ ለማድረግ መታ ያድርጉ"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"ከሌሎች ተጠቃሚዎች የመጡ ድምፆች"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"አሳሽ"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"ዕውቂያዎች"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"ኢሜይል"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"የመክፈት ተሞክሮዎን ለማሻሻል ጠቃሚ ምክሮችን ለመገምገም መታ ያድርጉ"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"ብልጭ ድርግም አያድርጉ"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"ቲቪን ለማጥፋት የማብሪያ/ማጥፊያ ቁልፍን በረዥሙ ይጫኑ"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"ዝማኔ ከእርስዎ ወላጅ"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"ዝማኔ ከእርስዎ ወላጅ"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> ለአሁን ተወግዷል"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> አሁን ይገኛል"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"ወደ ሌሎች Cast አድርግ"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"መተግበሪያ ባለበት ቆሟል"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"በዚህ መሣሪያ ላይ ዛሬ ለ<xliff:g id="APP_NAME">%1$s</xliff:g> የጊዜ ገደብ ላይ ደርሰዋል። ይህ ገደብ የተቀናበረው በወላጅዎ ነው እና ነገ እንደገና ይጀምራል።"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"የመተግበሪያ ገደቦችን አሳይ"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"ለ<xliff:g id="APP_NAME">%2$s</xliff:g> የ<xliff:g id="TIME_LIMIT">%1$s</xliff:g> ገደብ ተቀናብሯል"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g> በቅርቡ ባለበት ይቆማል"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"<xliff:g id="TIME_LEFT">%1$d</xliff:g> ደቂቃ ይቀራል"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"ወደ ሌሎች Cast አድርግ"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"የUSB መሰካት መሣሪያ አይሠራም"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"የተገናኘው መሣሪያ የማይደገፍ የUSB መሰካት መስፈርት ይጠቀማል። በምትኩ Wi-Fi መጠቀምን ከግምት ውስጥ ያስገቡ።"</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"ተጎታች መከፋፈያ"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"ከላይ ባለው መተግበሪያ ቁጥጥር እየተደረገበት ስለሆነ ብሩህነትን ማስተካከል አልተቻለም"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"በዚህ ማሳያ ላይ ብሩህነትን ማስተካከል አልተቻለም"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"የአውሮፕላን ሁነታ ሥምረት"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"የአውሮፕላን ሁነታ"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"የአውሮፕላን ሁነታ አሁን በመላው ስልክዎ እና የእጅ ሰዓትዎ ላይ ይሠምራል።\n\nበእርስዎ የእጅ ሰዓት እና የስልክ ቅንብሮች ላይ የሁነታ ሥምረት ምርጫዎችን ያስተዳድሩ።"</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"የአትረብሽ ሥምረት"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"አትረብሽ"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"በአቅራቢያዎ ካለ መሣሪያ ላይ ሠምሯል"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"ከ<xliff:g id="DEVICE_NAME">%1$s</xliff:g> ጋር ያለው ግንኙነት ጠፍቷል። ተግባርዎ አሁንም በሂደት ላይ ነው።"</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"ወደ የተሰመሩ መሣሪያዎችዎ ተቀድቷል"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> ላይ ከእርስዎ ቅንጥብ ሰሌዳ ተለጥፏል"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="APP_NAME">%1$s</xliff:g> <xliff:g id="DEVICE_NAME">%2$s</xliff:g> ላይ ከእርስዎ ቅንጥብ ሰሌዳ ተለጥፏል"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"የመደብር ሁኔታ ተለውጧል"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"ይህ የመተግበሪያ መደብር ከእንግዲህ በAndroid አልተመዘገበም። &lt;a href=%1$s&gt;የበለጠ ለመረዳት&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"ይህ የመተግበሪያ መደብር ከእንግዲህ በAndroid አልተመዘገበም።"</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"ከግምት ውስጥ ያስገቡ"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"ይህ መተግበሪያ በመሣሪያዎ ላይ መተግበሪያዎችን ለመጫን እና ለማስተዳደር ፈቃድ አለው። ምርጫዎን "<annotation id="settings_link">"ቅንብሮች"</annotation>" ውስጥ ማዘመን ይችላሉ"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"ዝጋ"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"ይህ መተግበሪያ አሁን የተመዘገበ የመተግበሪያ መደብር ነው"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"ይህ የመተግበሪያ መደብር በAndroid ተመዝግቧል እና በመሣሪያዎ ላይ መተግበሪያዎችን መጫን እና ማስተዳደር ይችላል"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"ማናቸውም የመተግበሪያ ግምገማዎች፣ ውርዶች እና ዝማኔዎች በገንቢው፣ %1$s ይተዳደራሉ።"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"ማናቸውም የመተግበሪያ ግምገማዎች፣ ውርዶች እና ዝማኔዎች በገንቢው ይተዳደራሉ።"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"ስለተመዘገቡ የመተግበሪያ መደብሮች &lt;a href=%1$s&gt;የበለጠ ይወቁ&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"የመደብር ደንቦች፣ መመሪያዎች እና ድጋፍን ይመልከቱ"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"ገባኝ"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"ደኅንነት እና ግላዊነት"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"ንቁ ረዳት በርቷል"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"በማያ ገጽዎ ላይ ያሉ ነገሮችን፣ ማሳወቂያዎችን እና አካባቢን የመሳሰሉ ንቁ ረዳት ሊጠቀምባቸው የሚችሉ መረጃዎች ላይ በመመሥረት ግላዊነት የተላበሱ ጥቆማዎችን እያገኙ ነው"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"ዳግም አታሳይ"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"የመሣሪያ ተሻጋሪ እምነት"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"የመሣሪያ ተሻጋሪ የተዓማኒነት ወኪል"</string>
 </resources>

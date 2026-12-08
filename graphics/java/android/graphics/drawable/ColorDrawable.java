@@ -17,6 +17,7 @@
 package android.graphics.drawable;
 
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -102,9 +103,7 @@ public class ColorDrawable extends Drawable {
         return this;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void clearMutated() {
         super.clearMutated();
         mMutated = false;
@@ -246,9 +245,9 @@ public class ColorDrawable extends Drawable {
     }
 
     /**
-     * @hide
      * @param mode new transfer mode
      */
+    @Hide
     @Override
     public void setXfermode(@Nullable Xfermode mode) {
         mPaint.setXfermode(mode);
@@ -256,7 +255,6 @@ public class ColorDrawable extends Drawable {
     }
 
     /**
-     * @hide
      * @return current transfer mode
      */
     @TestApi
@@ -294,7 +292,7 @@ public class ColorDrawable extends Drawable {
         updateStateFromTypedArray(a);
         a.recycle();
 
-        updateLocalState(r);
+        updateLocalState();
     }
 
     /**
@@ -337,7 +335,7 @@ public class ColorDrawable extends Drawable {
             state.mTint = state.mTint.obtainForTheme(t);
         }
 
-        updateLocalState(t.getResources());
+        updateLocalState();
     }
 
     @Override
@@ -394,7 +392,7 @@ public class ColorDrawable extends Drawable {
     private ColorDrawable(ColorState state, Resources res) {
         mColorState = state;
 
-        updateLocalState(res);
+        updateLocalState();
     }
 
     /**
@@ -402,7 +400,7 @@ public class ColorDrawable extends Drawable {
      * after significant state changes, e.g. from the One True Constructor and
      * after inflating or applying a theme.
      */
-    private void updateLocalState(Resources r) {
+    private void updateLocalState() {
         mBlendModeColorFilter = updateBlendModeFilter(mBlendModeColorFilter, mColorState.mTint,
                 mColorState.mBlendMode);
     }

@@ -28,6 +28,7 @@ import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
+import static android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT;
 import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_180;
 import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_270;
 import static android.hardware.camera2.CameraMetadata.SCALER_ROTATE_AND_CROP_90;
@@ -58,6 +59,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -81,14 +83,15 @@ import android.os.RemoteException;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.view.OrientationEventListener;
 import android.view.Surface;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.window.flags.Flags;
+
+import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
 import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
 
-import org.junit.Ignore;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestRule;
@@ -102,7 +105,7 @@ import java.util.function.Consumer;
  * Tests for {@link AppCompatCameraSimReqOrientationPolicy}.
  *
  * <p>Build/Install/Run:
- *  atest WmTests:AppCompatCameraSimReqOrientationPolicyTests
+ * atest WmTests:AppCompatCameraSimReqOrientationPolicyTests
  */
 @SmallTest
 @Presubmit
@@ -267,9 +270,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
 
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
 
-            robot.assertCompatibilityInfoNoCameraCompatMode();
-            robot.assertActivityRefreshRequested(false);
-            robot.assertActivityRefreshed(false);
+            robot.assertCompatibilityInfoNeverUpdated();
         });
     }
 
@@ -369,6 +370,18 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
 
             robot.checkIsCameraCompatTreatmentActiveForTopActivity(true);
+        });
+    }
+
+    @Test
+    public void testIsCameraCompatTreatmentActive_heuristicDisabled_returnsFalse() {
+        runTestScenario((robot) -> {
+            robot.configureActivity(SCREEN_ORIENTATION_PORTRAIT);
+            robot.applyOnConf(c -> c.enableCameraCompatSimReqOrientationHeuristic(false));
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.checkIsCameraCompatTreatmentActiveForTopActivity(false);
         });
     }
 
@@ -498,7 +511,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
     }
 
     @Test
-    @Ignore("b/498068211")
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
     public void testOnCameraOpened_externalDisplayFixedOrientation_fullTreatment() {
         runTestScenario((robot) -> {
             // Setup default display.
@@ -507,11 +520,10 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             // Setup external display and the activity on it.
             robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
                     WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
-            // Sensor rotation is continuous, and counted in the opposite direction from display
-            // rotation: 360 - 100 = 260, and 260 is closest to ROTATION_270.
-            robot.setSensorOrientation(100);
 
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+            robot.clearCallbackInvocations();
+            robot.setSensorRotation(ROTATION_270);
 
             // Display rotation for fixed-orientation portrait apps should always be 0.
             robot.assertCompatibilityInfoSentWithDisplayRotation(ROTATION_0);
@@ -526,12 +538,19 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
     }
 
     @Test
+    @EnableCompatChanges(CameraManager.OVERRIDE_CAMERA_LANDSCAPE_TO_PORTRAIT)
     @EnableFlags(FLAG_CAMERA_COMPAT_LANDSCAPE_CAMERA_SUPPORT)
-    public void testOnCameraOpened_landscapeDisplay_sandboxedToPortrait() {
+    public void testOnCameraOpened_landscapeCameraSensor_sandboxedToPortrait() {
         runTestScenario((robot) -> {
             robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
                     WINDOWING_MODE_FREEFORM);
-            robot.applyOnConf(c -> c.enableCameraCompatLandscapeToPortraitTreatment(true));
+            // Sensor orientations 0 and 180 are landscape, 90 and 270 are portrait.
+            robot.setupCameraSensor(0);
+            robot.applyOnConf(c -> {
+                c.enableCameraCompatLandscapeToPortraitTreatment(true);
+                c.enableCameraCompatSimReqOrientationTreatment(true);
+                c.enableCameraCompatLandscapeToPortraitTreatment(true);
+            });
             robot.rotateDisplay(ROTATION_0);
 
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
@@ -546,6 +565,36 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             // Rotate and crop value should offset by the change in sensor orientation:
             // (0 - 90) % 360 = 270.
             robot.assertCompatibilityInfoSentWithRotateAndCrop(ROTATION_270);
+        });
+    }
+
+    @Test
+    @DisableCompatChanges(CameraManager.OVERRIDE_CAMERA_LANDSCAPE_TO_PORTRAIT)
+    @EnableFlags(FLAG_CAMERA_COMPAT_LANDSCAPE_CAMERA_SUPPORT)
+    public void testOnCameraOpened_landscapeSensor_overrideDisabled_letterboxNoSandbox() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM);
+            robot.setupCameraSensor(0);
+            robot.applyOnConf(c -> {
+                c.enableCameraCompatLandscapeToPortraitTreatment(true);
+                c.enableCameraCompatSimReqOrientationTreatment(true);
+            });
+            robot.rotateDisplay(ROTATION_0);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            // Display rotation for fixed-orientation portrait apps should always be 0.
+            robot.assertCompatibilityInfoSentWithDisplayRotation(ROTATION_0);
+            // Sensor orientation should NOT change since override is disabled.
+            robot.assertCompatibilityInfoSentWithSensorOverride(false);
+            // Letterboxing should still be applied because SRO is enabled.
+            robot.assertCompatibilityInfoSentWithLetterbox(true);
+            // Default is true, and should be disabled (false) for camera compat.
+            robot.assertCompatibilityInfoSentWithInverseTransformAllowed(false);
+            // Rotate and crop value should offset by the change in sensor orientation:
+            // (0 - 0) % 360 = 0.
+            robot.assertCompatibilityInfoSentWithRotateAndCrop(ROTATION_0);
         });
     }
 
@@ -594,6 +643,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
         runTestScenario((robot) -> {
             robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
                     WINDOWING_MODE_FREEFORM);
+            robot.setupCameraSensor(0);
             robot.setupSupportedRotateAndCropModes(new int[]{SCALER_ROTATE_AND_CROP_NONE,
                     SCALER_ROTATE_AND_CROP_AUTO});
             robot.applyOnConf(c -> c.enableCameraCompatLandscapeToPortraitTreatment(true));
@@ -607,7 +657,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
     }
 
     @Test
-    @Ignore("b/498068211")
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
     public void testOnCameraOpened_fixedOrientExtDisplRotateAndCropNotSupported_sandbDispRotOnly() {
         runTestScenario((robot) -> {
             // Setup default display.
@@ -618,11 +668,10 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
                     WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
             robot.setupSupportedRotateAndCropModes(new int[]{SCALER_ROTATE_AND_CROP_NONE,
                     SCALER_ROTATE_AND_CROP_AUTO});
-            // Sensor rotation is continuous, and counted in the opposite direction from display
-            // rotation: 360 - 100 = 260, and 260 is closest to ROTATION_270.
-            robot.setSensorOrientation(100);
 
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+            robot.clearCallbackInvocations();
+            robot.setSensorRotation(ROTATION_270);
 
             // Display rotation should be the same as the camera rotation (see comment above), if
             // required rotate and crop is not available.
@@ -637,7 +686,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
     }
 
     @Test
-    @Ignore("b/498068211")
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
     public void testOnCameraOpened_externalDisplayResponsive_sandboxDisplayRotationOnly() {
         runTestScenario((robot) -> {
             // Setup default display.
@@ -646,11 +695,10 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             // Setup external display and the activity on it.
             robot.configureActivityAndDisplay(SCREEN_ORIENTATION_FULL_USER, ORIENTATION_PORTRAIT,
                     WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
-            // Sensor rotation is continuous, and counted in the opposite direction from display
-            // rotation: 360 - 100 = 260, and 260 is closest to ROTATION_270.
-            robot.setSensorOrientation(100);
 
             robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+            robot.clearCallbackInvocations();
+            robot.setSensorRotation(ROTATION_270);
 
             // Display rotation should be the same as the camera rotation (see comment above).
             robot.assertCompatibilityInfoSentWithDisplayRotation(ROTATION_270);
@@ -761,6 +809,100 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
         });
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    public void testCameraOpened_externalDisplay_enablesSensorListener() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
+            robot.checkOrientationEventListenerSetUp(false);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.checkOrientationEventListenerSetUp(true);
+        });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    public void testCameraClosed_externalDisplay_disablesSensorListener() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+            robot.checkOrientationEventListenerSetUp(true);
+
+            robot.onCameraClosed(CAMERA_ID_1);
+            robot.checkOrientationEventListenerSetUp(false);
+        });
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    public void testCameraOpened_externalDisplay_flagDisabled_doesNotEnableSensorListener() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.checkOrientationEventListenerSetUp(false);
+        });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    public void testActivityMigration_toExternalDisplay_enablesListener() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM, TYPE_INTERNAL);
+
+            robot.activity().createSecondaryDisplay();
+
+            final DisplayContent secondaryDc = robot.activity().secondaryDisplayContent();
+            doReturn(secondaryDc.getDisplayInfo()).when(
+                    secondaryDc.mWmService.mDisplayManagerInternal).getDisplayInfo(
+                    secondaryDc.mDisplayId);
+
+            robot.checkOrientationEventListenerSetUp(false);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.checkOrientationEventListenerSetUp(false);
+
+            robot.activity().moveTaskBetweenDisplays();
+
+            robot.checkOrientationEventListenerSetUp(true);
+        });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CAMERA_COMPAT_CONNECTED_DISPLAY_TREATMENT_REENABLE)
+    public void testActivityMigration_fromExternalDisplay_disablesListener() {
+        runTestScenario((robot) -> {
+            robot.configureActivityAndDisplay(SCREEN_ORIENTATION_PORTRAIT, ORIENTATION_LANDSCAPE,
+                    WINDOWING_MODE_FREEFORM, TYPE_EXTERNAL);
+
+            robot.activity().createNewDisplay(TYPE_INTERNAL, true /* asSecondaryDisplay */);
+
+            final DisplayContent secondaryDc = robot.activity().secondaryDisplayContent();
+            doReturn(secondaryDc.getDisplayInfo()).when(
+                    secondaryDc.mWmService.mDisplayManagerInternal).getDisplayInfo(
+                    secondaryDc.mDisplayId);
+
+            robot.checkOrientationEventListenerSetUp(false);
+
+            robot.onCameraOpened(CAMERA_ID_1, TEST_PACKAGE_1);
+
+            robot.checkOrientationEventListenerSetUp(true);
+
+            robot.activity().moveTaskBetweenDisplays();
+
+            robot.checkOrientationEventListenerSetUp(false);
+        });
+    }
+
     /**
      * Runs a test scenario providing a Robot.
      */
@@ -778,6 +920,8 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
         private CameraManager.AvailabilityCallback mCameraAvailabilityCallback;
 
         private final CameraManager mMockCameraManager = mock(CameraManager.class);
+        private final CameraCharacteristics mMockCameraCharacteristics =
+                mock(CameraCharacteristics.class);
 
         AppCompatCameraSimReqOrientationPolicyRobotTests(@NonNull WindowTestsBase windowTestsBase) {
             super(windowTestsBase);
@@ -807,6 +951,9 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
         void onPostActivityCreation(@NonNull ActivityRecord activity) {
             super.onPostActivityCreation(activity);
             setupCameraManager();
+            // Disable BLASTSyncEngine timeout because setupHandler mocks postDelayed to execute
+            // synchronously, which could trigger BLASTSyncEngine timeout immediately.
+            mWindowTestsBase.disableBLASTSyncEngineTimeout();
             setupHandler();
             setupMockApplicationThread();
         }
@@ -838,6 +985,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
                 c.enableCameraCompatRefresh(true);
                 c.enableCameraCompatRefreshCycleThroughStop(true);
                 c.enableCameraCompatSplitScreenAspectRatio(false);
+                c.enableCameraCompatSimReqOrientationHeuristic(true);
             });
         }
 
@@ -857,24 +1005,36 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
                     SCALER_ROTATE_AND_CROP_180,
                     SCALER_ROTATE_AND_CROP_270,
                     SCALER_ROTATE_AND_CROP_AUTO});
-        }
-
-        private void setupSupportedRotateAndCropModes(int[] rotateAndCropModes) {
-            final CameraCharacteristics cameraCharacteristics = mock(CameraCharacteristics.class);
-            doReturn(rotateAndCropModes).when(cameraCharacteristics).get(
-                    CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES);
+            // Sensor orientations 0 and 180 are landscape, 90 and 270 are portrait.
+            setupCameraSensor(90);
+            setupCameraFacing(LENS_FACING_FRONT);
             try {
-                doReturn(cameraCharacteristics).when(mMockCameraManager)
+                doReturn(mMockCameraCharacteristics).when(mMockCameraManager)
                         .getCameraCharacteristics(anyString());
             } catch (Exception e) {
                 throw new AssertionError("Unable to setup supported camera compat modes.", e);
             }
         }
 
+        private void setupSupportedRotateAndCropModes(int[] rotateAndCropModes) {
+            doReturn(rotateAndCropModes).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES);
+        }
+
+        private void setupCameraSensor(int sensorOrientation) {
+            doReturn(sensorOrientation).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.SENSOR_ORIENTATION);
+        }
+
+        private void setupCameraFacing(int cameraFacing) {
+            doReturn(cameraFacing).when(mMockCameraCharacteristics).get(
+                    CameraCharacteristics.LENS_FACING);
+        }
+
         private void setupHandler() {
             final Handler handler = activity().top().mWmService.mH;
             spyOn(handler);
-
+            // Executed synchronously because onCameraOpened/onCameraClosed may post with delay.
             doAnswer(invocation -> {
                 ((Runnable) invocation.getArgument(0)).run();
                 return null;
@@ -953,6 +1113,10 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             activity().top().detachFromProcess();
         }
 
+        void clearCallbackInvocations() {
+            clearInvocations(activity().top().app.getThread());
+        }
+
         void setIgnoreOrientationRequest(boolean ignoreOrientationRequest) {
             activity().displayContent().setIgnoreOrientationRequest(ignoreOrientationRequest);
         }
@@ -967,7 +1131,8 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
 
         void checkIsCameraRunningAndWindowingModeEligible(boolean expected) {
             assertEquals(expected, cameraCompatFreeformPolicy()
-                    .isCameraRunningAndWindowingModeEligible(activity().top()));
+                    .isCameraRunningAndWindowingModeEligible(activity().top(),
+                            /* checkOrientation */ false));
         }
 
         void checkIsFreeformLetterboxingForCameraAllowed(boolean expected) {
@@ -1024,6 +1189,7 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             assertCompatibilityInfoSentWithDisplayRotation(expectedRotation, /* times */ 1,
                     /* order */ 0);
         }
+
         void assertCompatibilityInfoSentWithDisplayRotation(@Surface.Rotation int
                 expectedRotation, int times, int order) {
             final CompatibilityInfo compatInfo = getCompatibilityInfo(times, order);
@@ -1127,17 +1293,22 @@ public class AppCompatCameraSimReqOrientationPolicyTests extends WindowTestsBase
             return testBase().mWm.mAppCompatCameraPolicy.mSimReqOrientationPolicy;
         }
 
-        void setSensorOrientation(int orientation) {
-            final OrientationEventListener orientationEventListener = cameraCompatFreeformPolicy()
+        void setSensorRotation(@Surface.Rotation int rotation) {
+            final WindowOrientationListener orientationEventListener = cameraCompatFreeformPolicy()
                     .mCameraDisplayRotationProvider.mOrientationEventListener;
             if (orientationEventListener != null) {
-                orientationEventListener.onOrientationChanged(orientation);
+                orientationEventListener.onProposedRotationChanged(rotation);
             }
         }
 
         void makeCurrentDisplayDefault() {
             doReturn(activity().displayContent()).when(testBase().mWm)
                     .getDefaultDisplayContentLocked();
+        }
+
+        void checkOrientationEventListenerSetUp(boolean expected) {
+            assertEquals(expected, cameraCompatFreeformPolicy()
+                    .mCameraDisplayRotationProvider.mOrientationEventListener != null);
         }
     }
 }

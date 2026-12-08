@@ -27,9 +27,11 @@ import android.app.appfunctions.ExecuteAppFunctionAidlRequest;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.SafeOneTimeExecuteAppFunctionCallback;
 import android.os.Build;
+import android.os.IBinder;
 import android.os.ICancellationSignal;
 import android.os.UserHandle;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.SparseArray;
 
@@ -174,17 +176,20 @@ public final class MultiUserDynamicAppFunctionRegistry {
      * @param request Request to execute.
      * @param safeExecuteAppFunctionCallback Callback to report results to.
      * @param cancellationTransport The cancellation signal.
+     * @param callerBinder Binder of the caller process.
      * @throws IllegalStateException If the user was not unlocked.
      */
     public void executeAppFunction(
             @NonNull ExecuteAppFunctionAidlRequest request,
             @NonNull SafeOneTimeExecuteAppFunctionCallback safeExecuteAppFunctionCallback,
-            @NonNull ICancellationSignal cancellationTransport) {
+            @NonNull ICancellationSignal cancellationTransport,
+            @NonNull IBinder callerBinder) {
         getPerUserRegistry(request.getUserHandle())
                 .executeAppFunction(
                         request.getClientRequest(),
                         safeExecuteAppFunctionCallback,
-                        cancellationTransport);
+                        cancellationTransport,
+                        callerBinder);
     }
 
     /**
@@ -247,6 +252,25 @@ public final class MultiUserDynamicAppFunctionRegistry {
                 return;
             }
             Log.d(TAG, message + String.join(", ", identifiers));
+        }
+    }
+
+    /**
+     * Dumps the state of the registry.
+     */
+    public void dump(@NonNull IndentingPrintWriter pw) {
+        synchronized (mCrossUserLock) {
+            pw.println("MultiUserDynamicAppFunctionRegistry:");
+            pw.increaseIndent();
+            for (int i = 0; i < mPerUserRegistrations.size(); i++) {
+                int userId = mPerUserRegistrations.keyAt(i);
+                DynamicAppFunctionRegistry registry = mPerUserRegistrations.valueAt(i);
+                pw.println("User " + userId + ":");
+                pw.increaseIndent();
+                registry.dump(pw);
+                pw.decreaseIndent();
+            }
+            pw.decreaseIndent();
         }
     }
 }

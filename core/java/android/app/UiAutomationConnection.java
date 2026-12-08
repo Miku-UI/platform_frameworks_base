@@ -18,6 +18,7 @@ package android.app;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.IAccessibilityServiceClient;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -37,6 +38,7 @@ import android.os.ServiceManager;
 import android.os.UserHandle;
 import android.permission.IPermissionManager;
 import android.util.Log;
+import android.view.Display;
 import android.view.IWindowManager;
 import android.view.InputDevice;
 import android.view.InputEvent;
@@ -46,6 +48,7 @@ import android.view.SurfaceControl;
 import android.view.WindowAnimationFrameStats;
 import android.view.WindowContentFrameStats;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.Flags;
 import android.view.accessibility.IAccessibilityManager;
 import android.window.ScreenCaptureInternal;
 import android.window.ScreenCaptureInternal.CaptureArgs;
@@ -58,6 +61,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 /**
  * This is a remote object that is passed from the shell to an instrumentation
@@ -65,9 +69,8 @@ import java.util.List;
  * instrumentation cannot. These privileged operations are needed for implementing
  * a {@link UiAutomation} that enables across application testing by simulating
  * user actions and performing screen introspection.
- *
- * @hide
  */
+@Hide
 public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
 
     private static final String TAG = "UiAutomationConnection";
@@ -98,6 +101,8 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
 
     private int mOwningUid;
 
+    private DeathRecipient mDeathRecipient;
+
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public UiAutomationConnection() {
         Log.d(TAG, "Created on user " + Process.myUserHandle());
@@ -117,6 +122,15 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
             registerUiTestAutomationServiceLocked(client,
                     Binder.getCallingUserHandle().getIdentifier(), flags);
             storeRotationStateLocked();
+            if (Flags.cleanupUiAutomationPermissions()) {
+                mDeathRecipient = new DeathRecipient();
+                try {
+                    client.asBinder().linkToDeath(mDeathRecipient, 0);
+                } catch (RemoteException e) {
+                    disconnectInternalLocked();
+                    throw new IllegalStateException("Failed to link to death", e);
+                }
+            }
         }
     }
 
@@ -128,9 +142,13 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
             if (!isConnectedLocked()) {
                 throw new IllegalStateException("Already disconnected.");
             }
-            mOwningUid = -1;
-            unregisterUiTestAutomationServiceLocked();
-            restoreRotationStateLocked();
+            if (Flags.cleanupUiAutomationPermissions()) {
+                disconnectInternalLocked();
+            } else {
+                mOwningUid = -1;
+                unregisterUiTestAutomationServiceLocked();
+                restoreRotationStateLocked();
+            }
         }
     }
 
@@ -391,7 +409,7 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
     }
 
     @Override
-    public void adoptShellPermissionIdentity(int uid, @Nullable String[] permissions)
+    public void adoptShellPermissionIdentity(@Nullable String[] permissions)
             throws RemoteException {
         synchronized (mLock) {
             throwIfCalledByNotTrustedUidLocked();
@@ -400,7 +418,7 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
         }
         final long identity = Binder.clearCallingIdentity();
         try {
-            mActivityManager.startDelegateShellPermissionIdentity(uid, permissions);
+            mActivityManager.startDelegateShellPermissionIdentity(mOwningUid, permissions);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -415,7 +433,7 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
         }
         final long identity = Binder.clearCallingIdentity();
         try {
-            mActivityManager.stopDelegateShellPermissionIdentity();
+            mActivityManager.stopDelegateShellPermissionIdentity(mOwningUid);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -431,7 +449,7 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
         }
         final long identity = Binder.clearCallingIdentity();
         try {
-            return mActivityManager.getDelegatedShellPermissions();
+            return mActivityManager.getDelegatedShellPermissions(mOwningUid);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -499,6 +517,18 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
             mActivityManager.clearAllOverridePermissionStates(callingUid);
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private final class DeathRecipient implements IBinder.DeathRecipient {
+        @Override
+        public void binderDied() {
+            synchronized (mLock) {
+                if (isConnectedLocked()) {
+                    Log.i(TAG, "Client died, disconnecting");
+                    disconnectInternalLocked();
+                }
+            }
         }
     }
 
@@ -667,10 +697,35 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
         }
     }
 
+    private void disconnectInternalLocked() {
+        int savedOwningUid = mOwningUid;
+        if (mDeathRecipient != null && mClient != null) {
+            try {
+                mClient.asBinder().unlinkToDeath(mDeathRecipient, 0);
+            } catch (NoSuchElementException e) {
+                // Ignore. If called from binderDied, the link is already broken.
+            }
+        }
+        mDeathRecipient = null;
+        mOwningUid = -1;
+        unregisterUiTestAutomationServiceLocked();
+        restoreRotationStateLocked();
+        try {
+            mActivityManager.stopDelegateShellPermissionIdentity(savedOwningUid);
+            // Only root can add override permission states. We can only clear them
+            // if the current process (the am process) is also root. In binderDied(),
+            // attempting to clear overrides when running as shell would throw a
+            // SecurityException.
+            if (Process.myUid() == Process.ROOT_UID) {
+                mActivityManager.clearAllOverridePermissionStates(savedOwningUid);
+            }
+        } catch (RemoteException e) {
+            Log.e(TAG, "Error during cleanup", e);
+        }
+    }
+
     private void registerUiTestAutomationServiceLocked(IAccessibilityServiceClient client,
             @UserIdInt int userId, int flags) {
-        IAccessibilityManager manager = IAccessibilityManager.Stub.asInterface(
-                ServiceManager.getService(Context.ACCESSIBILITY_SERVICE));
         final AccessibilityServiceInfo info = new AccessibilityServiceInfo();
         info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
@@ -686,7 +741,8 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
         try {
             // Calling out with a lock held is fine since if the system
             // process is gone the client calling in will be killed.
-            manager.registerUiTestAutomationService(mToken, client, info, userId, flags);
+            mAccessibilityManager.registerUiTestAutomationService(
+                    mToken, client, info, userId, flags);
             mClient = client;
         } catch (RemoteException re) {
             throw new IllegalStateException("Error while registering UiTestAutomationService for "
@@ -695,12 +751,10 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
     }
 
     private void unregisterUiTestAutomationServiceLocked() {
-        IAccessibilityManager manager = IAccessibilityManager.Stub.asInterface(
-              ServiceManager.getService(Context.ACCESSIBILITY_SERVICE));
         try {
             // Calling out with a lock held is fine since if the system
             // process is gone the client calling in will be killed.
-            manager.unregisterUiTestAutomationService(mClient);
+            mAccessibilityManager.unregisterUiTestAutomationService(mClient);
             mClient = null;
         } catch (RemoteException re) {
             throw new IllegalStateException("Error while unregistering UiTestAutomationService",
@@ -713,7 +767,8 @@ public final class UiAutomationConnection extends IUiAutomationConnection.Stub {
             if (mWindowManager.isRotationFrozen()) {
                 // Calling out with a lock held is fine since if the system
                 // process is gone the client calling in will be killed.
-                mInitialFrozenRotation = mWindowManager.getDefaultDisplayRotation();
+                int displayId = Display.DEFAULT_DISPLAY;
+                mInitialFrozenRotation = mWindowManager.getDisplayUserRotation(displayId);
             }
         } catch (RemoteException re) {
             /* ignore */

@@ -16,14 +16,15 @@
 
 package android.uilatencystats;
 
+import android.annotation.Hide;
+
 import java.util.List;
 
 /**
  * Listener for UI latency events registered to {@link
  * com.android.server.uilatencystats.UiLatencyStatsService} to subscribe to {@link Event}s.
- *
- * @hide
  */
+@Hide
 public interface UiLatencyEventListener {
     /** Returns the list of event IDs that this listener is interested in. */
     List<Integer> getEventIdsToListen();
@@ -35,4 +36,9 @@ public interface UiLatencyEventListener {
      * @param event The event that occurred.
      */
     void onEvent(Event event);
+
+    /** Util function for getting a trigger name from UiLatencyEventListener implementers. */
+    static String getPerfettoTriggerName(String statName) {
+        return "com.android.server.uilatencystats-" + statName;
+    }
 }

@@ -17,7 +17,7 @@
 #include "io/Util.h"
 
 #include "google/protobuf/io/zero_copy_stream_impl_lite.h"
-
+#include "io/ZipArchive.h"
 #include "trace/TraceBuffer.h"
 
 using ::android::StringPiece;
@@ -44,9 +44,38 @@ bool CopyInputStreamToArchive(IAaptContext* context, android::InputStream* in,
   return true;
 }
 
+static bool CopyFileToArchiveRaw(IAaptContext* context, io::IFile* file, std::string_view out_path,
+                                 const ::ZipEntry64* info, IArchiveWriter* writer) {
+  TRACE_CALL();
+  std::unique_ptr<io::IData> data = file->OpenAsRawData();
+  if (!data) {
+    context->GetDiagnostics()->Error(android::DiagMessage(file->GetSource())
+                                     << "failed to open raw file");
+    return false;
+  }
+  if (!writer->WriteFileRaw(out_path, info, data.get())) {
+    context->GetDiagnostics()->Error(android::DiagMessage()
+                                     << "failed to write raw " << out_path
+                                     << " to archive: " << writer->GetError());
+    return false;
+  }
+  return true;
+}
+
 bool CopyFileToArchive(IAaptContext* context, io::IFile* file, std::string_view out_path,
                        uint32_t compression_flags, IArchiveWriter* writer) {
   TRACE_CALL();
+  // Fast path: if we detect that the entry already used compression, likely
+  // by a previous state of the aapt2 pipeline, we respect that decision and
+  // avoid a costly read and recompression. If the current compression flags
+  // indicate max compression, skip only if the entry had also been compressed maximally.
+  bool want_max_compression = compression_flags & ArchiveEntry::kCompress;
+  bool want_fast_compression = compression_flags & ArchiveEntry::kCompressOThroughput;
+  if (file->WasCompressed() &&
+      (want_fast_compression || (file->UsesMaxCompression() && want_max_compression))) {
+    auto zip_file = static_cast<io::ZipFile*>(file);
+    return CopyFileToArchiveRaw(context, file, out_path, zip_file->GetZipEntry(), writer);
+  }
   std::unique_ptr<io::IData> data = file->OpenAsData();
   if (!data) {
     context->GetDiagnostics()->Error(android::DiagMessage(file->GetSource())
@@ -58,7 +87,11 @@ bool CopyFileToArchive(IAaptContext* context, io::IFile* file, std::string_view 
 
 bool CopyFileToArchivePreserveCompression(IAaptContext* context, io::IFile* file,
                                           std::string_view out_path, IArchiveWriter* writer) {
-  uint32_t compression_flags = file->WasCompressed() ? ArchiveEntry::kCompress : 0u;
+  uint32_t compression_flags = 0u;
+  if (file->WasCompressed()) {
+    compression_flags =
+        file->UsesMinCompression() ? ArchiveEntry::kCompressOThroughput : ArchiveEntry::kCompress;
+  }
   return CopyFileToArchive(context, file, out_path, compression_flags, writer);
 }
 

@@ -19,6 +19,7 @@ import android.app.INotificationManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannel.SOCIAL_MEDIA_ID
+import android.app.NotificationManager
 import android.app.NotificationManager.IMPORTANCE_LOW
 import android.content.ComponentName
 import android.content.mockPackageManager
@@ -46,14 +47,16 @@ import com.android.systemui.Dependency
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.testCase
 import com.android.systemui.notifications.content.icon.AppIconProvider
+import com.android.systemui.notifications.content.icon.BridgedIconProvider
+import com.android.systemui.notifications.content.icon.NotificationIconStyleProvider
 import com.android.systemui.notifications.content.icon.mockAppIconProvider
+import com.android.systemui.notifications.content.icon.mockBridgedIconProvider
+import com.android.systemui.notifications.content.icon.mockNotificationIconStyleProvider
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.collection.EntryAdapter
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
 import com.android.systemui.statusbar.notification.promoted.domain.interactor.PackageDemotionInteractor
-import com.android.systemui.statusbar.notification.row.icon.NotificationIconStyleProvider
-import com.android.systemui.statusbar.notification.row.icon.mockNotificationIconStyleProvider
 import com.android.systemui.testKosmos
 import com.android.telecom.telecomManager
 import com.google.common.truth.Truth.assertThat
@@ -85,6 +88,7 @@ class BundledNotificationInfoTest : SysuiTestCase() {
 
     private val mockPackageManager = kosmos.mockPackageManager
     private val mockAppIconProvider = kosmos.mockAppIconProvider
+    private val mockBridgedIconProvider = kosmos.mockBridgedIconProvider
     private val mockIconStyleProvider = kosmos.mockNotificationIconStyleProvider
     private val uiEventLogger = kosmos.uiEventLoggerFake
     private val testableLooper by lazy { kosmos.testableLooper }
@@ -195,6 +199,28 @@ class BundledNotificationInfoTest : SysuiTestCase() {
     }
 
     @Test
+    fun testDone_doesNotUpdateNotificationChannel() {
+        notificationChannel.importance = NotificationManager.IMPORTANCE_DEFAULT
+        notificationChannel.setIsBundleChannel(true)
+        bindNotification()
+
+        underTest.findViewById<View>(R.id.done).performClick()
+        underTest.handleCloseControls(true, false)
+
+        testableLooper.processAllMessages()
+        verify(mockINotificationManager, never())
+            .updateNotificationChannelForPackage(anyString(), anyInt(), any())
+        verify(mockINotificationManager, never())
+            .setNotificationsEnabledWithImportanceLockForPackage(
+                anyString(),
+                anyInt(),
+                anyBoolean(),
+            )
+        assertThat(notificationChannel.importance).isEqualTo(NotificationManager.IMPORTANCE_DEFAULT)
+        assertThat(underTest.shouldBeSavedOnClose()).isFalse()
+    }
+
+    @Test
     fun testToggleCallsUpdate() {
         whenever(
                 mockINotificationManager.isAdjustmentSupportedForPackage(
@@ -269,6 +295,7 @@ class BundledNotificationInfoTest : SysuiTestCase() {
         pm: PackageManager = this.mockPackageManager,
         iNotificationManager: INotificationManager = this.mockINotificationManager,
         appIconProvider: AppIconProvider = this.mockAppIconProvider,
+        bridgedIconProvider: BridgedIconProvider = this.mockBridgedIconProvider,
         iconStyleProvider: NotificationIconStyleProvider = this.mockIconStyleProvider,
         onUserInteractionCallback: OnUserInteractionCallback = this.onUserInteractionCallback,
         channelEditorDialogController: ChannelEditorDialogController =
@@ -292,6 +319,7 @@ class BundledNotificationInfoTest : SysuiTestCase() {
             pm,
             iNotificationManager,
             appIconProvider,
+            bridgedIconProvider,
             iconStyleProvider,
             onUserInteractionCallback,
             channelEditorDialogController,

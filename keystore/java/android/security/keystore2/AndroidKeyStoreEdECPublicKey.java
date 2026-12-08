@@ -16,8 +16,10 @@
 
 package android.security.keystore2;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.security.KeyStoreSecurityLevel;
+import android.security.keystore.KeyProperties;
 import android.system.keystore2.KeyDescriptor;
 import android.system.keystore2.KeyMetadata;
 
@@ -30,9 +32,8 @@ import java.util.Objects;
 
 /**
  * {@link EdECPublicKey} backed by keystore.
- *
- * @hide
  */
+@Hide
 public class AndroidKeyStoreEdECPublicKey extends AndroidKeyStorePublicKey
         implements EdECPublicKey {
     /**
@@ -60,9 +61,6 @@ public class AndroidKeyStoreEdECPublicKey extends AndroidKeyStorePublicKey
             0x00,
     };
     private static final int ED25519_KEY_SIZE_BYTES = 32;
-
-    // Defined in RFC 8410.
-    private static final String ED25519_OID = "1.3.101.112";
 
     private EdECPoint mPoint;
 
@@ -97,7 +95,7 @@ public class AndroidKeyStoreEdECPublicKey extends AndroidKeyStorePublicKey
                 getUserKeyDescriptor(),
                 getKeyIdDescriptor().nspace,
                 getAuthorizations(),
-                ED25519_OID,
+                KeyProperties.ED25519_OID,
                 getSecurityLevel());
     }
 

@@ -18,10 +18,9 @@ package com.android.compose.gesture.effect
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.OverscrollEffect
-import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -30,11 +29,16 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.android.compose.gesture.effect.OffsetOverscrollEffect.Companion.DefaultMaxDistance
+import com.android.compose.gesture.DynamicFlingSpringFlag
+import com.android.compose.gesture.createOverscrollDistanceConverter
+import com.android.compose.gesture.effect.ProgressConverter.Companion.linear
+import com.android.compose.gesture.overscrollGestureTunableAsState
+import com.android.compose.gesture.rememberTunableOffsetOverscrollSpring
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 
@@ -42,34 +46,54 @@ import kotlinx.coroutines.CoroutineScope
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun rememberOffsetOverscrollEffect(
-    animationSpec: AnimationSpec<Float> = MaterialTheme.motionScheme.slowSpatialSpec(),
-    maxDistance: Dp = DefaultMaxDistance,
+    animationSpec: AnimationSpec<Float> = rememberTunableOffsetOverscrollSpring(),
+    options: ContentOverscrollEffectOptions = ContentOverscrollEffectOptions.Defaults,
 ): OffsetOverscrollEffect {
+    val overscrollDistanceConverter = rememberOverscrollDistanceConverter()
+
     val animationScope = rememberCoroutineScope()
-    return remember(animationScope, animationSpec, maxDistance) {
-        OffsetOverscrollEffect(animationScope, animationSpec, maxDistance)
+    return remember(animationScope, animationSpec, overscrollDistanceConverter, options) {
+        OffsetOverscrollEffect(animationScope, animationSpec, options, overscrollDistanceConverter)
     }
 }
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun rememberOffsetOverscrollEffectFactory(
-    animationSpec: AnimationSpec<Float> = MaterialTheme.motionScheme.slowSpatialSpec()
-): OverscrollFactory {
+    animationSpec: AnimationSpec<Float> = rememberTunableOffsetOverscrollSpring()
+): ContentOverscrollFactory {
+    val overscrollDistanceConverter = rememberOverscrollDistanceConverter()
     val animationScope = rememberCoroutineScope()
-    return remember(animationScope, animationSpec) {
-        OffsetOverscrollEffectFactory(animationScope, animationSpec)
+    return remember(animationScope, animationSpec, overscrollDistanceConverter) {
+        OffsetOverscrollEffectFactory(animationScope, animationSpec, overscrollDistanceConverter)
+    }
+}
+
+@Composable
+private fun rememberOverscrollDistanceConverter(): OverscrollDistanceConverter? {
+    if (!DynamicFlingSpringFlag.isEnabled) return null
+
+    val overscrollGestureTunable by overscrollGestureTunableAsState()
+    val density = LocalDensity.current
+
+    return remember(overscrollGestureTunable, density) {
+        overscrollGestureTunable.createOverscrollDistanceConverter(density)
     }
 }
 
 data class OffsetOverscrollEffectFactory(
     private val animationScope: CoroutineScope,
     private val animationSpec: AnimationSpec<Float>,
-) : OverscrollFactory {
-    override fun createOverscrollEffect(): OverscrollEffect {
+    private val distanceConverter: OverscrollDistanceConverter?,
+) : ContentOverscrollFactory {
+    override fun createContentOverscrollEffect(
+        options: ContentOverscrollEffectOptions
+    ): ContentOverscrollEffect {
         return OffsetOverscrollEffect(
             animationScope = animationScope,
             animationSpec = animationSpec,
+            distanceConverter = distanceConverter,
+            options = options,
         )
     }
 }
@@ -78,8 +102,17 @@ data class OffsetOverscrollEffectFactory(
 class OffsetOverscrollEffect(
     animationScope: CoroutineScope,
     animationSpec: AnimationSpec<Float>,
-    maxDistance: Dp = DefaultMaxDistance,
-) : BaseContentOverscrollEffect(animationScope, animationSpec) {
+    options: ContentOverscrollEffectOptions = ContentOverscrollEffectOptions.Defaults,
+    distanceConverter: OverscrollDistanceConverter? = null,
+) : BaseContentOverscrollEffect(animationScope, animationSpec, options, distanceConverter) {
+    private val useVisualDistance = distanceConverter != null
+
+    init {
+        if (useVisualDistance) {
+            DynamicFlingSpringFlag.assertInNewMode()
+        }
+    }
+
     override val node: DelegatableNode =
         object : Modifier.Node(), LayoutModifierNode {
             override fun MeasureScope.measure(
@@ -89,7 +122,16 @@ class OffsetOverscrollEffect(
                 val placeable = measurable.measure(constraints)
                 return layout(placeable.width, placeable.height) {
                     val offsetPx =
-                        computeOffset(density = this@measure, overscrollDistance, maxDistance)
+                        if (useVisualDistance) {
+                            visualDistance.value.toInt()
+                        } else {
+                            computeOffset(
+                                density = this@measure,
+                                rawDistance.value,
+                                DefaultMaxDistance,
+                            )
+                        }
+
                     if (offsetPx != 0) {
                         placeable.placeWithLayer(
                             with(requireConverter()) { offsetPx.toIntOffset() }

@@ -79,6 +79,19 @@ bool less_than_struct_with_name_and_id(const T& lhs,
 
 template <typename T, typename Func, typename Elements>
 T* FindElementsRunAction(android::StringPiece name, Elements& entries, Func action) {
+  // Fast path to skip the binary search if the new item is lexigraphically
+  // greater than the last item.
+  if (!entries.empty()) {
+    int cmp = name.compare(entries.back()->name);
+    if (cmp > 0) {
+      auto end_iter = entries.end();
+      return action(false, end_iter);
+    } else if (cmp == 0) {
+      auto last_iter = entries.end() - 1;
+      return action(true, last_iter);
+    }
+  }
+
   const auto iter =
       std::lower_bound(entries.begin(), entries.end(), name, less_than_struct_with_name<T>);
   const bool found = iter != entries.end() && name == (*iter)->name;
@@ -277,7 +290,14 @@ ResourceConfigValue* ResourceEntry::FindReadWriteFlagValue(const aapt::FeatureFl
 
 bool ResourceEntry::HasDefaultValue() const {
   // The default config should be at the top of the list, since the list is sorted.
-  return !values.empty() && values.front()->config == ConfigDescription::DefaultConfig();
+  if (!values.empty() && values.front()->config == ConfigDescription::DefaultConfig()) {
+    return true;
+  }
+  if (!readwrite_flag_values.empty() &&
+      readwrite_flag_values.front()->config == ConfigDescription::DefaultConfig()) {
+    return true;
+  }
+  return false;
 }
 
 ResourceTable::CollisionResult ResourceTable::ResolveFlagCollision(FlagStatus existing,
@@ -429,6 +449,18 @@ struct SortedVectorInserter : public Comparer {
   }
 
   T* Insert(std::vector<T>& el, T&& value) {
+    // Fast path: ResourceTable iteration is already sorted alphabetically. If
+    // the new element is greater than the last element, we can append in O(1)
+    // and skip the binary search.
+    if (!el.empty()) {
+      if (Comparer::operator()(el.back(), value)) {
+        el.push_back(std::move(value));
+        return &el.back();
+      }
+      if (!Comparer::operator()(value, el.back())) {
+        return &el.back();
+      }
+    }
     auto [found, it] = LowerBound(el, value);
     if (found) {
       return &*it;

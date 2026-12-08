@@ -27,20 +27,18 @@ import android.window.WindowContainerTransaction
 import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_DESK_SWITCH
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
-import com.android.window.flags.Flags
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
-import com.android.wm.shell.desktopmode.DesktopWallpaperActivity
 import com.android.wm.shell.desktopmode.SnapController
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.FADE_IN_SPRING_CONFIG
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.FADE_IN_START_FRACTION
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.FADE_OUT_SPRING_CONFIG
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.FADE_OUT_START_FRACTION
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.LATERAL_MOTION_SCREEN_PCT
-import com.android.wm.shell.desktopmode.multidesks.animation.DeskSwitchAnimationUtils.LATERAL_MOVEMENT_SPRING_CONFIG
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.FADE_IN_SPRING_CONFIG
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.FADE_IN_START_FRACTION
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.FADE_OUT_SPRING_CONFIG
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.FADE_OUT_START_FRACTION
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.LATERAL_MOTION_SCREEN_PCT
+import com.android.wm.shell.shared.animation.DeskSwitchAnimationConfig.LATERAL_MOVEMENT_SPRING_CONFIG
 import com.android.wm.shell.shared.animation.PhysicsAnimator
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.transition.Transitions
@@ -121,6 +119,20 @@ class DeskSwitchTransitionHandler(
             )
         return transition
     }
+
+    /**
+     * Starts a transition to switch to a desk from Home in the same display.
+     *
+     * @param syntheticFromDeskId A desk id used as a reference point (e.g. the default desk) to
+     *   determine the relative direction and positioning for the animation.
+     */
+    fun startTransitionFromHome(
+        wct: WindowContainerTransaction,
+        userId: Int,
+        displayId: Int,
+        syntheticFromDeskId: Int,
+        toDeskId: Int,
+    ): IBinder = startTransition(wct, userId, displayId, syntheticFromDeskId, toDeskId)
 
     override fun startAnimation(
         transition: IBinder,
@@ -203,7 +215,6 @@ class DeskSwitchTransitionHandler(
                     toDeskStartBounds.top.toFloat(),
                 )
             }
-            setFrameTimeline(Choreographer.getInstance().vsyncId)
             apply()
         }
 
@@ -214,11 +225,8 @@ class DeskSwitchTransitionHandler(
         val onAnimationEnd = {
             runningAnimationCount--
             if (runningAnimationCount <= 0) {
-                logD("All animations finished, finishing transition")
-                snapController.onDeskSwitchAnimationEnded(
-                    changes.displayId,
-                    changes.toDeskId
-                )
+                ProtoLog.d(WM_SHELL_DESKTOP_MODE, "All animations finished, finishing transition")
+                snapController.onDeskSwitchAnimationEnded(changes.displayId, changes.toDeskId)
                 finishTransaction.apply {
                     changes.fromDeskTasks.forEach { c -> setAlpha(c.leash, 0f) }
                     changes.toDeskTasks.forEach { c -> setAlpha(c.leash, 1f) }
@@ -233,27 +241,27 @@ class DeskSwitchTransitionHandler(
         var isFadeInStarted = false
 
         // Now actually start the animations.
-        logD("startAnimation: changes=%s", changes)
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "startAnimation: changes=%s", changes)
         snapController.onDeskSwitchAnimationStarting(
             changes.displayId,
             changes.fromDeskId,
-            changes.toDeskId
+            changes.toDeskId,
         )
         val tx = transactionProvider()
         // Animate the bounds animation, which triggers fade-in/out animations within it.
         PhysicsAnimator.getInstance(
-                DeskSwitchAnimationUtils.DeskBoundsChange(
+                DeskSwitchAnimationConfig.DeskBoundsChange(
                     fromDeskBounds = Rect(fromDeskStartBounds),
                     toDeskBounds = Rect(toDeskStartBounds),
                 )
             )
             .spring(
-                property = DeskSwitchAnimationUtils.DESK_BOUNDS_FROM_X,
+                property = DeskSwitchAnimationConfig.DESK_BOUNDS_FROM_X,
                 toPosition = fromDeskEndBounds.left.toFloat(),
                 config = LATERAL_MOVEMENT_SPRING_CONFIG,
             )
             .spring(
-                property = DeskSwitchAnimationUtils.DESK_BOUNDS_TO_X,
+                property = DeskSwitchAnimationConfig.DESK_BOUNDS_TO_X,
                 toPosition = toDeskEndBounds.left.toFloat(),
                 config = LATERAL_MOVEMENT_SPRING_CONFIG,
             )
@@ -288,26 +296,9 @@ class DeskSwitchTransitionHandler(
                 if (animFraction >= FADE_OUT_START_FRACTION && !isFadeOutStarted) {
                     isFadeOutStarted = true
                     val fadeOutTx = transactionProvider()
-                    PhysicsAnimator.getInstance(
-                            DeskSwitchAnimationUtils.DeskOpacityChange(
-                                leashes = changes.fromDeskTasks.map { it.leash },
-                                alpha = 1f,
-                            )
-                        )
-                        .spring(
-                            property = DeskSwitchAnimationUtils.DeskAlphaProperty(fadeOutTx),
-                            toPosition = 0f,
-                            config = FADE_OUT_SPRING_CONFIG,
-                        )
-                        .withEndActions({
-                            logD("fade out animation finished")
-                            onAnimationEnd()
-                        })
-                        .apply {
-                            runningAnimationCount++
-                            logD("fade out animation starting")
-                            start()
-                        }
+                    runningAnimationCount++
+                    ProtoLog.d(WM_SHELL_DESKTOP_MODE, "fade out animation starting")
+                    startFadeOutAnimation(fadeOutTx, changes.fromDeskTasks, onAnimationEnd)
                 }
 
                 // When progress > 40% for the first time, start the fade-in spring
@@ -319,30 +310,14 @@ class DeskSwitchTransitionHandler(
                         changes.toDesk?.leash?.let { leash -> setAlpha(leash, 1f) }
                         apply()
                     }
-                    PhysicsAnimator.getInstance(
-                            DeskSwitchAnimationUtils.DeskOpacityChange(
-                                leashes = changes.toDeskTasks.map { it.leash },
-                                alpha = 0f,
-                            )
-                        )
-                        .spring(
-                            property = DeskSwitchAnimationUtils.DeskAlphaProperty(fadeInTx),
-                            toPosition = 1f,
-                            config = FADE_IN_SPRING_CONFIG,
-                        )
-                        .withEndActions({
-                            logD("fade in animation finished")
-                            onAnimationEnd()
-                        })
-                        .apply {
-                            runningAnimationCount++
-                            logD("fade in animation starting")
-                            start()
-                        }
+                    runningAnimationCount++
+                    ProtoLog.d(WM_SHELL_DESKTOP_MODE, "fade in animation starting")
+                    startFadeInAnimation(fadeInTx, changes.toDeskTasks, onAnimationEnd)
                 }
 
-                if (DeskSwitchAnimationUtils.DEBUG_ANIMATION) {
-                    logD(
+                if (DeskSwitchAnimationConfig.DEBUG) {
+                    ProtoLog.d(
+                        WM_SHELL_DESKTOP_MODE,
                         "tick(%f): fromAnimBounds=%s toAnimBounds=%s fadeOut=%f fadeIn=%f",
                         animFraction,
                         fromDeskAnimBounds,
@@ -371,7 +346,7 @@ class DeskSwitchTransitionHandler(
                 }
             }
             .withEndActions({
-                logD("lateral animation finished")
+                ProtoLog.d(WM_SHELL_DESKTOP_MODE, "lateral animation finished")
                 onAnimationEnd()
             })
             .apply {
@@ -442,6 +417,52 @@ class DeskSwitchTransitionHandler(
         return (distanceTravelled / totalDistance).let { kotlin.math.abs(it) }
     }
 
+    private fun startFadeOutAnimation(
+        fadeOutTx: SurfaceControl.Transaction,
+        tasksToFadeOut: List<TransitionInfo.Change>,
+        onAnimationEnd: () -> Unit,
+    ) {
+        PhysicsAnimator.getInstance(
+                DeskSwitchAnimationConfig.DeskOpacityChange(
+                    leashes = tasksToFadeOut.map { it.leash },
+                    alpha = 1f,
+                )
+            )
+            .spring(
+                property = DeskSwitchAnimationConfig.DeskAlphaProperty(fadeOutTx),
+                toPosition = 0f,
+                config = FADE_OUT_SPRING_CONFIG,
+            )
+            .withEndActions({
+                ProtoLog.d(WM_SHELL_DESKTOP_MODE, "fade out animation finished")
+                onAnimationEnd()
+            })
+            .start()
+    }
+
+    private fun startFadeInAnimation(
+        fadeInTx: SurfaceControl.Transaction,
+        tasksToFadeIn: List<TransitionInfo.Change>,
+        onAnimationEnd: () -> Unit,
+    ) {
+        PhysicsAnimator.getInstance(
+                DeskSwitchAnimationConfig.DeskOpacityChange(
+                    leashes = tasksToFadeIn.map { it.leash },
+                    alpha = 0f,
+                )
+            )
+            .spring(
+                property = DeskSwitchAnimationConfig.DeskAlphaProperty(fadeInTx),
+                toPosition = 1f,
+                config = FADE_IN_SPRING_CONFIG,
+            )
+            .withEndActions({
+                ProtoLog.d(WM_SHELL_DESKTOP_MODE, "fade in animation finished")
+                onAnimationEnd()
+            })
+            .start()
+    }
+
     /** Describes the changes involved in a desk switch transition. */
     private data class DeskSwitchChanges(
         val displayId: Int,
@@ -473,12 +494,6 @@ class DeskSwitchTransitionHandler(
         }
     }
 
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
     private data class PendingSwitch(
         val displayId: Int,
         val userId: Int,
@@ -486,7 +501,7 @@ class DeskSwitchTransitionHandler(
         val toDeskId: Int,
     )
 
-    private companion object {
-        private const val TAG = "DeskSwitchTransitionHandler"
+    companion object {
+        const val TAG = "DeskSwitchTransitionHandler"
     }
 }

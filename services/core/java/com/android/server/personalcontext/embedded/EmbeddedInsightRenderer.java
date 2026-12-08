@@ -18,10 +18,12 @@ package com.android.server.personalcontext.embedded;
 
 import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.os.RemoteException;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
+import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.PublishedContextInsight;
 import android.util.Log;
 import android.util.Slog;
@@ -29,7 +31,10 @@ import android.util.Slog;
 import androidx.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.content.PackageMonitor;
 import com.android.server.personalcontext.AccessController;
+import com.android.server.personalcontext.ContextSurface;
+import com.android.server.personalcontext.InsightRenderParams;
 import com.android.server.personalcontext.OperatingModeProvider;
 import com.android.server.personalcontext.component.Renderer;
 
@@ -38,7 +43,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-/** @hide */
+@Hide
 public class EmbeddedInsightRenderer implements Renderer {
     private static final String TAG = "EmbeddedInsightRenderer";
 
@@ -68,6 +73,11 @@ public class EmbeddedInsightRenderer implements Renderer {
         mClientRegistry = clientRegistry;
         mVisualizerRegistry = visualizerRegistry;
         mExecutor = executor;
+    }
+
+    /** Return this renderer's {@link PackageMonitor}. */
+    public PackageMonitor getPackageMonitor() {
+        return mVisualizerRegistry.getPackageMonitor();
     }
 
     /**
@@ -115,7 +125,7 @@ public class EmbeddedInsightRenderer implements Renderer {
             unregisterInsightSurfaceClient(client.getId());
         }
 
-        mVisualizerRegistry.stopMonitoringPackagesForVisualizers();
+        mVisualizerRegistry.stopRegisteringVisualizers();
         mIsRegistered = false;
     }
 
@@ -138,7 +148,9 @@ public class EmbeddedInsightRenderer implements Renderer {
                     unregisterInsightSurfaceClient(clientInfo.getId());
                 }, 0);
             } catch (RemoteException e) {
-                throw e.rethrowFromSystemServer();
+                Slog.e(
+                        TAG,
+                        "Error linking to client death (id=" + clientInfo.getId() + ")", e);
             }
         });
     }
@@ -176,35 +188,72 @@ public class EmbeddedInsightRenderer implements Renderer {
     }
 
     @Override
-    public boolean isInterestedInInsight(PublishedContextInsight insight) {
+    public boolean isInterestedInInsight(ContextInsight insight) {
         // Embedded insights should be rendered due to a RenderToken, which bypasses this filter.
         // We don't want any other random insights.
         return false;
     }
 
     @Override
-    public void render(@NonNull PublishedContextInsight publishedContextInsight,
-            RenderToken renderToken) {
+    public void render(
+            @NonNull InsightRenderParams params,
+            @NonNull ContextSurface contextSurface) {
+        final ContextInsight insight = params.getInsight();
         mExecutor.execute(() -> {
             if (mClientRegistry.isEmpty()) {
                 logDebug("NO embedded surface clients!");
                 return;
             }
 
-            if (mVisualizerRegistry.isEmpty()) {
-                logDebug("NO visualizers!");
+            // TODO: Replace RenderToken usage.
+            if (!(contextSurface instanceof ContextSurface.RenderTokenContextSurface)) {
+                Slog.w(TAG, "EmbeddedInsightRenderer requires a RenderTokenContextSurface");
+                return;
+            }
+
+            final RenderToken renderToken =
+                    ((ContextSurface.RenderTokenContextSurface) contextSurface).getRenderToken();
+
+            final InsightSurfaceClientInfo client = clientFromRenderToken(renderToken);
+            if (client == null) {
+                logDebug("no client found for insight [" + insight + "]");
+                return;
+            }
+
+            if (insight != null) {
+                logDebug("creating visualization for client");
+                mVisualizerRegistry.createVisualizationForClient(insight, client,
+                        renderToken);
+            } else {
+                Slog.w(TAG, "Insight is null.");
+            }
+        });
+    }
+
+    @Override
+    public void render(
+            @NonNull PublishedContextInsight insight,
+            @NonNull RenderToken renderToken) {
+        mExecutor.execute(() -> {
+            if (mClientRegistry.isEmpty()) {
+                logDebug("NO embedded surface clients!");
+                return;
+            }
+
+            if (renderToken == null) {
+                logDebug("renderToken is null");
                 return;
             }
 
             final InsightSurfaceClientInfo client = clientFromRenderToken(renderToken);
             if (client == null) {
                 logDebug("no client found for insight ["
-                        + publishedContextInsight.getInsight() + "]");
+                        + insight.getInsight() + "]");
                 return;
             }
 
             logDebug("creating visualization for client");
-            mVisualizerRegistry.createVisualizationForClient(publishedContextInsight, client,
+            mVisualizerRegistry.createVisualizationForClient(insight.getInsight(), client,
                     renderToken);
         });
     }
@@ -220,6 +269,8 @@ public class EmbeddedInsightRenderer implements Renderer {
     public void dump(@NonNull PrintWriter fout) {
         fout.write("EmbeddedInsightRenderer\n");
         fout.write("=======================\n");
+        fout.println(" isRegistered=" + mIsRegistered);
+        fout.write("\n");
         mClientRegistry.dump(fout);
         mVisualizerRegistry.dump(fout);
         fout.write("\n");

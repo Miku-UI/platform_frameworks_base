@@ -29,11 +29,11 @@ import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.FlagsParameterization
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags.FLAG_COMMUNAL_HUB
-import com.android.systemui.Flags.FLAG_GLANCEABLE_HUB_BLURRED_BACKGROUND
 import com.android.systemui.Flags.FLAG_GLANCEABLE_HUB_V2
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.broadcast.broadcastDispatcher
 import com.android.systemui.communal.data.repository.CommunalSettingsRepositoryImpl.Companion.GLANCEABLE_HUB_BACKGROUND_SETTING
+import com.android.systemui.communal.data.model.SuppressionReason
 import com.android.systemui.communal.shared.model.CommunalBackgroundType
 import com.android.systemui.flags.Flags.COMMUNAL_SERVICE_ENABLED
 import com.android.systemui.flags.fakeFeatureFlagsClassic
@@ -216,14 +216,6 @@ class CommunalSettingsRepositoryImplTest(flags: FlagsParameterization?) : SysuiT
         }
 
     @Test
-    @DisableFlags(FLAG_GLANCEABLE_HUB_BLURRED_BACKGROUND)
-    fun backgroundType_defaultValue() =
-        kosmos.runTest {
-            val backgroundType by collectLastValue(underTest.getBackground())
-            assertThat(backgroundType).isEqualTo(CommunalBackgroundType.ANIMATED)
-        }
-
-    @Test
     fun backgroundType_verifyAllValues() =
         kosmos.runTest {
             val backgroundType by collectLastValue(underTest.getBackground())
@@ -265,6 +257,46 @@ class CommunalSettingsRepositoryImplTest(flags: FlagsParameterization?) : SysuiT
 
             val enabled by collectLastValue(underTest.getSettingEnabledByUser())
             assertThat(enabled).isFalse()
+        }
+
+    @Test
+    fun isEnabled_whenNoSuppressionReasons_isTrue() =
+        kosmos.runTest {
+            val isEnabled by collectLastValue(underTest.isEnabled)
+
+            underTest.setSuppressionReasons(emptyList())
+
+            assertThat(isEnabled).isTrue()
+        }
+
+    @Test
+    fun isEnabled_whenSuppressedForUnknownReason_isFalse() =
+        kosmos.runTest {
+            val isEnabled by collectLastValue(underTest.isEnabled)
+
+            underTest.setSuppressionReasons(listOf(SuppressionReason.ReasonUnknown))
+
+            assertThat(isEnabled).isFalse()
+        }
+
+    @Test
+    fun isEnabled_whenSuppressedByDevicePolicy_isFalse() =
+        kosmos.runTest {
+            val isEnabled by collectLastValue(underTest.isEnabled)
+
+            underTest.setSuppressionReasons(listOf(SuppressionReason.ReasonDevicePolicy))
+
+            assertThat(isEnabled).isFalse()
+        }
+
+    @Test
+    fun isEnabled_whenSuppressedBySettingDisabled_isFalse() =
+        kosmos.runTest {
+            val isEnabled by collectLastValue(underTest.isEnabled)
+
+            underTest.setSuppressionReasons(listOf(SuppressionReason.ReasonSettingDisabled))
+
+            assertThat(isEnabled).isFalse()
         }
 
     private fun setKeyguardFeaturesDisabled(user: UserInfo, disabledFlags: Int) {

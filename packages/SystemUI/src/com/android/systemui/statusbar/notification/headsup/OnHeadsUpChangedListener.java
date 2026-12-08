@@ -18,39 +18,46 @@ package com.android.systemui.statusbar.notification.headsup;
 
 import android.annotation.NonNull;
 
-import com.android.systemui.statusbar.notification.collection.NotificationEntry;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 
 /**
  * A listener to heads up changes
  */
 public interface OnHeadsUpChangedListener {
     /**
-     * The state whether there exist pinned heads-ups or not changed.
+     * The heads up pinned status changed.
      *
-     * @param inPinnedMode whether there are any pinned heads-ups
+     * @param pinnedStatus the current heads up pinned status
      */
-    default void onHeadsUpPinnedModeChanged(boolean inPinnedMode) {}
+    default void onHeadsUpPinnedModeChanged(PinnedStatus pinnedStatus) {}
 
     /**
-     * A notification was just pinned to the top.
+     * An alert was just pinned to the top.
      */
-    default void onHeadsUpPinned(NotificationEntry entry) {}
+    default void onHeadsUpPinned(AlertModel alert) {}
 
     /**
-     * A notification was just unpinned from the top.
+     * An alert was just unpinned from the top.
      */
-    default void onHeadsUpUnPinned(NotificationEntry entry) {}
+    default void onHeadsUpUnPinned(AlertModel alert) {}
 
     /**
-     * A notification just became a heads up or turned back to its normal state.
+     * An alert just became heads-up or turned back to its normal state.
      *
-     * @param entry     the entry of the changed notification
-     * @param isHeadsUp whether the notification is now a headsUp notification
+     * @param alert   the changed alert
+     * @param isHeadsUp whether the alert is now heads-up
      */
-    default void onHeadsUpStateChanged(@NonNull NotificationEntry entry, boolean isHeadsUp) {}
+    default void onHeadsUpStateChanged(@NonNull AlertModel alert, boolean isHeadsUp) {}
+
+    /**
+     * Called when a heads-up notification starts or stops animating away.
+     *
+     * @param alert the alert whose animating-away state changed
+     */
+    default void onHeadsUpAnimatingAwayChanged(@NonNull AlertModel alert) {}
 
     /**
      * Called on HUN disappearing animation ends
      */
-    default void onHeadsUpAnimatingAwayEnded(@NonNull NotificationEntry entry) {}
+    default void onHeadsUpAnimatingAwayEnded(@NonNull AlertModel alert) {}
 }

@@ -46,6 +46,7 @@ import android.view.MotionEvent;
 import android.view.OnReceiveContentListener;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewRootImpl;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
@@ -80,7 +81,6 @@ import com.android.internal.logging.UiEvent;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dependency;
-import com.android.systemui.Flags;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.notification.collection.RemoteInputEntryAdapter;
@@ -250,9 +250,6 @@ public class RemoteInputView extends LinearLayout implements View.OnClickListene
         mProgressBar.setProgressTintList(accentColor);
         mProgressBar.setIndeterminateTintList(accentColor);
         mProgressBar.setSecondaryProgressTintList(accentColor);
-        if (!Flags.notificationRowTransparency()) {
-            setBackgroundColor(backgroundColor);
-        }
     }
 
     @Override
@@ -473,9 +470,7 @@ public class RemoteInputView extends LinearLayout implements View.OnClickListene
                 if (mWrapper != null) {
                     mWrapper.setRemoteInputVisible(false);
                 }
-                if (Flags.notificationRowTransparency()) {
-                    if (actionsContainer != null) actionsContainer.setAlpha(1);
-                }
+                if (actionsContainer != null) actionsContainer.setAlpha(1);
             }
         }
         unregisterBackCallback();
@@ -695,6 +690,10 @@ public class RemoteInputView extends LinearLayout implements View.OnClickListene
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (ev.getAction() == MotionEvent.ACTION_DOWN) {
             mController.requestDisallowLongPressAndDismiss();
+            ViewParent parent = getParent();
+            if (parent != null) {
+                parent.requestDisallowInterceptTouchEvent(true);
+            }
         }
         return super.onInterceptTouchEvent(ev);
     }
@@ -844,14 +843,6 @@ public class RemoteInputView extends LinearLayout implements View.OnClickListene
                     ObjectAnimator.ofFloat(fadeOutView, View.ALPHA, 1f, 0f);
             fadeOutViewAlphaAnimator.setDuration(FOCUS_ANIMATION_CROSSFADE_DURATION);
             fadeOutViewAlphaAnimator.setInterpolator(InterpolatorsAndroidX.LINEAR);
-            if (!Flags.notificationRowTransparency()) {
-                animatorSet.addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation, boolean isReverse) {
-                        fadeOutView.setAlpha(1f);
-                    }
-                });
-            }
             animatorSet.playTogether(alphaAnimator, scaleAnimator, fadeOutViewAlphaAnimator);
         }
         return animatorSet;

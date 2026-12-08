@@ -18,6 +18,7 @@ package android.hardware.contexthub;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -41,6 +42,7 @@ import android.util.SparseArray;
 
 import androidx.annotation.GuardedBy;
 
+import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.nio.ByteBuffer;
@@ -55,13 +57,12 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 
 /**
  * An object representing an endpoint exposed to ContextHub and VendorHub. The object encapsulates
  * the lifecycle and message callbacks for an endpoint.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_OFFLOAD_API)
@@ -71,9 +72,8 @@ public class HubEndpoint {
     /**
      * Constants describing the outcome of operations through HubEndpoints (like opening/closing of
      * sessions or stopping of endpoints).
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"REASON_"},
@@ -193,14 +193,27 @@ public class HubEndpoint {
             MessageQueue queue, DataFlowJniCallback callback, long hubId, long endpointId);
 
     /**
+     * Calculates the size of the data flow region in bytes.
+     *
+     * @param elementSize The size of each data element in bytes.
+     * @param alignment The alignment of each data element in bytes.
+     * @param minElementCount The minimum number of elements in the data flow.
+     * @param maxElementCount The maximum number of elements in the data flow.
+     * @return The size of the data flow region in bytes.
+     */
+    private static native int[] native_calculateDataFlowConfig(
+            int elementSize, int alignment, int minElementCount, int maxElementCount);
+
+    /**
      * @param nativeHandle The native handle created in native_init.
      * @param regionId The ID of the shared data region.
      * @param regionSize The size of the shared data region in bytes.
      * @param regionFd The file descriptor of the shared data region.
      * @param elementSize The size of each data element in bytes.
      * @param alignment The alignment of each data element in bytes.
-     * @param minElementCount The minimum number of elements in the data flow.
-     * @param maxElementCount The maximum number of elements in the data flow.
+     * @param blockCapacity The capacity of each data block.
+     * @param minBlockCount The minimum number of blocks.
+     * @param maxBlockCount The maximum number of blocks.
      * @return An int array comprised of [metadataOffset, wakingFds, nonWakingFds, halAckFds] of the
      *     new data flow.
      */
@@ -211,8 +224,9 @@ public class HubEndpoint {
             int regionFd,
             int elementSize,
             int alignment,
-            int minElementCount,
-            int maxElementCount);
+            int blockCapacity,
+            int minBlockCount,
+            int maxBlockCount);
 
     private static final int NATIVE_CREATE_DATA_FLOW_INFO_ARRAY_SIZE = 4;
 
@@ -229,6 +243,10 @@ public class HubEndpoint {
      * @param regionId The ID of the shared data region.
      * @param regionSize The size of the shared data region in bytes.
      * @param regionFd The file descriptor of the shared data region.
+     * @param metadataRegionId The ID of the shared data region for metadata. If there is no
+     *     separate metadata region, this should be -1.
+     * @param metadataRegionSize The size of the shared data region for metadata in bytes.
+     * @param metadataRegionFd The file descriptor of the shared data region for metadata.
      * @param dataFlowHubId The hub ID of the data flow.
      * @param dataFlowId The ID of the data flow.
      * @param sourceId The ID of the source endpoint, scoped to dataFlowHubId.
@@ -246,6 +264,9 @@ public class HubEndpoint {
             int regionId,
             long regionSize,
             int regionFd,
+            int metadataRegionId,
+            long metadataRegionSize,
+            int metadataRegionFd,
             long dataFlowHubId,
             int dataFlowId,
             long sourceId,
@@ -263,11 +284,18 @@ public class HubEndpoint {
      * @param nativeHandle The native handle created in native_init.
      * @param regionId The ID of the shared data region.
      * @param data The data to push.
+     * @param offset The offset in the data array.
+     * @param length The number of bytes to push.
      * @param allOrNothing If true, all data must be pushed or none.
      * @return The number of elements pushed.
      */
     private native int native_sourcePush(
-            long nativeHandle, int regionId, byte[] data, boolean allOrNothing);
+            long nativeHandle,
+            int regionId,
+            byte[] data,
+            int offset,
+            int length,
+            boolean allOrNothing);
 
     /**
      * @param nativeHandle The native handle created in native_init.
@@ -296,8 +324,20 @@ public class HubEndpoint {
             long nativeHandle,
             long dataFlowHubId,
             int dataFlowId,
-            int elementCount,
-            boolean allOrNothing);
+            int elementCount);
+
+    /**
+     * @param nativeHandle The native handle created in native_init.
+     * @param dataFlowHubId The id of the hub that hosts the data flow.
+     * @param dataFlowId The data flow ID, scoped to dataFlowHubId.
+     * @param ceiling The maximum number of elements to count.
+     * @return The number of readable elements up to the ceiling.
+     */
+    private native int native_variableDataSinkGetCount(
+            long nativeHandle,
+            long dataFlowHubId,
+            int dataFlowId,
+            int ceiling);
 
     /**
      * @param nativeHandle The native handle created in native_init.
@@ -323,7 +363,8 @@ public class HubEndpoint {
      * @param nativeHandle The native handle created in native_init.
      * @param dataFlowHubId The id of the hub that hosts the data flow.
      * @param dataFlowId The data flow ID, scoped to dataFlowHubId.
-     * @return The size of the contents in the queue in bytes.
+     * @return The size of the contents in the queue in elements or bytes for fixed-size or
+     * variable-size elements respectively.
      */
     private native int native_sinkSize(long nativeHandle, long dataFlowHubId, int dataFlowId);
 
@@ -597,27 +638,34 @@ public class HubEndpoint {
                         HubMessage msg,
                         int sessionId)
                         throws RemoteException {
-                    Log.d(
-                            TAG,
-                            "onDataFlowHostSinkRegistered: data flow = "
-                                    + context.id.id
-                                    + " from source endpoint="
-                                    + source);
-                    if (mDataFlowCallback == null) {
-                        Log.w(TAG, "onDataFlowHostSinkRegistered: no data flow callback attached");
-                        return;
-                    }
+                    try (CloseableDataFlowSinkContext closeableContext =
+                            new CloseableDataFlowSinkContext(context)) {
+                        Log.d(
+                                TAG,
+                                "onDataFlowHostSinkRegistered: data flow = "
+                                        + context.id.id
+                                        + " from source endpoint="
+                                        + source);
+                        if (mDataFlowCallback == null) {
+                            Log.w(
+                                    TAG,
+                                    "onDataFlowHostSinkRegistered: no data flow callback attached");
+                            return;
+                        }
 
-                    DataFlowDataConfig config =
-                            enableHostSinkFromContext(context, source.getIdentifier());
-                    DataFlowSink sink = createDataFlowSink(config, context);
-                    synchronized (mLock) {
-                        mSinks.put(new DataFlowIdWrapper(context.id), sink);
-                    }
+                        DataFlowDataConfig config =
+                                enableHostSinkFromContext(context, source.getIdentifier());
+                        if (config == null) {
+                            reportHostSinkGone(context.id, "onDataFlowHostSinkRegistered");
+                            return;
+                        }
+                        DataFlowSink sink = createDataFlowSink(config, context);
+                        synchronized (mLock) {
+                            mSinks.put(new DataFlowIdWrapper(context.id), sink);
+                        }
 
-                    Log.d(TAG, "onDataFlowHostSinkRegistered: sink = " + sink);
+                        Log.d(TAG, "onDataFlowHostSinkRegistered: sink = " + sink);
 
-                    if (Flags.fmcqShareDataFlowMessageFix()) {
                         HubEndpointSession activeSession = null;
                         if (sessionId != IContextHubEndpoint.SESSION_ID_INVALID) {
                             activeSession = getActiveSession(sessionId);
@@ -626,6 +674,7 @@ public class HubEndpoint {
                                         TAG,
                                         "onDataFlowHostSinkRegistered: session not active, id="
                                                 + sessionId);
+                                sink.close();
                                 return;
                             }
                             if (msg == null) {
@@ -635,6 +684,7 @@ public class HubEndpoint {
                                                 + " session"
                                                 + " id="
                                                 + sessionId);
+                                sink.close();
                                 return;
                             }
                         } else {
@@ -647,13 +697,6 @@ public class HubEndpoint {
                                 () -> {
                                     mDataFlowCallback.onReceivedDataFlowSink(
                                             sink, source, finalActiveSession, finalMsg);
-                                });
-                    } else {
-                        final HubMessage finalMsg = msg;
-                        mDataFlowCallbackExecutor.execute(
-                                () -> {
-                                    mDataFlowCallback.onReceivedDataFlowSink(
-                                            sink, source, getActiveSession(sessionId), finalMsg);
                                 });
                     }
                 }
@@ -694,23 +737,13 @@ public class HubEndpoint {
                             sink = mSinks.get(new DataFlowIdWrapper(dataFlowId));
                         }
                         if (sink == null) {
-                            Log.w(
+                            Log.d(
                                     TAG,
                                     "onDataFlowOffloadEndpointUnregistered: sink not found for"
                                             + " id="
                                             + dataFlowId.id);
-                        } else if (mDataFlowCallback == null) {
-                            Log.w(
-                                    TAG,
-                                    "onDataFlowOffloadEndpointUnregistered: no data flow callback"
-                                            + " attached");
                         } else {
-                            sink.closeInternal();
-                            mDataFlowCallbackExecutor.execute(
-                                    () -> {
-                                        mDataFlowCallback.onDataFlowSinkEvent(
-                                                sink, DataFlowCallback.SINK_EVENT_STOPPED);
-                                    });
+                            handleSinkDisconnected(sink);
                         }
                     }
                 }
@@ -787,7 +820,6 @@ public class HubEndpoint {
                     HubEndpointSession activeSession;
                     synchronized (mLock) {
                         activeSession = mActiveSessions.get(sessionId);
-                        // TODO(b/378974199): Consider refactor these assertions
                         if (activeSession != null) {
                             Log.e(
                                     TAG,
@@ -869,7 +901,7 @@ public class HubEndpoint {
         mEpollLooper = looper;
     }
 
-    /** @hide */
+    @Hide
     public void register(IContextHubService service) {
         try {
             IContextHubEndpoint serviceToken =
@@ -882,16 +914,12 @@ public class HubEndpoint {
             mServiceToken = serviceToken;
 
             synchronized (mNativeLock) {
-                if (Flags.fmcqImplementation()) {
-                    mNativeHandle =
-                            native_init(
-                                    mEpollLooper.getQueue(),
-                                    mJniCallback,
-                                    mAssignedHubEndpointInfo.getIdentifier().getHub(),
-                                    mAssignedHubEndpointInfo.getIdentifier().getEndpoint());
-                } else {
-                    mNativeHandle = 0;
-                }
+                mNativeHandle =
+                        native_init(
+                                mEpollLooper.getQueue(),
+                                mJniCallback,
+                                mAssignedHubEndpointInfo.getIdentifier().getHub(),
+                                mAssignedHubEndpointInfo.getIdentifier().getEndpoint());
             }
         } catch (RemoteException e) {
             Log.e(TAG, "registerEndpoint: failed to register endpoint", e);
@@ -899,7 +927,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     public void unregister() {
         try {
             synchronized (mLock) {
@@ -923,7 +951,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     public void openSession(HubEndpointInfo destinationInfo, @Nullable String serviceDescriptor) {
         HubEndpointSession newSession;
         try {
@@ -948,7 +976,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     public void closeSession(HubEndpointSession session) {
         synchronized (mLock) {
             if (!mActiveSessions.contains(session.getId())) {
@@ -1044,12 +1072,7 @@ public class HubEndpoint {
         Objects.requireNonNull(dataConfig);
         boolean isFixedSize = dataConfig.getFormat() == DataFlowDataConfig.FORMAT_FIXED_SIZE;
 
-        int elementSize;
-        if (Flags.fmcqSupportVariableSizedDataFlowFix()) {
-            elementSize = isFixedSize ? dataConfig.getElementSize() : NATIVE_ELEMENT_SIZE_VARIABLE;
-        } else {
-            elementSize = dataConfig.getElementSize();
-        }
+        int elementSize = isFixedSize ? dataConfig.getElementSize() : NATIVE_ELEMENT_SIZE_VARIABLE;
 
         int elementAlignment = dataConfig.getElementAlignment();
         if (minCapacity > maxCapacity) {
@@ -1062,30 +1085,35 @@ public class HubEndpoint {
             throw new IllegalArgumentException(
                     "Capacity must be greater than or equal to the element size.");
         }
-        if (!Flags.fmcqImplementation()) {
-            throw new UnsupportedOperationException(
-                    "Data flows are not supported on this platform.");
-        }
 
         SharedDataRegion region = null;
         Optional<Integer> dataFlowId = Optional.empty();
         DataFlowSource ret = null;
-        try {
+        DataFlowInfo info = new DataFlowInfo();
+        try (CloseableDataFlowInfo closeableInfo = new CloseableDataFlowInfo(info)) {
+            int minElementCount = isFixedSize ? minCapacity / elementSize : minCapacity;
+            int maxElementCount = isFixedSize ? maxCapacity / elementSize : maxCapacity;
+
+            int[] configValues =
+                    native_calculateDataFlowConfig(
+                            elementSize, elementAlignment, minElementCount, maxElementCount);
+            if (configValues == null || configValues.length < 4) {
+                throw new IllegalArgumentException("Failed to calculate data flow config.");
+            }
+            int minRequiredBytes = configValues[0];
+            int blockCapacity = configValues[1];
+            int minBlockCount = configValues[2];
+            int maxBlockCount = configValues[3];
+
             // TODO(b/460528144): Support re-using of existing shared data regions
             SharedDataRegionRequirements req = new SharedDataRegionRequirements();
-            req.sizeBytes = isFixedSize ? elementSize * maxCapacity : maxCapacity;
+            req.sizeBytes = Math.max(maxCapacity, minRequiredBytes);
             req.targetHubIds = targetHubIds.stream().mapToLong(Long::longValue).toArray();
             req.permissions = new String[0];
 
             region = mServiceToken.allocateSharedDataRegion(req);
-            DataFlowInfo info = new DataFlowInfo();
             info.region = region;
             info.debugName = mPendingHubEndpointInfo.getName();
-            int minElementCount = minCapacity / elementSize;
-            int maxElementCount = maxCapacity / elementSize;
-            if (Flags.fmcqSupportVariableSizedDataFlowFix() && !isFixedSize) {
-                elementSize = -1;
-            }
 
             int[] dataFlowValues;
             synchronized (mNativeLock) {
@@ -1097,11 +1125,15 @@ public class HubEndpoint {
                                 mNativeHandle,
                                 region.id,
                                 region.sizeBytes,
-                                region.sharedMemory.getFd(),
+                                region.sharedMemory.detachFd(),
                                 elementSize,
                                 elementAlignment,
-                                minElementCount,
-                                maxElementCount);
+                                blockCapacity,
+                                minBlockCount,
+                                maxBlockCount);
+                // The region fd should be cleared before sending the data flow registration
+                // request.
+                info.region.sharedMemory = null;
             }
             if (dataFlowValues == null) {
                 throw new IllegalStateException("Failed to create DataFlowInfo");
@@ -1215,9 +1247,8 @@ public class HubEndpoint {
 
         /**
          * Set the version for the endpoint. Default is 0.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setVersion(int version) {
             mVersion = version;
@@ -1377,7 +1408,7 @@ public class HubEndpoint {
      * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
      */
 
-    /** @hide */
+    @Hide
     ContextHubTransaction<Void> shareDataFlow(
             @NonNull SharedDataRegion region,
             @NonNull DataFlowInfo dataFlowInfo,
@@ -1402,11 +1433,10 @@ public class HubEndpoint {
         } else if (offloadSinkValues.length != NATIVE_ADD_OFFLOAD_SINK_ARRAY_SIZE) {
             throw new IllegalStateException(
                     "Incorrect offload sink values length: " + offloadSinkValues.length);
-        } else if (Flags.fmcqShareDataFlowMessageFix() && ((session == null) != (msg == null))) {
+        } else if (((session == null) != (msg == null))) {
             throw new IllegalArgumentException(
                     "Session and message must either be both null or both non-null.");
-        } else if (Flags.fmcqShareDataFlowMessageFix()
-                && session != null
+        } else if (session != null
                 && getActiveSession(session.getId()) == null) {
             throw new IllegalArgumentException(
                     "Session with ID: " + session.getId() + " is not active.");
@@ -1414,8 +1444,8 @@ public class HubEndpoint {
 
         DataFlowSinkContext context = new DataFlowSinkContext();
         context.id = dataFlowId;
-        context.info = dataFlowInfo;
-        // Must be null according to HAL contract
+        // info and sinkMetadataRegion must be null according to HAL contract
+        context.info = null;
         context.sinkMetadataRegion = null;
         context.metadataOffsetBytes = 0;
         context.alertFds = new DataFlowAlertFds();
@@ -1441,7 +1471,7 @@ public class HubEndpoint {
                                                 + " primary region.");
                                 return native_addOffloadSinkInPrimaryRegion(
                                         mNativeHandle,
-                                        context.info.region.id,
+                                        dataFlowInfo.region.id,
                                         id.getHub(),
                                         id.getEndpoint(),
                                         newDataAlertPolicy.getPolicyType(),
@@ -1454,7 +1484,7 @@ public class HubEndpoint {
                                     "addSinkInRegion: add offload sink in region id=" + region.id);
                             return native_mapOffloadSinkRegion(
                                     mNativeHandle,
-                                    context.info.region.id,
+                                    dataFlowInfo.region.id,
                                     dataFlowId.id,
                                     id.getHub(),
                                     id.getEndpoint(),
@@ -1494,15 +1524,20 @@ public class HubEndpoint {
         return transaction;
     }
 
-    /** @hide */
+    @Hide
     int sourcePush(
             @NonNull SharedDataRegion region, @NonNull DataFlowData data, boolean allOrNothing) {
         List<ByteBuffer> buffers = data.getBuffers();
         byte[] combinedData;
+        int dataOffset = 0;
+        int dataLength = 0;
         if (buffers.size() == 0) {
             throw new IllegalArgumentException("No data to push");
         } else if (buffers.size() == 1) {
-            combinedData = buffers.get(0).array();
+            ByteBuffer buffer = buffers.get(0);
+            combinedData = buffer.array();
+            dataOffset = buffer.arrayOffset() + buffer.position();
+            dataLength = buffer.remaining();
         } else {
             int totalSize = 0;
             for (ByteBuffer buffer : buffers) {
@@ -1514,16 +1549,19 @@ public class HubEndpoint {
                 buffer.get(combinedData, offset, buffer.remaining());
                 offset += buffer.remaining();
             }
+            dataOffset = 0;
+            dataLength = totalSize;
         }
         synchronized (mNativeLock) {
             if (mNativeHandle == 0) {
                 throw new IllegalStateException("Endpoint is not registered.");
             }
-            return native_sourcePush(mNativeHandle, region.id, combinedData, allOrNothing);
+            return native_sourcePush(
+                    mNativeHandle, region.id, combinedData, dataOffset, dataLength, allOrNothing);
         }
     }
 
-    /** @hide */
+    @Hide
     boolean sourceFull(@NonNull SharedDataRegion region) {
         synchronized (mNativeLock) {
             if (mNativeHandle == 0) {
@@ -1533,7 +1571,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     int sourceSize(@NonNull SharedDataRegion region) {
         synchronized (mNativeLock) {
             if (mNativeHandle == 0) {
@@ -1543,7 +1581,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     void updateSinkPolicy(
             @NonNull SharedDataRegion region,
             @NonNull HubEndpointInfo sinkInfo,
@@ -1564,7 +1602,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     void removeOffloadSink(@NonNull SharedDataRegion region, @NonNull HubEndpointInfo sinkInfo) {
         synchronized (mNativeLock) {
             if (mNativeHandle == 0) {
@@ -1578,7 +1616,7 @@ public class HubEndpoint {
         }
     }
 
-    /** @hide */
+    @Hide
     void removeHostDataFlow(
             @NonNull Optional<Integer> dataFlowId, @NonNull Optional<Integer> regionId) {
         // TODO(b/460528144): Separate the unregistration and unmapping steps into separate methods
@@ -1614,61 +1652,138 @@ public class HubEndpoint {
      * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
      */
 
-    /** @hide */
-    @NonNull
-    byte[] sinkRequestData(DataFlowSinkContext context, int elementCount, boolean allOrNothing) {
-        synchronized (mNativeLock) {
-            if (mNativeHandle == 0) {
-                throw new IllegalStateException("Endpoint is not registered.");
+    /**
+     * Reads data from the sink end of a data flow.
+     *
+     * @param context Ids associated with the sink.
+     * @param config The configuration of elements in the data flow.
+     * @param elementCount The number of elements to attempt to read.
+     * @param allOrNothing If true, elements will only be popped if at least {@code elementCount}
+     * elements are available for reading.
+     * @return The element(s) read if at least one element is read, otherwise null.
+     * @throws IllegalArgumentException if {@code elementCount} is less than 1.
+     * @throws IllegalStateException if {@code this} is not registered with the {@code
+     * ContextHubService}
+     */
+
+    @Hide
+    @Nullable
+    DataFlowData sinkRequestData(
+            @NonNull DataFlowSink sink,
+            int elementCount,
+            boolean allOrNothing) {
+        if (elementCount < 1) {
+            throw new IllegalArgumentException("Requested non-positive element count.");
+        }
+        try {
+            synchronized (mNativeLock) {
+                if (mNativeHandle == 0) {
+                    throw new IllegalStateException("Endpoint is not registered.");
+                }
+                DataFlowDataConfig config = sink.getDataFlowConfig();
+                DataFlowId dataFlowId = sink.getDataFlowId();
+                if (config.getFormat() == DataFlowDataConfig.FORMAT_FIXED_SIZE) {
+                    int availableElements =
+                            native_sinkSize(mNativeHandle, dataFlowId.hubId, dataFlowId.id);
+                    if (availableElements == 0
+                                || (allOrNothing && availableElements < elementCount)) {
+                        return null;
+                    }
+                    int elementsToPop = Math.min(availableElements, elementCount);
+                    byte[] buffer = native_sinkRequestData(
+                            mNativeHandle, dataFlowId.hubId, dataFlowId.id, elementsToPop);
+                    return buffer == null
+                            ? null
+                            : new DataFlowData(ByteBuffer.wrap(buffer), config);
+                } else {
+                    int elementsToPop = native_variableDataSinkGetCount(
+                            mNativeHandle, dataFlowId.hubId, dataFlowId.id, elementCount);
+                    if (elementsToPop == 0 || (allOrNothing && elementsToPop < elementCount)) {
+                        return null;
+                    }
+                    List<ByteBuffer> buffers = new ArrayList<>(elementsToPop);
+                    for (int i = 0; i < elementsToPop; i++) {
+                        byte[] buffer = native_sinkRequestData(
+                                mNativeHandle, dataFlowId.hubId, dataFlowId.id, 1);
+                        if (buffer == null) {
+                            break;
+                        }
+                        buffers.add(ByteBuffer.wrap(buffer));
+                    }
+                    return buffers.isEmpty() ? null : new DataFlowData(buffers, config);
+                }
             }
-            return native_sinkRequestData(
-                    mNativeHandle, context.id.hubId, context.id.id, elementCount, allOrNothing);
+        } catch (CancellationException e) {
+            handleSinkDisconnected(sink);
+            return null;
         }
     }
 
-    /** @hide */
-    void sinkSyncToSource(DataFlowSinkContext context, int offset) {
-        synchronized (mNativeLock) {
-            if (mNativeHandle == 0) {
-                throw new IllegalStateException("Endpoint is not registered.");
+    @Hide
+    void sinkSyncToSource(@NonNull DataFlowSink sink, int offset) {
+        try {
+            synchronized (mNativeLock) {
+                if (mNativeHandle == 0) {
+                    throw new IllegalStateException("Endpoint is not registered.");
+                }
+                if (!native_sinkSyncToSource(
+                            mNativeHandle,
+                            sink.getDataFlowId().hubId,
+                            sink.getDataFlowId().id,
+                            offset)) {
+                    Log.e(TAG, "syncToSource: failed to sync to source");
+                }
             }
-            if (!native_sinkSyncToSource(mNativeHandle, context.id.hubId, context.id.id, offset)) {
-                Log.e(TAG, "syncToSource: failed to sync to source");
-            }
+        } catch (CancellationException e) {
+            handleSinkDisconnected(sink);
         }
     }
 
-    /** @hide */
-    boolean sinkSourceCanOverwriteReadPosition(DataFlowSinkContext context) {
-        synchronized (mNativeLock) {
-            if (mNativeHandle == 0) {
-                throw new IllegalStateException("Endpoint is not registered.");
+    @Hide
+    boolean sinkSourceCanOverwriteReadPosition(@NonNull DataFlowSink sink) {
+        try {
+            synchronized (mNativeLock) {
+                if (mNativeHandle == 0) {
+                    throw new IllegalStateException("Endpoint is not registered.");
+                }
+                return native_sinkSourceCanOverwriteReadPosition(
+                        mNativeHandle, sink.getDataFlowId().hubId, sink.getDataFlowId().id);
             }
-            return native_sinkSourceCanOverwriteReadPosition(
-                    mNativeHandle, context.id.hubId, context.id.id);
+        } catch (CancellationException e) {
+            handleSinkDisconnected(sink);
+            return true;
         }
     }
 
-    /** @hide */
-    int sinkSize(DataFlowSinkContext context) {
-        synchronized (mNativeLock) {
-            if (mNativeHandle == 0) {
-                throw new IllegalStateException("Endpoint is not registered.");
+    @Hide
+    int sinkSize(@NonNull DataFlowSink sink) {
+        try {
+            synchronized (mNativeLock) {
+                if (mNativeHandle == 0) {
+                    throw new IllegalStateException("Endpoint is not registered.");
+                }
+                DataFlowId dataFlowId = sink.getDataFlowId();
+                return native_sinkSize(mNativeHandle, dataFlowId.hubId, dataFlowId.id);
             }
-            return native_sinkSize(mNativeHandle, context.id.hubId, context.id.id);
+        } catch (CancellationException e) {
+            handleSinkDisconnected(sink);
+            return 0;
         }
     }
 
-    /** @hide */
-    void removeSink(DataFlowSinkContext context) {
+    @Hide
+    void removeSink(DataFlowId dataFlowId, boolean notifySource) {
         synchronized (mNativeLock) {
             if (mNativeHandle == 0) {
                 throw new IllegalStateException("Endpoint is not registered.");
             }
-            native_removeHostSink(mNativeHandle, context.id.hubId, context.id.id);
+            native_removeHostSink(mNativeHandle, dataFlowId.hubId, dataFlowId.id);
         }
         synchronized (mLock) {
-            mSinks.remove(new DataFlowIdWrapper(context.id));
+            mSinks.remove(new DataFlowIdWrapper(dataFlowId));
+        }
+        if (notifySource) {
+            reportHostSinkGone(dataFlowId, "removeSink");
         }
     }
 
@@ -1679,20 +1794,31 @@ public class HubEndpoint {
             if (mNativeHandle == 0) {
                 throw new IllegalStateException("Endpoint is not registered.");
             }
+            int metadataRegionId = -1;
+            long metadataRegionSize = 0;
+            int metadataRegionFd = -1;
+            if (context.sinkMetadataRegion != null) {
+                metadataRegionId = context.sinkMetadataRegion.id;
+                metadataRegionSize = context.sinkMetadataRegion.sizeBytes;
+                metadataRegionFd = context.sinkMetadataRegion.sharedMemory.detachFd();
+            }
             hostSinkValues =
                     native_enableHostSink(
                             mNativeHandle,
                             context.info.region.id,
                             context.info.region.sizeBytes,
-                            context.info.region.sharedMemory.getFd(),
+                            context.info.region.sharedMemory.detachFd(),
+                            metadataRegionId,
+                            metadataRegionSize,
+                            metadataRegionFd,
                             context.id.hubId,
                             context.id.id,
                             sourceId.getEndpoint(),
-                            context.alertFds.waking.getFd(),
-                            context.alertFds.nonWaking.getFd(),
-                            context.alertFds.halAck.getFd(),
-                            context.info.alertFds.waking.getFd(),
-                            context.info.alertFds.nonWaking.getFd(),
+                            context.alertFds.waking.detachFd(),
+                            context.alertFds.nonWaking.detachFd(),
+                            context.alertFds.halAck.detachFd(),
+                            context.info.alertFds.waking.detachFd(),
+                            context.info.alertFds.nonWaking.detachFd(),
                             context.info.metadataOffsetBytes,
                             context.metadataOffsetBytes);
         }
@@ -1707,12 +1833,30 @@ public class HubEndpoint {
 
         int elementSize = hostSinkValues[0];
         int elementAlignment = hostSinkValues[1];
-        if (Flags.fmcqSupportVariableSizedDataFlowFix()) {
-            return elementSize <= 0
-                    ? DataFlowDataConfig.createVariableSizeAligned(elementAlignment)
-                    : DataFlowDataConfig.createFixedSize(elementSize, elementAlignment);
+        return elementSize <= 0
+                ? DataFlowDataConfig.createVariableSizeAligned(elementAlignment)
+                : DataFlowDataConfig.createFixedSize(elementSize, elementAlignment);
+    }
+
+    private void handleSinkDisconnected(@NonNull DataFlowSink sink) {
+        if (mDataFlowCallback == null) {
+            Log.w(TAG, "handleSinkDisconnected: no data flow callback attached");
         } else {
-            return DataFlowDataConfig.createFixedSize(elementSize, elementAlignment);
+            mDataFlowCallbackExecutor.execute(
+                    () -> {
+                        mDataFlowCallback.onDataFlowSinkEvent(
+                                sink, DataFlowCallback.SINK_EVENT_STOPPED);
+                        sink.closeInternal(/* notifySource= */ false);
+                    });
+        }
+    }
+
+    /** Report to the service that a host sink is disabled. */
+    private void reportHostSinkGone(DataFlowId dataFlowId, String method) {
+        try {
+            mServiceToken.unregisterDataFlowHostSink(dataFlowId);
+        } catch (RemoteException e) {
+            Log.e(TAG, "reportHostSinkGone (" + method + "): failed to report failure", e);
         }
     }
 
@@ -1729,6 +1873,94 @@ public class HubEndpoint {
     private HubEndpointSession getActiveSession(int sessionId) {
         synchronized (mLock) {
             return mActiveSessions.get(sessionId);
+        }
+    }
+
+    /** Close a SharedDataRegion fd. */
+    private static void closeSharedDataRegionFd(@Nullable SharedDataRegion region)
+            throws IOException {
+        if (region == null || region.sharedMemory == null) return;
+        region.sharedMemory.close();
+    }
+
+    /** Close the fds in a DataFlowAlertFds. */
+    private static void closeDataFlowAlertFds(@Nullable DataFlowAlertFds alertFds)
+            throws IOException {
+        if (alertFds == null) return;
+        if (alertFds.waking != null) alertFds.waking.close();
+        if (alertFds.nonWaking != null) alertFds.nonWaking.close();
+        if (alertFds.halAck != null) alertFds.halAck.close();
+    }
+
+    /**
+     * Close shared memory region and alert fds in the DataFlowInfo. This should be called when the
+     * fds have either been duplicated or if the relevant operation has failed to avoid leaking
+     * region memory.
+     *
+     * @param info The DataFlowInfo containing the fds.
+     */
+    private static void closeDataFlowInfoRegionFds(@Nullable DataFlowInfo info) throws IOException {
+        if (info == null) return;
+        closeSharedDataRegionFd(info.region);
+        closeDataFlowAlertFds(info.alertFds);
+    }
+
+    /**
+     * Close shared memory region fds in the DataFlowSinkContext. This should be called when the fds
+     * have either been duplicated or if the relevant operation has failed to avoid leaking region
+     * memory.
+     *
+     * @param context The DataFlowSinkContext contains DMA region FDs.
+     */
+    private static void closeDataFlowSinkContextRegionFds(@Nullable DataFlowSinkContext context)
+            throws IOException {
+        if (context == null) return;
+        closeDataFlowInfoRegionFds(context.info);
+        closeSharedDataRegionFd(context.sinkMetadataRegion);
+        closeDataFlowAlertFds(context.alertFds);
+    }
+
+    /**
+     * Wrapper class to ensure that the shared memory region fds in a DataFlowInfo are closed once a
+     * try {} scope is exited to avoid leaking the region memory.
+     */
+    private static final class CloseableDataFlowInfo implements AutoCloseable {
+        DataFlowInfo info;
+
+        CloseableDataFlowInfo(DataFlowInfo info) {
+            this.info = info;
+        }
+
+        @Override
+        public void close() {
+            try {
+                closeDataFlowInfoRegionFds(info);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "Failed to close DataFlowInfo shared memory fds", e);
+            }
+        }
+    }
+
+    /**
+     * Wrapper class to ensure that the shared memory region fds in a DataFlowSinkContext are closed
+     * once a try {} scope is exited to avoid leaking the region memory.
+     */
+    private static final class CloseableDataFlowSinkContext implements AutoCloseable {
+        DataFlowSinkContext context;
+
+        CloseableDataFlowSinkContext(DataFlowSinkContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public void close() {
+            try {
+                closeDataFlowSinkContextRegionFds(context);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "Failed to close DataFlowSinkContext shared memory fds", e);
+            }
         }
     }
 }

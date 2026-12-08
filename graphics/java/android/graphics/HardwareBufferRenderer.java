@@ -17,6 +17,7 @@
 package android.graphics;
 
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -78,6 +79,10 @@ public class HardwareBufferRenderer implements AutoCloseable {
      * HardwareBuffer} as the output of the rendered scene.
      */
     public HardwareBufferRenderer(@NonNull HardwareBuffer buffer) {
+        if ((buffer.getUsage() & HardwareBuffer.USAGE_GPU_COLOR_OUTPUT) == 0) {
+            throw new IllegalArgumentException(
+                    "HardwareBuffer must have USAGE_GPU_COLOR_OUTPUT usage bits");
+        }
         RenderNode rootNode = RenderNode.adopt(nCreateRootRenderNode());
         rootNode.setClipToBounds(false);
         mProxy = nCreateHardwareBufferRenderer(buffer, rootNode.mNativeRenderNode);
@@ -218,7 +223,7 @@ public class HardwareBufferRenderer implements AutoCloseable {
          */
         public static final int ERROR_UNKNOWN = 1;
 
-        /** @hide **/
+        @Hide
         @IntDef(value = {SUCCESS, ERROR_UNKNOWN})
         @Retention(RetentionPolicy.SOURCE)
         public @interface RenderResultStatus{}
@@ -349,9 +354,7 @@ public class HardwareBufferRenderer implements AutoCloseable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     /* package */
     static native int nRender(long renderer, int transform, int width, int height, long colorSpace,
             Consumer<RenderResult> callback);

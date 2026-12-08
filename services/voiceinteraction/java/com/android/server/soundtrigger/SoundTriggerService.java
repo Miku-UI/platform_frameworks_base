@@ -38,6 +38,7 @@ import static com.android.server.soundtrigger.SoundTriggerEvent.SessionEvent.Typ
 import static com.android.server.utils.EventLogger.Event.ALOGW;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityThread;
@@ -134,9 +135,8 @@ import java.util.stream.Collectors;
  * the ISoundTriggerService interface. This class also publishes a local interface encapsulating
  * the functionality provided by {@link SoundTriggerHelper} for use by
  * {@link VoiceInteractionManagerService}.
- *
- * @hide
  */
+@Hide
 public class SoundTriggerService extends SystemService {
     private static final String TAG = "SoundTriggerService";
     private static final boolean DEBUG = false;
@@ -385,6 +385,10 @@ public class SoundTriggerService extends SystemService {
         @Override
         public void onOpChanged(String op, String packageName) {
             if (!Objects.equals(op, AppOpsManager.OPSTR_RECORD_AUDIO)) {
+                return;
+            }
+            if (packageName != null
+                    && !Objects.equals(packageName, mOriginatorIdentity.packageName)) {
                 return;
             }
             final int mode = mAppOpsManager.checkOpNoThrow(

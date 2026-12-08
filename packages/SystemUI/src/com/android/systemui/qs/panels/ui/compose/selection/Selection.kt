@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Remove
@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -94,7 +96,6 @@ import com.android.systemui.qs.panels.ui.compose.selection.TileState.None
 import com.android.systemui.qs.panels.ui.compose.selection.TileState.Placeable
 import com.android.systemui.qs.panels.ui.compose.selection.TileState.Removable
 import com.android.systemui.qs.panels.ui.compose.selection.TileState.Selected
-import com.android.systemui.qs.ui.compose.borderOnFocus
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -133,6 +134,9 @@ fun InteractiveTileContainer(
     val isIdle = transition.currentState == transition.targetState
     val isDraggable = tileState == Selected
     val isClickable = tileState == Selected || tileState == Removable
+    val doubleArrowIcon = remember {
+        PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW)
+    }
 
     Box(
         modifier.resizable(tileState == Selected, resizingState).selectionBorder(
@@ -157,7 +161,10 @@ fun InteractiveTileContainer(
                 isClickable = isClickable,
                 onClick = onClick,
                 rippleRadius = tileState.decoration().rippleRadius,
-                modifier = Modifier.sysuiResTag("EditTileDecoration"),
+                modifier =
+                    Modifier.sysuiResTag("EditTileDecoration").graphicsLayer {
+                        this.alpha = decorationAlpha
+                    },
             ) {
                 Box(
                     Modifier.fillMaxSize()
@@ -180,7 +187,9 @@ fun InteractiveTileContainer(
                                 clipPath(path) { this@onDrawWithContent.drawContent() }
                             }
                         }
-                        .graphicsLayer { this.alpha = decorationAlpha }
+                        .thenIf(tileState == Selected) {
+                            Modifier.pointerHoverIcon(doubleArrowIcon)
+                        }
                         .anchoredDraggable(
                             enabled = isDraggable,
                             state = resizingState.anchoredDraggableState,
@@ -258,14 +267,17 @@ fun StaticTileBadge(
         angle = { BADGE_ANGLE_RAD },
         offset = { offset },
         modifier =
-            modifier.sysuiResTag("EditTileDecoration").thenIf(QsEditModeFocusFixes.isEnabled) {
-                Modifier.focusProperties { canFocus = false }
-            },
+            modifier
+                .sysuiResTag("EditTileDecoration")
+                .graphicsLayer { this.alpha = alpha }
+                .thenIf(QsEditModeFocusFixes.isEnabled) {
+                    Modifier.focusProperties { canFocus = false }
+                },
         isClickable = enabled,
         onClick = onClick,
         rippleRadius = BadgeSize / 2,
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
+        Box(Modifier.fillMaxSize()) {
             val size = with(LocalDensity.current) { BadgeIconSize.toDp() }
             val primaryColor = MaterialTheme.colorScheme.primary
             Icon(
@@ -318,26 +330,18 @@ private fun MinimumInteractiveSizeComponent(
                 .thenIf(excludeSystemGesture) {
                     Modifier.systemGestureExclusion { Rect(Offset.Zero, it.size.toSize()) }
                 }
-                .borderOnFocus(
-                    color = MaterialTheme.colorScheme.secondary,
-                    cornerSize = CornerSize(50),
-                    // Negative padding is needed on the focus ring to offset the touch target
-                    paddingHorizontal = if (QsEditModeFocusFixes.isEnabled) (-8).dp else 2.dp,
-                    paddingVertical = if (QsEditModeFocusFixes.isEnabled) (-8).dp else 2.dp,
-                )
                 .thenIf(QsEditModeHoverFixes.isEnabled) {
                     Modifier.clickable(
                         enabled = isClickable,
                         onClick = onClick,
                         interactionSource = interactionSource,
-                        indication = ripple(radius = rippleRadius),
+                        indication = ripple(radius = rippleRadius, focusRingShape = CircleShape),
                     )
                 },
         content = content,
     )
 }
 
-@Composable
 private fun Modifier.resizable(selected: Boolean, state: ResizingState): Modifier {
     return zIndex(if (selected) 2f else 1f).layout { measurable, constraints ->
         // Grab the width from the resizing state regardless of if the tile is selected or not to
@@ -515,6 +519,7 @@ private object SelectionDefaults {
     @ReadOnlyComposable
     fun placeable(): VisibleDecoration {
         return VisibleDecoration(
+            alpha = 0f,
             iconAlpha = 0f,
             borderAlpha = 1f,
             color = MaterialTheme.colorScheme.primary,

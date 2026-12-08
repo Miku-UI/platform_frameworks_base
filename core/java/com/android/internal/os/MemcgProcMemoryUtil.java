@@ -19,11 +19,17 @@ import static android.os.Process.PROC_OUT_LONG;
 
 import android.os.Process;
 import android.os.UserHandle;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 
+import com.android.internal.annotations.VisibleForTesting;
+
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+@RavenwoodKeepWholeClass
 public final class MemcgProcMemoryUtil {
 
     private static final String TAG = "MemcgProcMemoryUtil";
@@ -50,7 +56,49 @@ public final class MemcgProcMemoryUtil {
             "pgscan_direct "
     };
 
+    private static final int MEMCG_EVENTS_HIGH_IDX = 0;
+    private static final String[] MEMCG_EVENTS_FIELDS = new String[] {
+            "high "
+    };
+
+    private static final boolean IS_MEMCG_V2_SUPPORTED = isMemcgV2Supported(CGROUP_ROOT);
+
     private MemcgProcMemoryUtil() {}
+
+    /**
+     * Checks whether memcg v2 is supported on the device.
+     */
+    public static boolean isMemcgV2Supported() {
+        return IS_MEMCG_V2_SUPPORTED;
+    }
+
+    /**
+     * Checks whether memcg v2 is supported on the device using a custom cgroup root path.
+     */
+    @VisibleForTesting
+    public static boolean isMemcgV2Supported(String cgroupRoot) {
+        Path rootPath = Paths.get(cgroupRoot);
+        return Files.exists(rootPath.resolve("apps"))
+                && Files.exists(rootPath.resolve("system"))
+                && containsMemoryController(rootPath.resolve("cgroup.subtree_control"));
+    }
+
+    private static boolean containsMemoryController(Path path) {
+        if (!Files.exists(path)) {
+            return false;
+        }
+        try {
+            String content = Files.readString(path);
+            for (String controller : content.split("\\s+")) {
+                if ("memory".equals(controller)) {
+                    return true;
+                }
+            }
+        } catch (IOException e) {
+            // Ignored
+        }
+        return false;
+    }
 
      /**
       * Reads memcg accounting of memory stats of a process.
@@ -95,20 +143,51 @@ public final class MemcgProcMemoryUtil {
     }
 
     /**
+     * Reads memcgv2 stats file for key values for a UID.
+     *
+     * Returns MemcgMemoryStatSnapshot
+     */
+    public static MemcgMemoryStatSnapshot readMemcgUidStatSnapshot(int uid) {
+        return readMemcgUidStatSnapshot(CGROUP_ROOT, uid);
+    }
+
+    /**
+     * Reads memcgv2 stats file for key values for a UID using a custom cgroup root.
+     *
+     * @param cgroupRoot The cgroup root path.
+     * @param uid The user ID.
+     * @return MemcgMemoryStatSnapshot containing parsed values, or null if reading failed.
+     */
+    public static MemcgMemoryStatSnapshot readMemcgUidStatSnapshot(String cgroupRoot, int uid) {
+        String cgroupPath = getUidCgroupPath(uid);
+        return readMemcgStatSnapshot(cgroupRoot, cgroupPath);
+    }
+
+    /**
      * Gets the cgroup v2 path for a given user ID (uid) and process ID (pid).
      *
      * @param uid The user ID.
      * @param pid The process ID.
      * @return The cgroup v2 path string.
      */
-    private static String getCgroupPath(int uid, int pid) {
+    public static String getCgroupPath(int uid, int pid) {
+        return getUidCgroupPath(uid) + "pid_" + Integer.toString(pid) + "/";
+    }
+
+    /**
+     * Gets the cgroup v2 path for a given user ID (uid).
+     *
+     * @param uid The user ID.
+     * @return The cgroup v2 path string.
+     */
+    @VisibleForTesting
+    public static String getUidCgroupPath(int uid) {
         StringBuilder sb = new StringBuilder();
 
         if (UserHandle.isCore(uid)) sb.append("system/");
         else                        sb.append("apps/");
 
         sb.append("uid_").append(Integer.toString(uid));
-        sb.append("/pid_").append(Integer.toString(pid));
         sb.append("/");
 
         return sb.toString();
@@ -181,8 +260,16 @@ public final class MemcgProcMemoryUtil {
     }
 
     private static MemcgMemoryStatSnapshot readMemcgStatSnapshot(String cgroupPath) {
-        Path fullMemcgPath = Paths.get(CGROUP_ROOT, cgroupPath);
-        Path statsFilePath = Paths.get(CGROUP_ROOT, cgroupPath, "memory.stat");
+        return readMemcgStatSnapshot(CGROUP_ROOT, cgroupPath);
+    }
+
+    private static MemcgMemoryStatSnapshot readMemcgStatSnapshot(
+            String cgroupRoot, String cgroupPath) {
+        Path fullMemcgPath = Paths.get(cgroupRoot, cgroupPath);
+        if (!Files.exists(fullMemcgPath)) {
+            return null;
+        }
+        Path statsFilePath = Paths.get(cgroupRoot, cgroupPath, "memory.stat");
         final MemcgMemoryStatSnapshot snapshot = new MemcgMemoryStatSnapshot();
 
         long[] outStats = new long[MEMCG_STAT_FIELDS.length];
@@ -219,7 +306,16 @@ public final class MemcgProcMemoryUtil {
             return null;
         }
 
+        snapshot.memoryHighCount = readMemcgMemoryHighCount(cgroupRoot, cgroupPath);
+
         return snapshot;
+    }
+
+    private static int readMemcgMemoryHighCount(String cgroupRoot, String cgroupPath) {
+        Path eventsFilePath = Paths.get(cgroupRoot, cgroupPath, "memory.events");
+        long[] outEvents = new long[MEMCG_EVENTS_FIELDS.length];
+        Process.readProcLines(eventsFilePath.toString(), MEMCG_EVENTS_FIELDS, outEvents);
+        return Math.toIntExact(outEvents[MEMCG_EVENTS_HIGH_IDX]);
     }
 
     private static Long readSingleValueFromMemcgFile(
@@ -258,5 +354,6 @@ public final class MemcgProcMemoryUtil {
         public int memorySwapInKiloBytes;
         public int majorPageFaultCount;
         public int directPageScanCount;
+        public int memoryHighCount;
     }
 }

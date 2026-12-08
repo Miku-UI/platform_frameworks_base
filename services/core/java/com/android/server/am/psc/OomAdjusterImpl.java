@@ -16,6 +16,7 @@
 
 package com.android.server.am.psc;
 
+import static android.app.ActivityManager.MAX_PROCESS_STATE;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_ALL;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_BFSL;
 import static android.app.ActivityManager.PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL;
@@ -46,25 +47,24 @@ import static android.app.ActivityManager.PROCESS_STATE_TOP;
 import static android.app.ActivityManager.PROCESS_STATE_TOP_SLEEPING;
 import static android.app.ActivityManager.PROCESS_STATE_TRANSIENT_BACKGROUND;
 import static android.app.ActivityManager.PROCESS_STATE_UNKNOWN;
+import static android.app.ActivityManager.procStateToString;
+import static android.content.Context.BIND_ABOVE_CLIENT;
+import static android.content.Context.BIND_IMPORTANT;
 import static android.content.Context.BIND_TREAT_LIKE_VISIBLE_FOREGROUND_SERVICE;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
 import static android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
 import static android.media.audio.Flags.roForegroundAudioControl;
 
-import static com.android.media.audio.Flags.hardeningBfgs;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_BACKUP;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_OOM_ADJ_REASON;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_UID_OBSERVERS;
-import static com.android.server.am.ActivityManagerService.TAG_BACKUP;
-import static com.android.server.am.ActivityManagerService.TAG_OOM_ADJ;
-import static com.android.server.am.ActivityManagerService.TAG_UID_OBSERVERS;
+import static com.android.server.am.psc.CapabilityController.getFilterForBindIncludeCapabilities;
 import static com.android.server.am.psc.Constants.BACKUP_APP_ADJ;
 import static com.android.server.am.psc.Constants.CACHED_APP_MAX_ADJ;
 import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
+import static com.android.server.am.psc.Constants.DEBUG;
 import static com.android.server.am.psc.Constants.FOREGROUND_APP_ADJ;
 import static com.android.server.am.psc.Constants.HEAVY_WEIGHT_APP_ADJ;
 import static com.android.server.am.psc.Constants.HOME_APP_ADJ;
+import static com.android.server.am.psc.Constants.INVALID_ADJ;
 import static com.android.server.am.psc.Constants.NATIVE_ADJ;
 import static com.android.server.am.psc.Constants.PERCEPTIBLE_APP_ADJ;
 import static com.android.server.am.psc.Constants.PERCEPTIBLE_LOW_APP_ADJ;
@@ -85,8 +85,11 @@ import static com.android.server.am.psc.Constants.SYSTEM_ADJ;
 import static com.android.server.am.psc.Constants.UNKNOWN_ADJ;
 import static com.android.server.am.psc.Constants.VISIBLE_APP_ADJ;
 import static com.android.server.am.psc.Constants.VISIBLE_APP_MAX_ADJ;
-import static com.android.server.am.psc.PlatformCompatCache.CACHED_COMPAT_CHANGE_CAMERA_MICROPHONE_CAPABILITY;
-import static com.android.server.am.psc.PlatformCompatCache.CACHED_COMPAT_CHANGE_PROCESS_CAPABILITY;
+import static com.android.server.am.psc.ProcStateController.Tracer.INCONSISTENT_BEHAVIOR_BACKUP;
+import static com.android.server.am.psc.ProcStateController.Tracer.INCONSISTENT_BEHAVIOR_CLIENT_ACT_TREAT_LIKE_ACT;
+import static com.android.server.am.psc.ProcStateController.Tracer.INCONSISTENT_BEHAVIOR_FORCE_IMP;
+import static com.android.server.am.psc.ProcStateController.Tracer.INCONSISTENT_BEHAVIOR_INITIALIZATION_IF_ELSE;
+import static com.android.server.am.psc.ProcStateController.Tracer.INCONSISTENT_BEHAVIOR_PERSISTENT_POLICY;
 
 import android.annotation.IntDef;
 import android.annotation.NonNull;
@@ -98,6 +101,7 @@ import android.app.ActivityManagerInternal.OomAdjReason;
 import android.content.Context;
 import android.content.pm.ServiceInfo;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Trace;
 import android.util.ArraySet;
 import android.util.BoostFramework;
@@ -107,10 +111,11 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.ServiceThread;
 import com.android.server.am.Flags;
-import com.android.server.am.ProcessList;
 import com.android.server.am.psc.Constants.OomAdjust;
 import com.android.server.am.psc.Constants.SchedGroup;
-import com.android.server.wm.ActivityServiceConnectionsHolder;
+import com.android.server.am.psc.ProcessGraph.GraphEdge;
+import com.android.server.am.psc.ProcessGraph.ProcessNode;
+import com.android.server.am.psc.ProcessGraph.SystemNode;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -124,6 +129,22 @@ import java.util.function.ToIntFunction;
  * The implementation of the oom adjuster traversal algorithm and policies.
  */
 public class OomAdjusterImpl extends OomAdjuster {
+    /**
+     * Special object to denote toast as the reason for importance set via
+     * {@link android.app.ActivityManagerInternal#setIsToastActive(int, boolean)}
+     */
+    @VisibleForTesting
+    public static final String TOAST_TOKEN = "SimpleImportanceToken { toast }";
+
+    /**
+     * Special object to denote the importance set via
+     * {@link com.android.server.am.ActivityManagerService#setProcessImportant(IBinder, int,
+     * boolean, String)}. This method of elevating importance is considered unsupported and should
+     * NOT be used.
+     */
+    private static final String LEGACY_FORCED_IMPORTANT_TOKEN =
+            "LegacyImportanceToken { forced-imp }";
+
     static final String TAG = "OomAdjusterImpl";
 
     // The ADJ_SLOT_INVALID is NOT an actual slot.
@@ -473,11 +494,6 @@ public class OomAdjusterImpl extends OomAdjuster {
                 boolean doingAll, int oomAdjReason, int cachedAdj);
 
         /**
-         * Returns true if this connection can propagate capabilities.
-         */
-        boolean canAffectCapabilities();
-
-        /**
          * Returns the type of transmission of ALL_CPU_TIME_CAPABILITIES to the host, if the client
          * possesses it.
          */
@@ -518,11 +534,9 @@ public class OomAdjusterImpl extends OomAdjuster {
     private class ComputeConnectionIgnoringReachableClientsConsumer implements
             BiConsumer<Connection, ProcessRecordInternal> {
         private OomAdjusterArgs mArgs = null;
-        public boolean hasReachableClient = false;
 
         public void init(OomAdjusterArgs args) {
             mArgs = args;
-            hasReachableClient = false;
         }
 
         @Override
@@ -533,11 +547,6 @@ public class OomAdjusterImpl extends OomAdjuster {
             final @OomAdjReason int oomAdjReason = mArgs.mOomAdjReason;
 
             if (client.isReachable()) {
-                hasReachableClient = true;
-                return;
-            }
-
-            if (unimportantConnectionLSP(conn, host, client)) {
                 return;
             }
 
@@ -567,10 +576,6 @@ public class OomAdjusterImpl extends OomAdjuster {
 
             final @ProcessState int prevProcState = host.getCurProcState();
             final @OomAdjust int prevAdj = host.getCurRawAdj();
-
-            if (unimportantConnectionLSP(conn, host, client)) {
-                return;
-            }
 
             conn.computeHostOomAdjLSP(OomAdjusterImpl.this, host, client, now, topApp,
                     fullUpdate, oomAdjReason, cachedAdj);
@@ -606,33 +611,40 @@ public class OomAdjusterImpl extends OomAdjuster {
             new ComputeConnectionsConsumer();
 
     private int mZramWritebackOomAdj = DEFAULT_ZRAM_WRITEBACK_OOM_ADJ;
+    private final ProcStatsUpdater mProcStatsUpdater;
 
     public OomAdjusterImpl(Object serviceLock, Object procLock, ProcessListInternal processList,
             ActiveUidsInternal activeUids, ServiceThread adjusterThread, Constants oomConstants,
             @NonNull GlobalState globalState, Injector injector, Callback callback,
-            Handler updateHandler,
-            HostingTypeProvider hostingTypeProvider) {
+            Handler updateHandler, HostingTypeProvider hostingTypeProvider,
+            ProcStatsUpdater procStatsUpdater) {
         super(serviceLock, procLock, processList, activeUids, adjusterThread, oomConstants,
                 globalState, injector, callback, updateHandler, hostingTypeProvider);
+        mProcStatsUpdater = procStatsUpdater;
 
-        if (Flags.enableCapabilityControllerComputation()
-                || Flags.enableProcstateControllerComputation()) {
+        if (ProcessGraph.isEnabled()) {
             SystemNode.initInstance(processList);
             mEdgesToUpdate = new ArrayList<>();
             mAddEdgeToUpdateConsumer = mEdgesToUpdate::add;
             mReachableNodes = new ArrayList<>();
+            mGraphGlobalArgs = new ProcessGraph.GlobalArgs(globalState, oomConstants);
         } else {
             mEdgesToUpdate = null;
             mAddEdgeToUpdateConsumer = null;
             mReachableNodes = null;
+            mGraphGlobalArgs = null;
         }
         if (Flags.enableCapabilityControllerComputation()) {
-            mCapabilityController = new CapabilityController();
+            mCapabilityController =
+                    new CapabilityController(mGraphGlobalArgs, mServiceLock, mProcLock);
         } else {
             mCapabilityController = null;
         }
+        // ProcessGraph.isEnabled() is guaranteed to be true when
+        // enableProcstateControllerComputation() is enabled.
         if (Flags.enableProcstateControllerComputation()) {
-            mProcStateController = new ProcStateController();
+            mProcStateController = new ProcStateController(mGraphGlobalArgs,
+                    mServiceLock, mProcLock);
         } else {
             mProcStateController = null;
         }
@@ -644,6 +656,7 @@ public class OomAdjusterImpl extends OomAdjuster {
             ProcessRecordNode.NODE_TYPE_ADJ, ADJ_SLOT_VALUES.length);
     private final OomAdjusterArgs mTmpOomAdjusterArgs = new OomAdjusterArgs();
 
+    private final ProcessGraph.GlobalArgs mGraphGlobalArgs;
     private final CapabilityController mCapabilityController;
     private final ProcStateController mProcStateController;
     /** A list of edges for partial graph updates in {@link #partialUpdateProcessGraphLSP}. */
@@ -761,14 +774,20 @@ public class OomAdjusterImpl extends OomAdjuster {
         mProcessRecordProcStateNodes.reset();
         mProcessRecordAdjNodes.reset();
 
+        // Update the tracer enable flag at the beginning of the OOM update, then the flag is kept
+        // unchanged during the OOM update.
+        if (ProcessGraph.isEnabled()) {
+            ProcessGraph.updateIsTraceEnabled();
+        }
+
         final ArrayList<? extends ProcessRecordInternal> lru = mProcessList.getLruProcessesLOSP();
         for (int i = lru.size() - 1; i >= 0; i--) {
             final ProcessRecordInternal app = lru.get(i);
             app.resetCachedInfo();
             final UidRecordInternal uidRec = app.getUidRecord();
             if (uidRec != null) {
-                if (DEBUG_UID_OBSERVERS) {
-                    Slog.i(TAG_UID_OBSERVERS, "Starting update of " + uidRec);
+                if (DEBUG) {
+                    Slog.i(TAG, "Starting update of " + uidRec);
                 }
                 uidRec.reset();
             }
@@ -787,8 +806,25 @@ public class OomAdjusterImpl extends OomAdjuster {
         mTmpOomAdjusterArgs.update(topApp, now, UNKNOWN_ADJ, oomAdjReason, null, true);
         computeConnectionsLSP();
 
+        if (ProcessGraph.isEnabled()) {
+            mGraphGlobalArgs.updateArgs(mProcessStateCurTop,
+                    topApp != null ? topApp.getProcessNode() : null, now);
+        }
         if (Flags.enableProcstateControllerComputation()) {
-            mProcStateController.fullUpdate(SystemNode.getInstance());
+
+            final ArrayList<? extends ProcessRecordInternal> processes =
+                    mProcessList.getLruProcessesLOSP();
+            for (int i = processes.size() - 1; i >= 0; i--) {
+                processes.get(i).getProcessNode().updateCachedFields(mGraphGlobalArgs);
+            }
+
+            mProcStateController.fullUpdate(SystemNode.getInstance(), oomAdjReason);
+        }
+        // Capability computation needs updated process state values, so this should be after
+        // computeConnectionsLSP and ProcStateController update. It also needs to be before
+        // postUpdateOomAdjInnerLSP because updated capabilities are read there.
+        if (Flags.enableCapabilityControllerComputation()) {
+            mCapabilityController.fullUpdate(SystemNode.getInstance(), oomAdjReason);
         }
 
         applyLruAdjust(mProcessList.getLruProcessesLOSP());
@@ -837,6 +873,12 @@ public class OomAdjusterImpl extends OomAdjuster {
         final ArrayList<ProcessRecordInternal> reachables = mTmpProcessList;
         reachables.clear();
 
+        // Update the tracer enable flag at the beginning of the OOM update, then the flag is kept
+        // unchanged during the OOM update.
+        if (ProcessGraph.isEnabled()) {
+            ProcessGraph.updateIsTraceEnabled();
+        }
+
         for (int i = 0, size = targets.size(); i < size; i++) {
             final ProcessRecordInternal target = targets.valueAtUnchecked(i);
             target.resetCachedInfo();
@@ -853,7 +895,7 @@ public class OomAdjusterImpl extends OomAdjuster {
         // processes cannot change as a part of this update, their current values can be used
         // right now.
         mProcessRecordProcStateNodes.reset();
-        initReachableStatesLSP(reachables, targets.size(), mTmpOomAdjusterArgs);
+        initReachableStatesLSP(reachables, mTmpOomAdjusterArgs);
 
         // Set adj last nodes now, this way a process will only be reevaluated during the adj node
         // iteration if they adj score changed during the procState node iteration.
@@ -885,9 +927,8 @@ public class OomAdjusterImpl extends OomAdjuster {
         // TODO: b/479715665 - After the ProcStateController is launched, make CapabilityController
         //                     switch to use the procState from ProcStateController. Then the
         //                     computation can be moved before computeConnectionsLSP.
-        if (Flags.enableCapabilityControllerComputation()
-                || Flags.enableProcstateControllerComputation()) {
-            partialUpdateProcessGraphLSP(targets, reachables);
+        if (ProcessGraph.isEnabled()) {
+            partialUpdateProcessGraphLSP(targets, reachables, topApp, now, oomAdjReason);
         }
 
         // If all processes have an assigned adj, no need to calculate and assign cached adjs.
@@ -915,10 +956,13 @@ public class OomAdjusterImpl extends OomAdjuster {
      * @param targets    The set of target processes that have triggered the update.
      * @param reachables The list of processes that are reachable from {@code targets} and may
      *                   change in the update.
+     * @param topApp     The current top application.
+     * @param now        The current system time in milliseconds.
      */
     @GuardedBy({"mServiceLock", "mProcLock"})
     private void partialUpdateProcessGraphLSP(ArraySet<ProcessRecordInternal> targets,
-            ArrayList<ProcessRecordInternal> reachables) {
+            ArrayList<ProcessRecordInternal> reachables, final ProcessRecordInternal topApp,
+            final long now, @OomAdjReason int oomAdjReason) {
         if (!mEdgesToUpdate.isEmpty()) {
             Slog.e(TAG, "mEdgesToUpdate is not empty at the beginning of a partial update");
             mEdgesToUpdate.clear();
@@ -928,8 +972,17 @@ public class OomAdjusterImpl extends OomAdjuster {
             mReachableNodes.clear();
         }
 
+        if (ProcessGraph.isEnabled()) {
+            mGraphGlobalArgs.updateArgs(mProcessStateCurTop,
+                    topApp != null ? topApp.getProcessNode() : null, now);
+        }
         for (int i = 0, size = targets.size(); i < size; i++) {
-            targets.valueAt(i).getProcessNode().forEachIncomingEdge(mAddEdgeToUpdateConsumer);
+            final ProcessNode node = targets.valueAt(i).getProcessNode();
+            node.forEachIncomingEdge(mAddEdgeToUpdateConsumer);
+
+            if (Flags.enableProcstateControllerComputation()) {
+                node.updateCachedFields(mGraphGlobalArgs);
+            }
         }
         for (int i = 0, size = reachables.size(); i < size; i++) {
             mReachableNodes.add(reachables.get(i).getProcessNode());
@@ -937,10 +990,10 @@ public class OomAdjusterImpl extends OomAdjuster {
 
         // Only triggers computations without using its result.
         if (Flags.enableProcstateControllerComputation()) {
-            mProcStateController.partialUpdate(mEdgesToUpdate, mReachableNodes);
+            mProcStateController.partialUpdate(mEdgesToUpdate, mReachableNodes, oomAdjReason);
         }
         if (Flags.enableCapabilityControllerComputation()) {
-            mCapabilityController.update(mEdgesToUpdate, mReachableNodes);
+            mCapabilityController.partialUpdate(mReachableNodes, oomAdjReason);
         }
         mEdgesToUpdate.clear();
         mReachableNodes.clear();
@@ -975,33 +1028,8 @@ public class OomAdjusterImpl extends OomAdjuster {
      * if necessary.
      */
     private void initReachableStatesLSP(ArrayList<ProcessRecordInternal> reachables,
-            int targetCount, OomAdjusterArgs args) {
-        int i = 0;
-        boolean initReachables = !Flags.skipUnimportantConnections();
-        for (; i < targetCount && !initReachables; i++) {
-            final ProcessRecordInternal target = reachables.get(i);
-            final @ProcessState int prevProcState = target.getCurProcState();
-            final @OomAdjust int prevAdj = target.getCurRawAdj();
-            final @ProcessCapability int prevCapability = target.getCurCapability();
-
-            args.mApp = target;
-            // If target client is a reachable, reachables need to be reinited in case this
-            // client is important enough to change this target in the computeConnection step.
-            initReachables |= computeOomAdjIgnoringReachablesLSP(args);
-            // If target lowered in importance, reachables need to be reinited because this
-            // target may have been the source of a reachable's current importance.
-            initReachables |= selfImportanceLoweredLSP(target, prevProcState, prevAdj,
-                    prevCapability);
-
-            mProcessRecordProcStateNodes.offer(target);
-            mProcessRecordAdjNodes.offer(target);
-        }
-
-        if (!initReachables) {
-            return;
-        }
-
-        for (int size = reachables.size(); i < size; i++) {
+            OomAdjusterArgs args) {
+        for (int i = 0, size = reachables.size(); i < size; i++) {
             final ProcessRecordInternal reachable = reachables.get(i);
             args.mApp = reachable;
             computeOomAdjIgnoringReachablesLSP(args);
@@ -1016,11 +1044,9 @@ public class OomAdjusterImpl extends OomAdjuster {
      * Calculate initial importance states for {@code app}.
      * Processes not marked reachable cannot change as a part of this update, so connections from
      * those process can be calculated now.
-     *
-     * Returns true if any client connection was skipped due to a reachablity cycle.
      */
     @GuardedBy({"mServiceLock", "mProcLock"})
-    private boolean computeOomAdjIgnoringReachablesLSP(OomAdjusterArgs args) {
+    private void computeOomAdjIgnoringReachablesLSP(OomAdjusterArgs args) {
         final ProcessRecordInternal app = args.mApp;
         final ProcessRecordInternal topApp = args.mTopApp;
         final long now = args.mNow;
@@ -1029,7 +1055,6 @@ public class OomAdjusterImpl extends OomAdjuster {
 
         mComputeConnectionIgnoringReachableClientsConsumer.init(args);
         forEachClientConnectionLSP(app, mComputeConnectionIgnoringReachableClientsConsumer);
-        return mComputeConnectionIgnoringReachableClientsConsumer.hasReachableClient;
     }
 
     /**
@@ -1080,8 +1105,8 @@ public class OomAdjusterImpl extends OomAdjuster {
         }
     }
     // LINT.ThenChange(
-    //     ProcessNode.java:forEachOutgoingEdge|
-    //     ServiceBindingEdge.java:getServiceHost
+    //     ProcessGraph.java:ProcessNode_forEachOutgoingEdge|
+    //     ProcessGraph.java:ServiceBindingEdge_getServiceHost
     // )
 
     /**
@@ -1092,11 +1117,6 @@ public class OomAdjusterImpl extends OomAdjuster {
      */
     private static boolean allowSkipForBindScheduleLikeTopApp(ConnectionRecordInternal cr,
             ProcessRecordInternal host) {
-        // If feature flag for optionally blocking skipping is disabled. Always allow skipping.
-        if (!Flags.notSkipConnectionRecomputeForBindScheduleLikeTopApp()) {
-            return true;
-        }
-
         // Need to check shouldScheduleLikeTopApp otherwise, there will be too many recompute which
         // leads to OOM.
         return !(cr.hasFlag(Context.BIND_SCHEDULE_LIKE_TOP_APP) && !host.getScheduleLikeTopApp());
@@ -1157,68 +1177,17 @@ public class OomAdjusterImpl extends OomAdjuster {
         }
     }
     // LINT.ThenChange(
-    //     ProcessNode.java:forEachIncomingEdge|
-    //     ServiceBindingEdge.java:getServiceClient
+    //     ProcessGraph.java:ProcessNode_forEachIncomingEdge|
+    //     ProcessGraph.java:ServiceBindingEdge_getServiceClient
     // )
-
-    /**
-     * Returns true if at least one the provided values is more important than those in {@code app}.
-     */
-    @GuardedBy({"mServiceLock", "mProcLock"})
-    private static boolean selfImportanceLoweredLSP(ProcessRecordInternal app,
-            @ProcessState int prevProcState, @OomAdjust int prevAdj,
-            @ProcessCapability int prevCapability) {
-        if (app.getCurProcState() > prevProcState) {
-            return true;
-        }
-        if (app.getCurRawAdj() > prevAdj) {
-            return true;
-        }
-        if ((app.getCurCapability() & prevCapability) != prevCapability) {
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Returns whether a host connection evaluation can be skipped due to lack of importance.
-     * Note: the client and host need to be provided as well for the isolated and sandbox
-     * scenarios.
-     */
-    @GuardedBy({"mServiceLock", "mProcLock"})
-    private static boolean unimportantConnectionLSP(Connection conn,
-            ProcessRecordInternal host, ProcessRecordInternal client) {
-        if (!Flags.skipUnimportantConnections()) {
-            // Feature not enabled, just return false so the connection is evaluated.
-            return false;
-        }
-        if (host.getCurProcState() > client.getCurProcState()) {
-            return false;
-        }
-        if (host.getCurRawAdj() > client.getCurRawAdj())  {
-            return false;
-        }
-        final int serviceCapability = host.getCurCapability();
-        final int clientCapability = client.getCurCapability();
-        if ((serviceCapability & clientCapability) != clientCapability) {
-            // Client has a capability the host does not have.
-            if ((clientCapability & PROCESS_CAPABILITY_BFSL) == PROCESS_CAPABILITY_BFSL
-                    && (serviceCapability & PROCESS_CAPABILITY_BFSL) == 0) {
-                // The BFSL capability does not need a flag to propagate.
-                return false;
-            }
-            if (conn.canAffectCapabilities()) {
-                // One of these bind flags may propagate that capability.
-                return false;
-            }
-        }
-        return true;
-    }
 
     @GuardedBy({"mServiceLock", "mProcLock"})
     private void computeOomAdjLSP(ProcessRecordInternal app, ProcessRecordInternal topApp,
             boolean doingAll, long now) {
-        // We'll evaluate the reasons within getCpuCapability and getImplicitCpuCapability later.
+        if (ProcessGraph.isTraceEnabled()) {
+            app.getProcessNode().clearProcStateInconsistentBehaviors();
+        }
+        // We'll evaluate the reasons within processCpuCapabilityAndReasons later.
         app.clearCurCpuTimeReasons();
         app.clearCurImplicitCpuTimeReasons();
 
@@ -1231,6 +1200,9 @@ public class OomAdjusterImpl extends OomAdjuster {
         // needed.
         app.setFollowupUpdateUptimeMs(NO_FOLLOW_UP_TIME);
 
+        // TODO: b/498439255 - The "process running" state is not currently managed by
+        //                     ProcessStateController or ProcessRecordInternal's PSC-related fields.
+        // LINT.IfChange(computeOomAdjLSP_isProcessNotRunning)
         if (!app.isProcessRunning()) {
             app.setAdjSeq(mAdjSeq);
             app.setCurrentSchedulingGroup(SCHED_GROUP_BACKGROUND);
@@ -1242,20 +1214,24 @@ public class OomAdjusterImpl extends OomAdjuster {
             app.setCurCapability(PROCESS_CAPABILITY_NONE);
             return;
         }
+        // LINT.ThenChange(
+        //     ProcStateController.java:evaluateProcState_isProcessNotRunning|
+        //     CapabilityController.java:evaluateSpecialProcessEdge)
 
         app.setAdjTypeCode(ActivityManager.RunningAppProcessInfo.REASON_UNKNOWN);
         app.setAdjSource(null);
         app.setAdjTarget(null);
 
-        final boolean reportDebugMsgs = DEBUG_OOM_ADJ_REASON || mGlobalState.isDebugEnabled(app);
+        final boolean reportDebugMsgs = DEBUG || mGlobalState.isDebugEnabled(app);
 
         final ProcessServiceRecordInternal psr = app.getServices();
 
+        // LINT.IfChange(computeOomAdjLSP_maxAdjBelowForeground)
         if (app.getMaxAdj() <= FOREGROUND_APP_ADJ) {
             // The max adjustment doesn't allow this app to be anything
             // below foreground, so it is not worth doing work for it.
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making fixed: " + app);
+                reportOomAdjMessageLocked(TAG, "Making fixed: " + app);
             }
             app.setAdjType("fixed");
             app.setAdjSeq(mAdjSeq);
@@ -1301,6 +1277,11 @@ public class OomAdjusterImpl extends OomAdjuster {
             app.setCompletedAdjSeq(app.getAdjSeq());
             return;
         }
+        // LINT.ThenChange(
+        //     CapabilityController.java:evaluateSpecialProcessEdge|
+        //     ProcStateController.java:evaluateProcState_maxAdjBelowForeground|
+        //     ProcStateController.java:ProcessEdge_evaluateSystemProcessPolicy|
+        //     ProcessGraph.java:ProcessNode_updateHasUi)
 
         app.setSystemNoUi(false);
 
@@ -1314,6 +1295,10 @@ public class OomAdjusterImpl extends OomAdjuster {
         @ProcessCapability int capability = PROCESS_CAPABILITY_NONE;
 
         boolean hasVisibleActivities = false;
+        // b/475982344 Inconsistent behavior in ProcStateController:
+        // ProcStateController splits the series of if-else-if statements into multiple independent
+        // policies and chooses the most important results.
+        // LINT.IfChange(computeOomAdjLSP_topAppAndTopState)
         if (app == topApp && PROCESS_STATE_CUR_TOP == PROCESS_STATE_TOP) {
             // The last app on the list is the foreground app.
             adj = FOREGROUND_APP_ADJ;
@@ -1328,15 +1313,16 @@ public class OomAdjusterImpl extends OomAdjuster {
             }
             hasVisibleActivities = true;
             procState = PROCESS_STATE_TOP;
+            // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateTopPolicy)
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making top: " + app);
+                reportOomAdjMessageLocked(TAG, "Making top: " + app);
             }
+            // LINT.IfChange(computeOomAdjLSP_isRunningRemoteAnimation)
         } else if (app.isRunningRemoteAnimation()) {
             adj = VISIBLE_APP_ADJ;
             schedGroup = SCHED_GROUP_TOP_APP;
             app.setAdjType("running-remote-anim");
             procState = PROCESS_STATE_CUR_TOP;
-
             if(OomAdjuster.mIsTopAppRenderThreadBoostEnabled) {
                 if(OomAdjuster.mCurRenderThreadTid != app.getRenderThreadTid() && app.getRenderThreadTid() > 0) {
                     OomAdjuster.mCurRenderThreadTid = app.getRenderThreadTid();
@@ -1355,9 +1341,13 @@ public class OomAdjusterImpl extends OomAdjuster {
                 }
             }
 
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateRunningRemoteAnimationPolicy)
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making running remote anim: " + app);
+                reportOomAdjMessageLocked(TAG, "Making running remote anim: " + app);
             }
+
+            // LINT.IfChange(computeOomAdjLSP_hasActiveInstrumentation)
         } else if (app.hasActiveInstrumentation()) {
             // Don't want to kill running instrumentation.
             adj = FOREGROUND_APP_ADJ;
@@ -1365,9 +1355,13 @@ public class OomAdjusterImpl extends OomAdjuster {
             app.setAdjType("instrumentation");
             procState = PROCESS_STATE_FOREGROUND_SERVICE;
             capability |= PROCESS_CAPABILITY_BFSL;
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateActiveInstrumentationPolicy)
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making instrumentation: " + app);
+                reportOomAdjMessageLocked(TAG, "Making instrumentation: " + app);
             }
+
+            // LINT.IfChange(computeOomAdjLSP_isReceivingBroadcast)
         } else if (isReceivingBroadcast(app)) {
             // TODO: b/476480930 - Not every running receiver needs to elevated in importance.
             //  Update this policy and the ProcessStateController API to distinguish different
@@ -1381,9 +1375,13 @@ public class OomAdjusterImpl extends OomAdjuster {
             schedGroup = app.getReceivers().getBroadcastReceiverSchedGroup();
             app.setAdjType("broadcast");
             procState = ActivityManager.PROCESS_STATE_RECEIVER;
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateReceivingBroadcastPolicy)
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making broadcast: " + app);
+                reportOomAdjMessageLocked(TAG, "Making broadcast: " + app);
             }
+
+            // LINT.IfChange(computeOomAdjLSP_hasExecutingServices)
         } else if (psr.hasExecutingServices()) {
             // An app that is currently executing a service callback also
             // counts as being in the foreground.
@@ -1391,16 +1389,21 @@ public class OomAdjusterImpl extends OomAdjuster {
             schedGroup = psr.isExecServicesFg() ? SCHED_GROUP_DEFAULT : SCHED_GROUP_BACKGROUND;
             app.setAdjType("exec-service");
             procState = PROCESS_STATE_SERVICE;
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateHasExecutingServicesPolicy)
+
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making exec-service: " + app);
+                reportOomAdjMessageLocked(TAG, "Making exec-service: " + app);
             }
+            // LINT.IfChange(computeOomAdjLSP_topAppAndTopSleepingState)
         } else if (app == topApp) {
             adj = FOREGROUND_APP_ADJ;
             schedGroup = SCHED_GROUP_BACKGROUND;
             app.setAdjType("top-sleeping");
             procState = PROCESS_STATE_CUR_TOP;
+            // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateTopPolicy)
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making top (sleeping): " + app);
+                reportOomAdjMessageLocked(TAG, "Making top (sleeping): " + app);
             }
         } else {
             // As far as we know the process is empty.  We may change our mind later.
@@ -1410,12 +1413,44 @@ public class OomAdjusterImpl extends OomAdjuster {
             procState = PROCESS_STATE_CACHED_EMPTY;
             app.setAdjType("cch-empty");
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Making empty: " + app);
+                reportOomAdjMessageLocked(TAG, "Making empty: " + app);
             }
         }
 
+        // LINT.IfChange(computeOomAdjLSP_traceInitialization)
+        // Trace the inconsistent behavior with ProcStateController: b/475982344.
+        if (ProcessGraph.isTraceEnabled()) {
+            int pscState = MAX_PROCESS_STATE;
+            if (app == topApp) {
+                pscState = Math.min(pscState, PROCESS_STATE_CUR_TOP);
+            }
+            if (app.isRunningRemoteAnimation()) {
+                pscState = Math.min(pscState, PROCESS_STATE_CUR_TOP);
+            }
+            if (app.hasActiveInstrumentation()) {
+                pscState = Math.min(pscState, PROCESS_STATE_FOREGROUND_SERVICE);
+            }
+            if (isReceivingBroadcast(app)) {
+                pscState = Math.min(pscState, PROCESS_STATE_RECEIVER);
+            }
+            if (psr.hasExecutingServices()) {
+                pscState = Math.min(pscState, PROCESS_STATE_SERVICE);
+            }
+            if (pscState < procState) {
+                app.getProcessNode().addProcStateInconsistentBehavior(
+                        INCONSISTENT_BEHAVIOR_INITIALIZATION_IF_ELSE);
+            }
+        }
+        // LINT.ThenChange(
+        //     ProcStateController.java:ProcessEdge_evaluateTopPolicy|
+        //     ProcStateController.java:ProcessEdge_evaluateRunningRemoteAnimationPolicy|
+        //     ProcStateController.java:ProcessEdge_evaluateActiveInstrumentationPolicy|
+        //     ProcStateController.java:ProcessEdge_evaluateReceivingBroadcastPolicy|
+        //     ProcStateController.java:ProcessEdge_evaluateHasExecutingServicesPolicy)
+
         // Examine all non-top activities.
         boolean foregroundActivities = app == topApp;
+        // LINT.IfChange(computeOomAdjLSP_getHasActivities)
         if (!foregroundActivities && app.getHasActivities()) {
             mTmpOomAdjWindowCalculator.computeOomAdjFromActivitiesIfNecessary(app, adj,
                     foregroundActivities, hasVisibleActivities, procState, schedGroup,
@@ -1428,21 +1463,21 @@ public class OomAdjusterImpl extends OomAdjuster {
             schedGroup = app.getCachedSchedGroup();
             app.setAdjType(app.getCachedAdjType());
         }
+        // LINT.ThenChange(
+        //     ProcStateController.java:ProcessEdge_evaluateActivityPolicy_HasActivities)
 
+        // LINT.IfChange(computeOomAdjLSP_hasRecentTasks)
         if (procState > PROCESS_STATE_CACHED_RECENT && app.getHasRecentTasks()) {
             procState = PROCESS_STATE_CACHED_RECENT;
+            // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateHasRecentTasksPolicy)
+
             app.setAdjType("cch-rec");
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise procstate to cached recent: " + app);
+                reportOomAdjMessageLocked(TAG, "Raise procstate to cached recent: " + app);
             }
         }
 
         @ProcessCapability int capabilityFromFGS = 0; // capability from foreground service.
-
-        final boolean hasForegroundServices = psr.hasForegroundServices();
-        final boolean hasNonShortForegroundServices = psr.hasNonShortForegroundServices();
-        final boolean hasShortForegroundServices = hasForegroundServices
-                && !psr.areAllShortForegroundServicesProcstateTimedOut(now);
 
         // Adjust for FGS or "has-overlay-ui".
         if (adj > PERCEPTIBLE_APP_ADJ
@@ -1450,6 +1485,12 @@ public class OomAdjusterImpl extends OomAdjuster {
             String adjType = null;
             @OomAdjust int newAdj = 0;
             @ProcessState int newProcState = PROCESS_STATE_UNKNOWN;
+
+            // LINT.IfChange(computeOomAdjLSP_foregroundService)
+            final boolean hasForegroundServices = psr.hasForegroundServices();
+            final boolean hasNonShortForegroundServices = psr.hasNonShortForegroundServices();
+            final boolean hasShortForegroundServices = hasForegroundServices
+                    && !psr.areAllShortForegroundServicesProcstateTimedOut(now);
 
             if (hasForegroundServices && hasNonShortForegroundServices) {
                 // For regular (non-short) FGS.
@@ -1473,12 +1514,17 @@ public class OomAdjusterImpl extends OomAdjuster {
                 // We give the FGS procstate, but not PROCESS_CAPABILITY_BFSL, so
                 // short-fgs can't start FGS from the background.
                 newProcState = PROCESS_STATE_FOREGROUND_SERVICE;
+                // LINT.ThenChange(
+                //     ProcStateController.java:ProcessEdge_evaluateForegroundServicePolicy)
 
+            // LINT.IfChange(computeOomAdjLSP_getHasOverlayUi)
             } else if (app.getHasOverlayUi()) {
                 adjType = "has-overlay-ui";
                 newAdj = PERCEPTIBLE_APP_ADJ;
                 newProcState = PROCESS_STATE_IMPORTANT_FOREGROUND;
             }
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateHasOverlayUiPolicy)
 
             if (adjType != null) {
                 adj = newAdj;
@@ -1487,7 +1533,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                 schedGroup = SCHED_GROUP_DEFAULT;
 
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to " + adjType + ": "
+                    reportOomAdjMessageLocked(TAG, "Raise to " + adjType + ": "
                             + app + " ");
                 }
             }
@@ -1509,7 +1555,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                 app.setAdjType("fg-service-short-act");
             }
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to recent fg: " + app);
+                reportOomAdjMessageLocked(TAG, "Raise to recent fg: " + app);
             }
             maybeSetProcessFollowUpUpdateLocked(app,
                     app.getLastTopTime() + mOomConstants.mTopToFgsGraceDuration, now);
@@ -1530,29 +1576,67 @@ public class OomAdjusterImpl extends OomAdjuster {
             // ALMOST_PERCEPTIBLE flag to work.
             app.setAdjType("top-ej-act");
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to recent fg for EJ: " + app);
+                reportOomAdjMessageLocked(TAG, "Raise to recent fg for EJ: " + app);
             }
             maybeSetProcessFollowUpUpdateLocked(app,
                     app.getLastTopTime() + mOomConstants.mTopToAlmostPerceptibleGraceDuration, now);
         }
 
-        if (adj > PERCEPTIBLE_APP_ADJ
-                || procState > PROCESS_STATE_TRANSIENT_BACKGROUND) {
-            if (app.getForcingToImportant() != null) {
-                // This is currently used for toasts...  they are not interactive, and
-                // we don't want them to cause the app to become fully foreground (and
-                // thus out of background check), so we yes the best background level we can.
-                adj = PERCEPTIBLE_APP_ADJ;
-                procState = PROCESS_STATE_TRANSIENT_BACKGROUND;
-                app.setAdjType("force-imp");
-                app.setAdjSource(app.getForcingToImportant());
-                schedGroup = SCHED_GROUP_DEFAULT;
-                if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to force imp: " + app);
-                }
+        // b/475982199 Inconsistent behavior in ProcStateController:
+        // ProcStateController removes the `adj > PERCEPTIBLE_APP_ADJ` condition when
+        // promoting the ProcState to {@link ActivityManager#PROCESS_STATE_TRANSIENT_BACKGROUND}.
+        // LINT.IfChange(computeOomAdjLSP_isForcedToImportant)
+
+        // Trace the inconsistent behavior with ProcStateController: b/475982199.
+        if (ProcessGraph.isTraceEnabled()) {
+            if (adj > PERCEPTIBLE_APP_ADJ && procState < PROCESS_STATE_TRANSIENT_BACKGROUND
+                    && app.isForcedToImportant()) {
+                app.getProcessNode().addProcStateInconsistentBehavior(
+                        INCONSISTENT_BEHAVIOR_FORCE_IMP);
             }
         }
 
+        if (adj > PERCEPTIBLE_APP_ADJ
+                || procState > PROCESS_STATE_TRANSIENT_BACKGROUND) {
+            if (app.isForcedToImportant()) {
+                // This was used for toasts...  but now it is supported on a best effort
+                // basis for compatibility of unknown legacy use-cases. This path can break or be
+                // deleted in the future.
+                adj = PERCEPTIBLE_APP_ADJ;
+                procState = PROCESS_STATE_TRANSIENT_BACKGROUND;
+                app.setAdjType("force-imp");
+                app.setAdjSource(LEGACY_FORCED_IMPORTANT_TOKEN);
+                schedGroup = SCHED_GROUP_DEFAULT;
+                if (reportDebugMsgs) {
+                    reportOomAdjMessageLocked(TAG, "Raise to force imp: " + app);
+                }
+            }
+        }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateForceToImportantPolicy)
+
+        // LINT.IfChange(computeOomAdjLSP_toasts)
+        if (app.isToastActive()) {
+            if (adj > PERCEPTIBLE_APP_ADJ) {
+                adj = PERCEPTIBLE_APP_ADJ;
+                app.setAdjType("toast");
+                app.setAdjSource(TOAST_TOKEN);
+                schedGroup = SCHED_GROUP_DEFAULT;
+                if (reportDebugMsgs) {
+                    reportOomAdjMessageLocked(TAG, "Raise adj to toast: " + app);
+                }
+            }
+            if (procState > PROCESS_STATE_TRANSIENT_BACKGROUND) {
+                procState = PROCESS_STATE_TRANSIENT_BACKGROUND;
+                // Schedgroup is not updated if the ADJ was good enough in consistency with other
+                // policies.
+                if (reportDebugMsgs) {
+                    reportOomAdjMessageLocked(TAG, "Raise procstate to toast: " + app);
+                }
+            }
+        }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateToastPolicy)
+
+        // LINT.IfChange(computeOomAdjLSP_isHeavyWeightProcess)
         if (isHeavyWeightProcess(app)) {
             if (adj > HEAVY_WEIGHT_APP_ADJ) {
                 // We don't want to kill the current heavy-weight process.
@@ -1560,18 +1644,20 @@ public class OomAdjusterImpl extends OomAdjuster {
                 schedGroup = SCHED_GROUP_BACKGROUND;
                 app.setAdjType("heavy");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise adj to heavy: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise adj to heavy: " + app);
                 }
             }
             if (procState > ActivityManager.PROCESS_STATE_HEAVY_WEIGHT) {
                 procState = ActivityManager.PROCESS_STATE_HEAVY_WEIGHT;
                 app.setAdjType("heavy");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise procstate to heavy: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise procstate to heavy: " + app);
                 }
             }
         }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateHeavyWeightProcessPolicy)
 
+        // LINT.IfChange(computeOomAdjLSP_isHomeProcess)
         if (isHomeProcess(app)) {
             if (adj > HOME_APP_ADJ) {
                 // This process is hosting what we currently consider to be the
@@ -1580,17 +1666,20 @@ public class OomAdjusterImpl extends OomAdjuster {
                 schedGroup = SCHED_GROUP_BACKGROUND;
                 app.setAdjType("home");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise adj to home: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise adj to home: " + app);
                 }
             }
             if (procState > ActivityManager.PROCESS_STATE_HOME) {
                 procState = ActivityManager.PROCESS_STATE_HOME;
                 app.setAdjType("home");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise procstate to home: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise procstate to home: " + app);
                 }
             }
         }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateHomeProcessPolicy)
+
+        // LINT.IfChange(computeOomAdjLSP_isPreviousProcess)
         if (isPreviousProcess(app) && app.getHasActivities()) {
             // This was the previous process that showed UI to the user.  We want to
             // try to keep it around more aggressively, to give a good experience
@@ -1604,7 +1693,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                 schedGroup = SCHED_GROUP_BACKGROUND;
                 app.setAdjType("previous-expired");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Expire prev adj: " + app);
+                    reportOomAdjMessageLocked(TAG, "Expire prev adj: " + app);
                 }
             } else {
                 if (adj > PREVIOUS_APP_ADJ) {
@@ -1612,14 +1701,14 @@ public class OomAdjusterImpl extends OomAdjuster {
                     schedGroup = SCHED_GROUP_BACKGROUND;
                     app.setAdjType("previous");
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise adj to prev: " + app);
+                        reportOomAdjMessageLocked(TAG, "Raise adj to prev: " + app);
                     }
                 }
                 if (procState > PROCESS_STATE_LAST_ACTIVITY) {
                     procState = PROCESS_STATE_LAST_ACTIVITY;
                     app.setAdjType("previous");
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise procstate to prev: " + app);
+                        reportOomAdjMessageLocked(TAG, "Raise procstate to prev: " + app);
                     }
                 }
                 final long lastStateTime;
@@ -1632,6 +1721,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                         lastStateTime + mOomConstants.mMaxPreviousTime, now);
             }
         }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluatePreviousProcessPolicy)
 
         app.setCurRawAdj(adj);
         app.setCurRawProcState(procState);
@@ -1639,27 +1729,38 @@ public class OomAdjusterImpl extends OomAdjuster {
         app.setHasStartedServices(false);
         app.setAdjSeq(mAdjSeq);
 
+        // b/475982332 Inconsistent behavior in ProcStateController:
+        // When the oom adj is larger than BACKUP_APP_ADJ, ProcStateController doesn't promote
+        // ProcState to {@link ActivityManager#PROCESS_STATE_TRANSIENT_BACKGROUND}.
+        // LINT.IfChange(computeOomAdjLSP_isBackupProcess)
         if (isBackupProcess(app)) {
             // If possible we want to avoid killing apps while they're being backed up
             if (adj > BACKUP_APP_ADJ) {
-                if (DEBUG_BACKUP) Slog.v(TAG_BACKUP, "oom BACKUP_APP_ADJ for " + app);
+                if (DEBUG) Slog.v(TAG, "oom BACKUP_APP_ADJ for " + app);
                 adj = BACKUP_APP_ADJ;
                 if (procState > PROCESS_STATE_TRANSIENT_BACKGROUND) {
                     procState = PROCESS_STATE_TRANSIENT_BACKGROUND;
+
+                    // Trace the inconsistent behavior with ProcStateController: b/475982332.
+                    if (ProcessGraph.isTraceEnabled()) {
+                        app.getProcessNode().addProcStateInconsistentBehavior(
+                                INCONSISTENT_BEHAVIOR_BACKUP);
+                    }
                 }
                 app.setAdjType("backup");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise adj to backup: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise adj to backup: " + app);
                 }
             }
             if (procState > ActivityManager.PROCESS_STATE_BACKUP) {
                 procState = ActivityManager.PROCESS_STATE_BACKUP;
                 app.setAdjType("backup");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise procstate to backup: " + app);
+                    reportOomAdjMessageLocked(TAG, "Raise procstate to backup: " + app);
                 }
             }
         }
+        // LINT.ThenChange(ProcStateController.java:ProcessEdge_evaluateBackupProcessPolicy)
 
         app.setCurBoundByNonBgRestrictedApp(false);
 
@@ -1671,13 +1772,15 @@ public class OomAdjusterImpl extends OomAdjuster {
                         || procState > PROCESS_STATE_TOP);
                 is--) {
             ServiceRecordInternal s = psr.getRunningServiceInternalAt(is);
+
+            // LINT.IfChange(computeOomAdjLSP_isStartRequested)
             if (s.isStartRequested()) {
                 app.setHasStartedServices(true);
                 if (procState > PROCESS_STATE_SERVICE) {
                     procState = PROCESS_STATE_SERVICE;
                     app.setAdjType("started-services");
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                        reportOomAdjMessageLocked(TAG,
                                 "Raise procstate to started service: " + app);
                     }
                 }
@@ -1701,7 +1804,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                             adj = SERVICE_ADJ;
                             app.setAdjType("started-services");
                             if (reportDebugMsgs) {
-                                reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                                reportOomAdjMessageLocked(TAG,
                                         "Raise adj to started service: " + app);
                             }
                             maybeSetProcessFollowUpUpdateLocked(app,
@@ -1716,6 +1819,8 @@ public class OomAdjusterImpl extends OomAdjuster {
                     }
                 }
             }
+            // LINT.ThenChange(
+            //     ProcStateController.java:ProcessEdge_evaluateStartRequestedServicePolicy)
 
             // LINT.IfChange(getForegroundServiceCapability)
             if (s.isForeground()) {
@@ -1730,25 +1835,18 @@ public class OomAdjusterImpl extends OomAdjuster {
                         //  when it can be limited to specific FGS types
                         capabilityFromFGS |= PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL;
                     }
-
-                    final boolean enabled = app.getCachedCompatChange(
-                            CACHED_COMPAT_CHANGE_CAMERA_MICROPHONE_CAPABILITY);
-                    if (enabled) {
-                        capabilityFromFGS |=
-                                (fgsType & FOREGROUND_SERVICE_TYPE_CAMERA)
-                                        != 0 ? PROCESS_CAPABILITY_FOREGROUND_CAMERA : 0;
-                        capabilityFromFGS |=
-                                (fgsType & FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                                        != 0 ? PROCESS_CAPABILITY_FOREGROUND_MICROPHONE : 0;
-                    } else {
-                        capabilityFromFGS |= PROCESS_CAPABILITY_FOREGROUND_CAMERA
-                                | PROCESS_CAPABILITY_FOREGROUND_MICROPHONE;
-                    }
+                    capabilityFromFGS |=
+                            (fgsType & FOREGROUND_SERVICE_TYPE_CAMERA)
+                                    != 0 ? PROCESS_CAPABILITY_FOREGROUND_CAMERA : 0;
+                    capabilityFromFGS |=
+                            (fgsType & FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                                    != 0 ? PROCESS_CAPABILITY_FOREGROUND_MICROPHONE : 0;
                 }
             }
             // LINT.ThenChange(CapabilityController.java:getForegroundServiceCapability)
         }
 
+        // LINT.IfChange(computeOomAdjLSP_getHasExternalProcessHandles)
         final ProcessProviderRecordInternal ppr = app.getProviders();
         for (int provi = ppr.numberOfProviders() - 1;
                 provi >= 0 && (adj > FOREGROUND_APP_ADJ
@@ -1767,7 +1865,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                     app.setAdjType("ext-provider");
                     app.setAdjTarget(cpr.name);
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                        reportOomAdjMessageLocked(TAG,
                                 "Raise adj to external provider: " + app);
                     }
                 }
@@ -1775,20 +1873,23 @@ public class OomAdjusterImpl extends OomAdjuster {
                     procState = PROCESS_STATE_IMPORTANT_FOREGROUND;
                     app.setCurRawProcState(procState);
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                        reportOomAdjMessageLocked(TAG,
                                 "Raise procstate to external provider: " + app);
                     }
                 }
             }
         }
+        // LINT.ThenChange(
+        //     ProcStateController.java:ProcessEdge_evaluateHasExternalProcessHandlePolicy)
 
+        // LINT.IfChange(computeOomAdjLSP_contentProviderRetainTime)
         if ((ppr.getLastProviderTime() + mOomConstants.mContentProviderRetainTime) > now) {
             if (adj > PREVIOUS_APP_ADJ) {
                 adj = PREVIOUS_APP_ADJ;
                 schedGroup = SCHED_GROUP_BACKGROUND;
                 app.setAdjType("recent-provider");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                    reportOomAdjMessageLocked(TAG,
                             "Raise adj to recent provider: " + app);
                 }
                 maybeSetProcessFollowUpUpdateLocked(app,
@@ -1798,26 +1899,60 @@ public class OomAdjusterImpl extends OomAdjuster {
                 procState = PROCESS_STATE_LAST_ACTIVITY;
                 app.setAdjType("recent-provider");
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                    reportOomAdjMessageLocked(TAG,
                             "Raise procstate to recent provider: " + app);
                 }
                 maybeSetProcessFollowUpUpdateLocked(app,
                         ppr.getLastProviderTime() + mOomConstants.mContentProviderRetainTime, now);
             }
         }
+        // LINT.ThenChange(
+        //     ProcStateController.java:ProcessEdge_evaluateProviderRetainTimePolicy)
 
+        // b/513452568 Inconsistent behavior in ProcStateController:
+        // ProcStateController removes the `procState >= PROCESS_STATE_CACHED_EMPTY` condition when
+        // promoting the ProcState. Also, it makes the hasClientActivities and isTreatLikeActivity
+        // handling independent.
+        // LINT.IfChange(computeOomAdjLSP_hasClientActivities)
         if (procState >= PROCESS_STATE_CACHED_EMPTY) {
             if (psr.hasClientActivities()) {
                 // This is a cached process, but with client activities.  Mark it so.
                 procState = PROCESS_STATE_CACHED_ACTIVITY_CLIENT;
+                // LINT.ThenChange(
+                //     ProcStateController.java:ProcessEdge_evaluateHasClientActivitiesPolicy)
+
                 app.setAdjType("cch-client-act");
+
+                // LINT.IfChange(computeOomAdjLSP_isTreatLikeActivity)
             } else if (psr.isTreatLikeActivity()) {
                 // This is a cached process, but somebody wants us to treat it like it has
                 // an activity, okay!
                 procState = PROCESS_STATE_CACHED_ACTIVITY;
+                // LINT.ThenChange(
+                //     ProcStateController.java:ProcessEdge_evaluateTreatLikeActivityPolicy)
+
                 app.setAdjType("cch-as-act");
             }
         }
+
+        // LINT.IfChange(computeOomAdjLSP_traceTreatLikeActivity)
+        // Trace the inconsistent behavior with ProcStateController: b/513452568.
+        if (ProcessGraph.isTraceEnabled()) {
+            int pscProcState = MAX_PROCESS_STATE;
+            if (psr.hasClientActivities()) {
+                pscProcState = PROCESS_STATE_CACHED_ACTIVITY_CLIENT;
+            }
+            if (psr.isTreatLikeActivity()) {
+                pscProcState = PROCESS_STATE_CACHED_ACTIVITY;
+            }
+            if (pscProcState != MAX_PROCESS_STATE && pscProcState < procState) {
+                app.getProcessNode().addProcStateInconsistentBehavior(
+                        INCONSISTENT_BEHAVIOR_CLIENT_ACT_TREAT_LIKE_ACT);
+            }
+        }
+        // LINT.ThenChange(
+        //     ProcStateController.java:ProcessEdge_evaluateTreatLikeActivityPolicy|
+        //     ProcStateController.java:ProcessEdge_evaluateHasClientActivitiesPolicy)
 
         if (adj == SERVICE_ADJ) {
             if (doingAll) {
@@ -1834,9 +1969,9 @@ public class OomAdjusterImpl extends OomAdjuster {
                     // RSS is larger than PSS, but the RSS/PSS ratio varies per-process based on how
                     // many shared pages a process uses. The threshold is increased if the flag for
                     // reading RSS instead of PSS is enabled.
-                    //
-                    // TODO(b/296454553): Tune the second value so that the relative number of
-                    // service B is similar before/after this flag is enabled.
+                    // The threshold modifier is used to keep the relative number of service B
+                    // processes consistent when RSS collection is enabled.
+                    // See b/296454553 for context.
                     double thresholdModifier = mOomConstants.mForceEnablePssProfiling
                             ? 1 : mOomConstants.mPssToRssThresholdModifier;
                     double cachedRestoreThreshold =
@@ -1865,14 +2000,20 @@ public class OomAdjusterImpl extends OomAdjuster {
         }
 
         capability |= getDefaultCapability(app, procState);
-        capability |= getCpuCapability(app, procState, foregroundActivities);
-        capability |= getImplicitCpuCapability(app, adj);
+        capability |= processCpuCapabilityAndReasons(
+                app, procState, adj, foregroundActivities, now);
 
-        // Procstates below BFGS should never have this capability.
+        // LINT.IfChange(computeOomAdjLSP_revokeBfslAndAudio)
+        // Procstates below BFGS should never have these capabilities.
         if (procState > PROCESS_STATE_BOUND_FOREGROUND_SERVICE) {
             capability &= ~PROCESS_CAPABILITY_BFSL;
+            if (Flags.alwaysRevokeAudioCapabilityAboveBfgs()) {
+                capability &= ~PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL;
+            }
         }
+        // LINT.ThenChange(CapabilityController.java:getForegroundServiceCapability)
 
+        // LINT.IfChange(computeOomAdjLSP_isPendingFinishAttach)
         if (app.isPendingFinishAttach()) {
             // If the app is still starting up. We reset the computations to the
             // hardcoded values in setAttachingProcessStatesLSP. This ensures that the app keeps
@@ -1883,6 +2024,7 @@ public class OomAdjusterImpl extends OomAdjuster {
             app.setCompletedAdjSeq(app.getAdjSeq());
             return;
         }
+        // LINT.ThenChange(ProcStateController.java:evaluateProcState_isPendingFinishAttach)
 
         // Do final modification to adj.  Everything we do between here and applying
         // the final setAdj must be done in this function, because we will also use
@@ -1903,8 +2045,19 @@ public class OomAdjusterImpl extends OomAdjuster {
     @Override
     public boolean computeServiceHostOomAdjLSP(ConnectionRecordInternal cr,
             ProcessRecordInternal app, ProcessRecordInternal client, long now, boolean dryRun) {
+        // LINT.IfChange(computeServiceHostOomAdjLSP_isPendingFinishAttach)
         if (app.isPendingFinishAttach()) {
-            // We've set the attaching process state in the computeInitialOomAdjLSP. Skip it here.
+            // We've set the attaching process state in the setAttachingProcessStatesLSP.
+            // Skip it here.
+            return false;
+        }
+        // LINT.ThenChange(
+        //     ProcStateController.java:evaluateProcState_ServiceBindingEdge_isPendingFinishAttach)
+
+        if (Flags.fixBoundServiceStateOnClientDeath() && (client.getCurRawAdj() == INVALID_ADJ
+                || client.isKilledByAm())) {
+            // The client is already dead/dying (INVALID_ADJ / killedByAm), so its state
+            // should not be propagated across service binding edges.
             return false;
         }
 
@@ -1925,7 +2078,7 @@ public class OomAdjusterImpl extends OomAdjuster {
         final @SchedGroup int prevSchedGroup = schedGroup;
         final @ProcessCapability int prevCapability = capability;
 
-        final boolean reportDebugMsgs = DEBUG_OOM_ADJ_REASON || mGlobalState.isDebugEnabled(app);
+        final boolean reportDebugMsgs = DEBUG || mGlobalState.isDebugEnabled(app);
 
         if (!dryRun) {
             app.setCurBoundByNonBgRestrictedApp(app.isCurBoundByNonBgRestrictedApp()
@@ -1947,10 +2100,10 @@ public class OomAdjusterImpl extends OomAdjuster {
         capability |= getAudioCapabilitiesFromClient(client);
 
         if (cr.notHasFlag(Context.BIND_WAIVE_PRIORITY)) {
-            if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
-                capability |= client.getCurCapability();
-            }
+            capability |= getFilterForBindIncludeCapabilities(cr.getFlags())
+                    & client.getCurCapability();
 
+            // LINT.IfChange(bindNetworkCapabilities)
             // If an app has network capability by default
             // (by having procstate <= BFGS), then the apps it binds to will get
             // elevated to a high enough procstate anyway to get network unless they
@@ -1976,14 +2129,21 @@ public class OomAdjusterImpl extends OomAdjuster {
                     }
                 }
             }
+            // LINT.ThenChange(CapabilityController.java:evaluateNetworkPolicy)
 
+            // LINT.IfChange(computeServiceHostOomAdjLSP_Cached)
             if (clientProcState >= PROCESS_STATE_CACHED_ACTIVITY) {
                 // If the other app is cached for any reason, for purposes here
                 // we are going to consider it empty.  The specific cached state
                 // doesn't propagate except under certain conditions.
                 clientProcState = PROCESS_STATE_CACHED_EMPTY;
             }
+            // LINT.ThenChange(
+            //     ProcStateController.java:evaluateProcState_ServiceBindingEdge_Cached|
+            //     ProcStateController.java:ServiceBindingEdge_evaluateTreatLikeActivityPolicy)
             String adjType = null;
+
+            // LINT.IfChange(computeServiceHostOomAdjLSP_BindAllowOomManagement)
             if (cr.hasFlag(Context.BIND_ALLOW_OOM_MANAGEMENT)) {
                 // Not doing bind OOM management, so treat
                 // this guy more like a started service.
@@ -2018,6 +2178,9 @@ public class OomAdjusterImpl extends OomAdjuster {
                     }
                 }
             }
+            // LINT.ThenChange(
+            //     ProcStateController.java:evaluateProcState_ServiceBindingEdge_AllowOomManagement)
+
             if (adj > clientAdj) {
                 // If this process has recently shown UI, and the process that is binding to it
                 // is less important than a state that can be actively running, then we don't
@@ -2029,6 +2192,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                         adjType = "cch-bound-ui-services";
                     }
                 } else {
+                    // LINT.IfChange(computeServiceHostOomAdjLSP_BindAboveClient)
                     @OomAdjust int newAdj;
                     @OomAdjust int lbAdj = VISIBLE_APP_ADJ; // lower bound of adj.
                     if (cr.hasFlag(Context.BIND_ABOVE_CLIENT
@@ -2036,15 +2200,20 @@ public class OomAdjusterImpl extends OomAdjuster {
                         if (clientAdj >= PERSISTENT_SERVICE_ADJ) {
                             newAdj = clientAdj;
                         } else {
-                            // make this service persistent
+                            // Note that INVALID_ADJ < PERSISTENT_SERVICE_ADJ, but we skip all
+                            // this logic by returning early on top in that case.
+                            // Make this service persistent
                             newAdj = PERSISTENT_SERVICE_ADJ;
                             schedGroup = SCHED_GROUP_DEFAULT;
                             procState = ActivityManager.PROCESS_STATE_PERSISTENT;
                             if (!dryRun) {
-                                cr.trackProcState(procState, mAdjSeq);
+                                mProcStatsUpdater.trackProcState(cr, procState, mAdjSeq, now);
                             }
                             trackedProcState = true;
                         }
+                        // LINT.ThenChange(
+                        //     ProcStateController.java:ServiceBindingEdge_evaluatePersistentPolicy)
+
                     } else if (cr.hasFlag(Context.BIND_NOT_PERCEPTIBLE)
                             && clientAdj <= PERCEPTIBLE_APP_ADJ
                             && adj >= (lbAdj = PERCEPTIBLE_LOW_APP_ADJ)) {
@@ -2104,6 +2273,24 @@ public class OomAdjusterImpl extends OomAdjuster {
                     }
                 }
             }
+
+            // LINT.IfChange(computeServiceHostOomAdjLSP_TracePersistentPolicy)
+            // Trace the inconsistent behavior with ProcStateController: b/523051709.
+            if (ProcessGraph.isTraceEnabled()) {
+                int pscProcState = MAX_PROCESS_STATE;
+                if (client.getCurProcState() <= PROCESS_STATE_PERSISTENT_UI
+                        && cr.hasFlag(BIND_ABOVE_CLIENT | BIND_IMPORTANT)) {
+                    pscProcState = client.getCurProcState();
+                }
+
+                if (pscProcState != MAX_PROCESS_STATE && pscProcState != procState) {
+                    app.getProcessNode().addProcStateInconsistentBehavior(
+                            INCONSISTENT_BEHAVIOR_PERSISTENT_POLICY);
+                }
+            }
+            // LINT.ThenChange(ProcStateController.java:ServiceBindingEdge_evaluatePersistentPolicy)
+
+            // LINT.IfChange(computeServiceHostOomAdjLSP_BindImportantBackground)
             if (cr.notHasFlag(Context.BIND_NOT_FOREGROUND
                     | Context.BIND_IMPORTANT_BACKGROUND)) {
                 // This will treat important bound services identically to
@@ -2126,7 +2313,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                         clientProcState = PROCESS_STATE_FOREGROUND_SERVICE;
                     } else if (cr.hasFlag(Context.BIND_FOREGROUND_SERVICE)) {
                         clientProcState = PROCESS_STATE_BOUND_FOREGROUND_SERVICE;
-                    } else if (isDeviceFullyAwake()
+                    } else if (mGlobalState.isAwake()
                             && cr.hasFlag(Context.BIND_FOREGROUND_SERVICE_WHILE_AWAKE)) {
                         clientProcState = PROCESS_STATE_BOUND_FOREGROUND_SERVICE;
                     } else {
@@ -2137,19 +2324,6 @@ public class OomAdjusterImpl extends OomAdjuster {
                     // Go at most to BOUND_TOP, unless requested to elevate
                     // to client's state.
                     clientProcState = PROCESS_STATE_BOUND_TOP;
-                    final boolean enabled = client.getCachedCompatChange(
-                            CACHED_COMPAT_CHANGE_PROCESS_CAPABILITY);
-                    if (enabled) {
-                        if (cr.hasFlag(Context.BIND_INCLUDE_CAPABILITIES)) {
-                            // TOP process passes all capabilities to the service.
-                            capability |= client.getCurCapability();
-                        } else {
-                            // TOP process passes no capability to the service.
-                        }
-                    } else {
-                        // TOP process passes all capabilities to the service.
-                        capability |= client.getCurCapability();
-                    }
                 }
             } else if (cr.notHasFlag(Context.BIND_IMPORTANT_BACKGROUND)) {
                 if (clientProcState < PROCESS_STATE_TRANSIENT_BACKGROUND) {
@@ -2162,6 +2336,7 @@ public class OomAdjusterImpl extends OomAdjuster {
                             PROCESS_STATE_IMPORTANT_BACKGROUND;
                 }
             }
+            // LINT.ThenChange(ProcStateController.java:ServiceBindingEdge_evaluateMainPolicy)
 
             if (cr.hasFlag(Context.BIND_SCHEDULE_LIKE_TOP_APP) && clientIsSystem) {
                 schedGroup = SCHED_GROUP_TOP_APP;
@@ -2176,7 +2351,7 @@ public class OomAdjusterImpl extends OomAdjuster {
             }
 
             if (!trackedProcState && !dryRun) {
-                cr.trackProcState(clientProcState, mAdjSeq);
+                mProcStatsUpdater.trackProcState(cr, clientProcState, mAdjSeq, now);
             }
 
             if (procState > clientProcState) {
@@ -2200,13 +2375,15 @@ public class OomAdjusterImpl extends OomAdjuster {
                 app.setAdjSourceProcState(clientProcState);
                 app.setAdjTarget(cr.getService().instanceName);
                 if (reportDebugMsgs) {
-                    reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to " + adjType
+                    reportOomAdjMessageLocked(TAG, "Raise to " + adjType
                             + ": " + app + ", due to " + client
                             + " adj=" + adj + " procState="
-                            + ProcessList.makeProcStateString(procState));
+                            + procStateToString(procState));
                 }
             }
         }
+
+        // LINT.IfChange(computeServiceHostOomAdjLSP_TreatLikeActivity)
         if (cr.hasFlag(Context.BIND_TREAT_LIKE_ACTIVITY)) {
             if (!dryRun) {
                 app.getServices().setTreatLikeActivity(true);
@@ -2219,10 +2396,10 @@ public class OomAdjusterImpl extends OomAdjuster {
                 app.setAdjType("cch-as-act");
             }
         }
-        final ActivityServiceConnectionsHolder a = cr.getActivity();
+        // LINT.ThenChange(
+        //     ProcStateController.java:ServiceBindingEdge_evaluateTreatLikeActivityPolicy)
         if (cr.hasFlag(Context.BIND_ADJUST_WITH_ACTIVITY)) {
-            if (a != null && adj > FOREGROUND_APP_ADJ
-                    && a.isActivityVisible()) {
+            if (adj > FOREGROUND_APP_ADJ && cr.isClientActivityVisible()) {
                 adj = FOREGROUND_APP_ADJ;
                 if (app.setCurRawAdj(adj, dryRun)) {
                     return true;
@@ -2238,11 +2415,11 @@ public class OomAdjusterImpl extends OomAdjuster {
                 if (!dryRun) {
                     app.setAdjType("service");
                     app.setAdjTypeCode(ActivityManager.RunningAppProcessInfo.REASON_SERVICE_IN_USE);
-                    app.setAdjSource(a);
+                    app.setAdjSource(cr.getActivityAdjSource());
                     app.setAdjSourceProcState(procState);
                     app.setAdjTarget(cr.getService().instanceName);
                     if (reportDebugMsgs) {
-                        reportOomAdjMessageLocked(TAG_OOM_ADJ,
+                        reportOomAdjMessageLocked(TAG,
                                 "Raise to service w/activity: " + app);
                     }
                 }
@@ -2251,13 +2428,13 @@ public class OomAdjusterImpl extends OomAdjuster {
 
         capability |= getDefaultCapability(app, procState);
 
+        // LINT.IfChange(computeServiceHostOomAdjLSP_revokeBfslAndAudio)
         // Procstates below BFGS should never have these capabilities
         if (procState > PROCESS_STATE_BOUND_FOREGROUND_SERVICE) {
             capability &= ~PROCESS_CAPABILITY_BFSL;
-            if (hardeningBfgs()) {
-                capability &= ~PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL;
-            }
+            capability &= ~PROCESS_CAPABILITY_FOREGROUND_AUDIO_CONTROL;
         }
+        // LINT.ThenChange(CapabilityController.java:evaluateAudioPolicy)
         if (!updated) {
             if (adj < prevRawAdj || procState < prevProcState || schedGroup > prevSchedGroup) {
                 updated = true;
@@ -2290,10 +2467,14 @@ public class OomAdjusterImpl extends OomAdjuster {
     @Override
     public boolean computeProviderHostOomAdjLSP(ContentProviderConnectionInternal conn,
             ProcessRecordInternal app, ProcessRecordInternal client, boolean dryRun) {
+        // LINT.IfChange(computeProviderHostOomAdjLSP_isPendingFinishAttach)
         if (app.isPendingFinishAttach()) {
-            // We've set the attaching process state in the computeInitialOomAdjLSP. Skip it here.
+            // We've set the attaching process state in the setAttachingProcessStatesLSP.
+            // Skip it here.
             return false;
         }
+        // LINT.ThenChange(
+        //     ProcStateController.java:evaluateProcState_ProviderBindingEdge_isPendingFinishAttach)
 
         if (client == app) {
             // Being our own client is not interesting.
@@ -2312,8 +2493,9 @@ public class OomAdjusterImpl extends OomAdjuster {
         final int prevProcState = procState;
         final int prevSchedGroup = schedGroup;
         final int prevCapability = capability;
+        final long now = mInjector.getUptimeMillis();
 
-        final boolean reportDebugMsgs = DEBUG_OOM_ADJ_REASON || mGlobalState.isDebugEnabled(app);
+        final boolean reportDebugMsgs = DEBUG || mGlobalState.isDebugEnabled(app);
 
         // We always propagate PROCESS_CAPABILITY_BFSL to providers here,
         // but, right before actually setting it to the process,
@@ -2321,6 +2503,7 @@ public class OomAdjusterImpl extends OomAdjuster {
         capability |= getBfslCapabilityFromClient(client);
         capability |= getCpuCapabilitiesFromClient(app, client, conn);
 
+        // LINT.IfChange(computeProviderHostOomAdjLSP_ProcState)
         if (clientProcState >= PROCESS_STATE_CACHED_ACTIVITY) {
             // If the other app is cached for any reason, for purposes here
             // we are going to consider it empty.
@@ -2365,9 +2548,10 @@ public class OomAdjusterImpl extends OomAdjuster {
                 clientProcState = PROCESS_STATE_BOUND_FOREGROUND_SERVICE;
             }
         }
+        // LINT.ThenChange(ProcStateController.java:evaluateProviderPolicy)
 
         if (!dryRun) {
-            conn.trackProcState(clientProcState, mAdjSeq);
+            mProcStatsUpdater.trackProcState(conn, clientProcState, mAdjSeq, now);
         }
         if (procState > clientProcState) {
             procState = clientProcState;
@@ -2386,10 +2570,10 @@ public class OomAdjusterImpl extends OomAdjuster {
             app.setAdjSourceProcState(clientProcState);
             app.setAdjTarget(conn.getProvider().name);
             if (reportDebugMsgs) {
-                reportOomAdjMessageLocked(TAG_OOM_ADJ, "Raise to " + adjType
+                reportOomAdjMessageLocked(TAG, "Raise to " + adjType
                         + ": " + app + ", due to " + client
                         + " adj=" + adj + " procState="
-                        + ProcessList.makeProcStateString(procState));
+                        + procStateToString(procState));
             }
         }
 

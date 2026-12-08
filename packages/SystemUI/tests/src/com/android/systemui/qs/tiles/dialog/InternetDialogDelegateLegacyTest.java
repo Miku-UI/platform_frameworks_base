@@ -3,7 +3,6 @@ package com.android.systemui.qs.tiles.dialog;
 import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.MAX_WIFI_ENTRY_COUNT;
 import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_CONNECTED;
 import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_NOT_STARTED;
-import static com.android.systemui.qs.tiles.dialog.InternetDetailsContentController.SATELLITE_STARTED;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -30,6 +29,7 @@ import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -42,12 +42,14 @@ import com.android.systemui.Flags;
 import com.android.systemui.SysuiTestCase;
 import com.android.systemui.animation.DialogTransitionAnimator;
 import com.android.systemui.kosmos.KosmosJavaAdapter;
+import com.android.systemui.qs.tiles.dialog.ui.viewmodel.TroubleshootingViewModel;
 import com.android.systemui.res.R;
 import com.android.systemui.retail.domain.interactor.RetailModeInteractor;
 import com.android.systemui.shade.domain.interactor.FakeShadeDialogContextInteractor;
 import com.android.systemui.statusbar.phone.SystemUIDialog;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.util.concurrency.FakeExecutor;
+import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.systemui.util.time.FakeSystemClock;
 import com.android.wifitrackerlib.WifiEntry;
 
@@ -93,11 +95,24 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
     @Mock
     private SystemUIDialog.Factory mSystemUIDialogFactory;
     @Mock
+    private SystemUIDialog.DismissReceiver.Factory mDismissReceiverFactory;
+    @Mock
     private SystemUIDialog mSystemUIDialog;
     @Mock
     private Window mWindow;
     @Mock
     private RetailModeInteractor mRetailModeInteractor;
+    @Mock
+    private TroubleshootingViewModel mTroubleshootingViewModel;
+
+    private final TroubleshootingViewModel.Factory mTroubleshootingViewModelFactory =
+            new TroubleshootingViewModel.Factory() {
+                @NonNull
+                @Override
+                public TroubleshootingViewModel create() {
+                    return mTroubleshootingViewModel;
+                }
+            };
 
     private FakeExecutor mBgExecutor = new FakeExecutor(new FakeSystemClock());
     private InternetDialogDelegateLegacy mInternetDialogDelegateLegacy;
@@ -122,7 +137,10 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
+        when(mDismissReceiverFactory.create(any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(mock(SystemUIDialog.DismissReceiver.class));
+
         when(mRetailModeInteractor.isInRetailMode()).thenReturn(false);
         doReturn(mTelephonyManager).when(mTelephonyManager).createForSubscriptionId(anyInt());
         when(mInternetWifiEntry.getTitle()).thenReturn(WIFI_TITLE);
@@ -168,9 +186,12 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
                 mKeyguard,
                 mSystemUIDialogFactory,
                 new FakeShadeDialogContextInteractor(mContext),
+                mDismissReceiverFactory,
                 mKosmos.getShadeModeInteractor(),
                 mRetailModeInteractor,
-                mKosmos.getFakeUserRepository());
+                mKosmos.getFakeUserRepository(),
+                mTroubleshootingViewModelFactory,
+                mock(JavaAdapter.class));
         mInternetDialogDelegateLegacy.createDialog();
         mInternetDialogDelegateLegacy.onCreate(mSystemUIDialog, null);
         mInternetDialogDelegateLegacy.mAdapter = mInternetAdapter;
@@ -197,9 +218,8 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
 
     @After
     public void tearDown() {
-        mInternetDialogDelegateLegacy.onStop(mSystemUIDialog);
-        mInternetDialogDelegateLegacy.dismissDialog();
         mMockitoSession.finishMocking();
+        mMockitoSession = null;
     }
 
     @Test
@@ -437,23 +457,6 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
         mInternetDialogDelegateLegacy.mDataInternetContent.observe(
                 mInternetDialogDelegateLegacy.mLifecycleOwner, i -> {
                     assertThat(mMobileToggleSwitch.isChecked()).isFalse();
-                });
-    }
-
-    @Test
-    public void updateDialog_satelliteStarted_mobileSwitchDisabled() {
-        doReturn(true).when(mInternetDetailsContentController).hasActiveSubIdOnDds();
-        when(mInternetDetailsContentController.isCarrierNetworkActive()).thenReturn(true);
-        when(mInternetDetailsContentController.isMobileDataEnabled()).thenReturn(false);
-        when(mInternetDetailsContentController.getCurrentSatelliteState())
-                .thenReturn(SATELLITE_STARTED);
-        mMobileToggleSwitch.setChecked(false);
-        mInternetDialogDelegateLegacy.updateDialog(true);
-        mBgExecutor.runAllReady();
-
-        mInternetDialogDelegateLegacy.mDataInternetContent.observe(
-                mInternetDialogDelegateLegacy.mLifecycleOwner, i -> {
-                    assertThat(mMobileToggleSwitch.getVisibility()).isEqualTo(View.INVISIBLE);
                 });
     }
 
@@ -783,6 +786,34 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
     }
 
     @Test
+    public void updateDialog_wifiListIsEmpty_setWifiListContentDescription() throws Exception {
+        when(mInternetDetailsContentController.isWifiEnabled()).thenReturn(true);
+        when(mInternetAdapter.getItemCount()).thenReturn(0);
+
+        mInternetDialogDelegateLegacy.updateDialog(false);
+        mBgExecutor.runAllReady();
+
+        mInternetDialogDelegateLegacy.mDataInternetContent.observe(
+                mInternetDialogDelegateLegacy.mLifecycleOwner, i -> {
+                    assertThat(mWifiList.getContentDescription()).isNotNull();
+                });
+    }
+
+    @Test
+    public void updateDialog_wifiListIsNotEmpty_clearWifiListContentDescription() throws Exception {
+        when(mInternetDetailsContentController.isWifiEnabled()).thenReturn(true);
+        when(mInternetAdapter.getItemCount()).thenReturn(1);
+
+        mInternetDialogDelegateLegacy.updateDialog(false);
+        mBgExecutor.runAllReady();
+
+        mInternetDialogDelegateLegacy.mDataInternetContent.observe(
+                mInternetDialogDelegateLegacy.mLifecycleOwner, i -> {
+                    assertThat(mWifiList.getContentDescription()).isNull();
+                });
+    }
+
+    @Test
     public void onClickSeeMoreButton_clickSeeAll_verifyLaunchNetworkSetting() {
         mSeeAll.performClick();
 
@@ -926,9 +957,9 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
     }
 
     @Test
-    public void updateDialog_satelliteStarted_showSatelliteUI() {
+    public void updateDialog_satelliteConnected_showSatelliteUI() {
         when(mInternetDetailsContentController.getCurrentSatelliteState()).thenReturn(
-                SATELLITE_STARTED);
+                SATELLITE_CONNECTED);
         when(mInternetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true);
         mMobileDataLayout.setVisibility(View.GONE);
 
@@ -944,6 +975,7 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
     }
 
     @Test
+    @DisableFlags(com.android.internal.telephony.flags.Flags.FLAG_NEW_SATELLITE_ICON)
     public void updateDialog_satelliteConnected_showSatelliteUIAndConnected() {
         when(mInternetDetailsContentController.getCurrentSatelliteState()).thenReturn(
                 SATELLITE_CONNECTED);
@@ -974,25 +1006,27 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
     @Test
     public void updateDialog_canConfigMobileDataFalse_mobileDataToggleHidden() {
         mInternetDialogDelegateLegacy.dismissDialog();
-        mInternetDialogDelegateLegacy =
-                new InternetDialogDelegateLegacy(
-                        mContext,
-                        mock(InternetDialogManager.class),
-                        mInternetDetailsContentController,
-                        false, // canConfigMobileData
-                        true,
-                        true,
-                        mKosmos.getTestScope(),
-                        mock(UiEventLogger.class),
-                        mDialogTransitionAnimator,
-                        mHandler,
-                        mBgExecutor,
-                        mKeyguard,
-                        mSystemUIDialogFactory,
-                        new FakeShadeDialogContextInteractor(mContext),
-                        mKosmos.getShadeModeInteractor(),
-                        mRetailModeInteractor,
-                        mKosmos.getFakeUserRepository());
+        mInternetDialogDelegateLegacy = new InternetDialogDelegateLegacy(
+                mContext,
+                mock(InternetDialogManager.class),
+                mInternetDetailsContentController,
+                false, // canConfigMobileData
+                true,
+                true,
+                mKosmos.getTestScope(),
+                mock(UiEventLogger.class),
+                mDialogTransitionAnimator,
+                mHandler,
+                mBgExecutor,
+                mKeyguard,
+                mSystemUIDialogFactory,
+                new FakeShadeDialogContextInteractor(mContext),
+                mDismissReceiverFactory,
+                mKosmos.getShadeModeInteractor(),
+                mRetailModeInteractor,
+                mKosmos.getFakeUserRepository(),
+                mTroubleshootingViewModelFactory,
+                mock(JavaAdapter.class));
         mInternetDialogDelegateLegacy.createDialog();
         mInternetDialogDelegateLegacy.onCreate(mSystemUIDialog, null);
         mMobileToggleSwitch = mInternetDialogDelegateLegacy.mDialogView.requireViewById(
@@ -1022,5 +1056,25 @@ public class InternetDialogDelegateLegacyTest extends SysuiTestCase {
                 mInternetDialogDelegateLegacy.mLifecycleOwner, i -> {
                     assertThat(mInternetDialogDelegateLegacy.mIsProgressBarVisible).isFalse();
                 });
+    }
+
+    @Test
+    public void onClickConnectedWifi_canSignIn_launchSignIn() {
+        when(mInternetWifiEntry.canSignIn()).thenReturn(true);
+
+        mConnectedWifi.performClick();
+
+        verify(mInternetDetailsContentController).launchSignIn(mInternetWifiEntry);
+    }
+
+    @Test
+    public void onClickConnectedWifi_cannotSignIn_launchWifiDetailsSetting() {
+        when(mInternetWifiEntry.canSignIn()).thenReturn(false);
+        when(mInternetWifiEntry.getKey()).thenReturn("test_key");
+
+        mConnectedWifi.performClick();
+
+        verify(mInternetDetailsContentController)
+                .launchWifiDetailsSetting(eq("test_key"), any());
     }
 }

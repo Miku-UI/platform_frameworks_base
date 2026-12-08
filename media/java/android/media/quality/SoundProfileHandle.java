@@ -17,6 +17,7 @@
 package android.media.quality;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.media.tv.flags.Flags;
@@ -30,8 +31,6 @@ import android.os.Parcelable;
  * to enhance the quality of graphic buffers.
  *
  * @see SoundProfile.getHandle
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_MEDIA_QUALITY_FW_C)
@@ -41,7 +40,7 @@ public final class SoundProfileHandle implements Parcelable {
 
     private final long mId;
 
-    /** @hide */
+    @Hide
     public SoundProfileHandle(long id) {
         mId = id;
     }

@@ -27,6 +27,7 @@ import android.tools.device.apphelpers.ClockAppHelper
 import android.tools.device.apphelpers.MapsAppHelper
 import android.tools.device.apphelpers.MessagingAppHelper
 import android.tools.device.apphelpers.StandardAppHelper
+import android.tools.helpers.SYSTEMUI_PACKAGE
 import android.tools.traces.ConditionsFactory
 import android.tools.traces.component.IComponentMatcher
 import android.tools.traces.parsers.WindowManagerStateHelper
@@ -42,7 +43,6 @@ import androidx.test.uiautomator.Until
 import com.android.launcher3.tapl.AppIcon
 import com.android.launcher3.tapl.LauncherInstrumentation
 import com.android.server.wm.flicker.helpers.ImeAppHelper
-import com.android.wm.shell.Flags
 import com.android.wm.shell.flicker.bubbles.utils.BubbleFlickerTestHelper.BubbleLaunchSource.FROM_ALL_APPS
 import com.android.wm.shell.flicker.bubbles.utils.BubbleFlickerTestHelper.BubbleLaunchSource.FROM_HOME_SCREEN
 import com.android.wm.shell.flicker.bubbles.utils.BubbleFlickerTestHelper.BubbleLaunchSource.FROM_OVERVIEW
@@ -105,7 +105,7 @@ internal object BubbleFlickerTestHelper {
                     }
                 }
                 FROM_TASK_BAR -> {
-                    tapl.showTaskbarIfHidden()
+                    tapl.launcherProcessInfo.showTaskbarIfHidden()
                     tapl.launchedAppState.assertTaskbarVisible()
                     tapl.launchedAppState.taskbar.getAppIcon(appName)
                 }
@@ -135,13 +135,48 @@ internal object BubbleFlickerTestHelper {
         taskBarAppIcon.dragToBubbleBarLocation(false /* isBubbleBarLeftDropTarget */)
 
         waitAndAssertBubbleAppInExpandedState(testApp, wmHelper)
-        if (tapl.isTransientTaskbar) {
+        if (tapl.launcherProcessInfo.isTransientTaskbar) {
             // Transient taskbar is stashed when bubble bar expands
             tapl.launchedAppState.assertTaskbarHidden()
         }
         assertWithMessage("The education must not show for Application bubble")
             .that(Root.get().bubble.isEducationVisible)
             .isFalse()
+    }
+
+    /**
+     * Launches [testApp] into bubble via clicking the bubble option from the app handle menu.
+     *
+     * @param testApp the test app to launch into bubble
+     * @param device the [UiDevice]
+     * @param wmHelper the [WindowManagerStateHelper]
+     */
+    fun launchBubbleViaAppHandleMenu(
+        testApp: StandardAppHelper,
+        device: UiDevice,
+        wmHelper: WindowManagerStateHelper,
+    ) {
+        val displayId = wmHelper.getWindow(testApp)?.displayId ?: Display.DEFAULT_DISPLAY
+        val task =
+            wmHelper.currentState.wmState.getTaskForActivity(testApp)
+                ?: error("Unable to find task for $testApp")
+        val startX = task.bounds.centerX()
+        // Click a little under the top to prevent opening the notification shade.
+        val startY = task.bounds.top + 30
+
+        // Click on the app handle coordinates to open the handle menu.
+        device.click(startX, startY)
+        wmHelper.StateSyncBuilder().withAppTransitionIdle(displayId).waitForAndVerify()
+
+        val pill =
+            device.wait(Until.findObject(By.res(SYSTEMUI_PACKAGE, "windowing_pill")), 5000)
+                ?: error("Unable to find windowing pill")
+        val bubbleButton =
+            pill.children?.find { it.resourceName.endsWith("floating_button") }
+                ?: error("Unable to find Bubble (floating) button in handle menu")
+
+        bubbleButton.click()
+        waitAndAssertBubbleAppInExpandedState(testApp, wmHelper)
     }
 
     /**
@@ -267,7 +302,7 @@ internal object BubbleFlickerTestHelper {
         uiDevice: UiDevice,
         wmHelper: WindowManagerStateHelper,
     ) {
-        if (tapl.isTablet) {
+        if (tapl.launcherProcessInfo.isLargeScreen) {
             expandBubbleAppViaBubbleBar(testApp, uiDevice, wmHelper)
         } else {
             expandBubbleAppViaTapOnBubbleStack(testApp, wmHelper)
@@ -387,7 +422,7 @@ internal object BubbleFlickerTestHelper {
      */
     fun dismissAllBubbles(tapl: LauncherInstrumentation, wmHelper: WindowManagerStateHelper) {
         Root.get().verifyNoExpandedBubbleIsVisible()
-        if (tapl.isTablet) {
+        if (tapl.launcherProcessInfo.isLargeScreen) {
             Root.get().bubbleBar.dragToDismiss()
         } else {
             Root.get().selectedBubble.dismiss()
@@ -497,14 +532,8 @@ internal object BubbleFlickerTestHelper {
                 .bubbles
                 .stream()
                 .mapToInt { bubbleIcon: Bubble ->
-                    if (tapl.isTablet && !Flags.enableBubbleBar()) {
-                        // For large screen devices without bubble bar, the bubble icons are aligned
-                        // vertically.
-                        bubbleIcon.visibleCenter.x
-                    } else {
-                        // Otherwise, the bubble icons are aligned horizontally.
-                        bubbleIcon.visibleCenter.y
-                    }
+                    // Bubble icons are aligned horizontally.
+                    bubbleIcon.visibleCenter.y
                 }
                 .distinct()
                 .count() == 1L

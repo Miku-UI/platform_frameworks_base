@@ -480,6 +480,22 @@
                 <category android:name="com.android.test.hwui.TEST"/>
             </intent-filter>
         </activity>
+        <activity android:name="ScaleModeTextureView"
+             android:label="TextureView/Scale Mode"
+             android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="com.android.test.hwui.TEST"/>
+            </intent-filter>
+        </activity>
+        <activity android:name="ScaleModeSurfaceView"
+             android:label="SurfaceView/Scale Mode"
+             android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="com.android.test.hwui.TEST"/>
+            </intent-filter>
+        </activity>
 
         <activity android:name="GLTextureViewActivity"
              android:label="TextureView/OpenGL"
@@ -870,6 +886,16 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="ComplexBackdropBlurActivity"
+            android:label="RenderEffect/ComplexBackdropBlur"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.android.test.hwui.TEST" />
+            </intent-filter>
+        </activity>
+
         <activity android:name="TextActivity"
              android:label="Text/Simple Text"
              android:theme="@android:style/Theme.NoTitleBar"
@@ -1215,6 +1241,14 @@
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="com.android.test.hwui.TEST"/>
         </intent-filter>
-    </activity>
+        </activity>
+        <activity android:name="RippleDrawableActivity"
+             android:label="Draw/RippleDrawable"
+             android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="com.android.test.hwui.TEST"/>
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

@@ -18,6 +18,8 @@ package com.android.packageinstaller.v2.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MediatorLiveData
@@ -55,8 +57,7 @@ class InstallViewModel(application: Application, val repository: InstallReposito
             repository.installResult.distinctUntilChanged()
         ) { installStage: InstallStage? ->
             if (installStage != null) {
-                    updateInstallStage(installStage)
-                _currentInstallStage.value = installStage
+                updateInstallStage(installStage)
             }
         }
 
@@ -69,7 +70,11 @@ class InstallViewModel(application: Application, val repository: InstallReposito
         ) { installStage: InstallStage ->
             when (installStage.stageCode) {
                 InstallStage.STAGE_READY -> checkIfAllowedAndInitiateInstall()
-                InstallStage.STAGE_VERIFICATION_CONFIRMATION_REQUIRED -> requestVerification()
+                InstallStage.STAGE_VERIFICATION_CONFIRMATION_REQUIRED -> {
+                    if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                        requestVerification()
+                    }
+                }
                 else -> updateInstallStage(installStage)
             }
         }
@@ -106,22 +111,40 @@ class InstallViewModel(application: Application, val repository: InstallReposito
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     private fun requestVerification() {
         val stage = repository.requestVerificationConfirmation()
         updateInstallStage(stage)
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun onNegativeVerificationUserResponse() {
         val stage = repository.setNegativeVerificationUserResponse()
         updateInstallStage(stage)
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun onPositiveVerificationUserResponse() {
         val stage =
             repository.setPositiveVerificationUserResponse()
         updateInstallStage(stage)
     }
 
+    fun onUserClickAllowOnceForUnknownSources() {
+        val stage = repository.setSessionAllowedForUnknownSources()
+        if (stage != null) {
+            updateInstallStage(stage)
+        }
+    }
+
+    fun onUserClickAllowInstallForUnknownApp() {
+        val stage = repository.setCanInstallUnknownApp()
+        if (stage != null) {
+            updateInstallStage(stage)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun onRetryVerificationUserResponse() {
         val stage =
             repository.setRetryVerificationUserResponse()
@@ -160,19 +183,18 @@ class InstallViewModel(application: Application, val repository: InstallReposito
     fun trackInstallStage(installStage: InstallStage) {
         // 1. Log the corresponding StatsD stage
         when (installStage.stageCode) {
-            InstallStage.STAGE_STAGING -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_STAGING)
-            InstallStage.STAGE_USER_ACTION_REQUIRED -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_USER_ACTION_REQUIRED)
-            InstallStage.STAGE_INSTALLING -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_INSTALLING)
-            InstallStage.STAGE_SUCCESS -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_SUCCESS)
-            InstallStage.STAGE_FAILED -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_FAILED)
-            InstallStage.STAGE_VERIFICATION_FAILURE -> repository.piaStagesLatencyTracker.startRecordingNextStage(PIA_INSTALL_STAGE_VERIFICATION_FAILURE)
+            InstallStage.STAGE_STAGING -> startRecordingNextStage(PIA_INSTALL_STAGE_STAGING)
+            InstallStage.STAGE_INSTALLING -> startRecordingNextStage(PIA_INSTALL_STAGE_INSTALLING)
+            InstallStage.STAGE_SUCCESS -> startRecordingNextStage(PIA_INSTALL_STAGE_SUCCESS)
+            InstallStage.STAGE_FAILED -> startRecordingNextStage(PIA_INSTALL_STAGE_FAILED)
+            InstallStage.STAGE_VERIFICATION_FAILURE -> startRecordingNextStage(PIA_INSTALL_STAGE_VERIFICATION_FAILURE)
         }
 
         // 2. Stop recording and log if this is a terminal stage
         if (installStage.stageCode == InstallStage.STAGE_SUCCESS ||
             installStage.stageCode == InstallStage.STAGE_FAILED ||
             installStage.stageCode == InstallStage.STAGE_ABORTED) {
-            repository.piaStagesLatencyTracker.stopRecordingAndLog()
+            repository.piaTelemetryTracker.stopRecordingAndLog()
         }
     }
 
@@ -180,7 +202,16 @@ class InstallViewModel(application: Application, val repository: InstallReposito
         super.onCleared()
         // Catch-all: Ensure the latency tracker always dispatches the atom
         // when the PackageInstaller UI is closed or finishes early.
-        repository.piaStagesLatencyTracker.stopRecordingAndLog()
+        repository.piaTelemetryTracker.stopRecordingAndLog()
+    }
+
+
+    fun logDialogAction(stageCode: Int, action: Int) {
+        repository.piaTelemetryTracker.recordDialogAction(stageCode, action)
+    }
+
+    fun startRecordingNextStage(newStage: Int) {
+        repository.piaTelemetryTracker.startRecordingNextStage(newStage)
     }
 
     val stagedSessionId: Int

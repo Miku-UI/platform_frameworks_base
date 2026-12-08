@@ -38,6 +38,7 @@ import static com.google.common.truth.Truth.assertWithMessage;
 
 import static org.hamcrest.core.IsNot.not;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -47,9 +48,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 
@@ -70,6 +73,7 @@ import android.content.res.Resources;
 import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManager.DisplayListener;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -79,7 +83,8 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.TestLooperManager;
-import android.platform.test.annotations.DisableFlags;
+import android.os.UserHandle;
+import android.os.UserManager;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -98,10 +103,13 @@ import androidx.test.runner.AndroidJUnit4;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.dx.mockito.inline.extended.StaticMockitoSession;
+import com.android.dx.mockito.inline.extended.StaticMockitoSessionBuilder;
 import com.android.internal.R;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
+import com.android.modules.utils.testing.TestableSystemProperties;
 import com.android.server.LocalServices;
+import com.android.server.wm.ActivityMetricsLaunchObserverRegistry;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.DesktopModeHelper;
 import com.android.server.wm.WindowManagerInternal;
@@ -153,6 +161,8 @@ public class WallpaperManagerServiceTests {
             "com.android.frameworks.mockingservicestests",
             "com.android.server.wallpaper.TestWallpaperService");
     private static StaticMockitoSession sMockitoSession;
+    private static final TestableSystemProperties sSystemPropertiesFixture =
+            new TestableSystemProperties();
 
     @ClassRule
     public static final TestableContext sContext = new TestableContext(
@@ -184,18 +194,22 @@ public class WallpaperManagerServiceTests {
 
     @BeforeClass
     public static void setUpClass() {
-        sMockitoSession = mockitoSession()
+        StaticMockitoSessionBuilder builder = mockitoSession()
                 .strictness(Strictness.LENIENT)
                 .spyStatic(WallpaperUtils.class)
                 .spyStatic(LocalServices.class)
                 .spyStatic(WallpaperManager.class)
                 .spyStatic(DesktopModeHelper.class)
-                .spyStatic(SystemProperties.class)
-                .startMocking();
+                .spyStatic(UserManager.class);
+        sSystemPropertiesFixture.setUpMockedClasses(builder);
+        sMockitoSession = builder.startMocking();
+        sSystemPropertiesFixture.setUpMockBehaviors();
 
         sWindowManagerInternal = mock(WindowManagerInternal.class);
         LocalServices.addService(WindowManagerInternal.class, sWindowManagerInternal);
         sActivityTaskManagerInternal = mock(ActivityTaskManagerInternal.class);
+        doReturn(mock(ActivityMetricsLaunchObserverRegistry.class))
+                .when(sActivityTaskManagerInternal).getLaunchObserverRegistry();
         LocalServices.addService(ActivityTaskManagerInternal.class,
                 sActivityTaskManagerInternal);
 
@@ -244,6 +258,7 @@ public class WallpaperManagerServiceTests {
 
     @AfterClass
     public static void tearDownClass() {
+        sSystemPropertiesFixture.tearDown();
         if (sMockitoSession != null) {
             sMockitoSession.finishMocking();
             sMockitoSession = null;
@@ -263,11 +278,10 @@ public class WallpaperManagerServiceTests {
             int userId = (invocation.getArgument(0));
             return getWallpaperTestDir(userId);
         }).when(() -> WallpaperUtils.getWallpaperDir(anyInt()));
+        ExtendedMockito.doAnswer(invocation -> false).when(
+                () -> UserManager.isHeadlessSystemUserMode());
         ExtendedMockito.doAnswer(invocation -> true).when(
                 () -> DesktopModeHelper.canEnterDesktopMode(any()));
-        ExtendedMockito.doAnswer(invocation -> invocation.getArgument(1)).when(
-                () -> SystemProperties.getBoolean(eq(SYS_PROP_LIVE_WALLPAPER_SUPPORT),
-                        anyBoolean()));
 
         sContext.addMockSystemService(DisplayManager.class, mDisplayManager);
 
@@ -291,6 +305,7 @@ public class WallpaperManagerServiceTests {
         mTempDirs.clear();
         reset(mIpm);
         mService = null;
+        TestableSystemProperties.reset();
     }
 
     private File getWallpaperTestDir(int userId) {
@@ -504,8 +519,8 @@ public class WallpaperManagerServiceTests {
         expectedData.primaryColors = new WallpaperColors(Color.valueOf(Color.RED),
                 Color.valueOf(Color.BLUE), null);
         expectedData.mWallpaperDimAmount = 0.5f;
-        expectedData.mUidToDimAmount.put(0, 0.5f);
-        expectedData.mUidToDimAmount.put(1, 0.4f);
+        expectedData.mAppIdToDimAmount.put(0, 0.5f);
+        expectedData.mAppIdToDimAmount.put(1, 0.4f);
 
         ByteArrayOutputStream ostream = new ByteArrayOutputStream();
         TypedXmlSerializer serializer = Xml.newBinarySerializer();
@@ -524,13 +539,13 @@ public class WallpaperManagerServiceTests {
         assertThat(actualData.getComponent()).isEqualTo(expectedData.getComponent());
         assertThat(actualData.primaryColors).isEqualTo(expectedData.primaryColors);
         assertThat(actualData.mWallpaperDimAmount).isEqualTo(expectedData.mWallpaperDimAmount);
-        assertThat(actualData.mUidToDimAmount).isNotNull();
-        assertThat(actualData.mUidToDimAmount.size()).isEqualTo(
-                expectedData.mUidToDimAmount.size());
-        for (int i = 0; i < actualData.mUidToDimAmount.size(); i++) {
-            int key = actualData.mUidToDimAmount.keyAt(0);
-            assertThat(actualData.mUidToDimAmount.get(key)).isEqualTo(
-                    expectedData.mUidToDimAmount.get(key));
+        assertThat(actualData.mAppIdToDimAmount).isNotNull();
+        assertThat(actualData.mAppIdToDimAmount.size()).isEqualTo(
+                expectedData.mAppIdToDimAmount.size());
+        for (int i = 0; i < actualData.mAppIdToDimAmount.size(); i++) {
+            int key = actualData.mAppIdToDimAmount.keyAt(i);
+            assertThat(actualData.mAppIdToDimAmount.get(key)).isEqualTo(
+                    expectedData.mAppIdToDimAmount.get(key));
         }
     }
 
@@ -610,6 +625,94 @@ public class WallpaperManagerServiceTests {
         mService.setWallpaperDimAmount(dimAmount, INVALID_DISPLAY, false /* temporary */);
         assertEquals("Getting dim amount should match after setting the dim amount",
                 mService.getWallpaperDimAmount(), dimAmount, 0.0);
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_DIM_BY_APP_ID)
+    public void testSetWallpaperDimAmount_dimByAppId() throws RemoteException {
+        int testUserId = 10;
+        mService.switchUser(testUserId, null);
+        float dimAmount = 0.7f;
+
+        WallpaperData wallpaper = mService.getCurrentWallpaperData(FLAG_SYSTEM, testUserId);
+
+        int testAppId = 10001;
+        int differentAppId = 10002;
+        int otherUserId = 11;
+
+        int uid1 = UserHandle.getUid(testUserId, testAppId);
+        int uid2 = UserHandle.getUid(otherUserId, testAppId); // Same app, different user
+        int uid3 = UserHandle.getUid(testUserId, differentAppId); // Different app, same user
+        int appId = testAppId;
+
+        // Simulate old uid-based entries (before flag is acting)
+        wallpaper.mAppIdToDimAmount.put(uid1, 0.4f);
+        wallpaper.mAppIdToDimAmount.put(uid2, 0.5f);
+        wallpaper.mAppIdToDimAmount.put(uid3, 0.6f);
+
+        mService.setWallpaperDimAmountForAppId(
+                appId, dimAmount, INVALID_DISPLAY, false /* temporary */);
+
+        // The old uid-based entries for the same app ID should be removed and replaced by appId
+        assertEquals("Getting dim amount should match after setting the dim amount",
+                dimAmount, mService.getWallpaperDimAmount(), 0.0);
+
+        assertFalse(wallpaper.mAppIdToDimAmount.contains(uid1));
+        assertFalse(wallpaper.mAppIdToDimAmount.contains(uid2));
+        assertTrue(wallpaper.mAppIdToDimAmount.contains(uid3));
+        assertTrue(wallpaper.mAppIdToDimAmount.contains(appId));
+        assertEquals(dimAmount, wallpaper.mAppIdToDimAmount.get(appId), 0.0);
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_DIM_BY_APP_ID)
+    public void testSetWallpaperDimAmount_dimByAppId_multipleWallpapers() throws RemoteException {
+        int testUserId = 10;
+        mService.switchUser(testUserId, null);
+        float dimAmount = 0.7f;
+
+        mService.setWallpaperComponent(sImageWallpaperComponentName, sContext.getOpPackageName(),
+                FLAG_LOCK, testUserId);
+
+        WallpaperData wallpaper = mService.getCurrentWallpaperData(FLAG_SYSTEM, testUserId);
+        WallpaperData lockWallpaper = mService.getCurrentWallpaperData(FLAG_LOCK, testUserId);
+
+        int testAppId = 10001;
+        int differentAppId = 10002;
+        int otherUserId = 11;
+
+        int uid1 = UserHandle.getUid(testUserId, testAppId);
+        int uid2 = UserHandle.getUid(otherUserId, testAppId); // Same app, different user
+        int uid3 = UserHandle.getUid(testUserId, differentAppId); // Different app, same user
+        int appId = testAppId;
+
+        // Simulate old uid-based entries (before flag is acting)
+        wallpaper.mAppIdToDimAmount.put(uid1, 0.4f);
+        wallpaper.mAppIdToDimAmount.put(uid2, 0.5f);
+        wallpaper.mAppIdToDimAmount.put(uid3, 0.6f);
+
+        lockWallpaper.mAppIdToDimAmount.put(uid1, 0.4f);
+        lockWallpaper.mAppIdToDimAmount.put(uid2, 0.5f);
+        lockWallpaper.mAppIdToDimAmount.put(uid3, 0.6f);
+
+        mService.setWallpaperDimAmountForAppId(
+                appId, dimAmount, INVALID_DISPLAY, false /* temporary */);
+
+        // The old uid-based entries for the same app ID should be removed and replaced by appId
+        assertEquals("Getting dim amount should match after setting the dim amount",
+                dimAmount, mService.getWallpaperDimAmount(), 0.0);
+
+        assertFalse(wallpaper.mAppIdToDimAmount.contains(uid1));
+        assertFalse(wallpaper.mAppIdToDimAmount.contains(uid2));
+        assertTrue(wallpaper.mAppIdToDimAmount.contains(uid3));
+        assertTrue(wallpaper.mAppIdToDimAmount.contains(appId));
+        assertEquals(dimAmount, wallpaper.mAppIdToDimAmount.get(appId), 0.0);
+
+        assertFalse(lockWallpaper.mAppIdToDimAmount.contains(uid1));
+        assertFalse(lockWallpaper.mAppIdToDimAmount.contains(uid2));
+        assertTrue(lockWallpaper.mAppIdToDimAmount.contains(uid3));
+        assertTrue(lockWallpaper.mAppIdToDimAmount.contains(appId));
+        assertEquals(dimAmount, lockWallpaper.mAppIdToDimAmount.get(appId), 0.0);
     }
 
     @Test
@@ -1309,9 +1412,7 @@ public class WallpaperManagerServiceTests {
 
     @Test
     public void isWallpaperCompatibleForDisplay_liveWallpaperUnsupported_systemOverridden_desktopExperienceEnabled_shouldReturnTrue() {
-        ExtendedMockito.doAnswer(invocation -> true).when(
-                () -> SystemProperties.getBoolean(eq(SYS_PROP_LIVE_WALLPAPER_SUPPORT),
-                        anyBoolean()));
+        TestableSystemProperties.set(SYS_PROP_LIVE_WALLPAPER_SUPPORT, "true");
         Resources resources = sContext.getResources();
         spyOn(resources);
         doReturn(false).when(resources).getBoolean(
@@ -1351,12 +1452,31 @@ public class WallpaperManagerServiceTests {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_USE_DEFAULT_WALLPAPER_UNTIL_UNLOCKED)
-    public void testSwitchUser_delayApplyingLockWallpaperUntilUnlocked_flagEnabled()
+    @EnableFlags(android.multiuser.Flags.FLAG_NEUTRAL_SPACE)
+    public void neutralSpace_delayApplyingWallpaperUntilUnlocked()
             throws Exception {
+        ExtendedMockito.doAnswer(invocation -> true).when(
+                () -> UserManager.isHeadlessSystemUserMode());
+
+        // Prepare TEST_WALLPAPER_COMPONENT to be a valid wallpaper component.
+        final ServiceInfo si =
+                mIpm.getServiceInfo(
+                        TEST_WALLPAPER_COMPONENT,
+                        PackageManager.GET_META_DATA | PackageManager.GET_PERMISSIONS,
+                        0);
+        doReturn(si).when(mIpm).getServiceInfo(any(), anyLong(), anyInt());
+        final Intent intent = new Intent(WallpaperService.SERVICE_INTERFACE);
+        final ParceledListSlice ris =
+                mIpm.queryIntentServices(intent,
+                        intent.resolveTypeIfNeeded(sContext.getContentResolver()),
+                        PackageManager.GET_META_DATA, 0);
+        doReturn(ris).when(mIpm).queryIntentServices(any(), any(), anyLong(), anyInt());
+
         Resources resources = sContext.getResources();
         spyOn(resources);
-        doReturn(true).when(resources).getBoolean(R.bool.config_useDefaultWallpaperUntilUnlocked);
+        doReturn(true)
+                .when(resources)
+                .getBoolean(R.bool.config_useSystemUserVisualAppearanceUntilUnlocked);
 
         KeyguardManager km = mock(KeyguardManager.class);
         sContext.addMockSystemService(KeyguardManager.class, km);
@@ -1375,64 +1495,27 @@ public class WallpaperManagerServiceTests {
         verifyLastWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
         verifyLastLockWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
 
-        // Switch away
+        // Switch away to USER_SYSTEM. Since USER_SYSTEM is not secure, it unlocks immediately.
         mService.switchUser(USER_SYSTEM, null);
         mService.onUnlockUser(USER_SYSTEM);
+        mService.setWallpaperComponent(
+                TEST_WALLPAPER_COMPONENT, sContext.getOpPackageName(), FLAG_SYSTEM, USER_SYSTEM);
+        mService.setWallpaperComponent(
+                TEST_WALLPAPER_COMPONENT, sContext.getOpPackageName(), FLAG_LOCK, USER_SYSTEM);
+        verifyLastWallpaperData(USER_SYSTEM, TEST_WALLPAPER_COMPONENT);
+        verifyLastLockWallpaperData(USER_SYSTEM, TEST_WALLPAPER_COMPONENT);
 
         // Switch back to newUserId. Device is locked at first.
         mService.switchUser(newUserId, null);
 
-        // Verify delayed
-        verifyLastWallpaperData(newUserId, sImageWallpaperComponentName);
-        verifyLastLockWallpaperData(newUserId, sImageWallpaperComponentName);
-        assertWithMessage("Home wallpaper bind source")
-                .that(mService.mLastWallpaper.mBindSource)
-                .isEqualTo(WallpaperData.BindSource.SWITCH_WALLPAPER_DELAYED);
-        assertWithMessage("Lock wallpaper bind source")
-                .that(mService.mLastLockWallpaper.mBindSource)
-                .isEqualTo(WallpaperData.BindSource.SWITCH_WALLPAPER_DELAYED);
+        // Verify that the prior user's wallpaper remains active.
+        verifyLastWallpaperData(USER_SYSTEM, TEST_WALLPAPER_COMPONENT);
+        verifyLastLockWallpaperData(USER_SYSTEM, TEST_WALLPAPER_COMPONENT);
 
         // Unlock device
         mService.onUnlockUser(newUserId);
 
-        // verify original wallpaper is bound
-        verifyLastWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
-        verifyLastLockWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
-    }
-
-    @Test
-    @DisableFlags(android.app.Flags.FLAG_USE_DEFAULT_WALLPAPER_UNTIL_UNLOCKED)
-    public void testSwitchUser_delayApplyingLockWallpaperUntilUnlocked_flagDisabled()
-            throws Exception {
-        Resources resources = sContext.getResources();
-        spyOn(resources);
-        doReturn(true).when(resources).getBoolean(R.bool.config_useDefaultWallpaperUntilUnlocked);
-
-        KeyguardManager km = mock(KeyguardManager.class);
-        sContext.addMockSystemService(KeyguardManager.class, km);
-
-        final int newUserId = MIN_SECONDARY_USER_ID;
-        doReturn(true).when(km).isDeviceSecure(newUserId);
-        doReturn(false).when(km).isDeviceSecure(USER_SYSTEM);
-
-        // Set up TEST_WALLPAPER_COMPONENT for both system and lock wallpaper for newUserId.
-        mService.switchUser(newUserId, null);
-        mService.onUnlockUser(newUserId);
-        mService.setWallpaperComponent(
-                TEST_WALLPAPER_COMPONENT, sContext.getOpPackageName(), FLAG_SYSTEM, newUserId);
-        mService.setWallpaperComponent(
-                TEST_WALLPAPER_COMPONENT, sContext.getOpPackageName(), FLAG_LOCK, newUserId);
-        verifyLastWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
-        verifyLastLockWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
-
-        // Switch away
-        mService.switchUser(USER_SYSTEM, null);
-        mService.onUnlockUser(USER_SYSTEM);
-
-        // Switch back to newUserId. Device is locked at first.
-        mService.switchUser(newUserId, null);
-
-        // Verify NOT delayed
+        // verify newUserId's wallpaper is bound
         verifyLastWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
         verifyLastLockWallpaperData(newUserId, TEST_WALLPAPER_COMPONENT);
     }
@@ -1565,6 +1648,107 @@ public class WallpaperManagerServiceTests {
         doReturn(mockDisplays).when(mDisplayManager).getDisplays();
     }
 
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_FALLBACK_WALLPAPER_DIM_AMOUNT_BUGFIX)
+    public void testSetWallpaperDimAmount_fallbackWallpaper() throws RemoteException {
+        mService.switchUser(USER_SYSTEM, null);
+        int testDisplayId = 2;
+
+        setUpDisplays(Map.of(DEFAULT_DISPLAY, true, testDisplayId, true));
+
+        IWallpaperEngine mockFallbackEngine = mock(IWallpaperEngine.class);
+        mService.mFallbackWallpaper.connection.getDisplayConnectorOrCreate(testDisplayId);
+        mService.mFallbackWallpaper.connection.attachEngine(mockFallbackEngine, testDisplayId);
+
+        float dimAmount = 0.7f;
+        // Set temporary dim for the test display
+        mService.setWallpaperDimAmount(dimAmount, testDisplayId, true /* temporary */);
+
+        // Verify that the fallback engine received the dimming request
+        verify(mockFallbackEngine).applyDimming(eq(dimAmount), eq(0.0f));
+    }
+
+    @Test
+    public void testSetLatencyCritical_dispatchesToEnginesAsynchronously() throws Exception {
+        mService.switchUser(USER_SYSTEM, null);
+        IWallpaperEngine mockEngine = mock(IWallpaperEngine.class);
+        mService.mLastWallpaper.connection.attachEngine(mockEngine, DEFAULT_DISPLAY);
+
+        // Call the method. It shouldn't execute synchronously.
+        mService.setLatencyCritical(true);
+
+        // Wait for BackgroundThread to process its message queue.
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        com.android.internal.os.BackgroundThread.getHandler().post(latch::countDown);
+        assertTrue("Background thread did not execute in time",
+                latch.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        // Verify the engine received the asynchronous update.
+        verify(mockEngine).setLatencyCritical(true);
+    }
+
+    @Test
+    public void testSetLatencyCritical_withNoActiveEngines_doesNotCrash() throws Exception {
+        mService.switchUser(USER_SYSTEM, null);
+
+        // Call the method without attaching any connection or engine.
+        mService.setLatencyCritical(true);
+
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        com.android.internal.os.BackgroundThread.getHandler().post(latch::countDown);
+        assertTrue("Background thread did not execute in time",
+                latch.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        // As long as no exception is thrown, the test passes.
+    }
+
+    @Test
+    public void testGetCroppedDefaultWallpaper_zeroByteFile_triggersRegeneration()
+            throws Exception {
+        spyOn(mService.mWallpaperCropper);
+        File cropFile = mFolder.newFile("default_wallpaper_crop_100");
+        assertThat(cropFile.exists()).isTrue();
+        assertThat(cropFile.length()).isEqualTo(0L);
+        doReturn(cropFile).when(() -> WallpaperUtils.getDefaultCropFile(anyInt()));
+
+        doAnswer(invocation -> {
+            File dest = invocation.getArgument(1);
+            try (FileOutputStream fos = new FileOutputStream(dest)) {
+                fos.write(new byte[]{1, 2, 3, 4});
+            }
+            return null;
+        }).when(mService.mWallpaperCropper).generateDefaultWallpaperCrop(
+                any(), any(), anyInt(), anyInt());
+
+        ParcelFileDescriptor pfd = mService.getCroppedDefaultWallpaper(
+                sContext.getOpPackageName(), DEFAULT_DISPLAY);
+
+        assertThat(pfd).isNotNull();
+        pfd.close();
+        verify(mService.mWallpaperCropper).generateDefaultWallpaperCrop(
+                any(), eq(cropFile), anyInt(), anyInt());
+    }
+
+    @Test
+    public void testGetCroppedDefaultWallpaper_validExistingCrop_returnsDirectly()
+            throws Exception {
+        spyOn(mService.mWallpaperCropper);
+        File cropFile = mFolder.newFile("default_wallpaper_crop_100_valid");
+        try (FileOutputStream fos = new FileOutputStream(cropFile)) {
+            fos.write(new byte[]{1, 2, 3, 4, 5, 6});
+        }
+        assertThat(cropFile.length()).isGreaterThan(0L);
+        doReturn(cropFile).when(() -> WallpaperUtils.getDefaultCropFile(anyInt()));
+
+        ParcelFileDescriptor pfd = mService.getCroppedDefaultWallpaper(
+                sContext.getOpPackageName(), DEFAULT_DISPLAY);
+
+        assertThat(pfd).isNotNull();
+        pfd.close();
+        verify(mService.mWallpaperCropper, never()).generateDefaultWallpaperCrop(
+                any(), any(), anyInt(), anyInt());
+    }
+
     /**
      * Asserts that the contents of the given {@link ParcelFileDescriptor} and {@link File} contain
      * exactly the same bytes.
@@ -1580,6 +1764,66 @@ public class WallpaperManagerServiceTests {
             String pfdContents = new String(pfdInputStream.readAllBytes());
             String fileContents = new String(fileInputStream.readAllBytes());
             assertEquals(pfdContents, fileContents);
+        }
+    }
+
+    @Test
+    public void testSaveWallpaperPackageNameToSystemProperties_nullComponent() {
+        mService.saveWallpaperPackageNameToSystemProperties(null);
+
+        if (Build.IS_DEBUGGABLE) {
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.package_name"), eq("")));
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.class_name"), eq("")));
+        } else {
+            ExtendedMockito.verify(() -> SystemProperties.set(anyString(), anyString()), never());
+        }
+    }
+
+    @Test
+    public void testSaveWallpaperPackageNameToSystemProperties_noComponent() {
+        mService.saveWallpaperPackageNameToSystemProperties(WallpaperData.NO_COMPONENT);
+
+        if (Build.IS_DEBUGGABLE) {
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.package_name"), eq("")));
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.class_name"), eq("")));
+        } else {
+            ExtendedMockito.verify(() -> SystemProperties.set(anyString(), anyString()), never());
+        }
+    }
+
+    @Test
+    public void testSaveWallpaperPackageNameToSystemProperties_validComponent() {
+        ComponentName componentName = new ComponentName("com.test.pkg", "com.test.pkg.TestClass");
+        mService.saveWallpaperPackageNameToSystemProperties(componentName);
+
+        if (Build.IS_DEBUGGABLE) {
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.package_name"), eq("com.test.pkg")));
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.class_name"), eq("com.test.pkg.TestClass")));
+        } else {
+            ExtendedMockito.verify(() -> SystemProperties.set(anyString(), anyString()), never());
+        }
+    }
+
+    @Test
+    public void testSaveWallpaperPackageNameToSystemProperties_longPackageName() {
+        String longPkg = "com." + "a".repeat(SystemProperties.PROP_VALUE_MAX);
+        String longClass = longPkg + ".WallpaperService";
+        ComponentName componentName = new ComponentName(longPkg, longClass);
+        mService.saveWallpaperPackageNameToSystemProperties(componentName);
+
+        if (Build.IS_DEBUGGABLE) {
+            String expectedPkg = longPkg.substring(0, SystemProperties.PROP_VALUE_MAX);
+            String expectedClass = longClass.substring(0, SystemProperties.PROP_VALUE_MAX);
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.package_name"), eq(expectedPkg)));
+            ExtendedMockito.verify(() -> SystemProperties.set(
+                    eq("debug.tracing.wallpaper.class_name"), eq(expectedClass)));
         }
     }
 }

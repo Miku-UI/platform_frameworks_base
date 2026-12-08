@@ -16,8 +16,9 @@
 
 package android.os;
 
-import android.annotation.NonNull;
+import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.app.DreamManager;
 import android.os.PowerManager.GoToSleepReason;
 import android.os.PowerManager.UserActivityEvent;
 import android.os.PowerManager.UserActivityFlag;
@@ -30,9 +31,8 @@ import java.util.function.Consumer;
 
 /**
  * Power manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class PowerManagerInternal {
     /**
      * Wakefulness: The device is asleep.  It can only be awoken by a call to wakeUp().
@@ -342,6 +342,15 @@ public abstract class PowerManagerInternal {
             int flags);
 
     /**
+     * Returns true if the specified power group has an active wake lock matching one of the
+     * requested wake lock levels.
+     *
+     * @param groupId The power group id to check.
+     * @param wakeLockLevels The wake lock levels to check for.
+     */
+    public abstract boolean hasWakeLock(int groupId, int... wakeLockLevels);
+
+    /**
      * Used to wake up certain power groups.
      *
      * @param groupIds Power groups that should be woken up
@@ -490,7 +499,8 @@ public abstract class PowerManagerInternal {
      * Internal version of {@link android.os.PowerManager#nap} which allows for napping while the
      * device is not awake.
      */
-    public abstract void nap(long eventTime, boolean allowWake);
+    public abstract void nap(
+            long eventTime, boolean allowWake, @DreamManager.DreamStartReason int reason);
 
     /**
      * Returns true if ambient display is suppressed by any app with any token. This method will
@@ -569,8 +579,8 @@ public abstract class PowerManagerInternal {
     }
 
     /**
-     * Creates a proxy UidChangesBatch object that will do UID state change notifications on the
-     * given Looper.
+     * Creates a proxy Batch object that will do UID state change notifications on the internal
+     * handler of the PowerManager.
      */
-    public abstract UidChangesBatch getBatchProxy(@NonNull Looper looper);
+    public abstract UidChangesBatch getBatchProxy();
 }

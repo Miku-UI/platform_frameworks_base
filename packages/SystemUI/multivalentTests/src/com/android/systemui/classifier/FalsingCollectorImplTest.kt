@@ -16,13 +16,13 @@
 package com.android.systemui.classifier
 
 import android.platform.test.flag.junit.FlagsParameterization
+import android.testing.LeakCheck
 import android.testing.TestableLooper.RunWithLooper
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.keyguard.KeyguardUpdateMonitor
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.communal.data.repository.communalSceneRepository
 import com.android.systemui.communal.domain.interactor.communalInteractor
@@ -53,13 +53,13 @@ import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.BatteryController.BatteryStateChangeCallback
-import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.testKosmos
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.util.kotlin.javaAdapter
 import com.android.systemui.util.sensors.ProximitySensor
 import com.android.systemui.util.sensors.ThresholdSensor
 import com.android.systemui.util.time.fakeSystemClock
+import com.android.systemui.utils.leaks.FakeKeyguardStateController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
@@ -68,6 +68,7 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
@@ -88,17 +89,15 @@ class FalsingCollectorImplTest(flags: FlagsParameterization) : SysuiTestCase() {
     private val isDeviceEntered = MutableStateFlow(false)
     private val isKeyguardOccluded = MutableStateFlow(false)
 
-    private var falsingDataProvider = mock<FalsingDataProvider>()
+    private var falsingDataProvider =
+        mock<FalsingDataProvider> { on { isKeyguardShowing() } doAnswer { !isDeviceEntered.value } }
     private var keyguardUpdateMonitor = mock<KeyguardUpdateMonitor>()
     private var historyTracker = mock<HistoryTracker>()
     private var proximitySensor = mock<ProximitySensor>()
     private var statusBarStateController =
         mock<SysuiStatusBarStateController> { on { state } doReturn StatusBarState.KEYGUARD }
     private var keyguardStateController =
-        mock<KeyguardStateController> {
-            on { isShowing } doReturn true
-            on { isOccluded } doReturn false
-        }
+        FakeKeyguardStateController(LeakCheck()).apply { isShowing = true }
     private var shadeInteractor =
         mock<ShadeInteractor> { on { isQsExpanded } doReturn MutableStateFlow(false) }
     private var batteryController = mock<BatteryController>()
@@ -229,7 +228,7 @@ class FalsingCollectorImplTest(flags: FlagsParameterization) : SysuiTestCase() {
     @DisableSceneContainer
     fun testRegisterSensor_OccludingActivity_sceneContainerDisabled() =
         kosmos.runTest {
-            whenever(keyguardStateController.isOccluded).thenReturn(true)
+            keyguardStateController.isOccluded = true
 
             val stateListenerArgumentCaptor =
                 argumentCaptor<StatusBarStateController.StateListener>()
@@ -397,26 +396,7 @@ class FalsingCollectorImplTest(flags: FlagsParameterization) : SysuiTestCase() {
         }
 
     @Test
-    @DisableSceneContainer
-    fun testAvoidUnlocked_sceneContainerDisabled() =
-        kosmos.runTest {
-            val down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
-            val up = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, 0f, 0f, 0)
-
-            whenever(keyguardStateController.isShowing).thenReturn(false)
-
-            // Nothing passed initially
-            underTest.onTouchEvent(down)
-            verify(falsingDataProvider, never()).onMotionEvent(any<MotionEvent>())
-
-            // Up event would normally flush the up event, but doesn't.
-            underTest.onTouchEvent(up)
-            verify(falsingDataProvider, never()).onMotionEvent(any<MotionEvent>())
-        }
-
-    @Test
-    @EnableSceneContainer
-    fun testAvoidUnlocked_sceneContainerEnabled() =
+    fun testAvoidUnlocked() =
         kosmos.runTest {
             val down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
             val up = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, 0f, 0f, 0)
@@ -554,6 +534,7 @@ class FalsingCollectorImplTest(flags: FlagsParameterization) : SysuiTestCase() {
             biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
 
             // verify unlocked and dismissing updated

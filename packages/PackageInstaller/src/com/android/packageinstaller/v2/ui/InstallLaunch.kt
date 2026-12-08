@@ -20,6 +20,7 @@ import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -31,17 +32,21 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresPermission
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.ViewModelProvider
 import com.android.packageinstaller.R
+import com.android.packageinstaller.PackageUtil.isThreeButtonScreenEnabled
 import com.android.packageinstaller.v2.model.InstallAborted
 import com.android.packageinstaller.v2.model.InstallFailed
 import com.android.packageinstaller.v2.model.InstallRepository
 import com.android.packageinstaller.v2.model.InstallStage
 import com.android.packageinstaller.v2.model.InstallSuccess
 import com.android.packageinstaller.v2.model.InstallUserActionRequired
+import com.android.packageinstaller.v2.model.InstallInstalling
 import com.android.packageinstaller.v2.model.PackageUtil
 import com.android.packageinstaller.v2.model.PackageUtil.localLogv
 import com.android.packageinstaller.v2.ui.fragments.InstallRestrictionFragment
@@ -49,6 +54,7 @@ import com.android.packageinstaller.v2.ui.fragments.InstallationFragment
 import com.android.packageinstaller.v2.viewmodel.InstallViewModel
 import com.android.packageinstaller.v2.viewmodel.InstallViewModelFactory
 
+@RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA)
 class InstallLaunch : FragmentActivity(), InstallActionListener {
 
     companion object {
@@ -73,7 +79,7 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
     private var appOpsManager: AppOpsManager? = null
     private lateinit var unknownAppsIntentLauncher: ActivityResultLauncher<Intent>
 
-
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addSystemFlags(WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS)
@@ -123,6 +129,7 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
     /**
      * Main controller of the UI. This method shows relevant dialogs based on the install stage
      */
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     private fun onInstallStageChange(installStage: InstallStage) {
         when (installStage.stageCode) {
             InstallStage.STAGE_STAGING -> {
@@ -145,7 +152,14 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
                         }
                     }
 
-                    InstallAborted.ABORT_REASON_POLICY -> showPolicyRestrictionDialog(aborted)
+                    InstallAborted.ABORT_REASON_POLICY -> showRestrictionDialog(aborted)
+                    InstallAborted.ABORT_REASON_ECM_RESTRICTED -> {
+                        if (isThreeButtonScreenEnabled(applicationContext)) {
+                            showRestrictionDialog(aborted)
+                        } else {
+                            setResult(RESULT_CANCELED, null, true)
+                        }
+                    }
                     else -> setResult(RESULT_CANCELED, null, true)
                 }
             }
@@ -197,19 +211,20 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         }
     }
 
-    private fun showPolicyRestrictionDialog(aborted: InstallAborted) {
+    private fun showRestrictionDialog(aborted: InstallAborted) {
         val restriction = aborted.message
-        val adminSupportIntent = aborted.resultIntent
+        val restrictedDialogIntent = aborted.resultIntent
         var shouldFinish: Boolean = false
 
-        // If the given restriction is set by an admin, display information about the
-        // admin enforcing the restriction for the affected user. If not enforced by the admin,
-        // show the system dialog.
-        if (adminSupportIntent != null) {
+        // If the restrictedDialogIntent is not null then the restriction was set by either Admin or
+        // by Enhanced Confirmation Manager, we will show the restrictedDialogIntent which will have
+        // the correct dialog intent.
+        // Otherwise, then show the system dialog.
+        if (restrictedDialogIntent != null) {
             if (localLogv) {
-                Log.i(LOG_TAG, "Restriction set by admin, starting $adminSupportIntent")
+                Log.i(LOG_TAG, "Installation is restricted , starting $restrictedDialogIntent")
             }
-            startActivity(adminSupportIntent)
+            startActivity(restrictedDialogIntent)
             // Finish the package installer app since the next dialog will not be shown by this app
             shouldFinish = true
         } else {
@@ -249,8 +264,53 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     private fun showInstallationDialog() {
-        val fragment = getInstallationFragment() ?: InstallationFragment()
+        val currentStage = installViewModel!!.currentInstallStage.value
+        var existingFragment = getInstallationFragment()
+
+        val isVerificationConfirmationStage = currentStage is InstallUserActionRequired
+                && currentStage.actionReason ==
+                InstallUserActionRequired.USER_ACTION_REASON_VERIFICATION_CONFIRMATION
+
+        val isRegisteredAppStoreStage = when (currentStage) {
+            is InstallInstalling -> currentStage.isInstallingRegisteredAppStore
+            is InstallUserActionRequired -> currentStage.isInstallingRegisteredAppStore
+                    && !isVerificationConfirmationStage
+            is InstallSuccess -> currentStage.isInstallingRegisteredAppStore
+            is InstallFailed -> currentStage.isInstallingRegisteredAppStore
+            else -> false
+        }
+
+        Log.i(LOG_TAG, "showInstallationDialog stage: ${currentStage?.javaClass?.simpleName}, " +
+                "isRegisteredAppStoreStage: $isRegisteredAppStoreStage, " +
+                "isVerificationConfirmationStage: $isVerificationConfirmationStage, " +
+                "existingFragment: ${existingFragment != null}, " +
+                "isRegisteredAppStoreUI: ${existingFragment?.isRegisteredAppStoreUI()}")
+
+        // Recreate the fragment when transitioning between different dialog presentations:
+        // 1. Transitioning to a Registered App Store UI (e.g. from early staging, or when
+        //    returning to InstallInstalling after developer verification) when the current
+        //    fragment is an AlertDialog.
+        // 2. Transitioning to Developer Verification UI when the current fragment is a BottomSheet
+        //    (since developer verification confirmation requires an AlertDialog layout).
+        if (existingFragment != null && (
+            (isRegisteredAppStoreStage && !existingFragment.isRegisteredAppStoreUI())
+            || (isVerificationConfirmationStage && existingFragment.isRegisteredAppStoreUI())
+        )) {
+            val targetUi = if (isVerificationConfirmationStage) {
+                "Developer Verification"
+            } else {
+                "Registered App Store"
+            }
+            Log.i(LOG_TAG, "Recreating fragment for $targetUi UI")
+            existingFragment.dismissAllowingStateLoss()
+            fragmentManager!!.executePendingTransactions()
+            existingFragment = null
+            // Fall through to re-create new fragment below
+        }
+
+        val fragment = existingFragment ?: InstallationFragment()
         fragment.updateUI()
         showDialogInner(fragment, TAG_INSTALLATION_DIALOG)
     }
@@ -299,6 +359,7 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     override fun onPositiveResponse(reasonCode: Int) {
         if (localLogv) {
             Log.d(LOG_TAG, "Positive button clicked. ReasonCode: $reasonCode")
@@ -313,6 +374,7 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     override fun onNegativeResponse(stageCode: Int) {
         if (localLogv) {
             Log.d(LOG_TAG, "Negative button clicked. StageCode: $stageCode")
@@ -344,11 +406,12 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         setResult(resultCode, data, true)
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     override fun onRetryResponse() {
         installViewModel!!.onRetryVerificationUserResponse()
     }
 
-    override fun sendUnknownAppsIntent(sourcePackageName: String) {
+    override fun sendUnknownAppsIntent(sourcePackageName: String, shouldRegisterListener: Boolean) {
         if (localLogv) {
             Log.d(LOG_TAG, "Launching unknown-apps settings intent for $sourcePackageName")
         }
@@ -358,9 +421,11 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
         settingsIntent.setData(packageUri)
         settingsIntent.setFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
         try {
-            registerAppOpChangeListener(
-                UnknownSourcesListener(sourcePackageName), sourcePackageName
-            )
+            if (shouldRegisterListener) {
+                registerAppOpChangeListener(
+                    UnknownSourcesListener(sourcePackageName), sourcePackageName
+                )
+            }
             unknownAppsIntentLauncher.launch(settingsIntent)
         } catch (exc: ActivityNotFoundException) {
             Log.e(
@@ -368,6 +433,16 @@ class InstallLaunch : FragmentActivity(), InstallActionListener {
                     + Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
             )
         }
+    }
+
+    @RequiresPermission("android.permission.ALLOW_TEMPORARY_INSTALL_UNKNOWN_SOURCES")
+    override fun onAllowOnceForUnknownSources() {
+        installViewModel?.onUserClickAllowOnceForUnknownSources()
+    }
+
+    @RequiresPermission("android.permission.MANAGE_APP_OPS_MODES")
+    override fun onAlwaysAllowInstallForUnknownSource() {
+        installViewModel?.onUserClickAllowInstallForUnknownApp()
     }
 
     override fun openInstalledApp(intent: Intent?) {

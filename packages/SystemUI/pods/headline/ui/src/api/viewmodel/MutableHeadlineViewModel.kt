@@ -17,13 +17,24 @@
 package com.android.systemui.headline.ui.viewmodel
 
 /** ViewModel for a mutable variant of [HeadlineViewModel]. */
-public interface MutableHeadlineViewModel : HeadlineViewModel {
+interface MutableHeadlineViewModel : HeadlineViewModel {
 
     /**
-     * Updates the [HeadlineViewModel.items] list with the new [items] list.
+     * Updates the [HeadlineViewModel.chips] list with the [newChips] list.
      *
      * Important: This is not guaranteed to immediately update the items provided by the viewmodel,
-     * see [HeadlineViewModel.items] for details.
+     * see [HeadlineViewModel.chips] for details.
      */
-    fun updateItems(items: List<HeadlineItem>)
+    fun updateChips(newChips: List<HeadlineItemViewModel.HeadlineChipItemViewModel>)
+
+    /**
+     * Updates the [HeadlineViewModel.briefs] list with the [newBriefs] list.
+     *
+     * Important: This is not guaranteed to immediately update the items provided by the viewmodel,
+     * see [HeadlineViewModel.briefs] for details.
+     */
+    fun updateBriefs(newBriefs: List<HeadlineItemViewModel.HeadlineBriefItemViewModel>)
+
+    /** Updates the [HeadlineViewModel.hasVisibleHun] flag with the new [hasVisibleHun] value. */
+    fun updateHasVisibleHun(hasVisibleHun: Boolean)
 }

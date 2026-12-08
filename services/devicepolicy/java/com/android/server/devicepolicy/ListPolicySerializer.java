@@ -32,18 +32,13 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Encode a list of elements, where the encoding of each element is implemented in a
- * type-specific subtype. Encoded, the XML looks like:
- * {@code
- * <elements>
- * <element>first value</element>
- * <element>second value</element>
- * </elements>
- * }
+ * Encode a list of elements, where the encoding of each element is implemented in a type-specific
+ * subtype. Encoded, the XML looks like: {@code <elements> <element>first value</element>
+ * <element>second value</element> </elements> }
  *
  * @param <T> The type of the list element.
  */
-public abstract class ListPolicySerializer<T> extends PolicySerializer<List<T>> {
+public abstract class ListPolicySerializer<T> implements PolicySerializer<List<T>> {
     private static final String TAG = "ListPolicySerializer";
 
     private static final String TAG_LIST = "elements";
@@ -60,7 +55,8 @@ public abstract class ListPolicySerializer<T> extends PolicySerializer<List<T>> 
     abstract PolicyValue<List<T>> toPolicyValue(@NonNull List<T> value);
 
     @Override
-    void saveToXml(TypedXmlSerializer serializer, @NonNull List<T> value) throws IOException {
+    public void saveToXml(TypedXmlSerializer serializer, @NonNull List<T> value)
+            throws IOException {
         Objects.requireNonNull(value);
         serializer.startTag(null, TAG_LIST);
 
@@ -75,7 +71,7 @@ public abstract class ListPolicySerializer<T> extends PolicySerializer<List<T>> 
     }
 
     @Override
-    PolicyValue<List<T>> readFromXml(TypedXmlPullParser parser) {
+    public PolicyValue<List<T>> readFromXml(TypedXmlPullParser parser) {
         List<T> result = new ArrayList<>();
 
         try {
@@ -83,8 +79,8 @@ public abstract class ListPolicySerializer<T> extends PolicySerializer<List<T>> 
             parser.require(XmlPullParser.START_TAG, null, TAG_LIST);
             parser.next();
 
-            while (parser.getEventType()
-                    == XmlPullParser.START_TAG && parser.getName().equals(TAG_ELEMENT)) {
+            while (parser.getEventType() == XmlPullParser.START_TAG
+                    && parser.getName().equals(TAG_ELEMENT)) {
                 T value = readElementFromXml(parser);
                 result.add(value);
                 parser.require(XmlPullParser.END_TAG, null, TAG_ELEMENT);
@@ -99,5 +95,10 @@ public abstract class ListPolicySerializer<T> extends PolicySerializer<List<T>> 
         }
 
         return toPolicyValue(result);
+    }
+
+    @Override
+    public PolicyValue<List<T>> makePolicyValue(List<T> value) {
+        return toPolicyValue(value);
     }
 }

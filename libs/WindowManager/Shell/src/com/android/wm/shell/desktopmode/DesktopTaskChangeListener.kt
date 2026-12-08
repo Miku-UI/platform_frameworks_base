@@ -20,11 +20,9 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.app.ActivityTaskManager
 import android.graphics.Rect
 import android.os.RemoteException
-import android.window.DesktopExperienceFlags
-import android.window.DesktopModeFlags
 import androidx.annotation.VisibleForTesting
 import com.android.internal.protolog.ProtoLog
-import com.android.server.am.Flags
+import com.android.window.flags.Flags
 import com.android.wm.shell.desktopmode.data.DesktopRepository
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.freeform.TaskChangeListener
@@ -32,6 +30,8 @@ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.sysui.ShellController
+import dagger.Lazy
+import java.util.Optional
 
 /** Manages tasks handling specific to Android Desktop Mode. */
 class DesktopTaskChangeListener(
@@ -40,6 +40,9 @@ class DesktopTaskChangeListener(
     private val shellController: ShellController,
     private val pinnedController: PinnedLayerController?,
     private val desksOrganizer: DesksOrganizer,
+    private val desktopScrimController: Lazy<DesktopScrimController>,
+    private val freeformFallbackTransitionObserver:
+        Lazy<Optional<FreeformFallbackTransitionObserver>>,
 ) : TaskChangeListener {
     private val perceptibleTasks: MutableSet<Int> = mutableSetOf()
 
@@ -48,6 +51,12 @@ class DesktopTaskChangeListener(
         // propagated from [TransitionObserver] in [onTaskClosing]. It is recommended to
         // use [onTaskClosing] instead of this method where possible.
         desksOrganizer.addOnDesktopTaskVanishedListener { task -> onNonTransitionTaskClosing(task) }
+        freeformFallbackTransitionObserver
+            .get()
+            .orElse(null)
+            ?.addOnNonTransitionInvisibleTaskRescuedListener { task ->
+                onNonTransitionInvisibleTaskRescued(task)
+            }
     }
 
     override fun onTaskOpening(taskInfo: RunningTaskInfo) {
@@ -57,7 +66,8 @@ class DesktopTaskChangeListener(
         val isActiveTask = desktopRepository.isActiveTask(taskInfo.taskId)
         val isMinimizedTask = desktopRepository.isMinimizedTask(taskInfo.taskId)
         val isTaskPinned = isTaskPinned(taskInfo)
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onTaskOpening for taskId=%d, displayId=%d userId=%d currentUserId=%d " +
                 "parentTaskId=%d isFreeform=%b isActive=%b isMinimized=%b isPinned=%b",
             taskInfo.taskId,
@@ -71,7 +81,8 @@ class DesktopTaskChangeListener(
             isTaskPinned,
         )
         if (!desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "onTaskOpening for taskId=%d, displayId=%d - desktop not supported",
                 taskInfo.taskId,
                 taskInfo.displayId,
@@ -91,6 +102,16 @@ class DesktopTaskChangeListener(
         // then it moves task to the front, else adds the task to the desk. In the case of an OPEN,
         // this is possible when a minimized non-running task is relaunched.
         addTask(desktopRepository, taskInfo)
+        if (Flags.enableScrimUpdateOnFullscreenTaskLaunch()) {
+            desktopScrimController
+                .get()
+                .updateDesktopScrimIfNeeded(
+                    taskInfo.displayId,
+                    taskInfo.userId,
+                    targetDeskId = desksOrganizer.getDeskIdFromTaskInfo(taskInfo),
+                    pendingTaskBounds = taskInfo.configuration.windowConfiguration.bounds,
+                )
+        }
     }
 
     override fun onTaskChanging(taskInfo: RunningTaskInfo) {
@@ -101,13 +122,15 @@ class DesktopTaskChangeListener(
         val isTaskPinned = isTaskPinned(taskInfo)
         val isDesktopTask = isDesktopTask(taskInfo)
         if (!desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "onTaskChanging for taskId=%d, displayId=%d - desktop not supported",
                 taskInfo.taskId,
                 taskInfo.displayId,
             )
             if (!isDesktopTask && isActiveTask) {
-                logD(
+                ProtoLog.d(
+                    WM_SHELL_DESKTOP_MODE,
                     "Removing previous desktop task#%d moved to non-desktop display#%d",
                     taskInfo.taskId,
                     taskInfo.displayId,
@@ -116,7 +139,8 @@ class DesktopTaskChangeListener(
             }
             return
         }
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onTaskChanging for taskId=%d, displayId=%d userId=%d currentUserId=%d " +
                 "parentTaskId=%d isFreeform=%b isActive=%b isPinned=%b isDesktopTask=%b",
             taskInfo.taskId,
@@ -144,9 +168,10 @@ class DesktopTaskChangeListener(
             // TODO: b/420917959 - Remove this once LaunchParams respects activity options set for
             // [DesktopWallpaperActivity] launch which should always be in fullscreen.
             if (DesktopWallpaperActivity.isWallpaperTask(taskInfo)) {
-                logE(
+                ProtoLog.e(
+                    WM_SHELL_DESKTOP_MODE,
                     "Trying to add freeform DesktopWallpaperActivity to DesktopRepository, " +
-                        "returning early instead"
+                        "returning early instead",
                 )
                 return
             }
@@ -163,7 +188,8 @@ class DesktopTaskChangeListener(
     // of race conditions and possible duplications with [onTaskChanging].
     override fun onNonTransitionTaskChanging(taskInfo: RunningTaskInfo) {
         // TODO: b/367268953 - Propagate usages from FreeformTaskListener to this method.
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onNonTransitionTaskChanging for taskId=%d, displayId=%d",
             taskInfo.taskId,
             taskInfo.displayId,
@@ -176,29 +202,53 @@ class DesktopTaskChangeListener(
     // of race conditions and possible duplications with [onTaskClosing].
     @VisibleForTesting
     fun onNonTransitionTaskClosing(taskInfo: RunningTaskInfo) {
-        logD(
+        if (Flags.transitInvisibleExistenceChangeV2()) {
+            return
+        }
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onNonTransitionTaskClosing for taskId=%d, displayId=%d",
             taskInfo.taskId,
             taskInfo.displayId,
         )
 
-        // Removing an invisible task is an invisible->invisible change, so no shell transition runs
-        // for this, and DesktopRepository misses cleaning up task data, which could lead to
-        // DesktopTasksController incorrectly trying to restore the tasks when the desk is
+        // Removing an invisible task is an invisible->invisible change, so no shell transition
+        // runs for this, and DesktopRepository misses cleaning up task data, which could lead
+        // to DesktopTasksController incorrectly trying to restore the tasks when the desk is
         // reactivated next time. See b/361419732.
         val repository: DesktopRepository = desktopUserRepositories.getProfile(taskInfo.userId)
         if (
-            repository.getDeskIdForTask(taskInfo.taskId) != null &&
-                !repository.isVisibleTask(taskInfo.taskId)
+            repository.getDeskIdForTask(taskInfo.taskId) == null ||
+                repository.isVisibleTask(taskInfo.taskId)
         ) {
+            return
+        }
+        // If the task is being removed through back-navigation, just mark that removal as done, to
+        // allow future removals to actually remove the task.
+        if (
+            Flags.backnavMinimizeOnClose() &&
+                repository.shouldTaskIgnoreNextRemoval(taskInfo.taskId)
+        ) {
+            repository.setShouldTaskIgnoreNextRemoval(taskInfo.taskId, false)
+        } else {
             repository.removeClosingTask(taskInfo.taskId)
             repository.removeTask(taskInfo.taskId)
         }
     }
 
+    // This method should only be used for scenarios where task rescued events are not propagated
+    // to [DesktopTaskChangeListener#onTaskOpening] via [TransitionsObserver].
+    // Any changes to [DesktopRepository] from this method should be made carefully to minimize risk
+    // of race conditions and possible duplications with [onTaskOpening].
+    private fun onNonTransitionInvisibleTaskRescued(taskInfo: RunningTaskInfo) {
+        val desktopRepository = desktopUserRepositories.getProfile(taskInfo.userId)
+        addTask(desktopRepository, taskInfo)
+    }
+
     override fun onTaskMovingToFront(taskInfo: RunningTaskInfo) {
         if (!desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "onTaskMovingToFront for taskId=%d, displayId=%d - desktop not supported",
                 taskInfo.taskId,
                 taskInfo.displayId,
@@ -211,7 +261,8 @@ class DesktopTaskChangeListener(
         val isActiveTask = desktopRepository.isActiveTask(taskInfo.taskId)
         val isTaskPinned = isTaskPinned(taskInfo)
         val isDesktopTask = isDesktopTask(taskInfo)
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onTaskMovingToFront for taskId=%d, displayId=%d userId=%d currentUserId=%d " +
                 "parentTaskId=%d isFreeform=%b isActive=%b isPinned=%b isDesktopTask=%b",
             taskInfo.taskId,
@@ -233,8 +284,9 @@ class DesktopTaskChangeListener(
             // TODO: b/420917959 - Remove this once LaunchParams respects activity options set for
             // [DesktopWallpaperActivity] launch which should always be in fullscreen.
             if (DesktopWallpaperActivity.isWallpaperTask(taskInfo)) {
-                logE(
-                    "Trying to add freeform DesktopWallpaperActivity to DesktopRepository, returning early instead"
+                ProtoLog.e(
+                    WM_SHELL_DESKTOP_MODE,
+                    "Trying to add freeform DesktopWallpaperActivity to DesktopRepository, returning early instead",
                 )
                 return
             }
@@ -246,7 +298,8 @@ class DesktopTaskChangeListener(
 
     override fun onTaskMovingToBack(taskInfo: RunningTaskInfo) {
         if (!desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "onTaskMovingToBack for taskId=%d, displayId=%d - desktop not supported",
                 taskInfo.taskId,
                 taskInfo.displayId,
@@ -256,31 +309,39 @@ class DesktopTaskChangeListener(
         val desktopRepository: DesktopRepository =
             desktopUserRepositories.getProfile(taskInfo.userId)
         val isFreeformTask = taskInfo.isFreeform
+        val isDesktopTask = isDesktopTask(taskInfo)
         val isActiveTask = desktopRepository.isActiveTask(taskInfo.taskId)
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onTaskMovingToBack for taskId=%d, displayId=%d userId=%d currentUserId=%d " +
-                "parentTaskId=%d isFreeform=%b isActive=%b",
+                "parentTaskId=%d isFreeform=%b isDesktop=%b isActive=%b",
             taskInfo.taskId,
             taskInfo.displayId,
             taskInfo.userId,
             shellController.currentUserId,
             taskInfo.parentTaskId,
             isFreeformTask,
+            isDesktopTask,
             isActiveTask,
         )
-        if (!isActiveTask) return
-        updateTask(
-            desktopRepository,
-            taskInfo.displayId,
-            taskInfo.taskId,
-            isVisible = false,
-            taskInfo.configuration.windowConfiguration.bounds,
-        )
+
+        if (isActiveTask) {
+            updateTask(
+                desktopRepository,
+                taskInfo.displayId,
+                taskInfo.taskId,
+                isVisible = false,
+                taskInfo.configuration.windowConfiguration.bounds,
+            )
+        } else {
+            addTask(desktopRepository, taskInfo)
+        }
     }
 
     override fun onTaskClosing(taskInfo: RunningTaskInfo) {
         if (!desktopState.isDesktopModeSupportedOnDisplay(taskInfo.displayId)) {
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "onTaskClosing for taskId=%d, displayId=%d - desktop not supported",
                 taskInfo.taskId,
                 taskInfo.displayId,
@@ -291,7 +352,8 @@ class DesktopTaskChangeListener(
             desktopUserRepositories.getProfile(taskInfo.userId)
         val isFreeformTask = taskInfo.isFreeform
         val isActiveTask = desktopRepository.isActiveTask(taskInfo.taskId)
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "onTaskClosing for taskId=%d, displayId=%d userId=%d currentUserId=%d " +
                 "parentTaskId=%d isFreeform=%b isActive=%b",
             taskInfo.taskId,
@@ -304,46 +366,36 @@ class DesktopTaskChangeListener(
         )
         if (!isActiveTask) return
 
-        val isMinimized = desktopRepository.isMinimizedTask(taskInfo.taskId)
         // TODO: b/370038902 - Handle Activity#finishAndRemoveTask.
-        if (DesktopModeFlags.ENABLE_DESKTOP_WINDOWING_BACK_NAVIGATION.isTrue) {
-            // A task that is closing might have been minimized previously by
-            // [DesktopBackNavTransitionObserver]. If that's the case then do not remove it from
-            // the repo.
-            removeTask(desktopRepository, taskInfo.taskId, isClosingTask = true)
-            if (isMinimized) {
-                updateTask(
-                    desktopRepository,
-                    taskInfo.displayId,
-                    taskInfo.taskId,
-                    isVisible = false,
-                    taskInfo.configuration.windowConfiguration.bounds,
-                )
+        // A task that is closing might have been minimized previously by
+        // [DesktopBackNavTransitionObserver]. If that's the case then do not remove it from
+        // the repo.
+
+        // Handle removal of minimized tasks via invisible close transitions, if enabled.
+        val invisibleRemovalEnabled =
+            Flags.transitInvisibleExistenceChangeV2() && Flags.backnavMinimizeOnClose()
+
+        val isMinimizedByBackNav =
+            if (invisibleRemovalEnabled) {
+                desktopRepository.shouldTaskIgnoreNextRemoval(taskInfo.taskId)
             } else {
-                removeTask(desktopRepository, taskInfo.taskId, isClosingTask = false)
+                desktopRepository.isMinimizedTask(taskInfo.taskId)
+            }
+        removeTask(desktopRepository, taskInfo.taskId, isClosingTask = true)
+        if (isMinimizedByBackNav) {
+            updateTask(
+                desktopRepository,
+                taskInfo.displayId,
+                taskInfo.taskId,
+                isVisible = false,
+                taskInfo.configuration.windowConfiguration.bounds,
+            )
+            if (invisibleRemovalEnabled) {
+                desktopRepository.setShouldTaskIgnoreNextRemoval(taskInfo.taskId, false)
             }
         } else {
-            removeTask(desktopRepository, taskInfo.taskId, isClosingTask = true)
             removeTask(desktopRepository, taskInfo.taskId, isClosingTask = false)
         }
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logWtf(msg: String, vararg arguments: Any?) {
-        ProtoLog.wtf(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
     }
 
     private fun addTask(desktopRepository: DesktopRepository, taskInfo: RunningTaskInfo) {
@@ -351,10 +403,12 @@ class DesktopTaskChangeListener(
         val displayId = taskInfo.displayId
         val deskId = desksOrganizer.getDeskIdFromTaskInfo(taskInfo)
         if (deskId == null) {
-            logWtf(
-                "A seemingly 'desktop' task launched outside a desk, " +
+            ProtoLog.wtf(
+                WM_SHELL_DESKTOP_MODE,
+                "A seemingly 'desktop' task(%d) launched outside a desk, " +
                     "will not add it to the repository. " +
-                    "This is illegal state, please file a bug."
+                    "This is illegal state, please file a bug.",
+                taskInfo.taskId,
             )
             return
         }
@@ -365,14 +419,17 @@ class DesktopTaskChangeListener(
             taskInfo.isVisible,
             taskInfo.configuration.windowConfiguration.bounds,
         )
+        if (desksOrganizer.isMinimizedInDesk(taskId, deskId)) {
+            desktopRepository.minimizeTaskInDesk(displayId, deskId, taskId)
+        }
 
         // Enables the task as a perceptible task (i.e. OOM adj is boosted)
-        if (Flags.perceptibleTasks() && !isTaskPerceptible(taskId)) {
+        if (!isTaskPerceptible(taskId)) {
             try {
                 ActivityTaskManager.getService().setTaskIsPerceptible(taskId, true)
                 perceptibleTasks += taskId
             } catch (re: RemoteException) {
-                logE("Failed to enable task as perceptible: %s", re)
+                ProtoLog.e(WM_SHELL_DESKTOP_MODE, "Failed to enable task as perceptible: %s", re)
             }
         }
     }
@@ -384,6 +441,9 @@ class DesktopTaskChangeListener(
     ) {
         if (isClosingTask) {
             desktopRepository.removeClosingTask(taskId)
+            if (Flags.enableDisconnectResize()) {
+                desktopRepository.removeKnownBounds(taskId)
+            }
         } else {
             desktopRepository.removeTask(taskId)
 
@@ -405,12 +465,12 @@ class DesktopTaskChangeListener(
         desktopRepository.updateTask(displayId, taskId, isVisible, taskBounds)
 
         // Enables the task as a perceptible task (i.e. OOM adj is boosted)
-        if (Flags.perceptibleTasks() && !isTaskPerceptible(taskId)) {
+        if (!isTaskPerceptible(taskId)) {
             try {
                 ActivityTaskManager.getService().setTaskIsPerceptible(taskId, true)
                 perceptibleTasks += taskId
             } catch (re: RemoteException) {
-                logE("Failed to enable task as perceptible: %s", re)
+                ProtoLog.e(WM_SHELL_DESKTOP_MODE, "Failed to enable task as perceptible: %s", re)
             }
         }
     }

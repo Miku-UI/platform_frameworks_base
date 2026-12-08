@@ -310,14 +310,12 @@ public class MetadataSyncAdapter {
             // ensure that both permissions checks are OR'ed together.
             setSchemaRequestBuilder.addRequiredPermissionsForSchemaTypeVisibility(
                     runtimeMetadataSchema.getSchemaType(), Set.of(EXECUTE_APP_FUNCTIONS));
-            if (android.app.appfunctions.flags.Flags.enableAppFunctionPermissionV2()) {
-                setSchemaRequestBuilder.addRequiredPermissionsForSchemaTypeVisibility(
-                        runtimeMetadataSchema.getSchemaType(),
-                        Set.of(SET_SCHEMA_REQUEST_DISCOVER_APP_FUNCTIONS));
-                setSchemaRequestBuilder.addRequiredPermissionsForSchemaTypeVisibility(
-                        runtimeMetadataSchema.getSchemaType(),
-                        Set.of(SET_SCHEMA_REQUEST_EXECUTE_APP_FUNCTIONS_SYSTEM));
-            }
+            setSchemaRequestBuilder.addRequiredPermissionsForSchemaTypeVisibility(
+                    runtimeMetadataSchema.getSchemaType(),
+                    Set.of(SET_SCHEMA_REQUEST_DISCOVER_APP_FUNCTIONS));
+            setSchemaRequestBuilder.addRequiredPermissionsForSchemaTypeVisibility(
+                    runtimeMetadataSchema.getSchemaType(),
+                    Set.of(SET_SCHEMA_REQUEST_EXECUTE_APP_FUNCTIONS_SYSTEM));
         }
         return setSchemaRequestBuilder.build();
     }
@@ -573,21 +571,14 @@ public class MetadataSyncAdapter {
                                     .getPropertyString(propertyPackageName);
 
                     String functionId;
-                    if (android.app.appfunctions.flags.Flags.enableDynamicAppFunctions()) {
-                        try {
-                            functionId =
-                                    AppFunctionName.fromQualifiedId(
-                                                    searchResult.getGenericDocument().getId())
-                                            .getFunctionIdentifier();
-                        } catch (RuntimeException e) {
-                            Slog.d(TAG, "Failed to parse function id", e);
-                            continue;
-                        }
-                    } else {
+                    try {
                         functionId =
-                                searchResult
-                                        .getGenericDocument()
-                                        .getPropertyString(propertyFunctionId);
+                                AppFunctionName.fromQualifiedId(
+                                                searchResult.getGenericDocument().getId())
+                                        .getFunctionIdentifier();
+                    } catch (RuntimeException e) {
+                        Slog.d(TAG, "Failed to parse function id", e);
+                        continue;
                     }
                     packageToFunctionIds
                             .computeIfAbsent(packageName, k -> new ArraySet<>())

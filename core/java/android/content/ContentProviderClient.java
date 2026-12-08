@@ -21,6 +21,7 @@ import static android.content.flags.Flags.enableContentProviderClientAnrOnCancel
 
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -138,7 +139,7 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
      */
     @Nullable private CallNotCancelledRunnable mCallNotCancelledRunnable;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ContentProviderClient(ContentResolver contentResolver, IContentProvider contentProvider,
             boolean stable) {
@@ -146,7 +147,7 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
         this(contentResolver, contentProvider, "unknown", stable);
     }
 
-    /** @hide */
+    @Hide
     public ContentProviderClient(ContentResolver contentResolver, IContentProvider contentProvider,
             String authority, boolean stable) {
         mContentResolver = contentResolver;
@@ -167,7 +168,6 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
      * @param timeoutMillis the duration for which a pending call is allowed block before the remote
      *     provider is considered to be unresponsive. Set to {@code 0} to allow pending calls to
      *     block indefinitely with no action taken.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.REMOVE_TASKS)
@@ -216,7 +216,6 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
      *     calls that take a {@link CancellationSignal}. If set to greater than {@code 0}, fixed
      *     timeout will not apply to such calls. If set to {@code 0}, fixed timeout will be used for
      *     all calls, regardless if they take a cancellation signal or not.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(FLAG_ENABLE_CONTENT_PROVIDER_CLIENT_ANR_ON_CANCEL)
@@ -245,7 +244,7 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
         }
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public void setCallNotCancelledTimeout(@DurationMillisLong long timeoutMillis) {
         mCallNotCancelledTimeoutMillis = timeoutMillis;
@@ -416,7 +415,7 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
         );
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int checkUriPermission(@NonNull Uri uri, int uid, @Intent.AccessUriMode int modeFlags)
             throws RemoteException {
@@ -652,13 +651,13 @@ public class ContentProviderClient implements ContentInterface, AutoCloseable {
         return ContentProvider.coerceToLocalContentProvider(mContentProvider);
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static void closeQuietly(ContentProviderClient client) {
         IoUtils.closeQuietly(client);
     }
 
-    /** @hide */
+    @Hide
     @Deprecated
     public static void releaseQuietly(ContentProviderClient client) {
         IoUtils.closeQuietly(client);

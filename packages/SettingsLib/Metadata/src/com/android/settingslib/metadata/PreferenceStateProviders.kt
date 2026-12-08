@@ -16,20 +16,18 @@
 
 package com.android.settingslib.metadata
 
-import android.R
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
-import android.text.SpannableStringBuilder
 import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LifecycleOwner
 import com.android.settingslib.datastore.KeyValueStore
-import com.android.settingslib.metadata.preferencesapi.preconditions.PreconditionStability
 import com.android.settingslib.datastore.NoOpKeyedObservable
+import com.android.settingslib.metadata.preferencesapi.Stability
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -137,7 +135,7 @@ interface PreferenceAvailabilityProvider {
      *
      * This should describe if the preference availability can be cached or not.
      */
-    fun getAvailabilityStability(): PreconditionStability
+    fun getAvailabilityStability(): Stability
 }
 
 /**

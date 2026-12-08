@@ -21,19 +21,20 @@ import static android.app.StatusBarManager.WINDOW_STATE_SHOWING;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_NAV_CONTROL_TARGET;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_STATUS_CONTROL_TARGET;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.FORCIBLY_HIDING_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.FORCIBLY_SHOWING_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_NAV_CONTROL_TARGET;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_STATUS_CONTROL_TARGET;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.NAV_STATE;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.SHOWING_TRANSIENT_TYPES;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.STATUS_STATE;
 import static android.view.InsetsSource.ID_IME;
 import static android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
+
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_NAV_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_STATUS_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.FORCIBLY_HIDING_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.FORCIBLY_SHOWING_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_NAV_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_STATUS_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.HIDING_TRANSIENT_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.NAV_STATE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.SHOWING_TRANSIENT_TYPES;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.STATUS_STATE;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -44,9 +45,10 @@ import android.content.ComponentName;
 import android.content.res.Resources;
 import android.os.Handler;
 import android.os.IBinder;
+import android.tracing.changelogging.TrackedField;
 import android.util.SparseArray;
-import android.view.DisplayCutout;
 import android.util.proto.ProtoOutputStream;
+import android.view.DisplayCutout;
 import android.view.InsetsController;
 import android.view.InsetsFrameProvider;
 import android.view.InsetsSource;
@@ -90,6 +92,10 @@ class InsetsPolicy {
     /** Used to show system bars transiently. This won't affect the layout. */
     @NonNull
     private final InsetsControlTarget mShowingTransientControlTarget;
+
+    /** Used to hide system bars transiently. This won't affect the layout. */
+    @NonNull
+    private final InsetsControlTarget mHidingTransientControlTarget;
 
     /** Used to show system bars permanently. This can affect the layout. */
     @NonNull
@@ -136,24 +142,28 @@ class InsetsPolicy {
      * Types shown transiently because of the user action.
      */
     @InsetsType
+    @TrackedField(proto = SHOWING_TRANSIENT_TYPES)
     private int mShowingTransientTypes;
 
     /**
      * Types shown transiently are now hiding.
      */
     @InsetsType
+    @TrackedField(proto = HIDING_TRANSIENT_TYPES)
     private int mHidingTransientTypes;
 
     /**
      * Types shown permanently by the upstream caller.
      */
     @InsetsType
+    @TrackedField(proto = FORCIBLY_SHOWING_TYPES)
     private int mForciblyShowingTypes;
 
     /**
      * Types hidden permanently by the upstream caller.
      */
     @InsetsType
+    @TrackedField(proto = FORCIBLY_HIDING_TYPES)
     private int mForciblyHidingTypes;
 
     private final boolean mHideNavBarForKeyboard;
@@ -167,6 +177,8 @@ class InsetsPolicy {
         mHideNavBarForKeyboard = r.getBoolean(R.bool.config_hideNavBarForKeyboard);
         mShowingTransientControlTarget = new ControlTarget(
                 this, true /* showing */, false /* permanent */);
+        mHidingTransientControlTarget = new ControlTarget(
+                this, false /* showing */, false /* permanent */);
         mShowingPermanentControlTarget = new ControlTarget(
                 this, true /* showing */, true /* permanent */);
         mHidingPermanentControlTarget = new ControlTarget(
@@ -196,14 +208,14 @@ class InsetsPolicy {
         final WindowState topApp = mPolicy.getTopFullscreenOpaqueWindow();
         final InsetsControlTarget statusControlTarget =
                 getStatusControlTarget(focusedWin, false /* fake */, requestedVisibleTypes);
-        mFakeStatusControlTarget = statusControlTarget == mShowingTransientControlTarget
+        mFakeStatusControlTarget = isTransientTarget(statusControlTarget)
                 ? getStatusControlTarget(focusedWin, true /* fake */, requestedVisibleTypes)
                 : statusControlTarget == notificationShade
                         ? getStatusControlTarget(topApp, true /* fake */, requestedVisibleTypes)
                         : null;
         final InsetsControlTarget navControlTarget =
                 getNavControlTarget(focusedWin, false /* fake */, requestedVisibleTypes);
-        mFakeNavControlTarget = navControlTarget == mShowingTransientControlTarget
+        mFakeNavControlTarget = isTransientTarget(navControlTarget)
                 ? getNavControlTarget(focusedWin, true /* fake */, requestedVisibleTypes)
                 : navControlTarget == notificationShade
                         ? getNavControlTarget(topApp, true /* fake */, requestedVisibleTypes)
@@ -230,6 +242,10 @@ class InsetsPolicy {
             // Here aborts the transient state.
             abortTransient();
         }
+    }
+
+    boolean isTransientTarget(@Nullable InsetsControlTarget target) {
+        return target == mShowingTransientControlTarget || target == mHidingTransientControlTarget;
     }
 
     boolean hasHiddenSources(@InsetsType int types) {
@@ -296,8 +312,6 @@ class InsetsPolicy {
             return;
         }
         mHidingTransientTypes = mShowingTransientTypes;
-        mHidingTransientStatusControlTarget = mFakeStatusControlTarget;
-        mHidingTransientNavControlTarget = mFakeNavControlTarget;
 
         dispatchTransientSystemBarsVisibilityChanged(
                 mFocusedWin,
@@ -305,6 +319,15 @@ class InsetsPolicy {
                 /* wereRevealedFromSwipeOnSystemBar= */ false);
 
         mShowingTransientTypes = 0;
+
+        @InsetsType
+        final int[] requestedVisibleTypes =
+                {mFocusedWin != null ? mFocusedWin.getRequestedVisibleTypes() : 0};
+        mHidingTransientStatusControlTarget = getStatusControlTarget(
+                mFocusedWin, false, requestedVisibleTypes);
+        mHidingTransientNavControlTarget = getNavControlTarget(
+                mFocusedWin, false, requestedVisibleTypes);
+
         updateBarControlTarget(mFocusedWin);
     }
 
@@ -680,8 +703,13 @@ class InsetsPolicy {
                 && mPolicy.topAppHidesSystemBar(Type.statusBars())
                 && (notificationShade == null || !notificationShade.canReceiveKeys())) {
             // Non-fullscreen focused window should not break the state that the top-fullscreen-app
-            // window hides status bar, unless the notification shade can receive keys.
-            return mPolicy.getTopFullscreenOpaqueWindow();
+            // window hides status bar, unless the notification shade can receive keys. When
+            // the remote insets controller manages system bars, it targets the top fullscreen
+            // app regardless of current window focus.
+            final WindowState topApp = mPolicy.getTopFullscreenOpaqueWindow();
+            return fake || remoteInsetsControllerControlsSystemBars(topApp)
+                    ? topApp
+                    : mHidingTransientControlTarget;
         }
         return focusedWin;
     }
@@ -752,8 +780,13 @@ class InsetsPolicy {
                 && mPolicy.topAppHidesSystemBar(Type.navigationBars())
                 && (notificationShade == null || !notificationShade.canReceiveKeys())) {
             // Non-fullscreen focused window should not break the state that the top-fullscreen-app
-            // window hides navigation bar, unless the notification shade can receive keys.
-            return mPolicy.getTopFullscreenOpaqueWindow();
+            // window hides navigation bar, unless the notification shade can receive keys. When
+            // the remote insets controller manages system bars, it targets the top fullscreen
+            // app regardless of current window focus.
+            final WindowState topApp = mPolicy.getTopFullscreenOpaqueWindow();
+            return fake || remoteInsetsControllerControlsSystemBars(topApp)
+                    ? topApp
+                    : mHidingTransientControlTarget;
         }
         return focusedWin;
     }

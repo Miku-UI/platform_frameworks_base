@@ -19,6 +19,7 @@ package com.android.server.am;
 import static android.Manifest.permission.INTERACT_ACROSS_PROFILES;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
+import static android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON;
 import static android.Manifest.permission.MANAGE_USERS;
 import static android.app.ActivityManager.STOP_USER_ON_SWITCH_DEFAULT;
 import static android.app.ActivityManager.STOP_USER_ON_SWITCH_TRUE;
@@ -32,6 +33,7 @@ import static android.app.ActivityManagerInternal.ALLOW_NON_FULL;
 import static android.app.ActivityManagerInternal.ALLOW_NON_FULL_IN_PROFILE;
 import static android.app.ActivityManagerInternal.ALLOW_PROFILES_OR_NON_FULL;
 import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_CALLBACK;
+import static android.app.KeyguardManager.LOCK_ON_USER_SWITCH_USER_ID;
 import static android.os.PowerWhitelistManager.REASON_BOOT_COMPLETED;
 import static android.os.PowerWhitelistManager.REASON_LOCKED_BOOT_COMPLETED;
 import static android.os.PowerWhitelistManager.TEMPORARY_ALLOWLIST_TYPE_FOREGROUND_SERVICE_ALLOWED;
@@ -82,6 +84,7 @@ import android.app.BroadcastOptions;
 import android.app.IStopUserCallback;
 import android.app.IUserSwitchObserver;
 import android.app.KeyguardManager;
+import android.app.admin.SecurityLog;
 import android.app.usage.UsageEvents;
 import android.appwidget.AppWidgetManagerInternal;
 import android.content.Context;
@@ -143,6 +146,7 @@ import com.android.server.LocalServices;
 import com.android.server.SystemService.UserCompletedEventType;
 import com.android.server.SystemServiceManager;
 import com.android.server.am.UserState.KeyEvictedCallback;
+import com.android.server.am.psc.OomAdjuster;
 import com.android.server.locksettings.LockSettingsInternal;
 import com.android.server.pm.UserJourneyLogger;
 import com.android.server.pm.UserJourneyLogger.UserJourneySession;
@@ -1226,6 +1230,12 @@ class UserController implements Handler.Callback {
             Slogf.e(TAG, "Cannot logout user %d; stop user failed with result %d", userId, result);
             return false;
         }
+        // TODO(b/535140688): We will audit the security log enabling check under MUM environment,
+        // given it will be a per-user check.
+        if (android.app.admin.flags.Flags.userLogoutSecurityLoggingEnabled()
+                && SecurityLog.isLoggingEnabled()) {
+            SecurityLog.writeEvent(SecurityLog.TAG_USER_LOGOUT, userId);
+        }
         return true;
     }
 
@@ -1616,6 +1626,7 @@ class UserController implements Handler.Callback {
             mInjector.getUserManagerInternal().removeUserState(userId);
 
             mInjector.activityManagerOnUserStopped(userId);
+            mInjector.getOomAdjuster().onUserStoppedOrRemoved(userId);
             // Clean up all state and processes associated with the user.
             // Kill all the processes for the user.
             t.traceBegin("stopPackagesOfStoppedUser-" + userId + "-[stopUser]");
@@ -1875,8 +1886,7 @@ class UserController implements Handler.Callback {
     }
 
     private void stopPreviousUserPackagesIfEnabled(int fromUserId, int toUserId) {
-        if (!android.multiuser.Flags.stopPreviousUserApps()
-                || !isEarlyPackageKillEnabledForUserSwitch(fromUserId, toUserId)) {
+        if (!isEarlyPackageKillEnabledForUserSwitch(fromUserId, toUserId)) {
             return;
         }
         // Stop the previous user's packages early to reduce resource usage
@@ -2156,9 +2166,28 @@ class UserController implements Handler.Callback {
                 Slogf.w(TAG, "No user info for user #" + userId);
                 return false;
             }
+
             if (foreground && userInfo.isProfile()) {
                 Slogf.w(TAG, "Cannot switch to User #" + userId + ": not a full user");
                 return false;
+            }
+
+            if (android.multiuser.Flags.preventExplicitBackgroundStartOfDisallowedUsers()) {
+                if (hasUserRestriction(UserManager.DISALLOW_RUN_IN_BACKGROUND, userId)) {
+                    if (userInfo.isProfile()) {
+                        final UserInfo parent =
+                                mInjector.getUserManager().getProfileParent(userId);
+                        if (parent != null && parent.id != getCurrentUserId()) {
+                            Slogf.w(TAG, "Cannot start DISALLOW_RUN_IN_BACKGROUND profile #%d in "
+                                    + "background since its parent is not in foreground", userId);
+                            return false;
+                        }
+                    } else if (!foreground) {
+                        Slogf.w(TAG, "Cannot start DISALLOW_RUN_IN_BACKGROUND user #%d in "
+                                + "background", userId);
+                        return false;
+                    }
+                }
             }
 
             if ((foreground || onSecondaryDisplay) && userInfo.preCreated) {
@@ -2285,7 +2314,7 @@ class UserController implements Handler.Callback {
                                 + "skipKeyguardWhenSwitchingToUnlockedUsers");
                     } else {
                         Slogf.i(TAG, "Locking the device before moving on with the user switch");
-                        mInjector.lockDeviceNowAndWaitForKeyguardShown();
+                        mInjector.lockDeviceNowAndWaitForKeyguardShown(userId);
                     }
                 }
             }
@@ -2417,7 +2446,7 @@ class UserController implements Handler.Callback {
         boolean success = startUser(targetUserId, USER_START_MODE_FOREGROUND);
         if (!success) {
             mInjector.getWindowManager().setSwitchingUser(false);
-            dismissUserSwitchDialog(this::endUserSwitch);
+            dismissUserSwitchDialog(() -> mHandler.post(this::endUserSwitch));
         }
     }
 
@@ -2623,9 +2652,10 @@ class UserController implements Handler.Callback {
         final long timeout = getUserSwitchTimeoutMs();
         mHandler.postDelayed(() -> {
             if (isFirst.getAndSet(false)) {
-                String unresponsiveObservers;
+                final String unresponsiveObservers;
                 synchronized (mLock) {
-                    unresponsiveObservers = String.join(", ", mCurWaitingUserSwitchCallbacks);
+                    unresponsiveObservers = mCurWaitingUserSwitchCallbacks == null ? null :
+                            String.join(", ", mCurWaitingUserSwitchCallbacks);
                 }
                 Slogf.e(TAG, "Timeout on dispatchOnBeforeUserSwitching. These UserSwitchObservers "
                         + "did not respond in " + timeout + "ms: " + unresponsiveObservers + ".");
@@ -2736,7 +2766,7 @@ class UserController implements Handler.Callback {
      * scheduled stopping, if the need arises.
      */
     private boolean isBackgroundUserEligibleForAutomaticStopping(@UserIdInt int userId) {
-        if (UserManager.isVisibleBackgroundUsersEnabled()) {
+        if (UserManager.isVisibleBackgroundFullUsersEnabled()) {
             // Feature is not enabled on this device. Consider enabling it after testing it.
             return false;
         }
@@ -3338,9 +3368,30 @@ class UserController implements Handler.Callback {
                 Binder.getCallingUid(), Binder.getCallingPid(), parentId);
     }
 
+    @Deprecated
     @CanBeALL @UserIdInt int handleIncomingUser(int callingPid, int callingUid,
             @CanBeALL @CanBeCURRENT @CanBeCURRENT_OR_SELF @UserIdInt int userId, boolean allowAll,
             int allowMode, String name, String callerPackage) {
+        if (android.multiuser.Flags.consolidateCrossUserPermissionChecks()) {
+            final int accessMode = switch (allowMode) {
+                case ActivityManagerInternal.ALLOW_NON_FULL ->
+                        UserManagerInternal.ACCESS_MODE_IAU_ANY;
+                case ActivityManagerInternal.ALLOW_NON_FULL_IN_PROFILE ->
+                        UserManagerInternal.ACCESS_MODE_IAU_IN_PROFILE;
+                case ActivityManagerInternal.ALLOW_FULL_ONLY ->
+                        // ALLOW_FULL translates to FULL+SINGLETON to maintain the legacy behaviour
+                        UserManagerInternal.ACCESS_MODE_IAU_FULL_OR_SINGLETON;
+                case ActivityManagerInternal.ALLOW_PROFILES_OR_NON_FULL ->
+                        UserManagerInternal.ACCESS_MODE_IAP_OR_IAU;
+                default -> throw new IllegalArgumentException("Unknown mode: " + allowMode);
+            };
+            final int checkFlags = allowAll
+                    ? UserManagerInternal.FLAG_ALLOW_ALL
+                    : UserManagerInternal.FLAG_NONE;
+            return mInjector.getUserManagerInternal().resolveIncomingUser(
+                    callingPid, callingUid, userId, accessMode, checkFlags, name, callerPackage);
+        }
+
         final int callingUserId = UserHandle.getUserId(callingUid);
         if (callingUserId == userId) {
             return userId;
@@ -3362,7 +3413,10 @@ class UserController implements Handler.Callback {
                 // we then allow it to access its profiles.
                 allow = true;
             } else if (mInjector.checkComponentPermission(INTERACT_ACROSS_USERS_FULL, callingPid,
-                    callingUid, -1, true) == PackageManager.PERMISSION_GRANTED) {
+                    callingUid, -1, true) == PackageManager.PERMISSION_GRANTED
+                    || (android.multiuser.Flags.singletonProcessPermissionFeature()
+                    && mInjector.checkComponentPermission(INTERACT_ACROSS_USERS_SINGLETON,
+                    callingPid, callingUid, -1, true) == PackageManager.PERMISSION_GRANTED)) {
                 // If the caller has this permission, they always pass go.  And collect $200.
                 allow = true;
             } else if (allowMode == ALLOW_FULL_ONLY) {
@@ -3906,6 +3960,7 @@ class UserController implements Handler.Callback {
             mUserLru.remove((Integer) userId);
             mStartedUsers.remove(userId);
             updateStartedUserArrayLU();
+            mInjector.getOomAdjuster().onUserStoppedOrRemoved(userId);
         }
     }
 
@@ -4434,7 +4489,7 @@ class UserController implements Handler.Callback {
         private Handler mHandler;
         private final Object mUserSwitchingDialogLock = new Object();
         @GuardedBy("mUserSwitchingDialogLock")
-        private UserSwitchingDialog mUserSwitchingDialog;
+        private BaseUserSwitchingDialog mUserSwitchingDialog;
         private LockPatternUtils mLockPatternUtils;
 
         Injector(ActivityManagerService service) {
@@ -4550,6 +4605,10 @@ class UserController implements Handler.Callback {
             return LocalServices.getService(AlarmManagerInternal.class);
         }
 
+        OomAdjuster getOomAdjuster() {
+            return mService.mOomAdjuster;
+        }
+
         KeyguardManager getKeyguardManager() {
             return mService.mContext.getSystemService(KeyguardManager.class);
         }
@@ -4604,10 +4663,6 @@ class UserController implements Handler.Callback {
                             getContext(), permission, pid, uid, pkg);
         }
 
-        protected void startHomeActivity(@UserIdInt int userId, String reason) {
-            mService.mAtmInternal.startHomeActivity(userId, reason);
-        }
-
         void startUserWidgets(@UserIdInt int userId) {
             AppWidgetManagerInternal awm = LocalServices.getService(AppWidgetManagerInternal.class);
             if (awm != null) {
@@ -4633,7 +4688,7 @@ class UserController implements Handler.Callback {
             mService.mAtmInternal.loadRecentTasksForUser(userId);
         }
 
-        void startPersistentApps(int matchFlags) {
+        void startPersistentApps(long matchFlags) {
             mService.startPersistentApps(matchFlags);
         }
 
@@ -4673,8 +4728,17 @@ class UserController implements Handler.Callback {
                     return;
                 }
 
-                mUserSwitchingDialog = new UserSwitchingDialog(mService.mContext, fromUser, toUser,
-                        mHandler, switchingFromUserMessage, switchingToUserMessage);
+                if (android.multiuser.Flags.desktopUserSwitchingDialog()
+                        && getContext().getResources().getBoolean(
+                                R.bool.config_userSwitchingMustGoThroughLoginScreen)) {
+                    mUserSwitchingDialog = new DesktopUserSwitchingDialog(
+                            mService.mContext, fromUser, toUser, mHandler,
+                            switchingFromUserMessage, switchingToUserMessage);
+                } else {
+                    mUserSwitchingDialog = new UserSwitchingDialog(
+                            mService.mContext, fromUser, toUser, mHandler,
+                            switchingFromUserMessage, switchingToUserMessage);
+                }
                 mUserSwitchingDialog.show(onShown);
             }
         }
@@ -4689,10 +4753,6 @@ class UserController implements Handler.Callback {
 
         void taskSupervisorRemoveUser(@UserIdInt int userId) {
             mService.mAtmInternal.removeUser(userId);
-        }
-
-        protected boolean taskSupervisorSwitchUser(@UserIdInt int userId, UserState uss) {
-            return mService.mAtmInternal.switchUser(userId, uss);
         }
 
         protected void taskSupervisorResumeFocusedStackTopActivity() {
@@ -4716,7 +4776,7 @@ class UserController implements Handler.Callback {
         }
 
         boolean isUsersOnSecondaryDisplaysEnabled() {
-            return UserManager.isVisibleBackgroundUsersEnabled();
+            return UserManager.isVisibleBackgroundFullUsersEnabled();
         }
 
         void onUserStarting(@UserIdInt int userId) {
@@ -4733,12 +4793,13 @@ class UserController implements Handler.Callback {
             getUserManagerInternal().onSystemUserVisibilityChanged(visible);
         }
 
-        void lockDeviceNowAndWaitForKeyguardShown() {
+        void lockDeviceNowAndWaitForKeyguardShown(int userId) {
             final TimingsTraceAndSlog t = new TimingsTraceAndSlog();
             t.traceBegin("lockDeviceNowAndWaitForKeyguardShown");
 
             final CountDownLatch latch = new CountDownLatch(1);
-            Bundle bundle = new Bundle();
+            final Bundle bundle = new Bundle();
+            bundle.putInt(LOCK_ON_USER_SWITCH_USER_ID, userId);
             bundle.putBinder(LOCK_ON_USER_SWITCH_CALLBACK, new IRemoteCallback.Stub() {
                 public void sendResult(Bundle data) {
                     latch.countDown();

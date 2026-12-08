@@ -39,6 +39,8 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.infra.AbstractRemoteService;
 import com.android.server.infra.AbstractPerUserSystemService;
 
+import java.io.PrintWriter;
+
 /**
  * Per-user instance of {@link SmartspaceManagerService}.
  */
@@ -236,6 +238,7 @@ public class SmartspacePerUserService extends
         }
     }
 
+    @GuardedBy("mLock")
     void onPackageUpdatedLocked() {
         if (isDebug()) {
             Slog.v(TAG, "onPackageUpdatedLocked()");
@@ -243,6 +246,7 @@ public class SmartspacePerUserService extends
         destroyAndRebindRemoteService();
     }
 
+    @GuardedBy("mLock")
     void onPackageRestartedLocked() {
         if (isDebug()) {
             Slog.v(TAG, "onPackageRestartedLocked()");
@@ -250,20 +254,21 @@ public class SmartspacePerUserService extends
         destroyAndRebindRemoteService();
     }
 
+    @GuardedBy("mLock")
     private void destroyAndRebindRemoteService() {
-        if (mRemoteService == null) {
+        if (mRemoteService == null && mSessionInfos.isEmpty()) {
             return;
         }
 
-        if (isDebug()) {
-            Slog.d(TAG, "Destroying the old remote service.");
+        if (mRemoteService != null) {
+            if (isDebug()) {
+                Slog.d(TAG, "Destroying the old remote service.");
+            }
+            mRemoteService.destroy();
+            mRemoteService = null;
         }
-        mRemoteService.destroy();
-        mRemoteService = null;
 
-        synchronized (mLock) {
-            mZombie = true;
-        }
+        mZombie = true;
         mRemoteService = getRemoteServiceLocked();
         if (mRemoteService != null) {
             if (isDebug()) {
@@ -304,7 +309,7 @@ public class SmartspacePerUserService extends
 
     @GuardedBy("mLock")
     @Nullable
-    private RemoteSmartspaceService getRemoteServiceLocked() {
+    RemoteSmartspaceService getRemoteServiceLocked() {
         if (mRemoteService == null) {
             final String serviceName = getComponentNameLocked();
             if (serviceName == null) {
@@ -321,6 +326,38 @@ public class SmartspacePerUserService extends
         }
 
         return mRemoteService;
+    }
+
+    @Override
+    @GuardedBy("mLock")
+    protected void dumpLocked(@NonNull String prefix, @NonNull PrintWriter pw) {
+        synchronized (super.mLock) {
+            super.dumpLocked(prefix, pw);
+        }
+
+        final String prefix2 = prefix + "  ";
+        pw.print(prefix);
+        pw.print("Zombie: ");
+        pw.println(mZombie);
+
+        if (mRemoteService != null) {
+            pw.print(prefix);
+            pw.println("remote service:");
+            mRemoteService.dump(prefix2, pw);
+        }
+
+        final int sessionsSize = mSessionInfos.size();
+        if (sessionsSize == 0) {
+            pw.print(prefix);
+            pw.println("no sessions");
+        } else {
+            pw.print(prefix);
+            pw.print("number sessions: ");
+            pw.println(sessionsSize);
+            for (SmartspaceSessionInfo sessionInfo : mSessionInfos.values()) {
+                sessionInfo.dumpLocked(prefix2, pw);
+            }
+        }
     }
 
     private static final class SmartspaceSessionInfo {
@@ -400,6 +437,13 @@ public class SmartspacePerUserService extends
             service.onCreateSmartspaceSessionLocked(mSmartspaceConfig, mSessionId, token);
             mCallbacks.broadcast(
                     callback -> service.registerSmartspaceUpdatesLocked(mSessionId, callback));
+        }
+
+        void dumpLocked(@NonNull String prefix, @NonNull PrintWriter pw) {
+            pw.print(prefix); pw.print("sessionId="); pw.println(mSessionId);
+            pw.print(prefix); pw.print("config="); pw.println(mSmartspaceConfig);
+            pw.print(prefix); pw.print("callbacks=");
+            pw.println(mCallbacks.getRegisteredCallbackCount());
         }
     }
 }

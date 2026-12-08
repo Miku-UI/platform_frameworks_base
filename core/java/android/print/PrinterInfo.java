@@ -17,7 +17,7 @@
 package android.print;
 
 import android.annotation.DrawableRes;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -32,7 +32,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.print.flags.Flags;
 import android.service.print.PrinterInfoProto;
 import android.text.TextUtils;
 
@@ -55,7 +54,7 @@ import java.util.Objects;
  */
 public final class PrinterInfo implements Parcelable {
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "STATUS_" }, value = {
             STATUS_IDLE,
             STATUS_BUSY,
@@ -117,7 +116,7 @@ public final class PrinterInfo implements Parcelable {
         mHasCustomPrinterIcon = hasCustomPrinterIcon;
         mDescription = description;
         mInfoIntent = infoIntent;
-        mSetupIntent = Flags.enableSetupActivity() ? setupIntent : null;
+        mSetupIntent = setupIntent;
         mCapabilities = capabilities;
         mCustomPrinterIconGen = customPrinterIconGen;
     }
@@ -139,7 +138,6 @@ public final class PrinterInfo implements Parcelable {
      *
      * @param context The context that will be using the icons
      * @return The icon to be used for the printer or null if no icon could be found.
-     * @hide
      */
     @TestApi
     public @Nullable Drawable loadIcon(@NonNull Context context) {
@@ -183,9 +181,8 @@ public final class PrinterInfo implements Parcelable {
      * Check if the printer has a custom printer icon.
      *
      * @return {@code true} iff the printer has a custom printer icon.
-     *
-     * @hide
      */
+    @Hide
     public boolean getHasCustomPrinterIcon() {
         return mHasCustomPrinterIcon;
     }
@@ -227,8 +224,8 @@ public final class PrinterInfo implements Parcelable {
      *
      * @return the {@link PendingIntent} that launches the activity showing more information about
      *     the printer or null if it is not configured
-     * @hide
      */
+    @Hide
     public @Nullable PendingIntent getInfoIntent() {
         return mInfoIntent;
     }
@@ -238,9 +235,8 @@ public final class PrinterInfo implements Parcelable {
      *
      * @return the {@link PendingIntent} that launches the activity for completing printer setup or
      *     null if it is not configured
-     * @hide
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_SETUP_ACTIVITY)
+    @Hide
     public @Nullable PendingIntent getSetupIntent() {
         // Even though this has the obvious and trivial implementation, this function is
         // intentionally marked @hide because only the framework should consume this Intent.  Other
@@ -309,11 +305,7 @@ public final class PrinterInfo implements Parcelable {
         mHasCustomPrinterIcon = parcel.readByte() != 0;
         mCustomPrinterIconGen = parcel.readInt();
         mInfoIntent = parcel.readParcelable(null, android.app.PendingIntent.class);
-        if (Flags.enableSetupActivity()) {
-            mSetupIntent = parcel.readTypedObject(android.app.PendingIntent.CREATOR);
-        } else {
-            mSetupIntent = null;
-        }
+        mSetupIntent = parcel.readTypedObject(android.app.PendingIntent.CREATOR);
     }
 
     @Override
@@ -332,9 +324,7 @@ public final class PrinterInfo implements Parcelable {
         parcel.writeByte((byte) (mHasCustomPrinterIcon ? 1 : 0));
         parcel.writeInt(mCustomPrinterIconGen);
         parcel.writeParcelable(mInfoIntent, flags);
-        if (Flags.enableSetupActivity()) {
-            parcel.writeTypedObject(mSetupIntent, flags);
-        }
+        parcel.writeTypedObject(mSetupIntent, flags);
     }
 
     @Override
@@ -350,9 +340,7 @@ public final class PrinterInfo implements Parcelable {
         result = prime * result + (mHasCustomPrinterIcon ? 1 : 0);
         result = prime * result + mCustomPrinterIconGen;
         result = prime * result + ((mInfoIntent != null) ? mInfoIntent.hashCode() : 0);
-        if (Flags.enableSetupActivity()) {
-            result = prime * result + ((mSetupIntent != null) ? mSetupIntent.hashCode() : 0);
-        }
+        result = prime * result + ((mSetupIntent != null) ? mSetupIntent.hashCode() : 0);
         return result;
     }
 
@@ -362,8 +350,8 @@ public final class PrinterInfo implements Parcelable {
      *
      * @param other the other {@link PrinterInfo}
      * @return true iff the infos are equivalent
-     * @hide
      */
+    @Hide
     public boolean equalsIgnoringStatus(PrinterInfo other) {
         if (!mId.equals(other.mId)) {
             return false;
@@ -389,10 +377,8 @@ public final class PrinterInfo implements Parcelable {
         if (!Objects.equals(mInfoIntent, other.mInfoIntent)) {
             return false;
         }
-        if (Flags.enableSetupActivity()) {
-            if (!Objects.equals(mSetupIntent, other.mSetupIntent)) {
-                return false;
-            }
+        if (!Objects.equals(mSetupIntent, other.mSetupIntent)) {
+            return false;
         }
         return true;
     }
@@ -431,9 +417,7 @@ public final class PrinterInfo implements Parcelable {
         builder.append(", hasCustomPrinterIcon=").append(mHasCustomPrinterIcon);
         builder.append(", customPrinterIconGen=").append(mCustomPrinterIconGen);
         builder.append(", infoIntent=").append(mInfoIntent);
-        if (Flags.enableSetupActivity()) {
-            builder.append(", setupIntent=").append(mSetupIntent);
-        }
+        builder.append(", setupIntent=").append(mSetupIntent);
         builder.append("\"}");
         return builder.toString();
     }
@@ -576,7 +560,6 @@ public final class PrinterInfo implements Parcelable {
          * @param setupIntent the {@link PendingIntent intent}.
          * @return this builder.
          */
-        @FlaggedApi(Flags.FLAG_ENABLE_SETUP_ACTIVITY)
         public @NonNull Builder setSetupIntent(@NonNull PendingIntent setupIntent) {
             mSetupIntent = Objects.requireNonNull(setupIntent);
             return this;
@@ -618,8 +601,8 @@ public final class PrinterInfo implements Parcelable {
          * icon if needed.
          *
          * @return This builder.
-         * @hide
          */
+        @Hide
         public @NonNull Builder incCustomPrinterIconGen() {
             mCustomPrinterIconGen++;
             return this;

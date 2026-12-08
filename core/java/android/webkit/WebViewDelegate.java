@@ -25,6 +25,7 @@ import android.app.ActivityThread;
 import android.app.Application;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.RecordingCanvas;
@@ -39,13 +40,10 @@ import java.lang.reflect.InvocationTargetException;
 /**
  * Delegate used by the WebView provider implementation to access
  * the required framework functionality needed to implement a {@link WebView}.
- *
- * @hide
  */
 @SystemApi
 public final class WebViewDelegate {
 
-    /** @hide */
     @TestApi
     @UnsupportedAppUsage
     @FlaggedApi(Flags.FLAG_SELECTION_ACTION_MENU_CLIENT)
@@ -216,6 +214,18 @@ public final class WebViewDelegate {
      */
     public boolean isMultiProcessEnabled() {
         return true;
+    }
+
+    /**
+     * Returns {@code true} if the Native WebView Zygote is enabled for the
+     * current platform.
+     * When enabled, a native reimplementation of the WebView Zygote is
+     * spawned, which forks native (Java-less) WebView renderers.
+     */
+    @FlaggedApi(Flags.FLAG_NATIVE_WEBVIEW_ZYGOTE_API)
+    public boolean isNativeWebViewZygoteEnabled() {
+        PackageInfo pkg = WebView.getCurrentWebViewPackage();
+        return WebViewZygote.isNativeWebViewZygoteEnabledForPackage(pkg);
     }
 
     /**

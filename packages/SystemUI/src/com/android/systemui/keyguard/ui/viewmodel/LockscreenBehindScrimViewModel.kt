@@ -16,11 +16,17 @@
 
 package com.android.systemui.keyguard.ui.viewmodel
 
+import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import com.android.internal.graphics.ColorUtils
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.domain.interactor.AodDimInteractor
+import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -28,9 +34,11 @@ import dagger.assisted.AssistedInject
 class LockscreenBehindScrimViewModel
 @AssistedInject
 constructor(
+    @Application private val context: Context,
     private val aodDimInteractor: AodDimInteractor,
     private val sceneInteractor: SceneInteractor,
-) {
+    private val powerInteractor: PowerInteractor,
+) : HydratedActivatable() {
     /**
      * Whether the behind scrim should even be visible, this applies more strongly than the [alpha];
      * if this is `false`, the scrim shouldn't even be composed.
@@ -40,12 +48,15 @@ constructor(
         // scene. This is a small hack in the service of b/454374625 where there was a flicker
         // that would happen when transitioning from the Bouncer overlay (shown on top of the
         // Lockscreen scene) to the Occluded scene. The flicker was caused by the behind scrim
-        // having a non-zero alpha for a frame or two when this would happen; that caused a dim
-        // and undim "flicker". Note that this isn't limited to the bouncer only as the same
-        // would happen also when opening occluding apps directly (for example: lock screen
-        // shortcut or double-press power button to show up the camera app on top of the lock
-        // screen).
-        !sceneInteractor.transitionState.isTransitioning(to = Scenes.Occluded)
+        !sceneInteractor.transitionState.isTransitioning(to = Scenes.Occluded) &&
+            !sceneInteractor.transitionState.isIdle(Overlays.Bouncer) &&
+            // Hide during unlocked screen off, the LightRevealScrim is visible during this time.
+            // Check wakefulness so we don't hide it during lockdown.
+            !(powerInteractor.detailedWakefulnessState.isAsleep() &&
+                sceneInteractor.transitionState.isTransitioning(
+                    from = Scenes.Gone,
+                    to = Scenes.Lockscreen,
+                ))
     }
 
     /**
@@ -53,21 +64,19 @@ constructor(
      * composed, regardless of the value of the `alpha` property.
      */
     val alpha: Float
-        get() =
-            // Always apply LOCKSCREEN_WALLPAPER_DIM_AMOUNT.
-            // If applicable, apply an additional dim for AOD wallpapers
-            ColorUtils.compositeAlpha(
+        get() {
+            // Always apply lockscreen_behind_scrim_alpha. If applicable, apply an additional dim
+            // for AOD wallpapers.
+            val dimAmount = context.resources.getFloat(R.dimen.lockscreen_behind_scrim_alpha)
+            return ColorUtils.compositeAlpha(
                     (255 * aodDimInteractor.wallpaperDimAmount).toInt(),
-                    (255 * LOCKSCREEN_WALLPAPER_DIM_AMOUNT).toInt(),
+                    (255 * dimAmount).toInt(),
                 )
                 .toFloat() / 255f
+        }
 
     @AssistedFactory
     interface Factory {
         fun create(): LockscreenBehindScrimViewModel
-    }
-
-    companion object {
-        private const val LOCKSCREEN_WALLPAPER_DIM_AMOUNT = .2f
     }
 }

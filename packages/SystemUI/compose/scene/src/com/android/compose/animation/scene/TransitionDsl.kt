@@ -20,10 +20,13 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.transformation.Transformation
+import com.android.compose.animation.scene.util.ImmutableArraySet
+import com.android.compose.animation.scene.util.ImmutableArraySet.Companion.emptyImmutableArraySet
 import com.android.internal.jank.Cuj.CujType
 
 /** Define the [transitions][SceneTransitions] to be used with a [SceneTransitionLayout]. */
@@ -191,17 +194,8 @@ interface TransitionBuilder : BaseTransitionBuilder {
      *
      * @param enabled whether the matched element(s) should actually be shared in this transition.
      *   Defaults to true.
-     * @param elevateInContent the content in which we should elevate the element when it is shared,
-     *   drawing above all other composables of that content. If `null` (the default), we will
-     *   simply draw this element in its original location. If not `null`, it has to be either the
-     *   [fromContent][TransitionState.Transition.fromContent] or
-     *   [toContent][TransitionState.Transition.toContent] of the transition.
      */
-    fun sharedElement(
-        matcher: ElementMatcher,
-        enabled: Boolean = true,
-        elevateInContent: ContentKey? = null,
-    )
+    fun sharedElement(matcher: ElementMatcher, enabled: Boolean = true)
 
     /**
      * Adds the transformations in [builder] but in reversed order. This allows you to partially
@@ -291,8 +285,12 @@ interface ElementContentPicker {
  * @see MovableElementContentPicker
  */
 interface StaticElementContentPicker : ElementContentPicker {
-    /** The exhaustive lists of contents that contain this element. */
-    val contents: Set<ContentKey>
+    /** The exhaustive lists of contents that contain this element locally. */
+    val contents: ImmutableArraySet<ContentKey>
+
+    /** The exhaustive list of contents that contain this element within a nested STL. */
+    val nestedInContents: ImmutableArraySet<ContentKey>
+        get() = emptyImmutableArraySet()
 }
 
 /**
@@ -334,9 +332,14 @@ object LowestZIndexContentPicker : ElementContentPicker {
      * Return a [StaticElementContentPicker] that behaves like [LowestZIndexContentPicker] and can
      * be used by [MovableElement].
      */
-    operator fun invoke(contents: Set<ContentKey>): StaticElementContentPicker {
+    operator fun invoke(
+        contents: ImmutableArraySet<ContentKey>,
+        nestedInContents: ImmutableArraySet<ContentKey> = emptyImmutableArraySet(),
+    ): StaticElementContentPicker {
         return object : StaticElementContentPicker {
-            override val contents: Set<ContentKey> = contents
+            override val contents = contents
+
+            override val nestedInContents = nestedInContents
 
             override fun contentDuringTransition(
                 element: ElementKey,
@@ -377,10 +380,15 @@ object LowestZIndexContentPicker : ElementContentPicker {
  * - does not contain contents in which the element won't be composed.
  * - contains all contents in which the element will be composed.
  *
+ * If the MovableElement is part of a nestedSTL you also need to pass all parent contents
+ * (transitively) to [nestedInContents] similar to [contents].
+ *
  * @see DefaultElementContentPicker
  */
-class MovableElementContentPicker(override val contents: Set<ContentKey>) :
-    StaticElementContentPicker {
+class MovableElementContentPicker(
+    override val contents: ImmutableArraySet<ContentKey>,
+    override val nestedInContents: ImmutableArraySet<ContentKey> = emptyImmutableArraySet(),
+) : StaticElementContentPicker {
     override fun contentDuringTransition(
         element: ElementKey,
         transition: TransitionState.Transition,
@@ -416,10 +424,18 @@ val DefaultElementContentPicker = HighestZIndexContentPicker
  * therefore make sure that [contents]:
  * - does not contain contents in which the element won't be composed.
  * - contains all contents in which the element will be composed.
+ *
+ * If the MovableElement is part of a nestedSTL you also need to pass all parent contents
+ * (transitively) to [nestedInContents] similar to [contents].
  */
-fun DefaultElementContentPicker(contents: Set<ContentKey>): StaticElementContentPicker {
+fun DefaultElementContentPicker(
+    contents: ImmutableArraySet<ContentKey>,
+    nestedInContents: ImmutableArraySet<ContentKey> = emptyImmutableArraySet(),
+): StaticElementContentPicker {
     return object : StaticElementContentPicker {
-        override val contents: Set<ContentKey> = contents
+        override val contents = contents
+
+        override val nestedInContents = nestedInContents
 
         override fun contentDuringTransition(
             element: ElementKey,
@@ -454,8 +470,18 @@ interface PropertyTransformationBuilder {
     /**
      * Fade the element(s) matching [matcher]. This will automatically fade in or fade out if the
      * element is entering or leaving the scene, respectively.
+     *
+     * @param compositingStrategy The [CompositingStrategy] to apply to the element(s) during the
+     *   fade. This is typically used to change the strategy to [CompositingStrategy.Offscreen] to
+     *   avoid overlapping elements when animating alpha.
+     *
+     * WARNING: Using [CompositingStrategy.Offscreen] can have a significant performance impact,
+     * especially on large elements.
      */
-    fun fade(matcher: ElementMatcher)
+    fun fade(
+        matcher: ElementMatcher,
+        compositingStrategy: CompositingStrategy = CompositingStrategy.ModulateAlpha,
+    )
 
     /** Translate the element(s) matching [matcher] by ([x], [y]) dp. */
     fun translate(matcher: ElementMatcher, x: Dp = 0.dp, y: Dp = 0.dp)

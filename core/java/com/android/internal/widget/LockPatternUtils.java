@@ -84,15 +84,14 @@ public class LockPatternUtils {
     private static final String TAG = "LockPatternUtils";
     private static final boolean FRP_CREDENTIAL_ENABLED = true;
     private static final Duration MAX_INT_DURATION = Duration.ofMillis(Integer.MAX_VALUE);
+    private static final Duration MAX_LONG_DURATION = Duration.ofMillis(Long.MAX_VALUE);
 
-    /**
-     * The interval of the countdown for showing progress of the lockout.
-     */
+    /** The interval of the countdown for showing progress of the lockout. */
     public static final long FAILED_ATTEMPT_COUNTDOWN_INTERVAL_MS = 1000L;
 
     /**
-     * This dictates when we start telling the user that continued failed attempts will wipe
-     * their device.
+     * This dictates when we start telling the user that continued failed attempts will wipe their
+     * device.
      */
     public static final int FAILED_ATTEMPTS_BEFORE_WIPE_GRACE = 5;
 
@@ -164,6 +163,18 @@ public class LockPatternUtils {
     }
 
     /**
+     * Flag provided to {@link #setLockCredential(LockscreenCredential, LockscreenCredential, int,
+     * int)}. If set, the method verifies the provided credential against the previous credential.
+     */
+    public static final int SET_FLAG_VERIFY_PREVIOUS = 1 << 0;
+
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef(
+            flag = true,
+            value = {SET_FLAG_VERIFY_PREVIOUS})
+    public @interface SetFlag {}
+
+    /**
      * Flag provided to {@link #verifyCredential(LockscreenCredential, int, int)} . If set, the
      * method will return a handle to the Gatekeeper Password in the
      * {@link VerifyCredentialResponse}.
@@ -177,10 +188,17 @@ public class LockPatternUtils {
      */
     public static final int VERIFY_FLAG_WRITE_REPAIR_MODE_PW = 1 << 1;
 
+    /**
+     * Flag provided to {@link #verifyCredential(LockscreenCredential, int, int)} . If set, the
+     * method verifies the provided credential against the previous credential.
+     */
+    public static final int VERIFY_FLAG_VERIFY_PREVIOUS = 1 << 2;
+
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, value = {
             VERIFY_FLAG_REQUEST_GK_PW_HANDLE,
-            VERIFY_FLAG_WRITE_REPAIR_MODE_PW
+            VERIFY_FLAG_WRITE_REPAIR_MODE_PW,
+            VERIFY_FLAG_VERIFY_PREVIOUS
     })
     public @interface VerifyFlag {}
 
@@ -296,21 +314,30 @@ public class LockPatternUtils {
 
     @UnsupportedAppUsage
     public LockPatternUtils(Context context) {
-        this(context, null, LockPatternUtils::systemTimeSinceBoot);
+        this(context, /* looper= */ null);
+    }
+
+    public LockPatternUtils(Context context, @Nullable Looper looper) {
+        this(context, /* lockSettings= */ null, LockPatternUtils::systemTimeSinceBoot, looper);
     }
 
     private static Duration systemTimeSinceBoot() {
         return Duration.ofMillis(SystemClock.elapsedRealtime());
     }
 
+    /**
+     * Primary constructor for internal and test usage.
+     */
     @VisibleForTesting
     public LockPatternUtils(
-            Context context, ILockSettings lockSettings, Supplier<Duration> timeSinceBootSupplier) {
+            Context context,
+            ILockSettings lockSettings,
+            Supplier<Duration> timeSinceBootSupplier,
+            @Nullable Looper looper) {
         mContext = context;
         mContentResolver = context.getContentResolver();
-
-        Looper looper = Looper.myLooper();
-        mHandler = looper != null ? new Handler(looper) : null;
+        final Looper resolvedLooper = (looper != null) ? looper : Looper.myLooper();
+        mHandler = (resolvedLooper != null) ? new Handler(resolvedLooper) : null;
         mLockSettingsService = lockSettings;
         mTimeSinceBootSupplier = timeSinceBootSupplier;
     }
@@ -422,6 +449,16 @@ public class LockPatternUtils {
         return (int) duration.toMillis();
     }
 
+    /**
+     * Clamps the given duration to a long. If the duration is negative or greater than {@link
+     * Long#MAX_VALUE}, returns {@link Long#MAX_VALUE}.
+     */
+    private static long clampToLong(Duration duration) {
+        if (duration.compareTo(MAX_LONG_DURATION) > 0 || duration.isNegative()) {
+            return Long.MAX_VALUE;
+        }
+        return duration.toMillis();
+    }
 
     public int getCurrentFailedPasswordAttempts(int userId) {
         if (isSpecialUserId(mContext, userId, /* checkDeviceSupported= */ true)) {
@@ -774,33 +811,66 @@ public class LockPatternUtils {
     }
 
     /**
-     * Save a new lockscreen credential.
+     * Sets a new lockscreen credential.
      *
-     * <p> This method will fail (returning {@code false}) if the previously saved credential
-     * provided is incorrect, or if the lockscreen verification is still being throttled.
-     *
-     * @param newCredential The new credential to save
-     * @param savedCredential The current credential
-     * @param userHandle the user whose lockscreen credential is to be changed
-     *
-     * @return whether this method saved the new password successfully or not. This flow will fail
-     * and return false if the given credential is wrong.
-     * @throws RuntimeException if password change encountered an unrecoverable error.
-     * @throws UnsupportedOperationException secure lockscreen is not supported on this device.
+     * @param newCredential The new credential to save.
+     * @param oldCredential The credential to authorize against the current credential.
+     * @param userHandle The user whose lockscreen credential is to be changed.
+     * @return whether this method saved newCredential successfully or not. This flow will fail and
+     *     return false if oldCredential is wrong.
+     * @throws RuntimeException if the credential change encountered an unrecoverable error.
+     * @throws UnsupportedOperationException if secure lockscreen is not supported on this device.
      */
-    public boolean setLockCredential(@NonNull LockscreenCredential newCredential,
-            @NonNull LockscreenCredential savedCredential, int userHandle) {
+    public boolean setLockCredential(
+            @NonNull LockscreenCredential newCredential,
+            @NonNull LockscreenCredential oldCredential,
+            int userHandle) {
         if (!hasSecureLockScreen() && newCredential.getType() != CREDENTIAL_TYPE_NONE) {
             throw new UnsupportedOperationException(
                     "This operation requires the lock screen feature.");
         }
 
         try {
-            if (!getLockSettings().setLockCredential(newCredential, savedCredential, userHandle)) {
+            if (!getLockSettings().setLockCredential(newCredential, oldCredential, userHandle)) {
                 return false;
             }
         } catch (RemoteException e) {
-            throw new RuntimeException("Unable to save lock password", e);
+            throw new RuntimeException("Unable to save lock credential", e);
+        }
+        return true;
+    }
+
+    /**
+     * Sets a new lockscreen credential.
+     *
+     * @param newCredential The new credential to save.
+     * @param oldCredential The credential to use to authorize the operation. By default it is the
+     *     current credential. With SET_FLAG_VERIFY_PREVIOUS it is the previous credential instead.
+     * @param userHandle The user whose lockscreen credential is to be changed.
+     * @param flags The {@link SetFlag}s to change the behavior. Only SET_FLAG_VERIFY_PREVIOUS is
+     *     supported.
+     * @return whether this method set newCredential successfully or not. This flow will fail and
+     *     return false if oldCredential is wrong.
+     * @throws RuntimeException if the credential change encountered an unrecoverable error.
+     * @throws UnsupportedOperationException secure lockscreen is not supported on this device.
+     */
+    public boolean setLockCredential(
+            @NonNull LockscreenCredential newCredential,
+            @NonNull LockscreenCredential oldCredential,
+            int userHandle,
+            @SetFlag int flags) {
+        if (!hasSecureLockScreen() && newCredential.getType() != CREDENTIAL_TYPE_NONE) {
+            throw new UnsupportedOperationException(
+                    "This operation requires the lock screen feature.");
+        }
+
+        try {
+            if (!getLockSettings()
+                    .setLockCredentialWithFlags(newCredential, oldCredential, userHandle, flags)) {
+                return false;
+            }
+        } catch (RemoteException e) {
+            throw new RuntimeException("Unable to save lock credential", e);
         }
         return true;
     }
@@ -1185,14 +1255,17 @@ public class LockPatternUtils {
     }
 
     /**
-     * @return The time since boot when the user is allowed to attempt primary auth, or {@link
-     *     Duration#ZERO} if the user is currently allowed.
+     * @return The time since boot clamped to {@link Long#MAX_VALUE} when the user is allowed to
+     *     attempt primary auth, or {@link Duration#ZERO} if the user is currently allowed.
      */
     public Duration getLockoutEndTime(int userId) {
         Duration lockoutEndTime = mLockoutEndTimeCache.query(userId);
         if (!lockoutEndTime.isZero()
                 && lockoutEndTime.compareTo(mTimeSinceBootSupplier.get()) <= 0) {
-            return mLockoutEndTimeCache.recompute(userId);
+            lockoutEndTime = mLockoutEndTimeCache.recompute(userId);
+        }
+        if (android.security.Flags.clampLockoutEndTime()) {
+            lockoutEndTime = Duration.ofMillis(clampToLong(lockoutEndTime));
         }
         return lockoutEndTime;
     }

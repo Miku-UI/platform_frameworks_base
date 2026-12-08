@@ -17,13 +17,13 @@
 package com.android.server.am.psc;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ActivityManager.ProcessState;
 import android.content.Context;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Slog;
 
-import com.android.server.am.Flags;
-import com.android.server.wm.ActivityServiceConnectionsHolder;
+import com.android.server.am.psc.ProcessGraph.ServiceBindingEdge;
 
 /**
  * An abstract base class encapsulating common internal properties and state for a single binding
@@ -34,19 +34,22 @@ public abstract class ConnectionRecordInternal implements OomAdjusterImpl.Connec
     private static final String TAG = "ConnectionRecordInternal";
 
     /** The service binding operation. */
-    private long mFlags;
+    private @Context.BindServiceFlagsLongBits long mFlags;
     /** Whether there are currently ongoing transactions over this service connection. */
     private boolean mOngoingCalls;
     /** The associated bound service session if created. */
     private BoundServiceSession mBoundServiceSession;
     /**
      * The service binding edge from the service client to the host.
-     * This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true.
+     * This is {@code null} unless {@link ProcessGraph#isEnabled()} is true.
      */
-    private final ServiceBindingEdge mServiceBindingEdge;
+    private final @Nullable ServiceBindingEdge mServiceBindingEdge;
 
-    /** Returns the {@link ActivityServiceConnectionsHolder} associated with this connection. */
-    public abstract ActivityServiceConnectionsHolder getActivity();
+    /** Returns true if the associated activity is currently visible. */
+    public abstract boolean isClientActivityVisible();
+
+    /** Returns the activity source Object for tracing and tracking. */
+    public abstract Object getActivityAdjSource();
 
     /** Returns the service associated with this connection. */
     public abstract ServiceRecordInternal getService();
@@ -60,23 +63,20 @@ public abstract class ConnectionRecordInternal implements OomAdjusterImpl.Connec
      */
     public abstract ProcessRecordInternal getAttributedClient();
 
-    /** Tracks the current process state and sequence number for association management. */
-    public abstract void trackProcState(@ProcessState int procState, int seq);
-
     /** Returns a concise string representation of this record for logging and debugging. */
     public abstract String toShortString();
 
-    public ConnectionRecordInternal(long flags) {
+    public ConnectionRecordInternal(@Context.BindServiceFlagsLongBits long flags) {
         this.mFlags = flags;
 
-        if (Flags.enableCapabilityControllerComputation()) {
+        if (ProcessGraph.isEnabled()) {
             mServiceBindingEdge = new ServiceBindingEdge(this);
         } else {
             mServiceBindingEdge = null;
         }
     }
 
-    public long getFlags() {
+    public @Context.BindServiceFlagsLongBits long getFlags() {
         return mFlags;
     }
 
@@ -159,8 +159,8 @@ public abstract class ConnectionRecordInternal implements OomAdjusterImpl.Connec
         mBoundServiceSession = boundServiceSession;
     }
 
-    /** This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true. */
-    final ServiceBindingEdge getServiceBindingEdge() {
+    /** This is {@code null} unless {@link ProcessGraph#isEnabled()} is true. */
+    final @Nullable ServiceBindingEdge getServiceBindingEdge() {
         return mServiceBindingEdge;
     }
 
@@ -169,12 +169,6 @@ public abstract class ConnectionRecordInternal implements OomAdjusterImpl.Connec
             ProcessRecordInternal client, long now, ProcessRecordInternal topApp, boolean doingAll,
             int oomAdjReason, int cachedAdj) {
         oomAdjuster.computeServiceHostOomAdjLSP(this, host, client, now, false);
-    }
-
-    @Override
-    public boolean canAffectCapabilities() {
-        return hasFlag(Context.BIND_INCLUDE_CAPABILITIES
-                | Context.BIND_BYPASS_USER_NETWORK_RESTRICTIONS);
     }
 
     @Override

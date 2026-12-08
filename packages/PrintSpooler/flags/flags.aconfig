@@ -2,41 +2,62 @@ package: "com.android.printspooler.flags"
 container: "system"
 
 flag {
-  name: "printing_telemetry"
+  name: "enable_additional_printing_telemetry"
   namespace: "printing"
-  description: "Metrics tracking final print job status, printer discovery, printer capabilities, and major UI actions."
-  bug: "390478410"
+  description: "Add additional framework telemetry for printing."
+  bug: "497924572"
 }
 
 flag {
-    name: "skip_service_warning"
+    name: "setup_ui_fixes"
     namespace: "printing"
-    description: "Skip displaying the first-use print service warning."
-    bug: "455021653"
-}
-
-flag {
-    name: "grayscale_preview"
-    namespace: "printing"
-    description: "Display preview images in grayscale when B&W is selected."
-    bug: "455021653"
-}
-
-flag {
-    name: "updated_button_layout"
-    namespace: "printing"
-    description: "Replace print icon button with explicit print and cancel buttons."
-    bug: "455021653"
-    is_fixed_read_only: true
-}
-
-flag {
-    name: "opaque_print_activity"
-    namespace: "printing"
-    description: "Make the print activity opaque instead of translucent."
-    bug: "460859617"
+    description: "Bug fixes for setup intent behavior in print preview."
+    bug: "496593568"
     metadata {
       purpose: PURPOSE_BUGFIX
     }
-    is_fixed_read_only: true
+}
+
+flag {
+    name: "raise_notification_importance"
+    namespace: "printing"
+    description: "Raise the importance of print job notifications."
+    bug: "512242133"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "expand_options_by_default"
+    namespace: "printing"
+    description: "Expand print options by default."
+    bug: "509619974"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_live_update_notifications"
+    namespace: "printing"
+    description: "Enable Live update notifications for print jobs."
+    bug: "515223292"
+}
+
+flag {
+    name: "fix_printing_to_pdf"
+    namespace: "printing"
+    description: "Fix printing landscape PDF in portrait orientation."
+    bug: "513375949"
+    metadata {
+      purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "new_print_preview"
+    namespace: "printing"
+    description: "Use the new print preview activity."
+    bug: "532272264"
 }

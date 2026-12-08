@@ -26,6 +26,14 @@ android_test {
         "FrameworksServicesTests-jni-defaults",
     ],
 
+    // Conditionally compile conversation tests
+    exclude_srcs: select(release_flag("RELEASE_CONTENTCAPTURE_FEATURE_MIGRATION"), {
+        true: [],
+        default: [
+            "src/com/android/server/contentcapture/processing/modules/conversation/**/*.java",
+            "src/com/android/server/contentcapture/processing/modules/conversation/**/*.kt",
+        ],
+    }),
     // Include all test java files.
     srcs: [
         "src/**/*.java",
@@ -42,9 +50,9 @@ android_test {
         "CtsVirtualDeviceCommonLib",
         "ShortcutManagerTestUtils",
         "TestParameterInjector",
-        "a11ychecker",
         "aatf",
         "accessibility_protos_lite",
+        "android.appwidget.flags-aconfig-java",
         "android.credentials.flags-aconfig-java",
         "androidx.test.core",
         "androidx.test.ext.junit",
@@ -61,6 +69,7 @@ android_test {
         "flag-junit",
         "framework-protos",
         "frameworks-base-testutils",
+        "frameworks-base-tracing-test-protos",
         "guava",
         "guava-android-testlib",
         "hamcrest-library",
@@ -69,10 +78,11 @@ android_test {
         "mockito-kotlin2",
         "mockito-target-extended-minus-junit4",
         "mockito-target-minus-junit4",
+        "modules-utils-extended-mockito-rule",
         "net-tests-utils",
         "net_flags_lib",
         "platform-compat-test-rules",
-        "platform-parametric-runner-lib",
+        "platform-parametric-runner-lib-no-robo",
         "platform-test-annotations",
         "platformprotosnano",
         "ravenwood-junit",
@@ -90,12 +100,15 @@ android_test {
         "services.credentials",
         "services.devicepolicy",
         "services.files",
-        "services.flags",
         "services.net",
         "services.people",
+        "services.smartspace",
         "services.usage",
         "servicestests-assert-utils",
         "servicestests-utils",
+        "StatsdTestUtils",
+        "statsdprotolite",
+        "statslog-framework",
         "telephony_flags_core_java_lib",
         "testables",
         // TODO: remove once Android migrates to JUnit 4.12,
@@ -105,7 +118,7 @@ android_test {
         "services.signal-collectors",
         "services.signal-collector-manager-internal",
         "service-anomaly-detector.impl",
-        "TestParameterInjector",
+        "android.hardware.motioncontext-V1-java",
     ],
 
     libs: [
@@ -116,6 +129,7 @@ android_test {
         "android.test.base.stubs.system",
         "android.test.mock.stubs.system",
         "android.test.runner.stubs.system",
+        "framework-statsd.stubs.module_lib",
     ],
 
     platform_apis: true,
@@ -136,11 +150,14 @@ android_test {
         "libbpf_minimal",
         "libc++",
         "libcutils",
+        "libdexmakerjvmtiagent",
+        "libmultiplejvmtiagentsinterferenceagent",
         "liblog",
         "liblzma",
         "libnativehelper",
         "libpsi",
         "libui",
+        "libukey2_jni_shared",
         "libunwindstack",
         "libutils",
         "netd_aidl_interface-V5-cpp",
@@ -175,6 +192,10 @@ android_test {
 
 java_defaults {
     name: "FrameworksServicesTestsRavenwood-defaults",
+    import: {
+        name: "FrameworksServicesTests",
+        include_classes: false,
+    },
     libs: [
         "android.test.mock.stubs.system",
     ],
@@ -184,35 +205,21 @@ java_defaults {
         "flag-junit",
         "servicestests-assert-utils",
         "truth",
+        "services.core",
     ],
-    auto_gen_config: true,
 }
 
-// Unit tests for UriGrantManager, running on ravenwood.
-// Note UriGrantManager does not support Ravenwood (yet). We're just running the original
-// unit tests as is on Ravenwood. So here, we use the original "services.core", because
-// "services.core.ravenwood" doesn't have the target code.
-// (Compare to FrameworksServicesTestsRavenwood_Compat, which does support Ravenwood.)
 android_ravenwood_test {
     name: "FrameworksServicesTestsRavenwood_Uri",
     defaults: ["FrameworksServicesTestsRavenwood-defaults"],
-    static_libs: [
-        "services.core",
-    ],
     srcs: [
         "src/com/android/server/uri/**/*.java",
     ],
 }
 
-// Unit tests for compat-framework.
-// Compat-framework does support Ravenwood, and it uses the ravenwood anottations,
-// so we link "services.core.ravenwood".
 android_ravenwood_test {
     name: "FrameworksServicesTestsRavenwood_Compat",
     defaults: ["FrameworksServicesTestsRavenwood-defaults"],
-    static_libs: [
-        "services.core.ravenwood",
-    ],
     srcs: [
         "src/com/android/server/compat/**/*.java",
     ],
@@ -223,10 +230,18 @@ android_ravenwood_test {
     defaults: ["FrameworksServicesTestsRavenwood-defaults"],
     team: "trendy_team_framework_bpm",
     static_libs: [
-        "services.core.ravenwood",
+        "platform-parametric-runner-lib-no-robo",
     ],
     srcs: [
         "src/com/android/server/am/psc/**/*.java",
+    ],
+}
+
+android_ravenwood_test {
+    name: "FrameworksServicesTestsRavenwood_Am",
+    defaults: ["FrameworksServicesTestsRavenwood-defaults"],
+    srcs: [
+        "src/com/android/server/am/ManifestMemoryBudgetsTest.java",
     ],
 }
 
@@ -236,22 +251,86 @@ android_ravenwood_test {
     static_libs: [
         "androidx.test.ext.junit",
         "frameworks-base-testutils",
-        "services.core.ravenwood",
-    ],
-    libs: [
-        "mockito-ravenwood-prebuilt",
     ],
     srcs: [
         "src/com/android/server/power/PowerManagerBatchProxyTest.java",
     ],
 }
 
+android_ravenwood_test {
+    name: "FrameworksServicesTestsRavenwood_SystemConfig",
+    defaults: ["FrameworksServicesTestsRavenwood-defaults"],
+    static_libs: [
+        "android.content.pm.flags-aconfig-java",
+        "android.permission.flags-aconfig-java",
+        "android.security.flags-aconfig-java",
+        "testng",
+    ],
+    srcs: [
+        "src/com/android/server/systemconfig/**/*.java",
+        "src/com/android/server/systemconfig/**/*.kt",
+    ],
+}
+
+package_parsing_test_apks = [
+    ":framework-res{.export-package.apk}",
+    ":BackupRestoreConfirmation",
+    ":CarrierDefaultApp",
+    ":CompanionDeviceManager",
+    ":CredentialManager",
+    ":CustomizationBackup",
+    ":DataLeakPreventionApp",
+    ":DynamicSystemInstallationService",
+    ":EasterEgg",
+    ":EncryptedLocalTransport",
+    ":ExtShared",
+    ":ExternalStorageProvider",
+    ":FakeOemFeatures",
+    ":FusedLocation",
+    ":InputDevices",
+    ":LocalTransport",
+    ":PackageInstaller",
+    ":PrintRecommendationService",
+    ":PrintSpooler",
+    ":SettingsProvider",
+    ":SharedStorageBackup",
+    ":Shell",
+    ":SimAppDialog",
+    ":SoundPicker",
+    ":StatementService",
+    ":SystemUI",
+    ":AccessibilityMenu",
+    ":VirtualDeviceManager",
+    ":VpnDialogs",
+    ":WAPPushManager",
+    ":WallpaperBackup",
+    ":WallpaperCropper",
+    ":CameraExtensionsProxy",
+    ":PacProcessor",
+    ":ProxyHandler",
+]
+
+android_ravenwood_test {
+    name: "FrameworksServicesTestsRavenwood_PackageParsing",
+    defaults: ["FrameworksServicesTestsRavenwood-defaults"],
+    static_libs: [
+        "platform-test-annotations",
+    ],
+    srcs: [
+        "src/com/android/server/pm/parsing/AndroidPackageParsingValidationTest.kt",
+        "src/com/android/server/pm/parsing/TestPackageParser2.kt",
+    ],
+    java_resources: package_parsing_test_apks,
+}
+
 java_library {
     name: "servicestests-core-utils",
+    platform_apis: true,
     srcs: [
         "src/com/android/server/am/DeviceConfigSession.java",
         "src/com/android/server/pm/PackageSettingBuilder.java",
         "src/com/android/server/pm/parsing/TestPackageParser2.kt",
+        "src/com/android/server/utils/ShellCommandInvocation.java",
     ],
     static_libs: [
         "compatibility-device-util-axt",
@@ -315,7 +394,7 @@ java_library {
     ],
     static_libs: [
         "hamcrest-library",
-        "services.core.ravenwood",
+        "services.core",
     ],
     libs: [
         "android.test.runner.stubs.system",
@@ -450,6 +529,37 @@ test_module_config {
     ],
 
     include_filters: ["com.android.server.contentcapture"],
+}
+
+// Used by autofill TEST_MAPPING
+test_module_config {
+    name: "FrameworksServicesTests_autofill",
+    base: "FrameworksServicesTests",
+    team: "trendy_team_autofill",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+
+    include_filters: ["com.android.server.autofill"],
+    // TODO(b/549416454): RemoteAugmentedAutofillServiceTest has a pre-existing
+    // flag/assertion mismatch (verifies publishTriggeringHint() while production
+    // takes the publishAugmentedAutofillHint() path when the augmented-autofill
+    // destination flags are enabled). Exclude it here until the owner updates the
+    // test; keeping it would gate autofill presubmit on an unrelated failure.
+    exclude_filters: ["com.android.server.autofill.RemoteAugmentedAutofillServiceTest"],
+}
+
+test_module_config {
+    name: "FrameworksServicesTests_crossdevicetrust",
+    base: "FrameworksServicesTests",
+    team: "trendy_team_multi_device_identity",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+
+    include_filters: ["com.android.server.trust.crossdevice"],
 }
 
 test_module_config {
@@ -639,6 +749,18 @@ test_module_config {
 }
 
 test_module_config {
+    name: "FrameworksServicesTests_android_server_appwidget",
+    base: "FrameworksServicesTests",
+    team: "trendy_team_launcher",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+
+    include_filters: ["com.android.server.appwidget"],
+}
+
+test_module_config {
     name: "FrameworksServicesTests_android_server_appwindowlayout",
     base: "FrameworksServicesTests",
     test_suites: [
@@ -794,17 +916,6 @@ test_module_config {
     ],
 
     include_filters: ["com.android.server.pdb.PersistentDataBlockServiceTest"],
-}
-
-test_module_config {
-    name: "FrameworksServicesTests_android_server_pm_dex",
-    base: "FrameworksServicesTests",
-    test_suites: [
-        "automotive-tests",
-        "device-tests",
-    ],
-
-    include_filters: ["com.android.server.pm.dex"],
 }
 
 test_module_config {
@@ -1105,6 +1216,23 @@ test_module_config {
 }
 
 test_module_config {
+    name: "FrameworksServicesTests_people_pwm",
+    base: "FrameworksServicesTests",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+    include_filters: [
+        "com.android.server.people.prediction.config",
+        "com.android.server.people.prediction.core",
+        "com.android.server.people.prediction.expression",
+        "com.android.server.people.prediction.fetch",
+        "com.android.server.people.prediction.linkage",
+        "com.android.server.people.prediction.utils",
+    ],
+}
+
+test_module_config {
     name: "FrameworksServicesTests_devicepolicy",
     base: "FrameworksServicesTests",
     test_suites: [
@@ -1146,6 +1274,23 @@ test_module_config {
 }
 
 test_module_config {
+    name: "FrameworksServicesTests_companion",
+    base: "FrameworksServicesTests",
+    team: "trendy_team_framework_cdm",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+    include_filters: ["com.android.server.companion"],
+    exclude_filters: [
+        // b/550081764
+        "com.android.server.companion.association.AssociationStoreTest",
+        // b/550083136
+        "com.android.server.companion.datatransfer.continuity.universalclipboard.messages.UniversalClipboardClipItemRequestMessageTest",
+    ],
+}
+
+test_module_config {
     name: "FrameworksServicesTests_companion_virtual",
     base: "FrameworksServicesTests",
     test_suites: [
@@ -1175,4 +1320,26 @@ test_module_config {
         "device-tests",
     ],
     include_filters: ["com.android.server.companion.datatransfer.crossdevicesync"],
+}
+
+test_module_config {
+    name: "FrameworksServicesTests_motion_context",
+    base: "FrameworksServicesTests",
+    team: "trendy_team_context_hub",
+    test_suites: [
+        "automotive-tests",
+        "device-tests",
+    ],
+    include_filters: ["com.android.server.MotionContextManagerTest"],
+}
+
+android_ravenwood_test {
+    name: "TvInputManagerServiceRavenwoodTest",
+    team: "trendy_team_tv_os",
+    defaults: ["FrameworksServicesTestsRavenwood-defaults"],
+    srcs: [
+        "src/com/android/server/tv/TvInputManagerServiceTest.java",
+    ],
+    static_libs: ["services.core"],
+    auto_gen_config: true,
 }

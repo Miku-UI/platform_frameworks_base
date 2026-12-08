@@ -80,17 +80,27 @@ class ListOfStringProcessor(processingEnv: ProcessingEnvironment) :
                         .setStringMetadata(getStringMetadata(listOfStringDefinition))
                         .setEmptyListAllowed(listOfStringDefinition.emptyListAllowed)
                         .setResolutionMechanism(resolutionMechanism)
+                        .setMaxListLength(listOfStringDefinition.maxListLength)
                 )
                 .build()
 
         return Pair(typeSpecificMetadata, listOfStringDefinition.base)
     }
 
-    private fun getStringMetadata(annotation: ListOfStringPolicyDefinition) =
-        TypeSpecificPolicyMetadata.StringPolicyMetadata.newBuilder()
-            .setEmptyStringAllowed(annotation.emptyStringAllowed)
-            .setUnprintableCharactersAllowed(annotation.unprintableCharactersAllowed)
-            .build()
+    private fun getStringMetadata(
+        annotation: ListOfStringPolicyDefinition
+    ): TypeSpecificPolicyMetadata.StringPolicyMetadata {
+        val builder =
+            TypeSpecificPolicyMetadata.StringPolicyMetadata.newBuilder()
+                .setEmptyStringAllowed(annotation.emptyStringAllowed)
+                .setUnprintableCharactersAllowed(annotation.unprintableCharactersAllowed)
+                .setPureWhitespaceAllowed(annotation.pureWhitespaceAllowed)
+                .setUnstrippedStringAllowed(annotation.unstrippedStringAllowed)
+        if (annotation.maxStringLength != Integer.MAX_VALUE) {
+            builder.setMaxLength(annotation.maxStringLength)
+        }
+        return builder.build()
+    }
 
     private fun getResolutionMechanism(annotation: ListOfStringPolicyDefinition, element: Element) =
         ListResolutionMechanismProcessor(errorPrinter = { message -> printError(element, message) })

@@ -37,6 +37,7 @@ import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PIN;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_UNKNOWN;
 import static com.android.internal.widget.LockPatternUtils.CURRENT_LSKF_BASED_PROTECTOR_ID_KEY;
 import static com.android.internal.widget.LockPatternUtils.PIN_LENGTH_UNAVAILABLE;
+import static com.android.internal.widget.LockPatternUtils.SET_FLAG_VERIFY_PREVIOUS;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_LOCKOUT;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_FOR_UNATTENDED_UPDATE;
@@ -44,6 +45,7 @@ import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STR
 import static com.android.internal.widget.LockPatternUtils.USER_FRP;
 import static com.android.internal.widget.LockPatternUtils.USER_REPAIR_MODE;
 import static com.android.internal.widget.LockPatternUtils.VERIFY_FLAG_REQUEST_GK_PW_HANDLE;
+import static com.android.internal.widget.LockPatternUtils.VERIFY_FLAG_VERIFY_PREVIOUS;
 import static com.android.internal.widget.LockPatternUtils.VERIFY_FLAG_WRITE_REPAIR_MODE_PW;
 import static com.android.internal.widget.LockPatternUtils.frpCredentialEnabled;
 import static com.android.internal.widget.LockPatternUtils.isSpecialUserId;
@@ -58,6 +60,7 @@ import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.profi
 import static com.android.server.locksettings.UnifiedProfilePasswordCrypto.removeKeystoreProfileKeyLegacy;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -71,7 +74,6 @@ import android.app.RemoteLockscreenValidationResult;
 import android.app.RemoteLockscreenValidationSession;
 import android.app.admin.DevicePolicyManager;
 import android.app.admin.DevicePolicyManagerInternal;
-import android.app.admin.DeviceStateCache;
 import android.app.admin.PasswordMetrics;
 import android.app.supervision.SupervisionManagerInternal;
 import android.app.trust.IStrongAuthTracker;
@@ -126,6 +128,7 @@ import android.system.keystore2.Domain;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.LongSparseArray;
 import android.util.Pair;
@@ -140,7 +143,6 @@ import com.android.internal.messages.nano.SystemMessageProto.SystemMessage;
 import com.android.internal.notification.SystemNotificationChannels;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
-import com.android.internal.util.IndentingPrintWriter;
 import com.android.internal.util.Preconditions;
 import com.android.internal.widget.ICheckCredentialProgressCallback;
 import com.android.internal.widget.ILockSettings;
@@ -148,6 +150,7 @@ import com.android.internal.widget.IWeakEscrowTokenActivatedListener;
 import com.android.internal.widget.IWeakEscrowTokenRemovedListener;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.internal.widget.LockscreenCredential;
+import com.android.internal.widget.PreviousLockscreenCredentialStatus;
 import com.android.internal.widget.VerifyCredentialResponse;
 import com.android.server.LocalServices;
 import com.android.server.ServiceThread;
@@ -155,11 +158,13 @@ import com.android.server.StorageManagerInternal;
 import com.android.server.SystemService;
 import com.android.server.locksettings.LockSettingsStorage.PersistentData;
 import com.android.server.locksettings.SyntheticPasswordManager.AuthenticationResult;
-import com.android.server.locksettings.SyntheticPasswordManager.SyntheticPassword;
+import com.android.server.locksettings.SyntheticPasswordManager.CreatedLskfBasedProtectorIds;
+import com.android.server.locksettings.SyntheticPasswordManager.PreviousLskfBasedProtectorData;
 import com.android.server.locksettings.SyntheticPasswordManager.TokenType;
 import com.android.server.locksettings.recoverablekeystore.RecoverableKeyStoreManager;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.security.authenticationpolicy.SecureLockDeviceServiceInternal;
+import com.android.server.security.weaver.WeaverConnection;
 import com.android.server.utils.Slogf;
 import com.android.server.wm.WindowManagerInternal;
 
@@ -179,6 +184,7 @@ import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Enumeration;
@@ -235,11 +241,11 @@ import javax.crypto.NoSuchPaddingException;
  * The main clients of LockSettingsService are Keyguard (i.e. the lockscreen UI, which is part of
  * System UI), the Settings app (com.android.settings), and other parts of system_server.  Most
  * methods are protected by ACCESS_KEYGUARD_SECURE_STORAGE which only system processes can have.
- *
- * @hide
  */
+@Hide
 public class LockSettingsService extends ILockSettings.Stub {
     private static final String TAG = "LockSettingsService";
+    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
     private static final String SEPARATE_PROFILE_CHALLENGE_KEY = "lockscreen.profilechallenge";
     private static final String PREV_LSKF_BASED_PROTECTOR_ID_KEY = "prev-sp-handle";
@@ -494,7 +500,8 @@ public class LockSettingsService extends ILockSettings.Stub {
                     unifiedProfilePassword,
                     profileUserPassword,
                     profileUserId,
-                    /* isLockTiedToParent= */ true);
+                    /* isLockTiedToParent= */ true,
+                    /* flags= */ 0);
             mUnifiedProfilePasswordCache.storePassword(
                     profileUserId, unifiedProfilePassword, parentSid);
         }
@@ -591,8 +598,8 @@ public class LockSettingsService extends ILockSettings.Stub {
             return (DevicePolicyManager) mContext.getSystemService(Context.DEVICE_POLICY_SERVICE);
         }
 
-        public DeviceStateCache getDeviceStateCache() {
-            return DeviceStateCache.getInstance();
+        public DevicePolicyManagerInternal getDevicePolicyManagerInternal() {
+            return LocalServices.getService(DevicePolicyManagerInternal.class);
         }
 
         public RecoverableKeyStoreManager getRecoverableKeyStoreManager() {
@@ -614,7 +621,14 @@ public class LockSettingsService extends ILockSettings.Stub {
         public SyntheticPasswordManager getSyntheticPasswordManager(
                 LockSettingsStorage storage, KeyStore keyStore) {
             return new SyntheticPasswordManager(
-                    getContext(), storage, getUserManager(), new PasswordSlotManager(), keyStore);
+                    getContext(),
+                    storage,
+                    getUserManager(),
+                    new WeaverConnection(),
+                    keyStore,
+                    getPreviousCredentialValidityPeriod(),
+                    this::getSystemTime,
+                    this::getTimeSinceBoot);
         }
 
         public RebootEscrowManager getRebootEscrowManager(RebootEscrowManager.Callbacks callbacks,
@@ -676,6 +690,10 @@ public class LockSettingsService extends ILockSettings.Stub {
             return UserManager.isHeadlessSystemUserMode();
         }
 
+        public Instant getSystemTime() {
+            return Instant.ofEpochMilli(System.currentTimeMillis());
+        }
+
         public Duration getTimeSinceBoot() {
             return Duration.ofMillis(SystemClock.elapsedRealtime());
         }
@@ -687,6 +705,10 @@ public class LockSettingsService extends ILockSettings.Stub {
         public SupervisionManagerInternal getSupervisionManagerInternal() {
             return LocalServices.getService(SupervisionManagerInternal.class);
         }
+
+        public Duration getPreviousCredentialValidityPeriod() {
+            return Duration.ofHours(72);
+        }
     }
 
     private class SoftwareRateLimiterInjector implements SoftwareRateLimiter.Injector {
@@ -697,7 +719,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         }
 
         @Override
-        public void writeFailureCounter(LskfIdentifier id, int count) {
+        public void writeFailureCounter(LskfIdentifier id, int count) throws IOException {
             mSpManager.writeFailureCounter(id, count);
         }
 
@@ -954,8 +976,6 @@ public class LockSettingsService extends ILockSettings.Stub {
 
                         synchronized (mSpManager) {
                             // Do not tie on user start when user has configured a separate lock.
-                            // We check isCredentialShareableWithParent to mitigate a lock inversion
-                            // TODO: b/461782120 - Clean up isCredentialShareableWithParent check
                             if (!isCredentialShareableWithParent(userId)
                                     || !isUseOneLockSettingEnabledInternal(userId)) {
                                 return;
@@ -1240,8 +1260,16 @@ public class LockSettingsService extends ILockSettings.Stub {
             if (result.usedWeaver) {
                 Slog.i(TAG, "Removing Weaver protection from the synthetic password");
                 // Create a new protector, which will not use Weaver.
-                long newProtectorId = mSpManager.createLskfBasedProtector(
-                        getGateKeeperService(), LockscreenCredential.createNone(), sp, userId);
+                long newProtectorId =
+                        mSpManager
+                                .createLskfBasedProtector(
+                                        getGateKeeperService(),
+                                        LockscreenCredential.createNone(),
+                                        sp,
+                                        userId,
+                                        /* setupPrevCred= */ false,
+                                        /* preservePrevCred= */ false)
+                                .newProtectorId();
 
                 // Out of paranoia, make sure the new protector really works.
                 result = mSpManager.unlockLskfBasedProtector(getGateKeeperService(),
@@ -1392,9 +1420,12 @@ public class LockSettingsService extends ILockSettings.Stub {
      */
     @VisibleForTesting
     boolean getSeparateProfileChallengeEnabledInternal(int userId) {
-        synchronized (mSeparateChallengeLock) {
-            return mStorage.getBoolean(SEPARATE_PROFILE_CHALLENGE_KEY, false, userId);
+        if (!android.security.Flags.locklessSeparateProfileChallengeKeyRead()) {
+            synchronized (mSeparateChallengeLock) {
+                return mStorage.getBoolean(SEPARATE_PROFILE_CHALLENGE_KEY, false, userId);
+            }
         }
+        return mStorage.getBoolean(SEPARATE_PROFILE_CHALLENGE_KEY, false, userId);
     }
 
     @Override
@@ -1822,11 +1853,8 @@ public class LockSettingsService extends ILockSettings.Stub {
      * profile_pwd file and synchronizing the filesystem. Skipped if the profile_pwd already exists
      * and is decryptable, indicating that migration has already been performed.
      *
-     * <p>Invariant: if the migration completes without throwing an error, there will be no legacy
-     * child profile lock files, nor keystore profile decrypt keys with legacy aliases.
-     *
      * @return true if the migration was performed, false if it was skipped due to the profile_pwd
-     *     already existing.
+     *     already existing or an I/O error occurring.
      */
     @VisibleForTesting
     boolean migrateChildProfileLockPasswordToProfileProtectorPwd(
@@ -1872,8 +1900,14 @@ public class LockSettingsService extends ILockSettings.Stub {
                     "Migrating child profile lock for profile %d to profile protector lock",
                     profileId);
             // Commit
-            mSpManager.encryptAndSaveProfilePassword(profileId, protectorId, parentSid, password);
-            mStorage.syncSyntheticPasswordState(profileId);
+            try {
+                mSpManager.encryptAndSaveProfilePassword(
+                        profileId, protectorId, parentSid, password);
+                mStorage.syncSyntheticPasswordState(profileId);
+            } catch (IOException e) {
+                Slog.e(TAG, "Failed to write profile password file", e);
+                return false;
+            }
         }
 
         // Only clean up AFTER successful commit
@@ -1977,7 +2011,8 @@ public class LockSettingsService extends ILockSettings.Stub {
                 LockscreenCredential.createNone(),
                 profilePassword,
                 profileUserId,
-                /* isLockTiedToParent= */ true);
+                /* isLockTiedToParent= */ true,
+                /* flags= */ 0);
         mStorage.removeChildProfileLock(profileUserId);
         removeKeystoreProfileKeyLegacy(mKeyStore, profileUserId);
     }
@@ -2054,12 +2089,22 @@ public class LockSettingsService extends ILockSettings.Stub {
         return profiles;
     }
 
-    // This method should be called by LockPatternUtil only, all internal methods in this class
+    // This method should be called by LockPatternUtils only, all internal methods in this class
     // should call setLockCredentialInternal.
     @Override
-    public boolean setLockCredential(LockscreenCredential credential,
-            LockscreenCredential savedCredential, int userId) {
+    public boolean setLockCredential(
+            LockscreenCredential credential, LockscreenCredential oldCredential, int userId) {
+        return setLockCredentialWithFlags(credential, oldCredential, userId, /* flags= */ 0);
+    }
 
+    // This method should be called by LockPatternUtils or setLockCredential only, all internal
+    // methods in this class should call setLockCredentialInternal.
+    @Override
+    public boolean setLockCredentialWithFlags(
+            LockscreenCredential credential,
+            LockscreenCredential oldCredential,
+            int userId,
+            int flags) {
         if (!mHasSecureLockScreen
                 && credential != null && credential.getType() != CREDENTIAL_TYPE_NONE) {
             throw new UnsupportedOperationException(
@@ -2067,7 +2112,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         }
         if (!hasPermission(ACCESS_KEYGUARD_SECURE_STORAGE)
                 && !hasPermission(SET_AND_VERIFY_LOCKSCREEN_CREDENTIALS)) {
-            if (hasPermission(SET_INITIAL_LOCK) && savedCredential.isNone()) {
+            if (hasPermission(SET_INITIAL_LOCK) && oldCredential.isNone()) {
                 // SET_INITIAL_LOCK can only be used if credential is not set.
             } else {
                 throw new SecurityException(
@@ -2089,21 +2134,25 @@ public class LockSettingsService extends ILockSettings.Stub {
             // accept only the parent user credential on its public API interfaces, swap it
             // with the profile's random credential at that API boundary (i.e. here) and make
             // sure LSS internally does not special case profile with unififed challenge: b/80170828
-            if (!savedCredential.isNone() && isProfileWithTiedLock(userId)) {
+            if (!oldCredential.isNone() && isProfileWithTiedLock(userId)) {
                 // Verify the parent credential again, to make sure we have a fresh enough
                 // auth token such that getDecryptedPasswordForTiedProfile() inside
                 // setLockCredentialInternal() can function correctly.
                 doVerifyCredential(
-                        savedCredential,
+                        oldCredential,
                         mUserManager.getProfileParent(userId).id,
                         /* progressCallback= */ null,
                         /* flags= */ 0);
-                savedCredential.zeroize();
-                savedCredential = LockscreenCredential.createNone();
+                oldCredential.zeroize();
+                oldCredential = LockscreenCredential.createNone();
             }
             synchronized (mSeparateChallengeLock) {
-                if (!setLockCredentialInternal(credential, savedCredential,
-                        userId, /* isLockTiedToParent= */ false)) {
+                if (!setLockCredentialInternal(
+                        credential,
+                        oldCredential,
+                        userId,
+                        /* isLockTiedToParent= */ false,
+                        flags)) {
                     return false;
                 }
                 setSeparateProfileChallengeEnabledLocked(userId, true, /* unused */ null);
@@ -2119,7 +2168,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         } finally {
             Binder.restoreCallingIdentity(identity);
             LockscreenCredential.zeroizeIfFromParcel(credential);
-            LockscreenCredential.zeroizeIfFromParcel(savedCredential);
+            LockscreenCredential.zeroizeIfFromParcel(oldCredential);
         }
     }
 
@@ -2139,34 +2188,35 @@ public class LockSettingsService extends ILockSettings.Stub {
 
     /**
      * Set a new LSKF for the given user/profile. Only succeeds if the synthetic password for the
-     * user is protected by the given {@code savedCredential}.
+     * user is protected by the given {@code oldCredential}.
      *
      * <p>When setting a new credential where there was none, updates the strong auth state for
      * {@code userId} to <tt>STRONG_AUTH_NOT_REQUIRED</tt>.
      *
-     * @param savedCredential if the user is a profile with unified challenge and savedCredential is
+     * @param oldCredential if the user is a profile with unified challenge and oldCredential is
      *     empty, LSS will try to re-derive the profile password internally. TODO (b/80170828): Fix
      *     this so profile password is always passed in.
      * @param isLockTiedToParent is {@code true} if {@code userId} is a profile and its new
      *     credentials are being tied to its parent's credentials.
-     * @return {@code false} if verification of savedCredential failed
+     * @return {@code false} if verification of oldCredential failed
      */
     private boolean setLockCredentialInternal(
             LockscreenCredential credential,
-            LockscreenCredential savedCredential,
+            LockscreenCredential oldCredential,
             int userId,
-            boolean isLockTiedToParent) {
+            boolean isLockTiedToParent,
+            int flags) {
         Objects.requireNonNull(credential);
-        Objects.requireNonNull(savedCredential);
+        Objects.requireNonNull(oldCredential);
         LockscreenCredential profilePassword = null;
         try {
             synchronized (mSpManager) {
-                if (savedCredential.isNone() && isProfileWithTiedLock(userId)) {
+                if (oldCredential.isNone() && isProfileWithTiedLock(userId)) {
                     // get credential from keystore when profile has unified password
                     try {
                         // TODO: remove as part of b/80170828
                         profilePassword = getDecryptedPasswordForUnifiedProfile(userId);
-                        savedCredential = profilePassword;
+                        oldCredential = profilePassword;
                     } catch (FileNotFoundException e) {
                         Slog.e(TAG, "Child profile key not found", e);
                     } catch (UnrecoverableKeyException
@@ -2182,12 +2232,26 @@ public class LockSettingsService extends ILockSettings.Stub {
                         Slog.e(TAG, "Failed to decrypt child profile key", e);
                     }
                 }
-                final long oldProtectorId = getCurrentLskfBasedProtectorId(userId);
+                final long currentProtectorId = getCurrentLskfBasedProtectorId(userId);
+                final boolean verifyPrevious =
+                        android.security.Flags.enablePreviousCredential()
+                                && (flags & SET_FLAG_VERIFY_PREVIOUS) != 0;
+                final long oldProtectorId;
+                if (verifyPrevious) {
+                    oldProtectorId =
+                            getActivePreviousLskfBasedProtectorId(currentProtectorId, userId);
+                    if (oldProtectorId == SyntheticPasswordManager.NULL_PROTECTOR_ID) {
+                        Slogf.e(TAG, "Active previous credential not found for user %d", userId);
+                        return false;
+                    }
+                } else {
+                    oldProtectorId = currentProtectorId;
+                }
                 AuthenticationResult authResult =
                         mSpManager.unlockLskfBasedProtector(
                                 getGateKeeperService(),
                                 oldProtectorId,
-                                savedCredential,
+                                oldCredential,
                                 userId,
                                 null);
                 VerifyCredentialResponse response = authResult.response;
@@ -2203,8 +2267,13 @@ public class LockSettingsService extends ILockSettings.Stub {
                 }
 
                 onSyntheticPasswordUnlocked(userId, sp);
-                setLockCredentialWithSpLocked(credential, sp, userId);
-                if (savedCredential.isNone() && !credential.isNone()) {
+                setLockCredentialWithSpLocked(
+                        credential,
+                        sp,
+                        userId,
+                        android.security.Flags.enablePreviousCredential(),
+                        verifyPrevious);
+                if (oldCredential.isNone() && !credential.isNone()) {
                     // Clear the strong auth value, since the LSKF has just been entered and set,
                     // but only when the previous credential was None.
                     mStrongAuth.reportUnlock(userId);
@@ -2220,15 +2289,19 @@ public class LockSettingsService extends ILockSettings.Stub {
     }
 
     private void onPostLockCredentialChanged(LockscreenCredential newCredential, int userId) {
-        if (android.security.Flags.moveNotifyLockCredentialCalls()) {
-            LocalServices.getService(WindowManagerInternal.class).reportPasswordChanged(userId);
-            if (android.security.Flags.appLockApis()) {
-                LocalServices.getService(PackageManagerInternal.class)
-                        .reportLockCredentialChanged(userId);
-            }
+        LocalServices.getService(WindowManagerInternal.class).reportPasswordChanged(userId);
+        if (android.security.Flags.appLockApis()) {
+            LocalServices.getService(PackageManagerInternal.class)
+                    .reportLockCredentialChanged(userId);
         }
         updatePasswordHistory(newCredential, userId);
         mContext.getSystemService(TrustManager.class).reportEnabledTrustAgentsChanged(userId);
+        if (android.security.Flags.userLockscreenKnowledgeFactorChangedBroadcast()) {
+            sendBroadcast(
+                    new Intent(Intent.ACTION_USER_LOCKSCREEN_KNOWLEDGE_FACTOR_CHANGED),
+                    UserHandle.of(userId),
+                    ACCESS_KEYGUARD_SECURE_STORAGE);
+        }
         sendMainUserCredentialChangedNotificationIfNeeded(userId);
     }
 
@@ -2443,6 +2516,9 @@ public class LockSettingsService extends ILockSettings.Stub {
 
     @Override
     public void unlockUserKeyIfUnsecured(@UserIdInt int userId) {
+        if (android.security.Flags.lockCeStorageWhenUserNotRunning() && DEBUG) {
+            Slogf.d(TAG, "unlockUserKeyIfUnsecured(%d)", userId);
+        }
         checkReadPermission();
         synchronized (mSpManager) {
             if (isCeStorageUnlocked(userId)) {
@@ -2510,13 +2586,20 @@ public class LockSettingsService extends ILockSettings.Stub {
                 if (piUserId != USER_ALL && piUserDecryptedPassword != null) {
                     long protectorId = getCurrentLskfBasedProtectorId(piUserId);
                     if (protectorId != SyntheticPasswordManager.NULL_PROTECTOR_ID) {
-                        mSpManager.tieProtectorToParent(
-                                mGateKeeperService,
-                                piUserId,
-                                protectorId,
-                                userId,
-                                piUserDecryptedPassword);
-                        mStorage.syncSyntheticPasswordState(piUserId);
+                        try {
+                            mSpManager.tieProtectorToParent(
+                                    mGateKeeperService,
+                                    piUserId,
+                                    protectorId,
+                                    userId,
+                                    piUserDecryptedPassword);
+                            mStorage.syncSyntheticPasswordState(piUserId);
+                        } catch (IOException e) {
+                            Slog.e(TAG, "Failed to tie protector to parent", e);
+                            // We couldn't re-tie the profile. Fortunately, this code seems to be
+                            // unnecessary now anyway, due to the profile Keystore keys now being in
+                            // their own namespace that isn't cleared above.
+                        }
                     }
                 }
                 if (piUserDecryptedPassword != null) {
@@ -2529,9 +2612,6 @@ public class LockSettingsService extends ILockSettings.Stub {
     @Override
     public void prepareToVerifyCredential(int userId) {
         checkReadPermission();
-        if (!android.security.Flags.enableWeaverWarmup()) {
-            return;
-        }
         final long identity = Binder.clearCallingIdentity();
         try {
             synchronized (mSpManager) {
@@ -2622,6 +2702,16 @@ public class LockSettingsService extends ILockSettings.Stub {
         if (credential == null || credential.isNone()) {
             throw new IllegalArgumentException("Credential can't be null or empty");
         }
+
+        // Successful previous credential verification should not trigger side effects other than
+        // writing a new SP protector.
+        boolean verifyPrevious =
+                android.security.Flags.enablePreviousCredential()
+                        && (flags & VERIFY_FLAG_VERIFY_PREVIOUS) != 0;
+        if (verifyPrevious && isSpecialUserId(userId)) {
+            Slog.e(TAG, "Previous credential does not support special user ids.");
+            return VerifyCredentialResponse.OTHER_ERROR;
+        }
         if (userId == USER_FRP && Settings.Global.getInt(mContext.getContentResolver(),
                 Settings.Global.DEVICE_PROVISIONED, 0) != 0) {
             Slog.e(TAG, "FRP credential can only be verified prior to provisioning.");
@@ -2631,17 +2721,33 @@ public class LockSettingsService extends ILockSettings.Stub {
             Slog.e(TAG, "Repair mode is not active on the device.");
             return VerifyCredentialResponse.OTHER_ERROR;
         }
-        Slogf.i(TAG, "Verifying lockscreen credential for user %d", userId);
+        if (verifyPrevious) {
+            Slogf.i(TAG, "Verifying previous lockscreen credential for user %d", userId);
+        } else {
+            Slogf.i(TAG, "Verifying lockscreen credential for user %d", userId);
+        }
 
         AuthenticationResult authResult = null;
         VerifyCredentialResponse response;
 
         try {
             synchronized (mSpManager) {
-                final long protectorId =
-                        isSpecialUserId(userId)
-                                ? SyntheticPasswordManager.NULL_PROTECTOR_ID
-                                : getCurrentLskfBasedProtectorId(userId);
+                final long protectorId;
+                if (isSpecialUserId(userId)) {
+                    protectorId = SyntheticPasswordManager.NULL_PROTECTOR_ID;
+                } else if (verifyPrevious) {
+                    long currentProtectorId = getCurrentLskfBasedProtectorId(userId);
+                    protectorId = getActivePreviousLskfBasedProtectorId(currentProtectorId, userId);
+                    if (protectorId == SyntheticPasswordManager.NULL_PROTECTOR_ID) {
+                        Slogf.e(
+                                TAG,
+                                "Active previous credential does not exist for user %d",
+                                userId);
+                        return VerifyCredentialResponse.OTHER_ERROR;
+                    }
+                } else {
+                    protectorId = getCurrentLskfBasedProtectorId(userId);
+                }
                 final LskfIdentifier lskfId = new LskfIdentifier(userId, protectorId);
                 SoftwareRateLimiterResult res = mSoftwareRateLimiter.apply(lskfId, credential);
                 switch (res.code) {
@@ -2674,8 +2780,7 @@ public class LockSettingsService extends ILockSettings.Stub {
                                 progressCallback);
                 response =
                         reportResultToSoftwareRateLimiter(authResult.response, lskfId, credential);
-
-                if (response.isMatched()) {
+                if (response.isMatched() && !verifyPrevious) {
                     if ((flags & VERIFY_FLAG_WRITE_REPAIR_MODE_PW) != 0) {
                         if (!mSpManager.writeRepairModeCredentialLocked(protectorId, userId)) {
                             Slog.e(TAG, "Failed to write repair mode credential");
@@ -2686,6 +2791,16 @@ public class LockSettingsService extends ILockSettings.Stub {
                     mBiometricDeferredQueue.addPendingLockoutResetForUser(
                             userId, authResult.syntheticPassword.deriveGkPassword());
                 }
+            }
+            if (verifyPrevious) {
+                if (response.isMatched()) {
+                    Slogf.i(
+                            TAG,
+                            "Successfully verified previous lockscreen credential for user %d",
+                            userId);
+                }
+                // No other side effects such as modifying strong auth.
+                return response;
             }
             if (response.isMatched()) {
                 Slogf.i(TAG, "Successfully verified lockscreen credential for user %d", userId);
@@ -2703,7 +2818,7 @@ public class LockSettingsService extends ILockSettings.Stub {
                                     .build();
                 }
                 sendCredentialsOnUnlockIfRequired(credential, userId);
-            } else if (response.hasTimeout() && response.getTimeoutAsDuration().isPositive()) {
+            } else if (response.hasTimeout() && response.getTimeout().isPositive()) {
                 requireStrongAuth(STRONG_AUTH_REQUIRED_AFTER_LOCKOUT, userId);
             }
             notifyLockSettingsStateListeners(response.isMatched(), userId);
@@ -2728,7 +2843,7 @@ public class LockSettingsService extends ILockSettings.Stub {
             mSoftwareRateLimiter.reportSuccess(lskfId);
         } else {
             boolean isCertainlyWrongGuess = response.isCredCertainlyIncorrect();
-            Duration hwTimeout = response.getTimeoutAsDuration();
+            Duration hwTimeout = response.getTimeout();
 
             // The software rate-limiter may use longer delays than the hardware one. While the
             // long-term solution is to update the hardware rate-limiter to match, for now this case
@@ -2857,19 +2972,13 @@ public class LockSettingsService extends ILockSettings.Stub {
         mHandler.post(
                 () -> {
                     mInjector.getDevicePolicyManager().reportPasswordChanged(newMetrics, userId);
-                    if (!android.security.Flags.moveNotifyLockCredentialCalls()) {
-                        LocalServices.getService(WindowManagerInternal.class)
-                                .reportPasswordChanged(userId);
-                        if (android.security.Flags.appLockApis()) {
-                            LocalServices.getService(PackageManagerInternal.class)
-                                    .reportLockCredentialChanged(userId);
-                        }
-                    }
                 });
     }
 
     private void createNewUser(@UserIdInt int userId, int userSerialNumber) {
-
+        if (android.security.Flags.lockCeStorageWhenUserNotRunning() && DEBUG) {
+            Slogf.d(TAG, "createNewUser(%d, %d)", userId, userSerialNumber);
+        }
         // Delete all Keystore keys for userId, just in case any were left around from a removed
         // user with the same userId.  This should be unnecessary, but we've been doing this for a
         // long time, so for now we keep doing it just in case it's ever important.  Don't wait
@@ -3133,7 +3242,7 @@ public class LockSettingsService extends ILockSettings.Stub {
     private class GateKeeperDiedRecipient implements IBinder.DeathRecipient {
         @Override
         public void binderDied() {
-            mGateKeeperService.asBinder().unlinkToDeath(this, 0);
+            Slog.e(TAG, "Gatekeeper service has died");
             mGateKeeperService = null;
         }
     }
@@ -3193,6 +3302,9 @@ public class LockSettingsService extends ILockSettings.Stub {
      * so that when future users are created they can also unlock it.
      *
      * <p>Called whenever the SP of a user is available, except in GSI.
+     *
+     * @throws IllegalStateException if the vendor auth secret failed to be stored. This is possible
+     *     only when justCreated=true and the device uses headless system user mode.
      */
     private void callToAuthSecretIfNeeded(
             @UserIdInt int userId, SyntheticPassword sp, boolean justCreated) {
@@ -3244,7 +3356,11 @@ public class LockSettingsService extends ILockSettings.Stub {
                 }
             }
             // Store the auth secret encrypted using the user's SP (which was just created).
-            mSpManager.writeVendorAuthSecret(authSecret, sp, userId);
+            try {
+                mSpManager.writeVendorAuthSecret(authSecret, sp, userId);
+            } catch (IOException e) {
+                throw new IllegalStateException("Failed to write vendor auth secret file", e);
+            }
         } else {
             // The user already exists, so the auth secret should be stored encrypted
             // with that user's SP.
@@ -3269,10 +3385,13 @@ public class LockSettingsService extends ILockSettings.Stub {
     /**
      * Creates the synthetic password (SP) for the given user, protects it with an empty LSKF, and
      * protects the user's CE storage key and Keystore super keys with keys derived from the SP.
+     * Also initializes the vendor auth secret for the user.
      *
      * <p>This is called just once in the lifetime of the user: at user creation time (possibly
      * delayed until the time when Weaver is guaranteed to be available), or when upgrading from
      * Android 13 or earlier where users with no LSKF didn't necessarily have an SP.
+     *
+     * @throws RuntimeException if any part of the initialization fails
      */
     @VisibleForTesting
     SyntheticPassword initializeSyntheticPassword(int userId) {
@@ -3283,8 +3402,16 @@ public class LockSettingsService extends ILockSettings.Stub {
                     "Cannot reinitialize SP");
 
             final SyntheticPassword sp = mSpManager.newSyntheticPassword(userId);
-            final long protectorId = mSpManager.createLskfBasedProtector(getGateKeeperService(),
-                    LockscreenCredential.createNone(), sp, userId);
+            final long protectorId =
+                    mSpManager
+                            .createLskfBasedProtector(
+                                    getGateKeeperService(),
+                                    LockscreenCredential.createNone(),
+                                    sp,
+                                    userId,
+                                    /* setupPrevCred= */ false,
+                                    /* preservePrevCred= */ false)
+                            .newProtectorId();
             setCurrentLskfBasedProtectorId(protectorId, userId);
             setCeStorageProtection(userId, sp);
             initKeystoreSuperKeys(userId, sp, /* allowExisting= */ false);
@@ -3292,6 +3419,29 @@ public class LockSettingsService extends ILockSettings.Stub {
             Slogf.i(TAG, "Successfully initialized synthetic password for user %d", userId);
             return sp;
         }
+    }
+
+    private long getPreviousLskfBasedProtectorId(long currentProtectorId, int userId) {
+        if (!android.security.Flags.enablePreviousCredential()) {
+            return getLong(PREV_LSKF_BASED_PROTECTOR_ID_KEY, 0, userId);
+        }
+        PreviousLskfBasedProtectorData previousLskfBasedProtectorData =
+                mSpManager.loadPreviousLskfBasedProtectorData(currentProtectorId, userId);
+        if (previousLskfBasedProtectorData == null) {
+            return SyntheticPasswordManager.NULL_PROTECTOR_ID;
+        }
+        return previousLskfBasedProtectorData.protectorId();
+    }
+
+    private long getActivePreviousLskfBasedProtectorId(long currentProtectorId, int userId) {
+        PreviousLskfBasedProtectorData previousLskfBasedProtectorData =
+                mSpManager.loadPreviousLskfBasedProtectorData(currentProtectorId, userId);
+        if (previousLskfBasedProtectorData == null
+                || previousLskfBasedProtectorData.status()
+                        != PreviousLockscreenCredentialStatus.STATUS_ACTIVE) {
+            return SyntheticPasswordManager.NULL_PROTECTOR_ID;
+        }
+        return previousLskfBasedProtectorData.protectorId();
     }
 
     @VisibleForTesting
@@ -3303,7 +3453,9 @@ public class LockSettingsService extends ILockSettings.Stub {
     private void setCurrentLskfBasedProtectorId(long newProtectorId, int userId) {
         final long oldProtectorId = getCurrentLskfBasedProtectorId(userId);
         setLong(CURRENT_LSKF_BASED_PROTECTOR_ID_KEY, newProtectorId, userId);
-        setLong(PREV_LSKF_BASED_PROTECTOR_ID_KEY, oldProtectorId, userId);
+        if (!android.security.Flags.enablePreviousCredential()) {
+            setLong(PREV_LSKF_BASED_PROTECTOR_ID_KEY, oldProtectorId, userId);
+        }
         setLong(LSKF_LAST_CHANGED_TIME_KEY, System.currentTimeMillis(), userId);
     }
 
@@ -3418,41 +3570,85 @@ public class LockSettingsService extends ILockSettings.Stub {
 
     /**
      * Changes the user's LSKF by creating an LSKF-based protector that uses the new LSKF (which may
-     * be empty) and replacing the old LSKF-based protector with it.  The SP itself is not changed.
-     * <p>
-     * Also maintains the invariants described in {@link SyntheticPasswordManager} by enrolling /
+     * be empty) and replacing the old LSKF-based protector with it. The SP itself is not changed.
+     *
+     * <p>If setupPreviousCredential is set to true, will attempt to save a previous credential.
+     *
+     * <p>Also maintains the invariants described in {@link SyntheticPasswordManager} by enrolling /
      * deleting the synthetic password into Gatekeeper as the LSKF is set / cleared, and asking
      * Keystore to delete the user's auth-bound keys when the LSKF is cleared.
+     *
+     * @throws IllegalStateException on failure
      */
     @GuardedBy("mSpManager")
-    private long setLockCredentialWithSpLocked(LockscreenCredential credential,
-            SyntheticPassword sp, int userId) {
-        Slogf.i(TAG, "Changing lockscreen credential of user %d; newCredentialType=%s\n",
-                userId, LockPatternUtils.credentialTypeToString(credential.getType()));
-        final int savedCredentialType = getCredentialTypeInternal(userId);
+    private long setLockCredentialWithSpLocked(
+            LockscreenCredential credential,
+            SyntheticPassword sp,
+            int userId,
+            boolean setupPreviousCredential,
+            boolean preservePrevCred) {
+        Slogf.i(
+                TAG,
+                "Changing lockscreen credential of user %d; newCredentialType=%s\n",
+                userId,
+                LockPatternUtils.credentialTypeToString(credential.getType()));
+        final int currentCredentialType = getCredentialTypeInternal(userId);
         final long oldProtectorId = getCurrentLskfBasedProtectorId(userId);
-        final long newProtectorId = mSpManager.createLskfBasedProtector(getGateKeeperService(),
-                credential, sp, userId);
+        final long oldPrevProtectorId = getPreviousLskfBasedProtectorId(oldProtectorId, userId);
+        CreatedLskfBasedProtectorIds ids =
+                mSpManager.createLskfBasedProtector(
+                        getGateKeeperService(),
+                        credential,
+                        sp,
+                        userId,
+                        setupPreviousCredential,
+                        preservePrevCred);
+        final long newProtectorId = ids.newProtectorId();
+        final long newPrevProtectorId = ids.previousProtectorId();
         final Map<Integer, LockscreenCredential> profilePasswords;
-        if (!credential.isNone()) {
-            // not needed by synchronizeTiedChallengeForProfiles()
-            profilePasswords = null;
+        boolean success = false;
+        try {
+            if (!credential.isNone()) {
+                // not needed by synchronizeTiedChallengeForProfiles()
+                profilePasswords = null;
 
-            if (!mSpManager.hasSidForUser(userId)) {
-                mSpManager.newSidForUser(getGateKeeperService(), sp, userId);
-                mSpManager.verifyChallenge(getGateKeeperService(), sp, 0L, userId);
+                if (!mSpManager.hasSidForUser(userId)) {
+                    mSpManager.newSidForUser(getGateKeeperService(), sp, userId);
+                    mSpManager.verifyChallenge(getGateKeeperService(), sp, 0L, userId);
+                }
+
+                // When a new user is created, its CE storage is created in an unlocked state.
+                // Hence, when the user is started (or switched to), it would start in the
+                // RUNNING_UNLOCKED state.
+                // On "real life", the user is most likely always started before its LSKF is set, as
+                // the LSKF is set by the Settings app in the current user. But on tests /
+                // development, it's possible to set the LSKF before the user is started for the
+                // first time (for example, by calling `adb shell locksettings set-...`). Then when
+                // the user is started (for example, using `adb shell am start-user`), it would
+                // still start in the RUNNING_UNLOCKED (instead of RUNNING_LOCKED) state, which
+                // could cause issues down the line. So, the call below is made to avoid such
+                // scenario...
+                if (currentCredentialType == CREDENTIAL_TYPE_NONE) {
+                    lockUserIfItsNotRunning(userId);
+                }
+            } else {
+                // Cache any unified profile passwords. These will later be used to clear passwords
+                // in synchronizeTiedChallengeForProfiles().
+                profilePasswords = getDecryptedPasswordsForAllUnifiedProfiles(userId);
+
+                mSpManager.clearSidForUser(userId);
+                gateKeeperClearSecureUserId(userId);
+                unlockCeStorage(userId, sp);
+                unlockKeystore(userId, sp);
+                AndroidKeyStoreMaintenance.onUserLskfRemoved(userId);
+                removeBiometricsForUser(userId);
             }
-        } else {
-            // Cache any unified profile passwords. These will later be used to clear passwords in
-            // synchronizeTiedChallengeForProfiles().
-            profilePasswords = getDecryptedPasswordsForAllUnifiedProfiles(userId);
-
-            mSpManager.clearSidForUser(userId);
-            gateKeeperClearSecureUserId(userId);
-            unlockCeStorage(userId, sp);
-            unlockKeystore(userId, sp);
-            AndroidKeyStoreMaintenance.onUserLskfRemoved(userId);
-            removeBiometricsForUser(userId);
+            success = true;
+        } finally {
+            if (android.security.Flags.checkForWriteErrorsToLocksettingsFiles() && !success) {
+                // This is reachable if newSidForUser() fails.
+                mSpManager.destroyLskfBasedProtector(newProtectorId, userId);
+            }
         }
         setCurrentLskfBasedProtectorId(newProtectorId, userId);
         invalidateCredentialTypeCaches(userId);
@@ -3460,7 +3656,7 @@ public class LockSettingsService extends ILockSettings.Stub {
 
         setUserPasswordMetrics(credential, userId);
         mUnifiedProfilePasswordCache.removePassword(userId);
-        if (savedCredentialType != CREDENTIAL_TYPE_NONE) {
+        if (currentCredentialType != CREDENTIAL_TYPE_NONE) {
             mSpManager.destroyAllWeakTokenBasedProtectors(userId);
         }
 
@@ -3469,14 +3665,53 @@ public class LockSettingsService extends ILockSettings.Stub {
                 entry.getValue().zeroize();
             }
         }
-        mSoftwareRateLimiter.clearLskfState(new LskfIdentifier(userId, oldProtectorId));
-        mSpManager.destroyLskfBasedProtector(oldProtectorId, userId);
+        // Destroy the old protector and the old previous protector, keeping the one that matches
+        // the new previous protector id.
+        if (oldProtectorId != newPrevProtectorId) {
+            cleanUpProtector(oldProtectorId, userId);
+        }
+        if (android.security.Flags.enablePreviousCredential()
+                && oldPrevProtectorId != SyntheticPasswordManager.NULL_PROTECTOR_ID
+                && oldPrevProtectorId != newPrevProtectorId) {
+            cleanUpProtector(oldPrevProtectorId, userId);
+        }
         Slogf.i(
                 TAG,
                 "Successfully changed lockscreen credential of user %d to type %s",
                 userId,
                 LockPatternUtils.credentialTypeToString(credential.getType()));
         return newProtectorId;
+    }
+
+    private void cleanUpProtector(long protectorId, int userId) {
+        mSoftwareRateLimiter.clearLskfState(new LskfIdentifier(userId, protectorId));
+        mSpManager.destroyLskfBasedProtector(protectorId, userId);
+    }
+
+    private void lockUserIfItsNotRunning(@UserIdInt int userId) {
+        if (!android.security.Flags.lockCeStorageWhenUserNotRunning()) {
+            if (DEBUG) {
+                Slogf.d(TAG, "lockUserIfItsNotRunning(%d): skipping, flag is disabled", userId);
+            }
+            return;
+        }
+
+        if (userId == USER_SYSTEM) {
+            if (DEBUG) {
+                Slogf.d(TAG, "lockUserIfItsNotRunning(): nope, SYSTEM_USER is always running");
+            }
+            return;
+        }
+        if (mInjector.getUserManagerInternal().isUserRunning(userId)) {
+            if (DEBUG) {
+                Slogf.d(TAG, "lockUserIfItsNotRunning(): nope, user %d is running", userId);
+            }
+            return;
+        }
+        if (DEBUG) {
+            Slogf.d(TAG, "lockUserIfItsNotRunning(): user %d is NOT running, locking it", userId);
+        }
+        lockUser(userId);
     }
 
     private void sendMainUserCredentialChangedNotificationIfNeeded(int userId) {
@@ -3731,7 +3966,13 @@ public class LockSettingsService extends ILockSettings.Stub {
             return false;
         }
         onSyntheticPasswordUnlocked(userId, result.syntheticPassword);
-        setLockCredentialWithSpLocked(credential, result.syntheticPassword, userId);
+        // Previous credential feature is disabled for token-set LSKFs.
+        setLockCredentialWithSpLocked(
+                credential,
+                result.syntheticPassword,
+                userId,
+                /* setupPreviousCredential= */ false,
+                /* preservePrevCred= */ false);
         return true;
     }
 
@@ -3767,16 +4008,18 @@ public class LockSettingsService extends ILockSettings.Stub {
     private void lockUser(@UserIdInt int userId) {
         // Lock the user's credential-encrypted storage.
         try {
-            Slogf.i(TAG, "Locking CE storage for user #" + userId);
+            if (android.security.Flags.lockCeStorageWhenUserNotRunning()) {
+                Slogf.i(TAG, "Locking CE storage for user #%d", userId);
+            } else {
+                Slogf.i(TAG, "Locking CE storage for user #" + userId);
+            }
             mInjector.getStorageManager().lockCeStorage(userId);
         } catch (RemoteException re) {
             throw re.rethrowAsRuntimeException();
         }
 
         // Lock user's Keystore by wiping the user's super key cache.
-        if (com.android.server.flags.Flags.fixKeystoreMemoryCleanup()) {
-            lockKeystore(userId);
-        }
+        lockKeystore(userId);
 
         // Reset the user's strong auth flags.
         int strongAuthFlags = LockPatternUtils.StrongAuthTracker.getDefaultFlags(mContext);
@@ -3836,12 +4079,17 @@ public class LockSettingsService extends ILockSettings.Stub {
             pw.println("User " + userId);
             pw.increaseIndent();
             synchronized (mSpManager) {
-                pw.println(TextUtils.formatSimple("LSKF-based SP protector ID: %016x",
-                        getCurrentLskfBasedProtectorId(userId)));
-                pw.println(TextUtils.formatSimple(
-                            "LSKF last changed: %s (previous protector: %016x)",
-                            timestampToString(getLong(LSKF_LAST_CHANGED_TIME_KEY, 0, userId)),
-                            getLong(PREV_LSKF_BASED_PROTECTOR_ID_KEY, 0, userId)));
+                final long currentProtectorId = getCurrentLskfBasedProtectorId(userId);
+                final long prevProtectorId =
+                        getPreviousLskfBasedProtectorId(currentProtectorId, userId);
+                pw.println(
+                        TextUtils.formatSimple(
+                                "LSKF-based SP protector ID: %016x", currentProtectorId));
+                pw.println(
+                        TextUtils.formatSimple(
+                                "LSKF last changed: %s (previous protector: %016x)",
+                                timestampToString(getLong(LSKF_LAST_CHANGED_TIME_KEY, 0, userId)),
+                                prevProtectorId));
             }
             try {
                 pw.println(TextUtils.formatSimple("SID: %016x",
@@ -3928,7 +4176,7 @@ public class LockSettingsService extends ILockSettings.Stub {
 
         final long identity = Binder.clearCallingIdentity();
         try {
-            if (mInjector.getDeviceStateCache().isUserOrganizationManaged(userId)) {
+            if (mInjector.getDevicePolicyManagerInternal().isUserOrganizationManaged(userId)) {
                 Slog.i(TAG, "Organization managed users can have escrow token");
                 return;
             }
@@ -3943,7 +4191,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         // If the device is yet to be provisioned (still in SUW), there is still
         // a chance that Device Owner will be set on the device later, so postpone
         // disabling escrow token for now.
-        if (!mInjector.getDeviceStateCache().isDeviceProvisioned()) {
+        if (!mInjector.getDevicePolicyManagerInternal().isDeviceProvisioned()) {
             Slog.i(TAG, "Postpone disabling escrow tokens until device is provisioned");
             return;
         }
@@ -3976,7 +4224,8 @@ public class LockSettingsService extends ILockSettings.Stub {
         checkHavePermission();
         final long protectorId = getCurrentLskfBasedProtectorId(userId);
         final Duration lockoutEndTime;
-        if (protectorId == SyntheticPasswordManager.NULL_PROTECTOR_ID) {
+        if (!android.security.Flags.enableGetLockoutEndTimeForSpecialUserIds()
+                && protectorId == SyntheticPasswordManager.NULL_PROTECTOR_ID) {
             lockoutEndTime = Duration.ZERO;
         } else {
             final LskfIdentifier lskfId = new LskfIdentifier(userId, protectorId);
@@ -4216,8 +4465,7 @@ public class LockSettingsService extends ILockSettings.Stub {
         @Override
         public void onRebootEscrowRestored(byte spVersion, byte[] rawSyntheticPassword,
                 int userId) {
-            SyntheticPasswordManager.SyntheticPassword
-                    sp = new SyntheticPasswordManager.SyntheticPassword(spVersion);
+            SyntheticPassword sp = new SyntheticPassword(spVersion);
             sp.recreateDirectly(rawSyntheticPassword);
             synchronized (mSpManager) {
                 mSpManager.verifyChallenge(getGateKeeperService(), sp, 0L, userId);

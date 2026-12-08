@@ -17,6 +17,7 @@
 package android.os;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 
@@ -36,7 +37,7 @@ import java.lang.annotation.RetentionPolicy;
  * must be extra cautious about using energy consumers across different device models,
  * as their exact implementations are also hardware dependent and are customized by OEMs.
  */
-@FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+@FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
 public final class PowerMonitor implements Parcelable {
 
     /**
@@ -46,7 +47,7 @@ public final class PowerMonitor implements Parcelable {
      * e.g. WiFi and Bluetooth are often handled by the same chip, powered by a shared rail.
      * Some consumer names are standardized, others are not.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public static final int POWER_MONITOR_TYPE_CONSUMER = 0;
 
     /**
@@ -54,10 +55,10 @@ public final class PowerMonitor implements Parcelable {
      * no assumptions can be made about the source of those measurements across different devices,
      * even if they have the same name.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public static final int POWER_MONITOR_TYPE_MEASUREMENT = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"POWER_MONITOR_TYPE_"}, value = {
             POWER_MONITOR_TYPE_CONSUMER,
             POWER_MONITOR_TYPE_MEASUREMENT
@@ -69,9 +70,8 @@ public final class PowerMonitor implements Parcelable {
     /**
      * These indices are not guaranteed to be stable across reboots and should not
      * be persisted.
-     *
-     * @hide
      */
+    @Hide
     public final int index;
 
     @PowerMonitorType
@@ -79,9 +79,7 @@ public final class PowerMonitor implements Parcelable {
     @NonNull
     private final String mName;
 
-    /**
-     * @hide
-     */
+    @Hide
     public PowerMonitor(int index, int type, @NonNull String name) {
         this.index = index;
         this.mType = type;
@@ -91,7 +89,7 @@ public final class PowerMonitor implements Parcelable {
     /**
      * Returns the type of the power monitor.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @PowerMonitorType
     public int getType() {
         return mType;
@@ -100,7 +98,7 @@ public final class PowerMonitor implements Parcelable {
     /**
      * Returns the name of the power monitor, either a power rail or an energy consumer.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @NonNull
     public String getName() {
         return mName;
@@ -112,7 +110,7 @@ public final class PowerMonitor implements Parcelable {
         mName = in.readString8();
     }
 
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(index);
@@ -120,13 +118,13 @@ public final class PowerMonitor implements Parcelable {
         dest.writeString8(mName);
     }
 
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @Override
     public int describeContents() {
         return 0;
     }
 
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @NonNull
     public static final Creator<PowerMonitor> CREATOR = new Creator<>() {
         @Override

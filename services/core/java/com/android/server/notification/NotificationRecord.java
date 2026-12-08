@@ -15,6 +15,7 @@
  */
 package com.android.server.notification;
 
+import static android.app.Flags.highlightsSectionUi;
 import static android.app.Flags.nmContextualDisplayLaunch;
 import static android.app.NotificationChannel.USER_LOCKED_IMPORTANCE;
 import static android.app.NotificationManager.IMPORTANCE_DEFAULT;
@@ -48,9 +49,10 @@ import static android.service.notification.Adjustment.KEY_USER_SENTIMENT;
 import static android.service.notification.NotificationListenerService.Ranking.USER_SENTIMENT_NEUTRAL;
 import static android.service.notification.NotificationListenerService.Ranking.USER_SENTIMENT_POSITIVE;
 
+import android.annotation.Hide;
+import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.app.Flags;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.Notification.BridgedNotificationMetadata;
@@ -74,6 +76,7 @@ import android.os.PowerManager;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.os.VibrationEffect;
+import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.service.notification.Adjustment;
 import android.service.notification.NotificationListenerService;
@@ -84,6 +87,7 @@ import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.ArraySet;
 import android.util.Log;
+import android.util.Slog;
 import android.util.proto.ProtoOutputStream;
 import android.widget.RemoteViews;
 
@@ -97,6 +101,8 @@ import com.android.server.uri.UriGrantsManagerInternal;
 import dalvik.annotation.optimization.NeverCompile;
 
 import java.io.PrintWriter;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Array;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -113,9 +119,8 @@ import java.util.Objects;
  * modification should be followed by a sorting of that list.</p>
  *
  * <p>Is sortable by {@link NotificationComparator}.</p>
- *
- * @hide
  */
+@Hide
 public final class NotificationRecord {
     static final String TAG = "NotificationRecord";
     static final boolean DBG = Log.isLoggable(TAG, Log.DEBUG);
@@ -132,9 +137,66 @@ public final class NotificationRecord {
     boolean isCanceled;
     IBinder permissionOwner;
 
+    /**
+     * Indicates that the notification does not reference any valid contacts.
+     */
+    @Hide
+    public static final float CONTACT_LEVEL_NONE = 0f;
+
+    /**
+     * Affinity will be equal to or greater than this value on notifications
+     * that reference a valid contact.
+     */
+    @Hide
+    public static final float CONTACT_LEVEL_CONTACT = 0.5f;
+
+    /**
+     * Affinity will be equal to or greater than this value on notifications
+     * that reference a starred contact.
+     */
+    @Hide
+    public static final float CONTACT_LEVEL_STARRED_CONTACT = 1f;
+
+    /**
+     * Intended to bypass all other ranking, notification should be placed above all others.
+     * In the automotive case, the notification would be used to tell a driver to pull over
+     * immediately
+     */
+    @Hide
+    public static final int CRITICALITY_CRITICAL = 0;
+
+    /**
+     * Indicates a notification should be place above all notifications except those marked as
+     * critical. In the automotive case this is a check engine light.
+     */
+    @Hide
+    public static final int CRITICALITY_LOW = 1;
+
+    /**
+     * Normal notification.
+     */
+    @Hide
+    public static final int CRITICALITY_NORMAL = 2;
+
+    @Hide
+    @IntDef(flag = true, prefix = {"CRITICALITY_"}, value = {
+            CRITICALITY_CRITICAL,
+            CRITICALITY_LOW,
+            CRITICALITY_NORMAL
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface Criticality{}
+
+    static final boolean DEFAULT_ENABLE_CONTACT_COLOR_FOR_CALLS = true;
+    static final boolean DEFAULT_ENABLE_CONTACT_COLOR_FOR_MESSAGES = true;
+
     // These members are used by NotificationSignalExtractors
     // to communicate with the ranking module.
     private float mContactAffinity;
+    private @Nullable @ContactsContract.ContactColor String mContactColor;
+    private boolean mEnableContactColorForCalls = DEFAULT_ENABLE_CONTACT_COLOR_FOR_CALLS;
+    private boolean mEnableContactColorForMessages =
+            android.app.Flags.messagingLights() && DEFAULT_ENABLE_CONTACT_COLOR_FOR_MESSAGES;
 
     // is this notification currently being intercepted by Zen Mode?
     private boolean mIntercept;
@@ -179,7 +241,7 @@ public final class NotificationRecord {
     private int mImportance = IMPORTANCE_UNSPECIFIED;
     private float mRankingScore = 0f;
     // Field used in global sort key to bypass normal notifications
-    private int mCriticality = CriticalNotificationExtractor.NORMAL;
+    private int mCriticality = CRITICALITY_NORMAL;
     // A MetricsEvent.NotificationImportanceExplanation, tracking source of mImportance.
     private int mImportanceExplanationCode = MetricsEvent.IMPORTANCE_EXPLANATION_UNKNOWN;
     // A MetricsEvent.NotificationImportanceExplanation for initial importance.
@@ -210,12 +272,16 @@ public final class NotificationRecord {
     private int mRuleLightReason = 0;
     private boolean mIsNotConversationOverride;
     private ShortcutInfo mShortcutInfo;
+    private boolean mProcessedAutogroupOnPost;
     /**
      * This list contains system generated smart actions from NAS, app-generated smart actions are
      * stored in Notification.actions with isContextual() set to true.
      */
     private ArrayList<Notification.Action> mSystemGeneratedSmartActions;
     private ArrayList<CharSequence> mSmartReplies;
+
+    // The ID of the highest-priority matching NotificationRule for this record.
+    private int mHighestPriorityMatchingRule;
 
     private final List<Adjustment> mAdjustments;
     private String mAdjustmentIssuer;
@@ -226,6 +292,8 @@ public final class NotificationRecord {
     private boolean mRecordedInterruption;
     private int mNumberOfSmartRepliesAdded;
     private int mNumberOfSmartActionsAdded;
+    private int mNumberOfAnimatedRepliesAdded;
+    private int mNumberOfAnimatedActionsAdded;
     private boolean mSuggestionsGeneratedByAssistant;
     private boolean mEditChoicesBeforeSending;
     private boolean mHasSeenSmartReplies;
@@ -276,6 +344,16 @@ public final class NotificationRecord {
 
     // Whether this notification is a real call incoming notification.
     private boolean mIsRealCallIncomingNotification = false;
+
+    // Whether this notification should (as determined by a HIGHLIGHT_AND_ALERT notification rule)
+    // bypass all mode filtering, and the rule ID from that adjustment.
+    private boolean mShouldBreakthroughAllModes = false;
+    private int mBreakthroughAllModesReason = 0;
+
+    // The set of mode IDs that this rule should be permitted to break through, and the rule(s)
+    // that provided the corresponding adjustment(s).
+    private ArraySet<String> mModeBreakthroughIds;
+    private List<Integer> mModeBreakthroughIdsReasons;
 
     public NotificationRecord(Context context, StatusBarNotification sbn,
             NotificationChannel channel) {
@@ -395,25 +473,16 @@ public final class NotificationRecord {
             return null;
         }
 
-        if (Flags.notificationChannelVibrationEffectApi()) {
-            final VibrationEffect vibration = channel.getVibrationEffect();
-            if (vibration != null && helper.areEffectComponentsSupported(vibration)) {
-                // Adjust the vibration's repeat behavior based on the `insistent` property.
-                return vibration.applyRepeatingIndefinitely(insistent, /* loopDelayMs= */ 0);
-            }
+        final VibrationEffect vibration = channel.getVibrationEffect();
+        if (vibration != null && helper.areEffectComponentsSupported(vibration)) {
+            // Adjust the vibration's repeat behavior based on the `insistent` property.
+            return vibration.applyRepeatingIndefinitely(insistent, /* loopDelayMs= */ 0);
         }
 
-        if (com.android.server.notification.Flags.channelVibrationIgnoreInvalidPattern()) {
-            VibrationEffect vibrationFromPattern = VibratorHelper.createWaveformVibration(
-                    channel.getVibrationPattern(), insistent);
-            if (vibrationFromPattern != null) {
-                return vibrationFromPattern;
-            }
-        } else {
-            final long[] vibrationPattern = channel.getVibrationPattern();
-            if (vibrationPattern != null) {
-                return helper.createWaveformVibration(vibrationPattern, insistent);
-            }
+        VibrationEffect vibrationFromPattern = VibratorHelper.createWaveformVibration(
+                channel.getVibrationPattern(), insistent);
+        if (vibrationFromPattern != null) {
+            return vibrationFromPattern;
         }
 
         if (com.android.server.notification.Flags.notificationVibrationInSoundUriForChannel()) {
@@ -474,6 +543,10 @@ public final class NotificationRecord {
     private int calculateInitialImportance() {
         final Notification n = getSbn().getNotification();
         int importance = getChannel().getImportance();  // Post-channels notifications use this
+        if (highlightsSectionUi()) {
+            // apps cannot highlight their own notifications
+            importance = Math.min(IMPORTANCE_HIGH, importance);
+        }
         mInitialImportanceExplanationCode = getChannel().hasUserSetImportance()
                 ? MetricsEvent.IMPORTANCE_EXPLANATION_USER
                 : MetricsEvent.IMPORTANCE_EXPLANATION_APP;
@@ -535,6 +608,9 @@ public final class NotificationRecord {
     // copy any notes that the ranking system may have made before the update
     public void copyRankingInformation(NotificationRecord previous) {
         mContactAffinity = previous.mContactAffinity;
+        mContactColor = previous.mContactColor;
+        mEnableContactColorForCalls = previous.mEnableContactColorForCalls;
+        mEnableContactColorForMessages = previous.mEnableContactColorForMessages;
         mPackagePriority = previous.mPackagePriority;
         mPackageVisibility = previous.mPackageVisibility;
         mIntercept = previous.mIntercept;
@@ -625,6 +701,9 @@ public final class NotificationRecord {
         dumpNotification(pw, prefix + prefix, notification.publicVersion, redact);
         pw.println(prefix + "stats=" + stats.toString());
         pw.println(prefix + "mContactAffinity=" + mContactAffinity);
+        pw.println(prefix + "mContactColor=" + mContactColor);
+        pw.println(prefix + "mEnableContactColorForCalls=" + mEnableContactColorForCalls);
+        pw.println(prefix + "mEnableContactColorForMessages=" + mEnableContactColorForMessages);
         pw.println(prefix + "mPackagePriority=" + mPackagePriority);
         pw.println(prefix + "mPackageVisibility=" + mPackageVisibility);
         pw.println(prefix + "mSystemImportance="
@@ -684,6 +763,14 @@ public final class NotificationRecord {
         pw.println(prefix + "mUserVisOverride=" + getPackageVisibilityOverride());
         pw.println(prefix + "hasSummarization=" + (mSummarization != null));
         pw.println(prefix + "bundleType=" + getBundleType());
+        pw.println(prefix + "mShouldBreakthroughAllModes=" + mShouldBreakthroughAllModes);
+        pw.println(prefix + "mBreakthroughAllModesReason=" + mBreakthroughAllModesReason);
+        if (getModeBreakthroughIds() != null && mModeBreakthroughIdsReasons != null) {
+            pw.println(prefix + "mModeBreakthroughIds=" + TextUtils.join(",",
+                    getModeBreakthroughIds()));
+            pw.println(prefix + "mModeBreakthroughIdsReasons=" + mModeBreakthroughIdsReasons);
+        }
+        pw.println(prefix + "mHighestPriorityMatchingRule=" + mHighestPriorityMatchingRule);
     }
 
     private void dumpNotification(PrintWriter pw, String prefix, Notification notification,
@@ -814,9 +901,9 @@ public final class NotificationRecord {
                 }
                 if (adjustment.getSignals().containsKey(KEY_NOTIFICATION_RULES)) {
                     List<Adjustment> behavioralAdjustments =
-                            ruleManager.getAdjustmentsForRules(adjustment);
+                            ruleManager.getAdjustmentsForRules(adjustment, Adjustment.TYPE_OTHER);
                     for (Adjustment inner : behavioralAdjustments) {
-                        int innerImportance = adjustment.getSignals().getInt(
+                        int innerImportance = inner.getSignals().getInt(
                                 KEY_IMPORTANCE, IMPORTANCE_UNSPECIFIED);
                         if (innerImportance == IMPORTANCE_NONE) {
                             return true;
@@ -833,6 +920,9 @@ public final class NotificationRecord {
      * are no longer relevant for a given notification.
      */
     public void resetRuleBehaviors() {
+        if (mRuleImportanceReason != 0 || mRuleChannelReason != 0) {
+            setProcessedAutogroupOnPost(false);
+        }
         mAsstLight = null;
         mRuleLightReason = 0;
         mRuleSound = null;
@@ -841,7 +931,14 @@ public final class NotificationRecord {
         mRuleImportanceReason = 0;
         mAsstChannel = null;
         mRuleChannelReason = 0;
-        // TODO(b/479575690): implement modes integration
+        calculateNotificationChannel();
+        mSound = calculateSound();
+        mLight = calculateLights();
+        mShouldBreakthroughAllModes = false;
+        mBreakthroughAllModesReason = 0;
+        mModeBreakthroughIds = null;
+        mModeBreakthroughIdsReasons = null;
+        mHighestPriorityMatchingRule = 0;
     }
 
     public Adjustment getMatchingRulesAdjustment() {
@@ -853,6 +950,22 @@ public final class NotificationRecord {
             }
         }
         return null;
+    }
+
+    public void setProcessedAutogroupOnPost(boolean processed) {
+        mProcessedAutogroupOnPost = processed;
+    }
+
+    public boolean getProcessedAutogroupOnPost() {
+        return mProcessedAutogroupOnPost;
+    }
+
+    int getHighestPriorityMatchingRule() {
+        return mHighestPriorityMatchingRule;
+    }
+
+    void setHighestPriorityMatchingRule(int ruleId) {
+        mHighestPriorityMatchingRule = ruleId;
     }
 
     public boolean hasAdjustment(String key) {
@@ -886,6 +999,26 @@ public final class NotificationRecord {
         }
     }
 
+    public void applyGroupingAdjustment() {
+        synchronized (mAdjustments) {
+            for (int i = mAdjustments.size() - 1; i >= 0; i--) {
+                Adjustment adjustment = mAdjustments.get(i);
+                Bundle signals = adjustment.getSignals();
+                if (signals.containsKey(KEY_GROUP_KEY)) {
+                    final String groupOverrideKey =
+                            adjustment.getSignals().getString(KEY_GROUP_KEY);
+                    setOverrideGroupKey(groupOverrideKey);
+                    EventLogTags.writeNotificationAdjusted(getKey(), KEY_GROUP_KEY,
+                            groupOverrideKey);
+                    signals.remove(KEY_GROUP_KEY);
+                }
+                if (adjustment.getSignals().isEmpty()) {
+                    mAdjustments.remove(i);
+                }
+            }
+        }
+    }
+
     public void applyAdjustments() {
         applyAdjustments(new ArraySet<>());
     }
@@ -913,7 +1046,8 @@ public final class NotificationRecord {
                             snoozeCriterionList.toString());
                     signals.remove(KEY_SNOOZE_CRITERIA);
                 }
-                if (signals.containsKey(KEY_GROUP_KEY) && !keysToSkip.contains(KEY_GROUP_KEY)) {
+                if (signals.containsKey(KEY_GROUP_KEY) && !keysToSkip.contains(KEY_GROUP_KEY)
+                        && !nmContextualDisplayLaunch()) {
                     final String groupOverrideKey =
                             adjustment.getSignals().getString(KEY_GROUP_KEY);
                     setOverrideGroupKey(groupOverrideKey);
@@ -957,6 +1091,7 @@ public final class NotificationRecord {
                     importance = Math.min(IMPORTANCE_HIGH, importance);
                     if (nmContextualDisplayLaunch() && adjustment.getOriginatingRuleId() != 0) {
                         setRuleImportance(importance, adjustment.getOriginatingRuleId());
+                        setProcessedAutogroupOnPost(false);
                     } else {
                         setAssistantImportance(importance);
                     }
@@ -995,6 +1130,11 @@ public final class NotificationRecord {
                     signals.remove(KEY_SENSITIVE_CONTENT);
                 }
                 if (signals.containsKey(KEY_TYPE) && !keysToSkip.contains(KEY_TYPE)) {
+                    if (nmContextualDisplayLaunch()) {
+                        Slog.wtf(TAG, "", new RuntimeException("invalid flag/code state"));
+                        signals.remove(KEY_TYPE);
+                        continue;
+                    }
                     // Store original channel visibility before re-assigning channel
                     if (!mChannel.isBundleChannel()) {
                         setOriginalChannelVisibility(mChannel.getLockscreenVisibility());
@@ -1008,6 +1148,11 @@ public final class NotificationRecord {
                 }
                 if (signals.containsKey(KEY_UNCLASSIFY)
                         && !keysToSkip.contains(KEY_UNCLASSIFY)) {
+                    if (nmContextualDisplayLaunch()) {
+                        Slog.wtf(TAG, "", new RuntimeException("invalid flag/code state"));
+                        signals.remove(KEY_UNCLASSIFY);
+                        continue;
+                    }
                     // reset original channel visibility as we're returning to the original
                     setOriginalChannelVisibility(NotificationManager.VISIBILITY_NO_OVERRIDE);
                     updateSystemNotificationChannel(signals.getParcelable(KEY_UNCLASSIFY,
@@ -1032,6 +1177,7 @@ public final class NotificationRecord {
                 if (nmContextualDisplayLaunch()
                         && signals.containsKey(KEY_DYNAMIC_BUNDLE)
                         && !keysToSkip.contains(KEY_DYNAMIC_BUNDLE)) {
+                    String origChannelId = mChannel.getId();
                     // Store original channel visibility before re-assigning channel
                     if (!mChannel.isBundleChannel()) {
                         setOriginalChannelVisibility(mChannel.getLockscreenVisibility());
@@ -1039,9 +1185,12 @@ public final class NotificationRecord {
                     setRuleNotificationChannelOverride(signals.getParcelable(KEY_DYNAMIC_BUNDLE,
                             NotificationChannel.class), adjustment.getOriginatingRuleId());
                     calculateNotificationChannel();
-                    EventLogTags.writeNotificationAdjusted(
-                            getKey(), KEY_DYNAMIC_BUNDLE, mChannel.getId());
+                    if (!Objects.equals(origChannelId, mChannel.getId())) {
+                        EventLogTags.writeNotificationAdjusted(
+                                getKey(), KEY_DYNAMIC_BUNDLE, mChannel.getId());
+                    }
                     signals.remove(KEY_DYNAMIC_BUNDLE);
+                    setProcessedAutogroupOnPost(false);
                 }
                 if (nmContextualDisplayLaunch()
                         && signals.containsKey(KEY_LIGHT)
@@ -1055,12 +1204,20 @@ public final class NotificationRecord {
                 if (nmContextualDisplayLaunch()
                         && signals.containsKey(KEY_BREAKTHROUGH_ALL_MODES)
                         && !keysToSkip.contains(KEY_BREAKTHROUGH_ALL_MODES)) {
-                    // TODO(b/479575690): implement modes integration
+                    boolean shouldBreakthrough = signals.getBoolean(KEY_BREAKTHROUGH_ALL_MODES);
+                    setBreakthroughAllModes(shouldBreakthrough, adjustment.getOriginatingRuleId());
+                    EventLogTags.writeNotificationAdjusted(getKey(), KEY_BREAKTHROUGH_ALL_MODES,
+                            String.valueOf(shouldBreakthrough));
+                    signals.remove(KEY_BREAKTHROUGH_ALL_MODES);
                 }
                 if (nmContextualDisplayLaunch()
                         && signals.containsKey(KEY_MODE_BREAKTHROUGH_LIST)
                         && !keysToSkip.contains(KEY_MODE_BREAKTHROUGH_LIST)) {
-                    // TODO(b/479575690): implement modes integration
+                    List<String> modeIds = signals.getStringArrayList(KEY_MODE_BREAKTHROUGH_LIST);
+                    mergeModeBreakthroughIds(modeIds, adjustment.getOriginatingRuleId());
+                    EventLogTags.writeNotificationAdjusted(getKey(), KEY_MODE_BREAKTHROUGH_LIST,
+                            modeIds.toString());
+                    signals.remove(KEY_MODE_BREAKTHROUGH_LIST);
                 }
                 if (nmContextualDisplayLaunch()
                         && signals.containsKey(KEY_SOUND)
@@ -1071,7 +1228,7 @@ public final class NotificationRecord {
                             getKey(), KEY_SOUND, Boolean.toString(sound != null));
                     signals.remove(KEY_SOUND);
                 }
-                if (nmContextualDisplayLaunch()
+                if (nmContextualDisplayLaunch() && highlightsSectionUi()
                         && signals.containsKey(KEY_HIGHLIGHT)
                         && !keysToSkip.contains(KEY_HIGHLIGHT)) {
                     boolean highlight = signals.getBoolean(KEY_HIGHLIGHT);
@@ -1085,6 +1242,7 @@ public final class NotificationRecord {
                     EventLogTags.writeNotificationAdjusted(
                             getKey(), KEY_HIGHLIGHT, String.valueOf(highlight));
                     signals.remove(KEY_HIGHLIGHT);
+                    setProcessedAutogroupOnPost(false);
                 }
                 // KEY_NOTIFICATION_RULES stays 'live' on the notification until it's empty
                 // so that user preference changes (e.g. disabling a rule) can be applied to all
@@ -1123,6 +1281,30 @@ public final class NotificationRecord {
 
     public float getContactAffinity() {
         return mContactAffinity;
+    }
+
+    public void setContactColor(@Nullable @ContactsContract.ContactColor String color) {
+        mContactColor = color;
+    }
+
+    public @Nullable @ContactsContract.ContactColor String getContactColor() {
+        return mContactColor;
+    }
+
+    public void setEnableContactColorForCalls(boolean enable) {
+        mEnableContactColorForCalls = enable;
+    }
+
+    public boolean getEnableContactColorForCalls() {
+        return mEnableContactColorForCalls;
+    }
+
+    public void setEnableContactColorForMessages(boolean enable) {
+        mEnableContactColorForMessages = enable;
+    }
+
+    public boolean getEnableContactColorForMessages() {
+        return mEnableContactColorForMessages;
     }
 
     public void setPackagePriority(int packagePriority) {
@@ -1244,6 +1426,64 @@ public final class NotificationRecord {
         return mInitialImportanceExplanationCode;
     }
 
+    /**
+     * Set whether this record should break through all active modes, along with the ID of the
+     * NotificationRule that indicates it should break through.
+     */
+    @VisibleForTesting
+    public void setBreakthroughAllModes(boolean shouldBreakthrough, int ruleId) {
+        mShouldBreakthroughAllModes = shouldBreakthrough;
+        mBreakthroughAllModesReason = ruleId;
+    }
+
+    /**
+     * Returns whether this record should break through all active modes (as determined by an
+     * applicable NotificationRule).
+     */
+    public boolean shouldBreakthroughAllModes() {
+        return mShouldBreakthroughAllModes;
+    }
+
+    /**
+     * Merge the given list of mode IDs into the list of modes that this record can break through.
+     * This list contains all modes specified by any of the NotificationRules this record matches.
+     */
+    @VisibleForTesting
+    public void mergeModeBreakthroughIds(List<String> modeIds, int ruleId) {
+        // initialize if not already
+        if (mModeBreakthroughIds == null) {
+            mModeBreakthroughIds = new ArraySet<>();
+        }
+        mModeBreakthroughIds.addAll(modeIds);
+
+        if (mModeBreakthroughIdsReasons == null) {
+            mModeBreakthroughIdsReasons = new ArrayList<>();
+        }
+        mModeBreakthroughIdsReasons.add(ruleId);
+    }
+
+    // Get the set of modes this record should be permitted to break through.
+    ArraySet<String> getModeBreakthroughIds() {
+        return mModeBreakthroughIds;
+    }
+
+    /**
+     * Returns whether this notification should break through the provided list of active mode IDs.
+     * This will be true if *all* of the currently-active modes are in the list of modes this
+     * notification should break through. This method does not take into account whether the
+     * record should break through all modes; for that, use {@link #shouldBreakthroughAllModes}.
+     *
+     * Returns false if either specified mode breakthrough IDs or activeModes is null or empty:
+     * given insufficient information, the modes list should not be used to factor into whether a
+     * record should break through or be intercepted.
+     */
+    public boolean shouldBreakthroughActiveModes(@Nullable List<String> activeModes) {
+        if (mModeBreakthroughIds == null || activeModes == null || activeModes.isEmpty()) {
+            return false;
+        }
+        return mModeBreakthroughIds.containsAll(activeModes);
+    }
+
     public CharSequence getImportanceExplanation() {
         switch (mImportanceExplanationCode) {
             case MetricsEvent.IMPORTANCE_EXPLANATION_UNKNOWN:
@@ -1276,11 +1516,11 @@ public final class NotificationRecord {
      *
      * @param criticality used in a string based sort thus 0 is the most critical
      */
-    public void setCriticality(int criticality) {
+    public void setCriticality(@Criticality int criticality) {
         mCriticality = criticality;
     }
 
-    public int getCriticality() {
+    public @Criticality int getCriticality() {
         return mCriticality;
     }
 
@@ -1683,6 +1923,10 @@ public final class NotificationRecord {
         mNumberOfSmartRepliesAdded = noReplies;
     }
 
+    /**
+     * Returns the number of non-animated smart replies added to the notification.
+     * Excludes animated replies.
+     */
     public int getNumSmartRepliesAdded() {
         return mNumberOfSmartRepliesAdded;
     }
@@ -1691,8 +1935,34 @@ public final class NotificationRecord {
         mNumberOfSmartActionsAdded = noActions;
     }
 
+    /**
+     * Returns the number of non-animated smart actions added to the notification.
+     * Excludes animated actions.
+     */
     public int getNumSmartActionsAdded() {
         return mNumberOfSmartActionsAdded;
+    }
+
+    public void setNumAnimatedRepliesAdded(int noReplies) {
+        mNumberOfAnimatedRepliesAdded = noReplies;
+    }
+
+    /**
+     * Returns the number of animated smart replies added to the notification.
+     */
+    public int getNumAnimatedRepliesAdded() {
+        return mNumberOfAnimatedRepliesAdded;
+    }
+
+    public void setNumAnimatedActionsAdded(int noActions) {
+        mNumberOfAnimatedActionsAdded = noActions;
+    }
+
+    /**
+     * Returns the number of animated smart actions added to the notification.
+     */
+    public int getNumAnimatedActionsAdded() {
+        return mNumberOfAnimatedActionsAdded;
     }
 
     public void setSuggestionsGeneratedByAssistant(boolean generatedByAssistant) {
@@ -2024,7 +2294,7 @@ public final class NotificationRecord {
         return true;
     }
 
-    StatusBarNotification getSbn() {
+    public StatusBarNotification getSbn() {
         return sbn;
     }
 

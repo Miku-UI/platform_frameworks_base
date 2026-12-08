@@ -627,6 +627,18 @@ android_media_AudioTrack_flush(JNIEnv *env, jobject thiz)
 }
 
 // ----------------------------------------------------------------------------
+static void android_media_AudioTrack_set_offload_end_of_stream(JNIEnv* env, jobject thiz) {
+    sp<AudioTrack> lpTrack = getAudioTrack(env, thiz);
+    if (lpTrack == nullptr) {
+        jniThrowException(env, "java/lang/IllegalStateException",
+                          "Unable to retrieve AudioTrack pointer for setOffloadEndOfStream()");
+        return;
+    }
+
+    (void)lpTrack->setOffloadEndOfStream();
+}
+
+// ----------------------------------------------------------------------------
 static void
 android_media_AudioTrack_set_volume(JNIEnv *env, jobject thiz, jfloat leftVol, jfloat rightVol )
 {
@@ -1523,7 +1535,7 @@ static jlong android_media_AudioTrack_flushFromFrame(JNIEnv* env, jobject thiz, 
         return (jint)AUDIO_JAVA_ERROR;
     }
     auto aidlFlushFromFrameAccuracy = javaInt2FlushFromFrameAccuracy(accuracy);
-    if (!aidlFlushFromFrameAccuracy.ok()) {
+    if (!aidlFlushFromFrameAccuracy.has_value()) {
         jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException",
                              "Illegal flush from frame accuracy = %d", accuracy);
         return (jlong)AUDIO_JAVA_ERROR;
@@ -1535,6 +1547,11 @@ static jlong android_media_AudioTrack_flushFromFrame(JNIEnv* env, jobject thiz, 
         return (jlong)result;
     } else if (status == BAD_VALUE) {
         jniThrowException(env, "java/lang/IllegalArgumentException", "Illegal value");
+        return (jlong)AUDIO_JAVA_ERROR;
+    } else if (status == NOT_ENOUGH_DATA) {
+        jniThrowExceptionFmt(env, "java/lang/IllegalStateException",
+                             "Unable to flush from frame accuracy=%d, pos=%jd", accuracy,
+                             (int64_t)positionInFrames);
         return (jlong)AUDIO_JAVA_ERROR;
     } else {
         jniThrowException(env, "java/lang/UnsupportedOperationException",
@@ -1666,6 +1683,8 @@ static const JNINativeMethod gMethods[] = {
         {"native_getFlushWrittenFramesFromPositionSupport",
          "(IILandroid/media/AudioFormat$ChannelMasks;Landroid/media/AudioAttributes;)I",
          (void *)android_media_AudioTrack_getFlushWrittenFramesFromPositionSupport},
+        {"native_set_offload_end_of_stream", "()V",
+         (void *)android_media_AudioTrack_set_offload_end_of_stream},
 };
 // clang-format on
 

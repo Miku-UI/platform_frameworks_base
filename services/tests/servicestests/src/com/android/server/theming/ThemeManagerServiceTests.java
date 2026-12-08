@@ -32,6 +32,7 @@ import android.annotation.SuppressLint;
 import android.app.ActivityManagerInternal;
 import android.content.pm.UserInfo;
 import android.content.theming.ThemeStyle;
+import android.graphics.Color;
 import android.os.UserHandle;
 import android.testing.TestableContext;
 import android.testing.TestableResources;
@@ -57,7 +58,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -71,7 +71,7 @@ public class ThemeManagerServiceTests {
 
     private static final int DEFAULT_USER_ID = 11;
     private static final int TEST_USER_ID = 10;
-    private static final int DEFAULT_SEED_COLOR = 0xFFFF0000; // RED
+    private static final Color DEFAULT_SEED_COLOR = Color.valueOf(0xFFFF0000); // RED
     private static final float DEFAULT_CONTRAST = 0.0f;
     private static final int DEFAULT_STYLE = ThemeStyle.TONAL_SPOT;
 
@@ -104,7 +104,7 @@ public class ThemeManagerServiceTests {
     private ThemeManagerService mThemeManagerService;
     private ThemeStateManager mThemeStateManager;
     private ThemeEnvironment mEnvironment;
-    private FakeScheduledExecutorService mSchedulerExecutor;
+    private FakeExecutorService mUpdateExecutor;
 
     private final HashMap<Integer, Object> mUserResourceOverrides = new HashMap<>(
             new ImmutableMap.Builder<Integer, Object>()
@@ -163,8 +163,8 @@ public class ThemeManagerServiceTests {
 
         mEnvironment = new ThemeEnvironment(mMainContext, mHardwareColorRule.sysPropReader);
 
-        mSchedulerExecutor = new FakeScheduledExecutorService();
-        mThemeStateManager = new ThemeStateManager(mMainContext, mSchedulerExecutor, mEnvironment);
+        mUpdateExecutor = new FakeExecutorService();
+        mThemeStateManager = new ThemeStateManager(mMainContext, mUpdateExecutor, mEnvironment);
         mThemeStateManager.onServicesReady();
     }
 
@@ -191,7 +191,7 @@ public class ThemeManagerServiceTests {
 
         // Ensure asynchronous initialization completes
         waitForBackgroundThread();
-        mSchedulerExecutor.fastForwardTime(ThemeStateManager.DEBOUNCE_MS + 100L);
+        mUpdateExecutor.fastForwardTime(100L);
 
         assertThat(pair.getPendingState()).isNull(); // there is an update
         assertThat(pair.getCurrentState().timeStamp()).isNotEqualTo(originalTime);
@@ -199,7 +199,7 @@ public class ThemeManagerServiceTests {
         verify(mThemeEventObserver).onServicesReady(any());
         // Since initializeThemingSystem might be called twice (once by observer fallback,
         // once manually above), we verify it was called at least once.
-        verify(mThemeUserLifecycle, atLeastOnce()).loadCurrentUser();
+        verify(mThemeUserLifecycle, atLeastOnce()).loadCurrentUserData();
         verify(mThemeEventObserver, atLeastOnce()).registerListeners();
     }
 
@@ -239,6 +239,91 @@ public class ThemeManagerServiceTests {
         verify(mThemeUserLifecycle, org.mockito.Mockito.never()).onUserStarting(any());
     }
 
+    @Test
+    @SuppressLint("MissingPermission")
+    public void test_onUserStopped_delegatesToLifecycle_afterInitialization() {
+        mThemeManagerService = testableServiceStart();
+        mThemeManagerService.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+
+        // Dismiss boot animation to initialize
+        ThemeManagerImpl internal = (ThemeManagerImpl) LocalServices.getService(
+                ThemeManagerInternal.class);
+        internal.initializeThemingSystem();
+
+        // Manual fix: Simulate side effect of Lifecycle initialization (Mock doesn't do this)
+        mEnvironment.setBootingComplete(mThemeUserLifecycle);
+
+        // Ensure asynchronous initialization completes
+        waitForBackgroundThread();
+
+        SystemService.TargetUser user = new SystemService.TargetUser(
+                new UserInfo(TEST_USER_ID, "test", 0));
+        mThemeManagerService.onUserStopped(user);
+
+        verify(mThemeUserLifecycle).onUserStopped(user);
+    }
+
+    @Test
+    public void test_onUserStopped_ignored_beforeInitialization() {
+        mThemeManagerService = testableServiceStart();
+
+        SystemService.TargetUser user = new SystemService.TargetUser(
+                new UserInfo(TEST_USER_ID, "test", 0));
+        mThemeManagerService.onUserStopped(user);
+
+        // Should not delegate yet
+        verify(mThemeUserLifecycle, org.mockito.Mockito.never()).onUserStopped(any());
+    }
+
+    @Test
+    public void test_isUserSupported_supportsFullUsers() {
+        mThemeManagerService = testableServiceStart();
+
+        UserInfo userInfo = new UserInfo(TEST_USER_ID, "test", UserInfo.FLAG_FULL);
+        SystemService.TargetUser targetUser = new SystemService.TargetUser(userInfo);
+
+        assertThat(mThemeManagerService.isUserSupported(targetUser)).isTrue();
+    }
+
+    @Test
+    public void test_isUserSupported_supportsProfiles() {
+        mThemeManagerService = testableServiceStart();
+
+        UserInfo userInfo = new UserInfo(TEST_USER_ID, "test", UserInfo.FLAG_PROFILE);
+        SystemService.TargetUser targetUser = new SystemService.TargetUser(userInfo);
+
+        assertThat(mThemeManagerService.isUserSupported(targetUser)).isTrue();
+    }
+
+    @Test
+    public void test_isUserSupported_doesNotSupportOtherUsers() {
+        mThemeManagerService = testableServiceStart();
+
+        UserInfo userInfo = new UserInfo(TEST_USER_ID, "test", 0);
+        SystemService.TargetUser targetUser = new SystemService.TargetUser(userInfo);
+
+        assertThat(mThemeManagerService.isUserSupported(targetUser)).isFalse();
+    }
+
+    @Test
+    public void test_isUserSupported_supportsManagedHeadlessSystemUser() {
+        when(mUserManager.isHeadlessSystemUserMode()).thenReturn(true);
+        mMainContext.getOrCreateTestableResources().addOverride(
+                R.bool.config_canSwitchToHeadlessSystemUser, true);
+
+        ThemeEnvironment newEnvironment = new ThemeEnvironment(mMainContext,
+                mHardwareColorRule.sysPropReader);
+
+        mThemeManagerService = new ThemeManagerService(mMainContext,
+                mHardwareColorRule.sysPropReader, newEnvironment, mThemeStateManager,
+                mThemeUserLifecycle, mThemeEventObserver);
+
+        UserInfo userInfo = new UserInfo(0, "system", 0);
+        SystemService.TargetUser targetUser = new SystemService.TargetUser(userInfo);
+
+        assertThat(mThemeManagerService.isUserSupported(targetUser)).isTrue();
+    }
+
     private void waitForBackgroundThread() {
         final CompletableFuture<Void> future = new CompletableFuture<>();
         BackgroundThread.getHandler().post(() -> future.complete(null));
@@ -250,7 +335,7 @@ public class ThemeManagerServiceTests {
 
     private ThemeStatePair startProvisionedUser() {
         mThemeStateManager.onUserStart(UserHandle.of(DEFAULT_USER_ID), true,
-                List.of(DEFAULT_SEED_COLOR), DEFAULT_CONTRAST, DEFAULT_STYLE);
+                ThemeSeeds.of(DEFAULT_SEED_COLOR), DEFAULT_CONTRAST, DEFAULT_STYLE);
         return mThemeStateManager.getState(DEFAULT_USER_ID);
     }
 

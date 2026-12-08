@@ -18,7 +18,6 @@ package com.android.systemui.display.dagger
 
 import android.content.Context
 import android.view.Display
-import android.view.WindowManager.LayoutParams.TYPE_STATUS_BAR
 import android.window.WindowContext
 import com.android.systemui.common.ui.WindowContextConfigurationController
 import com.android.systemui.common.ui.WindowContextConfigurationControllerImpl
@@ -26,16 +25,14 @@ import com.android.systemui.common.ui.data.repository.ConfigurationRepository
 import com.android.systemui.common.ui.data.repository.ConfigurationRepositoryImpl
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractorImpl
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAwareStatusBar
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayId
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.display.DisplayLifecycleListener
 import com.android.systemui.display.data.repository.DisplayWindowPropertiesRepository
 import com.android.systemui.statusbar.policy.ConfigurationController
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.IntoSet
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Additional module to provide a [ConfigurationController] related to a specific display.
@@ -67,7 +64,8 @@ class PerDisplayConfigurationModule {
                 | PerDisplayConfigurationModule is wrong, or that you're injecting a
                 | @DisplayAware window context in a class used by the default display. This is
                 | not possible as the statusbar window context is used for this binding, but for
-                | the default display we're not creating a new window context."""
+                | the default display we're not creating a new window context.
+                """
                     .trimMargin()
             )
         }
@@ -77,7 +75,8 @@ class PerDisplayConfigurationModule {
                 |Unable to cast status bar context to WindowContext. I
                 |f the statusbar is not using WindowContext, this will not work and you should
                 | remove PerDisplayConfigurationModule from your dagger graph and any dependency
-                | on its classes."""
+                | on its classes.
+                """
                     .trimMargin()
             )
     }
@@ -120,8 +119,8 @@ class PerDisplayConfigurationModule {
     fun provideDisplayWindowContextConfigurationControllerLifecycleObserver(
         @DisplayAware displayConfigurationController: Lazy<WindowContextConfigurationController>,
         @DisplayAware displayId: Int,
-    ): SystemUIDisplaySubcomponent.LifecycleListener =
-        object : SystemUIDisplaySubcomponent.LifecycleListener {
+    ): DisplayLifecycleListener =
+        object : DisplayLifecycleListener {
             override fun start() {
                 if (displayId != Display.DEFAULT_DISPLAY) {
                     displayConfigurationController.get().start()
@@ -144,11 +143,16 @@ class PerDisplayConfigurationModule {
         configurationRepositoryFactory: ConfigurationRepositoryImpl.Factory,
         @DisplayAware displayId: Int,
         globalConfigurationRepository: ConfigurationRepository,
+        @DisplayAware displayCoroutineScope: CoroutineScope,
     ): ConfigurationRepository =
         if (displayId == Display.DEFAULT_DISPLAY) {
             globalConfigurationRepository
         } else {
-            configurationRepositoryFactory.create(context.get(), configurationController.get())
+            configurationRepositoryFactory.create(
+                context.get(),
+                configurationController.get(),
+                displayCoroutineScope,
+            )
         }
 
     @Provides

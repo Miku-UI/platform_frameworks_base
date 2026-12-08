@@ -19,26 +19,20 @@ package android.processor.devicepolicy;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
-/**
- * Describes the DPC types that are allowed to set this policy.
- */
+/** Describes the DPC types that are allowed to set this policy. */
 @Retention(RetentionPolicy.SOURCE)
 public @interface AllowedDpcTypes {
-    /**
-     * Value used indicate that DPCs of the given type are allowed to set the policy.
-     */
+    /** Value used indicate that DPCs of the given type are allowed to set the policy. */
     public static final int ALLOWED = 1;
-    /**
-     * Value used indicate that DPCs of the given type are not allowed to set the policy.
-     */
+
+    /** Value used indicate that DPCs of the given type are not allowed to set the policy. */
     public static final int DISALLOWED = 2;
 
     /**
-     * Only applicable to `affiliatedFullUserProfileOwner`. Indicates that the value for this field
-     * will be inherited from `unaffiliatedFullUserProfileOwner`. As the default, it should not be
-     * specified explicitly.
+     * Only applicable to `fullUserProfileOwner`. Indicates that the DPC is allowed to set the
+     * policy if and only if the current user is affiliated.
      */
-    public static final int SAME_AS_UNAFFILIATED = 3;
+    public static final int ALLOWED_WHEN_AFFILIATED = 3;
 
     public int deviceOwner();
 
@@ -46,12 +40,10 @@ public @interface AllowedDpcTypes {
 
     public int managedProfileOwnerOfPersonalOwnedDevice();
 
-    public int unaffiliatedFullUserProfileOwner();
+    public int fullUserProfileOwner();
 
     // Niche DPC types. You most likely don't need to use these.
     public int financedDeviceOwner() default DISALLOWED;
 
     public int profileOwnerOnUser0() default DISALLOWED;
-
-    public int affiliatedFullUserProfileOwner() default SAME_AS_UNAFFILIATED;
 }

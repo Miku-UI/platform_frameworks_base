@@ -25,6 +25,8 @@ import static org.mockito.Mockito.never;
 import static java.io.File.createTempFile;
 import static java.nio.file.Files.createTempDirectory;
 
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.DeadObjectException;
 import android.os.IBinder;
 import android.os.RemoteException;
@@ -36,8 +38,13 @@ import android.tools.traces.io.ResultWriter;
 import android.tools.traces.monitors.PerfettoTraceMonitor;
 
 import com.android.internal.protolog.IProtoLogConfigurationService.RegisterClientArgs;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket;
+import com.android.internal.tracing.winscope.protos.lite.Protolog.ProtoLogLevel;
+import com.android.internal.tracing.winscope.protos.lite.Protolog.ProtoLogViewerConfig;
 
 import com.google.common.truth.Truth;
+import com.google.protobuf.ExtensionRegistryLite;
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.Before;
@@ -49,8 +56,6 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.MockitoJUnitRunner;
 
-import perfetto.protos.Protolog.ProtoLogViewerConfig;
-import perfetto.protos.ProtologCommon;
 import perfetto.protos.TraceOuterClass.Trace;
 import perfetto.protos.TracePacketOuterClass.TracePacket;
 
@@ -83,15 +88,18 @@ public class ProtoLogConfigurationServiceTest {
                             ProtoLogViewerConfig.MessageData.newBuilder()
                                     .setMessageId(1)
                                     .setMessage("My Test Debug Log Message %b")
-                                    .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
+                                    .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
                                     .setGroupId(1)
                     ).addMessages(
                             ProtoLogViewerConfig.MessageData.newBuilder()
                                     .setMessageId(2)
                                     .setMessage("My Test Verbose Log Message %b")
-                                    .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_VERBOSE)
+                                    .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_VERBOSE)
                                     .setGroupId(1)
                     ).build();
+
+    @Mock
+    Context mMockContext;
 
     @Mock
     IProtoLogClient mMockClient;
@@ -119,6 +127,7 @@ public class ProtoLogConfigurationServiceTest {
     ArgumentCaptor<IBinder.DeathRecipient> mSecondDeathRecipientArgumentCaptor;
 
     private File mViewerConfigFile;
+    private List<String> mTrustedPaths;
 
     public ProtoLogConfigurationServiceTest() throws IOException {
     }
@@ -129,12 +138,13 @@ public class ProtoLogConfigurationServiceTest {
         Mockito.when(mSecondMockClient.asBinder()).thenReturn(mSecondMockClientBinder);
 
         try {
-            mViewerConfigFile = File.createTempFile("viewer-config", ".pb");
+            mViewerConfigFile = File.createTempFile("viewer-config", ".protolog.pb");
             try (var fos = new FileOutputStream(mViewerConfigFile);
                     BufferedOutputStream bos = new BufferedOutputStream(fos)) {
 
                 bos.write(VIEWER_CONFIG.toByteArray());
             }
+            mTrustedPaths = List.of(mViewerConfigFile.getCanonicalFile().getParent() + "/");
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -142,7 +152,8 @@ public class ProtoLogConfigurationServiceTest {
 
     @Test
     public void canRegisterClientWithGroupsOnly() throws RemoteException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -156,7 +167,10 @@ public class ProtoLogConfigurationServiceTest {
     @Test
     public void willDumpViewerConfigOnlyOnceOnTraceStop()
             throws RemoteException, InvalidProtocolBufferException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl(
+                mMockContext,
+                ProtoLog.getSharedSingleInstanceDataSource(),
+                mTrustedPaths);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -174,16 +188,21 @@ public class ProtoLogConfigurationServiceTest {
         final ResultReader reader = new ResultReader(mWriter.write());
         final byte[] traceData = reader.readBytes(TraceType.PERFETTO, Tag.ALL);
 
-        final Trace trace = Trace.parseFrom(traceData);
+        final ExtensionRegistryLite registry = ExtensionRegistryLite.newInstance();
+        FrameworksNativeWinscope.registerAllExtensions(registry);
+        final Trace trace = Trace.parseFrom(traceData, registry);
 
         final List<TracePacket> configPackets = trace.getPacketList().stream()
-                .filter(it -> it.hasProtologViewerConfig())
+                .filter(it -> it.hasExtension(
+                        FrameworksNativeWinscopeTracePacket.protologViewerConfig))
                 // Exclude viewer configs from regular system tracing
                 .filter(it ->
-                        it.getProtologViewerConfig().getGroups(0).getName().equals(TEST_GROUP))
+                        it.getExtension(FrameworksNativeWinscopeTracePacket.protologViewerConfig)
+                                .getGroups(0).getName().equals(TEST_GROUP))
                 .toList();
         Truth.assertThat(configPackets).hasSize(1);
-        Truth.assertThat(configPackets.get(0).getProtologViewerConfig().toString())
+        Truth.assertThat(configPackets.get(0).getExtension(
+                FrameworksNativeWinscopeTracePacket.protologViewerConfig).toString())
                 .isEqualTo(VIEWER_CONFIG.toString());
     }
 
@@ -192,7 +211,11 @@ public class ProtoLogConfigurationServiceTest {
             throws RemoteException, FileNotFoundException {
         final ProtoLogConfigurationServiceImpl.ViewerConfigFileTracer tracer =
                 Mockito.mock(ProtoLogConfigurationServiceImpl.ViewerConfigFileTracer.class);
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl(tracer);
+        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl(
+                mMockContext,
+                ProtoLog.getSharedSingleInstanceDataSource(),
+                tracer,
+                mTrustedPaths);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -215,7 +238,7 @@ public class ProtoLogConfigurationServiceTest {
 
     @Test
     public void sendEnableLoggingToLogcatToClient() throws RemoteException {
-        final var service = new ProtoLogConfigurationServiceImpl();
+        final var service = new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -232,7 +255,8 @@ public class ProtoLogConfigurationServiceTest {
 
     @Test
     public void sendDisableLoggingToLogcatToClient() throws RemoteException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -249,7 +273,8 @@ public class ProtoLogConfigurationServiceTest {
 
     @Test
     public void doNotSendLoggingToLogcatToClientWithoutRegisteredGroup() throws RemoteException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -267,7 +292,7 @@ public class ProtoLogConfigurationServiceTest {
     @Test
     public void sendEnableLoggingToLogcatToAllClientsWhenNoGroupIsProvided()
             throws RemoteException {
-        final var service = new ProtoLogConfigurationServiceImpl();
+        final var service = new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -296,7 +321,8 @@ public class ProtoLogConfigurationServiceTest {
     @Test
     public void sendDisableLoggingToLogcatToAllClientsWhenNoGroupIsProvided()
             throws RemoteException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(mMockContext);
 
         final RegisterClientArgs args = new RegisterClientArgs();
         args.groups = new String[] { TEST_GROUP };
@@ -324,7 +350,8 @@ public class ProtoLogConfigurationServiceTest {
 
     @Test
     public void handlesToggleToLogcatBeforeClientIsRegistered() throws RemoteException {
-        final ProtoLogConfigurationService service = new ProtoLogConfigurationServiceImpl();
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(mMockContext);
 
         Truth.assertThat(service.getGroups()).asList().doesNotContain(TEST_GROUP);
         service.enableProtoLogToLogcat(Mockito.mock(PrintWriter.class), TEST_GROUP);
@@ -343,7 +370,7 @@ public class ProtoLogConfigurationServiceTest {
     @Test
     public void doesNotThrowWhenClientDiesDuringToggle() throws RemoteException {
         // Verifies that a DeadObjectException is caught and handled gracefully.
-        final var service = new ProtoLogConfigurationServiceImpl();
+        final var service = new ProtoLogConfigurationServiceImpl(mMockContext);
         final var mockPrintWriter = Mockito.mock(PrintWriter.class);
 
         // Register a client.
@@ -366,5 +393,80 @@ public class ProtoLogConfigurationServiceTest {
 
         // Verify that the failure was reported to the PrintWriter.
         Mockito.verify(mockPrintWriter).println("- Failed (client may have died)");
+    }
+
+    @Test
+    public void dumpsStatusCorrectly() throws RemoteException {
+        final ProtoLogConfigurationService service =
+                new ProtoLogConfigurationServiceImpl(
+                        mMockContext,
+                        ProtoLog.getSharedSingleInstanceDataSource(),
+                        mTrustedPaths);
+        final var stringWriter = new java.io.StringWriter();
+        final var printWriter = new PrintWriter(stringWriter);
+
+        final RegisterClientArgs args = new RegisterClientArgs();
+        args.groups = new String[] { TEST_GROUP };
+        args.groupsDefaultLogcatStatus = new boolean[] { true };
+        args.viewerConfigFile = mViewerConfigFile.getAbsolutePath();
+        service.registerClient(mMockClient, args);
+
+        service.dump(printWriter);
+        printWriter.flush();
+
+        final String output = stringWriter.toString();
+        Truth.assertThat(output).contains("ProtoLog Configuration Service");
+        Truth.assertThat(output).contains("Registered clients: 1");
+        Truth.assertThat(output).contains("Registered groups: 1");
+        Truth.assertThat(output).contains("Viewer Config Files:");
+        Truth.assertThat(output).contains(mViewerConfigFile.getAbsolutePath());
+        Truth.assertThat(output).contains("Registered Groups:");
+        Truth.assertThat(output).contains(TEST_GROUP + ": logcat=true");
+        Truth.assertThat(output).contains("Clients:");
+        Truth.assertThat(output).contains("Viewer config: " + mViewerConfigFile.getAbsolutePath());
+        Truth.assertThat(output).contains("Groups: [" + TEST_GROUP + "]");
+    }
+
+    @Test
+    public void dumpDeniedWithoutDumpPermission() {
+        Mockito.when(mMockContext.checkCallingOrSelfPermission(android.Manifest.permission.DUMP))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+
+        final ProtoLogConfigurationServiceImpl service =
+                new ProtoLogConfigurationServiceImpl(
+                        mMockContext,
+                        ProtoLog.getSharedSingleInstanceDataSource(),
+                        mTrustedPaths);
+        final var stringWriter = new java.io.StringWriter();
+        final var printWriter = new PrintWriter(stringWriter);
+
+        service.dump(new java.io.FileDescriptor(), printWriter, new String[0]);
+        printWriter.flush();
+
+        final String output = stringWriter.toString();
+        Truth.assertThat(output)
+                .contains("Permission Denial: can't dump ProtoLogConfigurationService");
+        Truth.assertThat(output).doesNotContain("Active tracing instances:");
+    }
+
+    @Test
+    public void dumpAllowedWithDumpPermission() {
+        Mockito.when(mMockContext.checkCallingOrSelfPermission(android.Manifest.permission.DUMP))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        final ProtoLogConfigurationServiceImpl service =
+                new ProtoLogConfigurationServiceImpl(
+                        mMockContext,
+                        ProtoLog.getSharedSingleInstanceDataSource(),
+                        mTrustedPaths);
+        final var stringWriter = new java.io.StringWriter();
+        final var printWriter = new PrintWriter(stringWriter);
+
+        service.dump(new java.io.FileDescriptor(), printWriter, new String[0]);
+        printWriter.flush();
+
+        final String output = stringWriter.toString();
+        Truth.assertThat(output).contains("ProtoLog Configuration Service");
+        Truth.assertThat(output).contains("Active tracing instances:");
     }
 }

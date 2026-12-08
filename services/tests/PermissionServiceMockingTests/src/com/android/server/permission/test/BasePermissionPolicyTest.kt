@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+@file:Suppress("ktlint:standard:no-wildcard-imports")
+
 package com.android.server.permission.test
 
 import android.Manifest
@@ -36,11 +38,11 @@ import com.android.internal.pm.pkg.component.ParsedValidPurpose
 import com.android.modules.utils.testing.ExtendedMockitoRule
 import com.android.server.extendedtestutils.wheneverStatic
 import com.android.server.permission.access.MutableAccessState
-import com.android.server.permission.access.MutableUserState
+import com.android.server.permission.access.MutablePermissionUserState
 import com.android.server.permission.access.MutateStateScope
-import com.android.server.permission.access.immutable.* // ktlint-disable no-wildcard-imports
-import com.android.server.permission.access.permission.AppIdPermissionPolicy
+import com.android.server.permission.access.immutable.*
 import com.android.server.permission.access.permission.Permission
+import com.android.server.permission.access.permission.PermissionPolicy
 import com.android.server.permission.access.util.hasBits
 import com.android.server.pm.parsing.PackageInfoUtils
 import com.android.server.pm.pkg.AndroidPackage
@@ -54,7 +56,7 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyLong
 
-/** Mocking unit test for AppIdPermissionPolicy. */
+/** Mocking unit test for PermissionPolicy. */
 @RunWith(AndroidJUnit4::class)
 abstract class BasePermissionPolicyTest {
     protected lateinit var oldState: MutableAccessState
@@ -66,16 +68,14 @@ abstract class BasePermissionPolicyTest {
         mockParsedPermission(PERMISSION_TREE_NAME, PACKAGE_NAME_0, isTree = true)
     protected val defaultPermission = mockParsedPermission(PERMISSION_NAME_0, PACKAGE_NAME_0)
 
-    protected val appIdPermissionPolicy = AppIdPermissionPolicy()
+    protected val permissionPolicy = PermissionPolicy()
 
     @Rule
     @JvmField
     val extendedMockitoRule =
         ExtendedMockitoRule.Builder(this).spyStatic(PackageInfoUtils::class.java).build()
 
-    @Rule
-    @JvmField
-    val setFlagsRule: SetFlagsRule = SetFlagsRule()
+    @Rule @JvmField val setFlagsRule: SetFlagsRule = SetFlagsRule()
 
     @Before
     fun baseSetUp() {
@@ -89,7 +89,7 @@ abstract class BasePermissionPolicyTest {
 
     protected fun createUserState(userId: Int) {
         oldState.mutateExternalState().mutateUserIds().add(userId)
-        oldState.mutateUserStatesNoWrite().put(userId, MutableUserState())
+        oldState.mutatePermissionUserStatesNoWrite().put(userId, MutablePermissionUserState())
     }
 
     private fun mockPackageInfoUtilsGeneratePermissionInfo() {
@@ -227,7 +227,7 @@ abstract class BasePermissionPolicyTest {
         permissionGroups: List<ParsedPermissionGroup> = emptyList(),
         permissions: List<ParsedPermission> = emptyList(),
         isSignatureMatching: Boolean = false,
-        usesPermissionMapping: Map<String, ParsedUsesPermission> = emptyMap()
+        usesPermissionMapping: Map<String, ParsedUsesPermission> = emptyMap(),
     ): AndroidPackage = mock {
         whenever(this.packageName).thenReturn(packageName)
         whenever(this.targetSdkVersion).thenReturn(targetSdkVersion)
@@ -350,9 +350,10 @@ abstract class BasePermissionPolicyTest {
         val appId = state.externalState.packageStates[permissionInfo.packageName]!!.appId
         val permission = Permission(permissionInfo, isReconciled, type, appId)
         if (parsedPermission.isTree) {
-            state.mutateSystemState().mutatePermissionTrees()[permission.name] = permission
+            state.mutatePermissionSystemState().mutatePermissionTrees()[permission.name] =
+                permission
         } else {
-            state.mutateSystemState().mutatePermissions()[permission.name] = permission
+            state.mutatePermissionSystemState().mutatePermissions()[permission.name] = permission
         }
     }
 
@@ -360,7 +361,7 @@ abstract class BasePermissionPolicyTest {
         parsedPermissionGroup: ParsedPermissionGroup,
         state: MutableAccessState = oldState,
     ) {
-        state.mutateSystemState().mutatePermissionGroups()[parsedPermissionGroup.name] =
+        state.mutatePermissionSystemState().mutatePermissionGroups()[parsedPermissionGroup.name] =
             PackageInfoUtils.generatePermissionGroupInfo(
                 parsedPermissionGroup,
                 PackageManager.GET_META_DATA.toLong(),
@@ -370,17 +371,17 @@ abstract class BasePermissionPolicyTest {
     protected fun getPermission(
         permissionName: String,
         state: MutableAccessState = newState,
-    ): Permission? = state.systemState.permissions[permissionName]
+    ): Permission? = state.permissionSystemState.permissions[permissionName]
 
     protected fun getPermissionTree(
         permissionTreeName: String,
         state: MutableAccessState = newState,
-    ): Permission? = state.systemState.permissionTrees[permissionTreeName]
+    ): Permission? = state.permissionSystemState.permissionTrees[permissionTreeName]
 
     protected fun getPermissionGroup(
         permissionGroupName: String,
         state: MutableAccessState = newState,
-    ): PermissionGroupInfo? = state.systemState.permissionGroups[permissionGroupName]
+    ): PermissionGroupInfo? = state.permissionSystemState.permissionGroups[permissionGroupName]
 
     protected fun getPermissionFlags(
         appId: Int,
@@ -388,7 +389,10 @@ abstract class BasePermissionPolicyTest {
         permissionName: String,
         state: MutableAccessState = newState,
     ): Int =
-        state.userStates[userId]?.appIdPermissionFlags?.get(appId).getWithDefault(permissionName, 0)
+        state.permissionUserStates[userId]
+            ?.appIdPermissionFlags
+            ?.get(appId)
+            .getWithDefault(permissionName, 0)
 
     protected fun setPermissionFlags(
         appId: Int,
@@ -398,7 +402,7 @@ abstract class BasePermissionPolicyTest {
         state: MutableAccessState = oldState,
     ) =
         state
-            .mutateUserState(userId)!!
+            .mutatePermissionUserState(userId)!!
             .mutateAppIdPermissionFlags()
             .mutateOrPut(appId) { MutableIndexedMap() }
             .put(permissionName, flags)

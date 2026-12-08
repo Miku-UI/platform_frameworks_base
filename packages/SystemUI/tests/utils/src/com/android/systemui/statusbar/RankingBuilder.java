@@ -18,7 +18,9 @@ package com.android.systemui.statusbar;
 
 import static android.app.NotificationManager.IMPORTANCE_UNSPECIFIED;
 
+import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
+import android.app.Flags;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager.Importance;
@@ -60,6 +62,8 @@ public class RankingBuilder {
     private int mProposedImportance = IMPORTANCE_UNSPECIFIED;
     private boolean mSensitiveContent = false;
     private String mSummarization = null;
+    private int mHighestPriorityMatchingRule = 0;
+    private int mAgentInteractionFlags = 0;
 
     public RankingBuilder() {
     }
@@ -89,6 +93,8 @@ public class RankingBuilder {
         mProposedImportance = ranking.getProposedImportance();
         mSensitiveContent = ranking.hasSensitiveContent();
         mSummarization = ranking.getSummarization();
+        mHighestPriorityMatchingRule = ranking.getHighestPriorityMatchingRule();
+        mAgentInteractionFlags = ranking.getAgentInteractionFlags();
     }
 
     public RankingBuilder(StatusBarNotification sbn) {
@@ -121,7 +127,9 @@ public class RankingBuilder {
                 mIsBubble,
                 mProposedImportance,
                 mSensitiveContent,
-                mSummarization);
+                mSummarization,
+                mHighestPriorityMatchingRule,
+                mAgentInteractionFlags);
         return ranking;
     }
 
@@ -243,6 +251,20 @@ public class RankingBuilder {
 
     public RankingBuilder setSummarization(String summary) {
         mSummarization = summary;
+        return this;
+    }
+
+    public RankingBuilder setHighestPriorityMatchingRule(int ruleId) {
+        mHighestPriorityMatchingRule = ruleId;
+        return this;
+    }
+
+    /**
+     * @param flags the agent interaction flags.
+     */
+    @FlaggedApi(Flags.FLAG_STATUS_BAR_AGENT_ICON)
+    public RankingBuilder setAgentInteractionFlags(int flags) {
+        mAgentInteractionFlags = flags;
         return this;
     }
 

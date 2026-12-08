@@ -16,12 +16,15 @@
 
 package com.android.systemui.screencapture.record.largescreen.ui.compose
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toAndroidRect
@@ -45,7 +48,7 @@ fun PreCaptureToolbar(
     viewModel: PreCaptureToolbarViewModel,
     selectedCaptureType: ScreenCaptureType,
     selectedCaptureRegion: ScreenCaptureRegion,
-    onCaptureTypeSelected: (ScreenCaptureType) -> Unit,
+    onCaptureTypeClicked: (ScreenCaptureType) -> Unit,
     onCaptureRegionSelected: (ScreenCaptureRegion) -> Unit,
     onCloseClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -78,7 +81,7 @@ fun PreCaptureToolbar(
                 icon = recordIcon,
                 label = recordButtonLabel,
                 isSelected = selectedCaptureType == ScreenCaptureType.RECORDING,
-                onClick = { onCaptureTypeSelected(ScreenCaptureType.RECORDING) },
+                onClick = { onCaptureTypeClicked(ScreenCaptureType.RECORDING) },
                 hasTooltip = false,
             ),
             RadioButtonGroupItem(
@@ -86,7 +89,7 @@ fun PreCaptureToolbar(
                 unselectedIcon = screenshotUnselectedIcon,
                 label = screenshotButtonLabel,
                 isSelected = selectedCaptureType == ScreenCaptureType.SCREENSHOT,
-                onClick = { onCaptureTypeSelected(ScreenCaptureType.SCREENSHOT) },
+                onClick = { onCaptureTypeClicked(ScreenCaptureType.SCREENSHOT) },
                 hasTooltip = false,
             ),
         )
@@ -139,17 +142,15 @@ fun PreCaptureToolbar(
         )
 
     val captureRegionButtonItems = buildList {
-        if (viewModel.appWindowRegionSupported) {
-            add(
-                RadioButtonGroupItem(
-                    icon = appWindowIcon,
-                    isSelected = (selectedCaptureRegion == ScreenCaptureRegion.APP_WINDOW),
-                    onClick = { onCaptureRegionSelected(ScreenCaptureRegion.APP_WINDOW) },
-                    contentDescription = appWindowButtonContentDescription,
-                    hasTooltip = true,
-                )
+        add(
+            RadioButtonGroupItem(
+                icon = appWindowIcon,
+                isSelected = (selectedCaptureRegion == ScreenCaptureRegion.APP_WINDOW),
+                onClick = { onCaptureRegionSelected(ScreenCaptureRegion.APP_WINDOW) },
+                contentDescription = appWindowButtonContentDescription,
+                hasTooltip = true,
             )
-        }
+        )
 
         if (
             selectedCaptureType == ScreenCaptureType.SCREENSHOT ||
@@ -191,23 +192,22 @@ fun PreCaptureToolbar(
                 }
                 .graphicsLayer { alpha = viewModel.toolbarOpacity },
     ) {
-        Row {
-            if (viewModel.screenRecordingSupported) {
-                CaptureSettingsMenu(
-                    viewModel,
-                    screenRecordingSelected = selectedCaptureType == ScreenCaptureType.RECORDING,
-                )
-            }
+        Row(
+            modifier = Modifier.width(IntrinsicSize.Max),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CaptureSettingsMenu(
+                viewModel,
+                screenRecordingSelected = selectedCaptureType == ScreenCaptureType.RECORDING,
+            )
 
             Spacer(Modifier.size(8.dp))
 
             RadioButtonGroup(items = captureRegionButtonItems)
 
-            if (viewModel.screenRecordingSupported) {
-                Spacer(Modifier.size(16.dp))
+            Spacer(Modifier.size(16.dp))
 
-                RadioButtonGroup(items = captureTypeButtonItems)
-            }
+            RadioButtonGroup(items = captureTypeButtonItems)
         }
     }
 }

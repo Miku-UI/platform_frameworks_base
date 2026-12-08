@@ -71,18 +71,18 @@ class ListOfPackageProcessor(processingEnv: ProcessingEnvironment) :
             )
         }
 
+        val typeSpecificMetadataBuilder =
+            TypeSpecificPolicyMetadata.ListPolicyMetadata.newBuilder()
+                .setPackageMetadata(
+                    TypeSpecificPolicyMetadata.PackagePolicyMetadata.getDefaultInstance()
+                )
+                .setEmptyListAllowed(listOfPackageDefinition.emptyListAllowed)
+                .setResolutionMechanism(getResolutionMechanism(listOfPackageDefinition, element))
+                .setMaxListLength(listOfPackageDefinition.maxListLength)
+
         val typeSpecificMetadata =
             TypeSpecificPolicyMetadata.newBuilder()
-                .setListMetadata(
-                    TypeSpecificPolicyMetadata.ListPolicyMetadata.newBuilder()
-                        .setPackageMetadata(
-                            TypeSpecificPolicyMetadata.PackagePolicyMetadata.getDefaultInstance()
-                        )
-                        .setEmptyListAllowed(listOfPackageDefinition.emptyListAllowed)
-                        .setResolutionMechanism(
-                            getResolutionMechanism(listOfPackageDefinition, element)
-                        )
-                )
+                .setListMetadata(typeSpecificMetadataBuilder)
                 .build()
 
         return Pair(typeSpecificMetadata, listOfPackageDefinition.base)

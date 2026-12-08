@@ -17,7 +17,9 @@
 package com.android.internal.pm.permission;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.util.DataClass;
 
@@ -31,9 +33,9 @@ import com.android.internal.util.DataClass;
  * behaviour behind a permission. In these instances, we ensure applications
  * targeting older platform versions are implicitly granted the correct set of
  * permissions.
- *
- * @hide
  */
+@RavenwoodKeepWholeClass
+@Hide
 @DataClass(genGetters = true, genBuilder = false)
 public class CompatibilityPermissionInfo {
 
@@ -46,9 +48,8 @@ public class CompatibilityPermissionInfo {
      *
      * NOTE: These must be declared in SDK version order, with permissions
      * added to newer SDKs appearing before those added to older SDKs.
-     *
-     * @hide
      */
+    @Hide
     public static final CompatibilityPermissionInfo[] COMPAT_PERMS =
             new CompatibilityPermissionInfo[]{
                     new CompatibilityPermissionInfo(Manifest.permission.POST_NOTIFICATIONS,
@@ -79,8 +80,7 @@ public class CompatibilityPermissionInfo {
             @NonNull String name,
             int sdkVersion) {
         this.mName = name;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mName);
+        java.util.Objects.requireNonNull(mName);
         this.mSdkVersion = sdkVersion;
 
         // onConstructed(); // You can define this method to get a callback
@@ -97,7 +97,7 @@ public class CompatibilityPermissionInfo {
     }
 
     @DataClass.Generated(
-            time = 1701338392152L,
+            time = 1783571640662L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/com/android/internal/pm/permission/CompatibilityPermissionInfo.java",
             inputSignatures = "private final @android.annotation.NonNull java.lang.String mName\nprivate final  int mSdkVersion\npublic static final  com.android.internal.pm.permission.CompatibilityPermissionInfo[] COMPAT_PERMS\nclass CompatibilityPermissionInfo extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genGetters=true, genBuilder=false)")

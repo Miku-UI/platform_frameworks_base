@@ -27,7 +27,6 @@ import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
-import com.android.server.power.feature.flags.Flags;
 
 import java.io.PrintWriter;
 import java.text.SimpleDateFormat;
@@ -97,6 +96,7 @@ final class WakeLockLog {
     private static final int LEVEL_PROXIMITY_SCREEN_OFF_WAKE_LOCK = 5;
     private static final int LEVEL_DOZE_WAKE_LOCK = 6;
     private static final int LEVEL_DRAW_WAKE_LOCK = 7;
+    private static final int LEVEL_PARTIAL_SLEEP_WAKE_LOCK = 8;
 
     private static final String[] LEVEL_TO_STRING = {
         "override",
@@ -106,7 +106,8 @@ final class WakeLockLog {
         "screen-bright",
         "prox",
         "doze",
-        "draw"
+        "draw",
+        "partial-sleep"
     };
 
     /**
@@ -281,8 +282,7 @@ final class WakeLockLog {
         synchronized (mLock) {
             final TagData tagData = mTagDatabase.findOrCreateTag(
                     tag, ownerUid,
-                    (Flags.dontChurnTagDatabaseOnRelease()
-                            ? eventType == TYPE_ACQUIRE : true)/* shouldCreate */);
+                    eventType == TYPE_ACQUIRE /* shouldCreate */);
             mLog.addEntry(new LogEntry(time, eventType, tagData, flags));
         }
     }
@@ -323,6 +323,9 @@ final class WakeLockLog {
                 break;
             case PowerManager.SCREEN_TIMEOUT_OVERRIDE_WAKE_LOCK:
                 newFlags = LEVEL_SCREEN_TIMEOUT_OVERRIDE_WAKE_LOCK;
+                break;
+            case PowerManager.PARTIAL_SLEEP_WAKE_LOCK:
+                newFlags = LEVEL_PARTIAL_SLEEP_WAKE_LOCK;
                 break;
             default:
                 Slog.w(TAG, "Unsupported lock level for logging, flags: " + flags);

@@ -17,7 +17,6 @@
 package com.android.server.display;
 
 import android.content.Context;
-import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.util.Slog;
@@ -25,7 +24,6 @@ import android.view.Display;
 import android.view.SurfaceControl;
 
 import com.android.internal.util.function.pooled.PooledLambda;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.mode.DisplayModeDirector;
 
 import java.io.PrintWriter;
@@ -49,7 +47,6 @@ public abstract class DisplayAdapter {
     private final Handler mHandler;
     private final Listener mListener;
     private final String mName;
-    private final DisplayManagerFlags mFeatureFlags;
 
     public static final int DISPLAY_DEVICE_EVENT_ADDED = 1;
     public static final int DISPLAY_DEVICE_EVENT_CHANGED = 2;
@@ -57,13 +54,12 @@ public abstract class DisplayAdapter {
 
     // Called with SyncRoot lock held.
     DisplayAdapter(DisplayManagerService.SyncRoot syncRoot, Context context, Handler handler,
-            Listener listener, String name, DisplayManagerFlags featureFlags) {
+            Listener listener, String name) {
         mSyncRoot = syncRoot;
         mContext = context;
         mHandler = handler;
         mListener = listener;
         mName = name;
-        mFeatureFlags = featureFlags;
     }
 
     /**
@@ -93,10 +89,6 @@ public abstract class DisplayAdapter {
      */
     public final String getName() {
         return mName;
-    }
-
-    public final DisplayManagerFlags getFeatureFlags() {
-        return mFeatureFlags;
     }
 
     /**
@@ -147,7 +139,12 @@ public abstract class DisplayAdapter {
         }
     }
 
-    public void applyBatchDisplayModeUpdatesLocked(
+    /**
+     * Sends a batch of desired display mode specs to surface flinger.
+     * @param applyToken The token to use for applying the batch display mode updates.
+     * @param specs The map of display devices to their desired display mode specs.
+     */
+    public void applyBatchDisplayModeUpdatesLocked(IBinder applyToken,
             Map<DisplayDevice, DisplayModeDirector.DesiredDisplayModeSpecs> specs) {
         List<SurfaceControl.DesiredDisplayModeSpecs> localSpecs = new ArrayList<>();
         for (var entry : specs.entrySet()) {
@@ -158,13 +155,16 @@ public abstract class DisplayAdapter {
             if (this instanceof LocalDisplayAdapter) {
                 LocalDisplayAdapter.LocalDisplayDevice localDevice =
                         (LocalDisplayAdapter.LocalDisplayDevice) device;
-                localSpecs.add(localDevice.getDisplayModeSpecs(entry.getValue()));
+                SurfaceControl.DesiredDisplayModeSpecs sfSpecs =
+                        localDevice.getDisplayModeSpecs(entry.getValue());
+                if (sfSpecs != null) {
+                    localSpecs.add(sfSpecs);
+                }
             } else if (this instanceof OverlayDisplayAdapter) {
                 ((OverlayDisplayAdapter.OverlayDisplayDevice) device)
                         .applyDisplayModeUpdateLocked(entry.getValue().baseModeId);
             }
         }
-        IBinder applyToken = new Binder();
         if ((this instanceof LocalDisplayAdapter) && (!localSpecs.isEmpty())) {
             Slog.i(ModeRequestManager.TAG, "Applying batch display mode updates.");
             getHandler().sendMessage(PooledLambda.obtainMessage(

@@ -21,6 +21,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,25 +31,32 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -147,14 +157,18 @@ fun BundleHeader(viewModel: BundleHeaderViewModel, modifier: Modifier = Modifier
         modifier =
             modifier.heightIn(min = dimensionResource(R.dimen.notification_bundle_header_height))
     ) {
-        Background(background = viewModel.backgroundDrawable, modifier = Modifier.matchParentSize())
+        Background(
+            background = viewModel.backgroundDrawable,
+            viewModel = viewModel,
+            modifier = Modifier.matchParentSize(),
+        )
         SceneTransitionLayout(
             state = state,
             // The BundleHeader is clickable, but clicks are handled at the level of the
             // ExpandableNotificationRow. We clear all semantics here so that accessibility focus
             // remains on the same element as handles the clicks and actions.
             modifier = Modifier.clearAndSetSemantics {},
-            debugName = "Bundle Header (${stringResource(viewModel.titleText)})",
+            debugName = "Bundle Header (${viewModel.titleText.getComposableText()})",
         ) {
             scene(BundleHeader.Scenes.Collapsed) {
                 BundleHeaderContent(viewModel, collapsed = true)
@@ -167,14 +181,54 @@ fun BundleHeader(viewModel: BundleHeaderViewModel, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun Background(background: Drawable?, modifier: Modifier = Modifier) {
+private fun Background(
+    background: Drawable?,
+    viewModel: BundleHeaderViewModel,
+    modifier: Modifier = Modifier,
+) {
     if (background != null) {
         val painter = rememberDrawablePainter(drawable = background)
+        val view = LocalView.current
+        val drawable = remember {
+            view.viewRootImpl.createBackgroundBlurDrawable().apply {
+                setBlurRadius(0)
+                setXfermode(null)
+            }
+        }
+        val blurRadius = dimensionResource(R.dimen.notification_background_blur_radius)
+        val backgroundBlurModifier =
+            if (viewModel.shouldShowBlur) {
+                Modifier.drawBehind {
+                    drawable.apply {
+                        alpha = (viewModel.blurAlpha * 255).toInt()
+                        setCornerRadius(
+                            viewModel.topRadius,
+                            viewModel.topRadius,
+                            viewModel.bottomRadius,
+                            viewModel.bottomRadius,
+                        )
+                        setBlurRadius(blurRadius.roundToPx())
+                    }
+                    drawIntoCanvas { canvas ->
+                        drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+                        drawable.draw(canvas.nativeCanvas)
+                    }
+                }
+            } else {
+                SideEffect {
+                    drawable.apply {
+                        // Stop BackgroundBlurDrawable from dispatching blur regions
+                        // to SF since now blur radius is set to 0.
+                        setBlurRadius(0)
+                    }
+                }
+                null
+            }
         Image(
             painter = painter,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier,
+            modifier = modifier.then(backgroundBlurModifier ?: Modifier),
         )
     }
 }
@@ -206,7 +260,7 @@ private fun ContentScope.BundleHeaderContent(
         val config = LocalConfiguration.current
         val isBoldTextEnabled = config.fontWeightAdjustment > 0
         Text(
-            text = viewModel.summaryText ?: stringResource(viewModel.titleText),
+            text = viewModel.summaryText ?: viewModel.titleText.getComposableText(),
             style =
                 MaterialTheme.typography.titleMediumEmphasized.copy(
                     fontWeight = if (isBoldTextEnabled) FontWeight.ExtraBold else FontWeight.Bold
@@ -226,13 +280,29 @@ private fun ContentScope.BundleHeaderContent(
             }
         }
 
+        val interactionSource = remember { MutableInteractionSource() }
         ExpansionControl(
             collapsed = collapsed,
             numberToShow = if (collapsed) viewModel.numberOfChildren else null,
             modifier =
-                Modifier.padding(start = 8.dp, end = 16.dp).semantics(mergeDescendants = false) {
-                    contentDescription = viewModel.numberOfChildrenContentDescription
-                },
+                Modifier.padding(start = 8.dp, end = 16.dp)
+                    .focusable(interactionSource = interactionSource)
+                    .indication(
+                        interactionSource = interactionSource,
+                        indication =
+                            ripple(
+                                focusRingShape =
+                                    RoundedCornerShape(
+                                        dimensionResource(
+                                            com.android.internal.R.dimen
+                                                .notification_expand_button_pill_height
+                                        ) / 2f
+                                    )
+                            ),
+                    )
+                    .semantics(mergeDescendants = false) {
+                        contentDescription = viewModel.numberOfChildrenContentDescription
+                    },
         )
     }
 }

@@ -17,24 +17,33 @@
 package com.android.systemui.statusbar.pipeline.shared.ui.viewmodel
 
 import android.content.testableContext
+import com.android.systemui.agenticon.ui.viewmodel.agentIconSuppressionViewModel
+import com.android.systemui.camera.domain.interactor.cameraProtectionInteractor
+import com.android.systemui.display.data.repository.testDisplayId
 import com.android.systemui.headline.ui.viewmodel.mutableHeadlineViewModelImpl
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.notifications.visualalerts.briefs.domain.interactor.notificationBriefsInteractor
+import com.android.systemui.shade.domain.interactor.shadeInteractor
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.connectedDisplaysStatusBarNotificationIconViewStoreFactory
 
-val Kosmos.displayAwareHeadlineViewModelImpl: DisplayAwareHeadlineViewModelImpl by
-    Kosmos.Fixture {
-        DisplayAwareHeadlineViewModelImpl(
-            testableContext.displayId,
-            headlineItemsAdapter,
-            connectedDisplaysStatusBarNotificationIconViewStoreFactory,
-            mutableHeadlineViewModelImpl,
-        )
-    }
+val Kosmos.displayAwareHeadlineViewModelImpl: DisplayAwareHeadlineViewModelImpl by Kosmos.Fixture {
+    DisplayAwareHeadlineViewModelImpl(
+        testableContext,
+        testDisplayId,
+        headlineItemsAdapter,
+        headlineFormatModel,
+        connectedDisplaysStatusBarNotificationIconViewStoreFactory,
+        mutableHeadlineViewModelImpl,
+        notificationBriefsInteractor,
+        shadeInteractor,
+        cameraProtectionInteractor,
+        agentIconSuppressionViewModel = agentIconSuppressionViewModel,
+    )
+}
 
-val Kosmos.displayAwareHeadlineViewModelImplFactory: DisplayAwareHeadlineViewModelImpl.Factory by
-    Kosmos.Fixture {
-        object : DisplayAwareHeadlineViewModelImpl.Factory {
-            override fun create(): DisplayAwareHeadlineViewModelImpl =
-                displayAwareHeadlineViewModelImpl
-        }
+val Kosmos.displayAwareHeadlineViewModelImplFactory:
+    DisplayAwareHeadlineViewModelImpl.Factory by Kosmos.Fixture {
+    object : DisplayAwareHeadlineViewModelImpl.Factory {
+        override fun create(): DisplayAwareHeadlineViewModelImpl = displayAwareHeadlineViewModelImpl
     }
+}

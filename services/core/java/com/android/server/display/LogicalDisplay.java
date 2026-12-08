@@ -18,7 +18,6 @@ package com.android.server.display;
 
 import static android.view.Display.Mode.FLAG_ANISOTROPY_CORRECTION;
 import static android.view.Display.Mode.FLAG_SIZE_OVERRIDE;
-import static android.view.Display.Mode.INVALID_MODE_ID;
 
 import static com.android.server.display.DisplayDeviceInfo.FLAG_ALLOWS_CONTENT_MODE_SWITCH;
 import static com.android.server.display.DisplayDeviceInfo.TOUCH_NONE;
@@ -28,6 +27,7 @@ import static com.android.server.wm.utils.DisplayInfoOverrides.WM_OVERRIDE_GROUP
 import static com.android.server.wm.utils.DisplayInfoOverrides.WM_OVERRIDE_GROUPS_ENUMSET;
 import static com.android.server.wm.utils.DisplayInfoOverrides.copyDisplayInfoFields;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Point;
@@ -44,7 +44,6 @@ import android.view.DisplayInfo;
 import android.view.Surface;
 import android.view.SurfaceControl;
 
-import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.layout.Layout;
 import com.android.server.display.mode.DisplayModeDirector;
 import com.android.server.display.utils.DebugTransactionDetails;
@@ -135,6 +134,8 @@ final class LogicalDisplay {
     private boolean mRequestedMinimalPostProcessing;
 
     private int[] mUserDisabledHdrTypes = {};
+
+    private boolean mIsForceSdr;
 
     private DisplayModeDirector.DesiredDisplayModeSpecs mDesiredDisplayModeSpecs =
             new DisplayModeDirector.DesiredDisplayModeSpecs();
@@ -259,7 +260,7 @@ final class LogicalDisplay {
         mDisplayInfoCache = displayInfoCache;
 
         // No need to initialize mCanHostTasks here; it's handled in
-        // DisplayManagerService#setupLogicalDisplay().
+        // DisplayManagerService#setupLogicalDisplayLocked().
     }
 
     public void setDevicePositionLocked(int position) {
@@ -536,13 +537,16 @@ final class LogicalDisplay {
                     && mDevicePosition != Layout.Display.POSITION_REAR) {
                 mBaseDisplayInfo.flags |= Display.FLAG_ALLOWS_CONTENT_MODE_SWITCH;
             }
+            if ((deviceInfo.flags & DisplayDeviceInfo.FLAG_AUTO_MIRROR) != 0) {
+                mBaseDisplayInfo.flags |= Display.FLAG_AUTO_MIRROR;
+            }
 
             int currentWidth = deviceInfo.width;
             int currentHeight = deviceInfo.height;
             float currentXDpi = deviceInfo.xDpi;
             float currentYDpi = deviceInfo.yDpi;
 
-            Display.Mode sizeOverrideMode = getUserPreferredModeForSizeOverrideLocked(deviceInfo);
+            Display.Mode sizeOverrideMode = deviceInfo.getDisplayModeForSizeOverride();
             if (sizeOverrideMode != null) {
                 currentWidth = sizeOverrideMode.getPhysicalWidth();
                 currentHeight = sizeOverrideMode.getPhysicalHeight();
@@ -570,17 +574,21 @@ final class LogicalDisplay {
             mBaseDisplayInfo.frameRateCategoryRate = deviceInfo.frameRateCategoryRate;
             mBaseDisplayInfo.supportedRefreshRates = Arrays.copyOf(
                     deviceInfo.supportedRefreshRates, deviceInfo.supportedRefreshRates.length);
-            mBaseDisplayInfo.frameRateVelocityMapping = config.getFrameRateVelocityMapping();
+            mBaseDisplayInfo.frameRateVelocityMapping =
+                    config.getRefreshRateData().arrData().velocityMapping();
             mBaseDisplayInfo.defaultModeId = deviceInfo.defaultModeId;
             mBaseDisplayInfo.userPreferredModeId = deviceInfo.userPreferredModeId;
             mBaseDisplayInfo.supportedModes = Arrays.copyOf(
                     deviceInfo.supportedModes, deviceInfo.supportedModes.length);
+
+            mBaseDisplayInfo.appRequestRenderRefreshRateRange = getCappedRenderRangeLocked(
+                    mDesiredDisplayModeSpecs);
             mBaseDisplayInfo.colorMode = deviceInfo.colorMode;
             mBaseDisplayInfo.supportedColorModes = Arrays.copyOf(
                     deviceInfo.supportedColorModes,
                     deviceInfo.supportedColorModes.length);
             mBaseDisplayInfo.hdrCapabilities = deviceInfo.hdrCapabilities;
-            mBaseDisplayInfo.isForceSdr = deviceInfo.isForceSdr;
+            mBaseDisplayInfo.isForceSdr = mIsForceSdr;
             mBaseDisplayInfo.userDisabledHdrTypes = mUserDisabledHdrTypes;
             mBaseDisplayInfo.minimalPostProcessingSupported =
                     deviceInfo.allmSupported || deviceInfo.gameContentTypeSupported;
@@ -636,34 +644,6 @@ final class LogicalDisplay {
                     DisplayInfo.DisplayInfoChangeSource.DISPLAY_MANAGER);
             mDirty = false;
         }
-    }
-
-    @Nullable
-    private Display.Mode getUserPreferredModeForSizeOverrideLocked(DisplayDeviceInfo deviceInfo) {
-        Display.Mode[] modes = deviceInfo.supportedModes;
-        int selectedModeId = deviceInfo.modeId;
-        int userPreferredModeId = deviceInfo.userPreferredModeId;
-
-        // external display with no userPreferredMode selected
-        if (userPreferredModeId == INVALID_MODE_ID && deviceInfo.type == Display.TYPE_EXTERNAL) {
-            // we will try to find corresponding anisotropy corrected mode
-            for (Display.Mode mode : modes) {
-                if (selectedModeId == mode.getParentModeId()
-                        && (mode.getFlags() & FLAG_ANISOTROPY_CORRECTION) != 0) {
-                    return mode;
-                }
-            }
-        }
-
-        if (userPreferredModeId == INVALID_MODE_ID) {
-            return null;
-        }
-        // user preferred mode is normal mode
-        if (userPreferredModeId == selectedModeId) {
-            return null;
-        }
-
-        return deviceInfo.getDisplayModeForSizeOverride();
     }
 
     private void updateFrameRateOverrides(DisplayDeviceInfo deviceInfo) {
@@ -744,10 +724,12 @@ final class LogicalDisplay {
      * @param device    The display device to modify.
      * @param isBlanked True if the device is being blanked.
      * @param executor  Enables callback execution
+     * @param forceProjectionUpdate if true, forces display projection update.
      */
     public void configureDisplayLocked(SurfaceControl.Transaction t,
                                        DisplayDevice device,
-                                       boolean isBlanked, Executor executor) {
+                                       boolean isBlanked, Executor executor,
+                                       boolean forceProjectionUpdate) {
         // Set the layer stack.
         device.setLayerStackLocked(t, isBlanked ? BLANK_LAYER_STACK : mLayerStack, mDisplayId);
         // Also inform whether the device is the same one sent to inputflinger for its layerstack.
@@ -813,7 +795,7 @@ final class LogicalDisplay {
 
         // For size override modes we want to scale logical width and height to physical/user mode
         // width and height ratio
-        Display.Mode userMode = getUserPreferredModeForSizeOverrideLocked(displayDeviceInfo);
+        Display.Mode userMode = displayDeviceInfo.getDisplayModeForSizeOverride();
         int overrideSizeFlags = FLAG_SIZE_OVERRIDE | FLAG_ANISOTROPY_CORRECTION;
         if (displayDeviceInfo.type == Display.TYPE_EXTERNAL && userMode != null
                 && (userMode.getFlags() & overrideSizeFlags) != 0) {
@@ -873,7 +855,7 @@ final class LogicalDisplay {
             device.configureDisplaySizeLocked(t, debugTransactionDetails);
         }
         device.setProjectionLocked(t, orientation, mTempLayerStackRect, mTempDisplayRect,
-                debugTransactionDetails);
+                debugTransactionDetails, forceProjectionUpdate);
 
         if (DEBUG) {
             final long transactionId = t.getId();
@@ -889,6 +871,16 @@ final class LogicalDisplay {
                         + "display configuration: " + debugTransactionDetails + ", "
                         + "txId = " + transactionId);
             });
+        }
+
+        if (com.android.server.display.feature.flags.Flags.showCursorOnSecureMirrors()) {
+            boolean isSecure = (displayDeviceInfo.flags & DisplayDeviceInfo.FLAG_SECURE) != 0;
+            boolean isMirrored = !hasContentLocked();
+            int mask = 0;
+            if (!isSecure && isMirrored) {
+                mask |= android.gui.CompositionFilterFlag.FLAG_SKIP_ON_UNSECURE_MIRRORED_DISPLAY;
+            }
+            device.setDisplayExclusionMaskLocked(t, mask);
         }
         device.configureSurfaceLocked(t);
     }
@@ -922,6 +914,10 @@ final class LogicalDisplay {
     public void setDesiredDisplayModeSpecsLocked(
             DisplayModeDirector.DesiredDisplayModeSpecs specs) {
         mDesiredDisplayModeSpecs = specs;
+
+        mBaseDisplayInfo.appRequestRenderRefreshRateRange = getCappedRenderRangeLocked(specs);
+        mInfo.set(DisplayInfo.DisplayInfoGroup.BASIC_PROPERTIES.getMask(),
+                DisplayInfo.DisplayInfoChangeSource.DISPLAY_MANAGER);
     }
 
     /**
@@ -1041,6 +1037,7 @@ final class LogicalDisplay {
 
         boolean handleLogicalDisplayChangedLocked = false;
         if (isTargetDisplayType && mBaseDisplayInfo.isForceSdr != isForceSdr) {
+            mIsForceSdr = isForceSdr;
             mBaseDisplayInfo.isForceSdr = isForceSdr;
             mInfo.set(DisplayInfo.DisplayInfoGroup.COLOR_AND_BRIGHTNESS.getMask(),
                     DisplayInfo.DisplayInfoChangeSource.OTHER);
@@ -1321,10 +1318,23 @@ final class LogicalDisplay {
     }
 
 
+    private SurfaceControl.RefreshRateRange getCappedRenderRangeLocked(
+            DisplayModeDirector.DesiredDisplayModeSpecs specs) {
+        if (specs == null) {
+            return null;
+        }
+        float renderMin = specs.appRequest.render.min;
+        float renderMax = specs.appRequest.render.max;
+        float physicalMax = specs.appRequest.physical.max;
+        renderMax = Math.min(renderMax, physicalMax);
+        renderMin = Math.min(renderMin, physicalMax);
+        return new SurfaceControl.RefreshRateRange(renderMin, renderMax);
+    }
+
     /**
      * A class that holds the display info and the frame rate overrides for a display.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("ArrayRecordComponent")
     public record CachedDisplayInfo(
             boolean isEnabled,

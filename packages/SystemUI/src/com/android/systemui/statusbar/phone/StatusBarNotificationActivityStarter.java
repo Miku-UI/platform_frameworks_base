@@ -56,6 +56,8 @@ import com.android.systemui.EventLogTags;
 import com.android.systemui.Flags;
 import com.android.systemui.activity.data.repository.ActivityIntentRepository;
 import com.android.systemui.animation.ActivityTransitionAnimator;
+import com.android.systemui.animation.ActivityTransitionAnimator.Controller;
+import com.android.systemui.animation.Expandable;
 import com.android.systemui.assist.AssistManager;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Application;
@@ -94,6 +96,8 @@ import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
 import dagger.Lazy;
 
 import kotlinx.coroutines.CoroutineScope;
+
+import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Optional;
@@ -596,7 +600,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
         mLogger.logStartNotificationIntent(entry);
         final int displayId = mContextInteractor.getContext().getDisplayId();
         try {
-            ActivityTransitionAnimator.Controller animationController =
+            Controller animationController =
                     new StatusBarTransitionAnimatorController(
                             mNotificationAnimationProvider.getAnimatorController(row, null),
                             mShadeAnimationInteractor,
@@ -609,7 +613,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             if (ActivityTransitionAnimator.Companion.shellMigrationEnabled()) {
                 // We use the row as an identity object, so if multiple calls are triggered they are
                 // all assigned the same cookie.
-                ActivityTransitionAnimator.Controller controllerWithCookie =
+                Controller controllerWithCookie =
                         addCookieIfNeeded(animationController, row /* identity */);
                 ActivityTransitionAnimator.TransitionCookie cookie =
                         controllerWithCookie != null
@@ -620,14 +624,14 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                         mApplicationScope,
                         animate,
                         (transition) -> {
-                            long eventTime = row.getAndResetLastActionUpTime();
-                            Bundle options = eventTime > 0
+                            long eventTimeNs = row.getAndResetLastActionUpTimeNs();
+                            Bundle options = eventTimeNs > 0
                                     ? createActivityOptions(
                                     displayId,
                                     transition,
                                     cookie,
                                     mKeyguardStateController.isShowing(),
-                                    eventTime)
+                                    eventTimeNs)
                                     : createActivityOptions(displayId, transition, cookie);
                             return sendPendingIntent(intent, fillInIntent, options, entry);
                         });
@@ -637,13 +641,13 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                         animate,
                         intent.getCreatorPackage(),
                         (adapter) -> {
-                            long eventTime = row.getAndResetLastActionUpTime();
-                            Bundle options = eventTime > 0
+                            long eventTimeNs = row.getAndResetLastActionUpTimeNs();
+                            Bundle options = eventTimeNs > 0
                                     ? createActivityOptions(
                                     displayId,
                                     adapter,
                                     mKeyguardStateController.isShowing(),
-                                    eventTime)
+                                    eventTimeNs)
                                     : createActivityOptions(displayId, adapter);
                             return sendPendingIntent(intent, fillInIntent, options, entry);
                         });
@@ -666,7 +670,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
             @Override
             public boolean onDismiss() {
                 AsyncTask.execute(() -> {
-                    ActivityTransitionAnimator.Controller animationController =
+                    Controller animationController =
                             new StatusBarTransitionAnimatorController(
                                     mNotificationAnimationProvider.getAnimatorController(row),
                                     mShadeAnimationInteractor,
@@ -677,7 +681,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                     true /* isActivityIntent */);
 
                     if (ActivityTransitionAnimator.Companion.shellMigrationEnabled()) {
-                        ActivityTransitionAnimator.Controller controllerWithCookie =
+                        Controller controllerWithCookie =
                                 addCookieIfNeeded(animationController);
                         ActivityTransitionAnimator.TransitionCookie cookie =
                                 controllerWithCookie != null
@@ -721,6 +725,14 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
 
     @Override
     public void startSettingsIntent(@NonNull View view, @NonNull SettingsIntent intentInfo) {
+        startSettingsIntent(Expandable.fromView(view), intentInfo);
+    }
+
+    @Override
+    public void startSettingsIntent(
+            @NotNull Expandable target,
+            @NotNull SettingsIntent intentInfo
+    ) {
         final int displayId = mContextInteractor.getContext().getDisplayId();
         boolean animate = mActivityStarter.shouldAnimateLaunch(true /* isActivityIntent */);
         ActivityStarter.OnDismissAction onDismissAction = new ActivityStarter.OnDismissAction() {
@@ -731,24 +743,31 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                     for (Intent intent : intentInfo.getBackStack()) {
                         tsb.addNextIntent(intent);
                     }
-                    tsb.addNextIntent(intentInfo.getTargetIntent());
+                    Intent targetIntent = intentInfo.getTargetIntent();
+                    // Prevents intent dropping on large screens. TaskStackBuilder attempts to stack
+                    // multiple instances of the Settings host activity which breaks 2-pane layouts.
+                    // The flags force the target intent to route via onNewIntent() to to the single
+                    // shared host, ensuring the secondary pane updates correctly.
+                    targetIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    tsb.addNextIntent(targetIntent);
 
-                    ActivityTransitionAnimator.Controller viewController =
-                            ActivityTransitionAnimator.Controller.fromView(view,
-                                    intentInfo.getCujType());
-                    ActivityTransitionAnimator.Controller animationController =
-                            viewController == null ? null
+                    Controller expandableController =
+                            target.activityTransitionController(intentInfo.getCujType());
+
+                    Controller animationController =
+                            expandableController == null ? null
                                     : new StatusBarTransitionAnimatorController(
-                                            viewController,
-                                            mShadeAnimationInteractor,
-                                            mShadeController,
-                                            mNotificationShadeWindowController,
-                                            mCommandQueue,
-                                            displayId,
-                                            true /* isActivityIntent */);
+                                    expandableController,
+                                    mShadeAnimationInteractor,
+                                    mShadeController,
+                                    mNotificationShadeWindowController,
+                                    mCommandQueue,
+                                    displayId,
+                                    true /* isActivityIntent */);
 
                     mActivityTransitionAnimator.startIntentWithAnimation(
-                            animationController, animate, intentInfo.getTargetIntent().getPackage(),
+                            animationController, animate, targetIntent.getPackage(),
                             (adapter) -> tsb.startActivities(
                                     createActivityOptions(displayId, adapter),
                                     mUserTracker.getUserHandle()));

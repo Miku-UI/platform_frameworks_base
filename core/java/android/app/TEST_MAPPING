@@ -170,7 +170,10 @@
     },
     {
       "name": "BroadcastUnitTests",
-      "file_patterns": ["(/|^)BroadcastStickyCache.java"]
+      "file_patterns": [
+        "(/|^)BroadcastStickyCache.java",
+        "(/|^)SelfBroadcast[^/]*"
+      ]
     },
     {
       "file_patterns": [
@@ -179,6 +182,10 @@
         "(/|^)ComtextImpl.java"
       ],
       "name": "CtsWindowManagerBackgroundActivityTestCases"
+    },
+    {
+      "file_patterns": ["(/|^)StatusBarManager.java"],
+      "name": "CtsAgentTaskTestCases"
     }
   ],
   // v2/sysui/suite/test-mapping-sysui-screenshot-test

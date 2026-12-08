@@ -15,6 +15,8 @@
  */
 package android.os;
 
+import android.annotation.Hide;
+
 import com.android.internal.util.FrameworkStatsLog;
 
 /**
@@ -27,9 +29,9 @@ import com.android.internal.util.FrameworkStatsLog;
  * <pre>
  * system/memory/libmeminfo/libmemevents/include/memevents/bpf_types.h
  * </pre>
- *
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public final class OomKillRecord {
     private long mTimeStampInMillis;
     private int mPid;

@@ -26,6 +26,7 @@ import android.app.appfunctions.ExecuteAppFunctionRequest;
 import android.app.appfunctions.IAppFunctionExecutor;
 import android.app.appfunctions.ICancellationCallback;
 import android.app.appfunctions.SafeOneTimeExecuteAppFunctionCallback;
+import android.app.appfunctions.flags.Flags;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.IBinder;
@@ -34,6 +35,7 @@ import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 import android.util.Log;
 
 import com.android.internal.annotations.GuardedBy;
@@ -242,11 +244,13 @@ final class DynamicAppFunctionRegistry {
      * @param request Request to execute.
      * @param safeExecuteAppFunctionCallback Callback to report results to.
      * @param cancellationTransport Transport to report cancellation to.
+     * @param callerBinder Binder of the caller process.
      */
     public void executeAppFunction(
             @NonNull ExecuteAppFunctionRequest request,
             @NonNull SafeOneTimeExecuteAppFunctionCallback safeExecuteAppFunctionCallback,
-            @NonNull ICancellationSignal cancellationTransport) {
+            @NonNull ICancellationSignal cancellationTransport,
+            @NonNull IBinder callerBinder) {
         AppFunctionName name =
                 new AppFunctionName(
                         request.getTargetPackageName(), request.getFunctionIdentifier());
@@ -294,8 +298,12 @@ final class DynamicAppFunctionRegistry {
 
         try {
             safeExecuteAppFunctionCallback.attachOnDeathListener(executor.asBinder());
+            if (Flags.cancelExecutionOnCallerDeath()) {
+                safeExecuteAppFunctionCallback.attachCallerOnDeathListener(
+                        callerBinder, cancellationTransport);
+            }
             ExecuteAppFunctionRequest clientRequest;
-            if (android.app.appfunctions.flags.Flags.enableAppInteractionApi()) {
+            if (Flags.enableAppInteractionApi()) {
                 // Attribution contains caller information that can be used to identify the caller.
                 // This information should not be leaked to the target app.
                 clientRequest = request.copyWithoutAttribution();
@@ -466,5 +474,18 @@ final class DynamicAppFunctionRegistry {
                     }
                 };
         return cancellationCallback;
+    }
+
+    /**
+     * Dumps the state of the registry.
+     */
+    public void dump(@NonNull IndentingPrintWriter pw) {
+        synchronized (mLock) {
+            pw.println("DynamicAppFunctionRegistry:");
+            pw.increaseIndent();
+            pw.println("Frozen Binders: " + (mFrozenBinders.isEmpty() ? "None" : mFrozenBinders));
+            mRegistrations.dump(pw);
+            pw.decreaseIndent();
+        }
     }
 }

@@ -210,8 +210,8 @@ public final class UserVisibilityMediator implements Dumpable {
             new CopyOnWriteArrayList<>();
 
     UserVisibilityMediator(Handler handler) {
-        this(UserManager.isVisibleBackgroundUsersEnabled(),
-                UserManager.isVisibleBackgroundUsersOnDefaultDisplayEnabled(), handler);
+        this(UserManager.isVisibleBackgroundFullUsersEnabled(),
+                UserManager.isVisibleBackgroundFullUsersOnDefaultDisplayEnabled(), handler);
     }
 
     @VisibleForTesting
@@ -1281,7 +1281,7 @@ public final class UserVisibilityMediator implements Dumpable {
     }
 
     @Override
-    public void dump(PrintWriter pw, String[] args) {
+    public void dump(PrintWriter pw, @Nullable String[] args) {
         if (pw instanceof IndentingPrintWriter) {
             dump((IndentingPrintWriter) pw);
             return;

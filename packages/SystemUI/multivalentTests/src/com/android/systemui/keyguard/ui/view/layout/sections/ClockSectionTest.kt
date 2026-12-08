@@ -18,8 +18,6 @@
 package com.android.systemui.keyguard.ui.view.layout.sections
 
 import android.content.res.Resources
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.view.View.GONE
 import android.view.View.VISIBLE
 import androidx.constraintlayout.widget.ConstraintSet
@@ -44,8 +42,7 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.LargeScreenHeaderHelper
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.enableSplitShade
-import com.android.systemui.shade.domain.interactor.shadeModeInteractor
-import com.android.systemui.statusbar.notification.stack.domain.interactor.notificationsKeyguardInteractor
+import com.android.systemui.statusbar.notification.domain.interactor.notificationsKeyguardInteractor
 import com.android.systemui.statusbar.policy.fakeConfigurationController
 import com.android.systemui.statusbar.ui.fakeSystemBarUtilsProxy
 import com.android.systemui.testKosmos
@@ -65,9 +62,6 @@ class ClockSectionTest : SysuiTestCase() {
     private val resources: Resources
         get() = context.resources
 
-    private val SMART_SPACE_DATE_WEATHER_HEIGHT: Int
-        get() = resources.getDimensionPixelSize(clocksR.dimen.date_weather_view_height)
-
     private val ENHANCED_SMART_SPACE_HEIGHT: Int
         get() = resources.getDimensionPixelSize(clocksR.dimen.enhanced_smartspace_height)
 
@@ -77,22 +71,6 @@ class ClockSectionTest : SysuiTestCase() {
                 context.resources.getDimensionPixelSize(
                     clocksR.dimen.keyguard_smartspace_top_offset
                 )
-        }
-
-    private val LARGE_CLOCK_TOP_WITHOUT_SMARTSPACE: Int
-        get() {
-            return kosmos.fakeSystemBarUtilsProxy.getStatusBarHeight() +
-                context.resources.getDimensionPixelSize(clocksR.dimen.small_clock_padding_top) +
-                context.resources.getDimensionPixelSize(
-                    clocksR.dimen.keyguard_smartspace_top_offset
-                )
-        }
-
-    private val LARGE_CLOCK_TOP: Int
-        get() {
-            return LARGE_CLOCK_TOP_WITHOUT_SMARTSPACE +
-                SMART_SPACE_DATE_WEATHER_HEIGHT +
-                ENHANCED_SMART_SPACE_HEIGHT
         }
 
     private lateinit var kosmos: Kosmos
@@ -117,86 +95,79 @@ class ClockSectionTest : SysuiTestCase() {
     }
 
     @Test
-    fun testApplyDefaultConstraints_LargeClock_SplitShade_ReactiveVariantsOn() =
-        kosmos.runTest {
-            enableSplitShade()
-            keyguardClockInteractor.setClockSize(ClockSize.LARGE)
-            advanceUntilIdle()
+    fun testApplyDefaultConstraints_LargeClock_SplitShade_ReactiveVariantsOn() = kosmos.runTest {
+        enableSplitShade()
+        keyguardClockInteractor.setClockSize(ClockSize.LARGE)
+        advanceUntilIdle()
 
-            val cs = ConstraintSet()
-            underTest.applyDefaultConstraints(cs)
+        val cs = ConstraintSet()
+        underTest.applyDefaultConstraints(cs)
 
-            cs.assertLargeClock(
-                topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
-            )
-            cs.assertSmallClock()
-        }
-
-    @Test
-    fun testApplyDefaultConstraints_LargeClock_NonSplitShade_reactiveVariantsOn() =
-        kosmos.runTest {
-            val isFullWidthShade by collectLastValue(shadeModeInteractor.isFullWidthShade)
-            val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
-
-            enableSingleShade()
-            keyguardClockInteractor.setClockSize(ClockSize.LARGE)
-            notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
-            keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
-            fakeConfigurationController.notifyConfigurationChanged()
-            advanceUntilIdle()
-
-            val cs = ConstraintSet()
-            underTest.applyDefaultConstraints(cs)
-
-            cs.assertLargeClock(
-                topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
-            )
-            cs.assertSmallClock()
-        }
+        cs.assertLargeClock(
+            topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
+        )
+        cs.assertSmallClock()
+    }
 
     @Test
-    fun testApplyDefaultConstraints_SmallClock_SplitShade_ReactiveVariantsOn() =
-        kosmos.runTest {
-            val isFullWidthShade by collectLastValue(shadeModeInteractor.isFullWidthShade)
-            val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
+    fun testApplyDefaultConstraints_LargeClock_NonSplitShade_reactiveVariantsOn() = kosmos.runTest {
+        val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
 
-            enableSplitShade()
-            keyguardClockInteractor.setClockSize(ClockSize.SMALL)
-            notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
-            keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
-            fakeConfigurationController.notifyConfigurationChanged()
-            advanceUntilIdle()
+        enableSingleShade()
+        keyguardClockInteractor.setClockSize(ClockSize.LARGE)
+        notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
+        keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
+        fakeConfigurationController.notifyConfigurationChanged()
+        advanceUntilIdle()
 
-            val cs = ConstraintSet()
-            underTest.applyDefaultConstraints(cs)
+        val cs = ConstraintSet()
+        underTest.applyDefaultConstraints(cs)
 
-            cs.assertLargeClock(
-                topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
-            )
-            cs.assertSmallClock()
-        }
+        cs.assertLargeClock(
+            topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
+        )
+        cs.assertSmallClock()
+    }
 
     @Test
-    fun testApplyDefaultConstraints_SmallClock_NonSplitShade_ReactiveVariantsOn() =
-        kosmos.runTest {
-            val isFullWidthShade by collectLastValue(shadeModeInteractor.isFullWidthShade)
-            val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
+    fun testApplyDefaultConstraints_SmallClock_SplitShade_ReactiveVariantsOn() = kosmos.runTest {
+        val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
 
-            enableSingleShade()
-            keyguardClockInteractor.setClockSize(ClockSize.SMALL)
-            notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
-            keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
-            fakeConfigurationController.notifyConfigurationChanged()
-            advanceUntilIdle()
+        enableSplitShade()
+        keyguardClockInteractor.setClockSize(ClockSize.SMALL)
+        notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
+        keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
+        fakeConfigurationController.notifyConfigurationChanged()
+        advanceUntilIdle()
 
-            val cs = ConstraintSet()
-            underTest.applyDefaultConstraints(cs)
+        val cs = ConstraintSet()
+        underTest.applyDefaultConstraints(cs)
 
-            cs.assertLargeClock(
-                topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
-            )
-            cs.assertSmallClock()
-        }
+        cs.assertLargeClock(
+            topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
+        )
+        cs.assertSmallClock()
+    }
+
+    @Test
+    fun testApplyDefaultConstraints_SmallClock_NonSplitShade_ReactiveVariantsOn() = kosmos.runTest {
+        val isLargeClockVisible by collectLastValue(keyguardClockViewModel.isLargeClockVisible)
+
+        enableSingleShade()
+        keyguardClockInteractor.setClockSize(ClockSize.SMALL)
+        notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
+        keyguardSmartspaceInteractor.setBcSmartspaceVisibility(VISIBLE)
+        fakeConfigurationController.notifyConfigurationChanged()
+        advanceUntilIdle()
+
+        val cs = ConstraintSet()
+        underTest.applyDefaultConstraints(cs)
+
+        cs.assertLargeClock(
+            topMargin = KEYGUARD_SMARTSPACE_TOP_OFFSET + ENHANCED_SMART_SPACE_HEIGHT
+        )
+        cs.assertSmallClock()
+    }
 
     @Test
     fun testSmartspaceVisible_weatherClockDateAndIconsBarrierBottomBelowBCSmartspace() =

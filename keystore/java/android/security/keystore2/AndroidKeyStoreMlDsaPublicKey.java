@@ -16,9 +16,11 @@
 
 package android.security.keystore2;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.hardware.security.keymint.MlDsaVariant;
 import android.security.KeyStoreSecurityLevel;
+import android.security.keymaster.KeymasterDefs;
 import android.security.keystore.KeyProperties;
 import android.system.keystore2.Authorization;
 import android.system.keystore2.KeyDescriptor;
@@ -50,9 +52,8 @@ import java.security.ProviderException;
  *       parsing the resulting ASN.1 DER-encoded SubjectPublicKeyInfo structure to examine the OID
  *       value in the AlgorithmIdentifier structure.)
  * </ul>
- *
- * @hide
  */
+@Hide
 public class AndroidKeyStoreMlDsaPublicKey extends AndroidKeyStorePublicKey
         implements AndroidKeyStoreMlDsaKey {
     // Java Security Standard Algorithm Name for the key's ML-DSA parameter set (e.g. "ML-DSA-65").
@@ -86,7 +87,7 @@ public class AndroidKeyStoreMlDsaPublicKey extends AndroidKeyStorePublicKey
         // public key matches.
         String algorithm = null;
         for (Authorization a : metadata.authorizations) {
-            if (a.keyParameter.tag == KeyProperties.KM_TAG_ML_DSA_VARIANT) {
+            if (a.keyParameter.tag == KeymasterDefs.KM_TAG_ML_DSA_VARIANT) {
                 int variant = a.keyParameter.value.getMlDsaVariant();
                 switch (variant) {
                     case MlDsaVariant.ML_DSA_65:

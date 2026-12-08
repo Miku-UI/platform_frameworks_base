@@ -18,13 +18,16 @@ package android.text.method;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 
 import android.compat.testing.PlatformCompatChangeRule;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.platform.test.annotations.DisabledOnRavenwood;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
+import android.test.mock.MockContentResolver;
 import android.text.ShowSecretsSetting;
 import android.util.PollingCheck;
 
@@ -32,7 +35,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.filters.SmallTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import com.android.text.flags.Flags;
+import com.android.internal.util.GcUtils;
 
 import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
 import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
@@ -43,6 +46,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
+
+import java.lang.ref.WeakReference;
 
 @SmallTest
 @DisabledOnRavenwood(
@@ -75,39 +80,11 @@ public class TextKeyListenerTest {
     }
 
     @Test
-    @DisableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
-    public void testGuardsDisabled_OnlySetsShowPassword() {
-        InstrumentationRegistry.getInstrumentation()
-                .runOnMainSync(
-                        () -> {
-                            mSetFlagsRule.disableFlags(
-                                    Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL);
-
-                            Settings.System.putInt(
-                                    mResolver, Settings.System.TEXT_SHOW_PASSWORD, 1);
-                            Settings.Secure.putInt(
-                                    mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_TOUCH, 1);
-                            Settings.Secure.putInt(
-                                    mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_PHYSICAL, 1);
-
-                            TextKeyListener listener = TextKeyListener.getInstance();
-                            int prefs = listener.getPrefs(mContext);
-
-                            assertNotEquals(0, prefs & TextKeyListener.SHOW_PASSWORD);
-                            assertEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_TOUCH);
-                            assertEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_PHYSICAL);
-                        });
-    }
-
-    @Test
     @EnableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
     public void testGuardsEnabled_SetsAll() {
         InstrumentationRegistry.getInstrumentation()
                 .runOnMainSync(
                         () -> {
-                            mSetFlagsRule.enableFlags(
-                                    Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL);
-
                             Settings.System.putInt(
                                     mResolver, Settings.System.TEXT_SHOW_PASSWORD, 1);
                             Settings.Secure.putInt(
@@ -126,38 +103,10 @@ public class TextKeyListenerTest {
 
     @Test
     @DisableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
-    public void testFlagEnabled_CompatDisabled_OnlySetsShowPassword() {
+    public void testCompatDisabled_OnlySetsShowPassword() {
         InstrumentationRegistry.getInstrumentation()
                 .runOnMainSync(
                         () -> {
-                            mSetFlagsRule.enableFlags(
-                                    Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL);
-
-                            Settings.System.putInt(
-                                    mResolver, Settings.System.TEXT_SHOW_PASSWORD, 1);
-                            Settings.Secure.putInt(
-                                    mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_TOUCH, 1);
-                            Settings.Secure.putInt(
-                                    mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_PHYSICAL, 1);
-
-                            TextKeyListener listener = TextKeyListener.getInstance();
-                            int prefs = listener.getPrefs(mContext);
-
-                            assertNotEquals(0, prefs & TextKeyListener.SHOW_PASSWORD);
-                            assertEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_TOUCH);
-                            assertEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_PHYSICAL);
-                        });
-    }
-
-    @Test
-    @EnableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
-    public void testFlagDisabled_CompatEnabled_OnlySetsShowPassword() {
-        InstrumentationRegistry.getInstrumentation()
-                .runOnMainSync(
-                        () -> {
-                            mSetFlagsRule.disableFlags(
-                                    Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL);
-
                             Settings.System.putInt(
                                     mResolver, Settings.System.TEXT_SHOW_PASSWORD, 1);
                             Settings.Secure.putInt(
@@ -179,8 +128,6 @@ public class TextKeyListenerTest {
     @Test
     @EnableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
     public void testDynamicUpdate() {
-        mSetFlagsRule.enableFlags(Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL);
-
         // Initialize listener on Main Thread to ensure SettingsObserver attaches to Main Looper
         // which is used in teardown.
         InstrumentationRegistry.getInstrumentation()
@@ -235,5 +182,81 @@ public class TextKeyListenerTest {
         prefs = listener.getPrefs(mContext);
         assertNotEquals(0, prefs & TextKeyListener.SHOW_PASSWORD);
         assertNotEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_TOUCH);
+    }
+
+    @Test
+    @EnableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
+    public void testGetPrefs_doesNotLeakContext() throws Exception {
+        InstrumentationRegistry.getInstrumentation()
+                .runOnMainSync(
+                        () -> {
+                            Context simulatedActivityContext =
+                                    new ContextWrapper(mContext) {
+                                        private final ContentResolver mLeakyResolver =
+                                                new MockContentResolver(this);
+
+                                        @Override
+                                        public ContentResolver getContentResolver() {
+                                            return mLeakyResolver;
+                                        }
+
+                                        @Override
+                                        public Context getApplicationContext() {
+                                            return mContext.getApplicationContext();
+                                        }
+                                    };
+
+                            WeakReference<Context> weakActivityRef =
+                                    new WeakReference<>(simulatedActivityContext);
+
+                            TextKeyListener listener = TextKeyListener.getInstance();
+                            listener.getPrefs(simulatedActivityContext);
+
+                            simulatedActivityContext = null;
+
+                            GcUtils.runGcAndFinalizersSync();
+
+                            assertNull(weakActivityRef.get());
+                        });
+    }
+
+    @Test
+    @EnableCompatChanges({ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL})
+    public void testObserverReRegistered_whenContextGarbageCollected() {
+        // 1. Initialize with context1 on the main thread to set up the first observers
+        Context[] contextHolder = new Context[]{new ContextWrapper(mContext)};
+        TextKeyListener listener = TextKeyListener.getInstance();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                () -> {
+                    listener.getPrefs(contextHolder[0]);
+                });
+
+        // 2. Force GC to clear context1, making the old observers stale
+        contextHolder[0] = null;
+        GcUtils.runGcAndFinalizersSync();
+
+        // 3. Initialize with context2 and start with physical password visibility disabled
+        Context context2 = new ContextWrapper(mContext);
+        Settings.Secure.putInt(mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_PHYSICAL, 0);
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                () -> {
+                    int prefs = listener.getPrefs(context2);
+                    assertEquals(0, prefs & TextKeyListener.SHOW_PASSWORD_PHYSICAL);
+                });
+
+        // 4. Verify that changing TEXT_SHOW_PASSWORD_PHYSICAL propagates to the new observer
+        // on context2
+        Settings.Secure.putInt(mResolver, Settings.Secure.TEXT_SHOW_PASSWORD_PHYSICAL, 1);
+        PollingCheck.waitFor(
+                POLLING_TIMEOUT_MS,
+                () -> {
+                    final int[] prefsHolder = new int[1];
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                            () -> {
+                                prefsHolder[0] = listener.getPrefs(context2);
+                            });
+                    return (prefsHolder[0] & TextKeyListener.SHOW_PASSWORD_PHYSICAL) != 0;
+                });
     }
 }

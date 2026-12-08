@@ -23,6 +23,7 @@ import static android.hardware.input.KeyboardLayoutSelectionResult.LAYOUT_SELECT
 import static android.hardware.input.KeyboardLayoutSelectionResult.LAYOUT_SELECTION_CRITERIA_DEFAULT;
 
 import android.annotation.AnyThread;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -71,7 +72,6 @@ import android.view.inputmethod.InputMethodSubtype;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.internal.inputmethod.InputMethodSubtypeHandle;
 import com.android.internal.messages.nano.SystemMessageProto;
 import com.android.internal.notification.SystemNotificationChannels;
 import com.android.internal.util.XmlUtils;
@@ -79,6 +79,7 @@ import com.android.server.LocalServices;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 import com.android.server.input.KeyboardMetricsCollector.KeyboardConfigurationEvent;
 import com.android.server.inputmethod.InputMethodManagerInternal;
+import com.android.server.utils.Slogf;
 
 import libcore.io.Streams;
 
@@ -96,9 +97,8 @@ import java.util.Set;
 
 /**
  * A component of {@link InputManagerService} responsible for managing Physical Keyboard layouts.
- *
- * @hide
  */
+@Hide
 class KeyboardLayoutManager implements InputManager.InputDeviceListener {
 
     private static final String TAG = "KeyboardLayoutManager";
@@ -374,8 +374,12 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
 
         CharSequence receiverLabel = receiver.loadLabel(pm);
         String collection = receiverLabel != null ? receiverLabel.toString() : "";
+        boolean isTrustedProvider =
+                (receiver.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                || pm.checkPermission(android.Manifest.permission.SET_KEYBOARD_LAYOUT,
+                        receiver.packageName) == PackageManager.PERMISSION_GRANTED;
         int priority;
-        if ((receiver.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+        if (isTrustedProvider) {
             priority = requestedPriority;
         } else {
             priority = 0;
@@ -629,15 +633,15 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
             return;
         }
         synchronized (mImeInfoLock) {
-            final InputMethodSubtypeHandle subtypeHandle = InputMethodSubtypeHandle.of(imi,
-                    subtype);
-            if (mCurrentImeInfo == null || !subtypeHandle.equals(mCurrentImeInfo.mImeSubtypeHandle)
+            if (mCurrentImeInfo == null || !Objects.equals(imi.getId(), mCurrentImeInfo.mImeId)
+                    || !subtype.equals(mCurrentImeInfo.mImeSubtype)
                     || mCurrentImeInfo.mUserId != userId) {
-                mCurrentImeInfo = new ImeInfo(userId, subtypeHandle, subtype);
+                mCurrentImeInfo = new ImeInfo(userId, imi, subtype);
                 mHandler.sendEmptyMessage(MSG_RELOAD_KEYBOARD_LAYOUTS);
                 if (DEBUG) {
-                    Slog.d(TAG, "InputMethodSubtype changed: userId=" + userId
-                            + " subtypeHandle=" + subtypeHandle);
+                    Slog.d(TAG,
+                            "InputMethodSubtype changed: userId=" + userId + " imeId=" + imi.getId()
+                                    + " subtype=" + subtype);
                 }
             }
         }
@@ -668,14 +672,42 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
                 // NOTE: This list is already filtered based on IME Script code
                 KeyboardLayout[] layoutList = getKeyboardLayoutListForInputDeviceInternal(
                         keyboardIdentifier, imeInfo);
+
+                // Filter out untrusted layouts for auto-selection
+                List<KeyboardLayout> trustedLayouts = new ArrayList<>();
+                for (KeyboardLayout layout : layoutList) {
+                    if (isLayoutTrusted(layout)) {
+                        trustedLayouts.add(layout);
+                    }
+                }
+
                 // Call auto-matching algorithm to find the best matching layout
                 KeyboardLayoutSelectionResult result =
                         getDefaultKeyboardLayoutBasedOnImeInfo(keyboardIdentifier, imeInfo,
-                                layoutList);
+                                trustedLayouts.toArray(new KeyboardLayout[0]));
                 mKeyboardLayoutCache.put(layoutKey, result);
                 return result;
             }
         }
+    }
+
+    private boolean isLayoutTrusted(KeyboardLayout layout) {
+        KeyboardLayoutDescriptor d = KeyboardLayoutDescriptor.parse(layout.getDescriptor());
+        if (d != null) {
+            try {
+                ActivityInfo receiver = mContext.getPackageManager().getReceiverInfo(
+                        new ComponentName(d.packageName, d.receiverName),
+                        PackageManager.MATCH_DIRECT_BOOT_AWARE
+                                | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+                return (receiver.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                        || mContext.getPackageManager().checkPermission(
+                                android.Manifest.permission.SET_KEYBOARD_LAYOUT, d.packageName)
+                        == PackageManager.PERMISSION_GRANTED;
+            } catch (PackageManager.NameNotFoundException e) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**
@@ -855,6 +887,14 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
             int deviceId = mConfiguredKeyboards.keyAt(i);
             KeyboardConfiguration config = mConfiguredKeyboards.valueAt(i);
             if (isVirtualDevice(deviceId)) {
+                continue;
+            }
+            InputDevice device = getInputDevice(deviceId);
+            if (device == null || !device.isExternal()) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "Skipping layout notification check for internal keyboard: %s",
+                            (device != null ? device.getName() : deviceId));
+                }
                 continue;
             }
             // If we have a keyboard with no selected layouts, we should always show missing
@@ -1192,19 +1232,14 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
     @VisibleForTesting
     public static class ImeInfo {
         @UserIdInt int mUserId;
-        @NonNull InputMethodSubtypeHandle mImeSubtypeHandle;
+        @NonNull String mImeId;
         @Nullable InputMethodSubtype mImeSubtype;
-
-        ImeInfo(@UserIdInt int userId, @NonNull InputMethodSubtypeHandle imeSubtypeHandle,
-                @Nullable InputMethodSubtype imeSubtype) {
-            mUserId = userId;
-            mImeSubtypeHandle = imeSubtypeHandle;
-            mImeSubtype = imeSubtype;
-        }
 
         ImeInfo(@UserIdInt int userId, @NonNull InputMethodInfo imeInfo,
                 @Nullable InputMethodSubtype imeSubtype) {
-            this(userId, InputMethodSubtypeHandle.of(imeInfo, imeSubtype), imeSubtype);
+            mUserId = userId;
+            mImeId = imeInfo.getId();
+            mImeSubtype = imeSubtype;
         }
     }
 
@@ -1322,9 +1357,13 @@ class KeyboardLayoutManager implements InputManager.InputDeviceListener {
             if (mImeInfo == null) {
                 return mKeyboardIdentifier.toString();
             }
-            Objects.requireNonNull(mImeInfo.mImeSubtypeHandle, "subtypeHandle must not be null");
+
+            int subtypeHashCode = mImeInfo.mImeSubtype != null ? mImeInfo.mImeSubtype.hashCode()
+                    : InputMethodSubtype.SUBTYPE_ID_NONE;
+            String subtypeHandle = mImeInfo.mImeId + ":subtype:" + subtypeHashCode;
+
             return "layoutDescriptor:" + mKeyboardIdentifier + ",userId:" + mImeInfo.mUserId
-                    + ",subtypeHandle:" + mImeInfo.mImeSubtypeHandle.toStringHandle();
+                    + ",subtypeHandle:" + subtypeHandle;
         }
     }
 }

@@ -16,11 +16,14 @@
 
 package com.android.systemui.notifications.content.ui.composable
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.notifications.content.ui.composable.component.Expander
+import com.android.systemui.notifications.content.ui.composable.component.LargeIcon
+import com.android.systemui.notifications.content.ui.composable.component.NotificationIcon
 import com.android.systemui.notifications.content.ui.composable.component.TextContent
 import com.android.systemui.notifications.content.ui.composable.component.Title
 import com.android.systemui.notifications.content.ui.composable.component.TopLineText
@@ -30,90 +33,97 @@ import javax.inject.Inject
 
 class NotificationContentImpl @Inject constructor() : NotificationContent {
     @Composable
-    override fun Expanded(
-        viewModelFactory: NotificationContentViewModel.Factory,
-        modifier: Modifier,
-    ) {
-        val viewModel = rememberViewModel("Notification:Expanded") { viewModelFactory.create() }
+    override fun Expanded(viewModel: NotificationContentViewModel, modifier: Modifier) {
         NotificationRow(
-            viewModel,
-            expanded = true,
+            startIcon = { NotificationIcon(viewModel.icon) },
             firstLine = {
                 TopLineText(
                     modifier = Modifier.padding(vertical = 2.dp),
-                    appNameText = viewModel.appName,
+                    appNameText = viewModel.appName(expanded = true),
                     headerTextSecondary = viewModel.headerTextSecondary,
                     headerText = viewModel.headerText,
                     // TODO: b/431222735 - Implement time/chronometer logic.
                     timeText = "now",
+                    verificationIcon = viewModel.verificationIcon,
                     verificationText = viewModel.verificationText,
                 )
             },
             // TODO: b/431222735 - Consider showing the expanded text here when there is no title.
             //  This would require a mechanism for getting the text to wrap around the large icon.
-            secondLine = { Title(viewModel.title ?: "") },
-            modifier,
+            secondLine = { Title(viewModel.title(expanded = true) ?: "") },
+            endIcon =
+                viewModel.largeIcon?.let {
+                    { LargeIcon(it, maxAspectRatio = viewModel.maxLargeIconAspectRatio) }
+                },
+            endButton = { Expander(expanded = true) },
+            modifier = modifier.heightIn(max = 358.dp.fontScaled()),
         ) {
-            viewModel.text?.let { TextContent(it, maxLines = viewModel.maxContentLines) }
+            viewModel.text(expanded = true)?.let {
+                TextContent(it, maxLines = viewModel.maxContentLines(expanded = true))
+            }
         }
     }
 
     @Composable
-    override fun Collapsed(
-        viewModelFactory: NotificationContentViewModel.Factory,
-        modifier: Modifier,
-    ) {
-        val viewModel = rememberViewModel("Notification:Collapsed") { viewModelFactory.create() }
+    override fun Collapsed(viewModel: NotificationContentViewModel, modifier: Modifier) {
         NotificationRow(
-            viewModel,
-            expanded = false,
+            startIcon = { NotificationIcon(viewModel.icon) },
             firstLine = {
                 TopLineText(
                     modifier = Modifier.padding(vertical = 2.dp),
-                    title = viewModel.title,
-                    // When collapsed, app name is only shown when there is no title
-                    appNameText = if (viewModel.title == null) viewModel.appName else null,
+                    title = viewModel.title(expanded = false),
+                    appNameText = viewModel.appName(expanded = false),
                     headerTextSecondary = viewModel.headerTextSecondary,
                     headerText = viewModel.headerText,
                     // TODO: b/431222735 - Implement time/chronometer logic.
                     timeText = "now",
+                    verificationIcon = viewModel.verificationIcon,
                     verificationText = viewModel.verificationText,
                 )
             },
             secondLine = {
-                viewModel.text?.let { TextContent(it, maxLines = viewModel.maxContentLines) }
+                viewModel.text(expanded = false)?.let {
+                    TextContent(it, maxLines = viewModel.maxContentLines(expanded = false))
+                }
             },
-            modifier,
+            endIcon =
+                viewModel.largeIcon?.let {
+                    { LargeIcon(it, maxAspectRatio = viewModel.maxLargeIconAspectRatio) }
+                },
+            endButton = { Expander(expanded = false) },
+            modifier = modifier.heightIn(max = 72.dp.fontScaled()),
         )
     }
 
     @Composable
-    override fun Preview(
-        viewModelFactory: NotificationContentViewModel.Factory,
-        modifier: Modifier,
-    ) {
-        val viewModel = rememberViewModel("Notification:Preview") { viewModelFactory.create() }
+    override fun Preview(viewModel: NotificationContentViewModel, modifier: Modifier) {
         NotificationRow(
-            viewModel,
-            // Previews don't have an expand button.
-            expanded = null,
+            startIcon = { NotificationIcon(viewModel.icon) },
             firstLine = {
                 TopLineText(
                     modifier = Modifier.padding(vertical = 2.dp),
-                    title = viewModel.title,
-                    // When collapsed, app name is only shown when there is no title
-                    appNameText = if (viewModel.title == null) viewModel.appName else null,
+                    title = viewModel.title(expanded = false),
+                    appNameText = viewModel.appName(expanded = false),
                     headerTextSecondary = viewModel.headerTextSecondary,
                     headerText = viewModel.headerText,
                     // Previews don't have a timestamp.
                     timeText = null,
+                    verificationIcon = viewModel.verificationIcon,
                     verificationText = viewModel.verificationText,
                 )
             },
             secondLine = {
-                viewModel.text?.let { TextContent(it, maxLines = viewModel.maxContentLines) }
+                viewModel.text(expanded = false)?.let {
+                    TextContent(it, maxLines = viewModel.maxContentLines(expanded = false))
+                }
             },
-            modifier,
+            endIcon =
+                viewModel.largeIcon?.let {
+                    { LargeIcon(it, maxAspectRatio = viewModel.maxLargeIconAspectRatio) }
+                },
+            // Previews don't have an expand button.
+            endButton = null,
+            modifier = modifier.heightIn(max = 72.dp.fontScaled()),
         )
     }
 }

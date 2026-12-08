@@ -15,7 +15,6 @@
  */
 package com.android.server.am;
 
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
 import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_CRITICAL;
 import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_LOW;
@@ -24,6 +23,7 @@ import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_NOR
 import static com.android.internal.util.FrameworkStatsLog.FOREGROUND_SERVICE_STATE_CHANGED__FGS_NOTIFICATION_PERMISSION_STATE__FGS_NOTIFICATION_PERMISSION_DECLARED_AND_GRANTED;
 import static com.android.internal.util.FrameworkStatsLog.FOREGROUND_SERVICE_STATE_CHANGED__FGS_NOTIFICATION_PERMISSION_STATE__FGS_NOTIFICATION_PERMISSION_DECLARED_BUT_DENIED;
 import static com.android.internal.util.FrameworkStatsLog.FOREGROUND_SERVICE_STATE_CHANGED__FGS_NOTIFICATION_PERMISSION_STATE__FGS_NOTIFICATION_PERMISSION_NOT_DECLARED;
+import static com.android.server.am.Flags.FLAG_RANDOMIZE_AM_RESTART_DELAY;
 
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
@@ -37,19 +37,24 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import android.Manifest;
+import android.app.ActivityManagerInternal;
+import android.app.ActivityManager;
 import android.app.ActivityManagerInternal.ForegroundServiceStateListener;
+import android.app.ActivityOptions;
 import android.app.AnrTypes;
 import android.app.IApplicationThread;
+import android.app.IServiceConnection;
 import android.app.Notification;
 import android.app.NotificationChannel;
+import android.app.PendingIntent;
 import android.app.compat.CompatChanges;
-import android.app.privatecompute.flags.Flags;
 import android.app.usage.UsageStatsManagerInternal;
 import android.content.ComponentName;
 import android.content.Context;
@@ -59,18 +64,32 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ServiceInfo;
+import android.content.res.Resources;
 import android.graphics.drawable.Icon;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
-import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
+import android.provider.Settings;
 import android.service.ondeviceintelligence.OnDeviceSandboxedInferenceService;
 import android.service.voice.HotwordDetectionService;
 import android.service.voice.VisualQueryDetectionService;
 import android.service.wearable.WearableSensingService;
+import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.Pair;
+import android.util.SparseArray;
+import android.webkit.WebViewZygote;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
@@ -89,7 +108,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
 
 import java.lang.reflect.Field;
@@ -97,16 +115,28 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
+@Presubmit
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public final class ActiveServicesTest {
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
+    @Rule
+    public final ExtendedMockitoRule mExtendedMockitoRule = new ExtendedMockitoRule.Builder(this)
+            .setStrictness(Strictness.LENIENT)
+            .mockStatic(CompatChanges.class)
+            .mockStatic(WebViewZygote.class)
+            .build();
+
     private static final String PACKAGE_NAME_1 = "com.foo";
     private static final String PACKAGE_NAME_2 = "com.bar";
     private static final String PACKAGE_NAME_PCC = "com.android.pcc";
     private static final String SERVICE_NAME = "barService";
+    private static final String TEST_CHANNEL_ID = "test_channel";
     private static final String PROCESS_NAME_1 = PACKAGE_NAME_1;
     private static final String TRUSTED_ISOLATED_PROCESS_NAME_1 =
             PACKAGE_NAME_1 + ":trusted_isolated";
@@ -114,6 +144,9 @@ public final class ActiveServicesTest {
     private static final String ISOLATED_PROCESS_INSTANCE_NAME = "pool";
     private static final String SHARED_ISOLATED_PROCESS_NAME =
             PACKAGE_NAME_1 + ":ishared:" + ISOLATED_PROCESS_INSTANCE_NAME;
+
+    private static final int TEST_SERVICE_RESTART_DURATION_JITTER = 10000;
+    private static final long TEST_SERVICE_RESTART_DURATION = 1000L;
 
     private static final long DEFAULT_SERVICE_MIN_RESTART_TIME_BETWEEN = 10 * 1000;
     private static final long[] DEFAULT_EXTRA_SERVICE_RESTART_DELAY_ON_MEM_PRESSURE = {
@@ -131,7 +164,6 @@ public final class ActiveServicesTest {
     private static final int ANR_ID = 1234;
     private static final long ELAPSED_TIME_MS = 2000L;
 
-    private MockitoSession mMockingSession;
     private ActivityManagerService mService;
     private ActiveServices mActiveServices;
     private PackageManagerInternal mPackageManagerInternal;
@@ -139,22 +171,19 @@ public final class ActiveServicesTest {
 
     @Before
     public void setUp() {
-        mMockingSession =
-                mockitoSession()
-                        .initMocks(this)
-                        .strictness(Strictness.LENIENT)
-                        .mockStatic(CompatChanges.class)
-                        .startMocking();
         // Most tests require a non-null ActivityManagerService.  Create one now.  If the test
         // requires a specialized mock, the test can replace this value.
         mService = mock(ActivityManagerService.class);
+        setFieldValue(ActivityManagerService.class, mService, "mInjector",
+                new ActivityManagerService.Injector(mock(Context.class)));
+        setFieldValue(ActivityManagerService.class, mService, "mServices",
+                mock(ActiveServices.class));
+        setFieldValue(ActivityManagerService.class, mService, "mForegroundServiceStateListeners",
+                new ArrayList<>());
     }
 
     @After
     public void tearDown() {
-        if (mMockingSession != null) {
-            mMockingSession.finishMocking();
-        }
     }
 
     @SuppressWarnings("GuardedBy")
@@ -564,7 +593,70 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    @EnableFlags(
+        com.android.server.am.Flags.FLAG_PREPEND_CLIENT_PACKAGE_TO_EXTERNAL_SERVICE_PROCESS_NAME)
+    public void getProcessNameForService_externalService_prependClientPackage_enabled() {
+        // External service
+        final ServiceInfo externalService =
+                createServiceInfo(
+                        PROCESS_NAME_1,
+                        ServiceInfo.FLAG_EXTERNAL_SERVICE | ServiceInfo.FLAG_ISOLATED_PROCESS);
+        final ComponentName componentName = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        String processName =
+                ActiveServices.getProcessNameForService(
+                        externalService,
+                        componentName,
+                        PACKAGE_NAME_2,
+                        null,
+                        false,
+                        false,
+                        false);
+        assertThat(processName).isEqualTo(
+                PACKAGE_NAME_2 + ":" + PROCESS_NAME_1 + ":" + SERVICE_NAME);
+    }
+
+    @Test
+    @DisableFlags(
+        com.android.server.am.Flags.FLAG_PREPEND_CLIENT_PACKAGE_TO_EXTERNAL_SERVICE_PROCESS_NAME)
+    public void getProcessNameForService_externalService_prependClientPackage_disabled() {
+        // External service
+        final ServiceInfo externalService =
+                createServiceInfo(
+                        PROCESS_NAME_1,
+                        ServiceInfo.FLAG_EXTERNAL_SERVICE | ServiceInfo.FLAG_ISOLATED_PROCESS);
+        final ComponentName componentName = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        String processName =
+                ActiveServices.getProcessNameForService(
+                        externalService,
+                        componentName,
+                        PACKAGE_NAME_2,
+                        null,
+                        false,
+                        false,
+                        false);
+        assertThat(processName).isEqualTo(PROCESS_NAME_1 + ":" + SERVICE_NAME);
+    }
+
+    @Test
+    @EnableFlags(
+        com.android.server.am.Flags.FLAG_PREPEND_CLIENT_PACKAGE_TO_EXTERNAL_SERVICE_PROCESS_NAME)
+    public void getProcessNameForService_regularService_prependClientPackage_enabled() {
+        // Regular service
+        final ServiceInfo regularService = createServiceInfo(PROCESS_NAME_1, 0);
+        final ComponentName componentName = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        String processName =
+                ActiveServices.getProcessNameForService(
+                        regularService,
+                        componentName,
+                        PACKAGE_NAME_2,
+                        null,
+                        false,
+                        false,
+                        false);
+        assertThat(processName).isEqualTo(PROCESS_NAME_1);
+    }
+
+    @Test
     public void bringUpServiceLocked_pcc() throws Exception {
         prepareTestRescheduleServiceRestarts();
         mService.mPackageManagerInt = mock(PackageManagerInternal.class);
@@ -612,7 +704,9 @@ public final class ActiveServicesTest {
                         anyInt());
 
         mActiveServices.bringUpServiceLocked(
-                r, r.serviceInfo.flags, false, false, false, false, false, 0);
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ false,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
 
         verify(mService).getProcessRecordLocked(r.processName, r.appInfo.pccUid);
 
@@ -638,9 +732,13 @@ public final class ActiveServicesTest {
 
         final ServiceRecord r = createServiceRecord();
         when(r.isStartRequested()).thenReturn(true);
+        r.pendingStarts.add(
+                new ServiceRecord.StartItem(r, false, 1, null, null, 0, 0, null, null, 0));
 
         mActiveServices.bringUpServiceLocked(
-                r, r.serviceInfo.flags, false, false, false, false, false, 0);
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ false,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
 
         final ArgumentCaptor<HostingRecord> hostingRecord =
                 ArgumentCaptor.forClass(HostingRecord.class);
@@ -667,7 +765,9 @@ public final class ActiveServicesTest {
         when(r.isStartRequested()).thenReturn(false);
 
         mActiveServices.bringUpServiceLocked(
-                r, r.serviceInfo.flags, false, false, false, false, false, 0);
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ false,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
 
         final ArgumentCaptor<HostingRecord> hostingRecord =
                 ArgumentCaptor.forClass(HostingRecord.class);
@@ -683,6 +783,134 @@ public final class ActiveServicesTest {
                         anyBoolean());
         assertThat(hostingRecord.getValue().getType())
                 .isEqualTo(HostingRecord.HOSTING_TYPE_BOUND_SERVICE);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_reusedStartedService() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        setupBringUpServiceLocked();
+
+        final ServiceRecord r = createServiceRecord();
+        when(r.isStartRequested()).thenReturn(true);
+
+        mActiveServices.bringUpServiceLocked(
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ false,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
+
+        final ArgumentCaptor<HostingRecord> hostingRecord =
+                ArgumentCaptor.forClass(HostingRecord.class);
+        verify(mService)
+                .startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        hostingRecord.capture(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean());
+        assertThat(hostingRecord.getValue().getType())
+                .isEqualTo(HostingRecord.HOSTING_TYPE_BOUND_SERVICE);
+    }
+
+    private ServiceRecord setupServiceRecordForRestart() {
+        mService.mConstants.SERVICE_RESTART_DURATION_JITTER = TEST_SERVICE_RESTART_DURATION_JITTER;
+        mService.mConstants.SERVICE_RESTART_DURATION = TEST_SERVICE_RESTART_DURATION;
+        mService.mConstants.SERVICE_RESTART_DURATION_FACTOR = 4;
+
+        mService.mAtmInternal = mock(com.android.server.wm.ActivityTaskManagerInternal.class);
+        when(mService.mAtmInternal.isShuttingDown()).thenReturn(false);
+
+        final ServiceRecord r = createServiceRecord();
+
+        when(r.isStartRequested()).thenReturn(true);
+        when(r.canStopIfKilled(anyBoolean())).thenReturn(false);
+        r.restartCount = 0;
+        r.restartDelay = 0;
+
+        mActiveServices.mRandom = mock(java.util.Random.class);
+
+        SparseArray<ActiveServices.ServiceMap> mServiceMap = new SparseArray<>();
+
+        setMockHandlerOnAms();
+
+        ActiveServices.ServiceMap smap =
+                mActiveServices.new ServiceMap(mService.mHandler.getLooper(), r.userId);
+        smap.mServicesByInstanceName.put(r.instanceName, r);
+        mServiceMap.put(r.userId, smap);
+        setFieldValue(ActiveServices.class, mActiveServices, "mServiceMap", mServiceMap);
+
+        ProcessStatsService processStats = mock(ProcessStatsService.class);
+        setFieldValue(ProcessStatsService.class, processStats, "mLock", new Object());
+        setFieldValue(ActivityManagerService.class, mService, "mProcessStats", processStats);
+
+        return r;
+    }
+
+    // We suppress DirectInvocationOnMock because scheduleServiceRestartLocked is explicitly
+    // configured to call the real method via doCallRealMethod() in the test setup.
+    @SuppressWarnings({"GuardedBy", "DirectInvocationOnMock"})
+    @Test
+    @EnableFlags(FLAG_RANDOMIZE_AM_RESTART_DELAY)
+    public void testScheduleServiceRestart_randomizeDelay_minOffset() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        final ServiceRecord r = setupServiceRecordForRestart();
+
+        // Test minimum offset: nextInt returns 0
+        when(mActiveServices.mRandom.nextInt(anyInt())).thenReturn(0);
+        mActiveServices.scheduleServiceRestartLocked(r, false);
+
+        // actualDelay = restartDelay (1000) + 0 = 1000
+        assertThat(r.restartDelay).isEqualTo(TEST_SERVICE_RESTART_DURATION);
+    }
+
+    // We suppress DirectInvocationOnMock because scheduleServiceRestartLocked is explicitly
+    // configured to call the real method via doCallRealMethod() in the test setup.
+    @SuppressWarnings({"GuardedBy", "DirectInvocationOnMock"})
+    @Test
+    @EnableFlags(FLAG_RANDOMIZE_AM_RESTART_DELAY)
+    public void testScheduleServiceRestart_randomizeDelay_maxOffset() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        final ServiceRecord r = setupServiceRecordForRestart();
+
+        // Test maximum offset: nextInt returns jitter (10000)
+        when(mActiveServices.mRandom.nextInt(anyInt()))
+                .thenReturn(TEST_SERVICE_RESTART_DURATION_JITTER);
+        mActiveServices.scheduleServiceRestartLocked(r, false);
+
+        // actualDelay = restartDelay (1000) + 10000 = 11000
+        assertThat(r.restartDelay).isEqualTo(TEST_SERVICE_RESTART_DURATION
+                + TEST_SERVICE_RESTART_DURATION_JITTER);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_restartedService() throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        setupBringUpServiceLocked();
+
+        final ServiceRecord r = createServiceRecord();
+        when(r.isStartRequested()).thenReturn(true);
+
+        mActiveServices.bringUpServiceLocked(
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ true,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
+
+        final ArgumentCaptor<HostingRecord> hostingRecord =
+                ArgumentCaptor.forClass(HostingRecord.class);
+        verify(mService)
+                .startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        hostingRecord.capture(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean());
+        assertThat(hostingRecord.getValue().getType())
+                .isEqualTo(HostingRecord.HOSTING_TYPE_STARTED_SERVICE);
     }
 
     private void setupBringUpServiceLocked() {
@@ -730,7 +958,6 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void attachApplicationLocked_pcc() throws Exception {
         prepareTestRescheduleServiceRestarts();
         mService.mProcessStateController = mock(ProcessStateController.class);
@@ -770,7 +997,6 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPostNotification_usesPccUid() {
         setMockHandlerOnAms();
         mContext = mock(Context.class);
@@ -840,7 +1066,102 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
+    public void testPostNotification_missingSmallIcon_setsBalDeniedOnPendingIntent()
+            throws Exception {
+        setMockHandlerOnAms();
+        mContext = mock(Context.class);
+        when(mService.getPackageManagerInternal()).thenReturn(mPackageManagerInternal);
+        setFieldValue(ActivityManagerService.class, mService, "mContext", mContext);
+        ActivityManagerInternal ami = mock(ActivityManagerInternal.class);
+        setFieldValue(ActivityManagerService.class, mService, "mInternal", ami);
+        when(mContext.getPackageName()).thenReturn("android");
+        when(mContext.createPackageContextAsUser(anyString(), anyInt(), any(UserHandle.class)))
+                .thenReturn(mContext);
+        when(mContext.getPackageManager()).thenReturn(mock(PackageManager.class));
+        when(mContext.getResources()).thenReturn(mock(Resources.class));
+        ApplicationInfo testAppInfo = new ApplicationInfo();
+        testAppInfo.targetSdkVersion = Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+        testAppInfo.icon = 12345;
+        testAppInfo.packageName = PACKAGE_NAME_PCC;
+        testAppInfo.uid = TEST_UID_PCC;
+        testAppInfo.pccUid = TEST_UID_PCC;
+        when(mContext.getApplicationInfo()).thenReturn(testAppInfo);
+        when(mContext.getColor(anyInt())).thenReturn(0);
+        when(mContext.getString(anyInt(), any())).thenReturn("Test App");
+
+        PendingIntent mockPendingIntent = mock(PendingIntent.class);
+        when(ami.getPendingIntentActivityAsApp(
+                        anyInt(),
+                        any(Intent.class),
+                        anyInt(),
+                        any(),
+                        eq(PACKAGE_NAME_PCC),
+                        eq(TEST_UID_PCC)))
+                .thenReturn(mockPendingIntent);
+
+        NotificationManagerInternal nmi = mock(NotificationManagerInternal.class);
+        NotificationChannel nc = mock(NotificationChannel.class);
+        when(nmi.getNotificationChannel(
+                        eq(PACKAGE_NAME_PCC),
+                        eq(TEST_UID_PCC),
+                        eq(TEST_CHANNEL_ID)))
+                .thenReturn(nc);
+        when(nmi.areNotificationsEnabledForPackage(eq(PACKAGE_NAME_PCC), eq(TEST_UID_PCC)))
+                .thenReturn(true);
+        LocalServices.removeServiceForTest(NotificationManagerInternal.class);
+        LocalServices.addService(NotificationManagerInternal.class, nmi);
+
+        try {
+            final ServiceRecord r = createPccServiceRecord();
+            r.appInfo = testAppInfo;
+            r.serviceInfo.applicationInfo = testAppInfo;
+            when(r.isForeground()).thenReturn(true);
+            Notification notification = mock(Notification.class);
+            when(notification.getSmallIcon()).thenReturn(null);
+            when(notification.getChannelId()).thenReturn(TEST_CHANNEL_ID);
+            r.foregroundNoti = notification;
+            r.foregroundId = 42;
+
+            final ProcessRecord pr = mock(ProcessRecord.class);
+            when(pr.getPid()).thenReturn(1234);
+            when(r.getHostProcess()).thenReturn(pr);
+
+            doCallRealMethod().when(r).postNotification(anyBoolean());
+
+            r.postNotification(true);
+
+            ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+            ArgumentCaptor<Integer> flagsCaptor = ArgumentCaptor.forClass(Integer.class);
+            ArgumentCaptor<Bundle> optionsCaptor = ArgumentCaptor.forClass(Bundle.class);
+            verify(ami).getPendingIntentActivityAsApp(
+                    eq(0),
+                    intentCaptor.capture(),
+                    flagsCaptor.capture(),
+                    optionsCaptor.capture(),
+                    eq(PACKAGE_NAME_PCC),
+                    eq(TEST_UID_PCC));
+
+            Intent capturedIntent = intentCaptor.getValue();
+            assertThat(capturedIntent).isNotNull();
+            assertThat(capturedIntent.getAction())
+                    .isEqualTo(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            assertThat(capturedIntent.getData())
+                    .isEqualTo(Uri.fromParts("package", PACKAGE_NAME_PCC, null));
+
+            assertThat(flagsCaptor.getValue())
+                    .isEqualTo(PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            Bundle capturedOptions = optionsCaptor.getValue();
+            assertThat(capturedOptions).isNotNull();
+            ActivityOptions options = ActivityOptions.fromBundle(capturedOptions);
+            assertThat(options.getPendingIntentCreatorBackgroundActivityStartMode())
+                    .isEqualTo(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_DENIED);
+        } finally {
+            LocalServices.removeServiceForTest(NotificationManagerInternal.class);
+        }
+    }
+
+    @Test
     public void testCancelNotification_usesPccUid() {
         setMockHandlerOnAms();
         List<ForegroundServiceStateListener> fsslList = new ArrayList<>();
@@ -898,10 +1219,12 @@ public final class ActiveServicesTest {
                             ((Runnable) invocation.getArgument(0)).run();
                             return true;
                         });
+        when(mockHandler.getLooper()).thenReturn(Looper.getMainLooper());
 
         setFieldValue(ActivityManagerService.class, mService, "mHandler", mockHandler);
     }
 
+    @SuppressWarnings("GuardedBy")
     private void prepareTestRescheduleServiceRestarts() {
         mService.mConstants = mock(ActivityManagerConstants.class);
         mService.mConstants.mEnableExtraServiceRestartDelayOnMemPressure = true;
@@ -912,10 +1235,22 @@ public final class ActiveServicesTest {
         AppProfiler profiler = mock(AppProfiler.class);
         setFieldValue(ActivityManagerService.class, mService, "mAppProfiler", profiler);
         when(profiler.getLastMemoryLevelLocked()).thenReturn(ADJ_MEM_FACTOR_NORMAL);
+        ProcessStatsService processStats = mock(ProcessStatsService.class);
+        setFieldValue(ProcessStatsService.class, processStats, "mLock", new Object());
+        setFieldValue(ActivityManagerService.class, mService, "mProcessStats", processStats);
+        ProcessList processList = mock(ProcessList.class);
+        when(processList.getNumForegroundServices()).thenReturn(new Pair<>(0, 0));
+        setFieldValue(ActivityManagerService.class, mService, "mProcessList", processList);
         mActiveServices = mock(ActiveServices.class);
         setFieldValue(ActiveServices.class, mActiveServices, "mAm", mService);
         setFieldValue(
                 ActiveServices.class, mActiveServices, "mRestartingServices", new ArrayList<>());
+        setFieldValue(
+                ActiveServices.class, mActiveServices, "mPendingServices", new ArrayList<>());
+        setFieldValue(
+                ActiveServices.class, mActiveServices, "mDestroyingServices", new ArrayList<>());
+        setFieldValue(
+                ActiveServices.class, mActiveServices, "mPendingBringups", new ArrayMap<>());
         setFieldValue(
                 ActiveServices.class,
                 mActiveServices,
@@ -937,6 +1272,12 @@ public final class ActiveServicesTest {
                 .when(mActiveServices)
                 .rescheduleServiceRestartIfPossibleLocked(
                         anyLong(), anyLong(), any(String.class), anyLong());
+        doCallRealMethod()
+                .when(mActiveServices)
+                .isServiceRestartBackoffEnabledLocked(anyString());
+        doCallRealMethod()
+                .when(mActiveServices)
+                .scheduleServiceRestartLocked(any(), anyBoolean());
         doCallRealMethod()
                 .when(mActiveServices)
                 .performRescheduleServiceRestartOnMemoryPressureLocked(
@@ -1037,7 +1378,7 @@ public final class ActiveServicesTest {
     private ServiceRecord createPccServiceRecord() {
         final ServiceRecord r = mock(ServiceRecord.class);
         r.appInfo = new ApplicationInfo();
-        r.appInfo.uid = 20001;
+        r.appInfo.uid = TEST_UID_PCC;
         r.appInfo.pccUid = TEST_UID_PCC;
         r.appInfo.packageName = PACKAGE_NAME_PCC;
         final ServiceInfo si = new ServiceInfo();
@@ -1085,7 +1426,7 @@ public final class ActiveServicesTest {
         ActiveServices activeServices = new ActiveServices(mService);
         final ServiceRecord r = mock(ServiceRecord.class);
         final ServiceInfo si = new ServiceInfo();
-        si.flags = 0;
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
         setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
         setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
         Intent intent = new Intent(OnDeviceSandboxedInferenceService.SERVICE_INTERFACE);
@@ -1098,7 +1439,7 @@ public final class ActiveServicesTest {
         ActiveServices activeServices = new ActiveServices(mService);
         final ServiceRecord r = mock(ServiceRecord.class);
         final ServiceInfo si = new ServiceInfo();
-        si.flags = 0;
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
         setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
         setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
         Intent intent = new Intent(WearableSensingService.SERVICE_INTERFACE);
@@ -1113,11 +1454,24 @@ public final class ActiveServicesTest {
         ActiveServices activeServices = new ActiveServices(mService);
         final ServiceRecord r = mock(ServiceRecord.class);
         final ServiceInfo si = new ServiceInfo();
-        si.flags = 0;
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
         setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
         setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
         Intent intent = new Intent(WearableSensingService.SERVICE_INTERFACE);
         when(mService.hasRestrictedAssociations(r.packageName)).thenReturn(true);
+        String seInfo = activeServices.generateAdditionalSeInfoFromService(intent, r);
+        assertThat(seInfo).isEmpty();
+    }
+
+    @Test
+    public void testGenerateAdditionalSeInfoFromService_notIsolatedProcess_returnsEmpty() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = 0;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
         String seInfo = activeServices.generateAdditionalSeInfoFromService(intent, r);
         assertThat(seInfo).isEmpty();
     }
@@ -1167,6 +1521,180 @@ public final class ActiveServicesTest {
         setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
         String seInfo = activeServices.generateAdditionalSeInfoFromService(null, r);
         assertThat(seInfo).isEmpty();
+    }
+
+    @Test
+    public void testUpdateServiceAdditionalSeInfo_whenSeInfoIsNull_setsSeInfo() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+        r.appInfo = new ApplicationInfo();
+        r.appInfo.seInfo = null;
+
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(intent, r);
+
+        assertThat(r.appInfo.seInfo).isEqualTo(":isolatedComputeApp");
+    }
+
+    @Test
+    public void testUpdateServiceAdditionalSeInfo_whenSeInfoIsEmpty_setsSeInfo() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+        r.appInfo = new ApplicationInfo();
+        r.appInfo.seInfo = "";
+
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(intent, r);
+
+        assertThat(r.appInfo.seInfo).isEqualTo(":isolatedComputeApp");
+    }
+
+    @Test
+    public void testUpdateServiceAdditionalSeInfo_whenSeInfoAlreadyExists_appendsSeInfo() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+        r.appInfo = new ApplicationInfo();
+        r.appInfo.seInfo = "defaultSeInfo";
+
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(intent, r);
+
+        assertThat(r.appInfo.seInfo).isEqualTo("defaultSeInfo:isolatedComputeApp");
+    }
+
+
+    @Test
+    public void
+            testUpdateServiceAdditionalSeInfo_whenSeInfoAlreadyContainsAddition_doesNotAppend() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+        r.appInfo = new ApplicationInfo();
+        r.appInfo.seInfo = "defaultSeInfo:isolatedComputeApp";
+
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(intent, r);
+
+        assertThat(r.appInfo.seInfo).isEqualTo("defaultSeInfo:isolatedComputeApp");
+    }
+
+    /**
+     * Verifies that updateServiceAdditionalSeInfo defensively creates a copy of the
+     * ServiceRecord's ApplicationInfo before decorating its seInfo.
+     */
+    @Test
+    public void testUpdateServiceAdditionalSeInfo_doesNotMutateSharedApplicationInfo() {
+        ActiveServices activeServices = new ActiveServices(mService);
+        final ServiceRecord r = mock(ServiceRecord.class);
+        final ServiceInfo si = new ServiceInfo();
+        si.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "packageName", "com.foo");
+
+        // Simulate a shared ApplicationInfo instance across the package
+        final ApplicationInfo originalAppInfo = new ApplicationInfo();
+        originalAppInfo.seInfo = "defaultSeInfo";
+        r.appInfo = originalAppInfo;
+        si.applicationInfo = originalAppInfo;
+
+        Intent intent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(intent, r);
+
+        // 1. r.appInfo should be cloned and decorated with the additional seInfo
+        assertThat(r.appInfo.seInfo).isEqualTo("defaultSeInfo:isolatedComputeApp");
+        // 2. ServiceInfo.applicationInfo must point to the cloned ApplicationInfo
+        assertThat(r.serviceInfo.applicationInfo).isSameInstanceAs(r.appInfo);
+        // 3. The original shared ApplicationInfo instance must remain unchanged
+        assertThat(originalAppInfo.seInfo).isEqualTo("defaultSeInfo");
+        // 4. Ensure r.appInfo is a distinct cloned instance, not the original shared object
+        assertThat(r.appInfo).isNotSameInstanceAs(originalAppInfo);
+    }
+
+    /**
+     * Verifies that when package replacement updates ApplicationInfo for all services in a
+     * package via {@link ActiveServices#updateServiceApplicationInfoLocked}, a subsequent call
+     * to {@link ActiveServices#updateServiceAdditionalSeInfo} for an isolated service does not
+     * pollute the shared ApplicationInfo instance of non-isolated services in the same package.
+     */
+    @Test
+    public void testUpdateServiceApplicationInfoLocked_isolatedServiceDoesNotPolluteMainService() {
+        ActiveServices activeServices = new ActiveServices(mService);
+
+        // 1. Create a main (non-isolated) service record
+        final ServiceRecord mainService = mock(ServiceRecord.class);
+        final ServiceInfo mainSi = new ServiceInfo();
+        mainSi.flags = 0;
+        final ComponentName mainCn = new ComponentName(PACKAGE_NAME_1, "MainService");
+        setFieldValue(ServiceRecord.class, mainService, "serviceInfo", mainSi);
+        setFieldValue(ServiceRecord.class, mainService, "packageName", PACKAGE_NAME_1);
+        setFieldValue(ServiceRecordInternal.class, mainService, "instanceName", mainCn);
+        mainService.appInfo = new ApplicationInfo();
+        mainService.appInfo.packageName = PACKAGE_NAME_1;
+
+        // 2. Create an isolated compute service record
+        final ServiceRecord isolatedService = mock(ServiceRecord.class);
+        final ServiceInfo isolatedSi = new ServiceInfo();
+        isolatedSi.flags = ServiceInfo.FLAG_ISOLATED_PROCESS;
+        final ComponentName isolatedCn =
+                new ComponentName(PACKAGE_NAME_1, "IsolatedComputeService");
+        setFieldValue(ServiceRecord.class, isolatedService, "serviceInfo", isolatedSi);
+        setFieldValue(ServiceRecord.class, isolatedService, "packageName", PACKAGE_NAME_1);
+        setFieldValue(ServiceRecordInternal.class, isolatedService, "instanceName", isolatedCn);
+        isolatedService.appInfo = new ApplicationInfo();
+        isolatedService.appInfo.packageName = PACKAGE_NAME_1;
+
+        // 3. Register both services in ActiveServices.ServiceMap
+        SparseArray<ActiveServices.ServiceMap> serviceMapArray = new SparseArray<>();
+        ActiveServices.ServiceMap smap =
+                activeServices.new ServiceMap(Looper.getMainLooper(), TEST_USERID);
+        smap.mServicesByInstanceName.put(mainCn, mainService);
+        smap.mServicesByInstanceName.put(isolatedCn, isolatedService);
+        serviceMapArray.put(TEST_USERID, smap);
+        setFieldValue(ActiveServices.class, activeServices, "mServiceMap", serviceMapArray);
+
+        // 4. Simulate package update assigning the shared ApplicationInfo to all services
+        final ApplicationInfo sharedAppInfo = new ApplicationInfo();
+        sharedAppInfo.packageName = PACKAGE_NAME_1;
+        sharedAppInfo.uid = UserHandle.getUid(TEST_USERID, 10001);
+        sharedAppInfo.seInfo = "defaultSeInfo";
+
+        synchronized (activeServices.mAm) {
+            activeServices.updateServiceApplicationInfoLocked(sharedAppInfo);
+        }
+
+        // Confirm both service records now share the identical ApplicationInfo instance
+        assertThat(mainService.appInfo).isSameInstanceAs(sharedAppInfo);
+        assertThat(isolatedService.appInfo).isSameInstanceAs(sharedAppInfo);
+
+        // 5. Update additional seInfo for the isolated compute service
+        Intent isolatedIntent = new Intent(HotwordDetectionService.SERVICE_INTERFACE);
+        activeServices.updateServiceAdditionalSeInfo(isolatedIntent, isolatedService);
+
+        // 6. Assert isolated service received the tag and cloned its ApplicationInfo
+        assertThat(isolatedService.appInfo.seInfo).isEqualTo("defaultSeInfo:isolatedComputeApp");
+        assertThat(isolatedService.serviceInfo.applicationInfo)
+                .isSameInstanceAs(isolatedService.appInfo);
+        assertThat(isolatedService.appInfo).isNotSameInstanceAs(sharedAppInfo);
+
+        // 7. Assert main service's ApplicationInfo was NOT polluted and remains clean
+        assertThat(mainService.appInfo.seInfo).isEqualTo("defaultSeInfo");
+        assertThat(mainService.serviceInfo.applicationInfo.seInfo).isEqualTo("defaultSeInfo");
+        assertThat(mainService.appInfo).isSameInstanceAs(sharedAppInfo);
     }
 
     @Test
@@ -1327,6 +1855,10 @@ public final class ActiveServicesTest {
         setFieldValue(ServiceRecord.class, r, "processName", PROCESS_NAME_1);
         setFieldValue(ServiceRecord.class, r, "intent", new Intent.FilterComparison(new Intent()));
         setFieldValue(ServiceRecord.class, r, "mRecentCallingPackage", PACKAGE_NAME_1);
+        setFieldValue(ServiceRecord.class, r, "pendingStarts",
+                new ArrayList<ServiceRecord.StartItem>());
+        setFieldValue(ServiceRecord.class, r, "deliveredStarts",
+                new ArrayList<ServiceRecord.StartItem>());
 
         ServiceInfo si = new ServiceInfo();
         si.applicationInfo = r.appInfo;
@@ -1440,6 +1972,7 @@ public final class ActiveServicesTest {
         when(psr.numberOfExecutingServices()).thenReturn(1);
         when(psr.getExecutingServiceAt(0)).thenReturn(serviceRecord);
         when(psr.isExecServicesFg()).thenReturn(true);
+        when(psr.getServiceTimeoutMs()).thenReturn(mService.mConstants.SERVICE_TIMEOUT);
 
         activeServices.serviceTimeoutAnrWarning(proc, ANR_ID, elapsedTimeMs);
 
@@ -1454,7 +1987,6 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testServiceRecordGetUid_PccService() {
         // This test verifies that ServiceRecord.getUid() returns the PCC UID
         // when the service is configured to run in the PCC sandbox.
@@ -1470,7 +2002,6 @@ public final class ActiveServicesTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testServiceRecordGetUid_NormalService() {
         // This test verifies that ServiceRecord.getUid() returns the App UID
         // when the service is NOT configured to run in the PCC sandbox.
@@ -1661,11 +2192,41 @@ public final class ActiveServicesTest {
                 .updateConnectionFlags(r3, bothFlags);
     }
 
+    @Test
+    public void testRemoveConnectionLocked_UpdatesAutoCreateCount() {
+        prepareTestRebindServiceConnections();
+        final ProcessRecord client = mock(ProcessRecord.class);
+        final ProcessServiceRecord clientPsr = mock(ProcessServiceRecord.class);
+        setFieldValue(ProcessRecord.class, client, "mServices", clientPsr);
+        final ProcessRecord host = null;
+
+        final ConnectionRecord cr = createConnectionRecord(host, Context.BIND_AUTO_CREATE);
+        setFieldValue(AppBindRecord.class, cr.binding, "client", client);
+        when(cr.binding.service.getConnections()).thenReturn(new ArrayMap<>());
+
+        cr.binding.connections.add(cr);
+        cr.binding.intent.mAutoCreateCount.set(1);
+
+        mActiveServices.removeConnectionLocked(cr, /* skipApp= */ null, /* skipAct= */ null,
+                /* enqueueOomAdj= */ false, /* callingUid= */ TEST_UID, /* callingPid= */ TEST_PID);
+
+        assertThat(cr.binding.intent.mAutoCreateCount.get()).isEqualTo(0);
+        assertThat(cr.binding.connections.contains(cr)).isFalse();
+    }
+
     /**
      * Helper to prepare {@code mActiveServices} as a real object and mock
      * {@code mService.mProcessStateController}.
      */
     private void prepareTestRebindServiceConnections() {
+        setMockHandlerOnAms();
+        setFieldValue(ActivityManagerService.class, mService, "mBatteryStatsService",
+                mock(BatteryStatsService.class));
+        ProcessStatsService processStats = mock(ProcessStatsService.class);
+        setFieldValue(ProcessStatsService.class, processStats, "mLock", new Object());
+        setFieldValue(ActivityManagerService.class, mService, "mProcessStats", processStats);
+        setFieldValue(ActivityManagerService.class, mService, "mProcessList",
+                mock(ProcessList.class));
         mActiveServices = new ActiveServices(mService);
         mService.mProcessStateController = mock(ProcessStateController.class);
     }
@@ -1676,10 +2237,310 @@ public final class ActiveServicesTest {
     private ConnectionRecord createConnectionRecord(ProcessRecord host, long flags) {
         final ServiceRecord sr = mock(ServiceRecord.class);
         when(sr.getHostProcess()).thenReturn(host);
+        ComponentName componentName = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        when(sr.getComponentName()).thenReturn(componentName);
+        setFieldValue(ServiceRecord.class, sr, "name", componentName);
+        setFieldValue(ServiceRecord.class, sr, "packageName", PACKAGE_NAME_1);
+        sr.appInfo = new ApplicationInfo();
+        ServiceInfo serviceInfo = new ServiceInfo();
+        serviceInfo.applicationInfo = sr.appInfo;
+        setFieldValue(ServiceRecord.class, sr, "serviceInfo", serviceInfo);
+        setFieldValue(ServiceRecord.class, sr, "pendingStarts",
+                new ArrayList<ServiceRecord.StartItem>());
+        setFieldValue(ServiceRecord.class, sr, "deliveredStarts",
+                new ArrayList<ServiceRecord.StartItem>());
+        setFieldValue(ServiceRecord.class, sr, "bindings",
+                new ArrayMap<Intent.FilterComparison, IntentBindRecord>());
 
-        final AppBindRecord abr = new AppBindRecord(sr, mock(IntentBindRecord.class),
+        final IntentBindRecord ibr = new IntentBindRecord(sr,
+                new Intent.FilterComparison(new Intent()));
+
+        final AppBindRecord abr = new AppBindRecord(sr, ibr,
                 mock(ProcessRecord.class), mock(ProcessRecord.class));
 
-        return new ConnectionRecord(abr, null, null, flags, 0, null, 0, null, null, null);
+        IServiceConnection conn = mock(IServiceConnection.class);
+        when(conn.asBinder()).thenReturn(mock(IBinder.class));
+
+        return new ConnectionRecord(abr, /* activity= */ null, conn, flags,
+                /* clientLabel= */ 0, /* clientIntent= */ null, /* clientUid= */ 0,
+                /* clientProcessName= */ null, /* clientPackageName= */ null,
+                /* aliasComponent= */ null);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_NativeWebViewZygote_NativeService() throws Exception {
+        verifyWebViewZygoteRouting(/* isNativeWebViewZygoteEnabled */ true,
+                /* isNativeService */ true, HostingRecord.ZYGOTE_TYPE_WEBVIEW);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_NativeWebViewZygote_JavaService() throws Exception {
+        verifyWebViewZygoteRouting(/* isNativeWebViewZygoteEnabled */ true,
+                /* isNativeService */ false, HostingRecord.ZYGOTE_TYPE_REGULAR);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_JavaWebViewZygote_JavaService() throws Exception {
+        verifyWebViewZygoteRouting(/* isNativeWebViewZygoteEnabled */ false,
+                /* isNativeService */ false, HostingRecord.ZYGOTE_TYPE_WEBVIEW);
+    }
+
+    @Test
+    public void testBringUpServiceLocked_JavaWebViewZygote_NativeService() throws Exception {
+        verifyWebViewZygoteRouting(/* isNativeWebViewZygoteEnabled */ false,
+                /* isNativeService */ true, HostingRecord.ZYGOTE_TYPE_REGULAR);
+    }
+
+    @SuppressWarnings("GuardedBy")
+    private void verifyWebViewZygoteRouting(boolean isNativeWebViewZygoteEnabled,
+            boolean isNativeService, int expectedHostingZygoteType) throws Exception {
+        prepareTestRescheduleServiceRestarts();
+        setupBringUpServiceLocked();
+
+        when(WebViewZygote.isMultiprocessEnabled()).thenReturn(true);
+        when(WebViewZygote.getPackageName()).thenReturn(PACKAGE_NAME_1);
+        when(WebViewZygote.isNativeWebViewZygoteEnabled()).thenReturn(isNativeWebViewZygoteEnabled);
+
+        final ServiceRecord r = createServiceRecord();
+        r.serviceInfo.flags |= ServiceInfo.FLAG_ISOLATED_PROCESS;
+        r.serviceInfo.packageName = PACKAGE_NAME_1;
+        setFieldValue(ServiceRecord.class, r, "mIsNativeIsolated", isNativeService);
+
+        mActiveServices.bringUpServiceLocked(
+                r, r.serviceInfo.flags, /* execInFg */ false, /* whileRestarting */ false,
+                /* permissionsReviewRequired */ false, /* packageFrozen */ false,
+                /* enqueueOomAdj */ false, /* serviceBindingOomAdjPolicy */ 0);
+
+        final ArgumentCaptor<HostingRecord> hostingRecord =
+                ArgumentCaptor.forClass(HostingRecord.class);
+        verify(mService)
+                .startProcessLocked(
+                        anyString(),
+                        any(),
+                        anyBoolean(),
+                        anyInt(),
+                        hostingRecord.capture(),
+                        anyInt(),
+                        anyBoolean(),
+                        anyBoolean());
+
+        assertThat(hostingRecord.getValue().getHostingZygote())
+                .isEqualTo(expectedHostingZygoteType);
+        assertThat(hostingRecord.getValue().isNativeService())
+                .isEqualTo(isNativeService);
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    public void testStopServiceTokenLocked_withCallerUidAndPid() {
+        prepareTestRebindServiceConnections();
+        ComponentName cn = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        IBinder token = mock(IBinder.class);
+        boolean result;
+        synchronized (mService) {
+            result = mActiveServices.stopServiceTokenLocked(cn, token, 1, TEST_UID, TEST_PID);
+        }
+        assertThat(result).isFalse();
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    public void testUnbindServiceLocked_withCallerUidAndPid() {
+        prepareTestRebindServiceConnections();
+        IServiceConnection conn = mock(IServiceConnection.class);
+        when(conn.asBinder()).thenReturn(mock(IBinder.class));
+        boolean result;
+        synchronized (mService) {
+            result = mActiveServices.unbindServiceLocked(conn, TEST_UID, TEST_PID);
+        }
+        assertThat(result).isFalse();
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    public void testSetServiceForegroundLocked_withCallerUidAndPid() {
+        prepareTestRebindServiceConnections();
+        ComponentName cn = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        IBinder token = mock(IBinder.class);
+        synchronized (mService) {
+            mActiveServices.setServiceForegroundLocked(cn, token, 1, mock(Notification.class), 0, 0,
+                    TEST_UID, TEST_PID);
+        }
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testStopInBackgroundLocked_doesNotStopRestartingService() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+
+        synchronized (mService) {
+            mActiveServices.stopInBackgroundLocked(TEST_UID);
+        }
+
+        // Verify that the restarting service was NOT removed from mRestartingServices
+        assertThat(mActiveServices.mRestartingServices).contains(r);
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @DisableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testStopInBackgroundLocked_stopsRestartingService_whenFlagDisabled() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+
+        synchronized (mService) {
+            mActiveServices.stopInBackgroundLocked(TEST_UID);
+        }
+
+        // Verify that the restarting service WAS removed from mRestartingServices when flag is
+        // disabled
+        assertThat(mActiveServices.mRestartingServices).doesNotContain(r);
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testPerformServiceRestartLocked_cancelsRestart_whenAppStartModeRestricted() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+        doCallRealMethod().when(mActiveServices).performServiceRestartLocked(any());
+
+        synchronized (mService) {
+            mActiveServices.performServiceRestartLocked(r);
+        }
+
+        // Verify that restarting service WAS removed because app start mode is restricted
+        assertThat(mActiveServices.mRestartingServices).doesNotContain(r);
+        verify(mService.mProcessStateController).setStartRequested(r, false);
+        assertThat(mActiveServices.mServiceMap.get(TEST_USERID).mServicesByInstanceName
+                .containsKey(r.instanceName)).isFalse();
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testPerformServiceRestartLocked_proceedsWithRestart_whenAppStartModeNormal() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+        when(mService.getAppStartModeLOSP(
+                anyInt(), anyString(), anyInt(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean()))
+                .thenReturn(ActivityManager.APP_START_MODE_NORMAL);
+        doCallRealMethod().when(mActiveServices).performServiceRestartLocked(any());
+
+        synchronized (mService) {
+            mActiveServices.performServiceRestartLocked(r);
+        }
+
+        // Verify that start requested was NOT cancelled when app start mode is normal
+        verify(mService.mProcessStateController, never()).setStartRequested(r, false);
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @DisableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testPerformServiceRestartLocked_doesNotCheckAppStartMode_whenFlagDisabled() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+        doCallRealMethod().when(mActiveServices).performServiceRestartLocked(any());
+
+        synchronized (mService) {
+            mActiveServices.performServiceRestartLocked(r);
+        }
+
+        // Verify getAppStartModeLOSP is not called during performServiceRestartLocked when flag
+        // is disabled
+        verify(mService, never()).getAppStartModeLOSP(
+                anyInt(), anyString(), anyInt(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testPerformServiceRestartLocked_doesNotCheckAppStartMode_forBoundService() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+        when(r.isStartRequested()).thenReturn(false);
+        doCallRealMethod().when(mActiveServices).performServiceRestartLocked(any());
+
+        synchronized (mService) {
+            mActiveServices.performServiceRestartLocked(r);
+        }
+
+        // Verify getAppStartModeLOSP and setStartRequested are not called for purely bound services
+        verify(mService, never()).getAppStartModeLOSP(
+                anyInt(), anyString(), anyInt(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean());
+        verify(mService.mProcessStateController, never()).setStartRequested(r, false);
+    }
+
+    @SuppressWarnings({"DirectInvocationOnMock", "GuardedBy"})
+    @Test
+    @EnableFlags(Flags.FLAG_SKIP_RESTARTING_SERVICES_ON_APP_IDLE)
+    public void testPerformServiceRestartLocked_keepsRestartingService_whenHasBindings() {
+        final ServiceRecord r = setupStopInBackgroundRestartingServiceTest();
+        when(r.isNeededLocked(anyBoolean(), anyBoolean())).thenReturn(true);
+        doCallRealMethod().when(mActiveServices).performServiceRestartLocked(any());
+
+        synchronized (mService) {
+            mActiveServices.performServiceRestartLocked(r);
+        }
+
+        // Verify that startRequested is cleared, but the service remains in mRestartingServices
+        verify(mService.mProcessStateController).setStartRequested(r, false);
+        assertThat(mActiveServices.mRestartingServices).contains(r);
+    }
+
+    /**
+     * Helper to set up test environment and create a mocked {@link ServiceRecord} registered
+     * in {@link ActiveServices#mRestartingServices} for testing {@code stopInBackgroundLocked}.
+     *
+     * @return the created {@link ServiceRecord} registered on the restarting services list.
+     */
+    @SuppressWarnings("GuardedBy")
+    private ServiceRecord setupStopInBackgroundRestartingServiceTest() {
+        prepareTestRescheduleServiceRestarts();
+        setMockHandlerOnAms();
+        mService.mProcessStateController = mock(ProcessStateController.class);
+        when(mService.mProcessStateController.startServiceBatchSession(anyInt())).thenReturn(null);
+        setFieldValue(ActivityManagerService.class, mService, "mBatteryStatsService",
+                mock(BatteryStatsService.class));
+        doCallRealMethod().when(mActiveServices).stopInBackgroundLocked(anyInt());
+        doCallRealMethod()
+                .when(mActiveServices)
+                .unscheduleServiceRestartLocked(any(), anyInt(), anyBoolean());
+
+        ActiveServices.ServiceMap smap =
+                mActiveServices.new ServiceMap(Looper.getMainLooper(), TEST_USERID);
+        SparseArray<ActiveServices.ServiceMap> serviceMap = new SparseArray<>();
+        serviceMap.put(TEST_USERID, smap);
+        setFieldValue(ActiveServices.class, mActiveServices, "mServiceMap", serviceMap);
+
+        final ServiceRecord r = mock(ServiceRecord.class);
+        r.appInfo = new ApplicationInfo();
+        r.appInfo.uid = TEST_UID;
+        r.appInfo.packageName = PACKAGE_NAME_1;
+        r.appInfo.targetSdkVersion = 30;
+        final ServiceInfo si = new ServiceInfo();
+        si.applicationInfo = r.appInfo;
+        final ComponentName cn = new ComponentName(PACKAGE_NAME_1, SERVICE_NAME);
+        setFieldValue(ServiceRecord.class, r, "ams", mService);
+        setFieldValue(ServiceRecord.class, r, "userId", TEST_USERID);
+        setFieldValue(ServiceRecord.class, r, "packageName", PACKAGE_NAME_1);
+        setFieldValue(ServiceRecord.class, r, "serviceInfo", si);
+        setFieldValue(ServiceRecord.class, r, "shortInstanceName", SERVICE_NAME);
+        setFieldValue(ServiceRecord.class, r, "name", cn);
+        setFieldValue(ServiceRecordInternal.class, r, "instanceName", cn);
+        setFieldValue(ServiceRecord.class, r, "pendingStarts", new ArrayList<>());
+        setFieldValue(ServiceRecord.class, r, "bindings", new ArrayMap<>());
+
+        when(r.isStartRequested()).thenReturn(true);
+        doReturn(new ArrayMap<>()).when(r).getConnections();
+        when(mService.getAppStartModeLOSP(
+                anyInt(), anyString(), anyInt(), anyInt(),
+                anyBoolean(), anyBoolean(), anyBoolean()))
+                .thenReturn(ActivityManager.APP_START_MODE_DELAYED_RIGID);
+
+        smap.mServicesByInstanceName.put(r.instanceName, r);
+        mActiveServices.mRestartingServices.add(r);
+
+        return r;
     }
 }

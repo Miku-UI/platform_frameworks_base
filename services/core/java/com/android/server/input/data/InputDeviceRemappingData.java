@@ -16,6 +16,7 @@
 
 package com.android.server.input.data;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.hardware.input.InputDeviceIdentifier;
@@ -25,9 +26,8 @@ import java.util.Map;
 
 /**
  * A container for holding the button and axis remappings for a specific input device.
- *
- * @hide
  */
+@Hide
 public record InputDeviceRemappingData(
         InputDeviceIdentifier deviceIdentifier,
         Map<Integer, Integer> buttonRemappingMap,
@@ -58,5 +58,11 @@ public record InputDeviceRemappingData(
         ArrayMap<Integer, Integer> copy = new ArrayMap<>();
         copy.putAll(original);
         return copy;
+    }
+
+    public boolean isEmpty() {
+        return (buttonRemappingMap() == null || buttonRemappingMap().isEmpty())
+                && (axisRemappingMap() == null || axisRemappingMap().isEmpty())
+                && (buttonToAxisRemappingMap() == null || buttonToAxisRemappingMap().isEmpty());
     }
 }

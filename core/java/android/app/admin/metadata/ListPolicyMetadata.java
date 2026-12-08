@@ -16,6 +16,7 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
@@ -27,17 +28,21 @@ import java.util.List;
  * be generic, the policy metadata is generic for lists.
  *
  * @param <T> The type of elements stored in the list.
- * @hide
  */
+@Hide
 public class ListPolicyMetadata<T> extends PolicyMetadata<List<T>> {
     @NonNull private final PolicyMetadata<T> mElementMetadata;
     private final boolean mEmptyListAllowed;
+    private final int mMaxListLength;
 
     public ListPolicyMetadata(
             @NonNull PolicyIdentifier<List<T>> id,
             @NonNull PolicyMetadata<T> elementMetadata,
+            boolean applyOnFullUsersOnly,
             @Nullable ResolutionMechanismMetadata<List<T>> resolutionMechanism,
-            boolean emptyListAllowed) {
+            boolean emptyListAllowed,
+            int maxListLength,
+            @Nullable String featureFlag) {
         super(
                 id,
                 elementMetadata.getAllowedScopes(),
@@ -45,10 +50,14 @@ public class ListPolicyMetadata<T> extends PolicyMetadata<List<T>> {
                 elementMetadata.getRequiredPermission(),
                 elementMetadata.getRequiredCrossUserPermission(),
                 elementMetadata.getAllowedDpcTypes(),
-                resolutionMechanism);
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                null);
 
         mElementMetadata = elementMetadata;
         mEmptyListAllowed = emptyListAllowed;
+        mMaxListLength = maxListLength;
     }
 
     @NonNull
@@ -58,5 +67,9 @@ public class ListPolicyMetadata<T> extends PolicyMetadata<List<T>> {
 
     public boolean isEmptyListAllowed() {
         return mEmptyListAllowed;
+    }
+
+    public int getMaxListLength() {
+        return mMaxListLength;
     }
 }

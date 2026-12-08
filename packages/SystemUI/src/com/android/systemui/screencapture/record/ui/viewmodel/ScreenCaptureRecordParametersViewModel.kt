@@ -16,12 +16,15 @@
 
 package com.android.systemui.screencapture.record.ui.viewmodel
 
+import android.net.Uri
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenCaptureCameraHintInteractor
+import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenCaptureCameraTooltipsInteractor
 import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenRecordCameraInteractor
+import com.android.systemui.screencapture.record.camera.domain.model.CameraTooltip
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordParametersInteractor
 import com.android.systemui.screencapture.record.shared.model.ScreenRecordEvent
@@ -44,8 +47,12 @@ constructor(
     screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
     recordDetailsTargetInteractor: RecordDetailsTargetInteractor,
     private val screenCaptureCameraHintInteractor: ScreenCaptureCameraHintInteractor,
+    private val screenCaptureCameraTooltipsInteractor: ScreenCaptureCameraTooltipsInteractor,
     private val uiEventLogger: UiEventLogger,
 ) : HydratedActivatable() {
+
+    val outputUri: Uri?
+        get() = interactor.outputUri
 
     val audioSource: ScreenRecordingAudioSource by interactor::audioSource
     val canChangeAudioSource: Boolean by
@@ -70,6 +77,9 @@ constructor(
                 shouldShowCamera = value,
                 isRecording = screenRecordingServiceInteractor.status.value.isRecording,
             )
+            if (value) {
+                screenCaptureCameraTooltipsInteractor.setTooltip(CameraTooltip.Adjust)
+            }
             interactor.shouldShowFrontCamera = value
         }
 
@@ -123,8 +133,17 @@ constructor(
                 }
         }
 
+    val canUseDeviceAudio: Boolean
+        get() = interactor.isDeviceAudioAllowed
+
+    val canUseMicrophoneAudio: Boolean
+        get() = interactor.isMicrophoneAudioAllowed
+
+    val canUseShowTouches: Boolean
+        get() = interactor.areTouchesAllowed
+
     val canUseFrontCamera: Boolean by
-        if (screenCaptureRecordFeaturesInteractor.isSelfieAvailable) {
+        if (interactor.isSelfieAllowed) {
                 combine(
                     recordDetailsTargetInteractor.model.map { it.currentTargetModel.canUseCamera },
                     screenRecordCameraInteractor.isCameraSupported,
@@ -134,7 +153,10 @@ constructor(
             } else {
                 flowOf(false)
             }
-            .hydratedStateOf("ScreenCaptureAudioSourceViewModel#canUseFrontCamera", true)
+            .hydratedStateOf(
+                "ScreenCaptureAudioSourceViewModel#canUseFrontCamera",
+                interactor.isSelfieAllowed,
+            )
 
     val shouldShowHint: Boolean by derivedStateOf {
         screenCaptureCameraHintInteractor.shouldShowHint

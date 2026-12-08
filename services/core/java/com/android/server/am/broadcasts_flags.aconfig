@@ -2,8 +2,38 @@ package: "com.android.server.am"
 container: "system"
 
 flag {
-    name: "limit_pending_broadcasts_per_sender_uid"
+    name: "cleanup_inactive_broadcast_loopers"
     namespace: "backstage_power"
-    description: "Enables the mechanism to limit the number of pending enqueued broadcasts for each sender UID"
-    bug: "452063905"
+    description: "Enable proactive pruning of inactive/quitting loopers in BroadcastLoopers to prevent memory leaks."
+    bug: "498923938"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "validate_broadcast_finish_receiver_caller"
+    namespace: "backstage_power"
+    description: "Guard against mismatched process finishing a broadcast"
+    bug: "424983811"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "downgrade_self_broadcasts"
+    namespace: "backstage_power"
+    description: "Bypass system server and downgrade priority for broadcasts sent by an app to itself"
+    bug: "507484536"
+}
+
+flag {
+    name: "cleanup_orphaned_queues_on_attached"
+    namespace: "backstage_power"
+    description: "Clean up old process if a new process attaches to a queue that is already associated with an active process."
+    bug: "418438520"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }

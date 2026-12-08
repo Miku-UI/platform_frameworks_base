@@ -133,6 +133,9 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
     private static final String TAG = "RollbackManager";
     private static final boolean LOCAL_LOGV = Log.isLoggable(TAG, Log.VERBOSE);
 
+    private static final long MAX_ROLLBACK_LIFETIME_DURATION_MILLIS =
+            TimeUnit.DAYS.toMillis(365);
+
     // Rollbacks expire after 60 days.
     private static final long DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS =
             TimeUnit.DAYS.toMillis(60);
@@ -191,7 +194,7 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
                 new File(Environment.getDataDirectory(), "rollback-history"));
 
         mPackageHealthObserver = new RollbackPackageHealthObserver(mContext);
-        mAppDataRollbackHelper = new AppDataRollbackHelper(mInstaller);
+        mAppDataRollbackHelper = new AppDataRollbackHelper();
         mPackageWatchdog = PackageWatchdog.getInstance(mContext);
 
         // Kick off and start monitoring the handler thread.
@@ -609,6 +612,8 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
                 DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS);
         if (mRollbackLifetimeDurationInMillis < 0) {
             mRollbackLifetimeDurationInMillis = DEFAULT_ROLLBACK_LIFETIME_DURATION_MILLIS;
+        } else if (mRollbackLifetimeDurationInMillis > MAX_ROLLBACK_LIFETIME_DURATION_MILLIS) {
+            mRollbackLifetimeDurationInMillis = MAX_ROLLBACK_LIFETIME_DURATION_MILLIS;
         }
         Slog.d(TAG, "mRollbackLifetimeDurationInMillis=" + mRollbackLifetimeDurationInMillis);
         runExpiration();
@@ -786,6 +791,17 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
             if (rollbackLifetimeMillis <= 0) {
                 rollbackLifetimeMillis = mRollbackLifetimeDurationInMillis;
             }
+            if (rollbackLifetimeMillis > MAX_ROLLBACK_LIFETIME_DURATION_MILLIS) {
+                Slog.e(
+                        TAG,
+                        "rollbackLifetimeMillis "
+                                + rollbackLifetimeMillis
+                                + " for rollback id "
+                                + rollback.info.getRollbackId()
+                                + " is capped to "
+                                + MAX_ROLLBACK_LIFETIME_DURATION_MILLIS);
+                rollbackLifetimeMillis = MAX_ROLLBACK_LIFETIME_DURATION_MILLIS;
+            }
 
             Instant rollbackExpiryTimestamp = rollback.getTimestamp()
                     .plusMillis(rollbackLifetimeMillis);
@@ -934,8 +950,9 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
                 + ", originalSessionId:" + rollback.getOriginalSessionId());
 
         final String installerPackageName = session.getInstallerPackageName();
-        if (!enableRollbackAllowed(installerPackageName, packageName)) {
-            Slog.e(TAG, "Installer " + installerPackageName
+        final int userId = UserHandle.getUserId(session.getInstallerUid());
+        if (!isEnableRollbackAllowed(installerPackageName, packageName, userId)) {
+            Slog.e(TAG, "Installer " + installerPackageName + " for user " + userId
                     + " is not allowed to enable rollback on " + packageName);
             return false;
         }
@@ -1070,15 +1087,21 @@ class RollbackManagerServiceImpl extends IRollbackManager.Stub implements Rollba
 
     /**
      * Returns true if the installer is allowed to enable rollback for the
-     * given named package, false otherwise.
+     * given named package on the specified user, false otherwise.
+     *
+     * @param installerPackageName the package name of the installer
+     * @param packageName the package name of the app being installed
+     * @param userId the user ID under which the installer session is evaluated
      */
     @AnyThread
-    private boolean enableRollbackAllowed(String installerPackageName, String packageName) {
+    private boolean isEnableRollbackAllowed(String installerPackageName, String packageName,
+            int userId) {
         if (installerPackageName == null) {
             return false;
         }
 
-        PackageManager pm = mContext.getPackageManager();
+        PackageManager pm = mContext.createContextAsUser(UserHandle.of(userId), 0 /* flags */)
+                .getPackageManager();
         boolean manageRollbacksGranted = pm.checkPermission(
                 Manifest.permission.MANAGE_ROLLBACKS,
                 installerPackageName) == PackageManager.PERMISSION_GRANTED;

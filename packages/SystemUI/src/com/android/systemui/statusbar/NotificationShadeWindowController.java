@@ -22,6 +22,7 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.statusbar.phone.StatusBarWindowCallback;
 
 import java.util.function.Consumer;
@@ -118,8 +119,8 @@ public interface NotificationShadeWindowController extends RemoteInputController
     /** Sets the background blur radius of the notification shade window. */
     default void setBackgroundBlurRadius(int backgroundBlurRadius) {}
 
-    /** Sets the state of whether heads up is showing or not. */
-    default void setHeadsUpShowing(boolean showing) {}
+    /** Sets the current pinned status of heads up. */
+    default void setHeadsUpPinnedStatus(PinnedStatus pinnedStatus) {}
 
     /** Gets whether the wallpaper is showing or not. */
     default boolean isShowingWallpaper() {
@@ -143,14 +144,6 @@ public interface NotificationShadeWindowController extends RemoteInputController
      * {@link PowerManager#BRIGHTNESS_MAX}
      */
     default void setDozeScreenBrightness(float value) {}
-
-    /**
-     * Sets the screen brightness level whenever SysUI needs to override screen brightness.
-     * This takes precedence over the dozeScreenBrightness.
-     * @param value The brightness value between {@link PowerManager#BRIGHTNESS_MIN} and
-     * {@link PowerManager#BRIGHTNESS_MAX}
-     */
-    default void setScreenBrightnessOverride(float value) {}
 
     /**
      * Sets whether the screen brightness is forced to the value we use for doze mode by the status

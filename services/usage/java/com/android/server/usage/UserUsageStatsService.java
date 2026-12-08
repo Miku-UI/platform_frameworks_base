@@ -16,6 +16,9 @@
 
 package com.android.server.usage;
 
+import static android.Manifest.permission.MANAGE_USERS;
+import static android.Manifest.permission.QUERY_USERS;
+import static android.app.supervision.flags.Flags.enableSupervisionPackageUsageApis;
 import static android.app.usage.UsageEvents.Event.DEVICE_SHUTDOWN;
 import static android.app.usage.UsageEvents.Event.DEVICE_STARTUP;
 import static android.app.usage.UsageEvents.HIDE_LOCUS_EVENTS;
@@ -28,9 +31,14 @@ import static android.app.usage.UsageStatsManager.INTERVAL_DAILY;
 import static android.app.usage.UsageStatsManager.INTERVAL_MONTHLY;
 import static android.app.usage.UsageStatsManager.INTERVAL_WEEKLY;
 import static android.app.usage.UsageStatsManager.INTERVAL_YEARLY;
+import static android.app.usage.UsageStatsManager.MAX_QUERY_AGE_DAYS;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresPermission;
+import android.app.supervision.SupervisionManager;
+import android.app.usage.AppUsageDuration;
+import android.app.usage.AppUsageDurationQuery;
 import android.app.usage.ConfigurationStats;
 import android.app.usage.EventList;
 import android.app.usage.EventStats;
@@ -51,6 +59,7 @@ import android.util.Slog;
 import android.util.SparseArrayMap;
 import android.util.SparseIntArray;
 
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.CollectionUtils;
 import com.android.internal.util.IndentingPrintWriter;
@@ -59,8 +68,16 @@ import com.android.server.usage.UsageStatsDatabase.StatCombiner;
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.WeekFields;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
@@ -78,18 +95,59 @@ class UserUsageStatsService {
             | DateUtils.FORMAT_SHOW_TIME
             | DateUtils.FORMAT_SHOW_YEAR
             | DateUtils.FORMAT_NUMERIC_DATE;
+    public static final int SUPERVISED_DAILY_STAT_RETENTION_DAYS = 30;
 
     private final Context mContext;
     private final UsageStatsDatabase mDatabase;
-    private final IntervalStats[] mCurrentStats;
-    private boolean mStatsChanged = false;
-    private final UnixCalendar mDailyExpiryDate;
+    @VisibleForTesting
+    final IntervalStats[] mCurrentStats;
+    @VisibleForTesting
+    boolean mStatsChanged = false;
+    @VisibleForTesting
+    final UnixCalendar mDailyExpiryDate;
     private final StatsUpdatedListener mListener;
     private final String mLogPrefix;
     private String mLastBackgroundedPackage;
     private final int mUserId;
     private long mRealTimeSnapshot;
     private long mSystemTimeSnapshot;
+
+    private final SupervisionManager.SupervisionListener mSupervisionListener =
+            new SupervisionManager.SupervisionListener() {
+                @Override
+                public void onSupervisionEnabled(int userId) {
+                    if (userId == mUserId) {
+                        UserUsageStatsService.this.mListener.onSupervisionChanged(mUserId, true);
+                    } else {
+                        Slog.wtf(
+                                TAG, "Received onSupervisionEnabled for unexpected user " + userId);
+                    }
+                }
+
+                @Override
+                public void onSupervisionDisabled(int userId) {
+                    if (userId == mUserId) {
+                        UserUsageStatsService.this.mListener.onSupervisionChanged(mUserId, false);
+                    } else {
+                        Slog.wtf(
+                                TAG,
+                                "Received onSupervisionDisabled for unexpected user " + userId);
+                    }
+                }
+            };
+
+    void onSupervisionChanged(boolean enabled) {
+        if (enabled) {
+            mDatabase.setDailyRetentionDays(SUPERVISED_DAILY_STAT_RETENTION_DAYS);
+        } else {
+            mDatabase.setDailyRetentionDays(
+                    UsageStatsDatabase.DEFAULT_DAILY_STAT_RETENTION_DAYS);
+            // Immediately prune the database to respect the new, shorter retention
+            // period for the unsupervised user and clear the cache of early events.
+            mCachedEarlyEvents.clear();
+            mDatabase.prune(checkAndGetTimeLocked());
+        }
+    }
 
     private static final long[] INTERVAL_LENGTH = new long[] {
             UnixCalendar.DAY_IN_MILLIS, UnixCalendar.WEEK_IN_MILLIS,
@@ -104,6 +162,12 @@ class UserUsageStatsService {
          * @param mUserId user that needs to be initialized
          */
         void onNewUpdate(int mUserId);
+        /**
+         * Callback that indicates supervision status changed for a user.
+         * @param userId user whose supervision status changed
+         * @param enabled whether the user is now supervised or unsupervised
+         */
+        void onSupervisionChanged(int userId, boolean enabled);
     }
 
     private static final class CachedEarlyEvents {
@@ -136,9 +200,25 @@ class UserUsageStatsService {
         mSystemTimeSnapshot = System.currentTimeMillis();
     }
 
+    @RequiresPermission(anyOf = {MANAGE_USERS, QUERY_USERS})
     void init(final long currentTimeMillis, HashMap<String, Long> installedPackages,
             boolean deleteObsoleteData) {
         readPackageMappingsLocked(installedPackages, deleteObsoleteData);
+
+        boolean isSupervised = false;
+        if (enableSupervisionPackageUsageApis()) {
+            final SupervisionManager sm = mContext.getSystemService(SupervisionManager.class);
+            if (sm != null) {
+                isSupervised = sm.isSupervisionEnabledForUser(mUserId);
+                sm.registerSupervisionListenerForUser(mUserId, mSupervisionListener);
+            }
+        }
+
+        mDatabase.setDailyRetentionDays(
+                isSupervised
+                        ? SUPERVISED_DAILY_STAT_RETENTION_DAYS
+                        : UsageStatsDatabase.DEFAULT_DAILY_STAT_RETENTION_DAYS);
+
         mDatabase.init(currentTimeMillis);
         if (mDatabase.wasUpgradePerformed()) {
             mDatabase.prunePackagesDataOnUpgrade(installedPackages);
@@ -152,6 +232,15 @@ class UserUsageStatsService {
                 // Ideally it should be all or none.
                 nullCount++;
             }
+        }
+
+        if (enableSupervisionPackageUsageApis()) {
+            ZoneId zone = ZoneId.systemDefault();
+            rebuildIntervalIfNeeded(Instant.ofEpochMilli(currentTimeMillis)
+                        .atZone(zone)
+                        .toLocalDate()
+                        .atStartOfDay(zone)
+                        .toInstant(), currentTimeMillis);
         }
 
         if (nullCount > 0) {
@@ -193,7 +282,286 @@ class UserUsageStatsService {
         }
     }
 
+    private void injectRollover(
+            IntervalStats dummyStats, IntervalStats todayStats, long todayMidnightMillis) {
+        if (dummyStats.activeConfiguration != null) {
+            todayStats.updateConfigurationStats(
+                    dummyStats.activeConfiguration, todayMidnightMillis);
+        }
+        int pkgCount = dummyStats.packageStats.size();
+        for (int i = 0; i < pkgCount; i++) {
+            UsageStats pkgStats = dummyStats.packageStats.valueAt(i);
+            if (pkgStats.mActivities.size() > 0
+                    || !pkgStats.mForegroundServices.isEmpty()) {
+                if (pkgStats.mActivities.size() > 0) {
+                    dummyStats.update(pkgStats.mPackageName, null,
+                            todayMidnightMillis - 1, Event.END_OF_DAY, 0);
+
+                    // Synthesize END_OF_DAY event inside the closing bucket for query integrity
+                    Event endOfDayEvent = new Event(Event.END_OF_DAY, todayMidnightMillis - 1);
+                    endOfDayEvent.mPackage = pkgStats.mPackageName;
+                    dummyStats.addEvent(endOfDayEvent);
+                }
+                if (!pkgStats.mForegroundServices.isEmpty()) {
+                    dummyStats.update(pkgStats.mPackageName, null,
+                            todayMidnightMillis - 1, Event.ROLLOVER_FOREGROUND_SERVICE, 0);
+
+                    // Synthesize ROLLOVER_FOREGROUND_SERVICE event inside the closing bucket
+                    Event rolloverFsEvent =
+                            new Event(Event.ROLLOVER_FOREGROUND_SERVICE, todayMidnightMillis - 1);
+                    rolloverFsEvent.mPackage = pkgStats.mPackageName;
+                    dummyStats.addEvent(rolloverFsEvent);
+                }
+            }
+
+            int activityCount = pkgStats.mActivities.size();
+            for (int j = 0; j < activityCount; j++) {
+                final int activityEvent = pkgStats.mActivities.valueAt(j);
+                final int instanceId = pkgStats.mActivities.keyAt(j);
+
+                todayStats.update(
+                        pkgStats.mPackageName,
+                        null,
+                        todayMidnightMillis,
+                        activityEvent,
+                        instanceId);
+
+                // Synthesize the resuming activity event inside the opening bucket
+                Event resumeEvent = new Event(activityEvent, todayMidnightMillis);
+                resumeEvent.mPackage = pkgStats.mPackageName;
+                resumeEvent.mInstanceId = instanceId;
+                todayStats.addEvent(resumeEvent);
+            }
+            int fsCount = pkgStats.mForegroundServices.size();
+            for (int j = 0; j < fsCount; j++) {
+                final int fsEvent = pkgStats.mForegroundServices.valueAt(j);
+                final String className = pkgStats.mForegroundServices.keyAt(j);
+
+                todayStats.update(
+                        pkgStats.mPackageName,
+                        className,
+                        todayMidnightMillis,
+                        fsEvent,
+                        0);
+
+                // Synthesize the resuming foreground service event inside the opening bucket
+                Event resumeFsEvent = new Event(fsEvent, todayMidnightMillis);
+                resumeFsEvent.mPackage = pkgStats.mPackageName;
+                resumeFsEvent.mClass = className;
+                todayStats.addEvent(resumeFsEvent);
+            }
+        }
+    }
+
+    private void processEventForStats(IntervalStats stats, Event event, Configuration fullConfig,
+            boolean shouldIncrementLaunch) {
+        switch (event.mEventType) {
+            case Event.CONFIGURATION_CHANGE:
+                if (fullConfig != null) {
+                    stats.updateConfigurationStats(fullConfig, event.mTimeStamp);
+                }
+                break;
+            case Event.CHOOSER_ACTION:
+                stats.updateChooserCounts(event.mPackage, event.mContentType, event.mAction);
+                final String[] annotations = event.mContentAnnotations;
+                if (annotations != null) {
+                    for (String annotation : annotations) {
+                        stats.updateChooserCounts(event.mPackage, annotation, event.mAction);
+                    }
+                }
+                break;
+            case Event.SCREEN_INTERACTIVE:
+                stats.updateScreenInteractive(event.mTimeStamp);
+                break;
+            case Event.SCREEN_NON_INTERACTIVE:
+                stats.updateScreenNonInteractive(event.mTimeStamp);
+                break;
+            case Event.KEYGUARD_SHOWN:
+                stats.updateKeyguardShown(event.mTimeStamp);
+                break;
+            case Event.KEYGUARD_HIDDEN:
+                stats.updateKeyguardHidden(event.mTimeStamp);
+                break;
+            default:
+                stats.update(event.mPackage, event.getClassName(),
+                        event.mTimeStamp, event.mEventType, event.mInstanceId);
+                if (shouldIncrementLaunch) {
+                    stats.incrementAppLaunchCount(event.mPackage);
+                }
+                break;
+        }
+    }
+
+    private void copyRunningState(IntervalStats source, IntervalStats target) {
+        if (source == null || target == null) {
+            return;
+        }
+        target.activeConfiguration =
+                source.activeConfiguration != null
+                        ? new Configuration(source.activeConfiguration)
+                        : null;
+        if (source.configurations != null) {
+            final int configCount = source.configurations.size();
+            for (int i = 0; i < configCount; i++) {
+                final Configuration configKey = source.configurations.keyAt(i);
+                final ConfigurationStats sourceConfigStats = source.configurations.valueAt(i);
+                if (sourceConfigStats != null) {
+                    final ConfigurationStats targetConfigStats =
+                            target.getOrCreateConfigurationStats(new Configuration(configKey));
+                    targetConfigStats.mLastTimeActive = sourceConfigStats.mLastTimeActive;
+                    targetConfigStats.mTotalTimeActive = sourceConfigStats.mTotalTimeActive;
+                    targetConfigStats.mActivationCount = sourceConfigStats.mActivationCount;
+                }
+            }
+        }
+        if (source.packageStats == null) {
+            return;
+        }
+        final int pkgCount = source.packageStats.size();
+        for (int i = 0; i < pkgCount; i++) {
+            final UsageStats sourcePkgStats = source.packageStats.valueAt(i);
+            if (sourcePkgStats != null && (sourcePkgStats.mActivities.size() > 0
+                    || !sourcePkgStats.mForegroundServices.isEmpty())) {
+                final UsageStats targetPkgStats =
+                        target.getOrCreateUsageStats(sourcePkgStats.mPackageName);
+
+                // Copy activities
+                final int actCount = sourcePkgStats.mActivities.size();
+                for (int j = 0; j < actCount; j++) {
+                    targetPkgStats.mActivities.put(
+                            sourcePkgStats.mActivities.keyAt(j),
+                            sourcePkgStats.mActivities.valueAt(j));
+                }
+
+                // Copy foreground services
+                final int fsCount = sourcePkgStats.mForegroundServices.size();
+                for (int j = 0; j < fsCount; j++) {
+                    targetPkgStats.mForegroundServices.put(
+                            sourcePkgStats.mForegroundServices.keyAt(j),
+                            sourcePkgStats.mForegroundServices.valueAt(j));
+                }
+            }
+        }
+    }
+
+    private List<Event> queryEventsAndCollectOldBeginTimes(
+            long startTime, long endTime, List<Long> outOldFileBeginTimes) {
+        final List<Event> events = mDatabase.queryUsageStats(
+                INTERVAL_DAILY,
+                startTime,
+                endTime,
+                new StatCombiner<Event>() {
+                    @Override
+                    public boolean combine(
+                            IntervalStats stats, boolean mutable, List<Event> accumulatedResult) {
+                        outOldFileBeginTimes.add(stats.beginTime);
+                        if (stats.events != null) {
+                            final int size = stats.events.size();
+                            for (int i = 0; i < size; i++) {
+                                accumulatedResult.add(stats.events.get(i));
+                            }
+                        }
+                        return true;
+                    }
+                },
+                false);
+        return events != null ? events : new ArrayList<>();
+    }
+
+    private void addEventToBucket(IntervalStats bucket, Event event) {
+        if (event.mPackage != null) {
+            bucket.getOrCreateUsageStats(event.mPackage);
+        }
+        switch (event.mEventType) {
+            case Event.SYSTEM_INTERACTION:
+            case Event.ACTIVITY_DESTROYED:
+            case Event.FLUSH_TO_DISK:
+            case Event.DEVICE_SHUTDOWN:
+            case Event.APP_COMPONENT_USED:
+                // Do not add these event types to the bucket's event list.
+                break;
+            default:
+                bucket.addEvent(event);
+                break;
+        }
+    }
+
+    private void reconstructBuckets(List<Event> events, IntervalStats[] buckets,
+            boolean allowFirstBucketLaunches) {
+        boolean[] rolloverInjected = new boolean[buckets.length];
+        // The first bucket (dummyStats) doesn't need a rollover injected from anything before it
+        rolloverInjected[0] = true;
+
+        String lastBackgroundedPackage = null;
+        Configuration currentFullConfig = new Configuration();
+
+        int bucketIdx = 0;
+
+        for (Event event : events) {
+            Configuration configToSend = currentFullConfig;
+            if (event.mEventType == Event.CONFIGURATION_CHANGE && event.mConfiguration != null) {
+                currentFullConfig.updateFrom(event.mConfiguration);
+                configToSend = new Configuration(currentFullConfig);
+            }
+
+            final int prevBucketIdx = bucketIdx;
+
+            // Find the appropriate bucket for this event
+            // Using a monotonic pointer since events and buckets are both chronologically sorted
+            while (bucketIdx < buckets.length - 1
+                    && event.mTimeStamp >= buckets[bucketIdx + 1].beginTime) {
+                bucketIdx++;
+            }
+
+            IntervalStats bucket = buckets[bucketIdx];
+
+            // Ensure all intermediate buckets are rolled over sequentially
+            if (bucketIdx > prevBucketIdx) {
+                for (int i = prevBucketIdx + 1; i <= bucketIdx; i++) {
+                    if (!rolloverInjected[i]) {
+                        injectRollover(buckets[i - 1], buckets[i], buckets[i].beginTime);
+                        rolloverInjected[i] = true;
+                    }
+                }
+            }
+
+            addEventToBucket(bucket, event);
+
+            boolean incrementAppLaunch = false;
+            if (event.mEventType == Event.ACTIVITY_RESUMED) {
+                if (event.mPackage != null && !event.mPackage.equals(lastBackgroundedPackage)) {
+                    incrementAppLaunch = true;
+                }
+            } else if (event.mEventType == Event.ACTIVITY_PAUSED) {
+                if (event.mPackage != null) {
+                    lastBackgroundedPackage = event.mPackage;
+                }
+            }
+
+            // We should only increment app launch count for positive transitions (not in
+            // dummyStats)
+            boolean shouldIncrementLaunch =
+                    incrementAppLaunch && (allowFirstBucketLaunches || bucketIdx > 0);
+
+            processEventForStats(bucket, event, configToSend, shouldIncrementLaunch);
+        }
+
+        // Ensure any remaining rollovers that weren't triggered by events are injected
+        for (int i = 1; i < buckets.length; i++) {
+            if (!rolloverInjected[i]) {
+                injectRollover(buckets[i - 1], buckets[i], buckets[i].beginTime);
+                rolloverInjected[i] = true;
+            }
+        }
+    }
+
     void userStopped() {
+        if (enableSupervisionPackageUsageApis()) {
+            final SupervisionManager sm = mContext.getSystemService(SupervisionManager.class);
+            if (sm != null) {
+                sm.unregisterSupervisionListener(mSupervisionListener);
+            }
+        }
         // Flush events to disk immediately to guarantee persistence.
         persistActiveStats();
         mCachedEarlyEvents.clear();
@@ -266,8 +634,209 @@ class UserUsageStatsService {
     private void onTimeChanged(long oldTime, long newTime) {
         mCachedEarlyEvents.clear();
         persistActiveStats();
-        mDatabase.onTimeChanged(newTime - oldTime);
+
+        boolean isSupervised = false;
+        if (enableSupervisionPackageUsageApis()) {
+            final SupervisionManager sm = mContext.getSystemService(SupervisionManager.class);
+            if (sm != null) {
+                isSupervised = sm.isSupervisionEnabledForUser(mUserId);
+            }
+        }
+
+        // We unconditionally shift the database files (which adjusts WEEKLY, MONTHLY, and YEARLY
+        // stats to sync with the new time). The database natively skips altering DAILY files
+        // when the user is supervised to preserve their midnight-aligned filenames.
+        mDatabase.onTimeChanged(newTime - oldTime, isSupervised);
+
         loadActiveStats(newTime);
+        if (enableSupervisionPackageUsageApis()) {
+            final ZoneId zone = ZoneId.systemDefault();
+            rebuildIntervalIfNeeded(Instant.ofEpochMilli(newTime)
+                    .atZone(zone)
+                    .toLocalDate()
+                    .atStartOfDay(zone)
+                    .toInstant(), newTime);
+        }
+    }
+
+    void onTimeZoneChanged(long newTime) {
+        if (!enableSupervisionPackageUsageApis()) {
+            return;
+        }
+
+        final IntervalStats latestDailyStat = mCurrentStats[INTERVAL_DAILY];
+        if (latestDailyStat == null) {
+            return;
+        }
+
+        // Ensure that any active stats are persisted to disk before we start
+        // querying and modifying historical stats.
+        persistActiveStats();
+
+        Instant todayStart = getStartOfDay(newTime, /* daysOffset= */ 0);
+        Instant tomorrowStart = getStartOfDay(newTime, /* daysOffset= */ 1);
+
+        long globalSearchStart = getStartOfDay(newTime, /* daysOffset= */ -2).toEpochMilli();
+        long globalSearchEnd = getStartOfDay(newTime, /* daysOffset= */ 3).toEpochMilli();
+
+        final List<Long> oldFileBeginTimes = new ArrayList<>();
+        final IntervalStats oldestStats =
+                mDatabase.getLatestUsageStatsBefore(INTERVAL_DAILY, globalSearchStart);
+        final List<Event> allHistoricalEvents = queryEventsAndCollectOldBeginTimes(
+                globalSearchStart,
+                globalSearchEnd,
+                oldFileBeginTimes
+        );
+
+        // Sort events chronologically to ensure reconstruction and rollover are correct
+        sortEventsChronologically(allHistoricalEvents);
+
+        // Determine the start time for the sequence of buckets to realign
+        long minBeginTime = latestDailyStat.beginTime;
+        for (long oldTime : oldFileBeginTimes) {
+            minBeginTime = Math.min(minBeginTime, oldTime);
+        }
+
+        // Reconstruct a proper sequence of midnight-aligned daily buckets
+        Instant startAligned = getStartOfDay(minBeginTime, /* daysOffset= */ 0);
+        List<IntervalStats> bucketsList = new ArrayList<>();
+        Instant currentStart = startAligned;
+        while (currentStart.isBefore(todayStart)) {
+            IntervalStats bucket = new IntervalStats();
+            bucket.beginTime = currentStart.toEpochMilli();
+            Instant nextStart = getStartOfDay(currentStart.toEpochMilli(), /* daysOffset= */ 1);
+            bucket.endTime = nextStart.toEpochMilli();
+            bucketsList.add(bucket);
+            currentStart = nextStart;
+        }
+
+        IntervalStats todayBucket = new IntervalStats();
+        todayBucket.beginTime = todayStart.toEpochMilli();
+        todayBucket.endTime = Math.min(newTime, tomorrowStart.toEpochMilli());
+        bucketsList.add(todayBucket);
+
+        if (!bucketsList.isEmpty()) {
+            copyRunningState(oldestStats, bucketsList.get(0));
+        }
+
+        reconstructBuckets(allHistoricalEvents, bucketsList.toArray(new IntervalStats[0]), true);
+
+        try {
+            mDatabase.replaceUsageStats(INTERVAL_DAILY, bucketsList, oldFileBeginTimes);
+        } catch (IOException e) {
+            Slog.e(TAG, "Failed to save newly aligned interval stats", e);
+            return;
+        }
+
+        mCurrentStats[INTERVAL_DAILY] = todayBucket;
+        mStatsChanged = true;
+        updateRolloverDeadline();
+        notifyStatsChanged();
+        mListener.onStatsReloaded();
+    }
+
+    private static void sortEventsChronologically(List<Event> events) {
+        events.sort(Comparator.comparingLong(e -> e.mTimeStamp));
+    }
+
+    private Instant getStartOfDay(long referenceTimeMillis, int daysOffset) {
+        ZoneId zone = ZoneId.systemDefault();
+        return Instant.ofEpochMilli(referenceTimeMillis)
+                .atZone(zone)
+                .toLocalDate()
+                .plusDays(daysOffset)
+                .atStartOfDay(zone)
+                .toInstant();
+    }
+
+    private boolean rebuildIntervalIfNeeded(Instant targetMidnight, long currentTimeMillis) {
+        IntervalStats latestDailyStat = mCurrentStats[INTERVAL_DAILY];
+        if (latestDailyStat == null) return false;
+
+        long targetMidnightMillis = targetMidnight.toEpochMilli();
+
+        if (latestDailyStat.beginTime == targetMidnightMillis) {
+            return false; // Already aligned
+        }
+
+        Instant nextMidnight = getStartOfDay(targetMidnight.toEpochMilli(), /* daysOffset= */ 1);
+
+        // We define a 3-day search window (yesterday, today, tomorrow) relative to the newly
+        // aligned target midnight. Because the clock may have jumped or timezone shifted
+        // (including across the international date line), the currently active but misaligned
+        // stats files might fall anywhere within this generous vicinity. Capturing this wider net
+        // ensures we scoop up all adjacent disjointed events that need to be replayed and snapped
+        // to the new boundaries.
+        long searchStartTime =
+                getStartOfDay(targetMidnight.toEpochMilli(), /* daysOffset= */ -1).toEpochMilli();
+        long queryEndTime =
+                getStartOfDay(targetMidnight.toEpochMilli(), /* daysOffset= */ 2).toEpochMilli();
+
+        final List<Long> oldFileBeginTimes = new ArrayList<>();
+        final IntervalStats oldestStats =
+                mDatabase.getLatestUsageStatsBefore(INTERVAL_DAILY, searchStartTime);
+        final List<Event> rawEventsList = queryEventsAndCollectOldBeginTimes(
+                searchStartTime,
+                queryEndTime,
+                oldFileBeginTimes
+        );
+
+        if (!oldFileBeginTimes.contains(latestDailyStat.beginTime)
+                && latestDailyStat.beginTime >= searchStartTime
+                && latestDailyStat.events != null) {
+            final int size = latestDailyStat.events.size();
+            for (int i = 0; i < size; i++) {
+                rawEventsList.add(latestDailyStat.events.get(i));
+            }
+        }
+
+        // Sort events chronologically to ensure reconstruction and rollover are correct
+        sortEventsChronologically(rawEventsList);
+
+        IntervalStats dummyStats = new IntervalStats();
+        dummyStats.beginTime = searchStartTime;
+        dummyStats.endTime = targetMidnightMillis;
+        copyRunningState(oldestStats, dummyStats);
+
+        IntervalStats targetStats = new IntervalStats();
+        targetStats.beginTime = targetMidnightMillis;
+        targetStats.endTime = Math.min(currentTimeMillis, nextMidnight.toEpochMilli());
+
+        reconstructBuckets(rawEventsList, new IntervalStats[]{dummyStats, targetStats}, true);
+
+        try {
+            mDatabase.replaceUsageStats(INTERVAL_DAILY,
+                    Arrays.asList(dummyStats, targetStats), oldFileBeginTimes);
+        } catch (IOException e) {
+            Slog.e(TAG, "Failed to save rebuilt interval stats", e);
+            return false;
+        }
+
+        if (targetMidnight.equals(getStartOfDay(currentTimeMillis, /* daysOffset= */ 0))) {
+            mCurrentStats[INTERVAL_DAILY] = targetStats;
+            mStatsChanged = true;
+            mListener.onStatsReloaded();
+        }
+
+        return true;
+    }
+
+    /**
+     * Calculates the expected system time using current elapsed realtime and snapshots, or returns
+     * current system time if time change correction is disabled.
+     */
+    private long getExpectedSystemTimeLocked() {
+        if (!UsageStatsService.ENABLE_TIME_CHANGE_CORRECTION) {
+            return System.currentTimeMillis();
+        }
+        return getExpectedSystemTimeLocked(SystemClock.elapsedRealtime());
+    }
+
+    /**
+     * Calculates the expected system time corresponding to the given elapsed realtime timestamp.
+     */
+    private long getExpectedSystemTimeLocked(long elapsedRealtime) {
+        return Math.max(0, elapsedRealtime - mRealTimeSnapshot) + mSystemTimeSnapshot;
     }
 
     /**
@@ -279,7 +848,7 @@ class UserUsageStatsService {
             return actualSystemTime;
         }
         final long actualRealtime = SystemClock.elapsedRealtime();
-        final long expectedSystemTime = (actualRealtime - mRealTimeSnapshot) + mSystemTimeSnapshot;
+        final long expectedSystemTime = getExpectedSystemTimeLocked(actualRealtime);
         final long diffSystemTime = actualSystemTime - expectedSystemTime;
         if (Math.abs(diffSystemTime) > UsageStatsService.TIME_CHANGE_THRESHOLD_MILLIS) {
             // The time has changed.
@@ -296,7 +865,7 @@ class UserUsageStatsService {
      * convert it to a system wall time.
      */
     private void convertToSystemTimeLocked(Event event) {
-        event.mTimeStamp = Math.max(0, event.mTimeStamp - mRealTimeSnapshot) + mSystemTimeSnapshot;
+        event.mTimeStamp = getExpectedSystemTimeLocked(event.mTimeStamp);
     }
 
     void reportEvent(Event event) {
@@ -447,12 +1016,7 @@ class UserUsageStatsService {
     private <T> List<T> queryStats(int intervalType, final long beginTime, final long endTime,
             StatCombiner<T> combiner, boolean skipEvents) {
         if (intervalType == INTERVAL_BEST) {
-            intervalType = mDatabase.findBestFitBucket(beginTime, endTime);
-            if (intervalType < 0) {
-                // Nothing saved to disk yet, so every stat is just as equal (no rollover has
-                // occurred.
-                intervalType = INTERVAL_DAILY;
-            }
+            intervalType = findBestFitBucket(beginTime, endTime);
         }
 
         if (intervalType < 0 || intervalType >= mCurrentStats.length) {
@@ -502,13 +1066,32 @@ class UserUsageStatsService {
                 results = new ArrayList<>();
             }
             mDatabase.filterStats(currentStats);
-            combiner.combine(currentStats, true, results);
+            checkAndGetTimeLocked();
+            // Use expected system time derived from elapsed real time rather than raw wall-clock
+            // time to prevent sudden clock adjustments (e.g., NTP sync or manual time changes)
+            // from skewing in-memory stats duration calculations during combination.
+            final long expectedSystemTime = getExpectedSystemTimeLocked();
+            combiner.combine(currentStats, true, results, expectedSystemTime);
         }
 
         if (DEBUG) {
             Slog.d(TAG, mLogPrefix + "Results: " + (results != null ? results.size() : 0));
         }
         return results;
+    }
+
+    /**
+     * Returns the best fit interval type for the given time range. Defaults to {@link
+     * #INTERVAL_DAILY} if there are no stats on disk.
+     */
+    private int findBestFitBucket(long beginTime, long endTime) {
+        int intervalType = mDatabase.findBestFitBucket(beginTime, endTime);
+        if (intervalType < 0) {
+            // Nothing saved to disk yet, so every stat is just as equal (no rollover has
+            // occurred.
+            intervalType = INTERVAL_DAILY;
+        }
+        return intervalType;
     }
 
     List<UsageStats> queryUsageStats(int bucketType, long beginTime, long endTime) {
@@ -806,6 +1389,105 @@ class UserUsageStatsService {
         return new UsageEvents(results, new String[]{packageName}, false);
     }
 
+    List<AppUsageDuration> queryAppUsageDuration(AppUsageDurationQuery query) {
+        final long currentTimeMillis = checkAndGetTimeLocked();
+        final long maxQueryAgeMillis = MAX_QUERY_AGE_DAYS * DateUtils.DAY_IN_MILLIS;
+        // Add a 1-minute buffer to account for IPC latency and minor clock drift.
+        final long minStartTimeMillis = currentTimeMillis - maxQueryAgeMillis
+                - DateUtils.MINUTE_IN_MILLIS;
+        // Truncate the start time to the oldest available data.
+        final long startTimeMillis = Math.max(query.getStartTimeMillis(), minStartTimeMillis);
+        final long endTimeMillis = query.getEndTimeMillis();
+
+        if (!validRange(currentTimeMillis, startTimeMillis, endTimeMillis)) {
+            return Collections.emptyList();
+        }
+
+        // If the interval type is INTERVAL_BEST, find the best interval type early so that
+        // StatsCombiner can calculate boundaries correctly.
+        final int intervalType = query.getIntervalType() == INTERVAL_BEST
+                ? findBestFitBucket(startTimeMillis, endTimeMillis)
+                : query.getIntervalType();
+
+        final ZoneId zoneId = ZoneId.systemDefault();
+
+        return queryStats(
+                intervalType,
+                startTimeMillis,
+                endTimeMillis,
+                new StatCombiner<AppUsageDuration>() {
+                    @Override
+                    public boolean combine(
+                            IntervalStats stats,
+                            boolean mutable,
+                            List<AppUsageDuration> accumulatedResult) {
+                        return combine(stats, mutable, accumulatedResult, /* queryTimeMillis= */ 0);
+                    }
+
+                    @Override
+                    public boolean combine(
+                            IntervalStats stats,
+                            boolean mutable,
+                            List<AppUsageDuration> accumulatedResult,
+                            long queryTimeMillis) {
+                        if (stats.packageStats == null) {
+                            return true;
+                        }
+
+                        long resultStartTimeMillis = stats.beginTime;
+                        long resultEndTimeMillis = stats.endTime;
+                        if (intervalType == INTERVAL_DAILY
+                                || intervalType == INTERVAL_WEEKLY
+                                || intervalType == INTERVAL_MONTHLY
+                                || intervalType == INTERVAL_YEARLY) {
+                            final ZonedDateTime statStart =
+                                    Instant.ofEpochMilli(stats.beginTime)
+                                            .atZone(zoneId)
+                                            .toLocalDate()
+                                            .atStartOfDay(zoneId);
+                            resultStartTimeMillis = statStart.toInstant().toEpochMilli();
+                            resultEndTimeMillis =
+                                    switch (intervalType) {
+                                        case INTERVAL_DAILY ->
+                                                statStart.plusDays(1).toInstant().toEpochMilli();
+                                        case INTERVAL_WEEKLY ->
+                                                statStart.plusWeeks(1).toInstant().toEpochMilli();
+                                        case INTERVAL_MONTHLY ->
+                                                statStart.plusMonths(1).toInstant().toEpochMilli();
+                                        // It can only be INTERVAL_YEARLY here.
+                                        default ->
+                                                statStart.plusYears(1).toInstant().toEpochMilli();
+                                    };
+                        }
+
+                        final int statCount = stats.packageStats.size();
+                        for (int i = 0; i < statCount; i++) {
+                            final UsageStats usageStats = stats.packageStats.valueAt(i);
+                            long totalTimeVisible = usageStats.mTotalTimeVisible;
+
+                            // If these are the live in-memory stats, add partial usage for running
+                            // apps
+                            if (mutable && usageStats.hasVisibleActivity()) {
+                                totalTimeVisible +=
+                                        Math.max(0, queryTimeMillis - usageStats.mLastTimeVisible);
+                            }
+
+                            if (totalTimeVisible > 0) {
+                                final AppUsageDuration appUsageDuration =
+                                        new AppUsageDuration(
+                                                usageStats.mPackageName,
+                                                totalTimeVisible,
+                                                resultStartTimeMillis,
+                                                resultEndTimeMillis);
+                                accumulatedResult.add(appUsageDuration);
+                            }
+                        }
+                        return true;
+                    }
+                },
+                true);
+    }
+
     void persistActiveStats() {
         if (mStatsChanged) {
             Slog.i(TAG, mLogPrefix + "Flushing usage stats to disk");
@@ -915,28 +1597,99 @@ class UserUsageStatsService {
         mListener.onNewUpdate(mUserId);
     }
 
-    private void loadActiveStats(final long currentTimeMillis) {
+    @VisibleForTesting
+    void loadActiveStats(final long currentTimeMillis) {
+        // TODO: b/487303884 - Handle timezones changes to ensure files are midnight aligned.
+        final boolean isSupervisionPackageUsageApisEnabled = enableSupervisionPackageUsageApis();
+        final ZoneId zone = ZoneId.systemDefault();
+        final WeekFields weekFields = WeekFields.ISO;
+
         for (int intervalType = 0; intervalType < mCurrentStats.length; intervalType++) {
             final IntervalStats stats = mDatabase.getLatestUsageStats(intervalType);
-            if (stats != null
-                    && currentTimeMillis < stats.beginTime + INTERVAL_LENGTH[intervalType]) {
-                if (DEBUG) {
-                    Slog.d(TAG, mLogPrefix + "Loading existing stats @ " +
-                            sDateFormat.format(stats.beginTime) + "(" + stats.beginTime +
-                            ") for interval " + intervalType);
+            boolean statLoaded = false;
+
+            if (stats != null) {
+                if (isSupervisionPackageUsageApisEnabled) {
+                    // Note: The enableSupervisionPackageUsageApis flag gates a change in how
+                    // intervals are calculated, specifically aligning them to midnight based on the
+                    // system's time zone. This change affects all users, not just supervised ones,
+                    // when the flag is enabled.
+                    LocalDate statDate =
+                        Instant.ofEpochMilli(stats.beginTime).atZone(zone).toLocalDate();
+                    LocalDate intervalDate;
+
+                    switch (intervalType) {
+                        case INTERVAL_DAILY:
+                            intervalDate = statDate.plusDays(1);
+                            break;
+                        case INTERVAL_WEEKLY:
+                            intervalDate = statDate.plusWeeks(1).with(weekFields.dayOfWeek(), 1);
+                            break;
+                        case INTERVAL_MONTHLY:
+                            intervalDate = statDate.plusMonths(1).withDayOfMonth(1);
+                            break;
+                        case INTERVAL_YEARLY:
+                            intervalDate = statDate.plusYears(1).withDayOfYear(1);
+                            break;
+                        default:
+                            Slog.wtf(TAG, mLogPrefix + "Unexpected intervalType: " + intervalType);
+                            intervalDate = statDate;
+                            break;
+                    }
+                    long intervalStartMillis =
+                            intervalDate.atStartOfDay(zone).toInstant().toEpochMilli();
+                    if (currentTimeMillis < intervalStartMillis) {
+                        statLoaded = true;
+                    }
+                } else if (currentTimeMillis < stats.beginTime + INTERVAL_LENGTH[intervalType]) {
+                    statLoaded = true;
                 }
-                mCurrentStats[intervalType] = stats;
-            } else {
+
+                if (statLoaded) {
+                    if (DEBUG) {
+                        Slog.d(TAG, mLogPrefix + "Loading existing stats @ " +
+                                sDateFormat.format(stats.beginTime) + "(" + stats.beginTime +
+                                ") for interval " + intervalType);
+                    }
+                    mCurrentStats[intervalType] = stats;
+                }
+            }
+
+            if (!statLoaded) {
                 // No good fit remains.
                 if (DEBUG) {
                     Slog.d(TAG, "Creating new stats @ " +
                             sDateFormat.format(currentTimeMillis) + "(" +
                             currentTimeMillis + ") for interval " + intervalType);
                 }
-
                 mCurrentStats[intervalType] = new IntervalStats();
-                mCurrentStats[intervalType].beginTime = currentTimeMillis;
                 mCurrentStats[intervalType].endTime = currentTimeMillis + 1;
+
+                if (isSupervisionPackageUsageApisEnabled) {
+                    LocalDate currentDate =
+                            Instant.ofEpochMilli(currentTimeMillis).atZone(zone).toLocalDate();
+                    LocalDate beginDate = currentDate;
+
+                    switch (intervalType) {
+                        case INTERVAL_WEEKLY:
+                            beginDate = currentDate.with(weekFields.dayOfWeek(), 1);
+                            break;
+                        case INTERVAL_MONTHLY:
+                            beginDate = currentDate.withDayOfMonth(1);
+                            break;
+                        case INTERVAL_YEARLY:
+                            beginDate = currentDate.withDayOfYear(1);
+                            break;
+                        case INTERVAL_DAILY:
+                            // beginDate is already initialized to currentDate for daily intervals.
+                            break;
+                    }
+
+                    mCurrentStats[intervalType].beginTime =
+                            beginDate.atStartOfDay(zone).toInstant().toEpochMilli();
+                } else {
+                    mCurrentStats[intervalType].beginTime = currentTimeMillis;
+                }
             }
         }
 
@@ -947,10 +1700,29 @@ class UserUsageStatsService {
         mListener.onStatsReloaded();
     }
 
+    /**
+     * Updates the scheduled deadline for rolling over daily usage stats.
+     *
+     * <p>This method determines the timestamp when the current daily usage stats are considered
+     * expired and a rollover operation (persisting current stats and starting a new daily bucket)
+     * should be triggered. The calculated deadline is stored in {@link #mDailyExpiryDate}.
+     */
     private void updateRolloverDeadline() {
-        mDailyExpiryDate.setTimeInMillis(
-                mCurrentStats[INTERVAL_DAILY].beginTime);
-        mDailyExpiryDate.addDays(1);
+        if (enableSupervisionPackageUsageApis()) {
+            ZoneId zone = ZoneId.systemDefault();
+            long rolloverTimeMillis = Instant.ofEpochMilli(mCurrentStats[INTERVAL_DAILY].beginTime)
+                    .atZone(zone)
+                    .toLocalDate()
+                    .plusDays(1)
+                    .atStartOfDay(zone)
+                    .toInstant()
+                    .toEpochMilli();
+            mDailyExpiryDate.setTimeInMillis(rolloverTimeMillis);
+        } else {
+            mDailyExpiryDate.setTimeInMillis(
+                    mCurrentStats[INTERVAL_DAILY].beginTime);
+            mDailyExpiryDate.addDays(1);
+        }
         Slog.i(TAG, mLogPrefix + "Rollover scheduled @ " +
                 sDateFormat.format(mDailyExpiryDate.getTimeInMillis()) + "(" +
                 mDailyExpiryDate.getTimeInMillis() + ")");

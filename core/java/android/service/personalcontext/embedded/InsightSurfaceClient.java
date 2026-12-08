@@ -20,6 +20,7 @@ import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.RequiresPermission;
 import android.annotation.StyleRes;
@@ -27,12 +28,15 @@ import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Bundle;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.PersonalContextManager;
 import android.service.personalcontext.hint.ContextHint;
 import android.service.personalcontext.insight.ContextInsight;
 import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.text.TextUtils;
 import android.util.Log;
+import android.view.SurfaceControl;
 import android.view.SurfaceControlViewHost;
 import android.view.View;
 
@@ -44,6 +48,7 @@ import com.android.internal.util.Preconditions;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -54,29 +59,28 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
- * A client object that registers with the personal context engine in order to receive a
- * {@link SurfaceControlViewHost.SurfacePackage} that can be installed in a surface view. Apps that
- * need to receive insight surfaces from the personal context engine must instantiate this class and
- * call {@link #register}. If and when a surface is ready, the
- * {@link ClientCallback#onSurfaceCreated} method will be called with a
- * {@link SurfaceControlViewHost.SurfacePackage}. Call {@link #unregister} to unregister the client.
- * The {@link ClientCallback#onSurfaceReleased} method will be called if/when the surface has been
- * released by the personal context engine.
- * <p>
- * The client can also send extra information back to the personal context engine to assist in
+ * A client object that registers with the personal context engine in order to receive a {@link
+ * SurfaceControlViewHost.SurfacePackage} that can be installed in a surface view. Apps that need to
+ * receive insight surfaces from the personal context engine must instantiate this class and call
+ * {@link #register}. If and when a surface is ready, the {@link ClientCallback#onSessionCreated}
+ * method will be called with a {@link SurfaceControlViewHost.SurfacePackage}. Call {@link
+ * #unregister} to unregister the client. The {@link ClientCallback#onSessionDestroyed} method will
+ * be called if/when the surface has been released by the personal context engine.
+ *
+ * <p>The client can also send extra information back to the personal context engine to assist in
  * refining the insight surfaces it receives. This is accomplished by adding {@link ContextHint}s to
  * the client via its builder. For example, if the client app wanted to receive a surface containing
  * a confirmation number, it could add a custom {@link ContextHint}, like this:
+ *
  * <pre>{@code
  * final BundleHint hint = new BundleHint.Builder().build();
  * hint.getDataBundle().putString("field-to-fill", "confirmation-number");
  * final InsightSurfaceClient client =
  *          new InsightSurfaceClient.Builder(context, callbacks).addHint(hint).build();
  * }</pre>
+ *
  * This is an example. In practice, a specific {@link ContextHint} would be defined for this
  * purpose.
- *
- * @hide
  */
 @SystemApi(client = PRIVILEGED_APPS)
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -145,9 +149,45 @@ public class InsightSurfaceClient implements AutoCloseable {
          */
         default void onError(@NonNull InsightSurfaceSessionException exception) {
         }
+
+        /**
+         * A nested scroll has started on the embedded surface along the given axes.
+         *
+         * <p>Possible flag values are {@link android.view.View#SCROLL_AXIS_HORIZONTAL} or {@link
+         * android.view.View#SCROLL_AXIS_VERTICAL}.
+         *
+         * @param axes bitmask containing the axes in which the scroll is occurring
+         */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        default void onScrollStart(int axes) {}
+
+        /**
+         * A nested scroll delta has occurred on the embedded surface.
+         *
+         * @param x scroll delta in pixels in the x direction
+         * @param y scroll delta in pixels in the y direction
+         */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        default void onScrollDelta(float x, float y) {}
+
+        /**
+         * A nested scroll has stopped on the embedded surface with the given velocity.
+         *
+         * <p>May be called multiple times if axes stop independently, but will be called only
+         * once for each axis during a scroll.
+         *
+         * <p>Possible flag values are {@link android.view.View#SCROLL_AXIS_HORIZONTAL} or {@link
+         * android.view.View#SCROLL_AXIS_VERTICAL}.
+         *
+         * @param axes bitmask containing the axes in which the scroll has stopped
+         * @param velocityX ending fling velocity in the X direction
+         * @param velocityY ending fling velocity in the Y direction
+         */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        default void onScrollStop(int axes, float velocityX, float velocityY) {}
     }
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"REGISTRATION_STATE_"},
             value = {
@@ -180,123 +220,7 @@ public class InsightSurfaceClient implements AutoCloseable {
             @NonNull ClientCallback callbacks) {
     }
 
-    private final IInsightSurfaceClient mClient =
-            new IInsightSurfaceClient.Stub() {
-                @Override
-                public void onSurfaceCreated(
-                        SurfaceControlViewHost.SurfacePackage surfacePackage,
-                        IInsightSurfaceSession session) {
-                    if (DEBUG) {
-                        Log.d(TAG, "onSurfaceCreated [" + surfacePackage + "]");
-                    }
-                    executeWithCallbacks(clientCallback -> {
-                        if (mSession != null) {
-                            mSession.close();
-                            clientCallback.onSessionDestroyed(mSession);
-                        }
-                        mSession = new InsightSurfaceSession(
-                                mContext, InsightSurfaceClient.this, surfacePackage, session);
-                        clientCallback.onSessionCreated(mSession);
-                    });
-                }
-
-                @Override
-                public void onSurfaceReleased(
-                        SurfaceControlViewHost.SurfacePackage surfacePackage) {
-                    if (DEBUG) {
-                        Log.d(TAG, "onSurfaceReleased [" + surfacePackage + "]");
-                    }
-                    executeWithCallbacks(clientCallback -> {
-                        if (mSession != null) {
-                            Preconditions.checkState(
-                                    mSession.getSurfacePackage().getSurfaceControl()
-                                            .isSameSurface(surfacePackage.getSurfaceControl()));
-                            clientCallback.onSessionDestroyed(mSession);
-                            mSession.close();
-                            mSession = null;
-                        }
-                    });
-                }
-
-                @Override
-                public void onSurfaceUpdated(SurfaceControlViewHost.SurfacePackage surfacePackage) {
-                    if (DEBUG) {
-                        Log.d(TAG, "onSurfaceUpdated [" + surfacePackage + "]");
-                    }
-                    executeWithCallbacks(clientCallback -> {
-                        if (mSession == null) {
-                            // The session was released before the update arrived.
-                            // TODO(b/497854105): Root-cause and fix the underlying issue.
-                            Log.e(TAG, "mSession null in onSurfaceUpdated");
-                            return;
-                        }
-
-                        // SurfacePackage's SurfaceControl can be null if the SurfaceControlViewHost
-                        // has been detached from its window before the update has arrived.
-                        if (mSession.getSurfacePackage().getSurfaceControl() == null) {
-                            if (DEBUG) {
-                                Log.d(TAG,
-                                        "onSurfaceUpdated: skipping update, "
-                                                + "surfaceControl is null");
-                            }
-                            return;
-                        }
-
-                        Preconditions.checkState(mSession.getSurfacePackage().getSurfaceControl()
-                                        .isSameSurface(surfacePackage.getSurfaceControl()));
-                        clientCallback.onSessionUpdated(mSession);
-                    });
-                }
-
-                @Override
-                public void onReceiveInsight(ContextInsightWrapper insightWrapper) {
-                    final ContextInsight insight = insightWrapper.getContextInsight();
-                    if (DEBUG) {
-                        Log.d(TAG, "onInsightReceived [" + insight + "]");
-                    }
-                    executeWithCallbacks(clientCallback ->
-                            mInsightReceivers.forEach((receiver) -> receiver.onReceive(insight)));
-                }
-
-                @Override
-                public void onSizeChanged(int width, int height) {
-                    if (DEBUG) {
-                        Log.d(TAG, "onSizeChanged [width=" + width + ", height=" + height + "]");
-                    }
-                    executeWithCallbacks(clientCallback ->
-                            clientCallback.onSizeChanged(width, height));
-                }
-
-                @Override
-                public void onVisualizationError(
-                        @InsightSurfaceSessionException.ClientError int errorCode) {
-                    if (DEBUG) {
-                        Log.d(TAG, "onVisualizationError: errorCode=" + errorCode);
-                    }
-                    executeWithCallbacks(clientCallback ->
-                            clientCallback.onError(
-                                    new InsightSurfaceSessionException(
-                                            errorCode, "failed to create a visualization")));
-                }
-
-                public void onRegistered() {
-                    if (DEBUG) {
-                        Log.d(TAG, "onRegistered");
-                    }
-
-                    synchronized (mRegistrationLock) {
-                        mRegistrationState = REGISTRATION_STATE_REGISTERED;
-
-                        if (mPendingHints != null) {
-                            if (DEBUG) {
-                                Log.d(TAG, "Sending " + mPendingHints.size() + " pending hints.");
-                            }
-                            publishHints(mPendingHints);
-                            mPendingHints = null;
-                        }
-                    }
-                }
-            };
+    private final IInsightSurfaceClient mClient = new InsightSurfaceClientStub(this);
 
     private InsightSurfaceClient(
             Context context,
@@ -307,6 +231,7 @@ public class InsightSurfaceClient implements AutoCloseable {
             boolean nestedScrollAxisLocked,
             boolean shouldBlur,
             @StyleRes int themeResourceId,
+            @NonNull Bundle extras,
             @NonNull List<InsightReceiver> receivers) {
         mContext = context;
         mInsightReceivers = List.copyOf(receivers);
@@ -323,6 +248,7 @@ public class InsightSurfaceClient implements AutoCloseable {
                 themeResourceId,
                 mContext.getPackageName(),
                 mContext.getResources().getConfiguration(),
+                extras,
                 mClient);
     }
 
@@ -377,6 +303,15 @@ public class InsightSurfaceClient implements AutoCloseable {
      */
     public int getMeasureSpecHeight() {
         return mClientInfo.getMeasureSpecHeight();
+    }
+
+    /**
+     * Return the extra configuration bundle for this client.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    @NonNull
+    public Bundle getExtras() {
+        return mClientInfo.getExtras();
     }
 
     /**
@@ -510,8 +445,8 @@ public class InsightSurfaceClient implements AutoCloseable {
 
     /**
      * Return the {@link InsightSurfaceClientInfo} for this client.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public InsightSurfaceClientInfo getClientInfo() {
         return mClientInfo;
@@ -520,8 +455,8 @@ public class InsightSurfaceClient implements AutoCloseable {
     /**
      * Update the {@link InsightSurfaceClientInfo} with the given
      * {@link InsightSurfaceClientUpdate}. Returns the old {@link InsightSurfaceClientInfo}.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public InsightSurfaceClientInfo updateClientInfo(InsightSurfaceClientUpdate update) {
         final InsightSurfaceClientInfo oldClientInfo = mClientInfo;
@@ -555,6 +490,7 @@ public class InsightSurfaceClient implements AutoCloseable {
         private boolean mNestedScrollAxisLocked = false;
         private boolean mShouldBlur = false;
         private int mThemeResourceId;
+        private Bundle mExtras = Bundle.EMPTY;
 
         /**
          * Construct a new builder.
@@ -669,6 +605,16 @@ public class InsightSurfaceClient implements AutoCloseable {
         }
 
         /**
+         * Set extra configuration data provided by the client application.
+         */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        @NonNull
+        public Builder setExtras(@NonNull Bundle extras) {
+            mExtras = Objects.requireNonNull(extras);
+            return this;
+        }
+
+        /**
          * Build and return an {@link InsightSurfaceClient}.
          *
          * @return the {@link InsightSurfaceClient}
@@ -684,6 +630,7 @@ public class InsightSurfaceClient implements AutoCloseable {
                     mNestedScrollAxisLocked,
                     mShouldBlur,
                     mThemeResourceId,
+                    mExtras,
                     mReceivers);
         }
     }
@@ -702,5 +649,219 @@ public class InsightSurfaceClient implements AutoCloseable {
                     -> true;
             default -> false;
         };
+    }
+
+    private static final class InsightSurfaceClientStub extends IInsightSurfaceClient.Stub {
+        private final WeakReference<InsightSurfaceClient> mClientRef;
+
+        InsightSurfaceClientStub(InsightSurfaceClient client) {
+            mClientRef = new WeakReference<>(client);
+        }
+
+        @Override
+        public void onSurfaceCreated(
+                SurfaceControlViewHost.SurfacePackage surfacePackage,
+                IInsightSurfaceSession session) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onSurfaceCreated [" + surfacePackage + "]");
+            }
+            client.executeWithCallbacks(clientCallback -> {
+                if (client.mSession != null) {
+                    client.mSession.close();
+                    clientCallback.onSessionDestroyed(client.mSession);
+                }
+                client.mSession = new InsightSurfaceSession(
+                        client.mContext, client, surfacePackage, session);
+                clientCallback.onSessionCreated(client.mSession);
+            });
+        }
+
+        @Override
+        public void onSurfaceReleased(
+                SurfaceControlViewHost.SurfacePackage surfacePackage) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onSurfaceReleased [" + surfacePackage + "]");
+            }
+            client.executeWithCallbacks(clientCallback -> {
+                if (client.mSession == null) {
+                    Log.w(TAG, "onSurfaceReleased: mSession is null");
+                    return;
+                }
+
+                final SurfaceControlViewHost.SurfacePackage activePackage =
+                        client.mSession.getSurfacePackage();
+                final SurfaceControl activeSurface = activePackage != null
+                        ? activePackage.getSurfaceControl() : null;
+                final SurfaceControl releasedSurface = surfacePackage != null
+                        ? surfacePackage.getSurfaceControl() : null;
+                if (activeSurface != null && releasedSurface != null) {
+                    Preconditions.checkState(
+                            activeSurface.isSameSurface(releasedSurface));
+                } else {
+                    Log.w(TAG, "onSurfaceReleased: skipping surface check "
+                            + "due to null SurfaceControl (active: "
+                            + activeSurface + ", released: "
+                            + releasedSurface + ")");
+                }
+                clientCallback.onSessionDestroyed(client.mSession);
+                client.mSession.close();
+                client.mSession = null;
+            });
+        }
+
+        @Override
+        public void onSurfaceUpdated(SurfaceControlViewHost.SurfacePackage surfacePackage) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onSurfaceUpdated [" + surfacePackage + "]");
+            }
+            client.executeWithCallbacks(clientCallback -> {
+                if (client.mSession == null) {
+                    // The session was released before the update arrived.
+                    // TODO(b/497854105): Root-cause and fix the underlying issue.
+                    Log.e(TAG, "onSurfaceUpdated: mSession is null");
+                    return;
+                }
+
+                final SurfaceControlViewHost.SurfacePackage activePackage =
+                        client.mSession.getSurfacePackage();
+                if (activePackage == null) {
+                    Log.w(TAG, "onSurfaceUpdated: mSession's SurfacePackage is null");
+                    return;
+                }
+
+                final SurfaceControl activeSurface = activePackage.getSurfaceControl();
+                final SurfaceControl updatedSurface = surfacePackage != null
+                        ? surfacePackage.getSurfaceControl() : null;
+                if (activeSurface == null || updatedSurface == null) {
+                    Log.w(TAG, "onSurfaceUpdated: skipping update, "
+                            + "surfaceControl is null (active: "
+                            + activeSurface + ", updated: "
+                            + updatedSurface + ")");
+                    return;
+                }
+
+                Preconditions.checkState(activeSurface.isSameSurface(updatedSurface));
+                clientCallback.onSessionUpdated(client.mSession);
+            });
+        }
+
+        @Override
+        public void onReceiveInsight(ContextInsightWrapper insightWrapper) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            final ContextInsight insight = insightWrapper.getContextInsight();
+            if (DEBUG) {
+                Log.d(TAG, "onInsightReceived [" + insight + "]");
+            }
+            client.executeWithCallbacks(clientCallback ->
+                    client.mInsightReceivers.forEach((receiver) -> receiver.onReceive(insight)));
+        }
+
+        @Override
+        public void onSizeChanged(int width, int height) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onSizeChanged [width=" + width + ", height=" + height + "]");
+            }
+            client.executeWithCallbacks(clientCallback ->
+                    clientCallback.onSizeChanged(width, height));
+        }
+
+        @Override
+        public void onVisualizationError(
+                @InsightSurfaceSessionException.ClientError int errorCode) {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onVisualizationError: errorCode=" + errorCode);
+            }
+            client.executeWithCallbacks(clientCallback ->
+                    clientCallback.onError(
+                            new InsightSurfaceSessionException(
+                                    errorCode, "failed to create a visualization")));
+        }
+
+        @Override
+        public void onRegistered() {
+            InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onRegistered");
+            }
+
+            synchronized (client.mRegistrationLock) {
+                client.mRegistrationState = REGISTRATION_STATE_REGISTERED;
+
+                if (client.mPendingHints != null) {
+                    if (DEBUG) {
+                        Log.d(TAG, "Sending " + client.mPendingHints.size() + " pending hints.");
+                    }
+                    client.publishHints(client.mPendingHints);
+                    client.mPendingHints = null;
+                }
+            }
+        }
+
+        @Override
+        public void onScrollStart(int axes) {
+            final InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onScrollStart [axes=" + axes + "]");
+            }
+            client.executeWithCallbacks(clientCallback -> clientCallback.onScrollStart(axes));
+        }
+
+        @Override
+        public void onScrollDelta(float x, float y) {
+            final InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(TAG, "onScrollDelta [x=" + x + ", y=" + y + "]");
+            }
+            client.executeWithCallbacks(clientCallback -> clientCallback.onScrollDelta(x, y));
+        }
+
+        @Override
+        public void onScrollStop(int axes, float velocityX, float velocityY) {
+            final InsightSurfaceClient client = mClientRef.get();
+            if (client == null) {
+                return;
+            }
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        TextUtils.formatSimple(
+                                "onScrollStop [axes=%d, [velocityX=%f, velocityY=%f]",
+                                axes, velocityX, velocityY));
+            }
+            client.executeWithCallbacks(clientCallback ->
+                    clientCallback.onScrollStop(axes, velocityX, velocityY));
+        }
     }
 }

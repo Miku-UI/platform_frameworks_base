@@ -17,6 +17,7 @@
 package com.android.systemui.shade.ui.viewmodel
 
 import android.content.res.mainResources
+import com.android.systemui.clock.domain.interactor.clockInteractor
 import com.android.systemui.desktop.domain.interactor.desktopInteractor
 import com.android.systemui.keyguard.ui.transitions.blurConfig
 import com.android.systemui.kosmos.Kosmos
@@ -31,24 +32,31 @@ import com.android.systemui.shade.domain.interactor.shadeModeInteractor
 import com.android.systemui.shade.domain.interactor.shadeStatusBarComponentsInteractor
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
 import com.android.systemui.statusbar.ui.systemBarUtilsState
+import com.android.systemui.user.domain.interactor.selectedUserInteractor
 import com.android.systemui.window.domain.interactor.windowRootViewBlurInteractor
 
-val Kosmos.notificationsShadeOverlayContentViewModel:
-    NotificationsShadeOverlayContentViewModel by Fixture {
-    NotificationsShadeOverlayContentViewModel(
-        mainDispatcher = testDispatcher,
-        shadeHeaderViewModelFactory = shadeHeaderViewModelFactory,
-        notificationsPlaceholderViewModelFactory = notificationsPlaceholderViewModelFactory,
-        resources = mainResources,
-        systemBarUtilsState = systemBarUtilsState,
-        sceneInteractor = sceneInteractor,
-        shadeInteractor = shadeInteractor,
-        shadeModeInteractor = shadeModeInteractor,
-        mediaCarouselInteractor = mediaCarouselInteractor,
-        blurConfig = blurConfig,
-        windowRootViewBlurInteractor = windowRootViewBlurInteractor,
-        desktopInteractor = desktopInteractor,
-        mediaViewModelFactory = mediaViewModelFactory,
-        shadeStatusBarComponentsInteractor = shadeStatusBarComponentsInteractor,
-    )
+val Kosmos.notificationsShadeOverlayContentViewModelFactory:
+    NotificationsShadeOverlayContentViewModel.Factory by Fixture {
+    object : NotificationsShadeOverlayContentViewModel.Factory {
+        override fun create(): NotificationsShadeOverlayContentViewModel {
+            return NotificationsShadeOverlayContentViewModel(
+                mainDispatcher = testDispatcher,
+                shadeHeaderViewModelFactory = shadeHeaderViewModelFactory,
+                notificationsPlaceholderViewModelFactory = notificationsPlaceholderViewModelFactory,
+                resources = mainResources,
+                systemBarUtilsState = systemBarUtilsState,
+                sceneInteractor = sceneInteractor,
+                shadeInteractor = shadeInteractor,
+                shadeModeInteractor = shadeModeInteractor,
+                mediaCarouselInteractor = mediaCarouselInteractor,
+                clockInteractor = clockInteractor,
+                blurConfig = blurConfig,
+                windowRootViewBlurInteractor = windowRootViewBlurInteractor,
+                desktopInteractor = desktopInteractor,
+                mediaViewModelFactory = mediaViewModelFactory,
+                shadeStatusBarComponentsInteractor = shadeStatusBarComponentsInteractor,
+                selectedUserInteractor = selectedUserInteractor,
+            )
+        }
+    }
 }

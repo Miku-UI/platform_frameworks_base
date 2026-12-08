@@ -72,7 +72,6 @@ android_library {
         "SettingsLibUtils",
         "SettingsLibValuePreference",
         "SettingsLibZeroStatePreference",
-        "settingslib_media_flags_lib",
         "settingslib_catalyst_flags_lib",
     ],
     libs: [
@@ -80,10 +79,16 @@ android_library {
         "aconfig_settingslib_flags_java_lib",
         "wifi_framework_aconfig_flags_lib",
         "device_policy_aconfig_flags_lib",
+        "telephony_flags_core_java_lib",
+        "bluetooth_exported_flags_java_lib",
+        "framework-bluetooth.stubs.system",
     ],
     plugins: ["androidx.room_room-compiler-plugin"],
     use_resource_processor: true,
-    resource_dirs: ["res"],
+    resource_dirs: [
+        "res",
+        "res-product",
+    ],
 
     srcs: [
         "src/**/*.java",
@@ -115,6 +120,7 @@ java_defaults {
         "com.android.healthfitness",
         "com.android.mediaprovider",
         "com.android.permission",
+        "com.android.telephonycore",
     ],
 }
 
@@ -124,22 +130,6 @@ java_defaults {
     static_libs: [
         "SettingsLib",
     ],
-}
-
-aconfig_declarations {
-    name: "settingslib_media_flags",
-    package: "com.android.settingslib.media.flags",
-    container: "system",
-    srcs: [
-        "aconfig/settingslib_media_flag_declarations.aconfig",
-    ],
-}
-
-java_aconfig_library {
-    name: "settingslib_media_flags_lib",
-    aconfig_declarations: "settingslib_media_flags",
-    defaults: ["SettingsLibApexDefaults"],
-    min_sdk_version: "30",
 }
 
 aconfig_declarations {

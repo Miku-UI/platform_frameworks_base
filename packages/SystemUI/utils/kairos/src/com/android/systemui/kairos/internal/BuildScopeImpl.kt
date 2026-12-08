@@ -53,7 +53,6 @@ import com.android.systemui.kairos.util.whenPresent
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -147,7 +146,9 @@ internal class BuildScopeImpl(
         val interceptor =
             coroutineContext[ContinuationInterceptor]
                 ?: coroutineScope.coroutineContext[ContinuationInterceptor]
-        return observeInternal(nameData, coroutineContext) { effectScope, output ->
+        return observeInternal(nameData, coroutineScope.childScope(coroutineContext)) {
+            effectScope,
+            output ->
             scheduleDispatchedOutput(interceptor = interceptor) { effectScope.block(output) }
         }
     }
@@ -157,7 +158,7 @@ internal class BuildScopeImpl(
         block: TransactionEffectScope.(A) -> Unit,
     ): DisposableHandle {
         val nameData = name.toNameData("Events.observeSync")
-        return observeInternal(nameData, EmptyCoroutineContext) { effectScope, output ->
+        return observeInternal(nameData, coroutineScope.childScope()) { effectScope, output ->
             val scope =
                 object :
                     TransactionEffectScope,
@@ -174,15 +175,16 @@ internal class BuildScopeImpl(
         val nameData = name.toNameData("Events.mapBuild")
         val childScope = coroutineScope.childScope()
         return EventsInit(
-            constInit(
-                nameData,
-                mapImpl({ init.connect(initScope = this) }, nameData) { spec, _ ->
-                        reenterBuildScope(outerScope = this@BuildScopeImpl, childScope)
-                            .transform(spec)
-                    }
-                    .cached(nameData),
+                constInit(
+                    nameData,
+                    mapImpl({ init.connect(initScope = this) }, nameData) { spec, _ ->
+                            reenterBuildScope(outerScope = this@BuildScopeImpl, childScope)
+                                .transform(spec)
+                        }
+                        .cached(nameData),
+                )
             )
-        )
+            .apply { observeInternal(nameData + "observeNoop", childScope) }
     }
 
     override fun <K, A, B> Events<Map<K, Maybe<BuildSpec<A>>>>.applyLatestSpecForKey(
@@ -216,8 +218,9 @@ internal class BuildScopeImpl(
                 reenterBuildScope(this@BuildScopeImpl, childCoroutineScope).run {
                     upstreamMap.mapValues { (k: K, ma: Maybe<BuildSpec<A>>) ->
                         ma.map { spec ->
-                            val newName =
-                                nameData.mapName { "$it[key=$k, epoch=$epoch, init = false]" }
+                            val newName = nameData.mapName {
+                                "$it[key=$k, epoch=$epoch, init = false]"
+                            }
                             val newEnd: Events<Maybe<BuildSpec<A>>> =
                                 eventsByKey[k].skipNextUnsafe(newName + "newEnd")
                             val newScope = childBuildScope(newEnd, newName)
@@ -227,9 +230,10 @@ internal class BuildScopeImpl(
                 }
             }
         val changes: Events<Map<K, Maybe<A>>> =
-            EventsInit(constInit(nameData, changesImpl.cached(nameData)))
-        // Ensure effects are observed; otherwise init will stay alive longer than expected
-        changes.observeSync(nameData + "observeNoop")
+            EventsInit(constInit(nameData, changesImpl.cached(nameData))).apply {
+                // Ensure effects are observed; otherwise init will stay alive longer than expected
+                observeInternal(nameData + "observeNoop", childCoroutineScope)
+            }
         return changes to DeferredValue(initOut)
     }
 
@@ -237,16 +241,17 @@ internal class BuildScopeImpl(
 
     private fun <A> Events<A>.observeInternal(
         nameData: NameData,
-        context: CoroutineContext,
-        block: EvalScope.(EffectScope, A) -> Unit,
+        childScope: CoroutineScope,
+        block: EvalScope.(EffectScope, A) -> Unit = { _, _ -> },
     ): DisposableHandle {
         val subRef = AtomicReference<Maybe<Output<A>>?>(null)
-        val childScope: CoroutineScope = coroutineScope.childScope(context)
         val handle = DisposableHandle {
             subRef.getAndSet(Maybe.absent)?.let { output ->
                 output.whenPresent {
                     @Suppress("DeferredResultUnused")
-                    network.transaction("observeEffect cancelled") { scheduleDeactivation(it) }
+                    network.transaction({ "observeEffect($nameData) cancelled" }) {
+                        scheduleDeactivation(it)
+                    }
                 }
             }
         }
@@ -255,12 +260,15 @@ internal class BuildScopeImpl(
             Output<A>(
                 nameData,
                 onDeath = { subRef.set(Maybe.absent) },
-                onEmit = onEmit@{ output ->
-                        subRef.get()?.whenPresent {
-                            // Not cancelled, safe to emit
-                            block(effectScope, output)
-                        }
-                    },
+                onDeactivated = {
+                    scheduleJobCompletion(childScope.coroutineContext.job as CompletableJob)
+                },
+                onEmit = { output ->
+                    subRef.get()?.whenPresent {
+                        // Not cancelled, safe to emit
+                        block(effectScope, output)
+                    }
+                },
             )
         // Defer, in case any EventsLoops / StateLoops still need to be set
         deferAction {
@@ -273,13 +281,17 @@ internal class BuildScopeImpl(
             truncateToScope(this@observeInternal, nameData + "truncateToScope")
                 .init
                 .connect(initScope = stateScope.evalScope)
-                .activate(evalScope = stateScope.evalScope, outputNode.schedulable)
-                ?.let { (conn, needsEval) ->
+                .activate(evalScope = stateScope.evalScope, outputNode)
+                ?.let { (conn, evalStatus, postWork) ->
                     outputNode.upstream = conn
+                    postWork?.invoke()
+                    // We're only ever comparing with `null`, which outputNode will never be, so
+                    // this is safe to suppress.
+                    @Suppress("ATOMIC_REF_WITHOUT_CONSISTENT_IDENTITY")
                     if (!subRef.compareAndSet(null, Maybe.present(outputNode))) {
                         // Handle's already been disposed, schedule deactivation
                         scheduleDeactivation(outputNode)
-                    } else if (needsEval) {
+                    } else if (evalStatus == EvalStatus.HasResult) {
                         outputNode.schedule(0, evalScope = stateScope.evalScope)
                     }
                 } ?: run { childScope.cancel() }
@@ -335,10 +347,10 @@ internal class BuildScopeImpl(
         constructEvents: (InputNode<A>) -> Pair<T, S>,
         builder: suspend S.() -> Unit,
     ): Events<A> {
-        var job: Job? = null
         val stopEmitter = newStopEmitter(nameData + "stopEmitter")
         // Create a child scope that will be kept alive beyond the end of this transaction.
         val childScope = coroutineScope.childScope()
+        var activeScope: CoroutineScope? = null
         lateinit var emitterAndScope: Pair<T, S>
         val inputNode =
             InputNode<A>(
@@ -347,25 +359,26 @@ internal class BuildScopeImpl(
                     // It's possible that activation occurs after all effects have been run, due
                     // to a MuxDeferred switch-in. For this reason, we need to activate in a new
                     // transaction.
-                    check(job == null) { "[$nameData] already activated" }
-                    job =
-                        childScope.launchImmediate {
-                            network
-                                .transaction("buildEvents") {
-                                    reenterBuildScope(this@BuildScopeImpl, childScope).launchEffect(
-                                        nameData + "activatedBuilderEffect"
-                                    ) {
-                                        builder(emitterAndScope.second)
-                                        stopEmitter.emit(Unit)
-                                    }
+                    check(activeScope == null) { "[$nameData] already activated" }
+                    val scope = childScope.childScope().also { activeScope = it }
+                    scope.launchImmediate {
+                        network
+                            .transaction({ "buildEvents($nameData)" }) {
+                                reenterBuildScope(this@BuildScopeImpl, scope).launchEffect(
+                                    nameData + "activatedBuilderEffect"
+                                ) {
+                                    builder(emitterAndScope.second)
+                                    stopEmitter.emit(Unit)
+                                    (scope.coroutineContext.job as CompletableJob).complete()
                                 }
-                                .await()
-                                .join()
-                        }
+                            }
+                            .await()
+                            .join()
+                    }
                 },
                 deactivate = {
-                    checkNotNull(job) { "[$nameData] already deactivated" }.cancel()
-                    job = null
+                    checkNotNull(activeScope) { "[$nameData] already deactivated" }.cancel()
+                    activeScope = null
                 },
             )
         emitterAndScope = constructEvents(inputNode)
@@ -392,10 +405,11 @@ internal class BuildScopeImpl(
         deferAction {
             newChildBuildScope.deathSignal.init
                 .connect(stateScope.evalScope)
-                .activate(stateScope.evalScope, outputNode.schedulable)
-                ?.let { (conn, needsEval) ->
+                .activate(stateScope.evalScope, outputNode)
+                ?.let { (conn, evalStatus, postWork) ->
                     outputNode.upstream = conn
-                    if (needsEval) {
+                    postWork?.invoke()
+                    if (evalStatus == EvalStatus.HasResult) {
                         outputNode.schedule(0, evalScope = stateScope.evalScope)
                     }
                 }
@@ -421,11 +435,7 @@ internal class BuildScopeImpl(
     ): BuildScopeImpl {
         // Ensure that once this transaction is done, the new child scope enters the completing
         // state (kept alive so long as there are child jobs).
-        scheduleOutput(
-            OneShot(nameData + "completeJob") {
-                (newCoroutineScope.coroutineContext.job as CompletableJob).complete()
-            }
-        )
+        scheduleJobCompletion(newCoroutineScope.coroutineContext.job as CompletableJob)
         return BuildScopeImpl(
             nameData,
             epoch,

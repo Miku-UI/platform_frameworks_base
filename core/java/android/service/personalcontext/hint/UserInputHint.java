@@ -19,10 +19,12 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.content.ComponentName;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 
@@ -33,10 +35,6 @@ import java.util.Objects;
 /**
  * A hint that provides information about the text a user is actively typing or entering into an
  * input field.
- *
- * <p>This data is collected by the Content Capture framework by observing user interactions with
- * input fields.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -47,8 +45,8 @@ public final class UserInputHint extends ContextHint {
     private final UserInputText mUserInputText;
     private final ComponentName mSourceAppActivityComponentName;
 
-    /** Creates a new {@link UserInputHint}. */
-    private UserInputHint(
+    @Hide
+    public UserInputHint(
             @NonNull ConstructorParams baseParams,
             @NonNull UserInputText userInputText,
             @NonNull ComponentName sourceAppActivityComponentName) {
@@ -59,9 +57,8 @@ public final class UserInputHint extends ContextHint {
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     UserInputHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         super(baseParams);
         mUserInputText = bundle.getParcelable(KEY_USER_INPUT_TEXT, UserInputText.class);
@@ -73,10 +70,23 @@ public final class UserInputHint extends ContextHint {
                 "Bundle must contain source app activity component name");
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    UserInputHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                requireNonNull(src.readParcelable(null, UserInputText.class)),
+                requireNonNull(src.readParcelable(null, ComponentName.class)));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeParcelable(mUserInputText, flags);
+        dest.writeParcelable(mSourceAppActivityComponentName, flags);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_USER_INPUT;
     }
 
@@ -95,7 +105,7 @@ public final class UserInputHint extends ContextHint {
         return mSourceAppActivityComponentName;
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     @Override
     public String getSourcePackageName() {
@@ -172,7 +182,10 @@ public final class UserInputHint extends ContextHint {
          * Adds a token to the resulting {@link UserInputHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

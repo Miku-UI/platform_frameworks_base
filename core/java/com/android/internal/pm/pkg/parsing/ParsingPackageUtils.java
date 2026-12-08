@@ -32,6 +32,7 @@ import static android.os.Trace.TRACE_TAG_PACKAGE_MANAGER;
 
 import static com.android.internal.pm.pkg.parsing.ParsingUtils.parseKnownActivityEmbeddingCerts;
 
+import android.Manifest;
 import android.annotation.AnyRes;
 import android.annotation.CheckResult;
 import android.annotation.IntDef;
@@ -48,6 +49,7 @@ import android.content.pm.ConfigurationInfo;
 import android.content.pm.FeatureGroupInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.Flags;
+import android.content.pm.MemoryBudgetInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.Property;
@@ -78,6 +80,8 @@ import android.os.Trace;
 import android.os.UserHandle;
 import android.os.ext.SdkExtensions;
 import android.permission.PermissionManager;
+import android.ravenwood.annotation.RavenwoodKeep;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -89,6 +93,9 @@ import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.util.apk.ApkSignatureVerifier;
+import android.util.apk.InitAppScanMetrics;
+
+
 
 import com.android.internal.R;
 import com.android.internal.os.ClassLoaderFactory;
@@ -98,6 +105,7 @@ import com.android.internal.pm.pkg.component.AconfigFlags;
 import com.android.internal.pm.pkg.component.ComponentMutateUtils;
 import com.android.internal.pm.pkg.component.ComponentParseUtils;
 import com.android.internal.pm.pkg.component.InstallConstraintsTagParser;
+import com.android.internal.pm.pkg.component.MemoryBudgetParseUtils;
 import com.android.internal.pm.pkg.component.ParsedActivity;
 import com.android.internal.pm.pkg.component.ParsedActivityImpl;
 import com.android.internal.pm.pkg.component.ParsedActivityUtils;
@@ -112,6 +120,7 @@ import com.android.internal.pm.pkg.component.ParsedInstrumentationUtils;
 import com.android.internal.pm.pkg.component.ParsedIntentInfo;
 import com.android.internal.pm.pkg.component.ParsedIntentInfoImpl;
 import com.android.internal.pm.pkg.component.ParsedIntentInfoUtils;
+import com.android.internal.pm.pkg.component.ParsedMainComponent;
 import com.android.internal.pm.pkg.component.ParsedPermission;
 import com.android.internal.pm.pkg.component.ParsedPermissionGroup;
 import com.android.internal.pm.pkg.component.ParsedPermissionUtils;
@@ -148,6 +157,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.function.Supplier;
 
 /**
  * TODO(b/135203078): Differentiate between parse_ methods and some add_ method for whether it
@@ -155,8 +165,7 @@ import java.util.StringTokenizer;
  *
  * @hide
  */
-@android.ravenwood.annotation.RavenwoodKeepPartialClass
-@android.ravenwood.annotation.RavenwoodKeepStaticInitializer
+@RavenwoodKeepWholeClass
 public class ParsingPackageUtils {
 
     private static final String TAG = ParsingUtils.TAG;
@@ -417,6 +426,12 @@ public class ParsingPackageUtils {
             }
 
             pkg.set32BitAbiPreferred(lite.isUse32bitAbi());
+            pkg.setRegisteredAppStoreCandidate(lite.isRegisteredAppStoreCandidate());
+            ParseResult<ParsingPackage> validateResult =
+                    validateSingleUserProcess(input, result.getResult());
+            if (validateResult.isError()) {
+                return input.error(validateResult);
+            }
             return input.success(pkg);
         } catch (IllegalArgumentException e) {
             return input.error(e.getCause() instanceof IOException ? INSTALL_FAILED_INVALID_APK
@@ -453,9 +468,14 @@ public class ParsingPackageUtils {
             if (result.isError()) {
                 return input.error(result);
             }
-
+            ParseResult<ParsingPackage> validateResult =
+                    validateSingleUserProcess(input, result.getResult());
+            if (validateResult.isError()) {
+                return input.error(validateResult);
+            }
             return input.success(result.getResult()
-                    .set32BitAbiPreferred(lite.isUse32bitAbi()));
+                    .set32BitAbiPreferred(lite.isUse32bitAbi())
+                    .setRegisteredAppStoreCandidate(lite.isRegisteredAppStoreCandidate()));
         } catch (IOException e) {
             return input.error(INSTALL_PARSE_FAILED_UNEXPECTED_EXCEPTION,
                     "Failed to get path: " + apkFile, e);
@@ -505,6 +525,8 @@ public class ParsingPackageUtils {
             return input.error(INSTALL_PARSE_FAILED_UNEXPECTED_EXCEPTION,
                     "archivePackage is missing");
         }
+
+        pkg.setRegisteredAppStoreCandidate(lite.isRegisteredAppStoreCandidate());
 
         // parseBaseAppBasicFlags
         pkg
@@ -1006,6 +1028,125 @@ public class ParsingPackageUtils {
         return validateBaseApkTags(input, pkg, flags);
     }
 
+    private ParseResult<ParsingPackage> validateSingleUserProcess(ParseInput input,
+            ParsingPackage pkg) {
+
+        if (!android.multiuser.Flags.singletonProcessPermissionFeature()) {
+            return input.success(pkg);
+        }
+
+        final Map<String, ParsedProcess> processes = pkg.getProcesses();
+        final boolean usesSingletonPermission = pkg.getUsesPermissionMapping().keySet()
+                .contains(Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        boolean hasSingleUserProcess = false;
+
+        if (processes == null || processes.isEmpty()) {
+            if( usesSingletonPermission ) {
+                return input.error(
+                        INSTALL_PARSE_FAILED_MANIFEST_MALFORMED,
+                        "Application declares "
+                                + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON
+                                + " permission but has no processes defined.");
+            } else {
+                return input.success(pkg);
+            }
+        }
+
+        for (ParsedProcess process : processes.values()) {
+            if (!process.isSingleUser()) {
+                continue;
+            }
+
+            hasSingleUserProcess = true;
+            final String processName = process.getName();
+            // Each component type needs to be checked against flags declared by implementation of
+            // ParsedMainComponent. Activities and receivers are implemented by the same class,
+            // however receivers flags can be singleUser or systemUserOnly, where as activities are
+            // only systemUserOnly.
+            final SparseArray<ArraySet<ParsedMainComponent>> components =
+                    pkg.getProcessToComponentMapping().get(processName);
+            if (components == null) {
+                continue;
+            }
+
+            for (int i = 0; i < components.size(); i++) {
+                final int componentType = components.keyAt(i);
+                final ArraySet<ParsedMainComponent> componentList = components.valueAt(i);
+                final int flags;
+                final String componentTypeName;
+                switch (componentType) {
+                    case PackageManager.TYPE_ACTIVITY -> {
+                        // Check if the activity is in the single user process and is not a system
+                        // user only activity. Single user activities are not supported.
+                        flags = ActivityInfo.FLAG_SYSTEM_USER_ONLY;
+                        componentTypeName = "Activity";
+                    }
+                    case PackageManager.TYPE_SERVICE -> {
+                        // Check if the service is in the single user process and is not a system
+                        // user only service or a single user service.
+                        flags = ServiceInfo.FLAG_SINGLE_USER | ServiceInfo.FLAG_SYSTEM_USER_ONLY;
+                        componentTypeName = "Service";
+                    }
+                    case PackageManager.TYPE_PROVIDER -> {
+                        // Check if the provider is in the single user process and is not a system
+                        // user only provider or a single user provider.
+                        flags = ProviderInfo.FLAG_SINGLE_USER | ProviderInfo.FLAG_SYSTEM_USER_ONLY;
+                        componentTypeName = "Provider";
+                    }
+                    case PackageManager.TYPE_RECEIVER -> {
+                        // Check if the receiver is in the single user process and is not a system
+                        // user only receiver or a single user receiver.
+                        flags = ActivityInfo.FLAG_SINGLE_USER | ActivityInfo.FLAG_SYSTEM_USER_ONLY;
+                        componentTypeName = "Receiver";
+                    }
+                    default -> {
+                        continue;
+                    }
+                }
+                ParseResult<ParsingPackage> result =
+                        validateSingleUserComponents(input, componentList, flags,
+                            componentTypeName, processName);
+                if (result != null) {
+                    return result;
+                }
+            }
+        }
+
+        if (!hasSingleUserProcess && usesSingletonPermission) {
+            return input.error(
+                    INSTALL_PARSE_FAILED_MANIFEST_MALFORMED,
+                    "Application declares "
+                            + Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON
+                            + " permission but single user process is not defined.");
+        }
+
+        return input.success(pkg);
+    }
+
+    private ParseResult<ParsingPackage> validateSingleUserComponents(
+            ParseInput input,
+            ArraySet<ParsedMainComponent> components,
+            int flags,
+            String componentTypeName,
+            String processName) {
+        if (components != null) {
+            for (ParsedMainComponent component : components) {
+                if ((component.getFlags() & flags) == 0) {
+                    return input.error(
+                            INSTALL_PARSE_FAILED_MANIFEST_MALFORMED,
+                            componentTypeName
+                                    + " "
+                                    + component.getName()
+                                    + " is part of a singleUser process "
+                                    + processName
+                                    + " but doesn't have necessary attribute"
+                                    + " systemUserOnly=true or singleUser=true`");
+                }
+            }
+        }
+        return null;
+    }
+
     private ParseResult<ParsingPackage> validateBaseApkTags(ParseInput input, ParsingPackage pkg,
             int flags) {
         if (!ParsedAttributionUtils.isCombinationValid(pkg.getAttributions())) {
@@ -1106,12 +1247,8 @@ public class ParsingPackageUtils {
             case TAG_QUERIES:
                 return parseQueries(input, pkg, res, parser);
             case TAG_ALLOW_COMPONENT_ACCESS:
-                if (android.app.privatecompute.flags.Flags.enableAllowComponentAccess()) {
-                    return ParsedAllowComponentAccessPolicyUtils.parseAllowComponentAccessPolicy(
-                            input, pkg, res, parser);
-                }
-                XmlUtils.skipCurrentTag(parser);
-                return input.success(pkg);
+                return ParsedAllowComponentAccessPolicyUtils.parseAllowComponentAccessPolicy(
+                        input, pkg, res, parser);
             default:
                 return ParsingUtils.unknownTag("<manifest>", pkg, parser, input);
         }
@@ -1524,7 +1661,8 @@ public class ParsingPackageUtils {
 
             if (!found) {
                 pkg.addUsesPermission(
-                        new ParsedUsesPermissionImpl(name, usesPermissionFlags, purposeStringResource, purposes, generalPurposes));
+                        new ParsedUsesPermissionImpl(name, usesPermissionFlags,
+                                purposeStringResource, purposes, generalPurposes));
             }
             return success;
         } finally {
@@ -2142,11 +2280,9 @@ public class ParsingPackageUtils {
                         .setRestoreAnyVersion(bool(false,
                                 R.styleable.AndroidManifestApplication_restoreAnyVersion, sa));
 
-                if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                    pkg.setBackupAgentProcess(
-                            sa.getInt(R.styleable.AndroidManifestApplication_backupAgentProcess,
-                                    ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN));
-                }
+                pkg.setBackupAgentProcess(
+                        sa.getInt(R.styleable.AndroidManifestApplication_backupAgentProcess,
+                                ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN));
 
                 TypedValue v = sa.peekValue(
                         R.styleable.AndroidManifestApplication_fullBackupContent);
@@ -2545,6 +2681,22 @@ public class ParsingPackageUtils {
                 return input.success(null);
             case "profileable":
                 return parseProfileable(input, pkg, res, parser);
+            case "memory-budget":
+                if (android.app.Flags.memoryBudgetsEnabled()) {
+                    final ParseResult<MemoryBudgetInfo> memoryBudgetResult =
+                            MemoryBudgetParseUtils.parseMemoryBudget(input, pkg, res, parser);
+                    if (memoryBudgetResult.isSuccess()) {
+                        MemoryBudgetInfo budget = memoryBudgetResult.getResult();
+                        if (budget != null) {
+                            pkg.addMemoryBudget(budget);
+                        }
+                        return input.success(pkg);
+                    } else {
+                        return input.error(memoryBudgetResult.getErrorMessage());
+                    }
+                } else {
+                    return ParsingUtils.unknownTag("<application>", pkg, parser, input);
+                }
             default:
                 return ParsingUtils.unknownTag("<application>", pkg, parser, input);
         }
@@ -3026,11 +3178,23 @@ public class ParsingPackageUtils {
         }
 
         String taskAffinity = result.getResult();
+        // If default process is singleton then :app details should start on a different process
+        // so the app details page can be shown for each user.
+        String processName = isDefaultProcessSingleUser(pkg) ? ":app_details"
+                : pkg.getProcessName();
 
         // Build custom App Details activity info instead of parsing it from xml
         return input.success(ParsedActivityImpl.makeAppDetailsActivity(packageName,
-                pkg.getProcessName(), pkg.getUiOptions(), taskAffinity,
+                processName, pkg.getUiOptions(), taskAffinity,
                 pkg.isHardwareAccelerated()));
+    }
+
+    private static boolean isDefaultProcessSingleUser(ParsingPackage pkg) {
+        if(pkg.getProcesses() == null
+                || !pkg.getProcesses().keySet().contains(pkg.getProcessName()))
+            return false;
+
+        return pkg.getProcesses().get(pkg.getProcessName()).isSingleUser();
     }
 
     /**
@@ -3391,16 +3555,49 @@ public class ParsingPackageUtils {
      */
     @CheckResult
     public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
-            ParsedPackage pkg, boolean skipVerify) {
+            ParsedPackage pkg, boolean skipVerify,
+            Supplier<File> fsvMetaSupplier) {
         return getSigningDetails(input, pkg.getBaseApkPath(), pkg.isStaticSharedLibrary(),
-                pkg.getTargetSdkVersion(), pkg.getSplitCodePaths(), skipVerify);
+                pkg.getTargetSdkVersion(), pkg.getSplitCodePaths(), skipVerify, fsvMetaSupplier);
     }
 
+    /**
+     * Collect certificates from all the APKs described in the given package. Also asserts that
+     * all APK contents are signed correctly and consistently.
+     *
+     * This overload does not specify a fsv_meta supplier for fs-verity fast-tracking.
+     */
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            ParsedPackage pkg, boolean skipVerify) {
+        return getSigningDetails(input, pkg, skipVerify, null /* fsvMetaSupplier */,
+                null /* metrics */);
+    }
+
+    /**
+     * Collect certificates from all the APKs described in the given package. Also asserts that
+     * all APK contents are signed correctly and consistently.
+     */
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            ParsedPackage pkg, boolean skipVerify, Supplier<File> fsvMetaSupplier,
+            InitAppScanMetrics metrics) {
+        return getSigningDetails(input, pkg.getBaseApkPath(), pkg.isStaticSharedLibrary(),
+                pkg.getTargetSdkVersion(), pkg.getSplitCodePaths(), skipVerify, fsvMetaSupplier,
+                metrics);
+    }
+
+
+    /**
+     * Collect certificates from all the APKs described in the given package. Also asserts that
+     * all APK contents are signed correctly and consistently.
+     */
     @CheckResult
     private static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
             ParsingPackage pkg, boolean skipVerify) {
         return getSigningDetails(input, pkg.getBaseApkPath(), pkg.isStaticSharedLibrary(),
-                pkg.getTargetSdkVersion(), pkg.getSplitCodePaths(), skipVerify);
+                pkg.getTargetSdkVersion(), pkg.getSplitCodePaths(), skipVerify,
+                null /* fsvMetaSupplier */);
     }
 
     /**
@@ -3414,7 +3611,21 @@ public class ParsingPackageUtils {
     @CheckResult
     public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
             String baseApkPath, boolean isStaticSharedLibrary, int targetSdkVersion,
-            String[] splitCodePaths, boolean skipVerify) {
+            String[] splitCodePaths, boolean skipVerify,
+            Supplier<File> fsvMetaSupplier) {
+        return getSigningDetails(input, baseApkPath, isStaticSharedLibrary, targetSdkVersion,
+                splitCodePaths, skipVerify, fsvMetaSupplier, null /* metrics */);
+    }
+
+    /**
+     * Collect certificates from all the APKs described in the given package. Also asserts that
+     * all APK contents are signed correctly and consistently.
+     */
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            String baseApkPath, boolean isStaticSharedLibrary, int targetSdkVersion,
+            String[] splitCodePaths, boolean skipVerify,
+            Supplier<File> fsvMetaSupplier, InitAppScanMetrics metrics) {
         SigningDetails signingDetails = SigningDetails.UNKNOWN;
 
         Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "collectCertificates");
@@ -3425,7 +3636,9 @@ public class ParsingPackageUtils {
                     skipVerify,
                     isStaticSharedLibrary,
                     signingDetails,
-                    targetSdkVersion
+                    targetSdkVersion,
+                    fsvMetaSupplier,
+                    metrics
             );
             if (result.isError()) {
                 return input.error(result);
@@ -3444,7 +3657,9 @@ public class ParsingPackageUtils {
                             skipVerify,
                             isStaticSharedLibrary,
                             signingDetails,
-                            targetSdkVersion
+                            targetSdkVersion,
+                            null /* fsvMetaSupplier */,
+                            metrics
                     );
                     if (result.isError()) {
                         return input.error(result);
@@ -3457,10 +3672,42 @@ public class ParsingPackageUtils {
         }
     }
 
+    /**
+     * Verifies the signatures of a specific APK path against existing signing details.
+     *
+     * This overload does not specify a fsv_meta supplier for fs-verity fast-tracking.
+     */
     @CheckResult
     public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
             String baseCodePath, boolean skipVerify, boolean isStaticSharedLibrary,
             @NonNull SigningDetails existingSigningDetails, int targetSdk) {
+        return getSigningDetails(input, baseCodePath, skipVerify, isStaticSharedLibrary,
+                existingSigningDetails, targetSdk, null /* fsvMetaSupplier */);
+    }
+
+    /**
+     * Verifies the signatures of a specific APK path against existing signing details,
+     * optionally fast-tracking verification using the provided fsv_meta supplier.
+     */
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            String baseCodePath, boolean skipVerify, boolean isStaticSharedLibrary,
+            @NonNull SigningDetails existingSigningDetails, int targetSdk,
+            Supplier<File> fsvMetaSupplier) {
+        return getSigningDetails(input, baseCodePath, skipVerify, isStaticSharedLibrary,
+                existingSigningDetails, targetSdk, fsvMetaSupplier, null /* metrics */);
+    }
+
+    /**
+     * Verifies the signatures of a specific APK path against existing signing details,
+     * optionally fast-tracking verification using the provided fsv_meta supplier and
+     * metrics.
+     */
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            String baseCodePath, boolean skipVerify, boolean isStaticSharedLibrary,
+            @NonNull SigningDetails existingSigningDetails, int targetSdk,
+            Supplier<File> fsvMetaSupplier, InitAppScanMetrics metrics) {
         int minSignatureScheme = ApkSignatureVerifier.getMinimumSignatureSchemeVersionForTargetSdk(
                 targetSdk);
         if (isStaticSharedLibrary) {
@@ -3473,7 +3720,8 @@ public class ParsingPackageUtils {
             verified = ApkSignatureVerifier.unsafeGetCertsWithoutVerification(input, baseCodePath,
                     minSignatureScheme);
         } else {
-            verified = ApkSignatureVerifier.verify(input, baseCodePath, minSignatureScheme);
+            verified = ApkSignatureVerifier.verify(input, baseCodePath, minSignatureScheme,
+                    fsvMetaSupplier, metrics);
         }
 
         if (verified.isError()) {
@@ -3599,6 +3847,7 @@ public class ParsingPackageUtils {
     /**
      * Writes the keyset mapping to the provided package. {@code null} mappings are permitted.
      */
+    @RavenwoodKeep
     public static void writeKeySetMapping(@NonNull Parcel dest,
             @NonNull Map<String, ArraySet<PublicKey>> keySetMapping) {
         if (keySetMapping == null) {
@@ -3630,6 +3879,7 @@ public class ParsingPackageUtils {
      * {@code null} if the serialized mapping was {@code null}.
      */
     @NonNull
+    @RavenwoodKeep
     public static ArrayMap<String, ArraySet<PublicKey>> readKeySetMapping(@NonNull Parcel in) {
         final int N = in.readInt();
         if (N == -1) {

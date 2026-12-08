@@ -21,6 +21,7 @@ import static com.android.server.graphics.fonts.FontManagerService.SystemFontExc
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.fonts.Font;
 import android.graphics.fonts.FontFamily;
 import android.graphics.fonts.FontFileUtil;
@@ -34,6 +35,7 @@ import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.ShellCommand;
 import android.text.FontConfig;
+import android.text.TextUtils;
 import android.util.IndentingPrintWriter;
 import android.util.Slog;
 import android.util.Xml;
@@ -102,8 +104,10 @@ public class FontManagerShellCommand extends ShellCommand {
         w.println("    Dump all font files in the specified family name.");
         w.println("    Dump current system font configuration if no family name was specified.");
         w.println();
-        w.println("update [font file path] [signature file path]");
+        w.println("update [--supplemental] [font file path] [signature file path]");
         w.println("    Update installed font files with new font file.");
+        w.println("    If --supplemental is specified, the font file is updated as a");
+        w.println("    supplemental font file.");
         w.println();
         w.println("update-family [family definition XML path]");
         w.println("    Update font families with the new definitions.");
@@ -126,6 +130,10 @@ public class FontManagerShellCommand extends ShellCommand {
         w.println();
         w.println("status");
         w.println("    Prints status of current system font configuration.");
+        w.println();
+        w.println("generic-family [get|set] <generic family name> <fallback name>");
+        w.println("    Get or set the fallback name for the specified generic family.");
+        w.println("    Currently, only 'sans-serif' is supported as the generic family name.");
     }
 
     /* package */ void dumpAll(@NonNull IndentingPrintWriter w) {
@@ -195,7 +203,15 @@ public class FontManagerShellCommand extends ShellCommand {
             for (int j = 0; j < namedFamilies.size(); ++j) {
                 final FontConfig.FontFamily family = namedFamilies.get(j);
 
-                w.println("Family");
+                StringBuilder sb = new StringBuilder("Family");
+
+                if (family.getPreloadStrategy() != FontConfig.FontFamily.PRELOAD_STRATEGY_LOCALE) {
+                    sb.append(", preload=")
+                            .append(FontConfig.FontFamily.preloadStrategyToString(
+                                    family.getPreloadStrategy()));
+                }
+                w.println(sb);
+
                 final List<FontConfig.Font> fonts = family.getFontList();
                 w.increaseIndent();
                 for (int k = 0; k < fonts.size(); ++k) {
@@ -235,6 +251,11 @@ public class FontManagerShellCommand extends ShellCommand {
                         sb.append("Unknown");
                         break;
                 }
+            }
+            if (family.getPreloadStrategy() != FontConfig.FontFamily.PRELOAD_STRATEGY_LOCALE) {
+                sb.append(", preload=")
+                        .append(FontConfig.FontFamily.preloadStrategyToString(
+                                family.getPreloadStrategy()));
             }
             w.println(sb.toString());
 
@@ -285,7 +306,6 @@ public class FontManagerShellCommand extends ShellCommand {
                     sb.append("UNKNOWN");
                     break;
             }
-
         }
         writer.println(sb.toString());
         for (int i = 0; i < family.getSize(); ++i) {
@@ -381,6 +401,18 @@ public class FontManagerShellCommand extends ShellCommand {
     }
 
     private int update(ShellCommand shell) throws SystemFontException {
+        boolean supplemental = false;
+        String opt;
+        while ((opt = shell.getNextOption()) != null) {
+            if (opt.equals("--supplemental")) {
+                supplemental = true;
+            } else {
+                throw new SystemFontException(
+                        FontManager.RESULT_ERROR_INVALID_SHELL_ARGUMENT,
+                        "Unknown option: " + opt);
+            }
+        }
+
         String fontPath = shell.getNextArg();
         if (fontPath == null) {
             throw new SystemFontException(
@@ -427,8 +459,11 @@ public class FontManagerShellCommand extends ShellCommand {
                         FontManager.RESULT_ERROR_INVALID_SIGNATURE_FILE,
                         "Failed to read signature file.", e);
             }
+            int type = supplemental
+                    ? FontUpdateRequest.TYPE_UPDATE_SUPPLEMENTAL_FONT_FILE
+                    : FontUpdateRequest.TYPE_UPDATE_FONT_FILE;
             mService.update(
-                    -1, Collections.singletonList(new FontUpdateRequest(fontFd, signature)));
+                    -1, Collections.singletonList(new FontUpdateRequest(fontFd, signature, type)));
         } catch (IOException e) {
             // We should reach here only when close() threw IOException.
             // shell.openFileForSystem() and FontManagerService.update() don't throw IOException.
@@ -467,6 +502,15 @@ public class FontManagerShellCommand extends ShellCommand {
      * <pre>{@code
      *   <fontFamilyUpdateRequest>
      *       <family name="family-name">
+     *           <font name="postScriptName"/>
+     *       </family>
+     *   </fontFamilyUpdateRequest>
+     * }</pre>
+     *
+     * <p>The format for updating a supplemental font family is like:
+     * <pre>{@code
+     *   <fontFamilyUpdateRequest>
+     *       <family supplemental="true">
      *           <font name="postScriptName"/>
      *       </family>
      *   </fontFamilyUpdateRequest>
@@ -600,6 +644,78 @@ public class FontManagerShellCommand extends ShellCommand {
         return 0;
     }
 
+    private int genericFamily(ShellCommand shell) {
+        if (!Typeface.FrozenTextFlags.defaultFontCustomization()) {
+            shell.getErrPrintWriter().println("generic-family command is disabled by flag");
+            return 1;
+        }
+        final IndentingPrintWriter writer =
+                new IndentingPrintWriter(shell.getOutPrintWriter(), "  ");
+        String op = shell.getNextArg();
+        if (op == null) {
+            writer.println("Usage: generic-family [get|set] <generic family name> [fallback name]");
+            return 1;
+        }
+
+        if (!TextUtils.equals(op, "get") && !TextUtils.equals(op, "set")) {
+            writer.println("Only get/set is supported");
+            return 1;
+        }
+
+        String key = shell.getNextArg();
+        if (key == null) {
+            writer.println("Generic family name is required");
+            return 1;
+        }
+
+        if (!TextUtils.equals(key, "sans-serif")) {
+            writer.println("Unable to change the generic family other than sans-serif");
+            return 1;
+        }
+
+        if (TextUtils.equals(op, "get")) {
+            String currentValue = mService.getGenericFamilyMap(
+                    Typeface.GENERIC_FAMILY_SANS_SERIF_INDEX);
+            writer.println(currentValue);
+            return 0;
+        }
+
+        // op is "set"
+        String value = shell.getNextArg();
+        if (TextUtils.isEmpty(value)) {
+            boolean res = mService.resetGenericFamilyMap(Typeface.GENERIC_FAMILY_SANS_SERIF_INDEX);
+            mService.updateSerializedFontMap();
+            if (res) {
+                writer.println("success: reset to "
+                        + mService.getGenericFamilyMap(Typeface.GENERIC_FAMILY_SANS_SERIF_INDEX));
+                return 0;
+            } else {
+                writer.println("failed to reset");
+                return 1;
+            }
+        }
+
+        FontConfig fontConfig = mService.getSystemFontConfig();
+        List<FontConfig.NamedFamilyList> namedFamilies = fontConfig.getNamedFamilyLists();
+
+        boolean found = false;
+        for (int i = 0; i < namedFamilies.size(); ++i) {
+            FontConfig.NamedFamilyList named = namedFamilies.get(i);
+            if (TextUtils.equals(named.getName(), value)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            writer.println("Unable to found " + value + " in the font config");
+            return 1;
+        }
+
+        mService.setGenericFamilyMap(Typeface.GENERIC_FAMILY_SANS_SERIF_INDEX, value);
+        mService.updateSerializedFontMap();
+        return 0;
+    }
+
     private int execCommand(@NonNull ShellCommand shell, @Nullable String cmd) {
         if (cmd == null) {
             return shell.handleDefaultCommands(null);
@@ -623,6 +739,8 @@ public class FontManagerShellCommand extends ShellCommand {
                     return status(shell);
                 case "install-debug-cert":
                     return installCert(shell);
+                case "generic-family":
+                    return genericFamily(shell);
                 default:
                     return shell.handleDefaultCommands(cmd);
             }

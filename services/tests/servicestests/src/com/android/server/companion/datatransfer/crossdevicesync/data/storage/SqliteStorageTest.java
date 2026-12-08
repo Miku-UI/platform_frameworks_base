@@ -112,6 +112,30 @@ public final class SqliteStorageTest {
     }
 
     @Test
+    public void persistDocument_payloadTooLarge_throwsException() {
+        String id = "id";
+        // Simulate a payload slightly larger than 2MB
+        byte[] doc = new byte[2 * 1024 * 1024 + 1];
+
+        assertThrows(
+                IllegalArgumentException.class, () -> mSqliteStorage.persistDocument(id, doc));
+    }
+
+    @Test
+    public void persistDocument_docIdTooLarge_throwsException() {
+        // Build a massive string docId
+        StringBuilder idBuilder = new StringBuilder();
+        for (int i = 0; i < 2 * 1024 * 1024 + 1; i++) {
+            idBuilder.append("a");
+        }
+        String id = idBuilder.toString();
+        byte[] doc = new byte[] {1, 2, 3, 4};
+
+        assertThrows(
+                IllegalArgumentException.class, () -> mSqliteStorage.persistDocument(id, doc));
+    }
+
+    @Test
     public void persistMetadata_docInserted() throws Exception {
         mSqliteStorage
                 .runInIoThread(
@@ -464,7 +488,7 @@ public final class SqliteStorageTest {
                                             mSqliteStorage.persistMetadata(id, metadata);
                                             throw new RuntimeException();
                                         });
-                            } catch (StorageException e) {
+                            } catch (Exception e) {
                                 // Do nothing.
                             }
 
@@ -487,7 +511,7 @@ public final class SqliteStorageTest {
                                             mSqliteStorage.persistDocument(id, content);
                                             throw new RuntimeException();
                                         });
-                            } catch (StorageException e) {
+                            } catch (Exception e) {
                                 // Do nothing.
                             }
 
@@ -510,7 +534,7 @@ public final class SqliteStorageTest {
                                             mSqliteStorage.persistDocumentSchema(id, schema);
                                             throw new RuntimeException();
                                         });
-                            } catch (StorageException e) {
+                            } catch (Exception e) {
                                 // Do nothing.
                             }
 
@@ -523,6 +547,19 @@ public final class SqliteStorageTest {
     public void transact_throwFromWrongThread() {
         assertThrows(
                 IllegalThreadStateException.class, () -> mSqliteStorage.transact(unused -> {}));
+    }
+
+    @Test
+    public void transact_exceptionTypePreserved() {
+        mSqliteStorage.runInIoThread(
+                () ->
+                        assertThrows(
+                                NullPointerException.class,
+                                () ->
+                                        mSqliteStorage.transact(
+                                                unused -> {
+                                                    throw new NullPointerException();
+                                                })));
     }
 
     @Test
@@ -581,5 +618,26 @@ public final class SqliteStorageTest {
 
         assertThat(isFutureFailed(mSqliteStorage.runInIoThread(() -> {}))).isTrue();
         assertThat(isFutureFailed(mSqliteStorage.submitToIoThread(() -> true))).isTrue();
+    }
+
+    @Test
+    public void testOpenCloseReferenceCounting() {
+        mSqliteStorage.runInIoThread(
+                () -> {
+                    // Open count 2 (first open() is from setup())
+                    mSqliteStorage.open();
+
+                    assertThat(mSqliteStorage.isOpen()).isTrue();
+
+                    // Open count 1
+                    mSqliteStorage.close();
+
+                    assertThat(mSqliteStorage.isOpen()).isTrue();
+
+                    // Open count 0
+                    mSqliteStorage.close();
+
+                    assertThat(mSqliteStorage.isOpen()).isFalse();
+                });
     }
 }

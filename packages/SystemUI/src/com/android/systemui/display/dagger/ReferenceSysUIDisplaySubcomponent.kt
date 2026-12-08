@@ -16,9 +16,8 @@
 
 package com.android.systemui.display.dagger
 
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayId
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
+import com.android.systemui.decor.dagger.ReferenceSystemDecorationsSubcomponentRepository
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector
 import com.android.systemui.statusbar.phone.fragment.dagger.HomeStatusBarComponent
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarViewBinder
@@ -34,8 +33,6 @@ import dagger.Subcomponent
  * If the class is not specific to AOSP SysUI, it should be added to the parent
  * [SystemUIDisplaySubcomponent] instead.
  */
-@PerDisplaySingleton
-@Subcomponent(modules = [PerDisplaySystemUIModule::class, PerDisplayReferenceSystemUIModule::class])
 interface ReferenceSysUIDisplaySubcomponent : SystemUIDisplaySubcomponent {
 
     /**
@@ -55,9 +52,14 @@ interface ReferenceSysUIDisplaySubcomponent : SystemUIDisplaySubcomponent {
 
     @get:DisplayAware val statusBarRootFactory: StatusBarRootFactory
 
+    @get:DisplayAware val agentIconViewModel: AgentIconViewModel
+
     @get:DisplayAware val statusBarWindowStateRepository: StatusBarWindowStatePerDisplayRepository
 
-    @Subcomponent.Factory
+    @get:DisplayAware
+    val referenceSystemDecorationsSubcomponentRepository:
+        ReferenceSystemDecorationsSubcomponentRepository
+
     interface Factory : SystemUIDisplaySubcomponent.Factory {
         override fun create(
             @BindsInstance @DisplayId displayId: Int

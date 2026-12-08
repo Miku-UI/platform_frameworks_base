@@ -16,9 +16,8 @@
 
 package com.android.server;
 
-import static android.permission.flags.Flags.FLAG_SENSITIVE_CONTENT_METRICS_BUGFIX;
-import static android.permission.flags.Flags.FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION;
 
+import static android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING;
 import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentation;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -75,7 +74,6 @@ import java.util.Set;
 @SmallTest
 @RunWith(AndroidTestingRunner.class)
 @RunWithLooper
-@RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
 /**
  * Test {@link SensitiveContentProtectionManagerService} for sensitive notification protection,
  * the service protects sensitive content during screen share.
@@ -139,6 +137,10 @@ public class SensitiveContentProtectionManagerServiceNotificationTest {
     @Before
     public void setUp() {
         MockitoAnnotations.initMocks(this);
+        // Reset developer option to prevent state leakage between tests.
+        // TestableSettingsProvider does not clear its internal map on unregister, so we
+        // explicitly set it to null to prevent bleed-through from the real SettingsProvider.
+        resetDisabledViaDevelopOption();
 
         mSensitiveContentProtectionManagerService =
                 new SensitiveContentProtectionManagerService(mContext);
@@ -343,17 +345,6 @@ public class SensitiveContentProtectionManagerServiceNotificationTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(FLAG_SENSITIVE_CONTENT_METRICS_BUGFIX)
-    public void mediaProjectionOnStart_flagDisabled_neverSetBlockScreenCaptureForAppsSessionId() {
-        setupSensitiveNotification();
-
-        mMediaProjectionCallbackCaptor.getValue().onStart(createMediaProjectionInfo());
-
-        verify(mWindowManager, never()).setBlockScreenCaptureForAppsSessionId(anyLong());
-    }
-
-    @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_CONTENT_METRICS_BUGFIX)
     public void mediaProjectionOnStart_setBlockScreenCaptureForAppsSessionId() {
         setupSensitiveNotification();
 
@@ -862,6 +853,39 @@ public class SensitiveContentProtectionManagerServiceNotificationTest {
         verify(mWindowManager, never()).addBlockScreenCaptureForApps(mPackageInfoCaptor.capture());
     }
 
+    @Test
+    @RequiresFlagsEnabled(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testVdmMirrorDisplay_notificationRedactionEnabled() {
+        int displayId = 5;
+        when(mWindowManager.isSensitiveContentProtectionEnabled(displayId))
+                .thenReturn(true);
+        ArraySet<PackageInfo> expectedBlockedPackages = setupSensitiveNotification();
+
+        mSensitiveContentProtectionManagerService.mDisplayListener.onDisplayAdded(displayId);
+        Mockito.reset(mWindowManager);
+
+        mSensitiveContentProtectionManagerService.mNotificationListener
+                .onNotificationPosted(mNotification1, mRankingMap);
+
+        verify(mWindowManager).addBlockScreenCaptureForApps(expectedBlockedPackages);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testVdmMirrorDisplay_notificationRedactionDisabledOnRemove() {
+        int displayId = 5;
+        when(mWindowManager.isSensitiveContentProtectionEnabled(displayId))
+                .thenReturn(true);
+        setupSensitiveNotification();
+
+        mSensitiveContentProtectionManagerService.mDisplayListener.onDisplayAdded(displayId);
+        mSensitiveContentProtectionManagerService.mNotificationListener
+                .onNotificationPosted(mNotification1, mRankingMap);
+
+        mSensitiveContentProtectionManagerService.mDisplayListener.onDisplayRemoved(displayId);
+        verify(mWindowManager).clearBlockedApps();
+    }
+
     private void verifyNoBlockOrClearInteractionWithWindowManager() {
         verify(mWindowManager, never()).addBlockScreenCaptureForApps(mPackageInfoCaptor.capture());
         verify(mWindowManager, never()).clearBlockedApps();
@@ -876,5 +900,12 @@ public class SensitiveContentProtectionManagerServiceNotificationTest {
                 mContext.getContentResolver(),
                 Settings.Global.DISABLE_SCREEN_SHARE_PROTECTIONS_FOR_APPS_AND_NOTIFICATIONS,
                 1);
+    }
+
+    private void resetDisabledViaDevelopOption() {
+        Settings.Global.putString(
+                mContext.getContentResolver(),
+                Settings.Global.DISABLE_SCREEN_SHARE_PROTECTIONS_FOR_APPS_AND_NOTIFICATIONS,
+                null);
     }
 }

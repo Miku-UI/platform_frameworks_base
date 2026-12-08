@@ -32,43 +32,48 @@ import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.inputmethodservice.InputMethodService.BACK_DISPOSITION_DEFAULT;
 import static android.os.UserHandle.USER_SYSTEM;
 import static android.os.UserHandle.getCallingUserId;
-import static android.os.UserManager.isVisibleBackgroundUsersEnabled;
+import static android.os.UserManager.isVisibleBackgroundFullUsersEnabled;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_2BUTTON_OVERLAY;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON_OVERLAY;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL_OVERLAY;
 
 import android.Manifest;
+import android.agenticon.AgentTaskUpdate;
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresNoPermission;
 import android.annotation.RequiresPermission;
 import android.annotation.TestApi;
 import android.app.ActivityManager;
 import android.app.ActivityManager.ProcessState;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityThread;
+import android.app.Flags;
 import android.app.ITransientNotificationCallback;
 import android.app.Notification;
 import android.app.StatusBarManager;
 import android.app.compat.CompatChanges;
 import android.app.motioncues.MotionCuesService;
 import android.app.motioncues.MotionCuesSettings;
+import android.app.role.RoleManager;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledAfter;
 import android.compat.annotation.EnabledSince;
 import android.content.ComponentName;
+import android.content.ContentProvider;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.om.IOverlayManager;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ResolveInfo;
+import android.graphics.Rect;
 import android.graphics.drawable.Icon;
-import android.hardware.biometrics.BiometricAuthenticator.Modality;
 import android.hardware.biometrics.IBiometricContextListener;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
-import android.hardware.biometrics.PromptInfo;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManager.DisplayListener;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
@@ -117,6 +122,8 @@ import com.android.internal.logging.InstanceId;
 import com.android.internal.os.TransferPipe;
 import com.android.internal.statusbar.DisableStates;
 import com.android.internal.statusbar.IAddTileResultCallback;
+import com.android.internal.statusbar.IAgentStateScreenLocationCallback;
+import com.android.internal.statusbar.IAgentTaskCallback;
 import com.android.internal.statusbar.ISessionListener;
 import com.android.internal.statusbar.IStatusBar;
 import com.android.internal.statusbar.IStatusBarService;
@@ -128,6 +135,8 @@ import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.GcUtils;
 import com.android.internal.view.AppearanceRegion;
+import com.android.role.RoleManagerLocal;
+import com.android.server.LocalManagerRegistry;
 import com.android.server.LocalServices;
 import com.android.server.UiThread;
 import com.android.server.inputmethod.InputMethodManagerInternal;
@@ -136,6 +145,7 @@ import com.android.server.pm.UserManagerInternal;
 import com.android.server.policy.GlobalActionsProvider;
 import com.android.server.power.ShutdownCheckPoints;
 import com.android.server.power.ShutdownThread;
+import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.ActivityTaskManagerInternal;
 
 import java.io.FileDescriptor;
@@ -146,6 +156,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -179,9 +190,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.S_V2)
     static final long REQUEST_LISTENING_MUST_MATCH_PACKAGE = 172251878L;
 
-    /**
-     * @hide
-     */
+    @Hide
     @ChangeId
     @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.TIRAMISU)
     static final long REQUEST_LISTENING_OTHER_USER_NOOP = 242194868L;
@@ -209,7 +218,9 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     private final ActivityTaskManagerInternal mActivityTaskManager;
     private final PackageManagerInternal mPackageManagerInternal;
     private final UserManagerInternal mUserManagerInternal;
+    private final UriGrantsManagerInternal mUgmInternal;
     private final SessionMonitor mSessionMonitor;
+    private final RoleManagerLocal mRoleManagerLocal;
     private int mCurrentUserId;
     private boolean mTracingEnabled;
     private int mLastSystemKey = -1;
@@ -228,7 +239,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
     private IOverlayManager mOverlayManager;
 
-    private final boolean mVisibleBackgroundUsersEnabled;
+    private final boolean mVisibleBackgroundFullUsersEnabled;
 
     private class DeathRecipient implements IBinder.DeathRecipient {
         public void binderDied() {
@@ -360,11 +371,13 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
         mActivityManagerInternal = LocalServices.getService(ActivityManagerInternal.class);
         mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+        mUgmInternal = LocalServices.getService(UriGrantsManagerInternal.class);
+        mRoleManagerLocal = LocalManagerRegistry.getManager(RoleManagerLocal.class);
 
         mTileRequestTracker = new TileRequestTracker(mContext);
         mSessionMonitor = new SessionMonitor(mContext);
 
-        mVisibleBackgroundUsersEnabled = isVisibleBackgroundUsersEnabled();
+        mVisibleBackgroundFullUsersEnabled = isVisibleBackgroundFullUsersEnabled();
     }
 
     /**
@@ -868,6 +881,23 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
                 }
             }
         }
+
+        @Override
+        public boolean canSetAgentTask(String packageName, int userId) {
+            if (!isAgentTaskFeatureSupported()) {
+                return false;
+            } else {
+                return canSetAgentTaskInternal(packageName, userId);
+            }
+        }
+
+        @Override
+        public void notePccAppEgress(@NonNull String packageName, int userId) {
+            if (Flags.statusBarAgentIconEgress() && isAgentTaskFeatureSupported()
+                    && packageName != null) {
+                runWithStatusBarIfPresent(bar -> bar.notePccEgressFromApp(packageName, userId));
+            }
+        }
     };
 
     private final GlobalActionsProvider mGlobalActionsProvider = new GlobalActionsProvider() {
@@ -1012,51 +1042,6 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
         enforceValidCallingUser();
 
         runWithStatusBarIfPresent(IStatusBar::showPinningEscapeToast);
-    }
-
-    @Override
-    public void showAuthenticationDialog(PromptInfo promptInfo, IBiometricSysuiReceiver receiver,
-            int[] sensorIds, boolean credentialAllowed, boolean requireConfirmation,
-            int userId, long operationId, String opPackageName, long requestId) {
-        enforceBiometricDialog();
-        enforceValidCallingUser();
-
-        runWithStatusBarIfPresent(
-                bar -> bar.showAuthenticationDialog(promptInfo, receiver, sensorIds,
-                        credentialAllowed, requireConfirmation, userId, operationId, opPackageName,
-                        requestId));
-    }
-
-    @Override
-    public void onBiometricAuthenticated(@Modality int modality) {
-        enforceBiometricDialog();
-        enforceValidCallingUser();
-
-        runWithStatusBarIfPresent(bar -> bar.onBiometricAuthenticated(modality));
-    }
-
-    @Override
-    public void onBiometricHelp(@Modality int modality, String message) {
-        enforceBiometricDialog();
-        enforceValidCallingUser();
-
-        runWithStatusBarIfPresent(bar -> bar.onBiometricHelp(modality, message));
-    }
-
-    @Override
-    public void onBiometricError(int modality, int error, int vendorCode) {
-        enforceBiometricDialog();
-        enforceValidCallingUser();
-
-        runWithStatusBarIfPresent(bar -> bar.onBiometricError(modality, error, vendorCode));
-    }
-
-    @Override
-    public void hideAuthenticationDialog(long requestId) {
-        enforceBiometricDialog();
-        enforceValidCallingUser();
-
-        runWithStatusBarIfPresent(bar -> bar.hideAuthenticationDialog(requestId));
     }
 
     @Override
@@ -1463,12 +1448,6 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
                 "StatusBarManagerService");
     }
 
-    private void enforceBiometricDialog() {
-        mContext.enforceCallingOrSelfPermission(
-                android.Manifest.permission.MANAGE_BIOMETRIC_DIALOG,
-                "StatusBarManagerService");
-    }
-
     private void enforceMediaContentControl() {
         mContext.enforceCallingOrSelfPermission(
                 android.Manifest.permission.MEDIA_CONTENT_CONTROL,
@@ -1770,10 +1749,6 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
         @SuppressWarnings("unchecked") final AndroidFuture<Integer> typedFuture = future;
 
-        if (!android.app.Flags.statusbarApiShowPowerMenu()) {
-            typedFuture.completeExceptionally(new RuntimeException("Disabled flag"));
-        }
-
         if (mGlobalActionsProvider.isGlobalActionsDisabled()) {
             typedFuture.complete(SHOW_POWER_MENU_RESULT_DISABLED);
             return;
@@ -1951,14 +1926,16 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
     @Override
     public void onNotificationSmartSuggestionsAdded(String key, int smartReplyCount,
-            int smartActionCount, boolean generatedByAssistant, boolean editBeforeSending) {
+            int smartActionCount, int animatedReplyCount, int animatedActionCount,
+            boolean generatedByAssistant, boolean editBeforeSending) {
         enforceStatusBarService();
         enforceValidCallingUser();
 
         final long identity = Binder.clearCallingIdentity();
         try {
             mNotificationDelegate.onNotificationSmartSuggestionsAdded(key, smartReplyCount,
-                    smartActionCount, generatedByAssistant, editBeforeSending);
+                    smartActionCount, animatedReplyCount, animatedActionCount,
+                    generatedByAssistant, editBeforeSending);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -2418,9 +2395,8 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
 
     /**
      * Gets the navigation bar mode. Returns default value if no mode is set.
-     *
-     * @hide
      */
+    @Hide
     public @NavBarMode int getNavBarMode() {
         enforceStatusBar();
 
@@ -2508,9 +2484,8 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
      * permission.
      *
      * @param provider the nearby device information provider to register
-     *
-     * @hide
      */
+    @Hide
     @Override
     public void registerNearbyMediaDevicesProvider(
             @NonNull INearbyMediaDevicesProvider provider
@@ -2531,9 +2506,8 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
      * permission.
      *
      * @param provider the nearby device information provider to unregister
-     *
-     * @hide
      */
+    @Hide
     @Override
     public void unregisterNearbyMediaDevicesProvider(
             @NonNull INearbyMediaDevicesProvider provider
@@ -2557,7 +2531,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
                 "showRearDisplayDialog");
     }
 
-    /** @hide */
+    @Hide
     public void passThroughShellCommand(String[] args, FileDescriptor fd) {
         enforceStatusBarOrShell();
         runWithStatusBarIfPresent(
@@ -2782,7 +2756,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
      * current user is permitted to control the status bar.
      */
     private void enforceValidCallingUser() {
-        if (!mVisibleBackgroundUsersEnabled) {
+        if (!mVisibleBackgroundFullUsersEnabled) {
             return;
         }
 
@@ -2799,7 +2773,7 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     }
 
     private boolean isVisibleBackgroundUser(int userId) {
-        if (!mVisibleBackgroundUsersEnabled) {
+        if (!mVisibleBackgroundFullUsersEnabled) {
             return false;
         }
         // The main use case for visible background users is the Automotive multi-display
@@ -2810,10 +2784,249 @@ public class StatusBarManagerService extends IStatusBarService.Stub implements D
     }
 
     private boolean isVisibleBackgroundUserOnDisplay(int displayId) {
-        if (!mVisibleBackgroundUsersEnabled) {
+        if (!mVisibleBackgroundFullUsersEnabled) {
             return false;
         }
         int userId = mUserManagerInternal.getUserAssignedToDisplay(displayId);
         return isVisibleBackgroundUser(userId);
+    }
+
+    @Override
+    public void setAgentTask(
+            String packageName,
+            AgentTaskUpdate request,
+            IAgentTaskCallback callback,
+            int userId
+    ) {
+        // Check calling user can act on behalf of target user
+        int callingUid = Binder.getCallingUid();
+        int resolvedUserId = mActivityManagerInternal.handleIncomingUser(
+                Binder.getCallingPid(),
+                callingUid,
+                userId,
+                false, /* allowAll */
+                ActivityManagerInternal.ALLOW_NON_FULL,
+                "setAgentTask",
+                packageName
+        );
+
+        checkCallingUidPackage(packageName, callingUid, resolvedUserId);
+
+        // Check URI permissions for any icons in the request on behalf of resolvedUserId
+        checkAgentTaskUpdateUriPermissions(request, callingUid, resolvedUserId);
+
+        // Called with the Binder caller identity as this method is part of the aidl interface
+        if (!canSetAgentTask(packageName, userId)) {
+            try {
+                callback.onError(
+                        "Package " + packageName + " cannot currently set agent tasks for user "
+                                + userId);
+            } catch (RemoteException e) {
+                // ignore
+            }
+            return;
+        }
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            // Assume all apps satisfy the policy for now.
+            boolean sent = runWithStatusBarIfPresent(
+                    bar -> bar.setAgentTask(request, callback, packageName, resolvedUserId)
+            );
+            if (!sent) {
+                try {
+                    callback.onError("Status bar service not present");
+                } catch (RemoteException e) {
+                    // ignore
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+
+    @Override
+    public boolean canSetAgentTask(String packageName, int userId) {
+        if (!isAgentTaskFeatureSupported()) {
+            return false;
+        }
+
+        int callingUid = Binder.getCallingUid();
+
+        int resolvedUserId = mActivityManagerInternal.handleIncomingUser(
+                Binder.getCallingPid(),
+                callingUid,
+                userId,
+                false, /* allowAll */
+                ActivityManagerInternal.ALLOW_NON_FULL,
+                "canSetAgentTask",
+                packageName
+        );
+
+        checkCallingUidPackage(packageName, callingUid, resolvedUserId);
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            return canSetAgentTaskInternal(packageName, resolvedUserId);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private boolean canSetAgentTaskInternal(String packageName, int userId) {
+        return canPackageSetTaskAgent(packageName, userId)
+                && isAgentTaskSettingEnabled(userId);
+    }
+
+    // Call with clear calling identity
+    private boolean canPackageSetTaskAgent(String packageName, int userId) {
+        if (mRoleManagerLocal == null) {
+            return false;
+        }
+        Map<String, Set<String>> map = mRoleManagerLocal.getRolesAndHolders(userId);
+        if (!map.containsKey(RoleManager.ROLE_ASSISTANT)) {
+            return false;
+        }
+        boolean packageIsAssistant = map.get(RoleManager.ROLE_ASSISTANT).contains(packageName);
+
+        return packageIsAssistant && doesPackageHaveDefault(packageName, userId);
+    }
+
+    // Call with clear calling identity
+    private boolean doesPackageHaveDefault(String packageName, int userId) {
+        Intent queryIntent = new Intent(StatusBarManager.ACTION_AGENT_TASK_MAIN);
+        queryIntent.setPackage(packageName);
+        List<ResolveInfo> activities = mPackageManagerInternal.queryIntentActivities(
+                queryIntent,
+                /* resolvedType= */ null,
+                /* flags= */ 0,
+                /* filterCallingUid = */ 0,
+                userId
+        );
+        // All activities have an icon... it may be the default for activities or package.
+        return !activities.isEmpty();
+    }
+
+    private boolean isAgentTaskSettingEnabled(int userId) {
+        int defaultValue = mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_isAgentTaskSettingEnabledDefault) ? 1 : 0;
+        return Settings.Secure.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.Secure.STATUS_BAR_AGENT_ICON_ENABLED,
+                defaultValue,
+                userId
+        ) != 0;
+    }
+
+    @Override
+    public boolean isAgentTaskFeatureSupported() {
+        if (!Flags.statusBarAgentIcon()) {
+            return false;
+        }
+        return mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_isAgentTaskFeatureSupported);
+    }
+
+    @Override
+    public boolean doesAgentTaskSupportLaunching() {
+        return isAgentTaskFeatureSupported() && mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_doesAgentTaskFeatureSupportLaunching
+        );
+    }
+
+    @Override
+    public void getAgentStateScreenLocation(
+            @NonNull String packageName,
+            int userId,
+            int displayId,
+            @NonNull AndroidFuture future) {
+        Objects.requireNonNull(packageName);
+        Objects.requireNonNull(future);
+
+        @SuppressWarnings("unchecked") final AndroidFuture<Rect> typedFuture = future;
+
+        if (!Flags.statusBarAgentIcon()) {
+            typedFuture.completeExceptionally(
+                    new IllegalStateException("Feature flag not enabled."));
+            return;
+        }
+
+        // Check calling user can act on behalf of target user
+        int callingUid = Binder.getCallingUid();
+        int resolvedUserId = mActivityManagerInternal.handleIncomingUser(
+                Binder.getCallingPid(),
+                callingUid,
+                userId,
+                false, /* allowAll */
+                ActivityManagerInternal.ALLOW_NON_FULL,
+                "getAgentStateScreenLocation",
+                packageName
+        );
+        checkCallingUidPackage(packageName, callingUid, resolvedUserId);
+
+        if (!canSetAgentTask(packageName, userId)) {
+            typedFuture.completeExceptionally(
+                    new IllegalStateException("Provided package cannot set agent task."));
+            return;
+        }
+
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            IAgentStateScreenLocationCallback callback =
+                    new IAgentStateScreenLocationCallback.Stub() {
+                        @Override
+                        @RequiresNoPermission
+                        public void onResult(Rect bounds) {
+                            typedFuture.complete(bounds);
+                        }
+                    };
+            boolean sent = runWithStatusBarIfPresent(
+                    bar -> bar.getAgentStateScreenLocation(displayId, callback)
+            );
+            if (!sent) {
+                typedFuture.completeExceptionally(new RuntimeException("No StatusBar available"));
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    private void checkUriPermission(@Nullable Uri uri, int sourceUid, int resolvedUserId) {
+        if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            return;
+        }
+        if (mUgmInternal != null) {
+            Binder.withCleanCallingIdentity(() -> {
+                // Throws SecurityException if sourceUid cannot read uri on behalf of resolvedUserId
+                mUgmInternal.checkGrantUriPermission(
+                        sourceUid,
+                        null,
+                        ContentProvider.getUriWithoutUserId(uri),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        ContentProvider.getUserIdFromUri(uri, resolvedUserId)
+                );
+            });
+        }
+    }
+
+    private void checkIconUriPermission(@Nullable Icon icon, int sourceUid, int resolvedUserId) {
+        if (icon == null) {
+            return;
+        }
+        int type = icon.getType();
+        if (type == Icon.TYPE_URI || type == Icon.TYPE_URI_ADAPTIVE_BITMAP) {
+            checkUriPermission(icon.getUri(), sourceUid, resolvedUserId);
+        }
+    }
+
+    private void checkAgentTaskUpdateUriPermissions(@Nullable AgentTaskUpdate update,
+            int sourceUid, int resolvedUserId) {
+        if (update == null) {
+            return;
+        }
+        update.checkPermissionForIcons(
+                icon -> checkIconUriPermission(icon, sourceUid, resolvedUserId)
+        );
     }
 }

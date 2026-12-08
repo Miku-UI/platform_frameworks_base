@@ -26,27 +26,39 @@ import android.tools.io.TraceType;
 import android.tools.traces.io.ResultReader;
 import android.tools.traces.monitors.PerfettoTraceMonitor;
 import android.tracing.perfetto.DataSourceParams;
+import android.tracing.perfetto.InitArguments;
+import android.tracing.perfetto.Producer;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.internal.protolog.common.IProtoLogGroup;
 import com.android.internal.protolog.common.LogLevel;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket;
 
 import com.google.common.truth.Truth;
+import com.google.protobuf.ExtensionRegistryLite;
 
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
 import perfetto.protos.TraceOuterClass.Trace;
-import perfetto.protos.TracePacketOuterClass.TracePacket;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
 
+@RunWith(JUnit4.class)
 public class UnprocessedPerfettoProtoLogImplTest {
+    @Rule
+    public final ProtoLogTestRule mProtoLogTestRule = new ProtoLogTestRule();
+
     private static final String TEST_PROTOLOG_DATASOURCE_NAME = getTestDsName();
 
     private final File mTracingDirectory = InstrumentationRegistry.getInstrumentation()
@@ -58,15 +70,15 @@ public class UnprocessedPerfettoProtoLogImplTest {
     public UnprocessedPerfettoProtoLogImplTest() throws IOException { }
 
     private static String getTestDsName() {
-        if (android.tracing.Flags.javaNativeProtolog()) {
-            return "android.protolog";
-        } else {
-            return "test.android.protolog.unprocessed";
-        }
+        return "test.android.protolog";
     }
 
     @BeforeClass
     public static void setUp() throws Exception {
+        if (android.tracing.Flags.javaNativeProtolog()) {
+            ProtoLogNative.init(ProtoLogNative.PERFETTO_BACKEND_IN_PROCESS
+                    | ProtoLogNative.PERFETTO_BACKEND_SYSTEM);
+        }
         sTestDataSource = new ProtoLogDataSource(TEST_PROTOLOG_DATASOURCE_NAME);
         DataSourceParams params =
                 new DataSourceParams.Builder()
@@ -74,6 +86,7 @@ public class UnprocessedPerfettoProtoLogImplTest {
                                 DataSourceParams
                                         .PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_DROP)
                         .build();
+        Producer.init(InitArguments.DEFAULTS);
         sTestDataSource.register(params);
 
         sProtoLog = new UnprocessedPerfettoProtoLogImpl(sTestDataSource,
@@ -91,6 +104,13 @@ public class UnprocessedPerfettoProtoLogImplTest {
     @After
     public void tearDown() {
         ProtoLogImpl.setSingleInstance(null);
+    }
+
+    @AfterClass
+    public static void tearDownClass() {
+        if (sProtoLog != null) {
+            sProtoLog.disable();
+        }
     }
 
     @Test
@@ -113,11 +133,14 @@ public class UnprocessedPerfettoProtoLogImplTest {
 
         final ResultReader reader = new ResultReader(writer.write());
         final var traceBytes = reader.readBytes(TraceType.PERFETTO, Tag.ALL);
-        final var trace = Trace.parseFrom(traceBytes);
+        final ExtensionRegistryLite registry = ExtensionRegistryLite.newInstance();
+        FrameworksNativeWinscope.registerAllExtensions(registry);
+        final var trace = Trace.parseFrom(traceBytes, registry);
 
         final var targetViewerConfigs = trace.getPacketList().stream()
-                .filter(TracePacket::hasProtologViewerConfig)
-                .map(TracePacket::getProtologViewerConfig)
+                .filter(p -> p.hasExtension(
+                        FrameworksNativeWinscopeTracePacket.protologViewerConfig))
+                .map(p -> p.getExtension(FrameworksNativeWinscopeTracePacket.protologViewerConfig))
                 .filter(config ->
                         config.getMessagesList().stream()
                                 .anyMatch(messageConfig ->
@@ -133,9 +156,10 @@ public class UnprocessedPerfettoProtoLogImplTest {
         final var targetMessageId = targetViewerConfig.getMessages(0).getMessageId();
 
         final var targetProtoLogMessagePackets = trace.getPacketList().stream()
-                .filter(TracePacket::hasProtologMessage)
-                .filter(packet -> packet.getProtologMessage().getMessageId()
-                        == targetMessageId)
+                .filter(p -> p.hasExtension(FrameworksNativeWinscopeTracePacket.protologMessage))
+                .filter(packet -> packet.getExtension(
+                                FrameworksNativeWinscopeTracePacket.protologMessage)
+                        .getMessageId() == targetMessageId)
                 .toList();
 
         Truth.assertThat(targetProtoLogMessagePackets).hasSize(1);

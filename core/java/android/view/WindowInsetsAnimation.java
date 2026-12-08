@@ -17,6 +17,7 @@
 package android.view;
 
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -272,6 +273,13 @@ public final class WindowInsetsAnimation {
     /**
      * Interface that allows the application to listen to animation events for windows that cause
      * insets.
+     * <p>
+     * Note: Applications that want to observe the lifecycle of window insets animations but do
+     * not need to synchronize view layouts or draw frames with the animation on every frame should
+     * prefer {@link android.view.ViewTreeObserver.WindowInsetsAnimationListener} to allow the
+     * system to optimize the animation e.g. by moving it to a different thread.
+     *
+     * @see android.view.ViewTreeObserver.WindowInsetsAnimationListener
      */
     @SuppressLint("CallbackMethodName") // TODO(b/149430296) Should be on method, not class.
     public abstract static class Callback {
@@ -289,7 +297,7 @@ public final class WindowInsetsAnimation {
          */
         public static final int DISPATCH_MODE_CONTINUE_ON_SUBTREE = 1;
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = { "DISPATCH_MODE_" }, value = {
                 DISPATCH_MODE_STOP,
                 DISPATCH_MODE_CONTINUE_ON_SUBTREE

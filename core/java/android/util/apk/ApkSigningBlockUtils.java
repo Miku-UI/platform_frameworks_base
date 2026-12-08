@@ -16,6 +16,7 @@
 
 package android.util.apk;
 
+import android.annotation.Hide;
 import android.content.pm.SigningDetails;
 import android.util.ArrayMap;
 import android.util.Pair;
@@ -27,6 +28,7 @@ import java.io.RandomAccessFile;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.security.DigestException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
@@ -49,9 +51,8 @@ import java.util.Map;
 
 /**
  * Utility class for an APK Signature Scheme using the APK Signing Block.
- *
- * @hide for internal use only.
  */
+@Hide
 public final class ApkSigningBlockUtils {
     private static final String OID_ML_DSA_65 = "2.16.840.1.101.3.4.3.18";
     private static final String OID_ML_DSA_87 = "2.16.840.1.101.3.4.3.19";
@@ -71,18 +72,32 @@ public final class ApkSigningBlockUtils {
      */
     static SignatureInfo findSignature(RandomAccessFile apk, int blockId)
             throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), blockId);
+    }
+
+    static SignatureInfo findSignature(FileChannel apk, int blockId)
+            throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), blockId);
+    }
+
+    static SignatureInfo findSignature(ApkChannel apk, int blockId)
+            throws IOException, SignatureNotFoundException {
         // Find the ZIP End of Central Directory (EoCD) record.
-        Pair<ByteBuffer, Long> eocdAndOffsetInFile = getEocd(apk);
+        Pair<ByteBuffer, Long> eocdAndOffsetInFile = getEocd(apk.getChannel());
         ByteBuffer eocd = eocdAndOffsetInFile.first;
         long eocdOffset = eocdAndOffsetInFile.second;
-        if (ZipUtils.isZip64EndOfCentralDirectoryLocatorPresent(apk, eocdOffset)) {
-            throw new SignatureNotFoundException("ZIP64 APK not supported");
+        if (ZipUtils.isZip64EndOfCentralDirectoryLocatorPresent(apk.getChannel(), eocdOffset)
+                && ZipUtils.isZip64SentinelPresent(eocd)) {
+            Pair<ByteBuffer, Long> zip64EocdAndOffset =
+                    ZipUtils.findZip64EndOfCentralDirectoryRecord(apk.getChannel(), eocdOffset);
+            eocd = zip64EocdAndOffset.first;
+            eocdOffset = zip64EocdAndOffset.second;
         }
 
         // Find the APK Signing Block. The block immediately precedes the Central Directory.
         long centralDirOffset = getCentralDirOffset(eocd, eocdOffset);
         Pair<ByteBuffer, Long> apkSigningBlockAndOffsetInFile =
-                findApkSigningBlock(apk, centralDirOffset);
+                findApkSigningBlock(apk.getChannel(), centralDirOffset);
         ByteBuffer apkSigningBlock = apkSigningBlockAndOffsetInFile.first;
         long apkSigningBlockOffset = apkSigningBlockAndOffsetInFile.second;
 
@@ -102,6 +117,21 @@ public final class ApkSigningBlockUtils {
             Map<Integer, byte[]> expectedDigests,
             RandomAccessFile apk,
             SignatureInfo signatureInfo) throws SecurityException {
+        verifyIntegrity(expectedDigests, ApkChannel.of(apk), signatureInfo);
+    }
+
+    static void verifyIntegrity(
+            Map<Integer, byte[]> expectedDigests,
+            FileChannel apk,
+            FileDescriptor fd,
+            SignatureInfo signatureInfo) throws SecurityException {
+        verifyIntegrity(expectedDigests, ApkChannel.of(apk, fd), signatureInfo);
+    }
+
+    static void verifyIntegrity(
+            Map<Integer, byte[]> expectedDigests,
+            ApkChannel apk,
+            SignatureInfo signatureInfo) throws SecurityException {
         if (expectedDigests.isEmpty()) {
             throw new SecurityException("No digests provided");
         }
@@ -118,13 +148,12 @@ public final class ApkSigningBlockUtils {
                     expectedDigests.get(CONTENT_DIGEST_CHUNKED_SHA512));
         }
         if (!expected1MbChunkDigests.isEmpty()) {
-            try {
-                verifyIntegrityFor1MbChunkBasedAlgorithm(expected1MbChunkDigests, apk.getFD(),
-                        signatureInfo);
-                neverVerified = false;
-            } catch (IOException e) {
-                throw new SecurityException("Cannot get FD", e);
+            if (apk.getFD() == null) {
+                throw new SecurityException("FileDescriptor required for 1MB chunk verification");
             }
+            verifyIntegrityFor1MbChunkBasedAlgorithm(expected1MbChunkDigests, apk.getFD(),
+                    signatureInfo);
+            neverVerified = false;
         }
 
         if (expectedDigests.containsKey(CONTENT_DIGEST_VERITY_CHUNKED_SHA256)) {
@@ -372,11 +401,11 @@ public final class ApkSigningBlockUtils {
 
     private static void verifyIntegrityForVerityBasedAlgorithm(
             byte[] expectedDigest,
-            RandomAccessFile apk,
+            ApkChannel apk,
             SignatureInfo signatureInfo) throws SecurityException {
         try {
             byte[] expectedRootHash = parseVerityDigestAndVerifySourceLength(expectedDigest,
-                    apk.getChannel().size(), signatureInfo);
+                    apk.size(), signatureInfo);
             VerityBuilder.VerityResult verity = VerityBuilder.generateApkVerityTree(apk,
                     signatureInfo, new ByteBufferFactory() {
                         @Override
@@ -399,6 +428,11 @@ public final class ApkSigningBlockUtils {
      * @throws SignatureNotFoundException if the EoCD could not be found.
      */
     static Pair<ByteBuffer, Long> getEocd(RandomAccessFile apk)
+            throws IOException, SignatureNotFoundException {
+        return getEocd(apk.getChannel());
+    }
+
+    static Pair<ByteBuffer, Long> getEocd(FileChannel apk)
             throws IOException, SignatureNotFoundException {
         Pair<ByteBuffer, Long> eocdAndOffsetInFile =
                 ZipUtils.findZipEndOfCentralDirectoryRecord(apk);
@@ -730,6 +764,12 @@ public final class ApkSigningBlockUtils {
     static Pair<ByteBuffer, Long> findApkSigningBlock(
             RandomAccessFile apk, long centralDirOffset)
             throws IOException, SignatureNotFoundException {
+        return findApkSigningBlock(apk.getChannel(), centralDirOffset);
+    }
+
+    static Pair<ByteBuffer, Long> findApkSigningBlock(
+            FileChannel apk, long centralDirOffset)
+            throws IOException, SignatureNotFoundException {
         // FORMAT:
         // OFFSET       DATA TYPE  DESCRIPTION
         // * @+0  bytes uint64:    size in bytes (excluding this field)
@@ -747,8 +787,8 @@ public final class ApkSigningBlockUtils {
         // * 16 bytes: magic
         ByteBuffer footer = ByteBuffer.allocate(24);
         footer.order(ByteOrder.LITTLE_ENDIAN);
-        apk.seek(centralDirOffset - footer.capacity());
-        apk.readFully(footer.array(), footer.arrayOffset(), footer.capacity());
+        apk.position(centralDirOffset - footer.capacity());
+        ZipUtils.readFully(apk, footer);
         if ((footer.getLong(8) != APK_SIG_BLOCK_MAGIC_LO)
                 || (footer.getLong(16) != APK_SIG_BLOCK_MAGIC_HI)) {
             throw new SignatureNotFoundException(
@@ -769,8 +809,9 @@ public final class ApkSigningBlockUtils {
         }
         ByteBuffer apkSigBlock = ByteBuffer.allocate(totalSize);
         apkSigBlock.order(ByteOrder.LITTLE_ENDIAN);
-        apk.seek(apkSigBlockOffset);
-        apk.readFully(apkSigBlock.array(), apkSigBlock.arrayOffset(), apkSigBlock.capacity());
+        apk.position(apkSigBlockOffset);
+        ZipUtils.readFully(apk, apkSigBlock);
+        apkSigBlock.position(0);
         long apkSigBlockSizeInHeader = apkSigBlock.getLong(0);
         if (apkSigBlockSizeInHeader != apkSigBlockSizeInFooter) {
             throw new SignatureNotFoundException(
@@ -940,9 +981,8 @@ public final class ApkSigningBlockUtils {
 
     /**
      * Verified processed proof of rotation.
-     *
-     * @hide for internal use only.
      */
+    @Hide
     public static class VerifiedProofOfRotation {
         public static final int DEFAULT_FLAGS = SigningDetails.CertCapabilities.INSTALLED_DATA
                 | SigningDetails.CertCapabilities.SHARED_USER_ID

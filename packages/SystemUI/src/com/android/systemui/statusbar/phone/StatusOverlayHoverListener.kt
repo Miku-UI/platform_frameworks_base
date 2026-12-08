@@ -25,8 +25,6 @@ import android.view.View
 import android.view.View.OnHoverListener
 import androidx.annotation.ColorInt
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.displaylib.PerDisplayRepository
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.dagger.qualifiers.Main
@@ -38,7 +36,10 @@ import com.android.systemui.statusbar.data.repository.StatusBarConfigurationCont
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher.DarkChange
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
+import com.android.systemui.utils.lifecycle.sysuiLifecycleScope
 import javax.inject.Inject
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -121,8 +122,8 @@ enum class HoverTheme {
  * starts hovering over them and removes overlay when status icons are no longer hovered
  */
 class StatusOverlayHoverListener(
-    view: View,
-    configurationController: ConfigurationController,
+    private val view: View,
+    private val configurationController: ConfigurationController,
     private val resources: Resources,
     private val themeFlow: Flow<HoverTheme>,
     private val customHeightPx: Int? = null,
@@ -136,23 +137,30 @@ class StatusOverlayHoverListener(
     val backgroundColor
         get() = if (lastTheme == HoverTheme.LIGHT) lightColor else darkColor
 
-    init {
-        view.repeatWhenAttached {
-            lifecycleScope.launch {
-                val configurationListener =
-                    object : ConfigurationListener {
-                        override fun onConfigChanged(newConfig: Configuration?) {
-                            updateResources()
+    /**
+     * Starts the listener, returning a [DisposableHandle] that *must* be disposed of when the
+     * listener should stop and release resources. Failing to dispose the handle will cause a memory
+     * leak.
+     */
+    fun start(): DisposableHandle {
+        return view
+            .repeatWhenAttached {
+                sysuiLifecycleScope.launch {
+                    val configurationListener =
+                        object : ConfigurationListener {
+                            override fun onConfigChanged(newConfig: Configuration?) {
+                                updateResources()
+                            }
                         }
+                    repeatOnLifecycle(Lifecycle.State.CREATED) {
+                        configurationController.addCallback(configurationListener)
                     }
-                repeatOnLifecycle(Lifecycle.State.CREATED) {
-                    configurationController.addCallback(configurationListener)
+                    configurationController.removeCallback(configurationListener)
                 }
-                configurationController.removeCallback(configurationListener)
+
+                sysuiLifecycleScope.launch { themeFlow.collect { lastTheme = it } }
             }
-            lifecycleScope.launch { themeFlow.collect { lastTheme = it } }
-        }
-        updateResources()
+            .also { updateResources() }
     }
 
     override fun onHover(v: View, event: MotionEvent): Boolean {

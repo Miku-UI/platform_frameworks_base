@@ -74,13 +74,6 @@ flag {
 }
 
 flag {
-    name: "toolkit_initial_touch_boost"
-    namespace: "toolkit"
-    description: "Feature flag to update initial touch boost logic"
-    bug: "393004744"
-}
-
-flag {
     name: "toolkit_frame_rate_debug"
     namespace: "toolkit"
     description: "Feature flag to ennable ARR debug message"
@@ -92,4 +85,14 @@ flag {
     namespace: "toolkit"
     description: "Feature flag to avoid setFrameRateCategory call on MRR devices"
     bug: "450582925"
+}
+
+flag {
+    name: "cleanup_initial_touch_boost_on_detach"
+    namespace: "toolkit"
+    description: "Feature flag to cleanup initial touch boost message when ViewRootImpl detaches"
+    bug: "507800109"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }

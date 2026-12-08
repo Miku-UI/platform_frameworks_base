@@ -16,17 +16,11 @@
 
 package com.android.server.am;
 
-import static com.android.server.am.UserController.USER_SWITCHING_DIALOG_ANIMATION_TIMEOUT_MSG;
-
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.annotation.UserIdInt;
-import android.app.Dialog;
 import android.content.Context;
 import android.content.pm.UserInfo;
-import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -37,94 +31,37 @@ import android.graphics.drawable.AnimatedVectorDrawable;
 import android.graphics.drawable.Drawable;
 import android.multiuser.Flags;
 import android.os.Handler;
-import android.os.SystemProperties;
-import android.os.Trace;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.util.Slog;
 import android.util.TypedValue;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 import android.view.animation.AlphaAnimation;
-import android.view.animation.TranslateYAnimation;
 import android.view.animation.Animation;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.android.internal.R;
-import com.android.internal.util.ObjectUtils;
-import com.android.internal.util.UserIcons;
 
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Dialog to show during the user switch. This dialog shows target user's name and their profile
  * picture with a circular spinner animation around it if the animations for this dialog are not
  * disabled. And covers the whole screen so that all the UI jank caused by the switch are hidden.
  */
-class UserSwitchingDialog extends Dialog {
+class UserSwitchingDialog extends BaseUserSwitchingDialog {
     private static final String TAG = "UserSwitchingDialog";
-    private static final long TRACE_TAG = Trace.TRACE_TAG_ACTIVITY_MANAGER;
 
     // User switching doesn't happen that frequently, so it doesn't hurt to have it always on
-    @SuppressWarnings("DebugTrue")
-    protected static final boolean DEBUG = true;
-
     private static final long DIALOG_SHOW_HIDE_ANIMATION_DURATION_MS = 100;
-    private volatile boolean mDisableAnimations;
-
-    // Time to wait for the onAnimationEnd() callbacks before moving on
-    private static final int ANIMATION_TIMEOUT_MS = 1000;
-    private final Handler mHandler;
-
-    protected final UserInfo mOldUser;
-    protected final UserInfo mNewUser;
-    @Nullable
-    private final String mSwitchingFromUserMessage;
-    @Nullable
-    private final String mSwitchingToUserMessage;
-    protected final Context mContext;
-    private final int mTraceCookie;
-    private final Boolean mIsLogout;
 
     UserSwitchingDialog(Context context, UserInfo oldUser, UserInfo newUser, Handler handler,
             @Nullable String switchingFromUserMessage, @Nullable String switchingToUserMessage) {
-        super(context, R.style.Theme_Material_NoActionBar_Fullscreen);
+        super(context, oldUser, newUser, handler, switchingFromUserMessage, switchingToUserMessage);
 
-        mContext = context;
-        mOldUser = oldUser;
-        mNewUser = newUser;
-        mHandler = handler;
-        mSwitchingFromUserMessage = switchingFromUserMessage;
-        mSwitchingToUserMessage = switchingToUserMessage;
-        mDisableAnimations = SystemProperties.getBoolean(
-                "debug.usercontroller.disable_user_switching_dialog_animations", false);
-        mTraceCookie = UserHandle.MAX_SECONDARY_USER_ID * oldUser.id + newUser.id;
-
-        mIsLogout =
-                Flags.userSwitchingDialogSignoutMessage()
-                        && UserManager.isHeadlessSystemUserMode()
-                        && mNewUser.id == UserHandle.USER_SYSTEM
-                        && mContext.getResources()
-                                .getBoolean(R.bool.config_userSwitchingMustGoThroughLoginScreen);
 
         inflateContent();
         configureWindow();
-    }
-
-    private void configureWindow() {
-        final Window window = getWindow();
-        final WindowManager.LayoutParams attrs = window.getAttributes();
-        attrs.privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_SYSTEM_ERROR |
-                WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS;
-        attrs.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        window.setAttributes(attrs);
-        window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ERROR);
-        window.setDecorFitsSystemWindows(false);
     }
 
     void inflateContent() {
@@ -156,9 +93,7 @@ class UserSwitchingDialog extends Dialog {
     }
 
     private Bitmap getUserIconRounded() {
-        final String iconPath = mIsLogout ? mOldUser.iconPath : mNewUser.iconPath;
-        final Bitmap bmp = ObjectUtils.getOrElse(BitmapFactory.decodeFile(iconPath),
-                defaultUserIcon(mNewUser.id));
+        final Bitmap bmp = getUserIconRaw();
         final int w = bmp.getWidth();
         final int h = bmp.getHeight();
         final Bitmap bmpRounded = Bitmap.createBitmap(w, h, bmp.getConfig());
@@ -168,47 +103,7 @@ class UserSwitchingDialog extends Dialog {
         return bmpRounded;
     }
 
-    private Bitmap defaultUserIcon(@UserIdInt int userId) {
-        final Resources res = getContext().getResources();
-        final Drawable icon = UserIcons.getDefaultUserIcon(res, userId, /* light= */ false);
-        return UserIcons.convertToBitmapAtUserIconSize(res, icon);
-    }
-
-    private String getTextMessage() {
-        final Resources res = getContext().getResources();
-
-        if (UserManager.isDeviceInDemoMode(mContext)) {
-            return res.getString(mOldUser.isDemo()
-                    ? R.string.demo_restarting_message
-                    : R.string.demo_starting_message);
-        }
-
-        if (mSwitchingFromUserMessage != null || mSwitchingToUserMessage != null) {
-            if (mSwitchingFromUserMessage != null && mSwitchingToUserMessage != null) {
-                return mSwitchingFromUserMessage + " " + mSwitchingToUserMessage;
-            }
-            return Objects.requireNonNullElse(mSwitchingFromUserMessage, mSwitchingToUserMessage);
-        }
-
-        if (mIsLogout) {
-            return res.getString(R.string.user_logging_out_message);
-        }
-
-        return res.getString(R.string.user_switching_message, mNewUser.name);
-    }
-
     @Override
-    public void show() {
-        asyncTraceBegin("dialog", 0);
-        super.show();
-    }
-
-    @Override
-    public void dismiss() {
-        super.dismiss();
-        asyncTraceEnd("dialog", 0);
-    }
-
     public void show(@NonNull Runnable onShown) {
         if (DEBUG) Slog.d(TAG, "show called");
         show();
@@ -217,6 +112,7 @@ class UserSwitchingDialog extends Dialog {
         });
     }
 
+    @Override
     public void dismiss(@Nullable Runnable onDismissed) {
         if (DEBUG) Slog.d(TAG, "dismiss called");
         if (onDismissed == null) {
@@ -315,30 +211,13 @@ class UserSwitchingDialog extends Dialog {
         view.startAnimation(animation);
     }
 
-    private Runnable animationWithTimeout(String name, Runnable onAnimationEnd) {
-        final AtomicBoolean isFirst = new AtomicBoolean(true);
-        final Runnable onAnimationEndOrTimeout = () -> {
-            if (isFirst.getAndSet(false)) {
-                mHandler.removeMessages(USER_SWITCHING_DIALOG_ANIMATION_TIMEOUT_MSG);
-                onAnimationEnd.run();
-            }
-        };
-        mHandler.postDelayed(() -> {
-            Slog.w(TAG, name + " animation not completed in " + ANIMATION_TIMEOUT_MS + " ms");
-            mDisableAnimations = true;
-            onAnimationEndOrTimeout.run();
-        }, USER_SWITCHING_DIALOG_ANIMATION_TIMEOUT_MSG, ANIMATION_TIMEOUT_MS);
-
-        return onAnimationEndOrTimeout;
+    @Override
+    protected boolean isLogout() {
+        return Flags.userSwitchingDialogSignoutMessage()
+                && UserManager.isHeadlessSystemUserMode()
+                && mNewUser.id == UserHandle.USER_SYSTEM
+                && mContext.getResources()
+                .getBoolean(R.bool.config_userSwitchingMustGoThroughLoginScreen);
     }
 
-    private void asyncTraceBegin(String subTag, int subCookie) {
-        if (DEBUG) Slog.d(TAG, "asyncTraceBegin-" + subTag);
-        Trace.asyncTraceBegin(TRACE_TAG, TAG + subTag, mTraceCookie + subCookie);
-    }
-
-    private void asyncTraceEnd(String subTag, int subCookie) {
-        Trace.asyncTraceEnd(TRACE_TAG, TAG + subTag, mTraceCookie + subCookie);
-        if (DEBUG) Slog.d(TAG, "asyncTraceEnd-" + subTag);
-    }
 }

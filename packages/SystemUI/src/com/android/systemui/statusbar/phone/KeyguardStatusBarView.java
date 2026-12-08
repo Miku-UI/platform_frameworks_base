@@ -43,7 +43,10 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
+import com.android.internal.policy.SystemBarUtils;
 import com.android.settingslib.Utils;
+import com.android.systemui.agenticon.shared.StatusBarAgentIcon;
+import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
@@ -74,6 +77,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
     private final ArrayList<Rect> mEmptyTintRect = new ArrayList<>();
 
     private TextView mCarrierLabel;
+    private ViewGroup mAgentIconPlaceholder;
     private ImageView mMultiUserAvatar;
     private StatusIconContainer mStatusIconContainer;
     private StatusBarUserSwitcherContainer mUserSwitcherContainer;
@@ -125,12 +129,63 @@ public class KeyguardStatusBarView extends RelativeLayout {
         mSystemIcons = findViewById(R.id.system_icons);
         mMultiUserAvatar = findViewById(R.id.multi_user_avatar);
         mCarrierLabel = findViewById(R.id.keyguard_carrier_text);
+        mAgentIconPlaceholder = findViewById(R.id.keyguard_agent_icon_placeholder);
         mCutoutSpace = findViewById(R.id.cutout_space_view);
         mStatusIconArea = findViewById(R.id.status_icon_area);
         mStatusIconContainer = findViewById(R.id.statusIcons);
         mUserSwitcherContainer = findViewById(R.id.user_switcher_container);
         mIsPrivacyDotEnabled = mContext.getResources().getBoolean(R.bool.config_enablePrivacyDot);
         loadDimens();
+        updateSubviewsPadding();
+    }
+
+    /**
+     * Updates top padding for inner keyguard subviews. When {@link StatusBarHeadline} is enabled,
+     * subview top padding is set to 0 so that inner views can be vertically centered on the display
+     * cutout without extra offset.
+     */
+    private void updateSubviewsPadding() {
+        // When Headline is enabled, zero out inner subview top padding so content vertically
+        // aligns cleanly with the cutout center.
+        int statusBarPaddingTop =
+                StatusBarHeadline.isEnabled()
+                        ? 0
+                        : getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top);
+        int iconPaddingTop =
+                StatusBarHeadline.isEnabled()
+                        ? 0
+                        : getResources()
+                                .getDimensionPixelSize(R.dimen.status_bar_icons_padding_top);
+
+        mStatusIconArea.setPaddingRelative(
+                mStatusIconArea.getPaddingStart(),
+                statusBarPaddingTop,
+                mStatusIconArea.getPaddingEnd(),
+                mStatusIconArea.getPaddingBottom());
+
+        if (mSystemIcons != null) {
+            mSystemIcons.setPaddingRelative(
+                    getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_start),
+                    iconPaddingTop,
+                    getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_end),
+                    getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_bottom));
+        }
+
+        if (mCarrierLabel != null) {
+            mCarrierLabel.setPaddingRelative(
+                    mCarrierLabel.getPaddingStart(),
+                    statusBarPaddingTop,
+                    mCarrierLabel.getPaddingEnd(),
+                    mCarrierLabel.getPaddingBottom());
+        }
+
+        if (mAgentIconPlaceholder != null) {
+            mAgentIconPlaceholder.setPaddingRelative(
+                    mAgentIconPlaceholder.getPaddingStart(),
+                    statusBarPaddingTop,
+                    mAgentIconPlaceholder.getPaddingEnd(),
+                    mAgentIconPlaceholder.getPaddingBottom());
+        }
     }
 
     /**
@@ -154,13 +209,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
         // System icons
         updateSystemIconsLayoutParams();
 
-        // mStatusIconArea
-        mStatusIconArea.setPaddingRelative(
-                mStatusIconArea.getPaddingStart(),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top),
-                mStatusIconArea.getPaddingEnd(),
-                mStatusIconArea.getPaddingBottom()
-        );
+        updateSubviewsPadding();
 
         // mStatusIconContainer
         mStatusIconContainer.setPaddingRelative(
@@ -170,18 +219,11 @@ public class KeyguardStatusBarView extends RelativeLayout {
                 mStatusIconContainer.getPaddingBottom()
         );
 
-        mSystemIcons.setPaddingRelative(
-                getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_start),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_top),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_end),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_bottom)
-        );
-
         // Respect font size setting.
         mCarrierLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimensionPixelSize(
                         com.android.internal.R.dimen.text_size_small_material));
-        updateCarrierLabelMargin();
+        updateFirstStartSideItemMargin();
 
         updateKeyguardStatusBarHeight();
     }
@@ -192,17 +234,26 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
     private void updateKeyguardStatusBarHeight() {
         ViewGroup.LayoutParams lp = (ViewGroup.LayoutParams) getLayoutParams();
-        lp.height = getStatusBarHeaderHeightKeyguard(mContext);
-        setLayoutParams(lp);
+        if (lp != null) {
+            lp.height = getStatusBarHeaderHeightKeyguard(mContext);
+            setLayoutParams(lp);
+        }
     }
 
-    private void updateCarrierLabelMargin() {
-        MarginLayoutParams lp = (MarginLayoutParams) mCarrierLabel.getLayoutParams();
+    private void updateFirstStartSideItemMargin() {
+        View firstStartSideItem;
+        if (StatusBarAgentIcon.isEnabled()) {
+            firstStartSideItem = mAgentIconPlaceholder;
+        } else {
+            firstStartSideItem = mCarrierLabel;
+        }
+
+        MarginLayoutParams lp = (MarginLayoutParams) firstStartSideItem.getLayoutParams();
         int marginStart = calculateMargin(
                 getResources().getDimensionPixelSize(R.dimen.keyguard_carrier_text_margin),
                 mPadding.left);
         lp.setMarginStart(marginStart);
-        mCarrierLabel.setLayoutParams(lp);
+        firstStartSideItem.setLayoutParams(lp);
     }
 
     void loadDimens() {
@@ -320,7 +371,19 @@ public class KeyguardStatusBarView extends RelativeLayout {
         final int minRight = (!isLayoutRtl() && mIsPrivacyDotEnabled)
                 ? Math.max(mMinDotWidth, mPadding.right) : mPadding.right;
 
-        int top = waterfallTop + mPadding.top;
+        int top;
+        if (StatusBarHeadline.isEnabled()) {
+            // Keyguard status bar might be taller than standard statusBarHeight, so we offset
+            // mPadding.top by (keyguardHeaderHeight - statusBarHeight) so inner contents remain
+            // centered at the exact same Y coordinate as PhoneStatusBarView.
+            int heightDiff =
+                    getStatusBarHeaderHeightKeyguard(mContext)
+                            - SystemBarUtils.getStatusBarHeight(mContext);
+            top = waterfallTop + Math.max(0, mPadding.top - heightDiff);
+        } else {
+            top = waterfallTop + mPadding.top;
+        }
+
         setPadding(minLeft, top, minRight, 0);
     }
 
@@ -336,7 +399,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
         RelativeLayout.LayoutParams lp = (LayoutParams) mCarrierLabel.getLayoutParams();
         lp.addRule(RelativeLayout.START_OF, R.id.status_icon_area);
-        updateCarrierLabelMargin();
+        updateFirstStartSideItemMargin();
 
         lp = (LayoutParams) mStatusIconArea.getLayoutParams();
         lp.removeRule(RelativeLayout.RIGHT_OF);
@@ -369,7 +432,7 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
         lp = (LayoutParams) mCarrierLabel.getLayoutParams();
         lp.addRule(RelativeLayout.START_OF, R.id.cutout_space_view);
-        updateCarrierLabelMargin();
+        updateFirstStartSideItemMargin();
 
         lp = (LayoutParams) mStatusIconArea.getLayoutParams();
         lp.addRule(RelativeLayout.RIGHT_OF, R.id.cutout_space_view);

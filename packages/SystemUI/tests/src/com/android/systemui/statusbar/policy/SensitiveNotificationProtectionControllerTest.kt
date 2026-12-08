@@ -28,12 +28,12 @@ import android.app.NotificationManager.VISIBILITY_NO_OVERRIDE
 import android.app.role.OnRoleHoldersChangedListener
 import android.app.role.RoleManager
 import android.companion.AssociationRequest
+import android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionInfo
 import android.media.projection.MediaProjectionManager
 import android.os.Process
 import android.os.UserHandle
-import android.permission.flags.Flags.FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.annotations.RequiresFlagsDisabled
@@ -43,19 +43,21 @@ import android.provider.Settings.Global.DISABLE_SCREEN_SHARE_PROTECTIONS_FOR_APP
 import android.telephony.TelephonyManager
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper.RunWithLooper
+import android.view.Display
+import android.view.IWindowManager
 import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession
 import com.android.dx.mockito.inline.extended.ExtendedMockito.verify
 import com.android.internal.util.FrameworkStatsLog
-import com.android.server.notification.Flags.FLAG_SCREENSHARE_NOTIFICATION_HIDING
+
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.log.logcatLogBuffer
+import com.android.systemui.settings.FakeDisplayTracker
 import com.android.systemui.statusbar.RankingBuilder
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
 import com.android.systemui.util.concurrency.FakeExecutor
 import com.android.systemui.util.concurrency.mockExecutorHandler
-import com.android.systemui.util.mockito.whenever
 import com.android.systemui.util.mockito.withArgCaptor
 import com.android.systemui.util.settings.FakeGlobalSettings
 import com.android.systemui.util.time.FakeSystemClock
@@ -77,12 +79,12 @@ import org.mockito.Mockito.times
 import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.MockitoAnnotations
 import org.mockito.MockitoSession
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
 @SmallTest
 @RunWith(AndroidTestingRunner::class)
 @RunWithLooper
-@EnableFlags(FLAG_SCREENSHARE_NOTIFICATION_HIDING)
 class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
     @get:Rule val checkFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule()
 
@@ -93,10 +95,12 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
     @Mock private lateinit var packageManager: PackageManager
     @Mock private lateinit var roleManager: RoleManager
     @Mock private lateinit var telephonyManager: TelephonyManager
+    @Mock private lateinit var windowManager: IWindowManager
     @Mock private lateinit var listener1: Runnable
     @Mock private lateinit var listener2: Runnable
     @Mock private lateinit var listener3: Runnable
 
+    private lateinit var displayTracker: FakeDisplayTracker
     private lateinit var staticMockSession: MockitoSession
     private lateinit var executor: FakeExecutor
     private lateinit var globalSettings: FakeGlobalSettings
@@ -149,6 +153,7 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
         whenever(telephonyManager.getEmergencyAssistancePackageName())
             .thenReturn(EMERGENCY_ASSISTANCE_PACKAGE_NAME)
 
+        displayTracker = FakeDisplayTracker(mContext)
         executor = FakeExecutor(FakeSystemClock())
         globalSettings = FakeGlobalSettings()
         controller =
@@ -160,6 +165,8 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
                 packageManager,
                 telephonyManager,
                 roleManager,
+                displayTracker,
+                windowManager,
                 mockExecutorHandler(executor),
                 executor,
                 logger,
@@ -309,23 +316,9 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
         assertFalse(controller.isSensitiveStateActive)
     }
 
-    @Test
-    @RequiresFlagsDisabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
-    fun isSensitiveStateActive_projectionActive_permissionExempt_flagDisabled_true() {
-        whenever(
-                packageManager.checkPermission(
-                    android.Manifest.permission.RECORD_SENSITIVE_CONTENT,
-                    mediaProjectionInfo.packageName,
-                )
-            )
-            .thenReturn(PackageManager.PERMISSION_GRANTED)
-        mediaProjectionCallback.onStart(mediaProjectionInfo)
 
-        assertTrue(controller.isSensitiveStateActive)
-    }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
     fun isSensitiveStateActive_projectionActive_permissionExempt_false() {
         whenever(
                 packageManager.checkPermission(
@@ -448,25 +441,9 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
         assertFalse(controller.shouldProtectNotification(notificationEntry))
     }
 
-    @Test
-    @RequiresFlagsDisabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
-    fun shouldProtectNotification_projectionActive_permissionExempt_flagDisabled_true() {
-        whenever(
-                packageManager.checkPermission(
-                    android.Manifest.permission.RECORD_SENSITIVE_CONTENT,
-                    mediaProjectionInfo.packageName,
-                )
-            )
-            .thenReturn(PackageManager.PERMISSION_GRANTED)
-        mediaProjectionCallback.onStart(mediaProjectionInfo)
 
-        val notificationEntry = setupNotificationEntry(TEST_PACKAGE_NAME)
-
-        assertTrue(controller.shouldProtectNotification(notificationEntry))
-    }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_SENSITIVE_NOTIFICATION_APP_PROTECTION)
     fun shouldProtectNotification_projectionActive_permissionExempt_false() {
         whenever(
                 packageManager.checkPermission(
@@ -766,6 +743,120 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
         )
     }
 
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_withSensitiveProtection_activatesSensitiveState() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+
+        assertFalse(controller.isSensitiveStateActive)
+
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+
+        assertTrue(controller.isSensitiveStateActive)
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_withoutSensitiveProtection_doesNotActivateSensitiveState() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = false)
+
+        assertFalse(controller.isSensitiveStateActive)
+
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+
+        assertFalse(controller.isSensitiveStateActive)
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_withSensitiveProtection_protectsPrivateNotifications() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+
+        val entry = setupNotificationEntry(TEST_PACKAGE_NAME)
+        assertTrue(controller.shouldProtectNotification(entry))
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_ownerFgsNotification_isExemptFromProtection() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+
+        val ownerFgsEntry = setupFgsNotificationEntry(VDM_OWNER_PACKAGE_NAME)
+        assertFalse(controller.shouldProtectNotification(ownerFgsEntry))
+
+        val otherFgsEntry = setupFgsNotificationEntry(TEST_PACKAGE_NAME)
+        assertTrue(controller.shouldProtectNotification(otherFgsEntry))
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_removed_deactivatesSensitiveState() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+        assertTrue(controller.isSensitiveStateActive)
+
+        displayTracker.allDisplays = arrayOf()
+        controller.mDisplayTrackerCallback.onDisplayRemoved(displayId)
+        executor.runAllReady()
+
+        assertFalse(controller.isSensitiveStateActive)
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_changed_updatesSensitiveState() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+        assertTrue(controller.isSensitiveStateActive)
+
+        whenever(windowManager.isSensitiveContentProtectionEnabled(displayId)).thenReturn(false)
+        controller.mDisplayTrackerCallback.onDisplayChanged(displayId)
+        executor.runAllReady()
+
+        assertFalse(controller.isSensitiveStateActive)
+    }
+
+    @Test
+    @DisableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    fun virtualDisplay_withFlagDisabled_doesNotActivateSensitiveState() {
+        val displayId = 2
+        setupMockDisplay(displayId, VDM_OWNER_PACKAGE_NAME, sensitive = true)
+
+        controller.mDisplayTrackerCallback.onDisplayAdded(displayId)
+        executor.runAllReady()
+
+        assertFalse(controller.isSensitiveStateActive)
+    }
+
+    private fun setupMockDisplay(
+        displayId: Int,
+        ownerPackage: String?,
+        sensitive: Boolean,
+    ): Display {
+        val mockDisplay = mock(Display::class.java)
+        whenever(mockDisplay.displayId).thenReturn(displayId)
+        whenever(mockDisplay.ownerPackageName).thenReturn(ownerPackage)
+        displayTracker.allDisplays = arrayOf(mockDisplay)
+        whenever(windowManager.isSensitiveContentProtectionEnabled(displayId)).thenReturn(sensitive)
+        return mockDisplay
+    }
+
     companion object {
         private const val TEST_PROJECTION_PACKAGE_UID = 23
         private const val BUGREPORT_PACKAGE_UID = 24
@@ -774,5 +865,6 @@ class SensitiveNotificationProtectionControllerTest : SysuiTestCase() {
         private const val TEST_PACKAGE_NAME = "com.android.systemui.statusbar.policy.testpackage"
         private const val EMERGENCY_ASSISTANCE_PACKAGE_NAME = "com.android.test.emergencyassistance"
         private const val BUGREPORT_PACKAGE_NAME = "com.android.test.bugreporthandler"
+        private const val VDM_OWNER_PACKAGE_NAME = "com.android.vdm.ownerpackage"
     }
 }

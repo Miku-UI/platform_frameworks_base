@@ -86,33 +86,6 @@ flag {
 }
 
 flag {
-  name: "delete_vpn_profile_when_app_uninstalled"
-  namespace: "android_core_networking"
-  is_exported: false
-  description: "Flag for deleting VPN profile when the provisioning app is uninstalled"
-  bug: "440083803"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "connectivity_service_modify_qdisc_clsact"
-  namespace: "android_core_networking"
-  is_exported: true
-  description: "Flag for moving the modify qdisc clsact logic in Netd to the Connectivity service"
-  bug: "430428527"
-}
-
-flag {
-  name: "autonomous_repairing_initiation"
-  is_exported: true
-  namespace: "bluetooth"
-  description: "Enable Autonomous repairing changes for Android Bluetooth from 26Q2"
-  bug: "459761960"
-}
-
-flag {
   name: "bluetooth_pairing_hardening"
   is_exported: true
   namespace: "bluetooth"
@@ -121,18 +94,33 @@ flag {
 }
 
 flag {
-    name: "use_netstats_per_query_flags"
-    namespace: "android_core_networking"
-    description: "Use NetworkStatsManager APIs with query flags"
-    bug: "453909242"
-    metadata {
-      purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
   name: "enable_multi_proxy_system_platform"
   namespace: "android_core_networking"
   description: "Platform-side flag to control interactions related to multi-proxy support."
   bug: "463367733"
 }
+
+flag {
+  name: "move_connect_hooks_to_bpf"
+  namespace: "android_core_networking"
+  description: "Flag for moving the socket connect hooks in Netd to eBPF"
+  bug: "513034606"
+}
+
+flag {
+  name: "enable_vpn_eap_identity"
+  namespace: "android_core_networking"
+  description: "Flag for supporting EAP identity configuration in Settings VPN"
+  bug: "527110581"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "get_oem_paid_network_preference_permission"
+  namespace: "android_core_networking"
+  description: "Flag for GET_OEM_PAID_NETWORK_PREFERENCE permission"
+  bug: "420509351"
+}
+

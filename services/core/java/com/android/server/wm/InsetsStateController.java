@@ -16,8 +16,6 @@
 
 package com.android.server.wm;
 
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_SOURCE_PROVIDERS;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_STATE;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.view.InsetsSource.FLAG_FORCE_CONSUMING;
 import static android.view.InsetsSource.ID_IME;
@@ -27,10 +25,13 @@ import static android.view.WindowInsets.Type.mandatorySystemGestures;
 import static android.view.WindowInsets.Type.systemGestures;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_IME;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_SOURCE_PROVIDERS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_STATE;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Trace;
+import android.tracing.changelogging.TrackedField;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.SparseArray;
@@ -58,10 +59,12 @@ class InsetsStateController {
     @NonNull
     private final InsetsState mLastState = new InsetsState();
     @NonNull
+    @TrackedField(proto = INSETS_STATE)
     private final InsetsState mState = new InsetsState();
     @NonNull
     private final DisplayContent mDisplayContent;
     @NonNull
+    @TrackedField(proto = INSETS_SOURCE_PROVIDERS)
     private final SparseArray<InsetsSourceProvider> mProviders = new SparseArray<>();
     @NonNull
     private final SparseLongArray mSurfaceTransactionIds = new SparseLongArray();
@@ -80,6 +83,8 @@ class InsetsStateController {
     private final Consumer<WindowState> mDispatchInsetsChanged = w -> {
         if (w.isReadyToDispatchInsetsState()) {
             w.notifyInsetsChanged();
+        } else {
+            w.mHasPendingInsetsStateChange = true;
         }
     };
 
@@ -214,7 +219,9 @@ class InsetsStateController {
                 false /* excludesCaptionBar */,
                 false /* excludesInvisibleIme */,
                 true /* excludesInvalidSource */)) {
-            mLastState.set(mState, true /* copySources */);
+            if (!com.android.window.flags.Flags.fixRedundantNotifyInsetsChanged()) {
+                mLastState.set(mState, true /* copySources */);
+            }
             notifyInsetsChanged();
         }
         Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
@@ -273,14 +280,16 @@ class InsetsStateController {
                         // change the insets with its newly requested visibility.
                         || (caller == provider.getFakeControlTarget());
             } else if (isImeProvider) {
-                ImeTracker.forLogging().onCancelled(statsToken,
-                        ImeTracker.PHASE_SERVER_SET_REMOTE_TARGET_IME_VISIBILITY);
+                ImeTracker.forLogging()
+                        .onCancelled(
+                                statsToken,
+                                ImeTracker.PHASE_SERVER_REQUESTED_VISIBLE_TYPES_NOT_CHANGED);
             }
         }
         if ((WindowInsets.Type.ime() & changedTypes) != 0 && !hasImeProvider) {
             // The ImeInsetsSourceProvider was not created yet (e.g. no IME window was set).
-            ImeTracker.forLogging().onFailed(statsToken,
-                    ImeTracker.PHASE_SERVER_SET_REMOTE_TARGET_IME_VISIBILITY);
+            ImeTracker.forLogging()
+                    .onFailed(statsToken, ImeTracker.PHASE_SERVER_NO_IME_INSETS_SOURCE_PROVIDER);
         }
         if (changed) {
             notifyInsetsChanged();
@@ -512,6 +521,9 @@ class InsetsStateController {
     }
 
     void notifyInsetsChanged() {
+        if (com.android.window.flags.Flags.fixRedundantNotifyInsetsChanged()) {
+            mLastState.set(mState, true /* copySources */);
+        }
         mDisplayContent.notifyInsetsChanged(mDispatchInsetsChanged);
     }
 

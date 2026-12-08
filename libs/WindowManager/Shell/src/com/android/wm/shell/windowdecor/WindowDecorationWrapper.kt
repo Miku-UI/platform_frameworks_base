@@ -21,6 +21,7 @@ import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.Region
+import android.os.Handler
 import android.os.UserHandle
 import android.view.Display
 import android.view.InsetsState
@@ -30,11 +31,14 @@ import android.view.View.OnClickListener
 import android.view.View.OnGenericMotionListener
 import android.view.View.OnLongClickListener
 import android.window.DesktopExperienceFlags
-import android.window.WindowContainerTransaction
+import com.android.internal.jank.Cuj
+import com.android.internal.jank.InteractionJankMonitor
+import com.android.window.flags.Flags
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
-import com.android.wm.shell.windowdecor.DragPositioningCallbackUtility.DragEventListener
-import com.android.wm.shell.windowdecor.DragResizeWindowGeometry.DisabledEdge
 import com.android.wm.shell.windowdecor.common.ExclusionRegionListener
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallbackUtility.DragEventListener
+import com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.DisabledEdge
+import com.android.wm.shell.windowdecor.dragresize.TaskPositioner
 
 /**
  * Temporary class that acts as an interface between three captions:
@@ -130,6 +134,23 @@ private constructor(
                 else -> error("Expected Non-null window decoration")
             }
 
+    /** Creates an [InteractionJankMonitor.Configuration.Builder] for Jank tracking. */
+    fun createJankConfigBuilder(
+        @Cuj.CujType cujType: Int,
+        timeoutMs: Long,
+        handler: Handler,
+    ): InteractionJankMonitor.Configuration.Builder? {
+        return when {
+            defaultWindowDecor != null ->
+                requireDefaultWindowDecor().createJankConfigBuilder(cujType, timeoutMs, handler)
+            desktopWindowDecor != null ->
+                requireDesktopWindowDecor().createJankConfigBuilder(cujType, timeoutMs, handler)
+            captionWindowDecoration != null ->
+                requireCaptionWindowDecor().createJankConfigBuilder(cujType, timeoutMs, handler)
+            else -> error("Expected Non-null window decoration")
+        }
+    }
+
     /** Returns if the task associated with the window decor is focused. */
     val isFocused: Boolean
         get() =
@@ -174,15 +195,28 @@ private constructor(
                 else -> error("Expected Non-null default or desktop window decoration")
             }
 
+    val taskLayerPropertyHandoverTarget: TaskLayerPropertyHandoverTarget?
+        get() =
+            when {
+                defaultWindowDecor != null -> {
+                    requireDefaultWindowDecor().taskLayerPropertyHandoverTarget
+                }
+                desktopWindowDecor != null -> null // Unsupported in this context
+                captionWindowDecoration != null -> null // Unsupported in this context
+                else -> error("Expected a non-null window decoration")
+            }
+
     /**
-     * Returns the valid drag area for this task associated with the window decor if the task can be
+     * Returns the valid drag area for this task for the specified display if the task can be
      * dragged. Otherwise, returns null.
      */
-    fun getValidDragArea() =
+    @JvmOverloads
+    fun getValidDragArea(displayId: Int = taskInfo.displayId): Rect? =
         when {
-            defaultWindowDecor != null -> requireDefaultWindowDecor().lastValidDragArea
-            desktopWindowDecor != null -> requireDesktopWindowDecor().lastValidDragArea
-            captionWindowDecoration != null -> requireCaptionWindowDecor().calculateValidDragArea()
+            defaultWindowDecor != null -> requireDefaultWindowDecor().getValidDragArea(displayId)
+            desktopWindowDecor != null -> requireDesktopWindowDecor().getValidDragArea(displayId)
+            captionWindowDecoration != null ->
+                requireCaptionWindowDecor().calculateValidDragArea(displayId)
             else -> error("Expected Non-null window decoration")
         }
 
@@ -264,6 +298,79 @@ private constructor(
             else -> error("Expected Non-null window decoration")
         }
 
+    /** Updates the window decor's [RunningTaskInfo] without triggering a relayout. */
+    fun updateTaskInfo(taskInfo: RunningTaskInfo) {
+        when {
+            defaultWindowDecor != null -> requireDefaultWindowDecor().taskInfo = taskInfo
+            desktopWindowDecor != null -> requireDesktopWindowDecor().mTaskInfo = taskInfo
+            captionWindowDecoration != null -> requireCaptionWindowDecor().mTaskInfo = taskInfo
+        }
+    }
+
+    /**
+     * Returns a [SurfaceControlPropertyValuesHolder] that contains any animation of the task
+     * surface properties. Callers are responsible to run it synchronously with the pending
+     * animation, a task resize animation in most cases.
+     */
+    fun createPropertyValuesHolderForAnimation(): SurfaceControlPropertyValuesHolder? =
+        when {
+            defaultWindowDecor != null -> {
+                requireDefaultWindowDecor().createPropertyValuesHolderForAnimation()
+            }
+            else -> null
+        }
+
+    /**
+     * Sets the latest target corner radius to the given transaction. If [taskBounds] is given,
+     * update the target corner radius according to [taskBounds] and [displayId] before sets the
+     * given transaction. If [cornerRadius] is given, update the target corner radius to it before
+     * sets the given transaction.
+     *
+     * <p>This method is only suitable to 1) set the correct value at the end of a transition from
+     * window states where window decorations don't manage task corner radius; and 2) perform jump
+     * cut for task resizing. In an ideal world we'd like to leverage window decoration to manage
+     * task corner radius, and eliminate the first use.
+     */
+    fun commitTaskCornerRadius(
+        t: SurfaceControl.Transaction,
+        onlyCommitWhenChanged: Boolean,
+        displayId: Int? = null,
+        taskBounds: Rect? = null,
+        cornerRadius: Float? = null,
+    ) =
+        when {
+            defaultWindowDecor != null -> {
+                requireDefaultWindowDecor()
+                    .commitTaskCornerRadius(
+                        t,
+                        onlyCommitWhenChanged,
+                        displayId,
+                        taskBounds,
+                        cornerRadius,
+                    )
+            }
+            desktopWindowDecor != null -> {
+                // no op
+            }
+            else -> error("Expected Non-null window decoration")
+        }
+
+    fun addOnTargetCornerRadiusChangedListener(listener: OnTaskCornerRadiusChangeListener) =
+        when {
+            defaultWindowDecor != null -> {
+                requireDefaultWindowDecor().addOnTaskCornerRadiusChangeListener(listener)
+            }
+            else -> error("Expected Non-null window decoration")
+        }
+
+    fun removeOnTargetCornerRadiusChangedListener(listener: OnTaskCornerRadiusChangeListener) =
+        when {
+            defaultWindowDecor != null -> {
+                requireDefaultWindowDecor().removeOnTaskCornerRadiusChangeListener(listener)
+            }
+            else -> error("Expected Non-null window decoration")
+        }
+
     /**
      * To be called when exclusion region is changed to allow the window decor to be updated
      * accordingly.
@@ -292,14 +399,6 @@ private constructor(
             desktopWindowDecor != null -> requireDesktopWindowDecor().close()
             captionWindowDecoration != null -> requireCaptionWindowDecor().close()
             else -> error("Expected Non-null window decoration")
-        }
-
-    /** Adds inset for caption if one exists. */
-    fun addCaptionInset(wct: WindowContainerTransaction) =
-        when {
-            defaultWindowDecor != null -> requireDefaultWindowDecor().addCaptionInset(wct)
-            desktopWindowDecor != null -> requireDesktopWindowDecor().addCaptionInset(wct)
-            else -> error("Expected Non-null default or desktop window decoration")
         }
 
     /** Dispose of the view used to forward inputs in status bar region. */
@@ -492,6 +591,15 @@ private constructor(
             else -> error("Expected Non-null default or desktop window decoration")
         }
 
+    /** Cancels any active drag resize session. */
+    fun cancelDrag() =
+        when {
+            defaultWindowDecor != null -> requireDefaultWindowDecor().cancelDrag()
+            desktopWindowDecor != null -> requireDesktopWindowDecor().cancelDrag()
+            captionWindowDecoration != null -> {}
+            else -> error("Expected Non-null default, desktop or caption window decoration")
+        }
+
     /** Updates the window decorations when keyguard visibility changes. */
     fun onKeyguardStateChanged(visible: Boolean, occluded: Boolean) =
         when {
@@ -519,6 +627,23 @@ private constructor(
 
             else -> error("Expected Non-null default or desktop window decoration")
         }
+
+    /** Updates the window decoration on status bar hover changed. */
+    fun onStatusBarHoverChanged(hovered: Boolean, x: Float, y: Float) {
+        defaultWindowDecor?.onStatusBarHoverChanged(hovered, x, y)
+    }
+
+    /** Updates the window decoration on swipe-from-top gesture. */
+    fun onSwipeFromTop() {
+        if (Flags.enableSwipeDownToShowFullscreenHeader()) {
+            defaultWindowDecor?.onSwipeFromTop()
+        }
+    }
+
+    /** Updates the window decoration on caption hover changes. */
+    fun onCaptionHoveredChanged() {
+        defaultWindowDecor?.onCaptionHoveredChanged()
+    }
 
     /**
      * Check a passed MotionEvent if it has occurred on any button related to this decor. Note this
@@ -719,6 +844,18 @@ private constructor(
             desktopWindowDecor != null -> requireDesktopWindowDecor().isCapturedLinkAvailable
             else -> false
         }
+
+    /** Returns true if the window decoration has an app header caption. */
+    val isAppHeader: Boolean
+        get() = defaultWindowDecor?.isAppHeader ?: false
+
+    /** Returns true if the window decoration has an app pinned caption. */
+    val isAppPinned: Boolean
+        get() = defaultWindowDecor?.isAppPinned ?: false
+
+    /** Returns true if the window decoration has a fullscreen header caption. */
+    val isFullscreenHeader: Boolean
+        get() = defaultWindowDecor?.isFullscreenHeader ?: false
 
     /** Factory for [WindowDecorationWrapper]. */
     class Factory {

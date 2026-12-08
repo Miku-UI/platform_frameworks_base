@@ -22,10 +22,12 @@ import static android.view.Display.STATE_ON;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
@@ -35,6 +37,9 @@ import android.content.Context;
 import android.hardware.SensorManager;
 import android.hardware.display.DisplayManagerInternal;
 import android.os.Handler;
+import android.os.IBinder;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
 import android.testing.TestableContext;
 
@@ -42,11 +47,12 @@ import androidx.test.filters.SmallTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.server.display.DisplayBrightnessState;
+import com.android.server.display.brightness.BrightnessRangeOverride;
 import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.brightness.clamper.BrightnessClamperController.ModifiersAggregatedState;
 import com.android.server.display.config.SensorData;
 import com.android.server.display.feature.DeviceConfigParameterProvider;
-import com.android.server.display.feature.DisplayManagerFlags;
+import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.plugin.PluginManager;
 import com.android.server.testutils.OffsettableClock;
 import com.android.server.testutils.TestHandler;
@@ -69,6 +75,8 @@ public class BrightnessClamperControllerTest {
     private final TestHandler mTestHandler = new TestHandler(null, mClock);
 
     @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+    @Rule
     public final TestableContext mMockContext = new TestableContext(
             InstrumentationRegistry.getInstrumentation().getContext());
     @Mock
@@ -84,8 +92,6 @@ public class BrightnessClamperControllerTest {
     private DeviceConfigParameterProvider mMockDeviceConfigParameterProvider;
     @Mock
     private LightSensorController mMockLightSensorController;
-    @Mock
-    private DisplayManagerFlags mFlags;
     @Mock
     private PluginManager mPluginManager;
     @Mock
@@ -294,16 +300,41 @@ public class BrightnessClamperControllerTest {
     }
 
     @Test
+    public void test_clampsSetsShouldNotUpdateBrightnessSettings() {
+        float initialBrightness = 0.8f;
+        boolean initialSlowChange = false;
+
+        doAnswer((invocation) -> {
+            ModifiersAggregatedState argument = invocation.getArgument(0);
+            // we need to do changes in AggregatedState to trigger onChange
+            argument.mMaxHdrBrightness = 0.5f;
+            return null;
+        }).when(mMockStatefulModifier).applyStateChange(any());
+
+        // aggregated state changed - updateScreenBrightnessSettings is not set
+        mTestInjector.mCapturedChangeListener.onChanged();
+        mTestHandler.flush();
+
+        DisplayBrightnessState state = mClamperController.clamp(mDisplayBrightnessState,
+                mMockRequest, initialBrightness, initialSlowChange, STATE_ON);
+        assertFalse(state.shouldUpdateScreenBrightnessSetting());
+        // aggregated state not changed - updateScreenBrightnessSettings is not set
+        state = mClamperController.clamp(mDisplayBrightnessState,
+                mMockRequest, initialBrightness, initialSlowChange, STATE_ON);
+        assertFalse(state.shouldUpdateScreenBrightnessSetting());
+    }
+
+    @Test
     public void test_doesNotScheduleRecalculateBeforeStart() {
         mTestInjector = new TestInjector(List.of()) {
             @Override
-            List<BrightnessStateModifier> getModifiers(DisplayManagerFlags flags, Context context,
+            List<BrightnessStateModifier> getModifiers(Context context,
                     PluginManager pluginManager, Handler handler,
                     BrightnessClamperController.ClamperChangeListener listener,
                     BrightnessClamperController.DisplayDeviceData displayDeviceData,
                     float currentBrightness) {
                 listener.onChanged();
-                return super.getModifiers(flags, context, pluginManager, handler, listener,
+                return super.getModifiers(context, pluginManager, handler, listener,
                         displayDeviceData, currentBrightness);
             }
         };
@@ -312,9 +343,98 @@ public class BrightnessClamperControllerTest {
         assertThat(mTestHandler.getPendingMessages()).isEmpty();
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void setBrightnessRangeOverride_updatesBrightnessRangeOverrideModifier() {
+        float minBrightness = 0.1f;
+        float maxBrightness = 0.8f;
+        int reason = 1;
+        long animationDuration = 50L;
+        BrightnessRangeOverrideModifier modifier = mock(BrightnessRangeOverrideModifier.class);
+        mTestInjector = new TestInjector(List.of(modifier));
+        mClamperController = createBrightnessClamperController();
+        BrightnessRangeOverride override = new BrightnessRangeOverride(minBrightness, maxBrightness,
+                reason, animationDuration, mock(IBinder.class));
+
+        mClamperController.setBrightnessRangeOverride(override);
+        verify(modifier).setBrightnessRange(eq(override));
+    }
+
+    @Test
+    public void testIsThermalCapReleased() {
+        TestStatefulModifier modifier = mock(TestStatefulModifier.class);
+        mTestInjector = new TestInjector(List.of(modifier));
+        mClamperController = createBrightnessClamperController();
+
+        doAnswer(invocation -> {
+            ModifiersAggregatedState state = invocation.getArgument(0);
+            state.mThermalCapReleased = true;
+            return null;
+        }).when(modifier).applyStateChange(any());
+
+        doAnswer(invocation -> {
+            assertThat(mClamperController.isThermalCapReleased()).isTrue();
+            return null;
+        }).when(mMockExternalListener).onChanged();
+
+        mTestInjector.mCapturedChangeListener.onChanged();
+        mTestHandler.flush();
+        assertThat(mClamperController.isThermalCapReleased()).isTrue();
+    }
+
+    @Test
+    public void testIsThermalCapReleased_returnsFalseWhenNotReleased() {
+        TestStatefulModifier modifier = mock(TestStatefulModifier.class);
+        mTestInjector = new TestInjector(List.of(modifier));
+        mClamperController = createBrightnessClamperController();
+
+        doAnswer(invocation -> {
+            ModifiersAggregatedState state = invocation.getArgument(0);
+            state.mThermalCapReleased = false;
+            return null;
+        }).when(modifier).applyStateChange(any());
+
+        mTestInjector.mCapturedChangeListener.onChanged();
+        mTestHandler.flush();
+        assertThat(mClamperController.isThermalCapReleased()).isFalse();
+    }
+
+    @Test
+    public void testThermalCapRelease_notifiesExternalListenerOnlyWhenReleased() {
+        TestStatefulModifier modifier = mock(TestStatefulModifier.class);
+        mTestInjector = new TestInjector(List.of(modifier));
+        mClamperController = createBrightnessClamperController();
+
+        // 1. Initial state -> false to true transition should trigger notification
+        doAnswer(invocation -> {
+            ModifiersAggregatedState state = invocation.getArgument(0);
+            state.mThermalCapReleased = true;
+            return null;
+        }).when(modifier).applyStateChange(any());
+
+        mTestInjector.mCapturedChangeListener.onChanged();
+        mTestHandler.flush();
+        verify(mMockExternalListener).onChanged();
+        assertThat(mClamperController.isThermalCapReleased()).isTrue();
+
+        // 2. Transition from true back to false should NOT trigger additional notification
+        clearInvocations(mMockExternalListener);
+        doAnswer(invocation -> {
+            ModifiersAggregatedState state = invocation.getArgument(0);
+            state.mThermalCapReleased = false;
+            return null;
+        }).when(modifier).applyStateChange(any());
+
+        mTestInjector.mCapturedChangeListener.onChanged();
+        mTestHandler.flush();
+        verify(mMockExternalListener, never()).onChanged();
+        assertThat(mClamperController.isThermalCapReleased()).isFalse();
+    }
+
+
     private BrightnessClamperController createBrightnessClamperController() {
         return new BrightnessClamperController(mTestInjector, mTestHandler, mMockExternalListener,
-                mMockDisplayDeviceData, mMockContext, mFlags, mSensorManager, mPluginManager, 0);
+                mMockDisplayDeviceData, mMockContext, mSensorManager, mPluginManager, 0);
     }
 
     interface TestDisplayListenerModifier extends BrightnessStateModifier,
@@ -346,7 +466,7 @@ public class BrightnessClamperControllerTest {
         }
 
         @Override
-        List<BrightnessStateModifier> getModifiers(DisplayManagerFlags flags, Context context,
+        List<BrightnessStateModifier> getModifiers(Context context,
                 PluginManager pluginManager, Handler handler,
                 BrightnessClamperController.ClamperChangeListener listener,
                 BrightnessClamperController.DisplayDeviceData displayDeviceData,

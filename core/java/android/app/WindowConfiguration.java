@@ -17,13 +17,15 @@
 package android.app;
 
 import static android.app.ActivityThread.isSystem;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.ACTIVITY_TYPE;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.APP_BOUNDS;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.BOUNDS;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.MAX_BOUNDS;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.WINDOWING_MODE;
 import static android.view.Surface.rotationToString;
 
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.ACTIVITY_TYPE;
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.APP_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.BOUNDS;
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.MAX_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.WINDOWING_MODE;
+
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -35,6 +37,7 @@ import android.graphics.Rect;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+import android.tracing.changelogging.TrackedField;
 import android.util.proto.ProtoInputStream;
 import android.util.proto.ProtoOutputStream;
 import android.util.proto.WireTypeMismatchException;
@@ -54,8 +57,6 @@ import java.util.Objects;
  *
  * <p>The test class is {@link com.android.server.wm.WindowConfigurationTests} which must be kept
  * up-to-date and ran anytime changes are made to this class.
- *
- * @hide
  */
 @TestApi
 @RavenwoodKeepWholeClass
@@ -68,6 +69,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * former?
      */
     @NonNull
+    @TrackedField(proto = BOUNDS)
     private final Rect mBounds = new Rect();
 
     /**
@@ -77,6 +79,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * features such as a max aspect ratio.
      */
     @Nullable
+    @TrackedField(proto = APP_BOUNDS)
     private Rect mAppBounds;
 
     /**
@@ -84,6 +87,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * {@link WindowManager#getMaximumWindowMetrics()}.
      */
     @NonNull
+    @TrackedField(proto = MAX_BOUNDS)
     private final Rect mMaxBounds = new Rect();
 
     /**
@@ -107,6 +111,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
 
     /** The current windowing mode of the configuration. */
     @WindowingMode
+    @TrackedField(proto = WINDOWING_MODE)
     private int mWindowingMode = WINDOWING_MODE_UNDEFINED;
 
     /** Windowing mode is currently not defined. */
@@ -121,7 +126,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /** Generic multi-window with no presentation attribution from the window manager. */
     public static final int WINDOWING_MODE_MULTI_WINDOW = 6;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "WINDOWING_MODE_" }, value = {
             WINDOWING_MODE_UNDEFINED,
             WINDOWING_MODE_FULLSCREEN,
@@ -135,6 +140,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
 
     /** The current activity type of the configuration. */
     @ActivityType
+    @TrackedField(proto = ACTIVITY_TYPE)
     private int mActivityType = ACTIVITY_TYPE_UNDEFINED;
 
     /** Activity type is currently not defined. */
@@ -150,7 +156,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /** Dream activity type. */
     public static final int ACTIVITY_TYPE_DREAM = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "ACTIVITY_TYPE_" }, value = {
             ACTIVITY_TYPE_UNDEFINED,
             ACTIVITY_TYPE_STANDARD,
@@ -174,7 +180,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /** Always on top is currently off for this configuration. */
     private static final int ALWAYS_ON_TOP_OFF = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "ALWAYS_ON_TOP_" }, value = {
             ALWAYS_ON_TOP_UNDEFINED,
             ALWAYS_ON_TOP_ON,
@@ -183,32 +189,55 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     private @interface AlwaysOnTop {
     }
 
-    /** Bit that indicates that the {@link #mBounds} changed.
-     * @hide */
+    /**
+     * Bit that indicates that the {@link #mBounds} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_BOUNDS = 1 << 0;
-    /** Bit that indicates that the {@link #mAppBounds} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mAppBounds} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_APP_BOUNDS = 1 << 1;
-    /** Bit that indicates that the {@link #mMaxBounds} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mMaxBounds} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_MAX_BOUNDS = 1 << 2;
-    /** Bit that indicates that the {@link #mWindowingMode} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mWindowingMode} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_WINDOWING_MODE = 1 << 3;
-    /** Bit that indicates that the {@link #mActivityType} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mActivityType} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_ACTIVITY_TYPE = 1 << 4;
-    /** Bit that indicates that the {@link #mAlwaysOnTop} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mAlwaysOnTop} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_ALWAYS_ON_TOP = 1 << 5;
-    /** Bit that indicates that the {@link #mRotation} changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the {@link #mRotation} changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_ROTATION = 1 << 6;
-    /** Bit that indicates that the apparent-display changed.
-     * @hide */
+
+    /**
+     * Bit that indicates that the apparent-display changed.
+     */
+    @Hide
     public static final int WINDOW_CONFIG_DISPLAY_ROTATION = 1 << 7;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "WINDOW_CONFIG_" }, value = {
             WINDOW_CONFIG_BOUNDS,
             WINDOW_CONFIG_APP_BOUNDS,
@@ -224,7 +253,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     @UnsupportedAppUsage
     public WindowConfiguration() {}
 
-    /** @hide */
+    @Hide
     public WindowConfiguration(@NonNull WindowConfiguration configuration) {
         setTo(configuration);
     }
@@ -245,7 +274,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         dest.writeInt(mDisplayRotation);
     }
 
-    /** @hide */
+    @Hide
     public void readFromParcel(@NonNull Parcel source) {
         mBounds.readFromParcel(source);
         mAppBounds = source.readTypedObject(Rect.CREATOR);
@@ -262,7 +291,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         return 0;
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static final Creator<WindowConfiguration> CREATOR = new Creator<>() {
         @Override
@@ -324,16 +353,16 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
 
     /**
      * @see #setMaxBounds(Rect)
-     * @hide
      */
+    @Hide
     public void setMaxBounds(int left, int top, int right, int bottom) {
         mMaxBounds.set(left, top, right, bottom);
     }
 
     /**
      * Sets the display rotation.
-     * @hide
      */
+    @Hide
     public void setDisplayRotation(@Surface.Rotation int rotation) {
         mDisplayRotation = rotation;
     }
@@ -341,16 +370,16 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Sets whether this window should be always on top.
      * @param alwaysOnTop {@code true} to set window always on top, otherwise {@code false}
-     * @hide
      */
+    @Hide
     public void setAlwaysOnTop(boolean alwaysOnTop) {
         mAlwaysOnTop = alwaysOnTop ? ALWAYS_ON_TOP_ON : ALWAYS_ON_TOP_OFF;
     }
 
     /**
      * Unsets always-on-top to undefined.
-     * @hide
      */
+    @Hide
     public void unsetAlwaysOnTop() {
         mAlwaysOnTop = ALWAYS_ON_TOP_UNDEFINED;
     }
@@ -362,8 +391,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * @see #setAppBounds(Rect)
      * @see #getAppBounds()
-     * @hide
      */
+    @Hide
     public void setAppBounds(int left, int top, int right, int bottom) {
         if (mAppBounds == null) {
             mAppBounds = new Rect();
@@ -425,9 +454,9 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         // Error check within system server that we are not changing activity type which can be
         // dangerous. It is okay for things to change in the application process as it doesn't
         // affect how other things is the system is managed.
-        if (isSystem()
-                && mActivityType != ACTIVITY_TYPE_UNDEFINED
-                && activityType != ACTIVITY_TYPE_UNDEFINED) {
+        if (mActivityType != ACTIVITY_TYPE_UNDEFINED
+                && activityType != ACTIVITY_TYPE_UNDEFINED
+                && isSystem()) {
             throw new IllegalStateException("Can't change activity type once set: " + this
                     + " activityType=" + activityTypeToString(activityType));
         }
@@ -450,13 +479,15 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         setRotation(other.mRotation);
     }
 
-    /** Set this object to completely undefined.
-     * @hide */
+    /**
+     * Set this object to completely undefined.
+     */
+    @Hide
     public void unset() {
         setToDefaults();
     }
 
-    /** @hide */
+    @Hide
     public void setToDefaults() {
         setAppBounds(null);
         setBounds(null);
@@ -468,7 +499,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         setRotation(ROTATION_UNDEFINED);
     }
 
-    /** @hide */
+    @Hide
     public void scale(float scale) {
         scaleBounds(scale, mBounds);
         scaleBounds(scale, mMaxBounds);
@@ -483,8 +514,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      *   int((right - left) * scale + 0.5) = int(4.8 + 0.5) = 5
      * But with rounding both left and right, the width will be inconsistent:
      *   int(right * scale + 0.5) - int(left * scale + 0.5) = int(14.9) - int(10.1) = 4
-     * @hide
      */
+    @Hide
     private static void scaleBounds(float scale, @NonNull Rect bounds) {
         final int w = bounds.width();
         final int h = bounds.height();
@@ -500,8 +531,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * are ignored and not copied in to the current Configuration.
      *
      * @return a bit mask of the changed fields, as per {@link #diff}
-     * @hide
      */
+    @Hide
     @WindowConfig
     public int updateFrom(@NonNull WindowConfiguration delta) {
         int changed = 0;
@@ -547,8 +578,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
 
     /**
      * Copies the fields specified by mask from delta into this Configuration object.
-     * @hide
      */
+    @Hide
     public void setTo(@NonNull WindowConfiguration delta, @WindowConfig int mask) {
         if ((mask & WINDOW_CONFIG_BOUNDS) != 0) {
             setBounds(delta.mBounds);
@@ -585,8 +616,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * values has changed, containing any combination of {@link WindowConfig} flags.
      *
      * @see Configuration#diff(Configuration)
-     * @hide
      */
+    @Hide
     @WindowConfig
     public long diff(@NonNull WindowConfiguration other, boolean compareUndefined) {
         long changes = 0;
@@ -686,7 +717,6 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         return n;
     }
 
-    /** @hide */
     @Override
     public boolean equals(@Nullable Object that) {
         if (that == null) return false;
@@ -697,7 +727,6 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         return this.compareTo((WindowConfiguration) that) == 0;
     }
 
-    /** @hide */
     @Override
     public int hashCode() {
         int result = 0;
@@ -712,7 +741,6 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         return result;
     }
 
-    /** @hide */
     @Override
     public String toString() {
         return "{ mBounds=" + mBounds
@@ -731,12 +759,12 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Write to a protocol buffer output stream.
      * Protocol buffer message definition at
-     * {@link android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto}
+     * {@link com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto}
      *
      * @param protoOutputStream Stream to write the WindowConfiguration object to.
      * @param fieldId           Field Id of the WindowConfiguration as defined in the parent message
-     * @hide
      */
+    @Hide
     public void dumpDebug(@NonNull ProtoOutputStream protoOutputStream, long fieldId) {
         final long token = protoOutputStream.start(fieldId);
         if (mAppBounds != null) {
@@ -752,12 +780,12 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Read from a protocol buffer input stream.
      * Protocol buffer message definition at
-     * {@link android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto}
+     * {@link com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto}
      *
      * @param proto   Stream to read the WindowConfiguration object from.
      * @param fieldId Field Id of the WindowConfiguration as defined in the parent message
-     * @hide
      */
+    @Hide
     public void readFromProto(@NonNull ProtoInputStream proto, long fieldId)
             throws IOException, WireTypeMismatchException {
         final long token = proto.start(fieldId);
@@ -791,19 +819,10 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     }
 
     /**
-     * Returns true if the activities associated with this window configuration display a shadow
-     * around their border.
-     * @hide
-     */
-    public boolean hasWindowShadow() {
-        return mWindowingMode != WINDOWING_MODE_MULTI_WINDOW && tasksAreFloating();
-    }
-
-    /**
      * Returns true if the tasks associated with this window configuration can be resized
      * independently of their parent container.
-     * @hide
      */
+    @Hide
     public boolean canResizeTask() {
         return mWindowingMode == WINDOWING_MODE_FREEFORM
                 || mWindowingMode == WINDOWING_MODE_MULTI_WINDOW;
@@ -813,8 +832,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
      * Returns true if the tasks associated with this window configuration are floating.
      * Floating tasks are laid out differently as they are allowed to extend past the display bounds
      * without overscan insets.
-     * @hide
      */
+    @Hide
     public boolean tasksAreFloating() {
         return isFloating(mWindowingMode);
     }
@@ -827,8 +846,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Returns {@code true} if the windowingMode represents a window in multi-window mode.
      * I.e. sharing the screen with another activity.
-     * @hide
      */
+    @Hide
     public static boolean inMultiWindowMode(@WindowingMode int windowingMode) {
         return windowingMode != WINDOWING_MODE_FULLSCREEN
                 && windowingMode != WINDOWING_MODE_UNDEFINED;
@@ -836,8 +855,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
 
     /**
      * Returns true if the windows associated with this window configuration can receive input keys.
-     * @hide
      */
+    @Hide
     public boolean canReceiveKeys() {
         return mWindowingMode != WINDOWING_MODE_PINNED;
     }
@@ -845,8 +864,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Returns true if the container associated with this window configuration is always-on-top of
      * its siblings.
-     * @hide
      */
+    @Hide
     public boolean isAlwaysOnTop() {
         if (mWindowingMode == WINDOWING_MODE_PINNED) return true;
         if (mActivityType == ACTIVITY_TYPE_DREAM) return true;
@@ -856,9 +875,18 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     }
 
     /**
-     * Returns true if windows in this container should be given move animations by default.
-     * @hide
+     * Returns true if the container associated with this window configuration requested to be
+     * always-on-top.
      */
+    @Hide
+    public boolean isAlwaysOnTopRequested() {
+        return mAlwaysOnTop == ALWAYS_ON_TOP_ON;
+    }
+
+    /**
+     * Returns true if windows in this container should be given move animations by default.
+     */
+    @Hide
     public boolean hasMovementAnimations() {
         return mWindowingMode != WINDOWING_MODE_PINNED;
     }
@@ -866,13 +894,13 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Returns true if this container can be put in {@link #WINDOWING_MODE_MULTI_WINDOW}
      * windowing mode based on its current state.
-     * @hide
      */
+    @Hide
     public boolean supportSplitScreenWindowingMode() {
         return supportSplitScreenWindowingMode(mActivityType);
     }
 
-    /** @hide */
+    @Hide
     public static boolean supportSplitScreenWindowingMode(@ActivityType int activityType) {
         return activityType != ACTIVITY_TYPE_ASSISTANT && activityType != ACTIVITY_TYPE_DREAM;
     }
@@ -880,8 +908,8 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     /**
      * Checks if the two {@link Configuration}s are equal to each other for the fields that are read
      * by {@link Display}.
-     * @hide
      */
+    @Hide
     public static boolean areConfigurationsEqualForDisplay(@NonNull Configuration newConfig,
             @NonNull Configuration oldConfig) {
         // Only report different if max bounds and display rotation is changed, so that it will not
@@ -894,7 +922,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
                 == oldConfig.windowConfiguration.getDisplayRotation();
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String windowingModeToString(@WindowingMode int windowingMode) {
         switch (windowingMode) {
@@ -907,7 +935,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String activityTypeToString(@ActivityType int applicationType) {
         switch (applicationType) {
@@ -921,7 +949,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String alwaysOnTopToString(@AlwaysOnTop int alwaysOnTop) {
         switch (alwaysOnTop) {
@@ -932,7 +960,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String diffToString(@WindowConfig long diff) {
         if (diff == 0) return "_";

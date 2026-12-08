@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"കണക്‌റ്റുചെയ്‌തിരിക്കുന്ന ലൈൻ ഐഡി"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"കണക്‌റ്റുചെയ്‌തിരിക്കുന്ന ലൈൻ ഐഡി നിയന്ത്രണം"</string>
     <string name="CfMmi" msgid="8390012691099787178">"കോൾ ഫോർവേഡിംഗ്"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"കോൾ കൈമാറ്റം\nഎപ്പോഴും കൈമാറുക"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"കോൾ കൈമാറ്റം\nതിരക്കിലായിരിക്കുമ്പോൾ"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"കോൾ കൈമാറ്റം\nമറുപടിയില്ലാത്തപ്പോൾ"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"കോൾ കൈമാറ്റം\nപരിധിക്ക് പുറത്തായിരിക്കുമ്പോൾ"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"കോൾ കൈമാറ്റം\nകണ്ടീഷണൽ കോൾ കൈമാറ്റം"</string>
     <string name="CwMmi" msgid="3164609577675404761">"കോൾ വെയ്‌റ്റിംഗ്"</string>
     <string name="BaMmi" msgid="7205614070543372167">"കോൾ നിരോധിക്കൽ"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"പാസ്‌വേഡ് മാറ്റം"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"നിയന്ത്രിക്കേണ്ട സ്ഥിര കോളർ ഐഡികൾ. അടുത്ത കോൾ: നിയന്ത്രിച്ചിട്ടില്ല"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"നിയന്ത്രിക്കേണ്ടതല്ലാത്ത സ്ഥിര കോളർ ഐഡികൾ. അടുത്ത കോൾ: നിയന്ത്രിച്ചിട്ടുണ്ട്"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"നിയന്ത്രിക്കേണ്ടതല്ലാത്ത സ്ഥിര കോളർ ഐഡികൾ. അടുത്ത കോൾ: നിയന്ത്രിച്ചിട്ടില്ല"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. APK അലൈൻമെന്റ് പരിശോധന നടത്താനായില്ല. പേജ് വലുപ്പത്തിന് അനുയോജ്യമായ മോഡ് ഉപയോഗിച്ച് ഈ ആപ്പ് റൺ ചെയ്യും. മികച്ച അനുയോജ്യതയ്ക്കായി, 16 KB പിന്തുണയോടെ ആപ്പ് വീണ്ടും കംപൈൽ ചെയ്യുക. കൂടുതൽ വിവരങ്ങൾക്ക്, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; കാണുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. ELF അലൈൻമെന്റ് പരിശോധന നടത്താനായില്ല. പേജ് വലുപ്പത്തിന് അനുയോജ്യമായ മോഡ് ഉപയോഗിച്ച് ഈ ആപ്പ് റൺ ചെയ്യും. മികച്ച അനുയോജ്യതയ്ക്കായി, 16 KB പിന്തുണയോടെ ആപ്പ് വീണ്ടും കംപൈൽ ചെയ്യുക. കൂടുതൽ വിവരങ്ങൾക്ക്, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; കാണുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. APK, ELF അലൈൻമെന്റ് പരിശോധനകൾ നടത്താനായില്ല. പേജ് വലുപ്പത്തിന് അനുയോജ്യമായ മോഡ് ഉപയോഗിച്ച് ഈ ആപ്പ് റൺ ചെയ്യും. മികച്ച അനുയോജ്യതയ്ക്കായി, 16 KB പിന്തുണയോടെ ആപ്പ് വീണ്ടും കംപൈൽ ചെയ്യുക. കൂടുതൽ വിവരങ്ങൾക്ക്, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; കാണുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"നിലവിൽ ടെസ്റ്റ് ചെയ്തുകൊണ്ടിരിക്കുന്ന, ഡീബഗ് ചെയ്യാവുന്ന ഒരു ആപ്പ് ആയതിനാലാണ് ഈ മുന്നറിയിപ്പ് കാണിക്കുന്നത്. ഡെവലപ്പർ നിങ്ങളല്ലെങ്കിൽ, ഇത് ഡെവലപ്പർക്ക് റിപ്പോർട്ട് ചെയ്ത് ഡീബഗ് ചെയ്യാനാവാത്ത ഒരു ആപ്പ് ആവശ്യപ്പെടുക. &lt;br&gt;&lt;br&gt; ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. APK അലൈൻമെന്റ് പരിശോധന നടത്താനായില്ല. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; എന്നതിലെ ഘട്ടങ്ങൾ പിന്തുടരുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"നിലവിൽ ടെസ്റ്റ് ചെയ്തുകൊണ്ടിരിക്കുന്ന, ഡീബഗ് ചെയ്യാവുന്ന ഒരു ആപ്പ് ആയതിനാലാണ് ഈ മുന്നറിയിപ്പ് കാണിക്കുന്നത്. ഡെവലപ്പർ നിങ്ങളല്ലെങ്കിൽ, ഇത് ഡെവലപ്പർക്ക് റിപ്പോർട്ട് ചെയ്ത് ഡീബഗ് ചെയ്യാനാവാത്ത ഒരു ആപ്പ് ആവശ്യപ്പെടുക. &lt;br&gt;&lt;br&gt; ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. ELF അലൈൻമെന്റ് പരിശോധന നടത്താനായില്ല. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; എന്നതിലെ ഘട്ടങ്ങൾ പിന്തുടരുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"നിലവിൽ ടെസ്റ്റ് ചെയ്തുകൊണ്ടിരിക്കുന്ന, ഡീബഗ് ചെയ്യാവുന്ന ഒരു ആപ്പ് ആയതിനാലാണ് ഈ മുന്നറിയിപ്പ് കാണിക്കുന്നത്. ഡെവലപ്പർ നിങ്ങളല്ലെങ്കിൽ, ഇത് ഡെവലപ്പർക്ക് റിപ്പോർട്ട് ചെയ്ത് ഡീബഗ് ചെയ്യാനാവാത്ത ഒരു ആപ്പ് ആവശ്യപ്പെടുക. &lt;br&gt;&lt;br&gt; ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. APK, ELF അലൈൻമെന്റ് പരിശോധനകൾ നടത്താനായില്ല. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; എന്നതിലെ ഘട്ടങ്ങൾ പിന്തുടരുക. &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"പേജ് വലുപ്പത്തിന് അനുയോജ്യമായ മോഡ് ഉപയോഗിച്ച് ഈ ആപ്പ് റൺ ചെയ്യും. മികച്ച അനുയോജ്യതയ്ക്കായി, 16 KB പിന്തുണയോടെ ആപ്പ് വീണ്ടും കംപൈൽ ചെയ്യുക. കൂടുതൽ വിവരങ്ങൾക്ക്, &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; കാണുക &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"നിലവിൽ ടെസ്റ്റ് ചെയ്തുകൊണ്ടിരിക്കുന്ന, ഡീബഗ് ചെയ്യാവുന്ന ഒരു ആപ്പ് ആയതിനാലാണ് ഈ മുന്നറിയിപ്പ് കാണിക്കുന്നത്. ഡെവലപ്പർ നിങ്ങളല്ലെങ്കിൽ, ഇത് ഡെവലപ്പർക്ക് റിപ്പോർട്ട് ചെയ്ത് ഡീബഗ് ചെയ്യാനാവാത്ത ഒരു ആപ്പ് ആവശ്യപ്പെടുക. &lt;br&gt;&lt;br&gt; ഈ ആപ്പ് 16 KB-ക്ക് അനുയോജ്യമല്ല. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; എന്നതിലെ ഘട്ടങ്ങൾ പിന്തുടരുക. &lt;br&gt;&lt;br&gt; ഇനിപ്പറയുന്ന ലൈബ്രറികൾ 16 KB അലൈൻ ചെയ്തിട്ടില്ല: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK, LOAD സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK, RELRO അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD സെഗ്‌മെന്റ്, RELRO സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK, LOAD സെഗ്‌മെന്റ്, RELRO സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK, LOAD സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO അലൈൻമെന്റ് പരിശോധന പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK, RELRO അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD സെഗ്‌മെന്റ്, RELRO സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK, LOAD സെഗ്‌മെന്റ്, RELRO സെഗ്‌മെന്റ് അലൈൻമെന്റ് പരിശോധനകൾ പരാജയപ്പെട്ടു.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"വീണ്ടും കാണിക്കരുത്"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android ആപ്പിന്റെ അനുയോജ്യത"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റ് അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റ് അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : കംപ്രസ് ചെയ്യാത്ത ലൈബ്രറി അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റും കംപ്രസ് ചെയ്യാത്ത ലൈബ്രറിയും അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s : RELRO സെഗ്മെന്റ് അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റും കംപ്രസ് ചെയ്യാത്ത ലൈബ്രറിയും അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റും കംപ്രസ് ചെയ്യാത്ത ലൈബ്രറിയും അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD സെഗ്‌മെന്റും RELRO സെഗ്‌മെന്റും അലൈൻ ചെയ്‌തിട്ടില്ല&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD സെഗ്മെന്റും കംപ്രസ് ചെയ്യാത്ത ലൈബ്രറിയും അലൈൻ ചെയ്തിട്ടില്ല&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : അജ്ഞാത പിശക്&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"സേവനം വ്യവസ്ഥ ചെയ്‌തിട്ടില്ല."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"വിളിച്ച നമ്പർ ക്രമീകരണം നിങ്ങൾക്ക് മാറ്റാനാവില്ല."</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"വോയ്‌സ്‌മെയിൽ സന്ദേശങ്ങൾ"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"വൈഫൈ കോളിംഗ്"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"സിം നില"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"സിം നിലയിലെ മാറ്റം സംബന്ധിച്ച അറിയിപ്പുകൾക്ക് ഈ ചാനൽ ഉപയോഗിക്കുന്നു."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"സുരക്ഷയും സ്വകാര്യതയും"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"ഉയർന്ന മുൻഗണനയുള്ള സിം നില"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"പിയർ അഭ്യർത്ഥിച്ച TTY മോഡ് \'ഫുൾ\'"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"പിയർ അഭ്യർത്ഥിച്ച TTY മോഡ് HCO"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"ടാബ്‌ലെറ്റ് സ്റ്റോറേജ്  കഴിഞ്ഞു. ഇടം ശൂന്യമാക്കാൻ ചില ഫയലുകൾ ഇല്ലാതാക്കുക."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"വാച്ചിലെ സ്റ്റോറേജ്  നിറഞ്ഞു. ഇടം ശൂന്യമാക്കാൻ കുറച്ച് ഫയലുകൾ ഇല്ലാതാക്കുക."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV ഉപകരണ സ്‌റ്റോറേജ് നിറഞ്ഞിരിക്കുന്നു. ഇടമുണ്ടാക്കാൻ കുറച്ച് ഫയലുകൾ ഇല്ലാതാക്കുക."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"ഉപകരണ സ്‌റ്റോറേജ് നിറഞ്ഞു. ഇടമുണ്ടാക്കാൻ കുറച്ച് ഫയലുകൾ ഇല്ലാതാക്കുക."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"ഫോൺ സ്റ്റോറേജ്  കഴിഞ്ഞു. ഇടം ശൂന്യമാക്കാൻ ചില ഫയലുകൾ ഇല്ലാതാക്കുക."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{സർട്ടിഫിക്കറ്റ് അതോറിറ്റി ഇൻസ്റ്റാൾ ചെയ്തു}other{സർട്ടിഫിക്കറ്റ് അതോറിറ്റികൾ ഇൻസ്റ്റാൾ ചെയ്തു}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"അജ്ഞാത മൂന്നാം കക്ഷി നിരീക്ഷിക്കാം"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"നിങ്ങളുടെ സ്ഥാപനം ഈ ഉപകരണം മാനേജ് ചെയ്യുകയും നെറ്റ്‌വർക്ക് ട്രാഫിക്ക് നിരീക്ഷിക്കുകയും ചെയ്തേക്കാം, വിശദാംശങ്ങൾ അറിയാൻ ടാപ്പുചെയ്യുക."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"ആപ്പുകൾക്ക് നിങ്ങളുടെ ലൊക്കേഷൻ ആക്‌സസ് ചെയ്യാനാകും"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"കൂടുതലറിയാൻ നിങ്ങളുടെ ഐടി അഡ്‌മിനെ ബന്ധപ്പെടുക"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"വൈഫൈ ഹോട്ട്‌സ്പോട്ട് സുരക്ഷ അപ്‌ഡേറ്റ് ചെയ്തു"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"നിങ്ങളുടെ ഐടി അഡ്‌മിൻ വൈഫൈ ഹോട്ട്‌സ്പോട്ട് സുരക്ഷാ ആവശ്യകതകൾ അപ്‌ഡേറ്റ് ചെയ്തു."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"ജിയോഫെൻസിംഗ് സേവനം"</string>
     <string name="country_detector" msgid="7023275114706088854">"രാജ്യം കണ്ടെത്താനുള്ള സംവിധാനം"</string>
     <string name="location_service" msgid="2439187616018455546">"ലൊക്കേഷൻ സേവനം"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"നിങ്ങളുടെ ടാബ്‌ലെറ്റ് ഷട്ട്‌ഡൗൺ ചെയ്യും."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"നിങ്ങളുടെ Android TV ഓഫാകും."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"നിങ്ങളുടെ വാച്ച് ഷട്ട്ഡൗൺ ചെയ്യും."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"നിങ്ങളുടെ ഉപകരണം ഷട്ട് ഡൗൺ ചെയ്യും."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"നിങ്ങളുടെ ഫോൺ ഷട്ട്‌ഡൗൺ ചെയ്യും."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"നിങ്ങൾക്ക് ഷട്ട് ഡൗൺ ചെയ്യണോ?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"സുരക്ഷിത മോഡിലേക്ക് റീബൂട്ടുചെയ്യുക"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"ബഗ് റിപ്പോർട്ട്"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"ഫീഡ്‌ബാക്ക്"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"സെഷൻ അവസാനിപ്പിക്കുക"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"അതിഥി മോഡ് വിടുക"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"സ്‌ക്രീൻഷോട്ട്"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"സ്‌റ്റാൻഡ്‌ബൈ"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"ബഗ് റിപ്പോർട്ട്"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"ഡിസ്‌പ്ലേയുടെ സ്‌ക്രീൻഷോട്ട് എടുക്കാൻ കഴിയും."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"പ്രിവ്യൂ, <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"ഡിസ്‌മിസ് ചെയ്യുക"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"ലോഗിൻ സ്ക്രീനിൽ ആക്റ്റിവിറ്റികൾ ലോഞ്ച് ചെയ്യുക"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"ലോഗിൻ സ്ക്രീനിൽ ആക്റ്റിവിറ്റികൾ ലോഞ്ച് ചെയ്യാന്‍ ഈ ആപ്പിനെ അനുവദിക്കുന്നു (പ്രത്യേകമായൊരു ലോഗിൻ മെനു ഹോസ്റ്റ് ചെയ്യുന്ന ഒരു ന്യൂട്രല്‍ സ്പെയ്സ് ആണിത്; ഇത് ലോക്ക് സ്ക്രീനിൽ നിന്നോ യൂസർ സ്വിച്ചറിൽ നിന്നോ വ്യത്യസ്തമാണ്)."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"സ്റ്റാറ്റസ് ബാർ പ്രവർത്തനരഹിതമാക്കുക അല്ലെങ്കിൽ പരിഷ്‌ക്കരിക്കുക"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"നില ബാർ പ്രവർത്തരഹിതമാക്കുന്നതിന് അല്ലെങ്കിൽ സിസ്‌റ്റം ഐക്കണുകൾ ചേർക്കുന്നതിനും നീക്കംചെയ്യുന്നതിനും അപ്ലിക്കേഷനെ അനുവദിക്കുന്നു."</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"സ്റ്റാറ്റസ് ബാർ ആയിരിക്കുക"</string>
@@ -637,11 +666,11 @@
     <string name="permdesc_bluetooth" product="tablet" msgid="3053222571491402635">"ടാബ്‌ലെറ്റിലെ ബ്ലൂടൂത്ത് കോൺഫിഗറേഷൻ കാണാനും ജോടിയാക്കിയ ഉപകരണങ്ങളുമായി കണക്ഷനുകൾ നടത്തി അംഗീകരിക്കാനും അപ്ലിക്കേഷനെ അനുവദിക്കുന്നു."</string>
     <string name="permdesc_bluetooth" product="tv" msgid="8851534496561034998">"നിങ്ങളുടെ Android TV-യിലെ Bluetooth കോൺഫിഗറേഷൻ കാണാനും ജോടിയാക്കിയ ഉപകരണങ്ങളുമായി കണക്ഷനുകൾ സൃഷ്‌ടിക്കാനും അംഗീകരിക്കാനും ആപ്പിനെ അനുവദിക്കുന്നു."</string>
     <string name="permdesc_bluetooth" product="default" msgid="2779606714091276746">"ഫോണിലെ ബ്ലൂടൂത്ത് കോൺഫിഗറേഷൻ കാണാനും ജോടിയാക്കിയ ഉപകരണങ്ങളുമായി കണക്ഷനുകൾ നടത്തി അംഗീകരിക്കാനും അപ്ലിക്കേഷനെ അനുവദിക്കുന്നു."</string>
-    <string name="permlab_bluetooth_scan" msgid="5402587142833124594">"സമീപ Bluetooth ഉപകരണങ്ങൾ കണ്ടെത്തി കണക്റ്റ് ചെയ്യൂ"</string>
+    <string name="permlab_bluetooth_scan" msgid="5402587142833124594">"സമീപ ബ്ലൂടൂത്ത് ഉപകരണങ്ങൾ കണ്ടെത്തി കണക്റ്റ് ചെയ്യൂ"</string>
     <string name="permdesc_bluetooth_scan" product="default" msgid="6540723536925289276">"സമീപമുള്ള Bluetooth ഉപകരണങ്ങൾ കണ്ടെത്താനും ജോടിയാക്കാനും ആപ്പിനെ അനുവദിക്കുന്നു"</string>
-    <string name="permlab_bluetooth_connect" msgid="6657463246355003528">"ജോടിയായ Bluetooth ഉപകരണങ്ങളിലേക്ക് കണക്റ്റ് ചെയ്യൂ"</string>
+    <string name="permlab_bluetooth_connect" msgid="6657463246355003528">"ജോടിയായ ബ്ലൂടൂത്ത് ഉപകരണങ്ങളിലേക്ക് കണക്റ്റ് ചെയ്യൂ"</string>
     <string name="permdesc_bluetooth_connect" product="default" msgid="4546016548795544617">"ജോടിയാക്കിയ Bluetooth ഉപകരണങ്ങളിലേക്ക് കണക്റ്റ് ചെയ്യാൻ ആപ്പിനെ അനുവദിക്കുന്നു"</string>
-    <string name="permlab_bluetooth_advertise" msgid="2781147747928853177">"സമീപമുള്ള Bluetooth ഉപകരണങ്ങളിലേക്ക് പരസ്യം ചെയ്യൂ"</string>
+    <string name="permlab_bluetooth_advertise" msgid="2781147747928853177">"സമീപമുള്ള ബ്ലൂടൂത്ത് ഉപകരണങ്ങളിലേക്ക് പരസ്യം ചെയ്യൂ"</string>
     <string name="permdesc_bluetooth_advertise" product="default" msgid="6085174451034210183">"സമീപമുള്ള Bluetooth ഉപകരണങ്ങളിലേക്ക് പരസ്യം ചെയ്യാൻ ആപ്പിനെ അനുവദിക്കുന്നു"</string>
     <string name="permlab_uwb_ranging" msgid="8141915781475770665">"സമീപമുള്ള അൾട്രാ-വെെഡ്ബാൻഡ് ഉപകരണങ്ങൾ തമ്മിലുള്ള ആപേക്ഷിക സ്ഥാനം നിർണ്ണയിക്കൂ"</string>
     <string name="permdesc_uwb_ranging" msgid="2519723069604307055">"സമീപമുള്ള അൾട്രാ-വെെഡ്ബാൻഡ് ഉപകരണങ്ങൾ തമ്മിലുള്ള ആപേക്ഷിക സ്ഥാനം നിർണ്ണയിക്കാൻ ആപ്പിനെ അനുവദിക്കുക"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"സമീപമുള്ള ഉപകരണങ്ങൾ തമ്മിലുള്ള ആപേക്ഷിക സ്ഥാനം നിർണ്ണയിക്കാൻ ആപ്പിനെ അനുവദിക്കുക"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"തിരഞ്ഞെടുത്ത NFC പേയ്‌മെന്റ് സേവനത്തെ സംബന്ധിച്ച വിവരങ്ങൾ"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"റൂട്ട് ലക്ഷ്യസ്ഥാനം, രജിസ്‌റ്റർ ചെയ്തിരിക്കുന്ന സഹായങ്ങൾ എന്നിവ പോലുള്ള, തിരഞ്ഞെടുത്ത NFC പേയ്‌മെന്റ് സേവനത്തെ സംബന്ധിച്ച വിവരങ്ങൾ ലഭിക്കാൻ ആപ്പിനെ അനുവദിക്കുന്നു."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC പേയ്മെന്റ് കാർഡ് അനുകരണം"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"കാർഡ് അനുകരണ സേവനങ്ങൾ രജിസ്റ്റർ ചെയ്യാൻ ആപ്പുകളെ അനുവദിക്കുന്നു. രജിസ്റ്റർ ചെയ്ത ഏതെങ്കിലും AID, പരിരക്ഷയുള്ള പേയ്മെന്റ് AID ആണെങ്കിൽ, ആപ്പിൽ ഈ അനുമതി ഇല്ലെങ്കിൽ മുഴുവൻ രജിസ്ട്രേഷനും നിരസിക്കും."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC പേയ്മെന്റ് കാർഡ് റീഡിംഗ്"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"എക്സ്റ്റേണൽ NFC കാർഡുകൾ റീഡ് ചെയ്യാൻ ആപ്പുകളെ അനുവദിക്കുന്നു. SecurityException സൃഷ്ടിച്ച്, പരിരക്ഷിച്ച പേയ്മെന്റ് AID-കളുമായി പൊരുത്തപ്പെടുന്ന SELECT കമാൻഡുകൾ ബ്ലോക്ക് ചെയ്യും."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"സമീപ ഫീൽഡുമായുള്ള ആശയവിനിമയം നിയന്ത്രിക്കുക"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"നിയർ ഫീൽഡ് കമ്മ്യൂണിക്കേഷൻ (NFC) ടാഗുകളുമായും കാർഡുകളുമായും റീഡറുകളുമായുള്ള ആശയവിനിമയത്തിന് അപ്ലിക്കേഷനുകളെ അനുവദിക്കുന്നു."</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"സുരക്ഷിത ഘടക ഇടപാട് ഇവന്റ്"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"സ്ക്രീൻ ഓണാക്കാൻ ആപ്പിനെ അനുവദിക്കുന്നു."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"ബയോമെട്രിക് ഹാർ‌ഡ്‌വെയർ ഉപയോഗിക്കുക"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"പരിശോധിച്ചുറപ്പിക്കുന്നതിനായി, ബയോമെട്രിക് ഹാർഡ്‌വെയർ ഉപയോഗിക്കാൻ ആപ്പിനെ അനുവദിക്കുക"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"ന്യൂറൽ പ്രോസസിംഗ് യൂണിറ്റ് ഹാർഡ്‌വെയർ ഉപയോഗിക്കുക"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"ന്യൂറൽ പ്രോസസിംഗ് യൂണിറ്റ് ഹാർഡ്‌വെയർ ഉപയോഗിക്കാൻ ആപ്പിനെ അനുവദിക്കുന്നു"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"ഫിംഗർപ്രിന്റ് ഹാർഡ്‌വെയർ നിയന്ത്രിക്കുക"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"ഉപയോഗിക്കാനായി ഫിംഗർപ്രിന്റ് ടെംപ്ലേറ്റുകൾ ചേർക്കാനും ഇല്ലാതാക്കാനുമുള്ള രീതികൾ അഭ്യർത്ഥിക്കാൻ അപ്ലിക്കേഷനെ അനുവദിക്കുന്നു."</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"ഫിംഗർപ്രിന്റ് ഹാർഡ്‌വെയർ ഉപയോഗിക്കുക"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"പശ്ചാത്തലത്തിൽ XR ഡാറ്റ ആക്‌സസ് ചെയ്യാൻ ആപ്പിനെ അനുവദിക്കുന്നു."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"കീകൾ ക്യാപ്‌ചർ ചെയ്യുക"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"സിസ്റ്റം കുറുക്കുവഴികളും പ്രവർത്തനങ്ങളും സിസ്റ്റം പ്രോസസ് ചെയ്യുന്നതിന് മുമ്പ് കീകൾ ക്യാപ്‌ചർ ചെയ്യാൻ ആപ്പിനെ അനുവദിക്കുന്നു."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"ഹോം സമയ മേഖല കാണാനുള്ള അനുമതി"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"ഹോം സമയ മേഖല വായിക്കാൻ ആപ്പിനെ അനുവദിക്കുന്നു."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"ബയോമെട്രിക്‌സ് ഉപയോഗിക്കുക"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"ബയോമെട്രിക്‌സ് അല്ലെങ്കിൽ സ്‌ക്രീൻ ലോക്ക് ഉപയോഗിക്കുക"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"ഇത് നിങ്ങളാണെന്ന് പരിശോധിച്ചുറപ്പിക്കുക"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"ഫോൺ അടുത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"ഉപകരണം അടുത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"ഫോൺ മുകളിലേക്ക് ഉയർത്തുക"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"ഉപകരണം മുകളിലേക്ക് നീക്കുക"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"മുഖം താഴേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"ഫോൺ കൂടുതൽ താഴേക്ക് നീക്കുക"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"ഉപകരണം താഴേക്ക് നീക്കുക"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"മുഖം മുകളിലേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"ഫോൺ ഇടതുവശത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"ഉപകരണം നിങ്ങളുടെ ഇടതുവശത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"ഫോൺ വലതുവശത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"ഉപകരണം വലതുവശത്തേക്ക് നീക്കുക"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"കൂടുതൽ കൃത്യമായി ക്യാമറയ്‌ക്ക് നേരെ നോക്കുക"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"മുഖം കാണുന്നില്ല. ഫോൺ കണ്ണിന് നേരെ പിടിക്കുക."</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"ഫെയ്‌സ് കാണാനാകുന്നില്ല. നിങ്ങളുടെ ഉപകരണം കണ്ണിന് നേരെ പിടിക്കുക."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"മുഖം കണ്ടെത്താനായില്ല. ക്യാമറാ സ്വകാര്യതാ സ്വിച്ച് പരിശോധിക്കുക."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"വളരെയധികം ചലനം. ഫോൺ അനക്കാതെ നേരെ പിടിക്കുക."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"വളരെയധികം ചലനം. ഉപകരണം അനക്കാതെ പിടിക്കുക."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"നിങ്ങളുടെ മുഖം വീണ്ടും എൻറോൾ ചെയ്യുക."</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"ശരി!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"വീണ്ടും ശ്രമിക്കുക"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"വീണ്ടും ശ്രമിക്കുക"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"അൺലോക്ക് ചെയ്യാൻ ക്ലിക്ക് ചെയ്യുക"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"അൺലോക്ക് ചെയ്യാൻ ക്ലിക്കോ സ്വൈപ്പോ ചെയ്യുക"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"അൺലോക്ക് ചെയ്യാൻ \'Enter\' അമർത്തുക"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"അൺലോക്ക് ചെയ്യാൻ ഏതെങ്കിലും കീ അമർത്തുക"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"എല്ലാ ഫീച്ചറുകളും വിവരങ്ങളും ലഭിക്കാൻ അൺലോക്കുചെയ്യുക"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"പഴയപടിയാക്കുക"</string>
     <string name="redo" msgid="7231448494008532233">"വീണ്ടും ചെയ്യുക"</string>
     <string name="autofill" msgid="511224882647795296">"സ്വയമേവ പൂരിപ്പിക്കൽ"</string>
+    <string name="lookUp" msgid="2415826305167260229">"തിരയുക"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"ടെക്‌സ്റ്റ് തിരഞ്ഞെടുക്കൽ"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"നിഘണ്ടുവിൽ ചേർക്കുക"</string>
     <string name="deleteText" msgid="4200807474529938112">"ഇല്ലാതാക്കുക"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"മടങ്ങുക"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"ഇൻപുട്ട് രീതി മാറുക"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"ഇൻപുട്ട് രീതി പിക്കർ തുറക്കുക"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"ക്രമീകരണം"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"സംഭരണയിടം കഴിഞ്ഞു"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"ചില സിസ്റ്റം പ്രവർത്തനങ്ങൾ പ്രവർത്തിക്കണമെന്നില്ല."</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"സ്റ്റോറേജ് ഏതാണ്ട് നിറഞ്ഞു"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"സ്റ്റോറേജ് മാനേജ് ചെയ്യാനും ഉപയോഗിക്കാത്ത ആപ്പുകളോ ഫയലുകളോ നീക്കം ചെയ്യാനും ഇവിടെ ടാപ്പ് ചെയ്യുക"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"സിസ്‌റ്റത്തിനായി മതിയായ സംഭരണമില്ല. 250MB സൗജന്യ സംഭരണമുണ്ടെന്ന് ഉറപ്പുവരുത്തി പുനരാരംഭിക്കുക."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> പ്രവർത്തിക്കുന്നു"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"കൂടുതൽ വിവരങ്ങൾക്ക് ലഭിക്കുന്നതിനോ ആപ്പ് നിർത്തുന്നതിനോ ടാപ്പുചെയ്യുക."</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"ഈ പ്രവർത്തനത്തിന് സ്ഥിരമായി ഉപയോഗിക്കുക."</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"മറ്റൊരു അപ്ലിക്കേഷൻ ഉപയോഗിക്കുക"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"സിസ്‌റ്റം ക്രമീകരണങ്ങൾ &gt; അപ്ലിക്കേഷനുകൾ &gt; ഡൗൺലോഡുചെയ്‌തവ എന്നതിലെ സ്ഥിരമായതിനെ മറയ്ക്കുക."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"സിസ്‌റ്റം ക്രമീകരണത്തിലെയും തുടർന്ന് ആപ്പുകളിലെയും തുടർന്ന് ഡൗൺലോഡുകളിലെയും ഡിഫോൾട്ട് മായ്ക്കുക."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"ഒരു പ്രവർത്തനം തിരഞ്ഞെടുക്കുക"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"USB ഉപകരണത്തിന് ഒരു അപ്ലിക്കേഷൻ തിരഞ്ഞെടുക്കുക"</string>
     <string name="noApplications" msgid="1186909265235544019">"അപ്ലിക്കേഷനുകൾക്കൊന്നും ഈ പ്രവർത്തനം നിർവഹിക്കാനാവില്ല."</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"ഒരിക്കലുമനുവദിക്കരുത്"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"സിം നീക്കം ചെയ്തു"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"സാധുതയുള്ള ഒരു സിം ഉപയോഗിച്ച് പുനരാരംഭിക്കുന്നത് വരെ നിങ്ങൾക്ക് മൊബൈൽ നെറ്റ്‌വർക്ക് ലഭ്യമാകില്ല."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> സിം കാർഡ് ലോക്ക് ചെയ്തു"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"സിം കാർഡ് ലോക്ക് ചെയ്തു"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"നിങ്ങളുടെ സിം ലോക്ക് ചെയ്തിരിക്കുന്നു മറ്റൊരു ഉപകരണത്തിൽ ഇത് ഉപയോഗിക്കാൻ നിങ്ങൾക്ക് സിം പിൻ ആവശ്യമാണ്."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"പിൻ കാണുക"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"പൂർത്തിയായി"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"സിം ചേർത്തു"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"മൊബൈൽ നെറ്റ്‌വർക്ക് ആക്‌സസ്സുചെയ്യാൻ നിങ്ങളുടെ ഉപകരണം പുനരാരംഭിക്കുക."</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"ഇത് സജ്ജമാക്കുന്നതിന് ടാപ്പുചെയ്യുക"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"നിങ്ങളുടെ സമയമേഖല മാറി"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) എന്നതിൽ ആണ്"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) എന്നതിലാണ്, ഇത് നിങ്ങളുടെ ഹോം സമയമേഖലയേക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> മുന്നിലാണ്."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) എന്നതിലാണ്, ഇത് നിങ്ങളുടെ ഹോം സമയമേഖലയെക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> പിന്നിലാണ്."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>) എന്നതിലാണ്, ഇത് നിങ്ങളുടെ ഹോം സമയമേഖലയുടെ അതേ സമയം തന്നെയാണ്."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"സമയ മാറ്റം"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> മുന്നിലേക്ക് നീക്കി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിൽ ആണ്."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> മുന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയേക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> മുന്നിലാണ്."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> മുന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയെക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> പിന്നിലാണ്."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> മുന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയുടെ അതേ സമയം തന്നെയാണ്."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> പിന്നിലേക്ക് നീക്കി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിൽ ആണ്."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> പിന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയേക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> മുന്നിലാണ്."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> പിന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയെക്കാൾ <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> പിന്നിലാണ്."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"സമയം <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> പിന്നിലേക്ക് മാറ്റി. നിങ്ങൾ ഇപ്പോൾ <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>) എന്നതിലാണ്, ഇത് ഹോം സമയമേഖലയുടെ അതേ സമയം തന്നെയാണ്."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"സമയം സജ്ജീകരിക്കുക"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"ദിവസം സജ്ജീകരിക്കുക"</string>
     <string name="date_time_set" msgid="4603445265164486816">"സജ്ജമാക്കുക"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"ഈ ഉപകരണത്തിലെ പ്രശ്നം പരിഹരിക്കുന്നതിന് നിങ്ങളുടെ അഡ്‌മിൻ ഒരു ബഗ് റിപ്പോർട്ട് അഭ്യർത്ഥിച്ചു. ആപ്‌സും ഡാറ്റയും പങ്കിടപ്പെട്ടേക്കും."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"പങ്കിടുക"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"നിരസിക്കുക"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"ഇൻപുട്ട് രീതി തിരഞ്ഞെടുക്കുക"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"ഭാഷാ ക്രമീകരണം"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g> കോൺഫിഗർ ചെയ്യുക"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"യഥാർത്ഥ കീബോർഡുകൾ കോൺഫിഗർ ചെയ്യുക"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"ഭാഷയും ലേഔട്ടും തിരഞ്ഞെടുക്കുന്നതിന് ടാപ്പ് ചെയ്യുക"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"ഉപകരണത്തിലേക്ക് കണക്റ്റുചെയ്യുക"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"സ്‌ക്രീൻ ഉപകരണത്തിലേക്ക് കാസ്റ്റുചെയ്യുക"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"ഉപകരണങ്ങൾക്കായി തിരയുന്നു…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"കാസ്റ്റ് ചെയ്യുമ്പോൾ, സൂക്ഷ്‌മമായി കൈകാര്യം ചെയ്യേണ്ട അറിയിപ്പുകൾ ഒഴികെ, നിങ്ങളുടെ സ്ക്രീനും ഉപകരണ ഓഡിയോയും പങ്കിടും. വ്യക്തിപരമായ വിവരങ്ങൾ പ്രദർശിപ്പിക്കുമ്പോൾ ശ്രദ്ധിക്കുക."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"ക്രമീകരണം"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"വിച്ഛേദിക്കുക"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"സ്‌കാൻ ചെയ്യുന്നു..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"ഓവർലേ #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", സുരക്ഷിതമാക്കുക"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"ചില സുരക്ഷിത ഉള്ളടക്കം നിങ്ങളുടെ ഡിസ്പ്ലേയിൽ കാണിക്കാനാകില്ല"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"പാറ്റേൺ മറന്നു"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"പാറ്റേൺ തെറ്റാണ്"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"പാസ്‌വേഡ് തെറ്റാണ്"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"നിരസിക്കുക"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"അൺഇൻസ്‌റ്റാൾ ചെയ്യുക"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"ഒരു ആപ്പ്, അനുമതി അഭ്യർത്ഥന മറയ്‌ക്കുന്നതിനാൽ നിങ്ങളുടെ പ്രതികരണം പരിശോധിച്ചുറപ്പിക്കാനാകില്ല."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"ഉപയോഗിച്ച് തുടങ്ങാൻ ഫീച്ചർ ടാപ്പ് ചെയ്യുക:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"ഇത് ഉപയോഗിച്ച് തുടങ്ങാൻ ഒരു ഫീച്ചർ തിരഞ്ഞെടുക്കുക:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"ഉപയോഗസഹായി ബട്ടണിന്റെ സഹായത്തോടെ, ഉപയോഗിക്കാൻ ഫീച്ചറുകൾ തിരഞ്ഞെടുക്കുക"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"വോളിയം കീകളുടെ കുറുക്കുവഴികൾക്കൊപ്പം ഉപയോഗിക്കേണ്ട ഫീച്ചറുകൾ തിരഞ്ഞെടുക്കുക"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"ഉപയോഗസഹായി ബട്ടൺ"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"കൂടുതൽ ഡിം ചെയ്യൽ"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"ശ്രവണ ഉപകരണങ്ങൾ"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"ഓട്ടോക്ലിക്ക് (ഡ്വെൽ ടൈമിംഗ്)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"ബൗൺസ് കീകൾ"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"മൗസ് കീകൾ"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"സ്‌റ്റിക്കി കീകൾ"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"സ്ലോ കീകൾ"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"വിച്‌ഛേദിച്ചു"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"കണക്റ്റ് ചെയ്‌തു"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"സജീവം"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"മാറുക"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"ക്രമീകരണം"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"<xliff:g id="NAME">%1$s</xliff:g> എന്ന ഉപയോക്താവിലേക്ക് മാറുന്നു…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"പുതിയ ഉപയോക്താവിലേക്ക് മാറുന്നു…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"അതിഥി സെഷനിലേക്ക് മാറുന്നു…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"സൈൻ ഔട്ട് ചെയ്യുന്നു…"</string>
     <string name="owner_name" msgid="8713560351570795743">"ഉടമ"</string>
     <string name="guest_name" msgid="8502103277839834324">"അതിഥി"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> ഇപ്പോൾ ലഭ്യമല്ല. <xliff:g id="APP_NAME_1">%2$s</xliff:g> ആണ് ഇത് മാനേജ് ചെയ്യുന്നത്."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"കൂടുതലറിയുക"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"ആപ്പ് പുനഃരാരംഭിക്കുക"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"ആപ്പ് ലോക്ക്"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"സ്‌ക്രീൻ ലോക്ക് ചേർക്കുക"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"നിങ്ങളുടെ സ്ക്രീൻ ലോക്ക് ഒരു പിൻ, പാറ്റേൺ അല്ലെങ്കിൽ പാസ്‌വേഡ് ആകാം. ഉപകരണം അൺലോക്ക് ചെയ്യാനും ലോക്ക് ചെയ്ത ആപ്പുകൾ ആക്‌സസ് ചെയ്യാനും നിങ്ങൾ ഇത് ഉപയോഗിക്കും."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"ആദ്യം ഒരു സ്ക്രീൻ ലോക്ക് ചേർക്കുക"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്തിരിക്കുന്നു"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്യാനാകുന്നില്ല"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"ആപ്പ് ലോക്ക് നീക്കം ചെയ്തു"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്യാനാകുന്നില്ല"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"ആപ്പ് ലോക്ക് നീക്കം ചെയ്തു"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"<xliff:g id="APP_NAME">%1$s</xliff:g> എന്നതിലേക്ക് ആപ്പ് ലോക്ക് ചേർക്കും"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"<xliff:g id="APP_NAME">%1$s</xliff:g> എന്നതിൽ നിന്ന് ആപ്പ് ലോക്ക് നീക്കം ചെയ്യും"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് ഈ ആപ്പ് പരിരക്ഷിച്ചിരിക്കുന്നു"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് ഈ ആപ്പ് പരിരക്ഷിച്ചിരിക്കുന്നു"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> എന്നിവ ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് പരിരക്ഷിച്ചിരിക്കുന്നു"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g>, <xliff:g id="APP3">%3$s</xliff:g> എന്നിവ ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് പരിരക്ഷിച്ചിരിക്കുന്നു"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}, {app2}, {app3} എന്നിവയും മറ്റ് # ആപ്പും ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് പരിരക്ഷിച്ചിരിക്കുന്നു}other{{app1}, {app2}, {app3} എന്നിവയും മറ്റ് # ആപ്പുകളും ആപ്പ് ലോക്ക് ഉപയോഗിച്ച് പരിരക്ഷിച്ചിരിക്കുന്നു}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"ഈ ഡിസ്പ്ലേയിൽ ആപ്പ് ആക്സസ് ചെയ്യാൻ, ആദ്യം നിങ്ങളുടെ മറ്റ് ഉപകരണത്തിൽ ഇത് നിങ്ങൾ തന്നെയാണെന്ന് പരിശോധിച്ചുറപ്പിക്കുക"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g> എന്നതിലേക്ക് ആപ്പ് ലോക്ക് ചേർക്കണോ?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, %1$s അല്ലെങ്കിൽ നിങ്ങളുടെ %2$s ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, %1$s ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, നിങ്ങളുടെ പിൻ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, നിങ്ങളുടെ പാറ്റേൺ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, നിങ്ങളുടെ പാസ്‌വേഡ് ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പിൻ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാറ്റേൺ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാസ്‌വേഡ് ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പിൻ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാറ്റേൺ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാസ്‌വേഡ് ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പിൻ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാറ്റേൺ ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"നിങ്ങളുടെ സുരക്ഷയ്ക്കായി, ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് അൺലോക്ക് അല്ലെങ്കിൽ നിങ്ങളുടെ പാസ്‌വേഡ് ഉപയോഗിച്ച് നിങ്ങൾക്ക് മാത്രമേ ഈ ആപ്പ് ആക്‌സസ് ചെയ്യാനാകൂ"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"ആപ്പ് ലോക്ക് ഉപയോഗിച്ച്"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"അറിയിപ്പ് ഉള്ളടക്കം മറയ്ക്കും"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"വിജറ്റുകളും കുറുക്കുവഴികളും നീക്കം ചെയ്യും"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"%1$s ആക്‌സസ് ചെയ്യാൻ നിങ്ങൾ അനുവദിച്ചിട്ടുള്ള AI ഏജന്റുകൾക്കും സേവനങ്ങൾക്കും തുടർന്നും അതിന്റെ ഡാറ്റ ആക്‌സസ് ചെയ്യാനാകും"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"ആപ്പ് ലോക്ക് ചേർക്കൂ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"ഫെയ്‌സ് അൺലോക്ക്"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"ഫെയ്‌സ് ഉപയോഗിച്ച് അൺലോക്ക് ചെയ്യൂ"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"ഫിംഗർപ്രിന്റ് അൺലോക്ക്"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് അൺലോക്ക്"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"ഫിംഗർപ്രിന്റ് അൺലോക്ക്, ഫെയ്‌സ് ഉപയോഗിച്ച് അൺലോക്ക് ചെയ്യൽ"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"പാസ്‌വേഡ്"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"പാറ്റേൺ"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"പിൻ"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"നിങ്ങളുടെ ഫോട്ടോകൾ മറ്റ് ആപ്പുകളിൽ തുടർന്നും കാണിച്ചേക്കാം"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"ഫോട്ടോകളിലേക്ക് ആക്‌സസുള്ള ആപ്പുകൾ"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"നിങ്ങളുടെ ഫയലുകൾ മറ്റ് ആപ്പുകളിൽ തുടർന്നും കാണിച്ചേക്കാം"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"ഫയലുകളിലേക്ക് ആക്‌സസുള്ള ആപ്പുകൾ"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"നിങ്ങളുടെ സന്ദേശങ്ങൾ മറ്റ് ആപ്പുകളിൽ തുടർന്നും കാണിച്ചേക്കാം"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"സന്ദേശങ്ങളിലേക്ക് ആക്‌സസുള്ള ആപ്പുകൾ"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"എല്ലാം കാണുക"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"തുടരുക"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"നിങ്ങൾക്ക് ഇപ്പോൾ ഒന്നിലധികം ആപ്പുകളിലേക്ക് ഒരേ സമയം ആപ്പ് ലോക്ക് ചേർക്കാം"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> ലോക്ക് ചെയ്തിരിക്കുന്നു. ക്രമീകരണത്തിൽ എപ്പോൾ വേണമെങ്കിലും ആപ്പ് ലോക്ക് വേഗത്തിൽ മാനേജ് ചെയ്യുക. അധിക സുരക്ഷയ്ക്കായി, ബയോമെട്രിക്‌സ് മാത്രം ആവശ്യപ്പെട്ടുകൊണ്ട് നിങ്ങളുടെ ആപ്പുകളിലേക്കുള്ള ആക്‌സസ് പരിമിതപ്പെടുത്തുകയും ചെയ്യാം."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"വർക്ക് ആപ്പുകൾ പുനരാരംഭിക്കണോ?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"പുനരാരംഭിക്കുക"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"അടിയന്തരം"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"സ്വകാര്യ സ്പേസ് ഇല്ലാതാക്കാൻ, ഈ ഉപകരണത്തിൽ സ്ക്രീൻ ലോക്ക് സജ്ജീകരിക്കൂ"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"ആപ്പ് ലഭ്യമല്ല"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"<xliff:g id="APP_NAME">%1$s</xliff:g> ഇപ്പോൾ ലഭ്യമല്ല."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"നയത്തിന്റെ അടിസ്ഥാനത്തിൽ <xliff:g id="APP_NAME">%1$s</xliff:g> ഈ ഉള്ളടക്കം ബ്ലോക്ക് ചെയ്തിരിക്കുന്നു"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"നയത്തിന്റെ അടിസ്ഥാനത്തിൽ ഈ ഉള്ളടക്കം ബ്ലോക്ക് ചെയ്തിരിക്കുന്നു"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> ലഭ്യമല്ല"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"അനുമതി അഭ്യർത്ഥന നിയന്ത്രിച്ചു"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"ക്യാമറ ലഭ്യമല്ല"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"സമയം നൽകുന്നതിന് ടെക്സ്റ്റ് ഇൻപുട്ട് ‌മോ‌ഡിലേക്ക് ‌മാറുക."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"‌സമയം നൽകുന്നതിന് ക്ലോക്ക് മോഡിലേക്ക് ‌മാറുക."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"സ്വയമേവ പൂരിപ്പിക്കൽ ഓപ്ഷനുകൾ"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"സ്വയമേവ പൂരിപ്പിക്കലിനുള്ള നിർദ്ദേശം"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"സ്വയമേവ പൂരിപ്പിക്കാനായി സംരക്ഷിക്കുക"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"ഉള്ളടക്കങ്ങൾ സ്വയമേവ പൂരിപ്പിക്കാൻ കഴിയില്ല"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"സ്വയമേവ പൂരിപ്പിക്കൽ നിർദ്ദേശങ്ങളൊന്നുമില്ല"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"ഉപയോക്താവിനെ മാറുക"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"മ്യൂട്ടുചെയ്യുക"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"ശബ്ദം മ്യൂട്ട് ചെയ്യാൻ ടാപ്പ് ചെയ്യുക"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"മറ്റ് ഉപയോക്താക്കളിൽ നിന്നുള്ള ശബ്ദങ്ങൾ"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"ബ്രൗസർ"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"കോൺടാക്റ്റുകൾ"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"ഇമെയിൽ"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"അൺലോക്കിംഗ് അനുഭവം മെച്ചപ്പെടുത്താനുള്ള നുറുങ്ങുകൾ അവലോകനം ചെയ്യാൻ ടാപ്പ് ചെയ്യുക"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"ബ്ലിങ്ക് ചെയ്യരുത്"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"ടിവി ഓഫാക്കാൻ പവർ ബട്ടൺ ദീർഘനേരം അമർത്തുക"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"രക്ഷിതാവിൽ നിന്നുള്ള അപ്‌ഡേറ്റ്"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"നിങ്ങളുടെ രക്ഷിതാവിൽ നിന്നുള്ള അപ്‌ഡേറ്റ്"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> ആപ്പ് ഇപ്പോൾ നീക്കം ചെയ്‌തിരിക്കുന്നു"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> ഇപ്പോൾ ലഭ്യമാണ്"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"മറ്റുള്ളവർക്ക് കാസ്റ്റ് ചെയ്യൂ"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"ആപ്പ് താൽക്കാലികമായി നിർത്തി"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"ഈ ഉപകരണത്തിൽ ഇന്ന് <xliff:g id="APP_NAME">%1$s</xliff:g> ആപ്പിനുള്ള സമയ പരിധിയിൽ നിങ്ങൾ എത്തി. ഈ പരിധി നിങ്ങളുടെ രക്ഷിതാവാണ് സജ്ജീകരിച്ചത്, ഇത് നാളെ വീണ്ടും ആരംഭിക്കും."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"ആപ്പ് പരിധികൾ കാണുക"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"<xliff:g id="APP_NAME">%2$s</xliff:g> എന്നതിന് <xliff:g id="TIME_LIMIT">%1$s</xliff:g> പരിധി സജ്ജീകരിച്ചു"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g> ഉടൻ താൽക്കാലികമായി നിർത്തും"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"<xliff:g id="TIME_LEFT">%1$d</xliff:g> മിനിറ്റ് ശേഷിക്കുന്നു"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"മറ്റുള്ളവർക്ക് കാസ്റ്റ് ചെയ്യൂ"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB ടെതറിംഗ് ഉപകരണം പ്രവർത്തിക്കില്ല"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"കണക്റ്റ് ചെയ്ത ഉപകരണം, പിന്തുണയില്ലാത്ത USB ടെതറിംഗ് സ്റ്റാൻഡേർഡ് ഉപയോഗിക്കുന്നു. പകരം വൈഫൈ ഉപയോഗിക്കുന്നത് പരിഗണിക്കുക."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"വലിച്ചിടാനാകുന്ന ഡിവൈഡർ"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"തെളിച്ചം അഡ്‌ജസ്റ്റ് ചെയ്യാനാകില്ല, അത് നിയന്ത്രിക്കുന്നത് ടോപ്പ് ആപ്പാണ്"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"ഈ ഡിസ്പ്ലേയിൽ തെളിച്ചം ക്രമീകരിക്കാനാകില്ല"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"ഫ്ലൈറ്റ് മോഡ് സമന്വയിപ്പിക്കൽ"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"ഫ്ലൈറ്റ് മോഡ്"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"ഫ്ലൈറ്റ് മോഡ് ഇപ്പോൾ നിങ്ങളുടെ ഫോണിലും വാച്ചിലും ഉടനീളം സമന്വയിപ്പിക്കും.\n\nനിങ്ങളുടെ വാച്ചിലും ഫോൺ ക്രമീകരണത്തിലും മോഡ് സമന്വയിപ്പിക്കൽ മുൻഗണനകൾ മാനേജ് ചെയ്യുക."</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"\'ശല്യപ്പെടുത്തരുത്\' സമന്വയിപ്പിക്കൽ"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"ശല്യപ്പെടുത്തരുത്"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"സമീപമുള്ള ഉപകരണത്തിൽ നിന്ന് സമന്വയിപ്പിച്ചത്"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> എന്നതിലേക്കുള്ള കണക്ഷൻ നഷ്‌ടപ്പെട്ടു. നിങ്ങളുടെ ടാസ്‌ക് ഇപ്പോഴും പുരോഗമിക്കുകയാണ്."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"നിങ്ങളുടെ സമന്വയിപ്പിച്ച ഉപകരണങ്ങളിലേക്ക് പകർത്തി"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> എന്നതിലെ നിങ്ങളുടെ ക്ലിപ്പ്ബോർഡിൽ നിന്ന് ഒട്ടിച്ചു"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="DEVICE_NAME">%2$s</xliff:g> എന്നതിലെ നിങ്ങളുടെ ക്ലിപ്പ്ബോർഡിൽ നിന്ന് <xliff:g id="APP_NAME">%1$s</xliff:g> ഒട്ടിച്ചു"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"സ്റ്റോർ നില മാറ്റി"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"ഈ ആപ്പ് സ്റ്റോർ ഇപ്പോൾ Android-ൽ രജിസ്റ്റർ ചെയ്തിട്ടില്ല. &lt;a href=%1$s&gt;കൂടുതലറിയുക&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"ഈ ആപ്പ് സ്റ്റോർ ഇപ്പോൾ Android-ൽ രജിസ്റ്റർ ചെയ്തിട്ടില്ല."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"ഓർമ്മിക്കുക"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"നിങ്ങളുടെ ഉപകരണത്തിൽ ആപ്പുകൾ ഇൻസ്റ്റാൾ ചെയ്യാനും മാനേജ് ചെയ്യാനും ഈ ആപ്പിന് അനുമതിയുണ്ട്. "<annotation id="settings_link">"ക്രമീകരണത്തിൽ"</annotation>" നിങ്ങളുടെ മുൻഗണന അപ്ഡേറ്റ് ചെയ്യാം"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"അടയ്ക്കുക"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"ഇപ്പോൾ ഈ ആപ്പ് രജിസ്റ്റർ ചെയ്ത ആപ്പ് സ്റ്റോറാണ്"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"ഈ ആപ്പ് സ്റ്റോർ Android-ൽ രജിസ്റ്റർ ചെയ്തിട്ടുണ്ട്, നിങ്ങളുടെ ഉപകരണത്തിൽ ആപ്പുകൾ ഇൻസ്റ്റാൾ ചെയ്യാനും മാനേജ് ചെയ്യാനും ഇതിന് കഴിയും"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"ആപ്പുകളുടെ റിവ്യൂകൾ, ഡൗൺലോഡുകൾ, അപ്ഡേറ്റുകൾ എന്നിവ മാനേജ് ചെയ്യുന്നത് ഡെവലപ്പർ ആയ %1$s ആണ്."</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"ആപ്പുകളുടെ റിവ്യൂകൾ, ഡൗൺലോഡുകൾ, അപ്ഡേറ്റുകൾ എന്നിവ മാനേജ് ചെയ്യുന്നത് ഡെവലപ്പർ ആണ്."</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"രജിസ്റ്റർ ചെയ്ത ആപ്പ് സ്റ്റോറുകളെ കുറിച്ച് &lt;a href=%1$s&gt;കൂടുതലറിയുക&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"സ്റ്റോർ നിബന്ധനകളും നയങ്ങളും പിന്തുണയും കാണുക"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"മനസ്സിലായി"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"സുരക്ഷയും സ്വകാര്യതയും"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"സ്മാർട്ട് അസിസ്റ്റൻസ് ഓണാണ്"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"സ്ക്രീനിലുള്ളവ, അറിയിപ്പ്, ലൊക്കേഷൻ എന്നിവ പോലെ, സ്മാർട്ട് അസിസ്റ്റൻസിന് ഉപയോഗിക്കാനാകുന്ന വിവരം അടിസ്ഥാനമാക്കി വ്യക്തിപരമാക്കിയ നിർദ്ദേശം ലഭിക്കുന്നു"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"വീണ്ടും കാണിക്കരുത്"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"ക്രോസ് ഡിവൈസ് വിശ്വസ്‌തത"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"ക്രോസ് ഡിവൈസ് വിശ്വസ്‌ത ഏജന്റ്"</string>
 </resources>

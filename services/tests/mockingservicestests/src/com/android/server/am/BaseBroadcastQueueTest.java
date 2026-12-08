@@ -18,7 +18,6 @@ package com.android.server.am;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
-import static com.android.server.am.BroadcastQueueImpl.ENFORCE_ENQUEUED_BROADCAST_LIMITS_FOR_SENDER;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -187,7 +186,13 @@ public abstract class BaseBroadcastQueueTest {
 
         mConstants = new BroadcastConstants(Settings.Global.BROADCAST_FG_CONSTANTS);
         mEmptyHistory = new BroadcastHistory(mConstants) {
+            @Override
             public void addBroadcastToHistoryLocked(BroadcastRecord original) {
+                // Ignored
+            }
+
+            @Override
+            public void addSelfBroadcastToHistoryLocked(BroadcastRecord original) {
                 // Ignored
             }
         };
@@ -232,7 +237,7 @@ public abstract class BaseBroadcastQueueTest {
         doReturn(mAppStartInfoTracker).when(mProcessList).getAppStartInfoTracker();
 
         doReturn(true).when(mPlatformCompat).isChangeEnabledInternalNoLogging(
-                eq(ENFORCE_ENQUEUED_BROADCAST_LIMITS_FOR_SENDER), any(ApplicationInfo.class));
+                anyLong(), any(ApplicationInfo.class));
     }
 
     public void tearDown() throws Exception {
@@ -264,6 +269,13 @@ public abstract class BaseBroadcastQueueTest {
 
     static int getUidForPackage(@NonNull String packageName, int userId) {
         return UserHandle.getUid(userId, getUidForPackage(packageName));
+    }
+
+    protected void releaseLooper() {
+        if (mLooper != null) {
+            mLooper.release();
+            mLooper = null;
+        }
     }
 
     private class TestInjector extends ActivityManagerService.Injector {
@@ -458,6 +470,11 @@ public abstract class BaseBroadcastQueueTest {
 
         public BroadcastRecordBuilder setReceivers(List receivers) {
             mReceivers = receivers;
+            return this;
+        }
+
+        public BroadcastRecordBuilder setCallerAppProcState(int callerAppProcState) {
+            mCallerAppProcState = callerAppProcState;
             return this;
         }
 

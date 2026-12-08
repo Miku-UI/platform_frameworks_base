@@ -143,6 +143,10 @@ class BundleEntryAdapter(
         return false
     }
 
+    override fun isEligibleForAnimatedBackground(): Boolean {
+        return false
+    }
+
     override fun canDragAndDrop(): Boolean {
         return false
     }
@@ -269,6 +273,11 @@ class BundleEntryAdapter(
 
     override fun getBundleType(): Int {
         return entry.bundleRepository.bundleType
+    }
+
+    override fun hasMatchingRule(): Boolean {
+        // bundled *notifications* match a rule, but not the bundle entry itself
+        return false
     }
 }
 

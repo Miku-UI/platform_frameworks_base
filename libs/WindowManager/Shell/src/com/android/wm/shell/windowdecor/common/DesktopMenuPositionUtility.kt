@@ -33,13 +33,17 @@ fun calculateMenuPosition(
     captionWidth: Int,
     menuWidth: Int,
     isRtl: Boolean,
+    alignToStart: Boolean,
 ): Point {
-    if (taskInfo.isFreeform) {
+    if (alignToStart) {
         val taskBounds = taskInfo.configuration.windowConfiguration.bounds
         return if (isRtl) {
-            Point(/* x= */ taskBounds.right - menuWidth, /* y= */ taskBounds.top + marginTop)
+            Point(
+                /* x= */ taskBounds.right - menuWidth,
+                /* y= */ taskBounds.top + captionY + marginTop,
+            )
         } else {
-            Point(/* x= */ taskBounds.left, /* y= */ taskBounds.top + marginTop)
+            Point(/* x= */ taskBounds.left, /* y= */ taskBounds.top + captionY + marginTop)
         }
     }
     val nonFreeformPosition = Point(captionX + (captionWidth / 2) - (menuWidth / 2), captionY)

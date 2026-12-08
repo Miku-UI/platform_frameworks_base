@@ -125,7 +125,8 @@ public class ActivityMetricsLaunchObserverTests extends WindowTestsBase {
     private void verifyOnActivityLaunched(ActivityRecord activity) {
         final ArgumentCaptor<Long> idCaptor = ArgumentCaptor.forClass(Long.class);
         verifyAsync(mLaunchObserver).onActivityLaunched(idCaptor.capture(),
-                eq(activity.mActivityComponent), anyInt(), anyString(), anyInt());
+                eq(activity.mActivityComponent), anyInt(), anyString(), anyInt(), anyInt(),
+                        anyLong());
         final long id = idCaptor.getValue();
         setExpectedStartedId(id, activity);
         mLastLaunchedIds.put(activity.mActivityComponent, id);
@@ -371,7 +372,8 @@ public class ActivityMetricsLaunchObserverTests extends WindowTestsBase {
         prev.setVisibleRequested(false);
 
         mActivityOptions = ActivityOptions.makeBasic();
-        mActivityOptions.setSourceInfo(SourceInfo.TYPE_LAUNCHER, SystemClock.uptimeMillis() - 10);
+        mActivityOptions.setSourceInfoNanos(SourceInfo.TYPE_LAUNCHER,
+                SystemClock.uptimeNanos() - TimeUnit.MILLISECONDS.toNanos(10));
         onIntentStarted(mTopActivity.intent);
         notifyAndVerifyActivityLaunched(mTopActivity);
         verifyAsync(mLaunchObserver).onActivityLaunchCancelled(eq(getLastStartedId(prev)));
@@ -471,6 +473,21 @@ public class ActivityMetricsLaunchObserverTests extends WindowTestsBase {
     }
 
     @Test
+    public void testLaunchActivityWhileAlreadyLaunching() {
+        onActivityLaunched(mTopActivity);
+        // Second launch for the same activity (e.g. from recents) with a new LaunchingState.
+        final ActivityMetricsLogger.LaunchingState secondState =
+                mActivityMetricsLogger.notifyActivityLaunching(mTopActivity.intent);
+        mActivityMetricsLogger.notifyActivityLaunched(secondState, START_TASK_TO_FRONT,
+                false /* newActivityCreated */, mTopActivity, null /* options */);
+        // The second launch is aborted without cancelling the ongoing launch of mTopActivity.
+        verifyAsync(mLaunchObserver).onIntentFailed(eq(secondState.mStartUptimeNs));
+        verify(mLaunchObserver, never()).onActivityLaunchCancelled(eqLastStartedId(mTopActivity));
+        // The first transition completes normally when mTopActivity is drawn.
+        transitToDrawnAndVerifyOnLaunchFinished(mTopActivity);
+    }
+
+    @Test
     public void testDoNotCountInvisibleActivityToBeDrawn() {
         onActivityLaunchedTrampoline();
         mTrampolineActivity.setVisibility(false);
@@ -505,6 +522,28 @@ public class ActivityMetricsLaunchObserverTests extends WindowTestsBase {
         notifyActivityLaunched(START_TASK_TO_FRONT, mTopActivity);
 
         verifyAsync(mLaunchObserver).onActivityLaunchCancelled(mExpectedStartedId);
+        verifyNoMoreInteractions(mLaunchObserver);
+    }
+
+    @Test
+    public void testTrampolineToAlreadyDrawnActivity_cancelledOnRemove() {
+        // In setUp, mTopActivity is added above mTrampolineActivity in the same task.
+        // Swap their roles locally so mTopActivity acts as the newly launched trampoline
+        // and mTrampolineActivity acts as the underlying existing activity in the task.
+        final ActivityRecord trampoline = mTopActivity;
+        final ActivityRecord existingActivity = mTrampolineActivity;
+
+        // The existing activity is invisible (transition not ready) and already drawn.
+        existingActivity.setVisible(false);
+        doReturn(true).when(existingActivity).isReportedDrawn();
+
+        onActivityLaunched(trampoline);
+        trampoline.setState(ActivityRecord.State.RESUMED, "test");
+        trampoline.makeFinishingLocked();
+        trampoline.setVisibility(false);
+        trampoline.removeImmediately();
+
+        verifyAsync(mLaunchObserver).onActivityLaunchCancelled(eqLastStartedId(trampoline));
         verifyNoMoreInteractions(mLaunchObserver);
     }
 

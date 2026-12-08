@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.os.Message;
 
 import android.util.Log;
@@ -29,8 +30,8 @@ import java.util.Arrays;
 
 /**
  * A min-heap of Message objects. Used by MessageQueue.
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class MessageHeap {
     static final int INITIAL_SIZE = 16;
@@ -196,33 +197,32 @@ public final class MessageHeap {
      * @return {@code true} if the heap was shrunk, {@code false} otherwise.
      */
     public boolean maybeShrink() {
-        int nextShrinkSize = mHeap.length;
-        final int minElem = Math.max(mNumElements, INITIAL_SIZE);
-        int newSize = INITIAL_SIZE;
-        while (nextShrinkSize > minElem) {
-            newSize = nextShrinkSize;
-            nextShrinkSize = nextShrinkSize >>> 1;
+        if (mHeap.length <= INITIAL_SIZE) {
+            return false;
         }
+        int newSize = INITIAL_SIZE;
+        final int minElem = mNumElements;
+        while (newSize <= minElem && newSize > 0) {
+            newSize = newSize << 1;
+        }
+        if (newSize <= 0 || newSize >= mHeap.length) {
+            return false;
+        }
+
         if (DEBUG) {
             Log.d(TAG, "maybeShrink chosen new size " + newSize + " mNumElements "
                     + mNumElements + " mHeap.length " + mHeap.length);
         }
 
-        if (newSize >= INITIAL_SIZE
-                && mNumElements <= newSize
-                && newSize < mHeap.length) {
-            Message[] newHeap;
+        Message[] newHeap;
+        newHeap = Arrays.copyOf(mHeap, newSize);
+        mHeap = newHeap;
 
-            newHeap = Arrays.copyOf(mHeap, newSize);
-            mHeap = newHeap;
-
-            if (DEBUG) {
-                Log.d(TAG, "maybeShrink SHRUNK mNumElements " + mNumElements + " mHeap.length "
-                        + mHeap.length + " newSize " + newSize);
-            }
-            return true;
+        if (DEBUG) {
+            Log.d(TAG, "maybeShrink SHRUNK mNumElements " + mNumElements + " mHeap.length "
+                    + mHeap.length + " newSize " + newSize);
         }
-        return false;
+        return true;
     }
 
     public @Nullable Message poll() {

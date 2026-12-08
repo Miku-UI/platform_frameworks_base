@@ -16,13 +16,11 @@
 
 package android.service.dreams;
 
-import static android.service.dreams.Flags.FLAG_USER_SELECTABLE_METADATA;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
-import static android.service.dreams.Flags.dreamHandlesBeingObscured;
-import static android.service.dreams.Flags.dreamHandlesConfirmKeys;
-import static android.service.dreams.Flags.userSelectableMetadata;
+import static android.service.dreams.Flags.dreamOverlayTriggerActionsFromKeyEvents;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IdRes;
 import android.annotation.IntDef;
 import android.annotation.LayoutRes;
@@ -32,7 +30,6 @@ import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
 import android.annotation.TestApi;
 import android.app.Activity;
-import android.app.AlarmManager;
 import android.app.KeyguardManager;
 import android.app.Service;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -56,11 +53,13 @@ import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.service.controls.flags.Flags;
 import android.service.dreams.utils.DreamAccessibility;
+import android.service.dreams.utils.DreamServiceHelper;
 import android.util.Log;
 import android.util.MathUtils;
 import android.util.Slog;
 import android.view.ActionMode;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -184,9 +183,8 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * The name of the dream manager service.
-     *
-     * @hide
      */
+    @Hide
     public static final String DREAM_SERVICE = "dreams";
 
     /**
@@ -211,40 +209,36 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * The default value for whether to show complications on the overlay.
-     *
-     * @hide
      */
+    @Hide
     public static final boolean DEFAULT_SHOW_COMPLICATIONS = false;
 
     /**
      * The default value for dream category
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final int DREAM_CATEGORY_DEFAULT = 0;
 
     /**
      * Dream category for Low Light Dream
-     *
-     * @hide
      */
+    @Hide
     public static final int DREAM_CATEGORY_LOW_LIGHT = 1 << 0;
 
     /**
      * Dream category for Home Panel Dream
-     *
-     * @hide
      */
+    @Hide
     public static final int DREAM_CATEGORY_HOME_PANEL = 1 << 1;
 
     /**
      * The default value for whether the dream is user selectable.
-     *
-     * @hide
      */
+    @Hide
     public static final boolean DEFAULT_USER_SELECTABLE = true;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = {"DREAM_CATEGORY"}, value = {
         DREAM_CATEGORY_DEFAULT,
         DREAM_CATEGORY_LOW_LIGHT,
@@ -261,8 +255,8 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * The name of the extra that indicates an error during attach.
-     * @hide
      */
+    @Hide
     public static final String BUNDLE_KEY_ATTACH_ERROR =
             "android.service.dream.DreamService.attach_error";
 
@@ -303,14 +297,73 @@ public class DreamService extends Service implements Window.Callback {
 
     private Integer mTrackingConfirmKey = null;
 
+    private final KeyEvent.DispatcherState mKeyDispatcherState = new KeyEvent.DispatcherState();
+
+    private final KeyEvent.Callback mConfirmKeyEventCallback = new KeyEvent.Callback() {
+        @Override
+        public boolean onKeyDown(int keyCode, KeyEvent event) {
+            if (dreamSwitcherKeyboardEventsEnabled()) {
+                event.startTracking();
+            }
+            return true;
+        }
+
+        @Override
+        public boolean onKeyLongPress(int keyCode, KeyEvent event) {
+            if (dreamSwitcherKeyboardEventsEnabled()) {
+                triggerDreamSwitcherDialog();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onKeyUp(int keyCode, KeyEvent event) {
+            if (event.isCanceled()) {
+                return true;
+            }
+
+            final KeyguardManager keyguardManager = getSystemService(KeyguardManager.class);
+
+            // Simply wake up in the case the device is not locked.
+            if (!keyguardManager.isKeyguardLocked()) {
+                wakeUp();
+                return true;
+            }
+
+            keyguardManager.requestDismissKeyguard(
+                    getActivity(),
+                    new KeyguardManager.KeyguardDismissCallback() {
+                        @Override
+                        public void onDismissError() {
+                            Log.e(TAG, "Could not dismiss keyguard on confirm key");
+                        }
+
+                        @Override
+                        public void onDismissSucceeded() {
+                            wakeUp();
+                        }
+                    });
+            return true;
+        }
+
+        @Override
+        public boolean onKeyMultiple(int keyCode, int count, KeyEvent event) {
+            return false;
+        }
+    };
+
     private boolean mRedirectWake;
+
+    private boolean mDismissInteractiveDreamOnMouseMove;
+    private boolean mDismissInteractiveDreamOnKey;
 
     private final Injector mInjector;
 
     /**
      * A helper object to inject dependencies into {@link DreamService}.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public interface Injector {
         /** Initializes the Injector */
@@ -414,8 +467,8 @@ public class DreamService extends Service implements Window.Callback {
      * Constructor for test purposes.
      *
      * @param injector used for providing dependencies
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public DreamService(Injector injector) {
         mInjector = injector;
@@ -424,9 +477,7 @@ public class DreamService extends Service implements Window.Callback {
         mHandler = mInjector.getHandler();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setDebug(boolean dbg) {
         mDebug = dbg;
     }
@@ -435,53 +486,24 @@ public class DreamService extends Service implements Window.Callback {
     /** {@inheritDoc} */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (dreamHandlesConfirmKeys()) {
-            // In the case of an interactive dream that consumes the event, do not process further.
-            if (mInteractive && mWindow.superDispatchKeyEvent(event)) {
+        if (mInteractive && mDismissInteractiveDreamOnKey) {
+            if (handleConfirmKey(event)) {
                 return true;
             }
-
-            // If the key is a confirm key and on up, either unlock (no auth) or show bouncer.
-            if (KeyEvent.isConfirmKey(event.getKeyCode())) {
-                switch (event.getAction()) {
-                    case KeyEvent.ACTION_DOWN -> {
-                        if (mTrackingConfirmKey != null) {
-                            return true;
-                        }
-
-                        mTrackingConfirmKey = event.getKeyCode();
-                    }
-                    case KeyEvent.ACTION_UP -> {
-                        if (mTrackingConfirmKey == null
-                                || mTrackingConfirmKey != event.getKeyCode()) {
-                            return true;
-                        }
-
-                        mTrackingConfirmKey = null;
-
-                        final KeyguardManager keyguardManager =
-                                getSystemService(KeyguardManager.class);
-
-                        // Simply wake up in the case the device is not locked.
-                        if (!keyguardManager.isKeyguardLocked()) {
-                            wakeUp();
-                            return true;
-                        }
-
-                        keyguardManager.requestDismissKeyguard(getActivity(),
-                                new KeyguardManager.KeyguardDismissCallback() {
-                                    @Override
-                                    public void onDismissError() {
-                                        Log.e(TAG, "Could not dismiss keyguard on confirm key");
-                                    }
-                                });
-                    }
-                }
-
-                // All key events for matching key codes should be consumed to prevent other actions
-                // from triggering.
-                return true;
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                if (mDebug) Slog.v(mTag, "Waking up on key press");
+                wakeUp();
             }
+            return true; // Consume the event so the interactive dream doesn't receive it
+        }
+
+        // In the case of an interactive dream that consumes the event, do not process further.
+        if (mInteractive && mWindow.superDispatchKeyEvent(event)) {
+            return true;
+        }
+
+        if (KeyEvent.isConfirmKey(event.getKeyCode())) {
+            return handleConfirmKey(event);
         }
 
         if (!mInteractive) {
@@ -494,6 +516,60 @@ public class DreamService extends Service implements Window.Callback {
             return true;
         }
         return mWindow.superDispatchKeyEvent(event);
+    }
+
+    private boolean handleConfirmKey(KeyEvent event) {
+        if (!KeyEvent.isConfirmKey(event.getKeyCode())) {
+            return false;
+        }
+
+        if (dreamOverlayTriggerActionsFromKeyEvents()) {
+            return event.dispatch(mConfirmKeyEventCallback, mKeyDispatcherState, this);
+        }
+
+        switch (event.getAction()) {
+            case KeyEvent.ACTION_DOWN -> {
+                if (mTrackingConfirmKey != null) {
+                    return true;
+                }
+
+                mTrackingConfirmKey = event.getKeyCode();
+            }
+            case KeyEvent.ACTION_UP -> {
+                if (mTrackingConfirmKey == null
+                        || mTrackingConfirmKey != event.getKeyCode()) {
+                    return true;
+                }
+
+                mTrackingConfirmKey = null;
+
+                final KeyguardManager keyguardManager =
+                        getSystemService(KeyguardManager.class);
+
+                // Simply wake up in the case the device is not locked.
+                if (!keyguardManager.isKeyguardLocked()) {
+                    wakeUp();
+                    return true;
+                }
+
+                keyguardManager.requestDismissKeyguard(getActivity(),
+                        new KeyguardManager.KeyguardDismissCallback() {
+                            @Override
+                            public void onDismissError() {
+                                Log.e(TAG, "Could not dismiss keyguard on confirm key");
+                            }
+
+                            @Override
+                            public void onDismissSucceeded() {
+                                wakeUp();
+                            }
+                        });
+            }
+        }
+
+        // All key events for matching key codes should be consumed to prevent other actions
+        // from triggering.
+        return true;
     }
 
     /** {@inheritDoc} */
@@ -514,6 +590,11 @@ public class DreamService extends Service implements Window.Callback {
         // but finish()es on any other kind of activity
         if (!mInteractive && event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (mDebug) Slog.v(mTag, "Waking up on touchEvent");
+            wakeUp();
+            return true;
+        }
+        if (shouldWakeUpInteractiveDreamOnMouseMove(event)) {
+            if (mDebug) Slog.v(mTag, "Waking up on mouse move");
             wakeUp();
             return true;
         }
@@ -539,7 +620,20 @@ public class DreamService extends Service implements Window.Callback {
             wakeUp();
             return true;
         }
+        if (shouldWakeUpInteractiveDreamOnMouseMove(event)) {
+            if (mDebug) Slog.v(mTag, "Waking up on mouse hover");
+            wakeUp();
+            return true;
+        }
         return mWindow.superDispatchGenericMotionEvent(event);
+    }
+
+    private boolean shouldWakeUpInteractiveDreamOnMouseMove(MotionEvent event) {
+        return mDismissInteractiveDreamOnMouseMove
+                && mInteractive
+                && event.isFromSource(InputDevice.SOURCE_MOUSE)
+                && (event.getActionMasked() == MotionEvent.ACTION_MOVE
+                || event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE);
     }
 
     /** {@inheritDoc} */
@@ -671,9 +765,8 @@ public class DreamService extends Service implements Window.Callback {
      *
      * @return The current activity, or null if the dream is not associated with an activity
      * or not started.
-     *
-     * @hide
      */
+    @Hide
     public Activity getActivity() {
         return mActivity;
     }
@@ -863,19 +956,16 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * Marks this dream as windowless. It should be called in {@link #onCreate} method.
-     *
-     * @hide
-     *
      */
+    @Hide
     public void setWindowless(boolean windowless) {
         mWindowless = windowless;
     }
 
     /**
      * Returns whether this dream is windowless.
-     *
-     * @hide
      */
+    @Hide
     public boolean isWindowless() {
         return mWindowless;
     }
@@ -888,8 +978,8 @@ public class DreamService extends Service implements Window.Callback {
      *
      * @return True if this dream can doze.
      * @see #startDozing
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public boolean canDoze() {
         return mCanDoze;
@@ -922,8 +1012,8 @@ public class DreamService extends Service implements Window.Callback {
      * </p>
      *
      * @see #stopDozing
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage
     public void startDozing() {
         synchronized (this) {
@@ -964,8 +1054,8 @@ public class DreamService extends Service implements Window.Callback {
      * </p>
      *
      * @see #startDozing
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public void stopDozing() {
         if (mDozing) {
@@ -988,9 +1078,8 @@ public class DreamService extends Service implements Window.Callback {
      * keeping the application processor awake while the dream is running.
      *
      * @return True if the dream is dozing.
-     *
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     public boolean isDozing() {
         return mDozing;
@@ -1005,8 +1094,8 @@ public class DreamService extends Service implements Window.Callback {
      * for the default behavior.
      *
      * @see #setDozeScreenState
-     * @hide For use by system UI components only.
      */
+    @Hide
     public int getDozeScreenState() {
         return mDozeScreenState;
     }
@@ -1016,9 +1105,8 @@ public class DreamService extends Service implements Window.Callback {
      *
      * <p>Use {@link #setDozeScreenState(int, int)} whenever possible to allow properly accounting
      * for the screen state reason.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void setDozeScreenState(int state) {
         setDozeScreenState(state, Display.STATE_REASON_UNKNOWN,
@@ -1066,8 +1154,8 @@ public class DreamService extends Service implements Window.Callback {
      * doze screen, this parameter only indicates whether the doze brightness is intended on next
      * doze screen. The actual brightness value will be computed by {@link DisplayManager}
      * internally.
-     * @hide For use by System UI components only.
      */
+    @Hide
     @UnsupportedAppUsage
     public void setDozeScreenState(int state, @Display.StateReason int reason,
             boolean useNormalBrightnessForDoze) {
@@ -1089,8 +1177,8 @@ public class DreamService extends Service implements Window.Callback {
      *
      * @return a boolean that informs {@link DisplayManager} whether to adjust the display for the
      * interacting user e.g. brightening the display.
-     * @hide For use by System UI components only.
      */
+    @Hide
     @UnsupportedAppUsage
     public boolean getUseNormalBrightnessForDoze() {
         return mUseNormalBrightnessForDoze;
@@ -1105,8 +1193,8 @@ public class DreamService extends Service implements Window.Callback {
      * its default policy based on the screen state.
      *
      * @see #setDozeScreenBrightness
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public float getDozeScreenBrightness() {
         return mDozeScreenBrightness;
@@ -1118,9 +1206,8 @@ public class DreamService extends Service implements Window.Callback {
      * This method sets the underlying {@link LayoutParams#screenBrightness} property. Since this
      * affects the window, {@link #setScreenBrightness(float)} should not be used for windowless
      * dreams.
-     *
-     * @hide For use by SystemUI components only.
      */
+    @Hide
     @UnsupportedAppUsage
     public void setScreenBrightness(float brightness) {
         if (mWindow == null) {
@@ -1157,9 +1244,8 @@ public class DreamService extends Service implements Window.Callback {
      * {@link PowerManager#BRIGHTNESS_MIN} (0) and {@link PowerManager#BRIGHTNESS_MAX} (1),
      * or {@link PowerManager#BRIGHTNESS_INVALID_FLOAT} (Float.NaN) to ask the system to apply
      * its default policy based on the screen state.
-     *
-     * @hide For use by system UI components only.
      */
+    @Hide
     @UnsupportedAppUsage
     public void setDozeScreenBrightness(float brightness) {
         if (!Float.isNaN(brightness)) {
@@ -1181,6 +1267,10 @@ public class DreamService extends Service implements Window.Callback {
     public void onCreate() {
         if (mDebug) Slog.v(mTag, "onCreate()");
 
+        mDismissInteractiveDreamOnMouseMove = mInjector.getResources().getBoolean(
+                R.bool.config_dismissInteractiveDreamOnMouseMove);
+        mDismissInteractiveDreamOnKey = mInjector.getResources().getBoolean(
+                R.bool.config_dismissInteractiveDreamOnKey);
         mDreamComponent = mInjector.getDreamComponent();
         mShouldShowComplications = fetchShouldShowComplications(mInjector.getPackageManager(),
                 mInjector.getServiceInfo());
@@ -1372,9 +1462,8 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * Whether or not wake requests will be redirected.
-     *
-     * @hide
      */
+    @Hide
     public boolean getRedirectWake() {
         return mOverlayConnection != null && mRedirectWake;
     }
@@ -1455,8 +1544,6 @@ public class DreamService extends Service implements Window.Callback {
      * if metadata cannot be found.
      *
      * Note that {@link ServiceInfo} must be fetched with {@link PackageManager#GET_META_DATA} flag.
-     *
-     * @hide
      */
     @Nullable
     @TestApi
@@ -1470,9 +1557,8 @@ public class DreamService extends Service implements Window.Callback {
      * if metadata cannot be found.
      *
      * Note that {@link ServiceInfo} must be fetched with {@link PackageManager#GET_META_DATA} flag.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public static DreamMetadata getDreamMetadata(@NonNull PackageManager packageManager,
             @Nullable ServiceInfo serviceInfo) {
@@ -1661,13 +1747,16 @@ public class DreamService extends Service implements Window.Callback {
         mWindow = w;
         mWindow.setCallback(this);
         mWindow.requestFeature(Window.FEATURE_NO_TITLE);
+        if (mActivity != null) {
+            mActivity.setShowWhenLocked(true);
+        }
 
         WindowManager.LayoutParams lp = mWindow.getAttributes();
         lp.flags |= (WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR
                     | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                    | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                     | WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
+                    // Needed for GPU rendering. Removing it will cause dreams to jank.
                     | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                     | (mFullscreen ? WindowManager.LayoutParams.FLAG_FULLSCREEN : 0)
                     | (mScreenBright ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0)
@@ -1810,7 +1899,7 @@ public class DreamService extends Service implements Window.Callback {
         DumpUtils.dumpAsync(mHandler, (pw1, prefix) -> dumpOnHandler(fd, pw1, args), pw, "", 1000);
     }
 
-    /** @hide */
+    @Hide
     protected void dumpOnHandler(FileDescriptor fd, PrintWriter pw, String[] args) {
         pw.print(mTag + ": ");
         if (mFinished) {
@@ -1838,6 +1927,33 @@ public class DreamService extends Service implements Window.Callback {
             return value;
         }
         return MathUtils.constrain(value, PowerManager.BRIGHTNESS_MIN, PowerManager.BRIGHTNESS_MAX);
+    }
+
+    private boolean dreamSwitcherKeyboardEventsEnabled() {
+        return DreamServiceHelper.dreamSwitcherKeyboardEventsEnabled(mInjector.getResources());
+    }
+
+    private void triggerDreamSwitcherDialog() {
+        if (!dreamSwitcherKeyboardEventsEnabled()) return;
+
+        if (mOverlayConnection != null) {
+            Consumer<IDreamOverlayClient> triggerSwitcherConsumer =
+                    new Consumer<IDreamOverlayClient>() {
+                        @Override
+                        public void accept(IDreamOverlayClient client) {
+                            try {
+                                client.triggerDreamSwitcherDialog();
+                            } catch (RemoteException e) {
+                                Log.e(TAG, "Failed to trigger Dream Switcher dialog", e);
+                            }
+
+                            if (mOverlayConnection != null) {
+                                mOverlayConnection.removeConsumer(this);
+                            }
+                        }
+                    };
+            mOverlayConnection.addConsumer(triggerSwitcherConsumer);
+        }
     }
 
     /**
@@ -1898,9 +2014,7 @@ public class DreamService extends Service implements Window.Callback {
         public void comeToFront() {
             final long token = Binder.clearCallingIdentity();
             try {
-                if (!dreamHandlesBeingObscured()) {
-                    return;
-                }
+
                 post(DreamService::comeToFront);
             } finally {
                 Binder.restoreCallingIdentity(token);
@@ -1936,7 +2050,7 @@ public class DreamService extends Service implements Window.Callback {
         detach();
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final class DreamActivityCallbacks extends Binder {
         private final IBinder mActivityDreamToken;
@@ -1981,8 +2095,6 @@ public class DreamService extends Service implements Window.Callback {
 
     /**
      * Represents metadata defined in {@link android.R.styleable#Dream &lt;dream&gt;}.
-     *
-     * @hide
      */
     @VisibleForTesting
     @TestApi
@@ -2002,9 +2114,8 @@ public class DreamService extends Service implements Window.Callback {
 
         /**
          * The resource identifier for the preview image.
-         *
-         * @hide
          */
+        @Hide
         public final int previewImageResId;
 
         /**
@@ -2023,12 +2134,9 @@ public class DreamService extends Service implements Window.Callback {
         /**
          * Indicates whether the dream is user-selectable.
          */
-        @FlaggedApi(FLAG_USER_SELECTABLE_METADATA)
         public final boolean userSelectable;
 
-        /**
-         * @hide
-         */
+        @Hide
         @VisibleForTesting
         public DreamMetadata(
                 ComponentName settingsActivity,
@@ -2046,19 +2154,14 @@ public class DreamService extends Service implements Window.Callback {
             } else {
                 this.dreamCategory = DREAM_CATEGORY_DEFAULT;
             }
-            if (userSelectableMetadata()) {
-                this.userSelectable = userSelectable;
-            } else {
-                this.userSelectable = DEFAULT_USER_SELECTABLE;
-            }
+            this.userSelectable = userSelectable;
         }
     }
 
     /**
      * Sets the dream overlay component to be used by the dream.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static void setDreamOverlayComponent(Intent intent, ComponentName component) {
         intent.putExtra(DreamService.EXTRA_DREAM_OVERLAY_COMPONENT, component);

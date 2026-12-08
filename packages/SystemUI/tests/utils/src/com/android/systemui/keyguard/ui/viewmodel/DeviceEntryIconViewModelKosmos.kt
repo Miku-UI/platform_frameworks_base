@@ -16,10 +16,12 @@
 
 package com.android.systemui.keyguard.ui.viewmodel
 
+import com.android.keyguard.logging.deviceEntryIconLogger
 import com.android.systemui.accessibility.domain.interactor.accessibilityInteractor
+import com.android.systemui.authentication.domain.interactor.authenticationInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
 import com.android.systemui.deviceentry.domain.interactor.deviceEntrySourceInteractor
-import com.android.systemui.deviceentry.domain.interactor.deviceEntryUdfpsInteractor
+import com.android.systemui.auth.biometrics.fingerprint.udfps.interactor.deviceEntryUdfpsInteractor
 import com.android.systemui.keyguard.domain.interactor.burnInInteractor
 import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.keyguardTransitionInteractor
@@ -50,6 +52,8 @@ val Kosmos.deviceEntryIconViewModel by Fixture {
         deviceEntrySourceInteractor = deviceEntrySourceInteractor,
         accessibilityInteractor = accessibilityInteractor,
         scope = testScope.backgroundScope,
+        logger = deviceEntryIconLogger,
         sceneInteractor = { sceneInteractor },
+        authenticationInteractor = { authenticationInteractor },
     )
 }

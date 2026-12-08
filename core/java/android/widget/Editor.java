@@ -19,10 +19,9 @@ package android.widget;
 import static android.view.ContentInfo.SOURCE_DRAG_AND_DROP;
 import static android.widget.TextView.ACCESSIBILITY_ACTION_SMART_START_ID;
 
-import static com.android.text.flags.Flags.contextMenuHideUnavailableItems;
-
 import android.R;
 import android.animation.ValueAnimator;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -165,9 +164,8 @@ import java.util.Objects;
 
 /**
  * Helper class used by TextView to handle editable text views.
- *
- * @hide
  */
+@Hide
 public class Editor {
     private static final String TAG = "Editor";
     private static final boolean DEBUG_UNDO = false;
@@ -194,10 +192,11 @@ public class Editor {
     private static final int ACTION_MODE_MENU_ITEM_ORDER_COPY = 5;
     private static final int ACTION_MODE_MENU_ITEM_ORDER_PASTE = 6;
     private static final int ACTION_MODE_MENU_ITEM_ORDER_SHARE = 7;
-    private static final int ACTION_MODE_MENU_ITEM_ORDER_SELECT_ALL = 8;
-    private static final int ACTION_MODE_MENU_ITEM_ORDER_REPLACE = 9;
-    private static final int ACTION_MODE_MENU_ITEM_ORDER_AUTOFILL = 10;
-    private static final int ACTION_MODE_MENU_ITEM_ORDER_PASTE_AS_PLAIN_TEXT = 11;
+    private static final int ACTION_MODE_MENU_ITEM_ORDER_LOOK_UP = 8;
+    private static final int ACTION_MODE_MENU_ITEM_ORDER_SELECT_ALL = 9;
+    private static final int ACTION_MODE_MENU_ITEM_ORDER_REPLACE = 10;
+    private static final int ACTION_MODE_MENU_ITEM_ORDER_AUTOFILL = 11;
+    private static final int ACTION_MODE_MENU_ITEM_ORDER_PASTE_AS_PLAIN_TEXT = 12;
     private static final int ACTION_MODE_MENU_ITEM_ORDER_SECONDARY_ASSIST_ACTIONS_START = 50;
     private static final int ACTION_MODE_MENU_ITEM_ORDER_PROCESS_TEXT_INTENT_ACTIONS_START = 100;
 
@@ -473,9 +472,7 @@ public class Editor {
     private final AccessibilitySmartActions mA11ySmartActions;
     private InsertModeController mInsertModeController;
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public Editor(TextView textView) {
         mTextView = textView;
@@ -1246,7 +1243,9 @@ public class Editor {
      * Adjusts selection to the word under last touch offset. Return true if the operation was
      * successfully performed.
      */
-    boolean selectCurrentWord() {
+    @Hide
+    @VisibleForTesting
+    public boolean selectCurrentWord() {
         if (!mTextView.canSelectText()) {
             return false;
         }
@@ -1420,7 +1419,9 @@ public class Editor {
         return TextUtils.packRangeInLong(offset, offset);
     }
 
-    private boolean touchPositionIsInSelection() {
+    @Hide
+    @VisibleForTesting
+    public boolean touchPositionIsInSelection() {
         int selectionStart = mTextView.getSelectionStart();
         int selectionEnd = mTextView.getSelectionEnd();
 
@@ -1435,6 +1436,9 @@ public class Editor {
             Selection.setSelection((Spannable) mTextView.getText(), selectionStart, selectionEnd);
         }
 
+        if (!hasSelectionController()) {
+            return false;
+        }
         SelectionModifierCursorController selectionController = getSelectionController();
         int minOffset = selectionController.getMinTouchOffset();
         int maxOffset = selectionController.getMaxTouchOffset();
@@ -1577,6 +1581,9 @@ public class Editor {
     }
 
     private long getLastTouchOffsets() {
+        if (!hasSelectionController()) {
+            return 0;
+        }
         SelectionModifierCursorController selectionController = getSelectionController();
         final int minOffset = selectionController.getMinTouchOffset();
         final int maxOffset = selectionController.getMaxTouchOffset();
@@ -2586,7 +2593,9 @@ public class Editor {
      *
      * @return true if the drag was started.
      */
-    private boolean selectCurrentWordAndStartDrag() {
+    @Hide
+    @VisibleForTesting
+    public boolean selectCurrentWordAndStartDrag() {
         if (mInsertionActionModeRunnable != null) {
             mTextView.removeCallbacks(mInsertionActionModeRunnable);
         }
@@ -2601,9 +2610,12 @@ public class Editor {
             return false;
         }
         stopTextActionModeWithPreservingSelection();
-        getSelectionController().enterDrag(
-                SelectionModifierCursorController.DRAG_ACCELERATOR_MODE_WORD);
-        return true;
+        if (hasSelectionController()) {
+            getSelectionController().enterDrag(
+                    SelectionModifierCursorController.DRAG_ACCELERATOR_MODE_WORD);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -2620,7 +2632,9 @@ public class Editor {
         return true;
     }
 
-    boolean startActionModeInternal(@TextActionMode int actionMode) {
+    @Hide
+    @VisibleForTesting
+    public boolean startActionModeInternal(@TextActionMode int actionMode) {
         if (extractedTextModeWillBeStarted()) {
             return false;
         }
@@ -2815,7 +2829,9 @@ public class Editor {
         }
     }
 
-    protected void stopTextActionMode() {
+    @Hide
+    @VisibleForTesting
+    public void stopTextActionMode() {
         if (mTextActionMode != null) {
             // This will hide the mSelectionModifierCursorController
             mTextActionMode.finish();
@@ -2842,7 +2858,9 @@ public class Editor {
     /**
      * @return True if this view supports selection handles.
      */
-    boolean hasSelectionController() {
+    @Hide
+    @VisibleForTesting
+    public boolean hasSelectionController() {
         return mSelectionControllerEnabled;
     }
 
@@ -3002,8 +3020,8 @@ public class Editor {
     /**
      *
      * @return whether the Blink runnable is blinking or not, if null return false.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public boolean isBlinking() {
         if (mBlink == null) return false;
@@ -3251,7 +3269,7 @@ public class Editor {
         adjustIconSpacing(menu);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public void setTextContextMenuItems(ContextMenu menu) {
         final TypedArray a = mTextView.getContext().obtainStyledAttributes(new int[]{
@@ -3263,6 +3281,7 @@ public class Editor {
                 android.R.attr.actionModePasteDrawable,
                 android.R.attr.actionModeSelectAllDrawable,
                 android.R.attr.actionModeShareDrawable,
+                android.R.attr.actionModeLookUpDrawable,
         });
 
         final int menuItemOrderUndo = 2;
@@ -3273,135 +3292,93 @@ public class Editor {
         final int menuItemOrderPasteAsPlainText = 7;
         final int menuItemOrderSelectAll = 8;
         final int menuItemOrderShare = 9;
-        final int menuItemOrderAutofill = 10;
+        final int menuItemOrderLookUp = 10;
+        final int menuItemOrderAutofill = 11;
 
-        if (contextMenuHideUnavailableItems()) {
-            if (mTextView.canUndo()) {
-                menu.add(CONTEXT_MENU_GROUP_UNDO_REDO, TextView.ID_UNDO, menuItemOrderUndo,
-                                com.android.internal.R.string.undo)
-                        .setAlphabeticShortcut('z')
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                        .setIcon(a.getDrawable(0));
-            }
-
-            if (mTextView.canRedo()) {
-                menu.add(CONTEXT_MENU_GROUP_UNDO_REDO, TextView.ID_REDO, menuItemOrderRedo,
-                                com.android.internal.R.string.redo)
-                        .setAlphabeticShortcut('z', KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON)
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                        .setIcon(a.getDrawable(1));
-            }
-
-            if (mTextView.canCut()) {
-                menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_CUT, menuItemOrderCut,
-                                com.android.internal.R.string.cut)
-                        .setAlphabeticShortcut('x')
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                        .setIcon(a.getDrawable(2));
-            }
-
-            if (mTextView.canCopy()) {
-                menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_COPY, menuItemOrderCopy,
-                                com.android.internal.R.string.copy)
-                        .setAlphabeticShortcut('c')
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                        .setIcon(a.getDrawable(3));
-            }
-
-            if (mTextView.canPaste()) {
-                menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_PASTE, menuItemOrderPaste,
-                                com.android.internal.R.string.paste)
-                        .setAlphabeticShortcut('v')
-                        .setIcon(a.getDrawable(4))
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            }
-
-            if (mTextView.canPasteAsPlainText()) {
-                menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_PASTE_AS_PLAIN_TEXT,
-                                menuItemOrderPasteAsPlainText,
-                                com.android.internal.R.string.paste_as_plain_text)
-                        .setAlphabeticShortcut('v', KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON)
-                        .setIcon(a.getDrawable(4))
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            }
-
-            if (mTextView.canSelectAllText()) {
-                menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_SELECT_ALL,
-                                menuItemOrderSelectAll, com.android.internal.R.string.selectAll)
-                        .setAlphabeticShortcut('a')
-                        .setIcon(a.getDrawable(5))
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            }
-
-            if (mTextView.canShare()) {
-                menu.add(CONTEXT_MENU_GROUP_MISC, TextView.ID_SHARE, menuItemOrderShare,
-                                com.android.internal.R.string.share)
-                        .setIcon(a.getDrawable(6))
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            }
-
-            final String selected = mTextView.getSelectedText();
-            if (mTextView.canRequestAutofill() && (selected == null || selected.isEmpty())) {
-                menu.add(CONTEXT_MENU_GROUP_MISC, TextView.ID_AUTOFILL, menuItemOrderAutofill,
-                                android.R.string.autofill)
-                        .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            }
-        } else {
+        if (mTextView.canUndo()) {
             menu.add(CONTEXT_MENU_GROUP_UNDO_REDO, TextView.ID_UNDO, menuItemOrderUndo,
                             com.android.internal.R.string.undo)
                     .setAlphabeticShortcut('z')
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                    .setIcon(a.getDrawable(0))
-                    .setEnabled(mTextView.canUndo());
+                    .setIcon(a.getDrawable(0));
+        }
+
+        if (mTextView.canRedo()) {
             menu.add(CONTEXT_MENU_GROUP_UNDO_REDO, TextView.ID_REDO, menuItemOrderRedo,
                             com.android.internal.R.string.redo)
                     .setAlphabeticShortcut('z', KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON)
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                    .setIcon(a.getDrawable(1))
-                    .setEnabled(mTextView.canRedo());
+                    .setIcon(a.getDrawable(1));
+        }
 
+        if (mTextView.canCut()) {
             menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_CUT, menuItemOrderCut,
                             com.android.internal.R.string.cut)
                     .setAlphabeticShortcut('x')
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                    .setIcon(a.getDrawable(2))
-                    .setEnabled(mTextView.canCut());
+                    .setIcon(a.getDrawable(2));
+        }
+
+        if (mTextView.canCopy()) {
             menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_COPY, menuItemOrderCopy,
                             com.android.internal.R.string.copy)
                     .setAlphabeticShortcut('c')
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener)
-                    .setIcon(a.getDrawable(3))
-                    .setEnabled(mTextView.canCopy());
+                    .setIcon(a.getDrawable(3));
+        }
+
+        if (mTextView.canPaste()) {
             menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_PASTE, menuItemOrderPaste,
                             com.android.internal.R.string.paste)
                     .setAlphabeticShortcut('v')
-                    .setEnabled(mTextView.canPaste())
                     .setIcon(a.getDrawable(4))
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
+        }
+
+        if (mTextView.canPasteAsPlainText()) {
             menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_PASTE_AS_PLAIN_TEXT,
                             menuItemOrderPasteAsPlainText,
                             com.android.internal.R.string.paste_as_plain_text)
                     .setAlphabeticShortcut('v', KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON)
-                    .setEnabled(mTextView.canPasteAsPlainText())
                     .setIcon(a.getDrawable(4))
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
+        }
+
+        if (mTextView.canSelectAllText()) {
             menu.add(CONTEXT_MENU_GROUP_CLIPBOARD, TextView.ID_SELECT_ALL,
                             menuItemOrderSelectAll, com.android.internal.R.string.selectAll)
                     .setAlphabeticShortcut('a')
-                    .setEnabled(mTextView.canSelectAllText())
                     .setIcon(a.getDrawable(5))
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
+        }
 
+        if (mTextView.canShare()) {
             menu.add(CONTEXT_MENU_GROUP_MISC, TextView.ID_SHARE, menuItemOrderShare,
                             com.android.internal.R.string.share)
-                    .setEnabled(mTextView.canShare())
                     .setIcon(a.getDrawable(6))
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
-            final String selected = mTextView.getSelectedText();
+        }
+
+        ResolveInfo resolveInfo = mTextView.getResolveInfoForLookUpText();
+        if (resolveInfo != null) {
+            MenuItem item = menu.add(
+                            CONTEXT_MENU_GROUP_MISC,
+                            TextView.ID_LOOK_UP,
+                            menuItemOrderLookUp,
+                            com.android.internal.R.string.lookUp)
+                    .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
+            Drawable icon = mTextView.getLookUpTextIcon(resolveInfo);
+            if (icon != null) {
+                item.setIcon(icon);
+            } else {
+                item.setIcon(a.getDrawable(7));
+            }
+        }
+
+        final String selected = mTextView.getSelectedText();
+        if (mTextView.canRequestAutofill() && (selected == null || selected.isEmpty())) {
             menu.add(CONTEXT_MENU_GROUP_MISC, TextView.ID_AUTOFILL, menuItemOrderAutofill,
                             android.R.string.autofill)
-                    .setEnabled(mTextView.canRequestAutofill()
-                            && (selected == null || selected.isEmpty()))
                     .setOnMenuItemClickListener(mOnContextMenuItemClickListener);
         }
         a.recycle();
@@ -3409,8 +3386,8 @@ public class Editor {
 
     /**
      * Adjust icon spacing to align the texts.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public void adjustIconSpacing(ContextMenu menu) {
         int width = -1;
@@ -4540,8 +4517,8 @@ public class Editor {
 
     /**
      * Helper class for UI component (e.g. ActionMode and ContextMenu) with TextClassification.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public class AssistantCallbackHelper {
         private final Map<MenuItem, OnClickListener> mAssistClickHandlers = new HashMap<>();
@@ -4716,16 +4693,21 @@ public class Editor {
             mHasSelection = mode == TextActionMode.SELECTION
                     || (mTextIsSelectable && mode == TextActionMode.TEXT_LINK);
             if (mHasSelection) {
-                SelectionModifierCursorController selectionController = getSelectionController();
-                if (selectionController.mStartHandle == null) {
-                    // As these are for initializing selectionController, hide() must be called.
-                    loadHandleDrawables(false /* overwrite */);
-                    selectionController.initHandles();
-                    selectionController.hide();
+                if (hasSelectionController()) {
+                    SelectionModifierCursorController selectionController =
+                            getSelectionController();
+                    if (selectionController.mStartHandle == null) {
+                        // As these are for initializing selectionController, hide() must be called.
+                        loadHandleDrawables(false /* overwrite */);
+                        selectionController.initHandles();
+                        selectionController.hide();
+                    }
+                    mHandleHeight = Math.max(
+                            mSelectHandleLeft.getMinimumHeight(),
+                            mSelectHandleRight.getMinimumHeight());
+                } else {
+                    mHandleHeight = 0;
                 }
-                mHandleHeight = Math.max(
-                        mSelectHandleLeft.getMinimumHeight(),
-                        mSelectHandleRight.getMinimumHeight());
             } else {
                 InsertionPointCursorController insertionController = getInsertionController();
                 if (insertionController != null) {
@@ -4800,6 +4782,12 @@ public class Editor {
                         .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
             }
 
+            if (mTextView.canLookUpText()) {
+                menu.add(Menu.NONE, TextView.ID_LOOK_UP, ACTION_MODE_MENU_ITEM_ORDER_LOOK_UP,
+                        com.android.internal.R.string.lookUp)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
+
             if (mTextView.canRequestAutofill()) {
                 final String selected = mTextView.getSelectedText();
                 if (selected == null || selected.isEmpty()) {
@@ -4828,6 +4816,15 @@ public class Editor {
             updateSelectAllItem(menu);
             updateReplaceItem(menu);
             mHelper.updateAssistMenuItems(menu, null);
+
+            if (android.view.flags.Flags.forwardTextSelectionToSystemui()
+                    && !mTextView.usesCustomLocalTextClassifier()) {
+                mode.setTextSelection(
+                        mTextView.getText(),
+                        mTextView.getSelectionStart(),
+                        mTextView.getSelectionEnd(),
+                        mTextView.getTextLocales());
+            }
 
             Callback customCallback = getCustomCallback();
             if (customCallback != null) {
@@ -4882,6 +4879,10 @@ public class Editor {
         public void onDestroyActionMode(ActionMode mode) {
             // Clear mTextActionMode not to recursively destroy action mode by clearing selection.
             getSelectionActionModeHelper().onDestroyActionMode();
+            if (android.view.flags.Flags.forwardTextSelectionToSystemui()
+                    && !mTextView.usesCustomLocalTextClassifier()) {
+                mode.clearTextSelection();
+            }
             mTextActionMode = null;
             Callback customCallback = getCustomCallback();
             if (customCallback != null) {
@@ -7051,46 +7052,28 @@ public class Editor {
                     }
 
                     if (isMouse && !isDragAcceleratorActive()) {
-                        if (Flags.fixSelectionViaMouseDragInEditor()) {
-                            final int lastDownOffset =
-                                    mTextView.getOffsetForPosition(
-                                            mTouchState.getLastDownX(), mTouchState.getLastDownY());
-                            // Start dragging and dropping the selected text if:
-                            // 1. The pointer has moved large enough, and
-                            // 2. The last down event occurred within the selected text area.
-                            if (mTextView.hasSelection()
-                                    && !mHaventMovedEnoughToStartDrag
-                                    && lastDownOffset >= mTextView.getSelectionStart()
-                                    && lastDownOffset <= mTextView.getSelectionEnd()) {
-                                startDragAndDrop();
-                                break;
-                            }
-                            final int eventOffset = mTextView.getOffsetForPosition(eventX, eventY);
-                            // Start the character-based drag accelerator if:
-                            // 1. The pointer has moved large enough, and
-                            // 2. The pointer has crossed a character offset boundary since the last
-                            //    down event.
-                            if (!mHaventMovedEnoughToStartDrag && eventOffset != lastDownOffset) {
-                                stopTextActionMode();
-                                enterDrag(DRAG_ACCELERATOR_MODE_CHARACTER);
-                                mDiscardNextActionUp = true;
-                            }
-                        } else {
-                            final int offset = mTextView.getOffsetForPosition(eventX, eventY);
-                            if (mTextView.hasSelection()
-                                    && (!mHaventMovedEnoughToStartDrag || mStartOffset != offset)
-                                    && offset >= mTextView.getSelectionStart()
-                                    && offset <= mTextView.getSelectionEnd()) {
-                                startDragAndDrop();
-                                break;
-                            }
-                            if (mStartOffset != offset) {
-                                // Start character based drag accelerator.
-                                stopTextActionMode();
-                                enterDrag(DRAG_ACCELERATOR_MODE_CHARACTER);
-                                mDiscardNextActionUp = true;
-                                mHaventMovedEnoughToStartDrag = false;
-                            }
+                        final int lastDownOffset =
+                                mTextView.getOffsetForPosition(
+                                        mTouchState.getLastDownX(), mTouchState.getLastDownY());
+                        // Start dragging and dropping the selected text if:
+                        // 1. The pointer has moved large enough, and
+                        // 2. The last down event occurred within the selected text area.
+                        if (mTextView.hasSelection()
+                                && !mHaventMovedEnoughToStartDrag
+                                && lastDownOffset >= mTextView.getSelectionStart()
+                                && lastDownOffset <= mTextView.getSelectionEnd()) {
+                            startDragAndDrop();
+                            break;
+                        }
+                        final int eventOffset = mTextView.getOffsetForPosition(eventX, eventY);
+                        // Start the character-based drag accelerator if:
+                        // 1. The pointer has moved large enough, and
+                        // 2. The pointer has crossed a character offset boundary since the last
+                        //    down event.
+                        if (!mHaventMovedEnoughToStartDrag && eventOffset != lastDownOffset) {
+                            stopTextActionMode();
+                            enterDrag(DRAG_ACCELERATOR_MODE_CHARACTER);
+                            mDiscardNextActionUp = true;
                         }
                     }
 
@@ -8221,9 +8204,8 @@ public class Editor {
      * Accessibility helper for "smart" (i.e. textAssist) actions.
      * Helps ensure that "smart" actions are shown in the accessibility menu.
      * NOTE that these actions are only available when an action mode is live.
-     *
-     * @hide
      */
+    @Hide
     private static final class AccessibilitySmartActions {
 
         private final TextView mTextView;

@@ -17,27 +17,22 @@
 package com.android.server.job;
 
 import static android.app.job.JobParameters.OVERRIDE_HANDLE_ABANDONED_JOBS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.BACK_OFF_POLICY_TYPE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DEADLINE_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.EFFECTIVE_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.INTERNAL_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_START_LATENCY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_STATE_FLAGS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_PREVIOUS_ATTEMPTS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_RESCHEDULES_DUE_TO_ABANDONMENT;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.NUM_UNCOMPLETED_WORK_ITEMS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_FLEX_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PERIODIC_JOB_INTERVAL_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PUBLIC_STOP_REASON;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.REQUESTED_PRIORITY;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STATE;
 import static com.android.server.job.JobConcurrencyManager.WORK_TYPE_NONE;
 import static com.android.server.job.JobSchedulerService.sElapsedRealtimeClock;
 import static com.android.server.job.JobSchedulerService.safelyScaleBytesToKBForHistogram;
@@ -49,6 +44,7 @@ import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.ActivityManager.ProcessState;
 import android.app.ActivityManagerInternal;
+import android.app.AnrTypes;
 import android.app.Notification;
 import android.app.compat.CompatChanges;
 import android.app.job.IJobCallback;
@@ -76,6 +72,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.PowerManager;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.EventLog;
@@ -88,6 +85,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.IBatteryStats;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.modules.expresslog.Counter;
 import com.android.modules.expresslog.Histogram;
@@ -319,8 +317,15 @@ public final class JobServiceContext implements ServiceConnection {
             doJobFinished(this, jobId, reschedule);
         }
 
+        // TODO(b/500373677): Deprecate and remove synchronous abandoned job handling once
+        // rollout is complete.
         @Override
         public void handleAbandonedJob(int jobId) {
+            doHandleAbandonedJob(this, jobId);
+        }
+
+        @Override
+        public void handleAbandonedJobAsync(int jobId) {
             doHandleAbandonedJob(this, jobId);
         }
 
@@ -554,72 +559,9 @@ public final class JobServiceContext implements ServiceConnection {
                 procState = mActivityManagerInternal.getUidProcessState(job.getUid());
             }
 
-            FrameworkStatsLog.write(FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED,
-                    job.isProxyJob() ? new int[]{sourceUid, job.getUid()} : new int[]{sourceUid},
-                    // Given that the source tag is set by the calling app, it should be connected
-                    // to the calling app in the attribution for a proxied job.
-                    job.isProxyJob()
-                            ? new String[]{null, job.getSourceTag()}
-                            : new String[]{job.getSourceTag()},
-                    job.getBatteryName(),
-                    FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED,
-                    JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
-                    job.getStandbyBucket(),
-                    job.getLoggingJobId(),
-                    job.hasChargingConstraint(),
-                    job.hasBatteryNotLowConstraint(),
-                    job.hasStorageNotLowConstraint(),
-                    job.hasTimingDelayConstraint(),
-                    job.hasDeadlineConstraint(),
-                    job.hasIdleConstraint(),
-                    job.hasConnectivityConstraint(),
-                    job.hasContentTriggerConstraint(),
-                    job.isRequestedExpeditedJob(),
-                    job.shouldTreatAsExpeditedJob(),
-                    JobProtoEnums.STOP_REASON_UNDEFINED,
-                    job.getJob().isPrefetch(),
-                    job.getJob().getPriority(),
-                    job.getEffectivePriority(),
-                    job.getNumPreviousAttempts(),
-                    job.getJob().getMaxExecutionDelayMillis(),
-                    isDeadlineExpired,
-                    job.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_CHARGING),
-                    job.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_BATTERY_NOT_LOW),
-                    job.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_STORAGE_NOT_LOW),
-                    job.isConstraintSatisfied(JobStatus.CONSTRAINT_TIMING_DELAY),
-                    job.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_DEVICE_IDLE),
-                    job.isConstraintSatisfied(JobStatus.CONSTRAINT_CONNECTIVITY),
-                    job.isConstraintSatisfied(JobStatus.CONSTRAINT_CONTENT_TRIGGER),
-                    mExecutionStartTimeElapsed - job.enqueueTime,
-                    job.getJob().isUserInitiated(),
-                    job.shouldTreatAsUserInitiatedJob(),
-                    job.getJob().isPeriodic(),
-                    job.getJob().getMinLatencyMillis(),
-                    job.getEstimatedNetworkDownloadBytes(),
-                    job.getEstimatedNetworkUploadBytes(),
-                    job.getWorkCount(),
-                    ActivityManager.processStateAmToProto(procState),
-                    job.getNamespaceHash(),
-                    /* system_measured_source_download_bytes */ 0,
-                    /* system_measured_source_upload_bytes */ 0,
-                    /* system_measured_calling_download_bytes */ 0,
-                    /* system_measured_calling_upload_bytes */ 0,
-                    job.getJob().getIntervalMillis(),
-                    job.getJob().getFlexMillis(),
-                    job.hasFlexibilityConstraint(),
-                    job.isConstraintSatisfied(JobStatus.CONSTRAINT_FLEXIBLE),
-                    job.canApplyTransportAffinities(),
-                    job.getNumAppliedFlexibleConstraints(),
-                    job.getNumDroppedFlexibleConstraints(),
-                    job.getFilteredTraceTag(),
-                    job.getFilteredDebugTags(),
-                    job.getNumAbandonedFailures(),
-                    /* 0 is reserved for UNKNOWN_POLICY */
-                    job.getJob().getBackoffPolicy() + 1,
-                    mService.shouldUseAggressiveBackoff(
-                            job.getNumAbandonedFailures(), job.getSourceUid()));
+            final long jobStateFlags = JobStatus.packStatesToBits(job, isDeadlineExpired);
             sEnqueuedJwiAtJobStart.logSampleWithUid(job.getUid(), job.getWorkCount());
-            traceJobStarted(job, procState);
+            logAndTraceJobStarted(job, procState, jobStateFlags);
             final String sourcePackage = job.getSourcePackageName();
             if (Trace.isTagEnabled(Trace.TRACE_TAG_SYSTEM_SERVER)) {
                 // Use the context's ID to distinguish traces since there'll only be one job
@@ -708,6 +650,36 @@ public final class JobServiceContext implements ServiceConnection {
     @VisibleForTesting
     void setPendingStopReasonLockedForTest(int stopReason) {
         mPendingStopReason = stopReason;
+    }
+
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    boolean isAvailableLocked() {
+        return mAvailable;
+    }
+
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    void setAvailableLockedForTest(boolean available) {
+        mAvailable = available;
+    }
+
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    void setWakeLockForTest(PowerManager.WakeLock wakeLock) {
+        mWakeLock = wakeLock;
+    }
+
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    PowerManager.WakeLock getWakeLockForTest() {
+        return mWakeLock;
+    }
+
+    @VisibleForTesting
+    @GuardedBy("mLock")
+    void setRunningJobWorkTypeForTest(@JobConcurrencyManager.WorkType int workType) {
+        mRunningJobWorkType = workType;
     }
 
     @JobConcurrencyManager.WorkType
@@ -1465,8 +1437,53 @@ public final class JobServiceContext implements ServiceConnection {
 
     /** Process MSG_TIMEOUT here. */
     @VisibleForTesting
+    @SuppressWarnings("GuardedBy") // mJobConcurrencyManager.mLock is the same as mLock
     @GuardedBy("mLock")
     void handleOpTimeoutLocked() {
+        if (mParams == null || mRunningJob == null) {
+            mAnrTimer.discard();
+            if (mVerb != VERB_FINISHED) {
+                Slog.e(TAG, "Context stuck in active verb " + VERB_STRINGS[mVerb]
+                        + " with null job/params; resetting context.");
+                final JobStatus job = mRunningJob;
+                final int workType = mRunningJobWorkType;
+                if (mWakeLock != null) {
+                    mWakeLock.release();
+                    mWakeLock = null;
+                }
+                try {
+                    mContext.unbindService(this);
+                } catch (Exception e) {
+                    // Service might not be bound.
+                }
+                final int reschedulingStopReason, reschedulingInternalStopReason;
+                if (mDeathMarkStopReason != JobParameters.STOP_REASON_UNDEFINED) {
+                    reschedulingStopReason = mDeathMarkStopReason;
+                    reschedulingInternalStopReason = mDeathMarkInternalStopReason;
+                } else if (mParams != null) {
+                    reschedulingStopReason = mParams.getStopReason();
+                    reschedulingInternalStopReason = mParams.getInternalStopReasonCode();
+                } else {
+                    reschedulingStopReason = JobParameters.STOP_REASON_UNDEFINED;
+                    reschedulingInternalStopReason = JobParameters.INTERNAL_STOP_REASON_TIMEOUT;
+                }
+                resetInternalStateLocked();
+                if (job != null) {
+                    mNotificationCoordinator.removeNotificationAssociation(this,
+                            reschedulingStopReason, job);
+                    if (job.isUserVisibleJob()) {
+                        mService.informObserversOfUserVisibleJobChange(this, job, false);
+                    }
+                    mJobConcurrencyManager.onJobCompletedLocked(this, job, workType);
+                    mCompletedListener.onJobCompletedLocked(job,
+                            reschedulingStopReason, reschedulingInternalStopReason,
+                            /* needsReschedule= */ true);
+                }
+            } else if (DEBUG) {
+                Slog.d(TAG, "handleOpTimeoutLocked called post-finish with null params/job.");
+            }
+            return;
+        }
         switch (mVerb) {
             case VERB_BINDING:
                 // The system may have been too busy. Don't drop the job or trigger an ANR.
@@ -1538,8 +1555,7 @@ public final class JobServiceContext implements ServiceConnection {
                     final StringBuilder stopMessage = new StringBuilder("timeout while executing");
                     final StringBuilder debugStopReason = new StringBuilder("client timed out");
 
-                    if (android.app.job.Flags.handleAbandonedJobs()
-                            && executing != null
+                    if (executing != null
                             && !CompatChanges.isChangeEnabled(
                                     OVERRIDE_HANDLE_ABANDONED_JOBS, executing.getSourceUid())
                             && executing.isAbandoned()) {
@@ -1639,12 +1655,14 @@ public final class JobServiceContext implements ServiceConnection {
                     debugReason);
         }
         if (triggerAnr) {
-            if (Flags.includeJobNameInAnrMessage()) {
-                final String jobName = mRunningJob != null
-                        ? mRunningJob.getBatteryName() : "<null>";
-                anrMessage = anrMessage + " for " + jobName;
-            }
-            final TimeoutRecord tr = TimeoutRecord.forJobService(anrMessage);
+            final String jobName = mRunningJob != null
+                    ? mRunningJob.getBatteryName() : "<null>";
+            anrMessage = anrMessage + " for " + jobName;
+            TimeoutRecordTracker recordTracker = mActivityManagerInternal.getTimeoutRecordTracker();
+            final TimeoutRecord tr = recordTracker.getOrCreateTimeoutRecord(
+                    TimeoutRecord.NO_ORIGINATION_ID,
+                    AnrTypes.ANR_TYPE_JOB_SERVICE_START, SystemClock.uptimeMillis());
+            tr.setReason(anrMessage);
             mAnrTimer.accept(tr);
             mActivityManagerInternal.appNotResponding(
                     mRunningJob.serviceProcessName, mRunningJob.getUid(), tr);
@@ -1660,6 +1678,7 @@ public final class JobServiceContext implements ServiceConnection {
      * or from acknowledging the stop message we sent. Either way, we're done tracking it and
      * we want to clean up internally.
      */
+    @SuppressWarnings("GuardedBy") // mJobConcurrencyManager.mLock is the same as mLock
     @GuardedBy("mLock")
     private void closeAndCleanupJobLocked(boolean reschedule, @Nullable String loggingDebugReason) {
         final JobStatus completedJob;
@@ -1712,76 +1731,10 @@ public final class JobServiceContext implements ServiceConnection {
             // for the proc states worse than TRANSIENT_BACKGROUND.
             procState = mActivityManagerInternal.getUidProcessState(completedJob.getUid());
         }
-        FrameworkStatsLog.write(FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED,
-                completedJob.isProxyJob()
-                        ? new int[]{sourceUid, completedJob.getUid()} : new int[]{sourceUid},
-                // Given that the source tag is set by the calling app, it should be connected
-                // to the calling app in the attribution for a proxied job.
-                completedJob.isProxyJob()
-                        ? new String[]{null, completedJob.getSourceTag()}
-                        : new String[]{completedJob.getSourceTag()},
-                completedJob.getBatteryName(),
-                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED,
-                loggingInternalStopReason, completedJob.getStandbyBucket(),
-                completedJob.getLoggingJobId(),
-                completedJob.hasChargingConstraint(),
-                completedJob.hasBatteryNotLowConstraint(),
-                completedJob.hasStorageNotLowConstraint(),
-                completedJob.hasTimingDelayConstraint(),
-                completedJob.hasDeadlineConstraint(),
-                completedJob.hasIdleConstraint(),
-                completedJob.hasConnectivityConstraint(),
-                completedJob.hasContentTriggerConstraint(),
-                completedJob.isRequestedExpeditedJob(),
-                completedJob.startedAsExpeditedJob,
-                loggingStopReason,
-                completedJob.getJob().isPrefetch(),
-                completedJob.getJob().getPriority(),
-                completedJob.getEffectivePriority(),
-                completedJob.getNumPreviousAttempts(),
-                completedJob.getJob().getMaxExecutionDelayMillis(),
-                mParams.isOverrideDeadlineExpired(),
-                completedJob.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_CHARGING),
-                completedJob.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_BATTERY_NOT_LOW),
-                completedJob.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_STORAGE_NOT_LOW),
-                completedJob.isConstraintSatisfied(JobStatus.CONSTRAINT_TIMING_DELAY),
-                completedJob.isConstraintSatisfied(JobInfo.CONSTRAINT_FLAG_DEVICE_IDLE),
-                completedJob.isConstraintSatisfied(JobStatus.CONSTRAINT_CONNECTIVITY),
-                completedJob.isConstraintSatisfied(JobStatus.CONSTRAINT_CONTENT_TRIGGER),
-                mExecutionStartTimeElapsed - completedJob.enqueueTime,
-                completedJob.getJob().isUserInitiated(),
-                completedJob.startedAsUserInitiatedJob,
-                completedJob.getJob().isPeriodic(),
-                completedJob.getJob().getMinLatencyMillis(),
-                completedJob.getEstimatedNetworkDownloadBytes(),
-                completedJob.getEstimatedNetworkUploadBytes(),
-                completedJob.getWorkCount(),
-                ActivityManager
-                        .processStateAmToProto(procState),
-                completedJob.getNamespaceHash(),
-                TrafficStats.getUidRxBytes(completedJob.getSourceUid())
-                        - mInitialDownloadedBytesFromSource,
-                TrafficStats.getUidTxBytes(completedJob.getSourceUid())
-                        - mInitialUploadedBytesFromSource,
-                TrafficStats.getUidRxBytes(completedJob.getUid())
-                        - mInitialDownloadedBytesFromCalling,
-                TrafficStats.getUidTxBytes(completedJob.getUid())
-                        - mInitialUploadedBytesFromCalling,
-                completedJob.getJob().getIntervalMillis(),
-                completedJob.getJob().getFlexMillis(),
-                completedJob.hasFlexibilityConstraint(),
-                completedJob.isConstraintSatisfied(JobStatus.CONSTRAINT_FLEXIBLE),
-                completedJob.canApplyTransportAffinities(),
-                completedJob.getNumAppliedFlexibleConstraints(),
-                completedJob.getNumDroppedFlexibleConstraints(),
-                completedJob.getFilteredTraceTag(),
-                completedJob.getFilteredDebugTags(),
-                completedJob.getNumAbandonedFailures(),
-                /* 0 is reserved for UNKNOWN_POLICY */
-                completedJob.getJob().getBackoffPolicy() + 1,
-                mService.shouldUseAggressiveBackoff(
-                        completedJob.getNumAbandonedFailures(), completedJob.getSourceUid()));
-        traceJobFinished(completedJob, procState, loggingInternalStopReason, loggingStopReason);
+        final long jobStateFlags = JobStatus.packStatesToBits(completedJob,
+                mParams.isOverrideDeadlineExpired());
+        logAndTraceJobFinished(completedJob, procState, loggingInternalStopReason,
+                loggingStopReason, jobStateFlags);
         if (Trace.isTagEnabled(Trace.TRACE_TAG_SYSTEM_SERVER)) {
             Trace.asyncTraceForTrackEnd(Trace.TRACE_TAG_SYSTEM_SERVER,
                     JobSchedulerService.TRACE_TRACK_NAME, getId());
@@ -1800,28 +1753,13 @@ public final class JobServiceContext implements ServiceConnection {
                 reschedulingStopReason, completedJob);
         if (mWakeLock != null) {
             mWakeLock.release();
+            mWakeLock = null;
         }
         final int workType = mRunningJobWorkType;
         mContext.unbindService(JobServiceContext.this);
         // Ensure this occurs while mRunningCallback is still set.
         removeOpTimeOutLocked();
-        mWakeLock = null;
-        mRunningJob = null;
-        mRunningJobWorkType = WORK_TYPE_NONE;
-        mRunningCallback = null;
-        mParams = null;
-        mVerb = VERB_FINISHED;
-        mCancelled = false;
-        service = null;
-        mAvailable = true;
-        mDeathMarkStopReason = JobParameters.STOP_REASON_UNDEFINED;
-        mDeathMarkInternalStopReason = 0;
-        mDeathMarkDebugReason = null;
-        mLastExecutionDurationStampTimeElapsed = 0;
-        mPendingStopReason = JobParameters.STOP_REASON_UNDEFINED;
-        mPendingInternalStopReason = 0;
-        mPendingDebugStopReason = null;
-        mPendingNetworkChange = null;
+        resetInternalStateLocked();
         if (completedJob.isUserVisibleJob()) {
             mService.informObserversOfUserVisibleJobChange(this, completedJob, false);
         }
@@ -1830,43 +1768,108 @@ public final class JobServiceContext implements ServiceConnection {
                 reschedulingStopReason, reschedulingInternalStopReason, reschedule);
     }
 
-    private void traceJobStarted(JobStatus job, @ProcessState int procState) {
+    /**
+     * Resets all internal execution-tracking state and marks this context as finished
+     * and available for new jobs.
+     */
+    @GuardedBy("mLock")
+    private void resetInternalStateLocked() {
+        mRunningJob = null;
+        mRunningJobWorkType = WORK_TYPE_NONE;
+        mRunningCallback = null;
+        mParams = null;
+        service = null;
+        mExecutionStartTimeElapsed = 0L;
+        mCancelled = false;
+        mDeathMarkStopReason = JobParameters.STOP_REASON_UNDEFINED;
+        mDeathMarkInternalStopReason = 0;
+        mDeathMarkDebugReason = null;
+        mLastExecutionDurationStampTimeElapsed = 0L;
+        mPendingStopReason = JobParameters.STOP_REASON_UNDEFINED;
+        mPendingInternalStopReason = 0;
+        mPendingDebugStopReason = null;
+        mPendingNetworkChange = null;
+        mVerb = VERB_FINISHED;
+        mAvailable = true;
+    }
+
+    @GuardedBy("mLock")
+    private void logAndTraceJobStarted(JobStatus job, @ProcessState int procState,
+            long jobStateFlags) {
+        job.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                jobStateFlags,
+                mExecutionStartTimeElapsed - job.enqueueTime,
+                procState,
+                mService.shouldUseAggressiveBackoff(
+                        job.getNumAbandonedFailures(), job.getSourceUid()),
+                /* systemMeasuredSourceDownloadBytes */ 0,
+                /* systemMeasuredSourceUploadBytes */ 0,
+                /* systemMeasuredCallingDownloadBytes */ 0,
+                /* systemMeasuredCallingUploadBytes */ 0);
+
         if (!mPerfettoTracer.isTraceEnabled()) {
             return;
         }
 
         final int startedState = FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED;
-        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(job.getBatteryName())
+        final String eventName = Flags.internJobNamesInPerfetto()
+                ? JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME
+                : job.getBatteryName();
+        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(eventName)
                 .addField(STATE, startedState);
 
-        addCommonTraceFields(tracer, job, procState)
-            .addField(INTERNAL_STOP_REASON, JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN)
-            .addField(PUBLIC_STOP_REASON, JobProtoEnums.STOP_REASON_UNDEFINED)
-            .emit();
+        addExecutionTraceFields(tracer, job, startedState, procState, jobStateFlags)
+                .addField(INTERNAL_STOP_REASON, JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN)
+                .addField(PUBLIC_STOP_REASON, JobProtoEnums.STOP_REASON_UNDEFINED)
+                .emit();
     }
 
-    private void traceJobFinished(JobStatus completedJob, @ProcessState int procState,
-            int loggingInternalStopReason, int loggingStopReason) {
+    @GuardedBy("mLock")
+    private void logAndTraceJobFinished(JobStatus completedJob, @ProcessState int procState,
+            int loggingInternalStopReason, int loggingStopReason, long jobStateFlags) {
+        completedJob.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED,
+                loggingInternalStopReason,
+                loggingStopReason,
+                jobStateFlags,
+                mExecutionStartTimeElapsed - completedJob.enqueueTime,
+                procState,
+                mService.shouldUseAggressiveBackoff(
+                        completedJob.getNumAbandonedFailures(), completedJob.getSourceUid()),
+                TrafficStats.getUidRxBytes(completedJob.getSourceUid())
+                        - mInitialDownloadedBytesFromSource,
+                TrafficStats.getUidTxBytes(completedJob.getSourceUid())
+                        - mInitialUploadedBytesFromSource,
+                TrafficStats.getUidRxBytes(completedJob.getUid())
+                        - mInitialDownloadedBytesFromCalling,
+                TrafficStats.getUidTxBytes(completedJob.getUid())
+                        - mInitialUploadedBytesFromCalling);
+
         if (!mPerfettoTracer.isTraceEnabled()) {
             return;
         }
         final int finishedState = FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED;
 
-        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(completedJob.getBatteryName())
+        final String eventName = Flags.internJobNamesInPerfetto()
+                ? JobPerfettoTracer.JOB_SCHEDULER_EVENT_NAME
+                : completedJob.getBatteryName();
+
+        JobPerfettoTracer tracer = mPerfettoTracer.startEvent(eventName)
                 .addField(STATE, finishedState);
 
-        addCommonTraceFields(tracer, completedJob, procState)
+        addExecutionTraceFields(tracer, completedJob, finishedState, procState, jobStateFlags)
                 .addField(INTERNAL_STOP_REASON, loggingInternalStopReason)
                 .addField(PUBLIC_STOP_REASON, loggingStopReason)
                 .emit();
     }
 
-    private JobPerfettoTracer addCommonTraceFields(JobPerfettoTracer tracer, JobStatus job,
-            @ProcessState int procState) {
-        return tracer.addField(JOB_ID, job.getLoggingJobId())
-                .addField(SOURCE_UID, job.getSourceUid())
-                .addField(PROXY_UID, job.isProxyJob() ? job.getUid() : -1)
-                .addField(STANDBY_BUCKET, job.getStandbyBucket())
+    @GuardedBy("mLock")
+    private JobPerfettoTracer addExecutionTraceFields(JobPerfettoTracer tracer, JobStatus job,
+            int state, @ProcessState int procState, long jobStateFlags) {
+        return job.addCommonTraceFields(tracer, state, procState)
                 .addField(REQUESTED_PRIORITY, job.getJob().getPriority())
                 .addField(EFFECTIVE_PRIORITY, job.getEffectivePriority())
                 .addField(NUM_PREVIOUS_ATTEMPTS, job.getNumPreviousAttempts())
@@ -1874,12 +1877,11 @@ public final class JobServiceContext implements ServiceConnection {
                 .addField(DELAY_MS, job.getJob().getMinLatencyMillis())
                 .addField(JOB_START_LATENCY_MS, getExecutionStartTimeElapsed() - job.enqueueTime)
                 .addField(NUM_UNCOMPLETED_WORK_ITEMS, job.getWorkCount())
-                .addField(PROC_STATE, ActivityManager.processStateAmToProto(procState))
                 .addField(PERIODIC_JOB_INTERVAL_MS, job.getJob().getIntervalMillis())
                 .addField(PERIODIC_JOB_FLEX_INTERVAL_MS, job.getJob().getFlexMillis())
                 .addField(NUM_RESCHEDULES_DUE_TO_ABANDONMENT, job.getNumAbandonedFailures())
                 .addField(BACK_OFF_POLICY_TYPE, job.getJob().getBackoffPolicy() + 1)
-                .addField(JOB_STATE_FLAGS, JobStatus.packStatesToBits(job));
+                .addField(JOB_STATE_FLAGS, jobStateFlags);
     }
 
     private void applyStoppedReasonLocked(@Nullable String reason) {

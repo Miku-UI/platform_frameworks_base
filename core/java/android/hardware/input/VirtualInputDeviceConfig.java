@@ -19,6 +19,7 @@ package android.hardware.input;
 import static com.android.hardware.input.Flags.createVirtualKeyboardApi;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -33,13 +34,10 @@ import java.util.Objects;
 
 /**
  * Common configurations to create virtual input devices.
- *
- * @hide
  */
 @SystemApi
 @RavenwoodKeepWholeClass
 public abstract class VirtualInputDeviceConfig {
-
     /**
      * The maximum length of a device name (in bytes in UTF-8 encoding).
      *
@@ -51,32 +49,20 @@ public abstract class VirtualInputDeviceConfig {
     private static final ViewBehaviorConfig DEFAULT_VIEW_BEHAVIOR_CONFIG =
             new ViewBehaviorConfig.Builder().build();
 
-    /** The vendor id uniquely identifies the company who manufactured the device. */
-    private final int mVendorId;
-    /**
-     * The product id uniquely identifies which product within the address space of a given vendor,
-     * identified by the device's vendor id.
-     */
-    private final int mProductId;
-    /** The associated display ID of the virtual input device. */
-    private final int mAssociatedDisplayId;
-    /** The name of the virtual input device. */
+    @Hide
     @NonNull
-    private final String mInputDeviceName;
+    protected final BaseVirtualInputDeviceConfig mBaseAidlConfig;
+
     @NonNull
     private final ViewBehaviorConfig mViewBehaviorConfig;
 
     protected VirtualInputDeviceConfig(@NonNull Builder<? extends Builder<?>> builder) {
-        mVendorId = builder.mVendorId;
-        mProductId = builder.mProductId;
-        mAssociatedDisplayId = builder.mAssociatedDisplayId;
-        mInputDeviceName = Objects.requireNonNull(builder.mInputDeviceName, "Missing device name");
-        mViewBehaviorConfig = Objects.requireNonNull(builder.mViewBehaviorConfig,
-                "Missing view behavior config");
+        Objects.requireNonNull(builder.mInputDeviceName, "Missing device name");
+        Objects.requireNonNull(builder.mViewBehaviorConfig, "Missing view behavior config");
 
         // Check if no display association is allowed.
         if (!createVirtualKeyboardApi()) {
-            if (mAssociatedDisplayId == Display.INVALID_DISPLAY) {
+            if (builder.mAssociatedDisplayId == Display.INVALID_DISPLAY) {
                 throw new IllegalArgumentException(
                         "Display association is required for virtual input devices.");
             }
@@ -85,19 +71,38 @@ public abstract class VirtualInputDeviceConfig {
         // Comparison is greater or equal because the device name must fit into a const char*
         // including the \0-terminator. Therefore the actual number of bytes that can be used
         // for device name is DEVICE_NAME_MAX_LENGTH - 1
-        if (mInputDeviceName.getBytes(StandardCharsets.UTF_8).length >= DEVICE_NAME_MAX_LENGTH) {
+        if (builder.mInputDeviceName.getBytes(StandardCharsets.UTF_8)
+                .length >= DEVICE_NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("Input device name exceeds maximum length of "
-                    + DEVICE_NAME_MAX_LENGTH + "bytes: " + mInputDeviceName);
+                    + DEVICE_NAME_MAX_LENGTH + " bytes: " + builder.mInputDeviceName);
         }
+
+        // Initialise the AIDL structure
+        mBaseAidlConfig = new BaseVirtualInputDeviceConfig();
+        mBaseAidlConfig.vendorId = builder.mVendorId;
+        mBaseAidlConfig.productId = builder.mProductId;
+        mBaseAidlConfig.associatedDisplayId = builder.mAssociatedDisplayId;
+        mBaseAidlConfig.inputDeviceName = builder.mInputDeviceName;
+        mBaseAidlConfig.viewBehaviorConfig = builder.mViewBehaviorConfig.toAidl();
+
+        mViewBehaviorConfig = builder.mViewBehaviorConfig;
+    }
+
+    @Hide
+    protected VirtualInputDeviceConfig(@NonNull BaseVirtualInputDeviceConfig baseAidlConfig) {
+        mBaseAidlConfig = Objects.requireNonNull(baseAidlConfig);
+        mViewBehaviorConfig = baseAidlConfig.viewBehaviorConfig != null
+                ? new ViewBehaviorConfig(baseAidlConfig.viewBehaviorConfig)
+                : DEFAULT_VIEW_BEHAVIOR_CONFIG;
     }
 
     protected VirtualInputDeviceConfig(@NonNull Parcel in) {
-        mVendorId = in.readInt();
-        mProductId = in.readInt();
-        mAssociatedDisplayId = in.readInt();
-        mInputDeviceName = Objects.requireNonNull(in.readString8(), "Missing device name");
-        mViewBehaviorConfig = Objects.requireNonNull(in.readTypedObject(ViewBehaviorConfig.CREATOR),
-                "Missing view behavior config");
+        mBaseAidlConfig = Objects.requireNonNull(
+                in.readTypedObject(BaseVirtualInputDeviceConfig.CREATOR),
+                "Missing base AIDL config");
+        mViewBehaviorConfig = mBaseAidlConfig.viewBehaviorConfig != null
+                ? new ViewBehaviorConfig(mBaseAidlConfig.viewBehaviorConfig)
+                : DEFAULT_VIEW_BEHAVIOR_CONFIG;
     }
 
     /**
@@ -106,7 +111,7 @@ public abstract class VirtualInputDeviceConfig {
      * @see Builder#setVendorId(int) (int)
      */
     public int getVendorId() {
-        return mVendorId;
+        return mBaseAidlConfig.vendorId;
     }
 
     /**
@@ -116,7 +121,7 @@ public abstract class VirtualInputDeviceConfig {
      * @see Builder#setProductId(int)
      */
     public int getProductId() {
-        return mProductId;
+        return mBaseAidlConfig.productId;
     }
 
     /**
@@ -125,7 +130,7 @@ public abstract class VirtualInputDeviceConfig {
      * @see Builder#setAssociatedDisplayId(int)
      */
     public int getAssociatedDisplayId() {
-        return mAssociatedDisplayId;
+        return mBaseAidlConfig.associatedDisplayId;
     }
 
     /**
@@ -135,7 +140,7 @@ public abstract class VirtualInputDeviceConfig {
      */
     @NonNull
     public String getInputDeviceName() {
-        return mInputDeviceName;
+        return mBaseAidlConfig.inputDeviceName;
     }
 
     /**
@@ -152,9 +157,8 @@ public abstract class VirtualInputDeviceConfig {
     /**
      * Returns the {@link ViewBehaviorConfig} for the input device ({@code defaultValue} for
      * default {@link ViewBehaviorConfig}).
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public ViewBehaviorConfig getViewBehaviorConfigOrDefault(
             @Nullable ViewBehaviorConfig defaultValue) {
@@ -166,9 +170,9 @@ public abstract class VirtualInputDeviceConfig {
      * Checks if a display ID is valid.
      *
      * @throws IllegalArgumentException if an invalid display is associated with this device.
-     * @hide
      * @see Builder#setAssociatedDisplayId(int)
      */
+    @Hide
     public void checkForAssociatedDisplay() {
         if (getAssociatedDisplayId() == Display.INVALID_DISPLAY) {
             throw new IllegalArgumentException(
@@ -176,29 +180,47 @@ public abstract class VirtualInputDeviceConfig {
         }
     }
 
+    /**
+     * Serializes this configuration instance into the specified {@link Parcel}.
+     *
+     * @param dest The Parcel in which the object should be written.
+     * @param flags Additional flags about how the object should be written.
+     */
     void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeInt(mVendorId);
-        dest.writeInt(mProductId);
-        dest.writeInt(mAssociatedDisplayId);
-        dest.writeString8(mInputDeviceName);
-        dest.writeTypedObject(mViewBehaviorConfig, flags);
+        dest.writeTypedObject(mBaseAidlConfig, flags);
     }
 
     @Override
     public String toString() {
         return getClass().getName() + "( "
-                + " name=" + mInputDeviceName
-                + " vendorId=" + mVendorId
-                + " productId=" + mProductId
-                + " associatedDisplayId=" + mAssociatedDisplayId
-                + " viewBehaviorConfig=" + mViewBehaviorConfig
+                + " name=" + getInputDeviceName()
+                + " vendorId=" + getVendorId()
+                + " productId=" + getProductId()
+                + " associatedDisplayId=" + getAssociatedDisplayId()
+                + " viewBehaviorConfig=" + getViewBehaviorConfig()
                 + additionalFieldsToString() + ")";
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     String additionalFieldsToString() {
         return "";
+    }
+
+    @Override
+    public boolean equals(@Nullable Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof VirtualInputDeviceConfig that)) {
+            return false;
+        }
+        return Objects.equals(mBaseAidlConfig, that.mBaseAidlConfig);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(mBaseAidlConfig);
     }
 
     /**

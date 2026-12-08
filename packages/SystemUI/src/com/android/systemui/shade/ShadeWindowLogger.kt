@@ -27,7 +27,7 @@ import javax.inject.Inject
 
 private const val TAG = "systemui.shadewindow"
 
-class ShadeWindowLogger @Inject constructor(@ShadeWindowLog private val buffer: LogBuffer) :
+class ShadeWindowLogger @Inject constructor(@param:ShadeWindowLog private val buffer: LogBuffer) :
     ConstantStringsLogger by ConstantStringsLoggerImpl(buffer, TAG) {
 
     fun logNewState(state: Any) {
@@ -120,6 +120,21 @@ class ShadeWindowLogger @Inject constructor(@ShadeWindowLog private val buffer: 
                 int2 = newWidth
             },
             { "Config changed. SceneWindowRootView width updating from $int1 to $int2." },
+        )
+    }
+
+    fun logConfigChangeWidthAdjustWhenVisible(originalWidth: Int, newWidth: Int) {
+        buffer.log(
+            TAG,
+            DEBUG,
+            {
+                int1 = originalWidth
+                int2 = newWidth
+            },
+            {
+                "Config changed while visible. SceneWindowRootView width" +
+                    " updating from $int1 to $int2 (bug fix triggered)."
+            },
         )
     }
 

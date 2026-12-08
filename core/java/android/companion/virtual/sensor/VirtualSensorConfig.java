@@ -22,7 +22,7 @@ import static android.hardware.Sensor.REPORTING_MODE_ONE_SHOT;
 import static android.hardware.Sensor.REPORTING_MODE_ON_CHANGE;
 import static android.hardware.Sensor.REPORTING_MODE_SPECIAL_TRIGGER;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -30,7 +30,6 @@ import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
-import android.companion.virtualdevice.flags.Flags;
 import android.hardware.Sensor;
 import android.hardware.SensorDirectChannel;
 import android.os.Parcel;
@@ -45,8 +44,6 @@ import java.util.Objects;
  * Configuration for creation of a virtual sensor.
  *
  * @see VirtualSensor
- *
- * @hide
  */
 @SystemApi
 public final class VirtualSensorConfig implements Parcelable {
@@ -83,7 +80,7 @@ public final class VirtualSensorConfig implements Parcelable {
 
     private final int mFlags;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "REPORTING_MODE_", value = {
             REPORTING_MODE_CONTINUOUS,
             REPORTING_MODE_ON_CHANGE,
@@ -262,7 +259,6 @@ public final class VirtualSensorConfig implements Parcelable {
      * @see Sensor#isAdditionalInfoSupported()
      * @see android.hardware.SensorAdditionalInfo
      */
-    @FlaggedApi(Flags.FLAG_VIRTUAL_SENSOR_ADDITIONAL_INFO)
     public boolean isAdditionalInfoSupported() {
         return (mFlags & ADDITIONAL_INFO_MASK) > 0;
     }
@@ -279,8 +275,6 @@ public final class VirtualSensorConfig implements Parcelable {
 
     /**
      * Returns the sensor flags.
-     *
-     * @hide
      */
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
     @TestApi
@@ -469,7 +463,6 @@ public final class VirtualSensorConfig implements Parcelable {
          * @see android.hardware.SensorAdditionalInfo
          * @see VirtualSensorAdditionalInfo
          */
-        @FlaggedApi(Flags.FLAG_VIRTUAL_SENSOR_ADDITIONAL_INFO)
         @NonNull
         public VirtualSensorConfig.Builder setAdditionalInfoSupported(
                 boolean additionalInfoSupported) {

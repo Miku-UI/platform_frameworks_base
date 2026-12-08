@@ -21,10 +21,11 @@ import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.flags.DisableSceneContainer
+import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.flags.andSceneContainer
+import com.android.systemui.notifications.visualalerts.headsup.data.repository.HeadsUpRepository
 import com.android.systemui.shade.transition.LargeScreenShadeInterpolator
 import com.android.systemui.statusbar.StatusBarState
-import com.android.systemui.statusbar.notification.data.repository.HeadsUpRepository
 import com.android.systemui.statusbar.notification.headsup.AvalancheController
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager
 import com.android.systemui.testKosmos
@@ -124,21 +125,21 @@ class AmbientStateTest(flags: FlagsParameterization) : SysuiTestCase() {
 
     // region statusBarState
     @Test
-    fun statusBarState_whenPreviousStateIsNotKeyguardAndChange_shouldSetIsFlingRequiredToFalse() {
-        sut.setStatusBarState(StatusBarState.SHADE)
+    fun statusBarState_whenNewStateIsNotKeyguard_shouldSetIsFlingRequiredToFalse() {
+        sut.setStatusBarState(StatusBarState.KEYGUARD)
         sut.isFlingRequiredAfterLockScreenSwipeUp = true
 
-        sut.setStatusBarState(StatusBarState.KEYGUARD)
+        sut.setStatusBarState(StatusBarState.SHADE)
 
         assertThat(sut.isFlingRequiredAfterLockScreenSwipeUp).isFalse()
     }
 
     @Test
-    fun statusBarState_whenPreviousStateIsKeyguardAndChange_shouldDoNothing() {
-        sut.setStatusBarState(StatusBarState.KEYGUARD)
+    fun statusBarState_whenNewStateIsKeyguard_shouldDoNothing() {
+        sut.setStatusBarState(StatusBarState.SHADE)
         sut.isFlingRequiredAfterLockScreenSwipeUp = true
 
-        sut.setStatusBarState(StatusBarState.SHADE)
+        sut.setStatusBarState(StatusBarState.KEYGUARD)
 
         assertThat(sut.isFlingRequiredAfterLockScreenSwipeUp).isTrue()
     }
@@ -256,14 +257,14 @@ class AmbientStateTest(flags: FlagsParameterization) : SysuiTestCase() {
 
     @Test
     @DisableSceneContainer
-    fun isFlinging_whenNotOnLockScreen_shouldDoNothing() {
+    fun isFlinging_whenNotOnLockScreen_shouldSetIsFlingRequiredToFalse() {
         sut.arrangeFlinging(true)
         sut.setStatusBarState(StatusBarState.SHADE)
         sut.isFlingRequiredAfterLockScreenSwipeUp = true
 
         sut.setFlinging(false)
 
-        assertThat(sut.isFlingRequiredAfterLockScreenSwipeUp).isTrue()
+        assertThat(sut.isFlingRequiredAfterLockScreenSwipeUp).isFalse()
     }
 
     @Test
@@ -404,6 +405,23 @@ class AmbientStateTest(flags: FlagsParameterization) : SysuiTestCase() {
         whenever(headsupRepository.isHeadsUpEntry(anyString())).thenReturn(false)
         sut.isPulsing = true
         assertThat(sut.isPulsing("key")).isFalse()
+    }
+
+    // endregion
+
+    // region isLockscreenStackFadingIn
+    @Test
+    @EnableSceneContainer
+    fun isLockscreenStackFadingIn_enabled_progressZero_returnsTrue() {
+        sut.lockscreenStackFadeInProgress = 0f
+        assertThat(sut.isLockscreenStackFadingIn).isTrue()
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun isLockscreenStackFadingIn_enabled_progressOne_returnsFalse() {
+        sut.lockscreenStackFadeInProgress = 1f
+        assertThat(sut.isLockscreenStackFadingIn).isFalse()
     }
     // endregion
 }

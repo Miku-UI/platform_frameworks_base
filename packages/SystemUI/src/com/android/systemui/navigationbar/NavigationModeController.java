@@ -160,6 +160,14 @@ public class NavigationModeController implements Dumpable {
         mListeners.remove(listener);
     }
 
+    /**
+     * Returns the current navigation bar mode.
+     */
+    @Deprecated
+    public int getNavigationMode() {
+        return getCurrentInteractionMode(mCurrentUserContext);
+    }
+
     public boolean getImeDrawsImeNavBar() {
         return mCurrentUserContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_imeDrawsImeNavBar);
@@ -180,9 +188,6 @@ public class NavigationModeController implements Dumpable {
         if (DEBUG) {
             Log.d(TAG, "getCurrentUserContext: contextUser=" + mContext.getUserId()
                     + " currentUser=" + userId);
-        }
-        if (mContext.getUserId() == userId) {
-            return mContext;
         }
         try {
             return mContext.createPackageContextAsUser(mContext.getPackageName(),

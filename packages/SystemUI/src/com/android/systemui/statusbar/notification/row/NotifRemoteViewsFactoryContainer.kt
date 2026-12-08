@@ -16,8 +16,10 @@
 
 package com.android.systemui.statusbar.notification.row
 
+import com.android.systemui.Flags.notificationRowHardwareUriDecoding
 import com.android.systemui.flags.FeatureFlags
 import com.android.systemui.flags.Flags
+import com.android.systemui.notifications.content.centralizedimageloader.CentralizedImageLoaderFlag
 import com.android.systemui.statusbar.notification.row.icon.NotificationRowIconViewInflaterFactory
 import javax.inject.Inject
 import javax.inject.Provider
@@ -35,6 +37,8 @@ constructor(
     optimizedLinearLayoutFactory: NotificationOptimizedLinearLayoutFactory,
     notificationViewFlipperFactory: Provider<NotificationViewFlipperFactory>,
     notificationRowIconViewInflaterFactory: NotificationRowIconViewInflaterFactory,
+    centralizedImageLayoutInflaterFactory: CentralizedImageLayoutInflaterFactory,
+    notificationImageViewFactory: NotificationImageViewFactory,
 ) : NotifRemoteViewsFactoryContainer {
     override val factories: Set<NotifRemoteViewsFactory> = buildSet {
         add(precomputedTextViewFactory)
@@ -43,6 +47,11 @@ constructor(
         }
         add(optimizedLinearLayoutFactory)
         add(notificationViewFlipperFactory.get())
+        if (CentralizedImageLoaderFlag.isEnabled) {
+            add(centralizedImageLayoutInflaterFactory)
+        } else if (notificationRowHardwareUriDecoding()) {
+            add(notificationImageViewFactory)
+        }
         add(notificationRowIconViewInflaterFactory)
     }
 }

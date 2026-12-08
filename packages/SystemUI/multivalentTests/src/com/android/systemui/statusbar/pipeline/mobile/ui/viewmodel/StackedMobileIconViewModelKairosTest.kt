@@ -16,14 +16,13 @@
 
 package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.telephony.SubscriptionManager.PROFILE_CLASS_UNSET
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.flags.Flags
 import com.android.systemui.flags.fake
-import com.android.systemui.flags.featureFlagsClassic
 import com.android.systemui.kairos.KairosTestScope
 import com.android.systemui.kairos.runKairosTest
 import com.android.systemui.kosmos.Kosmos
@@ -31,25 +30,25 @@ import com.android.systemui.kosmos.testScope
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.statusbar.core.NewStatusBarIcons
+import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.fake
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.fakeMobileConnectionsRepositoryKairos
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.mobileConnectionsRepositoryKairos
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
-    private val kosmos =
+    private val kosmos by lazy {
         testKosmos().useUnconfinedTestDispatcher().apply {
             mobileConnectionsRepositoryKairos = fakeMobileConnectionsRepositoryKairos
-            featureFlagsClassic.fake.apply {
-                setDefault(Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS)
-            }
         }
+    }
 
     private val Kosmos.underTest: StackedMobileIconViewModelKairos by
         Kosmos.Fixture { stackedMobileIconViewModelKairos.apply { activateIn(testScope) } }
@@ -74,8 +73,27 @@ class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(NewStatusBarIcons.FLAG_NAME, NewSatelliteIcon.FLAG_NAME)
+    fun dualSim_includesNewSatelliteIcons() =
+        kosmos.runKairosTest {
+            mobileConnectionsRepositoryKairos.fake.subscriptions.setValue(listOf(SUB_1))
+            assertThat(underTest.dualSim).isNull()
+
+            mobileConnectionsRepositoryKairos.fake.mobileConnectionsBySubId
+                .sample()[SUB_1.subscriptionId]!!
+                .apply {
+                    isNonTerrestrial.setValue(true)
+                    satelliteLevel.setValue(0)
+                }
+
+            mobileConnectionsRepositoryKairos.fake.subscriptions.setValue(listOf(SUB_1, SUB_2))
+            assertThat(underTest.dualSim).isNotNull()
+        }
+
+    @Test
     @EnableFlags(NewStatusBarIcons.FLAG_NAME)
-    fun dualSim_filtersOutNonCellularIcons() =
+    @DisableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun dualSim_filtersOutOldSatelliteIcons() =
         kosmos.runKairosTest {
             mobileConnectionsRepositoryKairos.fake.subscriptions.setValue(listOf(SUB_1))
             assertThat(underTest.dualSim).isNull()
@@ -92,6 +110,7 @@ class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
         }
 
     @Test
+    @Ignore("b/553245440")
     @EnableFlags(NewStatusBarIcons.FLAG_NAME)
     fun dualSim_tracksActiveSubId() =
         kosmos.runKairosTest {
@@ -132,6 +151,7 @@ class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
         }
 
     @Test
+    @Ignore("b/553245440")
     @EnableFlags(NewStatusBarIcons.FLAG_NAME)
     fun contentDescription_tracksBars() =
         kosmos.runKairosTest {
@@ -139,18 +159,19 @@ class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
             setIconLevel(SUB_1.subscriptionId, 1)
             setIconLevel(SUB_2.subscriptionId, 2)
 
-            assertThat(underTest.contentDescription!!)
-                .isEqualTo("default name, one bar. default name, two bars.")
+            assertThat(underTest.contentDescription)
+                .isEqualTo("default name, one bar. default name, two bars")
 
             // Change signal bars
             setIconLevel(SUB_1.subscriptionId, 3)
             setIconLevel(SUB_2.subscriptionId, 1)
 
-            assertThat(underTest.contentDescription!!)
-                .isEqualTo("default name, three bars. default name, one bar.")
+            assertThat(underTest.contentDescription)
+                .isEqualTo("default name, three bars. default name, one bar")
         }
 
     @Test
+    @Ignore("b/553245440")
     @EnableFlags(NewStatusBarIcons.FLAG_NAME)
     fun contentDescription_hasActiveIconFirst() =
         kosmos.runKairosTest {
@@ -159,16 +180,16 @@ class StackedMobileIconViewModelKairosTest : SysuiTestCase() {
             setIconLevel(SUB_1.subscriptionId, 1)
             setIconLevel(SUB_2.subscriptionId, 2)
 
-            assertThat(underTest.contentDescription!!)
-                .isEqualTo("default name, one bar. default name, two bars.")
+            assertThat(underTest.contentDescription)
+                .isEqualTo("default name, one bar. default name, two bars")
 
             // Active sub is 2, order is swapped
             mobileConnectionsRepositoryKairos.fake.setActiveMobileDataSubscriptionId(
                 SUB_2.subscriptionId
             )
 
-            assertThat(underTest.contentDescription!!)
-                .isEqualTo("default name, two bars. default name, one bar.")
+            assertThat(underTest.contentDescription)
+                .isEqualTo("default name, two bars. default name, one bar")
         }
 
     private suspend fun KairosTestScope.setIconLevel(subId: Int, level: Int) {

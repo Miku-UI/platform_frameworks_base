@@ -16,6 +16,10 @@
 
 package android.media.tv.interactive;
 
+import android.graphics.Bitmap;
+import android.media.tv.interactive.OperatorAppServiceInfo;
+import android.os.Bundle;
+
 /**
  * Helper interface for ITvInteractiveAppService to allow the TvInteractiveAppService to notify the
  * TvInteractiveAppManagerService.
@@ -23,4 +27,6 @@ package android.media.tv.interactive;
  */
 oneway interface ITvInteractiveAppServiceCallback {
     void onStateChanged(int type, int state, int error);
+    void onNotifyOperatorAppPackageStatus(in OperatorAppServiceInfo opAppInfo, int status, in Bundle extra);
+    void onSendOperatorAppIcon(in OperatorAppServiceInfo opAppInfo, in Bitmap icon);
 }

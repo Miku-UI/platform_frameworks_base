@@ -21,13 +21,16 @@ import android.app.Service;
 import com.android.systemui.SystemUIService;
 import com.android.systemui.communal.widgets.GlanceableHubWidgetManagerService;
 import com.android.systemui.doze.DozeService;
-import com.android.systemui.dreams.DreamOverlayService;
+import com.android.systemui.dreams.DreamOverlayServiceLegacy;
+import com.android.systemui.dreams.SysUiDreamOverlayService;
 import com.android.systemui.dump.SystemUIAuxiliaryDumpService;
 import com.android.systemui.keyguard.KeyguardService;
 import com.android.systemui.locationbutton.LocationButtonRenderService;
 import com.android.systemui.recordissue.IssueRecordingService;
 import com.android.systemui.recordissue.IssueRecordingServiceLegacy;
 import com.android.systemui.screenrecord.RecordingService;
+import com.android.systemui.selectiontoolbar.app.service.SysUiSelectionToolbarRenderService;
+import com.android.systemui.selectiontoolbar.app.service.SysUiSelectionToolbarRenderService2;
 import com.android.systemui.statusbar.phone.NotificationListenerWithPlugins;
 import com.android.systemui.wallpapers.ImageWallpaper;
 
@@ -62,8 +65,14 @@ public abstract class DefaultServiceBinder {
     /** */
     @Binds
     @IntoMap
-    @ClassKey(DreamOverlayService.class)
-    public abstract Service bindDreamOverlayService(DreamOverlayService service);
+    @ClassKey(DreamOverlayServiceLegacy.class)
+    public abstract Service bindDreamOverlayServiceLegacy(DreamOverlayServiceLegacy service);
+
+    /** */
+    @Binds
+    @IntoMap
+    @ClassKey(SysUiDreamOverlayService.class)
+    public abstract Service bindSysUiDreamOverlayService(SysUiDreamOverlayService service);
 
     /** */
     @Binds
@@ -114,4 +123,18 @@ public abstract class DefaultServiceBinder {
     @IntoMap
     @ClassKey(LocationButtonRenderService.class)
     public abstract Service bindLocationButtonRenderService(LocationButtonRenderService service);
+
+    /** Inject into SysUiSelectionToolbarRenderService */
+    @Binds
+    @IntoMap
+    @ClassKey(SysUiSelectionToolbarRenderService.class)
+    public abstract Service bindSysUiSelectionToolbarRenderService(
+            SysUiSelectionToolbarRenderService service);
+
+    /** Inject into SysUiSelectionToolbarRenderService2 */
+    @Binds
+    @IntoMap
+    @ClassKey(SysUiSelectionToolbarRenderService2.class)
+    public abstract Service bindSysUiSelectionToolbarRenderService2(
+            SysUiSelectionToolbarRenderService2 service);
 }

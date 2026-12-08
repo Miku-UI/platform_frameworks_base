@@ -76,14 +76,12 @@ public final class GetValueRequest implements Parcelable {
         mPreferenceKey = Objects.requireNonNull(in.readString8());
     }
 
-    /** @hide */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeString8(mScreenKey);
         dest.writeString8(mPreferenceKey);
     }
 
-    /** @hide */
     @Override
     public int describeContents() {
         return 0;

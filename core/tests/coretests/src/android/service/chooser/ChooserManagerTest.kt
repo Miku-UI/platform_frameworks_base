@@ -31,7 +31,6 @@ import android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
 import android.content.Intent.FLAG_ACTIVITY_TASK_ON_HOME
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.os.Bundle
-import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
@@ -40,6 +39,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 
+@android.platform.test.annotations.DisabledOnRavenwood
 class ChooserManagerTest {
     @get:Rule
     val mSetFlagsRule: SetFlagsRule = SetFlagsRule()
@@ -49,7 +49,6 @@ class ChooserManagerTest {
         ChooserManager().startSession(mock<Context>(), Intent(ACTION_SEND))
     }
 
-    @EnableFlags(Flags.FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_startSession_intentWithFlags_intentProperlyConfigured() {
         val context = mock<Context>()
@@ -84,7 +83,6 @@ class ChooserManagerTest {
         assertThat(options.isAllowPassThroughOnTouchOutside).isTrue()
     }
 
-    @EnableFlags(Flags.FLAG_INTERACTIVE_CHOOSER)
     @Test
     fun test_getSession_nullForClosedSession() {
         val context = mock<Context>()

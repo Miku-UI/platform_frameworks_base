@@ -16,6 +16,7 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -33,8 +34,8 @@ import java.util.List;
 
 /**
  * Implements {@link InsetsController.Host} for {@link ViewRootImpl}s.
- * @hide
  */
+@Hide
 public class ViewRootInsetsControllerHost implements InsetsController.Host {
 
     private final String TAG = "VRInsetsControllerHost";
@@ -52,6 +53,22 @@ public class ViewRootInsetsControllerHost implements InsetsController.Host {
     @Override
     public Handler getHandler() {
         return mViewRoot.mHandler;
+    }
+
+    @Override
+    public void dispatchWindowInsetsAnimationPrepareToObserver(
+            @NonNull WindowInsetsAnimation animation) {
+        if (mViewRoot.mView != null) {
+            mViewRoot.mAttachInfo.mTreeObserver.dispatchOnWindowInsetsAnimationPrepare(animation);
+        }
+    }
+
+    @Override
+    public void dispatchWindowInsetsAnimationEndToObserver(
+            @NonNull WindowInsetsAnimation animation) {
+        if (mViewRoot.mView != null) {
+            mViewRoot.mAttachInfo.mTreeObserver.dispatchOnWindowInsetsAnimationEnd(animation);
+        }
     }
 
     @Override
@@ -79,14 +96,8 @@ public class ViewRootInsetsControllerHost implements InsetsController.Host {
     @Override
     public void dispatchWindowInsetsAnimationPrepare(@NonNull WindowInsetsAnimation animation,
             boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback) {
-        if (mViewRoot.mView == null) {
-            return;
-        }
-        if (com.android.window.flags.Flags.syncedInsetsAnimation()
-                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback) {
-            return;
-        }
-        mViewRoot.mView.dispatchWindowInsetsAnimationPrepare(animation);
+        mViewRoot.dispatchWindowInsetsAnimationPrepare(animation, isUserAnimation,
+                isResizeAnimation, hasAnimationCallback);
     }
 
     @Nullable

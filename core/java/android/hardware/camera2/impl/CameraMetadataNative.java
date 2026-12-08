@@ -16,11 +16,14 @@
 
 package android.hardware.camera2.impl;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.ImageFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.Path;
+import android.graphics.PathIterator;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraMetadata;
 import android.hardware.camera2.CaptureRequest;
@@ -114,9 +117,7 @@ public class CameraMetadataNative implements Parcelable {
         private final String mFallbackName;
         private final int mHash;
 
-        /**
-         * @hide
-         */
+        @Hide
         public Key(String name, Class<T> type, long vendorId) {
             if (name == null) {
                 throw new NullPointerException("Key needs a valid name");
@@ -131,9 +132,7 @@ public class CameraMetadataNative implements Parcelable {
             mHash = mName.hashCode() ^ mTypeReference.hashCode();
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public Key(String name, String fallbackName, Class<T> type) {
             if (name == null) {
                 throw new NullPointerException("Key needs a valid name");
@@ -274,9 +273,8 @@ public class CameraMetadataNative implements Parcelable {
 
         /**
          * Whether this key's tag is cached.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public final boolean hasTag() {
             return mHasTag;
@@ -284,9 +282,8 @@ public class CameraMetadataNative implements Parcelable {
 
         /**
          * Cache this key's tag.
-         *
-         * @hide
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
         public final void cacheTag(int tag) {
             mHasTag = true;
@@ -306,9 +303,8 @@ public class CameraMetadataNative implements Parcelable {
 
         /**
          * Get the vendor tag provider id.
-         *
-         * @hide
          */
+        @Hide
         public final long getVendorId() {
             return mVendorId;
         }
@@ -423,8 +419,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @param dst Destination metadata
      * @param src Source metadata
-     * @hide
      */
+    @Hide
     public static void update(CameraMetadataNative dst, CameraMetadataNative src) {
         nativeUpdate(dst.mMetadataPtr, src.mMetadataPtr);
     }
@@ -454,23 +450,17 @@ public class CameraMetadataNative implements Parcelable {
         nativeWriteToParcel(dest, mMetadataPtr);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public <T> T get(CameraCharacteristics.Key<T> key) {
         return get(key.getNativeKey());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public <T> T get(CaptureResult.Key<T> key) {
         return get(key.getNativeKey());
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public <T> T get(CaptureRequest.Key<T> key) {
         return get(key.getNativeKey());
     }
@@ -502,8 +492,8 @@ public class CameraMetadataNative implements Parcelable {
      * tags in camera applications.
      *
      * @throws ServiceSpecificException
-     * @hide
      */
+    @Hide
     public static void setupGlobalVendorTagDescriptor() throws ServiceSpecificException {
         int err = nativeSetupGlobalVendorTagDescriptor();
         if (err != 0) {
@@ -552,33 +542,26 @@ public class CameraMetadataNative implements Parcelable {
     }
 
     // Keep up-to-date with camera_metadata.h
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_BYTE = 0;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_INT32 = 1;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_FLOAT = 2;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_INT64 = 3;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_DOUBLE = 4;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int TYPE_RATIONAL = 5;
-    /**
-     * @hide
-     */
+
+    @Hide
     public static final int NUM_TYPES = 6;
 
     private void close() {
@@ -797,6 +780,14 @@ public class CameraMetadataNative implements Parcelable {
                     @SuppressWarnings("unchecked")
                     public <T> T getValue(CameraMetadataNative metadata, Key<T> key) {
                         return (T) metadata.getTonemapCurve();
+                    }
+                });
+        sGetCommandMap.put(
+                CaptureResult.EXTENSION_SUBJECT_SEGMENTATION_PATH.getNativeKey(), new GetCommand() {
+                    @Override
+                    @SuppressWarnings("unchecked")
+                    public <T> T getValue(CameraMetadataNative metadata, Key<T> key) {
+                        return (T) metadata.getSubjectSegmentationPath();
                     }
                 });
         sGetCommandMap.put(
@@ -1313,8 +1304,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @return A list of recommended stream configuration maps for each common use case or null
      *         in case the recommended stream configurations are invalid or incomplete.
-     * @hide
      */
+    @Hide
     public ArrayList<RecommendedStreamConfigurationMap> getRecommendedStreamConfigurations() {
         RecommendedStreamConfiguration[] configurations = getBase(
                 CameraCharacteristics.SCALER_AVAILABLE_RECOMMENDED_STREAM_CONFIGURATIONS);
@@ -1500,9 +1491,7 @@ public class CameraMetadataNative implements Parcelable {
         return ret;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean isUltraHighResolutionSensor() {
         return isCapabilitySupported(
                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR);
@@ -1824,6 +1813,60 @@ public class CameraMetadataNative implements Parcelable {
         return tc;
     }
 
+    private Path getSubjectSegmentationPath() {
+        float[] floats = getBase(CaptureResult.EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA);
+        if (floats == null) {
+            return null;
+        }
+
+        Path path = new Path();
+        int index = 0;
+        while (index < floats.length) {
+            int verb = (int) floats[index++];
+            switch (verb) {
+                case PathIterator.VERB_MOVE:
+                    if (index + 2 > floats.length) throw new AssertionError("Malformed path data");
+                    path.moveTo(floats[index], floats[index + 1]);  // x, y
+                    index += 2;
+                    break;
+                case PathIterator.VERB_LINE:
+                    if (index + 2 > floats.length) throw new AssertionError("Malformed path data");
+                    path.lineTo(floats[index], floats[index + 1]);  // x, y
+                    index += 2;
+                    break;
+                case PathIterator.VERB_QUAD:
+                    if (index + 4 > floats.length) throw new AssertionError("Malformed path data");
+                    path.quadTo(
+                            floats[index], floats[index + 1],  // ctrlX, ctrlY
+                            floats[index + 2], floats[index + 3]);  // endX, endY
+                    index += 4;
+                    break;
+                case PathIterator.VERB_CONIC:
+                    if (index + 5 > floats.length) throw new AssertionError("Malformed path data");
+                    path.conicTo(
+                            floats[index], floats[index + 1],  // ctrlX, ctrlY
+                            floats[index + 2], floats[index + 3],  // endX, endY
+                            floats[index + 4]);  // weight
+                    index += 5;
+                    break;
+                case PathIterator.VERB_CUBIC:
+                    if (index + 6 > floats.length) throw new AssertionError("Malformed path data");
+                    path.cubicTo(
+                            floats[index], floats[index + 1],  // ctrlX, ctrlY
+                            floats[index + 2], floats[index + 3],  // ctrl2X, ctrl2Y
+                            floats[index + 4], floats[index + 5]);  // endX, endY
+                    index += 6;
+                    break;
+                case PathIterator.VERB_CLOSE:
+                    path.close();
+                    break;
+                default:
+                    throw new AssertionError("Unknown path verb: " + verb);
+            }
+        }
+        return path;
+    }
+
     private OisSample[] getOisSamples() {
         long[] timestamps = getBase(CaptureResult.STATISTICS_OIS_TIMESTAMPS);
         float[] xShifts = getBase(CaptureResult.STATISTICS_OIS_X_SHIFTS);
@@ -2048,6 +2091,13 @@ public class CameraMetadataNative implements Parcelable {
                 metadata.setTonemapCurve((TonemapCurve) value);
             }
         });
+        sSetCommandMap.put(CaptureResult.EXTENSION_SUBJECT_SEGMENTATION_PATH.getNativeKey(),
+                new SetCommand() {
+            @Override
+            public <T> void setValue(CameraMetadataNative metadata, T value) {
+                metadata.setSubjectSegmentationPath((Path) value);
+            }
+        });
         sSetCommandMap.put(CaptureResult.JPEG_GPS_LOCATION.getNativeKey(), new SetCommand() {
             @Override
             public <T> void setValue(CameraMetadataNative metadata, T value) {
@@ -2167,6 +2217,72 @@ public class CameraMetadataNative implements Parcelable {
         return true;
     }
 
+    private boolean setSubjectSegmentationPath(Path path) {
+        if (path == null) {
+            setBase(CaptureResult.EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA, null);
+            return true;
+        }
+
+        float[] floats = new float[64];
+        int size = 0;
+
+        float[] points = new float[8];
+        PathIterator it = path.getPathIterator();
+        while (it.hasNext()) {
+            int verb = it.next(points, 0);
+            if (verb == PathIterator.VERB_DONE) {
+                break;
+            }
+
+            int numPoints = 0;
+            switch (verb) {
+                case PathIterator.VERB_MOVE:    numPoints = 2; break;
+                case PathIterator.VERB_LINE:    numPoints = 2; break;
+                case PathIterator.VERB_QUAD:    numPoints = 4; break;
+                case PathIterator.VERB_CONIC:   numPoints = 5; break;
+                case PathIterator.VERB_CUBIC:   numPoints = 6; break;
+                case PathIterator.VERB_CLOSE:   numPoints = 0; break;
+            }
+
+            int needed = 1 + numPoints;
+            if (size + needed > floats.length) {
+                floats = Arrays.copyOf(floats, Math.max(floats.length * 2, size + needed));
+            }
+
+            floats[size++] = (float) verb;
+
+            if (verb == PathIterator.VERB_MOVE) {
+                floats[size++] = points[0];
+                floats[size++] = points[1];
+            } else if (verb == PathIterator.VERB_LINE) {
+                floats[size++] = points[2];
+                floats[size++] = points[3];
+            } else if (verb == PathIterator.VERB_QUAD) {
+                floats[size++] = points[2];
+                floats[size++] = points[3];
+                floats[size++] = points[4];
+                floats[size++] = points[5];
+            } else if (verb == PathIterator.VERB_CONIC) {
+                floats[size++] = points[2];
+                floats[size++] = points[3];
+                floats[size++] = points[4];
+                floats[size++] = points[5];
+                floats[size++] = points[6]; // Weight
+            } else if (verb == PathIterator.VERB_CUBIC) {
+                floats[size++] = points[2];
+                floats[size++] = points[3];
+                floats[size++] = points[4];
+                floats[size++] = points[5];
+                floats[size++] = points[6];
+                floats[size++] = points[7];
+            }
+        }
+
+        float[] result = Arrays.copyOf(floats, size);
+        setBase(CaptureResult.EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA, result);
+        return true;
+    }
+
     private <T> boolean setScalerCropRegion(Rect cropRegion) {
         if (cropRegion == null) {
             return false;
@@ -2232,9 +2348,8 @@ public class CameraMetadataNative implements Parcelable {
      * Set the current camera Id.
      *
      * @param cameraId Current camera id.
-     *
-     * @hide
      */
+    @Hide
     public void setCameraId(int cameraId) {
         mCameraId = cameraId;
     }
@@ -2244,9 +2359,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @param hasMandatoryConcurrentStreams whether the metadata advertises mandatory concurrent
      *        streams.
-     *
-     * @hide
      */
+    @Hide
     public void setHasMandatoryConcurrentStreams(boolean hasMandatoryConcurrentStreams) {
         mHasMandatoryConcurrentStreams = hasMandatoryConcurrentStreams;
     }
@@ -2255,9 +2369,8 @@ public class CameraMetadataNative implements Parcelable {
      * Set the current display size.
      *
      * @param displaySize The current display size.
-     *
-     * @hide
      */
+    @Hide
     public void setDisplaySize(Size displaySize) {
         mDisplaySize = displaySize;
     }
@@ -2266,16 +2379,13 @@ public class CameraMetadataNative implements Parcelable {
      * Set the multi-resolution stream configuration map.
      *
      * @param multiResolutionMap The multi-resolution stream configuration map.
-     *
-     * @hide
      */
+    @Hide
     public void setMultiResolutionStreamConfigurationMap(
             @NonNull Map<String, StreamConfiguration[]> multiResolutionMap) {
         int[] concurrentReaderFormats = null;
-        if (Flags.multiResolutionConcurrentReaders()) {
-            concurrentReaderFormats = get(
-                    CameraCharacteristics.SCALER_CONCURRENT_MULTI_RESOLUTION_FORMATS);
-        }
+        concurrentReaderFormats = get(
+                CameraCharacteristics.SCALER_CONCURRENT_MULTI_RESOLUTION_FORMATS);
         mMultiResolutionStreamConfigurationMap =
                 new MultiResolutionStreamConfigurationMap(multiResolutionMap,
                         concurrentReaderFormats);
@@ -2285,9 +2395,8 @@ public class CameraMetadataNative implements Parcelable {
      * Get the multi-resolution stream configuration map.
      *
      * @return The multi-resolution stream configuration map.
-     *
-     * @hide
      */
+    @Hide
     public MultiResolutionStreamConfigurationMap getMultiResolutionStreamConfigurationMap() {
         return mMultiResolutionStreamConfigurationMap;
     }
@@ -2359,8 +2468,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @param other Metadata to swap with
      * @throws NullPointerException if other was null
-     * @hide
      */
+    @Hide
     public synchronized void swap(CameraMetadataNative other) {
         nativeSwap(mMetadataPtr, other.mMetadataPtr);
         mCameraId = other.mCameraId;
@@ -2373,25 +2482,21 @@ public class CameraMetadataNative implements Parcelable {
 
     /**
      * Set the native metadata vendor id.
-     *
-     * @hide
      */
+    @Hide
     public synchronized void setVendorId(long vendorId) {
         nativeSetVendorId(mMetadataPtr, vendorId);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public synchronized int getEntryCount() {
         return nativeGetEntryCount(mMetadataPtr);
     }
 
     /**
      * Does this metadata contain at least 1 entry?
-     *
-     * @hide
      */
+    @Hide
     public synchronized boolean isEmpty() {
         return nativeIsEmpty(mMetadataPtr);
     }
@@ -2399,18 +2504,16 @@ public class CameraMetadataNative implements Parcelable {
 
     /**
      * Retrieves the pointer to the native shared_ptr<CameraMetadata> as a Java long.
-     *
-     * @hide
      */
+    @Hide
     public long getMetadataPtr() {
         return mMetadataPtr;
     }
 
     /**
      * Return a list containing keys of the given key class for all defined vendor tags.
-     *
-     * @hide
      */
+    @Hide
     public synchronized <K> ArrayList<K> getAllVendorKeys(Class<K> keyClass) {
         if (keyClass == null) {
             throw new NullPointerException();
@@ -2423,9 +2526,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @throws IllegalArgumentException if the key was not recognized
      * @throws NullPointerException if the key was null
-     *
-     * @hide
      */
+    @Hide
     public static int getTag(String key) {
         return nativeGetTagFromKey(key, Long.MAX_VALUE);
     }
@@ -2435,9 +2537,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @throws IllegalArgumentException if the key was not recognized
      * @throws NullPointerException if the key was null
-     *
-     * @hide
      */
+    @Hide
     public static int getTag(String key, long vendorId) {
         return nativeGetTagFromKey(key, vendorId);
     }
@@ -2448,9 +2549,8 @@ public class CameraMetadataNative implements Parcelable {
      * @param tag An integer tag, see e.g. {@link #getTag}
      * @param vendorId A vendor tag provider id
      * @return An int enum for the metadata type, see e.g. {@link #TYPE_BYTE}
-     *
-     * @hide
      */
+    @Hide
     public static int getNativeType(int tag, long vendorId) {
         return nativeGetTypeFromTag(tag, vendorId);
     }
@@ -2463,9 +2563,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * @param tag An integer tag, see e.g. {@link #getTag}
      * @param src An array of bytes, or null to erase the entry
-     *
-     * @hide
      */
+    @Hide
     public synchronized void writeValues(int tag, byte[] src) {
         nativeWriteValues(tag, src, mMetadataPtr);
     }
@@ -2479,8 +2578,8 @@ public class CameraMetadataNative implements Parcelable {
      * @param tag An integer tag, see e.g. {@link #getTag}
      *
      * @return {@code null} if there were 0 entries for this tag, a byte[] otherwise.
-     * @hide
      */
+    @Hide
     public synchronized byte[] readValues(int tag) {
         // TODO: Optimization. Native code returns a ByteBuffer instead.
         return nativeReadValues(tag, mMetadataPtr);
@@ -2491,9 +2590,8 @@ public class CameraMetadataNative implements Parcelable {
      *
      * <p>Visibility for testing/debugging only. The results will not
      * include any synthesized keys, as they are invisible to the native layer.</p>
-     *
-     * @hide
      */
+    @Hide
     public synchronized void dumpToLog() {
         try {
             nativeDump(mMetadataPtr);
@@ -2584,9 +2682,8 @@ public class CameraMetadataNative implements Parcelable {
      * up of.
      *
      * If the camera device isn't a logical camera, return an empty set.
-     *
-     * @hide
      */
+    @Hide
     public Set<String> getPhysicalCameraIds() {
         int[] availableCapabilities = get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
         if (availableCapabilities == null) {

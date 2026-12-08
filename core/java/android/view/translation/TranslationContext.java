@@ -16,6 +16,7 @@
 
 package android.view.translation;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -71,9 +72,8 @@ public final class TranslationContext implements Parcelable {
 
     /**
      * The identifier for the Activity which needs UI translation.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     private final ActivityId mActivityId;
 
@@ -100,8 +100,6 @@ public final class TranslationContext implements Parcelable {
      *
      * NOTE: If the application receiving this ActivityId also provides a ContentCaptureService, it
      * can be used to associate a TranslationRequest with a particular ContentCaptureSession.
-     *
-     * @hide
      */
     @SystemApi
     @Nullable
@@ -129,7 +127,7 @@ public final class TranslationContext implements Parcelable {
     //@formatter:off
 
 
-    /** @hide */
+    @Hide
     @android.annotation.IntDef(flag = true, prefix = "FLAG_", value = {
         FLAG_LOW_LATENCY,
         FLAG_TRANSLITERATION,
@@ -139,9 +137,9 @@ public final class TranslationContext implements Parcelable {
     @DataClass.Generated.Member
     public @interface TranslationFlag {}
 
-    /** @hide */
+    @Hide
     @DataClass.Generated.Member
-    public static String translationFlagToString(@TranslationFlag int value) {
+    public static @NonNull String translationFlagToString(@TranslationFlag int value) {
         return com.android.internal.util.BitUtils.flagsToString(
                 value, TranslationContext::singleTranslationFlagToString);
     }
@@ -166,11 +164,9 @@ public final class TranslationContext implements Parcelable {
             @TranslationFlag int translationFlags,
             @Nullable ActivityId activityId) {
         this.mSourceSpec = sourceSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSourceSpec);
+        java.util.Objects.requireNonNull(mSourceSpec);
         this.mTargetSpec = targetSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mTargetSpec);
+        java.util.Objects.requireNonNull(mTargetSpec);
         this.mTranslationFlags = translationFlags;
 
         com.android.internal.util.Preconditions.checkFlagsArgument(
@@ -240,7 +236,7 @@ public final class TranslationContext implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ TranslationContext(@NonNull Parcel in) {
@@ -254,11 +250,9 @@ public final class TranslationContext implements Parcelable {
         ActivityId activityId = unparcelActivityId(in);
 
         this.mSourceSpec = sourceSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mSourceSpec);
+        java.util.Objects.requireNonNull(mSourceSpec);
         this.mTargetSpec = targetSpec;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mTargetSpec);
+        java.util.Objects.requireNonNull(mTargetSpec);
         this.mTranslationFlags = translationFlags;
 
         com.android.internal.util.Preconditions.checkFlagsArgument(
@@ -311,11 +305,9 @@ public final class TranslationContext implements Parcelable {
                 @NonNull TranslationSpec sourceSpec,
                 @NonNull TranslationSpec targetSpec) {
             mSourceSpec = sourceSpec;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mSourceSpec);
+            java.util.Objects.requireNonNull(mSourceSpec);
             mTargetSpec = targetSpec;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mTargetSpec);
+            java.util.Objects.requireNonNull(mTargetSpec);
         }
 
         /**
@@ -331,9 +323,8 @@ public final class TranslationContext implements Parcelable {
 
         /**
          * The identifier for the Activity which needs UI translation.
-         *
-         * @hide
          */
+        @Hide
         @DataClass.Generated.Member
         public @NonNull Builder setActivityId(@NonNull ActivityId value) {
             checkNotUsed();
@@ -370,10 +361,10 @@ public final class TranslationContext implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1638348645427L,
+            time = 1783571630048L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/translation/TranslationContext.java",
-            inputSignatures = "public static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_LOW_LATENCY\npublic static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_TRANSLITERATION\npublic static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_DEFINITIONS\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mSourceSpec\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mTargetSpec\nprivate final @android.view.translation.TranslationContext.TranslationFlag int mTranslationFlags\nprivate final @android.annotation.Nullable android.app.assist.ActivityId mActivityId\nprivate static  int defaultTranslationFlags()\nprivate static  android.app.assist.ActivityId defaultActivityId()\nprivate  void parcelActivityId(android.os.Parcel,int)\nprivate @android.annotation.Nullable android.app.assist.ActivityId unparcelActivityId(android.os.Parcel)\npublic @android.annotation.SystemApi @android.annotation.Nullable android.app.assist.ActivityId getActivityId()\nclass TranslationContext extends java.lang.Object implements [android.os.Parcelable]\nclass BaseBuilder extends java.lang.Object implements []\n@com.android.internal.util.DataClass(genHiddenConstDefs=true, genToString=true, genBuilder=true)\nclass BaseBuilder extends java.lang.Object implements []")
+            inputSignatures = "public static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_LOW_LATENCY\npublic static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_TRANSLITERATION\npublic static final @android.view.translation.TranslationContext.TranslationFlag int FLAG_DEFINITIONS\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mSourceSpec\nprivate final @android.annotation.NonNull android.view.translation.TranslationSpec mTargetSpec\nprivate final @android.view.translation.TranslationContext.TranslationFlag int mTranslationFlags\nprivate final @android.annotation.Nullable android.app.assist.ActivityId mActivityId\nprivate static  int defaultTranslationFlags()\nprivate static  android.app.assist.ActivityId defaultActivityId()\nprivate  void parcelActivityId(android.os.Parcel,int)\nprivate @android.annotation.Nullable android.app.assist.ActivityId unparcelActivityId(android.os.Parcel)\npublic @android.annotation.SystemApi @android.annotation.Nullable android.app.assist.ActivityId getActivityId()\nclass TranslationContext extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genHiddenConstDefs=true, genToString=true, genBuilder=true)\nclass BaseBuilder extends java.lang.Object implements []")
     @Deprecated
     private void __metadata() {}
 

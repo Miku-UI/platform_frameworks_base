@@ -29,7 +29,7 @@ import androidx.core.util.keyIterator
 import androidx.core.util.valueIterator
 import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.jank.InteractionJankMonitor
-import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
@@ -38,11 +38,13 @@ import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger
+import com.android.wm.shell.desktopmode.DesktopScrimController
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.ReturnToDragStartAnimator
 import com.android.wm.shell.desktopmode.ToggleResizeDesktopTaskTransitionHandler
-import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekState
+import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
 import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
@@ -52,6 +54,7 @@ import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.FocusTransitionObserver
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.WindowDecorationWrapper
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainCoroutineDispatcher
@@ -75,10 +78,16 @@ class DesktopTilingDecorViewModel(
     private val focusTransitionObserver: FocusTransitionObserver,
     private val mainExecutor: ShellExecutor,
     private val desktopState: DesktopState,
-    private val shellInit: ShellInit,
+    shellInit: ShellInit,
     private val shellController: ShellController,
     private val interactionJankMonitor: InteractionJankMonitor,
-) : DisplayChangeController.OnDisplayChangingListener {
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
+    private val desksOrganizer: DesksOrganizer,
+    private val desktopHomeScreenPeekState: DesktopHomeScreenPeekState,
+    private val desktopScrimController: DesktopScrimController,
+) :
+    DisplayChangeController.OnDisplayChangingListener,
+    DesktopHomeScreenPeekState.OnPeekStateChangeListener {
     @VisibleForTesting
     var tilingHandlerByUserAndDeskId = SparseArray<SparseArray<DesktopTilingWindowDecoration>>()
     var currentUserId: Int = -1
@@ -86,7 +95,15 @@ class DesktopTilingDecorViewModel(
     init {
         // TODO(b/374309287): Move this interface implementation to
         // [DesktopModeWindowDecorViewModel] when the migration is done.
-        shellInit.addInitCallback({ displayController.addDisplayChangingController(this) }, this)
+        shellInit.addInitCallback(
+            {
+                if (!Flags.enableWindowRepositioningOnRotation()) {
+                    displayController.addDisplayChangingController(this)
+                }
+                desktopHomeScreenPeekState.addListener(this)
+            },
+            this,
+        )
     }
 
     fun snapToHalfScreen(
@@ -94,9 +111,11 @@ class DesktopTilingDecorViewModel(
         windowDecoration: WindowDecorationWrapper,
         position: DesktopTasksController.SnapPosition,
         currentBounds: Rect,
+        destinationDisplayId: Int,
         destinationBounds: Rect? = null,
+        onAnimationStart: OnAnimationStartListener? = null,
     ): Boolean {
-        val deskId = getCurrentActiveDeskForDisplay(taskInfo.displayId) ?: return false
+        val deskId = getCurrentActiveOrDefaultDeskForDisplay(destinationDisplayId) ?: return false
         val handler =
             tilingHandlerByUserAndDeskId
                 .getOrElse(currentUserId) {
@@ -114,7 +133,7 @@ class DesktopTilingDecorViewModel(
                             syncQueue,
                             displayController,
                             taskResourceLoader,
-                            taskInfo.displayId,
+                            destinationDisplayId,
                             deskId,
                             rootTdaOrganizer,
                             transitions,
@@ -128,6 +147,9 @@ class DesktopTilingDecorViewModel(
                             desktopState,
                             shellController,
                             interactionJankMonitor,
+                            decorThemeUtilFactory = decorThemeUtilFactory,
+                            desksOrganizer = desksOrganizer,
+                            desktopScrimController = desktopScrimController,
                         )
                         .also { userHandlerList[deskId] = it }
                 }
@@ -138,16 +160,17 @@ class DesktopTilingDecorViewModel(
             position,
             currentBounds,
             destinationBounds,
+            onAnimationStart,
         )
     }
 
     fun removeTaskIfTiled(displayId: Int, taskId: Int) {
-        val deskId = getCurrentActiveDeskForDisplay(displayId) ?: return
+        val deskId = getCurrentActiveOrDefaultDeskForDisplay(displayId) ?: return
         tilingHandlerByUserAndDeskId[currentUserId]?.get(deskId)?.removeTaskIfTiled(taskId)
     }
 
     fun moveTaskToFrontIfTiled(taskInfo: RunningTaskInfo): Boolean {
-        val deskId = getCurrentActiveDeskForDisplay(taskInfo.displayId) ?: return false
+        val deskId = getCurrentActiveOrDefaultDeskForDisplay(taskInfo.displayId) ?: return false
         // Always pass focus=true because taskInfo.isFocused is not updated yet.
         return tilingHandlerByUserAndDeskId[currentUserId]
             ?.get(deskId)
@@ -161,12 +184,14 @@ class DesktopTilingDecorViewModel(
         }
     }
 
+    @Suppress("UnusedParameter")
     fun onDeskSwitchAnimationStarting(displayId: Int, fromDeskId: Int, toDeskId: Int) {
         val userHandlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
         userHandlers[fromDeskId]?.hideDividerBar()
         userHandlers[toDeskId]?.hideDividerBar()
     }
 
+    @Suppress("UnusedParameter")
     fun onDeskSwitchAnimationEnded(displayId: Int, deskId: Int) {
         val userHandlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
         userHandlers[deskId]?.showDividerBar(isTilingVisibleAfterRecents = false)
@@ -175,8 +200,28 @@ class DesktopTilingDecorViewModel(
     fun onOverviewAnimationEndedToSameDesk() {
         val activeUserHandlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
         for (tilingHandler in activeUserHandlers.valueIterator()) {
-            tilingHandler.onRecentsAnimationEndedToSameDesk()
+            if (Flags.enableHomeScreenPeeking()) {
+                tilingHandler.onRecentsAnimationEndedToSameDesk(desktopHomeScreenPeekState)
+            } else {
+                tilingHandler.onRecentsAnimationEndedToSameDesk()
+            }
         }
+    }
+
+    override fun onPeekStarted(deskId: Int) {
+        if (!Flags.enableHomeScreenPeeking()) {
+            return
+        }
+        val activeUserHandlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
+        activeUserHandlers[deskId]?.hideDividerBar()
+    }
+
+    override fun onUnpeekFinished(deskId: Int) {
+        if (!Flags.enableHomeScreenPeeking()) {
+            return
+        }
+        val activeUserHandlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
+        activeUserHandlers[deskId]?.showDividerBar(isTilingVisibleAfterRecents = false)
     }
 
     fun getDividerBounds(deskId: Int): Rect =
@@ -189,10 +234,9 @@ class DesktopTilingDecorViewModel(
         newToOldDpiRatio: Double,
     ) {
         val handlers = tilingHandlerByUserAndDeskId[currentUserId] ?: return
-        val config = newConfig ?: return
         for (handler in handlers.valueIterator()) {
             if (handler.displayId == displayId)
-                handler.onDensityChanged(config, oldStableBounds, newToOldDpiRatio)
+                handler.onDisplayLayoutChanged(newConfig, oldStableBounds, newToOldDpiRatio)
         }
     }
 
@@ -268,7 +312,7 @@ class DesktopTilingDecorViewModel(
                 stableBounds.bottom,
             )
 
-        val deskId = getCurrentActiveDeskForDisplay(displayId) ?: return snapBounds
+        val deskId = getCurrentActiveOrDefaultDeskForDisplay(displayId) ?: return snapBounds
         val tilingHandler = tilingHandlerByUserAndDeskId[currentUserId]?.get(deskId)
         return tilingHandler?.getRightSnapBoundsIfTiled() ?: snapBounds
     }
@@ -289,7 +333,7 @@ class DesktopTilingDecorViewModel(
                 stableBounds.bottom,
             )
 
-        val deskId = getCurrentActiveDeskForDisplay(displayId) ?: return snapBounds
+        val deskId = getCurrentActiveOrDefaultDeskForDisplay(displayId) ?: return snapBounds
         val tilingHandler = tilingHandlerByUserAndDeskId[currentUserId]?.get(deskId)
         return tilingHandler?.getLeftSnapBoundsIfTiled() ?: snapBounds
     }
@@ -313,20 +357,9 @@ class DesktopTilingDecorViewModel(
         tilingHandlerByUserAndDeskId[currentUserId]?.get(deskId)?.onExplodedViewReorder(topTaskId)
     }
 
-    fun getCurrentActiveDeskForDisplay(displayId: Int): Int? =
+    fun getCurrentActiveOrDefaultDeskForDisplay(displayId: Int): Int? =
         desktopUserRepositories.current.getActiveDeskId(displayId)
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logW(msg: String, vararg arguments: Any?) {
-        ProtoLog.w(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
+            ?: desktopUserRepositories.current.getDefaultDeskId(displayId)
 
     companion object {
         private const val TAG = "DesktopTilingDecorViewModel"

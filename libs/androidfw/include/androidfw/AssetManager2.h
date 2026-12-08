@@ -25,9 +25,13 @@
 #include <span>
 #include <unordered_map>
 
+#include <ftl/small_vector.h>
+#include "androidfw/sorted_vector_set.h"
+
 #include "android-base/function_ref.h"
 #include "android-base/macros.h"
 #include "androidfw/ApkAssets.h"
+#include "androidfw/ArenaAllocator.h"
 #include "androidfw/Asset.h"
 #include "androidfw/AssetManager.h"
 #include "androidfw/ResourceTypes.h"
@@ -127,7 +131,7 @@ class AssetManager2 {
   bool SetApkAssets(std::initializer_list<ApkAssetsPtr> apk_assets, bool invalidate_caches = true);
   // This one is an optimization - it skips all calculations for applying the currently set
   // configuration, expecting a configuration update later with a forced refresh.
-  void PresetApkAssets(ApkAssetsList apk_assets);
+  bool PresetApkAssets(ApkAssetsList apk_assets);
 
   const ApkAssetsPtr& GetApkAssets(ApkAssetsCookie cookie) const;
   int GetApkAssetsCount() const {
@@ -178,7 +182,7 @@ class AssetManager2 {
   // ('android' package, other libraries) will be excluded from the list.
   // If `exclude_mipmap` is set to true, resource configurations defined for resource type 'mipmap'
   // will be excluded from the list.
-  base::expected<std::set<ResTable_config>, IOError> GetResourceConfigurations(
+  base::expected<sorted_vector_set<ResTable_config>, IOError> GetResourceConfigurations(
       bool exclude_system = false, bool exclude_mipmap = false) const;
 
   // Returns all the locales for which there are resources defined. This includes resource
@@ -346,7 +350,9 @@ class AssetManager2 {
   // resource data failed.
   base::expected<uint32_t, NullOrIOError> GetResourceTypeSpecFlags(uint32_t resid) const;
 
-  base::expected<const std::vector<uint32_t>*, NullOrIOError> GetBagResIdStack(
+  using BagResIdStack = android::ftl::SmallVector<uint32_t, 4>;
+
+  base::expected<const BagResIdStack*, NullOrIOError> GetBagResIdStack(
       uint32_t resid) const;
 
   // Resets the resource resolution structures in preparation for the next resource retrieval.
@@ -373,7 +379,7 @@ class AssetManager2 {
   // A collection of configurations and their associated ResTable_type that match the current
   // AssetManager configuration.
   struct FilteredConfigGroup {
-      std::vector<const TypeSpec::TypeEntry*> type_entries;
+      android::ftl::SmallVector<const TypeSpec::TypeEntry*, 4> type_entries;
   };
 
   // Represents an single package.
@@ -448,7 +454,7 @@ class AssetManager2 {
 
   // Assigns package IDs to all shared library ApkAssets.
   // Should be called whenever the ApkAssets are changed.
-  void BuildDynamicRefTable(ApkAssetsList assets);
+  bool BuildDynamicRefTable(ApkAssetsList assets);
 
   // Purge all resources that are cached and vary by the configuration axis denoted by the
   // bitmask `diff`.
@@ -458,7 +464,7 @@ class AssetManager2 {
   // This should always be called when mutating the AssetManager's configuration or ApkAssets set.
   void RebuildFilterList();
 
-  using AssetsSet = std::set<ApkAssetsPtr>;
+  using AssetsSet = sorted_vector_set<ApkAssetsPtr>;
 
   // Retrieves the APK paths of overlays that overlay non-system packages.
   AssetsSet GetNonSystemOverlays() const;
@@ -468,10 +474,28 @@ class AssetManager2 {
   bool IsSystemPackage(const ConfiguredPackage& package, ApkAssetsCookie cookie,
                        const AssetsSet& non_system_overlays) const;
 
+  struct EnabledBagEntry {
+    ResTable_map map;
+
+    // Even though this struct is only for entries that are enabled, it is important to know
+    // if the entry was flagged so they override unflagged values.
+    bool has_flag;
+  };
+
+  base::expected<std::vector<EnabledBagEntry>, NullOrIOError> GetEnabledBagEntries(
+      const FindEntryResult& entry, incfs::verified_map_ptr<ResTable_map_entry> map) const;
+
+  bool IsEnabled(const ResTable_flagged_map& flagged_entry, ApkAssetsCookie cookie) const;
+
   // AssetManager2::GetBag(resid) wraps this function to track which resource ids have already
   // been seen while traversing bag parents.
   base::expected<const ResolvedBag*, NullOrIOError> GetBag(
-      uint32_t resid, std::vector<uint32_t>& child_resids) const;
+      uint32_t resid, BagResIdStack& child_resids) const;
+
+
+
+  base::expected<ResolvedBag::Entry, NullOrIOError> ResolveBagEntry(
+      const FindEntryResult& entry, uint32_t resid, const ResTable_map* child_map) const;
 
   // Finish an operation that was running with the current asset manager, and clean up the
   // promoted apk assets when the last operation ends.
@@ -505,16 +529,19 @@ class AssetManager2 {
   int32_t display_id_;
   int32_t device_id_;
 
+  // Arena allocator for resolved bags to avoid individual malloc/free overhead.
+  mutable ArenaAllocator bag_arena_;
+
   // Cached set of bags. These are cached because they can inherit keys from parent bags,
-  // which involves some calculation.
-  mutable std::unordered_map<uint32_t, util::unique_cptr<ResolvedBag>> cached_bags_;
+  // which involves some calculation. Pointer references are owned by bag_arena_.
+  mutable sorted_vector_map<uint32_t, const ResolvedBag*> cached_bags_;
 
   // Cached set of bag resid stacks for each bag. These are cached because they might be requested
   // a number of times for each view during View inspection.
-  mutable std::unordered_map<uint32_t, std::vector<uint32_t>> cached_bag_resid_stacks_;
+  mutable sorted_vector_map<uint32_t, BagResIdStack> cached_bag_resid_stacks_;
 
   // Cached set of resolved resource values.
-  mutable std::unordered_map<uint32_t, SelectedValue> cached_resolved_values_;
+  mutable sorted_vector_map<uint32_t, SelectedValue> cached_resolved_values_;
 
   // Tracking the number of the started operations running with the current AssetManager.
   // Finishing the last one clears all promoted apk assets.
@@ -605,7 +632,15 @@ class Theme {
   // NOTE: This function does not do reference traversal. If you want to follow references to other
   // resources to get the "real" value to use, you need to call ResolveReference() after this
   // function.
-  std::optional<AssetManager2::SelectedValue> GetAttribute(uint32_t resid) const;
+  //
+  // `hint` is an optional index into the theme's array of attribute resource
+  // IDs. When supplied, the search will attempt to begin at the position
+  // specified by `hint`. This is an optimization to as theme attribute lookups
+  // are typically in monotonically increasing order, and the `hint` can act as
+  // a cursor during the search. If `hint` is incorrect or out of order, it will
+  // fall back to a regular binary search.
+  std::optional<AssetManager2::SelectedValue> GetAttribute(uint32_t resid,
+                                                           size_t* hint = nullptr) const;
 
   // This is like AssetManager2::ResolveReference(), but also takes care of resolving attribute
   // references to the theme.
@@ -639,6 +674,11 @@ class Theme {
 
   std::vector<uint32_t> keys_;
   std::vector<Entry> entries_;
+
+  // Locates the position of `resid` in `keys_` as a lower bound, resuming from
+  // `*hint` when that cursor is usable, and updates `*hint` to the resulting
+  // position. See GetAttribute(uint32_t, size_t*).
+  std::vector<uint32_t>::const_iterator KeyLowerBound(uint32_t resid, size_t* hint) const;
 };
 
 inline const ResolvedBag::Entry* begin(const ResolvedBag* bag) {

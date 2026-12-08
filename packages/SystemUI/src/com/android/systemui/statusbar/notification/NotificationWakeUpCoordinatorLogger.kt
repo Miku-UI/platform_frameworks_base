@@ -21,7 +21,7 @@ import javax.inject.Inject
 
 class NotificationWakeUpCoordinatorLogger
 @Inject
-constructor(@NotificationLockscreenLog private val buffer: LogBuffer) {
+constructor(@param:NotificationLockscreenLog private val buffer: LogBuffer) {
     private var allowThrottle = true
     private var lastSetDozeAmountLogInputWasFractional = false
     private var lastSetDozeAmountLogState = -1
@@ -180,6 +180,10 @@ constructor(@NotificationLockscreenLog private val buffer: LogBuffer) {
 
     fun logSetWakingUp(wakingUp: Boolean) {
         buffer.log(TAG, DEBUG, { bool1 = wakingUp }, { "setWakingUp(wakingUp=$bool1)" })
+    }
+
+    fun logSetFullyAwake(fullyAwake: Boolean) {
+        buffer.log(TAG, DEBUG, { bool1 = fullyAwake }, { "setFullyAwake(fullyAwake=$bool1)" })
     }
 }
 

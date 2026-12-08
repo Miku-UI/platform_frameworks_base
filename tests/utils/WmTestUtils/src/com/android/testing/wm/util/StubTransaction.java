@@ -87,6 +87,11 @@ public class StubTransaction extends SurfaceControl.Transaction {
     }
 
     @Override
+    public SurfaceControl.Transaction setScale(SurfaceControl sc, float scaleX, float scaleY) {
+        return this;
+    }
+
+    @Override
     public SurfaceControl.Transaction setBufferSize(SurfaceControl sc,
             int w, int h) {
         return this;
@@ -284,6 +289,18 @@ public class StubTransaction extends SurfaceControl.Transaction {
     }
 
     @Override
+    @NonNull
+    public SurfaceControl.Transaction setFrameTimeline(long vsyncId) {
+        return this;
+    }
+
+    @Override
+    @NonNull
+    public SurfaceControl.Transaction setFrameTimelineVsync(long frameTimelineVsyncId) {
+        return this;
+    }
+
+    @Override
     public SurfaceControl.Transaction unsetColor(SurfaceControl sc) {
         return this;
     }
@@ -359,6 +376,17 @@ public class StubTransaction extends SurfaceControl.Transaction {
     @Override
     public SurfaceControl.Transaction toggleClientDrawnRoundedCornersOpt(SurfaceControl sc,
             boolean enable) {
+        return this;
+    }
+
+    @Override
+    public SurfaceControl.Transaction setCompositionFilterFlag(SurfaceControl sc,
+            int compositionFilterFlag) {
+        return this;
+    }
+
+    @Override
+    public SurfaceControl.Transaction setFocusGroup(SurfaceControl sc, int focusGroup) {
         return this;
     }
 }

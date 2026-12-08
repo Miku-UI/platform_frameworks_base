@@ -29,6 +29,14 @@ package {
     default_applicable_licenses: ["frameworks_base_license"],
 }
 
+filegroup {
+    name: "framework-clipdata-sample",
+    srcs: [
+        "core/java/android/content/ClipData.java",
+    ],
+    visibility: ["//visibility:public"],
+}
+
 // Added automatically by a large-scale-change that took the approach of
 // 'apply every license found to every target'. While this makes sure we respect
 // every license restriction, it may not be entirely correct.
@@ -114,10 +122,8 @@ filegroup {
         ":android.hardware.thermal-V3-java-source",
         ":android.hardware.tv.tuner-V3-java-source",
         ":android.security.apc-java-source",
-        ":android.security.authorization-java-source",
         ":android.security.legacykeystore-java-source",
         ":android.security.maintenance-java-source",
-        ":android.security.metrics-java-source",
         ":android.system.keystore2-V6-java-source",
         ":android.hardware.cas-V1-java-source",
         ":credstore_aidl",
@@ -135,6 +141,7 @@ filegroup {
         ":libbinder_aidl",
         ":libcamera_client_aidl",
         ":libcamera_client_framework_aidl",
+        ":libgui_aidl_exports",
         ":libupdate_engine_aidl",
         ":libupdate_engine_stable-V2-java-source",
         ":logd_aidl",
@@ -149,7 +156,6 @@ filegroup {
         // etc.
         ":framework-javastream-protos",
         ":statslog-framework-java-gen", // FrameworkStatsLog.java
-        ":statslog-hwui-java-gen", // HwuiStatsLog.java
         ":audio_policy_configuration_V7_0",
     ],
 }
@@ -245,7 +251,7 @@ java_library {
         "android.hardware.usb.gadget-V1.0-java",
         "android.hardware.usb.gadget-V1.1-java",
         "android.hardware.usb.gadget-V1.2-java",
-        "android.hardware.vibrator-V4-java",
+        "android.hardware.vibrator-V5-java",
         "android.se.omapi-V1-java",
         "android.system.suspend.control.internal-java",
         "devicepolicyprotosnano",
@@ -272,8 +278,8 @@ java_defaults {
     defaults: [
         "android-api-contributor-defaults",
         "framework-aidl-export-defaults",
-        "latest_android_hardware_soundtrigger3_java_static",
         "framework-minus-apex-aconfig-libraries",
+        "system_android_hardware_soundtrigger3_java_static",
     ],
     srcs: [
         ":framework-non-updatable-sources",
@@ -383,6 +389,7 @@ java_defaults {
         // TODO(b/120066492): remove advanced-protection-config.xml when the build system
         // propagates "required" properly.
         "advanced-protection-config.xml",
+        "memory-limiter-config.xml",
         // TODO(b/120066492): remove gps_debug and protolog.conf.json when the build
         // system propagates "required" properly.
         "gps_debug.conf",
@@ -393,6 +400,7 @@ java_defaults {
     libs: [
         "androidx.annotation_annotation",
         "app-compat-annotations",
+        "error_prone_annotations",
         "ext",
         "framework-updatable-stubs-module_libs_api",
         "unsupportedappusage",
@@ -401,6 +409,9 @@ java_defaults {
     ],
     sdk_version: "core_platform",
     static_libs: [
+        "statslog-telephony",
+        "statslog-telephony-common",
+        "statslog-hwui",
         "aconfig_storage_reader_java",
         "android.hardware.common.fmq-V1-java",
         "bouncycastle-repackaged-unbundled",
@@ -436,34 +447,35 @@ java_defaults {
         "sounddose-aidl-java",
         "modules-utils-expresslog",
         "perfetto_trace_javastream_protos_jarjar",
+        "frameworks-base-tracing-javastream-protos",
+        "perfetto_trace_android_track_event_extension_java_protos",
         "libaconfig_java_proto_nano",
         "aconfig_device_paths_java",
         "perfetto_trace_lib_framework_java",
+        "imagedecoder_aidl_interface-java",
+        "memory_budget_service_aidl-java",
     ],
 }
+
+framework_non_updatable_unbundled_impl_libs = [
+    "framework-location.impl",
+    "framework-virtualization.impl",
+] + select(release_flag("RELEASE_TELECOM_MAINLINE_MODULE"), {
+    true: [],
+    default: [
+        "framework-telecom.impl",
+    ],
+}) + select(release_flag("RELEASE_ONDEVICE_INTELLIGENCE_MODULE"), {
+    true: [],
+    default: ["framework-ondeviceintelligence-platform.impl"],
+})
 
 // Collection of non updatable unbundled jars. The list here should match
 // |non_updatable_modules| variable in frameworks/base/api/api.go.
 java_library {
     name: "framework-non-updatable-unbundled-impl-libs",
-    static_libs: [
-        "framework-location.impl",
-        "framework-virtualization.impl",
-    ] + select(release_flag("RELEASE_TELECOM_MAINLINE_MODULE"), {
-        true: [],
-        default: [
-            "framework-telecom.impl",
-        ],
-    }) + select(release_flag("RELEASE_ONDEVICE_INTELLIGENCE_MODULE"), {
-        true: [],
-        default: ["framework-ondeviceintelligence-platform.impl"],
-    }) + select(release_flag("RELEASE_TELEPHONY_MODULE"), {
-        true: [],
-        default: ["framework-platformtelephony.impl"],
-    }) + select(release_flag("RELEASE_CONSCRYPT_NSC"), {
-        true: [],
-        default: ["framework-network-security-config.impl"],
-    }),
+    static_libs: framework_non_updatable_unbundled_impl_libs,
+    exported_static_libs: framework_non_updatable_unbundled_impl_libs,
     sdk_version: "core_platform",
     installable: false,
 }
@@ -489,8 +501,10 @@ java_defaults {
             "ClearIdentityCallNotFollowedByTryFinally",
             "NestedClearCallingIdentityCalls",
             "NonFinalTokenOfOriginalCallingIdentity",
+            "Recycle",
             "RestoreIdentityCallNotInFinallyBlock",
             "ResultOfClearIdentityCallNotStoredInVariable",
+            "UnsafeParcelApi",
             "UnusedTokenOfOriginalCallingIdentity",
             "UseOfCallerAwareMethodsWithClearedIdentity",
         ],
@@ -539,7 +553,9 @@ java_library {
         default: [
             "framework-telecom.stubs.module_lib",
         ],
-    }),
+    }) + [
+        "framework-conscrypt-nsc.stubs.module_lib",
+    ],
     compile_dex: false,
     headers_only: true,
 }
@@ -549,6 +565,7 @@ java_library {
     defaults: [
         "framework-minus-apex-with-libs-defaults",
         "framework-non-updatable-lint-defaults",
+        "framework-non-updatable-optimize-defaults",
         "telecom_framework_minus_apex_visibility_default",
     ],
     installable: true,
@@ -572,7 +589,9 @@ java_library {
     },
     lint: {
         baseline_filename: "lint-baseline.xml",
-        warning_checks: [
+        error_checks: [
+            "RecycleLeaks",
+            "UnsafeRecycle",
             "FlaggedApi",
         ],
     },
@@ -620,6 +639,11 @@ java_library {
         "framework-non-updatable-unbundled-impl-libs",
         "framework-updatable-stubs-module_libs_api",
     ],
+    exported_static_libs: [
+        "framework-minus-apex",
+        "framework-non-updatable-unbundled-impl-libs",
+        "framework-updatable-stubs-module_libs_api",
+    ],
     sdk_version: "core_platform",
     apex_available: ["//apex_available:platform"],
 }
@@ -653,16 +677,10 @@ java_library {
         "documents-ui-compat-config",
         "calendar-provider-compat-config",
         "contacts-provider-platform-compat-config",
-        "SystemUI-application-compat-config",
+        "SystemUI-compat-config",
     ] + select(release_flag("RELEASE_ONDEVICE_INTELLIGENCE_MODULE"), {
         true: [],
         default: ["framework-ondeviceintelligence-platform-compat-config"],
-    }) + select(release_flag("RELEASE_TELEPHONY_MODULE"), {
-        true: [],
-        default: ["framework-platformtelephony-compat-config"],
-    }) + select(release_flag("RELEASE_CONSCRYPT_NSC"), {
-        true: [],
-        default: ["framework-network-security-config-compat-config"],
     }) + select(release_flag("RELEASE_TELECOM_MAINLINE_MODULE"), {
         true: [],
         default: ["framework-telecom-compat-config"],
@@ -772,7 +790,6 @@ filegroup {
         ":opt-net-voip-srcs",
         ":modules-utils-xml-shared-srcs",
         "core/java/**/*.logtags",
-        "**/package.html",
     ],
     visibility: ["//frameworks/base/api"],
 }
@@ -784,6 +801,7 @@ java_library {
     ],
     jarjar_rules: ":framework-jarjar-rules",
     sdk_version: "core_platform",
+    libs: ["framework-annotations-lib"],
     installable: false,
 }
 
@@ -799,4 +817,44 @@ filegroup {
     srcs: [
         "docs/docs-samples-redirect.html",
     ],
+}
+
+genrule {
+    name: "export_policies_textproto",
+    device_first_srcs: [":framework-minus-apex{.plugin_outputs_policies.textproto}"],
+    out: ["policies.textproto"],
+    tools: ["combine_textprotos.py"],
+    // Combine the different `policies.textproto` files from all shards into one.
+    cmd: "$(location combine_textprotos.py) --input $(locations :framework-minus-apex{.plugin_outputs_policies.textproto}) --output $(out)",
+    dist: {
+        targets: [
+            "droidcore",
+            // This allows us to execute `m export_policies_textproto dist` in order
+            // to generate the textproto without running the entire `m dist` command.
+            "export_policies_textproto",
+            "sdk",
+            "sdk_repo",
+        ],
+        dest: "policies.textproto",
+    },
+}
+
+aidl_interface {
+    name: "memory_budget_service_aidl",
+    unstable: true,
+    srcs: [
+        "core/java/android/app/IMemoryBudgetService.aidl",
+    ],
+    local_include_dir: "core/java",
+    backend: {
+        rust: {
+            enabled: true,
+        },
+        cpp: {
+            enabled: true,
+        },
+        java: {
+            enabled: true,
+        },
+    },
 }

@@ -16,10 +16,12 @@
 
 package android.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.content.pm.Signature;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 
 import libcore.util.HexEncoding;
@@ -35,8 +37,9 @@ import java.util.Arrays;
 
 /**
  * Helper functions applicable to packages.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public final class PackageUtils {
 
     private static final int LOW_RAM_BUFFER_SIZE_BYTES = 1 * 1000;            // 1 kB
@@ -158,13 +161,14 @@ public final class PackageUtils {
         }
 
         if (separator == null) {
-            return HexEncoding.encodeToString(sha256DigestBytes, true /* uppercase */);
+            return toHexString(sha256DigestBytes);
         }
 
         int length = sha256DigestBytes.length;
         String[] pieces = new String[length];
         for (int index = 0; index < length; index++) {
-            pieces[index] = HexEncoding.encodeToString(sha256DigestBytes[index], true);
+            pieces[index] = HexEncoding.encodeToString(sha256DigestBytes[index],
+                    /* uppercase= */ true);
         }
 
         return TextUtils.join(separator, pieces);
@@ -236,14 +240,37 @@ public final class PackageUtils {
             @NonNull byte[] fileBuffer, @Nullable String separator) {
         byte[] resultBytes = computeSha256DigestForLargeFileAsBytes(filePath, fileBuffer);
         if (separator == null) {
-            return HexEncoding.encodeToString(resultBytes, false);
+            return HexEncoding.encodeToString(resultBytes, /* uppercase= */ false);
         }
 
         int length = resultBytes.length;
         String[] pieces = new String[length];
         for (int index = 0; index < length; index++) {
-            pieces[index] = HexEncoding.encodeToString(resultBytes[index], true);
+            pieces[index] = HexEncoding.encodeToString(resultBytes[index], /* uppercase= */ true);
         }
         return TextUtils.join(separator, pieces);
+    }
+
+    /**
+     * Computes the SHA256 digests of a list of signatures.
+     */
+    public static @NonNull byte[][] computeSignaturesSha256DigestsBytes(
+            @NonNull Signature[] signatures) {
+        final int n = signatures.length;
+        final byte[][] digests = new byte[n][];
+        for (int i = 0; i < n; i++) {
+            digests[i] = computeSha256DigestBytes(signatures[i].toByteArray());
+        }
+        return digests;
+    }
+
+    /**
+     * Converts a byte array to a hex string in uppercase.
+     */
+    public static @Nullable String toHexString(@Nullable byte[] bytes) {
+        if (bytes == null) {
+            return null;
+        }
+        return HexEncoding.encodeToString(bytes, /* uppercase= */ true);
     }
 }

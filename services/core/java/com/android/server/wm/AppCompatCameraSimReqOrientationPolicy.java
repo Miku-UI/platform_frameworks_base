@@ -25,6 +25,7 @@ import static android.content.res.CameraCompatibilityInfo.isCameraCompatModeActi
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
+import static android.hardware.camera2.CameraMetadata.LENS_FACING_EXTERNAL;
 import static android.view.Display.TYPE_EXTERNAL;
 import static android.view.Surface.ROTATION_0;
 import static android.view.Surface.ROTATION_180;
@@ -41,6 +42,7 @@ import android.app.WindowConfiguration;
 import android.content.res.CameraCompatibilityInfo;
 import android.content.res.CompatibilityInfo;
 import android.os.RemoteException;
+import android.util.ArraySet;
 import android.util.SparseArray;
 import android.view.Surface;
 
@@ -67,6 +69,8 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     private final AppCompatCameraStateSource mCameraStateNotifier;
     @NonNull
     private final CameraStateMonitor mCameraStateMonitor;
+    @NonNull
+    private final AppCompatCameraStateStrategyForTask mCameraStateStrategy;
     @VisibleForTesting
     @NonNull
     final AppCompatCameraRotationState mCameraDisplayRotationProvider;
@@ -83,7 +87,6 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
      *
      * <p>{@link ROTATION_UNDEFINED} if not tracking camera changes.
      */
-    @Surface.Rotation
     private int mDisplayRotation = ROTATION_UNDEFINED;
 
     AppCompatCameraSimReqOrientationPolicy(@NonNull WindowManagerService wmService,
@@ -92,14 +95,15 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
             @NonNull ActivityRefresher activityRefresher) {
         mAtmService = wmService.mAtmService;
         mCameraStateMonitor = cameraStateMonitor;
+        mCameraStateStrategy = cameraStateMonitor.mAppCompatCameraStateStrategy;
         mCameraStateNotifier = cameraStateNotifier;
         mActivityRefresher = activityRefresher;
-        mCameraDisplayRotationProvider = new AppCompatCameraRotationState(wmService);
+        mCameraDisplayRotationProvider = new AppCompatCameraRotationState(wmService,
+                mCameraStateMonitor);
     }
 
     void start() {
         mCameraStateNotifier.addCameraStatePolicy(this);
-        mCameraDisplayRotationProvider.start();
         mIsRunning = true;
     }
 
@@ -124,7 +128,7 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         return (DesktopModeHelper.canEnterDesktopMode(wmService.mContext)
                 || Flags.cameraCompatUnifyCameraPolicies())
                 && wmService.mAppCompatConfiguration
-                        .isCameraCompatSimReqOrientationTreatmentEnabled();
+                .isCameraCompatSimReqOrientationTreatmentEnabled();
     }
 
     @Override
@@ -139,6 +143,9 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         ProtoLog.v(WM_DEBUG_CAMERA_COMPAT,
                 "%s: Policy is notified that Camera %s is opened for package: %s.",
                 TAG_CAMERA_COMPAT, cameraAppInfo.mCameraId, cameraAppInfo.mPackageName);
+        if (Flags.cameraCompatConnectedDisplayTreatmentReenable()) {
+            checkAndUpdateListenerState();
+        }
         final ActivityRecord cameraActivity = getTopActivityFromCameraTask(cameraTask);
         // Do not check orientation outside of the config recompute, as the app's orientation intent
         // might be obscured by a fullscreen override. Especially for apps which have a camera
@@ -161,9 +168,15 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
                     TAG_CAMERA_COMPAT);
             return;
         }
-        if (cameraTask.getDisplayContent().getDisplay().getType() == TYPE_EXTERNAL) {
-            // Camera compat temporarily disabled on the external display.
-            // TODO(b/497656545): enable sensor listener only when needed and allow camera compat.
+        if (!Flags.cameraCompatConnectedDisplayTreatmentReenable()
+                && cameraTask.getDisplayContent().getDisplay().getType() == TYPE_EXTERNAL) {
+            ProtoLog.v(WM_DEBUG_CAMERA_COMPAT, "%s: Skipped due to the flag is not on.",
+                    TAG_CAMERA_COMPAT);
+            return;
+        }
+        if (!isTreatmentAllowedWithOptOut(cameraActivity)) {
+            ProtoLog.v(WM_DEBUG_CAMERA_COMPAT, "%s: Treatment opted out by activity: %s",
+                    TAG_CAMERA_COMPAT, cameraActivity);
             return;
         }
         mDisplayRotation = cameraTask.getDisplayContent().getRotation();
@@ -196,6 +209,9 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     @Override
     public void onCameraClosed(@NonNull CameraAppInfo cameraAppInfo,
             @Nullable WindowProcessController appProcess, @Nullable Task task) {
+        if (Flags.cameraCompatConnectedDisplayTreatmentReenable()) {
+            checkAndUpdateListenerState();
+        }
         mDisplayRotation = ROTATION_UNDEFINED;
         // Top activity in the same task as the camera activity, or `null` if the task is
         // closed.
@@ -255,6 +271,83 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         }
     }
 
+    void onCameraRotatedForExternalDisplay(@Surface.Rotation int rotation) {
+        if (!Flags.cameraCompatConnectedDisplayTreatmentReenable()) {
+            return;
+        }
+        final ArraySet<CameraAppInfo> activeCameras =
+                mCameraStateStrategy.getActiveCameraAppInfos();
+        for (int i = 0; i < activeCameras.size(); i++) {
+            final CameraAppInfo info = activeCameras.valueAt(i);
+            final Task task = mAtmService.mRootWindowContainer.anyTaskForId(info.mTaskId);
+            if (task == null) {
+                continue;
+            }
+            final ActivityRecord r = getTopActivityFromCameraTask(task);
+            if (r != null && isEligibleForExternalDisplaySandboxing(r)) {
+                updateAndDispatchCameraConfiguration(task.mTaskId, r.app, r);
+            }
+        }
+    }
+
+    void onActivityDisplayChanged(@NonNull ActivityRecord activity,
+            @Nullable DisplayContent prevDc, @NonNull DisplayContent newDc) {
+        if (!Flags.cameraCompatConnectedDisplayTreatmentReenable()) {
+            return;
+        }
+        if (mCameraStateMonitor.isCameraRunningForActivity(activity)) {
+            checkAndUpdateListenerState();
+            final Task task = activity.getTask();
+            if (task != null) {
+                updateAndDispatchCameraConfiguration(task.mTaskId, activity.app, activity);
+            }
+        }
+    }
+
+    private void checkAndUpdateListenerState() {
+        if (Flags.cameraCompatConnectedDisplayTreatmentReenable()
+                && hasActiveCameraOnExternalDisplayWithBuiltInCamera()) {
+            mCameraDisplayRotationProvider.enableSensorListener();
+        } else {
+            mCameraDisplayRotationProvider.disableSensorListener();
+        }
+    }
+
+    private boolean hasActiveCameraOnExternalDisplayWithBuiltInCamera() {
+        final ArraySet<CameraAppInfo> activeCameras =
+                mCameraStateStrategy.getActiveCameraAppInfos();
+        for (int i = 0; i < activeCameras.size(); i++) {
+            final CameraAppInfo info = activeCameras.valueAt(i);
+            final Task task = mAtmService.mRootWindowContainer.anyTaskForId(info.mTaskId);
+            if (task == null) {
+                continue;
+            }
+            final ActivityRecord r = getTopActivityFromCameraTask(task);
+            if (r != null && isEligibleForExternalDisplaySandboxing(r)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the activity is eligible for camera compat rotation treatment on external display.
+     *
+     * <p>This is used to manage the lifecycle of the {@link WindowOrientationListener}.
+     * It checks if the app is on external display, using built-in camera, and SRO is allowed,
+     * but does NOT check if the rotations are currently different, as we need the listener
+     * running to detect that.
+     */
+    private boolean isEligibleForExternalDisplaySandboxing(@NonNull ActivityRecord activity) {
+        final Integer cameraFacing = mCameraStateMonitor.getCameraFacing(activity);
+        final boolean externalDisplay = activity.getDisplayContent().getDisplay().getType()
+                == TYPE_EXTERNAL;
+        return mCameraStateMonitor.isCameraRunningForActivity(activity)
+                && cameraFacing != null && cameraFacing != LENS_FACING_EXTERNAL
+                && externalDisplay
+                && isTreatmentAllowedWithOptOut(activity);
+    }
+
     /**
      *
      * @param taskId - task that opened the camera. If camera is closing, this task might not exist,
@@ -270,7 +363,7 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         // Put a placeholder before the activity configuration is recomputed, to make sure the
         // CameraCompatibilityInfo is up to date when queried by other policies, and to skip
         // computation for any app that doesn't have camera opened (i.e. if there are no entries in
-        // mActiveCameraCompat with queried activitiy/task/packageName, return early).
+        // mActiveCameraCompat with queried activity/task/packageName, return early).
         mActiveCameraCompat.put(taskId, null);
         if (activity != null) {
             activity.recomputeConfiguration();
@@ -323,7 +416,7 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         compatibilityInfo.cameraCompatibilityInfo = cameraCompatibilityInfo;
         try {
             ProtoLog.i(WM_DEBUG_CAMERA_COMPAT, "%s: Updating CameraCompatibilityInfo"
-                    + " for package: %s to: %s.", TAG_CAMERA_COMPAT, app.mInfo.packageName,
+                            + " for package: %s to: %s.", TAG_CAMERA_COMPAT, app.mInfo.packageName,
                     compatibilityInfo.cameraCompatibilityInfo);
             // TODO(b/380840084): Consider using a ClientTransaction for this update.
             app.getThread().updatePackageCompatibilityInfo(app.mInfo.packageName,
@@ -350,7 +443,7 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
                     /* checkOrientation= */ true)) {
                 final int displayRotation = getDesiredDisplaySandboxForCompat(activityRecord);
                 final int rotateAndCropRotation = getCameraRotationFromSandboxedDisplayRotation(
-                        activityRecord.getDisplayContent(), displayRotation);
+                        activityRecord, displayRotation);
                 if (isRotateAndCropModeSupported(activityRecord, rotateAndCropRotation)) {
                     // Full compatibility treatment will be applied: sandbox display rotation,
                     // rotate-and-crop the camera feed, and letterbox the app.
@@ -360,8 +453,7 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
                                     displayRotation != ROTATION_UNDEFINED)
                             .setRotateAndCropRotation(rotateAndCropRotation)
                             .setShouldOverrideSensorOrientation(
-                                    shouldOverrideSensorOrientation(
-                                            activityRecord.getDisplayContent()))
+                                    shouldOverrideSensorOrientation(activityRecord))
                             .setShouldAllowTransformInverseDisplay(false)
                             .build();
                 }
@@ -407,20 +499,20 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
      * orientation is sandboxed, camera feed needs to be rotated by the same amount to keep the
      * preview upright.
      */
-    private int getCameraRotationFromSandboxedDisplayRotation(
-            @NonNull DisplayContent displayContent, @Surface.Rotation int displayRotation) {
+    private int getCameraRotationFromSandboxedDisplayRotation(@NonNull ActivityRecord activity,
+            @Surface.Rotation int displayRotation) {
         if (displayRotation == ROTATION_UNDEFINED) {
             return ROTATION_UNDEFINED;
         }
         int realCameraRotation = mCameraDisplayRotationProvider
-                .getCameraDeviceRotation(displayContent);
+                .getCameraDeviceRotation(activity.getDisplayContent());
         // Most apps that assume camera sensor orientation expect portrait camera orientation.
         // If sensor orientation is changed (currently only landscape to portrait is supported),
         // this will affect rotate and crop; otherwise sensorRotationOffset should be 0.
         // The value of sensorRotationOffset is calculated by the difference between the real
         // sensor orientation and sandboxed: 0 for landscape cameras, and 90 for portrait cameras.
         // Camera Framework flips this value based on whether the camera is front or back.
-        final int sensorRotationOffset = shouldOverrideSensorOrientation(displayContent)
+        final int sensorRotationOffset = shouldOverrideSensorOrientation(activity)
                 ? 270 : 0;
         final int displayRotationInDegrees = getRotationToDegrees(displayRotation);
         final int realCameraRotationInDegrees = getRotationToDegrees(realCameraRotation);
@@ -431,12 +523,12 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     }
 
     private boolean isRotateAndCropModeSupported(@NonNull ActivityRecord activityRecord,
-            @Surface.Rotation int rotateAnCropRotation) {
-        if (rotateAnCropRotation == ROTATION_0 || rotateAnCropRotation == ROTATION_UNDEFINED) {
+            @Surface.Rotation int rotateAndCropRotation) {
+        if (rotateAndCropRotation == ROTATION_0 || rotateAndCropRotation == ROTATION_UNDEFINED) {
             return true;
         }
         return mCameraStateMonitor.isRotateAndCropModeSupported(activityRecord,
-                rotateAnCropRotation);
+                rotateAndCropRotation);
     }
 
     private static int getRotationToDegrees(@Surface.Rotation int rotation) {
@@ -480,10 +572,14 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         }
     }
 
-    private boolean shouldOverrideSensorOrientation(@NonNull DisplayContent displayContent) {
-        return Flags.cameraCompatLandscapeCameraSupport()
-                && !mCameraDisplayRotationProvider
-                        .isCameraDeviceNaturalOrientationPortrait(displayContent);
+    private boolean shouldOverrideSensorOrientation(@NonNull ActivityRecord activityRecord) {
+        boolean sensorSandboxingOptIn = activityRecord.mAppCompatController.getCameraOverrides()
+                .shouldApplyCameraSensorSandboxingOptIn();
+        boolean sensorSandboxingOptOut = activityRecord.mAppCompatController.getCameraOverrides()
+                .shouldApplyCameraSensorSandboxingOptOut();
+        return Flags.cameraCompatLandscapeCameraSupport() && !mCameraDisplayRotationProvider
+                .isCameraDeviceNaturalOrientationPortrait(activityRecord)
+                && (sensorSandboxingOptIn || sensorSandboxingOptOut);
     }
 
     /**
@@ -497,21 +593,39 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     }
 
     boolean isActivityEligibleForOrientationOverride(@NonNull ActivityRecord activity) {
-        return isCameraRunningAndWindowingModeEligible(activity);
-    }
-
-    boolean isCameraRunningAndWindowingModeEligible(@NonNull ActivityRecord activity) {
-        return isCameraRunningAndWindowingModeEligible(activity, activity.getWindowingMode());
+        return isCameraRunningAndWindowingModeEligible(activity, /*checkOrientation*/ false);
     }
 
     boolean isCameraRunningAndWindowingModeEligible(@NonNull ActivityRecord activity,
-            @WindowConfiguration.WindowingMode int windowingMode) {
+            boolean checkOrientation) {
+        return isCameraRunningAndWindowingModeEligible(activity, activity.getWindowingMode(),
+                checkOrientation);
+    }
+
+    boolean isCameraRunningAndWindowingModeEligible(@NonNull ActivityRecord activity,
+            @WindowConfiguration.WindowingMode int windowingMode, boolean checkOrientation) {
         return mCameraStateMonitor.isCameraRunningForActivity(activity)
                 && isWindowingModeEligible(windowingMode)
-                && isTreatmentAllowedViaConfig(activity)
+                && isTreatmentAllowedViaConfig(activity, checkOrientation)
                 // Do not apply camera compat treatment when an app is running on a candybar
                 // display.
                 && activity.getDisplayContent().getIgnoreOrientationRequest();
+    }
+
+    /**
+     * Checks whether camera compat SRO treatment is allowed for activity.
+     *
+     * <p>If caller cares about activity being fixed-orientation and if applying treatment via
+     * fixed-orientation-heuristic is allowed, eligibility via orientation will be checked.
+     */
+    boolean isTreatmentAllowedViaConfig(@NonNull ActivityRecord activity,
+            boolean checkOrientation) {
+        final boolean isAllowedWithHeuristic =
+                isTreatmentAllowedViaHeuristicsAndOptOutConfig(activity)
+                        && (!checkOrientation || isOrientationEligibleForTreatmentUsingHeuristics(
+                        activity, checkOrientation));
+        final boolean isAllowedWithOptIn = isTreatmentAllowedViaOptInConfig(activity);
+        return isAllowedWithHeuristic || isAllowedWithOptIn;
     }
 
     private static boolean isWindowingModeEligible(@WindowConfiguration.WindowingMode int
@@ -534,24 +648,24 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     private CameraCompatibilityInfo getActiveCameraCompatibilityInfo(@NonNull ActivityRecord
             activity) {
         final Task task = activity.getTask();
-        if (task != null) {
-            if (mActiveCameraCompat.contains(task.mTaskId)) {
-                final CameraCompatibilityInfo existingCameraCompatibilityInfo =
-                        mActiveCameraCompat.get(task.mTaskId);
-                if (existingCameraCompatibilityInfo != null) {
-                    return existingCameraCompatibilityInfo;
-                }
-                // If cameraCompatibilityInfo is null, it has been cleared for recompute.
-                // Calculate camera compat info and save in mActiveCameraCompat to skip
-                // recomputing until camera status changes.
-                final CameraCompatibilityInfo newCameraCompatInfo =
-                        getCameraCompatibilityInfo(activity);
-                mActiveCameraCompat.set(task.mTaskId, newCameraCompatInfo);
-                return newCameraCompatInfo;
-            }
+        if (task == null) {
+            return new CameraCompatibilityInfo.Builder().build();
         }
-
-        return new CameraCompatibilityInfo.Builder().build();
+        if (!mActiveCameraCompat.contains(task.mTaskId)) {
+            return new CameraCompatibilityInfo.Builder().build();
+        }
+        final CameraCompatibilityInfo existingCameraCompatibilityInfo =
+                mActiveCameraCompat.get(task.mTaskId);
+        if (existingCameraCompatibilityInfo != null) {
+            return existingCameraCompatibilityInfo;
+        }
+        // If cameraCompatibilityInfo is null, it has been cleared for recompute.
+        // Calculate camera compat info and save in mActiveCameraCompat to skip
+        // recomputing until camera status changes.
+        final CameraCompatibilityInfo newCameraCompatInfo =
+                getCameraCompatibilityInfo(activity);
+        mActiveCameraCompat.set(task.mTaskId, newCameraCompatInfo);
+        return newCameraCompatInfo;
     }
 
     float getCameraCompatAspectRatio(@NonNull ActivityRecord activityRecord) {
@@ -589,9 +703,8 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
 
     @VisibleForTesting
     private boolean isCompatibilityTreatmentEnabledForActivity(@NonNull ActivityRecord activity,
-                boolean checkOrientation, @WindowConfiguration.WindowingMode int windowingMode) {
-        return isCameraRunningAndWindowingModeEligible(activity, windowingMode)
-                && isOrientationEligibleForTreatment(activity, checkOrientation)
+            boolean checkOrientation, @WindowConfiguration.WindowingMode int windowingMode) {
+        return isCameraRunningAndWindowingModeEligible(activity, windowingMode, true)
                 // TODO(b/332665280): investigate whether we can support activity embedding.
                 && !activity.isEmbedded();
     }
@@ -606,19 +719,34 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
         }
     }
 
-    private boolean isTreatmentAllowedViaConfig(@NonNull ActivityRecord activity) {
-        return mCameraDisplayRotationProvider.isCameraDeviceNaturalOrientationPortrait(
-                activity.getDisplayContent())
-                ? activity.mAppCompatController.getCameraOverrides()
-                        .shouldApplyCameraCompatSimReqOrientationTreatment()
-                : activity.mAppCompatController.getCameraOverrides()
-                        .shouldApplyCameraCompatSimReqOrientationTreatmentForLandscapeCamera();
+    private boolean isTreatmentAllowedViaHeuristicsAndOptOutConfig(
+            @NonNull ActivityRecord activity) {
+        if (!activity.mWmService.mAppCompatConfiguration
+                .isCameraCompatSimReqOrientationHeuristicEnabled()) {
+            return false;
+        }
+        return activity.mAppCompatController.getCameraOverrides()
+                .shouldApplyCameraCompatSimReqOrientationOptOut();
     }
 
-    private boolean isOrientationEligibleForTreatment(@NonNull ActivityRecord activity,
-            boolean checkOrientation) {
+    private boolean isTreatmentAllowedWithOptOut(@NonNull ActivityRecord activity) {
+        return activity.mAppCompatController.getCameraOverrides()
+                .isCameraCompatSimulateRequestedOrientationAllowed();
+    }
+
+    private boolean isTreatmentAllowedViaOptInConfig(@NonNull ActivityRecord activity) {
+        return activity.mAppCompatController.getCameraOverrides()
+                .shouldApplyCameraCompatSimReqOrientationOptIn();
+    }
+
+    private boolean isOrientationEligibleForTreatmentUsingHeuristics(
+            @NonNull ActivityRecord activity, boolean checkOrientation) {
+        if (!activity.mWmService.mAppCompatConfiguration
+                .isCameraCompatSimReqOrientationHeuristicEnabled()) {
+            return false;
+        }
         final int orientation = activity.getRequestedConfigurationOrientation();
-        return  (!checkOrientation || orientation != ORIENTATION_UNDEFINED)
+        return (!checkOrientation || orientation != ORIENTATION_UNDEFINED)
                 // "locked" and "nosensor" values are often used by camera apps that can't
                 // handle dynamic changes so we shouldn't force-letterbox them.
                 && activity.getRequestedOrientation() != SCREEN_ORIENTATION_NOSENSOR
@@ -628,27 +756,23 @@ final class AppCompatCameraSimReqOrientationPolicy implements AppCompatCameraSta
     /**
      * Whether display rotation should be sandboxed to that of current camera rotation.
      *
-     * <p>Only eligible if the activity is running on an external display.
+     * <p>Only eligible if the activity is running on an external display and its rotation is
+     * different from the camera rotation.
      *
      * @return false if the activity is opted-out, not on external display, or a full camera compat
      * treatment is more suitable (most likely if it is a fixed-orientation activity).
      */
     private boolean shouldSandboxExternalDisplayRotationForActivity(
             @NonNull ActivityRecord activity) {
-        return mCameraStateMonitor.isCameraRunningForActivity(activity)
-                && isOnExternalDisplayWithDifferentOrientation(activity)
-                && isTreatmentAllowedViaConfig(activity);
-    }
-
-    private boolean isOnExternalDisplayWithDifferentOrientation(@NonNull ActivityRecord activity) {
-        final boolean externalDisplay = activity.getDisplayContent().getDisplay().getType()
-                == TYPE_EXTERNAL;
+        if (!isEligibleForExternalDisplaySandboxing(activity)) {
+            return false;
+        }
         final int displayRotation = activity.getConfiguration().windowConfiguration
                 .getDisplayRotation();
         final int cameraDeviceRotation = mCameraDisplayRotationProvider
                 .getCameraDeviceRotation(activity.getDisplayContent());
         // If camera and external display rotations are the same, this treatment has no effect.
-        return externalDisplay && cameraDeviceRotation != ROTATION_UNDEFINED
+        return cameraDeviceRotation != ROTATION_UNDEFINED
                 && displayRotation != cameraDeviceRotation;
     }
 

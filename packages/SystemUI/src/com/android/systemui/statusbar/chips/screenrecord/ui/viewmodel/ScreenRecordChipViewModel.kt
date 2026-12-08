@@ -22,10 +22,12 @@ import androidx.annotation.DrawableRes
 import com.android.internal.jank.Cuj
 import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
+import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.plugins.ActivityStarter
@@ -76,6 +78,9 @@ constructor(
     private val screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
 ) : OngoingActivityChipViewModel {
     private val instanceId = uiEventLogger.createNewInstanceId()
+
+    /** The cross-container animation coordinator for the chip. */
+    private val expandable = Expandable.empty()
 
     /** A direct mapping from [ScreenRecordChipModel] to [OngoingActivityChipModel]. */
     private val simpleChip: StateFlow<OngoingActivityChipModel> =
@@ -158,15 +163,31 @@ constructor(
         return OngoingActivityChipModel.Active(
             key = KEY,
             notificationKey = null, // Not tied to a notification
-            isImportantForPrivacy = true,
+            isImportantForPrivacy = isPrivacySensitive,
             content =
                 OngoingActivityChipModel.Content.Countdown(
                     secondsUntilStarted = millisUntilStarted.toCountdownSeconds()
                 ),
             colors = ColorsModel.Red,
             instanceId = instanceId,
-            icon = null,
+            icon =
+                if (StatusBarHeadline.isEnabled) {
+                    OngoingActivityChipModel.ChipIcon.SingleColorIcon(
+                        Icon.Resource(
+                            ICON,
+                            ContentDescription.Resource(R.string.screenrecord_ongoing_screen_only),
+                        )
+                    )
+                } else {
+                    null
+                },
             clickBehavior = OngoingActivityChipModel.ClickBehavior.None,
+            expandable =
+                if (StatusBarHeadline.isEnabled) {
+                    expandable
+                } else {
+                    null
+                },
         )
     }
 
@@ -175,7 +196,7 @@ constructor(
         return OngoingActivityChipModel.Active(
             key = KEY,
             notificationKey = null, // Not tied to a notification
-            isImportantForPrivacy = true,
+            isImportantForPrivacy = isPrivacySensitive,
             icon =
                 OngoingActivityChipModel.ChipIcon.SingleColorIcon(
                     Icon.Resource(
@@ -211,6 +232,12 @@ constructor(
                         )
                     }
                 ),
+            expandable =
+                if (StatusBarHeadline.isEnabled) {
+                    expandable
+                } else {
+                    null
+                },
             instanceId = instanceId,
         )
     }

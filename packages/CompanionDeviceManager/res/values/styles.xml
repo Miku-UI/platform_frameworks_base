@@ -72,11 +72,11 @@
         <item name="android:indeterminateDrawable">@drawable/indeterminate_progress_drawable</item>
     </style>
 
-    <style name="DeviceListBorder">
+    <style name="Border">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">1dp</item>
-        <item name="android:layout_marginStart">32dp</item>
-        <item name="android:layout_marginEnd">32dp</item>
+        <item name="android:layout_marginStart">18dp</item>
+        <item name="android:layout_marginEnd">18dp</item>
         <item name="android:background">@color/border</item>
     </style>
 
@@ -151,6 +151,29 @@
         <item name="android:paddingStart">12dp</item>
         <item name="android:paddingEnd">12dp</item>
     </style>
+
+    <style name="ButtonContainer">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:layout_marginBottom">18dp</item>
+    </style>
+
+    <style name="ConfirmationButtonContainer" parent="@style/ButtonContainer">
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:layout_marginBottom">12dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="ProfileIcon">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">32dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:layout_marginTop">18dp</item>
+    </style>
+
     <style name="ScrollViewStyle">
         <item name="android:scrollbars">none</item>
         <item name="android:fillViewport">true</item>
@@ -159,6 +182,7 @@
 
     <style name="TextAppearance">
         <item name="android:textAppearance">@android:style/TextAppearance.DeviceDefault.Medium</item>
+        <item name="android:textDirection">locale</item>
     </style>
 
     <style name="DeviceIcon">

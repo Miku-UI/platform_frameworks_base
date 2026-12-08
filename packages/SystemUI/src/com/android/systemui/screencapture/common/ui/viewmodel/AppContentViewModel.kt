@@ -18,75 +18,92 @@ package com.android.systemui.screencapture.common.ui.viewmodel
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.drawable.toBitmap
-import com.android.app.tracing.coroutines.launchTraced
+import com.android.app.tracing.coroutines.traceCoroutine
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.screencapture.common.domain.model.CaptureItem
 import com.android.systemui.screencapture.common.domain.model.ScreenCaptureAppContent
+import com.android.systemui.screencapture.common.ui.viewmodel.CaptureItemViewModel.CaptureIcon
+import com.android.systemui.util.kotlin.collectDirect
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
 
 /** Data for a UI to display app content. */
 class AppContentViewModel
 @AssistedInject
 constructor(
-    @Assisted override val model: ScreenCaptureAppContent,
-    @Application private val context: Context,
-) : TargetViewModel, HydratedActivatable() {
+    @Assisted initialCaptureItem: ScreenCaptureAppContent,
+    @Assisted("iconSizePx") private val iconSizePx: Int,
+    @param:Application private val context: Context,
+) : CaptureItemViewModel, HydratedActivatable() {
 
-    override var icon by mutableStateOf<Result<Bitmap>?>(null)
+    private val captureItemState = mutableStateOf(initialCaptureItem)
+    override val captureItem: ScreenCaptureAppContent by captureItemState
+
+    override var icon by mutableStateOf<CaptureIcon>(CaptureIcon.Loading)
         private set
 
-    override val label: Result<CharSequence>? = Result.success(model.label)
+    override val label: Result<CharSequence>? by derivedStateOf {
+        Result.success(captureItem.label)
+    }
 
-    override val thumbnail: Result<Bitmap>? =
-        model.thumbnail?.let { Result.success(it) }
+    override val thumbnail: Result<Bitmap>? by derivedStateOf {
+        captureItem.thumbnail?.let { Result.success(it) }
             ?: Result.failure(
                 IllegalStateException(
-                    "No thumbnail for content ${model.packageName} ${model.contentId}"
+                    "No thumbnail for content ${captureItem.packageName} ${captureItem.contentId}"
                 )
             )
+    }
 
     override val backgroundColorOpaque: Color = Color.Black
 
-    override suspend fun onActivated() {
-        coroutineScope {
-            launchTraced("AppContentViewModel#icon") {
-                val drawable =
-                    try {
-                        model.icon?.loadDrawable(context)
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        null
-                    }
-                        ?: try {
-                            context.packageManager.getApplicationIcon(model.packageName)
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            null
-                        }
+    override fun updateCaptureItem(newItem: CaptureItem) {
+        captureItemState.value = newItem as ScreenCaptureAppContent
+    }
 
-                icon =
-                    if (drawable != null) {
-                        Result.success(drawable.toBitmap())
-                    } else {
-                        Result.failure(
-                            IllegalStateException("No icon available for ${model.packageName}")
-                        )
+    override suspend fun onActivated() {
+        snapshotFlow { captureItem }
+            .collectDirect { currentItem ->
+                traceCoroutine("AppContentViewModel#icon") {
+                    val bitmap =
+                        currentItem.icon
+                            ?: try {
+                                context.packageManager
+                                    .getApplicationIcon(currentItem.packageName)
+                                    .toBitmap(iconSizePx, iconSizePx)
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                null
+                            }
+
+                    if (bitmap != null) {
+                        val style =
+                            if (currentItem.icon != null) {
+                                CaptureIcon.IconStyle.Pictogram
+                            } else {
+                                CaptureIcon.IconStyle.Avatar
+                            }
+                        icon = CaptureIcon.BitmapIcon(bitmap, style)
                     }
+                }
             }
-        }
     }
 
     @AssistedFactory
     interface Factory {
-        fun create(model: ScreenCaptureAppContent): AppContentViewModel
+        fun create(
+            captureItem: ScreenCaptureAppContent,
+            @Assisted("iconSizePx") iconSizePx: Int,
+        ): AppContentViewModel
     }
 }

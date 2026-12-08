@@ -22,6 +22,7 @@ import android.app.Activity
 import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
+import android.app.ecm.EnhancedConfirmationManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -39,20 +40,26 @@ import android.content.pm.PackageInstaller.SessionParams
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.UserManager
 import android.text.TextUtils
 import android.util.EventLog
 import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresFlag
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.android.packageinstaller.PackageUtil.isRegisteredAppStoreUIEnabled
+import com.android.packageinstaller.PackageUtil.isThreeButtonScreenEnabled
 import com.android.packageinstaller.common.EventResultPersister
 import com.android.packageinstaller.common.EventResultPersister.OutOfIdsException
 import com.android.packageinstaller.common.InstallEventReceiver
+import com.android.packageinstaller.stats.PiaTelemetryTracker
 import com.android.packageinstaller.stats.StatsdLogger
-import com.android.packageinstaller.stats.PiaStagesLatencyTracker
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_DONE
+import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_ECM_RESTRICTED
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_INTERNAL_ERROR
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.ABORT_REASON_POLICY
 import com.android.packageinstaller.v2.model.InstallAborted.Companion.DLG_NONE
@@ -86,10 +93,12 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
     private val userManager: UserManager? = context.getSystemService(UserManager::class.java)
     private val devicePolicyManager: DevicePolicyManager? =
         context.getSystemService(DevicePolicyManager::class.java)
+    private val ecmManager: EnhancedConfirmationManager = context.getSystemService(EnhancedConfirmationManager::class.java)
     private val appOpsManager: AppOpsManager? = context.getSystemService(AppOpsManager::class.java)
     private var isSessionInstall = false
     private var isTrustedSource = false
     private var isAppUpdating = false
+    private var isInstallingRegisteredAppStore = false
     private val _stagingResult = MutableLiveData<InstallStage>()
     val stagingResult: LiveData<InstallStage>
         get() = _stagingResult
@@ -97,9 +106,10 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
     val installResult: LiveData<InstallStage>
         get() = _installResult
 
-    val piaStagesLatencyTracker: PiaStagesLatencyTracker = PiaStagesLatencyTracker(
+    val piaTelemetryTracker: PiaTelemetryTracker = PiaTelemetryTracker(
         StatsdLogger()
     )
+
 
     /**
      * Session ID for a session created when caller uses PackageInstaller APIs
@@ -172,15 +182,23 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
 
         if (isSessionInstall) {
             sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, SessionInfo.INVALID_ID)
-            piaStagesLatencyTracker.setSessionId(sessionId)
+            piaTelemetryTracker.setSessionId(sessionId)
         } else {
             sessionId = SessionInfo.INVALID_ID
         }
 
-        stagedSessionId = intent.getIntExtra(EXTRA_STAGED_SESSION_ID, SessionInfo.INVALID_ID)
+        // hasSessionId: True if an external installer initiated a session-based install
+        // via PackageInstaller APIs and passed a valid sessionId created by the caller.
+        val hasSessionId = sessionId != SessionInfo.INVALID_ID
 
-        if (stagedSessionId != SessionInfo.INVALID_ID) {
-            piaStagesLatencyTracker.setSessionId(stagedSessionId)
+        stagedSessionId = intent.getIntExtra(EXTRA_STAGED_SESSION_ID, SessionInfo.INVALID_ID)
+        // isSessionStaged: True if PackageInstaller UI (PIA) itself created and staged
+        // an internal session for an intent-based install (e.g. content:// URI), such
+        // as when relaunching PIA after granting unknown source appOp in Settings.
+        val isSessionStaged = stagedSessionId != SessionInfo.INVALID_ID
+
+        if (isSessionStaged) {
+            piaTelemetryTracker.setSessionId(stagedSessionId)
         }
 
         callingPackage = callerInfo.packageName
@@ -208,13 +226,13 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         }
 
         val sessionInfo: SessionInfo? =
-            if (sessionId != SessionInfo.INVALID_ID)
+            if (hasSessionId)
                 packageInstaller.getSessionInfo(sessionId)
             else null
 
         if (sessionInfo != null) {
             // For session-based installs, the size is already known by the system
-            piaStagesLatencyTracker.setApkSize(sessionInfo.size.toInt())
+            piaTelemetryTracker.setApkSize(sessionInfo.size.toInt())
         }
 
         // This case is launching the extra intent that is included in the failure result received
@@ -258,9 +276,9 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
             )
         }
 
-        if ((sessionId != SessionInfo.INVALID_ID
+        if ((hasSessionId
                 && !isCallerSessionOwner(packageInstaller, callingUid, sessionId))
-            || (stagedSessionId != SessionInfo.INVALID_ID
+            || (isSessionStaged
                 && !isCallerSessionOwner(packageInstaller, Process.myUid(), stagedSessionId))
         ) {
             Log.e(
@@ -275,20 +293,32 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                 intent.getBooleanExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, false)
         val isInstallPkgPermissionGranted = originatingUid != Process.INVALID_UID &&
                 isPermissionGranted(context, Manifest.permission.INSTALL_PACKAGES, originatingUid)
+        val isInstallAsRegisteredAppStorePermissionGranted =
+            android.permission.flags.Flags.registeredAppStore() &&
+                originatingUid != Process.INVALID_UID &&
+                isPermissionGranted(
+                    context,
+                    Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                    originatingUid
+                )
 
-        // Bypass the unknown source user restrictions check when either of the following
-        // two conditions is met:
+        // Bypass the unknown source user restrictions check when any of the following
+        // conditions is met:
         // 1. An installer with the INSTALL_PACKAGES permission initiated the
         // installation via the PackageInstaller APIs and not via an
         // ACTION_VIEW or ACTION_INSTALL_PACKAGE intent.
         // 2. An installer is a privileged app and it has set the
         // EXTRA_NOT_UNKNOWN_SOURCE flag to be true in the intent.
+        // 3. An installer has the INSTALL_PACKAGES_AS_REGISTERED_APP_STORE permission.
         val isIntentInstall =
             Intent.ACTION_VIEW == intent.action
                     || Intent.ACTION_INSTALL_PACKAGE == intent.action
+        val isPackageSchemeInstall = SCHEME_PACKAGE == intent.data?.scheme
 
         isTrustedSource =
-            (!isIntentInstall && isInstallPkgPermissionGranted) || isPrivilegedAndKnown
+            (!isIntentInstall && isInstallPkgPermissionGranted) ||
+            isPrivilegedAndKnown ||
+            isInstallAsRegisteredAppStorePermissionGranted
 
         // In general case, the originatingUid is callingUid. If callingUid is INVALID_UID, return
         // InstallAborted in the check above. When the originatingUid is INVALID_UID here, it means
@@ -300,14 +330,49 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
             return InstallAborted(ABORT_REASON_INTERNAL_ERROR)
         }
 
-        val restriction = getDevicePolicyRestrictions(isTrustedSource)
-        if (restriction != null) {
-            val adminSupportDetailsIntent =
-                devicePolicyManager!!.createAdminSupportIntent(restriction)
-            Log.e(LOG_TAG, "$restriction set in place. Cannot install.")
-            return InstallAborted(
-                ABORT_REASON_POLICY, message = restriction, resultIntent = adminSupportDetailsIntent
-            )
+        if (isThreeButtonScreenEnabled(context)) {
+            val isEcmRestricted = isRestrictedByEnhancedConfirmationManager(callingPackage!!)
+            if (isEcmRestricted) {
+                val ecmRestrictedDialogIntent =
+                    ecmManager.createRestrictedSettingDialogIntent(
+                        callingPackage!!,
+                        AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES)
+                Log.d(LOG_TAG,
+                    "Cannot install because of restrictions by Enhanced Confirmation Manager.")
+
+                return InstallAborted(
+                    abortReason = ABORT_REASON_ECM_RESTRICTED,
+                    message = AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES,
+                    resultIntent = ecmRestrictedDialogIntent
+                )
+            }
+        }
+
+        if (isRegisteredAppStoreUIEnabled(context)) {
+            // Check if we're installing a registered app store, after checking the prerequisites above
+            if (hasSessionId) {
+                isInstallingRegisteredAppStore =
+                    packageInstaller.isInstallingRegisteredAppStore(sessionId)
+            } else if (isSessionStaged) {
+                isInstallingRegisteredAppStore =
+                    packageInstaller.isInstallingRegisteredAppStore(stagedSessionId)
+            }
+        }
+
+        // Check for device policy restrictions here unless it is an unstaged content/file
+        // intent install:
+        // 1. Session-based installs (hasSessionId) already have a session created by the
+        //    caller, allowing registered app store status to be evaluated above before
+        //    checking restrictions.
+        // 2. Package scheme intent installs (package://) do not create a staging session,
+        //    so restrictions must also be evaluated immediately.
+        // 3. Staged intent installs (isSessionStaged) already have an existing staging
+        //    session, so registered app store status was already evaluated above.
+        // 4. Unstaged content/file intent installs defer this check until stageForInstall()
+        //    creates the staging session, allowing registered app store status to be
+        //    evaluated from the APK.
+        if (hasSessionId || isPackageSchemeInstall || isSessionStaged) {
+            getDevicePolicyRestrictionResult()?.let { return it }
         }
 
         maybeRemoveInvalidInstallerPackageName(callerInfo)
@@ -326,9 +391,18 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         }
     }
 
-    private fun getDevicePolicyRestrictions(isTrustedSource: Boolean): String? {
+    private fun isRestrictedByEnhancedConfirmationManager(packageName: String): Boolean {
+        return ecmManager.isRestricted(packageName, AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES)
+    }
+
+    private fun getDevicePolicyRestrictions(isTrustedSource: Boolean,
+        isInstallingRegisteredAppStore: Boolean): String? {
         val restrictions: Array<String> = if (isTrustedSource) {
             arrayOf(UserManager.DISALLOW_INSTALL_APPS)
+        } else if (isInstallingRegisteredAppStore) {
+            arrayOf(
+                UserManager.DISALLOW_INSTALL_APPS,
+                UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_INCLUDING_REGISTERED_APP_STORES)
         } else {
             arrayOf(
                 UserManager.DISALLOW_INSTALL_APPS,
@@ -346,13 +420,25 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         return null
     }
 
+    private fun getDevicePolicyRestrictionResult(): InstallAborted? {
+        val restriction = getDevicePolicyRestrictions(
+                isTrustedSource, isInstallingRegisteredAppStore)
+            ?: return null
+        val adminSupportDetailsIntent =
+            devicePolicyManager!!.createAdminSupportIntent(restriction)
+        Log.e(LOG_TAG, "$restriction set in place. Cannot install.")
+        return InstallAborted(
+            ABORT_REASON_POLICY, message = restriction, resultIntent = adminSupportDetailsIntent
+        )
+    }
+
     private fun maybeRemoveInvalidInstallerPackageName(callerInfo: CallerInfo) {
         val installerPackageNameFromIntent =
             intent.getStringExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME) ?: return
 
         if (!TextUtils.equals(installerPackageNameFromIntent, callerInfo.packageName)
             && callerInfo.packageName != null
-            && isPermissionGranted(
+            && !isPermissionGranted(
                 packageManager, Manifest.permission.INSTALL_PACKAGES, callerInfo.packageName
             )
         ) {
@@ -412,10 +498,20 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                 try {
                     context.contentResolver.openAssetFileDescriptor(uri, "r").use { afd ->
                         val pfd: ParcelFileDescriptor? = afd?.parcelFileDescriptor
-                        val params: SessionParams =
+                        val (params, isInstallingRegisteredAppStoreLocal) =
                             createSessionParams(originatingUid, intent, pfd, uri.toString())
+                        isInstallingRegisteredAppStore = isInstallingRegisteredAppStoreLocal
+
+                        // Perform the device policy restriction check now that registered app
+                        // store status has been evaluated, before creating a new staging session.
+                        val restrictionResult = getDevicePolicyRestrictionResult()
+                        if (restrictionResult != null) {
+                            _stagingResult.value = restrictionResult
+                            return
+                        }
+
                         stagedSessionId = packageInstaller.createSession(params)
-                        piaStagesLatencyTracker.setSessionId(stagedSessionId)
+                        piaTelemetryTracker.setSessionId(stagedSessionId)
                     }
                 } catch (e: Exception) {
                     Log.e(LOG_TAG, "Failed to create a staging session", e)
@@ -431,7 +527,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                 }
             }
 
-            sessionStager = SessionStager(context, uri, stagedSessionId, piaStagesLatencyTracker)
+            sessionStager = SessionStager(context, uri, stagedSessionId, piaTelemetryTracker)
             stagingJob = GlobalScope.launch(Dispatchers.Main) {
                 val wasFileStaged = sessionStager!!.execute()
 
@@ -476,7 +572,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         intent: Intent,
         pfd: ParcelFileDescriptor?,
         debugPathName: String,
-    ): SessionParams {
+    ): Pair<SessionParams, Boolean> {
         val params = SessionParams(SessionParams.MODE_FULL_INSTALL)
         val referrerUri = intent.getParcelableExtra(Intent.EXTRA_REFERRER, Uri::class.java)
         params.setPackageSource(
@@ -498,12 +594,18 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         params.setPermissionState(
             Manifest.permission.USE_FULL_SCREEN_INTENT, SessionParams.PERMISSION_STATE_DENIED
         )
+        var isInstallingRegisteredAppStore = false
         if (pfd != null) {
             try {
-                val installInfo = packageInstaller.readInstallInfo(pfd, debugPathName, 0)
+                val installInfo = packageInstaller.readInstallInfo(pfd, debugPathName,
+                    PackageManager.GET_SIGNING_CERTIFICATES)
                 params.setAppPackageName(installInfo.packageName)
                 params.setInstallLocation(installInfo.installLocation)
                 params.setSize(installInfo.calculateInstalledSize(params, pfd))
+                if (isRegisteredAppStoreUIEnabled(context)) {
+                    isInstallingRegisteredAppStore =
+                           packageInstaller.isInstallingRegisteredAppStore(installInfo)
+                }
             } catch (e: PackageInstaller.PackageParsingException) {
                 Log.e(LOG_TAG, "Cannot parse package $debugPathName. Assuming defaults.", e)
                 params.setSize(pfd.statSize)
@@ -516,7 +618,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         } else {
             Log.e(LOG_TAG, "Cannot parse package $debugPathName. Assuming defaults.")
         }
-        return params
+        return Pair(params, isInstallingRegisteredAppStore)
     }
 
     /**
@@ -566,6 +668,12 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
             if (isTrustedSource) {
                 if (localLogv) {
                     Log.i(LOG_TAG, "Install allowed")
+                }
+            } else if (isInstallingRegisteredAppStore) {
+                if (localLogv) {
+                    Log.i(LOG_TAG, "Installing a registered app store. Requesting user confirmation.")
+                    // When installing a registered app store, don't check the appOp of the requester.
+                    // Proceed to the next confirmation dialog.
                 }
             } else {
                 if (!this::appOpRequestInfo.isInitialized) {
@@ -705,6 +813,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                                 packageName,
                                 PackageManager.GET_PERMISSIONS
                                     or PackageManager.MATCH_UNINSTALLED_PACKAGES
+                                    or PackageManager.GET_SIGNING_CERTIFICATES
                             )
                         }
                     } catch (ignored: PackageManager.NameNotFoundException) {
@@ -733,7 +842,11 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
             ContentResolver.SCHEME_FILE -> {
                 val sourceFile = packageUri.path?.let { File(it) }
                 newPackageInfo = sourceFile?.let {
-                    getPackageInfo(context, it, PackageManager.GET_PERMISSIONS)
+                    getPackageInfo(
+                        context,
+                        it,
+                        PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES
+                    )
                 }
 
                 // Check for parse errors
@@ -767,8 +880,15 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         val (existingUpdateOwner, requestedUpdateOwner) =
             getUpdateOwners(newPackageInfo, userActionReason, isAppUpdating)
 
+        val registeredAppStoreInfo: PackageInstaller.RegisteredAppStoreInfo? =
+            if (isInstallingRegisteredAppStore) {
+                newPackageInfo?.takeIf { it.signingInfo != null }?.let {
+                    packageInstaller.getRegisteredAppStoreInfo(it) }
+            } else null
+
         return InstallUserActionRequired(USER_ACTION_REASON_INSTALL_CONFIRMATION, appSnippet,
-            isAppUpdating, existingUpdateOwner, requestedUpdateOwner)
+            isAppUpdating, existingUpdateOwner, requestedUpdateOwner,
+            null, null, registeredAppStoreInfo, isInstallingRegisteredAppStore)
     }
 
     /**
@@ -784,8 +904,14 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         val (existingUpdateOwner, requestedUpdateOwner) =
             getUpdateOwners(newPackageInfo, userActionReason, isAppUpdating)
 
+        val registeredAppStoreInfo: PackageInstaller.RegisteredAppStoreInfo? =
+            if (isInstallingRegisteredAppStore) {
+                newPackageInfo?.takeIf { it.signingInfo != null }?.let {
+                    packageInstaller.getRegisteredAppStoreInfo(it) }
+            } else null
         return InstallUserActionRequired(USER_ACTION_REASON_INSTALL_CONFIRMATION, appSnippet,
-            isAppUpdating, existingUpdateOwner, requestedUpdateOwner)
+            isAppUpdating, existingUpdateOwner, requestedUpdateOwner,
+            null, null, registeredAppStoreInfo, isInstallingRegisteredAppStore)
     }
 
     private fun getUpdateOwners(
@@ -867,6 +993,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         return true
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun requestVerificationConfirmation(): InstallStage {
         var confirmationSnippet: InstallStage = generateConfirmationSnippet()
 
@@ -904,6 +1031,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         )
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun setNegativeVerificationUserResponse(): InstallStage {
         if (PackageInstaller.ACTION_CONFIRM_DEVELOPER_VERIFICATION != intent.action) {
             Log.e(LOG_TAG, "Cannot set verification response for this request: $intent")
@@ -923,6 +1051,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         )
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun setPositiveVerificationUserResponse(): InstallStage {
         if (PackageInstaller.ACTION_CONFIRM_DEVELOPER_VERIFICATION != intent.action) {
             Log.e(LOG_TAG, "Cannot set verification response for this request: $intent")
@@ -938,7 +1067,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         // result from the receiver. Don't need to set the aborted.
         if (wasUserConfirmationTriggeredByPia) {
             wasUserConfirmationTriggeredByPia = false
-            return InstallInstalling(appSnippet, isAppUpdating)
+            return InstallInstalling(appSnippet, isAppUpdating, isInstallingRegisteredAppStore)
         } else {
             return InstallAborted(
                 ABORT_REASON_DONE, activityResultCode = Activity.RESULT_OK
@@ -946,6 +1075,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES_FULL.BAKLAVA_1)
     fun setRetryVerificationUserResponse(): InstallStage {
         if (PackageInstaller.ACTION_CONFIRM_DEVELOPER_VERIFICATION != intent.action) {
             Log.e(LOG_TAG, "Cannot set verification response for this request: $intent")
@@ -961,7 +1091,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         // result from the receiver. Don't need to set the aborted.
         if (wasUserConfirmationTriggeredByPia) {
             wasUserConfirmationTriggeredByPia = false
-            return InstallInstalling(appSnippet, isAppUpdating)
+            return InstallInstalling(appSnippet, isAppUpdating, isInstallingRegisteredAppStore)
         } else {
             return InstallAborted(
                 ABORT_REASON_DONE, activityResultCode = Activity.RESULT_OK
@@ -1076,7 +1206,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
             // result from the receiver. Don't need to set the aborted.
             if (wasUserConfirmationTriggeredByPia) {
                 wasUserConfirmationTriggeredByPia = false
-                _installResult.value = InstallInstalling(appSnippet, isAppUpdating)
+                _installResult.value = InstallInstalling(appSnippet, isAppUpdating, isInstallingRegisteredAppStore)
             } else {
                 _installResult.value = InstallAborted(
                     ABORT_REASON_DONE, activityResultCode = Activity.RESULT_OK
@@ -1108,7 +1238,7 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         }
         val installId: Int
         try {
-            _installResult.value = InstallInstalling(appSnippet, isAppUpdating)
+            _installResult.value = InstallInstalling(appSnippet, isAppUpdating, isInstallingRegisteredAppStore)
             installId = InstallEventReceiver.addObserver(
                 context,
                 EventResultPersister.GENERATE_NEW_ID,
@@ -1165,7 +1295,8 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                 appSnippet,
                 shouldReturnResult,
                 isAppUpdating,
-                resultIntent
+                resultIntent,
+                isInstallingRegisteredAppStore
             )
         } else {
             // TODO (b/346655018): Use INSTALL_FAILED_ABORTED legacyCode in the condition
@@ -1185,12 +1316,21 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
                     legacyCode = legacyStatus,
                     statusCode = statusCode,
                     shouldReturnResult = true,
-                    resultIntent = resultIntent
+                    resultIntent = resultIntent,
+                    isInstallingRegisteredAppStore = isInstallingRegisteredAppStore,
+                    isAppUpdating = isAppUpdating
                 )
             } else if (userDenied) {
                 _installResult.value = InstallAborted(ABORT_REASON_INTERNAL_ERROR)
             } else {
-                _installResult.value = InstallFailed(appSnippet, legacyStatus, statusCode, message)
+                _installResult.value = InstallFailed(
+                    appSnippet,
+                    legacyStatus,
+                    statusCode,
+                    message,
+                    isInstallingRegisteredAppStore = isInstallingRegisteredAppStore,
+                    isAppUpdating = isAppUpdating
+                )
             }
         }
     }
@@ -1201,6 +1341,32 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         }
         return (intent.component?.let { packageManager.getComponentEnabledSetting(it) }
             != COMPONENT_ENABLED_STATE_DISABLED)
+    }
+
+    @RequiresFlag(Flags.FLAG_USE_THREE_BUTTON_SIDELOADING_APP_SCREEN)
+    fun setSessionAllowedForUnknownSources(): InstallStage? {
+        val sessionOrStagedSessionId = if (sessionId < 0) stagedSessionId else sessionId
+        if (isThreeButtonScreenEnabled(context) &&
+            Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_2) {
+            packageInstaller.setSessionAllowedForUnknownSources(sessionOrStagedSessionId)
+        }
+        return maybeDeferUserConfirmation(forceSourceCheck = false)
+    }
+
+    @RequiresFlag(Flags.FLAG_USE_THREE_BUTTON_SIDELOADING_APP_SCREEN)
+    fun setCanInstallUnknownApp(): InstallStage? {
+        try {
+            appOpsManager!!.setMode(
+                AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES,
+                callingUid,
+                callingPackage,
+                AppOpsManager.MODE_ALLOWED
+            )
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.e(LOG_TAG, "Could not find package $callingPackage", e)
+        }
+
+        return maybeDeferUserConfirmation(forceSourceCheck = false)
     }
 
     /**
@@ -1232,7 +1398,6 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
         legacyStatus: Int,
         message: String?,
         serviceId: Int,
-        intent: Intent?
     ) {
         setStageBasedOnResult(status, legacyStatus, message)
     }

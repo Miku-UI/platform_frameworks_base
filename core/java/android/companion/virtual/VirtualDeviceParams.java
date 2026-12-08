@@ -23,6 +23,7 @@ import static java.util.concurrent.TimeUnit.MICROSECONDS;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,6 +37,7 @@ import android.companion.virtual.sensor.VirtualSensorCallback;
 import android.companion.virtual.sensor.VirtualSensorConfig;
 import android.companion.virtual.sensor.VirtualSensorDirectChannelCallback;
 import android.companion.virtualdevice.flags.Flags;
+import android.content.AttributionSource;
 import android.content.ComponentName;
 import android.content.Context;
 import android.hardware.display.VirtualDisplayConfig;
@@ -63,13 +65,11 @@ import java.util.concurrent.Executor;
 
 /**
  * Parameters that can be configured when creating virtual devices.
- *
- * @hide
  */
 @SystemApi
 public final class VirtualDeviceParams implements Parcelable {
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "LOCK_STATE_",
             value = {LOCK_STATE_DEFAULT, LOCK_STATE_ALWAYS_UNLOCKED})
     @Retention(RetentionPolicy.SOURCE)
@@ -87,7 +87,7 @@ public final class VirtualDeviceParams implements Parcelable {
      */
     public static final int LOCK_STATE_ALWAYS_UNLOCKED = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "ACTIVITY_POLICY_",
             value = {ACTIVITY_POLICY_DEFAULT_ALLOWED, ACTIVITY_POLICY_DEFAULT_BLOCKED})
     @Retention(RetentionPolicy.SOURCE)
@@ -112,7 +112,7 @@ public final class VirtualDeviceParams implements Parcelable {
     @Deprecated
     public static final int ACTIVITY_POLICY_DEFAULT_BLOCKED = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "NAVIGATION_POLICY_",
         value = {NAVIGATION_POLICY_DEFAULT_ALLOWED, NAVIGATION_POLICY_DEFAULT_BLOCKED})
     @Retention(RetentionPolicy.SOURCE)
@@ -137,7 +137,7 @@ public final class VirtualDeviceParams implements Parcelable {
     @Deprecated
     public static final int NAVIGATION_POLICY_DEFAULT_BLOCKED = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "DEVICE_POLICY_",  value = {DEVICE_POLICY_INVALID, DEVICE_POLICY_DEFAULT,
             DEVICE_POLICY_CUSTOM})
     @Retention(RetentionPolicy.SOURCE)
@@ -147,8 +147,6 @@ public final class VirtualDeviceParams implements Parcelable {
     /**
      * Indicates that there is no valid virtual device and it should be treated as an error
      * scenario (or however the caller sees fit).
-     *
-     * @hide
      */
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
     @TestApi
@@ -169,8 +167,8 @@ public final class VirtualDeviceParams implements Parcelable {
     /**
      * Any relevant component must be able to interpret the correct meaning of a custom policy for
      * a given policy type.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "POLICY_TYPE_", value = {POLICY_TYPE_SENSORS, POLICY_TYPE_AUDIO,
             POLICY_TYPE_RECENTS, POLICY_TYPE_ACTIVITY, POLICY_TYPE_CLIPBOARD, POLICY_TYPE_CAMERA,
             POLICY_TYPE_BLOCKED_ACTIVITY, POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS,
@@ -183,8 +181,8 @@ public final class VirtualDeviceParams implements Parcelable {
      * Policy types that can be dynamically changed during the virtual device's lifetime.
      *
      * @see VirtualDeviceManager.VirtualDevice#setDevicePolicy
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "POLICY_TYPE_", value = {POLICY_TYPE_RECENTS, POLICY_TYPE_ACTIVITY,
             POLICY_TYPE_CLIPBOARD, POLICY_TYPE_BLOCKED_ACTIVITY})
     @Retention(RetentionPolicy.SOURCE)
@@ -195,8 +193,8 @@ public final class VirtualDeviceParams implements Parcelable {
      * Policy types that can be dynamically changed for a specific display.
      *
      * @see VirtualDeviceManager.VirtualDevice#setDevicePolicy(int, int, int)
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "POLICY_TYPE_", value = {POLICY_TYPE_RECENTS, POLICY_TYPE_ACTIVITY})
     @Retention(RetentionPolicy.SOURCE)
     @Target({ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
@@ -322,7 +320,6 @@ public final class VirtualDeviceParams implements Parcelable {
      *
      * @see Context#DEVICE_ID_DEFAULT
      */
-    @FlaggedApi(Flags.FLAG_DEFAULT_DEVICE_CAMERA_ACCESS_POLICY)
     public static final int POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS = 7;
 
     /**
@@ -363,6 +360,7 @@ public final class VirtualDeviceParams implements Parcelable {
     private final long mScreenOffTimeout;
     private final boolean mLocalDeviceOnly;
     @Nullable private final ViewConfigurationParams mViewConfigurationParams;
+    @Nullable private final AttributionSource mClientAttributionSource;
 
     private VirtualDeviceParams(
             @LockState int lockState,
@@ -383,7 +381,8 @@ public final class VirtualDeviceParams implements Parcelable {
             long dimDuration,
             long screenOffTimeout,
             boolean localDeviceOnly,
-            @Nullable ViewConfigurationParams viewConfigurationParams) {
+            @Nullable ViewConfigurationParams viewConfigurationParams,
+            @Nullable AttributionSource clientAttributionSource) {
         mLockState = lockState;
         mAllowedUsers = new ArraySet<>(Objects.requireNonNull(allowedUsers));
         mUsersWithMatchingAccounts =
@@ -406,6 +405,7 @@ public final class VirtualDeviceParams implements Parcelable {
         mScreenOffTimeout = screenOffTimeout;
         mViewConfigurationParams = viewConfigurationParams;
         mLocalDeviceOnly = localDeviceOnly;
+        mClientAttributionSource = clientAttributionSource;
     }
 
     @SuppressWarnings("unchecked")
@@ -432,6 +432,7 @@ public final class VirtualDeviceParams implements Parcelable {
         mLocalDeviceOnly = parcel.readBoolean();
         mViewConfigurationParams = Flags.viewconfigurationApis()
                 ? parcel.readTypedObject(ViewConfigurationParams.CREATOR) : null;
+        mClientAttributionSource = parcel.readTypedObject(AttributionSource.CREATOR);
     }
 
     /**
@@ -492,9 +493,8 @@ public final class VirtualDeviceParams implements Parcelable {
      *
      * <p>If empty (default), this field should be ignored and only the other constraints should be
      * applied.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Set<UserHandle> getAllowedUsers() {
         return Collections.unmodifiableSet(mAllowedUsers);
@@ -633,8 +633,8 @@ public final class VirtualDeviceParams implements Parcelable {
 
     /**
      * Returns all device policies.
-     * @hide
      */
+    @Hide
     public @NonNull SparseIntArray getDevicePolicies() {
         return mDevicePolicies;
     }
@@ -651,8 +651,8 @@ public final class VirtualDeviceParams implements Parcelable {
     /**
      * Returns the callback to get notified about changes in the sensor listeners or sensor direct
      * channel configuration.
-     * @hide
      */
+    @Hide
     @Nullable
     public IVirtualSensorCallback getVirtualSensorCallback() {
         return mVirtualSensorCallback;
@@ -686,11 +686,20 @@ public final class VirtualDeviceParams implements Parcelable {
     }
 
     /**
+     * Returns the {@link AttributionSource} of the client on whose behalf the virtual device was
+     * created, or {@code null} if unspecified.
+     */
+    @Hide
+    @Nullable
+    public AttributionSource getClientAttributionSource() {
+        return mClientAttributionSource;
+    }
+
+    /**
      * Returns whether there is a guarantee that this virtual device never represents a remote
      * device.
      *
      * @see Builder#setLocalDeviceOnly(boolean)
-     * @hide
      */
     @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
     @TestApi
@@ -727,6 +736,7 @@ public final class VirtualDeviceParams implements Parcelable {
         if (Flags.viewconfigurationApis()) {
             dest.writeTypedObject(mViewConfigurationParams, flags);
         }
+        dest.writeTypedObject(mClientAttributionSource, flags);
     }
 
     @Override
@@ -765,7 +775,8 @@ public final class VirtualDeviceParams implements Parcelable {
                 && mAudioRecordingSessionId == that.mAudioRecordingSessionId
                 && mDimDuration == that.mDimDuration
                 && mScreenOffTimeout == that.mScreenOffTimeout
-                && Objects.equals(mViewConfigurationParams, that.mViewConfigurationParams);
+                && Objects.equals(mViewConfigurationParams, that.mViewConfigurationParams)
+                && Objects.equals(mClientAttributionSource, that.mClientAttributionSource);
     }
 
     @Override
@@ -775,7 +786,8 @@ public final class VirtualDeviceParams implements Parcelable {
                 mCrossTaskNavigationExemptions, mDefaultNavigationPolicy, mActivityPolicyExemptions,
                 mDefaultActivityPolicy, mName, mDevicePolicies, mHomeComponent,
                 mInputMethodComponent, mAudioPlaybackSessionId, mAudioRecordingSessionId,
-                mDimDuration, mScreenOffTimeout, mViewConfigurationParams);
+                mDimDuration, mScreenOffTimeout, mViewConfigurationParams,
+                mClientAttributionSource);
         for (int i = 0; i < mDevicePolicies.size(); i++) {
             hashCode = 31 * hashCode + mDevicePolicies.keyAt(i);
             hashCode = 31 * hashCode + mDevicePolicies.valueAt(i);
@@ -804,13 +816,14 @@ public final class VirtualDeviceParams implements Parcelable {
                 + " mScreenOffTimeout=" + mScreenOffTimeout
                 + " mLocalDeviceOnly=" + mLocalDeviceOnly
                 + " mViewConfigurationParams=" + mViewConfigurationParams
+                + " mClientAttributionSource=" + mClientAttributionSource
                 + ")";
     }
 
     /**
      * Dumps debugging information about the VirtualDeviceParams
-     * @hide
      */
+    @Hide
     public void dump(PrintWriter pw, String prefix) {
         pw.println(prefix + "mName=" + mName);
         pw.println(prefix + "mLockState=" + mLockState);
@@ -829,6 +842,7 @@ public final class VirtualDeviceParams implements Parcelable {
         pw.println(prefix + "mDimDuration=" + mDimDuration);
         pw.println(prefix + "mScreenOffTimeout=" + mScreenOffTimeout);
         pw.println(prefix + "mViewConfigurationParams=" + mViewConfigurationParams);
+        pw.println(prefix + "mClientAttributionSource=" + mClientAttributionSource);
     }
 
     @NonNull
@@ -877,6 +891,7 @@ public final class VirtualDeviceParams implements Parcelable {
         private Duration mDimDuration = Duration.ZERO;
         private Duration mScreenOffTimeout = Duration.ZERO;
         @Nullable private ViewConfigurationParams mViewConfigurationParams;
+        @Nullable private AttributionSource mClientAttributionSource;
 
         private static class VirtualSensorCallbackDelegate extends IVirtualSensorCallback.Stub {
             @NonNull
@@ -1055,9 +1070,8 @@ public final class VirtualDeviceParams implements Parcelable {
          *
          * <p>If set to empty (default), this field is ignored and only the other constraints will
          * be applied.
-         *
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setAllowedUsers(@NonNull Set<UserHandle> allowedUsers) {
             mAllowedUsers = Objects.requireNonNull(allowedUsers);
@@ -1359,7 +1373,6 @@ public final class VirtualDeviceParams implements Parcelable {
          * device ({@code false} by default).
          *
          * @see VirtualDeviceParams#isLocalDeviceOnly()
-         * @hide
          */
         @SuppressLint("UnflaggedApi") // @TestApi without associated feature.
         @TestApi
@@ -1379,6 +1392,27 @@ public final class VirtualDeviceParams implements Parcelable {
         public Builder setViewConfigurationParams(
                 @Nullable ViewConfigurationParams viewConfigurationParams) {
             mViewConfigurationParams = viewConfigurationParams;
+            return this;
+        }
+
+        /**
+         * Sets the {@link AttributionSource} of the client that the virtual device is being
+         * created on behalf of.
+         *
+         * <p>This should be used when a system service or proxy creates a virtual device on behalf
+         * of a client application (e.g. for a ComputerControl session, the virtual device is
+         * created by the system on behalf of the ComputerControl session owner), ensuring logging
+         * and metrics correctly reflect the client attribution source.
+         *
+         * @param clientAttributionSource The {@link AttributionSource} of the client application
+         *     requesting creation of the virtual device.
+         * @return This builder to allow chaining of method calls.
+         */
+        @Hide
+        @NonNull
+        public Builder setClientAttributionSource(
+                @Nullable AttributionSource clientAttributionSource) {
+            mClientAttributionSource = clientAttributionSource;
             return this;
         }
 
@@ -1456,10 +1490,6 @@ public final class VirtualDeviceParams implements Parcelable {
                 mScreenOffTimeout = INFINITE_TIMEOUT;
             }
 
-            if (!Flags.defaultDeviceCameraAccessPolicy()) {
-                mDevicePolicies.delete(POLICY_TYPE_DEFAULT_DEVICE_CAMERA_ACCESS);
-            }
-
             if (!Flags.deviceAwareThermalStatus()) {
                 mDevicePolicies.delete(POLICY_TYPE_THERMAL);
             }
@@ -1502,7 +1532,8 @@ public final class VirtualDeviceParams implements Parcelable {
                     mDimDuration.toMillis(),
                     mScreenOffTimeout.toMillis(),
                     mLocalDeviceOnly,
-                    mViewConfigurationParams);
+                    mViewConfigurationParams,
+                    mClientAttributionSource);
         }
     }
 }

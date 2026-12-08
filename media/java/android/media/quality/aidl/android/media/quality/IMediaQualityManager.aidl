@@ -17,6 +17,10 @@
 package android.media.quality;
 
 import android.media.quality.AmbientBacklightSettings;
+import android.media.quality.DolbyAudioProcessingCapabilities;
+import android.media.quality.DolbyAudioProcessingSettings;
+import android.media.quality.DtsVirtualXCapabilities;
+import android.media.quality.DtsVirtualXSettings;
 import android.media.quality.EqualizerCapabilities;
 import android.media.quality.EqualizerSettings;
 import android.media.quality.IActiveProcessingPictureListener;
@@ -28,6 +32,7 @@ import android.media.quality.PictureProfileHandle;
 import android.media.quality.PictureProfile;
 import android.media.quality.SoundProfileHandle;
 import android.media.quality.SoundProfile;
+import android.os.PersistableBundle;
 
 /**
  * Interface for Media Quality Manager
@@ -37,6 +42,7 @@ interface IMediaQualityManager {
     // TODO: use UserHandle
     void createPictureProfile(in PictureProfile pp, int userId);
     void updatePictureProfile(in String id, in PictureProfile pp, int userId);
+    void updatePictureProfileVariant(in String profileId, in String streamStatus, in PersistableBundle params, int userId);
     void removePictureProfile(in String id, int userId);
     PictureProfile getDefaultPictureProfile();
     SoundProfile getDefaultSoundProfile();
@@ -104,4 +110,15 @@ interface IMediaQualityManager {
     EqualizerCapabilities getEqualizerCapabilities(int userId);
     EqualizerSettings getEqualizerSettings(int userId);
     void setEqualizerSettings(in EqualizerSettings Settings, int userId);
+
+    DolbyAudioProcessingCapabilities getDolbyAudioProcessingCapabilities(int userId);
+    DolbyAudioProcessingSettings getDolbyAudioProcessingSettings(int userId);
+    void setDolbyAudioProcessingSettings(in DolbyAudioProcessingSettings settings, int userId);
+
+    boolean setPanelMute(boolean enabled, int userId);
+    boolean isPanelMuted(int userId);
+
+    DtsVirtualXCapabilities getDtsVirtualXCapabilities(int userId);
+    DtsVirtualXSettings getDtsVirtualXSettings(int userId);
+    void setDtsVirtualXSettings(in DtsVirtualXSettings settings, int userId);
 }

@@ -17,10 +17,12 @@
 package com.android.wm.shell.desktopmode
 
 import android.app.ActivityTaskManager.INVALID_TASK_ID
+import android.view.Display.INVALID_DISPLAY
 import com.android.window.flags.Flags
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterReason
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.ExitReason
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.UnminimizeReason
+import com.android.wm.shell.desktopmode.data.DesktopRepository.Companion.INVALID_DESK_ID
 import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekController
 import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource.ADB_COMMAND
 import com.android.wm.shell.sysui.ShellCommandHandler
@@ -62,14 +64,16 @@ class DesktopModeShellCommandHandler(
             "createDesk" -> runCreateDesk(args, pw)
             "activateDesk" -> runActivateDesk(args, pw)
             "removeDesk" -> runRemoveDesk(args, pw)
-            "removeAllDesks" -> runRemoveAllDesks(args, pw)
+            "removeAllDesks" -> runRemoveAllDesks()
             "moveTaskToFront" -> runMoveTaskToFront(args, pw)
             "moveTaskOutOfDesk" -> runMoveTaskOutOfDesk(args, pw)
             "canCreateDesk" -> runCanCreateDesk(args, pw)
             "getActiveDeskId" -> runGetActiveDeskId(args, pw)
+            "getDeskIds" -> runGetDeskIds(args, pw)
             "clearRememberedBounds" -> runClearRememberedBounds(args, pw)
-            "clearAllRememberedBounds" -> runClearAllRememberedBounds(args, pw)
-            "peek" -> runPeekHomeScreen(args, pw)
+            "clearAllRememberedBounds" -> runClearAllRememberedBounds(pw)
+            "peek" -> runPeekHomeScreen(pw)
+            "unpeek" -> runUnpeekHomeScreen(pw)
             else -> printInvalidCommandAndShowHelp(args, pw)
         }
     }
@@ -110,7 +114,11 @@ class DesktopModeShellCommandHandler(
             }
         controller
             .get()
-            .moveTaskToDesk(taskId = taskId, deskId = deskId, transitionSource = ADB_COMMAND)
+            .moveTaskToDeskAndActivate(
+                taskId = taskId,
+                deskId = deskId,
+                transitionSource = ADB_COMMAND,
+            )
         return true
     }
 
@@ -147,7 +155,17 @@ class DesktopModeShellCommandHandler(
                 pw.println("Error: display id should be an integer")
                 return false
             }
-        controller.get().createDesk(displayId)
+
+        // Check for optional active parameter (true/false)
+        val activateDesk = args.size >= 3 && args[2] == "true"
+
+        controller
+            .get()
+            .createDesk(
+                displayId = displayId,
+                activateDesk = activateDesk,
+                enterReason = EnterReason.ADB_COMMAND,
+            )
         return true
     }
 
@@ -192,7 +210,7 @@ class DesktopModeShellCommandHandler(
         return true
     }
 
-    private fun runRemoveAllDesks(args: Array<String>, pw: PrintWriter): Boolean {
+    private fun runRemoveAllDesks(): Boolean {
         controller
             .get()
             .removeAllDesks(
@@ -249,13 +267,12 @@ class DesktopModeShellCommandHandler(
             pw.println("Error: displayId should be provided as an argument")
             return false
         }
-        val displayId =
-            try {
-                args[1].toInt()
-            } catch (e: NumberFormatException) {
-                pw.println("Error: display id should be an integer")
-                return false
-            }
+        try {
+            args[1].toInt()
+        } catch (e: NumberFormatException) {
+            pw.println("Error: display id should be an integer")
+            return false
+        }
         pw.println("Not implemented.")
         return false
     }
@@ -273,8 +290,27 @@ class DesktopModeShellCommandHandler(
                 pw.println("Error: display id should be an integer")
                 return false
             }
-        pw.println("Not implemented.")
-        return false
+        val activeDeskId = controller.get().getActiveDeskId(displayId) ?: INVALID_DESK_ID
+        pw.println(activeDeskId)
+        return true
+    }
+
+    private fun runGetDeskIds(args: Array<String>, pw: PrintWriter): Boolean {
+        if (args.size < 2) {
+            pw.println("Error: display id should be provided as arguments")
+            return false
+        }
+        val displayId =
+            try {
+                args[1].toInt()
+            } catch (e: NumberFormatException) {
+                pw.println("Error: display id should be an integer")
+                return false
+            }
+        val repository = userRepositories.getProfile(shellController.currentUserId)
+        val deskIds = repository.getDeskIds(displayId)
+        pw.println(deskIds.joinToString(","))
+        return true
     }
 
     private fun runClearRememberedBounds(args: Array<String>, pw: PrintWriter): Boolean {
@@ -296,7 +332,7 @@ class DesktopModeShellCommandHandler(
         return true
     }
 
-    private fun runClearAllRememberedBounds(args: Array<String>, pw: PrintWriter): Boolean {
+    private fun runClearAllRememberedBounds(pw: PrintWriter): Boolean {
         if (!Flags.enableRememberedBounds()) {
             pw.println("Not supported.")
             return false
@@ -305,16 +341,40 @@ class DesktopModeShellCommandHandler(
         return true
     }
 
-    private fun runPeekHomeScreen(args: Array<String>, pw: PrintWriter): Boolean {
+    private fun runPeekHomeScreen(pw: PrintWriter): Boolean {
         if (!Flags.enableHomeScreenPeeking()) {
             pw.println("Not supported.")
             return false
         }
-        if (desktopHomeScreenPeekController.isPeeking) {
-            desktopHomeScreenPeekController.unpeek()
-        } else {
-            desktopHomeScreenPeekController.peek()
+        val displayId = focusTransitionObserver.globallyFocusedDisplayId
+        if (displayId == INVALID_DISPLAY) {
+            pw.println("Error: no focused display found")
+            return false
         }
+        if (desktopHomeScreenPeekController.isPeeking(displayId)) {
+            pw.println("Already peeking.")
+            return false
+        } else {
+            desktopHomeScreenPeekController.peek(displayId)
+        }
+        return true
+    }
+
+    private fun runUnpeekHomeScreen(pw: PrintWriter): Boolean {
+        if (!Flags.enableHomeScreenPeeking()) {
+            pw.println("Not supported.")
+            return false
+        }
+        val displayId = focusTransitionObserver.globallyFocusedDisplayId
+        if (displayId == INVALID_DISPLAY) {
+            pw.println("Error: no focused display found")
+            return false
+        }
+        if (!desktopHomeScreenPeekController.isPeeking(displayId)) {
+            pw.println("Not peeking.")
+            return false
+        }
+        desktopHomeScreenPeekController.unpeek(displayId)
         return true
     }
 
@@ -336,8 +396,11 @@ class DesktopModeShellCommandHandler(
         )
         pw.println("$prefix moveToNextDisplay <taskId>")
         pw.println("$prefix  Move a task with given id to next display.")
-        pw.println("$prefix createDesk <displayId>")
-        pw.println("$prefix  Creates a desk on the given display.")
+        pw.println("$prefix createDesk <displayId> [true|false]")
+        pw.println(
+            "$prefix  Creates a desk on the given display, optionally activating it immediately " +
+                "if true."
+        )
         pw.println("$prefix activateDesk <deskId>")
         pw.println("$prefix  Activates the given desk.")
         pw.println("$prefix removeDesk <deskId> ")
@@ -352,11 +415,17 @@ class DesktopModeShellCommandHandler(
         pw.println("$prefix  Whether creating a new desk in the given display is allowed.")
         pw.println("$prefix getActivateDeskId <displayId>")
         pw.println("$prefix  Print the id of the active desk in the given display.")
+        pw.println("$prefix getDeskIds <displayId>")
+        pw.println("$prefix  Print all desk ids in the given display as a comma-separated list.")
         pw.println("$prefix clearRememberedBounds <packageName>")
         pw.println("$prefix  Clears the remembered bounds for the given package.")
         pw.println("$prefix clearAllRememberedBounds")
         pw.println("$prefix  Clears the remembered bounds for all packages.")
         pw.println("$prefix peek")
         pw.println("$prefix  Peeks the home screen by moving desktop tasks to sides of the screen.")
+        pw.println("$prefix unpeek")
+        pw.println(
+            "$prefix  Unpeeks the home screen by restoring desktop tasks to their original positions."
+        )
     }
 }

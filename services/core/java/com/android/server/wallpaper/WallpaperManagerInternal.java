@@ -16,15 +16,15 @@
 
 package com.android.server.wallpaper;
 
+import android.annotation.Hide;
 import android.app.WallpaperColors;
 import android.os.Handler;
 
 
 /**
  * Wallpaper manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class WallpaperManagerInternal {
 
     /**
@@ -46,8 +46,8 @@ public abstract class WallpaperManagerInternal {
      * @param which wallpaper type. Must be either FLAG_SYSTEM or FLAG_LOCK
      * @param userId Owner of the wallpaper.
      * @return {@link WallpaperColors} or null if colors are unknown.
-     * @hide
      */
+    @Hide
     public abstract WallpaperColors getWallpaperColors(int which, int userId);
 
     /**
@@ -74,6 +74,9 @@ public abstract class WallpaperManagerInternal {
 
     /**
      * Adds a listener for wallpaper color changes.
+     * <p>
+     * Upon registration, the listener will be invoked immediately with the current wallpaper colors
+     * if they are already available.
      *
      * @param listener The listener to add.
      * @param handler  The handler on which the listener will be invoked.

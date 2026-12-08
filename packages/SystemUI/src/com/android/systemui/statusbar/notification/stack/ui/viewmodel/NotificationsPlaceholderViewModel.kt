@@ -17,25 +17,36 @@
 package com.android.systemui.statusbar.notification.stack.ui.viewmodel
 
 import android.annotation.SuppressLint
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.Scale
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.Flags
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
+import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.notifications.stack.emptyshade.ui.composable.EmptyShadeContent
 import com.android.systemui.notifications.ui.NotificationPlaceholderStateStorage
 import com.android.systemui.notifications.ui.YSpace
-import com.android.systemui.scene.domain.interactor.SceneInteractor
-import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.notifications.ui.viewmodel.NotificationScrimViewModel
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpMediaAlertInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
+import com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel.EmptyShadeViewModelImpl
+import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackAppearanceInteractor
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds
@@ -50,8 +61,11 @@ import dagger.assisted.AssistedInject
 import java.util.function.Consumer
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 
 /**
  * ViewModel used by the Notification placeholders inside the scene container to update the
@@ -62,14 +76,20 @@ class NotificationsPlaceholderViewModel
 constructor(
     @param:Assisted private val contentKey: ContentKey,
     private val placeholderStateStorage: NotificationPlaceholderStateStorage,
+    private val scrimViewModel: NotificationScrimViewModel,
     private val interactor: NotificationStackAppearanceInteractor,
-    private val sceneInteractor: SceneInteractor,
-    shadeInteractor: ShadeInteractor,
-    shadeModeInteractor: ShadeModeInteractor,
+    activeNotificationsInteractor: ActiveNotificationsInteractor,
+    mediaCarouselInteractor: MediaCarouselInteractor,
+    private val sceneInteractor: LegacySceneInteractor,
+    private val shadeInteractor: ShadeInteractor,
+    private val shadeModeInteractor: ShadeModeInteractor,
     private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
     remoteInputInteractor: RemoteInputInteractor,
     dumpManager: DumpManager,
     private val wallpaperFocalAreaInteractor: WallpaperFocalAreaInteractor,
+    val emptyShadeComposer: EmptyShadeContent,
+    val emptyShadeViewModelFactory: EmptyShadeViewModelImpl.Factory,
+    private val mediaViewModelFactory: MediaViewModel.Factory,
 ) :
     HydratedActivatable(),
     ActivatableFlowDumper by ActivatableFlowDumperImpl(
@@ -77,8 +97,92 @@ constructor(
         tag = "NotificationsPlaceholderViewModel",
     ) {
 
-    fun setStackScrollTop(value: Float) {
-        placeholderStateStorage.setStackScrollTop(contentKey, value)
+    val isEmptyShadeVisible =
+        if (EmptyShadeInCompose.isEnabled) {
+            combine(
+                    activeNotificationsInteractor.areAnyNotificationsPresent,
+                    mediaCarouselInteractor.hasActiveMedia,
+                    shadeModeInteractor.shadeModeFlow,
+                ) { anyNotifs, anyMedia, shadeMode ->
+                    if (shadeMode is ShadeMode.Dual) {
+                        !anyNotifs && !anyMedia
+                    } else {
+                        !anyNotifs
+                    }
+                }
+                .distinctUntilChanged()
+        } else flowOf(false)
+
+    private val activeMediaHuns: Flow<List<HeadsUpMediaAlertInteractor>> =
+        headsUpNotificationInteractor.activeHeadsUpRowKeys
+            .map { keys -> keys.mapNotNull { headsUpNotificationInteractor.headsUpMedia(it) } }
+            .distinctUntilChanged()
+
+    /**
+     * Snapshot [State] holding media HUN interactors rendered by Compose.
+     *
+     * Retains interactors during return animations by combining active keys with [visibleHuns] via
+     * [Flow.scan]. This keeps the source HUN container mounted in Compose until the return
+     * transition finishes, preventing mid-animation node destruction.
+     */
+    private val mediaHunsShowing: List<HeadsUpMediaAlertInteractor> by
+        combine(activeMediaHuns, headsUpNotificationInteractor.visibleHuns) {
+                activeList,
+                visibleKeys ->
+                Pair(activeList, visibleKeys)
+            }
+            .scan(emptyMap<String, HeadsUpMediaAlertInteractor>()) {
+                cachedMap,
+                (activeList, visibleKeys) ->
+                val activeMap = activeList.associateBy { it.key }
+                val currentKeys = (activeMap.keys + visibleKeys).distinct()
+                currentKeys
+                    .mapNotNull { key -> activeMap[key] ?: cachedMap[key] }
+                    .associateBy { it.key }
+            }
+            .map { it.values.toList() }
+            .distinctUntilChanged()
+            .hydratedStateOf(initialValue = emptyList())
+
+    val headsUpMediaAlertViewModel: HeadsUpMediaAlertViewModel?
+        get() =
+            mediaHunsShowing.firstOrNull()?.let { hun ->
+                HeadsUpMediaAlertViewModel(mediaViewModelFactory, hun)
+            }
+
+    /** True if an active media HUN is currently showing. */
+    private val isMediaHunShowing: Boolean by
+        headsUpNotificationInteractor.activeHeadsUpRowKeys
+            .map { keys -> keys.any { headsUpNotificationInteractor.headsUpMedia(it) != null } }
+            .distinctUntilChanged()
+            .hydratedStateOf(initialValue = false)
+
+    /** True if we are swiping media HUN from GoneScene to ShadeScene. */
+    val isMediaGoingToShade: Boolean
+        get() =
+            isMediaHunShowing &&
+                sceneInteractor.transitionState.let { state ->
+                    state is TransitionState.Transition &&
+                        state.toContent == Scenes.Shade &&
+                        state.fromContent == Scenes.Gone
+                }
+
+    /**
+     * Sets y position of notif stack contents. If the media is going to shade, the scroll top is
+     * clamped to the bottom of the media bounds in shade. For future refactor of NSSL towards
+     * Composables, we should consider moving this clamping logic into a custom transition for the
+     * placeholder.
+     */
+    fun setStackScrollTop(value: Float, stackTopPadding: Float = 0f) {
+        val finalValue =
+            if (StatusBarHeadline.isEnabled) {
+                val bounds = placeholderStateStorage.getShadeMediaBounds()
+                val clampedTop = bounds.bottom + stackTopPadding
+                if (isMediaGoingToShade && clampedTop > 0) maxOf(value, clampedTop) else value
+            } else {
+                value
+            }
+        placeholderStateStorage.setStackScrollTop(contentKey, finalValue)
     }
 
     fun resetStackScrollTop() {
@@ -101,6 +205,16 @@ constructor(
         placeholderStateStorage.resetHunBounds(contentKey)
     }
 
+    fun setShadeMediaBounds(space: YSpace) {
+        placeholderStateStorage.setShadeMediaBounds(space)
+    }
+
+    fun resetShadeMediaBounds() {
+        placeholderStateStorage.resetShadeMediaBounds()
+    }
+
+    fun getShadeMediaBounds(): YSpace = placeholderStateStorage.getShadeMediaBounds()
+
     fun setStackAlpha(value: Float?) {
         placeholderStateStorage.setStackAlpha(contentKey, value)
     }
@@ -117,24 +231,19 @@ constructor(
         placeholderStateStorage.resetStackScale(contentKey)
     }
 
-    /** The content key to use for the notification shade. */
-    val notificationsShadeContentKey: ContentKey by
-        shadeModeInteractor.shadeMode
-            .map { getNotificationsShadeContentKey(it) }
-            .hydratedStateOf(
-                initialValue = getNotificationsShadeContentKey(shadeModeInteractor.shadeMode.value)
-            )
-
-    /** @see NotificationStackAppearanceInteractor.notificationStackHorizontalAlignment */
-    val horizontalAlignment: Alignment.Horizontal by
-        shadeModeInteractor.notificationStackHorizontalAlignment.hydratedStateOf()
+    @Deprecated(
+        "Remove once unified_shade_dimensions is enabled by default",
+        ReplaceWith("ShadeDimens.Notifications.horizontalAlignment"),
+    )
+    val horizontalAlignment: Alignment.Horizontal
+        get() = shadeModeInteractor.notificationStackHorizontalAlignment
 
     /**
      * Whether the current gesture is expanding a Notification. If true, the NSSL has already
      * consumed the swipe amount to increase the Notification's size.
      */
     val isCurrentGestureExpandingNotification: Boolean by
-        interactor.isCurrentGestureExpandingNotif.hydratedStateOf(initialValue = false)
+        interactor.isCurrentGestureExpandingNotif.hydratedStateOf()
 
     /** DEBUG: whether the placeholder should be made slightly visible for positional debugging. */
     val isVisualDebuggingEnabled: Boolean = Flags.notificationDebugDrawing()
@@ -147,16 +256,56 @@ constructor(
             launch { activateFlowDumper() }
 
             launch {
-                sceneInteractor.transitionStateFlow
-                    .filter { it is ObservableTransitionState.Idle }
-                    .collect { headsUpNotificationInteractor.onTransitionIdle() }
+                var wasShadeExpanded = shadeInteractor.isAnyExpanded.value
+                combine(sceneInteractor.transitionStateFlow, shadeInteractor.isAnyExpanded) {
+                        transitionState,
+                        isAnyExpanded ->
+                        Pair(transitionState, isAnyExpanded)
+                    }
+                    .collect { (transitionState, isAnyExpanded) ->
+                        if (transitionState is ObservableTransitionState.Idle) {
+                            if (!wasShadeExpanded && isAnyExpanded) {
+                                headsUpNotificationInteractor.onShadeExpanded()
+                            }
+                            wasShadeExpanded = isAnyExpanded
+                        }
+                    }
             }
         }
     }
 
+    /** @return a [RoundRect] matching the shape of the SingleShade NotificationScrim. */
+    fun singleShadeRoundedRect(cornerRadiusPx: Float): RoundRect? {
+        return scrimViewModel.scrimBoundsInWindow?.let { shape ->
+            RoundRect(
+                left = shape.left,
+                top = shape.top,
+                right = shape.right,
+                bottom = shape.bottom,
+                topLeftCornerRadius = CornerRadius(cornerRadiusPx),
+                topRightCornerRadius = CornerRadius(cornerRadiusPx),
+            )
+        }
+    }
+
     /** Notifies that the bounds of the notification scrim have changed. */
-    fun onScrimBoundsChanged(bounds: ShadeScrimBounds?) {
-        interactor.setNotificationShadeScrimBounds(bounds)
+    fun onScrimBoundsChanged(bounds: Rect?) {
+        if (bounds != null) {
+            // Note: Do not reset [scrimShapeStorage.scrimBoundsInWindow] on null below.
+            // Overlapping STL SharedElement lifecycles (e.g., transition from SceneA to SceneB)
+            // can cause SceneA's unPlacement to overwrite SceneB's fresh bounds with a stale null.
+            scrimViewModel.scrimBoundsInWindow = bounds
+            interactor.setNotificationShadeScrimBounds(
+                ShadeScrimBounds(
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom,
+                )
+            )
+        } else {
+            interactor.setNotificationShadeScrimBounds(null)
+        }
     }
 
     /** Sets the available space */
@@ -184,14 +333,6 @@ constructor(
     val expandFraction: Flow<Float> = shadeInteractor.anyExpansion.dumpValue("expandFraction")
 
     /**
-     * The amount [0-1] that quick settings has been opened. At 0, the shade may be open or closed;
-     * at 1, the quick settings are open.
-     */
-    val shadeToQsFraction: Flow<Float> = shadeInteractor.qsExpansion.dumpValue("shadeToQsFraction")
-
-    /**
-     * TODO(b/412986215) fix and wire in syntheticScroll updates
-     *
      * The amount in px that the notification stack should scroll due to internal expansion. This
      * should only happen when a notification expansion hits the bottom of the screen, so it is
      * necessary to scroll up to keep expanding the notification.
@@ -207,6 +348,8 @@ constructor(
     /** The bottom bound of the currently focused remote input notification row. */
     val remoteInputRowBottomBound = remoteInputInteractor.remoteInputRowBottomBound
 
+    val isTrackingHeadsUp = headsUpNotificationInteractor.isTrackingHeadsUp
+
     /** Updates the current scroll state of the notification shade. */
     fun setScrollState(scrollState: ShadeScrollState) {
         interactor.setScrollState(scrollState)
@@ -217,9 +360,19 @@ constructor(
         headsUpNotificationInteractor.setHeadsUpAnimatingAway(animatingAway)
     }
 
-    /** Snooze the currently pinned HUN. */
-    fun snoozeHun() {
-        headsUpNotificationInteractor.snooze()
+    /** Sets whether the heads-up notification is getting tracked. */
+    fun setTrackingHeadsUp(isTrackingHeadsUp: Boolean) {
+        headsUpNotificationInteractor.setTrackingHeadsUp(isTrackingHeadsUp)
+    }
+
+    /** Handles the completion of a vertical swipe-up gesture on the pinned HUN. */
+    fun onSwipedUp() {
+        val umoHun = headsUpMediaAlertViewModel
+        if (umoHun != null) {
+            umoHun.onSwipedUp()
+        } else {
+            headsUpNotificationInteractor.snooze()
+        }
     }
 
     /** Set a consumer for accessibility events to be handled by the placeholder. */
@@ -231,10 +384,6 @@ constructor(
         wallpaperFocalAreaInteractor.setNotificationStackAbsoluteBottom(bottom)
     }
 
-    private fun getNotificationsShadeContentKey(shadeMode: ShadeMode): ContentKey {
-        return if (shadeMode is ShadeMode.Dual) Overlays.NotificationsShade else Scenes.Shade
-    }
-
     @AssistedFactory
     interface Factory {
         fun create(contentKey: ContentKey): NotificationsPlaceholderViewModel
@@ -244,7 +393,6 @@ constructor(
 // Expansion fraction thresholds (between 0-1f) at which the corresponding value should be
 // at its maximum, given they are at their minimum value at expansion = 0f.
 object NotificationTransitionThresholds {
-    const val EXPANSION_FOR_MAX_CORNER_RADIUS = 0.1f
     const val EXPANSION_FOR_MAX_SCRIM_ALPHA = 0.3f
     const val EXPANSION_FOR_DELAYED_STACK_FADE_IN = 0.5f
 }

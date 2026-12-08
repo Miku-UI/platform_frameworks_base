@@ -28,7 +28,9 @@ import android.os.Handler;
 import android.service.notification.StatusBarNotification;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.InputDevice;
 import android.view.ViewConfiguration;
+import com.android.systemui.Flags;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.jank.InteractionJankMonitor;
@@ -216,6 +218,7 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
             if (isDismissGesture(ev)) {
                 dismiss(animView, velocity);
             } else {
+                mCallback.onSwipeNotDismissed(animView, getDismissGestureRejectionReason(ev));
                 snapClosed(animView, velocity);
                 menuRow.onSnapClosed();
             }
@@ -263,6 +266,7 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
             dismiss(animView, velocity);
             menuRow.onDismiss();
         } else {
+            mCallback.onSwipeNotDismissed(animView, getDismissGestureRejectionReason(ev));
             snapClosed(animView, velocity);
             menuRow.onSnapClosed();
         }
@@ -284,13 +288,25 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
             dismiss(animView, velocity);
             menuRow.onDismiss();
         } else {
+            mCallback.onSwipeNotDismissed(animView, getDismissGestureRejectionReason(ev));
             snapClosed(animView, velocity);
             menuRow.onSnapClosed();
         }
     }
 
+    private boolean isMouseOrTrackpad(MotionEvent ev) {
+        if (!Flags.notificationSwipeBlockMouseTrackpad()) {
+            return false;
+        }
+        return ev.isFromSource(InputDevice.SOURCE_MOUSE)
+                || ev.isFromSource(InputDevice.SOURCE_TOUCHPAD);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (isMouseOrTrackpad(ev)) {
+            return false;
+        }
         final boolean previousIsSwiping = isSwiping();
         boolean ret = super.onInterceptTouchEvent(ev);
         final View swipedView = getSwipedView();
@@ -299,6 +315,14 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
                     CUJ_NOTIFICATION_SHADE_ROW_SWIPE);
         }
         return ret;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        if (isMouseOrTrackpad(ev)) {
+            return false;
+        }
+        return super.onTouchEvent(ev);
     }
 
     protected void onDismissChildWithAnimationFinished() {
@@ -554,9 +578,6 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
         float getTotalTranslationLength(View animView);
 
         boolean handleSwipeableViewTranslation(SwipeableView view, float translate);
-
-        // Reset any ongoing magnetic interactions
-        void resetMagneticStates();
     }
 
     static class Builder {

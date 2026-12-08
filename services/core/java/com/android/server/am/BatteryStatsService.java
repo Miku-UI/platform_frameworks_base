@@ -30,6 +30,7 @@ import static android.os.BatteryConsumer.POWER_COMPONENT_BASE;
 import static com.android.internal.util.ConcurrentUtils.DIRECT_EXECUTOR;
 
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresNoPermission;
 import android.annotation.SuppressLint;
@@ -216,6 +217,11 @@ public final class BatteryStatsService extends IBatteryStats.Stub
     private final Handler mHandler;
     private final Clock mClock = Clock.SYSTEM_CLOCK;
     private final ConditionVariable mSystemReady = new ConditionVariable(false);
+
+    // Internal helper class for delegating external notifications to the internal Handler.
+    // TODO(b/489331065): Introduce lockless version of BatteryStatsServiceProxy behind a flag.
+    @VisibleForTesting
+    BatteryStatsServiceProxy mProxy = new LockingProxy();
 
     private final Object mPowerStatsLock = new Object();
     @GuardedBy("mPowerStatsLock")
@@ -647,10 +653,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
         @Override
         public int getOwnerUid(int uid) {
-            if (Process.isSdkSandboxUid(uid)) {
-                return Process.getAppUidForSdkSandboxUid(uid);
-            }
-            return mPowerStatsUidResolver.mapUid(uid);
+            return mPowerStatsUidResolver.getOwnerUid(uid);
         }
     }
 
@@ -706,8 +709,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      * Sets the number of displays to track in BatteryStats. Mainly for testing.
      *
      * @param displayCount The number of displays.
-     * @hide
      */
+    @Hide
     // TODO(b/467244575) : Use stricter checks to restrict for test usage only.
     @VisibleForTesting
     void setDisplayCount(final int displayCount) {
@@ -794,15 +797,13 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     @Override
     public void onLowPowerModeChanged(final PowerSaveState result) {
-        synchronized (mClock) {
-            final long elapsedRealtime = mClock.elapsedRealtime();
-            final long uptime = mClock.uptimeMillis();
-            mHandler.post(() -> {
-                synchronized (mStats) {
-                    mStats.notePowerSaveModeLocked(result.batterySaverEnabled,
-                            elapsedRealtime, uptime);
-                }
-            });
+        mProxy.onLowPowerModeChanged(result);
+    }
+
+    private void noteLowPowerModeChangedInternal(
+            final long elapsedRealtime, final long uptime, final PowerSaveState result) {
+        synchronized (mStats) {
+            mStats.notePowerSaveModeLocked(result.batterySaverEnabled, elapsedRealtime, uptime);
         }
     }
 
@@ -820,12 +821,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      * object to update with the latest info, then write to disk.
      */
     public void scheduleWriteToDisk() {
-        synchronized (mClock) {
-            // We still schedule it on the handler so we'll have all existing pending works done.
-            mHandler.post(() -> {
-                mWorker.scheduleWrite();
-            });
-        }
+        mProxy.scheduleWriteToDisk();
     }
 
     // These are for direct use by the activity manager...
@@ -834,35 +830,33 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      * Remove a UID from the BatteryStats and BatteryStats' external dependencies.
      */
     void removeUid(final int uid) {
-        synchronized (mClock) {
-            final long elapsedRealtime = mClock.elapsedRealtime();
-            mHandler.post(() -> {
-                mCpuWakeupStats.onUidRemoved(uid);
-                synchronized (mStats) {
-                    mStats.removeUidStatsLocked(uid, elapsedRealtime);
-                }
-            });
+        mProxy.removeUid(uid);
+    }
+
+    private void noteRemoveUidInternal(final long elapsedRealtime, final int uid) {
+        mCpuWakeupStats.onUidRemoved(uid);
+        synchronized (mStats) {
+            mStats.removeUidStatsLocked(uid, elapsedRealtime);
         }
     }
 
     void onCleanupUser(final int userId) {
-        synchronized (mClock) {
-            final long elapsedRealtime = mClock.elapsedRealtime();
-            mHandler.post(() -> {
-                synchronized (mStats) {
-                    mStats.onCleanupUserLocked(userId, elapsedRealtime);
-                }
-            });
+        mProxy.onCleanupUser(userId);
+    }
+
+    private void noteCleanupUserInternal(final long elapsedRealtime, final int userId) {
+        synchronized (mStats) {
+            mStats.onCleanupUserLocked(userId, elapsedRealtime);
         }
     }
 
     void onUserRemoved(final int userId) {
-        synchronized (mClock) {
-            mHandler.post(() -> {
-                synchronized (mStats) {
-                    mStats.onUserRemovedLocked(userId);
-                }
-            });
+        mProxy.onUserRemoved(userId);
+    }
+
+    private void noteUserRemovedInternal(final int userId) {
+        synchronized (mStats) {
+            mStats.onUserRemovedLocked(userId);
         }
     }
 
@@ -3145,7 +3139,6 @@ public final class BatteryStatsService extends IBatteryStats.Stub
         boolean isRealCheckin = false;
         boolean noOutput = false;
         boolean writeData = false;
-        long historyStart = -1;
         long monotonicClockStartTime = 0;
         int reqUid = -1;
         if (args != null) {
@@ -3154,14 +3147,16 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                 if ("--checkin".equals(arg)) {
                     useCheckinFormat = true;
                     isRealCheckin = true;
-                    long realCheckinDurationLimit = mContext.getResources().getInteger(
-                            com.android.internal.R.integer
-                            .config_batteryHistoryDumpRealCheckinWindowSize);
-                    if (realCheckinDurationLimit > 0) {
-                        monotonicClockStartTime =
-                            mMonotonicClock.monotonicTime() - realCheckinDurationLimit;
-                        if (monotonicClockStartTime < 0) {
-                            monotonicClockStartTime = 0;
+                    // apply config-based duration limit only if there is no
+                    // --history-start arg passed by the user
+                    if (monotonicClockStartTime == 0) {
+                        long realCheckinDurationLimit = mContext.getResources().getInteger(
+                                com.android.internal.R.integer
+                                .config_batteryHistoryDumpRealCheckinWindowSize);
+                        if (realCheckinDurationLimit > 0) {
+                            monotonicClockStartTime =
+                                Math.max(0,
+                                    mMonotonicClock.monotonicTime() - realCheckinDurationLimit);
                         }
                     }
                 } else if ("--history".equals(arg)) {
@@ -3170,11 +3165,12 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                     flags |= BatteryStats.DUMP_HISTORY_ONLY;
                     i++;
                     if (i >= args.length) {
-                        pw.println("Missing time argument for --history-since");
+                        pw.println("Missing time argument for --history-start");
                         dumpHelp(pw);
                         return;
                     }
-                    historyStart = ParseUtils.parseLong(args[i], 0);
+                    long historyStart = ParseUtils.parseLong(args[i], 0);
+                    monotonicClockStartTime = Math.max(0, historyStart);
                     writeData = true;
                 } else if ("--history-create-events".equals(arg)) {
                     i++;
@@ -3193,14 +3189,16 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                 } else if ("-c".equals(arg)) {
                     useCheckinFormat = true;
                     flags |= BatteryStats.DUMP_INCLUDE_HISTORY;
-                    long checkinDurationLimit = mContext.getResources().getInteger(
-                            com.android.internal.R.integer
-                            .config_batteryHistoryDumpCheckinWindowSize);
-                    if (checkinDurationLimit > 0) {
-                        monotonicClockStartTime =
-                            mMonotonicClock.monotonicTime() - checkinDurationLimit;
-                        if (monotonicClockStartTime < 0) {
-                            monotonicClockStartTime = 0;
+                    // apply config-based duration limit only if there is no
+                    // --history-start arg passed by the user
+                    if (monotonicClockStartTime == 0) {
+                        long checkinDurationLimit = mContext.getResources().getInteger(
+                                com.android.internal.R.integer
+                                .config_batteryHistoryDumpCheckinWindowSize);
+                        if (checkinDurationLimit > 0) {
+                            monotonicClockStartTime =
+                                Math.max(0,
+                                    mMonotonicClock.monotonicTime() - checkinDurationLimit);
                         }
                     }
                 } else if ("--proto".equals(arg)) {
@@ -3307,12 +3305,14 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                     return;
                 } else if ("-a".equals(arg)) {
                     flags |= BatteryStats.DUMP_VERBOSE;
-                    long durationLimit = mContext.getResources().getInteger(
-                            com.android.internal.R.integer.config_batteryHistoryDumpWindowSize);
-                    if (durationLimit > 0) {
-                        monotonicClockStartTime = mMonotonicClock.monotonicTime() - durationLimit;
-                        if (monotonicClockStartTime < 0) {
-                            monotonicClockStartTime = 0;
+                    // apply config-based duration limit only if there is no
+                    // --history-start arg passed by the user
+                    if (monotonicClockStartTime == 0) {
+                        long durationLimit = mContext.getResources().getInteger(
+                                com.android.internal.R.integer.config_batteryHistoryDumpWindowSize);
+                        if (durationLimit > 0) {
+                            monotonicClockStartTime =
+                                Math.max(0, mMonotonicClock.monotonicTime() - durationLimit);
                         }
                     }
                 } else if ("-v".equals(arg)) {
@@ -3393,7 +3393,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                                 checkinStats.readSummaryFromParcel(in);
                                 in.recycle();
                                 checkinStats.dumpProtoLocked(mContext, fd, apps, flags,
-                                        historyStart, mDumpHelper);
+                                        monotonicClockStartTime, mDumpHelper);
                                 mStats.mCheckinFile.delete();
                                 return;
                             }
@@ -3407,7 +3407,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
             if (DBG) Slog.d(TAG, "begin dumpProtoLocked from UID " + Binder.getCallingUid());
             awaitCompletion();
             synchronized (mStats) {
-                mStats.dumpProtoLocked(mContext, fd, apps, flags, historyStart, mDumpHelper);
+                mStats.dumpProtoLocked(
+                    mContext, fd, apps, flags, monotonicClockStartTime, mDumpHelper);
                 if (writeData) {
                     mStats.writeAsyncLocked();
                 }
@@ -3435,7 +3436,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
                                 checkinStats.readSummaryFromParcel(in);
                                 in.recycle();
                                 checkinStats.dumpCheckin(mContext, pw, apps, flags,
-                                        historyStart, mDumpHelper, monotonicClockStartTime);
+                                        monotonicClockStartTime, mDumpHelper);
                                 mStats.mCheckinFile.delete();
                                 return;
                             }
@@ -3448,8 +3449,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
             }
             if (DBG) Slog.d(TAG, "begin dumpCheckin from UID " + Binder.getCallingUid());
             awaitCompletion();
-            mStats.dumpCheckin(mContext, pw, apps, flags, historyStart, mDumpHelper,
-                    monotonicClockStartTime);
+            mStats.dumpCheckin(mContext, pw, apps, flags, monotonicClockStartTime, mDumpHelper);
             if (writeData) {
                 mStats.writeAsyncLocked();
             }
@@ -3457,8 +3457,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
         } else {
             if (DBG) Slog.d(TAG, "begin dump from UID " + Binder.getCallingUid());
             awaitCompletion();
-            mStats.dump(mContext, pw, flags, reqUid, historyStart, mDumpHelper,
-                    monotonicClockStartTime);
+            mStats.dump(mContext, pw, flags, reqUid, monotonicClockStartTime, mDumpHelper);
             if (writeData) {
                 mStats.writeAsyncLocked();
             }
@@ -3479,8 +3478,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Gets a snapshot of cellular stats
-     * @hide
      */
+    @Hide
     @Override
     @EnforcePermission(anyOf = {UPDATE_DEVICE_STATS, BATTERY_STATS})
     public CellularBatteryStats getCellularBatteryStats() {
@@ -3495,8 +3494,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Gets a snapshot of Wifi stats
-     * @hide
      */
+    @Hide
     @Override
     @EnforcePermission(anyOf = {UPDATE_DEVICE_STATS, BATTERY_STATS})
     public WifiBatteryStats getWifiBatteryStats() {
@@ -3511,8 +3510,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Gets a snapshot of Gps stats
-     * @hide
      */
+    @Hide
     @Override
     @EnforcePermission(BATTERY_STATS)
     public GpsBatteryStats getGpsBatteryStats() {
@@ -3527,8 +3526,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Gets a snapshot of wake lock stats
-     * @hide
      */
+    @Hide
     @Override
     @EnforcePermission(BATTERY_STATS)
     public WakeLockStats getWakeLockStats() {
@@ -3543,8 +3542,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Gets a snapshot of Bluetooth stats
-     * @hide
      */
+    @Hide
     @Override
     @EnforcePermission(BATTERY_STATS)
     public BluetoothBatteryStats getBluetoothBatteryStats() {
@@ -3563,7 +3562,7 @@ public final class BatteryStatsService extends IBatteryStats.Stub
     @Override
     public HealthStatsParceler takeUidSnapshot(int requestUid) {
         if (requestUid != Binder.getCallingUid()) {
-            mContext.enforceCallingOrSelfPermission(
+            mContext.enforceCallingPermission(
                     android.Manifest.permission.BATTERY_STATS, null);
         }
         final long ident = Binder.clearCallingIdentity();
@@ -3589,8 +3588,11 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      */
     @Override
     public HealthStatsParceler[] takeUidSnapshots(int[] requestUids) {
+        if (requestUids == null) {
+            throw new IllegalArgumentException("requestUids cannot be null");
+        }
         if (!onlyCaller(requestUids)) {
-            mContext.enforceCallingOrSelfPermission(
+            mContext.enforceCallingPermission(
                     android.Manifest.permission.BATTERY_STATS, null);
         }
         final long ident = Binder.clearCallingIdentity();
@@ -3623,9 +3625,18 @@ public final class BatteryStatsService extends IBatteryStats.Stub
      */
     @Override
     public void takeUidSnapshotsAsync(int[] requestUids, ResultReceiver resultReceiver) {
+        if (resultReceiver == null) {
+            return;
+        }
+        if (requestUids == null) {
+            resultReceiver.send(IBatteryStats.RESULT_RUNTIME_EXCEPTION,
+                    Bundle.forPair(IBatteryStats.KEY_EXCEPTION_MESSAGE,
+                            "requestUids cannot be null"));
+            return;
+        }
         if (!onlyCaller(requestUids)) {
             try {
-                mContext.enforceCallingOrSelfPermission(
+                mContext.enforceCallingPermission(
                         android.Manifest.permission.BATTERY_STATS, null);
             } catch (SecurityException ex) {
                 resultReceiver.send(IBatteryStats.RESULT_SECURITY_EXCEPTION,
@@ -3701,9 +3712,8 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     /**
      * Delay for sending ACTION_CHARGING after device is plugged in.
-     *
-     * @hide
      */
+    @Hide
     @EnforcePermission(POWER_SAVER)
     public boolean setChargingStateUpdateDelayMillis(int delayMillis) {
         super.setChargingStateUpdateDelayMillis_enforcePermission();
@@ -3755,24 +3765,24 @@ public final class BatteryStatsService extends IBatteryStats.Stub
 
     void updateBatteryStatsOnActivityUsage(final String packageName, final String className,
             final int uid, final int userId, final boolean resumed) {
-        synchronized (mClock) {
-            final long elapsedRealtime = mClock.elapsedRealtime();
-            final long uptime = mClock.uptimeMillis();
-            mHandler.post(() -> {
-                synchronized (mStats) {
-                    if (resumed) {
-                        mStats.noteActivityResumedLocked(uid, elapsedRealtime, uptime);
-                    } else {
-                        mStats.noteActivityPausedLocked(uid, elapsedRealtime, uptime);
-                    }
-                }
-            });
-        }
+        mProxy.updateBatteryStatsOnActivityUsage(uid, resumed);
         FrameworkStatsLog.write(FrameworkStatsLog.ACTIVITY_FOREGROUND_STATE_CHANGED,
                 uid, packageName, className,
                 resumed
                         ? FrameworkStatsLog.ACTIVITY_FOREGROUND_STATE_CHANGED__STATE__FOREGROUND
                         : FrameworkStatsLog.ACTIVITY_FOREGROUND_STATE_CHANGED__STATE__BACKGROUND);
+    }
+
+    /** Should only be called on the internal BatteryStatsService's Handler. */
+    private void noteActivityUsageForUidInternal(
+            final long elapsedRealtime, final long uptime, final int uid, final boolean resumed) {
+        synchronized (mStats) {
+            if (resumed) {
+                mStats.noteActivityResumedLocked(uid, elapsedRealtime, uptime);
+            } else {
+                mStats.noteActivityPausedLocked(uid, elapsedRealtime, uptime);
+            }
+        }
     }
 
     void noteProcessDied(final int uid, final int pid) {
@@ -3951,5 +3961,86 @@ public final class BatteryStatsService extends IBatteryStats.Stub
         super.suspendBatteryInput_enforcePermission();
 
         mBatteryManagerInternal.suspendBatteryInput();
+    }
+
+    /**
+     * Abstract interface used for delegating external notifications about battery events to the
+     * internal Handler. This layer is responsible for taking timestamps consistent with the order
+     * of processing these external notification on the internal BatteryStatsService's Handler i.e.
+     * if two events are processed one after the other on the internal Handler, their respective
+     * timestamps must be ordered as such.
+     */
+    @VisibleForTesting
+    interface BatteryStatsServiceProxy {
+        void updateBatteryStatsOnActivityUsage(int uid, boolean resumed);
+
+        void onLowPowerModeChanged(PowerSaveState result);
+
+        void scheduleWriteToDisk();
+
+        void removeUid(int uid);
+
+        void onCleanupUser(int userId);
+
+        void onUserRemoved(int userId);
+    }
+
+    /**
+     * Current implementation of BatteryStatsServiceProxy that takes a lock on {@code mClock} when
+     * taking timestamp values and posting an event onto the internal Handler to ensure consistency
+     * of timestamp ordering and event ordering.
+     */
+    private class LockingProxy implements BatteryStatsServiceProxy {
+        @Override
+        public void updateBatteryStatsOnActivityUsage(int uid, boolean resumed) {
+            synchronized (mClock) {
+                final long elapsedRealtime = mClock.elapsedRealtime();
+                final long uptime = mClock.uptimeMillis();
+                mHandler.post(() ->
+                        noteActivityUsageForUidInternal(elapsedRealtime, uptime, uid, resumed));
+            }
+        }
+
+        @Override
+        public void onLowPowerModeChanged(PowerSaveState result) {
+            synchronized (mClock) {
+                final long elapsedRealtime = mClock.elapsedRealtime();
+                final long uptime = mClock.uptimeMillis();
+                mHandler.post(
+                        () -> noteLowPowerModeChangedInternal(elapsedRealtime, uptime, result));
+            }
+        }
+
+        @Override
+        public void scheduleWriteToDisk() {
+            synchronized (mClock) {
+                // We still schedule it on the handler so we'll have all existing pending works
+                // done.
+                mHandler.post(() -> mWorker.scheduleWrite());
+            }
+        }
+
+        @Override
+        public void removeUid(int uid) {
+            synchronized (mClock) {
+                final long elapsedRealtime = mClock.elapsedRealtime();
+                mHandler.post(() -> noteRemoveUidInternal(elapsedRealtime, uid));
+            }
+        }
+
+        @Override
+        public void onCleanupUser(int userId) {
+            synchronized (mClock) {
+                final long elapsedRealtime = mClock.elapsedRealtime();
+                mHandler.post(() -> noteCleanupUserInternal(elapsedRealtime, userId));
+            }
+        }
+
+        @Override
+        public void onUserRemoved(int userId) {
+            synchronized (mClock) {
+                mHandler.post(() -> noteUserRemovedInternal(userId));
+            }
+        }
     }
 }

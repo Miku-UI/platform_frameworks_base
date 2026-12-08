@@ -16,16 +16,18 @@
 
 package android.app;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.security.applock.IPackageLockedStateListener;
 import android.util.SparseArray;
 
+import java.util.List;
 import java.util.Set;
 
 /**
  * App Lock local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public interface AppLockInternal {
 
     /**
@@ -38,10 +40,19 @@ public interface AppLockInternal {
     SparseArray<Set<String>> getAppLockEnabledPackages();
 
     /**
+     * Returns a {@link Set} of package names for which App Lock is enabled. The data returned by
+     * this method is only reliable after
+     * {@link com.android.server.SystemService#PHASE_SYSTEM_SERVICES_READY}, as the initial list of
+     * App Lock enabled packages is populated during that phase.
+     */
+    @NonNull
+    Set<String> getAppLockEnabledPackagesForUser(int userId);
+
+    /**
      * Queries whether App Lock is enabled for the given package.
      *
-     * @param packageName The package name to check for App Lock enabled state.
-     * @param userId      The user Id to check the package for App Lock enabled state.
+     * @param packageName the package name to check for App Lock enabled state.
+     * @param userId      the user Id to check the package for App Lock enabled state.
      * @return {@code true} if App Lock is enabled, {@code false} otherwise.
      */
     boolean isPackageAppLockEnabled(@NonNull String packageName, int userId);
@@ -58,11 +69,26 @@ public interface AppLockInternal {
      * <p><b>Important</b>: This method holds the ActivityManagerService lock. Callers should be
      * mindful of not causing a deadlock.
      *
-     * @param packageName The package name to check for App Lock locked state.
-     * @param userId      The user Id to check the package for App Lock locked state.
+     * @param packageName the package name to check for App Lock locked state.
+     * @param userId      the user Id to check the package for App Lock locked state.
      * @return {@code true} if the package is currently locked by App Lock, {@code false} otherwise.
      */
     boolean isPackageLocked(@NonNull String packageName, int userId);
+
+    /**
+     * Handle changes to the visibility of tasks.
+     *
+     * <p>When a task's visibility changes, the packages of the activities within the task
+     * must be reevaluated to determine if their App Lock locked state has changed.
+     *
+     * <p><b>Important</b>: This method is often called from WindowManager, so callers must ensure
+     * they are not holding any WindowManager locks to prevent deadlocks.
+     *
+     * @param packages the list of packages that are in the task
+     * @param userId   the userId of the task owner
+     * @param isVisibleRequested {@code true} if the task is visible, {@code false} otherwise
+     */
+    void handleTaskVisibilityChanged(List<String> packages, int userId, boolean isVisibleRequested);
 
     /**
      * Reports a successful user authentication for an App Lock enabled package, which transitions
@@ -78,27 +104,49 @@ public interface AppLockInternal {
      * overlays and marks them as successfully authenticated. This prevents the user from having to
      * authenticate multiple times for apps that are on the screen simultaneously.
      *
-     * @param packageName The name of the package that was successfully authenticated.
-     * @param userId      The user Id for whom the authentication occurred.
+     * @param packageName the name of the package that was successfully authenticated.
+     * @param userId      the user Id for whom the authentication occurred.
      * @throws SecurityException if the caller is not the system.
      */
     void setAppLockEnabledPackageSuccessfullyAuthenticated(@NonNull String packageName, int userId);
 
     /**
-     * Registers a {@link PackageLockedStateListener} for changes in the current App Lock locked
-     * state of packages.
+     * Registers a local {@link PackageLockedStateListener} for in-process callbacks about changes
+     * in the App Lock locked state of packages.
      *
-     * @param listener {@link PackageLockedStateListener} to register
+     * <p>This listener is for use only within the system server. For cross-process (remote)
+     * listeners, use {@link #registerPackageLockedStateListener(IPackageLockedStateListener)}
+     *
+     * @param listener {@link PackageLockedStateListener} to register.
      */
     void registerPackageLockedStateListener(@NonNull PackageLockedStateListener listener);
 
     /**
-     * Unregisters a {@link PackageLockedStateListener} for changes in the current App Lock
+     * Unregisters a local {@link PackageLockedStateListener} for changes in the current App Lock
      * locked state of packages.
      *
-     * @param listener {@link PackageLockedStateListener} to unregister
+     * @param listener {@link PackageLockedStateListener} to unregister.
      */
     void unregisterPackageLockedStateListener(@NonNull PackageLockedStateListener listener);
+
+    /**
+     * Registers a remote {@link IPackageLockedStateListener} for cross-process callbacks about
+     * changes in the App Lock locked state of packages.
+     *
+     * <p>For in-process listeners within the system server, use
+     * {@link #registerPackageLockedStateListener(PackageLockedStateListener)}.
+     *
+     * @param listener {@link IPackageLockedStateListener} to register.
+     */
+    void registerPackageLockedStateListener(@NonNull IPackageLockedStateListener listener);
+
+    /**
+     * Unregisters a remote {@link IPackageLockedStateListener} for changes in the current App Lock
+     * locked state of packages.
+     *
+     * @param listener {@link IPackageLockedStateListener} to unregister.
+     */
+    void unregisterPackageLockedStateListener(@NonNull IPackageLockedStateListener listener);
 
     /**
      * Listener for changes in the App Lock locked state of packages.
@@ -114,4 +162,17 @@ public interface AppLockInternal {
          */
         void onPackageLockedStateChanged(@NonNull String packageName, int userId, boolean locked);
     }
+
+    /**
+     * Checks if App Lock is supported on the device.
+     */
+    boolean isAppLockSupportedForDevice();
+
+    /**
+     * Checks if App Lock is supported for the given user.
+     *
+     * @param userId the user ID to check support for.
+     * @return {@code true} if App Lock is supported for the user, {@code false} otherwise.
+     */
+    boolean isAppLockSupportedForUser(int userId);
 }

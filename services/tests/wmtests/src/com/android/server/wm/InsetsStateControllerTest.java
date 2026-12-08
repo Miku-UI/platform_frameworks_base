@@ -19,7 +19,6 @@ package com.android.server.wm;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INSETS_STATE_CONTROLLER;
 import static android.view.InsetsSource.ID_IME;
 import static android.view.WindowInsets.Type.ime;
 import static android.view.WindowInsets.Type.navigationBars;
@@ -32,6 +31,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INSETS_STATE_CONTROLLER;
 import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import static com.android.server.wm.WindowStateAnimator.HAS_DRAWN;
 
@@ -44,10 +44,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import android.graphics.Rect;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.util.SparseArray;
 import android.util.proto.ProtoOutputStream;
@@ -58,14 +60,14 @@ import android.view.WindowInsets.Type.InsetsType;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice;
 import com.android.internal.util.function.TriFunction;
+import com.android.window.flags.Flags;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import perfetto.protos.Windowmanagerservice;
 
 @SmallTest
 @Presubmit
@@ -745,5 +747,21 @@ public class InsetsStateControllerTest extends WindowTestsBase {
         assertEquals(1, controllerProto.getInsetsSourceProvidersCount());
         assertEquals(statusBarProvider.getSource().getType(),
                 controllerProto.getInsetsSourceProviders(0).getSource().getTypeNumber());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_REDUNDANT_NOTIFY_INSETS_CHANGED)
+    public void testNotifyInsetsChanged_updatesLastState_flagEnabled() {
+        final InsetsStateController controller = getController();
+        spyOn(controller);
+        controller.getOrCreateSourceProvider(ID_STATUS_BAR, statusBars());
+        controller.getRawInsetsState().setSourceVisible(ID_STATUS_BAR, true);
+
+        controller.notifyInsetsChanged();
+        clearInvocations(controller);
+
+        controller.onPostLayout();
+
+        verify(controller, never()).notifyInsetsChanged();
     }
 }

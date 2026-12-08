@@ -18,6 +18,7 @@ package android.os;
 
 import android.annotation.ElapsedRealtimeLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -30,9 +31,9 @@ import java.util.Comparator;
 /**
  * A collection of energy measurements from Power Monitors.
  */
-@FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+@FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
 public final class PowerMonitorReadings {
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public static final int ENERGY_UNAVAILABLE = -1;
 
     @NonNull
@@ -45,7 +46,6 @@ public final class PowerMonitorReadings {
     /**
      * PowerMonitorReadings have the default level of granularity, which may be coarse or fine
      * as determined by the implementation.
-     * @hide
      */
     @FlaggedApi(android.permission.flags.Flags.FLAG_FINE_POWER_MONITOR_PERMISSION)
     @SystemApi
@@ -55,14 +55,12 @@ public final class PowerMonitorReadings {
      * PowerMonitorReadings have a high level of granularity. This level of granularity is
      * provided to applications that have the
      * {@link android.Manifest.permission#ACCESS_FINE_POWER_MONITORS} permission.
-     *
-     * @hide
      */
     @FlaggedApi(android.permission.flags.Flags.FLAG_FINE_POWER_MONITOR_PERMISSION)
     @SystemApi
     public static final int GRANULARITY_FINE = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"GRANULARITY_"}, value = {
             GRANULARITY_UNSPECIFIED,
             GRANULARITY_FINE
@@ -78,8 +76,8 @@ public final class PowerMonitorReadings {
 
     /**
      * @param powerMonitors array of power monitor, sorted by PowerMonitor.index
-     * @hide
      */
+    @Hide
     public PowerMonitorReadings(@NonNull PowerMonitor[] powerMonitors,
             @NonNull long[] energyUws, @NonNull long[] timestampsMs,
             @PowerMonitorGranularity int granularity) {
@@ -94,7 +92,7 @@ public final class PowerMonitorReadings {
      * Does not persist across reboots.
      * Represents total energy: both on-battery and plugged-in.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     public long getConsumedEnergy(@NonNull PowerMonitor powerMonitor) {
         int offset = Arrays.binarySearch(mPowerMonitors, powerMonitor, POWER_MONITOR_COMPARATOR);
         if (offset >= 0) {
@@ -106,7 +104,7 @@ public final class PowerMonitorReadings {
     /**
      * Elapsed realtime, in milliseconds, when the snapshot was taken.
      */
-    @FlaggedApi("com.android.server.power.optimization.power_monitor_api")
+    @FlaggedApi(com.android.server.power.optimization.Flags.FLAG_POWER_MONITOR_API)
     @ElapsedRealtimeLong
     public long getTimestampMillis(@NonNull PowerMonitor powerMonitor) {
         int offset = Arrays.binarySearch(mPowerMonitors, powerMonitor, POWER_MONITOR_COMPARATOR);
@@ -120,7 +118,6 @@ public final class PowerMonitorReadings {
      * Returns the granularity level of the results, which refers to the maximum age of the
      * power monitor readings, {@link #GRANULARITY_FINE} indicating the highest level
      * of freshness supported by the service implementation.
-     * @hide
      */
     @FlaggedApi(android.permission.flags.Flags.FLAG_FINE_POWER_MONITOR_PERMISSION)
     @SystemApi

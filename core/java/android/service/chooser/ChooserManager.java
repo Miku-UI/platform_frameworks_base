@@ -18,7 +18,8 @@ package android.service.chooser;
 
 import static com.android.window.flags.Flags.touchPassThroughOptIn;
 
-import android.annotation.FlaggedApi;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityOptions;
@@ -67,13 +68,10 @@ import java.util.Objects;
  * @see ChooserSession
  * @see ChooserSessionToken
  */
-@FlaggedApi(Flags.FLAG_INTERACTIVE_CHOOSER)
 public class ChooserManager {
     private static final String TAG = "ChooserManager";
 
-    /**
-     * @hide
-     */
+    @Hide
     public ChooserManager() {}
 
     private final Map<ChooserSessionToken, ChooserSession> mSessions =

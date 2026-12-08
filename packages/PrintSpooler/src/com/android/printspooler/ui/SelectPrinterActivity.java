@@ -121,6 +121,9 @@ public final class SelectPrinterActivity extends Activity implements
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        if (com.android.settingslib.flags.Flags.enableFocusRings()) {
+            setTheme(R.style.Theme_SelectPrinterActivity_FocusRings);
+        }
         super.onCreate(savedInstanceState);
         getActionBar().setIcon(com.android.internal.R.drawable.ic_print);
 
@@ -172,7 +175,12 @@ public final class SelectPrinterActivity extends Activity implements
             }
         });
 
-        findViewById(R.id.button).setOnClickListener(new OnClickListener() {
+        View addPrinterButton = findViewById(R.id.button);
+        if (com.android.settingslib.flags.Flags.enableFocusRings()) {
+            addPrinterButton.setBackground(
+                    getDrawable(R.drawable.print_spooler_item_background));
+        }
+        addPrinterButton.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 startAddPrinterActivity();
             }
@@ -218,7 +226,8 @@ public final class SelectPrinterActivity extends Activity implements
 
         if (savedInstanceState != null) {
             mDidSearch = savedInstanceState.getBoolean(KEY_DID_SEARCH);
-            mPrinterForInfoIntent = savedInstanceState.getParcelable(KEY_PRINTER_FOR_INFO_INTENT);
+            mPrinterForInfoIntent = savedInstanceState.getParcelable(
+                    KEY_PRINTER_FOR_INFO_INTENT, PrinterInfo.class);
         }
     }
 
@@ -318,11 +327,13 @@ public final class SelectPrinterActivity extends Activity implements
     public boolean onContextItemSelected(MenuItem item) {
         final int itemId = item.getItemId();
         if (itemId == R.string.print_select_printer) {
-            PrinterInfo printer = item.getIntent().getParcelableExtra(EXTRA_PRINTER);
+            PrinterInfo printer = item.getIntent().getParcelableExtra(
+                    EXTRA_PRINTER, PrinterInfo.class);
             onPrinterSelected(printer);
             return true;
         } else if (itemId == R.string.print_forget_printer) {
-            PrinterId printerId = item.getIntent().getParcelableExtra(EXTRA_PRINTER_ID);
+            PrinterId printerId = item.getIntent().getParcelableExtra(
+                    EXTRA_PRINTER_ID, PrinterId.class);
             mPrinterRegistry.forgetFavoritePrinter(printerId);
             return true;
         }

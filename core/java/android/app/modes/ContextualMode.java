@@ -16,6 +16,7 @@
 package android.app.modes;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.TestApi;
@@ -37,7 +38,6 @@ import java.util.Objects;
  * of a specific mode.
  *
  * @see ContextualModeManager
- * @hide
  */
 @TestApi
 @FlaggedApi(Flags.FLAG_ENABLE_DND_SYNC)
@@ -60,7 +60,7 @@ public final class ContextualMode implements Parcelable {
      */
     public static final int STATE_ACTIVE = 2;
 
-    /** @hide */
+    @Hide
     @IntDef({
         STATE_UNKNOWN,
         STATE_INACTIVE,
@@ -137,7 +137,7 @@ public final class ContextualMode implements Parcelable {
     @FlaggedApi(android.app.Flags.FLAG_MODES_UI_TRANSIT)
     public static final int TYPE_TRANSIT = AutomaticZenRule.TYPE_TRANSIT;
 
-    /** @hide */
+    @Hide
     @IntDef({
         TYPE_UNKNOWN,
         TYPE_OTHER,
@@ -249,8 +249,6 @@ public final class ContextualMode implements Parcelable {
 
     /**
      * {@inheritDoc}
-     *
-     * @hide
      */
     @Override
     public int describeContents() {
@@ -259,8 +257,6 @@ public final class ContextualMode implements Parcelable {
 
     /**
      * {@inheritDoc}
-     *
-     * @hide
      */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
@@ -298,9 +294,8 @@ public final class ContextualMode implements Parcelable {
 
     /**
      * Convert a mode type to string.
-     *
-     * @hide
      */
+    @Hide
     public static String modeTypeToString(@ModeType int type) {
         return switch (type) {
             case TYPE_UNKNOWN -> "UNKNOWN";
@@ -320,9 +315,8 @@ public final class ContextualMode implements Parcelable {
 
     /**
      * Convert a mode state to string.
-     *
-     * @hide
      */
+    @Hide
     public static String modeStateToString(@ModeState int state) {
         return switch (state) {
             case STATE_ACTIVE -> "ACTIVE";

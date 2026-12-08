@@ -17,6 +17,7 @@
 #include "CanvasContext.h"
 
 #include <apex/window.h>
+#include <com_android_graphics_hwui_flags.h>
 #include <com_android_graphics_libgui_flags.h>
 #include <fcntl.h>
 
@@ -40,7 +41,6 @@
 #include "../Properties.h"
 #include "AnimationContext.h"
 #include "ColorArea.h"
-#include "FeatureFlags.h"
 #include "Frame.h"
 #include "LayerUpdateQueue.h"
 #include "Properties.h"
@@ -64,6 +64,8 @@ static float sBenchMma = 0;
 static int sFrameCount = 0;
 static const float NANOS_PER_MILLIS_F = 1000000.0f;
 #endif
+
+namespace hwui_flags = com::android::graphics::hwui::flags;
 
 namespace android {
 namespace uirenderer {
@@ -196,7 +198,7 @@ void CanvasContext::destroy() {
     destroyHardwareResources();
     mAnimationContext->destroy();
     mRenderThread.cacheManager().onContextStopped(this);
-    mHintSessionWrapper->delayedDestroy(mRenderThread, 2_s, mHintSessionWrapper);
+    mHintSessionWrapper->delayedDestroy(mRenderThread, 2_s);
 }
 
 static void setBufferCount(ANativeWindow* window) {
@@ -244,6 +246,15 @@ void CanvasContext::setSurface(ANativeWindow* window, bool enableTimeout) {
         mNativeSurface = nullptr;
     }
     setupPipelineSurface();
+    ASurfaceControl* surfaceControl = nullptr;
+#ifdef __ANDROID__
+    if (mSurfaceControl) {
+        surfaceControl = reinterpret_cast<ASurfaceControl*>(mSurfaceControl.get());
+    }
+#endif
+
+    mHintSessionWrapper->setSurfaces(mNativeSurface ? mNativeSurface->getNativeWindow() : nullptr,
+                                     surfaceControl);
 }
 
 #ifdef __ANDROID__
@@ -282,6 +293,9 @@ void CanvasContext::setSurfaceControl(sp<SurfaceControl> surfaceControl) {
     }
 
     mRenderPipeline->setSurfaceControl(mSurfaceControl);
+    mHintSessionWrapper->setSurfaces(
+            mNativeSurface ? mNativeSurface->getNativeWindow() : nullptr,
+            mSurfaceControl ? reinterpret_cast<ASurfaceControl*>(mSurfaceControl.get()) : nullptr);
 #endif
 }
 
@@ -353,7 +367,7 @@ void CanvasContext::setupPipelineSurface() {
             native_window_set_producer_throttling_enabled(mNativeSurface->getNativeWindow(), false);
         }
     } else if (mNativeSurface == nullptr) {
-        mRenderThread.removeFrameCallback(this);
+        removeFrameCallback();
         mGenerationID++;
     }
 }
@@ -364,7 +378,7 @@ void CanvasContext::setSwapBehavior(SwapBehavior swapBehavior) {
 
 bool CanvasContext::pauseSurface() {
     mGenerationID++;
-    return mRenderThread.removeFrameCallback(this);
+    return removeFrameCallback();
 }
 
 void CanvasContext::setStopped(bool stopped) {
@@ -372,7 +386,7 @@ void CanvasContext::setStopped(bool stopped) {
         mStopped = stopped;
         if (mStopped) {
             mGenerationID++;
-            mRenderThread.removeFrameCallback(this);
+            removeFrameCallback();
             mRenderPipeline->onStop();
             mRenderThread.cacheManager().onContextStopped(this);
         } else if (mIsDirty && hasOutputTarget()) {
@@ -505,7 +519,7 @@ bool CanvasContext::isSwapChainStuffed() {
 
 void CanvasContext::prepareTree(TreeInfo& info, int64_t* uiFrameInfo, int64_t syncQueued,
                                 RenderNode* target) {
-    mRenderThread.removeFrameCallback(this);
+    removeFrameCallback();
 
     // Make sure we have a valid device info
     if (!DeviceInfo::get()->hasMaxTextureSize()) {
@@ -649,16 +663,34 @@ void CanvasContext::prepareTree(TreeInfo& info, int64_t* uiFrameInfo, int64_t sy
     }
 }
 
+bool CanvasContext::removeFrameCallback() {
+    mPendingVsyncId = VSYNC_ID_NONE;
+    return mRenderThread.removeFrameCallback(this);
+}
+
 void CanvasContext::stopDrawing() {
-    mRenderThread.removeFrameCallback(this);
+    removeFrameCallback();
     mAnimationContext->pauseAnimators();
     mGenerationID++;
 }
 
-void CanvasContext::notifyFramePending() {
+void CanvasContext::notifyFramePending(HintSessionWrapper::CpuLoadResetReason reason) {
     ATRACE_CALL();
+    mPendingVsyncId = VSYNC_ID_UNKNOWN;
     mRenderThread.pushBackFrameCallback(this);
-    sendCpuLoadResetHint();
+    sendCpuLoadResetHint(reason);
+}
+
+void CanvasContext::notifyNoFrame() {
+    ATRACE_CALL();
+    mPendingVsyncId = VSYNC_ID_NONE;
+    if (hwui_flags::use_prev_frame_duration_for_render_thread()) {
+        mRenderThread.runFrameCallbackImmediately(this);
+    }
+}
+
+void CanvasContext::notifyFrameVsyncId(int64_t vsyncId) {
+    mPendingVsyncId = vsyncId;
 }
 
 Frame CanvasContext::getFrame() {
@@ -749,7 +781,6 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
     waitOnFences();
 
     if (mRenderPipeline->hasRenderTarget()) {
-        // TODO(b/165985262): measure performance impact
         const auto vsyncId = mCurrentFrameInfo->get(FrameInfoIndex::FrameTimelineVsyncId);
         if (vsyncId != UiFrameInfoBuilder::INVALID_VSYNC_ID) {
             const auto inputEventId =
@@ -775,6 +806,7 @@ void CanvasContext::draw(bool solelyTextureViewUpdates) {
                             mCurrentFrameInfo->get(FrameInfoIndex::IntendedVsync),
                     .dequeueBufferDurationNanos = lastDequeueDuration,
                     .animationTime = mCurrentFrameInfo->get(FrameInfoIndex::AnimationTime),
+                    .animationCounter = mCurrentFrameInfo->get(FrameInfoIndex::AnimationCounter),
             };
             mRenderPipeline->setFrameTimelineInfo(ftl);
         }
@@ -1024,7 +1056,7 @@ static int64_t calculateExpectedDuration(const int64_t current, const int64_t pr
         return current;
     }
 
-    static const float kAlpha = 0.8f;
+    static const float kAlpha = 0.2f;
     return (1 - kAlpha) * previous + kAlpha * current;
 }
 
@@ -1219,6 +1251,7 @@ void CanvasContext::resetFrameStats() {
 }
 
 void CanvasContext::setName(const std::string&& name) {
+    mHintSessionWrapper->setName(name);
     mJankTracker.setDescription(JankTrackerType::Window, std::move(name));
 }
 
@@ -1307,8 +1340,7 @@ SkRect CanvasContext::computeDirtyRect(const Frame& frame, SkRect* dirty) {
 }
 
 void CanvasContext::determineColors(const RenderNode* target) {
-    if (CC_UNLIKELY(view_accessibility_flags::force_invert_color() &&
-                    mForceDarkType == ForceDarkType::FORCE_INVERT_COLOR_DARK)) {
+    if (CC_UNLIKELY(mForceDarkType == ForceDarkType::FORCE_INVERT_COLOR_DARK)) {
         ATRACE_FORMAT("determineColors(): Color area calculation pre-pass");
 
         // first pass: figure out if the app is light or dark mode
@@ -1337,8 +1369,8 @@ void CanvasContext::prepareSurfaceControlForWebview() {
     }
 }
 
-void CanvasContext::sendCpuLoadResetHint() {
-    mHintSessionWrapper->sendCpuLoadResetHint();
+void CanvasContext::sendCpuLoadResetHint(HintSessionWrapper::CpuLoadResetReason reason) {
+    mHintSessionWrapper->sendCpuLoadResetHint(reason);
 }
 
 void CanvasContext::sendCpuLoadIncreaseHint() {

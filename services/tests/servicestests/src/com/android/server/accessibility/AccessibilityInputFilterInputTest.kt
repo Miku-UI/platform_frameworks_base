@@ -18,10 +18,12 @@ package com.android.server.accessibility
 import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.display.DisplayManagerGlobal
+import com.android.server.pm.UserManagerInternal
 import android.hardware.input.IInputManager
 import android.hardware.input.InputManager
 import android.hardware.input.InputManagerGlobal
 import android.os.SystemClock
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.CheckFlagsRule
 import android.platform.test.flag.junit.DeviceFlagsValueProvider
@@ -56,10 +58,10 @@ import com.android.server.LocalServices
 import com.android.server.accessibility.gestures.EventDispatcher
 import com.android.server.accessibility.magnification.MagnificationProcessor
 import com.android.server.wm.WindowManagerInternal
+import com.google.common.truth.Truth.assertThat
 import java.util.concurrent.LinkedBlockingQueue
 import org.hamcrest.Matchers.allOf
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -106,13 +108,18 @@ class AccessibilityInputFilterInputTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     private companion object {
-        const val ALL_A11Y_FEATURES = (AccessibilityInputFilter.FLAG_FEATURE_AUTOCLICK
-                or AccessibilityInputFilter.FLAG_FEATURE_TOUCH_EXPLORATION
-                or AccessibilityInputFilter.FLAG_FEATURE_CONTROL_SCREEN_MAGNIFIER
-                or AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFIER
-                or AccessibilityInputFilter.FLAG_FEATURE_INJECT_MOTION_EVENTS
-                or AccessibilityInputFilter.FLAG_FEATURE_FILTER_KEY_EVENTS)
+        const val ALL_A11Y_FEATURES =
+            (AccessibilityInputFilter.FLAG_FEATURE_AUTOCLICK or
+                AccessibilityInputFilter.FLAG_FEATURE_TOUCH_EXPLORATION or
+                AccessibilityInputFilter.FLAG_FEATURE_CONTROL_SCREEN_MAGNIFICATION or
+                AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION or
+                AccessibilityInputFilter.FLAG_FEATURE_INJECT_MOTION_EVENTS or
+                AccessibilityInputFilter.FLAG_FEATURE_FILTER_KEY_EVENTS)
         const val STYLUS_SOURCE = SOURCE_STYLUS or SOURCE_TOUCHSCREEN
+
+        // Safe margin to advance testableLooper to ensure TouchExplorer's delayed messages
+        // (EX: 2000ms gesture detection timeout) are processed.
+        const val A11Y_DELAYED_MSG_TIMEOUT_MS = 5000L
     }
 
     @Rule
@@ -135,6 +142,9 @@ class AccessibilityInputFilterInputTest {
 
     @Mock
     private lateinit var mockMagnificationProcessor: MagnificationProcessor
+
+    @Mock
+    private lateinit var mockUserManagerInternal: UserManagerInternal
 
     @Mock
     private lateinit var inputManager: IInputManager
@@ -178,6 +188,8 @@ class AccessibilityInputFilterInputTest {
         context = Mockito.spy(ContextWrapper(instrumentation.context))
         LocalServices.removeServiceForTest(WindowManagerInternal::class.java)
         LocalServices.addService(WindowManagerInternal::class.java, mockWindowManagerService)
+        LocalServices.removeServiceForTest(UserManagerInternal::class.java)
+        LocalServices.addService(UserManagerInternal::class.java, mockUserManagerInternal)
         inputManagerGlobalSession = InputManagerGlobal.createTestSession(inputManager)
         val inputManager = InputManager(context)
         doReturn(inputManager).whenever(context).getSystemService(Mockito.eq(Context.INPUT_SERVICE))
@@ -216,6 +228,8 @@ class AccessibilityInputFilterInputTest {
         if (this::inputManagerGlobalSession.isInitialized) {
             inputManagerGlobalSession.close()
         }
+        LocalServices.removeServiceForTest(WindowManagerInternal::class.java)
+        LocalServices.removeServiceForTest(UserManagerInternal::class.java)
         if (this::ams.isInitialized) {
             ams.unregisterObservers()
         }
@@ -242,7 +256,6 @@ class AccessibilityInputFilterInputTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_IGNORE_INPUT_EVENTS_FROM_DISPLAY_WITHOUT_HANDLER)
     fun testTouchEventsWithTouchExplorationIgnoredOnProxyedDisplay() {
         val proxiedDisplay = DEFAULT_DISPLAY + 1
         displayList.add(createStubDisplay(proxiedDisplay, DisplayInfo()))
@@ -432,7 +445,6 @@ class AccessibilityInputFilterInputTest {
      * dispatcher.
      */
     @Test
-    @EnableFlags(Flags.FLAG_SEND_A11Y_ACTION_CANCEL_ON_RESET)
     fun testSingleDeviceTouchEventsDisableFeaturesMidGesture() {
         enableFeatures(ALL_A11Y_FEATURES)
 
@@ -691,6 +703,201 @@ class AccessibilityInputFilterInputTest {
         verifier.assertReceivedMotion(fromJoystick)
     }
 
+    @Test
+    fun testMotionEvents_midGestureFeatureEnable_shouldPassOrphanedUpToSuper() {
+        enableFeatures(0)
+
+        val downTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_DOWN, downTime, downTime)
+
+        enableFeatures(ALL_A11Y_FEATURES)
+
+        inputEvents.clear()
+
+        val eventTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_UP, downTime, eventTime)
+        verifier.assertReceivedMotion(allOf(fromTouchScreen, withMotionAction(ACTION_UP)))
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testMotionEvents_midGestureReconfiguration_shouldPassOrphanedUpToSuper() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION)
+
+        val downTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_DOWN, downTime, downTime)
+
+        enableFeatures(ALL_A11Y_FEATURES)
+
+        inputEvents.clear()
+
+        val eventTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_UP, downTime, eventTime)
+
+        verifier.assertReceivedMotion(allOf(fromTouchScreen, withMotionAction(ACTION_UP)))
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testMotionEvents_midGestureReconfiguration_flagDisabled_dropsEvents() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION)
+
+        val downTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_DOWN, downTime, downTime)
+
+        enableFeatures(ALL_A11Y_FEATURES)
+
+        inputEvents.clear()
+
+        val eventTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_UP, downTime, eventTime)
+
+        verifier.assertNoEvents()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testMotionEvents_reEstablishesDeviceTracking_onIntermediateEvent() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION)
+        val downTime = SystemClock.uptimeMillis()
+        enableFeatures(ALL_A11Y_FEATURES)
+
+        inputEvents.clear()
+
+        // Send orphaned intermediate event from Device 0. Should fall-through successfully.
+        val move0 = createMotionEvent(
+            ACTION_MOVE,
+            downTime,
+            SystemClock.uptimeMillis(),
+            SOURCE_TOUCHSCREEN,
+            deviceId = 0
+        )
+        send(move0)
+        verifier.assertReceivedMotion(allOf(withDeviceId(0), withMotionAction(ACTION_MOVE)))
+
+        // Send concurrent intermediate event from Device 1. Should now be BLOCKED.
+        val move1 = createMotionEvent(
+            ACTION_MOVE,
+            downTime,
+            SystemClock.uptimeMillis(),
+            SOURCE_TOUCHSCREEN,
+            deviceId = 1
+        )
+        send(move1)
+        verifier.assertNoEvents()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testCancelEventUsesDispatchedTimestampCache_flagEnabled() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TOUCH_EXPLORATION)
+
+        val rawTime = SystemClock.uptimeMillis()
+        val rawEvent =
+            createMotionEvent(ACTION_DOWN, rawTime, rawTime, SOURCE_TOUCHSCREEN, touchDeviceId)
+        a11yInputFilter.filterInputEvent(rawEvent, FLAG_PASS_TO_USER)
+        testableLooper.processAllMessages()
+
+        val modifiedDownTimeNanos = (rawTime + 100) * 1_000_000L
+        val transformedEvent = AccessibilityMotionEventBuilder.fromBaseEvent(rawEvent)
+            .setDownTimeNanos(modifiedDownTimeNanos)
+            .setEventTimeNanos(modifiedDownTimeNanos)
+            .build()
+
+        a11yInputFilter.onMotionEvent(transformedEvent, rawEvent, FLAG_PASS_TO_USER)
+        testableLooper.processAllMessages()
+
+        inputEvents.clear()
+
+        enableFeatures(0)
+
+        val capturedEvent = inputEvents.poll() as MotionEvent
+        assertThat(capturedEvent.actionMasked).isEqualTo(ACTION_CANCEL)
+        assertThat(capturedEvent.downTimeNanos).isEqualTo(modifiedDownTimeNanos)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testCancelEventIgnoresDispatchedTimestampCache_flagDisabled() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TOUCH_EXPLORATION)
+
+        val rawTime = SystemClock.uptimeMillis()
+        val rawEvent =
+            createMotionEvent(ACTION_DOWN, rawTime, rawTime, SOURCE_TOUCHSCREEN, touchDeviceId)
+        a11yInputFilter.filterInputEvent(rawEvent, FLAG_PASS_TO_USER)
+        testableLooper.processAllMessages()
+
+        val modifiedDownTimeNanos = (rawTime + 100) * 1_000_000L
+        val transformedEvent = AccessibilityMotionEventBuilder.fromBaseEvent(rawEvent)
+            .setDownTimeNanos(modifiedDownTimeNanos)
+            .setEventTimeNanos(modifiedDownTimeNanos)
+            .build()
+
+        a11yInputFilter.onMotionEvent(transformedEvent, rawEvent, FLAG_PASS_TO_USER)
+        testableLooper.processAllMessages()
+
+        inputEvents.clear()
+
+        enableFeatures(0)
+
+        val capturedEvent = inputEvents.poll() as MotionEvent
+        assertThat(capturedEvent.actionMasked).isEqualTo(ACTION_CANCEL)
+        assertThat(capturedEvent.downTimeNanos).isEqualTo(rawTime * 1_000_000L)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_STUCK_POINTERS_ON_RECONFIG)
+    fun testHoverEventPreemption() {
+        enableFeatures(AccessibilityInputFilter.FLAG_FEATURE_TRIGGERED_SCREEN_MAGNIFICATION)
+
+        // 1. Start hover gesture with Stylus (device 2)
+        val hoverTime = SystemClock.uptimeMillis()
+        val hoverEnter = createMotionEvent(
+            ACTION_HOVER_ENTER,
+            hoverTime,
+            hoverTime,
+            STYLUS_SOURCE,
+            deviceId = stylusDeviceId
+        )
+        send(hoverEnter)
+        verifier.assertReceivedMotion(allOf(fromStylus, withMotionAction(ACTION_HOVER_ENTER)))
+
+        // 2. Start touch gesture (device 1) -> preempts stylus
+        val touchTime = SystemClock.uptimeMillis()
+        sendTouchEvent(ACTION_DOWN, touchTime, touchTime)
+        // Stylus is canceled (HOVER_EXIT sent in output, and device 2 added to preempted set)
+        verifier.assertReceivedMotion(allOf(fromStylus, withMotionAction(ACTION_HOVER_EXIT)))
+        verifier.assertReceivedMotion(allOf(fromTouchScreen, withMotionAction(ACTION_DOWN)))
+
+        // 3. Send physical HOVER_EXIT from Stylus while touch is still active
+        val hoverExit = createMotionEvent(
+            ACTION_HOVER_EXIT,
+            hoverTime,
+            SystemClock.uptimeMillis(),
+            STYLUS_SOURCE,
+            deviceId = stylusDeviceId
+        )
+        send(hoverExit)
+        // Should be dropped because touch is active and stylus is preempted
+        verifier.assertNoEvents()
+
+        // 4. Touch gesture finishes
+        sendTouchEvent(ACTION_UP, touchTime, SystemClock.uptimeMillis())
+        verifier.assertReceivedMotion(allOf(fromTouchScreen, withMotionAction(ACTION_UP)))
+
+        // 5. Start new hover gesture with Stylus
+        val newHoverTime = SystemClock.uptimeMillis()
+        val newHoverEnter = createMotionEvent(
+            ACTION_HOVER_ENTER,
+            newHoverTime,
+            newHoverTime,
+            STYLUS_SOURCE,
+            deviceId = stylusDeviceId
+        )
+        send(newHoverEnter)
+        verifier.assertReceivedMotion(allOf(fromStylus, withMotionAction(ACTION_HOVER_ENTER)))
+    }
+
     private fun createStubDisplay(displayId: Int, displayInfo: DisplayInfo): Display {
         val display = Display(
             DisplayManagerGlobal.getInstance(), displayId,
@@ -701,7 +908,7 @@ class AccessibilityInputFilterInputTest {
 
     private fun sendTouchEvent(action: Int, downTime: Long, eventTime: Long, displayId: Int = DEFAULT_DISPLAY) {
         if (action == ACTION_DOWN) {
-            assertEquals(downTime, eventTime)
+            assertThat(eventTime).isEqualTo(downTime)
         }
         val event =
             createMotionEvent(action, downTime, eventTime, SOURCE_TOUCHSCREEN, touchDeviceId)
@@ -711,7 +918,7 @@ class AccessibilityInputFilterInputTest {
 
     private fun sendStylusEvent(action: Int, downTime: Long, eventTime: Long) {
         if (action == ACTION_DOWN) {
-            assertEquals(downTime, eventTime)
+            assertThat(eventTime).isEqualTo(downTime)
         }
         send(createMotionEvent(action, downTime, eventTime, STYLUS_SOURCE, stylusDeviceId))
     }
@@ -727,6 +934,10 @@ class AccessibilityInputFilterInputTest {
         // this event for subsequent checks
         val eventCopy = if (event is MotionEvent) MotionEvent.obtain(event) else event
         a11yInputFilter.filterInputEvent(eventCopy, FLAG_PASS_TO_USER)
+        // First pass - all immediate messages
+        testableLooper.processAllMessages()
+        // Second pass - any delayed messages posted by immediate messages
+        testableLooper.moveTimeForward(A11Y_DELAYED_MSG_TIMEOUT_MS)
         testableLooper.processAllMessages()
     }
 

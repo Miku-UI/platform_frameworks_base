@@ -4,9 +4,11 @@ container: "system"
 # NOTE: Keep alphabetized to help limit merge conflicts from multiple simultaneous editors.
 
 flag {
-  name: "large_screen_bp"
+  name: "user_present_broadcast"
   namespace: "biometrics_framework"
-  description: "Adds large screen support for Biometric Prompt"
-  bug: "444268909"
+  description: "Move logic for user present broadcast for flexiglass"
+  bug: "515542757"
+  metadata {
+      purpose: PURPOSE_BUGFIX
+  }
 }
-

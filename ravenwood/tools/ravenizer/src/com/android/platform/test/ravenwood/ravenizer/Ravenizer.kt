@@ -17,6 +17,8 @@ package com.android.platform.test.ravenwood.ravenizer
 
 import com.android.hoststubgen.GeneralUserErrorException
 import com.android.hoststubgen.HostStubGenClassProcessor
+import com.android.hoststubgen.HostStubGenClassProcessorOptions
+import com.android.hoststubgen.HostStubGenErrors
 import com.android.hoststubgen.HostStubGenStats
 import com.android.hoststubgen.asm.ClassNodes
 import com.android.hoststubgen.asm.zipEntryNameToClassName
@@ -25,6 +27,7 @@ import com.android.hoststubgen.getJarMetadata
 import com.android.hoststubgen.log
 import com.android.hoststubgen.utils.ConcurrentZipProcessor
 import com.android.hoststubgen.utils.ZipEntryData
+import com.android.platform.test.ravenwood.ravenizer.adapter.MockitoAdapter
 import com.android.platform.test.ravenwood.ravenizer.adapter.RunnerRewritingAdapter
 import java.util.concurrent.atomic.AtomicInteger
 import org.objectweb.asm.ClassReader
@@ -58,10 +61,25 @@ data class RavenizerStats(
     }
 }
 
+class RavenizerProcessor(
+    options: HostStubGenClassProcessorOptions,
+    allClasses: ClassNodes,
+    errors: HostStubGenErrors,
+) : HostStubGenClassProcessor(options, allClasses, errors) {
+    override fun buildVisitor(base: ClassVisitor, className: String): ClassVisitor {
+        var cv = super.buildVisitor(base, className)
+
+        // Add Ravenizer specific patches here
+        cv = MockitoAdapter(cv)
+
+        return cv
+    }
+}
+
 /**
  * Main class.
  */
-class Ravenizer {
+class Ravenizer(val errors: HostStubGenErrors) {
     fun run(options: RavenizerOptions) {
         val stats = RavenizerStats()
 
@@ -81,13 +99,9 @@ class Ravenizer {
         allClasses: ClassNodes,
         stats: RavenizerStats,
     ) {
-        if (includeUnsupportedMockito(allClasses)) {
-            log.w("Unsupported Mockito detected in ${inJars.sourceFiles}!")
-        }
-
         stats.totalProcessTime = log.vTime("$executableName processing ${inJars.sourceFiles}") {
             inJars.forEachThread { entries ->
-                val processor = HostStubGenClassProcessor(options, allClasses)
+                val processor = RavenizerProcessor(options, allClasses, errors)
                 entries.process { entry ->
                     stats.totalEntries.incrementAndGet()
                     if (entry.name.endsWith(".dex")) {
@@ -103,7 +117,7 @@ class Ravenizer {
                     }
 
                     if (options.stripMockito.get && entry.name.isMockitoFile()) {
-                        // Remove this entry
+                        // Remove unsupported Mockito and dexmaker files
                         return@process null
                     }
 

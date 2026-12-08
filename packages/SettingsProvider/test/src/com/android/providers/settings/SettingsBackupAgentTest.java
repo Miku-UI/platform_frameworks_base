@@ -20,6 +20,7 @@ import static com.android.providers.settings.SettingsBackupRestoreKeys.KEY_PLATF
 import static com.android.providers.settings.SettingsBackupRestoreKeys.KEY_SIM_SPECIFIC_SETTINGS_2;
 import static com.android.providers.settings.SettingsBackupRestoreKeys.KEY_SOFTAP_CONFIG;
 import static com.android.providers.settings.SettingsBackupRestoreKeys.KEY_WIFI_NEW_CONFIG;
+import static com.android.providers.settings.Flags.FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME;
 import static com.android.providers.settings.SettingsBackupRestoreKeys.KEY_WIFI_SETTINGS_BACKUP_DATA;
 
 import static junit.framework.Assert.assertEquals;
@@ -56,12 +57,12 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.provider.settings.validators.SettingsValidators;
 import android.provider.settings.validators.Validator;
-import android.security.Flags;
 import android.telephony.SubscriptionManager;
 import android.test.mock.MockContentProvider;
 import android.test.mock.MockContentResolver;
@@ -167,7 +168,10 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
 
         byte[] settingsBackup = mAgentUnderTest.getDeviceSpecificConfiguration();
 
-        assertEquals("Not all values backed up.", DEVICE_SPECIFIC_TEST_VALUES.keySet(), helper.mReadEntries);
+        assertEquals(
+                "Not all values backed up.",
+                DEVICE_SPECIFIC_TEST_VALUES.keySet(),
+                helper.mReadEntries);
 
         mAgentUnderTest.restoreDeviceSpecificConfig(
                 settingsBackup,
@@ -175,7 +179,10 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
                 Collections.emptySet(),
                 Collections.emptySet());
 
-        assertEquals("Not all values were restored.", DEVICE_SPECIFIC_TEST_VALUES, helper.mWrittenValues);
+        assertEquals(
+                "Not all values were restored.",
+                DEVICE_SPECIFIC_TEST_VALUES,
+                helper.mWrittenValues);
     }
 
     @Test
@@ -187,7 +194,10 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
 
         byte[] settingsBackup = mAgentUnderTest.getDeviceSpecificConfiguration();
 
-        assertEquals("Not all values backed up.", DEVICE_SPECIFIC_TEST_VALUES.keySet(), helper.mReadEntries);
+        assertEquals(
+                "Not all values backed up.",
+                DEVICE_SPECIFIC_TEST_VALUES.keySet(),
+                helper.mReadEntries);
         mAgentUnderTest.setBlockedSettings(DEVICE_SPECIFIC_TEST_VALUES.keySet().toArray(new String[0]));
 
         mAgentUnderTest.restoreDeviceSpecificConfig(
@@ -638,6 +648,277 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_settingIsPreserved_restoreAnytime_settingIsRestored() {
+        // Simulate a "Restore Anytime" scenario
+        ((ContextWithMockContentResolver) mContext).mockContentProvider.mOverrideValues.put(
+                Settings.Global.DEVICE_PROVISIONED, "1");
+
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        mAgentUnderTest.mSettingsHelper = new TestSettingsHelper(mContext);
+
+        SettingsBackupAgent.SettingsBackupAllowlist allowlist =
+                new SettingsBackupAgent.SettingsBackupAllowlist(
+                        new String[] { OVERRIDDEN_TEST_SETTING },
+                        TEST_VALUES_VALIDATORS);
+        mAgentUnderTest.setSettingsAllowlist(allowlist);
+        mAgentUnderTest.setBlockedSettings();
+
+        String preservedSettingKey =
+                Uri.withAppendedPath(TEST_URI, OVERRIDDEN_TEST_SETTING).toString();
+        Set<String> preservedSettings = Set.of(preservedSettingKey);
+        byte[] backupData = generateBackupData(TEST_VALUES);
+
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                /* pos= */ 0,
+                backupData.length,
+                TEST_URI,
+                /* movedToGlobal= */ null,
+                /* movedToSecure= */ null,
+                /* movedToSystem= */ null,
+                /* blockedSettingsArrayId= */ 0,
+                /* dynamicBlockList= */ Collections.emptySet(),
+                /* settingsToPreserve= */ preservedSettings,
+                TEST_KEY);
+
+        assertNull("No failure metrics should be logged because the setting was restored.",
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertEquals("The overridden preserved setting should be restored during restore anytime.",
+                "123", testSettingsHelper.mWrittenValues.get(OVERRIDDEN_TEST_SETTING));
+        assertEquals("Only one setting should be restored since the allowlist is restricted.",
+                1, testSettingsHelper.mWrittenValues.size());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_navigationModeIsPreserved_restoreAnytime_settingIsRestored() {
+        // Simulate a "Restore Anytime" scenario
+        ((ContextWithMockContentResolver) mContext).mockContentProvider.mOverrideValues.put(
+                Settings.Global.DEVICE_PROVISIONED, "1");
+
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        mAgentUnderTest.mSettingsHelper = new TestSettingsHelper(mContext);
+
+        Map<String, Validator> validators = Map.of(Settings.Secure.NAVIGATION_MODE,
+                SettingsValidators.ANY_STRING_VALIDATOR);
+        SettingsBackupAgent.SettingsBackupAllowlist allowlist =
+                new SettingsBackupAgent.SettingsBackupAllowlist(
+                        new String[] { Settings.Secure.NAVIGATION_MODE },
+                        validators);
+        mAgentUnderTest.setSettingsAllowlist(allowlist);
+        mAgentUnderTest.setBlockedSettings();
+
+        String preservedSettingKey =
+                Uri.withAppendedPath(Settings.Secure.CONTENT_URI,
+                        Settings.Secure.NAVIGATION_MODE).toString();
+        Set<String> preservedSettings = Set.of(preservedSettingKey);
+        byte[] backupData = generateBackupData(Map.of(Settings.Secure.NAVIGATION_MODE, "123"));
+
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                /* pos= */ 0,
+                backupData.length,
+                Settings.Secure.CONTENT_URI,
+                /* movedToGlobal= */ null,
+                /* movedToSecure= */ null,
+                /* movedToSystem= */ null,
+                /* blockedSettingsArrayId= */ 0,
+                /* dynamicBlockList= */ Collections.emptySet(),
+                /* settingsToPreserve= */ preservedSettings,
+                TEST_KEY);
+
+        assertNull("No failure metrics should be logged because the setting was restored.",
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertEquals("The overridden preserved setting should be restored during restore anytime.",
+                "123", testSettingsHelper.mWrittenValues.get(Settings.Secure.NAVIGATION_MODE));
+        assertEquals("Only one setting should be restored since the allowlist is restricted.",
+                1, testSettingsHelper.mWrittenValues.size());
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        assertEquals("123", provider.mInsertedValues.get(Settings.Secure.NAVIGATION_MODE_RESTORE));
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_settingIsPreserved_restoreAnytime_flagDisabled_skipped() {
+        // Simulate a "Restore Anytime" scenario
+        ((ContextWithMockContentResolver) mContext).mockContentProvider.mOverrideValues.put(
+                Settings.Global.DEVICE_PROVISIONED, "1");
+
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        mAgentUnderTest.mSettingsHelper = new TestSettingsHelper(mContext);
+
+        SettingsBackupAgent.SettingsBackupAllowlist allowlist =
+                new SettingsBackupAgent.SettingsBackupAllowlist(
+                        new String[] { OVERRIDDEN_TEST_SETTING },
+                        TEST_VALUES_VALIDATORS);
+        mAgentUnderTest.setSettingsAllowlist(allowlist);
+        mAgentUnderTest.setBlockedSettings();
+
+        String preservedSettingKey =
+                Uri.withAppendedPath(TEST_URI, OVERRIDDEN_TEST_SETTING).toString();
+        Set<String> preservedSettings = Set.of(preservedSettingKey);
+        byte[] backupData = generateBackupData(TEST_VALUES);
+
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                /* pos= */ 0,
+                backupData.length,
+                TEST_URI,
+                /* movedToGlobal= */ null,
+                /* movedToSecure= */ null,
+                /* movedToSystem= */ null,
+                /* blockedSettingsArrayId= */ 0,
+                /* dynamicBlockList= */ Collections.emptySet(),
+                /* settingsToPreserve= */ preservedSettings,
+                TEST_KEY);
+
+        DataTypeResult loggingResult =
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest);
+        assertNotNull(loggingResult);
+        assertEquals(1, loggingResult.getFailCount());
+        assertTrue(loggingResult.getErrors().containsKey(ERROR_SKIPPED_PRESERVED));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertFalse(testSettingsHelper.mWrittenValues.containsKey(OVERRIDDEN_TEST_SETTING));
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_navigationModeIsPreserved_restoreAnytime_flagDisabled_skipped() {
+        // Simulate a "Restore Anytime" scenario
+        ((ContextWithMockContentResolver) mContext).mockContentProvider.mOverrideValues.put(
+                Settings.Global.DEVICE_PROVISIONED, "1");
+
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        mAgentUnderTest.mSettingsHelper = new TestSettingsHelper(mContext);
+
+        Map<String, Validator> validators = Map.of(Settings.Secure.NAVIGATION_MODE,
+                SettingsValidators.ANY_STRING_VALIDATOR);
+        SettingsBackupAgent.SettingsBackupAllowlist allowlist =
+                new SettingsBackupAgent.SettingsBackupAllowlist(
+                        new String[] { Settings.Secure.NAVIGATION_MODE },
+                        validators);
+        mAgentUnderTest.setSettingsAllowlist(allowlist);
+        mAgentUnderTest.setBlockedSettings();
+
+        String preservedSettingKey =
+                Uri.withAppendedPath(Settings.Secure.CONTENT_URI,
+                        Settings.Secure.NAVIGATION_MODE).toString();
+        Set<String> preservedSettings = Set.of(preservedSettingKey);
+        byte[] backupData = generateBackupData(Map.of(Settings.Secure.NAVIGATION_MODE, "123"));
+
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                /* pos= */ 0,
+                backupData.length,
+                Settings.Secure.CONTENT_URI,
+                /* movedToGlobal= */ null,
+                /* movedToSecure= */ null,
+                /* movedToSystem= */ null,
+                /* blockedSettingsArrayId= */ 0,
+                /* dynamicBlockList= */ Collections.emptySet(),
+                /* settingsToPreserve= */ preservedSettings,
+                TEST_KEY);
+
+        DataTypeResult loggingResult =
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest);
+        assertNotNull(loggingResult);
+        assertEquals(1, loggingResult.getFailCount());
+        assertTrue(loggingResult.getErrors().containsKey(ERROR_SKIPPED_PRESERVED));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertFalse(testSettingsHelper.mWrittenValues.containsKey(Settings.Secure.NAVIGATION_MODE));
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        assertEquals("123", provider.mInsertedValues.get(Settings.Secure.NAVIGATION_MODE_RESTORE));
+    }
+
+    private void restorePreservedSettingInSuw(
+            String settingKey,
+            Uri contentUri,
+            Map<String, Validator> validators,
+            Map<String, String> backupValues) {
+        // Simulate a SUW scenario (DEVICE_PROVISIONED = 0)
+        ((ContextWithMockContentResolver) mContext).mockContentProvider.mOverrideValues.put(
+                Settings.Global.DEVICE_PROVISIONED, "0");
+
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        mAgentUnderTest.mSettingsHelper = new TestSettingsHelper(mContext);
+
+        SettingsBackupAgent.SettingsBackupAllowlist allowlist =
+                new SettingsBackupAgent.SettingsBackupAllowlist(
+                        new String[] { settingKey },
+                        validators);
+        mAgentUnderTest.setSettingsAllowlist(allowlist);
+        mAgentUnderTest.setBlockedSettings();
+
+        String preservedSettingKey =
+                Uri.withAppendedPath(contentUri, settingKey).toString();
+        Set<String> preservedSettings = Set.of(preservedSettingKey);
+        byte[] backupData = generateBackupData(backupValues);
+
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                /* pos= */ 0,
+                backupData.length,
+                contentUri,
+                /* movedToGlobal= */ null,
+                /* movedToSecure= */ null,
+                /* movedToSystem= */ null,
+                /* blockedSettingsArrayId= */ 0,
+                /* dynamicBlockList= */ Collections.emptySet(),
+                /* settingsToPreserve= */ preservedSettings,
+                TEST_KEY);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_settingIsPreserved_suw_skipped() {
+        restorePreservedSettingInSuw(
+                OVERRIDDEN_TEST_SETTING,
+                TEST_URI,
+                TEST_VALUES_VALIDATORS,
+                TEST_VALUES);
+
+        DataTypeResult loggingResult =
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest);
+        assertNotNull(loggingResult);
+        assertEquals(1, loggingResult.getFailCount());
+        assertTrue(loggingResult.getErrors().containsKey(ERROR_SKIPPED_PRESERVED));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertFalse(testSettingsHelper.mWrittenValues.containsKey(OVERRIDDEN_TEST_SETTING));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_RESTORING_PRESERVED_SETTINGS_IN_RESTORE_ANYTIME)
+    public void restoreSettings_navigationModeIsPreserved_suw_skipped() {
+        restorePreservedSettingInSuw(
+                Settings.Secure.NAVIGATION_MODE,
+                Settings.Secure.CONTENT_URI,
+                Map.of(Settings.Secure.NAVIGATION_MODE, SettingsValidators.ANY_STRING_VALIDATOR),
+                Map.of(Settings.Secure.NAVIGATION_MODE, "123"));
+
+        DataTypeResult loggingResult =
+                getLoggingResultForDatatype(TEST_KEY, mAgentUnderTest);
+        assertNotNull(loggingResult);
+        assertEquals(1, loggingResult.getFailCount());
+        assertTrue(loggingResult.getErrors().containsKey(ERROR_SKIPPED_PRESERVED));
+        TestSettingsHelper testSettingsHelper =
+                (TestSettingsHelper) mAgentUnderTest.mSettingsHelper;
+        assertFalse(testSettingsHelper.mWrittenValues.containsKey(Settings.Secure.NAVIGATION_MODE));
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        assertEquals("123", provider.mInsertedValues.get(Settings.Secure.NAVIGATION_MODE_RESTORE));
+    }
+
+    @Test
     public void restoreSettings_settingIsNotValid_failureIsLogged() {
         mAgentUnderTest.onCreate(
             UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -833,7 +1114,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_AUTO_SIM_PIN_MANAGEMENT)
     public void getPlatformManagedSimPinsData_numberOfSettingsInKeyAreRecordedIfBackedUp() {
         mAgentUnderTest.onCreate(
                 UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.BACKUP);
@@ -847,7 +1127,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_AUTO_SIM_PIN_MANAGEMENT)
     public void getPlatformManagedSimPinsData_doesNotBackupIfNotEncrypted() {
         mAgentUnderTest.onCreate(
                 UserHandle.SYSTEM, BackupDestination.DEVICE_TRANSFER, OperationType.BACKUP);
@@ -860,7 +1139,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_AUTO_SIM_PIN_MANAGEMENT)
     public void restorePlatformManagedSimPins_restoreIsSuccessful_successMetricsAreLogged() {
         mAgentUnderTest.onCreate(
                 UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -875,7 +1153,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_AUTO_SIM_PIN_MANAGEMENT)
     public void restorePlatformManagedSimPins_restoreIsNotSuccessful_failureMetricsAreLogged() {
         mAgentUnderTest.onCreate(
                 UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -892,7 +1169,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     @EnableCompatChanges(ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     public void testRestore_onlyLegacyPasswordSetting_migratesToTouch() {
         mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -920,7 +1196,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     @EnableCompatChanges(ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     public void testRestore_onlyTouchPasswordSetting_migratesToLegacy() {
         mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -950,7 +1225,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     @EnableCompatChanges(ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     public void testRestore_bothPasswordSettings_touchArrivesFirst_prioritizesTouch() {
         mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -996,7 +1270,6 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
     }
 
     @Test
-    @EnableFlags(com.android.text.flags.Flags.FLAG_SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     @EnableCompatChanges(ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)
     public void testRestore_bothPasswordSettings_legacyArrivesFirst_prioritizesTouch() {
         mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
@@ -1039,6 +1312,170 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
         DeviceSpecificInfoMockContentProvider provider =
                 ((ContextWithMockContentResolver) mContext).mockContentProvider;
         assertEquals("1", provider.mInsertedValues.get(Settings.System.TEXT_SHOW_PASSWORD));
+    }
+
+    @Test
+    public void testRestore_onlyKeyboardVibrationEnabled_migratesToIntensityOff() {
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        TestSettingsHelper settingsHelper = new TestSettingsHelper(mContext);
+        mAgentUnderTest.mSettingsHelper = settingsHelper;
+
+        byte[] backupData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_ENABLED, "0"));
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                0,
+                backupData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        assertEquals(
+                "0", settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_ENABLED));
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        assertEquals(
+                "0", provider.mInsertedValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
+    }
+
+    @Test
+    public void testRestore_onlyKeyboardVibrationEnabled_migratesToIntensityOn() {
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        TestSettingsHelper settingsHelper = new TestSettingsHelper(mContext);
+        mAgentUnderTest.mSettingsHelper = settingsHelper;
+
+        byte[] backupData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_ENABLED, "1"));
+        mAgentUnderTest.restoreSettings(
+                backupData,
+                0,
+                backupData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        assertEquals(
+                "1", settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_ENABLED));
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        int defaultIntensity =
+                mContext.getResources()
+                        .getInteger(
+                                com.android.internal.R.integer
+                                        .config_defaultKeyboardVibrationIntensity);
+        assertEquals(
+                String.valueOf(defaultIntensity),
+                provider.mInsertedValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
+    }
+
+    @Test
+    public void
+            testRestore_bothKeyboardVibrationSettings_intensityArrivesFirst_prioritizesIntensity() {
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        TestSettingsHelper settingsHelper = new TestSettingsHelper(mContext);
+        mAgentUnderTest.mSettingsHelper = settingsHelper;
+
+        byte[] intensityData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_INTENSITY, "1"));
+        mAgentUnderTest.restoreSettings(
+                intensityData,
+                0,
+                intensityData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        byte[] enabledData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_ENABLED, "0"));
+        mAgentUnderTest.restoreSettings(
+                enabledData,
+                0,
+                enabledData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        assertEquals(
+                "1",
+                settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
+        assertEquals(
+                "0", settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_ENABLED));
+
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        // Should NOT have been overwritten by derived value from toggle (which would be "0")
+        assertNull(provider.mInsertedValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
+    }
+
+    @Test
+    public void
+            testRestore_bothKeyboardVibrationSettings_legacyArrivesFirst_prioritizesIntensity() {
+        mAgentUnderTest.onCreate(UserHandle.SYSTEM, BackupDestination.CLOUD, OperationType.RESTORE);
+        TestSettingsHelper settingsHelper = new TestSettingsHelper(mContext);
+        mAgentUnderTest.mSettingsHelper = settingsHelper;
+
+        byte[] enabledData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_ENABLED, "0"));
+        mAgentUnderTest.restoreSettings(
+                enabledData,
+                0,
+                enabledData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        byte[] intensityData =
+                generateBackupData(Map.of(Settings.System.KEYBOARD_VIBRATION_INTENSITY, "1"));
+        mAgentUnderTest.restoreSettings(
+                intensityData,
+                0,
+                intensityData.length,
+                Settings.System.CONTENT_URI,
+                null,
+                null,
+                null,
+                R.array.restore_blocked_system_settings,
+                Collections.emptySet(),
+                Collections.emptySet(),
+                KEY_SYSTEM);
+
+        assertEquals(
+                "1",
+                settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
+        assertEquals(
+                "0", settingsHelper.mWrittenValues.get(Settings.System.KEYBOARD_VIBRATION_ENABLED));
+
+        DeviceSpecificInfoMockContentProvider provider =
+                ((ContextWithMockContentResolver) mContext).mockContentProvider;
+        // Initial derivation set it to "0", but then the explicit "1" from backup arrived
+        // (restored via settingsHelper.restoreValue which writes to mWrittenValues in this test)
+        assertEquals(
+                "0", provider.mInsertedValues.get(Settings.System.KEYBOARD_VIBRATION_INTENSITY));
     }
 
     private byte[] generateBackupData(Map<String, String> keyValueData) {
@@ -1261,6 +1698,7 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
         };
 
         public final Map<String, String> mInsertedValues = new HashMap<>();
+        final Map<String, String> mOverrideValues = new HashMap<>();
 
         @Override
         public Uri insert(Uri uri, ContentValues values) {
@@ -1286,6 +1724,11 @@ public class SettingsBackupAgentTest extends BaseSettingsProviderTest {
 
         @Override
         public Bundle call(String method, String request, Bundle args) {
+            if (mOverrideValues.containsKey(request)) {
+                final Bundle res = new Bundle();
+                res.putString("value", mOverrideValues.get(request));
+                return res;
+            }
             for (Object[] resultRow : RESULT_ROWS) {
                 if (Objects.equals(request, resultRow[0])) {
                     final Bundle res = new Bundle();

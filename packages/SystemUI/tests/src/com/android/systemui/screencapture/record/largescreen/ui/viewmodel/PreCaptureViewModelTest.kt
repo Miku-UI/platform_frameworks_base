@@ -28,6 +28,8 @@ import android.platform.test.annotations.EnableFlags
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.WindowManager
+import android.window.ScreenCapture.ScreenCaptureParams.FLAG_MOUSE_CURSOR
+import android.window.ScreenCapture.ScreenCaptureParams.FLAG_SCREENSHOT_UI
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -35,6 +37,7 @@ import com.android.internal.logging.uiEventLoggerFake
 import com.android.internal.util.ScreenshotRequest
 import com.android.internal.util.mockScreenshotHelper
 import com.android.systemui.Flags
+import com.android.systemui.Flags.FLAG_SCREENSHOT_EXCLUDE_LAYERS
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.advanceTimeBy
 import com.android.systemui.kosmos.advanceUntilIdle
@@ -277,7 +280,6 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
     fun captureRegion_selectedRegionOverriddenByDefaultRegion() =
         kosmos.runTest {
             setupViewModel(
@@ -294,7 +296,6 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
     fun initialize_withAppWindowRegion_loadsTasks() =
         kosmos.runTest {
             val task = createRunningTaskInfo(taskId = 1, bounds = Rect(0, 0, 50, 50))
@@ -339,6 +340,26 @@ class PreCaptureViewModelTest : SysuiTestCase() {
 
             viewModel.updateCaptureType(ScreenCaptureType.RECORDING)
             assertThat(viewModel.captureType).isEqualTo(ScreenCaptureType.RECORDING)
+        }
+
+    @Test
+    fun onCaptureTypeClicked_whenCalledWithSameType_triggersCapture() =
+        kosmos.runTest {
+            setupViewModel()
+
+            viewModel.updateCaptureType(ScreenCaptureType.SCREENSHOT)
+            viewModel.updateCaptureRegion(ScreenCaptureRegion.FULLSCREEN)
+
+            // Selects the same capture type again to trigger capture.
+            viewModel.onCaptureTypeClicked(ScreenCaptureType.SCREENSHOT)
+
+            // Account for the delay (temporary fix b/435225255)
+            advanceTimeBy(200)
+            runCurrent()
+
+            val screenshotRequestCaptor = argumentCaptor<ScreenshotRequest>()
+            verify(kosmos.mockScreenshotHelper, times(1))
+                .takeScreenshot(screenshotRequestCaptor.capture(), any(), isNull())
         }
 
     @Test
@@ -552,6 +573,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_SCREENSHOT_EXCLUDE_LAYERS)
     fun beginCapture_forPartialScreenshot_makesCorrectRequest() =
         kosmos.runTest {
             setupViewModel()
@@ -562,7 +584,13 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             val regionBox = Rect(0, 0, 100, 100)
             viewModel.updateRegionBoxBounds(regionBox)
 
-            whenever(kosmos.mockImageCapture.captureDisplay(any(), eq(regionBox)))
+            whenever(
+                    kosmos.mockImageCapture.captureDisplay(
+                        any(),
+                        eq(regionBox),
+                        eq(EXCLUSION_FLAGS),
+                    )
+                )
                 .thenReturn(mockBitmap)
 
             viewModel.beginCapture()
@@ -584,6 +612,7 @@ class PreCaptureViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_SCREENSHOT_EXCLUDE_LAYERS)
     fun beginCapture_forPartialScreenshot_closesUi() =
         kosmos.runTest {
             setupViewModel()
@@ -594,7 +623,13 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             val regionBox = Rect(0, 0, 100, 100)
             viewModel.updateRegionBoxBounds(regionBox)
 
-            whenever(kosmos.mockImageCapture.captureDisplay(any(), eq(regionBox)))
+            whenever(
+                    kosmos.mockImageCapture.captureDisplay(
+                        any(),
+                        eq(regionBox),
+                        eq(EXCLUSION_FLAGS),
+                    )
+                )
                 .thenReturn(mockBitmap)
 
             viewModel.beginCapture()
@@ -642,6 +677,19 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             viewModel.closeUi()
 
             assertUiClosed()
+        }
+
+    @Test
+    fun dismissByEsc_logsEventAndDismissesWindow() =
+        kosmos.runTest {
+            setupViewModel()
+
+            viewModel.dismissByEsc()
+
+            assertUiClosed()
+            assertThat(uiEventLoggerFake.numLogs()).isEqualTo(1)
+            assertThat(uiEventLoggerFake.eventId(0))
+                .isEqualTo(ScreenCaptureEvent.SCREEN_CAPTURE_LARGE_SCREEN_CLOSE_UI_BY_ESC.id)
         }
 
     @Test
@@ -1084,5 +1132,9 @@ class PreCaptureViewModelTest : SysuiTestCase() {
             }
             this.numActivities = numActivities
         }
+    }
+
+    companion object {
+        private const val EXCLUSION_FLAGS = FLAG_MOUSE_CURSOR or FLAG_SCREENSHOT_UI
     }
 }

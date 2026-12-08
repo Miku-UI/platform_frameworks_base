@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Bundle;
@@ -37,40 +38,48 @@ import java.util.Objects;
  * <p>The data encapsulated in this hint originates from the Android Content Capture API and
  * represents the state of a conversation from on-screen content, primarily from messaging
  * applications. It captures messages and metadata at a specific moment.
- * @hide
+ *
+ * @deprecated Use {@link ConversationHint} instead.
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+@Deprecated
 public final class ContentCaptureConversationHint extends ContextHint {
     private static final String KEY_CONVERSATION_EVENT = "key_conversation_event";
     private final ContentCaptureConversationEvent mConversationEvent;
 
-    private ContentCaptureConversationHint(
+    ContentCaptureConversationHint(
             @NonNull ConstructorParams baseParams,
             @NonNull ContentCaptureConversationEvent conversationEvent) {
         super(baseParams);
         mConversationEvent = requireNonNull(conversationEvent);
     }
 
-    /**
-     * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
-     */
+    /** Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}. */
+    @Hide
     ContentCaptureConversationHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         this(
                 baseParams,
-                requireNonNull(
-                        ContentCaptureConversationEvent.fromBundle(
-                                requireNonNull(bundle.getBundle(KEY_CONVERSATION_EVENT))),
-                        "Bundle must contain conversation event"));
+                ContentCaptureConversationEvent.fromBundle(
+                        requireNonNull(
+                                bundle.getBundle(KEY_CONVERSATION_EVENT),
+                                "Bundle must contain conversation event")));
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    ContentCaptureConversationHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(baseParams, ContentCaptureConversationEvent.readFromParcel(src));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        mConversationEvent.writeToParcel(dest, flags);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
-        return HINT_TYPE_CONVERSATION;
+    int getHintType() {
+        return HINT_TYPE_CONTENT_CAPTURE_CONVERSATION;
     }
 
     /** Returns the {@link ContentCaptureConversationEvent} contained in this hint. */
@@ -79,7 +88,7 @@ public final class ContentCaptureConversationHint extends ContextHint {
         return mConversationEvent;
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     @Override
     public String getSourcePackageName() {
@@ -89,7 +98,7 @@ public final class ContentCaptureConversationHint extends ContextHint {
         return null;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void writeToSignatureParcel(@NonNull Parcel dest) {
         mConversationEvent.writeToSignatureParcel(dest);
@@ -151,7 +160,10 @@ public final class ContentCaptureConversationHint extends ContextHint {
          * Adds a token to the resulting {@link ContentCaptureConversationHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

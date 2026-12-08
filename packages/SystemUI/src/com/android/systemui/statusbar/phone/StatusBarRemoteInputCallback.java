@@ -41,7 +41,7 @@ import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
-import com.android.systemui.scene.domain.interactor.SceneInteractor;
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.statusbar.ActionClickLogger;
@@ -88,10 +88,9 @@ public class StatusBarRemoteInputCallback implements Callback, Callbacks,
     private int mDisabled2;
     protected BroadcastReceiver mChallengeReceiver = new ChallengeReceiver();
     private final Lazy<DeviceUnlockedInteractor> mDeviceUnlockedInteractorLazy;
-    private final Lazy<SceneInteractor> mSceneInteractorLazy;
+    private final Lazy<LegacySceneInteractor> mSceneInteractorLazy;
 
-    /**
-     */
+    /** */
     @Inject
     public StatusBarRemoteInputCallback(
             Context context,
@@ -106,7 +105,7 @@ public class StatusBarRemoteInputCallback implements Callback, Callbacks,
             ActionClickLogger clickLogger,
             @Main Executor executor,
             Lazy<DeviceUnlockedInteractor> deviceUnlockedInteractorLazy,
-            Lazy<SceneInteractor> sceneInteractorLazy,
+            Lazy<LegacySceneInteractor> sceneInteractorLazy,
             JavaAdapter javaAdapter) {
         mContext = context;
         mStatusBarKeyguardViewManager = statusBarKeyguardViewManager;
@@ -213,38 +212,23 @@ public class StatusBarRemoteInputCallback implements Callback, Callbacks,
         if (!deferBouncer && mKeyguardStateController.isShowing()) {
             onLockedRemoteInput(row, clickedView);
         } else {
-            if (ExpandHeadsUpOnInlineReply.isEnabled()) {
-                if (row.isChildInGroup() && !row.areChildrenExpanded()) {
-                    // The group isn't expanded, let's make sure it's visible!
-                    mGroupExpansionManager.toggleGroupExpansion(row.getEntryAdapter());
-                } else if (!row.isChildInGroup()) {
-                    final boolean expandNotification;
-                    if (row.isPinned()) {
-                        expandNotification = !row.isPinnedAndExpanded();
-                    } else {
-                        expandNotification = !row.isExpanded();
-                    }
-
-                    if (expandNotification) {
-                        // notification isn't expanded, let's make sure it's expanded!
-                        row.toggleExpansionState();
-                    }
-                }
-                row.getPrivateLayout().setOnExpandedVisibleListener(runnable);
-            } else {
-                if (row.isChildInGroup() && !row.areChildrenExpanded()) {
-                    // The group isn't expanded, let's make sure it's visible!
-                    mGroupExpansionManager.toggleGroupExpansion(row.getEntryAdapter());
+            if (row.isChildInGroup() && !row.areChildrenExpanded()) {
+                // The group isn't expanded, let's make sure it's visible!
+                mGroupExpansionManager.toggleGroupExpansion(row.getEntryAdapter());
+            } else if (!row.isChildInGroup()) {
+                final boolean expandNotification;
+                if (row.isPinned()) {
+                    expandNotification = !row.isPinnedAndExpanded();
+                } else {
+                    expandNotification = !row.isExpanded();
                 }
 
-                // TODO(b/346976443) Group and normal notification expansions are two different
-                // concepts. We should never call setUserExpanded for expanding groups.
-                // Note: Since Normal HUN has remote input view in it, we don't expect to hit
-                // onMakeExpandedVisibleForRemoteInput from activateRemoteInput for Normal HUN.
-                row.setUserExpanded(true);
-
-                row.getPrivateLayout().setOnExpandedVisibleListener(runnable);
+                if (expandNotification) {
+                    // notification isn't expanded, let's make sure it's expanded!
+                    row.toggleExpansionState();
+                }
             }
+            row.getPrivateLayout().setOnExpandedVisibleListener(runnable);
         }
     }
 

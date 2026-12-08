@@ -60,8 +60,8 @@ import android.testing.TestableLooper
 import android.view.View
 import androidx.core.graphics.drawable.IconCompat
 import androidx.test.filters.SmallTest
+import com.android.internal.logging.InstanceId
 import com.android.media.flags.Flags
-import com.android.media.flags.Flags.FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT
 import com.android.settingslib.bluetooth.LocalBluetoothLeBroadcastAssistant
 import com.android.settingslib.bluetooth.LocalBluetoothManager
 import com.android.settingslib.bluetooth.LocalBluetoothProfileManager
@@ -100,7 +100,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.clearInvocations
@@ -125,7 +124,13 @@ import platform.test.runner.parameterized.Parameters
 @TestableLooper.RunWithLooper(setAsMainLooper = true)
 @UsesFlags(Flags::class)
 class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase() {
-    private val mDialogTransitionAnimator = mock<DialogTransitionAnimator>()
+    private val mAnimatorController = mock<ActivityTransitionAnimator.Controller>()
+    private val mDialogLaunchView: View = mock<View>()
+    private val mDialogTransitionAnimator =
+        mock<DialogTransitionAnimator> {
+            on { createActivityTransitionController(mDialogLaunchView) } doReturn
+                mAnimatorController
+        }
     private val mActivityTransitionAnimatorController =
         mock<ActivityTransitionAnimator.Controller>()
     private val mNearbyMediaDevicesManager = mock<NearbyMediaDevicesManager>()
@@ -183,7 +188,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
             on { getDevices(AudioManager.GET_DEVICES_INPUTS) } doReturn emptyArray()
         }
     private val mKeyguardManager = mock<KeyguardManager>()
-    private val mController = mock<ActivityTransitionAnimator.Controller>()
     private val mPowerExemptionManager = mock<PowerExemptionManager>()
     private val mNotifCollection = mock<CommonNotifCollection>()
     private val mPackageManager = mock<PackageManager>()
@@ -202,7 +206,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     private val mClock = FakeSystemClock()
     private val mFakeBackgroundExecutor = FakeExecutor(mClock)
 
-    private val mDialogLaunchView: View = mock<View>()
     private val mCallback: MediaSwitchingController.Callback =
         mock<MediaSwitchingController.Callback>()
 
@@ -279,6 +282,17 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
+    fun start_noMatchingUserNotifications_mediaControllerInitFromSession() {
+        setupNotificationMock(userHandle = UserHandle.of(1000))
+        whenever(mNotification.isMediaNotification).thenReturn(true)
+
+        mMediaSwitchingController.start(mCb)
+
+        // Falls back to use a MediaController from a MediaSession.
+        verify(mSessionMediaController).registerCallback(any())
+    }
+
+    @Test
     fun start_withoutPackageName_verifyMediaControllerInit() {
         mMediaSwitchingController = createMediaSwitchingController(packageName = null)
 
@@ -325,13 +339,9 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun tryToLaunchMediaApplication_packageNotNull_startsAppActivity() {
         val userHandle = UserHandle.of(25)
         val mediaSwitchingController = createMediaSwitchingController(userHandle = userHandle)
-        mDialogTransitionAnimator.stub {
-            on { createActivityTransitionController(mDialogLaunchView) } doReturn mController
-        }
         val intent = Intent(Intent.ACTION_MAIN)
         val userPackageManager =
             mock<PackageManager> { on { getLaunchIntentForPackage(mPackageName) } doReturn intent }
@@ -346,7 +356,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
             .startActivity(
                 intentCaptor.capture(),
                 /* dismissShade= */ any(),
-                eq(mController),
+                eq(mAnimatorController),
                 /* showOverLockscreenWhenLocked= */ eq(false),
                 eq(userHandle),
             )
@@ -357,14 +367,10 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun tryToLaunchMediaApplication_packageNull_noop() {
         val userHandle = UserHandle.of(25)
         val mediaSwitchingController =
             createMediaSwitchingController(userHandle = userHandle, packageName = null)
-        mDialogTransitionAnimator.stub {
-            on { createActivityTransitionController(mDialogLaunchView) } doReturn mController
-        }
         val intent = Intent(Intent.ACTION_MAIN)
         val userPackageManager =
             mock<PackageManager> { on { getLaunchIntentForPackage(mPackageName) } doReturn intent }
@@ -379,34 +385,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun tryToLaunchMediaApplication_nullIntent_skip() {
-        mMediaSwitchingController.tryToLaunchMediaApplication(mDialogLaunchView)
-
-        verify(mCb, never()).dismissDialog()
-    }
-
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun tryToLaunchMediaApplication_intentNotNull_startActivity() {
-        whenever(
-                mDialogTransitionAnimator.createActivityTransitionController(
-                    any<View>(),
-                    anyOrNull(),
-                )
-            )
-            .thenReturn(mController)
-        val intent = Intent(mPackageName)
-        doReturn(intent).whenever(mPackageManager).getLaunchIntentForPackage(mPackageName)
-        mMediaSwitchingController.start(mCallback)
-
-        mMediaSwitchingController.tryToLaunchMediaApplication(mDialogLaunchView)
-
-        verify(mStarter).startActivity(any<Intent>(), any(), eq(mController))
-    }
-
-    @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun tryToLaunchInAppRoutingIntent_componentNameNotNull_startsActivity() {
         val userHandle = UserHandle.of(25)
         val componentName = ComponentName(mPackageName, "")
@@ -416,9 +394,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
                 on { isPreferenceRouteListingExist } doReturn false
                 on { linkedItemComponentName } doReturn componentName
             }
-        mDialogTransitionAnimator.stub {
-            on { createActivityTransitionController(mDialogLaunchView) } doReturn mController
-        }
         mediaSwitchingController.start(mCallback)
         clearInvocations(mCallback)
 
@@ -430,7 +405,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
             .startActivity(
                 intentCaptor.capture(),
                 /* dismissShade= */ any(),
-                eq(mController),
+                eq(mAnimatorController),
                 /* showOverLockscreenWhenLocked= */ eq(false),
                 eq(userHandle),
             )
@@ -444,7 +419,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun tryToLaunchInAppRoutingIntent_componentNameNull_noop() {
         val userHandle = UserHandle.of(25)
         val mediaSwitchingController = createMediaSwitchingController(userHandle = userHandle)
@@ -453,9 +427,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
                 on { isPreferenceRouteListingExist } doReturn false
                 on { linkedItemComponentName } doReturn null
             }
-        mDialogTransitionAnimator.stub {
-            on { createActivityTransitionController(mDialogLaunchView) } doReturn mController
-        }
         mLocalMediaManager.stub { on { linkedItemComponentName } doReturn null }
         mediaSwitchingController.start(mCallback)
         clearInvocations(mCallback)
@@ -467,61 +438,8 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun tryToLaunchInAppRoutingIntent_componentNameNotNull_startActivity() {
-        whenever(
-                mDialogTransitionAnimator.createActivityTransitionController(
-                    any<View>(),
-                    anyOrNull(),
-                )
-            )
-            .thenReturn(mController)
-        mMediaSwitchingController.start(mCallback)
-        whenever(mLocalMediaManager.linkedItemComponentName)
-            .thenReturn(ComponentName(mPackageName, ""))
-
-        mMediaSwitchingController.tryToLaunchInAppRoutingIntent(TEST_DEVICE_1_ID, mDialogLaunchView)
-
-        verify(mStarter).startActivity(any<Intent>(), any(), eq(mController))
-    }
-
-    @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun tryToLaunchMissingPermissionsResolveIntent_noMissingPermissions_noop() {
-        val userHandle = UserHandle.of(25)
-        val mediaSwitchingController = createMediaSwitchingController(userHandle = userHandle)
-        mediaSwitchingController.mLocalMediaManager =
-            spy(mediaSwitchingController.mLocalMediaManager) {
-                on { isPreferenceRouteListingExist } doReturn false
-                on { missingPermissionsInfo } doReturn null
-            }
-        mediaSwitchingController.start(mCallback)
-        clearInvocations(mCallback)
-
-        mediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
-
-        verifyNoInteractions(mCallback)
-        verifyNoInteractions(mStarter)
-    }
-
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun tryToLaunchMissingPermissionsResolveIntent_noMissingPermissions_doesNothing() {
-        whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(null)
-        mMediaSwitchingController.start(mCallback)
-
-        mMediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
-
-        verify(mCallback, never()).dismissDialog()
-        verify(mSpyContext, never()).startActivityAsUser(any(), any())
-    }
-
-    @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun tryToLaunchMissingPermissionsResolveIntent_multiuserFlag_launchesActivity() {
+    fun tryToLaunchMissingPermissionsResolveIntent_launchesActivity() {
         val userHandle = UserHandle.of(25)
         val permissionsInfo =
             MissingPermissionsInfo(
@@ -556,27 +474,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
                 .isEqualTo(ArrayList<String?>(permissionsInfo.permissions))
             assertThat(flags).isEqualTo(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun tryToLaunchMissingPermissionsResolveIntent_hasMissingPermissions_launchesActivity() {
-        val componentName = ComponentName(mPackageName, "class")
-        val perms = setOf("perm1", "perm2")
-        val info = MissingPermissionsInfo(componentName, perms)
-        val user = UserHandle.of(123)
-        whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
-        whenever(mLocalMediaManager.userHandle).thenReturn(user)
-        mMediaSwitchingController.start(mCallback)
-
-        mMediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
-
-        verify(mCallback).dismissDialog()
-        val intentCaptor = argumentCaptor<Intent>()
-        verify(mSpyContext).startActivityAsUser(intentCaptor.capture(), eq(user))
-        assertThat(intentCaptor.firstValue.action)
-            .isEqualTo(RouteListingPreference.ACTION_RESOLVE_MISSING_PERMISSIONS)
     }
 
     @Test
@@ -1283,6 +1180,92 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
+    fun logInteractionDismissWithButton_triggersFromMetricLogger() {
+        val spyMediaOutputMetricLogger = spy(mMediaSwitchingController.mMetricLogger)
+        mMediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+
+        mMediaSwitchingController.logInteractionDismissWithButton()
+
+        verify(spyMediaOutputMetricLogger).logInteractionDismissWithButton()
+    }
+
+    @Test
+    fun connectDevice_triggersLogInteractionTransferPlayback() {
+        val spyMediaOutputMetricLogger = spy(mMediaSwitchingController.mMetricLogger)
+        mMediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+
+        mMediaSwitchingController.connectDevice(mMediaDevice1)
+
+        verify(spyMediaOutputMetricLogger).logInteractionTransferPlayback(mMediaDevice1)
+    }
+
+    @Test
+    fun tryToLaunchMediaApplication_triggersLogInteractionTapMetadata() {
+        val userHandle = UserHandle.of(25)
+        val mediaSwitchingController = createMediaSwitchingController(userHandle = userHandle)
+        val spyMediaOutputMetricLogger = spy(mediaSwitchingController.mMetricLogger)
+        mediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+        val intent = Intent(Intent.ACTION_MAIN)
+        val userPackageManager =
+            mock<PackageManager> { on { getLaunchIntentForPackage(mPackageName) } doReturn intent }
+        createUserContext(userHandle, packageManager = userPackageManager)
+        mediaSwitchingController.start(mCallback)
+
+        mediaSwitchingController.tryToLaunchMediaApplication(mDialogLaunchView)
+
+        verify(spyMediaOutputMetricLogger).logInteractionTapMetadata()
+    }
+
+    @Test
+    fun launchBluetoothPairing_triggersLogInteractionConnectNewDevice() {
+        val spyMediaOutputMetricLogger = spy(mMediaSwitchingController.mMetricLogger)
+        mMediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+        whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
+            .thenReturn(mActivityTransitionAnimatorController)
+        mMediaSwitchingController.mCallback = this.mCallback
+
+        mMediaSwitchingController.launchBluetoothPairing(mDialogLaunchView)
+
+        verify(spyMediaOutputMetricLogger).logInteractionConnectNewDevice()
+    }
+
+    @Test
+    fun launchAudioSharing_triggersLogInteractionShareAudio() {
+        val spyMediaOutputMetricLogger = spy(mMediaSwitchingController.mMetricLogger)
+        mMediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+        whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
+            .thenReturn(mActivityTransitionAnimatorController)
+        mMediaSwitchingController.mCallback = this.mCallback
+
+        mMediaSwitchingController.launchAudioSharing(mDialogLaunchView)
+
+        verify(spyMediaOutputMetricLogger).logInteractionShareAudio()
+    }
+
+    @Test
+    fun tryToLaunchMissingPermissionsResolveIntent_triggersLogInteractionResolveMissingPermissions() {
+        val userHandle = UserHandle.of(25)
+        val permissionsInfo =
+            MissingPermissionsInfo(
+                componentName = ComponentName(mPackageName, "class"),
+                permissions = setOf("perm1", "perm2"),
+            )
+        val mediaSwitchingController = createMediaSwitchingController(userHandle = userHandle)
+        val spyMediaOutputMetricLogger = spy(mediaSwitchingController.mMetricLogger)
+        mediaSwitchingController.mMetricLogger = spyMediaOutputMetricLogger
+        mediaSwitchingController.mLocalMediaManager =
+            spy(mediaSwitchingController.mLocalMediaManager) {
+                on { isPreferenceRouteListingExist } doReturn false
+                on { missingPermissionsInfo } doReturn permissionsInfo
+            }
+        mediaSwitchingController.start(mCallback)
+
+        mediaSwitchingController.tryToLaunchMissingPermissionsResolveIntent()
+
+        verify(spyMediaOutputMetricLogger).logInteractionResolveMissingPermissions()
+    }
+
+    @Test
     fun getSessionVolumeMax_triggersFromLocalMediaManager() {
         mMediaSwitchingController.getSessionVolumeMax()
 
@@ -1489,56 +1472,18 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @Throws(Exception::class)
-    fun getAppIcon_noNotificationIconAndNoPackageIcon_multiuserFlag_returnsNull() {
+    fun getNotificationLargeIcon_noMatchingUserNotifications_returnsNull() {
+        setupNotificationMock(userHandle = UserHandle.of(1000))
         mNotification.stub {
             on { isMediaNotification } doReturn true
-            on { getSmallIcon() } doReturn null
+            on { getLargeIcon() } doReturn mock<Icon>()
         }
 
-        mContext.prepareCreateContextAsUser(mUserHandle, mContext)
-        whenever(mPackageManager.getApplicationIcon(mPackageName))
-            .thenThrow(PackageManager.NameNotFoundException())
-
-        assertThat(mMediaSwitchingController.getAppIcon()).isNull()
-    }
-
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @Throws(Exception::class)
-    fun getAppIcon_noNotificationIconAndNoPackageIcon_returnsNull() {
-        mNotification.stub {
-            on { isMediaNotification } doReturn true
-            on { getSmallIcon() } doReturn null
-        }
-
-        whenever(mPackageManager.getApplicationIcon(mPackageName))
-            .thenThrow(PackageManager.NameNotFoundException())
-
-        assertThat(mMediaSwitchingController.getAppIcon()).isNull()
+        assertThat(mMediaSwitchingController.getNotificationIcon()).isNull()
     }
 
     @Test
     @Throws(Exception::class)
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun getAppIcon_noNotificationIcon_multiuserFlag_returnsPackageIcon() {
-        // no notification icon
-        mNotification.stub {
-            on { isMediaNotification } doReturn true
-            on { getSmallIcon() } doReturn null
-        }
-        // Fallback to package icon
-        val packageIcon = mock<Drawable>()
-        mContext.prepareCreateContextAsUser(mUserHandle, mContext)
-        whenever(mPackageManager.getApplicationIcon(mPackageName)).thenReturn(packageIcon)
-
-        assertThat(mMediaSwitchingController.getAppIcon()).isEqualTo(packageIcon)
-    }
-
-    @Test
-    @Throws(Exception::class)
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun getAppIcon_noNotificationIcon_returnsPackageIcon() {
         // no notification icon
         mNotification.stub {
@@ -1547,6 +1492,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         }
         // Fallback to package icon
         val packageIcon = mock<Drawable>()
+        mContext.prepareCreateContextAsUser(mUserHandle, mContext)
         whenever(mPackageManager.getApplicationIcon(mPackageName)).thenReturn(packageIcon)
 
         assertThat(mMediaSwitchingController.getAppIcon()).isEqualTo(packageIcon)
@@ -1562,6 +1508,24 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         }
 
         assertThat(mMediaSwitchingController.getAppIcon()).isEqualTo(drawable)
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun getAppIcon_noMatchingUserNotifications_returnsPackageIcon() {
+        setupNotificationMock(userHandle = UserHandle.of(1000))
+        val notificationDrawable = mock<Drawable>()
+        val icon = mock<Icon> { on { loadDrawable(any()) } doReturn notificationDrawable }
+        mNotification.stub {
+            on { isMediaNotification } doReturn true
+            on { getSmallIcon() } doReturn icon
+        }
+
+        val packageIcon = mock<Drawable>()
+        mContext.prepareCreateContextAsUser(mUserHandle, mContext)
+        whenever(mPackageManager.getApplicationIcon(mPackageName)).thenReturn(packageIcon)
+
+        assertThat(mMediaSwitchingController.getAppIcon()).isEqualTo(packageIcon)
     }
 
     @Test
@@ -1656,58 +1620,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     fun launchBluetoothPairing_noDeepLink_startActivityWithBluetoothSettings() {
-        whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
-            .thenReturn(mActivityTransitionAnimatorController)
-        val intentCaptor = argumentCaptor<Intent>()
-
-        mMediaSwitchingController.launchBluetoothPairing(mDialogLaunchView)
-
-        verify(mStarter)
-            .startActivity(intentCaptor.capture(), any(), eq(mActivityTransitionAnimatorController))
-        assertThat(intentCaptor.firstValue.action).isEqualTo(Settings.ACTION_BLUETOOTH_SETTINGS)
-    }
-
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun launchBluetoothPairing_withDeepLink_startActivityWithDeepLink() {
-        whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
-            .thenReturn(mActivityTransitionAnimatorController)
-        val resolveInfo =
-            ResolveInfo().apply {
-                activityInfo =
-                    ActivityInfo().apply {
-                        name = "com.android.settings.Settings"
-                        applicationInfo =
-                            ApplicationInfo().apply { packageName = "com.android.settings" }
-                    }
-            }
-        mPackageManager.stub { on { resolveActivity(any(), any<Int>()) } doReturn resolveInfo }
-
-        mMediaSwitchingController.launchBluetoothPairing(mDialogLaunchView)
-
-        val intentCaptor = argumentCaptor<Intent>()
-        verify(mStarter)
-            .startActivity(intentCaptor.capture(), any(), eq(mActivityTransitionAnimatorController))
-        with(intentCaptor.firstValue) {
-            assertThat(action).isEqualTo(Settings.ACTION_SETTINGS_EMBED_DEEP_LINK_ACTIVITY)
-            val btSettingsIntent =
-                Intent.parseUri(
-                    getStringExtra(Settings.EXTRA_SETTINGS_EMBEDDED_DEEP_LINK_INTENT_URI),
-                    /* flags= */ 0,
-                )
-            assertThat(btSettingsIntent.action).isEqualTo(Settings.ACTION_BLUETOOTH_SETTINGS)
-            assertThat(
-                    getStringExtra(Settings.EXTRA_SETTINGS_EMBEDDED_DEEP_LINK_HIGHLIGHT_MENU_KEY)
-                )
-                .isEqualTo("top_level_connected_devices")
-        }
-    }
-
-    @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun launchBluetoothPairing_multiuser_startActivityWithBluetoothSettings() {
         val userHandle = UserHandle.of(10)
         whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
             .thenReturn(mActivityTransitionAnimatorController)
@@ -1731,8 +1644,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun launchBluetoothPairing_multiuser_withDeepLink_startActivityWithDeepLink() {
+    fun launchBluetoothPairing_withDeepLink_startActivityWithDeepLink() {
         val userHandle = UserHandle.of(10)
         whenever(mDialogTransitionAnimator.createActivityTransitionController(mDialogLaunchView))
             .thenReturn(mActivityTransitionAnimatorController)
@@ -1881,10 +1793,10 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         whenever(mMediaDevice2.isSelected).thenReturn(false)
         mMediaSwitchingController.onDeviceListUpdate(mMediaDevices)
 
-        // Verify that there is initially the "Connect Device" button present.
+        // Verify that there is initially the "Connect device" button present.
         assertThat(mMediaSwitchingController.hasConnectDeviceButton()).isTrue()
 
-        // Change the selected device, and verify that the "Connect Device" button is still present.
+        // Change the selected device, and verify that the "Connect device" button is still present.
         whenever(mMediaDevice1.isSelected).thenReturn(false)
         whenever(mMediaDevice2.isSelected).thenReturn(true)
         mMediaSwitchingController.onDeviceListUpdate(mMediaDevices)
@@ -2083,9 +1995,8 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     @Test
-    @EnableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
     @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsWarning_validInfo_multiuserFlag_returnsWarning() {
+    fun getMissingPermissionsWarning_validInfo_returnsWarning() {
         val userHandle = UserHandle.of(25)
         val permissionsInfo =
             MissingPermissionsInfo(
@@ -2111,30 +2022,6 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         assertThat(warningInfo?.appName).isEqualTo("Test Name")
     }
 
-    @Test
-    @DisableFlags(FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    @RequiresFlagsEnabled(FLAG_ACCESS_LOCAL_NETWORK_PERMISSION_ENABLED)
-    fun getMissingPermissionsWarning_validInfo_returnsWarning() {
-        val componentName = ComponentName(mPackageName, "class")
-        val perms = setOf("perm1", "perm2")
-        val info = MissingPermissionsInfo(componentName, perms)
-        val user = UserHandle.of(123)
-        whenever(mLocalMediaManager.missingPermissionsInfo).thenReturn(info)
-        whenever(mLocalMediaManager.userHandle).thenReturn(user)
-        val userPackageManager =
-            mock<PackageManager> {
-                on { getApplicationInfo(any(), any<ApplicationInfoFlags>()) } doReturn
-                    ApplicationInfo()
-                on { getApplicationLabel(any()) } doReturn "Test Name"
-            }
-        createUserContext(user, packageManager = userPackageManager)
-
-        val warningInfo = mMediaSwitchingController.getMissingPermissionsWarning()
-
-        assertThat(warningInfo).isNotNull()
-        assertThat(warningInfo!!.appName).isEqualTo("Test Name")
-    }
-
     private fun getMediaDevices(mediaItemList: List<MediaItem>): List<MediaDevice> {
         return mediaItemList.filterIsInstance<DeviceMediaItem>().map { it.mediaDevice }
     }
@@ -2151,17 +2038,18 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
     }
 
     private fun createMediaSwitchingController(
-        userHandle: UserHandle? = mContext.user,
+        userHandle: UserHandle = mContext.user,
         packageName: String? = mPackageName,
         token: MediaSession.Token? = null,
         mediaSwitchingType: MediaSwitchingType? = null,
     ): MediaSwitchingController {
         return MediaSwitchingController(
             mSpyContext,
+            userHandle,
             mPackageName = packageName,
-            userHandle = userHandle,
             mToken = token,
             mediaSwitchingType = mediaSwitchingType,
+            analyticsInstanceId = InstanceId.fakeInstanceId(0),
             mMediaSessionManager,
             mLocalBluetoothManager,
             mStarter,
@@ -2181,7 +2069,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
         )
     }
 
-    private fun setupNotificationMock() {
+    private fun setupNotificationMock(userHandle: UserHandle = mUserHandle) {
         val mediaSessionToken =
             mock<MediaSession.Token> { on { binder } doReturn mock<ISessionController>() }
         val mediaSessionBundle =
@@ -2195,6 +2083,7 @@ class MediaSwitchingControllerTest(flags: FlagsParameterization) : SysuiTestCase
             mock<StatusBarNotification> {
                 on { notification } doReturn mNotification
                 on { packageName } doReturn mPackageName
+                on { user } doReturn userHandle
             }
         val notificationEntry =
             mock<NotificationEntry> { on { this.sbn } doReturn statusBarNotification }

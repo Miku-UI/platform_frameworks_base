@@ -16,12 +16,10 @@
 
 package android.security.trusttoken;
 
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.security.Flags;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -40,10 +38,7 @@ import java.util.Objects;
  * intermediate certificates.
  *
  * <p>Instances of this class are constructed using the {@link Builder}.
- *
- * @hide
  */
-@FlaggedApi(Flags.FLAG_TALISMAN_SERVICE_API)
 @SystemApi
 public final class TrustTokenResponse implements Parcelable {
     private final List<byte[]> mEncodedTokens;

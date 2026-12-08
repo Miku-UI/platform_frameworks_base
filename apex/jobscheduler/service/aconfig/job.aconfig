@@ -2,13 +2,6 @@ package: "com.android.server.job"
 container: "system"
 
 flag {
-    name: "batch_active_bucket_jobs"
-    namespace: "backstage_power"
-    description: "Include jobs in the ACTIVE bucket in the job batching effort. Don't let them run as freely as they're ready."
-    bug: "326607666"
-}
-
-flag {
     name: "batch_connectivity_jobs_per_network"
     namespace: "backstage_power"
     description: "Have JobScheduler attempt to delay the start of some connectivity jobs until there are several ready or the network is active"
@@ -23,16 +16,6 @@ flag {
 }
 
 flag {
-    name: "include_job_name_in_anr_message"
-    namespace: "backstage_power"
-    description: "Include the job's component name in the slow app response ANR message."
-    bug: "453757844"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "enforce_proxied_jobs_limit"
     namespace: "backstage_power"
     description: "Enforce a limit on the number of proxied jobs that can be scheduled indirectly (e.g. via SyncManager)"
@@ -44,4 +27,90 @@ flag {
     namespace: "backstage_power"
     description: "Limit the total amount of memory consumption ab app can impose on the system via JobWorkItems"
     bug: "434194137"
+}
+
+flag {
+    name: "intern_job_names_in_perfetto"
+    namespace: "backstage_power"
+    description: "Use string interning for job names in Perfetto traces to avoid privacy leaks."
+    bug: "465114453"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "use_shared_appscheduling_io_thread"
+    namespace: "backstage_power"
+    description: "Use a shared background thread for JobStore disk I/O"
+    bug: "540842165"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "allow_concurrency_limit_to_one_on_tv"
+    namespace: "backstage_power"
+    description: "Allow JobScheduler concurrency limit as low as 1"
+    bug: "507563053"
+}
+
+flag {
+    name: "desktop_idleness_tracker_enabled"
+    namespace: "backstage_power"
+    description: "Enables the dedicated DesktopIdlenessTracker for Android Desktop devices."
+    bug: "496786394"
+}
+
+flag {
+    name: "flex_charging_oriented"
+    namespace: "backstage_power"
+    description: "Apply only charging and battery not low constraints in FlexibilityController."
+    bug: "479584677"
+}
+
+flag {
+    name: "flex_preferred_connectivity_oriented"
+    namespace: "backstage_power"
+    description: "Apply only ethernet, wifi, and battery not low constraints in FlexibilityController."
+    bug: "479584677"
+}
+
+flag {
+    name: "flex_everything"
+    namespace: "backstage_power"
+    description: "Apply all supported flexible constraints in FlexibilityController."
+    bug: "479584677"
+}
+
+flag {
+    name: "remove_proto_dumpsys"
+    namespace: "backstage_power"
+    description: "Remove --proto dumpsys support from JobSchedulerService"
+    bug: "510457123"
+}
+
+flag {
+    name: "wear_charging_batch_delay"
+    namespace: "backstage_power"
+    description: "Shorten job batching delays on Wear OS devices while they are charging."
+    bug: "414755951"
+}
+
+flag {
+    name: "prioritize_active_restrictions_over_soft_constraints"
+    namespace: "backstage_power"
+    description: "Prioritize active job restrictions (like thermal) over soft/implicit constraints (like flexibility) in pending job reasons."
+    bug: "541722922"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_charging_job_quotas"
+    namespace: "backstage_power"
+    description: "Enforce job start rate limits and job count quotas for regular jobs while the device is charging."
+    bug: "407777054"
 }

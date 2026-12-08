@@ -5,6 +5,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_base_license"],
+    default_team: "trendy_team_input_method_framework",
 }
 
 android_test {
@@ -30,7 +31,8 @@ android_test {
         "flag-junit",
         "junit-params",
         "kotlin-test",
-        "mockito-target-minus-junit4",
+        "mockito-target-extended-minus-junit4",
+        "mockito-kotlin2",
         "platform-test-annotations",
         "platform-compat-test-rules",
         "truth",
@@ -38,7 +40,7 @@ android_test {
         "testng",
         "device-time-shell-utils",
         "testables",
-        "flag-junit",
+        "ravenwood-junit",
     ],
 
     libs: [
@@ -50,7 +52,16 @@ android_test {
         "framework-res",
     ],
 
-    sdk_version: "core_platform",
+    jni_libs: [
+        "libdexmakerjvmtiagent",
+        "libstaticjvmtiagent",
+    ],
+
+    optimize: {
+        enabled: false,
+    },
+
+    platform_apis: true,
     test_suites: [
         "device-tests",
         "automotive-tests",
@@ -63,4 +74,11 @@ android_test {
     data: [
         ":com.android.cts.helpers.aosp",
     ],
+}
+
+android_ravenwood_test {
+    name: "InputMethodCoreTestsRavenwood",
+    import: {
+        name: "InputMethodCoreTests",
+    },
 }

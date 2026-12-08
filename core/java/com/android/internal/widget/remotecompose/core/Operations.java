@@ -16,7 +16,6 @@
 package com.android.internal.widget.remotecompose.core;
 
 import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_ANDROIDX;
-import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_ANDROID_NATIVE;
 import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_DEPRECATED;
 import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_EXPERIMENTAL;
 import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_WIDGETS;
@@ -24,6 +23,7 @@ import static com.android.internal.widget.remotecompose.core.RcProfiles.PROFILE_
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.widget.remotecompose.core.operations.AddMesh2D;
 import com.android.internal.widget.remotecompose.core.operations.BitmapData;
 import com.android.internal.widget.remotecompose.core.operations.BitmapFontData;
 import com.android.internal.widget.remotecompose.core.operations.BitmapTextMeasure;
@@ -52,6 +52,7 @@ import com.android.internal.widget.remotecompose.core.operations.DrawBitmapTextA
 import com.android.internal.widget.remotecompose.core.operations.DrawCircle;
 import com.android.internal.widget.remotecompose.core.operations.DrawContent;
 import com.android.internal.widget.remotecompose.core.operations.DrawLine;
+import com.android.internal.widget.remotecompose.core.operations.DrawMesh2D;
 import com.android.internal.widget.remotecompose.core.operations.DrawOval;
 import com.android.internal.widget.remotecompose.core.operations.DrawPath;
 import com.android.internal.widget.remotecompose.core.operations.DrawRect;
@@ -62,6 +63,7 @@ import com.android.internal.widget.remotecompose.core.operations.DrawTextAnchore
 import com.android.internal.widget.remotecompose.core.operations.DrawTextOnPath;
 import com.android.internal.widget.remotecompose.core.operations.DrawToBitmap;
 import com.android.internal.widget.remotecompose.core.operations.DrawTweenPath;
+import com.android.internal.widget.remotecompose.core.operations.EventActionOperation;
 import com.android.internal.widget.remotecompose.core.operations.FloatConstant;
 import com.android.internal.widget.remotecompose.core.operations.FloatExpression;
 import com.android.internal.widget.remotecompose.core.operations.FloatFunctionCall;
@@ -71,7 +73,9 @@ import com.android.internal.widget.remotecompose.core.operations.HapticFeedback;
 import com.android.internal.widget.remotecompose.core.operations.Header;
 import com.android.internal.widget.remotecompose.core.operations.IdLookup;
 import com.android.internal.widget.remotecompose.core.operations.ImageAttribute;
+import com.android.internal.widget.remotecompose.core.operations.IncludeReferencedOperations;
 import com.android.internal.widget.remotecompose.core.operations.IntegerExpression;
+import com.android.internal.widget.remotecompose.core.operations.MatrixFromMesh2D;
 import com.android.internal.widget.remotecompose.core.operations.MatrixFromPath;
 import com.android.internal.widget.remotecompose.core.operations.MatrixRestore;
 import com.android.internal.widget.remotecompose.core.operations.MatrixRotate;
@@ -90,11 +94,15 @@ import com.android.internal.widget.remotecompose.core.operations.PathCreate;
 import com.android.internal.widget.remotecompose.core.operations.PathData;
 import com.android.internal.widget.remotecompose.core.operations.PathExpression;
 import com.android.internal.widget.remotecompose.core.operations.PathTween;
+import com.android.internal.widget.remotecompose.core.operations.PlaySound;
+import com.android.internal.widget.remotecompose.core.operations.ReferencedOperations;
 import com.android.internal.widget.remotecompose.core.operations.Rem;
 import com.android.internal.widget.remotecompose.core.operations.RootContentBehavior;
 import com.android.internal.widget.remotecompose.core.operations.RootContentDescription;
 import com.android.internal.widget.remotecompose.core.operations.ShaderData;
 import com.android.internal.widget.remotecompose.core.operations.Skip;
+import com.android.internal.widget.remotecompose.core.operations.SoundData;
+import com.android.internal.widget.remotecompose.core.operations.SoundExpression;
 import com.android.internal.widget.remotecompose.core.operations.TextAttribute;
 import com.android.internal.widget.remotecompose.core.operations.TextData;
 import com.android.internal.widget.remotecompose.core.operations.TextFromFloat;
@@ -131,6 +139,7 @@ import com.android.internal.widget.remotecompose.core.operations.layout.managers
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.CollapsibleRowLayout;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.ColumnLayout;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.CoreText;
+import com.android.internal.widget.remotecompose.core.operations.layout.managers.Custom;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.FitBoxLayout;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.FlowLayout;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.ImageLayout;
@@ -168,6 +177,11 @@ import com.android.internal.widget.remotecompose.core.operations.layout.modifier
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.WidthInModifierOperation;
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.WidthModifierOperation;
 import com.android.internal.widget.remotecompose.core.operations.layout.modifiers.ZIndexModifierOperation;
+import com.android.internal.widget.remotecompose.core.operations.loom.PatternArgument;
+import com.android.internal.widget.remotecompose.core.operations.loom.PatternBlock;
+import com.android.internal.widget.remotecompose.core.operations.loom.PatternDefine;
+import com.android.internal.widget.remotecompose.core.operations.loom.PatternForEach;
+import com.android.internal.widget.remotecompose.core.operations.loom.PatternInflation;
 import com.android.internal.widget.remotecompose.core.operations.matrix.MatrixConstant;
 import com.android.internal.widget.remotecompose.core.operations.matrix.MatrixExpression;
 import com.android.internal.widget.remotecompose.core.operations.matrix.MatrixVectorMath;
@@ -183,13 +197,16 @@ import java.util.HashMap;
 /** List of operations supported in a RemoteCompose document */
 public class Operations {
 
-    private Operations() {
-    }
+    private Operations() {}
 
     ////////////////////////////////////////
     // Protocol
     /// /////////////////////////////////////
     public static final int HEADER = 0;
+
+    // Opcode 120 (0x78) is reserved: it is the first byte of a compressed document's operations
+    // (see Header#COMPRESS), so players that can't decompress stop on an unknown operation instead
+    // of misreading the document.
     public static final int LOAD_BITMAP = 4;
     public static final int THEME = 63;
     public static final int CLICK_AREA = 64;
@@ -209,6 +226,7 @@ public class Operations {
     // Draw commands
     /// /////////////////////////////////////
     public static final int DRAW_BITMAP = 44;
+
     public static final int DRAW_BITMAP_INT = 66;
     public static final int DATA_BITMAP = 101;
     public static final int DATA_SHADER = 45;
@@ -217,6 +235,7 @@ public class Operations {
 
     /// ////////////////////////// =====================
     public static final int CLIP_PATH = 38;
+
     public static final int CLIP_RECT = 39;
     public static final int PAINT_VALUES = 40;
     public static final int DRAW_RECT = 42;
@@ -233,6 +252,12 @@ public class Operations {
     public static final int DATA_PATH = 123;
     public static final int DRAW_PATH = 124;
     public static final int DRAW_TWEEN_PATH = 125;
+
+    // --- 2D vertex mesh family -------------------------------------------------
+    // Deliberately separate from and independent of 3D
+    public static final int ADD_MESH_2D = 104;
+    public static final int DRAW_MESH_2D = 105;
+    public static final int MATRIX_FROM_MESH_2D = 106;
     public static final int DRAW_CONTENT = 139;
     public static final int MATRIX_SCALE = 126;
     public static final int MATRIX_TRANSLATE = 127;
@@ -250,6 +275,7 @@ public class Operations {
     public static final int NAMED_VARIABLE = 137;
     public static final int COLOR_CONSTANT = 138;
     public static final int DATA_INT = 140;
+    public static final int REFERENCED_OPERATIONS = 142;
     public static final int DATA_BOOLEAN = 143;
     public static final int INTEGER_EXPRESSION = 144;
     public static final int ID_MAP = 145;
@@ -296,6 +322,9 @@ public class Operations {
     public static final int MATRIX_VECTOR_MATH = 188;
     public static final int DATA_FONT = 189;
     public static final int DRAW_TO_BITMAP = 190;
+    public static final int DATA_SOUND = 169;
+    public static final int SOUND_EXPRESSION = 206;
+    public static final int PLAY_SOUND = 141;
     public static final int WAKE_IN = 191;
     public static final int ID_LOOKUP = 192;
     public static final int PATH_EXPRESSION = 193;
@@ -303,13 +332,26 @@ public class Operations {
     public static final int UPDATE = 195; // TODO
     public static final int COLOR_THEME = 196;
     public static final int TEXT_TRANSFORM = 199;
+    public static final int INCLUDE_REFERENCED_OPERATIONS = 245;
+    public static final int MACRO_DEFINE = 246;
+    public static final int MACRO_CALL = 247;
+    public static final int MACRO_ARGUMENT = 248;
+    public static final int MACRO_BLOCK = 249;
+    public static final int MACRO_FOR_EACH = 244;
+
     ///////////////////////////////////////// ======================
+
+    ////////////////////////////////////////
+    // Communication
+    ////////////////////////////////////////
+    public static final int EVENT_ACTION = 110;
 
     ////////////////////////////////////////
     // Layout commands
     /// /////////////////////////////////////
 
     public static final int LAYOUT_ROOT = 200;
+
     public static final int LAYOUT_CONTENT = 201;
     public static final int LAYOUT_BOX = 202;
     public static final int LAYOUT_FIT_BOX = 176;
@@ -325,6 +367,8 @@ public class Operations {
     public static final int TEXT_STYLE = 242;
     public static final int MODIFIER_DIMENSION_CONSTRAINTS = 243;
     public static final int LAYOUT_STATE = 217;
+    public static final int LAYOUT_CUSTOM = 93;
+
     public static final int LAYOUT_IMAGE = 234;
 
     public static final int COMPONENT_START = 2;
@@ -381,6 +425,7 @@ public class Operations {
     /// /////////////////////////////////////
 
     static UniqueIntMap<CompanionOperation> sMapV6;
+
     static HashMap<Integer, UniqueIntMap<CompanionOperation>> sMapV7;
 
     static UniqueIntMap<CompanionOperation> sMapV7AndroidX;
@@ -390,46 +435,139 @@ public class Operations {
     static UniqueIntMap<CompanionOperation> sMapV7Widgets;
     static UniqueIntMap<CompanionOperation> sMapV7WidgetsExperimental;
     static UniqueIntMap<CompanionOperation> sMapV7WidgetsDeprecated;
+    static UniqueIntMap<CompanionOperation> sAllOperationsV7;
 
-    /**
-     * Returns true if the operation exists for the given api level
-     */
+    private static final Object sLock = new Object();
+
+    /** Returns true if the operation exists for the given api level */
     public static boolean valid(int opId, int apiLevel, int profiles) {
-        switch (apiLevel) {
-            case 6:
-                if (sMapV6 == null) {
-                    sMapV6 = createMapV6();
-                }
-                return sMapV6.get(opId) != null;
-            default: // 7 and above
-                if (sMapV7 == null) {
-                    sMapV7 = createMapV7(sMapV7, profiles);
-                }
-                UniqueIntMap<CompanionOperation> map = sMapV7.get(profiles);
-                if (map == null) {
-                    sMapV7 = createMapV7(sMapV7, profiles);
-                    map = sMapV7.get(profiles);
-                }
-                return map.get(opId) != null;
+        synchronized (sLock) {
+            switch (apiLevel) {
+                case 6:
+                    if (sMapV6 == null) {
+                        sMapV6 = createMapV6();
+                    }
+                    return sMapV6.get(opId) != null;
+                default: // 7 and above
+                    if (sMapV7 == null) {
+                        sMapV7 = createMapV7(sMapV7, profiles);
+                    }
+                    UniqueIntMap<CompanionOperation> map = sMapV7.get(profiles);
+                    if (map == null) {
+                        sMapV7 = createMapV7(sMapV7, profiles);
+                        map = sMapV7.get(profiles);
+                    }
+                    return map.get(opId) != null;
+            }
         }
     }
 
-    /**
-     * Returns a map of operations for the given api level
-     */
-    public static @Nullable UniqueIntMap<CompanionOperation> getOperations(
-            int apiLevel, int profiles) {
-        switch (apiLevel) {
-            case 6:
+    /** Returns the companion operation reader for a given operation ID and API level. */
+    public static @Nullable CompanionOperation getOperation(int apiLevel, int opId) {
+        UniqueIntMap<CompanionOperation> map = getAllKnownOperations(apiLevel);
+        return map != null ? map.get(opId) : null;
+    }
+
+    /** Returns a map of all known operations across all profiles for the given api level */
+    public static @Nullable UniqueIntMap<CompanionOperation> getAllKnownOperations(int apiLevel) {
+        synchronized (sLock) {
+            if (apiLevel <= 6) {
                 if (sMapV6 == null) {
                     sMapV6 = createMapV6();
                 }
                 return sMapV6;
-            default: // 7 and above
-                if (sMapV7 == null || !sMapV7.containsKey(profiles)) {
-                    sMapV7 = createMapV7(sMapV7, profiles);
+            }
+            // API level 7 and above
+            if (sAllOperationsV7 == null) {
+                sAllOperationsV7 = new UniqueIntMap<>();
+                fillDefaultVersionMap(sAllOperationsV7);
+
+                sAllOperationsV7.put(REM, Rem::read);
+                sAllOperationsV7.put(MATRIX_CONSTANT, MatrixConstant::read);
+                sAllOperationsV7.put(MATRIX_EXPRESSION, MatrixExpression::read);
+                sAllOperationsV7.put(MATRIX_VECTOR_MATH, MatrixVectorMath::read);
+
+                sAllOperationsV7.put(MATRIX_FROM_PATH, MatrixFromPath::read);
+                sAllOperationsV7.put(TEXT_SUBTEXT, TextSubtext::read);
+                sAllOperationsV7.put(BITMAP_TEXT_MEASURE, BitmapTextMeasure::read);
+                sAllOperationsV7.put(
+                        DRAW_BITMAP_FONT_TEXT_RUN_ON_PATH, DrawBitmapFontTextOnPath::read);
+                sAllOperationsV7.put(DRAW_BITMAP_TEXT_ANCHORED, DrawBitmapTextAnchored::read);
+                sAllOperationsV7.put(DATA_SHADER, ShaderData::read);
+                sAllOperationsV7.put(DATA_FONT, FontData::read);
+                sAllOperationsV7.put(DRAW_TO_BITMAP, DrawToBitmap::read);
+                sAllOperationsV7.put(WAKE_IN, WakeIn::read);
+                sAllOperationsV7.put(ID_LOOKUP, IdLookup::read);
+                sAllOperationsV7.put(PATH_EXPRESSION, PathExpression::read);
+                sAllOperationsV7.put(PARTICLE_COMPARE, ParticlesCompare::read);
+                sAllOperationsV7.put(DYNAMIC_FLOAT_LIST, DataDynamicListFloat::read);
+                sAllOperationsV7.put(UPDATE_DYNAMIC_FLOAT_LIST, UpdateDynamicFloatList::read);
+                sAllOperationsV7.put(SKIP, Skip::read);
+                sAllOperationsV7.put(CORE_TEXT, CoreText::read);
+                sAllOperationsV7.put(TEXT_STYLE, TextStyle::read);
+                sAllOperationsV7.put(TEXT_TRANSFORM, TextTransform::read);
+                sAllOperationsV7.put(COLOR_THEME, ColorTheme::read);
+
+                sAllOperationsV7.put(MODIFIER_ALIGN_BY, AlignByModifierOperation::read);
+                sAllOperationsV7.put(LAYOUT_COMPUTE, LayoutComputeOperation::read);
+                sAllOperationsV7.put(LAYOUT_FLOW, FlowLayout::read);
+                sAllOperationsV7.put(MODIFIER_MULTI_CLICK, MultiClickModifier::read);
+                sAllOperationsV7.put(
+                        MODIFIER_DIMENSION_CONSTRAINTS,
+                        DimensionConstraintsModifierOperation::read);
+                sAllOperationsV7.put(REFERENCED_OPERATIONS, ReferencedOperations::read);
+                sAllOperationsV7.put(
+                        INCLUDE_REFERENCED_OPERATIONS, IncludeReferencedOperations::read);
+
+                sAllOperationsV7.put(MACRO_DEFINE, PatternDefine::read);
+                sAllOperationsV7.put(MACRO_CALL, PatternInflation::read);
+                sAllOperationsV7.put(MACRO_ARGUMENT, PatternArgument::read);
+                sAllOperationsV7.put(MACRO_BLOCK, PatternBlock::read);
+                sAllOperationsV7.put(MACRO_FOR_EACH, PatternForEach::read);
+                sAllOperationsV7.put(LAYOUT_CUSTOM, Custom::read);
+                sAllOperationsV7.put(DATA_SOUND, SoundData::read);
+                sAllOperationsV7.put(SOUND_EXPRESSION, SoundExpression::read);
+                sAllOperationsV7.put(PLAY_SOUND, PlaySound::read);
+                sAllOperationsV7.put(EVENT_ACTION, EventActionOperation::read);
+                sAllOperationsV7.put(ADD_MESH_2D, AddMesh2D::read);
+                sAllOperationsV7.put(DRAW_MESH_2D, DrawMesh2D::read);
+                sAllOperationsV7.put(MATRIX_FROM_MESH_2D, MatrixFromMesh2D::read);
+
+                sAllOperationsV7.put(ROOT_CONTENT_BEHAVIOR, RootContentBehavior::read);
+            }
+            return sAllOperationsV7;
+        }
+    }
+
+    /** Returns a map of operations for the given api level */
+    public static @Nullable UniqueIntMap<CompanionOperation> getOperations(
+            int apiLevel, int profiles) {
+        synchronized (sLock) {
+            if (apiLevel <= 6) {
+                if (sMapV6 == null) {
+                    sMapV6 = createMapV6();
                 }
-                return sMapV7.get(profiles);
+                return sMapV6;
+            }
+            // API level 7 and above
+            if (sMapV7 == null || !sMapV7.containsKey(profiles)) {
+                sMapV7 = createMapV7(sMapV7, profiles);
+            }
+            return sMapV7.get(profiles);
+        }
+    }
+
+    private static void populateMapFromAll(
+            UniqueIntMap<CompanionOperation> targetMap, int apiLevel, int... opIds) {
+        UniqueIntMap<CompanionOperation> allOps = getAllKnownOperations(apiLevel);
+        if (allOps == null) {
+            return;
+        }
+        for (int opId : opIds) {
+            CompanionOperation companion = allOps.get(opId);
+            if (companion != null) {
+                targetMap.put(opId, companion);
+            }
         }
     }
 
@@ -444,25 +582,28 @@ public class Operations {
     private static UniqueIntMap<CompanionOperation> createMapV7_Androidx() {
         if (sMapV7AndroidX == null) {
             sMapV7AndroidX = new UniqueIntMap<>();
-            sMapV7AndroidX.put(MATRIX_FROM_PATH, MatrixFromPath::read);
-            sMapV7AndroidX.put(TEXT_SUBTEXT, TextSubtext::read);
-            sMapV7AndroidX.put(BITMAP_TEXT_MEASURE, BitmapTextMeasure::read);
-            sMapV7AndroidX.put(DRAW_BITMAP_FONT_TEXT_RUN_ON_PATH, DrawBitmapFontTextOnPath::read);
-            sMapV7AndroidX.put(DRAW_BITMAP_TEXT_ANCHORED, DrawBitmapTextAnchored::read);
-            sMapV7AndroidX.put(DATA_SHADER, ShaderData::read);
-            sMapV7AndroidX.put(DATA_FONT, FontData::read);
-            sMapV7AndroidX.put(DRAW_TO_BITMAP, DrawToBitmap::read);
-            sMapV7AndroidX.put(WAKE_IN, WakeIn::read);
-            sMapV7AndroidX.put(ID_LOOKUP, IdLookup::read);
-            sMapV7AndroidX.put(PATH_EXPRESSION, PathExpression::read);
-            sMapV7AndroidX.put(PARTICLE_COMPARE, ParticlesCompare::read);
-            sMapV7AndroidX.put(DYNAMIC_FLOAT_LIST, DataDynamicListFloat::read);
-            sMapV7AndroidX.put(UPDATE_DYNAMIC_FLOAT_LIST, UpdateDynamicFloatList::read);
-            sMapV7AndroidX.put(SKIP, Skip::read);
-            sMapV7AndroidX.put(CORE_TEXT, CoreText::read);
-            sMapV7AndroidX.put(TEXT_STYLE, TextStyle::read);
-            sMapV7AndroidX.put(TEXT_TRANSFORM, TextTransform::read);
-            sMapV7AndroidX.put(COLOR_THEME, ColorTheme::read);
+            populateMapFromAll(
+                    sMapV7AndroidX,
+                    7,
+                    MATRIX_FROM_PATH,
+                    TEXT_SUBTEXT,
+                    BITMAP_TEXT_MEASURE,
+                    DRAW_BITMAP_FONT_TEXT_RUN_ON_PATH,
+                    DRAW_BITMAP_TEXT_ANCHORED,
+                    DATA_SHADER,
+                    DATA_FONT,
+                    DRAW_TO_BITMAP,
+                    WAKE_IN,
+                    ID_LOOKUP,
+                    PATH_EXPRESSION,
+                    PARTICLE_COMPARE,
+                    DYNAMIC_FLOAT_LIST,
+                    UPDATE_DYNAMIC_FLOAT_LIST,
+                    SKIP,
+                    CORE_TEXT,
+                    TEXT_STYLE,
+                    TEXT_TRANSFORM,
+                    COLOR_THEME);
         }
         return sMapV7AndroidX;
     }
@@ -470,13 +611,29 @@ public class Operations {
     private static UniqueIntMap<CompanionOperation> createMapV7_Androidx_Experimental() {
         if (sMapV7AndroidXExperimental == null) {
             sMapV7AndroidXExperimental = new UniqueIntMap<>();
-            // add experimental operations for this profile here
-            sMapV7AndroidXExperimental.put(MODIFIER_ALIGN_BY, AlignByModifierOperation::read);
-            sMapV7AndroidXExperimental.put(LAYOUT_COMPUTE, LayoutComputeOperation::read);
-            sMapV7AndroidXExperimental.put(LAYOUT_FLOW, FlowLayout::read);
-            sMapV7AndroidXExperimental.put(MODIFIER_MULTI_CLICK, MultiClickModifier::read);
-            sMapV7AndroidXExperimental.put(MODIFIER_DIMENSION_CONSTRAINTS,
-                    DimensionConstraintsModifierOperation::read);
+            populateMapFromAll(
+                    sMapV7AndroidXExperimental,
+                    7,
+                    MODIFIER_ALIGN_BY,
+                    LAYOUT_COMPUTE,
+                    LAYOUT_FLOW,
+                    MODIFIER_MULTI_CLICK,
+                    MODIFIER_DIMENSION_CONSTRAINTS,
+                    REFERENCED_OPERATIONS,
+                    INCLUDE_REFERENCED_OPERATIONS,
+                    MACRO_DEFINE,
+                    MACRO_CALL,
+                    MACRO_ARGUMENT,
+                    MACRO_BLOCK,
+                    MACRO_FOR_EACH,
+                    LAYOUT_CUSTOM,
+                    DATA_SOUND,
+                    SOUND_EXPRESSION,
+                    PLAY_SOUND,
+                    EVENT_ACTION,
+                    ADD_MESH_2D,
+                    DRAW_MESH_2D,
+                    MATRIX_FROM_MESH_2D);
         }
         return sMapV7AndroidXExperimental;
     }
@@ -492,23 +649,26 @@ public class Operations {
     private static UniqueIntMap<CompanionOperation> createMapV7_Widgets() {
         if (sMapV7Widgets == null) {
             sMapV7Widgets = new UniqueIntMap<>();
-            sMapV7Widgets.put(MATRIX_FROM_PATH, MatrixFromPath::read);
-            sMapV7Widgets.put(TEXT_SUBTEXT, TextSubtext::read);
-            sMapV7Widgets.put(BITMAP_TEXT_MEASURE, BitmapTextMeasure::read);
-            sMapV7Widgets.put(DRAW_BITMAP_FONT_TEXT_RUN_ON_PATH, DrawBitmapFontTextOnPath::read);
-            sMapV7Widgets.put(DRAW_BITMAP_TEXT_ANCHORED, DrawBitmapTextAnchored::read);
-            sMapV7Widgets.put(DRAW_TO_BITMAP, DrawToBitmap::read);
-            sMapV7Widgets.put(WAKE_IN, WakeIn::read);
-            sMapV7Widgets.put(ID_LOOKUP, IdLookup::read);
-            sMapV7Widgets.put(PATH_EXPRESSION, PathExpression::read);
-            sMapV7Widgets.put(PARTICLE_COMPARE, ParticlesCompare::read);
-            sMapV7Widgets.put(DYNAMIC_FLOAT_LIST, DataDynamicListFloat::read);
-            sMapV7Widgets.put(UPDATE_DYNAMIC_FLOAT_LIST, UpdateDynamicFloatList::read);
-            sMapV7Widgets.put(SKIP, Skip::read);
-            sMapV7Widgets.put(CORE_TEXT, CoreText::read);
-            sMapV7Widgets.put(TEXT_STYLE, TextStyle::read);
-            sMapV7Widgets.put(TEXT_TRANSFORM, TextTransform::read);
-            sMapV7Widgets.put(COLOR_THEME, ColorTheme::read);
+            populateMapFromAll(
+                    sMapV7Widgets,
+                    7,
+                    MATRIX_FROM_PATH,
+                    TEXT_SUBTEXT,
+                    BITMAP_TEXT_MEASURE,
+                    DRAW_BITMAP_FONT_TEXT_RUN_ON_PATH,
+                    DRAW_BITMAP_TEXT_ANCHORED,
+                    DRAW_TO_BITMAP,
+                    WAKE_IN,
+                    ID_LOOKUP,
+                    PATH_EXPRESSION,
+                    PARTICLE_COMPARE,
+                    DYNAMIC_FLOAT_LIST,
+                    UPDATE_DYNAMIC_FLOAT_LIST,
+                    SKIP,
+                    CORE_TEXT,
+                    TEXT_STYLE,
+                    TEXT_TRANSFORM,
+                    COLOR_THEME);
         }
         return sMapV7Widgets;
     }
@@ -516,13 +676,27 @@ public class Operations {
     private static UniqueIntMap<CompanionOperation> createMapV7_Widgets_Experimental() {
         if (sMapV7WidgetsExperimental == null) {
             sMapV7WidgetsExperimental = new UniqueIntMap<>();
-            // add experimental operations for this profile here
-            sMapV7WidgetsExperimental.put(MODIFIER_ALIGN_BY, AlignByModifierOperation::read);
-            sMapV7WidgetsExperimental.put(LAYOUT_COMPUTE, LayoutComputeOperation::read);
-            sMapV7WidgetsExperimental.put(LAYOUT_FLOW, FlowLayout::read);
-            sMapV7WidgetsExperimental.put(MODIFIER_MULTI_CLICK, MultiClickModifier::read);
-            sMapV7WidgetsExperimental.put(MODIFIER_DIMENSION_CONSTRAINTS,
-                    DimensionConstraintsModifierOperation::read);
+            populateMapFromAll(
+                    sMapV7WidgetsExperimental,
+                    7,
+                    MODIFIER_ALIGN_BY,
+                    LAYOUT_COMPUTE,
+                    LAYOUT_FLOW,
+                    MODIFIER_MULTI_CLICK,
+                    MODIFIER_DIMENSION_CONSTRAINTS,
+                    REFERENCED_OPERATIONS,
+                    INCLUDE_REFERENCED_OPERATIONS,
+                    MACRO_DEFINE,
+                    MACRO_CALL,
+                    MACRO_ARGUMENT,
+                    MACRO_BLOCK,
+                    MACRO_FOR_EACH,
+                    DATA_SOUND,
+                    SOUND_EXPRESSION,
+                    PLAY_SOUND,
+                    ADD_MESH_2D,
+                    DRAW_MESH_2D,
+                    MATRIX_FROM_MESH_2D);
         }
         return sMapV7WidgetsExperimental;
     }
@@ -535,9 +709,7 @@ public class Operations {
         return sMapV7WidgetsDeprecated;
     }
 
-    /**
-     * Returns a list of operation for the v7 using the given profiles
-     */
+    /** Returns a list of operation for the v7 using the given profiles */
     private static HashMap<Integer, UniqueIntMap<CompanionOperation>> createMapV7(
             HashMap<Integer, UniqueIntMap<CompanionOperation>> currentMapV7, int profiles) {
         UniqueIntMap<CompanionOperation> mapV7 = new UniqueIntMap<>();
@@ -574,10 +746,8 @@ public class Operations {
                 }
                 listProfiles.add(widgets);
             }
-            if ((profiles & PROFILE_ANDROID_NATIVE) != 0) {
-                throw new UnsupportedOperationException(
-                        "Android native profiles are defined externally");
-            }
+            // Profiles defined externally (e.g. PROFILE_ANDROID_NATIVE) add no built-in profile
+            // overrides here.
 
             if (listProfiles.size() == 1) {
                 mapV7.putAll(listProfiles.get(0));
@@ -777,6 +947,5 @@ public class Operations {
         map.put(CONDITIONAL_OPERATIONS, ConditionalOperations::read);
         map.put(DEBUG_MESSAGE, DebugMessage::read);
         map.put(ATTRIBUTE_COLOR, ColorAttribute::read);
-        // TODO ?? map.put(ACCESSIBILITY_CUSTOM_ACTION, CoreSemantics::read);
     }
 }

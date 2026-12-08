@@ -17,7 +17,10 @@
 package com.android.virtualdevicemanager;
 
 import static android.companion.virtual.computercontrol.ComputerControlSession.EXTRA_AUTOMATING_PACKAGE_NAME;
+import static android.companion.virtual.computercontrol.ComputerControlSession.EXTRA_IS_BLOCKED;
+import static android.companion.virtual.computercontrol.ComputerControlSession.EXTRA_PREVIEW_INTENT;
 
+import android.app.PendingIntent;
 import android.companion.virtual.IVirtualDeviceManager;
 import android.content.Context;
 import android.content.Intent;
@@ -53,8 +56,11 @@ public class AutomatedAppLaunchWarningActivity extends FragmentActivity {
         String targetPackageName = intent.getStringExtra(Intent.EXTRA_PACKAGE_NAME);
         IntentSender target = intent.getParcelableExtra(Intent.EXTRA_INTENT, IntentSender.class);
         String automatingPackageName = intent.getStringExtra(EXTRA_AUTOMATING_PACKAGE_NAME);
-        ResultReceiver resultReceiver = getIntent().getParcelableExtra(
+        ResultReceiver resultReceiver = intent.getParcelableExtra(
                 Intent.EXTRA_RESULT_RECEIVER, ResultReceiver.class);
+        boolean isBlocked = intent.getBooleanExtra(EXTRA_IS_BLOCKED, false);
+        PendingIntent previewIntent =
+                intent.getParcelableExtra(EXTRA_PREVIEW_INTENT, PendingIntent.class);
 
         if (targetPackageName == null || target == null || automatingPackageName == null
                 || resultReceiver == null) {
@@ -65,13 +71,14 @@ public class AutomatedAppLaunchWarningActivity extends FragmentActivity {
 
         if (!validateAutomatedAppLaunchWarningIntent(intent)) {
             Log.i(TAG, "Skip warning, automation is no longer active");
-            AutomatedAppLaunchWarningActivityFragment.startIntentSender(this, target);
+            AutomatedAppLaunchWarningFragment.startIntentSender(this, target);
             finish();
             return;
         }
 
-        var fragment = AutomatedAppLaunchWarningActivityFragment.newInstance(
-                targetPackageName, target, automatingPackageName, resultReceiver);
+        var fragment = AutomatedAppLaunchWarningFragment.newInstance(
+                automatingPackageName, targetPackageName, previewIntent, isBlocked, resultReceiver,
+                target);
         getSupportFragmentManager().beginTransaction().add(fragment, null).commit();
     }
 
@@ -84,7 +91,7 @@ public class AutomatedAppLaunchWarningActivity extends FragmentActivity {
             Log.i(TAG, "Skip warning, automation is no longer active");
             IntentSender target =
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, IntentSender.class);
-            AutomatedAppLaunchWarningActivityFragment.startIntentSender(this, target);
+            AutomatedAppLaunchWarningFragment.startIntentSender(this, target);
             finish();
         }
     }
@@ -97,5 +104,4 @@ public class AutomatedAppLaunchWarningActivity extends FragmentActivity {
             return false;
         }
     }
-
 }

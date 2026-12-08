@@ -23,25 +23,24 @@ import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.shared.model.asIcon
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayId
+import com.android.systemui.display.dagger.DisplayId
+import com.android.systemui.graphics.ImageLoader
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.statusbar.quickactions.domain.interactor.QuickActionsInteractor
 import com.android.systemui.statusbar.quickactions.ime.domain.interactor.ImeIndicatorChipInteractor
 import com.android.systemui.statusbar.quickactions.ime.shared.model.ImeIndicatorChipModel
-import com.android.systemui.statusbar.quickactions.popups.ui.viewmodel.StatusBarPopupChipViewModel
-import com.android.systemui.statusbar.quickactions.shared.model.ChipContent
+import com.android.systemui.statusbar.quickactions.shared.model.LaunchChipContent
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipModel
+import com.android.systemui.statusbar.quickactions.ui.viewmodel.QuickActionChipViewModel
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 
 /** View model for the IME indicator chip in the status bar. */
 class ImeIndicatorChipViewModel
@@ -52,11 +51,10 @@ constructor(
     private val sceneInteractor: SceneInteractor,
     private val quickActionsInteractor: QuickActionsInteractor,
     private val imeIndicatorChipInteractor: ImeIndicatorChipInteractor,
-) : StatusBarPopupChipViewModel, HydratedActivatable() {
+    private val imageLoader: ImageLoader,
+) : QuickActionChipViewModel, HydratedActivatable() {
 
     override suspend fun onActivated() {
-        // TODO: b/478352392 - Consider doing this only when ImeIndicator chip becomes active (i.e.
-        // not in Hidden state) for performance improvement.
         coroutineScope {
             // ImeIndicator is a QuickActions LaunchChip (not PopupChip), with no associated popups.
             // On click it launches the InputMethodPicker (SystemUI Dialog, via InputMethodManager
@@ -64,27 +62,30 @@ constructor(
             // behaviour of StatusBar popups. In particular, to ensure mutually exclusive visibility
             // with StatusBar popups (NotificationsShade, QuickSettingsShade, QuickActions popups),
             // it needs to be hidden upon showing another popup.
+            // TODO: b/518638459 - Migrate ImeIndicator chip to become a PopupChip embedding
+            // InputMethodPicker, once the latter is embeddable, then dismantle this workaround.
             snapshotFlow {
-                sceneInteractor.transitionState.currentOverlays.isNotEmpty() ||
-                quickActionsInteractor.activePanel?.chipId != null
-            }
-            .collect { anotherOverlayIsActive ->
-                if (anotherOverlayIsActive) {
-                    imeIndicatorChipInteractor.hideInputMethodPicker(displayId)
+                    chip !is QuickActionChipModel.Hidden &&
+                        (sceneInteractor.currentOverlaysAsState.isNotEmpty() ||
+                            quickActionsInteractor.activePanel?.chipId != null)
                 }
-            }
+                .collect { anotherOverlayIsActiveWhileImeChipIsShown ->
+                    if (anotherOverlayIsActiveWhileImeChipIsShown) {
+                        imeIndicatorChipInteractor.hideInputMethodPicker(displayId)
+                    }
+                }
         }
     }
 
     override val chip: QuickActionChipModel by
         imeIndicatorChipInteractor.chipModel
-            .map { toChipModel(it) }
+            .mapLatest { toChipModel(it) }
             .hydratedStateOf(
                 traceName = "imeIndicatorChip",
                 initialValue = QuickActionChipModel.Hidden(QuickActionChipId.ImeIndicator),
             )
 
-    private fun toChipModel(model: ImeIndicatorChipModel): QuickActionChipModel {
+    private suspend fun toChipModel(model: ImeIndicatorChipModel): QuickActionChipModel {
         if (!model.isVisible) {
             return QuickActionChipModel.Hidden(QuickActionChipId.ImeIndicator)
         }
@@ -92,17 +93,24 @@ constructor(
         val subtype = model.selectedSubtype
         val subtypeIcon =
             subtype?.icon?.let { icon ->
-                android.graphics.drawable.Icon.createWithResource(icon.packageName, icon.resId)
-                    .loadDrawable(context)
+                imageLoader
+                    .loadDrawable(
+                        android.graphics.drawable.Icon.createWithResource(
+                            icon.packageName,
+                            icon.resId,
+                        ),
+                        context,
+                    )
                     ?.asIcon(resId = icon.resId, resPackage = icon.packageName)
             }
 
         val content =
             when {
-                subtypeIcon != null -> ChipContent.IconOnly(subtypeIcon)
-                !subtype?.shortLabel.isNullOrBlank() -> ChipContent.Text(subtype!!.shortLabel!!)
+                subtypeIcon != null -> LaunchChipContent.IconOnly(subtypeIcon)
+                !subtype?.shortLabel.isNullOrBlank() ->
+                    LaunchChipContent.TextAsIcon(subtype!!.shortLabel!!)
                 else ->
-                    ChipContent.IconOnly(
+                    LaunchChipContent.IconOnly(
                         Icon.Resource(
                             R.drawable.ic_keyboard,
                             ContentDescription.Resource(
@@ -121,8 +129,37 @@ constructor(
                 // API) that appears as if it were a StatusBar popup, thus is required to mimic the
                 // behaviour of StatusBar popups. In particular, clicks on ImeIndicator chip should
                 // toggle InputMethodPicker, like PopupChip clicks toggling their respective popups.
+                // TODO: b/518638459 - Migrate ImeIndicator chip to become a PopupChip embedding
+                // InputMethodPicker, once the latter is embeddable, then dismantle this workaround.
                 imeIndicatorChipInteractor.toggleInputMethodPicker(displayId)
+
+                // ImeIndicator is a QuickActions LaunchChip (not PopupChip), with no associated
+                // popups. It launches InputMethodPicker (SystemUI Dialog, via InputMethodManager
+                // API) that appears as if it were a StatusBar popup, thus is required to mimic the
+                // behaviour of StatusBar popups. In particular, for mutually exclusive visibility
+                // among StatusBar popups, other popups (Notifications, QuickSettings, QuickActions)
+                // should close upon ImeIndicator clicks. For unknown reasons however, with >=1 app
+                // window open, sometimes they remain open, hence the need to force-close them here.
+                // TODO: b/518638459 - Migrate ImeIndicator chip to become a PopupChip embedding
+                // InputMethodPicker, once the latter is embeddable, then dismantle this workaround.
+                sceneInteractor.currentOverlaysAsState
+                    .filter {
+                        it in
+                            setOf(
+                                Overlays.NotificationsShade,
+                                Overlays.QuickSettingsShade,
+                                Overlays.QuickAction,
+                            )
+                    }
+                    .forEach { overlay ->
+                        sceneInteractor.hideOverlay(
+                            overlay = overlay,
+                            loggingReason = "ImeIndicator onClick",
+                        )
+                    }
             },
+            isSelected =
+                model.isInputMethodPickerShown && model.inputMethodPickerDisplayId == displayId,
             contentDescription =
                 ContentDescription.Resource(
                     R.string.accessibility_status_bar_input_method_indicator

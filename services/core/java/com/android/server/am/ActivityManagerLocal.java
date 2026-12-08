@@ -19,10 +19,12 @@ package com.android.server.am;
 import static com.android.server.am.Flags.FLAG_GET_PACKAGE_NAMES_FOR_PID_API;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
+import android.app.ApplicationExitInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Context.BindServiceFlags;
@@ -30,13 +32,12 @@ import android.content.Context.BindServiceFlagsBits;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.IBinder;
+import android.os.Process;
 import android.os.RemoteException;
 
 /**
  * Interface for in-process calls into
  * {@link android.content.Context#ACTIVITY_SERVICE ActivityManager system service}.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public interface ActivityManagerLocal {
@@ -58,8 +59,8 @@ public interface ActivityManagerLocal {
      * @param uid The UID of the app to be checked.
      * @param packageName The package name of the app to be checked.
      * @return whether the foreground service is allowed to have while-in-use permissions.
-     * @hide
      */
+    @Hide
     boolean canAllowWhileInUsePermissionInFgs(int pid, int uid, @NonNull String packageName);
 
     /**
@@ -68,8 +69,8 @@ public interface ActivityManagerLocal {
      *
      * @param uid The UID of the app that starts the foreground service.
      * @param durationMs elapsedRealTime duration in milliseconds.
-     * @hide
      */
+    @Hide
     void tempAllowWhileInUsePermissionInFgs(int uid, long durationMs);
 
     /**
@@ -205,10 +206,8 @@ public interface ActivityManagerLocal {
      * @param connection a service connection served as callback to the caller. If {@code null}, no
      *                   callbacks will be made to the caller.
      * @return true if delegate is started successfully, false otherwise.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
-    @FlaggedApi(Flags.FLAG_FGS_DELEGATE_SYSTEM_API)
     boolean startForegroundServiceDelegate(
             @NonNull ForegroundServiceDelegationParams params,
             @Nullable ServiceConnection connection);
@@ -218,10 +217,41 @@ public interface ActivityManagerLocal {
      * {@link #startForegroundServiceDelegate}.
      *
      * @param params the foreground service delegate params.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
-    @FlaggedApi(Flags.FLAG_FGS_DELEGATE_SYSTEM_API)
     void stopForegroundServiceDelegate(
             @NonNull ForegroundServiceDelegationParams params);
+
+    /**
+     * Asynchronously crash an application process.
+     *
+     * @param uid The UID of the application to crash.
+     * @param pid The PID of the specific process to crash, or 0 (or
+     *            {@link Process#INVALID_PID}) to target the process by package name.
+     * @param packageName The package name of the process to crash. Optional if
+     *            {@code pid} is provided; required if {@code pid} is 0 (or less).
+     * @param message A descriptive message about the reason for the crash.
+     * @param reason The specific reason code for the crash, e.g.,
+     *            {@link ApplicationExitInfo#REASON_ANOMALY}.
+     */
+    @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
+    @FlaggedApi(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    void crashApplication(int uid, int pid, @Nullable String packageName,
+            @NonNull String message, @ApplicationExitInfo.Reason int reason);
+
+    /**
+     * Instantly force-kill the application.
+     *
+     * @param uid The UID of the application to kill.
+     * @param pid The PID of the specific process to kill, or 0 (or
+     *            {@link Process#INVALID_PID}) to force-kill all processes belonging to the given
+     *            {@code uid}.
+     * @param message A descriptive message about the reason for the kill.
+     * @param reason The specific reason code for the kill, e.g.,
+     *            {@link ApplicationExitInfo#REASON_ANOMALY}.
+     */
+    @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
+    @FlaggedApi(android.app.Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    void killApplication(int uid, int pid, @NonNull String message,
+            @ApplicationExitInfo.Reason int reason);
 }

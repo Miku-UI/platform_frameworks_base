@@ -25,17 +25,16 @@ import com.google.testing.compile.Compilation
 import com.google.testing.compile.CompilationSubject.assertThat
 import com.google.testing.compile.Compiler
 import com.google.testing.compile.JavaFileObjects
+import java.nio.file.Path
 import javax.tools.JavaFileObject
-import javax.tools.StandardLocation.SOURCE_OUTPUT
-import kotlin.jvm.optionals.getOrNull
+import kotlin.io.path.createTempFile
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.readText
 import kotlin.reflect.KClass
-import org.junit.Assert.assertNotNull
 
 // Helper class to test compilation of a PolicyIdentifier file.
 class PolicyIdentifierCompiler() {
 
-    private val compiler: Compiler =
-        Compiler.javac().withProcessors(DevicePolicyAnnotationProcessor())
     private val compilerWithoutProcessor: Compiler = Compiler.javac()
 
     // Compiles the given policies snippet, and returns the generated protobuf file
@@ -44,13 +43,22 @@ class PolicyIdentifierCompiler() {
 
     // Compiles the given java files, and returns the generated protobuf file
     fun compileExpectSuccess(vararg files: JavaFileObject): PolicyMetadataList {
-        val compilation: Compilation = compiler.compile(files.asList())
-        assertThat(compilerWithoutProcessor.compile(files.asList())).succeeded()
+        return compileExpectSuccessGetCompilation(*files).second
+    }
+
+    // Compiles the given java files, and returns both the compilation and the generated protobuf
+    // file
+    fun compileExpectSuccessGetCompilation(
+        vararg files: JavaFileObject
+    ): Pair<Compilation, PolicyMetadataList> {
+        val allFiles = files.toList() + HIDE_ANNOTATION_FILE
+        assertThat(compilerWithoutProcessor.compile(allFiles)).succeeded()
+
+        val (compilation, textProto) = compileWithProcessor(allFiles)
         assertThat(compilation).succeeded()
 
-        val result = compilation.generatedProto()
-        checkNotNull(result)
-        return result
+        checkNotNull(textProto) { "Generated policies.textproto file is missing" }
+        return Pair(compilation, textProto.parseProto(PolicyMetadataList::class))
     }
 
     // Compiles the given policies snippet, and checks that the given error is reported.
@@ -70,43 +78,62 @@ class PolicyIdentifierCompiler() {
         vararg files: JavaFileObject,
         expectedErrors: List<String>,
     ): Compilation {
-        val compilation: Compilation = compiler.compile(files.asList())
-        assertThat(compilerWithoutProcessor.compile(files.asList())).succeeded()
+        val allFiles = files.toList() + HIDE_ANNOTATION_FILE
+        assertThat(compilerWithoutProcessor.compile(allFiles)).succeeded()
+
+        val (compilation, _) = compileWithProcessor(allFiles)
         assertThat(compilation).failed()
         expectedErrors.forEach { assertThat(compilation).hadErrorContaining(it) }
         return compilation
     }
 
-    private fun buildPolicyIdentifier(policies: String): JavaFileObject =
+    fun buildPolicyIdentifier(
+        policies: String,
+        packageName: String = "android.app.admin",
+        className: String = "PolicyIdentifier",
+    ): JavaFileObject =
         JavaFileObjects.forSourceLines(
-            "android.app.admin.PolicyIdentifier",
+            "$packageName.$className",
             """
-                package android.app.admin;
+                package $packageName;
 
                 import static android.processor.devicepolicy.AllowedDpcTypes.ALLOWED;
                 import static android.processor.devicepolicy.AllowedDpcTypes.DISALLOWED;
 
+                import android.app.admin.PolicyIdentifier;
+                import android.app.admin.PolicyIdentifier.SimplePolicyIdentifier;
                 import android.annotation.IntDef;
+                import android.annotation.FlaggedApi;
                 import android.processor.devicepolicy.AllowedDpcTypes;
-                import android.processor.devicepolicy.BooleanPolicyDefinition;
+                import android.processor.devicepolicy.AllowedRoles;
                 import android.processor.devicepolicy.EnumPolicyDefinition;
                 import android.processor.devicepolicy.EnumResolutionMechanism;
                 import android.processor.devicepolicy.IntegerPolicyDefinition;
                 import android.processor.devicepolicy.IntegerResolutionMechanism;
+                import android.processor.devicepolicy.IntegerValidation;
                 import android.processor.devicepolicy.ListOfPackagePolicyDefinition;
                 import android.processor.devicepolicy.ListOfStringPolicyDefinition;
                 import android.processor.devicepolicy.ListResolutionMechanism;
                 import android.processor.devicepolicy.LongPolicyDefinition;
                 import android.processor.devicepolicy.LongResolutionMechanism;
+                import android.processor.devicepolicy.LongValidation;
                 import android.processor.devicepolicy.PackagePolicyDefinition;
+                import android.processor.devicepolicy.PackageResolutionMechanism;
+                import android.processor.devicepolicy.ComplexTypePolicyDefinition;
+                import android.processor.devicepolicy.ComplexTypeResolutionMechanism;
+                import android.processor.devicepolicy.ComplexTypePolicyValue;
+                import android.processor.devicepolicy.StringField;
+                import android.processor.devicepolicy.StringValidation;
                 import android.processor.devicepolicy.PolicyDefinition;
                 import android.processor.devicepolicy.StringPolicyDefinition;
+                import android.processor.devicepolicy.StringResolutionMechanism;
+                import android.processor.devicepolicy.StringValidation;
 
                 import java.lang.annotation.Retention;
                 import java.lang.annotation.RetentionPolicy;
                 import java.util.List;
 
-                public final class PolicyIdentifier<T> {
+                public class $className<T> {
                     // Allow using the constants without having to build DevicePolicyManager
                     // in our tests.
                     public static final int POLICY_SCOPE_USER = 1;
@@ -115,8 +142,13 @@ class PolicyIdentifierCompiler() {
                     public static final int RESOURCE_DEVICE_WIDE = 1;
                     public static final int RESOURCE_PER_USER = 2;
 
-                    // We don't actually do anything with this.
-                    public PolicyIdentifier(String id) {}
+                    private final String mId;
+                    public $className(String id) { this.mId = id; }
+                    public String getId() { return mId; }
+
+                    public static final class SimplePolicyIdentifier<U> extends PolicyIdentifier<U> {
+                        public SimplePolicyIdentifier(String id) { super(id); }
+                    }
 
                     ${policies.trimIndent()}
                 }
@@ -124,10 +156,36 @@ class PolicyIdentifierCompiler() {
                 .trimIndent(),
         )
 
+    // Compiles the given files using a compiler with the annotation processor, and returns both
+    // the compilation result and the content of the generated textproto file (or null).
+    private fun compileWithProcessor(inputFiles: List<JavaFileObject>): Pair<Compilation, String?> {
+        val textProtoFile = createTempFile("policies", ".textproto")
+        textProtoFile.toFile().deleteOnExit()
+        try {
+            val compiler =
+                Compiler.javac()
+                    .withProcessors(DevicePolicyAnnotationProcessor())
+                    .withOptions(
+                        "-Asoong.plugin_outputs.policies.textproto=${textProtoFile.toAbsolutePath()}"
+                    )
+            val compilation = compiler.compile(inputFiles)
+            return Pair(compilation, textProtoFile.readTextIfExists())
+        } finally {
+            textProtoFile.deleteIfExists()
+        }
+    }
+
     companion object {
 
+        val HIDE_ANNOTATION_FILE: JavaFileObject =
+            JavaFileObjects.forSourceLines(
+                "android.annotation.Hide",
+                "package android.annotation;",
+                "public @interface Hide {}",
+            )
+
         // Can be used by tests that do not care about the allowedDpcTypes field.
-        const val ALLOWED_DPC_TYPES_SNIPPET =
+        const val ALLOWED_ROLES_AND_DPC_TYPES_SNIPPET =
             """
             allowedDpcTypes = @AllowedDpcTypes(
                     deviceOwner = DISALLOWED,
@@ -135,22 +193,20 @@ class PolicyIdentifierCompiler() {
                     managedProfileOwnerOfOrganizationOwnedDevice = DISALLOWED,
                     managedProfileOwnerOfPersonalOwnedDevice = DISALLOWED,
                     profileOwnerOnUser0 = DISALLOWED,
-                    unaffiliatedFullUserProfileOwner = DISALLOWED,
-                    affiliatedFullUserProfileOwner = DISALLOWED)
+                    fullUserProfileOwner = DISALLOWED),
+            allowedRoles = @AllowedRoles(
+                    deviceController = DISALLOWED)
         """
-
-        /** Build path for the output. */
-        private const val POLICIES_TEXTPROTO_LOCATION =
-            "android/processor/devicepolicy/policies.textproto"
 
         private fun <T : Message> CharSequence.parseProto(kClass: KClass<T>) =
             TextFormat.parse(this, kClass.java)
 
-        private fun Compilation.generatedProto(): PolicyMetadataList? {
-            return this.generatedFile(SOURCE_OUTPUT, POLICIES_TEXTPROTO_LOCATION)
-                .getOrNull()
-                ?.getCharContent(true)
-                ?.parseProto(PolicyMetadataList::class)
+        private fun Path.readTextIfExists(): String? {
+            val file = this.toFile()
+            if (!file.exists()) {
+                return null
+            }
+            return this.readText()
         }
     }
 }

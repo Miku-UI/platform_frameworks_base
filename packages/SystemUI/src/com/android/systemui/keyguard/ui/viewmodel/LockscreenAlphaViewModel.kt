@@ -25,7 +25,6 @@ import com.android.systemui.minmode.MinModeManager
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.ui.viewmodel.NotificationShadeWindowModel
 import com.android.systemui.util.kotlin.BooleanFlowOperators.anyOf
-import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.util.Optional
@@ -35,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 
 class LockscreenAlphaViewModel
@@ -63,8 +63,11 @@ constructor(
     private val toAodEndStateTransitionViewModel: ToAodEndStateTransitionViewModel,
     private val keyguardInteractor: KeyguardInteractor,
     private val dozingTransitionFlows: DozingTransitionFlows,
-    @Assisted private val viewStateAccessor: ViewStateAccessor,
 ) : HydratedActivatable() {
+    // keyguard transitions relies on starting from the last alpha value for interrupted transitions
+    var lastAlpha = 0f
+    val viewState = ViewStateAccessor(alpha = { lastAlpha })
+
     /**
      * The `alpha` property depends on this property. To prevent a NullPointerException, ensure
      * `hideKeyguard` is initialized before `alpha`.
@@ -91,10 +94,10 @@ constructor(
         )
 
     /** Alpha value applied to all LockscreenElements. */
-    val alpha: Float by alpha(viewState = viewStateAccessor).hydratedStateOf(initialValue = 0f)
+    val alpha: Float by alpha().hydratedStateOf(initialValue = 0f)
 
     /** An observable for the alpha level for the entire keyguard root view. */
-    private fun alpha(viewState: ViewStateAccessor): Flow<Float> {
+    private fun alpha(): Flow<Float> {
         return combine(
                 hideKeyguard,
                 // The transitions are mutually exclusive, so they are safe to merge to get the last
@@ -118,7 +121,7 @@ constructor(
                         toLockscreenEndStateTransitionViewModel.lockscreenAlpha,
                         toAodEndStateTransitionViewModel.lockscreenAlpha,
                     )
-                    .onStart { emit(0f) },
+                    .onStart { emit(1f) },
             ) { hideKeyguard, alpha ->
                 if (hideKeyguard) {
                     0f
@@ -126,16 +129,18 @@ constructor(
                     alpha
                 }
             }
+            .onEach { lastAlpha = it }
             .distinctUntilChanged()
     }
 
-    private val nonAuthUiFlows: Flow<Float> = dozingTransitionFlows.nonAuthUIAlpha
+    private val nonAuthUiFlows: Flow<Float> =
+        dozingTransitionFlows.nonAuthUIAlpha(from = null, useDelay = true, viewState = viewState)
 
     val nonAuthUIAlpha: Float by
         nonAuthUiFlows.hydratedStateOf(traceName = "nonAuthUI", initialValue = 1f)
 
     @AssistedFactory
     interface Factory {
-        fun create(viewStateAccessor: ViewStateAccessor): LockscreenAlphaViewModel
+        fun create(): LockscreenAlphaViewModel
     }
 }

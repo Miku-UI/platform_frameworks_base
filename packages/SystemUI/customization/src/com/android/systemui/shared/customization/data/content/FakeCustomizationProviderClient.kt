@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 
-class FakeCustomizationProviderClient(
+open class FakeCustomizationProviderClient(
     slots: List<CustomizationProviderClient.Slot> =
         listOf(
             CustomizationProviderClient.Slot(
@@ -76,6 +76,8 @@ class FakeCustomizationProviderClient(
 
     private val selections: MutableStateFlow<Map<String, List<String>>> =
         MutableStateFlow(initialSelections)
+
+    private val _hasStagedShortcutChanges = MutableStateFlow(false)
 
     var refreshVersion = 0
         private set
@@ -146,7 +148,27 @@ class FakeCustomizationProviderClient(
         selections.value = selections.value.toMutableMap().apply { this[slotId] = emptyList() }
     }
 
-    override suspend fun getAffordanceIcon(iconResourceId: Int, tintColor: Int): Drawable {
+    override suspend fun applyAppLaunchShortcutChanges() {
+        _hasStagedShortcutChanges.value = false
+    }
+
+    override suspend fun resetAppLaunchShortcutChanges() {
+        _hasStagedShortcutChanges.value = false
+    }
+
+    override suspend fun hasStagedShortcutChanges(): Boolean {
+        return _hasStagedShortcutChanges.value
+    }
+
+    override fun observeHasStagedShortcutChanges(): Flow<Boolean> {
+        return _hasStagedShortcutChanges.asStateFlow()
+    }
+
+    override suspend fun getAffordanceIcon(
+        iconResourceId: Int,
+        iconPackageName: String?,
+        tintColor: Int,
+    ): Drawable {
         return when (iconResourceId) {
             1 -> ICON_1
             2 -> ICON_2
@@ -179,6 +201,10 @@ class FakeCustomizationProviderClient(
     fun addAffordance(affordance: CustomizationProviderClient.Affordance): Int {
         affordances.value = affordances.value + listOf(affordance)
         return affordances.value.size - 1
+    }
+
+    fun setHasStagedShortcutChanges(hasChanges: Boolean) {
+        _hasStagedShortcutChanges.value = hasChanges
     }
 
     private fun toSelectionList(

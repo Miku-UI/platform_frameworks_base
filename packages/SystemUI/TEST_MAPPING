@@ -30,6 +30,9 @@
         },
         {
           "include-filter": "android.permissionui.cts.CameraMicIndicatorsPermissionTest"
+        },
+        {
+          "include-filter": "android.permissionui.cts.LocationButtonTest"
         }
       ]
     },
@@ -48,7 +51,10 @@
     {
       // Permission indicators
       "name": "CtsVoiceRecognitionTestCases"
-    },
+    }
+  ],
+
+  "presubmit-large": [
     {
       "name": "CtsInputTestCases"
     },
@@ -78,6 +84,9 @@
       "options": [
         {
           "include-filter": "android.permissionui.cts.CameraMicIndicatorsPermissionTest"
+        },
+        {
+          "include-filter": "android.permissionui.cts.LocationButtonTest"
         }
       ]
     }

@@ -38,8 +38,6 @@ constructor(
     private val globalSettings: GlobalSettings,
     private val flags: FeatureFlagsClassic,
 ) {
-    val scale: MutableStateFlow<Float> = MutableStateFlow(1.0f)
-
     /** Whether the user switcher should be displayed within the bouncer UI on large screens. */
     val isUserSwitcherEnabledInConfig: Boolean
         get() =
@@ -49,13 +47,6 @@ constructor(
     /** Whether the one handed bouncer is supported for this device. */
     val isOneHandedBouncerSupportedInConfig: Boolean
         get() = applicationContext.resources.getBoolean(R.bool.can_use_one_handed_bouncer)
-
-    /** Whether improved large screen interaction is enabled for this device */
-    val isImproveLargeScreenInteractionEnabledInConfig: Boolean
-        get() =
-            applicationContext.resources.getBoolean(
-                R.bool.config_improveLargeScreenInteractionOnLockscreen
-            )
 
     /** Whether showing the accessibility button on the bouncer is enabled. */
     val isShowAccessibilityButtonOnBouncerEnabledInConfig: Boolean

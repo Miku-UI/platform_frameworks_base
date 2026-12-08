@@ -473,7 +473,8 @@ MediaEvent::MediaEvent(sp<FilterClient> filterClient, native_handle_t *avHandle,
         mBuffer(nullptr),
         mDataIdRefCnt(0),
         mAvHandleRefCnt(0),
-        mIonHandle(nullptr) {
+        mIonHandle(nullptr),
+        mIsGrallocHandle(false) {
     JNIEnv *env = AndroidRuntime::getJNIEnv();
     mMediaEventObj = env->NewWeakGlobalRef(obj);
     mAvHandle = avHandle;
@@ -487,7 +488,15 @@ MediaEvent::~MediaEvent() {
     mMediaEventObj = nullptr;
     native_handle_delete(mAvHandle);
     if (mIonHandle != nullptr) {
-        delete mIonHandle;
+        if (mIsGrallocHandle) {
+            native_handle_close(const_cast<native_handle_t *>(
+                    reinterpret_cast<const native_handle_t *>(mIonHandle)));
+            native_handle_delete(const_cast<native_handle_t *>(
+                    reinterpret_cast<const native_handle_t *>(mIonHandle)));
+        } else {
+            delete static_cast<C2HandleIon*>(mIonHandle);
+        }
+        mIonHandle = nullptr;
     }
     std::shared_ptr<C2Buffer> pC2Buffer = mC2Buffer.lock();
     if (pC2Buffer != nullptr) {
@@ -529,6 +538,7 @@ jobject MediaEvent::getLinearBlock() {
     native_handle_t* avSharedHandle = info.sharedHandle;
     uint64_t avSharedMemSize = info.size;
 
+    native_handle_t* handleToWrap = nullptr;
     if (mAvHandle->numFds == 0) {
         if (avSharedHandle == nullptr) {
             ALOGE("Shared AV memory handle is not initialized.");
@@ -538,6 +548,7 @@ jobject MediaEvent::getLinearBlock() {
             ALOGE("Shared AV memory handle is empty.");
             return nullptr;
         }
+        handleToWrap = avSharedHandle;
         fd = avSharedHandle->data[0];
         dataSize = avSharedMemSize;
         numInts = avSharedHandle->numInts;
@@ -546,6 +557,7 @@ jobject MediaEvent::getLinearBlock() {
             memIndex = avSharedHandle->data[avSharedHandle->numFds];
         }
     } else {
+        handleToWrap = mAvHandle;
         fd = mAvHandle->data[0];
         dataSize = mDataSize;
         numInts = mAvHandle->numInts;
@@ -564,7 +576,24 @@ jobject MediaEvent::getLinearBlock() {
         }
     }
 
-    mIonHandle = new C2HandleIon(dup(fd), dataSize);
+    C2PlatformAllocatorStore::id_t preferredLinearAllocatorId =
+            GetPreferredLinearAllocatorId(GetCodec2PoolMask());
+
+    if (preferredLinearAllocatorId == C2PlatformAllocatorStore::BLOB) {
+        mIonHandle = WrapNativeCodec2GrallocHandle(
+                handleToWrap,
+                dataSize,
+                1, // height = 1
+                0x21, // format = HAL_PIXEL_FORMAT_BLOB
+                C2MemoryUsage::CPU_READ, // usage
+                dataSize // stride = dataSize
+        );
+        mIsGrallocHandle = true;
+    } else {
+        mIonHandle = new C2HandleIon(dup(fd), dataSize);
+        mIsGrallocHandle = false;
+    }
+
     std::shared_ptr<C2LinearBlock> block = _C2BlockFactory::CreateLinearBlock(mIonHandle);
     if (block != nullptr) {
         // CreateLinearBlock delete mIonHandle after it create block successfully.
@@ -576,7 +605,7 @@ jobject MediaEvent::getLinearBlock() {
         std::shared_ptr<C2Buffer> pC2Buffer = context->toC2Buffer(0, dataSize);
         context->mBuffer = pC2Buffer;
         mC2Buffer = pC2Buffer;
-        if (numInts > 0) {
+        if (numInts > 0 && memIndex > 0) {
             std::shared_ptr<C2Param> c2param = std::make_shared<C2DataIdInfo>(memIndex, mDataId);
             std::shared_ptr<C2Info> info(std::static_pointer_cast<C2Info>(c2param));
             pC2Buffer->setInfo(info);
@@ -657,6 +686,9 @@ void FilterClientCallbackImpl::getMediaEvent(const jobjectArray& arr, const int 
                     mediaEvent.extraMetaData
                             .get<DemuxFilterMediaEventExtraMetaData::Tag::audioPresentations>(),
                     presentationsJObj.get());
+            break;
+        }
+        case DemuxFilterMediaEventExtraMetaData::Tag::noinit: {
             break;
         }
         default: {
@@ -1410,11 +1442,12 @@ jweak JTuner::getObject() {
 }
 
 JTuner::~JTuner() {
-    if (mFeClient != nullptr) {
-        mFeClient->close();
-    }
+    // Close Demux first to implicitly detach
     if (mDemuxClient != nullptr) {
         mDemuxClient->close();
+    }
+    if (mFeClient != nullptr) {
+        mFeClient->close();
     }
     JNIEnv *env = AndroidRuntime::getJNIEnv();
 
@@ -1878,7 +1911,9 @@ jobject JTuner::openLnbByName(jstring name) {
     }
 
     JNIEnv *env = AndroidRuntime::getJNIEnv();
-    std::string lnbName(env->GetStringUTFChars(name, nullptr));
+    const char *lnbNameStr = env->GetStringUTFChars(name, nullptr);
+    std::string lnbName(lnbNameStr);
+    env->ReleaseStringUTFChars(name, lnbNameStr);
     sp<LnbClient> lnbClient;
     sp<LnbClientCallbackImpl> callback = new LnbClientCallbackImpl();
     lnbClient = sTunerClient->openLnbByName(lnbName);
@@ -1989,19 +2024,20 @@ Result JTuner::openDemux(jlong handle) {
 jint JTuner::close() {
     Result res = Result::SUCCESS;
 
-    if (mFeClient != nullptr) {
-        res = mFeClient->close();
-        if (res != Result::SUCCESS) {
-            return (jint)res;
-        }
-        mFeClient = nullptr;
-    }
+    // Close Demux first to implicitly detach
     if (mDemuxClient != nullptr) {
         res = mDemuxClient->close();
         if (res != Result::SUCCESS) {
             return (jint)res;
         }
         mDemuxClient = nullptr;
+    }
+    if (mFeClient != nullptr) {
+        res = mFeClient->close();
+        if (res != Result::SUCCESS) {
+            return (jint)res;
+        }
+        mFeClient = nullptr;
     }
 
     mSharedFeId = (int)Constant::INVALID_FRONTEND_ID;
@@ -2991,6 +3027,9 @@ jint JTuner::closeFrontend() {
     Result r = Result::SUCCESS;
 
     if (mFeClient != nullptr) {
+        if (mDemuxClient != nullptr) {
+            mDemuxClient->setFrontendDataSource(nullptr);
+        }
         r = mFeClient->close();
     }
     if (r == Result::SUCCESS) {
@@ -4564,7 +4603,9 @@ static void android_media_tv_Tuner_free_shared_filter_token(
         return;
     }
 
-    std::string filterToken(env->GetStringUTFChars(token, nullptr));
+    const char *filterTokenStr = env->GetStringUTFChars(token, nullptr);
+    std::string filterToken(filterTokenStr);
+    env->ReleaseStringUTFChars(token, filterTokenStr);
     filterClient->freeSharedFilterToken(filterToken);
 }
 
@@ -4763,7 +4804,9 @@ static jobject android_media_tv_Tuner_open_shared_filter(
         JNIEnv* env, jobject /* thiz */, jstring token) {
 
     sp<TunerClient> tunerClient = new TunerClient();
-    std::string filterToken(env->GetStringUTFChars(token, nullptr));
+    const char *filterTokenStr = env->GetStringUTFChars(token, nullptr);
+    std::string filterToken(filterTokenStr);
+    env->ReleaseStringUTFChars(token, filterTokenStr);
     sp<FilterClient> filterClient;
     sp<FilterClientCallbackImpl> callback = new FilterClientCallbackImpl();
     filterClient = tunerClient->openSharedFilter(filterToken, callback);

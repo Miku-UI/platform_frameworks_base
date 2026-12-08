@@ -16,7 +16,7 @@
 
 package android.content.rollback;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.content.pm.PackageManager;
@@ -29,8 +29,6 @@ import java.util.List;
 
 /**
  * Information about a rollback available for a particular package.
- *
- * @hide
  */
 @SystemApi
 public final class PackageRollbackInfo implements Parcelable {
@@ -40,9 +38,8 @@ public final class PackageRollbackInfo implements Parcelable {
 
     /**
      * Encapsulates information required to restore a snapshot of an app's userdata.
-     *
-     * @hide
      */
+    @Hide
     public static class RestoreInfo {
         public final int userId;
         public final int appId;
@@ -117,22 +114,22 @@ public final class PackageRollbackInfo implements Parcelable {
         return mVersionRolledBackTo;
     }
 
-    /** @hide */
+    @Hide
     public void addPendingBackup(int userId) {
         mPendingBackups.add(userId);
     }
 
-    /** @hide */
+    @Hide
     public List<Integer> getPendingBackups() {
         return mPendingBackups;
     }
 
-    /** @hide */
+    @Hide
     public ArrayList<RestoreInfo> getPendingRestores() {
         return mPendingRestores;
     }
 
-    /** @hide */
+    @Hide
     public RestoreInfo getRestoreInfo(int userId) {
         for (RestoreInfo ri : mPendingRestores) {
             if (ri.userId == userId) {
@@ -143,7 +140,7 @@ public final class PackageRollbackInfo implements Parcelable {
         return null;
     }
 
-    /** @hide */
+    @Hide
     public void removeRestoreInfo(RestoreInfo ri) {
         mPendingRestores.remove(ri);
     }
@@ -151,12 +148,11 @@ public final class PackageRollbackInfo implements Parcelable {
     /**
      * True if the package is an apex else false.
      */
-    @FlaggedApi(android.crashrecovery.flags.Flags.FLAG_ENABLE_CRASHRECOVERY)
     public boolean isApex() {
         return mIsApex;
     }
 
-    /** @hide */
+    @Hide
     public @PackageManager.RollbackDataPolicy int getRollbackDataPolicy() {
         return mRollbackDataPolicy;
     }
@@ -164,27 +160,26 @@ public final class PackageRollbackInfo implements Parcelable {
     /**
      * True if the package is apk-in-apex else false.
      */
-    @FlaggedApi(android.crashrecovery.flags.Flags.FLAG_ENABLE_CRASHRECOVERY)
     public boolean isApkInApex() {
         return mIsApkInApex;
     }
 
-    /** @hide */
+    @Hide
     public List<Integer> getSnapshottedUsers() {
         return mSnapshottedUsers;
     }
 
-    /** @hide */
+    @Hide
     public void removePendingBackup(int userId) {
         mPendingBackups.remove((Integer) userId);
     }
 
-    /** @hide */
+    @Hide
     public void removePendingRestoreInfo(int userId) {
         removeRestoreInfo(getRestoreInfo(userId));
     }
 
-    /** @hide */
+    @Hide
     public PackageRollbackInfo(VersionedPackage packageRolledBackFrom,
             VersionedPackage packageRolledBackTo,
             @NonNull List<Integer> pendingBackups, @NonNull ArrayList<RestoreInfo> pendingRestores,
@@ -193,7 +188,7 @@ public final class PackageRollbackInfo implements Parcelable {
                 isApkInApex, snapshottedUsers, PackageManager.ROLLBACK_DATA_POLICY_RESTORE);
     }
 
-    /** @hide */
+    @Hide
     public PackageRollbackInfo(VersionedPackage packageRolledBackFrom,
             VersionedPackage packageRolledBackTo,
             @NonNull List<Integer> pendingBackups, @NonNull ArrayList<RestoreInfo> pendingRestores,

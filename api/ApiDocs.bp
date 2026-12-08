@@ -89,6 +89,7 @@ droidstubs {
         "android-non-updatable-doc-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
+    api_surface: "public",
 
     // Use the compatibility check properties to supply the previously released API to which
     // flagged APIs can be reverted but disable the compatibility check as it is not required.
@@ -107,7 +108,7 @@ droidstubs {
         "android-non-updatable-doc-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: ["--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS\\)"],
+    api_surface: "system",
 
     // Use the compatibility check properties to supply the previously released API to which
     // flagged APIs can be reverted but disable the compatibility check as it is not required.
@@ -126,10 +127,7 @@ droidstubs {
         "android-non-updatable-doc-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: [
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES\\)",
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS\\)",
-    ],
+    api_surface: "module-lib",
 
     // Use the compatibility check properties to supply the previously released API to which
     // flagged APIs can be reverted but disable the compatibility check as it is not required.
@@ -171,11 +169,7 @@ droidstubs {
         "android-non-updatable-doc-stubs-defaults",
         "module-classpath-stubs-defaults",
     ],
-    flags: [
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.MODULE_LIBRARIES\\)",
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS\\)",
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.SYSTEM_SERVER\\)",
-    ],
+    api_surface: "system-server",
 
     // Use the compatibility check properties to supply the previously released API to which
     // flagged APIs can be reverted but disable the compatibility check as it is not required.
@@ -193,6 +187,7 @@ droidstubs {
 droidstubs {
     name: "framework-doc-stubs",
     defaults: ["android-non-updatable-doc-stubs-defaults"],
+    api_surface: "public",
     srcs: [":all-modules-public-stubs-source-exportable"],
     api_levels_module: "api_versions_public",
     aidl: {
@@ -219,9 +214,7 @@ droidstubs {
 droidstubs {
     name: "framework-doc-system-stubs",
     defaults: ["framework-doc-stubs-sources-default"],
-    flags: [
-        "--show-annotation android.annotation.SystemApi\\(client=android.annotation.SystemApi.Client.PRIVILEGED_APPS\\)",
-    ],
+    api_surface: "system",
     api_levels_module: "api_versions_system",
 
     // Use the compatibility check properties to supply the previously released API to which
@@ -247,6 +240,14 @@ doc_defaults {
     libs: [
         "stub-annotations",
         "unsupportedappusage",
+        "junit",
+    ],
+    compile_data: [
+        ":development-samples-browseable",
+        ":api-demos-samples",
+        ":notepad-samples",
+        ":appwidget-host-test-samples",
+        ":framework-clipdata-sample",
     ],
     html_dirs: [
         "docs/html",
@@ -413,6 +414,9 @@ droiddoc {
     srcs: [
         ":framework-doc-stubs{.exportable}",
     ],
+    compile_data: [
+        ":dokka-package-list",
+    ],
     flags: [
         "-links https://kotlinlang.org/api/latest/jvm/stdlib/^external/dokka/package-list",
         "-noJdkLink",
@@ -445,6 +449,7 @@ java_genrule {
     tools: [
         "soong_zip",
         "switcher4",
+        "zipsync",
     ],
     srcs: [
         ":ds-docs-java{.docs.zip}",
@@ -454,11 +459,11 @@ java_genrule {
     dist: {
         targets: ["docs"],
     },
-    cmd: "unzip -q $(location :ds-docs-java{.docs.zip}) -d $(genDir) && " +
-        "unzip -q $(location :ds-docs-kt{.docs.zip}) -d $(genDir)/en/reference/kotlin && " +
+    cmd: "$(location zipsync) -d $(genDir)/docs $(location :ds-docs-java{.docs.zip}) && " +
+        "$(location zipsync) -d $(genDir)/docs/en/reference/kotlin --keep-existing-files $(location :ds-docs-kt{.docs.zip}) && " +
         "SWITCHER=$$(cd $$(dirname $(location switcher4)) && pwd)/$$(basename $(location switcher4)) && " +
-        "(cd $(genDir)/en/reference && $$SWITCHER --work platform) > /dev/null && " +
-        "$(location soong_zip) -o $(out) -C $(genDir) -D $(genDir)",
+        "(cd $(genDir)/docs/en/reference && $$SWITCHER --work platform) > /dev/null && " +
+        "$(location soong_zip) -o $(out) -C $(genDir)/docs -D $(genDir)/docs",
 }
 
 droiddoc {

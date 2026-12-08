@@ -19,6 +19,7 @@ import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 
 import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.CURSOR_HOVER_STATES_ENABLED;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,25 +27,34 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.provider.DeviceConfig;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.InsetsState;
 import android.view.MotionEvent;
+import android.view.SurfaceControlViewHost;
+import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.FrameLayout;
 
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
+import com.android.wm.shell.Flags;
 import com.android.wm.shell.R;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.ShellTestCase;
@@ -207,6 +217,92 @@ public class DividerViewTest extends ShellTestCase {
         verify(mSplitLayout, never()).snapToTarget(anyInt(), any(SnapTarget.class));
         // Verify dragging is finished.
         assertFalse(mDividerView.isMoving());
+    }
+
+    @Test
+    @UiThreadTest
+    public void testDividerBarGravity() {
+        View dividerBar = mDividerView.findViewById(R.id.divider_bar);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) dividerBar.getLayoutParams();
+
+        // Vertical split (left-right split)
+        when(mSplitLayout.isLeftRightSplit()).thenReturn(true);
+        mDividerView.setup(mSplitLayout, mock(SplitWindowManager.class),
+                mock(SurfaceControlViewHost.class), new InsetsState(), mDesktopState);
+        assertEquals(Gravity.TOP, lp.gravity);
+
+        // Horizontal split (top-bottom split)
+        when(mSplitLayout.isLeftRightSplit()).thenReturn(false);
+        mDividerView.setup(mSplitLayout, mock(SplitWindowManager.class),
+                mock(SurfaceControlViewHost.class), new InsetsState(), mDesktopState);
+        assertEquals(Gravity.CENTER, lp.gravity);
+    }
+
+    /** Regression test for bug 544611320. */
+    @Test
+    @UiThreadTest
+    @EnableFlags(Flags.FLAG_FIX_SPLIT_SCREEN_DIVIDER_VISIBILITY_STATE_COMPUTATION)
+    public void testSetInteractive_multipleReasons_requiresAllToEnable() {
+        mDividerView.setInteractive(
+                false, false, DividerViewInteractivityHelper.REASON_IME_SHOWING, "test");
+        mDividerView.setInteractive(
+                false, false, DividerViewInteractivityHelper.REASON_SPLIT_LAYOUT_RESIZE, "test");
+        assertFalse(mDividerView.isInteractive());
+
+        mDividerView.setInteractive(
+                true, false, DividerViewInteractivityHelper.REASON_IME_SHOWING, "test");
+        assertFalse(
+                "Divider should remain disabled due to SPLIT_LAYOUT_RESIZE",
+                mDividerView.isInteractive());
+
+        mDividerView.setInteractive(
+                true, false, DividerViewInteractivityHelper.REASON_SPLIT_LAYOUT_RESIZE, "test");
+        assertTrue(
+                "Divider should become interactive after all reasons are cleared",
+                mDividerView.isInteractive());
+    }
+
+    @Test
+    @UiThreadTest
+    @EnableFlags(Flags.FLAG_FIX_SPLIT_DIVIDER_TOUCH_TARGET_HEIGHT)
+    public void testHandleRegionHeight_flagEnabled_usesDisplayDesktopSupport() {
+        when(mSplitLayout.isLeftRightSplit()).thenReturn(false);
+        mDesktopState.setCanEnterDesktopMode(true);
+
+        final int defaultHeight = mContext.getResources().getDimensionPixelSize(
+                R.dimen.split_divider_handle_region_height);
+        final int desktopHeight = mContext.getResources().getDimensionPixelSize(
+                R.dimen.desktop_mode_portrait_split_divider_handle_region_height);
+
+        // When display does NOT support desktop mode (e.g. phone internal screen)
+        mDesktopState.getOverrideDesktopModeSupportPerDisplay().put(
+                mContext.getDisplayId(), false);
+        mDividerView.setup(mSplitLayout, mock(SplitWindowManager.class),
+                mock(SurfaceControlViewHost.class), new InsetsState(), mDesktopState);
+        assertEquals(defaultHeight, mDividerView.getHandleRegionHeight());
+
+        // When display DOES support desktop mode (e.g. external/projected display)
+        mDesktopState.getOverrideDesktopModeSupportPerDisplay().put(
+                mContext.getDisplayId(), true);
+        mDividerView.setup(mSplitLayout, mock(SplitWindowManager.class),
+                mock(SurfaceControlViewHost.class), new InsetsState(), mDesktopState);
+        assertEquals(desktopHeight, mDividerView.getHandleRegionHeight());
+    }
+
+    @Test
+    @UiThreadTest
+    @DisableFlags(Flags.FLAG_FIX_SPLIT_DIVIDER_TOUCH_TARGET_HEIGHT)
+    public void testHandleRegionHeight_flagDisabled_usesCanEnterDesktopMode() {
+        when(mSplitLayout.isLeftRightSplit()).thenReturn(false);
+        final int desktopHeight = mContext.getResources().getDimensionPixelSize(
+                R.dimen.desktop_mode_portrait_split_divider_handle_region_height);
+
+        mDesktopState.setCanEnterDesktopMode(true);
+        mDesktopState.getOverrideDesktopModeSupportPerDisplay().put(
+                mContext.getDisplayId(), false);
+        mDividerView.setup(mSplitLayout, mock(SplitWindowManager.class),
+                mock(SurfaceControlViewHost.class), new InsetsState(), mDesktopState);
+        assertEquals(desktopHeight, mDividerView.getHandleRegionHeight());
     }
 
     private static MotionEvent getMotionEvent(long eventTime, int action, float x, float y) {

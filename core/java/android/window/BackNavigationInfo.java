@@ -20,6 +20,7 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 
 import android.annotation.AnimRes;
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,14 +31,13 @@ import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.RemoteCallback;
+import android.view.Display;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 /**
  * Information to be sent to SysUI about a back event.
- *
- * @hide
  */
 @TestApi
 public final class BackNavigationInfo implements Parcelable {
@@ -76,44 +76,44 @@ public final class BackNavigationInfo implements Parcelable {
     /**
      * A {@link OnBackInvokedCallback} is not available due to a transition is happening.
      * <p>
-     * @hide
      */
+    @Hide
     public static final int TYPE_IN_TRANSITION = 5;
 
     /**
      * Back navigation on the root task will be intercepted by the TaskOrganizer.
      * <p>
-     * @hide
      */
+    @Hide
     public static final int TYPE_TASK_ROOT_INTERCEPTION = 6;
 
     /**
      * Key to access the boolean value passed in {#mOnBackNavigationDone} result bundle
      * that represents if back navigation has been triggered.
-     * @hide
      */
+    @Hide
     public static final String KEY_NAVIGATION_FINISHED = "NavigationFinished";
 
     /**
      * Touch gestured has transferred to embedded window, Shell should pilfer pointers so the
      * embedded won't receive motion events.
-     * @hide
      */
+    @Hide
     public static final String KEY_TOUCH_GESTURE_TRANSFERRED = "TouchGestureTransferred";
 
     /**
      * Key to access the displayId passed in result bundle that represents on which display
      * the back gesture has been triggered.
-     * @hide
      */
+    @Hide
     public static final String KEY_DISPLAY_ID = "DisplayId";
 
 
     /**
      * Defines the type of back destinations a back even can lead to. This is used to define the
      * type of animation that need to be run on SystemUI.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "TYPE_", value = {
             TYPE_UNDEFINED,
             TYPE_DIALOG_CLOSE,
@@ -144,6 +144,7 @@ public final class BackNavigationInfo implements Parcelable {
 
     private boolean mAppProgressGenerationAllowed;
     private final int mFocusedTaskId;
+    private final int mTargetDisplayId;
 
     /**
      * Create a new {@link BackNavigationInfo} instance.
@@ -162,7 +163,8 @@ public final class BackNavigationInfo implements Parcelable {
             int letterboxColor,
             @Nullable Rect touchableRegion,
             boolean appProgressGenerationAllowed,
-            int focusedTaskId) {
+            int focusedTaskId,
+            int targetDisplayId) {
         mType = type;
         mOnBackNavigationDone = onBackNavigationDone;
         mOnBackInvokedCallback = onBackInvokedCallback;
@@ -173,6 +175,7 @@ public final class BackNavigationInfo implements Parcelable {
         mTouchableRegion = new Rect(touchableRegion);
         mAppProgressGenerationAllowed = appProgressGenerationAllowed;
         mFocusedTaskId = focusedTaskId;
+        mTargetDisplayId = targetDisplayId;
     }
 
     private BackNavigationInfo(@NonNull Parcel in) {
@@ -186,9 +189,9 @@ public final class BackNavigationInfo implements Parcelable {
         mTouchableRegion = in.readTypedObject(Rect.CREATOR);
         mAppProgressGenerationAllowed = in.readBoolean();
         mFocusedTaskId = in.readInt();
+        mTargetDisplayId = in.readInt();
     }
 
-    /** @hide */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mType);
@@ -201,13 +204,14 @@ public final class BackNavigationInfo implements Parcelable {
         dest.writeTypedObject(mTouchableRegion, flags);
         dest.writeBoolean(mAppProgressGenerationAllowed);
         dest.writeInt(mFocusedTaskId);
+        dest.writeInt(mTargetDisplayId);
     }
 
     /**
      * Returns the type of back navigation that is about to happen.
-     * @hide
      * @see BackTargetType
      */
+    @Hide
     public @BackTargetType int getType() {
         return mType;
     }
@@ -217,10 +221,10 @@ public final class BackNavigationInfo implements Parcelable {
      * the client didn't register a callback.
      * <p>
      * This is never null when {@link #getType} returns {@link #TYPE_CALLBACK}.
-     * @hide
      * @see OnBackInvokedCallback
      * @see OnBackInvokedDispatcher
      */
+    @Hide
     @Nullable
     public IOnBackInvokedCallback getOnBackInvokedCallback() {
         return mOnBackInvokedCallback;
@@ -228,32 +232,32 @@ public final class BackNavigationInfo implements Parcelable {
 
     /**
      * Return true if the core is preparing a back gesture animation.
-     * @hide
      */
+    @Hide
     public boolean isPrepareRemoteAnimation() {
         return mPrepareRemoteAnimation;
     }
 
     /**
      * Return true if the callback is {@link OnBackAnimationCallback}.
-     * @hide
      */
+    @Hide
     public boolean isAnimationCallback() {
         return mAnimationCallback;
     }
 
     /**
      * @return Letterbox color
-     * @hide
      */
+    @Hide
     public int getLetterboxColor() {
         return mLetterboxColor;
     }
 
     /**
      * @return The app window region where the client can handle touch event.
-     * @hide
      */
+    @Hide
     @NonNull
     public Rect getTouchableRegion() {
         return mTouchableRegion;
@@ -261,24 +265,32 @@ public final class BackNavigationInfo implements Parcelable {
 
     /**
      * @return The client side view is able to intercept back progress event.
-     * @hide
      */
+    @Hide
     public boolean isAppProgressGenerationAllowed() {
         return mAppProgressGenerationAllowed;
     }
 
     /**
      * @return The focused task id when back gesture start.
-     * @hide
      */
+    @Hide
     public int getFocusedTaskId() {
         return mFocusedTaskId;
     }
 
     /**
-     * Force disable app to intercept back progress event.
-     * @hide
+     * @return The target display id to inject back key.
      */
+    @Hide
+    public int getTargetDisplayId() {
+        return mTargetDisplayId;
+    }
+
+    /**
+     * Force disable app to intercept back progress event.
+     */
+    @Hide
     public void disableAppProgressGenerationAllowed() {
         mAppProgressGenerationAllowed = false;
     }
@@ -286,9 +298,9 @@ public final class BackNavigationInfo implements Parcelable {
     /**
      * Callback to be called when the back preview is finished in order to notify the server that
      * it can clean up the resources created for the animation.
-     * @hide
      * @param triggerBack Boolean indicating if back navigation has been triggered.
      */
+    @Hide
     public void onBackNavigationFinished(boolean triggerBack) {
         if (mOnBackNavigationDone != null) {
             Bundle result = new Bundle();
@@ -299,14 +311,13 @@ public final class BackNavigationInfo implements Parcelable {
 
     /**
      * Get customize animation info.
-     * @hide
      */
+    @Hide
     @Nullable
     public CustomAnimationInfo getCustomAnimationInfo() {
         return mCustomAnimationInfo;
     }
 
-    /** @hide */
     @Override
     public int describeContents() {
         return 0;
@@ -365,8 +376,8 @@ public final class BackNavigationInfo implements Parcelable {
 
     /**
      * Information for customize back animation.
-     * @hide
      */
+    @Hide
     public static final class CustomAnimationInfo implements Parcelable {
         private final String mPackageName;
         private int mWindowAnimations;
@@ -454,9 +465,8 @@ public final class BackNavigationInfo implements Parcelable {
             }
         };
     }
-    /**
-     * @hide
-     */
+
+    @Hide
     @SuppressWarnings("UnusedReturnValue") // Builder pattern
     public static class Builder {
         private int mType = TYPE_UNDEFINED;
@@ -472,6 +482,7 @@ public final class BackNavigationInfo implements Parcelable {
         private Rect mTouchableRegion;
         private boolean mAppProgressGenerationAllowed;
         private int mFocusedTaskId = INVALID_TASK_ID;
+        private int mTargetDisplayId = Display.INVALID_DISPLAY;
 
         /**
          * @see BackNavigationInfo#getType()
@@ -572,6 +583,14 @@ public final class BackNavigationInfo implements Parcelable {
         }
 
         /**
+         * @param targetDisplayId The target display id to inject back key.
+         */
+        public Builder setTargetDisplayId(int targetDisplayId) {
+            mTargetDisplayId = targetDisplayId;
+            return this;
+        }
+
+        /**
          * Builds and returns an instance of {@link BackNavigationInfo}
          */
         public BackNavigationInfo build() {
@@ -583,7 +602,8 @@ public final class BackNavigationInfo implements Parcelable {
                     mLetterboxColor,
                     mTouchableRegion,
                     mAppProgressGenerationAllowed,
-                    mFocusedTaskId);
+                    mFocusedTaskId,
+                    mTargetDisplayId);
         }
     }
 }

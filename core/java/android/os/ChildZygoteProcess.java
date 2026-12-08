@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.net.LocalSocketAddress;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -25,9 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Represents a connection to a child-zygote process. A child-zygote is spawend from another
  * zygote process using {@link startChildZygote()}.
- *
- * @hide
  */
+@Hide
 public class ChildZygoteProcess {
     /**
      * The underlying ZygoteProcess.
@@ -78,14 +78,6 @@ public class ChildZygoteProcess {
      */
     public IZygoteProcess getZygoteProcess() {
         return mZygoteProcess;
-    }
-
-    /**
-     * Return the underlying ZygoteProcess. {@code ClassCastException} will be thrown if
-     * {@code mZygoteProcess} is not a ZygoteProcess.
-     */
-    public ZygoteProcess getZygoteProcessAsManaged() {
-        return (ZygoteProcess) mZygoteProcess;
     }
 
     /**

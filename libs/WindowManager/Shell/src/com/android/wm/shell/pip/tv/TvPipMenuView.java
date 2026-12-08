@@ -41,6 +41,7 @@ import android.graphics.drawable.shapes.PathShape;
 import android.os.Handler;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -482,13 +483,7 @@ public class TvPipMenuView extends FrameLayout implements TvPipActionsProvider.L
     }
 
     @Override
-    public void onCloseEduTextAnimationUpdate() {
-        mListener.onCloseEduTextMenuBoundsChange();
-    }
-
-    @Override
     public void onCloseEduTextAnimationEnd() {
-        mListener.onCloseEduTextMenuBoundsChange();
         mEduTextDrawer.setVisibility(GONE);
         mPipFrameView.setVisibility(GONE);
         mEduTextContainer.setVisibility(GONE);
@@ -525,6 +520,30 @@ public class TvPipMenuView extends FrameLayout implements TvPipActionsProvider.L
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        // Always close menu if clicking anywhere outside the pip.
+        if (ev.getAction() == MotionEvent.ACTION_OUTSIDE) {
+            mListener.onCloseMenu();
+            return true;
+        }
+        mListener.onUserInteracting();
+        final boolean handled = super.dispatchTouchEvent(ev);
+        // If we click inside the pip window while in move mode, open menu.
+        if (!handled && ev.getAction() == MotionEvent.ACTION_UP
+                && mCurrentMenuMode == MODE_MOVE_MENU) {
+            mListener.onExitCurrentMenuMode();
+            return true;
+        }
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        mListener.onUserInteracting();
+        return super.dispatchGenericMotionEvent(event);
     }
 
     /**
@@ -656,6 +675,11 @@ public class TvPipMenuView extends FrameLayout implements TvPipActionsProvider.L
         void onExitCurrentMenuMode();
 
         /**
+         * Called when the menu should be closed completely (e.g. clicking outside pip window).
+         */
+        void onCloseMenu();
+
+        /**
          * Called when a button to move the PiP in a certain direction, indicated by keycode.
          */
         void onPipMovement(int keycode);
@@ -665,10 +689,5 @@ public class TvPipMenuView extends FrameLayout implements TvPipActionsProvider.L
          *  how it is positioned on the screen.
          */
         void onCloseEduText();
-
-        /**
-         * Called when the edu text drawer animation updates the menu bounds.
-         */
-        void onCloseEduTextMenuBoundsChange();
     }
 }

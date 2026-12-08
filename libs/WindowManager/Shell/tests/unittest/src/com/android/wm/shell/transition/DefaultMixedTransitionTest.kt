@@ -19,7 +19,7 @@ package com.android.wm.shell.transition
 import android.app.ActivityManager
 import android.app.WindowConfiguration
 import android.os.IBinder
-import android.platform.test.annotations.EnableFlags
+import android.platform.test.annotations.RequiresFlagsEnabled
 import android.view.SurfaceControl
 import android.view.WindowManager
 import android.window.TransitionInfo
@@ -31,6 +31,7 @@ import com.android.wm.shell.activityembedding.ActivityEmbeddingController
 import com.android.wm.shell.bubbles.BubbleHelper
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
 import com.android.wm.shell.desktopmode.DesktopTasksController
+import com.android.wm.shell.desktopmode.DisplayDisconnectTransitionHandler
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerHandler
 import com.android.wm.shell.pip.PipTransitionController
@@ -59,6 +60,7 @@ class DefaultMixedTransitionTest : ShellTestCase() {
     private val mKeyguardHandler = mock<KeyguardTransitionHandler>()
     private val mUnfoldHandler = mock<UnfoldTransitionHandler>()
     private val mActivityEmbeddingController = mock<ActivityEmbeddingController>()
+    private val mDisplayDisconnectTransitionHandler = mock<DisplayDisconnectTransitionHandler>()
     private val mDesktopTasksController = mock<DesktopTasksController>()
     private val mBubbleTransitions = mock<BubbleTransitions>()
     private val mBubbleHelper = mock<BubbleHelper>()
@@ -81,7 +83,7 @@ class DefaultMixedTransitionTest : ShellTestCase() {
         whenever(mPlayer.remoteTransitionHandler).thenReturn(mRemoteTransitionHandler)
     }
 
-    @EnableFlags(Flags.FLAG_ENABLE_PIP2)
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PIP2)
     @Test
     fun remoteAndPipOrDesktop_remoteAndEnterPip_sendPipChangeToPipHandler() {
         // Mock dependencies to prevent side-effects and isolate logic for PiP and remote only.
@@ -124,7 +126,7 @@ class DefaultMixedTransitionTest : ShellTestCase() {
         assertThat(capturedInfo.type).isEqualTo(info.type)
     }
 
-    @EnableFlags(Flags.FLAG_ENABLE_PIP2)
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PIP2)
     @Test
     fun remoteAndPipOrDesktop_remoteAndNonEnterPipChange_sendPipChangeToPipHandler() {
         // Mock dependencies to prevent side-effects and isolate logic for PiP and remote only.
@@ -196,6 +198,7 @@ class DefaultMixedTransitionTest : ShellTestCase() {
             mUnfoldHandler,
             mActivityEmbeddingController,
             mDesktopTasksController,
+            mDisplayDisconnectTransitionHandler,
             mBubbleTransitions,
             mBubbleHelper,
             mPinnedLayerHandler,

@@ -16,6 +16,7 @@
 
 package android.view.inputmethod;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Matrix;
@@ -42,6 +43,7 @@ import java.util.Objects;
  * the screen coordinates so that IMEs can render their UI components near where the text is
  * actually inserted.</p>
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class CursorAnchorInfo implements Parcelable {
     /**
      * The pre-computed hash code.
@@ -595,8 +597,8 @@ public final class CursorAnchorInfo implements Parcelable {
      * @param parentMatrix {@link Matrix} to be applied to {@code original.getMatrix()}
      * @return A new instance of {@link CursorAnchorInfo} whose {@link CursorAnchorInfo#getMatrix()}
      *         returns {@code parentMatrix * original.getMatrix()}.
-     * @hide
      */
+    @Hide
     public static CursorAnchorInfo createForAdditionalParentMatrix(CursorAnchorInfo original,
             @NonNull Matrix parentMatrix) {
         return new CursorAnchorInfo(original.mSelectionStart, original.mSelectionEnd,

@@ -29,9 +29,12 @@ import android.media.projection.StopReason
 import android.os.RemoteException
 import android.os.UserHandle
 import android.util.Log
+import com.android.internal.logging.UiEventLogger
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.mediaprojection.data.repository.MediaProjectionRepository
 import com.android.systemui.screencapture.common.ScreenCaptureUiScope
 import com.android.systemui.screencapture.common.domain.interactor.ScreenCaptureRecentTaskInteractor
+import com.android.systemui.screencapture.sharescreen.shared.model.ShareScreenEvent
 import com.android.systemui.util.AsyncActivityLauncher
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,8 @@ constructor(
     private val asyncActivityLauncher: AsyncActivityLauncher,
     private val mediaProjectionHelper: MediaProjectionServiceHelperWrapper,
     @param:Application private val context: Context,
+    private val uiEventLogger: UiEventLogger,
+    private val mediaProjectionRepository: MediaProjectionRepository,
 ) {
 
     sealed class SharingState {
@@ -71,6 +76,9 @@ constructor(
     var packageName: String = ""
         private set
 
+    /** Task ID of the app that initiated the screen sharing request. */
+    private var hostTaskId: Int = -1
+
     private var initialDisplayId: Int = -1
 
     var config: MediaProjectionConfig? = null
@@ -82,6 +90,7 @@ constructor(
         hostUserHandle: UserHandle,
         uid: Int,
         packageName: String,
+        hostTaskId: Int,
         initialDisplayId: Int,
         config: MediaProjectionConfig?,
     ) {
@@ -92,6 +101,7 @@ constructor(
         this.hostUserHandle = hostUserHandle
         this.uid = uid
         this.packageName = packageName
+        this.hostTaskId = hostTaskId
         this.initialDisplayId = initialDisplayId
         this.config = config
     }
@@ -162,10 +172,11 @@ constructor(
             authorizedDisplayId = initialDisplayId
 
             mediaProjectionHelper.setReviewedConsentIfNeeded(
-                ReviewGrantedConsentResult.RECORD_CONTENT_TASK,
+                ReviewGrantedConsentResult.RECORD_CONTENT_APP_CONTENT,
                 reviewGrantedConsentRequired,
                 projectionToken,
             )
+            mediaProjectionRepository.projectedAppContentId = contentId
             _sharingState.value = SharingState.Approved(projectionToken)
         } catch (e: Exception) {
             Log.e(TAG, "Error granting projection permission for app content", e)
@@ -175,11 +186,12 @@ constructor(
 
     /** Called when the user approves sharing of a single application, identified by its task ID. */
     suspend fun onAppSharingApproved(taskId: Int) {
+        mediaProjectionRepository.projectedAppContentId = null
         try {
             val recentTasks = recentTaskInteractor.recentTasks.first()
             val task = recentTasks.firstOrNull { it.taskId == taskId }
 
-            if (task == null || task.baseIntent == null) {
+            if (task == null) {
                 // The task is no longer running, so we can't share it.
                 Log.w(TAG, "Task info not found for taskId: $taskId")
                 _sharingState.value = SharingState.Denied
@@ -192,7 +204,7 @@ constructor(
             val projection =
                 getOrCreateProjection(initialDisplayId, MediaProjectionManager.TYPE_SCREEN_CAPTURE)
 
-            if (task.isForegroundTask && task.component?.packageName == packageName) {
+            if (task.isForegroundTask && taskId == hostTaskId) {
                 // The task is already in the foreground and belongs to the host app, so we don't
                 // need to launch it again. Directly approve the projection for this taskId.
                 try {
@@ -212,35 +224,16 @@ constructor(
             }
 
             val options = ActivityOptions.makeBasic()
-            options.launchCookie = launchCookie.binder
-
-            val launchIntent =
-                if (task.component?.packageName == packageName) {
-                    // If it's the host app, use the standard launch intent to ensure it brings the
-                    // existing task to the front correctly without triggering new window logic.
-                    val userContext = context.createContextAsUser(hostUserHandle, /* flags= */ 0)
-                    userContext.packageManager.getLaunchIntentForPackage(packageName)
-                } else {
-                    task.baseIntent
-                }
-
-            if (launchIntent == null) {
-                Log.w(TAG, "Launch intent not found for task: taskId=$taskId")
-                _sharingState.value = SharingState.Denied
-                return
-            }
+            options.setLaunchCookie(launchCookie.binder)
+            options.setLaunchTaskId(taskId)
 
             // Bring the task to be captured to the front using the new cookie, and finish this
             // activity in the callback once the app is started.
-            asyncActivityLauncher.startActivityAsUser(
-                launchIntent,
-                hostUserHandle,
-                options.toBundle(),
-            ) { waitResult ->
+            asyncActivityLauncher.startActivityFromRecents(taskId, options.toBundle()) { result ->
                 if (
-                    waitResult.result == ActivityManager.START_SUCCESS ||
-                        waitResult.result == ActivityManager.START_TASK_TO_FRONT ||
-                        waitResult.result == ActivityManager.START_DELIVERED_TO_TOP
+                    result == ActivityManager.START_SUCCESS ||
+                        result == ActivityManager.START_TASK_TO_FRONT ||
+                        result == ActivityManager.START_DELIVERED_TO_TOP
                 ) {
                     try {
                         // Configure the projection to capture a specific task using the same
@@ -258,11 +251,7 @@ constructor(
                         _sharingState.value = SharingState.Denied
                     }
                 } else {
-                    Log.w(
-                        TAG,
-                        "Failed to launch activity for task: taskId=$taskId, result=" +
-                            "${waitResult.result}",
-                    )
+                    Log.w(TAG, "Failed to launch activity for task: taskId=$taskId, result=$result")
                     _sharingState.value = SharingState.Denied
                 }
             }
@@ -274,6 +263,7 @@ constructor(
 
     /** Called when the user approves sharing of an entire display. */
     fun onDisplaySharingApproved(displayId: Int) {
+        mediaProjectionRepository.projectedAppContentId = null
         try {
             val projectionToUse =
                 getOrCreateProjection(displayId, MediaProjectionManager.TYPE_SCREEN_CAPTURE)
@@ -290,13 +280,14 @@ constructor(
         }
     }
 
-    fun onClose() {
+    fun onClose(event: ShareScreenEvent) {
+        _sharingState.value = SharingState.Denied
+        uiEventLogger.log(event, uid, packageName)
         mediaProjectionHelper.setReviewedConsentIfNeeded(
             ReviewGrantedConsentResult.RECORD_CANCEL,
             reviewGrantedConsentRequired,
             projection,
         )
-        _sharingState.value = SharingState.Denied
     }
 
     companion object {

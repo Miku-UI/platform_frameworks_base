@@ -17,6 +17,7 @@
 package android.hardware.input;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.RemoteException;
@@ -30,8 +31,6 @@ import java.io.Closeable;
  *
  * <p>This registers an {@link android.view.InputDevice} that is interpreted like a
  * physically-connected device and dispatches received events to it.</p>
- *
- * @hide
  */
 @SystemApi
 public class VirtualRotaryEncoder implements Closeable {
@@ -42,7 +41,7 @@ public class VirtualRotaryEncoder implements Closeable {
 
     private final VirtualRotaryEncoderConfig mConfig;
 
-    /** @hide */
+    @Hide
     public VirtualRotaryEncoder(VirtualRotaryEncoderConfig config,
             IVirtualRotaryEncoder virtualRotaryEncoder) {
         mConfig = config;
@@ -54,7 +53,6 @@ public class VirtualRotaryEncoder implements Closeable {
      *
      * @return The input device id of this device.
      * @see InputDevice#getId()
-     * @hide
      */
     @FlaggedApi(com.android.hardware.input.Flags.FLAG_CREATE_VIRTUAL_KEYBOARD_API)
     @SystemApi

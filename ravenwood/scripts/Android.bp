@@ -13,3 +13,21 @@ python_binary_host {
 
     visibility: ["//visibility:public"],
 }
+
+filegroup {
+    name: "ravenwood-update-enablement-policy-script",
+    srcs: ["update-enablement-policy.py"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "ravenwood-sort-annotation-allowlist-script",
+    srcs: ["sort-annotation-allowlist.py"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "ravenwood-api-stats-generator-script",
+    srcs: ["ravenwood-api-stats-generator.py"],
+    visibility: [":__subpackages__"],
+}

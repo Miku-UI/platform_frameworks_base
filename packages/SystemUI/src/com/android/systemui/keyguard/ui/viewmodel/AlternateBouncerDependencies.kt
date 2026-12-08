@@ -22,6 +22,7 @@ import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.TouchHandlingViewLogger
 import com.android.systemui.log.dagger.LongPressTouchLog
 import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.statusbar.gesture.TapGestureDetector
 import dagger.Lazy
 import javax.inject.Inject
@@ -30,7 +31,7 @@ import javax.inject.Inject
 class AlternateBouncerDependencies
 @Inject
 constructor(
-    val viewModel: AlternateBouncerViewModel,
+    val viewModelFactory: AlternateBouncerViewModel.Factory,
     val swipeUpAnywhereGestureHandler: SwipeUpAnywhereGestureHandler,
     val tapGestureDetector: TapGestureDetector,
     val udfpsIconViewModel: AlternateBouncerUdfpsIconViewModel,
@@ -40,6 +41,13 @@ constructor(
     val powerInteractor: PowerInteractor,
     @LongPressTouchLog private val touchLogBuffer: LogBuffer,
 ) {
+    private val _viewModel by lazy { viewModelFactory.create() }
+    val viewModel: AlternateBouncerViewModel
+        get() {
+            SceneContainerFlag.assertInLegacyMode()
+            return _viewModel
+        }
+
     val logger: TouchHandlingViewLogger = TouchHandlingViewLogger(logBuffer = touchLogBuffer, TAG)
 
     companion object {

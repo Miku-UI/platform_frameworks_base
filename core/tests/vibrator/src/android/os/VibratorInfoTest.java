@@ -19,15 +19,19 @@ package android.os;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.hardware.vibrator.IVibrator;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.util.Range;
+
+import java.time.Duration;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -118,6 +122,39 @@ public class VibratorInfoTest {
                 .setSupportedPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 10)
                 .build();
         assertFalse(info.isPrimitiveSupported(VibrationEffect.Composition.PRIMITIVE_CLICK));
+    }
+
+    @Test
+    @android.platform.test.annotations.EnableFlags(android.os.vibrator.Flags.FLAG_COMPOSITION_API)
+    public void testIsPresetSupported() {
+        VibratorInfo info = new VibratorInfo.Builder(TEST_VIBRATOR_ID)
+                .setCapabilities(IVibrator.CAP_COMPOSE_EFFECTS)
+                .setSupportedPrimitive(VibrationEffect.Preset.PRESET_CLICK, 10)
+                .build();
+        assertTrue(info.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK));
+        assertFalse(info.isPresetSupported(VibrationEffect.Preset.PRESET_TICK));
+
+        // Returns false when there is no compose capability.
+        info = new VibratorInfo.Builder(TEST_VIBRATOR_ID)
+                .setSupportedPrimitive(VibrationEffect.Preset.PRESET_CLICK, 10)
+                .build();
+        assertFalse(info.isPresetSupported(VibrationEffect.Preset.PRESET_CLICK));
+    }
+
+    @Test
+    @android.platform.test.annotations.EnableFlags(android.os.vibrator.Flags.FLAG_COMPOSITION_API)
+    public void testGetPresetDuration() {
+        VibratorInfo info = new VibratorInfo.Builder(TEST_VIBRATOR_ID)
+                .setCapabilities(IVibrator.CAP_COMPOSE_EFFECTS)
+                .setSupportedPrimitive(VibrationEffect.Preset.PRESET_CLICK, 20)
+                .build();
+        assertEquals(Duration.ofMillis(20),
+                info.getPresetDuration(VibrationEffect.Preset.PRESET_CLICK));
+        assertThrows(IllegalArgumentException.class,
+                () -> info.getPresetDuration(VibrationEffect.Preset.PRESET_TICK));
+        assertThrows(IllegalArgumentException.class,
+                () -> new VibratorInfo.Builder(TEST_VIBRATOR_ID).build()
+                        .getPresetDuration(VibrationEffect.Preset.PRESET_TICK));
     }
 
     @Test
@@ -303,6 +340,36 @@ public class VibratorInfoTest {
         // Test getting output acceleration using linear interpolation
         assertThat(frequencyProfile.getOutputAccelerationGs(/*frequencyHz=*/166f)).isEqualTo(
                 2.72f);
+    }
+
+    @Test
+    public void testFrequencyProfile_parcelInvalid_throwsBadParcelableException() {
+        Parcel parcel = Parcel.obtain();
+        parcel.writeFloat(150f); // resonantFrequencyHz
+        parcel.writeFloatArray(new float[]{100f, 100f}); // frequencies with duplicates
+        parcel.writeFloatArray(new float[]{1f, 2f});
+        parcel.setDataPosition(0);
+
+        assertThrows(BadParcelableException.class,
+                () -> VibratorInfo.FrequencyProfile.CREATOR.createFromParcel(parcel));
+
+        Parcel mismatchedParcel = Parcel.obtain();
+        mismatchedParcel.writeFloat(150f);
+        mismatchedParcel.writeFloatArray(new float[]{100f});
+        mismatchedParcel.writeFloatArray(null);
+        mismatchedParcel.setDataPosition(0);
+
+        assertThrows(BadParcelableException.class,
+                () -> VibratorInfo.FrequencyProfile.CREATOR.createFromParcel(mismatchedParcel));
+    }
+
+    @Test
+    public void testParcelingEmptyVibratorInfo() {
+        Parcel parcel = Parcel.obtain();
+        VibratorInfo.EMPTY_VIBRATOR_INFO.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        VibratorInfo restored = VibratorInfo.CREATOR.createFromParcel(parcel);
+        assertEquals(VibratorInfo.EMPTY_VIBRATOR_INFO, restored);
     }
 
     @Test

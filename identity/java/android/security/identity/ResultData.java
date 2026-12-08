@@ -19,12 +19,15 @@ package android.security.identity;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
 import java.lang.annotation.Retention;
+import java.security.PublicKey;
 import java.util.Collection;
+import java.util.Map;
 
 /**
  * An object that contains the result of retrieving data from a credential. This is used to return
@@ -64,9 +67,7 @@ public abstract class ResultData {
     @Deprecated
     public static final int STATUS_NO_ACCESS_CONTROL_PROFILES = 6;
 
-    /**
-     * @hide
-     */
+    @Hide
     protected ResultData() {}
 
     /**
@@ -250,8 +251,8 @@ public abstract class ResultData {
 
     /**
      * The type of the entry status.
-     * @hide
      */
+    @Hide
     @Retention(SOURCE)
     @IntDef({STATUS_OK, STATUS_NO_SUCH_ENTRY, STATUS_NOT_REQUESTED, STATUS_NOT_IN_REQUEST_MESSAGE,
                         STATUS_USER_AUTHENTICATION_FAILED, STATUS_READER_AUTHENTICATION_FAILED,

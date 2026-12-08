@@ -5,6 +5,23 @@
     },
     {
       "name": "CtsAppFunctionTestCases"
+    },
+    {
+      "name": "CtsAppFunctionNoQueryAllPackagesTestCases"
+    },
+    {
+      "name": "CtsAppFunctionUserControlTestCases"
+    },
+    {
+      "name": "CtsAppInteractionTestCases"
+    },
+    {
+      "name": "CtsPermissionTestCases",
+      "options": [
+        {
+          "include-filter": "android.permission.cts.DeviceStateAppFunctionServiceTest"
+        }
+      ]
     }
   ]
 }

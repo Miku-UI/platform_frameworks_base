@@ -18,6 +18,7 @@ package android.widget;
 
 import android.animation.ObjectAnimator;
 import android.annotation.DrawableRes;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.StyleRes;
@@ -138,7 +139,8 @@ public class Switch extends CompoundButton {
     private int mTouchSlop;
     private float mTouchX;
     private float mTouchY;
-    private VelocityTracker mVelocityTracker = VelocityTracker.obtain();
+    // Created on-demand for each touch sequence.
+    private VelocityTracker mVelocityTracker;
     private int mMinFlingVelocity;
 
     private float mThumbPosition;
@@ -555,8 +557,8 @@ public class Switch extends CompoundButton {
         setTrackDrawable(getContext().getDrawable(resId));
     }
 
-    /** @hide **/
-    public Runnable setTrackResourceAsync(@DrawableRes int resId) {
+    @Hide
+    public final Runnable setTrackResourceAsync(@DrawableRes int resId) {
         Drawable drawable = resId == 0 ? null : getContext().getDrawable(resId);
         return () -> setTrackDrawable(drawable);
     }
@@ -584,8 +586,8 @@ public class Switch extends CompoundButton {
         setTrackDrawable(icon == null ? null : icon.loadDrawable(getContext()));
     }
 
-    /** @hide **/
-    public Runnable setTrackIconAsync(@Nullable Icon icon) {
+    @Hide
+    public final Runnable setTrackIconAsync(@Nullable Icon icon) {
         Drawable track = icon == null ? null : icon.loadDrawable(getContext());
         return () -> setTrackDrawable(track);
     }
@@ -734,8 +736,8 @@ public class Switch extends CompoundButton {
         setThumbDrawable(getContext().getDrawable(resId));
     }
 
-    /** @hide **/
-    public Runnable setThumbResourceAsync(@DrawableRes int resId) {
+    @Hide
+    public final Runnable setThumbResourceAsync(@DrawableRes int resId) {
         Drawable drawable = resId == 0 ? null : getContext().getDrawable(resId);
         return () -> setThumbDrawable(drawable);
     }
@@ -765,8 +767,8 @@ public class Switch extends CompoundButton {
         setThumbDrawable(icon == null ? null : icon.loadDrawable(getContext()));
     }
 
-    /** @hide **/
-    public Runnable setThumbIconAsync(@Nullable Icon icon) {
+    @Hide
+    public final Runnable setThumbIconAsync(@Nullable Icon icon) {
         Drawable track = icon == null ? null : icon.loadDrawable(getContext());
         return () -> setThumbDrawable(track);
     }
@@ -1047,7 +1049,7 @@ public class Switch extends CompoundButton {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onPopulateAccessibilityEventInternal(AccessibilityEvent event) {
         super.onPopulateAccessibilityEventInternal(event);
@@ -1092,6 +1094,9 @@ public class Switch extends CompoundButton {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (mVelocityTracker == null) {
+            mVelocityTracker = VelocityTracker.obtain();
+        }
         mVelocityTracker.addMovement(ev);
         final int action = ev.getActionMasked();
         switch (action) {
@@ -1154,14 +1159,20 @@ public class Switch extends CompoundButton {
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                if (mTouchMode == TOUCH_MODE_DRAGGING) {
-                    stopDrag(ev);
-                    // Allow super class to handle pressed state, etc.
-                    super.onTouchEvent(ev);
-                    return true;
+                try {
+                    if (mTouchMode == TOUCH_MODE_DRAGGING) {
+                        stopDrag(ev);
+                        // Allow super class to handle pressed state, etc.
+                        super.onTouchEvent(ev);
+                        return true;
+                    }
+                    mTouchMode = TOUCH_MODE_IDLE;
+                } finally {
+                    if (mVelocityTracker != null) {
+                        mVelocityTracker.recycle();
+                        mVelocityTracker = null;
+                    }
                 }
-                mTouchMode = TOUCH_MODE_IDLE;
-                mVelocityTracker.clear();
                 break;
             }
         }
@@ -1171,9 +1182,12 @@ public class Switch extends CompoundButton {
 
     private void cancelSuperTouch(MotionEvent ev) {
         MotionEvent cancel = MotionEvent.obtain(ev);
-        cancel.setAction(MotionEvent.ACTION_CANCEL);
-        super.onTouchEvent(cancel);
-        cancel.recycle();
+        try {
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.onTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
     }
 
     /**
@@ -1244,7 +1258,7 @@ public class Switch extends CompoundButton {
         setChecked(!isChecked());
     }
 
-    /** @hide **/
+    @Hide
     @Override
     @NonNull
     protected CharSequence getButtonStateDescription() {
@@ -1588,7 +1602,7 @@ public class Switch extends CompoundButton {
         return Switch.class.getName();
     }
 
-    /** @hide */
+    @Hide
     @Override
     protected void onProvideStructure(@NonNull ViewStructure structure,
             @ViewStructureType int viewFor, int flags) {

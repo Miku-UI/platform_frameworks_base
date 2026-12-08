@@ -17,6 +17,7 @@
 package com.android.server.pm.parsing;
 
 import android.annotation.CheckResult;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -103,9 +104,8 @@ import java.util.Set;
  * Methods that use a {@link PackageStateInternal} use it to override information provided from the
  * raw package, or to provide information that would otherwise be missing. Null can be passed if
  * none of the state values should be applied.
- *
- * @hide
- **/
+ */
+@Hide
 public class PackageInfoUtils {
     private static final String TAG = ParsingUtils.TAG;
 
@@ -120,9 +120,11 @@ public class PackageInfoUtils {
             @PackageManager.PackageInfoFlagsBits long flags, long firstInstallTime,
             long lastUpdateTime, Set<String> installedPermissions, Set<String> grantedPermissions,
             PackageUserStateInternal state, @UserIdInt int userId,
-            @NonNull PackageStateInternal pkgSetting) {
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         return generateWithComponents(pkg, gids, flags, firstInstallTime, lastUpdateTime,
-                installedPermissions, grantedPermissions, state, userId, pkgSetting);
+                installedPermissions, grantedPermissions, state, userId, pkgSetting,
+                shouldFixSystemAppInstalledInUserBehavior);
     }
 
     /**
@@ -132,9 +134,10 @@ public class PackageInfoUtils {
             @PackageManager.PackageInfoFlagsBits long flags, long firstInstallTime,
             long lastUpdateTime, Set<String> installedPermissions, Set<String> grantedPermissions,
             PackageUserStateInternal state, @UserIdInt int userId,
-            @NonNull PackageStateInternal pkgSetting) {
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         ApplicationInfo applicationInfo = generateApplicationInfo(pkg, flags, state, userId,
-                pkgSetting);
+                pkgSetting, shouldFixSystemAppInstalledInUserBehavior);
         if (applicationInfo == null) {
             return null;
         }
@@ -231,6 +234,14 @@ public class PackageInfoUtils {
                         info.requestedPermissionsFlags[index] |=
                                 PackageInfo.REQUESTED_PERMISSION_ONLY_FOR_LOCATION_BUTTON;
                     }
+                    if (android.app.privatecompute.flags.Flags.pccPermissionChangesV2()) {
+                        if ((usesPermission.getUsesPermissionFlags()
+                                        & ParsedUsesPermission
+                                                .FLAG_PRIVATE_COMPUTE_CORE_ONLY) != 0) {
+                            info.requestedPermissionsFlags[index] |=
+                                    PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY;
+                        }
+                    }
                     if (pkg.getImplicitPermissions().contains(info.requestedPermissions[index])) {
                         info.requestedPermissionsFlags[index] |=
                                 PackageInfo.REQUESTED_PERMISSION_IMPLICIT;
@@ -324,7 +335,8 @@ public class PackageInfoUtils {
                             continue;
                         }
                         res[num++] = generateActivityInfo(pkg, a, aflags, state,
-                                applicationInfo, userId, pkgSetting);
+                                applicationInfo, userId, pkgSetting,
+                                shouldFixSystemAppInstalledInUserBehavior);
                     }
                 }
                 info.activities = ArrayUtils.trimToSize(res, num);
@@ -340,7 +352,7 @@ public class PackageInfoUtils {
                     if (PackageUserStateUtils.isMatch(state, pkgSetting.isSystem(), pkg.isEnabled(),
                             a.isEnabled(), a.isDirectBootAware(), a.getName(), flags)) {
                         res[num++] = generateActivityInfo(pkg, a, flags, state, applicationInfo,
-                                userId, pkgSetting);
+                                userId, pkgSetting, shouldFixSystemAppInstalledInUserBehavior);
                     }
                 }
                 info.receivers = ArrayUtils.trimToSize(res, num);
@@ -356,7 +368,7 @@ public class PackageInfoUtils {
                     if (PackageUserStateUtils.isMatch(state, pkgSetting.isSystem(), pkg.isEnabled(),
                             s.isEnabled(), s.isDirectBootAware(), s.getName(), flags)) {
                         res[num++] = generateServiceInfo(pkg, s, flags, state, applicationInfo,
-                                userId, pkgSetting);
+                                userId, pkgSetting, shouldFixSystemAppInstalledInUserBehavior);
                     }
                 }
                 info.services = ArrayUtils.trimToSize(res, num);
@@ -373,7 +385,7 @@ public class PackageInfoUtils {
                     if (PackageUserStateUtils.isMatch(state, pkgSetting.isSystem(), pkg.isEnabled(),
                             pr.isEnabled(), pr.isDirectBootAware(), pr.getName(), flags)) {
                         res[num++] = generateProviderInfo(pkg, pr, flags, state, applicationInfo,
-                                userId, pkgSetting);
+                                userId, pkgSetting, shouldFixSystemAppInstalledInUserBehavior);
                     }
                 }
                 info.providers = ArrayUtils.trimToSize(res, num);
@@ -386,7 +398,7 @@ public class PackageInfoUtils {
                 for (int i = 0; i < N; i++) {
                     info.instrumentation[i] = generateInstrumentationInfo(
                             pkg.getInstrumentations().get(i), pkg, flags, state,
-                            userId, pkgSetting);
+                            userId, pkgSetting, shouldFixSystemAppInstalledInUserBehavior);
                 }
             }
         }
@@ -419,13 +431,16 @@ public class PackageInfoUtils {
     }
 
     private static void updateApplicationInfo(ApplicationInfo ai, long flags,
-            PackageUserState state, AndroidPackage pkg, int userId) {
+            PackageUserState state, @Nullable AndroidPackage pkg, int userId) {
         if ((flags & PackageManager.GET_META_DATA) == 0) {
             ai.metaData = null;
         }
         if ((flags & PackageManager.GET_SHARED_LIBRARY_FILES) == 0) {
             ai.sharedLibraryFiles = null;
             ai.sharedLibraryInfos = null;
+        }
+        if ((flags & PackageManager.GET_MEMORY_BUDGETS) == 0) {
+            ai.memoryBudgets = null;
         }
 
         // CompatibilityMode is global state.
@@ -504,12 +519,14 @@ public class PackageInfoUtils {
     public static ApplicationInfo generateApplicationInfo(AndroidPackage pkg,
             @PackageManager.ApplicationInfoFlagsBits long flags,
             @NonNull PackageUserStateInternal state, @UserIdInt int userId,
-            @NonNull PackageStateInternal pkgSetting) {
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         if (pkg == null) {
             return null;
         }
 
-        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags)
+        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags,
+                shouldFixSystemAppInstalledInUserBehavior)
                 || !AndroidPackageUtils.isMatchForSystemOnly(pkgSetting, flags)) {
             return null;
         }
@@ -583,8 +600,10 @@ public class PackageInfoUtils {
     public static ActivityInfo generateActivityInfo(AndroidPackage pkg, ParsedActivity a,
             @PackageManager.ComponentInfoFlagsBits long flags,
             @NonNull PackageUserStateInternal state, @UserIdInt int userId,
-            @NonNull PackageStateInternal pkgSetting) {
-        return generateActivityInfo(pkg, a, flags, state, null, userId, pkgSetting);
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
+        return generateActivityInfo(pkg, a, flags, state, null, userId, pkgSetting,
+                shouldFixSystemAppInstalledInUserBehavior);
     }
 
     /**
@@ -595,13 +614,16 @@ public class PackageInfoUtils {
     public static ActivityInfo generateActivityInfo(AndroidPackage pkg, ParsedActivity a,
             @PackageManager.ComponentInfoFlagsBits long flags,
             @NonNull PackageUserStateInternal state, @Nullable ApplicationInfo applicationInfo,
-            @UserIdInt int userId, @NonNull PackageStateInternal pkgSetting) {
+            @UserIdInt int userId, @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         if (a == null) return null;
-        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags)) {
+        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags,
+                shouldFixSystemAppInstalledInUserBehavior)) {
             return null;
         }
         if (applicationInfo == null) {
-            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting);
+            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
 
         if (applicationInfo == null) {
@@ -673,8 +695,10 @@ public class PackageInfoUtils {
     @Nullable
     public static ServiceInfo generateServiceInfo(AndroidPackage pkg, ParsedService s,
             @PackageManager.ComponentInfoFlagsBits long flags, PackageUserStateInternal state,
-            @UserIdInt int userId, @NonNull PackageStateInternal pkgSetting) {
-        return generateServiceInfo(pkg, s, flags, state, null, userId, pkgSetting);
+            @UserIdInt int userId, @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
+        return generateServiceInfo(pkg, s, flags, state, null, userId, pkgSetting,
+                shouldFixSystemAppInstalledInUserBehavior);
     }
 
     /**
@@ -685,13 +709,16 @@ public class PackageInfoUtils {
     public static ServiceInfo generateServiceInfo(AndroidPackage pkg, ParsedService s,
             @PackageManager.ComponentInfoFlagsBits long flags, PackageUserStateInternal state,
             @Nullable ApplicationInfo applicationInfo, int userId,
-            @NonNull PackageStateInternal pkgSetting) {
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         if (s == null) return null;
-        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags)) {
+        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags,
+                shouldFixSystemAppInstalledInUserBehavior)) {
             return null;
         }
         if (applicationInfo == null) {
-            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting);
+            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
         if (applicationInfo == null) {
             return null;
@@ -723,16 +750,19 @@ public class PackageInfoUtils {
     public static ProviderInfo generateProviderInfo(AndroidPackage pkg, ParsedProvider p,
             @PackageManager.ComponentInfoFlagsBits long flags, PackageUserStateInternal state,
             @NonNull ApplicationInfo applicationInfo, int userId,
-            @NonNull PackageStateInternal pkgSetting) {
+            @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         if (p == null) return null;
-        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags)) {
+        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags,
+                shouldFixSystemAppInstalledInUserBehavior)) {
             return null;
         }
         if (applicationInfo == null || !pkg.getPackageName().equals(applicationInfo.packageName)) {
             Slog.wtf(TAG, "AppInfo's package name is different. Expected=" + pkg.getPackageName()
                     + " actual=" + (applicationInfo == null ? "(null AppInfo)"
                     : applicationInfo.packageName));
-            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting);
+            applicationInfo = generateApplicationInfo(pkg, flags, state, userId, pkgSetting,
+                    shouldFixSystemAppInstalledInUserBehavior);
         }
         if (applicationInfo == null) {
             return null;
@@ -770,11 +800,13 @@ public class PackageInfoUtils {
      * @param pkgSetting See {@link PackageInfoUtils} for description of pkgSetting usage.
      */
     @Nullable
-    public static InstrumentationInfo generateInstrumentationInfo(ParsedInstrumentation i,
+    public static InstrumentationInfo generateInstrumentationInfo(@Nullable ParsedInstrumentation i,
             AndroidPackage pkg, @PackageManager.ComponentInfoFlagsBits long flags,
-            PackageUserStateInternal state, int userId, @NonNull PackageStateInternal pkgSetting) {
+            PackageUserStateInternal state, int userId, @NonNull PackageStateInternal pkgSetting,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         if (i == null) return null;
-        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags)) {
+        if (!checkUseInstalledOrHidden(pkg, pkgSetting, state, flags,
+                shouldFixSystemAppInstalledInUserBehavior)) {
             return null;
         }
 
@@ -905,7 +937,8 @@ public class PackageInfoUtils {
             retProcs.put(proc.getName(),
                     new ProcessInfo(proc.getName(), new ArraySet<>(proc.getDeniedPermissions()),
                             proc.getGwpAsanMode(), proc.getMemtagMode(),
-                            proc.getNativeHeapZeroInitialized(), proc.isUseEmbeddedDex()));
+                            proc.getNativeHeapZeroInitialized(), proc.isUseEmbeddedDex(),
+                            proc.isSingleUser(), new ArrayList<>(proc.getMemoryBudgets())));
         }
         return retProcs;
     }
@@ -916,7 +949,8 @@ public class PackageInfoUtils {
      */
     public static boolean checkUseInstalledOrHidden(AndroidPackage pkg,
             @NonNull PackageStateInternal pkgSetting, PackageUserStateInternal state,
-            @PackageManager.PackageInfoFlagsBits long flags) {
+            @PackageManager.PackageInfoFlagsBits long flags,
+            boolean shouldFixSystemAppInstalledInUserBehavior) {
         // Returns false if the package is hidden system app until installed.
         if ((flags & PackageManager.MATCH_HIDDEN_UNTIL_INSTALLED_COMPONENTS) == 0
                 && !state.isInstalled()
@@ -924,10 +958,11 @@ public class PackageInfoUtils {
             return false;
         }
 
-        // If available for the target user, or trying to match uninstalled packages and it's
-        // a system app.
+        // If available for the target user, or if returnOnlySystemAppsInstalledInUser
+        // flag is disabled trying to match uninstalled packages and it's a system app.
         return PackageUserStateUtils.isAvailable(state, flags)
-                || (pkgSetting.isSystem() && matchUninstalledOrHidden(flags));
+                || (!shouldFixSystemAppInstalledInUserBehavior
+                && pkgSetting.isSystem() && matchUninstalledOrHidden(flags));
     }
 
     private static boolean checkUseInstalledOrHidden(long flags,
@@ -945,7 +980,7 @@ public class PackageInfoUtils {
                 || (appInfo != null && appInfo.isSystemApp() && matchUninstalledOrHidden(flags));
     }
 
-    private static boolean matchUninstalledOrHidden(long flags) {
+    public static boolean matchUninstalledOrHidden(long flags) {
         return (flags
                 & (PackageManager.MATCH_KNOWN_PACKAGES
                         | PackageManager.MATCH_ARCHIVED_PACKAGES
@@ -1040,7 +1075,7 @@ public class PackageInfoUtils {
 
     /** @see ApplicationInfo#flags */
     public static int appInfoFlags(int pkgWithoutStateFlags,
-            @NonNull PackageStateInternal pkgSetting) {
+            @Nullable PackageStateInternal pkgSetting) {
         // @formatter:off
         int flags = pkgWithoutStateFlags;
         if (pkgSetting != null) {
@@ -1269,8 +1304,8 @@ public class PackageInfoUtils {
      *
      * @param parsedPolicy The parsed policy object from the manifest.
      * @return The shared, immutable policy object, or null if the parsed policy is null.
-     * @hide
      */
+    @Hide
     @Nullable
     public static AllowComponentAccessPolicyInfo generateAllowComponentAccessPolicyInfo(
             @Nullable ParsedAllowComponentAccessPolicy parsedPolicy) {
@@ -1298,13 +1333,15 @@ public class PackageInfoUtils {
         @Nullable
         public ApplicationInfo generate(AndroidPackage pkg,
                 @PackageManager.ApplicationInfoFlagsBits long flags, PackageUserStateInternal state,
-                int userId, @NonNull PackageStateInternal pkgSetting) {
+                int userId, @NonNull PackageStateInternal pkgSetting,
+                boolean shouldFixSystemAppInstalledInUserBehavior) {
             ApplicationInfo appInfo = mCache.get(pkg.getPackageName());
             if (appInfo != null) {
                 return appInfo;
             }
             appInfo = PackageInfoUtils.generateApplicationInfo(
-                    pkg, flags, state, userId, pkgSetting);
+                    pkg, flags, state, userId, pkgSetting,
+                    shouldFixSystemAppInstalledInUserBehavior);
             mCache.put(pkg.getPackageName(), appInfo);
             return appInfo;
         }

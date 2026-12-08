@@ -16,6 +16,7 @@
 package android.hardware.location;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.chre.flags.Flags;
@@ -27,8 +28,6 @@ import android.os.ParcelableHolder;
  * Information about a VendorHub. VendorHub is similar to ContextHub, but it does not run the
  * Context Hub Runtime Environment (or nano apps). It provides a unified endpoint messaging API
  * through the ContextHub V4 HAL.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_GET_HUBS_API)
 @SystemApi
@@ -37,7 +36,7 @@ public final class VendorHubInfo implements Parcelable {
     private final int mVersion;
     private final ParcelableHolder mExtendedInfo;
 
-    /** @hide */
+    @Hide
     public VendorHubInfo(android.hardware.contexthub.VendorHubInfo halHubInfo) {
         mName = halHubInfo.name;
         mVersion = halHubInfo.version;

@@ -16,6 +16,7 @@
 
 package android.view.inputmethod;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -24,9 +25,9 @@ import java.util.Objects;
 
 /**
  * A generic container of parcelable {@link HandwritingGesture}.
- *
- * @hide
  */
+@Hide
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class ParcelableHandwritingGesture implements Parcelable {
     @NonNull
     private final HandwritingGesture mGesture;

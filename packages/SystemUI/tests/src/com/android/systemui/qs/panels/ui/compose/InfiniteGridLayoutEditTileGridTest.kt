@@ -18,6 +18,7 @@ package com.android.systemui.qs.panels.ui.compose
 
 import android.content.testableContext
 import android.platform.test.annotations.EnableFlags
+import android.platform.test.flag.junit.FlagsParameterization
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,11 +26,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,7 +41,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.Flags
@@ -53,27 +56,41 @@ import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
 import com.android.systemui.qs.flags.QsSplitInternetTile
 import com.android.systemui.qs.panels.domain.interactor.iconTilesInteractor
+import com.android.systemui.qs.panels.shared.flags.QsLayoutMode
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.InfiniteGridLayout
 import com.android.systemui.qs.panels.ui.viewmodel.InfiniteGridViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.detailsViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.editModeHapticsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.editModeViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.iconTilesViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.infiniteGridViewModelFactory
 import com.android.systemui.qs.panels.ui.viewmodel.textFeedbackContentViewModelFactory
 import com.android.systemui.qs.pipeline.domain.interactor.currentTilesInteractor
 import com.android.systemui.qs.pipeline.shared.TileSpec
+import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.enableDualShade
+import com.android.systemui.shade.domain.interactor.fakeShadeModeInteractor
+import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4
+import platform.test.runner.parameterized.Parameters
 
 @SmallTest
 @SystemUiIntegrationTest
-@RunWith(AndroidJUnit4::class)
-class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
+@RunWith(ParameterizedAndroidJunit4::class)
+class InfiniteGridLayoutEditTileGridTest(
+    flags: FlagsParameterization,
+    private val shadeMode: ShadeMode,
+) : SysuiTestCase() {
+
+    init {
+        mSetFlagsRule.setFlagsParameterization(flags)
+    }
 
     @get:Rule val composeRule = createComposeRule()
 
@@ -95,11 +112,14 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
                     },
                 textFeedbackContentViewModelFactory,
                 tileHapticsViewModelFactory,
+                fakeShadeModeInteractor,
+                editModeHapticsViewModel,
             )
         }
 
     @Before
     fun setUp() {
+        kosmos.fakeShadeModeInteractor.shadeMode = shadeMode
         kosmos.apply {
             currentTilesInteractor.setTiles(TestEditTiles)
             editModeViewModel.startEditing()
@@ -160,11 +180,9 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
 
             // Perform first move
             // Double tap internet
-            composeRule.onNodeWithContentDescription(internetTileSpec).performTouchInput {
-                doubleClick()
-            }
+            composeRule.onCurrentTile(internetTileSpec).performTouchInput { doubleClick() }
             // Tap on bt to position internet in its spot
-            composeRule.onNodeWithContentDescription("bt").performClick()
+            composeRule.onCurrentTile("bt").performClick()
             composeRule.waitForIdle()
 
             // Assert the move happened
@@ -174,9 +192,9 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
 
             // Perform second move
             // Double tap alarm
-            composeRule.onNodeWithContentDescription("alarm").performTouchInput { doubleClick() }
+            composeRule.onCurrentTile("alarm").performTouchInput { doubleClick() }
             // Tap on flashlight to position alarm in its spot
-            composeRule.onNodeWithContentDescription("flashlight").performClick()
+            composeRule.onCurrentTile("flashlight").performClick()
             composeRule.waitForIdle()
 
             // Assert the second move happened
@@ -209,26 +227,31 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
             // Perform first addition, rotation is not current
             composeRule
                 .onNodeWithTag(AVAILABLE_TILES_GRID_TEST_TAG)
-                .performScrollToNode(hasText("rotation"))
+                .performScrollToNode(hasContentDescription("rotation"))
                 .performTouchInput {
                     // Perform additional scroll to make sure the tile is above the nav bar
                     swipeUp(startY = centerY, endY = top)
                 }
-            composeRule.onNodeWithText("rotation").performClick()
+            composeRule.onAvailableTile("rotation").performClick()
             composeRule.waitForIdle()
 
             // Assert the addition happened
-            assertThat(latest!!.find { it.tile.tileSpec == "rotation" }).isNotNull()
+            // TODO(b/546168251): check if this can be avoided and rely only on waitForIdle above
+            composeRule.waitUntil(timeoutMillis = 5000) {
+                latest?.any { it.tile.tileSpec == "rotation" } == true
+            }
 
             // Perform second addition, mictoggle is not current
             composeRule
                 .onNodeWithTag(AVAILABLE_TILES_GRID_TEST_TAG)
-                .performScrollToNode(hasText("mictoggle"))
-            composeRule.onNodeWithText("mictoggle").performClick()
+                .performScrollToNode(hasContentDescription("mictoggle"))
+            composeRule.onAvailableTile("mictoggle").performClick()
             composeRule.waitForIdle()
 
             // Assert the addition happened
-            assertThat(latest!!.find { it.tile.tileSpec == "mictoggle" }).isNotNull()
+            composeRule.waitUntil(timeoutMillis = 5000) {
+                latest?.any { it.tile.tileSpec == "mictoggle" } == true
+            }
 
             // Perform first undo
             composeRule.onNodeWithContentDescription("Undo").performClick()
@@ -281,7 +304,7 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
 
             // Resize tileA to large
             composeRule
-                .onNodeWithContentDescription(internetTileSpec)
+                .onCurrentTile(internetTileSpec)
                 .performClick() // Select
                 .performTouchInput { // Tap on resizing handle
                     click(centerRight)
@@ -293,7 +316,7 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
 
             // Resize flashlight to large
             composeRule
-                .onNodeWithContentDescription("flashlight")
+                .onCurrentTile("flashlight")
                 .performClick() // Select
                 .performTouchInput { // Tap on resizing handle
                     click(centerRight)
@@ -341,8 +364,52 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
             composeRule.onNodeWithContentDescription("Options").assertDoesNotExist()
         }
 
+    @Test
+    fun tilesAndSpacers_haveClickActionsForAccessibility() =
+        kosmos.runTest {
+            composeRule.setContent { TestEditTileGrid() }
+            composeRule.waitForIdle()
+
+            // Assert that a regular tile has an accessibility click action
+            composeRule.onCurrentTile("bt").assertHasClickAction()
+
+            // Enter placement mode by double clicking "bt"
+            composeRule.onCurrentTile("bt").performTouchInput { doubleClick() }
+            composeRule.waitForIdle()
+
+            // Assert that spacer grid cells now have an accessibility click action
+            val placeTileLabel =
+                testableContext.getString(R.string.accessibility_qs_edit_place_tile_action)
+            composeRule.onAllNodesWithContentDescription(placeTileLabel)[0].assertHasClickAction()
+
+            // Exit placement mode by double clicking "bt" again
+            composeRule.onCurrentTile("bt").performTouchInput { doubleClick() }
+            composeRule.waitForIdle()
+
+            // Assert that a selected tile does NOT have an accessibility click action
+            composeRule.onCurrentTile("bt").assertHasNoClickAction()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DUAL_SHADE)
+    fun editTiles_showScrollbar() =
+        kosmos.runTest {
+            enableDualShade(enabledBySetting = true)
+            overrideResource(R.bool.config_enableScrollbarInDualShadeQSEditMode, true)
+            composeRule.setContent {
+                CompositionLocalProvider(LocalResources provides testableContext.resources) {
+                    TestEditTileGrid()
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Verify that it renders without crashing when scrollbar is enabled.
+            // Direct verification of custom drawing is not supported by standard Compose rules.
+            composeRule.onNodeWithTag(EDIT_MODE_ROOT_TEST_TAG).assertExists()
+        }
+
     private fun ComposeContentTestRule.removeTile(label: String) {
-        onNodeWithContentDescription(label).performClick()
+        onCurrentTile(label).performClick()
         onNodeWithText("Remove").performClick()
     }
 
@@ -353,7 +420,17 @@ class InfiniteGridLayoutEditTileGridTest : SysuiTestCase() {
         }
 
     companion object {
+
+        @Parameters(name = "{0}_{1}")
+        @JvmStatic
+        fun data(): Collection<Array<Any>> {
+            val flagParams = FlagsParameterization.progressionOf(QsLayoutMode.FLAG_NAME)
+            val shadeModes = listOf(ShadeMode.Single, ShadeMode.Dual)
+            return flagParams.flatMap { fp -> shadeModes.map { sm -> arrayOf(fp, sm) } }
+        }
+
         private val AVAILABLE_TILES_GRID_TEST_TAG = resIdToTestTag("AvailableTilesGrid")
+        private val EDIT_MODE_ROOT_TEST_TAG = resIdToTestTag("EditModeRoot")
         private const val OPTIONS_DROP_DOWN_TEST_TAG = "OptionsDropdown"
         private val internetTileSpec = if (QsSplitInternetTile.isEnabled) "wifi" else "internet"
         private val initialLargeTiles =

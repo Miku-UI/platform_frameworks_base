@@ -17,43 +17,48 @@
 package com.android.systemui.notifications.content.ui.viewmodel
 
 import android.graphics.drawable.Drawable
+import android.service.notification.StatusBarNotification
+import com.android.systemui.notifications.content.ui.shared.model.NotificationIconModel
 
 /** ViewModel representing the content of a notification view. */
-public interface NotificationContentViewModel {
+interface NotificationContentViewModel {
     /**
-     * The icon associated with the app that posted the notification, shown in a circle at the start
-     * of the content.
+     * A circular icon identifying the notification - this can be the launcher icon of the app that
+     * posted the notification, or the "small icon" set by the developer (which is also used to
+     * display the notification in the status bar).
      */
-    public val appIcon: Drawable
+    val icon: NotificationIconModel
     /** The "large icon" shown on the top end of the notification beside the expander. */
-    public val largeIcon: Drawable?
+    val largeIcon: Drawable?
 
     /** The title of the notification, emphasized in the content. */
-    public val title: String?
+    fun title(expanded: Boolean): String?
+
     /** The content text of the notification, shown below the title. */
-    public val text: String?
+    fun text(expanded: Boolean): String?
 
     /**
      * Fields that appear in the top line of the notification, in the order that they appear (when
      * present). Note that these have a built-in priority associated with them, so if we cannot fit
      * all of them in the available space, the lower priority ones may be shrunk or even hidden.
      */
-    public val appName: String
-    public val headerTextSecondary: String?
-    public val headerText: String?
-    public val verificationText: String?
+    fun appName(expanded: Boolean): String?
+
+    val headerTextSecondary: String?
+    val headerText: String?
+    val verificationIcon: Drawable?
+    val verificationText: String?
 
     /** How many lines of text can be displayed for the content [text] */
-    public val maxContentLines: Int
-    /** The maximum height of the notification. */
-    public val maxHeightDp: Int
+    fun maxContentLines(expanded: Boolean): Int
+
     /**
      * The maximum aspect ratio that the large icon supports. The height of the large icon is fixed,
      * so this determines its maximum width relative to that.
      */
-    public val maxLargeIconAspectRatio: Float
+    val maxLargeIconAspectRatio: Float
 
-    public interface Factory {
-        public fun create(): NotificationContentViewModel
+    interface Factory {
+        fun create(sbn: StatusBarNotification): NotificationContentViewModel
     }
 }

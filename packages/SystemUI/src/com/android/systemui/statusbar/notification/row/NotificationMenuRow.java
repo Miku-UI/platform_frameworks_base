@@ -16,6 +16,8 @@
 
 package com.android.systemui.statusbar.notification.row;
 
+import static android.app.Flags.nmContextualDisplayLaunch;
+
 import static com.android.systemui.SwipeHelper.SWIPED_FAR_ENOUGH_SIZE_FRACTION;
 
 import android.animation.Animator;
@@ -23,6 +25,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.Nullable;
 import android.app.NotificationManager;
+import android.app.NotificationRule;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
@@ -31,7 +34,6 @@ import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.ArrayMap;
 import android.util.Log;
@@ -269,12 +271,31 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
         int personNotifType = mParent.getEntryAdapter().getPeopleNotificationType();
         StatusBarNotification sbn = mParent.getEntryAdapter().getSbn();
         boolean isBundled = mParent.getEntryAdapter().isBundled();
+        // TODO: b/529794035 - change to use HighlightsSectionUi.isEnabled()
+        boolean isHighlighted = nmContextualDisplayLaunch()
+                && mParent.getEntryAdapter().hasMatchingRule()
+                && mParent.getEntryAdapter().getRanking().getHighestPriorityMatchingRule()
+                == NotificationRule.RESERVED_ID_IMPORTANT_NOTIFICATIONS;
+
+        boolean shouldCreateConversationItem =
+                personNotifType >= PeopleNotificationIdentifier.TYPE_FULL_PERSON;
+        if (nmContextualDisplayLaunch()) {
+            // Priority conversations should always show the conversation-based menu.
+            // Otherwise, if a conversation is not priority, only show conversation settings if the
+            // conversation isn't highlighted (otherwise highlight settings take precedence).
+            shouldCreateConversationItem = switch (personNotifType) {
+                case PeopleNotificationIdentifier.TYPE_IMPORTANT_PERSON -> true;
+                case PeopleNotificationIdentifier.TYPE_FULL_PERSON -> !isHighlighted;
+                default -> false;
+            };
+        }
+
         if (android.app.Flags.bridgedNotifications()
                 && sbn != null && sbn.getNotification().getBridgedNotificationMetadata() != null) {
             mInfoItem = createBridgedNotificationItem(mContext);
         } else if (personNotifType == PeopleNotificationIdentifier.TYPE_PERSON) {
             mInfoItem = createPartialConversationItem(mContext);
-        } else if (personNotifType >= PeopleNotificationIdentifier.TYPE_FULL_PERSON) {
+        } else if (shouldCreateConversationItem) {
             mInfoItem = createConversationItem(mContext);
         } else if (sbn != null && sbn.getNotification().isPromotedOngoing()) {
             mInfoItem = createPromotedItem(mContext);
@@ -282,6 +303,9 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
             mInfoItem = createBundledInfoItem(mContext);
         } else if (mParent.isBundle()) {
             mInfoItem = createBundleHeaderInfoItem();
+        } else if (isHighlighted) {
+            // TODO: b/491797576 - handle bundled notifications as matching a system rule as well
+            mInfoItem = createNotifMatchingSystemRuleItem(mContext);
         } else {
             mInfoItem = createInfoItem(mContext);
         }
@@ -708,7 +732,7 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
     static NotificationMenuItem createConversationItem(Context context) {
         Resources res = context.getResources();
         String infoDescription = res.getString(R.string.notification_menu_gear_description);
-        int layoutId = R.layout.notification_2025_conversation_info;
+        int layoutId = R.layout.notification_conversation_info;
         NotificationConversationInfo infoContent =
                 (NotificationConversationInfo) LayoutInflater.from(context).inflate(
                         layoutId, null, false);
@@ -729,13 +753,25 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
     static NotificationMenuItem createPartialConversationItem(Context context) {
         Resources res = context.getResources();
         String infoDescription = res.getString(R.string.notification_menu_gear_description);
-        int layoutId = R.layout.notification_2025_partial_conversation_info;
+        int layoutId = R.layout.notification_partial_conversation_info;
         PartialConversationInfo infoContent =
                 (PartialConversationInfo) LayoutInflater.from(context).inflate(
                         layoutId, null, false);
         return new NotificationMenuItem(context, infoDescription, infoContent,
                 NotificationMenuItem.OMIT_FROM_SWIPE_MENU);
     }
+
+    static NotificationMenuItem createNotifMatchingSystemRuleItem(Context context) {
+        Resources res = context.getResources();
+        String infoDescription = res.getString(R.string.notification_menu_gear_description);
+        int layoutId = R.layout.notif_matching_system_rule_info;
+        NotifMatchingSystemRuleInfo infoContent =
+                (NotifMatchingSystemRuleInfo) LayoutInflater.from(context).inflate(
+                        layoutId, null, false);
+        return new NotificationMenuItem(context, infoDescription, infoContent,
+                NotificationMenuItem.OMIT_FROM_SWIPE_MENU);
+    }
+
 
     static NotificationMenuItem createBundledInfoItem(Context context) {
         Resources res = context.getResources();
@@ -818,7 +854,7 @@ public class NotificationMenuRow implements NotificationMenuRowPlugin, View.OnCl
     static NotificationMenuItem createInfoItem(Context context) {
         Resources res = context.getResources();
         String infoDescription = res.getString(R.string.notification_menu_gear_description);
-        int layoutId = R.layout.notification_2025_info;
+        int layoutId = R.layout.notification_info;
         NotificationInfo infoContent = (NotificationInfo) LayoutInflater.from(context).inflate(
                 layoutId, null, false);
         return new NotificationMenuItem(context, infoDescription, infoContent,

@@ -16,6 +16,7 @@
 
 #define LOG_TAG "GraphicsEnvironment"
 
+#include <EGL/egl.h>
 #include <graphicsenv/GraphicsEnv.h>
 #include <nativehelper/ScopedUtfChars.h>
 #include <nativeloader/native_loader.h>
@@ -84,6 +85,17 @@ void setLayerPaths_native(JNIEnv* env, jobject clazz, jobject classLoader, jstri
     android::GraphicsEnv::getInstance().setLayerPaths(appNamespace, layerPathsChars.c_str());
 }
 
+void setExplicitAndImplicitLayerPaths_native(JNIEnv* env, jobject clazz, jobject classLoader,
+                                             jstring explicitPaths, jstring implicitPaths) {
+    android::NativeLoaderNamespace* appNamespace =
+            android::FindNativeLoaderNamespaceByClassLoader(env, classLoader);
+    ScopedUtfChars explicitPathsChars(env, explicitPaths);
+    ScopedUtfChars implicitPathsChars(env, implicitPaths);
+    android::GraphicsEnv::getInstance()
+            .setExplicitAndImplicitLayerPaths(appNamespace, explicitPathsChars.c_str(),
+                                              implicitPathsChars.c_str());
+}
+
 void setDebugLayers_native(JNIEnv* env, jobject clazz, jstring layers) {
     if (layers != nullptr) {
         ScopedUtfChars layersChars(env, layers);
@@ -104,6 +116,10 @@ bool setInjectLayersPrSetDumpable_native() {
 
 void hintActivityLaunch_native(JNIEnv* env, jobject clazz) {
     android::GraphicsEnv::getInstance().hintActivityLaunch();
+}
+
+void earlyInitEgl_native(JNIEnv* env, jobject clazz) {
+    eglGetDisplay(EGL_DEFAULT_DISPLAY);
 }
 
 void nativeToggleAngleAsSystemDriver_native(JNIEnv* env, jobject clazz, jboolean enabled) {
@@ -133,10 +149,14 @@ const JNINativeMethod g_methods[] = {
          reinterpret_cast<void*>(setAngleInfo_native)},
         {"setLayerPaths", "(Ljava/lang/ClassLoader;Ljava/lang/String;)V",
          reinterpret_cast<void*>(setLayerPaths_native)},
+        {"setExplicitAndImplicitLayerPaths",
+         "(Ljava/lang/ClassLoader;Ljava/lang/String;Ljava/lang/String;)V",
+         reinterpret_cast<void*>(setExplicitAndImplicitLayerPaths_native)},
         {"setDebugLayers", "(Ljava/lang/String;)V", reinterpret_cast<void*>(setDebugLayers_native)},
         {"setDebugLayersGLES", "(Ljava/lang/String;)V",
          reinterpret_cast<void*>(setDebugLayersGLES_native)},
         {"hintActivityLaunch", "()V", reinterpret_cast<void*>(hintActivityLaunch_native)},
+        {"nativeEarlyInitEgl", "()V", reinterpret_cast<void*>(earlyInitEgl_native)},
         {"nativeToggleAngleAsSystemDriver", "(Z)V",
          reinterpret_cast<void*>(nativeToggleAngleAsSystemDriver_native)},
         {"nativeGetPersistGraphicsEgl", "()Ljava/lang/String;",

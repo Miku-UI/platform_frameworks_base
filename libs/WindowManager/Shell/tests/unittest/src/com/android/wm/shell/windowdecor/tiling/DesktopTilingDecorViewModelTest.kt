@@ -19,10 +19,13 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Rect
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.util.SparseArray
 import androidx.test.filters.SmallTest
 import com.android.internal.jank.InteractionJankMonitor
+import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
@@ -31,18 +34,22 @@ import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.SyncTransactionQueue
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger
+import com.android.wm.shell.desktopmode.DesktopScrimController
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFreeformTask
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.ReturnToDragStartAnimator
 import com.android.wm.shell.desktopmode.ToggleResizeDesktopTaskTransitionHandler
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekState
+import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.FocusTransitionObserver
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.WindowDecorationWrapper
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader
 import com.google.common.truth.Truth.assertThat
 import junit.framework.Assert.assertEquals
@@ -94,6 +101,10 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
     private val shellController: ShellController = mock()
     private val configuration: Configuration = mock()
     private val jankMonitor: InteractionJankMonitor = mock()
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory = mock()
+    private val desksOrganizer: DesksOrganizer = mock()
+    private val desktopHomeScreenPeekState: DesktopHomeScreenPeekState = mock()
+    private val desktopScrimController: DesktopScrimController = mock()
     private lateinit var desktopTilingDecorViewModel: DesktopTilingDecorViewModel
     @Captor private lateinit var callbackCaptor: ArgumentCaptor<Runnable>
 
@@ -122,6 +133,10 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
                 shellInit,
                 shellController,
                 jankMonitor,
+                decorThemeUtilFactory,
+                desksOrganizer,
+                desktopHomeScreenPeekState,
+                desktopScrimController,
             )
         whenever(contextMock.createContextAsUser(any(), any())).thenReturn(contextMock)
         whenever(displayControllerMock.getDisplayLayout(any())).thenReturn(displayLayout)
@@ -147,17 +162,19 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
         whenever(desktopRepository.getActiveDeskId(task2.displayId)).thenReturn(2)
         desktopTilingDecorViewModel.currentUserId = 1
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task1,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task1,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task1.displayId,
         )
         assertThat(desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.size()).isEqualTo(1)
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task2,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task2,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task2.displayId,
         )
         assertThat(desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.get(1).size())
             .isEqualTo(2)
@@ -176,20 +193,22 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
 
         // Snap task 1 on display 1.
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task1,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task1,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task1.displayId,
         )
         // Assert only one user handler list is created.
         assertThat(desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.size()).isEqualTo(1)
 
         // Snap task 2 on display 2.
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task2,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task2,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task2.displayId,
         )
 
         // Assert that two handlers, one for each display is created.
@@ -203,10 +222,11 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
         desktopTilingDecorViewModel.onUserChange(newUser)
         // Snap a new task after user change.
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task2,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task2,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task2.displayId,
         )
 
         // Assert two handler lists exist now, one for each user.
@@ -225,10 +245,11 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
         whenever(desktopRepository.getActiveDeskId(1)).thenReturn(1)
         // Snap task 1 on display 1.
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task1,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task1,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task1.displayId,
         )
         // Assert only one user handler list is created.
         assertThat(desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.size()).isEqualTo(1)
@@ -239,10 +260,11 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
 
         // Snap task 2 on desk2 2.
         desktopTilingDecorViewModel.snapToHalfScreen(
-            task2,
-            windowDecorationMock,
-            DesktopTasksController.SnapPosition.LEFT,
-            BOUNDS,
+            taskInfo = task2,
+            windowDecoration = windowDecorationMock,
+            position = DesktopTasksController.SnapPosition.LEFT,
+            currentBounds = BOUNDS,
+            destinationDisplayId = task2.displayId,
         )
 
         // Assert that two handlers, one for each desk is created.
@@ -378,6 +400,19 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_WINDOW_REPOSITIONING_ON_ROTATION)
+    fun displayOrientationChange_tilingForDisplayShouldNotBeDestroyed() {
+        verify(shellInit, times(1))
+            .addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
+
+        callbackCaptor.value.run()
+
+        verify(displayControllerMock, never())
+            .addDisplayChangingController(eq(desktopTilingDecorViewModel))
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_WINDOW_REPOSITIONING_ON_ROTATION)
     fun displayOrientationChange_tilingForDisplayShouldBeDestroyed() {
         val decorationByDeskId = SparseArray<DesktopTilingWindowDecoration>()
         decorationByDeskId.put(1, desktopTilingDecoration)
@@ -386,9 +421,6 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
         desktopTilingDecorViewModel.currentUserId = 1
         desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.put(1, decorationByDeskId)
 
-        desktopTilingDecorViewModel.onDisplayChange(1, 1, 2, null, null)
-
-        verify(desktopTilingDecoration, times(2)).resetTilingSession()
         verify(shellInit, times(1))
             .addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
 
@@ -396,6 +428,9 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
 
         verify(displayControllerMock, times(1))
             .addDisplayChangingController(eq(desktopTilingDecorViewModel))
+
+        desktopTilingDecorViewModel.onDisplayChange(1, 1, 2, null, null)
+        verify(desktopTilingDecoration, times(2)).resetTilingSession()
 
         desktopTilingDecorViewModel.onDisplayChange(1, 1, 3, null, null)
         // No extra calls after 180 degree change.
@@ -457,6 +492,88 @@ class DesktopTilingDecorViewModelTest : ShellTestCase() {
         desktopTilingDecorViewModel.onDeskSwitchAnimationEnded(displayId = 1, deskId = 2)
 
         verify(decoration2).showDividerBar(isTilingVisibleAfterRecents = false)
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun onPeekStarted_hidesDivider() {
+        val decorationByDeskId = SparseArray<DesktopTilingWindowDecoration>()
+        val decoration2: DesktopTilingWindowDecoration = mock()
+        val deskId = 2
+        decorationByDeskId.put(deskId, decoration2)
+        desktopTilingDecorViewModel.currentUserId = 1
+        desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.put(1, decorationByDeskId)
+        verify(shellInit).addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
+        callbackCaptor.value.run()
+
+        desktopTilingDecorViewModel.onPeekStarted(deskId)
+
+        verify(desktopHomeScreenPeekState).addListener(eq(desktopTilingDecorViewModel))
+        verify(decoration2).hideDividerBar()
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun onUnpeekStarted_showsDivider() {
+        val decorationByDeskId = SparseArray<DesktopTilingWindowDecoration>()
+        val decoration2: DesktopTilingWindowDecoration = mock()
+        val deskId = 2
+        decorationByDeskId.put(deskId, decoration2)
+        desktopTilingDecorViewModel.currentUserId = 1
+        desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.put(1, decorationByDeskId)
+        verify(shellInit).addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
+        callbackCaptor.value.run()
+
+        desktopTilingDecorViewModel.onUnpeekFinished(deskId)
+
+        verify(desktopHomeScreenPeekState).addListener(eq(desktopTilingDecorViewModel))
+        verify(decoration2).showDividerBar(isTilingVisibleAfterRecents = false)
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun onOverviewAnimationEndedToSameDesk_propagatesPeekState() {
+        val decorationByDeskId = SparseArray<DesktopTilingWindowDecoration>()
+        decorationByDeskId.put(1, desktopTilingDecoration)
+        desktopTilingDecorViewModel.currentUserId = 1
+        desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.put(1, decorationByDeskId)
+        verify(shellInit).addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
+        callbackCaptor.value.run()
+
+        desktopTilingDecorViewModel.onOverviewAnimationEndedToSameDesk()
+
+        verify(desktopTilingDecoration)
+            .onRecentsAnimationEndedToSameDesk(desktopHomeScreenPeekState)
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun onOverviewAnimationEndedToSameDesk_doesNotpropagatePeekState() {
+        val decorationByDeskId = SparseArray<DesktopTilingWindowDecoration>()
+        decorationByDeskId.put(1, desktopTilingDecoration)
+        desktopTilingDecorViewModel.currentUserId = 1
+        desktopTilingDecorViewModel.tilingHandlerByUserAndDeskId.put(1, decorationByDeskId)
+        verify(shellInit).addInitCallback(capture(callbackCaptor), eq(desktopTilingDecorViewModel))
+        callbackCaptor.value.run()
+
+        desktopTilingDecorViewModel.onOverviewAnimationEndedToSameDesk()
+
+        verify(desktopTilingDecoration, never())
+            .onRecentsAnimationEndedToSameDesk(desktopHomeScreenPeekState)
+        verify(desktopTilingDecoration).onRecentsAnimationEndedToSameDesk()
+    }
+
+    @Test
+    fun getCurrentActiveOrDefaultDeskForDisplay_noActiveDesk_returnsDefaultDesk() {
+        val displayId = 1
+        val defaultDeskId = 10
+        whenever(desktopRepository.getActiveDeskId(displayId)).thenReturn(null)
+        whenever(desktopRepository.getDefaultDeskId(displayId)).thenReturn(defaultDeskId)
+
+        assertEquals(
+            defaultDeskId,
+            desktopTilingDecorViewModel.getCurrentActiveOrDefaultDeskForDisplay(displayId),
+        )
     }
 
     companion object {

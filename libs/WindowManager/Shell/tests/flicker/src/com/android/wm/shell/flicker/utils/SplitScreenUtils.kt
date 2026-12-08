@@ -21,6 +21,7 @@ import android.app.UiAutomation
 import android.content.Context
 import android.graphics.Point
 import android.os.SystemClock
+import android.util.Log
 import android.platform.systemui_tapl.ui.Root
 import android.tools.Rotation
 import android.tools.device.apphelpers.IStandardAppHelper
@@ -50,6 +51,7 @@ import com.android.server.wm.flicker.helpers.SimpleAppHelper
 import com.android.server.wm.flicker.testapp.ActivityOptions
 import com.android.server.wm.flicker.testapp.ActivityOptions.SplitScreen.Primary
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 
 object SplitScreenUtils {
     private const val TIMEOUT_MS = 3_000L
@@ -172,7 +174,7 @@ object SplitScreenUtils {
         // Note: The initial split position in landscape is different between tablet and phone.
         // In landscape, tablet will let the first app split to right side, and phone will
         // split to left side.
-        if (tapl.isTablet) {
+        if (tapl.launcherProcessInfo.isLargeScreen) {
             // TAPL's currentTask on tablet is sometimes not what we expected if the overview
             // contains more than 3 task views. We need to use uiautomator directly to find the
             // second task to split.
@@ -331,13 +333,49 @@ object SplitScreenUtils {
     }
 
     fun createShortcutOnHotseatIfNotExist(tapl: LauncherInstrumentation, appName: String) {
-        tapl.workspace.deleteAppIcon(tapl.workspace.getHotseatAppIcon(0))
+        // Check if appName is already present on any hotseat cell
+        val maxColumns = tapl.workspace.rowsAndCols.x
+        for (i in 0 until maxColumns) {
+            try {
+                val hotseatIcon = tapl.workspace.getHotseatAppIcon(i)
+                if (hotseatIcon.appName == appName) {
+                    return
+                }
+            } catch (e: AssertionError) {
+                // Empty cell, skip safely
+            }
+        }
+
+        // If cell 0 is occupied, remove it to prevent creating a folder.
+        // If it throws, the cell is empty so it's already safe to drag over.
+        try {
+            val hotseatIcon = tapl.workspace.getHotseatAppIcon(0)
+            tapl.workspace.deleteAppIcon(hotseatIcon)
+        } catch (e: AssertionError) {
+            // cell 0 is already empty
+        }
+
         val allApps = tapl.workspace.switchToAllApps()
         allApps.freeze()
         try {
             allApps.getAppIcon(appName).dragToHotseat(0)
         } finally {
             allApps.unfreeze()
+        }
+    }
+
+    fun cleanUpShortcutOnHotseat(tapl: LauncherInstrumentation, appName: String) {
+        val maxColumns = tapl.workspace.rowsAndCols.x
+        for (i in 0 until maxColumns) {
+            try {
+                val hotseatIcon = tapl.workspace.getHotseatAppIcon(i)
+                if (hotseatIcon.appName == appName) {
+                    tapl.workspace.deleteAppIcon(hotseatIcon)
+                    return
+                }
+            } catch (e: AssertionError) {
+                // Empty cell, skip safely
+            }
         }
     }
 
@@ -465,7 +503,6 @@ object SplitScreenUtils {
             )
         assertNotNull("Unable to find the TextView", textView)
         textView.click(LONG_PRESS_TIME_MS)
-
         val copyBtn = device.wait(Until.findObject(By.text("Copy")), TIMEOUT_MS)
         assertNotNull("Unable to find the copy button", copyBtn)
         copyBtn.click()
@@ -478,15 +515,14 @@ object SplitScreenUtils {
             )
         assertNotNull("Unable to find the EditText", editText)
         editText.click(LONG_PRESS_TIME_MS)
-
         val pasteBtn = device.wait(Until.findObject(By.text("Paste")), TIMEOUT_MS)
         assertNotNull("Unable to find the paste button", pasteBtn)
         pasteBtn.click()
 
         // Verify text
-        if (!textView.text.contentEquals(editText.text)) {
-            error("Fail to copy content in split")
-        }
+        val expectedText = textView.text ?: ""
+        val textPasted = device.wait(Until.findObject(By.text(expectedText)), TIMEOUT_MS) != null
+        assertTrue("Fail to copy content in split", textPasted)
     }
 
     fun isLeftRightSplit(context: Context, rotation: Rotation, displaySizeDp: Point): Boolean {

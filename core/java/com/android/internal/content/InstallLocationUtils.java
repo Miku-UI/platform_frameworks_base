@@ -25,7 +25,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller.SessionParams;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
-import android.content.pm.dex.DexMetadataHelper;
 import android.content.pm.parsing.PackageLite;
 import android.os.Environment;
 import android.os.IBinder;
@@ -77,6 +76,8 @@ public class InstallLocationUtils {
     public static final int APP_INSTALL_EXTERNAL = 2;
 
     private static TestableInterface sDefaultTestableInterface = null;
+
+    public static final long MAX_SESSION_SIZE_BYTES = 200L * 1024 * 1024 * 1024; // 200 GiB
 
     public static IStorageManager getStorageManager() throws RemoteException {
         IBinder service = ServiceManager.getService("mount");
@@ -193,6 +194,15 @@ public class InstallLocationUtils {
     @VisibleForTesting
     public static String resolveInstallVolume(Context context, SessionParams params,
             TestableInterface testInterface) throws IOException {
+        // Enforce a reasonable upper limit of 200 GiB on total package size. Note that
+        // params.sizeBytes defaults to -1 when unset, so it passes the check here but is
+        // checked again in PackageInstallerSession#validateApkInstallLocked after commit.
+        if (params.sizeBytes > MAX_SESSION_SIZE_BYTES) {
+            throw new IOException("Total package size " + params.sizeBytes
+                    + " exceeds maximum supported limit of "
+                    + MAX_SESSION_SIZE_BYTES + " bytes");
+        }
+
         final StorageManager storageManager = testInterface.getStorageManager(context);
         final boolean forceAllowOnExternal = testInterface.getForceAllowOnExternalSetting(context);
         final boolean allow3rdPartyOnInternal =
@@ -449,28 +459,17 @@ public class InstallLocationUtils {
             String abiOverride) throws IOException {
         long sizeBytes = 0;
 
-        if (android.content.pm.Flags.alternativeForDexoptCleanup()) {
-            Path path = pkg.getPath() != null ? Paths.get(pkg.getPath()) : null;
-            if (path == null || !Files.isDirectory(path)) { // monolithic
-                sizeBytes += new File(pkg.getBaseApkPath()).length();
-            } else { // cluster
-                try (DirectoryStream<Path> stream = Files.newDirectoryStream(path)) {
-                    for (Path child : stream) {
-                        if (!Files.isDirectory(child)) {
-                            sizeBytes += child.toFile().length();
-                        }
+        Path path = pkg.getPath() != null ? Paths.get(pkg.getPath()) : null;
+        if (path == null || !Files.isDirectory(path)) { // monolithic
+            sizeBytes += new File(pkg.getBaseApkPath()).length();
+        } else { // cluster
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(path)) {
+                for (Path child : stream) {
+                    if (!Files.isDirectory(child)) {
+                        sizeBytes += child.toFile().length();
                     }
                 }
             }
-        } else {
-            // Include raw APKs, and possibly unpacked resources
-            for (String codePath : pkg.getAllApkPaths()) {
-                final File codeFile = new File(codePath);
-                sizeBytes += codeFile.length();
-            }
-
-            // Include raw dex metadata files
-            sizeBytes += DexMetadataHelper.getPackageDexMetadataSize(pkg);
         }
 
         if (pkg.isExtractNativeLibs()) {

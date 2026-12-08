@@ -18,7 +18,10 @@ package com.android.server.uilatencystats;
 
 import static android.Manifest.permission.REPORT_UI_LATENCY_STATS;
 
+import static com.android.server.SystemService.PHASE_BOOT_COMPLETED;
+
 import android.annotation.EnforcePermission;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.UserIdInt;
 import android.content.Context;
@@ -47,9 +50,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Service to record and report UI latency related statistics.
- *
- * @hide
  */
+@Hide
 public class UiLatencyStatsService extends SystemService {
     private static final String TAG = "UiLatencyStatsService";
 
@@ -85,6 +87,15 @@ public class UiLatencyStatsService extends SystemService {
         final EventType eventType = new EventType.UserSwitch(to.getUserIdentifier());
         final Event event = new Event(eventType, from.getUserIdentifier());
         publishEvent(event);
+    }
+
+    @Override
+    public void onBootPhase(int phase) {
+        if (phase == PHASE_BOOT_COMPLETED) {
+            final EventType eventType = new EventType.BootCompleted();
+            final Event event = new Event(eventType, UserHandle.myUserId());
+            publishEvent(event);
+        }
     }
 
     /** Registers a UiLatencyEventListener */

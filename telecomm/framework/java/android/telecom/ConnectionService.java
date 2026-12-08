@@ -18,12 +18,12 @@ package android.telecom;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SystemApi;
-import android.annotation.TestApi;
 import android.app.Service;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -51,6 +51,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -344,14 +345,14 @@ public abstract class ConnectionService extends Service {
      * {@link TelecomManager#EXTRA_IS_HANDOVER}.  Telecom will match the phone numbers of the
      * handover call on the other device with ongoing calls for {@link ConnectionService}s which
      * support {@link PhoneAccount#EXTRA_SUPPORTS_HANDOVER_FROM}.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_IS_HANDOVER = TelecomManager.EXTRA_IS_HANDOVER;
 
     /**
      * Extra passed in when binding to a ConnectionService for the purpose of granting BAL.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_IS_BAL_BINDING = "android.telecom.extra.IS_BAL_BINDING";
 
     // Flag controlling whether PII is emitted into the logs
@@ -2313,10 +2314,8 @@ public abstract class ConnectionService extends Service {
      * Called when a client binds to the {@link ConnectionService}.
      *
      * @param intent The intent that was used to bind to the service.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_TELECOM_MAINLINE_API)
     public void onBindClient(@Nullable Intent intent) {
     }
 
@@ -2362,6 +2361,7 @@ public abstract class ConnectionService extends Service {
             }
         }
         conference.putExtras(newExtras);
+        conference.setTelemetryId(request.getTelemetryId());
 
         mConferenceById.put(callId, conference);
         mIdByConference.put(conference, callId);
@@ -2415,6 +2415,9 @@ public abstract class ConnectionService extends Service {
                 TelecomManager.EXTRA_IS_HANDOVER_CONNECTION, false);
         boolean addSelfManaged = request.getExtras() != null && request.getExtras().getBoolean(
                 PhoneAccount.EXTRA_ADD_SELF_MANAGED_CALLS_TO_INCALLSERVICE, true);
+        String connectionManagerCallId =
+                request.getExtras() != null ? request.getExtras().getString(
+                        Connection.EXTRA_REMOTE_CONNECTION_ORIGINATING_CALL_ID) : null;
         Log.i(this, "createConnection, callManagerAccount: %s, callId: %s, request: %s, "
                         + "isIncoming: %b, isUnknown: %b, isLegacyHandover: %b, isHandover: %b, "
                         + " addSelfManaged: %b", callManagerAccount, callId, request, isIncoming,
@@ -2441,6 +2444,7 @@ public abstract class ConnectionService extends Service {
             connection = Connection.createFailedConnection(
                     new DisconnectCause(DisconnectCause.ERROR, "IMPL_RETURNED_NULL_CONNECTION"));
         } else {
+            connection.setTelemetryId(request.getTelemetryId());
             try {
                 Bundle extras = request.getExtras();
                 if (extras != null) {
@@ -2475,6 +2479,11 @@ public abstract class ConnectionService extends Service {
             connection.setAudioModeIsVoip(true);
         }
         connection.setTelecomCallId(callId);
+        connection.setTelemetryId(request.getTelemetryId());
+        if (com.android.internal.telecom.flags.Flags
+                .useRemoteConnectionServiceForFilteringResults()) {
+            connection.setConnectionManagerCallId(connectionManagerCallId);
+        }
         PhoneAccountHandle phoneAccountHandle = connection.getPhoneAccountHandle() == null
                             ? request.getAccountHandle() : connection.getPhoneAccountHandle();
         if (connection.getState() != Connection.STATE_DISCONNECTED) {
@@ -3271,7 +3280,6 @@ public abstract class ConnectionService extends Service {
      * @param phoneAccountHandle The phone account handle for the connection.
      * @param connection The connection to add.
      * @param conference The parent conference of the new connection.
-     * @hide
      */
     @SystemApi
     public final void addExistingConnection(@NonNull PhoneAccountHandle phoneAccountHandle,
@@ -3665,7 +3673,6 @@ public abstract class ConnectionService extends Service {
      * @param request Details about the outgoing call
      * @return The {@code Connection} object to satisfy this call, or the result of an invocation
      *         of {@link Connection#createFailedConnection(DisconnectCause)} to not handle the call
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @RequiresPermission(android.Manifest.permission.MODIFY_PHONE_STATE)
@@ -3688,25 +3695,21 @@ public abstract class ConnectionService extends Service {
     /**
      * Called when a connection is added.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_TELECOM_MAINLINE_API)
     public void onConnectionAdded(@NonNull Connection connection) {}
 
     /**
      * Called when a connection is removed.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_TELECOM_MAINLINE_API)
     public void onConnectionRemoved(@NonNull Connection connection) {}
 
     /**
      * Called when a conference is added.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_TELECOM_MAINLINE_API)
     public void onConferenceAdded(@NonNull Conference conference) {}
 
     /**
      * Called when a conference is removed.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_TELECOM_MAINLINE_API)
     public void onConferenceRemoved(@NonNull Conference conference) {}
 
     /**
@@ -3741,19 +3744,17 @@ public abstract class ConnectionService extends Service {
      */
     public void onConnectionServiceFocusGained() {}
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean containsConference(Conference conference) {
         return mIdByConference.containsKey(conference);
     }
 
-    /** @hide */
+    @Hide
     void addRemoteConference(RemoteConference remoteConference) {
         onRemoteConferenceAdded(remoteConference);
     }
 
-    /** @hide */
+    @Hide
     void addRemoteExistingConnection(RemoteConnection remoteConnection) {
         onRemoteExistingConnectionAdded(remoteConnection);
     }
@@ -3804,7 +3805,7 @@ public abstract class ConnectionService extends Service {
         onConnectionAdded(connection);
     }
 
-    /** @hide */
+    @Hide
     protected void removeConnection(Connection connection) {
         connection.unsetConnectionService(this);
         connection.removeConnectionListener(mConnectionListener);
@@ -3858,6 +3859,20 @@ public abstract class ConnectionService extends Service {
     private Connection findConnectionForAction(String callId, String action) {
         if (callId != null && mConnectionById.containsKey(callId)) {
             return mConnectionById.get(callId);
+        }
+        if (com.android.internal.telecom.flags.Flags
+                .useRemoteConnectionServiceForFilteringResults()
+                && callId != null) {
+            // Try to find the connection by the connection manager's call ID.
+            Connection remoteConnection = mConnectionById
+                    .values()
+                    .stream()
+                    .filter(c -> Objects.equals(callId, c.getConnectionManagerCallId()))
+                    .findFirst()
+                    .orElse(null);
+            if (remoteConnection != null) {
+                return remoteConnection;
+            }
         }
         Log.w(this, "%s - Cannot find Connection %s", action, callId);
         return getNullConnection();
@@ -3951,8 +3966,8 @@ public abstract class ConnectionService extends Service {
 
     /**
      * Returns this handler, ONLY FOR TESTING.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public Handler getHandler() {
         return mHandler;
@@ -3960,8 +3975,8 @@ public abstract class ConnectionService extends Service {
 
     /**
      * Sets this {@link ConnectionService} ready for testing purposes.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public void setReadyForTest() {
         mAreAccountsInitialized = true;

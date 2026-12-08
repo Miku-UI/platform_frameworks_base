@@ -16,6 +16,7 @@
 
 package android.telephony;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -32,7 +33,6 @@ import java.util.Objects;
 
 /**
  * Defines the call forwarding information.
- * @hide
  */
 @SystemApi
 public final class CallForwardingInfo implements Parcelable {
@@ -84,8 +84,8 @@ public final class CallForwardingInfo implements Parcelable {
 
     /**
      * Call forwarding reason types
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "REASON_" }, value = {
         REASON_UNCONDITIONAL,
         REASON_BUSY,
@@ -190,9 +190,6 @@ public final class CallForwardingInfo implements Parcelable {
         return 0;
     }
 
-    /**
-     * @hide
-     */
     @Override
     public void writeToParcel(Parcel out, int flags) {
         out.writeString(mNumber);
@@ -208,9 +205,6 @@ public final class CallForwardingInfo implements Parcelable {
         mTimeSeconds = in.readInt();
     }
 
-    /**
-     * @hide
-     */
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -226,9 +220,6 @@ public final class CallForwardingInfo implements Parcelable {
                 && mTimeSeconds == other.mTimeSeconds;
     }
 
-    /**
-     * @hide
-     */
     @Override
     public int hashCode() {
         return Objects.hash(mEnabled, mNumber, mReason, mTimeSeconds);
@@ -247,9 +238,6 @@ public final class CallForwardingInfo implements Parcelable {
                 }
             };
 
-    /**
-     * @hide
-     */
     @Override
     public String toString() {
         return "[CallForwardingInfo: enabled=" + mEnabled

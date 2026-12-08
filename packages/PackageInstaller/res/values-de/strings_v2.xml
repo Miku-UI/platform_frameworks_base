@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Berechtigung erforderlich"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Installation blockiert"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Erlauben, dass &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; Apps installiert?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"App wird vorbereitet…"</string>
     <string name="title_install" msgid="6806728682404990326">"Diese App installieren?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Wird installiert…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> ist deaktiviert"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> ist nicht installiert"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Ein Fehler ist aufgetreten"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Diesen App-Shop installieren?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Diesen App-Shop aktualisieren?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Dieser App-Shop ist bei Android registriert"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Wenn du diesen App-Shop installierst, kann er Apps auf deinem Gerät installieren und verwalten"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Dieser App-Shop kann Apps auf deinem Gerät installieren und verwalten"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Alle App-Rezensionen, -Downloads und -Updates werden vom Entwickler <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g> verwaltet"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Alle App-Rezensionen, -Downloads und -Updates werden vom Entwickler verwaltet"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Nutzungsbedingungen, Richtlinien und Support des App-Shops ansehen"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Weitere Informationen zu registrierten App-Shops"</annotation></string>
+    <string name="title_store_installed" msgid="381818133713397157">"App-Shop installiert"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"App-Shop aktualisiert"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"App-Shop nicht installiert"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"App-Shop nicht aktualisiert"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Normalerweise erhält diese App Updates von &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Wenn du ein Update unter Verwendung einer anderen Quelle vornimmst, kann es sein, dass du künftige Updates von irgendeiner anderen Quelle auf deinem Tablet erhältst. Die Funktionalität der App kann sich ändern."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Normalerweise erhält diese App Updates von &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Wenn du ein Update unter Verwendung einer anderen Quelle vornimmst, kann es sein, dass du künftige Updates von irgendeiner anderen Quelle auf deinem Fernseher erhältst. Die Funktionalität der App kann sich ändern."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Normalerweise erhält diese App Updates von &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Wenn du ein Update unter Verwendung einer anderen Quelle vornimmst, kann es sein, dass du künftige Updates von irgendeiner anderen Quelle auf deinem Smartphone erhältst. Die Funktionalität der App kann sich ändern."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Aus Sicherheitsgründen kannst du auf deinem Fernseher derzeit keine unbekannten Apps aus dieser Quelle installieren. Du kannst das in den Einstellungen ändern."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Aus Sicherheitsgründen kannst du auf deiner Smartwatch derzeit keine unbekannten Apps aus dieser Quelle installieren. Du kannst das in den Einstellungen ändern."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Aus Sicherheitsgründen kannst du auf deinem Smartphone derzeit keine unbekannten Apps aus dieser Quelle installieren. Du kannst das in den Einstellungen ändern."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Dein Gerät ist derzeit nicht für die Installation von Apps aus dieser Quelle konfiguriert. Wenn du zulässt, dass Apps über diese Quelle installiert werden, sind dein Gerät und deine Daten möglicherweise gefährdet. Du kannst diese Berechtigung in den <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> verwalten."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Dein Fernseher ist derzeit nicht für die Installation von Apps aus dieser Quelle konfiguriert. Wenn du zulässt, dass Apps über diese Quelle installiert werden, sind dein Gerät und deine Daten möglicherweise gefährdet. Du kannst diese Berechtigung in den <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> verwalten."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Deine Smartwatch ist derzeit nicht für die Installation von Apps aus dieser Quelle konfiguriert. Wenn du zulässt, dass Apps über diese Quelle installiert werden, sind dein Gerät und deine Daten möglicherweise gefährdet. Du kannst diese Berechtigung in den <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> verwalten."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Dein Tablet ist derzeit nicht für die Installation von Apps aus dieser Quelle konfiguriert. Wenn du zulässt, dass Apps über diese Quelle installiert werden, sind dein Gerät und deine Daten möglicherweise gefährdet. Du kannst diese Berechtigung in den <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> verwalten."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Dein Smartphone und deine privaten Daten sind anfälliger für Angriffe durch unbekannte Apps. Wenn du diese App installierst, erklärst du dich damit einverstanden, dass du die Verantwortung für alle Schäden an deinem Smartphone und jegliche Datenverluste trägst, die aus der Verwendung dieser App entstehen können."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Dein Tablet und deine privaten Daten sind anfälliger für Angriffe durch unbekannte Apps. Wenn du diese App installierst, erklärst du dich damit einverstanden, dass du die Verantwortung für alle Schäden an deinem Tablet und jegliche Datenverluste trägst, die aus der Verwendung dieser App entstehen können."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Dein Fernseher und deine privaten Daten sind anfälliger für Angriffe durch unbekannte Apps. Wenn du diese App installierst, erklärst du dich damit einverstanden, dass du die Verantwortung für alle Schäden an deinem Fernseher und jegliche Datenverluste trägst, die aus der Verwendung dieser App entstehen können."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Wiederherstellen"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Updates deinstallieren"</string>
     <string name="button_settings" msgid="3837571366246132287">"Einstellungen"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"Einstellungen"</string>
     <string name="button_retry" msgid="6736082260813816198">"Noch einmal versuchen"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Immer erlauben"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Nur dieses Mal"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Nicht erlauben"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>-Klon"</string>
 </resources>

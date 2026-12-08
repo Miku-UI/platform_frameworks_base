@@ -24,7 +24,6 @@ import static android.content.res.Configuration.SCREEN_WIDTH_DP_UNDEFINED;
 import static android.content.res.Configuration.SMALLEST_SCREEN_WIDTH_DP_UNDEFINED;
 import static android.view.RemoteAnimationTarget.MODE_OPENING;
 
-import static com.android.wm.shell.Flags.enableFlexibleSplit;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_SPLIT_SCREEN;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.CONTROLLED_ACTIVITY_TYPES;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.CONTROLLED_WINDOWING_MODES;
@@ -52,11 +51,11 @@ import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.ArrayUtils;
 import com.android.launcher3.icons.IconProvider;
 import com.android.wm.shell.ShellTaskOrganizer;
-import com.android.wm.shell.bubbles.BubbleController;
 import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.SurfaceUtils;
 import com.android.wm.shell.common.SyncTransactionQueue;
 import com.android.wm.shell.common.split.SplitDecorManager;
+import com.android.wm.shell.common.split.SplitScreenUtils;
 import com.android.wm.shell.splitscreen.SplitScreen.StageType;
 import com.android.wm.shell.windowdecor.WindowDecorViewModel;
 
@@ -81,8 +80,6 @@ import java.util.stream.Collectors;
 public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     private static final String TAG = StageTaskListener.class.getSimpleName();
 
-    // No current way to enforce this but if enableFlexibleSplit() is enabled, then only 1 of the
-    // stages should have this be set/being used
     private boolean mIsActive;
     /** Unique identifier for this state, > 0 */
     @StageType private final int mId;
@@ -124,7 +121,17 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     protected SurfaceControl mDimLayer;
     protected SparseArray<ActivityManager.RunningTaskInfo> mChildrenTaskInfo = new SparseArray<>();
     private final SparseArray<SurfaceControl> mChildrenLeashes = new SparseArray<>();
+    /**
+     * Child tasks that are explicitly requested to be removed/destroyed (e.g. via closeTask)
+     * and are pending the definitive asynchronous onTaskVanished callback.
+     */
     private final ArraySet<Integer> mChildrenToBeVanished = new ArraySet<>();
+    /**
+     * Child tasks that are being reparented/evicted out of this stage container (e.g. via
+     * evictChild or deactivate) and are pending the asynchronous onTaskVanished callback.
+     * Unlike mChildrenToBeVanished, these tasks remain alive in the system server.
+     */
+    private final ArraySet<Integer> mEvictedTaskIds = new ArraySet<>();
     // TODO(b/204308910): Extracts SplitDecorManager related code to common package.
     private SplitDecorManager mSplitDecorManager;
 
@@ -132,13 +139,13 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             StageListenerCallbacks callbacks, SyncTransactionQueue syncQueue,
             IconProvider iconProvider,
             Optional<WindowDecorViewModel> windowDecorViewModel, int id,
-            Optional<BubbleController> bubbleController) {
+            Optional<BubbleHelper> bubbleHelper) {
         mContext = context;
         mCallbacks = callbacks;
         mSyncQueue = syncQueue;
         mIconProvider = iconProvider;
         mWindowDecorViewModel = windowDecorViewModel;
-        mBubbleHelper = bubbleController.map(BubbleController::getBubbleHelper);
+        mBubbleHelper = bubbleHelper;
         final TaskCreationParams params = new TaskCreationParams.Builder()
                 .setName(stageTypeToString(id).toLowerCase())
                 .setDisplayId(displayId)
@@ -149,11 +156,21 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     }
 
     int getChildCount() {
-        return mChildrenTaskInfo.size();
+        int count = 0;
+        for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
+            if (!isEvicted(mChildrenTaskInfo.keyAt(i))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     boolean containsTask(int taskId) {
-        return mChildrenTaskInfo.contains(taskId);
+        return mChildrenTaskInfo.contains(taskId) && !isEvicted(taskId);
+    }
+
+    boolean isEvicted(int taskId) {
+        return mEvictedTaskIds.contains(taskId);
     }
 
     boolean containsToken(WindowContainerToken token) {
@@ -170,9 +187,13 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     int getTopVisibleChildTaskId() {
         // TODO(b/378601156): This doesn't get the top task (translucent tasks are also
         //  visible-requested)
-        final ActivityManager.RunningTaskInfo taskInfo = getChildTaskInfo(t -> t.isVisible
-                && t.isVisibleRequested);
+        final ActivityManager.RunningTaskInfo taskInfo = getTopVisibleChildTaskInfo();
         return taskInfo != null ? taskInfo.taskId : INVALID_TASK_ID;
+    }
+
+    @Nullable
+    private ActivityManager.RunningTaskInfo getTopVisibleChildTaskInfo() {
+        return getChildTaskInfo(t -> t.isVisible && t.isVisibleRequested);
     }
 
     /**
@@ -190,9 +211,32 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
      */
     int getTopChildTaskUid() {
         // TODO(b/378601156): This doesn't get the top task
+        ActivityManager.RunningTaskInfo taskInfo =
+                getChildTaskInfo(t -> t.topActivityInfo != null);
+        if (taskInfo != null) {
+            return SplitScreenUtils.getTaskUid(taskInfo);
+        }
+
+        // Fallback 1: Try to get the top visible child task first
+        taskInfo = getTopVisibleChildTaskInfo();
+        if (taskInfo != null) {
+            return SplitScreenUtils.getTaskUid(taskInfo);
+        }
+
+        // Fallback 2: Default to the last non-evicted task in SparseArray
+        for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
+            final ActivityManager.RunningTaskInfo lastTask = mChildrenTaskInfo.valueAt(i);
+            if (!isEvicted(lastTask.taskId)) {
+                return SplitScreenUtils.getTaskUid(lastTask);
+            }
+        }
+        return 0;
+    }
+
+    int getTopChildTaskId() {
         final ActivityManager.RunningTaskInfo taskInfo =
                 getChildTaskInfo(t -> t.topActivityInfo != null);
-        return taskInfo != null ? taskInfo.topActivityInfo.applicationInfo.uid : 0;
+        return taskInfo != null ? taskInfo.taskId : INVALID_TASK_ID;
     }
 
     int getTopChildTaskId() {
@@ -244,6 +288,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             Predicate<ActivityManager.RunningTaskInfo> predicate) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; --i) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             if (predicate.test(taskInfo)) {
                 return taskInfo;
             }
@@ -256,6 +303,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
         List<ActivityManager.RunningTaskInfo> matchingTasks = new ArrayList<>();
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; --i) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             if (predicate.test(taskInfo)) {
                 matchingTasks.add(taskInfo);
             }
@@ -289,6 +339,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             final int taskId = taskInfo.taskId;
             mChildrenLeashes.put(taskId, leash);
             mChildrenTaskInfo.put(taskId, taskInfo);
+            mEvictedTaskIds.remove(taskId);
             mCallbacks.onChildTaskStatusChanged(this, taskId, true /* present */,
                     taskInfo.isVisible && taskInfo.isVisibleRequested);
         } else {
@@ -303,6 +354,11 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onTaskInfoChanged: taskId=%d taskAct=%s "
                         + "stageId=%s displayId=%d",
                 taskInfo.taskId, taskInfo.baseActivity, stageTypeToString(mId), taskInfo.displayId);
+        if (isEvicted(taskInfo.taskId)) {
+            ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "onTaskInfoChanged: task %d is evicted, ignore",
+                    taskInfo.taskId);
+            return;
+        }
         if (mRootTaskInfo.taskId == taskInfo.taskId) {
             mRootTaskInfo = taskInfo;
         } else if (taskInfo.parentTaskId == mRootTaskInfo.taskId) {
@@ -336,13 +392,17 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
                 taskInfo.taskId, stageTypeToString(mId), taskInfo.displayId);
         final int taskId = taskInfo.taskId;
         mWindowDecorViewModel.ifPresent(vm -> vm.onTaskVanished(taskInfo));
-        if (mRootTaskInfo.taskId == taskId) {
+        if (mRootTaskInfo != null && mRootTaskInfo.taskId == taskId) {
             mHasRootTask = false;
             mVisible = false;
             mHasChildren = false;
             mCallbacks.onRootTaskVanished();
             mRootTaskInfo = null;
             mRootLeash = null;
+            mChildrenTaskInfo.clear();
+            mChildrenLeashes.clear();
+            mChildrenToBeVanished.clear();
+            mEvictedTaskIds.clear();
             mSyncQueue.runInSync(t -> {
                 t.remove(mDimLayer);
                 mSplitDecorManager.release(t);
@@ -351,6 +411,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             mChildrenTaskInfo.remove(taskId);
             mChildrenLeashes.remove(taskId);
             mChildrenToBeVanished.remove(taskId);
+            mEvictedTaskIds.remove(taskId);
             if (mBubbleHelper.map(bubbleHelper -> bubbleHelper.isAppBubbleTask(taskInfo))
                     .orElse(false)) {
                 mCallbacks.onChildTaskMovedToBubble(this, taskId);
@@ -442,6 +503,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     void doForAllChildTasks(Consumer<Integer> consumer) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             consumer.accept(taskInfo.taskId);
         }
     }
@@ -449,6 +513,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     void doForAllChildTaskInfos(Consumer<ActivityManager.RunningTaskInfo> consumer) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             consumer.accept(taskInfo);
         }
     }
@@ -457,6 +524,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     void evictAllChildren(WindowContainerTransaction wct) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             evictChild(wct, taskInfo, "all");
         }
     }
@@ -464,6 +534,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     void evictOtherChildren(WindowContainerTransaction wct, Set<Integer> keepTaskIds) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             if (keepTaskIds.contains(taskInfo.taskId)) continue;
             evictChild(wct, taskInfo, "other_" + stageTypeToString(mId));
         }
@@ -478,6 +551,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
         }
         for (int i = toBeEvict.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = toBeEvict.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             evictChild(wct, taskInfo, "non-opening");
         }
     }
@@ -485,6 +561,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     void evictInvisibleChildren(WindowContainerTransaction wct) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
             final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+            if (isEvicted(taskInfo.taskId)) {
+                continue;
+            }
             if (!taskInfo.isVisible) {
                 evictChild(wct, taskInfo, "invisible");
             }
@@ -507,6 +586,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
         // the visibility of the soon-to-be-hidden task
         taskInfo.isVisible = false;
         taskInfo.isVisibleRequested = false;
+        mEvictedTaskIds.add(taskInfo.taskId);
         wct.reparent(taskInfo.token, null /* parent */, false /* onTop */);
     }
 
@@ -528,6 +608,9 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             @StageType int stage) {
         for (int i = mChildrenTaskInfo.size() - 1; i >= 0; --i) {
             int taskId = mChildrenTaskInfo.keyAt(i);
+            if (isEvicted(taskId)) {
+                continue;
+            }
             listener.onTaskStageChanged(taskId, stage,
                     mChildrenTaskInfo.get(taskId).isVisible);
         }
@@ -540,7 +623,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
     }
 
     void activate(WindowContainerTransaction wct, boolean includingTopTask) {
-        if (mIsActive && !enableFlexibleSplit()) return;
+        if (mIsActive) return;
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "activate: includingTopTask=%b stage=%s",
                 includingTopTask, stageTypeToString(mId));
 
@@ -548,9 +631,6 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             reparentTopTask(wct);
         }
 
-        if (enableFlexibleSplit()) {
-            return;
-        }
         mIsActive = true;
     }
 
@@ -560,15 +640,19 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
 
     void deactivate(WindowContainerTransaction wct, boolean reparentTasksToTop,
             @Nullable WindowContainerToken newParent) {
-        if (!mIsActive && !enableFlexibleSplit()) return;
+        if (!mIsActive) return;
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "deactivate: reparentTasksToTop=%b "
                         + "rootTaskInfo=%s stage=%s",
                 reparentTasksToTop, mRootTaskInfo, stageTypeToString(mId));
-        if (!enableFlexibleSplit()) {
-            mIsActive = false;
-        }
+        mIsActive = false;
 
         if (mRootTaskInfo == null) return;
+        for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
+            final int taskId = mChildrenTaskInfo.keyAt(i);
+            if (!isEvicted(taskId)) {
+                mEvictedTaskIds.add(taskId);
+            }
+        }
         final WindowContainerToken rootToken = mRootTaskInfo.token;
         wct.reparentTasks(
                 rootToken,
@@ -584,8 +668,14 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             @Nullable WindowContainerToken newParent) {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "remove all side stage tasks: childCount=%d toTop=%b "
                         + " stageI=%s",
-                mChildrenTaskInfo.size(), toTop, stageTypeToString(mId));
-        if (mChildrenTaskInfo.size() == 0) return false;
+                getChildCount(), toTop, stageTypeToString(mId));
+        if (getChildCount() == 0) return false;
+        for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
+            final int taskId = mChildrenTaskInfo.keyAt(i);
+            if (!isEvicted(taskId)) {
+                mEvictedTaskIds.add(taskId);
+            }
+        }
         wct.reparentTasks(
                 mRootTaskInfo.token,
                 newParent,
@@ -600,6 +690,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "remove side stage task: task=%d exists=%b", taskId,
                 task != null);
         if (task == null) return false;
+        mEvictedTaskIds.add(taskId);
         wct.reparent(task.token, newParent, false /* onTop */);
         return true;
     }
@@ -612,13 +703,17 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
      * stage will be closed and thus the split screen needs to be dismissed.
      */
     void markToBeVanished(int taskId) {
-        if (!mChildrenTaskInfo.contains(taskId)) return;
+        if (!containsTask(taskId)) return;
         mChildrenToBeVanished.add(taskId);
     }
 
     boolean areAllTasksToBeVanished() {
-        for (int i = 0; i < mChildrenTaskInfo.size(); i++) {
-            if (!mChildrenToBeVanished.contains(mChildrenTaskInfo.valueAt(i).taskId)) {
+        for (int i = mChildrenTaskInfo.size() - 1; i >= 0; i--) {
+            final int taskId = mChildrenTaskInfo.keyAt(i);
+            if (isEvicted(taskId)) {
+                continue;
+            }
+            if (!mChildrenToBeVanished.contains(taskId)) {
                 return false;
             }
         }
@@ -632,7 +727,7 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
                 + "mVisible=" + mVisible + ", "
                 + "mActive=" + mIsActive + ", "
                 + "mHasRootTask=" + mHasRootTask + ", "
-                + "childSize=" + mChildrenTaskInfo.size()
+                + "childSize=" + getChildCount()
                 + ")";
     }
 
@@ -645,9 +740,14 @@ public class StageTaskListener implements ShellTaskOrganizer.TaskListener {
             pw.println(prefix + "Children list:");
             for (int i = mChildrenTaskInfo.size() - 1; i >= 0; --i) {
                 final ActivityManager.RunningTaskInfo taskInfo = mChildrenTaskInfo.valueAt(i);
+                final boolean isEvicted = isEvicted(taskInfo.taskId);
                 pw.println(childPrefix + "Task#" + i + " taskID=" + taskInfo.taskId
-                        + " baseActivity=" + taskInfo.baseActivity);
+                        + " baseActivity=" + taskInfo.baseActivity
+                        + (isEvicted ? " (EVICTED)" : ""));
             }
+        }
+        if (!mEvictedTaskIds.isEmpty()) {
+            pw.println(prefix + "mEvictedTaskIds=" + mEvictedTaskIds);
         }
         pw.println(prefix + "mHasRootTask=" + mHasRootTask);
         pw.println(prefix + "mVisible=" + mVisible);

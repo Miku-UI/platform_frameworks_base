@@ -22,31 +22,31 @@ import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.style.ImageSpan
-import com.android.internal.R
+import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
-import com.android.systemui.statusbar.notification.collection.coordinator.shared.NotificationSummarizationAllowAnimation
 import javax.inject.Inject
 
-class SummarizationDecorator @Inject constructor(@ShadeDisplayAware private val context: Context) {
+@SysUISingleton
+open class SummarizationDecorator
+@Inject
+constructor(@ShadeDisplayAware private val context: Context) {
     fun decorateSummarization(entry: NotificationEntry, existingIcon: Drawable?): Drawable? {
-        val iconRes =
-            if (NotificationSummarizationAllowAnimation.isEnabled)
-                context.getDrawable(
-                    com.android.systemui.res.R.drawable.generic_noti_summarization_animated
-                )
-            else context.getDrawable(com.android.internal.R.drawable.ic_notification_summarization)
-        val icon = existingIcon ?: iconRes?.mutate()
-        val imageSpan =
-            icon?.let {
-                it.setBounds(
-                    /* left= */ 0,
-                    /* top= */ 0,
-                    icon.getIntrinsicWidth(),
-                    icon.getIntrinsicHeight(),
-                )
-                ImageSpan(it, ImageSpan.ALIGN_CENTER)
+        val iconRes = getIconRes()
+        val icon = existingIcon ?: iconRes
+        val imageSpan = icon?.let {
+            it.setBounds(
+                /* left= */ 0,
+                /* top= */ 0,
+                icon.getIntrinsicWidth(),
+                icon.getIntrinsicHeight(),
+            )
+            ImageSpan(it, ImageSpan.ALIGN_CENTER).apply {
+                contentDescription =
+                    context.getString(R.string.summarization_icon_content_description)
             }
+        }
         val decoratedSummary =
             SpannableStringBuilder()
                 .append("  ", imageSpan, 0)
@@ -57,5 +57,17 @@ class SummarizationDecorator @Inject constructor(@ShadeDisplayAware private val 
             decoratedSummary,
         )
         return icon
+    }
+
+    open fun getIconRes(): Drawable? {
+        return context
+            .getDrawable(com.android.internal.R.drawable.ic_notification_summarization)
+            ?.mutate()
+    }
+
+    open fun getEndStateIconRes(): Drawable? {
+        return context
+            .getDrawable(com.android.internal.R.drawable.ic_notification_summarization)
+            ?.mutate()
     }
 }

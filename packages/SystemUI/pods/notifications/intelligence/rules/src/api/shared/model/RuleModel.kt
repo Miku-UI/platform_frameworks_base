@@ -22,17 +22,24 @@ package com.android.systemui.notifications.intelligence.rules.shared.model
  *
  * See also: [DraftRuleModel] for rules that are still being drafted.
  */
-public data class RuleModel(
+data class RuleModel(
     /** A unique identifier for the rule. See [android.app.NotificationRule.getId]. */
-    public val id: Int,
+    val id: Int,
     /** The action to apply to the notification. See [android.app.NotificationRule.getAction]. */
-    public val action: ActionModel,
+    val action: ActionModel,
     /**
      * The filter for which notifications this rule applies to. Null if no filters are included.
      *
      * TODO: b/478225883 - Support a list of filters.
      */
-    public val filter: FilterModel?,
+    val filter: FilterModel?,
+    /**
+     * Conditions for when a notification rule should be active. Null if there are no conditions.
+     * See [android.app.NotificationRule.Condition].
+     */
+    val conditions: ConditionsModel? = null,
+    /** True if this is a system-owned rule. See [android.app.NotificationRule.isSystemRule]. */
+    val isSystemRule: Boolean = false,
 )
 
 /** Represents a specific filter on a rule. See [android.app.NotificationRule.Filter]. */
@@ -47,7 +54,12 @@ data class FilterModel(
      * The apps that this rule applies to. Null if included apps are not part of the rule filter.
      * See [android.app.NotificationRule.Filter.getIncludedPackageUids].
      */
-    val includedApps: IncludedAppsModel? = null,
+    val includedApps: AppsListModel? = null,
+    /**
+     * The apps that this rule should *not* apply to. Null if excluded apps are not part of the rule
+     * filter. See [android.app.NotificationRule.Filter.getExcludedPackageUids].
+     */
+    val excludedApps: AppsListModel? = null,
     /**
      * The keywords that this rule applies to. Null if keywords are not part of the rule filter. See
      * [android.app.NotificationRule.Filter.getKeywords].
@@ -56,5 +68,5 @@ data class FilterModel(
 ) {
     /** Returns true if at least one field in the filter is filled in with content. */
     val hasContent: Boolean
-        get() = people != null || includedApps != null || keywords != null
+        get() = people != null || includedApps != null || excludedApps != null || keywords != null
 }

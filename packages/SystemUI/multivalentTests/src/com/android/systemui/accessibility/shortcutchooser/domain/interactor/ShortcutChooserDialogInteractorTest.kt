@@ -16,16 +16,17 @@
 
 package com.android.systemui.accessibility.shortcutchooser.domain.interactor
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.UserHandle
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.provider.Settings
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.Display.INVALID_DISPLAY
-import android.view.accessibility.Flags as AccessibilityFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.accessibility.common.ShortcutChooserDialogConstants
@@ -52,42 +53,47 @@ import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
-@EnableFlags(AccessibilityFlags.FLAG_ENABLE_A11Y_TOP_ROW_SHORTCUT)
 class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
     private companion object {
         const val TALKBACK_TARGET_NAME = "fakeTalkBackTargetName"
         const val MAGNIFICATION_TARGET_NAME = "fakeMagnificationTargetName"
         const val HSU_EXCLUDED_TARGET_NAME = "fakeHsuExcludedTargetName"
         const val KEYGUARD_EXCLUDED_TARGET_NAME = "fakeKeyguardTargetName"
+
+        const val TEST_SUW_ASSISTIVE_OPTIONS_ACTIVITY =
+            "com.google.android.desktop.setupwizard/.ASSISTIVE_OPTIONS"
     }
 
     private val kosmos = testKosmosNew()
 
     private val mockRepository = mock<AccessibilityShortcutsRepository>()
 
-    private val Kosmos.underTest by
-        Kosmos.Fixture {
-            ShortcutChooserDialogInteractor(
-                context,
-                mockRepository,
-                displayRepository,
-                userRepository,
-                fakeHeadlessSystemUserMode,
-                keyguardInteractor,
-                broadcastDispatcher,
-            )
-        }
+    private fun Kosmos.createUnderTest(customContext: Context = context) =
+        ShortcutChooserDialogInteractor(
+            customContext,
+            mockRepository,
+            displayRepository,
+            userRepository,
+            fakeHeadlessSystemUserMode,
+            keyguardInteractor,
+            broadcastDispatcher,
+        )
+
+    private val Kosmos.underTest by Kosmos.Fixture { createUnderTest() }
 
     @Before
     fun setUp() {
@@ -127,18 +133,59 @@ class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun dialogRequest_topRowKeyType_inOOBE_emitsQuickAccessRequest() =
+    @EnableFlags(SystemUIFlags.FLAG_ACCESSIBILITY_KEY_LAUNCH_SUW_ASSISTIVE_OPTIONS_IN_OOBE)
+    fun dialogRequest_topRowKeyType_inOOBE_redirectsToSetupWizard_emitsNothing() =
         kosmos.runTest {
             setOobeCompleted(false)
+            setSetupWizardAssistiveOptionsActivityConfig(TEST_SUW_ASSISTIVE_OPTIONS_ACTIVITY)
+
+            val spyContext = spy(context as Context)
+            val customUnderTest = createUnderTest(spyContext)
+
+            val requestModels by collectValues(customUnderTest.dialogRequest)
+
+            sendIntentBroadcast(UserShortcutType.TOP_ROW_KEY, DEFAULT_DISPLAY)
+
+            assertThat(requestModels).isEmpty()
+
+            val intentCaptor = org.mockito.kotlin.argumentCaptor<Intent>()
+            verify(spyContext).startActivityAsUser(intentCaptor.capture(), eq(UserHandle.CURRENT))
+
+            val expectedComponent =
+                ComponentName.unflattenFromString(TEST_SUW_ASSISTIVE_OPTIONS_ACTIVITY)!!
+            val capturedIntent = intentCaptor.firstValue
+            assertThat(capturedIntent.action).isEqualTo(expectedComponent.className)
+            assertThat(capturedIntent.`package`).isEqualTo(expectedComponent.packageName)
+        }
+
+    @Test
+    @EnableFlags(SystemUIFlags.FLAG_ACCESSIBILITY_KEY_LAUNCH_SUW_ASSISTIVE_OPTIONS_IN_OOBE)
+    fun dialogRequest_topRowKeyType_inOOBE_withConfigsEmpty_doesNotLaunchSetupWizard() =
+        kosmos.runTest {
+            setOobeCompleted(false)
+            setSetupWizardAssistiveOptionsActivityConfig("")
+
+            val requestModels by collectValues(underTest.dialogRequest)
+
+            sendIntentBroadcast(UserShortcutType.TOP_ROW_KEY, DEFAULT_DISPLAY)
+
+            // Still returns null unconditionally, so request models list stays empty
+            assertThat(requestModels).isEmpty()
+        }
+
+    @Test
+    @DisableFlags(SystemUIFlags.FLAG_ACCESSIBILITY_KEY_LAUNCH_SUW_ASSISTIVE_OPTIONS_IN_OOBE)
+    fun dialogRequest_topRowKeyType_inOOBE_withSuwFlagDisabled_fallsBackToQuickAccess() =
+        kosmos.runTest {
+            setOobeCompleted(false)
+            setSetupWizardAssistiveOptionsActivityConfig(TEST_SUW_ASSISTIVE_OPTIONS_ACTIVITY)
 
             val requestModels by collectValues(underTest.dialogRequest)
 
             sendIntentBroadcast(UserShortcutType.TOP_ROW_KEY, DEFAULT_DISPLAY)
 
             assertThat(requestModels)
-                .isEqualTo(
-                    listOf(DialogRequestModel(UserShortcutType.QUICK_ACCESS, DEFAULT_DISPLAY))
-                )
+                .containsExactly(DialogRequestModel(UserShortcutType.QUICK_ACCESS, DEFAULT_DISPLAY))
         }
 
     @Test
@@ -189,7 +236,6 @@ class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
     fun dialogRequest_quickAccess_validDisplay_emitsRequestModel() =
         kosmos.runTest {
             val requestModel by collectLastValue(underTest.dialogRequest)
@@ -201,18 +247,6 @@ class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
-    fun dialogRequest_quickAccess_withFlagDisabled_validDisplay_emitsNull() =
-        kosmos.runTest {
-            val requestModel by collectLastValue(underTest.dialogRequest)
-
-            sendIntentBroadcast(UserShortcutType.QUICK_ACCESS, DEFAULT_DISPLAY)
-
-            assertThat(requestModel).isNull()
-        }
-
-    @Test
-    @EnableFlags(SystemUIFlags.FLAG_LAUNCH_ACCESSIBILITY_QUICK_ACCESS_DIALOG_PERMISSION)
     fun dialogRequest_quickAccess_invalidDisplay_emitsNull() =
         kosmos.runTest {
             val requestModel by collectLastValue(underTest.dialogRequest)
@@ -452,6 +486,42 @@ class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
         }
 
     @Test
+    fun disableAllShortcutTargetsForType_disablesAssignedShortcuts() =
+        kosmos.runTest {
+            val shortcutType = UserShortcutType.QUICK_ACCESS
+            val targetName1 = "com.android.test/TestService1"
+            val targetName2 = "com.android.test/TestService2"
+            val targets =
+                listOf(
+                    createTargetModel(shortcutType, targetName1, isAssigned = true),
+                    createTargetModel(shortcutType, targetName2, isAssigned = true),
+                )
+            whenever(mockRepository.getSelectedAccessibilityTargetsInfo(shortcutType))
+                .thenReturn(targets)
+
+            underTest.disableAllShortcutTargetsForType(shortcutType)
+
+            verify(mockRepository)
+                .enableShortcutsForTargets(
+                    eq(false),
+                    eq(shortcutType),
+                    eq(setOf(targetName1, targetName2)),
+                )
+        }
+
+    @Test
+    fun disableAllShortcutTargetsForType_emptyTargets_doesNothing() =
+        kosmos.runTest {
+            val shortcutType = UserShortcutType.QUICK_ACCESS
+            whenever(mockRepository.getSelectedAccessibilityTargetsInfo(shortcutType))
+                .thenReturn(emptyList())
+
+            underTest.disableAllShortcutTargetsForType(shortcutType)
+
+            verify(mockRepository, never()).enableShortcutsForTargets(anyBoolean(), anyInt(), any())
+        }
+
+    @Test
     fun performAccessibilityShortcut_topRowKeyType_toggleMagnification() =
         kosmos.runTest {
             val displayId = DEFAULT_DISPLAY
@@ -539,5 +609,11 @@ class ShortcutChooserDialogInteractorTest : SysuiTestCase() {
             context.contentResolver,
             Settings.Secure.USER_SETUP_COMPLETE,
             if (completed) 1 else 0,
+        )
+
+    private fun setSetupWizardAssistiveOptionsActivityConfig(activityName: String) =
+        context.orCreateTestableResources.addOverride(
+            com.android.internal.R.string.config_setupWizardAssistiveOptionsActivity,
+            activityName,
         )
 }

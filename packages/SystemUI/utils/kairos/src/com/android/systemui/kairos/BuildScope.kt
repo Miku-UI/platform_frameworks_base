@@ -21,9 +21,10 @@ import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.NameTag
 import com.android.systemui.kairos.util.map
 import com.android.systemui.kairos.util.maybeOf
-import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.kairos.util.operatorName
 import com.android.systemui.kairos.util.plus
 import com.android.systemui.kairos.util.toNameData
+import java.util.Collections.singletonMap
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
@@ -85,10 +86,6 @@ interface BuildScope : HasNetwork, StateScope {
      * [transform] can perform modifications to the Kairos network via its [BuildScope] receiver.
      * Unlike [mapLatestBuild], these modifications are not undone with each subsequent emission of
      * the original [Events].
-     *
-     * **NOTE:** This API does not [observe] the original [Events], meaning that unless the returned
-     * (or a downstream) [Events] is observed separately, [transform] will not be invoked, and no
-     * internal side-effects will occur.
      */
     fun <A, B> Events<A>.mapBuild(name: NameTag? = null, transform: BuildScope.(A) -> B): Events<B>
 
@@ -251,7 +248,7 @@ interface BuildScope : HasNetwork, StateScope {
      * @see observe
      */
     fun <A> Events<A>.observeBuild(block: BuildScope.(A) -> Unit): DisposableHandle =
-        observeBuild(nameTag("Events.observeBuild").toNameData("Events.observeBuild"), this, block)
+        observeBuild(operatorName("Events.observeBuild"), this, block)
 
     /**
      * Returns a [StateFlow] whose [value][StateFlow.value] tracks the current
@@ -265,7 +262,7 @@ interface BuildScope : HasNetwork, StateScope {
      * whenever this [Events] emits.
      */
     fun <A> Events<A>.toSharedFlow(replay: Int = 0): SharedFlow<A> =
-        toSharedFlow(nameTag("Events.toSharedFlow").toNameData("Events.toSharedFlow"), this, replay)
+        toSharedFlow(operatorName("Events.toSharedFlow"), this, replay)
 
     /**
      * Returns a [State] that holds onto the value returned by applying the most recently emitted
@@ -277,11 +274,7 @@ interface BuildScope : HasNetwork, StateScope {
      * are cancelled).
      */
     fun <A> Events<BuildSpec<A>>.holdLatestSpec(initialSpec: BuildSpec<A>): State<A> =
-        holdLatestSpec(
-            nameTag("Events.holdLatestSpec").toNameData("Events.holdLatestSpec"),
-            this,
-            initialSpec,
-        )
+        holdLatestSpec(operatorName("Events.holdLatestSpec"), this, initialSpec)
 
     /**
      * Returns a [State] containing the value returned by applying the [BuildSpec] held by the
@@ -292,7 +285,7 @@ interface BuildScope : HasNetwork, StateScope {
      * are cancelled).
      */
     fun <A> State<BuildSpec<A>>.applyLatestSpec(): State<A> =
-        applyLatestSpec(nameTag("State.applyLatestSpec").toNameData("State.applyLatestSpec"), this)
+        applyLatestSpec(operatorName("State.applyLatestSpec"), this)
 
     /**
      * Returns an [Events] containing the results of applying each [BuildSpec] emitted from the
@@ -303,10 +296,7 @@ interface BuildScope : HasNetwork, StateScope {
      * are cancelled).
      */
     fun <A> Events<BuildSpec<A>>.applyLatestSpec(): Events<A> =
-        applyLatestSpec(
-            nameTag("Events.applyLatestSpec").toNameData("Events.applyLatestSpec"),
-            this,
-        )
+        applyLatestSpec(operatorName("Events.applyLatestSpec"), this)
 
     /**
      * Returns an [Events] that switches to a new [Events] produced by [transform] every time the
@@ -317,11 +307,7 @@ interface BuildScope : HasNetwork, StateScope {
      * [observers][observe] are unregistered, and any pending [effects][effect] are cancelled).
      */
     fun <A, B> Events<A>.flatMapLatestBuild(transform: BuildScope.(A) -> Events<B>): Events<B> =
-        flatMapLatestBuild(
-            nameTag("Events.flatMapLatestBuild").toNameData("Events.flatMapLatestBuild"),
-            this,
-            transform,
-        )
+        flatMapLatestBuild(operatorName("Events.flatMapLatestBuild"), this, transform)
 
     /**
      * Returns a [State] by applying [transform] to the value held by the original [State].
@@ -331,11 +317,7 @@ interface BuildScope : HasNetwork, StateScope {
      * [observers][observe] are unregistered, and any pending [effects][effect] are cancelled).
      */
     fun <A, B> State<A>.flatMapLatestBuild(transform: BuildScope.(A) -> State<B>): State<B> =
-        flatMapLatestBuild(
-            nameTag("State.flatMapLatestBuild").toNameData("State.flatMapLatestBuild"),
-            this,
-            transform,
-        )
+        flatMapLatestBuild(operatorName("State.flatMapLatestBuild"), this, transform)
 
     /**
      * Returns a [State] that transforms the value held inside this [State] by applying it to the
@@ -362,11 +344,7 @@ interface BuildScope : HasNetwork, StateScope {
     fun <A : Any?, B> Events<BuildSpec<B>>.applyLatestSpec(
         initialSpec: BuildSpec<A>
     ): Pair<Events<B>, DeferredValue<A>> =
-        applyLatestSpec(
-            nameTag("Events.applyLatestSpec").toNameData("Events.applyLatestSpec"),
-            this,
-            initialSpec,
-        )
+        applyLatestSpec(operatorName("Events.applyLatestSpec"), this, initialSpec)
 
     /**
      * Returns an [Events] containing the results of applying [transform] to each value of the
@@ -419,7 +397,7 @@ interface BuildScope : HasNetwork, StateScope {
         transform: BuildScope.(A) -> B,
     ): Pair<Events<B>, DeferredValue<B>> =
         mapLatestBuildDeferred(
-            nameTag("Events.mapLatestBuildDeferred").toNameData("Events.mapLatestBuildDeferred"),
+            operatorName("Events.mapLatestBuildDeferred"),
             this,
             initialValue,
             transform,
@@ -442,7 +420,7 @@ interface BuildScope : HasNetwork, StateScope {
         numKeys: Int? = null,
     ): Pair<Events<Map<K, Maybe<A>>>, DeferredValue<Map<K, B>>> =
         applyLatestSpecForKey(
-            nameTag("Events.applyLatestSpecForKey").toNameData("Events.applyLatestSpecForKey"),
+            operatorName("Events.applyLatestSpecForKey"),
             this,
             initialSpecs,
             numKeys,
@@ -479,11 +457,7 @@ interface BuildScope : HasNetwork, StateScope {
     fun <K, V> Events<Map<K, Maybe<BuildSpec<V>>>>.applyLatestSpecForKey(
         numKeys: Int? = null
     ): Events<Map<K, Maybe<V>>> =
-        applyLatestSpecForKey(
-            nameTag("Events.applyLatestSpecForKey").toNameData("Events.applyLatestSpecForKey"),
-            this,
-            numKeys,
-        )
+        applyLatestSpecForKey(operatorName("Events.applyLatestSpecForKey"), this, numKeys)
 
     /**
      * Returns a [State] containing the latest results of applying each [BuildSpec] emitted from the
@@ -501,7 +475,7 @@ interface BuildScope : HasNetwork, StateScope {
         numKeys: Int? = null,
     ): Incremental<K, V> =
         holdLatestSpecForKey(
-            nameTag("Events.holdLatestSpecForKey").toNameData("Events.holdLatestSpecForKey"),
+            operatorName("Events.holdLatestSpecForKey"),
             this,
             initialSpecs,
             numKeys,
@@ -523,7 +497,7 @@ interface BuildScope : HasNetwork, StateScope {
         numKeys: Int? = null,
     ): Incremental<K, V> =
         holdLatestSpecForKey(
-            nameTag("Events.holdLatestSpecForKey").toNameData("Events.holdLatestSpecForKey"),
+            operatorName("Events.holdLatestSpecForKey"),
             this,
             initialSpecs,
             numKeys,
@@ -548,7 +522,7 @@ interface BuildScope : HasNetwork, StateScope {
         transform: BuildScope.(K, A) -> B,
     ): Pair<Events<Map<K, Maybe<B>>>, DeferredValue<Map<K, B>>> =
         mapLatestBuildForKey(
-            nameTag("Events.mapLatestBuildForKey").toNameData("Events.mapLatestBuildForKey"),
+            operatorName("Events.mapLatestBuildForKey"),
             this,
             initialValues,
             numKeys,
@@ -574,7 +548,7 @@ interface BuildScope : HasNetwork, StateScope {
         transform: BuildScope.(K, A) -> B,
     ): Pair<Events<Map<K, Maybe<B>>>, DeferredValue<Map<K, B>>> =
         mapLatestBuildForKey(
-            nameTag("Events.mapLatestBuildForKey").toNameData("Events.mapLatestBuildForKey"),
+            operatorName("Events.mapLatestBuildForKey"),
             this,
             initialValues,
             numKeys,
@@ -597,16 +571,28 @@ interface BuildScope : HasNetwork, StateScope {
         numKeys: Int? = null,
         transform: BuildScope.(K, A) -> B,
     ): Events<Map<K, Maybe<B>>> =
-        mapLatestBuildForKey(
-            nameTag("Events.mapLatestBuildForKey").toNameData("Events.mapLatestBuildForKey"),
-            this,
-            numKeys,
-            transform,
-        )
+        mapLatestBuildForKey(operatorName("Events.mapLatestBuildForKey"), this, numKeys, transform)
+
+    /**
+     * Returns an [Incremental] containing the results of applying [transform] to each entry of the
+     * original [Incremental].
+     *
+     * [transform] can perform modifications to the Kairos network via its [BuildScope] receiver.
+     * With each invocation of [transform], changes from the previous invocation with the same key
+     * are undone (any registered [observers][observe] are unregistered, and any pending
+     * [side-effects][effect] are cancelled).
+     *
+     * If the [Maybe] value for an associated key is [absent][Maybe.absent], then the
+     * previously-active [BuildSpec] will be undone with no replacement.
+     */
+    fun <K, A, B> Incremental<K, A>.mapLatestBuildForKey(
+        transform: BuildScope.(K, A) -> B
+    ): Incremental<K, B> =
+        mapValues { (k, a) -> buildSpec { transform(k, a) } }.applyLatestSpecForKey()
 
     /** Returns a [Deferred] containing the next value to be emitted from this [Events]. */
     fun <R> Events<R>.nextDeferred(): Deferred<R> =
-        nextDeferred(nameTag("Events.nextDeferred").toNameData("Events.nextDeferred"), this)
+        nextDeferred(operatorName("Events.nextDeferred"), this)
 
     /** Returns a [State] that reflects the [StateFlow.value] of this [StateFlow]. */
     fun <A> StateFlow<A>.toState(name: NameTag? = null): State<A> =
@@ -632,12 +618,7 @@ interface BuildScope : HasNetwork, StateScope {
      * ```
      */
     fun <A, B> Flow<A>.scanToState(initialValue: B, operation: (B, A) -> B): State<B> =
-        scanToState(
-            nameTag("Flow.scanToState").toNameData("Flow.scanToState"),
-            this,
-            initialValue,
-            operation,
-        )
+        scanToState(operatorName("Flow.scanToState"), this, initialValue, operation)
 
     /**
      * Shorthand for:
@@ -658,11 +639,7 @@ interface BuildScope : HasNetwork, StateScope {
      * cancelled).
      */
     fun <A> Events<A>.observeLatestBuild(block: BuildScope.(A) -> Unit): DisposableHandle =
-        observeLatestBuild(
-            nameTag("Events.observeLatestBuild").toNameData("Events.observeLatestBuild"),
-            this,
-            block,
-        )
+        observeLatestBuild(operatorName("Events.observeLatestBuild"), this, block)
 
     /**
      * Invokes [block] whenever this [Events] emits a value, allowing side-effects to be safely
@@ -671,11 +648,7 @@ interface BuildScope : HasNetwork, StateScope {
      * With each invocation of [block], running effects from the previous invocation are cancelled.
      */
     fun <A> Events<A>.observeLatest(block: EffectScope.(A) -> Unit): DisposableHandle =
-        observeLatest(
-            nameTag("Events.observeLatest").toNameData("Events.observeLatest"),
-            this,
-            block,
-        )
+        observeLatest(operatorName("Events.observeLatest"), this, block)
 
     /**
      * Invokes [block] with the value held by this [State], allowing side-effects to be safely
@@ -685,12 +658,7 @@ interface BuildScope : HasNetwork, StateScope {
      */
     fun <A> State<A>.observeLatestSync(
         block: TransactionEffectScope.(A) -> Unit
-    ): DisposableHandle =
-        observeLatestSync(
-            nameTag("State.observeLatestSync").toNameData("State.observeLatestSync"),
-            this,
-            block,
-        )
+    ): DisposableHandle = observeLatestSync(operatorName("State.observeLatestSync"), this, block)
 
     /**
      * Applies [block] to the value held by this [State]. [block] receives an [BuildScope] that can
@@ -728,7 +696,7 @@ interface BuildScope : HasNetwork, StateScope {
      * ```
      */
     fun <A> State<A>.observeBuild(block: BuildScope.(A) -> Unit): DisposableHandle =
-        observeBuild(nameTag("State.observeBuild").toNameData("State.observeBuild"), this, block)
+        observeBuild(operatorName("State.observeBuild"), this, block)
 
     /**
      * Invokes [block] with the current value of this [State], re-invoking whenever it changes,
@@ -770,8 +738,10 @@ interface BuildScope : HasNetwork, StateScope {
      *
      * @see observe
      */
-    fun <A> State<A>.observeSync(block: TransactionEffectScope.(A) -> Unit = {}): DisposableHandle =
-        observeSync(nameTag("State.observeSync").toNameData("State.observeSync"), this, block)
+    fun <A> State<A>.observeSync(
+        name: NameTag? = null,
+        block: TransactionEffectScope.(A) -> Unit = {},
+    ): DisposableHandle = observeSync(name.toNameData("State.observeSync"), this, block)
 }
 
 /**
@@ -942,12 +912,7 @@ internal fun BuildScope.launchEffect(
 fun <R> BuildScope.asyncEffect(
     context: CoroutineContext = EmptyCoroutineContext,
     block: suspend KairosCoroutineScope.() -> R,
-): Deferred<R> =
-    asyncEffect(
-        nameTag("BuildScope.asyncEffect").toNameData("BuildScope.asyncEffect"),
-        context,
-        block,
-    )
+): Deferred<R> = asyncEffect(operatorName("BuildScope.asyncEffect"), context, block)
 
 internal fun <R> BuildScope.asyncEffect(
     nameData: NameData,
@@ -971,12 +936,7 @@ internal fun <R> BuildScope.asyncEffect(
 fun BuildScope.launchScope(
     coroutineContext: CoroutineContext = EmptyCoroutineContext,
     block: BuildSpec<*>,
-): Job =
-    launchScope(
-        nameTag("BuildScope.launchScope").toNameData("BuildScope.launchScope"),
-        coroutineContext,
-        block,
-    )
+): Job = launchScope(operatorName("BuildScope.launchScope"), coroutineContext, block)
 
 internal fun BuildScope.launchScope(
     nameData: NameData,
@@ -1006,12 +966,7 @@ fun <In, Out> BuildScope.coalescingEvents(
     coalesce: KairosScope.(old: Out, new: In) -> Out,
     builder: suspend CoalescingEventProducerScope<In>.() -> Unit,
 ): Events<Out> =
-    coalescingEvents(
-        nameTag("BuildScope.coalescingEvents").toNameData("BuildScope.coalescingEvents"),
-        initialValue,
-        coalesce,
-        builder,
-    )
+    coalescingEvents(operatorName("BuildScope.coalescingEvents"), initialValue, coalesce, builder)
 
 internal fun <In, Out> BuildScope.coalescingEvents(
     nameData: NameData,
@@ -1037,11 +992,7 @@ internal fun <In, Out> BuildScope.coalescingEvents(
  */
 fun <T> BuildScope.conflatedEvents(
     builder: suspend CoalescingEventProducerScope<T>.() -> Unit
-): Events<T> =
-    conflatedEvents(
-        nameTag("BuildScope.conflatedEvents").toNameData("BuildScope.conflatedEvents"),
-        builder,
-    )
+): Events<T> = conflatedEvents(operatorName("BuildScope.conflatedEvents"), builder)
 
 internal fun <T> BuildScope.conflatedEvents(
     nameData: NameData,
@@ -1160,8 +1111,10 @@ internal fun <A : Any?, B> BuildScope.applyLatestSpec(
     val (events, result) =
         applyLatestSpecForKey(
             nameData + "applyLatestSpecForKey",
-            events.mapCheap { spec -> mapOf(Unit to Maybe.present(spec)) },
-            initialSpecs = mapOf(Unit to initialSpec),
+            events.mapCheap(nameData + "singletonMap") { spec ->
+                singletonMap(Unit, Maybe.present(spec))
+            },
+            initialSpecs = singletonMap(Unit, initialSpec),
             numKeys = 1,
         )
     val outEvents: Events<B> =
@@ -1428,8 +1381,8 @@ internal fun <A> BuildScope.observeBuild(
     state: State<A>,
     block: BuildScope.(A) -> Unit,
 ): DisposableHandle {
-    // TODO: defer this so that it isn't invoked if the handle is disposed immediately?
-    block(state.sample())
+    // TODO: ensure that block isn't invoked w/ current value if the handle is disposed immediately?
+    deferredBuildScope { block(state.sample()) }
     return observeBuild(nameData, state.changes(nameData + "changes"), block)
 }
 
@@ -1438,16 +1391,17 @@ internal fun <A> BuildScope.observe(
     state: State<A>,
     coroutineContext: CoroutineContext,
     block: EffectScope.(A) -> Unit,
-): DisposableHandle =
-    now.map(nameData + "sampleNow") { state.sample() }
-        .mergeWith(nameData + "currentOrNew", state.changes(nameData + "changes")) { _, new -> new }
-        .observe(coroutineContext, nameData, block)
+): DisposableHandle {
+    val init = state.sampleDeferred()
+    effect { block(init.value) }
+    return state.changes(nameData + "changes").observe(coroutineContext, nameData, block)
+}
 
 internal fun <A> BuildScope.observeSync(
     nameData: NameData,
     state: State<A>,
     block: TransactionEffectScope.(A) -> Unit = {},
-): DisposableHandle =
-    now.map(nameData + "sampleNow") { state.sample() }
-        .mergeWith(nameData + "currentOrNew", state.changes(nameData + "changes")) { _, new -> new }
-        .observeSync(nameData, block)
+): DisposableHandle {
+    effectSync { block(state.sample()) }
+    return state.changes(nameData + "changes").observeSync(nameData, block)
+}

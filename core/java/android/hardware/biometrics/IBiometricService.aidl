@@ -26,6 +26,9 @@ import android.hardware.biometrics.ITestSession;
 import android.hardware.biometrics.ITestSessionCallback;
 import android.hardware.biometrics.PromptInfo;
 import android.hardware.biometrics.SensorPropertiesInternal;
+import android.os.Bundle;
+import android.view.SurfaceControlViewHost.SurfacePackage;
+import android.hardware.biometrics.IBiometricSysuiEvents;
 
 /**
  * Communication channel from AuthService to BiometricService.
@@ -50,6 +53,14 @@ interface IBiometricService {
     @EnforcePermission("USE_BIOMETRIC_INTERNAL")
     long authenticate(IBinder token, long operationId, int userId,
             IBiometricServiceReceiver receiver, String opPackageName, in PromptInfo promptInfo);
+
+    // Updates client receiver.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void updateClientReceiver(IBinder token, IBiometricServiceReceiver receiver, long requestId);
+
+    // Gets the request id of the current authentication session.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    long getCurrentAuthenticationRequestId();
 
     // Cancel authentication for the given requestId.
     @EnforcePermission("USE_BIOMETRIC_INTERNAL")
@@ -124,4 +135,37 @@ interface IBiometricService {
     // Returns a bit field of the authentication modalities that are supported by this device.
     @EnforcePermission("USE_BIOMETRIC_INTERNAL")
     int getSupportedModalities(int authenticators);
+
+    // Sets the embedded content for the given requestId.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void setEmbeddedContentState(long requestId, in Bundle state);
+
+    // Gets the embedded content state for the given requestId.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    Bundle getEmbeddedContentState(long requestId);
+
+    // Called once the surface package for the given requestId is available
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void onSurfacePackageAvailable(IBinder token, long requestId, in SurfacePackage surfacePackage,
+            int width, int height);
+
+    // Pauses biometric authentication for the given session.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    oneway void pauseAuthentication(long sessionId);
+
+    // Activates delayed/paused biometric authentication for the given session.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    oneway void resumeAuthentication(long sessionId);
+
+    // Sets whether authentication is delayed for the given session.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void setIsAuthenticationDelayed(long sessionId, boolean isDelayed);
+
+    // Updates the next translation offset for the given requestId.
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void updateNextTranslationOffset(long requestId, int offset);
+
+    // Registers the SystemUI events receiver for biometric prompts
+    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
+    void registerSysuiEvents(IBiometricSysuiEvents sysui);
 }

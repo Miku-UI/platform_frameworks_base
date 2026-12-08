@@ -25,11 +25,14 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.os.Handler
 import android.os.UserManager
+import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.view.IWindowManager
 import android.view.MotionEvent
+import android.view.SurfaceControl
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,6 +42,7 @@ import com.android.internal.logging.InstanceIdSequence
 import com.android.internal.logging.testing.UiEventLoggerFake
 import com.android.internal.protolog.ProtoLog
 import com.android.internal.statusbar.IStatusBarService
+import com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_TO_FULLSCREEN
 import com.android.wm.shell.R
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.bubbles.Bubble
@@ -95,8 +99,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 /** Tests for [BubbleBarLayerView] */
 @SmallTest
@@ -124,6 +133,7 @@ class BubbleBarLayerViewTest {
     private lateinit var bgExecutor: TestShellExecutor
     private lateinit var bubbleLogger: BubbleLogger
     private lateinit var testBubblesList: MutableList<Bubble>
+    private lateinit var bubbleData: BubbleData
     private lateinit var dragZoneFactory: DragZoneFactory
     private lateinit var sessionTracker: BubbleSessionTracker
     private lateinit var bubbleStateListener: FakeBubbleStateListener
@@ -148,7 +158,7 @@ class BubbleBarLayerViewTest {
 
         val windowManager = context.getSystemService(WindowManager::class.java)
 
-        bubblePositioner = BubblePositioner(context, windowManager)
+        bubblePositioner = BubblePositioner(context, windowManager, bubbleFeatureConfig)
         bubblePositioner.setShowingInBubbleBar(true)
         val deviceConfig =
             DeviceConfig(
@@ -162,7 +172,7 @@ class BubbleBarLayerViewTest {
         bubblePositioner.update(deviceConfig)
 
         testBubblesList = mutableListOf()
-        val bubbleData =
+        bubbleData =
             mock<BubbleData> {
                 on { bubbles } doReturn testBubblesList
                 on { hasBubbles() } doReturn testBubblesList.isNotEmpty()
@@ -195,7 +205,7 @@ class BubbleBarLayerViewTest {
                 FakeBubbleUserResolver(),
             )
 
-        bubbleController =
+        val realController =
             createBubbleController(
                 bubbleData,
                 windowManager,
@@ -204,16 +214,26 @@ class BubbleBarLayerViewTest {
                 mainExecutor,
                 bgExecutor,
             )
-        bubbleController.asBubbles().setSysuiProxy(mock<SysuiProxy>())
+        bubbleController = spy(realController)
+        val mockProxy = mock<SysuiProxy>()
+        bubbleController.asBubbles().setSysuiProxy(mockProxy)
+        whenever(bubbleController.sysuiProxy).doReturn(mockProxy)
         bubbleStateListener = FakeBubbleStateListener()
         bubbleController.registerBubbleStateListener(bubbleStateListener)
         bubbleController.setLauncherHasBubbleBar(true)
         // Flush so that proxy gets set
         mainExecutor.flushAll()
 
+        val mockAccessibilityManager = mock<AccessibilityManager>()
+        whenever(mockAccessibilityManager.isEnabled).thenReturn(false)
+        whenever(mockAccessibilityManager.isTouchExplorationEnabled).thenReturn(false)
+        val spyContext = spy(context)
+        whenever(spyContext.getSystemService(AccessibilityManager::class.java))
+            .thenReturn(mockAccessibilityManager)
+
         bubbleBarLayerView =
             BubbleBarLayerView(
-                context,
+                spyContext,
                 bubbleController,
                 bubbleData,
                 bubbleFeatureConfig,
@@ -256,7 +276,6 @@ class BubbleBarLayerViewTest {
             BubbleDataRepository(
                 mock<LauncherApps>(),
                 mainExecutor,
-                bgExecutor,
                 BubblePersistentRepository(context),
             )
 
@@ -481,6 +500,49 @@ class BubbleBarLayerViewTest {
         assertThat(uiEventLoggerFake.logs[0]).hasBubbleInfo(bubble)
     }
 
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun testEventLogging_moveToFullscreen() {
+        val bubble = createBubble("first")
+        bubblePositioner.bubbleBarLocation = BubbleBarLocation.RIGHT
+
+        getInstrumentation().runOnMainSync {
+            bubbleBarLayerView.showExpandedView(bubble)
+            bubble.bubbleBarExpandedView!!.onContentVisibilityChanged(true /* visible */)
+        }
+        waitForExpandedViewAnimation()
+
+        val handleView = bubbleBarLayerView.findViewById<View>(R.id.bubble_bar_handle_view)
+        assertThat(handleView).isNotNull()
+
+        val dragZones =
+            dragZoneFactory.createSortedDragZones(
+                DraggedObject.ExpandedView(BubbleBarLocation.RIGHT)
+            )
+        val rightDragZone = dragZones.filterIsInstance<DragZone.Bubble.Right>().first()
+        val rightPoint =
+            PointF(
+                rightDragZone.bounds.rect.centerX().toFloat(),
+                rightDragZone.bounds.rect.centerY().toFloat(),
+            )
+        val fullscreenDragZone = dragZones.filterIsInstance<DragZone.FullScreen>().first()
+        val fullscreenPoint =
+            PointF(
+                fullscreenDragZone.bounds.rect.centerX().toFloat(),
+                fullscreenDragZone.bounds.rect.centerY().toFloat(),
+            )
+
+        // Drag from right to fullscreen
+        handleView.dispatchTouchEvent(0L, MotionEvent.ACTION_DOWN, rightPoint)
+        handleView.dispatchTouchEvent(10L, MotionEvent.ACTION_MOVE, fullscreenPoint)
+        handleView.dispatchTouchEvent(20L, MotionEvent.ACTION_UP, fullscreenPoint)
+
+        assertThat(uiEventLoggerFake.numLogs()).isEqualTo(1)
+        assertThat(uiEventLoggerFake.logs[0].eventId)
+            .isEqualTo(BubbleLogger.Event.BUBBLE_BAR_TRANSIT_TO_FULLSCREEN_EXPANDED_VIEW_DRAG.id)
+        assertThat(uiEventLoggerFake.logs[0]).hasBubbleInfo(bubble)
+    }
+
     @Test
     fun dragExpandedViewRight_shouldUpdateBubbleBarLocation() {
         val bubble = createBubble("first")
@@ -547,6 +609,95 @@ class BubbleBarLayerViewTest {
         assertThat(bubblePositioner.bubbleBarLocation).isEqualTo(BubbleBarLocation.LEFT)
         // since we dragged to dismiss, the bubble bar location should not be updated
         assertThat(bubbleStateListener.bubbleBarLocation).isNull()
+    }
+
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun dragExpandedViewToRight_thenToFullscreen_shouldNotUpdateBubbleBarLocation() {
+        val bubble = createBubble("bubble")
+        bubblePositioner.bubbleBarLocation = BubbleBarLocation.LEFT
+
+        getInstrumentation().runOnMainSync {
+            bubbleBarLayerView.showExpandedView(bubble)
+            bubble.bubbleBarExpandedView!!.onContentVisibilityChanged(true /* visible */)
+        }
+        waitForExpandedViewAnimation()
+
+        val handleView = bubbleBarLayerView.findViewById<View>(R.id.bubble_bar_handle_view)
+        assertThat(handleView).isNotNull()
+
+        val dragZones =
+            dragZoneFactory.createSortedDragZones(
+                DraggedObject.ExpandedView(BubbleBarLocation.LEFT)
+            )
+        val rightDragZone = dragZones.filterIsInstance<DragZone.Bubble.Right>().first().bounds.rect
+        val rightPoint = PointF(rightDragZone.exactCenterX(), rightDragZone.exactCenterY())
+        val leftDragZone = dragZones.filterIsInstance<DragZone.Bubble.Left>().first().bounds.rect
+        val leftPoint = PointF(leftDragZone.exactCenterX(), leftDragZone.exactCenterY())
+        val fullscreenZone = dragZones.filterIsInstance<DragZone.FullScreen>().first().bounds.rect
+        val fullscreenPoint = PointF(fullscreenZone.exactCenterX(), fullscreenZone.exactCenterY())
+
+        // Drag from left to right then to dismiss
+        handleView.dispatchTouchEvent(0L, MotionEvent.ACTION_DOWN, leftPoint)
+        handleView.dispatchTouchEvent(10L, MotionEvent.ACTION_MOVE, rightPoint)
+        handleView.dispatchTouchEvent(20L, MotionEvent.ACTION_MOVE, fullscreenPoint)
+        handleView.dispatchTouchEvent(30L, MotionEvent.ACTION_UP, fullscreenPoint)
+
+        assertThat(bubblePositioner.bubbleBarLocation).isEqualTo(BubbleBarLocation.LEFT)
+        // since we dragged to fullscreen, the bubble bar location should not be updated
+        assertThat(bubbleStateListener.bubbleBarLocation).isNull()
+    }
+
+    @Test
+    fun testClickOutsideBubble_collapsesBubble() {
+        bubbleFeatureConfig.isPinningEnabled = false
+        val bblv =
+            BubbleBarLayerView(
+                context,
+                bubbleController,
+                bubbleData,
+                bubbleFeatureConfig,
+                bubbleLogger,
+                mainExecutor,
+            )
+        val bubble = createBubble("first")
+
+        getInstrumentation().runOnMainSync { bblv.showExpandedView(bubble) }
+        waitForExpandedViewAnimation()
+        assertThat(bblv.isExpanded).isTrue()
+
+        // Clicks outside the bubble should collapse the bubble when pinning is disabled.
+        getInstrumentation().runOnMainSync { bblv.performClick() }
+
+        // Note: Because BubbleData is mocked, the callback loop via BubbleController to notify
+        // listeners (which would then visually collapse the layer view) is incomplete. Instead,
+        // verify that the view successfully dispatched the intent to collapse.
+        verify(bubbleData).setExpanded(false)
+    }
+
+    @Test
+    fun testClickOutsideBubble_pinnedBubble_doesNothing() {
+        bubbleFeatureConfig.isPinningEnabled = true
+        val bblv =
+            BubbleBarLayerView(
+                context,
+                bubbleController,
+                bubbleData,
+                bubbleFeatureConfig,
+                bubbleLogger,
+                mainExecutor,
+            )
+        val bubble = createBubble("first")
+
+        getInstrumentation().runOnMainSync { bblv.showExpandedView(bubble) }
+        waitForExpandedViewAnimation()
+        assertThat(bblv.isExpanded).isTrue()
+
+        // Clicks outside the bubble should not collapse the bubble when pinning is enabled.
+        getInstrumentation().runOnMainSync { bblv.performClick() }
+
+        // Verify the intent to collapse was NOT dispatched.
+        verify(bubbleData, org.mockito.kotlin.never()).setExpanded(false)
     }
 
     @Test
@@ -655,25 +806,25 @@ class BubbleBarLayerViewTest {
         assertThat(bubbleBarLayerView.children.count { it is BubbleBarExpandedView }).isEqualTo(1)
     }
 
-    /** Tests scenario where desktop mode is disabled on this display, so the scrim is shown. */
+    /** Tests scenario where the scrim is enabled on this display, so the scrim is shown. */
     @Test
     fun showAndCollapse_updatesScrimAlpha() {
         bubbleFeatureConfig.isScrimEnabled = true
-        validateScrimAlpha_showAndCollapse(0F, BUBBLE_BAR_EXPANDED_SCRIM_ALPHA)
+        validateScrimAlpha_showAndCollapse(BUBBLE_BAR_EXPANDED_SCRIM_ALPHA)
     }
 
-    /** Tests scenario where desktop mode is enabled on this display, so the scrim isn't shown. */
+    /** Tests scenario where the scrim is disabled on this display, so the scrim isn't shown. */
     @Test
     fun showAndCollapse_desktopSupported_hasNoScrim() {
         bubbleFeatureConfig.isScrimEnabled = false
-        validateScrimAlpha_showAndCollapse(0F, 0F)
+        validateScrimAlpha_showAndCollapse(0F)
     }
 
-    fun validateScrimAlpha_showAndCollapse(collapsedAlpha: Float, expandedAlpha: Float) {
+    private fun validateScrimAlpha_showAndCollapse(expandedAlpha: Float) {
         val bubble = createBubble("first")
         // Scrim is the first child added.
         val scrimView = bubbleBarLayerView.getChildAt(0)
-        assertThat(scrimView.alpha).isEqualTo(collapsedAlpha)
+        assertThat(scrimView.alpha).isEqualTo(0.0F)
 
         // Show expanded view
         getInstrumentation().runOnMainSync { bubbleBarLayerView.showExpandedView(bubble) }
@@ -687,7 +838,7 @@ class BubbleBarLayerViewTest {
         waitForCollapseViewAnimation()
 
         // Verify scrim is hidden
-        assertThat(scrimView.alpha).isEqualTo(collapsedAlpha)
+        assertThat(scrimView.alpha).isEqualTo(0.0F)
     }
 
     @Test
@@ -704,6 +855,102 @@ class BubbleBarLayerViewTest {
         waitForCollapseViewAnimation()
         assertThat(bubble.bubbleBarExpandedView).isNull()
         assertThat(bubble.getIconView()).isNull()
+    }
+
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun testExpand_doesNotSetFocusable() {
+        val bubble = createBubble("first")
+
+        getInstrumentation().runOnMainSync { bubbleBarLayerView.showExpandedView(bubble) }
+
+        verify(bubbleController, never()).updateWindowFlagsForBackpress(any())
+    }
+
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun testConvert_whenTalkBackEnabled_updatesFocusableFlags() {
+        val mockAccessibilityManager = mock<AccessibilityManager>()
+        whenever(mockAccessibilityManager.isEnabled).thenReturn(true)
+        whenever(mockAccessibilityManager.isTouchExplorationEnabled).thenReturn(true)
+        val spyContext = spy(context)
+        whenever(spyContext.getSystemService(AccessibilityManager::class.java))
+            .thenReturn(mockAccessibilityManager)
+
+        val layerView =
+            BubbleBarLayerView(
+                spyContext,
+                bubbleController,
+                bubbleData,
+                bubbleFeatureConfig,
+                bubbleLogger,
+                mainExecutor,
+            )
+
+        val bubble = createBubble("first")
+        bubblePositioner.updateBubbleBarTopOnScreen(120)
+
+        getInstrumentation().runOnMainSync { layerView.prepareConvertedView(bubble) }
+
+        // When TalkBack is enabled, window is made focusable at start of conversion
+        verify(bubbleController).updateWindowFlagsForBackpress(true)
+
+        val transaction = SurfaceControl.Transaction()
+        val snapshot = SurfaceControl.Builder().setName("snapshot").build()
+        val taskLeash = SurfaceControl.Builder().setName("taskLeash").build()
+        val startBounds = Rect(0, 0, 500, 500)
+        val animFinish = Runnable {}
+
+        getInstrumentation().runOnMainSync {
+            layerView.animateConvert(
+                transaction,
+                startBounds,
+                1.0f,
+                snapshot,
+                taskLeash,
+                animFinish,
+            )
+        }
+        waitForExpandedViewAnimation()
+
+        // Flush mainExecutor to execute the delayed mRemoveFocusableFlagsRunnable.
+        mainExecutor.flushAll()
+
+        // Verify window is made non-focusable after
+        verify(bubbleController).updateWindowFlagsForBackpress(false)
+    }
+
+    @EnableFlags(FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun testConvert_whenTalkBackDisabled_doesNotUpdateFocusableFlags() {
+        val bubble = createBubble("first")
+        bubblePositioner.updateBubbleBarTopOnScreen(120)
+
+        getInstrumentation().runOnMainSync { bubbleBarLayerView.prepareConvertedView(bubble) }
+
+        // When TalkBack is disabled, window flags should never be touched
+        verify(bubbleController, never()).updateWindowFlagsForBackpress(any())
+
+        val transaction = SurfaceControl.Transaction()
+        val snapshot = SurfaceControl.Builder().setName("snapshot").build()
+        val taskLeash = SurfaceControl.Builder().setName("taskLeash").build()
+        val startBounds = Rect(0, 0, 500, 500)
+        val animFinish = Runnable {}
+
+        getInstrumentation().runOnMainSync {
+            bubbleBarLayerView.animateConvert(
+                transaction,
+                startBounds,
+                1.0f,
+                snapshot,
+                taskLeash,
+                animFinish,
+            )
+        }
+
+        waitForExpandedViewAnimation()
+
+        verify(bubbleController, never()).updateWindowFlagsForBackpress(any())
     }
 
     @Test
@@ -732,7 +979,8 @@ class BubbleBarLayerViewTest {
     private fun createBubble(key: String): Bubble {
         val bubble =
             FakeBubbleFactory.createChatBubble(context, key).also { testBubblesList.add(it) }
-        val bubbleTaskView = FakeBubbleTaskViewFactory(context, mainExecutor).create()
+        val bubbleTaskViewFactory = FakeBubbleTaskViewFactory(context, mainExecutor)
+        val bubbleTaskView = bubble.getOrCreateBubbleTaskView(bubbleTaskViewFactory)
         bubbleTaskView.listener.onTaskCreated(/* taskId= */ 1, ComponentName("package", "class"))
         val bubbleBarExpandedView =
             FakeBubbleFactory.createExpandedView(
@@ -741,9 +989,8 @@ class BubbleBarLayerViewTest {
                 expandedViewManager,
                 bubble,
                 bubbleTaskView,
-                mainExecutor,
-                bgExecutor,
                 bubbleLogger,
+                bubbleFeatureConfig,
             )
         // Mark visible so we don't wait for task view before animations can start
         bubbleBarExpandedView.onContentVisibilityChanged(true /* visible */)

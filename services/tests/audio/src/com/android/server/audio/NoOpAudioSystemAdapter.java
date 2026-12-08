@@ -19,11 +19,13 @@ package com.android.server.audio;
 import static android.media.audiopolicy.AudioProductStrategy.DEFAULT_ZONE_ID;
 
 import android.annotation.NonNull;
+import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioMixerAttributes;
 import android.media.AudioSystem;
 import android.media.audiopolicy.AudioProductStrategy;
+import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import android.util.SparseIntArray;
 
@@ -44,9 +46,23 @@ public class NoOpAudioSystemAdapter extends AudioSystemAdapter {
     private boolean mFailOnUserSetProductStrategiesMapping = false;
     private SparseIntArray mMinVolumeGroupValues = new SparseIntArray();
     private SparseIntArray mMaxVolumeGroupValues = new SparseIntArray();
+    private int mPlatformType = AudioSystem.PLATFORM_DEFAULT;
+
+    private boolean mSetPhoneStateFails = false;
+    private List<AudioDeviceAttributes> mDevicesForAttributes = Collections.emptyList();
+    private AudioService mAudioService = null;
+
+    public void setAudioService(AudioService audioService) {
+        mAudioService = audioService;
+    }
 
     public void configureIsMicrophoneMuted(boolean muted) {
         mIsMicMuted = muted;
+    }
+
+    /** Set a fake platform type. */
+    public void configurePlatformType(int platformType) {
+        mPlatformType = platformType;
     }
 
     public void configureIsStreamActive(boolean active) {
@@ -76,6 +92,11 @@ public class NoOpAudioSystemAdapter extends AudioSystemAdapter {
             SparseIntArray maxValues) {
         mMinVolumeGroupValues = minValues;
         mMaxVolumeGroupValues = maxValues;
+    }
+
+    /** Configure devices returned by getDevicesForAttributes. */
+    public void configureDevicesForAttributes(List<AudioDeviceAttributes> devices) {
+        mDevicesForAttributes = devices;
     }
 
     //-----------------------------------------------------------------
@@ -203,11 +224,57 @@ public class NoOpAudioSystemAdapter extends AudioSystemAdapter {
         return AudioSystem.AUDIO_STATUS_OK;
     }
 
+    /**
+     * Configures this adapter to fail when calling {@link #setPhoneState(int, int)}.
+     * @param fail true to fail, false otherwise
+     */
+    public void configureSetPhoneStateToFail(boolean fail) {
+        mSetPhoneStateFails = fail;
+    }
+
+    /**
+     * @see AudioSystem#setPhoneState(int, int)
+     */
+    public int setPhoneState(int state, int uid) {
+        if (mSetPhoneStateFails) {
+            return AudioSystem.AUDIO_STATUS_ERROR;
+        }
+        return AudioSystem.AUDIO_STATUS_OK;
+    }
+
     @Override
     @NonNull
     public ArrayList<AudioDeviceAttributes> getDevicesForAttributes(
             @NonNull AudioAttributes attributes, boolean forVolume) {
-        return new ArrayList<>();
+        if (mAudioService != null) {
+            int streamType = AudioAttributes.toLegacyStreamType(attributes);
+            int device = mAudioService.getDeviceForStream(streamType);
+            ArrayList<AudioDeviceAttributes> result = new ArrayList<>();
+            for (AudioDeviceAttributes ada : mDevicesForAttributes) {
+                if (ada.getInternalType() == device) {
+                    result.add(ada);
+                }
+            }
+            if (!result.isEmpty()) {
+                return result;
+            }
+        }
+        return new ArrayList<>(mDevicesForAttributes);
+    }
+
+    @Override
+    public void clearSharedMemRoutingCache() {
+        // no-op
+    }
+
+    @Override
+    public void setRoutingCache(@NonNull ParcelFileDescriptor pfd) {
+        // no-op
+    }
+
+    @Override
+    public int getPlatformType(Context context) {
+        return mPlatformType;
     }
 
     @Override
@@ -249,5 +316,10 @@ public class NoOpAudioSystemAdapter extends AudioSystemAdapter {
     public int getPreferredMixerAttributes(AudioAttributes attributes, int portId, int uid,
             List<AudioMixerAttributes> mixerAttrList) {
         return AudioSystem.AUDIO_STATUS_OK;
+    }
+
+    @Override
+    public List<android.media.audiopolicy.AudioMix> getRegisteredPolicyMixes() {
+        return Collections.emptyList();
     }
 }

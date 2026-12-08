@@ -38,9 +38,13 @@ import android.view.SurfaceControl;
 import android.view.SurfaceControl.Transaction;
 import android.view.WindowInputChannelParams;
 import android.view.WindowRelayoutResult;
+import android.view.AddWindowResult;
 import android.window.ClientWindowFrames;
+import android.window.sharedsurface.ISharedAnimationProvider;
 import android.window.InputTransferToken;
 import android.window.OnBackInvokedCallbackInfo;
+import android.window.sharedsurface.SharedAnimationFilter;
+import android.window.sharedsurface.SharedAnimationParams;
 
 import java.util.List;
 
@@ -51,12 +55,10 @@ import java.util.List;
  */
 interface IWindowSession {
 
-    int addToDisplay(IWindow window, in WindowManager.LayoutParams attrs,
-            in int viewVisibility, in int layerStackId, int requestedVisibleTypes,
-            out InputChannel outInputChannel, out WindowRelayoutResult result);
-    int addToDisplayAsUser(IWindow window, in WindowManager.LayoutParams attrs,
-            in int viewVisibility, in int layerStackId, in int userId, int requestedVisibleTypes,
-            out InputChannel outInputChannel, out WindowRelayoutResult result);
+    AddWindowResult addToDisplay(IWindow window, in WindowManager.LayoutParams attrs,
+            in int viewVisibility, in int layerStackId, int requestedVisibleTypes);
+    AddWindowResult addToDisplayAsUser(IWindow window, in WindowManager.LayoutParams attrs,
+            in int viewVisibility, in int layerStackId, in int userId, int requestedVisibleTypes);
 
     /**
      * Removes a clientToken from WMS, which includes unlinking the input channel.
@@ -88,11 +90,6 @@ interface IWindowSession {
      */
     int relayout(IWindow window, in WindowManager.LayoutParams attrs, int requestedWidth,
             int requestedHeight, int viewVisibility, int flags, int seq, int lastSyncSeqId,
-            out @nullable WindowRelayoutResult outRelayoutResult, out SurfaceControl outSurface);
-
-    // TODO(b/308662081): Remove "2" methods and switch original methods to the new implemetantion.
-    int relayout2(IWindow window, in WindowManager.LayoutParams attrs, int requestedWidth,
-            int requestedHeight, int viewVisibility, int flags, int seq, int lastSyncSeqId,
             in SurfaceControl surface, out @nullable WindowRelayoutResult outRelayoutResult);
 
     /**
@@ -108,10 +105,6 @@ interface IWindowSession {
      * @param lastSyncSeqId The last SyncSeqId that the client applied.
      */
     oneway void relayoutAsync(IWindow window, in WindowManager.LayoutParams attrs,
-            int requestedWidth, int requestedHeight, int viewVisibility, int flags, int seq,
-            int lastSyncSeqId);
-
-    oneway void relayoutAsync2(IWindow window, in WindowManager.LayoutParams attrs,
             int requestedWidth, int requestedHeight, int viewVisibility, int flags, int seq,
             int lastSyncSeqId, in SurfaceControl surface);
 
@@ -134,6 +127,17 @@ interface IWindowSession {
             in Rect visibleInsets, in Region touchableRegion);
 
     /**
+     * Called when the client has started preparing the frame if a synchronization is needed. This
+     * tells window manager which frame will be drawn soon, so the server side can do corresponding
+     * stuff in parallel. e.g., drawing the window decoration.
+     *
+     * @param window The window to be drawn soon.
+     * @param seqId A unique ID which indicates which frame is being prepared.
+     * @return {@code true} if the frame should continue to be processed; {@code false} otherwise.
+     */
+    boolean prepareFrame(IWindow window, int seqId);
+
+    /**
      * Called when the client has finished drawing the surface, if needed.
      *
      * @param postDrawTransaction transaction filled by the client that can be
@@ -152,7 +156,8 @@ interface IWindowSession {
      * @param surface Surface containing drag shadow image
      * @param touchSource See {@code InputDevice#getSource()}
      * @param touchDeviceId device ID of last touch event
-     * @param pointerId pointer ID of last touch event
+     * @param touchPointerId pointer ID of last touch event
+     * @param metaState The state of the meta keys at the start of the drag.
      * @param touchX X coordinate of last touch point
      * @param touchY Y coordinate of last touch point
      * @param thumbCenterX X coordinate for the position within the shadow image that should be
@@ -163,8 +168,8 @@ interface IWindowSession {
      * @return Token of drag operation which will be passed to cancelDragAndDrop.
      */
     IBinder performDrag(IWindow window, int flags, in SurfaceControl surface, int touchSource,
-            int touchDeviceId, int touchPointerId, float touchX, float touchY, float thumbCenterX,
-            float thumbCenterY, in ClipData data);
+            int touchDeviceId, int touchPointerId, int metaState, float touchX, float touchY,
+            float thumbCenterX, float thumbCenterY, in ClipData data);
 
     /**
      * Drops the content of the current drag operation for accessibility
@@ -306,6 +311,25 @@ interface IWindowSession {
     InputChannel grantInputChannel(in WindowInputChannelParams params);
 
     /**
+     * Attach a given SurfaceControl for gesture monitoring to the InputOverlay layer and create a
+     * dedicated InputChannel.
+     *
+     * @param sc the SurfaceControl to attach.
+     * @param name the name of the input channel.
+     * @param displayId the ID of the display to attach to.
+     *
+     * @return an {@link InputChannel} that receives input events.
+     */
+    @EnforcePermission("MONITOR_INPUT")
+    InputChannel prepareSurfaceForGestureMonitoring(in SurfaceControl sc, String name, int displayId);
+
+    /**
+     * Removes the InputChannel and token tracking in WMS for a gesture monitor.
+     */
+    @EnforcePermission("MONITOR_INPUT")
+    oneway void removeGestureMonitorInputChannel(IBinder inputToken);
+
+    /**
      * Update the flags on an input channel associated with a particular surface.
      */
     oneway void updateInputChannel(in WindowInputChannelParams params);
@@ -386,4 +410,41 @@ interface IWindowSession {
      */
     oneway void notifyImeWindowVisibilityChangedFromClient(IWindow window, boolean visible,
             in ImeTracker.Token statsToken);
+
+    /**
+     * Registers a provider for a cross window shared surface animation.
+     *
+     * @param window The window associated with the provider.
+     * @param provider The provider of the shared surface.
+     * @param animationParams Describes the animation that will be run.
+     * @param filters Describes the scenarios in which to run the animation.
+     */
+    oneway void addSharedAnimationProvider(IWindow window, in ISharedAnimationProvider provider,
+                in SharedAnimationParams animationParams,
+                in List<SharedAnimationFilter> filters);
+
+    /**
+     * Unregisters a provider for a cross window shared surface animation.
+     *
+     * @param provider The provider of the shared surface.
+     */
+    oneway void removeSharedAnimationProvider(in ISharedAnimationProvider provider);
+
+    /**
+     * Updates filters for a shared surface animation.
+     *
+     * @param provider The provider whose filters are being updated.
+     * @param filters Describes the scenarios in which to run the animation.
+     */
+    oneway void updateSharedAnimationFilters(in ISharedAnimationProvider provider,
+                in List<SharedAnimationFilter> filters);
+
+    /**
+     * Updates animation parameters for a shared element animation.
+     *
+     * @param provider The provider whose parameters are being updated.
+     * @param params Describes the animation that will be run.
+     */
+    oneway void updateSharedAnimationParams(in ISharedAnimationProvider provider,
+                in SharedAnimationParams params);
 }

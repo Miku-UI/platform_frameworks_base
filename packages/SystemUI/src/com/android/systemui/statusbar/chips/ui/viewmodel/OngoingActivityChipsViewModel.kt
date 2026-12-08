@@ -17,12 +17,15 @@
 package com.android.systemui.statusbar.chips.ui.viewmodel
 
 import android.graphics.RectF
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
+import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
 import com.android.systemui.statusbar.chips.StatusBarChipLogTags.pad
 import com.android.systemui.statusbar.chips.StatusBarChipToHunAnimation
 import com.android.systemui.statusbar.chips.StatusBarChipsLog
@@ -33,7 +36,6 @@ import com.android.systemui.statusbar.chips.screenrecord.ui.viewmodel.ScreenReco
 import com.android.systemui.statusbar.chips.sharetoapp.ui.viewmodel.ShareToAppChipViewModel
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
-import com.android.systemui.statusbar.notification.shared.StatusBarHeadline
 import com.android.systemui.util.kotlin.filterValuesNotNull
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -63,40 +65,12 @@ constructor(
     callChipViewModel: CallChipViewModel,
     notifChipsViewModel: NotifChipsViewModel,
     @DisplayAware displayStateInteractor: DisplayStateInteractor,
-    private val screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
+    screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
+    deviceEntryInteractor: DeviceEntryInteractor,
+    shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
     private val chipsRefiners: Set<@JvmSuppressWildcards OngoingActivityChipsRefiner>,
     @StatusBarChipsLog private val logger: LogBuffer,
 ) {
-    private enum class ChipType {
-        ScreenRecord,
-        ShareToApp,
-        CastToOtherDevice,
-        Call,
-        Notification,
-    }
-
-    /** Model that helps us internally track the various chip states from each of the types. */
-    @Deprecated("Since StatusBarChipsModernization, this isn't used anymore")
-    private sealed interface InternalChipModel {
-        /**
-         * Represents that we've internally decided to show the chip with type [type] with the given
-         * [model] information.
-         */
-        data class Active(val type: ChipType, val model: OngoingActivityChipModel.Active) :
-            InternalChipModel
-
-        /**
-         * Represents that all chip types would like to be hidden. Each value specifies *how* that
-         * chip type should get hidden.
-         */
-        data class Inactive(
-            val screenRecord: OngoingActivityChipModel.Inactive,
-            val shareToApp: OngoingActivityChipModel.Inactive,
-            val castToOtherDevice: OngoingActivityChipModel.Inactive,
-            val call: OngoingActivityChipModel.Inactive,
-            val notifs: OngoingActivityChipModel.Inactive,
-        ) : InternalChipModel
-    }
 
     private data class ChipBundle(
         val screenRecord: OngoingActivityChipModel = OngoingActivityChipModel.Inactive(),
@@ -108,7 +82,7 @@ constructor(
 
     /** Bundles all the incoming chips into one object to easily pass to various flows. */
     private val incomingChipBundle =
-        if (screenCaptureRecordFeaturesInteractor.isLargeScreenScreencaptureEnabled) {
+        if (screenCaptureRecordFeaturesInteractor.isLargeScreen) {
                 combine(
                     shareToAppChipViewModel.chip,
                     castToOtherDeviceChipViewModel.chip,
@@ -116,6 +90,7 @@ constructor(
                     notifChipsViewModel.chips,
                 ) { shareToApp, castToOtherDevice, call, notifs ->
                     logChips(
+                        logger,
                         OngoingActivityChipModel.Inactive(),
                         shareToApp,
                         castToOtherDevice,
@@ -137,7 +112,7 @@ constructor(
                     callChipViewModel.chip,
                     notifChipsViewModel.chips,
                 ) { screenRecord, shareToApp, castToOtherDevice, call, notifs ->
-                    logChips(screenRecord, shareToApp, castToOtherDevice, call, notifs)
+                    logChips(logger, screenRecord, shareToApp, castToOtherDevice, call, notifs)
                     ChipBundle(
                         screenRecord = screenRecord,
                         shareToApp = shareToApp,
@@ -152,34 +127,6 @@ constructor(
             // the chip information, we maintain it forever by using [SharingStarted.Lazily].
             // See b/347726238.
             .stateIn(scope, SharingStarted.Lazily, ChipBundle())
-
-    private fun logChips(
-        screenRecord: OngoingActivityChipModel,
-        shareToApp: OngoingActivityChipModel,
-        castToOtherDevice: OngoingActivityChipModel,
-        call: OngoingActivityChipModel,
-        notifs: List<OngoingActivityChipModel.Active>,
-    ) {
-        logger.log(
-            TAG,
-            LogLevel.INFO,
-            {
-                str1 = screenRecord.logName
-                str2 = shareToApp.logName
-                str3 = castToOtherDevice.logName
-            },
-            { "Chips: ScreenRecord=$str1 > ShareToApp=$str2 > CastToOther=$str3..." },
-        )
-        logger.log(
-            TAG,
-            LogLevel.INFO,
-            {
-                str1 = call.logName
-                str2 = notifs.map { it.logName }.toString()
-            },
-            { "... > Call=$str1 > Notifs=$str2" },
-        )
-    }
 
     private fun OngoingActivityChipModel.Active.shouldSquish(): Boolean {
         if (this.icon == null) {
@@ -259,7 +206,19 @@ constructor(
 
     private val activeChips = chips.map { it.active }
 
-    /** Stores the latest on-screen bounds for each of the chips. */
+    private val areChipsVisible =
+        combine(
+            deviceEntryInteractor.isDeviceEntered,
+            shadeStatusBarComponentsInteractor.isInFullscreenMode,
+        ) { isDeviceEntered, isInFullscreenMode ->
+            !StatusBarHeadline.isEnabled || (isDeviceEntered && !isInFullscreenMode)
+        }
+
+    /**
+     * Stores the latest on-screen bounds for each of the chips. IMPORTANT: callers should combine
+     * this with [areChipsVisible] if their usage is dependent on the chips actually being on
+     * screen.
+     */
     // Note: This will also store bounds for chips that have been removed. We may want to clear the
     // value for removed chips.
     private val chipBounds = MutableStateFlow<Map<String, RectF>>(emptyMap())
@@ -285,7 +244,13 @@ constructor(
 
     /** A flow modeling just the keys for the currently visible notification chips. */
     private val visibleNotificationChipKeys: Flow<List<String>> =
-        activeChips.map { chips -> chips.filter { !it.isHidden }.mapNotNull { it.notificationKey } }
+        combine(activeChips, areChipsVisible) { activeChips, areChipsVisible ->
+            if (areChipsVisible) {
+                activeChips.filter { !it.isHidden }.mapNotNull { it.notificationKey }
+            } else {
+                emptyList()
+            }
+        }
 
     /** Placeholder chip bounds to use if {@link StatusBarChipToHunAnimation} is disabled. */
     private val placeholderChipBounds = RectF()
@@ -300,15 +265,15 @@ constructor(
         if (StatusBarChipToHunAnimation.isEnabled) {
             combine(visibleNotificationChipKeys, chipBounds) { keys, chipBounds ->
                     // TODO(b/393369891): Should we provide the placeholder bounds as a backup and
-                    // make those bounds public so that [NotificationStackScrollLayout] can do a
-                    // good default animation for chips even if we couldn't fetch the bounds for
-                    // some reason?
+                    //  make those bounds public so that [NotificationStackScrollLayout] can do a
+                    //  good default animation for chips even if we couldn't fetch the bounds for
+                    //  some reason?
                     keys.associateWith { chipBounds[it] }.filterValuesNotNull()
                 }
                 .distinctUntilChanged()
         } else {
-            // If the custom chip-to-HUN animation isn't enabled, just provide any non-null
-            // chip bounds so that [NotificationStackScrollLayout] knows there's a status bar chip.
+            // If the custom chip-to-HUN animation isn't enabled, just provide any non-null chip
+            // bounds so that [NotificationStackScrollLayout] knows there's a status bar chip.
             visibleNotificationChipKeys
                 .map { keys -> keys.associateWith { placeholderChipBounds } }
                 .distinctUntilChanged()
@@ -362,5 +327,34 @@ constructor(
     companion object {
         private val TAG = "ChipsViewModel".pad()
         private const val MAX_VISIBLE_CHIPS = 3
+
+        private fun logChips(
+            logger: LogBuffer,
+            screenRecord: OngoingActivityChipModel,
+            shareToApp: OngoingActivityChipModel,
+            castToOtherDevice: OngoingActivityChipModel,
+            call: OngoingActivityChipModel,
+            notifs: List<OngoingActivityChipModel.Active>,
+        ) {
+            logger.log(
+                TAG,
+                LogLevel.INFO,
+                {
+                    str1 = screenRecord.logName
+                    str2 = shareToApp.logName
+                    str3 = castToOtherDevice.logName
+                },
+                { "Chips: ScreenRecord=$str1 > ShareToApp=$str2 > CastToOther=$str3..." },
+            )
+            logger.log(
+                TAG,
+                LogLevel.INFO,
+                {
+                    str1 = call.logName
+                    str2 = notifs.map { it.logName }.toString()
+                },
+                { "... > Call=$str1 > Notifs=$str2" },
+            )
+        }
     }
 }

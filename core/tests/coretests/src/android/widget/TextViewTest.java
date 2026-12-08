@@ -25,6 +25,7 @@ import static junit.framework.Assert.assertEquals;
 import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertNotNull;
 import static junit.framework.Assert.assertTrue;
+import static junit.framework.Assert.assertNull;
 
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -37,10 +38,14 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.text.GetChars;
 import android.text.Layout;
 import android.text.PrecomputedText;
+import android.text.SegmentFinder;
 import android.text.Selection;
 import android.text.Spannable;
 import android.text.method.OffsetMapping;
@@ -48,8 +53,12 @@ import android.text.method.TransformationMethod;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.contentcapture.FakeContentCaptureSession;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.TextBoundsInfo;
+import android.widget.EditText;
 import android.widget.TextView.BufferType;
 
 import androidx.test.InstrumentationRegistry;
@@ -70,12 +79,14 @@ import java.util.Locale;
 /**
  * TextViewTest tests {@link TextView}.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 @MediumTest
 public class TextViewTest {
     @Rule
     public ActivityTestRule<TextViewActivity> mActivityRule = new ActivityTestRule<>(
             TextViewActivity.class);
+
     private Instrumentation mInstrumentation;
     private Activity mActivity;
     private TextView mTextView;
@@ -560,6 +571,41 @@ public class TextViewTest {
         assertEquals(focusedRect, requestedRect);
     }
 
+    @Test
+    @UiThreadTest
+    public void testNotifyContentCaptureTextChanged_version1Disabled() {
+        mTextView = new TextView(mActivity);
+        mTextView.setText("Hello");
+        mTextView.layout(0, 0, 100, 100);
+        mTextView.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_YES);
+
+        FakeContentCaptureSession fakeSession = new FakeContentCaptureSession(11);
+        fakeSession.mVersion = android.view.contentcapture.ContentCaptureSession.VERSION_2;
+        mTextView.setContentCaptureSession(fakeSession);
+
+        mTextView.notifyContentCaptureTextChanged();
+
+        assertThat(fakeSession.mInternalNotifyViewTextChangedCount).isEqualTo(0);
+    }
+
+    @Test
+    @UiThreadTest
+    public void testNotifyContentCaptureTextChanged_version1Enabled() {
+        mTextView = new TextView(mActivity);
+        mTextView.setText("Hello");
+        mTextView.layout(0, 0, 100, 100);
+        mTextView.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_YES);
+
+        FakeContentCaptureSession fakeSession = new FakeContentCaptureSession(11);
+        fakeSession.mVersion = android.view.contentcapture.ContentCaptureSession.VERSION_1;
+        mTextView.setContentCaptureSession(fakeSession);
+
+        mTextView.notifyContentCaptureTextChanged();
+
+        assertThat(fakeSession.mInternalNotifyViewTextChangedCount).isEqualTo(1);
+    }
+
+
     private String createLongText() {
         int size = 600 * 1000;
         final StringBuilder builder = new StringBuilder(size);
@@ -610,4 +656,182 @@ public class TextViewTest {
                 int direction, Rect previouslyFocusedRect) {
         }
     }
+
+    @Test
+    @UiThreadTest
+    @EnableFlags(android.view.contentcapture.flags.Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void testNotifyContentCaptureTextChanged_notLaidOut_doesNotCallGetInputType() {
+        GetInputTypeTrackingTextView customView =
+                new GetInputTypeTrackingTextView(mActivity);
+        assertFalse(customView.isLaidOut());
+
+        // Calling setText triggers notifyContentCaptureTextChanged()
+        customView.setText("New Text");
+
+        // When not laid out, notifyContentCaptureTextChanged should short-circuit at isLaidOut()
+        // and NOT call getInputType()
+        assertFalse(customView.mGetInputTypeCalled);
+    }
+
+    @Test
+    @UiThreadTest
+    @DisableFlags(android.view.contentcapture.flags.Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void testNotifyContentCaptureTextChanged_flagDisabled_doesNotCallGetInputType() {
+        GetInputTypeTrackingTextView customView =
+                new GetInputTypeTrackingTextView(mActivity);
+        assertFalse(customView.isLaidOut());
+
+        // Calling setText triggers notifyContentCaptureTextChanged()
+        customView.setText("New Text");
+
+        // When flag is disabled, notifyContentCaptureTextChanged should short-circuit at flag check
+        // and NOT call getInputType()
+        assertFalse(customView.mGetInputTypeCalled);
+    }
+
+    private static class GetInputTypeTrackingTextView extends TextView {
+        boolean mGetInputTypeCalled = false;
+
+        GetInputTypeTrackingTextView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public int getInputType() {
+            mGetInputTypeCalled = true;
+            return super.getInputType();
+        }
+    }
+
+    @Presubmit
+    @Test
+    @UiThreadTest
+    public void testEditorMethods_withoutSelectionController() {
+        EditText editText = new EditText(mActivity);
+        Editor editor = editText.getEditorForTesting();
+        assertNotNull(editor);
+
+        // Test hasSelectionController
+        assertFalse(editor.hasSelectionController());
+
+        // Test touchPositionIsInSelection
+        assertFalse(editor.touchPositionIsInSelection());
+
+        // Test selectCurrentWord
+        assertFalse(editor.selectCurrentWord());
+
+        // Test selectCurrentWordAndStartDrag
+        assertFalse(editor.selectCurrentWordAndStartDrag());
+    }
+
+    @Presubmit
+    @Test
+    @UiThreadTest
+    public void testStartActionMode_withoutSelectionController() {
+        EditText editText = new EditText(mActivity);
+        editText.setText("test");
+        editText.setSelection(0, 4);
+
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        content.addView(editText);
+        try {
+            Editor editor = editText.getEditorForTesting();
+            assertNotNull(editor);
+            // Layout is null, so selection controller is not enabled
+            assertNull(editText.getLayout());
+            assertFalse(editor.hasSelectionController());
+
+            // This should not crash (NPE)
+            // 0 is Editor.TextActionMode.SELECTION
+            editor.startActionModeInternal(0);
+        } finally {
+            content.removeView(editText);
+        }
+    }
+
+    @Presubmit
+    @Test
+    @UiThreadTest
+    public void testEditorMethods_withSelectionController() {
+        EditText editText = new EditText(mActivity);
+        editText.setText("test");
+        editText.setSelection(0, 4);
+
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        content.addView(editText);
+        try {
+            // Force layout to enable selection controller
+            editText.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            editText.layout(0, 0, 100, 100);
+
+            Editor editor = editText.getEditorForTesting();
+            assertNotNull(editor);
+            assertNotNull(editText.getLayout());
+            assertTrue(editor.hasSelectionController());
+
+            // Test touchPositionIsInSelection
+            assertFalse(editor.touchPositionIsInSelection());
+
+            // Test selectCurrentWord
+            editor.selectCurrentWord();
+
+            // Test selectCurrentWordAndStartDrag
+            editor.selectCurrentWordAndStartDrag();
+        } finally {
+            content.removeView(editText);
+        }
+    }
+
+    @Presubmit
+    @Test
+    @UiThreadTest
+    public void testStartActionMode_withSelectionController() {
+        EditText editText = new EditText(mActivity);
+        editText.setText("test");
+        editText.setSelection(0, 4);
+
+        ViewGroup content = mActivity.findViewById(android.R.id.content);
+        content.addView(editText);
+        try {
+            // Force layout to enable selection controller
+            editText.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            editText.layout(0, 0, 100, 100);
+
+            Editor editor = editText.getEditorForTesting();
+            assertNotNull(editor);
+            assertNotNull(editText.getLayout());
+            assertTrue(editor.hasSelectionController());
+
+            // 0 is Editor.TextActionMode.SELECTION
+            // First call: selectionController.mStartHandle is null, will trigger initHandles()
+            editor.startActionModeInternal(0);
+
+            // Stop action mode
+            editor.stopTextActionMode();
+
+            // Second call: selectionController.mStartHandle is now NOT null, will bypass initHandles()
+            editor.startActionModeInternal(0);
+        } finally {
+            content.removeView(editText);
+        }
+    }
+
+    @Presubmit
+    @Test
+    @UiThreadTest
+    public void testGetTextBoundsInfo_withEmptyLine() {
+        EditText editText = new EditText(mActivity);
+        editText.setText("Hello\n\nWorld\n");
+        editText.measure(
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY));
+        editText.layout(0, 0, 200, 200);
+
+        TextBoundsInfo info = editText.getTextBoundsInfo(new RectF(0, 0, 200, 200));
+        assertNotNull(info);
+        SegmentFinder lineFinder = info.getLineSegmentFinder();
+        assertNotNull(lineFinder);
+        assertThat(lineFinder.nextEndBoundary(0)).isEqualTo("Hello\n".length());
+    }
 }
+

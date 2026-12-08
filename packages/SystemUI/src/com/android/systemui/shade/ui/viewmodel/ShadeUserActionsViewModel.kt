@@ -50,13 +50,13 @@ constructor(
 
     override suspend fun hydrateActions(setActions: (Map<UserAction, UserActionResult>) -> Unit) {
         combine(
-                shadeModeInteractor.shadeMode,
-                editModeViewModel.isEditing,
+                shadeModeInteractor.shadeModeFlow,
+                editModeViewModel.isEditingFlow,
                 sceneBackInteractor.backScene
                     .filter { it != Scenes.Shade }
                     .map { it ?: SceneFamilies.Home },
             ) { shadeMode, isCustomizerShowing, backScene ->
-                buildMap<UserAction, UserActionResult> {
+                buildMap {
                     if (!isCustomizerShowing) {
                         val backSceneTransitionKey =
                             ToSplitShade.takeIf { shadeMode is ShadeMode.Split }

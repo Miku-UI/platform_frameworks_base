@@ -18,6 +18,7 @@ package com.android.systemui.qs.tiles.impl.sensorprivacy.ui.mapper
 
 import android.content.res.Resources
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -51,8 +52,10 @@ constructor(
             contentDescription = label
             supportedActions =
                 setOf(QSTileState.UserAction.CLICK, QSTileState.UserAction.LONG_CLICK)
-            val iconRes = sensorPrivacyTileResources.getIconRes(data.isBlocked)
-            icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
+            val iconResId = sensorPrivacyTileResources.getIconRes(data.isBlocked)
+            if (iconResId != config.uiConfig.iconRes) {
+                icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+            }
             sideViewIcon = QSTileState.SideViewIcon.None
 
             if (data.isBlocked) {
@@ -61,6 +64,9 @@ constructor(
             } else {
                 activationState = QSTileState.ActivationState.ACTIVE
                 secondaryLabel = resources.getString(R.string.quick_settings_camera_mic_available)
+            }
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                contentDescription = "$label, $secondaryLabel"
             }
         }
 }

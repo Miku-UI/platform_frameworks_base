@@ -56,7 +56,7 @@ import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.disableDualShade
 import com.android.systemui.shade.domain.interactor.enableDualShade
 import com.android.systemui.shade.domain.interactor.enableSingleShade
-import com.android.systemui.shade.domain.interactor.shadeModeInteractor
+import com.android.systemui.shade.domain.interactor.shadeMode
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.testKosmos
@@ -237,7 +237,6 @@ class StatusBarStateControllerImplTest(flags: FlagsParameterization) : SysuiTest
             val currentScene by collectLastValue(sceneInteractor.currentScene)
             val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
             val deviceUnlockStatus by collectLastValue(deviceUnlockedInteractor.deviceUnlockStatus)
-            val shadeMode by collectLastValue(shadeModeInteractor.shadeMode)
 
             fakeAuthenticationRepository.setAuthenticationMethod(AuthenticationMethodModel.Password)
             assertThat(deviceUnlockStatus!!.isUnlocked).isFalse()
@@ -297,6 +296,7 @@ class StatusBarStateControllerImplTest(flags: FlagsParameterization) : SysuiTest
             biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
             assertThat(deviceUnlockStatus!!.isUnlocked).isTrue()
 
@@ -393,6 +393,7 @@ class StatusBarStateControllerImplTest(flags: FlagsParameterization) : SysuiTest
             biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
 
             assertThat(deviceUnlockStatus!!.isUnlocked).isTrue()
@@ -439,6 +440,7 @@ class StatusBarStateControllerImplTest(flags: FlagsParameterization) : SysuiTest
             biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
 
             assertThat(deviceUnlockStatus!!.isUnlocked).isTrue()
@@ -569,6 +571,7 @@ class StatusBarStateControllerImplTest(flags: FlagsParameterization) : SysuiTest
             biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
             assertThat(deviceUnlockStatus!!.isUnlocked).isTrue()
 

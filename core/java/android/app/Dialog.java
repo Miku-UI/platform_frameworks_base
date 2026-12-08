@@ -16,8 +16,11 @@
 
 package android.app;
 
+import static com.android.hardware.input.Flags.enableCtrlWFallback;
+
 import android.annotation.CallSuper;
 import android.annotation.DrawableRes;
+import android.annotation.Hide;
 import android.annotation.IdRes;
 import android.annotation.LayoutRes;
 import android.annotation.NonNull;
@@ -113,10 +116,11 @@ public class Dialog implements DialogInterface, Window.Callback,
     View mDecor;
 
     private ActionBar mActionBar;
+
     /**
      * This field should be made private, so it is hidden from the SDK.
-     * @hide
      */
+    @Hide
     protected boolean mCancelable = true;
 
     private String mCancelAndDismissTaken;
@@ -222,8 +226,8 @@ public class Dialog implements DialogInterface, Window.Callback,
 
     /**
      * @deprecated
-     * @hide
      */
+    @Hide
     @Deprecated
     protected Dialog(@NonNull Context context, boolean cancelable,
             @Nullable Message cancelCallback) {
@@ -475,8 +479,8 @@ public class Dialog implements DialogInterface, Window.Callback,
 
     /**
      * Whether this dialog allows to register the default onBackInvokedCallback.
-     * @hide
      */
+    @Hide
     protected boolean allowsRegisterDefaultOnBackInvokedCallback() {
         return true;
     }
@@ -690,6 +694,21 @@ public class Dialog implements DialogInterface, Window.Callback,
             }
         }
 
+        if (enableCtrlWFallback()
+                && (keyCode == KeyEvent.KEYCODE_CLOSE
+                        || (keyCode == KeyEvent.KEYCODE_W && event.isCtrlPressed()))) {
+            if (mCancelable) {
+                cancel();
+            } else if (mWindow.shouldCloseOnTouchOutside()) {
+                dismiss();
+            }
+            // Always consume the close shortcut while the dialog is focused. For non-cancellable
+            // dialogs, this prevents the shortcut from falling back to closing the underlying
+            // task so that the user does not accidentally close the entire task.
+            event.startTracking();
+            return true;
+        }
+
         return false;
     }
 
@@ -715,6 +734,11 @@ public class Dialog implements DialogInterface, Window.Callback,
      */
     @Override
     public boolean onKeyUp(int keyCode, @NonNull KeyEvent event) {
+        if (enableCtrlWFallback()
+                && (keyCode == KeyEvent.KEYCODE_CLOSE || keyCode == KeyEvent.KEYCODE_W)
+                && event.isTracking()) {
+            return true;
+        }
         if (event.isTracking() && !event.isCanceled()) {
             switch (keyCode) {
                 case KeyEvent.KEYCODE_BACK:
@@ -878,7 +902,7 @@ public class Dialog implements DialogInterface, Window.Callback,
     public void onDetachedFromWindow() {
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onWindowDismissed(boolean finishTask, boolean suppressWindowTransition) {
         dismiss();
@@ -1435,14 +1459,13 @@ public class Dialog implements DialogInterface, Window.Callback,
      * followed by a call to {@link #dismiss() dismiss} to actually dismiss the dialog.
      *
      * @see #dismiss()
-     *
-     * @hide
      */
+    @Hide
     public void setDismissOverride(@Nullable Runnable override) {
         mDismissOverride = override;
     }
 
-    /** @hide */
+    @Hide
     public boolean takeCancelAndDismissListeners(@Nullable String msg,
             @Nullable OnCancelListener cancel, @Nullable OnDismissListener dismiss) {
         if (mCancelAndDismissTaken != null) {

@@ -16,7 +16,8 @@
 
 package com.android.systemui.cursorposition.data.repository
 
-import android.os.Handler
+import android.content.Context
+import android.hardware.input.InputManager
 import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
@@ -24,10 +25,12 @@ import android.view.InputDevice.SOURCE_MOUSE
 import android.view.InputDevice.SOURCE_TOUCHPAD
 import android.view.MotionEvent
 import com.android.app.displaylib.PerDisplayInstanceProviderWithTeardown
+import com.android.hardware.input.Flags
 import com.android.systemui.common.coroutine.ChannelExt.trySendWithFailureLogging
 import com.android.systemui.cursorposition.data.model.CursorPosition
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.shared.system.InputChannelCompat
 import com.android.systemui.shared.system.InputChannelCompat.InputEventReceiver
 import com.android.systemui.shared.system.InputMonitorCompat
@@ -36,7 +39,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import javax.inject.Inject
-import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.channels.awaitClose
@@ -57,7 +60,7 @@ interface SingleDisplayCursorPositionRepository {
  * Implementation of [SingleDisplayCursorPositionRepository].
  *
  * @param displayId the display id
- * @param backgroundHandler the background handler
+ * @param mainCoroutineContext the main coroutine context (must have a Looper)
  * @param listenerBuilder the builder for [InputChannelCompat.InputEventListener]
  * @param inputMonitorBuilder the builder for [InputMonitorCompat]
  */
@@ -65,7 +68,9 @@ class SingleDisplayCursorPositionRepositoryImpl
 @AssistedInject
 constructor(
     @Assisted displayId: Int,
-    @Background private val backgroundHandler: Handler,
+    @Assisted private val context: Context,
+    @Main private val mainCoroutineContext: CoroutineContext,
+    private val inputManager: InputManager,
     @Assisted
     private val listenerBuilder: InputEventListenerBuilder = defaultInputEventListenerBuilder,
     @Assisted private val inputMonitorBuilder: InputMonitorBuilder = defaultInputMonitorBuilder,
@@ -73,9 +78,13 @@ constructor(
 
     private var scope: ProducerScope<CursorPosition>? = null
 
-    private fun createInputMonitorCallbackFlow(displayId: Int): Flow<CursorPosition> =
+    private fun createInputMonitorCallbackFlow(
+        displayId: Int,
+        context: Context,
+    ): Flow<CursorPosition> =
         conflatedCallbackFlow {
-                val inputMonitor: InputMonitorCompat = inputMonitorBuilder.build(TAG, displayId)
+                val inputMonitor: InputMonitorCompat =
+                    inputMonitorBuilder.build(TAG, displayId, context)
                 val inputReceiver: InputEventReceiver =
                     inputMonitor.getInputReceiver(
                         Looper.myLooper(),
@@ -83,20 +92,31 @@ constructor(
                         listenerBuilder.build(this),
                     )
                 scope = this
+                inputManager.getCursorPosition(displayId)?.let {
+                    trySendWithFailureLogging(
+                        CursorPosition(
+                            x = it.x,
+                            y = it.y,
+                            displayId = displayId,
+                            source = SOURCE_MOUSE,
+                        ),
+                        TAG,
+                    )
+                }
                 awaitClose {
                     inputMonitor.dispose()
                     inputReceiver.dispose()
                 }
             }
-            // Use backgroundHandler as dispatcher because it has a looper (unlike
-            // "backgroundDispatcher" which does not have a looper) and input receiver could use
-            // its background looper and choreographer
-            .flowOn(backgroundHandler.asCoroutineDispatcher())
+            // Need to use main thread - otherwise processing of input events might be waiting for
+            // other tasks to finish and cause ANR
+            .flowOn(mainCoroutineContext)
             .catch { exception ->
                 Log.e(TAG, "Error creating input monitor for display $displayId", exception)
             }
 
-    override val cursorPositions: Flow<CursorPosition> = createInputMonitorCallbackFlow(displayId)
+    override val cursorPositions: Flow<CursorPosition> =
+        createInputMonitorCallbackFlow(displayId, context)
 
     override fun destroy() {
         scope?.close()
@@ -110,6 +130,7 @@ constructor(
          */
         fun create(
             displayId: Int,
+            @Assisted context: Context,
             listenerBuilder: InputEventListenerBuilder = defaultInputEventListenerBuilder,
             inputMonitorBuilder: InputMonitorBuilder = defaultInputMonitorBuilder,
         ): SingleDisplayCursorPositionRepositoryImpl
@@ -118,8 +139,8 @@ constructor(
     companion object {
         private const val TAG = "CursorPositionPerDisplayRepositoryImpl"
 
-        private val defaultInputMonitorBuilder = InputMonitorBuilder { name, displayId ->
-            InputMonitorCompat(name, displayId)
+        private val defaultInputMonitorBuilder = InputMonitorBuilder { name, displayId, context ->
+            InputMonitorCompat(name, displayId, context)
         }
 
         val defaultInputEventListenerBuilder = InputEventListenerBuilder { channel ->
@@ -128,7 +149,24 @@ constructor(
                     event is MotionEvent &&
                         (event.source == SOURCE_MOUSE || event.source == SOURCE_TOUCHPAD)
                 ) {
-                    val cursorEvent = CursorPosition(event.x, event.y, event.displayId)
+                    val cursorEvent =
+                        if (Flags.enableContextualCursorDesktopEntrypoints()) {
+                            val eventSource =
+                                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+                                    SOURCE_TOUCHPAD
+                                } else {
+                                    SOURCE_MOUSE
+                                }
+                            CursorPosition(
+                                event.x,
+                                event.y,
+                                event.displayId,
+                                eventSource,
+                                event.actionMasked,
+                            )
+                        } else {
+                            CursorPosition(event.x, event.y, event.displayId)
+                        }
                     channel.trySendWithFailureLogging(cursorEvent, TAG)
                 }
             }
@@ -141,16 +179,19 @@ fun interface InputEventListenerBuilder {
 }
 
 fun interface InputMonitorBuilder {
-    fun build(name: String, displayId: Int): InputMonitorCompat
+    fun build(name: String, displayId: Int, context: Context): InputMonitorCompat
 }
 
 @SysUISingleton
 class SingleDisplayCursorPositionRepositoryFactory
 @Inject
-constructor(private val factory: SingleDisplayCursorPositionRepositoryImpl.Factory) :
-    PerDisplayInstanceProviderWithTeardown<SingleDisplayCursorPositionRepository> {
+constructor(
+    @Application private val applicationContext: Context,
+    private val factory: SingleDisplayCursorPositionRepositoryImpl.Factory,
+) : PerDisplayInstanceProviderWithTeardown<SingleDisplayCursorPositionRepository> {
     override fun createInstance(displayId: Int): SingleDisplayCursorPositionRepository {
-        return factory.create(displayId)
+        // Use the application context for the specific display repository.
+        return factory.create(displayId, applicationContext)
     }
 
     override fun destroyInstance(instance: SingleDisplayCursorPositionRepository) {

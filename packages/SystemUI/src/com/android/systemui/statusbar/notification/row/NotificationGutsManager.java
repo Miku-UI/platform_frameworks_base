@@ -18,14 +18,19 @@ package com.android.systemui.statusbar.notification.row;
 import static android.app.AppOpsManager.OP_CAMERA;
 import static android.app.AppOpsManager.OP_RECORD_AUDIO;
 import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
+import static android.app.Flags.nmContextualDisplayLaunch;
+import static com.android.systemui.util.kotlin.JavaAdapterKt.combineFlows;
 
 import android.app.INotificationManager;
 import android.app.NotificationChannel;
+import android.app.NotificationRule;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.content.pm.ShortcutManager;
+import android.content.pm.UserInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -55,12 +60,13 @@ import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.notifications.content.icon.AppIconProvider;
+import com.android.systemui.notifications.content.icon.BridgedIconProvider;
+import com.android.systemui.notifications.content.icon.NotificationIconStyleProvider;
 import com.android.systemui.people.widget.PeopleSpaceWidgetManager;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.power.domain.interactor.PowerInteractor;
-import com.android.systemui.res.R;
 import com.android.systemui.scene.domain.interactor.WindowRootViewVisibilityInteractor;
 import com.android.systemui.settings.UserContextProvider;
 import com.android.systemui.shade.ShadeController;
@@ -76,7 +82,6 @@ import com.android.systemui.statusbar.notification.collection.render.NotifGutsVi
 import com.android.systemui.statusbar.notification.collection.render.NotifGutsViewManager;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager;
 import com.android.systemui.statusbar.notification.promoted.domain.interactor.PackageDemotionInteractor;
-import com.android.systemui.statusbar.notification.row.icon.NotificationIconStyleProvider;
 import com.android.systemui.statusbar.notification.stack.NotificationListContainer;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
 import com.android.systemui.util.kotlin.JavaAdapter;
@@ -122,14 +127,16 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
     private final JavaAdapter mJavaAdapter;
     private final Optional<BubblesManager> mBubblesManagerOptional;
     private Runnable mOpenRunnable;
-    private final INotificationManager mNotificationManager;
+    private final INotificationManager mINotificationManager;
     private final AppIconProvider mAppIconProvider;
+    private final BridgedIconProvider mBridgedIconProvider;
     private final NotificationIconStyleProvider mIconStyleProvider;
     private final PeopleSpaceWidgetManager mPeopleSpaceWidgetManager;
 
     private final UserManager mUserManager;
 
     private final LauncherApps mLauncherApps;
+    private final NotificationManager mNotificationManager;
     private final ShortcutManager mShortcutManager;
     private final UserContextProvider mContextTracker;
     private final UiEventLogger mUiEventLogger;
@@ -149,8 +156,10 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
             JavaAdapter javaAdapter,
             AccessibilityManager accessibilityManager,
             HighPriorityProvider highPriorityProvider,
-            INotificationManager notificationManager,
+            NotificationManager notificationManager,
+            INotificationManager iNotificationManager,
             AppIconProvider appIconProvider,
+            BridgedIconProvider bridgedIconProvider,
             NotificationIconStyleProvider iconStyleProvider,
             UserManager userManager,
             PeopleSpaceWidgetManager peopleSpaceWidgetManager,
@@ -178,8 +187,10 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
         mJavaAdapter = javaAdapter;
         mAccessibilityManager = accessibilityManager;
         mHighPriorityProvider = highPriorityProvider;
+        mINotificationManager = iNotificationManager;
         mNotificationManager = notificationManager;
         mAppIconProvider = appIconProvider;
+        mBridgedIconProvider = bridgedIconProvider;
         mIconStyleProvider = iconStyleProvider;
         mUserManager = userManager;
         mPeopleSpaceWidgetManager = peopleSpaceWidgetManager;
@@ -219,11 +230,11 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
     @Override
     public void start() {
         mJavaAdapter.alwaysCollectFlow(
-                mWindowRootViewVisibilityInteractor.isLockscreenOrShadeVisible(),
-                this::onLockscreenShadeVisibilityChanged);
+            mWindowRootViewVisibilityInteractor.isShadeOrHunVisible(),
+            this::onShadeVisibilityChanged);
     }
 
-    private void onLockscreenShadeVisibilityChanged(boolean visible) {
+    private void onShadeVisibilityChanged(boolean visible) {
         if (!visible) {
             closeAndSaveGuts(
                     /* removeLeavebehind= */ true ,
@@ -334,6 +345,10 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
                 initializeDemoteView(sbn, ppgc);
             } else if (gutsContent instanceof BundledNotificationInfo bni) {
                 initializeBundledNotificationInfo(row, sbn, ranking, bni);
+            } else if (nmContextualDisplayLaunch()
+                    && gutsContent instanceof NotifMatchingSystemRuleInfo nmsri) {
+                // TODO: b/491797576 - handle bundles as a system rule as well
+                initializeNotifMatchingSystemRuleInfo(row, sbn, ranking, nmsri);
             } else if (gutsContent instanceof NotificationInfo ni) {
                 // Note: Keep this as the last check here, since some guts types like
                 // BundledNotificationInfo inherit from NotificationInfo.
@@ -377,7 +392,7 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
             @NonNull PromotedPermissionGutsContent demoteGuts) {
         demoteGuts.setOnDemoteAction(v -> {
             try {
-                mNotificationManager.setCanBePromoted(
+                mINotificationManager.setCanBePromoted(
                         sbn.getPackageName(), sbn.getUid(), false, true);
                 mPackageDemotionInteractor.onPackageDemoted(sbn.getPackageName(), sbn.getUid());
                 mUiEventLogger.log(NotificationControlsEvent.NOTIFICATION_DEMOTION_COMMIT);
@@ -419,8 +434,9 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
 
         notificationInfoView.bindNotification(
                 pmUser,
-                mNotificationManager,
+                mINotificationManager,
                 mAppIconProvider,
+                mBridgedIconProvider,
                 mIconStyleProvider,
                 mOnUserInteractionCallback,
                 mChannelEditorDialogController,
@@ -445,6 +461,84 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
             ExpandableNotificationRow row) {
         final Intent intent = new Intent(Settings.ACTION_NOTIFICATION_BUNDLES);
         mNotificationActivityStarter.startNotificationGutsIntent(intent, appUid, row);
+    }
+
+    /**
+     * Sets up the {@link NotifMatchingSystemRuleInfo} inside the notification row's guts.
+     * @param row view to set up the guts for
+     * @param notificationInfoView view to set up/bind within {@code row}
+     */
+    void initializeNotifMatchingSystemRuleInfo(
+            final ExpandableNotificationRow row,
+            final StatusBarNotification sbn,
+            final NotificationListenerService.Ranking ranking,
+            NotifMatchingSystemRuleInfo notificationInfoView) throws Exception {
+        NotificationGuts guts = row.getGuts();
+        String packageName = sbn.getPackageName();
+        PackageManager pmUser = sbn.getPackageManagerForUser(mContext);
+
+        // Get the NotificationRule for this notification. This requires getting the parent ID of
+        // the notification's user, as rules are associated with profile parents.
+        int ruleOwner = sbn.getNormalizedUserId();
+        UserInfo maybeParent = mUserManager.getProfileParent(sbn.getNormalizedUserId());
+        if (maybeParent != null) {
+            ruleOwner = maybeParent.id;
+        }
+        // Note that system rules cannot be deleted, so the rule is expected to exist (be non-null).
+        NotificationRule rule = mINotificationManager.getNotificationRule(ruleOwner,
+                ranking.getHighestPriorityMatchingRule());
+
+        NotificationInfo.OnSettingsClickListener onSettingsClick = null;
+        if (rule.getEditIntentAction() != null) {
+            final Intent intent = new Intent(rule.getEditIntentAction());
+            onSettingsClick =
+                    (View v, NotificationChannel channel, int appUid) -> {
+                        mMetricsLogger.action(MetricsProto.MetricsEvent.ACTION_NOTE_INFO);
+                        guts.resetFalsingCheck();
+                        mOnSettingsClickListener.onSettingsClick(sbn.getKey());
+                        mNotificationActivityStarter.startNotificationGutsIntent(intent, appUid,
+                                row);
+                    };
+        }
+
+        NotificationInfo.OnFeedbackClickListener onNasFeedbackClick = (View v, Intent intent) -> {
+            guts.resetFalsingCheck();
+            maybeLogFeedbackClickForRule(rule.getId(), sbn);
+            mNotificationActivityStarter.startNotificationGutsIntent(intent, sbn.getUid(), row);
+        };
+
+        notificationInfoView.bindRuleInfo(rule, ruleOwner);
+        notificationInfoView.bindNotification(
+                pmUser,
+                mINotificationManager,
+                mAppIconProvider,
+                mBridgedIconProvider,
+                mIconStyleProvider,
+                mOnUserInteractionCallback,
+                mChannelEditorDialogController,
+                mPackageDemotionInteractor,
+                packageName,
+                ranking,
+                sbn,
+                row.getEntryAdapter(),
+                onSettingsClick,
+                null,
+                onNasFeedbackClick,
+                mUiEventLogger,
+                mDeviceProvisionedController.isDeviceProvisioned(),
+                !row.getEntryAdapter().isBlockable(),
+                row.canViewBeDismissed(),
+                row.getEntryAdapter().isHighPriority(),
+                mMetricsLogger,
+                row.getDismissButtonOnClickListener());
+    }
+
+    private void maybeLogFeedbackClickForRule(int ruleId, StatusBarNotification sbn) {
+        if (ruleId == NotificationRule.RESERVED_ID_STATIC_BUNDLES) {
+            mUiEventLogger.log(NotificationFeedbackEvent.NOTIFICATION_FEEDBACK_BUNDLE,
+                    sbn.getInstanceId());
+        }
+        // TODO: b/495721368 - log system highlight feedback if desired
     }
 
     /**
@@ -488,8 +582,9 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
 
         notificationInfoView.bindNotification(
                 pmUser,
-                mNotificationManager,
+                mINotificationManager,
                 mAppIconProvider,
+                mBridgedIconProvider,
                 mIconStyleProvider,
                 mOnUserInteractionCallback,
                 mChannelEditorDialogController,
@@ -544,7 +639,7 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
 
         notificationInfoView.bindNotification(
                 pmUser,
-                mNotificationManager,
+                mINotificationManager,
                 mChannelEditorDialogController,
                 packageName,
                 ranking,
@@ -585,10 +680,16 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
                 startAppNotificationSettingsActivity(packageName, appUid, channel, row);
             };
         }
-        ConversationIconFactory iconFactoryLoader = new ConversationIconFactory(mContext,
-                mLauncherApps, pmUser, IconDrawableFactory.newInstance(mContext, false),
-                mContext.getResources().getDimensionPixelSize(
-                        R.dimen.notification_guts_conversation_icon_size));
+        ConversationIconFactory iconFactoryLoader =
+                new ConversationIconFactory(
+                        mContext,
+                        mLauncherApps,
+                        pmUser,
+                        IconDrawableFactory.newInstance(mContext, false),
+                        mContext.getResources()
+                                .getDimensionPixelSize(
+                                        com.android.internal.R.dimen
+                                                .notification_icon_circle_size));
 
         NotificationInfo.OnFeedbackClickListener onNasFeedbackClick = (View v, Intent intent) -> {
             guts.resetFalsingCheck();
@@ -603,6 +704,7 @@ public class NotificationGutsManager implements NotifGutsViewManager, CoreStarta
                 mUserManager,
                 mPeopleSpaceWidgetManager,
                 mNotificationManager,
+                mINotificationManager,
                 mOnUserInteractionCallback,
                 packageName,
                 row.getEntryAdapter(),

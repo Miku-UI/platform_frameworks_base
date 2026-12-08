@@ -18,7 +18,7 @@ package android.hardware.serial;
 
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.content.Context;
@@ -34,7 +34,6 @@ import java.util.concurrent.Executor;
 /**
  * A class representing a Serial port.
  */
-@FlaggedApi(android.hardware.serial.flags.Flags.FLAG_ENABLE_WIRED_SERIAL_API)
 public final class SerialPort {
     /**
      * Value returned by {@link #getVendorId()} and {@link #getProductId()} if this
@@ -42,7 +41,7 @@ public final class SerialPort {
      */
     public static final int INVALID_ID = -1;
 
-    /** @hide */
+    @Hide
     @Retention(SOURCE)
     @IntDef(flag = true, prefix = {"OPEN_FLAG_"}, value = {OPEN_FLAG_READ_ONLY,
             OPEN_FLAG_WRITE_ONLY, OPEN_FLAG_READ_WRITE, OPEN_FLAG_NONBLOCK, OPEN_FLAG_DATA_SYNC,
@@ -92,7 +91,7 @@ public final class SerialPort {
     private final @NonNull SerialPortInfo mInfo;
     private final @NonNull ISerialManager mService;
 
-    /** @hide */
+    @Hide
     public SerialPort(@NonNull Context context, @NonNull SerialPortInfo info,
             @NonNull ISerialManager service) {
         mContext = context;

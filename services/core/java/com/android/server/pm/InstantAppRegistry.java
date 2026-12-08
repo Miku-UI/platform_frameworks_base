@@ -814,9 +814,8 @@ public class InstantAppRegistry implements Watchable, Snappable {
                 continue;
             }
 
-            long lastUsedAtMillis = com.android.art.flags.Flags.packageLastUsedApi()
-                    ? dexUseManagerLocal.getPackageLastUsedAtMillis(pkg.getPackageName())
-                    : ps.getTransientState().getLatestPackageUseTimeInMills();
+            long lastUsedAtMillis =
+                    dexUseManagerLocal.getPackageLastUsedAtMillis(pkg.getPackageName());
 
             if (now - lastUsedAtMillis < maxInstalledCacheDuration) {
                 continue;
@@ -945,7 +944,8 @@ public class InstantAppRegistry implements Watchable, Snappable {
         // TODO(b/135203078): This may be broken due to inner mutability problems that were broken
         //  as part of moving to PackageInfoUtils. Flags couldn't be determined.
         ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(ps.getPkg(), 0,
-                ps.getUserStateOrDefault(userId), userId, ps);
+                ps.getUserStateOrDefault(userId), userId, ps,
+                false /* shouldFixSystemAppInstalledInUserBehavior: false for instant apps */);
         if (addApplicationInfo) {
             return new InstantAppInfo(appInfo, requestedPermissions, grantedPermissions);
         } else {

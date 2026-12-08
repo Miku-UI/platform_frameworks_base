@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,188 +16,24 @@
 
 package com.android.systemui.communal.posturing.domain.interactor
 
-import android.hardware.Sensor
-import com.android.systemui.communal.posturing.data.repository.PosturingRepository
-import com.android.systemui.communal.posturing.domain.model.AggregatedConfidenceState
-import com.android.systemui.communal.posturing.shared.model.ConfidenceLevel
+import com.android.systemui.communal.posturing.data.model.DeviceAngle
+import com.android.systemui.communal.posturing.domain.model.PosturingResult
 import com.android.systemui.communal.posturing.shared.model.PosturedState
-import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.log.LogBuffer
-import com.android.systemui.log.core.Logger
-import com.android.systemui.log.dagger.CommunalLog
-import com.android.systemui.log.dagger.CommunalTableLog
-import com.android.systemui.log.table.TableLogBuffer
-import com.android.systemui.log.table.logDiffsForTable
-import com.android.systemui.util.kotlin.observeTriggerSensor
-import com.android.systemui.util.kotlin.pairwiseBy
-import com.android.systemui.util.kotlin.slidingWindow
-import com.android.systemui.util.sensors.AsyncSensorManager
-import com.android.systemui.util.time.SystemClock
-import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filterNot
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 
-@SysUISingleton
-class PosturingInteractor
-@Inject
-constructor(
-    repository: PosturingRepository,
-    private val asyncSensorManager: AsyncSensorManager,
-    @param:Application private val applicationScope: CoroutineScope,
-    @param:Background private val bgDispatcher: CoroutineDispatcher,
-    @param:CommunalLog private val logBuffer: LogBuffer,
-    @param:CommunalTableLog private val tableLogBuffer: TableLogBuffer,
-    private val clock: SystemClock,
-) {
-    private val logger = Logger(logBuffer, TAG)
+interface PosturingInteractor {
+    val posturedState: StateFlow<PosturedState>
+    val postured: Flow<PosturingResult>
+    val mayBePostured: Flow<Boolean>
 
-    private val debugPostured = MutableStateFlow<PosturedState>(PosturedState.Unknown)
-
-    fun setValueForDebug(value: PosturedState) {
-        debugPostured.value = value
-    }
-
-    /**
-     * Detects whether or not the device is stationary, applying a sliding window smoothing
-     * algorithm.
-     */
-    private val stationarySmoothed: Flow<AggregatedConfidenceState> =
-        merge(
-                observeTriggerSensor(Sensor.TYPE_PICK_UP_GESTURE)
-                    // If pickup detected, avoid triggering posturing at all within the sliding
-                    // window by emitting a negative confidence.
-                    .map { ConfidenceLevel.Negative(1f) }
-                    .onEach { logger.i("pickup gesture detected") },
-                observeTriggerSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
-                    // If motion detected, avoid triggering posturing at all within the sliding
-                    // window by emitting a negative confidence.
-                    .map { ConfidenceLevel.Negative(1f) }
-                    .onEach { logger.i("significant motion detected") },
-                repository.positionState.map { it.stationary },
-            )
-            .aggregateConfidences()
-
-    /**
-     * Detects whether or not the device is in an upright orientation, applying a sliding window
-     * smoothing algorithm.
-     */
-    private val orientationSmoothed: Flow<AggregatedConfidenceState> =
-        repository.positionState.map { it.postured }.aggregateConfidences()
-
-    /**
-     * Posturing is composed of the device being stationary and in the correct orientation. If both
-     * conditions are met, then consider it postured.
-     */
-    private val posturedSmoothed: StateFlow<PosturedState> =
-        combine(stationarySmoothed, orientationSmoothed, ::Pair)
-            // Add small debounce to batch the processing of stationary and orientation changes
-            // which come in very close together.
-            .debounce(BATCHING_DEBOUNCE_DURATION)
-            .map { (stationaryConfidence, orientationConfidence) ->
-                val isStationary = stationaryConfidence.isStationary()
-                val isInOrientation = orientationConfidence.isInOrientation()
-
-                if (isStationary && isInOrientation) {
-                    PosturedState.Postured
-                } else if (
-                    stationaryConfidence.latestConfidence >= ENTER_CONFIDENCE_THRESHOLD &&
-                        orientationConfidence.latestConfidence >= ENTER_CONFIDENCE_THRESHOLD
-                ) {
-                    // We may be postured soon since the latest confidence is above the threshold.
-                    // If  no new events come in, we will eventually transition to postured at the
-                    // end of the sliding window.
-                    PosturedState.MayBePostured(isStationary, isInOrientation)
-                } else {
-                    PosturedState.NotPostured(isStationary, isInOrientation)
-                }
-            }
-            .logDiffsForTable(tableLogBuffer = tableLogBuffer, initialValue = PosturedState.Unknown)
-            .flowOn(bgDispatcher)
-            .stateIn(
-                scope = applicationScope,
-                // Avoid losing the smoothing history if the user plug/unplugs rapidly.
-                started =
-                    SharingStarted.WhileSubscribed(
-                        stopTimeoutMillis = STOP_TIMEOUT_AFTER_UNSUBSCRIBE.inWholeMilliseconds,
-                        replayExpirationMillis = 0,
-                    ),
-                initialValue = PosturedState.Unknown,
-            )
-
-    /**
-     * Whether the device is postured.
-     *
-     * NOTE: Due to smoothing, this signal may be delayed to ensure we have a stable reading before
-     * being considered postured.
-     */
-    val postured: Flow<Boolean> =
-        combine(posturedSmoothed, debugPostured) { postured, debugValue ->
-            debugValue.asBoolean() ?: postured.asBoolean() ?: false
-        }
-
-    /** Whether the device may become postured soon. */
-    val mayBePostured: Flow<Boolean> = posturedSmoothed.map { it is PosturedState.MayBePostured }
-
-    /** Helper for aggregating the confidence levels in the sliding window. */
-    private fun Flow<ConfidenceLevel>.aggregateConfidences(): Flow<AggregatedConfidenceState> =
-        filterNot { it is ConfidenceLevel.Unknown }
-            .slidingWindow(SLIDING_WINDOW_DURATION, clock)
-            .pairwiseBy(emptyList()) { old, new ->
-                // If all elements have expired out of the window, then maintain only the last and
-                // most recent element.
-                if (old.isNotEmpty() && new.isEmpty()) {
-                    old.subList(old.lastIndex, old.lastIndex + 1)
-                } else {
-                    new
-                }
-            }
-            .distinctUntilChanged()
-            .map { window -> window.toConfidenceState() }
-
-    /**
-     * Helper for observing a trigger sensor, which automatically unregisters itself after it
-     * executes once.
-     */
-    private fun observeTriggerSensor(type: Int): Flow<Unit> {
-        val sensor = asyncSensorManager.getDefaultSensor(type) ?: return emptyFlow()
-        return asyncSensorManager.observeTriggerSensor(sensor)
-    }
-
-    private fun AggregatedConfidenceState.isStationary(): Boolean {
-        return avgConfidence >= getThreshold(posturedSmoothed.value.isStationary)
-    }
-
-    private fun AggregatedConfidenceState.isInOrientation(): Boolean {
-        return avgConfidence >= getThreshold(posturedSmoothed.value.inOrientation)
-    }
-
-    private fun getThreshold(currentlyMeetsThreshold: Boolean) =
-        if (currentlyMeetsThreshold) {
-            EXIT_CONFIDENCE_THRESHOLD
-        } else {
-            ENTER_CONFIDENCE_THRESHOLD
-        }
+    fun setValueForDebug(value: PosturedState)
 
     companion object {
         const val TAG = "PosturingInteractor"
+        const val ANGLE_BUCKET_SIZE = 5
         val SLIDING_WINDOW_DURATION = 10.seconds
 
         /**
@@ -223,6 +59,11 @@ constructor(
 
         /** Debounce duration to batch the processing of events. */
         val BATCHING_DEBOUNCE_DURATION = 10.milliseconds
+
+        fun bucketAngle(angle: DeviceAngle): DeviceAngle {
+            if (angle == DeviceAngle.UNKNOWN) return DeviceAngle.UNKNOWN
+            return DeviceAngle(angle.degrees / ANGLE_BUCKET_SIZE * ANGLE_BUCKET_SIZE)
+        }
     }
 }
 
@@ -231,8 +72,4 @@ fun PosturedState.asBoolean(): Boolean? {
         PosturedState.Unknown -> null
         else -> isStationary && inOrientation
     }
-}
-
-private fun List<ConfidenceLevel>.toConfidenceState(): AggregatedConfidenceState {
-    return AggregatedConfidenceState(rawWindow = this.toList())
 }

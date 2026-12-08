@@ -18,6 +18,7 @@ package com.android.server.pm.permission;
 
 import static android.Manifest.permission.RECORD_AUDIO;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -189,7 +190,8 @@ public class LegacyPermissionManagerService extends ILegacyPermissionManager.Stu
         return result;
     }
 
-    private void verifyCallerCanCheckAccess(String packageName, String message, int pid, int uid) {
+    private void verifyCallerCanCheckAccess(@Nullable String packageName, String message,
+            int pid, int uid) {
         // If the check is being requested by an app then only allow the app to query its own
         // access status.
         boolean reportError = false;
@@ -234,8 +236,8 @@ public class LegacyPermissionManagerService extends ILegacyPermissionManager.Stu
      *     package</li>
      * </ul>
      */
-    private int checkPermissionAndAppop(String packageName, String permission, String appop,
-            String callingFeatureId, String message, int pid, int uid) {
+    private int checkPermissionAndAppop(String packageName, @Nullable String permission,
+            String appop, String callingFeatureId, String message, int pid, int uid) {
         if (permission != null) {
             if (mInjector.checkPermission(permission, pid, uid)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -429,8 +431,8 @@ public class LegacyPermissionManagerService extends ILegacyPermissionManager.Stu
      *
      * <p>Test classes can create a mock of this class and pass it to the PermissionManagerService
      * constructor to control behavior of services and external methods during execution.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         private final Context mContext;

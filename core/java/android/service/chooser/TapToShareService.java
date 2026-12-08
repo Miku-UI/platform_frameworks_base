@@ -17,6 +17,7 @@
 package android.service.chooser;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.NonNull;
 import android.annotation.SdkConstant;
@@ -87,8 +88,6 @@ import android.service.chooser.Flags;
  *       includes extracting the shared data from the intent's extras and transferring it to the
  *       peer device discovered during the tap.</li>
  * </ul>
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_TAP_TO_SHARE)
 @SystemApi
@@ -96,7 +95,7 @@ public abstract class TapToShareService extends Service {
 
     private static final String TAG = TapToShareService.class.getSimpleName();
 
-    /** @hide */
+    @Hide
     @SdkConstant(SdkConstant.SdkConstantType.SERVICE_ACTION)
     public static final String TAP_TO_SHARE_SERVICE_INTERFACE =
             "android.service.chooser.TapToShareService";

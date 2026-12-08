@@ -16,7 +16,9 @@
 
 package android.view.translation;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.icu.util.ULocale;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -38,7 +40,7 @@ public final class TranslationSpec implements Parcelable {
     /** Data format for translation is text. */
     public static final int DATA_FORMAT_TEXT = 1;
 
-    /** @hide */
+    @Hide
     @android.annotation.IntDef(prefix = "DATA_FORMAT_", value = {
             DATA_FORMAT_TEXT
     })
@@ -47,8 +49,9 @@ public final class TranslationSpec implements Parcelable {
     public @interface DataFormat {}
 
     /**
-     * @removed use {@code mLocale} instead.
+     * @deprecated use {@code mLocale} instead.
      */
+    @RemovedFromApi
     @Deprecated
     private final @NonNull String mLanguage;
 
@@ -68,8 +71,9 @@ public final class TranslationSpec implements Parcelable {
     }
 
     /**
-     * @removed use {@link #TranslationSpec(ULocale, int)} instead.
+     * @deprecated use {@link #TranslationSpec(ULocale, int)} instead.
      */
+    @RemovedFromApi
     @Deprecated
     public TranslationSpec(@NonNull String language, @DataFormat int dataFormat) {
         mLanguage = language;
@@ -106,10 +110,10 @@ public final class TranslationSpec implements Parcelable {
 
 
     /**
-     * @removed use {@code mLocale} instead.
+     * @deprecated use {@code mLocale} instead.
      */
     @DataClass.Generated.Member
-    public @Deprecated @NonNull String getLanguage() {
+    public @RemovedFromApi @Deprecated @NonNull String getLanguage() {
         return mLanguage;
     }
 
@@ -147,13 +151,13 @@ public final class TranslationSpec implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof TranslationSpec)) return false;
         @SuppressWarnings("unchecked")
         TranslationSpec that = (TranslationSpec) o;
         //noinspection PointlessBooleanExpression
         return true
-                && Objects.equals(mLanguage, that.mLanguage)
-                && Objects.equals(mLocale, that.mLocale)
+                && mLanguage.equals(that.mLanguage)
+                && mLocale.equals(that.mLocale)
                 && mDataFormat == that.mDataFormat;
     }
 
@@ -164,8 +168,8 @@ public final class TranslationSpec implements Parcelable {
         // int fieldNameHashCode() { ... }
 
         int _hash = 1;
-        _hash = 31 * _hash + Objects.hashCode(mLanguage);
-        _hash = 31 * _hash + Objects.hashCode(mLocale);
+        _hash = 31 * _hash + mLanguage.hashCode();
+        _hash = 31 * _hash + mLocale.hashCode();
         _hash = 31 * _hash + mDataFormat;
         return _hash;
     }
@@ -185,7 +189,7 @@ public final class TranslationSpec implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ TranslationSpec(@NonNull Parcel in) {
@@ -197,16 +201,10 @@ public final class TranslationSpec implements Parcelable {
         int dataFormat = in.readInt();
 
         this.mLanguage = language;
-        com.android.internal.util.AnnotationValidations.validate(
-                Deprecated.class, null, mLanguage);
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mLanguage);
+        Objects.requireNonNull(mLanguage);
         this.mLocale = locale;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mLocale);
+        Objects.requireNonNull(mLocale);
         this.mDataFormat = dataFormat;
-        com.android.internal.util.AnnotationValidations.validate(
-                DataFormat.class, null, mDataFormat);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -226,7 +224,7 @@ public final class TranslationSpec implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1620089623334L,
+            time = 1783571633221L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/view/translation/TranslationSpec.java",
             inputSignatures = "public static final  int DATA_FORMAT_TEXT\nprivate final @java.lang.Deprecated @android.annotation.NonNull java.lang.String mLanguage\nprivate final @android.annotation.NonNull android.icu.util.ULocale mLocale\nprivate final @android.view.translation.TranslationSpec.DataFormat int mDataFormat\n  void parcelLocale(android.os.Parcel,int)\nstatic  android.icu.util.ULocale unparcelLocale(android.os.Parcel)\nclass TranslationSpec extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genEqualsHashCode=true, genHiddenConstDefs=true, genToString=true, genConstructor=false)")

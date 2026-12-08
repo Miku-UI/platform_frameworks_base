@@ -7,21 +7,97 @@ package {
     default_applicable_licenses: ["frameworks_base_license"],
 }
 
+// Sources that are Ravenwood redirection targets
+// They should only be included in Ravenwood and excluded on device.
+filegroup {
+    name: "services.core-ravenwood-extra-sources",
+    srcs: [
+        "java/**/*_ravenwood.java",
+    ],
+    path: "java",
+    visibility: ["//frameworks/base/ravenwood"],
+}
+
 filegroup {
     name: "services.core-sources-am-wm",
     srcs: [
         "java/com/android/server/am/**/*.java",
         "java/com/android/server/wm/**/*.java",
     ],
+    exclude_srcs: [
+        ":services.core.psc-sources",
+        ":services.core-ravenwood-extra-sources",
+    ],
     path: "java",
     visibility: ["//frameworks/base/services"],
+}
+
+// Sources that undergo ProtoLog transformation (Optimized).
+filegroup {
+    name: "services.core-sources-wm",
+    srcs: [
+        "java/com/android/server/wm/**/*.java",
+    ],
+    exclude_srcs: [
+        ":services.core-ravenwood-extra-sources",
+    ],
+    path: "java",
+    visibility: ["//frameworks/base/services"],
+}
+
+// Extra sources for changelogging processing, in addition to the sources processed by protolog.
+filegroup {
+    name: "services.core-changelogging-sources-extra",
+    srcs: [
+        "java/com/android/server/policy/WindowManagerPolicy.java",
+        "java/com/android/server/policy/PhoneWindowManager.java",
+        "java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java",
+    ],
+    path: "java",
+    visibility: ["//frameworks/base/services"],
+}
+
+// Conditional inputs based on the release flag
+filegroup {
+    name: "services.core.protolog-inputs",
+    srcs: select(release_flag("RELEASE_PROTOLOG_OPTIMIZE_INPUTS"), {
+        true: [":services.core-sources-wm"], // Optimized: only WM wildcard (No AM)
+        default: [":services.core-sources-am-wm"], // Legacy: WM + AM wildcards
+    }),
+    visibility: [
+        "//frameworks/base/services",
+        "//frameworks/base/core/java/com/android/internal/protolog",
+    ],
+}
+
+filegroup {
+    name: "services.core-wm-activity-state-flags-sources",
+    srcs: [
+        "java/com/android/server/wm/ActivityStateFlags.java",
+    ],
+    path: "java",
+    visibility: ["//frameworks/base/services/core:__subpackages__"],
+}
+
+// Static library definition at java/com/android/server/am/psc/Android.bp
+filegroup {
+    name: "services.core.psc-sources",
+    srcs: ["java/com/android/server/am/psc/**/*.java"],
+    exclude_srcs: [":services.core-ravenwood-extra-sources"],
+    path: "java", // for droidstubs to see the correct package structure.
+    visibility: [
+        "//frameworks/base/services:__subpackages__",
+    ],
 }
 
 filegroup {
     name: "services.core-sources",
     srcs: ["java/**/*.java"],
     exclude_srcs: [
-        ":services.core-sources-am-wm",
+        ":services.core.protolog-inputs",
+        ":services.core.psc-sources",
+        ":services.core-changelogging-sources-extra",
+        ":services.core-ravenwood-extra-sources",
     ],
     path: "java",
     visibility: [
@@ -52,77 +128,118 @@ java_library_static {
 }
 
 java_genrule {
-    name: "services.core.protologsrc",
+    name: "services.core.protolog",
     srcs: [
         ":protolog-impl",
         ":protolog-groups",
-        ":services.core-sources-am-wm",
+        ":services.core.protolog-inputs",
     ],
     tools: [
         "protologtool",
-        "soong_javac_wrapper",
     ],
     cmd: "$(location protologtool) transform-protolog-calls " +
         "--protolog-class com.android.internal.protolog.ProtoLog " +
         "--loggroups-class com.android.internal.protolog.WmProtoLogGroups " +
         "--loggroups-jar $(location :protolog-groups) " +
-        "--javac-wrapper-path $(location soong_javac_wrapper) " +
         "--viewer-config-file-path /etc/core.protolog.pb " +
         "--output-srcjar $(out) " +
-        "$(locations :services.core-sources-am-wm)",
+        "$(locations :services.core.protolog-inputs)",
     out: ["services.core.protolog.srcjar"],
+}
+
+java_genrule {
+    name: "services.core-changelogging",
+    srcs: [
+        ":services.core.protolog",
+        ":services.core-changelogging-sources-extra",
+    ],
+    // Srcs added to the tool's classpath to resolve types during AST analysis
+    device_common_srcs: [
+        // For @TrackedType and @TrackedField annotations
+        ":changelogging-annotations-lib",
+        // For framework annotations like @NonNull, @Hide, etc.
+        ":framework-annotations-lib",
+        // For framework types like android.graphics.Rect, java.util.List, etc.
+        ":framework-minus-apex-headers",
+        // For core platform Java types like java.lang.String, java.util.List, etc.
+        ":stable.core.platform.api.stubs{.hjar}",
+    ],
+    tools: [
+        "changelogging",
+    ],
+    cmd: "$(location changelogging)" +
+        select((
+            release_flag("RELEASE_WINDOWMANAGER_CHANGELOGGING"),
+            product_variable("debuggable"),
+        ), {
+            (true, true): "",
+            (default, default): " --noop",
+        }) + " --packages com.android.server.wm,com.android.server.policy" +
+        " --classpath " +
+        "$(location :changelogging-annotations-lib):" +
+        "$(location :framework-annotations-lib):" +
+        "$(location :framework-minus-apex-headers):" +
+        "$(location :stable.core.platform.api.stubs{.hjar})" +
+        " --out-srcjar $(out)" +
+        " $(location :services.core.protolog)" +
+        " $(locations :services.core-changelogging-sources-extra)",
+    out: ["services.core-changelogging.srcjar"],
 }
 
 java_genrule {
     name: "gen-core.protolog.pb",
     srcs: [
         ":protolog-groups",
-        ":services.core-sources-am-wm",
+        ":services.core.protolog-inputs",
     ],
     tools: [
         "protologtool",
-        "soong_javac_wrapper",
     ],
     cmd: "$(location protologtool) generate-viewer-config " +
         "--protolog-class com.android.internal.protolog.ProtoLog " +
         "--loggroups-class com.android.internal.protolog.WmProtoLogGroups " +
         "--loggroups-jar $(location :protolog-groups) " +
-        "--javac-wrapper-path $(location soong_javac_wrapper) " +
         "--viewer-config $(out) " +
-        "$(locations :services.core-sources-am-wm)",
+        "$(locations :services.core.protolog-inputs)",
     out: ["core.protolog.pb"],
 }
 
-genrule {
-    name: "statslog-privatecompute-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module privatecompute --javaPackage com.android.os.privatecompute --javaClass PrivateComputeAtomsLog",
-    out: ["com/android/os/privatecompute/PrivateComputeAtomsLog.java"],
+java_stats_log_library {
+    name: "statslog-privatecompute",
+    module_name: "privatecompute",
+    package_name: "com.android.os.privatecompute",
+    class_name: "PrivateComputeAtomsLog",
+    sdk_version: "system_current",
 }
 
-genrule {
-    name: "statslog-art-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module art" +
-        " --javaPackage com.android.internal.art --javaClass ArtStatsLog --worksource",
-    out: ["com/android/internal/art/ArtStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-art",
+    module_name: "art",
+    package_name: "com.android.internal.art",
+    class_name: "ArtStatsLog",
+    worksource_support: true,
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "29",
 }
 
-genrule {
-    name: "statslog-contexthub-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module contexthub" +
-        " --javaPackage com.android.server.location.contexthub --javaClass ContextHubStatsLog",
-    out: ["com/android/server/location/contexthub/ContextHubStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-contexthub",
+    module_name: "contexthub",
+    package_name: "com.android.server.location.contexthub",
+    class_name: "ContextHubStatsLog",
+    sdk_version: "system_current",
 }
 
-genrule {
-    name: "statslog-mediarouter-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module mediarouter --javaPackage com.android.server.media --javaClass MediaRouterStatsLog",
-    out: ["com/android/server/media/MediaRouterStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-mediarouter",
+    module_name: "mediarouter",
+    package_name: "com.android.server.media",
+    class_name: "MediaRouterStatsLog",
+    sdk_version: "system_current",
 }
 
+//TODO(b/545507108): Strip Protolog processing for Ravenwood
 java_library_static {
     name: "services.core.unboosted",
     defaults: [
@@ -135,15 +252,12 @@ java_library_static {
         ":android.hardware.audio.effect-V1-java-source",
         ":android.hardware.tv.hdmi.connection-V1-java-source",
         ":android.hardware.tv.hdmi.earc-V1-java-source",
-        ":android.hardware.tv.mediaquality-V2-java-source",
-        ":statslog-art-java-gen",
-        ":statslog-contexthub-java-gen",
-        ":statslog-crashrecovery-java-gen",
-        ":statslog-mediarouter-java-gen",
-        ":statslog-privatecompute-java-gen",
+        ":android.hardware.tv.mediaquality-V3-java-source",
+        ":android.security.authorization-java-source",
+        ":android.security.metrics-java-source",
         ":services.core-aidl-sources",
         ":services.core-sources",
-        ":services.core.protologsrc",
+        ":services.core-changelogging",
         ":platform-compat-config",
         ":platform-compat-overrides",
         ":display-device-config",
@@ -164,7 +278,7 @@ java_library_static {
         "android.frameworks.location.altitude-V2-java",
         "android.hardware.common-V2-java",
         "android.hardware.gnss-V2-java",
-        "android.hardware.vibrator-V4-java",
+        "android.hardware.vibrator-V5-java",
         "androidx.annotation_annotation",
         "app-compat-annotations",
         "device_policy_aconfig_flags_lib",
@@ -226,6 +340,8 @@ java_library_static {
         "android.media.audiopolicy-aconfig-java",
         "cbor-java",
         "com.android.media.audio-aconfig-java",
+        "com.android.systemui.screencapture.record.control.aidl_external_api",
+        "com.android.input.flags-aconfig-java",
         "statsd_audio_java_gen",
         "icu4j_calendar_astronomer",
         "android.security.aaid_aidl-java",
@@ -238,14 +354,15 @@ java_library_static {
         "securebox",
         "apache-commons-math",
         "apache-commons-compress",
-        "adb_flags_lib",
         "battery_saver_flag_lib",
         "notification_flags_lib",
         "power_hint_flags_lib",
         "thermal_flags_lib",
+        "timezone_flags_core_java_lib",
         "biometrics_flags_lib",
         "aconfig_settings_flags_lib",
         "am_flags_lib",
+        "signal_collector_flags_lib",
         "com_android_server_accessibility_flags_lib",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
         "com_android_launcher3_flags_lib",
@@ -265,15 +382,22 @@ java_library_static {
         "profiling_flags_lib",
         "android.adpf.sessionmanager_aidl-java",
         "clipboard_flags_lib",
-        "aconfig_adbdauth_flags_java_lib",
         "AvfBuildFlags",
         "textclassifier_flags_lib",
         "lights_flags_lib",
         "android.bpfprogs.flags-aconfig-java",
+        "android.os.binder.flags-aconfig-java",
         "services.signal-collector-manager-internal",
+        "services.core.psc",
         "android.content.flags-aconfig-java",
         "trust_token",
         "ambientcontext_flags_lib",
+        "statslog-privatecompute",
+        "statslog-art",
+        "statslog-contexthub",
+        "statslog-mediarouter",
+        "crashrecovery-statslog",
+        "android.openxr.flags-aconfig-java",
     ],
     javac_shard_size: 50,
     javacflags: [
@@ -285,7 +409,7 @@ java_library_static {
     ],
     lint: {
         baseline_filename: "lint-baseline.xml",
-        warning_checks: [
+        error_checks: [
             "FlaggedApi",
         ],
     },

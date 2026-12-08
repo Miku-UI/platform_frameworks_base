@@ -64,6 +64,7 @@ import android.graphics.Region;
 import android.os.LocaleList;
 import android.os.Looper;
 import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.UsesFlags;
 import android.platform.test.flag.junit.FlagsParameterization;
 import android.util.DisplayMetrics;
@@ -97,6 +98,7 @@ import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalViewContainer;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
+import com.android.wm.shell.windowdecor.dragresize.TaskDragResizer;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -198,8 +200,10 @@ public class WindowDecorationTests extends ShellTestCase {
                         R.dimen.test_freeform_decor_caption_height);
         mCaptionMenuWidthId = R.dimen.test_freeform_decor_caption_menu_width;
         if (Flags.enableFreeformBoxShadowsV2()) {
-            mRelayoutParams.mBoxShadowSettingsIds = new int[]{R.style.BoxShadowParamsKeyFocused};
-            mRelayoutParams.mBorderSettingsId = R.style.BorderSettingsFocusedDark;
+            mRelayoutParams.mBoxShadowSettingsIds =
+                    new int[]{com.android.wm.shell.R.style.BoxShadowParamsKeyFocused};
+            mRelayoutParams.mBorderSettingsId =
+                    com.android.wm.shell.R.style.BorderSettingsFocusedDark;
         } else {
             mRelayoutParams.mShadowRadiusId = R.dimen.test_freeform_shadow_radius;
             mRelayoutParams.mCornerRadiusId = R.dimen.test_freeform_corner_radius;
@@ -270,12 +274,18 @@ public class WindowDecorationTests extends ShellTestCase {
         assertNull(mRelayoutResult.mRootView);
     }
 
+    // Disabled with flag because this test asserts the window is NOT focusable.
+    // See testUpdateView_keyboardNavigationEnabled_focusFlagsSet for flag-enabled behavior.
     @Test
+    @DisableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
     public void testLayoutResultCalculation_visibleFocusedTask_inSyncWithTransition() {
         testLayoutResultCalculation_visibleFocusedTask(/* inSyncWithTransition= */ true);
     }
 
+    // Disabled with flag because this test asserts the window is NOT focusable.
+    // See testUpdateView_keyboardNavigationEnabled_focusFlagsSet for flag-enabled behavior.
     @Test
+    @DisableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
     public void testLayoutResultCalculation_visibleFocusedTask_NotInSyncWithTransition() {
         testLayoutResultCalculation_visibleFocusedTask(/* inSyncWithTransition= */ false);
     }
@@ -316,13 +326,15 @@ public class WindowDecorationTests extends ShellTestCase {
         verify(mMockSurfaceControlStartT).show(captionContainerSurface);
 
         verify(mMockWindowDecorViewHost).updateView(
+                any(),
                 same(mMockView),
                 argThat(lp -> lp.height == 64
                         && lp.width == 300
                         && (lp.flags & LayoutParams.FLAG_NOT_FOCUSABLE) != 0),
                 eq(taskInfo.configuration),
                 any(),
-                eq(null) /* onDrawTransaction */);
+                eq(null) /* onDrawTransaction */,
+                eq(null) /* onDrawCallback */);
         verify(mMockView).setTaskFocusState(true);
         verifyAddedInsets(1, taskInfo.token, 0 /* index */, WindowInsets.Type.captionBar(),
                 new Rect(100, 300, 400, 364));
@@ -367,6 +379,77 @@ public class WindowDecorationTests extends ShellTestCase {
 
         assertEquals(300, mRelayoutResult.mWidth);
         assertEquals(100, mRelayoutResult.mHeight);
+    }
+
+    @Test
+    @EnableFlags(android.view.flags.Flags.FLAG_ENABLE_GLOBAL_KEYBOARD_WINDOW_NAVIGATION)
+    public void testUpdateView_keyboardNavigationEnabled_focusFlagsSet() {
+        final Display defaultDisplay = mock(Display.class);
+        doReturn(defaultDisplay).when(mMockDisplayController)
+                .getDisplay(Display.DEFAULT_DISPLAY);
+
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .setBounds(TASK_BOUNDS)
+                .setPositionInParent(TASK_POSITION_IN_PARENT.x, TASK_POSITION_IN_PARENT.y)
+                .setVisible(true)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        // Density is 2. Shadow radius is 10px. Caption height is 64px.
+        taskInfo.configuration.densityDpi = DisplayMetrics.DENSITY_DEFAULT * 2;
+        final TestWindowDecoration windowDecor = createWindowDecoration(taskInfo);
+        mRelayoutParams.mIsCaptionVisible = true;
+
+        windowDecor.relayout(taskInfo, true /* hasGlobalFocus */);
+
+        // Verify that FLAG_NOT_FOCUSABLE is removed
+        verify(mMockWindowDecorViewHost).updateView(
+                any(),
+                same(mMockView),
+                argThat(lp -> lp.height == 64
+                        && lp.width == 300
+                        && (lp.flags & LayoutParams.FLAG_NOT_FOCUSABLE) == 0),
+                eq(taskInfo.configuration),
+                any(),
+                eq(null) /* onDrawTransaction */,
+                eq(null) /* onDrawCallback */);
+    }
+
+    @Test
+    public void testRelayout_clearsShadowsWhenNullOrInvalid() {
+        final Display defaultDisplay = mock(Display.class);
+        doReturn(defaultDisplay).when(mMockDisplayController)
+                .getDisplay(Display.DEFAULT_DISPLAY);
+
+        final SurfaceControl decorContainerSurface = mock(SurfaceControl.class);
+        final SurfaceControl.Builder decorContainerSurfaceBuilder =
+                createMockSurfaceControlBuilder(decorContainerSurface);
+        mMockSurfaceControlBuilders.add(decorContainerSurfaceBuilder);
+
+        final ActivityManager.TaskDescription.Builder taskDescriptionBuilder =
+                new ActivityManager.TaskDescription.Builder()
+                        .setBackgroundColor(Color.YELLOW);
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .setTaskDescriptionBuilder(taskDescriptionBuilder)
+                .setBounds(TASK_BOUNDS)
+                .setPositionInParent(TASK_POSITION_IN_PARENT.x, TASK_POSITION_IN_PARENT.y)
+                .setVisible(true)
+                .build();
+        final TestWindowDecoration windowDecor = createWindowDecoration(taskInfo);
+        mRelayoutParams.mBoxShadowSettingsIds = null;
+        mRelayoutParams.mBorderSettingsId = Resources.ID_NULL;
+        mRelayoutParams.mShadowRadiusId = Resources.ID_NULL;
+        mRelayoutParams.mInSyncWithTransition = true;
+
+        windowDecor.relayout(taskInfo, true /* hasGlobalFocus */);
+
+        verify(mMockSurfaceControlStartT).setBoxShadowSettings(
+                eq(mMockTaskSurface),
+                argThat(settings -> settings.boxShadows.length == 0));
+        verify(mMockSurfaceControlStartT).setBorderSettings(
+                eq(mMockTaskSurface),
+                argThat(settings -> settings.strokeWidth == 0.0f));
     }
 
     @Test
@@ -461,7 +544,8 @@ public class WindowDecorationTests extends ShellTestCase {
 
         assertThat(mRelayoutResult.mRootView).isSameInstanceAs(mMockView);
         verify(mMockWindowDecorViewHostSupplier).acquire(any(), eq(mockDisplay));
-        verify(mMockWindowDecorViewHost).updateView(same(mMockView), any(), any(), any(), any());
+        verify(mMockWindowDecorViewHost).updateView(any(), same(mMockView), any(), any(), any(),
+                any(), any());
     }
 
 
@@ -663,8 +747,8 @@ public class WindowDecorationTests extends ShellTestCase {
         mRelayoutParams.mApplyStartTransactionOnDraw = true;
         windowDecor.relayout(taskInfo, true /* hasGlobalFocus */, Region.obtain());
 
-        verify(mMockWindowDecorViewHost).updateView(any(), any(), any(), any(),
-                eq(mMockSurfaceControlStartT));
+        verify(mMockWindowDecorViewHost).updateView(any(), any(), any(), any(), any(),
+                eq(mMockSurfaceControlStartT), any());
     }
 
     @Test
@@ -982,8 +1066,7 @@ public class WindowDecorationTests extends ShellTestCase {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
-    public void testRelayout_setAppBoundsIfNeeded() {
+    public void testRelayout_doesNotSetAppBounds() {
         final Display defaultDisplay = mock(Display.class);
         doReturn(defaultDisplay).when(mMockDisplayController).getDisplay(Display.DEFAULT_DISPLAY);
         final WindowContainerToken token = new MockToken().token();
@@ -995,40 +1078,9 @@ public class WindowDecorationTests extends ShellTestCase {
                 builder.setToken(token).setBounds(TASK_BOUNDS).build();
         final TestWindowDecoration windowDecor = createWindowDecoration(taskInfo);
         mRelayoutParams.mIsCaptionVisible = true;
-        mRelayoutParams.mShouldSetAppBounds = true;
 
         windowDecor.relayout(taskInfo, true /* hasGlobalFocus */);
-        final Rect appBounds = new Rect(TASK_BOUNDS);
-        appBounds.top += mRelayoutParams.mCaptionHeightCalculator.apply(
-                windowDecor.mDecorWindowContext, defaultDisplay);
-        verify(mMockWindowContainerTransaction).setAppBounds(eq(token), eq(appBounds));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_REFACTOR_CAPTION_SANDBOXING_TO_CORE)
-    public void testRelayout_setAppBoundsIfNeeded_reset() {
-        final Display defaultDisplay = mock(Display.class);
-        doReturn(defaultDisplay).when(mMockDisplayController).getDisplay(Display.DEFAULT_DISPLAY);
-        final WindowContainerToken token = new MockToken().token();
-        final TestRunningTaskInfoBuilder builder = new TestRunningTaskInfoBuilder()
-                .setDisplayId(Display.DEFAULT_DISPLAY)
-                .setVisible(true);
-
-        final ActivityManager.RunningTaskInfo taskInfo =
-                builder.setToken(token).setBounds(TASK_BOUNDS).build();
-        final TestWindowDecoration windowDecor = createWindowDecoration(taskInfo);
-
-        mRelayoutParams.mIsCaptionVisible = true;
-        mRelayoutParams.mIsInsetSource = true;
-        mRelayoutParams.mShouldSetAppBounds = true;
-        windowDecor.relayout(taskInfo, true /* hasGlobalFocus */);
-
-        mRelayoutParams.mIsCaptionVisible = true;
-        mRelayoutParams.mIsInsetSource = false;
-        mRelayoutParams.mShouldSetAppBounds = false;
-        windowDecor.relayout(taskInfo, true /* hasGlobalFocus */);
-
-        verify(mMockWindowContainerTransaction).setAppBounds(eq(token), eq(new Rect()));
+        verify(mMockWindowContainerTransaction, never()).setAppBounds(eq(token), any());
     }
 
     @Test
@@ -1105,11 +1157,13 @@ public class WindowDecorationTests extends ShellTestCase {
 
         verify(mMockWindowDecorViewHost)
                 .updateView(
+                        any(),
                         eq(mRelayoutResult.mRootView),
                         any(),
                         eq(windowDecor.mTaskInfo.configuration),
                         any(),
-                        eq(mMockSurfaceControlStartT));
+                        eq(mMockSurfaceControlStartT),
+                        any());
         windowDecor.close();
     }
 
@@ -1149,7 +1203,7 @@ public class WindowDecorationTests extends ShellTestCase {
                 Region.obtain());
 
         verify(mMockWindowDecorViewHost)
-                .updateViewAsync(eq(mRelayoutResult.mRootView), any(),
+                .updateViewAsync(any(), eq(mRelayoutResult.mRootView), any(),
                         eq(windowDecor.mTaskInfo.configuration), any());
         windowDecor.close();
     }
@@ -1400,7 +1454,8 @@ public class WindowDecorationTests extends ShellTestCase {
                     display);
             final String name = "Test Window";
             final AdditionalViewContainer additionalViewContainer =
-                    addWindow(R.layout.desktop_mode_window_decor_handle_menu, name,
+                    addWindow(com.android.wm.shell.R.layout.desktop_mode_window_decor_handle_menu,
+                            name,
                             mMockSurfaceControlAddWindowT, mMockSurfaceSyncGroup, 0 /* x */,
                             0 /* y */, width, height);
             return additionalViewContainer;

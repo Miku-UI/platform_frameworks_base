@@ -21,30 +21,16 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/**
- * Metadata for an integer policy.
- */
+/** Metadata for an integer policy. */
 @Retention(RetentionPolicy.SOURCE)
 @Target({ElementType.FIELD})
 public @interface IntegerPolicyDefinition {
-    /**
-     * Base data for all policies.
-     */
+    /** Base data for all policies. */
     PolicyDefinition base();
 
-    /**
-     * The minimum value this integer policy can take, inclusive.
-     */
-    int minValue() default Integer.MIN_VALUE;
+    /** Integer validation rules for this policy. */
+    IntegerValidation validation() default @IntegerValidation;
 
-    /**
-     * The maximum value this integer policy can take, inclusive.
-     */
-    int maxValue() default Integer.MAX_VALUE;
-
-    /**
-     * Indicates the conflict resolution mechanism used by this policy.
-     */
+    /** Indicates the conflict resolution mechanism used by this policy. */
     IntegerResolutionMechanism resolutionMechanism();
-
 }

@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.chips.notification.domain.interactor
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
@@ -81,7 +82,6 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             assertThat(latest!!.key).isEqualTo("notif1")
             assertThat(latest!!.appName).isEqualTo("Fake Name")
             assertThat(latest!!.componentName).isEqualTo(COMPONENT)
-            assertThat(latest!!.statusBarChipIconView).isEqualTo(icon)
             assertThat(latest!!.promotedContent).isEqualTo(PROMOTED_CONTENT)
             assertThat(latest!!.instanceId).isEqualTo(instanceId)
         }
@@ -121,7 +121,6 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             assertThat(latest!!.key).isEqualTo("notif1")
             assertThat(latest!!.appName).isEqualTo("New Name")
             assertThat(latest!!.componentName).isEqualTo(COMPONENT)
-            assertThat(latest!!.statusBarChipIconView).isEqualTo(newIconView)
             assertThat(latest!!.instanceId).isEqualTo(newInstanceId)
         }
 
@@ -151,7 +150,6 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             )
 
             assertThat(latest!!.key).isEqualTo("notif1")
-            assertThat(latest!!.statusBarChipIconView).isEqualTo(originalIconView)
         }
 
     @Test
@@ -179,7 +177,7 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
                 )
             )
 
-            assertThat(latest!!.statusBarChipIconView).isEqualTo(originalIconView)
+            assertThat(latest?.promotedContent).isEqualTo(PROMOTED_CONTENT)
         }
 
     @Test
@@ -375,7 +373,15 @@ class SingleNotificationChipInteractorTest : SysuiTestCase() {
             activityManagerRepository.fake.startingIsAppVisibleValue = true
             val newPromotedContentBuilder =
                 PromotedNotificationContentBuilder("notif").applyToShared {
-                    this.shortCriticalText = "Arrived"
+                    this.compactContent =
+                        Notification.ResolvedBasicCompactContent(
+                            Notification.ResolvedCompactIcon(
+                                Notification.ResolvedCompactIcon.SOURCE_SMALL_ICON,
+                                null,
+                            ),
+                            Notification.Metric.FixedInt(123),
+                            Notification.SEMANTIC_STYLE_UNSPECIFIED,
+                        )
                 }
             val newPromotedContent = newPromotedContentBuilder.build()
             underTest.setNotification(

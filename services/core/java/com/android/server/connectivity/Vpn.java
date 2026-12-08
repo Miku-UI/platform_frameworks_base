@@ -37,6 +37,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV6_MIN_MTU;
 import static java.util.Objects.requireNonNull;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -189,9 +190,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/**
- * @hide
- */
+@Hide
 public class Vpn {
     private static final String NETWORKTYPE = "VPN";
     private static final String TAG = "Vpn";
@@ -1336,11 +1335,14 @@ public class Vpn {
 
             // Revoke the connection or stop the VpnRunner.
             if (mConnection != null) {
+                final Parcel data = Parcel.obtain();
                 try {
                     mConnection.mService.transact(IBinder.LAST_CALL_TRANSACTION,
-                            Parcel.obtain(), null, IBinder.FLAG_ONEWAY);
-                } catch (Exception e) {
+                            data, null, IBinder.FLAG_ONEWAY);
+                } catch (final Exception e) {
                     // ignore
+                } finally {
+                    data.recycle();
                 }
                 mAppOpsManager.finishOp(
                         AppOpsManager.OPSTR_ESTABLISH_VPN_SERVICE, mOwnerUID, mPackage, null);
@@ -4796,9 +4798,8 @@ public class Vpn {
 
     /**
      * Proxy to allow testing
-     *
-     * @hide
      */
+    @Hide
     // TODO: b/240492694 Remove VpnNetworkAgentWrapper when NetworkAgent's methods can be
     // un-finalized.
     @VisibleForTesting
@@ -4849,9 +4850,8 @@ public class Vpn {
 
     /**
      * Proxy to allow testing
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class IkeSessionWrapper {
         private final IkeSession mImpl;
@@ -4880,9 +4880,8 @@ public class Vpn {
 
     /**
      * Proxy to allow testing
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Ikev2SessionCreator {
         /** Creates a IKE session */

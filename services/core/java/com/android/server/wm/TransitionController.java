@@ -39,7 +39,6 @@ import android.app.IApplicationThread;
 import android.app.WindowConfiguration;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.internal.perfetto.protos.Windowmanagerservice.AppTransitionProto;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.IRemoteCallback;
@@ -57,16 +56,21 @@ import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.window.ITransitionMetricsReporter;
 import android.window.ITransitionPlayer;
+import android.window.IWindowingLayerChangeCallback;
 import android.window.RemoteTransition;
+import android.window.StartingWindowInfo;
 import android.window.StartingWindowRemovalInfo;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
 import android.window.WindowContainerTransaction;
+import android.window.sharedsurface.ISharedAnimationProvider;
+import android.window.sharedsurface.SharedAnimationParams;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.protolog.WmProtoLogGroups;
+import com.android.internal.tracing.winscope.protos.Windowmanagerservice.AppTransitionProto;
 import com.android.server.FgThread;
 import com.android.window.flags.Flags;
 
@@ -261,9 +265,9 @@ class TransitionController {
     boolean mBuildingFinishLayers = false;
 
     /**
-     * Whether the surface of navigation bar token is reparented to an app.
+     * The window container that the navigation bar is reparented to.
      */
-    boolean mNavigationBarAttachedToApp = false;
+    WindowContainer<?> mNavigationBarAttachedToAppTarget = null;
 
     private boolean mAnimatingState = false;
 
@@ -286,10 +290,8 @@ class TransitionController {
     void setWindowManager(WindowManagerService wms) {
         mHandler = mAtm.mH;
         mRemotePlayer = new RemotePlayer(mAtm, mHandler);
-        if (Flags.fallbackTransitionPlayer()) {
-            mTransitionPlayers.add(new TransitionPlayerRecord(new FallbackPlayer(mAtm, mHandler),
-                    null /* proc */));
-        }
+        mTransitionPlayers.add(new TransitionPlayerRecord(new FallbackPlayer(mAtm, mHandler),
+                null /* proc */));
         mSnapshotController = wms.mSnapshotController;
         mTransitionTracer = wms.mTransitionTracer;
         mIsWaitingForDisplayEnabled = !wms.mDisplayEnabled;
@@ -305,6 +307,10 @@ class TransitionController {
         mSyncEngine.addOnIdleListener(this::tryStartCollectFromQueue);
     }
 
+    /**
+     * Returns {@code true} if no transition player is available, indicating that the caller is
+     * from {@link #flushRunningTransitions}.
+     */
     boolean isFlushing() {
         return mTransitionPlayers.isEmpty();
     }
@@ -324,7 +330,7 @@ class TransitionController {
             if (sc == null || !sc.isValid()) continue;
 
             SurfaceControl.Transaction t = task.getSyncTransaction();
-            t.toggleClientDrawnRoundedCornersOpt(sc, /*enable = */ true);
+            t.toggleClientDrawnRoundedCornersOpt(sc, !task.inPinnedWindowingMode());
         }
         mRoundedCornerOptTasks.clear();
     }
@@ -337,6 +343,7 @@ class TransitionController {
         // Need to be very defensive here. This often happens during "broken" periods of time
         // already (eg. sysui crashing) so there is chance that unrelated state is bad.
         try {
+            transit.consumeDisplayChangeIfNeeded();
             transit.abort();
         } catch (Exception e) {
             Slog.wtf(TAG, "Exception during flush: cleanup " + stage + " transition #"
@@ -451,17 +458,12 @@ class TransitionController {
 
     void registerTransitionPlayer(@Nullable ITransitionPlayer player,
             @Nullable WindowProcessController playerProc) {
-        if (!mTransitionPlayers.isEmpty() || Flags.fallbackTransitionPlayer()) {
-            ProtoLog.v(WM_DEBUG_WINDOW_TRANSITIONS_MIN, "Registering transition "
-                    + "player %s over %d other players", player.asBinder(),
-                    mTransitionPlayers.size());
-            // flush currently running transitions so that the new player doesn't get
-            // intermediate state
-            flushRunningTransitions();
-        } else {
-            ProtoLog.v(WM_DEBUG_WINDOW_TRANSITIONS_MIN, "Registering transition "
-                    + "player %s ", player.asBinder());
-        }
+        ProtoLog.v(WM_DEBUG_WINDOW_TRANSITIONS_MIN, "Registering transition "
+                + "player %s over %d other players", player.asBinder(),
+                mTransitionPlayers.size());
+        // flush currently running transitions so that the new player doesn't get
+        // intermediate state
+        flushRunningTransitions();
         mTransitionPlayers.add(new TransitionPlayerRecord(player, playerProc));
         tryStartCollectFromQueue();
     }
@@ -497,8 +499,10 @@ class TransitionController {
         tryStartCollectFromQueue();
     }
 
-    @Nullable ITransitionPlayer getTransitionPlayer() {
-        if (!Flags.fallbackTransitionPlayer() && mTransitionPlayers.isEmpty()) return null;
+    @NonNull ITransitionPlayer getTransitionPlayer() {
+        if (isFlushing()) {
+            throw new IllegalStateException("Cannot use transition player while flushing");
+        }
         return mTransitionPlayers.getLast().mPlayer;
     }
 
@@ -506,13 +510,9 @@ class TransitionController {
         return mTransitionPlayers.size();
     }
 
-    boolean isShellTransitionsEnabled() {
-        return !mTransitionPlayers.isEmpty() || Flags.fallbackTransitionPlayer();
-    }
-
     /** @return {@code true} if using shell-transitions rotation instead of fixed-rotation. */
     boolean useShellTransitionsRotation() {
-        return isShellTransitionsEnabled() && SHELL_TRANSITIONS_ROTATION;
+        return SHELL_TRANSITIONS_ROTATION;
     }
 
     boolean useFullReadyTracking() {
@@ -911,9 +911,7 @@ class TransitionController {
             @WindowManager.TransitionFlags int flags, @Nullable WindowContainer trigger,
             @NonNull WindowContainer readyGroupRef, @NonNull ActionChain chain) {
         if (mTransitionPlayers.isEmpty()) {
-            if (Flags.fallbackTransitionPlayer()) {
-                Slog.wtfStack(TAG, "Somehow requesting transition while flushing");
-            }
+            Slog.wtfStack(TAG, "Somehow requesting transition while flushing");
             return null;
         }
         Transition newTransition = null;
@@ -999,21 +997,16 @@ class TransitionController {
             @Nullable TransitionRequestInfo.UserChange userChange,
             @Nullable TransitionRequestInfo.WindowingLayerChange windowingLayerChange,
             @Nullable TransitionRequestInfo.FullscreenRequestChange fullscreenRequestChange) {
-        if (mIsWaitingForDisplayEnabled && !Flags.fallbackTransitionPlayer()) {
-            ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
-                    "Disabling player for transition #%d because display isn't enabled yet",
-                    transition.getSyncId());
-            transition.mIsPlayerEnabled = false;
-            transition.mLogger.mRequestTimeNs = SystemClock.elapsedRealtimeNanos();
-            mHandler.post(() -> mAtm.mWindowOrganizerController.startTransition(
-                    transition.getToken(), null));
-            return transition;
-        }
         if (isFlushing() || transition.isAborted()) {
             // Either flushing or already flushed, so abort here.
             if (transition.isCollecting()) {
                 transition.abort();
             }
+            return transition;
+        }
+        if (transition.hasStarted()) {
+            Slog.wtfStack(TAG, "Skip requestStart for transition #" + transition.getSyncId()
+                    + " which has already started, likely due to a timeout while queued.");
             return transition;
         }
         try {
@@ -1057,6 +1050,12 @@ class TransitionController {
 
             transition.mLogger.mRequestTimeNs = SystemClock.elapsedRealtimeNanos();
             transition.mLogger.mRequest = request;
+            if (isFlushing()) {
+                Slog.w(TAG, "Unable to request start transition #" + transition.getSyncId()
+                        + ", transition player is null");
+                transition.start();
+                return transition;
+            }
             getTransitionPlayer().requestStartTransition(transition.getToken(), request);
             if (remoteTransition != null) {
                 transition.setRemoteAnimationApp(remoteTransition.getAppThread());
@@ -1073,10 +1072,11 @@ class TransitionController {
      * @return the new transition if it was created for this request, `null` otherwise.
      */
     Transition requestCloseTransitionIfNeeded(@NonNull WindowContainer<?> wc) {
-        if (!Flags.fallbackTransitionPlayer() && mTransitionPlayers.isEmpty()) return null;
         if (isCollecting()) return null;
 
         if (!Transition.allowsInvisibleExistenceChange(wc) && !wc.isVisibleRequested()) return null;
+        // if container was previously slated for removal, no need to collect again
+        if (Transition.allowsInvisibleExistenceChange(wc) && wc.isRemovalRequested()) return null;
         return requestStartTransition(createTransition(TRANSIT_CLOSE, 0 /* flags */), wc.asTask(),
                 null /* remoteTransition */, null /* displayChange */);
     }
@@ -1173,6 +1173,14 @@ class TransitionController {
         mCollectingTransition.setOverrideAnimation(options, r, startCallback, finishCallback);
     }
 
+    void setSharedAnimationProvider(@NonNull ISharedAnimationProvider provider,
+            @NonNull SharedAnimationParams params,
+            @NonNull WindowState pivotWindow,
+            @NonNull ActivityRecord r) {
+        if (mCollectingTransition == null) return;
+        mCollectingTransition.setSharedAnimationProvider(provider, params, pivotWindow, r);
+    }
+
     /** @see Transition#setOverrideBackgroundColor */
     void setOverrideBackgroundColor(@ColorInt int backgroundColor) {
         if (mCollectingTransition == null) return;
@@ -1219,13 +1227,7 @@ class TransitionController {
         updateRunningRemoteAnimation(record, false /* isPlaying */);
         record.finishTransition(chain);
         mRunningLock.doNotifyLocked();
-        // Run state-validation checks when no transitions are active anymore (Note: sometimes
-        // finish can start a transition, so check afterwards -- eg. pip).
-        if (!inTransition()) {
-            validateStates();
-            mAtm.mWindowManager.onAnimationFinished();
-            cleanupRoundedCornerDisableOptTasks();
-        }
+        validateStatesOnIdle();
 
         // Make sure the surface visibility respects the hierarchy state (updateAnimatingState
         // should have scheduled a frame to update).
@@ -1239,12 +1241,29 @@ class TransitionController {
 
     /** Called by {@link Transition#finishTransition} if it committed invisible to any activities */
     void onCommittedInvisibles() {
+        if (com.android.window.flags.Flags.syncCommittedVisibilityToTransitions()) {
+            return;
+        }
         if (mCollectingTransition != null) {
             mCollectingTransition.mPriorVisibilityMightBeDirty = true;
         }
         for (int i = mWaitingTransitions.size() - 1; i >= 0; --i) {
             mWaitingTransitions.get(i).mPriorVisibilityMightBeDirty = true;
         }
+    }
+
+    /**
+     * Run state-validation checks when no transitions are active any more
+     *
+     * <p>Called after a transition finishes or is aborted.
+     */
+    void validateStatesOnIdle() {
+        if (inTransition()) {
+            return;
+        }
+        validateStates();
+        mAtm.mWindowManager.onAnimationFinished();
+        cleanupRoundedCornerDisableOptTasks();
     }
 
     private void validateStates() {
@@ -1290,6 +1309,25 @@ class TransitionController {
         final boolean isPlaying = !mPlayingTransitions.isEmpty();
         Slog.e(TAG, "Set visible without transition " + wc + " playing=" + isPlaying
                 + " caller=" + caller);
+    }
+
+    /**
+     * Called when an active transition commits an activity's visibility to keep the recorded start
+     * visibility of concurrent or waiting transitions synchronized.
+     */
+    void onTransitionCommitVisibility(@NonNull ActivityRecord r, @NonNull Transition source) {
+        if (!com.android.window.flags.Flags.syncCommittedVisibilityToTransitions()) {
+            return;
+        }
+        if (mCollectingTransition != null && mCollectingTransition != source) {
+            mCollectingTransition.updateVisibility(r);
+        }
+        for (int i = mWaitingTransitions.size() - 1; i >= 0; --i) {
+            final Transition waiting = mWaitingTransitions.get(i);
+            if (waiting != source) {
+                waiting.updateVisibility(r);
+            }
+        }
     }
 
     /**
@@ -1632,8 +1670,9 @@ class TransitionController {
 
     void legacyDetachNavigationBarFromApp(@NonNull IBinder token) {
         final Transition transition = Transition.fromBinder(token);
-        if (transition == null || !mPlayingTransitions.contains(transition)) {
-            Slog.e(TAG, "Transition isn't playing: " + token);
+        if (transition == null || !(mPlayingTransitions.contains(transition)
+                || transition == mCollectingTransition)) {
+            Slog.e(TAG, "Transition isn't playing or collecting: " + token);
             return;
         }
         transition.legacyRestoreNavigationBarFromApp();
@@ -1807,9 +1846,7 @@ class TransitionController {
     @Nullable
     Transition createAndStartCollecting(int type) {
         if (isFlushing()) {
-            if (Flags.fallbackTransitionPlayer()) {
-                Slog.wtf(TAG, "Trying to create a transition while flushing");
-            }
+            Slog.wtf(TAG, "Trying to create a transition while flushing");
             return null;
         }
         if (!mQueuedTransitions.isEmpty()) {
@@ -2212,9 +2249,27 @@ class TransitionController {
         }
 
         @Override
-        public void removeStartingWindow(StartingWindowRemovalInfo removalInfo)
-                throws RemoteException {
-        }
+        public void removeStartingWindow(StartingWindowRemovalInfo removalInfo) { }
+
+        @Override
+        public void addStartingWindow(StartingWindowInfo info) { }
+
+        @Override
+        public void copySplashScreenView(int taskId) { }
+
+        @Override
+        public void onAppSplashScreenViewRemoved(int taskId) { }
+
+        @Override
+        public void onImeDrawnOnTask(int taskId) { }
+
+        @Override
+        public void requestWindowingLayerChange(
+                IBinder transitionToken,
+                ActivityManager.RunningTaskInfo taskInfo,
+                TransitionRequestInfo.WindowingLayerChange change,
+                IWindowingLayerChangeCallback callback)
+                throws RemoteException {}
 
         /**
          * proxy of {@link com.android.wm.shell.transition.Transitions#setupStartState} but only

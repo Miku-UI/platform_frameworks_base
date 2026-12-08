@@ -16,27 +16,26 @@
 
 package com.android.server.input;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.hardware.display.DisplayTopologyGraph;
 import android.hardware.display.DisplayViewport;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
+import android.hardware.input.BaseVirtualTouchDeviceConfig;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
 import android.hardware.input.IVirtualNavigationTouchpad;
 import android.hardware.input.IVirtualRotaryEncoder;
 import android.hardware.input.IVirtualStylus;
+import android.hardware.input.IVirtualTouchpad;
 import android.hardware.input.IVirtualTouchscreen;
 import android.hardware.input.KeyGestureEvent;
-import android.hardware.input.VirtualDpadConfig;
-import android.hardware.input.VirtualKeyboardConfig;
-import android.hardware.input.VirtualMouseConfig;
-import android.hardware.input.VirtualNavigationTouchpadConfig;
-import android.hardware.input.VirtualRotaryEncoderConfig;
-import android.hardware.input.VirtualStylusConfig;
-import android.hardware.input.VirtualTouchscreenConfig;
+import android.hardware.input.VirtualTouchpadConfig;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.SparseBooleanArray;
@@ -55,9 +54,8 @@ import java.util.Map;
 
 /**
  * Input manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class InputManagerInternal {
 
     // Backup and restore information for custom input gestures.
@@ -150,6 +148,16 @@ public abstract class InputManagerInternal {
      * {@link #registerLidSwitchCallback(LidSwitchCallback)}.
      */
     public abstract void unregisterLidSwitchCallback(@NonNull LidSwitchCallback callbacks);
+
+    /**
+     * Gets the current state of a switch.
+     *
+     * @param deviceId The device ID, or -1 for any device.
+     * @param sourceMask The source mask.
+     * @param switchCode The switch code.
+     * @return The switch state.
+     */
+    public abstract int getSwitchState(int deviceId, int sourceMask, int switchCode);
 
     /**
      * Notify the input manager that an IME connection is becoming active or is no longer active.
@@ -281,8 +289,8 @@ public abstract class InputManagerInternal {
     /**
      * Register shortcuts for input manager to dispatch.
      * Shortcut code is packed as (metaState << Integer.SIZE) | keyCode
-     * @hide
      */
+    @Hide
     public abstract void registerShortcutKey(long shortcutCode,
             IShortcutService shortcutKeyReceiver) throws RemoteException;
 
@@ -299,6 +307,15 @@ public abstract class InputManagerInternal {
      * @return true if setting power wakeup was successful.
      */
     public abstract boolean setKernelWakeEnabled(int deviceId, boolean enabled);
+
+    /**
+     * Returns the kernel wakeup event count for the given device.
+     * Returns -1 if the device does not support wakeup or the file cannot be read.
+     *
+     * @param deviceId the device ID of the input device.
+     * @return the wakeup event count, or -1 if unavailable.
+     */
+    public abstract long getKernelWakeupEventCount(int deviceId);
 
     /**
      * Retrieves the input backup payload data.
@@ -377,7 +394,7 @@ public abstract class InputManagerInternal {
      */
     @NonNull
     public abstract IVirtualKeyboard createVirtualKeyboard(@NonNull IBinder token,
-            @NonNull VirtualKeyboardConfig config);
+            @NonNull AidlVirtualKeyboardConfig config);
 
     /**
      * Creates a new virtual mouse.
@@ -387,8 +404,20 @@ public abstract class InputManagerInternal {
      * @return the new virtual input device, or {@code null} if the creation failed.
      */
     @NonNull
-    public abstract IVirtualMouse createVirtualMouse(@NonNull IBinder token,
-            @NonNull VirtualMouseConfig config);
+    public abstract IVirtualMouse createVirtualMouse(
+            @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config);
+
+    /**
+     * Creates a new virtual touchpad.
+     *
+     * @param token token identifying the device
+     * @param config the input device configuration
+     * @return the new virtual input device.
+     * @throws IllegalArgumentException if the virtual device creation fails.
+     */
+    @NonNull
+    public abstract IVirtualTouchpad createVirtualTouchpad(@NonNull IBinder token,
+            @NonNull VirtualTouchpadConfig config);
 
     /**
      * Creates a new virtual touchscreen.
@@ -398,8 +427,8 @@ public abstract class InputManagerInternal {
      * @return the new virtual input device, or {@code null} if the creation failed.
      */
     @NonNull
-    public abstract IVirtualTouchscreen createVirtualTouchscreen(@NonNull IBinder token,
-            @NonNull VirtualTouchscreenConfig config);
+    public abstract IVirtualTouchscreen createVirtualTouchscreen(
+            @NonNull IBinder token, @NonNull BaseVirtualTouchDeviceConfig config);
 
     /**
      * Creates a new virtual navigation touchpad.
@@ -410,7 +439,7 @@ public abstract class InputManagerInternal {
      */
     @NonNull
     public abstract IVirtualNavigationTouchpad createVirtualNavigationTouchpad(
-            @NonNull IBinder token, @NonNull VirtualNavigationTouchpadConfig config);
+            @NonNull IBinder token, @NonNull BaseVirtualTouchDeviceConfig config);
 
     /**
      * Creates a new virtual dpad.
@@ -420,8 +449,8 @@ public abstract class InputManagerInternal {
      * @return the new virtual input device, or {@code null} if the creation failed.
      */
     @NonNull
-    public abstract IVirtualDpad createVirtualDpad(@NonNull IBinder token,
-            @NonNull VirtualDpadConfig config);
+    public abstract IVirtualDpad createVirtualDpad(
+            @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config);
 
     /**
      * Creates a new virtual stylus.
@@ -431,8 +460,8 @@ public abstract class InputManagerInternal {
      * @return the new virtual input device, or {@code null} if the creation failed.
      */
     @NonNull
-    public abstract IVirtualStylus createVirtualStylus(@NonNull IBinder token,
-            @NonNull VirtualStylusConfig config);
+    public abstract IVirtualStylus createVirtualStylus(
+            @NonNull IBinder token, @NonNull BaseVirtualTouchDeviceConfig config);
 
     /**
      * Creates a new virtual rotary encoder.
@@ -442,8 +471,8 @@ public abstract class InputManagerInternal {
      * @return the new virtual input device, or {@code null} if the creation failed.
      */
     @NonNull
-    public abstract IVirtualRotaryEncoder createVirtualRotaryEncoder(@NonNull IBinder token,
-            @NonNull VirtualRotaryEncoderConfig config);
+    public abstract IVirtualRotaryEncoder createVirtualRotaryEncoder(
+            @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config);
 
     /**
      * Removes an input device with the given id.
@@ -463,4 +492,27 @@ public abstract class InputManagerInternal {
      */
     // TODO(b/447645639): Make this an InputManager API.
     public abstract void setForceShowTouchesOnDisplay(int displayId, boolean enabled);
+
+    /**
+     * Associates virtual input devices (specifically restricted to non-pointer devices like
+     * keyboards, gamepads, D-pads) originally associated with {@code fromDisplayId}
+     * with the specified {@code toDisplayId}. Pointer-based virtual input devices (mice,
+     * touchscreens, styluses, touchpads) are not affected.
+     *
+     * @param fromDisplayId The display ID that input devices were originally requested to be
+     *     associated with.
+     * @param toDisplayId The ID of the target display to route non-pointer events to.
+     */
+    public abstract void overrideDisplayForNonPointerVirtualInputDevice(int fromDisplayId,
+            int toDisplayId);
+
+    /**
+     * Clears any display redirection overrides for virtual input devices associated with
+     * {@code fromDisplayId}, restoring their native display associations. Only non-pointer
+     * virtual input devices are affected.
+     *
+     * @param fromDisplayId The display ID that input devices were originally requested to be
+     *     associated with.
+     */
+    public abstract void clearDisplayOverrideForNonPointerVirtualInputDevice(int fromDisplayId);
 }

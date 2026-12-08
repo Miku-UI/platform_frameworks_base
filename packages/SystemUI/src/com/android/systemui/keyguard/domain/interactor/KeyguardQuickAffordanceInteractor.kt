@@ -49,7 +49,7 @@ import com.android.systemui.keyguard.shared.quickaffordance.KeyguardQuickAfforda
 import com.android.systemui.keyguard.shared.quickaffordance.KeyguardQuickAffordancesMetricsLogger
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor
@@ -99,8 +99,9 @@ constructor(
     private val accessibilityInteractor: AccessibilityInteractor,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     @ShadeDisplayAware private val appContext: Context,
-    private val sceneInteractor: Lazy<SceneInteractor>,
+    private val sceneInteractor: Lazy<LegacySceneInteractor>,
     private val msdlPlayer: Lazy<MSDLPlayer>,
+    private val dismissReceiverFactory: SystemUIDialog.DismissReceiver.Factory,
 ) {
     /**
      * Whether a quick affordance is being launched. Quick Affordances are interactive lockscreen UI
@@ -349,15 +350,14 @@ constructor(
             .get()
             .selections
             .map { selections ->
-                val overrideQuickAffordanceConfigs =
-                    overrideAffordanceId?.let {
-                        if (it == KEYGUARD_QUICK_AFFORDANCE_ID_NONE) {
-                            emptyList()
-                        } else {
-                            val config = repository.get().getConfig(it)
-                            listOfNotNull(config)
-                        }
+                val overrideQuickAffordanceConfigs = overrideAffordanceId?.let {
+                    if (it == KEYGUARD_QUICK_AFFORDANCE_ID_NONE) {
+                        emptyList()
+                    } else {
+                        val config = repository.get().getConfig(it)
+                        listOfNotNull(config)
                     }
+                }
                 overrideQuickAffordanceConfigs ?: selections[position.toSlotId()] ?: emptyList()
             }
             .flatMapLatest { configs -> combinedConfigs(position, configs) }
@@ -381,10 +381,9 @@ constructor(
                 }
             }
         ) { states ->
-            val index =
-                states.indexOfFirst { state ->
-                    state is KeyguardQuickAffordanceConfig.LockScreenState.Visible
-                }
+            val index = states.indexOfFirst { state ->
+                state is KeyguardQuickAffordanceConfig.LockScreenState.Visible
+            }
             if (index != -1) {
                 val visibleState =
                     states[index] as KeyguardQuickAffordanceConfig.LockScreenState.Visible
@@ -404,7 +403,7 @@ constructor(
         expandable?.dialogTransitionController()?.let { controller ->
             SystemUIDialog.applyFlags(dialog)
             SystemUIDialog.setShowForAllUsers(dialog, true)
-            SystemUIDialog.registerDismissListener(dialog)
+            SystemUIDialog.registerDismissListener(dialog, dismissReceiverFactory)
             SystemUIDialog.setDialogSize(dialog)
             if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
                 launchAnimator.show(dialog, expandable::dialogTransitionController, controller.cuj)

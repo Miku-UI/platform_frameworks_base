@@ -142,7 +142,8 @@ public:
     virtual void drawNinePatch(Bitmap& bitmap, const android::Res_png_9patch& chunk, float dstLeft,
                                float dstTop, float dstRight, float dstBottom,
                                const Paint* paint) override;
-    virtual double drawAnimatedImage(AnimatedImageDrawable* imgDrawable) override;
+    virtual std::chrono::milliseconds drawAnimatedImage(
+            AnimatedImageDrawable* imgDrawable) override;
 
     virtual void drawVectorDrawable(VectorDrawableRoot* vectorDrawable) override;
 
@@ -162,10 +163,10 @@ public:
     virtual void drawLayer(uirenderer::DeferredLayerUpdater* layerHandle) override;
     virtual void drawRenderNode(uirenderer::RenderNode* renderNode) override;
     virtual void drawPicture(const SkPicture& picture) override;
+    virtual SkCanvas* asSkCanvas() override { return mCanvas; }
 
 protected:
     SkiaCanvas();
-    SkCanvas* asSkCanvas() { return mCanvas; }
     void reset(SkCanvas* skiaCanvas);
     void drawDrawable(SkDrawable* drawable) { mCanvas->drawDrawable(drawable); }
 
@@ -183,9 +184,9 @@ protected:
         return dst;
     }
 
-    // proc(const SkPaint& modifiedPaint)
+    // proc(const Paint& modifiedPaint)
     template <typename Proc>
-    void applyLooper(const Paint* paint, Proc proc, void (*preFilter)(SkPaint&) = nullptr) {
+    void applyLooper(const Paint* paint, Proc proc, void (*preFilter)(Paint&) = nullptr) {
         BlurDrawLooper* looper = paint ? paint->getLooper() : nullptr;
         Paint pnt = paint ? *paint : Paint();
         if (preFilter) {

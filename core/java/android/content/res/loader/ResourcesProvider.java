@@ -16,6 +16,7 @@
 
 package android.content.res.loader;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -25,6 +26,7 @@ import android.content.om.OverlayManager;
 import android.content.pm.ApplicationInfo;
 import android.content.res.ApkAssets;
 import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
 import android.content.res.Flags;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
@@ -39,6 +41,7 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.lang.ref.Cleaner;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -49,15 +52,15 @@ import java.util.Objects;
  */
 public class ResourcesProvider implements AutoCloseable, Closeable {
     private static final String TAG = "ResourcesProvider";
-    private final Object mLock = new Object();
-
-    @GuardedBy("mLock")
-    private boolean mOpen = true;
-
-    @GuardedBy("mLock")
-    private int mOpenCount = 0;
-
-    @GuardedBy("mLock")
+    private static final boolean DEBUG = false;
+    private static final class State {
+        @GuardedBy("this")
+        boolean mOpen = true;
+        @GuardedBy("this")
+        int mOpenCount = 0;
+    }
+    private final State mState = new State();
+    private final Cleaner.Cleanable mCleanable;
     private final ApkAssets mApkAssets;
 
     /**
@@ -173,8 +176,8 @@ public class ResourcesProvider implements AutoCloseable, Closeable {
      *
      * @see ParcelFileDescriptor#open(File, int)
      * @see android.system.Os#memfd_create(String, int)
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     @NonNull
     public static ResourcesProvider loadFromApk(@NonNull ParcelFileDescriptor fileDescriptor,
@@ -229,8 +232,8 @@ public class ResourcesProvider implements AutoCloseable, Closeable {
      *
      * @see ParcelFileDescriptor#open(File, int)
      * @see android.system.Os#memfd_create(String, int)
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     @NonNull
     public static ResourcesProvider loadFromTable(@NonNull ParcelFileDescriptor fileDescriptor,
@@ -278,29 +281,30 @@ public class ResourcesProvider implements AutoCloseable, Closeable {
                 assetsProvider));
     }
 
-
     private ResourcesProvider(@NonNull ApkAssets apkAssets) {
-        this.mApkAssets = apkAssets;
+        mApkAssets = apkAssets;
+        mCleanable = AssetManager.getCleaner().register(this,
+                new LeakDetector(mState, DEBUG ? toString() : null));
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public ApkAssets getApkAssets() {
         return mApkAssets;
     }
 
     final void incrementRefCount() {
-        synchronized (mLock) {
-            if (!mOpen) {
+        synchronized (mState) {
+            if (!mState.mOpen) {
                 throw new IllegalStateException("Operation failed: resources provider is closed");
             }
-            mOpenCount++;
+            mState.mOpenCount++;
         }
     }
 
     final void decrementRefCount() {
-        synchronized (mLock) {
-            mOpenCount--;
+        synchronized (mState) {
+            mState.mOpenCount--;
         }
     }
 
@@ -312,30 +316,41 @@ public class ResourcesProvider implements AutoCloseable, Closeable {
      */
     @Override
     public void close() {
-        synchronized (mLock) {
-            if (!mOpen) {
+        synchronized (mState) {
+            if (!mState.mOpen) {
                 return;
             }
 
-            if (mOpenCount != 0) {
-                throw new IllegalStateException("Failed to close provider used by " + mOpenCount
-                        + " ResourcesLoader instances");
+            if (mState.mOpenCount != 0) {
+                throw new IllegalStateException("Failed to close provider used by "
+                        + mState.mOpenCount + " ResourcesLoader instances");
             }
-            mOpen = false;
+            mState.mOpen = false;
         }
 
         try {
             mApkAssets.close();
         } catch (Throwable ignored) {
         }
+        mCleanable.clean();
     }
 
-    @Override
-    protected void finalize() throws Throwable {
-        synchronized (mLock) {
-            if (mOpenCount != 0) {
-                Log.w(TAG, "ResourcesProvider " + this + " finalized with non-zero refs: "
-                        + mOpenCount);
+    private static final class LeakDetector implements Runnable {
+        private final State mState;
+        private final String mDescription;
+
+        LeakDetector(State state, String description) {
+            mState = state;
+            mDescription = description;
+        }
+
+        @Override
+        public void run() {
+            synchronized (mState) {
+                if (mState.mOpenCount != 0) {
+                    Log.w(TAG, "ResourcesProvider " + mDescription
+                            + " finalized with non-zero refs: " + mState.mOpenCount);
+                }
             }
         }
     }

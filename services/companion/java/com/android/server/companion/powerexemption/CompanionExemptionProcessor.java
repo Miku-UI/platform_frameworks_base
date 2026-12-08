@@ -168,13 +168,14 @@ public class CompanionExemptionProcessor {
                 }
             } else {
                 if (mCompanionExemptionStore.isCdmAllowlisted(userId, packageInfo.packageName)) {
+                    mCompanionExemptionStore.removeCdmAllowlisted(userId,
+                            packageInfo.packageName);
                     try {
                         mPowerExemptionManager.removeFromPermanentAllowList(
                                 packageInfo.packageName);
                     } catch (UnsupportedOperationException e) {
                         Slog.w(TAG, "Failed to remove exemption for " + packageInfo.packageName);
-                    } finally {
-                        mCompanionExemptionStore.removeCdmAllowlisted(userId,
+                        mCompanionExemptionStore.addCdmAllowlisted(userId,
                                 packageInfo.packageName);
                     }
                 }
@@ -236,10 +237,12 @@ public class CompanionExemptionProcessor {
     public void removePackage(int userId, String packageName) {
         Slog.i(TAG, "Removing package " + packageName + " from exemption store.");
 
-        try {
-            mPowerExemptionManager.removeFromPermanentAllowList(packageName);
-        } catch (UnsupportedOperationException e) {
-            Slog.w(TAG, "Failed to remove exemption for " + packageName);
+        if (mCompanionExemptionStore.isCdmAllowlisted(userId, packageName)) {
+            try {
+                mPowerExemptionManager.removeFromPermanentAllowList(packageName);
+            } catch (UnsupportedOperationException e) {
+                Slog.w(TAG, "Failed to remove exemption for " + packageName);
+            }
         }
 
         mCompanionExemptionStore.removePackage(userId, packageName);

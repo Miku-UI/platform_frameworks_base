@@ -23,6 +23,7 @@ import static android.Manifest.permission.READ_FRAME_BUFFER;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -165,25 +166,25 @@ public class LauncherApps {
 
     /**
      * Cache shortcuts which are used in notifications.
-     * @hide
      */
+    @Hide
     public static final int FLAG_CACHE_NOTIFICATION_SHORTCUTS = 0;
 
     /**
      * Cache shortcuts which are used in bubbles.
-     * @hide
      */
+    @Hide
     public static final int FLAG_CACHE_BUBBLE_SHORTCUTS = 1;
 
     /**
      * Cache shortcuts which are used in People Tile.
-     * @hide
      */
+    @Hide
     public static final int FLAG_CACHE_PEOPLE_TILE_SHORTCUTS = 2;
 
     private static final String LAUNCHER_USER_INFO_EXTRA_KEY = "launcher_user_info";
 
-    /** @hide */
+    @Hide
     @IntDef(flag = false, prefix = { "FLAG_CACHE_" }, value = {
             FLAG_CACHE_NOTIFICATION_SHORTCUTS,
             FLAG_CACHE_BUBBLE_SHORTCUTS,
@@ -235,6 +236,10 @@ public class LauncherApps {
          * Indicates that a package was modified in the specified profile.
          * This can happen, for example, when the package is updated or when
          * one or more components are enabled or disabled.
+         *
+         * <p>This callback is also invoked when the App Lock enablement state changes for a
+         * package. See {@link PackageManager#getEnableAppLockIntentForPackage} for more
+         * information about App Lock.
          *
          * @param packageName The name of the package that has changed.
          * @param user The UserHandle of the profile that generated the change.
@@ -374,7 +379,10 @@ public class LauncherApps {
          */
         public static final int FLAG_MATCH_DYNAMIC = 1 << 0;
 
-        /** @hide kept for unit tests */
+        /**
+         * kept for unit tests
+         */
+        @Hide
         @Deprecated
         public static final int FLAG_GET_DYNAMIC = FLAG_MATCH_DYNAMIC;
 
@@ -391,7 +399,10 @@ public class LauncherApps {
          */
         public static final int FLAG_MATCH_PINNED = 1 << 1;
 
-        /** @hide kept for unit tests */
+        /**
+         * kept for unit tests
+         */
+        @Hide
         @Deprecated
         public static final int FLAG_GET_PINNED = FLAG_MATCH_PINNED;
 
@@ -405,7 +416,10 @@ public class LauncherApps {
          */
         public static final int FLAG_MATCH_CACHED = 1 << 4;
 
-        /** @hide kept for unit tests */
+        /**
+         * kept for unit tests
+         */
+        @Hide
         @Deprecated
         public static final int FLAG_GET_MANIFEST = FLAG_MATCH_MANIFEST;
 
@@ -427,19 +441,22 @@ public class LauncherApps {
 
         /**
          * FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST | FLAG_MATCH_CACHED
-         * @hide
          */
+        @Hide
         public static final int FLAG_MATCH_ALL_KINDS =
                 FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST | FLAG_MATCH_CACHED;
 
         /**
          * FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST | FLAG_MATCH_ALL_PINNED
-         * @hide
          */
+        @Hide
         public static final int FLAG_MATCH_ALL_KINDS_WITH_ALL_PINNED =
                 FLAG_MATCH_ALL_KINDS | FLAG_MATCH_PINNED_BY_ANY_LAUNCHER;
 
-        /** @hide kept for unit tests */
+        /**
+         * kept for unit tests
+         */
+        @Hide
         @Deprecated
         public static final int FLAG_GET_ALL_KINDS = FLAG_MATCH_ALL_KINDS;
 
@@ -466,8 +483,6 @@ public class LauncherApps {
          * Populate the persons field in the result. See {@link ShortcutInfo#getPersons()}.
          *
          * <p>The caller must have the system {@code ACCESS_SHORTCUTS} permission.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.ACCESS_SHORTCUTS)
@@ -478,13 +493,11 @@ public class LauncherApps {
          *
          * <p>The caller should make the query on a worker thread since accessing persistence layer
          * is considered asynchronous.
-         *
-         * @hide
          */
         @SystemApi
         public static final int FLAG_GET_PERSISTED_DATA = 1 << 12;
 
-        /** @hide */
+        @Hide
         @IntDef(flag = true, prefix = { "FLAG_" }, value = {
                 FLAG_MATCH_DYNAMIC,
                 FLAG_MATCH_PINNED,
@@ -514,6 +527,9 @@ public class LauncherApps {
 
         @QueryFlags
         int mQueryFlags;
+
+        @Nullable
+        String mPrefix;
 
         public ShortcutQuery() {
         }
@@ -581,13 +597,29 @@ public class LauncherApps {
             mQueryFlags = queryFlags;
             return this;
         }
+
+        /**
+         * Sets a prefix to filter shortcuts based on their labels.
+         *
+         * If non-null, only shortcuts whose short or long label starts with the given prefix, or
+         * where any word in the label starts with the prefix (case-insensitive), will be returned.
+         *
+         * @param prefix The prefix string to match against shortcut labels.
+         * @return This ShortcutQuery object to chain setter calls.
+         */
+        @SystemApi
+        @FlaggedApi(android.content.pm.Flags.FLAG_SHORTCUT_PREFIX_MATCHING)
+        @NonNull
+        public ShortcutQuery setPrefix(@Nullable String prefix) {
+            mPrefix = prefix;
+            return this;
+        }
     }
 
     /**
      * Callbacks for shortcut changes to this and related managed profiles.
-     *
-     * @hide
      */
+    @Hide
     public interface ShortcutChangeCallback {
         /**
          * Indicates that one or more shortcuts, that match the {@link ShortcutQuery} used to
@@ -630,9 +662,8 @@ public class LauncherApps {
 
     /**
      * Callback proxy class for {@link ShortcutChangeCallback}
-     *
-     * @hide
      */
+    @Hide
     private static class ShortcutChangeCallbackProxy extends
             android.content.pm.IShortcutChangeCallback.Stub {
         private final WeakReference<Pair<Executor, ShortcutChangeCallback>> mRemoteReferences;
@@ -674,7 +705,7 @@ public class LauncherApps {
         }
     }
 
-    /** @hide */
+    @Hide
     public LauncherApps(Context context, ILauncherApps service) {
         mContext = context;
         mService = service;
@@ -682,7 +713,6 @@ public class LauncherApps {
         mUserManager = context.getSystemService(UserManager.class);
     }
 
-    /** @hide */
     @TestApi
     public LauncherApps(Context context) {
         this(context, ILauncherApps.Stub.asInterface(
@@ -771,6 +801,13 @@ public class LauncherApps {
      * caller should have normal {@link android.Manifest.permission#ACCESS_HIDDEN_PROFILES}
      * permission and the {@link android.app.role.RoleManager#ROLE_HOME} role.
      *
+     * <p>For the returned {@link LauncherActivityInfo} objects, the App Lock fields
+     * ({@link ApplicationInfo#isAppLockEnabled} and {@link ApplicationInfo#isAppLockSupported})
+     * within the underlying {@link ApplicationInfo} (retrieved via
+     * {@link LauncherActivityInfo#getApplicationInfo}) are present if the caller has the
+     * {@link android.Manifest.permission#LOCK_APPS} permission. See
+     * {@link PackageManager#getEnableAppLockIntentForPackage} for more information about App Lock.
+     *
      * @param packageName The specific package to query. If null, it checks all installed packages
      *            in the profile.
      * @param user The UserHandle of the profile.
@@ -799,8 +836,8 @@ public class LauncherApps {
      * @param component The ComponentName of the activity to launch
      * @param startActivityOptions This parameter is no longer supported
      * @param user The UserHandle of the profile
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.START_TASKS_FROM_RECENTS)
     @Nullable
     public PendingIntent getMainActivityLaunchIntent(@NonNull ComponentName component,
@@ -945,7 +982,6 @@ public class LauncherApps {
     // Alternatively, a system app can access this api for private profile if they've been granted
     // with the {@code android.Manifest.permission#ACCESS_HIDDEN_PROFILES_FULL} permission.
     @Nullable
-    @FlaggedApi(Flags.FLAG_GET_PRIVATE_SPACE_SETTINGS)
     @RequiresPermission(conditional = true,
             anyOf = {ACCESS_HIDDEN_PROFILES_FULL, ACCESS_HIDDEN_PROFILES})
     public IntentSender getPrivateSpaceSettingsIntent() {
@@ -963,6 +999,13 @@ public class LauncherApps {
      * <p>If the user in question is a hidden profile {@link UserManager#USER_TYPE_PROFILE_PRIVATE},
      * caller should have normal {@link android.Manifest.permission#ACCESS_HIDDEN_PROFILES}
      * permission and the {@link android.app.role.RoleManager#ROLE_HOME} role.
+     *
+     * <p>For the returned {@link LauncherActivityInfo} object, the App Lock fields
+     * ({@link ApplicationInfo#isAppLockEnabled} and {@link ApplicationInfo#isAppLockSupported})
+     * within the underlying {@link ApplicationInfo} (retrieved via
+     * {@link LauncherActivityInfo#getApplicationInfo}) are present if the caller has the
+     * {@link android.Manifest.permission#LOCK_APPS} permission. See
+     * {@link PackageManager#getEnableAppLockIntentForPackage} for more information about App Lock.
      *
      * @param intent The intent to find a match for.
      * @param user The profile to look in for a match.
@@ -994,9 +1037,8 @@ public class LauncherApps {
      * @return {@link Map} whose keys are package names and whose values are the
      * {@link LauncherActivityInfo}s that should be used for those packages' shortcuts. If there are
      * no activity overrides, an empty {@link Map} will be returned.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Map<String, LauncherActivityInfo> getActivityOverrides() {
         Map<String, LauncherActivityInfo> activityOverrides = new ArrayMap<>();
@@ -1070,9 +1112,8 @@ public class LauncherApps {
      * @return A map where the keys are {@link ComponentName} instances representing app components,
      *         and the values are {@link Intent} instances used to launch these apps.
      * @throws SecurityException If the caller lacks the necessary permissions.
-     * @hide
-     *
      */
+    @Hide
     public @NonNull Map<ComponentName, Intent> getActivityLaunchIntentForAllApps(
             @NonNull UserHandle user) {
         logErrorForInvalidProfileAccess(user);
@@ -1116,9 +1157,8 @@ public class LauncherApps {
      * @return A list of {@link ShortcutInfo} objects representing the available shortcuts
      * for the specified user.
      * @throws SecurityException If the caller lacks the necessary permissions.
-     * @hide
-     *
      */
+    @Hide
     public @NonNull List<ShortcutInfo> getAvailableShortcuts(@NonNull UserHandle user) {
         logErrorForInvalidProfileAccess(user);
         try {
@@ -1379,6 +1419,11 @@ public class LauncherApps {
      * caller should have normal {@link android.Manifest.permission#ACCESS_HIDDEN_PROFILES}
      * permission and the {@link android.app.role.RoleManager#ROLE_HOME} role.
      *
+     * <p>App Lock fields in the returned {@link ApplicationInfo} object
+     * ({@link ApplicationInfo#isAppLockEnabled} and {@link ApplicationInfo#isAppLockSupported}) are
+     * present if the caller has the {@link android.Manifest.permission#LOCK_APPS} permission. See
+     * {@link PackageManager#getEnableAppLockIntentForPackage} for more information about App Lock.
+     *
      * @param packageName The package name of the application
      * @param flags Additional option flags {@link PackageManager#getApplicationInfo}
      * @param user The UserHandle of the profile.
@@ -1422,7 +1467,6 @@ public class LauncherApps {
      * @return an {@link AppUsageLimit} object describing the app time limit containing
      * the given package with the smallest time remaining, or {@code null} if none exist.
      * @throws SecurityException when the caller is not the recents app.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -1509,8 +1553,8 @@ public class LauncherApps {
 
     /**
      * Register a callback to be called right before the wmtrace data is moved to the bugreport.
-     * @hide
      */
+    @Hide
     @RequiresPermission(READ_FRAME_BUFFER)
     public void registerDumpCallback(IDumpCallback cb) {
         try {
@@ -1522,8 +1566,8 @@ public class LauncherApps {
 
     /**
      * Unregister a callback, so that it won't be called when LauncherApps dumps.
-     * @hide
      */
+    @Hide
     @RequiresPermission(READ_FRAME_BUFFER)
     public void unRegisterDumpCallback(IDumpCallback cb) {
         try {
@@ -1568,8 +1612,9 @@ public class LauncherApps {
     }
 
     /**
-     * @hide // No longer used.  Use getShortcuts() instead.  Kept for unit tests.
+     * // No longer used.  Use getShortcuts() instead.  Kept for unit tests.
      */
+    @Hide
     @Nullable
     @Deprecated
     public List<ShortcutInfo> getShortcutInfo(@NonNull String packageName,
@@ -1635,9 +1680,8 @@ public class LauncherApps {
      * is locked or not running.
      *
      * @see ShortcutManager
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.ACCESS_SHORTCUTS)
     public void cacheShortcuts(@NonNull String packageName, @NonNull List<String> shortcutIds,
             @NonNull UserHandle user, @ShortcutCacheFlags int cacheFlags) {
@@ -1666,9 +1710,8 @@ public class LauncherApps {
      * is locked or not running.
      *
      * @see ShortcutManager
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.ACCESS_SHORTCUTS)
     public void uncacheShortcuts(@NonNull String packageName, @NonNull List<String> shortcutIds,
             @NonNull UserHandle user, @ShortcutCacheFlags int cacheFlags) {
@@ -1682,16 +1725,18 @@ public class LauncherApps {
     }
 
     /**
-     * @hide kept for testing.
+     * kept for testing.
      */
+    @Hide
     @Deprecated
     public int getShortcutIconResId(@NonNull ShortcutInfo shortcut) {
         return shortcut.getIconResourceId();
     }
 
     /**
-     * @hide kept for testing.
+     * kept for testing.
      */
+    @Hide
     @Deprecated
     public int getShortcutIconResId(@NonNull String packageName, @NonNull String shortcutId,
             @NonNull UserHandle user) {
@@ -1705,8 +1750,9 @@ public class LauncherApps {
     }
 
     /**
-     * @hide internal/unit tests only
+     * internal/unit tests only
      */
+    @Hide
     public ParcelFileDescriptor getShortcutIconFd(
             @NonNull ShortcutInfo shortcut) {
         return getShortcutIconFd(shortcut.getPackage(), shortcut.getId(),
@@ -1714,8 +1760,9 @@ public class LauncherApps {
     }
 
     /**
-     * @hide internal/unit tests only
+     * internal/unit tests only
      */
+    @Hide
     public ParcelFileDescriptor getShortcutIconFd(
             @NonNull String packageName, @NonNull String shortcutId, @NonNull UserHandle user) {
         return getShortcutIconFd(packageName, shortcutId, user.getIdentifier());
@@ -1732,8 +1779,9 @@ public class LauncherApps {
     }
 
     /**
-     * @hide internal/unit tests only
+     * internal/unit tests only
      */
+    @Hide
     @VisibleForTesting
     public ParcelFileDescriptor getUriShortcutIconFd(@NonNull ShortcutInfo shortcut) {
         return getUriShortcutIconFd(shortcut.getPackage(), shortcut.getId(), shortcut.getUserId());
@@ -1769,7 +1817,10 @@ public class LauncherApps {
      * Returns the icon for this shortcut, without any badging for the profile.
      *
      * <p>The calling launcher application must be allowed to access the shortcut information,
-     * as defined in {@link #hasShortcutHostPermission()}.
+     * as defined in {@link #hasShortcutHostPermission()}.</p>
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link PackageManager#getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param density The preferred density of the icon, zero for default density. Use
      * density DPI values from {@link DisplayMetrics}.
@@ -1790,14 +1841,14 @@ public class LauncherApps {
             final ParcelFileDescriptor pfd = getUriShortcutIconFd(shortcut);
             return loadDrawableFromFileDescriptor(pfd, shortcut.hasAdaptiveBitmap());
         } else if (shortcut.hasIconResource()) {
-            return loadDrawableResourceFromPackage(shortcut.getPackage(),
+            return loadIconResourceFromPackage(shortcut.getPackage(),
                     shortcut.getIconResourceId(), shortcut.getUserHandle(), density);
         } else if (shortcut.getIcon() != null) {
             // This happens if a shortcut is pending-approval.
             final Icon icon = shortcut.getIcon();
             switch (icon.getType()) {
                 case Icon.TYPE_RESOURCE: {
-                    return loadDrawableResourceFromPackage(shortcut.getPackage(),
+                    return loadIconResourceFromPackage(shortcut.getPackage(),
                             icon.getResId(), shortcut.getUserHandle(), density);
                 }
                 case Icon.TYPE_BITMAP:
@@ -1835,9 +1886,7 @@ public class LauncherApps {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public Icon getShortcutIcon(@NonNull ShortcutInfo shortcut) {
         if (shortcut.hasIconFile()) {
             final ParcelFileDescriptor pfd = getShortcutIconFd(shortcut);
@@ -1878,7 +1927,7 @@ public class LauncherApps {
         }
     }
 
-    private Drawable loadDrawableResourceFromPackage(String packageName, int resId,
+    private Drawable loadIconResourceFromPackage(String packageName, int resId,
             UserHandle user, int density) {
         try {
             if (resId == 0) {
@@ -1886,7 +1935,9 @@ public class LauncherApps {
             }
             final ApplicationInfo ai = getApplicationInfo(packageName, /* flags =*/ 0, user);
             final Resources res = mContext.getPackageManager().getResourcesForApplication(ai);
-            return res.getDrawableForDensity(resId, density);
+            // Since this private helper is exclusively used to load shortcut icons, we use
+            // the capped resource API to apply downsampling protection and prevent OOMs.
+            return res.getDrawableForDensityCapped(resId, density, /* theme= */ null);
         } catch (NameNotFoundException | Resources.NotFoundException e) {
             return null;
         }
@@ -1896,7 +1947,10 @@ public class LauncherApps {
      * Returns the shortcut icon with badging appropriate for the profile.
      *
      * <p>The calling launcher application must be allowed to access the shortcut information,
-     * as defined in {@link #hasShortcutHostPermission()}.
+     * as defined in {@link #hasShortcutHostPermission()}.</p>
+     *
+     * <p>The returned drawable is subject to the same size capping limits as described
+     * in {@link PackageManager#getApplicationIcon(ApplicationInfo)}.</p>
      *
      * @param density Optional density for the icon, or 0 to use the default density. Use
      * @return A badged icon for the shortcut.
@@ -2248,12 +2302,12 @@ public class LauncherApps {
 
         private boolean mEnableUnarchivalConfirmation = true;
 
-        /** @hide */
+        @Hide
         public boolean isEnableIconOverlay() {
             return mEnableIconOverlay;
         }
 
-        /** @hide */
+        @Hide
         public boolean isEnableUnarchivalConfirmation() {
             return mEnableUnarchivalConfirmation;
         }
@@ -2521,9 +2575,8 @@ public class LauncherApps {
      * shortcuts will be returned by the callback.
      * @param executor {@link Executor} to handle the callbacks. To dispatch callbacks to the main
      * thread of your application, you can use {@link android.content.Context#getMainExecutor()}.
-     *
-     * @hide
      */
+    @Hide
     public void registerShortcutChangeCallback(@NonNull ShortcutChangeCallback callback,
             @NonNull ShortcutQuery query, @NonNull @CallbackExecutor Executor executor) {
         Objects.requireNonNull(callback, "Callback cannot be null");
@@ -2547,9 +2600,8 @@ public class LauncherApps {
      * @see #registerShortcutChangeCallback(ShortcutChangeCallback, ShortcutQuery, Executor)
      *
      * @param callback Callback to be unregistered.
-     *
-     * @hide
      */
+    @Hide
     public void unregisterShortcutChangeCallback(@NonNull ShortcutChangeCallback callback) {
         Objects.requireNonNull(callback, "Callback cannot be null");
 
@@ -2618,7 +2670,7 @@ public class LauncherApps {
         /** This is a request to pin app widget. */
         public static final int REQUEST_TYPE_APPWIDGET = 2;
 
-        /** @hide */
+        @Hide
         @IntDef(prefix = { "REQUEST_TYPE_" }, value = {
                 REQUEST_TYPE_SHORTCUT,
                 REQUEST_TYPE_APPWIDGET
@@ -2629,9 +2681,7 @@ public class LauncherApps {
         private final int mRequestType;
         private final IPinItemRequest mInner;
 
-        /**
-         * @hide
-         */
+        @Hide
         public PinItemRequest(IPinItemRequest inner, int type) {
             mInner = inner;
             mRequestType = type;
@@ -2786,14 +2836,13 @@ public class LauncherApps {
      * in this class.
      *
      * @see #getAppUsageLimit(String, UserHandle)
-     * @hide
      */
     @SystemApi
     public static final class AppUsageLimit implements Parcelable {
         private final long mTotalUsageLimit;
         private final long mUsageRemaining;
 
-        /** @hide */
+        @Hide
         public AppUsageLimit(long totalUsageLimit, long usageRemaining) {
             this.mTotalUsageLimit = totalUsageLimit;
             this.mUsageRemaining = usageRemaining;

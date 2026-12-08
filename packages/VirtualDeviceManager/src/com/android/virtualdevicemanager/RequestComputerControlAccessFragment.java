@@ -18,7 +18,6 @@ package com.android.virtualdevicemanager;
 
 import android.annotation.StringRes;
 import android.app.Activity;
-import android.app.AppOpsManager;
 import android.app.Dialog;
 import android.companion.virtual.VirtualDeviceManager;
 import android.companion.virtual.computercontrol.ComputerControlConsentManager;
@@ -65,14 +64,13 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
     private Drawable mAgentAppIcon;
     private int mAgentUid;
 
-    @Nullable
     private String mTargetPackageName;
-    @Nullable
     private CharSequence mTargetAppLabel;
+    private Drawable mTargetAppIcon;
 
 
     static RequestComputerControlAccessFragment newInstance(int agentUid,
-            @NonNull String agentPackageName, @Nullable String targetPackageName,
+            @NonNull String agentPackageName, @NonNull String targetPackageName,
             @NonNull ResultReceiver resultReceiver) {
         Log.d("ComputerControl",
                 "RequestComputerControlAccessFragment: new fragment for " + agentPackageName
@@ -103,17 +101,20 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
                     mAgentPackageName, PackageManager.ApplicationInfoFlags.of(0));
             mAgentAppLabel = packageManager.getApplicationLabel(agentAppInfo);
             mAgentAppIcon = packageManager.getApplicationIcon(agentAppInfo);
-
-            if (mTargetPackageName != null) {
-                final ApplicationInfo targetAppInfo = packageManager.getApplicationInfo(
-                        mTargetPackageName, PackageManager.ApplicationInfoFlags.of(0));
-                mTargetAppLabel = packageManager.getApplicationLabel(targetAppInfo);
-            }
         } catch (PackageManager.NameNotFoundException e) {
-            Log.e(TAG, "Failed to open consent dialog because package was not found", e);
+            Log.e(TAG, "Failed to open consent dialog because agent package was not found", e);
+            sendResult(Activity.RESULT_CANCELED);
+            return;
+        }
+        try {
+            final ApplicationInfo targetAppInfo = packageManager.getApplicationInfo(
+                    mTargetPackageName, PackageManager.ApplicationInfoFlags.of(0));
+            mTargetAppLabel = packageManager.getApplicationLabel(targetAppInfo);
+            mTargetAppIcon = packageManager.getApplicationIcon(targetAppInfo);
+        } catch (PackageManager.NameNotFoundException e) {
+            Log.e(TAG, "Failed to open consent dialog because target package was not found", e);
             sendResult(Activity.RESULT_CANCELED);
         }
-        checkAppOp();
     }
 
     @Override
@@ -128,15 +129,9 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
         view.requireViewById(R.id.always_allow_button).setOnClickListener(this::onAlwaysAllow);
 
         TextView titleView = view.requireViewById(R.id.title);
-        Spanned title;
-        if (isPerAppConsentEnabled()) {
-            title = getHtmlFromResources(
-                    R.string.request_computer_control_access_per_app_consent_dialog_title,
-                    mAgentAppLabel, mTargetAppLabel);
-        } else {
-            title = getHtmlFromResources(
-                    R.string.request_computer_control_access_dialog_title, mAgentAppLabel);
-        }
+        Spanned title = getHtmlFromResources(
+                R.string.request_computer_control_access_dialog_title,
+                mAgentAppLabel, mTargetAppLabel);
         titleView.setText(title);
         TextView descriptionView = view.findViewById(R.id.description);
         Spanned description = getHtmlFromResources(
@@ -144,27 +139,26 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
         descriptionView.setText(description);
 
         ImageView iconView = view.findViewById(R.id.agent_icon);
-        if (isPerAppConsentEnabled()) {
-            iconView.setImageResource(R.drawable.ic_automation);
+        View doubleIconContainer = view.findViewById(R.id.double_icon_container);
+        if (android.companion.virtualdevice.flags.Flags.computerControlPerAppConsentV2()) {
+            iconView.setVisibility(View.GONE);
+            doubleIconContainer.setVisibility(View.VISIBLE);
+
+            ImageView doubleIconAgent = view.findViewById(R.id.double_icon_agent);
+            ImageView doubleIconTarget = view.findViewById(R.id.double_icon_target);
+
+            doubleIconAgent.setImageDrawable(mAgentAppIcon);
+            doubleIconTarget.setImageDrawable(mTargetAppIcon);
         } else {
-            iconView.setImageDrawable(mAgentAppIcon);
+            iconView.setVisibility(View.VISIBLE);
+            doubleIconContainer.setVisibility(View.GONE);
+            iconView.setImageResource(R.drawable.ic_automation);
         }
 
         Dialog dialog = new Dialog(activity);
         dialog.setContentView(view);
+        dialog.setTitle(title);
         return dialog;
-    }
-
-    private void checkAppOp() {
-        AppOpsManager appOpsManager = requireActivity().getSystemService(AppOpsManager.class);
-        int result = appOpsManager.noteOpNoThrow(AppOpsManager.OP_COMPUTER_CONTROL, mAgentUid,
-                mAgentPackageName, null,
-                "Package " + mAgentPackageName + " is requesting computer control access");
-        if (result == AppOpsManager.MODE_IGNORED || result == AppOpsManager.MODE_ERRORED) {
-            Log.w(TAG,
-                    mAgentPackageName + " does not have APP_OP permission to open consent dialog");
-            sendResult(Activity.RESULT_CANCELED);
-        }
     }
 
     private void sendResult(int resultCode) {
@@ -182,45 +176,23 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
 
     private void onAllow(View view) {
         resetDenialCount();
+        if (android.companion.virtualdevice.flags.Flags.computerControlPerAppConsentV2()) {
+            setUserConsent(ComputerControlConsentManager.DEFAULT);
+        }
         sendResult(Activity.RESULT_OK);
     }
 
     private void onAlwaysAllow(View view) {
         resetDenialCount();
-        setComputerControlOp(AppOpsManager.MODE_ALLOWED);
-
-        if (!isPerAppConsentEnabled()) {
-            sendResult(Activity.RESULT_OK);
-            return;
-        }
-
-        VirtualDeviceManager vdm = requireActivity().getSystemService(VirtualDeviceManager.class);
-        if (vdm == null) {
-            Log.w(TAG, "No VirtualDeviceManager found");
-            sendResult(Activity.RESULT_CANCELED);
-            return;
-        }
-        ComputerControlConsentManager computerControlConsentManager =
-                vdm.getComputerControlConsentManager();
-        if (computerControlConsentManager == null) {
-            Log.w(TAG, "No AllowlistManager found");
-            sendResult(Activity.RESULT_CANCELED);
-            return;
-        }
-        computerControlConsentManager.addAppToAutomatableAppListForAgent(mAgentUid,
-                mAgentPackageName, mTargetPackageName);
+        setUserConsent(ComputerControlConsentManager.ALLOWED);
         sendResult(Activity.RESULT_OK);
-    }
-
-    private void setComputerControlOp(int mode) {
-        AppOpsManager appOpsManager = requireActivity().getSystemService(AppOpsManager.class);
-        appOpsManager.setMode(AppOpsManager.OP_COMPUTER_CONTROL, mAgentUid, mAgentPackageName,
-                mode);
     }
 
     private void onDenied(View v) {
         if (increaseDenialCount() >= MAX_DENIALS) {
-            setComputerControlOp(AppOpsManager.MODE_IGNORED);
+            if (android.companion.virtualdevice.flags.Flags.computerControlPerAppConsentV2()) {
+                setUserConsent(ComputerControlConsentManager.NOT_ALLOWED);
+            }
             resetDenialCount();
         }
         if (getDialog() != null) {
@@ -228,19 +200,43 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
         }
     }
 
+    private void setUserConsent(int consentState) {
+        VirtualDeviceManager vdm = requireActivity().getSystemService(VirtualDeviceManager.class);
+        if (vdm == null) {
+            Log.w(TAG, "No VirtualDeviceManager found");
+            return;
+        }
+        ComputerControlConsentManager computerControlConsentManager =
+                vdm.getComputerControlConsentManager();
+        if (computerControlConsentManager == null) {
+            Log.w(TAG, "No ComputerControlConsentManager found");
+            return;
+        }
+        computerControlConsentManager.setUserConsent(mAgentUid,
+                mAgentPackageName, mTargetPackageName, consentState);
+    }
+
     private int increaseDenialCount() {
         SharedPreferences preferences = getContext().getSharedPreferences(
-                "computer_control_access_counter", Context.MODE_PRIVATE);
-        int deniedCount = preferences.getInt(mAgentPackageName, 0);
+                PREF_COMPUTER_CONTROL_ACCESS_COUNTER, Context.MODE_PRIVATE);
+        final String key = getDenialCountKey();
+        int deniedCount = preferences.getInt(key, 0);
         deniedCount++;
-        preferences.edit().putInt(mAgentPackageName, deniedCount).apply();
+        preferences.edit().putInt(key, deniedCount).apply();
         return deniedCount;
     }
 
     private void resetDenialCount() {
         SharedPreferences preferences = getContext().getSharedPreferences(
                 PREF_COMPUTER_CONTROL_ACCESS_COUNTER, Context.MODE_PRIVATE);
-        preferences.edit().remove(mAgentPackageName).apply();
+        preferences.edit().remove(getDenialCountKey()).apply();
+    }
+
+    private String getDenialCountKey() {
+        if (mTargetPackageName != null) {
+            return mAgentPackageName + "|" + mTargetPackageName;
+        }
+        return mAgentPackageName;
     }
 
     private Spanned getHtmlFromResources(@StringRes int resId, CharSequence... formatArgs) {
@@ -250,9 +246,5 @@ public class RequestComputerControlAccessFragment extends DialogFragment {
         }
         final String plain = requireActivity().getString(resId, (Object[]) escapedArgs);
         return Html.fromHtml(plain, 0);
-    }
-
-    private boolean isPerAppConsentEnabled() {
-        return mTargetPackageName != null;
     }
 }

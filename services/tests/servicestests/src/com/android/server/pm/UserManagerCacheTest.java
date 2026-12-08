@@ -390,13 +390,15 @@ public final class UserManagerCacheTest {
     @MediumTest
     @Test
     public void testDefaultUserRestrictionsForPrivateProfile() {
-        assumeTrue(mUserManager.canAddPrivateProfile());
         final int currentUserId = ActivityManager.getCurrentUser();
+        assumeTrue(mUserManager.canAddMoreProfilesToUser(
+                UserManager.USER_TYPE_PROFILE_PRIVATE, currentUserId));
         UserInfo privateProfileInfo = null;
         try {
             privateProfileInfo = mUserManager.createProfileForUser(
                     "Private", UserManager.USER_TYPE_PROFILE_PRIVATE, 0, currentUserId, null);
             assertThat(privateProfileInfo).isNotNull();
+            mUsersToRemove.add(privateProfileInfo.id);
         } catch (Exception e) {
             fail("Creation of private profile failed due to " + e.getMessage());
         }

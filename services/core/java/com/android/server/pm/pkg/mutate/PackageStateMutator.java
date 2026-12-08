@@ -116,6 +116,7 @@ public class PackageStateMutator {
         for (int index = 0; index < mChangedStates.size(); index++) {
             mChangedStates.valueAt(index).onChanged();
         }
+        mChangedStates.clear();
     }
 
     @NonNull
@@ -203,14 +204,6 @@ public class PackageStateMutator {
             if (mState != null) {
                 mState.onChanged();
             }
-        }
-
-        @Override
-        public PackageStateWrite setLastPackageUsageTime(int reason, long timeInMillis) {
-            if (mState != null) {
-                mState.getTransientState().setLastPackageUsageTimeInMills(reason, timeInMillis);
-            }
-            return this;
         }
 
         @Override
@@ -313,7 +306,7 @@ public class PackageStateMutator {
 
         @NonNull
         @Override
-        public PackageStateWrite setUpdateOwner(@NonNull String updateOwnerPackageName) {
+        public PackageStateWrite setUpdateOwner(@Nullable String updateOwnerPackageName) {
             if (mState != null) {
                 mState.setUpdateOwnerPackage(updateOwnerPackageName);
             }
@@ -415,7 +408,7 @@ public class PackageStateMutator {
 
             @NonNull
             @Override
-            public PackageUserStateWrite setOverlayPaths(@NonNull OverlayPaths overlayPaths) {
+            public PackageUserStateWrite setOverlayPaths(@Nullable OverlayPaths overlayPaths) {
                 if (mUserState != null) {
                     mUserState.setOverlayPaths(overlayPaths);
                 }
@@ -486,6 +479,16 @@ public class PackageStateMutator {
                     @PackageManager.PersonalContextMode int userOption) {
                 if (mUserState != null) {
                     mUserState.setPersonalContextMode(userOption);
+                }
+                return this;
+            }
+
+            @NonNull
+            @Override
+            public PackageUserStateWrite setRegisteredAppStoreTransitionState(
+                    @PackageManager.RegisteredAppStoreTransitionStatus int transitionState) {
+                if (mUserState != null) {
+                    mUserState.setRegisteredAppStoreTransitionState(transitionState);
                 }
                 return this;
             }

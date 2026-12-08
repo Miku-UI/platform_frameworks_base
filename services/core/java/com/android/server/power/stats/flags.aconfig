@@ -25,21 +25,6 @@ flag {
 }
 
 flag {
-    name: "battery_stats_screen_state_event"
-    namespace: "backstage_power"
-    description: "Guards the battery stats event for screen state changes."
-    bug: "364350206"
-    is_fixed_read_only: true
-}
-
-flag {
-     namespace: "backstage_power"
-     name: "configure_power_stats_log_frequency"
-     description: "Add a configurable value for power stats logging frequency"
-     bug: "166689029"
-}
-
-flag {
     name: "x86_cpu_energy_attribution"
     namespace: "backstage_power"
     description: "Enable CPU energy attribution for x86 platforms using eBPF and RAPL."
@@ -47,8 +32,19 @@ flag {
 }
 
 flag {
-    name: "uid_parent_attribution_prevent_overwrite"
+    name: "measure_energy_consumed_results"
     namespace: "backstage_power"
-    description: "Prevents overwriting power attribution data when a child UID's power consumption is attributed to its parent UID."
-    bug: "473977284"
+    description: "Measures results derived from EnergyConsumed API for anomalies."
+    bug: "492385734"
 }
+
+flag {
+    name: "battery_stats_bluetooth_scan_timer_fix"
+    namespace: "backstage_power"
+    description: "Fix BatteryStatsImpl.retrieveBluetoothScanTimesLocked to use per-UID timer"
+    bug: "534243183"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+

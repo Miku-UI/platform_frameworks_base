@@ -19,6 +19,7 @@ package com.android.server.pm;
 import android.annotation.ArrayRes;
 import android.annotation.ColorRes;
 import android.annotation.DrawableRes;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.StringRes;
@@ -44,8 +45,8 @@ import java.util.List;
  * {@link UserManager#USER_TYPE_PROFILE_MANAGED}.
  *
  * Tests are located in UserManagerServiceUserTypeTest.java.
- * @hide
  */
+@Hide
 public final class UserTypeDetails {
 
     /** Name of the user type, such as {@link UserManager#USER_TYPE_PROFILE_MANAGED}. */
@@ -182,6 +183,9 @@ public final class UserTypeDetails {
      */
     private final @AllowlistMode int mActivitiesAllowlistMode;
 
+    /** Whether users of this type are subject to the switchable user max. */
+    private final boolean mIsSubjectToSwitchableUserMax;
+
     private UserTypeDetails(@NonNull String name, boolean enabled, int maxAllowed,
             @UserInfoFlag int baseType, @UserInfoFlag int defaultUserInfoPropertyFlags,
             @Nullable int[] labels, int maxAllowedPerParent, boolean profileParentRequired,
@@ -196,7 +200,8 @@ public final class UserTypeDetails {
             @StringRes int accessibilityString,
             @NonNull UserProperties defaultUserProperties,
             @ArrayRes int activitiesAllowlists,
-            @AllowlistMode int activitiesAllowlistMode) {
+            @AllowlistMode int activitiesAllowlistMode,
+            boolean isSubjectToSwitchableUserMax) {
         this.mName = name;
         this.mEnabled = enabled;
         this.mMaxAllowed = maxAllowed;
@@ -220,6 +225,7 @@ public final class UserTypeDetails {
         this.mDefaultUserProperties = defaultUserProperties;
         this.mActivitiesAllowlist = activitiesAllowlists;
         this.mActivitiesAllowlistMode = activitiesAllowlistMode;
+        this.mIsSubjectToSwitchableUserMax = isSubjectToSwitchableUserMax;
     }
 
     /**
@@ -372,6 +378,10 @@ public final class UserTypeDetails {
         return UserInfo.supportsSwitchTo(mName, mBaseType);
     }
 
+    public boolean isSubjectToSwitchableUserMax() {
+        return mIsSubjectToSwitchableUserMax;
+    }
+
     /** Returns a {@link Bundle} representing the default user restrictions. */
     @NonNull Bundle getDefaultRestrictions() {
         return BundleUtils.clone(mDefaultRestrictions);
@@ -472,6 +482,7 @@ public final class UserTypeDetails {
         private @ArrayRes int mActivitiesAllowlist = Resources.ID_NULL;
         private @AllowlistMode int mActivitiesAllowlistMode =
                 UserActivitiesAllowlist.ALLOWLIST_MODE_DISABLED;
+        private boolean mIsSubjectToSwitchableUserMax = false;
 
         public Builder setName(String name) {
             mName = name;
@@ -607,6 +618,11 @@ public final class UserTypeDetails {
             return this;
         }
 
+        public Builder setIsSubjectToSwitchableUserMax(boolean isSubjectToSwitchableUserMax) {
+            mIsSubjectToSwitchableUserMax = isSubjectToSwitchableUserMax;
+            return this;
+        }
+
         public @NonNull UserProperties getDefaultUserProperties() {
             if (mDefaultUserProperties == null) {
                 mDefaultUserProperties = new UserProperties.Builder().build();
@@ -671,7 +687,8 @@ public final class UserTypeDetails {
                     mAccessibilityString,
                     getDefaultUserProperties(),
                     mActivitiesAllowlist,
-                    mActivitiesAllowlistMode);
+                    mActivitiesAllowlistMode,
+                    mIsSubjectToSwitchableUserMax);
         }
 
         private boolean hasBadge() {

@@ -18,24 +18,28 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_label" msgid="4470785958457506021">"Companion Device Manager"</string>
     <string name="confirmation_title" msgid="2244241995958340998">"Sallitaanko, että sovellus (&lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;) saa pääsyn laitteeseen: &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="message_discovery_soft_timeout" msgid="473346859407859161">"Varmista, että <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> on päällä laitteella (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>), ja pidä <xliff:g id="PROFILE_NAME">%3$s</xliff:g> lähellä."</string>
+    <string name="message_discovery_soft_timeout" msgid="6412923886025453755">"Varmista, että <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> on päällä laitteella (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>), ja pidä <xliff:g id="PROFILE_NAME_POSSESSIVE">%3$s</xliff:g> lähellä."</string>
     <string name="message_discovery_hard_timeout" msgid="677514663495711424">"Laitteita ei löydy. Yritä myöhemmin uudelleen."</string>
-    <string name="discovery_bluetooth" msgid="5693557668470016164">"Bluetooth"</string>
-    <string name="discovery_wifi" msgid="1551782459721758773">"Wi-Fi"</string>
-    <string name="discovery_mixed" msgid="7071466134150760127">"Bluetooth ja Wi-Fi"</string>
-    <string name="profile_name_watch" msgid="576290739483672360">"kello"</string>
+    <string name="discovery_bluetooth" msgid="6829463461977970286">"Bluetooth ja sijainti"</string>
+    <string name="discovery_wifi" msgid="203079717036368373">"Wi-Fi ja sijainti"</string>
+    <string name="discovery_mixed" msgid="5090043863840050277">"Bluetooth, Wi-Fi ja sijainti"</string>
+    <string name="profile_name_watch" msgid="8908790865722968970">"kello"</string>
+    <string name="profile_name_watch_possessive" msgid="9098859583374977853">"kello"</string>
     <string name="chooser_title_non_profile" msgid="6035023914517087400">"Valitse laite, jota &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; hallinnoi"</string>
-    <string name="chooser_title" msgid="2235819929238267637">"Valitse <xliff:g id="PROFILE_NAME">%1$s</xliff:g>, niin voit suorittaa käyttöönoton"</string>
-    <string name="single_device_title" msgid="4199861437545438606">"Etsitään tätä: <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
+    <string name="chooser_title" msgid="7103215193250597865">"Valitse <xliff:g id="PROFILE_NAME">%1$s</xliff:g>, jonka haluat ottaa käyttöön"</string>
+    <string name="single_device_title" msgid="8323880259368823570">"Etsitään tätä: <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
     <string name="summary_watch" msgid="8134580124808507407">"Sovellus saa luvan synkronoida tietoja (esimerkiksi soittajan nimen) ja pääsyn näihin lupiin laitteella (<xliff:g id="DEVICE_TYPE">%1$s</xliff:g>)"</string>
-    <string name="profile_name_fitness_tracker" msgid="3107192493390199691">"aktiivisuusranneke"</string>
+    <string name="profile_name_fitness_tracker" msgid="7142684543012588220">"aktiivisuusranneke"</string>
+    <string name="profile_name_fitness_tracker_possessive" msgid="2585639986464863858">"aktiivisuusranneke"</string>
     <string name="confirmation_title_glasses" msgid="8288346850537727333">"Salli, että &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; saa ylläpitää laitetta: &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;"</string>
-    <string name="profile_name_glasses" msgid="3506504967216601277">"laite"</string>
+    <string name="profile_name_glasses" msgid="8488394059007275998">"lasit"</string>
+    <string name="profile_name_glasses_possessive" msgid="893948226442469725">"älylasit"</string>
     <string name="summary_glasses" msgid="5469208629679579157">"Sovellus saa käyttää näitä lupia: <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
-    <string name="profile_name_medical" msgid="5617160509499466400">"lääkinnällinen laite"</string>
-    <string name="title_app_streaming" msgid="237666000400427614">"Saako &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; striimata sovelluksia ja järjestelmän ominaisuuksia laitteiden <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> ja &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt; välillä?"</string>
+    <string name="profile_name_medical" msgid="2430189417021222794">"lääkinnällinen laite"</string>
+    <string name="profile_name_medical_possessive" msgid="5938871981810330748">"lääkinnällinen laite"</string>
+    <string name="title_app_streaming" msgid="237666000400427614">"Saako &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; striimata sovelluksia ja järjestelmän ominaisuuksia laitteissa <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> ja &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;?"</string>
     <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> saa luvan tehdä seuraavia asioita:"</string>
-    <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> pyytää laitteen (<xliff:g id="DEVICE_NAME">%2$s</xliff:g>) puolesta lupaa striimata sovelluksia ja järjestelmän ominaisuuksia laitteiden välillä."</string>
+    <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> pyytää, että <xliff:g id="DEVICE_NAME">%2$s</xliff:g> sallii sen striimata sovelluksia ja järjestelmän ominaisuuksia laitteiden välillä."</string>
     <string name="title_automotive_projection" msgid="3296005598978412847"></string>
     <string name="summary_automotive_projection" msgid="8683801274662496164"></string>
     <string name="title_computer" msgid="5040395223341777259">"Salli, että &lt;strong&gt;<xliff:g id="DISPLAY_NAME">%3$s</xliff:g>&lt;/strong&gt; saa pääsyn näihin <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> oleviin tietoihin"</string>
@@ -45,11 +49,13 @@
     <string name="helper_summary_nearby_device_streaming" msgid="4712712177819370967">"<xliff:g id="APP_NAME">%1$s</xliff:g> pyytää lapsen (<xliff:g id="DEVICE_NAME">%2$s</xliff:g>) puolesta lupaa striimata sovelluksia laitteeltasi (<xliff:g id="DEVICE_TYPE">%3$s</xliff:g>)"</string>
     <string name="title_virtual_device" msgid="6556338763070329395">"Saako &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; striimata audiota ja järjestelmän ominaisuuksia laitteiden <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> ja &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt; välillä?"</string>
     <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> saa seuraavat luvat:"</string>
-    <string name="profile_name_generic" msgid="6851028682723034988">"laite"</string>
+    <string name="profile_name_generic" msgid="9037971213437655561">"laite"</string>
+    <string name="profile_name_generic_possessive" msgid="2842026347988759159">"laite"</string>
     <string name="summary_generic" msgid="1761976003668044801">"Sovellus voi synkronoida tietoja (esimerkiksi soittajan nimen) puhelimesi ja valitun laitteen välillä"</string>
     <string name="summary_generic_with_remote_ai_capability" msgid="5053633566439056634">"Salli, että &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; voi synkronoida tietoja (esim. soittajan tiedot) ja suorittaa älykkäitä toimintoja laitteelta (<xliff:g id="DEVICE_TYPE">%2$s</xliff:g>)"</string>
     <string name="summary_with_permissions_and_remote_ai_capability" msgid="5240771314596527096">"Salli, että <xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g> voi synkronoida tietoja (esim. soittajan tiedot) ja suorittaa älykkäitä toimintoja laitteelta (<xliff:g id="DEVICE_TYPE">%2$s</xliff:g>)"</string>
     <string name="consent_yes" msgid="8344487259618762872">"Salli"</string>
+    <string name="consent_confirm" msgid="6864700274115125956">"Vahvista"</string>
     <string name="consent_no" msgid="2640796915611404382">"Älä salli"</string>
     <string name="consent_cancel" msgid="5655005528379285841">"Peruuta"</string>
     <string name="consent_back" msgid="2560683030046918882">"Takaisin"</string>
@@ -98,4 +104,13 @@
     <string name="device_type" product="tablet" msgid="5038791954983067774">"tabletti"</string>
     <string name="device_type" product="tv" msgid="5355611506659405636">"TV:llä"</string>
     <string name="device_type" product="device" msgid="1526125965802507189">"laitteella"</string>
+    <string name="trust_pairing_initiator_title" msgid="6995785610024053334">"Vahvista PIN-koodi molemmilla laitteilla, jotta voit muodostaa luotetun yhteyden"</string>
+    <string name="trust_pairing_initiator_summary" msgid="5693485865983447589">"Tämä muodostaa luotetun yhteyden laitteen sovelluksen (&lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;) ja laitteen (&lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_0">%2$s</xliff:g>&lt;/strong&gt;) välille.&lt;br/&gt;&lt;br/&gt;Vahvistamalla voit myös käyttää seuraavantyyppisiä ominaisuuksia laitteilla (&lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_1">%2$s</xliff:g>&lt;/strong&gt; ja &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_2">%3$s</xliff:g>&lt;/strong&gt;), vaikka &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_3">%3$s</xliff:g>&lt;/strong&gt; olisi lukittu."</string>
+    <string name="trust_pairing_responder_title" msgid="947071751976257015">"Vahvista PIN-koodi, jotta voit muodostaa luotetun yhteyden laitteeseen (&lt;strong&gt;<xliff:g id="DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt;)"</string>
+    <string name="trust_type_screen_automation_title" msgid="3162987013628863592">"Näytön automaatio"</string>
+    <string name="trust_type_screen_automation_summary" msgid="948382378574250478">"Tekoälyavustaja auttaa sinua tekemään asioita puhelimella, vaikka se olisi lukittuna."</string>
+    <string name="trust_type_proactive_assistance_title" msgid="8411930040857806225">"Proaktiivinen avustus"</string>
+    <string name="trust_type_proactive_assistance_summary" msgid="5398871081350575110">"Tekoälyavustaja käyttää näytön sisältöä, ilmoituksia ja valitsemiesi sovellusten tietoja, jotta voit saada ehdotuksia."</string>
+    <string name="trust_type_cross_device_authentication_title" msgid="115725098586224919">"Laitteidenvälinen todennus"</string>
+    <string name="trust_type_cross_device_authentication_summary" msgid="19004228929414973">"Salli luotetun laitteen todentaa ja avata laitteen lukitus."</string>
 </resources>

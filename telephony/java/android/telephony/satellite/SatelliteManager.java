@@ -17,7 +17,6 @@
 package android.telephony.satellite;
 
 import android.Manifest;
-import android.app.PendingIntent;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
 import android.annotation.Hide;
@@ -28,6 +27,7 @@ import android.annotation.RequiresFeature;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Binder;
@@ -127,8 +127,8 @@ public final class SatelliteManager {
      * Create an instance of the SatelliteManager.
      *
      * @param context The context the SatelliteManager belongs to.
-     * @hide
      */
+    @Hide
     public SatelliteManager(@Nullable Context context) {
         this(context, SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
     }
@@ -146,7 +146,6 @@ public final class SatelliteManager {
 
     /**
      * Exception from the satellite service containing the {@link SatelliteResult} error code.
-     * @hide
      */
     @SystemApi
     public static class SatelliteException extends Exception {
@@ -174,71 +173,71 @@ public final class SatelliteManager {
     /**
      * Bundle key to get the response from
      * {@link #requestIsEnabled(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_ENABLED = "satellite_enabled";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsDemoModeEnabled(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_DEMO_MODE_ENABLED = "demo_mode_enabled";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsEmergencyModeEnabled(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_EMERGENCY_MODE_ENABLED = "emergency_mode_enabled";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsSupported(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_SUPPORTED = "satellite_supported";
 
     /**
      * Bundle key to get the response from
      * {@link #requestCapabilities(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_CAPABILITIES = "satellite_capabilities";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSessionStats(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SESSION_STATS = "session_stats";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSessionStats(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SESSION_STATS_V2 = "session_stats_v2";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsProvisioned(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_PROVISIONED = "satellite_provisioned";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsCommunicationAllowedForCurrentLocation(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_COMMUNICATION_ALLOWED =
             "satellite_communication_allowed";
@@ -246,61 +245,61 @@ public final class SatelliteManager {
     /**
      * Bundle key to get the response from
      * {@link #requestTimeForNextSatelliteVisibility(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_SATELLITE_NEXT_VISIBILITY = "satellite_next_visibility";
 
     /**
      * Bundle key to get the response from
      * {@link #requestNtnSignalStrength(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
 
     public static final String KEY_NTN_SIGNAL_STRENGTH = "ntn_signal_strength";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSatelliteSubscriberProvisionStatus(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_REQUEST_PROVISION_SUBSCRIBER_ID_TOKEN =
             "request_provision_subscriber_id";
 
     /**
      * Bundle key to get the response from
      * {@link #provisionSatellite(List, Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_PROVISION_SATELLITE_TOKENS = "provision_satellite";
 
     /**
      * Bundle key to get the response from
      * {@link #deprovisionSatellite(List, Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_DEPROVISION_SATELLITE_TOKENS = "deprovision_satellite";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSatelliteAccessConfigurationForCurrentLocation(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_SATELLITE_ACCESS_CONFIGURATION =
             "satellite_access_configuration";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSatelliteDisplayName(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_SATELLITE_DISPLAY_NAME = "satellite_display_name";
 
     /**
      * Bundle key to get the response from
      * {@link #requestSelectedNbIotSatelliteSubscriptionId(Executor, OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_SELECTED_NB_IOT_SATELLITE_SUBSCRIPTION_ID =
             "selected_nb_iot_satellite_subscription_id";
 
@@ -308,34 +307,38 @@ public final class SatelliteManager {
      * Bundle key to get the response from
      * {@link #requestPointingUiAppLaunchIntent(PointingUiAppLaunchIntentAttributes, Executor,
      * OutcomeReceiver)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_POINTING_UI_APP_LAUNCH_INTENT = "pointing_ui_app_launch_intent";
 
     /**
      * Bundle key to get the response from
      * {@link #requestIsEnabled(EnableRequestAttributes, Executor, Consumer)}.
-     * @hide
      */
+    @Hide
     public static final String KEY_ENABLE_RESPONSE = "enable_response";
 
     /**
+     * Bundle key to get the restriction reasons from
+     * {@link #getSatelliteRestrictionReasons(int, Executor, OutcomeReceiver)}.
+     */
+    @Hide
+    public static final String KEY_SATELLITE_RESTRICTION_REASONS = "satellite_restriction_reasons";
+
+    /**
      * The request was successfully processed.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_SUCCESS = 0;
 
     /**
      * A generic error which should be used only when other specific errors cannot be used.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_ERROR = 1;
 
     /**
      * Error received from the satellite server.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_SERVER_ERROR = 2;
@@ -343,7 +346,6 @@ public final class SatelliteManager {
     /**
      * Error received from the vendor service. This generic error code should be used
      * only when the error cannot be mapped to other specific service error codes.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_SERVICE_ERROR = 3;
@@ -351,7 +353,6 @@ public final class SatelliteManager {
     /**
      * Error received from satellite modem. This generic error code should be used only when
      * the error cannot be mapped to other specific modem error codes.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_MODEM_ERROR = 4;
@@ -359,21 +360,18 @@ public final class SatelliteManager {
     /**
      * Error received from the satellite network. This generic error code should be used only when
      * the error cannot be mapped to other specific network error codes.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NETWORK_ERROR = 5;
 
     /**
      * Telephony is not in a valid state to receive requests from clients.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_INVALID_TELEPHONY_STATE = 6;
 
     /**
      * Satellite modem is not in a valid state to receive requests from clients.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_INVALID_MODEM_STATE = 7;
@@ -381,7 +379,6 @@ public final class SatelliteManager {
     /**
      * Either vendor service, or modem, or Telephony framework has received a request with
      * invalid arguments from its clients.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_INVALID_ARGUMENTS = 8;
@@ -389,42 +386,36 @@ public final class SatelliteManager {
     /**
      * Telephony framework failed to send a request or receive a response from the vendor service
      * or satellite modem due to internal error.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_REQUEST_FAILED = 9;
 
     /**
      * Radio did not start or is resetting.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_RADIO_NOT_AVAILABLE = 10;
 
     /**
      * The request is not supported by either the satellite framework, modem or the network.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_REQUEST_NOT_SUPPORTED = 11;
 
     /**
      * Satellite modem or network has no resources available to handle requests from clients.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NO_RESOURCES = 12;
 
     /**
      * Satellite service is not provisioned yet.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_SERVICE_NOT_PROVISIONED = 13;
 
     /**
      * Satellite service provision is already in progress.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_SERVICE_PROVISION_IN_PROGRESS = 14;
@@ -433,14 +424,12 @@ public final class SatelliteManager {
      * The ongoing request was aborted by either the satellite modem or the network.
      * This error is also returned when framework decides to abort current send request as one
      * of the previous send request failed.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_REQUEST_ABORTED = 15;
 
     /**
      * The device/subscriber is barred from accessing the satellite service.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_ACCESS_BARRED = 16;
@@ -448,49 +437,42 @@ public final class SatelliteManager {
     /**
      * Satellite modem timeout to receive ACK or response from the satellite network after
      * sending a request to the network.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NETWORK_TIMEOUT = 17;
 
     /**
      * Satellite network is not reachable from the modem.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NOT_REACHABLE = 18;
 
     /**
      * The device/subscriber is not authorized to register with the satellite service provider.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NOT_AUTHORIZED = 19;
 
     /**
      * The device does not support satellite.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_NOT_SUPPORTED = 20;
 
     /**
      * The current request is already in-progress.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_REQUEST_IN_PROGRESS = 21;
 
     /**
      * Satellite modem is currently busy due to which current request cannot be processed.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_MODEM_BUSY = 22;
 
     /**
      * Telephony process is not currently available or satellite is not supported.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_ILLEGAL_STATE = 23;
@@ -498,7 +480,6 @@ public final class SatelliteManager {
     /**
      * Telephony framework timeout to receive ACK or response from the satellite modem after
      * sending a request to the modem.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_RESULT_MODEM_TIMEOUT = 24;
@@ -506,7 +487,6 @@ public final class SatelliteManager {
     /**
      * Telephony framework needs to access the current location of the device to perform the
      * request. However, location in the settings is disabled by users.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -515,7 +495,6 @@ public final class SatelliteManager {
     /**
      * Telephony framework needs to access the current location of the device to perform the
      * request. However, Telephony fails to fetch the current location from location service.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -523,7 +502,6 @@ public final class SatelliteManager {
 
     /**
      * Emergency call is in progress.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -531,7 +509,6 @@ public final class SatelliteManager {
 
     /**
      * Disabling satellite is in progress.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -539,7 +516,6 @@ public final class SatelliteManager {
 
     /**
      * Enabling satellite is in progress.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -547,13 +523,19 @@ public final class SatelliteManager {
 
     /**
      * There is no valid satellite subscription selected.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
     public static final int SATELLITE_RESULT_NO_VALID_SATELLITE_SUBSCRIPTION = 30;
 
-    /** @hide */
+    /**
+     * The requested prioritized network scan failed.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_RESULT_PRIORITIZED_SCAN_FAILED = 31;
+
+    @Hide
     @IntDef(prefix = {"SATELLITE_RESULT_"}, value = {
             SATELLITE_RESULT_SUCCESS,
             SATELLITE_RESULT_ERROR,
@@ -585,14 +567,14 @@ public final class SatelliteManager {
             SATELLITE_RESULT_EMERGENCY_CALL_IN_PROGRESS,
             SATELLITE_RESULT_DISABLE_IN_PROGRESS,
             SATELLITE_RESULT_ENABLE_IN_PROGRESS,
-            SATELLITE_RESULT_NO_VALID_SATELLITE_SUBSCRIPTION
+            SATELLITE_RESULT_NO_VALID_SATELLITE_SUBSCRIPTION,
+            SATELLITE_RESULT_PRIORITIZED_SCAN_FAILED
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface SatelliteResult {}
 
     /**
      * The reason for satellite enablement request is unknown.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
@@ -601,15 +583,13 @@ public final class SatelliteManager {
     /**
      * The reason for satellite enablement request is to allow the user to purchase a satellite
      * plan.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
     public static final int SATELLITE_ENABLEMENT_REQUEST_REASON_PURCHASE = 1;
 
     /**
-     * The reason for satellite enablement request is that user enabled satellite functionality.
-     * @hide
+     * The reason for satellite enablement request is that user initiated satellite enablement.
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
@@ -617,18 +597,24 @@ public final class SatelliteManager {
 
     /**
      * The reason for enabling satellite on a power optimized device, like wearable devices.
-     * @hide
+     * @deprecated Power-based enablement is no longer supported as a request reason.
+     * Use {@link #SATELLITE_COMMUNICATION_RESTRICTION_REASON_POWER} with
+     * {@link #addAttachRestrictionForCarrier} and {@link #removeAttachRestrictionForCarrier} instead.
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    @Deprecated
     public static final int SATELLITE_ENABLEMENT_REQUEST_REASON_POWER = 3;
 
     /**
      * The reason for satellite enablement request is due to carrier config was updated.
-     * @hide
+     * @deprecated Carrier config update is no longer supported as a request reason.
+     * Use {@link #SATELLITE_COMMUNICATION_RESTRICTION_REASON_CARRIER_CONFIG} with
+     * {@link #addAttachRestrictionForCarrier} and {@link #removeAttachRestrictionForCarrier} instead.
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    @Deprecated
     public static final int SATELLITE_ENABLEMENT_REQUEST_REASON_CARRIER_CONFIG_UPDATE = 4;
 
     /**
@@ -647,14 +633,16 @@ public final class SatelliteManager {
      * could initiate on demand entitlement through
      * {@link TelephonyManager#notifyEntitlementStatusChanged} on need basis.
      * </p>
-     *
-     * @hide
+     * @deprecated Entitlement check is handled as a restriction rather than an enablement reason.
+     * Use {@link #SATELLITE_COMMUNICATION_RESTRICTION_REASON_ENTITLEMENT} with
+     * {@link #addAttachRestrictionForCarrier} and {@link #removeAttachRestrictionForCarrier} instead.
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    @Deprecated
     public static final int SATELLITE_ENABLEMENT_REQUEST_REASON_ENTITLEMENT = 5;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SATELLITE_ENABLEMENT_REQUEST_REASON_"}, value = {
         SATELLITE_ENABLEMENT_REQUEST_REASON_UNKNOWN,
         SATELLITE_ENABLEMENT_REQUEST_REASON_PURCHASE,
@@ -669,42 +657,36 @@ public final class SatelliteManager {
     /**
      * Unknown Non-Terrestrial radio technology. This generic radio technology should be used
      * only when the radio technology cannot be mapped to other specific radio technologies.
-     * @hide
      */
     @SystemApi
     public static final int NT_RADIO_TECHNOLOGY_UNKNOWN = 0;
 
     /**
      * 3GPP NB-IoT (Narrowband Internet of Things) over Non-Terrestrial-Networks technology.
-     * @hide
      */
     @SystemApi
     public static final int NT_RADIO_TECHNOLOGY_NB_IOT_NTN = 1;
 
     /**
      * 3GPP 5G NR over Non-Terrestrial-Networks technology.
-     * @hide
      */
     @SystemApi
     public static final int NT_RADIO_TECHNOLOGY_NR_NTN = 2;
 
     /**
      * 3GPP eMTC (enhanced Machine-Type Communication) over Non-Terrestrial-Networks technology.
-     * @hide
      */
     @SystemApi
     public static final int NT_RADIO_TECHNOLOGY_EMTC_NTN = 3;
 
     /**
      * Proprietary technology.
-     * @hide
      */
     @SystemApi
     public static final int NT_RADIO_TECHNOLOGY_PROPRIETARY = 4;
 
     /**
      * LTE Direct To Cell technology.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_26Q2_APIS)
@@ -712,13 +694,12 @@ public final class SatelliteManager {
 
     /**
      * NR Direct To Cell technology.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_26Q2_APIS)
     public static final int NT_RADIO_TECHNOLOGY_NR_DTC = 6;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "NT_RADIO_TECHNOLOGY_", value = {
             NT_RADIO_TECHNOLOGY_UNKNOWN,
             NT_RADIO_TECHNOLOGY_NB_IOT_NTN,
@@ -733,33 +714,29 @@ public final class SatelliteManager {
 
     /**
      * Suggested device hold position is unknown.
-     * @hide
      */
     @SystemApi
     public static final int DEVICE_HOLD_POSITION_UNKNOWN = 0;
 
     /**
      * User is suggested to hold the device in portrait mode.
-     * @hide
      */
     @SystemApi
     public static final int DEVICE_HOLD_POSITION_PORTRAIT = 1;
 
     /**
      * User is suggested to hold the device in landscape mode with left hand.
-     * @hide
      */
     @SystemApi
     public static final int DEVICE_HOLD_POSITION_LANDSCAPE_LEFT = 2;
 
     /**
      * User is suggested to hold the device in landscape mode with right hand.
-     * @hide
      */
     @SystemApi
     public static final int DEVICE_HOLD_POSITION_LANDSCAPE_RIGHT = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"DEVICE_HOLD_POSITION_"}, value = {
             DEVICE_HOLD_POSITION_UNKNOWN,
             DEVICE_HOLD_POSITION_PORTRAIT,
@@ -771,14 +748,12 @@ public final class SatelliteManager {
 
     /**
      *  Display mode is unknown.
-     * @hide
      */
     @SystemApi
     public static final int DISPLAY_MODE_UNKNOWN = 0;
 
     /**
      * Display mode of the device used for satellite communication for non-foldable phones.
-     * @hide
      */
     @SystemApi
     public static final int DISPLAY_MODE_FIXED = 1;
@@ -786,7 +761,6 @@ public final class SatelliteManager {
     /**
      * Display mode of the device used for satellite communication for foldabale phones when the
      * device is opened.
-     * @hide
      */
     @SystemApi
     public static final int DISPLAY_MODE_OPENED = 2;
@@ -794,12 +768,11 @@ public final class SatelliteManager {
     /**
      * Display mode of the device used for satellite communication for foldabable phones when the
      * device is closed.
-     * @hide
      */
     @SystemApi
     public static final int DISPLAY_MODE_CLOSED = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"ANTENNA_POSITION_"}, value = {
             DISPLAY_MODE_UNKNOWN,
             DISPLAY_MODE_FIXED,
@@ -811,7 +784,6 @@ public final class SatelliteManager {
 
     /**
      * Unknown or unsupported value for data mode on satellite.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_25Q4_APIS)
@@ -819,7 +791,6 @@ public final class SatelliteManager {
 
     /**
      * Support only restricted data usecases like carrier messaging using RCS.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_25Q4_APIS)
@@ -834,8 +805,6 @@ public final class SatelliteManager {
      * optimized network. This can be done by setting the {@link #PROPERTY_SATELLITE_DATA_OPTIMIZED}
      * meta-data to <package-name> of the application in the manifest.
      * </p>
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_25Q4_APIS)
@@ -843,13 +812,12 @@ public final class SatelliteManager {
 
     /**
      * Support default internet on satellite without any restrictions on any apps.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_25Q4_APIS)
     public static final int SATELLITE_DATA_SUPPORT_UNCONSTRAINED = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SATELLITE_DATA_SUPPORT_"}, value = {
         SATELLITE_DATA_SUPPORT_UNKNOWN,
         SATELLITE_DATA_SUPPORT_RESTRICTED,
@@ -860,9 +828,47 @@ public final class SatelliteManager {
     public @interface SatelliteDataSupportMode {}
 
     /**
-     * The carrier roaming satellite emergency messaging provider is unknown.
-     * @hide
+     * Unknown or unsupported value for voice mode on satellite.
      */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_VOICE_SUPPORT_UNKNOWN = -1;
+
+    /**
+     * Support only restricted voice usecases.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_VOICE_SUPPORT_RESTRICTED = 0;
+
+    /**
+     * Support constrained voice.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_VOICE_SUPPORT_CONSTRAINED = 1;
+
+    /**
+     * Support voice on satellite without any restrictions.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_VOICE_SUPPORT_UNCONSTRAINED = 2;
+
+    @Hide
+    @IntDef(prefix = {"SATELLITE_VOICE_SUPPORT_"}, value = {
+            SATELLITE_VOICE_SUPPORT_UNKNOWN,
+            SATELLITE_VOICE_SUPPORT_RESTRICTED,
+            SATELLITE_VOICE_SUPPORT_CONSTRAINED,
+            SATELLITE_VOICE_SUPPORT_UNCONSTRAINED,
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface SatelliteVoiceSupportMode {}
+
+    /**
+     * The carrier roaming satellite emergency messaging provider is unknown.
+     */
+    @Hide
     public static final int CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_UNKNOWN = 0;
 
     /**
@@ -883,8 +889,8 @@ public final class SatelliteManager {
      * </ul>
      * </li>
      * </ul>
-     * @hide
      */
+    @Hide
     public static final int CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_UNSUPPORTED = 1;
 
     /**
@@ -908,9 +914,8 @@ public final class SatelliteManager {
      * </ul>
      * </li>
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     public static final int CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_LOCAL_PSAP = 2;
 
     /**
@@ -940,12 +945,11 @@ public final class SatelliteManager {
      * </ul>
      * </li>
      * </ul>
-     *
-     * @hide
      */
+    @Hide
     public static final int CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_CONCIERGE = 3;
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"CARRIER_ROAMING_SATELLITE_EMERGENCY_MESSAGING_PROVIDER_"},
             value = {
@@ -959,14 +963,13 @@ public final class SatelliteManager {
 
     /**
      * Emergency call to satellite handover type is unknown.
-     * @hide
      */
+    @Hide
     public static final int EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_UNKNOWN = 0;
 
     /**
      * The emergency call is handed over to oem-enabled satellite SOS messaging. SOS messages are
      * sent to SOS providers, which will then forward the messages to emergency providers.
-     * @hide
      */
     @SystemApi
     public static final int EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_SOS = 1;
@@ -974,12 +977,11 @@ public final class SatelliteManager {
     /**
      * The emergency call is handed over to carrier-enabled satellite T911 messaging. T911 messages
      * are sent directly to local emergency providers.
-     * @hide
      */
     @SystemApi
     public static final int EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_T911 = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(
         prefix = {"EMERGENCY_CALL_TO_SATELLITE_HANDOVER_TYPE_"},
         value = {
@@ -995,7 +997,6 @@ public final class SatelliteManager {
      * This intent will be sent only to the app with component defined in
      * config_satellite_carrier_roaming_esos_provisioned_class and package defined in
      * config_satellite_gateway_service_package
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1008,7 +1009,6 @@ public final class SatelliteManager {
      * This intent will be sent only to the app with component defined in
      * config_satellite_carrier_roaming_non_emergency_session_class and package defined in
      * config_satellite_gateway_service_package
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1029,7 +1029,6 @@ public final class SatelliteManager {
      *     android:value="true"/&gt;
      * &lt;/application&gt;
      * </pre>
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1047,8 +1046,8 @@ public final class SatelliteManager {
      *     android:value="true"/>
      * </application>
      * }
-     * @hide
      */
+    @Hide
     public static final String METADATA_SATELLITE_MANUAL_CONNECT_P2P_SUPPORT =
             "android.telephony.METADATA_SATELLITE_MANUAL_CONNECT_P2P_SUPPORT";
 
@@ -1148,8 +1147,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      * @deprecated Use {@link #requestEnabled(int, EnableRequestAttributes, Executor, Consumer)}
      *             instead.
      */
@@ -1200,8 +1197,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -1252,8 +1247,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      * @deprecated Use {@link #requestIsEnabled(int, int, Executor,
      *              OutcomeReceiver)} instead.
      */
@@ -1316,12 +1309,10 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
-    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL)
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
     public void requestIsEnabled(int subId,
             @CarrierConfigManager.CARRIER_ROAMING_NTN_CONNECT_TYPE int connectType,
             @NonNull @CallbackExecutor Executor executor,
@@ -1379,8 +1370,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -1438,8 +1427,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -1498,8 +1485,6 @@ public final class SatelliteManager {
      *                 service is supported on the device and {@code false} otherwise.
      *                 If the request is not successful, {@link OutcomeReceiver#onError(Throwable)}
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
-     *
-     * @hide
      */
     @SystemApi
     public void requestIsSupported(@NonNull @CallbackExecutor Executor executor,
@@ -1555,8 +1540,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -1606,14 +1589,12 @@ public final class SatelliteManager {
     /**
      * The default state indicating that datagram transfer is idle.
      * This should be sent if there are no message transfer activity happening.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE = 0;
 
     /**
      * A transition state indicating that a datagram is being sent.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_SENDING = 1;
@@ -1622,7 +1603,6 @@ public final class SatelliteManager {
      * An end state indicating that datagram sending completed successfully.
      * After datagram transfer completes, {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE}
      * will be sent if no more messages are pending.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_SEND_SUCCESS = 2;
@@ -1632,14 +1612,12 @@ public final class SatelliteManager {
      * After datagram transfer completes, {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE}
      * must be sent before reporting any additional datagram transfer state changes. All pending
      * messages will be reported as failed, to the corresponding applications.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_SEND_FAILED = 3;
 
     /**
      * A transition state indicating that a datagram is being received.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVING = 4;
@@ -1648,7 +1626,6 @@ public final class SatelliteManager {
      * An end state indicating that datagram receiving completed successfully.
      * After datagram transfer completes, {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE}
      * will be sent if no more messages are pending.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVE_SUCCESS = 5;
@@ -1658,7 +1635,6 @@ public final class SatelliteManager {
      * messages to be retrieved from the satellite.
      * After datagram transfer completes, {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE}
      * will be sent if no more messages are pending.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVE_NONE = 6;
@@ -1667,7 +1643,6 @@ public final class SatelliteManager {
      * An end state indicating that datagram receive completed with a failure.
      * After datagram transfer completes, {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE}
      * will be sent if no more messages are pending.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVE_FAILED = 7;
@@ -1680,7 +1655,6 @@ public final class SatelliteManager {
      * {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVING} will be sent. Otherwise,
      * either {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_SEND_FAILED} or
      * {@link #SATELLITE_DATAGRAM_TRANSFER_STATE_RECEIVE_FAILED} will be sent.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_WAITING_TO_CONNECT = 8;
@@ -1689,12 +1663,11 @@ public final class SatelliteManager {
      * The datagram transfer state is unknown. This generic datagram transfer state should be used
      * only when the datagram transfer state cannot be mapped to other specific datagram transfer
      * states.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_DATAGRAM_TRANSFER_STATE_UNKNOWN = -1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SATELLITE_DATAGRAM_TRANSFER_STATE_"}, value = {
             SATELLITE_DATAGRAM_TRANSFER_STATE_IDLE,
             SATELLITE_DATAGRAM_TRANSFER_STATE_SENDING,
@@ -1713,63 +1686,54 @@ public final class SatelliteManager {
 
     /**
      * Satellite modem is in idle state.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_IDLE = 0;
 
     /**
      * Satellite modem is listening for incoming datagrams.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_LISTENING = 1;
 
     /**
      * Satellite modem is sending and/or receiving datagrams.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_DATAGRAM_TRANSFERRING = 2;
 
     /**
      * Satellite modem is retrying to send and/or receive datagrams.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_DATAGRAM_RETRYING = 3;
 
     /**
      * Satellite modem is powered off.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_OFF = 4;
 
     /**
      * Satellite modem is unavailable.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_UNAVAILABLE = 5;
 
     /**
      * The satellite modem is powered on but the device is not registered to a satellite cell.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_NOT_CONNECTED = 6;
 
     /**
      * The satellite modem is powered on and the device is registered to a satellite cell.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_CONNECTED = 7;
 
     /**
      * The satellite modem is being powered on.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1777,7 +1741,6 @@ public final class SatelliteManager {
 
     /**
      * The satellite modem is being powered off.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1789,7 +1752,6 @@ public final class SatelliteManager {
      * is unavailable.
      * Modem will enter or exit this state only when it receives the explicit request
      * from the Telephony framework.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SUSPEND)
@@ -1798,12 +1760,11 @@ public final class SatelliteManager {
     /**
      * Satellite modem state is unknown. This generic modem state should be used only when the
      * modem state cannot be mapped to other specific modem states.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_MODEM_STATE_UNKNOWN = -1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SATELLITE_MODEM_STATE_"}, value = {
             SATELLITE_MODEM_STATE_IDLE,
             SATELLITE_MODEM_STATE_LISTENING,
@@ -1824,14 +1785,12 @@ public final class SatelliteManager {
     /**
      * Datagram type is unknown. This generic datagram type should be used only when the
      * datagram type cannot be mapped to other specific datagram types.
-     * @hide
      */
     @SystemApi
     public static final int DATAGRAM_TYPE_UNKNOWN = 0;
 
     /**
      * Datagram type indicating that the datagram to be sent or received is of type SOS message.
-     * @hide
      */
     @SystemApi
     public static final int DATAGRAM_TYPE_SOS_MESSAGE = 1;
@@ -1839,7 +1798,6 @@ public final class SatelliteManager {
     /**
      * Datagram type indicating that the datagram to be sent or received is of type
      * location sharing.
-     * @hide
      */
     @SystemApi
     public static final int DATAGRAM_TYPE_LOCATION_SHARING = 2;
@@ -1847,7 +1805,6 @@ public final class SatelliteManager {
     /**
      * This type of datagram is used to keep the device in satellite connected state or check if
      * there is any incoming message.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1856,7 +1813,6 @@ public final class SatelliteManager {
     /**
      * Datagram type indicating that the datagram to be sent or received is of type SOS message and
      * is the last message to emergency service provider indicating still needs help.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1865,7 +1821,6 @@ public final class SatelliteManager {
     /**
      * Datagram type indicating that the datagram to be sent or received is of type SOS message and
      * is the last message to emergency service provider indicating no more help is needed.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1873,7 +1828,6 @@ public final class SatelliteManager {
 
     /**
      * Datagram type indicating that the message to be sent or received is of type SMS.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1882,13 +1836,12 @@ public final class SatelliteManager {
     /**
      * Datagram type indicating that the message to be sent is an SMS checking
      * for pending incoming SMS.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
     public static final int DATAGRAM_TYPE_CHECK_PENDING_INCOMING_SMS = 7;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "DATAGRAM_TYPE_", value = {
             DATAGRAM_TYPE_UNKNOWN,
             DATAGRAM_TYPE_SOS_MESSAGE,
@@ -1903,8 +1856,9 @@ public final class SatelliteManager {
     public @interface DatagramType {}
 
     /**
-     * Satellite communication restricted by user.
-     * @hide
+     * Satellite communication restricted by user setting. This can be triggered when user
+     * turns off/on satellite communication from the settings app.
+     *
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -1913,7 +1867,6 @@ public final class SatelliteManager {
     /**
      * Satellite communication restricted by geolocation. This can be
      * triggered based upon geofence input provided by carrier to enable or disable satellite.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_COMMUNICATION_RESTRICTION_REASON_GEOLOCATION = 1;
@@ -1922,51 +1875,74 @@ public final class SatelliteManager {
      * Satellite communication restricted by entitlement server. This can be triggered based on
      * the EntitlementStatus value received from the entitlement server to enable or disable
      * satellite.
-     * @hide
      */
     @SystemApi
     public static final int SATELLITE_COMMUNICATION_RESTRICTION_REASON_ENTITLEMENT = 2;
 
-    /** @hide */
+    /**
+     * Satellite communication restricted by carrier configuration.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_COMMUNICATION_RESTRICTION_REASON_CARRIER_CONFIG = 3;
+
+    /**
+     * Satellite communication restricted by power optimization (e.g. battery saver mode).
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_COMMUNICATION_RESTRICTION_REASON_POWER = 4;
+
+    /**
+     * Satellite communication restricted because the service is not provisioned.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_UPSELL_26Q4)
+    public static final int SATELLITE_COMMUNICATION_RESTRICTION_REASON_PROVISION = 5;
+
+    @Hide
     @IntDef(prefix = "SATELLITE_COMMUNICATION_RESTRICTION_REASON_", value = {
             SATELLITE_COMMUNICATION_RESTRICTION_REASON_USER,
             SATELLITE_COMMUNICATION_RESTRICTION_REASON_GEOLOCATION,
-            SATELLITE_COMMUNICATION_RESTRICTION_REASON_ENTITLEMENT
+            SATELLITE_COMMUNICATION_RESTRICTION_REASON_ENTITLEMENT,
+            SATELLITE_COMMUNICATION_RESTRICTION_REASON_CARRIER_CONFIG,
+            SATELLITE_COMMUNICATION_RESTRICTION_REASON_POWER,
+            SATELLITE_COMMUNICATION_RESTRICTION_REASON_PROVISION
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface SatelliteCommunicationRestrictionReason {}
 
     /**
      * Satellite is disallowed because it is not supported.
-     * @hide
      */
+    @Hide
     public static final int SATELLITE_DISALLOWED_REASON_NOT_SUPPORTED = 0;
 
     /**
      * Satellite is disallowed because it has not been provisioned.
-     * @hide
      */
+    @Hide
     public static final int SATELLITE_DISALLOWED_REASON_NOT_PROVISIONED = 1;
 
     /**
      * Satellite is disallowed because it is currently outside an allowed region.
-     * @hide
      */
+    @Hide
     public static final int SATELLITE_DISALLOWED_REASON_NOT_IN_ALLOWED_REGION = 2;
 
     /**
      * Satellite is disallowed because an unsupported default message application is being used.
-     * @hide
      */
+    @Hide
     public static final int SATELLITE_DISALLOWED_REASON_UNSUPPORTED_DEFAULT_MSG_APP = 3;
 
     /**
      * Satellite is disallowed because location settings have been disabled.
-     * @hide
      */
+    @Hide
     public static final int SATELLITE_DISALLOWED_REASON_LOCATION_DISABLED = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "SATELLITE_DISALLOWED_REASON_", value = {
             SATELLITE_DISALLOWED_REASON_NOT_SUPPORTED,
             SATELLITE_DISALLOWED_REASON_NOT_PROVISIONED,
@@ -1991,8 +1967,6 @@ public final class SatelliteManager {
      * @param callback The callback to notify of satellite transmission updates.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2076,8 +2050,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2136,8 +2108,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2193,8 +2163,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2238,8 +2206,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2291,8 +2257,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2331,8 +2295,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2388,8 +2350,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2450,8 +2410,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2492,8 +2450,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2550,8 +2506,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2590,8 +2544,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2647,8 +2599,6 @@ public final class SatelliteManager {
      * @param resultListener Listener for the {@link SatelliteResult} result of the operation.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2697,8 +2647,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2757,8 +2705,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2820,8 +2766,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -2879,8 +2823,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -2942,8 +2884,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -2990,7 +2930,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -3033,8 +2972,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3075,8 +3012,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3111,8 +3046,6 @@ public final class SatelliteManager {
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3138,8 +3071,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3185,8 +3116,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3231,8 +3160,6 @@ public final class SatelliteManager {
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3270,7 +3197,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException     if caller doesn't have required permission.
      * @throws IllegalStateException if Telephony process isn't available.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3300,7 +3226,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException     if caller doesn't have required permission.
      * @throws IllegalStateException if Telephony process is not available.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3344,7 +3269,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException     if caller doesn't have required permission.
      * @throws IllegalStateException if Telephony process is not available.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3387,9 +3311,8 @@ public final class SatelliteManager {
      * @throws SecurityException if the caller does not have the required permission.
      * @throws IllegalStateException if the Telephony service is not available.
      * @throws IllegalArgumentException if executor or resultListener is null.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.SATELLITE_COMMUNICATION)
     public void requestEntitlementRefresh(
             int subId,
@@ -3442,8 +3365,6 @@ public final class SatelliteManager {
      * {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3507,8 +3428,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3562,8 +3481,6 @@ public final class SatelliteManager {
      * @throws IllegalArgumentException if the callback is not valid or has already been
      * unregistered.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3598,8 +3515,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3643,8 +3558,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3678,8 +3591,6 @@ public final class SatelliteManager {
      *
      * @return List of plmn for carrier satellite service. If no plmn is available, empty list will
      * be returned.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3703,6 +3614,30 @@ public final class SatelliteManager {
     }
 
     /**
+     * Get all known satellite PLMNs.
+     *
+     * @return List of all known satellite PLMNs. If no PLMN is available, empty list will
+     * be returned.
+     */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SATELLITE_26Q4_APIS)
+    @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
+    @NonNull public List<String> getAllSatellitePlmns() {
+        try {
+            ITelephony telephony = getITelephony();
+            if (telephony != null) {
+                return telephony.getAllSatellitePlmns();
+            } else {
+                throw new IllegalStateException("Telephony service is null.");
+            }
+        } catch (RemoteException ex) {
+            loge("getAllSatellitePlmns() RemoteException: " + ex);
+            ex.rethrowAsRuntimeException();
+        }
+        return new ArrayList<>();
+    }
+
+    /**
      * Registers for the satellite supported state changed.
      *
      * @param executor The executor on which the callback will be called.
@@ -3712,7 +3647,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -3754,7 +3688,6 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3789,7 +3722,6 @@ public final class SatelliteManager {
      * @return The {@link SatelliteResult} result of the operation.
      * @throws SecurityException     if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_SATELLITE_SYSTEM_APIS)
@@ -3845,7 +3777,6 @@ public final class SatelliteManager {
      *                 SatelliteCommunicationAccessStateCallback)}
      * @throws SecurityException     if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -3885,8 +3816,8 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     * @hide
      */
+    @Hide
     @RequiresPermission(allOf = {Manifest.permission.PACKAGE_USAGE_STATS,
             Manifest.permission.MODIFY_PHONE_STATE})
     public void requestSessionStats(@NonNull @CallbackExecutor Executor executor,
@@ -3958,7 +3889,6 @@ public final class SatelliteManager {
      * 0 has the highest priority. Otherwise, it returns an error with a SatelliteException.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4022,8 +3952,8 @@ public final class SatelliteManager {
      *
      * @throws SecurityException     if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
     public void requestSatelliteDisplayName(
             @NonNull @CallbackExecutor Executor executor,
@@ -4081,7 +4011,6 @@ public final class SatelliteManager {
      *                 a SatelliteException.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4142,7 +4071,6 @@ public final class SatelliteManager {
      *                 a SatelliteException.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4206,8 +4134,8 @@ public final class SatelliteManager {
      *
      * @throws SecurityException if the caller doesn't have required permission.
      * @throws IllegalStateException if the Telephony process is not currently available.
-     * @hide
      */
+    @Hide
     @RequiresPermission(allOf = {Manifest.permission.SATELLITE_COMMUNICATION,
             Manifest.permission.SEND_SMS})
     public void setNtnSmsSupported(boolean ntnSmsSupported) {
@@ -4230,8 +4158,6 @@ public final class SatelliteManager {
      * @return List of application packages name with data optimized network property.
      *
      * {@link #PROPERTY_SATELLITE_DATA_OPTIMIZED}
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4261,8 +4187,6 @@ public final class SatelliteManager {
      *
      * @return Supported modes {@link SatelliteDataSupportMode}
      * @throws IllegalArgumentException if the subscription is invalid.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4298,7 +4222,6 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *     Telephony service.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4338,7 +4261,6 @@ public final class SatelliteManager {
      *                 will return a {@link SatelliteException} with the {@link SatelliteResult}.
      *
      * @throws SecurityException if the caller doesn't have required permission.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_SYSTEM_SELECTION_SPECIFIER_ENHANCEMENT)
     @SystemApi
@@ -4401,7 +4323,6 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *         Telephony service.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4439,7 +4360,6 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *     Telephony service.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
@@ -4487,8 +4407,8 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *         Telephony service.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
     public boolean isSatelliteAttachSupported(int subId) {
         if (!SubscriptionManager.isValidSubscriptionId(subId)) {
@@ -4519,8 +4439,8 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *         Telephony service.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
     public boolean isSatelliteEntitlementSupported(int subId) {
         if (!SubscriptionManager.isValidSubscriptionId(subId)) {
@@ -4551,8 +4471,8 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *         Telephony service.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
     @Nullable
     public String getSatelliteEntitlementServerUrl(int subId) {
@@ -4584,8 +4504,8 @@ public final class SatelliteManager {
      * @throws IllegalStateException if the Telephony process is not currently available.
      * @throws RuntimeException if an unexpected error occurs during the remote call to the
      *         Telephony service.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.SATELLITE_COMMUNICATION)
     public int getSatelliteNtnConnectType(int subId) {
         if (!SubscriptionManager.isValidSubscriptionId(subId)) {

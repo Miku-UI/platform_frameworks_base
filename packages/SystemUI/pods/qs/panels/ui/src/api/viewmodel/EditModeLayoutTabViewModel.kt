@@ -16,19 +16,37 @@
 
 package com.android.systemui.qs.panels.ui.viewmodel
 
-import com.android.systemui.qs.panels.ui.model.QsShadeComponent
+import com.android.systemui.qs.panels.shared.model.QsShadeComponent
+import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
 
 /** Viewmodel for the Edit mode Layout tab. */
 interface EditModeLayoutTabViewModel {
 
     /** List of [QsShadeComponent] to display. */
-    val components: List<QsShadeComponent>
+    val components: QsShadeComponentOrdering
 
     /** Current state of a drag movement. */
     val dragState: DragState?
 
-    /** Callback when [source] is dragged over [target]. */
-    fun onHover(source: QsShadeComponent, target: QsShadeComponent?)
+    /**
+     * Component currently selected for move.
+     *
+     * Null if no component is selected. This does not track the component being actively dragged,
+     * which is tracked by [dragState] instead.
+     */
+    val selectedComponentForMove: QsShadeComponent?
+
+    /** Callback when a movement is started on [component]. */
+    fun onStartMove(component: QsShadeComponent)
+
+    /** Callback when a movement is ended on [component]. */
+    fun onEndMove(component: QsShadeComponent)
+
+    /** Callback to cancel an ongoing move. */
+    fun cancelMove()
+
+    /** Callback when [source] is moved to [target]'s position. */
+    fun onMove(source: QsShadeComponent, target: QsShadeComponent?)
 
     /**
      * Callback when a drag is started on [component].
@@ -55,7 +73,7 @@ interface EditModeLayoutTabViewModel {
         /** [QsShadeComponent] being dragged. */
         val component: QsShadeComponent,
 
-        /** Vertical offset in pixels of the drag relative to the layout composable. */
+        /** Vertical offset in pixels of the drag in the root composable. */
         val offset: Int,
 
         /**
@@ -67,6 +85,6 @@ interface EditModeLayoutTabViewModel {
     )
 
     interface Factory {
-        fun create(): EditModeLayoutTabViewModel
+        fun create(isDualShade: Boolean): EditModeLayoutTabViewModel
     }
 }

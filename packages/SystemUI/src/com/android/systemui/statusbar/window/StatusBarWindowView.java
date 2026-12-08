@@ -30,8 +30,11 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.android.systemui.Flags;
 import com.android.systemui.compose.ComposeInitializer;
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController;
+
+import java.util.function.Consumer;
 
 /**
  * Status bar view
@@ -47,6 +50,8 @@ public class StatusBarWindowView extends FrameLayout {
     private int mTopInset = 0;
 
     @Nullable private StatusBarConfigurationController mConfigurationController;
+
+    private Consumer<Boolean> mOnHoverChangeListener;
 
     public StatusBarWindowView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -112,6 +117,61 @@ public class StatusBarWindowView extends FrameLayout {
                     child.requestLayout();
                 }
             }
+        }
+    }
+
+    @Override
+    public boolean restoreDefaultFocus() {
+        if (Flags.disableStatusBarFocusRestoration() && !hasWindowFocus()) {
+            // When leaving touch mode globally, focus is restored to the first focusable view
+            // in this window (e.g. compose date/time chip), causing an unwanted focus outline
+            // while typing in other windows (b/516390099).
+            // We only block this if the status bar window does not have focus. If the window
+            // does have focus (e.g. during focus cycling), we allow focus restoration so
+            // keyboard navigation continues to work.
+            return false;
+        }
+
+        return super.restoreDefaultFocus();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) {
+            boolean isDesktopModeSupported = getContext().getResources().getBoolean(
+                    com.android.internal.R.bool.config_isDesktopModeSupported);
+            if (!isDesktopModeSupported) {
+                return;
+            }
+
+            // TODO(b/543945100): Fix focus restoration issues natively in Jetpack Compose
+            // (e.g. AndroidComposeView) when window focus is gained, so we don't need this
+            // workaround. Under the hood, Jetpack Compose suppresses focus highlights unless
+            // InputMode is Keyboard and the window has finished recomposing with hasWindowFocus =
+            // true. By waiting for the next Choreographer frame and posting, clearing focus to
+            // avoid no-ops when returning to the window, and dispatching an inert KEYCODE_UNKNOWN,
+            // we force Compose into Keyboard mode and immediately display the focus ring on the
+            // first focused item.
+            android.view.Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
+                post(() -> {
+                    if (isInTouchMode()) {
+                        requestFocusFromTouch();
+                    } else {
+                        clearFocus();
+                        restoreDefaultFocus();
+                        View focused = findFocus();
+                        if (focused != null) {
+                            focused.dispatchKeyEvent(new android.view.KeyEvent(
+                                    android.view.KeyEvent.ACTION_DOWN,
+                                    android.view.KeyEvent.KEYCODE_UNKNOWN));
+                            focused.dispatchKeyEvent(new android.view.KeyEvent(
+                                    android.view.KeyEvent.ACTION_UP,
+                                    android.view.KeyEvent.KEYCODE_UNKNOWN));
+                        }
+                    }
+                });
+            });
         }
     }
 }

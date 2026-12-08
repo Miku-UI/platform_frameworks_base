@@ -16,6 +16,7 @@
 
 package android.service.voice;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -45,16 +46,14 @@ public final class VisibleActivityInfo implements Parcelable {
 
     /**
      * Indicates that it is a new visible activity.
-     *
-     * @hide
      */
+    @Hide
     public static final int TYPE_ACTIVITY_ADDED = 1;
 
     /**
      * Indicates that it has become a invisible activity.
-     *
-     * @hide
      */
+    @Hide
     public static final int TYPE_ACTIVITY_REMOVED = 2;
 
     /**
@@ -68,7 +67,6 @@ public final class VisibleActivityInfo implements Parcelable {
     @NonNull
     private final IBinder mAssistToken;
 
-    /** @hide */
     @TestApi
     public VisibleActivityInfo(
             int taskId,
@@ -123,13 +121,13 @@ public final class VisibleActivityInfo implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof VisibleActivityInfo)) return false;
         @SuppressWarnings("unchecked")
         VisibleActivityInfo that = (VisibleActivityInfo) o;
         //noinspection PointlessBooleanExpression
         return true
                 && mTaskId == that.mTaskId
-                && Objects.equals(mAssistToken, that.mAssistToken);
+                && mAssistToken.equals(that.mAssistToken);
     }
 
     @Override
@@ -140,7 +138,7 @@ public final class VisibleActivityInfo implements Parcelable {
 
         int _hash = 1;
         _hash = 31 * _hash + mTaskId;
-        _hash = 31 * _hash + Objects.hashCode(mAssistToken);
+        _hash = 31 * _hash + mAssistToken.hashCode();
         return _hash;
     }
 
@@ -158,7 +156,7 @@ public final class VisibleActivityInfo implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ VisibleActivityInfo(@NonNull Parcel in) {
@@ -170,8 +168,7 @@ public final class VisibleActivityInfo implements Parcelable {
 
         this.mTaskId = taskId;
         this.mAssistToken = assistToken;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mAssistToken);
+        Objects.requireNonNull(mAssistToken);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -191,7 +188,7 @@ public final class VisibleActivityInfo implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1632383555284L,
+            time = 1783571618243L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/service/voice/VisibleActivityInfo.java",
             inputSignatures = "public static final  int TYPE_ACTIVITY_ADDED\npublic static final  int TYPE_ACTIVITY_REMOVED\nprivate final  int mTaskId\nprivate final @android.annotation.NonNull android.os.IBinder mAssistToken\npublic @android.annotation.NonNull android.service.voice.VoiceInteractionSession.ActivityId getActivityId()\nclass VisibleActivityInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genConstructor=false, genEqualsHashCode=true, genHiddenConstDefs=false, genGetters=false, genToString=true)")

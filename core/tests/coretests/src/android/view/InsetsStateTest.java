@@ -18,7 +18,6 @@ package android.view;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_UNDEFINED;
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_STATE;
 import static android.server.wm.ProtoExtractors.extract;
 import static android.view.InsetsSource.FLAG_FORCE_CONSUMING;
 import static android.view.InsetsSource.FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR;
@@ -49,6 +48,8 @@ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
 import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR;
 import static android.view.WindowManager.LayoutParams.TYPE_WALLPAPER;
 
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsStateControllerProto.INSETS_STATE;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -60,7 +61,6 @@ import static org.junit.Assert.assertTrue;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Parcel;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
@@ -72,6 +72,10 @@ import android.view.WindowInsets.Type;
 import androidx.annotation.NonNull;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import com.android.internal.tracing.winscope.protos.lite.Insetssource;
+import com.android.internal.tracing.winscope.protos.lite.Insetsstate;
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice;
+
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.Rule;
@@ -79,10 +83,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.List;
-
-import perfetto.protos.Insetssource;
-import perfetto.protos.Insetsstate;
-import perfetto.protos.Windowmanagerservice;
 
 /**
  * Tests for {@link InsetsState}.
@@ -93,6 +93,7 @@ import perfetto.protos.Windowmanagerservice;
  * <p>This test class is a part of Window Manager Service tests and specified in
  * {@link com.android.server.wm.test.filters.FrameworksTestsFilter}.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(AndroidJUnit4.class)
 public class InsetsStateTest {

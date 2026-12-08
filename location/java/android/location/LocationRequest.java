@@ -23,6 +23,7 @@ import static java.lang.Math.min;
 
 import android.Manifest;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -55,9 +56,8 @@ public final class LocationRequest implements Parcelable {
      * For apps targeting Android S and above, all LocationRequest objects marked as low power will
      * throw exceptions if the caller does not have the LOCATION_HARDWARE permission, instead of
      * silently dropping the low power part of the request.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.R)
     public static final long LOW_POWER_EXCEPTIONS = 168936375L;
@@ -70,7 +70,7 @@ public final class LocationRequest implements Parcelable {
      */
     public static final long PASSIVE_INTERVAL = Long.MAX_VALUE;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({QUALITY_LOW_POWER, QUALITY_BALANCED_POWER_ACCURACY, QUALITY_HIGH_ACCURACY})
     public @interface Quality {}
@@ -105,8 +105,6 @@ public final class LocationRequest implements Parcelable {
      * Used with {@link #setQuality} to request the most accurate locations available.
      *
      * <p>This may be up to 1 meter accuracy, although this is implementation dependent.
-     *
-     * @hide
      * @deprecated Use {@link #QUALITY_HIGH_ACCURACY} instead.
      */
     @Deprecated
@@ -119,8 +117,6 @@ public final class LocationRequest implements Parcelable {
      * <p>Block level accuracy is considered to be about 100 meter accuracy,
      * although this is implementation dependent. Using a coarse accuracy
      * such as this often consumes less power.
-     *
-     * @hide
      * @deprecated Use {@link #QUALITY_BALANCED_POWER_ACCURACY} instead.
      */
     @Deprecated
@@ -133,8 +129,6 @@ public final class LocationRequest implements Parcelable {
      * <p>City level accuracy is considered to be about 10km accuracy,
      * although this is implementation dependent. Using a coarse accuracy
      * such as this often consumes less power.
-     *
-     * @hide
      * @deprecated Use {@link #QUALITY_LOW_POWER} instead.
      */
     @Deprecated
@@ -147,8 +141,6 @@ public final class LocationRequest implements Parcelable {
      * <p>This location request will not trigger any active location requests,
      * but will receive locations triggered by other applications. Your application
      * will not receive any direct power blame for location work.
-     *
-     * @hide
      * @deprecated Use {@link #PASSIVE_INTERVAL} instead.
      */
     @SystemApi
@@ -160,8 +152,6 @@ public final class LocationRequest implements Parcelable {
      *
      * <p>This location request will avoid high power location work where
      * possible.
-     *
-     * @hide
      * @deprecated Use {@link #QUALITY_LOW_POWER} instead.
      */
     @Deprecated
@@ -172,8 +162,6 @@ public final class LocationRequest implements Parcelable {
      * Used with {@link #setQuality} to allow high power consumption for location.
      *
      * <p>This location request will allow high power location work.
-     *
-     * @hide
      * @deprecated Use {@link #QUALITY_HIGH_ACCURACY} instead.
      */
     @Deprecated
@@ -181,7 +169,6 @@ public final class LocationRequest implements Parcelable {
     public static final int POWER_HIGH = 203;
 
     private static final long IMPLICIT_MIN_UPDATE_INTERVAL = -1;
-    private static final double LEGACY_IMPLICIT_MIN_UPDATE_INTERVAL_FACTOR = 1D / 6D;
     private static final double IMPLICIT_MIN_UPDATE_INTERVAL_FACTOR = 1D / 2D;
 
     private @Nullable String mProvider;
@@ -200,7 +187,6 @@ public final class LocationRequest implements Parcelable {
     private @Nullable WorkSource mWorkSource;
 
     /**
-     * @hide
      * @deprecated Use the Builder to construct new LocationRequests.
      */
     @SystemApi
@@ -212,7 +198,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use the Builder to construct new LocationRequests.
      */
     @SystemApi
@@ -250,7 +235,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use the Builder to construct new LocationRequests.
      */
     @SystemApi
@@ -309,7 +293,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -321,7 +304,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Providers are no longer an explicit part of a location request.
      */
     @SystemApi
@@ -331,7 +313,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -373,7 +354,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -394,7 +374,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #getIntervalMillis()} instead.
      */
     @SystemApi
@@ -420,7 +399,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -432,7 +410,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #getMinUpdateIntervalMillis()} instead.
      */
     @SystemApi
@@ -442,7 +419,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -453,7 +429,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Prefer {@link #getDurationMillis()} where possible.
      */
     @SystemApi
@@ -463,7 +438,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -474,7 +448,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #getDurationMillis()} instead.
      */
     @SystemApi
@@ -493,9 +466,7 @@ public final class LocationRequest implements Parcelable {
         return mDurationMillis;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public long getExpirationRealtimeMs(long startRealtimeMs) {
         long expirationRealtimeMs;
         // Check for > Long.MAX_VALUE overflow (elapsedRealtime > 0):
@@ -508,7 +479,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -523,7 +493,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #getMaxUpdates()} instead.
      */
     @SystemApi
@@ -563,7 +532,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -575,7 +543,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #getMinUpdateDistanceMeters()} instead.
      */
     @SystemApi
@@ -615,7 +582,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -625,7 +591,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #isHiddenFromAppOps()} instead.
      */
     @SystemApi
@@ -640,8 +605,6 @@ public final class LocationRequest implements Parcelable {
      * for updating app ops.
      *
      * @return true if this request should be ignored while updating app ops with location usage
-     *
-     * @hide
      */
     @SystemApi
     public boolean isHiddenFromAppOps() {
@@ -655,8 +618,6 @@ public final class LocationRequest implements Parcelable {
      * Driving Assistance Systems) application.
      *
      * @return true if all limiting factors will be ignored to satisfy GNSS request
-     *
-     * @hide
      */
     @SystemApi
     public boolean isAdasGnssBypass() {
@@ -664,7 +625,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -680,8 +640,6 @@ public final class LocationRequest implements Parcelable {
      * possible limiting factors will be ignored in order to satisfy this request.
      *
      * @return true if all limiting factors will be ignored to satisfy this request
-     *
-     * @hide
      */
     @SystemApi
     public boolean isLocationSettingsIgnored() {
@@ -690,15 +648,13 @@ public final class LocationRequest implements Parcelable {
 
     /**
      * Returns true if any bypass flag is set on this request. For internal use only.
-     *
-     * @hide
      */
+    @Hide
     public boolean isBypass() {
         return mAdasGnssBypass || mBypass;
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -709,7 +665,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated Use {@link #isLowPower()} instead.
      */
     @Deprecated
@@ -724,8 +679,6 @@ public final class LocationRequest implements Parcelable {
      * locations.
      *
      * @return true if extreme trade-offs should be made to save power for this request
-     *
-     * @hide
      */
     @SystemApi
     public boolean isLowPower() {
@@ -733,7 +686,6 @@ public final class LocationRequest implements Parcelable {
     }
 
     /**
-     * @hide
      * @deprecated LocationRequests should be treated as immutable.
      */
     @SystemApi
@@ -750,8 +702,6 @@ public final class LocationRequest implements Parcelable {
      * to assign power blame as it deems most appropriate.
      *
      * @return the work source used for power blame for this request
-     *
-     * @hide
      */
     @SystemApi
     public @NonNull WorkSource getWorkSource() {
@@ -1005,9 +955,7 @@ public final class LocationRequest implements Parcelable {
             return this;
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public @NonNull Builder setQuality(@NonNull Criteria criteria) {
             switch (criteria.getAccuracy()) {
                 case Criteria.ACCURACY_COARSE:
@@ -1115,8 +1063,6 @@ public final class LocationRequest implements Parcelable {
          *
          * <p>Permissions enforcement occurs when resulting location request is actually used, not
          * when this method is invoked.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.UPDATE_APP_OPS_STATS)
@@ -1134,8 +1080,6 @@ public final class LocationRequest implements Parcelable {
          *
          * <p>Permissions enforcement occurs when resulting location request is actually used, not
          * when this method is invoked.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(LOCATION_BYPASS)
@@ -1153,8 +1097,6 @@ public final class LocationRequest implements Parcelable {
          *
          * <p>Permissions enforcement occurs when resulting location request is actually used, not
          * when this method is invoked.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(LOCATION_BYPASS)
@@ -1171,8 +1113,6 @@ public final class LocationRequest implements Parcelable {
          *
          * <p>Permissions enforcement occurs when resulting location request is actually used, not
          * when this method is invoked.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.LOCATION_HARDWARE)
@@ -1188,8 +1128,6 @@ public final class LocationRequest implements Parcelable {
          *
          * <p>Permissions enforcement occurs when resulting location request is actually used, not
          * when this method is invoked.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(Manifest.permission.UPDATE_DEVICE_STATS)

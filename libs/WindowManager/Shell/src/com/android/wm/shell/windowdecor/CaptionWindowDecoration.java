@@ -20,12 +20,13 @@ import static android.view.MotionEvent.ACTION_CANCEL;
 import static android.view.MotionEvent.ACTION_DOWN;
 import static android.view.MotionEvent.ACTION_UP;
 
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getFineResizeCornerSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getLargeResizeCornerSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getResizeEdgeHandleSize;
-import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.getResizeHandleEdgeInset;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getFineResizeCornerSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getLargeResizeCornerSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getResizeEdgeHandleSize;
+import static com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry.getResizeHandleEdgeInset;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.app.ActivityManager.RunningTaskInfo;
@@ -68,6 +69,9 @@ import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.caption.OccludingElement;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
+import com.android.wm.shell.windowdecor.dragresize.DragPositioningCallback;
+import com.android.wm.shell.windowdecor.dragresize.DragResizeInputListener;
+import com.android.wm.shell.windowdecor.dragresize.DragResizeWindowGeometry;
 import com.android.wm.shell.windowdecor.extension.TaskInfoKt;
 
 import java.util.List;
@@ -137,7 +141,12 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
 
     @NonNull
     Rect calculateValidDragArea() {
-        final Context displayContext = mDisplayController.getDisplayContext(mTaskInfo.displayId);
+        return calculateValidDragArea(mTaskInfo.displayId);
+    }
+
+    @NonNull
+    Rect calculateValidDragArea(int displayId) {
+        final Context displayContext = mDisplayController.getDisplayContext(displayId);
         if (displayContext == null) return new Rect();
         final int leftButtonsWidth = loadDimensionPixelSize(mContext.getResources(),
                 R.dimen.caption_left_buttons_width);
@@ -154,7 +163,8 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         final int rightButtonsWidth = loadDimensionPixelSize(mContext.getResources(),
                 R.dimen.caption_right_buttons_width);
         final int taskWidth = mTaskInfo.configuration.windowConfiguration.getBounds().width();
-        final DisplayLayout layout = mDisplayController.getDisplayLayout(mTaskInfo.displayId);
+        final DisplayLayout layout = mDisplayController.getDisplayLayout(displayId);
+        if (layout == null) return new Rect();
         final int displayWidth = layout.width();
         final Rect stableBounds = new Rect();
         layout.getStableBounds(stableBounds);
@@ -245,6 +255,11 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
         relayoutParams.mDisplayExclusionRegion.set(globalExclusionRegion);
         relayoutParams.mInSyncWithTransition = inSyncWithTransition;
 
+        if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+            relayoutParams.mInputFeatures |=
+                    WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH;
+        }
+
         if (TaskInfoKt.isTransparentCaptionBarAppearance(taskInfo)) {
             // If the app is requesting to customize the caption bar, allow input to fall
             // through to the windows below so that the app can respond to input events on
@@ -318,15 +333,12 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
                     WindowManagerGlobal.getWindowSession(),
                     mMainExecutor,
                     mBgExecutor,
-                    mTaskInfo,
                     mHandler,
                     mChoreographer,
                     mDisplay.getDisplayId(),
                     mDecorationContainerSurface,
                     mDragPositioningCallback,
                     mSurfaceControlBuilderSupplier,
-                    mSurfaceControlTransactionSupplier,
-                    mDisplayController,
                     event -> {
                         final boolean isDown = event.getAction() == ACTION_DOWN;
                         final boolean isUpOrCancel =
@@ -485,5 +497,11 @@ public class CaptionWindowDecoration extends WindowDecoration<WindowDecorLinearL
     @Override
     int getCaptionViewId() {
         return R.id.caption;
+    }
+
+    @Override
+    @Nullable
+    View getRootView() {
+        return mResult != null ? mResult.mRootView : null;
     }
 }

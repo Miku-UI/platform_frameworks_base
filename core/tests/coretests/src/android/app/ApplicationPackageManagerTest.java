@@ -25,8 +25,6 @@ import static android.content.pm.PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
 import static android.os.storage.VolumeInfo.STATE_MOUNTED;
 import static android.os.storage.VolumeInfo.STATE_UNMOUNTED;
 
-import static com.android.graphics.flags.Flags.FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -35,6 +33,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,14 +52,13 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
+import android.graphics.drawable.Drawable;
 import android.hardware.display.DisplayManagerGlobal;
 import android.os.Bundle;
+import android.os.UserHandle;
 import android.os.storage.StorageManager;
 import android.os.storage.VolumeInfo;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.DisplayInfo;
@@ -74,8 +72,6 @@ import com.android.internal.annotations.VisibleForTesting;
 
 import junit.framework.TestCase;
 
-import org.junit.ClassRule;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentMatcher;
@@ -87,14 +83,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @LargeTest
 @RunWith(AndroidJUnit4.class)
 public class ApplicationPackageManagerTest extends TestCase {
-
-    @ClassRule public static final SetFlagsRule.ClassRule mClassRule = new SetFlagsRule.ClassRule(
-            com.android.graphics.flags.Flags.class);
-    @Rule public final SetFlagsRule mSetFlagsRule = mClassRule.createSetFlagsRule();
 
     private static final String sInternalVolPath = "/data";
     private static final String sAdoptedVolPath = "/mnt/expand/123";
@@ -492,49 +485,8 @@ public class ApplicationPackageManagerTest extends TestCase {
         assertThat(intent).isNull();
     }
 
-    @DisableFlags(FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
-    public void getResourcesForApplication_flagDisabled_nonSystemPackage_returnsDefaultResources()
-            throws Exception {
-        ApplicationInfo appInfo = createApplicationInfoForPackage("com.example");
-        Context defaultDisplayContext = InstrumentationRegistry.getInstrumentation().getContext();
-        int defaultDisplayDensityDpi =
-                defaultDisplayContext.getResources().getConfiguration().densityDpi;
-        Context newDisplayContext =
-                defaultDisplayContext.createDisplayContext(createSecondaryDisplay());
-
-        ApplicationPackageManager packageManager =
-                (ApplicationPackageManager) newDisplayContext.getPackageManager();
-
-        Resources resourcesForApplication = packageManager.getResourcesForApplication(appInfo);
-
-        assertThat(resourcesForApplication.getConfiguration().densityDpi)
-                .isEqualTo(defaultDisplayDensityDpi);
-    }
-
-    @DisableFlags(FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void getResourcesForApplication_flagDisabled_systemPackage_returnsDefaultResources()
-            throws Exception {
-        ApplicationInfo appInfo = createApplicationInfoForPackage("system");
-        Context defaultDisplayContext = InstrumentationRegistry.getInstrumentation().getContext();
-        int defaultDisplayDensityDpi =
-                defaultDisplayContext.getResources().getConfiguration().densityDpi;
-        Context newDisplayContext =
-                defaultDisplayContext.createDisplayContext(createSecondaryDisplay());
-
-        ApplicationPackageManager packageManager =
-                (ApplicationPackageManager) newDisplayContext.getPackageManager();
-
-        Resources resourcesForApplication = packageManager.getResourcesForApplication(appInfo);
-
-        assertThat(resourcesForApplication.getConfiguration().densityDpi)
-                .isEqualTo(defaultDisplayDensityDpi);
-    }
-
-    @EnableFlags(FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
-    @Test
-    public void getResourcesForApplication_flagEnabled_nonSystemPackage_returnsNewDisplayResources()
+    public void getResourcesForApplication_nonSystemPackage_returnsNewDisplayResources()
             throws Exception {
         ApplicationInfo appInfo = createApplicationInfoForPackage("com.example");
         Context defaultDisplayContext = InstrumentationRegistry.getInstrumentation().getContext();
@@ -550,9 +502,8 @@ public class ApplicationPackageManagerTest extends TestCase {
                 .isEqualTo(newDisplayDensityDpi);
     }
 
-    @EnableFlags(FLAG_USE_RESOURCES_FROM_CONTEXT_TO_CREATE_DRAWABLE_ICONS)
     @Test
-    public void getResourcesForApplication_flagEnabled_systemPackage_returnsNewDisplayResources()
+    public void getResourcesForApplication_systemPackage_returnsNewDisplayResources()
             throws Exception {
         ApplicationInfo appInfo = createApplicationInfoForPackage("system");
         Context defaultDisplayContext = InstrumentationRegistry.getInstrumentation().getContext();
@@ -627,5 +578,176 @@ public class ApplicationPackageManagerTest extends TestCase {
                         return String.valueOf(flagsWanted);
                     }
                 });
+    }
+
+    private Drawable createMockDrawable() {
+        Drawable expectedDrawable = mock(Drawable.class);
+        Drawable.ConstantState constantState = mock(Drawable.ConstantState.class);
+        // Mock ConstantState to avoid NPEs when the drawable is cached internally
+        when(expectedDrawable.getConstantState()).thenReturn(constantState);
+        when(constantState.newDrawable()).thenReturn(expectedDrawable);
+        return expectedDrawable;
+    }
+
+    @Test
+    public void testGetDrawableInternal_isIconTrue_returnsCappedDrawable() throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.isicon";
+        final Resources resources = mock(Resources.class);
+        final Drawable expectedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawableForDensityCapped(anyInt(), anyInt(), any()))
+                .thenReturn(expectedDrawable);
+
+        Drawable result = appPkgMgr.getDrawableInternal("com.example.isicon", 123, appInfo, true);
+
+        assertThat(result).isEqualTo(expectedDrawable);
+        verify(resources).getDrawableForDensityCapped(123, 0, null);
+        verify(resources, never()).getDrawable(anyInt(), any());
+    }
+
+    @Test
+    public void testGetDrawableInternal_isIconFalse_returnsStandardDrawable() throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.noticon";
+        final Resources resources = mock(Resources.class);
+        final Drawable expectedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawable(anyInt(), any())).thenReturn(expectedDrawable);
+
+        Drawable result = appPkgMgr.getDrawableInternal("com.example.noticon", 124, appInfo, false);
+
+        assertThat(result).isEqualTo(expectedDrawable);
+        verify(resources).getDrawable(124, null);
+        verify(resources, never()).getDrawableForDensityCapped(anyInt(), anyInt(), any());
+    }
+
+    @Test
+    public void testLoadUnbadgedItemIcon_callsGetDrawableInternalWithIsIconTrue() throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = spy(
+                new MockedApplicationPackageManager());
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.unbadged";
+        final PackageItemInfo itemInfo = new PackageItemInfo();
+        itemInfo.packageName = "com.example.unbadged";
+        itemInfo.icon = 125;
+        itemInfo.showUserIcon = UserHandle.USER_NULL;
+
+        final Drawable expectedDrawable = mock(Drawable.class);
+        doReturn(expectedDrawable).when(appPkgMgr).getDrawableInternal(
+                eq("com.example.unbadged"), eq(125), eq(appInfo), eq(true));
+
+        Drawable result = appPkgMgr.loadUnbadgedItemIcon(itemInfo, appInfo);
+
+        assertThat(result).isEqualTo(expectedDrawable);
+        verify(appPkgMgr).getDrawableInternal("com.example.unbadged", 125, appInfo, true);
+    }
+
+    @Test
+    public void testLoadUnbadgedItemIcon_loadsIconDrawable() throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.unbadged";
+        final PackageItemInfo itemInfo = new PackageItemInfo();
+        itemInfo.packageName = "com.example.unbadged";
+        itemInfo.icon = 125;
+        itemInfo.showUserIcon = UserHandle.USER_NULL;
+
+        final Resources resources = mock(Resources.class);
+        final Drawable expectedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawableForDensityCapped(eq(125), anyInt(), any()))
+                .thenReturn(expectedDrawable);
+
+        Drawable result = appPkgMgr.loadUnbadgedItemIcon(itemInfo, appInfo);
+
+        assertThat(result).isEqualTo(expectedDrawable);
+    }
+
+    @Test
+    public void testGetDrawableInternal_isIconFalse_doesNotPopulateIconCache() throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.cachetest1";
+        final Resources resources = mock(Resources.class);
+        final Drawable uncappedDrawable = createMockDrawable();
+        final Drawable cappedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawable(eq(126), any())).thenReturn(uncappedDrawable);
+        when(resources.getDrawableForDensityCapped(eq(126), anyInt(), any()))
+                .thenReturn(cappedDrawable);
+
+        // 1. Fetch with isIcon = false (e.g. getDrawable)
+        Drawable uncappedResult = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest1", 126, appInfo, /* isIcon= */ false);
+        assertThat(uncappedResult).isEqualTo(uncappedDrawable);
+
+        // 2. Fetch with isIcon = true (e.g. loadIcon)
+        Drawable cappedResult = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest1", 126, appInfo, /* isIcon= */ true);
+        // The second call must return the capped drawable and not the uncapped cached one
+        assertThat(cappedResult).isEqualTo(cappedDrawable);
+        verify(resources).getDrawableForDensityCapped(126, 0, null);
+    }
+
+    @Test
+    public void testGetDrawableInternal_isIconTrue_doesNotReturnCappedIconForNonIconCall()
+            throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.cachetest2";
+        final Resources resources = mock(Resources.class);
+        final Drawable cappedDrawable = createMockDrawable();
+        final Drawable uncappedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawableForDensityCapped(eq(127), anyInt(), any()))
+                .thenReturn(cappedDrawable);
+        when(resources.getDrawable(eq(127), any())).thenReturn(uncappedDrawable);
+
+        // 1. Fetch with isIcon = true (e.g. loadIcon)
+        Drawable cappedResult = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest2", 127, appInfo, /* isIcon= */ true);
+        assertThat(cappedResult).isEqualTo(cappedDrawable);
+
+        // 2. Fetch with isIcon = false (e.g. getDrawable)
+        Drawable uncappedResult = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest2", 127, appInfo, /* isIcon= */ false);
+        // The second call must return the uncapped drawable and not the capped cached one
+        assertThat(uncappedResult).isEqualTo(uncappedDrawable);
+        verify(resources).getDrawable(127, null);
+    }
+
+    @Test
+    public void testGetDrawableInternal_isIconTrue_cachesIconForSubsequentIconCalls()
+            throws Exception {
+        final MockedApplicationPackageManager appPkgMgr = new MockedApplicationPackageManager();
+        final ApplicationInfo appInfo = new ApplicationInfo();
+        appInfo.packageName = "com.example.cachetest3";
+        final Resources resources = mock(Resources.class);
+        final Drawable cappedDrawable = createMockDrawable();
+
+        appPkgMgr.setResourcesForApplication(appInfo, resources);
+        when(resources.getDrawableForDensityCapped(eq(128), anyInt(), any()))
+                .thenReturn(cappedDrawable);
+
+        // 1. First fetch with isIcon = true
+        Drawable result1 = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest3", 128, appInfo, /* isIcon= */ true);
+        assertThat(result1).isEqualTo(cappedDrawable);
+
+        // 2. Second fetch with isIcon = true should be served from cache
+        Drawable result2 = appPkgMgr.getDrawableInternal(
+                "com.example.cachetest3", 128, appInfo, /* isIcon= */ true);
+        assertThat(result2).isEqualTo(cappedDrawable);
+
+        // Verify getDrawableForDensityCapped was only called once
+        verify(resources, Mockito.times(1)).getDrawableForDensityCapped(128, 0, null);
     }
 }

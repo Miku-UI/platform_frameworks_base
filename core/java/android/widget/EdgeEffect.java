@@ -16,8 +16,11 @@
 
 package android.widget;
 
+import static android.view.flags.Flags.noMoreResync;
+
 import android.animation.ValueAnimator;
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -36,6 +39,7 @@ import android.graphics.Rect;
 import android.graphics.RenderNode;
 import android.os.Build;
 import android.util.AttributeSet;
+import android.util.TimeUtils;
 import android.view.animation.AnimationUtils;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
@@ -62,11 +66,11 @@ import java.lang.annotation.RetentionPolicy;
  * {@link #draw(Canvas)} method.</p>
  */
 public class EdgeEffect {
+
     /**
      * This sets the edge effect to use stretch instead of glow.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.BASE)
     public static final long USE_STRETCH_EDGE_EFFECT_BY_DEFAULT = 171228096L;
@@ -135,7 +139,7 @@ public class EdgeEffect {
      */
     private static final float ON_ABSORB_VELOCITY_ADJUSTMENT = 13f;
 
-    /** @hide */
+    @Hide
     @IntDef({TYPE_NONE, TYPE_GLOW, TYPE_STRETCH})
     @Retention(RetentionPolicy.SOURCE)
     public @interface EdgeEffectType {
@@ -161,8 +165,6 @@ public class EdgeEffect {
 
     private static final float MAX_ALPHA = 0.15f;
     private static final float GLOW_ALPHA_START = .09f;
-
-    private static final float MAX_GLOW_SCALE = 2.f;
 
     private static final float PULL_GLOW_BEGIN = 0.f;
 
@@ -344,7 +346,10 @@ public class EdgeEffect {
             finish();
             return;
         }
-        final long now = AnimationUtils.currentAnimationTimeMillis();
+        final long now = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
         mTargetDisplacement = displacement;
         if (mState == STATE_PULL_DECAY && now - mStartTime < mDuration
                 && edgeEffectBehavior == TYPE_GLOW) {
@@ -477,7 +482,10 @@ public class EdgeEffect {
         mGlowScaleYFinish = 0.f;
         mVelocity = 0.f;
 
-        mStartTime = AnimationUtils.currentAnimationTimeMillis();
+        mStartTime = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
         mDuration = RECEDE_TIME;
     }
 
@@ -496,13 +504,19 @@ public class EdgeEffect {
         if (edgeEffectBehavior == TYPE_STRETCH) {
             mState = STATE_RECEDE;
             mVelocity = velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
-            mStartTime = AnimationUtils.currentAnimationTimeMillis();
+            mStartTime = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
         } else if (edgeEffectBehavior == TYPE_GLOW) {
             mState = STATE_ABSORB;
             mVelocity = 0;
             velocity = Math.min(Math.max(MIN_VELOCITY, Math.abs(velocity)), MAX_VELOCITY);
 
-            mStartTime = AnimationUtils.currentAnimationTimeMillis();
+            mStartTime = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
             mDuration = 0.15f + (velocity * 0.02f);
 
             // The glow depends more on the velocity, and therefore starts out
@@ -698,7 +712,10 @@ public class EdgeEffect {
     }
 
     private void update() {
-        final long time = AnimationUtils.currentAnimationTimeMillis();
+        final long time = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
         final float t = Math.min((time - mStartTime) / mDuration, 1.f);
 
         final float interp = mInterpolator.getInterpolation(t);
@@ -714,7 +731,7 @@ public class EdgeEffect {
             switch (mState) {
                 case STATE_ABSORB:
                     mState = STATE_RECEDE;
-                    mStartTime = AnimationUtils.currentAnimationTimeMillis();
+                    mStartTime = time;
                     mDuration = RECEDE_TIME;
 
                     mGlowAlphaStart = mGlowAlpha;
@@ -726,7 +743,7 @@ public class EdgeEffect {
                     break;
                 case STATE_PULL:
                     mState = STATE_PULL_DECAY;
-                    mStartTime = AnimationUtils.currentAnimationTimeMillis();
+                    mStartTime = time;
                     mDuration = PULL_DECAY_TIME;
 
                     mGlowAlphaStart = mGlowAlpha;
@@ -747,7 +764,10 @@ public class EdgeEffect {
     }
 
     private void updateSpring() {
-        final long time = AnimationUtils.currentAnimationTimeMillis();
+        final long time = noMoreResync()
+                ? AnimationUtils.getAnimationTimeNanosOrNowOutsideOfAnimations()
+                        / TimeUtils.NANOS_PER_MS
+                : AnimationUtils.currentAnimationTimeMillis();
         final float deltaT = (time - mStartTime) / 1000f; // Convert from millis to seconds
         if (deltaT < 0.001f) {
             return; // Must have at least 1 ms difference

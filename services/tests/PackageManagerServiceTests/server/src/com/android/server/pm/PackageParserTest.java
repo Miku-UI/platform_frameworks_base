@@ -15,9 +15,10 @@
  */
 package com.android.server.pm;
 
+import static android.app.Flags.FLAG_MEMORY_BUDGETS_ENABLED;
+import static android.content.UriRelativeFilter.FRAGMENT;
 import static android.content.UriRelativeFilter.PATH;
 import static android.content.UriRelativeFilter.QUERY;
-import static android.content.UriRelativeFilter.FRAGMENT;
 import static android.content.UriRelativeFilterGroup.ACTION_ALLOW;
 import static android.content.UriRelativeFilterGroup.ACTION_BLOCK;
 import static android.content.pm.ApplicationInfo.PRIVATE_FLAG_EXT_ALLOWLISTED_FOR_HIDDEN_APIS;
@@ -48,7 +49,6 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.util.stream.Collectors.toList;
 
 import android.annotation.NonNull;
-import android.content.Context;
 import android.content.IntentFilter;
 import android.content.UriRelativeFilter;
 import android.content.UriRelativeFilterGroup;
@@ -58,17 +58,24 @@ import android.content.pm.ConfigurationInfo;
 import android.content.pm.FeatureGroupInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.Flags;
+import android.content.pm.MemoryBudgetInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.Property;
+import android.content.pm.PackageParser;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.pm.SignedPackage;
 import android.content.pm.SigningDetails;
+import android.content.res.AssetManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.permission.PermissionManager;
 import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.DisabledOnRavenwood;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.annotations.RequiresFlagsDisabled;
@@ -79,7 +86,6 @@ import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.ArraySet;
 
 import androidx.annotation.Nullable;
-import androidx.test.InstrumentationRegistry;
 import androidx.test.filters.MediumTest;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
@@ -104,6 +110,7 @@ import com.android.internal.pm.pkg.component.ParsedPermissionGroup;
 import com.android.internal.pm.pkg.component.ParsedPermissionGroupImpl;
 import com.android.internal.pm.pkg.component.ParsedPermissionImpl;
 import com.android.internal.pm.pkg.component.ParsedPermissionUtils;
+import com.android.internal.pm.pkg.component.ParsedProcess;
 import com.android.internal.pm.pkg.component.ParsedProvider;
 import com.android.internal.pm.pkg.component.ParsedProviderImpl;
 import com.android.internal.pm.pkg.component.ParsedService;
@@ -163,7 +170,13 @@ public class PackageParserTest {
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private File mTmpDir;
-    private static final File FRAMEWORK = new File("/system/framework/framework-res.apk");
+    private static File getFrameworkFile() {
+        try {
+            return new File(AssetManager.FRAMEWORK_APK_PATH).getCanonicalFile();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
     private static final String TEST_APP1_APK = "PackageParserTestApp1.apk";
     private static final String TEST_APP2_APK = "PackageParserTestApp2.apk";
     private static final String TEST_APP3_APK = "PackageParserTestApp3.apk";
@@ -189,6 +202,38 @@ public class PackageParserTest {
             "PackageParserTestBackupAgentProcessMain.apk";
     private static final String TEST_APP_BACKUP_AGENT_PROCESS_NOT_SPECIFIED_APK =
             "PackageParserTestBackupAgentProcessNotSpecified.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_APK =
+            "PackageParserTestAppMemoryBudget.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_WITH_FEATURES_APK =
+            "PackageParserTestAppMemoryBudgetWithFeatures.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_FUTURE_ATTRIBUTE_APK =
+            "PackageParserTestAppMemoryBudgetFutureAttribute.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_NO_STATE_APK =
+            "PackageParserTestAppMemoryBudgetNoState.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_NO_FEATURE_APK =
+            "PackageParserTestAppMemoryBudgetNoFeature.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_INVALID_MAX_MB_APK =
+            "PackageParserTestAppMemoryBudgetInvalidMaxMb.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_INVALID_ADDITIONAL_BYTES_APK =
+            "PackageParserTestAppMemoryBudgetInvalidAdditionalBytes.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_INVALID_DENSITY_APK =
+            "PackageParserTestAppMemoryBudgetInvalidAdditionalMbPerDensity.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_DUPLICATE_STATE_APK =
+            "PackageParserTestAppMemoryBudgetDuplicateState.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_APK =
+            "PackageParserTestAppMemoryBudgetPerProcess.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_DUPLICATE_STATE_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessDuplicateState.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_MAX_MB_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessInvalidMaxMb.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_ADDITIONAL_BYTES_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessInvalidAdditionalBytes.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_DENSITY_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessInvalidAdditionalMbPerDensity.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_MISSING_PKG_BUDGET_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessMissingPkgBudget.apk";
+    private static final String TEST_APP_MEMORY_BUDGET_PER_PROCESS_PKG_BUDGET_ORDERING_APK =
+            "PackageParserTestAppMemoryBudgetPerProcessPkgBudgetOrdering.apk";
     private static final String PACKAGE_NAME = "com.android.servicestests.apps.packageparserapp";
 
     private static final String DUMMY_CERT_PRIMARY =
@@ -197,6 +242,7 @@ public class PackageParserTest {
             "aabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabbaabb";
     private static final String DUMMY_CERT_ADDITIONAL_2 =
             "ccddccddccddccddccddccddccddccddccddccddccddccddccddccddccddccdd";
+    private static final String DUMMY_PERMISSION = "android.permission.TEST";
 
 
     @Before
@@ -208,12 +254,12 @@ public class PackageParserTest {
     @Test
     public void testParse_noCache() throws Exception {
         CachePackageNameParser pp = new CachePackageNameParser(null);
-        ParsedPackage pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */,
+        ParsedPackage pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */,
                 false /* useCaches */);
         assertNotNull(pkg);
 
         pp.setCacheDir(mTmpDir);
-        pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */,
+        pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */,
                 false /* useCaches */);
         assertNotNull(pkg);
 
@@ -228,26 +274,26 @@ public class PackageParserTest {
 
         pp.setCacheDir(mTmpDir);
         // The first parse will write this package to the cache.
-        pp.parsePackage(FRAMEWORK, 0 /* parseFlags */, true /* useCaches */);
+        pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */, true /* useCaches */);
 
         // Now attempt to parse the package again, should return the
         // cached result.
-        ParsedPackage pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */,
+        ParsedPackage pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */,
                 true /* useCaches */);
         assertEquals("cache_android", pkg.getPackageName());
 
         // Try again, with useCaches == false, shouldn't return the parsed
         // result.
-        pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */, false /* useCaches */);
+        pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */, false /* useCaches */);
         assertEquals("android", pkg.getPackageName());
 
         // We haven't set a cache directory here : the parse should still succeed,
         // just not using the cached results.
         pp = new CachePackageNameParser(null);
-        pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */, true /* useCaches */);
+        pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */, true /* useCaches */);
         assertEquals("android", pkg.getPackageName());
 
-        pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */, false /* useCaches */);
+        pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */, false /* useCaches */);
         assertEquals("android", pkg.getPackageName());
     }
 
@@ -257,18 +303,19 @@ public class PackageParserTest {
 
         pp.setCacheDir(mTmpDir);
         // The first parse will write this package to the cache.
-        pp.parsePackage(FRAMEWORK, 0 /* parseFlags */, true /* useCaches */);
+        pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */, true /* useCaches */);
 
         // Now attempt to parse the package again, should return the
         // cached result.
-        ParsedPackage pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */,
+        ParsedPackage pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */,
                 true /* useCaches */);
         assertEquals("cache_android", pkg.getPackageName());
 
         // Create application info
         pkg.hideAsFinal();
         ApplicationInfo aInfo = PackageInfoUtils.generateApplicationInfo(pkg, 0,
-                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(pkg));
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(pkg),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
 
         // verify ext flag for hidden APIs allowlist
         assertEquals(PRIVATE_FLAG_EXT_ALLOWLISTED_FOR_HIDDEN_APIS,
@@ -276,9 +323,11 @@ public class PackageParserTest {
     }
 
     @Test
+    @DisabledOnRavenwood(
+            reason = "PackageParserUtils.forParsingFileWithDefaults calls IPermissionManager")
     public void test_serializePackage() throws Exception {
         try (PackageParser2 pp = PackageParserUtils.forParsingFileWithDefaults()) {
-            AndroidPackage pkg = pp.parsePackage(FRAMEWORK, 0 /* parseFlags */,
+            AndroidPackage pkg = pp.parsePackage(getFrameworkFile(), 0 /* parseFlags */,
                     true /* useCaches */).hideAsFinal();
 
             Parcel p = Parcel.obtain();
@@ -304,6 +353,29 @@ public class PackageParserTest {
         p.setDataPosition(0);
         ParsedPackage deserialized = new PackageImpl(p);
         assertAllFieldsExist(deserialized);
+        assertEquals(1, deserialized.getMemoryBudgets().size());
+        MemoryBudgetInfo b = deserialized.getMemoryBudgets().get(0);
+        assertEquals(100, b.getMaxMb());
+        assertEquals(MemoryBudgetInfo.STATE_FOREGROUND, b.getState());
+        assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
+    }
+
+    @Test
+    public void test_toApplicationInfo_copiesMaxMb() throws Exception {
+        ParsingPackage pkg = PackageImpl.forTesting("foo");
+        pkg.addMemoryBudget(new MemoryBudgetInfo(100, MemoryBudgetInfo.STATE_FOREGROUND, 10, 4));
+        assertEquals(1, pkg.getMemoryBudgets().size());
+        AndroidPackage androidPackage = pkg.hideAsParsed().hideAsFinal();
+        ApplicationInfo aInfo = PackageInfoUtils.generateApplicationInfo(androidPackage,
+                PackageManager.GET_MEMORY_BUDGETS,
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(androidPackage),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
+        assertNotNull(aInfo);
+        assertEquals(1, aInfo.memoryBudgets.size());
+        MemoryBudgetInfo b = aInfo.memoryBudgets.get(0);
+        assertEquals(100, b.getMaxMb());
+        assertEquals(MemoryBudgetInfo.STATE_FOREGROUND, b.getState());
+        assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
     }
 
     @Test
@@ -340,10 +412,13 @@ public class PackageParserTest {
         assertSame(deserialized.getSharedUserId(), deserialized2.getSharedUserId());
     }
 
+    private InputStream openResource(String filename) {
+        return getClass().getClassLoader().getResourceAsStream(filename);
+    }
+
     private File extractFile(String filename) throws Exception {
-        final Context context = InstrumentationRegistry.getTargetContext();
         final File tmpFile = File.createTempFile(filename, ".apk");
-        try (InputStream inputStream = context.getAssets().openNonAsset(filename)) {
+        try (InputStream inputStream = openResource(filename)) {
             Files.copy(inputStream, tmpFile.toPath(), REPLACE_EXISTING);
         }
         return tmpFile;
@@ -353,11 +428,10 @@ public class PackageParserTest {
      * Extracts the asset file to $mTmpDir/$dirname/$filename.
      */
     private File extractFile(String filename, String dirname) throws Exception {
-        final Context context = InstrumentationRegistry.getTargetContext();
         File dir = new File(mTmpDir, dirname);
         dir.mkdir();
         final File tmpFile = new File(dir, filename);
-        try (InputStream inputStream = context.getAssets().openNonAsset(filename)) {
+        try (InputStream inputStream = openResource(filename)) {
             Files.copy(inputStream, tmpFile.toPath(), REPLACE_EXISTING);
         }
         return tmpFile;
@@ -790,6 +864,356 @@ public class PackageParserTest {
     }
 
     @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudget() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertEquals(2, pkg.getMemoryBudgets().size());
+
+            MemoryBudgetInfo b1 = pkg.getMemoryBudgets().get(0);
+            assertEquals(100, b1.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_PERCEPTIBLE, b1.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_AUTOMOTIVE, b1.getFeature());
+            assertEquals(10, b1.getAdditionalBytesPerDisplayPixel());
+            assertEquals(2, b1.getAdditionalMbPerDensity());
+
+            MemoryBudgetInfo b2 = pkg.getMemoryBudgets().get(1);
+            assertEquals(200, b2.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_BACKGROUND, b2.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_UNSPECIFIED, b2.getFeature());
+            assertEquals(20, b2.getAdditionalBytesPerDisplayPixel());
+            assertEquals(3, b2.getAdditionalMbPerDensity());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetWithFeatures() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_WITH_FEATURES_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertEquals(4, pkg.getMemoryBudgets().size());
+
+            MemoryBudgetInfo b1 = pkg.getMemoryBudgets().get(0);
+            assertEquals(200, b1.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_PERCEPTIBLE, b1.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_UNSPECIFIED, b1.getFeature());
+            assertEquals(10, b1.getAdditionalBytesPerDisplayPixel());
+            assertEquals(4, b1.getAdditionalMbPerDensity());
+
+            MemoryBudgetInfo b2 = pkg.getMemoryBudgets().get(1);
+            assertEquals(100, b2.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_PERCEPTIBLE, b2.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_AUTOMOTIVE, b2.getFeature());
+            assertEquals(8, b2.getAdditionalBytesPerDisplayPixel());
+            assertEquals(3, b2.getAdditionalMbPerDensity());
+
+            MemoryBudgetInfo b3 = pkg.getMemoryBudgets().get(2);
+            assertEquals(50, b3.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_PERCEPTIBLE, b3.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_LEANBACK, b3.getFeature());
+            assertEquals(6, b3.getAdditionalBytesPerDisplayPixel());
+            assertEquals(2, b3.getAdditionalMbPerDensity());
+
+            MemoryBudgetInfo b4 = pkg.getMemoryBudgets().get(3);
+            assertEquals(25, b4.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_PERCEPTIBLE, b4.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_WATCH, b4.getFeature());
+            assertEquals(4, b4.getAdditionalBytesPerDisplayPixel());
+            assertEquals(1, b4.getAdditionalMbPerDensity());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetFutureAttribute() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_FUTURE_ATTRIBUTE_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            // The test manifest contains:
+            // 1. A baseline budget of 200MB for BACKGROUND state.
+            // 2. A "future" budget of 100MB for BACKGROUND state using an unknown attribute
+            //    (android:enabled).
+            //
+            // We expect the second budget (with the unknown attribute) to be ignored entirely.
+            // If it were not ignored, it would override the baseline budget due to the "last seen
+            // wins" rule for the same state, resulting in a single budget of 100MB.
+            // Since it should be ignored, we expect to find only the baseline budget (200MB).
+            assertEquals(1, pkg.getMemoryBudgets().size());
+
+            MemoryBudgetInfo b = pkg.getMemoryBudgets().get(0);
+            assertEquals(200, b.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_BACKGROUND, b.getState());
+            assertEquals(MemoryBudgetInfo.FEATURE_UNSPECIFIED, b.getFeature());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetNoState() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_NO_STATE_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertEquals(1, pkg.getMemoryBudgets().size());
+            MemoryBudgetInfo b = pkg.getMemoryBudgets().get(0);
+            assertEquals(100, b.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_FOREGROUND, b.getState()); // Default
+            assertEquals(0, b.getAdditionalBytesPerDisplayPixel()); // Default
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetNoFeature() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_NO_FEATURE_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertEquals(1, pkg.getMemoryBudgets().size());
+            MemoryBudgetInfo b = pkg.getMemoryBudgets().get(0);
+            assertEquals(100, b.getMaxMb());
+            assertEquals(2, b.getAdditionalMbPerDensity());
+            assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
+            assertEquals(MemoryBudgetInfo.FEATURE_UNSPECIFIED, b.getFeature()); // Default
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetInvalidMaxMb() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_INVALID_MAX_MB_APK);
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for non-positive maxMb");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("maxMb must be a positive integer, got: 0");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetInvalidAdditionalBytes() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_INVALID_ADDITIONAL_BYTES_APK);
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for negative additionalBytesPerDisplayPixel");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("additionalBytesPerDisplayPixel must be a "
+                    + "non-negative integer, got: -5");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetInvalidAdditionalMbPerDensity() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_INVALID_DENSITY_APK);
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for negative additionalMbPerDensity");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("additionalMbPerDensity must be a "
+                    + "non-negative integer, got: -5");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetDuplicateState() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_DUPLICATE_STATE_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg.getMemoryBudgets()).hasSize(1);
+            MemoryBudgetInfo budget = pkg.getMemoryBudgets().get(0);
+            assertThat(budget.getState()).isEqualTo(MemoryBudgetInfo.STATE_FOREGROUND);
+            assertThat(budget.getMaxMb()).isEqualTo(200);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcess() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+
+            Map<String, ParsedProcess> procs = pkg.getProcesses();
+            assertEquals(1, procs.size());
+
+            MemoryBudgetInfo b = procs.values().iterator().next().getMemoryBudgets().get(0);
+            assertEquals(50, b.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_BACKGROUND, b.getState());
+            assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessDuplicateState() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_DUPLICATE_STATE_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+
+            Map<String, ParsedProcess> procs = pkg.getProcesses();
+            assertEquals(1, procs.size());
+
+            List<MemoryBudgetInfo> budgets = procs.values().iterator().next().getMemoryBudgets();
+            // We expect the duplicate state budget to be overridden, leaving only 1 budget.
+            assertEquals(1, budgets.size());
+
+            MemoryBudgetInfo b = budgets.get(0);
+            assertEquals(200, b.getMaxMb()); // Last one wins (200MB)
+            assertEquals(MemoryBudgetInfo.STATE_FOREGROUND, b.getState());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessInvalidMaxMb() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_MAX_MB_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for non-positive maxMb");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("maxMb must be a positive integer, got: 0");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessInvalidAdditionalBytes() throws Exception {
+        final File testFile =
+                extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_ADDITIONAL_BYTES_APK);
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for negative additionalBytesPerDisplayPixel");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("additionalBytesPerDisplayPixel must be a "
+                    + "non-negative integer, got: -5");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessInvalidAdditionalMbPerDensity() throws Exception {
+        final File testFile =
+                extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_INVALID_DENSITY_APK);
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Parsing should have failed for negative additionalMbPerDensity");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("additionalMbPerDensity must be a "
+                    + "non-negative integer, got: -5");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessMissingPkgBudget() throws Exception {
+        final File testFile =
+                extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_MISSING_PKG_BUDGET_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            // No package-level budgets.
+            assertEquals(0, pkg.getMemoryBudgets().size());
+
+            Map<String, ParsedProcess> procs = pkg.getProcesses();
+            assertEquals(1, procs.size());
+            MemoryBudgetInfo b = procs.values().iterator().next().getMemoryBudgets().get(0);
+            assertEquals(50, b.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_BACKGROUND, b.getState());
+            assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudgetPerProcessPkgBudgetOrdering() throws Exception {
+        final File testFile =
+                extractFile(TEST_APP_MEMORY_BUDGET_PER_PROCESS_PKG_BUDGET_ORDERING_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+
+            Map<String, ParsedProcess> procs = pkg.getProcesses();
+            assertEquals(1, procs.size());
+
+            MemoryBudgetInfo b = procs.values().iterator().next().getMemoryBudgets().get(0);
+            assertEquals(50, b.getMaxMb());
+            assertEquals(MemoryBudgetInfo.STATE_BACKGROUND, b.getState());
+            assertEquals(10, b.getAdditionalBytesPerDisplayPixel());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @DisableFlags(FLAG_MEMORY_BUDGETS_ENABLED)
+    public void testParseMemoryBudget_flagDisabled() throws Exception {
+        final File testFile = extractFile(TEST_APP_MEMORY_BUDGET_APK);
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertTrue(pkg.getMemoryBudgets().isEmpty());
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    public void testAddBudgetLimit() {
+        List<MemoryBudgetInfo> list = new ArrayList<>();
+        for (int i = 0; i < MemoryBudgetInfo.MAX_BUDGETS; i++) {
+            MemoryBudgetInfo.addBudget(list, new MemoryBudgetInfo(
+                    100, MemoryBudgetInfo.STATE_FOREGROUND, i, 0, 4));
+        }
+        assertEquals(MemoryBudgetInfo.MAX_BUDGETS, list.size());
+
+        try {
+            MemoryBudgetInfo.addBudget(list, new MemoryBudgetInfo(
+                    100, MemoryBudgetInfo.STATE_FOREGROUND, MemoryBudgetInfo.MAX_BUDGETS, 0, 4));
+            fail("Should have thrown IllegalArgumentException for exceeding "
+                    + MemoryBudgetInfo.MAX_BUDGETS + " budgets");
+        } catch (IllegalArgumentException e) {
+            assertThat(e.getMessage()).contains("Too many memory budgets");
+        }
+
+        // Duplicate should override and not increase size
+        MemoryBudgetInfo.addBudget(list, new MemoryBudgetInfo(
+                200, MemoryBudgetInfo.STATE_FOREGROUND, 0, 0, 4));
+        assertEquals(MemoryBudgetInfo.MAX_BUDGETS, list.size());
+        assertTrue(list.stream().anyMatch(
+                b -> b.getMaxMb() == 200 && b.getFeature() == 0));
+    }
+
+    @Test
     public void testParseModernPackageHasNoCompatPermissions() throws Exception {
         final File testFile = extractFile(TEST_APP1_APK);
         try {
@@ -849,29 +1273,34 @@ public class PackageParserTest {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
             var pkgSetting = mockPkgSetting(pkg);
             ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(pkg, 0,
-                    PackageUserStateInternal.DEFAULT, 0, pkgSetting);
+                    PackageUserStateInternal.DEFAULT, 0, pkgSetting,
+                    false /*shouldFixSystemAppInstalledInUserBehavior*/);
             for (ParsedActivity activity : pkg.getActivities()) {
                 assertNotNull(activity.getMetaData());
                 assertNull(PackageInfoUtils.generateActivityInfo(pkg, activity, 0,
-                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting)
+                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting,
+                        false /*shouldFixSystemAppInstalledInUserBehavior*/)
                         .metaData);
             }
             for (ParsedProvider provider : pkg.getProviders()) {
                 assertNotNull(provider.getMetaData());
                 assertNull(PackageInfoUtils.generateProviderInfo(pkg, provider, 0,
-                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting)
+                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting,
+                        false /*shouldFixSystemAppInstalledInUserBehavior*/)
                         .metaData);
             }
             for (ParsedActivity receiver : pkg.getReceivers()) {
                 assertNotNull(receiver.getMetaData());
                 assertNull(PackageInfoUtils.generateActivityInfo(pkg, receiver, 0,
-                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting)
+                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting,
+                        false /*shouldFixSystemAppInstalledInUserBehavior*/)
                         .metaData);
             }
             for (ParsedService service : pkg.getServices()) {
                 assertNotNull(service.getMetaData());
                 assertNull(PackageInfoUtils.generateServiceInfo(pkg, service, 0,
-                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting)
+                        PackageUserStateInternal.DEFAULT, appInfo, 0, pkgSetting,
+                        false /*shouldFixSystemAppInstalledInUserBehavior*/)
                         .metaData);
             }
         } finally {
@@ -989,8 +1418,7 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParsePrivateComputeComponents_FlagEnabled() throws Exception {
+    public void testParsePrivateComputeComponents() throws Exception {
         final File testFile = extractFile(TEST_APP_PCC_APK);
         try {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
@@ -1091,110 +1519,6 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParsePrivateComputeComponents_FlagDisabled() throws Exception {
-        final File testFile = extractFile(TEST_APP_PCC_APK);
-        try {
-            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-
-            // Check HAS_PCC_COMPONENTS flag
-            assertFalse(pkg.hasPccComponents());
-
-            // Check that PCC components are parsed but don't have FLAG_RUN_IN_PCC_SANDBOX set.
-            // Check activities
-            final List<ParsedActivity> activities = pkg.getActivities();
-            assertThat(activities.stream().map(ParsedActivity::getName).collect(toList()))
-                    .containsAtLeast(
-                            PACKAGE_NAME + ".PccActivity",
-                            PACKAGE_NAME + ".PccActivityAlias",
-                            PACKAGE_NAME + ".PccActivityAliasToNormal",
-                            PACKAGE_NAME + ".MyActivity",
-                            PACKAGE_NAME + ".MyActivityAliasToPcc",
-                            PACKAGE_NAME + ".MyActivityExplicitlyNotPcc",
-                            PACKAGE_NAME + ".MyActivityAliasExplicitlyNotPcc",
-                            "android.app.AppDetailsActivity");
-
-            for (ParsedActivity activity : activities) {
-                final String name = activity.getName();
-                if (name.equals(PACKAGE_NAME + ".PccActivity")
-                        || name.equals(PACKAGE_NAME + ".PccActivityAlias")
-                        || name.equals(PACKAGE_NAME + ".PccActivityAliasToNormal")) {
-                    assertWithMessage("Activity " + name + " should be in PCC sandbox")
-                            .that(activity.getFlags() & ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                } else if (name.equals(PACKAGE_NAME + ".MyActivity")
-                        || name.equals(PACKAGE_NAME + ".MyActivityAliasToPcc")
-                        || name.equals(PACKAGE_NAME + ".MyActivityExplicitlyNotPcc")
-                        || name.equals(PACKAGE_NAME + ".MyActivityAliasExplicitlyNotPcc")) {
-                    assertWithMessage("Activity " + name + " should not be in PCC sandbox")
-                            .that(activity.getFlags() & ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                }
-            }
-
-            // Check services
-            final List<ParsedService> services = pkg.getServices();
-            assertThat(services.stream().map(ParsedService::getName).collect(toList()))
-                    .containsAtLeast(PACKAGE_NAME + ".PccService", PACKAGE_NAME + ".MyService",
-                            PACKAGE_NAME + ".MyServiceExplicitlyNotPcc");
-            for (ParsedService service : services) {
-                final String name = service.getName();
-                if (name.equals(PACKAGE_NAME + ".PccService")) {
-                    assertWithMessage("Service " + name + " should be in PCC sandbox")
-                            .that(service.getFlags() & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                } else if (name.equals(PACKAGE_NAME + ".MyService")
-                        || name.equals(PACKAGE_NAME + ".MyServiceExplicitlyNotPcc")) {
-                    assertWithMessage("Service " + name + " should not be in PCC sandbox")
-                            .that(service.getFlags() & ServiceInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                }
-            }
-
-            // Check receivers
-            final List<ParsedActivity> receivers = pkg.getReceivers();
-            assertThat(receivers.stream().map(ParsedActivity::getName).collect(toList()))
-                    .containsAtLeast(PACKAGE_NAME + ".PccReceiver", PACKAGE_NAME + ".MyReceiver",
-                            PACKAGE_NAME + ".MyReceiverExplicitlyNotPcc");
-            for (ParsedActivity receiver : receivers) {
-                final String name = receiver.getName();
-                if (name.equals(PACKAGE_NAME + ".PccReceiver")) {
-                    assertWithMessage("Receiver " + name + " should be in PCC sandbox")
-                            .that(receiver.getFlags() & ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                } else if (name.equals(PACKAGE_NAME + ".MyReceiver")
-                        || name.equals(PACKAGE_NAME + ".MyReceiverExplicitlyNotPcc")) {
-                    assertWithMessage("Receiver " + name + " should not be in PCC sandbox")
-                            .that(receiver.getFlags() & ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                }
-            }
-
-            // Check providers
-            final List<ParsedProvider> providers = pkg.getProviders();
-            assertThat(providers.stream().map(ParsedProvider::getName).collect(toList()))
-                    .containsAtLeast(PACKAGE_NAME + ".PccProvider", PACKAGE_NAME + ".MyProvider",
-                            PACKAGE_NAME + ".MyProviderExplicitlyNotPcc");
-            for (ParsedProvider provider : providers) {
-                final String name = provider.getName();
-                if (name.equals(PACKAGE_NAME + ".PccProvider")) {
-                    assertWithMessage("Provider " + name + " should be in PCC sandbox")
-                            .that(provider.getFlags() & ProviderInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                } else if (name.equals(PACKAGE_NAME + ".MyProvider")
-                        || name.equals(PACKAGE_NAME + ".MyProviderExplicitlyNotPcc")) {
-                    assertWithMessage("Provider " + name + " should not be in PCC sandbox")
-                            .that(provider.getFlags() & ProviderInfo.FLAG_RUN_IN_PCC_SANDBOX)
-                            .isEqualTo(0);
-                }
-            }
-        } finally {
-            testFile.delete();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testParsePccAndIsolatedServiceFails() throws Exception {
         final File testFile = extractFile(TEST_APP_PCC_AND_ISOLATED_SERVICE_APK);
         try {
@@ -1210,7 +1534,6 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testParseAllowComponentAccess() throws Exception {
         final File testFile = extractFile(TEST_APP_ALLOW_ACCESS_APK);
         try {
@@ -1246,7 +1569,6 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
     public void testParseAllowComponentAccess_MultiCert() throws Exception {
         final File testFile = extractFile(TEST_APP_ALLOW_ACCESS_MULTI_CERT_APK);
         try {
@@ -1280,24 +1602,7 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(
-            android.app.privatecompute.flags.Flags.FLAG_ENABLE_ALLOW_COMPONENT_ACCESS)
-    public void testParseAllowComponentAccess_FlagDisabled() throws Exception {
-        final File testFile = extractFile(TEST_APP_ALLOW_ACCESS_APK);
-        try {
-            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-
-            // Verify Policy is NULL when flag is disabled
-            ParsedAllowComponentAccessPolicy policy = pkg.getParsedAllowComponentAccessPolicy();
-            assertNull("Policy should be null when flag is disabled", policy);
-        } finally {
-            testFile.delete();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_Pcc_FlagEnabled() throws Exception {
+    public void testParseBackupAgentProcess_Pcc() throws Exception {
         final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_PCC_APK);
         try {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
@@ -1310,21 +1615,6 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_Pcc_FlagDisabled() throws Exception {
-        final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_PCC_APK);
-        try {
-            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-            assertThat(pkg.getBackupAgentProcess())
-                    .isEqualTo(ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN);
-            assertThat(pkg.hasPccComponents()).isFalse();
-        } finally {
-            testFile.delete();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testParsetestParseBackupAgentProcess_Pcc_NoPccComponents_Fails() throws Exception {
         final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_PCC_NO_PCC_COMPONENTS_APK);
         try {
@@ -1341,8 +1631,7 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_Default_FlagEnabled() throws Exception {
+    public void testParseBackupAgentProcess_Default() throws Exception {
         final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_MAIN_APK);
         try {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
@@ -1355,22 +1644,7 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_Default_FlagDisabled() throws Exception {
-        final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_MAIN_APK);
-        try {
-            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-            assertThat(pkg.getBackupAgentProcess())
-                    .isEqualTo(ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN);
-            assertThat(pkg.hasPccComponents()).isFalse();
-        } finally {
-            testFile.delete();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_NotSpecified_FlagEnabled() throws Exception {
+    public void testParseBackupAgentProcess_NotSpecified() throws Exception {
         final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_NOT_SPECIFIED_APK);
         try {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
@@ -1383,14 +1657,603 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testParseBackupAgentProcess_NotSpecified_FlagDisabled() throws Exception {
-        final File testFile = extractFile(TEST_APP_BACKUP_AGENT_PROCESS_NOT_SPECIFIED_APK);
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_InvalidActivity_ThrowsException() throws Exception {
+        final File testFile = extractFile("PackageParserTestSingleUserProcessInvalidActivity.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("doesn't have necessary attribute "
+                    + "systemUserOnly=true or singleUser=true");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_InvalidProvider_ThrowsException() throws Exception {
+        final File testFile = extractFile("PackageParserTestSingleUserProcessInvalidProvider.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("doesn't have necessary attribute "
+                    + "systemUserOnly=true or singleUser=true");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_InvalidReceiver_ThrowsException() throws Exception {
+        final File testFile = extractFile("PackageParserTestSingleUserProcessInvalidReceiver.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("doesn't have necessary attribute "
+                    + "systemUserOnly=true or singleUser=true");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_InvalidService_ThrowsException() throws Exception {
+        final File testFile = extractFile("PackageParserTestSingleUserProcessInvalidService.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("doesn't have necessary attribute "
+                    + "systemUserOnly=true or singleUser=true");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_InvalidSingleUserActivity_ThrowsException() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessInvalidSingleUserActivity.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage()).contains("doesn't have necessary attribute "
+                    + "systemUserOnly=true or singleUser=true");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidServiceAndMultiUserProcess() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidServiceAndMultiUserProcess.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:multi_user")
+                    .isSingleUser()).isFalse();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidProviderAndMultiUserProcess() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidProviderAndMultiUserProcess.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:multi_user")
+                    .isSingleUser()).isFalse();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidReceiverAndMultiUserProcess() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidReceiverAndMultiUserProcess.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:multi_user")
+                    .isSingleUser()).isFalse();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSingleUserProvider() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSingleUserProvider.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSingleUserReceiver() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSingleUserReceiver.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSingleUserService() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSingleUserService.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSystemUserOnlyActivity() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSystemUserOnlyActivity.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSystemUserOnlyProvider() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSystemUserOnlyProvider.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSystemUserOnlyReceiver() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSystemUserOnlyReceiver.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserProcess_ValidSystemUserOnlyService() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserProcessValidSystemUserOnlyService.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:single_user")
+                    .isSingleUser()).isTrue();
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserService_MissingProcessesTag() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserServiceMissingProcessesTag.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(0);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testSingleUserService_MissingSingleUserProcessTag() throws Exception {
+        final File testFile = extractFile(
+            "PackageParserTestSingleUserServiceMissingSingleUserProcessTag.apk");
+        try {
+            ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            assertThat(pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:multi_user")
+                    .isSingleUser()).isFalse();
+        } finally {
+            testFile.delete();
+        }
+    }
+    // Test: IAU_SINGLETON must not be in <allow-permission> within <process>
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_processAllowPermission_throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonProcessAllowErrorApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for allow-permission");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                    .contains(
+                            "Permission 'android.permission.INTERACT_ACROSS_USERS_SINGLETON' not"
+                                + " allowed in allow-permission."
+                                + " android.permission.INTERACT_ACROSS_USERS_SINGLETON is always"
+                                + " allowed for singleUser processes.");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON must not be in <deny-permission> within <process>
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_processDenyPermission_throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonProcessDenyErrorApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for deny-permission");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                .contains("Permission 'android.permission.INTERACT_ACROSS_USERS_SINGLETON'"
+                        + " not allowed in deny-permission. "
+                        + "android.permission.INTERACT_ACROSS_USERS_SINGLETON is always denied for"
+                        + " non-singleUser processes.");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON must not be in <allow-permission> at top level of <processes>
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_topLevelAllowPermission_throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonTopAllowErrorApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for top level allow-permission");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                .contains("Permission 'android.permission.INTERACT_ACROSS_USERS_SINGLETON'"
+                        + " not allowed in allow-permission."
+                        + " android.permission.INTERACT_ACROSS_USERS_SINGLETON"
+                        + " is always allowed for singleUser processes.");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON must not be in <deny-permission> at top level of <processes>
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_topLevelDenyPermission_throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonTopDenyErrorApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for top level deny-permission");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                    .contains(" Permission 'android.permission.INTERACT_ACROSS_USERS_SINGLETON'"
+                            + " not allowed in deny-permission. "
+                            + "android.permission.INTERACT_ACROSS_USERS_SINGLETON"
+                            + " is always denied for non-singleUser processes");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON is GRANTED for singleUser="true" process
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_singleUserTrue_Granted() throws Exception {
+        final File testFile = extractFile("IAUSingletonSUTrueApp.apk");
         try {
             final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-            assertThat(pkg.getBackupAgentProcess())
-                    .isEqualTo(ApplicationInfo.BACKUP_AGENT_PROCESS_MAIN);
-            assertThat(pkg.hasPccComponents()).isFalse();
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            ParsedProcess process = pkg.getProcesses()
+                .get("com.android.servicestests.apps.packageparserapp:su_true");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isTrue();
+
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+
+            // Verify default process
+            process = pkg.getProcesses().get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .contains(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON is GRANTED for singleUser="true" unnamed process
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_unnamedSingleUserTrue_Granted() throws Exception {
+        final File testFile = extractFile("IAUSingletonUnnamedSUTrueApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            ParsedProcess process = pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isTrue();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON is GRANTED for singleUser="true" package custom process name
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_namedSingleUserTrue_Granted() throws Exception {
+        final File testFile = extractFile("IAUSingletonNamedSUTrueApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(1);
+            ParsedProcess process = pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:singleUser");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isTrue();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_SINGLETON);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON is DENIED for singleUser="false" process
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_singleUserFalse_Throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonSUFalseApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for singleton process validation");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                    .contains("Application declares "
+                            + "android.permission.INTERACT_ACROSS_USERS_SINGLETON"
+                            + " permission but single user process is not defined.");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: IAU_SINGLETON is DENIED for process with singleUser attribute unset
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUSingleton_singleUserUnset_Throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonSUUnsetApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for singleton process validation");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                    .contains("Application declares "
+                                    + "android.permission.INTERACT_ACROSS_USERS_SINGLETON"
+                                    + " permission but single user process is not defined.");
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: INTERACT_ACROSS_USERS_FULL is not affected by singleUser status
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUFull_singleUserTrue_NotDenied() throws Exception {
+        final File testFile = extractFile("IAUFullSUTrueApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            ParsedProcess process = pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:su_true");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isTrue();
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
+
+            // Verify default process
+            process = pkg.getProcesses().get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: INTERACT_ACROSS_USERS_FULL is not affected by singleUser status
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAUFull_singleUserFalse_NotDenied() throws Exception {
+        final File testFile = extractFile("IAUFullSUFalseApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            ParsedProcess process = pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:su_false");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
+
+            // Verify default process
+            process = pkg.getProcesses().get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: INTERACT_ACROSS_USERS is not affected by singleUser status
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAU_singleUserTrue_NotDenied() throws Exception {
+        final File testFile = extractFile("IAUSUTrueApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            ParsedProcess process = pkg.getProcesses()
+                    .get("com.android.servicestests.apps.packageparserapp:su_true");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isTrue();
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS);
+
+            // Verify default process
+            process = pkg.getProcesses().get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            // The default process should be denied, so INTERACT_ACROSS_USERS_SINGLETON should be
+            // in denied permission list
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: INTERACT_ACROSS_USERS is not affected by singleUser status
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAU_singleUserFalse_NotDenied() throws Exception {
+        final File testFile = extractFile("IAUSUFalseApp.apk");
+        try {
+            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
+            assertThat(pkg).isNotNull();
+            assertThat(pkg.getProcesses().size()).isEqualTo(2);
+            ParsedProcess process = pkg.getProcesses()
+                .get("com.android.servicestests.apps.packageparserapp:su_false");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS);
+
+            // Verify default process
+            process = pkg.getProcesses().get("com.android.servicestests.apps.packageparserapp");
+            assertThat(process).isNotNull();
+            assertThat(process.isSingleUser()).isFalse();
+            // Effectively granted means NOT in the denied set for this process
+            assertThat(process.getDeniedPermissions())
+                    .doesNotContain(android.Manifest.permission.INTERACT_ACROSS_USERS);
+        } finally {
+            testFile.delete();
+        }
+    }
+
+    // Test: Throw an exception when processes tag is missing with INTERACT_ACROSS_USERS_SINGLETON
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_SINGLETON_PROCESS_PERMISSION_FEATURE)
+    public void testIAU_missingProcessesTag_Throws() throws Exception {
+        final File testFile = extractFile("IAUSingletonMissingProcessesTagApp.apk");
+        try {
+            new TestPackageParser2().parsePackage(testFile, 0, false);
+            fail("Expected PackageParserException for deny-permission");
+        } catch (PackageParserException e) {
+            assertThat(e.getMessage())
+                    .contains("Application declares"
+                            + " android.permission.INTERACT_ACROSS_USERS_SINGLETON"
+                            + " permission but has no processes defined.");
         } finally {
             testFile.delete();
         }
@@ -1411,6 +2274,11 @@ public class PackageParserTest {
             @Override
             public boolean hasFeature(String feature) {
                 return false;
+            }
+
+            @Override
+            public List<PermissionManager.SplitPermissionInfo> getSplitPermissions() {
+                return Collections.emptyList();
             }
 
             @Override
@@ -1481,10 +2349,10 @@ public class PackageParserTest {
 
         PackageInfo aInfo = PackageInfoUtils.generate(a, new int[]{}, 0, 0, 0,
                 Collections.emptySet(), Collections.emptySet(), PackageUserStateInternal.DEFAULT, 0,
-                mockPkgSetting(a));
+                mockPkgSetting(a), false /*shouldFixSystemAppInstalledInUserBehavior*/);
         PackageInfo bInfo = PackageInfoUtils.generate(b, new int[]{}, 0, 0, 0,
                 Collections.emptySet(), Collections.emptySet(), PackageUserStateInternal.DEFAULT, 0,
-                mockPkgSetting(b));
+                mockPkgSetting(b), false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertApplicationInfoEqual(aInfo.applicationInfo, bInfo.applicationInfo);
 
         assertEquals(ArrayUtils.size(a.getPermissions()), ArrayUtils.size(b.getPermissions()));
@@ -1640,9 +2508,11 @@ public class PackageParserTest {
 
         // Validity check for ServiceInfo.
         ServiceInfo aInfo = PackageInfoUtils.generateServiceInfo(aPkg, a, 0,
-                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(aPkg));
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(aPkg),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
         ServiceInfo bInfo = PackageInfoUtils.generateServiceInfo(bPkg, b, 0,
-                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(bPkg));
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(bPkg),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertApplicationInfoEqual(aInfo.applicationInfo, bInfo.applicationInfo);
         assertEquals(a.getName(), b.getName());
     }
@@ -1667,9 +2537,11 @@ public class PackageParserTest {
 
         // Validity check for ActivityInfo.
         ActivityInfo aInfo = PackageInfoUtils.generateActivityInfo(aPkg, a, 0,
-                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(aPkg));
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(aPkg),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
         ActivityInfo bInfo = PackageInfoUtils.generateActivityInfo(bPkg, b, 0,
-                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(bPkg));
+                PackageUserStateInternal.DEFAULT, 0, mockPkgSetting(bPkg),
+                false /*shouldFixSystemAppInstalledInUserBehavior*/);
         assertApplicationInfoEqual(aInfo.applicationInfo, bInfo.applicationInfo);
         assertEquals(a.getName(), b.getName());
     }
@@ -1798,6 +2670,8 @@ public class PackageParserTest {
                 .setOverlayTargetOverlayableName("foo26")
                 .setVisibleToInstantApps(true)
                 .setSplitHasCode(0, true)
+                .addMemoryBudget(new MemoryBudgetInfo(
+                        100, MemoryBudgetInfo.STATE_FOREGROUND, 10, 4))
                 .hideAsParsed())
                 .setBaseApkPath("foo5")
                 .setPath("foo4")
@@ -1813,7 +2687,6 @@ public class PackageParserTest {
 
         Set<String> nonSerializedFields = new HashSet<>();
         nonSerializedFields.add("mExtras");
-        nonSerializedFields.add("packageUsageTimeMillis");
         nonSerializedFields.add("isStub");
 
         for (Field f : fields) {
@@ -1856,8 +2729,6 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.internal.pm.pkg.component.flags.Flags
-            .FLAG_ENABLE_ACTIVITY_ALIAS_PERSISTABLE_MODE_BUGFIX)
     public void testParseActivityAlias_inheritPersistableMode() throws Exception {
         final File testFile = extractFile("PackageParserTestActivityAlias.apk");
         try {
@@ -1878,25 +2749,102 @@ public class PackageParserTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(com.android.internal.pm.pkg.component.flags.Flags
-            .FLAG_ENABLE_ACTIVITY_ALIAS_PERSISTABLE_MODE_BUGFIX)
-    public void testParseActivityAlias_inheritPersistableMode_flagDisabled() throws Exception {
-        final File testFile = extractFile("PackageParserTestActivityAlias.apk");
-        try {
-            final ParsedPackage pkg = new TestPackageParser2().parsePackage(testFile, 0, false);
-            final List<ParsedActivity> activities = pkg.getActivities();
-            ParsedActivity activity = null;
-            for (ParsedActivity act : activities) {
-                if ((PACKAGE_NAME + ".AliasActivity").equals(act.getName())) {
-                    activity = act;
-                    break;
-                }
-            }
-            assertNotNull(activity);
-            // PERSIST_NEVER is 1, PERSIST_ACROSS_REBOOTS is 2. The default value is 0.
-            assertEquals(0, activity.getPersistableMode());
-        } finally {
-            testFile.delete();
-        }
+    public void testComputeTargetSdkVersion_RelPlatform_PreviewApp() {
+        String[] outError = new String[1];
+        // Test with "CinnamonBun"
+        int targetSdk = PackageParser.computeTargetSdkVersion(0, "CinnamonBun",
+                new String[0], outError);
+        assertEquals(android.os.Build.VERSION.SDK_INT, targetSdk);
+        assertNull(outError[0]);
+
+        // Test with another codename
+        targetSdk = PackageParser.computeTargetSdkVersion(0, "Zatanna", new String[0], outError);
+        assertEquals(android.os.Build.VERSION.SDK_INT, targetSdk);
+        assertNull(outError[0]);
+    }
+
+    @Test
+    public void testComputeMinSdkVersion_RelPlatform_PreviewApp() {
+        String[] outError = new String[1];
+        // Test with "CinnamonBun"
+        int minSdk = PackageParser.computeMinSdkVersion(1, "CinnamonBun",
+                android.os.Build.VERSION.SDK_INT, new String[0], outError);
+        assertEquals(android.os.Build.VERSION.SDK_INT, minSdk);
+        assertNull(outError[0]);
+
+        // Test with another codename
+        minSdk = PackageParser.computeMinSdkVersion(1, "Zatanna",
+                android.os.Build.VERSION.SDK_INT, new String[0], outError);
+        assertEquals(android.os.Build.VERSION.SDK_INT, minSdk);
+        assertNull(outError[0]);
+    }
+
+    @Test
+    public void testComputeTargetSdkVersion_PreRelPlatform_MismatchedPreviewApp() {
+        String[] outError = new String[1];
+        String[] platformCodenames = new String[]{"CinnamonBun"};
+        int targetSdk = PackageParser.computeTargetSdkVersion(0, "Zatanna",
+                platformCodenames, outError);
+        assertEquals(-1, targetSdk);
+        assertNotNull(outError[0]);
+        assertEquals("Requires development platform Zatanna, "
+                + "incompatible with current development platform.", outError[0]);
+    }
+
+    @Test
+    public void testComputeMinSdkVersion_PreRelPlatform_MismatchedPreviewApp() {
+        String[] outError = new String[1];
+        String[] platformCodenames = new String[]{"CinnamonBun"};
+        int minSdk = PackageParser.computeMinSdkVersion(1, "Zatanna",
+                android.os.Build.VERSION.SDK_INT, platformCodenames, outError);
+        assertEquals(-1, minSdk);
+        assertNotNull(outError[0]);
+        assertEquals("Requires development platform Zatanna, "
+                + "incompatible with current development platform.", outError[0]);
+    }
+
+    @Test
+    @EnableFlags(android.app.privatecompute.flags.Flags.FLAG_PCC_PERMISSION_CHANGES_V2)
+    public void testOnlyForPrivateComputeCoreUsesPermission_flagEnabled() throws Exception {
+        PackageImpl pkg = (PackageImpl) PackageImpl.forTesting("foo");
+        ParsedUsesPermission usesPermission = new ParsedUsesPermissionImpl(
+                        DUMMY_PERMISSION, ParsedUsesPermission.FLAG_PRIVATE_COMPUTE_CORE_ONLY,
+                        0, Collections.emptySet(), Collections.emptySet());
+        pkg.addUsesPermission(usesPermission);
+
+        PackageInfo info = PackageInfoUtils.generate(pkg,
+                new int[]{}, PackageManager.GET_PERMISSIONS, 0, 0, Collections.emptySet(),
+                Collections.emptySet(),
+                com.android.server.pm.pkg.PackageUserStateInternal.DEFAULT, 0,
+                mockPkgSetting(pkg), false /*shouldFixSystemAppInstalledInUserBehavior*/);
+
+        assertNotNull(info);
+        assertEquals(1, info.requestedPermissions.length);
+        assertEquals(DUMMY_PERMISSION, info.requestedPermissions[0]);
+        assertEquals(PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY,
+                info.requestedPermissionsFlags[0]
+                        & PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY);
+    }
+
+    @Test
+    @DisableFlags(android.app.privatecompute.flags.Flags.FLAG_PCC_PERMISSION_CHANGES_V2)
+    public void testOnlyForPrivateComputeCoreUsesPermission_flagDisabled() throws Exception {
+        PackageImpl pkg = (PackageImpl) PackageImpl.forTesting("foo");
+        ParsedUsesPermission usesPermission = new ParsedUsesPermissionImpl(
+                        DUMMY_PERMISSION, ParsedUsesPermission.FLAG_PRIVATE_COMPUTE_CORE_ONLY,
+                        0, Collections.emptySet(), Collections.emptySet());
+        pkg.addUsesPermission(usesPermission);
+
+        PackageInfo info = PackageInfoUtils.generate(pkg,
+                new int[]{}, PackageManager.GET_PERMISSIONS, 0, 0, Collections.emptySet(),
+                Collections.emptySet(),
+                com.android.server.pm.pkg.PackageUserStateInternal.DEFAULT, 0,
+                mockPkgSetting(pkg), false /*shouldFixSystemAppInstalledInUserBehavior*/);
+
+        assertNotNull(info);
+        assertEquals(1, info.requestedPermissions.length);
+        assertEquals(DUMMY_PERMISSION, info.requestedPermissions[0]);
+        assertEquals(0, info.requestedPermissionsFlags[0]
+                & PackageInfo.REQUESTED_PERMISSION_PRIVATE_COMPUTE_CORE_ONLY);
     }
 }

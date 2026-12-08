@@ -19,6 +19,7 @@ package android.app;
 import static android.Manifest.permission.INTERNAL_SYSTEM_WINDOW;
 import static android.os.UserHandle.getCallingUserId;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.app.HandoffActivityData;
@@ -42,9 +43,8 @@ import com.android.internal.policy.IKeyguardDismissCallback;
 
 /**
  * Provides the activity associated operations that communicate with system.
- *
- * @hide
  */
+@Hide
 public class ActivityClient {
     private ActivityClient() {}
 
@@ -484,11 +484,7 @@ public class ActivityClient {
 
     void setTaskDescription(IBinder token, ActivityManager.TaskDescription td) {
         try {
-            if (com.android.window.flags.Flags.oneWaySetTaskDescription()) {
-                getActivityClientController().setTaskDescriptionOneWay(token, td);
-            } else {
-                getActivityClientController().setTaskDescription(token, td);
-            }
+            getActivityClientController().setTaskDescription(token, td);
         } catch (RemoteException e) {
             e.rethrowFromSystemServer();
         }

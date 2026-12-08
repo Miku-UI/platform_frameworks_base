@@ -18,6 +18,7 @@ package com.android.internal.protolog;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -39,23 +40,39 @@ import java.util.stream.Collectors;
  * @deprecated
  */
 @Deprecated
+@RavenwoodKeepWholeClass
 public class NoViewerConfigProtoLogImpl implements IProtoLog {
     private static final String LOG_TAG = "ProtoLog";
 
     @Override
     public void log(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group, long messageHash,
             long paramsMask, @Nullable Object[] args) {
+        log(null, logLevel, group, messageHash, paramsMask, args);
+    }
+
+    @Override
+    public void log(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull IProtoLogGroup group, long messageHash, long paramsMask,
+            @Nullable Object[] args) {
         final var argsString = args == null ? ""
-                : Arrays.stream(args).map(Object::toString).collect(Collectors.joining());
+                : Arrays.stream(args).map(Object::toString).collect(Collectors.joining(", "));
 
         Log.w(LOG_TAG, "ProtoLogging is not available due to missing viewer config file...");
-        logMessage(logLevel, group.getTag(), "PROTOLOG#" + messageHash + "(" + argsString + ")");
+        logMessage(tr, logLevel, group.getTag(),
+                "PROTOLOG#" + messageHash + "(" + argsString + ")");
     }
 
     @Override
     public void log(@NonNull LogLevel logLevel, @NonNull IProtoLogGroup group,
             @NonNull String messageString, @NonNull Object... args) {
         logMessage(logLevel, group.getTag(), TextUtils.formatSimple(messageString, args));
+    }
+
+    @Override
+    public void log(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull IProtoLogGroup group, @NonNull String messageString,
+            @NonNull Object... args) {
+        logMessage(tr, logLevel, group.getTag(), TextUtils.formatSimple(messageString, args));
     }
 
     @Override
@@ -98,6 +115,18 @@ public class NoViewerConfigProtoLogImpl implements IProtoLog {
             case WARN -> Log.w(tag, message);
             case ERROR -> Log.e(tag, message);
             case WTF -> Log.wtf(tag, message);
+        }
+    }
+
+    private void logMessage(@Nullable Throwable tr, @NonNull LogLevel logLevel,
+            @NonNull String tag, @NonNull String message) {
+        switch (logLevel) {
+            case VERBOSE -> Log.v(tag, message, tr);
+            case INFO -> Log.i(tag, message, tr);
+            case DEBUG -> Log.d(tag, message, tr);
+            case WARN -> Log.w(tag, message, tr);
+            case ERROR -> Log.e(tag, message, tr);
+            case WTF -> Log.wtf(tag, message, tr);
         }
     }
 }

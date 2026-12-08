@@ -21,13 +21,13 @@ import static android.app.ActivityManager.START_ASSISTANT_NOT_ACTIVE_SESSION;
 import static android.app.ActivityManager.START_VOICE_HIDDEN_SESSION;
 import static android.app.ActivityManager.START_VOICE_NOT_ACTIVE_SESSION;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_ASSISTANT;
-import static android.app.privatecompute.flags.Flags.adoptPccFrameworkForHotwordDetection;
 import static android.service.voice.VoiceInteractionSession.KEY_SHOW_SESSION_ID;
 import static android.view.Display.DEFAULT_DISPLAY;
 
 import static com.android.server.policy.PhoneWindowManager.SYSTEM_DIALOG_REASON_ASSIST;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -118,9 +118,8 @@ class VoiceInteractionManagerServiceImpl implements VoiceInteractionSessionConne
 
     /**
      * Type of process the hotword detection service is running in.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"SERVICE_TYPE_"},
             value = {
@@ -152,6 +151,7 @@ class VoiceInteractionManagerServiceImpl implements VoiceInteractionSessionConne
     final ComponentName mHotwordDetectionComponentName;
     final ComponentName mVisualQueryDetectionComponentName;
     final IPlatformCompat mPlatformCompat;
+    final long mInstanceStartTimeMillis = System.currentTimeMillis();
     boolean mEnableAssistStructure = true;
     boolean mBound = false;
     long mLastHotwordDetectionTimestamp = 0L;
@@ -212,28 +212,46 @@ class VoiceInteractionManagerServiceImpl implements VoiceInteractionSessionConne
 
                 @Override
                 public void onBindingDied(ComponentName name) {
-                    Slog.d(TAG, "onBindingDied to " + name);
-                    String packageName = name.getPackageName();
-                    ParceledListSlice<ApplicationExitInfo> plistSlice = null;
+                    List<ApplicationExitInfo> exitInfos = null;
                     try {
-                        plistSlice = mAm.getHistoricalProcessExitReasons(packageName, 0, 1, mUser);
-                    } catch (RemoteException e) {
-                        // do nothing. The local binder so it can not throw it.
+                        ParceledListSlice<ApplicationExitInfo> slice =
+                                mAm.getHistoricalProcessExitReasons(
+                                        mComponent.getPackageName(), 0,
+                                        /* maxHistoricalExitReasons */ 3, mUser);
+                        if (slice != null) {
+                            exitInfos = slice.getList();
+                        }
+                    } catch (Exception ignored) {
+                        // do nothing, local binder or permission denial.
                     }
-                    if (plistSlice == null) {
-                        return;
+                    if (exitInfos == null || exitInfos.isEmpty()) {
+                        Slog.w(TAG, "onBindingDied to " + mComponent + " for user " + mUser
+                                + ": no exit info");
+                    } else {
+                        Slog.w(TAG, "onBindingDied to " + mComponent + " for user " + mUser
+                                + ": last " + exitInfos.size() + " exit reasons=" + exitInfos);
                     }
-                    List<ApplicationExitInfo> list = plistSlice.getList();
-                    if (list.isEmpty()) {
-                        return;
+                    final String expectedProcessName =
+                            mInfo != null && mInfo.getServiceInfo() != null
+                            ? mInfo.getServiceInfo().processName : mComponent.getPackageName();
+
+                    boolean isUserStop = false;
+                    if (exitInfos != null) {
+                        for (ApplicationExitInfo info : exitInfos) {
+                            // Ensure the exit record matches the actual interactor process and
+                            // was generated during this service instance's lifecycle.
+                            if (expectedProcessName.equals(info.getProcessName())
+                                    && info.getTimestamp() >= mInstanceStartTimeMillis) {
+                                isUserStop = (info.getReason()
+                                                == ApplicationExitInfo.REASON_USER_REQUESTED)
+                                        && (info.getSubReason()
+                                                == ApplicationExitInfo.SUBREASON_STOP_APP);
+                                break;
+                            }
+                        }
                     }
-                    // TODO(b/229956310): Refactor the logic of PackageMonitor and onBindingDied
-                    ApplicationExitInfo info = list.get(0);
-                    if (info.getReason() == ApplicationExitInfo.REASON_USER_REQUESTED
-                            && info.getSubReason() == ApplicationExitInfo.SUBREASON_STOP_APP) {
-                        // only handle user stopped the application from the task manager
-                        mServiceStub.handleUserStop(packageName, mUser);
-                    }
+                    mServiceStub.handleBindingDied(
+                            VoiceInteractionManagerServiceImpl.this, isUserStop);
                 }
             };
 
@@ -1170,7 +1188,7 @@ class VoiceInteractionManagerServiceImpl implements VoiceInteractionSessionConne
     private int getServiceTypeLocked(@NonNull ServiceInfo serviceInfo) {
         Slog.v(TAG, "getServiceTypeLocked");
 
-        if (adoptPccFrameworkForHotwordDetection() && isPccServiceLocked(serviceInfo)) {
+        if (isPccServiceLocked(serviceInfo)) {
             return SERVICE_TYPE_PCC;
         }
         if (isIsolatedProcessLocked(serviceInfo)) {

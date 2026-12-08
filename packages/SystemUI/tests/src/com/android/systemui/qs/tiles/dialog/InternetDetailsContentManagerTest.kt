@@ -18,6 +18,7 @@ package com.android.systemui.qs.tiles.dialog
 
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.net.wifi.WifiInfo
 import android.os.Handler
 import android.os.fakeExecutorHandler
 import android.platform.test.annotations.DisableFlags
@@ -30,8 +31,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
 import android.widget.CompoundButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.test.performClick
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -39,12 +43,20 @@ import androidx.test.annotation.UiThreadTest
 import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito
 import com.android.internal.logging.UiEventLogger
+import com.android.settings.flags.Flags as SettingsFlags
 import com.android.settingslib.wifi.WifiEnterpriseRestrictionUtils
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.concurrency.fakeExecutor
 import com.android.systemui.flags.EnableSceneContainer
+import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
+import com.android.systemui.qs.tiles.dialog.data.repository.TroubleshootingRepository
+import com.android.systemui.qs.tiles.dialog.shared.model.TroubleshootingState
+import com.android.systemui.qs.tiles.dialog.ui.viewmodel.TroubleshootingViewModel
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.phone.SystemUIDialog
+import com.android.systemui.statusbar.phone.systemUIDialogDismissReceiverFactory
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.testKosmos
 import com.android.systemui.user.data.repository.fakeUserRepository
@@ -53,17 +65,29 @@ import com.android.systemui.util.time.FakeSystemClock
 import com.android.wifitrackerlib.WifiEntry
 import com.google.common.truth.Expect
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.Mockito.spy
 import org.mockito.MockitoSession
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.clearInvocations
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 import platform.test.runner.parameterized.ParameterizedAndroidJunit4
 import platform.test.runner.parameterized.Parameters
 
@@ -99,14 +123,20 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
     private var wifiToggleSwitch: CompoundButton? = null
     private var wifiToggleSummary: TextView? = null
     private var connectedWifi: LinearLayout? = null
-    private var wifiList: RecyclerView? = null
+    private lateinit var wifiList: RecyclerView
     private var seeAll: LinearLayout? = null
     private var wifiScanNotify: LinearLayout? = null
     private var airplaneModeSummaryText: TextView? = null
-    private var mockitoSession: MockitoSession? = null
     private var sharedWifiButton: View? = null
-    private var addNetworkButton: View? = null
     private lateinit var contentView: View
+    private var mobileTroubleshootingEntry: TextView? = null
+    private val troubleshootingRepository = mock<TroubleshootingRepository>()
+    private val troubleshootingViewModel =
+        spy(TroubleshootingViewModel(repository = troubleshootingRepository))
+    private val troubleshootingViewModelFactory = TroubleshootingViewModel.Factory {
+        troubleshootingViewModel
+    }
+    private lateinit var emptyContentDescription: String
 
     @Before
     fun setUp() {
@@ -135,14 +165,17 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             )
             .thenReturn(mockDrawable)
         whenever(internetDetailsContentController.isWifiEnabled).thenReturn(true)
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(1)
         whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
             .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
-        mockitoSession =
-            ExtendedMockito.mockitoSession()
-                .spyStatic(WifiEnterpriseRestrictionUtils::class.java)
-                .startMocking()
         whenever(WifiEnterpriseRestrictionUtils.isChangeWifiStateAllowed(mContext)).thenReturn(true)
+        whenever(troubleshootingViewModel.uiState)
+            .thenReturn(MutableStateFlow(TroubleshootingState()))
+        whenever(troubleshootingRepository.uiState)
+            .thenReturn(MutableStateFlow(TroubleshootingState()))
+
         createView()
+        emptyContentDescription = context.getString(R.string.quick_settings_wifi_detail_empty_text)
     }
 
     private fun createView() {
@@ -164,6 +197,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
                 backgroundExecutor = bgExecutor,
                 keyguard = keyguard,
                 userRepository = userRepository,
+                troubleshootingViewModelFactory = troubleshootingViewModelFactory,
+                mainDispatcher = kosmos.testDispatcher,
+                dismissReceiverFactory = kosmos.systemUIDialogDismissReceiverFactory,
             )
 
         internetDetailsContentManager.bind(contentView, null, testScope)
@@ -183,13 +219,14 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         wifiScanNotify = contentView.requireViewById(R.id.wifi_scan_notify_layout)
         airplaneModeSummaryText = contentView.requireViewById(R.id.airplane_mode_summary)
         sharedWifiButton = contentView.findViewById(R.id.share_wifi_button)
-        addNetworkButton = contentView.findViewById(R.id.add_network_button)
+        mobileTroubleshootingEntry = contentView.requireViewById(R.id.mobile_troubleshooting_entry)
     }
 
     @After
     fun tearDown() {
-        internetDetailsContentManager.unBind()
-        mockitoSession!!.finishMocking()
+        if (::internetDetailsContentManager.isInitialized) {
+            internetDetailsContentManager.unBind()
+        }
     }
 
     @Test
@@ -205,7 +242,7 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         assertThat(internetDetailsContentManager.isProgressBarAnimating).isFalse()
         assertThat(wifiToggle!!.visibility).isEqualTo(View.GONE)
         assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
-        assertThat(wifiList!!.visibility).isEqualTo(View.GONE)
+        assertThat(wifiList.visibility).isEqualTo(View.GONE)
         assertThat(seeAll!!.visibility).isEqualTo(View.GONE)
     }
 
@@ -436,10 +473,14 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             internetDetailsContentManager.lifecycleOwner!!
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.VISIBLE)
+            if (isInDialog) {
+                val wifiSettingsIcon =
+                    contentView.requireViewById<ImageView>(R.id.wifi_settings_icon)
+                assertThat(wifiSettingsIcon.colorFilter).isNotNull()
+            }
             val secondaryLayout =
                 contentView.requireViewById<LinearLayout>(R.id.secondary_mobile_network_layout)
             assertThat(secondaryLayout.visibility).isEqualTo(View.GONE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -457,7 +498,6 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             internetDetailsContentManager.lifecycleOwner!!
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -475,10 +515,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
             // Show a blank block to fix the details content height even if there is no WiFi list
-            assertThat(wifiList!!.visibility).isEqualTo(View.VISIBLE)
+            assertThat(wifiList.visibility).isEqualTo(View.VISIBLE)
             verify(internetAdapter).setMaxEntriesCount(3)
             assertThat(seeAll!!.visibility).isEqualTo(View.INVISIBLE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -496,10 +535,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
             // Show a blank block to fix the details content height even if there is no WiFi list
-            assertThat(wifiList!!.visibility).isEqualTo(View.VISIBLE)
+            assertThat(wifiList.visibility).isEqualTo(View.VISIBLE)
             verify(internetAdapter).setMaxEntriesCount(3)
             assertThat(seeAll!!.visibility).isEqualTo(View.INVISIBLE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -516,10 +554,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.VISIBLE)
             // Show a blank block to fix the details content height even if there is no WiFi list
-            assertThat(wifiList!!.visibility).isEqualTo(View.VISIBLE)
+            assertThat(wifiList.visibility).isEqualTo(View.VISIBLE)
             verify(internetAdapter).setMaxEntriesCount(2)
             assertThat(seeAll!!.visibility).isEqualTo(View.INVISIBLE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -538,10 +575,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             internetDetailsContentManager.lifecycleOwner!!
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
-            assertThat(wifiList!!.visibility).isEqualTo(View.VISIBLE)
+            assertThat(wifiList.visibility).isEqualTo(View.VISIBLE)
             verify(internetAdapter).setMaxEntriesCount(3)
             assertThat(seeAll!!.visibility).isEqualTo(View.VISIBLE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -559,10 +595,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             internetDetailsContentManager.lifecycleOwner!!
         ) {
             assertThat(connectedWifi!!.visibility).isEqualTo(View.VISIBLE)
-            assertThat(wifiList!!.visibility).isEqualTo(View.VISIBLE)
+            assertThat(wifiList.visibility).isEqualTo(View.VISIBLE)
             verify(internetAdapter).setMaxEntriesCount(2)
             assertThat(seeAll!!.visibility).isEqualTo(View.VISIBLE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -582,9 +617,8 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             assertThat(wifiToggle!!.visibility).isEqualTo(View.VISIBLE)
             // Hide Wi-Fi networks and See all
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
-            assertThat(wifiList!!.visibility).isEqualTo(View.GONE)
+            assertThat(wifiList.visibility).isEqualTo(View.GONE)
             assertThat(seeAll!!.visibility).isEqualTo(View.GONE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -603,49 +637,8 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             assertThat(wifiToggle!!.visibility).isEqualTo(View.VISIBLE)
             // Hide Wi-Fi networks and See all
             assertThat(connectedWifi!!.visibility).isEqualTo(View.GONE)
-            assertThat(wifiList!!.visibility).isEqualTo(View.GONE)
+            assertThat(wifiList.visibility).isEqualTo(View.GONE)
             assertThat(seeAll!!.visibility).isEqualTo(View.GONE)
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
-        }
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_QS_WIFI_MULTIUSER)
-    fun updateContent_showAddNetworkButton() {
-        if (isInDialog) {
-            return
-        }
-        // The preconditions WiFi ON and WiFi entries are already in setUp()
-        internetDetailsContentManager.wifiEntriesCount =
-            InternetDetailsContentController.MAX_WIFI_ENTRY_COUNT - 1
-        internetDetailsContentManager.hasMoreWifiEntries = true
-        internetDetailsContentManager.updateContent(false)
-        bgExecutor.runAllReady()
-
-        internetDetailsContentManager.internetContentData.observe(
-            internetDetailsContentManager.lifecycleOwner!!
-        ) {
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.VISIBLE) }
-        }
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_QS_WIFI_CONFIG, Flags.FLAG_QS_WIFI_MULTIUSER)
-    fun updateContent_notShowAddNetworkButtonWhenFlagDisabled() {
-        if (isInDialog) {
-            return
-        }
-        // The preconditions WiFi ON and WiFi entries are already in setUp()
-        internetDetailsContentManager.wifiEntriesCount =
-            InternetDetailsContentController.MAX_WIFI_ENTRY_COUNT - 1
-        internetDetailsContentManager.hasMoreWifiEntries = true
-        internetDetailsContentManager.updateContent(false)
-        bgExecutor.runAllReady()
-
-        internetDetailsContentManager.internetContentData.observe(
-            internetDetailsContentManager.lifecycleOwner!!
-        ) {
-            addNetworkButton?.let { assertThat(it.visibility).isEqualTo(View.GONE) }
         }
     }
 
@@ -706,7 +699,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
 
     @Test
     fun updateContent_showSecondaryDataSub() {
-        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId).thenReturn(1)
+        val nonDdsSubId = 2
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(nonDdsSubId)
         whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
         whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
 
@@ -727,8 +722,178 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
                 contentView.requireViewById<LinearLayout>(R.id.secondary_mobile_network_layout)
 
             bgExecutor.runAllReady()
-            verify(internetDetailsContentController).getMobileNetworkSummary(1)
+            verify(internetDetailsContentController).getMobileNetworkSummary(nonDdsSubId)
             assertThat(primaryLayout.background).isNotEqualTo(secondaryLayout.background)
+        }
+    }
+
+    @Test
+    fun updateContent_cbrsActiveDataSub_usesActiveDataSubForSummaryAndSignal() {
+        val defaultSubId = 1
+        val activeDataSubId = 2
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(activeDataSubId)
+
+        clearInvocations(internetDetailsContentController)
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            bgExecutor.runAllReady()
+            verify(internetDetailsContentController).getMobileNetworkSummary(activeDataSubId)
+            verify(internetDetailsContentController, atLeastOnce())
+                .getSignalStrengthDrawable(activeDataSubId)
+        }
+    }
+
+    @Test
+    fun updateContent_standardDataSub_usesDefaultDataSubForSummaryAndSignal() {
+        val defaultSubId = 1
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(defaultSubId)
+
+        clearInvocations(internetDetailsContentController)
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            bgExecutor.runAllReady()
+            verify(internetDetailsContentController).getMobileNetworkSummary(defaultSubId)
+            verify(internetDetailsContentController, atLeastOnce())
+                .getSignalStrengthDrawable(defaultSubId)
+        }
+    }
+
+    @Test
+    fun updateContent_invalidActiveDataSub_usesDefaultDataSubForSummary() {
+        val defaultSubId = 1
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId())
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+
+        clearInvocations(internetDetailsContentController)
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            bgExecutor.runAllReady()
+            verify(internetDetailsContentController).getMobileNetworkSummary(defaultSubId)
+        }
+    }
+
+    @Test
+    fun updateContent_autoSwitchActive_usesDefaultDataSubForPrimarySummary() {
+        val defaultSubId = 1
+        val nonDdsSubId = 2
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.isWifiEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(nonDdsSubId)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(nonDdsSubId)
+
+        clearInvocations(internetDetailsContentController)
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            bgExecutor.runAllReady()
+            verify(internetDetailsContentController).getMobileNetworkSummary(defaultSubId)
+            verify(internetDetailsContentController).getMobileNetworkSummary(nonDdsSubId)
+            val secondaryLayout =
+                contentView.requireViewById<LinearLayout>(R.id.secondary_mobile_network_layout)
+            assertThat(secondaryLayout.visibility).isEqualTo(View.VISIBLE)
+        }
+    }
+
+    @Test
+    fun updateContent_mobileSummaryEmpty_hidesMobileSummary() {
+        val defaultSubId = 1
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.getMobileNetworkSummary(defaultSubId))
+            .thenReturn("")
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val mobileSummary = contentView.requireViewById<TextView>(R.id.mobile_summary)
+            assertThat(mobileSummary.visibility).isEqualTo(View.GONE)
+        }
+    }
+
+    @Test
+    fun updateContent_mobileSummaryNotEmpty_showsMobileSummary() {
+        val defaultSubId = 1
+        val expectedSummary = "5G Connected"
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.getMobileNetworkSummary(defaultSubId))
+            .thenReturn(expectedSummary)
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val mobileSummary = contentView.requireViewById<TextView>(R.id.mobile_summary)
+            assertThat(mobileSummary.visibility).isEqualTo(View.VISIBLE)
+            assertThat(mobileSummary.text.toString()).isEqualTo(expectedSummary)
+        }
+    }
+
+    @Test
+    fun updateContent_autoSwitchInvalid_hidesSecondaryMobileLayout() {
+        val defaultSubId = 1
+        whenever(internetDetailsContentController.cachedDefaultDataSubId).thenReturn(defaultSubId)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId)
+            .thenReturn(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        whenever(internetDetailsContentController.getActiveDataSubId()).thenReturn(defaultSubId)
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val secondaryLayout =
+                contentView.findViewById<LinearLayout>(R.id.secondary_mobile_network_layout)
+            assertThat(secondaryLayout?.visibility ?: View.GONE).isEqualTo(View.GONE)
         }
     }
 
@@ -840,6 +1005,22 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
     @Test
     @EnableFlags(Flags.FLAG_QS_WIFI_MULTIUSER)
     fun onClickSeeMoreButton_clickSeeAll_verifExpandWifiList() {
+        internetDetailsContentManager.hasSeeAllClicked = true
+        internetDetailsContentManager.updateContent(false)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            assertThat(seeAll!!.visibility).isEqualTo(View.GONE)
+            verify(internetAdapter).setShowAllWifi()
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING, Flags.FLAG_QS_WIFI_MULTIUSER)
+    fun onClickSeeMoreButton_clickSeeAll_hsu_verifExpandWifiList() {
+        whenever(internetDetailsContentController.isHeadlessSystemUser).thenReturn(true)
         internetDetailsContentManager.hasSeeAllClicked = true
         internetDetailsContentManager.updateContent(false)
         bgExecutor.runAllReady()
@@ -974,9 +1155,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
     }
 
     @Test
-    fun updateContent_satelliteStarted_showSatelliteUI() {
+    fun updateContent_satelliteConnected_showSatelliteUI() {
         whenever(internetDetailsContentController.getCurrentSatelliteState())
-            .thenReturn(InternetDetailsContentController.SATELLITE_STARTED)
+            .thenReturn(InternetDetailsContentController.SATELLITE_CONNECTED)
         whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
         mobileDataLayout!!.visibility = View.GONE
 
@@ -1053,24 +1234,6 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
     }
 
     @Test
-    fun updateContent_satelliteStarted_mobileSwitchDisabled() {
-        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
-        whenever(internetDetailsContentController.isCarrierNetworkActive).thenReturn(true)
-        whenever(internetDetailsContentController.isMobileDataEnabled).thenReturn(false)
-        whenever(internetDetailsContentController.getCurrentSatelliteState())
-            .thenReturn(InternetDetailsContentController.SATELLITE_STARTED)
-        mobileToggleSwitch!!.isChecked = false
-        internetDetailsContentManager.updateContent(true)
-        bgExecutor.runAllReady()
-
-        internetDetailsContentManager.internetContentData.observe(
-            internetDetailsContentManager.lifecycleOwner!!
-        ) {
-            assertThat(mobileToggleSwitch!!.visibility).isEqualTo(View.INVISIBLE)
-        }
-    }
-
-    @Test
     fun updateContent_satelliteConnected_mobileSwitchDisabled() {
         whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
         whenever(internetDetailsContentController.isCarrierNetworkActive).thenReturn(true)
@@ -1101,6 +1264,9 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
                 backgroundExecutor = bgExecutor,
                 keyguard = keyguard,
                 userRepository = userRepository,
+                troubleshootingViewModelFactory = troubleshootingViewModelFactory,
+                mainDispatcher = kosmos.testDispatcher,
+                dismissReceiverFactory = kosmos.systemUIDialogDismissReceiverFactory,
             )
         internetDetailsContentManager.bind(contentView, null, testScope)
         mobileToggleSwitch = contentView.requireViewById(R.id.mobile_toggle)
@@ -1119,6 +1285,46 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
     }
 
     @Test
+    fun updateContent_canConfigMobileDataFalse_secondarySettingsIconHidden() {
+        internetDetailsContentManager =
+            InternetDetailsContentManager(
+                internetDetailsContentController,
+                canConfigMobileData = false,
+                canConfigWifi = true,
+                isInDialog = isInDialog,
+                uiEventLogger = mock<UiEventLogger>(),
+                handler = handler,
+                backgroundExecutor = bgExecutor,
+                keyguard = keyguard,
+                userRepository = userRepository,
+                troubleshootingViewModelFactory = troubleshootingViewModelFactory,
+                mainDispatcher = kosmos.testDispatcher,
+                dismissReceiverFactory = kosmos.systemUIDialogDismissReceiverFactory,
+            )
+        internetDetailsContentManager.bind(contentView, null, testScope)
+        whenever(internetDetailsContentController.activeAutoSwitchNonDdsSubId).thenReturn(1)
+        whenever(internetDetailsContentController.hasActiveSubIdOnDds()).thenReturn(true)
+        whenever(internetDetailsContentController.isCarrierNetworkActive).thenReturn(true)
+        whenever(internetDetailsContentController.isAirplaneModeEnabled).thenReturn(false)
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val secondarySettingsIcon: ImageView =
+                contentView.requireViewById(R.id.secondary_settings_icon)
+            assertThat(secondarySettingsIcon.visibility).isEqualTo(View.INVISIBLE)
+
+            val secondaryLayout: LinearLayout? =
+                contentView.findViewById(R.id.secondary_mobile_network_layout)
+            assertThat(secondaryLayout?.hasOnClickListeners()).isFalse()
+        }
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
     fun updateContent_headlessSystemUser_hideWifiContent() {
         whenever(internetDetailsContentController.isHeadlessSystemUser).thenReturn(true)
 
@@ -1129,8 +1335,28 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
             internetDetailsContentManager.lifecycleOwner!!
         ) {
             expect.that(connectedWifi!!.visibility).isEqualTo(View.GONE)
-            expect.that(wifiList!!.visibility).isEqualTo(View.GONE)
+            expect.that(wifiList.visibility).isEqualTo(View.GONE)
             expect.that(seeAll!!.visibility).isEqualTo(View.GONE)
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING, Flags.FLAG_QS_WIFI_MULTIUSER)
+    fun updateContent_hsu_withCommercialNetworking_showWifiContent() {
+        if (isInDialog) {
+            return
+        }
+        whenever(internetDetailsContentController.isHeadlessSystemUser).thenReturn(true)
+        internetDetailsContentManager.wifiEntriesCount = 2
+
+        internetDetailsContentManager.updateContent(false)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            expect.that(connectedWifi!!.visibility).isEqualTo(View.VISIBLE)
+            expect.that(wifiList.visibility).isEqualTo(View.VISIBLE)
         }
     }
 
@@ -1143,12 +1369,351 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         val seeAllNodeInfo = AccessibilityNodeInfoCompat.obtain()
         ViewCompat.onInitializeAccessibilityNodeInfo(seeAll!!, seeAllNodeInfo)
         assertThat(seeAllNodeInfo.className).isEqualTo(Button::class.java.name)
+    }
 
-        // Test Add Network Button
-        addNetworkButton?.let { button ->
-            val addNetworkNodeInfo = AccessibilityNodeInfoCompat.obtain()
-            ViewCompat.onInitializeAccessibilityNodeInfo(button, addNetworkNodeInfo)
-            assertThat(addNetworkNodeInfo.className).isEqualTo(Button::class.java.name)
+    @Test
+    @EnableFlags(SettingsFlags.FLAG_RECEIVE_TROUBLESHOOTING_MESSAGE_ON_INTERNET_DIALOG)
+    fun initTroubleshootingUi_clickMobile_startsActivity() {
+        val testIntent = Intent("TEST_MOBILE_ACTION")
+
+        whenever(troubleshootingRepository.getTroubleshootingIntent(any())).thenReturn(testIntent)
+
+        createView()
+
+        mobileTroubleshootingEntry?.performClick()
+
+        verify(internetDetailsContentController)
+            .startActivity(eq(testIntent), eq(mobileTroubleshootingEntry))
+    }
+
+    @Test
+    fun updateContent_wifiListIsEmpty_setWifiListContentDescription() {
+        // The precondition WiFi ON is already in setUp()
+        internetAdapter.stub { on { itemCount } doReturn 0 }
+        internetDetailsContentManager.updateContent(false)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            assertThat(wifiList.contentDescription).isEqualTo(emptyContentDescription)
+        }
+    }
+
+    @Test
+    fun updateContent_wifiListIsNotEmpty_clearWifiListContentDescription() {
+        // The precondition WiFi ON is already in setUp()
+        internetAdapter.stub { on { itemCount } doReturn 1 }
+        internetDetailsContentManager.updateContent(false)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            assertThat(wifiList.contentDescription).isNull()
+        }
+    }
+
+    @Test
+    fun updateWifiContentDescription_countZero_setsDescriptionAndDelegate() {
+        InternetDetailsContentManager.updateWifiContentDescription(wifiList, 1)
+        assertThat(wifiList.contentDescription).isNull()
+
+        InternetDetailsContentManager.updateWifiContentDescription(wifiList, 0)
+
+        assertThat(wifiList.contentDescription).isEqualTo(emptyContentDescription)
+    }
+
+    @Test
+    fun updateWifiContentDescription_countPositive_clearsDescriptionAndDelegate() {
+        InternetDetailsContentManager.updateWifiContentDescription(wifiList, 0)
+        assertThat(wifiList.contentDescription).isEqualTo(emptyContentDescription)
+
+        InternetDetailsContentManager.updateWifiContentDescription(wifiList, 1)
+
+        assertThat(wifiList.contentDescription).isNull()
+    }
+
+    @Test
+    fun updateWifiContentDescription_sameContentDescription_doesNotReassign() {
+        val spyWifiList: RecyclerView = spy(wifiList)
+        spyWifiList.stub { on { contentDescription } doReturn emptyContentDescription }
+
+        InternetDetailsContentManager.updateWifiContentDescription(spyWifiList, 0)
+
+        verify(spyWifiList, never()).contentDescription = any()
+    }
+
+    @Test
+    fun updateWifiContentDescription_sameNullContentDescription_doesNotReassign() {
+        val spyWifiList: RecyclerView = spy(wifiList)
+        spyWifiList.stub { on { contentDescription } doReturn null }
+
+        InternetDetailsContentManager.updateWifiContentDescription(spyWifiList, 1)
+
+        verify(spyWifiList, never()).contentDescription = any()
+    }
+
+    @Test
+    fun onClickConnectedWifi_canSignIn_launchSignIn() {
+        whenever(internetWifiEntry.canSignIn()).thenReturn(true)
+
+        connectedWifi!!.performClick()
+
+        verify(internetDetailsContentController).launchSignIn(internetWifiEntry)
+    }
+
+    @Test
+    fun onClickConnectedWifi_cannotSignIn_launchWifiDetailsSetting() {
+        whenever(internetWifiEntry.canSignIn()).thenReturn(false)
+        whenever(internetWifiEntry.key).thenReturn("test_key")
+
+        connectedWifi!!.performClick()
+
+        verify(internetDetailsContentController).launchWifiDetailsSetting(eq("test_key"), any())
+    }
+
+    @Test
+    fun onClickConnectedWifi_isHsuCommercial_doesNotLaunchWifiDetailsSetting() {
+        whenever(internetDetailsContentController.isHsuCommercial()).thenReturn(true)
+        whenever(internetWifiEntry.canSignIn()).thenReturn(false)
+
+        connectedWifi!!.performClick()
+
+        verify(internetDetailsContentController, never()).launchWifiDetailsSetting(any(), any())
+    }
+
+    @Test
+    fun dismissDialog_dialogDismissed() {
+        val dialog = mock<SystemUIDialog>()
+        internetDetailsContentManager.dialog = dialog
+        internetDetailsContentManager.internetDetailsCallback.dismissDialog()
+
+        verify(dialog).dismiss()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun onAccessPointsChanged_hsu_filtersOutUnsavedEnterpriseNetworks() {
+        whenever(internetDetailsContentController.isHsuCommercial()).thenReturn(true)
+
+        val unsavedEapEntry =
+            mock<WifiEntry>().apply {
+                whenever(title).thenReturn("Unsaved EAP")
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP))
+                whenever(isSaved).thenReturn(false)
+            }
+        val unsavedSuiteBEntry =
+            mock<WifiEntry>().apply {
+                whenever(title).thenReturn("Unsaved Suite-B")
+                whenever(securityTypes)
+                    .thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT))
+                whenever(isSaved).thenReturn(false)
+            }
+        val unsavedWpa3EntEntry =
+            mock<WifiEntry>().apply {
+                whenever(title).thenReturn("Unsaved WPA3 Ent")
+                whenever(securityTypes)
+                    .thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE))
+                whenever(isSaved).thenReturn(false)
+            }
+        val savedEapEntry =
+            mock<WifiEntry>().apply {
+                whenever(title).thenReturn("Saved EAP")
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP))
+                whenever(isSaved).thenReturn(true)
+            }
+        val pskEntry =
+            mock<WifiEntry>().apply {
+                whenever(title).thenReturn("PSK Network")
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_PSK))
+                whenever(isSaved).thenReturn(false)
+            }
+        val wifiEntries =
+            mutableListOf(
+                unsavedEapEntry,
+                unsavedSuiteBEntry,
+                unsavedWpa3EntEntry,
+                savedEapEntry,
+                pskEntry,
+            )
+
+        val callback = internetDetailsContentManager.internetDetailsCallback
+        callback.onAccessPointsChanged(wifiEntries, null, false)
+        kosmos.fakeExecutor.runAllReady()
+        bgExecutor.runAllReady()
+
+        verify(internetAdapter)
+            .setWifiEntries(
+                argThat<List<WifiEntry>> { list ->
+                    list.size == 2 &&
+                        list.any { it.title == "Saved EAP" } &&
+                        list.any { it.title == "PSK Network" }
+                },
+                eq(2),
+            )
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun onAccessPointsChanged_hsu_filteredEntriesUnderLimit_hidesSeeAll() {
+        whenever(internetDetailsContentController.isHsuCommercial()).thenReturn(true)
+        internetDetailsContentManager.connectedWifiEntry = null
+
+        // 4 raw entries (exceeds limit 3), but 2 are unsaved EAP (filtered out)
+        // Remaining: 2 entries (under limit 3)
+        val unsavedEapEntry1 =
+            mock<WifiEntry>().apply {
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP))
+                whenever(isSaved).thenReturn(false)
+            }
+        val unsavedEapEntry2 =
+            mock<WifiEntry>().apply {
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_EAP))
+                whenever(isSaved).thenReturn(false)
+            }
+        val savedPskEntry =
+            mock<WifiEntry>().apply {
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_PSK))
+                whenever(isSaved).thenReturn(true)
+            }
+        val openEntry =
+            mock<WifiEntry>().apply {
+                whenever(securityTypes).thenReturn(listOf(WifiInfo.SECURITY_TYPE_OPEN))
+            }
+        val wifiEntries =
+            mutableListOf(unsavedEapEntry1, unsavedEapEntry2, savedPskEntry, openEntry)
+
+        val callback = internetDetailsContentManager.internetDetailsCallback
+        callback.onAccessPointsChanged(wifiEntries, null, true)
+        kosmos.fakeExecutor.runAllReady()
+        bgExecutor.runAllReady()
+
+        assertThat(seeAll!!.visibility).isEqualTo(View.INVISIBLE)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun updateConnectedWifi_hsu_hideSettingsIcon() {
+        whenever(internetDetailsContentController.isHsuCommercial()).thenReturn(true)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val wifiSettingsIcon = contentView.requireViewById<ImageView>(R.id.wifi_settings_icon)
+            assertThat(wifiSettingsIcon.visibility).isEqualTo(View.GONE)
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun updateConnectedWifi_nonHsu_showSettingsIcon() {
+        whenever(internetDetailsContentController.isHsuCommercial()).thenReturn(false)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val wifiSettingsIcon = contentView.requireViewById<ImageView>(R.id.wifi_settings_icon)
+            assertThat(wifiSettingsIcon.visibility).isEqualTo(View.VISIBLE)
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun updateConnectedWifi_canHsuForgetNetwork_showsForgetButton() {
+        whenever(internetDetailsContentController.canHsuForgetNetwork(internetWifiEntry))
+            .thenReturn(true)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val forgetLayout = contentView.findViewById<View>(R.id.wifi_forget_layout)
+            val forgetButton = contentView.findViewById<View>(R.id.wifi_forget_button)
+
+            if (!isInDialog) {
+                assertThat(forgetLayout?.visibility).isEqualTo(View.VISIBLE)
+                forgetButton?.performClick()
+                verify(internetDetailsContentController).forget(internetWifiEntry)
+            } else {
+                assertThat(forgetLayout).isNull()
+            }
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun updateConnectedWifi_cannotHsuForgetNetwork_hidesForgetButton() {
+        whenever(internetDetailsContentController.canHsuForgetNetwork(internetWifiEntry))
+            .thenReturn(false)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val forgetLayout = contentView.findViewById<View>(R.id.wifi_forget_layout)
+
+            if (!isInDialog) {
+                assertThat(forgetLayout?.visibility).isEqualTo(View.GONE)
+            } else {
+                assertThat(forgetLayout).isNull()
+            }
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun updateConnectedWifi_canHsuForgetNetwork_setsOnClickListener() {
+        whenever(internetDetailsContentController.canHsuForgetNetwork(internetWifiEntry))
+            .thenReturn(true)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val forgetButton = contentView.findViewById<View>(R.id.wifi_forget_button)
+            if (!isInDialog) {
+                assertThat(forgetButton?.hasOnClickListeners()).isTrue()
+            }
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_QS_WIFI_COMMERCIAL_NETWORKING)
+    fun unBind_clearsWifiForgetButtonClickListener() {
+        whenever(internetDetailsContentController.canHsuForgetNetwork(internetWifiEntry))
+            .thenReturn(true)
+        internetDetailsContentManager.connectedWifiEntry = internetWifiEntry
+
+        internetDetailsContentManager.updateContent(true)
+        bgExecutor.runAllReady()
+
+        internetDetailsContentManager.internetContentData.observe(
+            internetDetailsContentManager.lifecycleOwner!!
+        ) {
+            val forgetButton = contentView.findViewById<View>(R.id.wifi_forget_button)
+            if (!isInDialog) {
+                assertThat(forgetButton?.hasOnClickListeners()).isTrue()
+                internetDetailsContentManager.unBind()
+                assertThat(forgetButton?.hasOnClickListeners()).isFalse()
+            }
         }
     }
 
@@ -1158,6 +1723,27 @@ class InternetDetailsContentManagerTest(private val isInDialog: Boolean) : Sysui
         private const val MOBILE_NETWORK_SUMMARY = "Mobile Summary"
         private const val WIFI_TITLE = "Connected Wi-Fi Title"
         private const val WIFI_SUMMARY = "Connected Wi-Fi Summary"
+
+        private var mockitoSession: MockitoSession? = null
+
+        @JvmStatic
+        @BeforeClass
+        fun setUpClass() {
+            if (mockitoSession == null) {
+                mockitoSession =
+                    ExtendedMockito.mockitoSession()
+                        .spyStatic(WifiEnterpriseRestrictionUtils::class.java)
+                        .strictness(Strictness.LENIENT)
+                        .startMocking()
+            }
+        }
+
+        @JvmStatic
+        @AfterClass
+        fun tearDownClass() {
+            mockitoSession?.finishMocking()
+            mockitoSession = null
+        }
 
         @JvmStatic
         @Parameters(name = "isInDialog={0}")

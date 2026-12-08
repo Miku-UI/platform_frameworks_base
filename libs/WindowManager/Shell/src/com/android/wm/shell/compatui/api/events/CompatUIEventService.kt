@@ -45,7 +45,7 @@ constructor(
         consumerMap[eventType] = consumer
         ProtoLog.v(
             ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-            "$TAG: Subscribed void consumer for event: %s",
+            "Subscribed void consumer for event: %s",
             eventType.simpleName,
         )
     }
@@ -58,7 +58,7 @@ constructor(
         consumerMap[eventType] = consumer
         ProtoLog.v(
             ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-            "$TAG: Subscribed callback consumer for event: %s",
+            "Subscribed callback consumer for event: %s",
             eventType.simpleName,
         )
     }
@@ -68,7 +68,7 @@ constructor(
         if (removed != null) {
             ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                "$TAG: Unsubscribed consumer for event: %s",
+                "Unsubscribed consumer for event: %s",
                 eventType.simpleName,
             )
         }
@@ -83,7 +83,7 @@ constructor(
         if (consumer == null) {
             ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                "$TAG: No consumer for event: %s",
+                "No consumer for event: %s",
                 event.javaClass.simpleName,
             )
             return
@@ -102,7 +102,7 @@ constructor(
             } catch (e: Exception) {
                 ProtoLog.v(
                     ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                    "$TAG: Error processing event: %s %s",
+                    "Error processing event: %s %s",
                     event.javaClass.simpleName,
                     e,
                 )
@@ -123,7 +123,7 @@ constructor(
         if (consumer == null) {
             ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                "$TAG: No consumer for event: %s",
+                "No consumer for event: %s",
                 event.javaClass.simpleName,
             )
             return
@@ -132,7 +132,7 @@ constructor(
         if (consumer !is CompatUICallbackEventConsumer<*, *>) {
             ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                "$TAG: Registered consumer for %s does not support callbacks.",
+                "Registered consumer for %s does not support callbacks.",
                 event.javaClass.simpleName,
             )
             return
@@ -149,7 +149,7 @@ constructor(
             } catch (e: Exception) {
                 ProtoLog.v(
                     ShellProtoLogGroup.WM_SHELL_COMPAT_UI,
-                    "$TAG: Error processing callback event: %s %s",
+                    "Error processing callback event: %s %s",
                     event.javaClass.simpleName,
                     e,
                 )

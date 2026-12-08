@@ -17,6 +17,8 @@
 package com.android.server.security.authenticationpolicy;
 
 import static android.hardware.biometrics.BiometricConstants.BIOMETRIC_ERROR_LOCKOUT;
+import static android.hardware.biometrics.Flags.FLAG_AGENT_AUTH_XDEVICE_TOKEN;
+import static android.hardware.biometrics.Flags.agentAuthXdeviceToken;
 import static android.security.Flags.FLAG_SECURE_LOCKDOWN;
 import static android.security.Flags.FLAG_SECURE_LOCK_DEVICE;
 import static android.security.Flags.secureLockdown;
@@ -24,6 +26,8 @@ import static android.security.authenticationpolicy.AuthenticationPolicyManager.
 
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_ADAPTIVE_AUTH_REQUEST;
+import static com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsStore.DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES;
+import static com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsStore.DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -37,12 +41,20 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
+
+import android.proximity.IProximityResultCallback;
+import android.proximity.ProximityResultCode;
+import android.security.authenticationpolicy.IAuthenticationPolicyService;
+import android.security.authenticationpolicy.AuthenticationPolicyManager;
+import android.security.authenticationpolicy.ICreateCrossDeviceAuthenticationCallback;
+import android.security.authenticationpolicy.CrossDeviceAuthenticationException;
 
 import android.annotation.SuppressLint;
 import android.app.KeyguardManager;
-import android.companion.DeviceId;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
@@ -53,15 +65,17 @@ import android.hardware.biometrics.BiometricSourceType;
 import android.hardware.biometrics.events.AuthenticationErrorInfo;
 import android.hardware.biometrics.events.AuthenticationFailedInfo;
 import android.hardware.biometrics.events.AuthenticationSucceededInfo;
+import android.os.ParcelUuid;
 import android.os.RemoteException;
 import android.os.UserHandle;
+import java.util.UUID;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 
-import androidx.test.InstrumentationRegistry;
+import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
@@ -123,6 +137,10 @@ public class AuthenticationPolicyServiceTest {
     private WatchRangingServiceInternal mWatchRangingService;
     @Mock
     private AgentAuthServiceInternal mAgentAuthService;
+    @Mock
+    private PackageManager mPackageManager;
+    @Mock
+    private AuthenticationPolicySettingsInternal mSettings;
 
     @Captor
     ArgumentCaptor<LockSettingsStateListener> mLockSettingsStateListenerCaptor;
@@ -132,8 +150,15 @@ public class AuthenticationPolicyServiceTest {
     @SuppressLint("VisibleForTests")
     @Before
     public void setUp() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(
+                        android.Manifest.permission.MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES);
         mContext = spy(ApplicationProvider.getApplicationContext());
         mResources = spy(mContext.getResources());
+
+        when(mContext.getPackageManager()).thenReturn(mPackageManager);
+        when(mPackageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE))
+                .thenReturn(false);
 
         when(mContext.getResources()).thenReturn(mResources);
         when(mResources.getBoolean(
@@ -143,9 +168,6 @@ public class AuthenticationPolicyServiceTest {
                 .thenReturn(MAX_ALLOWED_FAILED_AUTH_ATTEMPTS);
         when(mResources.getBoolean(
                 com.android.internal.R.bool.config_enableFailedAuthLockToggle)).thenReturn(true);
-
-        assumeTrue("Adaptive auth is disabled on device",
-                !mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE));
 
         when(mContext.getSystemService(BiometricManager.class)).thenReturn(mBiometricManager);
         when(mContext.getSystemService(KeyguardManager.class)).thenReturn(mKeyguardManager);
@@ -160,6 +182,10 @@ public class AuthenticationPolicyServiceTest {
         LocalServices.addService(WatchRangingServiceInternal.class, mWatchRangingService);
         LocalServices.removeServiceForTest(AgentAuthServiceInternal.class);
         LocalServices.addService(AgentAuthServiceInternal.class, mAgentAuthService);
+        if (agentAuthXdeviceToken()) {
+            LocalServices.removeServiceForTest(AuthenticationPolicySettingsInternal.class);
+            LocalServices.addService(AuthenticationPolicySettingsInternal.class, mSettings);
+        }
 
         if (secureLockdown()) {
             LocalServices.removeServiceForTest(SecureLockDeviceServiceInternal.class);
@@ -191,9 +217,16 @@ public class AuthenticationPolicyServiceTest {
 
     @After
     public void tearDown() throws Exception {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .dropShellPermissionIdentity();
         LocalServices.removeServiceForTest(LockSettingsInternal.class);
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
         LocalServices.removeServiceForTest(UserManagerInternal.class);
+        LocalServices.removeServiceForTest(WatchRangingServiceInternal.class);
+        LocalServices.removeServiceForTest(AgentAuthServiceInternal.class);
+        if (agentAuthXdeviceToken()) {
+            LocalServices.removeServiceForTest(AuthenticationPolicySettingsInternal.class);
+        }
         if (secureLockdown()) {
             LocalServices.removeServiceForTest(SecureLockDeviceServiceInternal.class);
         }
@@ -576,60 +609,6 @@ public class AuthenticationPolicyServiceTest {
         }
     }
 
-    @Test
-    @EnableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testSetAgentAuthorizedByDeviceId_callsAgentAuthService()
-            throws RemoteException {
-        int deviceId = 456;
-        when(mAgentAuthService.setOverrideForDeviceId(PRIMARY_USER_ID, deviceId, true)).thenReturn(true);
-
-        boolean result = mAuthenticationPolicyService.getBinderService()
-                .setAgentAuthorizedByDeviceId(UserHandle.of(PRIMARY_USER_ID), deviceId, true);
-
-        assertThat(result).isTrue();
-        verify(mAgentAuthService).setOverrideForDeviceId(PRIMARY_USER_ID, deviceId, true);
-    }
-
-    @Test
-    @DisableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testSetAgentAuthorizedByDeviceId_flagDisabled_returnsFalse()
-            throws RemoteException {
-        int deviceId = 456;
-
-        boolean result = mAuthenticationPolicyService.getBinderService()
-                .setAgentAuthorizedByDeviceId(UserHandle.of(PRIMARY_USER_ID), deviceId, true);
-
-        assertThat(result).isFalse();
-        verify(mAgentAuthService, never()).setOverrideForDeviceId(anyInt(), anyInt(), anyBoolean());
-    }
-
-    @Test
-    @EnableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testSetAgentAuthorizedByAssociationId_callsAgentAuthService()
-            throws RemoteException {
-        int associationId = 123;
-        when(mAgentAuthService.setOverrideForAssociationId(PRIMARY_USER_ID, associationId, true)).thenReturn(true);
-
-        boolean result = mAuthenticationPolicyService.getBinderService()
-                .setAgentAuthorizedByAssociationId(UserHandle.of(PRIMARY_USER_ID), associationId, true);
-
-        assertThat(result).isTrue();
-        verify(mAgentAuthService).setOverrideForAssociationId(PRIMARY_USER_ID, associationId, true);
-    }
-
-    @Test
-    @DisableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testSetAgentAuthorizedByAssociationId_flagDisabled_returnsFalse()
-            throws RemoteException {
-        int associationId = 123;
-
-        boolean result = mAuthenticationPolicyService.getBinderService()
-                .setAgentAuthorizedByAssociationId(UserHandle.of(PRIMARY_USER_ID), associationId, true);
-
-        assertThat(result).isFalse();
-        verify(mAgentAuthService, never()).setOverrideForAssociationId(anyInt(), anyInt(), anyBoolean());
-    }
-
     private void verifyNotLockDevice(int expectedCntFailedAttempts, int userId) {
         assertEquals(expectedCntFailedAttempts,
                 mAuthenticationPolicyService.mFailedAttemptsForUser.get(userId));
@@ -678,71 +657,179 @@ public class AuthenticationPolicyServiceTest {
     }
 
     @Test
-    @EnableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testIsAgentAuthorizedByDeviceId_callsAgentAuthService() throws RemoteException {
-        int deviceId = 456;
-        when(mAgentAuthService.isAgentAuthorizedByDeviceId(PRIMARY_USER_ID, deviceId))
-                .thenReturn(true);
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSubServicesNull_flagEnabled() throws Exception {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity(
+                        "android.permission.MANAGE_SECURE_LOCK_DEVICE",
+                        "android.permission.USE_BIOMETRIC_INTERNAL"
+                );
+        try {
+            // Remove services to simulate they are not started (e.g. on watch)
+            LocalServices.removeServiceForTest(SecureLockDeviceServiceInternal.class);
+            LocalServices.removeServiceForTest(WatchRangingServiceInternal.class);
 
-        boolean result = mAuthenticationPolicyService.getBinderService().isAgentAuthorizedByDeviceId(
-                UserHandle.of(PRIMARY_USER_ID), deviceId);
+            // Re-construct service with the flag enabled and services missing
+            AuthenticationPolicyService service =
+                    new AuthenticationPolicyService(mContext, mLockPatternUtils);
+            service.init();
 
-        assertThat(result).isTrue();
-        verify(mAgentAuthService).isAgentAuthorizedByDeviceId(PRIMARY_USER_ID, deviceId);
+            IAuthenticationPolicyService binder = service.getBinderService();
+
+            assertEquals(AuthenticationPolicyManager.ERROR_UNSUPPORTED,
+                    binder.getSecureLockDeviceAvailability(UserHandle.of(PRIMARY_USER_ID)));
+            assertEquals(AuthenticationPolicyManager.ERROR_UNSUPPORTED,
+                    binder.enableSecureLockDevice(UserHandle.of(PRIMARY_USER_ID), null));
+            assertEquals(AuthenticationPolicyManager.ERROR_UNSUPPORTED,
+                    binder.disableSecureLockDevice(UserHandle.of(PRIMARY_USER_ID), null));
+            assertThat(binder.isSecureLockDeviceEnabled()).isFalse();
+
+            IProximityResultCallback callback1 = mock(IProximityResultCallback.class);
+            binder.startWatchRangingForIdentityCheck(123L, callback1);
+            verify(callback1).onError(eq(ProximityResultCode.PRIMARY_DEVICE_RANGING_NOT_SUPPORTED));
+
+            IProximityResultCallback callback2 = mock(IProximityResultCallback.class);
+            binder.isWatchRangingAvailable(callback2);
+            verify(callback2).onError(eq(ProximityResultCode.PRIMARY_DEVICE_RANGING_NOT_SUPPORTED));
+
+            binder.cancelWatchRangingForRequestId(123L);
+        } finally {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .dropShellPermissionIdentity();
+        }
     }
 
     @Test
-    @DisableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testIsAgentAuthorizedByDeviceId_flagDisabled_returnsFalse() throws RemoteException {
-        int deviceId = 456;
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testCreateCrossDeviceAuthenticationRequestForCaller_success() throws Exception {
+        ICreateCrossDeviceAuthenticationCallback callback =
+                mock(ICreateCrossDeviceAuthenticationCallback.class);
 
-        boolean result = mAuthenticationPolicyService.getBinderService().isAgentAuthorizedByDeviceId(
-                UserHandle.of(PRIMARY_USER_ID), deviceId);
+        when(mPackageManager.getPackagesForUid(anyInt()))
+                .thenReturn(new String[]{"com.example.app"});
 
-        assertThat(result).isFalse();
-        verify(mAgentAuthService, never()).isAgentAuthorizedByDeviceId(anyInt(), anyInt());
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        ParcelUuid associationToken = new ParcelUuid(UUID.randomUUID());
+        binder.createCrossDeviceAuthenticationRequestForCaller(associationToken, callback);
+
+        verify(mAgentAuthService).createCrossDeviceAuthenticationRequest(
+                anyInt(), eq(associationToken.getUuid()), eq("com.example.app"), eq(callback));
     }
 
     @Test
-    @EnableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testIsAgentAuthorized_callsAgentAuthService() throws RemoteException {
-        DeviceId deviceId = new DeviceId.Builder().setCustomId("123").build();
-        int mainDeviceId = Context.DEVICE_ID_DEFAULT;
-        when(mAgentAuthService.isAgentAuthorized(PRIMARY_USER_ID, mainDeviceId, deviceId))
-                .thenReturn(true);
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testCreateCrossDeviceAuthenticationRequestForCaller_unknownPackage_callsOnError() throws Exception {
+        ICreateCrossDeviceAuthenticationCallback callback =
+                mock(ICreateCrossDeviceAuthenticationCallback.class);
 
-        boolean result = mAuthenticationPolicyService.getBinderService().isAgentAuthorized(
-                UserHandle.of(PRIMARY_USER_ID), mainDeviceId, deviceId);
+        when(mPackageManager.getPackagesForUid(anyInt())).thenReturn(null);
 
-        assertThat(result).isTrue();
-        verify(mAgentAuthService).isAgentAuthorized(PRIMARY_USER_ID, mainDeviceId, deviceId);
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        ParcelUuid associationToken = new ParcelUuid(UUID.randomUUID());
+        binder.createCrossDeviceAuthenticationRequestForCaller(associationToken, callback);
+
+        verify(callback).onError(
+                eq(CrossDeviceAuthenticationException.ERROR_INVALID_PACKAGE), any());
+        verify(mAgentAuthService, never())
+                .createCrossDeviceAuthenticationRequest(anyInt(), any(), any(), any());
     }
 
     @Test
-    @DisableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testIsAgentAuthorized_flagDisabled_returnsFalse() throws RemoteException {
-        DeviceId deviceId = new DeviceId.Builder().setCustomId("123").build();
-        int mainDeviceId = Context.DEVICE_ID_DEFAULT;
-
-        boolean result = mAuthenticationPolicyService.getBinderService().isAgentAuthorized(
-                UserHandle.of(PRIMARY_USER_ID), mainDeviceId, deviceId);
-
-        assertThat(result).isFalse();
-        verify(mAgentAuthService, never()).isAgentAuthorized(anyInt(), anyInt(), any());
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSetCrossDeviceMessageValidityIntervalMinutes_success() throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        binder.setCrossDeviceMessageValidityIntervalMinutes(UserHandle.of(PRIMARY_USER_ID), 15);
+        verify(mSettings).setCrossDeviceMessageValidityIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)), eq(15));
     }
 
     @Test
-    @EnableFlags(android.companion.Flags.FLAG_SUPPORT_AI_AGENT)
-    public void testIsAgentAuthorizedByAssociationId_callsAgentAuthService()
-            throws RemoteException {
-        int associationId = 123;
-        when(mAgentAuthService.isAgentAuthorizedByAssociationId(PRIMARY_USER_ID, associationId))
-                .thenReturn(true);
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSetCrossDeviceMessageValidityIntervalMinutes_resetToDefault() throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        binder.setCrossDeviceMessageValidityIntervalMinutes(UserHandle.of(PRIMARY_USER_ID), 0);
+        verify(mSettings).setCrossDeviceMessageValidityIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)),
+                eq(DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES));
 
-        boolean result = mAuthenticationPolicyService.getBinderService()
-                .isAgentAuthorizedByAssociationId(UserHandle.of(PRIMARY_USER_ID), associationId);
+        binder.setCrossDeviceMessageValidityIntervalMinutes(UserHandle.of(PRIMARY_USER_ID), -5);
+        verify(mSettings, times(2)).setCrossDeviceMessageValidityIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)),
+                eq(DEFAULT_CROSS_DEVICE_MESSAGE_VALIDITY_INTERVAL_MINUTES));
+    }
 
-        assertThat(result).isTrue();
-        verify(mAgentAuthService).isAgentAuthorizedByAssociationId(PRIMARY_USER_ID, associationId);
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSetCrossDeviceMessageValidityIntervalMinutes_invalidValues_throwsException()
+            throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        assertThrows(IllegalArgumentException.class,
+                () -> binder.setCrossDeviceMessageValidityIntervalMinutes(
+                        UserHandle.of(PRIMARY_USER_ID), 61));
+        verify(mSettings, never()).setCrossDeviceMessageValidityIntervalMinutes(
+                any(UserHandle.class), anyInt());
+    }
+
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testGetCrossDeviceMessageValidityIntervalMinutes_success() throws Exception {
+        when(mSettings.getCrossDeviceMessageValidityIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)))).thenReturn(20);
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        assertEquals(20, binder.getCrossDeviceMessageValidityIntervalMinutes(
+                UserHandle.of(PRIMARY_USER_ID)));
+    }
+
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSetCrossDeviceLastStrongAuthenticationIntervalMinutes_success()
+            throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        binder.setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                UserHandle.of(PRIMARY_USER_ID), 30);
+        verify(mSettings).setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)), eq(30));
+    }
+
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testSetCrossDeviceLastStrongAuthenticationIntervalMinutes_resetToDefault()
+            throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        binder.setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                UserHandle.of(PRIMARY_USER_ID), 0);
+        verify(mSettings).setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)),
+                eq(DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES));
+
+        binder.setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                UserHandle.of(PRIMARY_USER_ID), -5);
+        verify(mSettings, times(2)).setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)),
+                eq(DEFAULT_CROSS_DEVICE_LAST_STRONG_AUTHENTICATION_INTERVAL_MINUTES));
+    }
+
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void
+        testSetCrossDeviceLastStrongAuthenticationIntervalMinutes_invalidValues_throwsException()
+                throws Exception {
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        assertThrows(IllegalArgumentException.class,
+                () -> binder.setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                        UserHandle.of(PRIMARY_USER_ID), 61));
+        verify(mSettings, never()).setCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                any(UserHandle.class), anyInt());
+    }
+
+    @Test
+    @EnableFlags({FLAG_AGENT_AUTH_XDEVICE_TOKEN})
+    public void testGetCrossDeviceLastStrongAuthenticationIntervalMinutes_success()
+            throws Exception {
+        when(mSettings.getCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                eq(UserHandle.of(PRIMARY_USER_ID)))).thenReturn(45);
+        IAuthenticationPolicyService binder = mAuthenticationPolicyService.getBinderService();
+        assertEquals(45, binder.getCrossDeviceLastStrongAuthenticationIntervalMinutes(
+                UserHandle.of(PRIMARY_USER_ID)));
     }
 }

@@ -17,6 +17,7 @@
 package com.android.systemui.notifications.ui.composable
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,18 +29,22 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.onUnplaced
+import com.android.systemui.Flags
 import com.android.systemui.notifications.ui.composable.Notifications.Elements
+import com.android.systemui.res.R
+import com.android.systemui.scene.ui.composable.ShadeDimens
+import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
 
 /**
  * The fundamental composable that reserves space for the main list of notifications.
  *
+ * @param tag used in Compose debug logs.
  * @param stackScrollView The legacy view that hosts the notification stack.
- * @param useStackBounds A lambda to determine whether this instance should report its bounds. This
- *   is used to avoid conflicting bounds updates during scene transitions when multiple placeholders
- *   might co-exist.
  * @param viewModel The view model for placeholder state.
  * @param modifier The [Modifier] to be applied to this placeholder.
  */
@@ -47,18 +52,30 @@ import com.android.systemui.statusbar.notification.stack.ui.viewmodel.Notificati
 internal fun ContentScope.StackPlaceholder(
     tag: String,
     viewModel: NotificationsPlaceholderViewModel,
+    stackScrollView: NotificationScrollView,
     modifier: Modifier = Modifier,
 ) {
+    val resources = LocalResources.current
+    val stackTopPaddingPx =
+        if (Flags.unifiedShadeDimensions()) {
+            val density = LocalDensity.current
+            with(density) { ShadeDimens.Notifications.contentPaddingTop.toPx() }
+        } else {
+            resources.getDimensionPixelSize(R.dimen.notification_side_paddings_single).toFloat()
+        }
+
     Box(
         modifier =
             modifier
                 .element(Elements.StackPlaceholder)
+                .fillMaxWidth()
+                .notificationStackHeight(view = stackScrollView, constrainToMaxHeight = true)
                 .debugBackground(viewModel, DEBUG_STACK_COLOR)
                 .onSizeChanged { size ->
                     debugLog(viewModel) { "$tag.STACK onSizeChanged: size=$size" }
                 }
                 .onPlaced { coordinates: LayoutCoordinates ->
-                    // NOTE: positionInWindow.y scrolls off screen, but boundsInWindow.top won't
+                    // NOTE: positionInWindow.y scrolls off-screen, but boundsInWindow.top won't
                     val positionInWindow = coordinates.positionInWindow()
                     debugLog(viewModel) {
                         "$tag.STACK onPlaced:" +
@@ -66,7 +83,7 @@ internal fun ContentScope.StackPlaceholder(
                             " position=$positionInWindow" +
                             " bounds=${coordinates.boundsInWindow()}"
                     }
-                    viewModel.setStackScrollTop(positionInWindow.y)
+                    viewModel.setStackScrollTop(positionInWindow.y, stackTopPaddingPx)
                 }
                 .onUnplaced {
                     debugLog(viewModel) { "$tag.STACK onUnplaced" }

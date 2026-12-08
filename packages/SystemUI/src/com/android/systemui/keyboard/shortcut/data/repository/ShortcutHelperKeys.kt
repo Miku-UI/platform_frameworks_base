@@ -20,8 +20,12 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.KeyEvent.KEYCODE_ALT_LEFT
 import android.view.KeyEvent.KEYCODE_ALT_RIGHT
+import android.view.KeyEvent.KEYCODE_APOSTROPHE
 import android.view.KeyEvent.KEYCODE_BACK
+import android.view.KeyEvent.KEYCODE_BACKSLASH
 import android.view.KeyEvent.KEYCODE_BREAK
+import android.view.KeyEvent.KEYCODE_BRIGHTNESS_DOWN
+import android.view.KeyEvent.KEYCODE_BRIGHTNESS_UP
 import android.view.KeyEvent.KEYCODE_BUTTON_A
 import android.view.KeyEvent.KEYCODE_BUTTON_B
 import android.view.KeyEvent.KEYCODE_BUTTON_C
@@ -35,6 +39,8 @@ import android.view.KeyEvent.KEYCODE_BUTTON_START
 import android.view.KeyEvent.KEYCODE_BUTTON_X
 import android.view.KeyEvent.KEYCODE_BUTTON_Y
 import android.view.KeyEvent.KEYCODE_BUTTON_Z
+import android.view.KeyEvent.KEYCODE_COMMA
+import android.view.KeyEvent.KEYCODE_CONTEXTUAL_INSERT
 import android.view.KeyEvent.KEYCODE_CTRL_LEFT
 import android.view.KeyEvent.KEYCODE_CTRL_RIGHT
 import android.view.KeyEvent.KEYCODE_DEL
@@ -66,6 +72,7 @@ import android.view.KeyEvent.KEYCODE_HOME
 import android.view.KeyEvent.KEYCODE_I
 import android.view.KeyEvent.KEYCODE_INSERT
 import android.view.KeyEvent.KEYCODE_KATAKANA_HIRAGANA
+import android.view.KeyEvent.KEYCODE_LEFT_BRACKET
 import android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
 import android.view.KeyEvent.KEYCODE_MEDIA_NEXT
 import android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
@@ -101,10 +108,13 @@ import android.view.KeyEvent.KEYCODE_PAGE_DOWN
 import android.view.KeyEvent.KEYCODE_PAGE_UP
 import android.view.KeyEvent.KEYCODE_PERIOD
 import android.view.KeyEvent.KEYCODE_RECENT_APPS
+import android.view.KeyEvent.KEYCODE_RIGHT_BRACKET
 import android.view.KeyEvent.KEYCODE_SCREENSHOT
 import android.view.KeyEvent.KEYCODE_SCROLL_LOCK
+import android.view.KeyEvent.KEYCODE_SEMICOLON
 import android.view.KeyEvent.KEYCODE_SHIFT_LEFT
 import android.view.KeyEvent.KEYCODE_SHIFT_RIGHT
+import android.view.KeyEvent.KEYCODE_SLASH
 import android.view.KeyEvent.KEYCODE_SPACE
 import android.view.KeyEvent.KEYCODE_SYSRQ
 import android.view.KeyEvent.KEYCODE_TAB
@@ -152,6 +162,14 @@ object ShortcutHelperKeys {
         mapOf(
             KEYCODE_HOME to { context -> context.getString(R.string.keyboard_key_home) },
             KEYCODE_BACK to { context -> context.getString(R.string.keyboard_key_back) },
+            KEYCODE_BRIGHTNESS_DOWN to
+                { context ->
+                    context.getString(R.string.keyboard_key_brightness_down)
+                },
+            KEYCODE_BRIGHTNESS_UP to
+                { context ->
+                    context.getString(R.string.keyboard_key_brightness_up)
+                },
             KEYCODE_RECENT_APPS to { context -> context.getString(R.string.accessibility_recent) },
             KEYCODE_DPAD_UP to { context -> context.getString(R.string.keyboard_key_dpad_up) },
             KEYCODE_DPAD_DOWN to { context -> context.getString(R.string.keyboard_key_dpad_down) },
@@ -262,6 +280,10 @@ object ShortcutHelperKeys {
             KEYCODE_MOVE_HOME to { context -> context.getString(R.string.keyboard_key_move_home) },
             KEYCODE_MOVE_END to { context -> context.getString(R.string.keyboard_key_move_end) },
             KEYCODE_INSERT to { context -> context.getString(R.string.keyboard_key_insert) },
+            KEYCODE_CONTEXTUAL_INSERT to
+                { context ->
+                    context.getString(R.string.keyboard_key_quick_insert)
+                },
             KEYCODE_F1 to { _ -> "F1" },
             KEYCODE_F2 to { _ -> "F2" },
             KEYCODE_F3 to { _ -> "F3" },
@@ -278,6 +300,13 @@ object ShortcutHelperKeys {
             KEYCODE_MINUS to { _ -> "-" },
             KEYCODE_GRAVE to { _ -> "`" },
             KEYCODE_EQUALS to { _ -> "=" },
+            KEYCODE_SEMICOLON to { _ -> ";" },
+            KEYCODE_APOSTROPHE to { _ -> "'" },
+            KEYCODE_SLASH to { _ -> "/" },
+            KEYCODE_BACKSLASH to { _ -> "\\" },
+            KEYCODE_COMMA to { _ -> "," },
+            KEYCODE_LEFT_BRACKET to { _ -> "[" },
+            KEYCODE_RIGHT_BRACKET to { _ -> "]" },
             KEYCODE_NUMPAD_0 to
                 { context ->
                     context.getString(R.string.keyboard_key_numpad_template, "0")

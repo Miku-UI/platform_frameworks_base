@@ -17,6 +17,9 @@
 package com.android.systemui.notifications.intelligence.rules.ui.viewmodel
 
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.applicationCoroutineScope
+import com.android.systemui.kosmos.testDispatcher
+import com.android.systemui.notifications.content.icon.mockAppIconProvider
 import com.android.systemui.notifications.intelligence.rules.domain.interactor.fakeContactsInteractor
 import com.android.systemui.notifications.intelligence.rules.domain.interactor.notificationRulesInteractor
 import com.android.systemui.notifications.intelligence.rules.shared.notificationRulesLogBuffer
@@ -31,6 +34,9 @@ val Kosmos.notificationRulesScreenViewModelFactory by
                     backStack = backStack,
                     notificationRulesInteractor,
                     fakeContactsInteractor,
+                    mockAppIconProvider,
+                    applicationCoroutineScope,
+                    testDispatcher,
                     notificationRulesLogBuffer,
                 )
             }

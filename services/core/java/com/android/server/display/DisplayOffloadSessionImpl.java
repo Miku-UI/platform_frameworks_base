@@ -147,7 +147,7 @@ public class DisplayOffloadSessionImpl implements DisplayManagerInternal.Display
             }
         } finally {
             Trace.traceEnd(Trace.TRACE_TAG_POWER);
-            FrameworkStatsLog.write(FrameworkStatsLog.DISPLAY_SWITCH_TO_AP_ISSUED);
+            FrameworkStatsLog.write(FrameworkStatsLog.DISPLAY_SWITCH_TO_AP_ISSUED, true);
         }
     }
 
@@ -157,7 +157,12 @@ public class DisplayOffloadSessionImpl implements DisplayManagerInternal.Display
     }
 
     @Override
-    public float getDozeBrightness() {
-        return mDisplayPowerController.getDozeBrightnessForOffload();
+    public float getBrightnessSetting() {
+        return mDisplayPowerController.getScreenBrightnessSetting();
+    }
+
+    @Override
+    public float getDozeBrightnessSetting() {
+        return mDisplayPowerController.getDozeBrightnessSetting();
     }
 }

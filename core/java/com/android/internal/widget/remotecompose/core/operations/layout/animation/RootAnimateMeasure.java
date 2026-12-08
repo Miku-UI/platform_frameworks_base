@@ -22,9 +22,7 @@ import com.android.internal.widget.remotecompose.core.RemoteContext;
 import com.android.internal.widget.remotecompose.core.operations.layout.Component;
 import com.android.internal.widget.remotecompose.core.operations.layout.measure.ComponentMeasure;
 
-/**
- * Specialized AnimateMeasure for root components that handles document origin transitions.
- */
+/** Specialized AnimateMeasure for root components that handles document origin transitions. */
 public class RootAnimateMeasure extends AnimateMeasure {
     protected float mOriginalOriginX;
     protected float mOriginalOriginY;
@@ -47,15 +45,60 @@ public class RootAnimateMeasure extends AnimateMeasure {
             @NonNull AnimationSpec.ANIMATION enterAnimation,
             @NonNull AnimationSpec.ANIMATION exitAnimation,
             int motionEasingType,
-            int visibilityEasingType) {
-        super(startTime, component, original, target,
-                duration, durationVisibilityChange,
-                enterAnimation, exitAnimation,
-                motionEasingType, visibilityEasingType);
+            int visibilityEasingType,
+            int enterFunctionId,
+            int exitFunctionId) {
+        super(
+                startTime,
+                component,
+                original,
+                target,
+                duration,
+                durationVisibilityChange,
+                enterAnimation,
+                exitAnimation,
+                motionEasingType,
+                visibilityEasingType,
+                enterFunctionId,
+                exitFunctionId);
         this.mOriginalOriginX = originalOriginX;
         this.mOriginalOriginY = originalOriginY;
         this.mTargetOriginX = targetOriginX;
         this.mTargetOriginY = targetOriginY;
+    }
+
+    public RootAnimateMeasure(
+            long startTime,
+            @NonNull Component component,
+            @NonNull ComponentMeasure original,
+            @NonNull ComponentMeasure target,
+            float originalOriginX,
+            float originalOriginY,
+            float targetOriginX,
+            float targetOriginY,
+            float duration,
+            float durationVisibilityChange,
+            @NonNull AnimationSpec.ANIMATION enterAnimation,
+            @NonNull AnimationSpec.ANIMATION exitAnimation,
+            int motionEasingType,
+            int visibilityEasingType) {
+        this(
+                startTime,
+                component,
+                original,
+                target,
+                originalOriginX,
+                originalOriginY,
+                targetOriginX,
+                targetOriginY,
+                duration,
+                durationVisibilityChange,
+                enterAnimation,
+                exitAnimation,
+                motionEasingType,
+                visibilityEasingType,
+                -1,
+                -1);
     }
 
     @Override
@@ -76,8 +119,8 @@ public class RootAnimateMeasure extends AnimateMeasure {
     }
 
     @Override
-    public void updateTarget(@NonNull RemoteContext context, @NonNull ComponentMeasure measure,
-            long currentTime) {
+    public void updateTarget(
+            @NonNull RemoteContext context, @NonNull ComponentMeasure measure, long currentTime) {
         float currentOriginX = mOriginalOriginX * (1 - mP) + mTargetOriginX * mP;
         float currentOriginY = mOriginalOriginY * (1 - mP) + mTargetOriginY * mP;
 

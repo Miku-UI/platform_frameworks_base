@@ -17,7 +17,10 @@
 package com.android.systemui.qs.tiles.impl.cell.ui.mapper
 
 import android.content.res.Resources
+import android.text.TextUtils
+import android.widget.Button
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.ui.model.QSTileDataToStateMapper
@@ -59,12 +62,21 @@ constructor(
                 iconResId = R.drawable.ic_cell_off
             }
 
-            icon =
-                Icon.Loaded(
-                    resources.getDrawable(iconResId, theme),
-                    contentDescription = null,
-                    iconResId,
-                )
+            if (iconResId != config.uiConfig.iconRes) {
+                icon =
+                    Icon.Loaded(
+                        resources.getDrawable(iconResId, theme),
+                        contentDescription = null,
+                        iconResId,
+                    )
+            }
+            if (QsTilesAccessibilityImprovements.isEnabled) {
+                expandedAccessibilityClass = Button::class
+                if (!TextUtils.isEmpty(secondaryLabel)) {
+                    contentDescription = "$label, $secondaryLabel"
+                }
+            }
+
             supportedActions = buildSet {
                 add(QSTileState.UserAction.CLICK)
                 add(QSTileState.UserAction.LONG_CLICK)

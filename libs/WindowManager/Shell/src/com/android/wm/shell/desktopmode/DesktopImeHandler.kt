@@ -25,7 +25,6 @@ import android.os.IBinder
 import android.view.SurfaceControl.Transaction
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.animation.PathInterpolator
-import android.window.DesktopExperienceFlags
 import android.window.TransitionInfo
 import android.window.TransitionRequestInfo
 import android.window.WindowContainerTransaction
@@ -66,11 +65,9 @@ class DesktopImeHandler(
     }
 
     private fun onInit() {
-        if (DesktopExperienceFlags.ENABLE_DESKTOP_IME_BUGFIX.isTrue()) {
-            displayImeController.addPositionProcessor(this)
-            desktopModeWindowDecorViewModel.ifPresent { it ->
-                it.registerCaptionTouchStatusListener(this)
-            }
+        displayImeController.addPositionProcessor(this)
+        desktopModeWindowDecorViewModel.ifPresent { it ->
+            it.registerCaptionTouchStatusListener(this)
         }
     }
 
@@ -102,11 +99,11 @@ class DesktopImeHandler(
         if (showing) {
             // If user is still pressing the caption, we shouldn't move the task.
             if (isCaptionPressed) {
-                logD("Caption is pressed, do not move task with IME")
+                ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Caption is pressed, do not move task with IME")
                 return IME_ANIMATION_DEFAULT
             }
 
-            val currentTopTask = getFocusedTask(displayId) ?: return IME_ANIMATION_DEFAULT
+            val currentTopTask = getFocusedTask() ?: return IME_ANIMATION_DEFAULT
             if (!userRepositories.current.isActiveTask(currentTopTask.taskId))
                 return IME_ANIMATION_DEFAULT
 
@@ -148,7 +145,7 @@ class DesktopImeHandler(
 
             val finalBounds = Rect(taskBounds.left, finalTop, taskBounds.right, finalBottom)
 
-            logD("Moving task %d due to IME", imeTarget.topTask.taskId)
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Moving task %d due to IME", imeTarget.topTask.taskId)
             val wct = WindowContainerTransaction().setBounds(imeTarget.topTask.token, finalBounds)
             imeTriggeredTransition = transitions.startTransition(TRANSIT_CHANGE, wct, this)
             taskToImeTarget[currentTopTask.taskId]?.newBounds = finalBounds
@@ -161,7 +158,7 @@ class DesktopImeHandler(
                 if (task.configuration.windowConfiguration.bounds == imeTarget.newBounds) {
                     val finalBounds = imeTarget.previousBounds ?: return@forEach
 
-                    logD("Restoring task %d due to IME", taskId)
+                    ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Restoring task %d due to IME", taskId)
                     // Restore the previous bounds if they exist
                     wct.setBounds(imeTarget.topTask.token, finalBounds)
                 }
@@ -175,7 +172,7 @@ class DesktopImeHandler(
         return IME_ANIMATION_DEFAULT
     }
 
-    private fun getFocusedTask(displayId: Int): ActivityManager.RunningTaskInfo? =
+    private fun getFocusedTask(): ActivityManager.RunningTaskInfo? =
         shellTaskOrganizer.getRunningTaskInfo(focusTransitionObserver.globallyFocusedTaskId)
 
     /**
@@ -272,12 +269,6 @@ class DesktopImeHandler(
         transition: IBinder,
         request: TransitionRequestInfo,
     ): WindowContainerTransaction? = null
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     override fun onCaptionPressed() {
         isCaptionPressed = true

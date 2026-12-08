@@ -18,6 +18,7 @@ package android.location;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -72,7 +73,7 @@ public final class GnssStatus implements Parcelable {
     /** Constellation type constant for IRNSS. */
     public static final int CONSTELLATION_IRNSS = 7;
 
-    /** @hide */
+    @Hide
     public static final int CONSTELLATION_COUNT = 8;
 
     private static final int SVID_FLAGS_NONE = 0;
@@ -115,9 +116,8 @@ public final class GnssStatus implements Parcelable {
 
     /**
      * Constellation type.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
         CONSTELLATION_UNKNOWN,
@@ -155,8 +155,8 @@ public final class GnssStatus implements Parcelable {
      * @param elapsedRealtimeUncertaintyNanos Array of elapsed real-time uncertainty values in
      *     nanoseconds for each satellite.
      * @return A new {@link GnssStatus} object wrapping the provided data.
-     * @hide
      */
+    @Hide
     @NonNull
     public static GnssStatus create(
             int svCount,
@@ -278,6 +278,9 @@ public final class GnssStatus implements Parcelable {
      *   <li>IRNSS: 1-14
      * </ul>
      *
+     * <p>See <a href="https://files.igs.org/pub/data/format/rinex_4.00.pdf">RINEX (The Receiver
+     * Independent Exchange Format) Version 4.00</a>.
+     *
      * @param satelliteIndex An index from zero to {@link #getSatelliteCount()} - 1
      */
     @FlaggedApi(Flags.FLAG_GNSS_QZSS_SVID_RANGE_EXTENSION)
@@ -338,6 +341,22 @@ public final class GnssStatus implements Parcelable {
     /**
      * Reports whether the satellite at the specified index was used in the calculation of the most
      * recent position fix.
+     *
+     * <p>This flag must be set to true only if both of the following conditions are met:
+     *
+     * <ol>
+     *   <li>Fresh data from the respective satellite arrives at the Position Engine (PE).</li>
+     *   <li>The PE uses this fresh data.</li>
+     * </ol>
+     *
+     * <p>Data is considered fresh as long as it arrives from the Measurement Engine (ME) less than
+     * 1 second ago.
+     *
+     * <p>If this flag is true, then there must be a corresponding GnssMeasurement reported less
+     * than 1 second ago. However, raw measurements reporting must not be affected by this flag.
+     *
+     * <p>Note that the PE might use an older measurement for an extended time, but this flag must
+     * be set to false in that case.
      *
      * @param satelliteIndex An index from zero to {@link #getSatelliteCount()} - 1
      */
@@ -466,8 +485,8 @@ public final class GnssStatus implements Parcelable {
      *
      * @param constellationType the constellation type.
      * @return the string representation.
-     * @hide
      */
+    @Hide
     @NonNull
     public static String constellationTypeToString(@ConstellationType int constellationType) {
         switch (constellationType) {

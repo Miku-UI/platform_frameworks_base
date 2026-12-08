@@ -17,6 +17,7 @@
 package android.media.quality;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.StringDef;
 import android.annotation.SystemApi;
@@ -52,7 +53,7 @@ public final class SoundProfile implements Parcelable {
     private final SoundProfileHandle mHandle;
 
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "TYPE_", value = {
             TYPE_SYSTEM,
@@ -74,7 +75,7 @@ public final class SoundProfile implements Parcelable {
      */
     public static final int TYPE_APPLICATION = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "ERROR_", value = {
             ERROR_UNKNOWN,
@@ -116,7 +117,7 @@ public final class SoundProfile implements Parcelable {
      */
     public static final int ERROR_NOT_ALLOWLISTED = 4;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @StringDef(prefix = "NAME_", value = {
             NAME_DEFAULT,
@@ -244,9 +245,8 @@ public final class SoundProfile implements Parcelable {
 
     /**
      * Creates a new SoundProfile.
-     *
-     * @hide
      */
+    @Hide
     public SoundProfile(
             @Nullable String id,
             int type,
@@ -282,8 +282,8 @@ public final class SoundProfile implements Parcelable {
 
     /**
      * Only used by system to assign the ID.
-     * @hide
      */
+    @Hide
     public void setProfileId(String id) {
         mId = id;
     }
@@ -346,8 +346,8 @@ public final class SoundProfile implements Parcelable {
 
     /**
      * Gets profile handle
-     * @hide
      */
+    @Hide
     @NonNull
     public SoundProfileHandle getHandle() {
         return mHandle;
@@ -392,8 +392,8 @@ public final class SoundProfile implements Parcelable {
 
         /**
          * Only used by system to assign the ID.
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setProfileId(@Nullable String id) {
             mId = id;
@@ -402,8 +402,6 @@ public final class SoundProfile implements Parcelable {
 
         /**
          * Sets profile type.
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -417,8 +415,6 @@ public final class SoundProfile implements Parcelable {
          * Sets input ID.
          *
          * @see SoundProfile#getInputId()
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -432,8 +428,6 @@ public final class SoundProfile implements Parcelable {
          * Sets package name of the profile.
          *
          * @see SoundProfile#getPackageName()
-         *
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MANAGE_GLOBAL_SOUND_QUALITY_SERVICE)
@@ -456,8 +450,8 @@ public final class SoundProfile implements Parcelable {
 
         /**
          * Sets profile handle.
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setHandle(@NonNull SoundProfileHandle handle) {
             mHandle = handle;

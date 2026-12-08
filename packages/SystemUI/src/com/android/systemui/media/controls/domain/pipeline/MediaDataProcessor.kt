@@ -43,7 +43,6 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
-import com.android.systemui.media.NotificationMediaManager.isPlayingState
 import com.android.systemui.media.controls.data.repository.MediaDataRepository
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager.Companion.isMediaNotification
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
@@ -58,6 +57,7 @@ import com.android.systemui.media.controls.ui.view.MediaViewHolder
 import com.android.systemui.media.controls.util.MediaControllerFactory
 import com.android.systemui.media.controls.util.MediaFlags
 import com.android.systemui.media.controls.util.MediaUiEventLogger
+import com.android.systemui.media.remedia.data.model.MediaDataUtils.isPlayingState
 import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -370,6 +370,27 @@ class MediaDataProcessor(
         }
     }
 
+    /**
+     * Called whenever the player has been paused or stopped for a while, or swiped from QQS/Gone.
+     * This will hide the player from QQS and Keyguard.
+     *
+     * @see MediaData.active
+     */
+    fun setInactive(
+        instanceId: InstanceId,
+        timedOut: Boolean,
+        forceUpdate: Boolean = false,
+    ): Boolean {
+        val mediaEntries = mediaDataRepository.mediaEntries.value
+        val filteredEntries = mediaEntries.filter { (_, data) -> data.instanceId == instanceId }
+        return if (filteredEntries.isNotEmpty()) {
+            setInactive(filteredEntries.keys.first(), timedOut, forceUpdate)
+            true
+        } else {
+            false
+        }
+    }
+
     /** Called when the player's [PlaybackState] has been updated with new actions and/or state */
     internal fun updateState(key: String, state: PlaybackState) {
         mediaDataRepository.mediaEntries.value[key]?.let {
@@ -383,7 +404,7 @@ class MediaDataProcessor(
                     val actions =
                         createActionsFromState(
                             it.packageName,
-                            mediaControllerFactory.create(it.token),
+                            mediaControllerFactory.create(token),
                             UserHandle(it.userId),
                         )
 
@@ -664,6 +685,8 @@ class MediaDataProcessor(
         val removed = mediaDataRepository.removeMediaEntry(key) ?: return
         if (keyguardUpdateMonitor.isUserInLockdown(removed.userId)) {
             logger.logMediaRemoved(removed.appUid, removed.packageName, removed.instanceId)
+            // Mark as not userInitiated so that NotificationManagerService does not remove
+            notifyMediaDataRemoved(key, userInitiated = false)
         } else if (isAbleToResume(removed)) {
             convertToResumePlayer(key, removed)
         } else {
@@ -748,6 +771,8 @@ class MediaDataProcessor(
             }
         val updated =
             data.copy(
+                appIcon = null,
+                device = null,
                 token = null,
                 actions = listOf(),
                 semanticActions = MediaButton(playOrPause = resumeAction),

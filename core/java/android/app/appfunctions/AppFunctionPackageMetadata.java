@@ -15,11 +15,9 @@
  */
 package android.app.appfunctions;
 
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS;
-
 import static java.util.Objects.requireNonNull;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.appsearch.GenericDocument;
 import android.os.Parcel;
@@ -29,7 +27,6 @@ import java.util.List;
 import java.util.Objects;
 
 /** Contains metadata about a package providing app functions. */
-@FlaggedApi(FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
 public final class AppFunctionPackageMetadata implements AbstractAppFunctionMetadata, Parcelable {
 
     @NonNull
@@ -48,9 +45,8 @@ public final class AppFunctionPackageMetadata implements AbstractAppFunctionMeta
 
     /**
      * The schema type for the package-level metadata used by AppFunction documents.
-     *
-     * @hide
      */
+    @Hide
     public static final String SCHEMA_TYPE = "AppFunctionPackageData";
 
     /**
@@ -61,9 +57,8 @@ public final class AppFunctionPackageMetadata implements AbstractAppFunctionMeta
 
     /**
      * Property name for the XML tag that defines the value of {@link #getPackageName}.
-     *
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_PACKAGE_NAME =
             AppFunctionStaticMetadataHelper.PROPERTY_PACKAGE_NAME;
 
@@ -86,8 +81,8 @@ public final class AppFunctionPackageMetadata implements AbstractAppFunctionMeta
      * @param packageName The name of the package.
      * @param topLevelMetadataDocuments The list of GenericDocuments comprising package-level
      *     documents in the database, excluding app functions.
-     * @hide
      */
+    @Hide
     public static AppFunctionPackageMetadata create(
             @NonNull String packageName, @NonNull List<GenericDocument> topLevelMetadataDocuments) {
         requireNonNull(packageName);

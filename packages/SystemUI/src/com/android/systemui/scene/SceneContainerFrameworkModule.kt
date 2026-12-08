@@ -21,7 +21,7 @@ import android.content.Context
 import com.android.compose.animation.scene.SceneKey
 import com.android.internal.widget.LockPatternUtils
 import com.android.systemui.CoreStartable
-import com.android.systemui.Flags.startOnGoneSceneIfNoLockscreen
+import com.android.systemui.Flags
 import com.android.systemui.notifications.ui.composable.NotificationsShadeSessionModule
 import com.android.systemui.res.R
 import com.android.systemui.scene.domain.SceneDomainModule
@@ -36,7 +36,7 @@ import com.android.systemui.scene.shared.model.SceneContainerConfig
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.SceneContainerTransitions
 import com.android.systemui.shade.shared.flag.DualShadeFlag
-import com.android.systemui.statusbar.quickactions.popups.StatusBarPopupChips
+import com.android.systemui.statusbar.quickactions.StatusBarQuickActionChips
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -57,13 +57,15 @@ import dagger.multibindings.IntoMap
             OccludedSceneModule::class,
             QuickSettingsSceneModule::class,
             ShadeSceneModule::class,
-            QuickActionsOverlayModule::class,
+            QuickActionOverlayModule::class,
             QuickSettingsShadeOverlayModule::class,
             NotificationsShadeOverlayModule::class,
             NotificationsShadeSessionModule::class,
             SceneDomainModule::class,
+            SupervisionSceneModule::class,
+            UserSelectionSceneModule::class,
 
-            // List SceneResolver modules for supported SceneFamilies
+            // List SceneResolver modules for supported SceneFamilies.
             HomeSceneFamilyResolverModule::class,
         ]
 )
@@ -94,7 +96,10 @@ interface SceneContainerFrameworkModule {
     companion object {
 
         private fun determineInitialScene(lockPatternUtils: LockPatternUtils): SceneKey {
-            if (!startOnGoneSceneIfNoLockscreen()) {
+            // TODO(b/491405729): Consider setting the UserSelectionScene as the initial one in some
+            // scenarios.
+
+            if (!Flags.startOnGoneSceneIfNoLockscreen()) {
                 return Scenes.Lockscreen
             }
 
@@ -126,13 +131,18 @@ interface SceneContainerFrameworkModule {
                 !DualShadeFlag.isEnabled ||
                     context.resources.getBoolean(R.bool.config_includeQSAndShadeScenes)
 
+            val includeUserSelectionScene = Flags.enableHsumLoginScreenInSysui()
+            val includeSupervisionScene = Flags.supervisionLockscreenScene()
+
             return SceneContainerConfig(
                 // Note that this list is in z-order. The first one is the bottom-most and the last
                 // one is top-most.
                 sceneKeys =
                     listOfNotNull(
                         Scenes.Gone,
+                        Scenes.Supervision.takeIf { includeSupervisionScene },
                         Scenes.Communal,
+                        Scenes.UserSelection.takeIf { includeUserSelectionScene },
                         Scenes.Dream,
                         Scenes.Occluded,
                         Scenes.Lockscreen,
@@ -142,9 +152,9 @@ interface SceneContainerFrameworkModule {
                 initialSceneKey = determineInitialScene(lockPatternUtils),
                 overlayKeys =
                     listOfNotNull(
-                        Overlays.NotificationsShade,
-                        Overlays.QuickSettingsShade,
-                        Overlays.QuickActions.takeIf { StatusBarPopupChips.isEnabled },
+                        Overlays.NotificationsShade.takeIf { DualShadeFlag.isEnabled },
+                        Overlays.QuickSettingsShade.takeIf { DualShadeFlag.isEnabled },
+                        Overlays.QuickAction.takeIf { StatusBarQuickActionChips.isEnabled },
                         Overlays.Bouncer,
                     ),
                 navigationDistances =
@@ -158,6 +168,14 @@ interface SceneContainerFrameworkModule {
                                 Scenes.Occluded to 3,
                             )
                         )
+
+                        if (includeSupervisionScene) {
+                            put(Scenes.Supervision, 1)
+                        }
+
+                        if (includeUserSelectionScene) {
+                            put(Scenes.UserSelection, 0)
+                        }
 
                         if (includeShadeAndQSScenes) {
                             putAll(arrayOf(Scenes.Shade to 4, Scenes.QuickSettings to 5))

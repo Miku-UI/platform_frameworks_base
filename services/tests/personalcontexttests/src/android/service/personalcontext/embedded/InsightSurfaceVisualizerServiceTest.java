@@ -15,32 +15,27 @@
  */
 
 package android.service.personalcontext.embedded;
-
-import static android.view.View.MeasureSpec.makeMeasureSpec;
-
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.personalcontext.IOpCallback;
+import android.app.personalcontext.RenderToken;
+import android.app.personalcontext.testutil.FakeExecutor;
 import android.content.Context;
 import android.content.Intent;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.service.personalcontext.IOpCallback;
-import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.insight.BundleInsight;
+import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.service.personalcontext.insight.PublishedContextInsight;
-import android.service.personalcontext.insight.PublishedContextInsightWrapper;
-import android.service.personalcontext.testutil.FakeExecutor;
 import android.view.Display;
 import android.view.SurfaceControlViewHost;
 import android.view.View;
-import android.view.ViewTreeObserver;
 
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
@@ -55,7 +50,6 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.util.UUID;
-
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class InsightSurfaceVisualizerServiceTest {
@@ -64,14 +58,11 @@ public class InsightSurfaceVisualizerServiceTest {
     @Mock private IVisualizationResult mResult;
     @Mock private Context mContext;
     @Mock private Display mDisplay;
-    @Mock private InsightSurfaceVisualizerService.RootView mRootView;
     @Mock private SurfaceControlViewHost mSurfaceControlViewHost;
-    @Mock ViewTreeObserver mViewTreeObserver;
 
     @Mock private IOpCallback mOpCallback;
-    private final PublishedContextInsightWrapper mInsight =
-            new PublishedContextInsightWrapper(new PublishedContextInsight(
-                    new BundleInsight.Builder().build(), UUID.randomUUID()));
+    private final ContextInsightWrapper mInsight =
+            new ContextInsightWrapper(new BundleInsight.Builder().build());
     private final RenderToken mRenderToken = new RenderToken(UUID.randomUUID(), null);
 
     private final FakeExecutor mFakeExecutor = new FakeExecutor();
@@ -80,7 +71,7 @@ public class InsightSurfaceVisualizerServiceTest {
             new InsightSurfaceVisualizerService.Injector() {
                 @Override
                 public Context getDisplayContext() {
-                    return mContext;
+                    return ApplicationProvider.getApplicationContext();
                 }
 
                 @Override
@@ -89,17 +80,9 @@ public class InsightSurfaceVisualizerServiceTest {
                 }
 
                 @Override
-                public InsightSurfaceVisualizerService.SurfaceControlViewHostFactory
+                public InsightSurfaceVisualizerBinder.SurfaceControlViewHostFactory
                         getSurfaceControlViewHostFactory() {
-                    return (context, display, inputTransferToken) -> mSurfaceControlViewHost;
-                }
-
-                @Override
-                public InsightSurfaceVisualizerService.RootView createRootView(
-                        Context context,
-                        InsightSurfaceClientInfo clientInfo,
-                        SurfaceControlViewHost host) {
-                    return mRootView;
+                    return (context, display, token) -> mSurfaceControlViewHost;
                 }
             };
 
@@ -142,7 +125,7 @@ public class InsightSurfaceVisualizerServiceTest {
         public View onCreateEmbeddedView(
                 @NonNull Context context,
                 @NonNull PublishedContextInsight insights,
-                @NonNull RenderToken renderToken,
+                @NonNull android.service.personalcontext.RenderToken renderToken,
                 @NonNull InsightSurfaceClientInfo client) {
             mMonitor.onCreateEmbeddedView(client);
             return mView;
@@ -153,10 +136,7 @@ public class InsightSurfaceVisualizerServiceTest {
     public void setup() {
         MockitoAnnotations.openMocks(this);
         when(mClientInfo.getId()).thenReturn(UUID.randomUUID());
-        when(mSurfaceControlViewHost.getView()).thenReturn(mRootView);
-        when(mRootView.getViewTreeObserver()).thenReturn(mViewTreeObserver);
     }
-
 
     @Test
     public void testOnBind() {
@@ -182,15 +162,23 @@ public class InsightSurfaceVisualizerServiceTest {
     }
 
     @Test
-    public void testOnClientDisconnectedCalled() throws RemoteException {
+    public void testOnClientDisconnected_doesNotCallOnSurfaceReleased() throws RemoteException {
         final TestInsightSurfaceVisualizerService service = createVisualizer(mock(View.class));
         final IInsightSurfaceVisualizer visualizer = bind(service);
-        visualizer.createVisualizationForClient(mInsight, mClientInfo, mRenderToken, mResult,
-                mOpCallback);
+
+        // Connect the client first.
+        visualizer.createVisualizationForClient(
+                mInsight, mClientInfo, mRenderToken, mResult, mOpCallback);
         mFakeExecutor.runAll();
+
+        // Disconnect the client.
         visualizer.onClientDisconnected(mClientInfo, mOpCallback);
         mFakeExecutor.runAll();
+
+        // Verify that onClientDisconnected was called on the monitor, but onSurfaceReleased
+        // was NOT called on the client.
         verify(mMonitor).onClientDisconnected(mClientInfo);
+        verify(mClientInfo, never()).onSurfaceReleased(any());
     }
 
     @Test
@@ -248,14 +236,12 @@ public class InsightSurfaceVisualizerServiceTest {
                 mInsight, mClientInfo, mRenderToken, mResult, mOpCallback);
         mFakeExecutor.runAll();
 
-        final ArgumentCaptor<ViewTreeObserver.OnPreDrawListener>
-                onPreDrawListenerArgumentCaptor =
-                ArgumentCaptor.forClass(ViewTreeObserver.OnPreDrawListener.class);
-        verify(mViewTreeObserver).addOnPreDrawListener(
-                onPreDrawListenerArgumentCaptor.capture());
-        final ViewTreeObserver.OnPreDrawListener listener =
-                onPreDrawListenerArgumentCaptor.getValue();
-        listener.onPreDraw();
+        final ArgumentCaptor<View> viewCaptor = ArgumentCaptor.forClass(View.class);
+        verify(mSurfaceControlViewHost).setView(
+                viewCaptor.capture(), any(SurfaceControlViewHost.LayoutParams.class));
+        final EmbeddedSurfaceRootView rootView = (EmbeddedSurfaceRootView) viewCaptor.getValue();
+
+        rootView.getViewTreeObserver().dispatchOnPreDraw();
 
         verify(mClientInfo).onSurfaceCreated(any(), any());
     }
@@ -328,24 +314,6 @@ public class InsightSurfaceVisualizerServiceTest {
         verify(mResult).onResult(true);
     }
 
-    @Test
-    public void testOnSizeChanged_whenViewSizeChanges() {
-        final InsightSurfaceVisualizerService.RootView rootView =
-                new InsightSurfaceVisualizerService.RootView(
-                        ApplicationProvider.getApplicationContext(),
-                        mClientInfo,
-                        mSurfaceControlViewHost);
-        when(mClientInfo.getMeasureSpecWidth()).thenReturn(
-                makeMeasureSpec(100, View.MeasureSpec.EXACTLY));
-        when(mClientInfo.getMeasureSpecHeight()).thenReturn(
-                makeMeasureSpec(100, View.MeasureSpec.EXACTLY));
-
-        final View childView = new View(ApplicationProvider.getApplicationContext());
-        rootView.setContentView(childView);
-        rootView.executeOnRequestLayoutAction();
-
-        verify(mClientInfo).onSizeChanged(anyInt(), anyInt());
-    }
 
     @Test
     public void testSetView_setsFocusableFalse() throws RemoteException {

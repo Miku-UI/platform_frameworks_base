@@ -16,18 +16,16 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.app.admin.PolicyIdentifier;
 import android.app.admin.PackageIdentifier;
+import android.app.admin.PolicyIdentifier;
 
 import java.util.Set;
 
-/**
- * Class that contains static information about a package policy.
- *
- * @hide
- */
+/** Class that contains static information about a package policy. */
+@Hide
 public class PackagePolicyMetadata extends PolicyMetadata<PackageIdentifier> {
 
     public PackagePolicyMetadata(
@@ -36,8 +34,10 @@ public class PackagePolicyMetadata extends PolicyMetadata<PackageIdentifier> {
             int affectedResource,
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
-            @NonNull Set<Integer> allowedDpcTypes
-    ) {
+            @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
+            @Nullable ResolutionMechanismMetadata resolutionMechanism) {
         super(
                 id,
                 allowedScopes,
@@ -45,7 +45,9 @@ public class PackagePolicyMetadata extends PolicyMetadata<PackageIdentifier> {
                 requiredPermission,
                 requiredCrossUserPermission,
                 allowedDpcTypes,
-                null
-        );
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                null);
     }
 }

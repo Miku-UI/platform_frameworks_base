@@ -37,7 +37,6 @@ import androidx.compose.ui.test.assertPositionInRootIsEqualTo
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -52,6 +51,7 @@ import com.android.compose.animation.scene.TestScenes.SceneC
 import com.android.compose.animation.scene.TestScenes.SceneD
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.subjects.assertThat
+import com.android.compose.animation.scene.util.ImmutableArraySet.Companion.immutableArraySetOf
 import com.android.compose.test.assertSizeIsEqualTo
 import com.android.compose.test.setContentAndCreateMainScope
 import com.android.compose.test.transition
@@ -61,6 +61,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.compose.createComposeRule
 
 @RunWith(AndroidJUnit4::class)
 class MovableElementTest {
@@ -164,7 +165,7 @@ class MovableElementTest {
                 "Foo",
                 contentPicker =
                     object : StaticElementContentPicker {
-                        override val contents: Set<ContentKey> = setOf(SceneA, SceneB)
+                        override val contents = immutableArraySetOf(SceneA, SceneB)
 
                         override fun contentDuringTransition(
                             element: ElementKey,
@@ -278,7 +279,7 @@ class MovableElementTest {
 
     @Test
     fun movableElementContentIsRecomposedIfContentParametersChange() {
-        val key = MovableElementKey("Foo", contents = setOf(SceneA, SceneB))
+        val key = MovableElementKey("Foo", contents = immutableArraySetOf(SceneA, SceneB))
 
         @Composable
         fun ContentScope.MovableFoo(text: String, modifier: Modifier = Modifier) {
@@ -333,7 +334,7 @@ class MovableElementTest {
 
     @Test
     fun movableElementScopeExtendsBoxScope() {
-        val key = MovableElementKey("Foo", contents = setOf(SceneA))
+        val key = MovableElementKey("Foo", contents = immutableArraySetOf(SceneA))
         rule.setContent {
             TestContentScope(currentScene = SceneA) {
                 MovableElement(key, Modifier.size(200.dp)) {
@@ -360,7 +361,7 @@ class MovableElementTest {
                 // Always compose foo in SceneA.
                 contentPicker =
                     object : StaticElementContentPicker {
-                        override val contents: Set<ContentKey> = setOf(SceneA, OverlayB)
+                        override val contents = immutableArraySetOf(SceneA, OverlayB)
 
                         override fun contentDuringTransition(
                             element: ElementKey,
@@ -411,7 +412,7 @@ class MovableElementTest {
 
     @Test
     fun movableElementInOverlayShouldBeComposed() {
-        val fooKey = MovableElementKey("foo", contents = setOf(OverlayA))
+        val fooKey = MovableElementKey("foo", contents = immutableArraySetOf(OverlayA))
         val fooContentTag = "fooContentTag"
 
         @Composable
@@ -448,7 +449,7 @@ class MovableElementTest {
     @Test
     fun defaultContentPicker() {
         val key = TestElements.Foo
-        val defaultPicker = DefaultElementContentPicker(setOf(SceneA, SceneB))
+        val defaultPicker = DefaultElementContentPicker(immutableArraySetOf(SceneA, SceneB))
         val aToB = transition(SceneA, SceneB)
 
         // Pick SceneB when SceneB zIndex is higher.

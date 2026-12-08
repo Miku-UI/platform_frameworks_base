@@ -17,26 +17,30 @@
 package com.android.systemui.keyguard.ui.composable.elements
 
 import android.content.Context
-import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.ElementContentScope
+import com.android.keyguard.logging.DeviceEntryIconLogger
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -68,14 +72,16 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 
 @SysUISingleton
 class LockIconElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
-    @Application private val applicationScope: CoroutineScope,
-    @Main private val mainDispatcher: CoroutineDispatcher,
+    @param:ShadeDisplayAware private val context: Context,
+    @param:Application private val applicationScope: CoroutineScope,
+    @param:Main private val mainDispatcher: CoroutineDispatcher,
     private val windowManager: WindowManager,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     private val featureFlags: FeatureFlagsClassic,
@@ -85,7 +91,8 @@ constructor(
     private val falsingManager: Lazy<FalsingManager>,
     private val vibratorHelper: Lazy<VibratorHelper>,
     private val msdlPlayer: Lazy<MSDLPlayer>,
-    @LongPressTouchLog private val logBuffer: LogBuffer,
+    @param:LongPressTouchLog private val logBuffer: LogBuffer,
+    private val deviceEntryIconLogger: DeviceEntryIconLogger,
 ) : LockscreenElementProvider {
     override val elements: List<LockscreenElement> by lazy { listOf(LockIconElement()) }
 
@@ -96,14 +103,29 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
-            LockIcon()
+            with(contentScope) { LockIcon() }
         }
     }
 
     @Composable
-    fun LockIcon(modifier: Modifier = Modifier, overrideColor: Color? = null) {
+    fun ContentScope.LockIcon(modifier: Modifier = Modifier, overrideColor: Color? = null) {
         val lockIconBounds = rememberLockIconBounds()
         val (disposable, setDisposable) = remember { mutableStateOf<DisposableHandle?>(null) }
+
+        LaunchedEffect(Unit) {
+            val lockIconFlow =
+                snapshotFlow { LockscreenElementKeys.LockIcon.currentAlpha() }.filterNotNull()
+            val rootFlow =
+                snapshotFlow { LockscreenElementKeys.Root.currentAlpha() }.filterNotNull()
+            combine(
+                    lockIconFlow,
+                    rootFlow,
+                    windowRootViewBlurInteractor.isBlurCurrentlySupported,
+                ) { lockIconAlpha, rootAlpha, isBlurSupported ->
+                    if (!isBlurSupported) 0f else lockIconAlpha * rootAlpha
+                }
+                .collect { alpha -> deviceEntryIconViewModel.get().currentAlpha.value = alpha }
+        }
 
         AndroidView(
             factory = { context ->
@@ -118,13 +140,15 @@ constructor(
                             DeviceEntryIconViewBinder.bind(
                                 applicationScope,
                                 mainDispatcher,
-                                windowRootViewBlurInteractor,this,
+                                windowRootViewBlurInteractor,
+                                this,
                                 deviceEntryIconViewModel.get(),
                                 deviceEntryForegroundViewModel.get(),
                                 deviceEntryBackgroundViewModel.get(),
                                 falsingManager.get(),
                                 vibratorHelper.get(),
                                 msdlPlayer.get(),
+                                deviceEntryIconLogger,
                                 overrideColor,
                             )
                         )
@@ -168,30 +192,28 @@ constructor(
      */
     @Composable
     private fun rememberLockIconBounds(): IntRect {
-        val context = LocalContext.current
         val isUdfpsSupported: Boolean by
             deviceEntryIconViewModel.get().isUdfpsSupported.collectAsStateWithLifecycle()
         val udfpsLocation: SensorLocation? by
             deviceEntryIconViewModel.get().udfpsLocation.collectAsStateWithLifecycle()
 
+        val density = LocalDensity.current
         val bottomPaddingPx =
-            with(LocalDensity.current) {
-                dimensionResource(clocksR.dimen.lock_icon_margin_bottom).roundToPx()
-            }
-        val windowViewBounds = windowManager.currentWindowMetrics.bounds
+            with(density) { dimensionResource(clocksR.dimen.lock_icon_margin_bottom).roundToPx() }
+
+        val windowViewBounds = LocalWindowInfo.current.containerSize
 
         val bounds: IntRect by
-            remember(context, isUdfpsSupported, udfpsLocation, windowViewBounds) {
+            remember(isUdfpsSupported, udfpsLocation, windowViewBounds, density) {
                 derivedStateOf {
-                    var widthPx = windowViewBounds.right.toFloat()
+                    var widthPx = windowViewBounds.width
                     if (featureFlags.isEnabled(Flags.LOCKSCREEN_ENABLE_LANDSCAPE)) {
                         val insets = windowManager.currentWindowMetrics.windowInsets
                         // Assumed to be initially neglected as there are no left or right insets in
                         // portrait. However, on landscape, these insets need to included when
                         // calculating the midpoint.
                         @Suppress("DEPRECATION")
-                        widthPx -=
-                            (insets.systemWindowInsetLeft + insets.systemWindowInsetRight).toFloat()
+                        widthPx -= (insets.systemWindowInsetLeft + insets.systemWindowInsetRight)
                     }
 
                     val finalUdfpsLocation = udfpsLocation
@@ -205,18 +227,15 @@ constructor(
                             radius = finalUdfpsLocation.radius.toInt(),
                         )
                     } else {
-                        val defaultDensity =
-                            DisplayMetrics.DENSITY_DEVICE_STABLE.toFloat() /
-                                DisplayMetrics.DENSITY_DEFAULT.toFloat()
-                        val lockIconRadiusPx = (defaultDensity * 36).toInt()
+                        val lockIconRadiusPx = with(density) { 36.dp.roundToPx() }
 
                         val scaleFactor = deviceEntryIconViewModel.get().scaleFactor
-                        val heightPx = windowViewBounds.bottom.toFloat()
+                        val heightPx = windowViewBounds.height
 
                         IntRect(
                             center =
                                 IntOffset(
-                                    x = (widthPx / 2).toInt(),
+                                    x = widthPx / 2,
                                     y =
                                         (heightPx -
                                                 ((bottomPaddingPx + lockIconRadiusPx) *

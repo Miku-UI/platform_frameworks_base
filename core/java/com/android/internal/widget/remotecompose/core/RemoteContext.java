@@ -18,12 +18,14 @@ package com.android.internal.widget.remotecompose.core;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
+import com.android.internal.widget.remotecompose.core.events.EventManager;
 import com.android.internal.widget.remotecompose.core.operations.FloatExpression;
 import com.android.internal.widget.remotecompose.core.operations.ShaderData;
 import com.android.internal.widget.remotecompose.core.operations.Theme;
 import com.android.internal.widget.remotecompose.core.operations.Utils;
 import com.android.internal.widget.remotecompose.core.operations.layout.Component;
 import com.android.internal.widget.remotecompose.core.operations.layout.managers.LayoutManager;
+import com.android.internal.widget.remotecompose.core.operations.layout.measure.ComponentMeasurePool;
 import com.android.internal.widget.remotecompose.core.operations.layout.utils.DebugLog;
 import com.android.internal.widget.remotecompose.core.operations.utilities.ArrayAccess;
 import com.android.internal.widget.remotecompose.core.operations.utilities.CollectionsAccess;
@@ -46,6 +48,7 @@ public abstract class RemoteContext {
             new RemoteComposeState(); // todo, is this a valid use of RemoteComposeState -- bbade@
     private long mDocLoadTime;
     @Nullable protected PaintContext mPaintContext = null;
+    private final EventManager mEventManager;
     protected float mDensity = Float.NaN;
     private int mPaintTheme = -3;
     @NonNull ContextMode mMode = ContextMode.UNSET;
@@ -72,12 +75,23 @@ public abstract class RemoteContext {
 
     private int mTouchVersion = LayoutManager.DEFAULT_TOUCH_VERSION;
 
+    private final ComponentMeasurePool mComponentMeasurePool = new ComponentMeasurePool();
+
+    public @NonNull ComponentMeasurePool getComponentMeasurePool() {
+        return mComponentMeasurePool;
+    }
+
     public RemoteContext() {
         this(RemoteClock.SYSTEM);
     }
 
     public RemoteContext(@NonNull RemoteClock clock) {
-        this.mClock = clock;
+        this(clock, new EventManager());
+    }
+
+    public RemoteContext(@NonNull RemoteClock clock, @NonNull EventManager eventManager) {
+        mClock = clock;
+        mEventManager = eventManager;
         setDocLoadTime();
         mDocument = new CoreDocument(clock); // todo: is this a valid way to initialize? bbade@
     }
@@ -147,7 +161,7 @@ public abstract class RemoteContext {
      * @param instanceId the id to save this path under
      * @param floatPath the path as a float array
      */
-    public abstract void loadPathData(int instanceId, int winding, @NonNull float [] floatPath);
+    public abstract void loadPathData(int instanceId, int winding, @NonNull float[] floatPath);
 
     /**
      * Load a path under an id. Paths can be use in clip drawPath and drawTweenPath
@@ -155,7 +169,7 @@ public abstract class RemoteContext {
      * @param instanceId the id
      * @return the a
      */
-    public abstract @Nullable float [] getPathData(int instanceId);
+    public abstract @Nullable float[] getPathData(int instanceId);
 
     /**
      * Associate a name with a give id.
@@ -365,6 +379,24 @@ public abstract class RemoteContext {
      */
     public abstract void hapticEffect(int type);
 
+    /**
+     * Load sound data for a given sound ID. Accepts WAV-formatted bytes (produced by {@link
+     * com.android.internal.widget.remotecompose.core.operations.utilities.ToneSynthesizer}) or
+     * SC-format bytes (from {@link
+     * com.android.internal.widget.remotecompose.core.operations.SoundData}).
+     *
+     * @param soundId the ID under which the sound is registered
+     * @param data WAV or SC-format audio bytes
+     */
+    public void loadSound(int soundId, @NonNull byte[] data) {}
+
+    /**
+     * Trigger playback of a previously loaded sound.
+     *
+     * @param soundId the ID of the sound to play
+     */
+    public void playSound(int soundId) {}
+
     /** Set the repaint flag. This will trigger a repaint of the current document. */
     public void needsRepaint() {
         if (mPaintContext != null) {
@@ -398,13 +430,17 @@ public abstract class RemoteContext {
         this.mClock = clock;
     }
 
+    public @NonNull EventManager getEventManager() {
+        return mEventManager;
+    }
+
     /**
      * Load a font under an id
      *
      * @param fontId the id of the font
      * @param fontData the font data
      */
-    public void loadFont(int fontId, @NonNull byte [] fontData) {
+    public void loadFont(int fontId, @NonNull byte[] fontData) {
         Object info = getObject(fontId);
         if (info != null) {
             FontInfo fi = (FontInfo) info;
@@ -417,6 +453,7 @@ public abstract class RemoteContext {
 
     /**
      * Set the theme under which it will be painted
+     *
      * @param theme the theme
      */
     public void setPaintTheme(int theme) {
@@ -425,6 +462,7 @@ public abstract class RemoteContext {
 
     /**
      * Get the theme under which it will be painted
+     *
      * @return the paint theme
      */
     public int getPaintTheme() {
@@ -433,6 +471,7 @@ public abstract class RemoteContext {
 
     /**
      * Set the touch version
+     *
      * @param touchVersion
      */
     public void setTouchVersion(int touchVersion) {
@@ -441,6 +480,7 @@ public abstract class RemoteContext {
 
     /**
      * Get the touch version
+     *
      * @return
      */
     public int getTouchVersion() {
@@ -449,6 +489,7 @@ public abstract class RemoteContext {
 
     /**
      * Return true if the provided feature is enabled in the document
+     *
      * @param feature feature id
      * @return
      */
@@ -458,6 +499,7 @@ public abstract class RemoteContext {
 
     /**
      * Return the document density behavior
+     *
      * @return
      */
     public int getDensityBehavior() {
@@ -515,8 +557,7 @@ public abstract class RemoteContext {
     }
 
     /**
-     * Create an edge effect
-     * Used in scroll views when hitting start/end of the scroll area
+     * Create an edge effect Used in scroll views when hitting start/end of the scroll area
      *
      * @param direction : TOP/BOTTOM/LEFT/RIGHT
      * @return a platform-specific implementation or null
@@ -530,7 +571,7 @@ public abstract class RemoteContext {
         return mPaintContext;
     }
 
-    public void setPaintContext(@NonNull PaintContext paintContext) {
+    public void setPaintContext(@Nullable PaintContext paintContext) {
         this.mPaintContext = paintContext;
     }
 
@@ -588,11 +629,19 @@ public abstract class RemoteContext {
             int height,
             long capabilities,
             @Nullable IntMap<Object> properties) {
-        mRemoteComposeState.setWindowWidth(width);
-        mRemoteComposeState.setWindowHeight(height);
+        int scaledWidth = width;
+        int scaledHeight = height;
+        if (mDocument.getDensityBehavior() == CoreDocument.DENSITY_BEHAVIOR_DP
+                && !Float.isNaN(mDensity)
+                && mDensity > 0f) {
+            scaledWidth = Math.round(width * mDensity);
+            scaledHeight = Math.round(height * mDensity);
+        }
+        mRemoteComposeState.setWindowWidth(scaledWidth);
+        mRemoteComposeState.setWindowHeight(scaledHeight);
         mDocument.setVersion(majorVersion, minorVersion, patchVersion);
-        mDocument.setWidth(width);
-        mDocument.setHeight(height);
+        mDocument.setWidth(scaledWidth);
+        mDocument.setHeight(scaledHeight);
         mDocument.setRequiredCapabilities(capabilities);
         mDocument.setProperties(properties);
     }
@@ -629,6 +678,7 @@ public abstract class RemoteContext {
 
     /**
      * Mark the variable as dirty
+     *
      * @param id
      */
     public void markVariableDirty(int id) {
@@ -646,12 +696,7 @@ public abstract class RemoteContext {
      * @param bitmap the bytes that represent the image
      */
     public abstract void loadBitmap(
-            int imageId,
-            short encoding,
-            short type,
-            int width,
-            int height,
-            @NonNull byte [] bitmap);
+            int imageId, short encoding, short type, int width, int height, @NonNull byte[] bitmap);
 
     /**
      * Save a string under a given id
@@ -777,7 +822,6 @@ public abstract class RemoteContext {
 
     /**
      * Notify commands with variables have changed
-     *
      *
      * @return the number of ms to next update
      */
@@ -1003,4 +1047,7 @@ public abstract class RemoteContext {
     public void clearLastOpCount() {
         mOpCount = 0;
     }
+
+    /** Clear variables registered in the context */
+    public void clearVariables() {}
 }

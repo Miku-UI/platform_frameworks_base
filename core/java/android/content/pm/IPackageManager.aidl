@@ -187,7 +187,7 @@ interface IPackageManager {
      * @return A List<ApplicationInfo> containing one entry for each persistent
      *         application.
      */
-    ParceledListSlice getPersistentApplications(int flags);
+    ParceledListSlice getPersistentApplications(long flags);
 
     ProviderInfo resolveContentProvider(String name, long flags, int userId);
 
@@ -222,10 +222,10 @@ interface IPackageManager {
             String processName, int uid, long flags, String metaDataKey);
 
     InstrumentationInfo getInstrumentationInfoAsUser(
-            in ComponentName className, int flags, int userId);
+            in ComponentName className, long flags, int userId);
 
     ParceledListSlice queryInstrumentationAsUser(
-            String targetPackage, int flags, int userId);
+            String targetPackage, long flags, int userId);
 
     void finishPackageInstall(int token, boolean didLaunch);
 
@@ -504,18 +504,13 @@ interface IPackageManager {
      * files need to be deleted
      * @param observer a callback used to notify when the operation is completed.
      * @param userId the user to delete application data for
+     * @param keepSystemState whether to keep system state such as permission grants
      * @param restorePregrantedPermissions whether to restore the pre-granted permissions, or leave
-     *        them untouched
+     *        them untouched. Only takes effect when keepSystemState is false.
      */
     @EnforcePermission("CLEAR_APP_USER_DATA")
-    void clearApplicationUserData(in String packageName, IPackageDataObserver observer, int userId, boolean restorePregrantedPermissions);
-
-    /**
-     * Clear the profile data of an application.
-     * @param packageName The package name of the application whose profile data
-     * need to be deleted
-     */
-    void clearApplicationProfileData(in String packageName);
+    void clearApplicationUserData(in String packageName, IPackageDataObserver observer,
+            int userId, boolean keepSystemState, boolean restorePregrantedPermissions);
 
    /**
      * Get package statistics including the code, data and cache size for
@@ -554,13 +549,6 @@ interface IPackageManager {
     boolean isSafeMode();
     @UnsupportedAppUsage
     boolean hasSystemUidErrors();
-
-    /**
-     * Notify the package manager that a package is going to be used and why.
-     *
-     * See PackageManager.NOTIFY_PACKAGE_USE_* for reasons.
-     */
-    oneway void notifyPackageUse(String packageName, int reason);
 
     /**
      * Notify the package manager that a list of dex files have been loaded.
@@ -866,4 +854,7 @@ interface IPackageManager {
     List<String> getAllApexDirectories();
 
     int getAppUidForPrivateComputeCoreUid(int pccUid);
+
+    @EnforcePermission("GET_REGISTERED_APP_STORE_INFO")
+    boolean isQualifiedRegisteredAppStore(String packageName, int userId);
 }

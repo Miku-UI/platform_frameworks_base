@@ -17,9 +17,6 @@
 package com.android.systemui.authentication.domain.interactor
 
 import android.app.admin.DevicePolicyManager
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
-import android.security.Flags.FLAG_LOCKSCREEN_INDICATE_DUPLICATE_GUESSES
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.logging.latencyTracker
@@ -28,6 +25,7 @@ import com.android.internal.widget.LockPatternUtils
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.authentication.data.repository.FakeAuthenticationRepository
 import com.android.systemui.authentication.data.repository.fakeAuthenticationRepository
+import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.None
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.Password
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel.Pattern
@@ -35,7 +33,6 @@ import com.android.systemui.authentication.shared.model.AuthenticationMethodMode
 import com.android.systemui.authentication.shared.model.AuthenticationPatternCoordinate
 import com.android.systemui.authentication.shared.model.AuthenticationResult
 import com.android.systemui.authentication.shared.model.AuthenticationWipeModel
-import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.kosmos.advanceTimeBy
 import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.kosmos.runCurrent
@@ -48,10 +45,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
@@ -124,7 +118,7 @@ class AuthenticationInteractorTest : SysuiTestCase() {
                     underTest.authenticate(FakeAuthenticationRepository.DEFAULT_PIN)
                 }
             runCurrent()
-            assertThat(onAuthenticationResult).isTrue()
+            assertThat(onAuthenticationResult?.isSuccessful).isTrue()
 
             assertThat(job.isActive).isTrue()
             completableDeferred.complete(Unit)
@@ -309,7 +303,7 @@ class AuthenticationInteractorTest : SysuiTestCase() {
             kosmos.fakeAuthenticationRepository.apply {
                 setAuthenticationMethod(Pin)
                 setAutoConfirmFeatureEnabled(true)
-                reportLockoutStarted(42.milliseconds)
+                reportLockoutStarted(42.milliseconds, 0)
             }
 
             val correctPin = FakeAuthenticationRepository.DEFAULT_PIN
@@ -357,6 +351,19 @@ class AuthenticationInteractorTest : SysuiTestCase() {
             kosmos.fakeAuthenticationRepository.setAutoConfirmFeatureEnabled(true)
 
             assertThat(isAutoConfirmEnabled).isTrue()
+        }
+
+    @Test
+    fun isAutoConfirmEnabled_forSimAuthMethod_isFalse() =
+        kosmos.runTest {
+            val isAutoConfirmEnabled by collectLastValue(underTest.isAutoConfirmEnabled)
+            kosmos.fakeAuthenticationRepository.setAutoConfirmFeatureEnabled(true)
+            kosmos.fakeAuthenticationRepository.setAuthenticationMethod(
+                AuthenticationMethodModel.Sim
+            )
+            runCurrent()
+
+            assertThat(isAutoConfirmEnabled).isFalse()
         }
 
     @Test
@@ -649,27 +656,6 @@ class AuthenticationInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_LOCKSCREEN_INDICATE_DUPLICATE_GUESSES)
-    fun authenticate_withTooShortPassword_doesNotClearDuplicateStateWithFlagOff() =
-        kosmos.runTest {
-            val isDuplicateAttempt by collectLastValue(underTest.isDuplicateAttempt)
-
-            kosmos.fakeAuthenticationRepository.setAuthenticationMethod(Password)
-            assertFailed(underTest.authenticate(listOf(9, 8, 7, 6, 5, 4)))
-            assertFailed(underTest.authenticate(listOf(9, 8, 7, 6, 5, 4)))
-            assertThat(isDuplicateAttempt).isTrue()
-
-            val tooShortPassword = buildList {
-                repeat(kosmos.fakeAuthenticationRepository.minPasswordLength - 1) { time ->
-                    add("$time")
-                }
-            }
-            assertSkipped(underTest.authenticate(tooShortPassword), assertNoResultEvents = false)
-            assertThat(isDuplicateAttempt).isTrue()
-        }
-
-    @Test
-    @EnableFlags(FLAG_LOCKSCREEN_INDICATE_DUPLICATE_GUESSES)
     fun authenticate_withTooShortPassword_clearsDuplicateState() =
         kosmos.runTest {
             val isDuplicateAttempt by collectLastValue(underTest.isDuplicateAttempt)
@@ -690,7 +676,7 @@ class AuthenticationInteractorTest : SysuiTestCase() {
 
     private fun assertSucceeded(authenticationResult: AuthenticationResult) {
         assertThat(authenticationResult).isEqualTo(AuthenticationResult.SUCCEEDED)
-        assertThat(onAuthenticationResult).isTrue()
+        assertThat(onAuthenticationResult?.isSuccessful).isTrue()
         assertThat(underTest.lockoutEndTime).isNull()
         assertThat(kosmos.fakeAuthenticationRepository.lockoutStartedReportCount).isEqualTo(0)
         assertThat(failedAuthenticationAttempts).isEqualTo(0)
@@ -708,14 +694,14 @@ class AuthenticationInteractorTest : SysuiTestCase() {
 
     private fun assertFailed(authenticationResult: AuthenticationResult) {
         assertThat(authenticationResult).isEqualTo(AuthenticationResult.FAILED)
-        assertThat(onAuthenticationResult).isFalse()
+        assertThat(onAuthenticationResult?.isSuccessful).isFalse()
 
         inOrder(kosmos.latencyTracker) {
             with(kosmos.latencyTracker) {
                 verify(this).onActionStart(LatencyTracker.ACTION_CHECK_CREDENTIAL)
                 verify(this).onActionStart(LatencyTracker.ACTION_CHECK_CREDENTIAL_UNLOCKED)
                 verify(this, never()).onActionEnd(LatencyTracker.ACTION_CHECK_CREDENTIAL)
-                verify(this, never()).onActionEnd(LatencyTracker.ACTION_CHECK_CREDENTIAL_UNLOCKED)
+                verify(this).onActionEnd(LatencyTracker.ACTION_CHECK_CREDENTIAL_UNLOCKED)
                 verify(this, never()).onActionStart(LatencyTracker.ACTION_LOCKSCREEN_UNLOCK)
             }
         }

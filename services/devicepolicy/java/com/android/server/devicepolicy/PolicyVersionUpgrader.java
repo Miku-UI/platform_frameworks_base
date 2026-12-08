@@ -17,11 +17,12 @@
 package com.android.server.devicepolicy;
 
 import android.annotation.Nullable;
+import android.app.admin.flags.Flags;
 import android.content.ComponentName;
 import android.os.UserHandle;
+import android.text.TextUtils;
 import android.util.Slog;
 import android.util.SparseArray;
-import android.text.TextUtils;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.JournaledFile;
@@ -35,23 +36,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Class for dealing with Device Policy Manager Service version upgrades.
- * Initially, this class is responsible for upgrading the "device_policies.xml" file upon
- * platform version upgrade.
+ * Class for dealing with Device Policy Manager Service version upgrades. Initially, this class is
+ * responsible for upgrading the "device_policies.xml" file upon platform version upgrade.
  *
- * It is useful for policies which have a different default for an upgrading device than a
- * newly-configured device (for example, the admin can grant sensors-related permissions by
- * default on existing fully-managed devices that upgrade to Android S, but on devices set up
- * with Android S the value of the policy is set explicitly during set-up).
+ * <p>It is useful for policies which have a different default for an upgrading device than a
+ * newly-configured device (for example, the admin can grant sensors-related permissions by default
+ * on existing fully-managed devices that upgrade to Android S, but on devices set up with Android S
+ * the value of the policy is set explicitly during set-up).
  *
- * Practically, it's useful for changes to the data model of the {@code DevicePolicyData} and
+ * <p>Practically, it's useful for changes to the data model of the {@code DevicePolicyData} and
  * {@code ActiveAdmin} classes.
  *
- * To add a new upgrade step:
- * (1) Increase the {@code DPMS_VERSION} constant in {@code DevicePolicyManagerService} by one.
- * (2) Add an if statement in {@code upgradePolicy} comparing the version, performing the upgrade
- *     step and setting the value of {@code currentVersion} to the newly-incremented version.
- * (3) Add a test in {@code PolicyVersionUpgraderTest}.
+ * <p>To add a new upgrade step: (1) Increase the {@code DPMS_VERSION} constant in {@code
+ * DevicePolicyManagerService} by one. (2) Add an if statement in {@code upgradePolicy} comparing
+ * the version, performing the upgrade step and setting the value of {@code currentVersion} to the
+ * newly-incremented version. (3) Add a test in {@code PolicyVersionUpgraderTest}.
  */
 public class PolicyVersionUpgrader {
     private static final String LOG_TAG = "DevicePolicyManager";
@@ -64,6 +63,7 @@ public class PolicyVersionUpgrader {
         mProvider = provider;
         mPathProvider = pathProvider;
     }
+
     /**
      * Performs the upgrade steps for all users on the system.
      *
@@ -72,8 +72,11 @@ public class PolicyVersionUpgrader {
     public void upgradePolicy(int dpmsVersion) {
         int oldVersion = readVersion();
         if (oldVersion >= dpmsVersion) {
-            Slog.i(LOG_TAG, String.format("Current version %d, latest version %d, not upgrading.",
-                    oldVersion, dpmsVersion));
+            Slog.i(
+                    LOG_TAG,
+                    String.format(
+                            "Current version %d, latest version %d, not upgrading.",
+                            oldVersion, dpmsVersion));
             return;
         }
 
@@ -131,7 +134,57 @@ public class PolicyVersionUpgrader {
             currentVersion = 6;
         }
 
+        if (currentVersion == 6 && Flags.useAdminRecord()) {
+            Slog.i(LOG_TAG, TextUtils.formatSimple("Upgrading from version %d", currentVersion));
+            upgradeAdminRecords(allUsers, allUsersData);
+            currentVersion = 7;
+        }
+
         writePoliciesAndVersion(allUsers, allUsersData, ownersData, currentVersion);
+    }
+
+    /**
+     * This upgrade step migrates organizationId and enrollmentSpecificId from ActiveAdmin to
+     * AdminRecord.
+     */
+    private void upgradeAdminRecords(int[] allUsers, SparseArray<DevicePolicyData> allUsersData) {
+        for (int userId : allUsers) {
+            DevicePolicyData userData = allUsersData.get(userId);
+            if (userData == null) {
+                continue;
+            }
+            for (ActiveAdmin admin : userData.mAdminList) {
+                if (TextUtils.isEmpty(admin.mOrganizationId)
+                        && TextUtils.isEmpty(admin.mEnrollmentSpecificId)) {
+                    continue;
+                }
+                String packageName = admin.info.getPackageName();
+                AdminRecord adminRecord = userData.mAdminRecordMap.get(packageName);
+                if (adminRecord == null) {
+                    adminRecord = new AdminRecord(userId, packageName);
+                    userData.mAdminRecordMap.put(packageName, adminRecord);
+                } else {
+                    Slog.w(
+                            LOG_TAG,
+                            TextUtils.formatSimple(
+                                    "AdminRecord already exists for %s in user %d, skipping"
+                                            + " upgrade.",
+                                    packageName, userId));
+                    continue;
+                }
+
+                if (!TextUtils.isEmpty(admin.mOrganizationId)) {
+                    adminRecord.mOrganizationId = admin.mOrganizationId;
+                }
+                if (!TextUtils.isEmpty(admin.mEnrollmentSpecificId)) {
+                    adminRecord.mEnrollmentSpecificId = admin.mEnrollmentSpecificId;
+                }
+                Slog.i(
+                        LOG_TAG,
+                        TextUtils.formatSimple(
+                                "Migrated AdminRecord for %s in user %d", packageName, userId));
+            }
+        }
     }
 
     /**
@@ -149,8 +202,11 @@ public class PolicyVersionUpgrader {
                 if (ownersData.mDeviceOwnerUserId == userId
                         && ownersData.mDeviceOwner != null
                         && ownersData.mDeviceOwner.admin.equals(admin.info.getComponent())) {
-                    Slog.i(LOG_TAG, String.format(
-                            "Marking Device Owner in user %d for permission grant ", userId));
+                    Slog.i(
+                            LOG_TAG,
+                            String.format(
+                                    "Marking Device Owner in user %d for permission grant ",
+                                    userId));
                     admin.mAdminCanGrantSensorsPermissions = true;
                 }
             }
@@ -158,9 +214,9 @@ public class PolicyVersionUpgrader {
     }
 
     /**
-     * This upgrade step moves device owner protected packages to ActiveAdmin.
-     * Initially these packages were stored in DevicePolicyData, then moved to Owners without
-     * employing PolicyVersionUpgrader. Here we check both places.
+     * This upgrade step moves device owner protected packages to ActiveAdmin. Initially these
+     * packages were stored in DevicePolicyData, then moved to Owners without employing
+     * PolicyVersionUpgrader. Here we check both places.
      */
     private void upgradeProtectedPackages(
             OwnersData ownersData, SparseArray<DevicePolicyData> allUsersData) {
@@ -174,8 +230,9 @@ public class PolicyVersionUpgrader {
             return;
         }
         if (ownersData.mDeviceOwnerProtectedPackages != null) {
-            protectedPackages = ownersData.mDeviceOwnerProtectedPackages
-                    .get(ownersData.mDeviceOwner.packageName);
+            protectedPackages =
+                    ownersData.mDeviceOwnerProtectedPackages.get(
+                            ownersData.mDeviceOwner.packageName);
             if (protectedPackages != null) {
                 Slog.i(LOG_TAG, "Found protected packages in Owners");
             }
@@ -205,8 +262,8 @@ public class PolicyVersionUpgrader {
     private void upgradePackageSuspension(
             int[] allUsers, OwnersData ownersData, SparseArray<DevicePolicyData> allUsersData) {
         if (ownersData.mDeviceOwner != null) {
-            saveSuspendedPackages(allUsersData, ownersData.mDeviceOwnerUserId,
-                    ownersData.mDeviceOwner.admin);
+            saveSuspendedPackages(
+                    allUsersData, ownersData.mDeviceOwnerUserId, ownersData.mDeviceOwner.admin);
         }
 
         for (int i = 0; i < ownersData.mProfileOwners.size(); i++) {
@@ -216,7 +273,9 @@ public class PolicyVersionUpgrader {
         }
     }
 
-    private void saveSuspendedPackages(SparseArray<DevicePolicyData> allUsersData, int ownerUserId,
+    private void saveSuspendedPackages(
+            SparseArray<DevicePolicyData> allUsersData,
+            int ownerUserId,
             ComponentName ownerPackage) {
         DevicePolicyData ownerUserData = allUsersData.get(ownerUserId);
         if (ownerUserData == null) {
@@ -231,8 +290,11 @@ public class PolicyVersionUpgrader {
         }
 
         ownerAdmin.suspendedPackages = mProvider.getPlatformSuspendedPackages(ownerUserId);
-        Slog.i(LOG_TAG, String.format("Saved %d packages suspended by %s in user %d",
-                ownerAdmin.suspendedPackages.size(), ownerPackage, ownerUserId));
+        Slog.i(
+                LOG_TAG,
+                String.format(
+                        "Saved %d packages suspended by %s in user %d",
+                        ownerAdmin.suspendedPackages.size(), ownerPackage, ownerUserId));
     }
 
     private void initializeEffectiveKeepProfilesRunning(
@@ -251,8 +313,11 @@ public class PolicyVersionUpgrader {
         return ownersData;
     }
 
-    private void writePoliciesAndVersion(int[] allUsers, SparseArray<DevicePolicyData> allUsersData,
-            OwnersData ownersData, int currentVersion) {
+    private void writePoliciesAndVersion(
+            int[] allUsers,
+            SparseArray<DevicePolicyData> allUsersData,
+            OwnersData ownersData,
+            int currentVersion) {
         boolean allWritesSuccessful = true;
         for (int user : allUsers) {
             allWritesSuccessful =
@@ -267,15 +332,17 @@ public class PolicyVersionUpgrader {
         if (allWritesSuccessful) {
             writeVersion(currentVersion);
         } else {
-            Slog.e(LOG_TAG, TextUtils.formatSimple(
-                    "Error: Failed upgrading policies to version %d", currentVersion));
+            Slog.e(
+                    LOG_TAG,
+                    TextUtils.formatSimple(
+                            "Error: Failed upgrading policies to version %d", currentVersion));
         }
     }
 
-    private SparseArray<DevicePolicyData> loadAllUsersData(int[] allUsers, int loadVersion,
-            OwnersData ownersData) {
+    private SparseArray<DevicePolicyData> loadAllUsersData(
+            int[] allUsers, int loadVersion, OwnersData ownersData) {
         final SparseArray<DevicePolicyData> allUsersData = new SparseArray<>();
-        for (int user: allUsers) {
+        for (int user : allUsers) {
             ComponentName owner = getOwnerForUser(ownersData, user);
             allUsersData.append(user, loadDataForUser(user, loadVersion, owner));
         }
@@ -300,7 +367,8 @@ public class PolicyVersionUpgrader {
         if (loadVersion == 5 && userId == UserHandle.USER_SYSTEM) {
             policy.mEffectiveKeepProfilesRunning = true;
         }
-        DevicePolicyData.load(policy,
+        DevicePolicyData.load(
+                policy,
                 mProvider.makeDevicePoliciesJournaledFile(userId),
                 mProvider.getAdminInfoSupplier(userId),
                 ownerComponent);
@@ -323,8 +391,8 @@ public class PolicyVersionUpgrader {
             Slog.v(LOG_TAG, "Loading version from " + file);
         }
         try {
-            String versionString = Files.readAllLines(
-                    file.toPath(), Charset.defaultCharset()).get(0);
+            String versionString =
+                    Files.readAllLines(file.toPath(), Charset.defaultCharset()).get(0);
             return Integer.parseInt(versionString);
         } catch (NoSuchFileException e) {
             return 0; // expected on first boot

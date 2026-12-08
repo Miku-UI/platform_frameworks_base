@@ -16,7 +16,10 @@
 
 package com.android.wm.shell.scenarios
 
+import android.app.ActivityOptions
 import android.app.Instrumentation
+import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.traces.parsers.WindowManagerStateHelper
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,10 +34,7 @@ import org.junit.Ignore
 import org.junit.Test
 
 @Ignore("Test Base Class")
-@RequiresFlagsEnabled(
-    Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
-    com.android.launcher3.Flags.FLAG_ENABLE_ALT_TAB_KQS_FLATENNING,
-)
+@RequiresFlagsEnabled(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
 abstract class AltTabSwitchOutDesktopMode : TestScenarioBase() {
     private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
     private val tapl = LauncherInstrumentation()
@@ -45,10 +45,19 @@ abstract class AltTabSwitchOutDesktopMode : TestScenarioBase() {
 
     @Test
     fun switchBetweenFullscreenAppAndDesktopApp() {
-        firstApp.launchViaIntent(wmHelper)
         // Ensure firstApp starts from fullscreen to verify fullscreen switch back from secondApp
-        firstApp.exitDesktopModeToFullScreenIfNeeded(wmHelper, device)
-        secondApp.enterDesktopMode(wmHelper, device)
+        firstApp.launchViaIntent(
+            wmHelper,
+            options =
+                ActivityOptions.makeBasic().apply {
+                    launchWindowingMode = WINDOWING_MODE_FULLSCREEN
+                },
+        )
+        secondApp.launchViaIntent(
+            wmHelper,
+            options =
+                ActivityOptions.makeBasic().apply { launchWindowingMode = WINDOWING_MODE_FREEFORM },
+        )
 
         tapl.launchedAppState.showQuickSwitchView().launchFocusedAppTask(firstApp.packageName)
         firstApp.waitForTransitionToFullscreen(wmHelper)
@@ -59,7 +68,7 @@ abstract class AltTabSwitchOutDesktopMode : TestScenarioBase() {
 
     @After
     fun teardown() {
-        firstApp.exit(wmHelper)
-        secondApp.exit(wmHelper)
+        firstApp.exit()
+        secondApp.exit()
     }
 }

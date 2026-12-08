@@ -344,6 +344,7 @@ static void NativeSetApkAssets(JNIEnv* env, jclass /*clazz*/, jlong ptr,
   }
 
   auto assetmanager = LockAndStartAssetManager(ptr);
+  // TODO: Propagate SetApkAssets failure to Java and throw IllegalStateException
   if (preset) {
     assetmanager->PresetApkAssets(apk_assets);
   } else {
@@ -1164,18 +1165,27 @@ static jintArray NativeAttributeResolutionStack(JNIEnv* env, jclass /*clazz*/, j
     }
   }
 
-  const auto maybe_style_stack = assetmanager->GetBagResIdStack(xml_style_res);
-  if (!maybe_style_stack.ok()) {
-    jniThrowIOException(env, EBADMSG);
-    return nullptr;
+  auto maybe_style_stack = assetmanager->GetBagResIdStack(xml_style_res);
+  if (!maybe_style_stack.has_value()) {
+      jniThrowIOException(env, EBADMSG);
+      return nullptr;
   }
-  const auto& style_stack = *maybe_style_stack.value();
   const auto maybe_def_style_stack = assetmanager->GetBagResIdStack(def_style_resid);
-  if (!maybe_def_style_stack.ok()) {
-    jniThrowIOException(env, EBADMSG);
-    return nullptr;
+  if (!maybe_def_style_stack.has_value()) {
+      jniThrowIOException(env, EBADMSG);
+      return nullptr;
   }
   const auto& def_style_stack = *maybe_def_style_stack.value();
+
+  // Now re-acquire style_stack as the second call could've invalidated the cached
+  // pointer returned from the first one - the cache is a vector. This call is guaranteed
+  // to hit the cache.
+  maybe_style_stack = assetmanager->GetBagResIdStack(xml_style_res);
+  if (!maybe_style_stack.has_value()) {
+      jniThrowIOException(env, EBADMSG); // Should never happen, but better safe...
+      return nullptr;
+  }
+  const auto& style_stack = *maybe_style_stack.value();
 
   jintArray array = env->NewIntArray(style_stack.size() + def_style_stack.size());
   if (env->ExceptionCheck()) {
@@ -1375,8 +1385,8 @@ static void NativeThemeDestroy(jlong theme_ptr) {
   delete reinterpret_cast<Theme*>(theme_ptr);
 }
 
-static jlong NativeGetThemeFreeFunction(JNIEnv* /*env*/, jclass /*clazz*/) {
-  return static_cast<jlong>(reinterpret_cast<uintptr_t>(&NativeThemeDestroy));
+static void NativeThemeDestroyJNI(JNIEnv* /*env*/, jclass /*clazz*/, jlong theme_ptr) {
+    NativeThemeDestroy(theme_ptr);
 }
 
 static void NativeThemeApplyStyle(JNIEnv* env, jclass /*clazz*/, jlong ptr, jlong theme_ptr,
@@ -1620,7 +1630,7 @@ static const JNINativeMethod gAssetManagerMethods[] = {
 
         // Theme related methods.
         {"nativeThemeCreate", "(J)J", (void*)NativeThemeCreate},
-        {"nativeGetThemeFreeFunction", "()J", (void*)NativeGetThemeFreeFunction},
+        {"nativeThemeDestroy", "(J)V", (void*)NativeThemeDestroyJNI},
         {"nativeThemeApplyStyle", "(JJIZ)V", (void*)NativeThemeApplyStyle},
         {"nativeThemeRebase", "(JJ[I[ZI)V", (void*)NativeThemeRebase},
 

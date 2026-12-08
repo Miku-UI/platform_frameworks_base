@@ -26,18 +26,49 @@ java_library {
     name: "com.android.systemui.graphics_main",
     defaults: ["sysui_main"],
     static_libs: [
-        "com.android.systemui.graphics_api",
+        // go/keep-sorted start
         "SystemUISharedLib",
+        "androidx.annotation_annotation",
+        "androidx.core_core",
+        "com.android.systemui.graphics_api",
+        "kotlinx_coroutines",
+        "tracinglib-platform",
+        // go/keep-sorted end
     ],
-    visibility: [
-        "//vendor:__subpackages__",
-    ],
+    visibility: ["//vendor:__subpackages__"],
 }
 
 java_library {
     name: "com.android.systemui.graphics_dagger",
     defaults: ["sysui_dagger"],
     static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.graphics_api",
         "com.android.systemui.graphics_main",
+        // go/keep-sorted end
     ],
+}
+
+android_library {
+    name: "com.android.systemui.graphics_testlib",
+    defaults: ["sysui_testlib"],
+    package_name: "com.android.systemui.tests",
+
+    static_libs: [
+        // go/keep-sorted start
+        "SystemUI-res",
+        "SystemUI-tests-res",
+        "androidx.test.rules-nodeps",
+        "com.android.systemui.graphics_api",
+        "com.android.systemui.graphics_main",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
+    resource_dirs: [
+    ],
+}
+
+filegroup {
+    name: "com.android.systemui.graphics_fixtureFiles",
+    defaults: ["sysui_fixtureFiles"],
 }

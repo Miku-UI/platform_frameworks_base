@@ -50,8 +50,6 @@ import com.android.systemui.shade.domain.interactor.disableDualShade
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.enableSplitShade
 import com.android.systemui.shade.domain.interactor.shadeModeInteractor
-import com.android.systemui.shade.domain.startable.shadeStartable
-import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -114,7 +112,7 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
             val actions by collectLastValue(underTest.actions)
             val homeScene by collectLastValue(kosmos.homeSceneFamilyResolver.resolvedScene)
             fakeAuthenticationRepository.setAuthenticationMethod(Pin)
-            keyguardEnabledInteractor.notifyKeyguardEnabled(false)
+            keyguardEnabledInteractor.notifyKeyguardEnabledPerKeyguardService(false)
 
             assertThat((actions?.get(Swipe.Up) as? UserActionResult.ChangeScene)?.toScene)
                 .isEqualTo(SceneFamilies.Home)
@@ -128,7 +126,7 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
         kosmos.runTest {
             val actions by collectLastValue(underTest.actions)
             val homeScene by collectLastValue(kosmos.homeSceneFamilyResolver.resolvedScene)
-            fakeKeyguardRepository.setKeyguardEnabled(true)
+            fakeKeyguardRepository.setKeyguardEnabledPerKeyguardService(true)
             fakeAuthenticationRepository.setAuthenticationMethod(None)
             sceneInteractor.changeScene(Scenes.Lockscreen, "reason")
 
@@ -144,7 +142,7 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
         kosmos.runTest {
             val actions by collectLastValue(underTest.actions)
             val homeScene by collectLastValue(kosmos.homeSceneFamilyResolver.resolvedScene)
-            fakeKeyguardRepository.setKeyguardEnabled(true)
+            fakeKeyguardRepository.setKeyguardEnabledPerKeyguardService(true)
             fakeAuthenticationRepository.setAuthenticationMethod(None)
             sceneInteractor.changeScene(Scenes.Gone, "reason")
 
@@ -181,7 +179,6 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
     fun downTransitionSceneKey_inSplitShade_null() =
         kosmos.runTest {
             enableSplitShade()
-            shadeStartable.start()
             val actions by collectLastValue(underTest.actions)
             assertThat((actions?.get(Swipe.Down) as? UserActionResult.ChangeScene)?.toScene)
                 .isNull()
@@ -191,7 +188,6 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
     fun downTransitionSceneKey_notSplitShade_quickSettings() =
         kosmos.runTest {
             enableSingleShade()
-            shadeStartable.start()
             val actions by collectLastValue(underTest.actions)
             assertThat((actions?.get(Swipe.Down) as? UserActionResult.ChangeScene)?.toScene)
                 .isEqualTo(Scenes.QuickSettings)
@@ -225,10 +221,9 @@ class ShadeUserActionsViewModelTest : SysuiTestCase() {
     @Test
     fun upOrBackTransitionSceneKey_neverGoesBackToShadeScene() =
         kosmos.runTest {
-            val shadeMode by collectLastValue(shadeModeInteractor.shadeMode)
             // Skip this test on configurations running Split Shade, where Scenes.QuickSettings is
             // not available.
-            assumeFalse(shadeMode is ShadeMode.Split)
+            assumeFalse(shadeModeInteractor.isSplitShade)
 
             enableSingleShade()
             val actions by collectValues(underTest.actions)

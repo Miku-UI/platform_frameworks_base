@@ -18,16 +18,26 @@ package com.android.server.am;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PowerSaveState;
 import android.os.Process;
+import android.os.ResultReceiver;
+import android.os.health.HealthStatsParceler;
 
 import androidx.test.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.internal.app.IBatteryStats;
 import com.android.server.power.stats.BatteryStatsImpl;
 
 import org.junit.After;
@@ -136,5 +146,315 @@ public final class BatteryStatsServiceTest {
         mBatteryStatsService.setLastBatteryUsageStatsBeforeResetAtomPullTimestamp(5478);
         assertThat(mBatteryStatsService.getLastBatteryUsageStatsBeforeResetAtomPullTimestamp())
                 .isEqualTo(5478);
+    }
+
+    private static class TestResultReceiver extends ResultReceiver {
+        int mResultCode = -1;
+        Bundle mResultData = null;
+        private final CountDownLatch mLatch = new CountDownLatch(1);
+
+        TestResultReceiver() {
+            super(null);
+        }
+
+        @Override
+        protected void onReceiveResult(int resultCode, Bundle resultData) {
+            mResultCode = resultCode;
+            mResultData = resultData;
+            mLatch.countDown();
+        }
+
+        public boolean await(long timeoutMs) throws InterruptedException {
+            return mLatch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static class PermissionTestContext extends ContextWrapper {
+        private boolean mThrowSecurityException = false;
+        private String mEnforcedPermission = null;
+
+        PermissionTestContext(Context base) {
+            super(base);
+        }
+
+        public void setThrowSecurityException(boolean throwSec) {
+            mThrowSecurityException = throwSec;
+        }
+
+        public String getEnforcedPermission() {
+            return mEnforcedPermission;
+        }
+
+        @Override
+        public void enforceCallingPermission(String permission, String message) {
+            mEnforcedPermission = permission;
+            if (mThrowSecurityException) {
+                throw new SecurityException("Lacking " + permission + " permission");
+            }
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshot_callerUid_succeeds() {
+        int myUid = Process.myUid();
+        HealthStatsParceler parceler = mBatteryStatsService.takeUidSnapshot(myUid);
+        assertNotNull(parceler);
+    }
+
+    @Test
+    public void testTakeUidSnapshot_otherUid_withPermission_succeeds() {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(false);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            int otherUid = Process.myUid() + 1;
+            HealthStatsParceler parceler = service.takeUidSnapshot(otherUid);
+            assertNotNull(parceler);
+            assertThat(context.getEnforcedPermission())
+                    .isEqualTo(android.Manifest.permission.BATTERY_STATS);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshot_otherUid_withoutPermission_throwsSecurityException() {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(true);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            int otherUid = Process.myUid() + 1;
+            service.takeUidSnapshot(otherUid);
+            fail("Expected SecurityException");
+        } catch (SecurityException e) {
+            // expected
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshots_nullUids_throwsIllegalArgumentException() {
+        try {
+            mBatteryStatsService.takeUidSnapshots(null);
+            fail("Expected IllegalArgumentException");
+        } catch (IllegalArgumentException e) {
+            assertThat(e.getMessage()).contains("requestUids cannot be null");
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshots_onlyCallerUid_succeeds() {
+        int myUid = Process.myUid();
+        HealthStatsParceler[] parcelers = mBatteryStatsService.takeUidSnapshots(new int[]{myUid});
+        assertNotNull(parcelers);
+        assertThat(parcelers.length).isEqualTo(1);
+        assertNotNull(parcelers[0]);
+    }
+
+    @Test
+    public void testTakeUidSnapshots_otherUid_withPermission_succeeds() {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(false);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            int otherUid = Process.myUid() + 1;
+            HealthStatsParceler[] parcelers = service.takeUidSnapshots(new int[]{otherUid});
+            assertNotNull(parcelers);
+            assertThat(parcelers.length).isEqualTo(1);
+            assertNotNull(parcelers[0]);
+            assertThat(context.getEnforcedPermission())
+                    .isEqualTo(android.Manifest.permission.BATTERY_STATS);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshots_otherUid_withoutPermission_throwsSecurityException() {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(true);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            int otherUid = Process.myUid() + 1;
+            service.takeUidSnapshots(new int[]{otherUid});
+            fail("Expected SecurityException");
+        } catch (SecurityException e) {
+            // expected
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshotsAsync_nullReceiver_returnsImmediately() {
+        mBatteryStatsService.takeUidSnapshotsAsync(new int[]{Process.myUid()}, null);
+    }
+
+    @Test
+    public void testTakeUidSnapshotsAsync_nullUids_sendsRuntimeException() throws Exception {
+        TestResultReceiver receiver = new TestResultReceiver();
+        mBatteryStatsService.takeUidSnapshotsAsync(null, receiver);
+        receiver.await(1000);
+        assertThat(receiver.mResultCode).isEqualTo(IBatteryStats.RESULT_RUNTIME_EXCEPTION);
+        assertNotNull(receiver.mResultData);
+        assertThat(receiver.mResultData.getString(IBatteryStats.KEY_EXCEPTION_MESSAGE))
+                .contains("requestUids cannot be null");
+    }
+
+    @Test
+    public void testTakeUidSnapshotsAsync_onlyCallerUid_succeeds() throws Exception {
+        TestResultReceiver receiver = new TestResultReceiver();
+        mBatteryStatsService.takeUidSnapshotsAsync(new int[]{Process.myUid()}, receiver);
+        assertTrue(receiver.await(5000));
+        assertThat(receiver.mResultCode).isEqualTo(IBatteryStats.RESULT_OK);
+        assertNotNull(receiver.mResultData);
+        HealthStatsParceler[] parcelers = receiver.mResultData.getParcelableArray(
+                IBatteryStats.KEY_UID_SNAPSHOTS, HealthStatsParceler.class);
+        assertNotNull(parcelers);
+        assertThat(parcelers.length).isEqualTo(1);
+        assertNotNull(parcelers[0]);
+    }
+
+    @Test
+    public void testTakeUidSnapshotsAsync_otherUid_withPermission_succeeds() throws Exception {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(false);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            TestResultReceiver receiver = new TestResultReceiver();
+            int otherUid = Process.myUid() + 1;
+            service.takeUidSnapshotsAsync(new int[]{otherUid}, receiver);
+            assertTrue(receiver.await(5000));
+            assertThat(receiver.mResultCode).isEqualTo(IBatteryStats.RESULT_OK);
+            assertNotNull(receiver.mResultData);
+            HealthStatsParceler[] parcelers = receiver.mResultData.getParcelableArray(
+                    IBatteryStats.KEY_UID_SNAPSHOTS, HealthStatsParceler.class);
+            assertNotNull(parcelers);
+            assertThat(parcelers.length).isEqualTo(1);
+            assertNotNull(parcelers[0]);
+            assertThat(context.getEnforcedPermission())
+                    .isEqualTo(android.Manifest.permission.BATTERY_STATS);
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testTakeUidSnapshotsAsync_otherUid_withoutPermission_sendsSecurityException()
+            throws Exception {
+        PermissionTestContext context = new PermissionTestContext(
+                InstrumentationRegistry.getContext());
+        context.setThrowSecurityException(true);
+
+        File systemDir = InstrumentationRegistry.getContext().getCacheDir();
+        BatteryStatsService service = new BatteryStatsService(context, systemDir);
+        service.setRailsStatsCollectionEnabled(false);
+        service.systemServicesReady();
+        try {
+            TestResultReceiver receiver = new TestResultReceiver();
+            int otherUid = Process.myUid() + 1;
+            service.takeUidSnapshotsAsync(new int[]{otherUid}, receiver);
+            assertTrue(receiver.await(5000));
+            assertThat(receiver.mResultCode).isEqualTo(IBatteryStats.RESULT_SECURITY_EXCEPTION);
+            assertNotNull(receiver.mResultData);
+            assertThat(receiver.mResultData.getString(IBatteryStats.KEY_EXCEPTION_MESSAGE))
+                    .contains("Lacking android.permission.BATTERY_STATS permission");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    public void testProxy_onLowPowerModeChanged() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        PowerSaveState state = new PowerSaveState.Builder().setBatterySaverEnabled(true).build();
+        mBatteryStatsService.onLowPowerModeChanged(state);
+
+        verify(mockProxy).onLowPowerModeChanged(state);
+    }
+
+    @Test
+    public void testProxy_scheduleWriteToDisk() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        mBatteryStatsService.scheduleWriteToDisk();
+
+        verify(mockProxy).scheduleWriteToDisk();
+    }
+
+    @Test
+    public void testProxy_removeUid() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        mBatteryStatsService.removeUid(12345);
+
+        verify(mockProxy).removeUid(12345);
+    }
+
+    @Test
+    public void testProxy_onCleanupUser() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        mBatteryStatsService.onCleanupUser(10);
+
+        verify(mockProxy).onCleanupUser(10);
+    }
+
+    @Test
+    public void testProxy_onUserRemoved() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        mBatteryStatsService.onUserRemoved(10);
+
+        verify(mockProxy).onUserRemoved(10);
+    }
+
+    @Test
+    public void testProxy_updateBatteryStatsOnActivityUsage() {
+        BatteryStatsService.BatteryStatsServiceProxy mockProxy =
+                mock(BatteryStatsService.BatteryStatsServiceProxy.class);
+        mBatteryStatsService.mProxy = mockProxy;
+
+        mBatteryStatsService.updateBatteryStatsOnActivityUsage(
+                "com.example.app", "MainActivity", 12345, 0, true);
+
+        verify(mockProxy).updateBatteryStatsOnActivityUsage(12345, true);
     }
 }

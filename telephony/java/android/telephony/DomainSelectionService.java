@@ -17,6 +17,7 @@
 package android.telephony;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -86,8 +87,6 @@ import java.util.function.Consumer;
  * The system domain selection implementation is set in the device overlay for
  * {@code config_domain_selection_service_component_name}
  * in {@code packages/services/Telephony/res/values/config.xml}.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_USE_OEM_DOMAIN_SELECTION_SERVICE)
@@ -98,12 +97,11 @@ public abstract class DomainSelectionService extends Service {
     /**
      * The intent that must be defined as an intent-filter in the AndroidManifest of the
      * {@link DomainSelectionService}.
-     *
-     * @hide
      */
+    @Hide
     public static final String SERVICE_INTERFACE = "android.telephony.DomainSelectionService";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "SELECTOR_TYPE_",
             value = {
@@ -125,7 +123,7 @@ public abstract class DomainSelectionService extends Service {
     /** Indicates that the modem will scan for emergency service in full service mode. */
     public static final int SCAN_TYPE_FULL_SERVICE = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "SCAN_TYPE_",
             value = {
@@ -151,6 +149,7 @@ public abstract class DomainSelectionService extends Service {
         private boolean mIsEmergency;
         private boolean mIsTestEmergencyNumber;
         private boolean mIsExitedFromAirplaneMode;
+        private boolean mIsRttCall;
         private @Nullable ImsReasonInfo mImsReasonInfo;
         private @PreciseDisconnectCauses int mCause;
         private @Nullable EmergencyRegistrationResult mEmergencyRegistrationResult;
@@ -165,13 +164,14 @@ public abstract class DomainSelectionService extends Service {
          * @param emergency Indicates it's emergency service.
          * @param isTest Indicates it's a test emergency number.
          * @param exited {@code true} if the request caused the device to move out of airplane mode.
+         * @param rtt Indicates it's a RTT call.
          * @param imsReasonInfo The reason why the last PS attempt failed.
          * @param cause The reason why the last CS attempt failed.
          * @param regResult The current registration result for emergency services.
          */
         private SelectionAttributes(int slotIndex, int subscriptionId, @Nullable String callId,
                 @Nullable Uri address, @SelectorType int selectorType,
-                boolean video, boolean emergency, boolean isTest, boolean exited,
+                boolean video, boolean emergency, boolean isTest, boolean exited, boolean rtt,
                 @Nullable ImsReasonInfo imsReasonInfo, @PreciseDisconnectCauses int cause,
                 @Nullable EmergencyRegistrationResult regResult) {
             mSlotIndex = slotIndex;
@@ -183,6 +183,7 @@ public abstract class DomainSelectionService extends Service {
             mIsEmergency = emergency;
             mIsTestEmergencyNumber = isTest;
             mIsExitedFromAirplaneMode = exited;
+            mIsRttCall = rtt;
             mImsReasonInfo = imsReasonInfo;
             mCause = cause;
             mEmergencyRegistrationResult = regResult;
@@ -192,8 +193,8 @@ public abstract class DomainSelectionService extends Service {
          * Copy constructor.
          *
          * @param s Source selection attributes.
-         * @hide
          */
+        @Hide
         public SelectionAttributes(@NonNull SelectionAttributes s) {
             mSlotIndex = s.mSlotIndex;
             mSubId = s.mSubId;
@@ -203,6 +204,7 @@ public abstract class DomainSelectionService extends Service {
             mIsEmergency = s.mIsEmergency;
             mIsTestEmergencyNumber = s.mIsTestEmergencyNumber;
             mIsExitedFromAirplaneMode = s.mIsExitedFromAirplaneMode;
+            mIsRttCall = s.mIsRttCall;
             mImsReasonInfo = s.mImsReasonInfo;
             mCause = s.mCause;
             mEmergencyRegistrationResult = s.mEmergencyRegistrationResult;
@@ -279,6 +281,15 @@ public abstract class DomainSelectionService extends Service {
         }
 
         /**
+         * @return {@code true} if the request is for an RTT call.
+         * @hide
+         */
+        @Hide
+        public boolean isRttCall() {
+            return mIsRttCall;
+        }
+
+        /**
          * @return The PS disconnect cause if trying over PS resulted in a failure and
          *         reselection is required.
          */
@@ -312,6 +323,7 @@ public abstract class DomainSelectionService extends Service {
                     + ", emergency=" + mIsEmergency
                     + ", isTest=" + mIsTestEmergencyNumber
                     + ", airplaneMode=" + mIsExitedFromAirplaneMode
+                    + ", rttCall=" + mIsRttCall
                     + ", reasonInfo=" + mImsReasonInfo
                     + ", cause=" + mCause
                     + ", regResult=" + mEmergencyRegistrationResult
@@ -330,6 +342,7 @@ public abstract class DomainSelectionService extends Service {
                     && mIsEmergency == that.mIsEmergency
                     && mIsTestEmergencyNumber == that.mIsTestEmergencyNumber
                     && mIsExitedFromAirplaneMode == that.mIsExitedFromAirplaneMode
+                    && mIsRttCall == that.mIsRttCall
                     && equalsHandlesNulls(mImsReasonInfo, that.mImsReasonInfo)
                     && mCause == that.mCause
                     && equalsHandlesNulls(mEmergencyRegistrationResult,
@@ -340,7 +353,8 @@ public abstract class DomainSelectionService extends Service {
         public int hashCode() {
             return Objects.hash(mCallId, mAddress, mImsReasonInfo,
                     mIsVideoCall, mIsEmergency, mIsTestEmergencyNumber, mIsExitedFromAirplaneMode,
-                    mEmergencyRegistrationResult, mSlotIndex, mSubId, mSelectorType, mCause);
+                    mIsRttCall, mEmergencyRegistrationResult, mSlotIndex, mSubId, mSelectorType,
+                    mCause);
         }
 
         @Override
@@ -359,6 +373,7 @@ public abstract class DomainSelectionService extends Service {
             out.writeBoolean(mIsEmergency);
             out.writeBoolean(mIsTestEmergencyNumber);
             out.writeBoolean(mIsExitedFromAirplaneMode);
+            out.writeBoolean(mIsRttCall);
             out.writeParcelable(mImsReasonInfo, 0);
             out.writeInt(mCause);
             out.writeParcelable(mEmergencyRegistrationResult, 0);
@@ -375,6 +390,7 @@ public abstract class DomainSelectionService extends Service {
             mIsEmergency = in.readBoolean();
             mIsTestEmergencyNumber = in.readBoolean();
             mIsExitedFromAirplaneMode = in.readBoolean();
+            mIsRttCall = in.readBoolean();
             mImsReasonInfo = in.readParcelable(ImsReasonInfo.class.getClassLoader(),
                     android.telephony.ims.ImsReasonInfo.class);
             mCause = in.readInt();
@@ -414,6 +430,7 @@ public abstract class DomainSelectionService extends Service {
             private boolean mIsEmergency;
             private boolean mIsTestEmergencyNumber;
             private boolean mIsExitedFromAirplaneMode;
+            private boolean mIsRttCall;
             private @Nullable ImsReasonInfo mImsReasonInfo;
             private @PreciseDisconnectCauses int mCause;
             private @Nullable EmergencyRegistrationResult mEmergencyRegistrationResult;
@@ -495,6 +512,19 @@ public abstract class DomainSelectionService extends Service {
             }
 
             /**
+             * Sets whether the call is an RTT call.
+             *
+             * @param isRtt Indicates it's an RTT call.
+             * @return The same instance of the builder.
+             * @hide
+             */
+            @Hide
+            public @NonNull Builder setRttCall(boolean isRtt) {
+                mIsRttCall = isRtt;
+                return this;
+            }
+
+            /**
              * Sets an optional reason why the last PS attempt failed.
              *
              * @param info The reason why the last PS attempt failed.
@@ -535,7 +565,7 @@ public abstract class DomainSelectionService extends Service {
             public @NonNull SelectionAttributes build() {
                 return new SelectionAttributes(mSlotIndex, mSubId, mCallId, mAddress,
                         mSelectorType, mIsVideoCall, mIsEmergency, mIsTestEmergencyNumber,
-                        mIsExitedFromAirplaneMode, mImsReasonInfo,
+                        mIsExitedFromAirplaneMode, mIsRttCall, mImsReasonInfo,
                         mCause, mEmergencyRegistrationResult);
             }
         }
@@ -838,7 +868,6 @@ public abstract class DomainSelectionService extends Service {
         }
     }
 
-    /** @hide */
     @Override
     public final @Nullable IBinder onBind(@Nullable Intent intent) {
         if (intent == null) return null;
@@ -866,8 +895,8 @@ public abstract class DomainSelectionService extends Service {
      * This method should be private when this service is implemented in a separated process
      * other than telephony framework.
      * @return {@link Executor} instance.
-     * @hide
      */
+    @Hide
     public final @NonNull Executor getCachedExecutor() {
         synchronized (mExecutorLock) {
             if (mExecutor == null) {
@@ -882,8 +911,8 @@ public abstract class DomainSelectionService extends Service {
      * Returns a string representation of the domain.
      * @param domain The domain.
      * @return The name of the domain.
-     * @hide
      */
+    @Hide
     public static @NonNull String getDomainName(@NetworkRegistrationInfo.Domain int domain) {
         return NetworkRegistrationInfo.domainToString(domain);
     }

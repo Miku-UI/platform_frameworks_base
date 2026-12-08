@@ -20,6 +20,8 @@
 #include <vector>
 #include <queue>
 #include <climits>
+#include <string>
+#include <atomic>
 
 #include <stdint.h>
 #include <sys/types.h>
@@ -44,7 +46,7 @@ class SurfaceControl;
 
 // ---------------------------------------------------------------------------
 
-class BootAnimation : public Thread, public IBinder::DeathRecipient
+class BootAnimation : public IBinder::DeathRecipient
 {
 public:
     static constexpr int MAX_FADED_FRAMES_COUNT = std::numeric_limits<int>::max();
@@ -71,8 +73,25 @@ public:
             int trimWidth;
             int trimHeight;
             mutable GLuint tid;
+            int threadIdx = 0;
             bool operator < (const Frame& rhs) const {
                 return name < rhs.name;
+            }
+        };
+        struct DecodedImage {
+            FileMap* fileMap = nullptr;
+            void* pixels = nullptr;
+            int width = 0;
+            int height = 0;
+            int format = 0;
+            int stride = 0;
+            ~DecodedImage() {
+                if (pixels) {
+                    free(pixels);
+                }
+                if (fileMap) {
+                    delete fileMap;
+                }
             }
         };
         struct Part {
@@ -118,6 +137,12 @@ public:
         int colorTransitionEnd = 0; // End frame of dynamic color transition.
         float startColors[4][3]; // Start colors of dynamic color transition.
         float endColors[4][3];   // End colors of dynamic color transition.
+        struct ColorPalette {
+            std::string sku;
+            float colors[4][3];
+        };
+        std::vector<ColorPalette> colorPalettes;
+        bool hasDeviceColors = false;
     };
 
     // Collects all attributes that must be tracked per physical display.
@@ -154,12 +179,38 @@ public:
 
     explicit BootAnimation(sp<Callbacks> callbacks);
     virtual ~BootAnimation();
-
     sp<SurfaceComposerClient> session() const;
 
+    status_t run();
+    void requestExit() { mExitPending = true; }
+    bool exitPending() const { return mExitPending; }
+
+public:
+    class TextureLoadThread : public Thread {
+    public:
+        TextureLoadThread();
+        ~TextureLoadThread();
+        void start();
+        void addFileMap(FileMap* map, bool premultiplyAlpha, bool decodeOpaqueImageTo565);
+        std::shared_ptr<Animation::DecodedImage> getDecodedImage(const FileMap* fileMap);
+
+    private:
+        virtual bool threadLoop();
+
+        struct LoadRequest {
+            FileMap* map;
+            bool premultiplyAlpha;
+            bool decodeOpaqueImageTo565;
+        };
+
+        std::mutex mLock;
+        std::condition_variable mLoadCondition;
+        std::condition_variable mDecodedCondition;
+        std::queue<LoadRequest> mLoadQueue;
+        std::deque<std::shared_ptr<Animation::DecodedImage>> mDecodedQueue;
+    };
+
 private:
-    virtual bool        threadLoop();
-    virtual status_t    readyToRun();
     virtual void        onFirstRef();
     virtual void        binderDied(const wp<IBinder>& who);
 
@@ -192,11 +243,13 @@ private:
         bool premultiplyAlpha = true);
     status_t initTexture(FileMap* map, int* width, int* height,
         bool premultiplyAlpha = true);
+    status_t initTexture(std::shared_ptr<Animation::DecodedImage> image, int* width, int* height);
+    status_t initTextureFromPixels(void* pixels, int w, int h, int format, int* width, int* height);
     status_t initFont(Font* font, const char* fallback);
     void initShaders();
-    bool android(const Display& display);
+    void android(const Display& display);
     status_t initDisplaysAndSurfaces();
-    bool movie();
+    void movie();
     bool movieMba();
     void detectNpotTextures();
     void drawText(const char* str, const Font& font, bool bold,
@@ -241,7 +294,7 @@ private:
     int         mTargetInset;
     bool        mUseNpotTextures = false;
     EGLDisplay  mEgl;
-    EGLDisplay  mEglContext;
+    EGLContext  mEglContext;
     // Per-Display Attributes (to support multi-display)
     std::vector<Display> mDisplays;
     bool        mClockEnabled;
@@ -251,18 +304,26 @@ private:
     bool        mDynamicColorsApplied = false;
     bool        mDecodeOpaqueImageTo565 = false;
     bool        mMbaFile = false;
+    bool        mMultithreadedImgDecodeEnabled = false;
+    bool        mUnifiedBootanimEnabled = false;
     String8     mZipFileName;
     SortedVector<String8> mLoadedFiles;
     sp<TimeCheckThread> mTimeCheckThread = nullptr;
     sp<Callbacks> mCallbacks;
     Animation* mAnimation = nullptr;
+    GLuint mDisplaySizeLocation;
+    std::vector<sp<TextureLoadThread>> mTextureLoadThreads;
     GLuint mImageShader;
     GLuint mTextShader;
     GLuint mImageFadeLocation;
     GLuint mImageTextureLocation;
+    GLuint mImageBoundingBoxLocation;
     GLuint mTextCropAreaLocation;
     GLuint mTextTextureLocation;
+    GLuint mTextBoundingBoxLocation;
+    GLuint mTextDisplaySizeLocation;
     GLuint mImageColorProgressLocation;
+    std::atomic<bool> mExitPending{false};
 };
 
 // ---------------------------------------------------------------------------

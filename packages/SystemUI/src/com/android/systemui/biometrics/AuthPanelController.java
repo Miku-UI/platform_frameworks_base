@@ -62,6 +62,25 @@ public class AuthPanelController extends ViewOutlineProvider {
     private float mCornerRadius;
     private int mMargin;
 
+    private boolean mIsEmbedded;
+
+    /**
+     * Sets whether this is an instance of embedded BiometricPrompt.
+     * @param isEmbedded whether this is an instance of embedded BiometricPrompt.
+     */
+    public void setIsEmbedded(boolean isEmbedded) {
+        mIsEmbedded = isEmbedded;
+        mPanelView.setClipToOutline(true);
+    }
+
+    /**
+     * Returns whether this is an instance of embedded BiometricPrompt.
+     * @return whether this is an instance of embedded BiometricPrompt.
+     */
+    public boolean isEmbedded() {
+        return mIsEmbedded;
+    }
+
     @Override
     public void getOutline(View view, Outline outline) {
         final int left = getLeftBound(mPosition);
@@ -71,7 +90,12 @@ public class AuthPanelController extends ViewOutlineProvider {
         // fill the display (minus the margin), since the content is scrollable.
         final int top = getTopBound(mPosition);
         final int bottom = getBottomBound(top);
-        outline.setRoundRect(left, top, right, bottom, mCornerRadius);
+
+        if (mIsEmbedded) {
+            outline.setRect(left, top, right, bottom);
+        } else {
+            outline.setRoundRect(left, top, right, bottom, mCornerRadius);
+        }
     }
 
     private int getLeftBound(@Position int position) {
@@ -211,7 +235,7 @@ public class AuthPanelController extends ViewOutlineProvider {
         return mContainerHeight;
     }
 
-    AuthPanelController(Context context, View panelView) {
+    public AuthPanelController(Context context, View panelView) {
         mContext = context;
         mPanelView = panelView;
         mCornerRadius = context.getResources()

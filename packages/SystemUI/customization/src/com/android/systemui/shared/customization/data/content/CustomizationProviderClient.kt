@@ -17,7 +17,7 @@
 
 package com.android.systemui.shared.customization.data.content
 
-import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -28,12 +28,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.annotation.DrawableRes
+import androidx.core.net.toUri
+import com.android.systemui.shared.Flags
 import com.android.systemui.shared.customization.data.content.CustomizationProviderContract as Contract
 import java.net.URISyntaxException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -111,9 +114,22 @@ interface CustomizationProviderClient {
     /** Unselects all affordances from the slot with the given ID. */
     suspend fun deleteAllSelections(slotId: String)
 
+    /** Applies all staged app launch shortcut configurations. */
+    suspend fun applyAppLaunchShortcutChanges()
+
+    /** Resets staged app launch shortcuts by copying from committed ones. */
+    suspend fun resetAppLaunchShortcutChanges()
+
+    /** Returns whether there are any staged app launch shortcut changes. */
+    suspend fun hasStagedShortcutChanges(): Boolean
+
+    /** Returns [Flow] for observing whether there are staged app launch changes. */
+    fun observeHasStagedShortcutChanges(): Flow<Boolean>
+
     /** Returns a [Drawable] with the given ID, loaded from the system UI package. */
     suspend fun getAffordanceIcon(
         @DrawableRes iconResourceId: Int,
+        iconPackageName: String? = null,
         tintColor: Int = Color.WHITE,
     ): Drawable
 
@@ -143,6 +159,11 @@ interface CustomizationProviderClient {
          */
         val iconResourceId: Int,
         /**
+         * Optional package name where [iconResourceId] is hosted. If null, System UI package name
+         * is assumed.
+         */
+        val iconPackageName: String? = null,
+        /**
          * Whether the affordance is enabled. Disabled affordances should be shown on the picker but
          * should be rendered as "disabled". When tapped, the enablement properties should be used
          * to populate UI that would explain to the user what to do in order to re-enable this
@@ -150,9 +171,16 @@ interface CustomizationProviderClient {
          */
         val isEnabled: Boolean = true,
         /**
+         * Optional title for a dialog that can be shown to the user when they click on the disabled
+         * affordance.
+         *
+         * If `null`, a default title is shown.
+         */
+        val enablementTitle: String? = null,
+        /**
          * If the affordance is disabled, this is the explanation to be shown to the user when the
          * disabled affordance is selected. The instructions should help the user figure out what to
-         * do in order to re-neable this affordance.
+         * do in order to re-enable this affordance.
          */
         val enablementExplanation: String? = null,
         /**
@@ -173,8 +201,16 @@ interface CustomizationProviderClient {
          * If `null`, the button should not be shown.
          */
         val enablementActionIntent: Intent? = null,
+        /** Optional [Intent] to use to start an activity when the enablement dialog is canceled. */
+        val enablementCancelIntent: Intent? = null,
         /** Optional [Intent] to use to start an activity to configure this affordance. */
         val configureIntent: Intent? = null,
+        /** Optional title for deletion confirmation dialog. */
+        val deleteTitle: String? = null,
+        /** Optional description for deletion confirmation dialog. */
+        val deleteDescription: String? = null,
+        /** Optional [PendingIntent] to execute when deletion is confirmed. */
+        val deleteConfirmationActionIntent: PendingIntent? = null,
     )
 
     /** Models a selection of a quick affordance on a slot. */
@@ -200,6 +236,8 @@ class CustomizationProviderClientImpl(
     private val context: Context,
     private val backgroundDispatcher: CoroutineDispatcher,
 ) : CustomizationProviderClient {
+
+    private val iconResolver = CustomizationProviderIconResolver(context)
 
     override suspend fun insertSelection(slotId: String, affordanceId: String) {
         withContext(backgroundDispatcher) {
@@ -350,11 +388,42 @@ class CustomizationProviderClientImpl(
                                 Contract.LockScreenQuickAffordances.AffordanceTable.Columns
                                     .ENABLEMENT_ACTION_INTENT
                             )
+                        val enablementCancelIntentColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .ENABLEMENT_ACTION_CANCEL_INTENT
+                            )
                         val configureIntentColumnIndex =
                             cursor.getColumnIndex(
                                 Contract.LockScreenQuickAffordances.AffordanceTable.Columns
                                     .CONFIGURE_INTENT
                             )
+                        val enablementTitleColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .ENABLEMENT_TITLE
+                            )
+                        val iconPackageNameColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .ICON_PACKAGE_NAME
+                            )
+                        val deleteTitleColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .DELETE_TITLE
+                            )
+                        val deleteDescriptionColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .DELETE_DESCRIPTION
+                            )
+                        val deleteConfirmationActionIntentColumnIndex =
+                            cursor.getColumnIndex(
+                                Contract.LockScreenQuickAffordances.AffordanceTable.Columns
+                                    .DELETE_CONFIRMATION_ACTION_INTENT
+                            )
+
                         if (
                             idColumnIndex == -1 ||
                                 nameColumnIndex == -1 ||
@@ -363,7 +432,13 @@ class CustomizationProviderClientImpl(
                                 enablementExplanationColumnIndex == -1 ||
                                 enablementActionTextColumnIndex == -1 ||
                                 enablementActionIntentColumnIndex == -1 ||
-                                configureIntentColumnIndex == -1
+                                enablementCancelIntentColumnIndex == -1 ||
+                                configureIntentColumnIndex == -1 ||
+                                enablementTitleColumnIndex == -1 ||
+                                iconPackageNameColumnIndex == -1 ||
+                                deleteTitleColumnIndex == -1 ||
+                                deleteDescriptionColumnIndex == -1 ||
+                                deleteConfirmationActionIntentColumnIndex == -1
                         ) {
                             return@buildList
                         }
@@ -375,7 +450,22 @@ class CustomizationProviderClientImpl(
                                     id = affordanceId,
                                     name = cursor.getString(nameColumnIndex),
                                     iconResourceId = cursor.getInt(iconColumnIndex),
+                                    iconPackageName =
+                                        if (Flags.appLaunchQuickAffordances()) {
+                                            cursor.getString(iconPackageNameColumnIndex)
+                                        } else {
+                                            null
+                                        },
                                     isEnabled = cursor.getInt(isEnabledColumnIndex) == 1,
+                                    enablementTitle =
+                                        if (
+                                            Flags
+                                                .enableLockscreenShortcutEnablementDialogCustomization()
+                                        ) {
+                                            cursor.getString(enablementTitleColumnIndex)
+                                        } else {
+                                            null
+                                        },
                                     enablementExplanation =
                                         cursor.getString(enablementExplanationColumnIndex),
                                     enablementActionText =
@@ -384,10 +474,43 @@ class CustomizationProviderClientImpl(
                                         cursor
                                             .getString(enablementActionIntentColumnIndex)
                                             ?.toIntent(affordanceId = affordanceId),
+                                    enablementCancelIntent =
+                                        if (
+                                            Flags
+                                                .enableLockscreenShortcutEnablementDialogCustomization()
+                                        ) {
+                                            cursor
+                                                .getString(enablementCancelIntentColumnIndex)
+                                                ?.toIntent(affordanceId = affordanceId)
+                                        } else {
+                                            null
+                                        },
                                     configureIntent =
                                         cursor
                                             .getString(configureIntentColumnIndex)
                                             ?.toIntent(affordanceId = affordanceId),
+                                    deleteTitle =
+                                        if (Flags.appLaunchQuickAffordances()) {
+                                            cursor.getString(deleteTitleColumnIndex)
+                                        } else {
+                                            null
+                                        },
+                                    deleteDescription =
+                                        if (Flags.appLaunchQuickAffordances()) {
+                                            cursor.getString(deleteDescriptionColumnIndex)
+                                        } else {
+                                            null
+                                        },
+                                    deleteConfirmationActionIntent =
+                                        if (Flags.appLaunchQuickAffordances()) {
+                                            cursor
+                                                .getString(
+                                                    deleteConfirmationActionIntentColumnIndex
+                                                )
+                                                ?.toPendingIntent(affordanceId)
+                                        } else {
+                                            null
+                                        },
                                 )
                             )
                         }
@@ -485,16 +608,61 @@ class CustomizationProviderClientImpl(
         }
     }
 
-    @SuppressLint("UseCompatLoadingForDrawables")
+    override suspend fun applyAppLaunchShortcutChanges() {
+        if (Flags.appLaunchQuickAffordances()) {
+            withContext(backgroundDispatcher) {
+                val uri = "content://${Contract.AUTHORITY}".toUri()
+                context.contentResolver.call(uri, "apply_app_shortcuts", null, null)
+            }
+        }
+    }
+
+    override suspend fun resetAppLaunchShortcutChanges() {
+        if (Flags.appLaunchQuickAffordances()) {
+            withContext(backgroundDispatcher) {
+                val uri = "content://${Contract.AUTHORITY}".toUri()
+                context.contentResolver.call(uri, "reset_app_shortcuts", null, null)
+            }
+        }
+    }
+
+    override suspend fun hasStagedShortcutChanges(): Boolean {
+        return if (Flags.appLaunchQuickAffordances()) {
+            withContext(backgroundDispatcher) {
+                val uri = "content://${Contract.AUTHORITY}".toUri()
+                val result =
+                    context.contentResolver.call(uri, "has_staged_shortcut_changes", null, null)
+                result?.getBoolean("has_staged_changes", false) ?: false
+            }
+        } else {
+            false
+        }
+    }
+
+    override fun observeHasStagedShortcutChanges(): Flow<Boolean> {
+        return if (Flags.appLaunchQuickAffordances()) {
+            observeUri(Contract.LockScreenQuickAffordances.SelectionTable.URI).map {
+                hasStagedShortcutChanges()
+            }
+        } else {
+            flowOf(false)
+        }
+    }
+
     override suspend fun getAffordanceIcon(
         @DrawableRes iconResourceId: Int,
+        iconPackageName: String?,
         tintColor: Int,
     ): Drawable {
         return withContext(backgroundDispatcher) {
-            context.packageManager
-                .getResourcesForApplication(SYSTEM_UI_PACKAGE_NAME)
-                .getDrawable(iconResourceId, context.theme)
-                .apply { setTint(tintColor) }
+            if (Flags.appLaunchQuickAffordances()) {
+                iconResolver.getAffordanceIcon(iconResourceId, iconPackageName, tintColor)
+            } else {
+                context.packageManager
+                    .getResourcesForApplication(SYSTEM_UI_PACKAGE_NAME)
+                    .getDrawable(iconResourceId, context.theme)
+                    .apply { setTint(tintColor) }
+            }
         }
     }
 
@@ -524,6 +692,24 @@ class CustomizationProviderClientImpl(
             Intent.parseUri(this, Intent.URI_INTENT_SCHEME)
         } catch (e: URISyntaxException) {
             Log.w(TAG, "Cannot parse Uri into Intent for affordance with ID \"$affordanceId\"!")
+            null
+        }
+    }
+
+    private fun String.toPendingIntent(affordanceId: String): PendingIntent? {
+        return try {
+            val intent = Intent.parseUri(this, Intent.URI_INTENT_SCHEME)
+            PendingIntent.getBroadcast(
+                context,
+                affordanceId.hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        } catch (e: Exception) {
+            Log.w(
+                TAG,
+                "Cannot parse Uri into PendingIntent for affordance with ID \"$affordanceId\"!",
+            )
             null
         }
     }

@@ -16,6 +16,7 @@
 
 package android.text.method;
 
+import android.annotation.Hide;
 import android.app.compat.CompatChanges;
 import android.graphics.Paint;
 import android.icu.lang.UCharacter;
@@ -37,7 +38,6 @@ import android.widget.TextView;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.text.flags.Flags;
 
 import java.text.BreakIterator;
 
@@ -59,9 +59,8 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
 
     /**
      * Span used to mark the content that was entered on a physical keyboard.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class PhysicalInputSpan {}
 
@@ -82,7 +81,7 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
      * @return true if anything was deleted; false otherwise.
      */
     public boolean backspace(View view, Editable content, int keyCode, KeyEvent event) {
-        return backspaceOrForwardDelete(view, content, keyCode, event, false);
+        return backspaceOrForwardDelete(view, content, event, false);
     }
 
     /**
@@ -94,7 +93,7 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
      * @return true if anything was deleted; false otherwise.
      */
     public boolean forwardDelete(View view, Editable content, int keyCode, KeyEvent event) {
-        return backspaceOrForwardDelete(view, content, keyCode, event, true);
+        return backspaceOrForwardDelete(view, content, event, true);
     }
 
     // Returns true if the given code point is a variation selector.
@@ -332,7 +331,7 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
         return adjustReplacementSpan(text, offset, false /* move to the end */);
     }
 
-    private boolean backspaceOrForwardDelete(View view, Editable content, int keyCode,
+    private boolean backspaceOrForwardDelete(View view, Editable content,
             KeyEvent event, boolean isForwardDelete) {
         // Ensure the key event does not have modifiers except ALT or SHIFT or CTRL.
         if (!KeyEvent.metaStateHasNoModifiers(event.getMetaState()
@@ -341,7 +340,7 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
         }
 
         // If there is a current selection, delete it.
-        if (deleteSelection(view, content)) {
+        if (deleteSelection(content)) {
             return true;
         }
 
@@ -437,7 +436,7 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
         return true;
     }
 
-    private boolean deleteSelection(View view, Editable content) {
+    private boolean deleteSelection(Editable content) {
         int selectionStart = Selection.getSelectionStart(content);
         int selectionEnd = Selection.getSelectionEnd(content);
         if (selectionEnd < selectionStart) {
@@ -530,9 +529,8 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
     /**
      * Replaces the specified range of the content with the given text, and attaches a {@link
      * PhysicalInputSpan} if the event originated from a physical keyboard.
-     *
-     * @hide
      */
+    @Hide
     protected static void replaceText(
             Editable content, int start, int end, CharSequence text, KeyEvent event) {
         replaceText(content, start, end, text, 0, text.length(), event);
@@ -541,9 +539,8 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
     /**
      * Replaces the specified range of the content with the given text range, and attaches a {@link
      * PhysicalInputSpan} if the event originated from a physical keyboard.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static void replaceText(
             Editable content,
@@ -559,7 +556,6 @@ public abstract class BaseKeyListener extends MetaKeyKeyListener
         // Then removed to prevent slowing down the editor with newly attached spans.
         PhysicalInputSpan physicalInputSpan = null;
         if (event.getDeviceId() >= 0
-                && Flags.splitShowPasswordsToTouchAndPhysical()
                 && CompatChanges.isChangeEnabled(
                         ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
             physicalInputSpan = new PhysicalInputSpan();

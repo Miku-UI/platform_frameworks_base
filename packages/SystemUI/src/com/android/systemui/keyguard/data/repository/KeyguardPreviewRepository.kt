@@ -29,6 +29,7 @@ import com.android.systemui.keyguard.shared.model.ClockSizeSetting
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockAxisStyle
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
+import com.android.systemui.shared.clocks.ClockAssetManager
 import com.android.systemui.shared.clocks.ClockRegistry
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_CLOCK_ID
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_CLOCK_STYLE
@@ -37,11 +38,13 @@ import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewC
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_HIDE_CLOCK
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_HIGHLIGHT_QUICK_AFFORDANCES
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_HOST_TOKEN
+import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_SEED_COLOR
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_VIEW_HEIGHT
 import com.android.systemui.shared.quickaffordance.shared.model.KeyguardPreviewConstants.KEY_VIEW_WIDTH
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import java.util.Optional
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -59,6 +62,7 @@ constructor(
     private val clockRepository: KeyguardClockRepository,
     private val clockRegistry: ClockRegistry,
     private val displayManager: DisplayManager,
+    private val clockAssetManager: Optional<ClockAssetManager>,
     @Assisted val request: Bundle,
 ) {
     val hostToken: IBinder? = request.getBinder(KEY_HOST_TOKEN)
@@ -76,7 +80,8 @@ constructor(
     /** [shouldHideClock] here means that we never create and bind the clock views */
     val shouldHideClock: Boolean = request.getBoolean(KEY_HIDE_CLOCK, false)
     val wallpaperColors: WallpaperColors? = request.getParcelable(KEY_COLORS)
-
+    val seedColor: Int? =
+        if (request.containsKey(KEY_SEED_COLOR)) request.getInt(KEY_SEED_COLOR) else null
     val requestedClockSize: MutableStateFlow<ClockSizeSetting?> = MutableStateFlow(null)
 
     val overrideClockSettings: ClockSettings? = run {
@@ -86,6 +91,7 @@ constructor(
         // clock seed color handled by KeyguardPreviewRenderer.updateClockAppearance
         return@run ClockSettings(
             clockId = clockId,
+            seedColor = seedColor,
             axes =
                 ClockAxisStyle {
                     request.getBundle(KEY_CLOCK_STYLE)?.let { bundle ->
@@ -95,9 +101,21 @@ constructor(
         )
     }
 
+    // Look up custom clock assets using the provider URI
+    val previewClockAssets = clockAssetManager.orElse(null)?.getClockAssets(request)
     val previewClock: Flow<ClockController> =
         overrideClockSettings?.let { settings ->
-            flow { emit(clockRegistry.createPreviewClockAsync(previewContext, settings).await()) }
+            flow {
+                emit(
+                    clockRegistry
+                        .createPreviewClockAsync(
+                            previewContext,
+                            settings,
+                            previewClockAssets, // Pass the assets here
+                        )
+                        .await()
+                )
+            }
         }
             ?: clockRepository.currentClockId.map {
                 // We should create a new instance for each collect call cause in preview, the same

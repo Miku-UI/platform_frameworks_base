@@ -18,7 +18,6 @@ package com.android.systemui.media.dialog
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.WallpaperColors
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -49,8 +48,8 @@ import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.getSystemService
 import androidx.core.graphics.drawable.IconCompat
+import com.android.internal.logging.InstanceId
 import com.android.media.flags.Flags
-import com.android.media.flags.Flags.fixOutputSwitcherMultiuserSupport
 import com.android.settingslib.RestrictedLockUtilsInternal
 import com.android.settingslib.Utils
 import com.android.settingslib.bluetooth.BluetoothUtils
@@ -77,11 +76,13 @@ import com.android.systemui.monet.ColorScheme
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.util.kotlin.JavaAdapter
 import com.android.systemui.util.time.SystemClock
 import com.android.systemui.volume.dialog.domain.interactor.ExpandedAudioTileDetailsFeatureInteractor
 import com.android.systemui.volume.panel.domain.interactor.VolumePanelGlobalStateInteractor
+import com.android.systemui.volume.panel.shared.model.VolumePanelGlobalStateChangedSource.OUTPUT_SWITCHER
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -98,11 +99,12 @@ import kotlinx.coroutines.Job
 class MediaSwitchingController
 @AssistedInject
 constructor(
-    private val mContext: Context,
+    @Assisted private val mContext: Context,
+    @Assisted private val userHandle: UserHandle,
     @Assisted private val mPackageName: String?,
-    @Assisted private val userHandle: UserHandle?,
     @Assisted private val mToken: MediaSession.Token?,
     @Assisted mediaSwitchingType: MediaSwitchingType?,
+    @Assisted private val analyticsInstanceId: InstanceId,
     private val mMediaSessionManager: MediaSessionManager,
     private val mLocalBluetoothManager: LocalBluetoothManager?,
     private val mActivityStarter: ActivityStarter,
@@ -129,7 +131,13 @@ constructor(
         OutputMediaItemListProxy(mContext)
     private val mInputMediaItemList: MutableList<MediaItem> = CopyOnWriteArrayList()
     private val mNearbyDeviceInfoMap: MutableMap<String, Int> = ConcurrentHashMap()
-    private val mMediaSwitchingType: MediaSwitchingType
+    val mediaSwitchingType: MediaSwitchingType =
+        mediaSwitchingType
+            ?: if (enableInputRouting()) {
+                MediaSwitchingType.ALL
+            } else {
+                MediaSwitchingType.OUTPUT
+            }
 
     private var mIsRefreshing: Boolean = false
 
@@ -156,7 +164,8 @@ constructor(
 
     @JvmField
     @VisibleForTesting
-    var mMetricLogger: MediaOutputMetricLogger = MediaOutputMetricLogger(mContext, mPackageName)
+    var mMetricLogger: MediaOutputMetricLogger =
+        MediaOutputMetricLogger(mContext, mPackageName, analyticsInstanceId.id)
     private var mCurrentState = 0
     private var mMediaOutputColorScheme: MediaOutputColorScheme = fromSystemColors(mContext)
 
@@ -179,15 +188,8 @@ constructor(
 
     init {
         if (DEBUG) Log.d(TAG, "Controller for $userHandle | $mPackageName | $mToken")
-        mMediaSwitchingType =
-            mediaSwitchingType
-                ?: if (enableInputRouting()) {
-                    MediaSwitchingType.ALL
-                } else {
-                    MediaSwitchingType.OUTPUT
-                }
 
-        if (mMediaSwitchingType != MediaSwitchingType.OUTPUT) {
+        if (mediaSwitchingType != MediaSwitchingType.OUTPUT) {
             mInputRouteManager = InputRouteManager(mContext, mAudioManager, mInfoMediaManager)
         }
     }
@@ -196,10 +198,12 @@ constructor(
     interface Factory {
         /** Construct a MediaSwitchingController */
         fun create(
+            mContext: Context,
+            userHandle: UserHandle,
             packageName: String?,
-            userHandle: UserHandle?,
             token: MediaSession.Token?,
             mediaSwitchingType: MediaSwitchingType?,
+            analyticsInstanceId: InstanceId,
         ): MediaSwitchingController
     }
 
@@ -230,13 +234,13 @@ constructor(
         }
         mCallback = cb
         mNearbyDeviceInfoMap.clear()
-        if (mMediaSwitchingType != MediaSwitchingType.INPUT) {
+        if (mediaSwitchingType != MediaSwitchingType.INPUT) {
             mNearbyMediaDevicesManager?.registerNearbyDevicesCallback(this)
             mLocalMediaManager.registerCallback(this)
             mLocalMediaManager.startScan()
         }
 
-        if (mMediaSwitchingType != MediaSwitchingType.OUTPUT) {
+        if (mediaSwitchingType != MediaSwitchingType.OUTPUT) {
             mInputRouteManager?.registerCallback(mInputDeviceCallback)
         }
         mHasAdjustVolumeUserRestriction = checkIfAdjustVolumeRestrictionEnforced()
@@ -257,7 +261,7 @@ constructor(
 
     fun stop() {
         mMediaController?.unregisterCallback(mCb)
-        if (mMediaSwitchingType != MediaSwitchingType.INPUT) {
+        if (mediaSwitchingType != MediaSwitchingType.INPUT) {
             mLocalMediaManager.unregisterCallback(this)
             mLocalMediaManager.stopScan()
             mNearbyMediaDevicesManager?.unregisterNearbyDevicesCallback(this)
@@ -268,7 +272,7 @@ constructor(
         }
         mNearbyDeviceInfoMap.clear()
 
-        if (mMediaSwitchingType != MediaSwitchingType.OUTPUT) {
+        if (mediaSwitchingType != MediaSwitchingType.OUTPUT) {
             mInputRouteManager?.unregisterCallback(mInputDeviceCallback)
             synchronized(mInputMediaDevicesLock) { mInputMediaItemList.clear() }
         }
@@ -281,8 +285,8 @@ constructor(
             return MediaController(mContext, mToken)
         } else {
             for (entry in mNotifCollection.getAllNotifs()) {
-                val notification = entry.sbn.notification
-                if (notification.isMediaNotification() && entry.sbn.packageName == mPackageName) {
+                if (isTargetMediaNotification(entry)) {
+                    val notification = entry.sbn.notification
                     val token =
                         notification.extras.getParcelable<MediaSession.Token>(
                             Notification.EXTRA_MEDIA_SESSION
@@ -381,11 +385,7 @@ constructor(
         }
         try {
             Log.d(TAG, "try to get app icon")
-            return if (fixOutputSwitcherMultiuserSupport() && userHandle != null) {
-                getPackageManagerForUser(userHandle).getApplicationIcon(packageName)
-            } else {
-                mContext.getPackageManager().getApplicationIcon(packageName)
-            }
+            return getPackageManagerForUser(userHandle).getApplicationIcon(packageName)
         } catch (_: PackageManager.NameNotFoundException) {
             Log.d(TAG, "icon not found")
             return null
@@ -424,12 +424,7 @@ constructor(
         if (packageName.isNullOrEmpty()) {
             return null
         }
-        val packageManager =
-            if (fixOutputSwitcherMultiuserSupport() && userHandle != null) {
-                getPackageManagerForUser(userHandle)
-            } else {
-                mContext.getPackageManager()
-            }
+        val packageManager = getPackageManagerForUser(userHandle)
         return packageManager.getLaunchIntentForPackage(packageName)
     }
 
@@ -442,47 +437,25 @@ constructor(
             launchIntent.putExtra(RouteListingPreference.EXTRA_ROUTE_ID, routeId)
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             mCallback.dismissDialog()
-            if (fixOutputSwitcherMultiuserSupport()) {
-                startMediaAppActivity(launchIntent, animationController = controller)
-            } else {
-                startActivity(launchIntent, controller)
-            }
+            startMediaAppActivity(launchIntent, animationController = controller)
         }
     }
 
     fun tryToLaunchMediaApplication(view: View) {
+        mMetricLogger.logInteractionTapMetadata()
         val controller = mDialogTransitionAnimator.createActivityTransitionController(view)
         getAppLaunchIntent()?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             mCallback.dismissDialog()
-            if (fixOutputSwitcherMultiuserSupport()) {
-                startMediaAppActivity(intent = this, animationController = controller)
-            } else {
-                startActivity(this, controller)
-            }
+            startMediaAppActivity(intent = this, animationController = controller)
         }
     }
 
     fun tryToLaunchMissingPermissionsResolveIntent() {
+        mMetricLogger.logInteractionResolveMissingPermissions()
         getMissingPermissionsResolveIntent()?.apply {
             mCallback.dismissDialog()
-            if (fixOutputSwitcherMultiuserSupport()) {
-                startMediaAppActivity(intent = this)
-            } else {
-                try {
-                    mContext.startActivityAsUser(this, mLocalMediaManager.userHandle)
-                } catch (_: ActivityNotFoundException) {
-                    // Checks for the intent to match an activity in the calling app are done at
-                    // registration time, but in theory the app could be uninstalled just before
-                    // this
-                    // code runs.
-                    Log.e(
-                        TAG,
-                        "No activity found to handle intent $this on user " +
-                            mLocalMediaManager.userHandle,
-                    )
-                }
-            }
+            startMediaAppActivity(intent = this)
         }
     }
 
@@ -540,8 +513,8 @@ constructor(
             return null
         }
         for (entry in mNotifCollection.getAllNotifs()) {
-            val notification = entry.sbn.notification
-            if (notification.isMediaNotification() && entry.sbn.packageName == mPackageName) {
+            if (isTargetMediaNotification(entry)) {
+                val notification = entry.sbn.notification
                 val icon = notification.smallIcon
                 if (icon == null) {
                     break
@@ -557,8 +530,8 @@ constructor(
             return null
         }
         for (entry in mNotifCollection.getAllNotifs()) {
-            val notification = entry.sbn.notification
-            if (notification.isMediaNotification() && entry.sbn.packageName == mPackageName) {
+            if (isTargetMediaNotification(entry)) {
+                val notification = entry.sbn.notification
                 val icon = notification.getLargeIcon()
                 if (icon == null) {
                     break
@@ -582,6 +555,13 @@ constructor(
             mCallback.onDeviceListChanged()
             mNeedRefresh = false
         }
+    }
+
+    private fun isTargetMediaNotification(entry: NotificationEntry): Boolean {
+        val notification = entry.sbn.notification
+        return notification.isMediaNotification() &&
+            entry.sbn.packageName == mPackageName &&
+            entry.sbn.user == userHandle
     }
 
     private fun buildMediaItems(devices: MutableList<MediaDevice>) {
@@ -643,7 +623,7 @@ constructor(
     }
 
     fun hasConnectDeviceButton(): Boolean {
-        // Show the "Connect Device" button only when current output is not remote and not a group.
+        // Show the "Connect device" button only when current output is not remote and not a group.
         return !isCurrentConnectedDeviceRemote() && !hasGroupPlayback()
     }
 
@@ -668,6 +648,7 @@ constructor(
             return
         }
 
+        mMetricLogger.logInteractionTransferPlayback(device)
         mMetricLogger.updateOutputEndPoints(getCurrentConnectedMediaDevice(), device)
         mBackgroundExecutor.execute {
             mLocalMediaManager.connectDevice(
@@ -731,7 +712,7 @@ constructor(
 
     /** Returns a list of media items to be rendered in the device list. */
     fun getMediaItemList(): List<MediaItem> {
-        return when (mMediaSwitchingType) {
+        return when (mediaSwitchingType) {
             MediaSwitchingType.OUTPUT -> getOutputDeviceList()
             MediaSwitchingType.INPUT -> mInputMediaItemList
             MediaSwitchingType.ALL -> {
@@ -760,13 +741,7 @@ constructor(
      */
     fun getMissingPermissionsWarning(): MissingPermissionsWarning? {
         val permissionsInfo = getMissingPermissionsInfo() ?: return null
-        val pm =
-            if (fixOutputSwitcherMultiuserSupport() && userHandle != null) {
-                getPackageManagerForUser(userHandle)
-            } else {
-                val userHandle = mLocalMediaManager.userHandle
-                mContext.createContextAsUser(userHandle, 0).packageManager
-            }
+        val pm = getPackageManagerForUser(userHandle)
         val appName =
             getAppName(
                 pm,
@@ -877,6 +852,10 @@ constructor(
         mMetricLogger.logInteractionAdjustVolume(device)
     }
 
+    fun logInteractionDismissWithButton() {
+        mMetricLogger.logInteractionDismissWithButton()
+    }
+
     fun hasAdjustVolumeUserRestriction(): Boolean = mHasAdjustVolumeUserRestriction
 
     private fun checkIfAdjustVolumeRestrictionEnforced(): Boolean {
@@ -911,6 +890,7 @@ constructor(
     }
 
     fun launchBluetoothPairing(view: View) {
+        mMetricLogger.logInteractionConnectNewDevice()
         val controller = mDialogTransitionAnimator.createActivityTransitionController(view)
 
         if (controller == null || (mKeyGuardManager?.isKeyguardLocked == true)) {
@@ -921,12 +901,7 @@ constructor(
             Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val deepLinkIntent = Intent(Settings.ACTION_SETTINGS_EMBED_DEEP_LINK_ACTIVITY)
-        val packageManager =
-            if (fixOutputSwitcherMultiuserSupport()) {
-                getPackageManagerForUser(mUserTracker.userHandle)
-            } else {
-                mContext.getPackageManager()
-            }
+        val packageManager = getPackageManagerForUser(mUserTracker.userHandle)
         if (deepLinkIntent.resolveActivity(packageManager) != null) {
             Log.d(TAG, "Device support split mode, launch page with deep link")
             with(deepLinkIntent) {
@@ -947,6 +922,7 @@ constructor(
     }
 
     fun launchAudioSharing(view: View) {
+        mMetricLogger.logInteractionShareAudio()
         val controller = mDialogTransitionAnimator.createActivityTransitionController(view)
 
         if (controller == null || (mKeyGuardManager?.isKeyguardLocked == true)) {
@@ -1002,7 +978,7 @@ constructor(
      *   audio sharing, else null.
      */
     fun getAudioSharingButtonState(): AudioSharingButtonState? {
-        if (mMediaSwitchingType == MediaSwitchingType.INPUT) {
+        if (mediaSwitchingType == MediaSwitchingType.INPUT) {
             return null
         }
         if (mInAudioSharing) {
@@ -1025,7 +1001,7 @@ constructor(
 
     @StringRes
     fun getStopButtonStringRes(): Int? {
-        if (mMediaSwitchingType == MediaSwitchingType.INPUT) {
+        if (mediaSwitchingType == MediaSwitchingType.INPUT) {
             return null
         }
 
@@ -1056,18 +1032,14 @@ constructor(
     ) {
         // Media Output dialog can be shown from the volume panel. This makes sure the panel is
         // closed when navigating to another activity, so it doesn't stay on top of it
-        mVolumePanelGlobalStateInteractor.setVisible(false)
-        if (fixOutputSwitcherMultiuserSupport()) {
-            mActivityStarter.startActivity(
-                intent,
-                /* dismissShade= */ true,
-                animationController,
-                /* showOverLockscreenWhenLocked= */ false,
-                userHandle,
-            )
-        } else {
-            mActivityStarter.startActivity(intent, /* dismissShade= */ true, animationController)
-        }
+        mVolumePanelGlobalStateInteractor.setVisible(false, OUTPUT_SWITCHER)
+        mActivityStarter.startActivity(
+            intent,
+            /* dismissShade= */ true,
+            animationController,
+            /* showOverLockscreenWhenLocked= */ false,
+            userHandle,
+        )
     }
 
     @Throws(RemoteException::class)

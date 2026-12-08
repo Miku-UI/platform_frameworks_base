@@ -16,6 +16,7 @@
 
 package android.app.contextualsearch;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -32,8 +33,6 @@ import java.util.Objects;
 /**
  * Configuration for Contextual Search invocations. Typically the parameters added here are passed
  * to the Contextual Search provider app as specified by the device configuration.
- *
- * @hide
  */
 @SystemApi
 public final class ContextualSearchConfig implements Parcelable {
@@ -45,9 +44,8 @@ public final class ContextualSearchConfig implements Parcelable {
 
     /**
      * Default configuration for Contextual Search.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static final ContextualSearchConfig DEFAULT_CONFIG = new Builder().build();
 

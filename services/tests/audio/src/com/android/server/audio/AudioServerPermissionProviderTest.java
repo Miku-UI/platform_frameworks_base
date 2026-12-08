@@ -33,10 +33,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import android.app.privatecompute.flags.Flags;
 import android.os.RemoteException;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
@@ -544,7 +542,6 @@ public final class AudioServerPermissionProviderTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPermissionsPopulated_withPccId() throws Exception {
         // 1. Create our initial package list containing the PCC mock
         var initPackageListData = List.of(mMockPackageState_10002_pcc);
@@ -592,6 +589,37 @@ public final class AudioServerPermissionProviderTest {
         // after a permission update, the added perm is still there
         mPermissionProvider.onPermissionStateChanged();
         assertTrue(mPermissionProvider.hasScheduleExactAlarm(1_10000));
+    }
+
+    @Test
+    public void testOnRemoveScheduleExactAlarm() throws Exception {
+        var initPackageListData = List.of(mMockPackageState_10000_one_sdk33_captrue,
+                mMockPackageState_10001_two_sdk33_capfalse);
+        mPermissionProvider = new AudioServerPermissionProvider(
+                generatePackageMap(initPackageListData), mMockPermPred, mMockUserIdSupplier);
+        mPermissionProvider.onServiceStart(mMockPc);
+        clearInvocations(mMockPc);
+
+        // Add the perm
+        mPermissionProvider.addScheduleExactAlarm(1_10000);
+        assertTrue(mPermissionProvider.hasScheduleExactAlarm(1_10000));
+        clearInvocations(mMockPc);
+
+        // Remove the perm
+        mPermissionProvider.removeScheduleExactAlarm(1_10000);
+        verify(mMockPc).populatePermissionState(
+                eq(PermissionEnum.SCHEDULE_EXACT_ALARM), argThat(array -> {
+                    for (int uid : array) {
+                        if (uid == 1_10000) return false;
+                    }
+                    return true;
+                }));
+        assertFalse(mPermissionProvider.hasScheduleExactAlarm(1_10000));
+        clearInvocations(mMockPc);
+
+        // Removing again is a no-op
+        mPermissionProvider.removeScheduleExactAlarm(1_10000);
+        verify(mMockPc, never()).populatePermissionState(anyByte(), any());
     }
 
     @Test

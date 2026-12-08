@@ -33,7 +33,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.platform.test.annotations.AppModeFull
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.platform.test.flag.junit.CheckFlagsRule
 import android.platform.test.flag.junit.DeviceFlagsValueProvider
 import android.util.Log
@@ -68,6 +67,7 @@ private external fun nativeNoteOp(
     message: String? = null
 )
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @AppModeFull(reason = "Test relies on other app to connect to. Instant apps can't see other apps")
 class AppOpsLoggingTest {
 
@@ -267,8 +267,6 @@ class AppOpsLoggingTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.os.Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK,
-            android.permission.flags.Flags.FLAG_USE_FROZEN_AWARE_REMOTE_CALLBACK_LIST)
     fun dropAsyncOpNotedWhenFrozen() {
         // Here's what the test does:
         // 1. AppOpsLoggingTest calls AppOpsUserService

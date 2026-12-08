@@ -15,7 +15,7 @@
   limitations under the License.
   -->
 
-<resources>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
     <style name="TextAppearance.SettingsLib.DisplayLarge"
         parent="@android:style/TextAppearance.DeviceDefault.Headline">
         <item name="android:fontFamily">variable-display-large</item>
@@ -330,7 +330,7 @@
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minWidth">@dimen/settingslib_expressive_space_medium4</item>
-        <item name="android:background">@null</item>
+
         <item name="android:clickable">false</item>
         <item name="android:focusable">false</item>
         <item name="thumbIcon">@drawable/settingslib_expressive_switch_thumb_icon</item>
@@ -348,6 +348,13 @@
         <item name="android:background">@drawable/settingslib_expressive_spinner_background</item>
         <item name="android:popupBackground">@drawable/settingslib_expressive_spinner_dropdown_background</item>
         <item name="android:dropDownVerticalOffset">@dimen/settingslib_expressive_space_large3</item>
+        <item name="android:popupTheme">@style/ThemeOverlay.SettingsLib.SpinnerPopup.Expressive</item>
+    </style>
+
+    <style name="ThemeOverlay.SettingsLib.SpinnerPopup.Expressive" parent="">
+        <item name="android:dropDownListViewStyle" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Widget.SettingsLib.ListView.Expressive</item>
+        <item name="android:listViewStyle" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Widget.SettingsLib.ListView.Expressive</item>
+        <item name="focusRingsRadius" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@dimen/settingslib_expressive_radius_large2</item>
     </style>
 
     <style name="SettingslibSpinnerItemStyle.Expressive"
@@ -366,6 +373,11 @@
         <item name="android:layout_height">@dimen/settingslib_expressive_space_medium4</item>
         <item name="android:paddingStart">@dimen/settingslib_expressive_space_small1</item>
         <item name="android:paddingEnd">@dimen/settingslib_expressive_space_small1</item>
+    </style>
+
+    <style name="Widget.SettingsLib.ListView.Expressive" parent="@android:style/Widget.DeviceDefault.ListView.DropDown">
+        <item name="android:drawSelectorOnTop">true</item>
+        <item name="android:listSelector">@drawable/settings_expressive_spinner_dropdown_selector</item>
     </style>
 
     <style name="SettingslibSpinnerStyle.Expressive.Outlined">
@@ -440,7 +452,9 @@
     </style>
 
     <style name="Widget.SettingsLib.ButtonBar" parent="@style/Widget.AppCompat.ButtonBar.AlertDialog">
-        <item name="android:minHeight">88dp</item>
+        <item name="android:minHeight">@dimen/settingslib_expressive_space_large5</item>
+        <item name="android:paddingBottom">@dimen/settingslib_expressive_space_extrasmall4</item>
+        <item name="android:clipToPadding">false</item>
     </style>
 
     <style name="Widget.SettingsLib.DialogButton" parent="@android:style/Widget.DeviceDefault.Button">
@@ -454,21 +468,29 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textAppearance">@style/TextAppearance.SettingsLib.LabelLarge</item>
         <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
-        <item name="android:background">@android:color/transparent</item>
+        <item name="android:background">@drawable/settingslib_expressive_button_background_text</item>
+    </style>
+
+    <style name="ThemeOverlay.SettingsLib.DialogButton.FocusRings" parent="">
+        <item name="focusRingsEnabled">true</item>
+        <item name="focusRingsOuterStrokeColor">@color/settingslib_materialColorSecondary</item>
+        <item name="focusRingsInnerStrokeColor">@color/settingslib_materialColorOnSecondary</item>
     </style>
 
     <style name="Widget.SettingsLib.DialogButton.Filled">
         <item name="android:layout_marginEnd">@dimen/settingslib_expressive_space_extrasmall6</item>
         <item name="android:background">@drawable/settingslib_expressive_button_background_filled</item>
-        <item name="backgroundTint">@color/settingslib_materialColorPrimary</item>
         <item name="android:textColor">@color/settingslib_materialColorOnPrimary</item>
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/ThemeOverlay.SettingsLib.DialogButton.FocusRings</item>
+        <item name="backgroundTint">@color/settingslib_materialColorPrimary</item>
     </style>
 
     <style name="Widget.SettingsLib.DialogButton.Outline">
         <item name="android:layout_marginEnd">@dimen/settingslib_expressive_space_extrasmall4</item>
         <item name="android:background">@drawable/settingslib_expressive_button_background_outline</item>
-        <item name="backgroundTint">@color/settingslib_materialColorOutlineVariant</item>
         <item name="android:textColor">@color/settingslib_materialColorPrimary</item>
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/ThemeOverlay.SettingsLib.DialogButton.FocusRings</item>
+        <item name="backgroundTint">@color/settingslib_materialColorOutlineVariant</item>
     </style>
 
     <style name="SettingslibSliderStyle.Expressive" parent="">
@@ -478,5 +500,32 @@
         <item name="tickColorActive">@color/settingslib_expressive_color_slider_track_inactive</item>
         <item name="tickColorInactive">@color/settingslib_expressive_color_slider_track_active</item>
         <item name="haloColor">@color/settingslib_expressive_color_slider_halo</item>
+    </style>
+
+    <!-- ButtonPreference Style Overrides for API 36+ to enable Focus Rings -->
+    <style name="SettingsLibButtonStyle.Expressive.Filled" parent="Base.SettingsLibButtonStyle.Expressive.Filled">
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
+    </style>
+
+    <style name="SettingsLibButtonStyle.Expressive.Icon.Filled" parent="Base.SettingsLibButtonStyle.Expressive.Icon.Filled">
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
+    </style>
+
+    <style name="SettingsLibButtonStyle.Expressive.Tonal" parent="Base.SettingsLibButtonStyle.Expressive.Tonal">
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
+    </style>
+
+    <style name="SettingsLibButtonStyle.Expressive.Icon.Tonal" parent="Base.SettingsLibButtonStyle.Expressive.Icon.Tonal">
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
+    </style>
+
+    <style name="SettingsLibButtonStyle.Expressive.Outline" parent="Base.SettingsLibButtonStyle.Expressive.Outline">
+        <item name="android:theme" android:featureFlag="com.android.settingslib.flags.enable_focus_rings_read_only">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
+    </style>
+
+    <style name="Widget.SettingsLib.ActionButton.Overflow.FocusRing" parent="@android:style/Widget.Material.Light.ActionButton.Overflow">
+        <item name="android:background">@drawable/m3_focus_ring_action_bar_overflow_background</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
     </style>
 </resources>

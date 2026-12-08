@@ -19,14 +19,14 @@ package com.android.systemui.statusbar.notification.data.model
 import android.content.Context
 import android.graphics.drawable.Icon
 import androidx.annotation.DrawableRes
-import com.android.systemui.statusbar.notification.shared.ActiveBundleModel
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationEntryModel
+import com.android.systemui.notifications.data.model.ActiveBundleModel
+import com.android.systemui.notifications.data.model.ActiveNotificationEntryModel
 
 /** Simple ActiveNotificationModel builder for use in tests. */
 fun activeBundleModel(
     context: Context,
     key: String = "android.app.news",
-    isSuppressedFromStatusBar: Boolean = false,
+    isSuppressedFromStatusBarForAmbient: Boolean = false,
     @DrawableRes iconResId: Int = com.android.settingslib.R.drawable.ic_news,
     numSingletonEntries: Int = 2,
     numGroupEntries: Int = 1,
@@ -36,8 +36,8 @@ fun activeBundleModel(
         children.add(
             activeNotificationModel(
                 key = "bundlenotif$i",
-                groupKey= "bundlekey$i",
-                isSuppressedFromStatusBar = isSuppressedFromStatusBar,
+                groupKey = "bundlekey$i",
+                isSuppressedFromStatusBarForAmbient = isSuppressedFromStatusBarForAmbient,
             )
         )
     }
@@ -45,7 +45,7 @@ fun activeBundleModel(
         children.add(
             activeNotificationGroupModel(
                 groupKey = "bundlegroup$i",
-                isSuppressedFromStatusBar = isSuppressedFromStatusBar,
+                isSuppressedFromStatusBarForAmbient = isSuppressedFromStatusBarForAmbient,
             )
         )
     }

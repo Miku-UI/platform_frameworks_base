@@ -18,30 +18,43 @@ package {
 }
 
 java_library {
-    name: "com.android.systemui.util.policy-api",
-    srcs: [
-        "src/api/**/*.kt",
-    ],
+    name: "com.android.systemui.util.policy_api",
+    defaults: ["sysui_api"],
+
     static_libs: [
+        // go/keep-sorted start
         "SettingsLibRestrictedLockUtils",
-    ],
-    defaults: [
-        "SystemUI_pod_defaults_api",
+        // go/keep-sorted end
     ],
 }
 
 java_library {
-    name: "com.android.systemui.util.policy-impl",
-    srcs: [
-        "src/main/**/*.kt",
-    ],
+    name: "com.android.systemui.util.policy_main",
+    defaults: ["sysui_main"],
+
     static_libs: [
-        "dagger2",
+        // go/keep-sorted start
         "SettingsLib",
-        "com.android.systemui.util.policy-api",
+        "SettingsLibRestrictedLockUtils",
+        "com.android.systemui.util.policy_api",
+        "dagger2",
+        // go/keep-sorted end
     ],
-    defaults: [
-        "SystemUI_pod_defaults_api",
-        "SystemUI_compile_dagger",
+}
+
+java_library {
+    name: "com.android.systemui.util.policy_dagger",
+    defaults: ["sysui_dagger"],
+
+    static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.util.policy_api",
+        "com.android.systemui.util.policy_main",
+        // go/keep-sorted end
     ],
+}
+
+filegroup {
+    name: "com.android.systemui.util.policy_fixtureFiles",
+    defaults: ["sysui_fixtureFiles"],
 }

@@ -27,6 +27,7 @@ import android.hardware.vibrator.IVibratorCallback;
 import android.hardware.vibrator.IVibratorManager;
 import android.hardware.vibrator.PwleV2Primitive;
 import android.hardware.vibrator.VibrationEffectContent;
+import android.hardware.vibrator.VibrationMetadata;
 import android.hardware.vibrator.VibrationSessionConfig;
 import android.os.Binder;
 import android.os.Handler;
@@ -73,6 +74,8 @@ public class HalVibratorManagerHelper {
     private int mStartHapticStreamCount;
     private int mStopHapticStreamCount;
     private int mReadHapticStreamCount;
+    private int mSetVibrationMetadataCount;
+    private VibrationMetadata[] mLastSetVibrationMetadata;
 
     private long mCapabilities;
     private int[] mVibratorIds;
@@ -82,6 +85,8 @@ public class HalVibratorManagerHelper {
     private boolean mStartSessionShouldFail = false;
     private boolean mStartHapticSessionShouldFail = false;
     private boolean mStartHapticStreamShouldFail = false;
+    private boolean mSetVibrationMetadataShouldFail = false;
+    private boolean mSetVibrationMetadataIllegalArgument = false;
 
     public static final int READ_STATUS_ERROR_IO = -5;
     public static final int READ_STATUS_ERROR_CLOSED = -32;
@@ -89,11 +94,6 @@ public class HalVibratorManagerHelper {
 
     public HalVibratorManagerHelper(Looper looper) {
         mHandler = new Handler(looper);
-    }
-
-    /** Create new {@link VibratorManagerService.NativeHalVibratorManager} for testing. */
-    public VibratorManagerService.NativeHalVibratorManager newNativeHalVibratorManager() {
-        return new VibratorManagerService.NativeHalVibratorManager(new FakeNativeWrapper());
     }
 
     /** Create new {@link DefaultHalVibratorManager} for testing. */
@@ -145,6 +145,22 @@ public class HalVibratorManagerHelper {
     /** Make all trigger synced calls fail. */
     public void setTriggerSyncedToFail() {
         mTriggerSyncedShouldFail = true;
+    }
+
+    public VibrationMetadata[] getLastSetVibrationMetadata() {
+        return mLastSetVibrationMetadata;
+    }
+
+    public int getSetVibrationMetadataCount() {
+        return mSetVibrationMetadataCount;
+    }
+
+    public void setSetVibrationMetadataToFail() {
+        mSetVibrationMetadataShouldFail = true;
+    }
+
+    public void setSetVibrationMetadataToIllegalArgument() {
+        mSetVibrationMetadataIllegalArgument = true;
     }
 
     /** Make all start session calls fail. */
@@ -343,190 +359,6 @@ public class HalVibratorManagerHelper {
         }
     }
 
-    /** Provides fake implementation of {@link VibratorManagerService.NativeWrapper} for testing. */
-    public final class FakeNativeWrapper extends VibratorManagerService.NativeWrapper {
-        private HalVibratorManager.Callbacks mCallbacks;
-
-        @Override
-        public HalVibrator createVibrator(int vibratorId) {
-            return mVibratorHelpers.get(vibratorId).newVibratorController(vibratorId);
-        }
-
-        @Override
-        public void init(HalVibratorManager.Callbacks callback) {
-            mConnectCount++;
-            mCallbacks = callback;
-        }
-
-        @Override
-        public long getCapabilities() {
-            return mCapabilities;
-        }
-
-        @Override
-        public int[] getVibratorIds() {
-            return mVibratorIds;
-        }
-
-        @Override
-        public boolean prepareSynced(int[] vibratorIds) {
-            if (mPrepareSyncedShouldFail) {
-                return false;
-            }
-            mPrepareSyncedCount++;
-            return hasCapability(IVibratorManager.CAP_SYNC) && areVibratorIdsValid(vibratorIds);
-        }
-
-        @Override
-        public boolean triggerSynced(long vibrationId) {
-            if (mTriggerSyncedShouldFail) {
-                return false;
-            }
-            mTriggerSyncedCount++;
-            if (hasCapability(IVibratorManager.CAP_SYNC)) {
-                mLastTriggerSyncedCallback = new FakeVibratorCallback(
-                        () -> mCallbacks.onSyncedVibrationComplete(vibrationId));
-                return true;
-            }
-            return false;
-        }
-
-        @Override
-        public void cancelSynced() {
-            mCancelSyncedCount++;
-        }
-
-        @Override
-        public boolean startSession(long sessionId, int[] vibratorIds) {
-            if (mStartSessionShouldFail) {
-                return false;
-            }
-            mStartSessionCount++;
-            if (hasCapability(IVibratorManager.CAP_START_SESSIONS)
-                    && areVibratorIdsValid(vibratorIds)) {
-                mLastSession = new FakeVibrationSession(
-                        () -> mCallbacks.onVibrationSessionComplete(sessionId));
-                return true;
-            }
-            return false;
-        }
-
-        @Override
-        public void endSession(long sessionId, boolean shouldAbort) {
-            FakeVibrationSession session = mLastSession;
-            if (session != null) {
-                if (shouldAbort) {
-                    session.abort();
-                } else {
-                    session.close();
-                }
-            } else {
-                if (shouldAbort) {
-                    mAbortSessionCount++;
-                } else {
-                    mEndSessionCount++;
-                }
-            }
-        }
-
-        @Override
-        public void clearSessions() {
-            mClearSessionsCount++;
-            endLastSessionAbruptly();
-        }
-
-        @Override
-        public boolean startHapticGeneratorSession(long sessionId, int vibratorId,
-                @NonNull HapticGeneratorConfig config) {
-            if (mStartHapticSessionShouldFail) {
-                return false;
-            }
-            mStartHapticSessionCount++;
-            if (!hasCapability(IVibratorManager.CAP_HAPTIC_GENERATOR)) {
-                return false;
-            }
-            FakeNativeHapticSessionState sessionState = new FakeNativeHapticSessionState(config,
-                    () -> mCallbacks.onHapticGeneratorSessionComplete(sessionId));
-            mHapticGeneratorSessions.put(sessionId, sessionState);
-            return true;
-        }
-
-        @Override
-        public boolean closeHapticGeneratorSession(long sessionId) {
-            mCloseHapticSessionCount++;
-            if (!hasCapability(IVibratorManager.CAP_HAPTIC_GENERATOR)) {
-                return false;
-            }
-
-            FakeNativeHapticSessionState sessionState = mHapticGeneratorSessions.get(sessionId);
-            return sessionState != null && sessionState.closeSession();
-        }
-
-        @Override
-        public void clearHapticGeneratorSession(long sessionId) {
-            mClearHapticSessionCount++;
-
-            FakeNativeHapticSessionState sessionState = mHapticGeneratorSessions.get(sessionId);
-            if (sessionState != null) {
-                sessionState.closeSession();
-            }
-        }
-
-        @Override
-        public boolean startHapticGeneratorStream(long sessionId, int vibratorId,
-                @NonNull VibrationEffectContent[] effect) {
-            if (mStartHapticStreamShouldFail) {
-                return false;
-            }
-
-            mStartHapticStreamCount++;
-            if (!hasCapability(IVibratorManager.CAP_HAPTIC_GENERATOR)) {
-                return false;
-            }
-
-            FakeNativeHapticSessionState sessionState = mHapticGeneratorSessions.get(sessionId);
-            return sessionState != null && sessionState.startStream(effect);
-        }
-
-        @Override
-        public int readHapticGeneratorStream(long sessionId, int vibratorId,
-                @NonNull byte[] buffer) {
-            mReadHapticStreamCount++;
-            if (!hasCapability(IVibratorManager.CAP_HAPTIC_GENERATOR)) {
-                return READ_STATUS_ERROR_IO;
-            }
-
-            FakeNativeHapticSessionState sessionState = mHapticGeneratorSessions.get(sessionId);
-            if (sessionState == null || !sessionState.mIsStreamActive) {
-                return READ_STATUS_ERROR_CLOSED;
-            }
-
-            if (!sessionState.mHasSentData && buffer.length > 0) {
-                // TODO: Add a setter for this value so the tests don't rely on this
-                //  knowledge that this will return at most 10 bytes.
-                int bytesToRead = Math.min(buffer.length, 10);
-                for (int i = 0; i < bytesToRead; i++) {
-                    buffer[i] = (byte) (i + 1); // Fill buffer with non-zero data
-                }
-                sessionState.markDataSent();
-                return bytesToRead;
-            }
-
-            return READ_STATUS_EOF;
-        }
-
-        @Override
-        public boolean stopHapticGeneratorStream(long sessionId, int vibratorId) {
-            mStopHapticStreamCount++;
-            if (!hasCapability(IVibratorManager.CAP_HAPTIC_GENERATOR)) {
-                return false;
-            }
-
-            FakeNativeHapticSessionState sessionState = mHapticGeneratorSessions.get(sessionId);
-            return sessionState != null && sessionState.stopStream();
-        }
-    }
-
     /** Provides fake implementation of {@link HalNativeHandler} for testing. */
     public final class FakeHalNativeHandler implements HalNativeHandler {
         private HalVibratorManager.Callbacks mManagerCallbacks;
@@ -551,6 +383,16 @@ public class HalVibratorManagerHelper {
                 return true;
             }
             return false;
+        }
+
+        @Override
+        public boolean setVibrationMetadata(VibrationMetadata[] metadata) {
+            if (mSetVibrationMetadataShouldFail) {
+                return false;
+            }
+            mLastSetVibrationMetadata = metadata;
+            mSetVibrationMetadataCount++;
+            return true;
         }
 
         @Override
@@ -799,6 +641,23 @@ public class HalVibratorManagerHelper {
                 throw new UnsupportedOperationException();
             }
             endLastSessionAbruptly();
+        }
+
+        @Override
+        public void setVibrationMetadata(android.hardware.vibrator.VibrationMetadata[] metadata)
+                throws RemoteException {
+            if (mSetVibrationMetadataShouldFail) {
+                throw new RemoteException("Mock HAL failure");
+            }
+            if (mSetVibrationMetadataIllegalArgument) {
+                throw new IllegalArgumentException("Mock invalid metadata");
+            }
+            if (!hasCapability(IVibratorManager.CAP_CONTEXT_AWARE_VIBRATION)) {
+                throw new UnsupportedOperationException(
+                        "Context-aware vibrations are not supported");
+            }
+            mLastSetVibrationMetadata = metadata;
+            mSetVibrationMetadataCount++;
         }
 
         @Override

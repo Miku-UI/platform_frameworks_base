@@ -34,11 +34,7 @@ import org.junit.runner.RunWith
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
-@EnableFlags(
-    Flags.FLAG_NEW_SCREEN_RECORD_TOOLBAR,
-    Flags.FLAG_NEW_SCREEN_RECORD_TOOLBAR_SELFIE,
-    Flags.FLAG_NEW_SCREEN_RECORD_TOOLBAR_MARKUP,
-)
+@EnableFlags(Flags.FLAG_NEW_SCREEN_RECORD_TOOLBAR, Flags.FLAG_NEW_SCREEN_RECORD_TOOLBAR_MARKUP)
 class ScreenCaptureOverlayStateInteractorTest : SysuiTestCase() {
 
     private val kosmos: Kosmos = testKosmosNew()
@@ -47,35 +43,33 @@ class ScreenCaptureOverlayStateInteractorTest : SysuiTestCase() {
     }
 
     @Test
-    fun cameraConnectedAndEnabled_overlayVisible() =
-        kosmos.runTest {
-            val isOverlayVisible by collectLastValue(underTest.isVisible)
+    fun cameraConnectedAndEnabled_overlayVisible() = kosmos.runTest {
+        val isOverlayVisible by collectLastValue(underTest.isVisible)
 
-            screenRecordCameraRepository.connect()
-            screenCaptureRecordParametersRepository.shouldShowFrontCamera = true
+        screenRecordCameraRepository.connect()
+        screenCaptureRecordParametersRepository.shouldShowFrontCamera = true
 
-            assertThat(isOverlayVisible).isTrue()
-        }
-
-    @Test
-    fun markupEnabled_overlayVisible() =
-        kosmos.runTest {
-            screenRecordCameraRepository.disconnect()
-            val isOverlayVisible by collectLastValue(underTest.isVisible)
-
-            screenCaptureMarkupRepository.setEnabled(true)
-
-            assertThat(isOverlayVisible).isTrue()
-        }
+        assertThat(isOverlayVisible).isTrue()
+    }
 
     @Test
-    fun markupAndCameraNotVisible_overlayInvisible() =
-        kosmos.runTest {
-            screenRecordCameraRepository.disconnect()
-            val isOverlayVisible by collectLastValue(underTest.isVisible)
+    @EnableFlags(Flags.FLAG_SCREEN_REACTIONS_NEW_EDU)
+    fun markupEnabled_overlayVisible() = kosmos.runTest {
+        screenRecordCameraRepository.disconnect()
+        val isOverlayVisible by collectLastValue(underTest.isVisible)
 
-            screenCaptureMarkupRepository.setEnabled(false)
+        screenCaptureMarkupRepository.setEnabled(true)
 
-            assertThat(isOverlayVisible).isFalse()
-        }
+        assertThat(isOverlayVisible).isTrue()
+    }
+
+    @Test
+    fun markupAndCameraNotVisible_overlayInvisible() = kosmos.runTest {
+        screenRecordCameraRepository.disconnect()
+        val isOverlayVisible by collectLastValue(underTest.isVisible)
+
+        screenCaptureMarkupRepository.setEnabled(false)
+
+        assertThat(isOverlayVisible).isFalse()
+    }
 }

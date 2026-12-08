@@ -16,10 +16,7 @@
 
 package com.android.server.pm;
 
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
-import static android.content.pm.Flags.allowUpdatedVersionBetterThanApkInApex;
 import static android.content.pm.Flags.disallowSdkLibsToBeApps;
-import static android.content.pm.Flags.scanApksInUpdatedApexAsNewInstalls;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_APK;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_INSTALLER;
 import static android.content.pm.PackageManager.APP_METADATA_SOURCE_UNKNOWN;
@@ -128,6 +125,7 @@ import android.content.pm.PermissionGroupInfo;
 import android.content.pm.PermissionInfo;
 import android.content.pm.SharedLibraryInfo;
 import android.content.pm.Signature;
+import android.content.pm.SignedPackage;
 import android.content.pm.SigningDetails;
 import android.content.pm.VerifierInfo;
 import android.content.pm.parsing.result.ParseResult;
@@ -161,8 +159,10 @@ import android.util.Pair;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
+import android.util.apk.InitAppScanMetrics;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.content.F2fsUtils;
 import com.android.internal.pm.parsing.PackageParser2;
 import com.android.internal.pm.parsing.PackageParserException;
@@ -205,7 +205,6 @@ import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -215,7 +214,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-
+import java.util.function.Supplier;
 
 final class InstallPackageHelper {
     // One minute over PM WATCHDOG_TIMEOUT
@@ -286,7 +285,9 @@ final class InstallPackageHelper {
      */
     @GuardedBy("mPm.mLock")
     private AndroidPackage commitReconciledScanResultLocked(
-            @NonNull ReconciledPackage reconciledPkg, int[] allUsers) {
+            @NonNull ReconciledPackage reconciledPkg, int[] allUsers,
+            @NonNull List<SharedLibrariesImpl.SharedLibFailedPackageToDelete>
+                    sharedLibFailedPackagesToDelete) {
         final InstallRequest request = reconciledPkg.mInstallRequest;
         // TODO(b/135203078): Move this even further away
         ParsedPackage parsedPackage = request.getParsedPackage();
@@ -394,12 +395,64 @@ final class InstallPackageHelper {
                         mUpdateOwnershipHelper.isUpdateOwnershipDenyListProvider(
                                 installSource.mUpdateOwnerPackageName);
 
+                boolean canReclaimUpdateOwnership = false;
+                if (android.permission.flags.Flags.registeredAppStore()) {
+                    // Here we handle the registered app store for the package, and the rules:
+                    // 1. If the package already exists, retain existing registered app store
+                    //    values and check if the registered app store can reclaim update ownership.
+                    // 2. On initial installation, set registered app store if installed by an
+                    //    app with the INSTALL_PACKAGES_AS_REGISTERED_APP_STORE permission.
+                    SignedPackage registeredAppStore = null;
+                    boolean registeredAppStoreClaimedUpdateOwner = false;
+                    if (pkgAlreadyExists) {
+                        final Pair<InstallSource, Boolean> result =
+                                updateInstallSourceForRegisteredAppStore(
+                                        installSource, oldPkgSetting.getInstallSource(),
+                                        isUpdateOwnershipEnabled, isSameUpdateOwner,
+                                        isRequestUpdateOwnership, isUpdateOwnershipDenylisted,
+                                        isInstallerUpdateOwnerDenylistProvider);
+                        installSource = result.first;
+                        canReclaimUpdateOwnership = result.second;
+                    } else {
+                        final Computer snapshot = mPm.snapshotComputer();
+                        final boolean isInstalledByRegisteredAppStore =
+                                snapshot.checkUidPermission(
+                                        android.Manifest.permission
+                                                .INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                                        installSource.mInstallerPackageUid)
+                                        == PackageManager.PERMISSION_GRANTED;
+                        if (isInstalledByRegisteredAppStore
+                                && installSource.mInstallerPackageName != null) {
+                            final PackageSetting installerPs = mPm.mSettings.getPackageLPr(
+                                    installSource.mInstallerPackageName);
+                            if (installerPs != null) {
+                                // Construct SignedPackage using the installer's full signing
+                                // lineage (past signing certificates followed by active signatures,
+                                // ordered from oldest to newest).
+                                registeredAppStore = installerPs.getSignatures().toSignedPackage(
+                                        installSource.mInstallerPackageName);
+                                registeredAppStoreClaimedUpdateOwner = isRequestUpdateOwnership;
+                            }
+                        }
+                    }
+
+                    if (!pkgAlreadyExists && registeredAppStore != null) {
+                        installSource = installSource.setRegisteredAppStore(registeredAppStore,
+                                registeredAppStoreClaimedUpdateOwner);
+                    }
+                }
                 // Here we handle the update owner for the package, and the rules are:
                 // -. Only enabling update ownership enforcement on initial installation if the
                 //    installer has requested.
                 // -. Once the installer changes and users agree to proceed, clear the update
                 //    owner (package state in other users are taken into account as well).
-                if (!isUpdate) {
+                // -. If a registered app store originally claimed update ownership and was
+                //    uninstalled, allow it to reclaim update ownership if no intervening
+                //    installer updated the app.
+                if (canReclaimUpdateOwnership) {
+                    installSource = installSource.setUpdateOwnerPackageName(
+                            installSource.mInstallerPackageName);
+                } else if (!isUpdate) {
                     if (!isRequestUpdateOwnership
                             || isUpdateOwnershipDenylisted
                             || isInstallerUpdateOwnerDenylistProvider) {
@@ -494,13 +547,14 @@ final class InstallPackageHelper {
         }
         if (reconciledPkg.mSharedUserSignaturesChanged) {
             sharedUserSetting.signaturesChanged = Boolean.TRUE;
-            sharedUserSetting.signatures.mSigningDetails = reconciledPkg.mSigningDetails;
+            sharedUserSetting.signatures.setSigningDetails(reconciledPkg.mSigningDetails);
         }
         pkgSetting.setSigningDetails(reconciledPkg.mSigningDetails);
 
         final int userId = request.getUserId();
         // Modify state for the given package setting
-        commitPackageSettings(pkg, pkgSetting, oldPkgSetting, reconciledPkg);
+        commitPackageSettings(pkg, pkgSetting, oldPkgSetting, reconciledPkg,
+                sharedLibFailedPackagesToDelete);
         if (pkgSetting.getInstantApp(userId)) {
             mPm.mInstantAppRegistry.addInstantApp(userId, pkgSetting.getAppId());
         }
@@ -515,6 +569,79 @@ final class InstallPackageHelper {
             mPm.mHandler.post(() -> handleUpdateOwnerDenyList(pkgSetting));
         }
         return pkg;
+    }
+
+    /**
+     * Updates {@link InstallSource} for a package update with registered app store metadata
+     * and evaluates whether update ownership can be reclaimed.
+     *
+     * <p>Rules for Registered App Store handling on package update:
+     * <ul>
+     *   <li><b>Preserve Identity:</b> Retains the original registered app store's
+     *       {@link SignedPackage}.</li>
+     *   <li><b>Active Ownership:</b> If update ownership is currently active and unchanged,
+     *       preserves the existing claim state.</li>
+     *   <li><b>Reclaim on Reinstall:</b> If the registered app store originally claimed update
+     *       ownership, was uninstalled, and is now reinstalled updating the app with update
+     *       ownership requested, it reclaims ownership (unless denylisted).</li>
+     *   <li><b>Relinquishing Claim:</b> If the store updates without requesting ownership or is
+     *       denylisted, the claim is permanently relinquished.</li>
+     *   <li><b>Interim Updates:</b> If an intervening installer updates the app, the claim is
+     *       cleared.</li>
+     * </ul>
+     *
+     * @return A {@link Pair} containing the updated {@link InstallSource} and a boolean indicating
+     *         whether the registered app store can reclaim update ownership.
+     */
+    @VisibleForTesting
+    Pair<InstallSource, Boolean> updateInstallSourceForRegisteredAppStore(
+            @NonNull InstallSource installSource,
+            @NonNull InstallSource oldInstallSource,
+            boolean isUpdateOwnershipEnabled,
+            boolean isSameUpdateOwner,
+            boolean isRequestUpdateOwnership,
+            boolean isUpdateOwnershipDenylisted,
+            boolean isInstallerUpdateOwnerDenylistProvider) {
+        if (!android.permission.flags.Flags.registeredAppStore()) {
+            return Pair.create(installSource, false);
+        }
+        final SignedPackage registeredAppStore = oldInstallSource.mRegisteredAppStore;
+        if (registeredAppStore == null) {
+            return Pair.create(installSource, false);
+        }
+
+        final boolean oldClaimedUpdateOwner =
+                oldInstallSource.mRegisteredAppStoreClaimedUpdateOwner;
+        final boolean isSameRegisteredAppStore = mPm.isSameRegisteredAppStore(
+                registeredAppStore,
+                installSource.mInstallerPackageName,
+                installSource.mInstallerPackageUid);
+
+        boolean registeredAppStoreClaimedUpdateOwner;
+        boolean canReclaimUpdateOwnership = false;
+        if (isSameRegisteredAppStore) {
+            if (isUpdateOwnershipEnabled && isSameUpdateOwner) {
+                // Update ownership is currently active and unchanged; maintain existing claim.
+                registeredAppStoreClaimedUpdateOwner = oldClaimedUpdateOwner;
+            } else if (oldClaimedUpdateOwner && isRequestUpdateOwnership
+                    && !isUpdateOwnershipDenylisted
+                    && !isInstallerUpdateOwnerDenylistProvider) {
+                // Registered app store originally claimed ownership, was uninstalled,
+                // and is now reclaiming update ownership upon update.
+                registeredAppStoreClaimedUpdateOwner = true;
+                canReclaimUpdateOwnership = true;
+            } else {
+                // Store updated without requesting ownership or is denylisted; relinquish claim.
+                registeredAppStoreClaimedUpdateOwner = false;
+            }
+        } else {
+            // Updated by a different installer; clear the registered app store claim.
+            registeredAppStoreClaimedUpdateOwner = false;
+        }
+
+        installSource = installSource.setRegisteredAppStore(
+                registeredAppStore, registeredAppStoreClaimedUpdateOwner);
+        return Pair.create(installSource, canReclaimUpdateOwnership);
     }
 
     private void handleUpdateOwnerDenyList(PackageSetting pkgSetting) {
@@ -540,7 +667,9 @@ final class InstallPackageHelper {
      */
     private void commitPackageSettings(@NonNull AndroidPackage pkg,
             @NonNull PackageSetting pkgSetting, @Nullable PackageSetting oldPkgSetting,
-            ReconciledPackage reconciledPkg) {
+            ReconciledPackage reconciledPkg,
+            @NonNull List<SharedLibrariesImpl.SharedLibFailedPackageToDelete>
+                    sharedLibFailedPackagesToDelete) {
         final String pkgName = pkg.getPackageName();
         final InstallRequest request = reconciledPkg.mInstallRequest;
         final AndroidPackage oldPkg = request.getScanRequestOldPackage();
@@ -589,7 +718,8 @@ final class InstallPackageHelper {
         ArrayList<AndroidPackage> clientLibPkgs =
                 mSharedLibraries.commitSharedLibraryChanges(pkg, pkgSetting,
                         reconciledPkg.mAllowedSharedLibraryInfos,
-                        reconciledPkg.getCombinedAvailablePackages(), scanFlags);
+                        reconciledPkg.getCombinedAvailablePackages(), scanFlags,
+                        sharedLibFailedPackagesToDelete);
 
         request.setLibraryConsumers(clientLibPkgs);
 
@@ -616,7 +746,8 @@ final class InstallPackageHelper {
                     String packageName = clientPkg.getPackageName();
                     mPm.killApplication(packageName,
                             clientPkg.getUid(), "update lib",
-                            ApplicationExitInfo.REASON_DEPENDENCY_DIED);
+                            ApplicationExitInfo.REASON_DEPENDENCY_DIED,
+                            ApplicationExitInfo.SUBREASON_UNKNOWN);
                 }
             }
         }
@@ -721,6 +852,7 @@ final class InstallPackageHelper {
         }
 
         final int callingUid = Binder.getCallingUid();
+        final int callingPid = Binder.getCallingPid();
         if (mContext.checkCallingOrSelfPermission(android.Manifest.permission.INSTALL_PACKAGES)
                 != PackageManager.PERMISSION_GRANTED
                 && mContext.checkCallingOrSelfPermission(
@@ -731,8 +863,9 @@ final class InstallPackageHelper {
         }
         PackageSetting pkgSetting;
         final Computer preLockSnapshot = mPm.snapshotComputer();
-        preLockSnapshot.enforceCrossUserPermission(callingUid, userId,
+        preLockSnapshot.enforceCrossUserPermission(callingPid, callingUid, userId,
                 true /* requireFullPermission */, true /* checkShell */,
+                false /* requirePermissionWhenSameUser */,
                 "installExistingPackage for user " + userId);
         if (mPm.isUserRestricted(userId, UserManager.DISALLOW_INSTALL_APPS)) {
             return Pair.create(PackageManager.INSTALL_FAILED_USER_RESTRICTED, intentSender);
@@ -780,10 +913,11 @@ final class InstallPackageHelper {
                     pkgSetting.setInstallReason(installReason, userId);
                     pkgSetting.setUninstallReason(PackageManager.UNINSTALL_REASON_UNKNOWN, userId);
                     pkgSetting.setFirstInstallTime(System.currentTimeMillis(), userId);
-                    // Clear any existing archive state.
-                    mPm.mInstallerService.mPackageArchiver.clearArchiveState(pkgSetting, userId);
                     mPm.mSettings.writePackageRestrictionsLPr(userId);
                     mPm.mSettings.writeKernelMappingLPr(pkgSetting);
+                    if (packageName != null) {
+                        mPm.maybeRestoreAppLockState(packageName, new int[] { userId });
+                    }
                     installed = true;
                 } else if (fullApp && pkgSetting.getInstantApp(userId)) {
                     // upgrade app from instant to full; we don't allow app downgrade
@@ -794,6 +928,10 @@ final class InstallPackageHelper {
             }
 
             if (installed) {
+                // Clear archive state outside of mPm.mLock to avoid deadlock
+                // with PackageInstallerService.mSessions lock.
+                mPm.mInstallerService.mPackageArchiver.clearArchiveState(pkgSetting, userId);
+                mPm.scheduleWritePackageRestrictions(UserHandle.of(userId));
                 final String updateOwner = pkgSetting.getInstallSource().mUpdateOwnerPackageName;
                 final var dpmi = mInjector.getLocalService(DevicePolicyManagerInternal.class);
                 final boolean isFromManagedUserOrProfile =
@@ -1033,7 +1171,7 @@ final class InstallPackageHelper {
             ps = mPm.mSettings.getPackageLPr(packageName);
             if (ps != null) {
                 appId = ps.getAppId();
-                pccId = enablePccFrameworkSupport() ? ps.getPccId() : Process.INVALID_UID;
+                pccId = ps.getPccId();
                 ceDataInode = ps.getCeDataInode(userId);
                 // NOTE: We ignore the user specified in the InstallParam because we know this is
                 // an update, and hence need to restore data for all installed users.
@@ -1125,33 +1263,19 @@ final class InstallPackageHelper {
             }
         }
 
-        if (com.android.window.flags.Flags.enableAppRestartAfterUpdate()) {
-            final java.util.function.Consumer<Boolean> postCommitActions = (success) -> {
-                completeInstallProcess(requests, createdAppId, success);
-                Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
-                doPostInstall(requests, moveInfo);
-                releaseWakeLock(acquireTime, requests.size());
-            };
+        final java.util.function.Consumer<Boolean> postCommitActions = (success) -> {
+            completeInstallProcess(requests, createdAppId, success);
+            Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
+            doPostInstall(requests, moveInfo);
+            releaseWakeLock(acquireTime, requests.size());
+        };
 
-            if (!isDexoptCompleted) {
-                postCommitActions.accept(false);
-                return;
-            }
-
-            commitInstallPackagesAsync(reconciledPackages, postCommitActions);
-        } else {
-            boolean success = false;
-            try {
-                if (isDexoptCompleted && commitInstallPackages(reconciledPackages)) {
-                    success = true;
-                }
-            } finally {
-                completeInstallProcess(requests, createdAppId, success);
-                Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
-                doPostInstall(requests, moveInfo);
-                releaseWakeLock(acquireTime, requests.size());
-            }
+        if (!isDexoptCompleted) {
+            postCommitActions.accept(false);
+            return;
         }
+
+        commitInstallPackagesAsync(reconciledPackages, postCommitActions);
     }
 
     private void doPostInstall(List<InstallRequest> requests, MoveInfo moveInfo) {
@@ -1164,7 +1288,7 @@ final class InstallPackageHelper {
         }
     }
 
-    private void doPostInstallCleanUp(InstallRequest request, MoveInfo moveInfo) {
+    private void doPostInstallCleanUp(InstallRequest request, @Nullable MoveInfo moveInfo) {
         if (moveInfo != null) {
             if (request.getReturnCode() == PackageManager.INSTALL_SUCCEEDED) {
                 mRemovePackageHelper.cleanUpForMoveInstall(moveInfo.mFromUuid,
@@ -1219,8 +1343,8 @@ final class InstallPackageHelper {
         }
     }
 
-    private int[] getNewUsers(InstallRequest installRequest, int[] allUsers)
-            throws PackageManagerException {
+    private int[] getUsersToPrepareData(InstallRequest installRequest, int[] allUsers,
+            boolean introducePcc) throws PackageManagerException {
         final int userId = installRequest.getUserId();
         if (userId != UserHandle.USER_ALL && userId != UserHandle.USER_CURRENT
                 && !ArrayUtils.contains(allUsers, userId)) {
@@ -1229,20 +1353,34 @@ final class InstallPackageHelper {
         }
 
         final IntArray newUserIds = new IntArray();
-        if (userId != UserHandle.USER_ALL) {
+        // When introducing PCC support (i.e., PCC support is newly introduced in this app
+        // update), we need to prepare app data (specifically PCC storage) for all users who
+        // already have the app installed, in addition to the user triggering the install.
+        // This ensures that users who are not explicitly triggering the upgrade (e.g.,
+        // user 0 when upgrading from user 10) still get their PCC storage provisioned.
+        if (userId != UserHandle.USER_ALL && !introducePcc) {
             newUserIds.add(userId);
         } else if (allUsers != null) {
             final int[] installedForUsers = installRequest.getOriginUsers();
             for (int currentUserId : allUsers) {
                 final boolean installedForCurrentUser = ArrayUtils.contains(
                         installedForUsers, currentUserId);
-                final boolean restrictedByPolicy =
-                        mPm.isUserRestricted(currentUserId,
-                                UserManager.DISALLOW_INSTALL_APPS)
-                                || mPm.isUserRestricted(currentUserId,
-                                UserManager.DISALLOW_DEBUGGING_FEATURES);
-                if (installedForCurrentUser || !restrictedByPolicy) {
-                    newUserIds.add(currentUserId);
+                if (userId == UserHandle.USER_ALL) {
+                    final boolean restrictedByPolicy =
+                            mPm.isUserRestricted(currentUserId,
+                                    UserManager.DISALLOW_INSTALL_APPS)
+                                    || mPm.isUserRestricted(currentUserId,
+                                    UserManager.DISALLOW_DEBUGGING_FEATURES);
+                    if (installedForCurrentUser || !restrictedByPolicy) {
+                        newUserIds.add(currentUserId);
+                    }
+                } else {
+                    // PCC support is being introduced for a specific user (userId)
+                    // We only prepare data for users who already have it installed,
+                    // or the user who is explicitly triggering the install.
+                    if (installedForCurrentUser || currentUserId == userId) {
+                        newUserIds.add(currentUserId);
+                    }
                 }
             }
         }
@@ -1275,9 +1413,13 @@ final class InstallPackageHelper {
             }
 
             try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
-                final int[] newUsers = getNewUsers(request, allUsers);
+                final boolean introducePcc = oldPkgSetting != null
+                        && ps != null
+                        && oldPkgSetting.getPccId() == Process.INVALID_UID
+                        && ps.getPccId() != Process.INVALID_UID;
+                final int[] prepareUserIds = getUsersToPrepareData(request, allUsers, introducePcc);
                 // Hardcode previousAppId to 0 to disable any data migration (http://b/221088088)
-                mAppDataHelper.prepareAppDataPostCommitLIF(ps, 0, newUsers);
+                mAppDataHelper.prepareAppDataPostCommitLIF(ps, 0, prepareUserIds);
                 if (request.isClearCodeCache()) {
                     mAppDataHelper.clearAppDataLIF(ps.getPkg(), UserHandle.USER_ALL,
                             FLAG_STORAGE_DE | FLAG_STORAGE_CE | FLAG_STORAGE_EXTERNAL
@@ -1313,6 +1455,16 @@ final class InstallPackageHelper {
                 final boolean isApex = (request.getScanFlags() & SCAN_AS_APEX) != 0;
                 if (isApex) {
                     continue;
+                }
+                if (parsedPackage == null) {
+                    request.setError(PackageManager.INSTALL_FAILED_INTERNAL_ERROR,
+                            "Parsed package is null for " + request.getName());
+                    return false;
+                }
+                if (parsedPackage.getPath() == null) {
+                    request.setError(PackageManager.INSTALL_FAILED_INTERNAL_ERROR,
+                            "Parsed package path is null for " + request.getName());
+                    return false;
                 }
                 try {
                     doRenameLI(request, parsedPackage);
@@ -1466,9 +1618,7 @@ final class InstallPackageHelper {
             final String packageName = installRequest.getParsedPackage().getPackageName();
             final CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
                 PackageFreezer freezer = freezePackageForInstall(packageName,
-                        UserHandle.USER_ALL, installRequest.getInstallFlags(),
-                        "installPackageLI", ApplicationExitInfo.REASON_PACKAGE_UPDATED,
-                        installRequest);
+                        installRequest.getInstallFlags(), installRequest);
                 installRequest.setFreezer(freezer);
             }, sExecutorForStopAndKill);
             freezerFutures.add(future);
@@ -1483,16 +1633,32 @@ final class InstallPackageHelper {
                         // We are done waiting for stopAndKill
                         reconciledPkg.mInstallRequest.onStopAndKillFinished();
                     }
+                    final int[] allUsers = mPm.mUserManager.getUserIds();
+                    final List<SharedLibrariesImpl.SharedLibFailedPackageToDelete>
+                            sharedLibFailedPackagesToDelete = new ArrayList<>();
                     try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
+                        deleteReplacedPackagesLIF(reconciledPackages, allUsers);
+
                         synchronized (mPm.mLock) {
                             try {
                                 Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "commitPackages");
-                                commitPackagesLocked(reconciledPackages,
-                                        mPm.mUserManager.getUserIds());
+                                commitPackagesLocked(reconciledPackages, allUsers,
+                                        sharedLibFailedPackagesToDelete);
                             } finally {
                                 Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
                             }
                         }
+
+                        // Deletions must be executed outside of the synchronized mLock block
+                        // to prevent lock inversion deadlocks (holding mLock while
+                        // acquiring mInstallLock).
+                        for (SharedLibrariesImpl.SharedLibFailedPackageToDelete p :
+                                sharedLibFailedPackagesToDelete) {
+                            mDeletePackageHelper.deletePackageLIF(p.packageName, null, true,
+                                    allUsers, p.flags, new PackageRemovedInfo(),
+                                    true, Process.SYSTEM_UID);
+                        }
+
                         executePostCommitStepsLIF(reconciledPackages);
                     }
                 }, mPm.mHandler::post)
@@ -1506,29 +1672,51 @@ final class InstallPackageHelper {
                 }, mPm.mHandler::post);
     }
 
-    private boolean commitInstallPackages(List<ReconciledPackage> reconciledPackages) {
-        try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
-            // Postpone freezer until after reconcile
-            for (ReconciledPackage reconciledPkg : reconciledPackages) {
-                InstallRequest installRequest = reconciledPkg.mInstallRequest;
-                String packageName = installRequest.getParsedPackage().getPackageName();
-                PackageFreezer freezer = freezePackageForInstall(packageName,
-                        UserHandle.USER_ALL, installRequest.getInstallFlags(),
-                        "installPackageLI", ApplicationExitInfo.REASON_PACKAGE_UPDATED,
-                        installRequest);
-                installRequest.setFreezer(freezer);
-            }
-            synchronized (mPm.mLock) {
-                try {
-                    Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "commitPackages");
-                    commitPackagesLocked(reconciledPackages, mPm.mUserManager.getUserIds());
-                } finally {
-                    Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
+
+    @GuardedBy("mPm.mInstallLock")
+    private void deleteReplacedPackagesLIF(List<ReconciledPackage> reconciledPackages,
+            int[] allUsers) {
+        for (ReconciledPackage reconciledPkg : reconciledPackages) {
+            final InstallRequest installRequest = reconciledPkg.mInstallRequest;
+            if (installRequest.isInstallReplace()) {
+                final String packageName = installRequest.getParsedPackage().getPackageName();
+                final AndroidPackage oldPackage;
+                synchronized (mPm.mLock) {
+                    oldPackage = mPm.mPackages.get(packageName);
+                }
+                if (installRequest.isInstallSystem() && oldPackage != null) {
+                    // Remove existing system package
+                    mRemovePackageHelper.removePackage(oldPackage, true);
+                    synchronized (mPm.mLock) {
+                        if (!disableSystemPackageLPw(oldPackage)) {
+                            installRequest.getRemovedInfo().mArgs =
+                                    new CleanUpArgs(packageName, oldPackage.getPath());
+                        } else {
+                            installRequest.getRemovedInfo().mArgs = null;
+                        }
+                    }
+                } else {
+                    try {
+                        mDeletePackageHelper.executeDeletePackage(
+                                reconciledPkg.mDeletePackageAction, packageName,
+                                true, allUsers, false, installRequest.isKeepArtProfile());
+                    } catch (SystemDeleteException e) {
+                        if (mPm.mIsEngBuild) {
+                            throw new RuntimeException("Unexpected failure", e);
+                        }
+                    }
+                    synchronized (mPm.mLock) {
+                        if (installRequest.getReturnCode() == PackageManager.INSTALL_SUCCEEDED) {
+                            PackageSetting ps2 = mPm.mSettings.getPackageLPr(packageName);
+                            if (ps2 != null) {
+                                installRequest.getRemovedInfo().mRemovedForAllUsers =
+                                        mPm.mPackages.get(ps2.getPackageName()) == null;
+                            }
+                        }
+                    }
                 }
             }
-            executePostCommitStepsLIF(reconciledPackages);
         }
-        return true;
     }
 
     private void completeInstallProcess(List<InstallRequest> requests,
@@ -1588,7 +1776,8 @@ final class InstallPackageHelper {
         }
     }
 
-    private boolean checkNoAppStorageIsConsistent(AndroidPackage oldPkg, AndroidPackage newPkg) {
+    private boolean checkNoAppStorageIsConsistent(@Nullable AndroidPackage oldPkg,
+            AndroidPackage newPkg) {
         if (oldPkg == null) {
             // New install, nothing to check against.
             return true;
@@ -1658,9 +1847,6 @@ final class InstallPackageHelper {
             if (request.getPackageLite() == null || !request.isArchived()) {
                 // TODO: pass packageLite from install request instead of reparsing the package
                 parsedPackage = pp.parsePackage(tmpPackageFile, parseFlags, false);
-                if (!com.android.art.flags.Flags.artManagedInstallFilesValidationApi()) {
-                    AndroidPackageUtils.validatePackageDexMetadata(parsedPackage);
-                }
                 archivedPackage = null;
             } else {
                 // Archived install mode, no APK.
@@ -1728,6 +1914,10 @@ final class InstallPackageHelper {
 
         String pkgName = parsedPackage.getPackageName();
         request.setName(pkgName);
+        if (mPm.isPackageDeviceAdmin(pkgName, request.getUserId()) && onExternal) {
+            throw new PrepareFailure(INSTALL_FAILED_INVALID_INSTALL_LOCATION,
+                    "Device Admin can only be installed on internal storage.");
+        }
         if (parsedPackage.isTestOnly()) {
             if ((installFlags & PackageManager.INSTALL_ALLOW_TEST) == 0) {
                 throw new PrepareFailure(INSTALL_FAILED_TEST_ONLY,
@@ -1797,9 +1987,13 @@ final class InstallPackageHelper {
                                         + " doesn't support runtime permissions but the old"
                                         + " target SDK " + oldTargetSdk + " does.");
                     }
-                    // Prevent persistent apps from being updated
+                    // Prevent persistent apps from being updated unless explicitly bypassed on
+                    // "debug" builds
+                    final boolean allowPersistentAppInstall = Build.IS_DEBUGGABLE
+                            && ((installFlags & PackageManager.INSTALL_PERSISTENT_APP) != 0);
                     if (ps.isPersistent()
-                            && ((installFlags & PackageManager.INSTALL_STAGED) == 0)) {
+                            && ((installFlags & PackageManager.INSTALL_STAGED) == 0)
+                            && !allowPersistentAppInstall) {
                         throw new PrepareFailure(PackageManager.INSTALL_FAILED_INVALID_APK,
                                 "Package " + pkgName + " is a persistent app. "
                                         + "Persistent apps are not updateable.");
@@ -1848,10 +2042,28 @@ final class InstallPackageHelper {
                 }
             }
 
+            // TODO(b/565790848): Remove this check once static shared libs can use unique declaring
+            // package names.
+            if (parsedPackage.isStaticSharedLibrary()) {
+                WatchedLongSparseArray<SharedLibraryInfo> libraryInfos =
+                        mSharedLibraries.getSharedLibraryInfos(
+                                parsedPackage.getStaticSharedLibraryName());
+                if (libraryInfos != null && libraryInfos.size() > 0) {
+                    SharedLibraryInfo anyStaticLib = libraryInfos.valueAt(0);
+                    if (anyStaticLib.isStatic() && !anyStaticLib.getDeclaringPackage()
+                            .getPackageName().equals(parsedPackage.getManifestPackageName())) {
+                        throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PACKAGE,
+                                "The static library being installed has a different declaring"
+                                        + " package than existing static library with the same"
+                                        + " name");
+                    }
+                }
+            }
+
             // To prevent a new package from being installed if its package name is
             // already in use by an existing static library on the system.
             final WatchedLongSparseArray<SharedLibraryInfo> staticLibInfos =
-                    mSharedLibraries.getStaticLibraryInfos(parsedPackage.getPackageName());
+                    mSharedLibraries.getStaticLibraryInfos(parsedPackage.getManifestPackageName());
             if (staticLibInfos != null && staticLibInfos.size() > 0) {
                 SharedLibraryInfo anyStaticLib = staticLibInfos.valueAt(0);
                 if (!parsedPackage.isStaticSharedLibrary()) {
@@ -1929,138 +2141,7 @@ final class InstallPackageHelper {
                 request.setOriginUsers(ps.queryUsersInstalledOrHasData(allUsers));
             }
 
-            final int numGroups = ArrayUtils.size(parsedPackage.getPermissionGroups());
-            for (int groupNum = 0; groupNum < numGroups; groupNum++) {
-                final ParsedPermissionGroup group =
-                        parsedPackage.getPermissionGroups().get(groupNum);
-                final PermissionGroupInfo sourceGroup = mPm.getPermissionGroupInfo(group.getName(),
-                        0);
-
-                if (sourceGroup != null && cannotInstallWithBadPermissionGroups(parsedPackage)) {
-                    final String sourcePackageName = sourceGroup.packageName;
-
-                    if ((replace || !parsedPackage.getPackageName().equals(sourcePackageName))
-                            && !doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
-                            scanFlags)) {
-                        EventLog.writeEvent(0x534e4554, "146211400", -1,
-                                parsedPackage.getPackageName());
-
-                        throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PERMISSION_GROUP,
-                                "Package "
-                                        + parsedPackage.getPackageName()
-                                        + " attempting to redeclare permission group "
-                                        + group.getName() + " already owned by "
-                                        + sourcePackageName);
-                    }
-                }
-            }
-
-            // TODO: Move logic for checking permission compatibility into PermissionManagerService
-            final int n = ArrayUtils.size(parsedPackage.getPermissions());
-            for (int i = n - 1; i >= 0; i--) {
-                final ParsedPermission perm = parsedPackage.getPermissions().get(i);
-                final Permission bp = mPm.mPermissionManager.getPermissionTEMP(perm.getName());
-
-                // Don't allow anyone but the system to define ephemeral permissions.
-                if ((perm.getProtectionLevel() & PermissionInfo.PROTECTION_FLAG_INSTANT) != 0
-                        && !systemApp) {
-                    Slog.w(TAG, "Non-System package " + parsedPackage.getPackageName()
-                            + " attempting to delcare ephemeral permission "
-                            + perm.getName() + "; Removing ephemeral.");
-                    ComponentMutateUtils.setProtectionLevel(perm,
-                            perm.getProtectionLevel() & ~PermissionInfo.PROTECTION_FLAG_INSTANT);
-                }
-
-                // Check whether the newly-scanned package wants to define an already-defined perm
-                if (bp != null) {
-                    final String sourcePackageName = bp.getPackageName();
-
-                    if (!doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
-                            scanFlags)) {
-                        // If the owning package is the system itself, we log but allow
-                        // install to proceed; we fail the install on all other permission
-                        // redefinitions.
-                        if (!sourcePackageName.equals("android")) {
-                            throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PERMISSION,
-                                    "Package "
-                                            + parsedPackage.getPackageName()
-                                            + " attempting to redeclare permission "
-                                            + perm.getName() + " already owned by "
-                                            + sourcePackageName)
-                                    .conflictsWithExistingPermission(perm.getName(),
-                                            sourcePackageName);
-                        } else {
-                            Slog.w(TAG, "Package " + parsedPackage.getPackageName()
-                                    + " attempting to redeclare system permission "
-                                    + perm.getName() + "; ignoring new declaration");
-                            parsedPackage.removePermission(i);
-                        }
-                    } else if (!PLATFORM_PACKAGE_NAME.equals(parsedPackage.getPackageName())) {
-                        // Prevent apps to change protection level to dangerous from any other
-                        // type as this would allow a privilege escalation where an app adds a
-                        // normal/signature permission in other app's group and later redefines
-                        // it as dangerous leading to the group auto-grant.
-                        if ((perm.getProtectionLevel() & PermissionInfo.PROTECTION_MASK_BASE)
-                                == PermissionInfo.PROTECTION_DANGEROUS) {
-                            if (!bp.isRuntime()) {
-                                Slog.w(TAG, "Package " + parsedPackage.getPackageName()
-                                        + " trying to change a non-runtime permission "
-                                        + perm.getName()
-                                        + " to runtime; keeping old protection level");
-                                ComponentMutateUtils.setProtectionLevel(perm,
-                                        bp.getProtectionLevel());
-                            }
-                        }
-                    }
-                }
-
-                if (perm.getGroup() != null
-                        && cannotInstallWithBadPermissionGroups(parsedPackage)) {
-                    boolean isPermGroupDefinedByPackage = false;
-                    for (int groupNum = 0; groupNum < numGroups; groupNum++) {
-                        if (parsedPackage.getPermissionGroups().get(groupNum).getName()
-                                .equals(perm.getGroup())) {
-                            isPermGroupDefinedByPackage = true;
-                            break;
-                        }
-                    }
-
-                    if (!isPermGroupDefinedByPackage) {
-                        final PermissionGroupInfo sourceGroup =
-                                mPm.getPermissionGroupInfo(perm.getGroup(), 0);
-
-                        if (sourceGroup == null) {
-                            EventLog.writeEvent(0x534e4554, "146211400", -1,
-                                    parsedPackage.getPackageName());
-
-                            throw new PrepareFailure(INSTALL_FAILED_BAD_PERMISSION_GROUP,
-                                    "Package "
-                                            + parsedPackage.getPackageName()
-                                            + " attempting to declare permission "
-                                            + perm.getName() + " in non-existing group "
-                                            + perm.getGroup());
-                        } else {
-                            String groupSourcePackageName = sourceGroup.packageName;
-
-                            if (!PLATFORM_PACKAGE_NAME.equals(groupSourcePackageName)
-                                    && !doesSignatureMatchForPermissions(groupSourcePackageName,
-                                    parsedPackage, scanFlags)) {
-                                EventLog.writeEvent(0x534e4554, "146211400", -1,
-                                        parsedPackage.getPackageName());
-
-                                throw new PrepareFailure(INSTALL_FAILED_BAD_PERMISSION_GROUP,
-                                        "Package "
-                                                + parsedPackage.getPackageName()
-                                                + " attempting to declare permission "
-                                                + perm.getName() + " in group "
-                                                + perm.getGroup() + " owned by package "
-                                                + groupSourcePackageName
-                                                + " with incompatible certificate");
-                            }
-                        }
-                    }
-                }
-            }
+            validatePermissionsAndGroups(parsedPackage, systemApp, replace, scanFlags);
         }
 
         if (systemApp) {
@@ -2478,6 +2559,142 @@ final class InstallPackageHelper {
         request.updateAllCodePaths(AndroidPackageUtils.getAllCodePaths(parsedPackage));
     }
 
+    private void validatePermissionsAndGroups(ParsedPackage parsedPackage, boolean systemApp,
+            boolean replace, int scanFlags) throws PrepareFailure {
+        final int numGroups = ArrayUtils.size(parsedPackage.getPermissionGroups());
+        for (int groupNum = 0; groupNum < numGroups; groupNum++) {
+            final ParsedPermissionGroup group =
+                    parsedPackage.getPermissionGroups().get(groupNum);
+            final PermissionGroupInfo sourceGroup = mPm.getPermissionGroupInfo(group.getName(),
+                    0);
+
+            if (sourceGroup != null && cannotInstallWithBadPermissionGroups(parsedPackage)) {
+                final String sourcePackageName = sourceGroup.packageName;
+
+                if ((replace || !parsedPackage.getPackageName().equals(sourcePackageName))
+                        && !doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
+                        scanFlags)) {
+                    EventLog.writeEvent(0x534e4554, "146211400", -1,
+                            parsedPackage.getPackageName());
+
+                    throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PERMISSION_GROUP,
+                            "Package "
+                                    + parsedPackage.getPackageName()
+                                    + " attempting to redeclare permission group "
+                                    + group.getName() + " already owned by "
+                                    + sourcePackageName);
+                }
+            }
+        }
+
+        // TODO: Move logic for checking permission compatibility into PermissionManagerService
+        final int n = ArrayUtils.size(parsedPackage.getPermissions());
+        for (int i = n - 1; i >= 0; i--) {
+            final ParsedPermission perm = parsedPackage.getPermissions().get(i);
+            final Permission bp = mPm.mPermissionManager.getPermissionTEMP(perm.getName());
+
+            // Don't allow anyone but the system to define ephemeral permissions.
+            if ((perm.getProtectionLevel() & PermissionInfo.PROTECTION_FLAG_INSTANT) != 0
+                    && !systemApp) {
+                Slog.w(TAG, "Non-System package " + parsedPackage.getPackageName()
+                        + " attempting to declare ephemeral permission "
+                        + perm.getName() + "; Removing ephemeral.");
+                ComponentMutateUtils.setProtectionLevel(perm,
+                        perm.getProtectionLevel() & ~PermissionInfo.PROTECTION_FLAG_INSTANT);
+            }
+
+            // Check whether the newly-scanned package wants to define an already-defined perm
+            if (bp != null) {
+                final String sourcePackageName = bp.getPackageName();
+
+                if (!doesSignatureMatchForPermissions(sourcePackageName, parsedPackage,
+                        scanFlags)) {
+                    // If the owning package is the system itself, we log but allow
+                    // install to proceed; we fail the install on all other permission
+                    // redefinitions.
+                    if (!sourcePackageName.equals("android")) {
+                        throw new PrepareFailure(INSTALL_FAILED_DUPLICATE_PERMISSION,
+                                "Package "
+                                        + parsedPackage.getPackageName()
+                                        + " attempting to redeclare permission "
+                                        + perm.getName() + " already owned by "
+                                        + sourcePackageName)
+                                .conflictsWithExistingPermission(perm.getName(),
+                                        sourcePackageName);
+                    } else {
+                        Slog.w(TAG, "Package " + parsedPackage.getPackageName()
+                                + " attempting to redeclare system permission "
+                                + perm.getName() + "; ignoring new declaration");
+                        parsedPackage.removePermission(i);
+                    }
+                } else if (!PLATFORM_PACKAGE_NAME.equals(parsedPackage.getPackageName())) {
+                    // Prevent apps to change protection level to dangerous from any other
+                    // type as this would allow a privilege escalation where an app adds a
+                    // normal/signature permission in other app's group and later redefines
+                    // it as dangerous leading to the group auto-grant.
+                    if ((perm.getProtectionLevel() & PermissionInfo.PROTECTION_MASK_BASE)
+                            == PermissionInfo.PROTECTION_DANGEROUS) {
+                        if (!bp.isRuntime()) {
+                            Slog.w(TAG, "Package " + parsedPackage.getPackageName()
+                                    + " trying to change a non-runtime permission "
+                                    + perm.getName()
+                                    + " to runtime; keeping old protection level");
+                            ComponentMutateUtils.setProtectionLevel(perm,
+                                    bp.getProtectionLevel());
+                        }
+                    }
+                }
+            }
+
+            if (perm.getGroup() != null
+                    && cannotInstallWithBadPermissionGroups(parsedPackage)) {
+                boolean isPermGroupDefinedByPackage = false;
+                for (int groupNum = 0; groupNum < numGroups; groupNum++) {
+                    if (parsedPackage.getPermissionGroups().get(groupNum).getName()
+                            .equals(perm.getGroup())) {
+                        isPermGroupDefinedByPackage = true;
+                        break;
+                    }
+                }
+
+                if (!isPermGroupDefinedByPackage) {
+                    final PermissionGroupInfo sourceGroup =
+                            mPm.getPermissionGroupInfo(perm.getGroup(), 0);
+
+                    if (sourceGroup == null) {
+                        EventLog.writeEvent(0x534e4554, "146211400", -1,
+                                parsedPackage.getPackageName());
+
+                        throw new PrepareFailure(INSTALL_FAILED_BAD_PERMISSION_GROUP,
+                                "Package "
+                                        + parsedPackage.getPackageName()
+                                        + " attempting to declare permission "
+                                        + perm.getName() + " in non-existing group "
+                                        + perm.getGroup());
+                    } else {
+                        String groupSourcePackageName = sourceGroup.packageName;
+
+                        if (!PLATFORM_PACKAGE_NAME.equals(groupSourcePackageName)
+                                && !doesSignatureMatchForPermissions(groupSourcePackageName,
+                                parsedPackage, scanFlags)) {
+                            EventLog.writeEvent(0x534e4554, "146211400", -1,
+                                    parsedPackage.getPackageName());
+
+                            throw new PrepareFailure(INSTALL_FAILED_BAD_PERMISSION_GROUP,
+                                    "Package "
+                                            + parsedPackage.getPackageName()
+                                            + " attempting to declare permission "
+                                            + perm.getName() + " in group "
+                                            + perm.getGroup() + " owned by package "
+                                            + groupSourcePackageName
+                                            + " with incompatible certificate");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // TODO(b/168126411): Once staged install flow starts using the same folder as non-staged
     //  flow, we won't need this method anymore.
     private File resolveTargetDir(int installFlags, File codeFile) {
@@ -2545,19 +2762,16 @@ final class InstallPackageHelper {
         }
     }
 
-    private PackageFreezer freezePackageForInstall(String packageName, int userId, int installFlags,
-            String killReason, int exitInfoReason, InstallRequest request) {
+    private PackageFreezer freezePackageForInstall(String packageName, int installFlags,
+            InstallRequest request) {
         if ((installFlags & PackageManager.INSTALL_DONT_KILL_APP) != 0) {
             return new PackageFreezer(mPm, request);
         } else {
-            if (com.android.window.flags.Flags.enableAppRestartAfterUpdate()) {
-                return new PackageFreezer(packageName,
-                        UserHandle.USER_ALL, "installPackageLI", mPm,
-                        ApplicationExitInfo.REASON_PACKAGE_UPDATED,
-                        request, /*waitAppKilled =*/ false, /*waitAppStopped =*/ true);
-            } else {
-                return mPm.freezePackage(packageName, userId, killReason, exitInfoReason, request);
-            }
+            return new PackageFreezer(packageName,
+                    UserHandle.USER_ALL, "installPackageLI", mPm,
+                    ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                    ApplicationExitInfo.SUBREASON_UNKNOWN,
+                    request, /*waitAppKilled =*/ false, /*waitAppStopped =*/ true);
         }
     }
 
@@ -2573,7 +2787,9 @@ final class InstallPackageHelper {
 
     @GuardedBy("mPm.mLock")
     private void commitPackagesLocked(List<ReconciledPackage> reconciledPackages,
-            @NonNull int[] allUsers) {
+            @NonNull int[] allUsers,
+            @NonNull List<SharedLibrariesImpl.SharedLibFailedPackageToDelete>
+                    sharedLibFailedPackagesToDelete) {
         // TODO: remove any expected failures from this method; this should only be able to fail due
         //       to unavoidable errors (I/O, etc.)
         for (ReconciledPackage reconciledPkg : reconciledPackages) {
@@ -2583,11 +2799,9 @@ final class InstallPackageHelper {
 
             installRequest.onCommitStarted();
             if (installRequest.isInstallReplace()) {
-                AndroidPackage oldPackage = mPm.mPackages.get(packageName);
-
                 // Set the update and install times
-                PackageStateInternal deletedPkgSetting = mPm.snapshotComputer()
-                        .getPackageStateInternal(packageName);
+                PackageStateInternal deletedPkgSetting =
+                        installRequest.getScanRequestOldPackageSetting();
                 // TODO(b/225756739): For rebootless APEX, consider using lastUpdateMillis provided
                 //  by apexd to be more accurate.
                 installRequest.setScannedPackageSettingFirstInstallTimeFromReplaced(
@@ -2600,43 +2814,10 @@ final class InstallPackageHelper {
                         mPm.mAppsFilter.getVisibilityAllowList(mPm.snapshotComputer(),
                                 installRequest.getScannedPackageSetting(),
                                 allUsers, mPm.mSettings.getPackagesLocked());
-                if (installRequest.isInstallSystem() && oldPackage != null) {
-                    // Remove existing system package
-                    mRemovePackageHelper.removePackage(oldPackage, true);
-                    if (!disableSystemPackageLPw(oldPackage)) {
-                        // We didn't need to disable the .apk as a current system package,
-                        // which means we are replacing another update that is already
-                        // installed.  We need to make sure to delete the older one's .apk.
-                        installRequest.getRemovedInfo().mArgs =
-                                new CleanUpArgs(packageName, oldPackage.getPath());
-                    } else {
-                        installRequest.getRemovedInfo().mArgs = null;
-                    }
-                } else {
-                    try {
-                        // Settings will be written during the call to updateSettingsLI().
-                        mDeletePackageHelper.executeDeletePackage(
-                                reconciledPkg.mDeletePackageAction, packageName,
-                                true, allUsers, false, installRequest.isKeepArtProfile());
-                    } catch (SystemDeleteException e) {
-                        if (mPm.mIsEngBuild) {
-                            throw new RuntimeException("Unexpected failure", e);
-                            // ignore; not possible for non-system app
-                        }
-                    }
-
-                    if (installRequest.getReturnCode() == PackageManager.INSTALL_SUCCEEDED) {
-                        PackageSetting ps2 = mPm.mSettings.getPackageLPr(
-                                parsedPackage.getPackageName());
-                        if (ps2 != null) {
-                            installRequest.getRemovedInfo().mRemovedForAllUsers =
-                                    mPm.mPackages.get(ps2.getPackageName()) == null;
-                        }
-                    }
-                }
             }
 
-            AndroidPackage pkg = commitReconciledScanResultLocked(reconciledPkg, allUsers);
+            AndroidPackage pkg = commitReconciledScanResultLocked(reconciledPkg, allUsers,
+                    sharedLibFailedPackagesToDelete);
             updateSettingsLI(pkg, allUsers, installRequest);
 
             final PackageSetting ps = mPm.mSettings.getPackageLPr(packageName);
@@ -2671,6 +2852,7 @@ final class InstallPackageHelper {
         }
         PackageManagerService.invalidateGetPackagesForUidCache(
                 PackageMetrics.INVALIDATION_REASON_INSTALL_PACKAGE);
+        PackageManagerService.invalidatePermissionInvalidationCacheNative();
         AppOpsManager.invalidateCheckPackageCache();
     }
 
@@ -2701,11 +2883,13 @@ final class InstallPackageHelper {
                     PackageManagerException.INTERNAL_ERROR_MISSING_USER));
             return;
         }
+        IntArray usersToClearArchive = new IntArray();
+        final PackageSetting ps;
         synchronized (mPm.mLock) {
             // For system-bundled packages, we assume that installing an upgraded version
             // of the package implies that the user actually wants to run that new code,
             // so we enable the package.
-            final PackageSetting ps = mPm.mSettings.getPackageLPr(pkgName);
+            ps = mPm.mSettings.getPackageLPr(pkgName);
             if (ps != null) {
                 // Retrieve the users that already have the package installed. This might include
                 // users that have just been created at the same time of this installation because
@@ -2770,7 +2954,7 @@ final class InstallPackageHelper {
                                 installerPackageName);
                     }
                     // Clear any existing archive state.
-                    mPm.mInstallerService.mPackageArchiver.clearArchiveState(ps, userId);
+                    usersToClearArchive.add(userId);
 
                     // Check for new user that was created at the same time of this installation
                     // and has no UserState if pkg is installed for first time.
@@ -2822,8 +3006,7 @@ final class InstallPackageHelper {
                                         installerPackageName);
                             }
                             // Clear any existing archive state.
-                            mPm.mInstallerService.mPackageArchiver.clearArchiveState(ps,
-                                    currentUserId);
+                            usersToClearArchive.add(currentUserId);
                         } else {
                             ps.setInstalled(false, currentUserId);
                         }
@@ -2933,6 +3116,14 @@ final class InstallPackageHelper {
             Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "writeSettings");
             mPm.writeSettingsLPrTEMP();
             Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
+        }
+
+        // Clear archive state for collected users outside of mPm.mLock
+        // to avoid deadlock with PackageInstallerService.mSessions lock.
+        for (int i = 0; i < usersToClearArchive.size(); i++) {
+            int userIdToClear = usersToClearArchive.get(i);
+            mPm.mInstallerService.mPackageArchiver.clearArchiveState(ps, userIdToClear);
+            mPm.scheduleWritePackageRestrictions(UserHandle.of(userIdToClear));
         }
 
         Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
@@ -3240,6 +3431,7 @@ final class InstallPackageHelper {
         if (succeeded) {
             Slog.i(TAG, "installation completed for package:" + packageName
                     + ". Final code path: " + pkgSetting.getPath().getPath());
+            mPm.maybeRestoreAppLockState(packageName, request.getNewUsers());
 
             if (Flags.aslInApkAppMetadataSource()
                     && pkgSetting.getAppMetadataSource() == APP_METADATA_SOURCE_APK) {
@@ -3278,26 +3470,19 @@ final class InstallPackageHelper {
                 mPm.notifyPackageChanged(packageName, request.getAppId());
             }
 
-            // Set the OP_ACCESS_RESTRICTED_SETTINGS op, which is used by ECM (see {@link
-            // EnhancedConfirmationManager}) as a persistent state denoting whether an app is
-            // currently guarded by ECM, not guarded by ECM or (in Android V+) that this should
-            // be decided later. In Android B, the op's default mode was updated to the
-            // "should be decided later" case, and so this step is now unnecessary.
-            if (!android.permission.flags.Flags.enhancedConfirmationModeApisEnabled()
-                    || !android.security.Flags.extendEcmToAllSettings()) {
-                // Apply restricted settings on potentially dangerous packages. Needs to happen
-                // after appOpsManager is notified of the new package
-                if (request.getPackageSource() == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE
-                        || request.getPackageSource()
-                        == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE) {
-                    final int appId = request.getAppId();
-                    mPm.mHandler.post(() -> {
-                        for (int userId : firstUserIds) {
-                            // MODE_ERRORED means that the app is explicitly guarded
-                            setAccessRestrictedSettingsMode(packageName, appId, userId,
-                                    AppOpsManager.MODE_ERRORED);
-                        }
-                    });
+            // Apply restricted settings on potentially dangerous packages. Needs to happen
+            // after appOpsManager is notified of the new package
+            if (request.getPackageSource() == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE
+                    || request.getPackageSource()
+                    == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE) {
+                final int appId = request.getAppId();
+                Slog.i(TAG, "PackageSource is local file or downloaded file");
+                for (int userId : firstUserIds) {
+                    // MODE_ERRORED means that the app is explicitly guarded
+                    Slog.i(TAG, "Set OP_ACCESS_RESTRICTED_SETTINGS to MODE_ERRORED for user  "
+                                    + userId);
+                    setAccessRestrictedSettingsMode(packageName, appId, userId,
+                            AppOpsManager.MODE_ERRORED);
                 }
             }
 
@@ -3455,7 +3640,9 @@ final class InstallPackageHelper {
             try (PackageFreezer freezer =
                          mPm.freezePackage(stubPkg.getPackageName(), UserHandle.USER_ALL,
                                  "setEnabledSetting",
-                                 ApplicationExitInfo.REASON_PACKAGE_UPDATED, null /* request */)) {
+                                 ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                                 ApplicationExitInfo.SUBREASON_UNKNOWN,
+                                 null /* request */)) {
                 pkg = installStubPackageLI(stubPkg, parseFlags, 0 /*scanFlags*/);
                 mAppDataHelper.prepareAppDataAfterInstallLIF(pkg);
                 synchronized (mPm.mLock) {
@@ -3480,6 +3667,7 @@ final class InstallPackageHelper {
                              mPm.freezePackage(stubPkg.getPackageName(), UserHandle.USER_ALL,
                                      "setEnabledSetting",
                                      ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                                     ApplicationExitInfo.SUBREASON_UNKNOWN,
                                      null /* request */)) {
                     synchronized (mPm.mLock) {
                         // NOTE: Ensure the system package is enabled; even for a compressed stub.
@@ -4267,8 +4455,7 @@ final class InstallPackageHelper {
         // An updated APEX can include a package that is already present in the system
         // image; treat this as a replacement of the existing system image package.
         final boolean replace =
-                (scanApksInUpdatedApexAsNewInstalls()
-                        && isApkInUpdatedApex(scanFlags)
+                (isApkInUpdatedApex(scanFlags)
                         && scanResult.mRequest.mOldPkg != null
                         && existingPkgSetting != null
                         && existingPkgSetting.isSystem()
@@ -4311,7 +4498,7 @@ final class InstallPackageHelper {
                     }
                 }
                 commitReconciledScanResultLocked(reconcileResult.get(0),
-                        mPm.mUserManager.getUserIds());
+                        mPm.mUserManager.getUserIds(), new ArrayList<>());
             } catch (PackageManagerException e) {
                 if (appIdCreated) {
                     cleanUpAppIdCreations(installRequest);
@@ -4647,7 +4834,7 @@ final class InstallPackageHelper {
                             ParsingPackageUtils.getSigningDetails(input, parsedPackage,
                                     // It is safe to skip the full verification here because the APK
                                     // is in an immutable partition secured by dm-verity.
-                                    Flags.trustSystemApkSignatures() /*skipVerify*/);
+                                    true /*skipVerify*/);
                     if (result.isError()) {
                         throw new PrepareFailure("Failed collect during scanPackageForInitLI",
                                 result.getException());
@@ -4662,7 +4849,7 @@ final class InstallPackageHelper {
                 // scan the APK-in-APEX, so that we fail the APEX install if the APK-in-APEX
                 // has any problems that might make it unusable if the APK on /data is removed
                 // in the future, so we'll fall through to continue scanning below.
-                if (!allowUpdatedVersionBetterThanApkInApex() || !isApkInApex) {
+                if (!isApkInApex) {
                     // In the case of a skipped package, commitReconciledScanResultLocked is
                     // not called to add the object to the "live" data structures, so this is
                     // the final mutation step for the package. Which means it needs to be
@@ -4684,28 +4871,35 @@ final class InstallPackageHelper {
             // Verify certificates against what was last scanned. Force re-collecting certificate in
             // two special cases:
             // 1) when scanning system, force re-collect only if system is upgrading.
-            // 2) when scanning /data, force re-collect only if the package name is allowlisted.
+            // 2) when scanning /data, force re-collect only if the package name is allowlisted, and
+            //    a system version of the package is present (isSystemPkgUpdated).
             final boolean forceCollect = scanSystemPartition ? isUpgrade
-                    : pkgAlreadyExists && needSignatureMatchToSystem(pkgSetting.getPackageName());
+                    : pkgAlreadyExists
+                            && isSystemPkgUpdated
+                            && needSignatureMatchToSystem(pkgSetting.getPackageName());
             if (DEBUG_VERIFY && forceCollect) {
                 Slog.d(TAG, "Force collect certificate of " + parsedPackage.getPackageName());
             }
+
+            // Evaluate and supply the fsv_meta file path of the system package, if requested
+            // during the verify signatures call for an updated version of the system package.
+            final Supplier<File> fsvMetaSupplier = getFsvMetaSupplier(
+                    forceCollect, scanSystemPartition, disabledPkgSetting, parsedPackage);
 
             // APK verification can be skipped during certificate collection, only if the file is in
             // a verified partition.
             final boolean skipVerify = scanSystemPartition;
             ScanPackageUtils.collectCertificatesLI(pkgSetting, parsedPackage,
                     mPm.getSettingsVersionForPackage(parsedPackage), forceCollect, skipVerify,
-                    mPm.isPreNMR1Upgrade());
+                    fsvMetaSupplier, mPm.isPreNMR1Upgrade(), metrics);
 
             // Populate the InitAppScanMetrics object since all the variables are defined now.
             metrics.setIsFsiEnabled(forceCollect)
                     .setPackageName(parsedPackage.getPackageName())
                     .setNumApkSplits(parsedPackage.getSplitCodePaths() == null
                             ? 0
-                            : parsedPackage.getSplitCodePaths().length)
-                    .setSignatureSchemeVersion(
-                            parsedPackage.getSigningDetails().getSignatureSchemeVersion());
+                            : parsedPackage.getSplitCodePaths().length);
+
 
             // Reset profile if the application version is changed
             maybeClearProfilesForUpgradesLI(pkgSetting, parsedPackage);
@@ -4732,7 +4926,7 @@ final class InstallPackageHelper {
                     try (@SuppressWarnings("unused") PackageFreezer freezer = mPm.freezePackage(
                             parsedPackage.getPackageName(), UserHandle.USER_ALL,
                             "scanPackageInternalLI", ApplicationExitInfo.REASON_OTHER,
-                            null /* request */)) {
+                            ApplicationExitInfo.SUBREASON_PACKAGE_DELETED, null /* request */)) {
                         mDeletePackageHelper.deletePackageLIF(
                                 parsedPackage.getPackageName(), null, true,
                                 mPm.mUserManager.getUserIds(), 0, new PackageRemovedInfo(), false,
@@ -4815,8 +5009,67 @@ final class InstallPackageHelper {
         }
     }
 
-    private static boolean hasLauncherEntry(ParsedPackage parsedPackage) {
-        return hasLauncherEntry(parsedPackage.getActivities());
+    @Nullable
+    private Supplier<File> getFsvMetaSupplier(
+            boolean forceCollect,
+            boolean scanSystemPartition,
+            @Nullable PackageSetting disabledPkgSetting,
+            @NonNull ParsedPackage parsedPackage) {
+        if (!forceCollect || scanSystemPartition || disabledPkgSetting == null) {
+            return null;
+        }
+        return () -> {
+            try {
+                String systemApkPath = disabledPkgSetting.getPathString();
+                if (systemApkPath == null) {
+                    return null;
+                }
+                File systemFile = new File(systemApkPath);
+                // For APEX packages, systemFile is the directory containing the APK.
+                if (systemFile.isDirectory()) {
+                    File[] files = systemFile.listFiles();
+                    if (files != null) {
+                        File matchedFile = null;
+                        int matchCount = 0;
+                        for (int i = 0; i < files.length; i++) {
+                            File file = files[i];
+                            if (file.getName().endsWith(".fsv_meta")) {
+                                matchCount++;
+                                if (matchedFile == null) {
+                                    matchedFile = file;
+                                }
+                            }
+                        }
+                        if (matchCount > 0) {
+                            if (matchCount > 1) {
+                                Slog.w(TAG, "More than one fsv_meta file found under "
+                                        + systemFile.getPath());
+                            }
+                            return matchedFile;
+                        }
+                    }
+                // For system partition packages, systemFile is the base APK path.
+                } else if (systemFile.isFile()) {
+                    File fsvMetaFile = new File(systemApkPath + ".fsv_meta");
+                    if (fsvMetaFile.exists()) {
+                        return fsvMetaFile;
+                    }
+                }
+                return null;
+            } catch (Exception e) {
+                Slog.w(TAG, "Failed to evaluate fsv_meta supplier for package "
+                        + parsedPackage.getPackageName() + ": " + e.getMessage());
+                return null;
+            }
+        };
+    }
+
+    static boolean hasLauncherEntry(ParsedPackage parsedPackage) {
+        return parsedPackage != null && hasLauncherEntry(parsedPackage.getActivities());
+    }
+
+    static boolean hasLauncherEntry(AndroidPackage pkg) {
+        return pkg != null && hasLauncherEntry(pkg.getActivities());
     }
 
     /**
@@ -4831,16 +5084,23 @@ final class InstallPackageHelper {
      * @return {@code true} if a launcher entry is found, otherwise {@code false}
      */
     static boolean hasLauncherEntry(List<ParsedActivity> activities) {
-        final HashSet<String> categories = new HashSet<>();
-        categories.add(Intent.CATEGORY_LAUNCHER);
+        if (activities == null) {
+            return false;
+        }
+        final Set<String> categories = Set.of(Intent.CATEGORY_LAUNCHER);
         for (int indexActivity = 0; indexActivity < activities.size(); indexActivity++) {
             final ParsedActivity activity = activities.get(indexActivity);
-            if (!activity.isEnabled() || !activity.isExported()) {
+            if (activity == null || !activity.isEnabled() || !activity.isExported()) {
                 continue;
             }
             final List<ParsedIntentInfo> intents = activity.getIntents();
+            if (intents == null) {
+                continue;
+            }
             for (int indexIntent = 0; indexIntent < intents.size(); indexIntent++) {
-                final IntentFilter intentFilter = intents.get(indexIntent).getIntentFilter();
+                final ParsedIntentInfo intentInfo = intents.get(indexIntent);
+                final IntentFilter intentFilter =
+                        intentInfo != null ? intentInfo.getIntentFilter() : null;
                 if (intentFilter != null && intentFilter.matchCategories(categories) == null) {
                     return true;
                 }
@@ -5012,7 +5272,7 @@ final class InstallPackageHelper {
             // image; addForInitLI() will treat it as a replacement of the existing system
             // image package.
             final boolean allowDuplicatePackageName =
-                    scanApksInUpdatedApexAsNewInstalls() && isApkInUpdatedApex(scanFlags);
+                    isApkInUpdatedApex(scanFlags);
 
             // A package name must be unique; don't allow duplicates
             if ((scanFlags & SCAN_NEW_INSTALL) == 0

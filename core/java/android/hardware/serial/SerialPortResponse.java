@@ -15,14 +15,13 @@
  */
 package android.hardware.serial;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.ParcelFileDescriptor;
 
 /**
  * Result of opening a serial port.
  */
-@FlaggedApi(android.hardware.serial.flags.Flags.FLAG_ENABLE_WIRED_SERIAL_API)
 public final class SerialPortResponse {
     @NonNull
     private final SerialPort mPort;
@@ -30,7 +29,7 @@ public final class SerialPortResponse {
     @NonNull
     private final ParcelFileDescriptor mFileDescriptor;
 
-    /** @hide */
+    @Hide
     SerialPortResponse(@NonNull SerialPort port, @NonNull ParcelFileDescriptor fileDescriptor) {
         mPort = port;
         mFileDescriptor = fileDescriptor;

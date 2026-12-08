@@ -17,6 +17,7 @@
 package android.util;
 
 import android.annotation.CurrentTimeMillisLong;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -66,9 +67,10 @@ public class AtomicFile {
     }
 
     /**
-     * @hide Internal constructor that also allows you to have the class
+     * Internal constructor that also allows you to have the class
      * automatically log commit events.
      */
+    @Hide
     public AtomicFile(File baseName, String commitTag) {
         this(baseName, new SystemConfigFileCommitEventLogger(commitTag));
     }
@@ -76,8 +78,6 @@ public class AtomicFile {
     /**
      * Internal constructor that also allows you to have the class
      * automatically log commit events.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("StreamFiles")
@@ -125,7 +125,6 @@ public class AtomicFile {
     }
 
     /**
-     * @hide Internal version of {@link #startWrite()} that allows you to specify an earlier
      * start time of the operation to adjust how the commit is logged.
      * @param startTime The effective start time of the operation, in the time
      * base of {@link SystemClock#uptimeMillis()}.
@@ -133,6 +132,7 @@ public class AtomicFile {
      * @deprecated Use {@link SystemConfigFileCommitEventLogger#setStartTime} followed
      * by {@link #startWrite()}
      */
+    @Hide
     @Deprecated
     public FileOutputStream startWrite(long startTime) throws IOException {
         if (mCommitEventLogger != null) {
@@ -148,11 +148,18 @@ public class AtomicFile {
             return new FileOutputStream(mNewName);
         } catch (FileNotFoundException e) {
             File parent = mNewName.getParentFile();
-            if (!parent.mkdirs()) {
-                throw new IOException("Failed to create directory for " + mNewName);
+            if (parent != null) {
+                if (parent.mkdirs()) {
+                    FileUtils.setPermissions(parent.getPath(), FileUtils.S_IRWXU | FileUtils.S_IRWXG
+                            | FileUtils.S_IXOTH, -1, -1);
+                } else if (!parent.isDirectory()) {
+                    // mkdirs() can return false if the directory already exists. We only
+                    // want to throw an exception if mkdirs() failed for a reason other than
+                    // the directory already being present, which is indicated by
+                    // !parent.isDirectory().
+                    throw new IOException("Failed to create directory for " + mNewName, e);
+                }
             }
-            FileUtils.setPermissions(parent.getPath(), FileUtils.S_IRWXU | FileUtils.S_IRWXG
-                    | FileUtils.S_IXOTH, -1, -1);
             try {
                 return new FileOutputStream(mNewName);
             } catch (FileNotFoundException e2) {
@@ -207,9 +214,10 @@ public class AtomicFile {
         }
     }
 
-    /** @hide
+    /**
      * @deprecated This is not safe.
      */
+    @Hide
     @Deprecated public void truncate() throws IOException {
         try {
             FileOutputStream fos = new FileOutputStream(mBaseName);
@@ -221,9 +229,10 @@ public class AtomicFile {
         }
     }
 
-    /** @hide
+    /**
      * @deprecated This is not safe.
      */
+    @Hide
     @Deprecated public FileOutputStream openAppend() throws IOException {
         try {
             return new FileOutputStream(mBaseName, true);
@@ -259,10 +268,10 @@ public class AtomicFile {
     }
 
     /**
-     * @hide
      * Checks if the original or legacy backup file exists.
      * @return whether the original or legacy backup file exists.
      */
+    @Hide
     public boolean exists() {
         return mBaseName.exists() || mLegacyBackupName.exists();
     }
@@ -313,7 +322,7 @@ public class AtomicFile {
         }
     }
 
-    /** @hide */
+    @Hide
     public void write(Consumer<FileOutputStream> writeContent) {
         FileOutputStream out = null;
         try {

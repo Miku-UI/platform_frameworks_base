@@ -26,6 +26,7 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_ASSISTANT;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_UNDEFINED;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.app.WindowConfiguration.activityTypeToString;
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -35,6 +36,7 @@ import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_ATM;
 import static com.android.server.wm.ActivityTaskManagerDebugConfig.TAG_WITH_CLASS_NAME;
+import static com.android.window.flags.Flags.protectSetLaunchWindowingModeApi;
 
 import android.annotation.Nullable;
 import android.app.ActivityOptions;
@@ -66,8 +68,8 @@ public class SafeActivityOptions {
 
     private final int mOriginalCallingPid;
     private final int mOriginalCallingUid;
-    private int mRealCallingPid;
-    private int mRealCallingUid;
+    private int mRealCallingPid = Process.INVALID_PID;
+    private int mRealCallingUid = Process.INVALID_UID;
     private final @Nullable ActivityOptions mOriginalOptions;
     private @Nullable ActivityOptions mCallerOptions;
 
@@ -133,14 +135,17 @@ public class SafeActivityOptions {
     }
 
     /**
-     * Overrides options with options from a caller and records {@link Binder#getCallingPid}/
-     * {@link Binder#getCallingUid}.
+     * Clones this instance and overrides options with options from a caller and records
+     * {@link Binder#getCallingPid}/{@link Binder#getCallingUid}.
      */
-    public void setCallerOptions(@Nullable ActivityOptions options, int callingPid,
-            int callingUid) {
-        mRealCallingPid = callingPid;
-        mRealCallingUid = callingUid;
-        mCallerOptions = options;
+    public SafeActivityOptions cloneWithCallerOptions(@Nullable ActivityOptions options,
+            int callingPid, int callingUid) {
+        final SafeActivityOptions clone = new SafeActivityOptions(mOriginalOptions,
+                mOriginalCallingPid, mOriginalCallingUid);
+        clone.mCallerOptions = options;
+        clone.mRealCallingPid = callingPid;
+        clone.mRealCallingUid = callingUid;
+        return clone;
     }
 
     /**
@@ -204,6 +209,16 @@ public class SafeActivityOptions {
      */
     ActivityOptions getOriginalOptions() {
         return mOriginalOptions;
+    }
+
+    @VisibleForTesting
+    int getRealCallingPid() {
+        return mRealCallingPid;
+    }
+
+    @VisibleForTesting
+    int getRealCallingUid() {
+        return mRealCallingUid;
     }
 
     /**
@@ -275,9 +290,12 @@ public class SafeActivityOptions {
         }
         // Check if the caller is allowed to launch on the specified display area.
         final TaskDisplayArea taskDisplayArea = getLaunchTaskDisplayArea(options, supervisor);
+        final int initiatorUid = mRealCallingUid != Process.INVALID_UID
+                ? mRealCallingUid : callingUid;
         if (aInfo != null && taskDisplayArea != null
-                && !supervisor.isCallerAllowedToLaunchOnTaskDisplayArea(callingPid, callingUid,
-                taskDisplayArea, aInfo)) {
+                && !supervisor.mService.mDisplayLaunchPermissionChecker
+                        .isCallerAllowedToLaunchOnTaskDisplayArea(
+                                callingPid, callingUid, initiatorUid, taskDisplayArea, aInfo)) {
             final String msg = "Permission Denial: starting " + getIntentString(intent)
                     + " from " + callerApp + " (pid=" + callingPid
                     + ", uid=" + callingUid + ") with launchTaskDisplayArea=" + taskDisplayArea;
@@ -287,8 +305,9 @@ public class SafeActivityOptions {
         // Check if the caller is allowed to launch on the specified display.
         final int launchDisplayId = options.getLaunchDisplayId();
         if (aInfo != null && launchDisplayId != INVALID_DISPLAY
-                && !supervisor.isCallerAllowedToLaunchOnDisplay(callingPid, callingUid,
-                        launchDisplayId, aInfo)) {
+                && !supervisor.mService.mDisplayLaunchPermissionChecker
+                        .isCallerAllowedToLaunchOnDisplay(
+                                callingPid, callingUid, initiatorUid, launchDisplayId, aInfo)) {
             final String msg = "Permission Denial: starting " + getIntentString(intent)
                     + " from " + callerApp + " (pid=" + callingPid
                     + ", uid=" + callingUid + ") with launchDisplayId="
@@ -364,7 +383,7 @@ public class SafeActivityOptions {
 
         // If launched from bubble is specified, then ensure that the caller is system or sysui.
         if ((options.getLaunchedFromBubble() || options.getTaskAlwaysOnTop()
-                || options.getLaunchNextToBubble() || options.getReparentLeafTaskToTda())
+                || options.getReparentLeafTaskToTda())
                 && !isSystemOrSystemUI(callingPid, callingUid)) {
             final String msg = "Permission Denial: starting " + getIntentString(intent)
                     + " from " + callerApp + " (pid=" + callingPid
@@ -384,6 +403,23 @@ public class SafeActivityOptions {
                     + " setLaunchWindowingMode=PINNED";
             Slog.w(TAG, msg);
             throw new SecurityException(msg);
+        }
+
+        // setLaunchIntoPip is only allowed for the same app
+        if (options.isLaunchIntoPip()
+                && aInfo != null
+                && !UserHandle.isSameApp(aInfo.applicationInfo.uid, callingUid)) {
+            final String msg = "Permission Denial: starting " + getIntentString(intent)
+                    + " from " + callerApp + " (pid=" + callingPid
+                    + ", uid=" + callingUid + ") with"
+                    + " makeLaunchIntoPip";
+            Slog.w(TAG, msg);
+            throw new SecurityException(msg);
+        }
+
+        if (protectSetLaunchWindowingModeApi()) {
+            checkPermissionForLaunchWindowingMode(intent, callerApp, options, callingPid,
+                    callingUid);
         }
 
         final int activityType = options.getLaunchActivityType();
@@ -418,6 +454,27 @@ public class SafeActivityOptions {
                 Slog.w(TAG, msg);
                 throw new SecurityException(msg);
             }
+        }
+    }
+
+    private void checkPermissionForLaunchWindowingMode(@Nullable Intent intent,
+            @Nullable WindowProcessController callerApp, ActivityOptions options, int callingPid,
+            int callingUid) {
+        if (options.getLaunchWindowingMode() == WINDOWING_MODE_UNDEFINED
+                || (callerApp != null && callerApp.isInstrumenting())) {
+            // setting launch windowing mode is @TestApi and is used by many tests. Instead of
+            // requesting the permission in all of them, let's allow this flag for instrumentation
+            return;
+        }
+        final int setLaunchWindowingModePerm = ActivityTaskManagerService.checkPermission(
+                MANAGE_ACTIVITY_TASKS, callingPid, callingUid);
+        if (setLaunchWindowingModePerm != PERMISSION_GRANTED) {
+            final String msg = "Permission Denial: starting " + getIntentString(intent)
+                    + " from " + callerApp + " (pid=" + callingPid
+                    + ", uid=" + callingUid + ") with"
+                    + " setLaunchWindowingMode=" + options.getLaunchWindowingMode();
+            Slog.w(TAG, msg);
+            throw new SecurityException(msg);
         }
     }
 

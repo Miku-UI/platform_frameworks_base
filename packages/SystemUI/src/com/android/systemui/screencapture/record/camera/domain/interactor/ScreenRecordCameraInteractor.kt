@@ -18,10 +18,9 @@ package com.android.systemui.screencapture.record.camera.domain.interactor
 
 import android.content.res.Resources
 import android.graphics.Color
-import android.graphics.Region
+import android.graphics.Path
 import android.util.Size
 import android.view.Surface
-import androidx.annotation.ColorInt
 import androidx.core.content.res.use
 import com.android.app.tracing.coroutines.flow.stateInTraced
 import com.android.systemui.content.res.map
@@ -33,11 +32,14 @@ import com.android.systemui.screencapture.common.ScreenCaptureStartable
 import com.android.systemui.screencapture.record.camera.data.model.StreamConfiguration
 import com.android.systemui.screencapture.record.camera.data.model.isValid
 import com.android.systemui.screencapture.record.camera.data.repository.ScreenRecordCameraRepository
+import com.android.systemui.screencapture.record.camera.domain.model.CameraBackground
 import com.android.systemui.screencapture.record.camera.shared.model.CameraState
+import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screencapture.record.shared.ScreenRecordingLogger
 import com.android.systemui.screenrecord.domain.interactor.ScreenRecordingServiceInteractor
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,30 +53,33 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 @ScreenCaptureScope
 class ScreenRecordCameraInteractor
 @Inject
 constructor(
     @Main resources: Resources,
-    @ScreenCapture private val coroutineScope: CoroutineScope,
+    @param:ScreenCapture private val coroutineScope: CoroutineScope,
     private val repository: ScreenRecordCameraRepository,
-    private val screenRecordingServiceInteractor: ScreenRecordingServiceInteractor,
+    screenRecordingServiceInteractor: ScreenRecordingServiceInteractor,
+    screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
     private val logger: ScreenRecordingLogger,
 ) : ScreenCaptureStartable {
 
-    val cameraBackgroundColors: List<Int> =
-        resources.obtainTypedArray(R.array.screen_record_color_palette).use { array ->
-            array.map { index -> getColor(index, Color.TRANSPARENT) }
+    val cameraBackgrounds: List<CameraBackground> =
+        if (screenCaptureRecordFeaturesInteractor.isScreenReactionsEduEnabled) {
+            listOf(CameraBackground.Disabled) + resources.getCameraBackgrounds()
+        } else {
+            resources.getCameraBackgrounds()
         }
+
     val errors: Flow<Int> = repository.errors
     val state: StateFlow<CameraState> = repository.state
     val isConnected: Flow<Boolean> = repository.isConnected
-    val cameraSubjectBounds: StateFlow<Region?> = repository.cameraSubjectBounds
+    val cameraSubjectBounds: StateFlow<Path?> = repository.cameraSubjectBounds
 
-    private val _cameraBackground = MutableStateFlow(Color.TRANSPARENT)
-    val cameraBackground: StateFlow<Int> = _cameraBackground
+    private val _cameraBackground = MutableStateFlow<CameraBackground>(CameraBackground.Disabled)
+    val cameraBackground: StateFlow<CameraBackground> = _cameraBackground
 
     private val surfaceParameters = MutableStateFlow<CameraSurfaceParameters?>(null)
     private val displayParameters = MutableStateFlow<CameraDisplayParameters?>(null)
@@ -118,35 +123,45 @@ constructor(
                 SharingStarted.Eagerly,
                 false,
             )
-    private val statelessStreamConfiguration: Flow<StreamConfiguration?> =
+    private val statelessStreamConfiguration: Flow<StreamConfigurationWithRotation?> =
         combine(repository.isConnected.filter { it }, displayParameters.filterNotNull()) {
                 _,
                 displayParameters ->
                 repository
-                    .prepareStream(
+                    .getStreamConfiguration(
                         displayUniqueId = displayParameters.uniqueId,
                         displayRotation = displayParameters.rotation,
                     )
-                    .also { config ->
+                    .let { config ->
                         logger.prepareCameraStream(
                             displayUniqueId = displayParameters.uniqueId,
                             displayRotation = displayParameters.rotation,
                             resultConfiguration = config,
                         )
+                        if (config == null) {
+                            null
+                        } else {
+                            StreamConfigurationWithRotation(
+                                config = config,
+                                rotation = displayParameters.rotation,
+                            )
+                        }
                     }
             }
             .filter {
                 // null is a valid value here indicating that something went wrong
-                it == null || it.isValid()
+                it == null || it.config.isValid()
             }
 
     val streamConfiguration: StateFlow<StreamConfiguration?> =
-        statelessStreamConfiguration.stateInTraced(
-            "ScreenRecordCameraInteractor#optimalCameraStreamSize",
-            coroutineScope,
-            SharingStarted.Eagerly,
-            null,
-        )
+        statelessStreamConfiguration
+            .map { it?.config }
+            .stateInTraced(
+                "ScreenRecordCameraInteractor#optimalCameraStreamSize",
+                coroutineScope,
+                SharingStarted.Eagerly,
+                null,
+            )
 
     override suspend fun start() {
         // Keep the service connected throughout the recording for faster camera on/off
@@ -154,17 +169,20 @@ constructor(
 
         // Populate current background color when camera is connected
         cameraBackground
-            .onEach { color ->
-                repository.setBackgroundColor(color)
-                logger.cameraBackgroundChanged(color)
+            .filter { repository.isBackgroundColorSupported() }
+            .onEach { background ->
+                repository.setBackgroundColor(background.color)
+                logger.cameraBackgroundChanged(background.color)
             }
             .launchIn(coroutineScope)
 
         repository.isConnected
             .onEach {
                 if (it) {
-                    repository.setBackgroundColor(cameraBackground.value)
-                    logger.cameraBackgroundChanged(cameraBackground.value)
+                    if (repository.isBackgroundColorSupported()) {
+                        repository.setBackgroundColor(cameraBackground.value.color)
+                        logger.cameraBackgroundChanged(cameraBackground.value.color)
+                    }
                 }
             }
             .launchIn(coroutineScope)
@@ -178,7 +196,7 @@ constructor(
             ) { params, optimalCameraStreamSize ->
                 if (
                     params.surface == null ||
-                        params.size != optimalCameraStreamSize.cameraStreamSize
+                        params.size != optimalCameraStreamSize.config.cameraStreamSize
                 ) {
                     return@combine
                 }
@@ -187,20 +205,24 @@ constructor(
                 }
                 repository.startStream(
                     surface = params.surface,
-                    size = optimalCameraStreamSize.cameraStreamSize,
+                    size = optimalCameraStreamSize.config.cameraStreamSize,
+                    displayRotation = optimalCameraStreamSize.rotation,
                 )
                 logger.startCameraStream(
                     surfaceHash = params.surface.hashCode(),
-                    surfaceSize = optimalCameraStreamSize.cameraStreamSize,
+                    surfaceSize = optimalCameraStreamSize.config.cameraStreamSize,
                 )
             }
             .launchIn(coroutineScope)
     }
 
-    private suspend fun connect(): Nothing = suspendCancellableCoroutine { continuation ->
-        repository.connect()
-
-        continuation.invokeOnCancellation { repository.disconnect() }
+    private suspend fun connect(): Nothing {
+        try {
+            repository.connect()
+            awaitCancellation()
+        } finally {
+            repository.disconnect()
+        }
     }
 
     fun onSurfaceReady(surface: Surface, size: Size) {
@@ -217,11 +239,11 @@ constructor(
         logger.stopCameraStream()
     }
 
-    fun setBackgroundColor(@ColorInt color: Int) {
-        require(color in cameraBackgroundColors || color == Color.TRANSPARENT) {
-            "color should be one of cameraBackgroundColors or transparent"
+    fun setBackground(background: CameraBackground) {
+        require(background in cameraBackgrounds || background is CameraBackground.Disabled) {
+            "Only backgrounds from cameraBackgrounds or CameraBackground.Disabled are permitted"
         }
-        _cameraBackground.value = color
+        _cameraBackground.value = background
     }
 
     suspend fun onTap() {
@@ -234,7 +256,20 @@ constructor(
 
 private data class CameraDisplayParameters(
     val uniqueId: String?,
-    @Surface.Rotation val rotation: Int,
+    @param:Surface.Rotation @field:Surface.Rotation val rotation: Int,
 )
 
 private data class CameraSurfaceParameters(val surface: Surface?, val size: Size?)
+
+private data class StreamConfigurationWithRotation(
+    val config: StreamConfiguration,
+    @param:Surface.Rotation @field:Surface.Rotation val rotation: Int,
+)
+
+private fun Resources.getCameraBackgrounds(): List<CameraBackground> {
+    return obtainTypedArray(R.array.screen_record_color_palette)
+        .use { array -> array.map { index -> getColor(index, Color.TRANSPARENT) } }
+        .mapNotNull { color ->
+            color.takeIf { it != Color.TRANSPARENT }?.let(CameraBackground::Enabled)
+        }
+}

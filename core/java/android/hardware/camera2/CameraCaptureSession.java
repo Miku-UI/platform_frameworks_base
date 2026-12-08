@@ -18,12 +18,14 @@ package android.hardware.camera2;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.hardware.camera2.CameraOfflineSession.CameraOfflineSessionCallback;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
 import android.os.Handler;
+import android.util.Size;
 import android.view.Surface;
 
 import com.android.internal.camera.flags.Flags;
@@ -76,8 +78,8 @@ public abstract class CameraCaptureSession implements AutoCloseable {
 
     /**
      * Used to identify invalid session ID.
-     * @hide
      */
+    @Hide
     public static final int SESSION_ID_NONE = -1;
 
     /**
@@ -188,9 +190,8 @@ public abstract class CameraCaptureSession implements AutoCloseable {
      *                                  or has already been used as a target of a CaptureRequest in
      *                                  this session or immediately prior sessions without an
      *                                  intervening tearDown call.
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract void prepare(int maxCount, @NonNull Surface surface)
             throws CameraAccessException;
@@ -228,9 +229,8 @@ public abstract class CameraCaptureSession implements AutoCloseable {
      * @throws IllegalArgumentException if the Surface is invalid, not part of this Session, or has
      *                                  already been used as a target of a CaptureRequest in this
      *                                  session or immediately prior sessions.
-     *
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract void tearDown(@NonNull Surface surface) throws CameraAccessException;
 
@@ -1233,9 +1233,8 @@ public abstract class CameraCaptureSession implements AutoCloseable {
         /**
          * This constant is used to indicate that no images were captured for
          * the request.
-         *
-         * @hide
          */
+        @Hide
         public static final int NO_FRAMES_CAPTURED = -1;
 
         /**
@@ -1357,9 +1356,8 @@ public abstract class CameraCaptureSession implements AutoCloseable {
          * @see #captureBurst
          * @see #setRepeatingRequest
          * @see #setRepeatingBurst
-         *
-         * @hide
          */
+        @Hide
         public void onCapturePartial(CameraCaptureSession session,
                 CaptureRequest request, CaptureResult result) {
             // default empty implementation

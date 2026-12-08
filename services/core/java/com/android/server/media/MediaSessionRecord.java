@@ -78,8 +78,8 @@ import android.util.Slog;
 import android.view.KeyEvent;
 
 import com.android.internal.annotations.GuardedBy;
-import com.android.media.flags.Flags;
 import com.android.server.LocalServices;
+import com.android.server.media.router.MediaRouter2ServiceImpl;
 import com.android.server.uri.UriGrantsManagerInternal;
 
 import java.io.PrintWriter;
@@ -128,6 +128,7 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
             MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
             MediaMetadata.METADATA_KEY_ART_URI,
             MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI};
+
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
     /**
@@ -720,19 +721,29 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
         pw.println(indent + "audioAttrs=" + mAudioAttrs);
         pw.append(indent)
                 .append("volumeType=")
-                .append(toVolumeTypeString(mVolumeType))
+                .append(getVolumeTypeString())
                 .append(", controlType=")
                 .append(toVolumeControlTypeString(mVolumeControlType))
                 .append(", max=")
                 .append(Integer.toString(mMaxVolume))
                 .append(", current=")
                 .append(Integer.toString(mCurrentVolume))
-                .append(", volumeControlId=")
-                .append(mVolumeControlId)
                 .println();
         pw.println(indent + "metadata: " + mMetadataDescription);
         pw.println(indent + "queueTitle=" + mQueueTitle + ", size="
                 + (mQueue == null ? 0 : mQueue.size()));
+    }
+
+    /**
+     * Returns a human-readable representation of the volume type and, if it's remote, the
+     * associated volume control id.
+     */
+    /* package */ String getVolumeTypeString() {
+        return switch (mVolumeType) {
+            case PLAYBACK_TYPE_LOCAL -> "LOCAL";
+            case PLAYBACK_TYPE_REMOTE -> "REMOTE(volumeControlId=" + mVolumeControlId + ")";
+            default -> TextUtils.formatSimple("unknown(%d)", mVolumeType);
+        };
     }
 
     private static String toVolumeControlTypeString(
@@ -745,13 +756,6 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
         };
     }
 
-    private static String toVolumeTypeString(@PlaybackInfo.PlaybackType int volumeType) {
-        return switch (volumeType) {
-            case PLAYBACK_TYPE_LOCAL -> "LOCAL";
-            case PLAYBACK_TYPE_REMOTE -> "REMOTE";
-            default -> TextUtils.formatSimple("unknown(%d)", volumeType);
-        };
-    }
 
     @Override
     public String toString() {
@@ -988,6 +992,11 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
                 call.performOn(holder);
             } catch (RemoteException | NoSuchElementException exception) {
                 deadCallbackHolders.add(holder);
+                try {
+                    holder.mCallback.asBinder().unlinkToDeath(holder.mDeathMonitor, 0);
+                } catch (NoSuchElementException e) {
+                    // Ignore if already unlinked
+                }
                 logCallbackException(
                         "Exception while executing: " + operationName, holder, exception);
             }
@@ -1463,7 +1472,10 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
         for (String key : urisToSanitize) {
             metadataBuilder.putString(key, null);
         }
-        MediaMetadata sanitizedMetadata = metadataBuilder.build();
+        // Note: We call build(false) to skip scaling of artwork bitmaps in the system server.
+        // The bitmaps should have already been scaled client-side when setMetadata was called.
+        // Re-scaling them here is unnecessary and can trigger OOM crashes in system_server.
+        MediaMetadata sanitizedMetadata = metadataBuilder.build(false);
         // sanitizedMetadata.size() guarantees that the underlying bundle is unparceled
         // before we set it to prevent concurrent reads from throwing an
         // exception
@@ -1605,9 +1617,6 @@ public class MediaSessionRecord extends MediaSessionRecordImpl implements IBinde
     @GuardedBy("mLock")
     private void updateUserEngagedStateIfNeededLocked(
             boolean isTimeoutExpired, boolean isGlobalPrioritySessionActive) {
-        if (!Flags.enableNotifyingActivityManagerWithMediaSessionStatusChange()) {
-            return;
-        }
         int oldUserEngagedState = mUserEngagementState;
         int newUserEngagedState;
         if (mPlaybackState != null && mPlaybackState.isActive()) {

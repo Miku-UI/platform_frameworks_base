@@ -16,6 +16,7 @@
 
 package android.app.time;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -36,8 +37,6 @@ import java.util.Objects;
  * suggests that the user be asked to confirm the {@code unixEpochTime} value is correct via {@link
  * TimeManager#confirmTime}. If it is not correct, the value can usually be changed via {@link
  * TimeManager#setManualTime}.
- *
- * @hide
  */
 @SystemApi
 public final class TimeState implements Parcelable {
@@ -56,7 +55,7 @@ public final class TimeState implements Parcelable {
     @NonNull private final UnixEpochTime mUnixEpochTime;
     private final boolean mUserShouldConfirmTime;
 
-    /** @hide */
+    @Hide
     public TimeState(@NonNull UnixEpochTime unixEpochTime, boolean userShouldConfirmTime) {
         mUnixEpochTime = Objects.requireNonNull(unixEpochTime);
         mUserShouldConfirmTime = userShouldConfirmTime;
@@ -74,7 +73,7 @@ public final class TimeState implements Parcelable {
         dest.writeBoolean(mUserShouldConfirmTime);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public static TimeState parseCommandLineArgs(@NonNull ShellCommand cmd) {
         Long elapsedRealtimeMillis = null;
@@ -107,7 +106,7 @@ public final class TimeState implements Parcelable {
         return new TimeState(unixEpochTime, userShouldConfirmTime);
     }
 
-    /** @hide */
+    @Hide
     public static void printCommandLineOpts(@NonNull PrintWriter pw) {
         pw.println("TimeState options:");
         pw.println("  --elapsed_realtime <elapsed realtime millis>");

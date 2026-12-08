@@ -16,12 +16,14 @@
 
 package com.android.server.usage;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.os.Build;
+import android.os.FileUtils;
 import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.util.ArrayMap;
@@ -37,6 +39,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.IndentingPrintWriter;
 
+import com.android.internal.util.Preconditions;
 import libcore.io.IoUtils;
 
 import java.io.BufferedReader;
@@ -90,11 +93,11 @@ import java.util.concurrent.TimeUnit;
  */
 public class UsageStatsDatabase {
     private static final int DEFAULT_CURRENT_VERSION = 5;
+
     /**
      * Current version of the backup schema
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final int BACKUP_VERSION = 4;
 
@@ -109,9 +112,13 @@ public class UsageStatsDatabase {
     // Should be false, except when testing new versions
     static final boolean KEEP_BACKUP_DIR = false;
 
+    /** Default number of days to keep daily stats. */
+    public static final int DEFAULT_DAILY_STAT_RETENTION_DAYS = 10;
+
     private static final String TAG = "UsageStatsDatabase";
     private static final boolean DEBUG = UsageStatsService.DEBUG;
     private static final String BAK_SUFFIX = ".bak";
+    private static final String TMP_SUFFIX = ".tmp";
     private static final String CHECKED_IN_SUFFIX = UsageStatsXml.CHECKED_IN_SUFFIX;
     private static final String RETENTION_LEN_KEY = "ro.usagestats.chooser.retention";
     private static final int SELECTION_LOG_RETENTION_LEN =
@@ -133,6 +140,8 @@ public class UsageStatsDatabase {
     private boolean mFirstUpdate;
     private boolean mNewUpdate;
     private boolean mUpgradePerformed;
+    @GuardedBy("mLock")
+    private int mDailyRetentionDays = DEFAULT_DAILY_STAT_RETENTION_DAYS;
 
     // The obfuscated packages to tokens mappings file
     private final File mPackageMappingsFile;
@@ -143,9 +152,8 @@ public class UsageStatsDatabase {
     /**
      * UsageStatsDatabase constructor that allows setting the version number.
      * This should only be used for testing.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public UsageStatsDatabase(File dir, int version) {
         mIntervalDirs = new File[]{
@@ -165,6 +173,16 @@ public class UsageStatsDatabase {
 
     public UsageStatsDatabase(File dir) {
         this(dir, DEFAULT_CURRENT_VERSION);
+    }
+
+    /**
+     * Sets the number of days to keep daily stats.
+     */
+    public void setDailyRetentionDays(int days) {
+        synchronized (mLock) {
+            Preconditions.checkArgument(days > 0, "Retention days must be positive.");
+            mDailyRetentionDays = days;
+        }
     }
 
     /**
@@ -277,7 +295,7 @@ public class UsageStatsDatabase {
         return true;
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     void forceIndexFiles() {
         synchronized (mLock) {
@@ -289,7 +307,7 @@ public class UsageStatsDatabase {
         final FilenameFilter backupFileFilter = new FilenameFilter() {
             @Override
             public boolean accept(File dir, String name) {
-                return !name.endsWith(BAK_SUFFIX);
+                return !name.endsWith(BAK_SUFFIX) && !name.endsWith(TMP_SUFFIX);
             }
         };
         // Index the available usage stat files on disk.
@@ -695,7 +713,7 @@ public class UsageStatsDatabase {
         return dataPruned;
     }
 
-    public void onTimeChanged(long timeDiffMillis) {
+    public void onTimeChanged(long timeDiffMillis, boolean isSupervised) {
         synchronized (mLock) {
             StringBuilder logBuilder = new StringBuilder();
             logBuilder.append("Time changed by ");
@@ -705,7 +723,13 @@ public class UsageStatsDatabase {
             int filesDeleted = 0;
             int filesMoved = 0;
 
-            for (LongSparseArray<AtomicFile> files : mSortedStatFiles) {
+            for (int intervalType = 0; intervalType < mSortedStatFiles.length; intervalType++) {
+                if (intervalType == UsageStatsManager.INTERVAL_DAILY
+                        && isSupervised) {
+                    continue; // Skip Daily bins to preserve their midnight-aligned filenames.
+                }
+
+                LongSparseArray<AtomicFile> files = mSortedStatFiles[intervalType];
                 final int fileCount = files.size();
                 for (int i = 0; i < fileCount; i++) {
                     final AtomicFile file = files.valueAt(i);
@@ -769,6 +793,40 @@ public class UsageStatsDatabase {
     }
 
     /**
+     * Get the latest stats that exist for this interval type strictly before the given time.
+     *
+     * @param intervalType The type of interval. See {@link UsageStatsManager}.
+     * @param beforeTime The time in milliseconds since epoch. The returned stats will have a
+     *                   begin time strictly before this value.
+     */
+    public IntervalStats getLatestUsageStatsBefore(int intervalType, long beforeTime) {
+        synchronized (mLock) {
+            if (intervalType < 0 || intervalType >= mIntervalDirs.length) {
+                throw new IllegalArgumentException("Bad interval type " + intervalType);
+            }
+
+            final LongSparseArray<AtomicFile> files = mSortedStatFiles[intervalType];
+            final int fileCount = files.size();
+            if (fileCount == 0) {
+                return null;
+            }
+
+            int index = files.lastIndexOnOrBefore(beforeTime - 1);
+            if (index >= 0) {
+                try {
+                    final AtomicFile f = files.valueAt(index);
+                    IntervalStats stats = new IntervalStats();
+                    readLocked(f, stats, false);
+                    return stats;
+                } catch (Exception e) {
+                    Slog.e(TAG, "Failed to read usage stats file", e);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Filter out those stats from the given stats that belong to removed packages. Filtering out
      * all of the stats at once has an amortized cost for future calls.
      */
@@ -821,6 +879,29 @@ public class UsageStatsDatabase {
          * is returned, then combine will no longer be called.
          */
         boolean combine(IntervalStats stats, boolean mutable, List<T> accumulatedResult);
+
+        /**
+         * Implementations should extract interesting information from <code>stats</code> and add it
+         * to the <code>accumulatedResult</code> list.
+         *
+         * <p>If the <code>stats</code> object is mutable, <code>mutable</code> will be true, which
+         * means you should make a copy of the data before adding it to the <code>accumulatedResult
+         * </code> list.
+         *
+         * @param stats The {@link IntervalStats} object selected.
+         * @param mutable Whether or not the data inside the stats object is mutable.
+         * @param accumulatedResult The list to which to add extracted data.
+         * @param queryTimeMillis The time at which the query was made, in milliseconds.
+         * @return Whether or not to continue providing new stats to this combiner. If {@code false}
+         *     is returned, then combine will no longer be called.
+         */
+        default boolean combine(
+                IntervalStats stats,
+                boolean mutable,
+                List<T> accumulatedResult,
+                long queryTimeMillis) {
+            return combine(stats, mutable, accumulatedResult);
+        }
     }
 
     /**
@@ -945,9 +1026,9 @@ public class UsageStatsDatabase {
             pruneFilesOlderThan(mIntervalDirs[UsageStatsManager.INTERVAL_WEEKLY],
                     mCal.getTimeInMillis());
 
-            // prune all files older than 10 days in the weekly directory
+            // prune all files older than defined days in the daily directory
             mCal.setTimeInMillis(currentTimeMillis);
-            mCal.addDays(-10);
+            mCal.addDays(-mDailyRetentionDays);
             pruneFilesOlderThan(mIntervalDirs[UsageStatsManager.INTERVAL_DAILY],
                     mCal.getTimeInMillis());
 
@@ -1011,6 +1092,13 @@ public class UsageStatsDatabase {
                     }
                 }
             }
+        }
+    }
+
+    @VisibleForTesting
+    int getDailyStatRetentionDays() {
+        synchronized (mLock) {
+            return mDailyRetentionDays;
         }
     }
 
@@ -1264,14 +1352,149 @@ public class UsageStatsDatabase {
         }
     }
 
+    /**
+     * Atomically replaces a set of obsolete UsageStats files with a new list of aligned UsageStats.
+     * This relies on a staging directory within the interval type directory.
+     *
+     * @param intervalType The interval type of the usage stats to replace.
+     *     See {@link UsageStatsManager}.
+     * @param newStats A list of new {@link IntervalStats} to write to disk.
+     * @param oldFilesBeginTimes A list of begin times of the old files to be replaced.
+     */
+    public void replaceUsageStats(int intervalType, List<IntervalStats> newStats,
+            List<Long> oldFilesBeginTimes) throws IOException {
+        if (newStats == null || newStats.isEmpty()) {
+            return;
+        }
+
+        synchronized (mLock) {
+            if (intervalType < 0 || intervalType >= mIntervalDirs.length) {
+                throw new IllegalArgumentException("Bad interval type " + intervalType);
+            }
+
+            final File intervalDir = mIntervalDirs[intervalType];
+            final File stagingDir = new File(intervalDir, "staging");
+
+            // Clear/recreate staging directory
+            deleteStagingDir(stagingDir);
+            stagingDir.mkdirs();
+            if (!stagingDir.exists()) {
+                throw new IOException("Failed to create staging directory: "
+                        + stagingDir.getAbsolutePath());
+            }
+
+            final List<File> tmpFiles = new ArrayList<>();
+            final List<File> successfullyRenamedFiles = new ArrayList<>();
+            try {
+                // Write all new stats into staging directory
+                final List<File> stagedFiles = new ArrayList<>();
+                for (IntervalStats stats : newStats) {
+                    final File stagedFile = new File(stagingDir, Long.toString(stats.beginTime));
+                    final AtomicFile af = new AtomicFile(stagedFile);
+                    writeLocked(af, stats);
+                    stagedFiles.add(stagedFile);
+                }
+
+                // Move staged files into main interval directory with a .tmp extension
+                // This prevents partial writes directly affecting the interval directory if ENOSPC
+                // occurs.
+                for (File stagedFile : stagedFiles) {
+                    final File tmpFile = new File(intervalDir, stagedFile.getName() + TMP_SUFFIX);
+                    try {
+                        moveFile(stagedFile, tmpFile);
+                        tmpFiles.add(tmpFile);
+                    } catch (IOException e) {
+                        Slog.e(
+                                TAG,
+                                "Failed to move staged file: " + stagedFile.getAbsolutePath(),
+                                e);
+                        throw e; // abort transaction
+                    }
+                }
+
+                // Commit phase: Rename tmp files to final names.
+                // We do this BEFORE deleting old files. If any of these renames fail (e.g. system
+                // exception), we must throw immediately, leaving the original files intact.
+                final LongSparseArray<AtomicFile> filesMap = mSortedStatFiles[intervalType];
+                for (File tmpFile : tmpFiles) {
+                    final String name = tmpFile.getName();
+                    if (!name.endsWith(TMP_SUFFIX)) {
+                        throw new IOException(
+                                "Temporary file does not end with " + TMP_SUFFIX + ": " + name);
+                    }
+                    final String finalName = name.substring(0, name.length() - TMP_SUFFIX.length());
+                    final File targetFile = new File(intervalDir, finalName);
+                    try {
+                        moveFile(tmpFile, targetFile);
+                        successfullyRenamedFiles.add(targetFile);
+                    } catch (IOException e) {
+                        Slog.e(TAG, "Failed to rename tmp file: " + tmpFile.getAbsolutePath(), e);
+                        // A rename failed. We shouldn't proceed deleting the old data.
+                        // Throw up and abort the rest of the transaction.
+                        throw e;
+                    }
+                }
+
+                // If we get here, ALL new files have successfully landed in their final locations.
+                // We can now safely delete the old files from the disk and the memory map.
+                if (oldFilesBeginTimes != null) {
+                    for (long oldBeginTime : oldFilesBeginTimes) {
+                        final int idx = filesMap.indexOfKey(oldBeginTime);
+                        if (idx >= 0) {
+                            filesMap.valueAt(idx).delete();
+                            filesMap.removeAt(idx);
+                        }
+                    }
+                }
+
+                // Inject the new properly renamed files into the memory map index
+                for (File renamedFile : successfullyRenamedFiles) {
+                    final AtomicFile af = new AtomicFile(renamedFile);
+                    filesMap.put(parseBeginTime(af), af);
+                }
+            } catch (IOException | RuntimeException e) {
+                // Best-effort rollback: rename successfully renamed files back to tmp
+                for (File targetFile : successfullyRenamedFiles) {
+                    final File tmpFile = new File(intervalDir, targetFile.getName() + TMP_SUFFIX);
+                    try {
+                        moveFile(targetFile, tmpFile);
+                    } catch (IOException rollbackEx) {
+                        Slog.e(TAG, "Failed rollback renaming of "
+                                + targetFile.getAbsolutePath() + " back to temp", rollbackEx);
+                    }
+                }
+
+                // If the transaction fails, re-sync index to match current disk state.
+                indexFilesLocked();
+                throw e;
+            } finally {
+                // Clean up staging directory
+                deleteStagingDir(stagingDir);
+                // Clean up any remaining .tmp files in intervalDir
+                for (File tmpFile : tmpFiles) {
+                    if (tmpFile.exists()) {
+                        tmpFile.delete();
+                    }
+                }
+            }
+        }
+    }
+
+    private void deleteStagingDir(File stagingDir) {
+        FileUtils.deleteContentsAndDir(stagingDir);
+    }
+
+    @VisibleForTesting
+    void moveFile(File from, File to) throws IOException {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
     /* Backup/Restore Code */
     byte[] getBackupPayload(String key) {
         return getBackupPayload(key, BACKUP_VERSION);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public byte[] getBackupPayload(String key, int version) {
         if (version >= 1 && version <= 3) {
@@ -1345,9 +1568,7 @@ public class UsageStatsDatabase {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public @NonNull Set<String> applyRestoredPayload(String key, byte[] payload) {
         synchronized (mLock) {

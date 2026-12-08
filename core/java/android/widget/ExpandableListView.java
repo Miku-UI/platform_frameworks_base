@@ -1150,7 +1150,6 @@ public class ExpandableListView extends ListView {
         return new ExpandableListContextMenuInfo(view, packedPosition, id);
     }
 
-    /** @hide */
     @Override
     public void onInitializeAccessibilityNodeInfoForItem(
             View view, int position, AccessibilityNodeInfo info) {

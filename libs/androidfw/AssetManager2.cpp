@@ -18,12 +18,16 @@
 
 #include "androidfw/AssetManager2.h"
 
+#include <android_content_res.h>
+
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <span>
 #include <utility>
+#include <ftl/small_vector.h>
 
 #include "android-base/logging.h"
 #include "android-base/stringprintf.h"
@@ -54,11 +58,13 @@ using EntryValue = std::variant<Res_value, incfs::verified_map_ptr<ResTable_map_
  */
 base::expected<EntryValue, IOError> GetEntryValue(
     incfs::verified_map_ptr<ResTable_entry> table_entry) {
-  const uint16_t entry_size = table_entry->size();
-
   // Check if the entry represents a bag value.
-  if (entry_size >= sizeof(ResTable_map_entry) && table_entry->is_complex()) {
-    return table_entry.convert<ResTable_map_entry>().verified();
+  if (table_entry->is_complex()) {
+    const auto map_entry = table_entry.convert<ResTable_map_entry>();
+    if (!map_entry) {
+      return base::unexpected(IOError::PAGES_MISSING);
+    }
+    return map_entry.verified();
   }
 
   return table_entry->value();
@@ -108,6 +114,7 @@ struct Theme::Entry {
 AssetManager2::AssetManager2(ApkAssetsList apk_assets, const ResTable_config& configuration)
   : display_id_(kDefaultDisplayId), device_id_(kDefaultDeviceId) {
   configurations_.push_back(configuration);
+  package_ids_.fill(0xff);
 
   // Don't invalidate caches here as there's nothing cached yet.
   SetApkAssets(apk_assets, false);
@@ -115,10 +122,13 @@ AssetManager2::AssetManager2(ApkAssetsList apk_assets, const ResTable_config& co
 
 AssetManager2::AssetManager2() : display_id_(kDefaultDisplayId), device_id_(kDefaultDeviceId) {
   configurations_.emplace_back();
+  package_ids_.fill(0xff);
 }
 
 bool AssetManager2::SetApkAssets(ApkAssetsList apk_assets, bool invalidate_caches) {
-  BuildDynamicRefTable(apk_assets);
+  if (!BuildDynamicRefTable(apk_assets)) {
+    return false;
+  }
   RebuildFilterList();
   if (invalidate_caches) {
     InvalidateCaches(static_cast<uint32_t>(-1));
@@ -126,8 +136,8 @@ bool AssetManager2::SetApkAssets(ApkAssetsList apk_assets, bool invalidate_cache
   return true;
 }
 
-void AssetManager2::PresetApkAssets(ApkAssetsList apk_assets) {
-  BuildDynamicRefTable(apk_assets);
+bool AssetManager2::PresetApkAssets(ApkAssetsList apk_assets) {
+  return BuildDynamicRefTable(apk_assets);
 }
 
 bool AssetManager2::SetApkAssets(std::initializer_list<ApkAssetsPtr> apk_assets,
@@ -135,18 +145,16 @@ bool AssetManager2::SetApkAssets(std::initializer_list<ApkAssetsPtr> apk_assets,
   return SetApkAssets(ApkAssetsList(apk_assets.begin(), apk_assets.size()), invalidate_caches);
 }
 
-void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
+bool AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
   auto op = StartOperation();
 
-  apk_assets_.resize(apk_assets.size());
+  std::vector<std::pair<ApkAssetsWPtr, ApkAssetsPtr>> temp_apk_assets;
+  temp_apk_assets.resize(apk_assets.size());
   for (size_t i = 0; i != apk_assets.size(); ++i) {
-    apk_assets_[i].first = apk_assets[i];
+    temp_apk_assets[i].first = apk_assets[i];
     // Let's populate the locked assets right away as we're going to need them here later.
-    apk_assets_[i].second = apk_assets[i];
+    temp_apk_assets[i].second = apk_assets[i];
   }
-
-  package_groups_.clear();
-  package_ids_.fill(0xff);
 
   // A mapping from path of apk assets that could be target packages of overlays to the runtime
   // package id of its first loaded package. Overlays currently can only override resources in the
@@ -170,6 +178,30 @@ void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
     apk_assets_cookies[apk_assets[i].get()] = static_cast<ApkAssetsCookie>(i);
   }
 
+  std::vector<PackageGroup> temp_package_groups;
+  decltype(package_ids_) temp_package_ids;
+  temp_package_ids.fill(0xff);
+
+  std::array<bool, temp_package_ids.size()> is_id_used{};
+  is_id_used[0x00] = true; // Invalid
+  is_id_used[0x01] = true; // Reserved for System
+  is_id_used[0x7f] = true; // Reserved for App
+
+  // Reserve all static package IDs
+  for (const ApkAssets* apk_assets : sorted_apk_assets) {
+    const LoadedArsc* loaded_arsc = apk_assets->GetLoadedArsc();
+    for (const std::unique_ptr<const LoadedPackage>& package : loaded_arsc->GetPackages()) {
+      if (!package->IsDynamic()) {
+        int id = package->GetPackageId();
+        if (id <= 0 || static_cast<size_t>(id) >= temp_package_ids.size()) {
+          LOG(ERROR) << "Static package ID " << id << " is out of range.";
+          return false;
+        }
+        is_id_used[id] = true;
+      }
+    }
+  }
+
   // 0x01 is reserved for the android package.
   int next_package_id = 0x02;
   for (const ApkAssets* apk_assets : sorted_apk_assets) {
@@ -189,12 +221,12 @@ void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
             loaded_idmap->GetOverlayDynamicRefTable(target_package_id));
 
         // Add the overlay resource map to the target package's set of overlays.
-        const uint8_t target_idx = package_ids_[target_package_id];
+        const uint8_t target_idx = temp_package_ids[target_package_id];
         CHECK(target_idx != 0xff) << "overlay target '" << loaded_idmap->TargetApkPath()
                                   << "'added to apk_assets_package_ids but does not have an"
                                   << " assigned package group";
 
-        PackageGroup& target_package_group = package_groups_[target_idx];
+        PackageGroup& target_package_group = temp_package_groups[target_idx];
         target_package_group.overlays_.push_back(ConfiguredOverlay{
                   loaded_idmap->GetTargetResourcesMap(target_package_id, overlay_ref_table.get()),
                   apk_assets_cookies[apk_assets],
@@ -208,23 +240,33 @@ void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
       // Get the package ID or assign one if a shared library.
       int package_id;
       if (package->IsDynamic()) {
-        package_id = next_package_id++;
+        while (static_cast<size_t>(next_package_id) < temp_package_ids.size() &&
+               is_id_used[next_package_id]) {
+          next_package_id++;
+        }
+        if (static_cast<size_t>(next_package_id) >= temp_package_ids.size()) {
+          LOG(ERROR) << "Too many dynamic packages, out of package IDs";
+          return false;
+        }
+        package_id = next_package_id;
+        is_id_used[package_id] = true;
+        next_package_id++;
       } else {
         package_id = package->GetPackageId();
       }
 
-      uint8_t idx = package_ids_[package_id];
+      uint8_t idx = temp_package_ids[package_id];
       if (idx == 0xff) {
         // Add the mapping for package ID to index if not present.
-        package_ids_[package_id] = idx = static_cast<uint8_t>(package_groups_.size());
-        PackageGroup& new_group = package_groups_.emplace_back(std::move(overlay_ref_table));
+        temp_package_ids[package_id] = idx = static_cast<uint8_t>(temp_package_groups.size());
+        PackageGroup& new_group = temp_package_groups.emplace_back(std::move(overlay_ref_table));
         DynamicRefTable* ref_table = new_group.dynamic_ref_table.get();
         ref_table->mAssignedPackageId = package_id;
         ref_table->mAppAsLib = package->IsDynamic() && package->GetPackageId() == 0x7f;
       }
 
       // Add the package to the set of packages with the same ID.
-      PackageGroup* package_group = &package_groups_[idx];
+      PackageGroup* package_group = &temp_package_groups[idx];
       package_group->packages_.emplace_back().loaded_package_ = package.get();
       package_group->cookies_.push_back(apk_assets_cookies[apk_assets]);
 
@@ -241,6 +283,11 @@ void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
       }
     }
   }
+
+  // No errors, we can commit to member variables.
+  apk_assets_ = std::move(temp_apk_assets);
+  package_groups_ = std::move(temp_package_groups);
+  package_ids_ = temp_package_ids;
 
   // Now assign the runtime IDs so that we have a build-time to runtime ID map.
   DynamicRefTable::AliasMap aliases;
@@ -270,6 +317,8 @@ void AssetManager2::BuildDynamicRefTable(ApkAssetsList apk_assets) {
     }
     package_groups_.back().dynamic_ref_table->setAliases(std::move(aliases));
   }
+
+  return true;
 }
 
 void AssetManager2::DumpToLog() const {
@@ -538,15 +587,15 @@ bool AssetManager2::IsSystemPackage(const ConfiguredPackage& package, ApkAssetsC
   return false;
 }
 
-base::expected<std::set<ResTable_config>, IOError> AssetManager2::GetResourceConfigurations(
-    bool exclude_system, bool exclude_mipmap) const {
+base::expected<sorted_vector_set<ResTable_config>, IOError>
+AssetManager2::GetResourceConfigurations(bool exclude_system, bool exclude_mipmap) const {
   ATRACE_NAME("AssetManager::GetResourceConfigurations");
   auto op = StartOperation();
 
   const auto non_system_overlays =
-      exclude_system ? GetNonSystemOverlays() : std::set<ApkAssetsPtr>();
+      exclude_system ? GetNonSystemOverlays() : AssetsSet();
 
-  std::set<ResTable_config> configurations;
+  sorted_vector_set<ResTable_config> configurations;
   for (const PackageGroup& package_group : package_groups_) {
     for (size_t i = 0; i < package_group.packages_.size(); i++) {
       const ConfiguredPackage& package = package_group.packages_[i];
@@ -570,7 +619,7 @@ LoadedPackage::Locales AssetManager2::GetResourceLocales(
 
   LoadedPackage::Locales locales;
   const auto non_system_overlays =
-      exclude_system ? GetNonSystemOverlays() : std::set<ApkAssetsPtr>();
+      exclude_system ? GetNonSystemOverlays() : AssetsSet();
 
   for (const PackageGroup& package_group : package_groups_) {
     for (size_t i = 0; i < package_group.packages_.size(); i++) {
@@ -1191,7 +1240,12 @@ base::expected<std::monostate, NullOrIOError> AssetManager2::ResolveReference(
         result->data == resolve_resid || i == kMaxIterations) {
       // This reference can't be resolved, so exit now and let the caller deal with it.
       if (cache_value) {
-        cached_resolved_values_[original_resid] = value;
+        auto it = cached_resolved_values_.find(original_resid);
+        if (it != cached_resolved_values_.end()) {
+          it->second = value;
+        } else {
+          cached_resolved_values_.insert({original_resid, value});
+        }
       }
 
       // Above value is cached without original_flags to ensure they don't get included in future
@@ -1205,18 +1259,18 @@ base::expected<std::monostate, NullOrIOError> AssetManager2::ResolveReference(
   }
 }
 
-base::expected<const std::vector<uint32_t>*, NullOrIOError> AssetManager2::GetBagResIdStack(
-    uint32_t resid) const {
+base::expected<const AssetManager2::BagResIdStack*, NullOrIOError>
+AssetManager2::GetBagResIdStack(uint32_t resid) const {
   auto it = cached_bag_resid_stacks_.find(resid);
   if (it != cached_bag_resid_stacks_.end()) {
     return &it->second;
   }
-  std::vector<uint32_t> stacks;
+  BagResIdStack stacks;
   if (auto maybe_bag = GetBag(resid, stacks); UNLIKELY(IsIOError(maybe_bag))) {
     return base::unexpected(maybe_bag.error());
   }
 
-  it = cached_bag_resid_stacks_.emplace(resid, std::move(stacks)).first;
+  it = cached_bag_resid_stacks_.insert({resid, std::move(stacks)}).first;
   return &it->second;
 }
 
@@ -1236,7 +1290,7 @@ base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::ResolveBag(
 base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::GetBag(uint32_t resid) const {
   auto resid_stacks_it = cached_bag_resid_stacks_.find(resid);
   if (resid_stacks_it == cached_bag_resid_stacks_.end()) {
-    resid_stacks_it = cached_bag_resid_stacks_.emplace(resid, std::vector<uint32_t>{}).first;
+    resid_stacks_it = cached_bag_resid_stacks_.insert({resid, BagResIdStack{}}).first;
   }
   const auto bag = GetBag(resid, resid_stacks_it->second);
   if (UNLIKELY(IsIOError(bag))) {
@@ -1247,9 +1301,9 @@ base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::GetBag(uint32_t
 }
 
 base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::GetBag(
-    uint32_t resid, std::vector<uint32_t>& child_resids) const {
+    uint32_t resid, BagResIdStack& child_resids) const {
   if (auto cached_iter = cached_bags_.find(resid); cached_iter != cached_bags_.end()) {
-    return cached_iter->second.get();
+    return cached_iter->second;
   }
 
   auto entry = FindEntry(resid, 0u /* density_override */, false /* stop_at_first_match */,
@@ -1265,66 +1319,64 @@ base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::GetBag(
   }
 
   auto map = *entry_map;
-  auto map_entry = map.offset(dtohs(map->size)).convert<ResTable_map>();
-  const auto map_entry_end = map_entry + dtohl(map->count);
 
   // Keep track of ids that have already been seen to prevent infinite loops caused by circular
   // dependencies between bags.
   child_resids.push_back(resid);
 
   uint32_t parent_resid = dtohl(map->parent.ident);
+
+  auto enabled_child_entries = GetEnabledBagEntries(*entry, map);
+  if (UNLIKELY(!enabled_child_entries.has_value())) {
+    return base::unexpected(enabled_child_entries.error());
+  }
+  const size_t child_count = enabled_child_entries->size();
+
+  std::vector<ResolvedBag::Entry> resolved_child_entries;
+  resolved_child_entries.reserve(child_count);
+  for (size_t i = 0; i < child_count; ++i) {
+    const auto& child_map = (*enabled_child_entries)[i].map;
+    auto dest_entry = ResolveBagEntry(*entry, resid, &child_map);
+    if (UNLIKELY(!dest_entry.has_value())) {
+      return base::unexpected(dest_entry.error());
+    }
+    resolved_child_entries.push_back(*dest_entry);
+  }
+
   if (parent_resid == 0U ||
       std::find(child_resids.begin(), child_resids.end(), parent_resid) != child_resids.end()) {
-    // There is no parent or a circular parental dependency exist, meaning there is nothing to
-    // inherit and we can do a simple copy of the entries in the map.
-    const size_t entry_count = map_entry_end - map_entry;
-    util::unique_cptr<ResolvedBag> new_bag{reinterpret_cast<ResolvedBag*>(
-        malloc(sizeof(ResolvedBag) + (entry_count * sizeof(ResolvedBag::Entry))))};
+    // There is no parent or a circular parental dependency exists.
+    if (UNLIKELY(child_count >
+                 (std::numeric_limits<size_t>::max() - sizeof(ResolvedBag)) /
+                     sizeof(ResolvedBag::Entry))) {
+      LOG(ERROR) << "Size overflow in ResolvedBag allocation for style: " << resid;
+      return base::unexpected(std::nullopt);
+    }
+    const size_t alloc_bytes = sizeof(ResolvedBag) + (child_count * sizeof(ResolvedBag::Entry));
+    ResolvedBag* new_bag = reinterpret_cast<ResolvedBag*>(
+        bag_arena_.Allocate(alloc_bytes, alignof(ResolvedBag)));
 
     bool sort_entries = false;
-    for (auto new_entry = new_bag->entries; map_entry != map_entry_end; ++map_entry) {
-      if (UNLIKELY(!map_entry)) {
-        return base::unexpected(IOError::PAGES_MISSING);
-      }
-
-      uint32_t new_key = dtohl(map_entry->name.ident);
-      if (!is_internal_resid(new_key)) {
-        // Attributes, arrays, etc don't have a resource id as the name. They specify
-        // other data, which would be wrong to change via a lookup.
-        if (UNLIKELY(entry->dynamic_ref_table->lookupResourceId(&new_key) != NO_ERROR)) {
-          LOG(ERROR) << base::StringPrintf("Failed to resolve key 0x%08x in bag 0x%08x.", new_key,
-                                           resid);
-          return base::unexpected(std::nullopt);
-        }
-      }
-
-      new_entry->cookie = entry->cookie;
-      new_entry->key = new_key;
-      new_entry->style = resid;
-      new_entry->value.copyFrom_dtoh(map_entry->value);
-      status_t err = entry->dynamic_ref_table->lookupResourceValue(&new_entry->value);
-      if (UNLIKELY(err != NO_ERROR)) {
-        LOG(ERROR) << base::StringPrintf(
-            "Failed to resolve value t=0x%02x d=0x%08x for key 0x%08x.", new_entry->value.dataType,
-            new_entry->value.data, new_key);
-        return base::unexpected(std::nullopt);
-      }
-
+    for (size_t i = 0; i < child_count; ++i) {
+      new_bag->entries[i] = resolved_child_entries[i];
       sort_entries = sort_entries ||
-          (new_entry != new_bag->entries && (new_entry->key < (new_entry - 1U)->key));
-      ++new_entry;
+                     (i > 0 && (new_bag->entries[i].key < new_bag->entries[i - 1].key));
     }
 
     if (sort_entries) {
-      std::sort(new_bag->entries, new_bag->entries + entry_count,
+      std::sort(new_bag->entries, new_bag->entries + child_count,
                 [](auto&& lhs, auto&& rhs) { return lhs.key < rhs.key; });
     }
 
     new_bag->type_spec_flags = entry->type_flags;
-    new_bag->entry_count = static_cast<uint32_t>(entry_count);
-    ResolvedBag* result = new_bag.get();
-    cached_bags_[resid] = std::move(new_bag);
-    return result;
+    new_bag->entry_count = static_cast<uint32_t>(child_count);
+    auto it = cached_bags_.find(resid);
+    if (it != cached_bags_.end()) {
+      it->second = new_bag;
+    } else {
+      cached_bags_.insert({resid, new_bag});
+    }
+    return new_bag;
   }
 
   // In case the parent is a dynamic reference, resolve it.
@@ -1333,124 +1385,161 @@ base::expected<const ResolvedBag*, NullOrIOError> AssetManager2::GetBag(
   // Get the parent and do a merge of the keys.
   const auto parent_bag = GetBag(parent_resid, child_resids);
   if (UNLIKELY(!parent_bag.has_value())) {
-    // Failed to get the parent that should exist.
     LOG(ERROR) << base::StringPrintf("Failed to find parent 0x%08x of bag 0x%08x.", parent_resid,
                                      resid);
     return base::unexpected(parent_bag.error());
   }
 
-  // Create the max possible entries we can make. Once we construct the bag,
-  // we will realloc to fit to size.
-  const size_t max_count = (*parent_bag)->entry_count + dtohl(map->count);
-  util::unique_cptr<ResolvedBag> new_bag{reinterpret_cast<ResolvedBag*>(
-      malloc(sizeof(ResolvedBag) + (max_count * sizeof(ResolvedBag::Entry))))};
+  const size_t parent_count = (*parent_bag)->entry_count;
+  if (UNLIKELY(parent_count > std::numeric_limits<size_t>::max() - child_count)) {
+    LOG(ERROR) << "Max entry count addition overflow for style: " << resid;
+    return base::unexpected(std::nullopt);
+  }
+  const size_t max_count = parent_count + child_count;
+  if (UNLIKELY(max_count >
+               (std::numeric_limits<size_t>::max() - sizeof(ResolvedBag)) /
+                   sizeof(ResolvedBag::Entry))) {
+    LOG(ERROR) << "Size overflow in ResolvedBag allocation for style: " << resid;
+    return base::unexpected(std::nullopt);
+  }
+  const size_t alloc_bytes = sizeof(ResolvedBag) + (max_count * sizeof(ResolvedBag::Entry));
+  ResolvedBag* new_bag = reinterpret_cast<ResolvedBag*>(
+      bag_arena_.Allocate(alloc_bytes, alignof(ResolvedBag)));
   ResolvedBag::Entry* new_entry = new_bag->entries;
 
   const ResolvedBag::Entry* parent_entry = (*parent_bag)->entries;
-  const ResolvedBag::Entry* const parent_entry_end = parent_entry + (*parent_bag)->entry_count;
 
-  // The keys are expected to be in sorted order. Merge the two bags.
-  bool sort_entries = false;
-  while (map_entry != map_entry_end && parent_entry != parent_entry_end) {
-    if (UNLIKELY(!map_entry)) {
-      return base::unexpected(IOError::PAGES_MISSING);
-    }
+  bool sort_entries = util::MergeSortedBags<ResolvedBag::Entry>(
+      child_count, parent_count,
+      [&](size_t idx) -> const ResolvedBag::Entry& { return resolved_child_entries[idx]; },
+      [&](size_t idx) -> const ResolvedBag::Entry& { return parent_entry[idx]; },
+      [&](const ResolvedBag::Entry& entry) { *new_entry++ = entry; });
 
-    uint32_t child_key = dtohl(map_entry->name.ident);
-    if (!is_internal_resid(child_key)) {
-      if (UNLIKELY(entry->dynamic_ref_table->lookupResourceId(&child_key) != NO_ERROR)) {
-        LOG(ERROR) << base::StringPrintf("Failed to resolve key 0x%08x in bag 0x%08x.", child_key,
-                                         resid);
-        return base::unexpected(std::nullopt);
-      }
-    }
-
-    if (child_key <= parent_entry->key) {
-      // Use the child key if it comes before the parent
-      // or is equal to the parent (overrides).
-      new_entry->cookie = entry->cookie;
-      new_entry->key = child_key;
-      new_entry->value.copyFrom_dtoh(map_entry->value);
-      new_entry->style = resid;
-      status_t err = entry->dynamic_ref_table->lookupResourceValue(&new_entry->value);
-      if (UNLIKELY(err != NO_ERROR)) {
-        LOG(ERROR) << base::StringPrintf(
-            "Failed to resolve value t=0x%02x d=0x%08x for key 0x%08x.", new_entry->value.dataType,
-            new_entry->value.data, child_key);
-        return base::unexpected(std::nullopt);
-      }
-      ++map_entry;
-    } else {
-      // Take the parent entry as-is.
-      memcpy(new_entry, parent_entry, sizeof(*new_entry));
-    }
-
-    sort_entries = sort_entries ||
-        (new_entry != new_bag->entries && (new_entry->key < (new_entry - 1U)->key));
-    if (child_key >= parent_entry->key) {
-      // Move to the next parent entry if we used it or it was overridden.
-      ++parent_entry;
-    }
-    // Increment to the next entry to fill.
-    ++new_entry;
-  }
-
-  // Finish the child entries if they exist.
-  while (map_entry != map_entry_end) {
-    if (UNLIKELY(!map_entry)) {
-      return base::unexpected(IOError::PAGES_MISSING);
-    }
-
-    uint32_t new_key = dtohl(map_entry->name.ident);
-    if (!is_internal_resid(new_key)) {
-      if (UNLIKELY(entry->dynamic_ref_table->lookupResourceId(&new_key) != NO_ERROR)) {
-        LOG(ERROR) << base::StringPrintf("Failed to resolve key 0x%08x in bag 0x%08x.", new_key,
-                                         resid);
-        return base::unexpected(std::nullopt);
-      }
-    }
-    new_entry->cookie = entry->cookie;
-    new_entry->key = new_key;
-    new_entry->value.copyFrom_dtoh(map_entry->value);
-    new_entry->style = resid;
-    status_t err = entry->dynamic_ref_table->lookupResourceValue(&new_entry->value);
-    if (UNLIKELY(err != NO_ERROR)) {
-      LOG(ERROR) << base::StringPrintf("Failed to resolve value t=0x%02x d=0x%08x for key 0x%08x.",
-                                       new_entry->value.dataType, new_entry->value.data, new_key);
-      return base::unexpected(std::nullopt);
-    }
-    sort_entries = sort_entries ||
-        (new_entry != new_bag->entries && (new_entry->key < (new_entry - 1U)->key));
-    ++map_entry;
-    ++new_entry;
-  }
-
-  // Finish the parent entries if they exist.
-  if (parent_entry != parent_entry_end) {
-    // Take the rest of the parent entries as-is.
-    const size_t num_entries_to_copy = parent_entry_end - parent_entry;
-    memcpy(new_entry, parent_entry, num_entries_to_copy * sizeof(*new_entry));
-    new_entry += num_entries_to_copy;
-  }
-
-  // Resize the resulting array to fit.
   const size_t actual_count = new_entry - new_bag->entries;
-  if (actual_count != max_count) {
-    new_bag.reset(reinterpret_cast<ResolvedBag*>(realloc(
-        new_bag.release(), sizeof(ResolvedBag) + (actual_count * sizeof(ResolvedBag::Entry)))));
-  }
 
   if (sort_entries) {
     std::sort(new_bag->entries, new_bag->entries + actual_count,
               [](auto&& lhs, auto&& rhs) { return lhs.key < rhs.key; });
   }
 
-  // Combine flags from the parent and our own bag.
   new_bag->type_spec_flags = entry->type_flags | (*parent_bag)->type_spec_flags;
   new_bag->entry_count = static_cast<uint32_t>(actual_count);
-  ResolvedBag* result = new_bag.get();
-  cached_bags_[resid] = std::move(new_bag);
-  return result;
+  auto it = cached_bags_.find(resid);
+  if (it != cached_bags_.end()) {
+    it->second = new_bag;
+  } else {
+    cached_bags_.insert({resid, new_bag});
+  }
+  return new_bag;
+}
+
+base::expected<std::vector<AssetManager2::EnabledBagEntry>, NullOrIOError>
+AssetManager2::GetEnabledBagEntries(const FindEntryResult& entry,
+                                    incfs::verified_map_ptr<ResTable_map_entry> map) const {
+  auto start_ptr = map.offset(dtohs(map->size)).convert<uint8_t>();
+  const size_t raw_count = dtohl(map->count);
+  const bool children_use_flags = map->children_use_feature_flags();
+  const size_t entry_size = children_use_flags ? sizeof(ResTable_flagged_map)
+                                               : sizeof(ResTable_map);
+
+  if (UNLIKELY(raw_count > std::numeric_limits<size_t>::max() / entry_size)) {
+    LOG(ERROR) << "Too many bag entries: " << raw_count;
+    return base::unexpected(std::nullopt);
+  }
+  const size_t total_size = raw_count * entry_size;
+  if (UNLIKELY(!start_ptr.convert<uint8_t>().verify(total_size))) {
+    LOG(ERROR) << "Bag entries exceed resource chunk boundary.";
+    return base::unexpected(std::nullopt);
+  }
+
+  std::vector<EnabledBagEntry> enabled_child_entries;
+  enabled_child_entries.reserve(raw_count);
+
+  for (size_t i = 0; i < raw_count; ++i) {
+    ResTable_flagged_map flagged_entry;
+    if (children_use_flags) {
+      auto entry_ptr = (start_ptr + i * entry_size).convert<ResTable_flagged_map>();
+      if (UNLIKELY(!entry_ptr)) {
+        return base::unexpected(IOError::PAGES_MISSING);
+      }
+      std::memcpy(&flagged_entry, entry_ptr.unsafe_ptr(), sizeof(ResTable_flagged_map));
+    } else {
+      auto entry_ptr = (start_ptr + i * entry_size).convert<ResTable_map>();
+      if (UNLIKELY(!entry_ptr)) {
+        return base::unexpected(IOError::PAGES_MISSING);
+      }
+      std::memcpy(&flagged_entry.map, entry_ptr.unsafe_ptr(), sizeof(ResTable_map));
+      flagged_entry.flag_info = 0xffffu;
+    }
+
+    if (IsEnabled(flagged_entry, entry.cookie)) {
+      uint32_t key = dtohl(flagged_entry.map.name.ident);
+      bool has_flag = flagged_entry.has_flag();
+      if (!children_use_flags) {
+        enabled_child_entries.push_back(EnabledBagEntry{flagged_entry.map, has_flag});
+      } else {
+        auto it =
+            std::find_if(enabled_child_entries.begin(), enabled_child_entries.end(),
+                         [key](const auto& entry) { return dtohl(entry.map.name.ident) == key; });
+        if (it == enabled_child_entries.end()) {
+          enabled_child_entries.push_back(EnabledBagEntry{flagged_entry.map, has_flag});
+        } else {
+          if (has_flag || !it->has_flag) {
+            it->map = flagged_entry.map;
+            it->has_flag = has_flag;
+          }
+        }
+      }
+    }
+  }
+  return enabled_child_entries;
+}
+
+bool AssetManager2::IsEnabled(const ResTable_flagged_map& flagged_entry,
+                              ApkAssetsCookie cookie) const {
+  if (!flagged_entry.has_flag()) {
+    return true;
+  }
+  if (!android_content_res_bag_readwrite_flags()) {
+    return false;
+  }
+  const uint32_t flag_idx = flagged_entry.flag_name_index();
+  if (flag_idx == ResTable_flagged_map::NO_FLAG) {
+    return false;
+  }
+  if (const auto& apk_assets = GetApkAssets(cookie); apk_assets != nullptr) {
+    if (const auto* loaded_arsc = apk_assets->GetLoadedArsc(); loaded_arsc != nullptr) {
+      const auto& flag_map = loaded_arsc->GetFlagMap();
+      if (const auto it = flag_map.find(flag_idx); it != flag_map.end()) {
+        return ShouldIncludeFlaggedResource(it->second.status, flagged_entry.flag_negated());
+      }
+    }
+  }
+  return false;
+}
+
+base::expected<ResolvedBag::Entry, NullOrIOError> AssetManager2::ResolveBagEntry(
+    const FindEntryResult& entry, uint32_t resid, const ResTable_map* child_map) const {
+  uint32_t key = dtohl(child_map->name.ident);
+  if (!is_internal_resid(key)) {
+    if (UNLIKELY(entry.dynamic_ref_table->lookupResourceId(&key) != NO_ERROR)) {
+      LOG(ERROR) << base::StringPrintf("Failed to resolve key 0x%08x in bag 0x%08x.", key, resid);
+      return base::unexpected(std::nullopt);
+    }
+  }
+  ResolvedBag::Entry dest_entry;
+  dest_entry.cookie = entry.cookie;
+  dest_entry.key = key;
+  dest_entry.style = resid;
+  dest_entry.value.copyFrom_dtoh(child_map->value);
+  status_t err = entry.dynamic_ref_table->lookupResourceValue(&dest_entry.value);
+  if (UNLIKELY(err != NO_ERROR)) {
+    LOG(ERROR) << base::StringPrintf(
+        "Failed to resolve value t=0x%02x d=0x%08x for key 0x%08x.", dest_entry.value.dataType,
+        dest_entry.value.data, key);
+    return base::unexpected(std::nullopt);
+  }
+  return dest_entry;
 }
 
 static bool Utf8ToUtf16(StringPiece str, std::u16string* out) {
@@ -1574,37 +1663,16 @@ bool AssetManager2::IsAnyOverlayConstraintSatisfied(const Idmap_constraints& con
 void AssetManager2::InvalidateCaches(uint32_t diff) {
   cached_resolved_values_.clear();
 
-  if (diff == 0xffffffffu) {
-    // Everything must go.
+  // With an arena allocator, we cannot free individual bag allocations, so we can only
+  // clear all or none. Check if any cached bag has configuration variations matching `diff`.
+  // If so, purge all cached bags and reset the arena.
+  if (diff == 0xffffffffu ||
+      std::ranges::any_of(cached_bags_, [diff](const auto& entry) {
+        return (diff & entry.second->type_spec_flags) != 0;
+      })) {
     cached_bags_.clear();
     cached_bag_resid_stacks_.clear();
-    return;
-  }
-
-  // Be more conservative with what gets purged. Only if the bag has other possible
-  // variations with respect to what changed (diff) should we remove it.
-  for (auto stack_it = cached_bag_resid_stacks_.begin();
-       stack_it != cached_bag_resid_stacks_.end();) {
-    const auto it = cached_bags_.find(stack_it->first);
-    if (it == cached_bags_.end()) {
-      stack_it = cached_bag_resid_stacks_.erase(stack_it);
-    } else if ((diff & it->second->type_spec_flags) != 0) {
-      cached_bags_.erase(it);
-      stack_it = cached_bag_resid_stacks_.erase(stack_it);
-    } else {
-      ++stack_it;  // Keep the item in both caches.
-    }
-  }
-
-  // Need to ensure that both bag caches are consistent, as we populate them in the same function.
-  // Iterate over the cached bags to erase the items without the corresponding resid_stack cache
-  // items.
-  for (auto it = cached_bags_.begin(); it != cached_bags_.end();) {
-    if ((diff & it->second->type_spec_flags) != 0) {
-      it = cached_bags_.erase(it);
-    } else {
-      ++it;
-    }
+    bag_arena_.Reset();
   }
 }
 
@@ -1674,6 +1742,23 @@ Theme::Theme(AssetManager2* asset_manager) : asset_manager_(asset_manager) {
 }
 
 Theme::~Theme() = default;
+
+// Like std::lower_bound over [cursor, end), but has a galloping phase which
+// finds the window to search. See
+// https://en.wikipedia.org/wiki/Exponential_search.  This is only worth using
+// when `cursor` is a position left by an earlier query.
+static std::vector<uint32_t>::const_iterator GallopingLowerBound(
+    std::vector<uint32_t>::const_iterator cursor, std::vector<uint32_t>::const_iterator end,
+    uint32_t value) {
+  size_t step = 1;
+  size_t remaining = static_cast<size_t>(end - cursor);
+  while (step < remaining && *(cursor + step) < value) {
+    cursor += step;
+    remaining -= step;
+    step *= 2;
+  }
+  return std::lower_bound(cursor, cursor + std::min(step, remaining), value);
+}
 
 static bool IsUndefined(const Res_value& value) {
   // DATA_NULL_EMPTY (@empty) is a valid resource value and DATA_NULL_UNDEFINED represents
@@ -1778,11 +1863,32 @@ void Theme::Rebase(AssetManager2* am, const uint32_t* style_ids, const uint8_t* 
   }
 }
 
-std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid) const {
+std::vector<uint32_t>::const_iterator Theme::KeyLowerBound(uint32_t resid, size_t* hint) const {
+  const size_t size = keys_.size();
+  size_t lo = (hint != nullptr) ? *hint : 0;
+
+  // The cursor is only usable if everything before it is known to be smaller than `resid`;
+  // otherwise the caller queried out of order and we have to search from the beginning.
+  if (lo > size || (lo > 0 && keys_[lo - 1] >= resid)) {
+    lo = 0;
+  }
+
+  if (lo < size && keys_[lo] < resid) {
+    lo = GallopingLowerBound(keys_.begin() + lo, keys_.end(), resid) - keys_.begin();
+  }
+
+  if (hint != nullptr) {
+    *hint = lo;
+  }
+  return keys_.begin() + lo;
+}
+
+std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid,
+                                                                size_t* hint) const {
   constexpr const uint32_t kMaxIterations = 20;
   uint32_t type_spec_flags = 0u;
   for (uint32_t i = 0; i <= kMaxIterations; i++) {
-    const auto key_it = std::lower_bound(keys_.begin(), keys_.end(), resid);
+    const auto key_it = KeyLowerBound(resid, hint);
     if (key_it == keys_.end() || *key_it != resid) {
       return std::nullopt;
     }
@@ -1793,6 +1899,8 @@ std::optional<AssetManager2::SelectedValue> Theme::GetAttribute(uint32_t resid) 
     type_spec_flags |= entry_it->type_spec_flags;
     if (entry_it->value.dataType == Res_value::TYPE_ATTRIBUTE) {
       resid = entry_it->value.data;
+      // Reset the hint cursor because ascending order is broken.
+      hint = nullptr;
       continue;
     }
 

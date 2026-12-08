@@ -1,24 +1,26 @@
 package com.android.systemui.biometrics.ui.viewmodel
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.hardware.biometrics.PromptContentView
 import android.text.InputType
 import com.android.internal.widget.LockPatternView
-import com.android.systemui.Flags
+import com.android.keyguard.domain.interactor.KeyguardKeyboardInteractor
 import com.android.systemui.biometrics.Utils
 import com.android.systemui.biometrics.domain.interactor.CredentialStatus
 import com.android.systemui.biometrics.domain.interactor.PromptCredentialInteractor
 import com.android.systemui.biometrics.domain.interactor.PromptSelectorInteractor
 import com.android.systemui.biometrics.domain.model.BiometricPromptRequest
 import com.android.systemui.biometrics.shared.model.BiometricUserInfo
+import com.android.systemui.biometrics.shared.model.CredentialKind
 import com.android.systemui.biometrics.shared.model.FallbackOptionModel
-import com.android.systemui.biometrics.shared.model.PromptKind
 import com.android.systemui.biometrics.shared.model.WatchRangingState
 import com.android.systemui.biometrics.ui.BiometricPromptLogoProvider
+import com.android.systemui.common.ui.data.repository.ConfigurationRepository
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
-import com.android.systemui.display.shared.model.DisplayRotation
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.google.android.msdl.data.model.MSDLToken
@@ -46,13 +48,20 @@ constructor(
     private val msdlPlayer: MSDLPlayer,
     displayStateInteractor: DisplayStateInteractor,
     promptLogoProvider: BiometricPromptLogoProvider,
+    private val configurationRepository: ConfigurationRepository,
+    keyguardKeyboardInteractor: KeyguardKeyboardInteractor,
 ) {
     @AssistedFactory
     interface Factory {
         fun create(): CredentialViewModel
     }
 
-    val credentialKind: Flow<PromptKind> = promptSelectorInteractor.credentialKind
+    private val isDesktop: Boolean
+        get() = applicationContext.packageManager.hasSystemFeature(PackageManager.FEATURE_PC)
+
+    val credentialKind: Flow<CredentialKind> = promptSelectorInteractor.credentialKind
+
+    val isAnyKeyboardConnected: Flow<Boolean> = keyguardKeyboardInteractor.isAnyKeyboardConnected
 
     /**
      * Whether credential is allowed in the prompt True if bp caller requested credential and
@@ -86,9 +95,8 @@ constructor(
                     description =
                         if (request.contentView != null) "" else request.credentialDescription,
                     icon =
-                        if (Flags.largeScreenBp() && logoIcon != null) logoIcon
-                        else
-                            promptLogoProvider.getLockIcon(
+                        logoIcon
+                            ?: promptLogoProvider.getLockIcon(
                                 request.userInfo.deviceCredentialOwnerId
                             ),
                     logoDescription = logoDescription,
@@ -101,9 +109,8 @@ constructor(
                     title = applicationContext.asResetTitle(credentialKind),
                     description = applicationContext.asResetSubtitle(credentialKind),
                     icon =
-                        if (Flags.largeScreenBp() && logoIcon != null) logoIcon
-                        else
-                            promptLogoProvider.getLockIcon(
+                        logoIcon
+                            ?: promptLogoProvider.getLockIcon(
                                 request.userInfo.deviceCredentialOwnerId
                             ),
                     logoDescription = logoDescription,
@@ -192,12 +199,26 @@ constructor(
 
     /** Whether the UI should use the Two Pane layout */
     val isTwoPane: Flow<Boolean> =
-        combine(displayStateInteractor.isLargeScreen, displayStateInteractor.currentRotation) {
-            isLargeScreen,
-            rotation ->
-            val isLandscape =
-                rotation == DisplayRotation.ROTATION_90 || rotation == DisplayRotation.ROTATION_270
-            isLandscape && !isLargeScreen
+        combine(
+            displayStateInteractor.isLargeScreen,
+            configurationRepository.configurationValues,
+        ) { isLargeScreen, configuration ->
+            val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val screenHeightDp = configuration.screenHeightDp
+            val maxHeight =
+                applicationContext.resources.getInteger(
+                    R.integer.biometric_prompt_desktop_two_pane_max_height
+                )
+            if (isLandscape) {
+                if (isLargeScreen) {
+                    // Switch to two-pane on desktop if height is constrained
+                    isDesktop && screenHeightDp < maxHeight
+                } else {
+                    true // Phone landscape: always two-pane
+                }
+            } else {
+                false
+            }
         }
 
     /** Enable transition animations. */
@@ -332,23 +353,23 @@ private fun Context.asLockIcon(userId: Int): Drawable {
     return resources.getDrawable(id, theme)
 }
 
-private fun Context.asResetTitle(credentialKind: PromptKind): String =
+private fun Context.asResetTitle(credentialKind: CredentialKind): String =
     getString(
         when (credentialKind) {
-            PromptKind.Pin -> R.string.biometric_dialog_enter_pin
-            PromptKind.Pattern -> R.string.biometric_dialog_enter_pattern
-            PromptKind.Password -> R.string.biometric_dialog_enter_password
-            else -> R.string.biometric_dialog_enter_password
+            CredentialKind.Pin -> R.string.biometric_dialog_enter_pin
+            CredentialKind.Pattern -> R.string.biometric_dialog_enter_pattern
+            CredentialKind.Password -> R.string.biometric_dialog_enter_password
+            CredentialKind.None -> R.string.biometric_dialog_enter_password
         }
     )
 
-private fun Context.asResetSubtitle(credentialKind: PromptKind): String =
+private fun Context.asResetSubtitle(credentialKind: CredentialKind): String =
     getString(
         when (credentialKind) {
-            PromptKind.Pin -> R.string.biometric_dialog_recovery_pin
-            PromptKind.Pattern -> R.string.biometric_dialog_recovery_pattern
-            PromptKind.Password -> R.string.biometric_dialog_recovery_password
-            else -> R.string.biometric_dialog_recovery_password
+            CredentialKind.Pin -> R.string.biometric_dialog_recovery_pin
+            CredentialKind.Pattern -> R.string.biometric_dialog_recovery_pattern
+            CredentialKind.Password -> R.string.biometric_dialog_recovery_password
+            CredentialKind.None -> R.string.biometric_dialog_recovery_password
         }
     )
 

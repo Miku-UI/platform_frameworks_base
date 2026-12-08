@@ -18,11 +18,15 @@
 package com.android.systemui.shade.ui.composable
 
 import android.content.res.Configuration.ORIENTATION_PORTRAIT
+import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import androidx.annotation.ColorInt
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.Animatable
@@ -37,6 +41,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +53,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -74,21 +80,26 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ContentScope
+import com.android.compose.animation.scene.ElementContentPicker
 import com.android.compose.animation.scene.ElementKey
 import com.android.compose.animation.scene.LowestZIndexContentPicker
 import com.android.compose.animation.scene.SceneTransitionLayoutState
@@ -96,7 +107,13 @@ import com.android.compose.animation.scene.ValueKey
 import com.android.compose.animation.scene.animateElementFloatAsState
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.modifiers.thenIf
+import com.android.systemui.Flags
 import com.android.systemui.Flags.groupedPrivacyChip
+import com.android.systemui.agenticon.shared.StatusBarAgentIcon
+import com.android.systemui.agenticon.shared.model.AgentIconLocation
+import com.android.systemui.agenticon.ui.viewmodel.AgentIconViewModel
+import com.android.systemui.clock.ClockModernizationShadeHeader
+import com.android.systemui.clock.ui.composable.Clock
 import com.android.systemui.common.ui.compose.byLayoutId
 import com.android.systemui.common.ui.compose.windowinsets.CutoutLocation
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
@@ -110,6 +127,7 @@ import com.android.systemui.privacy.ui.view.ComposeOngoingPrivacyChip
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.DualShadeEducationElement
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.data.repository.QsHeaderArt
 import com.android.systemui.shade.ui.composable.ShadeHeader.Values.ClockScale
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
@@ -124,14 +142,15 @@ import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.MobileIconsVi
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.ShadeCarrierGroupMobileIconViewModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.ShadeCarrierGroupMobileIconViewModelKairos
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.composeWrapper
-import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
+import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIconsLegacy
 import com.android.systemui.util.composable.kairos.ActivatedKairosSpec
 import com.android.systemui.util.kotlin.toDp
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
@@ -142,10 +161,11 @@ object ShadeHeader {
         val CollapsedContentStart = ElementKey("ShadeHeaderCollapsedContentStart")
         val CollapsedContentEnd = ElementKey("ShadeHeaderCollapsedContentEnd")
         val PrivacyChip = ElementKey("PrivacyChip", contentPicker = LowestZIndexContentPicker)
-        val Clock = ElementKey("ShadeHeaderClock", contentPicker = LowestZIndexContentPicker)
+        val Clock = ElementKey("ShadeHeaderClock", contentPicker = createShadeContentPicker())
         val ShadeCarrierGroup = ElementKey("ShadeCarrierGroup")
         val MikuQsHeaderArt =
             ElementKey("MikuQsHeaderArt", contentPicker = LowestZIndexContentPicker)
+        val AgentIcon = ElementKey("ShadeAgentIcon", contentPicker = createShadeContentPicker())
     }
 
     enum class LayoutId {
@@ -164,8 +184,14 @@ object ShadeHeader {
         )
         val CollapsedHeightForTransitions = 48.dp
         val ExpandedHeight = 120.dp
+        val ChipMinimumHeight = 24.dp
         val ChipPaddingHorizontal = 6.dp
-        val ChipPaddingVertical = 4.dp
+        val ChipPaddingVertical = 2.dp
+
+        val MinHorizontalPadding: Dp
+            @Composable
+            @ReadOnlyComposable
+            get() = maxOf(LocalScreenCornerRadius.current / 2f, 16.dp)
     }
 
     object Colors {
@@ -194,8 +220,7 @@ fun ContentScope.CollapsedShadeHeader(
     modifier: Modifier = Modifier,
 ) {
     val cutoutLocation = LocalDisplayCutout.current().location
-    val horizontalPadding =
-        max(LocalScreenCornerRadius.current / 2f, Shade.Dimensions.HorizontalPadding)
+    val horizontalPadding = ShadeHeader.Dimensions.MinHorizontalPadding
 
     val useExpandedTextFormat by
         remember(cutoutLocation) {
@@ -206,6 +231,8 @@ fun ContentScope.CollapsedShadeHeader(
 
     val textColor = ShadeHeader.Colors.textColor
 
+    val agentIconViewModel = viewModel.agentIconViewModel.takeIf { StatusBarAgentIcon.isEnabled }
+
     // This layout assumes it is globally positioned at (0, 0) and is the same size as the screen.
     CutoutAwareShadeHeader(
         statusBarHeightPx = viewModel.statusBarHeightPx,
@@ -213,12 +240,24 @@ fun ContentScope.CollapsedShadeHeader(
         startContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier =
                     Modifier.padding(horizontal = horizontalPadding)
                         .layoutId(ShadeHeader.LayoutId.StartContent),
             ) {
+                if (StatusBarAgentIcon.isEnabled && agentIconViewModel != null) {
+                    AgentIcon(
+                        viewModel = viewModel,
+                        location = AgentIconLocation.SHADE,
+                        agentIconViewModel = agentIconViewModel,
+                        textColor = textColor,
+                        modifier =
+                            Modifier.element(ShadeHeader.Elements.AgentIcon)
+                                .sysuiResTag("collapsed_header_agent_icon"),
+                    )
+                }
                 Clock(
+                    viewModel = viewModel,
                     onClick = viewModel::onClockClicked,
                     textColor = textColor,
                     modifier =
@@ -227,10 +266,12 @@ fun ContentScope.CollapsedShadeHeader(
                             .wrapContentSize(Alignment.CenterStart),
                 )
                 VariableDayDate(
-                    longerDateText = viewModel.longerDateText,
-                    shorterDateText = viewModel.shorterDateText,
+                    longerDateText = viewModel.clockViewModel.dateTexts.longerDateText,
+                    shorterDateText = viewModel.clockViewModel.dateTexts.shorterDateText,
                     textColor = textColor,
-                    modifier = Modifier.element(ShadeHeader.Elements.CollapsedContentStart),
+                    modifier =
+                        Modifier.element(ShadeHeader.Elements.CollapsedContentStart)
+                            .weight(1f, fill = false),
                 )
             }
         },
@@ -258,15 +299,22 @@ fun ContentScope.CollapsedShadeHeader(
                             .layoutId(ShadeHeader.LayoutId.EndContent),
                 ) {
                     if (isSplitShade) {
-                        ShadeCarrierGroup(viewModel = viewModel)
+                        ShadeCarrierGroup(
+                            viewModel = viewModel,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                     }
+                    // TODO: b/529390851 - Use Row Instead of ShadeHighlightChip for Split Shade.
                     ShadeHighlightChip(
                         isClickable = isSplitShade,
-                        onClick = viewModel::onSystemIconChipClicked,
+                        clipCircleShape = false,
+                        onClick = viewModel::onSystemIconsGroupClicked,
                     ) {
                         val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
                         StatusIcons(
                             viewModel = viewModel,
+                            systemStatusIconBlocklistInteractor =
+                                viewModel.collapsedShadeHeaderStatusIconBlocklistInteractor,
                             useExpandedFormat = useExpandedTextFormat,
                             foregroundColor = textColor.toArgb(),
                             backgroundColor = ShadeHeader.Colors.inverseTextColor.toArgb(),
@@ -277,9 +325,11 @@ fun ContentScope.CollapsedShadeHeader(
                             showIcon = true,
                             useExpandedFormat = useExpandedTextFormat,
                             modifier =
-                                if (LocalConfiguration.current.equals(ORIENTATION_PORTRAIT))
+                                if (LocalConfiguration.current.equals(ORIENTATION_PORTRAIT)) {
                                     Modifier.padding(vertical = 8.dp)
-                                else Modifier,
+                                } else {
+                                    Modifier
+                                },
                             textColor = textColor,
                         )
                     }
@@ -298,6 +348,8 @@ fun ContentScope.ExpandedShadeHeader(
     val useExpandedFormat by remember { derivedStateOf { shouldUseExpandedFormat(layoutState) } }
 
     val textColor = ShadeHeader.Colors.textColor
+
+    val agentIconViewModel = viewModel.agentIconViewModel.takeIf { StatusBarAgentIcon.isEnabled }
 
     Box(modifier = modifier.sysuiResTag(ShadeHeader.TestTags.Root)) {
         if (viewModel.isPrivacyChipVisible) {
@@ -319,17 +371,99 @@ fun ContentScope.ExpandedShadeHeader(
                 Modifier.fillMaxWidth()
                     .defaultMinSize(minHeight = ShadeHeader.Dimensions.ExpandedHeight),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Clock(
-                    onClick = viewModel::onClockClicked,
-                    scale = 2.57f,
-                    textColor = textColor,
-                    modifier =
-                        Modifier.sysuiResTag("expanded_header_clock")
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .wrapContentSize(Alignment.CenterStart),
-                )
-                if (!viewModel.isPrivacyChipVisible) {
+            if (Flags.shadeHeaderClockInLayout()) {
+                Layout(
+                    contents =
+                        listOf(
+                            {
+                                if (StatusBarAgentIcon.isEnabled && agentIconViewModel != null) {
+                                    AgentIcon(
+                                        viewModel = viewModel,
+                                        location = AgentIconLocation.QUICK_SETTINGS,
+                                        agentIconViewModel = agentIconViewModel,
+                                        textColor = textColor,
+                                        modifier =
+                                            Modifier.element(ShadeHeader.Elements.AgentIcon)
+                                                .sysuiResTag("expanded_header_agent_icon"),
+                                    )
+                                }
+                            },
+                            {
+                                Clock(
+                                    viewModel = viewModel,
+                                    onClick = viewModel::onClockClicked,
+                                    scale = CLOCK_SCALING_FACTOR,
+                                    textColor = textColor,
+                                    modifier =
+                                        Modifier.sysuiResTag("expanded_header_clock")
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .wrapContentSize(Alignment.CenterStart),
+                                )
+                            },
+                            {
+                                Box(
+                                    modifier =
+                                        Modifier.element(ShadeHeader.Elements.ShadeCarrierGroup)
+                                            .fillMaxWidth()
+                                ) {
+                                    ShadeCarrierGroup(
+                                        viewModel = viewModel,
+                                        modifier = Modifier.align(Alignment.CenterEnd),
+                                    )
+                                }
+                            },
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { measurables, constraints ->
+                    val agentIconMeasurable = measurables[0].firstOrNull()
+                    val clockMeasurable = measurables[1].first()
+                    val carrierGroupMeasurable = measurables.getOrNull(2)?.firstOrNull()
+
+                    val agentIconPlaceable =
+                        agentIconMeasurable?.measure(constraints.copy(minWidth = 0))
+                    val agentIconWidth = agentIconPlaceable?.width ?: 0
+                    val spacing = if (agentIconWidth > 0) 3.dp.roundToPx() else 0
+
+                    val clockPlaceable = clockMeasurable.measure(constraints.copy(minWidth = 0))
+                    val clockActualWidth =
+                        (clockPlaceable.width * CLOCK_SCALING_FACTOR).roundToInt()
+
+                    val totalStartWidth = agentIconWidth + spacing + clockActualWidth
+
+                    val carrierGroupPlaceable =
+                        carrierGroupMeasurable?.measure(
+                            constraints.copy(
+                                minWidth = 0,
+                                maxWidth = maxOf(0, constraints.maxWidth - totalStartWidth),
+                            )
+                        )
+
+                    val height =
+                        maxOf(
+                            agentIconPlaceable?.height ?: 0,
+                            clockPlaceable.height,
+                            carrierGroupPlaceable?.height ?: 0,
+                        )
+
+                    layout(constraints.maxWidth, height) {
+                        agentIconPlaceable?.placeRelative(
+                            0,
+                            (height - agentIconPlaceable.height) / 2,
+                        )
+                        clockPlaceable.placeRelative(
+                            agentIconWidth + spacing,
+                            (height - clockPlaceable.height) / 2,
+                        )
+                        carrierGroupPlaceable?.let {
+                            it.placeRelative(
+                                constraints.maxWidth - it.width,
+                                (height - it.height) / 2,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier =
                             Modifier.element(ShadeHeader.Elements.ShadeCarrierGroup).fillMaxWidth()
@@ -337,6 +471,47 @@ fun ContentScope.ExpandedShadeHeader(
                         ShadeCarrierGroup(
                             viewModel = viewModel,
                             modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = 180.dp),
+                        )
+                    }
+                    if (StatusBarAgentIcon.isEnabled && agentIconViewModel != null) {
+                        // We use defaultMinSize + wrapContentSize modifiers instead of
+                        // minimumInteractiveComponentSize because of a known issue in which it
+                        // could add extra translation: ag/38908383.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier =
+                                Modifier.sysuiResTag("expanded_header_clock")
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .wrapContentSize(Alignment.CenterStart),
+                        ) {
+                            AgentIcon(
+                                viewModel = viewModel,
+                                location = AgentIconLocation.QUICK_SETTINGS,
+                                agentIconViewModel = agentIconViewModel,
+                                textColor = textColor,
+                                modifier =
+                                    Modifier.element(ShadeHeader.Elements.AgentIcon)
+                                        .sysuiResTag("expanded_header_agent_icon"),
+                            )
+                            Clock(
+                                viewModel = viewModel,
+                                onClick = viewModel::onClockClicked,
+                                scale = CLOCK_SCALING_FACTOR,
+                                textColor = textColor,
+                                modifier = Modifier.sysuiResTag("expanded_header_clock"),
+                            )
+                        }
+                    } else {
+                        Clock(
+                            viewModel = viewModel,
+                            onClick = viewModel::onClockClicked,
+                            scale = CLOCK_SCALING_FACTOR,
+                            textColor = textColor,
+                            modifier =
+                                Modifier.sysuiResTag("expanded_header_clock")
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .wrapContentSize(Alignment.CenterStart),
                         )
                     }
                 }
@@ -347,15 +522,17 @@ fun ContentScope.ExpandedShadeHeader(
                 modifier = Modifier.element(ShadeHeader.Elements.ExpandedContent).fillMaxWidth(),
             ) {
                 VariableDayDate(
-                    longerDateText = viewModel.longerDateText,
-                    shorterDateText = viewModel.shorterDateText,
+                    longerDateText = viewModel.clockViewModel.dateTexts.longerDateText,
+                    shorterDateText = viewModel.clockViewModel.dateTexts.shorterDateText,
                     textColor = textColor,
                     modifier = Modifier.sysuiResTag("expanded_shade_header_day_date"),
                 )
-                ShadeHighlightChip {
+                ShadeHighlightChip(isClickable = false) {
                     val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
                     StatusIcons(
                         viewModel = viewModel,
+                        systemStatusIconBlocklistInteractor =
+                            viewModel.expandedShadeHeaderStatusIconBlocklistInteractor,
                         useExpandedFormat = useExpandedFormat,
                         foregroundColor = textColor.toArgb(),
                         backgroundColor = ShadeHeader.Colors.inverseTextColor.toArgb(),
@@ -385,12 +562,26 @@ fun ContentScope.OverlayShadeHeader(
     showClock: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val horizontalPadding =
-        maxOf(
-            LocalScreenCornerRadius.current / 2f,
-            Shade.Dimensions.HorizontalPadding,
-            OverlayShade.Dimensions.PanelPaddingHorizontal,
-        )
+    val layoutDirection = LocalLayoutDirection.current
+    val minPadding = ShadeHeader.Dimensions.MinHorizontalPadding
+    val marginStart =
+        when {
+            !Flags.unifiedShadeDimensions() ->
+                dimensionResource(R.dimen.overlay_panel_margin_horizontal)
+            ShadeDimens.Notifications.horizontalAlignment == Alignment.Start ->
+                ShadeDimens.Notifications.margins.calculateStartPadding(layoutDirection)
+            // When both shades are end-aligned, their start margin is measured from the middle of
+            // the screen, so shouldn't be used here. Instead, assume the margin from the end of the
+            // screen should be symmetrical.
+            else -> ShadeDimens.QuickSettings.margins.calculateEndPadding(layoutDirection)
+        }.coerceAtLeast(minPadding)
+    val marginEnd =
+        if (Flags.unifiedShadeDimensions()) {
+                ShadeDimens.QuickSettings.margins.calculateEndPadding(layoutDirection)
+            } else {
+                dimensionResource(R.dimen.overlay_panel_margin_horizontal)
+            }
+            .coerceAtLeast(minPadding)
 
     // This layout assumes it is globally positioned at (0, 0) and is the same width as the screen.
     CutoutAwareShadeHeader(
@@ -402,9 +593,9 @@ fun ContentScope.OverlayShadeHeader(
                     backgroundColor = notificationsHighlight.backgroundColor,
                     hoverBackgroundColor = notificationsHighlight.hoverBackgroundColor,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    onClick = viewModel::onNotificationIconChipClicked,
+                    onClick = viewModel::onNotificationsChipClicked,
                     clickTargetModifier =
-                        Modifier.fillMaxHeight().padding(horizontal = horizontalPadding),
+                        Modifier.fillMaxHeight().padding(start = marginStart, end = minPadding),
                     modifier =
                         Modifier.bouncy(
                             isEnabled = viewModel.animateNotificationsChipBounce,
@@ -417,11 +608,14 @@ fun ContentScope.OverlayShadeHeader(
                         ),
                 ) {
                     if (showClock) {
-                        Clock(textColor = notificationsHighlight.foregroundColor)
+                        Clock(
+                            viewModel = viewModel,
+                            textColor = notificationsHighlight.foregroundColor,
+                        )
                     }
                     VariableDayDate(
-                        longerDateText = viewModel.longerDateText,
-                        shorterDateText = viewModel.shorterDateText,
+                        longerDateText = viewModel.clockViewModel.dateTexts.longerDateText,
+                        shorterDateText = viewModel.clockViewModel.dateTexts.shorterDateText,
                         textColor = notificationsHighlight.foregroundColor,
                     )
                 }
@@ -436,9 +630,9 @@ fun ContentScope.OverlayShadeHeader(
                 ShadeHighlightChip(
                     backgroundColor = quickSettingsHighlight.backgroundColor,
                     hoverBackgroundColor = quickSettingsHighlight.hoverBackgroundColor,
-                    onClick = viewModel::onSystemIconChipClicked,
+                    onClick = viewModel::onQuickSettingsChipClicked,
                     clickTargetModifier =
-                        Modifier.fillMaxHeight().padding(horizontal = horizontalPadding),
+                        Modifier.fillMaxHeight().padding(start = minPadding, end = marginEnd),
                     modifier =
                         Modifier.bouncy(
                             isEnabled = viewModel.animateSystemIconChipBounce,
@@ -453,6 +647,8 @@ fun ContentScope.OverlayShadeHeader(
                     val paddingEnd = with(LocalDensity.current) { 3.sp.toDp() }
                     StatusIcons(
                         viewModel = viewModel,
+                        systemStatusIconBlocklistInteractor =
+                            viewModel.emptySystemStatusIconBlocklistInteractor,
                         useExpandedFormat = false,
                         modifier = Modifier.padding(end = paddingEnd).weight(1f, fill = false),
                         foregroundColor = quickSettingsHighlight.foregroundColor.toArgb(),
@@ -466,9 +662,7 @@ fun ContentScope.OverlayShadeHeader(
                     )
                 }
                 if (!groupedPrivacyChip() && viewModel.isPrivacyChipVisible) {
-                    Box(
-                        modifier = Modifier.fillMaxHeight().padding(horizontal = horizontalPadding)
-                    ) {
+                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = minPadding)) {
                         PrivacyChip(
                             privacyList = viewModel.privacyItems,
                             onClick = viewModel::onPrivacyChipClicked,
@@ -594,12 +788,14 @@ object ShadeHeaderMotionTestKeys {
 
 @Composable
 private fun ContentScope.Clock(
+    viewModel: ShadeHeaderViewModel,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     scale: Float = 1f,
     textColor: Color? = null,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    val view = LocalView.current
 
     ElementWithValues(
         key = ShadeHeader.Elements.Clock,
@@ -611,63 +807,100 @@ private fun ContentScope.Clock(
             },
     ) {
         val animatedScale by animateElementFloatAsState(scale, ClockScale, canOverflow = false)
+        val clockModifier: Modifier =
+            Modifier.zIndex(1f)
+                .graphicsLayer {
+                    scaleX = animatedScale
+                    scaleY = animatedScale
+                    transformOrigin =
+                        TransformOrigin(
+                            when (layoutDirection) {
+                                LayoutDirection.Ltr -> 0f
+                                LayoutDirection.Rtl -> 1f
+                            },
+                            0.5f,
+                        )
+                }
+                .thenIf(onClick != null) {
+                    Modifier.clickable {
+                        if (onClick != null) {
+                            onClickWithSound(view, "clock", onClick)
+                        }
+                    }
+                }
 
         content {
-            AndroidView(
-                factory = { context ->
-                    Clock(
-                            ContextThemeWrapper(
-                                context,
-                                R.style.Theme_SystemUI_QuickSettings_Header,
-                            ),
-                            null,
-                        )
-                        .apply {
-                            isSingleLine = true
-                            textDirection = View.TEXT_DIRECTION_LOCALE
-                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                            if (onClick != null) {
-                                isClickable = true
-                                isFocusable = true
-                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                                setOnClickListener { onClick.invoke() }
-                                accessibilityDelegate =
-                                    object : View.AccessibilityDelegate() {
-                                        override fun onInitializeAccessibilityNodeInfo(
-                                            host: View,
-                                            info: AccessibilityNodeInfo,
-                                        ) {
-                                            super.onInitializeAccessibilityNodeInfo(host, info)
-                                            info.className = android.widget.Button::class.java.name
-                                            info.isClickable = true
-                                            info.isFocusable = true
+            if (!ClockModernizationShadeHeader.isEnabled) {
+                AndroidView(
+                    factory = { context ->
+                        com.android.systemui.statusbar.policy
+                            .Clock(
+                                ContextThemeWrapper(
+                                    context,
+                                    R.style.Theme_SystemUI_QuickSettings_Header,
+                                ),
+                                null,
+                            )
+                            .apply {
+                                isSingleLine = true
+                                textDirection = View.TEXT_DIRECTION_LOCALE
+                                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                                layoutParams = ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                                tag = "shadeHeaderClock"
+                                if (onClick != null) {
+                                    isClickable = true
+                                    isFocusable = true
+                                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                    setOnClickListener { onClickWithSound(it, "clock", onClick) }
+                                    accessibilityDelegate =
+                                        object : View.AccessibilityDelegate() {
+                                            override fun onInitializeAccessibilityNodeInfo(
+                                                host: View,
+                                                info: AccessibilityNodeInfo,
+                                            ) {
+                                                super.onInitializeAccessibilityNodeInfo(host, info)
+                                                info.className = Button::class.java.name
+                                                info.isClickable = true
+                                                info.isFocusable = true
+                                            }
                                         }
-                                    }
+                                }
                             }
-                        }
-                },
-                update = { view -> textColor?.let { view.setTextColor(it.toArgb()) } },
-                modifier =
-                    modifier
-                        .wrapContentWidth(unbounded = true)
-                        // use graphicsLayer instead of Modifier.scale to anchor transform to the
-                        // (start, top) corner
-                        .graphicsLayer {
-                            scaleX = animatedScale
-                            scaleY = animatedScale
-                            transformOrigin =
-                                TransformOrigin(
-                                    when (layoutDirection) {
-                                        LayoutDirection.Ltr -> 0f
-                                        LayoutDirection.Rtl -> 1f
-                                    },
-                                    0.5f,
-                                )
-                        }
-                        .thenIf(onClick != null) { Modifier.clickable { onClick?.invoke() } },
-            )
+                            .also { it.setShouldApplyPadding(false) }
+                    },
+                    update = { view ->
+                        // Access clockText to force Compose to remeasure the AndroidView when the
+                        // time changes.
+                        val _clockText = viewModel.clockViewModel.clockTexts.clockText
+                        textColor?.let { view.setTextColor(it.toArgb()) }
+                    },
+                    modifier = clockModifier.defaultMinSize(minWidth = 48.dp),
+                )
+            } else {
+                Clock(
+                    clockViewModel = viewModel.clockViewModel,
+                    textColor = textColor ?: Color.Unspecified,
+                    modifier = clockModifier,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun AgentIcon(
+    viewModel: ShadeHeaderViewModel,
+    location: AgentIconLocation,
+    agentIconViewModel: AgentIconViewModel,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    viewModel.agentIconComposer.StateIconOnlyContent(
+        viewModel = agentIconViewModel,
+        location = location,
+        iconColor = textColor,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -707,7 +940,10 @@ private fun CarrierTextWithSubscriptionId(
     subId: Int,
     textColor: Color,
     inverseTextColor: Color,
+    modifier: Modifier = Modifier,
 ) {
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
     AndroidView(
         factory = { context ->
             ModernShadeCarrierGroupMobileView.constructAndBind(
@@ -720,23 +956,34 @@ private fun CarrierTextWithSubscriptionId(
                             .viewModelForSub(subId, StatusBarLocation.SHADE_CARRIER_GROUP)
                             as ShadeCarrierGroupMobileIconViewModel),
                 )
-                .also { it.setOnClickListener { viewModel.onShadeCarrierGroupClicked() } }
+                .also {
+                    it.setOnClickListener {
+                        onClickWithSound(it, "carrier name", viewModel::onShadeCarrierGroupClicked)
+                    }
+                }
         },
+        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         update = { view ->
+            val newConfig = config
+            val newDensity = density
             view.setStyleAndTint(
                 R.style.TextAppearance_QS_Status,
                 textColor.toArgb(),
                 inverseTextColor.toArgb(),
             )
         },
+        onRelease = { it.cleanUp() },
     )
 }
 
 @Composable
-private fun CarrierTextNoSubscriptionId(viewModel: ShadeHeaderViewModel) {
+private fun CarrierTextNoSubscriptionId(
+    viewModel: ShadeHeaderViewModel,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text = viewModel.carrierText.toString(),
-        modifier = Modifier.basicMarquee(),
+        modifier = modifier.basicMarquee(),
         color = ShadeHeader.Colors.textColor,
         style =
             TextStyle(
@@ -760,11 +1007,19 @@ private fun ShadeCarrierGroup(viewModel: ShadeHeaderViewModel, modifier: Modifie
     val mobileSubIds = viewModel.mobileSubIds
 
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (mobileSubIds.isEmpty()) {
+        if (mobileSubIds.isEmpty() || viewModel.isInSatelliteMode) {
             CarrierTextNoSubscriptionId(viewModel)
         } else {
             for (subId in mobileSubIds) {
-                CarrierTextWithSubscriptionId(viewModel, subId, textColor, inverseTextColor)
+                key(subId) {
+                    CarrierTextWithSubscriptionId(
+                        viewModel,
+                        subId,
+                        textColor,
+                        inverseTextColor,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
         }
     }
@@ -783,18 +1038,21 @@ private fun ShadeCarrierGroupKairos(
             kairosNetwork = viewModel.kairosNetwork,
             name = nameTag("ShadeCarrierGroupKairos"),
         ) { iconsViewModel: MobileIconsViewModelKairosComposeWrapper ->
-            if (iconsViewModel.icons.isEmpty()) {
+            if (iconsViewModel.icons.isEmpty() || viewModel.isInSatelliteMode) {
                 CarrierTextNoSubscriptionId(viewModel)
             } else {
                 for ((subId, icon) in iconsViewModel.icons) {
-                    CarrierTextWithSubscriptionIdKairos(
-                        viewModel,
-                        subId,
-                        icon,
-                        iconsViewModel.logger,
-                        textColor,
-                        inverseTextColor,
-                    )
+                    key(subId) {
+                        CarrierTextWithSubscriptionIdKairos(
+                            viewModel,
+                            subId,
+                            icon,
+                            iconsViewModel.logger,
+                            textColor,
+                            inverseTextColor,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                 }
             }
         }
@@ -804,6 +1062,7 @@ private fun ShadeCarrierGroupKairos(
 @Composable
 private fun ContentScope.StatusIcons(
     viewModel: ShadeHeaderViewModel,
+    systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
     useExpandedFormat: Boolean,
     @ColorInt foregroundColor: Int,
     @ColorInt backgroundColor: Int,
@@ -819,11 +1078,16 @@ private fun ContentScope.StatusIcons(
     if (SystemStatusIconsInCompose.isEnabled) {
         SystemStatusIcons(
             viewModelFactory = viewModel.systemStatusIconsViewModelFactory,
-            systemStatusIconBlocklistInteractor = viewModel.systemStatusIconsBlockListInteractor,
+            systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
             tint = Color(foregroundColor),
+            modifier = modifier.padding(end = 3.dp),
         )
     } else {
-        val isTransitioning = layoutState.isTransitioningBetween(Scenes.Shade, Scenes.QuickSettings)
+        val isTransitioning: Boolean by remember {
+            derivedStateOf {
+                layoutState.isTransitioningBetween(Scenes.Shade, Scenes.QuickSettings)
+            }
+        }
 
         SystemStatusIconsLegacy(
             iconContainer = iconContainer,
@@ -851,7 +1115,10 @@ private fun CarrierTextWithSubscriptionIdKairos(
     logger: MobileViewLogger,
     textColor: Color,
     inverseTextColor: Color,
+    modifier: Modifier = Modifier,
 ) {
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
     Spacer(modifier = Modifier.width(5.dp))
     val scope = rememberCoroutineScope()
     AndroidView(
@@ -868,15 +1135,27 @@ private fun CarrierTextWithSubscriptionIdKairos(
                     kairosNetwork = viewModel.kairosNetwork,
                 )
                 .first
-                .also { it.setOnClickListener { viewModel.onShadeCarrierGroupClicked() } }
+                .also { view ->
+                    view.setOnClickListener { clickedView ->
+                        onClickWithSound(
+                            clickedView,
+                            "carrier name",
+                            viewModel::onShadeCarrierGroupClicked,
+                        )
+                    }
+                }
         },
+        modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         update = { view ->
+            val newConfig = config
+            val newDensity = density
             view.setStyleAndTint(
                 R.style.TextAppearance_QS_Status,
                 textColor.toArgb(),
                 inverseTextColor.toArgb(),
             )
         },
+        onRelease = { it.cleanUp() },
     )
 }
 
@@ -962,25 +1241,38 @@ private fun Modifier.bouncy(
                         ),
                 )
                 // Wait for a moment before repeating it.
-                delay(1000)
+                delay(1000.milliseconds)
             }
         } else {
             animatable.animateTo(targetValue = 0f, animationSpec = tween(durationMillis = 500))
         }
     }
 
-    return this.thenIf(isEnabled) {
-        Modifier.onGloballyPositioned { coordinates ->
-                val offset = coordinates.positionInWindow()
-                onBoundsChange(
-                    IntRect(
-                        offset = IntOffset(x = offset.x.roundToInt(), y = offset.y.roundToInt()),
-                        size = coordinates.size,
-                    )
+    return onGloballyPositioned { coordinates ->
+            val offset = coordinates.positionInWindow()
+            onBoundsChange(
+                IntRect(
+                    offset = IntOffset(x = offset.x.roundToInt(), y = offset.y.roundToInt()),
+                    size = coordinates.size,
                 )
-            }
-            .offset { IntOffset(x = 0, y = animatable.value.roundToInt()) }
-    }
+            )
+        }
+        .offset { IntOffset(x = 0, y = animatable.value.roundToInt()) }
+}
+
+private const val TAG = "ShadeHeader"
+private const val CLOCK_SCALING_FACTOR = 2.57f
+
+/**
+ * Helper function to handle click events inside the Shade Header. It plays the standard Android
+ * click sound effect on the provided [view], logs a debug message using [logName], and executes the
+ * actual [onClick] action. //TODO(b/493978894, b/218064821): Migrate from View to whatever Compose
+ * adds later
+ */
+private fun onClickWithSound(view: View, logName: String, onClick: () -> Unit) {
+    Log.d(TAG, "Shade Header $logName clicked, playing click sound")
+    view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+    onClick()
 }
 
 private fun shouldUseExpandedFormat(state: SceneTransitionLayoutState): Boolean {
@@ -1023,5 +1315,18 @@ fun MikuQsHeaderArt(art: QsHeaderArt, modifier: Modifier = Modifier) {
             alpha = art.alpha,
             modifier = imageModifier,
         )
+    }
+}
+
+private fun createShadeContentPicker(): ElementContentPicker {
+    return object : ElementContentPicker {
+        override fun contentDuringTransition(
+            element: ElementKey,
+            transition: TransitionState.Transition,
+            fromContentZIndex: Long,
+            toContentZIndex: Long,
+        ): ContentKey {
+            return Scenes.Shade
+        }
     }
 }

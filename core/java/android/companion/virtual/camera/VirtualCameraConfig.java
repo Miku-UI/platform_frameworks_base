@@ -21,7 +21,7 @@ import static android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT;
 
 import static java.util.Objects.requireNonNull;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -29,7 +29,6 @@ import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.companion.virtual.VirtualDevice;
-import android.companion.virtualdevice.flags.Flags;
 import android.graphics.ImageFormat;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -62,8 +61,6 @@ import java.util.function.ObjLongConsumer;
  * Configuration to create a new {@link VirtualCamera}.
  *
  * <p>Instance of this class are created using the {@link VirtualCameraConfig.Builder}.
- *
- * @hide
  */
 @SystemApi
 public final class VirtualCameraConfig implements Parcelable {
@@ -91,7 +88,7 @@ public final class VirtualCameraConfig implements Parcelable {
      */
     public static final int SENSOR_ORIENTATION_270 = 270;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"SENSOR_ORIENTATION_"}, value = {
             SENSOR_ORIENTATION_0,
             SENSOR_ORIENTATION_90,
@@ -119,10 +116,8 @@ public final class VirtualCameraConfig implements Parcelable {
     static {
         SUPPORTED_FORMATS.add(ImageFormat.YUV_420_888);
         SUPPORTED_FORMATS.add(PixelFormat.RGBA_8888);
-        if (Flags.virtualCameraDirectBlobTransfer()) {
-            SUPPORTED_FORMATS.add(ImageFormat.JPEG);
-            SUPPORTED_FORMATS.add(ImageFormat.HEIC);
-        }
+        SUPPORTED_FORMATS.add(ImageFormat.JPEG);
+        SUPPORTED_FORMATS.add(ImageFormat.HEIC);
     }
 
     private final String mName;
@@ -241,9 +236,8 @@ public final class VirtualCameraConfig implements Parcelable {
 
     /**
      * Returns the callback used to communicate from the server to the client.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public IVirtualCameraCallback getCallback() {
         return mCallback;
@@ -294,7 +288,6 @@ public final class VirtualCameraConfig implements Parcelable {
      * @see Builder#setConcurrentStreamConfigSupported(boolean)
      * @return true if this virtual camera has been configured to support multiple input streams.
      */
-    @FlaggedApi(Flags.FLAG_CAMERA_MULTIPLE_INPUT_STREAMS)
     public boolean isConcurrentStreamConfigSupported() {
         return mIsMultiStreamEnabled;
     }
@@ -443,16 +436,19 @@ public final class VirtualCameraConfig implements Parcelable {
          *
          * <p>This changes which {@link VirtualCameraCallback} methods are called. When enabled,
          * {@link VirtualCameraCallback#onProcessCaptureRequest(int, long, CaptureRequest)}
-         * is called and a {@code Consumer} is received in
+         * is called and an {@link ObjLongConsumer} instance is received in
          * {@link VirtualCameraCallback#onConfigureSession(VirtualCameraSessionConfig,
-         * ObjLongConsumer)}. The {@code Consumer} takes the {@link CaptureResult} and
-         * the timestamp (as {@code long}) for its parameters.
+         * ObjLongConsumer)}.
+         * The {@link ObjLongConsumer} instance allows the passing of a {@link CaptureResult}
+         * and the timestamp (as {@code long}) associated with the image written to the
+         * {@link Surface} for a successful frame capture.
          *
          * @param perFrameCameraMetadataEnabled if set camera metadata is handled for each frame
          * @see VirtualCameraCallback#onConfigureSession(VirtualCameraSessionConfig,
          * ObjLongConsumer)
          * @see VirtualCameraCallback#onProcessCaptureRequest(int, long)
          * @see VirtualCameraCallback#onProcessCaptureRequest(int, long, CaptureRequest)
+         * @see VirtualCameraCallback#onStreamConfigured(int, Surface, int, int, int)
          */
         @NonNull
         public Builder setPerFrameCameraMetadataEnabled(boolean perFrameCameraMetadataEnabled) {
@@ -528,13 +524,8 @@ public final class VirtualCameraConfig implements Parcelable {
          * Enabling this will ensure that {@link CaptureRequest} for different configuration can be
          * submitted concurrently.
          */
-        @FlaggedApi(Flags.FLAG_CAMERA_MULTIPLE_INPUT_STREAMS)
         @NonNull
         public Builder setConcurrentStreamConfigSupported(boolean supported) {
-            if (!Flags.cameraMultipleInputStreams()) {
-                throw new UnsupportedOperationException("Flag %s is not enabled".formatted(
-                        Flags.FLAG_CAMERA_MULTIPLE_INPUT_STREAMS));
-            }
             mIsMultiStreamEnabled = supported;
             return this;
         }
@@ -569,9 +560,7 @@ public final class VirtualCameraConfig implements Parcelable {
 
         @Override
         public void onOpenCamera() {
-            if (Flags.virtualCameraOnOpen()) {
-                Binder.withCleanCallingIdentity(() -> mExecutor.execute(mCallback::onOpenCamera));
-            }
+            Binder.withCleanCallingIdentity(() -> mExecutor.execute(mCallback::onOpenCamera));
         }
 
         @Override

@@ -588,7 +588,6 @@ public class KeyboardView extends View implements View.OnClickListener {
 
     /**
      * Popup keyboard close button clicked.
-     * @hide
      */
     public void onClick(View v) {
         dismissPopupKeyboard();

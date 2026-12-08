@@ -22,8 +22,10 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.graphics.Insets;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.Button;
 
 import androidx.annotation.NonNull;
@@ -33,6 +35,8 @@ import androidx.annotation.StringRes;
 import com.android.packageinstaller.R;
 import com.android.packageinstaller.v2.model.PackageUtil;
 
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -48,11 +52,20 @@ public class UiUtil {
      * If material design is enabled, return the material layout resource id. Otherwise, return the
      * default layout resource id.
      */
-    public static int getInstallationLayoutResId(@NonNull Context context) {
-        if (PackageUtil.isMaterialDesignEnabled(context)) {
-            return R.layout.install_fragment_material_layout;
+    public static int getInstallationLayoutResId(@NonNull Context context,
+            boolean isRegisteredAppStoreUI) {
+        if (!isRegisteredAppStoreUI) {
+            if (PackageUtil.isMaterialDesignEnabled(context)) {
+                return R.layout.install_fragment_material_layout;
+            } else {
+                return R.layout.install_fragment_layout;
+            }
         } else {
-            return R.layout.install_fragment_layout;
+            if (PackageUtil.isMaterialDesignEnabled(context)) {
+                return R.layout.install_fragment_material_layout_bottom_sheet;
+            } else {
+                return R.layout.install_fragment_layout_bottom_sheet;
+            }
         }
     }
 
@@ -116,6 +129,24 @@ public class UiUtil {
     }
 
     /**
+     * Get the installation dialog (alert dialog or bottom sheet dialog) based on
+     * whether it's installing a regular app or a registered app store app.
+     */
+    public static Dialog getInstallationDialog(@NonNull Context context, @NonNull String title,
+            @NonNull View contentView, @StringRes int positiveBtnTextResId,
+            @StringRes int negativeBtnTextResId,
+            @Nullable DialogInterface.OnClickListener positiveBtnListener,
+            @Nullable DialogInterface.OnClickListener negativeBtnListener,
+            boolean isRegisteredAppStoreUI) {
+        if (!isRegisteredAppStoreUI) {
+            return getAlertDialog(context, title, contentView, positiveBtnTextResId,
+                    negativeBtnTextResId, positiveBtnListener, negativeBtnListener);
+        } else {
+            return getBottomSheetDialog(context, title, contentView);
+        }
+    }
+
+    /**
      * If material design is enabled, return the MaterialAlertDialog. Otherwise, return the
      * system AlertDialog.
      */
@@ -133,7 +164,7 @@ public class UiUtil {
      * If material design is enabled, return the MaterialAlertDialog. Otherwise, return the
      * system AlertDialog.
      */
-    public static Dialog getAlertDialog(@NonNull Context context,
+    private static Dialog getAlertDialog(@NonNull Context context,
             @NonNull String title, @NonNull View contentView, @StringRes int positiveBtnTextResId,
             @StringRes int negativeBtnTextResId,
             @Nullable DialogInterface.OnClickListener positiveBtnListener,
@@ -152,7 +183,7 @@ public class UiUtil {
      * If material design is enabled, return the MaterialAlertDialog. Otherwise, return the
      * system AlertDialog.
      */
-    public static Dialog getAlertDialog(@NonNull Context context,
+    private static Dialog getAlertDialog(@NonNull Context context,
             @NonNull String title, @NonNull View contentView, @Nullable String positiveBtnText,
             @Nullable String negativeBtnText,
             @Nullable DialogInterface.OnClickListener positiveBtnListener,
@@ -207,6 +238,40 @@ public class UiUtil {
     }
 
     /**
+     * Get a bottom sheet dialog configured with a title and content view.
+     */
+    public static BottomSheetDialog getBottomSheetDialog(@NonNull Context context,
+            @NonNull String title, @NonNull View contentView) {
+        BottomSheetDialog dialog = new BottomSheetDialog(
+                context, R.style.Theme_PackageInstaller_BottomSheetDialog);
+        dialog.setTitle(title);
+        dialog.setContentView(contentView);
+
+        contentView.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            v.setPaddingRelative(
+                    v.getPaddingStart(),
+                    v.getPaddingTop(),
+                    v.getPaddingEnd(),
+                    bars.bottom);
+            return insets;
+        });
+
+        dialog.setOnShowListener(dialogInterface -> {
+            BottomSheetDialog bsd = (BottomSheetDialog) dialogInterface;
+            View bottomSheet = bsd.findViewById(
+                    com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(bottomSheet);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                behavior.setSkipCollapsed(true);
+            }
+        });
+
+        return dialog;
+    }
+
+    /**
      * Apply the filled button style to the {@code button}.
      *
      * @param context the context to get color
@@ -245,6 +310,8 @@ public class UiUtil {
                     ColorStateList.valueOf(context.getColor(R.color.primaryColor)));
             materialButton.setStrokeColor(
                     ColorStateList.valueOf(context.getColor(R.color.outlineVariantColor)));
+            materialButton.setStrokeWidth(
+                    (int) (1 * context.getResources().getDisplayMetrics().density));
             materialButton.setRippleColor(ColorStateList.valueOf(
                     context.getColor(R.color.m3_button_ripple_color_selector)));
         }

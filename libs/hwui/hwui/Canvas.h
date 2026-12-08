@@ -24,6 +24,8 @@
 #include <cutils/compiler.h>
 #include <utils/Functor.h>
 
+#include <chrono>
+
 #include "Properties.h"
 #include "pipeline/skia/AnimatedDrawables.h"
 #include "utils/Macros.h"
@@ -201,6 +203,8 @@ public:
     // WebView only
     virtual SkCanvasState* captureCanvasState() const { return nullptr; }
 
+    virtual SkCanvas* asSkCanvas() { return nullptr; }
+
     // ----------------------------------------------------------------------------
     // Canvas draw operations
     // ----------------------------------------------------------------------------
@@ -241,7 +245,7 @@ public:
                                float dstTop, float dstRight, float dstBottom,
                                const Paint* paint) = 0;
 
-    virtual double drawAnimatedImage(AnimatedImageDrawable* imgDrawable) = 0;
+    virtual std::chrono::milliseconds drawAnimatedImage(AnimatedImageDrawable* imgDrawable) = 0;
     virtual void drawPicture(const SkPicture& picture) = 0;
 
     /**

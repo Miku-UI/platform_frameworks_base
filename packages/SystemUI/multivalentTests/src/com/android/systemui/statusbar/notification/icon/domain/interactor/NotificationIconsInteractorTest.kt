@@ -15,29 +15,24 @@
 
 package com.android.systemui.statusbar.notification.icon.domain.interactor
 
-import android.content.applicationContext
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.deviceentry.data.repository.fakeDeviceEntryBypassRepository
-import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
-import com.android.systemui.statusbar.data.repository.notificationListenerSettingsRepository
-import com.android.systemui.statusbar.notification.data.model.activeNotificationModel
-import com.android.systemui.statusbar.notification.data.repository.ActiveNotificationsStore
+import com.android.systemui.notifications.data.model.ActiveBundleModel
+import com.android.systemui.notifications.data.model.ActiveNotificationModel
+import com.android.systemui.notifications.data.model.ActivePipelineEntryModel
 import com.android.systemui.statusbar.notification.data.repository.activeNotificationListRepository
 import com.android.systemui.statusbar.notification.data.repository.getPipelineModels
 import com.android.systemui.statusbar.notification.data.repository.getPopulatedActiveNotificationsStore
 import com.android.systemui.statusbar.notification.data.repository.notificationsKeyguardViewStateRepository
+import com.android.systemui.statusbar.notification.domain.interactor.notificationsKeyguardInteractor
 import com.android.systemui.statusbar.notification.promoted.domain.interactor.aodPromotedNotificationInteractor
-import com.android.systemui.statusbar.notification.shared.ActiveBundleModel
-import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
-import com.android.systemui.statusbar.notification.shared.ActivePipelineEntryModel
 import com.android.systemui.statusbar.notification.shared.byAssociatedNotifModel
 import com.android.systemui.statusbar.notification.shared.byIconIsAmbient
 import com.android.systemui.statusbar.notification.shared.byIconNotifKey
-import com.android.systemui.statusbar.notification.stack.domain.interactor.notificationsKeyguardInteractor
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.eq
 import com.android.wm.shell.bubbles.bubbles
@@ -68,7 +63,6 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
             kosmos.bubblesOptional,
             kosmos.aodPromotedNotificationInteractor,
             kosmos.notificationsKeyguardViewStateRepository,
-            kosmos.applicationContext,
         )
 
     private lateinit var testIcons: List<ActivePipelineEntryModel>
@@ -84,24 +78,26 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
     }
 
     @Test
-    fun filteredEntrySet() =
+    fun filteredEntrySet() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet())
             assertThat(filteredSet)
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsExactlyElementsIn(testIcons)
         }
+    }
 
     @Test
-    fun filteredEntrySet_noExpandedBubbles() =
+    fun filteredEntrySet_noExpandedBubbles() {
         testScope.runTest {
             whenever(kosmos.bubbles.isBubbleExpanded(eq("notif1"))).thenReturn(true)
             val filteredSet by collectLastValue(underTest.filteredNotifSet())
             assertThat(filteredSet).comparingElementsUsing(byIconNotifKey).doesNotContain("notif1")
         }
+    }
 
     @Test
-    fun filteredEntrySet_noAmbient() =
+    fun filteredEntrySet_noAmbient() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet(showAmbient = false))
             assertThat(filteredSet).comparingElementsUsing(byIconIsAmbient).doesNotContain(true)
@@ -114,18 +110,20 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                     }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_noLowPriority() =
+    fun filteredEntrySet_noLowPriority() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet(showLowPriority = false))
             assertThat(filteredSet)
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsNoneIn(testIcons.filter { it is ActiveNotificationModel && it.isSilent })
         }
+    }
 
     @Test
-    fun filteredEntrySet_noDismissed() =
+    fun filteredEntrySet_noDismissed() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet(showDismissed = false))
             assertThat(filteredSet)
@@ -134,9 +132,10 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                     testIcons.filter { it is ActiveNotificationModel && it.isRowDismissed }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_noRepliedMessages() =
+    fun filteredEntrySet_noRepliedMessages() {
         testScope.runTest {
             val filteredSet by
                 collectLastValue(underTest.filteredNotifSet(showRepliedMessages = false))
@@ -146,9 +145,10 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                     testIcons.filter { it is ActiveNotificationModel && it.isLastMessageFromReply }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_noPulsing_notifsNotFullyHidden() =
+    fun filteredEntrySet_noPulsing_notifsNotFullyHidden() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet(showPulsing = false))
             notificationsKeyguardInteractor.setNotificationsFullyHidden(false)
@@ -156,9 +156,10 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsNoneIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
+    }
 
     @Test
-    fun filteredEntrySet_noPulsing_notifsFullyHidden() =
+    fun filteredEntrySet_noPulsing_notifsFullyHidden() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.filteredNotifSet(showPulsing = false))
             notificationsKeyguardInteractor.setNotificationsFullyHidden(true)
@@ -166,6 +167,7 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsAnyIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
+    }
 
     @Test
     fun filteredEntrySet_showAodPromoted() {
@@ -188,6 +190,19 @@ class NotificationIconsInteractorTest : SysuiTestCase() {
                 .containsNoneIn(
                     testIcons.filter { it is ActiveNotificationModel && it.promotedContent != null }
                 )
+        }
+    }
+
+    @Test
+    fun filteredEntrySet_noAgentTask() {
+        testScope.runTest {
+            // WHEN we filter with showAgentTask = false
+            val filteredSet by collectLastValue(underTest.filteredNotifSet(showAgentTask = false))
+
+            // THEN the suppressed notification is NOT in the filtered set
+            assertThat(filteredSet).comparingElementsUsing(byIconNotifKey).doesNotContain("notif8")
+            // AND the normal notification IS in the filtered set
+            assertThat(filteredSet).comparingElementsUsing(byIconNotifKey).contains("notif6")
         }
     }
 }
@@ -218,15 +233,16 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
     }
 
     @Test
-    fun filteredEntrySet_noExpandedBubbles() =
+    fun filteredEntrySet_noExpandedBubbles() {
         testScope.runTest {
             whenever(kosmos.bubbles.isBubbleExpanded(eq("notif1"))).thenReturn(true)
             val filteredSet by collectLastValue(underTest.aodNotifs)
             assertThat(filteredSet).comparingElementsUsing(byIconNotifKey).doesNotContain("notif1")
         }
+    }
 
     @Test
-    fun filteredEntrySet_noAmbient() =
+    fun filteredEntrySet_noAmbient() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             assertThat(filteredSet).comparingElementsUsing(byIconIsAmbient).doesNotContain(true)
@@ -239,9 +255,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                     }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_noDismissed() =
+    fun filteredEntrySet_noDismissed() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             assertThat(filteredSet)
@@ -250,9 +267,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                     testIcons.filter { it is ActiveNotificationModel && it.isRowDismissed }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_noRepliedMessages() =
+    fun filteredEntrySet_noRepliedMessages() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             assertThat(filteredSet)
@@ -261,9 +279,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                     testIcons.filter { it is ActiveNotificationModel && it.isLastMessageFromReply }
                 )
         }
+    }
 
     @Test
-    fun filteredEntrySet_showPulsing_notifsNotFullyHidden_bypassDisabled() =
+    fun filteredEntrySet_showPulsing_notifsNotFullyHidden_bypassDisabled() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             kosmos.fakeDeviceEntryBypassRepository.setBypassEnabled(false)
@@ -272,9 +291,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsAnyIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
+    }
 
     @Test
-    fun filteredEntrySet_showPulsing_notifsFullyHidden_bypassDisabled() =
+    fun filteredEntrySet_showPulsing_notifsFullyHidden_bypassDisabled() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             kosmos.fakeDeviceEntryBypassRepository.setBypassEnabled(false)
@@ -283,9 +303,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsAnyIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
+    }
 
     @Test
-    fun filteredEntrySet_noPulsing_notifsNotFullyHidden_bypassEnabled() =
+    fun filteredEntrySet_noPulsing_notifsNotFullyHidden_bypassEnabled() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             kosmos.fakeDeviceEntryBypassRepository.setBypassEnabled(true)
@@ -294,9 +315,10 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsNoneIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
+    }
 
     @Test
-    fun filteredEntrySet_showPulsing_notifsFullyHidden_bypassEnabled() =
+    fun filteredEntrySet_showPulsing_notifsFullyHidden_bypassEnabled() {
         testScope.runTest {
             val filteredSet by collectLastValue(underTest.aodNotifs)
             kosmos.fakeDeviceEntryBypassRepository.setBypassEnabled(true)
@@ -305,207 +327,5 @@ class AlwaysOnDisplayNotificationIconsInteractorTest : SysuiTestCase() {
                 .comparingElementsUsing(byAssociatedNotifModel)
                 .containsAnyIn(testIcons.filter { it is ActiveNotificationModel && it.isPulsing })
         }
-}
-
-@SmallTest
-@RunWith(AndroidJUnit4::class)
-class StatusBarNotificationIconsInteractorTest : SysuiTestCase() {
-    private val kosmos = testKosmos()
-    private val testScope = kosmos.testScope
-    private val underTest =
-        StatusBarNotificationIconsInteractor(
-            kosmos.testDispatcher,
-            kosmos.notificationIconsInteractor,
-            kosmos.notificationListenerSettingsRepository,
-        )
-
-    private val activeNotificationListRepository
-        get() = kosmos.activeNotificationListRepository
-
-    private lateinit var testIcons: List<ActivePipelineEntryModel>
-
-    @Before
-    fun setup() {
-        testScope.apply {
-            activeNotificationListRepository.activeNotifications.value =
-                kosmos.getPopulatedActiveNotificationsStore()
-            testIcons =
-                activeNotificationListRepository.activeNotifications.value.getPipelineModels()
-        }
     }
-
-    @Test
-    fun filteredEntrySet_noExpandedBubbles() =
-        testScope.runTest {
-            whenever(kosmos.bubbles.isBubbleExpanded(eq("notif1"))).thenReturn(true)
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            assertThat(filteredSet).comparingElementsUsing(byIconNotifKey).doesNotContain("notif1")
-        }
-
-    @Test
-    fun filteredEntrySet_noAmbient() =
-        testScope.runTest {
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            assertThat(filteredSet).comparingElementsUsing(byIconIsAmbient).doesNotContain(true)
-            assertThat(filteredSet)
-                .comparingElementsUsing(byAssociatedNotifModel)
-                .containsNoneIn(
-                    testIcons.filter {
-                        (it is ActiveNotificationModel && it.isSuppressedFromStatusBar) ||
-                            (it is ActiveBundleModel && it.key == "bundle2")
-                    }
-                )
-        }
-
-    @Test
-    fun filteredEntrySet_noLowPriority_whenDontShowSilentIcons() =
-        testScope.runTest {
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            kosmos.notificationListenerSettingsRepository.showSilentStatusIcons.value = false
-            assertThat(filteredSet)
-                .comparingElementsUsing(byAssociatedNotifModel)
-                .containsNoneIn(
-                    testIcons.filter {
-                        (it is ActiveNotificationModel && it.isSilent) || (it is ActiveBundleModel)
-                    }
-                )
-        }
-
-    @Test
-    fun filteredEntrySet_showLowPriority_whenShowSilentIcons() =
-        testScope.runTest {
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            kosmos.notificationListenerSettingsRepository.showSilentStatusIcons.value = true
-            assertThat(filteredSet)
-                .comparingElementsUsing(byAssociatedNotifModel)
-                .containsAnyIn(
-                    testIcons.filter {
-                        (it is ActiveNotificationModel && it.isSilent) || (it is ActiveBundleModel)
-                    }
-                )
-        }
-
-    @Test
-    fun filteredEntrySet_noDismissed() =
-        testScope.runTest {
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            assertThat(filteredSet)
-                .comparingElementsUsing(byAssociatedNotifModel)
-                .containsNoneIn(
-                    testIcons.filter { it is ActiveNotificationModel && it.isRowDismissed }
-                )
-        }
-
-    @Test
-    fun filteredEntrySet_noRepliedMessages() =
-        testScope.runTest {
-            val filteredSet by collectLastValue(underTest.statusBarNotifs)
-            assertThat(filteredSet)
-                .comparingElementsUsing(byAssociatedNotifModel)
-                .containsNoneIn(
-                    testIcons.filter { it is ActiveNotificationModel && it.isLastMessageFromReply }
-                )
-        }
-
-    @Test
-    fun hasStatusBarNotifications_isFalse_whenRepoIsEmpty() =
-        testScope.runTest {
-            // GIVEN the repo is empty
-            activeNotificationListRepository.activeNotifications.value = ActiveNotificationsStore()
-
-            // WHEN the flow is collected
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-
-            // THEN the value is false
-            assertThat(value).isFalse()
-        }
-
-    @Test
-    fun hasStatusBarNotifications_isTrue_whenRepoIsPopulated() =
-        testScope.runTest {
-            // GIVEN the repo is populated (from @Before)
-            // AND silent icons are visible (to ensure a non-empty set)
-            kosmos.notificationListenerSettingsRepository.showSilentStatusIcons.value = true
-
-            // WHEN the flow is collected
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-
-            // THEN the value is true
-            assertThat(value).isTrue()
-        }
-
-    @Test
-    fun hasStatusBarNotifications_transitionsToFalse_whenRepoIsCleared() =
-        testScope.runTest {
-            // GIVEN the repo is populated and value is true
-            kosmos.notificationListenerSettingsRepository.showSilentStatusIcons.value = true
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-            assertThat(value).isTrue()
-
-            // WHEN the repo is cleared
-            activeNotificationListRepository.activeNotifications.value = ActiveNotificationsStore()
-
-            // THEN the value transitions to false
-            assertThat(value).isFalse()
-        }
-
-    @Test
-    fun hasStatusBarNotifications_transitionsToTrue_whenRepoIsPopulated() =
-        testScope.runTest {
-            // GIVEN the repo is empty and value is false
-            activeNotificationListRepository.activeNotifications.value = ActiveNotificationsStore()
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-
-            assertThat(value).isFalse()
-
-            // WHEN the repo is populated
-            kosmos.notificationListenerSettingsRepository.showSilentStatusIcons.value = true
-            activeNotificationListRepository.activeNotifications.value =
-                kosmos.getPopulatedActiveNotificationsStore()
-
-            // THEN the value transitions to true
-            assertThat(value).isTrue()
-        }
-
-    @Test
-    fun hasStatusBarNotifications_isFalse_whenOnlyAmbientNotifsArePresent() =
-        testScope.runTest {
-            // GIVEN the store *only* contains an ambient notification
-            val ambientNotifKey = "ambient_notif_1"
-            val ambientNotif = activeNotificationModel(key = ambientNotifKey, isAmbient = true)
-            val ambientNotifMap = mapOf(ambientNotifKey to ambientNotif)
-
-            val ambientOnlyStore = ActiveNotificationsStore(individuals = ambientNotifMap)
-            assertThat(ambientOnlyStore.individuals).isNotEmpty()
-            activeNotificationListRepository.activeNotifications.value = ambientOnlyStore
-
-            // WHEN the flow is collected
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-
-            // THEN the value is false, as ambient notifs are filtered
-            assertThat(value).isFalse()
-        }
-
-    @Test
-    fun hasStatusBarNotifications_isFalse_whenOnlyBubbleNotifsArePresent() =
-        testScope.runTest {
-            // GIVEN the store *only* contains a notification that is an expanded bubble
-            val bubbleNotifKey = "bubble_notif_1"
-            val bubbleNotif = activeNotificationModel(key = bubbleNotifKey)
-            val bubbleNotifMap = mapOf(bubbleNotifKey to bubbleNotif)
-
-            // Mock that this specific key *is* an expanded bubble
-            whenever(kosmos.bubbles.isBubbleExpanded(eq(bubbleNotifKey))).thenReturn(true)
-
-            val bubbleOnlyStore = ActiveNotificationsStore(individuals = bubbleNotifMap)
-
-            assertThat(bubbleOnlyStore.individuals).isNotEmpty()
-            activeNotificationListRepository.activeNotifications.value = bubbleOnlyStore
-
-            // WHEN the flow is collected
-            val value by collectLastValue(underTest.hasStatusBarNotifications)
-
-            // THEN the value is false, as expanded bubbles are filtered
-            assertThat(value).isFalse()
-        }
 }

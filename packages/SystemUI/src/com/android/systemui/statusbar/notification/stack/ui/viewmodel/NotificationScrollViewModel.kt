@@ -26,39 +26,48 @@ import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.ObservableTransitionState.Idle
 import com.android.compose.animation.scene.ObservableTransitionState.Transition
-import com.android.compose.animation.scene.ObservableTransitionState.Transition.ChangeScene
-import com.android.compose.animation.scene.ObservableTransitionState.Transition.OverlayTransition
 import com.android.compose.animation.scene.OverlayKey
 import com.android.compose.animation.scene.SceneKey
+import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.systemui.Flags.bouncerTransitionStateToSnapshotflow
+import com.android.systemui.Flags.notifFocusableWithQsOpen
+import com.android.systemui.Flags.nsslUnclippedSinglePassRendering
 import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
 import com.android.systemui.common.ui.ConfigurationState
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.ExclusiveActivatable
+import com.android.systemui.log.table.Diffable
+import com.android.systemui.log.table.TableLogBuffer
+import com.android.systemui.log.table.TableRowLogger
+import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.notifications.ui.NotificationPlaceholderStateStorage
 import com.android.systemui.notifications.ui.YSpace
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
-import com.android.systemui.scene.shared.model.TransitionKeys.ToAlwaysOnDisplay
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
+import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
+import com.android.systemui.statusbar.notification.logging.dagger.NotificationStackVisibilityTableLog
 import com.android.systemui.statusbar.notification.stack.domain.interactor.LockscreenDisplayConfig
 import com.android.systemui.statusbar.notification.stack.domain.interactor.LockscreenNotificationsInteractor
 import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackAppearanceInteractor
+import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackVisibilityInteractor
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent
+import com.android.systemui.statusbar.notification.stack.shared.model.NotificationShadeChildType
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimClipping
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState
-import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationTransitionThresholds.EXPANSION_FOR_DELAYED_STACK_FADE_IN
-import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationTransitionThresholds.EXPANSION_FOR_MAX_SCRIM_ALPHA
+import com.android.systemui.util.compose.state.SnapshotFlowBuilder
 import com.android.systemui.util.kotlin.ActivatableFlowDumper
 import com.android.systemui.util.kotlin.ActivatableFlowDumperImpl
 import com.android.systemui.util.state.ObservableState
@@ -68,6 +77,7 @@ import dagger.Lazy
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +87,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 
 /** ViewModel which represents the state of the NSSL/Controller in the world of flexiglass */
 @SuppressLint("FlowExposedFromViewModel") // because all flows from this class are bound to a View
@@ -87,124 +98,40 @@ constructor(
     @ShadeDisplayAware private val configuration: ConfigurationState,
     placeholderStateStorage: NotificationPlaceholderStateStorage,
     private val stackAppearanceInteractor: NotificationStackAppearanceInteractor,
+    private val stackVisibilityInteractor: NotificationStackVisibilityInteractor,
+    @NotificationStackVisibilityTableLog private val stackVisibilityTableLogger: TableLogBuffer,
     private val lockscreenNotificationsInteractor: LockscreenNotificationsInteractor,
     brightnessMirrorShowingInteractorLazy: Lazy<BrightnessMirrorShowingInteractor>,
     private val shadeInteractor: ShadeInteractor,
     shadeModeInteractor: ShadeModeInteractor,
     private val remoteInputInteractor: RemoteInputInteractor,
     headsUpNotificationInteractor: HeadsUpNotificationInteractor,
-    sceneInteractor: SceneInteractor,
+    private val sceneInteractor: LegacySceneInteractor,
     // TODO(b/336364825) Remove Lazy when SceneContainerFlag is released. While the flag is off,
     //  creating this object too early results in a crash.
     keyguardInteractor: Lazy<KeyguardInteractor>,
     @ShadeDisplayAware configurationInteractor: ConfigurationInteractor,
     @ShadeDisplayAware private val context: Context,
+    @Main private val snapshotFlowBuilder: SnapshotFlowBuilder,
 ) :
     ActivatableFlowDumper by ActivatableFlowDumperImpl(dumpManager, "NotificationScrollViewModel"),
     ExclusiveActivatable() {
 
     override suspend fun onActivated() {
-        activateFlowDumper()
+        coroutineScope {
+            launch { activateFlowDumper() }
+
+            launch {
+                stackVisibilityInteractor.expandFraction
+                    .map { fraction -> fraction to sceneInteractor.transitionState.toStageString() }
+                    .logExpandFraction(stackVisibilityTableLogger)
+                    .collect {}
+            }
+        }
     }
 
-    private fun expandFractionWhileIdle(
-        currentScene: SceneKey,
-        currentOverlays: Set<OverlayKey>,
-    ): Float =
-        if (currentScene.showsNotifications() || Overlays.NotificationsShade in currentOverlays) {
-            1f
-        } else {
-            0f
-        }
-
-    private fun expandFractionDuringSceneChange(sceneChange: ChangeScene): Flow<Float> =
-        with(sceneChange) {
-            when {
-                // Remain fully expanded when transitioning to AOD, to enable fading out in place
-                // (i.e. no collapse animation).
-                (key == ToAlwaysOnDisplay) && fromScene.showsNotifications() -> flowOf(1f)
-
-                // Transitions following variable Shade expansion
-                isTransitioningBetween(Scenes.Gone, Scenes.Shade) ||
-                    isTransitioningBetween(Scenes.Occluded, Scenes.Shade) ||
-                    isTransitioning(from = Scenes.Shade, to = Scenes.Lockscreen) ->
-                    shadeInteractor.shadeExpansion
-
-                // Transitions following delayed variable QS expansion
-                isTransitioningBetween(Scenes.Gone, Scenes.QuickSettings) ->
-                    shadeInteractor.qsExpansion
-                        .map { qsExpansion ->
-                            // During QS expansion, increase fraction at same rate as scrim alpha,
-                            // but start when scrim alpha is at EXPANSION_FOR_DELAYED_STACK_FADE_IN.
-                            (qsExpansion / EXPANSION_FOR_MAX_SCRIM_ALPHA -
-                                    EXPANSION_FOR_DELAYED_STACK_FADE_IN)
-                                .coerceIn(0f, 1f)
-                        }
-                        .distinctUntilChanged()
-
-                // Special case: Keep collapsed when entering Lockscreen from Gone to avoid showing
-                // the stack early.
-                isTransitioning(from = Scenes.Gone, to = Scenes.Lockscreen) -> flowOf(0f)
-
-                // Stay fully expanded if Lockscreen is involved or both scenes show notifications
-                // (Covers: Lockscreen <-> Occluded|Communal|Dream, Shade <-> QuickSettings, etc.)
-                isTransitioningFromOrTo(Scenes.Lockscreen) ||
-                    (fromScene.showsNotifications() && toScene.showsNotifications()) -> flowOf(1f)
-
-                // Default to collapsed
-                // TODO(b/356596436): If notification shade overlay is open, we'll reach this point
-                //  and the expansion fraction in that case should be `shadeExpansion`.
-                else -> flowOf(0f)
-            }
-        }
-
-    val lockScreenToShadeTransitionProgress: Flow<Float> =
-        combine(shadeInteractor.shadeExpansion, sceneInteractor.transitionStateFlow) {
-                shadeExp,
-                transitionState ->
-                when (transitionState) {
-                    is Idle -> 0f
-                    is ChangeScene ->
-                        if (
-                            transitionState.isTransitioning(
-                                from = Scenes.Lockscreen,
-                                to = Scenes.Shade,
-                            )
-                        ) {
-                            shadeExp
-                        } else {
-                            0f
-                        }
-
-                    is Transition.OverlayTransition ->
-                        if (
-                            transitionState.currentScene == Scenes.Lockscreen &&
-                                transitionState.isTransitioning(to = Overlays.NotificationsShade)
-                        ) {
-                            shadeExp
-                        } else {
-                            0f
-                        }
-                }
-            }
-            .distinctUntilChanged()
-            .dumpWhileCollecting("lockScreenToShadeTransitionProgress")
-
-    private fun expandFractionDuringOverlayTransition(
-        transitionState: Transition,
-        currentScene: SceneKey,
-        currentOverlays: Set<OverlayKey>,
-    ): Flow<Float> =
-        when {
-            currentScene.showsNotifications() -> flowOf(1f)
-            transitionState.isTransitioningFromOrTo(Overlays.NotificationsShade) ->
-                shadeInteractor.shadeExpansion
-            Overlays.NotificationsShade in currentOverlays -> flowOf(1f)
-            else -> flowOf(0f)
-        }
-
     val qsExpandFraction: Flow<Float> =
-        shadeInteractor.qsExpansion.dumpWhileCollecting("qsExpandFraction")
+        shadeInteractor.qsExpansionFlow.dumpWhileCollecting("qsExpandFraction")
 
     /**
      * Level of height suppression state. Higher suppressionLevel number represents stricter
@@ -233,27 +160,73 @@ constructor(
 
     /** Are notification stack height updates suppressed? */
     val suppressHeightUpdates: Flow<HeightSuppressionState> =
-        sceneInteractor.transitionStateFlow
-            .map { state: ObservableTransitionState ->
-                when (state) {
-                    is Idle -> {
-                        if (state.currentScene == Scenes.QuickSettings) {
-                            HeightSuppressionState.EndHeightOnly
-                        } else HeightSuppressionState.None
+        if (bouncerTransitionStateToSnapshotflow()) {
+                snapshotFlowBuilder.snapshotFlow {
+                    val state = sceneInteractor.transitionState
+                    when (state) {
+                        is TransitionState.Idle -> {
+                            if (
+                                state.currentScene == Scenes.QuickSettings ||
+                                    Overlays.QuickSettingsShade in state.currentOverlays
+                            ) {
+                                HeightSuppressionState.EndHeightOnly
+                            } else HeightSuppressionState.None
+                        }
+                        is TransitionState.Transition -> {
+                            when {
+                                state.fromContent == Scenes.Lockscreen &&
+                                    (state.toContent == Overlays.Bouncer ||
+                                        state.toContent == Scenes.Gone) ->
+                                    HeightSuppressionState.All
+
+                                state.isTransitioningBetween(Scenes.Gone, Scenes.QuickSettings) ->
+                                    HeightSuppressionState.None
+
+                                state.isTransitioningFromOrTo(Scenes.QuickSettings) &&
+                                    !state.isTransitioning(to = Scenes.Shade) ->
+                                    HeightSuppressionState.EndHeightOnly
+
+                                state.isTransitioningFromOrTo(Overlays.QuickSettingsShade) &&
+                                    !state.isTransitioning(to = Overlays.NotificationsShade) ->
+                                    HeightSuppressionState.EndHeightOnly
+
+                                else -> HeightSuppressionState.None
+                            }
+                        }
                     }
-                    is Transition -> {
-                        if (
-                            state.fromContent == Scenes.Lockscreen &&
-                                (state.toContent == Overlays.Bouncer ||
-                                    state.toContent == Scenes.Gone)
-                        ) {
-                            HeightSuppressionState.All
-                        } else if (
-                            state.isTransitioningFromOrTo(Scenes.QuickSettings) &&
-                                !state.isTransitioning(to = Scenes.Shade)
-                        ) {
-                            HeightSuppressionState.EndHeightOnly
-                        } else HeightSuppressionState.None
+                }
+            } else {
+                sceneInteractor.transitionStateFlow.map { state: ObservableTransitionState ->
+                    when (state) {
+                        is ObservableTransitionState.Idle -> {
+                            if (
+                                state.currentScene == Scenes.QuickSettings ||
+                                    Overlays.QuickSettingsShade in state.currentOverlays
+                            ) {
+                                HeightSuppressionState.EndHeightOnly
+                            } else HeightSuppressionState.None
+                        }
+                        is ObservableTransitionState.Transition -> {
+                            when {
+                                state.fromContent == Scenes.Lockscreen &&
+                                    (state.toContent == Overlays.Bouncer ||
+                                        state.toContent == Scenes.Gone) ->
+                                    HeightSuppressionState.All
+
+                                state.isTransitioningBetween(Scenes.Gone, Scenes.QuickSettings) ->
+                                    HeightSuppressionState.None
+
+                                state.isTransitioningFromOrTo(Scenes.QuickSettings) &&
+                                    !state.isTransitioning(to = Scenes.Shade) ->
+                                    HeightSuppressionState.EndHeightOnly
+
+                                state.isTransitioningFromOrTo(Overlays.QuickSettingsShade) &&
+                                    !state.isTransitioning(to = Overlays.NotificationsShade) ->
+                                    HeightSuppressionState.EndHeightOnly
+
+                                else -> HeightSuppressionState.None
+                            }
+                        }
                     }
                 }
             }
@@ -265,38 +238,63 @@ constructor(
      * transitioning from Shade to QuickSettings scenes.
      */
     val expandFraction: Flow<Float> =
-        combine(sceneInteractor.transitionStateFlow, sceneInteractor.currentOverlays) {
-                transitionState,
-                currentOverlays ->
-                Pair(transitionState, currentOverlays)
-            }
-            .flatMapLatestConflated { (transitionState, currentOverlays) ->
-                when (transitionState) {
-                    is Idle ->
-                        flowOf(
-                            expandFractionWhileIdle(transitionState.currentScene, currentOverlays)
-                        )
+        stackVisibilityInteractor.expandFraction.dumpWhileCollecting("expandFraction")
 
-                    is ChangeScene -> expandFractionDuringSceneChange(transitionState)
+    /**
+     * The width fraction to apply to the shelf, in the range [0..1]. 0 indicates the shelf width
+     * should be minimal (fitting up to 4 icons), 1 indicates the shelf should be as wide as the
+     * notification rows.
+     */
+    val shelfWidthFraction: Flow<Float> =
+        sceneInteractor.transitionStateFlow
+            .flatMapLatest { transitionState ->
+                with(transitionState) {
+                    when (this) {
+                        is Transition ->
+                            when {
+                                isLockscreenToShadeTransition() -> progress
+                                isTransitioningFromOrTo(Scenes.Shade) ||
+                                    isTransitioningFromOrTo(Overlays.NotificationsShade) ->
+                                    flowOf(1f)
 
-                    is OverlayTransition ->
-                        expandFractionDuringOverlayTransition(
-                            transitionState = transitionState,
-                            currentScene = transitionState.currentScene,
-                            currentOverlays = currentOverlays,
-                        )
+                                else -> flowOf(0f)
+                            }
+
+                        is Idle ->
+                            flowOf(
+                                if (isScrollableStackActive(currentScene, currentOverlays)) {
+                                    1f
+                                } else {
+                                    0f
+                                }
+                            )
+                    }
                 }
             }
             .distinctUntilChanged()
-            .dumpWhileCollecting("expandFraction")
+            .dumpWhileCollecting("shelfWidthFraction")
 
     val animationsEnabled
         get() = shadeInteractor.isShadeTouchable.dumpWhileCollecting("animationsEnabled")
 
-    /** Whether or not Split Shade is enabled. */
-    val isSplitShade: Flow<Boolean> =
-        shadeModeInteractor.shadeMode
-            .map { shadeMode -> shadeMode is ShadeMode.Split }
+    /**
+     * Whether the shade layout is full width (edge to edge) or wide (half-screen notifications).
+     */
+    val isFullWidthShade: Flow<Boolean> = shadeModeInteractor.isFullWidthShadeFlow
+
+    /**
+     * Whether NSSL should use accordion expansion during the shade expansion gesture.
+     *
+     * Accordion expansion refers to the stretching visual effect of the notification stack during a
+     * pull-down gesture, where the stack starts compressed (e.g., at 50% of its final height) and
+     * scales up to 100% as the expansion fraction increases.
+     *
+     * This is disabled (returns false) for Dual Shade because it uses a floating card layout, where
+     * NSSL height should expand 1:1 with the container.
+     */
+    val useAccordionExpansion: Flow<Boolean> =
+        shadeModeInteractor.shadeModeFlow
+            .map { shadeMode -> shadeMode != ShadeMode.Dual }
             .distinctUntilChanged()
 
     data class SidePaddingConfig(
@@ -314,26 +312,23 @@ constructor(
     )
 
     val sidePaddingConfig: Flow<SidePaddingConfig> =
-        combine(shadeModeInteractor.shadeMode, configurationInteractor.onAnyConfigurationChange) {
+        combine(shadeModeInteractor.shadeModeFlow, configurationInteractor.configurationValues) {
                 shadeMode,
-                _ ->
-                with(context.resources) {
-                    val orientation = configuration.orientation
-                    val baseSidePaddings =
-                        getDimensionPixelSize(
-                            when (shadeMode) {
-                                ShadeMode.Single -> R.dimen.notification_side_paddings_single
-                                ShadeMode.Dual -> R.dimen.notification_side_paddings_dual
-                                ShadeMode.Split -> R.dimen.notification_side_paddings_split
-                            }
-                        )
-                    SidePaddingConfig(
-                        basePadding = baseSidePaddings,
-                        alignToInnerQqsTiles =
-                            shadeMode is ShadeMode.Single &&
-                                orientation == Configuration.ORIENTATION_LANDSCAPE,
+                config ->
+                val baseSidePaddings =
+                    context.resources.getDimensionPixelSize(
+                        when (shadeMode) {
+                            ShadeMode.Single -> R.dimen.notification_side_paddings_single
+                            ShadeMode.Dual -> R.dimen.notification_side_paddings_dual
+                            ShadeMode.Split -> R.dimen.notification_side_paddings_split
+                        }
                     )
-                }
+                SidePaddingConfig(
+                    basePadding = baseSidePaddings,
+                    alignToInnerQqsTiles =
+                        shadeMode is ShadeMode.Single &&
+                            config.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                )
             }
             .distinctUntilChanged()
             .dumpWhileCollecting("sidePaddingsConfig")
@@ -345,11 +340,11 @@ constructor(
      * render effect with the max blur radius)
      */
     private val blurFraction: Flow<Float> =
-        if (SceneContainerFlag.isEnabled) {
-            shadeModeInteractor.shadeMode
+        if (SceneContainerFlag.isEnabled && DualShadeFlag.isEnabled) {
+            shadeModeInteractor.shadeModeFlow
                 .flatMapLatest { shadeMode ->
                     when (shadeMode) {
-                        ShadeMode.Dual -> shadeInteractor.qsExpansion
+                        ShadeMode.Dual -> shadeInteractor.qsExpansionFlow
                         else -> flowOf(0f)
                     }
                 }
@@ -384,8 +379,22 @@ constructor(
                 blurFraction.map { it != 1f }.distinctUntilChanged(),
                 brightnessMirrorShowing,
                 headsUpNotificationInteractor.hasPinnedRows,
-            ) { blurIsPartial, brightnessMirrorShowing, hasPinnedHun ->
-                (blurIsPartial || hasPinnedHun) && !brightnessMirrorShowing
+                sceneInteractor.currentOverlays
+                    .map { Overlays.Bouncer in it }
+                    .distinctUntilChanged(),
+                sceneInteractor.transitionStateFlow
+                    .map { state -> state is Idle && state.currentScene == Scenes.QuickSettings }
+                    .distinctUntilChanged(),
+            ) {
+                blurIsPartial,
+                brightnessMirrorShowing,
+                hasPinnedHun,
+                isBouncerShowing,
+                isInQuickSettingsScene ->
+                (blurIsPartial || hasPinnedHun) &&
+                    !brightnessMirrorShowing &&
+                    !isBouncerShowing &&
+                    !(isInQuickSettingsScene && notifFocusableWithQsOpen())
             }
             .distinctUntilChanged()
             .dumpWhileCollecting("interactive")
@@ -410,12 +419,20 @@ constructor(
         }
     }
 
+    /** Whether allowed to generate AnimationEvents for [LockscreenDisplayConfig] changes. */
+    val shouldAnimateLockscreenDisplayConfigChange: Flow<Boolean> =
+        combine(animationsEnabled, stackVisibilityInteractor.isStackAtAllVisible, Boolean::and)
+
     /** Whether the Notification Stack is visibly on the lockscreen scene. */
     val isShowingStackOnLockscreen: Flow<Boolean> =
         sceneInteractor.transitionStateFlow
             .mapNotNull { state ->
-                state.isIdle(Scenes.Lockscreen) ||
-                    state.isTransitioning(from = Scenes.Lockscreen, to = Scenes.Shade)
+                if (state is Idle) {
+                    state.currentScene == Scenes.Lockscreen &&
+                        Overlays.NotificationsShade !in state.currentOverlays
+                } else {
+                    state.isLockscreenToShadeTransition()
+                }
             }
             .distinctUntilChanged()
 
@@ -426,20 +443,51 @@ constructor(
     val isCurrentSceneLockscreen =
         sceneInteractor.currentScene.map { it == Scenes.Lockscreen }.distinctUntilChanged()
 
+    /**
+     * Emits the logical child view types that should temporarily bypass the legacy
+     * NotificationStackScrollLayout's standard clipping bounds. We do this to ensure that
+     * notifications can smoothly animate during the shared element transition (e.g., from the
+     * Lockscreen to the Shade) without being incorrectly cropped by the expanding bounds.
+     */
+    val unclippedChildTypes: Flow<Set<NotificationShadeChildType>> =
+        shadeModeInteractor.shadeModeFlow
+            .flatMapLatestConflated { shadeMode ->
+                when (shadeMode) {
+                    is ShadeMode.Dual ->
+                        sceneInteractor.transitionStateFlow.map { transition ->
+                            if (transition.isTransitioning(to = Overlays.NotificationsShade)) {
+                                setOf(
+                                    NotificationShadeChildType.NotificationRow,
+                                    NotificationShadeChildType.Shelf,
+                                    NotificationShadeChildType.SectionHeader,
+                                )
+                            } else {
+                                emptySet()
+                            }
+                        }
+                    else -> flowOf(emptySet())
+                }
+            }
+            .distinctUntilChanged()
+
     val allowScrimClipping: Flow<Boolean> =
-        shadeModeInteractor.shadeMode
+        shadeModeInteractor.shadeModeFlow
             .flatMapLatestConflated { shadeMode ->
                 @Suppress("DEPRECATION") // to handle split shade
                 when (shadeMode) {
                     is ShadeMode.Dual ->
-                        // Don't clip notifications while we are opening the DualShade panel to
-                        // enable the shared element transition.
-                        sceneInteractor.transitionStateFlow.map { transition ->
-                            !transition.isTransitioning(to = Overlays.NotificationsShade)
+                        if (nsslUnclippedSinglePassRendering()) {
+                            flowOf(true)
+                        } else {
+                            // Don't clip notifications while we are opening the DualShade panel to
+                            // enable the shared element transition.
+                            sceneInteractor.transitionStateFlow.map { transition ->
+                                !transition.isTransitioning(to = Overlays.NotificationsShade)
+                            }
                         }
 
                     is ShadeMode.Split -> flowOf(true)
-                    is ShadeMode.Single -> shadeInteractor.qsExpansion.map { it < 0.5f }
+                    is ShadeMode.Single -> shadeInteractor.qsExpansionFlow.map { it < 0.5f }
                 }
             }
             .distinctUntilChanged()
@@ -487,11 +535,11 @@ constructor(
 
     /** Flow of the scrim clipping radius. */
     val scrimClippingRadius: Flow<Int> =
-        shadeModeInteractor.shadeMode
+        shadeModeInteractor.shadeModeFlow
             .flatMapLatest { shadeMode ->
                 configuration.getDimensionPixelOffset(
                     if (shadeMode is ShadeMode.Dual) {
-                        R.dimen.overlay_shade_panel_shape_radius
+                        R.dimen.overlay_panel_shape_radius
                     } else {
                         R.dimen.notification_scrim_corner_radius
                     }
@@ -504,6 +552,9 @@ constructor(
 
     /** Vertical bounds for the user visible area of the notification stack. */
     val stackBounds: ObservableState<YSpace> = placeholderStateStorage.stackBounds
+
+    /** Vertical bounds of the media player in ShadeScene. */
+    val shadeMediaBounds: ObservableState<YSpace> = placeholderStateStorage.shadeMediaBounds
 
     /** Vertical bounds of the top HUN. */
     val headsUpBounds: ObservableState<YSpace> = placeholderStateStorage.hunBounds
@@ -523,7 +574,8 @@ constructor(
     val shadeScrollState: Flow<ShadeScrollState> = stackAppearanceInteractor.shadeScrollState
 
     /** Receives the amount (px) that the stack should scroll due to internal expansion. */
-    val syntheticScrollConsumer: (Float) -> Unit = stackAppearanceInteractor::setSyntheticScroll
+    val syntheticScrollEventConsumer: (Float) -> Unit =
+        stackAppearanceInteractor::scrollSyntheticallyBy
 
     /** Receives an event to scroll the stack up or down. */
     val accessibilityScrollEventConsumer: (AccessibilityScrollEvent) -> Unit =
@@ -543,12 +595,11 @@ constructor(
 
     /** Whether the notification stack is scrollable or not. */
     val isScrollable: Flow<Boolean> =
-        combine(sceneInteractor.currentScene, sceneInteractor.currentOverlays) {
-                currentScene,
-                currentOverlays ->
-                currentScene.showsScrollableStack() ||
-                    currentOverlays.any { it.showsScrollableStack() }
-            }
+        combine(
+                sceneInteractor.currentScene,
+                sceneInteractor.currentOverlays,
+                ::isScrollableStackActive,
+            )
             .dumpWhileCollecting("isScrollable")
 
     /** Whether the notification stack is displayed in doze mode. */
@@ -577,7 +628,14 @@ constructor(
         }
     }
 
-    private fun ContentKey.showsScrollableStack(): Boolean {
+    private fun isScrollableStackActive(
+        currentScene: SceneKey,
+        currentOverlays: Set<OverlayKey>,
+    ): Boolean {
+        return currentScene == Scenes.Shade || Overlays.NotificationsShade in currentOverlays
+    }
+
+    private fun ContentKey.isNotificationsShade(): Boolean {
         return when (this) {
             Overlays.NotificationsShade,
             Scenes.Shade -> true
@@ -586,13 +644,49 @@ constructor(
         }
     }
 
-    private fun SceneKey.showsNotifications(): Boolean {
-        return when (this) {
-            Scenes.Lockscreen,
-            Scenes.Shade,
-            Scenes.QuickSettings -> true
+    private fun ObservableTransitionState.isLockscreenToShadeTransition(): Boolean {
+        return this is Transition &&
+            fromContent == Scenes.Lockscreen &&
+            toContent.isNotificationsShade()
+    }
 
-            else -> false
+    private fun TransitionState.toStageString(): String {
+        return when (this) {
+            is TransitionState.Idle -> "Idle(currentScene=${currentScene.debugName})"
+            is TransitionState.Transition ->
+                "Transition(from=${fromContent.debugName}, to=${toContent.debugName})"
+        }
+    }
+
+    private fun Flow<Pair<Float, String>>.logExpandFraction(
+        tableLogBuffer: TableLogBuffer
+    ): Flow<Float> {
+        return this.map { (fraction, stage) -> DiffableExpandFraction(fraction, stage) }
+            .logDiffsForTable(tableLogBuffer, initialValue = DiffableExpandFraction(0f, "initial"))
+            .map { it.fraction }
+    }
+
+    private class DiffableExpandFraction(val fraction: Float, val stage: String) :
+        Diffable<DiffableExpandFraction> {
+        private val description
+            get() = if (stage != "") "$fraction [$stage]" else "$fraction"
+
+        override fun logDiffs(prevVal: DiffableExpandFraction, row: TableRowLogger) {
+            if (shouldLogFraction(prevVal.fraction) || stage != prevVal.stage) {
+                row.logChange(COLUMN_NAME, description)
+            }
+        }
+
+        private fun shouldLogFraction(prevFraction: Float): Boolean {
+            return if (fraction != prevFraction) {
+                fraction == 0f || fraction == 1f || prevFraction == 0f || prevFraction == 1f
+            } else {
+                false
+            }
+        }
+
+        private companion object {
+            private const val COLUMN_NAME = "expandFraction"
         }
     }
 

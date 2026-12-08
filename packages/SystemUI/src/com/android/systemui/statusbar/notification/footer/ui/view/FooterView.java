@@ -43,6 +43,7 @@ import androidx.annotation.NonNull;
 
 import com.android.internal.graphics.ColorUtils;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.dump.util.DumpUtilsKt;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
@@ -52,7 +53,6 @@ import com.android.systemui.statusbar.notification.stack.AnimationProperties;
 import com.android.systemui.statusbar.notification.stack.ExpandableViewState;
 import com.android.systemui.statusbar.notification.stack.ViewState;
 import com.android.systemui.util.DrawableDumpKt;
-import com.android.systemui.util.DumpUtilsKt;
 
 import java.io.PrintWriter;
 import java.util.function.Consumer;
@@ -83,8 +83,17 @@ public class FooterView extends StackScrollerDecorView {
         return findViewById(R.id.content);
     }
 
+    @Override
     protected View findSecondaryView() {
         return findViewById(R.id.dismiss_text);
+    }
+
+    @Override
+    protected void finalizeSecondaryViewVisibilityAfterAnimation() {
+        if (!isSecondaryVisible() && mSecondaryView != null
+                && mSecondaryView.getVisibility() != View.INVISIBLE) {
+            mSecondaryView.setVisibility(View.INVISIBLE);
+        }
     }
 
     /** Whether the "Clear all" button is currently visible. */
@@ -114,6 +123,9 @@ public class FooterView extends StackScrollerDecorView {
     public void setClearAllButtonVisible(boolean visible, boolean animate,
             Consumer<Boolean> onAnimationEnded) {
         setSecondaryVisible(visible, animate, onAnimationEnded);
+        if (mClearAllButton != null) {
+            mClearAllButton.setFocusable(visible);
+        }
     }
 
     /** See {@link this#setShouldBeHidden} below. */
@@ -236,6 +248,9 @@ public class FooterView extends StackScrollerDecorView {
         }
         super.onFinishInflate();
         mClearAllButton = (FooterViewButton) findSecondaryView();
+        if (mClearAllButton != null) {
+            mClearAllButton.setFocusable(isClearAllButtonVisible());
+        }
         mSettingsButton = findViewById(R.id.settings_button);
         mHistoryButton = findViewById(R.id.history_button);
         mSeenNotifsFooterTextView = findViewById(R.id.unlock_prompt_footer);

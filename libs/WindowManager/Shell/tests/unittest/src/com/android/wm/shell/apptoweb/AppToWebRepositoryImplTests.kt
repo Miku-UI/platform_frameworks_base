@@ -26,12 +26,10 @@ import android.content.pm.ResolveInfo
 import android.content.res.Resources
 import android.net.Uri
 import android.os.UserHandle
-import android.platform.test.annotations.EnableFlags
 import android.test.mock.MockContext
 import android.testing.AndroidTestingRunner
 import androidx.core.net.toUri
 import androidx.test.filters.SmallTest
-import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
@@ -126,17 +124,11 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
             )
         shellInit.init()
 
-        if (Flags.enableEnhancedAppToWebTransition()) {
-            val callbackCaptor = argumentCaptor<LauncherApps.Callback>()
-            verify(launcherApps).registerCallback(callbackCaptor.capture())
-            launcherAppsCallback = callbackCaptor.firstValue
-            whenever(
-                    mockResources.getStringArray(
-                        R.array.config_appToWebFirstRunPromptExemptPackages
-                    )
-                )
-                .thenReturn(emptyArray<String>())
-        }
+        val callbackCaptor = argumentCaptor<LauncherApps.Callback>()
+        verify(launcherApps).registerCallback(callbackCaptor.capture())
+        launcherAppsCallback = callbackCaptor.firstValue
+        whenever(mockResources.getStringArray(R.array.config_appToWebFirstRunPromptExemptPackages))
+            .thenReturn(emptyArray<String>())
     }
 
     @After
@@ -230,7 +222,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_isFirstRunPromptShown() {
         // TaskInfo with the same package as `taskInfo` but with different taskId.
         val taskInfo2 =
@@ -250,7 +241,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_removedOnTaskVanished() {
         // Show the first-run prompt for `taskInfo`.
         appToWebRepository.onFirstRunPromptShown(taskInfo)
@@ -263,7 +253,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_resourceFlag() {
         val taskInfoWithCapturedLink =
             createTaskInfo().apply {
@@ -281,7 +270,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_packageRemoved() {
         val taskInfoWithCapturedLink =
             createTaskInfo().apply {
@@ -304,7 +292,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_packageUnavailable() {
         val taskInfoWithCapturedLink =
             createTaskInfo().apply {
@@ -328,7 +315,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_alreadyShown() {
         val taskInfoWithCapturedLink =
             createTaskInfo().apply {
@@ -345,7 +331,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun firstRunPrompt_browserApp() {
         val browserPackageName = "com.android.chrome"
         val nonBrowserPackageName = "not.browser"
@@ -384,7 +369,79 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
+    fun firstRunPrompt_suppressedForBrowserBaseActivity() {
+        val browserPackageName = "com.android.chrome"
+        val nonBrowserPackageName = "not.browser"
+        val browserResolveInfo =
+            ResolveInfo().apply {
+                activityInfo = ActivityInfo()
+                handleAllWebDataURI = true
+            }
+        whenever(mockPackageManager.queryIntentActivitiesAsUser(any(), anyInt(), anyInt()))
+            .thenAnswer {
+                val intent = it.getArgument<Intent>(0)
+                if (intent.getPackage() == browserPackageName) {
+                    listOf(browserResolveInfo)
+                } else {
+                    emptyList()
+                }
+            }
+        val taskInfoWithCapturedLink =
+            createTaskInfo().apply {
+                taskId = taskInfo.taskId + 1
+                baseActivity = ComponentName(browserPackageName, "")
+                topActivity = ComponentName(nonBrowserPackageName, "")
+                capturedLink = TEST_CAPTURED_URI
+            }
+
+        // Base is browser -> should return false and suppressed
+        assertFalse(appToWebRepository.shouldShowFirstRunPrompt(taskInfoWithCapturedLink))
+
+        // Change base to non-browser (simulating task change or repo state)
+        taskInfoWithCapturedLink.baseActivity = ComponentName(nonBrowserPackageName, "")
+        // Should still be false because it's suppressed
+        assertFalse(appToWebRepository.shouldShowFirstRunPrompt(taskInfoWithCapturedLink))
+    }
+
+    @Test
+    fun firstRunPrompt_suppressedClearedOnTaskVanished() {
+        val browserPackageName = "com.android.chrome"
+        val nonBrowserPackageName = "not.browser"
+        val browserResolveInfo =
+            ResolveInfo().apply {
+                activityInfo = ActivityInfo()
+                handleAllWebDataURI = true
+            }
+        whenever(mockPackageManager.queryIntentActivitiesAsUser(any(), anyInt(), anyInt()))
+            .thenAnswer {
+                val intent = it.getArgument<Intent>(0)
+                if (intent.getPackage() == browserPackageName) {
+                    listOf(browserResolveInfo)
+                } else {
+                    emptyList()
+                }
+            }
+        val taskInfoWithCapturedLink =
+            createTaskInfo().apply {
+                taskId = taskInfo.taskId + 1
+                baseActivity = ComponentName(browserPackageName, "")
+                topActivity = ComponentName(nonBrowserPackageName, "")
+                capturedLink = TEST_CAPTURED_URI
+            }
+
+        // Base is browser -> should return false and suppressed
+        assertFalse(appToWebRepository.shouldShowFirstRunPrompt(taskInfoWithCapturedLink))
+
+        // Task vanished
+        appToWebRepository.onTaskVanished(taskInfoWithCapturedLink)
+
+        // Change base to non-browser
+        taskInfoWithCapturedLink.baseActivity = ComponentName(nonBrowserPackageName, "")
+        // Should now be true
+        assertTrue(appToWebRepository.shouldShowFirstRunPrompt(taskInfoWithCapturedLink))
+    }
+
+    @Test
     fun firstRunPrompt_exemptPackage() {
         val exemptPackageName = "exempt.package"
         whenever(mockResources.getStringArray(R.array.config_appToWebFirstRunPromptExemptPackages))
@@ -410,7 +467,47 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
+    fun firstRunPrompt_ackedOriginalTopPackageAfterTaskMutates() {
+        val originalBasePackage = "org.base"
+        val originalTopPackage = "org.top"
+        val newBasePackage = "org.new.base"
+        val newTopPackage = "org.new.top"
+
+        // 1. Create a task with the original activities
+        val task =
+            createTaskInfo().apply {
+                taskId = TEST_TASK_ID + 10
+                baseActivity = ComponentName(originalBasePackage, "")
+                topActivity = ComponentName(originalTopPackage, "")
+                capturedLink = TEST_CAPTURED_URI
+            }
+
+        // 2. Decide to show the prompt (this caches the original topPackage in the repo)
+        assertTrue(appToWebRepository.shouldShowFirstRunPrompt(task))
+
+        // 3. Mutate the task's activities to simulate the user navigating before ACKing
+        task.baseActivity = ComponentName(newBasePackage, "")
+        task.topActivity = ComponentName(newTopPackage, "")
+
+        // 4. Ack the prompt. This should use the cached original topPackage,
+        //    rather than the new mutated packages.
+        appToWebRepository.onFirstRunPromptAcked(task)
+
+        // 5. Create another task with the original base/top activity
+        val anotherTask =
+            createTaskInfo().apply {
+                taskId = TEST_TASK_ID + 11
+                baseActivity = ComponentName(originalBasePackage, "")
+                topActivity = ComponentName(originalTopPackage, "")
+                capturedLink = TEST_CAPTURED_URI
+            }
+
+        // 6. It should return false because we correctly acked the original top package,
+        //    despite the fact that the original task had changed by the time we acked.
+        assertFalse(appToWebRepository.shouldShowFirstRunPrompt(anotherTask))
+    }
+
+    @Test
     fun shouldShowFirstRunPrompt_returnsFalse_withRequireNonBrowserFlag() {
         val taskInfoWithFlag =
             createTaskInfo().apply {
@@ -423,7 +520,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun onInit_registersCallback_whenPromptIsSupported() {
         // Reset launcherApps mock to clear invocations from setUp()
         reset(launcherApps)
@@ -451,7 +547,6 @@ class AppToWebRepositoryImplTests : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_ENHANCED_APP_TO_WEB_TRANSITION)
     fun onInit_doesNotRegisterCallback_whenPromptNotSupported() {
         // Reset launcherApps mock to clear invocations from setUp()
         reset(launcherApps)

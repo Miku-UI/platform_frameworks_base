@@ -17,6 +17,7 @@
 package android.content.pm;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -24,6 +25,7 @@ import android.annotation.RequiresPermission;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
+import android.multiuser.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.Slog;
@@ -41,8 +43,6 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * Class holding the properties of a user that derive mostly from its user type.
- *
- * @hide
  */
 @SystemApi
 public final class UserProperties implements Parcelable {
@@ -54,6 +54,7 @@ public final class UserProperties implements Parcelable {
     private static final String ATTR_SHOW_IN_SETTINGS = "showInSettings";
     private static final String ATTR_SHOW_IN_QUIET_MODE = "showInQuietMode";
     private static final String ATTR_SHOW_IN_SHARING_SURFACES = "showInSharingSurfaces";
+    private static final String ATTR_SHOW_IN_USER_SWITCHER = "showInUserSwitcher";
     private static final String ATTR_INHERIT_DEVICE_POLICY = "inheritDevicePolicy";
     private static final String ATTR_USE_PARENTS_CONTACTS = "useParentsContacts";
     private static final String ATTR_UPDATE_CROSS_PROFILE_INTENT_FILTERS_ON_OTA =
@@ -77,6 +78,7 @@ public final class UserProperties implements Parcelable {
     private static final String ATTR_PROFILE_API_VISIBILITY = "profileApiVisibility";
     private static final String ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN =
             "itemsRestrictedOnHomeScreen";
+    private static final String ATTR_ACCEPT_SHARED_TOKENS = "acceptSharedTokens";
 
     /** Index values of each property (to indicate whether they are present in this object). */
     @IntDef(prefix = "INDEX_", value = {
@@ -98,7 +100,9 @@ public final class UserProperties implements Parcelable {
             INDEX_CROSS_PROFILE_CONTENT_SHARING_STRATEGY,
             INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING,
             INDEX_PROFILE_API_VISIBILITY,
-            INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN
+            INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN,
+            INDEX_SHOW_IN_USER_SWITCHER,
+            INDEX_ACCEPT_SHARED_TOKENS
     })
     @Retention(RetentionPolicy.SOURCE)
     private @interface PropertyIndex {
@@ -122,14 +126,16 @@ public final class UserProperties implements Parcelable {
     private static final int INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING = 16;
     private static final int INDEX_PROFILE_API_VISIBILITY = 17;
     private static final int INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN = 18;
+    private static final int INDEX_SHOW_IN_USER_SWITCHER = 19;
+    private static final int INDEX_ACCEPT_SHARED_TOKENS = 20;
     /** A bit set, mapping each PropertyIndex to whether it is present (1) or absent (0). */
     private long mPropertiesPresent = 0;
 
 
     /**
      * Possible values for whether or how to show this user in the Launcher.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "SHOW_IN_LAUNCHER_", value = {
             SHOW_IN_LAUNCHER_UNKNOWN,
             SHOW_IN_LAUNCHER_WITH_PARENT,
@@ -139,39 +145,39 @@ public final class UserProperties implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ShowInLauncher {
     }
+
     /**
      * Indicates that the show in launcher value for this profile is unknown or unsupported.
-     * @hide
      */
     @TestApi
     @SuppressLint("UnflaggedApi") // b/306636213
     public static final int SHOW_IN_LAUNCHER_UNKNOWN = -1;
+
     /**
      * Suggests that the launcher should show this user's apps in the main tab.
      * That is, either this user is a full user, so its apps should be presented accordingly, or, if
      * this user is a profile, then its apps should be shown alongside its parent's apps.
-     * @hide
      */
     @TestApi
     public static final int SHOW_IN_LAUNCHER_WITH_PARENT = 0;
+
     /**
      * Suggests that the launcher should show this user's apps, but separately from the apps of this
      * user's parent.
-     * @hide
      */
     @TestApi
     public static final int SHOW_IN_LAUNCHER_SEPARATE = 1;
+
     /**
      * Suggests that the launcher should not show this user.
-     * @hide
      */
     @TestApi
     public static final int SHOW_IN_LAUNCHER_NO = 2;
 
     /**
      * Possible values for whether or how to show this user in the Settings app.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "SHOW_IN_SETTINGS_", value = {
             SHOW_IN_SETTINGS_UNKNOWN,
             SHOW_IN_SETTINGS_WITH_PARENT,
@@ -181,37 +187,64 @@ public final class UserProperties implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ShowInSettings {
     }
+
     /**
      * Indicates that the show in settings value for this profile is unknown or unsupported.
-     * @hide
      */
+    @Hide
     @SuppressLint("UnflaggedApi") // b/306636213
     public static final int SHOW_IN_SETTINGS_UNKNOWN = -1;
+
     /**
      * Suggests that the Settings app should show this user's apps in the main tab.
      * That is, either this user is a full user, so its apps should be presented accordingly, or, if
      * this user is a profile, then its apps should be shown alongside its parent's apps.
-     * @hide
      */
+    @Hide
     public static final int SHOW_IN_SETTINGS_WITH_PARENT = 0;
+
     /**
      * Suggests that the Settings app should show this user's apps, but separately from the apps of
      * this user's parent.
-     * @hide
      */
+    @Hide
     public static final int SHOW_IN_SETTINGS_SEPARATE = 1;
+
     /**
      * Suggests that the Settings app should not show this user.
-     * @hide
      */
+    @Hide
     public static final int SHOW_IN_SETTINGS_NO = 2;
+
+    /**
+     * Possible values for whether to show this user in the user switcher UI.
+     */
+    @Hide
+    @IntDef(prefix = "SHOW_IN_USER_SWITCHER_", value = {
+            SHOW_IN_USER_SWITCHER_NO,
+            SHOW_IN_USER_SWITCHER_YES,
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface ShowInUserSwitcher {
+    }
+
+    /**
+     * Suggests that the user switcher should display this full user.
+     */
+    @Hide
+    public static final int SHOW_IN_USER_SWITCHER_NO = 0;
+
+    /**
+     * Suggests that the user switcher should hide or filter out this full user.
+     */
+    @Hide
+    public static final int SHOW_IN_USER_SWITCHER_YES = 1;
 
     /**
      * Possible values for whether (and from whom) to inherit select user restrictions
      * or device policies.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "INHERIT_DEVICE_POLICY", value = {
             INHERIT_DEVICE_POLICY_NO,
             INHERIT_DEVICE_POLICY_FROM_PARENT,
@@ -219,12 +252,14 @@ public final class UserProperties implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface InheritDevicePolicy {
     }
+
     /**
      * Suggests that the given user profile should not inherit user restriction or device policy
      * from any other user. This is the default value for any new user type.
-     * @hide
      */
+    @Hide
     public static final int INHERIT_DEVICE_POLICY_NO = 0;
+
     /**
      * Suggests that the given user profile should inherit select user restrictions or
      * device policies from its parent profile.
@@ -232,9 +267,8 @@ public final class UserProperties implements Parcelable {
      *<p> All the user restrictions and device policies would be not propagated to the profile
      * with this property value. The {@link com.android.server.devicepolicy.DevicePolicyEngine}
      * uses this property to determine and propagate only select ones to the given profile.
-     *
-     * @hide
      */
+    @Hide
     public static final int INHERIT_DEVICE_POLICY_FROM_PARENT = 1;
 
     /**
@@ -252,9 +286,8 @@ public final class UserProperties implements Parcelable {
      * CrossProfileIntentFilterAccessControlLevel allows us to protect against malicious changes in
      * user's {@link CrossProfileIntentFilter}s, which might add/remove
      * {@link CrossProfileIntentFilter} leading to unprecedented results.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_"}, value = {
             CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_ALL,
             CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM,
@@ -268,33 +301,29 @@ public final class UserProperties implements Parcelable {
      * CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_ALL signifies that irrespective of user we would
      * allow access (addition/modification/removal) for CrossProfileIntentFilter.
      * This is the default access control level.
-     *
-     * @hide
      */
+    @Hide
     public static final int CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_ALL = 0;
 
     /**
      * CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM signifies that only system/root user would
      * be able to access (addition/modification/removal) CrossProfileIntentFilter.
-     *
-     * @hide
      */
+    @Hide
     public static final int CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM = 10;
 
     /**
      * CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM_ADD_ONLY signifies that only system/root
      * user would be able to add CrossProfileIntentFilter but not modify/remove. Once added, it
      * cannot be modified or removed.
-     *
-     * @hide
      */
+    @Hide
     public static final int CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM_ADD_ONLY = 20;
 
     /**
      * Possible values for cross profile intent resolution strategy.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_"}, value = {
             CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_DEFAULT,
             CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_NO_FILTERING
@@ -308,27 +337,24 @@ public final class UserProperties implements Parcelable {
      * check if it needs to skip the initiating profile, resolves intent in target profile.
      * {@link DefaultCrossProfileResolver} also filters the {@link ResolveInfo} after intent
      * resolution based on their domain approval level
-     *
-     * @hide
      */
+    @Hide
     public static final int CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_DEFAULT = 0;
 
     /**
      * Signifies that there is no need to filter {@link ResolveInfo} after cross profile intent
      * resolution across. This strategy is for profile acting transparent to end-user and resolves
      * all allowed intent without giving any profile priority.
-     *
-     * @hide
      */
+    @Hide
     public static final int CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_NO_FILTERING = 1;
 
     /**
      * Possible values for the profile visibility when in quiet mode. This affects the profile data
      * and apps surfacing in Settings, sharing surfaces, and file picker surfaces. It signifies
      * whether the profile data and apps will be shown or not.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "SHOW_IN_QUIET_MODE_",
             value = {
@@ -371,9 +397,8 @@ public final class UserProperties implements Parcelable {
      * Possible values for the profile apps visibility in sharing surfaces. This indicates the
      * profile data and apps should be shown in separate tabs or mixed with its parent user's data
      * and apps in sharing surfaces and file picker surfaces.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "SHOW_IN_SHARING_SURFACES_",
             value = {
@@ -411,11 +436,11 @@ public final class UserProperties implements Parcelable {
      */
     @SuppressLint("UnflaggedApi") // b/306636213
     public static final int SHOW_IN_SHARING_SURFACES_NO = SHOW_IN_LAUNCHER_NO;
+
     /**
      * Possible values for cross profile content sharing strategy for this profile.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"CROSS_PROFILE_CONTENT_SHARING_"}, value = {
             CROSS_PROFILE_CONTENT_SHARING_UNKNOWN,
             CROSS_PROFILE_CONTENT_SHARING_NO_DELEGATION,
@@ -462,9 +487,8 @@ public final class UserProperties implements Parcelable {
      * Possible values for the profile visibility in public API surfaces. This indicates whether or
      * not the information linked to the profile (userId, package names) should not be returned in
      * API surfaces if a user is marked as hidden.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "PROFILE_API_VISIBILITY_",
             value = {
@@ -478,31 +502,28 @@ public final class UserProperties implements Parcelable {
 
     /**
      * The api visibility value for this profile user is undefined or unknown.
-     *
-     * @hide
      */
+    @Hide
     public static final int PROFILE_API_VISIBILITY_UNKNOWN = -1;
 
     /**
      * Indicates that information about this profile user should be shown in API surfaces.
-     *
-     * @hide
      */
+    @Hide
     public static final int PROFILE_API_VISIBILITY_VISIBLE = 0;
 
     /**
      * Indicates that information about this profile should be not be visible in API surfaces.
-     *
-     * @hide
      */
+    @Hide
     public static final int PROFILE_API_VISIBILITY_HIDDEN = 1;
 
 
     /**
      * Creates a UserProperties (intended for the SystemServer) that stores a reference to the given
      * default properties, which it uses for any property not subsequently set.
-     * @hide
      */
+    @Hide
     public UserProperties(@NonNull UserProperties defaultProperties) {
         mDefaultProperties = defaultProperties;
         mPropertiesPresent = 0;
@@ -513,8 +534,8 @@ public final class UserProperties implements Parcelable {
      * permissions.
      * Can only be used on the original version (one that won't throw on permission errors).
      * Note that, internally, this does not perform an exact copy.
-     * @hide
      */
+    @Hide
     @SuppressLint("MissingPermission")
     public UserProperties(UserProperties orig,
             boolean exposeAllFields,
@@ -540,6 +561,9 @@ public final class UserProperties implements Parcelable {
             setDeleteAppWithParent(orig.getDeleteAppWithParent());
             setAlwaysVisible(orig.getAlwaysVisible());
             setAllowStoppingUserWithDelayedLocking(orig.getAllowStoppingUserWithDelayedLocking());
+            if (Flags.addUserPropertyAcceptSharedTokens()) {
+                setAcceptSharedTokens(orig.getAcceptSharedTokens());
+            }
         }
         if (hasManagePermission) {
             // Add items that require MANAGE_USERS or stronger.
@@ -547,6 +571,7 @@ public final class UserProperties implements Parcelable {
             setUseParentsContacts(orig.getUseParentsContacts());
             setAuthAlwaysRequiredToDisableQuietMode(
                     orig.isAuthAlwaysRequiredToDisableQuietMode());
+            setShowInUserSwitcher(orig.getShowInUserSwitcher());
         }
         if (hasQueryOrManagePermission) {
             // Add items that require QUERY_USERS or stronger.
@@ -577,7 +602,10 @@ public final class UserProperties implements Parcelable {
         mPropertiesPresent |= (1L << index);
     }
 
-    /** @hide Returns the internal mPropertiesPresent value. Only for testing purposes. */
+    /**
+     * Returns the internal mPropertiesPresent value. Only for testing purposes.
+     */
+    @Hide
     @VisibleForTesting
     public long getPropertiesPresent() {
         return mPropertiesPresent;
@@ -593,7 +621,6 @@ public final class UserProperties implements Parcelable {
      *    and {@link #SHOW_IN_LAUNCHER_NO}.
      *
      * @return whether, and how, a profile should be shown in the Launcher.
-     * @hide
      */
     @TestApi
     public @ShowInLauncher int getShowInLauncher() {
@@ -601,7 +628,8 @@ public final class UserProperties implements Parcelable {
         if (mDefaultProperties != null) return mDefaultProperties.mShowInLauncher;
         throw new SecurityException("You don't have permission to query showInLauncher");
     }
-    /** @hide */
+
+    @Hide
     public void setShowInLauncher(@ShowInLauncher int val) {
         this.mShowInLauncher = val;
         setPresent(INDEX_SHOW_IN_LAUNCHER);
@@ -618,15 +646,16 @@ public final class UserProperties implements Parcelable {
      *    and {@link #SHOW_IN_SETTINGS_NO}.
      *
      * @return whether, and how, a profile should be shown in the Settings.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.MANAGE_USERS)
     public @ShowInSettings int getShowInSettings() {
         if (isPresent(INDEX_SHOW_IN_SETTINGS)) return mShowInSettings;
         if (mDefaultProperties != null) return mDefaultProperties.mShowInSettings;
         throw new SecurityException("You don't have permission to query mShowInSettings");
     }
-    /** @hide */
+
+    @Hide
     public void setShowInSettings(@ShowInSettings int val) {
         this.mShowInSettings = val;
         setPresent(INDEX_SHOW_IN_SETTINGS);
@@ -657,7 +686,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query ShowInQuietMode");
     }
-    /** @hide */
+
+    @Hide
     public void setShowInQuietMode(@ShowInQuietMode int showInQuietMode) {
         this.mShowInQuietMode = showInQuietMode;
         setPresent(INDEX_SHOW_IN_QUIET_MODE);
@@ -681,7 +711,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query ShowInSharingSurfaces");
     }
-    /** @hide */
+
+    @Hide
     public void setShowInSharingSurfaces(@ShowInSharingSurfaces int showInSharingSurfaces) {
         this.mShowInSharingSurfaces = showInSharingSurfaces;
         setPresent(INDEX_SHOW_IN_SHARING_SURFACES);
@@ -689,18 +720,43 @@ public final class UserProperties implements Parcelable {
     private int mShowInSharingSurfaces;
 
     /**
+     * Returns whether this user should be visible in the user switcher interface.
+     * <p>
+     * <b>Note:</b> This is only relevant for FULL users, since profiles don't appear
+     * in the user switcher anyway.
+     *
+     * @return {@link #SHOW_IN_USER_SWITCHER_YES} if this full user should be visible in the user
+     * switcher, {@link #SHOW_IN_USER_SWITCHER_NO} otherwise.
+     */
+    @Hide
+    @RequiresPermission(Manifest.permission.MANAGE_USERS)
+    public @ShowInUserSwitcher int getShowInUserSwitcher() {
+        if (isPresent(INDEX_SHOW_IN_USER_SWITCHER)) return mShowInUserSwitcher;
+        if (mDefaultProperties != null) return mDefaultProperties.mShowInUserSwitcher;
+        throw new SecurityException("You don't have permission to query showInUserSwitcher");
+    }
+
+    @Hide
+    public void setShowInUserSwitcher(@ShowInUserSwitcher int val) {
+        this.mShowInUserSwitcher = val;
+        setPresent(INDEX_SHOW_IN_USER_SWITCHER);
+    }
+    private @ShowInUserSwitcher int mShowInUserSwitcher;
+
+    /**
      * Returns whether a profile should be started when its parent starts (unless in quiet mode).
      * This only applies for users that have parents (i.e. for profiles).
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public boolean getStartWithParent() {
         if (isPresent(INDEX_START_WITH_PARENT)) return mStartWithParent;
         if (mDefaultProperties != null) return mDefaultProperties.mStartWithParent;
         throw new SecurityException("You don't have permission to query startWithParent");
     }
-    /** @hide */
+
+    @Hide
     public void setStartWithParent(boolean val) {
         this.mStartWithParent = val;
         setPresent(INDEX_START_WITH_PARENT);
@@ -713,14 +769,15 @@ public final class UserProperties implements Parcelable {
      * This only applies for users that have parents (i.e. for profiles).
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public boolean getDeleteAppWithParent() {
         if (isPresent(INDEX_DELETE_APP_WITH_PARENT)) return mDeleteAppWithParent;
         if (mDefaultProperties != null) return mDefaultProperties.mDeleteAppWithParent;
         throw new SecurityException("You don't have permission to query deleteAppWithParent");
     }
-    /** @hide */
+
+    @Hide
     public void setDeleteAppWithParent(boolean val) {
         this.mDeleteAppWithParent = val;
         setPresent(INDEX_DELETE_APP_WITH_PARENT);
@@ -733,14 +790,15 @@ public final class UserProperties implements Parcelable {
      * The intended usage is for the Communal Profile, which is running and accessible at all times.
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public boolean getAlwaysVisible() {
         if (isPresent(INDEX_ALWAYS_VISIBLE)) return mAlwaysVisible;
         if (mDefaultProperties != null) return mDefaultProperties.mAlwaysVisible;
         throw new SecurityException("You don't have permission to query alwaysVisible");
     }
-    /** @hide */
+
+    @Hide
     public void setAlwaysVisible(boolean val) {
         this.mAlwaysVisible = val;
         setPresent(INDEX_ALWAYS_VISIBLE);
@@ -755,14 +813,15 @@ public final class UserProperties implements Parcelable {
      * {@link #INHERIT_DEVICE_POLICY_FROM_PARENT} or {@link #INHERIT_DEVICE_POLICY_NO}
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public @InheritDevicePolicy int getInheritDevicePolicy() {
         if (isPresent(INDEX_INHERIT_DEVICE_POLICY)) return mInheritDevicePolicy;
         if (mDefaultProperties != null) return mDefaultProperties.mInheritDevicePolicy;
         throw new SecurityException("You don't have permission to query inheritDevicePolicy");
     }
-    /** @hide */
+
+    @Hide
     public void setInheritDevicePolicy(@InheritDevicePolicy int val) {
         this.mInheritDevicePolicy = val;
         setPresent(INDEX_INHERIT_DEVICE_POLICY);
@@ -780,18 +839,18 @@ public final class UserProperties implements Parcelable {
      *
      * Please note that in case of the clone profiles, only the allow-listed apps would be allowed
      * to access contacts across profiles and other apps will not see any contacts.
-     * TODO(b/256126819) Add link to the method returning apps allow-listed for app-cloning
      *
      * @return whether contacts access from an associated profile is enabled for the user
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.MANAGE_USERS)
     public boolean getUseParentsContacts() {
         if (isPresent(INDEX_USE_PARENTS_CONTACTS)) return mUseParentsContacts;
         if (mDefaultProperties != null) return mDefaultProperties.mUseParentsContacts;
         throw new SecurityException("You don't have permission to query useParentsContacts");
     }
-    /** @hide */
+
+    @Hide
     public void setUseParentsContacts(boolean val) {
         this.mUseParentsContacts = val;
         setPresent(INDEX_USE_PARENTS_CONTACTS);
@@ -808,8 +867,8 @@ public final class UserProperties implements Parcelable {
      * {@link com.android.server.pm.CrossProfileIntentFilter} with its parents during an OTA update.
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public boolean getUpdateCrossProfileIntentFiltersOnOTA() {
         if (isPresent(INDEX_UPDATE_CROSS_PROFILE_INTENT_FILTERS_ON_OTA)) {
             return mUpdateCrossProfileIntentFiltersOnOTA;
@@ -820,7 +879,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException("You don't have permission to query "
                 + "updateCrossProfileIntentFiltersOnOTA");
     }
-    /** @hide */
+
+    @Hide
     public void setUpdateCrossProfileIntentFiltersOnOTA(boolean val) {
         this.mUpdateCrossProfileIntentFiltersOnOTA = val;
         setPresent(INDEX_UPDATE_CROSS_PROFILE_INTENT_FILTERS_ON_OTA);
@@ -840,7 +900,8 @@ public final class UserProperties implements Parcelable {
         if (mDefaultProperties != null) return mDefaultProperties.mMediaSharedWithParent;
         throw new SecurityException("You don't have permission to query mediaSharedWithParent");
     }
-    /** @hide */
+
+    @Hide
     public void setMediaSharedWithParent(boolean val) {
         this.mMediaSharedWithParent = val;
         setPresent(INDEX_MEDIA_SHARED_WITH_PARENT);
@@ -859,7 +920,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query credentialShareableWithParent");
     }
-    /** @hide */
+
+    @Hide
     public void setCredentialShareableWithParent(boolean val) {
         this.mCredentialShareableWithParent = val;
         setPresent(INDEX_CREDENTIAL_SHAREABLE_WITH_PARENT);
@@ -872,8 +934,8 @@ public final class UserProperties implements Parcelable {
      * <p> Settings this field to true will ensure that the credential confirmation activity is
      * always shown whenever the user requests to disable quiet mode. The behavior of credential
      * checks is not guaranteed when the property is false and may vary depending on user types.
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.MANAGE_USERS)
     public boolean isAuthAlwaysRequiredToDisableQuietMode() {
         if (isPresent(INDEX_AUTH_ALWAYS_REQUIRED_TO_DISABLE_QUIET_MODE)) {
@@ -885,7 +947,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query authAlwaysRequiredToDisableQuietMode");
     }
-    /** @hide */
+
+    @Hide
     public void setAuthAlwaysRequiredToDisableQuietMode(boolean val) {
         this.mAuthAlwaysRequiredToDisableQuietMode = val;
         setPresent(INDEX_AUTH_ALWAYS_REQUIRED_TO_DISABLE_QUIET_MODE);
@@ -908,8 +971,8 @@ public final class UserProperties implements Parcelable {
      * locked when the user is stopped.
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public boolean getAllowStoppingUserWithDelayedLocking() {
         if (isPresent(INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING)) {
             return mAllowStoppingUserWithDelayedLocking;
@@ -920,7 +983,8 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query allowStoppingUserWithDelayedLocking");
     }
-    /** @hide */
+
+    @Hide
     public void setAllowStoppingUserWithDelayedLocking(boolean val) {
         this.mAllowStoppingUserWithDelayedLocking = val;
         setPresent(INDEX_ALLOW_STOPPING_USER_WITH_DELAYED_LOCKING);
@@ -931,8 +995,8 @@ public final class UserProperties implements Parcelable {
      * Returns the user's {@link CrossProfileIntentFilterAccessControlLevel}.
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public @CrossProfileIntentFilterAccessControlLevel int
             getCrossProfileIntentFilterAccessControl() {
         if (isPresent(INDEX_CROSS_PROFILE_INTENT_FILTER_ACCESS_CONTROL)) {
@@ -944,11 +1008,12 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException("You don't have permission to query "
                 + "crossProfileIntentFilterAccessControl");
     }
+
     /**
      * Sets {@link CrossProfileIntentFilterAccessControlLevel} for the user.
      * @param val access control for user
-     * @hide
      */
+    @Hide
     public void setCrossProfileIntentFilterAccessControl(
             @CrossProfileIntentFilterAccessControlLevel int val) {
         this.mCrossProfileIntentFilterAccessControl = val;
@@ -961,8 +1026,8 @@ public final class UserProperties implements Parcelable {
      * @return user's {@link CrossProfileIntentResolutionStrategy}.
      *
      * Only available to the SYSTEM uid.
-     * @hide
      */
+    @Hide
     public @CrossProfileIntentResolutionStrategy int getCrossProfileIntentResolutionStrategy() {
         if (isPresent(INDEX_CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY)) {
             return mCrossProfileIntentResolutionStrategy;
@@ -974,7 +1039,7 @@ public final class UserProperties implements Parcelable {
                 + "crossProfileIntentResolutionStrategy");
     }
 
-    /** @hide */
+    @Hide
     public void setCrossProfileIntentResolutionStrategy(
             @CrossProfileIntentResolutionStrategy int val) {
         this.mCrossProfileIntentResolutionStrategy = val;
@@ -1007,7 +1072,7 @@ public final class UserProperties implements Parcelable {
                 + "crossProfileContentSharingStrategy");
     }
 
-    /** @hide */
+    @Hide
     public void setCrossProfileContentSharingStrategy(
             @CrossProfileContentSharingStrategy int val) {
         this.mCrossProfileContentSharingStrategy = val;
@@ -1018,16 +1083,16 @@ public final class UserProperties implements Parcelable {
     /**
      * Returns the visibility of the profile user in API surfaces. Any information linked to the
      * profile (userId, package names) should be hidden API surfaces if a user is marked as hidden.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public @ProfileApiVisibility int getProfileApiVisibility() {
         if (isPresent(INDEX_PROFILE_API_VISIBILITY)) return mProfileApiVisibility;
         if (mDefaultProperties != null) return mDefaultProperties.mProfileApiVisibility;
         throw new SecurityException("You don't have permission to query profileApiVisibility");
     }
-    /** @hide */
+
+    @Hide
     @NonNull
     public void setProfileApiVisibility(@ProfileApiVisibility int profileApiVisibility) {
         this.mProfileApiVisibility = profileApiVisibility;
@@ -1036,8 +1101,8 @@ public final class UserProperties implements Parcelable {
     private @ProfileApiVisibility int mProfileApiVisibility;
 
     /**
-     * Returns whether a user (usually a profile) is allowed to have items such as Apps Pending
-     * Installation, Widgets, Custom App Shortcuts, etc. on Launcher home screen.
+     * Returns whether a user (usually a profile) is disallowed from having items such as
+     * Apps Pending Installation, Widgets, Custom App Shortcuts, etc. on Launcher home screen.
      *
      * <p> For a typical user/profile, this property will be false, allowing framework APIs to
      * provide information about such items to Launcher(s). When set true, framework APIs will
@@ -1047,9 +1112,8 @@ public final class UserProperties implements Parcelable {
      * Launcher home screen. Information about items such as App Icons, Deep Links, which can also
      * be accessed via other launcher components, such as All Apps Drawer is not restricted by this
      * property.
-     *
-     * @hide
      */
+    @Hide
     public boolean areItemsRestrictedOnHomeScreen() {
         if (isPresent(INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN)) {
             return mItemsRestrictedOnHomeScreen;
@@ -1060,12 +1124,32 @@ public final class UserProperties implements Parcelable {
         throw new SecurityException(
                 "You don't have permission to query mItemsRestrictedOnHomeScreen");
     }
-    /** @hide */
+
+    @Hide
     public void setItemsRestrictedOnHomeScreen(boolean val) {
         this.mItemsRestrictedOnHomeScreen = val;
         setPresent(INDEX_ITEMS_RESTRICTED_ON_HOME_SCREEN);
     }
     private boolean mItemsRestrictedOnHomeScreen;
+
+    /**
+     * Returns whether the user is allowed to accept shared tokens from other users.
+     *
+     * Only available to the SYSTEM uid.
+     */
+    @Hide
+    public boolean getAcceptSharedTokens() {
+        if (isPresent(INDEX_ACCEPT_SHARED_TOKENS)) return mAcceptSharedTokens;
+        if (mDefaultProperties != null) return mDefaultProperties.mAcceptSharedTokens;
+        throw new SecurityException("You don't have permission to query acceptSharedTokens");
+    }
+
+    @Hide
+    public void setAcceptSharedTokens(boolean val) {
+        this.mAcceptSharedTokens = val;
+        setPresent(INDEX_ACCEPT_SHARED_TOKENS);
+    }
+    private boolean mAcceptSharedTokens;
 
     @Override
     public String toString() {
@@ -1108,14 +1192,18 @@ public final class UserProperties implements Parcelable {
         s.append(getCrossProfileContentSharingStrategy());
         s.append(", mProfileApiVisibility="); s.append(getProfileApiVisibility());
         s.append(", mItemsRestrictedOnHomeScreen="); s.append(areItemsRestrictedOnHomeScreen());
+        s.append(", mShowInUserSwitcher="); s.append(getShowInUserSwitcher());
+        if (Flags.addUserPropertyAcceptSharedTokens()) {
+            s.append(", mAcceptSharedTokens="); s.append(getAcceptSharedTokens());
+        }
 
         return s;
     }
 
     /**
      * Print the UserProperties to the given PrintWriter.
-     * @hide
      */
+    @Hide
     public void println(PrintWriter pw, String prefix) {
         // Please print in increasing order of PropertyIndex.
         pw.println(prefix + "UserProperties:");
@@ -1144,6 +1232,10 @@ public final class UserProperties implements Parcelable {
                 + getCrossProfileContentSharingStrategy());
         pw.println(prefix + "    mProfileApiVisibility=" + getProfileApiVisibility());
         pw.println(prefix + "    mItemsRestrictedOnHomeScreen=" + areItemsRestrictedOnHomeScreen());
+        pw.println(prefix + "    mShowInUserSwitcher=" + getShowInUserSwitcher());
+        if (Flags.addUserPropertyAcceptSharedTokens()) {
+            pw.println(prefix + "    mAcceptSharedTokens=" + getAcceptSharedTokens());
+        }
     }
 
     /**
@@ -1153,8 +1245,8 @@ public final class UserProperties implements Parcelable {
      *
      * @param defaultUserPropertiesReference the default UserProperties to use for this user type.
      * @see #writeToXml
-     * @hide
      */
+    @Hide
     public UserProperties(
             TypedXmlPullParser parser,
             @NonNull UserProperties defaultUserPropertiesReference)
@@ -1168,8 +1260,8 @@ public final class UserProperties implements Parcelable {
      * Parses the given xml file and updates this UserProperties with its data.
      * I.e., if a piece of data is present in the xml, it will overwrite whatever was
      * previously stored in this UserProperties.
-     * @hide
      */
+    @Hide
     public void updateFromXml(TypedXmlPullParser parser)
             throws IOException, XmlPullParserException {
 
@@ -1191,6 +1283,9 @@ public final class UserProperties implements Parcelable {
                     break;
                 case ATTR_SHOW_IN_SHARING_SURFACES:
                     setShowInSharingSurfaces(parser.getAttributeInt(i));
+                    break;
+                case ATTR_SHOW_IN_USER_SWITCHER:
+                    setShowInUserSwitcher(parser.getAttributeInt(i));
                     break;
                 case ATTR_INHERIT_DEVICE_POLICY:
                     setInheritDevicePolicy(parser.getAttributeInt(i));
@@ -1234,6 +1329,11 @@ public final class UserProperties implements Parcelable {
                 case ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN:
                     setItemsRestrictedOnHomeScreen(parser.getAttributeBoolean(i));
                     break;
+                case ATTR_ACCEPT_SHARED_TOKENS:
+                    if (Flags.addUserPropertyAcceptSharedTokens()) {
+                        setAcceptSharedTokens(parser.getAttributeBoolean(i));
+                    }
+                    break;
                 default:
                     Slog.w(LOG_TAG, "Skipping unknown property " + attributeName);
             }
@@ -1246,8 +1346,8 @@ public final class UserProperties implements Parcelable {
      * The serializer should already be inside a tag in which to write the user properties.
      *
      * @see  #UserProperties(TypedXmlPullParser, UserProperties)
-     * @hide
      */
+    @Hide
     public void writeToXml(TypedXmlSerializer serializer)
             throws IOException, XmlPullParserException {
 
@@ -1266,6 +1366,9 @@ public final class UserProperties implements Parcelable {
         }
         if (isPresent(INDEX_SHOW_IN_SHARING_SURFACES)) {
             serializer.attributeInt(null, ATTR_SHOW_IN_SHARING_SURFACES, mShowInSharingSurfaces);
+        }
+        if (isPresent(INDEX_SHOW_IN_USER_SWITCHER)) {
+            serializer.attributeInt(null, ATTR_SHOW_IN_USER_SWITCHER, mShowInUserSwitcher);
         }
         if (isPresent(INDEX_INHERIT_DEVICE_POLICY)) {
             serializer.attributeInt(null, ATTR_INHERIT_DEVICE_POLICY,
@@ -1324,6 +1427,10 @@ public final class UserProperties implements Parcelable {
             serializer.attributeBoolean(null, ATTR_ITEMS_RESTRICTED_ON_HOME_SCREEN,
                     mItemsRestrictedOnHomeScreen);
         }
+        if (Flags.addUserPropertyAcceptSharedTokens() && isPresent(INDEX_ACCEPT_SHARED_TOKENS)) {
+            serializer.attributeBoolean(null, ATTR_ACCEPT_SHARED_TOKENS,
+                    mAcceptSharedTokens);
+        }
     }
 
     // For use only with an object that has already had any permission-lacking fields stripped out.
@@ -1335,6 +1442,7 @@ public final class UserProperties implements Parcelable {
         dest.writeInt(mShowInSettings);
         dest.writeInt(mShowInQuietMode);
         dest.writeInt(mShowInSharingSurfaces);
+        dest.writeInt(mShowInUserSwitcher);
         dest.writeInt(mInheritDevicePolicy);
         dest.writeBoolean(mUseParentsContacts);
         dest.writeBoolean(mUpdateCrossProfileIntentFiltersOnOTA);
@@ -1349,6 +1457,9 @@ public final class UserProperties implements Parcelable {
         dest.writeInt(mCrossProfileContentSharingStrategy);
         dest.writeInt(mProfileApiVisibility);
         dest.writeBoolean(mItemsRestrictedOnHomeScreen);
+        if (Flags.addUserPropertyAcceptSharedTokens()) {
+            dest.writeBoolean(mAcceptSharedTokens);
+        }
     }
 
     /**
@@ -1364,6 +1475,7 @@ public final class UserProperties implements Parcelable {
         mShowInSettings = source.readInt();
         mShowInQuietMode = source.readInt();
         mShowInSharingSurfaces = source.readInt();
+        mShowInUserSwitcher = source.readInt();
         mInheritDevicePolicy = source.readInt();
         mUseParentsContacts = source.readBoolean();
         mUpdateCrossProfileIntentFiltersOnOTA = source.readBoolean();
@@ -1378,6 +1490,9 @@ public final class UserProperties implements Parcelable {
         mCrossProfileContentSharingStrategy = source.readInt();
         mProfileApiVisibility = source.readInt();
         mItemsRestrictedOnHomeScreen = source.readBoolean();
+        if (Flags.addUserPropertyAcceptSharedTokens()) {
+            mAcceptSharedTokens = source.readBoolean();
+        }
     }
 
     @Override
@@ -1398,7 +1513,6 @@ public final class UserProperties implements Parcelable {
     /**
      * Builder for the SystemServer's {@link UserProperties}; see that class for documentation.
      * Intended for building default values (and so all properties are present in the built object).
-     * @hide
      */
     @TestApi
     @SuppressLint("UnflaggedApi") // b/306636213
@@ -1411,6 +1525,7 @@ public final class UserProperties implements Parcelable {
                 SHOW_IN_QUIET_MODE_PAUSED;
         private @ShowInSharingSurfaces int mShowInSharingSurfaces =
                 SHOW_IN_SHARING_SURFACES_SEPARATE;
+        private @ShowInUserSwitcher int mShowInUserSwitcher = SHOW_IN_USER_SWITCHER_YES;
         private @InheritDevicePolicy int mInheritDevicePolicy = INHERIT_DEVICE_POLICY_NO;
         private boolean mUseParentsContacts = false;
         private boolean mUpdateCrossProfileIntentFiltersOnOTA = false;
@@ -1429,36 +1544,35 @@ public final class UserProperties implements Parcelable {
                 CROSS_PROFILE_CONTENT_SHARING_NO_DELEGATION;
         private @ProfileApiVisibility int mProfileApiVisibility = 0;
         private boolean mItemsRestrictedOnHomeScreen = false;
+        private boolean mAcceptSharedTokens = false;
 
-        /**
-         * @hide
-         */
         @SuppressLint("UnflaggedApi") // b/306636213
         @TestApi
         public Builder() {}
 
-        /** @hide */
+        @Hide
         public Builder setShowInLauncher(@ShowInLauncher int showInLauncher) {
             mShowInLauncher = showInLauncher;
             return this;
         }
 
-        /** @hide */
+        @Hide
         public Builder setStartWithParent(boolean startWithParent) {
             mStartWithParent = startWithParent;
             return this;
         }
 
-        /** Sets the value for {@link #mShowInSettings}
-         * @hide
+        /**
+         * Sets the value for {@link #mShowInSettings}
          */
+        @Hide
         public Builder setShowInSettings(@ShowInSettings int showInSettings) {
             mShowInSettings = showInSettings;
             return this;
         }
 
-        /** Sets the value for {@link #mShowInQuietMode}
-         * @hide
+        /**
+         * Sets the value for {@link #mShowInQuietMode}
          */
         @TestApi
         @SuppressLint("UnflaggedApi") // b/306636213
@@ -1468,8 +1582,8 @@ public final class UserProperties implements Parcelable {
             return this;
         }
 
-        /** Sets the value for {@link #mShowInSharingSurfaces}.
-         * @hide
+        /**
+         * Sets the value for {@link #mShowInSharingSurfaces}.
          */
         @TestApi
         @SuppressLint("UnflaggedApi") // b/306636213
@@ -1479,33 +1593,42 @@ public final class UserProperties implements Parcelable {
             return this;
         }
 
-        /** Sets the value for {@link #mInheritDevicePolicy}
-         * @hide
+        @Hide
+        public Builder setShowInUserSwitcher(@ShowInUserSwitcher int showInUserSwitcher) {
+            mShowInUserSwitcher = showInUserSwitcher;
+            return this;
+        }
+
+        /**
+         * Sets the value for {@link #mInheritDevicePolicy}
          */
+        @Hide
         public Builder setInheritDevicePolicy(
                 @InheritDevicePolicy int inheritRestrictionsDevicePolicy) {
             mInheritDevicePolicy = inheritRestrictionsDevicePolicy;
             return this;
         }
 
-        /** @hide */
+        @Hide
         public Builder setUseParentsContacts(boolean useParentsContacts) {
             mUseParentsContacts = useParentsContacts;
             return this;
         }
 
-        /** Sets the value for {@link #mUpdateCrossProfileIntentFiltersOnOTA}
-         * @hide
+        /**
+         * Sets the value for {@link #mUpdateCrossProfileIntentFiltersOnOTA}
          */
+        @Hide
         public Builder setUpdateCrossProfileIntentFiltersOnOTA(boolean
                 updateCrossProfileIntentFiltersOnOTA) {
             mUpdateCrossProfileIntentFiltersOnOTA = updateCrossProfileIntentFiltersOnOTA;
             return this;
         }
 
-        /** Sets the value for {@link #mCrossProfileIntentFilterAccessControl}
-         * @hide
+        /**
+         * Sets the value for {@link #mCrossProfileIntentFilterAccessControl}
          */
+        @Hide
         public Builder setCrossProfileIntentFilterAccessControl(
                 @CrossProfileIntentFilterAccessControlLevel int
                         crossProfileIntentFilterAccessControl) {
@@ -1513,30 +1636,32 @@ public final class UserProperties implements Parcelable {
             return this;
         }
 
-        /** Sets the value for {@link #mCrossProfileIntentResolutionStrategy}
-         * @hide
+        /**
+         * Sets the value for {@link #mCrossProfileIntentResolutionStrategy}
          */
+        @Hide
         public Builder setCrossProfileIntentResolutionStrategy(@CrossProfileIntentResolutionStrategy
                 int crossProfileIntentResolutionStrategy) {
             mCrossProfileIntentResolutionStrategy = crossProfileIntentResolutionStrategy;
             return this;
         }
 
-        /** @hide */
+        @Hide
         public Builder setMediaSharedWithParent(boolean mediaSharedWithParent) {
             mMediaSharedWithParent = mediaSharedWithParent;
             return this;
         }
 
-        /** @hide */
+        @Hide
         public Builder setCredentialShareableWithParent(boolean credentialShareableWithParent) {
             mCredentialShareableWithParent = credentialShareableWithParent;
             return this;
         }
 
-        /** Sets the value for {@link #mAuthAlwaysRequiredToDisableQuietMode}
-         * @hide
+        /**
+         * Sets the value for {@link #mAuthAlwaysRequiredToDisableQuietMode}
          */
+        @Hide
         public Builder setAuthAlwaysRequiredToDisableQuietMode(
                 boolean authAlwaysRequiredToDisableQuietMode) {
             mAuthAlwaysRequiredToDisableQuietMode =
@@ -1544,9 +1669,10 @@ public final class UserProperties implements Parcelable {
             return this;
         }
 
-        /** Sets the value for {@link #mAllowStoppingUserWithDelayedLocking}
-         * @hide
+        /**
+         * Sets the value for {@link #mAllowStoppingUserWithDelayedLocking}
          */
+        @Hide
         public Builder setAllowStoppingUserWithDelayedLocking(
                 boolean allowStoppingUserWithDelayedLocking) {
             mAllowStoppingUserWithDelayedLocking =
@@ -1554,24 +1680,26 @@ public final class UserProperties implements Parcelable {
             return this;
         }
 
-        /** Sets the value for {@link #mDeleteAppWithParent}
-         * @hide
+        /**
+         * Sets the value for {@link #mDeleteAppWithParent}
          */
+        @Hide
         public Builder setDeleteAppWithParent(boolean deleteAppWithParent) {
             mDeleteAppWithParent = deleteAppWithParent;
             return this;
         }
 
-        /** Sets the value for {@link #mAlwaysVisible}
-         * @hide
+        /**
+         * Sets the value for {@link #mAlwaysVisible}
          */
+        @Hide
         public Builder setAlwaysVisible(boolean alwaysVisible) {
             mAlwaysVisible = alwaysVisible;
             return this;
         }
 
-        /** Sets the value for {@link #mCrossProfileContentSharingStrategy}
-         * @hide
+        /**
+         * Sets the value for {@link #mCrossProfileContentSharingStrategy}
          */
 
         @TestApi
@@ -1585,25 +1713,37 @@ public final class UserProperties implements Parcelable {
 
         /**
          * Sets the value for {@link #mProfileApiVisibility}
-         * @hide
          */
+        @Hide
         @NonNull
         public Builder setProfileApiVisibility(@ProfileApiVisibility int profileApiVisibility){
             mProfileApiVisibility = profileApiVisibility;
             return this;
         }
 
-        /** Sets the value for {@link #mItemsRestrictedOnHomeScreen}
-         * @hide
+        /**
+         * Sets the value for {@link #mItemsRestrictedOnHomeScreen}
          */
+        @Hide
         public Builder setItemsRestrictedOnHomeScreen(
                 boolean itemsRestrictedOnHomeScreen) {
             mItemsRestrictedOnHomeScreen = itemsRestrictedOnHomeScreen;
             return this;
         }
 
-        /** Builds a UserProperties object with *all* values populated.
-         * @hide
+        /**
+         * Sets the value for {@link #mAcceptSharedTokens}
+         */
+        @Hide
+        @NonNull
+        public Builder setAcceptSharedTokens(
+                boolean acceptSharedTokens) {
+            mAcceptSharedTokens = acceptSharedTokens;
+            return this;
+        }
+
+        /**
+         * Builds a UserProperties object with *all* values populated.
          */
         @TestApi
         @SuppressLint("UnflaggedApi") // b/306636213
@@ -1615,6 +1755,7 @@ public final class UserProperties implements Parcelable {
                     mShowInSettings,
                     mShowInQuietMode,
                     mShowInSharingSurfaces,
+                    mShowInUserSwitcher,
                     mInheritDevicePolicy,
                     mUseParentsContacts,
                     mUpdateCrossProfileIntentFiltersOnOTA,
@@ -1628,7 +1769,8 @@ public final class UserProperties implements Parcelable {
                     mAlwaysVisible,
                     mCrossProfileContentSharingStrategy,
                     mProfileApiVisibility,
-                    mItemsRestrictedOnHomeScreen);
+                    mItemsRestrictedOnHomeScreen,
+                    mAcceptSharedTokens);
         }
     } // end Builder
 
@@ -1639,6 +1781,7 @@ public final class UserProperties implements Parcelable {
             @ShowInSettings int showInSettings,
             @ShowInQuietMode int showInQuietMode,
             @ShowInSharingSurfaces int showInSharingSurfaces,
+            @ShowInUserSwitcher int showInUserSwitcher,
             @InheritDevicePolicy int inheritDevicePolicy,
             boolean useParentsContacts, boolean updateCrossProfileIntentFiltersOnOTA,
             @CrossProfileIntentFilterAccessControlLevel int crossProfileIntentFilterAccessControl,
@@ -1651,13 +1794,15 @@ public final class UserProperties implements Parcelable {
             boolean alwaysVisible,
             @CrossProfileContentSharingStrategy int crossProfileContentSharingStrategy,
             @ProfileApiVisibility int profileApiVisibility,
-            boolean itemsRestrictedOnHomeScreen) {
+            boolean itemsRestrictedOnHomeScreen,
+            boolean acceptSharedTokens) {
         mDefaultProperties = null;
         setShowInLauncher(showInLauncher);
         setStartWithParent(startWithParent);
         setShowInSettings(showInSettings);
         setShowInQuietMode(showInQuietMode);
         setShowInSharingSurfaces(showInSharingSurfaces);
+        setShowInUserSwitcher(showInUserSwitcher);
         setInheritDevicePolicy(inheritDevicePolicy);
         setUseParentsContacts(useParentsContacts);
         setUpdateCrossProfileIntentFiltersOnOTA(updateCrossProfileIntentFiltersOnOTA);
@@ -1673,5 +1818,8 @@ public final class UserProperties implements Parcelable {
         setCrossProfileContentSharingStrategy(crossProfileContentSharingStrategy);
         setProfileApiVisibility(profileApiVisibility);
         setItemsRestrictedOnHomeScreen(itemsRestrictedOnHomeScreen);
+        if (Flags.addUserPropertyAcceptSharedTokens()) {
+            setAcceptSharedTokens(acceptSharedTokens);
+        }
     }
 }

@@ -15,13 +15,14 @@
  */
 
 package android.util;
+import android.annotation.Hide;
 
+
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class TimeFormatException extends RuntimeException
 {
 
-    /**
-     * @hide
-     */
+    @Hide
     public TimeFormatException(String s)
     {
         super(s);

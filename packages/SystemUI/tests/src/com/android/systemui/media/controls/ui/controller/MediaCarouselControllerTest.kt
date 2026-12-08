@@ -142,9 +142,11 @@ class MediaCarouselControllerTest : SysuiTestCase() {
 
     private var originalResumeSetting =
         Settings.Secure.getInt(context.contentResolver, Settings.Secure.MEDIA_CONTROLS_RESUME, 1)
+    private lateinit var originalConfig: Configuration
 
     @Before
     fun setup() {
+        originalConfig = Configuration(context.resources.configuration)
         MockitoAnnotations.initMocks(this)
         context.resources.configuration.setLocales(LocaleList(Locale.US, Locale.UK))
         bgExecutor = FakeExecutor(clock)
@@ -196,6 +198,11 @@ class MediaCarouselControllerTest : SysuiTestCase() {
 
     @After
     fun tearDown() {
+        context.resources.updateConfiguration(
+            originalConfig,
+            context.resources.displayMetrics,
+            null,
+        )
         Settings.Secure.putInt(
             context.contentResolver,
             Settings.Secure.MEDIA_CONTROLS_RESUME,
@@ -507,17 +514,6 @@ class MediaCarouselControllerTest : SysuiTestCase() {
         )
         bgExecutor.runAllReady()
         verify(logger).logCarouselPosition(MediaHierarchyManager.LOCATION_LOCKSCREEN)
-    }
-
-    @Test
-    fun testLocationChangeDream_logged() {
-        mediaCarouselController.onDesiredLocationChanged(
-            MediaHierarchyManager.LOCATION_DREAM_OVERLAY,
-            mediaHostState,
-            animate = false,
-        )
-        bgExecutor.runAllReady()
-        verify(logger).logCarouselPosition(MediaHierarchyManager.LOCATION_DREAM_OVERLAY)
     }
 
     @Test

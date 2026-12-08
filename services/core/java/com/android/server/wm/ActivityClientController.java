@@ -64,7 +64,6 @@ import static com.android.server.wm.ActivityTaskManagerService.RELAUNCH_REASON_N
 import static com.android.server.wm.ActivityTaskManagerService.TAG_SWITCH;
 import static com.android.server.wm.ActivityTaskManagerService.enforceNotIsolatedCaller;
 import static com.android.window.flags.Flags.allowDisableActivityRecordInputSink;
-import static com.android.window.flags.Flags.alwaysMoveTaskToBackOnBackPressedFeatureFlag;
 
 import android.Manifest;
 import android.annotation.ColorInt;
@@ -73,6 +72,7 @@ import android.annotation.Nullable;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
+import android.app.ApplicationExitInfo;
 import android.app.FullscreenRequestHandler.RequestAllowMode;
 import android.app.FullscreenRequestHandler.RequestResult;
 import android.app.HandoffActivityData;
@@ -298,7 +298,9 @@ class ActivityClientController extends IActivityClientController.Stub {
             // immediately if it is still the top one.
             mTaskSupervisor.removeRestartTimeouts(r);
             mService.mAmInternal.killProcess(restartingName, restartingUid,
-                    "restartActivityProcess");
+                    "restartActivityProcess",
+                    ApplicationExitInfo.SUBREASON_RESTART_ACTIVITY_PROCESS_TIMEOUT);
+
         }
         mService.mAmInternal.trimApplications();
 
@@ -463,13 +465,19 @@ class ActivityClientController extends IActivityClientController.Stub {
             }
         }
 
-        // Carefully collect grants without holding lock.
+        // Carefully collect grants and compute caller info without holding lock.
         final NeededUriGrants destGrants = mService.collectGrants(destIntent, r);
         final NeededUriGrants resultGrants = mService.collectGrants(resultData, r.resultTo);
+        final ActivityCallerState.CallerInfo resultCallerInfo =
+                android.security.Flags.fixWmDeadlockInContentUriPermissionApis()
+                        ? r.computeResultCallerInfo(resultData) : null;
+
+        mService.mAmInternal.addCreatorToken(destIntent, r.packageName);
+        mService.mAmInternal.addCreatorToken(resultData, r.packageName);
 
         synchronized (mGlobalLock) {
-            return r.getRootTask().navigateUpTo(
-                    r, destIntent, resolvedType, destGrants, resultCode, resultData, resultGrants);
+            return r.getRootTask().navigateUpTo(r, destIntent, resolvedType,
+                    destGrants, resultCode, resultData, resultGrants, resultCallerInfo);
         }
     }
 
@@ -515,8 +523,11 @@ class ActivityClientController extends IActivityClientController.Stub {
             }
         }
 
-        // Carefully collect grants without holding lock.
+        // Carefully collect grants and compute caller info without holding lock.
         final NeededUriGrants resultGrants = mService.collectGrants(resultData, r.resultTo);
+        final ActivityCallerState.CallerInfo resultCallerInfo =
+                android.security.Flags.fixWmDeadlockInContentUriPermissionApis()
+                        ? r.computeResultCallerInfo(resultData) : null;
 
         synchronized (mGlobalLock) {
             // Check again in case activity was removed when collecting grants.
@@ -590,7 +601,7 @@ class ActivityClientController extends IActivityClientController.Stub {
                     r.mRelaunchReason = RELAUNCH_REASON_NONE;
                 } else {
                     r.finishIfPossible(resultCode, resultData, resultGrants, "app-request",
-                            true /* oomAdj */);
+                            true /* oomAdj */, resultCallerInfo);
                     res = r.finishing;
                     if (!res) {
                         Slog.i(TAG, "Failed to finish by app-request");
@@ -893,7 +904,8 @@ class ActivityClientController extends IActivityClientController.Stub {
     }
 
     @Override
-    public void setRequestedOrientation(IBinder token, int requestedOrientation) {
+    public void setRequestedOrientation(IBinder token,
+            @ActivityInfo.ScreenOrientation int requestedOrientation) {
         final long origId = Binder.clearCallingIdentity();
         try {
             synchronized (mGlobalLock) {
@@ -906,19 +918,31 @@ class ActivityClientController extends IActivityClientController.Stub {
                 // A new Transition need to be started in case the orientation update
                 // won't make the Display to rotate.
                 Transition transition = null;
-                final int orientation = r.getRequestedConfigurationOrientation(false,
-                        requestedOrientation);
-                if (!r.handlesOrientationChangeFromDescendant(orientation)) {
-                    transition = r.mTransitionController.isShellTransitionsEnabled()
-                            && !r.mTransitionController.isCollecting()
+                if (!r.handlesOrientationChangeFromDescendant(requestedOrientation)) {
+                    transition = !r.mTransitionController.isCollecting()
                             ? r.mTransitionController.createTransition(TRANSIT_CHANGE) : null;
+                    if (transition != null) {
+                        transition.collect(r);
+                    }
                 }
 
-                r.mTransitionController.collect(r);
-
+                final int oldOrientation = r.getConfiguration().orientation;
                 r.setRequestedOrientation(requestedOrientation);
 
                 if (transition != null) {
+                    if (oldOrientation == r.getConfiguration().orientation) {
+                        transition.abort();
+                        return;
+                    }
+                    if (r.isVisible()) {
+                        // Collect the parent container to include any letterboxed area in the
+                        // transition snapshot.
+                        final WindowContainer<?> parent = r.getParent();
+                        transition.collect(parent);
+                        transition.setKnownConfigChanges(parent,
+                                ActivityInfo.CONFIG_WINDOW_CONFIGURATION);
+                        transition.collectVisibleChange(parent);
+                    }
                     r.mTransitionController.requestStartTransition(transition,
                             null /*startTask */, null /* remoteTransition */,
                             null /* displayChange */);
@@ -954,8 +978,7 @@ class ActivityClientController extends IActivityClientController.Stub {
                 // commit invisible. That's because if any activity below this one has changed its
                 // visibility while playing transition, there won't able to commit visibility until
                 // the running transition finish.
-                final Transition transition = r.mTransitionController.isShellTransitionsEnabled()
-                        && !chain.isCollecting()
+                final Transition transition = !chain.isCollecting()
                         ? r.mTransitionController.createTransition(TRANSIT_TO_BACK) : null;
                 if (transition != null) {
                     chain.attachTransition(transition);
@@ -1002,8 +1025,7 @@ class ActivityClientController extends IActivityClientController.Stub {
                 }
                 final ActionChain chain = mService.mChainTracker.startTransit("toTransluce");
                 // Create a transition to make sure the activity change is collected.
-                final Transition transition = r.mTransitionController.isShellTransitionsEnabled()
-                        && !chain.isCollecting()
+                final Transition transition = !chain.isCollecting()
                         ? r.mTransitionController.createTransition(TRANSIT_TO_FRONT) : null;
                 if (transition != null) {
                     chain.attachTransition(transition);
@@ -1086,6 +1108,7 @@ class ActivityClientController extends IActivityClientController.Stub {
             synchronized (mGlobalLock) {
                 final ActivityRecord r = ensureValidPictureInPictureActivityParams(
                         "setPictureInPictureParams", token, params);
+                Slog.i(TAG, "setPictureInPictureParams from " + r.shortComponentName);
                 r.setPictureInPictureParams(params);
             }
         } finally {
@@ -1192,6 +1215,8 @@ class ActivityClientController extends IActivityClientController.Stub {
 
         // Truncate the number of actions if necessary.
         params.truncateActions(ActivityTaskManager.getMaxNumPictureInPictureActions(mContext));
+        params.truncateOverlayActions(
+                ActivityTaskManager.getMaxNumPictureInPictureOverlayActions(mContext));
         // Truncate the title and subtitle.
         final int maxTitleLength = mContext.getResources().getInteger(
                 com.android.internal.R.integer.config_pictureInPictureMaxTitleLength);
@@ -1395,30 +1420,6 @@ class ActivityClientController extends IActivityClientController.Stub {
                 ? new ObservedRemoteCallback(callback) : null;
 
         final TransitionController controller = r.mTransitionController;
-        if (!controller.isShellTransitionsEnabled()) {
-            final Task targetTask = getMultiwindowFullscreenTargetTask();
-            final @RequestResult int validationResult = validateMultiwindowFullscreenRequestLocked(
-                    targetTask, fullscreenRequest, r);
-            if (Flags.delegateRequestFullscreenHandlingToShell()) {
-                Slog.w(TAG, "Received fullscreen request but shell transitions are disabled");
-                // Shell transitions is disabled so the request will be rejected immediately
-                // regardless of the validation result. Report the validation failure result if it
-                // failed, or the fallback failure if it passed.
-                if (validationResult != RESULT_APPROVED) {
-                    reportMultiwindowFullscreenRequestValidatingResult(observedCallback,
-                            validationResult);
-                } else {
-                    reportMultiwindowFullscreenRequestFallbackResult(observedCallback);
-                }
-            } else {
-                // Execute and report result without a transition.
-                reportMultiwindowFullscreenRequestValidatingResult(callback, validationResult);
-                if (validationResult == RESULT_APPROVED) {
-                    executeMultiWindowFullscreenRequest(fullscreenRequest, targetTask);
-                }
-            }
-            return;
-        }
         // Initiate the transition.
         final Transition transition = new Transition(TRANSIT_CHANGE, 0 /* flags */, controller,
                 mService.mWindowManager.mSyncEngine);
@@ -1531,32 +1532,28 @@ class ActivityClientController extends IActivityClientController.Stub {
             final ActivityRecord r = ActivityRecord.forTokenLocked(token);
             if (r == null) return;
 
-            if (mService.getTransitionController().isShellTransitionsEnabled()) {
-                final Task task = r.getTask();
+            final Task task = r.getTask();
 
-                if (!mService.canEnterLockTaskMode(task) || !mService.isTopMostTask(task)) {
-                    Slog.w(TAG, "startLockTaskMode: Can't lock due to auth, task: " + task);
-                    throw new IllegalArgumentException(
-                            "startLockTaskMode: Can't lock due to auth, task: " + task);
-                }
-                ActionChain chain = mService.mChainTracker.startTransit("startLockTaskModeByToken");
-                Transition newTransition = chain.isCollecting() ? null
-                        : mService.getTransitionController().createAndStartCollecting(
-                                TRANSIT_START_LOCK_TASK_MODE);
-                if (newTransition != null) {
-                    mService.getTransitionController().requestStartTransition(newTransition,
-                            task,
-                            null /* remoteTransition */, null /* displayChange */);
-                }
-                chain.collect(task);
-                mService.startLockTaskMode(task, false /* isSystemCaller */);
-                if (newTransition != null) {
-                    newTransition.setReady(task, true);
-                }
-                mService.mChainTracker.end();
-            } else {
-                mService.startLockTaskMode(r.getTask(), false /* isSystemCaller */);
+            if (!mService.canEnterLockTaskMode(task) || !mService.isTopMostTask(task)) {
+                Slog.w(TAG, "startLockTaskMode: Can't lock due to auth, task: " + task);
+                throw new IllegalArgumentException(
+                        "startLockTaskMode: Can't lock due to auth, task: " + task);
             }
+            ActionChain chain = mService.mChainTracker.startTransit("startLockTaskModeByToken");
+            Transition newTransition = chain.isCollecting() ? null
+                    : mService.getTransitionController().createAndStartCollecting(
+                            TRANSIT_START_LOCK_TASK_MODE);
+            if (newTransition != null) {
+                mService.getTransitionController().requestStartTransition(newTransition,
+                        task,
+                        null /* remoteTransition */, null /* displayChange */);
+            }
+            chain.collect(task);
+            mService.startLockTaskMode(task, false /* isSystemCaller */);
+            if (newTransition != null) {
+                newTransition.setReady(task, true);
+            }
+            mService.mChainTracker.end();
         }
     }
 
@@ -1582,12 +1579,6 @@ class ActivityClientController extends IActivityClientController.Stub {
                 r.setTaskDescription(td);
             }
         }
-    }
-
-    // TODO(b/482936553): Remove this method when switching the original method to one-way.
-    @Override
-    public void setTaskDescriptionOneWay(IBinder token, ActivityManager.TaskDescription td) {
-        setTaskDescription(token, td);
     }
 
     @Override
@@ -2011,7 +2002,7 @@ class ActivityClientController extends IActivityClientController.Stub {
 
         final boolean isOnComputerControlDisplay = isOnComputerControlDisplay(r);
 
-        if (alwaysMoveTaskToBackOnBackPressedFeatureFlag() && alwaysMoveTaskToBackOnBackPressed
+        if (alwaysMoveTaskToBackOnBackPressed
                 || isOnComputerControlDisplay) {
             // If the device is configured this way, or on ComputerControl displays:
             // Should move the task to back if the activity is the last running activity in

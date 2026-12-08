@@ -16,6 +16,8 @@
 
 package com.android.server.wm;
 
+import static android.view.WindowManager.LayoutParams.INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH;
+
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_BACK_PREVIEW;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_EMBEDDED_WINDOWS;
 import static com.android.server.wm.WindowManagerDebugConfig.TAG_WITH_CLASS_NAME;
@@ -33,11 +35,16 @@ import android.view.WindowInsets;
 import android.view.WindowInsets.Type.InsetsType;
 import android.window.InputTransferToken;
 import android.window.OnBackInvokedCallbackInfo;
+import android.window.WindowContainerToken;
 
 import com.android.internal.protolog.ProtoLog;
 import com.android.server.input.InputManagerService;
+import com.android.window.flags.Flags;
 
+import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Keeps track of embedded windows.
@@ -88,6 +95,14 @@ class EmbeddedWindowController {
                     mWindowsByWindowToken.remove(windowToken);
                 }
             }, 0);
+
+            // If a new embedded window is added, notify drag and drop so that we can report the
+            // right drag-lifecycle events if necessary
+            final DragDropController dragDropController =
+                    mAtmService.mWindowManager.mDragDropController;
+            if (dragDropController.dragDropActiveLocked()) {
+                dragDropController.sendDragStartedIfNeededLocked(window.getWindowToken());
+            }
         } catch (RemoteException e) {
             // The caller has died, remove from the map
             mWindows.remove(inputToken);
@@ -134,6 +149,28 @@ class EmbeddedWindowController {
         }
     }
 
+    /**
+     * Cleans up the association between any embedded windows and containers that are removed.
+     */
+    void onWindowContainerRemoved(WindowContainer container) {
+        for (int i = mWindows.size() - 1; i >= 0; i--) {
+            final EmbeddedWindow ew = mWindows.valueAt(i);
+            if (ew.getAttachedToWindowContainer() == container) {
+                ew.setAttachedToWindowContainer(null);
+            }
+        }
+    }
+
+    /**
+     * Runs the given callback for every embedded window.
+     */
+    void forAllEmbeddedWindows(Consumer<EmbeddedWindow> callback) {
+        for (int i = mWindows.size() - 1; i >= 0; i--) {
+            final EmbeddedWindow ew = mWindows.valueAt(i);
+            callback.accept(ew);
+        }
+    }
+
     EmbeddedWindow get(IBinder inputToken) {
         return mWindows.get(inputToken);
     }
@@ -144,6 +181,20 @@ class EmbeddedWindowController {
 
     EmbeddedWindow getByWindowToken(IBinder windowToken) {
         return mWindowsByWindowToken.get(windowToken);
+    }
+
+    @Nullable
+    EmbeddedWindow getTopFocusedStandaloneEmbeddedWindow(int displayId) {
+        if (!Flags.delegateEmbeddedWindowFocusToHost()) {
+            return null;
+        }
+        for (int i = mWindows.size() - 1; i >= 0; i--) {
+            final EmbeddedWindow ew = mWindows.valueAt(i);
+            if (ew.mDisplayId == displayId && ew.isFocused() && ew.getWindowState() == null) {
+                return ew;
+            }
+        }
+        return null;
     }
 
     @Nullable ArrayList<EmbeddedWindow> getPotentialFocusHostWindow(WindowState host) {
@@ -230,7 +281,7 @@ class EmbeddedWindowController {
         if (!isValidTouchGestureParams(hostWindowState, ew)) {
             return false;
         }
-        if (callingUid != hostWindowState.mOwnerUid) {
+        if (callingUid != hostWindowState.getUid()) {
             throw new SecurityException(
                     "Transfer request must originate from owner of transferFromToken");
         }
@@ -243,6 +294,28 @@ class EmbeddedWindowController {
                     hostWindowState);
         }
         return didTransfer;
+    }
+
+    List<EmbeddedWindow> getAttachedWindows(Task task) {
+        final List<EmbeddedWindow> attachedWindows = new ArrayList<>();
+        for (int i = 0; i < mWindows.size(); i++) {
+            final EmbeddedWindow ew = mWindows.valueAt(i);
+            if (ew.getAttachedToTask() == task) {
+                attachedWindows.add(ew);
+            }
+        }
+        return attachedWindows;
+    }
+
+    void dump(PrintWriter pw, String prefix) {
+        if (mWindows.isEmpty()) {
+            return;
+        }
+
+        pw.println(prefix + "Embedded Windows:");
+        for (int i = 0; i < mWindows.size(); i++) {
+            mWindows.valueAt(i).dump(pw, prefix + "  ");
+        }
     }
 
     static class EmbeddedWindow implements InputTarget {
@@ -259,6 +332,7 @@ class EmbeddedWindowController {
         final String mInputHandleName;
         final int mOwnerUid;
         final int mOwnerPid;
+        final String mOwnerPackage;
         final WindowManagerService mWmService;
         final int mDisplayId;
         public Session mSession;
@@ -273,6 +347,7 @@ class EmbeddedWindowController {
         private final InputTransferToken mInputTransferToken;
 
         private boolean mIsFocusable;
+        private int mInputFeatures;
 
         // The EmbeddedWindow can only request the IME. All other insets types are requested by
         // the host window.
@@ -284,6 +359,9 @@ class EmbeddedWindowController {
          * @see #setOnBackInvokedCallbackInfo(OnBackInvokedCallbackInfo)
          */
         private OnBackInvokedCallbackInfo mOnBackInvokedCallbackInfo;
+
+        /** The associated window container for this host-less embedded window. */
+        private WindowContainer mAttachedToWindowContainer;
 
         /**
          * @param session  calling session to check ownership of the window
@@ -299,13 +377,15 @@ class EmbeddedWindowController {
          */
         EmbeddedWindow(Session session, WindowManagerService service, IBinder clientToken,
                        @Nullable WindowState hostWindowState, int ownerUid, int ownerPid,
-                       int windowType, int displayId, InputTransferToken inputTransferToken,
-                       String inputHandleName, boolean isFocusable) {
+                       String ownerPackage, int windowType, int displayId,
+                       InputTransferToken inputTransferToken, String inputHandleName,
+                       boolean isFocusable) {
             mSession = session;
             mWmService = service;
             mClient = clientToken;
             mOwnerUid = ownerUid;
             mOwnerPid = ownerPid;
+            mOwnerPackage = ownerPackage;
             mWindowType = windowType;
             mDisplayId = displayId;
             mInputTransferToken = inputTransferToken;
@@ -347,11 +427,25 @@ class EmbeddedWindowController {
                     wpc.removeHostActivity(mHostActivityRecord);
                 }
             }
+            if (Flags.delegateEmbeddedWindowFocusToHost()) {
+                setIsFocused(false);
+            }
+            updatePotentialHostWhileFocus(null);
         }
 
         @Override
         public WindowState getWindowState() {
             return mHostWindowState;
+        }
+
+        @Override
+        public void grantFocus(boolean focus) {
+            if (mHostWindowState != null) {
+                mWmService.grantEmbeddedWindowFocus(
+                        null, mHostWindowState.mClient, mInputTransferToken, focus);
+            } else {
+                mWmService.grantEmbeddedWindowFocus(mSession, mInputTransferToken, focus);
+            }
         }
 
         @Override
@@ -393,6 +487,32 @@ class EmbeddedWindowController {
             return 0;
         }
 
+        /**
+         * Sets the window container this embedded window is attached to.
+         */
+        public void setAttachedToWindowContainer(@Nullable WindowContainerToken token) {
+            mAttachedToWindowContainer = token != null
+                    ? WindowContainer.fromBinder(token.asBinder())
+                    : null;
+        }
+
+        /**
+         * Returns the window container this embedded window is attached to, if one exists, or null
+         * otherwise.
+         */
+        @Nullable
+        private WindowContainer getAttachedToWindowContainer() {
+            return mAttachedToWindowContainer;
+        }
+
+        /**
+         * Returns the task this embedded window is attached to, if one exists, or null otherwise.
+         */
+        @Nullable
+        public Task getAttachedToTask() {
+            return mAttachedToWindowContainer != null ? mAttachedToWindowContainer.asTask() : null;
+        }
+
         @Override
         public int getPid() {
             return mOwnerPid;
@@ -401,6 +521,11 @@ class EmbeddedWindowController {
         @Override
         public int getUid() {
             return mOwnerUid;
+        }
+
+        @NonNull
+        public String getPackage() {
+            return mOwnerPackage;
         }
 
         InputTransferToken getInputTransferToken() {
@@ -415,12 +540,21 @@ class EmbeddedWindowController {
             mIsFocusable = isFocusable;
         }
 
+        void setInputFeatures(int inputFeatures) {
+            mInputFeatures = inputFeatures;
+        }
+
         /**
          * When an embedded window is touched when it's not currently focus, we need to switch
          * focus to that embedded window unless the embedded window was marked as not focusable.
          */
         @Override
         public boolean receiveFocusFromTapOutside() {
+            if (android.view.flags.Flags.enableGlobalKeyboardWindowNavigation()) {
+                if ((mInputFeatures & INPUT_FEATURE_SKIP_FOCUS_ON_TOUCH) != 0) {
+                    return false;
+                }
+            }
             return mIsFocusable;
         }
 
@@ -451,6 +585,11 @@ class EmbeddedWindowController {
         @Override
         public void handleTapOutsideFocusInsideSelf() {
             handleTap(true);
+        }
+
+        boolean isPotentialDragTarget() {
+            boolean hostVisible = (mHostWindowState == null) || mHostWindowState.isVisibleNow();
+            return hostVisible && mInputChannelToken != null;
         }
 
         @Override
@@ -519,6 +658,29 @@ class EmbeddedWindowController {
             ProtoLog.d(WM_DEBUG_BACK_PREVIEW, "%s: Setting back callback %s",
                     this, callbackInfo);
             mOnBackInvokedCallbackInfo = callbackInfo;
+        }
+
+        private boolean mIsFocused = false;
+
+        void setIsFocused(boolean focused) {
+            mIsFocused = focused;
+        }
+
+        boolean isFocused() {
+            return mIsFocused;
+        }
+
+        void dump(PrintWriter pw, String prefix) {
+            final Task task = getAttachedToTask();
+            pw.println(prefix
+                    + "uid=" + mOwnerUid
+                    + " inputName=" + mInputHandleName
+                    + " display=" + mDisplayId
+                    + " type=" + mWindowType
+                    + " hostWindow=" + mHostWindowState
+                    + " focused=" + mIsFocused
+                    + (task != null ? " task=" + task.mTaskId : "")
+            );
         }
 
         @Nullable

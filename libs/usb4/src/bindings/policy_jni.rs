@@ -13,10 +13,11 @@
 // limitations under the License.
 
 //! # Policy Engine java bindings
+use jni::JNIEnv;
 use jni::objects::JObject;
 use jni::sys::{jboolean, jint};
-use jni::JNIEnv;
 use log::trace;
+use platformproperties::usbproperties;
 use std::sync::{Arc, LazyLock, Mutex};
 use usb4_policies::{
     common::{TunnelControl, UserId},
@@ -24,11 +25,20 @@ use usb4_policies::{
 };
 
 // Singleton of PolicyEngine to use for JNI. Will get created on first use.
-static POLICY_ENGINE: LazyLock<Arc<Mutex<PolicyEngine>>> =
-    LazyLock::new(|| Arc::new(Mutex::new(PolicyEngine::new())));
+static POLICY_ENGINE: LazyLock<Arc<Mutex<PolicyEngine>>> = LazyLock::new(|| {
+    let enable_usb4_check = usb_flags_lib_rust::enable_usb4_mode_check();
+
+    // The `enable_usb4_tbt` flag implicitly implies mode selection is supported.
+    let enable_mode_selector = if usb_flags_lib_rust::enable_usb4_tbt() {
+        true
+    } else {
+        usbproperties::is_usb4_mode_selection_enabled().unwrap_or(None).unwrap_or(false)
+    };
+    Arc::new(Mutex::new(PolicyEngine::new(enable_mode_selector, enable_usb4_check)))
+});
 
 /// Initializes policy engine.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_android_server_usb_Usb4Manager_nativeInit<'a>(
     _env: JNIEnv<'a>,
     _obj: JObject<'a>,
@@ -45,7 +55,7 @@ pub extern "system" fn Java_com_android_server_usb_Usb4Manager_nativeInit<'a>(
 }
 
 /// Enables or disables PCI tunnels.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_android_server_usb_Usb4Manager_enablePciTunnels<'a>(
     _env: JNIEnv<'a>,
     _obj: JObject<'a>,
@@ -57,7 +67,7 @@ pub extern "system" fn Java_com_android_server_usb_Usb4Manager_enablePciTunnels<
 }
 
 /// Updates the screen lock state.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_android_server_usb_Usb4Manager_updateLockState<'a>(
     _env: JNIEnv<'a>,
     _obj: JObject<'a>,
@@ -69,7 +79,7 @@ pub extern "system" fn Java_com_android_server_usb_Usb4Manager_updateLockState<'
 }
 
 /// Updates the logged-in state for a user.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_android_server_usb_Usb4Manager_updateLoggedInState<'a>(
     _env: JNIEnv<'a>,
     _obj: JObject<'a>,
@@ -82,7 +92,7 @@ pub extern "system" fn Java_com_android_server_usb_Usb4Manager_updateLoggedInSta
 }
 
 /// Checks whether PCI tunnels are supported by the current system.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_android_server_usb_Usb4Manager_checkPciTunnelsSupported<'a>(
     _env: JNIEnv<'a>,
     _obj: JObject<'a>,

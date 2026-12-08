@@ -120,6 +120,31 @@
         app:layout_constraintHorizontal_bias="1.0"
         app:layout_constraintStart_toStartOf="@id/button_center_guideline" />
 
+    <!-- Delayed Authentication Button -->
+    <Button
+        android:id="@+id/button_delayed_auth"
+        style="@*android:style/Widget.Material3.Button.Filled"
+        android:contentDescription="@string/biometric_dialog_delayed_auth_button"
+        android:backgroundTint="@color/materialColorPrimary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:textSize="0sp"
+        android:lineHeight="0sp"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/button_center_guideline"
         android:layout_width="wrap_content"

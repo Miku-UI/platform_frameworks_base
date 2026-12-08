@@ -19,6 +19,7 @@ import com.android.systemui.plugins.annotations.GeneratedImport
 import com.android.systemui.plugins.annotations.ProtectedInterface
 import com.android.systemui.plugins.annotations.ProtectedReturn
 import com.android.systemui.plugins.annotations.ProvidesInterface
+import java.util.concurrent.Executor
 
 /** A Plugin which exposes the ClockProvider interface */
 @ProtectedInterface
@@ -30,13 +31,23 @@ interface ClockProviderPlugin : Plugin, ClockProvider {
     }
 }
 
+/** Listener for events from a ClockProvider, such as availability changes. */
+interface ClockProviderEventListener {
+    /** Called when the availability of clocks provided by the provider changes. */
+    fun onClockAvailabilityChanged()
+}
+
 /** Interface for building clocks and providing information about those clocks */
 @ProtectedInterface
 @GeneratedImport("java.util.List")
 @GeneratedImport("java.util.ArrayList")
 interface ClockProvider {
-    /** Initializes the clock provider with debug log buffers */
-    fun initialize(buffers: ClockMessageBuffers?)
+    /** Initializes the clock provider */
+    fun initialize(
+        bgExecutor: Executor,
+        buffers: ClockMessageBuffers?,
+        eventListener: ClockProviderEventListener,
+    )
 
     @ProtectedReturn("return new ArrayList<ClockMetadata>();")
     /** Returns metadata for all clocks this provider knows about */
@@ -44,7 +55,7 @@ interface ClockProvider {
 
     @ProtectedReturn("return null;")
     /** Initializes and returns the target clock design */
-    fun createClock(ctx: Context, settings: ClockSettings): ClockController?
+    fun createClock(ctx: Context, settings: ClockSettings, assets: ClockAssets?): ClockController?
 
     @ProtectedReturn("return new ClockPickerConfig(\"\", \"\", \"\", null);")
     /** Settings configuration parameters for the clock */

@@ -28,7 +28,6 @@ import com.android.systemui.animation.TransitionAnimator
 import com.android.systemui.coroutines.newTracingContext
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.res.R
 import com.android.systemui.retail.domain.interactor.RetailModeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
@@ -58,9 +57,10 @@ constructor(
 ) {
     private lateinit var coroutineScope: CoroutineScope
 
+    // TODO(b/539669861): Refactor static dialog field to avoid StaticFieldLeak.
     companion object {
         private const val INTERACTION_JANK_TAG = "internet"
-        var dialog: SystemUIDialog? = null
+        @Suppress("StaticFieldLeak") var dialog: SystemUIDialog? = null
     }
 
     private inner class InternetDialogDelegate(
@@ -103,11 +103,6 @@ constructor(
         canConfigWifi: Boolean,
         expandable: Expandable?,
     ) {
-        if (shadeModeInteractor.isDualShade && !retailModeInteractor.isInRetailMode) {
-            // If `QsDetailedView` is enabled, it should show the details view.
-            // Will still show the dialog if it's not dual shade mode, or it's in retail mode.
-            QsDetailedView.assertInLegacyMode()
-        }
         if (dialog != null) {
             if (DEBUG) {
                 Log.d(TAG, "InternetDialog is showing, do not create it twice.")

@@ -22,10 +22,10 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.util.RotationUtils.deltaRotation;
 import static android.util.RotationUtils.rotateBounds;
 
+import static com.android.internal.policy.DesktopModeLaunchBoundsUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE;
 import static com.android.wm.shell.ShellTaskOrganizer.TASK_LISTENER_TYPE_PIP;
 import static com.android.wm.shell.ShellTaskOrganizer.taskListenerTypeToString;
 import static com.android.wm.shell.desktopmode.DesktopModeUtils.calculateInitialBounds;
-import static com.android.wm.shell.desktopmode.DesktopModeUtils.DESKTOP_MODE_INITIAL_BOUNDS_SCALE;
 import static com.android.wm.shell.pip.PipAnimationController.TRANSITION_DIRECTION_EXPAND_OR_UNEXPAND;
 import static com.android.wm.shell.pip.PipAnimationController.TRANSITION_DIRECTION_LEAVE_PIP;
 import static com.android.wm.shell.pip.PipAnimationController.TRANSITION_DIRECTION_LEAVE_PIP_TO_SPLIT_SCREEN;
@@ -807,7 +807,8 @@ public class PipTaskOrganizer implements ShellTaskOrganizer.TaskListener,
                 mTaskInfo.topActivityInfo);
         if (mPictureInPictureParams != null) {
             mPipParamsChangedForwarder.notifyActionsChanged(mPictureInPictureParams.getActions(),
-                    mPictureInPictureParams.getCloseAction());
+                    mPictureInPictureParams.getCloseAction(),
+                    mPictureInPictureParams.getPrimaryAction());
             mPipParamsChangedForwarder.notifyTitleChanged(
                     mPictureInPictureParams.getTitle());
             mPipParamsChangedForwarder.notifySubtitleChanged(
@@ -1252,9 +1253,11 @@ public class PipTaskOrganizer implements ShellTaskOrganizer.TaskListener,
         if (PipUtils.remoteActionsChanged(params.getActions(),
                 mPictureInPictureParams.getActions())
                 || !PipUtils.remoteActionsMatch(params.getCloseAction(),
-                mPictureInPictureParams.getCloseAction())) {
+                mPictureInPictureParams.getCloseAction())
+                || !PipUtils.remoteActionsMatch(params.getPrimaryAction(),
+                mPictureInPictureParams.getPrimaryAction())) {
             mPipParamsChangedForwarder.notifyActionsChanged(params.getActions(),
-                    params.getCloseAction());
+                    params.getCloseAction(), params.getPrimaryAction());
         }
     }
 

@@ -29,18 +29,23 @@ import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import android.content.ComponentName;
 import android.content.ContentCaptureOptions;
 import android.content.Context;
 import android.content.pm.ParceledListSlice;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.SharedMemory;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
+import android.util.ArrayMap;
 import android.util.SparseArray;
 import android.view.View;
 import android.view.autofill.AutofillId;
@@ -70,6 +75,7 @@ import java.util.List;
  * <p>Run with: {@code atest
  * FrameworksCoreTests:android.view.contentcapture.MainContentCaptureSessionTest}
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidTestingRunner.class)
 @SmallTest
 @TestableLooper.RunWithLooper
@@ -91,6 +97,7 @@ public class MainContentCaptureSessionTest {
             new ContentCaptureManager.StrippedContext(sContext);
 
     private TestableLooper mTestableLooper;
+    private FakeFrameScheduler mFakeFrameScheduler;
 
     @Rule public final MockitoRule mMockitoRule = MockitoJUnit.rule();
 
@@ -102,9 +109,13 @@ public class MainContentCaptureSessionTest {
 
     @Mock private IContentCaptureDirectManager mMockContentCaptureDirectManager;
 
+    @Mock private IBinder mMockBinder;
+
     @Before
     public void setup() {
         mTestableLooper = TestableLooper.get(this);
+        when(mMockContentCaptureDirectManager.asBinder()).thenReturn(mMockBinder);
+        when(mMockBinder.queryLocalInterface(any())).thenReturn(mMockContentCaptureDirectManager);
     }
 
     @Test
@@ -561,13 +572,15 @@ public class MainContentCaptureSessionTest {
                 textChangeFlushFrequencyMs,
                 /* logHistorySize= */ 0,
                 /* enableContentCaptureReceiver= */ true,
+                ContentCaptureSession.VERSION_1,
                 new ContentCaptureOptions.ContentProtectionOptions(
                         /* enableReceiver= */ false,
                         BUFFER_SIZE,
                         /* requiredGroups= */ Collections.emptyList(),
                         /* optionalGroups= */ Collections.emptyList(),
                         /* optionalGroupsThreshold= */ 0),
-                /* whitelistedComponents= */  null);
+                /* whitelistedComponents= */  null,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
         MainContentCaptureSession session = createSession(options);
         session.mDirectServiceInterface = mMockContentCaptureDirectManager;
         session.onSessionStarted(0x2, null);
@@ -603,6 +616,337 @@ public class MainContentCaptureSessionTest {
         assertThat(flushEvent.getSessionId()).isEqualTo(session.getId());
     }
 
+    @Test
+    public void flush_version1Disabled() {
+        MainContentCaptureSession session = createSession(
+                createApiVersionOptions(ContentCaptureSession.VERSION_2)
+        );
+        session.onSessionStarted(/* resultCode= */ 0, /* binder= */ null);
+
+        session.flush(REASON);
+
+        mTestableLooper.processAllMessages();
+        verifyNoMoreInteractions(mMockContentCaptureDirectManager);
+    }
+
+    @Test
+    public void flush_version1Enabled() throws Exception {
+        ContentCaptureOptions options = createApiVersionOptions(ContentCaptureSession.VERSION_1);
+        MainContentCaptureSession session = createSession(options);
+        session.mEvents = new ArrayList<>(Arrays.asList(EVENT));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+
+        session.flush(REASON);
+        mTestableLooper.processAllMessages();
+
+        verifyNoMoreInteractions(mMockContentProtectionEventProcessor);
+        assertThat(session.mEvents).isEmpty();
+        assertEventFlushedContentCapture(options);
+    }
+
+    @Test
+    public void notifyWindowBoundsChanged_version1Disabled() {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.onSessionStarted(/* resultCode= */ 0, /* binder= */ null);
+
+        session.notifyWindowBoundsChanged(session.getId(), new Rect());
+
+        mTestableLooper.processAllMessages();
+        verifyNoMoreInteractions(mMockContentCaptureDirectManager);
+    }
+
+    @Test
+    public void notifyWindowBoundsChanged_version1Enabled() {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_1));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, /* binder= */ null);
+
+        session.notifyWindowBoundsChanged(session.getId(), new Rect());
+
+        mTestableLooper.processAllMessages();
+        assertThat(session.mEventProcessQueue).hasSize(1);
+    }
+
+    @Test
+    public void getContentCaptureVersion_defaultToV1() {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_1));
+        assertThat(session.getContentCaptureVersion() == ContentCaptureSession.VERSION_1).isTrue();
+    }
+
+    @Test
+    public void getContentCaptureVersion_v2DisabledByDefault() {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_1));
+        assertThat(session.getContentCaptureVersion() == ContentCaptureSession.VERSION_2).isFalse();
+    }
+
+    @Test
+    public void notifyContentCaptureEvents_version1Disabled() {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.onSessionStarted(/* resultCode= */ 0, /* binder= */ null);
+
+        notifyContentCaptureEvents(session);
+
+        mTestableLooper.processAllMessages();
+        verifyNoMoreInteractions(mMockContentCaptureDirectManager);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void onSessionStarted_version2_initializesSharedMemory() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        assertThat(session.mSharedMemory).isNotNull();
+        assertThat(session.mMappedSharedMemoryBuffer).isNotNull();
+        assertThat(session.mContentCaptureFrameDoubleBuffer).isNotNull();
+        verify(mMockContentCaptureDirectManager).sendSharedMemory(any(), anyInt(),
+                eq(session.getId()));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void onDestroy_version2_cleansUpSharedMemoryAndCancelsCommit() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        assertThat(session.mSharedMemory).isNotNull();
+
+        session.destroy();
+        mTestableLooper.processAllMessages();
+
+        assertThat(session.mSharedMemory).isNull();
+        assertThat(session.mMappedSharedMemoryBuffer).isNull();
+        assertThat(session.mContentCaptureFrameDoubleBuffer).isNull();
+    }
+
+    @Test
+    public void onSessionStarted_raceCondition_doesNotReinitIfDestroyed() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+
+        // Simulate onSessionStarted being called (which posts to UI thread)
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+
+        // Immediately destroy the session before processing UI thread messages
+        session.destroy();
+
+        // Now process all messages (including the posted init)
+        mTestableLooper.processAllMessages();
+
+        // Verify it was NOT initialized because it was already destroyed
+        assertThat(session.mSharedMemory).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void notifyNodeAppearedOrChanged_version2_schedulesCommit() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText("test");
+
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        // Should not commit immediately
+        verify(mMockContentCaptureDirectManager, times(0))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+
+        // Advance virtual time and scheduler time
+        mFakeFrameScheduler.mFrameTime = 1250L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockContentCaptureDirectManager, times(1))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void notifyNodeDisappeared_version2_removesNodeAndSchedulesCommit() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText("test");
+
+        // 1. Add the node first (1st frame)
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        // Advance time to commit the "appear"
+        mFakeFrameScheduler.mFrameTime = 1250L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockContentCaptureDirectManager, times(1))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+
+        // 2. Now disappear the node (2nd frame)
+        session.notifyNodeDisappeared(id);
+
+        // Should not commit immediately (still 1 commit total)
+        verify(mMockContentCaptureDirectManager, times(1))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+
+        // Advance time to trigger second Choreographer callback
+        mFakeFrameScheduler.mFrameTime = 1500L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+
+        // Verify it was committed again (total 2 times)
+        verify(mMockContentCaptureDirectManager, times(2))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void commitFrame_version2_resizesOnOom() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        SharedMemory sharedMemory = session.mSharedMemory;
+        // Initial size should be 16KB (8KB per buffer in double buffer)
+        int initialSize = sharedMemory.getSize();
+        assertThat(initialSize).isEqualTo(16 * 1024);
+
+        // Create a text that is > 8KB but < 16KB (including overhead) to trigger OOM on initial
+        // but fit in resize. 2000 chars of "a" is 4000 bytes (~3.9KB) in UTF-16.
+        StringBuilder sb = new StringBuilder();
+        sb.repeat("a", 2000);
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText(sb.toString());
+
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        // Advance time to trigger Choreographer callback
+        mFakeFrameScheduler.mFrameTime = 1250L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+
+        // Verify that sendSharedMemory was called again (indicating a resize)
+        // Once for init (16KB), once for resize (32KB)
+        verify(mMockContentCaptureDirectManager, times(2))
+                .sendSharedMemory(any(), anyInt(), eq(session.getId()));
+
+        // Verify it was committed
+        verify(mMockContentCaptureDirectManager, times(1))
+                .onContentCaptureFrameCommit(eq(session.getId()));
+
+        SharedMemory newSharedMemory = session.mSharedMemory;
+        // New size should be 32KB
+        assertThat(newSharedMemory.getSize()).isEqualTo(32 * 1024);
+    }
+
+    @Test
+    public void commitFrame_concurrentNulling_doesNotNPE() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        session.mDirectServiceInterface = mMockContentCaptureDirectManager;
+        session.onSessionStarted(/* resultCode= */ 0, mMockBinder);
+        mTestableLooper.processAllMessages();
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText("test");
+
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        // Null the interface concurrently (simulating resetSession on CC thread)
+        // before the Choreographer callback runs
+        session.mDirectServiceInterface = null;
+
+        // Advance virtual time and scheduler time
+        mFakeFrameScheduler.mFrameTime = 1250L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void onSessionStarted_version2_nullBinder_cleansUpSharedMemory() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+
+        session.onSessionStarted(/* resultCode= */ 0, /* binder= */ null);
+        mTestableLooper.processAllMessages();
+
+        assertThat(session.mSharedMemory).isNull();
+        assertThat(session.mMappedSharedMemoryBuffer).isNull();
+        assertThat(session.mContentCaptureFrameDoubleBuffer).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void resizeSharedMemory_version2_nullDirectInterface_doesNotResize() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        // Leave mDirectServiceInterface as null to simulate STATE_WAITING_FOR_SERVER
+
+        SharedMemory sharedMemory = session.mSharedMemory;
+        int initialSize = sharedMemory.getSize();
+
+        StringBuilder sb = new StringBuilder();
+        sb.repeat("a", 2000);
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText(sb.toString());
+
+        // Fill buffer to force OOM
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        // Verify shared memory was NOT resized because mDirectServiceInterface is null
+        assertThat(session.mSharedMemory.getSize()).isEqualTo(initialSize);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_CCAPI_NEXT_ENABLED)
+    public void commitFrame_version2_nullDirectInterface_skipsWithoutError() throws Exception {
+        MainContentCaptureSession session =
+                createSession(createApiVersionOptions(ContentCaptureSession.VERSION_2));
+        // Leave mDirectServiceInterface as null
+
+        AutofillId id = new AutofillId(1);
+        ContentCaptureNodeProperties properties = new ContentCaptureNodeProperties();
+        properties.setText("test");
+
+        session.notifyNodeAppearedOrChanged(id, properties);
+
+        mFakeFrameScheduler.mFrameTime = 1250L;
+        mTestableLooper.moveTimeForward(250);
+        mTestableLooper.processAllMessages();
+
+        verifyNoMoreInteractions(mMockContentCaptureDirectManager);
+    }
+
+
+
     private void notifyContentCaptureEvents(final MainContentCaptureSession session) {
         final ArrayList<Object> events = new ArrayList<>(
                 List.of(
@@ -636,8 +980,29 @@ public class MainContentCaptureSessionTest {
                 /* textChangeFlushingFrequencyMs= */ 0,
                 /* logHistorySize= */ 0,
                 enableContentCaptureReceiver,
+                ContentCaptureSession.VERSION_1,
                 contentProtectionOptions,
-                /* whitelistedComponents= */ null);
+                /* whitelistedComponents= */ null,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
+    }
+
+    private static ContentCaptureOptions createApiVersionOptions(int version) {
+        return new ContentCaptureOptions(
+                /* loggingLevel= */ 0,
+                BUFFER_SIZE,
+                /* idleFlushingFrequencyMs= */ 0,
+                /* textChangeFlushingFrequencyMs= */ 0,
+                /* logHistorySize= */ 0,
+                /* enableReceiver= */ true,
+                version,
+                new ContentCaptureOptions.ContentProtectionOptions(
+                        /* enableContentProtectionReceiver= */ true,
+                        BUFFER_SIZE,
+                        /* requiredGroups= */ List.of(List.of("a")),
+                        /* optionalGroups= */ Collections.emptyList(),
+                        /* optionalGroupsThreshold= */ 0),
+                /* whitelistedComponents= */ null,
+                /* componentNameVersionMapping= */ new ArrayMap<>());
     }
 
     private static ContentCaptureOptions createOptions(
@@ -658,15 +1023,47 @@ public class MainContentCaptureSessionTest {
 
     private MainContentCaptureSession createSession(ContentCaptureManager manager) {
         final Handler testHandler = Handler.createAsync(mTestableLooper.getLooper());
+        mFakeFrameScheduler = new FakeFrameScheduler(testHandler);
         MainContentCaptureSession session =
                 new MainContentCaptureSession(
                         sStrippedContext,
                         manager,
                         testHandler,
                         testHandler,
-                        mMockSystemServerInterface);
+                        mMockSystemServerInterface,
+                        mFakeFrameScheduler);
         session.mComponentName = COMPONENT_NAME;
         return session;
+    }
+
+    private static class FakeFrameScheduler implements ContentCaptureFrameScheduler {
+        private final Handler mHandler;
+        long mFrameTime = 1000L;
+        long mDifferenceNanos = 0L;
+
+        FakeFrameScheduler(Handler handler) {
+            mHandler = handler;
+        }
+
+        @Override
+        public void postCallbackDelayed(Runnable action, long delayMillis) {
+            mHandler.postDelayed(action, delayMillis);
+        }
+
+        @Override
+        public void removeCallbacks(Runnable action) {
+            mHandler.removeCallbacks(action);
+        }
+
+        @Override
+        public long getFrameTime() {
+            return mFrameTime;
+        }
+
+        @Override
+        public long getLastFrameTimeNanos() {
+            return (mFrameTime * 1000000L) + mDifferenceNanos;
+        }
     }
 
     private MainContentCaptureSession createSession(ContentCaptureOptions options) {

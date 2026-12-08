@@ -18,10 +18,12 @@ package com.android.server.display.persistence
 
 import com.android.server.display.DisplayAdapter
 import com.android.server.display.DisplayDevice
+import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.charset.StandardCharsets
 import java.util.function.Consumer
 
 /**
@@ -112,18 +114,31 @@ internal class DisplayStateBuilder(private val uniqueId: String) {
 }
 
 internal fun createInMemoryPersistentDataStore(): PersistentDataStoreDelegate {
-    return PersistentDataStoreDelegate(object : PersistentDataStoreDelegate.Injector("") {
-        override fun openRead(): InputStream = InputStream.nullInputStream()
-        override fun startWrite(): OutputStream = OutputStream.nullOutputStream()
+    val injector = object : PersistentDataStoreDelegate.Injector("") {
+        override fun doesFileExist() = true
+        override fun openRead(): InputStream {
+            val contents = """
+                <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+                <display-manager-state></display-manager-state>
+            """.trimIndent()
+            return ByteArrayInputStream(contents.toByteArray(StandardCharsets.UTF_8))
+        }
+        override fun startWrite() = OutputStream.nullOutputStream()
         override fun finishWrite(os: OutputStream?, success: Boolean) {}
-    })
+        override fun deleteFile() {}
+    }
+    return PersistentDataStoreDelegate(injector, injector)
 }
 
-internal class TestInjector internal constructor() : PersistentDataStoreDelegate.Injector("") {
+internal open class TestInjector internal constructor() : PersistentDataStoreDelegate.Injector("") {
     private var mReadStream: InputStream? = null
     private var mWriteStream: OutputStream? = null
 
     private var mWasSuccessful = false
+
+    override fun doesFileExist(): Boolean {
+        return true
+    }
 
     override fun openRead(): InputStream {
         if (mReadStream != null) {

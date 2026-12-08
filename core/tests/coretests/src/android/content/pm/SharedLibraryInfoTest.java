@@ -33,6 +33,7 @@ import org.junit.runners.JUnit4;
 
 import java.util.List;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(JUnit4.class)
 public final class SharedLibraryInfoTest {
@@ -46,7 +47,6 @@ public final class SharedLibraryInfoTest {
     private static final List<String> CERT_DIGESTS = ImmutableList.of("digest1", "digest2");
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_SDK_DEPENDENCY_INSTALLER)
     public void sharedLibraryInfo_serializedAndDeserialized_retainsCertDigestInfo() {
         SharedLibraryInfo toParcel = new SharedLibraryInfo(LIBRARY_NAME, VERSION_MAJOR,
                 SharedLibraryInfo.TYPE_SDK_PACKAGE, CERT_DIGESTS);

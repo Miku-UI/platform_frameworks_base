@@ -23,11 +23,13 @@ import static android.view.View.AUTOFILL_TYPE_TOGGLE;
 import static android.view.autofill.Helper.sDebug;
 import static android.view.autofill.Helper.sVerbose;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.View;
@@ -43,6 +45,7 @@ import java.util.Objects;
  * <p>Each {@link AutofillValue} is associated with a {@code type}, as defined by
  * {@link View#getAutofillType()}.
  */
+@RavenwoodKeepWholeClass
 public final class AutofillValue implements Parcelable {
 
     private static final String TAG = "AutofillValue";
@@ -143,9 +146,8 @@ public final class AutofillValue implements Parcelable {
      * Used to define whether a field is empty so it's not sent to service on save.
      *
      * <p>Only applies to some types, like text.
-     *
-     * @hide
      */
+    @Hide
     public boolean isEmpty() {
         return isText() && ((CharSequence) mValue).length() == 0;
     }

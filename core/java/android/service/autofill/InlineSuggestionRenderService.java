@@ -16,7 +16,9 @@
 package android.service.autofill;
 
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
+import static android.service.autofill.Flags.addAccessibilityTitleForInlineSuggestion;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -41,14 +43,14 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.window.InputTransferToken;
 
+import com.android.internal.R;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.lang.ref.WeakReference;
 
 /**
  * A service that renders an inline presentation view given the {@link InlinePresentation}.
- *
- * @hide
  */
 @SystemApi
 public abstract class InlineSuggestionRenderService extends Service {
@@ -165,15 +167,19 @@ public abstract class InlineSuggestionRenderService extends Service {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(measuredSize.getWidth(),
                     measuredSize.getHeight(), WindowManager.LayoutParams.TYPE_APPLICATION, 0,
                     PixelFormat.TRANSPARENT);
+            if (addAccessibilityTitleForInlineSuggestion()) {
+                lp.accessibilityTitle =
+                    suggestionView
+                            .getContext()
+                            .getString(R.string.autofill_inline_suggestion_accessibility_title);
+            }
 
             final SurfaceControlViewHost host = new SurfaceControlViewHost(this, getDisplay(),
                     new InputTransferToken(hostInputToken), "InlineSuggestionRenderService");
             host.setView(suggestionRoot, lp);
 
             // The IME window does not allow force invert so neither should the inline suggestion.
-            if (android.view.accessibility.Flags.disableEdtForAutofillInlineView()) {
-                host.getViewRoot().setForceInvertAllowed(false);
-            }
+            host.getViewRoot().setForceInvertAllowed(false);
 
             // Set the suggestion view to be non-focusable so that if its background is set to a
             // ripple drawable, the ripple won't be shown initially.
@@ -326,7 +332,6 @@ public abstract class InlineSuggestionRenderService extends Service {
         }
     }
 
-    /** @hide */
     @Override
     protected final void dump(@NonNull FileDescriptor fd, @NonNull PrintWriter pw,
             @NonNull String[] args) {

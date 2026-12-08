@@ -37,9 +37,9 @@ import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.android.internal.logging.InstanceId
 import com.android.internal.logging.UiEvent
 import com.android.internal.logging.UiEventLogger
-import com.android.media.flags.Flags.enableMediaOutputSwitcherEntryPointTheming
 import com.android.systemui.broadcast.BroadcastSender
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.SystemUIDialog
@@ -52,7 +52,6 @@ import dagger.assisted.AssistedInject
 class MediaOutputDialogDelegate
 @AssistedInject
 constructor(
-    @Assisted(ABOVE_STATUS_BAR) private val aboveStatusBar: Boolean,
     @Assisted private val mMediaSwitchingController: MediaSwitchingController,
     /**
      * Signals whether the dialog should NOT show app-related metadata. A metadata-less dialog hides
@@ -62,7 +61,8 @@ constructor(
     private val mIncludePlaybackAndAppMetadata: Boolean,
     @Assisted private val mOnDialogEventListener: OnDialogEventListener?,
     @Assisted(USE_SYSTEM_COLORS) private val mUseSystemColors: Boolean = false,
-    private val context: Context,
+    @Assisted private val analyticsInstanceId: InstanceId,
+    @Assisted private val context: Context,
     private val mBroadcastSender: BroadcastSender,
     private val mUiEventLogger: UiEventLogger,
     private val systemUIDialogFactory: SystemUIDialog.Factory,
@@ -109,12 +109,11 @@ constructor(
     override fun createDialog(): SystemUIDialog {
         val dialog =
             systemUIDialogFactory.create(this, context, R.style.Theme_SystemUI_Dialog_Media)
-        if (!aboveStatusBar) {
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        }
         currentDialog = dialog
         return dialog
     }
+
+    override fun shouldStashTaskbar(dialog: SystemUIDialog): Boolean = false
 
     override fun onCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
         mContext = dialog.context
@@ -125,11 +124,15 @@ constructor(
         lp?.setFitInsetsTypes(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
         lp?.setFitInsetsSides(WindowInsets.Side.all())
         lp?.setFitInsetsIgnoringVisibility(true)
+        val title =
+            when (mMediaSwitchingController.mediaSwitchingType) {
+                MediaSwitchingType.INPUT -> R.string.media_input_dialog_accessibility_title
+                MediaSwitchingType.ALL -> R.string.media_output_and_input_dialog_accessibility_title
+                else -> R.string.media_output_dialog_accessibility_title
+            }
+        lp?.setTitle(mContext.getString(title))
         dialog.window?.setAttributes(lp)
         dialog.window?.setContentView(mDialogView)
-        dialog.window?.setTitle(
-            mContext.getString(R.string.media_output_dialog_accessibility_title)
-        )
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL)
 
         mLayoutManager = LayoutManagerWrapper(mContext)
@@ -162,13 +165,18 @@ constructor(
         mDevicesRecyclerView.setAdapter(mAdapter)
         mDevicesRecyclerView.setHasFixedSize(false)
         // Init bottom buttons
-        mDoneButton.setOnClickListener { dialog.dismiss() }
+        mDoneButton.setOnClickListener {
+            mMediaSwitchingController.logInteractionDismissWithButton()
+            dialog.dismiss()
+        }
         mStopButton.setOnClickListener { onStopButtonClick() }
         if (mMediaSwitchingController.getAppLaunchIntent() != null) {
-            // For a11y purposes only add listener if a section is clickable.
+            // For a11y and focus purposes only add listener and enable focus if a section is
+            // clickable.
             mMediaMetadataSectionLayout.setOnClickListener { view: View ->
                 mMediaSwitchingController.tryToLaunchMediaApplication(view)
             }
+            mMediaMetadataSectionLayout.isFocusable = true
         }
 
         mDismissing = false
@@ -186,8 +194,7 @@ constructor(
         mDevicesRecyclerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             changeFooterColorForScroll()
         }
-
-        mUiEventLogger.log(MediaOutputEvent.MEDIA_OUTPUT_DIALOG_SHOW)
+        mUiEventLogger.log(MediaOutputEvent.MEDIA_OUTPUT_DIALOG_SHOW, analyticsInstanceId)
 
         mOnDialogEventListener?.onCreate(dialog)
     }
@@ -208,6 +215,8 @@ constructor(
         mDismissing = true
     }
 
+    override fun shouldDismissOnShadeCollapse(dialog: SystemUIDialog): Boolean = true
+
     fun dismiss() {
         currentDialog?.dismiss()
     }
@@ -217,6 +226,7 @@ constructor(
     }
 
     override fun onStop(dialog: SystemUIDialog) {
+        mUiEventLogger.log(MediaOutputEvent.MEDIA_OUTPUT_DIALOG_HIDE, analyticsInstanceId)
         mMediaSwitchingController.stop()
         mOnDialogEventListener?.onStop(dialog)
         currentDialog = null
@@ -240,8 +250,7 @@ constructor(
             val icon = headerIcon.toIcon(mContext)
             val iconSupportsColorExtraction =
                 icon.type == Icon.TYPE_BITMAP || icon.type == Icon.TYPE_ADAPTIVE_BITMAP
-            val useSystemColors = enableMediaOutputSwitcherEntryPointTheming() && mUseSystemColors
-            if (!iconSupportsColorExtraction || useSystemColors) {
+            if (!iconSupportsColorExtraction || mUseSystemColors) {
                 // icon doesn't support getBitmap, use default value for color scheme
                 updateButtonBackgroundColorFilter()
                 updateDialogBackgroundColor()
@@ -481,7 +490,9 @@ constructor(
     @VisibleForTesting
     enum class MediaOutputEvent(private val mId: Int) : UiEventLogger.UiEventEnum {
         @UiEvent(doc = "The MediaOutput dialog became visible on the screen.")
-        MEDIA_OUTPUT_DIALOG_SHOW(655);
+        MEDIA_OUTPUT_DIALOG_SHOW(655),
+        @UiEvent(doc = "The MediaOutput dialog became invisible on the screen.")
+        MEDIA_OUTPUT_DIALOG_HIDE(2859);
 
         override fun getId(): Int = mId
     }
@@ -499,18 +510,18 @@ constructor(
     interface Factory {
 
         fun create(
-            @Assisted(ABOVE_STATUS_BAR) aboveStatusBar: Boolean,
+            @Assisted context: Context,
             mMediaSwitchingController: MediaSwitchingController,
             @Assisted(INCLUDE_PLAYBACK_AND_APP_METADATA) includePlaybackAndAppMetadata: Boolean,
             onDialogEventListener: OnDialogEventListener?,
             @Assisted(USE_SYSTEM_COLORS) useSystemColors: Boolean,
+            analyticsInstanceId: InstanceId,
         ): MediaOutputDialogDelegate
     }
 
     companion object {
         private const val TAG = "MediaOutputDialog"
         private const val SMALL_SCREEN_HEIGHT_DP: Int = 400
-        private const val ABOVE_STATUS_BAR = "above_status_bar"
         private const val INCLUDE_PLAYBACK_AND_APP_METADATA = "include_playback_and_app_metadata"
         private const val USE_SYSTEM_COLORS = "use_system_colors"
     }

@@ -19,8 +19,11 @@ package com.android.wm.shell.splitscreen;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_OPEN;
 
+import static com.android.window.flags.Flags.fixEnterSplitWithRotation;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_SPLIT_SCREEN;
 import static com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_TRANSITIONS;
+import static com.android.wm.shell.shared.TransitionUtil.hasDisplayPropertyChange;
+import static com.android.wm.shell.shared.TransitionUtil.hasPureDisplayRotation;
 import static com.android.wm.shell.shared.TransitionUtil.isClosingMode;
 import static com.android.wm.shell.shared.animation.Interpolators.ALPHA_IN;
 import static com.android.wm.shell.shared.animation.Interpolators.ALPHA_OUT;
@@ -28,6 +31,7 @@ import static com.android.wm.shell.shared.split.SplitScreenConstants.FADE_DURATI
 import static com.android.wm.shell.shared.split.SplitScreenConstants.FLAG_IS_DIVIDER_BAR;
 import static com.android.wm.shell.splitscreen.SplitScreen.stageTypeToString;
 import static com.android.wm.shell.splitscreen.SplitScreenController.EXIT_REASON_DRAG_DIVIDER;
+import static com.android.wm.shell.splitscreen.SplitScreenController.FLAG_ENABLE_3_APP_SPLIT;
 import static com.android.wm.shell.splitscreen.SplitScreenController.exitReasonToString;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_SPLIT_CANCEL;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_SPLIT_DISMISS;
@@ -41,7 +45,6 @@ import android.annotation.Nullable;
 import android.graphics.Rect;
 import android.os.IBinder;
 import android.util.ArraySet;
-import android.view.RoundedCorner;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
 import android.window.RemoteTransition;
@@ -55,6 +58,7 @@ import com.android.wm.shell.common.split.SplitDecorManager;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.TransitionUtil;
+import com.android.wm.shell.shared.split.SplitLaunchRequest;
 import com.android.wm.shell.shared.split.SplitScreenConstants;
 import com.android.wm.shell.transition.OneShotRemoteHandler;
 import com.android.wm.shell.transition.Transitions;
@@ -62,7 +66,6 @@ import com.android.wm.shell.transition.Transitions;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Executor;
 
 /** Manages transition animations for split-screen. */
 class SplitScreenTransitions {
@@ -86,8 +89,6 @@ class SplitScreenTransitions {
 
     private Transitions.TransitionFinishCallback mFinishCallback = null;
     private SurfaceControl.Transaction mFinishTransaction;
-    private SplitScreen.SplitInvocationListener mSplitInvocationListener;
-    private Executor mSplitInvocationListenerExecutor;
 
     private SplitTransitionAnimations mSplitTransitionAnimations =
             new SplitTransitionAnimations();
@@ -126,15 +127,27 @@ class SplitScreenTransitions {
                 onFinish(null /* wct */);
                 return;
             }
-
+            final boolean hasDisplayPropertyChanges = fixEnterSplitWithRotation()
+                    && hasDisplayPropertyChange(info,
+                    mTransitions.getContext().getResources().getConfiguration().densityDpi);
             if (pendingTransition.mRemoteHandler != null) {
-                // Must be assigned before startAnimation, as the animation could finish instantly.
-                mActiveRemoteHandler = pendingTransition.mRemoteHandler;
-                if (pendingTransition.mRemoteHandler.startAnimation(transition, info,
-                        startTransaction, finishTransaction, this::onFinish)) {
-                    return;
+                if (hasDisplayPropertyChanges) {
+                    // Skip remote handler in case of display changes, run internal animation
+                    // instead. Notify remote handler it was consumed so it can clean up.
+                    ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "trigger launcher onTransitionConsumed for "
+                            + "remote handler for enter split transition with a display change");
+                    pendingTransition.mRemoteHandler.onTransitionConsumed(transition,
+                            false /* aborted */, finishTransaction);
                 } else {
-                    mActiveRemoteHandler = null;
+                    // Must be assigned before startAnimation, as the animation could
+                    // finish instantly.
+                    mActiveRemoteHandler = pendingTransition.mRemoteHandler;
+                    if (pendingTransition.mRemoteHandler.startAnimation(transition, info,
+                            startTransaction, finishTransaction, this::onFinish)) {
+                        return;
+                    } else {
+                        mActiveRemoteHandler = null;
+                    }
                 }
             }
         }
@@ -143,7 +156,8 @@ class SplitScreenTransitions {
     }
 
     /** Internal function of playAnimation. */
-    private void playInternalAnimation(@NonNull IBinder transition, @NonNull TransitionInfo info,
+    @VisibleForTesting
+    void playInternalAnimation(@NonNull IBinder transition, @NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction t, @NonNull WindowContainerToken mainRoot,
             @NonNull WindowContainerToken sideRoot, @NonNull WindowContainerToken topRoot) {
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "playInternalAnimation: transition=%d",
@@ -152,6 +166,11 @@ class SplitScreenTransitions {
         // Play some place-holder fade animations
         final boolean isEnter = isPendingEnter(transition);
         final boolean isDismiss = isPendingDismiss(transition);
+        boolean isEnterWithRotation = false;
+        if(fixEnterSplitWithRotation()) {
+            isEnterWithRotation = isEnter && hasPureDisplayRotation(info,
+                    mTransitions.getContext().getResources().getConfiguration().densityDpi);
+        }
         for (int i = info.getChanges().size() - 1; i >= 0; --i) {
             final TransitionInfo.Change change = info.getChanges().get(i);
             final SurfaceControl leash = change.getLeash();
@@ -181,6 +200,7 @@ class SplitScreenTransitions {
             final boolean isDivider = change.getFlags() == FLAG_IS_DIVIDER_BAR;
             final boolean isMainChild = mainRoot.equals(change.getParent());
             final boolean isSideChild = sideRoot.equals(change.getParent());
+
             if (isEnter && (isMainChild || isSideChild)) {
                 // Reset child tasks bounds on finish.
                 mFinishTransaction.setPosition(leash,
@@ -198,6 +218,10 @@ class SplitScreenTransitions {
                 t.setPosition(leash, change.getEndAbsBounds().left, change.getEndAbsBounds().top);
                 t.setLayer(leash, Integer.MAX_VALUE);
                 t.show(leash);
+            }
+
+            if (isEnterWithRotation) {
+                setupEnterWithPureRotation(change, t, info, mainRoot, sideRoot);
             }
 
             // We want to use child tasks to animate so ignore split root container and non task
@@ -222,8 +246,8 @@ class SplitScreenTransitions {
             // (surface become black in middle of animation), we only do fade-out
             // and show opening surface directly.
             boolean isOpening = TransitionUtil.isOpeningType(info.getType());
-            if (!isOpening && isClosingMode(mode)) {
-                // fade out
+            if ((isEnterWithRotation || !isOpening) && isClosingMode(mode)) {
+                // fade out the closing child task or divider.
                 startFadeAnimation(leash, false /* show */);
             } else if (mode == TRANSIT_CHANGE && change.getSnapshot() != null) {
                 t.reparent(change.getSnapshot(), info.getRoot(rootIdx).getLeash());
@@ -260,9 +284,7 @@ class SplitScreenTransitions {
 
                 toTopDecor.onResized(startTransaction, animated -> {
                     if (animated) {
-                        mTransitions.getMainExecutor().execute(() -> {
-                            onFinish(null /* wct */);
-                        });
+                        onFinish(null /* wct */);
                     }
                 });
                 // Track SplitDecorManager animators too, so that onFinished is only called after
@@ -272,10 +294,8 @@ class SplitScreenTransitions {
                     decorAnimators.get(j).addListener(new AnimatorListenerAdapter() {
                         @Override
                         public void onAnimationEnd(@NonNull Animator animation) {
-                            mTransitions.getMainExecutor().execute(() -> {
-                                mAnimations.remove(animation);
-                                onFinish(null /* wct */);
-                            });
+                            mAnimations.remove(animation);
+                            onFinish(null /* wct */);
                         }
                     });
                 }
@@ -323,9 +343,7 @@ class SplitScreenTransitions {
                 decor.setScreenshotIfNeeded(snapshot, startTransaction);
                 decor.onResized(startTransaction, animated -> {
                     if (animated) {
-                        mTransitions.getMainExecutor().execute(() -> {
-                            onFinish(null /* wct */);
-                        });
+                        onFinish(null /* wct */);
                     }
                 });
                 // Track SplitDecorManager animators too, so that onFinished is only called after
@@ -335,10 +353,8 @@ class SplitScreenTransitions {
                     decorAnimators.get(j).addListener(new AnimatorListenerAdapter() {
                         @Override
                         public void onAnimationEnd(@NonNull Animator animation) {
-                            mTransitions.getMainExecutor().execute(() -> {
-                                mAnimations.remove(animation);
-                                onFinish(null /* wct */);
-                            });
+                            mAnimations.remove(animation);
+                            onFinish(null /* wct */);
                         }
                     });
                 }
@@ -417,16 +433,30 @@ class SplitScreenTransitions {
                     + " skip to start enter split transition since it already exist. ");
             return null;
         }
-        if (mSplitInvocationListenerExecutor != null && mSplitInvocationListener != null) {
-            mSplitInvocationListenerExecutor.execute(() -> mSplitInvocationListener
-                    .onSplitAnimationInvoked(true /*animationRunning*/));
-        }
+        mStageCoordinator.notifySplitAnimationStatus(true /*animationRunning*/);
         if (remoteTransition != null && remoteTransition.getAppThread() != null) {
             wct.setAnimationDelegate(remoteTransition.getAppThread().asBinder());
         }
         final IBinder transition = mTransitions.startTransition(transitType, wct, handler);
         setEnterTransition(transition, remoteTransition, extraTransitType, resizeAnim,
                 snapPosition);
+        return transition;
+    }
+
+    IBinder startEnterTransition(
+            @WindowManager.TransitionType int transitType,
+            WindowContainerTransaction wct,
+            Transitions.TransitionHandler handler,
+            SplitLaunchRequest splitLaunchRequest,
+            @Nullable RemoteTransition remoteTransition) {
+        if (!FLAG_ENABLE_3_APP_SPLIT || mPendingEnter != null) {
+            ProtoLog.v(WM_SHELL_TRANSITIONS, "  2x1 splitTransition "
+                    + " skip to start enter split transition since it already exist. ");
+            return null;
+        }
+        mStageCoordinator.notifySplitAnimationStatus(true /*animationRunning*/);
+        final IBinder transition = mTransitions.startTransition(transitType, wct, handler);
+        setEnterTransition(transitType, transition, splitLaunchRequest, remoteTransition);
         return transition;
     }
 
@@ -441,6 +471,16 @@ class SplitScreenTransitions {
         ProtoLog.v(WM_SHELL_TRANSITIONS, "  splitTransition deduced Enter split screen");
         ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "setEnterTransition: transitType=%d resize=%b",
                 extraTransitType, resizeAnim);
+    }
+
+    void setEnterTransition(int transitType, @NonNull IBinder transition,
+            @NonNull SplitLaunchRequest splitLaunchRequest, RemoteTransition remoteTransition) {
+        mPendingEnter = new EnterSession(transitType, transition, splitLaunchRequest,
+                remoteTransition);
+
+        ProtoLog.v(WM_SHELL_TRANSITIONS, "  splitTransition deduced Enter split screen");
+        ProtoLog.d(WM_SHELL_SPLIT_SCREEN, "setEnterTransition: splitLaunchRequest=%s",
+                splitLaunchRequest);
     }
 
     /** Sets a transition to enter split. */
@@ -568,7 +608,7 @@ class SplitScreenTransitions {
         }
     }
 
-    void onFinish(WindowContainerTransaction wct) {
+    void onFinish(@Nullable WindowContainerTransaction wct) {
         if (!mAnimations.isEmpty()) return;
 
         if (wct == null) wct = new WindowContainerTransaction();
@@ -604,6 +644,13 @@ class SplitScreenTransitions {
         }
     }
 
+    private void setupEnterWithPureRotation(TransitionInfo.Change change,
+            SurfaceControl.Transaction t, TransitionInfo info, WindowContainerToken mainRoot,
+            WindowContainerToken sideRoot) {
+        mSplitTransitionAnimations.setupEnterWithPureRotation(change, t, info, mainRoot, sideRoot,
+                (leash) -> startFadeAnimation(leash, false /* show */));
+    }
+
     private void startFadeAnimation(@NonNull SurfaceControl leash, boolean show) {
         final float end = show ? 1.f : 0.f;
         final float start = 1.f - end;
@@ -624,10 +671,8 @@ class SplitScreenTransitions {
                 transaction.setAlpha(leash, end);
                 transaction.apply();
                 mTransactionPool.release(transaction);
-                mTransitions.getMainExecutor().execute(() -> {
-                    mAnimations.remove(va);
-                    onFinish(null /* wct */);
-                });
+                mAnimations.remove(va);
+                onFinish(null /* wct */);
             }
         });
         mAnimations.add(va);
@@ -640,15 +685,12 @@ class SplitScreenTransitions {
         Rect bottomOrRightBounds = new Rect();
         mStageCoordinator.getStageBounds(topOrLeftBounds, bottomOrRightBounds);
 
-        RoundedCorner roundedCorner = mStageCoordinator.getRoundedCorner();
-        float cornerRadius = roundedCorner != null ? roundedCorner.getRadius() : 0f;
+        float cornerRadius = mStageCoordinator.getSplitInnerCornerRadius();
 
         Animator animator = mSplitTransitionAnimations.buildDismissAnimation(change, t,
                 topOrLeftBounds, bottomOrRightBounds, cornerRadius, (finishedAnimator) -> {
-                    mTransitions.getMainExecutor().execute(() -> {
-                        mAnimations.remove(finishedAnimator);
-                        onFinish(null /* wct */);
-                    });
+                    mAnimations.remove(finishedAnimator);
+                    onFinish(null /* wct */);
                 });
 
         if (animator != null) {
@@ -657,11 +699,6 @@ class SplitScreenTransitions {
         }
     }
 
-    public void registerSplitAnimListener(@NonNull SplitScreen.SplitInvocationListener listener,
-            @NonNull Executor executor) {
-        mSplitInvocationListener = listener;
-        mSplitInvocationListenerExecutor = executor;
-    }
 
     @VisibleForTesting
     SplitTransitionAnimations getSplitTransitionAnimations() {
@@ -753,10 +790,12 @@ class SplitScreenTransitions {
 
     /** Bundled information of enter transition. */
     class EnterSession extends TransitSession {
-        final boolean mResizeAnim;
+        boolean mResizeAnim;
         /** The starting snap position we'll enter into with this transition. */
-        final @SplitScreenConstants.PersistentSnapPosition int mEnteringPosition;
-        final boolean mRequireRootsInTransition;
+        @SplitScreenConstants.PersistentSnapPosition int mEnteringPosition;
+        boolean mRequireRootsInTransition;
+        /** Used only with the FLAG_ENABLE_3_APP_SPLIT flag*/
+        SplitLaunchRequest mSplitLaunchRequest;
 
         EnterSession(IBinder transition,
                 @Nullable RemoteTransition remoteTransition,
@@ -766,6 +805,14 @@ class SplitScreenTransitions {
             this.mResizeAnim = resizeAnim;
             this.mEnteringPosition = snapPosition;
             this.mRequireRootsInTransition = remoteTransition != null;
+        }
+
+        /** Used only with the FLAG_ENABLE_3_APP_SPLIT flag*/
+        public EnterSession(int transitType, IBinder transition,
+                SplitLaunchRequest splitLaunchRequest, RemoteTransition remoteTransition) {
+            super(transition, null /*consumedCallback*/, null /*finishedCallback*/,
+                    remoteTransition, transitType);
+            mSplitLaunchRequest = splitLaunchRequest;
         }
     }
 

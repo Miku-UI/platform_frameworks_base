@@ -206,13 +206,13 @@ static jclass   gCanvas_class;
 static jfieldID gCanvas_nativeInstanceID;
 
 static jclass   gPicture_class;
-static jfieldID gPicture_nativeInstanceID;
+[[maybe_unused]] static jfieldID gPicture_nativeInstanceID;
 
 static jclass   gRegion_class;
 static jfieldID gRegion_nativeInstanceID;
 static jmethodID gRegion_constructorMethodID;
 
-static jclass gByte_class;
+[[maybe_unused]] static jclass gByte_class;
 
 static jclass gColorSpace_class;
 static jmethodID gColorSpace_getMethodID;
@@ -755,7 +755,7 @@ void RecyclingClippingPixelAllocator::copyIfNecessary() {
 
 std::optional<SkRect> RecyclingClippingPixelAllocator::getSourceBoundsForUpsample(
         std::optional<SkRect> subset) {
-    if (!uirenderer::Properties::resampleGainmapRegions() || !subset || subset->isEmpty()) {
+    if (!subset || subset->isEmpty()) {
         return std::nullopt;
     }
 
@@ -775,7 +775,7 @@ AshmemPixelAllocator::AshmemPixelAllocator(JNIEnv *env) {
 }
 
 bool AshmemPixelAllocator::allocPixelRef(SkBitmap* bitmap) {
-    mStorage = android::Bitmap::allocateAshmemBitmap(bitmap);
+    mStorage = android::Bitmap::allocateAshmemBitmap(bitmap, true);
     return !!mStorage;
 }
 

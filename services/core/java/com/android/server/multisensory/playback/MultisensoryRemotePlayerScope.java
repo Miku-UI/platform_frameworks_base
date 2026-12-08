@@ -16,6 +16,7 @@
 
 package com.android.server.multisensory.playback;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -26,9 +27,11 @@ import android.os.RemoteException;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.multisensory.IMultisensoryPlayer;
+import android.os.multisensory.IMultisensoryPlayerCapabilitiesCallback;
 import android.os.multisensory.IMultisensoryPlayerLoadCallback;
 import android.os.multisensory.MultisensoryManager;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 import android.util.Slog;
 import android.util.SparseIntArray;
 
@@ -42,14 +45,13 @@ import java.util.concurrent.atomic.AtomicLong;
  * and managing its remote {@link android.os.Binder} connection
  *
  * <p>This class is not thread safe and its usage must be guarded by the caller.
- *
- * @hide
  */
+@Hide
 public final class MultisensoryRemotePlayerScope {
 
     private static final String TAG = "MultisensoryRemotePlayerScope";
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"LOAD_RESULT_"},
             value = {
@@ -63,6 +65,15 @@ public final class MultisensoryRemotePlayerScope {
     @Retention(RetentionPolicy.SOURCE)
     public @interface LoadResult {}
 
+    @Hide
+    @IntDef(
+            prefix = {"CAPABILITY_FLAG"},
+            value = {
+                CAPABILITY_FLAG_SUPPORTS_SESSIONS,
+            })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface CapabilityFlag {}
+
     public static final int LOAD_RESULT_SUCCESS =
             IMultisensoryPlayerLoadCallback.LOAD_RESULT_SUCCESS;
     public static final int LOAD_RESULT_UNKNOWN =
@@ -75,6 +86,9 @@ public final class MultisensoryRemotePlayerScope {
             IMultisensoryPlayerLoadCallback.LOAD_RESULT_AUDIO_NOT_FOUND;
     public static final int LOAD_RESULT_REMOTE_EXCEPTION =
             IMultisensoryPlayerLoadCallback.LOAD_RESULT_REMOTE_EXCEPTION;
+
+    public static final int CAPABILITY_FLAG_SUPPORTS_SESSIONS =
+            IMultisensoryPlayerCapabilitiesCallback.FLAG_SUPPORTS_SESSIONS;
 
     public static final long INVALID_PLAYER_ID = -1;
 
@@ -108,6 +122,31 @@ public final class MultisensoryRemotePlayerScope {
                             + ") disagrees with the ID from the calling player ("
                             + playerId
                             + ")");
+        }
+    }
+
+    /** Set a new capability for the current remote player */
+    public void setCapabilitiesForPlayer(long playerId, @CapabilityFlag int capabilityFlag) {
+        if (playerId == mCurrentPlayerId) {
+            mCapabilities.add(capabilityFlag);
+        } else {
+            Slog.d(
+                    TAG,
+                    "capabilities ignored because the current remote player ID("
+                            + mCurrentPlayerId
+                            + ") disagrees with the ID from the calling player ("
+                            + playerId
+                            + ")");
+        }
+    }
+
+    /** Returns whether the remote player has a given capability */
+    public boolean hasCapability(@CapabilityFlag int capabilityFlag) {
+        if (isRemotePlayerConfigured()) {
+            return mCapabilities.contains(capabilityFlag);
+        } else {
+            Slog.w(TAG, "No remote player is configured. No capabilities can be retrieved");
+            return false;
         }
     }
 
@@ -192,6 +231,30 @@ public final class MultisensoryRemotePlayerScope {
         return false;
     }
 
+    /**
+     * Query the capabilities of the remote player that this scope maintains.
+     *
+     * <p>If the remote player is alive and non-null, it will be used to get the capabilities. If
+     * the registered player is dropped, the installed {@link RemotePlayerListener} will be
+     * notified. This method must be synchronized by the caller.
+     *
+     * @param callback The {@link IMultisensoryPlayerCapabilitiesCallback} for the remote player to
+     *     report the capabilities back to the service.
+     */
+    public void queryCapabilities(IMultisensoryPlayerCapabilitiesCallback callback) {
+        try {
+            if (isRemotePlayerConfigured()) {
+                mRemotePlayer.getCapabilities(callback);
+            }
+        } catch (RemoteException e) {
+            Slog.e(TAG, "Error getting the remote player capabilities", e);
+            if (e instanceof DeadObjectException) {
+                // This call should trigger clear() and reset mRemotePlayer.
+                mRemotePlayerListener.onRemotePlayerDropped(mCurrentPlayerId);
+            }
+        }
+    }
+
     /** Clears all status variables. */
     public void clear() {
         // Cleanup a previous player
@@ -251,5 +314,45 @@ public final class MultisensoryRemotePlayerScope {
 
         /** Notify that the current remote player with the given ID has been dropped */
         void onRemotePlayerDropped(long droppedPlayerId);
+    }
+
+    /** Dump remote player scope state. */
+    public void dump(IndentingPrintWriter ipw) {
+        ipw.println("Remote Player Scope:");
+        ipw.increaseIndent();
+        ipw.println("Configured: " + isRemotePlayerConfigured());
+        if (isRemotePlayerConfigured()) {
+            ipw.increaseIndent();
+            ipw.println("Current Player ID: " + mCurrentPlayerId);
+            ipw.println("Capabilities: " + mCapabilities);
+            ipw.println("Token Load Results:");
+            ipw.increaseIndent();
+            if (mTokenLoadResults.size() == 0) {
+                ipw.println("None");
+            } else {
+                ipw.increaseIndent();
+                for (int i = 0; i < mTokenLoadResults.size(); i++) {
+                    int token = mTokenLoadResults.keyAt(i);
+                    int result = mTokenLoadResults.valueAt(i);
+                    ipw.println("Token " + token + ": " + loadResultToString(result));
+                }
+                ipw.decreaseIndent();
+            }
+            ipw.decreaseIndent();
+            ipw.decreaseIndent();
+        }
+        ipw.decreaseIndent();
+    }
+
+    private String loadResultToString(@LoadResult int result) {
+        return switch (result) {
+            case LOAD_RESULT_SUCCESS -> "SUCCESS";
+            case LOAD_RESULT_UNKNOWN -> "UNKNOWN";
+            case LOAD_RESULT_LOADING -> "LOADING";
+            case LOAD_RESULT_UNKNOWN_ERROR -> "UNKNOWN_ERROR";
+            case LOAD_RESULT_AUDIO_NOT_FOUND -> "AUDIO_NOT_FOUND";
+            case LOAD_RESULT_REMOTE_EXCEPTION -> "REMOTE_EXCEPTION";
+            default -> "INVALID(" + result + ")";
+        };
     }
 }

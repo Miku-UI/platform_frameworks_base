@@ -62,6 +62,7 @@ import java.util.Objects;
  *
  * <p>Build/Install/Run: atest FrameworksCoreTests:DesktopExperienceFlagsTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 @Presubmit
 @RunWith(ParameterizedAndroidJunit4.class)
@@ -115,7 +116,6 @@ public class DesktopExperienceFlagsTest {
 
     @After
     public void tearDown() throws Exception {
-        resetCache();
         resetSysProps();
     }
 
@@ -153,7 +153,7 @@ public class DesktopExperienceFlagsTest {
         mLocalFlagValue = false;
         setSysProp(DesktopExperienceFlags.SYSTEM_PROPERTY_NAME, OVERRIDE_ON_SETTING);
 
-        assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
+        assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isFalse();
     }
 
@@ -184,13 +184,6 @@ public class DesktopExperienceFlagsTest {
             setSysPropUnchecked(entry.getKey(), entry.getValue());
         }
         mInitialSyspropValues.clear();
-    }
-
-    private void resetCache() throws Exception {
-        Field cachedToggleOverride =
-                DesktopExperienceFlags.class.getDeclaredField("sCachedToggleOverride");
-        cachedToggleOverride.setAccessible(true);
-        cachedToggleOverride.set(null, null);
     }
 
     private void setDesktopModeSupported(boolean isSupported) {

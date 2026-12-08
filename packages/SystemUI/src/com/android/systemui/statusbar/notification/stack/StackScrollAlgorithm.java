@@ -27,7 +27,9 @@ import android.view.ViewGroup;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.keyguard.BouncerPanelExpansionCalculator;
+import com.android.systemui.Flags;
 import com.android.systemui.animation.ShadeInterpolation;
+import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.transition.LargeScreenShadeInterpolator;
@@ -41,7 +43,6 @@ import com.android.systemui.statusbar.notification.row.ActivatableNotificationVi
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
-import com.android.systemui.statusbar.notification.shared.NotificationHeadsUpCycling;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -64,7 +65,7 @@ public class StackScrollAlgorithm {
     private float mBundleGapHeight;
     private float mBundleExpandedGapHeight;
     private float mGapHeight;
-    private float mGroupingDisabledSectionGapHeight;
+    private float mRoundedClustersDisabledSectionGapHeight;
     private float mGapHeightOnLockscreen;
     private int mCollapsedSize;
     private boolean mEnableNotificationClipping;
@@ -122,8 +123,8 @@ public class StackScrollAlgorithm {
                 R.dimen.bundle_divider_height);
         mBundleExpandedGapHeight = res.getDimensionPixelSize(
                 R.dimen.bundle_expanded_divider_height);
-        mGroupingDisabledSectionGapHeight = res.getDimensionPixelSize(
-                R.dimen.grouping_disabled_section_gap_height);
+        mRoundedClustersDisabledSectionGapHeight = res.getDimensionPixelSize(
+                R.dimen.rounded_clusters_disabled_section_gap_height);
         // TODO(b/488459485): make sidePaddings response to shadeMode if needed
         mNotificationScrimPadding =
                 res.getDimensionPixelSize(R.dimen.notification_side_paddings_single);
@@ -137,7 +138,7 @@ public class StackScrollAlgorithm {
     /**
      * Updates the state of all children in the hostview based on this algorithm.
      */
-    public void resetViewStates(AmbientState ambientState, int speedBumpIndex) {
+    public void resetViewStates(AmbientState ambientState) {
         // The state of the local variables are saved in an algorithmState to easily subdivide it
         // into multiple phases.
         StackScrollAlgorithmState algorithmState = mTempAlgorithmState;
@@ -152,7 +153,6 @@ public class StackScrollAlgorithm {
 
         updateDimmedAndHideSensitive(ambientState, algorithmState);
         updateClipping(algorithmState, ambientState);
-        updateSpeedBumpState(algorithmState, speedBumpIndex);
         updateShelfState(algorithmState, ambientState);
         updateAlphaState(algorithmState, ambientState);
         getNotificationChildrenStates(algorithmState);
@@ -186,9 +186,15 @@ public class StackScrollAlgorithm {
             } else if (SceneContainerFlag.isEnabled() && ambientState.isPlaceholderFading()) {
                 // Use STL-provided alpha value for the overall stack if applicable. While
                 // conceptually this is an alpha for the entire notifications stack, we apply this
-                // alpha to each notification individually in order to allow tracked HUNs to remain
-                // visible.
-                viewState.setAlpha(ambientState.getPlaceholderAlpha(), "placeholder transition");
+                // alpha to each notification individually—except for pinned HUNs, which must remain
+                // fully visible during the transition.
+                if (view instanceof ExpandableNotificationRow && view.isPinned()) {
+                    viewState.setAlpha(1f, "pinned hun visible");
+                } else {
+                    viewState.setAlpha(ambientState.getPlaceholderAlpha(),
+                            "placeholder transition");
+                }
+
             } else if (SceneContainerFlag.isEnabled()
                             && ambientState.isShowingStackOnLockscreen()) {
                     // Adjust alpha for wakeup to lockscreen.
@@ -359,21 +365,6 @@ public class StackScrollAlgorithm {
         }
     }
 
-    private void updateSpeedBumpState(StackScrollAlgorithmState algorithmState,
-            int speedBumpIndex) {
-        int childCount = algorithmState.visibleChildren.size();
-        int belowSpeedBump = speedBumpIndex;
-        for (int i = 0; i < childCount; i++) {
-            ExpandableView child = algorithmState.visibleChildren.get(i);
-            ExpandableViewState childViewState = child.getViewState();
-
-            // The speed bump can also be gone, so equality needs to be taken when comparing
-            // indices.
-            childViewState.belowSpeedBump = i >= belowSpeedBump;
-        }
-
-    }
-
     private void updateShelfState(
             StackScrollAlgorithmState algorithmState,
             AmbientState ambientState) {
@@ -436,7 +427,6 @@ public class StackScrollAlgorithm {
      * Whether the view is the hun that is cycling out by the notification avalanche.
      */
     public boolean isCyclingOut(ExpandableView view, AmbientState ambientState) {
-        if (!NotificationHeadsUpCycling.isEnabled()) return false;
         if (!(view instanceof ExpandableNotificationRow)) return false;
         return isCyclingOut((ExpandableNotificationRow) view, ambientState);
     }
@@ -445,7 +435,6 @@ public class StackScrollAlgorithm {
      * Whether the row is the hun that is cycling out by the notification avalanche.
      */
     public boolean isCyclingOut(ExpandableNotificationRow row, AmbientState ambientState) {
-        if (!NotificationHeadsUpCycling.isEnabled()) return false;
         String cyclingOutKey = ambientState.getAvalanchePreviousHunKey();
         if (cyclingOutKey == null || row.getKey() == null) {
             return false;
@@ -457,7 +446,6 @@ public class StackScrollAlgorithm {
      * Whether the row is the hun that is cycling in by the notification avalanche.
      */
     public boolean isCyclingIn(ExpandableNotificationRow row, AmbientState ambientState) {
-        if (!NotificationHeadsUpCycling.isEnabled()) return false;
         String cyclingInKey = ambientState.getAvalancheShowingHunKey();
         if (cyclingInKey == null || row.getKey() == null) {
             return false;
@@ -522,9 +510,7 @@ public class StackScrollAlgorithm {
                         - ambientState.getShelf().getIntrinsicHeight()
                         - mPaddingBetweenElements;
                 if (currentY >= shelfStart
-                        && !(view instanceof FooterView)
-                        && (!SceneContainerFlag.isEnabled()
-                            || !(view instanceof StackScrollerDecorView))
+                        && !(view instanceof StackScrollerDecorView)
                         && state.firstViewInShelf == null) {
                     state.firstViewInShelf = view;
                 }
@@ -657,6 +643,36 @@ public class StackScrollAlgorithm {
         }
     }
 
+    /**
+     * Evaluates if a HUN should safely unpin and scroll naturally with the rest of the stack.
+     *
+     * <p>At the point this method is called in the layout loop, {@code viewState.getYTranslation()}
+     * has NOT yet been offset by {@code stackScrollTop}. It represents the view's purely relative
+     * layout position within the scrolling stack.
+     *
+     * <p>By adding {@code stackScrollTop} and comparing the absolute footprint to the
+     * {@code visibleStackBounds}, this method calculates:
+     * "If this notification wasn't magically pinned to the top of the screen as a HUN, but instead
+     * was scrolling normally inside the list, would it be visible within the stack boundaries?"
+     *
+     * <p>If true, mark it as visible. SSA will then unpin it (by dropping {@code mustStayOnScreen})
+     * and allow it to seamlessly blend back into the natural scroll loop.
+     */
+    @VisibleForTesting
+    void markHeadsUpVisibleIfFullyFitsInStackBounds(
+            ExpandableViewState viewState,
+            boolean isShadeExpanded,
+            boolean mustStayOnScreen,
+            float stackScrollTop,
+            YSpace visibleStackBounds
+    ) {
+        if (Flags.notificationMarkHunSeen() && isShadeExpanded && mustStayOnScreen) {
+            float viewTop = stackScrollTop + viewState.getYTranslation();
+            viewState.headsUpIsVisible = visibleStackBounds.top <= viewTop
+                    && viewTop < visibleStackBounds.bottom;
+        }
+    }
+
     // TODO(b/172289889) polish shade open from HUN
 
     /**
@@ -695,13 +711,25 @@ public class StackScrollAlgorithm {
         float stackTop = SceneContainerFlag.isEnabled()
                 ? ambientState.getStackScrollTop()
                 : ambientState.getStackY();
-        float viewEnd = stackTop + viewState.getYTranslation() + viewState.height;
-        maybeUpdateHeadsUpIsVisible(viewState, ambientState.isShadeExpanded(),
-                view.mustStayOnScreen(),
-                // TODO(b/332574413) use the position from the HeadsUpNotificationPlaceholder
-                /* topVisible= */ viewState.getYTranslation() >= mNotificationScrimPadding,
-                viewEnd, /* hunMax */ ambientState.getMaxHeadsUpTranslation()
-        );
+        if (SceneContainerFlag.isEnabled() && Flags.notificationMarkHunSeen()) {
+            markHeadsUpVisibleIfFullyFitsInStackBounds(
+                    /* viewState = */ viewState,
+                    /* isShadeExpanded = */ ambientState.isShadeExpanded(),
+                    /* mustStayOnScreen = */ view.mustStayOnScreen(),
+                    /* stackScrollTop = */ ambientState.getStackScrollTop(),
+                    /* visibleStackBounds =  */ ambientState.getStackBounds()
+            );
+        } else {
+            maybeUpdateHeadsUpIsVisible(
+                    /* viewState = */ viewState,
+                    /* isShadeExpanded = */ ambientState.isShadeExpanded(),
+                    /* mustStayOnScreen = */ view.mustStayOnScreen(),
+                    /* topVisible = */ viewState.getYTranslation() >= mNotificationScrimPadding,
+                    /* viewEnd = */ stackTop + viewState.getYTranslation() + viewState.height,
+                    /* hunMax = */ ambientState.getMaxHeadsUpTranslation()
+            );
+        }
+
         if (view instanceof FooterView) {
             if (SceneContainerFlag.isEnabled()) {
                 if (!ambientState.isExpansionChanging()) {
@@ -822,8 +850,10 @@ public class StackScrollAlgorithm {
             }
 
         } else if (childNeedsGapHeight(sectionProvider, visibleIndex, child, previousChild)) {
-            return getGapForLocation(fractionToShade, onKeyguard,
-                    sectionProvider.isGroupingDisabled(child));
+            return getGapForLocation(
+                    fractionToShade,
+                    onKeyguard,
+                    sectionProvider.areRoundedClustersEnabled(child));
         } else {
             return 0;
         }
@@ -847,11 +877,16 @@ public class StackScrollAlgorithm {
     }
 
     @VisibleForTesting
-    float getGapForLocation(float fractionToShade, boolean onKeyguard, boolean isGroupingDisabled) {
+    float getGapForLocation(
+            float fractionToShade,
+            boolean onKeyguard,
+            boolean areRoundedClustersEnabled) {
         final float nominalGapHeight =
-                isGroupingDisabled ? mGroupingDisabledSectionGapHeight : mGapHeight;
+                areRoundedClustersEnabled ? mGapHeight : mRoundedClustersDisabledSectionGapHeight;
         final float nominalGapHeightOnLockscreen =
-                isGroupingDisabled ? mGroupingDisabledSectionGapHeight : mGapHeightOnLockscreen;
+                areRoundedClustersEnabled
+                        ? mGapHeightOnLockscreen
+                        : mRoundedClustersDisabledSectionGapHeight;
 
         if (fractionToShade > 0f) {
             return MathUtils.lerp(nominalGapHeightOnLockscreen, nominalGapHeight, fractionToShade);
@@ -877,7 +912,7 @@ public class StackScrollAlgorithm {
             View child,
             View previousChild) {
         return (sectionProvider.beginsSection(child, previousChild)
-                || sectionProvider.isGroupingDisabled(child))
+                || !sectionProvider.areRoundedClustersEnabled(child))
                 && visibleIndex > 0
                 && !(previousChild instanceof SectionHeaderView)
                 && !(child instanceof FooterView);
@@ -955,8 +990,7 @@ public class StackScrollAlgorithm {
             if (!(child instanceof ExpandableNotificationRow row)) {
                 continue;
             }
-            final boolean isCyclingOut = NotificationHeadsUpCycling.isEnabled()
-                    && isCyclingOut(row, ambientState);
+            final boolean isCyclingOut = isCyclingOut(row, ambientState);
             if (!(row.isHeadsUp() || row.isHeadsUpAnimatingAway()
                     || (SceneContainerFlag.isEnabled() && isCyclingOut))) {
                 continue;
@@ -1072,11 +1106,9 @@ public class StackScrollAlgorithm {
                         Math.max(childState.getYTranslation(), headsUpTranslation),
                         "StackScrollAlgorithm.updateHeadsUpStates.pinned");
                 childState.height = Math.max(row.getIntrinsicHeight(), childState.height);
-                if (NotificationHeadsUpCycling.isEnabled()) {
-                    if (isCyclingIn(row, ambientState)) {
-                        if (cyclingInHunHeight == -1) {
-                            cyclingInHunHeight = childState.height;
-                        }
+                if (isCyclingIn(row, ambientState)) {
+                    if (cyclingInHunHeight == -1) {
+                        cyclingInHunHeight = childState.height;
                     }
                 }
                 childState.hidden = false;
@@ -1423,10 +1455,11 @@ public class StackScrollAlgorithm {
         boolean beginsSection(@NonNull View view, @Nullable View previous);
 
         /**
-         * True if grouping views is disabled for the section in which view is.
-         * False if grouping is enabled.
+         * True if this view can be grouped into a visually rounded cluster of notifications. False
+         * if this view should be visually isolated from all other notifications with a gap on top
+         * and bottom.
          */
-        boolean isGroupingDisabled(@NonNull View view);
+        boolean areRoundedClustersEnabled(@NonNull View view);
     }
     /**
      * Interface for telling the StackScrollAlgorithm information about the bypass state

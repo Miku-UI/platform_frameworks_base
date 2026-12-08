@@ -42,7 +42,6 @@ import com.android.server.hdmi.HdmiControlService.SendMessageCallback;
 import java.io.UnsupportedEncodingException;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * Represent a logical device of type Playback residing in Android system.
@@ -171,16 +170,14 @@ public class HdmiCecLocalDevicePlayback extends HdmiCecLocalDeviceSource {
                                             HdmiCecLocalDevicePlayback.this));
                         }
 
-                        if (mService.isHdmiControlEnhancedBehaviorFlagEnabled()) {
-                            if (mService.getHdmiCecConfig().getStringValue(
-                                    HdmiControlManager.CEC_SETTING_NAME_POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST)
-                                    .equals(HdmiControlManager
-                                            .POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST_STANDBY_NOW)
-                                    && !hasAction(PowerStatusMonitorActionFromPlayback.class)) {
-                                addAndStartAction(
-                                        new PowerStatusMonitorActionFromPlayback(
-                                                HdmiCecLocalDevicePlayback.this));
-                            }
+                        if (mService.getHdmiCecConfig().getStringValue(
+                                HdmiControlManager.CEC_SETTING_NAME_POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST)
+                                .equals(HdmiControlManager
+                                        .POWER_STATE_CHANGE_ON_ACTIVE_SOURCE_LOST_STANDBY_NOW)
+                                && !hasAction(PowerStatusMonitorActionFromPlayback.class)) {
+                            addAndStartAction(
+                                    new PowerStatusMonitorActionFromPlayback(
+                                            HdmiCecLocalDevicePlayback.this));
                         }
                     }
                 });
@@ -330,8 +327,13 @@ public class HdmiCecLocalDevicePlayback extends HdmiCecLocalDeviceSource {
             case HdmiControlService.STANDBY_SCREEN_OFF:
                 // Get latest setting value
                 @HdmiControlManager.PowerControlMode
-                String powerControlMode = mService.getHdmiCecConfig().getStringValue(
-                        HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE);
+                String powerControlMode;
+                if (mService.shouldPlaybackSendStandbyOnSleep()) {
+                    powerControlMode = mService.getHdmiCecConfig().getStringValue(
+                            HdmiControlManager.CEC_SETTING_NAME_POWER_CONTROL_MODE);
+                } else {
+                    powerControlMode = HdmiControlManager.POWER_CONTROL_MODE_NONE;
+                }
                 switch (powerControlMode) {
                     case HdmiControlManager.POWER_CONTROL_MODE_TV:
                         mService.sendCecCommand(
@@ -466,8 +468,7 @@ public class HdmiCecLocalDevicePlayback extends HdmiCecLocalDeviceSource {
                                 // We observed specific TV panels (old models) that send faulty CEC
                                 // source changing messages, especially during wake-up.
                                 // This request helps to check if the TV correctly asserted active
-                                // source or not. If the request times out, active source is
-                                // asserted by the local device.
+                                // source or not.
                                 addAndStartAction(new RequestActiveSourceAction(mService.playback(),
                                         new IHdmiControlCallback.Stub() {
                                     @Override
@@ -491,18 +492,6 @@ public class HdmiCecLocalDevicePlayback extends HdmiCecLocalDeviceSource {
                                                         .postDelayed(
                                                                 new DelayedStandbyOnActiveSourceLostRunnable(),
                                                         STANDBY_AFTER_ACTIVE_SOURCE_LOST_DELAY_MS);
-                                        } else {
-                                            // The request times out and the local device is not
-                                            // active source, but the TV previously asserted active
-                                            // source.
-                                            if (getActiveSource().logicalAddress
-                                                    == Constants.ADDR_TV) {
-                                                mService.setAndBroadcastActiveSource(
-                                                        mService.getPhysicalAddress(),
-                                                        getDeviceInfo().getDeviceType(),
-                                                        Constants.ADDR_BROADCAST,
-                                                        "RequestActiveSourceAction#RESULT_TIMEOUT");
-                                            }
                                         }
                                     }}));
                             }

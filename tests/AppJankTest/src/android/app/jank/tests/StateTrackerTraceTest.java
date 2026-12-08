@@ -37,7 +37,6 @@ import androidx.test.annotation.UiThreadTest;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
-import com.android.dx.mockito.inline.extended.MockedVoidMethod;
 
 import org.junit.After;
 import org.junit.AfterClass;
@@ -81,7 +80,7 @@ public class StateTrackerTraceTest {
                         .strictness(Strictness.LENIENT)
                         .startMocking();
         mChoreographer = Choreographer.getInstance();
-        mStateTracker = new StateTracker(mChoreographer);
+        mStateTracker = new StateTracker(mChoreographer, 12);
     }
 
     @After
@@ -105,27 +104,25 @@ public class StateTrackerTraceTest {
 
         String expectedKey = "J<scroll::scrolling>";
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.asyncTraceForTrackBegin(
-                                        eq(Trace.TRACE_TAG_APP),
-                                        eq(expectedKey),
-                                        eq(expectedKey),
-                                        anyInt()));
+                () ->
+                        Trace.asyncTraceForTrackBegin(
+                                eq(Trace.TRACE_TAG_APP),
+                                eq(expectedKey),
+                                eq(expectedKey),
+                                anyInt()));
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.instantForTrack(
-                                        eq(Trace.TRACE_TAG_APP),
-                                        eq(expectedKey),
-                                        matches("FT#beginVsync#-?\\d+")));
+                () ->
+                        Trace.instantForTrack(
+                                eq(Trace.TRACE_TAG_APP),
+                                eq(expectedKey),
+                                matches("FT#beginVsync#-?\\d+")));
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.instantForTrack(
-                                        eq(Trace.TRACE_TAG_APP),
-                                        eq(expectedKey),
-                                        matches("FT#UIThread-?\\d+")));
+                () ->
+                        Trace.instantForTrack(
+                                eq(Trace.TRACE_TAG_APP),
+                                eq(expectedKey),
+                                matches("FT#layerId#12")));
+        verify(() -> Trace.instant(eq(Trace.TRACE_TAG_APP), eq(expectedKey + "#UIThread")));
 
         mStateTracker.removeState(
                 AppJankStats.WIDGET_CATEGORY_SCROLL,
@@ -133,22 +130,19 @@ public class StateTrackerTraceTest {
                 AppJankStats.WIDGET_STATE_SCROLLING);
 
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.asyncTraceForTrackEnd(
-                                        eq(Trace.TRACE_TAG_APP), eq(expectedKey), anyInt()));
+                () ->
+                        Trace.instantForTrack(
+                                eq(Trace.TRACE_TAG_APP),
+                                eq(expectedKey),
+                                matches("FT#endVsync#-?\\d+")));
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.instantForTrack(
-                                        eq(Trace.TRACE_TAG_APP),
-                                        eq(expectedKey),
-                                        matches("FT#endVsync#-?\\d+")));
+                () ->
+                        Trace.instantForTrack(
+                                eq(Trace.TRACE_TAG_APP), eq(expectedKey), eq("FT#end#0")));
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.instantForTrack(
-                                        eq(Trace.TRACE_TAG_APP), eq(expectedKey), eq("FT#end")));
+                () ->
+                        Trace.asyncTraceForTrackEnd(
+                                eq(Trace.TRACE_TAG_APP), eq(expectedKey), anyInt()));
     }
 
     /** Verify that trace markers are not emitted for none/unspecified state. */
@@ -161,14 +155,12 @@ public class StateTrackerTraceTest {
                 AppJankStats.WIDGET_CATEGORY_SCROLL, "TestWidget", AppJankStats.WIDGET_STATE_NONE);
 
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.asyncTraceForTrackBegin(
-                                        anyLong(), anyString(), anyString(), anyInt()),
+                () -> Trace.asyncTraceForTrackBegin(anyLong(), anyString(), anyString(), anyInt()),
                 Mockito.never());
         verify(
-                (MockedVoidMethod) () -> Trace.instantForTrack(anyLong(), anyString(), anyString()),
+                () -> Trace.instantForTrack(eq(Trace.TRACE_TAG_APP), anyString(), anyString()),
                 Mockito.never());
+        verify(() -> Trace.instant(eq(Trace.TRACE_TAG_APP), anyString()), Mockito.never());
 
         mStateTracker.putState(
                 AppJankStats.WIDGET_CATEGORY_SCROLL,
@@ -176,14 +168,12 @@ public class StateTrackerTraceTest {
                 AppJankStats.WIDGET_STATE_UNSPECIFIED);
 
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.asyncTraceForTrackBegin(
-                                        anyLong(), anyString(), anyString(), anyInt()),
+                () -> Trace.asyncTraceForTrackBegin(anyLong(), anyString(), anyString(), anyInt()),
                 Mockito.never());
         verify(
-                (MockedVoidMethod) () -> Trace.instantForTrack(anyLong(), anyString(), anyString()),
+                () -> Trace.instantForTrack(eq(Trace.TRACE_TAG_APP), anyString(), anyString()),
                 Mockito.never());
+        verify(() -> Trace.instant(eq(Trace.TRACE_TAG_APP), anyString()), Mockito.never());
     }
 
     /** Verify that no trace markers are emitted when tracing is disabled. */
@@ -198,14 +188,12 @@ public class StateTrackerTraceTest {
                 AppJankStats.WIDGET_STATE_SCROLLING);
 
         verify(
-                (MockedVoidMethod)
-                        () ->
-                                Trace.asyncTraceForTrackBegin(
-                                        anyLong(), anyString(), anyString(), anyInt()),
+                () -> Trace.asyncTraceForTrackBegin(anyLong(), anyString(), anyString(), anyInt()),
                 Mockito.never());
         verify(
-                (MockedVoidMethod) () -> Trace.instantForTrack(anyLong(), anyString(), anyString()),
+                () -> Trace.instantForTrack(eq(Trace.TRACE_TAG_APP), anyString(), anyString()),
                 Mockito.never());
+        verify(() -> Trace.instant(eq(Trace.TRACE_TAG_APP), anyString()), Mockito.never());
     }
 
     private static String matches(String regex) {

@@ -26,12 +26,15 @@ import android.os.Bundle
 import android.os.UserHandle
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Switch
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
+import com.android.input.flags.Flags as InputFlags
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.flags.FeatureFlagsClassic
@@ -43,6 +46,7 @@ import com.android.systemui.recordissue.IssueRecordingState.Companion.ALL_ISSUE_
 import com.android.systemui.recordissue.IssueRecordingState.Companion.ISSUE_TYPE_NOT_SET
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -62,7 +66,9 @@ constructor(
     private val devicePolicyResolver: dagger.Lazy<ScreenCaptureDevicePolicyResolver>,
     private val mediaProjectionMetricsLogger: MediaProjectionMetricsLogger,
     private val screenCaptureDisabledDialogDelegate: ScreenCaptureDisabledDialogDelegate,
+    private val shadeDialogContextInteractor: ShadeDialogContextInteractor,
     private val state: IssueRecordingState,
+    @Assisted private val context: Context,
     @Assisted private val onStarted: Runnable,
 ) : SystemUIDialog.Delegate {
 
@@ -70,7 +76,7 @@ constructor(
     @AssistedFactory
     interface Factory {
         /** Create a dialog object */
-        fun create(onStarted: Runnable): RecordIssueDialogDelegate
+        fun create(context: Context, onStarted: Runnable): RecordIssueDialogDelegate
     }
 
     @SuppressLint("UseSwitchCompatOrMaterialCode") private lateinit var screenRecordSwitch: Switch
@@ -79,15 +85,16 @@ constructor(
     @MainThread
     override fun beforeCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
         dialog.apply {
-            setView(LayoutInflater.from(context).inflate(R.layout.record_issue_dialog, null))
-            setTitle(context.getString(R.string.qs_record_issue_label))
+            setView(LayoutInflater.from(dialog.context).inflate(R.layout.record_issue_dialog, null))
+            setTitle(dialog.context.getString(R.string.qs_record_issue_label))
             setIcon(R.drawable.qs_record_issue_icon_off)
             setNegativeButton(R.string.cancel) { _, _ -> }
             setPositiveButton(R.string.qs_record_issue_start) { _, _ -> onStarted.run() }
         }
     }
 
-    override fun createDialog(): SystemUIDialog = factory.create(this)
+    override fun createDialog(): SystemUIDialog =
+        factory.create(this, shadeDialogContextInteractor.context)
 
     @MainThread
     override fun onCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
@@ -113,6 +120,18 @@ constructor(
                 setOnCheckedChangeListener { _, isChecked -> state.takeBugreport = isChecked }
             }
 
+            if (InputFlags.lowLevelTracing()) {
+                requireViewById<LinearLayout>(R.id.input_events_switch_container).visibility =
+                    View.VISIBLE
+
+                requireViewById<Switch>(R.id.input_events_switch).apply {
+                    isChecked = state.recordInputEvents
+                    setOnCheckedChangeListener { _, isChecked ->
+                        state.recordInputEvents = isChecked
+                    }
+                }
+            }
+
             issueTypeButton =
                 requireViewById<Button>(R.id.issue_type_button).apply {
                     val startButton = dialog.getButton(BUTTON_POSITIVE)
@@ -121,9 +140,7 @@ constructor(
                     } else {
                         startButton.isEnabled = false
                     }
-                    setOnClickListener {
-                        onIssueTypeClicked(context) { startButton.isEnabled = true }
-                    }
+                    setOnClickListener { onIssueTypeClicked { startButton.isEnabled = true } }
                 }
         }
     }
@@ -149,26 +166,31 @@ constructor(
 
         if (!state.hasUserApprovedScreenRecording) {
             mainExecutor.execute {
-                ScreenCapturePermissionDialogDelegate(factory, state).createDialog().apply {
-                    setOnCancelListener { screenRecordSwitch.isChecked = false }
-                    show()
-                }
+                ScreenCapturePermissionDialogDelegate(
+                        factory,
+                        state,
+                        shadeDialogContextInteractor.context,
+                    )
+                    .createDialog()
+                    .apply {
+                        setOnCancelListener { screenRecordSwitch.isChecked = false }
+                        show()
+                    }
             }
         }
     }
 
     @MainThread
-    private fun onIssueTypeClicked(context: Context, onIssueTypeSelected: Runnable) {
-        val popupMenu = PopupMenu(context, issueTypeButton)
-        val onMenuItemClickListener =
-            PopupMenu.OnMenuItemClickListener {
-                issueTypeButton.text = it.title
-                state.issueTypeRes =
-                    it.intent?.getIntExtra(EXTRA_ISSUE_TYPE_RES, ISSUE_TYPE_NOT_SET)
-                        ?: ISSUE_TYPE_NOT_SET
-                onIssueTypeSelected.run()
-                true
-            }
+    private fun onIssueTypeClicked(onIssueTypeSelected: Runnable) {
+        val popupMenu = PopupMenu(issueTypeButton.context, issueTypeButton)
+        val onMenuItemClickListener = PopupMenu.OnMenuItemClickListener {
+            issueTypeButton.text = it.title
+            state.issueTypeRes =
+                it.intent?.getIntExtra(EXTRA_ISSUE_TYPE_RES, ISSUE_TYPE_NOT_SET)
+                    ?: ISSUE_TYPE_NOT_SET
+            onIssueTypeSelected.run()
+            true
+        }
         ALL_ISSUE_TYPES.keys.forEach {
             popupMenu.menu.add(it).apply {
                 // Set this for every item in the list to ensure equal spacing. Set it to
@@ -178,9 +200,9 @@ constructor(
                     iconTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 } else {
                     contentDescription =
-                        context.getString(com.android.internal.R.string.selected) +
+                        issueTypeButton.context.getString(com.android.internal.R.string.selected) +
                             " " +
-                            context.getString(it)
+                            issueTypeButton.context.getString(it)
                 }
                 intent = Intent().putExtra(EXTRA_ISSUE_TYPE_RES, it)
 

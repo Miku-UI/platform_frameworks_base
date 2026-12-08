@@ -24,6 +24,15 @@ import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIB
 import static android.app.ActivityManagerInternal.ServiceNotificationPolicy.NOT_FOREGROUND_SERVICE;
 import static android.app.ActivityManagerInternal.ServiceNotificationPolicy.SHOW_IMMEDIATELY;
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI;
+import static android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH;
+import static android.app.Flags.FLAG_NM_OLD_NAS_MIGRATION_CLEANUP;
+import static android.app.Flags.FLAG_NM_UPDATABLE_NAS;
+import static android.app.Flags.FLAG_REFACTOR_MODES_CODE;
+import static android.app.Flags.FLAG_STATUS_BAR_AGENT_ICON;
+import static android.app.Flags.FLAG_STATUS_BAR_SETTINGS;
+import static android.app.Flags.nmOldNasMigrationCleanup;
+import static android.app.Flags.refactorModesCode;
 import static android.app.Notification.EXTRA_ALLOW_DURING_SETUP;
 import static android.app.Notification.EXTRA_MESSAGES;
 import static android.app.Notification.EXTRA_MESSAGING_PERSON;
@@ -31,6 +40,7 @@ import static android.app.Notification.EXTRA_PICTURE;
 import static android.app.Notification.EXTRA_PICTURE_ICON;
 import static android.app.Notification.EXTRA_PREFER_SMALL_ICON;
 import static android.app.Notification.EXTRA_TEXT;
+import static android.app.Notification.FLAG_AUTOGROUP_SUMMARY;
 import static android.app.Notification.FLAG_AUTO_CANCEL;
 import static android.app.Notification.FLAG_BUBBLE;
 import static android.app.Notification.FLAG_CAN_COLORIZE;
@@ -79,6 +89,8 @@ import static android.content.pm.PackageManager.FEATURE_TELECOM;
 import static android.content.pm.PackageManager.FEATURE_WATCH;
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
+import static android.content.pm.UserInfo.FLAG_FULL;
+import static android.content.pm.UserInfo.FLAG_MANAGED_PROFILE;
 import static android.media.AudioAttributes.USAGE_MEDIA;
 import static android.media.AudioAttributes.USAGE_NOTIFICATION;
 import static android.os.PowerManager.PARTIAL_WAKE_LOCK;
@@ -100,10 +112,10 @@ import static android.service.notification.Adjustment.KEY_TYPE;
 import static android.service.notification.Adjustment.KEY_USER_SENTIMENT;
 import static android.service.notification.Adjustment.TYPE_CONTENT_RECOMMENDATION;
 import static android.service.notification.Adjustment.TYPE_NEWS;
+import static android.service.notification.Adjustment.TYPE_OTHER;
 import static android.service.notification.Adjustment.TYPE_PROMOTION;
 import static android.service.notification.Adjustment.TYPE_SOCIAL_MEDIA;
 import static android.service.notification.Flags.FLAG_NOTIFICATION_BITMAP_OFFLOADING;
-import static android.service.notification.Flags.FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION;
 import static android.service.notification.Flags.FLAG_NOTIFICATION_CONVERSATION_CHANNEL_MANAGEMENT;
 import static android.service.notification.Flags.FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION;
 import static android.service.notification.Flags.FLAG_NOTIFICATION_SILENT_FLAG;
@@ -111,6 +123,7 @@ import static android.service.notification.Flags.FLAG_REDACT_SENSITIVE_NOTIFICAT
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_ALERTING;
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_CONVERSATIONS;
 import static android.service.notification.NotificationListenerService.FLAG_FILTER_TYPE_ONGOING;
+import static android.service.notification.NotificationListenerService.HINT_HOST_DISABLE_EFFECTS;
 import static android.service.notification.NotificationListenerService.REASON_CANCEL;
 import static android.service.notification.NotificationListenerService.REASON_LOCKDOWN;
 import static android.service.notification.NotificationListenerService.Ranking.USER_SENTIMENT_NEGATIVE;
@@ -135,6 +148,8 @@ import static com.android.server.notification.NotificationManagerService.DELAY_F
 import static com.android.server.notification.NotificationManagerService.NOTIFICATION_TTL;
 import static com.android.server.notification.NotificationManagerService.NotificationPostEvent.NOTIFICATION_POSTED_CACHED;
 import static com.android.server.notification.NotificationManagerService.TAG;
+import static com.android.server.notification.NotificationRecord.CRITICALITY_CRITICAL;
+import static com.android.server.notification.NotificationRecord.CRITICALITY_LOW;
 import static com.android.server.notification.NotificationRecordLogger.NotificationReportedEvent.NOTIFICATION_ADJUSTED;
 import static com.android.server.notification.NotificationRecordLogger.NotificationReportedEvent.NOTIFICATION_POSTED;
 import static com.android.server.notification.NotificationRecordLogger.NotificationReportedEvent.NOTIFICATION_UPDATED;
@@ -201,6 +216,7 @@ import android.app.Notification.BridgedNotificationMetadata;
 import android.app.Notification.MessagingStyle.Message;
 import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
+import android.app.NotificationHistory;
 import android.app.NotificationManager;
 import android.app.NotificationRule;
 import android.app.PendingIntent;
@@ -300,7 +316,6 @@ import android.util.AtomicFile;
 import android.util.IntArray;
 import android.util.Log;
 import android.util.Pair;
-import android.util.Slog;
 import android.util.SparseArray;
 import android.util.Xml;
 import android.view.accessibility.AccessibilityManager;
@@ -311,7 +326,6 @@ import androidx.test.filters.SmallTest;
 
 import com.android.compatibility.common.util.SystemUtil;
 import com.android.internal.R;
-import com.android.internal.config.sysui.TestableFlagResolver;
 import com.android.internal.logging.InstanceId;
 import com.android.internal.logging.InstanceIdSequence;
 import com.android.internal.logging.InstanceIdSequenceFake;
@@ -331,6 +345,8 @@ import com.android.server.bitmapoffload.BitmapOffloadInternal;
 import com.android.server.job.JobSchedulerInternal;
 import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
+import com.android.server.modes.ConditionProviders;
+import com.android.server.modes.ContextualModeManagerInternal;
 import com.android.server.notification.GroupHelper.NotificationAttributes;
 import com.android.server.notification.NotificationManagerService.NotificationAssistants;
 import com.android.server.notification.NotificationManagerService.NotificationListeners;
@@ -345,12 +361,12 @@ import com.android.server.utils.quota.MultiRateLimiter;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
-import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
-import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
-
 import com.google.android.collect.Lists;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
+
+import libcore.junit.util.compat.CoreCompatChangeRule.DisableCompatChanges;
+import libcore.junit.util.compat.CoreCompatChangeRule.EnableCompatChanges;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -367,6 +383,9 @@ import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
+import platform.test.runner.parameterized.Parameters;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
@@ -376,13 +395,11 @@ import java.io.FileOutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
-
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
-import platform.test.runner.parameterized.Parameters;
 
 @SmallTest
 @RunWithLooper
@@ -405,6 +422,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     private static final String REDACTED_TEXT = "redacted text";
 
     private static final int MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING = 10;
+    private static final int MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING = 6;
 
     private final NotificationChannel mParentChannel =
             new NotificationChannel(PARENT_CHANNEL_ID, "parentName", IMPORTANCE_DEFAULT);
@@ -440,7 +458,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Rule(order = Integer.MAX_VALUE)
     public TestWithLooperRule mlooperRule = new TestWithLooperRule();
     private TestableLooper mTestableLooper;
-    private RankingHelper mRankingHelper;
     @Mock private PreferencesHelper mPreferencesHelper;
     AtomicFile mPolicyFile;
     File mFile;
@@ -499,11 +516,15 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     private NotificationChannel mTestNotificationChannel = new NotificationChannel(
             TEST_CHANNEL_ID, TEST_CHANNEL_ID, IMPORTANCE_DEFAULT);
 
+    private NotificationChannel mPriorityConvoChannel;
+
     NotificationChannel mSilentChannel = new NotificationChannel("low", "low", IMPORTANCE_LOW);
 
     NotificationChannel mMinChannel = new NotificationChannel("min", "min", IMPORTANCE_MIN);
 
     NotificationChannel mNewsChannel = new NotificationChannel(NEWS_ID, "News", IMPORTANCE_LOW);
+
+    private HashMap<String, NotificationChannel> mChannels = new HashMap<>();
 
     private static final int NOTIFICATION_LOCATION_UNKNOWN = 0;
 
@@ -569,8 +590,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     BroadcastReceiver mNotificationTimeoutReceiver;
     NotificationRecordLoggerFake mNotificationRecordLogger = new NotificationRecordLoggerFake();
     TestableNotificationManagerService.StrongAuthTrackerFake mStrongAuthTracker;
+    @Mock
+    ContextualModeManagerInternal mModeManagerInternal;
 
-    TestableFlagResolver mTestFlagResolver = new TestableFlagResolver();
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
     private InstanceIdSequence mNotificationInstanceIdSequence = new InstanceIdSequenceFake(
@@ -637,7 +659,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Parameters(name = "{0}")
     public static List<FlagsParameterization> getParams() {
         return FlagsParameterization.allCombinationsOf(
-                android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH);
+                FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH);
     }
 
     public NotificationManagerServiceTest(FlagsParameterization flags) {
@@ -692,6 +714,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         when(mPmi.isSameApp(anyString(), anyInt(), anyInt())).thenReturn(true);
         LocalServices.removeServiceForTest(AppLockInternal.class);
         LocalServices.addService(AppLockInternal.class, mAppLockInternal);
+        LocalServices.removeServiceForTest(ContextualModeManagerInternal.class);
+        LocalServices.addService(ContextualModeManagerInternal.class, mModeManagerInternal);
         mContext.addMockSystemService(Context.ALARM_SERVICE, mAlarmManager);
         mContext.addMockSystemService(NotificationManager.class, mMockNm);
         mContext.addMockSystemService(RoleManager.class, mock(RoleManager.class));
@@ -735,6 +759,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 });
         when(mPackageManagerClient.getPackageUidAsUser(any(), anyInt())).thenReturn(mUid);
         when(mLightsManager.getLight(anyInt())).thenReturn(mock(LogicalLight.class));
+        LocalServices.removeServiceForTest(LightsManager.class);
+        LocalServices.addService(LightsManager.class, mLightsManager);
         when(mAudioManager.getRingerModeInternal()).thenReturn(AudioManager.RINGER_MODE_NORMAL);
         when(mPackageManagerClient.hasSystemFeature(FEATURE_WATCH)).thenReturn(false);
         when(mUgmInternal.newUriPermissionOwner(anyString())).thenReturn(mPermOwner);
@@ -782,6 +808,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 List.of(mZero, mZeroProfile, mZeroManagedProfile));
 
         when(mPackageManagerClient.hasSystemFeature(FEATURE_TELECOM)).thenReturn(true);
+
+        when(mMockNm.getConsolidatedNotificationPolicy()).thenReturn(
+                new NotificationManager.Policy(0, 0, 0));
 
         ActivityManager.AppTask task = mock(ActivityManager.AppTask.class);
         List<ActivityManager.AppTask> taskList = new ArrayList<>();
@@ -907,17 +936,22 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mRankingHandler = spy(mService.new RankingHandlerWorker(mTestableLooper.getLooper()));
 
+        if (!nmOldNasMigrationCleanup()) {
+            setNASMigrationDone(true, mZero.id);
+        }
+
         mService.init(mWorkerHandler, mRankingHandler, mBroadcastsHandler, mPackageManager,
-                mPackageManagerClient, mLightsManager, mListeners,
+                mPackageManagerClient, mListeners,
                 spy(mService.new NotificationAssistants(mContext, mPackageManager)),
-                mConditionProviders,
+                refactorModesCode() ?  null : mConditionProviders,
                 mCompanionMgr, mSnoozeHelper, mUsageStats, mPolicyFile, mRulesFile,
                 mActivityManager, mGroupHelper, mAm, mAtm, mAppUsageStats, mDevicePolicyManager,
                 mUgm, mUgmInternal, mAppOpsManager, mHistoryManager, mStatsManager, mAmi,
                 mToastRateLimiter, mPermissionHelper, mock(UsageStatsManagerInternal.class),
-                mTelecomManager, mLogger, mTestFlagResolver, mPermissionManager, mPowerManager,
+                mTelecomManager, mLogger, mPermissionManager, mPowerManager,
                 mPostNotificationTrackerFactory, mUiEventLogger, mBitmapOffloader,
-                new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING),
+                new NotificationListenerStats(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING,
+                        MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING),
                 mNotificationRecordLogger, mNotificationInstanceIdSequence,
                 new TestPreferencesHelperFactory());
 
@@ -1031,12 +1065,22 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mBinderService = mService.getBinderService();
         mInternalService = mService.getInternalService();
 
+        mPriorityConvoChannel = new NotificationChannel(
+                "your fave", "your_fave", IMPORTANCE_DEFAULT);
+
         mBinderService.createNotificationChannels(mPkg, new ParceledListSlice(
-                Arrays.asList(mTestNotificationChannel, mSilentChannel, mMinChannel)));
+                Arrays.asList(mTestNotificationChannel, mPriorityConvoChannel, mSilentChannel,
+                        mMinChannel)));
         mBinderService.createNotificationChannels(PKG_P, new ParceledListSlice(
                 Arrays.asList(mTestNotificationChannel, mSilentChannel, mMinChannel)));
         mBinderService.createNotificationChannels(PKG_O, new ParceledListSlice(
                 Arrays.asList(mTestNotificationChannel, mSilentChannel, mMinChannel)));
+        mPriorityConvoChannel.setConversationId(mTestNotificationChannel.getId(), "fave");
+        mPriorityConvoChannel.setImportantConversation(true);
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, mPriorityConvoChannel);
+        assertThat(mBinderService.getNotificationChannel(
+                mPkg, mContext.getUserId(), mPkg, mPriorityConvoChannel.getId())
+                .isImportantConversation()).isTrue();
         assertNotNull(mBinderService.getNotificationChannel(
                 mPkg, mContext.getUserId(), mPkg, TEST_CHANNEL_ID));
         assertNotNull(mBinderService.getNotificationChannel(
@@ -1044,6 +1088,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertNotNull(mBinderService.getNotificationChannel(
                 mPkg, mContext.getUserId(), mPkg, mMinChannel.getId()));
         clearInvocations(mRankingHandler);
+        mChannels.put(mTestNotificationChannel.getId(), mTestNotificationChannel);
+        mChannels.put(mPriorityConvoChannel.getId(), mPriorityConvoChannel);
+        mChannels.put(mSilentChannel.getId(), mSilentChannel);
+        mChannels.put(mMinChannel.getId(), mMinChannel);
+
         when(mPermissionHelper.hasPermission(anyInt())).thenReturn(true);
 
         var checker = mock(TestableNotificationManagerService.ComponentPermissionChecker.class);
@@ -1088,6 +1137,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     @After
     public void tearDown() throws Exception {
+        LocalServices.removeAllServicesForTest();
         if (mFile != null) mFile.delete();
 
         if (mActivityIntent != null) {
@@ -1095,6 +1145,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         }
 
         if (mService != null) {
+            Log.d(TAG, "Test complete. removing notifications");
             mService.clearNotifications();
         }
         if (mTestableLooper != null) {
@@ -1119,6 +1170,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         if (mBroadcastsHandler != null) {
             mBroadcastsHandler.removeCallbacksAndMessages(null);
         }
+
 
         if (mTestableLooper != null) {
             // Must remove static reference to this test object to prevent leak (b/261039202)
@@ -1275,8 +1327,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     private NotificationRecord generateNotificationRecord(NotificationChannel channel, int id,
             String groupKey, boolean isSummary) {
-        return generateNotificationRecord(channel, id, "tag" + System.currentTimeMillis(), groupKey,
-                isSummary);
+        NotificationRecord r =  generateNotificationRecord(channel, id,
+                "tag" + System.currentTimeMillis(), groupKey, isSummary);
+        Log.d(TAG, "created record " + r.getKey());
+        return r;
     }
 
     private NotificationRecord generateNotificationRecord(NotificationChannel channel, int id,
@@ -1357,6 +1411,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 UserHandle.getUid(userId, UserHandle.getAppId(mUid)), 0,
                 nb.build(), new UserHandle(userId), null, 0);
         NotificationRecord r = new NotificationRecord(mContext, sbn, channel);
+        Log.d(TAG, "created record " + r.getKey());
         return r;
     }
 
@@ -1515,16 +1570,23 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     private NotificationRecord createAndPostNotification(Notification.Builder nb, String testName)
             throws RemoteException {
-        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, 1, testName, mUid, 0,
+        return createAndPostNotification(nb, 1, testName);
+    }
+
+    private NotificationRecord createAndPostNotification(Notification.Builder nb, int id,
+            String testName) throws RemoteException {
+        nb.setSmallIcon(android.R.drawable.sym_def_app_icon);
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, id, testName, mUid, 0,
                 nb.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord nr = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
+        NotificationRecord nr = new NotificationRecord(
+                mContext, sbn, mChannels.get(nb.getNotification().getChannelId()));
 
         mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
                 nr.getSbn().getId(), nr.getSbn().getNotification(), nr.getSbn().getUserId());
         waitForPost();
         assertThat(mUiEventLogger.numLogs()).isEqualTo(0);
 
-        return mService.findNotificationLocked(
+        return mService.findNotificationByListLocked(mService.mNotificationList,
                 mPkg, nr.getSbn().getTag(), nr.getSbn().getId(), nr.getSbn().getUserId());
     }
 
@@ -1578,7 +1640,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     private void mockIsVisibleBackgroundUsersSupported(boolean supported) {
-        when(mUm.isVisibleBackgroundUsersSupported()).thenReturn(supported);
+        when(mUm.isVisibleBackgroundFullUsersSupported()).thenReturn(supported);
     }
 
     private void mockIsUserVisible(int displayId, boolean visible) {
@@ -1592,6 +1654,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     private void verifyToastShownForTestPackage(String text, int displayId) {
         verify(mStatusBar).showToast(eq(mUid), eq(PKG_P), any(), eq(text), any(),
                 eq(TOAST_DURATION), any(), eq(displayId));
+    }
+
+    private void postNotification(NotificationRecord r) throws Exception {
+        mBinderService.enqueueNotificationWithTag(r.getSbn().getPackageName(),
+                r.getSbn().getOpPkg(), r.getSbn().getTag(), r.getSbn().getId(),
+                r.getNotification(), r.getUserId());
+        waitForPost();
     }
 
     @Test
@@ -2268,15 +2337,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // They get both classified as "News".
         mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
-        doAnswer(invocationOnMock -> {
-            RankingReconsideration recon =
-                    ((RankingReconsideration) invocationOnMock.getArguments()[0]);
-            final NotificationRecord r = mService.mNotificationsByKey.get(recon.getKey());
-            if (r != null) {
-                recon.applyChangesLocked(r);
-            }
-            return null;
-        }).when(mRankingHandler).requestReconsideration(any());
         for (NotificationRecord nr : mService.mNotificationList) {
             if (!nr.getNotification().isGroupSummary()) {
                 Bundle signals = new Bundle();
@@ -2286,7 +2346,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
             }
         }
-        mService.handleRankingSort();
         waitForIdle();
         // the original autogroup notification will be removed and replaced with a 'news' autogroup
         waitForPost();
@@ -3068,8 +3127,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         waitForPost();
 
         // Check that the aggregate group summary was created
-        nr0.applyAdjustments();
-        nr1.applyAdjustments();
         final String fullAggregateGroupKey = nr0.getGroupKey();
         NotificationRecord aggregateSummary = mService.mSummaryByGroupKey.get(
                 fullAggregateGroupKey);
@@ -3097,31 +3154,92 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testAutogrouping_updateBeforeAdjustment_triggersGroupHelper() throws Exception {
-        // Add 2 ungrouped notifications
-        NotificationRecord nr0 = generateNotificationRecord(mTestNotificationChannel, 0, mUserId);
-        mService.addEnqueuedNotification(nr0);
+    @EnableFlags({FLAG_NOTIFICATION_SILENT_FLAG})
+    public void testAggregatedSummary_classifiedNotification_updateSummaryAttributes()
+            throws Exception {
+        final NotificationRecord r1 = generateNotificationRecord(mTestNotificationChannel,
+               1, "classifiedNotification_updateSummaryAttributes", null, false);
+        mService.addEnqueuedNotification(r1);
+
+        // Test an adjustment for an enqueued notification
+        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
+        Bundle signals = new Bundle();
+        signals.putInt(Adjustment.KEY_TYPE, Adjustment.TYPE_NEWS);
+        Adjustment adjustment1 = new Adjustment(
+                r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                r1.getUser().getIdentifier());
+        mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment1);
+
+        // Actually post the notification
         NotificationManagerService.PostNotificationRunnable runnable =
-                mService.new PostNotificationRunnable(nr0.getKey(), nr0.getSbn().getPackageName(),
-                        nr0.getUid(), mPostNotificationTrackerFactory.newTracker(
-                                null, nr0.getKey()));
+                mService.new PostNotificationRunnable(r1.getKey(),
+                        r1.getSbn().getPackageName(), r1.getUid(),
+                        mPostNotificationTrackerFactory.newTracker(null, r1.getKey()));
         runnable.run();
         waitForIdle();
+        assertThat(mService.getNotificationRecord(r1.getKey()).getChannel().isBundleChannel())
+                .isTrue();
+
+        // wait for News summary notif to be posted
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+        final String fullAggregateGroupKey =
+                mService.getNotificationRecord(r1.getKey()).getGroupKey();
+        NotificationRecord aggregateSummary = mService.mSummaryByGroupKey.get(
+                fullAggregateGroupKey);
+        assertThat(aggregateSummary).isNotNull();
+
+        // Update the classified notification with a flag that should propagate to the news summary
+        final NotificationRecord updatedR1 = generateNotificationRecord(
+                mTestNotificationChannel,
+                1, "classifiedNotification_updateSummaryAttributes", null, false);
+        updatedR1.getNotification().flags |= FLAG_ONGOING_EVENT;
+        mService.addEnqueuedNotification(updatedR1);
+        signals = new Bundle();
+        signals.putInt(Adjustment.KEY_TYPE, Adjustment.TYPE_NEWS);
+        adjustment1 = new Adjustment(
+                r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                r1.getUser().getIdentifier());
+        mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment1);
+        runnable =
+                mService.new PostNotificationRunnable(updatedR1.getKey(),
+                        updatedR1.getSbn().getPackageName(), updatedR1.getUid(),
+                        mPostNotificationTrackerFactory.newTracker(null, updatedR1.getKey()));
+        runnable.run();
+        waitForIdle();
+
+        // wait for change to make it to the summary
         moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
         waitForPost();
 
+        // Check that summary has FLAG_ONGOING_EVENT
+        assertThat(mService.getNotificationRecord(aggregateSummary.getKey()).getSbn().isOngoing())
+                .isTrue();
+    }
+
+    @Test
+    public void testAutogrouping_staysAutogroupedAfterIdenticalUpdate() throws Exception {
+        // Add 2 ungrouped notifications
+        NotificationRecord nr0 = generateNotificationRecord(mTestNotificationChannel, 0, mUserId);
+        postNotification(nr0);
+
         NotificationRecord nr1 = generateNotificationRecord(mTestNotificationChannel, 1, mUserId);
-        mService.addEnqueuedNotification(nr1);
-        runnable = mService.new PostNotificationRunnable(nr1.getKey(),
-                nr1.getSbn().getPackageName(), nr1.getUid(),
-                mPostNotificationTrackerFactory.newTracker(null, nr1.getKey()));
-        runnable.run();
-        waitForIdle();
+        postNotification(nr1);
+
+        // auto group summary
         moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
         waitForPost();
 
         // Check that the aggregate group summary was created
-        final String fullAggregateGroupKey = nr1.getGroupKey();
+        NotificationRecord aggSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(mService.getNotificationRecord(nr1.getKey()).getSbn().getGroup())
+                .isEqualTo(aggSummary.getSbn().getGroup());
+        assertThat(mService.getNotificationRecord(nr0.getKey()).getSbn().getGroup())
+                .isEqualTo(aggSummary.getSbn().getGroup());
+        final String fullAggregateGroupKey =
+                mService.getNotificationRecord(nr1.getKey()).getGroupKey();
         NotificationRecord aggregateSummary = mService.mSummaryByGroupKey.get(
                 fullAggregateGroupKey);
         assertThat(aggregateSummary).isNotNull();
@@ -3132,19 +3250,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         // Update nr0 without any changes
         final NotificationRecord updatedNotification = generateNotificationRecord(
                 mTestNotificationChannel, 0, mUserId);
-        mService.addEnqueuedNotification(updatedNotification);
-        runnable = mService.new PostNotificationRunnable(updatedNotification.getKey(),
-                updatedNotification.getSbn().getPackageName(), updatedNotification.getUid(),
-                mPostNotificationTrackerFactory.newTracker(null, updatedNotification.getKey()));
-        runnable.run();
-        waitForIdle();
-        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
-        waitForPost();
+        postNotification(updatedNotification);
 
-        // Check that GroupHelper was invoked again and that the record has applied
-        // group key adjustments
-        verify(mGroupHelper, times(1)).onNotificationPosted(eq(updatedNotification), eq(true));
-        assertThat(updatedNotification.getGroupKey()).isEqualTo(fullAggregateGroupKey);
+        assertThat(mService.getNotificationRecord(nr0.getKey()).getGroupKey()).isEqualTo(
+                fullAggregateGroupKey);
     }
 
     @Test
@@ -3153,7 +3262,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final NotificationRecord r =
                 generateNotificationRecord(mTestNotificationChannel, 0, originalGroupName, false);
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "grpKey", true);
+        mService.addAutogroupKeyLocked(r.getKey(), "grpKey", true, true);
 
         assertThat(r.getSbn().getOverrideGroupKey()).isEqualTo("grpKey");
         verify(mRankingHandler, times(1)).requestSort();
@@ -3167,7 +3276,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 generateNotificationRecord(mTestNotificationChannel, 0, null, false);
         assertThat(r.getNotification().isSilent()).isFalse();
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "AggregateGrp", true);
+        mService.addAutogroupKeyLocked(r.getKey(), "AggregateGrp", true, true);
 
         assertThat(r.hasAdjustment(Adjustment.KEY_GROUP_KEY)).isTrue();
         assertThat(r.getNotification().isSilent()).isFalse();
@@ -3181,7 +3290,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 generateNotificationRecord(mTestNotificationChannel, 0, originalGroupName, false);
         assertThat(r.getNotification().isSilent()).isFalse();
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "AggregateGrp", true);
+        mService.addAutogroupKeyLocked(r.getKey(), "AggregateGrp", true, true);
 
         assertThat(r.getSbn().getOverrideGroupKey()).isEqualTo("AggregateGrp");
         assertThat(r.getNotification().isSilent()).isTrue();
@@ -3226,29 +3335,305 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mService.addNotification(r1);
         final NotificationRecord r2 = generateNotificationRecord(mTestNotificationChannel,
                 summaryId + 2, originalGroupName, false);
+        r2.getNotification().flags |= FLAG_NO_CLEAR;
         mService.addNotification(r2);
         final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
                 summaryId, originalGroupName, true);
+        summary.getNotification().flags |= FLAG_ONGOING_EVENT;
+        PendingIntent originalIntent = PendingIntent.getActivity(mContext, 100,
+                new Intent(), PendingIntent.FLAG_IMMUTABLE);
+        summary.getNotification().contentIntent = originalIntent;
         mService.addNotification(summary);
         final String originalGroupKey = summary.getGroupKey();
         assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
 
-        // Regroup first child notification
-        r1.setOverrideGroupKey("newGroup");
-        // Check that removeAppProvidedSummaryOnClassificationLocked is null
-        //  => there is still one child left in the original group
-        assertThat(mService.removeAppProvidedSummaryOnClassificationLocked(r1.getKey(),
-                originalGroupKey)).isNull();
+        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
 
-        // Regroup last child notification
-        r2.setOverrideGroupKey("newGroup");
-        // Check that removeAppProvidedSummaryOnClassificationLocked returns the original summary
-        //  and that the original app-provided summary is canceled
-        assertThat(mService.removeAppProvidedSummaryOnClassificationLocked(r2.getKey(),
-                originalGroupKey)).isEqualTo(summary);
-        waitForIdle();
-        verify(mWorkerHandler, times(1)).scheduleCancelNotification(any(), eq(summaryId));
+        // classify one child
+        Bundle signals = new Bundle();
+        signals.putInt(KEY_TYPE, TYPE_NEWS);
+        Adjustment adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals,
+                "", r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        // original summary still exists for the unclassified child
+        assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
+
+        // autogroup summary added for the classified child
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(mService.mNotificationsByKey.get(r1.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+
+        // classify second notification
+        signals = new Bundle();
+        signals.putInt(KEY_TYPE, TYPE_NEWS);
+        adjustment = new Adjustment(r2.getSbn().getPackageName(), r2.getKey(), signals,
+                "", r2.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        // original summary is removed
         assertThat(mService.mSummaryByGroupKey).doesNotContainKey(originalGroupKey);
+
+        // autogroup exists with flag from newly classified notif
+        autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(autogroupSummary.getNotification().hasFlag(FLAG_NO_CLEAR)).isTrue();
+        assertThat(mService.mNotificationsByKey.get(r1.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+        assertThat(mService.mNotificationsByKey.get(r2.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION)
+    public void testClassification_RemoveAppSummary_longDelay() throws Exception {
+        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
+        final String originalGroupName = "originalGroup";
+        Notification.Builder nbSummary = new Notification.Builder(mContext,
+                mTestNotificationChannel.getId())
+                .setGroupSummary(true)
+                .setGroup(originalGroupName);
+        NotificationRecord origPostedSumm = createAndPostNotification(nbSummary, 0,
+                "testClassification_RemoveAppSummary_longDelay");
+        assertThat(origPostedSumm).isNotNull();
+        final String originalGroupKey = origPostedSumm.getGroupKey();
+        assertThat(mService.mSummaryByGroupKey).containsKey(originalGroupKey);
+        Notification.Builder nb = new Notification.Builder(mContext,
+                mTestNotificationChannel.getId())
+                .setGroupSummary(false)
+                .setGroup(originalGroupName);
+        NotificationRecord origPostedChild = createAndPostNotification(nb, 1,
+                "testClassification_RemoveAppSummary_longDelay");
+        assertThat(origPostedChild).isNotNull();
+        assertThat(origPostedChild.getKey()).isNotNull();
+        assertThat(mService.mNotificationsByKey).containsKey(origPostedChild.getKey());
+
+        // wait ten seconds before classifying
+        mTestableLooper.moveTimeForward(10 * 1000);
+
+        // classify child
+        Bundle signals = new Bundle();
+        signals.putInt(KEY_TYPE, TYPE_NEWS);
+        Adjustment adjustment = new Adjustment(origPostedChild.getSbn().getPackageName(),
+                origPostedChild.getKey(), signals, "", origPostedChild.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+        waitForIdle();
+
+        NotificationRecord classifiedChild = mService.mNotificationsByKey.get(
+                origPostedChild.getKey());
+
+        // autogroup summary added for the classified child
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(classifiedChild.getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+
+        // original summary should be canceled
+        assertThat(mService.mSummaryByGroupKey).doesNotContainKey(originalGroupKey);
+        assertThat(mService.mNotificationsByKey).doesNotContainKey(origPostedSumm.getKey());
+        assertThat(mService.findNotificationByListLocked(mService.mNotificationList,
+                mPkg, origPostedSumm.getSbn().getTag(), origPostedSumm.getSbn().getId(),
+                origPostedSumm.getSbn().getUserId())).isNull();
+    }
+
+    @Test
+    @EnableFlags(FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION)
+    @EnableFlags(FLAG_HIGHLIGHTS_SECTION_UI)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testHighlight_RemoveAppSummary_sameEnqueueTime() throws Exception {
+        final String originalGroupName = "originalGroup";
+        String tag = "testHighlight_RemoveAppSummary_sameEnqueueTime";
+        Notification.Builder nbSummary = new Notification.Builder(mContext,
+                mPriorityConvoChannel.getId())
+                .setSmallIcon(android.R.drawable.sym_def_app_icon)
+                .setGroupSummary(true)
+                .setGroup(originalGroupName);
+        mBinderService.enqueueNotificationWithTag(
+                mPkg, mPkg, tag, 0, nbSummary.build(), mUserId);
+
+        Notification.Builder nb = new Notification.Builder(mContext,
+                mPriorityConvoChannel.getId())
+                .setSmallIcon(android.R.drawable.sym_def_app_icon)
+                .setGroupSummary(false)
+                .setGroup(originalGroupName);
+        mBinderService.enqueueNotificationWithTag(
+                mPkg, mPkg, tag, 1, nb.build(), mUserId);
+        waitForPost();
+
+        // highlights autogroup summary
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+
+        // original summary should be canceled
+        NotificationRecord summary = mService.findNotificationByListLocked(
+                mService.mNotificationList, mPkg, tag, 0, mUserId);
+        assertThat(summary).isNull();
+
+        // autogroup summary added for the highlighted child
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+       assertThat(autogroupSummary.getImportance()).isEqualTo(IMPORTANCE_MAX);
+
+        // child should be highlighted and grouped
+        NotificationRecord child = mService.findNotificationByListLocked(
+                mService.mNotificationList, mPkg, tag, 1, mUserId);
+        assertThat(child).isNotNull();
+        assertThat(child.getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+        assertThat(child.getImportance()).isEqualTo(IMPORTANCE_MAX);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION)
+    @EnableFlags(FLAG_HIGHLIGHTS_SECTION_UI)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testHighlight_RemoveAppSummary_userMarksAsNonPriority() throws Exception {
+        final String originalGroupName = "originalGroup";
+        String tag = "testHighlight_RemoveAppSummary_userMarksAsNonPriority";
+        Notification.Builder nbSummary = new Notification.Builder(mContext,
+                mPriorityConvoChannel.getId())
+                .setSmallIcon(android.R.drawable.sym_def_app_icon)
+                .setGroupSummary(true)
+                .setGroup(originalGroupName);
+        mBinderService.enqueueNotificationWithTag(
+                mPkg, mPkg, tag, 0, nbSummary.build(), mUserId);
+
+        Notification.Builder nb = new Notification.Builder(mContext,
+                mPriorityConvoChannel.getId())
+                .setSmallIcon(android.R.drawable.sym_def_app_icon)
+                .setGroupSummary(false)
+                .setGroup(originalGroupName);
+        mBinderService.enqueueNotificationWithTag(
+                mPkg, mPkg, tag, 1, nb.build(), mUserId);
+        waitForPost();
+
+        // highlights autogroup summary
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+
+        // original summary should be canceled
+        NotificationRecord summary = mService.findNotificationByListLocked(
+                mService.mNotificationList, mPkg, tag, 0, mUserId);
+        assertThat(summary).isNull();
+
+        // autogroup summary added for the highlighted child
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(autogroupSummary.getImportance()).isEqualTo(IMPORTANCE_MAX);
+
+        // child should be highlighted and grouped
+        NotificationRecord child = mService.findNotificationByListLocked(
+                mService.mNotificationList, mPkg, tag, 1, mUserId);
+        assertThat(child).isNotNull();
+        assertThat(child.getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+        assertThat(child.getImportance()).isEqualTo(IMPORTANCE_MAX);
+
+        // User marks convo as non-priority. original summary is brought back
+        NotificationChannel nonPriorityConvo = new NotificationChannel(
+                "your fave", "your_fave", IMPORTANCE_DEFAULT);
+        nonPriorityConvo.setConversationId(mTestNotificationChannel.getId(), "fave");
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, nonPriorityConvo);
+        waitForPost();
+
+        child = mService.findNotificationByListLocked(
+                mService.mNotificationList, mPkg, tag, 1, mUserId);
+        assertThat(child).isNotNull();
+        assertThat(child.getSbn().getGroup()).isEqualTo(originalGroupName);
+        assertThat(child.getImportance()).isEqualTo(IMPORTANCE_DEFAULT);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION, FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH,
+            FLAG_HIGHLIGHTS_SECTION_UI})
+    public void testAggregateGroups_RemoveAppSummary_onHighlight() throws Exception {
+        NotificationRule rule = new NotificationRule.Builder(123,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT)).build();
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+
+        NotificationChannel userModified = new NotificationChannel("user", "user", IMPORTANCE_LOW);
+        userModified.setImportance(IMPORTANCE_MIN);
+        userModified.lockFields(NotificationChannel.USER_LOCKED_IMPORTANCE);
+        mChannels.put(userModified.getId(), userModified);
+        mBinderService.createNotificationChannels(
+                mPkg, new ParceledListSlice(Arrays.asList(userModified)));
+
+        final String originalGroupName = "originalGroup";
+        final int summaryId = 0;
+        final NotificationRecord r1 = generateNotificationRecord(userModified,
+                summaryId + 1, originalGroupName, false);
+        mService.addNotification(r1);
+        final NotificationRecord r2 = generateNotificationRecord(userModified,
+                summaryId + 2, originalGroupName, false);
+        r2.getNotification().flags |= FLAG_NO_CLEAR;
+        mService.addNotification(r2);
+        final NotificationRecord summary = generateNotificationRecord(userModified,
+                summaryId, originalGroupName, true);
+        summary.getNotification().flags |= FLAG_ONGOING_EVENT;
+        PendingIntent originalIntent = PendingIntent.getActivity(mContext, 100,
+                new Intent(), PendingIntent.FLAG_IMMUTABLE);
+        summary.getNotification().contentIntent = originalIntent;
+        mService.addNotification(summary);
+        final String originalGroupKey = summary.getGroupKey();
+        assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
+
+        // highlight one child
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals,
+                "", r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        // original summary still exists for the unhighlighted child
+        assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
+
+        // autogroup summary added for the highlighted child
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(autogroupSummary.getImportance()).isEqualTo(IMPORTANCE_MAX);
+        assertThat(mService.mNotificationsByKey.get(r1.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+        assertThat(mService.mNotificationsByKey.get(r1.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_MAX);
+
+        // highlight second notification
+        signals = new Bundle();
+        rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        adjustment = new Adjustment(r2.getSbn().getPackageName(), r2.getKey(), signals,
+                "", r2.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        // original summary is removed
+        assertThat(mService.mSummaryByGroupKey).doesNotContainKey(originalGroupKey);
+
+        // autogroup exists with flag from newly highlighted notif
+        autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(autogroupSummary.getNotification().hasFlag(FLAG_NO_CLEAR)).isTrue();
+        assertThat(mService.mNotificationsByKey.get(r1.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
+        assertThat(mService.mNotificationsByKey.get(r2.getKey()).getSbn().getGroup()).isEqualTo(
+                autogroupSummary.getSbn().getGroup());
     }
 
     @Test
@@ -3306,10 +3691,74 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    public void testNotificationRemoved_sectionChangedBeforeDelayedRegroup() throws Exception {
+        final String originalGroupName = "originalGroup";
+        // Add 2 group notifications without a summary to trigger force grouping
+        NotificationRecord nr0 =
+                generateNotificationRecord(mTestNotificationChannel, 0, originalGroupName, false);
+        mService.addEnqueuedNotification(nr0);
+        NotificationManagerService.PostNotificationRunnable runnable =
+                mService.new PostNotificationRunnable(nr0.getKey(), nr0.getSbn().getPackageName(),
+                    nr0.getUid(), mPostNotificationTrackerFactory.newTracker(null, nr0.getKey()));
+        runnable.run();
+        waitForIdle();
+
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        NotificationRecord nr1 =
+                generateNotificationRecord(mTestNotificationChannel, 1, originalGroupName, false);
+        mService.addEnqueuedNotification(nr1);
+        runnable = mService.new PostNotificationRunnable(nr1.getKey(),
+                nr1.getSbn().getPackageName(), nr1.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null, nr1.getKey()));
+        runnable.run();
+        waitForIdle();
+
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        final String fullAggregateGroupKey = nr0.getGroupKey();
+        // Check that the aggregate group summary was created
+        NotificationRecord aggregateSummary = mService.mSummaryByGroupKey.get(
+                fullAggregateGroupKey);
+        assertThat(aggregateSummary).isNotNull();
+
+        // Update the channel importance to LOW (Silent) to change section.
+        // This will post a delayed regroup, but we will cancel before it runs.
+        mTestNotificationChannel.setImportance(IMPORTANCE_LOW);
+        mService.setPreferencesHelper(mPreferencesHelper);
+        when(mPreferencesHelper.getNotificationChannel(eq(mPkg), anyInt(),
+                eq(mTestNotificationChannel.getId()), anyBoolean()))
+                .thenReturn(mTestNotificationChannel);
+
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, mTestNotificationChannel);
+        // Do NOT move time forward. The regroup is scheduled but hasn't run.
+
+        // Cancel both children immediately.
+        // NMS will call GroupHelper.onNotificationRemoved.
+        // GroupHelper should clean up from the old section (Alerting) even though the channel
+        // is now LOW (Silent).
+        mBinderService.cancelNotificationWithTag(mPkg, mPkg, nr0.getSbn().getTag(),
+                nr0.getSbn().getId(), nr0.getSbn().getUserId());
+        mBinderService.cancelNotificationWithTag(mPkg, mPkg, nr1.getSbn().getTag(),
+                nr1.getSbn().getId(), nr1.getSbn().getUserId());
+        waitForIdle();
+
+        // Verify GroupHelper.onNotificationRemoved was called
+        verify(mGroupHelper, times(1)).onNotificationRemoved(eq(nr0), any(), eq(false));
+        verify(mGroupHelper, times(1)).onNotificationRemoved(eq(nr1), any(), eq(false));
+
+        // Make sure the summary was removed (meaning GroupHelper cleaned it up and NMS removed it)
+        assertThat(mService.getNotificationRecordCount()).isEqualTo(0);
+        assertThat(mService.mSummaryByGroupKey).isEmpty();
+    }
+
+    @Test
     public void testUngroupingAggregateSummary_missingFromAutobundledSummaries() throws Exception {
         final String aggregateGroupName = "Aggregate_Test";
         NotificationRecord summary =
-                generateNotificationRecord(mTestNotificationChannel, 0, aggregateGroupName, false);
+                generateNotificationRecord(mTestNotificationChannel, 0, aggregateGroupName, true);
         mService.addNotification(summary);
         final String fullAggregateGroupKey = summary.getGroupKey();
 
@@ -3553,19 +4002,15 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     public void testUpdateGroupNameAfterBundling_summaryCanceled() throws Exception {
         mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
 
-        // Add some ungrouped notifications to trigger autogrouping
+        // Add some ungrouped notifications to trigger autogrouping in the alerting section
         final int numNotif = 3;
         for (int i = 0; i < numNotif; i++) {
-            final NotificationRecord nr0 = generateNotificationRecord(mTestNotificationChannel, i,
+            final NotificationRecord nr = generateNotificationRecord(mTestNotificationChannel, i,
                     mUserId);
-            mService.addEnqueuedNotification(nr0);
-            NotificationManagerService.PostNotificationRunnable runnable =
-                    mService.new PostNotificationRunnable(nr0.getKey(),
-                        nr0.getSbn().getPackageName(),
-                        nr0.getUid(),
-                            mPostNotificationTrackerFactory.newTracker(null, nr0.getKey()));
-            runnable.run();
-            waitForIdle();
+            mBinderService.enqueueNotificationWithTag(nr.getSbn().getPackageName(),
+                    nr.getSbn().getOpPkg(), nr.getSbn().getTag(), nr.getSbn().getId(),
+                    nr.getNotification(), nr.getUserId());
+            waitForPost();
         }
 
         moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
@@ -3613,7 +4058,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         waitForIdle();
 
         mTestableLooper.moveTimeForward(DELAY_FORCE_REGROUP_TIME);
-        waitForIdle();
+        waitForPost();
 
         // Check that the notification was bundled and a group summary was created
         assertThat(mService.mSummaryByGroupKey).hasSize(2);
@@ -3625,8 +4070,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(GroupHelper.isAggregatedGroup(bundleSummary)).isTrue();
         assertThat(mService.mNotificationList).doesNotContain(summary);
 
-        // Update summary + notification
-        reset(mWorkerHandler);
+        // Update summary + r1 notification
         final String newGroupName = "newGroupName";
         final NotificationRecord rUpdate = generateNotificationRecord(mTestNotificationChannel,
                 summaryId + 1, "tag0", newGroupName, false);
@@ -3663,6 +4107,78 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         assertThat(mService.mSummaryByGroupKey).hasSize(2);
         assertThat(mService.mNotificationList).doesNotContain(summaryUpdate);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NOTIFICATION_REGROUP_ON_CLASSIFICATION)
+    public void testClassification_RemoveAppSummary_longDelay_multGroupsPresent() throws Exception {
+        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
+
+        final int numGroups = 4;
+        final int summaryId = 42;
+
+        String pkgName = "";
+        int userId = 0;
+        final String[] notifKey = new String[numGroups];
+        final String[] originalGroupKey = new String[numGroups];
+        final String[] summaryKey = new String[numGroups];
+
+        for (int i = 0; i < numGroups; i++) {
+            // add summary + child
+            final String originalGroupName = "originalGroup " + i;
+            Notification.Builder nbSummary = new Notification.Builder(mContext,
+                    mTestNotificationChannel.getId())
+                    .setGroupSummary(true)
+                    .setGroup(originalGroupName);
+            NotificationRecord origPostedSumm = createAndPostNotification(nbSummary, summaryId + i,
+                    "testClassification_RemoveAppSummary_longDelay_multGroupsPresent");
+            assertThat(origPostedSumm).isNotNull();
+            originalGroupKey[i] = origPostedSumm.getGroupKey();
+            summaryKey[i] = origPostedSumm.getKey();
+            assertThat(mService.mSummaryByGroupKey).containsKey(originalGroupKey[i]);
+            Notification.Builder nb = new Notification.Builder(mContext,
+                    mTestNotificationChannel.getId())
+                    .setGroupSummary(false)
+                    .setGroup(originalGroupName);
+            NotificationRecord origPostedChild = createAndPostNotification(nb, i,
+                    "testClassification_RemoveAppSummary_longDelay_multGroupsPresent");
+            assertThat(origPostedChild).isNotNull();
+            assertThat(origPostedChild.getKey()).isNotNull();
+            assertThat(mService.mNotificationsByKey).containsKey(origPostedChild.getKey());
+
+            pkgName = origPostedChild.getSbn().getPackageName();
+            userId = origPostedChild.getUser().getIdentifier();
+            notifKey[i] = origPostedChild.getKey();
+        }
+
+        // wait ten seconds before classifying
+        mTestableLooper.moveTimeForward(10 * 1000);
+
+        // classify child notifications
+        for (int i = 0; i < numGroups; i++) {
+            Bundle signals = new Bundle();
+            signals.putInt(KEY_TYPE, TYPE_NEWS);
+            Adjustment adjustment = new Adjustment(pkgName, notifKey[i], signals, "", userId);
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+            waitForPost();
+            waitForIdle();
+        }
+
+        for (int i = 0; i < numGroups; i++) {
+            NotificationRecord classifiedChild = mService.mNotificationsByKey.get(notifKey[i]);
+
+            // autogroup summary added for the classified child
+            NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                    notificationRecord -> notificationRecord.getNotification().hasFlag(
+                    FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+            assertThat(classifiedChild.getSbn().getGroup()).isEqualTo(
+                    autogroupSummary.getSbn().getGroup());
+
+            // original summary should be canceled
+            assertThat(mService.mSummaryByGroupKey).doesNotContainKey(originalGroupKey[i]);
+            assertThat(mService.mNotificationsByKey).doesNotContainKey(summaryKey[i]);
+        }
     }
 
     @Test
@@ -3764,12 +4280,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testOnlyForceGroupIfNeeded_newNotification_wasAutogrouped() {
+    public void testOnlyForceGroupIfNeeded_newNotification_wasAutogrouped() throws Exception {
         NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, 0, null, false);
         mService.addEnqueuedNotification(r);
         NotificationManagerService.PostNotificationRunnable runnable =
                 mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
-                    r.getUid(), mPostNotificationTrackerFactory.newTracker(null, r.getKey()));
+                        r.getUid(), mPostNotificationTrackerFactory.newTracker(null, r.getKey()));
         runnable.run();
         waitForIdle();
 
@@ -3783,16 +4299,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         runnable.run();
         waitForIdle();
 
-        verify(mGroupHelper, times(1)).onNotificationPosted(eq(r2), eq(false));
-
         moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
         waitForPost();
-
-        verify(mGroupHelper, times(1)).onNotificationPostedWithDelay(eq(r), any(), any());
-        verify(mGroupHelper, never()).onNotificationPostedWithDelay(eq(r2), any(), any());
-
-        r.applyAdjustments();
-        r2.applyAdjustments();
 
         // Check that an aggregate group was created
         assertThat(mService.mSummaryByGroupKey).hasSize(1);
@@ -3800,8 +4308,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(aggregateSummary).isNotNull();
         assertThat(GroupHelper.isAggregatedGroup(aggregateSummary)).isTrue();
         final String fullAggregateGroupKey = aggregateSummary.getNotification().getGroup();
-        assertThat(r.getGroupKey()).isEqualTo(fullAggregateGroupKey);
-        assertThat(r2.getGroupKey()).isEqualTo(fullAggregateGroupKey);
+        assertThat(r.getSbn().getGroup()).isEqualTo(fullAggregateGroupKey);
+        assertThat(r2.getSbn().getGroup()).isEqualTo(fullAggregateGroupKey);
     }
 
     @Test
@@ -3849,7 +4357,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 generateNotificationRecord(mTestNotificationChannel, 0, originalGroupName, true);
         mService.addNotification(r);
         mService.convertSummaryToNotificationLocked(r.getKey());
-        mService.addAutogroupKeyLocked(r.getKey(), aggregateGroupName, true);
+        mService.addAutogroupKeyLocked(r.getKey(), aggregateGroupName, true, true);
 
         assertThat(mService.mNotificationList).hasSize(1);
 
@@ -3877,7 +4385,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final NotificationRecord r =
                 generateNotificationRecord(mTestNotificationChannel, 0, originalGroupName, false);
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), aggregateGroupName, true);
+        mService.addAutogroupKeyLocked(r.getKey(), aggregateGroupName, true, true);
         assertThat(mService.mNotificationList).hasSize(1);
 
         // Update record is a summary
@@ -5676,26 +6184,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    public void testAppsCannotDeleteBundleChannel_dynamicBundles() throws Exception {
-        NotificationChannel bundleChannel = new NotificationChannel(
-                "anything", "anything", IMPORTANCE_LOW);
-        bundleChannel.setIsBundleChannel(true);
-        when(mCompanionMgr.getAssociations(mPkg, mUserId))
-                .thenReturn(singletonList(mock(AssociationInfo.class)));
-        mService.setPreferencesHelper(mPreferencesHelper);
-        when(mPreferencesHelper.getNotificationChannel(eq(mPkg), anyInt(),
-                eq(bundleChannel.getId()), anyBoolean())).thenReturn(bundleChannel);
-        when(mPreferencesHelper.deleteNotificationChannel(eq(mPkg), anyInt(),
-                eq(bundleChannel.getId()), anyInt(), anyBoolean())).thenReturn(true);
-        reset(mListeners);
-        mBinderService.deleteNotificationChannel(mPkg, bundleChannel.getId());
-        verify(mListeners, never()).notifyNotificationChannelChanged(eq(mPkg),
-                eq(Process.myUserHandle()), any(),
-                eq(NotificationListenerService.NOTIFICATION_CHANNEL_OR_GROUP_DELETED));
-    }
-
-    @Test
     public void testDeleteChannelOnlyDoExtraWorkIfExisted() throws Exception {
         when(mCompanionMgr.getAssociations(mPkg, mUserId))
                 .thenReturn(singletonList(mock(AssociationInfo.class)));
@@ -5877,23 +6365,43 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @RequiresFlagsEnabled(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_MANAGEMENT)
     public void createConversationChannelForPkgFromPrivilegedListener_tooManyChannels_ignored()
             throws Exception {
+        when(mPackageManager.getPackageUid(eq(PKG_O), anyLong(),  anyInt())).thenReturn(UID_O);
         NotificationChannel parentChannel = mTestNotificationChannel.copy();
-        mService.mPreferencesHelper.createNotificationChannel(mPkg, mUid, parentChannel, true,
+        mService.mPreferencesHelper.createNotificationChannel(PKG_O, UID_O, parentChannel, true,
                 false, mUid, false);
         when(mCompanionMgr.getAssociations(mPkg, mUserId))
                 .thenReturn(singletonList(mock(AssociationInfo.class)));
 
-        for (int i = 1; i <= MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING; i++) {
+        // Add 6 channels for PKG_O
+        for (int i = 1; i <= MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING; i++) {
             NotificationChannel createdConversation = mBinderService
                     .createConversationNotificationChannelForPackageFromPrivilegedListener(
-                            mListener, mPkg, mUser, parentChannel.getId(), "conversation #" + i);
+                            mListener, PKG_O, mUser, parentChannel.getId(), "conversation #" + i);
             assertThat(createdConversation).isNotNull();
             assertThat(createdConversation.getParentChannelId()).isEqualTo(parentChannel.getId());
         }
         ParceledListSlice<NotificationChannel> packageChannels =
-                mService.mPreferencesHelper.getNotificationChannels(mPkg, mUid, false, false);
+                mService.mPreferencesHelper.getNotificationChannels(PKG_O, UID_O, false, false);
         assertThat(packageChannels.getList().stream().filter(c -> c.isConversation()))
-                .hasSize(MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING);
+                .hasSize(MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING);
+
+        // Now add 4 channels for mPkg
+        final int numChannelsLeftForNLS = MAX_CHANNELS_CREATED_BY_NLS_FOR_TESTING
+                - MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING;
+        mService.mPreferencesHelper.createNotificationChannel(mPkg, mUid, parentChannel, true,
+                false, mUid, false);
+        for (int i = 1; i <= numChannelsLeftForNLS; i++) {
+            NotificationChannel createdConversation = mBinderService
+                    .createConversationNotificationChannelForPackageFromPrivilegedListener(
+                        mListener, mPkg, mUser, parentChannel.getId(), "conversation #" + i);
+            assertThat(createdConversation).isNotNull();
+            assertThat(createdConversation.getParentChannelId()).isEqualTo(parentChannel.getId());
+        }
+        packageChannels = mService.mPreferencesHelper.getNotificationChannels(mPkg, mUid, false,
+                false);
+        // one convo is created in setup, and numChannelsLeftForNLS
+        assertThat(packageChannels.getList().stream().filter(c -> c.isConversation()))
+                .hasSize(numChannelsLeftForNLS + 1);
 
         // And finally, monsieur, a wafer-thin mint.
         NotificationChannel oneTooMany = mBinderService
@@ -5904,6 +6412,47 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         ParceledListSlice<NotificationChannel> unchangedPackageChannels =
                 mService.mPreferencesHelper.getNotificationChannels(mPkg, mUid, false, false);
         assertThat(unchangedPackageChannels.getList()).isEqualTo(packageChannels.getList());
+    }
+
+    @Test
+    @EnableFlags({FLAG_NOTIFICATION_CONVERSATION_CHANNEL_MANAGEMENT})
+    public void createConversationChannelForPkgFromPrivilegedListener_tooManyChannelsPerPkg_fails()
+            throws Exception {
+        when(mPackageManager.getPackageUid(eq(PKG_O), anyLong(),  anyInt())).thenReturn(UID_O);
+        NotificationChannel parentChannel = mTestNotificationChannel.copy();
+        mService.mPreferencesHelper.createNotificationChannel(mPkg, mUid, parentChannel, true,
+                false, mUid, false);
+        mService.mPreferencesHelper.createNotificationChannel(PKG_O, UID_O, parentChannel, true,
+                false, UID_O, false);
+        when(mCompanionMgr.getAssociations(anyString(), eq(mUserId)))
+                .thenReturn(singletonList(mock(AssociationInfo.class)));
+
+        for (int i = 1; i <= MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING; i++) {
+            NotificationChannel createdConversation = mBinderService
+                    .createConversationNotificationChannelForPackageFromPrivilegedListener(
+                        mListener, mPkg, mUser, parentChannel.getId(), "conversation #" + i);
+            assertThat(createdConversation).isNotNull();
+            assertThat(createdConversation.getParentChannelId()).isEqualTo(parentChannel.getId());
+        }
+        ParceledListSlice<NotificationChannel> packageChannels =
+                mService.mPreferencesHelper.getNotificationChannels(mPkg, mUid, false, false);
+        // one convo is created in setup, and MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING
+        assertThat(packageChannels.getList().stream().filter(c -> c.isConversation()))
+                .hasSize(MAX_CHANNELS_PER_PKG_CREATED_BY_NLS_FOR_TESTING + 1);
+
+        NotificationChannel oneTooMany = mBinderService
+                .createConversationNotificationChannelForPackageFromPrivilegedListener(
+                    mListener, mPkg, mUser, parentChannel.getId(), "another conversation");
+
+        assertThat(oneTooMany).isNull();
+        ParceledListSlice<NotificationChannel> unchangedPackageChannels =
+                mService.mPreferencesHelper.getNotificationChannels(mPkg, mUid, false, false);
+        assertThat(unchangedPackageChannels.getList()).isEqualTo(packageChannels.getList());
+
+        NotificationChannel otherPkgConversation = mBinderService
+                .createConversationNotificationChannelForPackageFromPrivilegedListener(
+                    mListener, PKG_O, mUser, parentChannel.getId(), "other conversation");
+        assertThat(otherPkgConversation).isNotNull();
     }
 
     @Test
@@ -5941,8 +6490,36 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(again).isSameInstanceAs(created);
     }
 
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_ACCESS)
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
+    public void deleteNotificationChannel_hasComputerControl_throwsException()
+            throws Exception {
+        mService.setPreferencesHelper(mPreferencesHelper);
+        mService.getFakeComputerControlHelper()
+                .setNotificationChannelAssociatedWithAnyComputerControlSession(true);
+
+        assertThrows(SecurityException.class,
+                () -> mBinderService.deleteNotificationChannel(mPkg, "channelId"));
+    }
+
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_COMPUTER_CONTROL_ACCESS)
+    @Test
+    public void deleteNotificationChannelGroup_hasComputerControl_throwsException()
+            throws Exception {
+        mService.setPreferencesHelper(mPreferencesHelper);
+        NotificationChannelGroup ncg = new NotificationChannelGroup("ncgId", "ncgName");
+        ncg.addChannel(new NotificationChannel("channelId", "channelName", IMPORTANCE_DEFAULT));
+        when(mPreferencesHelper.getNotificationChannelGroupWithChannels(
+                eq(mPkg), anyInt(), eq(ncg.getId()), anyBoolean()))
+                .thenReturn(ncg);
+        mService.getFakeComputerControlHelper()
+                .setNotificationChannelAssociatedWithAnyComputerControlSession(true);
+
+        assertThrows(SecurityException.class,
+                () -> mBinderService.deleteNotificationChannelGroup(mPkg, ncg.getId()));
+    }
+
+    @Test
     public void deleteConversationChannelForPkgFromPrivilegedListener_cdm_success()
             throws Exception {
         // Set up cdm
@@ -5969,7 +6546,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
    }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_cdm_noAccess()
             throws Exception {
         // Set up cdm without access
@@ -5983,7 +6559,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_assistant_success()
             throws Exception {
         // Set up assistant
@@ -6006,7 +6581,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_assistant_noAccess()
             throws Exception {
         // Set up assistant without access
@@ -6023,7 +6597,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_badUser() throws Exception {
         // Set up bad user
         mService.setPreferencesHelper(mPreferencesHelper);
@@ -6039,7 +6612,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_notConversationChannel()
             throws Exception {
         // Set up cdm
@@ -6061,7 +6633,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_CONVERSATION_CHANNEL_DELETION)
     public void deleteConversationChannelForPkgFromPrivilegedListener_channelNotFound()
             throws Exception {
         // Set up cdm
@@ -6085,6 +6656,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @EnableFlags({FLAG_NOTIFICATION_CONVERSATION_CHANNEL_MANAGEMENT})
     public void createConvChannelForPkgFromPrivilegedListener_longParentId_differentChannels()
             throws Exception {
+        // one from setup
+        ParceledListSlice<NotificationChannel> channels = mBinderService.getNotificationChannels(
+                mPkg, mPkg, mUserId);
+        List<NotificationChannel> convos = channels.getList().stream().filter(
+                c -> c.isConversation()).toList();
+        assertThat(convos).hasSize(1);
+
         String extremelyLongParentId = "x".repeat(NotificationChannel.MAX_TEXT_LENGTH - 1);
         when(mCompanionMgr.getAssociations(mPkg, mUserId))
                 .thenReturn(singletonList(mock(AssociationInfo.class)));
@@ -6102,9 +6680,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(convoChannel1).isNotNull();
         assertThat(convoChannel2).isNotNull();
         assertThat(convoChannel1.getId()).isNotEqualTo(convoChannel2.getId());
-        ParceledListSlice<NotificationChannel> channels = mBinderService.getNotificationChannels(
+        channels = mBinderService.getNotificationChannels(
                 mPkg, mPkg, mUserId);
-        assertThat(channels.getList().stream().filter(c -> c.isConversation()).toList()).hasSize(2);
+        convos = channels.getList().stream().filter(c -> c.isConversation()).toList();
+        // two more from test
+        assertThat(convos).hasSize(3);
     }
 
     @Test
@@ -6978,11 +7558,16 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mBinderService.setNotificationListenerAccessGrantedForUser(
                 c, user.getIdentifier(), true, true);
 
-        verify(mContext, times(1)).sendBroadcastAsUser(any(), eq(user), any());
         verify(mListeners, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), user.getIdentifier(), true, true, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), user.getIdentifier(), false, true, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    user.getIdentifier(), c, true, true);
+        } else {
+            verify(mContext, times(1)).sendBroadcastAsUser(any(), eq(user), any());
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), user.getIdentifier(), false, true, true);
+        }
         verify(mAssistants, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean());
     }
@@ -6992,6 +7577,18 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         UserHandle user = UserHandle.of(mContext.getUserId() + 10);
         ComponentName c = new ComponentName("com.example.package",
                 com.google.common.base.Strings.repeat("Blah", 150));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> mBinderService.setNotificationListenerAccessGrantedForUser(
+                        c, user.getIdentifier(), /* enabled= */ true, true));
+    }
+
+    @Test
+    public void testSetListenerAccessForUser_grantWithByteLengthTooLong_throws() {
+        UserHandle user = UserHandle.of(mContext.getUserId() + 10);
+        // "中" (U+4E2D) is 3 bytes in UTF-8. 180 characters = 540 bytes.
+        ComponentName c = new ComponentName("com.example.package",
+                com.google.common.base.Strings.repeat("\u4e2d", 180));
 
         assertThrows(IllegalArgumentException.class,
                 () -> mBinderService.setNotificationListenerAccessGrantedForUser(
@@ -7020,9 +7617,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mBinderService.setNotificationListenerAccessGrantedForUser(
                 c, user.getIdentifier(), /* enabled= */ true, true);
-
-        verify(mConditionProviders, never()).setPackageOrComponentEnabled(any(), anyInt(),
-                anyBoolean(), anyBoolean(), anyBoolean());
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, never()).grantSecondaryModesAccess(
+                    anyInt(), any(), anyBoolean(), anyBoolean());
+        } else {
+            verify(mConditionProviders, never()).setPackageOrComponentEnabled(any(), anyInt(),
+                    anyBoolean(), anyBoolean(), anyBoolean());
+        }
         verify(mContext, never()).sendBroadcastAsUser(any(), any(), any());
     }
 
@@ -7035,15 +7636,21 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         uis.add(ui);
         ComponentName c = ComponentName.unflattenFromString("package/Component");
         when(mUm.getEnabledProfiles(ui.id)).thenReturn(uis);
+        when(mUm.getProfiles(ui.id)).thenReturn(uis);
 
         mBinderService.setNotificationAssistantAccessGrantedForUser(c, user.getIdentifier(), true);
 
-        verify(mContext, times(1)).sendBroadcastAsUser(any(), eq(user), any());
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), user.getIdentifier(), true, true, true);
         verify(mAssistants).setUserSet(ui.id, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), user.getIdentifier(), false, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    user.getIdentifier(), c, true, true);
+        } else {
+            verify(mContext, times(1)).sendBroadcastAsUser(any(), eq(user), any());
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), user.getIdentifier(), false, true);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7074,6 +7681,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testSetNASMigrationDoneAndResetDefault_enableNAS() throws Exception {
         int userId = 10;
         setNASMigrationDone(false, userId);
@@ -7086,6 +7694,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testSetNASMigrationDoneAndResetDefault_disableNAS() throws Exception {
         int userId = 10;
         setNASMigrationDone(false, userId);
@@ -7098,6 +7707,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testSetNASMigrationDoneAndResetDefault_multiProfile() throws Exception {
         int userId1 = 11;
         int userId2 = 12; //work profile
@@ -7113,6 +7723,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testSetNASMigrationDoneAndResetDefault_multiUser() throws Exception {
         int userId1 = 11;
         int userId2 = 12;
@@ -7134,8 +7745,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mListeners, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), mContext.getUserId(), true, true, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), mContext.getUserId(), false, true, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    mUserId, c, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), mContext.getUserId(), false, true, true);
+        }
         verify(mAssistants, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean());
     }
@@ -7154,8 +7770,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), ui.id, true, true, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), ui.id, false, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    ui.id, c, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui.id, false, true);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7170,6 +7791,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         ui10.id = mContext.getUserId() + 10;
         uis.add(ui10);
         when(mUm.getEnabledProfiles(ui.id)).thenReturn(uis);
+        when(mUm.getProfiles(ui.id)).thenReturn(uis);
         ComponentName c = ComponentName.unflattenFromString("package/Component");
 
         mBinderService.setNotificationAssistantAccessGranted(c, true);
@@ -7178,11 +7800,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 c.flattenToString(), ui.id, true, true, true);
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), ui10.id, true, true, true);
-
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), ui.id, false, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), ui10.id, false, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    ui.id, c, true, true);
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    ui10.id, c, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui.id, false, true);
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui10.id, false, true);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7204,8 +7832,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mAssistants, never()).setPackageOrComponentEnabled(
                 c.flattenToString(), ui.id, true, true, true);
-        verify(mConditionProviders, never()).setPackageOrComponentEnabled(
-                c.flattenToString(), ui.id, false, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, never()).grantSecondaryModesAccess(
+                    ui.id, c, true, true);
+        } else {
+            verify(mConditionProviders, never()).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui.id, false, true);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7226,8 +7859,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), ui.id, true, false, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), ui.id, false,  false);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    ui.id, c, false, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui.id, false,  false);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7244,6 +7882,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         componentList.add(c);
         when(mAssistants.getAllowedComponents(anyInt())).thenReturn(componentList);
         when(mUm.getEnabledProfiles(ui.id)).thenReturn(uis);
+        when(mUm.getProfiles(ui.id)).thenReturn(uis);
 
         mBinderService.setNotificationAssistantAccessGrantedForUser(
                 null, user.getIdentifier(), true);
@@ -7251,8 +7890,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), user.getIdentifier(), true, false, true);
         verify(mAssistants).setUserSet(ui.id, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), user.getIdentifier(), false,  false);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    user.getIdentifier(), c, false, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), user.getIdentifier(), false,  false);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7273,6 +7917,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         componentList.add(c);
         when(mAssistants.getAllowedComponents(anyInt())).thenReturn(componentList);
         when(mUm.getEnabledProfiles(ui.id)).thenReturn(uis);
+        when(mUm.getProfiles(ui.id)).thenReturn(uis);
 
         mBinderService.setNotificationAssistantAccessGrantedForUser(
                     null, user.getIdentifier(), true);
@@ -7283,10 +7928,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 c.flattenToString(), ui10.id, true, false, true);
         verify(mAssistants).setUserSet(ui.id, true);
         verify(mAssistants).setUserSet(ui10.id, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), user.getIdentifier(), false,  false);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), ui10.id, false,  false);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    user.getIdentifier(), c, false, true);
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    ui10.id, c, false, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), user.getIdentifier(), false,  false);
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), ui10.id, false,  false);
+        }
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean());
     }
@@ -7301,8 +7953,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mListeners, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), mContext.getUserId(), true, true, true);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), mContext.getUserId(), false, true, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    mUserId, c, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), mContext.getUserId(), false, true, true);
+        }
         verify(mAssistants, never()).setPackageOrComponentEnabled(
                 any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean());
     }
@@ -7317,8 +7974,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         verify(mListeners, never()).setPackageOrComponentEnabled(
                 anyString(), anyInt(), anyBoolean(), anyBoolean());
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                c.flattenToString(), mUserId, false, true);
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    mUserId, c, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    c.flattenToString(), mUserId, false, true);
+        }
         verify(mAssistants, times(1)).setPackageOrComponentEnabled(
                 c.flattenToString(), mUserId, true, true, true);
     }
@@ -7419,7 +8081,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Test
     public void testDontAutogroupIfCritical() throws Exception {
         NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, 0, null, false);
-        r.setCriticality(CriticalNotificationExtractor.CRITICAL_LOW);
+        r.setCriticality(CRITICALITY_LOW);
         mService.addEnqueuedNotification(r);
         NotificationManagerService.PostNotificationRunnable runnable =
                 mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
@@ -7427,7 +8089,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         runnable.run();
 
         r = generateNotificationRecord(mTestNotificationChannel, 1, null, false);
-        r.setCriticality(CriticalNotificationExtractor.CRITICAL);
+        r.setCriticality(CRITICALITY_CRITICAL);
         runnable = mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
                 r.getUid(), mPostNotificationTrackerFactory.newTracker(null, r.getKey()));
         mService.addEnqueuedNotification(r);
@@ -7726,7 +8388,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     public void testAddAutogroup_requestsSort() throws Exception {
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "grpKey", true);
+        mService.addAutogroupKeyLocked(r.getKey(), "grpKey", true, true);
 
         verify(mRankingHandler, times(1)).requestSort();
     }
@@ -7736,7 +8398,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         r.setOverrideGroupKey("TEST");
         mService.addNotification(r);
-        mService.removeAutogroupKeyLocked(r.getKey());
+        mService.removeAutogroupKeyLocked(r.getKey(), true);
 
         verify(mRankingHandler, times(1)).requestSort();
     }
@@ -7746,7 +8408,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         r.setOverrideGroupKey("TEST");
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "grpName", true);
+        mService.addAutogroupKeyLocked(r.getKey(), "grpName", true, true);
 
         verify(mRankingHandler, never()).requestSort();
     }
@@ -7755,7 +8417,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     public void testAutogroupSuppressSort_noSort() throws Exception {
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         mService.addNotification(r);
-        mService.addAutogroupKeyLocked(r.getKey(), "grpName", false);
+        mService.addAutogroupKeyLocked(r.getKey(), "grpName", false, true);
 
         verify(mRankingHandler, never()).requestSort();
     }
@@ -7811,12 +8473,22 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mPolicyFile.finishWrite(fos);
         mService.loadPolicyFile();
         verify(mListeners, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
-        verify(mConditionProviders, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).readModesAccessXml(
+                    any(), anyBoolean(), anyInt(), any());
+        } else {
+            verify(mConditionProviders, times(1)).readXml(
+                    any(), any(), anyBoolean(), anyInt(), any());
+        }
         verify(mAssistants, times(1)).readXml(any(), any(), anyBoolean(), anyInt(), any());
 
         // numbers are inflated for setup
         verify(mListeners, times(1)).migrateToXml();
-        verify(mConditionProviders, times(1)).migrateToXml();
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).migrateToXml();
+        } else {
+            verify(mConditionProviders, times(1)).migrateToXml();
+        }
         verify(mAssistants, times(1)).resetDefaultAssistantsIfNecessary();
     }
 
@@ -7842,12 +8514,18 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mPolicyFile.finishWrite(fos);
         mService.loadPolicyFile();
         verify(mListeners, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
+        verify(mModeManagerInternal, never()).readModesAccessXml(
+                any(), anyBoolean(), anyInt(), any());
         verify(mConditionProviders, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
         verify(mAssistants, never()).readXml(any(), any(), anyBoolean(), anyInt(), any());
 
         // numbers are inflated for setup
         verify(mListeners, times(2)).migrateToXml();
-        verify(mConditionProviders, times(2)).migrateToXml();
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(2)).migrateToXml();
+        } else {
+            verify(mConditionProviders, times(2)).migrateToXml();
+        }
         // except for mAssistants, which reset counts
         verify(mAssistants, times(1)).migrateToXml();
         verify(mAssistants, times(1)).resetDefaultAssistantsIfNecessary();
@@ -7880,13 +8558,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), mUserId, mBrLogger);
 
         verify(mListeners).readXml(any(), any(), eq(true), eq(mUserId), any());
-        verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        if (refactorModesCode() ) {
+            verify(mModeManagerInternal).readModesAccessXml(any(), eq(true), eq(mUserId), any());
+        } else {
+            verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        }
         verify(mAssistants).readXml(any(), any(), eq(true), eq(mUserId), any());
         verify(ruleManager).readXml(any(), eq(true), eq(mUserId), any());
     }
 
     @Test
-    @DisableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @DisableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void testApplyRestore_containsPolicyAndRules_flagOff() throws Exception {
         NotificationRuleManager ruleManager = mock(NotificationRuleManager.class);
         mService.setNotificationRuleManager(ruleManager);
@@ -7912,7 +8594,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), mUserId, mBrLogger);
 
         verify(mListeners).readXml(any(), any(), eq(true), eq(mUserId), any());
-        verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        if (refactorModesCode() ) {
+            verify(mModeManagerInternal).readModesAccessXml(any(), eq(true), eq(mUserId), any());
+        } else {
+            verify(mConditionProviders).readXml(any(), any(), eq(true), eq(mUserId), any());
+        }
         verify(mAssistants).readXml(any(), any(), eq(true), eq(mUserId), any());
         verify(ruleManager, never()).readXml(any(), eq(true), eq(mUserId), any());
     }
@@ -7939,7 +8625,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
-        verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        if (refactorModesCode() ) {
+            verify(mModeManagerInternal, never()).readModesAccessXml(
+                    any(), eq(true), eq(10), any());
+        } else {
+            verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        }
         verify(mAssistants, never()).readXml(any(), any(), eq(true), eq(10), any());
     }
 
@@ -7964,7 +8655,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
-        verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        if (refactorModesCode() ) {
+            verify(mModeManagerInternal, never()).readModesAccessXml(
+                    any(), eq(true), eq(10), any());
+        } else {
+            verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        }
         verify(mAssistants, never()).readXml(any(), any(), eq(true), eq(10), any());
     }
 
@@ -7989,7 +8685,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, never()).readXml(any(), any(), eq(true), eq(10), any());
-        verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        if (refactorModesCode() ) {
+            verify(mModeManagerInternal, never()).readModesAccessXml(
+                    any(), eq(true), eq(10), any());
+        } else {
+            verify(mConditionProviders, never()).readXml(any(), any(), eq(true), eq(10), any());
+        }
         verify(mAssistants, never()).readXml(any(), any(), eq(true), eq(10), any());
 
     }
@@ -8015,17 +8716,27 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(policyXml.getBytes(), 10, mBrLogger);
 
         verify(mListeners, times(1)).readXml(any(), any(), eq(true), eq(10), any());
-        verify(mConditionProviders, times(1)).readXml(any(), any(), eq(true), eq(10), any());
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).readModesAccessXml(
+                    any(), eq(true), eq(10), any());
+        } else {
+            verify(mConditionProviders, times(1)).readXml(any(), any(), eq(true), eq(10), any());
+        }
         verify(mAssistants, times(1)).readXml(any(), any(), eq(true), eq(10), any());
     }
 
     @Test
     @EnableFlags(android.app.Flags.FLAG_BACKUP_RESTORE_LOGGING)
     public void testApplyRestore_backupRestoreLogging() throws Exception {
-        if (ActivityManager.getCurrentUser() != UserHandle.USER_SYSTEM) {
-            // By default, the ZenModeHelper only has a configuration for the system user.
-            // If the current user is not the system user, the user must be updated.
-            mService.mZenModeHelper.onUserSwitched(ActivityManager.getCurrentUser());
+        if (refactorModesCode()) {
+            when(mModeManagerInternal.readXml(any(), anyBoolean(), anyInt(), any())).thenReturn(
+                    true);
+        } else {
+            if (ActivityManager.getCurrentUser() != UserHandle.USER_SYSTEM) {
+                // By default, the ZenModeHelper only has a configuration for the system user.
+                // If the current user is not the system user, the user must be updated.
+                mService.mZenModeHelper.onUserSwitched(ActivityManager.getCurrentUser());
+            }
         }
         UserInfo ui = new UserInfo(ActivityManager.getCurrentUser(), "Clone", UserInfo.FLAG_FULL);
         ui.userType = USER_TYPE_FULL_SYSTEM;
@@ -8034,6 +8745,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .thenReturn(new ArrayMap<>());
         TypedXmlSerializer serializer = Xml.newFastSerializer();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
+
+
+        doAnswer(invocationOnMock -> {
+            serializer.startTag(null, "zen");
+            serializer.endTag(null, "zen");
+            return null;
+        }).when(mModeManagerInternal).writeModesAccessXml(any(), anyBoolean(), anyInt(), any());
+
         serializer.setOutput(new BufferedOutputStream(baos), "utf-8");
         serializer.startDocument(null, true);
         mService.writePolicyXml(serializer, true, ActivityManager.getCurrentUser(), mBrLogger);
@@ -8042,10 +8761,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mInternalService.applyRestore(
                 baos.toByteArray(), ActivityManager.getCurrentUser(), mBrLogger);
 
-        verify(mBrLogger).logItemsBackedUp(DATA_TYPE_ZEN_CONFIG, 1);
-        verify(mBrLogger, never())
-                .logItemsBackupFailed(eq(DATA_TYPE_ZEN_CONFIG), anyInt(), anyString());
-
+        if (refactorModesCode()) {
+            when(mModeManagerInternal.readXml(any(), eq(true), eq(ActivityManager.getCurrentUser()),
+                    eq(mBrLogger))).thenReturn(true);
+            verify(mModeManagerInternal).readXml(any(), eq(true),
+                    eq(ActivityManager.getCurrentUser()),
+                    eq(mBrLogger));
+        } else {
+            verify(mBrLogger).logItemsBackedUp(DATA_TYPE_ZEN_CONFIG, 1);
+            verify(mBrLogger, never())
+                    .logItemsBackupFailed(eq(DATA_TYPE_ZEN_CONFIG), anyInt(), anyString());
+        }
         verify(mBrLogger).logItemsRestored(DATA_TYPE_ZEN_CONFIG, 1);
         verify(mBrLogger, never())
                 .logItemsRestoreFailed(eq(DATA_TYPE_ZEN_CONFIG), anyInt(), anyString());
@@ -9324,16 +10050,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentTitle("foo");
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setFlag(FLAG_FOREGROUND_SERVICE, true)
                 .setContentTitle("bar");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9344,15 +10068,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentTitle("foo");
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setContentTitle("bar");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9364,16 +10086,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                     .addLine("line1").addLine("line2"));
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setStyle(new Notification.InboxStyle()
                         .addLine("line1").addLine("line2_changed"));
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r2)); // line 2 changed unnoticed
 
@@ -9382,8 +10102,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                         .addLine("line1"));
         StatusBarNotification sbn3 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb3.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r3 =
-                new NotificationRecord(mContext, sbn3, mock(NotificationChannel.class));
+        NotificationRecord r3 = new NotificationRecord(mContext, sbn3, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r3)); // line 2 removed unnoticed
 
@@ -9392,8 +10111,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                         .addLine("line1").addLine("line2").addLine("line3"));
         StatusBarNotification sbn4 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb4.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r4 =
-                new NotificationRecord(mContext, sbn4, mock(NotificationChannel.class));
+        NotificationRecord r4 = new NotificationRecord(mContext, sbn4, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r4)); // line 3 added unnoticed
 
@@ -9401,8 +10119,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
             .setContentText("not an inbox");
         StatusBarNotification sbn5 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb5.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r5 =
-                new NotificationRecord(mContext, sbn5, mock(NotificationChannel.class));
+        NotificationRecord r5 = new NotificationRecord(mContext, sbn5, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r5)); // changed Styles, went unnoticed
     }
@@ -9413,15 +10130,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText("foo");
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setContentText("bar");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9432,15 +10147,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText("foo");
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setContentText("foo");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9451,15 +10164,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText(Html.fromHtml("<b>foo</b>"));
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setContentText(Html.fromHtml("<b>foo</b>"));
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9470,15 +10181,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText(Html.fromHtml("<b>foo</b>"));
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setContentText(Html.fromHtml("<b>bar</b>"));
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9489,15 +10198,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setProgress(100, 90, false);
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setProgress(100, 100, false);
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertTrue(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9508,15 +10215,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setProgress(100, 90, false);
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setProgress(100, 91, false);
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9527,15 +10232,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setProgress(100, 100, false);
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setProgress(100, 100, false);
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9548,8 +10251,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText("foo");
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+        NotificationRecord r1 = new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setGroup("bananas")
@@ -9557,8 +10259,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText("bar");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9571,8 +10272,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setContentText("bar");
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
-        NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+        NotificationRecord r2 = new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(null, r2));
     }
@@ -9627,7 +10327,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         StatusBarNotification sbn1 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb1.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r1 =
-                new NotificationRecord(mContext, sbn1, mock(NotificationChannel.class));
+                new NotificationRecord(mContext, sbn1, mTestNotificationChannel);
 
         Notification.Builder nb2 = new Notification.Builder(mContext, "")
                 .setFlag(FLAG_USER_INITIATED_JOB, true)
@@ -9635,7 +10335,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         StatusBarNotification sbn2 = new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0,
                 nb2.build(), UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r2 =
-                new NotificationRecord(mContext, sbn2, mock(NotificationChannel.class));
+                new NotificationRecord(mContext, sbn2, mTestNotificationChannel);
 
         assertFalse(mService.isVisuallyInterruptive(r1, r2));
     }
@@ -9645,7 +10345,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 mContext,
                 new StatusBarNotification(mPkg, mPkg, 0, "tag", mUid, 0, n,
                         UserHandle.getUserHandleForUid(mUid), null, 0),
-                mock(NotificationChannel.class));
+                mTestNotificationChannel);
     }
 
     @Test
@@ -9942,6 +10642,59 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(mAppUsageStats, times(1)).reportInterruptiveNotification(
                 anyString(), anyString(), anyInt());
         verify(mHistoryManager, never()).addNotification(any());
+    }
+
+    @Test
+    public void testNotifHistoryAddItem_doesNotNeedAppLockRedacted() throws Exception {
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, 1, 0,
+                "Original Title");
+        r.getSbn().getNotification().extras.putCharSequence(Notification.EXTRA_TEXT,
+                "Original Secret Text");
+        r.setInterruptive(true);
+        StatusBarNotification sbn = r.getSbn();
+
+        when(mListeners.shouldCreateAppLockRedactedSbn(sbn)).thenReturn(false);
+
+        mService.addNotification(r);
+        mService.maybeRecordInterruptionLocked(r);
+
+        ArgumentCaptor<NotificationHistory.HistoricalNotification> captor =
+                ArgumentCaptor.forClass(NotificationHistory.HistoricalNotification.class);
+        verify(mHistoryManager).addNotification(captor.capture());
+        NotificationHistory.HistoricalNotification historical = captor.getValue();
+
+        assertEquals("Original Title", historical.getTitle());
+        assertEquals("Original Secret Text", historical.getText());
+        assertEquals(mPkg, historical.getPackage());
+
+        verify(mListeners, never()).redactSbnForAppLock(any());
+    }
+
+    @Test
+    public void testNotifHistoryAddItem_appLockRedacted() throws Exception {
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, 1, 0,
+                "Original Title");
+        r.getSbn().getNotification().extras.putCharSequence(Notification.EXTRA_TEXT,
+                "Original Secret Text");
+        r.setInterruptive(true);
+        StatusBarNotification sbn = r.getSbn();
+        StatusBarNotification redactedSbn = generateRedactedSbn(mTestNotificationChannel, 1, 0);
+
+        when(mListeners.shouldCreateAppLockRedactedSbn(sbn)).thenReturn(true);
+        when(mListeners.redactSbnForAppLock(sbn)).thenReturn(redactedSbn);
+
+        mService.addNotification(r);
+        mService.maybeRecordInterruptionLocked(r);
+
+        ArgumentCaptor<NotificationHistory.HistoricalNotification> captor =
+                ArgumentCaptor.forClass(NotificationHistory.HistoricalNotification.class);
+        verify(mHistoryManager).addNotification(captor.capture());
+        NotificationHistory.HistoricalNotification historical = captor.getValue();
+
+        assertEquals("foo", historical.getTitle());
+        assertEquals(REDACTED_TEXT, historical.getText());
+        assertEquals(mPkg, historical.getPackage());
+        assertEquals(redactedSbn.getNotification().getSmallIcon(), historical.getIcon());
     }
 
     @Test
@@ -10629,7 +11382,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void backgroundSystemCustomToast_callsSetProcessImportantAsForegroundForToast() throws
+    public void backgroundSystemCustomToast_callsSetIsToastActiveAsTrueForToast() throws
             Exception {
         final String testPackage = "testPackageName";
         assertEquals(0, mService.mToastQueue.size());
@@ -10651,15 +11404,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         boolean wasEnqueued = enqueueToast(testPackage, new TestableToastCallback());
         assertEquals(1, mService.mToastQueue.size());
         assertThat(wasEnqueued).isTrue();
-        if (com.android.server.am.Flags.simplifyToastImportance()) {
-            verify(mAmi).setIsToastActive(anyInt(), eq(true));
-        } else {
-            verify(mAm).setProcessImportant(any(), anyInt(), eq(true), any());
-        }
+        verify(mAmi).setIsToastActive(anyInt(), eq(true));
     }
 
     @Test
-    public void foregroundTextToast_callsSetProcessImportantAsNotForegroundForToast() throws
+    public void foregroundTextToast_callsSetIsToastActiveAsFalseForToast() throws
             Exception {
         final String testPackage = "testPackageName";
         assertEquals(0, mService.mToastQueue.size());
@@ -10679,15 +11428,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         boolean wasEnqueued = enqueueTextToast(testPackage, "Text");
         assertEquals(1, mService.mToastQueue.size());
         assertThat(wasEnqueued).isTrue();
-        if (com.android.server.am.Flags.simplifyToastImportance()) {
-            verify(mAmi).setIsToastActive(anyInt(), eq(false));
-        } else {
-            verify(mAm).setProcessImportant(any(), anyInt(), eq(false), any());
-        }
+        verify(mAmi).setIsToastActive(anyInt(), eq(false));
     }
 
     @Test
-    public void backgroundTextToast_callsSetProcessImportantAsNotForegroundForToast() throws
+    public void backgroundTextToast_callsSetIsToastActiveAsFalseForToast() throws
             Exception {
         final String testPackage = "testPackageName";
         assertEquals(0, mService.mToastQueue.size());
@@ -10707,11 +11452,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         boolean wasEnqueued = enqueueTextToast(testPackage, "Text");
         assertEquals(1, mService.mToastQueue.size());
         assertThat(wasEnqueued).isTrue();
-        if (com.android.server.am.Flags.simplifyToastImportance()) {
-            verify(mAmi).setIsToastActive(anyInt(), eq(false));
-        } else {
-            verify(mAm).setProcessImportant(any(), anyInt(), eq(false), any());
-        }
+        verify(mAmi).setIsToastActive(anyInt(), eq(false));
     }
 
     @Test
@@ -11382,20 +12123,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testLogSmartSuggestionsVisible_hasAnimatedReply_triggersAnimatedReplyLogs() {
+    public void testLogSmartSuggestionsVisible_hasAnimatedReply_triggersLogs() {
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
-        final SpannableStringBuilder animatedReplyString =
-            new SpannableStringBuilder("smart reply");
-        final Annotation animatedReplyAnnotation = new Annotation("isAnimatedReply", "1");
-        final ArrayList<CharSequence> smartReplies = new ArrayList<>();
-        animatedReplyString.setSpan(
-                animatedReplyAnnotation,
-                0,
-                animatedReplyString.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        smartReplies.add(animatedReplyString);
         r.setNumSmartRepliesAdded(1);
-        r.setSmartReplies(smartReplies);
+        r.setNumAnimatedRepliesAdded(1);
         mService.addNotification(r);
 
         mService.mNotificationDelegate.onNotificationExpansionChanged(r.getKey(), false, true,
@@ -11433,15 +12164,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    public void testLogSmartSuggestionsVisible_hasAnimatedAction_triggersAnimatedActionLogs() {
-        final Bundle bundle = new Bundle();
-        bundle.putBoolean(Notification.Action.EXTRA_IS_ANIMATED, true);
-        final Notification.Action action =
-                new Notification.Action.Builder(null, "text", mActivityIntent)
-                .addExtras(bundle).build();
-        final NotificationRecord r =
-                generateNotificationRecord(mTestNotificationChannel, null, action, false);
+    public void testLogSmartSuggestionsVisible_hasAnimatedAction_triggersLogs() {
+        final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         r.setNumSmartActionsAdded(1);
+        r.setNumAnimatedActionsAdded(1);
         mService.addNotification(r);
 
         mService.mNotificationDelegate.onNotificationExpansionChanged(r.getKey(), false, true,
@@ -11593,11 +12319,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .setPackageOrComponentEnabled(
                         eq("device/config2"),
                         eq(0), eq(true), eq(false));
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                eq("device"), eq(0), eq(false), eq(true));
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    0, deviceConfig1, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    eq("device"), eq(0), eq(false), eq(true));
+        }
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_userSetNull() throws RemoteException {
         int userId = 11;
         setUsers(new int[]{userId});
@@ -11610,6 +12342,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_userSet() throws RemoteException {
         ComponentName defaultComponent = ComponentName.unflattenFromString("package/Component1");
         TestableNotificationManagerService service = spy(mService);
@@ -11629,6 +12362,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_multiUser() throws RemoteException {
         ComponentName oldDefaultComponent = ComponentName.unflattenFromString("package/Component1");
         ComponentName newDefaultComponent = ComponentName.unflattenFromString("package/Component2");
@@ -11657,6 +12391,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_multiProfile() throws RemoteException {
         ComponentName oldDefaultComponent = ComponentName.unflattenFromString("package/Component1");
         ComponentName newDefaultComponent = ComponentName.unflattenFromString("package/Component2");
@@ -11681,6 +12416,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_clearDataAfterMigrationIsDone() throws RemoteException {
         ComponentName defaultComponent = ComponentName.unflattenFromString("package/Component");
         TestableNotificationManagerService service = spy(mService);
@@ -11739,18 +12475,24 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         when(mListeners.resetComponents(anyString(), anyInt()))
             .thenReturn(changes);
         mService.getBinderService().clearData("device", 0, false);
-        verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
-                eq("device"), eq(0), eq(false), eq(true));
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).grantSecondaryModesAccess(
+                    mUserId, deviceConfig, true, true);
+        } else {
+            verify(mConditionProviders, times(1)).setPackageOrComponentEnabled(
+                    eq("device"), eq(0), eq(false), eq(true));
+        }
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void clearDefaultDnDPackageShouldEnableIt() throws RemoteException {
         ArrayMap<Boolean, ArrayList<ComponentName>> changed = generateResetComponentValues();
         when(mAssistants.resetComponents(anyString(), anyInt())).thenReturn(changed);
         when(mListeners.resetComponents(anyString(), anyInt())).thenReturn(changed);
         mService.getBinderService().clearData("pkgName", 0, false);
         verify(mConditionProviders, times(1)).resetPackage(
-                        eq("pkgName"), eq(0));
+                eq("pkgName"), eq(0));
     }
 
     @Test
@@ -12072,14 +12814,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         Bundle signals = new Bundle();
         signals.putInt(KEY_IMPORTANCE, IMPORTANCE_LOW);
         signals.putInt(KEY_USER_SENTIMENT, USER_SENTIMENT_NEGATIVE);
-        signals.putInt(KEY_TYPE, TYPE_PROMOTION);
         Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
                "", r.getUser().getIdentifier());
 
         mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
         r.applyAdjustments();
 
-        assertEquals(IMPORTANCE_LOW, r.getAssistantImportance());
+        assertEquals(IMPORTANCE_LOW, r.getImportance());
         assertEquals(USER_SENTIMENT_NEUTRAL, r.getUserSentiment());
     }
 
@@ -13047,10 +13788,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         tr.addOverride(com.android.internal.R.string.config_defaultDndAccessPackages, "");
         tr.addOverride(com.android.internal.R.string.config_defaultAssistantAccessComponent, "");
 
-        mService.loadDefaultApprovedServices(USER_SYSTEM);
+        mService.loadDefaultApprovedServices();
 
         verify(mListeners, never()).addDefaultComponentOrPackage(anyString());
-        verify(mConditionProviders, never()).addDefaultComponentOrPackage(anyString());
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).stageDefaultModesAccessPackages();
+        } else {
+            verify(mConditionProviders, never()).addDefaultComponentOrPackage(anyString());
+        }
         verify(mAssistants, never()).addDefaultComponentOrPackage(anyString());
     }
 
@@ -13061,9 +13806,13 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         when(mListeners.queryPackageForServices(anyString(), anyInt(), anyInt()))
                 .thenReturn(new ArraySet<>());
 
-        mService.loadDefaultApprovedServices(USER_SYSTEM);
+        mService.loadDefaultApprovedServices();
 
-        verify(mConditionProviders, times(1)).loadDefaultsFromConfig();
+        if (refactorModesCode()) {
+            verify(mModeManagerInternal, times(1)).stageDefaultModesAccessPackages();
+        } else {
+            verify(mConditionProviders, times(1)).loadDefaultsFromConfig();
+        }
     }
 
     // TODO: add tests for the rest of the non-empty cases
@@ -13076,6 +13825,61 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         waitForIdle();
 
         verify(mHistoryManager, timeout(MAX_POST_DELAY).times(1)).onUserUnlocked(ui.id);
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_SETTINGS)
+    public void testOnUnlockUser_statusBarSettingsMigration_toHideSilent() {
+        UserInfo ui = new UserInfo();
+        ui.id = 10;
+        Settings.Secure.putIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS, -1, ui.id);
+        mService.setPreferencesHelper(mPreferencesHelper);
+        when(mPreferencesHelper.shouldHideSilentStatusIcons()).thenReturn(true);
+
+        mService.onUserUnlocked(new TargetUser(ui));
+        waitForIdle();
+
+        int state = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS, -1, ui.id);
+        assertEquals(Settings.Secure.NOTIFICATION_ICONS_HIDE_SILENT, state);
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_SETTINGS)
+    public void testOnUnlockUser_statusBarSettingsMigration_toShowAll() {
+        UserInfo ui = new UserInfo();
+        ui.id = 10;
+        Settings.Secure.putIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS, -1, ui.id);
+        mService.setPreferencesHelper(mPreferencesHelper);
+        when(mPreferencesHelper.shouldHideSilentStatusIcons()).thenReturn(false);
+
+        mService.onUserUnlocked(new TargetUser(ui));
+        waitForIdle();
+
+        int state = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS, -1, ui.id);
+        assertEquals(Settings.Secure.NOTIFICATION_ICONS_SHOW_ALL, state);
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_SETTINGS)
+    public void testOnUnlockUser_statusBarSettingsMigration_noOverwrite() {
+        UserInfo ui = new UserInfo();
+        ui.id = 10;
+        Settings.Secure.putIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS,
+                Settings.Secure.NOTIFICATION_ICONS_SHOW_NONE, ui.id);
+        mService.setPreferencesHelper(mPreferencesHelper);
+        when(mPreferencesHelper.shouldHideSilentStatusIcons()).thenReturn(true);
+
+        mService.onUserUnlocked(new TargetUser(ui));
+        waitForIdle();
+
+        int state = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS, -1, ui.id);
+        assertEquals(Settings.Secure.NOTIFICATION_ICONS_SHOW_NONE, state);
     }
 
     @Test
@@ -13296,6 +14100,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testCorrectCategory_systemOn_appCannotTurnOff() {
         int requested = 0;
         int system = PRIORITY_CATEGORY_CALLS | PRIORITY_CATEGORY_CONVERSATIONS;
@@ -13307,6 +14112,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testCorrectCategory_systemOff_appTurnOff_noChanges() {
         int requested = PRIORITY_CATEGORY_CALLS;
         int system = PRIORITY_CATEGORY_CALLS;
@@ -13318,6 +14124,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testCorrectCategory_systemOn_appTurnOn_noChanges() {
         int requested = PRIORITY_CATEGORY_CALLS | PRIORITY_CATEGORY_CONVERSATIONS;
         int system = PRIORITY_CATEGORY_CALLS | PRIORITY_CATEGORY_CONVERSATIONS;
@@ -13329,6 +14136,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testCorrectCategory_systemOff_appCannotTurnOn() {
         int requested = PRIORITY_CATEGORY_CALLS | PRIORITY_CATEGORY_CONVERSATIONS;
         int system = PRIORITY_CATEGORY_CALLS;
@@ -13743,6 +14551,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 sbn.getId(), sbn.getNotification(), sbn.getUserId());
 
         waitForPost();
+        mTestableLooper.moveTimeForward(DELAY_FORCE_REGROUP_TIME);
+        // Wait for the autogroup summary triggered by the timeout to finish posting
+        waitForPost();
 
         // Expect 2 extra notifications:
         // 1 FGS posted notification + 1 autogroup summary for the initial MAX_PACKAGE_NOTIFICATIONS
@@ -13766,8 +14577,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
             mBinderService.enqueueNotificationWithTag(mPkg, mPkg,
                     "testCanPostFgsWhenOverLimit",
                     sbn.getId(), sbn.getNotification(), sbn.getUserId());
-            waitForPost();
         }
+        waitForPost();
 
         final StatusBarNotification sbn = generateNotificationRecord(mTestNotificationChannel,
                 100, null, false).getSbn();
@@ -13795,11 +14606,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 "testCanPostFgsWhenOverLimit - fake fgs over limit!",
                 sbn3.getId(), sbn3.getNotification(), sbn3.getUserId());
         waitForPost();
+        mTestableLooper.moveTimeForward(DELAY_FORCE_REGROUP_TIME);
+        // Wait for the autogroup summary triggered by the timeout to finish posting
+        waitForPost();
 
         StatusBarNotification[] notifs =
                 mBinderService.getActiveNotifications(sbn.getPackageName());
-        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 1, notifs.length);
-        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 1,
+        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 2, notifs.length);
+        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 2,
                 mService.getNotificationRecordCount());
     }
 
@@ -14218,6 +15032,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testMatchesCallFilter_noPermissionShouldThrow() throws Exception {
         // set the testable NMS to not system uid/appid
         mService.isSystemUid = false;
@@ -14239,6 +15054,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testMatchesCallFilter_hasSystemPermission() throws Exception {
         // set the testable NMS to system uid
         mService.isSystemUid = true;
@@ -14258,6 +15074,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testMatchesCallFilter_hasListenerPermission() throws Exception {
         mService.isSystemUid = false;
         mService.isSystemAppId = false;
@@ -14277,6 +15094,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testMatchesCallFilter_hasContactsPermission() throws Exception {
         mService.isSystemUid = false;
         mService.isSystemAppId = false;
@@ -14665,6 +15483,62 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    public void testGetActiveNotificationsForUser_noPerm_throws() throws Exception {
+        int targetUser = mUserId + 100;
+
+        when(mUm.getProfileIds(mUserId, false)).thenReturn(new int[]{mUserId});
+
+        when(mContext.checkCallingPermission(Manifest.permission.INTERACT_ACROSS_USERS))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+        when(mContext.checkCallingPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL))
+                .thenReturn(PackageManager.PERMISSION_DENIED);
+
+        try {
+            mBinderService.getActiveNotificationsWithAttributionForUser(mPkg, null, targetUser);
+            fail("Should have thrown SecurityException");
+        } catch (SecurityException e) {
+            // Expected
+        }
+    }
+
+    @Test
+    public void testGetActiveNotificationsForUser_crossUser_succeeds() throws Exception {
+        int targetUser = mUserId + 100;
+
+        when(mUm.getProfileIds(mUserId, false)).thenReturn(new int[]{mUserId});
+
+        when(mContext.checkCallingPermission(Manifest.permission.INTERACT_ACROSS_USERS))
+                .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+        NotificationRecord nr = generateNotificationRecord(mTestNotificationChannel, targetUser);
+        mService.addNotification(nr);
+
+        when(mUm.getProfileIds(targetUser, false)).thenReturn(new int[]{targetUser});
+
+        StatusBarNotification[] notifs = mBinderService
+                .getActiveNotificationsWithAttributionForUser(mPkg, null, targetUser);
+
+        assertEquals(1, notifs.length);
+        assertEquals(targetUser, notifs[0].getUserId());
+    }
+
+    @Test
+    public void testGetActiveNotificationsForUser_selfAccess_succeeds() throws Exception {
+        int targetUser = mUserId;
+
+        when(mUm.getProfileIds(mUserId, false)).thenReturn(new int[]{mUserId});
+
+        NotificationRecord nr = generateNotificationRecord(mTestNotificationChannel, targetUser);
+        mService.addNotification(nr);
+
+        StatusBarNotification[] notifs = mBinderService
+                .getActiveNotificationsWithAttributionForUser(mPkg, null, targetUser);
+
+        assertEquals(1, notifs.length);
+        assertEquals(targetUser, notifs[0].getUserId());
+    }
+
+    @Test
     public void testGetActiveNotificationsFromListener_redactNotification() throws Exception {
         mSetFlagsRule.enableFlags(FLAG_REDACT_SENSITIVE_NOTIFICATIONS_FROM_UNTRUSTED_LISTENERS);
         NotificationRecord r =
@@ -14881,6 +15755,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
     @Test
     public void testCancelAndPostNotificationsWhenEnterAndExitLockDownMode() {
+        Mockito.clearInvocations(mWorkerHandler);
         // post 2 notifications from 2 packages
         NotificationRecord pkgA = new NotificationRecord(mContext,
                 generateSbn("a", 1000, 9, 0), mTestNotificationChannel);
@@ -14906,13 +15781,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertFalse(mStrongAuthTracker.isInLockDownMode(0));
 
         // the notifyPostedLocked function is called twice.
-        verify(mWorkerHandler, times(2)).postDelayed(any(Runnable.class), anyLong());
+        verify(mListeners, times(2)).notifyRemovedLocked(any(), captor.capture(), any());
     }
 
     @EnableFlags(FLAG_SECURE_LOCK_DEVICE)
     @Test
     public void testCancelAndPostNotificationsWhenEnterAndExitSecureLockDeviceMode()
             throws Exception {
+        Mockito.clearInvocations(mWorkerHandler);
         mService.onBootPhase(SystemService.PHASE_LOCK_SETTINGS_READY, mMainLooper);
         // post 2 notifications from 2 packages
         NotificationRecord pkgA = new NotificationRecord(mContext,
@@ -14941,7 +15817,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertFalse(mStrongAuthTracker.isInLockDownMode(0));
 
         // the notifyPostedLocked function is called twice.
-        verify(mWorkerHandler, times(2)).postDelayed(any(Runnable.class), anyLong());
+        verify(mListeners, times(2)).notifyRemovedLocked(any(), captor.capture(), any());
     }
 
     @Test
@@ -15067,7 +15943,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Test
     @EnableFlags({android.security.Flags.FLAG_APP_LOCK_APIS,
             android.security.Flags.FLAG_APP_LOCK_CORE})
-    public void testMakeRankingUpdate_forLockedApp_redactsSmartRepliesAndActions()
+    public void testMakeRankingUpdate_forLockedApp_redactsSmartRepliesActionsAndShortcutLabel()
             throws Exception {
         mService.onBootPhase(SystemService.PHASE_ACTIVITY_MANAGER_READY);
         final NotificationRecord record = generateNotificationRecord(mTestNotificationChannel);
@@ -15076,6 +15952,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 new Notification.Action.Builder(null, "action", null).build()));
         record.setSystemGeneratedSmartActions(smartActions);
         record.setSmartReplies(smartReplies);
+        // Need a real shortcut because we're copying it in the NMS
+        ShortcutInfo originalInfo = new ShortcutInfo(
+                123, "123", "packageName", new ComponentName("1", "1"), null,
+                "title", 0, "titleResName", "Should be redacted", 0, "textResName",
+                "disabledMessage", 0, "disabledMessageResName",
+                null, null, 0, null, 0, 0,
+                0, "iconResName", "bitmapPath", null, 0,
+                null, null, null, null);
+        record.setShortcutInfo(originalInfo);
+
+        when(mListeners.getPkgLabelFromSbn(any())).thenReturn("redactedLabel");
         mService.addNotification(record);
 
         // Standard, non-assistant listener, smart replies/actions are redacted
@@ -15090,6 +15977,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 update.getRankingMap().getRawRankingObject(record.getKey());
         assertThat(ranking.getSmartReplies()).isEmpty();
         assertThat(ranking.getSmartActions()).isEmpty();
+        assertThat(ranking.getConversationShortcutInfo().getLabel()).isEqualTo("redactedLabel");
 
         // NotificationAssistantService needs access to smart replies/actions for when the
         // notification becomes unredacted
@@ -15915,7 +16803,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     @Test
     public void fixOrganizationAdminNotification_withOnGoingFlag_shouldBeNonDismissible()
             throws Exception {
-        when(mDevicePolicyManager.isActiveDeviceOwner(mUid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(mUid)).thenReturn(true);
         // Given: a notification has the flag FLAG_ONGOING_EVENT set
         Notification n = new Notification.Builder(mContext, "test")
                 .setOngoing(true)
@@ -16693,14 +17581,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         Notification n = new Notification.Builder(mContext, "").build();
         n.flags |= FLAG_COMPUTER_CONTROL;
 
-        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, 9, null, mUid, 0,
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, 9, "tag", mUid, 0,
                 n, UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
 
         mService.addEnqueuedNotification(r);
 
         mInternalService.removeComputerControlFlagFromNotification(
-                mPkg, r.getSbn().getId(), r.getSbn().getUserId());
+                mPkg, r.getSbn().getTag(), r.getSbn().getId(), r.getSbn().getUserId());
 
         waitForPost();
 
@@ -16712,14 +17600,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         Notification n = new Notification.Builder(mContext, "").build();
         n.flags |= FLAG_COMPUTER_CONTROL | FLAG_NO_DISMISS;
 
-        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, 9, null, mUid, 0,
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, 9, "tag", mUid, 0,
                 n, UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
 
         mService.addNotification(r);
 
         mInternalService.removeComputerControlFlagFromNotification(
-                mPkg, r.getSbn().getId(), r.getSbn().getUserId());
+                mPkg, r.getSbn().getTag(), r.getSbn().getId(), r.getSbn().getUserId());
 
         waitForPost();
 
@@ -16734,7 +17622,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     public void testCannotRemoveComputerControlFlagWhenOverLimit_enqueued() {
         for (int i = 0; i < NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS; i++) {
             Notification n = new Notification.Builder(mContext, "").build();
-            StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, i, null, mUid, 0,
+            StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, i, "tag", mUid, 0,
                     n, UserHandle.getUserHandleForUid(mUid), null, 0);
             NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
             mService.addEnqueuedNotification(r);
@@ -16743,14 +17631,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         n.flags |= FLAG_COMPUTER_CONTROL;
 
         StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg,
-                NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS, null, mUid, 0,
+                NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS, "tag", mUid, 0,
                 n, UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
 
         mService.addEnqueuedNotification(r);
 
         mInternalService.removeComputerControlFlagFromNotification(
-                mPkg, r.getSbn().getId(), r.getSbn().getUserId());
+                mPkg, r.getSbn().getTag(), r.getSbn().getId(), r.getSbn().getUserId());
 
         waitForPost();
 
@@ -16762,7 +17650,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     public void testCannotRemoveComputerControlFlagWhenOverLimit_posted() {
         for (int i = 0; i < NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS; i++) {
             Notification n = new Notification.Builder(mContext, "").build();
-            StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, i, null, mUid, 0,
+            StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg, i, "tag", mUid, 0,
                     n, UserHandle.getUserHandleForUid(mUid), null, 0);
             NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
             mService.addNotification(r);
@@ -16771,14 +17659,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         n.flags |= FLAG_COMPUTER_CONTROL;
 
         StatusBarNotification sbn = new StatusBarNotification(mPkg, mPkg,
-                NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS, null, mUid, 0,
+                NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS, "tag", mUid, 0,
                 n, UserHandle.getUserHandleForUid(mUid), null, 0);
         NotificationRecord r = new NotificationRecord(mContext, sbn, mTestNotificationChannel);
 
         mService.addNotification(r);
 
         mInternalService.removeComputerControlFlagFromNotification(
-                mPkg, r.getSbn().getId(), r.getSbn().getUserId());
+                mPkg, r.getSbn().getTag(), r.getSbn().getId(), r.getSbn().getUserId());
 
         waitForPost();
 
@@ -16803,6 +17691,9 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 "testCanPostUijWhenOverLimit - uij over limit!",
                 sbn.getId(), sbn.getNotification(), sbn.getUserId());
 
+        waitForPost();
+        mTestableLooper.moveTimeForward(DELAY_FORCE_REGROUP_TIME);
+        // Wait for the autogroup summary triggered by the timeout to finish posting
         waitForPost();
 
         // Expect 2 extra notifications:
@@ -16830,8 +17721,8 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                     sbn.getId(),
                     sbn.getNotification(),
                     sbn.getUserId());
-            waitForPost();
         }
+        waitForPost();
 
         final StatusBarNotification sbn = generateNotificationRecord(mTestNotificationChannel,
                 100, null, false).getSbn();
@@ -16856,11 +17747,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 sbn3.getId(), sbn3.getNotification(), sbn3.getUserId());
 
         waitForPost();
+        mTestableLooper.moveTimeForward(DELAY_FORCE_REGROUP_TIME);
+        // Wait for the autogroup summary triggered by the timeout to finish posting
+        waitForPost();
 
         StatusBarNotification[] notifs =
                 mBinderService.getActiveNotifications(sbn.getPackageName());
-        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 1, notifs.length);
-        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 1,
+        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 2, notifs.length);
+        assertEquals(NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS + 2,
                 mService.getNotificationRecordCount());
     }
 
@@ -17289,6 +18183,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         parcel.writeBoolean(notif.getAllowSystemGeneratedContextualActions());
 
         parcel.writeInt(Notification.FOREGROUND_SERVICE_DEFAULT); // no getter for mFgsDeferBehavior
+        parcel.writeInt(notif.getAgentInteractionFlags());
 
         // mUsesStandardHeader is not written because it should be recomputed in listeners
 
@@ -17410,13 +18305,16 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mUserIntentReceiver.onReceive(mContext, intent);
 
-        verify(mConditionProviders).onUserStopped(eq(20));
+        if (!refactorModesCode()) {
+            verify(mConditionProviders).onUserStopped(20);
+        }
         verify(mListeners).onUserStopped(eq(20));
         verify(mAssistants).onUserStopped(eq(20));
     }
 
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_invalidPackage() throws Exception {
         final String notReal = "NOT REAL";
         final var checker = mService.permissionChecker;
@@ -17429,11 +18327,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker, never()).check(any(), anyInt(), anyInt(), anyBoolean());
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(notReal), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @EnableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_invalidPackage_concurrent_multiUser()
                 throws Exception {
         final String notReal = "NOT REAL";
@@ -17447,11 +18346,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker, never()).check(any(), anyInt(), anyInt(), anyBoolean());
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(notReal), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_hasPermission() throws Exception {
         final String packageName = "target";
         final int uid = 123;
@@ -17466,11 +18366,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(packageName), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @EnableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_hasPermission_concurrent_multiUser()
                 throws Exception {
         final String packageName = "target";
@@ -17486,11 +18387,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders, never()).isPackageOrComponentAllowed(eq(packageName), anyInt());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_isConditionProvider() throws Exception {
         final String packageName = "target";
         final int uid = 123;
@@ -17505,11 +18407,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @EnableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_isConditionProvider_concurrent_multiUser()
                 throws Exception {
         final String packageName = "target";
@@ -17525,29 +18428,31 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(anyInt());
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(anyInt());
     }
 
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_isDeviceOwner() throws Exception {
         final String packageName = "target";
         final int uid = 123;
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(uid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(uid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isTrue();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
     @EnableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_isDeviceOwner_concurrent_multiUser()
             throws Exception {
         final String packageName = "target";
@@ -17555,14 +18460,14 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(uid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(uid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isTrue();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName, mUserId);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     /**
@@ -17570,6 +18475,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
      */
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_callerIsDeviceOwner() throws Exception {
         final String packageName = "target";
         final int uid = 123;
@@ -17577,15 +18483,15 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(callingUid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(callingUid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isFalse();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(callingUid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(callingUid);
     }
 
     /**
@@ -17593,6 +18499,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
      */
     @Test
     @EnableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_callerIsDeviceOwner_concurrent_multiUser()
                 throws Exception {
         final String packageName = "target";
@@ -17601,19 +18508,20 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final var checker = mService.permissionChecker;
 
         when(mPackageManagerClient.getPackageUidAsUser(eq(packageName), anyInt())).thenReturn(uid);
-        when(mDevicePolicyManager.isActiveDeviceOwner(callingUid)).thenReturn(true);
+        when(mDevicePolicyManager.isActiveDeviceManagementApp(callingUid)).thenReturn(true);
 
         assertThat(mBinderService.isNotificationPolicyAccessGranted(packageName)).isFalse();
         verify(mPackageManagerClient).getPackageUidAsUser(eq(packageName), eq(mUserId));
         verify(checker).check(android.Manifest.permission.MANAGE_NOTIFICATIONS, uid, -1, true);
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(packageName, mUserId);
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
-        verify(mDevicePolicyManager, never()).isActiveDeviceOwner(callingUid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
+        verify(mDevicePolicyManager, never()).isActiveDeviceManagementApp(callingUid);
     }
 
     @Test
     @DisableFlags(FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER)
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_notGranted() throws Exception {
         final String packageName = "target";
         final int uid = 123;
@@ -17627,11 +18535,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
     @EnableFlags({FLAG_MANAGED_SERVICES_CONCURRENT_MULTIUSER})
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void isNotificationPolicyAccessGranted_notGranted_concurrent_multiUser()
                 throws Exception {
         final String packageName = "target";
@@ -17646,10 +18555,11 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(mConditionProviders).isPackageOrComponentAllowed(eq(packageName), eq(mUserId));
         verify(mListeners, never()).isComponentEnabledForPackage(any());
         verify(mListeners, never()).isComponentEnabledForPackage(any(), anyInt());
-        verify(mDevicePolicyManager).isActiveDeviceOwner(uid);
+        verify(mDevicePolicyManager).isActiveDeviceManagementApp(uid);
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void testResetDefaultDnd() {
         TestableNotificationManagerService service = spy(mService);
         UserInfo user = new UserInfo(0, "owner", 0);
@@ -17672,6 +18582,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void setDeviceEffectsApplier_succeeds() throws Exception {
         initNMS(SystemService.PHASE_SYSTEM_SERVICES_READY);
 
@@ -17682,6 +18593,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void setDeviceEffectsApplier_tooLate_throws() throws Exception {
         initNMS(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
 
@@ -17690,6 +18602,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void setDeviceEffectsApplier_calledTwice_throws() throws Exception {
         initNMS(SystemService.PHASE_SYSTEM_SERVICES_READY);
 
@@ -18352,10 +19265,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         for (int i = 0; i < times; i++) {
             NotificationRecord copy = generateNotificationRecord(mTestNotificationChannel);
             mService.addEnqueuedNotification(copy);
-        }
-        // Assistant gets all the enqueues, so classifies the same notification multiple times too,
-        // before actual post has occurred.
-        for (int i = 0; i < times; i++) {
             Bundle signals = new Bundle();
             signals.putInt(KEY_TYPE, TYPE_NEWS);
             Adjustment adjustment = new Adjustment(
@@ -18368,7 +19277,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
             mService.new PostNotificationRunnable(sample.getKey(), sample.getSbn().getPackageName(),
                     sample.getUid(),
                     mPostNotificationTrackerFactory.newTracker(null, sample.getKey())).run();
+            waitForIdle();
         }
+        assertThat(mService.mNotificationList).hasSize(1);
+
+        // wait for autogroup summary
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
         waitForPost();
 
         assertThat(mService.mEnqueuedNotifications).isEmpty();
@@ -18397,6 +19311,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // When we block adjustments for this package
         mBinderService.setAdjustmentSupportedForPackage(mUserId, KEY_TYPE, mPkg, false);
+        waitForIdle();
 
         signals.putInt(KEY_TYPE, TYPE_PROMOTION);
         mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
@@ -18444,14 +19359,23 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(ranking.getChannel().getLockscreenVisibility()).isEqualTo(
                 Notification.VISIBILITY_SECRET);
 
-        mService.unclassifyNotification(r.getKey());
-        waitForIdle();
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            signals.putInt(KEY_TYPE, TYPE_OTHER);
+            adjustment = new Adjustment(
+                    r.getSbn().getPackageName(), r.getKey(), signals, "",
+                    r.getUser().getIdentifier());
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            waitForIdle();
+        } else {
+            mService.unclassifyNotification(r.getKey());
+            waitForIdle();
+        }
 
         // confirm it's unclassified
         assertThat(r.getChannel().getId()).isEqualTo(secret.getId());
 
         // and that the original channel visibility is reset
-        assertThat(r.getOriginalChannelVisibility()).isEqualTo(VISIBILITY_NO_OVERRIDE);
+        assertThat(r.getPackageVisibilityOverride()).isEqualTo(secret.getLockscreenVisibility());
 
         // and the ranking objects will be updated accordingly (the ranking's channel should be the
         // notification's original channel)
@@ -18807,7 +19731,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         // Post a single notification
         final boolean hasOriginalSummary = false;
         final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
-        final String keyToUnbundle = r.getKey();
         mService.addNotification(r);
 
         // Classify notification into the NEWS bundle
@@ -18825,9 +19748,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         // Check that the bundleType is updated
         assertThat(r.getBundleType()).isEqualTo(Adjustment.TYPE_NEWS);
 
-        // Unclassify the notification
-        mService.unclassifyNotification(keyToUnbundle);
-        waitForIdle();
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            signals.putInt(KEY_TYPE, TYPE_OTHER);
+            adjustment = new Adjustment(
+                    r.getSbn().getPackageName(), r.getKey(), signals, "",
+                    r.getUser().getIdentifier());
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            waitForIdle();
+        } else {
+            mService.unclassifyNotification(r.getKey());
+            waitForIdle();
+        }
 
         // Check that the original channel was restored
         assertThat(r.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
@@ -18871,10 +19802,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(r1.getBundleType()).isEqualTo(Adjustment.TYPE_NEWS);
         assertThat(r1.getSbn().getOverrideGroupKey()).isNotEmpty();
 
-        // Unclassify the notification
-        mService.unclassifyNotification(keyToUnbundle);
-        waitForIdle();
-        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            signals.putInt(KEY_TYPE, TYPE_OTHER);
+            adjustment = new Adjustment(
+                    r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                    r1.getUser().getIdentifier());
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            waitForIdle();
+        } else {
+            mService.unclassifyNotification(r1.getKey());
+            waitForIdle();
+        }
 
         // Check that the original channel was restored
         r1 = mService.getNotificationRecord(r1.getKey());
@@ -18919,9 +19857,17 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final boolean hasOriginalSummary = false;
         mService.mSummaryByGroupKey.remove(summary.getGroupKey());
 
-        // Unclassify the notification
-        mService.unclassifyNotification(keyToUnbundle);
-        waitForIdle();
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            signals.putInt(KEY_TYPE, TYPE_OTHER);
+            adjustment = new Adjustment(
+                    r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                    r1.getUser().getIdentifier());
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            waitForIdle();
+        } else {
+            mService.unclassifyNotification(r1.getKey());
+            waitForIdle();
+        }
 
         // Check that the original channel was restored
         assertThat(r1.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
@@ -18950,16 +19896,28 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         assertThat(r.getChannel().getId()).isEqualTo(NEWS_ID);
         assertThat(r.getBundleType()).isEqualTo(Adjustment.TYPE_NEWS);
 
-        // Unbundle the notification
-        mService.unclassifyNotification(keyToUnbundle);
-        waitForIdle();
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            signals.putInt(KEY_TYPE, TYPE_OTHER);
+            adjustment = new Adjustment(
+                    r.getSbn().getPackageName(), r.getKey(), signals, "",
+                    r.getUser().getIdentifier());
+            mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+            waitForIdle();
+        } else {
+            mService.unclassifyNotification(r.getKey());
+            waitForIdle();
+        }
 
         // Check that the original channel was restored
         assertThat(r.hadGroupSummaryWhenUnclassified()).isFalse(); // we didn't add a group summary
         assertThat(r.getChannel().getId()).isEqualTo(mSilentChannel.getId());
 
         // Rebundle the notification
-        mService.reclassifyNotification(keyToUnbundle);
+        signals.putInt(KEY_TYPE, TYPE_NEWS);
+        adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "",
+                r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
         waitForIdle();
 
         // Check that the bundle channel was restored
@@ -19188,7 +20146,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mBinderService.setAssistantClassificationTypeState(TYPE_SOCIAL_MEDIA, true);
         mBinderService.setAssistantClassificationTypeState(TYPE_CONTENT_RECOMMENDATION, true);
 
-        // Enqueue some notifications and classify in different bundles
+        // post some notifications and classify in different bundles during enqueue
         final int numNotifications = NotificationChannel.SYSTEM_RESERVED_IDS.size();
         for (int i = 0; i < numNotifications; i++) {
             NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
@@ -19204,30 +20162,96 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                     mPostNotificationTrackerFactory.newTracker(null, r.getKey())).run();
             waitForIdle();
 
-            r.setBundleType(adjustmentType);
             // Check that the NotificationRecord channel is updated
             assertThat(r.getChannel().getId()).isIn(NotificationChannel.SYSTEM_RESERVED_IDS);
             assertThat(r.getBundleType()).isEqualTo(adjustmentType);
+        }
+
+        // enqueue some updates
+        for (int i = 0; i < numNotifications; i++) {
+            NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
+            mService.addEnqueuedNotification(r);
+            Bundle signals = new Bundle();
+            final int adjustmentType = i + 1;
+            signals.putInt(Adjustment.KEY_TYPE, adjustmentType);
+            Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                    "", r.getUser().getIdentifier());
+            mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
         }
 
         // Disable type adjustment for the package
         mBinderService.setAdjustmentSupportedForPackage(mUserId, KEY_TYPE, mPkg, false);
         waitForIdle();
 
-        //Check that all notifications were unbundled
-        for (NotificationRecord record : mService.mEnqueuedNotifications) {
-            assertThat(record.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+        // finish post, ensure that notifications are unbundled
+        for (int i = 0; i < numNotifications; i++) {
+            NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
+            mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
+                    r.getUid(),
+                    mPostNotificationTrackerFactory.newTracker(null, r.getKey())).run();
+            waitForIdle();
         }
 
-        // Re-enable bundles for package
+        //Check that all notifications were unbundled
+        for (NotificationRecord record : mService.mNotificationList) {
+            assertThat(record.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+        }
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH})
+    public void testDisableEnableBundleAdjustmentByPkg_classifiesEnqueuedNotifications()
+            throws Exception {
+        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
+
+
+        NotificationRecord r = generateNotificationRecord(mSilentChannel, 0, mUserId);
+        mService.addEnqueuedNotification(r);
+        Bundle signals = new Bundle();
+        signals.putInt(Adjustment.KEY_TYPE, TYPE_NEWS);
+        Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                    "", r.getUser().getIdentifier());
+        mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
+        mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
+                r.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null, r.getKey())).run();
+        waitForIdle();
+
+        // bundle summary
+        waitForPost();
+
+        // Check that the NotificationRecord channel is updated
+        assertThat(r.getChannel().isBundleChannel()).isTrue();
+        assertThat(r.getBundleType()).isEqualTo(TYPE_NEWS);
+
+        // enqueue an update
+        NotificationRecord r1 = generateNotificationRecord(mSilentChannel, 0, mUserId);
+        mService.addEnqueuedNotification(r1);
+        signals = new Bundle();
+        signals.putInt(Adjustment.KEY_TYPE, TYPE_NEWS);
+        adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "", r.getUser().getIdentifier());
+        mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
+
+        // Disable type adjustment for the package
+        mBinderService.setAdjustmentSupportedForPackage(mUserId, KEY_TYPE, mPkg, false);
+        waitForIdle();
+
+        // Enable type adjustment for the package
         mBinderService.setAdjustmentSupportedForPackage(mUserId, KEY_TYPE, mPkg, true);
         waitForIdle();
 
-        // Check that the bundle channel was restored
-        // expect an additional numNotifications sorts after the earlier check
-        for (NotificationRecord record : mService.mEnqueuedNotifications) {
-            assertThat(record.getChannel().getId()).isIn(NotificationChannel.SYSTEM_RESERVED_IDS);
+        // finish post, ensure that notifications are bundled
+        for (int i = mService.mEnqueuedNotifications.size() - 1; i >= 0; i--) {
+            NotificationRecord enqueued = mService.mEnqueuedNotifications.get(i);
+            mService.new PostNotificationRunnable(enqueued.getKey(),
+                    enqueued.getSbn().getPackageName(), enqueued.getUid(),
+                    mPostNotificationTrackerFactory.newTracker(null, enqueued.getKey())).run();
+            waitForIdle();
         }
+
+        assertThat(mService.getNotificationRecord(r.getKey()).getChannel().isBundleChannel())
+                .isTrue();
     }
 
     @Test
@@ -19241,7 +20265,6 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // Enqueue some notifications and classify in different bundles
         final int numNotifications = NotificationChannel.SYSTEM_RESERVED_IDS.size();
-        final int numNewsNotifications = 1;
         for (int i = 0; i < numNotifications; i++) {
             NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
             mService.addEnqueuedNotification(r);
@@ -19256,33 +20279,41 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                     mPostNotificationTrackerFactory.newTracker(null, r.getKey())).run();
             waitForIdle();
 
-            r.setBundleType(adjustmentType);
             // Check that the NotificationRecord channel is updated
             assertThat(r.getChannel().getId()).isIn(NotificationChannel.SYSTEM_RESERVED_IDS);
             assertThat(r.getBundleType()).isEqualTo(adjustmentType);
+        }
+
+        // enqueue some updates
+        for (int i = 0; i < numNotifications; i++) {
+            NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
+            mService.addEnqueuedNotification(r);
+            Bundle signals = new Bundle();
+            final int adjustmentType = i + 1;
+            signals.putInt(Adjustment.KEY_TYPE, adjustmentType);
+            Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                    "", r.getUser().getIdentifier());
+            mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
         }
 
         // Disable TYPE_NEWS bundle
         mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, false);
         waitForIdle();
 
-        //Check that all notifications were unbundled
-        for (NotificationRecord record : mService.mEnqueuedNotifications) {
-            // Check that the original channel was restored
-            // for notifications classified as TYPE_NEWS
-            if (record.getBundleType() == TYPE_NEWS) {
-                assertThat(record.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
-            }
+        // finish post, ensure that notifications are unbundled
+        for (int i = 0; i < numNotifications; i++) {
+            NotificationRecord r = generateNotificationRecord(mTestNotificationChannel, i, mUserId);
+            mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
+                    r.getUid(),
+                    mPostNotificationTrackerFactory.newTracker(null, r.getKey())).run();
+            waitForIdle();
         }
 
-        // Re-enable bundles for package
-        mBinderService.setAssistantClassificationTypeState(TYPE_NEWS, true);
-        waitForIdle();
-
-        // Check that the bundle channel was restored
-        // expect another numNewsNotifications requests for sorting after the last check
-        for (NotificationRecord record : mService.mEnqueuedNotifications) {
-            assertThat(record.getChannel().getId()).isIn(NotificationChannel.SYSTEM_RESERVED_IDS);
+        // Check that all notifications were unbundled
+        for (NotificationRecord record : mService.mNotificationList) {
+            if (record.getSbn().getId() == (TYPE_NEWS - 1)) {
+                assertThat(record.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+            }
         }
     }
 
@@ -19406,7 +20437,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         // Disallow KEY_TYPE adjustment just for profile user.
         mBinderService.disallowAssistantAdjustment(mZeroManagedProfile.id, KEY_TYPE);
 
-        // Re-allow KEY_TYPE adjustment (even though it's alrady allowed)
+        // Re-allow KEY_TYPE adjustment for mUserId
         mBinderService.allowAssistantAdjustment(mUserId, Adjustment.KEY_TYPE);
         waitForIdle();
 
@@ -19509,17 +20540,16 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // Setup: will make notifications for userids current user and its profile
         // One notification for each user for each classification type.
-
         for (int i = 0; i < NotificationChannel.SYSTEM_RESERVED_IDS.size(); i++) {
             NotificationRecord r = generateNotificationRecord(mSilentChannel, i + 1, mZero.id);
             NotificationRecord r2 = generateNotificationRecord(
-                    mSilentChannel, 30 * (i + 1), mZeroManagedProfile.id);
+                    mSilentChannel, 30 * TYPE_NEWS, mZeroManagedProfile.id);
 
             mService.addNotification(r);
             mService.addNotification(r2);
 
             Bundle signals = new Bundle();
-            final int adjustmentType = i + 1;
+            final int adjustmentType = TYPE_NEWS;
             signals.putInt(Adjustment.KEY_TYPE, adjustmentType);
             Bundle signals2 = new Bundle(signals);
             Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
@@ -19529,8 +20559,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
             mBinderService.applyAdjustmentsFromAssistant(mAssistant, List.of(adjustment));
             mBinderService.applyAdjustmentsFromAssistant(mAssistantManagedProfile, List.of(a2));
             waitForIdle();
+            // wait for autogroup summary
+            waitForPost();
 
-            for (NotificationRecord record : List.of(r, r2)) {
+            for (NotificationRecord record : List.of(r2)) {
                    // Check that the NotificationRecord channel is updated
                 assertThat(record.getChannel().getId()).isIn(
                         NotificationChannel.SYSTEM_RESERVED_IDS);
@@ -19627,6 +20659,205 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         verify(mPreferencesHelper).updateReservedChannels(enabledUserIds.capture(),
                 eq(List.of(TYPE_SOCIAL_MEDIA, TYPE_NEWS)), eq(true));
         assertThat(enabledUserIds.getValue()).containsExactly(current.id, profile2.id);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH})
+    public void testUnDynamicBundleNotification_ungrouped_restoresOriginalChannel()
+            throws Exception {
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule rule = createBundleRule(101, true);
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+
+        // Post a single notification
+        final boolean hasOriginalSummary = false;
+        final NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        mService.addNotification(r);
+
+        // Classify notification into the rules bundle
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "", r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the NotificationRecord channel is updated
+        assertThat(r.getChannel().getId()).isEqualTo(NotificationChannel.getChannelIdForBundleType(
+                rule.getId()));
+        // Check that the Notification mChannelId is not updated
+        assertThat(r.getNotification().getChannelId()).isEqualTo(TEST_CHANNEL_ID);
+
+        // rule no longer applies
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, new ArrayList<>());
+        adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "",
+                r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the original channel was restored
+        assertThat(r.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+        assertThat(r.hadGroupSummaryWhenUnclassified()).isEqualTo(hasOriginalSummary);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH})
+    public void testUnDynamicBundleNotification_grouped_restoresOriginalChannel() throws Exception {
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule rule = createBundleRule(101, true);
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+
+        // Post grouped notifications
+        final String originalGroupName = "originalGroup";
+        final int summaryId = 0;
+        NotificationRecord r1 = generateNotificationRecord(mTestNotificationChannel,
+                summaryId + 1, originalGroupName, false);
+        mService.addNotification(r1);
+        final NotificationRecord r2 = generateNotificationRecord(mTestNotificationChannel,
+                summaryId + 2, originalGroupName, false);
+        mService.addNotification(r2);
+        final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
+                summaryId, originalGroupName, true);
+        mService.addNotification(summary);
+        final String originalGroupKey = summary.getGroupKey();
+        assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
+
+        // Classify a child notification into the rule bundle
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals,
+                "", r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+        // moved to a new summary
+        moveTimeForwardAndWaitForIdle(DELAY_FORCE_REGROUP_TIME);
+        waitForPost();
+
+        r1 = mService.getNotificationRecord(r1.getKey());
+        assertThat(r1.getChannel().isBundleChannel()).isTrue();
+        assertThat(r1.getSbn().getOverrideGroupKey()).isNotEmpty();
+
+        // remove rule match
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, new ArrayList<>());
+        adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the original channel was restored
+        r1 = mService.getNotificationRecord(r1.getKey());
+        assertThat(r1.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+        assertThat(r1.getGroupKey()).isEqualTo(originalGroupKey);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH})
+    public void testUnDynamicBundleNotification_groupedSummaryCanceled_restoresOriginalChannel()
+            throws Exception {
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule rule = createBundleRule(101, true);
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+
+        // Post grouped notifications
+        final String originalGroupName = "originalGroup";
+        final int summaryId = 0;
+        final NotificationRecord r1 = generateNotificationRecord(mTestNotificationChannel,
+                summaryId + 1, originalGroupName, false);
+        mService.addNotification(r1);
+        final NotificationRecord r2 = generateNotificationRecord(mTestNotificationChannel,
+                summaryId + 2, originalGroupName, false);
+        mService.addNotification(r2);
+        final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
+                summaryId, originalGroupName, true);
+        mService.addNotification(summary);
+        final String originalGroupKey = summary.getGroupKey();
+        assertThat(mService.mSummaryByGroupKey).containsEntry(originalGroupKey, summary);
+
+        // Classify a child notification into the rule bundle
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals,
+                "", r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        assertThat(r1.getChannel().isBundleChannel()).isTrue();
+        assertThat(r1.getSbn().getOverrideGroupKey()).isNotEmpty();
+
+        // Cancel original summary
+        mService.mSummaryByGroupKey.remove(summary.getGroupKey());
+
+        // unclassify
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, new ArrayList<>());
+        adjustment = new Adjustment(
+                r1.getSbn().getPackageName(), r1.getKey(), signals, "",
+                r1.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the original channel was restored
+        assertThat(r1.getChannel().getId()).isEqualTo(TEST_CHANNEL_ID);
+        assertThat(r1.getSbn().getOverrideGroupKey()).isNull();
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH})
+    public void testReDynamicRuleBundleNotification_restoresBundleChannel() throws Exception {
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule rule = createBundleRule(101, true);
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+
+        // Post a single notification
+        final NotificationRecord r = generateNotificationRecord(mSilentChannel);
+        mService.addNotification(r);
+
+        // Classify notification into the rule bundle
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "", r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // bundle section summary
+        waitForPost();
+
+        // Check that the NotificationRecord channel is updated
+        assertThat(r.getChannel().isBundleChannel()).isTrue();
+        assertThat(r.getSbn().getOverrideGroupKey()).isNotEmpty();
+
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, new ArrayList<>());
+        adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "",
+                r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the original channel was restored
+        assertThat(r.hadGroupSummaryWhenUnclassified()).isFalse(); // we didn't add a group summary
+        assertThat(r.getChannel().getId()).isEqualTo(mSilentChannel.getId());
+        assertThat(r.getSbn().getOverrideGroupKey()).isNull();
+
+        // Rebundle the notification
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        adjustment = new Adjustment(
+                r.getSbn().getPackageName(), r.getKey(), signals, "",
+                r.getUser().getIdentifier());
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // Check that the bundle channel was restored
+        assertThat(r.getChannel().isBundleChannel()).isTrue();
+        assertThat(r.getSbn().getOverrideGroupKey()).isNotEmpty();
     }
 
     @Test
@@ -19763,11 +20994,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         final int summaryId = 0;
         final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
                 summaryId, originalGroupName, true);
-        mService.addEnqueuedNotification(summary);
-        mService.new PostNotificationRunnable(summary.getKey(), summary.getSbn().getPackageName(),
-                summary.getUid(),
-                mPostNotificationTrackerFactory.newTracker(null, summary.getKey())).run();
-        waitForIdle();
+        postNotification(summary);
 
         // Check that the summary does NOT have FLAG_SILENT set
         NotificationRecord s = mService.findNotificationLocked(summary.getSbn().getPackageName(),
@@ -19803,11 +21030,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         // Post summary
         final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
                 summaryId, originalGroupName, true);
-        mService.addEnqueuedNotification(summary);
-        mService.new PostNotificationRunnable(summary.getKey(), summary.getSbn().getPackageName(),
-                summary.getUid(),
-                mPostNotificationTrackerFactory.newTracker(null, summary.getKey())).run();
-        waitForIdle();
+        postNotification(summary);
 
         // Check that the summary does NOT have FLAG_SILENT set
         NotificationRecord s = mService.findNotificationLocked(summary.getSbn().getPackageName(),
@@ -19831,8 +21054,10 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         Adjustment adjustment = new Adjustment(r1.getSbn().getPackageName(), r1.getKey(), signals,
                 "", r1.getUser().getIdentifier());
         mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
+        mService.new PostNotificationRunnable(r1.getKey(), r1.getSbn().getPackageName(),
+                r1.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null, r1.getKey())).run();
         waitForIdle();
-        r1.applyAdjustments();
         assertThat(r1.getChannel().getId()).isEqualTo(NEWS_ID);
 
         final NotificationRecord r2 = generateNotificationRecord(mTestNotificationChannel,
@@ -19842,18 +21067,19 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         adjustment = new Adjustment(r2.getSbn().getPackageName(), r2.getKey(), signals,
                 "", r2.getUser().getIdentifier());
         mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        mService.new PostNotificationRunnable(r2.getKey(), r2.getSbn().getPackageName(),
+                r2.getUid(),
+                mPostNotificationTrackerFactory.newTracker(null, r2.getKey())).run();
         waitForIdle();
-        r2.applyAdjustments();
         assertThat(r2.getChannel().getId()).isEqualTo(PROMOTIONS_ID);
 
         // Post summary
         final NotificationRecord summary = generateNotificationRecord(mTestNotificationChannel,
                 summaryId, originalGroupName, true);
-        mService.addEnqueuedNotification(summary);
-        mService.new PostNotificationRunnable(summary.getKey(), summary.getSbn().getPackageName(),
-                summary.getUid(),
-                mPostNotificationTrackerFactory.newTracker(null, summary.getKey())).run();
-        waitForIdle();
+        mBinderService.enqueueNotificationWithTag(summary.getSbn().getPackageName(),
+                summary.getSbn().getOpPkg(), summary.getSbn().getTag(), summary.getSbn().getId(),
+                summary.getNotification(), summary.getUserId());
+        waitForPost();
 
         // Check that the summary has FLAG_SILENT set
         NotificationRecord s = mService.findNotificationLocked(summary.getSbn().getPackageName(),
@@ -20293,6 +21519,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_REFACTOR_MODES_CODE)
     public void doNotEnableConditionProvidersOnProfileAdded() throws Exception {
         final Intent intent = new Intent(Intent.ACTION_USER_ADDED);
         intent.putExtra(Intent.EXTRA_USER_HANDLE, mZeroManagedProfile.id);
@@ -20301,7 +21528,25 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void onUserUnlocked_fullUser_rebindAssistants() {
+        final Intent intent = new Intent(Intent.ACTION_USER_UNLOCKED);
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, mZero.id);
+        mUserIntentReceiver.onReceive(mContext, intent);
+        verify(mAssistants, times(1)).rebindServices(anyBoolean(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void onUserUnlocked_profileUser_rebindsAssistants() {
+        final Intent intent = new Intent(Intent.ACTION_USER_UNLOCKED);
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, mZeroManagedProfile.id);
+        mUserIntentReceiver.onReceive(mContext, intent);
+        verify(mAssistants, times(1)).rebindServices(anyBoolean(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void getNotificationRules() throws Exception {
         NotificationRule first = NotificationRuleManagerTest.createFullRule(101, "first", true);
         NotificationRule second = NotificationRuleManagerTest.createFullRule(102, "second", false);
@@ -20317,7 +21562,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void testAddAndUpdateNotificationRules() throws Exception {
         NotificationRule orig = new NotificationRule.Builder(101,
                 new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT)).setEnabled(true).build();
@@ -20347,7 +21592,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void testRemoveNotificationRule() throws Exception {
         NotificationRule rule = new NotificationRule.Builder(101,
                 new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT)).setEnabled(true).build();
@@ -20367,7 +21612,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void addNotificationRule_notifiesAssistants() throws Exception {
         NotificationRule rule = new NotificationRule.Builder(123,
                 new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT)).build();
@@ -20377,7 +21622,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void updateNotificationRule_notifiesAssistants() throws Exception {
         // First add a rule to be able to modify it
         NotificationRule rule = new NotificationRule.Builder(123,
@@ -20393,7 +21638,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void updateNotificationRule_doesNotNotifyOnInvalidUpdate() throws Exception {
         // Try to update a rule that doesn't exist
         NotificationRule invalid = new NotificationRule.Builder(135,
@@ -20404,7 +21649,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void removeNotificationRule_notifiesAssistants() throws Exception {
         // Add rule to be able to remove it
         NotificationRule rule = new NotificationRule.Builder(123,
@@ -20418,7 +21663,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
     public void removeNotificationRule_doesNotNotifyOnInvalidInput() throws Exception {
         // Try to update a rule that doesn't exist
         NotificationRule rule = new NotificationRule.Builder(123,
@@ -20429,6 +21674,215 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         mBinderService.removeNotificationRule(mUserId, 135);
 
         verify(mAssistants, never()).notifyNotificationRuleRemoved(anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void updateNotificationRules_fromPackageRemovalCurrentUser_notifiesAssistants()
+            throws Exception {
+        // First add a rule to be able to modify it
+        NotificationRule rule = new NotificationRule.Builder(123,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_O)
+                        .addIncludedPackageUid(UID_O)
+                        .addShortcutId(new NotificationRule.PerUserPackageIdentifier(
+                                mUser, PKG_O, "short"))
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+        // add a second to make sure we update all affected
+        NotificationRule rule2 = new NotificationRule.Builder(124,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_O)
+                        .addExcludedPackageUid(UID_P)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule2, 0);
+        // add a third that is totally unaffected
+        NotificationRule rule3 = new NotificationRule.Builder(125,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_P)
+                        .addShortcutId(new NotificationRule.PerUserPackageIdentifier(
+                                mUser, PKG_P, "short"))
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule3, 0);
+        assertThat(mBinderService.getNotificationRules(null, mUserId).getList().size())
+                .isEqualTo(7);
+
+        String[] pkgs = new String[] {PKG_O};
+        int[] uids = new int[] {UID_O};
+
+        mService.handleOnPackageChanged(true, mUserId, pkgs, uids);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(mAssistants, times(2)).notifyNotificationRuleModified(eq(mUserId), captor.capture());
+
+        List<NotificationRule> capturedRules = captor.getAllValues();
+        assertThat(capturedRules.get(0).getId()).isEqualTo(124);
+        assertThat(capturedRules.get(0).getFilters().getFirst().getExcludedPackageUids())
+                .containsExactly(UID_P);
+        assertThat(capturedRules.get(1).getId()).isEqualTo(123);
+        assertThat(capturedRules.get(1).getFilters().getFirst().getExcludedPackageUids()).isEmpty();
+        assertThat(capturedRules.get(1).getFilters().getFirst().getIncludedPackageUids()).isEmpty();
+        assertThat(capturedRules.get(1).getFilters().getFirst().getShortcutIds()).isEmpty();
+
+        NotificationRule expectedUnchanged = mBinderService.getNotificationRule(mUserId, 125);
+        assertThat(expectedUnchanged).isEqualTo(rule3);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void updateNotificationRules_fromPackageRemovalProfileUser_notifiesAssistants()
+            throws Exception {
+        int profileUid = UserHandle.getUid(mZeroManagedProfile.id, UserHandle.getAppId(UID_O));
+        // First add a rule to be able to modify it
+        NotificationRule rule = new NotificationRule.Builder(123,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(profileUid)
+                        .addIncludedPackageUid(profileUid)
+                        .addIncludedPackageUid(UID_O)
+                        .addShortcutId(new NotificationRule.PerUserPackageIdentifier(
+                                UserHandle.of(mZeroManagedProfile.id), PKG_O, "short"))
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+        // add a second to make sure we update all affected
+        NotificationRule rule2 = new NotificationRule.Builder(124,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(profileUid)
+                        .addExcludedPackageUid(UID_P)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule2, 0);
+        // add a third that is totally unaffected
+        NotificationRule rule3 = new NotificationRule.Builder(125,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_P)
+                        .addShortcutId(new NotificationRule.PerUserPackageIdentifier(
+                                mUser, PKG_P, "short"))
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule3, 0);
+        // add a fourth that's the same package but a different user that shouldn't be touched
+        NotificationRule rule4 = new NotificationRule.Builder(126,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_O)
+                        .addShortcutId(new NotificationRule.PerUserPackageIdentifier(
+                                mUser, PKG_O, "short"))
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule4, 0);
+        assertThat(mBinderService.getNotificationRules(null, mUserId).getList().size())
+                .isEqualTo(8);
+
+        String[] pkgs = new String[] {PKG_O};
+        int[] uids = new int[] {profileUid};
+
+        mService.handleOnPackageChanged(true, mZeroManagedProfile.id, pkgs, uids);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(mAssistants, times(2)).notifyNotificationRuleModified(eq(mUserId), captor.capture());
+
+        List<NotificationRule> capturedRules = captor.getAllValues();
+        assertThat(capturedRules.get(0).getId()).isEqualTo(124);
+        assertThat(capturedRules.get(0).getFilters().getFirst().getExcludedPackageUids())
+                .containsExactly(UID_P);
+        assertThat(capturedRules.get(1).getId()).isEqualTo(123);
+        assertThat(capturedRules.get(1).getFilters().getFirst().getExcludedPackageUids()).isEmpty();
+        assertThat(capturedRules.get(1).getFilters().getFirst().getIncludedPackageUids())
+                .containsExactly(UID_O);
+        assertThat(capturedRules.get(1).getFilters().getFirst().getShortcutIds()).isEmpty();
+
+        NotificationRule expectedUnchanged = mBinderService.getNotificationRule(mUserId, 125);
+        assertThat(expectedUnchanged).isEqualTo(rule3);
+        expectedUnchanged = mBinderService.getNotificationRule(mUserId, 126);
+        assertThat(expectedUnchanged).isEqualTo(rule4);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void updateNotificationRules_fromPackageAdded_notifiesAssistants() throws Exception {
+        // Add two rules with the to-be-added package in each of the unrestored included & excluded
+        // package lists.
+        String pkgDesc = NotificationRule.Filter.unrestoredPackageDescriptor(PKG_O, FLAG_FULL);
+        NotificationRule rule = new NotificationRule.Builder(123,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageWithoutUid(pkgDesc)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule, 0);
+        // add a second to make sure we update all affected
+        NotificationRule rule2 = new NotificationRule.Builder(124,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addIncludedPackageWithoutUid(pkgDesc)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mUserId, rule2, 0);
+
+        String[] pkgs = new String[] {PKG_O};
+        int[] uids = new int[] {UID_O};
+        mService.handleOnPackageChanged(/* removingPackage= */ false, mUserId, pkgs, uids);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(mAssistants, times(2)).notifyNotificationRuleModified(eq(mUserId), captor.capture());
+
+        List<NotificationRule> capturedRules = captor.getAllValues();
+        assertThat(capturedRules.get(0).getId()).isEqualTo(124);
+        assertThat(capturedRules.get(0).getFilters().getFirst().getIncludedPackageUids())
+                .containsExactly(UID_O);
+        assertThat(capturedRules.get(1).getId()).isEqualTo(123);
+        assertThat(capturedRules.get(1).getFilters().getFirst().getExcludedPackageUids())
+                .containsExactly(UID_O);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void updateNotificationRules_fromUserAdded_notifiesAssistants() throws Exception {
+        // Add a rule with a managed profile in the "restored but unknown" users list.
+        NotificationRule rule = new NotificationRule.Builder(123,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addUser(UserHandle.of(mZero.id))
+                        .addRestoredUnknownUser(FLAG_MANAGED_PROFILE)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mZero.id, rule, 0);
+
+        // Second rule expected to be unchanged
+        NotificationRule rule2 = new NotificationRule.Builder(124,
+                new NotificationRule.Action(PRIMARY_ACTION_HIGHLIGHT))
+                .addFilter(new NotificationRule.Filter.Builder()
+                        .addExcludedPackageUid(UID_O)
+                        .build())
+                .build();
+        mBinderService.addNotificationRule(mZero.id, rule2, 0);
+
+        // add the profile user
+        final Intent intent = new Intent(Intent.ACTION_USER_ADDED);
+        intent.putExtra(Intent.EXTRA_USER_HANDLE, mZeroManagedProfile.id);
+        mUserIntentReceiver.onReceive(mContext, intent);
+
+        // should only be notifiied for the rule that changed
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(mAssistants, times(1)).notifyNotificationRuleModified(eq(mUserId), captor.capture());
+
+        List<NotificationRule> capturedRules = captor.getAllValues();
+        assertThat(capturedRules.size()).isEqualTo(1);
+
+        NotificationRule actual = capturedRules.get(0);
+        assertThat(actual.getId()).isEqualTo(123);
+        assertThat(actual.getFilters().getFirst().getUsers()).containsExactly(
+                UserHandle.of(mZero.id), UserHandle.of(mZeroManagedProfile.id));
     }
 
     @Test
@@ -20484,7 +21938,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mService.handleRankingReconsideration(m);
 
-        verify(mAttentionHelper).evaluateLateCallLightLocked(eq(r), any());
+        verify(mAttentionHelper).evaluateLatePriorityLightLocked(eq(r), any());
     }
 
     @Test
@@ -20517,11 +21971,12 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mService.handleRankingReconsideration(m);
 
-        verify(mAttentionHelper, never()).evaluateLateCallLightLocked(eq(r), any());
+        verify(mAttentionHelper, never()).evaluateLatePriorityLightLocked(eq(r), any());
     }
 
     @Test
     @EnableFlags(FLAG_FAVORITES_INCOMING_CALL_LIGHTS)
+    @DisableFlags(android.app.Flags.FLAG_MESSAGING_LIGHTS)
     public void testRankingReconsideration_notRealCallIncomingNotification() throws Exception {
         Person person = new Person.Builder().setName("caller").build();
         Notification n =
@@ -20550,7 +22005,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mService.handleRankingReconsideration(m);
 
-        verify(mAttentionHelper, never()).evaluateLateCallLightLocked(eq(r), any());
+        verify(mAttentionHelper, never()).evaluateLatePriorityLightLocked(eq(r), any());
     }
 
     @Test
@@ -20583,7 +22038,7 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mService.handleRankingReconsideration(m);
 
-        verify(mAttentionHelper, never()).evaluateLateCallLightLocked(eq(r), any());
+        verify(mAttentionHelper, never()).evaluateLatePriorityLightLocked(eq(r), any());
     }
 
     private NotificationRule createHighlightRule(int id, boolean isEnabled) {
@@ -20620,8 +22075,18 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
                 .build();
     }
 
+    private NotificationRule createBlockRule(int id, boolean isEnabled) {
+        int primaryAction = NotificationRule.Action.PRIMARY_ACTION_BLOCK;
+
+        return new NotificationRule.Builder(id,
+                new NotificationRule.Action.Builder(primaryAction)
+                        .build())
+                .setEnabled(isEnabled)
+                .build();
+    }
+
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH, FLAG_HIGHLIGHTS_SECTION_UI})
     public void testRemoveRuleUpdatesNotification() throws Exception {
         NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         mService.addNotification(r);
@@ -20642,16 +22107,64 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
         waitForIdle();
-        assertThat(r.getImportance()).isEqualTo(IMPORTANCE_MAX);
+        NotificationRecord current = mService.getNotificationRecord(r.getKey());
+        assertThat(current.getImportance()).isEqualTo(IMPORTANCE_MAX);
+        assertThat(current.getSbn().getOverrideGroupKey()).contains("Highlight");
 
         mBinderService.removeNotificationRule(mUserId, 101);
-        waitForIdle();
-        assertThat(r.getImportance()).isEqualTo(IMPORTANCE_LOW);
-        assertThat(r.getChannel().isBundleChannel()).isTrue();
+        waitForPost();
+        current = mService.getNotificationRecord(r.getKey());
+        assertThat(current.getImportance()).isEqualTo(IMPORTANCE_LOW);
+        assertThat(current.getChannel().isBundleChannel()).isTrue();
+        assertThat(current.getSbn().getOverrideGroupKey()).contains("Rule");
+        assertThat(current.getSbn().getOverrideGroupKey()).contains("102");
     }
 
     @Test
-    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testRemoveRuleUpdatesNotification_grouped() throws Exception {
+        NotificationRecord rSummary =
+                generateNotificationRecord(mTestNotificationChannel, 0, "group", true);
+        mService.addNotification(rSummary);
+        NotificationRecord r =
+                generateNotificationRecord(mTestNotificationChannel, 1, "group", false);
+        mService.addNotification(r);
+
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule rule = createBundleRule(102, true);
+        mBinderService.addNotificationRule(mUserId, rule, 1);
+
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(rule.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForPost();
+        NotificationRecord current = mService.getNotificationRecord(r.getKey());
+        assertThat(current.getImportance()).isEqualTo(IMPORTANCE_LOW);
+        assertThat(current.getChannel().isBundleChannel()).isTrue();
+        assertThat(current.getSbn().getOverrideGroupKey()).contains("Rule");
+        NotificationRecord autogroupSummary = mService.mNotificationList.stream().filter(
+                notificationRecord -> notificationRecord.getNotification().hasFlag(
+                        FLAG_AUTOGROUP_SUMMARY)).findFirst().get();
+        assertThat(current.getSbn().getGroup()).isEqualTo(autogroupSummary.getSbn().getGroup());
+
+        assertThat(mService.getNotificationRecord(rSummary.getKey())).isNull();
+
+        mBinderService.removeNotificationRule(mUserId, 102);
+        waitForIdle();
+        waitForPost();
+        current = mService.getNotificationRecord(r.getKey());
+        assertThat(current.getImportance()).isEqualTo(IMPORTANCE_DEFAULT);
+        assertThat(current.getChannel().isBundleChannel()).isFalse();
+        assertThat(current.getSbn().getGroup()).isEqualTo("group");
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH, FLAG_HIGHLIGHTS_SECTION_UI})
     public void testRuleNoLongerAppliesToNotification() throws Exception {
         NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
         mService.addNotification(r);
@@ -20684,6 +22197,237 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
         waitForIdle();
         assertThat(r.getImportance()).isEqualTo(IMPORTANCE_LOW);
         assertThat(r.getChannel().isBundleChannel()).isTrue();
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH, FLAG_HIGHLIGHTS_SECTION_UI})
+    public void testApplyAdjustment_notificationRules_highestPriorityMatchingRule()
+            throws Exception {
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        mService.addNotification(r);
+
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule first = createHighlightRule(101, true);
+        NotificationRule second = createBundleRule(102, true);
+        mBinderService.addNotificationRule(mUserId, first, 0);
+        mBinderService.addNotificationRule(mUserId, second, 1);
+
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(first.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+        assertThat(r.getImportance()).isEqualTo(IMPORTANCE_MAX);
+        assertThat(r.getHighestPriorityMatchingRule()).isEqualTo(first.getId());
+
+        // Confirm that the ranking information contains the highest priority matching rule ID
+        // mListenerInfo needs to be from systemui or assistant for it to be included
+        doReturn(true).when(mListenerInfo).isSystemUi();
+        NotificationRankingUpdate nru = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.Ranking ranking =
+                nru.getRankingMap().getRawRankingObject(r.getKey());
+        assertThat(ranking.getHighestPriorityMatchingRule()).isEqualTo(first.getId());
+
+        // also match second rule now; but because it's lower priority, highest proiryt matching
+        // rule ID won't change
+        Bundle signals2 = new Bundle();
+        rules.add(second.getId());
+        Adjustment adjustment2 = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals2,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment2);
+        waitForIdle();
+        assertThat(r.getHighestPriorityMatchingRule()).isEqualTo(first.getId());
+
+        // Confirm that the ranking information has also been updated
+        NotificationRankingUpdate nru2 = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.Ranking ranking2 =
+                nru2.getRankingMap().getRawRankingObject(r.getKey());
+        assertThat(ranking2.getHighestPriorityMatchingRule()).isEqualTo(first.getId());
+
+        // now remove the higher-priority rule from the match list; highest priority matching
+        // rule should now be the second one.
+        Bundle signals3 = new Bundle();
+        rules.remove(Integer.valueOf(first.getId()));
+        Adjustment adjustment3 = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals3,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment3);
+        waitForIdle();
+        assertThat(r.getHighestPriorityMatchingRule()).isEqualTo(second.getId());
+
+        // Confirm that the ranking information has also been updated
+        NotificationRankingUpdate nru3 = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.Ranking ranking3 =
+                nru3.getRankingMap().getRawRankingObject(r.getKey());
+        assertThat(ranking3.getHighestPriorityMatchingRule()).isEqualTo(second.getId());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testMatchingRuleIdInRanking_onlyForSysUi() throws Exception {
+        // create a notification matching a rule
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        mService.addNotification(r);
+
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule first = createHighlightRule(101, true);
+        mBinderService.addNotificationRule(mUserId, first, 0);
+
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(first.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyAdjustmentFromAssistant(mAssistant, adjustment);
+        waitForIdle();
+
+        // if the listener is systemui: matching rule is included
+        doReturn(true).when(mListenerInfo).isSystemUi();
+        NotificationRankingUpdate nruSysUi = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.Ranking rankingSysUi =
+                nruSysUi.getRankingMap().getRawRankingObject(r.getKey());
+        assertThat(rankingSysUi.getHighestPriorityMatchingRule()).isEqualTo(first.getId());
+
+        // if the listener is not systemui: matching rule is not included
+        doReturn(false).when(mListenerInfo).isSystemUi();
+        NotificationRankingUpdate nruNotSysui = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.Ranking rankingNotSysui =
+                nruNotSysui.getRankingMap().getRawRankingObject(r.getKey());
+        assertThat(rankingNotSysui.getHighestPriorityMatchingRule()).isEqualTo(0);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH, FLAG_HIGHLIGHTS_SECTION_UI})
+    public void testUnPrioritizingAConvoUnhighlights() throws Exception {
+        final Notification ntf = getMessageStyleNotifBuilder(false, null, false, true)
+                .setChannelId(mPriorityConvoChannel.getId())
+                .setShortcutId(mPriorityConvoChannel.getConversationId())
+                .build();
+        final long timePostedMs = System.currentTimeMillis();
+
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, "pkg", 9,
+                "testUnPrioritizingAConvoUnhighlights", mUid, 0, ntf,
+                UserHandle.getUserHandleForUid(mUid), null, timePostedMs);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
+                sbn.getId(), sbn.getNotification(),
+                sbn.getUserId());
+        waitForPost();
+
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_MAX);
+
+        mPriorityConvoChannel.setImportantConversation(false);
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, mPriorityConvoChannel);
+        // wait for extractors to run
+        waitForIdle();
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_DEFAULT);
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH, FLAG_HIGHLIGHTS_SECTION_UI})
+    public void testPriorityConversationsAreHighlighted() throws Exception {
+        final Notification ntf = getMessageStyleNotifBuilder(false, null, false, true)
+                .setChannelId(mPriorityConvoChannel.getId())
+                .setShortcutId(mPriorityConvoChannel.getConversationId())
+                .build();
+        final long timePostedMs = System.currentTimeMillis();
+
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, "pkg", 9,
+                "testPriorityConversationsAreHighlighted", mUid, 0, ntf,
+                UserHandle.getUserHandleForUid(mUid), null, timePostedMs);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
+                sbn.getId(), sbn.getNotification(),
+                sbn.getUserId());
+
+        waitForPost();
+
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_MAX);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testNonPriorityConversationsAreNotHighlighted() throws Exception {
+        mPriorityConvoChannel.setImportantConversation(false);
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, mPriorityConvoChannel);
+        final Notification ntf = getMessageStyleNotifBuilder(false, null, false, true)
+                .setChannelId(mPriorityConvoChannel.getId())
+                .setShortcutId(mPriorityConvoChannel.getConversationId())
+                .build();
+        final long timePostedMs = System.currentTimeMillis();
+
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, "pkg", 9,
+                "testNonPriorityConversationsAreNotHighlighted", mUid, 0, ntf,
+                UserHandle.getUserHandleForUid(mUid), null, timePostedMs);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
+                sbn.getId(), sbn.getNotification(),
+                sbn.getUserId());
+
+        waitForPost();
+
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_DEFAULT);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testDemotedPriorityConversationsAreNotHighlighted() throws Exception {
+        // If a conversation channel was previously priority, but the user demotes it to "not a
+        // conversation" for some reason, it should not be highlighted.
+        mPriorityConvoChannel.setDemoted(true);
+        mBinderService.updateNotificationChannelForPackage(mPkg, mUid, mPriorityConvoChannel);
+        final Notification ntf = getMessageStyleNotifBuilder(false, null, false, true)
+                .setChannelId(mPriorityConvoChannel.getId())
+                .setShortcutId(mPriorityConvoChannel.getConversationId())
+                .build();
+        final long timePostedMs = System.currentTimeMillis();
+
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, "pkg", 9,
+                "testDemotedPriorityConversationsAreNotHighlighted", mUid, 0, ntf,
+                UserHandle.getUserHandleForUid(mUid), null, timePostedMs);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
+                sbn.getId(), sbn.getNotification(),
+                sbn.getUserId());
+
+        waitForPost();
+
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_DEFAULT);
+    }
+
+    @Test
+    @DisableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testPriorityConversationsAreNotHighlighted_whenFlagOff() throws Exception {
+        final Notification ntf = getMessageStyleNotifBuilder(false, null, false, true)
+                .setChannelId(mPriorityConvoChannel.getId())
+                .setShortcutId(mPriorityConvoChannel.getConversationId())
+                .build();
+        final long timePostedMs = System.currentTimeMillis();
+
+        StatusBarNotification sbn = new StatusBarNotification(mPkg, "pkg", 9,
+                "testPriorityConversationsAreNotHighlighted_whenFlagOff", mUid, 0, ntf,
+                UserHandle.getUserHandleForUid(mUid), null, timePostedMs);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, sbn.getTag(),
+                sbn.getId(), sbn.getNotification(),
+                sbn.getUserId());
+
+        waitForPost();
+
+        assertThat(mService.getNotificationRecord(sbn.getKey()).getImportance()).isEqualTo(
+                IMPORTANCE_DEFAULT);
     }
 
     @EnableFlags(FLAG_NOTIFICATION_BITMAP_OFFLOADING)
@@ -20941,5 +22685,371 @@ public class NotificationManagerServiceTest extends UiServiceTestCase {
 
         // Verify Bitmap WAS removed because it's not reachable in any list
         verify(mBitmapOffloader).removeBitmap(eq(offloadUri));
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testBlockRule() throws Exception {
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        mService.addEnqueuedNotification(r);
+
+        mBinderService.allowAssistantAdjustment(mUserId, KEY_NOTIFICATION_RULES);
+        NotificationRule first = createBlockRule(101, true);
+        mBinderService.addNotificationRule(mUserId, first, 0);
+
+
+        Bundle signals = new Bundle();
+        ArrayList<Integer> rules = new ArrayList<>();
+        rules.add(first.getId());
+        signals.putIntegerArrayList(KEY_NOTIFICATION_RULES, rules);
+        Adjustment adjustment = new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "", r.getUser().getIdentifier());
+
+        mBinderService.applyEnqueuedAdjustmentFromAssistant(mAssistant, adjustment);
+        NotificationManagerService.PostNotificationRunnable runnable =
+                mService.new PostNotificationRunnable(r.getKey(), r.getSbn().getPackageName(),
+                        r.getUid(), mPostNotificationTrackerFactory.newTracker(null, r.getKey()));
+        runnable.run();
+        waitForIdle();
+
+        assertThat(mService.getNotificationRecord(r.getKey())).isNull();
+        assertThat(mService.getNotificationRecordCount()).isEqualTo(0);
+    }
+
+    @Test
+    public void testGetEffectsSuppressor_noSuppressor() throws Exception {
+        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
+        assertThat(mBinderService.getEffectsSuppressor()).isNull();
+    }
+
+    @Test
+    public void testGetEffectsSuppressor_suppressorSameApp() throws Exception {
+        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
+        mService.isSystemUid = false;
+        mService.isSystemAppId = false;
+        mBinderService.requestHintsFromListener(mListener,
+                HINT_HOST_DISABLE_EFFECTS);
+        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(mListenerInfo.component);
+    }
+
+    @Test
+    public void testGetEffectsSuppressor_suppressorDiffApp() throws Exception {
+        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
+        mService.isSystemUid = false;
+        mService.isSystemAppId = false;
+        mBinderService.requestHintsFromListener(mListener, HINT_HOST_DISABLE_EFFECTS);
+        when(mPmi.isSameApp(anyString(), anyLong(), anyInt(), anyInt())).thenReturn(false);
+        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(null);
+    }
+
+    @Test
+    public void testGetEffectsSuppressor_suppressorDiffAppSystemCaller() throws Exception {
+        when(mUmInternal.getProfileIds(anyInt(), anyBoolean())).thenReturn(new int[]{mUserId});
+        mService.isSystemUid = true;
+        mBinderService.requestHintsFromListener(mListener, HINT_HOST_DISABLE_EFFECTS);
+        when(mPmi.isSameApp(anyString(), anyLong(), anyInt(), anyInt())).thenReturn(false);
+        assertThat(mBinderService.getEffectsSuppressor()).isEqualTo(mListenerInfo.component);
+    }
+
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_SETTINGS)
+    public void testShouldHideSilentStatusIcons_readsSetting() throws Exception {
+        Settings.Secure.putIntForUser(
+                mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS,
+                Settings.Secure.NOTIFICATION_ICONS_HIDE_SILENT,
+                mUserId
+        );
+
+        boolean result = mBinderService.shouldHideSilentStatusIcons(mPkg);
+
+        assertThat(result).isTrue();
+
+        Settings.Secure.putIntForUser(
+                mContext.getContentResolver(),
+                Settings.Secure.NOTIFICATION_ICONS_STATUS,
+                Settings.Secure.NOTIFICATION_ICONS_SHOW_ALL,
+                mUserId
+        );
+
+        result = mBinderService.shouldHideSilentStatusIcons(mPkg);
+
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_SETTINGS)
+    public void testSetHideSilentStatusIcons_notifiesListenersOnce() throws Exception {
+        initNMS(SystemService.PHASE_THIRD_PARTY_APPS_CAN_START);
+
+        reset(mListeners);
+
+        // Set up bridge for SettingsObserver since ContentObserver notifications
+        // don't work automatically in tests
+        mContext.getSettingsProvider().setOnChangeCallback((userId, uri) -> {
+            mWorkerHandler.post(() -> {
+                mService.mSettingsObserver.update(uri);
+            });
+        });
+
+        mBinderService.setHideSilentStatusIcons(false);
+
+        mTestableLooper.processAllMessages();
+
+        verify(mListeners, times(1)).onStatusBarIconsBehaviorChanged(false);
+
+        // Clean up settings callback to prevent polluting subsequent tests.
+        // TODO(b/525763171): Move this to tearDown() once we can do so safely without Mockito pollution.
+        mContext.getSettingsProvider().setOnChangeCallback(null);
+    }
+
+    @Test
+    @DisableFlags(FLAG_STATUS_BAR_AGENT_ICON)
+    public void testMakeRankingUpdate_statusBarAgentIconOff_clearsAgentFlags()
+            throws Exception {
+        doAnswer(unused -> true).when(mStatusBar).canSetAgentTask(mPkg, mUserId);
+
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        r =
+                addAgentFlags(
+                        r,
+                        Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_VISUAL_ALERTS
+                                | Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_STATUS_BAR_ICON);
+        mService.addNotification(r);
+
+        NotificationRankingUpdate nru = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.RankingMap rankingMap = nru.getRankingMap();
+        NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
+        rankingMap.getRanking(r.getSbn().getKey(), ranking);
+
+        assertEquals(0, ranking.getAgentInteractionFlags());
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_AGENT_ICON)
+    public void
+            testMakeRankingUpdate_statusBarAgentIconOn_callerIsAssistant_keepsAgentFlags()
+                    throws Exception {
+        doAnswer(unused -> true).when(mStatusBar).canSetAgentTask(mPkg, mUserId);
+
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        r =
+                addAgentFlags(
+                        r,
+                        Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_VISUAL_ALERTS
+                                | Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_STATUS_BAR_ICON);
+        mService.addNotification(r);
+
+        NotificationRankingUpdate nru = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.RankingMap rankingMap = nru.getRankingMap();
+        NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
+        rankingMap.getRanking(r.getSbn().getKey(), ranking);
+
+        assertEquals(Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_VISUAL_ALERTS
+                | Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_STATUS_BAR_ICON,
+                ranking.getAgentInteractionFlags()
+                & (Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_VISUAL_ALERTS
+                | Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_STATUS_BAR_ICON));
+    }
+
+    @Test
+    @EnableFlags(FLAG_STATUS_BAR_AGENT_ICON)
+    public void
+            testMakeRankingUpdate_statusBarAgentIconOn_callerIsNotAssistant_clearsAgentFlags()
+                    throws Exception {
+        doAnswer(unused -> false).when(mStatusBar).canSetAgentTask(mPkg, mUserId);
+
+        NotificationRecord r = generateNotificationRecord(mTestNotificationChannel);
+        r =
+                addAgentFlags(
+                        r,
+                        Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_VISUAL_ALERTS
+                                | Notification.FLAG_AGENT_TASK_INTERACTION_HIDE_STATUS_BAR_ICON);
+        mService.addNotification(r);
+
+        NotificationRankingUpdate nru = mService.makeRankingUpdateLocked(mListenerInfo);
+        NotificationListenerService.RankingMap rankingMap = nru.getRankingMap();
+        NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
+        rankingMap.getRanking(r.getSbn().getKey(), ranking);
+
+        assertEquals(0, ranking.getAgentInteractionFlags());
+    }
+
+    private NotificationRecord addAgentFlags(NotificationRecord r, int flags) {
+        Notification n =
+                new Notification.Builder(mContext, r.getNotification())
+                        .setAgentInteractionFlags(flags)
+                        .build();
+        return new NotificationRecord(
+                mContext,
+                new StatusBarNotification(
+                        r.getSbn().getPackageName(),
+                        r.getSbn().getOpPkg(),
+                        r.getSbn().getId(),
+                        r.getSbn().getTag(),
+                        r.getSbn().getUid(),
+                        r.getSbn().getInitialPid(),
+                        n,
+                        r.getSbn().getUser(),
+                        r.getSbn().getOverrideGroupKey(),
+                        r.getSbn().getPostTime()),
+                r.getChannel());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_UPDATABLE_NAS)
+    public void testUpdateAssistantAccessIfNecessary() throws Exception {
+        ComponentName oldDefault = ComponentName.unflattenFromString("package/old.default");
+        ComponentName newDefault = ComponentName.unflattenFromString("package/new.default");
+
+        ArraySet<ComponentName> validAssistants = new ArraySet<>(
+                Arrays.asList(oldDefault, newDefault));
+        doReturn(validAssistants).when(mAssistants).queryPackageForServices(any(), anyInt(),
+                anyInt());
+        when(mPackageManager.getServiceInfo(any(), anyLong(), anyInt())).thenAnswer(invocation -> {
+            ComponentName cn = invocation.getArgument(0);
+            ServiceInfo si = new ServiceInfo();
+            si.packageName = cn.getPackageName();
+            si.name = cn.getClassName();
+            si.permission = Manifest.permission.BIND_NOTIFICATION_ASSISTANT_SERVICE;
+            return si;
+        });
+
+        String policyXml = "<notification-policy version=\"4\">"
+                + "<enabled_assistants defaults=\"" + oldDefault.flattenToString() + "\">"
+                + "<service_listing approved=\"" + oldDefault.flattenToString()
+                + "\" user=\"0\" primary=\"true\" />"
+                + "</enabled_assistants>"
+                + "</notification-policy>";
+
+        FileOutputStream fos = mPolicyFile.startWrite();
+        fos.write(policyXml.getBytes());
+        mPolicyFile.finishWrite(fos);
+
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.string.config_defaultAssistantAccessComponent,
+                newDefault.flattenToString());
+
+        mAssistants.mDefaultFromConfig = null;
+        mService.loadPolicyFile();
+
+        List<ComponentName> allowed = mAssistants.getAllowedComponents(0);
+        assertTrue(allowed.contains(newDefault));
+        assertFalse(allowed.contains(oldDefault));
+    }
+
+    @Test
+    public void testAppsCanCreateMaxChannels() throws Exception {
+        NotificationChannel max = new NotificationChannel("max", "max", IMPORTANCE_MAX);
+        mChannels.put(max.getId(), max);
+        mBinderService.createNotificationChannels(mPkg, new ParceledListSlice(Arrays.asList(max)));
+
+        assertThat(mBinderService.getNotificationChannel(
+                mPkg, mContext.getUserId(), mPkg, max.getId())
+                .getImportance()).isEqualTo(IMPORTANCE_MAX);
+    }
+
+    @Test
+    @DisableFlags(FLAG_HIGHLIGHTS_SECTION_UI)
+    public void testAppsUseMaxBeforeHighlightsLaunch() throws Exception {
+        NotificationChannel max = new NotificationChannel("max", "max", IMPORTANCE_MAX);
+        mChannels.put(max.getId(), max);
+        mBinderService.createNotificationChannels(mPkg, new ParceledListSlice(Arrays.asList(max)));
+
+        assertThat(mBinderService.getNotificationChannel(
+                        mPkg, mContext.getUserId(), mPkg, max.getId())
+                .getImportance()).isEqualTo(IMPORTANCE_MAX);
+
+
+        final NotificationRecord r = generateNotificationRecord(max, 0, null, false);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, r.getSbn().getTag(),
+                r.getSbn().getId(), r.getSbn().getNotification(), r.getSbn().getUserId());
+        waitForPost();
+
+        NotificationRecord posted = mService.getNotificationRecord(r.getKey());
+        assertThat(posted.getImportance()).isEqualTo(IMPORTANCE_MAX);
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    @EnableFlags(FLAG_HIGHLIGHTS_SECTION_UI)
+    public void testAppsCannotHighlightNotifications() throws Exception {
+        NotificationChannel max = new NotificationChannel("max", "max", IMPORTANCE_MAX);
+        mChannels.put(max.getId(), max);
+        mBinderService.createNotificationChannels(mPkg, new ParceledListSlice(Arrays.asList(max)));
+
+        assertThat(mBinderService.getNotificationChannel(
+                mPkg, mContext.getUserId(), mPkg, max.getId())
+                .getImportance()).isEqualTo(IMPORTANCE_MAX);
+
+
+        final NotificationRecord r = generateNotificationRecord(max, 0, null, false);
+
+        mBinderService.enqueueNotificationWithTag(mPkg, mPkg, r.getSbn().getTag(),
+                r.getSbn().getId(), r.getSbn().getNotification(), r.getSbn().getUserId());
+        waitForPost();
+
+        NotificationRecord posted = mService.getNotificationRecord(r.getKey());
+        assertThat(posted.getImportance()).isEqualTo(IMPORTANCE_HIGH);
+    }
+
+    @Test
+    public void testPostNotificationsWhenExitLockDownMode_rankingMapMissingKey()
+            throws Exception {
+        NotificationRecord nr = new NotificationRecord(mContext,
+                generateSbn(mPkg, mUid, 9, mUserId), mTestNotificationChannel);
+        mService.addNotification(nr);
+
+        // Enter lockdown mode
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(
+                STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN);
+        mStrongAuthTracker.onStrongAuthRequiredChanged(mUserId);
+        assertTrue(mStrongAuthTracker.isInLockDownMode(mUserId));
+
+        Mockito.clearInvocations(mWorkerHandler);
+
+        // Simulate listener notification dispatch on mListeners without calling real methods
+        // on the inner class mock (which would NPE due to null NotificationManagerService.this)
+        Mockito.doAnswer(invocation -> {
+            NotificationRecord r = invocation.getArgument(0);
+            synchronized (mService.mNotificationLock) {
+                if (mService.isInLockDownMode(r.getUser().getIdentifier())) {
+                    return null;
+                }
+                NotificationRankingUpdate update = mService.makeRankingUpdateLocked(mListenerInfo);
+                mListener.onNotificationPosted(r.getSbn(), update, 0L);
+            }
+            return null;
+        }).when(mListeners).notifyPostedLocked(any(), any());
+
+        // Exit lockdown mode - posts delayed runnable to mHandler
+        mStrongAuthTracker.setGetStrongAuthForUserReturnValue(mUserId);
+        mStrongAuthTracker.onStrongAuthRequiredChanged(mUserId);
+        assertFalse(mStrongAuthTracker.isInLockDownMode(mUserId));
+
+        // Simulate nr being canceled/removed ~  lockdown mode exiting
+        synchronized (mService.mNotificationLock) {
+            mService.removeFromNotificationListsLocked(nr);
+        }
+
+        // Verify that onNotificationPosted was sent to the listener for nr,
+        // and check whether the accompanying RankingMap contains nr's key.
+        ArgumentCaptor<StatusBarNotification> sbnCaptor =
+                ArgumentCaptor.forClass(StatusBarNotification.class);
+        ArgumentCaptor<NotificationRankingUpdate> updateCaptor =
+                ArgumentCaptor.forClass(NotificationRankingUpdate.class);
+        verify(mListener).onNotificationPosted(sbnCaptor.capture(), updateCaptor.capture(),
+                anyLong());
+
+        StatusBarNotification postedSbn = sbnCaptor.getValue();
+        NotificationRankingUpdate rankingUpdate = updateCaptor.getValue();
+        NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
+
+        assertTrue("RankingMap in onNotificationPosted should contain the SBN's key",
+                rankingUpdate.getRankingMap().getRanking(postedSbn.getKey(), ranking));
+
+        verify(mWorkerHandler, never()).post(any());
     }
 }

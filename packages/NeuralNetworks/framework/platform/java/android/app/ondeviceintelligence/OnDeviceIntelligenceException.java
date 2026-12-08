@@ -17,6 +17,7 @@
 package android.app.ondeviceintelligence;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -31,8 +32,6 @@ import java.lang.annotation.Target;
 /**
  * Exception type to be used for errors related to on-device intelligence system service with
  * appropriate error code.
- *
- * @hide
  */
 @SystemApi
 public class OnDeviceIntelligenceException extends Exception {
@@ -108,9 +107,8 @@ public class OnDeviceIntelligenceException extends Exception {
 
     /**
      * Error code associated with the on-device intelligence failure.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             value = {
                     PROCESSING_ERROR_UNKNOWN,

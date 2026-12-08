@@ -72,35 +72,11 @@ flag {
 }
 
 flag {
-    name: "jank_perceptible_narrow"
-    namespace: "system_performance"
-    description: "Narrow the scope of Jank Perceptible"
-    bug: "304837972"
-}
-
-flag {
-    name: "jank_perceptible_narrow_holdback"
-    namespace: "system_performance"
-    description: "Holdback study for jank_perceptible_narrow"
-    bug: "304837972"
-}
-
-flag {
      namespace: "serviceability"
      name: "get_free_memory_v2"
      is_exported: true
      description: "Add API to get free memory."
      bug: "417358222"
-}
-
-flag {
-     namespace: "backstage_power"
-     name: "single_user_provider_cache_fix"
-     description: "Store single-user content providers under the USER_ALL user id."
-     bug: "448742092"
-     metadata {
-         purpose: PURPOSE_BUGFIX
-     }
 }
 
 flag {
@@ -110,3 +86,39 @@ flag {
     description: "Enables dynamic icons and badging in the launcher"
     bug: "472296334"
 }
+
+flag {
+     namespace: "backstage_power"
+     name: "anomaly_treatments_platform"
+     is_exported: true
+     description: "Gates the platform-side infrastructure for anomaly treatments (crash/kill)."
+     bug: "527171058"
+}
+
+flag {
+     namespace: "system_performance"
+     name: "custom_empty_process_limit"
+     description: "Guard the change to allow setting a custom empty process limit."
+     bug: "525408393"
+}
+
+flag {
+     namespace: "system_performance"
+     name: "top_sleeping_imperceptible"
+     description: "Treat PROCESS_STATE_TOP_SLEEPING as jank imperceptible."
+     bug: "479679080"
+     metadata {
+         purpose: PURPOSE_BUGFIX
+     }
+}
+
+flag {
+     namespace: "backstage_power"
+     name: "clean_up_spurious_provider_connections"
+     description: "Clean up content provider connection on interruption or timeout of acquireProvider."
+     bug: "544291823"
+     metadata {
+         purpose: PURPOSE_BUGFIX
+     }
+}
+

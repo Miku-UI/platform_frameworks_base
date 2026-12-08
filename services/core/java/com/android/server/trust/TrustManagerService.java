@@ -230,9 +230,9 @@ public class TrustManagerService extends SystemService {
      *  However, in the case where such a profile has an empty challenge, setting its
      *  {@link #mDeviceLockedForUser} to {@code false} is actually done by
      *  {@link #refreshDeviceLockedForUser(int)}.
-     *  (This serves as a corner case for managed profiles with a separate but empty challenge. It
-     *  is always currently the case for Communal profiles, for which having a non-empty challenge
-     *  is not currently supported.)
+     *  (This serves as a corner case for profiles with a separate but empty challenge. It is always
+     *  currently the case for Communal profiles, for which having a non-empty challenge is not
+     *  currently supported.)
      * </ul>
      * TODO: Rename {@link ITrustManager#setDeviceLockedForUser(int, boolean)} to
      * {@code setDeviceLockedForProfile} to better reflect its purpose. Unifying
@@ -471,6 +471,14 @@ public class TrustManagerService extends SystemService {
         }
     }
 
+    private void cancelTrustedAlarm(int userId) {
+        TrustedTimeoutAlarmListener trustTimeout = mTrustTimeoutAlarmListenerForUser.get(userId);
+        if (trustTimeout != null && trustTimeout.isQueued()) {
+            trustTimeout.setQueued(false);
+            mAlarmManager.cancel(trustTimeout);
+        }
+    }
+
     private void handleScheduleTrustedTimeout(int userId, boolean shouldOverride) {
         if (DEBUG) {
             Slogf.d(
@@ -662,7 +670,7 @@ public class TrustManagerService extends SystemService {
                     userId,
                     flags,
                     isFromUnlock,
-                    Objects.isNull(resultCallback));
+                    Objects.nonNull(resultCallback));
         }
         boolean managed = aggregateIsTrustManaged(userId);
         dispatchOnTrustManagedChanged(managed, userId);
@@ -741,12 +749,19 @@ public class TrustManagerService extends SystemService {
         if (isNowTrusted != wasTrusted) {
             refreshDeviceLockedForUser(userId);
             if (isNowTrusted) {
+                // TODO(b/499318554): Add a flag enabling this change for general devices.
                 boolean isTrustableTimeout =
-                        (flags & FLAG_GRANT_TRUST_TEMPORARY_AND_RENEWABLE) != 0;
+                        ((flags & FLAG_GRANT_TRUST_TEMPORARY_AND_RENEWABLE) != 0
+                        || (increaseWatchStrongAuthTimeout() && mInjector.isWatch()
+                            && aggregateIsTrustableOrWaitingForDowngrade(userId)));
                 // Every time we grant renewable trust we should override the idle trustable
                 // timeout. If this is for non-renewable trust, then we shouldn't override.
                 scheduleTrustTimeout(isTrustableTimeout /* override */,
                         isTrustableTimeout /* isTrustableTimeout */);
+            }
+            if (wasTrusted && increaseWatchStrongAuthTimeout() && mInjector.isWatch()) {
+                // TODO(b/499318554): Add a flag enabling this change for general devices.
+                cancelTrustedAlarm(userId);
             }
         }
 
@@ -811,7 +826,15 @@ public class TrustManagerService extends SystemService {
         }
     }
 
-    void showKeyguardErrorMessage(CharSequence message) {
+    void showKeyguardErrorMessage(CharSequence message, int userId) {
+        if (DEBUG) {
+            Slogf.d(TAG, "showKeyguardErrorMessage(message=%s, userId=%d)", message, userId);
+        }
+        if (userId != mCurrentUser) {
+            Slogf.i(TAG, "Not showing keyguard error message for background user %d (current=%d)",
+                    userId, mCurrentUser);
+            return;
+        }
         dispatchOnTrustError(message);
     }
 
@@ -1134,7 +1157,7 @@ public class TrustManagerService extends SystemService {
             // Also update the user's profiles who have unified challenge, since they
             // share the same unlocked state (see {@link #isDeviceLocked(int)})
             for (int profileHandle : mUserManager.getEnabledProfileIds(userId)) {
-                if (mLockPatternUtils.isManagedProfileWithUnifiedChallenge(profileHandle)) {
+                if (mLockPatternUtils.isProfileWithUnifiedChallenge(profileHandle)) {
                     notifyKeystoreOfDeviceLockState(profileHandle, locked);
                 }
             }
@@ -1142,7 +1165,7 @@ public class TrustManagerService extends SystemService {
     }
 
     private boolean isVisibleBackgroundUser(int userId) {
-        if (!mUserManager.isVisibleBackgroundUsersSupported()) {
+        if (!mUserManager.isVisibleBackgroundFullUsersSupported()) {
             return false;
         }
         if (mUserManagerInternal == null) {
@@ -1496,14 +1519,18 @@ public class TrustManagerService extends SystemService {
     }
 
     private boolean aggregateIsActiveUnlockRunning(int userId) {
-        if (!mStrongAuthTracker.isTrustAllowedForUser(userId)) {
-            return false;
-        }
         synchronized (mUserTrustState) {
             TrustState currentState = mUserTrustState.get(userId);
             if (currentState != TrustState.TRUSTED && currentState != TrustState.TRUSTABLE) {
                 return false;
             }
+        }
+        return aggregateIsTrustableOrWaitingForDowngrade(userId);
+    }
+
+    private boolean aggregateIsTrustableOrWaitingForDowngrade(int userId) {
+        if (!mStrongAuthTracker.isTrustAllowedForUser(userId)) {
+            return false;
         }
         for (int i = 0; i < mActiveAgents.size(); i++) {
             AgentInfo info = mActiveAgents.valueAt(i);
@@ -2080,8 +2107,8 @@ public class TrustManagerService extends SystemService {
         }
 
         /**
-         * Changes the lock status for the given user. This is only applicable to managed profiles,
-         * other users should be handled by Keyguard.
+         * Changes the lock status for the given user. This is applicable only to profiles that have
+         * a separate challenge. Other users are handled by Keyguard.
          */
         @Override
         public void setDeviceLockedForUser(int userId, boolean locked) {

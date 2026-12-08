@@ -16,12 +16,16 @@
 
 package android.graphics;
 
+import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.drawable.Drawable;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+
+import com.android.graphics.hwui.flags.Flags;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -40,14 +44,16 @@ import java.lang.annotation.RetentionPolicy;
 public final class Outline {
     private static final float RADIUS_UNDEFINED = Float.NEGATIVE_INFINITY;
 
-    /** @hide */
+    @Hide
     public static final int MODE_EMPTY = 0;
-    /** @hide */
+
+    @Hide
     public static final int MODE_ROUND_RECT = 1;
-    /** @hide */
+
+    @Hide
     public static final int MODE_PATH = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false,
             value = {
@@ -57,24 +63,28 @@ public final class Outline {
             })
     public @interface Mode {}
 
-    /** @hide */
+    @Hide
     @Mode
     public int mMode = MODE_EMPTY;
 
     /**
      * Only guaranteed to be non-null when mode == MODE_PATH
-     *
-     * @hide
      */
+    @Hide
     public Path mPath;
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public final Rect mRect = new Rect();
-    /** @hide */
+
+    @Hide
     public float mRadius = RADIUS_UNDEFINED;
-    /** @hide */
+
+    @Hide
     public float mAlpha;
+
+    @Hide
+    public boolean mOuterShadowOnly = false;
 
     /**
      * Constructs an empty Outline. Call one of the setter methods to make
@@ -153,6 +163,29 @@ public final class Outline {
     }
 
     /**
+     * Sets whether the shadow cast by this Outline should only be drawn outside the outline.
+     * <p>
+     * If enabled, the shadow under the outline area will be clipped out, the default value is
+     * {@code false}.
+     *
+     * @param outerShadowOnly whether to draw the shadow only outside the outline boundary
+     */
+    @FlaggedApi(Flags.FLAG_SET_BACKDROP_RENDER_EFFECT_API)
+    public void setOuterShadowOnly(boolean outerShadowOnly) {
+        mOuterShadowOnly = outerShadowOnly;
+    }
+
+    /**
+     * Returns whether the shadow cast by this Outline is only drawn outside the outline.
+     *
+     * @return true if the shadow is only drawn outside the outline boundary, false otherwise
+     */
+    @FlaggedApi(Flags.FLAG_SET_BACKDROP_RENDER_EFFECT_API)
+    public boolean isOuterShadowOnly() {
+        return mOuterShadowOnly;
+    }
+
+    /**
      * Replace the contents of this Outline with the contents of src.
      *
      * @param src Source outline to copy from.
@@ -168,6 +201,7 @@ public final class Outline {
         mRect.set(src.mRect);
         mRadius = src.mRadius;
         mAlpha = src.mAlpha;
+        mOuterShadowOnly = src.mOuterShadowOnly;
     }
 
     /**

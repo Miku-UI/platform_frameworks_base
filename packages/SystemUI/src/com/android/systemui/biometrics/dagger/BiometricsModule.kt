@@ -18,6 +18,8 @@ package com.android.systemui.biometrics.dagger
 
 import android.content.Context
 import android.content.res.Resources
+import android.hardware.biometrics.IBiometricService
+import android.os.ServiceManager
 import android.view.Display
 import com.android.app.displaylib.PerDisplayRepository
 import com.android.internal.R
@@ -36,6 +38,7 @@ import com.android.systemui.biometrics.data.repository.FingerprintPropertyReposi
 import com.android.systemui.biometrics.data.repository.FingerprintPropertyRepositoryImpl
 import com.android.systemui.biometrics.data.repository.PromptRepository
 import com.android.systemui.biometrics.data.repository.PromptRepositoryImpl
+import com.android.systemui.biometrics.domain.startable.FingerprintWatchdogStartable
 import com.android.systemui.biometrics.plugins.AuthContextPlugins
 import com.android.systemui.biometrics.udfps.BoundingBoxOverlapDetector
 import com.android.systemui.biometrics.udfps.EllipseOverlapDetector
@@ -60,13 +63,19 @@ import java.util.concurrent.Executor
 import javax.inject.Qualifier
 
 /** Dagger module for all things biometric. */
-@Module(includes = [CameraSensorPrivacyModule::class])
+@Module(includes = [CameraSensorPrivacyModule::class, UdfpsThreadModule::class])
 interface BiometricsModule {
     /** Starts AuthController. */
     @Binds
     @IntoMap
     @ClassKey(AuthController::class)
     fun bindAuthControllerStartable(service: AuthController): CoreStartable
+
+    /** Starts PromptRepositoryImpl. */
+    @Binds
+    @IntoMap
+    @ClassKey(PromptRepositoryImpl::class)
+    fun bindPromptRepositoryStartable(impl: PromptRepositoryImpl): CoreStartable
 
     /** Listen to config changes for AuthController. */
     @Binds
@@ -103,11 +112,22 @@ interface BiometricsModule {
         impl: FingerprintPropertyRepositoryImpl
     ): FingerprintPropertyRepository
 
+    @Binds
+    @IntoMap
+    @ClassKey(FingerprintWatchdogStartable::class)
+    fun bindFingerprintWatchdogStartable(service: FingerprintWatchdogStartable): CoreStartable
+
     @BindsOptionalOf fun authContextPlugins(): AuthContextPlugins
 
     @BindsOptionalOf fun deviceEntryUnlockTrackerViewBinder(): DeviceEntryUnlockTrackerViewBinder
 
     companion object {
+        @Provides
+        fun providesBiometricService(): IBiometricService? =
+            IBiometricService.Stub.asInterface(
+                ServiceManager.waitForService(Context.BIOMETRIC_SERVICE)
+            )
+
         @Provides
         @SysUISingleton
         fun displayStateRepository(

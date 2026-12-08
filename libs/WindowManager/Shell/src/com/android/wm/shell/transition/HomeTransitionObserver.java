@@ -20,10 +20,12 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.os.UserHandle.USER_NULL;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_GOING_AWAY;
+import static android.view.WindowManager.TRANSIT_NONE;
 import static android.view.WindowManager.TRANSIT_WAKE;
 import static android.window.TransitionInfo.FLAG_BACK_GESTURE_ANIMATED;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 
+import static com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP;
 import static com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_CONVERT_TO_BUBBLE;
 import static com.android.wm.shell.transition.Transitions.TransitionObserver;
@@ -75,6 +77,7 @@ public class HomeTransitionObserver implements TransitionObserver,
     private int mListenerUserId = USER_NULL; // UserId associated with the registered listener.
     private final Map<Integer, UpdateParameters> mHomeUpdateForUser = new HashMap<>();
     private final Map<Integer, Boolean> mDesktopVisibilityForUser = new HashMap<>();
+    private final Map<IBinder, Integer> mTransitionTypes = new HashMap<>();
 
 
     public HomeTransitionObserver(@NonNull Context context,
@@ -90,7 +93,7 @@ public class HomeTransitionObserver implements TransitionObserver,
         mShellController = shellController;
         mDesksOrganizer = desksOrganizer;
 
-        mTrackDesktopVisibility = desktopState.getShouldShowHomeBehindDesktop();
+        mTrackDesktopVisibility = desktopState.shouldShowHomeBehindDesktop(context.getDisplayId());
 
         shellInit.addInitCallback(this::onInit, this);
     }
@@ -111,6 +114,7 @@ public class HomeTransitionObserver implements TransitionObserver,
             @NonNull TransitionInfo info,
             @NonNull SurfaceControl.Transaction startTransaction,
             @NonNull SurfaceControl.Transaction finishTransaction) {
+        mTransitionTypes.put(transition, info.getType());
         Boolean desktopUpdate = updateDesktopVisibilityForUser(info);
         UpdateParameters homeStateUpdate = updateHomeVisibilityForUser(info);
 
@@ -142,12 +146,19 @@ public class HomeTransitionObserver implements TransitionObserver,
             return;
         }
 
+        if (info.getType() == TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP
+                && mPendingStartDragTransition != null) {
+            // If pending transition was set for desktop mode drag to desktop start, delay launcher
+            // UI visibility update until the start drag transition completes.
+            return;
+        }
+
         if (mTrackDesktopVisibility && desktopUpdate == null) {
             desktopUpdate = mDesktopVisibilityForUser.get(mListenerUserId);
         }
 
         mPendingStartDragTransition = null;
-        notifyHomeVisibilityChangedForUpdates(homeStateUpdate, desktopUpdate);
+        notifyHomeVisibilityChangedForUpdates(homeStateUpdate, desktopUpdate, false);
     }
 
     private void storePendingStartDragTransition(IBinder transition) {
@@ -280,11 +291,14 @@ public class HomeTransitionObserver implements TransitionObserver,
 
     @Override
     public void onTransitionMerged(@NonNull IBinder merged,
-            @NonNull IBinder playing) {}
+            @NonNull IBinder playing) {
+        mTransitionTypes.remove(merged);
+    }
 
     @Override
-    public void onTransitionFinished(@NonNull IBinder transition,
-            boolean aborted) {
+    public void onTransitionFinished(@NonNull IBinder transition, boolean aborted) {
+        final int transitionType = mTransitionTypes.getOrDefault(transition, TRANSIT_NONE);
+        mTransitionTypes.remove(transition);
         // Handle the case where the DragToDesktop START transition is interrupted and we never
         // receive a CANCEL/END transition.
         if (mPendingStartDragTransition == null
@@ -296,7 +310,8 @@ public class HomeTransitionObserver implements TransitionObserver,
         UpdateParameters pendingHomeState = mHomeUpdateForUser.get(mListenerUserId);
         Boolean pendingDesktopVisibility =
                 mTrackDesktopVisibility ? mDesktopVisibilityForUser.get(mListenerUserId) : null;
-        notifyHomeVisibilityChangedForUpdates(pendingHomeState, pendingDesktopVisibility);
+        notifyHomeVisibilityChangedForUpdates(pendingHomeState, pendingDesktopVisibility,
+                transitionType == TRANSIT_DESKTOP_MODE_START_DRAG_TO_DESKTOP);
     }
 
     /**
@@ -317,7 +332,8 @@ public class HomeTransitionObserver implements TransitionObserver,
             UpdateParameters pendingHomeState = mHomeUpdateForUser.get(userId);
             Boolean pendingDesktopVisibility =
                     mTrackDesktopVisibility ? mDesktopVisibilityForUser.get(userId) : null;
-            notifyHomeVisibilityChangedForUpdates(pendingHomeState, pendingDesktopVisibility);
+            notifyHomeVisibilityChangedForUpdates(pendingHomeState, pendingDesktopVisibility,
+                    false);
         } else {
             mListener.unregister();
             mListenerUserId = USER_NULL;
@@ -331,15 +347,17 @@ public class HomeTransitionObserver implements TransitionObserver,
      * @param waking true when the device is waking as part of the transition, false otherwise.
      */
     public void notifyHomeVisibilityChanged(
-            boolean isVisible, boolean keyguardGoingAway, boolean waking, boolean behindDesk) {
+            boolean isVisible, boolean keyguardGoingAway, boolean waking, boolean behindDesk,
+            boolean skipHomeRevealAnimation) {
         if (mListener != null) {
             mListener.call(l -> l.onHomeVisibilityChanged(isVisible, keyguardGoingAway || waking,
-                    behindDesk));
+                    behindDesk, skipHomeRevealAnimation));
         }
     }
 
     private void notifyHomeVisibilityChangedForUpdates(
-            @Nullable UpdateParameters homeState, @Nullable Boolean desktopState) {
+            @Nullable UpdateParameters homeState, @Nullable Boolean desktopState,
+            boolean skipHomeRevealAnimation) {
         if (homeState == null && desktopState == null) {
             return;
         }
@@ -349,7 +367,8 @@ public class HomeTransitionObserver implements TransitionObserver,
                 homeVisible,
                 homeState != null && homeState.mKeyguardGoingAway,
                 homeState != null && homeState.mWaking,
-                homeVisible && desktopState != null && desktopState);
+                homeVisible && desktopState != null && desktopState,
+                skipHomeRevealAnimation);
     }
 
     @Override
@@ -367,6 +386,7 @@ public class HomeTransitionObserver implements TransitionObserver,
      */
     public void invalidate(Transitions transitions) {
         transitions.unregisterObserver(this);
+        mTransitionTypes.clear();
         if (mListener != null) {
             // Unregister the listener to ensure any registered binder death recipients are unlinked
             mListener.unregister();

@@ -28,17 +28,6 @@ import static android.content.pm.ActivityInfo.reverseOrientation;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.TITLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.IdentifierProto.USER_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW_CONTAINER;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.CONFIGURATION_CONTAINER;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.IDENTIFIER;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.ORIENTATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.SURFACE_ANIMATOR;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.SURFACE_CONTROL;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.VISIBLE;
-import static android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto.VISIBLE_REQUESTED;
 import static android.os.UserHandle.USER_NULL;
 import static android.view.SurfaceControl.Transaction;
 import static android.view.WindowInsets.Type.InsetsType;
@@ -47,6 +36,18 @@ import static android.view.WindowManager.LayoutParams.INVALID_WINDOW_TYPE;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ANIM;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_ORIENTATION;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SYNC_ENGINE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.HASH_CODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.TITLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.IdentifierProto.USER_ID;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerChildProto.WINDOW_CONTAINER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.CHILD_TOKENS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.CONFIGURATION_CONTAINER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.IDENTIFIER;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.ORIENTATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.SURFACE_ANIMATOR;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.SURFACE_CONTROL;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto.VISIBLE_REQUESTED;
 import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_ALL;
 import static com.android.server.wm.WindowContainer.AnimationFlags.CHILDREN;
 import static com.android.server.wm.WindowContainer.AnimationFlags.PARENTS;
@@ -64,10 +65,11 @@ import android.content.pm.ActivityInfo.ScreenOrientation;
 import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto;
 import android.os.Debug;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Pools;
@@ -90,6 +92,7 @@ import android.window.WindowContainerToken;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.protolog.ProtoLog;
+import com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto;
 import com.android.internal.util.ToBooleanFunction;
 import com.android.server.wm.SurfaceAnimator.Animatable;
 import com.android.server.wm.SurfaceAnimator.AnimationType;
@@ -114,6 +117,10 @@ import java.util.function.Predicate;
  * The test class is {@link WindowContainerTests} which must be kept up-to-date and ran anytime
  * changes are made to this class.
  */
+@TrackedType(
+        entryPointProto = WINDOW_CONTAINER,
+        parentProto = CONFIGURATION_CONTAINER,
+        identityHashProto = {IDENTIFIER, HASH_CODE})
 class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<E>
         implements Comparable<WindowContainer>, Animatable, Identifiable {
 
@@ -164,11 +171,14 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
 
     // List of children for this window container. List is in z-order as the children appear on
     // screen with the top-most window container at the tail of the list.
+    @TrackedField(transform = TrackedField.Transform.IDENTITY_HASH,
+            proto = {CHILD_TOKENS, HASH_CODE})
     protected final ArrayList<E> mChildren = new ArrayList<E>();
 
     // The specified orientation for this window container.
     // Shouldn't be accessed directly since subclasses can override getOverrideOrientation.
     @ScreenOrientation
+    @TrackedField(proto = ORIENTATION)
     private int mOverrideOrientation = SCREEN_ORIENTATION_UNSET;
 
     /**
@@ -183,6 +193,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     // The display this window container is on.
     protected DisplayContent mDisplayContent;
 
+    @TrackedField(proto = SURFACE_CONTROL)
     protected SurfaceControl mSurfaceControl;
     private int mLastLayer = 0;
     private SurfaceControl mLastRelativeToLayer = null;
@@ -197,6 +208,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     /**
      * Applied as part of the animation pass in "prepareSurfaces".
      */
+    @TrackedField(proto = SURFACE_ANIMATOR)
     protected final SurfaceAnimator mSurfaceAnimator;
 
     /** The parent leash added for animation. */
@@ -252,6 +264,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
      * visibility ({@link #isVisible} - whether it has a surface showing on the screen) in
      * cases where an animation is on-going.
      */
+    @TrackedField(proto = VISIBLE_REQUESTED)
     protected boolean mVisibleRequested;
 
     /**
@@ -299,6 +312,11 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     private final List<WindowContainerListener> mListeners = new ArrayList<>();
 
     protected TrustedOverlayHost mOverlayHost;
+
+    /**
+     * See {@link #isRemovalRequested}.
+     */
+    private boolean mRemovalRequested = false;
 
     WindowContainer(WindowManagerService wms) {
         mWmService = wms;
@@ -847,6 +865,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         }
         onChildVisibleRequestedChanged(child);
         onChildPositionChanged(child);
+        onChildRemovalRequestedChanged(child);
     }
 
     /**
@@ -876,6 +895,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         }
         onChildVisibleRequestedChanged(null);
         onChildPositionChanged(child);
+        onChildRemovalRequestedChanged(null);
     }
 
     /**
@@ -886,6 +906,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
      */
     @CallSuper
     void removeImmediately() {
+        mWmService.mEmbeddedWindowController.onWindowContainerRemoved(this);
+
         while (!mChildren.isEmpty()) {
             final E child = mChildren.getLast();
             child.removeImmediately();
@@ -1095,7 +1117,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
      *
      * @param dc The display this container is on after changes.
      */
-    void onDisplayChanged(DisplayContent dc) {
+    void onDisplayChanged(@NonNull DisplayContent dc) {
         final boolean displayContentChanged = (mDisplayContent != dc);
         if (mDisplayContent != null && displayContentChanged) {
             if (asWindowState() == null) {
@@ -1103,7 +1125,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
             }
         }
         mDisplayContent = dc;
-        if (dc != null && dc != this && mPendingTransaction != null) {
+        if (dc != this && mPendingTransaction != null) {
             dc.getPendingTransaction().merge(mPendingTransaction);
             mPendingTransaction = null;
         }
@@ -1374,6 +1396,38 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     }
 
     /**
+     * This indicates whether this window is slated for removal and is going to be removed from
+     * the hierarchy via {@link #handleCompleteDeferredRemoval} once this is possible (e.g. once the
+     * cleanup for its children is done).
+     */
+    boolean isRemovalRequested() {
+        return mRemovalRequested;
+    }
+
+    /**
+     * Set/unset the window request for removal (see {@link #isRemovalRequested}).
+     */
+    void setRemovalRequested(boolean removalRequested) {
+        if (mRemovalRequested == removalRequested) {
+            return;
+        }
+        mRemovalRequested = removalRequested;
+
+        final WindowContainer parent = getParent();
+        if (parent != null) {
+            parent.onChildRemovalRequestedChanged(this);
+        }
+    }
+
+    /**
+     * Listen to changes of removal request on children.
+     *
+     * @param child The changed or added child. `null` if a child was removed.
+     */
+    void onChildRemovalRequestedChanged(@Nullable WindowContainer child) {
+    }
+
+    /**
      * Removes the containers which were deferred.
      *
      * @return {@code true} if there is still a removal being deferred.
@@ -1422,7 +1476,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
      * @return {@code true} if it handles or will handle orientation change in the future; {@code
      *         false} if it won't handle the change at anytime.
      */
-    boolean handlesOrientationChangeFromDescendant(int orientation) {
+    boolean handlesOrientationChangeFromDescendant(@ScreenOrientation int orientation) {
         final WindowContainer parent = getParent();
         return parent != null && parent.handlesOrientationChangeFromDescendant(orientation);
     }
@@ -1532,10 +1586,9 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     @ScreenOrientation
     int setOrientation(@ScreenOrientation int requestedOrientation,
             @Nullable WindowContainer requestingContainer) {
-        if (getOverrideOrientation() == requestedOrientation) {
-            return requestedOrientation;
+        if (!setOverrideOrientation(requestedOrientation)) {
+            return getOverrideOrientation();
         }
-        setOverrideOrientation(requestedOrientation);
         final WindowContainer parent = getParent();
         if (parent == null) {
             return requestedOrientation;
@@ -1634,8 +1687,13 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         return mOverrideOrientation;
     }
 
-    protected void setOverrideOrientation(@ScreenOrientation int orientation) {
+    /** Returns {@code true} if the orientation has changed. */
+    final boolean setOverrideOrientation(@ScreenOrientation int orientation) {
+        if (mOverrideOrientation == orientation) {
+            return false;
+        }
         mOverrideOrientation = orientation;
+        return true;
     }
 
     /**
@@ -1671,18 +1729,6 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         return false;
     }
 
-    /**
-     * Returns true if this container fills its parent by policy or bounds.
-     *
-     * Note: this does not necessarily mean the container "occludes" its siblings or affects their
-     * lifecycle. A container may fill its parent but have no content in it, so it would be
-     * equivalent to not existing.
-     *
-     * TODO b/409417223 - remove this method and replace it with #matchParentBounds
-     */
-    boolean fillsParentBounds() {
-        return matchParentBounds();
-    }
 
     /**
      * Returns true if this container or its children have content that fills it.
@@ -1990,8 +2036,10 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
                 true /* traverseTopToBottom */);
     }
 
-    ActivityRecord getTopMostVisibleFreeformActivity() {
-        return getActivity(r -> r.isVisible() && r.inFreeformWindowingMode(),
+    ActivityRecord getTopMostVisibleNonAotFreeformActivity() {
+        return getActivity(r -> r.isVisible() && r.inFreeformWindowingMode()
+                && !r.isAlwaysOnTop()
+                && (r.getTask() == null || !r.getTask().isAlwaysOnTop()),
                 true /* traverseTopToBottom */);
     }
 
@@ -2704,7 +2752,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
 
     /**
      * Write to a protocol buffer output stream. Protocol buffer message definition is at
-     * {@link android.internal.perfetto.protos.Windowmanagerservice.WindowContainerProto}.
+     * {@link com.android.internal.tracing.winscope.protos.Windowmanagerservice.WindowContainerProto}.
      *
      * @param proto     Stream to write the WindowContainer object to.
      * @param fieldId   Field Id of the WindowContainer as defined in the parent message.
@@ -2937,7 +2985,11 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         if (mDisplayContent.inTransition()) return false;
 
         // Screenshots are turned off when PiP is undergoing changes.
-        return ActivityTaskManagerService.isPip2ExperimentEnabled() || !isPipChange();
+        // TODO(b/535717681): Keep screenshots off for TV PiP2 to avoid covering the menu for now,
+        // but investigate long-term solution to lower snapshot layer.
+        final boolean isTv = mWmService.mContext.getPackageManager()
+                .hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK);
+        return (ActivityTaskManagerService.isPip2ExperimentEnabled() && !isTv) || !isPipChange();
     }
 
     /** Returns true if WC is pinned and undergoing changes. */
@@ -2974,12 +3026,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     }
 
     boolean okToAnimate() {
-        return okToAnimate(false /* ignoreFrozen */, false /* ignoreScreenOn */);
-    }
-
-    boolean okToAnimate(boolean ignoreFrozen, boolean ignoreScreenOn) {
         final DisplayContent dc = getDisplayContent();
-        return dc != null && dc.okToAnimate(ignoreFrozen, ignoreScreenOn);
+        return dc != null && dc.okToAnimate();
     }
 
     @Override
@@ -3359,7 +3407,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
 
     @Nullable
     static WindowContainer fromBinder(IBinder binder) {
-        return RemoteToken.fromBinder(binder).getContainer();
+        RemoteToken token = RemoteToken.fromBinder(binder);
+        return token != null ? token.getContainer() : null;
     }
 
     @NonNull
@@ -3385,7 +3434,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         }
 
         static RemoteToken fromBinder(IBinder binder) {
-            return (RemoteToken) binder;
+            return binder instanceof RemoteToken ? (RemoteToken) binder : null;
         }
 
         WindowContainerToken toWindowContainerToken() {
@@ -3608,10 +3657,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         // since the previous buffer was already synced and is still held in a transaction.
         // Resetting syncState violates the policies outlined in BlastSyncEngine.md so for now
         // disable this when shell transitions is disabled.
-        if (mTransitionController.isShellTransitionsEnabled()) {
-            mSyncState = SYNC_STATE_NONE;
-            mSyncMethodOverride = BLASTSyncEngine.METHOD_UNDEFINED;
-        }
+        mSyncState = SYNC_STATE_NONE;
+        mSyncMethodOverride = BLASTSyncEngine.METHOD_UNDEFINED;
         prepareSync();
     }
 
@@ -3632,8 +3679,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
         mListeners.add(listener);
         // Also register to ConfigurationChangeListener to receive configuration changes.
         registerConfigurationChangeListener(listener, shouldDispatchConfig);
-        if (shouldDispatchConfig) {
-            listener.onDisplayChanged(getDisplayContent());
+        if (shouldDispatchConfig && mDisplayContent != null) {
+            listener.onDisplayChanged(mDisplayContent);
         }
     }
 

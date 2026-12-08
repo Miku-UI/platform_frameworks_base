@@ -22,7 +22,9 @@ import static org.testng.Assert.assertThrows;
 
 import android.content.pm.UserProperties;
 import android.os.Parcel;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Xml;
 
 import androidx.test.filters.MediumTest;
@@ -31,6 +33,7 @@ import androidx.test.runner.AndroidJUnit4;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -53,8 +56,12 @@ import java.util.function.Supplier;
 @MediumTest
 public class UserManagerServiceUserPropertiesTest {
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     /** Test that UserProperties can properly read the xml information that it writes. */
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_ADD_USER_PROPERTY_ACCEPT_SHARED_TOKENS)
     public void testWriteReadXml() throws Exception {
         final UserProperties defaultProps = new UserProperties.Builder()
                 .setShowInLauncher(21)
@@ -62,6 +69,7 @@ public class UserManagerServiceUserPropertiesTest {
                 .setShowInSettings(45)
                 .setShowInSharingSurfaces(78)
                 .setShowInQuietMode(12)
+                .setShowInUserSwitcher(93)
                 .setInheritDevicePolicy(67)
                 .setUseParentsContacts(false)
                 .setCrossProfileIntentFilterAccessControl(10)
@@ -75,12 +83,14 @@ public class UserManagerServiceUserPropertiesTest {
                 .setCrossProfileContentSharingStrategy(0)
                 .setProfileApiVisibility(34)
                 .setItemsRestrictedOnHomeScreen(false)
+                .setAcceptSharedTokens(false)
                 .build();
         final UserProperties actualProps = new UserProperties(defaultProps);
         actualProps.setShowInLauncher(14);
         actualProps.setShowInSettings(32);
         actualProps.setShowInSharingSurfaces(46);
         actualProps.setShowInQuietMode(27);
+        actualProps.setShowInUserSwitcher(24);
         actualProps.setInheritDevicePolicy(51);
         actualProps.setUseParentsContacts(true);
         actualProps.setCrossProfileIntentFilterAccessControl(20);
@@ -94,6 +104,7 @@ public class UserManagerServiceUserPropertiesTest {
         actualProps.setCrossProfileContentSharingStrategy(1);
         actualProps.setProfileApiVisibility(36);
         actualProps.setItemsRestrictedOnHomeScreen(true);
+        actualProps.setAcceptSharedTokens(true);
 
         // Write the properties to xml.
         final ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -117,6 +128,7 @@ public class UserManagerServiceUserPropertiesTest {
 
     /** Tests parcelling an object in which all properties are present. */
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_ADD_USER_PROPERTY_ACCEPT_SHARED_TOKENS)
     public void testParcelUnparcel() throws Exception {
         final UserProperties originalProps = new UserProperties.Builder()
                 .setShowInLauncher(2145)
@@ -127,11 +139,13 @@ public class UserManagerServiceUserPropertiesTest {
 
     /** Tests copying a UserProperties object varying permissions. */
     @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_ADD_USER_PROPERTY_ACCEPT_SHARED_TOKENS)
     public void testCopyLacksPermissions() throws Exception {
         final UserProperties defaultProps = new UserProperties.Builder()
                 .setShowInLauncher(2145)
                 .setStartWithParent(true)
                 .setShowInSettings(3452)
+                .setShowInUserSwitcher(1829)
                 .setInheritDevicePolicy(1732)
                 .setMediaSharedWithParent(true)
                 .setDeleteAppWithParent(true)
@@ -140,17 +154,20 @@ public class UserManagerServiceUserPropertiesTest {
                 .setAlwaysVisible(true)
                 .setProfileApiVisibility(110)
                 .setItemsRestrictedOnHomeScreen(false)
+                .setAcceptSharedTokens(true)
                 .build();
         final UserProperties orig = new UserProperties(defaultProps);
         orig.setShowInLauncher(2841);
         orig.setStartWithParent(false);
         orig.setShowInSettings(1437);
+        orig.setShowInUserSwitcher(3245);
         orig.setInheritDevicePolicy(9456);
         orig.setDeleteAppWithParent(false);
         orig.setAuthAlwaysRequiredToDisableQuietMode(true);
         orig.setAllowStoppingUserWithDelayedLocking(true);
         orig.setAlwaysVisible(false);
         orig.setItemsRestrictedOnHomeScreen(true);
+        orig.setAcceptSharedTokens(false);
 
         // Test every permission level. (Currently, it's linear so it's easy.)
         for (int permLevel = 0; permLevel < 4; permLevel++) {
@@ -179,11 +196,11 @@ public class UserManagerServiceUserPropertiesTest {
      * for the test {@link #testCopyLacksPermissions}.
      */
     private void verifyTestCopyLacksPermissions(
-            UserProperties orig,
-            UserProperties copy,
-            boolean exposeAll,
-            boolean hasManagePermission,
-            boolean hasQueryPermission) {
+        UserProperties orig,
+        UserProperties copy,
+        boolean exposeAll,
+        boolean hasManagePermission,
+        boolean hasQueryPermission) {
 
         // Items requiring exposeAll.
         assertEqualGetterOrThrows(orig::getStartWithParent, copy::getStartWithParent, exposeAll);
@@ -198,6 +215,8 @@ public class UserManagerServiceUserPropertiesTest {
         assertEqualGetterOrThrows(orig::getAlwaysVisible, copy::getAlwaysVisible, exposeAll);
         assertEqualGetterOrThrows(orig::getAllowStoppingUserWithDelayedLocking,
                 copy::getAllowStoppingUserWithDelayedLocking, exposeAll);
+        assertEqualGetterOrThrows(orig::getAcceptSharedTokens,
+                copy::getAcceptSharedTokens, exposeAll);
 
         // Items requiring hasManagePermission - put them here using hasManagePermission.
         assertEqualGetterOrThrows(orig::getShowInSettings, copy::getShowInSettings,
@@ -206,6 +225,8 @@ public class UserManagerServiceUserPropertiesTest {
                 copy::getUseParentsContacts, hasManagePermission);
         assertEqualGetterOrThrows(orig::isAuthAlwaysRequiredToDisableQuietMode,
                 copy::isAuthAlwaysRequiredToDisableQuietMode, hasManagePermission);
+        assertEqualGetterOrThrows(orig::getShowInUserSwitcher,
+                copy::getShowInUserSwitcher, hasManagePermission);
 
         // Items requiring hasQueryPermission - put them here using hasQueryPermission.
 
@@ -264,6 +285,7 @@ public class UserManagerServiceUserPropertiesTest {
                 actual.getShowInSharingSurfaces());
         assertThat(expected.getShowInQuietMode())
                 .isEqualTo(actual.getShowInQuietMode());
+        assertThat(expected.getShowInUserSwitcher()).isEqualTo(actual.getShowInUserSwitcher());
         assertThat(expected.getInheritDevicePolicy()).isEqualTo(actual.getInheritDevicePolicy());
         assertThat(expected.getUseParentsContacts()).isEqualTo(actual.getUseParentsContacts());
         assertThat(expected.getCrossProfileIntentFilterAccessControl())
@@ -285,5 +307,6 @@ public class UserManagerServiceUserPropertiesTest {
         assertThat(expected.getProfileApiVisibility()).isEqualTo(actual.getProfileApiVisibility());
         assertThat(expected.areItemsRestrictedOnHomeScreen())
                 .isEqualTo(actual.areItemsRestrictedOnHomeScreen());
+        assertThat(expected.getAcceptSharedTokens()).isEqualTo(actual.getAcceptSharedTokens());
     }
 }

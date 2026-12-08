@@ -64,6 +64,7 @@ import com.android.wm.shell.common.DisplayInsetsController;
 import com.android.wm.shell.common.DisplayLayout;
 import com.android.wm.shell.common.DockStateReader;
 import com.android.wm.shell.common.FloatingContentCoordinator;
+import com.android.wm.shell.common.HomeIntentProvider;
 import com.android.wm.shell.common.LaunchAdjacentController;
 import com.android.wm.shell.common.MultiInstanceHelper;
 import com.android.wm.shell.common.ShellExecutor;
@@ -108,12 +109,13 @@ import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.desktopmode.common.DefaultHomePackageSupplier;
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider;
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy;
+import com.android.wm.shell.desktopmode.multidesks.DesksController;
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer;
 import com.android.wm.shell.displayareahelper.DisplayAreaHelper;
 import com.android.wm.shell.displayareahelper.DisplayAreaHelperController;
 import com.android.wm.shell.freeform.FreeformComponents;
 import com.android.wm.shell.fullscreen.FullscreenTaskListener;
-import com.android.wm.shell.hidedisplaycutout.HideDisplayCutoutController;
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler;
 import com.android.wm.shell.keyguard.KeyguardTransitions;
 import com.android.wm.shell.onehanded.OneHanded;
@@ -160,8 +162,8 @@ import com.android.wm.shell.unfold.ShellUnfoldProgressProvider;
 import com.android.wm.shell.unfold.UnfoldAnimationController;
 import com.android.wm.shell.unfold.UnfoldTransitionHandler;
 import com.android.wm.shell.windowdecor.WindowDecorViewModel;
-import com.android.wm.shell.windowdecor.viewholder.AppHandleNotifier;
-import com.android.wm.shell.windowdecor.viewholder.AppHandles;
+import com.android.wm.shell.windowdecor.WindowDecorations;
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleNotifier;
 
 import com.google.android.msdl.domain.MSDLPlayer;
 
@@ -345,7 +347,8 @@ public abstract class WMShellBaseModule {
             CompatUIStatusManager compatUIStatusManager,
             DesktopState desktopState,
             Lazy<ActivityTransitionAnimator> activityTransitionAnimator,
-            Lazy<StartingWindowController> startingWindowController) {
+            Lazy<StartingWindowController> startingWindowController,
+            Lazy<Optional<BubbleHelper>> bubbleHelperLazy) {
         if (!context.getResources().getBoolean(R.bool.config_enableCompatUIController)) {
             return Optional.empty();
         }
@@ -379,7 +382,8 @@ public abstract class WMShellBaseModule {
                         desktopUserRepositories,
                         desktopState,
                         activityTransitionAnimator,
-                        startingWindowController));
+                        startingWindowController,
+                        bubbleHelperLazy));
     }
 
     @WMSingleton
@@ -562,6 +566,9 @@ public abstract class WMShellBaseModule {
     @BindsOptionalOf
     abstract ShellBackAnimationRegistry optionalBackAnimationRegistry();
 
+    @BindsOptionalOf
+    abstract DesksController optionalDesksController();
+
     //
     // PiP (optional feature)
     //
@@ -693,6 +700,13 @@ public abstract class WMShellBaseModule {
     @BindsOptionalOf
     abstract WindowDecorViewModel optionalWindowDecorViewModel();
 
+    @WMSingleton
+    @Provides
+    static Optional<WindowDecorations> provideWindowDecorations(
+            Optional<WindowDecorViewModel> viewModel) {
+        return viewModel.map(WindowDecorViewModel::asWindowDecorations);
+    }
+
     //
     // Unfold transition
     //
@@ -755,23 +769,6 @@ public abstract class WMShellBaseModule {
     }
 
     //
-    // Hide display cutout
-    //
-
-    @WMSingleton
-    @Provides
-    static Optional<HideDisplayCutoutController> provideHideDisplayCutoutController(Context context,
-            ShellInit shellInit,
-            ShellCommandHandler shellCommandHandler,
-            ShellController shellController,
-            DisplayController displayController,
-            @ShellMainThread ShellExecutor mainExecutor) {
-        return Optional.ofNullable(
-                HideDisplayCutoutController.create(context, shellInit, shellCommandHandler,
-                        shellController, displayController, mainExecutor));
-    }
-
-    //
     // One handed mode (optional feature)
     //
 
@@ -820,13 +817,14 @@ public abstract class WMShellBaseModule {
             TaskStackTransitionObserver taskStackTransitionObserver,
             @ShellMainThread ShellExecutor mainExecutor,
             DesktopState desktopState,
-            DesktopModeCompatPolicy desktopModeCompatPolicy
+            DesktopModeCompatPolicy desktopModeCompatPolicy,
+            FocusTransitionObserver focusTransitionObserver
     ) {
         return Optional.ofNullable(
                 RecentTasksController.create(context, shellInit, shellController,
                         shellCommandHandler, taskStackListener, activityTaskManager,
                         desktopUserRepositories, taskStackTransitionObserver, mainExecutor,
-                        desktopState, desktopModeCompatPolicy));
+                        desktopState, desktopModeCompatPolicy, focusTransitionObserver));
     }
 
     @BindsOptionalOf
@@ -855,14 +853,16 @@ public abstract class WMShellBaseModule {
             @ShellMainThread ShellExecutor mainExecutor,
             @ShellMainThread Handler mainHandler,
             @ShellAnimationThread ShellExecutor animExecutor,
+            @ShellAnimationThread Handler animHandler,
             TransitionLeashManager transitionLeashManager,
             RootTaskDisplayAreaOrganizer rootTaskDisplayAreaOrganizer,
             HomeTransitionObserver homeTransitionObserver,
-            FocusTransitionObserver focusTransitionObserver) {
+            FocusTransitionObserver focusTransitionObserver,
+            Lazy<Optional<DesktopTasksController>> desktopTasksController) {
         return new Transitions(context, shellInit, shellCommandHandler, shellController, organizer,
                 pool, displayController, displayInsetsController, mainExecutor, mainHandler,
-                animExecutor, transitionLeashManager, rootTaskDisplayAreaOrganizer,
-                homeTransitionObserver, focusTransitionObserver);
+                animExecutor, animHandler, transitionLeashManager, rootTaskDisplayAreaOrganizer,
+                homeTransitionObserver, focusTransitionObserver, desktopTasksController);
     }
 
     @WMSingleton
@@ -888,8 +888,9 @@ public abstract class WMShellBaseModule {
     @Provides
     static FocusTransitionObserver provideFocusTransitionObserver(
             ShellInit shellInit,
-            ShellCommandHandler shellCommandHandler) {
-        return new FocusTransitionObserver(shellInit, shellCommandHandler);
+            ShellCommandHandler shellCommandHandler,
+            DisplayController displayController) {
+        return new FocusTransitionObserver(shellInit, shellCommandHandler, displayController);
     }
 
     @BindsOptionalOf
@@ -901,12 +902,7 @@ public abstract class WMShellBaseModule {
     static Optional<InteractiveTasksTransitionObserver>
                 provideInteractiveTasksTransitionObserver(
             @DynamicOverride Optional<Lazy<InteractiveTasksTransitionObserver>> observer) {
-        return observer.flatMap((lazy) -> {
-            if (Flags.allowDragAndDropWhenInteractiveBugfix()) {
-                return Optional.of(lazy.get());
-            }
-            return Optional.empty();
-        });
+        return observer.flatMap((lazy) -> Optional.of(lazy.get()));
     }
 
     @WMSingleton
@@ -952,20 +948,26 @@ public abstract class WMShellBaseModule {
             ShellTaskOrganizer shellTaskOrganizer,
             DisplayController displayController,
             Transitions transitions,
+            Optional<DesktopTasksController> desktopTasksController,
+            Optional<HomeIntentProvider> homeIntentProvider,
             TaskStackListenerImpl taskStackListener,
             @ShellMainThread Handler mainHandler,
             @ShellMainThread ShellExecutor mainExecutor,
-            FocusTransitionObserver focusTransitionObserver) {
+            FocusTransitionObserver focusTransitionObserver,
+            DesktopState desktopState) {
         return new KeyguardTransitionHandler(
                 shellInit,
                 shellController,
                 shellTaskOrganizer,
                 displayController,
                 transitions,
+                desktopTasksController,
+                homeIntentProvider,
                 taskStackListener,
                 mainHandler,
                 mainExecutor,
-                focusTransitionObserver);
+                focusTransitionObserver,
+                desktopState);
     }
 
     @WMSingleton
@@ -974,6 +976,9 @@ public abstract class WMShellBaseModule {
             KeyguardTransitionHandler handler) {
         return handler.asKeyguardTransitions();
     }
+
+    @BindsOptionalOf
+    abstract HomeIntentProvider optionalHomeIntentProvider();
 
     //
     // Display areas
@@ -1197,7 +1202,7 @@ public abstract class WMShellBaseModule {
         // Lazy ensures that this provider will not be the cause the dependency is created
         // when it will not be returned due to the condition below.
         return desktopUserRepositories.flatMap((lazy) -> {
-            if (desktopState.canEnterDesktopMode()) {
+            if (desktopState.canEnterDesktopModeOrShowAppHandle()) {
                 return Optional.of(lazy.get());
             }
             return Optional.empty();
@@ -1225,6 +1230,27 @@ public abstract class WMShellBaseModule {
     }
 
     @BindsOptionalOf
+    @DynamicOverride
+    abstract DeskExitPolicy optionalDeskExitPolicy();
+
+    @WMSingleton
+    @Provides
+    static Optional<DeskExitPolicy> provideDeskExitPolicy(
+            DesktopState desktopState,
+            @DynamicOverride Optional<Lazy<DeskExitPolicy>> deskExitPolicy) {
+        // Use optional-of-lazy for the dependency that this provider relies on.
+        // Lazy ensures that this provider will not be the cause the dependency is created
+        // when it will not be returned due to the condition below.
+        return deskExitPolicy.flatMap((lazy) -> {
+            if (desktopState.canEnterDesktopMode()) {
+                return Optional.of(lazy.get());
+            }
+            return Optional.empty();
+        });
+    }
+
+
+    @BindsOptionalOf
     abstract DesktopWallpaperActivityTokenProvider optionalDesktopWallpaperActivityTokenProvider();
 
 
@@ -1233,14 +1259,8 @@ public abstract class WMShellBaseModule {
     static Optional<PackageUpdateController> providePackageUpdateController(
             @DynamicOverride Optional<Lazy<PackageUpdateController>> packageUpdateControllerLazy) {
         // Use optional-of-lazy for the dependency that this provider relies on.
-        // Lazy ensures that this provider will not be the cause the dependency is created
-        // when it will not be returned due to the condition below.
-        return packageUpdateControllerLazy.flatMap((lazy) -> {
-            if (com.android.window.flags.Flags.enableAppRestartAfterUpdate()) {
-                return Optional.of(lazy.get());
-            }
-            return Optional.empty();
-        });
+        // Lazy ensures that this provider will not be the cause the dependency is created.
+        return packageUpdateControllerLazy.map(Lazy::get);
     }
 
     @BindsOptionalOf
@@ -1295,11 +1315,6 @@ public abstract class WMShellBaseModule {
     // AppHandle
     //
 
-    @WMSingleton
-    @Provides
-    static Optional<AppHandles> provideAppHandles(Optional<AppHandleNotifier> appHandleNotifier) {
-        return appHandleNotifier.map(AppHandleNotifier::asAppHandleImpl);
-    }
 
     @BindsOptionalOf
     abstract AppHandleNotifier getAppHandleNotifier();
@@ -1323,6 +1338,7 @@ public abstract class WMShellBaseModule {
     @WMSingleton
     @ShellCreateTrigger
     @Provides
+    @SuppressWarnings("UnusedVariable")
     static Object provideIndependentShellComponentsToCreate(
             DisplayController displayController,
             DisplayImeController displayImeController,
@@ -1339,8 +1355,6 @@ public abstract class WMShellBaseModule {
             Optional<RecentsTransitionHandler> recentsTransitionHandlerOptional,
             Optional<OneHandedController> oneHandedControllerOptional,
             Optional<AppZoomOutController> appZoomOutControllerOptional,
-            Optional<AppHandles> appHandlesOptional,
-            Optional<HideDisplayCutoutController> hideDisplayCutoutControllerOptional,
             Optional<ActivityEmbeddingController> activityEmbeddingOptional,
             Optional<MixedTransitionHandler> mixedTransitionHandler,
             Transitions transitions,

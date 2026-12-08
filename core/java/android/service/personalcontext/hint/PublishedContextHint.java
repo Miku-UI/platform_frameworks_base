@@ -17,6 +17,7 @@
 package android.service.personalcontext.hint;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -24,7 +25,6 @@ import android.annotation.TestApi;
 import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
-import android.service.personalcontext.insight.ContextInsight;
 import android.text.TextUtils;
 
 import java.security.GeneralSecurityException;
@@ -55,27 +55,32 @@ import javax.crypto.spec.SecretKeySpec;
  * {@link ContextInsight} is published with the hint. The insight will not be delivered to the
  * renderers if the signature is invalid.
  *
- * @hide
+ * @deprecated Use {@link android.app.personalcontext.hint.PublishedContextHint} instead.
  */
+// TODO(b/516534291): Mark this as deprecated.
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@Deprecated
 public final class PublishedContextHint {
-    /** @hide */
     @TestApi
     public static final String HMAC_ALGORITHM = "HmacSHA256";
 
-    private final @NonNull byte[] mHash;
-    private final @NonNull ContextHintWrapper mContextHintWrapper;
-    private final @NonNull List<PublishedContextHint> mAttributionHints;
-    private final @Nullable String mOriginatingPackageName;
-    private final @NonNull Set<RenderToken> mRenderTokens;
+    private final @Nullable ContextHint mHint;
 
-    private PublishedContextHint(
+    private final @Nullable byte[] mHash;
+    private final @Nullable ContextHintWrapper mContextHintWrapper;
+    private final @Nullable List<PublishedContextHint> mAttributionHints;
+    private final @Nullable String mOriginatingPackageName;
+    private final @Nullable Set<RenderToken> mRenderTokens;
+
+    @Hide
+    public PublishedContextHint(
             @NonNull byte[] hash,
             @NonNull ContextHintWrapper contextHint,
             @NonNull List<PublishedContextHint> attributionHints,
             @Nullable String originatingPackageName,
             @Nullable Set<RenderToken> renderTokens) {
+        mHint = null;
         mHash = hash;
         mContextHintWrapper = contextHint;
         mAttributionHints = attributionHints;
@@ -83,11 +88,22 @@ public final class PublishedContextHint {
         mRenderTokens = renderTokens;
     }
 
+    @Hide
+    public PublishedContextHint(@NonNull ContextHint hint) {
+        mHint = Objects.requireNonNull(hint);
+        mHash = null;
+        mContextHintWrapper = new ContextHintWrapper(hint);
+        mAttributionHints = null;
+        mOriginatingPackageName = null;
+        mRenderTokens = null;
+    }
+
     /**
      * Used by {@link PublishedContextHintWrapper#CREATOR}.
-     * @hide
      */
+    @Hide
     public PublishedContextHint(Parcel source) {
+        mHint = null;
         mHash = Objects.requireNonNull(source.createByteArray());
         mContextHintWrapper = Objects.requireNonNull(
                 source.readParcelable(/* loader= */ null, ContextHintWrapper.class));
@@ -101,7 +117,7 @@ public final class PublishedContextHint {
         mOriginatingPackageName = source.readString8();
 
         final ArrayList<RenderToken> renderTokens = new ArrayList<>();
-        source.readParcelableList(renderTokens, /* leader= */ null, RenderToken.class);
+        source.readParcelableList(renderTokens, /* loader= */ null, RenderToken.class);
 
         mRenderTokens = new HashSet<>(renderTokens);
     }
@@ -109,12 +125,22 @@ public final class PublishedContextHint {
     /** Returns the {@link ContextHint} contained in this wrapper. */
     @NonNull
     public ContextHint getContextHint() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return mHint;
+        }
         return mContextHintWrapper.getContextHint();
     }
 
     /** Returns the {@link PublishedContextHint} hints that were used to create this hint. */
     @NonNull
     public Set<PublishedContextHint> getAttributionHints() {
+        if (Flags.surfaceBasedWorkflows()) {
+            final Set<PublishedContextHint> publishedAttributionHints = new HashSet<>();
+            for (ContextHint attributionHint : mHint.getAttributionHints()) {
+                publishedAttributionHints.add(new PublishedContextHint(attributionHint));
+            }
+            return publishedAttributionHints;
+        }
         // Note that order matters for signing the data. We continue to internally store the
         // attribution hints as a list to guarantee the signature stays intact and instead create
         // a copy to expose it externally as a set.
@@ -133,6 +159,9 @@ public final class PublishedContextHint {
      */
     @NonNull
     public String getOriginatingPackage() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return mHint.getPublishingPackage();
+        }
         if (TextUtils.isEmpty(mOriginatingPackageName)) {
             // matches behavior of Context#getPackageName
             return "android";
@@ -140,31 +169,59 @@ public final class PublishedContextHint {
         return mOriginatingPackageName;
     }
 
+    /**
+     * Returns the package that originated this hint without fallback to "android".
+     */
+    @Hide
+    @Nullable
+    public String getRawOriginatingPackage() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return mHint.getPublishingPackage();
+        }
+        return mOriginatingPackageName;
+    }
+
     /** Returns the {@link RenderToken}s that are associated with this hint. */
     @NonNull
     public Set<RenderToken> getRenderTokens() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return mHint.getRenderTokens();
+        }
         return mRenderTokens;
     }
 
     /**
      * Checks that the data hasn't been tampered with.
-     * @hide
      */
     @TestApi
     public boolean isSignatureValid(@NonNull SecretKeySpec secretKey)
             throws GeneralSecurityException {
-        return Arrays.equals(mHash, signData(
+        if (Flags.surfaceBasedWorkflows()) {
+            return true;
+        }
+        if (!Arrays.equals(mHash, signData(
                 mContextHintWrapper,
                 mAttributionHints,
                 mOriginatingPackageName,
                 mRenderTokens,
-                secretKey));
+                secretKey))) {
+            return false;
+        }
+
+        for (PublishedContextHint attributionHint : mAttributionHints) {
+            if (!attributionHint.isSignatureValid(secretKey)) return false;
+        }
+
+        return true;
     }
 
     @Override
     public boolean equals(Object o) {
         if (o == null || getClass() != o.getClass()) return false;
         final PublishedContextHint that = (PublishedContextHint) o;
+        if (Flags.surfaceBasedWorkflows()) {
+            return Objects.equals(mHint, that.mHint);
+        }
         return Objects.equals(mContextHintWrapper, that.mContextHintWrapper)
                 && Objects.equals(mAttributionHints, that.mAttributionHints)
                 && Objects.equals(mOriginatingPackageName, that.mOriginatingPackageName)
@@ -174,6 +231,9 @@ public final class PublishedContextHint {
 
     @Override
     public int hashCode() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return mHint.hashCode();
+        }
         return Objects.hash(
                 mContextHintWrapper,
                 mAttributionHints,
@@ -184,6 +244,11 @@ public final class PublishedContextHint {
 
     @Override
     public String toString() {
+        if (Flags.surfaceBasedWorkflows()) {
+            return "PublishedContextHint{"
+                    + "contextHint=" + mHint
+                    + '}';
+        }
         return "PublishedContextHint{"
                 + "contextHint=" + mContextHintWrapper.getContextHint()
                 + ", originatingPackageName='" + mOriginatingPackageName + '\''
@@ -191,11 +256,14 @@ public final class PublishedContextHint {
                 + '}';
     }
 
-    /**
-     * Used by {@link PublishedContextHintWrapper#writeToParcel(Parcel, int)}.
-     *
-     * @hide
-     */
+    @Hide
+    @Nullable
+    public byte[] getSignature() {
+        return mHash;
+    }
+
+    /** Used by {@link PublishedContextHintWrapper#writeToParcel(Parcel, int)}. */
+    @Hide
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeByteArray(mHash);
         dest.writeParcelable(mContextHintWrapper, 0);
@@ -205,23 +273,20 @@ public final class PublishedContextHint {
     }
 
     /**
-     * Utility method to unwrap a collection of {@link PublishedContextHint} into a list of
-     * {@link ContextHint}.
-     *
-     * @hide
+     * Utility method to unwrap a collection of {@link PublishedContextHint} into a list of {@link
+     * ContextHint}.
      */
+    @Hide
     @NonNull
-    public static List<ContextHint> unwrapList(
-            @NonNull Collection<PublishedContextHint> wrappers) {
+    public static List<ContextHint> unwrapList(@NonNull Collection<PublishedContextHint> wrappers) {
         return unwrapInto(wrappers, new ArrayList<>());
     }
 
     /**
-     * Utility method to unwrap a collection of {@link PublishedContextHint} into a collection
-     * of {@link ContextHint}.
-     *
-     * @hide
+     * Utility method to unwrap a collection of {@link PublishedContextHint} into a collection of
+     * {@link ContextHint}.
      */
+    @Hide
     @NonNull
     public static <T extends Collection<ContextHint>> T unwrapInto(
             @NonNull Collection<PublishedContextHint> wrappers,
@@ -241,8 +306,9 @@ public final class PublishedContextHint {
         final Parcel scratch = Parcel.obtain();
         try {
             contextHintWrapper.getContextHint().writeToSignatureParcel(scratch);
-            scratch.writeParcelableList(
-                    PublishedContextHintWrapper.wrapList(attributionHints), 0);
+            for (PublishedContextHint attributionHint : attributionHints) {
+                scratch.writeByteArray(attributionHint.mHash);
+            }
             scratch.writeString(originatingPackageName);
             for (RenderToken renderToken : orderRenderTokens(renderTokens)) {
                 scratch.writeParcelable(renderToken, 0);
@@ -265,7 +331,6 @@ public final class PublishedContextHint {
 
     /**
      * Builder for {@link PublishedContextHint}.
-     * @hide
      */
     @TestApi
     public static final class Builder {
@@ -274,12 +339,19 @@ public final class PublishedContextHint {
         private final @NonNull SecretKeySpec mSecretKey;
         private @Nullable String mOriginatingPackageName;
         private final @Nullable Set<RenderToken> mRenderTokens = new HashSet<>();
+        private final @Nullable ContextHint mHint;
 
-        /** @hide */
+        @Hide
         public Builder(
                 @NonNull ContextHintWrapper contextHintWrapper, @NonNull SecretKeySpec secretKey) {
             mContextHintWrapper = contextHintWrapper;
             mSecretKey = secretKey;
+            if (Flags.surfaceBasedWorkflows()) {
+                mHint = Objects.requireNonNull(contextHintWrapper.getContextHint());
+                mOriginatingPackageName = "android";
+            } else {
+                mHint = null;
+            }
         }
 
         /** Used by CTS tests to create an instance of {@link PublishedContextHint}. */
@@ -318,6 +390,12 @@ public final class PublishedContextHint {
         /** Signs the data pieces and builds an instance of {@link PublishedContextHint}. */
         @NonNull
         public PublishedContextHint build() throws GeneralSecurityException {
+            if (Flags.surfaceBasedWorkflows()) {
+                return new PublishedContextHint(mHint.attachPublisherInfo(
+                        mOriginatingPackageName,
+                        PublishedContextHint.unwrapList(mAttributionHints),
+                        mRenderTokens));
+            }
             // Build the new instance.
             return new PublishedContextHint(
                     signData(

@@ -27,7 +27,7 @@ import com.android.compose.animation.scene.animateContentFloatAsState
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.notifications.ui.composable.SnoozableHeadsUpNotificationPlaceholder
+import com.android.systemui.notifications.ui.composable.SnoozableHeadsUpPlaceholder
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.Scene
@@ -52,6 +52,7 @@ constructor(
     private val actionsViewModel: OccludedUserActionsViewModel by lazy { viewModelFactory.create() }
 
     override val userActions: Flow<Map<UserAction, UserActionResult>> = actionsViewModel.actions
+    override val userActionsInitialized = actionsViewModel.actionsInitialized
 
     override val alwaysCompose: Boolean = false
 
@@ -66,7 +67,7 @@ constructor(
             key = QuickSettings.SharedValues.TilesSquishiness,
         )
         Spacer(modifier.fillMaxSize())
-        SnoozableHeadsUpNotificationPlaceholder(
+        SnoozableHeadsUpPlaceholder(
             tag = "OccludedScene",
             stackScrollView = notificationStackScrollView.get(),
             viewModel =

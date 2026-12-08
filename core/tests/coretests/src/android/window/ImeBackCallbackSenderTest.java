@@ -16,7 +16,6 @@
 
 package android.window;
 
-import static android.view.inputmethod.Flags.FLAG_BACK_DISPOSITION_CONTROLS_BACK_INTERCEPTION;
 import static android.window.ImeBackCallbackProxy.RESULT_CODE_REGISTER;
 import static android.window.ImeBackCallbackProxy.RESULT_CODE_UNREGISTER;
 
@@ -32,7 +31,6 @@ import static org.mockito.Mockito.verify;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.ResultReceiver;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.testing.TestableLooper;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -49,10 +47,10 @@ import org.mockito.ArgumentCaptor;
  * Build/Install/Run:
  * atest FrameworksCoreTests:ImeBackCallbackSenderTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 @TestableLooper.RunWithLooper
-@RequiresFlagsEnabled(FLAG_BACK_DISPOSITION_CONTROLS_BACK_INTERCEPTION)
 public class ImeBackCallbackSenderTest {
 
     private ImeBackCallbackSender mImeBackCallbackSender;

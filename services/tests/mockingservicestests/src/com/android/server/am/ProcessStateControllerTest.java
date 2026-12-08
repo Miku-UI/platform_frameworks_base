@@ -15,15 +15,25 @@
  */
 package com.android.server.am;
 
+import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_UI_VISIBILITY;
+
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import android.app.ApplicationExitInfo;
 import android.app.IServiceConnection;
 import android.content.Context;
 import android.platform.test.annotations.Presubmit;
 
 import com.android.server.am.psc.OomAdjuster;
+import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.am.psc.ProcessStateController;
 import com.android.server.wm.ActivityServiceConnectionsHolder;
 
@@ -52,6 +62,34 @@ public class ProcessStateControllerTest {
     }
 
     @Test
+    @SuppressWarnings("GuardedBy")
+    public void toggleToastInactiveToActive() {
+        final ProcessStateController psc = spy(createProcessStateController());
+        final ProcessRecordInternal proc = mock(ProcessRecordInternal.class);
+
+        doReturn(true).when(psc).runUpdate(any(), anyInt());
+        when(proc.isToastActive()).thenReturn(false);
+
+        psc.setIsToastActive(proc, true);
+        verify(proc).setToastActive(true);
+        verify(psc).runUpdate(proc, OOM_ADJ_REASON_UI_VISIBILITY);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void toggleToastActiveToInactive() {
+        final ProcessStateController psc = spy(createProcessStateController());
+        final ProcessRecordInternal proc = mock(ProcessRecordInternal.class);
+
+        doReturn(true).when(psc).runUpdate(any(), anyInt());
+        when(proc.isToastActive()).thenReturn(true);
+
+        psc.setIsToastActive(proc, false);
+        verify(proc).setToastActive(false);
+        verify(psc).runUpdate(proc, OOM_ADJ_REASON_UI_VISIBILITY);
+    }
+
+    @Test
     public void bindAllowFreezeReturnsBoundServiceSession() {
         final ProcessStateController psc = createProcessStateController();
         final ConnectionRecord cr = createConnectionRecord(Context.BIND_ALLOW_FREEZE);
@@ -70,5 +108,17 @@ public class ProcessStateControllerTest {
         final ProcessStateController psc = createProcessStateController();
         final ConnectionRecord cr = createConnectionRecord(0);
         assertThat(psc.getBoundServiceSessionFor(cr)).isNull();
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testSetWaitingToKill() {
+        final ProcessStateController psc = createProcessStateController();
+        final ProcessRecordInternal proc = mock(ProcessRecordInternal.class);
+
+        psc.setWaitingToKill(proc, "test-reason", ApplicationExitInfo.REASON_OTHER,
+                ApplicationExitInfo.SUBREASON_REMOVE_TASK);
+        verify(proc).setWaitingToKill("test-reason", ApplicationExitInfo.REASON_OTHER,
+                ApplicationExitInfo.SUBREASON_REMOVE_TASK);
     }
 }

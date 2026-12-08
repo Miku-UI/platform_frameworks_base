@@ -16,6 +16,8 @@
 
 package android.os.vibrator;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -36,8 +38,6 @@ import android.os.VibratorInfo;
  *     <li>Fixed amplitude and frequency values to be held for a specified duration;
  *     <li>Pairs of amplitude and frequency values to be ramped to for a specified duration;
  * </ol>
- *
- * @hide
  */
 @TestApi
 @SuppressWarnings({"ParcelNotFinal", "ParcelCreator"}) // Parcel only extended here.
@@ -48,6 +48,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
     static final int PARCEL_TOKEN_STEP = 3;
     static final int PARCEL_TOKEN_PWLE = 4;
     static final int PARCEL_TOKEN_BASIC_PWLE = 5;
+    static final int PARCEL_TOKEN_PRESET = 6;
+    static final int PARCEL_TOKEN_BEATING = 7;
 
     private final long mStartTimeMillis;
 
@@ -72,9 +74,9 @@ public abstract class VibrationEffectSegment implements Parcelable {
      * <p> This is used to determine the start of the vibration relative to the start of the
      * composition. If the value is negative, the segment should be played immediately after the
      * previous segment.
-     *
-     * @hide
      */
+    @TestApi
+    @FlaggedApi(android.os.vibrator.Flags.FLAG_COMPOSITION_API)
     public long getStartTimeMillis() {
         return mStartTimeMillis;
     }
@@ -93,9 +95,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      * <p>For segments with hardware-dependent constants (e.g. primitives), this returns the
      * estimated duration based on the given {@link VibratorInfo}. For all other effects this will
      * return the same as {@link #getDuration()}.
-     *
-     * @hide
      */
+    @Hide
     public long getDuration(@Nullable VibratorInfo vibratorInfo) {
         return getDuration();
     }
@@ -104,24 +105,22 @@ public abstract class VibrationEffectSegment implements Parcelable {
      * Checks if a given {@link android.os.Vibrator} can play this segment as intended. See
      * {@link android.os.Vibrator#areVibrationFeaturesSupported(VibrationEffect)} for more
      * information about what counts as supported by a vibrator, and what counts as not.
-     *
-     * @hide
      */
+    @Hide
     public abstract boolean areVibrationFeaturesSupported(@NonNull VibratorInfo vibratorInfo);
 
     /**
      * Returns true if this segment could be a haptic feedback effect candidate.
      *
      * @see VibrationEffect#isHapticFeedbackCandidate()
-     * @hide
      */
+    @Hide
     public abstract boolean isHapticFeedbackCandidate();
 
     /**
      * Validates the segment, throwing exceptions if any parameter is invalid.
-     *
-     * @hide
      */
+    @Hide
     public abstract void validate();
 
     /**
@@ -129,9 +128,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * <p>This might fail with {@link IllegalArgumentException} if value is non-positive or larger
      * than {@link VibrationEffect#MAX_AMPLITUDE}.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public abstract <T extends VibrationEffectSegment> T resolve(int defaultAmplitude);
 
@@ -143,9 +141,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * @param scaleFactor scale factor to be applied to the intensity. Values within [0,1) will
      *                    scale down the intensity, values larger than 1 will scale up
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public abstract <T extends VibrationEffectSegment> T scale(float scaleFactor);
 
@@ -154,9 +151,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * @param scaleFactor scale factor to be applied to the intensity. Values within [0,1) will
      *                    scale down the intensity, values larger than 1 will scale up
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public abstract <T extends VibrationEffectSegment> T applyAdaptiveScale(float scaleFactor);
 
@@ -165,9 +161,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * @param effectStrength new effect strength to be applied, one of
      *                       VibrationEffect.EFFECT_STRENGTH_*.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public abstract <T extends VibrationEffectSegment> T applyEffectStrength(int effectStrength);
 
@@ -182,17 +177,15 @@ public abstract class VibrationEffectSegment implements Parcelable {
      * segment is not the first segment of an atomic event, it is an intermediate segment. When the
      * value is non-negative, it means the segment is the first segment of an atomic event, it is
      * a leading segment.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public abstract <T extends VibrationEffectSegment> T applyStartTime(long startTimeMillis);
 
     /**
      * Returns a compact version of the {@link #toString()} result for debugging purposes.
-     *
-     * @hide
      */
+    @Hide
     public abstract String toDebugString();
 
     /**
@@ -201,9 +194,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * @param value the frequency argument value to be checked
      * @param name the argument name for the error message.
-     *
-     * @hide
      */
+    @Hide
     public static void checkFrequencyArgument(float value, @NonNull String name) {
         // Similar to combining Preconditions checkArgumentFinite + checkArgumentNonnegative,
         // but this implementation doesn't create the error message unless a check fail.
@@ -223,9 +215,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
      *
      * @param value the duration value to be checked
      * @param name the argument name for the error message.
-     *
-     * @hide
      */
+    @Hide
     public static void checkDurationArgument(long value, @NonNull String name) {
         if (value < 0) {
             throw new IllegalArgumentException(name + " must be >= 0, got " + value);
@@ -234,9 +225,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
 
     /**
      * Helper method to check if an amplitude requires a vibrator to have amplitude control to play.
-     *
-     * @hide
      */
+    @Hide
     protected static boolean amplitudeRequiresAmplitudeControl(float amplitude) {
         return (amplitude != 0)
                 && (amplitude != 1)
@@ -245,9 +235,8 @@ public abstract class VibrationEffectSegment implements Parcelable {
 
     /**
      * Helper method to check if a frequency requires a vibrator to have frequency control to play.
-     *
-     * @hide
      */
+    @Hide
     protected static boolean frequencyRequiresFrequencyControl(float frequency) {
         // Anything other than the default frequency value (represented with "0") requires frequency
         // control.
@@ -274,6 +263,16 @@ public abstract class VibrationEffectSegment implements Parcelable {
                         case PARCEL_TOKEN_BASIC_PWLE:
                             if (Flags.normalizedPwleEffects()) {
                                 return new BasicPwleSegment(in);
+                            }
+                            // Fall through to default if the flag is not enabled.
+                        case PARCEL_TOKEN_PRESET:
+                            if (Flags.compositionApi()) {
+                                return new PresetSegment(in);
+                            }
+                            // Fall through to default if the flag is not enabled.
+                        case PARCEL_TOKEN_BEATING:
+                            if (Flags.beatingEffectApi()) {
+                                return new BeatingSegment(in);
                             }
                             // Fall through to default if the flag is not enabled.
                         default:

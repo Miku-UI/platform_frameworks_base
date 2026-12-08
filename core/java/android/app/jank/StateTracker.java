@@ -19,11 +19,13 @@ package android.app.jank;
 import static android.os.Trace.TRACE_TAG_APP;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Trace;
 import android.text.TextUtils;
 import android.util.Pools.SynchronizedPool;
 import android.view.Choreographer;
+import android.view.SurfaceControl;
 
 import androidx.annotation.VisibleForTesting;
 
@@ -39,14 +41,17 @@ import java.util.concurrent.ConcurrentHashMap;
  * tracking. When a state is first added it will get a vsyncid associated to it, when that state
  * is removed or updated to a different state it will have a second vsyncid associated with it. The
  * two vsyncids create a range of ids where that particular state was active.
- * @hide
  */
+@Hide
 @FlaggedApi(Flags.FLAG_DETAILED_APP_JANK_METRICS_API)
 public class StateTracker {
 
     // Used to synchronize access to mPreviousStates.
     private final Object mLock = new Object();
-    private Choreographer mChoreographer;
+
+    private final Choreographer mChoreographer;
+    // Layer ID of the owning surface control for accurate traces.
+    private int mLayerId = SurfaceControl.INVALID_LAYER_ID;
 
     // The max number of StateData objects that will be stored in the pool for reuse.
     private static final int MAX_POOL_SIZE = 500;
@@ -66,8 +71,9 @@ public class StateTracker {
     // Currently active widgets and widget states
     private final ConcurrentHashMap<String, StateData> mActiveStates = new ConcurrentHashMap<>();
 
-    public StateTracker(@NonNull Choreographer choreographer) {
+    public StateTracker(@NonNull Choreographer choreographer, int layerId) {
         mChoreographer = choreographer;
+        mLayerId = layerId;
     }
 
     /**
@@ -201,6 +207,11 @@ public class StateTracker {
         return widgetCategory + widgetId + widgetState;
     }
 
+    /** Updates layerId if the view gets re-attached. */
+    void setLayerId(int layerId) {
+        mLayerId = layerId;
+    }
+
     /** Emits trace markers for Perfetto / IDE trace analysis - only if App tracing is enabled. */
     private void traceStateStart(StateData stateData) {
         if (!Trace.isTagEnabled(Trace.TRACE_TAG_APP)) {
@@ -220,8 +231,12 @@ public class StateTracker {
                 TRACE_TAG_APP,
                 stateData.mStateTraceKey,
                 "FT#beginVsync#" + stateData.mVsyncIdStart);
-        Trace.instantForTrack(
-                TRACE_TAG_APP, stateData.mStateTraceKey, "FT#UIThread" + stateData.mVsyncIdStart);
+        if (mLayerId != SurfaceControl.INVALID_LAYER_ID) {
+            Trace.instantForTrack(
+                    TRACE_TAG_APP, stateData.mStateTraceKey, "FT#layerId#" + mLayerId);
+        }
+        Trace.instant(
+                TRACE_TAG_APP, stateData.mStateTraceKey + "#UIThread");
     }
 
     /** Closes trace markers for tracing started with {@link #traceStateStart(StateData)}. */
@@ -234,11 +249,14 @@ public class StateTracker {
             return;
         }
 
-        Trace.asyncTraceForTrackEnd(
-                Trace.TRACE_TAG_APP, stateData.mStateTraceKey, (int) stateData.mVsyncIdStart);
         Trace.instantForTrack(
                 TRACE_TAG_APP, stateData.mStateTraceKey, "FT#endVsync#" + stateData.mVsyncIdEnd);
-        Trace.instantForTrack(TRACE_TAG_APP, stateData.mStateTraceKey, "FT#end");
+        // #0 - REASON_END_NORMAL
+        Trace.instantForTrack(TRACE_TAG_APP, stateData.mStateTraceKey, "FT#end#0");
+        // Ordering here is important - the async track needs to contain the instants and has to
+        // complete last.
+        Trace.asyncTraceForTrackEnd(
+                Trace.TRACE_TAG_APP, stateData.mStateTraceKey, (int) stateData.mVsyncIdStart);
     }
 
     /** Returns whether current state should be recorded in a trace. */
@@ -255,7 +273,7 @@ public class StateTracker {
         return true;
     }
 
-    /** @hide */
+    @Hide
     public static final class StateData {
 
         // Concatenated string of widget category, widget state and widget id.

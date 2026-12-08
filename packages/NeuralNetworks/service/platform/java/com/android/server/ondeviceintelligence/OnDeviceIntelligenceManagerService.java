@@ -26,42 +26,49 @@ import static com.android.server.ondeviceintelligence.BundleUtil.sanitizeInferen
 import static com.android.server.ondeviceintelligence.BundleUtil.sanitizeStateParams;
 import static com.android.server.ondeviceintelligence.BundleUtil.wrapWithValidation;
 
-
 import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.app.ActivityManager;
-import android.app.AppGlobals;
 import android.app.ondeviceintelligence.Content;
 import android.app.ondeviceintelligence.DownloadCallback;
 import android.app.ondeviceintelligence.Feature;
 import android.app.ondeviceintelligence.FeatureDetails;
+import android.app.ondeviceintelligence.GatewaySessionCallback;
 import android.app.ondeviceintelligence.IDownloadCallback;
 import android.app.ondeviceintelligence.IFeatureCallback;
 import android.app.ondeviceintelligence.IFeatureDetailsCallback;
+import android.app.ondeviceintelligence.IGatewaySessionCallback;
+import android.app.ondeviceintelligence.IInferenceInfoListCallback;
+import android.app.ondeviceintelligence.ILifecycleListener;
 import android.app.ondeviceintelligence.IListFeaturesCallback;
 import android.app.ondeviceintelligence.IOnDeviceIntelligenceManager;
 import android.app.ondeviceintelligence.IProcessingSignal;
 import android.app.ondeviceintelligence.IResponseCallback;
 import android.app.ondeviceintelligence.IStreamingResponseCallback;
 import android.app.ondeviceintelligence.ITokenInfoCallback;
-import android.app.ondeviceintelligence.ILifecycleListener;
 import android.app.ondeviceintelligence.InferenceInfo;
+import android.app.ondeviceintelligence.InferenceInfoList;
+import android.app.ondeviceintelligence.OnDeviceIntelligenceException;
+import android.app.ondeviceintelligence.OnDeviceIntelligenceManager;
+import android.app.ondeviceintelligence.contentprotection.ContentProtectionRequest;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionCallback;
+import android.app.ondeviceintelligence.contentprotection.IContentProtectionModelCallback;
+import android.app.ondeviceintelligence.embedding.EmbeddingRequest;
 import android.app.ondeviceintelligence.embedding.IEmbeddingCallback;
 import android.app.ondeviceintelligence.embedding.IEmbeddingModelCallback;
 import android.app.ondeviceintelligence.embedding.IEmbeddingModelListCallback;
+import android.app.ondeviceintelligence.flags.Flags;
 import android.app.ondeviceintelligence.imagedescription.IImageDescriptionCallback;
 import android.app.ondeviceintelligence.imagedescription.IImageDescriptionModelCallback;
 import android.app.ondeviceintelligence.imagedescription.IImageDescriptionModelListCallback;
-import android.app.ondeviceintelligence.embedding.EmbeddingRequest;
 import android.app.ondeviceintelligence.imagedescription.ImageDescriptionRequest;
-import android.app.ondeviceintelligence.OnDeviceIntelligenceManager;
-import android.app.ondeviceintelligence.OnDeviceIntelligenceException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
 import android.os.Binder;
@@ -72,11 +79,10 @@ import android.os.ICancellationSignal;
 import android.os.IRemoteCallback;
 import android.os.Looper;
 import android.os.Message;
-import android.os.RemoteCallbackList;
-import android.os.ParcelFileDescriptor;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.RemoteCallback;
+import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.ResultReceiver;
 import android.os.ShellCallback;
@@ -88,6 +94,7 @@ import android.service.ondeviceintelligence.IOnDeviceSandboxedInferenceService;
 import android.service.ondeviceintelligence.IProcessingUpdateStatusCallback;
 import android.service.ondeviceintelligence.IRemoteProcessingService;
 import android.service.ondeviceintelligence.IRemoteStorageService;
+import android.service.ondeviceintelligence.OnDeviceIntelligenceGatewayService;
 import android.service.ondeviceintelligence.OnDeviceIntelligenceService;
 import android.service.ondeviceintelligence.OnDeviceSandboxedInferenceService;
 import android.text.TextUtils;
@@ -97,6 +104,7 @@ import android.util.Slog;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.content.PackageMonitor;
 import com.android.internal.infra.AndroidFuture;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.DumpUtils;
@@ -104,6 +112,7 @@ import com.android.server.FgThread;
 import com.android.server.LocalManagerRegistry;
 import com.android.server.ServiceThread;
 import com.android.server.SystemService;
+import com.android.server.SystemService.TargetUser;
 import com.android.server.ondeviceintelligence.callbacks.ListenableDownloadCallback;
 import com.android.server.ondeviceintelligence.callbacks.ListenableStreamingResponseCallback;
 import com.android.server.ondeviceintelligence.executors.InferenceServiceExecutor;
@@ -112,17 +121,16 @@ import com.android.server.ondeviceintelligence.executors.IntelligenceServiceExec
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * This is the system service for handling calls on the
@@ -162,6 +170,13 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
 
     private static final String SYSTEM_PACKAGE = "android";
     private static final long MAX_AGE_MS = TimeUnit.HOURS.toMillis(3);
+    /**
+     * Delay before dispatching {@link #notifyInferenceServiceDisconnected()}.
+     * This delay debounces rapid consecutive disconnect and binder death events,
+     * and provides time for the service process to terminate and restart so that
+     * subsequent recovery or preload requests can be received by the newly initialized service.
+     */
+    private static final long INFERENCE_SERVICE_DISCONNECT_NOTIFY_DELAY_MS = 10000L;
 
     private final Executor resourceClosingExecutor = Executors.newCachedThreadPool();
     private final Executor callbackExecutor = Executors.newCachedThreadPool();
@@ -170,45 +185,149 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
     /** Executor to run lifecycle event broadcasts sequentially. */
     private final Executor mLifecycleExecutor = Executors.newSingleThreadExecutor(
             r -> new Thread(r, "odi-lifecycle-broadcast"));
+    @VisibleForTesting
+    final Runnable mNotifyInferenceDisconnectRunnable =
+            this::notifyInferenceServiceDisconnected;
 
 
     private final Context mContext;
     protected final Object mLock = new Object();
-    private final Object mPriorityBindingLock = new Object();
 
-    private final InferenceInfoStore mInferenceInfoStore;
-    private final ServiceThread mServiceThread;
+    @VisibleForTesting
+    final InferenceInfoStore mInferenceInfoStore;
+    @VisibleForTesting
+    final ServiceThread mServiceThread;
     @GuardedBy("mLock")
-    private RemoteOnDeviceSandboxedInferenceService mRemoteInferenceService;
+    @VisibleForTesting
+    RemoteOnDeviceSandboxedInferenceService mRemoteInferenceService;
     @GuardedBy("mLock")
     private RemoteOnDeviceIntelligenceService mRemoteOnDeviceIntelligenceService;
     volatile boolean mIsServiceEnabled;
+    private final Object mUseIsolatedProcessLock = new Object();
+    @GuardedBy("mUseIsolatedProcessLock")
+    @VisibleForTesting
+    Boolean mShouldUseIsolatedProcess = null;
+    private volatile boolean mSystemServicesReady = false;
 
-    /**
-     * A map tracking the number of active inference jobs per calling UID.
-     * The key is the UID of the application, and the value is the number of ongoing
-     * inference requests initiated by that UID.
-     */
-    @GuardedBy("mPriorityBindingLock")
+    private final ComponentName mDefaultGatewayComponentName;
+    private final ComponentName mDefaultSandboxedComponentName;
+
+    private final Object mGatewaySessionLock = new Object();
+    @GuardedBy("mGatewaySessionLock")
     @VisibleForTesting
-    final java.util.Map<Integer, Integer> mJobCountsByUid = new HashMap<>();
-    /**
-     * A shared connection to the inference service with {@link Context.BIND_SCHEDULE_LIKE_TOP_APP},
-     * used when at least one UID has an active job and is in the foreground.
-     */
-    @GuardedBy("mPriorityBindingLock")
+    final Map<IBinder, SessionConnection> mActiveGatewaySessions = new HashMap<>();
+    @GuardedBy("mGatewaySessionLock")
+    final Map<ComponentName, PriorityBindingManager<RemoteGatewayBackend>>
+            mGatewayPriorityManagers = new HashMap<>();
+
+    private final SessionConnection.SessionLifecycleCallback mSessionLifecycleCallback =
+            new SessionConnection.SessionLifecycleCallback() {
+                @Override
+                public void onSessionConnected(@NonNull IBinder token,
+                        @NonNull SessionConnection connection) {
+                    synchronized (mGatewaySessionLock) {
+                        mActiveGatewaySessions.put(token, connection);
+                    }
+                }
+
+                @Override
+                public void onSessionDisconnected(@NonNull IBinder token,
+                        @NonNull SessionConnection connection) {
+                    synchronized (mGatewaySessionLock) {
+                        mActiveGatewaySessions.remove(token);
+                        ComponentName component = connection.getBackendComponent();
+                        boolean stillInUse = false;
+                        for (SessionConnection active : mActiveGatewaySessions.values()) {
+                            if (active.getBackendComponent().equals(component)) {
+                                stillInUse = true;
+                                break;
+                            }
+                        }
+                        if (!stillInUse) {
+                            PriorityBindingManager<RemoteGatewayBackend> manager =
+                                    mGatewayPriorityManagers.remove(component);
+                            if (manager != null) {
+                                manager.shutdown();
+                            }
+                        }
+                    }
+                }
+            };
+
     @VisibleForTesting
-    RemoteOnDeviceSandboxedInferenceService mHighPriorityConnection;
-    /**
-     * A set tracking the UIDs that have at least one active inference job and are in the foreground.
-     * This is used to determine whether to create a high-priority connection to the inference
-     * service.
-     */
-    @GuardedBy("mPriorityBindingLock")
+    final PackageMonitor mPackageMonitor = new PackageMonitor() {
+        @Override
+        public void onPackageUpdateFinished(String packageName, int uid) {
+            checkAndUpdate(packageName);
+        }
+
+        @Override
+        public void onPackageAdded(String packageName, int uid) {
+            checkAndUpdate(packageName);
+        }
+
+        @Override
+        public void onPackageRemoved(String packageName, int uid) {
+            checkAndUpdate(packageName);
+        }
+
+        @Override
+        public void onPackageModified(String packageName) {
+            checkAndUpdate(packageName);
+        }
+
+        @Override
+        public boolean onPackageChanged(String packageName, int uid, String[] components) {
+            checkAndUpdate(packageName);
+            return true;
+        }
+
+        private void checkAndUpdate(String packageName) {
+            boolean isGatewayService = mDefaultGatewayComponentName != null
+                    && mDefaultGatewayComponentName.getPackageName().equals(packageName);
+            if (isGatewayService) {
+                Slog.d(TAG, "Gateway service package changed, "
+                        + "recomputing shouldUseIsolatedProcess");
+                recomputeShouldUseIsolatedProcess();
+            }
+
+            boolean isBackend = false;
+            for (ComponentName backend : mCachedAvailableBackends) {
+                if (backend.getPackageName().equals(packageName)) {
+                    isBackend = true;
+                    break;
+                }
+            }
+
+            if (!isBackend) {
+                List<ResolveInfo> resolveInfos = queryGatewayServices(packageName);
+                if (resolveInfos != null && !resolveInfos.isEmpty()) {
+                    isBackend = true;
+                }
+            }
+
+            if (isBackend) {
+                updateCachedBackends();
+            }
+        }
+    };
+
+    private List<ResolveInfo> queryGatewayServices(@Nullable String packageName) {
+        Intent intent = new Intent(OnDeviceIntelligenceGatewayService.SERVICE_INTERFACE);
+        if (packageName != null) {
+            intent.setPackage(packageName);
+        }
+        return mContext.getPackageManager().queryIntentServices(intent, 0);
+    }
+
+    /** Manager responsible for elevating priority for high-priority active jobs. */
     @VisibleForTesting
-    final java.util.Set<Integer> mHighPriorityUids = new HashSet<>();
+    final PriorityBindingManager<RemoteOnDeviceSandboxedInferenceService>
+            mInferencePriorityBindingManager;
     @GuardedBy("mLock")
     private int remoteInferenceServiceUid = -1;
+    @VisibleForTesting
+    volatile List<ComponentName> mCachedAvailableBackends = Collections.emptyList();
 
     @GuardedBy("mLock")
     private String[] mTemporaryServiceNames;
@@ -220,22 +339,25 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
     private String mTemporaryConfigNamespace;
 
 
+    private final ActivityManager.OnUidImportanceListener mUidImportanceListener;
+
+    @GuardedBy("mGatewaySessionLock")
+    private PriorityBindingManager<RemoteGatewayBackend> getOrCreateGatewayPriorityManagerLocked(
+            ComponentName backendComponent) {
+        return mGatewayPriorityManagers.computeIfAbsent(
+                backendComponent,
+                component -> new PriorityBindingManager<>(
+                        mContext,
+                        flags -> new RemoteGatewayBackend(
+                                mContext, component, flags, mServiceThread.getThreadHandler())));
+    }
+
     @VisibleForTesting
     ActivityManager mActivityManager;
 
-    private final ActivityManager.OnUidImportanceListener mUidImportanceListener =
-            (uid, importance) -> {
-            // Post to the foreground thread to avoid blocking the main thread.
-            FgThread.getHandler().post(() -> {
-                synchronized (mPriorityBindingLock) {
-                    if (mJobCountsByUid.containsKey(uid)) {
-                        updateUidPriority(uid, importance);
-                    }
-                }
-                });
-            };
 
-    private DeviceConfig.OnPropertiesChangedListener mOnPropertiesChangedListener;
+    @VisibleForTesting
+    DeviceConfig.OnPropertiesChangedListener mOnPropertiesChangedListener;
 
     private final RemoteCallbackList<ILifecycleListener> mLifecycleListeners =
             new RemoteCallbackList.Builder<ILifecycleListener>(
@@ -284,6 +406,59 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
         mServiceThread = new ServiceThread("odi-service-thread",
                 Process.THREAD_PRIORITY_DEFAULT, /* allowIo */ false);
         mServiceThread.start();
+        mInferencePriorityBindingManager =
+                new PriorityBindingManager<>(
+                        mContext,
+                        (flags) -> {
+                            ComponentName componentName = getInferenceServiceComponentName();
+                            if (componentName == null) {
+                                return null;
+                            }
+                            return new RemoteOnDeviceSandboxedInferenceService(
+                                    mContext,
+                                    componentName,
+                                    UserHandle.SYSTEM.getIdentifier(),
+                                    flags,
+                                    mServiceThread.getThreadHandler());
+                        },
+                        (conn) -> {
+                            ComponentName current = getInferenceServiceComponentName();
+                            return current != null && current.equals(conn.getComponentName());
+                        });
+        mUidImportanceListener =
+                (uid, importance) -> {
+                    FgThread.getHandler().post(() -> {
+                        mInferencePriorityBindingManager.onUidImportance(uid, importance);
+                        synchronized (mGatewaySessionLock) {
+                            for (PriorityBindingManager<RemoteGatewayBackend> manager :
+                                    mGatewayPriorityManagers.values()) {
+                                manager.onUidImportance(uid, importance);
+                            }
+                        }
+                    });
+                };
+        ComponentName defaultGatewayComponentName = null;
+        ComponentName defaultSandboxedComponentName = null;
+        try {
+            String gatewayService = mContext.getResources().getString(
+                    R.string.config_defaultGatewayInferenceService);
+            if (gatewayService != null && !gatewayService.isEmpty()) {
+                defaultGatewayComponentName = ComponentName.unflattenFromString(gatewayService);
+            }
+        } catch (Resources.NotFoundException e) {
+                Slog.w(TAG, "Could not get default gateway service name.", e);
+        }
+        try {
+            String sandboxedService = mContext.getResources().getString(
+                    R.string.config_defaultOnDeviceSandboxedInferenceService);
+            if (sandboxedService != null && !sandboxedService.isEmpty()) {
+                defaultSandboxedComponentName = ComponentName.unflattenFromString(sandboxedService);
+            }
+        } catch (Resources.NotFoundException e) {
+            Slog.w(TAG, "Could not get default sandboxed service names.", e);
+        }
+        mDefaultGatewayComponentName = defaultGatewayComponentName;
+        mDefaultSandboxedComponentName = defaultSandboxedComponentName;
     }
 
     @Override
@@ -292,12 +467,23 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 Context.ON_DEVICE_INTELLIGENCE_SERVICE,
                 getOnDeviceIntelligenceManagerService(), /* allowIsolated = */ true);
         LocalManagerRegistry.addManager(OnDeviceIntelligenceManagerLocal.class,
-                this::getRemoteInferenceServiceUid);
+                new OnDeviceIntelligenceManagerLocal() {
+                    @Override
+                    public int getInferenceServiceUid() {
+                        return getRemoteInferenceServiceUid();
+                    }
+
+                    @Override
+                    public boolean isIsolatedProcessEnabled() {
+                        return shouldUseIsolatedProcess();
+                    }
+                });
     }
 
     @Override
     public void onBootPhase(int phase) {
         if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
+            mSystemServicesReady = true;
             DeviceConfig.addOnPropertiesChangedListener(
                     NAMESPACE_ON_DEVICE_INTELLIGENCE,
                     BackgroundThread.getExecutor(),
@@ -305,10 +491,22 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
             mIsServiceEnabled = isServiceEnabled();
             mActivityManager = mContext.getSystemService(ActivityManager.class);
             if (mActivityManager != null) {
-                mActivityManager.addOnUidImportanceListener(mUidImportanceListener,
-                        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+                mActivityManager.addOnUidImportanceListener(
+                        mUidImportanceListener,
+                        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE);
             }
+            mInferencePriorityBindingManager.invalidateConnections();
+        } else if (phase == SystemService.PHASE_BOOT_COMPLETED) {
+            mPackageMonitor.register(mContext, BackgroundThread.getHandler().getLooper(),
+                    UserHandle.ALL, true);
+            Slog.i(TAG, "PackageMonitor registered");
         }
+    }
+
+    @Override
+    public void onUserUnlocked(@NonNull TargetUser user) {
+        updateCachedBackends();
+        recomputeShouldUseIsolatedProcess();
     }
 
     private void onDeviceConfigChange(@NonNull Set<String> keys) {
@@ -332,11 +530,53 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
             }
 
             @Override
-            public List<InferenceInfo> getLatestInferenceInfo(long startTimeEpochMillis) {
+            public void getLatestInferenceInfoAsync(long startTimeEpochMillis,
+                    IInferenceInfoListCallback callback) {
                 mContext.enforceCallingPermission(
                         Manifest.permission.DUMP, TAG);
-                return OnDeviceIntelligenceManagerService.this.getLatestInferenceInfo(
-                        startTimeEpochMillis);
+                Objects.requireNonNull(callback);
+                OnDeviceIntelligenceManagerService.this.getLatestInferenceInfoAsync(
+                        startTimeEpochMillis, callback);
+            }
+
+            @Override
+            public void createGatewaySession(ComponentName backendComponent,
+                    IGatewaySessionCallback callback) {
+                mContext.enforceCallingPermission(
+                        Manifest.permission.USE_ON_DEVICE_INTELLIGENCE, TAG);
+                Objects.requireNonNull(backendComponent);
+                Objects.requireNonNull(callback);
+
+                if (!mCachedAvailableBackends.contains(backendComponent)) {
+                    try {
+                        callback.onSessionError(
+                                GatewaySessionCallback.SESSION_ERROR_NOT_AVAILABLE,
+                                "Component " + backendComponent
+                                        + " is not an available AI Gateway backend.");
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Error invoking callback", e);
+                    }
+                    return;
+                }
+
+                int callerUid = Binder.getCallingUid();
+                SessionConnection sessionConn;
+                synchronized (mGatewaySessionLock) {
+                    PriorityBindingManager<RemoteGatewayBackend> priorityManager =
+                            getOrCreateGatewayPriorityManagerLocked(backendComponent);
+                    sessionConn = new SessionConnection(mContext,
+                            mSessionLifecycleCallback, backendComponent, callback,
+                            callback.asBinder(), mServiceThread.getThreadHandler(), callerUid,
+                            priorityManager);
+                }
+                sessionConn.bind();
+            }
+
+            @Override
+            public List<ComponentName> getAvailableAiGatewayBackends() {
+                mContext.enforceCallingPermission(
+                        Manifest.permission.USE_ON_DEVICE_INTELLIGENCE, TAG);
+                return mCachedAvailableBackends;
             }
 
             @Override
@@ -621,7 +861,7 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 AndroidFuture<?> result = null;
                 try {
                     Objects.requireNonNull(feature);
-                    sanitizeInferenceParams(request);
+                    sanitizeInferenceParams(request, shouldUseIsolatedProcess());
                     Objects.requireNonNull(tokenInfoCallback);
                     var executor = new InferenceServiceExecutor.Builder()
                             .onFailure(
@@ -734,9 +974,10 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 AndroidFuture<?> result = null;
                 int callerUid = Binder.getCallingUid();
                 try {
+                    boolean useIsolated = shouldUseIsolatedProcess();
                     Slog.i(TAG, "OnDeviceIntelligenceManagerInternal processRequest");
                     Objects.requireNonNull(feature);
-                    sanitizeInferenceParams(request);
+                    sanitizeInferenceParams(request, useIsolated);
                     Objects.requireNonNull(responseCallback);
                     var executor = new InferenceServiceExecutor.Builder()
                             .onFailure(
@@ -772,7 +1013,8 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                                             wrapProcessingFuture(processingSignalFuture),
                                             wrapWithValidation(responseCallback,
                                                     resourceClosingExecutor, future,
-                                                    mInferenceInfoStore, shouldAddInferenceInfo));
+                                                    mInferenceInfoStore, shouldAddInferenceInfo,
+                                                    useIsolated));
                                 } finally {
                                     resourceClosingExecutor.execute(
                                             () -> BundleUtil.tryCloseResource(request));
@@ -798,9 +1040,10 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 AndroidFuture<?> result = null;
                 int callerUid = Binder.getCallingUid();
                 try {
+                    boolean useIsolated = shouldUseIsolatedProcess();
                     Slog.i(TAG, "OnDeviceIntelligenceManagerInternal processRequestStreaming");
                     Objects.requireNonNull(feature);
-                    sanitizeInferenceParams(request);
+                    sanitizeInferenceParams(request, useIsolated);
                     Objects.requireNonNull(streamingCallback);
                     var executor = new InferenceServiceExecutor.Builder()
                             .onFailure(
@@ -838,7 +1081,8 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                                                     wrapWithValidation(streamingCallback,
                                                             resourceClosingExecutor, future,
                                                             mInferenceInfoStore,
-                                                            shouldAddInferenceInfo),
+                                                            shouldAddInferenceInfo,
+                                                            useIsolated),
                                                     mMainHandler, future, getIdleTimeoutMs()));
                                 } finally {
                                     resourceClosingExecutor.execute(
@@ -877,7 +1121,7 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                             configPrefix + "OnDeviceIntelligenceService: "
                                     + getOnDeviceIntelligenceServiceName());
                     writer.println(configPrefix + "OnDeviceSandboxedInferenceService: "
-                            + getSandboxedInferenceServiceName());
+                            + getInferenceServiceName());
                 } catch (Resources.NotFoundException e) {
                     writer.println(configPrefix + "Could not get service names: " + e);
                 }
@@ -1009,6 +1253,45 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                         service -> {
                             AndroidFuture<Void> future = new AndroidFuture<>();
                             service.fetchEmbeddingModel(callerUid, modelSignature,
+                                    CallbackUtil.wrapWithCompletion(callback, future));
+                            return future.orTimeout(getIdleTimeoutMs(), TimeUnit.MILLISECONDS);
+                        });
+            }
+
+            @Override
+            public void fetchContentProtectionModel(IContentProtectionModelCallback callback)
+                    throws RemoteException {
+                int callerUid = Binder.getCallingUid();
+                Slog.i(TAG, "OnDeviceIntelligenceManagerInternal fetchContentProtectionModel");
+                Objects.requireNonNull(callback);
+                var executor =
+                        new IntelligenceServiceExecutor.Builder()
+                                .onFailure(
+                                        type -> {
+                                            switch (type) {
+                                                case SERVICE_UNAVAILABLE ->
+                                                        callback.onFailure(
+                                                                STATUS_UNAVAILABLE,
+                                                                "OnDeviceIntelligenceManagerService"
+                                                                    + " is unavailable",
+                                                                PersistableBundle.EMPTY);
+                                                case REMOTE_FAILURE ->
+                                                        callback.onFailure(
+                                                                STATUS_CONNECTION_FAILED,
+                                                                "Remote call failed",
+                                                                PersistableBundle.EMPTY);
+                                                case TIMEOUT ->
+                                                        callback.onFailure(
+                                                                STATUS_TIMEOUT,
+                                                                "Remote call timed out",
+                                                                PersistableBundle.EMPTY);
+                                            }
+                                        })
+                                .build();
+                var unused = executor.execute(
+                        service -> {
+                            AndroidFuture<Void> future = new AndroidFuture<>();
+                            service.fetchContentProtectionModel(callerUid,
                                     CallbackUtil.wrapWithCompletion(callback, future));
                             return future.orTimeout(getIdleTimeoutMs(), TimeUnit.MILLISECONDS);
                         });
@@ -1241,6 +1524,82 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                     }
                 }
             }
+
+            @Override
+            public void scanContent(
+                    Feature feature,
+                    ContentProtectionRequest request,
+                    AndroidFuture cancellationSignalFuture,
+                    IContentProtectionCallback callback)
+                    throws RemoteException {
+                AndroidFuture<?> result = null;
+                int callerUid = Binder.getCallingUid();
+                try {
+                    Slog.i(TAG, "OnDeviceIntelligenceManagerInternal scanContent");
+                    Objects.requireNonNull(feature);
+                    Objects.requireNonNull(request);
+                    Objects.requireNonNull(callback);
+                    var executor =
+                            new InferenceServiceExecutor.Builder()
+                                    .onFailure(
+                                            type -> {
+                                                switch (type) {
+                                                    case SERVICE_UNAVAILABLE ->
+                                                            callback.onFailure(
+                                                                    STATUS_UNAVAILABLE,
+                                                                "OnDeviceIntelligenceManagerService"
+                                                                        + " is unavailable",
+                                                                    PersistableBundle.EMPTY);
+                                                    case REMOTE_FAILURE ->
+                                                            callback.onFailure(
+                                                                    STATUS_CONNECTION_FAILED,
+                                                                    "Remote call failed",
+                                                                    PersistableBundle.EMPTY);
+                                                    case TIMEOUT ->
+                                                            callback.onFailure(
+                                                                    STATUS_TIMEOUT,
+                                                                    "Remote call timed out",
+                                                                    PersistableBundle.EMPTY);
+                                                }
+                                            })
+                                    .build();
+                    result = executor.execute(
+                            service -> {
+                                AndroidFuture<Void> future = new AndroidFuture<>();
+                                try {
+                                    service.scanContent(
+                                            callerUid,
+                                            feature,
+                                            request,
+                                            wrapCancellationFuture(cancellationSignalFuture),
+                                            CallbackUtil.wrapWithCompletion(callback, future));
+                                } finally {
+                                    resourceClosingExecutor.execute(() -> {
+                                        try {
+                                            request.close();
+                                        } catch (Exception e) {
+                                            Slog.w(
+                                                    TAG,
+                                                    "Error closing ContentProtectionRequest",
+                                                    e);
+                                        }
+                                    });
+                                }
+                                return future.orTimeout(getIdleTimeoutMs(), TimeUnit.MILLISECONDS);
+                            });
+                    trackInferenceJob(callerUid, result);
+                } finally {
+                    if (result == null) {
+                        resourceClosingExecutor.execute(() -> {
+                            try {
+                                request.close();
+                            } catch (Exception e) {
+                                Slog.w(TAG, "Error closing ContentProtectionRequest", e);
+                            }
+                        });
+                    }
+                }
+            }
         };
     }
 
@@ -1259,7 +1618,9 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
             try {
                 String serviceName = getOnDeviceIntelligenceServiceName();
                 Binder.withCleanCallingIdentity(
-                        () -> validateServiceElevated(serviceName, false));
+                        () -> validateServiceElevated(serviceName,
+                                Manifest.permission.BIND_ON_DEVICE_INTELLIGENCE_SERVICE,
+                                false));
                 mRemoteOnDeviceIntelligenceService = new RemoteOnDeviceIntelligenceService(
                         mContext,
                         ComponentName.unflattenFromString(serviceName),
@@ -1297,7 +1658,7 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
             public void updateProcessingState(
                     Bundle processingState,
                     IProcessingUpdateStatusCallback callback) {
-              sanitizeStateParams(processingState);
+              sanitizeStateParams(processingState, shouldUseIsolatedProcess());
               callbackExecutor.execute(() -> {
                     AndroidFuture<Void> result = null;
                     try {
@@ -1352,16 +1713,32 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
      */
     public boolean ensureRemoteInferenceServiceInitialized(boolean shouldThrow) {
         synchronized (mLock) {
-            if (mRemoteInferenceService != null) {
-                return true;
-            }
             try {
-                String serviceName = getSandboxedInferenceServiceName();
+                ComponentName expectedComponentName = getInferenceServiceComponentName();
+                if (expectedComponentName == null) {
+                    Slog.w(TAG, "Inference service component name is null");
+                    return false;
+                }
+
+                if (mRemoteInferenceService != null) {
+                    // Check if the current underlying service matches the expected component
+                    if (expectedComponentName.equals(mRemoteInferenceService.getComponentName())) {
+                        return true;
+                    }
+                    Slog.d(TAG,
+                            "Inference service component changed. Unbinding the current service.");
+                    mRemoteInferenceService.unbind();
+                    mRemoteInferenceService = null;
+                }
+                String serviceName = expectedComponentName.flattenToString();
+                boolean useIsolated = shouldUseIsolatedProcess();
                 Binder.withCleanCallingIdentity(
-                        () -> validateServiceElevated(serviceName, true));
+                        () -> validateServiceElevated(serviceName,
+                                Manifest.permission.BIND_ON_DEVICE_SANDBOXED_INFERENCE_SERVICE,
+                                useIsolated));
                 mRemoteInferenceService = new RemoteOnDeviceSandboxedInferenceService(
                         mContext,
-                        ComponentName.unflattenFromString(serviceName),
+                        expectedComponentName,
                         UserHandle.SYSTEM.getIdentifier(),
                         mServiceThread.getThreadHandler());
                 mRemoteInferenceService.setServiceLifecycleCallbacks(
@@ -1408,26 +1785,12 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                             @Override
                             public void onDisconnected(
                                     @NonNull IOnDeviceSandboxedInferenceService service) {
-                                ensureRemoteIntelligenceServiceInitialized(false);
-                                RemoteOnDeviceIntelligenceService remoteOnDeviceIntelligenceService
-                                    = getRemoteOnDeviceIntelligenceService();
-                                if (remoteOnDeviceIntelligenceService != null) {
-                                    remoteOnDeviceIntelligenceService
-                                        .run(IOnDeviceIntelligenceService
-                                            ::notifyInferenceServiceDisconnected);
-                                }
+                                scheduleNotifyInferenceServiceDisconnected();
                             }
 
                             @Override
                             public void onBinderDied() {
-                                ensureRemoteIntelligenceServiceInitialized(false);
-                                RemoteOnDeviceIntelligenceService remoteOnDeviceIntelligenceService
-                                    = getRemoteOnDeviceIntelligenceService();
-                                if (remoteOnDeviceIntelligenceService != null) {
-                                    remoteOnDeviceIntelligenceService.run(
-                                            IOnDeviceIntelligenceService
-                                                    ::notifyInferenceServiceDisconnected);
-                                }
+                                scheduleNotifyInferenceServiceDisconnected();
                             }
                             });
             } catch (RuntimeException e) {
@@ -1439,6 +1802,31 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
             }
         }
         return true;
+    }
+
+    @VisibleForTesting
+    void scheduleNotifyInferenceServiceDisconnected() {
+        RemoteOnDeviceSandboxedInferenceService remoteInferenceService =
+                getRemoteInferenceService();
+        if (remoteInferenceService == null || !remoteInferenceService.isPermanentlyBound()) {
+            return;
+        }
+        Handler handler = mServiceThread.getThreadHandler();
+        handler.removeCallbacks(mNotifyInferenceDisconnectRunnable);
+        handler.postDelayed(
+                mNotifyInferenceDisconnectRunnable,
+                INFERENCE_SERVICE_DISCONNECT_NOTIFY_DELAY_MS);
+    }
+
+    @VisibleForTesting
+    void notifyInferenceServiceDisconnected() {
+        ensureRemoteIntelligenceServiceInitialized(false);
+        RemoteOnDeviceIntelligenceService remoteOnDeviceIntelligenceService =
+                getRemoteOnDeviceIntelligenceService();
+        if (remoteOnDeviceIntelligenceService != null) {
+            remoteOnDeviceIntelligenceService.run(
+                    IOnDeviceIntelligenceService::notifyInferenceServiceDisconnected);
+        }
     }
 
     private void registerModelLoadingBroadcasts(IOnDeviceSandboxedInferenceService service) {
@@ -1493,8 +1881,17 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
         }
     }
 
-    private void registerDeviceConfigChangeListener() {
+    @VisibleForTesting
+    void registerDeviceConfigChangeListener() {
         Log.d(TAG, "registerDeviceConfigChangeListener");
+        if (!shouldUseIsolatedProcess()) {
+            Slog.i(TAG, "Not registering device config listener for non-isolated service.");
+            if (mOnPropertiesChangedListener != null) {
+                DeviceConfig.removeOnPropertiesChangedListener(mOnPropertiesChangedListener);
+                mOnPropertiesChangedListener = null;
+            }
+            return;
+        }
         String configNamespace = getConfigNamespace();
         if (configNamespace.isEmpty()) {
             Slog.e(TAG, "config_defaultOnDeviceIntelligenceDeviceConfigNamespace is empty");
@@ -1521,9 +1918,14 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
         }
     }
 
-    private void sendUpdatedConfig(
+    @VisibleForTesting
+    void sendUpdatedConfig(
             DeviceConfig.Properties props) {
         Log.d(TAG, "sendUpdatedConfig");
+        if (!shouldUseIsolatedProcess()) {
+            Slog.i(TAG, "Skipping config update for non-isolated inference service.");
+            return;
+        }
         PersistableBundle persistableBundle = new PersistableBundle();
         for (String key : props.getKeyset()) {
             persistableBundle.putString(key, props.getString(key, ""));
@@ -1565,10 +1967,12 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 () -> ensureRemoteIntelligenceServiceInitialized(false),
                 mRemoteOnDeviceIntelligenceService,
                 callbackExecutor,
-                resourceClosingExecutor);
+                resourceClosingExecutor,
+                shouldUseIsolatedProcess());
     }
 
-    private void validateServiceElevated(String serviceName, boolean checkIsolated) {
+    private void validateServiceElevated(String serviceName, String requiredPermission,
+            boolean checkIsolated) {
         try {
             if (TextUtils.isEmpty(serviceName)) {
                 throw new IllegalStateException(
@@ -1589,16 +1993,8 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 throw new IllegalStateException(
                         "Remote service is not configured to complete the request.");
             }
-            if (!checkIsolated) {
-                checkServiceRequiresPermission(
-                        serviceInfo,
-                        Manifest.permission.BIND_ON_DEVICE_INTELLIGENCE_SERVICE);
-                return;
-            }
-            checkServiceRequiresPermission(
-                    serviceInfo,
-                    Manifest.permission.BIND_ON_DEVICE_SANDBOXED_INFERENCE_SERVICE);
-            if (!isIsolatedService(serviceInfo)) {
+            checkServiceRequiresPermission(serviceInfo, requiredPermission);
+            if (checkIsolated && !isIsolatedService(serviceInfo)) {
                 throw new SecurityException(
                         "Call required an isolated service, but the configured service: "
                                 + serviceName + ", is not isolated");
@@ -1623,44 +2019,105 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
         return (serviceInfo.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0
                 && (serviceInfo.flags & ServiceInfo.FLAG_EXTERNAL_SERVICE) == 0;
     }
-    private List<InferenceInfo> getLatestInferenceInfo(long startTimeEpochMillis) {
-        return mInferenceInfoStore.getLatestInferenceInfo(startTimeEpochMillis);
+
+    private void getLatestInferenceInfoAsync(long startTimeEpochMillis,
+            IInferenceInfoListCallback callback) {
+        boolean useIsolatedProcess = shouldUseIsolatedProcess();
+        if (!Flags.onDeviceIntelligence26q4() || useIsolatedProcess) {
+            try {
+                List<InferenceInfo> localResult =
+                        mInferenceInfoStore.getLatestInferenceInfo(startTimeEpochMillis);
+                callback.onSuccess(new InferenceInfoList(localResult));
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Error sending local inference info", e);
+            }
+            return;
+        }
+
+        final int callerUid = Binder.getCallingUid();
+        var executor = new InferenceServiceExecutor.Builder()
+                .onFailure(
+                        type -> {
+                            try {
+                                switch (type) {
+                                    case SERVICE_UNAVAILABLE -> callback.onFailure(
+                                            OnDeviceIntelligenceException
+                                                    .ON_DEVICE_INTELLIGENCE_SERVICE_UNAVAILABLE,
+                                            "OnDeviceIntelligenceManagerService is unavailable",
+                                            PersistableBundle.EMPTY);
+                                    case REMOTE_FAILURE -> callback.onFailure(
+                                            OnDeviceIntelligenceException
+                                                    .PROCESSING_ERROR_UNKNOWN,
+                                            "Remote call failed",
+                                            PersistableBundle.EMPTY);
+                                    case TIMEOUT -> callback.onFailure(
+                                            OnDeviceIntelligenceException
+                                                    .PROCESSING_ERROR_CANCELLED,
+                                            "Remote call timed out",
+                                            PersistableBundle.EMPTY);
+                                }
+                            } catch (RemoteException e) {
+                                Slog.e(TAG, "Error calling failure callback", e);
+                            }
+                        })
+                .build();
+        executor.execute(service -> {
+            AndroidFuture<Void> future = new AndroidFuture<>();
+            service.onGetLatestInferenceInfo(callerUid, startTimeEpochMillis,
+                    new IInferenceInfoListCallback.Stub() {
+                @Override
+                public void onSuccess(InferenceInfoList result) throws RemoteException {
+                    callback.onSuccess(result);
+                    future.complete(null);
+                }
+
+                @Override
+                public void onFailure(int errorCode, String errorMessage,
+                        PersistableBundle errorParams)
+                        throws RemoteException {
+                    callback.onFailure(errorCode, errorMessage, errorParams);
+                    future.complete(null);
+                }
+            });
+            return future.orTimeout(getIdleTimeoutMs(), TimeUnit.MILLISECONDS);
+        });
     }
     @Nullable
     public String getRemoteConfiguredPackageName() {
-        try {
-            ComponentName componentName =
-                    ComponentName.unflattenFromString(getSandboxedInferenceServiceName());
-            if (componentName != null) {
-                return componentName.getPackageName();
-            }
-        } catch (Resources.NotFoundException e) {
-            Slog.e(TAG, "Could not find resource", e);
+        ComponentName componentName = getInferenceServiceComponentName();
+        if (componentName != null) {
+            return componentName.getPackageName();
         }
         return null;
     }
 
-    private String getOnDeviceIntelligenceServiceName() throws Resources.NotFoundException {
-        return getServiceNames()[0];
-    }
-
-    private String getSandboxedInferenceServiceName() throws Resources.NotFoundException {
-        return getServiceNames()[1];
-    }
-
-    protected String[] getServiceNames() throws Resources.NotFoundException {
-        // TODO 329240495 : Consider a small class with explicit field names for the two services
+    private String getOnDeviceIntelligenceServiceName() {
         synchronized (mLock) {
             if (mTemporaryServiceNames != null && mTemporaryServiceNames.length == 2) {
-                return mTemporaryServiceNames;
+                return mTemporaryServiceNames[0];
             }
         }
-        return new String[]{
-                mContext.getResources().getString(
-                        R.string.config_defaultOnDeviceIntelligenceService),
-                mContext.getResources().getString(
-                        R.string.config_defaultOnDeviceSandboxedInferenceService)
-        };
+        return mContext.getResources().getString(
+                R.string.config_defaultOnDeviceIntelligenceService);
+    }
+
+    private ComponentName getInferenceServiceComponentName() {
+        synchronized (mLock) {
+            if (mTemporaryServiceNames != null && mTemporaryServiceNames.length == 2) {
+                return ComponentName.unflattenFromString(mTemporaryServiceNames[1]);
+            }
+        }
+        boolean useIsolated = shouldUseIsolatedProcess();
+        if (useIsolated) {
+            return mDefaultSandboxedComponentName;
+        } else {
+            return mDefaultGatewayComponentName;
+        }
+    }
+
+    private String getInferenceServiceName() {
+        ComponentName componentName = getInferenceServiceComponentName();
+        return componentName != null ? componentName.flattenToString() : "";
     }
 
     /**
@@ -1668,8 +2125,9 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
      */
     protected String[] getConfigurations() {
         enforceShellOnly(Binder.getCallingUid(), "getConfigurations");
-        String[] serviceNames = getServiceNames();
-        List<String> configs = new ArrayList<>(Arrays.asList(serviceNames));
+        List<String> configs = new ArrayList<>();
+        configs.add(getOnDeviceIntelligenceServiceName());
+        configs.add(getInferenceServiceName());
         configs.add(getConfigNamespace());
         return configs.toArray(new String[0]);
     }
@@ -1763,6 +2221,19 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
                 mRemoteOnDeviceIntelligenceService.unbind();
                 mRemoteOnDeviceIntelligenceService = null;
             }
+            if (mServiceThread != null) {
+                mServiceThread.getThreadHandler()
+                    .removeCallbacks(mNotifyInferenceDisconnectRunnable);
+            }
+            if (mInferencePriorityBindingManager != null) {
+                mInferencePriorityBindingManager.invalidateConnections();
+            }
+            synchronized (mGatewaySessionLock) {
+                for (PriorityBindingManager<RemoteGatewayBackend> manager :
+                        mGatewayPriorityManagers.values()) {
+                    manager.invalidateConnections();
+                }
+            }
             mTemporaryServiceNames = new String[0];
             mTemporaryBroadcastKeys = null;
             mBroadcastPackageName = SYSTEM_PACKAGE;
@@ -1855,11 +2326,18 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
     }
 
     private long getIdleTimeoutMs() {
-        return Settings.Secure.getLongForUser(
-                mContext.getContentResolver(),
-                Settings.Secure.ON_DEVICE_INTELLIGENCE_IDLE_TIMEOUT_MS,
-                TimeUnit.HOURS.toMillis(1),
-                mContext.getUserId());
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            return Settings.Secure.getLongForUser(
+                    mContext.getContentResolver(),
+                    Settings.Secure.ON_DEVICE_INTELLIGENCE_IDLE_TIMEOUT_MS,
+                    TimeUnit.HOURS.toMillis(1),
+                    mContext.getUserId());
+        } catch (SecurityException | IllegalStateException e) {
+            return TimeUnit.HOURS.toMillis(1);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     private int getRemoteInferenceServiceUid() {
@@ -1907,13 +2385,7 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
     void trackJobElevated(int uid) {
         final long identity = Binder.clearCallingIdentity();
         try {
-            synchronized (mPriorityBindingLock) {
-                int jobCount = mJobCountsByUid.getOrDefault(uid, 0);
-                mJobCountsByUid.put(uid, jobCount + 1);
-                if (mActivityManager != null) {
-                    updateUidPriority(uid, mActivityManager.getUidImportance(uid));
-                }
-            }
+            mInferencePriorityBindingManager.trackJobElevated(uid);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
@@ -1927,66 +2399,98 @@ public class OnDeviceIntelligenceManagerService extends SystemService {
     void untrackJobElevated(int uid) {
         final long identity = Binder.clearCallingIdentity();
         try {
-            synchronized (mPriorityBindingLock) {
-                Integer jobCount = mJobCountsByUid.get(uid);
-                if (jobCount != null) {
-                    if (jobCount == 1) {
-                        mJobCountsByUid.remove(uid);
-                        releaseHighPriorityBinding(uid);
-                    } else {
-                        mJobCountsByUid.put(uid, jobCount - 1);
-                    }
-                }
-            }
+            mInferencePriorityBindingManager.untrackJobElevated(uid);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
     }
 
-    private void updateUidPriority(int uid, int importance) {
-        if (importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
-            ensureHighPriorityBinding(uid);
-        } else {
-            releaseHighPriorityBinding(uid);
+    @VisibleForTesting
+    void recomputeShouldUseIsolatedProcess() {
+        synchronized (mUseIsolatedProcessLock) {
+            mShouldUseIsolatedProcess = null;
+            boolean result = computeShouldUseIsolatedProcessLocked();
+            Slog.i(TAG, "recomputeShouldUseIsolatedProcess result: " + result);
+            if (!result && mOnPropertiesChangedListener != null) {
+                DeviceConfig.removeOnPropertiesChangedListener(mOnPropertiesChangedListener);
+                mOnPropertiesChangedListener = null;
+            }
         }
     }
 
-    private void ensureHighPriorityBinding(int uid) {
-        synchronized (mPriorityBindingLock) {
-            if (!mJobCountsByUid.containsKey(uid)) {
-                // If the UID is not tracking any jobs, we don't need to create a high priority
-                // binding.
-                return;
-            }
-            mHighPriorityUids.add(uid);
-            if (mHighPriorityConnection == null && getRemoteInferenceService() != null) {
-                try {
-                    Slog.d(TAG, "Adding shared high priority binding for UID " + uid);
-                    String serviceName = getSandboxedInferenceServiceName();
-                    ComponentName componentName = ComponentName.unflattenFromString(serviceName);
-                    if (componentName == null) {
-                        return;
+    @VisibleForTesting
+    boolean shouldUseIsolatedProcess() {
+        synchronized (mUseIsolatedProcessLock) {
+            return computeShouldUseIsolatedProcessLocked();
+        }
+    }
+
+    @GuardedBy("mUseIsolatedProcessLock")
+    boolean computeShouldUseIsolatedProcessLocked() {
+        if (mShouldUseIsolatedProcess != null) {
+            return mShouldUseIsolatedProcess;
+        }
+        if (!mSystemServicesReady || !mIsServiceEnabled) {
+            return true;
+        }
+        if (mDefaultGatewayComponentName == null) {
+            mShouldUseIsolatedProcess = true;
+            return true;
+        }
+        try {
+            // If service is available and enabled, then this means we can use it, otherwise
+            // NameNotFoundException will be thrown.
+            var unused =
+                    mContext.getPackageManager().getServiceInfo(
+                    mDefaultGatewayComponentName,
+                    PackageManager.MATCH_DIRECT_BOOT_AWARE
+                            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
+            mShouldUseIsolatedProcess = false;
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            Slog.w(TAG, "Failed to get service info for " + mDefaultGatewayComponentName, e);
+            mShouldUseIsolatedProcess = true;
+            return true;
+        }
+        return mShouldUseIsolatedProcess;
+    }
+
+    private boolean isTemporaryServicePackage(String packageName) {
+        synchronized (mLock) {
+            if (mTemporaryServiceNames != null) {
+                for (String serviceName : mTemporaryServiceNames) {
+                    ComponentName component = ComponentName.unflattenFromString(serviceName);
+                    if (component != null && component.getPackageName().equals(packageName)) {
+                        return true;
                     }
-                    mHighPriorityConnection = new RemoteOnDeviceSandboxedInferenceService(mContext,
-                            componentName, UserHandle.SYSTEM.getIdentifier(),
-                            Context.BIND_SCHEDULE_LIKE_TOP_APP,
-                            mServiceThread.getThreadHandler());
-                } catch (Resources.NotFoundException e) {
-                    Slog.e(TAG, "Could not find service to bind for high priority", e);
                 }
             }
         }
+        return false;
     }
 
-    private void releaseHighPriorityBinding(int uid) {
-        synchronized (mPriorityBindingLock) {
-            mHighPriorityUids.remove(uid);
-            if (mHighPriorityUids.isEmpty() && mHighPriorityConnection != null) {
-                Slog.d(TAG, "Removing shared high priority binding as no more UIDs are +"
-                + " in foreground.");
-                mHighPriorityConnection.unbind();
-                mHighPriorityConnection = null;
+    /**
+     * Package-private to allow triggering manual cache refreshes via the shell command executor
+     * during testing/debugging.
+     */
+    void updateCachedBackends() {
+        List<ComponentName> backends = new ArrayList<>();
+        PackageManager pm = mContext.getPackageManager();
+        List<ResolveInfo> resolveInfos = queryGatewayServices(null);
+        if (resolveInfos != null) {
+            for (ResolveInfo ri : resolveInfos) {
+                if (ri.serviceInfo == null || ri.serviceInfo.name == null) {
+                    continue;
+                }
+                ComponentName componentName = ri.serviceInfo.getComponentName();
+                if (isTemporaryServicePackage(componentName.getPackageName()) // for testing only
+                        || pm.checkPermission(
+                                Manifest.permission.PROVIDE_ON_DEVICE_INTELLIGENCE,
+                                componentName.getPackageName())
+                                    == PackageManager.PERMISSION_GRANTED) {
+                    backends.add(componentName);
+                }
             }
         }
+        mCachedAvailableBackends = Collections.unmodifiableList(backends);
     }
 }

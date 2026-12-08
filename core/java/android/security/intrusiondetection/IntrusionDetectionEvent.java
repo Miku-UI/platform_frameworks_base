@@ -16,7 +16,7 @@
 
 package android.security.intrusiondetection;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -25,18 +25,14 @@ import android.app.admin.DnsEvent;
 import android.app.admin.SecurityLog.SecurityEvent;
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.security.Flags;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 /**
  * A class that represents a intrusiondetection event.
- *
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_AFL_API)
 public final class IntrusionDetectionEvent implements Parcelable {
     private static final String TAG = "IntrusionDetectionEvent";
 
@@ -64,7 +60,7 @@ public final class IntrusionDetectionEvent implements Parcelable {
      */
     public static final int NETWORK_EVENT_CONNECT = 2;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
         IntrusionDetectionEvent.SECURITY_EVENT,
@@ -236,7 +232,6 @@ public final class IntrusionDetectionEvent implements Parcelable {
         }
     }
 
-    @FlaggedApi(Flags.FLAG_AFL_API)
     @Override
     public int describeContents() {
         return 0;

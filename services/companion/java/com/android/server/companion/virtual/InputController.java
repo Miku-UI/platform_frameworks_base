@@ -20,6 +20,9 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.AttributionSource;
 import android.content.Context;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
+import android.hardware.input.BaseVirtualTouchDeviceConfig;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
@@ -28,14 +31,6 @@ import android.hardware.input.IVirtualRotaryEncoder;
 import android.hardware.input.IVirtualStylus;
 import android.hardware.input.IVirtualTouchscreen;
 import android.hardware.input.InputManager;
-import android.hardware.input.VirtualDpadConfig;
-import android.hardware.input.VirtualInputDeviceConfig;
-import android.hardware.input.VirtualKeyboardConfig;
-import android.hardware.input.VirtualMouseConfig;
-import android.hardware.input.VirtualNavigationTouchpadConfig;
-import android.hardware.input.VirtualRotaryEncoderConfig;
-import android.hardware.input.VirtualStylusConfig;
-import android.hardware.input.VirtualTouchscreenConfig;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.ArrayMap;
@@ -90,69 +85,70 @@ final class InputController {
         }
     }
 
-    IVirtualDpad createDpad(@NonNull IBinder token, @NonNull VirtualDpadConfig config)
+    IVirtualDpad createDpad(@NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config)
             throws RemoteException {
         IVirtualDpad device = mInputManagerInternal.createVirtualDpad(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_dpad_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config, "dpad");
         return device;
     }
 
-    IVirtualKeyboard createKeyboard(@NonNull IBinder token, @NonNull VirtualKeyboardConfig config)
+    IVirtualKeyboard createKeyboard(@NonNull IBinder token,
+                                    @NonNull AidlVirtualKeyboardConfig config)
             throws RemoteException {
         IVirtualKeyboard device = mInputManagerInternal.createVirtualKeyboard(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_keyboard_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config.baseConfig, "keyboard");
         return device;
     }
 
-    IVirtualMouse createMouse(@NonNull IBinder token, @NonNull VirtualMouseConfig config)
+    IVirtualMouse createMouse(@NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config)
             throws RemoteException {
         IVirtualMouse device = mInputManagerInternal.createVirtualMouse(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_mouse_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config, "mouse");
         return device;
     }
 
     IVirtualTouchscreen createTouchscreen(@NonNull IBinder token,
-            @NonNull VirtualTouchscreenConfig config) throws RemoteException {
+            @NonNull BaseVirtualTouchDeviceConfig config) throws RemoteException {
         IVirtualTouchscreen device = mInputManagerInternal.createVirtualTouchscreen(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_touchscreen_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config.baseConfig, "touchscreen");
         return device;
     }
 
     IVirtualNavigationTouchpad createNavigationTouchpad(@NonNull IBinder token,
-            @NonNull VirtualNavigationTouchpadConfig config) throws RemoteException {
+            @NonNull BaseVirtualTouchDeviceConfig config) throws RemoteException {
         IVirtualNavigationTouchpad device =
                 mInputManagerInternal.createVirtualNavigationTouchpad(token, config);
         Counter.logIncrementWithUid(
                 "virtual_devices.value_virtual_navigationtouchpad_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config.baseConfig, "navigationTouchpad");
         return device;
     }
 
-    IVirtualStylus createStylus(@NonNull IBinder token, @NonNull VirtualStylusConfig config)
-            throws RemoteException {
+    IVirtualStylus createStylus(@NonNull IBinder token,
+            @NonNull BaseVirtualTouchDeviceConfig config) throws RemoteException {
         IVirtualStylus device = mInputManagerInternal.createVirtualStylus(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_stylus_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config.baseConfig, "stylus");
         return device;
     }
 
     IVirtualRotaryEncoder createRotaryEncoder(@NonNull IBinder token,
-            @NonNull VirtualRotaryEncoderConfig config) throws RemoteException {
+            @NonNull BaseVirtualInputDeviceConfig config) throws RemoteException {
         IVirtualRotaryEncoder device =
                 mInputManagerInternal.createVirtualRotaryEncoder(token, config);
         Counter.logIncrementWithUid("virtual_devices.value_virtual_rotary_created_count",
                 mAttributionSource.getUid());
-        addDevice(token, device.getInputDeviceId(), config);
+        addDevice(token, device.getInputDeviceId(), config, "rotaryEncoder");
         return device;
     }
 
@@ -172,7 +168,11 @@ final class InputController {
         mWindowManager.setDisplayImePolicy(displayId, policy);
     }
 
-    public void dump(@NonNull PrintWriter fout, String indent) {
+    void monitor() {
+        synchronized (mLock) { /* no-op */ }
+    }
+
+    void dump(@NonNull PrintWriter fout, String indent) {
         synchronized (mLock) {
             fout.println(indent + "InputController: " + mInputDevices.size() + " input devices");
             for (int i = 0; i < mInputDevices.size(); ++i) {
@@ -181,9 +181,10 @@ final class InputController {
         }
     }
 
-    private void addDevice(IBinder token, int deviceId, VirtualInputDeviceConfig config) {
+    private void addDevice(
+            IBinder token, int deviceId, BaseVirtualInputDeviceConfig config, String type) {
         synchronized (mLock) {
-            mInputDevices.put(token, new VirtualInputDevice(deviceId, config));
+            mInputDevices.put(token, new VirtualInputDevice(deviceId, config, type));
         }
     }
 
@@ -233,40 +234,28 @@ final class InputController {
 
     private static final class VirtualInputDevice {
         private final int mDeviceId;
-        private final VirtualInputDeviceConfig mConfig;
+        private final String mName;
+        private final int mDisplayId;
+        private final String mType;
 
-        VirtualInputDevice(int deviceId, VirtualInputDeviceConfig config) {
+        VirtualInputDevice(int deviceId, BaseVirtualInputDeviceConfig config, String type) {
+            if (config == null) {
+                throw new IllegalArgumentException("Missing baseConfig in AIDL structural payload");
+            }
+
             mDeviceId = deviceId;
-            mConfig = config;
+            mName = config.inputDeviceName;
+            mDisplayId = config.associatedDisplayId;
+            mType = type;
         }
 
         @Override
         public String toString() {
             return "VirtualInputDevice("
-                    + " name=" + mConfig.getInputDeviceName()
+                    + " name=" + mName
                     + " inputDeviceId=" + mDeviceId
-                    + " associatedDisplayId=" + mConfig.getAssociatedDisplayId()
-                    + " type=" + getTypeFromConfig() + ")";
-        }
-
-        private String getTypeFromConfig() {
-            if (mConfig instanceof VirtualDpadConfig) {
-                return "dpad";
-            } else if (mConfig instanceof VirtualKeyboardConfig) {
-                return "keyboard";
-            } else if (mConfig instanceof VirtualMouseConfig) {
-                return "mouse";
-            } else if (mConfig instanceof VirtualTouchscreenConfig) {
-                return "touchscreen";
-            } else if (mConfig instanceof VirtualNavigationTouchpadConfig) {
-                return "navigationTouchpad";
-            } else if (mConfig instanceof VirtualStylusConfig) {
-                return "stylus";
-            } else if (mConfig instanceof VirtualRotaryEncoderConfig) {
-                return "rotaryEncoder";
-            } else {
-                return "unknown";
-            }
+                    + " associatedDisplayId=" + mDisplayId
+                    + " type=" + mType + ")";
         }
     }
 }

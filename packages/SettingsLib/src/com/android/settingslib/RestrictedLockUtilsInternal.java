@@ -21,6 +21,8 @@ import static android.app.admin.DevicePolicyManager.KEYGUARD_DISABLE_FEATURES_NO
 import static android.app.admin.DevicePolicyManager.MTE_NOT_CONTROLLED_BY_POLICY;
 import static android.app.admin.DevicePolicyManager.PROFILE_KEYGUARD_FEATURES_AFFECT_OWNER;
 import static android.app.admin.DpcAuthority.DPC_AUTHORITY;
+import static android.app.admin.flags.Flags.policyStreamlining;
+import static android.app.admin.flags.Flags.policyStreamliningWifiTetheringMinimumSecurityLevel;
 import static android.app.role.RoleManager.ROLE_FINANCED_DEVICE_KIOSK;
 
 import static com.android.settingslib.Utils.getColorAttrDefaultColor;
@@ -33,7 +35,9 @@ import android.app.admin.DevicePolicyManager;
 import android.app.admin.EnforcingAdmin;
 import android.app.admin.PackagePolicy;
 import android.app.admin.PolicyEnforcementInfo;
+import android.app.admin.PolicyIdentifier;
 import android.app.admin.SystemAuthority;
+import android.app.admin.policy.DeviceConnectivityManagement;
 import android.app.ecm.EnhancedConfirmationManager;
 import android.app.role.RoleManager;
 import android.content.ComponentName;
@@ -44,6 +48,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
 import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
+import android.net.wifi.SoftApConfiguration;
 import android.os.Binder;
 import android.os.Build;
 import android.os.RemoteException;
@@ -195,8 +200,7 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
             PolicyEnforcementInfo policyEnforcementInfo = dpm.getEnforcingAdminsForPolicy(
                     DevicePolicyIdentifiers.getIdentifierForUserRestriction(userRestriction),
                     userId);
-            if (policyEnforcementInfo.getAllAdmins().isEmpty()
-                    || policyEnforcementInfo.isOnlyEnforcedBySystem()) {
+            if (!policyEnforcementInfo.shouldShowEnforcingAdminDetails()) {
                 return null;
             }
             EnforcingAdmin admin = policyEnforcementInfo.getMostImportantEnforcingAdmin();
@@ -1101,7 +1105,7 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
      * Check if there are restrictions on an application from being a Credential Manager provider.
      *
      * @return EnforcedAdmin Object containing the enforced admin component and admin user details,
-     * or {@code null} if the setting is not managed.
+     *     or {@code null} if the setting is not managed.
      */
     public static @Nullable EnforcedAdmin checkIfApplicationCanBeCredentialManagerProvider(
             @NonNull Context context, @NonNull String packageName) {
@@ -1112,19 +1116,28 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
             return null;
         }
 
-        EnforcedAdmin admin = RestrictedLockUtilsInternal.getDeviceOwner(context);
+        // 1. Check if the current user has a Profile Owner (Handles DO, BYOD, COPE, and MUM UC)
+        EnforcedAdmin admin =
+                RestrictedLockUtils.getProfileOrDeviceOwner(
+                        context, UserHandle.of(context.getUserId()));
         if (admin != null) {
             return admin;
         }
+
+        // 2. If running on the parent profile, check if the managed profile is enforcing it
         int profileId = getManagedProfileId(context, context.getUserId());
-        return RestrictedLockUtils.getProfileOrDeviceOwner(context, UserHandle.of(profileId));
+        if (profileId != UserHandle.USER_NULL) {
+            return RestrictedLockUtils.getProfileOrDeviceOwner(context, UserHandle.of(profileId));
+        }
+
+        return null;
     }
 
     /**
      * Check if there are restrictions on an application from being a Credential Manager provider.
      *
-     * @return PolicyEnforcementInfo Object containing the enforced admin component and admin
-     * user details or {@code null} if the setting is not managed.
+     * @return PolicyEnforcementInfo Object containing the enforced admin component and admin user
+     *     details or {@code null} if the setting is not managed.
      */
     public static @NonNull PolicyEnforcementInfo checkIfApplicationCanBeCredentialManagerProvider(
             @NonNull Context context, @NonNull String packageName, int userId) {
@@ -1137,11 +1150,94 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
         }
 
         EnforcingAdmin admin = getProfileOrDeviceOwnerAdmin(context, UserHandle.of(userId));
+        if (admin != null) {
+            return new PolicyEnforcementInfo(List.of(admin));
+        }
+
+        int profileId = getManagedProfileId(context, userId);
+        if (profileId != UserHandle.USER_NULL) {
+            admin = getProfileOrDeviceOwnerAdmin(context, UserHandle.of(profileId));
+        }
         if (admin == null) {
             return new PolicyEnforcementInfo(Collections.emptyList());
         }
 
         return new PolicyEnforcementInfo(List.of(admin));
+    }
+
+    /** Checks whether Wi-Fi tethering security level is restricted by the enterprise policy. */
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    public static @Nullable EnforcedAdmin checkIfWifiTetheringSecurityLevelIsRestricted(
+            @NonNull Context context, int securityType) {
+        if (!policyStreamlining()
+                || !policyStreamliningWifiTetheringMinimumSecurityLevel()) {
+            return null;
+        }
+        final DevicePolicyManager dpm = context.getSystemService(DevicePolicyManager.class);
+        if (dpm == null) {
+            return null;
+        }
+        Integer policy =
+                dpm.getResolvedDeviceWidePolicy(
+                        DeviceConnectivityManagement.Wifi.WIFI_TETHERING_MINIMUM_SECURITY_LEVEL);
+        if (policy == null
+                || policy == DeviceConnectivityManagement.Wifi
+                        .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_ANY) {
+            return null;
+        }
+        if (policy == DeviceConnectivityManagement.Wifi
+                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA3_PERSONAL) {
+            if (securityType != SoftApConfiguration.SECURITY_TYPE_WPA3_SAE) {
+                return getEnforcedAdminForWifiTetheringSecurity(context);
+            }
+        } else if (policy == DeviceConnectivityManagement.Wifi
+                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA2_WPA3_PERSONAL) {
+            if (securityType != SoftApConfiguration.SECURITY_TYPE_WPA3_SAE
+                    && securityType != SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION) {
+                return getEnforcedAdminForWifiTetheringSecurity(context);
+            }
+        } else if (policy == DeviceConnectivityManagement.Wifi
+                .WIFI_TETHERING_MINIMUM_SECURITY_LEVEL_WPA2_PERSONAL) {
+            if (securityType != SoftApConfiguration.SECURITY_TYPE_WPA3_SAE
+                    && securityType != SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION
+                    && securityType != SoftApConfiguration.SECURITY_TYPE_WPA2_PSK) {
+                return getEnforcedAdminForWifiTetheringSecurity(context);
+            }
+        }
+        return null;
+    }
+
+    private static EnforcedAdmin getEnforcedAdminForWifiTetheringSecurity(Context context) {
+        EnforcedAdmin admin = getProfileOrDeviceOwner(context,
+                null, UserHandle.of(UserHandle.myUserId()));
+        if (admin != null) {
+            return admin;
+        }
+        return EnforcedAdmin.createDefaultEnforcedAdminWithRestriction(null);
+    }
+
+    /**
+     * Checks if the given policy is enforced by any admin.
+     *
+     * @param policyIdentifier Policy to check
+     * @param userId User which we need to check if policy is enforced on.
+     * @return EnforcingAdmin Object containing the enforced admin details, or {@code null} if not
+     *     enforced.
+     */
+    @Nullable
+    public static EnforcingAdmin checkIfPolicyEnforced(
+            @NonNull Context context, @NonNull PolicyIdentifier<?> policyIdentifier, int userId) {
+        final DevicePolicyManager dpm = context.getSystemService(DevicePolicyManager.class);
+        if (dpm == null) {
+            return null;
+        }
+        PolicyEnforcementInfo info =
+                dpm.getEnforcingAdminsForPolicy(
+                        policyIdentifier, userId, /* ignoreValueEqualToDefault= */ true);
+        if (info == null || !info.shouldShowEnforcingAdminDetails()) {
+            return null;
+        }
+        return info.getMostImportantEnforcingAdmin();
     }
 
     /**

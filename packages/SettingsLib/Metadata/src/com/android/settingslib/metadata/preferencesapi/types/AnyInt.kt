@@ -17,15 +17,11 @@
 package com.android.settingslib.metadata.preferencesapi.types
 
 import android.content.Context
-import androidx.annotation.StringRes
-import com.android.settingslib.metadata.KeyParameters
 import com.android.settingslib.metadata.KeyParametersSchema
 import com.android.settingslib.metadata.R
-import com.android.settingslib.metadata.ValidatedKeyParameters
-import com.android.settingslib.metadata.preferencesapi.types.EType
 
 /** Any int value. */
-open class AnyInt(private val unitOfMeasurement: String? = null): DirectApiType<Int> {
+open class AnyInt(val unitOfMeasurement: String? = null): DirectApiType<Int> {
 
     override fun getParametersSchema() = KeyParametersSchema.Builder()
         .parameter("unit", "The unit of measurement (if any) such as dB or milliseconds.", type = AnyString)
@@ -38,7 +34,8 @@ open class AnyInt(private val unitOfMeasurement: String? = null): DirectApiType<
     override val externalType: EType<Int> = EType.Int
     override fun getDescription(context: Context): String =
         context.getString(R.string.any_int_type_description)
-    override fun getKey(): String = "AnyInt"
+    override fun getKey(): String =
+        if (unitOfMeasurement != null) "AnyInt:$unitOfMeasurement" else "AnyInt"
 
     companion object : AnyInt()
 }

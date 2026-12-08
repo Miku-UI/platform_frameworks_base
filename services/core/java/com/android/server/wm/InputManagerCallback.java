@@ -137,6 +137,17 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
                 inputApplicationHandle, eventId, elapsedDurationMs, timeoutDurationMs);
     }
 
+    @Override
+    public void notifyPreWindowUnresponsive(
+            @NonNull IBinder token,
+            @NonNull OptionalInt pid,
+            int eventId,
+            long elapsedDurationMs,
+            long timeoutDurationMs) {
+        mService.mAnrController.notifyPreWindowUnresponsive(
+                token, pid, eventId, elapsedDurationMs, timeoutDurationMs);
+    }
+
     /** Notifies that the input device configuration has changed. */
     @Override
     public void notifyConfigurationChanged() {
@@ -306,11 +317,11 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
     }
 
     @Override
-    public void notifyDropWindow(IBinder token, float windowX, float windowY, float rawX,
-            float rawY) {
+    public void notifyDropWindow(IBinder inputChannelToken, float windowX, float windowY,
+            float rawX, float rawY, int metaState) {
         mService.mH.sendMessage(PooledLambda.obtainMessage(
-                mService.mDragDropController::reportDropWindow, token, windowX, windowY, rawX,
-                rawY));
+                mService.mDragDropController::reportDropWindow, inputChannelToken, windowX, windowY,
+                rawX, rawY, metaState));
     }
 
     @Override
@@ -329,27 +340,7 @@ final class InputManagerCallback implements InputManagerService.WindowManagerCal
     @Override
     @Nullable
     public SurfaceControl createSurfaceForGestureMonitor(String name, int displayId) {
-        synchronized (mService.mGlobalLock) {
-            final DisplayContent dc = mService.mRoot.getDisplayContent(displayId);
-            if (dc == null) {
-                Slog.e(TAG, "Failed to create a gesture monitor on display: " + displayId
-                        + " - DisplayContent not found.");
-                return null;
-            }
-            final SurfaceControl inputOverlay = dc.getInputOverlayLayer();
-            if (inputOverlay == null) {
-                Slog.e(TAG, "Failed to create a gesture monitor on display: " + displayId
-                        + " - Input overlay layer is not initialized.");
-                return null;
-            }
-            return mService.makeSurfaceBuilder()
-                    .setContainerLayer()
-                    .setName(name)
-                    .setCallsite("createSurfaceForGestureMonitor")
-                    .setParent(inputOverlay)
-                    .setCallsite("InputManagerCallback.createSurfaceForGestureMonitor")
-                    .build();
-        }
+        return mService.createSurfaceForGestureMonitor(name, displayId);
     }
 
     @Override

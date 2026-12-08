@@ -16,9 +16,9 @@
 
 package com.android.server;
 
+import static android.app.AppCompatCallbacks.CHANGES_DISABLED_FOR_SYSTEM_UID;
 import static android.app.admin.DevicePolicyManager.MULTIUSER_MANAGED_DEVICE_PROVISIONING_STATE_UNMANAGED;
 import static android.app.lskfreset.flags.Flags.enableLskfResetManager;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.media.tv.flags.Flags.mediaQualityFw;
 import static android.net.NetworkStack.PERMISSION_MAINLINE_NETWORK_STACK;
 import static android.os.IServiceManager.DUMP_FLAG_PRIORITY_CRITICAL;
@@ -27,12 +27,12 @@ import static android.os.IServiceManager.DUMP_FLAG_PRIORITY_NORMAL;
 import static android.os.IServiceManager.DUMP_FLAG_PROTO;
 import static android.os.Process.SYSTEM_UID;
 import static android.os.Process.myPid;
+import static android.permission.flags.Flags.appInteractionAccessControlEnabled;
 import static android.system.OsConstants.O_CLOEXEC;
 import static android.system.OsConstants.O_RDONLY;
 import static android.view.Display.DEFAULT_DISPLAY;
 
 import static com.android.server.utils.TimingsTraceAndSlog.SYSTEM_SERVER_TIMING_TAG;
-import static com.android.tradeinmode.flags.Flags.enableTradeInMode;
 
 import android.annotation.NonNull;
 import android.annotation.StringRes;
@@ -56,7 +56,6 @@ import android.credentials.CredentialManager;
 import android.database.sqlite.SQLiteCompatibilityWalFlags;
 import android.database.sqlite.SQLiteGlobal;
 import android.graphics.GraphicsStatsService;
-import android.graphics.Typeface;
 import android.hardware.display.DisplayManagerInternal;
 import android.net.ConnectivityManager;
 import android.net.ConnectivityModuleConnector;
@@ -112,7 +111,6 @@ import com.android.internal.os.ApplicationSharedMemory;
 import com.android.internal.os.BinderInternal;
 import com.android.internal.os.RuntimeInit;
 import com.android.internal.os.logging.MetricsLoggerWrapper;
-import com.android.internal.pm.RoSystemFeatures;
 import com.android.internal.policy.AttributeCache;
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.protolog.ProtoLogConfigurationServiceImpl;
@@ -133,6 +131,7 @@ import com.android.server.app.GameManagerService;
 import com.android.server.appbinding.AppBindingService;
 import com.android.server.appfunctions.AppFunctionManagerService;
 import com.android.server.apphibernation.AppHibernationService;
+import com.android.server.appinteraction.AppInteractionManagerService;
 import com.android.server.appop.AppOpMigrationHelper;
 import com.android.server.appop.AppOpMigrationHelperImpl;
 import com.android.server.appprediction.AppPredictionManagerService;
@@ -173,6 +172,8 @@ import com.android.server.coverage.CoverageService;
 import com.android.server.cpu.CpuMonitorService;
 import com.android.server.credentials.CredentialManagerService;
 import com.android.server.criticalevents.CriticalEventLog;
+import com.android.server.customization.clock.ClockManagerService;
+import com.android.server.dataleakprevention.DataLeakPreventionService;
 import com.android.server.devicepolicy.DevicePolicyManagerService;
 import com.android.server.devicestate.DeviceStateManagerService;
 import com.android.server.display.DisplayManagerService;
@@ -180,11 +181,12 @@ import com.android.server.display.color.ColorDisplayService;
 import com.android.server.dreams.DreamManagerService;
 import com.android.server.emergency.EmergencyAffordanceService;
 import com.android.server.files.FileService;
-import com.android.server.flags.FeatureFlagsService;
+import com.android.server.gesture.GestureIntentService;
 import com.android.server.gpu.GpuService;
 import com.android.server.grammaticalinflection.GrammaticalInflectionService;
 import com.android.server.graphics.fonts.FontManagerService;
 import com.android.server.hdmi.HdmiControlService;
+import com.android.server.hid.HidPermissionManagerService;
 import com.android.server.incident.IncidentCompanionService;
 import com.android.server.input.InputManagerService;
 import com.android.server.inputmethod.InputMethodManagerService;
@@ -199,11 +201,11 @@ import com.android.server.locksettings.LockSettingsService;
 import com.android.server.logcat.LogcatManagerService;
 import com.android.server.lskfreset.LskfResetManagerService;
 import com.android.server.media.MediaResourceMonitorService;
-import com.android.server.media.MediaRouterService;
 import com.android.server.media.MediaSessionService;
 import com.android.server.media.metrics.MediaMetricsManagerService;
 import com.android.server.media.projection.MediaProjectionManagerService;
 import com.android.server.media.quality.MediaQualityService;
+import com.android.server.media.router.MediaRouterService;
 import com.android.server.midi.MidiService;
 import com.android.server.modes.ContextualModeManagerService;
 import com.android.server.multisensory.MultisensoryService;
@@ -247,6 +249,7 @@ import com.android.server.policy.role.RoleServicePlatformHelperImpl;
 import com.android.server.power.PowerManagerService;
 import com.android.server.power.ShutdownThread;
 import com.android.server.power.hint.HintManagerService;
+import com.android.server.power.stats.attribution.PowerAttributionService;
 import com.android.server.power.thermal.ThermalManagerService;
 import com.android.server.powerstats.PowerStatsService;
 import com.android.server.print.PrintManagerService;
@@ -263,13 +266,15 @@ import com.android.server.searchui.SearchUiManagerService;
 import com.android.server.security.AttestationVerificationManagerService;
 import com.android.server.security.FileIntegrityService;
 import com.android.server.security.KeyAttestationApplicationIdProviderService;
-import com.android.server.security.KeyChainSystemService;
 import com.android.server.security.advancedprotection.AdvancedProtectionService;
+import com.android.server.security.applock.AppLockService;
 import com.android.server.security.authenticationpolicy.AuthenticationPolicyService;
+import com.android.server.security.authenticationpolicy.AuthenticationPolicySettingsService;
 import com.android.server.security.authenticationpolicy.SecureLockDeviceService;
 import com.android.server.security.authenticationpolicy.WatchRangingService;
 import com.android.server.security.authenticationpolicy.agent.AgentAuthService;
 import com.android.server.security.intrusiondetection.IntrusionDetectionService;
+import com.android.server.security.keychain.KeyChainSystemService;
 import com.android.server.security.rkp.RemoteProvisioningService;
 import com.android.server.security.trusttoken.TrustTokenManagerService;
 import com.android.server.selectiontoolbar.SelectionToolbarManagerService;
@@ -304,6 +309,7 @@ import com.android.server.timezonedetector.location.LocationTimeZoneManagerServi
 import com.android.server.tracing.TracingServiceProxy;
 import com.android.server.translation.TranslationManagerService;
 import com.android.server.trust.TrustManagerService;
+import com.android.server.trust.crossdevice.primary.CrossDeviceTrustManagerService;
 import com.android.server.tv.TvInputManagerService;
 import com.android.server.tv.TvRemoteService;
 import com.android.server.tv.interactive.TvInteractiveAppManagerService;
@@ -396,6 +402,8 @@ public final class SystemServer implements Dumpable {
             "com.android.things.server.IoTSystemService";
     private static final String CAR_SERVICE_HELPER_SERVICE_CLASS =
             "com.android.internal.car.CarServiceHelperService";
+    private static final String SAFETY_EVALUATOR_MANAGER_SERVICE_CLASS =
+            "com.android.server.safetyevaluator.SafetyEvaluatorManagerService";
 
     /*
      * Implementation class names for services in the {@code SYSTEMSERVERCLASSPATH}
@@ -1005,13 +1013,7 @@ public final class SystemServer implements Dumpable {
 
             LocalServices.addService(SystemServiceManager.class, mSystemServiceManager);
 
-            // Lazily load the pre-installed system font map in SystemServer only if we're not doing
-            // the optimized font loading in the FontManagerService.
-            if (!com.android.text.flags.Flags.useOptimizedBoottimeFontLoading()
-                    && Typeface.ENABLE_LAZY_TYPEFACE_INITIALIZATION) {
-                Slog.i(TAG, "Loading pre-installed system font map.");
-                Typeface.loadPreinstalledSystemFontMap();
-            }
+
 
             // Attach JVMTI agent if this is a debuggable build and the system property is set.
             if (Build.IS_DEBUGGABLE) {
@@ -1084,14 +1086,11 @@ public final class SystemServer implements Dumpable {
 
         // Register callback to report native memory metrics post GC cleanup
         // for system_server
-        if (android.app.Flags.reportPostgcMemoryMetrics() &&
-            com.android.libcore.readonly.Flags.postCleanupApis()) {
-            VMRuntime.addPostCleanupCallback(new Runnable() {
-                @Override public void run() {
-                    MetricsLoggerWrapper.logPostGcMemorySnapshot();
-                }
-            });
-        }
+        VMRuntime.addPostCleanupCallback(new Runnable() {
+            @Override public void run() {
+                MetricsLoggerWrapper.logPostGcMemorySnapshot();
+            }
+        });
 
         // Loop forever.
         Looper.loop();
@@ -1213,8 +1212,11 @@ public final class SystemServer implements Dumpable {
 
         // Orchestrates some ProtoLogging functionality.
         t.traceBegin("StartProtoLogConfigurationService");
+        final var protoLogService = new ProtoLogConfigurationServiceImpl(mSystemContext);
         ServiceManager.addService(
-                Context.PROTOLOG_CONFIGURATION_SERVICE, new ProtoLogConfigurationServiceImpl());
+                Context.PROTOLOG_SERVICE, protoLogService);
+        ServiceManager.addService(
+                Context.PROTOLOG_CONFIGURATION_SERVICE, protoLogService);
         t.traceEnd();
 
         t.traceBegin("InitializeProtoLog");
@@ -1228,7 +1230,7 @@ public final class SystemServer implements Dumpable {
         ServiceManager.addService(Context.PLATFORM_COMPAT_SERVICE, platformCompat);
         ServiceManager.addService(Context.PLATFORM_COMPAT_NATIVE_SERVICE,
                 new PlatformCompatNative(platformCompat));
-        AppCompatCallbacks.install(new long[0], new long[0], false);
+        AppCompatCallbacks.install(CHANGES_DISABLED_FOR_SYSTEM_UID, new long[0], false);
         t.traceEnd();
 
         // FileIntegrityService responds to requests from apps and the system. It needs to run after
@@ -1251,12 +1253,6 @@ public final class SystemServer implements Dumpable {
         mSystemServiceManager.startService(DeviceIdentifiersPolicyService.class);
         t.traceEnd();
 
-        // Starts a service for reading runtime flag overrides, and keeping processes
-        // in sync with one another.
-        t.traceBegin("StartFeatureFlagsService");
-        mSystemServiceManager.startService(FeatureFlagsService.class);
-        t.traceEnd();
-
         // Uri Grants Manager.
         t.traceBegin("UriGrantsManagerService");
         mSystemServiceManager.startService(UriGrantsManagerService.Lifecycle.class);
@@ -1266,6 +1262,12 @@ public final class SystemServer implements Dumpable {
         // Tracks rail data to be used for power statistics.
         mSystemServiceManager.startService(PowerStatsService.class);
         t.traceEnd();
+
+        if (android.bpfprogs.flags.Flags.wattsonOnDevice()) {
+            t.traceBegin("StartPowerAttributionService");
+            mSystemServiceManager.startService(PowerAttributionService.class);
+            t.traceEnd();
+        }
 
         t.traceBegin("StartIStatsService");
         startIStatsService();
@@ -1339,7 +1341,8 @@ public final class SystemServer implements Dumpable {
 
         t.traceBegin("StartDisplayOffloadService");
         // Package manager isn't started yet; need to use SysProp not hardware feature
-        if (SystemProperties.getBoolean("config.enable_display_offload", false)) {
+        if (!android.server.Flags.disableDisplayOffload() &&
+            SystemProperties.getBoolean("config.enable_display_offload", false)) {
             mSystemServiceManager.startService(WEAR_DISPLAYOFFLOAD_SERVICE_CLASS);
         }
         t.traceEnd();
@@ -1532,6 +1535,15 @@ public final class SystemServer implements Dumpable {
         mSystemServiceManager.startService(RemoteProvisioningService.class);
         t.traceEnd();
 
+        // By default, AOSP provides no SafetyEvaluatorService, and OEMs must opt-into this feature
+        // via the (experimental) system_ext and defining a default service as a config overlay
+        // string.
+        if (deviceHasConfigString(mSystemContext, R.string.config_defaultSafetyEvaluatorService)) {
+            t.traceBegin("StartSafetyEvaluatorManagerService");
+            mSystemServiceManager.startService(SAFETY_EVALUATOR_MANAGER_SERVICE_CLASS);
+            t.traceEnd();
+        }
+
         // TODO(b/277600174): Start CpuMonitorService on all builds and not just on debuggable
         // builds once the Android JobScheduler starts using this service.
         if (Build.IS_DEBUGGABLE || Build.IS_ENG) {
@@ -1574,14 +1586,13 @@ public final class SystemServer implements Dumpable {
         boolean disableCameraService = SystemProperties.getBoolean("config.disable_cameraservice",
                 false);
 
-        boolean isWatch = RoSystemFeatures.hasFeatureWatch(context);
+        boolean isWatch = mPackageManager.hasSystemFeature(PackageManager.FEATURE_WATCH);
 
-        boolean isArc = context.getPackageManager().hasSystemFeature(
-                "org.chromium.arc");
+        boolean isArc = mPackageManager.hasSystemFeature("org.chromium.arc");
 
-        boolean isTv = RoSystemFeatures.hasFeatureLeanback(context);
+        boolean isTv = mPackageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
 
-        boolean isAutomotive = RoSystemFeatures.hasFeatureAutomotive(context);
+        boolean isAutomotive = mPackageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE);
 
         try {
             final String SECONDARY_ZYGOTE_PRELOAD = "SecondaryZygotePreload";
@@ -1706,6 +1717,12 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(SupervisionService.Lifecycle.class);
             t.traceEnd();
 
+            if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+                t.traceBegin("StartDataLeakPreventionService");
+                mSystemServiceManager.startService(DataLeakPreventionService.Lifecycle.class);
+                t.traceEnd();
+            }
+
             if (!isTv) {
                 t.traceBegin("StartVibratorManagerService");
                 mSystemServiceManager.startService(VibratorManagerService.Lifecycle.class);
@@ -1739,6 +1756,15 @@ public final class SystemServer implements Dumpable {
             inputManager = mSystemServiceManager.startService(
                     InputManagerService.Lifecycle.class).getService();
             t.traceEnd();
+
+            if (android.view.flags.Flags.enableGestureIntent()
+                    && context.getResources().getBoolean(
+                            R.bool.config_enableGestureIntentService)) {
+                // TODO(b/493654322): make the config a compile time constant.
+                t.traceBegin("StartGestureIntentService");
+                mSystemServiceManager.startService(GestureIntentService.Lifecycle.class);
+                t.traceEnd();
+            }
 
             t.traceBegin("DeviceStateManagerService");
             mSystemServiceManager.startService(DeviceStateManagerService.class);
@@ -1819,7 +1845,7 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(PinnerService.class);
             t.traceEnd();
 
-            if (Build.IS_DEBUGGABLE && ProfcollectForwardingService.enabled()) {
+            if (ProfcollectForwardingService.shouldStartService(context)) {
                 t.traceBegin("ProfcollectForwardingService");
                 mSystemServiceManager.startService(ProfcollectForwardingService.class);
                 t.traceEnd();
@@ -1839,10 +1865,15 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(LogcatManagerService.class);
             t.traceEnd();
 
-            if (!isWatch && !isTv && !isAutomotive
-                    && android.security.Flags.aflApi()) {
+            if (!isWatch && !isTv && !isAutomotive) {
                 t.traceBegin("StartIntrusionDetectionService");
                 mSystemServiceManager.startService(IntrusionDetectionService.class);
+                t.traceEnd();
+            }
+
+            if (appInteractionAccessControlEnabled()) {
+                t.traceBegin("StartAppInteractionManager");
+                mSystemServiceManager.startService(AppInteractionManagerService.class);
                 t.traceEnd();
             }
 
@@ -1852,11 +1883,9 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (enablePccFrameworkSupport()) {
-                t.traceBegin("StartPccSandboxManagerService");
-                mSystemServiceManager.startService(PccSandboxManagerService.class);
-                t.traceEnd();
-            }
+            t.traceBegin("StartPccSandboxManagerService");
+            mSystemServiceManager.startService(PccSandboxManagerService.class);
+            t.traceEnd();
 
             if (enableLskfResetManager()) {
                 t.traceBegin("StartLskfResetManager");
@@ -1870,9 +1899,18 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (!isWatch && !isTv && !isAutomotive && enableTradeInMode()) {
+            if (!isWatch && !isTv && !isAutomotive) {
                 t.traceBegin("StartTradeInModeService");
                 mSystemServiceManager.startService(TradeInModeService.class);
+                t.traceEnd();
+            }
+
+            if (!isWatch && !isTv && !isAutomotive
+                    && android.security.Flags.appLockApis()
+                    && android.security.Flags.appLockCore()
+                    && context.getResources().getBoolean(R.bool.config_enableAppLock)) {
+                t.traceBegin("StartAppLockService");
+                mSystemServiceManager.startService(AppLockService.Lifecycle.class);
                 t.traceEnd();
             }
 
@@ -1906,18 +1944,8 @@ public final class SystemServer implements Dumpable {
         // Bring up services needed for UI.
         if (mFactoryTestMode != FactoryTest.FACTORY_TEST_LOW_LEVEL) {
             t.traceBegin("StartInputMethodManagerLifecycle");
-            String immsClassName = context.getResources().getString(
-                    R.string.config_deviceSpecificInputMethodManagerService);
-            if (immsClassName.isEmpty()) {
-                mSystemServiceManager.startService(InputMethodManagerService.Lifecycle.class);
-            } else {
-                try {
-                    Slog.i(TAG, "Starting custom IMMS: " + immsClassName);
-                    mSystemServiceManager.startService(immsClassName);
-                } catch (Throwable e) {
-                    reportWtf("starting " + immsClassName, e);
-                }
-            }
+            mSystemServiceManager.startService(
+                    new InputMethodManagerService.Lifecycle(context, safeMode));
             t.traceEnd();
 
             t.traceBegin("StartAccessibilityManagerService");
@@ -1961,15 +1989,13 @@ public final class SystemServer implements Dumpable {
                 }
                 t.traceEnd();
 
-                if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                    t.traceBegin("StartFileService");
-                    try {
-                        mSystemServiceManager.startService(FileService.class);
-                    } catch (Throwable e) {
-                        reportWtf("starting FileService", e);
-                    }
-                    t.traceEnd();
+                t.traceBegin("StartFileService");
+                try {
+                    mSystemServiceManager.startService(FileService.class);
+                } catch (Throwable e) {
+                    reportWtf("starting FileService", e);
                 }
+                t.traceEnd();
             }
         }
 
@@ -2263,7 +2289,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (android.net.wifi.flags.Flags.usd() && context.getResources().getBoolean(
+            if (context.getResources().getBoolean(
                     com.android.internal.R.bool.config_deviceSupportsWifiUsd)) {
                 t.traceBegin("StartWifiUsd");
                 mSystemServiceManager.startServiceFromJar(WIFI_USD_SERVICE_CLASS,
@@ -2458,8 +2484,15 @@ public final class SystemServer implements Dumpable {
                 Slog.i(TAG, "Wallpaper service disabled by config");
             }
 
+            if (android.app.Flags.clockManagerService()) {
+                t.traceBegin("StartClockManagerService");
+                mSystemServiceManager.startService(ClockManagerService.Lifecycle.class);
+                t.traceEnd();
+            }
+
             if (android.server.Flags.enableThemeService()) {
-                if (!isWatch || android.server.Flags.enableWearThemeService()) {
+                if ((!isWatch || android.server.Flags.enableWearThemeService())
+                        && !isAutomotive) {
                     t.traceBegin("StartThemeService");
                     mSystemServiceManager.startService(ThemeManagerService.class);
                     t.traceEnd();
@@ -2541,6 +2574,9 @@ public final class SystemServer implements Dumpable {
             if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
                     || mPackageManager.hasSystemFeature(
                     PackageManager.FEATURE_USB_ACCESSORY)
+                    || (android.hardware.usb.flags.Flags.enableFeatureUsbDevice()
+                            && mPackageManager.hasSystemFeature(
+                            PackageManager.FEATURE_USB_DEVICE))
                     || Build.IS_EMULATOR) {
                 // Manage USB host and device support
                 t.traceBegin("StartUsbService");
@@ -2548,17 +2584,15 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (android.hardware.serial.flags.Flags.enableWiredSerialApi()) {
-                t.traceBegin("StartSerialManagerService");
-                mSystemServiceManager.startService(SerialManagerService.Lifecycle.class);
+            if (com.android.hardware.input.Flags.hidApi()) {
+                t.traceBegin("StartHidPermissionManagerService");
+                mSystemServiceManager.startService(HidPermissionManagerService.Lifecycle.class);
                 t.traceEnd();
-            } else {
-                if (!isWatch) {
-                    t.traceBegin("StartSerialService");
-                    mSystemServiceManager.startService(SerialService.Lifecycle.class);
-                    t.traceEnd();
-                }
             }
+
+            t.traceBegin("StartSerialManagerService");
+            mSystemServiceManager.startService(SerialManagerService.Lifecycle.class);
+            t.traceEnd();
 
             t.traceBegin("StartHardwarePropertiesManagerService");
             try {
@@ -2592,6 +2626,12 @@ public final class SystemServer implements Dumpable {
             t.traceBegin("StartTrustManager");
             mSystemServiceManager.startService(TrustManagerService.class);
             t.traceEnd();
+
+            if (android.security.Flags.enableCrossDeviceUnlock()) {
+                t.traceBegin("StartCrossDeviceTrustManagerService");
+                mSystemServiceManager.startService(CrossDeviceTrustManagerService.class);
+                t.traceEnd();
+            }
 
             if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_BACKUP)) {
                 t.traceBegin("StartBackupManager");
@@ -2753,7 +2793,7 @@ public final class SystemServer implements Dumpable {
                 t.traceEnd();
             }
 
-            if (mediaQualityFw() && isTv) {
+            if (mediaQualityFw() && isTv && MediaQualityService.isServiceDeclared()) {
                 t.traceBegin("StartMediaQuality");
                 mSystemServiceManager.startService(MediaQualityService.class);
                 t.traceEnd();
@@ -2816,17 +2856,22 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(AuthService.class);
             t.traceEnd();
 
-            if (!isWatch && !isTv && !isAutomotive) {
-                if (android.security.Flags.secureLockdown()) {
-                    t.traceBegin("StartSecureLockDeviceService.Lifecycle");
-                    mSystemServiceManager.startService(SecureLockDeviceService.Lifecycle.class);
-                    t.traceEnd();
-                }
-                if (android.hardware.biometrics.Flags.identityCheckWatch()) {
+            if (android.hardware.biometrics.Flags.agentAuthXdeviceToken()) {
+                t.traceBegin("StartAuthenticationPolicySettingsService");
+                mSystemServiceManager.startService(AuthenticationPolicySettingsService.class);
+                t.traceEnd();
+
+                if (!isWatch && !isTv && !isAutomotive) {
+                    if (android.security.Flags.secureLockdown()) {
+                        t.traceBegin("StartSecureLockDeviceService.Lifecycle");
+                        mSystemServiceManager.startService(SecureLockDeviceService.Lifecycle.class);
+                        t.traceEnd();
+                    }
                     t.traceBegin("StartWatchRangingService.Lifecycle");
                     mSystemServiceManager.startService(WatchRangingService.Lifecycle.class);
                     t.traceEnd();
                 }
+
                 if (android.companion.Flags.supportAiAgent()) {
                     t.traceBegin("AgentAuthService.Lifecycle");
                     mSystemServiceManager.startService(AgentAuthService.Lifecycle.class);
@@ -2836,6 +2881,26 @@ public final class SystemServer implements Dumpable {
                 t.traceBegin("StartAuthenticationPolicyService");
                 mSystemServiceManager.startService(AuthenticationPolicyService.class);
                 t.traceEnd();
+            } else {
+                if (!isWatch && !isTv && !isAutomotive) {
+                    if (android.security.Flags.secureLockdown()) {
+                        t.traceBegin("StartSecureLockDeviceService.Lifecycle");
+                        mSystemServiceManager.startService(SecureLockDeviceService.Lifecycle.class);
+                        t.traceEnd();
+                    }
+                    t.traceBegin("StartWatchRangingService.Lifecycle");
+                    mSystemServiceManager.startService(WatchRangingService.Lifecycle.class);
+                    t.traceEnd();
+                    if (android.companion.Flags.supportAiAgent()) {
+                        t.traceBegin("AgentAuthService.Lifecycle");
+                        mSystemServiceManager.startService(AgentAuthService.Lifecycle.class);
+                        t.traceEnd();
+                    }
+
+                    t.traceBegin("StartAuthenticationPolicyService");
+                    mSystemServiceManager.startService(AuthenticationPolicyService.class);
+                    t.traceEnd();
+                }
             }
 
             if (!isWatch) {
@@ -2929,20 +2994,17 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(WEAR_MODE_SERVICE_CLASS);
             t.traceEnd();
 
-            if (android.server.Flags.wearGestureApi()
-                    && SystemProperties.getBoolean("config.enable_gesture_api", false)) {
+            if (SystemProperties.getBoolean("config.enable_gesture_api", false)) {
                 t.traceBegin("StartWearGestureService");
                 mSystemServiceManager.startService(WEAR_GESTURE_SERVICE_CLASS);
                 t.traceEnd();
             }
 
-            if (com.android.server.policy.Flags.wearKeyGestureHandling()) {
-                t.traceBegin("StartWearKeyGestureService");
-                try {
-                    mSystemServiceManager.startService(WEAR_INPUT_SERVICE_CLASS);
-                } finally {
-                    t.traceEnd();
-                }
+            t.traceBegin("StartWearKeyGestureService");
+            try {
+                mSystemServiceManager.startService(WEAR_INPUT_SERVICE_CLASS);
+            } finally {
+                t.traceEnd();
             }
         }
 
@@ -2952,7 +3014,7 @@ public final class SystemServer implements Dumpable {
             t.traceEnd();
         }
 
-        if (RoSystemFeatures.hasFeatureEmbedded(context)) {
+        if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_EMBEDDED)) {
             t.traceBegin("StartIoTSystemService");
             mSystemServiceManager.startService(IOT_SERVICE_CLASS);
             t.traceEnd();
@@ -2981,11 +3043,9 @@ public final class SystemServer implements Dumpable {
         t.traceEnd();
 
         // Log atoms to statsd from binder services.
-        if (BinderObserverConfig.ENABLED) {
-            t.traceBegin("BinderStatsConsumerService");
-            mSystemServiceManager.startService(BinderStatsConsumerService.Lifecycle.class);
-            t.traceEnd();
-        }
+        t.traceBegin("BinderStatsConsumerService");
+        mSystemServiceManager.startService(BinderStatsConsumerService.Lifecycle.class);
+        t.traceEnd();
 
         // Incidentd and dumpstated helper
         t.traceBegin("StartIncidentCompanionService");
@@ -2998,7 +3058,8 @@ public final class SystemServer implements Dumpable {
         t.traceEnd();
 
         // AdServicesManagerService (PP API service)
-        if (!isWatch || !android.server.Flags.removeAdServicesManagerServiceFromWear()
+        if (((!isWatch || !android.server.Flags.removeAdServicesManagerServiceFromWear())
+                && (!isTv || !android.server.Flags.removeAdServicesManagerServiceFromTv()))
                 || SystemProperties.getBoolean("ro.system_settings.service.adservices_enabled",
                 true)) {
             t.traceBegin("StartAdServicesManagerService");
@@ -3036,44 +3097,34 @@ public final class SystemServer implements Dumpable {
         t.traceEnd();
 
         // Anomaly Detector
-        if (android.os.profiling.anomaly.flags.Flags.anomalyDetectorCoreC()) {
-            // Both AnomalyDetectorService and SignalCollectorService are build flagged
-            // behind RELEASE_ANOMALY_DETECTOR, beside being behind the above flag.
-            // Avoid crashing the system if the aconfig flag is enabled but the build flag is
-            // disabled (the services classes are not present in that case).
-            t.traceBegin("StartAnomalyDetectorService");
-            try {
-                mSystemServiceManager.startService(ANOMALY_DETECTOR_SERVICE_CLASS);
-            } catch (Throwable e) {
-                Slog.e(TAG, "Failed to start AnomalyDetectorService", e);
-            }
-            t.traceEnd();
-
-            t.traceBegin("StartSignalCollectorService");
-            try {
-                mSystemServiceManager.startService(SIGNAL_COLLECTOR_SERVICE_CLASS);
-            } catch (Throwable e) {
-                Slog.e(TAG, "Failed to start SignalCollectorService", e);
-            }
-            t.traceEnd();
+        t.traceBegin("StartAnomalyDetectorService");
+        try {
+            mSystemServiceManager.startService(ANOMALY_DETECTOR_SERVICE_CLASS);
+        } catch (Throwable e) {
+            Slog.e(TAG, "Failed to start AnomalyDetectorService", e);
         }
+        t.traceEnd();
+
+        t.traceBegin("StartSignalCollectorService");
+        try {
+            mSystemServiceManager.startService(SIGNAL_COLLECTOR_SERVICE_CLASS);
+        } catch (Throwable e) {
+            Slog.e(TAG, "Failed to start SignalCollectorService", e);
+        }
+        t.traceEnd();
 
         // UprobeStats
-        if (android.security.Flags.uprobestatsBridgeService()) {
-            t.traceBegin("StartUprobeStatsService");
-            // The service class is defined in a mainline module, and is not providing any
-            // core, user facing functionality. It is only used for collecting telemetry
-            // and anti-abuse. Thus, catch any startup exceptions and report them as WTFs.
-            try {
-                mSystemServiceManager.startServiceFromJar(
-                        UPROBESTATS_BRIDGE_SERVICE_CLASS, UPROBESTATS_BRIDGE_SERVICE_JAR_PATH);
-            } catch (Throwable e) {
-                reportWtf("StartUprobeStatsService", e);
-            }
-            t.traceEnd();
-        } else if (Build.IS_DEBUGGABLE) {
-            Slog.d(TAG, "UprobeStatsService disabled by flag");
+        t.traceBegin("StartUprobeStatsService");
+        // The service class is defined in a mainline module, and is not providing any
+        // core, user facing functionality. It is only used for collecting telemetry
+        // and anti-abuse. Thus, catch any startup exceptions and report them as WTFs.
+        try {
+            mSystemServiceManager.startServiceFromJar(
+                    UPROBESTATS_BRIDGE_SERVICE_CLASS, UPROBESTATS_BRIDGE_SERVICE_JAR_PATH);
+        } catch (Throwable e) {
+            reportWtf("StartUprobeStatsService", e);
         }
+        t.traceEnd();
 
         if (safeMode) {
             mActivityManagerService.enterSafeMode();
@@ -3119,7 +3170,8 @@ public final class SystemServer implements Dumpable {
         mSystemServiceManager.startService(ClipboardService.class);
         t.traceEnd();
 
-        if (!isTv && !isWatch) {
+        if (!isTv && !isWatch
+                && !android.permission.flags.Flags.systemSelectionToolbarSessionEnabled()) {
             // Selection toolbar service
             t.traceBegin("StartSelectionToolbarManagerService");
             mSystemServiceManager.startService(SelectionToolbarManagerService.class);
@@ -3139,7 +3191,7 @@ public final class SystemServer implements Dumpable {
         mSystemServiceManager.startService(DynamicInstrumentationManagerService.class);
         t.traceEnd();
 
-        if (android.app.contentrestriction.flags.Flags.contentRestrictionApi()) {
+        if (android.app.contentsafety.flags.Flags.contentRestrictionApi()) {
             t.traceBegin("StartContentRestrictionService");
             mSystemServiceManager.startService(ContentRestrictionService.Lifecycle.class);
             t.traceEnd();
@@ -3351,12 +3403,9 @@ public final class SystemServer implements Dumpable {
             t.traceEnd();
         }
 
-        if (android.permission.flags.Flags.sensitiveNotificationAppProtection()
-                || android.view.flags.Flags.sensitiveContentAppProtection()) {
-            t.traceBegin("StartSensitiveContentProtectionManager");
-            mSystemServiceManager.startService(SensitiveContentProtectionManagerService.class);
-            t.traceEnd();
-        }
+        t.traceBegin("StartSensitiveContentProtectionManager");
+        mSystemServiceManager.startService(SensitiveContentProtectionManagerService.class);
+        t.traceEnd();
 
         if (android.bettertogether.flags.Flags.enableD2dConnectivityService()) {
             t.traceBegin("DeviceToDeviceService");
@@ -3759,7 +3808,18 @@ public final class SystemServer implements Dumpable {
 
         // Then check if OEM overlaid the resource that defines the service.
         if (!explicitlyEnabled) {
-            if (!deviceHasConfigString(context, R.string.config_defaultContentCaptureService)) {
+            boolean hasConfig = deviceHasConfigString(
+                    context, R.string.config_defaultContentCaptureService);
+            boolean processingServiceEnabled = android.view.contentcapture.flags.Flags
+                    .enableContentCaptureProcessingService();
+            boolean processingConfigEnabled = DeviceConfig.getBoolean(
+                    DeviceConfig.NAMESPACE_CONTENT_CAPTURE,
+                    ContentCaptureManager
+                            .DEVICE_CONFIG_PROPERTY_ENABLE_CONTENT_CAPTURE_PROCESSING,
+                    context.getResources().getBoolean(
+                            R.bool.config_enableContentCaptureProcessing));
+
+            if (!hasConfig && (!processingServiceEnabled || !processingConfigEnabled)) {
                 Slog.d(TAG, "ContentCaptureService disabled because resource is not overlaid");
                 return;
             }

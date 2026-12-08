@@ -22,10 +22,9 @@ import static android.app.appfunctions.AppFunctionRuntimeMetadata.PROPERTY_APP_F
 import static android.app.appfunctions.AppFunctionRuntimeMetadata.PROPERTY_ENABLED;
 import static android.app.appfunctions.AppFunctionStaticMetadataHelper.APP_FUNCTION_INDEXER_PACKAGE;
 import static android.app.appfunctions.AppFunctionStaticMetadataHelper.STATIC_PROPERTY_ENABLED_BY_DEFAULT;
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER;
 
 import android.Manifest;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.appsearch.AppSearchManager;
@@ -44,7 +43,6 @@ import android.os.ICancellationSignal;
 import android.os.OutcomeReceiver;
 import android.os.RemoteException;
 import android.text.TextUtils;
-import android.app.appfunctions.flags.Flags;
 
 import android.util.ArrayMap;
 
@@ -57,16 +55,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
  * Helper class containing utilities for {@link AppFunctionManager}.
- *
- * @hide
  */
-@FlaggedApi(FLAG_ENABLE_APP_FUNCTION_MANAGER)
+@Hide
 public class AppFunctionManagerHelper {
     private static final String TAG = "AppFunctionManagerHelper";
 
@@ -337,14 +331,12 @@ public class AppFunctionManagerHelper {
     }
 
     private static boolean hasPermissionsToQueryRuntimeMetadata(@NonNull Context context) {
-        if (Flags.enableAppFunctionPermissionV2()
-                && context.checkSelfPermission(Manifest.permission.DISCOVER_APP_FUNCTIONS)
-                        == PackageManager.PERMISSION_GRANTED) {
+        if (context.checkSelfPermission(Manifest.permission.DISCOVER_APP_FUNCTIONS)
+                == PackageManager.PERMISSION_GRANTED) {
             return true;
         }
-        if (Flags.enableAppFunctionPermissionV2()
-                && context.checkSelfPermission(Manifest.permission.EXECUTE_APP_FUNCTIONS_SYSTEM)
-                        == PackageManager.PERMISSION_GRANTED) {
+        if (context.checkSelfPermission(Manifest.permission.EXECUTE_APP_FUNCTIONS_SYSTEM)
+                == PackageManager.PERMISSION_GRANTED) {
             return true;
         }
         return context.checkSelfPermission(Manifest.permission.EXECUTE_APP_FUNCTIONS)
@@ -371,8 +363,8 @@ public class AppFunctionManagerHelper {
      * @param targetPackage the package name of the app function's owner
      * @param executor executor the executor to run the request
      * @param callback the callback to receive the function enabled check result
-     * @hide
      */
+    @Hide
     public static void isAppFunctionEnabled(
             @NonNull String functionIdentifier,
             @NonNull String targetPackage,
@@ -546,9 +538,8 @@ public class AppFunctionManagerHelper {
 
     /**
      * Throws when the app function is not found.
-     *
-     * @hide
      */
+    @Hide
     public static class AppFunctionNotFoundException extends RuntimeException {
         public AppFunctionNotFoundException(@NonNull String errorMessage) {
             super(errorMessage);
@@ -557,9 +548,8 @@ public class AppFunctionManagerHelper {
 
     /**
      * Returns result codes from throwable.
-     *
-     * @hide
      */
+    @Hide
     static @AppFunctionException.ErrorCode int executionExceptionToErrorCode(@NonNull Throwable t) {
         if (t instanceof IllegalArgumentException) {
             return AppFunctionException.ERROR_INVALID_ARGUMENT;

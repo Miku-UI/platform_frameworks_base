@@ -189,14 +189,6 @@ flag {
 }
 
 flag {
-    name: "min_target_sdk_24"
-    namespace: "responsible_apis"
-    description: "Feature flag to bump min target sdk to 24"
-    bug: "297603927"
-    is_fixed_read_only: true
-}
-
-flag {
     name: "get_package_info_with_fd"
     is_exported: true
     namespace: "package_manager_service"
@@ -220,15 +212,6 @@ flag {
     description: "Feature flag to enable installation of missing sdk dependency of app"
     bug: "370822870"
 }
-
-flag {
-    name: "include_feature_flags_in_package_cacher"
-    namespace: "package_manager_service"
-    description: "Include feature flag status when determining hits or misses in PackageCacher."
-    bug: "364771256"
-    is_fixed_read_only: true
-}
-
 flag {
     name: "change_launcher_badging"
     namespace: "package_manager_service"
@@ -298,18 +281,18 @@ flag {
 }
 
 flag {
+    name: "verification_service_multiuser"
+    namespace: "package_manager_service"
+    description: "Feature flag to add multi-user support in the developer verification service"
+    bug: "534929729"
+    is_exported: true
+}
+
+flag {
     name: "cache_query_intent_activities_in_client_side"
     namespace: "package_manager_service"
     description: "Feature flag to implement client side caching for queryIntentActivities."
     bug: "339648913"
-    is_fixed_read_only: true
-}
-
-flag {
-    name: "alternative_for_dexopt_cleanup"
-    namespace: "art_cloud"
-    description: "Flag guarding the alternative code path replacing the legacy dexopt code, to allow legacy dexopt cleanup."
-    bug: "258223472"
     is_fixed_read_only: true
 }
 
@@ -319,26 +302,6 @@ flag {
     description: "Flag guarding the PackageState verifiedDexOpt API."
     is_exported: true
     bug: "439646165"
-}
-
-flag {
-    name: "allow_updated_version_better_than_apk_in_apex"
-    namespace: "package_manager_service"
-    description: "Allow successful install of APEX containing APK, even with a better APK version in /data."
-    bug: "421220425"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "scan_apks_in_updated_apex_as_new_installs"
-    namespace: "package_manager_service"
-    description: "Allow successful install of APEX containing APK, even with the same APK package in system image."
-    bug: "465115937"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -357,24 +320,10 @@ flag {
 }
 
 flag {
-    name: "is_device_upgrading_uses_shared_memory"
-    namespace: "watch_software_performance"
-    description: "ApplicationPackageManager.isDeviceUpgrading() reads the value from shared memory"
-    bug: "452842853"
-}
-
-flag {
-    name: "protect_system_required_packages"
+    name: "protect_emergency_packages"
     namespace: "package_manager_service"
-    description: "Protect system required packages from being disabled, hidden, or uninstalled"
-    bug: "476068582"
-}
-
-flag {
-    name: "trust_system_apk_signatures"
-    namespace: "package_manager_service"
-    description: "When enabled, signature verification will be skipped when recollecting signatures from a disabled system package during boot."
-    bug: "477359598"
+    description: "Feature flag to enable protecting Emergency packages."
+    bug: "461505124"
 }
 
 flag {
@@ -392,10 +341,81 @@ flag {
 }
 
 flag {
-    name: "wrap_installer_apis"
-    namespace: "modularization"
-    description: "Take hold of installer lock before calling installer APIs"
-    bug: "477070845"
+    name: "preferred_activity_xml_scheme"
+    namespace: "documentsui"
+    description: "When reading preferred-activity/*.xml, follow ResolverActivity logic and don't include scheme in intent filters when scheme is file/content or data type is specified."
+    bug: "495525588"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "shortcut_prefix_matching"
+    is_exported: true
+    namespace: "launcher"
+    description: "Enable prefix-based matching for shortcuts in LauncherApps.ShortcutQuery."
+    bug: "510641283"
+}
+
+flag {
+    name: "return_only_system_apps_installed_in_user"
+    namespace: "package_manager_service"
+    description: "PackageManager#getInstalledPackages and PackageManager#getInstalledApplications don't return system apps not installed for user"
+    bug: "383067236"
+    is_fixed_read_only: true
+}
+
+flag {
+    name: "remove_second_uuid_from_codepath"
+    namespace: "package_manager_service"
+    description: "Remove the second UUID from the code path to decrease fingerprinting risk"
+    bug: "518919028"
+}
+
+flag {
+    name: "use_three_button_sideloading_app_screen"
+    namespace: "package_manager_service"
+    is_exported: true
+    description: "Flag used to enable/disable three button sideloading app screen"
+    bug: "522233838"
+}
+
+flag {
+    name: "get_install_source_info_for_session"
+    is_exported: true
+    namespace: "package_manager_service"
+    description: "Expose API for determining the original installer package and originating package for an install session"
+    bug: "485810863"
+}
+
+flag {
+    name: "avoid_pms_lock_contention"
+    namespace: "system_performance"
+    description: "Avoid lock contention in PackageManagerService.setEnabledSettings for no-op changes."
+    bug: "528755271"
+}
+
+flag {
+    name: "apps_filter_serialize_component_visibility_recompute"
+    namespace: "system_performance"
+    description: "Serialize component visibility recomputation in AppsFilter to prevent stalls."
+    bug: "538381664"
+}
+
+flag {
+    name: "offload_settings_write"
+    namespace: "system_performance"
+    description: "Offload settings and package list writes to background thread to avoid looper stalls"
+    bug: "538381664"
+}
+
+flag {
+    name: "enable_pending_restore_shortcut_sync_suppression"
+    namespace: "launcher"
+    description: "Enables suppression of shortcut sync for packages pending restore to prevent unpinning."
+    bug: "525245269"
+    is_fixed_read_only: true
     metadata {
         purpose: PURPOSE_BUGFIX
     }

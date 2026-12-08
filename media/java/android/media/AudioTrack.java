@@ -26,6 +26,7 @@ import android.annotation.CallbackExecutor;
 import android.annotation.CheckResult;
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -124,19 +125,21 @@ public class AudioTrack extends PlayerBase
     public static final int PLAYSTATE_PAUSED  = 2;  // matches SL_PLAYSTATE_PAUSED
     /** indicates AudioTrack state is playing */
     public static final int PLAYSTATE_PLAYING = 3;  // matches SL_PLAYSTATE_PLAYING
+
     /**
-      * @hide
       * indicates AudioTrack state is stopping waiting for NATIVE_EVENT_STREAM_END to
       * transition to PLAYSTATE_STOPPED.
       * Only valid for offload mode.
       */
+    @Hide
     private static final int PLAYSTATE_STOPPING = 4;
+
     /**
-      * @hide
       * indicates AudioTrack state is paused from stopping state. Will transition to
       * PLAYSTATE_STOPPING if play() is called.
       * Only valid for offload mode.
       */
+    @Hide
     private static final int PLAYSTATE_PAUSED_STOPPING = 5;
 
     // keep these values in sync with android_media_AudioTrack.cpp
@@ -151,7 +154,7 @@ public class AudioTrack extends PlayerBase
      */
     public static final int MODE_STREAM = 1;
 
-    /** @hide */
+    @Hide
     @IntDef({
         MODE_STATIC,
         MODE_STREAM
@@ -194,11 +197,12 @@ public class AudioTrack extends PlayerBase
      * be recreated.
      */
     public  static final int ERROR_DEAD_OBJECT                     = AudioSystem.DEAD_OBJECT;
+
     /**
      * {@link #getTimestampWithStatus(AudioTimestamp)} is called in STOPPED or FLUSHED state,
      * or immediately after start/ACTIVE.
-     * @hide
      */
+    @Hide
     public  static final int ERROR_WOULD_BLOCK                     = AudioSystem.WOULD_BLOCK;
 
     // Error codes:
@@ -248,7 +252,7 @@ public class AudioTrack extends PlayerBase
 
     private final static String TAG = "android.media.AudioTrack";
 
-    /** @hide */
+    @Hide
     @IntDef({
         ENCAPSULATION_MODE_NONE,
         ENCAPSULATION_MODE_ELEMENTARY_STREAM,
@@ -269,12 +273,12 @@ public class AudioTrack extends PlayerBase
      * Both compressed and PCM format is allowed.
      */
     public static final int ENCAPSULATION_MODE_ELEMENTARY_STREAM = 1;
+
     /**
      * This mode indicates metadata encapsulation with a handle payload
      * and is set through {@link Builder#setEncapsulationMode(int)}.
      * The handle is a 64 bit long, provided by the Tuner API
      * in {@link android.os.Build.VERSION_CODES#R}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_ROUTING)
@@ -283,8 +287,8 @@ public class AudioTrack extends PlayerBase
     /**
      * Enumeration of metadata types permitted for use by
      * encapsulation mode audio streams.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"ENCAPSULATION_METADATA_TYPE_"},
             value =
                     {
@@ -298,8 +302,8 @@ public class AudioTrack extends PlayerBase
 
     /**
      * Reserved do not use.
-     * @hide
      */
+    @Hide
     public static final int ENCAPSULATION_METADATA_TYPE_NONE = 0; // reserved
 
     /**
@@ -326,8 +330,8 @@ public class AudioTrack extends PlayerBase
 
     /**
      * Enumeration of supplementary audio placement types.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"SUPPLEMENTARY_AUDIO_PLACEMENT_"},
             value =
                     {
@@ -360,7 +364,8 @@ public class AudioTrack extends PlayerBase
      * Such information about the content of the stream may be found, for example, in
      * ITU T-REC-J.94-201610 A.6.2.3 Component descriptor.
      */
-    /** @hide */
+
+    @Hide
     @IntDef({
         DUAL_MONO_MODE_OFF,
         DUAL_MONO_MODE_LR,
@@ -420,7 +425,7 @@ public class AudioTrack extends PlayerBase
      */
     public static final int DUAL_MONO_MODE_RR = 3;
 
-    /** @hide */
+    @Hide
     @IntDef({
         WRITE_BLOCKING,
         WRITE_NON_BLOCKING
@@ -447,7 +452,7 @@ public class AudioTrack extends PlayerBase
      */
     public final static int WRITE_NON_BLOCKING = 1;
 
-    /** @hide */
+    @Hide
     @IntDef({
         PERFORMANCE_MODE_NONE,
         PERFORMANCE_MODE_LOW_LATENCY,
@@ -524,7 +529,7 @@ public class AudioTrack extends PlayerBase
     @FlaggedApi(FLAG_PARTIAL_FLUSH_FOR_PCM_OFFLOAD)
     public static final int FLUSH_FROM_ACCURACY_EXACT = 1;
 
-    /** @hide */
+    @Hide
     @IntDef({
             FLUSH_FROM_ACCURACY_BEST_EFFORT,
             FLUSH_FROM_ACCURACY_EXACT
@@ -542,7 +547,7 @@ public class AudioTrack extends PlayerBase
     @FlaggedApi(FLAG_PARTIAL_FLUSH_FOR_PCM_OFFLOAD)
     public static final int FLUSH_WRITTEN_FRAMES_SUPPORTED = 1 << 0;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = "FLUSH_WRITTEN_FRAMES", value = {
             FLUSH_WRITTEN_FRAMES_SUPPORTED
     })
@@ -684,10 +689,11 @@ public class AudioTrack extends PlayerBase
     //--------------------------------
     // Used exclusively by native code
     //--------------------
+
     /**
-     * @hide
      * Accessed by native methods: provides access to C++ AudioTrack object.
      */
+    @Hide
     @SuppressWarnings("unused")
     @UnsupportedAppUsage
     protected long mNativeTrackInJavaObj;
@@ -1010,9 +1016,7 @@ public class AudioTrack extends PlayerBase
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     /* package */ void deferred_connect(long nativeTrackInJavaObj) {
         if (mState != STATE_INITIALIZED) {
@@ -1054,7 +1058,6 @@ public class AudioTrack extends PlayerBase
      *
      * Use the Builder to construct the TunerConfiguration object,
      * which is then used by the {@link AudioTrack.Builder} to create an AudioTrack.
-     * @hide
      */
     @SystemApi
     public static class TunerConfiguration {
@@ -1203,10 +1206,10 @@ public class AudioTrack extends PlayerBase
         }
 
         /**
-         * @hide
          * Internal accessor function for retrieving the AudioAttributes directly from the
          * AudioTrack.Builder.
          */
+        @Hide
         public @Nullable AudioAttributes getAudioAttributes() {
             return mAttributes;
         }
@@ -1372,7 +1375,6 @@ public class AudioTrack extends PlayerBase
          *
          * @param tunerConfiguration obtained by {@link AudioTrack.TunerConfiguration.Builder}.
          * @return the same Builder instance.
-         * @hide
          */
         @SystemApi
         @RequiresPermission(android.Manifest.permission.MODIFY_AUDIO_ROUTING)
@@ -1386,7 +1388,6 @@ public class AudioTrack extends PlayerBase
         }
 
         /**
-         * @hide
          * Sets the {@link AudioTrack} call redirection mode.
          * Used when creating an AudioTrack to inject audio to call uplink path. The mode
          * indicates if the call is a PSTN call or a VoIP call in which case a dynamic audio
@@ -1400,6 +1401,7 @@ public class AudioTrack extends PlayerBase
          * @return the same Builder instance.
          * @throws IllegalArgumentException if {@code callRedirectionMode} is not valid.
          */
+        @Hide
         public @NonNull Builder setCallRedirectionMode(
                 @AudioManager.CallRedirectionMode int callRedirectionMode) {
             switch (callRedirectionMode) {
@@ -1677,7 +1679,7 @@ public class AudioTrack extends PlayerBase
         }
 
         synchronized (mPlayStateLock) {
-            native_stop();
+            native_set_offload_end_of_stream();
             mOffloadEosPending = true;
             mPlayState = PLAYSTATE_STOPPING;
         }
@@ -2593,8 +2595,8 @@ public class AudioTrack extends PlayerBase
      *
      * DO NOT UNHIDE. The existing approach for doing A/V sync has too many problems. We need
      * a better solution.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(trackingBug = 130237544)
     public int getLatency() {
         return native_get_latency();
@@ -2798,8 +2800,8 @@ public class AudioTrack extends PlayerBase
      *         The AudioTimestamp instance is filled in with a position in frame units, together
      *         with the estimated time when that frame was presented or is committed to
      *         be presented.
-     * @hide
      */
+    @Hide
      // Add this text when the "on new timestamp" API is added:
      //   Use if you need to get the most recent timestamp outside of the event callback handler.
      public int getTimestampWithStatus(AudioTimestamp timestamp)
@@ -3350,17 +3352,21 @@ public class AudioTrack extends PlayerBase
      * be corrupted. When the method returns successfully and the stream is active, the client must
      * write data immediately if little audio data remains, otherwise the playback may underrun.
      *
+     * @param positionInFrames the start point in frames to flush. The value must be between 0 and
+     *     total written frames.
      * @param accuracy the accuracy requirement when flushing. Use
      *     {@link #FLUSH_FROM_ACCURACY_BEST_EFFORT} to indicate flush as close as possible to the
      *     requested position. Use {@link #FLUSH_FROM_ACCURACY_EXACT} to indicate must flush from
      *     the requested position.
-     * @param positionInFrames the start point in frames to flush. The value must be between 0 and
-     *     total written frames.
-     * @return the actual flushed position or {@link #ERROR_BAD_VALUE} if the requested accuracy is
-     *     {@link #FLUSH_FROM_ACCURACY_EXACT} and cannot flush from the requested position.
+     * @return the actual flushed position.
+     * @throws IllegalArgumentException if {@code accuracy} is not valid, or
+     *     {@code positionInFrames} is negative.
      * @throws IllegalStateException if the AudioTrack is not initialized.
-     * @throws IllegalArgumentException if {@code accuracy} is not valid or {@code positionInFrames}
-     *     is less than 0 or greater than the written frames.
+     * @throws IllegalStateException when accuracy is specified as
+     *     {@link FLUSH_FROM_ACCURACY_EXACT} but the requested position is not between
+     *     the rendered position and the written position. Call {@link #getTimestamp} to
+     *     query the rendered position and {@link #getWrittenFramesCount} for the written
+     *     position.
      * @throws UnsupportedOperationException if this method is not supported.
      *
      * @see #getFlushWrittenFramesFromPositionSupport(AudioFormat, AudioAttributes)
@@ -4247,7 +4253,7 @@ public class AudioTrack extends PlayerBase
      * Sends device list change notification to all listeners.
      */
     private void broadcastRoutingChange() {
-        AudioManager.resetAudioPortGeneration();
+        AudioManager.resetAudioDevicePortGeneration();
         baseUpdateDeviceIds(getRoutedDevicesInternal());
         synchronized (mRoutingChangeListeners) {
             for (NativeRoutingEventHandlerDelegate delegate : mRoutingChangeListeners.values()) {
@@ -4736,9 +4742,7 @@ public class AudioTrack extends PlayerBase
 
     private native final void native_finalize();
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage
     public native final void native_release();
 
@@ -4749,6 +4753,8 @@ public class AudioTrack extends PlayerBase
     private native final void native_pause();
 
     private native final void native_flush();
+
+    private native void native_set_offload_end_of_stream();
 
     private native final int native_write_byte(byte[] audioData,
                                                int offsetInBytes, int sizeInBytes, int format,
@@ -4918,7 +4924,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The current sample rate.
          * The value is an {@code int}.
-         * @hide
          */
         @TestApi
         public static final String SAMPLE_RATE = MM_PREFIX + "sampleRate";
@@ -4927,7 +4932,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The native channel mask.
          * The value is a {@code long}.
-         * @hide
          */
         @TestApi
         public static final String CHANNEL_MASK = MM_PREFIX + "channelMask";
@@ -4936,7 +4940,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The output audio data encoding.
          * The value is a {@code String}.
-         * @hide
          */
         @TestApi
         public static final String ENCODING = MM_PREFIX + "encoding";
@@ -4945,7 +4948,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The port id of this track port in audioserver.
          * The value is an {@code int}.
-         * @hide
          */
         @TestApi
         public static final String PORT_ID = MM_PREFIX + "portId";
@@ -4954,7 +4956,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The buffer frameCount.
          * The value is an {@code int}.
-         * @hide
          */
         @TestApi
         public static final String FRAME_COUNT = MM_PREFIX + "frameCount";
@@ -4963,7 +4964,6 @@ public class AudioTrack extends PlayerBase
          * Use for testing only. Do not expose.
          * The actual track attributes used.
          * The value is a {@code String}.
-         * @hide
          */
         @TestApi
         public static final String ATTRIBUTES = MM_PREFIX + "attributes";

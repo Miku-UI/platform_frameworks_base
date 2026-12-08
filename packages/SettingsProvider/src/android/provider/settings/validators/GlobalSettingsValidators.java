@@ -160,6 +160,7 @@ public class GlobalSettingsValidators {
         VALIDATORS.put(Global.LOW_POWER_MODE_TRIGGER_LEVEL, PERCENTAGE_INTEGER_VALIDATOR);
         VALIDATORS.put(Global.LOW_POWER_MODE_TRIGGER_LEVEL_MAX, PERCENTAGE_INTEGER_VALIDATOR);
         VALIDATORS.put(Global.LOW_POWER_MODE_REMINDER_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Global.BATTERY_ADVANCE_INFO_SETTINGS_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(
                 Global.AUTOMATIC_POWER_SAVE_MODE,
                 new DiscreteValueValidator(new String[] {"0", "1"}));
@@ -506,10 +507,17 @@ public class GlobalSettingsValidators {
                 new InclusiveIntegerRangeValidator(
                         Global.Wearable.GESTURE_CUSTOMIZE_ALARM_PRIMARY_ACTION_SNOOZE,
                         Global.Wearable.GESTURE_CUSTOMIZE_ALARM_PRIMARY_ACTION_DISMISS));
+        VALIDATORS.put(
+                Global.Wearable.GESTURE_CUSTOMIZE_WATCHFACE_PRIMARY_ACTION,
+                new InclusiveIntegerRangeValidator(
+                        Global.Wearable.GESTURE_CUSTOMIZE_WATCHFACE_PRIMARY_ACTION_OPEN_ONGOING,
+                        Global.Wearable.GESTURE_CUSTOMIZE_WATCHFACE_PRIMARY_ACTION_EXTERNAL_DEVICE
+                ));
         VALIDATORS.put(Global.Wearable.REMOTE_GESTURES_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.WEAR_BUG_REPORT_WARNING_VISIBILITY_STATE, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.ALWAYS_ROUTE_GESTURES_TO_REMOTE_CLIENTS, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.RAISE_TO_TALK_ENABLED, BOOLEAN_VALIDATOR);
+        VALIDATORS.put(Global.Wearable.RAISE_TO_TALK_GEMINI_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.RAISE_TO_TALK_MEDIATED_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.RAISE_TO_TALK_VISUAL_INDICATOR_ENABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Global.Wearable.RAISE_TO_TALK_GESTURE_SENSITIVITY,

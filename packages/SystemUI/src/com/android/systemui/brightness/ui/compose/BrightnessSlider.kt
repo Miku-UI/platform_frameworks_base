@@ -32,13 +32,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.material3.RippleDefaults.InsetFocusRingRippleThemeConfiguration
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -83,6 +86,7 @@ import com.android.compose.modifiers.padding
 import com.android.compose.modifiers.sliderPercentage
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.graphics.drawInOverlay
+import com.android.server.display.feature.flags.Flags
 import com.android.systemui.biometrics.Utils.toBitmap
 import com.android.systemui.brightness.domain.model.GammaBrightness
 import com.android.systemui.brightness.ui.compose.AnimationSpecs.IconAppearSpec
@@ -99,7 +103,6 @@ import com.android.systemui.haptics.slider.SeekableSliderTrackerConfig
 import com.android.systemui.haptics.slider.SliderHapticFeedbackConfig
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import com.android.systemui.util.policy.PolicyRestriction
 import platform.test.motion.compose.values.MotionTestValueKey
@@ -117,7 +120,7 @@ fun BrightnessSlider(
     onRestrictedClick: (PolicyRestriction.Restricted) -> Unit,
     onDrag: (Int) -> Unit,
     onStop: (Int) -> Unit,
-    overriddenByAppState: Boolean,
+    isAdjustmentBlocked: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     showToast: () -> Unit = {},
@@ -171,44 +174,23 @@ fun BrightnessSlider(
                 }
             }
         }
-    val activeIconColor = colors.activeTickColor
-    val iconSize = dimensions.iconSize
-    val inactiveIconColor = colors.inactiveTickColor
-    // Offset from the right
-    val trackIcon: DrawScope.(Offset, Color, Float) -> Unit = remember {
-        { offset, color, alpha ->
-            val rtl = layoutDirection == LayoutDirection.Rtl
-            scale(if (rtl) -1f else 1f, 1f) {
-                translate(offset.x - IconPadding.toPx() - iconSize.toSize().width, offset.y) {
-                    with(painter) {
-                        draw(
-                            iconSize.toSize(),
-                            colorFilter = ColorFilter.tint(color),
-                            alpha = alpha,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    Slider(
+    BrightnessSliderContent(
         value = animatedValue,
-        valueRange = floatValueRange,
-        enabled = enabled,
-        colors = colors,
         onValueChange = {
             if (enabled) {
-                if (!overriddenByAppState) {
+                if (!isAdjustmentBlocked) {
                     hapticsViewModel.onValueChange(it)
                     value = it.toInt()
                     onDrag(value)
                 }
             }
         },
+        valueRange = floatValueRange,
+        iconPainterProvider = { painter },
+        enabled = enabled,
         onValueChangeFinished = {
             if (enabled) {
-                if (!overriddenByAppState) {
+                if (!isAdjustmentBlocked) {
                     hapticsViewModel.onValueChangeEnded()
                     onStop(value)
                 }
@@ -230,6 +212,240 @@ fun BrightnessSlider(
                         }
                     }
                 },
+        interactionSource = interactionSource,
+        dimensions = dimensions,
+        colors = colors,
+    )
+
+    val currentShowToast by rememberUpdatedState(showToast)
+    // Showing the warning toast if the current running app window has controlled the
+    // brightness value.
+    LaunchedEffect(interactionSource, isAdjustmentBlocked) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start && isAdjustmentBlocked) {
+                currentShowToast()
+            }
+        }
+    }
+}
+
+private fun Modifier.sliderBackground(
+    backgroundFrameSize: DpSize,
+    backgroundRoundedCorner: Dp,
+    color: Color,
+) = drawWithCache {
+    val offsetAround = backgroundFrameSize.toSize()
+    val newSize = Size(size.width + 2 * offsetAround.width, size.height + 2 * offsetAround.height)
+    val offset = Offset(-offsetAround.width, -offsetAround.height)
+    val cornerRadius = CornerRadius(backgroundRoundedCorner.toPx())
+    onDrawBehind {
+        drawRoundRect(color = color, topLeft = offset, size = newSize, cornerRadius = cornerRadius)
+    }
+}
+
+@Composable
+fun BrightnessSliderContainer(
+    viewModel: BrightnessSliderViewModel,
+    modifier: Modifier = Modifier,
+    containerColors: ContainerColors,
+    dimensions: BrightnessSliderDimensions = BrightnessSliderDimensions.Default,
+    drawSliderBackground: Boolean = true,
+) {
+    val gamma = viewModel.currentBrightness.value
+    if (gamma == BrightnessSliderViewModel.initialValue.value) { // Ignore initial negative value.
+        return
+    }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val restriction by
+        viewModel.policyRestriction.collectAsStateWithLifecycle(
+            initialValue = PolicyRestriction.NoRestriction
+        )
+    val overriddenByAppState by viewModel.brightnessOverriddenByWindow.collectAsStateWithLifecycle()
+    val connectedDisplayUnsupported = viewModel.connectedDisplayUnsupported
+    var dragging by remember { mutableStateOf(false) }
+    var enabled by remember { mutableStateOf(false) }
+
+    DisposableEffectWithLifecycle(Unit) {
+        enabled = true
+        onDispose {
+            dragging = false
+            viewModel.setIsDragging(false)
+            enabled = false
+        }
+    }
+
+    // Use dragging instead of viewModel.showMirror so the color starts changing as soon as the
+    // dragging state changes. If not, we may be waiting for the background to finish fading in
+    // when stopping dragging
+    val containerColor by
+        animateColorAsState(
+            if (dragging && viewModel.supportsMirroring) {
+                containerColors.mirrorColor
+            } else {
+                containerColors.idleColor
+            }
+        )
+
+    val isRestricted = restriction is PolicyRestriction.Restricted
+    Box(
+        modifier =
+            modifier
+                .padding(vertical = { dimensions.verticalPadding.roundToPx() })
+                .fillMaxWidth()
+                .sysuiResTag("brightness_slider")
+    ) {
+        // TODO(b/507561771): The M3 focus ring config will be removed after the flag is enabled
+        CompositionLocalProvider(
+            LocalRippleThemeConfiguration provides InsetFocusRingRippleThemeConfiguration
+        ) {
+            BrightnessSlider(
+                enabled = enabled && !isRestricted,
+                gammaValue = gamma,
+                valueRange = viewModel.minBrightness.value..viewModel.maxBrightness.value,
+                iconResProvider = BrightnessSliderViewModel::getIconForPercentage,
+                imageLoader = viewModel::loadImage,
+                restriction = restriction,
+                onRestrictedClick = viewModel::showPolicyRestrictionDialog,
+                onDrag = {
+                    viewModel.setIsDragging(true)
+                    dragging = true
+                    coroutineScope.launch { viewModel.onDrag(Drag.Dragging(GammaBrightness(it))) }
+                },
+                onStop = {
+                    viewModel.setIsDragging(false)
+                    dragging = false
+                    coroutineScope.launch { viewModel.onDrag(Drag.Stopped(GammaBrightness(it))) }
+                },
+                modifier =
+                    Modifier.then(if (viewModel.showMirror) Modifier.drawInOverlay() else Modifier)
+                        .thenIf(drawSliderBackground) {
+                            Modifier.sliderBackground(
+                                DpSize(
+                                    dimensions.backgroundFrameWidth,
+                                    dimensions.backgroundFrameHeight,
+                                ),
+                                dimensions.backgroundRoundedCorner,
+                                containerColor,
+                            )
+                        }
+                        .fillMaxWidth()
+                        .pointerInteropFilter {
+                            if (
+                                it.actionMasked == MotionEvent.ACTION_UP ||
+                                    it.actionMasked == MotionEvent.ACTION_CANCEL
+                            ) {
+                                viewModel.emitBrightnessTouchForFalsing()
+                            }
+                            false
+                        },
+                hapticsViewModelFactory = viewModel.hapticsViewModelFactory,
+                isAdjustmentBlocked =
+                    (overriddenByAppState && !Flags.brightnessSliderConstraintBypass()) ||
+                        connectedDisplayUnsupported,
+                showToast = {
+                    viewModel.showToast(
+                        context,
+                        if (connectedDisplayUnsupported) {
+                            com.android.internal.R.string
+                                .brightness_unsupported_for_connected_display
+                        } else {
+                            com.android.internal.R.string.brightness_unable_adjust_msg
+                        },
+                    )
+                },
+                dimensions = dimensions,
+            )
+        }
+    }
+}
+
+data class ContainerColors(val idleColor: Color, val mirrorColor: Color) {
+    companion object {
+        fun singleColor(color: Color) = ContainerColors(color, color)
+
+        val defaultContainerColor: Color
+            @Composable @ReadOnlyComposable get() = colorResource(R.color.shade_panel_fallback)
+    }
+}
+
+data class BrightnessSliderDimensions(
+    val iconSize: DpSize,
+    val thumbHeight: Dp,
+    val thumbWidth: Dp,
+    val trackHeight: Dp,
+    val verticalPadding: Dp,
+    val backgroundRoundedCorner: Dp,
+    val backgroundFrameWidth: Dp,
+    val backgroundFrameHeight: Dp,
+) {
+    companion object {
+        val Default =
+            BrightnessSliderDimensions(
+                iconSize = DpSize(28.dp, 28.dp),
+                thumbHeight = 52.dp,
+                thumbWidth = 4.dp,
+                trackHeight = 40.dp,
+                verticalPadding = 6.dp,
+                backgroundRoundedCorner = 24.dp,
+                backgroundFrameWidth = 10.dp,
+                backgroundFrameHeight = 6.dp,
+            )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BrightnessSliderContent(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    iconPainterProvider: (() -> Painter)? = null,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    dimensions: BrightnessSliderDimensions = BrightnessSliderDimensions.Default,
+    colors: SliderColors = SystemUISliderColors.Defaults,
+) {
+    val resolvedPainterProvider: () -> Painter =
+        if (iconPainterProvider != null) {
+            iconPainterProvider
+        } else {
+            val defaultPainter = painterResource(R.drawable.ic_brightness_medium)
+            val fallback: () -> Painter = { defaultPainter }
+            fallback
+        }
+    val activeIconColor = colors.activeTickColor
+    val iconSize = dimensions.iconSize
+    val inactiveIconColor = colors.inactiveTickColor
+    val trackIcon: DrawScope.(Offset, Color, Float) -> Unit =
+        remember(resolvedPainterProvider) {
+            { offset, color, alpha ->
+                val painter = resolvedPainterProvider()
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                scale(if (rtl) -1f else 1f, 1f) {
+                    translate(offset.x - IconPadding.toPx() - iconSize.toSize().width, offset.y) {
+                        with(painter) {
+                            draw(
+                                iconSize.toSize(),
+                                colorFilter = ColorFilter.tint(color),
+                                alpha = alpha,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    Slider(
+        value = value,
+        valueRange = valueRange,
+        enabled = enabled,
+        colors = colors,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        modifier = modifier,
         interactionSource = interactionSource,
         thumb = {
             SliderDefaults.Thumb(
@@ -320,167 +536,6 @@ fun BrightnessSlider(
             )
         },
     )
-
-    val currentShowToast by rememberUpdatedState(showToast)
-    // Showing the warning toast if the current running app window has controlled the
-    // brightness value.
-    LaunchedEffect(interactionSource, overriddenByAppState) {
-        interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start && overriddenByAppState) {
-                currentShowToast()
-            }
-        }
-    }
-}
-
-private fun Modifier.sliderBackground(
-    backgroundFrameSize: DpSize,
-    backgroundRoundedCorner: Dp,
-    color: Color,
-) = drawWithCache {
-    val offsetAround = backgroundFrameSize.toSize()
-    val newSize = Size(size.width + 2 * offsetAround.width, size.height + 2 * offsetAround.height)
-    val offset = Offset(-offsetAround.width, -offsetAround.height)
-    val cornerRadius = CornerRadius(backgroundRoundedCorner.toPx())
-    onDrawBehind {
-        drawRoundRect(color = color, topLeft = offset, size = newSize, cornerRadius = cornerRadius)
-    }
-}
-
-@Composable
-fun BrightnessSliderContainer(
-    viewModel: BrightnessSliderViewModel,
-    modifier: Modifier = Modifier,
-    containerColors: ContainerColors,
-    dimensions: BrightnessSliderDimensions = BrightnessSliderDimensions.Default,
-) {
-    val gamma = viewModel.currentBrightness.value
-    if (gamma == BrightnessSliderViewModel.initialValue.value) { // Ignore initial negative value.
-        return
-    }
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val restriction by
-        viewModel.policyRestriction.collectAsStateWithLifecycle(
-            initialValue = PolicyRestriction.NoRestriction
-        )
-    val overriddenByAppState by viewModel.brightnessOverriddenByWindow.collectAsStateWithLifecycle()
-    var dragging by remember { mutableStateOf(false) }
-    var enabled by remember { mutableStateOf(false) }
-
-    DisposableEffectWithLifecycle(Unit) {
-        enabled = true
-        onDispose {
-            dragging = false
-            viewModel.setIsDragging(false)
-            enabled = false
-        }
-    }
-
-    // Use dragging instead of viewModel.showMirror so the color starts changing as soon as the
-    // dragging state changes. If not, we may be waiting for the background to finish fading in
-    // when stopping dragging
-    val containerColor by
-        animateColorAsState(
-            if (dragging && viewModel.supportsMirroring) {
-                containerColors.mirrorColor
-            } else {
-                containerColors.idleColor
-            }
-        )
-
-    val isRestricted = restriction is PolicyRestriction.Restricted
-    Box(
-        modifier =
-            modifier
-                .padding(vertical = { dimensions.verticalPadding.roundToPx() })
-                .fillMaxWidth()
-                .sysuiResTag("brightness_slider")
-    ) {
-        BrightnessSlider(
-            enabled = enabled && !isRestricted,
-            gammaValue = gamma,
-            valueRange = viewModel.minBrightness.value..viewModel.maxBrightness.value,
-            iconResProvider = BrightnessSliderViewModel::getIconForPercentage,
-            imageLoader = viewModel::loadImage,
-            restriction = restriction,
-            onRestrictedClick = viewModel::showPolicyRestrictionDialog,
-            onDrag = {
-                viewModel.setIsDragging(true)
-                dragging = true
-                coroutineScope.launch { viewModel.onDrag(Drag.Dragging(GammaBrightness(it))) }
-            },
-            onStop = {
-                viewModel.setIsDragging(false)
-                dragging = false
-                coroutineScope.launch { viewModel.onDrag(Drag.Stopped(GammaBrightness(it))) }
-            },
-            modifier =
-                Modifier.borderOnFocus(
-                        color = MaterialTheme.colorScheme.secondary,
-                        cornerSize = CornerSize(SliderTrackRoundedCorner),
-                    )
-                    .then(if (viewModel.showMirror) Modifier.drawInOverlay() else Modifier)
-                    .sliderBackground(
-                        DpSize(dimensions.backgroundFrameWidth, dimensions.backgroundFrameHeight),
-                        dimensions.backgroundRoundedCorner,
-                        containerColor,
-                    )
-                    .fillMaxWidth()
-                    .pointerInteropFilter {
-                        if (
-                            it.actionMasked == MotionEvent.ACTION_UP ||
-                                it.actionMasked == MotionEvent.ACTION_CANCEL
-                        ) {
-                            viewModel.emitBrightnessTouchForFalsing()
-                        }
-                        false
-                    },
-            hapticsViewModelFactory = viewModel.hapticsViewModelFactory,
-            overriddenByAppState = overriddenByAppState,
-            showToast = {
-                viewModel.showToast(
-                    context,
-                    com.android.internal.R.string.brightness_unable_adjust_msg,
-                )
-            },
-            dimensions = dimensions,
-        )
-    }
-}
-
-data class ContainerColors(val idleColor: Color, val mirrorColor: Color) {
-    companion object {
-        fun singleColor(color: Color) = ContainerColors(color, color)
-
-        val defaultContainerColor: Color
-            @Composable @ReadOnlyComposable get() = colorResource(R.color.shade_panel_fallback)
-    }
-}
-
-data class BrightnessSliderDimensions(
-    val iconSize: DpSize,
-    val thumbHeight: Dp,
-    val thumbWidth: Dp,
-    val trackHeight: Dp,
-    val verticalPadding: Dp,
-    val backgroundRoundedCorner: Dp,
-    val backgroundFrameWidth: Dp,
-    val backgroundFrameHeight: Dp,
-) {
-    companion object {
-        val Default =
-            BrightnessSliderDimensions(
-                iconSize = DpSize(28.dp, 28.dp),
-                thumbHeight = 52.dp,
-                thumbWidth = 4.dp,
-                trackHeight = 40.dp,
-                verticalPadding = 6.dp,
-                backgroundRoundedCorner = 24.dp,
-                backgroundFrameWidth = 10.dp,
-                backgroundFrameHeight = 6.dp,
-            )
-    }
 }
 
 private object InternalDimensions {

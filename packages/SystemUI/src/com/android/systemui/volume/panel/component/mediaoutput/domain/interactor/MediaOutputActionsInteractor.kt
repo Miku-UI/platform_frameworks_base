@@ -17,12 +17,12 @@
 package com.android.systemui.volume.panel.component.mediaoutput.domain.interactor
 
 import android.app.Dialog
+import android.content.Context
 import android.os.UserHandle
 import android.view.Gravity
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import com.android.internal.jank.InteractionJankMonitor
-import com.android.media.flags.Flags.fixOutputSwitcherMultiuserSupport
 import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
@@ -60,6 +60,7 @@ constructor(
     private val expandedAudioTileDetailsFeatureInteractor: ExpandedAudioTileDetailsFeatureInteractor,
 ) {
     fun onBarClick(
+        context: Context?,
         model: MediaOutputComponentModel?,
         expandable: Expandable?,
         mediaSwitchingType: MediaSwitchingType?,
@@ -73,20 +74,19 @@ constructor(
 
                     override fun onCreate(dialog: Dialog) {
                         job?.cancel()
-                        job =
-                            coroutineScope.launch {
+                        job = coroutineScope.launch {
+                            onGlobalLayoutListener =
+                                updateDialogBounds(
+                                    dialog,
+                                    qsPanelAppearanceRepository.qsPanelShape.value,
+                                    onGlobalLayoutListener,
+                                )
+                            // Update the dialog bounds when the QS panel shape changes.
+                            qsPanelAppearanceRepository.qsPanelShape.collect { shape ->
                                 onGlobalLayoutListener =
-                                    updateDialogBounds(
-                                        dialog,
-                                        qsPanelAppearanceRepository.qsPanelShape.value,
-                                        onGlobalLayoutListener,
-                                    )
-                                // Update the dialog bounds when the QS panel shape changes.
-                                qsPanelAppearanceRepository.qsPanelShape.collect { shape ->
-                                    onGlobalLayoutListener =
-                                        updateDialogBounds(dialog, shape, onGlobalLayoutListener)
-                                }
+                                    updateDialogBounds(dialog, shape, onGlobalLayoutListener)
                             }
+                        }
                     }
 
                     override fun onStop(dialog: Dialog) {
@@ -104,46 +104,27 @@ constructor(
         coroutineScope.launch {
             if (model is MediaOutputComponentModel.MediaSession) {
                 suspendCancellableCoroutine { continuation ->
-                    if (fixOutputSwitcherMultiuserSupport()) {
-                        mediaOutputDialogManager.createAndShowWithController(
-                            packageName = model.session.packageName,
-                            aboveStatusBar = false,
-                            controller = expandable?.dialogController(),
-                            userHandle =
-                                UserHandle.getUserHandleForUid(model.session.sessionToken.uid),
-                            token = model.session.sessionToken,
-                            onDialogEventListener = onDialogEventListener,
-                            mediaSwitchingType = mediaSwitchingType,
-                            useSystemColors = true,
-                        )
-                    } else {
-                        mediaOutputDialogManager.createAndShowWithController(
-                            packageName = model.session.packageName,
-                            aboveStatusBar = false,
-                            controller = expandable?.dialogController(),
-                            onDialogEventListener = onDialogEventListener,
-                            mediaSwitchingType = mediaSwitchingType,
-                            useSystemColors = true,
-                        )
-                    }
+                    mediaOutputDialogManager.createAndShowWithController(
+                        userHandle = UserHandle.getUserHandleForUid(model.session.sessionToken.uid),
+                        packageName = model.session.packageName,
+                        controller = expandable?.dialogController(),
+                        dialogContext = context,
+                        token = model.session.sessionToken,
+                        onDialogEventListener = onDialogEventListener,
+                        mediaSwitchingType = mediaSwitchingType,
+                        useSystemColors = true,
+                    )
                     continuation.invokeOnCancellation { mediaOutputDialogManager.dismiss() }
                 }
             } else {
                 suspendCancellableCoroutine { continuation ->
-                    if (fixOutputSwitcherMultiuserSupport()) {
-                        mediaOutputDialogManager.createAndShowForSystemRouting(
-                            expandable?.dialogController(),
-                            onDialogEventListener,
-                            mediaSwitchingType,
-                            userHandle = userTracker.userHandle,
-                        )
-                    } else {
-                        mediaOutputDialogManager.createAndShowForSystemRouting(
-                            expandable?.dialogController(),
-                            onDialogEventListener,
-                            mediaSwitchingType,
-                        )
-                    }
+                    mediaOutputDialogManager.createAndShowForSystemRouting(
+                        userHandle = userTracker.userHandle,
+                        context,
+                        expandable?.dialogController(),
+                        onDialogEventListener,
+                        mediaSwitchingType,
+                    )
                     continuation.invokeOnCancellation { mediaOutputDialogManager.dismiss() }
                 }
             }

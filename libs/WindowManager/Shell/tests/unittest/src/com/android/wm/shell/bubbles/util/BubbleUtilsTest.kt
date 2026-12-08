@@ -17,15 +17,15 @@
 package com.android.wm.shell.bubbles.util
 
 import android.app.ActivityManager
+import android.app.WindowConfiguration
 import android.graphics.Rect
 import android.os.Binder
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
+import android.os.IBinder
 import android.window.WindowContainerToken
+import android.window.WindowContainerTransaction
+import android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_SET_ALWAYS_ON_TOP
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.MockToken
-import com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK
-import com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.bubbles.Bubble
 import com.android.wm.shell.bubbles.BubbleHelper
@@ -36,7 +36,6 @@ import com.android.wm.shell.bubbles.util.BubbleUtils.getExitBubbleTransaction
 import com.android.wm.shell.bubbles.util.BubbleUtils.getTaskTokenForBoundsUpdate
 import com.android.wm.shell.taskview.TaskView
 import com.google.common.truth.Truth.assertThat
-import com.google.testing.junit.testparameterinjector.TestParameter
 import com.google.testing.junit.testparameterinjector.TestParameterInjector
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,40 +60,6 @@ class BubbleUtilsTest : ShellTestCase() {
     private val bounds = Rect(0, 0, 100, 100)
     private val captionInsetsOwner = Binder()
 
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
-    @DisableFlags(FLAG_ENABLE_BUBBLE_ROOT_TASK)
-    @Test
-    fun testGetEnterBubbleTransaction(@TestParameter isAppBubble: Boolean) {
-        bubbleHelper.stub { on { getAppBubbleRootTaskToken() } doReturn null }
-        val wctWithLaunchNextToBubble =
-            getEnterBubbleTransaction(bubbleHelper, token, bounds, isAppBubble)
-
-        verifyEnterBubbleTransaction(wctWithLaunchNextToBubble, token.asBinder(), isAppBubble)
-    }
-
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
-    @DisableFlags(FLAG_ENABLE_BUBBLE_ROOT_TASK)
-    @Test
-    fun testGetEnterBubbleTransaction_reparentToTda(@TestParameter isAppBubble: Boolean) {
-        bubbleHelper.stub { on { getAppBubbleRootTaskToken() } doReturn null }
-        val wctWithLaunchNextToBubble =
-            getEnterBubbleTransaction(
-                bubbleHelper,
-                token,
-                bounds,
-                isAppBubble,
-                reparentToTda = true,
-            )
-
-        verifyEnterBubbleTransaction(
-            wctWithLaunchNextToBubble,
-            token.asBinder(),
-            isAppBubble,
-            reparentToTda = true,
-        )
-    }
-
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE, FLAG_ENABLE_BUBBLE_ROOT_TASK)
     @Test
     fun testRootBubbleGetEnterBubbleTransaction() {
         val isAppBubble = true
@@ -108,12 +73,28 @@ class BubbleUtilsTest : ShellTestCase() {
         )
     }
 
-    @EnableFlags(FLAG_ENABLE_CREATE_ANY_BUBBLE)
     @Test
     fun testGetExitBubbleTransaction() {
         val wct = getExitBubbleTransaction(bubbleHelper, token, captionInsetsOwner)
 
         verifyExitBubbleTransaction(wct, token.asBinder(), captionInsetsOwner)
+    }
+
+    @Test
+    fun testGetExitBubbleTransaction_chatBubble() {
+        val isAppBubble = false
+        val wct =
+            getExitBubbleTransaction(
+                bubbleHelper,
+                token,
+                captionInsetsOwner,
+                isAppBubble = isAppBubble,
+            )
+
+        verifyExitBubbleTransaction(wct, token.asBinder(), captionInsetsOwner)
+        assertThat(wct.changes[token.asBinder()]).isNotNull()
+        val change = wct.changes[token.asBinder()]!!
+        assertThat(change.forceExcludedFromRecents).isFalse()
     }
 
     @Test
@@ -160,5 +141,46 @@ class BubbleUtilsTest : ShellTestCase() {
         bubbleHelper.stub { on { isAppBubbleTask(info) } doReturn false }
 
         assertThat(bubble.getTaskTokenForBoundsUpdate(bubbleHelper)).isEqualTo(info.token)
+    }
+
+    @Test
+    fun getExitBubbleTransaction_resetsWindowingMode() {
+        val wct = getExitBubbleTransaction(bubbleHelper, token, captionInsetsOwner)
+
+        assertThat(wct.changes[token.asBinder()]).isNotNull()
+        val change = wct.changes[token.asBinder()]!!
+        assertThat(change.windowingMode).isEqualTo(WindowConfiguration.WINDOWING_MODE_UNDEFINED)
+    }
+
+    @Test
+    fun getExitBubbleTransaction_resetsInterceptBackPress() {
+        val wct = getExitBubbleTransaction(bubbleHelper, token, captionInsetsOwner)
+
+        assertThat(wct.changes[token.asBinder()]).isNotNull()
+        val change = wct.changes[token.asBinder()]!!
+        assertThat(change.interceptBackPressed).isFalse()
+    }
+
+    @Test
+    fun getExitBubbleTransaction_resetsAlwaysOnTop() {
+        val wct = getExitBubbleTransaction(bubbleHelper, token, captionInsetsOwner)
+
+        assertThat(wct.changes[token.asBinder()]).isNotNull()
+        assertThat(wct.alwaysOnTopChange(token.asBinder())).isFalse()
+    }
+
+    @Test
+    fun getExitBubbleTransaction_resetsExcludedFromRecents() {
+        val wct = getExitBubbleTransaction(bubbleHelper, token, captionInsetsOwner)
+
+        assertThat(wct.changes[token.asBinder()]).isNotNull()
+        val change = wct.changes[token.asBinder()]!!
+        assertThat(change.forceExcludedFromRecents).isFalse()
+    }
+
+    private fun WindowContainerTransaction.alwaysOnTopChange(token: IBinder): Boolean {
+        return hierarchyOps
+            .first { op -> op.container == token && op.type == HIERARCHY_OP_TYPE_SET_ALWAYS_ON_TOP }
+            .isAlwaysOnTop
     }
 }

@@ -21,7 +21,10 @@ import android.annotation.DimenRes
 import android.annotation.LayoutRes
 import android.annotation.RawRes
 import android.app.ActivityManager.RunningTaskInfo
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Resources
 import android.graphics.Point
 import android.view.LayoutInflater
@@ -31,30 +34,35 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.window.DesktopExperienceFlags
 import android.window.DisplayAreaInfo
 import android.window.WindowContainerTransaction
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.common.DisplayChangeController.OnDisplayChangingListener
 import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.desktopmode.education.getLottieDrawable
 import com.android.wm.shell.shared.animation.PhysicsAnimator
 import com.android.wm.shell.shared.annotations.ShellBackgroundThread
+import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.sysui.KeyguardChangeListener
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.windowdecor.WindowManagerWrapper
 import com.android.wm.shell.windowdecor.additionalviewcontainer.AdditionalSystemViewContainer
+import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import kotlin.coroutines.CoroutineContext
 
 /** Controls the lifecycle of an education promo, including showing and hiding it. */
 class DesktopWindowingEducationPromoController(
     private val context: Context,
+    @ShellMainThread private val mainExecutor: ShellExecutor,
     private val additionalSystemViewContainerFactory: AdditionalSystemViewContainer.Factory,
     private val displayController: DisplayController,
     private val shellController: ShellController,
     @ShellBackgroundThread private val bgDispatcher: CoroutineContext,
+    private val decorThemeUtilFactory: DecorThemeUtil.Factory,
 ) : OnDisplayChangingListener {
     private var educationView: View? = null
     private var animator: PhysicsAnimator<View>? = null
@@ -66,6 +74,15 @@ class DesktopWindowingEducationPromoController(
     }
     private var popupWindow: AdditionalSystemViewContainer? = null
     private var keyguardChangeListener: EducationPromoKeyguardChangeListener? = null
+    private val closeSystemDialogsReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS == intent?.action) {
+                    mainExecutor.execute { hideEducation() }
+                }
+            }
+        }
+    private var isReceiverRegistered = false
 
     override fun onDisplayChange(
         displayId: Int,
@@ -91,6 +108,14 @@ class DesktopWindowingEducationPromoController(
         educationView = createEducationView(viewConfig, taskInfo)
         animator = createAnimator()
         animateShowEducationTransition()
+        if (!isReceiverRegistered) {
+            context.registerReceiver(
+                closeSystemDialogsReceiver,
+                IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+                Context.RECEIVER_EXPORTED,
+            )
+            isReceiverRegistered = true
+        }
         displayController.addDisplayChangingController(this)
     }
 
@@ -128,6 +153,7 @@ class DesktopWindowingEducationPromoController(
                                 context,
                                 taskInfo,
                                 bgDispatcher,
+                                decorThemeUtilFactory,
                             )
                         )
                     }
@@ -160,10 +186,9 @@ class DesktopWindowingEducationPromoController(
     }
 
     /** Create animator for education transitions */
-    private fun createAnimator(): PhysicsAnimator<View>? =
-        educationView?.let {
-            PhysicsAnimator.getInstance(it).apply { setDefaultSpringConfig(springConfig) }
-        }
+    private fun createAnimator(): PhysicsAnimator<View>? = educationView?.let {
+        PhysicsAnimator.getInstance(it).apply { setDefaultSpringConfig(springConfig) }
+    }
 
     /** Animate show transition for the education view */
     private fun animateShowEducationTransition() {
@@ -186,6 +211,10 @@ class DesktopWindowingEducationPromoController(
 
     /** Remove education promo and clean up all relative properties */
     private fun cleanUp() {
+        if (isReceiverRegistered) {
+            context.unregisterReceiver(closeSystemDialogsReceiver)
+            isReceiverRegistered = false
+        }
         educationView = null
         animator = null
         popupWindow?.releaseView()
@@ -213,12 +242,19 @@ class DesktopWindowingEducationPromoController(
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 view = educationView,
+                title = "Desktop Windowing Education Promo of Task=$taskId",
             )
     }
 
     private fun View.setEducationColorScheme(educationColorScheme: EducationColorScheme) {
         requireViewById<LinearLayout>(R.id.education_container).apply {
-            background.setTint(educationColorScheme.container)
+            val bg =
+                if (Flags.mutableEduDrawables()) {
+                    background.mutate()
+                } else {
+                    background
+                }
+            bg.setTint(educationColorScheme.container)
         }
         requireViewById<TextView>(R.id.education_text).apply {
             setTextColor(educationColorScheme.text)

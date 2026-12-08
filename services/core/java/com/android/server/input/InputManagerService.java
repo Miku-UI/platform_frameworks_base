@@ -22,9 +22,9 @@ import static android.view.KeyEvent.KEYCODE_UNKNOWN;
 import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
 
 import static com.android.hardware.input.Flags.enableCustomizableInputGestures;
-import static com.android.hardware.input.Flags.keyEventActivityDetection;
+import static com.android.hardware.input.Flags.enableKeyboardA11yConfirmationDialogs;
 import static com.android.hardware.input.Flags.keyboardBacklightShortcuts;
-import static com.android.hardware.input.Flags.touchpadVisualizer;
+import static com.android.hardware.input.Flags.supportPoemInputCustomization;
 import static com.android.server.policy.WindowManagerPolicy.ACTION_PASS_TO_USER;
 
 import android.Manifest;
@@ -34,6 +34,7 @@ import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.annotation.UserIdInt;
 import android.app.ActivityManagerInternal;
+import android.app.AnrTypes;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
@@ -47,10 +48,19 @@ import android.gui.StalledTransactionInfo;
 import android.hardware.SensorPrivacyManager;
 import android.hardware.SensorPrivacyManager.Sensors;
 import android.hardware.SensorPrivacyManagerInternal;
+import android.hardware.devicestate.DeviceState;
+import android.hardware.devicestate.DeviceStateManager;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.DisplayTopologyGraph;
 import android.hardware.display.DisplayViewport;
+import android.hardware.input.AidlCustomizationTrigger;
 import android.hardware.input.AidlInputGestureData;
+import android.hardware.input.AidlPeripheralCustomizationData;
+import android.hardware.input.AidlViewBehaviorConfig;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
+import android.hardware.input.BaseVirtualTouchDeviceConfig;
+import android.hardware.input.ButtonCustomizationTrigger;
 import android.hardware.input.HostUsiVersion;
 import android.hardware.input.IInputDeviceBatteryListener;
 import android.hardware.input.IInputDeviceBatteryState;
@@ -70,26 +80,22 @@ import android.hardware.input.IVirtualMouse;
 import android.hardware.input.IVirtualNavigationTouchpad;
 import android.hardware.input.IVirtualRotaryEncoder;
 import android.hardware.input.IVirtualStylus;
+import android.hardware.input.IVirtualTouchpad;
 import android.hardware.input.IVirtualTouchscreen;
 import android.hardware.input.InputDeviceIdentifier;
 import android.hardware.input.InputGestureData;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputSensorInfo;
 import android.hardware.input.InputSettings;
+import android.hardware.input.KeyCustomizationTrigger;
 import android.hardware.input.KeyGestureEvent;
 import android.hardware.input.KeyGlyphMap;
 import android.hardware.input.KeyboardLayout;
 import android.hardware.input.KeyboardLayoutSelectionResult;
 import android.hardware.input.TouchCalibration;
 import android.hardware.input.ViewBehaviorConfig;
-import android.hardware.input.VirtualDpadConfig;
 import android.hardware.input.VirtualGamepadConfig;
-import android.hardware.input.VirtualKeyboardConfig;
-import android.hardware.input.VirtualMouseConfig;
-import android.hardware.input.VirtualNavigationTouchpadConfig;
-import android.hardware.input.VirtualRotaryEncoderConfig;
-import android.hardware.input.VirtualStylusConfig;
-import android.hardware.input.VirtualTouchscreenConfig;
+import android.hardware.input.VirtualTouchpadConfig;
 import android.hardware.lights.Light;
 import android.hardware.lights.LightState;
 import android.media.AudioManager;
@@ -143,6 +149,7 @@ import android.view.VerifiedInputEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowManagerPolicyConstants;
+import android.view.WindowManagerPolicyConstants.PolicyFlag;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodSubtype;
 
@@ -151,12 +158,14 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.policy.IShortcutService;
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.protolog.ProtoLogGroup;
 import com.android.internal.protolog.common.IProtoLogGroup;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.Preconditions;
+import com.android.internal.view.GestureMonitorSpyWindow;
 import com.android.server.DisplayThread;
 import com.android.server.IoThread;
 import com.android.server.LocalServices;
@@ -168,7 +177,6 @@ import com.android.server.input.InputManagerInternal.LidSwitchCallback;
 import com.android.server.input.data.InputDataStore;
 import com.android.server.input.debug.FocusEventDebugView;
 import com.android.server.input.debug.TouchpadDebugViewController;
-import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.utils.AnrTimer;
 
 import libcore.io.IoUtils;
@@ -214,8 +222,13 @@ public class InputManagerService extends IInputManager.Stub
     private static final int MSG_DELIVER_TABLET_MODE_CHANGED = 3;
     private static final int MSG_CURRENT_USER_CHANGED = 4;
     private static final int MSG_SYSTEM_READY = 5;
+    private static final int MSG_DELIVER_PENDING_INPUT_DEVICES_CHANGED = 6;
 
     private static final int DEFAULT_VIBRATION_MAGNITUDE = 192;
+
+    // Default ViewBehaviorConfig for virtual input devices
+    private static final AidlViewBehaviorConfig DEFAULT_VIEW_BEHAVIOR =
+            new ViewBehaviorConfig.Builder().build().toAidl();
 
     private final NativeInputManagerService mNative;
 
@@ -370,7 +383,7 @@ public class InputManagerService extends IInputManager.Stub
     // Monitors any changes to the sysfs nodes when an input device is connected.
     private final SysfsNodeMonitor mSysfsNodeMonitor;
 
-    @Nullable
+    @NonNull
     private final TouchpadDebugViewController mTouchpadDebugViewController;
 
     // Manages Keyboard backlight
@@ -397,6 +410,9 @@ public class InputManagerService extends IInputManager.Stub
 
     // Manages Keyboard glyphs for specific keyboards
     private final KeyboardGlyphManager mKeyboardGlyphManager;
+
+    // Manages input device customizations
+    private final PeripheralCustomizationController mPeripheralCustomizationController;
 
     // Manages loading PointerIcons
     private final PointerIconCache mPointerIconCache;
@@ -472,20 +488,6 @@ public class InputManagerService extends IInputManager.Stub
     public static final int SW_CAMERA_LENS_COVER_BIT = 1 << SW_CAMERA_LENS_COVER;
     public static final int SW_MUTE_DEVICE_BIT = 1 << SW_MUTE_DEVICE;
 
-    // The following are layer numbers used for z-ordering the input overlay layers on the display.
-    // This is used for ordering layers inside {@code DisplayContent#getInputOverlayLayer()}.
-    //
-    // The layer where gesture monitors are added.
-    public static final int INPUT_OVERLAY_LAYER_GESTURE_MONITOR = 1;
-    // Place the handwriting layer above gesture monitors so that styluses cannot trigger
-    // system gestures (e.g. navigation bar, edge-back, etc) while there is an active
-    // handwriting session.
-    public static final int INPUT_OVERLAY_LAYER_HANDWRITING_SURFACE = 2;
-    // The layer where the pointer event dispatcher is added by WindowManager to get an
-    // uninterrupted stream of all pointer events on each display.
-    public static final int INPUT_OVERLAY_POINTER_EVENT_DISPATCHER = Integer.MAX_VALUE;
-
-
     private final String mVelocityTrackerStrategy;
 
     /** Whether to use the dev/input/event or uevent subsystem for the audio jack. */
@@ -549,6 +551,14 @@ public class InputManagerService extends IInputManager.Stub
                 NativeInputManagerService nativeService) {
             return new KeyboardBacklightController(mContext, nativeService, mLooper);
         }
+
+        PeripheralCustomizationController getPeripheralCustomizationController(
+                InputDeviceRemapper inputDeviceRemapper, InputDataStore inputDataStore,
+                NativeInputManagerService nativeService,
+                KeyGestureController keyGestureController) {
+            return new PeripheralCustomizationController(mContext, inputDeviceRemapper, mIoLooper,
+                    inputDataStore, nativeService, keyGestureController);
+        }
     }
 
     public InputManagerService(Context context) {
@@ -570,9 +580,8 @@ public class InputManagerService extends IInputManager.Stub
         mSettingsObserver = new InputSettingsObserver(mContext, mHandler, this, mNative);
         mKeyboardLayoutManager = new KeyboardLayoutManager(mContext, mNative, mDataStore,
                 injector.getLooper());
-        mTouchpadDebugViewController =
-                touchpadVisualizer() ? new TouchpadDebugViewController(mContext,
-                        injector.getLooper(), this) : null;
+        mTouchpadDebugViewController = new TouchpadDebugViewController(mContext,
+                injector.getLooper(), this);
         mBatteryController = new BatteryController(mContext, mNative, injector.getLooper(),
                 injector.getUEventManager());
         mSysfsNodeMonitor = new SysfsNodeMonitor(mContext, mNative, injector.getLooper(),
@@ -590,6 +599,8 @@ public class InputManagerService extends IInputManager.Stub
                 injector.getLooper());
         mInputDeviceRemapper = new InputDeviceRemapper(mContext, mNative, injector.getLooper(),
                 injector.getIoLooper(), mInputDataStore);
+        mPeripheralCustomizationController = injector.getPeripheralCustomizationController(
+                mInputDeviceRemapper, mInputDataStore, mNative, mKeyGestureController);
         mKeyboardGlyphManager = new KeyboardGlyphManager(mContext, injector.getLooper());
         mPointerIconCache = new PointerIconCache(mContext, mNative);
 
@@ -695,10 +706,16 @@ public class InputManagerService extends IInputManager.Stub
         }
 
         IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_ALIAS_CHANGED);
+        filter.addAction(Intent.ACTION_SHUTDOWN);
         mContext.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                reloadDeviceAliases();
+                final String action = intent.getAction();
+                if (BluetoothDevice.ACTION_ALIAS_CHANGED.equals(action)) {
+                    reloadDeviceAliases();
+                } else if (Intent.ACTION_SHUTDOWN.equals(action)) {
+                    mKeyboardBacklightController.onShutdown();
+                }
             }
         }, filter, null, mHandler);
 
@@ -714,18 +731,35 @@ public class InputManagerService extends IInputManager.Stub
         mKeyboardBacklightController.systemRunning();
         mKeyboardLedController.systemRunning();
         mModifierKeyRemapper.systemRunning();
-        if (com.android.hardware.input.Flags.controllerRemapping()) {
-            mInputDeviceRemapper.systemRunning();
-        }
+        mInputDeviceRemapper.systemRunning();
         mPointerIconCache.systemRunning();
         mKeyboardGlyphManager.systemRunning();
         mKeyGestureController.systemRunning();
+        if (supportPoemInputCustomization()) {
+            mPeripheralCustomizationController.systemRunning();
+        }
 
         if (AttentionManagerService.isInteractionProviderServiceEnabled(mContext)) {
             mNative.setInteractionProviderService(
                     LocalServices.getService(InteractionProviderInternal.class));
         }
         initKeyGestures();
+
+        if (com.android.input.flags.Flags.swapVolumeKeys()) {
+            DeviceStateManager deviceStateManager =
+                    mContext.getSystemService(DeviceStateManager.class);
+            if (deviceStateManager != null) {
+                deviceStateManager.registerCallback(mHandler::post,
+                        new DeviceStateManager.DeviceStateCallback() {
+                            @Override
+                            public void onDeviceStateChanged(@NonNull DeviceState state) {
+                                boolean isSlate = state.hasProperty(
+                                        DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_SLATE);
+                                mNative.setSlateDeviceState(isSlate);
+                            }
+                        });
+            }
+        }
     }
 
     private void reloadDeviceAliases() {
@@ -809,6 +843,22 @@ public class InputManagerService extends IInputManager.Stub
 
         return mNative.hasKeys(deviceId, sourceMask, keyCodes, keyExists);
     }
+
+    /**
+     * Gets the supported motion event buttons for an input device.
+     *
+     * @param deviceId The input device id.
+     * @param sourceMask The input source mask.
+     * @return The supported buttons as a bit set of {@link android.view.MotionEvent} button
+     *         constants.
+     *
+     * @see android.view.MotionEvent#getButtonState
+     */
+    @Override // Binder call
+    public int getSupportedButtons(int deviceId, int sourceMask) {
+        return mNative.getSupportedButtons(deviceId, sourceMask);
+    }
+
 
     /**
      * Returns the keyCode generated by the specified location on a US keyboard layout.
@@ -930,6 +980,8 @@ public class InputManagerService extends IInputManager.Stub
                 throw new IllegalArgumentException(
                         "Could not create gesture monitor surface on display: " + displayId);
             }
+
+            GestureMonitorSpyWindow.configureSurfaceForGestureMonitoring(sc);
 
             final InputChannel inputChannel = createSpyWindowGestureMonitor(
                     monitorToken, name, sc, displayId, pid, uid);
@@ -1057,7 +1109,7 @@ public class InputManagerService extends IInputManager.Stub
         try {
             result = mNative.injectInputEvent(event, injectIntoUid,
                     targetUid, mode, INJECTION_TIMEOUT_MILLIS,
-                    WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT);
+                    WindowManagerPolicyConstants.FLAG_DISABLE_KEY_REPEAT);
         } finally {
             Binder.restoreCallingIdentity(ident);
         }
@@ -1085,15 +1137,29 @@ public class InputManagerService extends IInputManager.Stub
 
     @NonNull
     @Override // Binder call
+    @EnforcePermission(Manifest.permission.INJECT_EVENTS)
+    public IVirtualTouchpad createVirtualTouchpad(@NonNull IBinder token,
+            @NonNull VirtualTouchpadConfig config) {
+        super.createVirtualTouchpad_enforcePermission();
+
+        checkDisplayAssociationPermission(config.associatedDisplayId, Binder.getCallingUid());
+
+        return createVirtualTouchpadInternal(token, config);
+    }
+
+    @NonNull
+    @Override // Binder call
     @EnforcePermission(anyOf = {
             Manifest.permission.INJECT_KEY_EVENTS,
             Manifest.permission.INJECT_EVENTS
     })
     public IVirtualKeyboard createVirtualKeyboard(@NonNull IBinder token,
-            @NonNull VirtualKeyboardConfig config) {
+            @NonNull AidlVirtualKeyboardConfig config) {
         super.createVirtualKeyboard_enforcePermission();
+        Objects.requireNonNull(config.baseConfig);
 
-        checkDisplayAssociationPermission(config.getAssociatedDisplayId(), Binder.getCallingUid());
+        checkDisplayAssociationPermission(config.baseConfig.associatedDisplayId,
+                Binder.getCallingUid());
 
         return createVirtualKeyboardInternal(token, config);
     }
@@ -1114,10 +1180,10 @@ public class InputManagerService extends IInputManager.Stub
     @Override // Binder call
     @EnforcePermission(Manifest.permission.INJECT_EVENTS)
     public IVirtualMouse createVirtualMouse(
-            @NonNull IBinder token, @NonNull VirtualMouseConfig config) {
+            @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config) {
         super.createVirtualMouse_enforcePermission();
 
-        checkDisplayAssociationPermission(config.getAssociatedDisplayId(), Binder.getCallingUid());
+        checkDisplayAssociationPermission(config.associatedDisplayId, Binder.getCallingUid());
 
         return createVirtualMouseInternal(token, config);
     }
@@ -1228,6 +1294,22 @@ public class InputManagerService extends IInputManager.Stub
         }
     }
 
+    @GuardedBy("mInputDevicesLock")
+    private int[] getDeviceIdAndGenerationLocked() {
+        final int numDevices = mInputDevices.length;
+        int[] deviceIdAndGeneration = new int[numDevices * 2];
+        for (int i = 0; i < numDevices; i++) {
+            final InputDevice inputDevice = mInputDevices[i];
+            deviceIdAndGeneration[i * 2] = inputDevice.getId();
+            deviceIdAndGeneration[i * 2 + 1] = inputDevice.getGeneration();
+            if (DEBUG) {
+                Log.d(TAG, "device " + inputDevice.getId() + " generation "
+                        + inputDevice.getGeneration());
+            }
+        }
+        return deviceIdAndGeneration;
+    }
+
     // Must be called on handler.
     private void deliverInputDevicesChanged(InputDevice[] oldInputDevices) {
         // Scan for changes.
@@ -1246,17 +1328,7 @@ public class InputManagerService extends IInputManager.Stub
                         mInputDevicesChangedListeners.valueAt(i));
             }
 
-            final int numDevices = mInputDevices.length;
-            deviceIdAndGeneration = new int[numDevices * 2];
-            for (int i = 0; i < numDevices; i++) {
-                final InputDevice inputDevice = mInputDevices[i];
-                deviceIdAndGeneration[i * 2] = inputDevice.getId();
-                deviceIdAndGeneration[i * 2 + 1] = inputDevice.getGeneration();
-                if (DEBUG) {
-                    Log.d(TAG, "device " + inputDevice.getId() + " generation "
-                            + inputDevice.getGeneration());
-                }
-            }
+            deviceIdAndGeneration = getDeviceIdAndGenerationLocked();
         }
 
         // Notify listeners.
@@ -1426,6 +1498,7 @@ public class InputManagerService extends IInputManager.Stub
     /** Clean up input window handles of the given display. */
     public void onDisplayRemoved(int displayId) {
         updateAdditionalDisplayInputProperties(displayId, AdditionalDisplayInputProperties::reset);
+        mVirtualInputDeviceController.onDisplayRemoved(displayId);
 
         // TODO(b/320763728): Rely on WindowInfosListener to determine when a display has been
         //  removed in InputDispatcher instead of this callback.
@@ -1448,8 +1521,14 @@ public class InputManagerService extends IInputManager.Stub
         mNative.setInputDispatchMode(enabled, frozen);
     }
 
-    public void setSystemUiLightsOut(boolean lightsOut) {
-        mNative.setSystemUiLightsOut(lightsOut);
+    /**
+     * Sets whether System UI is in "lights out" mode on the specified display.
+     *
+     * @param displayId The ID of the display
+     * @param lightsOut True if lights out mode is active, false otherwise.
+     */
+    public void setSystemUiLightsOut(int displayId, boolean lightsOut) {
+        mNative.setSystemUiLightsOut(displayId, lightsOut);
     }
 
     /**
@@ -1498,6 +1577,16 @@ public class InputManagerService extends IInputManager.Stub
                 false /* isDragDrop */, transferEntireGesture);
     }
 
+    /**
+     * Block until the InputDispatcher is aware of the provided window, or timeout occurs.
+     *
+     * @return true if the window is known, false if timed out.
+     */
+    public boolean waitForWindow(@NonNull IBinder windowToken, long timeoutMillis) {
+        Objects.requireNonNull(windowToken);
+        return mNative.waitForWindow(windowToken, timeoutMillis);
+    }
+
     @Override // Binder call
     public int getMousePointerSpeed() {
         return mNative.getMousePointerSpeed();
@@ -1537,16 +1626,6 @@ public class InputManagerService extends IInputManager.Stub
         mNative.setDisplayEligibilityForPointerCapture(displayId, isEligible);
     }
 
-    // For display mirroring, we want to dispatch all key events to the source (default)
-    // display, as the virtual display doesn't have any focused windows. Hence, call this for
-    // associating any input device to the source display if the input device emits any key
-    // events.
-    private int getTargetDisplayIdForInput(int displayId) {
-        DisplayManagerInternal displayManager = LocalServices.getService(
-                DisplayManagerInternal.class);
-        int mirroredDisplayId = displayManager.getDisplayIdToMirror(displayId);
-        return mirroredDisplayId == Display.INVALID_DISPLAY ? displayId : mirroredDisplayId;
-    }
 
     private static class VibrationInfo {
         private final long[] mPattern;
@@ -2014,20 +2093,54 @@ public class InputManagerService extends IInputManager.Stub
         mNative.changeVirtualDevices();
     }
 
+    private static boolean isDefaultViewBehavior(@Nullable AidlViewBehaviorConfig config) {
+        return config == null || DEFAULT_VIEW_BEHAVIOR.equals(config);
+    }
+
+    @Nullable
+    private static AidlViewBehaviorConfig toAidlViewBehaviorConfig(
+            @Nullable AidlViewBehaviorConfig config) {
+        return (android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
+                && !isDefaultViewBehavior(config))
+                ? new ViewBehaviorConfig(config).toAidl()
+                : null;
+    }
+
+    @NonNull
+    IVirtualTouchpad createVirtualTouchpadInternal(@NonNull IBinder token,
+            @NonNull VirtualTouchpadConfig config) {
+        Objects.requireNonNull(config.name, "Virtual touchpad name cannot be null");
+        return mVirtualInputDeviceController.createVirtualTouchpad(config.name,
+                config.vendorId, config.productId, token,
+                config.associatedDisplayId,
+                config.height, config.width, config.densityXDpi,
+                config.densityYDpi);
+    }
+
     /**
      * Creates a virtual keyboard that is passed via binder to other non-internal processes.
      * Returns a {@link IVirtualKeyboard} that is safe for client processes to own.
      */
     @NonNull
     IVirtualKeyboard createVirtualKeyboardInternal(@NonNull IBinder token,
-            @NonNull VirtualKeyboardConfig config) {
-        return mVirtualInputDeviceController.createKeyboard(config.getInputDeviceName(),
-                config.getVendorId(), config.getProductId(), token,
-                InputManagerService.this.getTargetDisplayIdForInput(
-                        config.getAssociatedDisplayId()),
-                config.getLanguageTag(), config.getLayoutType(),
-                android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                        ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null) : null);
+            @NonNull AidlVirtualKeyboardConfig config) {
+        Objects.requireNonNull(config.baseConfig.inputDeviceName,
+                "Virtual keyboard name cannot be null");
+        Objects.requireNonNull(config.languageTag, "Language tag cannot be null");
+        Objects.requireNonNull(config.layoutType, "Layout type cannot be null");
+
+        final AidlViewBehaviorConfig viewBehavior =
+                toAidlViewBehaviorConfig(config.baseConfig.viewBehaviorConfig);
+
+        return mVirtualInputDeviceController.createKeyboard(
+                config.baseConfig.inputDeviceName,
+                config.baseConfig.vendorId,
+                config.baseConfig.productId,
+                token,
+                config.baseConfig.associatedDisplayId,
+                config.languageTag,
+                config.layoutType,
+                viewBehavior);
     }
 
     @NonNull
@@ -2035,20 +2148,20 @@ public class InputManagerService extends IInputManager.Stub
             @NonNull VirtualGamepadConfig config) {
         return mVirtualInputDeviceController.createGamepad(config.name,
                 config.vendorId, config.productId, token,
-                InputManagerService.this.getTargetDisplayIdForInput(
-                        config.associatedDisplayId),
+                config.associatedDisplayId,
                 config.registerTriggerAxes);
     }
 
     @NonNull
-    IVirtualMouse createVirtualMouseInternal(@NonNull IBinder token,
-            @NonNull VirtualMouseConfig config) {
-        return mVirtualInputDeviceController.createMouse(config.getInputDeviceName(),
-                config.getVendorId(), config.getProductId(), token,
-                config.getAssociatedDisplayId(),
-                android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                        ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                        : null);
+    IVirtualMouse createVirtualMouseInternal(
+            @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config) {
+        Objects.requireNonNull(config.inputDeviceName, "Virtual mouse name cannot be null");
+
+        final AidlViewBehaviorConfig viewBehavior =
+                toAidlViewBehaviorConfig(config.viewBehaviorConfig);
+
+        return mVirtualInputDeviceController.createMouse(config.inputDeviceName, config.vendorId,
+                config.productId, token, config.associatedDisplayId, viewBehavior);
     }
 
     @Override // Binder call
@@ -2387,9 +2500,7 @@ public class InputManagerService extends IInputManager.Stub
         mKeyboardGlyphManager.dump(ipw);
         mKeyGestureController.dump(ipw);
         mVirtualInputDeviceController.dump(ipw);
-        if (com.android.hardware.input.Flags.controllerRemapping()) {
-            mInputDeviceRemapper.dump(ipw);
-        }
+        mInputDeviceRemapper.dump(ipw);
     }
 
     private void dumpAssociations(IndentingPrintWriter pw) {
@@ -2525,7 +2636,8 @@ public class InputManagerService extends IInputManager.Stub
 
     // Native callback.
     @SuppressWarnings("unused")
-    private void notifyInputDevicesChanged(InputDevice[] inputDevices) {
+    @VisibleForTesting
+    void notifyInputDevicesChanged(InputDevice[] inputDevices) {
         mHandler.post(() -> {
             // Input device change can possibly change configuration, so notify window manager to
             // update its configuration.
@@ -2546,17 +2658,13 @@ public class InputManagerService extends IInputManager.Stub
     // Native callback.
     @SuppressWarnings("unused")
     private void notifyTouchpadHardwareState(TouchpadHardwareState hardwareStates, int deviceId) {
-        if (mTouchpadDebugViewController != null) {
-            mTouchpadDebugViewController.updateTouchpadHardwareState(hardwareStates, deviceId);
-        }
+        mTouchpadDebugViewController.updateTouchpadHardwareState(hardwareStates, deviceId);
     }
 
     // Native callback.
     @SuppressWarnings("unused")
     private void notifyTouchpadGestureInfo(int type, int deviceId) {
-        if (mTouchpadDebugViewController != null) {
-            mTouchpadDebugViewController.updateTouchpadGestureInfo(type, deviceId);
-        }
+        mTouchpadDebugViewController.updateTouchpadGestureInfo(type, deviceId);
     }
 
     // Native callback.
@@ -2645,8 +2753,9 @@ public class InputManagerService extends IInputManager.Stub
     // Native callback
     @SuppressWarnings("unused")
     private void notifyDropWindow(IBinder token, float windowX, float windowY, float displayX,
-            float displayY) {
-        mWindowManagerCallbacks.notifyDropWindow(token, windowX, windowY, displayX, displayY);
+            float displayY, int metaState) {
+        mWindowManagerCallbacks.notifyDropWindow(token, windowX, windowY, displayX, displayY,
+                metaState);
     }
 
     // Native callback.
@@ -2656,10 +2765,12 @@ public class InputManagerService extends IInputManager.Stub
             int eventId,
             long eventTimeNs,
             long timeoutDurationMs) {
-        TimeoutRecord timeoutRecord =
-                TimeoutRecord.forInputDispatchNoFocusedWindow(
-                        timeoutMessage(
-                                OptionalInt.empty(), "Application does not have a focused window"));
+        TimeoutRecordTracker recordTracker = LocalServices.getService(
+                ActivityManagerInternal.class).getTimeoutRecordTracker();
+        TimeoutRecord timeoutRecord = recordTracker.getOrCreateTimeoutRecord(eventId,
+                AnrTypes.ANR_TYPE_INPUT_DISPATCH_NO_FOCUSED_WINDOW, SystemClock.uptimeMillis());
+        timeoutRecord.setReason(timeoutMessage(OptionalInt.empty(),
+                "Application does not have a focused window"));
 
         if (android.app.Flags.includeAnrInfo()) {
             setAnrInfoInTimeoutRecord(timeoutRecord, eventId, eventTimeNs, timeoutDurationMs);
@@ -2678,14 +2789,31 @@ public class InputManagerService extends IInputManager.Stub
             long eventTimeNs,
             long timeoutDurationMs) {
         OptionalInt optionalPid = isPidValid ? OptionalInt.of(pid) : OptionalInt.empty();
-        TimeoutRecord timeoutRecord =
-                TimeoutRecord.forInputDispatchWindowUnresponsive(
-                        timeoutMessage(optionalPid, reason));
+        TimeoutRecordTracker recordTracker = LocalServices.getService(
+                ActivityManagerInternal.class).getTimeoutRecordTracker();
+        TimeoutRecord timeoutRecord = recordTracker.getOrCreateTimeoutRecord(eventId,
+                AnrTypes.ANR_TYPE_INPUT_DISPATCH, SystemClock.uptimeMillis());
+        timeoutRecord.setRealTimeoutMs(timeoutDurationMs);
+        timeoutRecord.setReason(reason);
 
         if (android.app.Flags.includeAnrInfo()) {
             setAnrInfoInTimeoutRecord(timeoutRecord, eventId, eventTimeNs, timeoutDurationMs);
         }
         mWindowManagerCallbacks.notifyWindowUnresponsive(token, optionalPid, timeoutRecord);
+    }
+
+    // Native callback
+    @SuppressWarnings("unused")
+    private void notifyPreWindowUnresponsive(
+            IBinder token,
+            int pid,
+            boolean isPidValid,
+            int eventId,
+            long elapsedDurationMs,
+            long timeoutDurationMs) {
+        OptionalInt optionalPid = isPidValid ? OptionalInt.of(pid) : OptionalInt.empty();
+        mWindowManagerCallbacks.notifyPreWindowUnresponsive(token, optionalPid,
+                eventId, elapsedDurationMs, timeoutDurationMs);
     }
 
     // Native callback
@@ -2704,6 +2832,20 @@ public class InputManagerService extends IInputManager.Stub
             long timeoutDurationMs) {
         mWindowManagerCallbacks.notifyPreNoFocusedWindowAnr(
                 inputApplicationHandle, eventId, elapsedDurationMs, timeoutDurationMs);
+    }
+
+    /**
+     * Native callback.
+     *
+     * This callback is fired synchronously on the InputReader thread when a customizable mouse
+     * button click is intercepted. The policy must offload any heavy system shortcut processing
+     * to an asynchronous handler thread to prevent blocking the InputReader thread.
+     */
+    @SuppressWarnings("unused")
+    private void notifyButtonIntercepted(int deviceId, int button, int action, int displayId) {
+        mHandler.post(() -> {
+            mKeyGestureController.handleButtonIntercepted(deviceId, button, action, displayId);
+        });
     }
 
     // Native callback.
@@ -2750,7 +2892,7 @@ public class InputManagerService extends IInputManager.Stub
 
     // Native callback.
     @SuppressWarnings("unused")
-    final boolean filterInputEvent(InputEvent event, int policyFlags) {
+    final boolean filterInputEvent(InputEvent event, @PolicyFlag int policyFlags) {
         synchronized (mInputFilterLock) {
             if (mInputFilter != null) {
                 try {
@@ -2806,8 +2948,7 @@ public class InputManagerService extends IInputManager.Stub
 
     private void notifyKeyActivityListeners(KeyEvent event) {
         long currentTimeMs = SystemClock.uptimeMillis();
-        if (keyEventActivityDetection()
-                && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
                 && currentTimeMs - mLastKeyEventActivityTimeMs
                 >= KEY_EVENT_ACTIVITY_RATE_LIMIT_INTERVAL_MS) {
             List<IKeyEventActivityListener> keyEventActivityListeners;
@@ -2847,7 +2988,7 @@ public class InputManagerService extends IInputManager.Stub
     // Native callback.
     @SuppressWarnings("unused")
     @VisibleForTesting
-    public int interceptKeyBeforeQueueing(KeyEvent event, int policyFlags) {
+    public int interceptKeyBeforeQueueing(KeyEvent event, @PolicyFlag int policyFlags) {
         notifyKeyActivityListeners(event);
         synchronized (mFocusEventDebugViewLock) {
             if (mFocusEventDebugView != null) {
@@ -2867,20 +3008,21 @@ public class InputManagerService extends IInputManager.Stub
     // Native callback.
     @SuppressWarnings("unused")
     private int interceptMotionBeforeQueueingNonInteractive(int displayId,
-            int source, int action, long whenNanos, int policyFlags) {
+            int source, int action, long whenNanos, @PolicyFlag int policyFlags) {
         return mWindowManagerCallbacks.interceptMotionBeforeQueueingNonInteractive(
                 displayId, source, action, whenNanos, policyFlags);
     }
 
     // Native callback.
     @SuppressWarnings("unused")
-    long interceptKeyBeforeDispatching(IBinder focus, KeyEvent event, int policyFlags) {
+    long interceptKeyBeforeDispatching(IBinder focus, KeyEvent event, @PolicyFlag int policyFlags) {
         return mKeyGestureController.interceptKeyBeforeDispatching(focus, event, policyFlags);
     }
 
     // Native callback.
     @SuppressWarnings("unused")
-    private KeyEvent dispatchUnhandledKey(IBinder focus, KeyEvent event, int policyFlags) {
+    private KeyEvent dispatchUnhandledKey(IBinder focus, KeyEvent event,
+            @PolicyFlag int policyFlags) {
         if (interceptUnhandledKey(event, focus)) {
             return null;
         }
@@ -2929,7 +3071,7 @@ public class InputManagerService extends IInputManager.Stub
     }
 
     private boolean interceptFallback(IBinder focusedToken, KeyEvent fallbackEvent,
-            int policyFlags) {
+            @PolicyFlag int policyFlags) {
         int actions = interceptKeyBeforeQueueing(fallbackEvent, policyFlags);
         if ((actions & ACTION_PASS_TO_USER) == 0) {
             return false;
@@ -2948,16 +3090,18 @@ public class InputManagerService extends IInputManager.Stub
     @SuppressLint("MissingPermission")
     private void initKeyGestures() {
         InputManager im = Objects.requireNonNull(mContext.getSystemService(InputManager.class));
-        List<Integer> supportedGestures = List.of(
+        List<Integer> supportedGestures = new ArrayList<>(List.of(
                 KeyGestureEvent.KEY_GESTURE_TYPE_KEYBOARD_BACKLIGHT_UP,
                 KeyGestureEvent.KEY_GESTURE_TYPE_KEYBOARD_BACKLIGHT_DOWN,
                 KeyGestureEvent.KEY_GESTURE_TYPE_KEYBOARD_BACKLIGHT_TOGGLE,
-                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_CAPS_LOCK,
-                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS,
-                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS,
-                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS,
-                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS
-        );
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_CAPS_LOCK
+        ));
+        if (!enableKeyboardA11yConfirmationDialogs()) {
+            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS);
+            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS);
+            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS);
+            supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS);
+        }
         im.registerKeyGestureEventHandler(supportedGestures,
                 (event, focusedToken) -> InputManagerService.this.handleKeyGestureEvent(event));
     }
@@ -2990,34 +3134,46 @@ public class InputManagerService extends IInputManager.Stub
                 }
                 break;
             case KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS:
-                if (complete) {
-                    final boolean bounceKeysEnabled =
-                            InputSettings.isAccessibilityBounceKeysEnabled(mContext);
-                    InputSettings.setAccessibilityBounceKeysThreshold(mContext,
-                            bounceKeysEnabled ? 0
-                                    : InputSettings.DEFAULT_BOUNCE_KEYS_THRESHOLD_MILLIS);
+                if (!enableKeyboardA11yConfirmationDialogs()) {
+                    if (complete) {
+                        final boolean bounceKeysEnabled =
+                                InputSettings.isAccessibilityBounceKeysEnabled(mContext);
+                        InputSettings.setAccessibilityBounceKeysThreshold(mContext,
+                                bounceKeysEnabled ? 0
+                                        : InputSettings.DEFAULT_BOUNCE_KEYS_THRESHOLD_MILLIS);
+                    }
                 }
                 break;
             case KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS:
-                if (complete) {
-                    final boolean mouseKeysEnabled = InputSettings.isAccessibilityMouseKeysEnabled(
-                            mContext);
-                    InputSettings.setAccessibilityMouseKeysEnabled(mContext, !mouseKeysEnabled);
+                if (!enableKeyboardA11yConfirmationDialogs()) {
+                    if (complete) {
+                        final boolean mouseKeysEnabled =
+                                InputSettings.isAccessibilityMouseKeysEnabled(mContext);
+                        InputSettings.setAccessibilityMouseKeysEnabled(mContext, !mouseKeysEnabled);
+                    }
                 }
                 break;
             case KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS:
-                if (complete) {
-                    final boolean stickyKeysEnabled =
-                            InputSettings.isAccessibilityStickyKeysEnabled(mContext);
-                    InputSettings.setAccessibilityStickyKeysEnabled(mContext, !stickyKeysEnabled);
+                if (!enableKeyboardA11yConfirmationDialogs()) {
+                    if (complete) {
+                        final boolean stickyKeysEnabled =
+                                InputSettings.isAccessibilityStickyKeysEnabled(mContext);
+                        InputSettings.setAccessibilityStickyKeysEnabled(
+                                mContext, !stickyKeysEnabled);
+                    }
                 }
                 break;
             case KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS:
-                if (complete) {
-                    final boolean slowKeysEnabled =
-                            InputSettings.isAccessibilitySlowKeysEnabled(mContext);
-                    InputSettings.setAccessibilitySlowKeysThreshold(mContext,
-                            slowKeysEnabled ? 0 : InputSettings.DEFAULT_SLOW_KEYS_THRESHOLD_MILLIS);
+                if (!enableKeyboardA11yConfirmationDialogs()) {
+                    if (complete) {
+                        final boolean slowKeysEnabled =
+                                InputSettings.isAccessibilitySlowKeysEnabled(mContext);
+                        InputSettings.setAccessibilitySlowKeysThreshold(
+                                mContext,
+                                slowKeysEnabled
+                                        ? 0
+                                        : InputSettings.DEFAULT_SLOW_KEYS_THRESHOLD_MILLIS);
+                    }
                 }
                 break;
             default:
@@ -3247,9 +3403,6 @@ public class InputManagerService extends IInputManager.Stub
             @NonNull InputDeviceIdentifier identifier,
             @InputManager.ControllerButton int fromButton, int toKeyCode) {
         super.remapControllerButton_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerButton(fromButton)) {
             throw new IllegalArgumentException("fromButton " + KeyEvent.keyCodeToString(fromButton)
                     + " is not a valid controller button");
@@ -3267,9 +3420,6 @@ public class InputManagerService extends IInputManager.Stub
             @NonNull InputDeviceIdentifier identifier,
             @InputManager.ControllerButton int fromButton) {
         super.removeControllerButtonRemapping_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerButton(fromButton)) {
             throw new IllegalArgumentException("fromButton " + KeyEvent.keyCodeToString(fromButton)
                     + " is not a valid controller button");
@@ -3282,9 +3432,6 @@ public class InputManagerService extends IInputManager.Stub
     public void clearAllControllerButtonRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier identifier) {
         super.clearAllControllerButtonRemappings_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         mInputDeviceRemapper.clearAllKeyRemappings(userId, identifier);
     }
 
@@ -3294,9 +3441,6 @@ public class InputManagerService extends IInputManager.Stub
     public Map<Integer, Integer> getControllerButtonRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier identifier) {
         super.getControllerButtonRemappings_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return Map.of();
-        }
         return mInputDeviceRemapper.getKeyRemappings(userId, identifier);
     }
 
@@ -3308,9 +3452,6 @@ public class InputManagerService extends IInputManager.Stub
             @InputManager.ControllerButton int fromButton,
             @MotionEvent.Axis int toAxis) {
         super.remapControllerButtonToAxis_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerButton(fromButton)) {
             throw new IllegalArgumentException(
                     "fromButton "
@@ -3333,9 +3474,6 @@ public class InputManagerService extends IInputManager.Stub
             @NonNull InputDeviceIdentifier identifier,
             @InputManager.ControllerButton int fromButton) {
         super.removeControllerButtonToAxisRemapping_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerButton(fromButton)) {
             throw new IllegalArgumentException(
                     "fromButton "
@@ -3350,9 +3488,6 @@ public class InputManagerService extends IInputManager.Stub
     public void clearAllControllerButtonToAxisRemappings(
             @UserIdInt int userId, @NonNull InputDeviceIdentifier identifier) {
         super.clearAllControllerButtonToAxisRemappings_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         mInputDeviceRemapper.clearAllKeyToAxisRemappings(userId, identifier);
     }
 
@@ -3364,9 +3499,6 @@ public class InputManagerService extends IInputManager.Stub
             @MotionEvent.Axis int fromAxis,
             @MotionEvent.Axis int toAxis) {
         super.remapControllerAxis_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerAxis(fromAxis)) {
             throw new IllegalArgumentException("fromAxis " + MotionEvent.axisToString(fromAxis)
                     + " is not a valid controller axis");
@@ -3383,9 +3515,6 @@ public class InputManagerService extends IInputManager.Stub
     public void removeControllerAxisRemapping(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier identifier, @MotionEvent.Axis int fromAxis) {
         super.removeControllerAxisRemapping_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         if (!isControllerAxis(fromAxis)) {
             throw new IllegalArgumentException("fromAxis " + MotionEvent.axisToString(fromAxis)
                     + " is not a valid controller axis");
@@ -3398,9 +3527,6 @@ public class InputManagerService extends IInputManager.Stub
     public void clearAllControllerAxisRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier identifier) {
         super.clearAllControllerAxisRemappings_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return;
-        }
         mInputDeviceRemapper.clearAllAxisRemappings(userId, identifier);
     }
 
@@ -3410,9 +3536,6 @@ public class InputManagerService extends IInputManager.Stub
     public Map<Integer, Integer> getControllerAxisRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier identifier) {
         super.getControllerAxisRemappings_enforcePermission();
-        if (!com.android.hardware.input.Flags.controllerRemapping()) {
-            return Map.of();
-        }
         return mInputDeviceRemapper.getAxisRemappings(userId, identifier);
     }
 
@@ -3542,6 +3665,99 @@ public class InputManagerService extends IInputManager.Stub
     }
 
     @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public void addPeripheralCustomization(
+            @NonNull AidlPeripheralCustomizationData customizationData) {
+        super.addPeripheralCustomization_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        Objects.requireNonNull(customizationData);
+        mPeripheralCustomizationController.addPeripheralCustomization(UserHandle.getCallingUserId(),
+                customizationData, Binder.getCallingUid(), Binder.getCallingPid());
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public void removePeripheralCustomization(int vendorId, int productId,
+            @NonNull AidlCustomizationTrigger trigger) {
+        super.removePeripheralCustomization_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        Objects.requireNonNull(trigger);
+        mPeripheralCustomizationController.removePeripheralCustomization(
+                UserHandle.getCallingUserId(), vendorId, productId, trigger);
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public void removeAllPeripheralCustomizations(int vendorId, int productId) {
+        super.removeAllPeripheralCustomizations_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        mPeripheralCustomizationController.removeAllPeripheralCustomizations(
+                UserHandle.getCallingUserId(), vendorId, productId, Binder.getCallingUid());
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public boolean isKeyAllowedForCustomization(int vendorId, int productId,
+            @KeyCustomizationTrigger.CustomizableKeyCode int keyCode) {
+        super.isKeyAllowedForCustomization_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        return mPeripheralCustomizationController.isKeyAllowedForCustomization(vendorId,
+                productId, keyCode);
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public boolean isButtonAllowedForCustomization(int vendorId, int productId,
+            @ButtonCustomizationTrigger.CustomizableButton int buttonCode) {
+        super.isButtonAllowedForCustomization_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        return mPeripheralCustomizationController.isButtonAllowedForCustomization(vendorId,
+                productId, buttonCode);
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public AidlPeripheralCustomizationData getPeripheralCustomization(int vendorId, int productId,
+            @NonNull AidlCustomizationTrigger trigger) {
+        super.getPeripheralCustomization_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        Objects.requireNonNull(trigger);
+        return mPeripheralCustomizationController.getPeripheralCustomization(
+                UserHandle.getCallingUserId(), vendorId, productId, trigger);
+    }
+
+    @Override
+    @EnforcePermission(Manifest.permission.MANAGE_PERIPHERAL_CUSTOMIZATION)
+    public List<AidlPeripheralCustomizationData> getAllPeripheralCustomizations(int vendorId,
+            int productId) {
+        super.getAllPeripheralCustomizations_enforcePermission();
+        if (!supportPoemInputCustomization()) {
+            throw new IllegalStateException(
+                    "Input customization APIs are not available on this configuration.");
+        }
+        return mPeripheralCustomizationController.getAllPeripheralCustomizations(
+                UserHandle.getCallingUserId(), vendorId, productId);
+    }
+
+    @Override
     public void resetLockedModifierState() {
         mNative.resetLockedModifierState();
     }
@@ -3595,6 +3811,13 @@ public class InputManagerService extends IInputManager.Stub
         return new PointF(p[0], p[1]);
     }
 
+    private void onUserUnlocked(@UserIdInt int userId) {
+        if (DEBUG) {
+            Slog.d(TAG, "onUserUnlocking userId=" + userId);
+        }
+        mPeripheralCustomizationController.onUserUnlocked(userId);
+    }
+
     private void onUserSwitching(@NonNull SystemService.TargetUser from,
             @NonNull SystemService.TargetUser to) {
         if (DEBUG) {
@@ -3605,6 +3828,7 @@ public class InputManagerService extends IInputManager.Stub
 
     private void handleCurrentUserChanged(@UserIdInt int userId) {
         mKeyGestureController.setCurrentUserId(userId);
+        mPeripheralCustomizationController.setCurrentUserId(userId);
         if (com.android.hardware.input.Flags.controllerRemapping()) {
             mInputDeviceRemapper.setCurrentUserId(userId);
         }
@@ -3679,6 +3903,24 @@ public class InputManagerService extends IInputManager.Stub
         void notifyWindowResponsive(@NonNull IBinder token, @NonNull OptionalInt pid);
 
         /**
+         * Notify the window manager about a window that is about to become unresponsive.
+         *
+         * @param token the token that can be used to look up the window
+         * @param pid the pid of the window owner, if known
+         * @param eventId The ID of the input event currently being processed.
+         * @param elapsedDurationMs The time elapsed since the input event was first considered for
+         *     dispatch.
+         * @param timeoutDurationMs The total time after which a "Window Not Responsive" ANR will be
+         *     triggered.
+         */
+        void notifyPreWindowUnresponsive(
+                @NonNull IBinder token,
+                @NonNull OptionalInt pid,
+                int eventId,
+                long elapsedDurationMs,
+                long timeoutDurationMs);
+
+        /**
          * Notify the window manager about the focused application that does not have any focused
          * window and is about to trigger an ANR.
          * @param inputApplicationHandle The application that is being considered for the ANR.
@@ -3702,7 +3944,7 @@ public class InputManagerService extends IInputManager.Stub
          * @return the flags that tell InputDispatcher how to handle the event (for example, whether
          * to pass it to the user)
          */
-        int interceptKeyBeforeQueueing(KeyEvent event, int policyFlags);
+        int interceptKeyBeforeQueueing(KeyEvent event, @PolicyFlag int policyFlags);
 
         /**
          * Provides an opportunity for the window manager policy to intercept early motion event
@@ -3710,7 +3952,7 @@ public class InputManagerService extends IInputManager.Stub
          * dropped.
          */
         int interceptMotionBeforeQueueingNonInteractive(int displayId, int source, int action,
-                long whenNanos, int policyFlags);
+                long whenNanos, @PolicyFlag int policyFlags);
 
         /**
          * This callback is invoked just before the key is about to be sent to an application.
@@ -3752,9 +3994,11 @@ public class InputManagerService extends IInputManager.Stub
          *             gesture ended (and where the drop window is located, if any).
          * @param rawY The y coordinate of the drag event, relative to the display in which the
          *             gesture ended (and where the drop window is located, if any).
+         * @param metaState The meta key state at the end of the drag.
          */
         void notifyDropWindow(IBinder token, float windowX, float windowY, float rawX,
-                float rawY);
+                float rawY, int metaState);
+
 
         /**
          * Get the {@link SurfaceControl} that should be the parent for the surfaces created for
@@ -3810,6 +4054,9 @@ public class InputManagerService extends IInputManager.Stub
                 case MSG_DELIVER_INPUT_DEVICES_CHANGED:
                     deliverInputDevicesChanged((InputDevice[])msg.obj);
                     break;
+                case MSG_DELIVER_PENDING_INPUT_DEVICES_CHANGED:
+                    deliverPendingInputDevicesChanged((InputDevicesChangedListenerRecord) msg.obj);
+                    break;
                 case MSG_RELOAD_DEVICE_ALIASES:
                     reloadDeviceAliases();
                     break;
@@ -3842,7 +4089,7 @@ public class InputManagerService extends IInputManager.Stub
         }
 
         @Override
-        public void sendInputEvent(@NonNull InputEvent event, int policyFlags)
+        public void sendInputEvent(@NonNull InputEvent event, @PolicyFlag int policyFlags)
                 throws RemoteException {
             if (!checkCallingPermission(android.Manifest.permission.INJECT_EVENTS,
                     "sendInputEvent()")) {
@@ -3856,7 +4103,7 @@ public class InputManagerService extends IInputManager.Stub
                     @InputEventInjectionResult int result = mNative.injectInputEvent(
                             event, false /* injectIntoUid */, -1 /* uid */,
                             InputManager.INJECT_INPUT_EVENT_MODE_ASYNC, 0 /* timeout */,
-                            policyFlags | WindowManagerPolicy.FLAG_FILTERED);
+                            policyFlags | WindowManagerPolicyConstants.FLAG_FILTERED);
                     if (result != InputEventInjectionResult.SUCCEEDED) {
                         throw new RemoteException(
                                 "Injection did not succeed, result= " + result + ".");
@@ -3887,13 +4134,23 @@ public class InputManagerService extends IInputManager.Stub
         }
     }
 
-    private final class InputDevicesChangedListenerRecord implements DeathRecipient {
+    private final class InputDevicesChangedListenerRecord implements DeathRecipient,
+            IBinder.FrozenStateChangeCallback {
         private final int mPid;
         private final IInputDevicesChangedListener mListener;
+        private boolean mFrozen;
+        private boolean mShouldNotifyWhenUnfrozen;
 
         public InputDevicesChangedListenerRecord(int pid, IInputDevicesChangedListener listener) {
             mPid = pid;
             mListener = listener;
+            if (com.android.hardware.input.Flags.freezerAwareInputManager()) {
+                try {
+                    listener.asBinder().addFrozenStateChangeCallback(Runnable::run, this);
+                } catch (RemoteException | UnsupportedOperationException e) {
+                    // Ignore, not supported on all platforms or binders
+                }
+            }
         }
 
         @Override
@@ -3905,6 +4162,18 @@ public class InputManagerService extends IInputManager.Stub
         }
 
         public void notifyInputDevicesChanged(int[] info) {
+            synchronized (this) {
+                if (mFrozen) {
+                    mShouldNotifyWhenUnfrozen = true;
+                    return;
+                }
+                // If the process unfreezes, onFrozenStateChanged schedules
+                // deliverPendingInputDevicesChanged on the handler thread. If a new event arrives
+                // while unfrozen BEFORE deliverPendingInputDevicesChanged executes on the handler,
+                // this call delivers the complete latest state immediately. Reset the flag to
+                // false so the scheduled handler task skips delivering a duplicate event.
+                mShouldNotifyWhenUnfrozen = false;
+            }
             try {
                 mListener.onInputDevicesChanged(info);
             } catch (RemoteException ex) {
@@ -3913,6 +4182,42 @@ public class InputManagerService extends IInputManager.Stub
                 binderDied();
             }
         }
+
+        @Override
+        public void onFrozenStateChanged(@NonNull IBinder who, int state) {
+            boolean shouldNotify = false;
+            synchronized (this) {
+                mFrozen = (state == IBinder.FrozenStateChangeCallback.STATE_FROZEN);
+                if (!mFrozen && mShouldNotifyWhenUnfrozen) {
+                    shouldNotify = true;
+                }
+            }
+            if (shouldNotify) {
+                mHandler.obtainMessage(MSG_DELIVER_PENDING_INPUT_DEVICES_CHANGED, this)
+                        .sendToTarget();
+            }
+        }
+    }
+
+    private void deliverPendingInputDevicesChanged(InputDevicesChangedListenerRecord record) {
+        int[] deviceIdAndGeneration;
+        synchronized (mInputDevicesLock) {
+            // Check if the listener was unregistered or died while a message was pending in
+            // handler queue.
+            if (mInputDevicesChangedListeners.get(record.mPid) != record) {
+                return;
+            }
+
+            synchronized (record) {
+                if (!record.mShouldNotifyWhenUnfrozen) {
+                    return;
+                }
+                record.mShouldNotifyWhenUnfrozen = false;
+            }
+
+            deviceIdAndGeneration = getDeviceIdAndGenerationLocked();
+        }
+        record.notifyInputDevicesChanged(deviceIdAndGeneration);
     }
 
     private final class TabletModeChangedListenerRecord implements DeathRecipient {
@@ -4043,6 +4348,11 @@ public class InputManagerService extends IInputManager.Stub
             mService.onUserSwitching(from, to);
         }
 
+        @Override
+        public void onUserUnlocked(@NonNull TargetUser user) {
+            mService.onUserUnlocked(user.getUserIdentifier());
+        }
+
         public InputManagerService getService() {
             return mService;
         }
@@ -4062,17 +4372,16 @@ public class InputManagerService extends IInputManager.Stub
         // Specifies the view behavior of the input device, to determine how views should react to
         // input events generated by this device.
         @Nullable
-        private final ViewBehaviorConfig mViewBehaviorConfig;
+        private final AidlViewBehaviorConfig mViewBehaviorConfig;
 
         ConfigurationOverride(@Nullable String deviceType,
-                @Nullable ViewBehaviorConfig viewBehaviorConfig) {
+                @Nullable AidlViewBehaviorConfig viewBehaviorConfig) {
             mDeviceType = deviceType;
             mViewBehaviorConfig = viewBehaviorConfig;
         }
 
         ConfigurationOverride(@NonNull ConfigurationOverride other) {
-            this(other.mDeviceType, other.mViewBehaviorConfig != null ? new ViewBehaviorConfig(
-                    other.mViewBehaviorConfig) : null);
+            this(other.mDeviceType, other.mViewBehaviorConfig);
         }
 
         // Native callback.
@@ -4087,7 +4396,7 @@ public class InputManagerService extends IInputManager.Stub
         @SuppressWarnings("unused")
         @VisibleForTesting
         @Nullable
-        ViewBehaviorConfig getViewBehaviorConfig() {
+        AidlViewBehaviorConfig getViewBehaviorConfig() {
             return mViewBehaviorConfig;
         }
 
@@ -4178,6 +4487,11 @@ public class InputManagerService extends IInputManager.Stub
         }
 
         @Override
+        public int getSwitchState(int deviceId, int sourceMask, int switchCode) {
+            return InputManagerService.this.getSwitchState(deviceId, sourceMask, switchCode);
+        }
+
+        @Override
         public void notifyInputMethodConnectionActive(boolean connectionIsActive) {
             mNative.setInputMethodConnectionIsActive(connectionIsActive);
         }
@@ -4247,7 +4561,7 @@ public class InputManagerService extends IInputManager.Stub
             mKeyGestureController.handleKeyGesture(event.getDeviceId(), event.getKeycodes(),
                     event.getModifierState(), event.getKeyGestureType(), event.getAction(),
                     event.getDisplayId(), /* focusedToken = */null, event.getFlags(),
-                    event.getAppLaunchData());
+                    event.getAppLaunchData(), /* appAction = */null);
         }
 
         @Override
@@ -4264,6 +4578,11 @@ public class InputManagerService extends IInputManager.Stub
         @Override
         public boolean setKernelWakeEnabled(int deviceId, boolean enabled) {
             return mNative.setKernelWakeEnabled(deviceId, enabled);
+        }
+
+        @Override
+        public long getKernelWakeupEventCount(int deviceId) {
+            return mNative.getKernelWakeupEventCount(deviceId);
         }
 
         @Override
@@ -4307,87 +4626,127 @@ public class InputManagerService extends IInputManager.Stub
 
         @NonNull
         @Override
-        public IVirtualKeyboard createVirtualKeyboard(@NonNull IBinder token,
-                @NonNull VirtualKeyboardConfig config) {
+        public IVirtualKeyboard createVirtualKeyboard(
+                @NonNull IBinder token, @NonNull AidlVirtualKeyboardConfig config) {
             return InputManagerService.this.createVirtualKeyboardInternal(token, config);
         }
 
         @NonNull
         @Override
-        public IVirtualMouse createVirtualMouse(@NonNull IBinder token,
-                @NonNull VirtualMouseConfig config) {
+        public IVirtualMouse createVirtualMouse(
+                @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config) {
             return InputManagerService.this.createVirtualMouseInternal(token, config);
         }
 
         @NonNull
         @Override
+        public IVirtualTouchpad createVirtualTouchpad(
+                @NonNull IBinder token, @NonNull VirtualTouchpadConfig config) {
+            return InputManagerService.this.createVirtualTouchpadInternal(token, config);
+        }
+
+        @NonNull
+        @Override
         public IVirtualTouchscreen createVirtualTouchscreen(@NonNull IBinder token,
-                @NonNull VirtualTouchscreenConfig config) {
-            return mVirtualInputDeviceController.createTouchscreen(config.getInputDeviceName(),
-                    config.getVendorId(), config.getProductId(), token,
-                    config.getAssociatedDisplayId(), config.getHeight(), config.getWidth(),
-                    android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                            ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                            : null);
+                @NonNull BaseVirtualTouchDeviceConfig config) {
+            Objects.requireNonNull(config.baseConfig.inputDeviceName,
+                    "Virtual touchscreen name cannot be null");
+
+            final AidlViewBehaviorConfig viewBehavior =
+                    (android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
+                            && !isDefaultViewBehavior(config.baseConfig.viewBehaviorConfig))
+                            ? new ViewBehaviorConfig(config.baseConfig.viewBehaviorConfig).toAidl()
+                            : null;
+
+            return mVirtualInputDeviceController.createTouchscreen(
+                    config.baseConfig.inputDeviceName, config.baseConfig.vendorId,
+                    config.baseConfig.productId, token, config.baseConfig.associatedDisplayId,
+                    config.height, config.width, viewBehavior);
         }
 
         @NonNull
         @Override
         public IVirtualNavigationTouchpad createVirtualNavigationTouchpad(@NonNull IBinder token,
-                @NonNull VirtualNavigationTouchpadConfig config) {
+                @NonNull BaseVirtualTouchDeviceConfig config) {
+            Objects.requireNonNull(config.baseConfig.inputDeviceName,
+                    "Virtual navigation touchpad name cannot be null");
+
+            final AidlViewBehaviorConfig viewBehavior =
+                    (android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
+                            && !isDefaultViewBehavior(config.baseConfig.viewBehaviorConfig))
+                            ? new ViewBehaviorConfig(config.baseConfig.viewBehaviorConfig).toAidl()
+                            : null;
+
             return mVirtualInputDeviceController.createNavigationTouchpad(
-                    config.getInputDeviceName(), config.getVendorId(),
-                    config.getProductId(), token,
-                    InputManagerService.this.getTargetDisplayIdForInput(
-                            config.getAssociatedDisplayId()),
-                    config.getHeight(), config.getWidth(),
-                    android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                            ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                            : null);
+                    config.baseConfig.inputDeviceName, config.baseConfig.vendorId,
+                    config.baseConfig.productId, token, config.baseConfig.associatedDisplayId,
+                    config.height, config.width, viewBehavior);
         }
 
         @NonNull
         @Override
-        public IVirtualDpad createVirtualDpad(@NonNull IBinder token,
-                @NonNull VirtualDpadConfig config) {
-            return mVirtualInputDeviceController.createDpad(config.getInputDeviceName(),
-                    config.getVendorId(), config.getProductId(), token,
-                    InputManagerService.this.getTargetDisplayIdForInput(
-                            config.getAssociatedDisplayId()),
-                    android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                            ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                            : null);
+        public IVirtualDpad createVirtualDpad(
+                @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config) {
+            Objects.requireNonNull(config.inputDeviceName, "Virtual D-Pad name cannot be null");
+
+            final AidlViewBehaviorConfig viewBehavior =
+                    toAidlViewBehaviorConfig(config.viewBehaviorConfig);
+
+            return mVirtualInputDeviceController.createDpad(config.inputDeviceName, config.vendorId,
+                    config.productId, token, config.associatedDisplayId, viewBehavior);
         }
 
         @NonNull
         @Override
         public IVirtualStylus createVirtualStylus(@NonNull IBinder token,
-                @NonNull VirtualStylusConfig config) {
-            return mVirtualInputDeviceController.createStylus(config.getInputDeviceName(),
-                    config.getVendorId(), config.getProductId(), token,
-                    config.getAssociatedDisplayId(), config.getHeight(), config.getWidth(),
-                    android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                            ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                            : null);
+                @NonNull BaseVirtualTouchDeviceConfig config) {
+            Objects.requireNonNull(config.baseConfig.inputDeviceName,
+                    "Virtual stylus name cannot be null");
+
+            final AidlViewBehaviorConfig viewBehavior =
+                    (android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
+                            && !isDefaultViewBehavior(config.baseConfig.viewBehaviorConfig))
+                            ? new ViewBehaviorConfig(config.baseConfig.viewBehaviorConfig).toAidl()
+                            : null;
+
+            return mVirtualInputDeviceController.createStylus(config.baseConfig.inputDeviceName,
+                    config.baseConfig.vendorId, config.baseConfig.productId, token,
+                    config.baseConfig.associatedDisplayId, config.height, config.width,
+                    viewBehavior);
         }
 
         @NonNull
         @Override
         public IVirtualRotaryEncoder createVirtualRotaryEncoder(
-                @NonNull IBinder token,
-                @NonNull VirtualRotaryEncoderConfig config) {
-            return mVirtualInputDeviceController.createRotaryEncoder(config.getInputDeviceName(),
-                    config.getVendorId(), config.getProductId(), token,
-                    InputManagerService.this.getTargetDisplayIdForInput(
-                            config.getAssociatedDisplayId()),
-                    android.companion.virtualdevice.flags.Flags.virtualInputViewBehavior()
-                            ? config.getViewBehaviorConfigOrDefault(/* defaultValue= */ null)
-                            : null);
+                @NonNull IBinder token, @NonNull BaseVirtualInputDeviceConfig config) {
+            Objects.requireNonNull(
+                    config.inputDeviceName, "Virtual rotary encoder name cannot be null");
+
+            final AidlViewBehaviorConfig viewBehavior =
+                    toAidlViewBehaviorConfig(config.viewBehaviorConfig);
+
+            return mVirtualInputDeviceController.createRotaryEncoder(config.inputDeviceName,
+                    config.vendorId, config.productId, token, config.associatedDisplayId,
+                    viewBehavior);
         }
 
         @Override
         public void closeVirtualInputDevice(IBinder token) {
             mVirtualInputDeviceController.unregisterInputDevice(token);
+        }
+
+
+        @Override
+        public void overrideDisplayForNonPointerVirtualInputDevice(int fromDisplayId,
+                int toDisplayId) {
+            mVirtualInputDeviceController.overrideDisplayForNonPointerVirtualInputDevice(
+                    fromDisplayId, toDisplayId);
+        }
+
+        @Override
+        public void clearDisplayOverrideForNonPointerVirtualInputDevice(int fromDisplayId) {
+            mVirtualInputDeviceController.clearDisplayOverrideForNonPointerVirtualInputDevice(
+                    fromDisplayId);
         }
 
         @Override
@@ -4473,9 +4832,7 @@ public class InputManagerService extends IInputManager.Stub
 
     void updateTouchpadVisualizerEnabled(boolean enabled) {
         mNative.setShouldNotifyTouchpadHardwareState(enabled);
-        if (mTouchpadDebugViewController != null) {
-            mTouchpadDebugViewController.updateTouchpadVisualizerEnabled(enabled);
-        }
+        mTouchpadDebugViewController.updateTouchpadVisualizerEnabled(enabled);
     }
 
     void updatePointerLocationEnabled(boolean enabled) {
@@ -4701,6 +5058,7 @@ public class InputManagerService extends IInputManager.Stub
         default void onInteractiveChanged(boolean isInteractive) {}
         default void notifyUserActivity() {}
         default void systemRunning() {}
+        default void onShutdown() {}
         default void dump(PrintWriter pw) {}
     }
 }

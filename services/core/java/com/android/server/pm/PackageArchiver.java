@@ -134,7 +134,6 @@ public class PackageArchiver {
      * The maximum time granted for an app store to start a foreground service when unarchival
      * is requested.
      */
-    // TODO(b/297358628) Make this configurable through a flag.
     private static final int DEFAULT_UNARCHIVE_FOREGROUND_TIMEOUT_MS = 120 * 1000;
 
     private static final String ARCHIVE_ICONS_DIR = "package_archiver";
@@ -225,8 +224,9 @@ public class PackageArchiver {
         final int[] users = deleteAllUsers ? mPm.mInjector.getUserManagerInternal().getUserIds()
                 : new int[]{binderUserId};
         for (int userId : users) {
-            snapshot.enforceCrossUserPermission(binderUid, userId,
-                    /*requireFullPermission=*/ true, /*checkShell=*/ true,
+            snapshot.enforceCrossUserPermission(binderPid, binderUid, userId,
+                    true /* requireFullPermission */, true /* checkShell */,
+                    false /* requirePermissionWhenSameUser */,
                     "archiveApp");
         }
         verifyUninstallPermissions();
@@ -433,7 +433,12 @@ public class PackageArchiver {
             }
             ps.setArchiveState(/* archiveState= */ null, userId);
         }
-        File iconsDir = getIconsDir(ps.getPackageName(), userId);
+        final String packageName = ps.getPackageName();
+        // Clear draft session outside of mPm.mLock to avoid deadlock with
+        // PackageInstallerService.mSessions lock. Always execute asynchronously via the handler
+        // to completely isolate draft session cleanup from the caller's thread and lock context.
+        mPm.mHandler.post(() -> clearDraftSession(packageName, userId));
+        File iconsDir = getIconsDir(packageName, userId);
         if (!iconsDir.exists()) {
             if (DEBUG) {
                 Slog.e(TAG, "Icons are already deleted at " + iconsDir.getAbsolutePath());
@@ -442,12 +447,34 @@ public class PackageArchiver {
         }
         // TODO(b/319238030) Move this into installd.
         if (!FileUtils.deleteContentsAndDir(iconsDir)) {
-            Slog.e(TAG, "Failed to clean up archive files for " + ps.getPackageName());
+            Slog.e(TAG, "Failed to clean up archive files for " + packageName);
         } else {
             if (DEBUG) {
                 Slog.e(TAG, "Deleted icons at " + iconsDir.getAbsolutePath());
             }
         }
+    }
+
+    private void clearDraftSession(String packageName, int userId) {
+        Binder.withCleanCallingIdentity(() -> {
+            List<PackageInstaller.SessionInfo> sessions =
+                    mPm.mInstallerService.getAllSessions(userId).getList();
+            for (int idx = 0; idx < sessions.size(); idx++) {
+                PackageInstaller.SessionInfo sessionInfo = sessions.get(idx);
+                if (TextUtils.equals(sessionInfo.appPackageName, packageName)
+                        && sessionInfo.isUnarchival()) {
+                    PackageInstallerSession session = mPm.mInstallerService.getSession(
+                            sessionInfo.getSessionId());
+                    // Draft sessions are overwritten by normal INSTALL_UNARCHIVE sessions when the
+                    // installer claims them. Any remaining session with INSTALL_UNARCHIVE_DRAFT
+                    // is an orphaned draft that needs to be cleaned up.
+                    if (session != null
+                            && (session.getInstallFlags() & INSTALL_UNARCHIVE_DRAFT) != 0) {
+                        session.abandon();
+                    }
+                }
+            }
+        });
     }
 
     @Nullable
@@ -732,8 +759,9 @@ public class PackageArchiver {
         Computer snapshot = mPm.snapshotComputer();
         int userId = user.getIdentifier();
         int binderUid = Binder.getCallingUid();
-        snapshot.enforceCrossUserPermission(binderUid, userId, true, true,
-                "isAppArchivable");
+        int binderPid = Binder.getCallingPid();
+        snapshot.enforceCrossUserPermission(binderPid, binderUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "isAppArchivable");
         PackageStateInternal ps;
         try {
             ps = getPackageState(packageName, mPm.snapshotComputer(),
@@ -802,11 +830,12 @@ public class PackageArchiver {
         Computer snapshot = mPm.snapshotComputer();
         int userId = userHandle.getIdentifier();
         int binderUid = Binder.getCallingUid();
+        int binderPid = Binder.getCallingPid();
         if (!PackageManagerServiceUtils.isSystemOrRootOrShell(binderUid)) {
             verifyCaller(snapshot.getPackageUid(callerPackageName, 0, userId), binderUid);
         }
-        snapshot.enforceCrossUserPermission(binderUid, userId, true, true,
-                "unarchiveApp");
+        snapshot.enforceCrossUserPermission(binderPid, binderUid, userId, true, true,
+                false /* requirePermissionWhenSameUser */, "unarchiveApp");
 
         PackageStateInternal ps;
         PackageStateInternal callerPs;
@@ -838,7 +867,13 @@ public class PackageArchiver {
                     + "an unarchival.");
         }
 
-        if (!hasInstallPackages || showUnarchivalConfirmation) {
+        boolean bypassConfirmation = hasInstallPackages || (
+                android.permission.flags.Flags.registeredAppStore()
+                        && TextUtils.equals(callerPackageName, installerPackage)
+                        && mContext.checkCallingOrSelfPermission(
+                                Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE)
+                                == PackageManager.PERMISSION_GRANTED);
+        if (!bypassConfirmation || showUnarchivalConfirmation) {
             requestUnarchiveConfirmation(packageName, statusReceiver, userHandle);
             return;
         }
@@ -941,14 +976,17 @@ public class PackageArchiver {
             return existingSessionId;
         }
 
+        // Note: INTERACT_ACROSS_USERS_SINGLETON is not available here because there is no way
+        // to get the correct PID for the installerPackage; it might not be running, or even when
+        // it is running, there can be multiple processes. Please use INTERACT_ACROSS_USERS_FULL
+        // for cross-user checks here.
         int sessionId = mPm.mInstallerService.createSessionInternal(
                 sessionParams,
                 installerPackage, mContext.getAttributionTag(),
-                installerUid,
+                installerUid, Process.INVALID_PID,
                 userId);
         attachListenerToSession(statusReceiver, sessionId, userId);
 
-        // TODO(b/297358628) Also cleanup sessions upon device restart.
         mPm.mHandler.postDelayed(() -> mPm.mInstallerService.cleanupDraftIfUnclaimed(sessionId),
                 getUnarchiveForegroundTimeout());
         return sessionId;

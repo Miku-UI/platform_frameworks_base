@@ -16,14 +16,17 @@
 
 package android.os;
 
+import android.annotation.Hide;
+
 import java.util.HashMap;
 
 /**
  * Helper class for writing pooled strings into a Parcel.  It must be used
  * in conjunction with {@link android.os.PooledStringReader}.  This really needs
  * to be pushed in to Parcel itself, but doing that is...  complicated.
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
+@Hide
 public class PooledStringWriter {
     private final Parcel mOut;
 

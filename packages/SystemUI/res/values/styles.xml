@@ -138,10 +138,6 @@
         <item name="android:textColor">?android:attr/colorError</item>
     </style>
 
-    <style name="TextAppearance.QS.SegmentedButton">
-        <item name="android:textSize">16sp</item>
-        <item name="android:fontFamily">@*android:string/config_bodyFontFamilyMedium</item>
-    </style>
 
     <style name="TextAppearance.QS.DataUsage">
         <item name="android:textSize">@dimen/qs_data_usage_text_size</item>
@@ -432,6 +428,10 @@
         <item name="android:windowExitAnimation">@anim/slide_out_down</item>
     </style>
 
+    <style name="Theme.SystemUI.KeyboardShortcutHelper" parent="Theme.SystemUI.BottomSheet">
+        <item name="android:backgroundDimAmount">0.32</item>
+    </style>
+
     <style name="BrightnessDialogContainer" parent="@style/BaseBrightnessDialogContainer" />
 
     <style name="Animation" />
@@ -469,6 +469,15 @@
 
         <!-- Needed for MediaRoute chooser dialog -->
         <item name="*android:isLightTheme">false</item>
+
+        <!-- Focus Rings attributes -->
+        <item name="focusRingsEnabled">true</item>
+        <item name="focusRingsOuterStrokeColor">@color/materialColorSecondary</item>
+        <item name="focusRingsInnerStrokeColor">@color/materialColorOnSecondary</item>
+
+        <!-- Drawable attributes -->
+        <item name="android:selectableItemBackground">@drawable/m3_focus_ring_item_background</item>
+        <item name="selectableItemBackground">@drawable/m3_focus_ring_item_background</item>
     </style>
 
     <style name="Theme.SystemUI.LightWallpaper">
@@ -554,6 +563,12 @@
         <item name="android:windowExitAnimation">@anim/instant_fade_out</item>
     </style>
 
+    <style name="Animation.SystemUiDialogFade">
+        <item name="android:windowEnterAnimation">@anim/systemui_dialog_fade_in</item>
+        <item name="android:windowExitAnimation">@anim/systemui_dialog_fade_out</item>
+    </style>
+
+
     <style name="Theme.SystemUI.QuickSettings.Dialog" parent="@style/Theme.SystemUI.Dialog.QuickSettings">
     </style>
 
@@ -578,6 +593,11 @@
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <style name="Theme.SystemUI.BottomSheet.VolumePanel" parent="Theme.SystemUI.BottomSheet">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 
     <style name="SystemUI.Material3.Slider" parent="@style/Widget.Material3.Slider">
@@ -634,6 +654,17 @@
         <item name="android:windowContentOverlay">@null</item>
     </style>
 
+    <style name="Theme.SystemUI.Dialog.Alert.Attribution" parent="Theme.SystemUI.Dialog.Alert">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowElevation">0dp</item>
+    </style>
+
+    <style name="Theme.SystemUI.Dialog.Alert.PersonalContextConsent" parent="Theme.SystemUI.Dialog.Alert">
+        <item name="android:buttonCornerRadius">28dp</item>
+    </style>
+
     <style name="Theme.SystemUI.Dialog.GlobalActions" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar.Fullscreen">
         <item name="android:colorError">@*android:color/error_color_material_dark</item>
         <item name="android:windowIsFloating">true</item>
@@ -649,6 +680,12 @@
         <!-- of ActionsDialogLite relies on this to be null (resource=0) to detect when to run -->
         <!-- the in-window animation. -->
         <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+
+        <!-- Allow background blur to go edge to edge. -->
+        <item name="android:windowIsFloating" android:featureFlag="com.android.systemui.fullscreen_global_actions_lite">false</item>
+        <item name="android:backgroundDimEnabled" android:featureFlag="com.android.systemui.fullscreen_global_actions_lite">true</item>
+        <item name="android:backgroundDimAmount" android:featureFlag="com.android.systemui.fullscreen_global_actions_lite">0.6</item>
     </style>
 
     <style name="QSBorderlessButton">
@@ -669,6 +706,10 @@
         <item name="android:windowIsFloating">true</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:alertDialogTheme">@style/Theme.SystemUI.Dialog.Alert</item>
+    </style>
+
+    <style name="Theme.SystemUI.ShareScreenTranslucent" parent="Theme.SystemUI.MediaProjectionAlertDialog">
+        <item name="android:windowIsFloating">false</item>
     </style>
 
     <style name="DualToneLightTheme">
@@ -730,7 +771,7 @@
     <style name="MediaOutput" />
     <style name="MediaOutput.Dialog" />
     <style name="MediaOutput.Dialog.QuickAccessButton" parent="@style/Widget.Material3.Button.OutlinedButton.Icon">
-        <item name="theme">@style/Theme.Material3.DynamicColors.DayNight</item>
+        <item name="theme">@style/Theme.Material3.DynamicColors.DayNight.FocusRings</item>
         <item name="android:paddingStart">8dp</item>
         <item name="android:paddingEnd">12dp</item>
         <item name="android:insetTop">8dp</item>
@@ -865,7 +906,7 @@
         <item name="android:textColor">@color/materialColorOnSurface</item>
         <item name="android:drawableTint">@color/materialColorOnSurface</item>
         <item name="android:textAllCaps">false</item>
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">@dimen/notification_footer_button_text_size</item>
         <item name="android:minWidth">0dp</item>
     </style>
 
@@ -1132,11 +1173,6 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLightStatusBar">true</item>
-
-        <!--
-            TODO(b/309578419): Make activities handle insets properly and then remove this.
-        -->
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
 
     <style name="Theme.EditWidgetsActivity"
@@ -1369,7 +1405,13 @@
         <item name="android:stateListAnimator">@null</item>
         <item name="android:minWidth">0dp</item>
     </style>
-
+    <style name="Widget.PersonalContextConsent.Button" parent="Widget.Dialog.Button">
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
     <style name="Widget.Dialog.Button.BorderButton">
         <item name="android:background">@drawable/qs_dialog_btn_outline</item>
         <item name="android:textColor">@color/qs_dialog_btn_outline_text</item>
@@ -1419,6 +1461,11 @@
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
         <item name="android:background">@drawable/internet_dialog_selected_effect</item>
+    </style>
+
+    <style name="InternetDetails.Network" parent="InternetDialog.Network">
+        <item name="android:background">@null</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
 
     <style name="InternetDialog.Network.ButtonRow" parent="InternetDialog.Network">
@@ -1509,6 +1556,15 @@
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
         <item name="android:textColor">@color/materialColorOnSurface</item>
+    </style>
+
+    <style name="BluetoothDetails.Toggle" parent="BluetoothTileDialog.Device">
+        <item name="android:layout_height">wrap_content</item>
+        <!-- Use 0dp padding here so the layout file has total control over the math -->
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:background">@null</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
 
     <style name="TextAppearance.BluetoothTileDialog">
@@ -1720,6 +1776,10 @@
         <item name="android:textColor">@color/materialColorOnPrimary</item>
     </style>
 
+    <style name="TextAppearance.TileDetailsEntryTitle.Inactive">
+        <item name="android:textColor">@color/materialColorOnSurface</item>
+    </style>
+
     <style name="InternetDetails.EntryTitle.Active">
         <item name="android:textAppearance">@style/TextAppearance.TileDetailsEntryTitle.Active</item>
         <item name="android:textColor">@color/materialColorOnPrimary</item>
@@ -1736,6 +1796,10 @@
         <item name="android:textColor">@color/materialColorOnPrimary</item>
     </style>
 
+    <style name="TextAppearance.TileDetailsEntrySubTitle.Inactive">
+        <item name="android:textColor">@color/materialColorOnSurface</item>
+    </style>
+
     <style name="InternetDetails.EntrySubTitle.Active">
         <item name="android:textAppearance">@style/TextAppearance.TileDetailsEntrySubTitle.Active</item>
         <item name="android:textColor">@color/materialColorOnPrimary</item>
@@ -1746,4 +1810,17 @@
         <item name="android:windowMinWidthMajor">60%</item>
         <item name="android:windowMinWidthMinor">100%</item>
     </style>
+
+    <style name="Theme.SystemUI.Dialog.ImeSwitcher" parent="@style/Theme.SystemUI.Dialog">
+        <item name="android:windowBackground">@drawable/ime_switcher_menu_background</item>
+    </style>
+
+    <style name="Theme.Usb.Dialog" parent="Theme.SystemUI.Dialog">
+        <item name="android:colorBackground">@color/materialColorSurfaceContainerHigh</item>
+    </style>
+
+    <style name="Theme.Usb.DialogActivity" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
 </resources>

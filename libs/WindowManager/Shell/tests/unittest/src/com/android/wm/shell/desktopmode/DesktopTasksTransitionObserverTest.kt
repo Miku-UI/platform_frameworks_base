@@ -17,10 +17,10 @@
 package com.android.wm.shell.desktopmode
 
 import android.app.ActivityManager.RunningTaskInfo
+import android.app.IActivityTaskManager
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.graphics.RectF
@@ -46,13 +46,10 @@ import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
-import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.desktopmode.data.DesktopRepository
 import com.android.wm.shell.desktopmode.data.TopTransparentFullscreenTaskData
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
-import com.android.wm.shell.shared.desktopmode.FakeDesktopState
-import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -60,6 +57,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.ArgumentMatchers.isA
 import org.mockito.Mockito
@@ -68,7 +66,6 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
-import org.mockito.kotlin.spy
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -80,9 +77,7 @@ import org.mockito.kotlin.whenever
  */
 class DesktopTasksTransitionObserverTest : ShellTestCase() {
 
-    private val testExecutor = mock<ShellExecutor>()
     private val transitions = mock<Transitions>()
-    private val context = mock<Context>()
     private val shellTaskOrganizer = mock<ShellTaskOrganizer>()
     private val userRepositories = mock<DesktopUserRepositories>()
     private val taskRepository = mock<DesktopRepository>()
@@ -93,22 +88,22 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
     private val pinnedLayerController =
         mock<PinnedLayerController> { on { isPinned(anyInt()) } doReturn false }
     private val wallpaperToken = MockToken().token()
-    private val desktopState = FakeDesktopState()
+    private val activityTaskManager = mock<IActivityTaskManager>()
 
     private lateinit var transitionObserver: DesktopTasksTransitionObserver
-    private lateinit var shellInit: ShellInit
 
     @Before
     fun setup() {
-        desktopState.canEnterDesktopMode = true
-        shellInit = spy(ShellInit(testExecutor))
-
         whenever(userRepositories.current).thenReturn(taskRepository)
         whenever(userRepositories.getProfile(anyInt())).thenReturn(taskRepository)
         whenever(desktopWallpaperActivityTokenProvider.getToken()).thenReturn(wallpaperToken)
+        whenever(activityTaskManager.getDestinationPackage(anyString())).thenAnswer {
+            it.arguments[0] as String
+        }
 
         transitionObserver =
             DesktopTasksTransitionObserver(
+                mContext,
                 userRepositories,
                 transitions,
                 shellTaskOrganizer,
@@ -116,12 +111,11 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
                 desktopWallpaperActivityTokenProvider,
                 displayController,
                 pinnedLayerController,
-                desktopState,
-                shellInit,
+                activityTaskManager,
             )
     }
 
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WALLPAPER_ACTIVITY_FOR_SYSTEM_USER)
+    @Test
     fun closeLastTask_wallpaperTokenExists_wallpaperIsRemoved() {
         val mockTransition = Mockito.mock(IBinder::class.java)
         val task = createTaskInfo(1, WINDOWING_MODE_FREEFORM)
@@ -130,10 +124,8 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(task)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
-        transitionObserver.onTransitionFinished(mockTransition, false)
+        transitionObserver.onTransitionFinished(mockTransition)
 
         val wct = getLatestWct(type = TRANSIT_TO_BACK)
         assertThat(wct.hierarchyOps).hasSize(1)
@@ -153,8 +145,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(topTransparentTask)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository).clearTopTransparentFullscreenTaskData(deskId)
@@ -173,8 +163,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createToBackTransition(topTransparentTask),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository).clearTopTransparentFullscreenTaskData(deskId)
@@ -194,8 +182,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createOpenChangeTransition(nonTopTransparentTask),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository).clearTopTransparentFullscreenTaskData(deskId)
@@ -215,8 +201,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createToFrontTransition(nonTopTransparentTask),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository).clearTopTransparentFullscreenTaskData(deskId)
@@ -229,8 +213,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mock(),
             info = createCloseTransition(listOf(wallpaperTask)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(desktopWallpaperActivityTokenProvider).removeToken(wallpaperTask.displayId)
@@ -250,13 +232,16 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(topTransparentTask)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(mixedHandler)
             .addPendingMixedTransition(
-                DesktopMixedTransitionHandler.PendingMixedTransition.Close(mockTransition)
+                DesktopMixedTransitionHandler.PendingMixedTransition.Close(
+                    mockTransition,
+                    topTransparentTask.taskId,
+                    topTransparentTask.token,
+                    isHideAndRemove = false,
+                )
             )
     }
 
@@ -270,8 +255,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(task)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(mixedHandler, never()).addPendingMixedTransition(any())
@@ -287,8 +270,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(task)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(mixedHandler, never()).addPendingMixedTransition(any())
@@ -304,8 +285,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createOpenChangeTransition(task),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(mixedHandler, never()).addPendingMixedTransition(any())
@@ -323,10 +302,8 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(freeformTask, freeformTask2)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
-        transitionObserver.onTransitionFinished(transition = mockTransition, aborted = false)
+        transitionObserver.onTransitionFinished(transition = mockTransition)
 
         val wct = getLatestWct(type = TRANSIT_CLOSE)
         assertThat(wct.hierarchyOps).hasSize(2)
@@ -357,10 +334,8 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(freeformTask, freeformTask2)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
-        transitionObserver.onTransitionFinished(transition = mockTransition, aborted = false)
+        transitionObserver.onTransitionFinished(transition = mockTransition)
 
         val wct = getLatestWct(type = TRANSIT_CLOSE)
         assertThat(wct.hierarchyOps).hasSize(2)
@@ -392,13 +367,16 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createCloseTransition(listOf(topTransparentTask)),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(mixedHandler, never())
             .addPendingMixedTransition(
-                DesktopMixedTransitionHandler.PendingMixedTransition.Close(mockTransition)
+                DesktopMixedTransitionHandler.PendingMixedTransition.Close(
+                    mockTransition,
+                    topTransparentTask.taskId,
+                    topTransparentTask.token,
+                    isHideAndRemove = false,
+                )
             )
     }
 
@@ -425,8 +403,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         val expectedBoundsRatio =
@@ -464,8 +440,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
@@ -493,8 +467,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
@@ -525,8 +497,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         val expectedBoundsRatio =
@@ -562,8 +532,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
@@ -591,8 +559,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mock(),
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
     }
@@ -619,8 +585,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mock(),
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
     }
@@ -647,8 +611,6 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mock(),
             info = createChangeTransition(task, startBounds, endBounds),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
         verify(taskRepository, never()).setRememberedBoundsRatio(any(), any())
     }
@@ -667,11 +629,49 @@ class DesktopTasksTransitionObserverTest : ShellTestCase() {
         transitionObserver.onTransitionReady(
             transition = mockTransition,
             info = createOpenChangeTransition(task),
-            startTransaction = mock(),
-            finishTransaction = mock(),
         )
 
         verify(taskRepository).clearRememberedBoundsRatio(packageName)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_REMEMBERED_BOUNDS)
+    fun onTransitionReady_emptyTransitionWithTargetTaskId_updatesRememberedBounds() {
+        val mockTransition = mock<IBinder>()
+        val endBounds = Rect(10, 20, 120, 130)
+        val stableBounds = Rect(0, 0, 200, 200)
+        val packageName = "package"
+        val taskId = 1
+        val task =
+            createTaskInfo(taskId, WINDOWING_MODE_FREEFORM).apply {
+                baseActivity = ComponentName(packageName, "component.name")
+                configuration.windowConfiguration.bounds.set(endBounds)
+            }
+        val displayLayout = mock<DisplayLayout>()
+        whenever(displayLayout.getStableBoundsForDesktopMode(any())).thenAnswer {
+            (it.arguments[0] as Rect).set(stableBounds)
+        }
+        whenever(displayController.getDisplayLayout(task.displayId)).thenReturn(displayLayout)
+        whenever(shellTaskOrganizer.getRunningTaskInfo(taskId)).thenReturn(task)
+
+        transitionObserver.addPendingUserBoundsChangeTransition(mockTransition, taskId)
+
+        // Empty transition without any task changes
+        val emptyTransitionInfo = TransitionInfo(WindowManager.TRANSIT_CHANGE, /* flags= */ 0)
+        transitionObserver.onTransitionReady(
+            transition = mockTransition,
+            info = emptyTransitionInfo,
+        )
+
+        val expectedBoundsRatio =
+            RectF(
+                (endBounds.left - stableBounds.left).toFloat() / stableBounds.width(),
+                (endBounds.top - stableBounds.top).toFloat() / stableBounds.height(),
+                (endBounds.right - stableBounds.left).toFloat() / stableBounds.width(),
+                (endBounds.bottom - stableBounds.top).toFloat() / stableBounds.height(),
+            )
+
+        verify(taskRepository).setRememberedBoundsRatio(packageName, expectedBoundsRatio)
     }
 
     private fun createBackNavigationTransition(

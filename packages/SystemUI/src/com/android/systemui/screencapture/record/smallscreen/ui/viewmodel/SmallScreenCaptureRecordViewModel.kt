@@ -35,18 +35,22 @@ import com.android.systemui.screencapture.common.shared.model.ScreenCaptureTarge
 import com.android.systemui.screencapture.common.shared.model.ScreenCaptureType
 import com.android.systemui.screencapture.common.ui.viewmodel.DrawableLoaderViewModel
 import com.android.systemui.screencapture.domain.interactor.ScreenCaptureUiInteractor
+import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenCaptureCameraTooltipsInteractor
 import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenCaptureCameraTransformationInteractor
 import com.android.systemui.screencapture.record.camera.domain.interactor.ScreenRecordCameraInteractor
+import com.android.systemui.screencapture.record.camera.domain.model.CameraBackground
+import com.android.systemui.screencapture.record.camera.domain.model.CameraTooltip
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screencapture.record.shared.model.ScreenRecordEvent
 import com.android.systemui.screencapture.record.smallscreen.domain.interactor.RecordDetailsStateInteractor
 import com.android.systemui.screencapture.record.smallscreen.domain.interactor.RecordDetailsTargetInteractor
-import com.android.systemui.screencapture.record.smallscreen.shared.model.RecordDetailsPopupType
+import com.android.systemui.screencapture.record.smallscreen.shared.model.Details
+import com.android.systemui.screencapture.record.smallscreen.shared.model.Palette
 import com.android.systemui.screencapture.record.smallscreen.shared.model.currentTargetModel
 import com.android.systemui.screencapture.record.ui.viewmodel.ScreenCaptureRecordParametersViewModel
+import com.android.systemui.screencapture.ui.viewmodel.ScreenCaptureUiDialogVisibilityState
 import com.android.systemui.screenrecord.domain.interactor.ScreenRecordingServiceInteractor
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingParameters
-import com.android.systemui.screenrecord.shared.model.ScreenRecordingStatus
 import com.android.systemui.shared.system.ActivityManagerWrapper
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -60,7 +64,7 @@ import kotlinx.coroutines.withContext
 class SmallScreenCaptureRecordViewModel
 @VisibleForTesting
 constructor(
-    @Background private val bgContext: CoroutineContext,
+    @param:Background private val bgContext: CoroutineContext,
     private val screenRecordingServiceInteractor: ScreenRecordingServiceInteractor,
     private val screenCaptureCameraTransformationInteractor:
         ScreenCaptureCameraTransformationInteractor,
@@ -76,8 +80,9 @@ constructor(
     recordDetailsTargetInteractor: RecordDetailsTargetInteractor,
     private val recordDetailsStateInteractor: RecordDetailsStateInteractor,
     private val screenRecordCameraInteractor: ScreenRecordCameraInteractor,
+    private val cameraTooltipsInteractor: ScreenCaptureCameraTooltipsInteractor,
     private val uiEventLogger: UiEventLogger,
-    private val defaultDetailsPopupType: RecordDetailsPopupType,
+    private val defaultDetailsPopupType: Details,
 ) : HydratedActivatable(), DrawableLoaderViewModel by drawableLoaderViewModel {
 
     @AssistedInject
@@ -98,6 +103,7 @@ constructor(
         recordDetailsTargetInteractor: RecordDetailsTargetInteractor,
         recordDetailsStateInteractor: RecordDetailsStateInteractor,
         screenRecordCameraInteractor: ScreenRecordCameraInteractor,
+        cameraTooltipsInteractor: ScreenCaptureCameraTooltipsInteractor,
         uiEventLogger: UiEventLogger,
     ) : this(
         bgContext,
@@ -115,8 +121,9 @@ constructor(
         recordDetailsTargetInteractor,
         recordDetailsStateInteractor,
         screenRecordCameraInteractor,
+        cameraTooltipsInteractor,
         uiEventLogger,
-        RecordDetailsPopupType.Invisible,
+        Details.Invisible,
     )
 
     val recordDetailsAppSelectorViewModel: RecordDetailsAppSelectorViewModel =
@@ -134,7 +141,8 @@ constructor(
             .distinctUntilChanged()
             .onEach { recording ->
                 if (recording) {
-                    detailsPopup = defaultDetailsPopupType
+                    state =
+                        state.copy(palette = Palette.Invisible, details = defaultDetailsPopupType)
                 }
             }
             .hydratedStateOf(
@@ -142,20 +150,14 @@ constructor(
                 initialValue = screenRecordingServiceInteractor.status.value.isRecording,
             )
 
-    var detailsPopup by recordDetailsStateInteractor::type
+    var state by recordDetailsStateInteractor::state
         private set
 
     val markupEnabled: Boolean? by
-        markupInteractor.enabled
-            .onEach { enabled ->
-                if (!enabled && detailsPopup == RecordDetailsPopupType.ColorSelector) {
-                    resetDetailsPopup()
-                }
-            }
-            .hydratedStateOf(
-                traceName = "SmallScreenCaptureRecordViewModel#markupEnabled",
-                initialValue = null,
-            )
+        markupInteractor.enabled.hydratedStateOf(
+            traceName = "SmallScreenCaptureRecordViewModel#markupEnabled",
+            initialValue = null,
+        )
     private val captureTargetModel by
         recordDetailsTargetInteractor.model.hydratedStateOf(
             traceName = "SmallScreenCaptureRecordViewModel#captureTargetModel",
@@ -167,6 +169,9 @@ constructor(
             traceName = "SmallScreenCaptureRecordViewModel#isBackgroundColorSupported"
         )
     val shouldShowColorPickerButton: Boolean by derivedStateOf {
+        if (screenCaptureRecordFeaturesInteractor.isScreenReactionsEduEnabled) {
+            return@derivedStateOf false
+        }
         val canSelectCameraBackgroundColor =
             recordDetailsParametersViewModel.shouldShowFrontCamera &&
                 isCameraBackgroundColorSupported
@@ -175,15 +180,58 @@ constructor(
     }
     val shouldShowMarkupButton: Boolean by derivedStateOf {
         screenCaptureRecordFeaturesInteractor.isMarkupAvailable &&
+            markupInteractor.allowed &&
             captureTargetModel?.currentTargetModel?.canUseMarkup == true
     }
 
-    val shouldShowSettingsButton: Boolean by derivedStateOf { isRecording }
+    val shouldShowSettingsButton: Boolean by derivedStateOf {
+        isRecording &&
+            (recordDetailsParametersViewModel.canUseFrontCamera ||
+                recordDetailsTargetViewModel.canShowTouches)
+    }
+
+    val shouldShowCameraBackgroundButton: Boolean by derivedStateOf {
+        if (!screenCaptureRecordFeaturesInteractor.isScreenReactionsEduEnabled) {
+            return@derivedStateOf false
+        }
+        val canSelectCameraBackgroundColor =
+            recordDetailsParametersViewModel.shouldShowFrontCamera &&
+                isCameraBackgroundColorSupported
+        val canSelectMarkupBackgroundColor = shouldShowMarkupButton && markupEnabled == true
+        canSelectCameraBackgroundColor || canSelectMarkupBackgroundColor
+    }
+
+    val cameraBackground: CameraBackground by
+        screenRecordCameraInteractor.cameraBackground.hydratedStateOf(
+            "ScreenCaptureRecordSmallScreenViewModel#isCameraBackgroundEnabled"
+        )
 
     val shouldShowDim: Boolean by derivedStateOf {
         !isRecording && !recordDetailsParametersViewModel.shouldShowFrontCamera
     }
     val isTransient: Boolean by screenCaptureCameraTransformationInteractor::isTransforming
+    val tooltip: CameraTooltip by
+        cameraTooltipsInteractor.tooltip.hydratedStateOf(
+            "ScreenCaptureRecordSmallScreenViewModel#tooltip"
+        )
+
+    fun getWindowState(targetState: ScreenCaptureUiDialogVisibilityState): WindowState {
+        return with(targetState) {
+            if (isRecording) {
+                WindowState(
+                    shouldBackAffectToolbar = shouldShowToolbar,
+                    shouldBackAffectOverlay = false,
+                    isWindowFocusable = shouldShowToolbar,
+                )
+            } else {
+                WindowState(
+                    shouldBackAffectToolbar = shouldShowToolbar,
+                    shouldBackAffectOverlay = shouldShowOverlay,
+                    isWindowFocusable = true,
+                )
+            }
+        }
+    }
 
     override suspend fun onActivated() {
         coroutineScope {
@@ -209,24 +257,42 @@ constructor(
     }
 
     fun showSettings() {
-        detailsPopup = RecordDetailsPopupType.Settings
+        state = state.copy(details = Details.Settings)
     }
 
     fun showAppSelector() {
-        detailsPopup = RecordDetailsPopupType.AppSelector
+        state = state.copy(details = Details.AppSelector)
     }
 
     fun showCameraColorSelector() {
-        detailsPopup = RecordDetailsPopupType.ColorSelector
+        state =
+            if (screenCaptureRecordFeaturesInteractor.isScreenReactionsEduEnabled) {
+                with(screenRecordCameraInteractor) {
+                    setBackground(cameraBackgrounds.first { it is CameraBackground.Enabled })
+                }
+                state.copy(palette = Palette.Selfie)
+            } else {
+                state.copy(details = Details.ColorSelector)
+            }
     }
 
-    fun resetDetailsPopup() {
-        detailsPopup =
-            if (isRecording) {
-                RecordDetailsPopupType.Invisible
-            } else {
-                RecordDetailsPopupType.Settings
-            }
+    fun hideDetails() {
+        state = state.copy(details = if (isRecording) Details.Invisible else Details.Settings)
+    }
+
+    fun disableCameraBackground() {
+        screenRecordCameraInteractor.setBackground(CameraBackground.Disabled)
+        hidePalette()
+    }
+
+    fun hidePalette() {
+        val defaultDetailsPopup = if (isRecording) Details.Invisible else Details.Settings
+        state =
+            state.copy(
+                palette = Palette.Invisible,
+                details =
+                    state.details.takeIf { it != Details.ColorSelector } ?: defaultDetailsPopup,
+            )
     }
 
     fun setMarkupEnabled(enabled: Boolean) {
@@ -250,6 +316,10 @@ constructor(
         dismiss()
     }
 
+    fun setTooltip(cameraTooltip: CameraTooltip) {
+        cameraTooltipsInteractor.setTooltip(cameraTooltip)
+    }
+
     private suspend fun startRecording() {
         val audioSource = recordDetailsParametersViewModel.audioSource
         val target = captureTargetModel?.currentTargetModel?.screenCaptureTarget ?: return
@@ -262,6 +332,7 @@ constructor(
                         displayId = target.displayId,
                         shouldShowTaps = shouldShowTaps,
                         audioSource = audioSource,
+                        outputUri = recordDetailsParametersViewModel.outputUri,
                     )
                 )
             }
@@ -298,6 +369,7 @@ constructor(
                         displayId = displayId,
                         shouldShowTaps = false,
                         audioSource = audioSource,
+                        outputUri = recordDetailsParametersViewModel.outputUri,
                     )
                 )
             }
@@ -311,6 +383,3 @@ constructor(
         fun create(): SmallScreenCaptureRecordViewModel
     }
 }
-
-private val ScreenRecordingStatus.isRecording
-    get() = this is ScreenRecordingStatus.Started

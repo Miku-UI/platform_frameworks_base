@@ -16,12 +16,18 @@
 
 package android.security.authenticationpolicy;
 
+import android.os.ParcelUuid;
 import android.os.UserHandle;
 import android.companion.DeviceId;
 import android.proximity.IProximityResultCallback;
 import android.security.authenticationpolicy.EnableSecureLockDeviceParams;
 import android.security.authenticationpolicy.DisableSecureLockDeviceParams;
 import android.security.authenticationpolicy.ISecureLockDeviceStatusListener;
+import android.security.authenticationpolicy.IParseCrossDeviceAuthenticationCallback;
+import android.security.authenticationpolicy.ICreateCrossDeviceAuthenticationCallback;
+import android.security.authenticationpolicy.extensions.CrossDeviceAuthenticationExtensions;
+import android.security.authenticationpolicy.CrossDeviceAuthenticationSourceDeviceInfo;
+import android.security.authenticationpolicy.IDeserializeCrossDeviceAuthenticationCallback;
 
 /**
  * Communication channel from AuthenticationPolicyManager to AuthenticationPolicyService.
@@ -59,18 +65,39 @@ interface IAuthenticationPolicyService {
     @EnforcePermission("USE_BIOMETRIC_INTERNAL")
     void isWatchRangingAvailable(in IProximityResultCallback resultCallback);
 
-    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
-    boolean isAgentAuthorized(in UserHandle user, in int deviceId, in DeviceId companionDeviceId);
+    @RequiresNoPermission
+    void createCrossDeviceAuthenticationRequestForCaller(
+            in ParcelUuid associationToken,
+            in ICreateCrossDeviceAuthenticationCallback callback);
 
-    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
-    boolean isAgentAuthorizedByDeviceId(in UserHandle user, in int deviceId);
+    @EnforcePermission("MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES")
+    void parseCrossDeviceAuthenticationRequest(in byte[] encryptedRequest,
+            in String originatingPackage,
+            in CrossDeviceAuthenticationExtensions extensions,
+            in IParseCrossDeviceAuthenticationCallback callback);
 
-    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
-    boolean isAgentAuthorizedByAssociationId(in UserHandle user, in int associationId);
+    @EnforcePermission(allOf = {"MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES", "TEST_BIOMETRIC"})
+    void createTestCrossDeviceAuthenticationRequest(
+            in CrossDeviceAuthenticationSourceDeviceInfo deviceProps,
+            in DeviceId deviceId,
+            boolean shouldSendToRemote,
+            in ICreateCrossDeviceAuthenticationCallback callback);
 
-    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
-    boolean setAgentAuthorizedByDeviceId(in UserHandle user, in int deviceId, in boolean authorized);
+    @EnforcePermission("MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES")
+    void setCrossDeviceMessageValidityIntervalMinutes(in UserHandle user, int minutes);
 
-    @EnforcePermission("USE_BIOMETRIC_INTERNAL")
-    boolean setAgentAuthorizedByAssociationId(in UserHandle user, in int associationId, in boolean authorized);
+    @EnforcePermission("MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES")
+    int getCrossDeviceMessageValidityIntervalMinutes(in UserHandle user);
+
+    @EnforcePermission("MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES")
+    void setCrossDeviceLastStrongAuthenticationIntervalMinutes(in UserHandle user, int minutes);
+
+    @EnforcePermission("MANAGE_CROSS_DEVICE_AUTHENTICATED_MESSAGES")
+    int getCrossDeviceLastStrongAuthenticationIntervalMinutes(in UserHandle user);
+
+    @EnforcePermission("BACKUP")
+    byte[] getBackupPayload(in UserHandle user);
+
+    @EnforcePermission("BACKUP")
+    void applyRestoredPayload(in byte[] payload, in UserHandle user);
 }

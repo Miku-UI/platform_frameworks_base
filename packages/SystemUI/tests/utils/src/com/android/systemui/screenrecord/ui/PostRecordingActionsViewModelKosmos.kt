@@ -24,8 +24,8 @@ import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.plugins.activityStarter
 import com.android.systemui.screencapture.common.ui.viewmodel.drawableLoaderViewModel
 import com.android.systemui.screencapture.domain.interactor.screenCaptureUiInteractor
-import com.android.systemui.screencapture.record.largescreen.data.repository.parentUriRepositoryKosmos
-import com.android.systemui.screencapture.record.smallscreen.ui.viewmodel.PostRecordingActionsViewModel
+import com.android.systemui.screencapture.record.domain.interactor.postRecordingActionsInteractorFactory
+import com.android.systemui.screencapture.record.ui.viewmodel.PostRecordingActionsViewModel
 import com.android.systemui.settings.userTracker
 
 val Kosmos.postRecordingActionsViewModelFactory by
@@ -40,9 +40,9 @@ val Kosmos.postRecordingActionsViewModelFactory by
                     userTracker = userTracker,
                     drawableLoaderViewModel = drawableLoaderViewModel,
                     screenCaptureUiInteractor = screenCaptureUiInteractor,
-                    parentUriRepository = parentUriRepositoryKosmos,
                     uiEventLogger = uiEventLogger,
                     activityStarter = activityStarter,
+                    postRecordingActionsInteractorFactory = postRecordingActionsInteractorFactory,
                 )
             }
         }

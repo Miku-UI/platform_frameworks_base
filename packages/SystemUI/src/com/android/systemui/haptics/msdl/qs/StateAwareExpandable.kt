@@ -26,6 +26,7 @@ import com.android.systemui.animation.TransitionAnimator
 import com.android.systemui.animation.TransitionSource
 
 private fun ActivityTransitionAnimator.Controller.withStateAwareness(
+    onActivityLaunchIntentStarted: () -> Unit,
     onActivityLaunchTransitionStart: () -> Unit,
     onActivityLaunchTransitionEnd: () -> Unit,
 ): ActivityTransitionAnimator.Controller {
@@ -44,6 +45,11 @@ private fun ActivityTransitionAnimator.Controller.withStateAwareness(
         override fun onTransitionAnimationEnd(isExpandingFullyAbove: Boolean) {
             onActivityLaunchTransitionEnd()
             delegate.onTransitionAnimationEnd(isExpandingFullyAbove)
+        }
+
+        override fun onIntentStarted(willAnimate: Boolean) {
+            onActivityLaunchIntentStarted()
+            delegate.onIntentStarted(willAnimate)
         }
     }
 }
@@ -71,6 +77,7 @@ private fun DialogTransitionAnimator.Controller.withStateAwareness(
 private fun TransitionSource.stateAwareTransitionSource(
     onDialogDrawingStart: () -> Unit,
     onDialogDrawingEnd: () -> Unit,
+    onActivityLaunchIntentStarted: () -> Unit,
     onActivityLaunchTransitionStart: () -> Unit,
     onActivityLaunchTransitionEnd: () -> Unit,
 ): TransitionSource {
@@ -105,7 +112,11 @@ private fun TransitionSource.stateAwareTransitionSource(
                     returnCujType,
                     isEphemeral,
                 )
-                ?.withStateAwareness(onActivityLaunchTransitionStart, onActivityLaunchTransitionEnd)
+                ?.withStateAwareness(
+                    onActivityLaunchIntentStarted,
+                    onActivityLaunchTransitionStart,
+                    onActivityLaunchTransitionEnd,
+                )
         }
     }
 }
@@ -113,30 +124,32 @@ private fun TransitionSource.stateAwareTransitionSource(
 fun Expandable.withStateAwareness(
     onDialogDrawingStart: () -> Unit,
     onDialogDrawingEnd: () -> Unit,
+    onActivityLaunchIntentStarted: () -> Unit,
     onActivityLaunchTransitionStart: () -> Unit,
     onActivityLaunchTransitionEnd: () -> Unit,
 ): Expandable {
     val delegate = this
     return if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
         /*
-         * Create an object that implements a live, wrapping of the delegate's set when it is accessed.
+         * Create an object that implements a live, wrapping of the delegate's set when it is
+         * accessed.
          *
          * Instead of creating a static copy, this uses a **Lazy Proxy pattern**. It wraps the
          * underlying transition sources dynamically as they are accessed, ensuring that
          * any sources added to the original [Expandable] later are automatically intercepted.
          */
         val liveWrappingSet =
-            object : AbstractMutableSet<TransitionSource>() {
+            object : AbstractSet<TransitionSource>() {
                 // This is the original set that we will be proxying.
                 private val originalSet = delegate.transitionSources
 
                 override val size: Int
                     get() = originalSet.size
 
-                override fun iterator(): MutableIterator<TransitionSource> {
+                override fun iterator(): Iterator<TransitionSource> {
                     val originalIterator = originalSet.iterator()
 
-                    return object : MutableIterator<TransitionSource> {
+                    return object : Iterator<TransitionSource> {
                         override fun hasNext(): Boolean = originalIterator.hasNext()
 
                         override fun next(): TransitionSource {
@@ -145,36 +158,73 @@ fun Expandable.withStateAwareness(
                             return originalSource.stateAwareTransitionSource(
                                 onDialogDrawingStart,
                                 onDialogDrawingEnd,
+                                onActivityLaunchIntentStarted,
                                 onActivityLaunchTransitionStart,
                                 onActivityLaunchTransitionEnd,
                             )
                         }
-
-                        override fun remove() {
-                            // Delegate the remove operation directly to the original iterator.
-                            originalIterator.remove()
-                        }
                     }
                 }
-
-                // Mutations should happen on the source set directly.
-                override fun add(element: TransitionSource): Boolean {
-                    throw UnsupportedOperationException(
-                        "Cannot add to a state-aware expandable view. Mutate the original."
-                    )
-                }
             }
-        Expandable(liveWrappingSet)
+        delegate.fromStateAwareTransitionSources(liveWrappingSet)
     } else {
-        val transitionSources =
+        val wrappedSources =
             delegate.transitionSources.mapTo(mutableSetOf()) { source ->
                 source.stateAwareTransitionSource(
                     onDialogDrawingStart,
                     onDialogDrawingEnd,
+                    onActivityLaunchIntentStarted,
                     onActivityLaunchTransitionStart,
                     onActivityLaunchTransitionEnd,
                 )
             }
-        Expandable(transitionSources)
+        delegate.fromStateAwareTransitionSources(wrappedSources)
     }
 }
+
+private fun Expandable.fromStateAwareTransitionSources(sources: Set<TransitionSource>): Expandable =
+    object : Expandable by this {
+        override val transitionSources: Set<TransitionSource>
+            get() = sources
+
+        override fun activityTransitionController(
+            launchCujType: Int?
+        ): ActivityTransitionAnimator.Controller? {
+            return activityTransitionController(
+                launchCujType,
+                cookie = null,
+                component = null,
+                returnCujType = null,
+                isEphemeral = true,
+            )
+        }
+
+        override fun activityTransitionController(
+            launchCujType: Int?,
+            cookie: ActivityTransitionAnimator.TransitionCookie?,
+            component: ComponentName?,
+            returnCujType: Int?,
+            isEphemeral: Boolean,
+        ): ActivityTransitionAnimator.Controller? {
+            return transitionSources
+                .firstOrNull()
+                ?.activityTransitionController(
+                    launchCujType,
+                    cookie,
+                    component,
+                    returnCujType,
+                    isEphemeral,
+                )
+        }
+
+        override fun dialogTransitionController(
+            cuj: DialogCuj?
+        ): DialogTransitionAnimator.Controller? {
+            val controller =
+                transitionSources.firstOrNull()?.dialogTransitionController(cuj) ?: return null
+            return object : DialogTransitionAnimator.Controller by controller {
+                override val dialogIdentity: Any
+                    get() = this
+            }
+        }
+    }

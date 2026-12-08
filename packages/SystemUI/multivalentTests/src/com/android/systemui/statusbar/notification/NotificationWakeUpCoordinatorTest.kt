@@ -38,9 +38,9 @@ import com.android.systemui.scene.data.repository.Idle
 import com.android.systemui.scene.data.repository.setSceneTransition
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.notification.domain.interactor.notificationsKeyguardInteractor
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController
-import com.android.systemui.statusbar.notification.stack.domain.interactor.notificationsKeyguardInteractor
 import com.android.systemui.statusbar.phone.DozeParameters
 import com.android.systemui.statusbar.phone.KeyguardBypassController
 import com.android.systemui.statusbar.phone.ScreenOffAnimationController
@@ -194,7 +194,7 @@ class NotificationWakeUpCoordinatorTest(flags: FlagsParameterization) : SysuiTes
 
     @Test
     @DisableSceneContainer
-    fun setDozeToZeroWhenCommunalShowingWillFullyHideNotifications() =
+    fun setDozeToZeroWhenCommunalShowingWillFullyHideNotifications() {
         testScope.runTest {
             val transitionState =
                 MutableStateFlow<ObservableTransitionState>(
@@ -206,20 +206,22 @@ class NotificationWakeUpCoordinatorTest(flags: FlagsParameterization) : SysuiTes
             verifyStackScrollerDozeAndHideAmount(dozeAmount = 1f, hideAmount = 1f)
             assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isTrue()
         }
+    }
 
     @Test
     @EnableSceneContainer
-    fun setDozeToZeroWhenCommunalShowingWillFullyHideNotifications_withSceneContainer() =
+    fun setDozeToZeroWhenCommunalShowingWillFullyHideNotifications_withSceneContainer() {
         testScope.runTest {
             kosmos.setSceneTransition(Idle(Scenes.Communal))
             setDozeAmount(0f)
             verifyStackScrollerDozeAndHideAmount(dozeAmount = 1f, hideAmount = 1f)
             assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isTrue()
         }
+    }
 
     @Test
     @DisableSceneContainer
-    fun closingCommunalWillShowNotifications() =
+    fun closingCommunalWillShowNotifications() {
         testScope.runTest {
             val transitionState =
                 MutableStateFlow<ObservableTransitionState>(
@@ -236,10 +238,11 @@ class NotificationWakeUpCoordinatorTest(flags: FlagsParameterization) : SysuiTes
             verifyStackScrollerDozeAndHideAmount(dozeAmount = 0f, hideAmount = 0f)
             assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isFalse()
         }
+    }
 
     @Test
     @EnableSceneContainer
-    fun closingCommunalWillShowNotifications_withSceneContainer() =
+    fun closingCommunalWillShowNotifications_withSceneContainer() {
         testScope.runTest {
             kosmos.setSceneTransition(Idle(Scenes.Communal))
             setDozeAmount(0f)
@@ -250,6 +253,7 @@ class NotificationWakeUpCoordinatorTest(flags: FlagsParameterization) : SysuiTes
             verifyStackScrollerDozeAndHideAmount(dozeAmount = 0f, hideAmount = 0f)
             assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isFalse()
         }
+    }
 
     @Test
     fun switchingToShadeWithBypassEnabledWillShowNotifications() {
@@ -259,6 +263,50 @@ class NotificationWakeUpCoordinatorTest(flags: FlagsParameterization) : SysuiTes
         verifyStackScrollerDozeAndHideAmount(dozeAmount = 0f, hideAmount = 0f)
         assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isFalse()
         assertThat(notificationWakeUpCoordinator.statusBarState).isEqualTo(StatusBarState.SHADE)
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun screenOffCancelledByUnlock_keyguardToShade_showsNotifications() {
+        // Given the device is unlocked while the screen off animation is still playing
+        whenever(screenOffAnimationController.overrideNotificationsFullyDozingOnKeyguard())
+            .thenReturn(true)
+        setStatusBarState(StatusBarState.SHADE)
+        verifyStackScrollerDozeAndHideAmount(dozeAmount = 1f, hideAmount = 1f)
+        assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isTrue()
+
+        // When waking up cancels the animation and the device is fully awake
+        // see: Unlock UnlockedScreenOffAnimationController#onStartedWakingUp
+        whenever(screenOffAnimationController.overrideNotificationsFullyDozingOnKeyguard())
+            .thenReturn(false)
+        notificationWakeUpCoordinator.fullyAwake = true
+
+        // Then override is cleared and notifications are shown
+        verifyStackScrollerDozeAndHideAmount(dozeAmount = 0f, hideAmount = 0f)
+        assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isFalse()
+        assertThat(notificationWakeUpCoordinator.statusBarState).isEqualTo(StatusBarState.SHADE)
+    }
+
+    @Test
+    @EnableSceneContainer
+    fun wakingUp_clearsHardDozeAmountOverrideHidingNotifications() {
+        // Given screen off override has set hardDozeAmountOverride = 1f on keyguard
+        whenever(screenOffAnimationController.overrideNotificationsFullyDozingOnKeyguard())
+            .thenReturn(true)
+        setStatusBarState(StatusBarState.KEYGUARD)
+        setDozeAmount(0f)
+        assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isTrue()
+        clearInvocations(stackScrollerController)
+
+        // When screen off animation stops and waking up starts
+        // see: UnlockedScreenOffAnimationController
+        whenever(screenOffAnimationController.overrideNotificationsFullyDozingOnKeyguard())
+            .thenReturn(false)
+        notificationWakeUpCoordinator.fullyAwake = true
+
+        // Then override is cleared and notifications are shown
+        verifyStackScrollerDozeAndHideAmount(dozeAmount = 0f, hideAmount = 0f)
+        assertThat(notificationWakeUpCoordinator.notificationsFullyHidden).isFalse()
     }
 
     @Test

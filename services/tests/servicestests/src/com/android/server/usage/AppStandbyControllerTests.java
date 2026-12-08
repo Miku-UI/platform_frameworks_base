@@ -31,6 +31,7 @@ import static android.app.usage.UsageStatsManager.REASON_MAIN_USAGE;
 import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_ABUSE;
 import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_BACKGROUND_RESOURCE_USAGE;
 import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_BUGGY;
+import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET;
 import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_UNDEFINED;
 import static android.app.usage.UsageStatsManager.REASON_SUB_USAGE_EXEMPTED_SYNC_SCHEDULED_NON_DOZE;
 import static android.app.usage.UsageStatsManager.REASON_SUB_USAGE_MOVE_TO_FOREGROUND;
@@ -55,6 +56,8 @@ import static com.android.server.usage.AppStandbyController.MINIMUM_SCREEN_TIME_
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
@@ -64,22 +67,30 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.intThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.annotation.DurationMillisLong;
 import android.annotation.NonNull;
 import android.app.ActivityManager;
 import android.app.usage.AppStandbyInfo;
+import android.app.usage.Flags;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
 import android.app.usage.UsageStatsManagerInternal;
 import android.appwidget.AppWidgetManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -90,16 +101,20 @@ import android.hardware.display.DisplayManager;
 import android.os.BatteryStats;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
+import android.telephony.TelephonyManager;
 import android.util.ArraySet;
 import android.util.Pair;
 import android.view.Display;
+import android.view.WindowManager;
 
 import androidx.test.InstrumentationRegistry;
 import androidx.test.filters.SmallTest;
@@ -108,7 +123,6 @@ import androidx.test.runner.AndroidJUnit4;
 import com.android.internal.util.ArrayUtils;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
-import com.android.server.deviceidle.Flags;
 import com.android.server.usage.AppStandbyInternal.AppIdleStateChangeListener;
 
 import org.junit.After;
@@ -121,10 +135,13 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
@@ -164,6 +181,15 @@ public class AppStandbyControllerTests {
 
     private static final String PACKAGE_UNKNOWN = "com.example.unknown";
 
+    private static final String CARRIER_INIT_BASELINE = "pkg.carrier.init_baseline";
+    private static final int UID_CARRIER_INIT_BASELINE = 10100;
+    private static final String CARRIER_A = "pkg.carrier.a";
+    private static final int UID_CARRIER_A = 10101;
+    private static final String CARRIER_B = "pkg.carrier.b";
+    private static final int UID_CARRIER_B = 10102;
+    private static final String CARRIER_C = "pkg.carrier.c";
+    private static final int UID_CARRIER_C = 10103;
+
     private static final String ADMIN_PKG = "com.android.admin";
     private static final String ADMIN_PKG2 = "com.android.admin2";
     private static final String ADMIN_PKG3 = "com.android.admin3";
@@ -195,9 +221,7 @@ public class AppStandbyControllerTests {
     private AppStandbyController mController;
 
     private CountDownLatch mStateChangedLatch = new CountDownLatch(1);
-    private CountDownLatch mQuotaBumpLatch = new CountDownLatch(1);
     private String mLatchPkgName = null;
-    private int mLatchUserId = -1;
     private AppIdleStateChangeListener mListener = new AppIdleStateChangeListener() {
         @Override
         public void onAppIdleStateChanged(String packageName, int userId,
@@ -206,20 +230,12 @@ public class AppStandbyControllerTests {
             if (mLatchPkgName != null && !mLatchPkgName.equals(packageName)) return;
             mStateChangedLatch.countDown();
         }
-
-        @Override
-        public void triggerTemporaryQuotaBump(String packageName, int userId) {
-            // Ignore events not related to mLatchPkgName, if set.
-            if ((mLatchPkgName != null && !mLatchPkgName.equals(packageName))
-                    || (mLatchUserId != -1 && mLatchUserId != userId)) {
-                return;
-            }
-            mQuotaBumpLatch.countDown();
-        }
     };
 
     static class MyContextWrapper extends ContextWrapper {
         PackageManager mockPm = mock(PackageManager.class);
+        TelephonyManager mockTelephonyManager = mock(TelephonyManager.class);
+        final Map<String, BroadcastReceiver> registeredReceivers = new HashMap<>();
 
         public MyContextWrapper(Context base) {
             super(base);
@@ -233,7 +249,24 @@ public class AppStandbyControllerTests {
             if (Context.ACTIVITY_SERVICE.equals(name)) {
                 return mock(ActivityManager.class);
             }
+            if (Context.TELEPHONY_SERVICE.equals(name)) {
+                return mockTelephonyManager;
+            }
+            if (Context.WINDOW_SERVICE.equals(name)) {
+                return mock(WindowManager.class);
+            }
             return super.getSystemService(name);
+        }
+
+        @Override
+        public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter,
+                String broadcastPermission, Handler scheduler) {
+            if (filter != null) {
+                for (int i = 0; i < filter.countActions(); i++) {
+                    registeredReceivers.put(filter.getAction(i), receiver);
+                }
+            }
+            return super.registerReceiver(receiver, filter, broadcastPermission, scheduler);
         }
     }
 
@@ -569,6 +602,7 @@ public class AppStandbyControllerTests {
         MyContextWrapper myContext = new MyContextWrapper(InstrumentationRegistry.getContext());
         mInjector = new MyInjector(myContext, Looper.getMainLooper());
         mController = setupController();
+        flushHandler(mController);
         setupInitialUsageHistory();
         flushHandler(mController);
     }
@@ -878,6 +912,62 @@ public class AppStandbyControllerTests {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_IGNORE_NON_EXISTENT_PACKAGE_IN_SET_STANDBY)
+    public void testSetAppStandbyBuckets_doesNotThrowExceptionWithUnknownPackage()
+            throws Exception {
+        // Mock package as not installed
+        doReturn(Process.INVALID_UID).when(mInjector.mPackageManagerInternal)
+                .getPackageUid(eq(PACKAGE_UNKNOWN), anyLong(), anyInt());
+
+        List<AppStandbyInfo> buckets = new ArrayList<>();
+        buckets.add(new AppStandbyInfo(PACKAGE_UNKNOWN, STANDBY_BUCKET_ACTIVE));
+
+        // Should ignore silently and not throw exception
+        mController.setAppStandbyBuckets(buckets, USER_ID, android.os.Process.SYSTEM_UID, 0);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_IGNORE_NON_EXISTENT_PACKAGE_IN_SET_STANDBY)
+    public void testSetAppStandbyBuckets_throwsExceptionWithUnknownPackage() throws Exception {
+        // Mock package as not installed
+        doReturn(Process.INVALID_UID).when(mInjector.mPackageManagerInternal)
+                .getPackageUid(eq(PACKAGE_UNKNOWN), anyLong(), anyInt());
+
+        List<AppStandbyInfo> buckets = new ArrayList<>();
+        buckets.add(new AppStandbyInfo(PACKAGE_UNKNOWN, STANDBY_BUCKET_ACTIVE));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> mController.setAppStandbyBuckets(buckets, USER_ID,
+                        android.os.Process.SYSTEM_UID, 0));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_IGNORE_NON_EXISTENT_PACKAGE_IN_SET_STANDBY)
+    public void testSetAppStandbyBuckets_mixedPackagesSuccess() throws Exception {
+        // Mock PACKAGE_UNKNOWN as not installed
+        doReturn(Process.INVALID_UID).when(mInjector.mPackageManagerInternal)
+                .getPackageUid(eq(PACKAGE_UNKNOWN), anyLong(), anyInt());
+        // Mock PACKAGE_1 and PACKAGE_2 as installed (return valid UIDs)
+        doReturn(UID_1).when(mInjector.mPackageManagerInternal)
+                .getPackageUid(eq(PACKAGE_1), anyLong(), anyInt());
+        doReturn(UID_2).when(mInjector.mPackageManagerInternal)
+                .getPackageUid(eq(PACKAGE_2), anyLong(), anyInt());
+
+        List<AppStandbyInfo> buckets = new ArrayList<>();
+        buckets.add(new AppStandbyInfo(PACKAGE_1, STANDBY_BUCKET_ACTIVE));
+        buckets.add(new AppStandbyInfo(PACKAGE_UNKNOWN, STANDBY_BUCKET_ACTIVE));
+        buckets.add(new AppStandbyInfo(PACKAGE_2, STANDBY_BUCKET_WORKING_SET));
+
+        mController.setAppStandbyBuckets(buckets, USER_ID, android.os.Process.SYSTEM_UID, 0);
+
+        // Verify PACKAGE_1 & PACKAGE_2 are set to expected buckets, while PACKAGE_UNKNOWN
+        // is skipped
+        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
+        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_2);
+        waitAndAssertBucket(STANDBY_BUCKET_NEVER, PACKAGE_UNKNOWN);
+    }
+
+    @Test
     public void testAppStandbyBucketOnInstallAndUninstall() throws Exception {
         // On package install, standby bucket should be ACTIVE
         reportEvent(mController, USER_INTERACTION, 0, PACKAGE_UNKNOWN);
@@ -931,26 +1021,6 @@ public class AppStandbyControllerTests {
         assertFalse(mController.isAppIdleFiltered(PACKAGE_1, UID_1, USER_ID, 0));
     }
 
-    @DisableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
-    @Test
-    public void testNotificationEvent_bucketPromotion() throws Exception {
-        mInjector.mPropertiesChangedListener
-                .onPropertiesChanged(mInjector.getDeviceConfigProperties());
-
-        reportEvent(mController, USER_INTERACTION, 0, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-        mInjector.mElapsedRealtime = 1;
-        rearmQuotaBumpLatch(PACKAGE_1, USER_ID);
-        reportEvent(mController, NOTIFICATION_SEEN, mInjector.mElapsedRealtime, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        mController.forceIdleState(PACKAGE_1, USER_ID, true);
-        reportEvent(mController, NOTIFICATION_SEEN, mInjector.mElapsedRealtime, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
-        assertFalse(mQuotaBumpLatch.await(1, TimeUnit.SECONDS));
-    }
-
-    @EnableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
     @Test
     public void testNotificationEvent_noBucketPromotion() throws Exception {
 
@@ -972,27 +1042,6 @@ public class AppStandbyControllerTests {
                 STANDBY_BUCKET_RARE, PACKAGE_1);
     }
 
-    @DisableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
-    @Test
-    public void testNotificationEvent_bucketPromotion_changePromotedBucket_flagDisabled()
-            throws Exception {
-        mInjector.mPropertiesChangedListener
-                .onPropertiesChanged(mInjector.getDeviceConfigProperties());
-        mInjector.mElapsedRealtime += RARE_THRESHOLD + 1;
-        mController.forceIdleState(PACKAGE_1, USER_ID, true);
-        reportEvent(mController, NOTIFICATION_SEEN, mInjector.mElapsedRealtime, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
-
-        mInjector.mSettingsBuilder.setInt(KEY_NOTIFICATION_SEEN_PROMOTED_BUCKET,
-                STANDBY_BUCKET_FREQUENT);
-        mInjector.mPropertiesChangedListener.onPropertiesChanged(
-                mInjector.getDeviceConfigProperties());
-        mController.forceIdleState(PACKAGE_1, USER_ID, true);
-        reportEvent(mController, NOTIFICATION_SEEN, mInjector.mElapsedRealtime, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_FREQUENT, PACKAGE_1);
-    }
-
-    @EnableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
     @Test
     public void testNotificationEvent_bucketPromotion_changePromotedBucket_flagEnabled()
             throws Exception {
@@ -1015,27 +1064,6 @@ public class AppStandbyControllerTests {
         waitAndAssertBucket(STANDBY_BUCKET_FREQUENT, PACKAGE_1);
     }
 
-    @Test
-    public void testNotificationEvent_quotaBump() throws Exception {
-        mInjector.mSettingsBuilder
-                .setBoolean("trigger_quota_bump_on_notification_seen", true);
-        mInjector.mSettingsBuilder
-                .setInt(KEY_NOTIFICATION_SEEN_PROMOTED_BUCKET, STANDBY_BUCKET_NEVER);
-        mInjector.mPropertiesChangedListener
-                .onPropertiesChanged(mInjector.getDeviceConfigProperties());
-
-        reportEvent(mController, USER_INTERACTION, 0, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-        mInjector.mElapsedRealtime = RARE_THRESHOLD * 2;
-        setAndAssertBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE, REASON_MAIN_FORCED_BY_SYSTEM);
-
-        rearmQuotaBumpLatch(PACKAGE_1, USER_ID);
-        mInjector.mElapsedRealtime += 1;
-
-        reportEvent(mController, NOTIFICATION_SEEN, mInjector.mElapsedRealtime, PACKAGE_1);
-        assertTrue(mQuotaBumpLatch.await(1, TimeUnit.SECONDS));
-        waitAndAssertBucket(STANDBY_BUCKET_RARE, PACKAGE_1);
-    }
 
     @Test
     public void testSlicePinnedEvent() throws Exception {
@@ -1329,6 +1357,37 @@ public class AppStandbyControllerTests {
     }
 
     /**
+     * Test that when determining if an app can be placed in the RESTRICTED bucket, the auto
+     * restricted bucket delay is correctly compared against the adjusted elapsed time rather than
+     * raw elapsed realtime (which resets on reboot).
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_RESTRICTED_DELAY_ELAPSED_TIME)
+    public void testRestrictedDelay_elapsedTimeBaseAdjustment() throws Exception {
+        reportEvent(mController, USER_INTERACTION, 0, PACKAGE_1);
+        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
+
+        // Simulate a scenario where the device has rebooted. mElapsedRealtime is small (1000ms),
+        // but AppIdleHistory has restored a large mElapsedDuration (100 hours) from disk.
+        mInjector.mElapsedRealtime = 1000;
+        AppIdleHistory history = mController.getAppIdleHistoryForTest();
+        setAppIdleHistoryElapsedFields(history, 1000L, 100 * HOUR_MS);
+
+        // Set the last used time to 98 hours ago in the adjusted elapsed timebase.
+        AppIdleHistory.AppUsageHistory appUsage = history.getAppUsageHistory(
+                PACKAGE_1, USER_ID, mInjector.mElapsedRealtime);
+        appUsage.lastUsedByUserElapsedTime = 98 * HOUR_MS - 1000;
+
+        // Attempt to put the app into the RESTRICTED bucket.
+        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RESTRICTED,
+                REASON_MAIN_FORCED_BY_SYSTEM);
+
+        // Because mAppIdleHistory.getElapsedTime(elapsedRealtime) correctly accounts for the
+        // prior elapsed duration, the app should immediately transition to the RESTRICTED bucket.
+        waitAndAssertBucket(STANDBY_BUCKET_RESTRICTED, PACKAGE_1);
+    }
+
+    /**
      * Test that an app is "timed out" into the RESTRICTED bucket if prediction tries to put it into
      * a low bucket after the RESTRICTED timeout.
      */
@@ -1429,6 +1488,7 @@ public class AppStandbyControllerTests {
         mInjector.mElapsedRealtime += RESTRICTED_THRESHOLD * 4;
         mController.checkIdleStates(USER_ID);
         waitAndAssertBucket(STANDBY_BUCKET_RESTRICTED, PACKAGE_1);
+        assertEquals(REASON_MAIN_TIMEOUT, getStandbyBucketReason(PACKAGE_1));
 
         // Since the app timed out into RESTRICTED, prediction should be able to remove from the
         // bucket.
@@ -1436,6 +1496,7 @@ public class AppStandbyControllerTests {
         mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_ACTIVE,
                 REASON_MAIN_PREDICTED);
         waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
+        assertEquals(REASON_MAIN_PREDICTED, getStandbyBucketReason(PACKAGE_1));
     }
 
     @Test
@@ -1455,34 +1516,6 @@ public class AppStandbyControllerTests {
         waitAndAssertBucket(STANDBY_BUCKET_RESTRICTED, PACKAGE_1);
     }
 
-    @DisableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
-    @Test
-    public void testCascadingTimeouts_flagDisabled() throws Exception {
-        mInjector.mPropertiesChangedListener
-                .onPropertiesChanged(mInjector.getDeviceConfigProperties());
-
-        reportEvent(mController, USER_INTERACTION, 0, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        reportEvent(mController, NOTIFICATION_SEEN, 1000, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_WORKING_SET,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        mInjector.mElapsedRealtime = 2000 + mController.mStrongUsageTimeoutMillis;
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_FREQUENT,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
-
-        mInjector.mElapsedRealtime = 2000 + mController.mNotificationSeenTimeoutMillis;
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_FREQUENT,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_FREQUENT, PACKAGE_1);
-    }
-
-    @EnableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
     @Test
     public void testCascadingTimeouts_flagEnabled() throws Exception {
         mInjector.mSettingsBuilder
@@ -1508,42 +1541,6 @@ public class AppStandbyControllerTests {
         waitAndAssertBucket(STANDBY_BUCKET_FREQUENT, PACKAGE_1);
     }
 
-    @DisableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
-    @Test
-    public void testOverlappingTimeouts_flagDisabled() throws Exception {
-        mInjector.mPropertiesChangedListener
-                .onPropertiesChanged(mInjector.getDeviceConfigProperties());
-
-        reportEvent(mController, USER_INTERACTION, 0, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        reportEvent(mController, NOTIFICATION_SEEN, 1000, PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        // Overlapping USER_INTERACTION before previous one times out
-        reportEvent(mController, USER_INTERACTION, mController.mStrongUsageTimeoutMillis - 1000,
-                PACKAGE_1);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        // Still in ACTIVE after first USER_INTERACTION times out
-        mInjector.mElapsedRealtime = mController.mStrongUsageTimeoutMillis + 1000;
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_FREQUENT,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
-
-        // Both timed out, so NOTIFICATION_SEEN timeout should be effective
-        mInjector.mElapsedRealtime = mController.mStrongUsageTimeoutMillis * 2 + 2000;
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_FREQUENT,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
-
-        mInjector.mElapsedRealtime = mController.mNotificationSeenTimeoutMillis + 2000;
-        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE,
-                REASON_MAIN_PREDICTED);
-        waitAndAssertBucket(STANDBY_BUCKET_RARE, PACKAGE_1);
-    }
-
-    @EnableFlags(Flags.FLAG_REMOVE_NOTIFICATION_SEEN_ELEVATION)
     @Test
     public void testOverlappingTimeouts_flagEnabled() throws Exception {
         mInjector.mSettingsBuilder
@@ -1775,10 +1772,30 @@ public class AppStandbyControllerTests {
         mController.restrictApp(PACKAGE_1, USER_ID, REASON_MAIN_PREDICTED, 0);
         // Call should be ignored.
         waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_1);
+        assertEquals(REASON_MAIN_DEFAULT, getStandbyBucketReason(PACKAGE_1));
 
         mController.restrictApp(PACKAGE_1, USER_ID, REASON_MAIN_FORCED_BY_USER, 0);
         // Call should go through
         waitAndAssertBucket(STANDBY_BUCKET_RESTRICTED, PACKAGE_1);
+        assertEquals(REASON_MAIN_FORCED_BY_USER, getStandbyBucketReason(PACKAGE_1));
+    }
+
+    @Test
+    public void testMinBucketOverrideReason() throws Exception {
+        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_ACTIVE,
+                REASON_MAIN_DEFAULT);
+
+        // Set minBucket to WORKING_SET (e.g. exact alarm permission)
+        mInjector.mClockApps.add(Pair.create(PACKAGE_1, UID_1));
+
+        // Attempt to demote the app to RARE
+        mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE,
+                REASON_MAIN_TIMEOUT);
+
+        // Check that it was overridden/capped to WORKING_SET and the reason is MIN_BUCKET
+        waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
+        assertEquals(REASON_MAIN_FORCED_BY_SYSTEM | REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET,
+                getStandbyBucketReason(PACKAGE_1));
     }
 
     @Test
@@ -2011,12 +2028,15 @@ public class AppStandbyControllerTests {
         mController.setAppStandbyBucket(PACKAGE_SYSTEM_HEADLESS, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_ACTIVE, PACKAGE_SYSTEM_HEADLESS);
+        assertEquals(REASON_MAIN_FORCED_BY_SYSTEM | REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET,
+                getStandbyBucketReason(PACKAGE_SYSTEM_HEADLESS));
 
         // Package 1 doesn't have activities and is headless, but is not a system app, so it can
         // be lowered.
         mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_RARE, PACKAGE_1);
+        assertEquals(REASON_MAIN_TIMEOUT, getStandbyBucketReason(PACKAGE_1));
     }
 
     @Test
@@ -2031,11 +2051,14 @@ public class AppStandbyControllerTests {
         mController.setAppStandbyBucket(PACKAGE_WELLBEING, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_WELLBEING);
+        assertEquals(REASON_MAIN_FORCED_BY_SYSTEM | REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET,
+                getStandbyBucketReason(PACKAGE_WELLBEING));
 
         // A non default wellbeing app should be able to fall lower than WORKING_SET.
         mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_RARE, PACKAGE_1);
+        assertEquals(REASON_MAIN_TIMEOUT, getStandbyBucketReason(PACKAGE_1));
     }
 
     @Test
@@ -2054,11 +2077,14 @@ public class AppStandbyControllerTests {
         mController.setAppStandbyBucket(PACKAGE_1, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_WORKING_SET, PACKAGE_1);
+        assertEquals(REASON_MAIN_FORCED_BY_SYSTEM | REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET,
+                getStandbyBucketReason(PACKAGE_1));
 
         // A non clock app should be able to fall lower than WORKING_SET.
         mController.setAppStandbyBucket(PACKAGE_2, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_RARE, PACKAGE_2);
+        assertEquals(REASON_MAIN_TIMEOUT, getStandbyBucketReason(PACKAGE_2));
     }
 
     @Test
@@ -2204,6 +2230,8 @@ public class AppStandbyControllerTests {
         mController.setAppStandbyBucket(PACKAGE_BACKGROUND_LOCATION, USER_ID, STANDBY_BUCKET_RARE,
                 REASON_MAIN_TIMEOUT);
         waitAndAssertBucket(STANDBY_BUCKET_FREQUENT, PACKAGE_BACKGROUND_LOCATION);
+        assertEquals(REASON_MAIN_FORCED_BY_SYSTEM | REASON_SUB_FORCED_SYSTEM_FLAG_MIN_BUCKET,
+                getStandbyBucketReason(PACKAGE_BACKGROUND_LOCATION));
     }
 
     @Test
@@ -2320,6 +2348,16 @@ public class AppStandbyControllerTests {
         waitAndAssertBucket("Failed to set package bucket", bucket, PACKAGE_1);
     }
 
+    private void setAppIdleHistoryElapsedFields(AppIdleHistory history, long elapsedSnapshot,
+            long elapsedDuration) throws Exception {
+        Field snapshotField = AppIdleHistory.class.getDeclaredField("mElapsedSnapshot");
+        snapshotField.setAccessible(true);
+        snapshotField.set(history, elapsedSnapshot);
+        Field durationField = AppIdleHistory.class.getDeclaredField("mElapsedDuration");
+        durationField.setAccessible(true);
+        durationField.set(history, elapsedDuration);
+    }
+
     private void rearmLatch(String pkgName) {
         mLatchPkgName = pkgName;
         mStateChangedLatch = new CountDownLatch(1);
@@ -2329,11 +2367,6 @@ public class AppStandbyControllerTests {
         rearmLatch(null);
     }
 
-    private void rearmQuotaBumpLatch(String pkgName, int userId) {
-        mLatchPkgName = pkgName;
-        mLatchUserId = userId;
-        mQuotaBumpLatch = new CountDownLatch(1);
-    }
 
     private void flushHandler(AppStandbyController controller) {
         assertTrue("Failed to flush handler!", controller.flushHandler(FLUSH_TIMEOUT_MILLISECONDS));
@@ -2341,5 +2374,375 @@ public class AppStandbyControllerTests {
         // to catch those as well.
         assertTrue("Failed to flush handler (the second time)!",
                 controller.flushHandler(FLUSH_TIMEOUT_MILLISECONDS));
+    }
+
+    @Test
+    @EnableFlags(android.app.usage.Flags.FLAG_USE_CARRIER_PRIVILEGES_CALLBACK_FOR_APP_STANDBY)
+    public void testCarrierPrivilegesCallback_exemptsPrivilegedApps() throws Exception {
+        // 1. Enable telephony feature
+        when(mInjector.getContext().getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)).thenReturn(true);
+
+        // 2. Mock TelephonyManager
+        TelephonyManager tm = ((MyContextWrapper) mInjector.getContext()).mockTelephonyManager;
+        when(tm.getActiveModemCount()).thenReturn(2);
+
+        // Capture callbacks
+        Map<Integer, TelephonyManager.CarrierPrivilegesCallback> callbacks = new HashMap<>();
+        doAnswer(invocation -> {
+            int slotIndex = invocation.getArgument(0);
+            TelephonyManager.CarrierPrivilegesCallback callback = invocation.getArgument(2);
+            callbacks.put(slotIndex, callback);
+            return null;
+        }).when(tm).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+
+        // Stub getCarrierPrivilegedPackagesForAllActiveSubscriptions for boot-time baseline fetch
+        List<String> baselineApps = new ArrayList<>();
+        baselineApps.add(CARRIER_INIT_BASELINE);
+        when(tm.getCarrierPrivilegedPackagesForAllActiveSubscriptions()).thenReturn(baselineApps);
+
+        // Stub PackageManager to return non-system UIDs for test packages
+        PackageManager mockPm = ((MyContextWrapper) mInjector.getContext()).mockPm;
+        doReturn(UID_CARRIER_INIT_BASELINE).when(mockPm)
+                .getPackageUidAsUser(eq(CARRIER_INIT_BASELINE), anyInt());
+        doReturn(UID_CARRIER_A).when(mockPm).getPackageUidAsUser(eq(CARRIER_A), anyInt());
+        doReturn(UID_CARRIER_B).when(mockPm).getPackageUidAsUser(eq(CARRIER_B), anyInt());
+        doReturn(UID_CARRIER_C).when(mockPm).getPackageUidAsUser(eq(CARRIER_C), anyInt());
+
+        // 3. Initialize controller (this will trigger registration and baseline fetch)
+        AppStandbyController controller = new AppStandbyController(mInjector);
+        controller.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+        flushHandler(controller);
+
+        // Verify registration called for slot 0 and 1
+        verify(tm).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        verify(tm).registerCarrierPrivilegesCallback(eq(1), any(), any());
+        assertEquals(2, callbacks.size());
+
+        // Verify baseline app is immediately exempted at boot to prevent startup race condition
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(
+                    CARRIER_INIT_BASELINE, UID_CARRIER_INIT_BASELINE, USER_ID, false));
+
+        // Set CARRIER_A to RARE before it becomes carrier app
+        controller.setAppStandbyBucket(CARRIER_A, USER_ID, STANDBY_BUCKET_RARE,
+                REASON_MAIN_TIMEOUT);
+        controller.setAppStandbyBucket(CARRIER_A, USER_ID, STANDBY_BUCKET_RARE,
+                REASON_MAIN_PREDICTED);
+        assertEquals(STANDBY_BUCKET_RARE,
+                controller.getAppStandbyBucket(
+                        CARRIER_A, USER_ID, mInjector.elapsedRealtime(), false));
+
+        // 4. Trigger callback for slot 0 (CARRIER_A)
+        ArraySet<String> slot0Apps = new ArraySet<>();
+        slot0Apps.add(CARRIER_A);
+        callbacks.get(0).onCarrierPrivilegesChanged(slot0Apps, Collections.emptySet());
+        flushHandler(controller);
+
+        // Verify slot 0 apps are NOT exempted yet because slot 1 hasn't reported
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+
+        // 5. Trigger callback for slot 1 (CARRIER_B)
+        ArraySet<String> slot1Apps = new ArraySet<>();
+        slot1Apps.add(CARRIER_B);
+        callbacks.get(1).onCarrierPrivilegesChanged(slot1Apps, Collections.emptySet());
+        flushHandler(controller);
+
+        // Verify combined apps are all carrier apps now that all slots have reported
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppStandbyBucket(
+                    CARRIER_A, USER_ID, mInjector.elapsedRealtime(), false));
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_B, UID_CARRIER_B, USER_ID, false));
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppStandbyBucket(
+                    CARRIER_B, USER_ID, mInjector.elapsedRealtime(), false));
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_C, UID_CARRIER_C, USER_ID, false));
+        // Verify baseline app is no longer exempted after slot-specific updates occur
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(
+                    CARRIER_INIT_BASELINE, UID_CARRIER_INIT_BASELINE, USER_ID, false));
+
+        // 6. Update slot 0 apps (remove CARRIER_A, add CARRIER_C)
+        slot0Apps.clear();
+        slot0Apps.add(CARRIER_C);
+        callbacks.get(0).onCarrierPrivilegesChanged(slot0Apps, Collections.emptySet());
+        flushHandler(controller);
+
+        // Verify updated combined apps, and verify CARRIER_A correctly reverts to RARE
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+        assertEquals(STANDBY_BUCKET_RARE,
+                controller.getAppStandbyBucket(
+                    CARRIER_A, USER_ID, mInjector.elapsedRealtime(), false));
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_B, UID_CARRIER_B, USER_ID, false));
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_C, UID_CARRIER_C, USER_ID, false));
+    }
+
+    @Test
+    @DisableFlags(android.app.usage.Flags.FLAG_USE_CARRIER_PRIVILEGES_CALLBACK_FOR_APP_STANDBY)
+    public void testCarrierPrivilegesCallback_whenFlagDisabled_lazyFetchesPrivilegedApps()
+            throws Exception {
+        // 1. Enable telephony feature
+        when(mInjector.getContext().getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)).thenReturn(true);
+
+        // 2. Mock TelephonyManager
+        TelephonyManager tm = ((MyContextWrapper) mInjector.getContext()).mockTelephonyManager;
+        when(tm.getActiveModemCount()).thenReturn(2);
+
+        // Stub getCarrierPrivilegedPackagesForAllActiveSubscriptions
+        List<String> carrierApps = new ArrayList<>();
+        carrierApps.add(CARRIER_A);
+        when(tm.getCarrierPrivilegedPackagesForAllActiveSubscriptions()).thenReturn(carrierApps);
+
+        // Stub PackageManager to return UIDs for test packages
+        PackageManager mockPm = ((MyContextWrapper) mInjector.getContext()).mockPm;
+        doReturn(UID_CARRIER_A).when(mockPm).getPackageUidAsUser(eq(CARRIER_A), anyInt());
+        doReturn(UID_CARRIER_B).when(mockPm).getPackageUidAsUser(eq(CARRIER_B), anyInt());
+
+        // 3. Initialize controller (this should NOT trigger callback registration
+        // or fetch because flag is disabled)
+        AppStandbyController controller = new AppStandbyController(mInjector);
+        controller.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+        flushHandler(controller);
+
+        // Verify registration was NOT called
+        verify(tm, never()).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+        // Verify lazy fetch was NOT called yet during boot
+        verify(tm, never()).getCarrierPrivilegedPackagesForAllActiveSubscriptions();
+
+        // 4. Verify that checking if CARRIER_A is a carrier app triggers
+        // the lazy fetch and returns true (EXEMPTED)
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+        // Verify it was fetched now
+        verify(tm).getCarrierPrivilegedPackagesForAllActiveSubscriptions();
+
+        // CARRIER_B is not in the mock list, so it should not be exempted
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_B, UID_CARRIER_B, USER_ID, false));
+
+        // 5. Clear carrier apps, which should reset the lazy load state
+        reset(tm); // Reset mock to verify subsequent calls
+        when(tm.getCarrierPrivilegedPackagesForAllActiveSubscriptions()).thenReturn(carrierApps);
+
+        controller.clearCarrierPrivilegedApps();
+
+        // Verify it was NOT fetched immediately on clear
+        verify(tm, never()).getCarrierPrivilegedPackagesForAllActiveSubscriptions();
+
+        // Check again, it should trigger another lazy fetch
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+        verify(tm).getCarrierPrivilegedPackagesForAllActiveSubscriptions();
+    }
+
+    @Test
+    @EnableFlags(android.app.usage.Flags.FLAG_USE_CARRIER_PRIVILEGES_CALLBACK_FOR_APP_STANDBY)
+    public void testCarrierPrivilegesCallback_onMultiSimConfigChanged_reRegistersCallbacks()
+            throws Exception {
+        // 1. Enable telephony feature
+        when(mInjector.getContext().getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)).thenReturn(true);
+
+        // 2. Mock TelephonyManager with 1 slot initially
+        TelephonyManager tm = ((MyContextWrapper) mInjector.getContext()).mockTelephonyManager;
+        when(tm.getActiveModemCount()).thenReturn(1);
+
+        // Capture callbacks
+        Map<Integer, TelephonyManager.CarrierPrivilegesCallback> callbacks = new HashMap<>();
+        doAnswer(invocation -> {
+            int slotIndex = invocation.getArgument(0);
+            TelephonyManager.CarrierPrivilegesCallback callback = invocation.getArgument(2);
+            callbacks.put(slotIndex, callback);
+            return null;
+        }).when(tm).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+
+        // Initialize controller and boot
+        AppStandbyController controller = new AppStandbyController(mInjector);
+        controller.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+        flushHandler(controller);
+
+        // Verify registration called for slot 0 only
+        verify(tm).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        verify(tm, never()).registerCarrierPrivilegesCallback(eq(1), any(), any());
+        assertEquals(1, callbacks.size());
+        TelephonyManager.CarrierPrivilegesCallback oldCallback = callbacks.get(0);
+        assertNotNull(oldCallback);
+
+        // 3. Update active modem count to 2
+        when(tm.getActiveModemCount()).thenReturn(2);
+
+        // 4. Trigger MULTI_SIM_CONFIG_CHANGED receiver
+        MyContextWrapper contextWrapper = (MyContextWrapper) mInjector.getContext();
+        BroadcastReceiver receiver = contextWrapper.registeredReceivers.get(
+                TelephonyManager.ACTION_MULTI_SIM_CONFIG_CHANGED);
+        assertNotNull(receiver);
+
+        android.content.Intent intent = new android.content.Intent(
+                TelephonyManager.ACTION_MULTI_SIM_CONFIG_CHANGED);
+        new Handler(mInjector.getLooper()).post(() -> receiver.onReceive(contextWrapper, intent));
+        flushHandler(controller);
+
+        // 5. Verify that unregister was called on the old callback
+        verify(tm).unregisterCarrierPrivilegesCallback(eq(oldCallback));
+        // Verify that register was invoked twice for slot 0, and once for slot 1
+        verify(tm, times(2)).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        verify(tm, times(1)).registerCarrierPrivilegesCallback(eq(1), any(), any());
+    }
+
+    @Test
+    @EnableFlags(android.app.usage.Flags.FLAG_USE_CARRIER_PRIVILEGES_CALLBACK_FOR_APP_STANDBY)
+    public void testCarrierPrivilegesCallback_onRegistrationFailure_proceedsWithRecombination()
+            throws Exception {
+        // 1. Enable telephony feature
+        when(mInjector.getContext().getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)).thenReturn(true);
+
+        // 2. Mock TelephonyManager
+        TelephonyManager tm = ((MyContextWrapper) mInjector.getContext()).mockTelephonyManager;
+        when(tm.getActiveModemCount()).thenReturn(2);
+
+        // Capture callbacks, but throw on slot 1 registration
+        Map<Integer, TelephonyManager.CarrierPrivilegesCallback> callbacks = new HashMap<>();
+        doAnswer(invocation -> {
+            int slotIndex = invocation.getArgument(0);
+            if (slotIndex == 1) {
+                throw new RuntimeException("Simulated registration failure");
+            }
+            TelephonyManager.CarrierPrivilegesCallback callback = invocation.getArgument(2);
+            callbacks.put(slotIndex, callback);
+            return null;
+        }).when(tm).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+
+        // Stub getCarrierPrivilegedPackagesForAllActiveSubscriptions for boot-time baseline fetch
+        List<String> baselineApps = new ArrayList<>();
+        baselineApps.add(CARRIER_INIT_BASELINE);
+        when(tm.getCarrierPrivilegedPackagesForAllActiveSubscriptions()).thenReturn(baselineApps);
+
+        // Stub PackageManager to return non-system UIDs for test packages
+        PackageManager mockPm = ((MyContextWrapper) mInjector.getContext()).mockPm;
+        doReturn(UID_CARRIER_INIT_BASELINE).when(mockPm)
+                .getPackageUidAsUser(eq(CARRIER_INIT_BASELINE), anyInt());
+        doReturn(UID_CARRIER_A).when(mockPm).getPackageUidAsUser(eq(CARRIER_A), anyInt());
+
+        // 3. Initialize controller (this will trigger registration and baseline fetch)
+        AppStandbyController controller = new AppStandbyController(mInjector);
+        controller.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+        flushHandler(controller);
+
+        // Verify registration called for slot 0 and 1
+        verify(tm).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        verify(tm).registerCarrierPrivilegesCallback(eq(1), any(), any());
+        assertEquals(1, callbacks.size()); // Slot 1 failed, so only 1 callback is stored
+
+        // Verify baseline app is exempted at boot
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(
+                    CARRIER_INIT_BASELINE, UID_CARRIER_INIT_BASELINE, USER_ID, false));
+
+        // 4. Trigger callback for slot 0 (CARRIER_A)
+        ArraySet<String> slot0Apps = new ArraySet<>();
+        slot0Apps.add(CARRIER_A);
+        callbacks.get(0).onCarrierPrivilegesChanged(slot0Apps, Collections.emptySet());
+        flushHandler(controller);
+
+        // Verify that slot 0 app IS exempted because the failed slot 1 has been prepopulated as
+        // empty, allowing the recombination to proceed instead of being permanently stalled.
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
+        assertNotEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_INIT_BASELINE, UID_CARRIER_INIT_BASELINE,
+                    USER_ID, false));
+    }
+
+    @Test
+    @EnableFlags(android.app.usage.Flags.FLAG_USE_CARRIER_PRIVILEGES_CALLBACK_FOR_APP_STANDBY)
+    public void testCarrierPrivilegesCallback_recoversFromRegistrationFailureOnConfigChange()
+            throws Exception {
+        // 1. Enable telephony feature
+        when(mInjector.getContext().getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)).thenReturn(true);
+
+        // 2. Mock TelephonyManager with 2 slots, throwing on slot 1
+        TelephonyManager tm = ((MyContextWrapper) mInjector.getContext()).mockTelephonyManager;
+        when(tm.getActiveModemCount()).thenReturn(2);
+
+        Map<Integer, TelephonyManager.CarrierPrivilegesCallback> callbacks = new HashMap<>();
+        doAnswer(invocation -> {
+            int slotIndex = invocation.getArgument(0);
+            if (slotIndex == 1) {
+                throw new RuntimeException("Simulated registration failure");
+            }
+            TelephonyManager.CarrierPrivilegesCallback callback = invocation.getArgument(2);
+            callbacks.put(slotIndex, callback);
+            return null;
+        }).when(tm).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+
+        // Stub getCarrierPrivilegedPackagesForAllActiveSubscriptions
+        List<String> baselineApps = new ArrayList<>();
+        baselineApps.add(CARRIER_INIT_BASELINE);
+        when(tm.getCarrierPrivilegedPackagesForAllActiveSubscriptions()).thenReturn(baselineApps);
+
+        PackageManager mockPm = ((MyContextWrapper) mInjector.getContext()).mockPm;
+        doReturn(UID_CARRIER_INIT_BASELINE).when(mockPm)
+                .getPackageUidAsUser(eq(CARRIER_INIT_BASELINE), anyInt());
+        doReturn(UID_CARRIER_A).when(mockPm).getPackageUidAsUser(eq(CARRIER_A), anyInt());
+
+        // Initialize controller and boot
+        AppStandbyController controller = new AppStandbyController(mInjector);
+        controller.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
+        flushHandler(controller);
+
+        // Verify registration called for slot 0 and 1, only slot 0 stored
+        verify(tm).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        verify(tm).registerCarrierPrivilegesCallback(eq(1), any(), any());
+        assertEquals(1, callbacks.size());
+        TelephonyManager.CarrierPrivilegesCallback oldCallback0 = callbacks.get(0);
+
+        // 3. Clear mock invocations and change behavior to succeed on slot 0 (modem count changes
+        // to 1)
+        reset(tm);
+        callbacks.clear();
+        when(tm.getActiveModemCount()).thenReturn(1);
+        doAnswer(invocation -> {
+            int slotIndex = invocation.getArgument(0);
+            TelephonyManager.CarrierPrivilegesCallback callback = invocation.getArgument(2);
+            callbacks.put(slotIndex, callback);
+            return null;
+        }).when(tm).registerCarrierPrivilegesCallback(anyInt(), any(), any());
+
+        // 4. Trigger MULTI_SIM_CONFIG_CHANGED
+        MyContextWrapper contextWrapper = (MyContextWrapper) mInjector.getContext();
+        BroadcastReceiver receiver = contextWrapper.registeredReceivers.get(
+                TelephonyManager.ACTION_MULTI_SIM_CONFIG_CHANGED);
+        assertNotNull(receiver);
+
+        android.content.Intent intent = new android.content.Intent(
+                TelephonyManager.ACTION_MULTI_SIM_CONFIG_CHANGED);
+        new Handler(mInjector.getLooper()).post(() -> receiver.onReceive(contextWrapper, intent));
+        flushHandler(controller);
+
+        // 5. Verify that unregister was called on the old callback
+        verify(tm).unregisterCarrierPrivilegesCallback(eq(oldCallback0));
+        // Verify register called for slot 0 only (total callbacks count = 1)
+        verify(tm, times(1)).registerCarrierPrivilegesCallback(eq(0), any(), any());
+        assertEquals(1, callbacks.size());
+
+        // 6. Verify that slot 0 app can be exempted normally under the new single-SIM config
+        ArraySet<String> slot0Apps = new ArraySet<>();
+        slot0Apps.add(CARRIER_A);
+        callbacks.get(0).onCarrierPrivilegesChanged(slot0Apps, Collections.emptySet());
+        flushHandler(controller);
+
+        assertEquals(STANDBY_BUCKET_EXEMPTED,
+                controller.getAppMinStandbyBucket(CARRIER_A, UID_CARRIER_A, USER_ID, false));
     }
 }

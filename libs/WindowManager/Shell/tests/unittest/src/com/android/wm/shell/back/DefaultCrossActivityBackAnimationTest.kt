@@ -21,7 +21,6 @@ import android.app.WindowConfiguration
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Handler
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.platform.test.flag.junit.CheckFlagsRule
 import android.platform.test.flag.junit.DeviceFlagsValueProvider
 import android.testing.AndroidTestingRunner
@@ -33,7 +32,6 @@ import android.view.SurfaceControl.Transaction
 import android.window.BackEvent
 import android.window.BackMotionEvent
 import androidx.test.filters.SmallTest
-import com.android.window.flags.Flags.FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.bubbles.BubbleController
@@ -89,7 +87,6 @@ class DefaultCrossActivityBackAnimationTest : ShellTestCase() {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
     fun testBubbleCornerRadius() {
         val taskId = 123
         val bubbleCornerRadius = 24.5f
@@ -106,7 +103,6 @@ class DefaultCrossActivityBackAnimationTest : ShellTestCase() {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAG_FIX_CROSS_ACTIVITY_BACK_ANIMATION_IN_BUBBLES)
     fun testFreeformCornerRadius() {
         val taskId = 123
         val freeformCornerRadius = 24.5f
@@ -138,7 +134,10 @@ class DefaultCrossActivityBackAnimationTest : ShellTestCase() {
             null,
             iRemoteAnimationFinishedCallback,
         )
-        defaultCrossActivityBackAnimation.runner.callback.onBackStarted(backMotionEventFrom(0f, 0f))
+        defaultCrossActivityBackAnimation.runner.callback.onBackStarted(
+            backMotionEventFrom(0f, 0f),
+            false,
+        )
     }
 
     private fun backMotionEventFrom(touchX: Float, progress: Float) =

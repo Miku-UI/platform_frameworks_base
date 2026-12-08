@@ -19,9 +19,9 @@ package android.media;
 import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-
 import android.annotation.RequiresPermission;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
@@ -58,6 +58,7 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.internal.database.SortCursor;
+import com.android.internal.util.FrameworkStatsLog;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -195,11 +196,11 @@ public class RingtoneManager {
     public static final String EXTRA_RINGTONE_TITLE = "android.intent.extra.ringtone.TITLE";
 
     /**
-     * @hide
      * Given to the ringtone picker as an int. Additional AudioAttributes flags to use
      * when playing the ringtone in the picker.
      * @see #ACTION_RINGTONE_PICKER
      */
+    @Hide
     public static final String EXTRA_RINGTONE_AUDIO_ATTRIBUTES_FLAGS =
             "android.intent.extra.ringtone.AUDIO_ATTRIBUTES_FLAGS";
 
@@ -273,13 +274,12 @@ public class RingtoneManager {
 
     private static final String EMERGENCY_PHONE_ACCOUNT_HANDLE_ID = "E";
 
-    /** @hide */
+    @Hide
     public static final String RINGTONE_DELIMITER_FOR_PHONE_ACCOUNT_HANDLE = "_id_";
 
     /**
      * Query parameter key used in a ringtone {@link Uri} to store the string representation of the
      * {@link ComponentName} of a {@link PhoneAccountHandle}.
-     * @hide
      */
     @SystemApi(client = MODULE_LIBRARIES)
     @FlaggedApi(Flags.FLAG_SUPPORT_PER_PHONE_ACCOUNT_RINGTONE)
@@ -288,7 +288,6 @@ public class RingtoneManager {
     /**
      * Query parameter key used in a ringtone {@link Uri} to store the ID of a
      * {@link PhoneAccountHandle}.
-     * @hide
      */
     @SystemApi(client = MODULE_LIBRARIES)
     @FlaggedApi(Flags.FLAG_SUPPORT_PER_PHONE_ACCOUNT_RINGTONE)
@@ -297,7 +296,6 @@ public class RingtoneManager {
     /**
      * Query parameter key used in a ringtone {@link Uri} to store the user ID of a
      * {@link PhoneAccountHandle}.
-     * @hide
      */
     @SystemApi(client = MODULE_LIBRARIES)
     @FlaggedApi(Flags.FLAG_SUPPORT_PER_PHONE_ACCOUNT_RINGTONE)
@@ -320,9 +318,8 @@ public class RingtoneManager {
      * @param activity The activity used to get a managed cursor.
      * @param includeParentRingtones if true, this ringtone manager's cursor will also retrieve
      *            ringtones from the parent of the user specified in the given activity
-     *
-     * @hide
      */
+    @Hide
     public RingtoneManager(Activity activity, boolean includeParentRingtones) {
         mActivity = activity;
         mContext = activity;
@@ -347,9 +344,8 @@ public class RingtoneManager {
      * @param context The context to used to get a cursor.
      * @param includeParentRingtones if true, this ringtone manager's cursor will also retrieve
      *            ringtones from the parent of the user specified in the given context
-     *
-     * @hide
      */
+    @Hide
     public RingtoneManager(Context context, boolean includeParentRingtones) {
         mActivity = null;
         mContext = context;
@@ -545,6 +541,26 @@ public class RingtoneManager {
         return getUriFromCursor(mContext, mCursor);
     }
 
+    private static void logRestoreResult(int result, int ringtoneType, int count) {
+        int statsRingtoneType = switch (ringtoneType) {
+            case RingtoneManager.TYPE_RINGTONE ->
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RINGTONE_TYPE__RINGTONE_TYPE_RINGTONE;
+            case RingtoneManager.TYPE_NOTIFICATION ->
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RINGTONE_TYPE__RINGTONE_TYPE_NOTIFICATION;
+            case RingtoneManager.TYPE_ALARM ->
+                    FrameworkStatsLog.RINGTONE_RESTORE_REPORTED__RINGTONE_TYPE__RINGTONE_TYPE_ALARM;
+            default ->
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RINGTONE_TYPE__RINGTONE_TYPE_UNKNOWN;
+        };
+        FrameworkStatsLog.write(
+                FrameworkStatsLog.RINGTONE_RESTORE_REPORTED, result, statsRingtoneType, count);
+        Log.w(TAG, "logRestoreResult: result=" + result + " type=" + statsRingtoneType
+                + " count=" + count);
+    }
+
     /**
      * Gets the valid ringtone uri by a given uri string and ringtone type for the restore purpose.
      *
@@ -553,13 +569,17 @@ public class RingtoneManager {
      * @param ringtoneType an integer representation of the kind of uri that is being restored, can
      *     be RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_NOTIFICATION, or
      *     RingtoneManager.TYPE_ALARM.
-     * @hide
      */
+    @Hide
     public static @Nullable Uri getRingtoneUriForRestore(
             @NonNull ContentResolver contentResolver, @Nullable String value, int ringtoneType)
             throws FileNotFoundException, IllegalArgumentException {
         if (value == null) {
             // Return a valid null. It means the null value is intended instead of a failure.
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_IDLE_NULL_INPUT,
+                    ringtoneType, 0);
             return null;
         }
 
@@ -571,6 +591,10 @@ public class RingtoneManager {
         if (ringtoneUri != null) {
             // Canonicalize it to make the result contain the right metadata of the media asset.
             ringtoneUri = contentResolver.canonicalize(ringtoneUri);
+            logRestoreResult(
+                    FrameworkStatsLog
+                        .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_SUCCESS_UNCANONICALIZE,
+                    ringtoneType, 0);
             return ringtoneUri;
         }
 
@@ -589,6 +613,9 @@ public class RingtoneManager {
                 ringtoneTypeSelection = MediaStore.Audio.AudioColumns.IS_ALARM;
                 break;
             default:
+                logRestoreResult(
+                        FrameworkStatsLog.RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_UNKNOWN,
+                        ringtoneType, 0);
                 throw new IllegalArgumentException("Unknown ringtone type: " + ringtoneType);
         }
 
@@ -608,15 +635,27 @@ public class RingtoneManager {
             throw new FileNotFoundException("Volume not found for " + baseUri);
         }
         if (cursor == null) {
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_FAIL_QUERY_NO_ITEM,
+                    ringtoneType, 0);
             throw new FileNotFoundException("Missing cursor for " + baseUri);
         } else if (cursor.getCount() == 0) {
             FileUtils.closeQuietly(cursor);
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_FAIL_QUERY_NO_ITEM,
+                    ringtoneType, 0);
             throw new FileNotFoundException("No item found for " + baseUri);
         } else if (cursor.getCount() > 1) {
             int resultCount = cursor.getCount();
             // Find more than 1 result.
             // We are not sure which one is the right ringtone file so just abandon this case.
             FileUtils.closeQuietly(cursor);
+            logRestoreResult(
+                    FrameworkStatsLog
+                    .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_FAIL_QUERY_MULTIPLE_ITEMS,
+                    ringtoneType, resultCount);
             throw new FileNotFoundException(
                     "Find multiple ringtone candidates by title+ringtone_type query: count: "
                             + resultCount);
@@ -626,11 +665,26 @@ public class RingtoneManager {
             FileUtils.closeQuietly(cursor);
         } else {
             FileUtils.closeQuietly(cursor);
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_FAIL_QUERY_NO_ITEM,
+                    ringtoneType, 0);
             throw new FileNotFoundException("Failed to read row from the result.");
         }
 
         // Canonicalize it to make the result contain the right metadata of the media asset.
         ringtoneUri = contentResolver.canonicalize(ringtoneUri);
+        if (ringtoneUri == null) {
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_FAIL_CANONICALIZE,
+                    ringtoneType, 0);
+        } else {
+            logRestoreResult(
+                    FrameworkStatsLog
+                            .RINGTONE_RESTORE_REPORTED__RESULT__RESTORE_RESULT_SUCCESS_QUERY,
+                    ringtoneType, 0);
+        }
         Log.v(TAG, "Find a valid result: " + ringtoneUri);
         return ringtoneUri;
     }
@@ -820,9 +874,8 @@ public class RingtoneManager {
      * @param ringtoneUri The {@link Uri} of a sound or ringtone.
      * @param volumeShaperConfig config for volume shaper of the ringtone if applied.
      * @return A {@link Ringtone} for the given URI, or null.
-     *
-     * @hide
      */
+    @Hide
     public static Ringtone getRingtone(
             final Context context, Uri ringtoneUri,
             @Nullable VolumeShaper.Configuration volumeShaperConfig) {
@@ -830,9 +883,7 @@ public class RingtoneManager {
         return getRingtone(context, ringtoneUri, -1 /* streamType */, volumeShaperConfig, true);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static Ringtone getRingtone(final Context context, Uri ringtoneUri,
             @Nullable VolumeShaper.Configuration volumeShaperConfig,
             boolean createLocalMediaPlayer) {
@@ -857,9 +908,7 @@ public class RingtoneManager {
      *                        stream.
      * @return A {@link Ringtone} for the provided params, or null if there's an issue loading the
      * {@link Uri} and there are fallback options available.
-     * @hide
      */
-    @FlaggedApi(com.android.media.flags.Flags.FLAG_RELEASE_RINGTONE_AS_API)
     @SystemApi
     public static @Nullable Ringtone getRingtone(@NonNull final Context context,
             @NonNull Uri ringtoneUri,
@@ -939,8 +988,8 @@ public class RingtoneManager {
      * @param context A context used to query.
      * @param uri The {@link Uri} of a default ringtone.
      * @return The {@link Uri} of the actual sound.
-     * @hide
      */
+    @Hide
     static Uri getActualUriFromSettingsUri(Context context, Uri uri) {
         final PhoneAccountHandle phoneAccountHandle = createPhoneAccountHandleFromUri(uri);
         final int type = getDefaultType(uri);
@@ -959,8 +1008,8 @@ public class RingtoneManager {
      * @param context A context used for the operation.
      * @param uri The {@link Uri} of a default ringtone setting.
      * @return The {@link Uri} of the cache.
-     * @hide
      */
+    @Hide
     static Uri getCacheUriFromSettingsUri(Context context, Uri uri) {
         final PhoneAccountHandle phoneAccountHandle = createPhoneAccountHandleFromUri(uri);
         final int type = getDefaultType(uri);
@@ -1150,9 +1199,8 @@ public class RingtoneManager {
      * @throws IOException if the audio file failed to copy to ringtone storage; for example, if
      *         external storage was not available, or if the file was copied but the media scanner
      *         did not recognize it as a ringtone.
-     *
-     * @hide
      */
+    @Hide
     @WorkerThread
     public Uri addCustomExternalRingtone(@NonNull final Uri fileUri, final int type)
             throws FileNotFoundException, IllegalArgumentException, IOException {
@@ -1221,12 +1269,12 @@ public class RingtoneManager {
                         + phoneAccountHandle.getId();
     }
 
-    /** @hide */
+    @Hide
     public static Uri getCacheForType(int type) {
         return getCacheForType(type, UserHandle.getCallingUserId());
     }
 
-    /** @hide */
+    @Hide
     public static Uri getCacheForType(int type, int userId) {
         if ((type & TYPE_RINGTONE) != 0) {
             return ContentProvider.maybeAddUserId(Settings.System.RINGTONE_CACHE_URI, userId);
@@ -1399,8 +1447,8 @@ public class RingtoneManager {
      * Attempts to create a context for the given user.
      *
      * @return created context, or null if package does not exist
-     * @hide
      */
+    @Hide
     private static Context createPackageContextAsUser(Context context, int userId) {
         try {
             return context.createPackageContextAsUser(context.getPackageName(), 0 /* flags */,
@@ -1416,8 +1464,6 @@ public class RingtoneManager {
      * should be called after the device has finished scanned all media on
      * {@link MediaStore#VOLUME_INTERNAL}, so that default ringtones can be
      * configured.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.WRITE_SETTINGS)

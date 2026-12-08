@@ -40,6 +40,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
@@ -47,8 +48,6 @@ import static java.util.Collections.singletonList;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.os.SystemClock;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
@@ -154,6 +153,7 @@ public class ShadeListBuilderTest extends SysuiTestCase {
         mListBuilder.setOnRenderListListener(mOnRenderListListener);
 
         mListBuilder.attach(mNotifCollection);
+        mListBuilder.setBundler(TestBundler.INSTANCE);
 
         mStabilityManager = spy(new TestableStabilityManager());
         mListBuilder.setNotifStabilityManager(mStabilityManager);
@@ -1517,11 +1517,14 @@ public class ShadeListBuilderTest extends SysuiTestCase {
         );
 
         // THEN all the new notifs, including the new GroupEntry, are passed to the listener
-        assertThat(listener.mEntriesReceived).containsExactly(
+        assertThat(listener.mEntriesReceived).containsAtLeast(
                 mEntrySet.get(0),
                 mBuiltList.get(1),
                 mEntrySet.get(4)
         ).inOrder(); // Order is a bonus because this listener is before sort
+        assertThat(listener.mEntriesReceived.stream().filter(
+                pipelineEntry -> pipelineEntry instanceof BundleEntry).toList().size())
+                .isEqualTo(2);
     }
 
     @Test
@@ -1561,12 +1564,15 @@ public class ShadeListBuilderTest extends SysuiTestCase {
         );
 
         // THEN all the new notifs, including the new GroupEntry, are passed to the listener
-        assertThat(listener.mEntriesReceived).containsExactly(
+        assertThat(listener.mEntriesReceived).containsAtLeast(
                 mEntrySet.get(0),
                 mEntrySet.get(1),
                 mBuiltList.get(2),
                 mEntrySet.get(7)
         ).inOrder(); // Order is a bonus because this listener is before sort
+        assertThat(listener.mEntriesReceived.stream().filter(
+                pipelineEntry -> pipelineEntry instanceof BundleEntry).toList().size())
+                .isEqualTo(2);
     }
 
     @Test
@@ -2024,6 +2030,72 @@ public class ShadeListBuilderTest extends SysuiTestCase {
 
         // THEN the section updates
         assertEquals(newSectioner, mEntrySet.get(0).getSection().getSectioner());
+    }
+
+    @Test
+    public void testStabilizeSectionAllowsChangeIfSiblingAllowed() {
+        // GIVEN a sectioner
+        final NotifSectioner sectionerA = new PackageSectioner(PACKAGE_1);
+        mListBuilder.setSectioners(List.of(sectionerA));
+
+        // GIVEN a group with two children in sectionerA
+        addGroupSummary(0, PACKAGE_1, GROUP_1);
+        addGroupChild(1, PACKAGE_1, GROUP_1);
+        addGroupChild(2, PACKAGE_1, GROUP_1);
+        dispatchBuild();
+
+        assertEquals(sectionerA, mEntrySet.get(1).getSection().getSectioner());
+        assertEquals(sectionerA, mEntrySet.get(2).getSection().getSectioner());
+
+        // GIVEN section changes are generally disallowed, but allowed for child 2
+        final NotifSectioner sectionerB = new PackageSectioner(PACKAGE_1);
+        mListBuilder.setSectioners(List.of(sectionerB, sectionerA)); // sectionerB is now preferred
+
+        mStabilityManager.setAllowSectionChanges(false);
+        when(mStabilityManager.isSectionChangeAllowed(mEntrySet.get(0))).thenReturn(true);
+        when(mStabilityManager.isSectionChangeAllowed(mEntrySet.get(1))).thenReturn(true);
+        when(mStabilityManager.isSectionChangeAllowed(mEntrySet.get(2))).thenReturn(false);
+
+        // WHEN we run the pipeline
+        dispatchBuild();
+
+        // THEN child 1 is allowed to change section because its sibling (child 2) is allowed!
+        assertEquals(sectionerB, mEntrySet.get(0).getSection().getSectioner());
+        assertEquals(sectionerB, mEntrySet.get(1).getSection().getSectioner());
+        assertEquals(sectionerB, mEntrySet.get(2).getSection().getSectioner());
+    }
+
+    @Test
+    public void testStabilizeParentChangeAllowsChangeIfSiblingAllowed() {
+        // GIVEN group children posted without a summary
+        addGroupChild(0, PACKAGE_1, GROUP_1);
+        addGroupChild(1, PACKAGE_1, GROUP_1);
+        dispatchBuild();
+
+        // Verify they are top-level
+        verifyBuiltList(
+                notif(0),
+                notif(1)
+        );
+
+        // GIVEN visual stability manager doesn't allow parent changes for child 0, but allows
+        // for child 1
+        mStabilityManager.mAllowGroupChanges = false;
+        when(mStabilityManager.isParentChangeAllowed(mEntrySet.get(0))).thenReturn(false);
+        when(mStabilityManager.isParentChangeAllowed(mEntrySet.get(1))).thenReturn(true);
+
+        // WHEN the delayed summary is posted
+        addGroupSummary(2, PACKAGE_1, GROUP_1);
+        dispatchBuild();
+
+        // THEN entries are grouped because child 0's sibling (child 1) is allowed to change parent!
+        verifyBuiltList(
+                group(
+                        summary(2),
+                        child(0),
+                        child(1)
+                )
+        );
     }
 
     @Test
@@ -3281,9 +3353,23 @@ class TestBundler extends NotifBundler {
     public static final TestBundler INSTANCE = new TestBundler();
 
     List<BundleSpec> mBundleSpecs = List.of(
-            new BundleSpec("bundle_1", 0, 0, null, 0, 0, 0),
-            new BundleSpec("bundle_2", 0, 0, null, 0, 0, 0)
-    );
+            new BundleSpec(
+                    /* key= */ "bundle_1",
+                    new BundleTitle.StringResource(0),
+                    /* summaryTextRes= */ 0,
+                    /* summaryText= */ null,
+                    new BundleIcon.DrawableResource(0),
+                    /* bucket= */ 0,
+                    /* bucketType= */ 0),
+            new BundleSpec(
+                    /* key= */ "bundle_2",
+                    new BundleTitle.StringResource(0),
+                    /* summaryTextRes= */ 0,
+                    /* summaryText= */ null,
+                    new BundleIcon.DrawableResource(0),
+                    /* bucket= */ 0,
+                    /* bucketType= */ 0)
+            );
 
     List<String> mBundleIds = this.mBundleSpecs.stream()
             .map(BundleSpec::getKey)

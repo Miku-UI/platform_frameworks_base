@@ -21,6 +21,7 @@ import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.app.appfunctions.flags.Flags;
 import android.content.pm.SignedPackage;
+import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.ArrayMap;
@@ -34,12 +35,10 @@ import java.util.Objects;
  * A Parcelable that is a map of {@link SignedPackage} to a list of {@link SignedPackage} in
  * allowlist. It can be used in {@link AllowlistManager#RESPONSE_KEY_ALLOWED_PACKAGE_MULTI_MAP}
  * response to represent agent to target mapping.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
 public final class SignedPackageMultiMap implements Parcelable {
-
     private final Map<SignedPackage, List<SignedPackage>> mMap;
 
     /**
@@ -53,7 +52,10 @@ public final class SignedPackageMultiMap implements Parcelable {
 
     private SignedPackageMultiMap(Parcel in) {
         int size = in.readInt();
-        mMap = new ArrayMap<>(size);
+        if (size < 0) {
+            throw new BadParcelableException("Invalid map size: " + size);
+        }
+        mMap = new ArrayMap<>();
         for (int i = 0; i < size; i++) {
             SignedPackage key = in.readParcelable(SignedPackage.class.getClassLoader(),
                     SignedPackage.class);

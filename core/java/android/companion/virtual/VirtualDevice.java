@@ -21,6 +21,7 @@ import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_CAMERA;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_SENSORS;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -45,7 +46,7 @@ import java.lang.annotation.Target;
  */
 public final class VirtualDevice implements Parcelable {
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "DEVICE_PROFILE_", value = {
             DEVICE_PROFILE_UNKNOWN,
@@ -67,14 +68,13 @@ public final class VirtualDevice implements Parcelable {
     /**
      * A virtual device that has been created by Shell, typically for development / testing.
      */
-    @FlaggedApi(Flags.FLAG_PUBLIC_DEVICE_PROFILE)
+    @Hide
     public static final int DEVICE_PROFILE_SHELL = 0;
 
     /**
      * A virtual device that is used for app automation.
      */
-    // TODO(b/493126008): Link to some public doc once available.
-    @FlaggedApi(Flags.FLAG_PUBLIC_DEVICE_PROFILE)
+    @Hide
     public static final int DEVICE_PROFILE_COMPUTER_CONTROL = 1;
 
     /**
@@ -108,9 +108,8 @@ public final class VirtualDevice implements Parcelable {
     /**
      * Creates a new instance of {@link VirtualDevice}. Only to be used by the
      * VirtualDeviceManagerService.
-     *
-     * @hide
      */
+    @Hide
     public VirtualDevice(@NonNull IVirtualDevice virtualDevice, int id, @DeviceProfile int profile,
             @Nullable String persistentId, @Nullable String name,
             @Nullable CharSequence displayName) {
@@ -227,8 +226,6 @@ public final class VirtualDevice implements Parcelable {
 
     /**
      * Returns whether this device may have custom audio input device.
-     *
-     * @hide
      */
     @SystemApi
     public boolean hasCustomAudioInputSupport() {
@@ -248,8 +245,6 @@ public final class VirtualDevice implements Parcelable {
      *
      * @see Context#getDeviceId()
      * @see Context#createDeviceContext(int)
-     *
-     * @hide
      */
     @SystemApi
     public boolean hasCustomCameraSupport() {

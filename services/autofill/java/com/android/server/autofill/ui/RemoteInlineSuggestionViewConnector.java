@@ -52,6 +52,10 @@ final class RemoteInlineSuggestionViewConnector {
     @NonNull private final Runnable mOnInflateCallback;
     @NonNull private final Consumer<IntentSender> mStartIntentSenderFromClientApp;
 
+    @SuppressWarnings("unused") // keep a strong reference to prevent premature GC
+    @Nullable
+    private RemoteInlineSuggestionUi mRemoteInlineSuggestionUi;
+
     RemoteInlineSuggestionViewConnector(
             @NonNull InlineFillUi.InlineFillUiInfo inlineFillUiInfo,
             @NonNull InlinePresentation inlinePresentation,
@@ -127,5 +131,9 @@ final class RemoteInlineSuggestionViewConnector {
      */
     public void onStartIntentSender(IntentSender intentSender) {
         mStartIntentSenderFromClientApp.accept(intentSender);
+    }
+
+    void setRemoteInlineSuggestionUi(@Nullable RemoteInlineSuggestionUi ui) {
+        mRemoteInlineSuggestionUi = ui;
     }
 }

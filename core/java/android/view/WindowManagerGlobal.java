@@ -25,6 +25,7 @@ import static com.android.window.flags.Flags.currentAnimatorScaleUsesSharedMemor
 import static com.android.window.flags.Flags.returnWindowlessRootViewsInWmglobalGetwindowview;
 
 import android.animation.ValueAnimator;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -47,7 +48,6 @@ import android.util.ArraySet;
 import android.util.BoostFramework.ScrollOptimizer;
 import android.util.ListenerGroup;
 import android.util.Log;
-import android.util.Pair;
 import android.util.SparseArray;
 import android.view.inputmethod.InputMethodManager;
 import android.window.ITrustedPresentationListener;
@@ -67,6 +67,7 @@ import java.io.PrintWriter;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -82,8 +83,8 @@ import java.util.function.IntConsumer;
  * since it is bound to a context.
  *
  * @see WindowManagerImpl
- * @hide
  */
+@Hide
 public final class WindowManagerGlobal {
     private static final String TAG = "WindowManager";
 
@@ -120,9 +121,6 @@ public final class WindowManagerGlobal {
      */
     public static final int RELAYOUT_INSETS_PENDING = 0x1;
 
-    public static final int ADD_FLAG_IN_TOUCH_MODE = 0x1;
-    public static final int ADD_FLAG_APP_VISIBLE = 0x2;
-
     public static final int ADD_OKAY = 0;
     public static final int ADD_BAD_APP_TOKEN = -1;
     public static final int ADD_BAD_SUBWINDOW_TOKEN = -2;
@@ -149,10 +147,11 @@ public final class WindowManagerGlobal {
     @UnsupportedAppUsage
     @GuardedBy("mLock")
     private final ArrayList<View> mViews = new ArrayList<View>();
+
     /**
      * The {@link ListenerGroup} that is associated to {@link #mViews}.
-     * @hide
      */
+    @Hide
     @GuardedBy("mLock")
     private final ListenerGroup<List<View>> mWindowViewsListenerGroup =
             new ListenerGroup<>(new ArrayList<>(), new Handler(Looper.getMainLooper()));
@@ -532,7 +531,7 @@ public final class WindowManagerGlobal {
                 root.setView(view, wparams, panelParentView, userId);
                 mWindowViewsListenerGroup.accept(getWindowViews());
             } catch (RuntimeException e) {
-                final int viewIndex = (index >= 0) ? index : (mViews.size() - 1);
+                final int viewIndex = mViews.lastIndexOf(view);
                 // BadTokenException or InvalidDisplayException, clean up.
                 if (viewIndex >= 0) {
                     try {
@@ -632,7 +631,6 @@ public final class WindowManagerGlobal {
         ViewRootImpl root = mRoots.get(index);
         View view = root.getView();
 
-        root.getImeFocusController().onWindowDismissed();
         boolean deferred = root.die(immediate);
         if (view != null) {
             view.assignParent(null);
@@ -683,7 +681,7 @@ public final class WindowManagerGlobal {
         ThreadedRenderer.trimMemory(level);
     }
 
-    /** @hide */
+    @Hide
     public void trimCaches(@HardwareRenderer.CacheTrimLevel int level) {
         ThreadedRenderer.trimCaches(level);
     }
@@ -786,7 +784,7 @@ public final class WindowManagerGlobal {
         }
     }
 
-    /** @hide */
+    @Hide
     public void changeCanvasOpacity(IBinder token, boolean opaque) {
         if (token == null) {
             return;
@@ -801,7 +799,7 @@ public final class WindowManagerGlobal {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public SurfaceControl mirrorWallpaperSurface(int displayId) {
         try {
@@ -1062,43 +1060,146 @@ public final class WindowManagerGlobal {
     private final class TrustedPresentationListener extends
             ITrustedPresentationListener.Stub {
         private static int sId = 0;
-        private final ArrayMap<Consumer<Boolean>, Pair<Integer, Executor>> mListeners =
+        private static final class ListenerInfo {
+            final int mId;
+            final Executor mExecutor;
+            final IBinder mWindow;
+            final int mSignalMode;
+
+            ListenerInfo(int id, Executor executor, IBinder window, int signalMode) {
+                this.mId = id;
+                this.mExecutor = executor;
+                this.mWindow = window;
+                this.mSignalMode = signalMode;
+            }
+        }
+        private final ArrayMap<Consumer<Boolean>, ListenerInfo> mListeners =
                 new ArrayMap<>();
 
         private final Object mTplLock = new Object();
 
+        @Nullable
+        private ViewRootImpl getWindowlessRoot(@Nullable IBinder windowToken) {
+            if (windowToken == null) {
+                return null;
+            }
+            synchronized (mLock) {
+                for (int i = 0; i < mWindowlessRoots.size(); i++) {
+                    ViewRootImpl vri = mWindowlessRoots.get(i);
+                    if (Objects.equals(windowToken, vri.getWindowToken())) {
+                        return vri;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private boolean hasListenerWithSignalModeLocked(@NonNull IBinder window, int signalMode) {
+            for (int i = 0; i < mListeners.size(); i++) {
+                ListenerInfo info = mListeners.valueAt(i);
+                if (Objects.equals(info.mWindow, window) && info.mSignalMode == signalMode) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private @Nullable ListenerInfo removeListenerLocked(Consumer<Boolean> listener) {
+            var removedInfo = mListeners.remove(listener);
+            if (removedInfo == null) {
+                Log.i(TAG, "listener " + listener + " does not exist.");
+                return null;
+            }
+
+            try {
+                WindowManagerGlobal.getWindowManagerService()
+                        .unregisterTrustedPresentationListener(this, removedInfo.mId);
+            } catch (RemoteException e) {
+                e.rethrowFromSystemServer();
+            }
+            return removedInfo;
+        }
+
         private void addListener(IBinder window, TrustedPresentationThresholds thresholds,
                 Consumer<Boolean> listener, Executor executor) {
+            IBinder disableWindow = null;
+            IBinder enableWindow = null;
+
             synchronized (mTplLock) {
                 if (mListeners.containsKey(listener)) {
                     Log.i(TAG, "Updating listener " + listener + " thresholds to " + thresholds);
-                    removeListener(listener);
+                    ListenerInfo oldInfo = removeListenerLocked(listener);
+                    if (oldInfo != null
+                            && oldInfo.mSignalMode
+                                    == TrustedPresentationThresholds
+                                            .SIGNAL_MODE_VERIFIED_TRANSPARENT_REGION
+                            && !hasListenerWithSignalModeLocked(
+                                    oldInfo.mWindow, oldInfo.mSignalMode)) {
+                        disableWindow = oldInfo.mWindow;
+                    }
                 }
+                boolean hasListenerForSignalMode = hasListenerWithSignalModeLocked(
+                        window, thresholds.getSignalMode());
                 int id = sId++;
-                mListeners.put(listener, new Pair<>(id, executor));
+                mListeners.put(listener, new ListenerInfo(id, executor, window,
+                        thresholds.getSignalMode()));
                 try {
                     WindowManagerGlobal.getWindowManagerService()
                             .registerTrustedPresentationListener(window, this, thresholds, id);
                 } catch (RemoteException e) {
                     e.rethrowFromSystemServer();
                 }
+
+                if (thresholds.getSignalMode()
+                        == TrustedPresentationThresholds
+                                .SIGNAL_MODE_VERIFIED_TRANSPARENT_REGION
+                        && !hasListenerForSignalMode) {
+                    if (Objects.equals(disableWindow, window)) {
+                        disableWindow = null;
+                    } else {
+                        enableWindow = window;
+                    }
+                }
+            }
+
+            if (disableWindow != null) {
+                updateTransparencyVerificationForWindow(disableWindow, false);
+            }
+            if (enableWindow != null) {
+                updateTransparencyVerificationForWindow(enableWindow, true);
+            }
+        }
+
+        private void updateTransparencyVerificationForWindow(IBinder window,
+                boolean enable) {
+            ViewRootImpl targetVri = getWindowlessRoot(window);
+            if (targetVri != null
+                    && targetVri.mWindowSession instanceof WindowlessWindowManager wwm) {
+                wwm.requestTransparencyVerification(targetVri.mWindow, enable);
             }
         }
 
         private void removeListener(Consumer<Boolean> listener) {
+            boolean updateTransparencyVerification = false;
+            IBinder targetWindow = null;
             synchronized (mTplLock) {
-                var removedListener = mListeners.remove(listener);
-                if (removedListener == null) {
-                    Log.i(TAG, "listener " + listener + " does not exist.");
+                ListenerInfo removedInfo = removeListenerLocked(listener);
+                if (removedInfo == null) {
                     return;
                 }
 
-                try {
-                    WindowManagerGlobal.getWindowManagerService()
-                            .unregisterTrustedPresentationListener(this, removedListener.first);
-                } catch (RemoteException e) {
-                    e.rethrowFromSystemServer();
+                if (removedInfo.mSignalMode
+                        == TrustedPresentationThresholds
+                                .SIGNAL_MODE_VERIFIED_TRANSPARENT_REGION
+                        && !hasListenerWithSignalModeLocked(
+                                removedInfo.mWindow, removedInfo.mSignalMode)) {
+                    updateTransparencyVerification = true;
+                    targetWindow = removedInfo.mWindow;
                 }
+            }
+
+            if (updateTransparencyVerification && targetWindow != null) {
+                updateTransparencyVerificationForWindow(targetWindow, false);
             }
         }
 
@@ -1107,9 +1208,9 @@ public final class WindowManagerGlobal {
                 int[] outOfTrustedStateListenerIds) {
             ArrayList<Runnable> firedListeners = new ArrayList<>();
             synchronized (mTplLock) {
-                mListeners.forEach((listener, idExecutorPair) -> {
-                    final var listenerId =  idExecutorPair.first;
-                    final var executor = idExecutorPair.second;
+                mListeners.forEach((listener, info) -> {
+                    final var listenerId = info.mId;
+                    final var executor = info.mExecutor;
                     for (int id : inTrustedStateListenerIds) {
                         if (listenerId == id) {
                             firedListeners.add(() -> executor.execute(
@@ -1130,14 +1231,14 @@ public final class WindowManagerGlobal {
         }
     }
 
-    /** @hide */
+    @Hide
     public void addWindowlessRoot(ViewRootImpl impl) {
         synchronized (mLock) {
             mWindowlessRoots.add(impl);
         }
     }
 
-    /** @hide */
+    @Hide
     public void removeWindowlessRoot(ViewRootImpl impl) {
         synchronized (mLock) {
             mWindowlessRoots.remove(impl);

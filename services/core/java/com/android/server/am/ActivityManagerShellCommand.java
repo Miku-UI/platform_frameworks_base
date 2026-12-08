@@ -32,6 +32,8 @@ import static android.app.usage.UsageStatsManager.REASON_SUB_FORCED_SYSTEM_FLAG_
 import static android.content.pm.PackageManager.MATCH_ANY_USER;
 import static android.os.PowerWhitelistManager.TEMPORARY_ALLOWLIST_TYPE_FOREGROUND_SERVICE_ALLOWED;
 import static android.os.Process.INVALID_UID;
+import static android.os.Process.ROOT_UID;
+import static android.os.Process.SHELL_UID;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.window.DisplayAreaOrganizer.FEATURE_UNDEFINED;
 
@@ -39,8 +41,6 @@ import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_CRI
 import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_LOW;
 import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_MODERATE;
 import static com.android.internal.app.procstats.ProcessStats.ADJ_MEM_FACTOR_NORMAL;
-import static com.android.media.flags.Flags.FLAG_ENABLE_NOTIFYING_ACTIVITY_MANAGER_WITH_MEDIA_SESSION_STATUS_CHANGE;
-import static com.android.media.flags.Flags.enableNotifyingActivityManagerWithMediaSessionStatusChange;
 import static com.android.server.am.ActivityManagerDebugConfig.LOG_WRITER_INFO;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_AM;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_WITH_CLASS_NAME;
@@ -60,10 +60,10 @@ import android.app.ForegroundServiceDelegationOptions;
 import android.app.IActivityController;
 import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
-import android.app.IProcessObserver;
 import android.app.IStopUserCallback;
 import android.app.IUserSwitchObserver;
 import android.app.KeyguardManager;
+import android.app.ProcessObserver;
 import android.app.ProcessStateEnum;
 import android.app.ProfilerInfo;
 import android.app.RemoteServiceException.CrashedByAdbException;
@@ -97,8 +97,6 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
-import android.internal.perfetto.protos.Configuration.DeviceConfigurationProto;
-import android.internal.perfetto.protos.Configuration.GlobalConfigurationProto;
 import android.opengl.GLES10;
 import android.os.Binder;
 import android.os.Build;
@@ -117,6 +115,7 @@ import android.os.Trace;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.ZygoteProcess;
+import android.system.OsConstants;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -131,6 +130,8 @@ import android.view.Display;
 import android.window.SplashScreen;
 
 import com.android.internal.compat.CompatibilityChangeConfig;
+import com.android.internal.tracing.winscope.protos.Configuration.DeviceConfigurationProto;
+import com.android.internal.tracing.winscope.protos.Configuration.GlobalConfigurationProto;
 import com.android.internal.util.MemInfoReader;
 import com.android.server.LocalServices;
 import com.android.server.am.LowMemDetector.MemFactor;
@@ -142,6 +143,7 @@ import com.android.server.am.nano.VMInfo;
 import com.android.server.compat.PlatformCompat;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.utils.Slogf;
+import com.android.server.wm.AdbSecureLayerListener;
 
 import dalvik.annotation.optimization.NeverCompile;
 
@@ -167,7 +169,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -239,9 +240,6 @@ final class ActivityManagerShellCommand extends ShellCommand {
     private boolean mDebugLink;
 
     final boolean mDumping;
-
-    private static final String[] CAPABILITIES = {"start.suspend"};
-
 
     ActivityManagerShellCommand(ActivityManagerService service, boolean dumping) {
         mInterface = service;
@@ -468,6 +466,10 @@ final class ActivityManagerShellCommand extends ShellCommand {
                     return runGetBroadcastConstant(pw);
                 case "memory-limiter":
                     return runMemoryLimiter(pw);
+                case "gc":
+                    return runGarbageCollect();
+                case "secure-layer-notification":
+                    return secureLayerNotification(pw);
                 default:
                     return handleDefaultCommands(cmd);
             }
@@ -482,12 +484,6 @@ final class ActivityManagerShellCommand extends ShellCommand {
                 android.Manifest.permission.CHANGE_COMPONENT_ENABLED_STATE,
                 "runSetMediaForegroundService()");
         final PrintWriter err = getErrPrintWriter();
-        if (!enableNotifyingActivityManagerWithMediaSessionStatusChange()) {
-            err.println("Error: flag "
-                    + FLAG_ENABLE_NOTIFYING_ACTIVITY_MANAGER_WITH_MEDIA_SESSION_STATUS_CHANGE
-                    + " not enabled");
-            return -1;
-        }
         int userId = UserHandle.USER_CURRENT;
         final String cmd = getNextArgRequired();
         if ("inactive".equals(cmd) || "active".equals(cmd)) {
@@ -548,13 +544,14 @@ final class ActivityManagerShellCommand extends ShellCommand {
         }
         String vmName = System.getProperty("java.vm.name", "?");
         String vmVersion = System.getProperty("java.vm.version", "?");
+        List<String> systemCapabilities = getSystemCapabilities();
 
         if (outputAsProtobuf) {
             Capabilities capabilities = new Capabilities();
-            capabilities.values =  new Capability[CAPABILITIES.length];
-            for (int i = 0; i < CAPABILITIES.length; i++) {
+            capabilities.values =  new Capability[systemCapabilities.size()];
+            for (int i = 0; i < systemCapabilities.size(); i++) {
                 Capability cap = new Capability();
-                cap.name = CAPABILITIES[i];
+                cap.name = systemCapabilities.get(i);
                 capabilities.values[i] = cap;
             }
 
@@ -589,7 +586,7 @@ final class ActivityManagerShellCommand extends ShellCommand {
             // Unfortunately we don't have protobuf text format capabilities here.
             // Fallback to line separated list instead for text parser.
             pw.println("Format: 2");
-            for (String capability : CAPABILITIES) {
+            for (String capability : systemCapabilities) {
                 pw.println(capability);
             }
             for (String capability : Debug.getVmFeatureList()) {
@@ -602,6 +599,15 @@ final class ActivityManagerShellCommand extends ShellCommand {
             pw.println("vm_version:" + vmVersion);
         }
         return 0;
+    }
+
+    private List<String> getSystemCapabilities() {
+        final List<String> capabilities = new ArrayList<>();
+        capabilities.add("start.suspend");
+        if (Flags.enableGcCommandInActivityManager()) {
+            capabilities.add("gc");
+        }
+        return capabilities;
     }
 
     private Intent makeIntent(int defUser) throws URISyntaxException {
@@ -1448,16 +1454,16 @@ final class ActivityManagerShellCommand extends ShellCommand {
                 pw.println("Executing full compaction for " + app.mPid);
                 synchronized (mInternal.mProcLock) {
                     mInternal.getCachedAppOptimizer().compactApp(app,
-                            CachedAppOptimizer.CompactProfile.FULL,
-                            CachedAppOptimizer.CompactSource.SHELL, true);
+                            CachedAppOptimizer.COMPACT_PROFILE_FULL,
+                            CachedAppOptimizer.COMPACT_SOURCE_SHELL, true);
                 }
                 pw.println("Finished full compaction for " + app.mPid);
             } else if (isSomeCompact) {
                 pw.println("Executing some compaction for " + app.mPid);
                 synchronized (mInternal.mProcLock) {
                     mInternal.getCachedAppOptimizer().compactApp(app,
-                            CachedAppOptimizer.CompactProfile.SOME,
-                            CachedAppOptimizer.CompactSource.SHELL, true);
+                            CachedAppOptimizer.COMPACT_PROFILE_SOME,
+                            CachedAppOptimizer.COMPACT_SOURCE_SHELL, true);
                 }
                 pw.println("Finished some compaction for " + app.mPid);
             }
@@ -1481,10 +1487,10 @@ final class ActivityManagerShellCommand extends ShellCommand {
             }
             if (isFullCompact) {
                 mInternal.getCachedAppOptimizer().compactNative(
-                        CachedAppOptimizer.CompactProfile.FULL, pid);
+                        CachedAppOptimizer.COMPACT_PROFILE_FULL, pid);
             } else if (isSomeCompact) {
                 mInternal.getCachedAppOptimizer().compactNative(
-                        CachedAppOptimizer.CompactProfile.SOME, pid);
+                        CachedAppOptimizer.COMPACT_PROFILE_SOME, pid);
             } else {
                 getErrPrintWriter().println("Error: unknown compaction type '" + op + "'");
                 return -1;
@@ -2020,6 +2026,10 @@ final class ActivityManagerShellCommand extends ShellCommand {
     }
 
     int runStartInfoDetailedMonitoring(PrintWriter pw) throws RemoteException {
+        // Enforce WRITE_SECURE_SETTINGS consistent with other start/exit info commands to ensure
+        // that non-system apps cannot use this.
+        mInternal.enforceCallingPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS,
+                "runStartInfoDetailedMonitoring()");
         String opt;
         int userId = UserHandle.USER_CURRENT;
         while ((opt = getNextOption()) != null) {
@@ -2691,7 +2701,7 @@ final class ActivityManagerShellCommand extends ShellCommand {
                 try {
                     mPw.print(uid);
                     mPw.print(" procstate ");
-                    mPw.print(ProcessList.makeProcStateString(procState));
+                    mPw.print(ActivityManager.procStateToString(procState));
                     mPw.print(" seq ");
                     mPw.print(procStateSeq);
                     mPw.print(" capability ");
@@ -3097,7 +3107,7 @@ final class ActivityManagerShellCommand extends ShellCommand {
                 Slogf.d(TAG, "calling startUserInBackgroundWithListener(%d)", userId);
                 success = mInterface.startUserInBackgroundWithListener(userId, waiter);
             } else {
-                if (!UserManager.isVisibleBackgroundUsersEnabled()) {
+                if (!UserManager.isVisibleBackgroundFullUsersEnabled()) {
                     pw.println("Not supported");
                     return -1;
                 }
@@ -4385,7 +4395,7 @@ final class ActivityManagerShellCommand extends ShellCommand {
     private int runGetCurrentForegroundProcess(PrintWriter pw, IActivityManager iam)
             throws RemoteException {
 
-        ProcessObserver observer = new ProcessObserver(pw, iam);
+        ForegroundProcessObserver observer = new ForegroundProcessObserver(pw, iam);
         iam.registerProcessObserver(observer);
 
         final InputStream mInput = getRawInputStream();
@@ -4416,14 +4426,14 @@ final class ActivityManagerShellCommand extends ShellCommand {
         return 0;
     }
 
-    static final class ProcessObserver extends IProcessObserver.Stub {
+    static final class ForegroundProcessObserver extends ProcessObserver {
 
-        private PrintWriter mPw;
-        private IActivityManager mIam;
+        private final PrintWriter mPw;
+        private final IActivityManager mIam;
 
-        ProcessObserver(PrintWriter mPw, IActivityManager mIam) {
-            this.mPw = mPw;
-            this.mIam = mIam;
+        ForegroundProcessObserver(PrintWriter pw, IActivityManager iam) {
+            this.mPw = pw;
+            this.mIam = iam;
         }
 
         @Override
@@ -4443,19 +4453,6 @@ final class ActivityManagerShellCommand extends ShellCommand {
                     mPw.flush();
                 }
             }
-        }
-
-        @Override
-        public void onProcessStarted(int pid, int processUid, int packageUid, String packageName,
-                String processName) {
-        }
-
-        @Override
-        public void onForegroundServicesChanged(int pid, int uid, int serviceTypes) {
-        }
-
-        @Override
-        public void onProcessDied(int pid, int uid) {
         }
     }
 
@@ -4815,89 +4812,67 @@ final class ActivityManagerShellCommand extends ShellCommand {
         return 0;
     }
 
-    int runMemoryLimiter(PrintWriter pw) {
-        try {
-            String cmd = getNextArgRequired();
-            MemoryLimiter limiter = mInternal.getMemoryLimiter();
-            switch (cmd) {
-                case "ignore" -> {
-                    String uidString = getNextArgRequired();
-                    if (Objects.equals(uidString, "none")) {
-                        limiter.ignoreUid(MemoryLimiter.ALL_UIDS, false);
-                    } else if (Objects.equals(uidString, "all")) {
-                        limiter.ignoreUid(MemoryLimiter.ALL_UIDS, true);
-                    } else {
-                        try {
-                            limiter.ignoreUid(Integer.valueOf(uidString), true);
-                        } catch (NumberFormatException e) {
-                            getErrPrintWriter().println("Invalid UID: \"" + uidString + "\"");
-                            return -1;
-                        }
-                    }
-                }
+    int secureLayerNotification(PrintWriter pw) {
+        int callingUid = Binder.getCallingUid();
+        // this check is because of b/261709193 so likely can be removed when it's resolved
+        if (callingUid != ROOT_UID && callingUid != SHELL_UID) {
+            throw new SecurityException("command is only callable by ADB");
+        }
+        int taskId = -1;
+        int ownerUid = -1;
+        boolean isSecure = false;
+        boolean isProtected = false;
 
-                case "manual" -> {
-                    String pidStr = getNextArgRequired();
-                    String limitStr = getNextArgRequired();
-                    int pid;
-                    try {
-                        pid = Integer.parseInt(pidStr);
-                    } catch (NumberFormatException e) {
-                        getErrPrintWriter().println("Invalid PID: \"" + pidStr + "\"");
-                        return -1;
-                    }
-                    int limitPercent;
-                    if ("none".equals(limitStr)) {
-                        limitPercent = -1;
-                    } else {
-                        try {
-                            limitPercent = Integer.parseInt(limitStr);
-                        } catch (NumberFormatException e) {
-                            getErrPrintWriter().println("Invalid limit: \"" + limitStr + "\"");
-                            return -1;
-                        }
-                    }
-
-                    int uid = -1;
-                    synchronized (mInternal.mPidsSelfLocked) {
-                        ProcessRecord app = mInternal.mPidsSelfLocked.get(pid);
-                        if (app != null) {
-                            uid = app.uid;
-                        }
-                    }
-                    if (uid != -1) {
-                        limiter.setManualLimit(pid, uid, limitPercent);
-                    } else {
-                        getErrPrintWriter().println("Process not found for pid " + pid);
-                        return -1;
-                    }
-                }
-
-                case "status" -> {
-                    limiter.dump(pw);
-                }
-
+        String opt;
+        while ((opt = getNextOption()) != null) {
+            switch (opt) {
+                case "--task" -> taskId = Integer.parseInt(getNextArgRequired());
+                case "--uid" -> ownerUid = Integer.parseInt(getNextArgRequired());
+                case "--secure" -> isSecure = Boolean.parseBoolean(getNextArgRequired());
+                case "--protected" -> isProtected = Boolean.parseBoolean(getNextArgRequired());
                 default -> {
-                    getErrPrintWriter().println("Error: unknown sub-command \"" + cmd + "\"");
-                    return -1;
+                    pw.println("Error: Unknown option: " + opt);
+                    return 1;
                 }
             }
-        } catch (IllegalArgumentException e) {
-            getErrPrintWriter().println("Error: " + e.getMessage());
+        }
+
+        AdbSecureLayerListener.newLayerNotification(taskId, ownerUid, isSecure, isProtected);
+        pw.println("SecureLayerListener: Notified of a new layer: task=" + taskId + " uid="
+                + ownerUid + " secure=" + isSecure + " protected=" + isProtected);
+        pw.flush();
+        return 0;
+    }
+
+    int runMemoryLimiter(PrintWriter pw) {
+        return mInternal.getMemoryLimiter().shellCommand(mInternal, this);
+    }
+
+    @NeverCompile
+    int runGarbageCollect() throws RemoteException {
+        if (!Flags.enableGcCommandInActivityManager()) {
+            getErrPrintWriter().println("Error: Executing garbage collection not supported");
             return -1;
         }
+
+        final ProcessRecord app = getProcessFromShell();
+        if (app == null) {
+            return -1;
+        }
+
+        // Command to trigger garbage collection for a process. ART uses SIGUSR1 as the signal to GC
+        android.os.Process.sendSignalToProcessGroup(app.uid, app.mPid, OsConstants.SIGUSR1);
         return 0;
     }
 
     private static void showMemoryLimiterHelp(PrintWriter pw) {
-        pw.println("  memory-limiter <SUBCOMMAND>");
-        pw.println("      status: report the status of the limiter.");
-        pw.println("      ignore <UID|none|all>: do not configure limits for the UID.");
-        pw.println("          none: resume normal operation for all UIDs.");
-        pw.println("          all: ignore all processes (disable limiting globally).");
-        pw.println("      manual <PID> <PERCENT|none>: set a manual memory limit for a process.");
-        pw.println("          PERCENT: percentage of total RAM (1-99).");
-        pw.println("          none: remove the manual limit override.");
+        MemoryLimiter.showHelp(pw);
+    }
+
+    private static void showSecureLayerNotificationHelp(PrintWriter pw) {
+        pw.println("  secure-layer-notification [--task <TASK_ID>] [--uid <OWNER_UID>]");
+        pw.println("          [--secure <true|false>] [--protected <true|false>]");
+        pw.println("      Triggers a secure layer change notification with the given parameters.");
     }
 
     private Resources getResources(PrintWriter pw) throws RemoteException {
@@ -5371,12 +5346,17 @@ final class ActivityManagerShellCommand extends ShellCommand {
             pw.println("         --protobuf: format output using protobuffer");
             pw.println("  set-app-zygote-preload-timeout <TIMEOUT_IN_MS>");
             pw.println("         Set the timeout for preloading code in the app-zygote");
+            if (Flags.enableGcCommandInActivityManager()) {
+                pw.println("  gc <PROCESS>");
+                pw.println("         Trigger garbage collection for a process.");
+            }
             pw.println("  set-media-foreground-service inactive|active [--user USER_ID] <PACKAGE>"
                             + " <NOTIFICATION_ID>");
             pw.println("         Set an app's media service inactive or active.");
             pw.println("  clear-bad-process [--user USER_ID] <PROCESS_NAME>");
             pw.println("         Clears a process from the bad processes list.");
             showMemoryLimiterHelp(pw);
+            showSecureLayerNotificationHelp(pw);
             Intent.printIntentArgsHelp(pw, "");
         }
     }

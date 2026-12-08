@@ -18,6 +18,8 @@ package com.android.systemui.statusbar.notification.stack;
 
 import static android.view.WindowInsets.Type.ime;
 
+import static com.android.systemui.Flags.FLAG_ANIMATE_SHADE_LS_ALPHA;
+import static com.android.systemui.Flags.FLAG_NOTIF_FOCUSABLE_WITH_QS_OPEN;
 import static com.android.systemui.flags.SceneContainerFlagParameterizationKt.parameterizeSceneContainerFlag;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.ROWS_ALL;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.ROWS_GENTLE;
@@ -51,10 +53,14 @@ import static org.mockito.Mockito.when;
 
 import android.annotation.DimenRes;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.ComposeShader;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.FlagsParameterization;
 import android.testing.TestableLooper;
@@ -65,6 +71,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.test.filters.SmallTest;
@@ -78,8 +85,11 @@ import com.android.systemui.flags.EnableSceneContainer;
 import com.android.systemui.flags.FakeFeatureFlags;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.Flags;
+import com.android.systemui.headline.shared.EnableHeadline;
 import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.notifications.visualalerts.headsup.data.repository.HeadsUpRepository;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
 import com.android.systemui.shade.ShadeController;
@@ -90,13 +100,11 @@ import com.android.systemui.statusbar.SysuiStatusBarStateController;
 import com.android.systemui.statusbar.notification.collection.EntryAdapter;
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager;
 import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManager;
-import com.android.systemui.statusbar.notification.data.repository.HeadsUpRepository;
 import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeView;
 import com.android.systemui.statusbar.notification.footer.ui.view.FooterView;
 import com.android.systemui.statusbar.notification.headsup.AvalancheController;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
-import com.android.systemui.statusbar.notification.shared.NotificationThrottleHun;
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimBounds;
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape;
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationScrollViewModel.HeightSuppressionState;
@@ -123,6 +131,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -449,6 +458,54 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
         mStackScroller.updateStackEndHeightAndStackHeight(expansionFraction);
 
         // THEN stackHeight is changed by the expansion frac
+        verify(mAmbientState).setStackEndHeight(stackEndHeight);
+        verify(mAmbientState).setInterpolatedStackHeight(stackEndHeight * 0.75f);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags({
+        com.android.systemui.Flags.FLAG_DUAL_SHADE,
+        com.android.systemui.Flags.FLAG_DUAL_SHADE_NSSL_EXPANSION_FIX
+    })
+    public void updateStackEndHeightAndStackHeight_shadeExpanding_accordionDisabled() {
+        final float stackTop = 200f;
+        final float stackBottom = 1000f;
+        final float stackEndHeight = stackBottom - stackTop;
+        mAmbientState.setStackScrollTop(stackTop);
+        mAmbientState.setStackBounds(new YSpace(stackTop, stackBottom));
+        mAmbientState.setStatusBarState(StatusBarState.KEYGUARD);
+        mStackScroller.setUseAccordionExpansion(false);
+        clearInvocations(mAmbientState);
+
+        // WHEN shade is expanding
+        final float expansionFraction = 0.5f;
+        mStackScroller.updateStackEndHeightAndStackHeight(expansionFraction);
+
+        // THEN stackHeight is stackEndHeight directly (1:1 with expansion)
+        verify(mAmbientState).setStackEndHeight(stackEndHeight);
+        verify(mAmbientState).setInterpolatedStackHeight(stackEndHeight);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(com.android.systemui.Flags.FLAG_DUAL_SHADE)
+    @DisableFlags(com.android.systemui.Flags.FLAG_DUAL_SHADE_NSSL_EXPANSION_FIX)
+    public void updateStackEndHeightAndStackHeight_shadeExpanding_accordionDisabled_flagDisabled() {
+        final float stackTop = 200f;
+        final float stackBottom = 1000f;
+        final float stackEndHeight = stackBottom - stackTop;
+        mAmbientState.setStackScrollTop(stackTop);
+        mAmbientState.setStackBounds(new YSpace(stackTop, stackBottom));
+        mAmbientState.setStatusBarState(StatusBarState.KEYGUARD);
+        mStackScroller.setUseAccordionExpansion(false);
+        clearInvocations(mAmbientState);
+
+        // WHEN shade is expanding
+        final float expansionFraction = 0.5f;
+        mStackScroller.updateStackEndHeightAndStackHeight(expansionFraction);
+
+        // THEN stackHeight is changed by the expansion frac (falls back to classic 0.75f)
         verify(mAmbientState).setStackEndHeight(stackEndHeight);
         verify(mAmbientState).setInterpolatedStackHeight(stackEndHeight * 0.75f);
     }
@@ -797,60 +854,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
         verify(mNotificationRoundnessManager, never()).setClearAllInProgress(anyBoolean());
     }
 
-    @Test
-    public void testAddNotificationUpdatesSpeedBumpIndex() {
-        // initial state calculated == 0
-        assertEquals(0, mStackScroller.getSpeedBumpIndex());
-
-        // add notification that's before the speed bump
-        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
-        EntryAdapter entryAdapter = mock(EntryAdapter.class);
-        when(entryAdapter.isAmbient()).thenReturn(false);
-        when(row.getEntryAdapter()).thenReturn(entryAdapter);
-
-        mStackScroller.addContainerView(row);
-        // speed bump = 1
-        assertEquals(1, mStackScroller.getSpeedBumpIndex());
-    }
-
-    @Test
-    public void testAddAmbientNotificationNoSpeedBumpUpdate() {
-        // initial state calculated  == 0
-        assertEquals(0, mStackScroller.getSpeedBumpIndex());
-
-        // add notification that's after the speed bump
-        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
-        EntryAdapter entryAdapter = mock(EntryAdapter.class);
-        when(entryAdapter.isAmbient()).thenReturn(true);
-        when(row.getEntryAdapter()).thenReturn(entryAdapter);
-
-        mStackScroller.addContainerView(row);
-
-        // speed bump is set to 0
-        assertEquals(0, mStackScroller.getSpeedBumpIndex());
-    }
-
-    @Test
-    public void testRemoveNotificationUpdatesSpeedBump() {
-        // initial state calculated == 0
-        assertEquals(0, mStackScroller.getSpeedBumpIndex());
-
-        // add 3 notification that are after the speed bump
-        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
-        EntryAdapter entryAdapter = mock(EntryAdapter.class);
-        when(entryAdapter.isAmbient()).thenReturn(false);
-        when(row.getEntryAdapter()).thenReturn(entryAdapter);
-        mStackScroller.addContainerView(row);
-
-        // speed bump is 1
-        assertEquals(1, mStackScroller.getSpeedBumpIndex());
-
-        // remove the notification that was before the speed bump
-        mStackScroller.removeContainerView(row);
-
-        // speed bump is now 0
-        assertEquals(0, mStackScroller.getSpeedBumpIndex());
-    }
 
     @Test
     @DisableSceneContainer
@@ -1449,7 +1452,7 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
 
     @Test
     @EnableSceneContainer
-    public void testGenerateHeadsUpDisappearEvent_statusBarChipSetToFalse() {
+    public void testGenerateHeadsUpDisappearEvent_hasNoStatusBarChips() {
         // GIVEN NSSL is ready for HUN animations
         Consumer<Boolean> headsUpAnimatingAwayListener = mock(BooleanConsumer.class);
         ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
@@ -1463,16 +1466,34 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
 
     @Test
     @EnableSceneContainer
-    public void testGenerateHeadsUpDisappearEvent_statusBarChipSetToTrue() {
+    @EnableHeadline
+    public void testGenerateHeadsUpDisappearEvent_hasStatusBarChips_smallScreen() {
         // GIVEN NSSL is ready for HUN animations
         Consumer<Boolean> headsUpAnimatingAwayListener = mock(BooleanConsumer.class);
         ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
         prepareStackScrollerForHunAnimations(headsUpAnimatingAwayListener);
+        when(mStackScrollLayoutController.isLargeScreen()).thenReturn(false);
 
         mStackScroller.generateHeadsUpAnimation(
                 row, /* isHeadsUp = */ false, /* statusBarChipBounds= */ new RectF(0f, 0f, 1f, 1f));
 
         verify(row).setHasStatusBarChipDuringHeadsUpAnimation(true);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableHeadline
+    public void testGenerateHeadsUpDisappearEvent_hasStatusBarChips_largeScreen() {
+        // GIVEN NSSL is ready for HUN animations
+        Consumer<Boolean> headsUpAnimatingAwayListener = mock(BooleanConsumer.class);
+        ExpandableNotificationRow row = mock(ExpandableNotificationRow.class);
+        prepareStackScrollerForHunAnimations(headsUpAnimatingAwayListener);
+        when(mStackScrollLayoutController.isLargeScreen()).thenReturn(true);
+
+        mStackScroller.generateHeadsUpAnimation(
+                row, /* isHeadsUp = */ false, /* statusBarChipBounds= */ new RectF(0f, 0f, 1f, 1f));
+
+        verify(row).setHasStatusBarChipDuringHeadsUpAnimation(false);
     }
 
     @Test
@@ -1533,7 +1554,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(NotificationThrottleHun.FLAG_NAME)
     public void testGenerateHeadsUpAnimation_isSeenInShade_noAnimation() {
         // GIVEN NSSL is ready for HUN animations
         Consumer<Boolean> headsUpAnimatingAwayListener = mock(BooleanConsumer.class);
@@ -1575,7 +1595,14 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
+    @EnableHeadline
+    public void testRemoteHeadsUpWithoutAnimation() {
+        ExpandableNotificationRow firstRow = createRow();
+        mStackScroller.removeHeadsUpWithoutAnimation(firstRow.getKey());
+        verify(mStackScrollLayoutController).removeActiveHun(firstRow.getKey());
+    }
+
+    @Test
     public void testOverlapOnTop() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1604,7 +1631,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapOnTop_groupCollapsed() {
         ExpandableNotificationRow firstRow = createRowGroup();
         mStackScroller.addContainerView(firstRow);
@@ -1633,7 +1659,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapOnTop_groupExpanded() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -1674,7 +1699,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapOnBottom_groupExpanded_Transient() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -1721,7 +1745,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapOnBottom_whenTransient() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addTransientView(firstRow, 0);
@@ -1771,7 +1794,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_baseline() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1810,7 +1832,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_sorted() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1863,7 +1884,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_transient() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addTransientView(firstRow, 0);
@@ -1904,7 +1924,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_alpha() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1928,7 +1947,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_gone() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1953,7 +1971,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_opaque() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -1979,7 +1996,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_invisible() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -2003,7 +2019,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags(com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     public void testOverlapListCreation_collapsed_group() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -2036,7 +2051,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapListCreation_expanded_group() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -2071,7 +2085,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapListCreation_expanded_group_alpha() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -2107,7 +2120,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapListCreation_expanded_group_transient() {
         ExpandableNotificationRow parent = createRowGroup();
         mStackScroller.addContainerView(parent);
@@ -2146,7 +2158,6 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.systemui.Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT})
     public void testOverlapWhenOutOfBounds() {
         ExpandableNotificationRow firstRow = createRow();
         mStackScroller.addContainerView(firstRow);
@@ -2207,7 +2218,7 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
         when(row.getActualHeight()).thenReturn(200);
         when(row.getRemoteInputActionsContainerExpandedOffset()).thenReturn(50f);
         mTestableResources.addOverride(
-                com.android.internal.R.dimen.notification_2025_margin, 10);
+                com.android.internal.R.dimen.notification_margin, 10);
 
         // WHEN requestScrollToRemoteInput is called
         mStackScroller.requestScrollToRemoteInput(row);
@@ -2241,7 +2252,7 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
         when(parent.getTranslationY()).thenReturn(50f);
         when(row.getNotificationParent()).thenReturn(parent);
         mTestableResources.addOverride(
-                com.android.internal.R.dimen.notification_2025_margin, 10);
+                com.android.internal.R.dimen.notification_margin, 10);
 
         // WHEN requestScrollToRemoteInput is called for the grouped row
         mStackScroller.requestScrollToRemoteInput(row);
@@ -2412,13 +2423,13 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
         final int mMinimumPaddings = px(R.dimen.notification_side_paddings_single);
 
         // WHEN: split shade is disabled
-        mStackScroller.setSplitShade(false);
+        mStackScroller.setFullWidthShade(true);
         mStackScroller.updateSidePadding(1000);
         // THEN: side paddings are greater than minimum
         assertThat(mStackScroller.getSidePaddings()).isGreaterThan(mMinimumPaddings);
 
         // WHEN: split shade is enabled
-        mStackScroller.setSplitShade(true);
+        mStackScroller.setFullWidthShade(false);
         mStackScroller.updateSidePadding(1000);
         // THEN: side paddings are equal to minimum
         assertThat(mStackScroller.getSidePaddings()).isEqualTo(mMinimumPaddings);
@@ -2426,14 +2437,15 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
 
     @Test
     @EnableSceneContainer
-    public void testAlphaForLockscreenFadeIn_callsRequestChildrenUpdate() {
-        // Check that for 0f, requestChildrenUpdate is called
-        mStackScroller.setAlphaForLockscreenFadeIn(0f);
+    @DisableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testAlphaForLockscreenFadeIn_callsRequestChildrenUpdate_onlyFor0And1() {
+        // Check that for 1f, requestChildrenUpdate is called
+        mStackScroller.setAlphaForLockscreenFadeIn(1f);
         verify(mStackScroller).requestChildrenUpdate();
 
-        // Check that for 1f, requestChildrenUpdate is called
+        // Check that for 0f, requestChildrenUpdate is called
         clearInvocations(mStackScroller);
-        mStackScroller.setAlphaForLockscreenFadeIn(1f);
+        mStackScroller.setAlphaForLockscreenFadeIn(0f);
         verify(mStackScroller).requestChildrenUpdate();
 
         // Check that for other values, requestChildrenUpdate is not called
@@ -2443,11 +2455,776 @@ public class NotificationStackScrollLayoutTest extends SysuiTestCase {
     }
 
     @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testAlphaForLockscreenFadeIn_callsRequestChildrenUpdate_always() {
+        // Check that for 1f, requestChildrenUpdate is called
+        mStackScroller.setAlphaForLockscreenFadeIn(1f);
+        verify(mStackScroller).requestChildrenUpdate();
+
+        // Check that for 0f, requestChildrenUpdate is called
+        clearInvocations(mStackScroller);
+        mStackScroller.setAlphaForLockscreenFadeIn(0f);
+        verify(mStackScroller).requestChildrenUpdate();
+
+        // Check that for other values, requestChildrenUpdate is called
+        clearInvocations(mStackScroller);
+        mStackScroller.setAlphaForLockscreenFadeIn(0.5f);
+        verify(mStackScroller).requestChildrenUpdate();
+    }
+
+
+    @Test
     public void dump_justCreatedNssl_noCrash() {
         StringWriter stringWriter = new StringWriter();
 
         mStackScroller.dump(new PrintWriter(stringWriter), new String[0]);
 
         assertThat(stringWriter.toString()).isNotEmpty();
+    }
+
+    @Test
+    public void testSetAnimationsEnabled_false_clearsGroupTemporaryViews() {
+        // GIVEN: a group row child attached to NSSL
+        ExpandableNotificationRow groupRow = mKosmos.createRowGroup();
+        mStackScroller.addView(groupRow);
+        NotificationChildrenContainer childrenContainer = groupRow.getChildrenContainer();
+        ExpandableNotificationRow childRow = groupRow.getAttachedChildren().get(0);
+
+        // GIVEN: the child row is added as a transient view inside the children container
+        groupRow.removeChildNotification(childRow);
+        childRow.setTransientContainer(childrenContainer);
+        childrenContainer.addTransientView(childRow, 0);
+
+        assertEquals(1, childrenContainer.getTransientViewCount());
+
+        // WHEN: animations are disabled on NSSL
+        mStackScroller.setAnimationsEnabled(false);
+
+        // THEN: the group row's children container's transient views are cleared
+        assertEquals(0, childrenContainer.getTransientViewCount());
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void testFocusSearch_delegatesToParent() {
+        ViewGroup parent = spy(new FrameLayout(mContext));
+        parent.addView(mStackScroller);
+
+        View child = new View(mContext);
+        mStackScroller.addView(child);
+
+        View expectedNext = new View(mContext);
+        doReturn(expectedNext).when(parent).focusSearch(child, View.FOCUS_FORWARD);
+
+        View result = mStackScroller.focusSearch(child, View.FOCUS_FORWARD);
+
+        assertThat(result).isEqualTo(expectedNext);
+        verify(parent).focusSearch(child, View.FOCUS_FORWARD);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testGeneratePositionChangeEvents_skipIfTopPaddingAnimation() throws Exception {
+        mStackScroller.setAnimationsEnabled(true);
+        // GIVEN we have some children in NSSL
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+
+        // add notification
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // We need to set mTopPaddingNeedsAnimation = true
+        mStackScroller.setStackScrollTop(1234.0f);
+
+        // Check that mAnimationEvents is empty initially
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+
+        // WHEN we call generatePositionChangeEvents()
+        mStackScroller.generatePositionChangeEvents();
+
+        // Check that there no ANIMATION_TYPE_CHANGE_POSITION
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testGeneratePositionChangeEvents_skipIfShadeToLSAlphaAnimation() throws Exception {
+        mStackScroller.setAnimationsEnabled(true);
+        // GIVEN we have some children in NSSL
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+
+        // add notification
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // We need to set mTopPaddingNeedsAnimation = true
+        mStackScroller.setAlphaForLockscreenFadeIn(0.9f);
+
+        // Check that mAnimationEvents is empty initially
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+
+        // WHEN we call generatePositionChangeEvents()
+        mStackScroller.generatePositionChangeEvents();
+
+        // Check that there no ANIMATION_TYPE_CHANGE_POSITION
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+    }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testGeneratePositionChangeEvents_created_ifNoTopPaddingAnimation()
+            throws Exception {
+        mStackScroller.setAnimationsEnabled(true);
+        // GIVEN we have some children in NSSL
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+
+        // add notification
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // BUT mTopPaddingNeedsAnimation == false
+
+        // Check that mAnimationEvents is empty initially
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+
+        // WHEN we call generatePositionChangeEvents()
+        mStackScroller.generatePositionChangeEvents();
+
+        // Check that there are 2 events of type ANIMATION_TYPE_CHANGE_POSITION
+        assertEquals(2, mStackScroller.getAnimationEvents().size());
+        for (NotificationStackScrollLayout.AnimationEvent event :
+                    mStackScroller.getAnimationEvents()) {
+            assertEquals(
+                    NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION,
+                    event.animationType);
+            // Also check that they are for our rows
+            assertTrue(event.mChangingView == row1 || event.mChangingView == row2);
+        }
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void testGeneratePositionChangeEvents_created_ifNoShadeToLSAlphaAnimation()
+            throws Exception {
+        mStackScroller.setAnimationsEnabled(true);
+        // GIVEN we have some children in NSSL
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+
+        // add notification
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // BUT mShadeToLSNeedsAnimation == false
+
+        // Check that mAnimationEvents is empty initially
+        assertTrue(mStackScroller.getAnimationEvents().isEmpty());
+
+        // WHEN we call generatePositionChangeEvents()
+        mStackScroller.generatePositionChangeEvents();
+
+        // Check that there are 2 events of type ANIMATION_TYPE_CHANGE_POSITION
+        assertEquals(2, mStackScroller.getAnimationEvents().size());
+        for (NotificationStackScrollLayout.AnimationEvent event :
+                mStackScroller.getAnimationEvents()) {
+            assertEquals(
+                    NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_CHANGE_POSITION,
+                    event.animationType);
+            // Also check that they are for our rows
+            assertTrue(event.mChangingView == row1 || event.mChangingView == row2);
+        }
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_NOTIF_FOCUSABLE_WITH_QS_OPEN)
+    public void testChildrenFocusabilityAndA11y() {
+        // GIVEN: NSSL is not interactive initially to ensure setInteractive(true) triggers update
+        mStackScroller.setInteractive(false);
+        mStackScroller.setQsExpandFraction(1f);
+
+        ExpandableNotificationRow hunRow = createRow();
+        hunRow.setHeadsUp(true);
+        hunRow.setPinnedStatus(PinnedStatus.PinnedBySystem);
+        ExpandableNotificationRow nonHunRow = createRow();
+        nonHunRow.setHeadsUp(false);
+
+        mStackScroller.addContainerView(hunRow);
+        mStackScroller.addContainerView(nonHunRow);
+
+        // WHEN: NSSL is interactive
+        mStackScroller.setInteractive(true);
+
+        // THEN: Both are interactive
+        assertChildInteractive(hunRow, true);
+        assertChildInteractive(nonHunRow, true);
+
+        // WHEN: NSSL is NOT interactive
+        mStackScroller.setInteractive(false);
+
+        // THEN: HUN stays interactive, non-HUN is not
+        assertChildInteractive(hunRow, true);
+        assertChildInteractive(nonHunRow, false);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(FLAG_NOTIF_FOCUSABLE_WITH_QS_OPEN)
+    public void testChildrenFocusabilityAndA11y_flagDisabled() {
+        // GIVEN: NSSL is not interactive initially
+        mStackScroller.setInteractive(false);
+        mStackScroller.setQsExpandFraction(1f);
+
+        ExpandableNotificationRow hunRow = createRow();
+        hunRow.setHeadsUp(true);
+        hunRow.setPinnedStatus(PinnedStatus.PinnedBySystem);
+        ExpandableNotificationRow nonHunRow = createRow();
+        nonHunRow.setHeadsUp(false);
+
+        // Set initial state
+        hunRow.setFocusable(true);
+        nonHunRow.setFocusable(true);
+
+        mStackScroller.addContainerView(hunRow);
+        mStackScroller.addContainerView(nonHunRow);
+
+        // WHEN: NSSL is interactive
+        mStackScroller.setInteractive(true);
+
+        // THEN: Children focusability is NOT updated
+        assertThat(hunRow.isFocusable()).isTrue();
+        assertThat(nonHunRow.isFocusable()).isTrue();
+
+        // WHEN: NSSL is NOT interactive
+        mStackScroller.setInteractive(false);
+
+        // THEN: Children focusability is STILL NOT updated
+        assertThat(hunRow.isFocusable()).isTrue();
+        assertThat(nonHunRow.isFocusable()).isTrue();
+    }
+
+    private void assertChildInteractive(ExpandableView child, boolean interactive) {
+        assertThat(child.isFocusable()).isEqualTo(interactive);
+        assertThat(child.getDescendantFocusability())
+                .isEqualTo(
+                        interactive
+                                ? ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                                : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        assertThat(child.getImportantForAccessibility())
+                .isEqualTo(
+                        interactive
+                                ? View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(FLAG_ANIMATE_SHADE_LS_ALPHA)
+    public void generateRowStateAnimationEvents() {
+        // GIVEN: Shade is expanded, animations enabled
+        mStackScroller.setIsExpanded(true);
+        mStackScroller.setAnimationsEnabled(true);
+        // AND: new children added, positions have changed
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // WHEN
+        mStackScroller.generatePositionChangeEvents();
+
+        // THEN: Pending animation requests are generated
+        assertThat(mStackScroller.getAnimationEvents()).isNotEmpty();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void shadeCollapse_clearsRowStateAnimationRequests() {
+        // GIVEN: Shade is expanded, animations enabled
+        mStackScroller.setIsExpanded(true);
+        mStackScroller.setAnimationsEnabled(true);
+        // AND: new children added, positions have changed
+        ExpandableNotificationRow row1 = createRow();
+        ExpandableNotificationRow row2 = createRow();
+        mStackScroller.addContainerView(row1);
+        mStackScroller.addContainerView(row2);
+        mStackScroller.onUpdateRowStates();
+        mStackScroller.changeViewPosition(row1, 1);
+        mStackScroller.changeViewPosition(row2, 0);
+
+        // WHEN: Shade is collapsed
+        mStackScroller.setIsExpanded(false);
+
+        // THEN: Pending animation requests are cleared, no AnimationEvents are generated
+        mStackScroller.generatePositionChangeEvents();
+        assertThat(mStackScroller.getAnimationEvents()).isEmpty();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void generateGoToFullShadeAnimationEvents() {
+        // GIVEN: Shade is expanded, animations enabled
+        mStackScroller.setIsExpanded(true);
+        mStackScroller.setAnimationsEnabled(true);
+        // AND: goToFullShade animation is requested
+        mStackScroller.animateGoToFullShade();
+
+        // WHEN
+        mStackScroller.generateGoToFullShadeEvent();
+
+        // THEN: Pending animation requests are generated
+        assertThat(mStackScroller.getAnimationEvents()).isNotEmpty();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void shadeCollapse_clearsGoToFullShadeAnimationRequests() {
+        // GIVEN: Shade is expanded, animations enabled
+        mStackScroller.setIsExpanded(true);
+        mStackScroller.setAnimationsEnabled(true);
+        // AND: goToFullShade animation is requested
+        mStackScroller.animateGoToFullShade();
+
+        // WHEN: Shade is collapsed
+        mStackScroller.setIsExpanded(false);
+
+        // THEN: Pending animation requests are cleared, no AnimationEvents are generated
+        mStackScroller.generateGoToFullShadeEvent();
+        assertThat(mStackScroller.getAnimationEvents()).isEmpty();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void shadeCollapse_removesTransientViewsWhenClearingAnimations() {
+        // GIVEN: Shade is expanded, animations enabled
+        mStackScroller.setIsExpanded(true);
+        mStackScroller.setAnimationsEnabled(true);
+
+        // AND: a row is populated and removed (simulating animation out)
+        ExpandableNotificationRow row = createRow();
+        mStackScroller.addContainerView(row);
+
+        // Simulate what StackStateAnimator does during a removal animation:
+        // The row is removed from the parent but kept around as a transient view to animate out.
+        mStackScroller.removeContainerView(row);
+        mStackScroller.addTransientView(row, 0);
+        row.setTransientContainer(mStackScroller);
+
+        assertThat(row.getTransientContainer()).isNotNull();
+
+        // WHEN: Shade is collapsed
+        mStackScroller.setIsExpanded(false);
+
+        // THEN: Transient Views are cleared.
+        assertThat(row.getTransientContainer()).isNull();
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_shelfVisibleInShade_setsCompositeShaderOnOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, shelf visible in expanded
+        // shade
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 600f, /* bottom= */ 2600f);
+
+        when(mNotificationShelf.getVisibility()).thenReturn(View.VISIBLE);
+        doReturn(100).when(mNotificationShelf).getActualHeight();
+        doReturn(2300f).when(mNotificationShelf).getTranslationY();
+        when(mAmbientState.isOnKeyguard()).thenReturn(false);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: setCompositeShader is called
+        verify(sectionOverlay).setCompositeShader(any(ComposeShader.class));
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_hunPresent_setsCompositeShaderOnOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, HUN present
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 100f, /* bottom= */ 600f);
+
+        ExpandableNotificationRow hun = mock(ExpandableNotificationRow.class);
+        mStackScroller.setTopHeadsUpRow(hun);
+        when(hun.getTranslationY()).thenReturn(0f);
+        when(hun.getActualHeight()).thenReturn(250);
+        when(hun.isHeadsUpState()).thenReturn(true);
+
+        when(mAmbientState.isOnKeyguard()).thenReturn(false);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: setCompositeShader is called
+        verify(sectionOverlay).setCompositeShader(any(ComposeShader.class));
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_hunAndShelfPresent_setsCompositeShaderOnOverlay() {
+        // Given: both HUN and shelf are present and close to the highlighted section
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 100f, /* bottom= */ 2600f);
+
+        ExpandableNotificationRow hun = mock(ExpandableNotificationRow.class);
+        mStackScroller.setTopHeadsUpRow(hun);
+        when(hun.getTranslationY()).thenReturn(0f);
+        when(hun.getActualHeight()).thenReturn(250);
+        when(hun.isHeadsUpState()).thenReturn(true);
+
+        when(mNotificationShelf.getVisibility()).thenReturn(View.VISIBLE);
+        doReturn(100).when(mNotificationShelf).getActualHeight();
+        doReturn(2300f).when(mNotificationShelf).getTranslationY();
+
+        when(mAmbientState.isOnKeyguard()).thenReturn(false);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: setCompositeShader is called with a ComposeShader
+        verify(sectionOverlay).setCompositeShader(any(ComposeShader.class));
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_onKeyguard_clearsCompositeShaderOnOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, but on Keyguard lockscreen
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 500f, /* bottom= */ 2600f);
+
+        when(mNotificationShelf.getVisibility()).thenReturn(View.VISIBLE);
+        doReturn(100).when(mNotificationShelf).getActualHeight();
+        doReturn(2300f).when(mNotificationShelf).getTranslationY();
+        when(mAmbientState.isOnKeyguard()).thenReturn(true); // On lockscreen
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: fade is suppressed on lockscreen (setCompositeShader is called with null)
+        verify(sectionOverlay).setCompositeShader(null);
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_shelfGone_clearsCompositeShaderOnOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, but shelf is hidden/GONE
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 600f, /* bottom= */ 1100f);
+
+        when(mNotificationShelf.getVisibility()).thenReturn(View.GONE); // Shelf hidden
+        when(mAmbientState.isOnKeyguard()).thenReturn(false);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: composite shader is set to null
+        verify(sectionOverlay).setCompositeShader(null);
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_highlightsSectionEmpty_hidesSectionOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, but section has no visible
+        // items
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupEmptyNotificationSectionMock();
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: show is never called and hide(false) is called
+        verify(sectionOverlay, never()).show(anyBoolean());
+        verify(sectionOverlay).hide(/* animated= */ false);
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_highlightsSectionHasItems_showsSectionOverlay() {
+        // Given: SectionOverlay returned by NotificationSectionsManager and section has visible
+        // items
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 600f, /* bottom= */ 1100f);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: show(true) is called on the overlay, hide is never called
+        verify(sectionOverlay).show(/* animated= */ true);
+        verify(sectionOverlay, never()).hide(anyBoolean());
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_highlightsSection_onLockscreen_usesClippingForBounds() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, with bottom notif clipped
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(
+                /* top= */ 1450f, /* bottom= */ 1950f, /* clipTop= */ 0, /* clipBottom= */ 250);
+
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+        when(mAmbientState.isOnKeyguard()).thenReturn(true);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: setBounds accounts for the clipping
+        verify(sectionOverlay.getDrawable()).setBounds(anyInt(), eq(1450), anyInt(), eq(1700));
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_highlightsSection_notOnLockscreen_ignoresClipping() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, with bottom notif clipped
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(
+                /* top= */ 1450f, /* bottom= */ 1950f, /* clipTop= */ 0, /* clipBottom= */ 250);
+
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+        when(mAmbientState.isOnKeyguard()).thenReturn(false);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: setBounds ignores clipping
+        verify(sectionOverlay.getDrawable()).setBounds(anyInt(), eq(1450), anyInt(), eq(1950));
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_expansionLessOrEq70_hidesSectionOverlayWithoutAnimation() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, section has visible items
+        // but expansion is less than or equal to 0.7f
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 600f, /* bottom= */ 1100f);
+        when(mAmbientState.getExpansionFraction()).thenReturn(0.7f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: hide(false) is called on the overlay, show is never called
+        verify(sectionOverlay, never()).show(anyBoolean());
+        verify(sectionOverlay).hide(/* animated= */ false);
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_expansionLess1_hidesSectionOverlayWithAnimation() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, section has visible items
+        // and expansion is greater than 0.7 but less than 1f
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 600f, /* bottom= */ 1100f);
+        when(mAmbientState.getExpansionFraction()).thenReturn(0.9f);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: hide(true) is called on the overlay, show is never called
+        verify(sectionOverlay, never()).show(anyBoolean());
+        verify(sectionOverlay).hide(/* animated= */ true);
+    }
+
+    @Test
+    @EnableFlags({
+        android.app.Flags.FLAG_HIGHLIGHTS_SECTION_UI,
+        android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH
+    })
+    public void dispatchDraw_isDozing_hidesSectionOverlayWithAnimation() {
+        // Given: SectionOverlay returned by NotificationSectionsManager, section has visible items
+        // and expansion is 1.0f but the device is dozing
+        SectionOverlay sectionOverlay = setupSectionOverlayMock();
+        setupNotificationSectionMock(/* top= */ 500f, /* bottom= */ 1100f);
+        when(mAmbientState.getExpansionFraction()).thenReturn(1.0f);
+        when(mAmbientState.isDozing()).thenReturn(true);
+
+        // When: dispatchDraw is called
+        Canvas canvas = mock(Canvas.class);
+        mStackScroller.dispatchDraw(canvas);
+
+        // Then: hide(true) is called on the overlay, show is never called
+        verify(sectionOverlay, never()).show(anyBoolean());
+        verify(sectionOverlay).hide(/* animated= */ true);
+    }
+
+    private void setupEmptyNotificationSectionMock() {
+        NotificationSection section = mock(NotificationSection.class);
+        when(section.getFirstVisibleChild()).thenReturn(null);
+        when(section.getLastVisibleChild()).thenReturn(null);
+        when(section.isEmpty()).thenReturn(true);
+        when(section.isNotEmpty()).thenReturn(false);
+        when(mNotificationSectionsManager.getSection(anyInt())).thenReturn(section);
+        mStackScroller.mOverlaySection = section;
+        mStackScrollerInternal.mOverlaySection = section;
+    }
+
+    private void setupNotificationSectionMock(float top, float bottom) {
+        setupNotificationSectionMock(top, bottom, /* clipTop= */ 0, /* clipBottom= */ 0);
+    }
+
+    private void setupNotificationSectionMock(
+            float top, float bottom, int clipTop, int clipBottom) {
+        NotificationSection section = mock(NotificationSection.class);
+
+        ExpandableNotificationRow firstChild = mock(ExpandableNotificationRow.class);
+        ExpandableNotificationRow lastChild = mock(ExpandableNotificationRow.class);
+        when(section.getFirstVisibleChild()).thenReturn(firstChild);
+        when(section.getLastVisibleChild()).thenReturn(lastChild);
+
+        when(section.isEmpty()).thenReturn(false);
+        when(section.isNotEmpty()).thenReturn(true);
+
+        when(firstChild.getTranslationY()).thenReturn(top);
+        when(firstChild.getClipTopAmount()).thenReturn(clipTop);
+        float lastChildHeight = 250f;
+        when(lastChild.getTranslationY()).thenReturn(bottom - lastChildHeight);
+        when(lastChild.getActualHeight()).thenReturn((int) lastChildHeight);
+        when(lastChild.getClipBottomAmount()).thenReturn(clipBottom);
+
+        when(mNotificationSectionsManager.getSection(anyInt())).thenReturn(section);
+        mStackScroller.mOverlaySection = section;
+        mStackScrollerInternal.mOverlaySection = section;
+    }
+
+    private SectionOverlay setupSectionOverlayMock() {
+        SectionOverlay sectionOverlay = mock(SectionOverlay.class);
+        Drawable mockDrawable = mock(Drawable.class);
+        when(sectionOverlay.getDrawable()).thenReturn(mockDrawable);
+
+        final AtomicBoolean showing = new AtomicBoolean(false);
+        when(sectionOverlay.isShowing()).thenAnswer(inv -> showing.get());
+        doAnswer(
+                        inv -> {
+                            showing.set(true);
+                            return null;
+                        })
+                .when(sectionOverlay)
+                .show(anyBoolean());
+        doAnswer(
+                        inv -> {
+                            showing.set(false);
+                            return null;
+                        })
+                .when(sectionOverlay)
+                .hide(anyBoolean());
+
+        when(mNotificationSectionsManager.getSectionOverlay()).thenReturn(sectionOverlay);
+        mStackScroller.mSectionOverlay = sectionOverlay;
+        mStackScrollerInternal.mSectionOverlay = sectionOverlay;
+        return sectionOverlay;
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void setPlaceholderAlpha_updatesAlphaAndRequestsChildrenUpdate() {
+        // Assert initial state
+        mAmbientState.setPlaceholderAlpha(1f);
+        clearInvocations(mStackScroller);
+
+        // When setting to a different alpha
+        mStackScroller.setPlaceholderAlpha(0.5f);
+
+        // Then
+        assertThat(mAmbientState.getPlaceholderAlpha()).isEqualTo(0.5f);
+        verify(mStackScroller).requestChildrenUpdate();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void setPlaceholderAlpha_sameAlpha_doesNotRequestChildrenUpdate() {
+        // Given existing alpha
+        mAmbientState.setPlaceholderAlpha(0.5f);
+        clearInvocations(mStackScroller);
+
+        // When setting to the same alpha again
+        mStackScroller.setPlaceholderAlpha(0.5f);
+
+        // Then no layout update requested
+        verify(mStackScroller, never()).requestChildrenUpdate();
+    }
+
+    @Test
+    public void setDozing_AmbientStateUpdated() {
+        mAmbientState.setDozing(false);
+        clearInvocations(mStackScroller);
+
+        mStackScroller.setDozing(true);
+
+        verify(mAmbientState).setDozing(true);
+        // TODO: add logic for rows sozing state check.
     }
 }

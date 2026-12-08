@@ -18,6 +18,7 @@ package com.android.systemui.customization.clocks.view
 
 import android.content.Context
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -26,7 +27,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.constraintlayout.widget.ConstraintSet.BOTTOM
@@ -36,6 +43,7 @@ import androidx.constraintlayout.widget.ConstraintSet.START
 import androidx.constraintlayout.widget.ConstraintSet.TOP
 import androidx.constraintlayout.widget.ConstraintSet.WRAP_CONTENT
 import com.android.compose.animation.scene.MovableElementContentScope
+import com.android.compose.animation.scene.MovableElementKey
 import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.customization.clocks.utils.ContextUtils.getSafeStatusBarHeight
 import com.android.systemui.plugins.keyguard.ui.clocks.AodClockBurnInModel
@@ -46,26 +54,35 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscre
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.plugins.keyguard.ui.composable.elements.MovableLockscreenElement
-import kotlin.collections.List
 
 /** A ClockFaceLayout that applies the default lockscreen layout to a single view */
 open class DefaultClockFaceLayout(val view: View) : ClockFaceLayout {
     override val views = listOf(view)
 
-    var smallClockModifier: MovableElementContentScope.() -> Modifier = { Modifier }
-    var largeClockModifier: MovableElementContentScope.() -> Modifier = { Modifier }
-    override val elements: List<MovableLockscreenElement> by lazy {
-        if (view.id == ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE) {
-            listOf(LargeClockElement())
-        } else {
-            listOf(SmallClockElement())
+    // Adding arguments to these lambdas can cause R8 to assume those arguments should always be
+    // null when they are unused by some plugin apks. It'll insert checks to enforce that
+    // assumption, which can cause runtime crashes.
+    var smallClockModifier: () -> Modifier = { Modifier }
+    var largeClockModifier: () -> Modifier = { Modifier }
+
+    override val elements: List<ClockElement> by lazy { listOf(clockElement) }
+    val clockElement: ClockElement by lazy {
+        when (view.id) {
+            ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE -> LargeClockElement()
+            ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL -> SmallClockElement()
+            else -> {
+                Log.e("DefaultClockFaceLayout", "Invalid clock view id: ${view.id}")
+                SmallClockElement()
+            }
         }
     }
 
-    private inner class SmallClockElement : MovableLockscreenElement {
-        override val key = LockscreenElementKeys.Clock.Small
+    inner class SmallClockElement : ClockElement() {
         override val context: Context = view.context
-        override val source = ElementSource.DYNAMIC
+
+        // This is lazily returned to avoid an issue with R8 null enforcement.
+        override val key: MovableElementKey
+            get() = LockscreenElementKeys.Clock.Small
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
@@ -81,37 +98,57 @@ open class DefaultClockFaceLayout(val view: View) : ClockFaceLayout {
                 view.textDirection = View.TEXT_DIRECTION_LTR
             }
 
-            ClockView(
-                view,
-                Modifier.wrapContentWidth()
-                    .fillMaxHeight()
-                    .then(contentScope.smallClockModifier())
-                    .burnInAware(isClock = true)
-                    .nonAuthUI(),
-            )
+            invalidate =
+                clockView(
+                    view,
+                    Modifier.wrapContentWidth()
+                        .fillMaxHeight()
+                        .then(smallClockModifier())
+                        .burnInAware(isClock = true)
+                        .nonAuthUI(),
+                )
         }
     }
 
-    private inner class LargeClockElement : MovableLockscreenElement {
-        override val key = LockscreenElementKeys.Clock.Large
+    inner class LargeClockElement : ClockElement() {
         override val context: Context = view.context
-        override val source = ElementSource.DYNAMIC
+
+        // This is lazily returned to avoid an issue with R8 null enforcement.
+        override val key: MovableElementKey
+            get() = LockscreenElementKeys.Clock.Large
 
         @Composable
         override fun LockscreenScope<MovableElementContentScope>.LockscreenElement() {
-            ClockView(
-                view,
-                Modifier.wrapContentSize()
-                    .then(contentScope.largeClockModifier())
-                    .burnInAware(isClock = true)
-                    .nonAuthUI(),
-            )
+            invalidate =
+                clockView(
+                    view,
+                    Modifier.wrapContentSize()
+                        .then(largeClockModifier())
+                        .burnInAware(isClock = true)
+                        .nonAuthUI(),
+                )
         }
     }
 
     companion object {
+        abstract class ClockElement : MovableLockscreenElement {
+            override val source = ElementSource.DYNAMIC
+            var invalidate: () -> Unit = {}
+                protected set
+        }
+
         @Composable
-        fun ClockView(view: View?, modifier: Modifier = Modifier) {
+        fun clockView(view: View?, modifier: Modifier = Modifier): () -> Unit {
+            // This provides an exlicit trigger which refreshes the composable. This is
+            // used to avoid stuttering on the second hand on the analog clock, as it's
+            // position updates every frame while lockscreen is visible.
+            var invalidationTrigger by remember { mutableStateOf(false) }
+            val listener = remember {
+                fun() {
+                    invalidationTrigger = !invalidationTrigger
+                }
+            }
+
             AndroidView(
                 factory = {
                     FrameLayout(it).apply {
@@ -129,8 +166,19 @@ open class DefaultClockFaceLayout(val view: View) : ClockFaceLayout {
                         parent.addView(view)
                     } ?: run { parent.removeAllViews() }
                 },
-                modifier = modifier,
+                modifier =
+                    modifier.layout { measurable, constraints ->
+                        if (!isLookingAhead) {
+                            @Suppress("UNUSED_EXPRESSION") invalidationTrigger
+                        }
+
+                        measurable.measure(constraints).run {
+                            layout(width, height) { place(IntOffset.Zero) }
+                        }
+                    },
             )
+
+            return listener
         }
     }
 

@@ -21,11 +21,13 @@ import android.util.Log
 import android.util.MathUtils
 import androidx.compose.runtime.Stable
 import com.android.internal.widget.LockPatternUtils
+import com.android.systemui.Flags
 import com.android.systemui.bouncer.data.repository.KeyguardBouncerRepository
 import com.android.systemui.common.shared.model.NotificationContainerBounds
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.data.repository.KeyguardRepository
 import com.android.systemui.keyguard.shared.model.BiometricUnlockModel
 import com.android.systemui.keyguard.shared.model.CameraLaunchSourceModel
@@ -33,6 +35,8 @@ import com.android.systemui.keyguard.shared.model.CameraLaunchType
 import com.android.systemui.keyguard.shared.model.DozeStateModel
 import com.android.systemui.keyguard.shared.model.DozeStateModel.Companion.isDozeOff
 import com.android.systemui.keyguard.shared.model.DozeTransitionModel
+import com.android.systemui.keyguard.shared.model.DreamStartReason
+import com.android.systemui.keyguard.shared.model.DreamingModel
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.shared.model.KeyguardState.ALTERNATE_BOUNCER
@@ -47,13 +51,14 @@ import com.android.systemui.keyguard.shared.model.StatusBarState
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.ShadeDisplayAware
-import com.android.systemui.shade.data.repository.ShadeConfigRepository
 import com.android.systemui.shade.data.repository.ShadeRepository
+import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
+import com.android.systemui.util.compose.state.SnapshotFlowBuilder
 import com.android.systemui.util.kotlin.sample
 import com.android.systemui.wallpapers.domain.interactor.WallpaperFocalAreaInteractor
 import javax.inject.Inject
@@ -75,6 +80,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -99,10 +105,10 @@ constructor(
     bouncerRepository: KeyguardBouncerRepository,
     private val wallpaperFocalAreaInteractor: WallpaperFocalAreaInteractor,
     @ShadeDisplayAware configurationInteractor: ConfigurationInteractor,
+    private val shadeModeInteractor: ShadeModeInteractor,
     shadeRepository: ShadeRepository,
-    shadeConfigRepository: ShadeConfigRepository,
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
-    sceneInteractorProvider: Provider<SceneInteractor>,
+    sceneInteractorProvider: Provider<LegacySceneInteractor>,
     private val fromGoneTransitionInteractor: Provider<FromGoneTransitionInteractor>,
     private val fromLockscreenTransitionInteractor: Provider<FromLockscreenTransitionInteractor>,
     private val fromOccludedTransitionInteractor: Provider<FromOccludedTransitionInteractor>,
@@ -111,6 +117,7 @@ constructor(
         Provider<FromAlternateBouncerTransitionInteractor>,
     private val lockPatternUtils: LockPatternUtils,
     @Application applicationScope: CoroutineScope,
+    @Main private val snapshotFlowBuilder: SnapshotFlowBuilder,
 ) {
     // TODO(b/296118689): move to a repository
     private val _notificationPlaceholderBounds = MutableStateFlow(NotificationContainerBounds())
@@ -123,9 +130,9 @@ constructor(
                 keyguardTransitionInteractor.isInTransition(
                     edge = Edge.create(from = LOCKSCREEN, to = AOD)
                 ),
-                shadeConfigRepository.legacyUseSplitShade,
+                shadeModeInteractor.isFullWidthShadeFlow,
                 configurationInteractor.dimensionPixelSize(R.dimen.keyguard_split_shade_top_margin),
-            ) { bounds, isTransitioningToAod, useSplitShade, keyguardSplitShadeTopMargin ->
+            ) { bounds, isTransitioningToAod, isFullWidthShade, keyguardSplitShadeTopMargin ->
                 if (isTransitioningToAod) {
                     // Keep bounds stable during this transition, to prevent cases like smartspace
                     // popping in and adjusting the bounds. A prime example would be media playing,
@@ -133,13 +140,13 @@ constructor(
                     return@combineTransform
                 }
 
-                // We offset the placeholder bounds by the configured top margin to account for
-                // legacy placement behavior within notifications for splitshade.
                 emit(
-                    if (useSplitShade) {
-                        bounds.copy(bottom = bounds.bottom - keyguardSplitShadeTopMargin)
-                    } else {
+                    if (isFullWidthShade) {
                         bounds
+                    } else {
+                        // We offset the placeholder bounds by the configured top margin to account
+                        // for legacy placement behavior within notifications for splitshade.
+                        bounds.copy(bottom = bounds.bottom - keyguardSplitShadeTopMargin)
                     }
                 )
             }
@@ -155,8 +162,15 @@ constructor(
         _notificationPlaceholderBounds.value = position
     }
 
+    fun setSystemReady(value: Boolean) {
+        repository.setSystemReady(value)
+    }
+
     /** Whether the system is in doze mode. */
     val isDozing: StateFlow<Boolean> = repository.isDozing
+
+    /** Whether the system is ready. */
+    val isSystemReady: StateFlow<Boolean> = repository.isSystemReady
 
     /** Receive an event for doze time tick */
     val dozeTimeTick: Flow<Long> = repository.dozeTimeTick
@@ -175,14 +189,11 @@ constructor(
                     keyguardTransitionInteractor.transitionValue(
                         if (isAodAvailable) AOD else DOZING
                     ),
-                    keyguardTransitionInteractor.isInTransition(
-                        edge = Edge.create(from = Scenes.Occluded, to = AOD)
-                    ),
-                    keyguardTransitionInteractor.isInTransition(
-                        edge = Edge.create(from = AOD, to = Scenes.Occluded)
-                    ),
-                ) { dozeAmt, isTransitioningToAod, isTransitioningFromAod ->
-                    if (isTransitioningToAod || isTransitioningFromAod) {
+                    sceneInteractorProvider.get().transitionStateFlow.map {
+                        it.isTransitioningBetween(Scenes.Occluded, Scenes.Lockscreen)
+                    },
+                ) { dozeAmt, isTransitioningBetweenOccluded ->
+                    if (dozeAmt > 0 && isTransitioningBetweenOccluded) {
                         return@combine 1f
                     } else {
                         return@combine dozeAmt
@@ -201,21 +212,33 @@ constructor(
     val isPulsing: Flow<Boolean> = dozeTransitionModel.map { it.to == DozeStateModel.DOZE_PULSING }
 
     /** Whether the system is dreaming with an overlay active */
+    @Deprecated("Use dreamingModel instead")
     val isDreamingWithOverlay: Flow<Boolean> = repository.isDreamingWithOverlay
+
+    /**
+     * Observable for whether the device is dreaming with associated metadata.
+     *
+     * **Note**: This maps to whether a dream service is running, and **not a dream activity**. See
+     * the [DreamingModel] documentation for exactly what this models.
+     */
+    val dreamingModel: StateFlow<DreamingModel> = repository.dreamingModel
 
     /**
      * Whether the system is dreaming. [KeyguardRepository.isDreaming] will be always be true when
      * [isDozing] is true, but not vice-versa. Also accounts for [isDreamingWithOverlay].
      */
+    @Deprecated("Use dreamingModel instead")
     val isDreaming: StateFlow<Boolean> =
-        merge(repository.isDreaming, repository.isDreamingWithOverlay)
+        dreamingModel
+            .map { it.isAnyDreaming }
             .stateIn(
                 scope = applicationScope,
                 started = SharingStarted.Eagerly,
-                initialValue = false,
+                initialValue = dreamingModel.value.isAnyDreaming,
             )
 
     /** Whether any dreaming is running, including the doze dream. */
+    @Deprecated("Use dreamingModel instead")
     val isDreamingAny: Flow<Boolean> = repository.isDreaming
 
     /** Event for when the camera gesture is detected */
@@ -311,8 +334,16 @@ constructor(
     @JvmField
     val primaryBouncerShowing: StateFlow<Boolean> =
         if (SceneContainerFlag.isEnabled) {
-                sceneInteractorProvider.get().transitionStateFlow.map {
-                    it.isIdle(Overlays.Bouncer) || it.isTransitioning(to = Overlays.Bouncer)
+                if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                    snapshotFlowBuilder.snapshotFlow {
+                        val state = sceneInteractorProvider.get().transitionState
+                        state.isIdle(Overlays.Bouncer) ||
+                            state.isTransitioning(to = Overlays.Bouncer)
+                    }
+                } else {
+                    sceneInteractorProvider.get().transitionStateFlow.map {
+                        it.isIdle(Overlays.Bouncer) || it.isTransitioning(to = Overlays.Bouncer)
+                    }
                 }
             } else {
                 combine(
@@ -407,38 +438,42 @@ constructor(
      * signal should be sent directly to transitions.
      */
     val dismissAlpha: Flow<Float> =
-        shadeRepository.legacyShadeExpansion
-            .sample(
-                keyguardTransitionInteractor.isFinishedIn(Scenes.Communal, GLANCEABLE_HUB),
-                ::Pair,
-            )
-            .filter {
-                !keyguardTransitionInteractor.transitionState.value.transitionState
-                    .isTransitioning()
-            }
-            .transform { (legacyShadeExpansion, onGlanceableHub) ->
-                val currentKeyguardState = keyguardTransitionInteractor.currentKeyguardState.value
-                val isKeyguardDismissible = isKeyguardDismissible.value
-
-                if (shadeRepository.qsExpansion.value > 0f) return@transform
-                if (
-                    statusBarState.value == StatusBarState.KEYGUARD &&
-                        isKeyguardDismissible &&
-                        currentKeyguardState == LOCKSCREEN &&
-                        legacyShadeExpansion != 1f
-                ) {
-                    emit(MathUtils.constrainedMap(0f, 1f, 0.82f, 1f, legacyShadeExpansion))
-                } else if (
-                    !onGlanceableHub &&
-                        isKeyguardDismissible &&
-                        (legacyShadeExpansion == 0f || legacyShadeExpansion == 1f)
-                ) {
-                    // Resets alpha state
-                    emit(1f)
+        if (SceneContainerFlag.isEnabled) emptyFlow()
+        else {
+            shadeRepository.legacyShadeExpansion
+                .sample(
+                    keyguardTransitionInteractor.isFinishedIn(Scenes.Communal, GLANCEABLE_HUB),
+                    ::Pair,
+                )
+                .filter {
+                    !keyguardTransitionInteractor.transitionState.value.transitionState
+                        .isTransitioning()
                 }
-            }
-            .onStart { emit(1f) }
-            .distinctUntilChanged()
+                .transform { (legacyShadeExpansion, onGlanceableHub) ->
+                    val currentKeyguardState =
+                        keyguardTransitionInteractor.currentKeyguardState.value
+                    val isKeyguardDismissible = isKeyguardDismissible.value
+
+                    if (shadeRepository.qsExpansion.value > 0f) return@transform
+                    if (
+                        statusBarState.value == StatusBarState.KEYGUARD &&
+                            isKeyguardDismissible &&
+                            currentKeyguardState == LOCKSCREEN &&
+                            legacyShadeExpansion != 1f
+                    ) {
+                        emit(MathUtils.constrainedMap(0f, 1f, 0.82f, 1f, legacyShadeExpansion))
+                    } else if (
+                        !onGlanceableHub &&
+                            isKeyguardDismissible &&
+                            (legacyShadeExpansion == 0f || legacyShadeExpansion == 1f)
+                    ) {
+                        // Resets alpha state
+                        emit(1f)
+                    }
+                }
+                .onStart { emit(1f) }
+                .distinctUntilChanged()
+        }
 
     val keyguardTranslationY: Flow<Float> =
         if (SceneContainerFlag.isEnabled) flowOf(0f)
@@ -562,16 +597,29 @@ constructor(
         repository.topClippingBounds.value = top
     }
 
-    fun setDreaming(isDreaming: Boolean) {
-        repository.setDreaming(isDreaming)
+    fun setLastDoubleTapToSleepPosition(point: Point) {
+        repository.setLastDoubleTapToSleepPosition(point)
     }
 
-    /** Temporary shim, until [KeyguardWmStateRefactor] is enabled */
+    /** Sets whether the dream overlay service is currently active. */
+    fun setDreamOverlayActive(isOverlayActive: Boolean) {
+        repository.setDreamOverlayActive(isOverlayActive)
+    }
+
+    @JvmOverloads
+    fun setDreaming(
+        isDreaming: Boolean,
+        dreamStartReason: DreamStartReason = DreamStartReason.UNKNOWN,
+    ) {
+        repository.setDreaming(isDreaming, dreamStartReason)
+    }
+
+    /** Temporary shim, until [SceneContainerFlag] is enabled */
     fun showKeyguard() {
         fromGoneTransitionInteractor.get().showKeyguard()
     }
 
-    /** Temporary shim, until [KeyguardWmStateRefactor] is enabled */
+    /** Temporary shim, until [SceneContainerFlag] is enabled */
     fun dismissKeyguard() {
         when (keyguardTransitionInteractor.transitionState.value.to) {
             LOCKSCREEN -> fromLockscreenTransitionInteractor.get().dismissKeyguard()
@@ -631,6 +679,15 @@ constructor(
                         tableLogBuffer = tableLogBuffer,
                         columnName = "isSecureCameraActive",
                         initialValue = false,
+                    )
+                    .collect()
+            }
+            launch {
+                dreamingModel
+                    .logDiffsForTable(
+                        tableLogBuffer = tableLogBuffer,
+                        columnPrefix = "dream",
+                        initialValue = DreamingModel(),
                     )
                     .collect()
             }

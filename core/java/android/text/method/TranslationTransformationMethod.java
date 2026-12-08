@@ -15,6 +15,7 @@
  */
 package android.text.method;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Rect;
@@ -30,9 +31,8 @@ import java.util.regex.Pattern;
 
 /**
  * Transforms source text into an translated string.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class TranslationTransformationMethod implements TransformationMethod2 {
 
@@ -88,7 +88,6 @@ public class TranslationTransformationMethod implements TransformationMethod2 {
         if (TextUtils.isEmpty(translatedText) || isWhitespace(translatedText.toString())) {
             return source;
         } else {
-            // TODO(b/174283799): apply the spans to the text
             return translatedText;
         }
     }

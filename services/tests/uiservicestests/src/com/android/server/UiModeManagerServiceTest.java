@@ -94,6 +94,7 @@ import android.os.Process;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.os.test.FakePermissionEnforcer;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
@@ -110,6 +111,7 @@ import com.android.server.twilight.TwilightListener;
 import com.android.server.twilight.TwilightManager;
 import com.android.server.twilight.TwilightState;
 import com.android.server.wm.WindowManagerInternal;
+import com.android.server.pm.UserManagerInternal;
 
 import org.junit.After;
 import org.junit.Before;
@@ -160,6 +162,10 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     DreamManagerInternal mDreamManagerInternal;
     @Mock
     private PackageManager mPackageManager;
+    @Mock
+    private UserManager mUserManager;
+    @Mock
+    private UserManagerInternal mUserManagerInternal;
     @Mock
     private IBinder mBinder;
     @Spy
@@ -249,10 +255,13 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
         when(mContext.getSystemService(PowerManager.class)).thenReturn(mPowerManager);
         when(mContext.getSystemService(eq(Context.ALARM_SERVICE)))
                 .thenReturn(mAlarmManager);
+        when(mContext.getSystemService(UserManager.class)).thenReturn(mUserManager);
+        when(mContext.getSystemService(eq(Context.USER_SERVICE))).thenReturn(mUserManager);
         addLocalService(WindowManagerInternal.class, mWindowManager);
         addLocalService(PowerManagerInternal.class, mLocalPowerManager);
         addLocalService(TwilightManager.class, mTwilightManager);
         addLocalService(DreamManagerInternal.class, mDreamManagerInternal);
+        addLocalService(UserManagerInternal.class, mUserManagerInternal);
 
         mInjector = spy(new TestInjector());
         mUiManagerService = new UiModeManagerService(mContext, /* setupWizardComplete= */ true,
@@ -1042,6 +1051,23 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
+    public void requestProjection_succeedsForPccCallingUid() throws Exception {
+        int hostUid = 10005; // Valid application UID (>= 10000)
+        int pccUid = Process.getPrivateComputeCoreUidForAppUid(hostUid);
+
+        // Stub the calling UID to be the PCC UID
+        doReturn(pccUid).when(mInjector).getCallingUid();
+
+        // Stub the package manager to return the host UID for the package
+        when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
+                .thenReturn(hostUid);
+
+        // The request should succeed because the calling PCC UID maps to the host UID
+        assertTrue(mService.requestProjection(mBinder, PROJECTION_TYPE_AUTOMOTIVE, PACKAGE_NAME));
+        assertEquals(PROJECTION_TYPE_AUTOMOTIVE, mService.getActiveProjectionTypes());
+    }
+
+    @Test
     public void requestProjection_failsIfNameNotFound() throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
                 .thenThrow(new PackageManager.NameNotFoundException());
@@ -1591,7 +1617,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertState_nightModeFalse_returnsOff() throws RemoteException {
         int testUserId = 9;
         switchUser(testUserId);
@@ -1603,7 +1628,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertState_nightModeTrueAndForceInvertOff_returnsOff()
             throws RemoteException {
         int testUserId = 9;
@@ -1621,7 +1645,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertState_nightModeTrueAndForceInvertOn_returnsDark() throws Exception {
         int testUserId = 9;
         switchUser(testUserId);
@@ -1638,7 +1661,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_bogusPackageName_throwsException() throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
                 .thenReturn(TestInjector.DEFAULT_CALLING_UID + 1);
@@ -1648,7 +1670,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_noOverrides_returnsAllowed() throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
                 .thenReturn(TestInjector.DEFAULT_CALLING_UID);
@@ -1660,7 +1681,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_packageInDisableList_returnsDisable() throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
                 .thenReturn(TestInjector.DEFAULT_CALLING_UID);
@@ -1677,7 +1697,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_addPackageInDisableList_returnsDisable()
             throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
@@ -1699,7 +1718,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_packageInEnableList_returnsEnable() throws Exception {
         when(mPackageManager.getPackageUidAsUser(eq(PACKAGE_NAME), anyInt()))
                 .thenReturn(TestInjector.DEFAULT_CALLING_UID);
@@ -1716,7 +1734,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void getForceInvertOverrideState_packageInBlockList_returnsDisable() throws Exception {
         int testUserId = 9;
         switchUser(testUserId);
@@ -1736,7 +1753,6 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     public void nightModeFalse_batterySaverOn_forceInvertTypeDark() throws RemoteException {
         int testUserId = 9;
         switchUser(testUserId);
@@ -1761,10 +1777,62 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
                 .isEqualTo(FORCE_INVERT_TYPE_DARK);
     }
 
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_NEUTRAL_SPACE)
+    public void neutralSpace_defersNightModeEvaluationUntilUnlock()
+            throws RemoteException {
+        mInjector.setHeadlessSystemUserMode(true);
+        when(mResources.getBoolean(
+                com.android.internal.R.bool.config_useSystemUserVisualAppearanceUntilUnlocked))
+                .thenReturn(true);
+
+        int testUserId = 10;
+
+        // Set user 0 (system user) night mode value to YES
+        Settings.Secure.putIntForUser(
+                mContentResolver,
+                Settings.Secure.UI_NIGHT_MODE,
+                MODE_NIGHT_YES,
+                UserHandle.USER_SYSTEM);
+
+        // Set user 10 night mode value to NO
+        Settings.Secure.putIntForUser(
+                mContentResolver,
+                Settings.Secure.UI_NIGHT_MODE,
+                MODE_NIGHT_NO,
+                testUserId);
+
+        // Mock UserManagerInternal to say user 10 is locked, and system user is unlocked
+        when(mUserManagerInternal.isUserUnlockingOrUnlocked(eq(UserHandle.USER_SYSTEM)))
+                .thenReturn(true);
+        when(mUserManagerInternal.isUserUnlockingOrUnlocked(eq(testUserId))).thenReturn(false);
+
+        // Start in system user. Night mode should be YES.
+        switchUser(UserHandle.USER_SYSTEM);
+        assertTrue(isNightModeActivated());
+
+        // Switch to user 10. It should redirect to user 0's value (YES) since user 10 is locked.
+        switchUser(testUserId);
+        assertTrue(isNightModeActivated());
+
+        // Unlock user 10. This should re-read settings and update to user 10's own value (NO).
+        when(mUserManagerInternal.isUserUnlockingOrUnlocked(eq(testUserId))).thenReturn(true);
+        unlockUser(testUserId);
+
+        // Verify configuration is updated to NO.
+        assertFalse(isNightModeActivated());
+    }
+
     private void switchUser(int userId) {
         SystemService.TargetUser user = mock(SystemService.TargetUser.class);
         doReturn(userId).when(user).getUserIdentifier();
         mUiManagerService.onUserSwitching(user, user);
+    }
+
+    private void unlockUser(int userId) {
+        SystemService.TargetUser user = mock(SystemService.TargetUser.class);
+        doReturn(userId).when(user).getUserIdentifier();
+        mUiManagerService.onUserUnlocking(user);
     }
 
     private void triggerDockIntent() {
@@ -1811,6 +1879,7 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
         private static final int DEFAULT_CALLING_UID = 8675309;
 
         private final int callingUid;
+        private boolean mIsHeadlessSystemUserMode = false;
 
         public TestInjector() {
             this(DEFAULT_CALLING_UID);
@@ -1818,6 +1887,15 @@ public class UiModeManagerServiceTest extends UiServiceTestCase {
 
         public TestInjector(int callingUid) {
             this.callingUid = callingUid;
+        }
+
+        public void setHeadlessSystemUserMode(boolean enabled) {
+            mIsHeadlessSystemUserMode = enabled;
+        }
+
+        @Override
+        public boolean isHeadlessSystemUserMode() {
+            return mIsHeadlessSystemUserMode;
         }
 
         @Override

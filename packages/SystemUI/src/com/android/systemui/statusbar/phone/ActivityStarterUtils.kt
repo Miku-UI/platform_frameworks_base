@@ -24,7 +24,7 @@ import android.view.RemoteAnimationAdapter
 import android.window.RemoteTransition
 import android.window.SplashScreen
 import com.android.systemui.animation.ActivityTransitionAnimator
-import com.android.systemui.animation.DelegateTransitionAnimatorController
+import com.android.systemui.animation.DelegateActivityTransitionController
 import com.android.systemui.animation.RemoteAnimationRunnerCompat
 
 /**
@@ -56,7 +56,7 @@ fun createActivityOptions(displayId: Int, transition: RemoteTransition?, cookie:
  * @param cookie The launch cookie associated with this activity, or null. Only used if [transition]
  *   is also not null.
  * @param isKeyguardShowing Whether keyguard is currently showing.
- * @param eventTime The event time in milliseconds since boot, not including sleep. See
+ * @param eventTimeNs The event time in nanoseconds since boot, not including sleep. See
  *   [ActivityOptions.setSourceInfo].
  */
 fun createActivityOptions(
@@ -64,17 +64,17 @@ fun createActivityOptions(
     transition: RemoteTransition?,
     cookie: IBinder?,
     isKeyguardShowing: Boolean,
-    eventTime: Long,
+    eventTimeNs: Long,
 ): Bundle {
     return createDefaultActivityOptions(transition, cookie)
         .apply {
-            setSourceInfo(
+            setSourceInfoNanos(
                 if (isKeyguardShowing) {
                     ActivityOptions.SourceInfo.TYPE_LOCKSCREEN
                 } else {
                     ActivityOptions.SourceInfo.TYPE_NOTIFICATION
                 },
-                eventTime,
+                eventTimeNs,
             )
             callerDisplayId = displayId
             isPendingIntentBackgroundActivityLaunchAllowed = true
@@ -93,7 +93,7 @@ private fun createDefaultActivityOptions(
         } else {
             ActivityOptions.makeBasic()
         }
-    options.launchCookie = cookie
+    options.setLaunchCookie(cookie)
     options.splashScreenStyle = SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR
     return options
 }
@@ -127,7 +127,7 @@ fun createActivityOptions(displayId: Int, animationAdapter: RemoteAnimationAdapt
  * @param animationAdapter The animation adapter used to start this activity, or {@code null} for
  *   the default animation.
  * @param isKeyguardShowing Whether keyguard is currently showing.
- * @param eventTime The event time in milliseconds since boot, not including sleep. See {@link
+ * @param eventTimeNs The event time in nanoseconds since boot, not including sleep. See {@link
  *   ActivityOptions#setSourceInfo}.
  */
 @Deprecated(
@@ -139,17 +139,17 @@ fun createActivityOptions(
     displayId: Int,
     animationAdapter: RemoteAnimationAdapter?,
     isKeyguardShowing: Boolean,
-    eventTime: Long,
+    eventTimeNs: Long,
 ): Bundle {
     return createDefaultActivityOptions(animationAdapter)
         .apply {
-            setSourceInfo(
+            setSourceInfoNanos(
                 if (isKeyguardShowing) {
                     ActivityOptions.SourceInfo.TYPE_LOCKSCREEN
                 } else {
                     ActivityOptions.SourceInfo.TYPE_NOTIFICATION
                 },
-                eventTime,
+                eventTimeNs,
             )
             callerDisplayId = displayId
             isPendingIntentBackgroundActivityLaunchAllowed = true
@@ -194,7 +194,7 @@ fun addCookieIfNeeded(
     return if (controller?.transitionCookie != null) {
         controller
     } else if (controller != null) {
-        object : DelegateTransitionAnimatorController(controller) {
+        object : DelegateActivityTransitionController(controller) {
             override val transitionCookie =
                 if (identity != null) {
                     ActivityTransitionAnimator.TransitionCookie("$identity")

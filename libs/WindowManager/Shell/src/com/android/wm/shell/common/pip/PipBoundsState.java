@@ -358,6 +358,7 @@ public class PipBoundsState implements PipDisplayLayoutState.DisplayIdListener {
         clearReentryState();
         setHasUserResizedPip(false);
         setHasUserMovedPip(false);
+        setStashed(STASH_TYPE_NONE);
         final ComponentName oldComponentName = mLastPipComponentName;
         mLastPipComponentName = lastPipComponentName;
         for (OnPipComponentChangedListener listener : mOnPipComponentChangedListeners) {
@@ -540,6 +541,7 @@ public class PipBoundsState implements PipDisplayLayoutState.DisplayIdListener {
     public void setBoundsStateForEntry(ComponentName componentName, ActivityInfo activityInfo,
             PictureInPictureParams params, PipBoundsAlgorithm pipBoundsAlgorithm) {
         setLastPipComponentName(componentName);
+        setStashed(STASH_TYPE_NONE);
         setAspectRatio(pipBoundsAlgorithm.getAspectRatioOrDefault(params));
         setOverrideMinSize(pipBoundsAlgorithm.getMinimalSize(activityInfo));
     }

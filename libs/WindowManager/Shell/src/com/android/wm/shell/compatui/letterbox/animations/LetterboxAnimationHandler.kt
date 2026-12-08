@@ -19,6 +19,7 @@ package com.android.wm.shell.compatui.letterbox.animations
 import android.animation.Animator
 import android.animation.RectEvaluator
 import android.animation.ValueAnimator
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.IBinder
 import android.view.SurfaceControl.Transaction
@@ -27,11 +28,13 @@ import android.window.TransitionRequestInfo
 import android.window.WindowContainerTransaction
 import com.android.app.animation.Interpolators
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.common.suppliers.TransactionSupplier
 import com.android.wm.shell.compatui.letterbox.LetterboxKey
 import com.android.wm.shell.compatui.letterbox.MixedLetterboxController
 import com.android.wm.shell.compatui.letterbox.events.LetterboxState
+import com.android.wm.shell.compatui.letterbox.lifecycle.isActivityChange
 import com.android.wm.shell.dagger.WMSingleton
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_APP_COMPAT
 import com.android.wm.shell.shared.annotations.ShellMainThread
@@ -67,7 +70,7 @@ constructor(
     private val rectEvaluator = RectEvaluator(Rect())
 
     init {
-        ProtoLog.v(WM_SHELL_APP_COMPAT, "$TAG: Initializing...")
+        ProtoLog.v(WM_SHELL_APP_COMPAT, "Initializing...")
         shellInit.addInitCallback({ transitions.addHandler(this) }, this)
     }
 
@@ -81,12 +84,23 @@ constructor(
         if (info.type != TRANSIT_MOVE_LETTERBOX_REACHABILITY || info.changes.isEmpty()) {
             return false
         }
-        // We get current change
-        val change = info.changes[0]
+        val useActivityLeash = Flags.appCompatRefactoringUseActivityLeashForLetterboxing()
+        // We select the Activity change when per-activity letterboxing is enabled.
+        val change =
+            if (useActivityLeash) {
+                info.changes.firstOrNull { it.isActivityChange() } ?: return false
+            } else {
+                info.changes[0]
+            }
         val controller = mixedLetterboxController.get()
         val letterboxId = letterboxState.lastInputSourceId
         if (letterboxId >= 0) {
-            val key = LetterboxKey(change.endDisplayId, letterboxId)
+            val key =
+                LetterboxKey(
+                    change.endDisplayId,
+                    letterboxId,
+                    if (useActivityLeash) change.container?.asBinder() else null,
+                )
             val taskBounds = change.endAbsBounds
             val startBounds = change.startAbsBounds
             val finalX = change.endRelOffset.x
@@ -94,7 +108,13 @@ constructor(
             if (finalX == startBounds.left && finalY == startBounds.top) {
                 return false
             }
-            controller.updateLetterboxSurfaceBounds(key, startTransaction, taskBounds, startBounds)
+            controller.updateLetterboxSurfaceBounds(
+                key,
+                startTransaction,
+                taskBounds,
+                startBounds,
+                Point(startBounds.left, startBounds.top),
+            )
             val tx: Transaction = transactionSupplier.get()
             animExecutor.execute { boundsAnimator?.cancel() }
             // Only the position changes.
@@ -125,7 +145,13 @@ constructor(
                         for (c in info.changes) {
                             tx.setPosition(c.leash, rect.left.toFloat(), rect.top.toFloat())
                         }
-                        controller.updateLetterboxSurfaceBounds(key, tx, taskBounds, rect)
+                        controller.updateLetterboxSurfaceBounds(
+                            key,
+                            tx,
+                            taskBounds,
+                            rect,
+                            Point(rect.left, rect.top),
+                        )
                         tx.apply()
                     }
                     animExecutor.execute {

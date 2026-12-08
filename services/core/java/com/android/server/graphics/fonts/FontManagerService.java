@@ -59,6 +59,7 @@ import java.io.PrintWriter;
 import java.nio.ByteBuffer;
 import java.nio.DirectByteBuffer;
 import java.nio.NioUtils;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -172,9 +173,6 @@ public final class FontManagerService extends IFontManager.Stub {
                         @Override
                         @Nullable
                         public SharedMemory getSerializedSystemFontMap() {
-                            if (!Typeface.ENABLE_LAZY_TYPEFACE_INITIALIZATION) {
-                                return null;
-                            }
                             mServiceStarted.join();
                             return mService.getCurrentFontMap();
                         }
@@ -256,6 +254,9 @@ public final class FontManagerService extends IFontManager.Stub {
     @Nullable
     private SharedMemory mSerializedFontMap = null;
 
+    @GuardedBy("mGenericFamilyMap")
+    private final List<String> mGenericFamilyMap = new ArrayList<String>();
+
     private FontManagerService(
             Context context, boolean safeMode, CompletableFuture<Void> serviceStarted) {
         if (safeMode) {
@@ -265,26 +266,66 @@ public final class FontManagerService extends IFontManager.Stub {
         mContext = context;
         mIsSafeMode = safeMode;
 
-        if (Flags.useOptimizedBoottimeFontLoading()) {
-            Slog.i(TAG, "Using optimized boot-time font loading.");
-            SystemServerInitThreadPool.submit(() -> {
-                initialize();
-
-                // Set system font map only if there is updatable font directory.
-                // If there is no updatable font directory, `initialize` will have already loaded
-                // the system font map, so there's no need to set the system font map again here.
-                synchronized (mUpdatableFontDirLock) {
-                    if  (mUpdatableFontDir != null) {
-                        setSystemFontMap();
-                    }
-                }
-                serviceStarted.complete(null);
-            }, "FontManagerService_create");
-        } else {
-            Slog.i(TAG, "Not using optimized boot-time font loading.");
+        Slog.i(TAG, "Using optimized boot-time font loading.");
+        SystemServerInitThreadPool.submit(() -> {
             initialize();
-            setSystemFontMap();
+
+            // Set system font map only if there is updatable font directory.
+            // If there is no updatable font directory, `initialize` will have already loaded
+            // the system font map, so there's no need to set the system font map again here.
+            synchronized (mUpdatableFontDirLock) {
+                if  (mUpdatableFontDir != null) {
+                    setSystemFontMap();
+                }
+            }
             serviceStarted.complete(null);
+        }, "FontManagerService_create");
+
+        if (Typeface.FrozenTextFlags.defaultFontCustomization()) {
+            String[] genericFamilies = mContext.getResources().getStringArray(
+                    R.array.config_defaultGenericFamilies);
+            Collections.addAll(mGenericFamilyMap, genericFamilies);
+        }
+    }
+
+    /**
+     * Set the fallback name for the generic family.
+     */
+    public void setGenericFamilyMap(int index, String fallbackName) {
+        synchronized (mGenericFamilyMap) {
+            if (index < 0 || index >= mGenericFamilyMap.size()) {
+                return;
+            }
+            mGenericFamilyMap.set(index, fallbackName);
+        }
+    }
+
+    /**
+     * Get the fallback name for the generic family.
+     */
+    public String getGenericFamilyMap(int index) {
+        synchronized (mGenericFamilyMap) {
+            if (index < 0 || index >= mGenericFamilyMap.size()) {
+                return null;
+            } else {
+                return mGenericFamilyMap.get(index);
+            }
+        }
+    }
+
+    /**
+     * Reset the fallback name for the generic family to default.
+     */
+    public boolean resetGenericFamilyMap(int index) {
+        String[] genericFamilies = mContext.getResources().getStringArray(
+                R.array.config_defaultGenericFamilies);
+        synchronized (mGenericFamilyMap) {
+            if (index < 0 || index >= genericFamilies.length || index >= mGenericFamilyMap.size()) {
+                return false;
+            } else {
+                mGenericFamilyMap.set(index, genericFamilies[index]);
+                return true;
+            }
         }
     }
 
@@ -330,11 +371,9 @@ public final class FontManagerService extends IFontManager.Stub {
         synchronized (mUpdatableFontDirLock) {
             mUpdatableFontDir = createUpdatableFontDir();
             if (mUpdatableFontDir == null) {
-                if (Flags.useOptimizedBoottimeFontLoading()) {
-                    // If fs-verity is not supported, load preinstalled system font map and use it
-                    // for all apps.
-                    Typeface.loadPreinstalledSystemFontMap();
-                }
+                // If fs-verity is not supported, load preinstalled system font map and use it
+                // for all apps.
+                Typeface.loadPreinstalledSystemFontMap();
                 setSerializedFontMap(serializeSystemServerFontMap());
                 return;
             }
@@ -449,8 +488,13 @@ public final class FontManagerService extends IFontManager.Stub {
     /**
      * Makes new serialized font map data and updates mSerializedFontMap.
      */
-    private void updateSerializedFontMap() {
-        SharedMemory serializedFontMap = serializeFontMap(getSystemFontConfig());
+    public void updateSerializedFontMap() {
+        List<String> genericFamilyMapCopy;
+        synchronized (mGenericFamilyMap) {
+            genericFamilyMapCopy = new ArrayList<>(mGenericFamilyMap);
+        }
+        SharedMemory serializedFontMap = serializeFontMap(
+                getSystemFontConfig(), genericFamilyMapCopy);
         if (serializedFontMap == null) {
             // Fallback to the preloaded config.
             serializedFontMap = serializeSystemServerFontMap();
@@ -459,14 +503,17 @@ public final class FontManagerService extends IFontManager.Stub {
     }
 
     @Nullable
-    private static SharedMemory serializeFontMap(FontConfig fontConfig) {
+    private static SharedMemory serializeFontMap(
+            FontConfig fontConfig,
+            List<String> genericFamilyMap
+    ) {
         final ArrayMap<String, ByteBuffer> bufferCache = new ArrayMap<>();
         try {
             final Map<String, FontFamily[]> fallback =
                     SystemFonts.buildSystemFallback(fontConfig, bufferCache);
             final Map<String, Typeface> typefaceMap =
                     SystemFonts.buildSystemTypefaces(fontConfig, fallback);
-            return Typeface.serializeFontMap(typefaceMap);
+            return Typeface.serializeFontMap(typefaceMap, genericFamilyMap);
         } catch (IOException | ErrnoException e) {
             Slog.w(TAG, "Failed to serialize updatable font map. "
                     + "Retrying with system image fonts.", e);
@@ -485,7 +532,7 @@ public final class FontManagerService extends IFontManager.Stub {
     @Nullable
     private static SharedMemory serializeSystemServerFontMap() {
         try {
-            return Typeface.serializeFontMap(Typeface.getSystemFontMap());
+            return Typeface.serializeFontMap(Typeface.getSystemFontMap(), Collections.emptyList());
         } catch (IOException | ErrnoException e) {
             Slog.e(TAG, "Failed to serialize SystemServer system font map", e);
             return null;

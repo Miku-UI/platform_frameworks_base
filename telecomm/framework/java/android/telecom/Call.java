@@ -18,7 +18,9 @@ package android.telecom;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
+import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -98,7 +100,6 @@ public final class Call {
     public static final int STATE_SELECT_PHONE_ACCOUNT = 8;
 
     /**
-     * @hide
      * @deprecated use STATE_SELECT_PHONE_ACCOUNT.
      */
     @Deprecated
@@ -146,9 +147,7 @@ public final class Call {
      */
     public static final int STATE_SIMULATED_RINGING = 13;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = { "STATE_" },
             value = {
                     STATE_NEW,
@@ -168,21 +167,15 @@ public final class Call {
     public @interface CallState {};
 
     /**  The audio processing use case is unknown. */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public static final int AUDIO_PROCESSING_USE_CASE_UNKNOWN = 0;
     /**  The audio processing use case is voice mail. */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public static final int AUDIO_PROCESSING_USE_CASE_VOICEMAIL = 1;
     /**  The audio processing is done for spam detection. */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public static final int AUDIO_PROCESSING_USE_CASE_CALL_SCREENING = 2;
     /**  The audio processing is done when the user asks to hold. */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public static final int AUDIO_PROCESSING_USE_CASE_ASK_TO_HOLD = 3;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = "AUDIO_PROCESSING_USE_CASE_",
         value = {
             AUDIO_PROCESSING_USE_CASE_UNKNOWN,
@@ -193,9 +186,7 @@ public final class Call {
     @Retention(RetentionPolicy.SOURCE)
     public @interface AudioProcessingUseCase {}
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = "CRS_MEDIA_TYPE_", value = {
             CRS_MEDIA_TYPE_NONE,
             CRS_MEDIA_TYPE_AUDIO,
@@ -326,7 +317,6 @@ public final class Call {
      * Dialer uses phone account capability to decide whether to enable
      * some options like RTT. This event will be used for such cases.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_PHONE_ACCOUNT_CHANGED)
     public static final String EVENT_PHONE_ACCOUNT_CHANGED =
             "android.telecom.event.PHONE_ACCOUNT_CHANGED";
 
@@ -426,7 +416,6 @@ public final class Call {
      * {@link Connection#putExtras(Bundle)} should be used to notify
      * Telecom this extra has been set.
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_IS_USING_UNIDIRECTIONAL_VIDEO_SERVICE)
     public static final String EXTRA_IS_USING_UNIDIRECTIONAL_VIDEO_SERVICE =
             "android.telecom.extra.IS_USING_UNIDIRECTIONAL_VIDEO_SERVICE";
 
@@ -444,16 +433,15 @@ public final class Call {
      */
     public static final int REJECT_REASON_UNWANTED = 2;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = { "REJECT_REASON_" },
             value = {REJECT_REASON_DECLINED, REJECT_REASON_UNWANTED})
     @Retention(RetentionPolicy.SOURCE)
     public @interface RejectReason {};
 
     public static class Details {
-        /** @hide */
+
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(
                 prefix = { "DIRECTION_" },
@@ -502,9 +490,7 @@ public final class Call {
          */
         public static final int CAPABILITY_SWAP_CONFERENCE = 0x00000008;
 
-        /**
-         * @hide
-         */
+        @Hide
         public static final int CAPABILITY_UNUSED_1 = 0x00000010;
 
         /** Call supports responding via text option. */
@@ -563,17 +549,17 @@ public final class Call {
 
         /**
          * Speed up audio setup for MT call.
-         * @hide
          */
+        @Hide
         public static final int CAPABILITY_SPEED_UP_MT_AUDIO = 0x00040000;
 
         /**
          * Call can be upgraded to a video call.
-         * @hide
          * @deprecated Use {@link #CAPABILITY_SUPPORTS_VT_LOCAL_BIDIRECTIONAL} and
          * {@link #CAPABILITY_SUPPORTS_VT_REMOTE_BIDIRECTIONAL} to indicate for a call
          * whether or not video calling is supported.
          */
+        @Hide
         @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 119305590)
         public static final int CAPABILITY_CAN_UPGRADE_TO_VIDEO = 0x00080000;
 
@@ -585,8 +571,8 @@ public final class Call {
 
         /**
          * Call sends responses through connection.
-         * @hide
          */
+        @Hide
         public static final int CAPABILITY_CAN_SEND_RESPONSE_VIA_CONNECTION = 0x00200000;
 
         /**
@@ -633,18 +619,18 @@ public final class Call {
          * When set for a call, indicates that this {@code Call} can be transferred to another
          * number.
          * Call supports the confirmed and unconfirmed call transfer feature.
-         *
-         * @hide
+         * See 3GPP TS 24.629 for more details.
          */
+        @FlaggedApi(android.telecom.flags.Flags.FLAG_UNHIDE_CAPABILITY_TRANSFER)
         public static final int CAPABILITY_TRANSFER = 0x04000000;
 
         /**
          * When set for a call, indicates that this {@code Call} can be transferred to another
          * ongoing call.
          * Call supports the consultative call transfer feature.
-         *
-         * @hide
+         * See 3GPP TS 24.629 for more details.
          */
+        @FlaggedApi(android.telecom.flags.Flags.FLAG_UNHIDE_CAPABILITY_TRANSFER)
         public static final int CAPABILITY_TRANSFER_CONSULTATIVE = 0x08000000;
 
         /**
@@ -804,9 +790,31 @@ public final class Call {
         @FlaggedApi(android.telecom.flags.Flags.FLAG_REMOTELY_HOSTED_PROPERTY)
         public static final int PROPERTY_REMOTELY_HOSTED = 0x00010000;
 
-        //******************************************************************************************
-        // Next PROPERTY value: 0x00020000
-        //******************************************************************************************
+        /**
+         * When set, indicates that this {@code Call} does not actually exist locally for the {@link
+         * ConnectionService} and is being handled by a secondary device.
+         * <p>
+         * Consider, for example, a scenario where a user has a watch paired with a phone. When a
+         * user places a call on the phone, the telephony stack on the watch can represent that
+         * call by adding it to the {@link ConnectionService} with the
+         * {@link Connection#PROPERTY_IS_TETHERED_CALL} property set.
+         * <p>
+         * When this property is set, the Telecom framework manages local audio focus to pause local
+         * media streams during an active call, as if that call was local. If the call does not
+         * possess this property but does have {@link #PROPERTY_IS_EXTERNAL_CALL}, local voice
+         * audio modes (e.g., {@link android.media.AudioManager#MODE_IN_CALL}) and speaker routing
+         * adjustments are bypassed.
+         * <p>
+         * This property cannot be set for calls with {@link #PROPERTY_SELF_MANAGED} also set.
+         * <p>
+         * See {@link Connection#PROPERTY_IS_TETHERED_CALL}.
+         */
+        @FlaggedApi(android.telecom.flags.Flags.FLAG_SUPPORT_TETHERED_CALL_PROPERTY)
+        public static final int PROPERTY_IS_TETHERED_CALL = 0x00020000;
+
+        // *****************************************************************************************
+        // Next PROPERTY value: 0x00040000
+        // *****************************************************************************************
 
         private final @CallState int mState;
         private final String mTelecomCallId;
@@ -831,9 +839,10 @@ public final class Call {
         private final @Annotation.VerificationStatus int mCallerNumberVerificationStatus;
         private final Uri mContactPhotoUri;
         private final UserHandle mAssociatedUser;
+        private final int mTelemetryId;
 
         /**
-         * Whether the supplied capabilities  supports the specified capability.
+         * Whether the supplied capabilities supports the specified capability.
          *
          * @param capabilities A bit field of capabilities.
          * @param capability The capability to check capabilities for.
@@ -1016,6 +1025,9 @@ public final class Call {
             if (hasProperty(properties, PROPERTY_REMOTELY_HOSTED)) {
                 builder.append(" PROPERTY_REMOTELY_HOSTED");
             }
+            if (hasProperty(properties, PROPERTY_IS_TETHERED_CALL)) {
+                builder.append(" PROPERTY_IS_TETHERED_CALL");
+            }
             builder.append("]");
             return builder.toString();
         }
@@ -1034,7 +1046,6 @@ public final class Call {
         @FlaggedApi(Flags.FLAG_CALL_DETAILS_ID_CHANGES)
         public @NonNull String getId() { return mTelecomCallId; }
 
-        /** @hide */
         @TestApi
         public String getTelecomCallId() {
             return mTelecomCallId;
@@ -1112,9 +1123,8 @@ public final class Call {
 
         /**
          * @return a bitmask of the audio routes available for the call.
-         *
-         * @hide
          */
+        @Hide
         public int getSupportedAudioRoutes() {
             return mSupportedAudioRoutes;
         }
@@ -1165,7 +1175,18 @@ public final class Call {
          * @return The extras associated with this call.
          */
         public Bundle getExtras() {
-            return mExtras;
+            Bundle extras = null;
+            if (mExtras != null) {
+                extras = new Bundle(mExtras);
+            }
+            int telemetryId = getTelemetryId();
+            if (telemetryId != -1) {
+                if (extras == null) {
+                    extras = new Bundle();
+                }
+                extras.putInt(Connection.EXTRA_TELEMETRY_ID, telemetryId);
+            }
+            return extras;
         }
 
         /**
@@ -1251,6 +1272,19 @@ public final class Call {
             return mAssociatedUser;
         }
 
+        /**
+         * Returns the telemetry ID associated with the call.
+         * <p>
+         * This is not a globally unique identifier and is only guaranteed to be unique
+         * between the Telecom and Telephony stacks.
+         *
+         * @return The telemetry ID or -1 if the telephony ID is not available.
+         */
+        @FlaggedApi(android.telecom.flags.Flags.FLAG_CALL_METRICS_API)
+        public @IntRange(from = -1, to = 2047) int getTelemetryId() {
+            return mTelemetryId;
+        }
+
         @Override
         public boolean equals(Object o) {
             if (o instanceof Details) {
@@ -1278,7 +1312,8 @@ public final class Call {
                         Objects.equals(mCallerNumberVerificationStatus,
                                 d.mCallerNumberVerificationStatus) &&
                         Objects.equals(mContactPhotoUri, d.mContactPhotoUri) &&
-                        Objects.equals(mAssociatedUser, d.mAssociatedUser);
+                        Objects.equals(mAssociatedUser, d.mAssociatedUser) &&
+                        mTelemetryId == d.mTelemetryId;
             }
             return false;
         }
@@ -1305,10 +1340,11 @@ public final class Call {
                             mCallDirection,
                             mCallerNumberVerificationStatus,
                             mContactPhotoUri,
-                    mAssociatedUser);
+                            mAssociatedUser,
+                            mTelemetryId);
         }
 
-        /** @hide */
+        @Hide
         public Details(
                 @CallState int state,
                 String telecomCallId,
@@ -1331,7 +1367,8 @@ public final class Call {
                 int callDirection,
                 int callerNumberVerificationStatus,
                 Uri contactPhotoUri,
-                UserHandle originatingUser) {
+                UserHandle originatingUser,
+                int telemetryId) {
             mState = state;
             mTelecomCallId = telecomCallId;
             mHandle = handle;
@@ -1354,9 +1391,10 @@ public final class Call {
             mCallerNumberVerificationStatus = callerNumberVerificationStatus;
             mContactPhotoUri = contactPhotoUri;
             mAssociatedUser = originatingUser;
+            mTelemetryId = telemetryId;
         }
 
-        /** @hide */
+        @Hide
         public static Details createFromParcelableCall(ParcelableCall parcelableCall) {
             return new Details(
                     parcelableCall.getState(),
@@ -1380,7 +1418,8 @@ public final class Call {
                     parcelableCall.getCallDirection(),
                     parcelableCall.getCallerNumberVerificationStatus(),
                     parcelableCall.getContactPhotoUri(),
-                    parcelableCall.getAssociatedUser()
+                    parcelableCall.getAssociatedUser(),
+                    parcelableCall.getTelemetryId()
             );
         }
 
@@ -1427,9 +1466,8 @@ public final class Call {
      * {@link InCallService#onCallAdded(Call)}.
      */
     public static abstract class Callback {
-        /**
-         * @hide
-         */
+
+        @Hide
         @IntDef(prefix = { "HANDOVER_" },
                 value = {HANDOVER_FAILURE_DEST_APP_REJECTED, HANDOVER_FAILURE_NOT_SUPPORTED,
                 HANDOVER_FAILURE_USER_REJECTED, HANDOVER_FAILURE_ONGOING_EMERGENCY_CALL,
@@ -1677,15 +1715,16 @@ public final class Call {
      * party, if it is active.
      */
     public static final class RttCall {
-        /** @hide */
+
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef({RTT_MODE_INVALID, RTT_MODE_FULL, RTT_MODE_HCO, RTT_MODE_VCO})
         public @interface RttAudioMode {}
 
         /**
          * For metrics use. Default value in the proto.
-         * @hide
          */
+        @Hide
         public static final int RTT_MODE_INVALID = 0;
 
         /**
@@ -1715,9 +1754,7 @@ public final class Call {
         private final String mTelecomCallId;
         private char[] mReadBuffer = new char[READ_BUFFER_SIZE];
 
-        /**
-         * @hide
-         */
+        @Hide
         public RttCall(String telecomCallId, InputStreamReader receiveStream,
                 OutputStreamWriter transmitStream, int mode, InCallAdapter inCallAdapter) {
             mTelecomCallId = telecomCallId;
@@ -1806,8 +1843,8 @@ public final class Call {
 
         /**
          * Closes the underlying file descriptors
-         * @hide
          */
+        @Hide
         public void close() {
             try {
                 mReceiveStream.close();
@@ -1824,7 +1861,6 @@ public final class Call {
 
     /**
      * @deprecated Use {@code Call.Callback} instead.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -1964,12 +2000,10 @@ public final class Call {
      * The {@link ServiceInfo#FOREGROUND_SERVICE_TYPE_MICROPHONE} attribute should be specified.
      * @see <a href="https://developer.android.com/preview/privacy/foreground-service-types">
      * the Android Developer Site</a> for more information.
-     * @hide
      * @deprecated New {@link Call#enterBackgroundAudioProcessing(int useCase)}.
      */
     @SystemApi
     @Deprecated
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public void enterBackgroundAudioProcessing() {
         if (mState != STATE_ACTIVE && mState != STATE_RINGING) {
             throw new IllegalStateException("Call must be active or ringing");
@@ -1996,12 +2030,10 @@ public final class Call {
      * @see <a href="https://developer.android.com/preview/privacy/foreground-service-types">
      * the Android Developer Site</a> for more information.
      * @param useCase the reason that the call is in STATE_AUDIO_PROCESSING.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {Manifest.permission.CAPTURE_AUDIO_OUTPUT,
         Manifest.permission.MODIFY_AUDIO_ROUTING})
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public void enterBackgroundAudioProcessing(@AudioProcessingUseCase int useCase) {
         if (mState != STATE_ACTIVE && mState != STATE_RINGING) {
             throw new IllegalStateException("Call must be active or ringing");
@@ -2019,7 +2051,6 @@ public final class Call {
      *                   {@link #STATE_SIMULATED_RINGING} state and notify other apps that there is
      *                   a ringing call. Otherwise, the call will go into {@link #STATE_ACTIVE}
      *                   immediately.
-     * @hide
      */
     @SystemApi
     public void exitBackgroundAudioProcessing(boolean shouldRing) {
@@ -2036,7 +2067,6 @@ public final class Call {
      * @return the audio processing use case for {@link AudioProcessingUseCase}
      * @throws IllegalStateException if the call is not in {@link #STATE_AUDIO_PROCESSING}
      */
-    @FlaggedApi(android.telecom.flags.Flags.FLAG_ENABLE_AUDIO_PROCESSING_USE_CASE)
     public int getAudioProcessingUseCase() {
         if (mState != STATE_AUDIO_PROCESSING) {
             throw new IllegalStateException("Call is not in state AUDIO_PROCESSING");
@@ -2335,8 +2365,8 @@ public final class Call {
      *
      * @param key The extra key.
      * @param value The value.
-     * @hide
      */
+    @Hide
     public final void putExtra(String key, boolean value) {
         if (mExtras == null) {
             mExtras = new Bundle();
@@ -2350,8 +2380,8 @@ public final class Call {
      *
      * @param key The extra key.
      * @param value The value.
-     * @hide
      */
+    @Hide
     public final void putExtra(String key, int value) {
         if (mExtras == null) {
             mExtras = new Bundle();
@@ -2365,8 +2395,8 @@ public final class Call {
      *
      * @param key The extra key.
      * @param value The value.
-     * @hide
      */
+    @Hide
     public final void putExtra(String key, String value) {
         if (mExtras == null) {
             mExtras = new Bundle();
@@ -2631,7 +2661,6 @@ public final class Call {
      *
      * @param listener A {@code Listener}.
      * @deprecated Use {@link #registerCallback} instead.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -2644,7 +2673,6 @@ public final class Call {
      *
      * @param listener A {@code Listener}.
      * @deprecated Use {@link #unregisterCallback} instead.
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -2652,7 +2680,7 @@ public final class Call {
         unregisterCallback(listener);
     }
 
-    /** @hide */
+    @Hide
     Call(Phone phone, String telecomCallId, InCallAdapter inCallAdapter, String callingPackage,
          int targetSdkVersion) {
         mPhone = phone;
@@ -2661,12 +2689,10 @@ public final class Call {
         mState = STATE_NEW;
         mCallingPackage = callingPackage;
         mTargetSdkVersion = targetSdkVersion;
-        if (android.telecom.flags.Flags.enableAudioProcessingUseCase()) {
-            mAudioProcessingUseCase = AUDIO_PROCESSING_USE_CASE_UNKNOWN;
-        }
+        mAudioProcessingUseCase = AUDIO_PROCESSING_USE_CASE_UNKNOWN;
     }
 
-    /** @hide */
+    @Hide
     Call(Phone phone, String telecomCallId, InCallAdapter inCallAdapter, int state,
             String callingPackage, int targetSdkVersion) {
         mPhone = phone;
@@ -2675,17 +2701,15 @@ public final class Call {
         mState = state;
         mCallingPackage = callingPackage;
         mTargetSdkVersion = targetSdkVersion;
-        if (android.telecom.flags.Flags.enableAudioProcessingUseCase()) {
-            mAudioProcessingUseCase = AUDIO_PROCESSING_USE_CASE_UNKNOWN;
-        }
+        mAudioProcessingUseCase = AUDIO_PROCESSING_USE_CASE_UNKNOWN;
     }
 
-    /** @hide */
+    @Hide
     final String internalGetCallId() {
         return mTelecomCallId;
     }
 
-    /** @hide */
+    @Hide
     final void internalUpdate(ParcelableCall parcelableCall, Map<String, Call> callIdMap) {
 
         // First, we update the internal state as far as possible before firing any updates.
@@ -2838,13 +2862,13 @@ public final class Call {
         }
     }
 
-    /** @hide */
+    @Hide
     final void internalSetPostDialWait(String remaining) {
         mRemainingPostDialSequence = remaining;
         firePostDialWait(mRemainingPostDialSequence);
     }
 
-    /** @hide */
+    @Hide
     final void internalSetDisconnected() {
         if (mState != Call.STATE_DISCONNECTED) {
             mState = Call.STATE_DISCONNECTED;
@@ -2870,7 +2894,8 @@ public final class Call {
                         mDetails.getCallDirection(),
                         mDetails.getCallerNumberVerificationStatus(),
                         mDetails.getContactPhotoUri(),
-                        mDetails.getAssociatedUser()
+                        mDetails.getAssociatedUser(),
+                        mDetails.getTelemetryId()
                         );
                 fireDetailsChanged(mDetails);
             }
@@ -2879,12 +2904,12 @@ public final class Call {
         }
     }
 
-    /** @hide */
+    @Hide
     final void internalOnConnectionEvent(String event, Bundle extras) {
         fireOnConnectionEvent(event, extras);
     }
 
-    /** @hide */
+    @Hide
     final void internalOnRttUpgradeRequest(final int requestId) {
         for (CallbackRecord<Callback> record : mCallbackRecords) {
             final Call call = this;
@@ -2893,7 +2918,7 @@ public final class Call {
         }
     }
 
-    /** @hide */
+    @Hide
     final void internalOnRttInitiationFailure(int reason) {
         for (CallbackRecord<Callback> record : mCallbackRecords) {
             final Call call = this;
@@ -2902,7 +2927,7 @@ public final class Call {
         }
     }
 
-    /** @hide */
+    @Hide
     final void internalOnHandoverFailed(int error) {
         for (CallbackRecord<Callback> record : mCallbackRecords) {
             final Call call = this;
@@ -2911,7 +2936,7 @@ public final class Call {
         }
     }
 
-    /** @hide */
+    @Hide
     final void internalOnHandoverComplete() {
         for (CallbackRecord<Callback> record : mCallbackRecords) {
             final Call call = this;
@@ -3170,7 +3195,7 @@ public final class Call {
                     }
                 }
             }
-        } catch (ClassCastException | ArrayIndexOutOfBoundsException e) {
+        } catch (ClassCastException | ArrayIndexOutOfBoundsException | IllegalArgumentException e) {
             // Unfortunately this may get raised when accessing the bundle's keyset, so we cannot
             // determine WHY a class cast exception is happening.  We had tried in the past to do
             // this down in the for loop so we could figure out which key is causing an issue.

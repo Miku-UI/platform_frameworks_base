@@ -19,8 +19,6 @@ import static android.Manifest.permission.USE_EXACT_ALARM;
 import static android.media.audio.Flags.autoPublicVolumeApiHardening;
 
 import static com.android.media.audio.Flags.hardeningPartial;
-import static com.android.media.audio.Flags.hardeningPartialVolume;
-import static com.android.media.audio.Flags.hardeningStrict;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_HARDENING_REPORTED__API_TYPE__AUDIO_HARDENING_API_TYPE_FOCUS;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_HARDENING_REPORTED__API_TYPE__AUDIO_HARDENING_API_TYPE_RINGER;
 import static com.android.media.audio.metrics.AudioAtomsLog.AUDIO_HARDENING_REPORTED__API_TYPE__AUDIO_HARDENING_API_TYPE_VOLUME;
@@ -84,7 +82,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class HardeningEnforcer {
 
-    private static final String TAG = "AS.HardeningEnforcer";
+    private static final String TAG = "AudioSvc.Hardening";
     private static final boolean DEBUG = false;
     private static final int LOG_NB_EVENTS = 20;
 
@@ -242,26 +240,28 @@ public class HardeningEnforcer {
     }
 
     public void updateScheduleExactAlarmCache(int uid, String packageName) {
-        if (!mPermissionProvider.hasScheduleExactAlarm(uid)) {
-            if (packageName != null) {
-                long ident = Binder.clearCallingIdentity();
-                try {
-                    boolean canScheduleExactAlarms = mContext.getSystemService(AlarmManager.class)
-                            .hasScheduleExactAlarm(packageName, UserHandle.getUserId(uid));
+        if (packageName != null) {
+            final long ident = Binder.clearCallingIdentity();
+            try {
+                boolean canScheduleExactAlarms = mContext.getSystemService(AlarmManager.class)
+                        .hasScheduleExactAlarm(packageName, UserHandle.getUserId(uid));
 
-                    if (!canScheduleExactAlarms) {
-                        DeviceIdleInternal deviceIdle = LocalServices.getService(DeviceIdleInternal.class);
-                        if (deviceIdle != null && deviceIdle.isAppOnWhitelist(UserHandle.getAppId(uid))) {
-                            canScheduleExactAlarms = true;
-                        }
+                if (!canScheduleExactAlarms) {
+                    DeviceIdleInternal deviceIdle =
+                            LocalServices.getService(DeviceIdleInternal.class);
+                    if (deviceIdle != null
+                            && deviceIdle.isAppOnWhitelist(UserHandle.getAppId(uid))) {
+                        canScheduleExactAlarms = true;
                     }
-
-                    if (canScheduleExactAlarms) {
-                        mPermissionProvider.addScheduleExactAlarm(uid);
-                    }
-                } finally {
-                    Binder.restoreCallingIdentity(ident);
                 }
+
+                if (canScheduleExactAlarms) {
+                    mPermissionProvider.addScheduleExactAlarm(uid);
+                } else {
+                    mPermissionProvider.removeScheduleExactAlarm(uid);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(ident);
             }
         }
     }
@@ -347,9 +347,6 @@ public class HardeningEnforcer {
                             mPermissionProvider.hasScheduleExactAlarm(uid)) {
                         yield new int[]{DENIED_IF_PARTIAL,
                             AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_ALARM};
-                    } else if (!hardeningPartialVolume()) {
-                        yield new int[]{ALLOWED,
-                            AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_FLAG_DISABLED};
                     } else if (isPreCinnamonBun) {
                         yield new int[]{DENIED_IF_PARTIAL,
                             AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_TARGET_SDK};
@@ -453,9 +450,6 @@ public class HardeningEnforcer {
                 } else if (isPreCinnamonBun) {
                     yield new int[]{DENIED_IF_PARTIAL,
                         AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_TARGET_SDK};
-                } else if (!hardeningStrict()) {
-                    yield new int[]{DENIED_IF_PARTIAL,
-                        AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_FLAG_DISABLED};
                 }
                 yield new int[]{DENIED_IF_FULL,
                     AUDIO_HARDENING_REPORTED__EXEMPTION_REASON__HARDENING_EXEMPTION_NONE};

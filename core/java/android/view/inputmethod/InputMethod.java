@@ -1,12 +1,12 @@
 /*
  * Copyright (C) 2007-2008 The Android Open Source Project
- * 
+ *
  * Licensed under the Apache License, Version 2.0 (the "License"); you may not
  * use this file except in compliance with the License. You may obtain a copy of
  * the License at
- * 
+ *
  * http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
  * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
@@ -18,6 +18,7 @@ package android.view.inputmethod;
 
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -50,7 +51,7 @@ import java.util.List;
  * <p>Applications will not normally use this interface themselves, instead
  * relying on the standard interaction provided by
  * {@link android.widget.TextView} and {@link android.widget.EditText}.
- * 
+ *
  * <p>Those implementing input methods should normally do so by deriving from
  * {@link InputMethodService} or one of its subclasses.  When implementing
  * an input method, the service component containing it must also supply
@@ -60,7 +61,7 @@ import java.util.List;
  * {@link android.Manifest.permission#BIND_INPUT_METHOD} in order to interact
  * with the service; if this is not required, the system will not use that
  * input method, because it can not trust that it is not compromised.
- * 
+ *
  * <p>The InputMethod interface is actually split into two parts: the interface
  * here is the top-level interface to the input method, providing all
  * access to it, which only the system can access (due to the BIND_INPUT_METHOD
@@ -69,8 +70,10 @@ import java.util.List;
  * can be called to instantate a secondary {@link InputMethodSession} interface
  * which is what clients use to communicate with the input method.
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public interface InputMethod {
-    /** @hide **/
+
+    @Hide
     public static final String TAG = "InputMethod";
     /**
      * This is the interface name that a service implementing an input
@@ -82,16 +85,16 @@ public interface InputMethod {
      */
     @SdkConstant(SdkConstantType.SERVICE_ACTION)
     public static final String SERVICE_INTERFACE = "android.view.InputMethod";
-    
+
     /**
      * Name under which an InputMethod service component publishes information
      * about itself.  This meta-data must reference an XML resource containing
      * an
-     * <code>&lt;{@link android.R.styleable#InputMethod input-method}&gt;</code>
+     * <code>&lt;{@link android.R.attr#inputMethod input-method}&gt;</code>
      * tag.
      */
     public static final String SERVICE_META_DATA = "android.view.im";
-    
+
     public interface SessionCallback {
         public void sessionCreated(InputMethodSession session);
     }
@@ -102,8 +105,8 @@ public interface InputMethod {
      * IPC endpoint to do some other privileged operations.
      *
      * @param params Contains parameters to initialize the {@link InputMethodService}.
-     * @hide
      */
+    @Hide
     @MainThread
     default void initializeInternal(@NonNull IInputMethod.InitParams params) {
         attachToken(params.token);
@@ -114,9 +117,8 @@ public interface InputMethod {
      *
      * @param requestInfo information needed to create an {@link InlineSuggestionsRequest}.
      * @param cb {@link IInlineSuggestionsRequestCallback} used to pass back the request object.
-     *
-     * @hide
      */
+    @Hide
     default void onCreateInlineSuggestionsRequest(InlineSuggestionsRequestInfo requestInfo,
             IInlineSuggestionsRequestCallback cb) {
         try {
@@ -145,10 +147,10 @@ public interface InputMethod {
      * can later start and stop input processing.
      * Typically this method is called when this input method is enabled in an
      * application for the first time.
-     * 
+     *
      * @param binding Information about the application window that is binding
      * to the input method.
-     * 
+     *
      * @see InputBinding
      * @see #unbindInput()
      */
@@ -158,7 +160,7 @@ public interface InputMethod {
     /**
      * Unbind an application environment, called when the information previously
      * set by {@link #bindInput} is no longer valid for this input method.
-     * 
+     *
      * <p>
      * Typically this method is called when the application changes to be
      * non-foreground.
@@ -170,13 +172,13 @@ public interface InputMethod {
      * This method is called when the application starts to receive text and it
      * is ready for this input method to process received events and send result
      * text back to the application.
-     * 
+     *
      * @param inputConnection Optional specific input connection for
      * communicating with the text box; if null, you should use the generic
      * bound input connection.
      * @param editorInfo Information about the text box (typically, an EditText)
      *        that requests input.
-     * 
+     *
      * @see EditorInfo
      */
     @MainThread
@@ -185,17 +187,17 @@ public interface InputMethod {
     /**
      * This method is called when the state of this input method needs to be
      * reset.
-     * 
+     *
      * <p>
      * Typically, this method is called when the input focus is moved from one
      * text box to another.
-     * 
+     *
      * @param inputConnection Optional specific input connection for
      * communicating with the text box; if null, you should use the generic
      * bound input connection.
      * @param editorInfo The attribute of the text box (typically, a EditText)
      *        that requests input.
-     * 
+     *
      * @see EditorInfo
      */
     @MainThread
@@ -217,8 +219,8 @@ public interface InputMethod {
      * @see #startInput(InputConnection, EditorInfo)
      * @see #restartInput(InputConnection, EditorInfo)
      * @see EditorInfo
-     * @hide
      */
+    @Hide
     @MainThread
     default void dispatchStartInput(@Nullable InputConnection inputConnection,
             @NonNull IInputMethod.StartInputParams params) {
@@ -233,8 +235,8 @@ public interface InputMethod {
      * Notifies that {@link InputMethodNavButtonFlags} have been updated.
      *
      * @param navButtonFlags The new {@link InputMethodNavButtonFlags}.
-     * @hide
      */
+    @Hide
     @MainThread
     default void onNavButtonFlagsChanged(@InputMethodNavButtonFlags int navButtonFlags) {
     }
@@ -244,27 +246,27 @@ public interface InputMethod {
      * applications for interacting with the input method.  You can later
      * use {@link #revokeSession(InputMethodSession)} to destroy the session
      * so that it can no longer be used by any clients.
-     * 
+     *
      * @param callback Interface that is called with the newly created session.
      */
     @MainThread
     public void createSession(SessionCallback callback);
-    
+
     /**
      * Control whether a particular input method session is active.
-     * 
+     *
      * @param session The {@link InputMethodSession} previously provided through
      * SessionCallback.sessionCreated() that is to be changed.
      */
     @MainThread
     public void setSessionEnabled(InputMethodSession session, boolean enabled);
-    
+
     /**
      * Disable and destroy a session that was previously created with
      * {@link #createSession(android.view.inputmethod.InputMethod.SessionCallback)}.
      * After this call, the given session interface is no longer active and
      * calls on it will fail.
-     * 
+     *
      * @param session The {@link InputMethodSession} previously provided through
      * SessionCallback.sessionCreated() that is to be revoked.
      */
@@ -289,7 +291,7 @@ public interface InputMethod {
      * happen by the user.  If set, the input method should remain visible
      * until deliberated dismissed by the user in its UI.
      *
-     * @deprecated Starting in {@link Build.VERSION_CODES#BAKLAVA Android B},
+     * @deprecated Starting in {@link android.os.Build.VERSION_CODES#BAKLAVA Android B},
      * {@link InputMethodManager#SHOW_IMPLICIT} is deprecated and has no effect, therefore all
      * requests will have this flag set. IMEs should no longer react to this flag.
      */
@@ -300,8 +302,8 @@ public interface InputMethod {
      * Request that any soft input part of the input method be shown to the user.
      *
      * @param statsToken the token tracking the current IME request.
-     * @hide
      */
+    @Hide
     @MainThread
     default void showSoftInputWithToken(@NonNull ImeTracker.Token statsToken) {
         showSoftInput(InputMethod.SHOW_EXPLICIT /* flags */, null /* resultReceiver */);
@@ -325,8 +327,8 @@ public interface InputMethod {
      * Request that any soft input part of the input method be hidden from the user.
      *
      * @param statsToken the token tracking the current IME request.
-     * @hide
      */
+    @Hide
     @MainThread
     default void hideSoftInputWithToken(@NonNull ImeTracker.Token statsToken) {
         hideSoftInput(0 /* flags */, null /* resultReceiver */);
@@ -368,8 +370,8 @@ public interface InputMethod {
      * @param isConnectionlessForDelegation whether the connectionless handwriting session is for
      *     delegation. If true, the recognised text should be saved and can later be committed by
      *     {@link #commitHandwritingDelegationTextIfAvailable}.
-     * @hide
      */
+    @Hide
     default void canStartStylusHandwriting(int requestId,
             @Nullable IConnectionlessHandwritingCallback connectionlessCallback,
             @Nullable CursorAnchorInfo cursorAnchorInfo, boolean isConnectionlessForDelegation) {
@@ -379,16 +381,16 @@ public interface InputMethod {
     /**
      * This method is called when the user tapped or clicked an {@link android.widget.Editor}.
      * @param toolType {@link android.view.MotionEvent#getToolType(int)} used for clicking editor.
-     * @hide
      */
+    @Hide
     default void updateEditorToolType(int toolType) {
         // intentionally empty
     }
 
     /**
      * Start stylus handwriting session.
-     * @hide
      */
+    @Hide
     default void startStylusHandwriting(
             int requestId, @NonNull InputChannel channel, @Nullable List<MotionEvent> events) {
         // intentionally empty
@@ -397,9 +399,8 @@ public interface InputMethod {
     /**
      * Commits recognised text that was previously saved from a connectionless handwriting session
      * for delegation.
-     *
-     * @hide
      */
+    @Hide
     default void commitHandwritingDelegationTextIfAvailable() {
         // intentionally empty
     }
@@ -407,41 +408,40 @@ public interface InputMethod {
     /**
      * Discards recognised text that was previously saved from a connectionless handwriting session
      * for delegation.
-     *
-     * @hide
      */
+    @Hide
     default void discardHandwritingDelegationText() {
         // intentionally empty
     }
 
     /**
      * Initialize Ink window early-on.
-     * @hide
      */
+    @Hide
     default void initInkWindow() {
         // intentionally empty
     }
 
     /**
      * Finish stylus handwriting session.
-     * @hide
      */
+    @Hide
     default void finishStylusHandwriting() {
         // intentionally empty
     }
 
     /**
      * Remove stylus handwriting window.
-     * @hide
      */
+    @Hide
     default void removeStylusHandwritingWindow() {
         // intentionally empty
     }
 
     /**
      * Set a stylus idle-timeout after which handwriting {@code InkWindow} will be removed.
-     * @hide
      */
+    @Hide
     default void setStylusWindowIdleTimeoutForTest(@DurationMillisLong long timeout) {
         // intentionally empty
     }

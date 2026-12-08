@@ -19,18 +19,23 @@ package com.android.server.notification;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Process;
-import android.util.Log;
 
 import com.android.server.LocalServices;
+import com.android.server.companion.virtual.ComputerControlPeripheralManagerInternal;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
-
-import java.util.Objects;
 
 /** NotificationManagerService helper for computer control notifications. */
 public interface ComputerControlHelper {
     /** Returns true if the notification is associated with a ComputerControlSession. */
     boolean isComputerControlNotification(
-            int notificationId, String notificationTag, String packageName);
+            int notificationId, @Nullable String notificationTag, @NonNull String packageName);
+
+    /**
+     * Returns whether the given notification channel is associated with any active computer
+     * control session.
+     */
+    boolean isNotificationChannelAssociatedWithAnyComputerControlSession(
+            @NonNull String packageName, int userId, @NonNull String channelId);
 
     /**
      * Returns true if the given uid is eligible to apply FLAG_COMPUTER_CONTROL on a
@@ -38,37 +43,67 @@ public interface ComputerControlHelper {
      */
     boolean isUidEligibleToSetComputerControlFlag(int uid);
 
-    @Nullable
+    @NonNull
     static ComputerControlHelper forLocalService() {
-        VirtualDeviceManagerInternal virtualDeviceManagerInternal =
-                LocalServices.getService(VirtualDeviceManagerInternal.class);
-        if (virtualDeviceManagerInternal == null) {
-            return null;
-        }
-        return new ComputerControlHelper.Impl(virtualDeviceManagerInternal);
+        return new Impl();
     }
 
     class Impl implements ComputerControlHelper {
-        private static final String TAG = "ComputerControlHelper";
-        static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
-        @NonNull
-        private final VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
-
-        public Impl(@NonNull VirtualDeviceManagerInternal virtualDeviceManagerInternal) {
-            mVirtualDeviceManagerInternal = Objects.requireNonNull(virtualDeviceManagerInternal);
-        }
+        @Nullable
+        private VirtualDeviceManagerInternal mVirtualDeviceManagerInternal;
+        @Nullable
+        private ComputerControlPeripheralManagerInternal mComputerControlPeripheralManagerInternal;
 
         @Override
         public boolean isComputerControlNotification(
-                int notificationId, String notificationTag, String packageName) {
-            return mVirtualDeviceManagerInternal.isComputerControlNotification(
+                int notificationId, @Nullable String notificationTag, @NonNull String packageName) {
+            final VirtualDeviceManagerInternal virtualDeviceManagerInternal =
+                    getVirtualDeviceManagerInternal();
+            return virtualDeviceManagerInternal != null
+                    && virtualDeviceManagerInternal.isComputerControlNotification(
                     notificationId, notificationTag, packageName);
+        }
+
+        @Override
+        public boolean isNotificationChannelAssociatedWithAnyComputerControlSession(
+                @NonNull String packageName, int userId, @NonNull String channelId) {
+            final VirtualDeviceManagerInternal virtualDeviceManagerInternal =
+                    getVirtualDeviceManagerInternal();
+            if (virtualDeviceManagerInternal != null && virtualDeviceManagerInternal
+                    .isNotificationChannelAssociatedWithAnyComputerControlSession(
+                            packageName, userId, channelId)) {
+                return true;
+            }
+            final ComputerControlPeripheralManagerInternal
+                    computerControlPeripheralManagerInternal =
+                    getComputerControlPeripheralManagerInternal();
+            return computerControlPeripheralManagerInternal != null
+                    && computerControlPeripheralManagerInternal.hasComputerControlPeripheralNotificationChannel(
+                            packageName, userId, channelId);
         }
 
         @Override
         public boolean isUidEligibleToSetComputerControlFlag(int uid) {
             return uid == Process.SYSTEM_UID;
+        }
+
+        @Nullable
+        private VirtualDeviceManagerInternal getVirtualDeviceManagerInternal() {
+            if (mVirtualDeviceManagerInternal == null) {
+                mVirtualDeviceManagerInternal = LocalServices.getService(
+                        VirtualDeviceManagerInternal.class);
+            }
+            return mVirtualDeviceManagerInternal;
+        }
+
+        @Nullable
+        private ComputerControlPeripheralManagerInternal getComputerControlPeripheralManagerInternal() {
+            if (mComputerControlPeripheralManagerInternal == null) {
+                mComputerControlPeripheralManagerInternal = LocalServices.getService(
+                        ComputerControlPeripheralManagerInternal.class);
+            }
+            return mComputerControlPeripheralManagerInternal;
         }
     }
 }

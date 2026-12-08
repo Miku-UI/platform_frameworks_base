@@ -16,11 +16,15 @@
 
 package android.window;
 
+import static android.app.jank.AppJankStats.WIDGET_CATEGORY_NAVIGATION;
+import static android.app.jank.AppJankStats.WIDGET_STATE_PREDICTIVE_BACK;
 import static android.window.SystemOverrideOnBackInvokedCallback.OVERRIDE_UNDEFINED;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Activity;
+import android.app.jank.JankTracker;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.ActivityInfo;
@@ -45,6 +49,8 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.os.BackgroundThread;
+import com.android.window.flags.Flags;
 
 import java.io.PrintWriter;
 import java.lang.ref.WeakReference;
@@ -69,9 +75,8 @@ import java.util.function.Supplier;
  * if the window the instance is associated with has been attached. It is allowed to register /
  * unregister {@link OnBackInvokedCallback}s before the window is attached, although
  * callbacks will not receive dispatches until window attachment.
- *
- * @hide
  */
+@Hide
 public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
     private IWindowSession mWindowSession;
     private IWindow mWindow;
@@ -118,6 +123,37 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
 
     private Checker mChecker;
     private final Object mLock = new Object();
+
+    @VisibleForTesting
+    public JankTracker mJankTracker;
+    private final String mJankTag = TAG;
+    private boolean mPredictiveBackJankStateActive = false;
+
+    /**
+     * Runnable that sends the top callback to the window manager.
+     */
+    private final Runnable mScheduledOnBackInvokedCallbackUpdater = () -> {
+        OnBackInvokedCallbackInfo callbackInfo;
+        IWindowSession windowSession;
+        IWindow window;
+        OnBackInvokedCallback callback;
+        synchronized (mLock) {
+            callback = getTopCallback();
+            callbackInfo = createCallbackInfo(callback);
+            windowSession = mWindowSession;
+            window = mWindow;
+        }
+        if (windowSession == null || window == null) {
+            return;
+        }
+        try {
+            Log.d(TAG, "setOnBackInvokedCallbackInfo: " + callback);
+            windowSession.setOnBackInvokedCallbackInfo(window, callbackInfo);
+        } catch (RemoteException e) {
+            Log.e(TAG, "Failed to set OnBackInvokedCallback to WM. Error: " + e);
+        }
+    };
+
     // The threshold for back swipe full progress.
     private float mBackSwipeLinearThreshold;
     private float mNonLinearProgressFactor;
@@ -130,6 +166,11 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
     /** Updates the dispatcher state on a new {@link MotionEvent}. */
     public void onMotionEvent(MotionEvent ev) {
         if (!isBackGestureInProgress() || ev == null || ev.getAction() != MotionEvent.ACTION_MOVE) {
+            return;
+        }
+        // Drop local motion events if the Shell will pilfer pointers. This prevents residual touch
+        // inputs on the UI thread from resetting the starting coordinates and breaking animations.
+        if (!mTouchTracker.isGenerateProgressAllowed()) {
             return;
         }
         mTouchTracker.update(ev.getX(), ev.getY());
@@ -156,6 +197,8 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
             mWindowSession = windowSession;
             mWindow = window;
             mViewRoot = viewRoot;
+            mJankTracker = mViewRoot != null && mViewRoot.getView() != null
+                    ? mViewRoot.getView().getJankTracker() : null;
             mImeBackAnimationController = imeBackAnimationController;
             if (!mAllCallbacks.isEmpty()) {
                 setTopOnBackInvokedCallback(getTopCallback());
@@ -170,6 +213,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
             mWindow = null;
             mWindowSession = null;
             mViewRoot = null;
+            mJankTracker = null;
             mImeBackAnimationController = null;
         }
     }
@@ -282,6 +326,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
         }
     }
 
+    @GuardedBy("mLock")
     private void removeCallbackInternal(@NonNull OnBackInvokedCallback callback) {
         OnBackInvokedCallback previousTopCallback = getTopCallback();
         Integer priority = mAllCallbacks.get(callback);
@@ -391,12 +436,20 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
      */
     public void onBackStarted(OnBackInvokedCallback callback, BackEvent backEvent,
             boolean observerOnly) {
+        if (Flags.offloadSetTopOnBackInvoked()) {
+            synchronized (mLock) {
+                if (!mAllCallbacks.containsKey(callback)) {
+                    return;
+                }
+            }
+        }
         forEachObserverCallback((observerCallback) -> {
             if (observerCallback instanceof ObserverOnBackAnimationCallback) {
                 ((ObserverOnBackAnimationCallback) observerCallback).onBackStarted(backEvent);
             }
         });
         if (callback instanceof OnBackAnimationCallback && !observerOnly) {
+            startTrackingPredictiveBackJankState();
             ((OnBackAnimationCallback) callback).onBackStarted(backEvent);
         }
     }
@@ -409,6 +462,15 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
      * @param callback The callback to call {@link OnBackAnimationCallback#onBackCancelled} on.
      */
     public void onBackCancelled(OnBackInvokedCallback callback) {
+        if (Flags.offloadSetTopOnBackInvoked()) {
+            synchronized (mLock) {
+                if (!mAllCallbacks.containsKey(callback)) {
+                    // Make sure to stop tracking jank state even if the callback was removed.
+                    stopTrackingPredictiveBackJankState();
+                    return;
+                }
+            }
+        }
         forEachObserverCallback((observerCallback) -> {
             if (observerCallback instanceof ObserverOnBackAnimationCallback) {
                 ((ObserverOnBackAnimationCallback) observerCallback).onBackCancelled();
@@ -417,6 +479,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
         if (callback instanceof OnBackAnimationCallback) {
             ((OnBackAnimationCallback) callback).onBackCancelled();
         }
+        stopTrackingPredictiveBackJankState();
     }
 
     /**
@@ -425,6 +488,15 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
      * @param callback The callback to call {@link OnBackInvokedCallback#onBackInvoked} on.
      */
     public void onBackInvoked(OnBackInvokedCallback callback) {
+        if (Flags.offloadSetTopOnBackInvoked()) {
+            synchronized (mLock) {
+                if (!mAllCallbacks.containsKey(callback)) {
+                    // Make sure to stop tracking jank state even if the callback was removed.
+                    stopTrackingPredictiveBackJankState();
+                    return;
+                }
+            }
+        }
         Integer callbackPriority = mAllCallbacks.getOrDefault(callback, null);
         final boolean isSystemOverride = callback instanceof SystemOverrideOnBackInvokedCallback;
         final boolean isSystemCallback = isSystemOverride
@@ -439,6 +511,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
             }
         });
         callback.onBackInvoked();
+        stopTrackingPredictiveBackJankState();
     }
 
     /**
@@ -457,36 +530,77 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
         }
     }
 
+    private void startTrackingPredictiveBackJankState() {
+        if (!android.app.jank.Flags.instrumentPredictiveBackStates()) {
+            return;
+        }
+        if (mPredictiveBackJankStateActive) {
+            Log.d(TAG, "startTrackingPredictiveBackJankState: already tracking, skipping");
+            return;
+        }
+        if (mJankTracker == null) {
+            return;
+        }
+        mJankTracker.addUiState(WIDGET_CATEGORY_NAVIGATION, mJankTag, WIDGET_STATE_PREDICTIVE_BACK);
+        mPredictiveBackJankStateActive = true;
+    }
+
+    private void stopTrackingPredictiveBackJankState() {
+        if (!android.app.jank.Flags.instrumentPredictiveBackStates()) {
+            return;
+        }
+        if (!mPredictiveBackJankStateActive) {
+            Log.d(TAG, "stopTrackingPredictiveBackJankState: not tracking, skipping");
+            return;
+        }
+        if (mJankTracker == null) {
+            return;
+        }
+        mJankTracker.removeUiState(WIDGET_CATEGORY_NAVIGATION, mJankTag,
+                WIDGET_STATE_PREDICTIVE_BACK);
+        mPredictiveBackJankStateActive = false;
+    }
+
+    @GuardedBy("mLock")
     private void setTopOnBackInvokedCallback(@Nullable OnBackInvokedCallback callback) {
         if (mWindowSession == null || mWindow == null) {
             return;
         }
-        try {
-            OnBackInvokedCallbackInfo callbackInfo = null;
-            if (callback != null) {
-                int priority = mAllCallbacks.get(callback);
-                int overrideAnimation = OVERRIDE_UNDEFINED;
-                if (callback instanceof SystemOverrideOnBackInvokedCallback) {
-                    overrideAnimation = ((SystemOverrideOnBackInvokedCallback) callback)
-                            .overrideBehavior();
-                }
-
-                final WeakReference<OnBackInvokedCallback> weakRefCallback = new WeakReference<>(
-                        callback);
-                final IOnBackInvokedCallback iCallback = new OnBackInvokedCallbackWrapper(
-                        weakRefCallback, mTouchTracker, mProgressAnimator, mHandler,
-                        this::callOnKeyPreIme);
-                callbackInfo = new OnBackInvokedCallbackInfo(
-                        iCallback,
-                        priority,
-                        callback instanceof OnBackAnimationCallback,
-                        overrideAnimation);
+        Log.d(TAG, "setTopOnBackInvokedCallback (unwrapped): " + callback);
+        if (Flags.offloadSetTopOnBackInvoked()) {
+            BackgroundThread.getHandler().removeCallbacks(mScheduledOnBackInvokedCallbackUpdater);
+            BackgroundThread.getHandler().post(mScheduledOnBackInvokedCallbackUpdater);
+        } else {
+            try {
+                mWindowSession.setOnBackInvokedCallbackInfo(mWindow, createCallbackInfo(callback));
+            } catch (RemoteException e) {
+                Log.e(TAG, "Failed to set OnBackInvokedCallback to WM. Error: " + e);
             }
-            Log.d(TAG, "setTopOnBackInvokedCallback (unwrapped): " + callback);
-            mWindowSession.setOnBackInvokedCallbackInfo(mWindow, callbackInfo);
-        } catch (RemoteException e) {
-            Log.e(TAG, "Failed to set OnBackInvokedCallback to WM. Error: " + e);
         }
+    }
+
+    @GuardedBy("mLock")
+    private OnBackInvokedCallbackInfo createCallbackInfo(@Nullable OnBackInvokedCallback callback) {
+        if (callback == null) {
+            return null;
+        }
+        int priority = mAllCallbacks.get(callback);
+        int overrideAnimation = OVERRIDE_UNDEFINED;
+        if (callback instanceof SystemOverrideOnBackInvokedCallback) {
+            overrideAnimation = ((SystemOverrideOnBackInvokedCallback) callback)
+                    .overrideBehavior();
+        }
+
+        final WeakReference<OnBackInvokedCallback> weakRefCallback = new WeakReference<>(
+                callback);
+        final IOnBackInvokedCallback iCallback = new OnBackInvokedCallbackWrapper(
+                weakRefCallback, mTouchTracker, mProgressAnimator, mHandler,
+                this::callOnKeyPreIme);
+        return new OnBackInvokedCallbackInfo(
+                iCallback,
+                priority,
+                callback instanceof OnBackAnimationCallback,
+                overrideAnimation);
     }
 
     public OnBackInvokedCallback getTopCallback() {
@@ -594,7 +708,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
         }
 
         @Override
-        public void onBackStarted(BackMotionEvent backEvent) {
+        public void onBackStarted(BackMotionEvent backEvent, boolean appGenerateProgressAllowed) {
             mHandler.post(() -> {
                 final OnBackAnimationCallback callback = getBackAnimationCallback();
 
@@ -608,7 +722,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
                 mTouchTracker.setShouldUpdateStartLocation(true);
                 mTouchTracker.setGestureStartLocation(
                         backEvent.getTouchX(), backEvent.getTouchY(), backEvent.getSwipeEdge());
-
+                mTouchTracker.setGenerateProgressAllowed(appGenerateProgressAllowed);
                 WindowOnBackInvokedDispatcher.this.onBackStarted(mCallback.get(),
                         BackEvent.fromBackMotionEvent(backEvent), /* observerOnly */ false);
                 if (callback != null) {
@@ -785,9 +899,7 @@ public class WindowOnBackInvokedDispatcher implements OnBackInvokedDispatcher {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static boolean isOnBackInvokedCallbackEnabled(@Nullable ActivityInfo activityInfo,
             @NonNull ApplicationInfo applicationInfo,
             @NonNull Supplier<Context> contextSupplier) {

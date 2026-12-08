@@ -41,8 +41,11 @@ class PermissionEnforcer(private val context: Context) {
         enforceFullPermission: Boolean,
         enforceShellRestriction: Boolean,
         message: String?,
+        allowAll: Boolean = false,
     ) {
-        require(userId >= 0) { "userId $userId is invalid" }
+        require(userId >= UserHandle.USER_SYSTEM || (allowAll && userId == UserHandle.USER_ALL)) {
+            "Invalid user $userId"
+        }
         val callingUid = Binder.getCallingUid()
         val callingUserId = UserHandle.getUserId(callingUid)
         if (userId != callingUserId) {
@@ -71,7 +74,7 @@ class PermissionEnforcer(private val context: Context) {
                 throw SecurityException(exceptionMessage)
             }
         }
-        if (enforceShellRestriction && isShellUid(callingUid)) {
+        if (enforceShellRestriction && isShellUid(callingUid) && userId != UserHandle.USER_ALL) {
             val isShellRestricted =
                 userManagerInternal.hasUserRestriction(
                     UserManager.DISALLOW_DEBUGGING_FEATURES,
@@ -101,11 +104,10 @@ class PermissionEnforcer(private val context: Context) {
      * @see Context.enforceCallingOrSelfPermission
      */
     fun enforceCallingOrSelfAnyPermission(message: String?, vararg permissionNames: String) {
-        val hasAnyPermission =
-            permissionNames.any { permissionName ->
-                context.checkCallingOrSelfPermission(permissionName) ==
-                    PackageManager.PERMISSION_GRANTED
-            }
+        val hasAnyPermission = permissionNames.any { permissionName ->
+            context.checkCallingOrSelfPermission(permissionName) ==
+                PackageManager.PERMISSION_GRANTED
+        }
         if (!hasAnyPermission) {
             val exceptionMessage = buildString {
                 if (message != null) {

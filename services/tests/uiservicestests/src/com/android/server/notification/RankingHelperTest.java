@@ -85,7 +85,6 @@ public class RankingHelperTest extends UiServiceTestCase {
     @Mock PackageManager mPm;
     @Mock IContentProvider mTestIContentProvider;
     @Mock Context mContext;
-    @Mock ZenModeHelper mMockZenModeHelper;
     @Mock RankingConfig mConfig;
     @Mock Vibrator mVibrator;
     @Mock GroupHelper mGroupHelper;
@@ -102,7 +101,6 @@ public class RankingHelperTest extends UiServiceTestCase {
     private NotificationRecord mRecordNoGroup;
     private NotificationRecord mRecordNoGroup2;
     private NotificationRecord mRecordNoGroupSortA;
-    private NotificationRecord mNewest;
     private RankingHelper mHelper;
 
     @Rule
@@ -149,10 +147,7 @@ public class RankingHelperTest extends UiServiceTestCase {
         when(mTestIContentProvider.uncanonicalize(any(), eq(CANONICAL_SOUND_URI)))
                 .thenReturn(SOUND_URI);
 
-        mTestNotificationPolicy = new NotificationManager.Policy(0, 0, 0, 0,
-                NotificationManager.Policy.STATE_HAS_PRIORITY_CHANNELS, 0);
-        when(mMockZenModeHelper.getNotificationPolicy(any())).thenReturn(mTestNotificationPolicy);
-        mHelper = new RankingHelper(getContext(), mHandler, mConfig, mMockZenModeHelper,
+        mHelper = new RankingHelper(getContext(), mHandler, mConfig,
                 mUsageStats, new String[] {ImportanceExtractor.class.getName()},
                 mock(IPlatformCompat.class), mGroupHelper, mRuleManager);
 
@@ -200,13 +195,6 @@ public class RankingHelperTest extends UiServiceTestCase {
         mRecordNoGroupSortA = new NotificationRecord(mContext, new StatusBarNotification(
                 mPkg, mPkg, 1, null, 0, 0, mNotiNoGroupSortA, mUser,
                 null, System.currentTimeMillis()), getLowChannel());
-
-        Notification n = new Notification.Builder(mContext, TEST_CHANNEL_ID)
-                .setContentTitle("D")
-                .build();
-        mNewest = new NotificationRecord(mContext, new StatusBarNotification(
-                mPkg, mPkg, 2, null, 0, 0, n, mUser,
-                null, 10000), getDefaultChannel());
     }
 
     private NotificationChannel getLowChannel() {

@@ -20,6 +20,8 @@ import static android.os.PowerManager.SCREEN_TIMEOUT_ACTIVE;
 import static android.os.PowerManager.SCREEN_TIMEOUT_KEEP_DISPLAY_ON;
 import static android.os.PowerManagerInternal.WAKEFULNESS_ASLEEP;
 import static android.os.PowerManagerInternal.WAKEFULNESS_AWAKE;
+import static android.os.PowerManagerInternal.WAKEFULNESS_DOZING;
+import static android.os.PowerManagerInternal.WAKEFULNESS_DREAMING;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -80,7 +82,7 @@ import android.view.Display;
 import android.view.DisplayAddress;
 import android.view.DisplayInfo;
 
-import androidx.test.InstrumentationRegistry;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.internal.app.IBatteryStats;
 import com.android.server.LocalServices;
@@ -89,7 +91,6 @@ import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.power.FrameworkStatsLogger.WakelockEventType;
 import com.android.server.power.batterysaver.BatterySaverStateMachine;
-import com.android.server.power.feature.PowerManagerFlags;
 import com.android.server.power.feature.flags.Flags;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
@@ -142,6 +143,7 @@ public class NotifierTest {
     @Mock private InputMethodManagerInternal mInputMethodManagerInternal;
     @Mock private DisplayManagerInternal mDisplayManagerInternal;
     @Mock private ActivityManagerInternal mActivityManagerInternal;
+    @Mock private WakefulnessLog mWakefulnessLog;
     @Mock private WakeLockLog mWakeLockLog;
     @Mock private WakelockTracer mWakelockTracer;
     @Mock private WakelockMapper mWakelockMapper;
@@ -150,13 +152,12 @@ public class NotifierTest {
 
     @Mock private WindowManagerPolicy mPolicy;
 
-    @Mock private PowerManagerFlags mPowerManagerFlags;
-
     @Mock private AppOpsManager mAppOpsManager;
     @Mock private IActivityManager mActivityManager;
 
     @Mock private BatteryStatsInternal mBatteryStatsInternal;
     @Mock private FrameworkStatsLogger mLogger;
+    @Mock private ScreenUndimDetector mScreenUndimDetector;
 
     private PowerManagerService mService;
     private Context mContextSpy;
@@ -168,6 +169,8 @@ public class NotifierTest {
 
     @Before
     public void setUp() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .adoptShellPermissionIdentity();
         MockitoAnnotations.initMocks(this);
 
         LocalServices.removeServiceForTest(StatusBarManagerInternal.class);
@@ -181,11 +184,13 @@ public class NotifierTest {
         LocalServices.removeServiceForTest(ActivityManagerInternal.class);
         LocalServices.addService(ActivityManagerInternal.class, mActivityManagerInternal);
 
-        mDefaultDisplayInfo.address = DisplayAddress.fromPortAndModel(DISPLAY_PORT, DISPLAY_MODEL);
+        mDefaultDisplayInfo.address = DisplayAddress.fromPhysicalDisplayId(
+                DISPLAY_MODEL, DISPLAY_PORT);
         LocalServices.removeServiceForTest(DisplayManagerInternal.class);
         LocalServices.addService(DisplayManagerInternal.class, mDisplayManagerInternal);
 
-        mContextSpy = spy(new TestableContext(InstrumentationRegistry.getContext()));
+        Context context = InstrumentationRegistry.getInstrumentation().getContext();
+        mContextSpy = spy(new TestableContext(context));
         mResourcesSpy = spy(mContextSpy.getResources());
         when(mContextSpy.getResources()).thenReturn(mResourcesSpy);
         when(mSystemPropertiesMock.get(eq(SYSTEM_PROPERTY_QUIESCENT), anyString())).thenReturn("");
@@ -194,6 +199,12 @@ public class NotifierTest {
                 mDefaultDisplayInfo);
 
         mService = new PowerManagerService(mContextSpy, mInjector);
+    }
+
+    @org.junit.After
+    public void tearDown() {
+        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                .dropShellPermissionIdentity();
     }
 
     @Test
@@ -317,30 +328,22 @@ public class NotifierTest {
 
     @Test
     @DisableFlags(Flags.FLAG_INTERACTIVE_DOZE_EXPERIENCE)
-    public void testOnGlobalWakefulnessChangeStarted_interactiveDozeFlagOff(
-                @TestParameter boolean interactivDozeConfigEnabled) {
-        testOnGlobalWakefulnessChangeStarted(
-                /* interactiveDozeConfigEnabled= */ interactivDozeConfigEnabled,
-                /* expectCallSetDisplayInteractivity= */ true);
+    public void testOnGlobalWakefulnessChangeStarted_interactiveDozeFlagOff() {
+        testOnGlobalWakefulnessChangeStarted();
     }
 
     @Test
     @EnableFlags(Flags.FLAG_INTERACTIVE_DOZE_EXPERIENCE)
-    public void testOnGlobalWakefulnessChangeStarted_interactiveDozeFlagOn(
-                @TestParameter boolean interactivDozeConfigEnabled) {
-        testOnGlobalWakefulnessChangeStarted(
-                /* interactiveDozeConfigEnabled= */ interactivDozeConfigEnabled,
-                /* expectCallSetDisplayInteractivity= */ !interactivDozeConfigEnabled);
+    public void testOnGlobalWakefulnessChangeStarted_interactiveDozeFlagOn() {
+        testOnGlobalWakefulnessChangeStarted();
     }
 
-    private void testOnGlobalWakefulnessChangeStarted(
-            boolean interactiveDozeConfigEnabled,
-            boolean expectCallSetDisplayInteractivity) {
+    private void testOnGlobalWakefulnessChangeStarted() {
+        boolean isInteractiveDozeEnabled = Flags.interactiveDozeExperience();
         // GIVEN system is currently non-interactive
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(false);
         when(mResourcesSpy.getBoolean(
                 com.android.internal.R.bool.config_enableInteractiveDoze))
-                .thenReturn(interactiveDozeConfigEnabled);
+                .thenReturn(isInteractiveDozeEnabled);
         createNotifier();
         final int displayId1 = 101;
         final int displayId2 = 102;
@@ -355,118 +358,51 @@ public class NotifierTest {
                 PowerManager.WAKE_REASON_TAP, /* eventTime= */ 2000);
         mTestLooper.dispatchAll();
 
-        // THEN input is notified of all displays being interactive
-        if (expectCallSetDisplayInteractivity) {
-            final SparseBooleanArray expectedDisplayInteractivities = new SparseBooleanArray();
-            expectedDisplayInteractivities.put(displayId1, true);
-            expectedDisplayInteractivities.put(displayId2, true);
-            verify(mInputManagerInternal).setDisplayInteractivities(expectedDisplayInteractivities);
-        } else {
-            verify(mInputManagerInternal, never()).setDisplayInteractivities(any());
-        }
+        verify(mInputManagerInternal, never()).setDisplayInteractivities(any());
         verify(mInputMethodManagerInternal).setInteractive(/* interactive= */ true);
     }
 
     @Test
-    public void testOnGroupWakefulnessChangeStarted_newPowerGroup_perDisplayWakeDisabled() {
+    @EnableFlags(android.service.dreams.Flags.FLAG_DREAM_POLICY_ENABLED)
+    public void testOnGlobalWakefulnessChangeStarted_eventsLogged() {
         createNotifier();
-        // GIVEN power group is not yet known to Notifier and per-display wake by touch is disabled
-        final int groupId = 123;
-        final int changeReason = PowerManager.WAKE_REASON_TAP;
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(false);
-
-        // WHEN a power group wakefulness change starts
-        mNotifier.onGroupWakefulnessChangeStarted(
-                groupId,
-                WAKEFULNESS_AWAKE,
-                changeReason,
-                /* anyDefaultOrAdjacentGroupInteractive= */ true,
-                /* eventTime= */ 999);
+        final int displayId1 = 101;
+        final int displayId2 = 102;
+        final int[] displayIds = new int[]{displayId1, displayId2};
+        when(mDisplayManagerInternal.getDisplayIds(eq(false))).thenReturn(displayIds);
+        mNotifier.onGlobalWakefulnessChangeStarted(WAKEFULNESS_ASLEEP,
+                PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON, /* eventTime= */ 1000);
         mTestLooper.dispatchAll();
 
-        // THEN window manager policy is informed that device has started waking up
-        verify(mPolicy)
-                .startedWakingUp(
-                        groupId, changeReason, /* anyDefaultOrAdjacentGroupInteractive= */ true);
-        verify(mDisplayManagerInternal, never()).getDisplayIds(eq(false));
-        verify(mInputManagerInternal, never()).setDisplayInteractivities(any());
-    }
-
-    @Test
-    public void testOnGroupWakefulnessChangeStarted_interactivityNoChange_perDisplayWakeDisabled() {
-        createNotifier();
-        // GIVEN power group is not interactive and per-display wake by touch is disabled
-        final int groupId = 234;
-        final int changeReason = PowerManager.GO_TO_SLEEP_REASON_TIMEOUT;
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(false);
-        mNotifier.onGroupWakefulnessChangeStarted(
-                groupId,
-                WAKEFULNESS_ASLEEP,
-                changeReason,
-                /* anyDefaultOrAdjacentGroupInteractive= */ false,
-                /* eventTime= */ 999);
-        mTestLooper.dispatchAll();
-        verify(mPolicy, times(1))
-                .startedGoingToSleep(
-                        groupId, changeReason, /* anyDefaultOrAdjacentGroupInteractive= */ false);
-
-        // WHEN a power wakefulness change to not interactive starts
-        mNotifier.onGroupWakefulnessChangeStarted(
-                groupId,
-                WAKEFULNESS_ASLEEP,
-                changeReason,
-                /* anyDefaultOrAdjacentGroupInteractive= */ false,
-                /* eventTime= */ 999);
+        mNotifier.onGlobalWakefulnessChangeStarted(WAKEFULNESS_AWAKE,
+                PowerManager.WAKE_REASON_TAP, /* eventTime= */ 2000);
         mTestLooper.dispatchAll();
 
-        // THEN policy is only informed once of non-interactive wakefulness change
-        verify(mPolicy, times(1))
-                .startedGoingToSleep(
-                        groupId, changeReason, /* anyDefaultOrAdjacentGroupInteractive= */ false);
-        verify(mDisplayManagerInternal, never()).getDisplayIds(eq(false));
-        verify(mInputManagerInternal, never()).setDisplayInteractivities(any());
-    }
-
-    @Test
-    public void testOnGroupWakefulnessChangeStarted_interactivityChange_perDisplayWakeDisabled() {
-        createNotifier();
-        // GIVEN power group is not interactive and per-display wake by touch is disabled
-        final int groupId = 345;
-        final int firstChangeReason = PowerManager.GO_TO_SLEEP_REASON_TIMEOUT;
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(false);
-        mNotifier.onGroupWakefulnessChangeStarted(
-                groupId,
-                WAKEFULNESS_ASLEEP,
-                firstChangeReason,
-                /* anyDefaultOrAdjacentGroupInteractive= */ false,
-                /* eventTime= */ 999);
+        mNotifier.onGlobalWakefulnessChangeStarted(WAKEFULNESS_DREAMING,
+                /* reason= */ 0, /* eventTime= */ 3000);
         mTestLooper.dispatchAll();
 
-        // WHEN a power wakefulness change to interactive starts
-        final int secondChangeReason = PowerManager.WAKE_REASON_TAP;
-        mNotifier.onGroupWakefulnessChangeStarted(
-                groupId,
-                WAKEFULNESS_AWAKE,
-                secondChangeReason,
-                /* anyDefaultOrAdjacentGroupInteractive= */ false,
-                /* eventTime= */ 999);
+        mNotifier.onGlobalWakefulnessChangeStarted(WAKEFULNESS_DOZING,
+                PowerManager.GO_TO_SLEEP_REASON_TIMEOUT, /* eventTime= */ 4000);
         mTestLooper.dispatchAll();
 
-        // THEN policy is informed of the change
-        verify(mPolicy)
-                .startedWakingUp(
-                        groupId,
-                        secondChangeReason,
-                        /* anyDefaultOrAdjacentGroupInteractive= */ false);
-        verify(mDisplayManagerInternal, never()).getDisplayIds(eq(false));
-        verify(mInputManagerInternal, never()).setDisplayInteractivities(any());
+        InOrder inOrder = inOrder(mWakefulnessLog);
+        inOrder.verify(mWakefulnessLog).recordChange(eq(WAKEFULNESS_ASLEEP), eq(1000L),
+                eq(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON));
+        inOrder.verify(mWakefulnessLog).recordChange(eq(WAKEFULNESS_AWAKE), eq(2000L),
+                eq(PowerManager.WAKE_REASON_TAP));
+        inOrder.verify(mWakefulnessLog).recordChange(eq(WAKEFULNESS_DREAMING), eq(3000L),
+                eq(0));
+        inOrder.verify(mWakefulnessLog).recordChange(eq(WAKEFULNESS_DOZING), eq(4000L),
+                eq(PowerManager.GO_TO_SLEEP_REASON_TIMEOUT));
+        inOrder.verifyNoMoreInteractions();
     }
 
     @Test
     @DisableFlags(Flags.FLAG_INTERACTIVE_DOZE_EXPERIENCE)
     public void testOnGroupWakefulnessChangeStarted_perDisplayWakeByTouchOn_interactiveDozeFlagOff(
             @TestParameter boolean interactivDozeConfigEnabled) {
-        testOnGroupWakefulnessChangeStarted_perDisplayWakeByTouchEnabled(
+        testOnGroupWakefulnessChangeStarted(
                 /* interactiveDozeConfigEnabled= */ interactivDozeConfigEnabled,
                 /* expectCallSetDisplayInteractivity= */ true);
     }
@@ -475,16 +411,14 @@ public class NotifierTest {
     @EnableFlags(Flags.FLAG_INTERACTIVE_DOZE_EXPERIENCE)
     public void testOnGroupWakefulnessChangeStarted_perDisplayWakeByTouchOn_interactiveDozeFlagOn(
             @TestParameter boolean interactivDozeConfigEnabled) {
-        testOnGroupWakefulnessChangeStarted_perDisplayWakeByTouchEnabled(
+        testOnGroupWakefulnessChangeStarted(
                 /* interactiveDozeConfigEnabled= */ interactivDozeConfigEnabled,
                 /* expectCallSetDisplayInteractivity= */ !interactivDozeConfigEnabled);
     }
 
-    private void testOnGroupWakefulnessChangeStarted_perDisplayWakeByTouchEnabled(
+    private void testOnGroupWakefulnessChangeStarted(
             boolean interactiveDozeConfigEnabled,
             boolean expectCallSetDisplayInteractivity) {
-        // GIVEN per-display wake by touch flag is enabled
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(true);
         when(mResourcesSpy.getBoolean(
                 com.android.internal.R.bool.config_enableInteractiveDoze))
                 .thenReturn(interactiveDozeConfigEnabled);
@@ -518,10 +452,8 @@ public class NotifierTest {
     }
 
     @Test
-    public void testOnGroupRemoved_perDisplayWakeByTouchEnabled() {
+    public void testOnGroupRemoved() {
         createNotifier();
-        // GIVEN per-display wake by touch is enabled and one display group has been defined
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(true);
         final int groupId = 313;
         final int displayId1 = 3113;
         final int displayId2 = 4114;
@@ -548,11 +480,8 @@ public class NotifierTest {
     }
 
     @Test
-    public void testOnGroupChanged_perDisplayWakeByTouchEnabled() {
+    public void testOnGroupChanged() {
         createNotifier();
-        // GIVEN per-display wake by touch is enabled and one display group has been defined with
-        // two displays
-        when(mPowerManagerFlags.isPerDisplayWakeByTouchEnabled()).thenReturn(true);
         final int groupId = 121;
         final int displayId1 = 1221;
         final int displayId2 = 1222;
@@ -1534,8 +1463,7 @@ public class NotifierTest {
         Notifier createNotifier(Looper looper, Context context, IBatteryStats batteryStats,
                 SuspendBlocker suspendBlocker, WindowManagerPolicy policy,
                 FaceDownDetector faceDownDetector, ScreenUndimDetector screenUndimDetector,
-                Executor backgroundExecutor, PowerManagerFlags powerManagerFlags,
-                WakelockMapper wakelockMapper) {
+                Executor backgroundExecutor, WakelockMapper wakelockMapper) {
             return mNotifierMock;
         }
 
@@ -1607,12 +1535,77 @@ public class NotifierTest {
                 USER_ID);
     }
 
+    @Test
+    public void testOnScreenPolicyUpdate_deduplicatesEqualPolicy() {
+        createNotifier();
+
+        mNotifier.onScreenPolicyUpdate(Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+        mTestLooper.dispatchAll();
+        verify(mScreenUndimDetector, times(1)).recordScreenPolicy(
+                Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+
+        // Second call with the same policy should NOT enqueue another message
+        mNotifier.onScreenPolicyUpdate(Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+        mTestLooper.dispatchAll();
+        verifyNoMoreInteractions(mScreenUndimDetector);
+    }
+
+    @Test
+    public void testOnScreenPolicyUpdate_coalescesRapidPolicyChanges() {
+        createNotifier();
+
+        // Send two rapid policy updates before the looper processes messages
+        mNotifier.onScreenPolicyUpdate(Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_DIM);
+        mNotifier.onScreenPolicyUpdate(Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+
+        mTestLooper.dispatchAll();
+
+        // The intermediate POLICY_DIM message should have been coalesced/removed,
+        // leaving only the final POLICY_BRIGHT update.
+        verify(mScreenUndimDetector, times(1)).recordScreenPolicy(
+                Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+        verify(mScreenUndimDetector, never()).recordScreenPolicy(
+                Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_DIM);
+    }
+
+    @Test
+    public void testOnScreenPolicyUpdate_independentDisplayGroups() {
+        createNotifier();
+
+        final int secondaryGroupId = 1;
+        mNotifier.onScreenPolicyUpdate(Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+        mNotifier.onScreenPolicyUpdate(secondaryGroupId,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_DIM);
+
+        mTestLooper.dispatchAll();
+
+        verify(mScreenUndimDetector).recordScreenPolicy(
+                Display.DEFAULT_DISPLAY_GROUP,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_BRIGHT);
+        verify(mScreenUndimDetector).recordScreenPolicy(
+                secondaryGroupId,
+                DisplayManagerInternal.DisplayPowerRequest.POLICY_DIM);
+    }
+
     private void createNotifier() {
         Notifier.Injector injector =
                 new Notifier.Injector() {
                     @Override
                     public long currentTimeMillis() {
                         return 1;
+                    }
+
+                    @Override
+                    public @NonNull WakefulnessLog getWakefulnessLog() {
+                        return mWakefulnessLog;
                     }
 
                     @Override
@@ -1653,8 +1646,8 @@ public class NotifierTest {
                 mInjector.createSuspendBlocker(mService, "testBlocker"),
                 mPolicy,
                 null,
-                null,
-                mTestExecutor, mPowerManagerFlags, injector, mWakelockMapper);
+                mScreenUndimDetector,
+                mTestExecutor, injector, mWakelockMapper);
     }
 
     private static class FakeExecutor implements Executor {

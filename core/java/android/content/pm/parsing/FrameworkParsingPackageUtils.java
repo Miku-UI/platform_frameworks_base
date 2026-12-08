@@ -19,6 +19,7 @@ package android.content.pm.parsing;
 import static android.content.pm.PackageManager.INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES;
 
 import android.annotation.CheckResult;
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,6 +31,7 @@ import android.content.pm.parsing.result.ParseResult;
 import android.os.Build;
 import android.os.FileUtils;
 import android.os.SystemProperties;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Slog;
@@ -38,15 +40,17 @@ import android.util.apk.ApkSignatureVerifier;
 import com.android.internal.util.ArrayUtils;
 import com.android.modules.utils.build.UnboundedSdkLevel;
 
+import java.io.FileDescriptor;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.spec.EncodedKeySpec;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
-import java.util.Arrays;
 
-/** @hide */
+
+@RavenwoodKeepWholeClass
+@Hide
 public class FrameworkParsingPackageUtils {
 
     private static final String TAG = "FrameworkParsingPackageUtils";
@@ -236,6 +240,15 @@ public class FrameworkParsingPackageUtils {
     public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
             String baseCodePath, boolean skipVerify, boolean isStaticSharedLibrary,
             @NonNull SigningDetails existingSigningDetails, int targetSdk) {
+        return getSigningDetails(input, null /* fd */, baseCodePath, skipVerify,
+                isStaticSharedLibrary, existingSigningDetails, targetSdk);
+    }
+
+    @CheckResult
+    public static ParseResult<SigningDetails> getSigningDetails(ParseInput input,
+            FileDescriptor fd, String baseCodePath, boolean skipVerify,
+            boolean isStaticSharedLibrary, @NonNull SigningDetails existingSigningDetails,
+            int targetSdk) {
         int minSignatureScheme = ApkSignatureVerifier.getMinimumSignatureSchemeVersionForTargetSdk(
                 targetSdk);
         if (isStaticSharedLibrary) {
@@ -247,10 +260,10 @@ public class FrameworkParsingPackageUtils {
             // systemDir APKs are already trusted, save time by not verifying; since the
             // signature is not verified and some system apps can have their V2+ signatures
             // stripped allow pulling the certs from the jar signature.
-            verified = ApkSignatureVerifier.unsafeGetCertsWithoutVerification(input, baseCodePath,
-                    SigningDetails.SignatureSchemeVersion.JAR);
+            verified = ApkSignatureVerifier.unsafeGetCertsWithoutVerification(
+                    input, fd, baseCodePath, SigningDetails.SignatureSchemeVersion.JAR);
         } else {
-            verified = ApkSignatureVerifier.verify(input, baseCodePath, minSignatureScheme);
+            verified = ApkSignatureVerifier.verify(input, fd, baseCodePath, minSignatureScheme);
         }
 
         if (verified.isError()) {
@@ -326,25 +339,16 @@ public class FrameworkParsingPackageUtils {
             return input.success(Build.VERSION_CODES.CUR_DEVELOPMENT);
         }
 
-        // TODO(b/493868910): hack for the pre-release SDK, we will remove the incompatible
-        // pre-release SDK check completely after CinnamonBun is released.
-        if (platformSdkCodenames.length == 0 && "CinnamonBun".equals(minCode)) {
+        if (platformSdkCodenames.length == 0) {
             Slog.w(TAG, "Parsed package requires min development platform " + minCode
-                    + ", returning current version " + Build.VERSION.SDK_INT);
+                    + " but this is a release platform. Allowing anyway.");
             return input.success(Build.VERSION.SDK_INT);
         }
 
         // Otherwise, we're looking at an incompatible pre-release SDK.
-        if (platformSdkCodenames.length > 0) {
-            return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
-                    "Requires development platform " + minCode
-                            + " (current platform is any of "
-                            + Arrays.toString(platformSdkCodenames) + ")");
-        } else {
-            return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
-                    "Requires development platform " + minCode
-                            + " but this is a release platform.");
-        }
+        return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
+                "Requires development platform " + minCode
+                        + ", incompatible with current development platform.");
     }
 
     /**
@@ -392,11 +396,9 @@ public class FrameworkParsingPackageUtils {
             return input.success(Build.VERSION_CODES.CUR_DEVELOPMENT);
         }
 
-        // TODO(b/493868910): hack for the pre-release SDK, we will remove the incompatible
-        // pre-release SDK check completely after CinnamonBun is released.
-        if (platformSdkCodenames.length == 0 && "CinnamonBun".equals(targetCode)) {
+        if (platformSdkCodenames.length == 0) {
             Slog.w(TAG, "Parsed package requires development platform " + targetCode
-                    + ", returning current version " + Build.VERSION.SDK_INT);
+                    + " but this is a release platform. Allowing anyway.");
             return input.success(Build.VERSION.SDK_INT);
         }
 
@@ -409,16 +411,9 @@ public class FrameworkParsingPackageUtils {
         }
 
         // Otherwise, we're looking at an incompatible pre-release SDK.
-        if (platformSdkCodenames.length > 0) {
-            return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
-                    "Requires development platform " + targetCode
-                            + " (current platform is any of "
-                            + Arrays.toString(platformSdkCodenames) + ")");
-        } else {
-            return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
-                    "Requires development platform " + targetCode
-                            + " but this is a release platform.");
-        }
+        return input.error(PackageManager.INSTALL_FAILED_OLDER_SDK,
+                "Requires development platform " + targetCode
+                        + ", incompatible with current development platform.");
     }
 
     /**

@@ -16,6 +16,7 @@
 
 package com.android.server;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -27,6 +28,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.UserInfo;
 import android.os.Environment;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.util.ArraySet;
@@ -61,6 +63,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -69,9 +72,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Manages creating, starting, and other lifecycle events of
  * {@link com.android.server.SystemService system services}.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepPartialClass
 @android.ravenwood.annotation.RavenwoodKeepStaticInitializer
 public final class SystemServiceManager implements Dumpable {
@@ -114,7 +116,7 @@ public final class SystemServiceManager implements Dumpable {
 
     private int mCurrentPhase = -1;
 
-    private UserManagerInternal mUserManagerInternal;
+    private volatile UserManagerInternal mUserManagerInternal;
 
     /**
      * Map of started {@link TargetUser TargetUsers} by user id; users are added on start and
@@ -294,6 +296,13 @@ public final class SystemServiceManager implements Dumpable {
         mServices = Collections.unmodifiableList(mServices);
     }
 
+    @android.ravenwood.annotation.RavenwoodKeep
+    private boolean parallelOnBootPhaseEnabled() {
+        return Flags.parallelizeOnbootphase()
+                && !SystemProperties.getBoolean(
+                    "ro.system_settings.service.disable_parallelize_onbootphase", false);
+    }
+
     /**
      * Starts the specified boot phase for all system services that have been started up to
      * this point.
@@ -316,7 +325,7 @@ public final class SystemServiceManager implements Dumpable {
             ArrayList<SystemService> parallelServices = new ArrayList<>();
             for (int i = 0; i < serviceLen; i++) {
                 final SystemService service = mServices.get(i);
-                if (!Flags.parallelizeOnbootphase() || service.getBootPhaseSerial(mCurrentPhase)) {
+                if (!parallelOnBootPhaseEnabled() || service.getBootPhaseSerial(mCurrentPhase)) {
                     serialServices.add(service);
                 } else {
                     parallelServices.add(service);
@@ -337,7 +346,7 @@ public final class SystemServiceManager implements Dumpable {
                 t.traceEnd();
             }
 
-            if (Flags.parallelizeOnbootphase()) {
+            if (parallelOnBootPhaseEnabled()) {
                 final Future[] futures = new Future[parallelServices.size()];
                 for (int i = 0; i < parallelServices.size(); i++) {
                     final SystemService service = parallelServices.get(i);
@@ -352,7 +361,8 @@ public final class SystemServiceManager implements Dumpable {
                                     + mCurrentPhase, ex);
                         }
                         warnIfTooLong(SystemClock.elapsedRealtime() - time, service, "onBootPhase");
-                    }, "OnBootPhase_" + phase + "_" + service.getClass().getName());
+                    }, "OnBootPhase_" + phase + "_" + service.getClass().getName(),
+                            /* suppressExecutionLogs = */ true);
                 }
                 for (int i = 0; i < futures.length; i++) {
                     try {
@@ -406,7 +416,14 @@ public final class SystemServiceManager implements Dumpable {
      * Called at the beginning of {@code ActivityManagerService.systemReady()}.
      */
     public void preSystemReady() {
-        mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+        getUserManagerInternal();
+    }
+
+    @Nullable private UserManagerInternal getUserManagerInternal() {
+        if (mUserManagerInternal == null) {
+            mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+        }
+        return mUserManagerInternal;
     }
 
     @Nullable private TargetUser getTargetUser(@UserIdInt int userId) {
@@ -416,7 +433,9 @@ public final class SystemServiceManager implements Dumpable {
     }
 
     private @NonNull TargetUser newTargetUser(@UserIdInt int userId) {
-        final UserInfo userInfo = mUserManagerInternal.getUserInfo(userId);
+        final UserManagerInternal umi = getUserManagerInternal();
+        Preconditions.checkState(umi != null, "UserManagerInternal is not initialized yet");
+        final UserInfo userInfo = umi.getUserInfo(userId);
         Preconditions.checkState(userInfo != null, "No UserInfo for " + userId);
         return new TargetUser(userInfo);
     }
@@ -806,6 +825,24 @@ public final class SystemServiceManager implements Dumpable {
 
     @Override
     public void dump(PrintWriter pw, String[] args) {
+        if (com.android.server.flags.Flags.systemServiceManagerDumpImprovements()
+                && args != null && args.length > 0) {
+            String cmd = args[0];
+            switch (cmd) {
+                case "--list-supported":
+                    runListSupported(pw, args);
+                    return;
+                case "--help":
+                case "-h":
+                    showDumpHelp(pw);
+                    return;
+                default:
+                    pw.println("Unknown option: " + cmd);
+                    showDumpHelp(pw);
+                    return;
+            }
+        }
+
         pw.printf("Current phase: %d\n", mCurrentPhase);
         synchronized (mTargetUsers) {
             if (mCurrentUser != null) {
@@ -839,5 +876,91 @@ public final class SystemServiceManager implements Dumpable {
         } else {
             pw.println("No started services");
         }
+    }
+
+    private void runListSupported(PrintWriter pw, String... args) {
+        boolean verbose = false;
+        String userArg = null;
+
+        for (int i = 1; i < args.length; i++) {
+            String arg = args[i];
+            if ("-V".equals(arg)) {
+                verbose = true;
+            } else if ("--user".equals(arg)) {
+                if (i + 1 < args.length) {
+                    userArg = args[++i];
+                } else {
+                    pw.println("Error: --user requires an argument");
+                    return;
+                }
+            } else {
+                pw.printf("Error: Unknown option: %s\n", arg);
+                return;
+            }
+        }
+
+        if (userArg != null) {
+            int userId;
+            try {
+                userId = UserHandle.parseUserArg(userArg);
+            } catch (IllegalArgumentException e) {
+                pw.printf("Error: Invalid user: %s\n", userArg);
+                return;
+            }
+            if (userId == UserHandle.USER_CURRENT) {
+                userId = ActivityManager.getCurrentUser();
+            }
+
+            TargetUser targetUser = mTargetUsers.get(userId);
+
+            if (targetUser == null) {
+                final UserManagerInternal umi = getUserManagerInternal();
+                if (umi != null) {
+                    UserInfo userInfo = umi.getUserInfo(userId);
+                    if (userInfo != null) {
+                        targetUser = new TargetUser(userInfo);
+                    }
+                }
+            }
+
+            if (targetUser == null) {
+                pw.printf("Error: User %d not found or cannot be resolved.\n", userId);
+                return;
+            }
+
+            for (SystemService service : mServices) {
+                boolean supported = service.isUserSupported(targetUser);
+                String serviceName = service.getClass().getName();
+                if (verbose) {
+                    pw.printf("%s:%b\n", serviceName, (supported ? "supported" : "unsupported"));
+                } else if (supported) {
+                    pw.println(serviceName);
+                }
+            }
+        } else {
+            synchronized (mTargetUsers) {
+                for (SystemService service : mServices) {
+                    String serviceName = service.getClass().getName();
+                    StringJoiner joiner = new StringJoiner(",");
+                    for (int i = 0; i < mTargetUsers.size(); i++) {
+                        TargetUser u = mTargetUsers.valueAt(i);
+                        if (service.isUserSupported(u)) {
+                            joiner.add(String.valueOf(u.getUserIdentifier()));
+                        }
+                    }
+                    pw.printf("%s:%s\n", serviceName, joiner);
+                }
+            }
+        }
+    }
+
+    private void showDumpHelp(PrintWriter pw) {
+        pw.println("SystemServiceManager dump options:");
+        pw.println("  --help, -h");
+        pw.println("    Show this help message.");
+        pw.println("  --list-supported [-V] [--user ID]");
+        pw.println("    Lists the supported services by the given user "
+                + "(or all users when no user specified).");
+        pw.println("    -V: verbose mode (list all services, including unsupported ones)");
     }
 }

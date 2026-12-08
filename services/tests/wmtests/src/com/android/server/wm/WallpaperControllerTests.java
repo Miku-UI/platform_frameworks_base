@@ -53,6 +53,7 @@ import android.graphics.Rect;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.view.DisplayCutout;
 import android.view.DisplayInfo;
 import android.view.DisplayShape;
@@ -302,9 +303,9 @@ public class WallpaperControllerTests extends WindowTestsBase {
         doReturn(true).when(behind.mActivityRecord).fillsParent();
         doReturn(false).when(topTranslucent.mActivityRecord).fillsParent();
 
-        spyOn(mWm.mPolicy);
-        doReturn(true).when(mWm.mPolicy).isKeyguardLocked();
-        doReturn(true).when(mWm.mPolicy).isKeyguardOccluded();
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        doReturn(true).when(keyguardController).isKeyguardLocked(anyInt());
+        doReturn(true).when(keyguardController).isKeyguardOccluded(anyInt());
         final WallpaperController wallpaperController = mDisplayContent.mWallpaperController;
         wallpaperController.adjustWallpaperWindows();
         // Wallpaper is visible because the show-when-locked activity is translucent.
@@ -336,6 +337,29 @@ public class WallpaperControllerTests extends WindowTestsBase {
         wallpaperWindow2.mToken.asWallpaperToken().setShowWhenLocked(true);
         wallpaperWindow.mToken.asWallpaperToken().setShowWhenLocked(false);
         assertEquals(wallpaperWindow, wallpaperController.getTopVisibleWallpaper());
+    }
+
+    @Test
+    public void testLauncherInAod_controlsNonShowWhenLockedWallpaper() {
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        doReturn(false).when(keyguardController).isKeyguardLocked(anyInt());
+        doReturn(true).when(keyguardController).isAodShowing(anyInt());
+
+        final WindowState lockWallpaper = createWallpaperWindow(mDisplayContent);
+        lockWallpaper.mToken.asWallpaperToken().setShowWhenLocked(true);
+        makeWallpaperWindowShown(lockWallpaper);
+
+        final WindowState homeWallpaper = createWallpaperWindow(mDisplayContent);
+        homeWallpaper.mToken.asWallpaperToken().setShowWhenLocked(false);
+        makeWallpaperWindowShown(homeWallpaper);
+
+        final WindowState launcherWindow = createWallpaperTargetWindow(mDisplayContent);
+        makeWindowVisible(launcherWindow);
+
+        final WallpaperController c = mDisplayContent.mWallpaperController;
+        c.adjustWallpaperWindows();
+        assertEquals(launcherWindow, c.getWallpaperTarget());
+        assertEquals(homeWallpaper.mToken, c.getTokenForTarget(launcherWindow));
     }
 
     /**

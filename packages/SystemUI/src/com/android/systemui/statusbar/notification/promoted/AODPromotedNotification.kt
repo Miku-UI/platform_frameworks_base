@@ -81,17 +81,17 @@ import com.android.internal.widget.NotificationProgressDrawable
 import com.android.internal.widget.NotificationProgressModel
 import com.android.systemui.FontStyles
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.Style
+import com.android.systemui.notifications.content.shared.model.PromotedNotificationContentModel.When
+import com.android.systemui.notifications.shared.ImageModel
+import com.android.systemui.notifications.shared.Metric
+import com.android.systemui.notifications.shared.isNullOrEmpty
 import com.android.systemui.res.R as systemuiR
 import com.android.systemui.statusbar.notification.promoted.AodPromotedNotificationColor.PrimaryText
 import com.android.systemui.statusbar.notification.promoted.AodPromotedNotificationColor.SecondaryText
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.Style
-import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel.When
 import com.android.systemui.statusbar.notification.promoted.ui.viewmodel.AODPromotedNotificationViewModel
-import com.android.systemui.statusbar.notification.row.shared.ImageModel
-import com.android.systemui.statusbar.notification.row.shared.isNullOrEmpty
-import com.android.systemui.statusbar.notification.shared.Metric
-import com.android.systemui.util.dpToPx
+import com.android.systemui.util.dimens.dpToPx
 import java.time.Instant
 import kotlin.math.ceil
 import kotlin.math.min
@@ -278,6 +278,7 @@ private class AODPromotedNotificationViewUpdater(root: View) {
     private val conversationIcon: CachingIconView? = root.findViewById(R.id.conversation_icon)
     private val conversationText: TextView? = root.findViewById(R.id.title)
     private val expandButton: NotificationExpandButton? = root.findViewById(R.id.expand_button)
+
     // TODO : This is not used here! consider removing it with its divider.
     private val headerText: TextView? = root.findViewById(R.id.header_text)
     private val headerTextDivider: TextView? = root.findViewById(R.id.header_text_divider)
@@ -345,9 +346,9 @@ private class AODPromotedNotificationViewUpdater(root: View) {
         Typeface.create(FontStyles.GSF_DISPLAY_SMALL_EMPHASIZED_LIGHT, Typeface.NORMAL)
 
     private val marginPx: Int =
-        root.context.resources.getDimensionPixelSize(R.dimen.notification_2025_margin)
+        root.context.resources.getDimensionPixelSize(R.dimen.notification_margin)
     private val iconPaddingPx: Int =
-        root.context.resources.getDimensionPixelSize(R.dimen.notification_2025_icon_circle_padding)
+        root.context.resources.getDimensionPixelSize(R.dimen.notification_icon_circle_padding)
 
     private val smallIconBackgroundDrawable: Drawable =
         GradientDrawable().apply {
@@ -404,7 +405,7 @@ private class AODPromotedNotificationViewUpdater(root: View) {
             mainColumnMargins.topMargin =
                 Notification.Builder.getContentMarginTop(
                     root.context,
-                    R.dimen.notification_2025_content_margin_top,
+                    R.dimen.notification_content_margin_top,
                 )
         }
     }
@@ -472,11 +473,12 @@ private class AODPromotedNotificationViewUpdater(root: View) {
     }
 
     private fun updateOldProgressBar(content: PromotedNotificationContentModel) {
+        val oldProgress = content.oldProgress
         if (
             content.style == Style.Progress ||
-                content.oldProgress == null ||
-                content.oldProgress.max == 0 ||
-                content.oldProgress.isIndeterminate
+                oldProgress == null ||
+                oldProgress.max == 0 ||
+                oldProgress.isIndeterminate
         ) {
             oldProgressBar?.visibility = GONE
             return
@@ -490,9 +492,9 @@ private class AODPromotedNotificationViewUpdater(root: View) {
             oldProgressBar.progressTintList = ColorStateList.valueOf(SecondaryText.colorInt)
         }
 
-        oldProgressBar.progress = content.oldProgress.progress
-        oldProgressBar.max = content.oldProgress.max
-        oldProgressBar.isIndeterminate = content.oldProgress.isIndeterminate
+        oldProgressBar.progress = oldProgress.progress
+        oldProgressBar.max = oldProgress.max
+        oldProgressBar.isIndeterminate = oldProgress.isIndeterminate
         oldProgressBar.visibility = VISIBLE
     }
 
@@ -504,8 +506,9 @@ private class AODPromotedNotificationViewUpdater(root: View) {
         (newProgressBar.notificationProgressDrawable.mutate() as? NotificationProgressDrawable)
             ?.setFadedSegmentHeight(progressStyleProgressAheadThickness)
 
-        if (content.newProgress != null && !content.newProgress.isIndeterminate) {
-            newProgressBar.setProgressModel(content.newProgress.toSkeleton().toBundle())
+        val newProgress = content.newProgress
+        if (newProgress != null && !newProgress.isIndeterminate) {
+            newProgressBar.setProgressModel(newProgress.toSkeleton().toBundle())
             newProgressBar.visibility = VISIBLE
         } else {
             newProgressBar.visibility = GONE
@@ -551,7 +554,6 @@ private class AODPromotedNotificationViewUpdater(root: View) {
                     metricView.chronometer?.isUseAdaptiveFormat = metric.useAdaptiveFormat
                     metricView.chronometer?.format = null
                     val isPaused = metric is Metric.TimeDifference.Paused
-                    metricView.chronometer?.setStarted(!isPaused)
                     metricView.chronometer?.setLowFrequency(!isPaused && useLowFrequencyMode)
                     when (metric) {
                         is Metric.TimeDifference.ElapsedRealtime ->
@@ -563,6 +565,7 @@ private class AODPromotedNotificationViewUpdater(root: View) {
                         is Metric.TimeDifference.Paused ->
                             metricView.chronometer?.setPausedDuration(metric.pausedDuration)
                     }
+                    metricView.chronometer?.setStarted(!isPaused)
                 }
 
                 is Metric.Text -> {
@@ -763,14 +766,12 @@ private class AODPromotedNotificationViewUpdater(root: View) {
     private fun updateConversationIcon(content: PromotedNotificationContentModel) {
         // Unlike other templates, CallStyle icon rendering differs from standard
         // notification icons. This unifies the appearance of the conversation
-        // icon for use small_icon case, guaranteeing that the small icon is
-        // rendered in the same way.
+        // icon for the small_icon case, guaranteeing the small icon is rendered
+        // in the same way.
         if (content.skeletonNotifIcon is PromotedNotificationContentModel.NotifIcon.SmallIcon) {
             conversationIcon?.setPadding(iconPaddingPx, iconPaddingPx, iconPaddingPx, iconPaddingPx)
-
-            // For rendering performance:
-            conversationIcon?.clipToOutline = false
         }
+        conversationIcon?.clipToOutline = false
         updateNotifIcon(conversationIcon, content.skeletonNotifIcon, content.iconLevel)
         (conversationIcon?.layoutParams as? MarginLayoutParams)?.let {
             it.bottomMargin = marginPx
@@ -794,8 +795,9 @@ private class AODPromotedNotificationViewUpdater(root: View) {
     }
 
     private val PromotedNotificationContentModel.canShowTime: Boolean
-        get() =
-            when {
+        get() {
+            val time = this.time
+            return when {
                 !richOngoingImprovements() -> true
                 this.style == Style.Call || this.style == Style.CollapsedCall -> true
                 time is When.Time -> {
@@ -803,19 +805,22 @@ private class AODPromotedNotificationViewUpdater(root: View) {
                     val nowValue = Instant.now()
                     timeValue.isAfter(nowValue)
                 }
+
                 else -> false
             }
+        }
 
     private fun updateTimeAndChronometer(content: PromotedNotificationContentModel) {
+        val contentTime = content.time
         if (content.canShowTime) {
-            if (content.time is When.Time) {
-                time?.setTime(content.time.currentTimeMillis)
+            if (contentTime is When.Time) {
+                time?.setTime(contentTime.currentTimeMillis)
             }
 
-            if (content.time is When.Chronometer) {
+            if (contentTime is When.Chronometer) {
                 inflateChronometer()
-                chronometer?.base = content.time.elapsedRealtimeMillis
-                chronometer?.isCountDown = content.time.isCountDown
+                chronometer?.base = contentTime.elapsedRealtimeMillis
+                chronometer?.isCountDown = contentTime.isCountDown
                 chronometer?.setStarted(true)
             } else {
                 chronometer?.stop()
@@ -828,13 +833,13 @@ private class AODPromotedNotificationViewUpdater(root: View) {
             time?.isVisible = false
             chronometer?.isVisible = false
             chronometer?.stop()
-            if (content.time is When.Chronometer) {
+            if (contentTime is When.Chronometer) {
                 inflateChronometer()
-                chronometer?.base = content.time.elapsedRealtimeMillis
-                chronometer?.isCountDown = content.time.isCountDown
-                chronometer?.setStarted(true)
+                chronometer?.base = contentTime.elapsedRealtimeMillis
+                chronometer?.isCountDown = contentTime.isCountDown
                 chronometer?.setLowFrequency(true)
                 chronometer?.isVisible = true
+                chronometer?.setStarted(true)
                 setTextViewColor(chronometer, SecondaryText)
             }
         }
@@ -1148,7 +1153,6 @@ private fun TextView.appendFontFeatureSetting(newSetting: String) {
 }
 
 private fun ImageView.setRightIconState(width: Int, height: Int, marginEnd: Int) {
-
     val lp = (layoutParams as? MarginLayoutParams) ?: return
     lp.width = width
     lp.height = height

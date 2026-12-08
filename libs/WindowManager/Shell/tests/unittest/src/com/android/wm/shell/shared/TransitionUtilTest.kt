@@ -18,6 +18,7 @@ package com.android.wm.shell.shared
 
 import android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
 import android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD
+import android.app.WindowConfiguration.ROTATION_UNDEFINED
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.view.SurfaceControl.Transaction
@@ -173,18 +174,16 @@ class TransitionUtilTest {
             )
         assertEquals(expected = 4, result)
 
-        if (com.android.window.flags.Flags.keepShowWallpaperOnBottom()) {
-            change.flags = change.flags and FLAG_IS_WALLPAPER.inv()
-            change.flags = change.flags or FLAG_SHOW_WALLPAPER
-            result =
-                TransitionUtil.calculateAnimLayer(
-                    change,
-                    3 /* order */,
-                    6 /* numChanges */,
-                    TRANSIT_CHANGE,
-                )
-            assertEquals(expected = 4, result)
-        }
+        change.flags = change.flags and FLAG_IS_WALLPAPER.inv()
+        change.flags = change.flags or FLAG_SHOW_WALLPAPER
+        result =
+            TransitionUtil.calculateAnimLayer(
+                change,
+                3 /* order */,
+                6 /* numChanges */,
+                TRANSIT_CHANGE,
+            )
+        assertEquals(expected = 4, result)
 
         // Opening transition type, other mode (order only).
         change.flags = change.flags or FLAG_MOVED_TO_TOP
@@ -259,20 +258,29 @@ class TransitionUtilTest {
     }
 
     @Test
-    fun testIsHomeTransitionEndingOnDisplay() {
+    fun testIsHomeOrRecentsTransitionEndingOnDisplay() {
         val displayId = 0
+        val recentsActivityType = 3 // WindowConfiguration.ACTIVITY_TYPE_RECENTS
 
         // Home task ending on the display
         assertTrue(
-            TransitionUtil.isHomeTransitionEndingOnDisplay(
+            TransitionUtil.isHomeOrRecentsTransitionEndingOnDisplay(
                 createTransitionInfoWithTask(ACTIVITY_TYPE_HOME, displayId),
+                displayId,
+            )
+        )
+
+        // Recents task ending on the display
+        assertTrue(
+            TransitionUtil.isHomeOrRecentsTransitionEndingOnDisplay(
+                createTransitionInfoWithTask(recentsActivityType, displayId),
                 displayId,
             )
         )
 
         // Home task ending on a different display
         assertFalse(
-            TransitionUtil.isHomeTransitionEndingOnDisplay(
+            TransitionUtil.isHomeOrRecentsTransitionEndingOnDisplay(
                 createTransitionInfoWithTask(ACTIVITY_TYPE_HOME, displayId + 1),
                 displayId,
             )
@@ -280,14 +288,16 @@ class TransitionUtilTest {
 
         // Standard task ending on the display
         assertFalse(
-            TransitionUtil.isHomeTransitionEndingOnDisplay(
+            TransitionUtil.isHomeOrRecentsTransitionEndingOnDisplay(
                 createTransitionInfoWithTask(ACTIVITY_TYPE_STANDARD, displayId),
                 displayId,
             )
         )
 
         // null TransitionInfo
-        assertFalse(TransitionUtil.isHomeTransitionEndingOnDisplay(null /* info */, displayId))
+        assertFalse(
+            TransitionUtil.isHomeOrRecentsTransitionEndingOnDisplay(null /* info */, displayId)
+        )
     }
 
     @Test
@@ -347,6 +357,224 @@ class TransitionUtilTest {
         assertTrue(TransitionUtil.isAllStationary(info))
     }
 
+    @Test
+    fun testIsDisplayResized_sameBounds() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        change.setEndAbsBounds(Rect(0, 0, 1000, 2000))
+        assertFalse(TransitionUtil.isDisplayResized(change))
+    }
+
+    @Test
+    fun testIsDisplayResized_swappedBounds() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        change.setEndAbsBounds(Rect(0, 0, 2000, 1000))
+        assertFalse(TransitionUtil.isDisplayResized(change))
+    }
+
+    @Test
+    fun testIsDisplayResized_resizedBounds() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        change.setEndAbsBounds(Rect(0, 0, 1200, 2000))
+        assertTrue(TransitionUtil.isDisplayResized(change))
+    }
+
+    @Test
+    fun testHasDisplayRotation() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.flags = FLAG_IS_DISPLAY
+        change.setRotation(0, 1)
+        assertTrue(TransitionUtil.hasDisplayRotation(change))
+    }
+
+    @Test
+    fun testHasDisplayRotation_false_notDisplay() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.setRotation(0, 1)
+        assertFalse(TransitionUtil.hasDisplayRotation(change))
+    }
+
+    @Test
+    fun testHasDisplayRotation_false_sameRotation() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.flags = FLAG_IS_DISPLAY
+        change.setRotation(1, 1)
+        assertFalse(TransitionUtil.hasDisplayRotation(change))
+    }
+
+    @Test
+    fun testHasDisplayRotation_false_undefinedRotation() {
+        val change = TransitionInfo.Change(mock(), mock())
+        change.flags = FLAG_IS_DISPLAY
+        change.setRotation(ROTATION_UNDEFINED, 1)
+        assertFalse(TransitionUtil.hasDisplayRotation(change))
+    }
+
+    @Test
+    fun testHasDensityChange_noTasks() {
+        val info = TransitionInfoBuilder(TRANSIT_OPEN).build()
+        assertFalse(TransitionUtil.hasDensityChange(info, 120))
+    }
+
+    @Test
+    fun testHasDensityChange_sameDensity() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 120
+        change.taskInfo = taskInfo
+        change.mode = TRANSIT_OPEN
+        info.addChange(change)
+        assertFalse(TransitionUtil.hasDensityChange(info, 120))
+    }
+
+    @Test
+    fun testHasDensityChange_openingTaskChanged() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 240
+        change.taskInfo = taskInfo
+        change.mode = TRANSIT_OPEN
+        info.addChange(change)
+        assertTrue(TransitionUtil.hasDensityChange(info, 120))
+    }
+
+    @Test
+    fun testHasDensityChange_changingTaskChanged() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 240
+        change.taskInfo = taskInfo
+        change.mode = TRANSIT_CHANGE
+        info.addChange(change)
+        assertTrue(TransitionUtil.hasDensityChange(info, 120))
+    }
+
+    @Test
+    fun testHasDensityChange_closingTaskChanged() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 240
+        change.taskInfo = taskInfo
+        change.mode = TRANSIT_CLOSE
+        info.addChange(change)
+        assertFalse(TransitionUtil.hasDensityChange(info, 120))
+    }
+
+    @Test
+    fun testHasDisplayPropertyChanges_noDisplay() {
+        val info = TransitionInfoBuilder(TRANSIT_OPEN).build()
+        assertFalse(TransitionUtil.hasDisplayPropertyChange(info, 120))
+    }
+
+    @Test
+    fun testHasDisplayPropertyChange_onlyRotation() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 1)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 2000, 1000))
+        info.addChange(displayChange)
+        assertTrue(TransitionUtil.hasDisplayPropertyChange(info, 120))
+    }
+
+    @Test
+    fun testHasDisplayPropertyChange_onlyResize() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 0)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 1200, 2000))
+        info.addChange(displayChange)
+        assertTrue(TransitionUtil.hasDisplayPropertyChange(info, 120))
+    }
+
+    @Test
+    fun testHasDisplayPropertyChange_onlyDensity() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 0)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 1000, 2000))
+        info.addChange(displayChange)
+        val taskChange = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 240
+        taskChange.taskInfo = taskInfo
+        taskChange.mode = TRANSIT_CHANGE
+        info.addChange(taskChange)
+        assertTrue(TransitionUtil.hasDisplayPropertyChange(info, 120))
+    }
+
+    @Test
+    fun testHasDisplayPropertyChanges_noChange() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 0)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 1000, 2000))
+        info.addChange(displayChange)
+        assertFalse(TransitionUtil.hasDisplayPropertyChange(info, 120))
+    }
+
+    @Test
+    fun testHasPureDisplayRotation() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 1)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 2000, 1000))
+        info.addChange(displayChange)
+        assertTrue(TransitionUtil.hasPureDisplayRotation(info, 120))
+    }
+
+    @Test
+    fun testHasPureDisplayRotation_withResize() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 1)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 2200, 1100))
+        info.addChange(displayChange)
+        assertFalse(TransitionUtil.hasPureDisplayRotation(info, 120))
+    }
+
+    @Test
+    fun testHasPureDisplayRotation_withDensityChange() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val displayChange = TransitionInfo.Change(mock(), mock())
+        displayChange.flags = FLAG_IS_DISPLAY
+        displayChange.mode = TRANSIT_CHANGE
+        displayChange.setRotation(0, 1)
+        displayChange.setStartAbsBounds(Rect(0, 0, 1000, 2000))
+        displayChange.setEndAbsBounds(Rect(0, 0, 2000, 1000))
+        info.addChange(displayChange)
+        val taskChange = TransitionInfo.Change(mock(), mock())
+        val taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        taskInfo.configuration.densityDpi = 240
+        taskChange.taskInfo = taskInfo
+        taskChange.mode = TRANSIT_CHANGE
+        info.addChange(taskChange)
+        assertFalse(TransitionUtil.hasPureDisplayRotation(info, 120))
+    }
+
     private fun createTransitionInfoWithTask(activityType: Int, endDisplayId: Int): TransitionInfo {
         val change = TransitionInfo.Change(mock(), mock())
         val taskInfo = mock<android.app.ActivityManager.RunningTaskInfo>()
@@ -354,5 +582,90 @@ class TransitionUtilTest {
         change.taskInfo = taskInfo
         change.setDisplayId(endDisplayId, endDisplayId)
         return TransitionInfo(TRANSIT_OPEN, 0).apply { addChange(change) }
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_valid() {
+        val info = TransitionInfo(android.view.WindowManager.TRANSIT_TO_FRONT, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        change.mode = TRANSIT_CHANGE
+        change.taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        change.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change.setEndAbsBounds(Rect(0, 0, 100, 100))
+        change.setRotation(0, 0)
+        info.addChange(change)
+
+        assertTrue(TransitionUtil.isFocusOnlyTransition(info))
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_wrongType() {
+        val info = TransitionInfo(TRANSIT_OPEN, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        change.mode = TRANSIT_CHANGE
+        change.taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        change.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change.setEndAbsBounds(Rect(0, 0, 100, 100))
+        change.setRotation(0, 0)
+        info.addChange(change)
+
+        assertFalse(TransitionUtil.isFocusOnlyTransition(info))
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_multipleChanges() {
+        val info = TransitionInfo(android.view.WindowManager.TRANSIT_TO_FRONT, 0)
+
+        val change1 = TransitionInfo.Change(mock(), mock())
+        change1.mode = TRANSIT_CHANGE
+        change1.taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        change1.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change1.setEndAbsBounds(Rect(0, 0, 100, 100))
+        change1.setRotation(0, 0)
+        info.addChange(change1)
+
+        val change2 = TransitionInfo.Change(mock(), mock())
+        change2.mode = TRANSIT_CHANGE
+        change2.taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        change2.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change2.setEndAbsBounds(Rect(0, 0, 100, 100))
+        change2.setRotation(0, 0)
+        info.addChange(change2)
+
+        assertFalse(TransitionUtil.isFocusOnlyTransition(info))
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_emptyChanges() {
+        val info = TransitionInfo(android.view.WindowManager.TRANSIT_TO_FRONT, 0)
+        assertFalse(TransitionUtil.isFocusOnlyTransition(info))
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_nonTaskChange() {
+        val info = TransitionInfo(android.view.WindowManager.TRANSIT_TO_FRONT, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        change.mode = TRANSIT_CHANGE
+        // taskInfo is null
+        change.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change.setEndAbsBounds(Rect(0, 0, 100, 100))
+        change.setRotation(0, 0)
+        info.addChange(change)
+
+        assertFalse(TransitionUtil.isFocusOnlyTransition(info))
+    }
+
+    @Test
+    fun testIsFocusOnlyTransition_notStationary() {
+        val info = TransitionInfo(android.view.WindowManager.TRANSIT_TO_FRONT, 0)
+        val change = TransitionInfo.Change(mock(), mock())
+        change.mode = TRANSIT_CHANGE
+        change.taskInfo = android.app.ActivityManager.RunningTaskInfo()
+        change.setStartAbsBounds(Rect(0, 0, 100, 100))
+        change.setEndAbsBounds(Rect(0, 0, 200, 200)) // bounds changed
+        change.setRotation(0, 0)
+        info.addChange(change)
+
+        assertFalse(TransitionUtil.isFocusOnlyTransition(info))
     }
 }

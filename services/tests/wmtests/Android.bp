@@ -9,6 +9,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_base_license"],
+    default_team: "trendy_team_window_manager_other",
 }
 
 filegroup {
@@ -34,6 +35,7 @@ java_library {
     },
     visibility: [
         "//frameworks/base/services/tests/wmtests",
+        "//frameworks/opt/car/services/builtInServices/tests",
         "//frameworks/opt/car/services/updatableServices/tests",
     ],
 }
@@ -66,13 +68,11 @@ java_genrule {
     ],
     tools: [
         "protologtool",
-        "soong_javac_wrapper",
     ],
     cmd: "$(location protologtool) transform-protolog-calls " +
         "--protolog-class com.android.internal.protolog.ProtoLog " +
         "--loggroups-class com.android.internal.protolog.WmProtoLogGroups " +
         "--loggroups-jar $(location :protolog-groups) " +
-        "--javac-wrapper-path $(location soong_javac_wrapper) " +
         // Used for the ProtoLogIntegrationTest, where don't test decoding or writing to file
         // so the parameters below are irrelevant.
         "--viewer-config-file-path /some/unused/file/path.pb " +
@@ -119,6 +119,7 @@ android_test {
         "testng",
         "truth",
         "wmtests-support",
+        "frameworks-base-tracing-winscope-lite-java-protos",
     ],
 
     libs: [
@@ -295,15 +296,12 @@ test_module_config {
         "com.android.server.wm.FrameRateSelectionPriorityTests",
         "com.android.server.wm.HighRefreshRateDenylistTest",
         "com.android.server.wm.ImeInsetsSourceProviderTest",
-        "com.android.server.wm.InputMethodDialogWindowContextTest",
         "com.android.server.wm.InsetsPolicyTest",
         "com.android.server.wm.InsetsSourceProviderTest",
         "com.android.server.wm.InsetsStateControllerTest",
         "com.android.server.wm.KeyguardDisableHandlerTest",
         "com.android.server.wm.LaunchParamsControllerTests",
         "com.android.server.wm.LaunchParamsPersisterTests",
-        "com.android.server.wm.LetterboxAttachInputTest",
-        "com.android.server.wm.LetterboxTest",
         "com.android.server.wm.LockTaskControllerTest",
         "com.android.server.wm.PendingRemoteAnimationRegistryTest",
         "com.android.server.wm.PersisterQueueTests",
@@ -379,62 +377,6 @@ test_module_config {
 }
 
 test_module_config {
-    name: "WmTests-policy-DeferredKeyActionExecutorTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.DeferredKeyActionExecutorTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-KeyGestureEventTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.KeyGestureEventTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-KeyGestureEventTvTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.KeyGestureEventTvTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-PhoneWindowManagerTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.PhoneWindowManagerTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-PowerKeyGestureTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.PowerKeyGestureTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-SingleKeyGestureTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.SingleKeyGestureTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-StemKeyGestureTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.StemKeyGestureTests"],
-}
-
-test_module_config {
-    name: "WmTests-policy-WindowWakeUpPolicyTests",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.policy.WindowWakeUpPolicyTests"],
-}
-
-test_module_config {
     name: "WmTests-wm-ActivityInterceptorCallbackRegistryTest",
     base: "WmTests",
     test_suites: ["device-tests"],
@@ -501,7 +443,7 @@ test_module_config {
     name: "WmTests-wm-ActivityStartControllerTests",
     base: "WmTests",
     test_suites: ["device-tests"],
-    include_filters: ["com.android.server.wm.ActivityStartControllerTests"],
+    include_filters: ["com.android.server.wm.ActivityStartControllerTest"],
 }
 
 test_module_config {
@@ -1016,13 +958,6 @@ test_module_config {
 }
 
 test_module_config {
-    name: "WmTests-wm-InputMethodDialogWindowContextTest",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.wm.InputMethodDialogWindowContextTest"],
-}
-
-test_module_config {
     name: "WmTests-wm-InsetsPolicyTest",
     base: "WmTests",
     test_suites: ["device-tests"],
@@ -1062,20 +997,6 @@ test_module_config {
     base: "WmTests",
     test_suites: ["device-tests"],
     include_filters: ["com.android.server.wm.LaunchParamsPersisterTests"],
-}
-
-test_module_config {
-    name: "WmTests-wm-LetterboxAttachInputTest",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.wm.LetterboxAttachInputTest"],
-}
-
-test_module_config {
-    name: "WmTests-wm-LetterboxTest",
-    base: "WmTests",
-    test_suites: ["device-tests"],
-    include_filters: ["com.android.server.wm.LetterboxTest"],
 }
 
 test_module_config {
@@ -1573,4 +1494,11 @@ test_module_config {
     base: "WmTests",
     test_suites: ["device-tests"],
     include_filters: ["com.android.server.wm.utils.WmDisplayCutoutTest"],
+}
+
+test_module_config {
+    name: "WmTests-wm-TaskPersistenceLimitsTest",
+    base: "WmTests",
+    test_suites: ["device-tests"],
+    include_filters: ["com.android.server.wm.TaskPersistenceLimitsTest"],
 }

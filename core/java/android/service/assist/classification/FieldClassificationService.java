@@ -42,8 +42,6 @@ import android.util.Log;
  *
  *
  * The methods are invoked on the binder threads.
- *
- * @hide
  */
 @SystemApi
 public abstract class FieldClassificationService extends Service {
@@ -93,7 +91,6 @@ public abstract class FieldClassificationService extends Service {
         BaseBundle.setShouldDefuse(true);
     }
 
-    /** @hide */
     @Override
     public final IBinder onBind(Intent intent) {
         if (SERVICE_INTERFACE.equals(intent.getAction())) {

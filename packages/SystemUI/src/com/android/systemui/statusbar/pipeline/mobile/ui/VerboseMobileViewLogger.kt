@@ -17,13 +17,13 @@
 package com.android.systemui.statusbar.pipeline.mobile.ui
 
 import android.view.View
-import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.statusbar.pipeline.dagger.VerboseMobileViewLog
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileViewLogger.Companion.getIdForLogging
+import com.android.systemui.statusbar.pipeline.mobile.ui.model.NetworkType
 import javax.inject.Inject
 
 /**
@@ -77,7 +77,7 @@ constructor(@VerboseMobileViewLog private val buffer: LogBuffer) {
                 int1 = subId
                 int2 = icon.level
                 long1 = icon.numberOfLevels.toLong()
-                // See SettingsLib/res/drawable/ic_mobile_level_list.xml for how the
+                // See SignalDrawable.java for how the
                 // SignalDrawableState level is used for rendering.
                 long2 = packedSignalDrawableState.toLong()
                 bool1 = icon.showExclamationMark
@@ -115,20 +115,21 @@ constructor(@VerboseMobileViewLog private val buffer: LogBuffer) {
         )
     }
 
-    fun logBinderReceivedNetworkTypeIcon(parentView: View, subId: Int, icon: Icon.Resource?) {
+    fun logBinderReceivedNetworkTypeIcon(parentView: View, subId: Int, icon: NetworkType?) {
         buffer.log(
             TAG,
             LogLevel.VERBOSE,
             {
                 str1 = parentView.getIdForLogging()
                 int1 = subId
-                bool1 = icon != null
-                int2 = icon?.resId ?: -1
+                str2 =
+                    when (icon) {
+                        is NetworkType.Text -> "Text(${icon.text.res})"
+                        is NetworkType.Drawable -> "Drawable(${icon.wrapped.resId})"
+                        else -> "(null)"
+                    }
             },
-            {
-                "Binder[subId=$int1, viewId=$str1] received new network type icon: " +
-                    if (bool1) "resId=$int2" else "null"
-            },
+            { "Binder[subId=$int1, viewId=$str1] received new network type icon: $str2" },
         )
     }
 }

@@ -30,6 +30,7 @@ import java.util.Objects;
  * the DisplayBrightnessModeStrategies when updating the brightness.
  */
 public final class DisplayBrightnessState {
+    public static final long CUSTOM_ANIMATION_DURATION_NOT_SET = -1L;
     public static final float CUSTOM_ANIMATION_RATE_NOT_SET = -1f;
     public static final float BRIGHTNESS_NOT_SET = -1f;
 
@@ -43,9 +44,11 @@ public final class DisplayBrightnessState {
     private final boolean mShouldUseAutoBrightness;
 
     private final boolean mIsSlowChange;
+    private final @BrightnessReason.FallbackReason int mStrategyFallbackReason;
     private final boolean mShouldUpdateScreenBrightnessSetting;
 
     private final float mCustomAnimationRate;
+    private final long mCustomAnimationDurationMillis;
 
     private final BrightnessEvent mBrightnessEvent;
     private final int mBrightnessAdjustmentFlag;
@@ -64,11 +67,13 @@ public final class DisplayBrightnessState {
         mMaxBrightness = builder.getMaxBrightness();
         mMinBrightness = builder.getMinBrightness();
         mCustomAnimationRate = builder.getCustomAnimationRate();
+        mCustomAnimationDurationMillis = builder.getCustomAnimationDurationMillis();
         mShouldUpdateScreenBrightnessSetting = builder.shouldUpdateScreenBrightnessSetting();
         mBrightnessEvent = builder.getBrightnessEvent();
         mBrightnessAdjustmentFlag = builder.getBrightnessAdjustmentFlag();
         mIsUserInitiatedChange = builder.isUserInitiatedChange();
         mBrightnessMaxReason = builder.getBrightnessMaxReason();
+        mStrategyFallbackReason = builder.getStrategyFallbackReason();
     }
 
     /**
@@ -115,6 +120,13 @@ public final class DisplayBrightnessState {
     }
 
     /**
+     * @return The reason why the strategy fell back to manual.
+     */
+    public @BrightnessReason.FallbackReason int getStrategyFallbackReason() {
+        return mStrategyFallbackReason;
+    }
+
+    /**
      * @return maximum allowed brightness
      */
     public float getMaxBrightness() {
@@ -133,6 +145,13 @@ public final class DisplayBrightnessState {
      */
     public float getCustomAnimationRate() {
         return mCustomAnimationRate;
+    }
+
+    /**
+     * @return custom animation duration in milliseconds
+     */
+    public long getCustomAnimationDurationMillis() {
+        return mCustomAnimationDurationMillis;
     }
 
     /**
@@ -186,6 +205,8 @@ public final class DisplayBrightnessState {
         stringBuilder.append("\n    maxBrightness:").append(mMaxBrightness);
         stringBuilder.append("\n    minBrightness:").append(mMinBrightness);
         stringBuilder.append("\n    customAnimationRate:").append(mCustomAnimationRate);
+        stringBuilder.append("\n    customAnimationDurationMillis:")
+                .append(mCustomAnimationDurationMillis);
         stringBuilder.append("\n    shouldUpdateScreenBrightnessSetting:")
                 .append(mShouldUpdateScreenBrightnessSetting);
         stringBuilder.append("\n    mBrightnessEvent:")
@@ -194,6 +215,8 @@ public final class DisplayBrightnessState {
         stringBuilder.append("\n    mIsUserInitiatedChange:").append(mIsUserInitiatedChange);
         stringBuilder.append("\n    mBrightnessMaxReason:")
                 .append(BrightnessInfo.briMaxReasonToString(mBrightnessMaxReason));
+        stringBuilder.append("\n    mSelectionReason:")
+                .append(BrightnessReason.fallbackReasonToString(mStrategyFallbackReason));
         return stringBuilder.toString();
     }
 
@@ -222,21 +245,23 @@ public final class DisplayBrightnessState {
                 && mMaxBrightness == otherState.getMaxBrightness()
                 && mMinBrightness == otherState.getMinBrightness()
                 && mCustomAnimationRate == otherState.getCustomAnimationRate()
+                && mCustomAnimationDurationMillis == otherState.getCustomAnimationDurationMillis()
                 && mShouldUpdateScreenBrightnessSetting
                     == otherState.shouldUpdateScreenBrightnessSetting()
                 && Objects.equals(mBrightnessEvent, otherState.getBrightnessEvent())
                 && mBrightnessAdjustmentFlag == otherState.getBrightnessAdjustmentFlag()
                 && mIsUserInitiatedChange == otherState.isUserInitiatedChange()
-                && mBrightnessMaxReason == otherState.getBrightnessMaxReason();
+                && mBrightnessMaxReason == otherState.getBrightnessMaxReason()
+                && mStrategyFallbackReason == otherState.getStrategyFallbackReason();
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(mBrightness, mHdrBrightness, mBrightnessReason,
                 mShouldUseAutoBrightness, mIsSlowChange, mMaxBrightness, mMinBrightness,
-                mCustomAnimationRate,
+                mCustomAnimationRate, mCustomAnimationDurationMillis,
                 mShouldUpdateScreenBrightnessSetting, mBrightnessEvent, mBrightnessAdjustmentFlag,
-                mIsUserInitiatedChange, mBrightnessMaxReason);
+                mIsUserInitiatedChange, mBrightnessMaxReason, mStrategyFallbackReason);
     }
 
     /**
@@ -259,10 +284,13 @@ public final class DisplayBrightnessState {
         private float mMaxBrightness = PowerManager.BRIGHTNESS_MAX;
         private float mMinBrightness;
         private float mCustomAnimationRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+        private long mCustomAnimationDurationMillis = CUSTOM_ANIMATION_DURATION_NOT_SET;
         private boolean mShouldUpdateScreenBrightnessSetting;
         private BrightnessEvent mBrightnessEvent;
         private int mBrightnessAdjustmentFlag = 0;
         private boolean mIsUserInitiatedChange;
+        private @BrightnessReason.FallbackReason int mStrategyFallbackReason =
+                BrightnessReason.FALLBACK_REASON_NONE;
         private @BrightnessInfo.BrightnessMaxReason int mBrightnessMaxReason =
                 BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE;
 
@@ -283,12 +311,14 @@ public final class DisplayBrightnessState {
             builder.setMaxBrightness(state.getMaxBrightness());
             builder.setMinBrightness(state.getMinBrightness());
             builder.setCustomAnimationRate(state.getCustomAnimationRate());
+            builder.setCustomAnimationDurationMillis(state.getCustomAnimationDurationMillis());
             builder.setShouldUpdateScreenBrightnessSetting(
                     state.shouldUpdateScreenBrightnessSetting());
             builder.setBrightnessEvent(state.getBrightnessEvent());
             builder.setBrightnessAdjustmentFlag(state.getBrightnessAdjustmentFlag());
             builder.setIsUserInitiatedChange(state.isUserInitiatedChange());
             builder.setBrightnessMaxReason(state.getBrightnessMaxReason());
+            builder.setStrategyFallbackReason(state.getStrategyFallbackReason());
             return builder;
         }
 
@@ -401,6 +431,22 @@ public final class DisplayBrightnessState {
         }
 
         /**
+         * Sets the strategy fallback reason.
+         */
+        public Builder setStrategyFallbackReason(
+                @BrightnessReason.FallbackReason int strategyFallbackReason) {
+            mStrategyFallbackReason = strategyFallbackReason;
+            return this;
+        }
+
+        /**
+         * Gets the strategy fallback reason.
+         */
+        public @BrightnessReason.FallbackReason int getStrategyFallbackReason() {
+            return  mStrategyFallbackReason;
+        }
+
+        /**
          * See {@link DisplayBrightnessState#isSlowChange()}.
          */
         public boolean isSlowChange() {
@@ -450,6 +496,21 @@ public final class DisplayBrightnessState {
          */
         public float getCustomAnimationRate() {
             return mCustomAnimationRate;
+        }
+
+        /**
+         * See {@link DisplayBrightnessState#getCustomAnimationDurationMillis()}.
+         */
+        public Builder setCustomAnimationDurationMillis(long durationMillis) {
+            this.mCustomAnimationDurationMillis = durationMillis;
+            return this;
+        }
+
+        /**
+         * See {@link DisplayBrightnessState#getCustomAnimationDurationMillis()}.
+         */
+        public long getCustomAnimationDurationMillis() {
+            return mCustomAnimationDurationMillis;
         }
 
         /**

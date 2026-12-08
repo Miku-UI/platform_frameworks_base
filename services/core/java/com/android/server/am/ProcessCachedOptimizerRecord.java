@@ -16,9 +16,11 @@
 
 package com.android.server.am;
 
+import android.annotation.NonNull;
 import android.annotation.UptimeMillisLong;
 import android.app.ActivityManagerInternal.FrozenProcessListener;
 import android.app.ActivityManagerInternal.OomAdjReason;
+import android.util.IndentingPrintWriter;
 import android.util.Pair;
 import android.util.TimeUtils;
 
@@ -27,7 +29,6 @@ import com.android.internal.annotations.VisibleForTesting;
 
 import dalvik.annotation.optimization.NeverCompile;
 
-import java.io.PrintWriter;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 
@@ -51,12 +52,13 @@ public final class ProcessCachedOptimizerRecord {
     /**
      * The most recent compaction profile requested for this app.
      */
-    @GuardedBy("mProcLock") private CachedAppOptimizer.CompactProfile mReqCompactProfile;
+    @GuardedBy("mProcLock") private @CachedAppOptimizer.CompactProfile int mReqCompactProfile =
+            CachedAppOptimizer.COMPACT_PROFILE_NONE;
 
     /**
      * Source that requested the latest compaction for this app.
      */
-    @GuardedBy("mProcLock") private CachedAppOptimizer.CompactSource mReqCompactSource;
+    @GuardedBy("mProcLock") private @CachedAppOptimizer.CompactSource int mReqCompactSource;
 
     /**
      * Last oom adjust change reason for this app.
@@ -66,7 +68,8 @@ public final class ProcessCachedOptimizerRecord {
     /**
      * The most recent compaction action performed for this app.
      */
-    @GuardedBy("mProcLock") private CachedAppOptimizer.CompactProfile mLastCompactProfile;
+    @GuardedBy("mProcLock") private @CachedAppOptimizer.CompactProfile int mLastCompactProfile =
+            CachedAppOptimizer.COMPACT_PROFILE_INVALID;
 
     /**
      * This process has been scheduled for a memory compaction.
@@ -110,10 +113,23 @@ public final class ProcessCachedOptimizerRecord {
     private long mFreezeUnfreezeTime;
 
     /**
+     * Reason why the app was most recently unfrozen.
+     */
+    @GuardedBy("mProcLock")
+    private @CachedAppOptimizer.UnfreezeReason int mUnfreezeReason =
+            CachedAppOptimizer.UNFREEZE_REASON_NONE;
+
+    /**
      * This process has been scheduled for freezing
      */
     @GuardedBy("mProcLock")
     private boolean mPendingFreeze;
+
+    /**
+     * Token representing a pending zram writeback operation.
+     */
+    @GuardedBy("mProcLock")
+    private Object mPendingWritebackToken;
 
     /**
      * This is the soonest the process can be allowed to freeze, in uptime millis
@@ -144,22 +160,22 @@ public final class ProcessCachedOptimizerRecord {
     }
 
     @GuardedBy("mProcLock")
-    CachedAppOptimizer.CompactProfile getReqCompactProfile() {
+    @CachedAppOptimizer.CompactProfile int getReqCompactProfile() {
         return mReqCompactProfile;
     }
 
     @GuardedBy("mProcLock")
-    void setReqCompactProfile(CachedAppOptimizer.CompactProfile reqCompactProfile) {
+    void setReqCompactProfile(@CachedAppOptimizer.CompactProfile int reqCompactProfile) {
         mReqCompactProfile = reqCompactProfile;
     }
 
     @GuardedBy("mProcLock")
-    CachedAppOptimizer.CompactSource getReqCompactSource() {
+    @CachedAppOptimizer.CompactSource int getReqCompactSource() {
         return mReqCompactSource;
     }
 
     @GuardedBy("mProcLock")
-    void setReqCompactSource(CachedAppOptimizer.CompactSource stat) {
+    void setReqCompactSource(@CachedAppOptimizer.CompactSource int stat) {
         mReqCompactSource = stat;
     }
 
@@ -175,17 +191,17 @@ public final class ProcessCachedOptimizerRecord {
     }
 
     @GuardedBy("mProcLock")
-    CachedAppOptimizer.CompactProfile getLastCompactProfile() {
-        if (mLastCompactProfile == null) {
+    @CachedAppOptimizer.CompactProfile int getLastCompactProfile() {
+        if (mLastCompactProfile == CachedAppOptimizer.COMPACT_PROFILE_INVALID) {
             // The first compaction won't have a previous one, so assign one to avoid crashing.
-            mLastCompactProfile = CachedAppOptimizer.CompactProfile.SOME;
+            mLastCompactProfile = CachedAppOptimizer.COMPACT_PROFILE_SOME;
         }
 
         return mLastCompactProfile;
     }
 
     @GuardedBy("mProcLock")
-    void setLastCompactProfile(CachedAppOptimizer.CompactProfile lastCompactProfile) {
+    void setLastCompactProfile(@CachedAppOptimizer.CompactProfile int lastCompactProfile) {
         mLastCompactProfile = lastCompactProfile;
     }
 
@@ -268,6 +284,17 @@ public final class ProcessCachedOptimizerRecord {
     }
 
     @GuardedBy("mProcLock")
+    @CachedAppOptimizer.UnfreezeReason
+    int getUnfreezeReason() {
+        return mUnfreezeReason;
+    }
+
+    @GuardedBy("mProcLock")
+    void setUnfreezeReason(@CachedAppOptimizer.UnfreezeReason int reason) {
+        mUnfreezeReason = reason;
+    }
+
+    @GuardedBy("mProcLock")
     @UptimeMillisLong long getEarliestFreezableTime() {
         return mEarliestFreezableTimeMillis;
     }
@@ -297,6 +324,16 @@ public final class ProcessCachedOptimizerRecord {
         return mPendingFreeze;
     }
 
+    @GuardedBy("mProcLock")
+    Object getPendingWritebackToken() {
+        return mPendingWritebackToken;
+    }
+
+    @GuardedBy("mProcLock")
+    void setPendingWritebackToken(Object token) {
+        mPendingWritebackToken = token;
+    }
+
     void addFrozenProcessListener(Executor executor, FrozenProcessListener listener) {
         mFrozenProcessListeners.add(new Pair<Executor, FrozenProcessListener>(executor, listener));
     }
@@ -324,17 +361,14 @@ public final class ProcessCachedOptimizerRecord {
 
     @GuardedBy("mProcLock")
     @NeverCompile
-    void dump(PrintWriter pw, String prefix, long nowUptime) {
-        pw.print(prefix); pw.print("lastCompactTime="); pw.print(mLastCompactTime);
-        pw.print(" lastCompactProfile=");
-        pw.println(mLastCompactProfile);
-        pw.print(prefix);
-        pw.print("hasPendingCompaction=");
-        pw.print(mPendingCompact);
-        pw.print(prefix);
-        pw.print("isPendingFreeze="); pw.print(mPendingFreeze);
-        pw.print(" " + IS_FROZEN + "="); pw.println(mFrozen);
-        pw.print(prefix); pw.print("earliestFreezableTimeMs=");
+    void dump(@NonNull IndentingPrintWriter pw, long nowUptime) {
+        pw.print("lastCompactTime", mLastCompactTime);
+        pw.print("lastCompactProfile",
+                CachedAppOptimizer.compactProfileToString(mLastCompactProfile)).println();
+        pw.print("hasPendingCompaction", mPendingCompact).println();
+        pw.print("isPendingFreeze", mPendingFreeze);
+        pw.print(IS_FROZEN, mFrozen).println();
+        pw.print("earliestFreezableTimeMs=");
         TimeUtils.formatDuration(mEarliestFreezableTimeMillis, nowUptime, pw);
         if (!mFrozenProcessListeners.isEmpty()) {
             pw.print(" mFrozenProcessListeners=");

@@ -53,25 +53,31 @@ internal class EvalScopeImpl(networkScope: NetworkScope, deferScope: DeferScope)
 
     override val now: Events<Unit> by lazy {
         var result by EventsLoop<Unit>()
-        val switchOff = result.mapCheap { emptyEvents }
-        val nameTag = nameTag { "now(epoch=$epoch)" }.toNameData("TransactionScope.now")
+        val nameData = nameTag { "now(epoch=$epoch)" }.toNameData("TransactionScope.now")
+        val switchOff = result.mapCheap(nameData + "switchOff") { emptyEvents }
         result =
             StateInit(
                     constInit(
-                        nameTag,
+                        nameData,
                         activatedStateSource(
-                            nameTag + "switchedIn",
+                            nameData + "switchedIn",
                             this,
                             { switchOff.init.connect(initScope = this) },
-                            lazyOf(EventsInit(constInit(nameTag + "always", alwaysImpl))),
+                            lazyOf(EventsInit(constInit(nameData + "always", alwaysImpl))),
                         ),
                     )
                 )
-                .switchEvents(nameTag)
+                .switchEvents(nameData)
         result
     }
 }
 
-private val alwaysImpl = EventsImplCheap {
-    ActivationResult(connection = NodeConnection(AlwaysNode, AlwaysNode), needsEval = true)
+private val alwaysImpl = run {
+    val result =
+        ActivationResult(
+            connection = NodeConnection(AlwaysNode, AlwaysNode),
+            evalStatus = EvalStatus.HasResult,
+            followUpWork = null,
+        )
+    EventsImplCheap { result }
 }

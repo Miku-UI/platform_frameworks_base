@@ -18,11 +18,17 @@ package com.android.server.vibrator;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.UptimeMillisLong;
 import android.os.Build;
+import android.os.CombinedVibration;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
+import android.os.vibrator.Flags;
 import android.os.vibrator.PrebakedSegment;
+import android.os.vibrator.PresetSegment;
 import android.os.vibrator.PrimitiveSegment;
 import android.os.vibrator.PwleSegment;
+import android.os.vibrator.StepSegment;
 import android.os.vibrator.VibrationEffectSegment;
 import android.util.IntArray;
 import android.util.Slog;
@@ -30,6 +36,7 @@ import android.util.SparseArray;
 import android.util.SparseIntArray;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.vibrator.VibrationSession.Status;
 
 import java.util.ArrayList;
@@ -68,6 +75,9 @@ final class VibrationStepConductor {
     public final VibrationSettings vibrationSettings;
     public final VibrationThread.VibratorManagerHooks vibratorManagerHooks;
     public final boolean isInSession;
+    public final VibrationClock clock;
+    public final boolean isTimelineAnchored;
+    private final boolean mIsContextAwareVibrationFlagEnabled;
 
     private final DeviceAdapter mDeviceAdapter;
     private final VibrationScaler mVibrationScaler;
@@ -111,68 +121,208 @@ final class VibrationStepConductor {
             VibrationScaler vibrationScaler, VibratorFrameworkStatsLogger statsLogger,
             CompletableFuture<Void> requestVibrationParamsFuture,
             VibrationThread.VibratorManagerHooks vibratorManagerHooks) {
+        this(vib, isInSession, vibrationSettings, deviceAdapter, vibrationScaler, statsLogger,
+                requestVibrationParamsFuture, vibratorManagerHooks, new VibrationClock.Default());
+    }
+
+    VibrationStepConductor(HalVibration vib, boolean isInSession,
+            VibrationSettings vibrationSettings, DeviceAdapter deviceAdapter,
+            VibrationScaler vibrationScaler, VibratorFrameworkStatsLogger statsLogger,
+            CompletableFuture<Void> requestVibrationParamsFuture,
+            VibrationThread.VibratorManagerHooks vibratorManagerHooks, VibrationClock clock) {
         this.mVibration = vib;
         this.isInSession = isInSession;
         this.vibrationSettings = vibrationSettings;
         this.mDeviceAdapter = deviceAdapter;
-        mVibrationScaler = vibrationScaler;
-        mStatsLogger = statsLogger;
-        mRequestVibrationParamsFuture = requestVibrationParamsFuture;
+        this.mVibrationScaler = vibrationScaler;
+        this.mStatsLogger = statsLogger;
+        this.mRequestVibrationParamsFuture = requestVibrationParamsFuture;
         this.vibratorManagerHooks = vibratorManagerHooks;
+        this.clock = clock;
         this.mSignalVibratorsComplete =
                 new IntArray(mDeviceAdapter.getAvailableVibratorIds().length);
         this.mSignalVibratorStepIds =
                 new SparseIntArray(mDeviceAdapter.getAvailableVibratorIds().length);
+        this.isTimelineAnchored =
+                Flags.compositionApi() && vib.getEffectToPlay().isTimelineAnchored();
+        this.mIsContextAwareVibrationFlagEnabled = Flags.contextAwareVibration();
     }
 
+    /**
+     * Returns the start step for a specific vibrator and effect, starting from the vibration
+     * beginning.
+     */
     @Nullable
-    AbstractVibratorStep nextVibrateStep(long startTime, HalVibrator vibrator,
-            VibrationEffect effect) {
+    AbstractVibratorStep vibrationStartStep(HalVibrator vibrator, VibrationEffect effect) {
         if (Build.IS_DEBUGGABLE) {
             expectIsVibrationThread(true);
         }
+        long now = clock.uptimeMillis();
         if (effect instanceof VibrationEffect.VendorEffect vendorEffect) {
-            return new PerformVendorEffectVibratorStep(this, startTime, vibrator, vendorEffect,
-                    /* pendingVibratorOffDeadline= */ 0);
+            return new PerformVendorEffectVibratorStep(this, now, /* intendedStartTime= */ 0,
+                    vibrator, vendorEffect, /* pendingVibratorOffDeadline= */ 0);
         }
         if (effect instanceof VibrationEffect.Composed composed) {
-            return nextVibrateStep(startTime, vibrator, composed, /* segmentIndex= */ 0,
-                    /* pendingVibratorOffDeadline= */ 0);
+            return nextVibrateStep(now, vibrator, composed, /* segmentIndex= */ 0,
+                    /* repeatIteration= */ 0, /* pendingVibratorOffDeadline= */ 0,
+                    /* isWaveformAlreadyOn= */ false);
         }
         Slog.wtf(TAG, "Unable to create next step for unexpected effect: " + effect);
         return null;
     }
 
     @NonNull
-    AbstractVibratorStep nextVibrateStep(long startTime, HalVibrator vibrator,
-            VibrationEffect.Composed effect, int segmentIndex, long pendingVibratorOffDeadline) {
+    AbstractVibratorStep nextVibrateStep(long scheduledStartTime,
+            HalVibrator vibrator, VibrationEffect.Composed effect, int segmentIndex,
+            int repeatIteration, long pendingVibratorOffDeadline, boolean isWaveformAlreadyOn) {
         if (Build.IS_DEBUGGABLE) {
             expectIsVibrationThread(true);
         }
-        if (segmentIndex >= effect.getSegments().size()) {
-            segmentIndex = effect.getRepeatIndex();
+        int effectSegmentCount = effect.getSegments().size();
+
+        if (segmentIndex >= effectSegmentCount) {
+            segmentIndex = effect.getRepeatIndex(); // the repeat index might be -1.
         }
+
         if (segmentIndex < 0) {
             // No more segments to play, last step is to complete the vibration on this vibrator.
-            return new CompleteEffectVibratorStep(this, startTime, /* cancelled= */ false,
-                    vibrator, pendingVibratorOffDeadline);
+            return new CompleteEffectVibratorStep(this, scheduledStartTime,
+                    /* cancelled= */ false, vibrator, pendingVibratorOffDeadline);
+        }
+
+        long vibrationStartTime = mVibration.stats.getStartUptimeMillis();
+        StepTimeline nextStepTimeline;
+        if (isTimelineAnchored) {
+            nextStepTimeline = calculateNextStepTimelineToPlay(vibrationStartTime,
+                    effect, segmentIndex, repeatIteration, scheduledStartTime);
+        } else {
+            nextStepTimeline = new StepTimeline(scheduledStartTime, /* intendedStartTime= */ 0);
+        }
+
+        // If the vibrator is still ON from a previous waveform segment, and there is a silent
+        // gap before the next scheduled segment, we need to explicitly turn off the vibrator
+        // during the gap.
+        if (isWaveformAlreadyOn && nextStepTimeline.scheduledStartTime > scheduledStartTime) {
+            // We pass hasGapAfterWaveform = true to indicate that it should just turn off and
+            // wait for the gap duration without consuming the next segment.
+            return new TurnOffWaveformVibratorStep(this, scheduledStartTime,
+                    scheduledStartTime, vibrator, effect, segmentIndex, repeatIteration,
+                    pendingVibratorOffDeadline, /* isWaveformAlreadyOn= */ true,
+                    /* hasGapAfterWaveform= */ true);
         }
 
         VibrationEffectSegment segment = effect.getSegments().get(segmentIndex);
         if (segment instanceof PrebakedSegment) {
-            return new PerformPrebakedVibratorStep(this, startTime, vibrator, effect,
-                    segmentIndex, pendingVibratorOffDeadline);
+            return new PerformPrebakedVibratorStep(this, nextStepTimeline.scheduledStartTime,
+                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+                    repeatIteration, pendingVibratorOffDeadline);
         }
         if (segment instanceof PrimitiveSegment) {
-            return new ComposePrimitivesVibratorStep(this, startTime, vibrator, effect,
-                    segmentIndex, pendingVibratorOffDeadline);
+            return new ComposePrimitivesVibratorStep(this, nextStepTimeline.scheduledStartTime,
+                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+                    repeatIteration, pendingVibratorOffDeadline);
+        }
+        if (segment instanceof PresetSegment) {
+            return new ComposePresetsVibratorStep(this, nextStepTimeline.scheduledStartTime,
+                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+                    repeatIteration, pendingVibratorOffDeadline);
         }
         if (segment instanceof PwleSegment) {
-            return new ComposePwleV2VibratorStep(this, startTime, vibrator, effect,
-                    segmentIndex, pendingVibratorOffDeadline);
+            return new ComposePwleV2VibratorStep(this, nextStepTimeline.scheduledStartTime,
+                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+                    repeatIteration, pendingVibratorOffDeadline);
         }
-        return new SetAmplitudeVibratorStep(this, startTime, vibrator, effect, segmentIndex,
-                pendingVibratorOffDeadline);
+
+        if (segment instanceof StepSegment stepSegment) {
+            return createStepForStepSegment(nextStepTimeline.scheduledStartTime,
+                    nextStepTimeline.intendedStartTime, vibrator, effect, segmentIndex,
+                    repeatIteration, pendingVibratorOffDeadline, stepSegment, isWaveformAlreadyOn);
+        }
+
+        Slog.w(TAG, "Ignoring unexpected segment type for vibrator " + vibrator.getInfo().getId()
+                + ": " + segment);
+        return new CompleteEffectVibratorStep(this, nextStepTimeline.scheduledStartTime,
+                /* cancelled= */ false, vibrator, pendingVibratorOffDeadline);
+    }
+
+    /**
+     * Calculates the start time and the next segment to play for timeline-anchored vibrations.
+     *
+     * <p>This method resolves the absolute timeline based on the vibration's start uptime. It
+     * applies a best-effort execution strategy: if a segment is delayed, it shifts it to the next
+     * available slot instead of skipping it.
+     *
+     * @param vibrationStartTime The uptime in milliseconds when the vibration started.
+     * @param effect The composed vibration effect being played.
+     * @param segmentIndex The index of the next intended segment in the effect, it should be within
+     *     the range of [0, effect.getSegments().size()).
+     * @param repeatIteration The current iteration of a repeating effect.
+     * @param scheduledStartTime The time when the previous vibration segment finished, representing
+     *     the earliest possible time the next vibration can start.
+     * @return A {@link StepTimeline} containing the resolved scheduled start time and intended
+     *     start time.
+     */
+    private StepTimeline calculateNextStepTimelineToPlay(
+            @UptimeMillisLong long vibrationStartTime,
+            VibrationEffect.Composed effect,
+            int segmentIndex,
+            int repeatIteration,
+            long scheduledStartTime) {
+        if (effect.getSegments().get(segmentIndex).getStartTimeMillis() < 0) {
+            // Segment is not anchored, so we play it immediately.
+            return new StepTimeline(scheduledStartTime, /* intendedStartTime= */ 0);
+        }
+
+        long repeatingDuration = effect.getRepeatingDurationMillis();
+        if (effect.getRepeatIndex() >= 0) {
+            if (repeatingDuration <= 0) {
+                Slog.wtf(TAG, "Repeating anchored effect has non-positive repeating duration: "
+                        + repeatingDuration);
+                return new StepTimeline(scheduledStartTime, /* intendedStartTime= */ 0);
+            }
+            if (effect.getSegments().get(effect.getRepeatIndex()).getStartTimeMillis() < 0) {
+                Slog.wtf(TAG, "Repeating anchored effect has non-anchored repeat index: "
+                        + effect.getRepeatIndex());
+                return new StepTimeline(scheduledStartTime, /* intendedStartTime= */ 0);
+            }
+        }
+
+        VibrationEffectSegment segment = effect.getSegments().get(segmentIndex);
+        long relSegmentStartTime = segment.getStartTimeMillis();
+        // Calculate the absolute time when this segment is intended to start.
+        long intendedStartTime =
+                vibrationStartTime + (repeatIteration * repeatingDuration) + relSegmentStartTime;
+
+        // Apply best-effort execution strategy: if the segment is delayed (expected start time
+        // is in the past relative to scheduled start time), shift it to the next available
+        // slot (scheduledStartTime) instead of skipping it.
+        return new StepTimeline(
+                Math.max(scheduledStartTime, intendedStartTime),
+                intendedStartTime);
+    }
+
+    private AbstractVibratorStep createStepForStepSegment(
+            long scheduledStartTime, long intendedStartTime,
+            HalVibrator vibrator, VibrationEffect.Composed effect, int segmentIndex,
+            int repeatIteration, long pendingVibratorOffDeadline, StepSegment stepSegment,
+            boolean isWaveformAlreadyOn) {
+        if (stepSegment.getAmplitude() == 0) {
+            return new TurnOffWaveformVibratorStep(
+                    this, scheduledStartTime, intendedStartTime, vibrator,
+                    effect, segmentIndex, repeatIteration, pendingVibratorOffDeadline,
+                    isWaveformAlreadyOn);
+        }
+        if (!isWaveformAlreadyOn) {
+            // This is the start of a waveform sequence, so turn it ON.
+            // Using TurnOnWaveformVibratorStep to initiate all new waveform sequences
+            // fixes b/494136806.
+            return new TurnOnWaveformVibratorStep(
+                    this, scheduledStartTime, intendedStartTime, vibrator,
+                    effect, segmentIndex, repeatIteration, pendingVibratorOffDeadline);
+        }
+
+        return new SetAmplitudeVibratorStep(this, scheduledStartTime, intendedStartTime, vibrator,
+                effect, segmentIndex, repeatIteration, pendingVibratorOffDeadline);
     }
 
     /**
@@ -190,12 +340,38 @@ final class VibrationStepConductor {
         // Scale resolves the default amplitudes from the effect before scaling them.
         mVibration.scaleEffects(mVibrationScaler);
 
+        if (isTimelineAnchored) {
+            mVibration.stats.recordOriginalEffectsStats(
+                    mVibration.getOriginalEffect(), mDeviceAdapter);
+        }
+
         if (!mVibration.adaptToDevice(mDeviceAdapter)) {
             // Unable to adapt vibration effect for playback. This likely indicates the presence
             // of unsupported segments. The original effect will be ignored.
             return false;
         }
-        mNextSteps.offer(new StartCombinedVibrationStep(this, mVibration.getEffectToPlay()));
+
+        // Check if the context-aware vibration feature is gated by the feature flag and supported
+        // by the physical hardware/HAL manager capabilities.
+        boolean isContextAwareVibrationCapabilitySupported =
+                vibratorManagerHooks.hasManagerCapability(
+                        android.hardware.vibrator.IVibratorManager.CAP_CONTEXT_AWARE_VIBRATION);
+
+        Step startStep = new StartCombinedVibrationStep(this, mVibration.getEffectToPlay());
+        if (mIsContextAwareVibrationFlagEnabled && isContextAwareVibrationCapabilitySupported) {
+            // Queue the metadata setup step to run BEFORE playing the haptic effect.
+            // This synchronous blocking step sets context metadata on the HAL, allowing the haptic
+            // engine to apply context-aware tuning to the upcoming playback.
+            if (DEBUG) {
+                Slog.d(TAG, "Queueing SetVibrationMetadataStep");
+            }
+            mNextSteps.offer(new SetVibrationMetadataStep(this, clock.uptimeMillis(), startStep));
+        } else {
+            if (DEBUG) {
+                Slog.d(TAG, "Queueing StartCombinedVibrationStep directly");
+            }
+            mNextSteps.offer(startStep);
+        }
         mPendingVibrateSteps++;
         // Vibration will start playing in the Vibrator, following the effect timings and delays.
         // Report current time as the vibration start time, for debugging.
@@ -209,9 +385,29 @@ final class VibrationStepConductor {
         return mVibration;
     }
 
-    SparseArray<HalVibrator> getVibrators() {
+    SparseArray<HalVibrator> getAvailableVibrators() {
         // No thread assertion: immutable
         return mDeviceAdapter.getAvailableVibrators();
+    }
+
+    /**
+     * Returns the list of all vibrator IDs available on the device.
+     */
+    int[] getAvailableVibratorIds() {
+        // No thread assertion: immutable
+        return mDeviceAdapter.getAvailableVibratorIds();
+    }
+
+    /**
+     * Returns the list of target vibrator IDs that are active for routing the specified vibration.
+     *
+     * <p>For default vibrations, returns the default target vibrators (such as the primary
+     * vibrator when primary routing is active). For parallel vibrations, returns all
+     * available vibrators.
+     */
+    int[] getTargetVibratorIds(CombinedVibration vibration) {
+        // No thread assertion: immutable
+        return mDeviceAdapter.getTargetVibratorIds(vibration);
     }
 
     public boolean isFinished() {
@@ -466,7 +662,7 @@ final class VibrationStepConductor {
      *
      * <p>This is a lightweight method intended to be called by the vibration thread directly. The
      * VibrationThread may still be continuing with cleanup tasks, and should not be given new work
-     * until it notifies the manager that it has been released.
+     * until it notifies the manager that it has been released.</p>
      */
     public void notifyVibrationComplete(@NonNull Vibration.EndInfo endInfo) {
         if (Build.IS_DEBUGGABLE) {
@@ -642,7 +838,16 @@ final class VibrationStepConductor {
                 Step step = it.next();
                 if (step.acceptVibratorCompleteCallback(vibratorId)) {
                     it.remove();
-                    mPendingOnVibratorCompleteSteps.offer(step);
+                    if (isTimelineAnchored && step.getStartTime() > clock.uptimeMillis()) {
+                        // The step accepted the callback but it's not ready to run yet
+                        // because it's part of an anchored vibration and the absolute
+                        // scheduled time is still in the future.
+                        // Re-add it to the priority queue with its updated startTime
+                        // (which was set inside acceptVibratorCompleteCallback).
+                        mNextSteps.add(step);
+                    } else {
+                        mPendingOnVibratorCompleteSteps.offer(step);
+                    }
                     break;
                 }
             }
@@ -666,6 +871,11 @@ final class VibrationStepConductor {
         }
     }
 
+    @VisibleForTesting
+    Object getLock() {
+        return mLock;
+    }
+
     /**
      * This check is used for debugging and documentation to indicate the thread that's expected
      * to invoke a given public method on this class. Most methods are only invoked by
@@ -677,6 +887,19 @@ final class VibrationStepConductor {
             Slog.wtfStack("VibrationStepConductor",
                     "Thread caller assertion failed, expected isVibrationThread="
                             + isVibrationThread);
+        }
+    }
+
+    /**
+     * Data class for timeline state, containing the resolved scheduled and intended start times.
+     */
+    private static final class StepTimeline {
+        final long scheduledStartTime;
+        final long intendedStartTime;
+
+        StepTimeline(long scheduledStartTime, long intendedStartTime) {
+            this.scheduledStartTime = scheduledStartTime;
+            this.intendedStartTime = intendedStartTime;
         }
     }
 }

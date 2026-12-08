@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -96,10 +97,13 @@ private fun CurrentRule(
     onNavigateToEditScreen: (DraftRuleModel) -> Unit,
 ) {
     val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0]
+
     var isExpanded by remember { mutableStateOf(false) }
 
     val textSize = textStyles.defaultStyle.fontSize
-    val ruleDisplay = remember(rule, resources) { screenViewModel.buildRuleText(rule, resources) }
+    val ruleDisplay =
+        remember(rule, resources, locale) { screenViewModel.buildRuleText(rule, resources, locale) }
     val text =
         remember(ruleDisplay.textChunks, textStyles) {
             buildAnnotatedString(ruleDisplay.textChunks, textStyles)
@@ -108,10 +112,15 @@ private fun CurrentRule(
         remember(ruleDisplay.textChunks, textStyles) {
             buildInlineContentMap(
                 ruleDisplay.textChunks,
-                appIcon = { AppIcon(it) },
+                appIcon = { AppIcon(it, screenViewModel::loadAppIcon) },
                 personIcon = {
                     val iconSizeDp = with(LocalDensity.current) { textSize.toDp() }
-                    PersonIcon(it, iconSizeDp, screenViewModel::loadContactBitmapFromUri)
+                    PersonIcon(
+                        it,
+                        iconSizeDp,
+                        screenViewModel::loadContactBitmapFromUri,
+                        screenViewModel::loadAppIcon,
+                    )
                 },
                 textSize = textSize,
             )
@@ -137,11 +146,38 @@ private fun CurrentRule(
         )
 
         if (isExpanded) {
-            Button(onClick = { onNavigateToEditScreen(rule.toDraft()) }) {
-                Text(stringResource(R.string.notification_rules_edit))
+            Column {
+                Button(onClick = { onNavigateToEditScreen(rule.toDraft()) }) {
+                    Text(stringResource(R.string.notification_rules_edit))
+                }
+                Button(
+                    // TODO: b/478225883 - Include a confirmation dialog before deleting the rule.
+                    onClick = { screenViewModel.deleteRule(rule.id) }
+                ) {
+                    Text(stringResource(R.string.notification_rules_delete))
+                }
+                if (screenViewModel.ruleWithDeletionError == rule.id) {
+                    DeletionErrorMessage()
+                }
             }
         }
     }
+}
+
+@Composable
+private fun DeletionErrorMessage(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.notification_rules_deletion_error),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+        modifier =
+            modifier
+                .background(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                )
+                .padding(8.dp),
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

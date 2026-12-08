@@ -33,6 +33,9 @@ import android.content.IntentFilter;
 import android.graphics.Point;
 import android.hardware.display.IVirtualDisplayCallback;
 import android.hardware.display.VirtualDisplayConfig;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
+import android.hardware.input.BaseVirtualTouchDeviceConfig;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
@@ -150,39 +153,40 @@ interface IVirtualDevice {
     /**
      * Creates a new dpad and registers it with the input framework with the given token.
      */
-    IVirtualDpad createVirtualDpad(in VirtualDpadConfig config, IBinder token);
+    IVirtualDpad createVirtualDpad(in BaseVirtualInputDeviceConfig config, IBinder token);
 
     /**
      * Creates a new keyboard and registers it with the input framework with the given token.
      */
-    IVirtualKeyboard createVirtualKeyboard(in VirtualKeyboardConfig config, IBinder token);
+    IVirtualKeyboard createVirtualKeyboard(in AidlVirtualKeyboardConfig config, IBinder token);
 
     /**
      * Creates a new mouse and registers it with the input framework with the given token.
      */
-    IVirtualMouse createVirtualMouse(in VirtualMouseConfig config, IBinder token);
+    IVirtualMouse createVirtualMouse(in BaseVirtualInputDeviceConfig config, IBinder token);
 
     /**
      * Creates a new touchscreen and registers it with the input framework with the given token.
      */
-    IVirtualTouchscreen createVirtualTouchscreen(in VirtualTouchscreenConfig config, IBinder token);
+    IVirtualTouchscreen createVirtualTouchscreen(in BaseVirtualTouchDeviceConfig config,
+            IBinder token);
 
     /**
      * Creates a new navigation touchpad and registers it with the input framework with the given
      * token.
      */
     IVirtualNavigationTouchpad createVirtualNavigationTouchpad(
-            in VirtualNavigationTouchpadConfig config, IBinder token);
+            in BaseVirtualTouchDeviceConfig config, IBinder token);
 
     /**
      * Creates a new stylus and registers it with the input framework with the given token.
      */
-    IVirtualStylus createVirtualStylus(in VirtualStylusConfig config, IBinder token);
+    IVirtualStylus createVirtualStylus(in BaseVirtualTouchDeviceConfig config, IBinder token);
 
     /**
      * Creates a new rotary encoder and registers it with the input framework with the given token.
      */
-    IVirtualRotaryEncoder createVirtualRotaryEncoder(in VirtualRotaryEncoderConfig config,
+    IVirtualRotaryEncoder createVirtualRotaryEncoder(in BaseVirtualInputDeviceConfig config,
             IBinder token);
 
     /**
@@ -211,6 +215,12 @@ interface IVirtualDevice {
 
     /** Sets an IME policy for the given display. */
     void setDisplayImePolicy(int displayId, int policy);
+
+    /** Transfers all tasks from a virtual display to a target destination display. */
+    void transferTasksFromVirtualDisplay(int fromDisplayId, int toDisplayId);
+
+    /** Transfers the tasks currently being mirrored to the specified virtual display. */
+    void transferMirroredTasksToVirtualDisplay(int displayId);
 
     /** Sets whether the given display should be in touch mode. */
     void setDisplayInTouchMode(int displayId, boolean inTouchMode);
@@ -254,6 +264,11 @@ interface IVirtualDevice {
      * Closes the session for the virtual camera with the given config.
      */
     void closeVirtualCameraSession(in VirtualCameraConfig camera);
+
+    /**
+     * Notifies the camera framework of virtual camera request error.
+     */
+    void notifyVirtualCameraRequestError(in VirtualCameraConfig camera, long frameId);
 
     /**
      * Setter for listeners that live in the client process, namely in

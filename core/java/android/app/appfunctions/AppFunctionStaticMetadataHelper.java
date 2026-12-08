@@ -16,9 +16,7 @@
 
 package android.app.appfunctions;
 
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER;
-
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.appsearch.util.DocumentIdUtil;
 
@@ -30,10 +28,8 @@ import java.util.Objects;
  *
  * <p>The constants listed here **must not change** and be kept consistent with the canonical static
  * metadata class.
- *
- * @hide
  */
-@FlaggedApi(FLAG_ENABLE_APP_FUNCTION_MANAGER)
+@Hide
 public class AppFunctionStaticMetadataHelper {
     public static final String STATIC_SCHEMA_TYPE = "AppFunctionStaticMetadata";
     public static final String STATIC_PROPERTY_ENABLED_BY_DEFAULT = "enabledByDefault";

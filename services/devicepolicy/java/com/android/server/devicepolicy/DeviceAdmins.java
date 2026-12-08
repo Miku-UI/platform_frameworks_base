@@ -23,6 +23,7 @@ import static android.app.admin.DevicePolicyManager.DEVICE_OWNER_TYPE_FINANCED;
 import static android.app.admin.DevicePolicyManager.FINANCED_DEVICE_OWNER;
 import static android.app.admin.DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE;
 import static android.app.admin.DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE;
+import static android.app.admin.DevicePolicyManager.MULTIUSER_MANAGED_DEVICE_PROVISIONING_STATE_UNMANAGED;
 import static android.app.admin.DevicePolicyManager.NOT_A_DPC;
 import static android.app.admin.DevicePolicyManager.PROFILE_OWNER_ON_USER_0;
 import static android.app.admin.DevicePolicyManager.UNAFFILIATED_FULL_USER_PROFILE_OWNER;
@@ -45,9 +46,12 @@ import android.util.ArraySet;
 import android.util.IndentingPrintWriter;
 import android.util.Pair;
 import android.util.SparseArray;
+
 import androidx.annotation.VisibleForTesting;
+
 import com.android.internal.util.Preconditions;
 import com.android.server.utils.Slogf;
+
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,11 +86,7 @@ class DeviceAdmins {
     final Delegate mDelegate;
     final Lock mLock;
 
-    DeviceAdmins(
-            Lock lock,
-            Injector injector,
-            Owners owners,
-            Delegate delegate) {
+    DeviceAdmins(Lock lock, Injector injector, Owners owners, Delegate delegate) {
         mLock = lock;
         mInjector = injector;
         mOwners = owners;
@@ -94,33 +94,12 @@ class DeviceAdmins {
         mDelegate = delegate;
     }
 
-    /**
-     * Return the DPC type of the given caller.
-     */
-    public @DpcType int getDpcType(CallerIdentity caller) {
-        // Check the permissions of DPCs
-        if (isDefaultDeviceOwner(caller)) {
-            return DEVICE_OWNER;
+    /** Return the DPC type of the given caller. */
+    public @DpcType int getDpcType(@NonNull CallerIdentity caller) {
+        if (!isDeviceOwner(caller) && !isProfileOwner(caller)) {
+            return NOT_A_DPC;
         }
-        if (isFinancedDeviceOwner(caller)) {
-            return FINANCED_DEVICE_OWNER;
-        }
-        if (isProfileOwner(caller)) {
-            if (isProfileOwnerOfOrganizationOwnedDevice(caller)) {
-                return MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE;
-            }
-            if (isManagedProfile(caller.getUserId())) {
-                return MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE;
-            }
-            if (isProfileOwnerOnUser0(caller)) {
-                return PROFILE_OWNER_ON_USER_0;
-            }
-            if (isUserAffiliatedWithDevice(caller.getUserId())) {
-                return AFFILIATED_FULL_USER_PROFILE_OWNER;
-            }
-            return UNAFFILIATED_FULL_USER_PROFILE_OWNER;
-        }
-        return NOT_A_DPC;
+        return getDpcType(caller.getUserId());
     }
 
     /**
@@ -135,14 +114,20 @@ class DeviceAdmins {
         if (isFinancedDeviceOwnerUserId(userId)) {
             return FINANCED_DEVICE_OWNER;
         }
-        if (isProfileOwnerOfOrganizationOwnedDevice(userId)) {
-            return MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE;
-        }
-        if (userId == 0 && hasProfileOwner(0)) {
-            return PROFILE_OWNER_ON_USER_0;
-        }
         if (hasProfileOwner(userId)) {
-            return MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE;
+            if (isProfileOwnerOfOrganizationOwnedDevice(userId)) {
+                return MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE;
+            }
+            if (isManagedProfile(userId)) {
+                return MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE;
+            }
+            if (userId == UserHandle.USER_SYSTEM) {
+                return PROFILE_OWNER_ON_USER_0;
+            }
+            if (isUserAffiliatedWithDevice(userId)) {
+                return AFFILIATED_FULL_USER_PROFILE_OWNER;
+            }
+            return UNAFFILIATED_FULL_USER_PROFILE_OWNER;
         }
         return NOT_A_DPC;
     }
@@ -386,6 +371,29 @@ class DeviceAdmins {
                         }
                         return null;
                     });
+        }
+    }
+
+    /**
+     * Find the admin record for the specified package name and user id.
+     *
+     * <p>If the admin record does not exist, it will be created and returned. It is caller's
+     * responsibility to persist the data to disk by calling {@link
+     * DevicePolicyManagerService#saveSettingsLocked(int)}.
+     *
+     * @param packageName the package name
+     * @param userId the user id
+     * @return the existing or newly created admin record
+     */
+    AdminRecord getOrCreateAdminRecord(String packageName, int userId) {
+        Preconditions.checkArgument(packageName != null);
+        Preconditions.checkArgument(userId >= 0);
+        synchronized (mLock.getLockObject()) {
+            DevicePolicyData policy = getUserData(userId);
+            if (!policy.mAdminRecordMap.containsKey(packageName)) {
+                policy.mAdminRecordMap.put(packageName, new AdminRecord(userId, packageName));
+            }
+            return policy.mAdminRecordMap.get(packageName);
         }
     }
 
@@ -842,8 +850,20 @@ class DeviceAdmins {
         }
     }
 
-    public boolean isDeviceManaged() {
-        return mOwners.isDeviceManaged();
+    public boolean isDeviceMultiuserUnmanaged() {
+        return mOwners.getMultiuserManagedDeviceProvisioningState()
+                == MULTIUSER_MANAGED_DEVICE_PROVISIONING_STATE_UNMANAGED;
+    }
+
+    public boolean isDeviceController(CallerIdentity caller) {
+        synchronized (mLock.getLockObject()) {
+            return mOwners.isDeviceControllerUid(caller.getUid());
+        }
+    }
+
+    @Nullable
+    public String getDeviceControllerPackageName() {
+        return mOwners.getDeviceControllerPackage();
     }
 
     public Pair<Integer, ComponentName> getDeviceOwnerUserIdAndComponent() {

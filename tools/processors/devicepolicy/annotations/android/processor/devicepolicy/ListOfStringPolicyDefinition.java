@@ -49,6 +49,33 @@ public @interface ListOfStringPolicyDefinition {
      */
     boolean unprintableCharactersAllowed() default false;
 
+    /**
+     * By default a string that only contains whitespace characters is not allowed as a policy
+     * value. A string is considered to be pure whitespace if it's not empty and {@link
+     * java.lang.String#isBlank()} returns true. Set this to true if pure whitespace strings should
+     * be allowed.
+     */
+    boolean pureWhitespaceAllowed() default false;
+
+    /**
+     * By default a string that contains leading or trailing whitespace is not allowed. A string is
+     * considered unstripped if it starts or ends with characters for which {@link
+     * java.lang.String#isBlank()} returns true.
+     */
+    boolean unstrippedStringAllowed() default false;
+
     /** Indicates the conflict resolution mechanism used by this policy. */
     ListResolutionMechanism resolutionMechanism();
+
+    /**
+     * The maximum length allowed (inclusive) for each string in the list. If not set, no maximum
+     * length is enforced. The length is equal to the number of Unicode code units in the string.
+     */
+    int maxStringLength() default Integer.MAX_VALUE;
+
+    /**
+     * The maximum length allowed (inclusive) for the list. If not set, a default maximum length of
+     * 10000 is enforced.
+     */
+    int maxListLength() default 10000;
 }

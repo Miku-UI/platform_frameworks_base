@@ -16,6 +16,7 @@
 
 package com.android.server.input;
 
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -57,9 +58,8 @@ import java.util.Objects;
  * {@link InputDevice}.
  *
  * <p> This class is source of truth for all per-device remapping.</p>
- *
- * @hide
  */
+@Hide
 final class InputDeviceRemapper implements InputManager.InputDeviceListener {
 
     private static final String TAG = "InputDeviceRemapper";
@@ -76,9 +76,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     private InputManager mInputManager;
 
     /**
-     * A SparseArray where the index is the userId. Each entry is a map from InputDeviceIdentifier
-     * to the remapping data.
-     * i.e. [UserId, [InputDeviceIdentifier, InputDeviceRemappingData]].
+     * The core framework remappings.
      *
      * Getters must return a deep copy of the contained objects. While the data structure is
      * protected by a lock, the returned objects are not. Making a copy is crucial to prevent
@@ -86,8 +84,185 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
      * to detect such mistakes.
      */
     @GuardedBy("mLock")
-    private final SparseArray<Map<InputDeviceIdentifier, InputDeviceRemappingData>> mRemappingData =
-            new SparseArray<>();
+    private final RemappingData mRemappingData = new RemappingData();
+
+    /**
+     * The peripheral customization key remapping.
+     *
+     * <p> Stores peripheral button remappings only </p>
+     *
+     * Getters must return a deep copy of the contained objects. While the data structure is
+     * protected by a lock, the returned objects are not. Making a copy is crucial to prevent
+     * concurrent modification issues and ensure thread safety. Static analysis tools aren't able
+     * to detect such mistakes.
+     */
+    @GuardedBy("mLock")
+    private final RemappingData mPeripheralCustomizations = new RemappingData();
+
+    /**
+     * Encapsulates the multi-level mapping of User -> Device -> Data.
+     *
+     * <p>This class is not thread-safe and relies on the {@link InputDeviceRemapper} instance's
+     * lock for synchronization.
+     */
+    private static final class RemappingData {
+
+        /**
+         * A SparseArray where the index is the userId. Each entry is a map from
+         * {@link InputDeviceIdentifier} to its corresponding {@link InputDeviceRemappingData}.
+         * Logically represents: [UserId, [InputDeviceIdentifier, InputDeviceRemappingData]].
+         */
+        private final SparseArray<Map<InputDeviceIdentifier, InputDeviceRemappingData>> mData =
+                new SparseArray<>();
+
+        @Nullable
+        InputDeviceRemappingData get(@UserIdInt int userId,
+                @NonNull InputDeviceIdentifier identifier) {
+            Map<InputDeviceIdentifier, InputDeviceRemappingData> userMap = mData.get(userId);
+            return userMap != null ? userMap.get(identifier) : null;
+        }
+
+        @NonNull
+        InputDeviceRemappingData getOrCreate(@UserIdInt int userId,
+                @NonNull InputDeviceIdentifier identifier) {
+            Map<InputDeviceIdentifier, InputDeviceRemappingData> userMap = mData.get(userId);
+            if (userMap == null) {
+                userMap = new ArrayMap<>();
+                mData.put(userId, userMap);
+            }
+            InputDeviceRemappingData deviceData = userMap.get(identifier);
+            if (deviceData == null) {
+                deviceData = new InputDeviceRemappingData(identifier, new ArrayMap<>(),
+                        new ArrayMap<>(), new ArrayMap<>());
+                userMap.put(identifier, deviceData);
+            }
+            return deviceData;
+        }
+
+        void remove(@UserIdInt int userId, @NonNull InputDeviceIdentifier identifier) {
+            Map<InputDeviceIdentifier, InputDeviceRemappingData> userMap = mData.get(userId);
+            if (userMap != null) {
+                userMap.remove(identifier);
+                if (userMap.isEmpty()) {
+                    mData.remove(userId);
+                }
+            }
+        }
+
+        void removeIfEmpty(@UserIdInt int userId, @NonNull InputDeviceIdentifier identifier) {
+            InputDeviceRemappingData data = get(userId, identifier);
+            if (data == null) return;
+
+            if (data.isEmpty()) {
+                remove(userId, identifier);
+            }
+        }
+
+        @Nullable
+        Map<InputDeviceIdentifier, InputDeviceRemappingData> getUserMap(@UserIdInt int userId) {
+            return mData.get(userId);
+        }
+
+        void putUserMap(@UserIdInt int userId,
+                @NonNull Map<InputDeviceIdentifier, InputDeviceRemappingData> map) {
+            mData.put(userId, map);
+        }
+
+        void removeUser(@UserIdInt int userId) {
+            mData.remove(userId);
+        }
+
+        /**
+         * Removes a specific key remapping.
+         * @return true if a mapping was actually removed, false otherwise.
+         */
+        boolean removeKeyRemapping(@UserIdInt int userId,
+                @NonNull InputDeviceIdentifier identifier, int fromKeyCode) {
+            InputDeviceRemappingData data = get(userId, identifier);
+            if (data == null || data.buttonRemappingMap() == null) {
+                return false;
+            }
+
+            if (data.buttonRemappingMap().remove(fromKeyCode) == null) {
+                return false;
+            }
+
+            removeIfEmpty(userId, identifier);
+            return true;
+        }
+
+        /**
+         * Clears all key remappings for a specific device.
+         * @return true if mappings were actually cleared, false otherwise.
+         */
+        boolean clearAllKeyRemappings(@UserIdInt int userId,
+                                      @NonNull InputDeviceIdentifier identifier) {
+            InputDeviceRemappingData data = get(userId, identifier);
+            if (data == null || data.buttonRemappingMap() == null
+                    || data.buttonRemappingMap().isEmpty()) {
+                return false;
+            }
+
+            data.buttonRemappingMap().clear();
+            removeIfEmpty(userId, identifier);
+            return true;
+        }
+
+        void dump(@NonNull IndentingPrintWriter ipw) {
+            if (mData.size() == 0) {
+                ipw.println("<none>");
+                return;
+            }
+            for (int i = 0; i < mData.size(); i++) {
+                int userId = mData.keyAt(i);
+                ipw.println("User " + userId + ":");
+                ipw.increaseIndent();
+
+                Map<InputDeviceIdentifier, InputDeviceRemappingData> deviceMap = mData.valueAt(i);
+                for (InputDeviceRemappingData data : deviceMap.values()) {
+                    ipw.println("Device: " + data.deviceIdentifier());
+                    ipw.increaseIndent();
+
+                    Map<Integer, Integer> buttonRemaps = data.buttonRemappingMap();
+                    if (buttonRemaps != null && !buttonRemaps.isEmpty()) {
+                        ipw.println("Button Remappings:");
+                        ipw.increaseIndent();
+                        for (Map.Entry<Integer, Integer> remapEntry : buttonRemaps.entrySet()) {
+                            ipw.println(KeyEvent.keyCodeToString(remapEntry.getKey()) + " -> "
+                                    + KeyEvent.keyCodeToString(remapEntry.getValue()));
+                        }
+                        ipw.decreaseIndent();
+                    }
+
+                    Map<Integer, Integer> axisRemaps = data.axisRemappingMap();
+                    if (axisRemaps != null && !axisRemaps.isEmpty()) {
+                        ipw.println("Axis Remappings:");
+                        ipw.increaseIndent();
+                        for (Map.Entry<Integer, Integer> remapEntry : axisRemaps.entrySet()) {
+                            ipw.println(MotionEvent.axisToString(remapEntry.getKey()) + " -> "
+                                    + MotionEvent.axisToString(remapEntry.getValue()));
+                        }
+                        ipw.decreaseIndent();
+                    }
+
+                    Map<Integer, Integer> buttonToAxisRemaps = data.buttonToAxisRemappingMap();
+                    if (buttonToAxisRemaps != null && !buttonToAxisRemaps.isEmpty()) {
+                        ipw.println("Key to Axis Remappings:");
+                        ipw.increaseIndent();
+                        for (Map.Entry<Integer, Integer> remapEntry :
+                                buttonToAxisRemaps.entrySet()) {
+                            ipw.println(KeyEvent.keyCodeToString(remapEntry.getKey()) + " -> "
+                                    + MotionEvent.axisToString(remapEntry.getValue()));
+                        }
+                        ipw.decreaseIndent();
+                    }
+
+                    ipw.decreaseIndent();
+                }
+                ipw.decreaseIndent();
+            }
+        }
+    }
 
     @GuardedBy("mLock")
     @UserIdInt
@@ -127,10 +302,10 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             return;
         }
         synchronized (mLock) {
-            InputDeviceRemappingData data = getOrCreateRemappingDataLocked(userId,
-                    deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.getOrCreate(userId, deviceIdentifier);
             data.buttonRemappingMap().put(fromKeyCode, toKeyCode);
-            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier, data.buttonRemappingMap());
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -138,25 +313,13 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public void removeKeyRemapping(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier, int fromKeyCode) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
-            if (data == null) {
-                Slog.d(TAG, "No existing remapping for device = " + deviceIdentifier);
-                return;
-            }
-            if (data.buttonRemappingMap() == null
-                    || data.buttonRemappingMap().remove(fromKeyCode) == null) {
+            if (!mRemappingData.removeKeyRemapping(userId, deviceIdentifier, fromKeyCode)) {
                 Slog.d(TAG, "No existing key remapping for device = " + deviceIdentifier
                         + " for fromKeyCode = " + fromKeyCode);
                 return;
             }
-            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier, data.buttonRemappingMap());
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -164,20 +327,12 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public void clearAllKeyRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
-            if (data == null || data.buttonRemappingMap() == null) {
+            if (!mRemappingData.clearAllKeyRemappings(userId, deviceIdentifier)) {
                 Slog.d(TAG, "No existing remapping for device = " + deviceIdentifier);
                 return;
             }
-            data.buttonRemappingMap().clear();
-            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier, /* deviceRemappings= */null);
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -186,12 +341,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public Map<Integer, Integer> getKeyRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                return Map.of();
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null || data.buttonRemappingMap() == null) {
                 return Map.of();
             }
@@ -208,8 +358,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             @InputManager.ControllerButton int fromKey,
             @MotionEvent.Axis int toAxis) {
         synchronized (mLock) {
-            InputDeviceRemappingData data =
-                    getOrCreateRemappingDataLocked(userId, deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.getOrCreate(userId, deviceIdentifier);
             data.buttonToAxisRemappingMap().put(fromKey, toAxis);
             findButtonAndJoystickDeviceAndApplyKeyToAxisRemapping(
                     deviceIdentifier, data.buttonToAxisRemappingMap());
@@ -222,13 +371,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             @NonNull InputDeviceIdentifier deviceIdentifier,
             @InputManager.ControllerButton int fromKey) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null) {
                 Slog.d(TAG, "No existing remapping for device = " + deviceIdentifier);
                 return;
@@ -245,7 +388,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             }
             findButtonAndJoystickDeviceAndApplyKeyToAxisRemapping(
                     deviceIdentifier, data.buttonToAxisRemappingMap());
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            mRemappingData.removeIfEmpty(userId, deviceIdentifier);
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -253,13 +396,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public void clearAllKeyToAxisRemappings(
             @UserIdInt int userId, @NonNull InputDeviceIdentifier deviceIdentifier) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null || data.buttonToAxisRemappingMap() == null) {
                 Slog.d(TAG, "No existing remapping for device = " + deviceIdentifier);
                 return;
@@ -267,7 +404,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             data.buttonToAxisRemappingMap().clear();
             findButtonAndJoystickDeviceAndApplyKeyToAxisRemapping(
                     deviceIdentifier, /* deviceRemappings= */ null);
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            mRemappingData.removeIfEmpty(userId, deviceIdentifier);
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -282,8 +419,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             return;
         }
         synchronized (mLock) {
-            InputDeviceRemappingData data = getOrCreateRemappingDataLocked(userId,
-                    deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.getOrCreate(userId, deviceIdentifier);
             data.axisRemappingMap().put(fromAxis, toAxis);
             findJoystickDeviceAndApplyAxisRemapping(deviceIdentifier, data.axisRemappingMap());
         }
@@ -293,13 +429,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public void removeAxisRemapping(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier, @MotionEvent.Axis int fromAxis) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing axis remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null) {
                 Slog.d(TAG, "No existing axis remapping for device = " + deviceIdentifier);
             }
@@ -310,7 +440,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
                 return;
             }
             findJoystickDeviceAndApplyAxisRemapping(deviceIdentifier, data.axisRemappingMap());
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            mRemappingData.removeIfEmpty(userId, deviceIdentifier);
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -318,20 +448,14 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public void clearAllAxisRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                Slog.d(TAG, "No existing axis remapping for userId = " + userId);
-                return;
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null || data.axisRemappingMap() == null) {
                 Slog.d(TAG, "No existing axis remapping for device = " + deviceIdentifier);
                 return;
             }
             data.axisRemappingMap().clear();
             findJoystickDeviceAndApplyAxisRemapping(deviceIdentifier, /* deviceRemappings= */null);
-            cleanupRemappingDataLocked(userId, deviceIdentifier);
+            mRemappingData.removeIfEmpty(userId, deviceIdentifier);
         }
         mIoHandler.obtainMessage(MSG_PERSIST_REMAPPINGS, userId, 0).sendToTarget();
     }
@@ -340,12 +464,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     public Map<Integer, Integer> getAxisRemappings(@UserIdInt int userId,
             @NonNull InputDeviceIdentifier deviceIdentifier) {
         synchronized (mLock) {
-            Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            if (userRemappings == null) {
-                return Map.of();
-            }
-            InputDeviceRemappingData data = userRemappings.get(deviceIdentifier);
+            InputDeviceRemappingData data = mRemappingData.get(userId, deviceIdentifier);
             if (data == null || data.axisRemappingMap() == null) {
                 return Map.of();
             }
@@ -356,11 +475,74 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
         }
     }
 
+    public void remapPeripheralKey(@UserIdInt int userId,
+            @NonNull InputDeviceIdentifier deviceIdentifier, int fromKeyCode, int toKeyCode) {
+        if (fromKeyCode == toKeyCode) {
+            removePeripheralKeyRemapping(userId, deviceIdentifier, fromKeyCode);
+            return;
+        }
+        synchronized (mLock) {
+            InputDeviceRemappingData data = mPeripheralCustomizations.getOrCreate(userId,
+                    deviceIdentifier);
+            data.buttonRemappingMap().put(fromKeyCode, toKeyCode);
+
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
+        }
+    }
+
+    public void removePeripheralKeyRemapping(@UserIdInt int userId,
+            @NonNull InputDeviceIdentifier deviceIdentifier, int fromKeyCode) {
+        synchronized (mLock) {
+            if (!mPeripheralCustomizations.removeKeyRemapping(userId,
+                    deviceIdentifier, fromKeyCode)) {
+                return;
+            }
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
+        }
+    }
+
+    public void clearAllPeripheralKeyRemappings(@UserIdInt int userId,
+            @NonNull InputDeviceIdentifier deviceIdentifier) {
+        synchronized (mLock) {
+            if (!mPeripheralCustomizations.clearAllKeyRemappings(userId, deviceIdentifier)) {
+                return;
+            }
+            findButtonDeviceAndApplyKeyRemapping(deviceIdentifier,
+                    getKeyRemappingLocked(userId, deviceIdentifier));
+        }
+    }
+
+    @GuardedBy("mLock")
+    private Map<Integer, Integer> getKeyRemappingLocked(@UserIdInt int userId,
+            @NonNull InputDeviceIdentifier deviceIdentifier) {
+        Map<Integer, Integer> deviceRemappings = new ArrayMap<>();
+
+        InputDeviceRemappingData coreData = mRemappingData.get(userId, deviceIdentifier);
+        if (coreData != null && coreData.buttonRemappingMap() != null) {
+            deviceRemappings.putAll(coreData.buttonRemappingMap());
+        }
+
+        InputDeviceRemappingData peripheralData =
+                mPeripheralCustomizations.get(userId, deviceIdentifier);
+        if (peripheralData != null && peripheralData.buttonRemappingMap() != null) {
+            deviceRemappings.putAll(peripheralData.buttonRemappingMap());
+        }
+        return deviceRemappings;
+    }
+
     byte[] getInputDeviceRemappingBackupPayload(int userId) throws IOException {
         final List<InputDeviceRemappingData> userRemappingList;
         synchronized (mLock) {
+            Map<InputDeviceIdentifier, InputDeviceRemappingData> userMap =
+                    mRemappingData.getUserMap(userId);
+            if (userMap == null) {
+                return new byte[0];
+            }
+
             // Make a deep copy because we are about to release the lock.
-            final Collection<InputDeviceRemappingData> source = mRemappingData.get(userId).values();
+            final Collection<InputDeviceRemappingData> source = userMap.values();
             userRemappingList = new ArrayList<>(source.size());
             for (InputDeviceRemappingData item : source) {
                 userRemappingList.add(new InputDeviceRemappingData(item));
@@ -368,10 +550,8 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
         }
 
         ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-        synchronized (mInputDataStore) {
-            mInputDataStore.writeData(byteArrayOutputStream, true, userRemappingList,
-                    InputDeviceRemappingData.class);
-        }
+        mInputDataStore.writeData(byteArrayOutputStream, true, userRemappingList,
+                InputDeviceRemappingData.class);
         return byteArrayOutputStream.toByteArray();
     }
 
@@ -379,15 +559,13 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             throws XmlPullParserException, IOException {
         final ByteArrayInputStream byteArrayInputStream = new ByteArrayInputStream(payload);
         List<InputDeviceRemappingData> userRemappingList;
-        synchronized (mInputDataStore) {
-            userRemappingList =
-                    mInputDataStore.readData(
-                            byteArrayInputStream, true, InputDeviceRemappingData.class);
-        }
+        userRemappingList =
+                mInputDataStore.readData(
+                        byteArrayInputStream, true, InputDeviceRemappingData.class);
         synchronized (mLock) {
             for (final InputDeviceRemappingData backupData : userRemappingList) {
                 InputDeviceRemappingData storedData =
-                        getOrCreateRemappingDataLocked(userId, backupData.deviceIdentifier());
+                        mRemappingData.getOrCreate(userId, backupData.deviceIdentifier());
                 storedData.buttonRemappingMap().putAll(backupData.buttonRemappingMap());
                 storedData.buttonToAxisRemappingMap().putAll(backupData.buttonToAxisRemappingMap());
                 storedData.axisRemappingMap().putAll(backupData.axisRemappingMap());
@@ -451,8 +629,9 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
         // Lock to make sure getting current remappings and sending them to native is atomic.
         synchronized (mLock) {
             InputDeviceRemappingData data =
-                    getOrCreateRemappingDataLocked(mCurrentUserId, identifier);
-            findButtonDeviceAndApplyKeyRemapping(identifier, data.buttonRemappingMap());
+                    mRemappingData.getOrCreate(mCurrentUserId, identifier);
+            findButtonDeviceAndApplyKeyRemapping(identifier,
+                    getKeyRemappingLocked(mCurrentUserId, identifier));
             findButtonAndJoystickDeviceAndApplyKeyToAxisRemapping(
                     identifier, data.buttonToAxisRemappingMap());
             findJoystickDeviceAndApplyAxisRemapping(identifier, data.axisRemappingMap());
@@ -558,14 +737,12 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     private void persistRemappings(int userId) {
         synchronized (mLock) {
             Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                    mRemappingData.get(userId);
-            synchronized (mInputDataStore) {
-                // TODO: b/490414913 - Clear data instead of saving an empty list.
-                mInputDataStore.saveData(
-                        userId,
-                        userRemappings == null ? List.of() : List.copyOf(userRemappings.values()),
-                        InputDeviceRemappingData.class);
-            }
+                    mRemappingData.getUserMap(userId);
+            // TODO: b/490414913 - Clear data instead of saving an empty list.
+            mInputDataStore.saveData(
+                    userId,
+                    userRemappings == null ? List.of() : List.copyOf(userRemappings.values()),
+                    InputDeviceRemappingData.class);
         }
     }
 
@@ -583,12 +760,10 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
     }
 
     private void loadRemappings(int userId) {
-        List<InputDeviceRemappingData> dataList;
-        synchronized (mInputDataStore) {
-            dataList = mInputDataStore.loadData(userId, InputDeviceRemappingData.class);
-        }
+        List<InputDeviceRemappingData> dataList = mInputDataStore.loadData(
+                userId, InputDeviceRemappingData.class);
         synchronized (mLock) {
-            mRemappingData.remove(userId);
+            mRemappingData.removeUser(userId);
             if (dataList.isEmpty()) {
                 return;
             }
@@ -596,55 +771,7 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
             for (InputDeviceRemappingData data : dataList) {
                 userRemappings.put(data.deviceIdentifier(), data);
             }
-            mRemappingData.put(userId, userRemappings);
-        }
-    }
-
-    @GuardedBy("mLock")
-    private InputDeviceRemappingData getOrCreateRemappingDataLocked(@UserIdInt int userId,
-            @NonNull InputDeviceIdentifier identifier) {
-        Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                mRemappingData.get(userId);
-        if (userRemappings == null) {
-            userRemappings = new ArrayMap<>();
-            mRemappingData.put(userId, userRemappings);
-        }
-        InputDeviceRemappingData data = userRemappings.get(identifier);
-        if (data == null) {
-            data =
-                    new InputDeviceRemappingData(
-                            identifier, new ArrayMap<>(), new ArrayMap<>(), new ArrayMap<>());
-            userRemappings.put(identifier, data);
-        }
-        return data;
-    }
-
-    @GuardedBy("mLock")
-    private void cleanupRemappingDataLocked(@UserIdInt int userId,
-            @NonNull InputDeviceIdentifier identifier) {
-        Map<InputDeviceIdentifier, InputDeviceRemappingData> userRemappings =
-                mRemappingData.get(userId);
-        if (userRemappings == null) {
-            return;
-        }
-        InputDeviceRemappingData data = userRemappings.get(identifier);
-        if (data == null) {
-            return;
-        }
-
-        boolean hasButtonRemaps = data.buttonRemappingMap() != null
-                && !data.buttonRemappingMap().isEmpty();
-        boolean hasButtonToAxisRemaps =
-                data.buttonToAxisRemappingMap() != null
-                        && !data.buttonToAxisRemappingMap().isEmpty();
-        boolean hasAxisRemaps = data.axisRemappingMap() != null
-                && !data.axisRemappingMap().isEmpty();
-
-        if (!hasButtonRemaps && !hasButtonToAxisRemaps && !hasAxisRemaps) {
-            userRemappings.remove(identifier);
-            if (userRemappings.isEmpty()) {
-                mRemappingData.remove(userId);
-            }
+            mRemappingData.putUserMap(userId, userRemappings);
         }
     }
 
@@ -667,49 +794,17 @@ final class InputDeviceRemapper implements InputManager.InputDeviceListener {
         ipw.increaseIndent();
         synchronized (mLock) {
             ipw.println("Current user ID: " + mCurrentUserId);
+
             ipw.println("Remapping Data:");
             ipw.increaseIndent();
-            if (mRemappingData.size() == 0) {
-                ipw.println("<none>");
-            } else {
-                for (int i = 0; i < mRemappingData.size(); i++) {
-                    int userId = mRemappingData.keyAt(i);
-                    ipw.println("User " + userId + ":");
-                    ipw.increaseIndent();
-                    Map<InputDeviceIdentifier, InputDeviceRemappingData> deviceMap =
-                            mRemappingData.valueAt(i);
-                    for (InputDeviceRemappingData data : deviceMap.values()) {
-                        ipw.println("Device: " + data.deviceIdentifier());
-                        ipw.increaseIndent();
-                        Map<Integer, Integer> buttonRemaps = data.buttonRemappingMap();
-                        if (buttonRemaps != null && !buttonRemaps.isEmpty()) {
-                            ipw.println("Button Remappings:");
-                            ipw.increaseIndent();
-                            for (Map.Entry<Integer, Integer> remapEntry :
-                                    buttonRemaps.entrySet()) {
-                                ipw.println(KeyEvent.keyCodeToString(remapEntry.getKey()) + " -> "
-                                        + KeyEvent.keyCodeToString(remapEntry.getValue()));
-                            }
-                            ipw.decreaseIndent();
-                        }
-                        Map<Integer, Integer> axisRemaps = data.axisRemappingMap();
-                        if (axisRemaps != null && !axisRemaps.isEmpty()) {
-                            ipw.println("Axis Remappings:");
-                            ipw.increaseIndent();
-                            for (Map.Entry<Integer, Integer> remapEntry :
-                                    axisRemaps.entrySet()) {
-                                ipw.println(MotionEvent.axisToString(remapEntry.getKey()) + " -> "
-                                        + MotionEvent.axisToString(remapEntry.getValue()));
-                            }
-                            ipw.decreaseIndent();
-                        }
-                        ipw.decreaseIndent();
-                    }
-                    ipw.decreaseIndent();
-                }
-            }
+            mRemappingData.dump(ipw);
+            ipw.decreaseIndent();
+
+            ipw.println("Peripheral Customizations:");
+            ipw.increaseIndent();
+            mPeripheralCustomizations.dump(ipw);
+            ipw.decreaseIndent();
         }
-        ipw.decreaseIndent();
         ipw.decreaseIndent();
     }
 }

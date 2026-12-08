@@ -128,4 +128,144 @@ class ListOfStringPolicyHandlerTest {
         verify(mockDelegate, never()).storePolicy<List<String>>(any(), any(), any(), any())
         verify(mockDelegate, never()).clearPolicy<List<String>>(any(), any(), any())
     }
+
+    @Test
+    fun setPolicyUnchecked_maxStringLength_shouldRejectLongerStrings() {
+        val metadataWithMaxStringLength = ListOfStringPolicy.metadata.copy(maxStringLength = 10)
+        val handler = createHandler(metadata = metadataWithMaxStringLength)
+
+        val exception =
+            assertFailsWith<IllegalArgumentException> {
+                handler.setPolicyUnchecked(
+                    anyCaller,
+                    anyScope,
+                    PolicyValueTransport.listOfStringField(listOf("a".repeat(11))),
+                )
+            }
+        assertThat(exception.message)
+            .contains(
+                "is longer than the maximum length 10 for policy ${ListOfStringPolicy.name}#elements"
+            )
+    }
+
+    @Test
+    fun setPolicyUnchecked_pureWhitespaceAllowed_shouldAllowPureWhitespace() {
+        val metadataAllowingPureWhitespace =
+            ListOfStringPolicy.metadata.copy(
+                pureWhitespaceAllowed = true,
+                unprintableCharactersAllowed = true,
+                unstrippedStringAllowed = true,
+            )
+        val handler = createHandler(metadata = metadataAllowingPureWhitespace)
+
+        val whitespaces = listOf(" ", "\t", "\r", "\n")
+        handler.setPolicyUnchecked(
+            anyCaller,
+            anyScope,
+            PolicyValueTransport.listOfStringField(whitespaces),
+        )
+
+        verify(mockDelegate)
+            .storePolicy(
+                anyCaller,
+                ListOfStringPolicy.definition,
+                anyScope,
+                ListOfStringPolicyValue(whitespaces),
+            )
+    }
+
+    @Test
+    fun setPolicyUnchecked_pureWhitespaceDisallowed_shouldRejectPureWhitespace() {
+        val metadataBlockingPureWhitespace =
+            ListOfStringPolicy.metadata.copy(
+                pureWhitespaceAllowed = false,
+                unprintableCharactersAllowed = true,
+                unstrippedStringAllowed = true,
+            )
+        val handler = createHandler(metadata = metadataBlockingPureWhitespace)
+
+        for (whitespace in listOf(" ", "\t", "\r", "\n")) {
+            val exception =
+                assertFailsWith<IllegalArgumentException> {
+                    handler.setPolicyUnchecked(
+                        anyCaller,
+                        anyScope,
+                        PolicyValueTransport.listOfStringField(listOf(whitespace)),
+                    )
+                }
+            assertThat(exception.message)
+                .contains(
+                    "Pure whitespace is not allowed for policy ${ListOfStringPolicy.name}#elements"
+                )
+        }
+    }
+
+    @Test
+    fun setPolicyUnchecked_maxListLength_shouldRejectLongerLists() {
+        val metadataWithMaxListLength = ListOfStringPolicy.metadata.copy(maxListLength = 2)
+        val handler = createHandler(metadata = metadataWithMaxListLength)
+
+        val exception =
+            assertFailsWith<IllegalArgumentException> {
+                handler.setPolicyUnchecked(
+                    anyCaller,
+                    anyScope,
+                    PolicyValueTransport.listOfStringField(listOf("a", "b", "c")),
+                )
+            }
+        assertThat(exception.message)
+            .contains(
+                "The list size is 3, which is larger than the maximum allowed list length 2 for policy ${ListOfStringPolicy.name}"
+            )
+    }
+
+    @Test
+    fun setPolicyUnchecked_unstrippedStringAllowed_shouldAllowUnstrippedString() {
+        val metadataAllowingUnstrippedString =
+            ListOfStringPolicy.metadata.copy(
+                pureWhitespaceAllowed = true,
+                unstrippedStringAllowed = true,
+            )
+        val handler = createHandler(metadata = metadataAllowingUnstrippedString)
+
+        val unstrippedStrings = listOf("  middle  ", "prefix  ", "suffix  ", "  ")
+        handler.setPolicyUnchecked(
+            anyCaller,
+            anyScope,
+            PolicyValueTransport.listOfStringField(unstrippedStrings),
+        )
+
+        verify(mockDelegate)
+            .storePolicy(
+                anyCaller,
+                ListOfStringPolicy.definition,
+                anyScope,
+                ListOfStringPolicyValue(unstrippedStrings),
+            )
+    }
+
+    @Test
+    fun setPolicyUnchecked_unstrippedStringDisallowed_shouldRejectUnstrippedString() {
+        val metadataBlockingUnstrippedString =
+            ListOfStringPolicy.metadata.copy(
+                pureWhitespaceAllowed = true,
+                unstrippedStringAllowed = false,
+            )
+        val handler = createHandler(metadata = metadataBlockingUnstrippedString)
+
+        for (unstrippedString in listOf("  middle  ", "prefix  ", "suffix  ", "  ")) {
+            val exception =
+                assertFailsWith<IllegalArgumentException> {
+                    handler.setPolicyUnchecked(
+                        anyCaller,
+                        anyScope,
+                        PolicyValueTransport.listOfStringField(listOf(unstrippedString)),
+                    )
+                }
+            assertThat(exception.message)
+                .contains(
+                    "Unstripped string is not allowed for policy ${ListOfStringPolicy.name}#elements"
+                )
+        }
+    }
 }

@@ -20,9 +20,11 @@ import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES;
 import static android.media.AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN;
 import static android.media.AudioSystem.isBluetoothDevice;
 import static android.media.AudioSystem.isBluetoothLeDevice;
+import static android.media.audio.Flags.leaudioMemberSpatialEnable;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.bluetooth.BluetoothCsipSetCoordinator;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.hardware.Sensor;
@@ -46,9 +48,11 @@ import android.media.audio.common.HeadTracking;
 import android.media.audio.common.Spatialization;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.text.TextUtils;
-import android.util.Log;
 import android.util.Pair;
+import android.util.Slog;
+import android.util.SparseArray;
 import android.util.SparseIntArray;
 
 import com.android.internal.annotations.GuardedBy;
@@ -59,8 +63,12 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -68,13 +76,13 @@ import java.util.UUID;
  */
 public class SpatializerHelper {
 
-    private static final String TAG = "AS.SpatializerHelper";
+    private static final String TAG = "AudioSvc.Spatializer";
     private static final boolean DEBUG = false;
     private static final boolean DEBUG_MORE = false;
 
     private static void logd(String s) {
         if (DEBUG) {
-            Log.i(TAG, s);
+            Slog.i(TAG, s);
         }
     }
 
@@ -98,7 +106,6 @@ public class SpatializerHelper {
             append(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, Spatialization.Mode.BINAURAL);
             append(AudioDeviceInfo.TYPE_DOCK, Spatialization.Mode.TRANSAURAL);
             append(AudioDeviceInfo.TYPE_USB_ACCESSORY, Spatialization.Mode.TRANSAURAL);
-            append(AudioDeviceInfo.TYPE_USB_DEVICE, Spatialization.Mode.TRANSAURAL);
             append(AudioDeviceInfo.TYPE_USB_HEADSET, Spatialization.Mode.BINAURAL);
             append(AudioDeviceInfo.TYPE_LINE_ANALOG, Spatialization.Mode.TRANSAURAL);
             append(AudioDeviceInfo.TYPE_LINE_DIGITAL, Spatialization.Mode.TRANSAURAL);
@@ -172,6 +179,11 @@ public class SpatializerHelper {
      */
     private final ArrayList<Integer> mSACapableDeviceTypes = new ArrayList<>(0);
 
+    @GuardedBy("this")
+    private final Map<String, Integer> mDeviceToGroupId = new HashMap<>();
+    @GuardedBy("this")
+    private final SparseArray<Set<String>> mGroupToConnectedDevices = new SparseArray<>();
+
     //------------------------------------------------------
     // initialization
     SpatializerHelper(@NonNull AudioService mother, @NonNull AudioSystemAdapter asa,
@@ -244,7 +256,7 @@ public class SpatializerHelper {
                             list.add(headTrackingModeTypeToSpatializerInt(value));
                             break;
                         default:
-                            Log.e(TAG, "Unexpected head tracking mode:" + value,
+                            Slog.e(TAG, "Unexpected head tracking mode:" + value,
                                     new IllegalArgumentException("invalid mode"));
                             break;
                     }
@@ -334,7 +346,9 @@ public class SpatializerHelper {
         mState = STATE_UNINITIALIZED;
         mSpatLevel = Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
         mActualHeadTrackingMode = Spatializer.HEAD_TRACKING_MODE_UNSUPPORTED;
-        init(/*effectExpected=*/true);
+        mDeviceToGroupId.clear();
+        mGroupToConnectedDevices.clear();
+        init(/*effectExpected=*/featureEnabled);
         setSpatializerEnabledInt(featureEnabled);
     }
 
@@ -400,14 +414,40 @@ public class SpatializerHelper {
             loglogi("Disabling Spatial Audio since disabled for media device:"
                     + currentDevice);
         }
+        byte level = enabled ? (byte) Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_MULTICHANNEL
+                : (byte) Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+        if (leaudioMemberSpatialEnable()
+                && currentDevice.getInternalType() == AudioSystem.DEVICE_OUT_BLE_HEADSET) {
+            String address = currentDevice.getAddress();
+            int groupId = mDeviceBroker.getLeAudioDeviceGroupId(currentDevice);
+            if (groupId == BluetoothCsipSetCoordinator.GROUP_ID_INVALID) {
+                Integer trackedGroupId = mDeviceToGroupId.get(address);
+                if (trackedGroupId != null) {
+                    groupId = trackedGroupId;
+                }
+            }
+            if (groupId != BluetoothCsipSetCoordinator.GROUP_ID_INVALID) {
+                int connectedCount = mDeviceBroker.getLeAudioConnectedDevicesCount(groupId);
+                int trackedCount = mGroupToConnectedDevices.get(groupId,
+                        Collections.emptySet()).size();
+                if (connectedCount == 0 || trackedCount > connectedCount) {
+                    connectedCount = trackedCount;
+                }
+                boolean hasMultipleMembers = mAudioService.hasGroupMultipleMembers(groupId);
+                loglogi("onRoutingUpdated CSIS set " + groupId
+                        + ": connectedCount=" + connectedCount
+                        + ", hasMultipleMembers=" + hasMultipleMembers);
+                if (hasMultipleMembers && connectedCount < 2) {
+                    level = (byte) Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+                }
+            }
+        }
         if (mSpat != null) {
-            byte level = enabled ? (byte) Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_MULTICHANNEL
-                    : (byte) Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
             loglogi("Setting spatialization level to: " + level);
             try {
                 mSpat.setLevel(level);
             } catch (RemoteException e) {
-                Log.e(TAG, "onRoutingUpdated() Can't set spatializer level", e);
+                Slog.e(TAG, "onRoutingUpdated() Can't set spatializer level", e);
                 // try to recover by resetting the native spatializer state
                 postReset();
                 return;
@@ -474,12 +514,12 @@ public class SpatializerHelper {
 
         public void onHeadToSoundStagePoseUpdated(float[] headToStage) {
             if (headToStage == null) {
-                Log.e(TAG, "SpatializerHeadTrackingCallback.onHeadToStagePoseUpdated"
+                Slog.e(TAG, "SpatializerHeadTrackingCallback.onHeadToStagePoseUpdated"
                         + "null transform");
                 return;
             }
             if (headToStage.length != 6) {
-                Log.e(TAG, "SpatializerHeadTrackingCallback.onHeadToStagePoseUpdated"
+                Slog.e(TAG, "SpatializerHeadTrackingCallback.onHeadToStagePoseUpdated"
                         + " invalid transform length" + headToStage.length);
                 return;
             }
@@ -566,7 +606,7 @@ public class SpatializerHelper {
             final int canonicalDeviceType = getCanonicalDeviceType(ada.getType(),
                     ada.getInternalType());
             if (canonicalDeviceType == AudioDeviceInfo.TYPE_UNKNOWN) {
-                Log.e(TAG, "addCompatibleAudioDevice with incompatible AudioDeviceAttributes "
+                Slog.e(TAG, "addCompatibleAudioDevice with incompatible AudioDeviceAttributes "
                         + ada);
                 return;
             }
@@ -683,24 +723,25 @@ public class SpatializerHelper {
      * @param ada
      * @return a pair of boolean, 1/ enabled? 2/ available?
      */
-    private synchronized Pair<Boolean, Boolean> evaluateState(AudioDeviceAttributes ada) {
+    @VisibleForTesting
+    synchronized Pair<Boolean, Boolean> evaluateState(AudioDeviceAttributes ada) {
         final @AudioDeviceInfo.AudioDeviceType int deviceType = ada.getType();
         // is the device type capable of doing SA?
         if (!mSACapableDeviceTypes.contains(deviceType)) {
-            Log.i(TAG, "Device incompatible with Spatial Audio dev:" + ada);
+            Slog.i(TAG, "Device incompatible with Spatial Audio dev:" + ada);
             return new Pair<>(false, false);
         }
         // what spatialization mode to use for this device?
         final int spatMode = SPAT_MODE_FOR_DEVICE_TYPE.get(deviceType, Integer.MIN_VALUE);
         if (spatMode == Integer.MIN_VALUE) {
             // error case, device not found
-            Log.e(TAG, "no spatialization mode found for device type:" + deviceType);
+            Slog.e(TAG, "no spatialization mode found for device type:" + deviceType);
             return new Pair<>(false, false);
         }
         final AdiDeviceState deviceState = findSACompatibleDeviceStateForAudioDeviceAttributes(ada);
         if (deviceState == null) {
             // no matching device state?
-            Log.i(TAG, "no spatialization device state found for Spatial Audio device:" + ada);
+            Slog.i(TAG, "no spatialization device state found for Spatial Audio device:" + ada);
             return new Pair<>(false, false);
         }
         boolean available = true;
@@ -727,7 +768,7 @@ public class SpatializerHelper {
             final int canonicalDeviceType = getCanonicalDeviceType(ada.getType(),
                     ada.getInternalType());
             if (canonicalDeviceType == AudioDeviceInfo.TYPE_UNKNOWN) {
-                Log.e(TAG, "addWirelessDeviceIfNew with incompatible AudioDeviceAttributes "
+                Slog.e(TAG, "addWirelessDeviceIfNew with incompatible AudioDeviceAttributes "
                         + ada);
                 return;
             }
@@ -739,6 +780,42 @@ public class SpatializerHelper {
             mDeviceBroker.postPersistAudioDeviceSettings();
             logDeviceState(deviceState, "addWirelessDeviceIfNew"); // may be updated later.
         }
+    }
+
+    synchronized void handleCsisConnectionState(AudioDeviceBroker.CsisConnectionState state) {
+        if (!leaudioMemberSpatialEnable()) {
+            return;
+        }
+        loglogi("handleCsisConnectionState: " + state);
+        String address = state.mAddress;
+        int groupId = state.mGroupId;
+        boolean connected = state.mConnected;
+
+        if (connected) {
+            if (groupId != BluetoothCsipSetCoordinator.GROUP_ID_INVALID) {
+                mDeviceToGroupId.put(address, groupId);
+                Set<String> connectedDevices = mGroupToConnectedDevices.get(groupId);
+                if (connectedDevices == null) {
+                    connectedDevices = new HashSet<>();
+                    mGroupToConnectedDevices.put(groupId, connectedDevices);
+                }
+                connectedDevices.add(address);
+                loglogi("handleCsisConnectionState connected: group " + groupId
+                        + " devices: " + connectedDevices);
+            }
+        } else {
+            Integer trackedGroupId = mDeviceToGroupId.remove(address);
+            if (trackedGroupId != null) {
+                Set<String> connectedDevices = mGroupToConnectedDevices.get(trackedGroupId);
+                if (connectedDevices != null) {
+                    connectedDevices.remove(address);
+                    loglogi("handleCsisConnectionState disconnected: group " + trackedGroupId
+                            + " remaining devices: " + connectedDevices);
+                }
+            }
+        }
+
+        onRoutingUpdated();
     }
 
     //------------------------------------------------------
@@ -797,6 +874,12 @@ public class SpatializerHelper {
         }
 
         if (isBluetoothDevice(deviceState.getInternalDeviceType())
+                && !SystemProperties.getBoolean(
+                        "ro.audio.spatializer.bluetooth.supported", true)) {
+            return false;
+        }
+
+        if (isBluetoothDevice(deviceState.getInternalDeviceType())
                 && deviceState.getAudioDeviceCategory() != AUDIO_DEVICE_CATEGORY_UNKNOWN
                 && deviceState.getAudioDeviceCategory() != AUDIO_DEVICE_CATEGORY_HEADPHONES) {
             return false;
@@ -804,12 +887,17 @@ public class SpatializerHelper {
         return true;
     }
 
+    @VisibleForTesting boolean mBypassCanBeSpatialized = false;
+
     private synchronized boolean canBeSpatializedOnDevice(@NonNull AudioAttributes attributes,
             @NonNull AudioFormat format, @NonNull ArrayList<AudioDeviceAttributes> devices) {
         if (devices.isEmpty()) {
             return false;
         }
         if (isDeviceCompatibleWithSpatializationModes(devices.get(0))) {
+            if (mBypassCanBeSpatialized) {
+                return true;
+            }
             AudioDeviceAttributes[] devArray = new AudioDeviceAttributes[devices.size()];
             return AudioSystem.canBeSpatialized(attributes, format, devices.toArray(devArray));
         }
@@ -844,7 +932,7 @@ public class SpatializerHelper {
         mFeatureEnabled = enabled;
         if (mFeatureEnabled) {
             if (mState == STATE_NOT_SUPPORTED) {
-                Log.e(TAG, "Can't enabled Spatial Audio, unsupported");
+                Slog.e(TAG, "Can't enabled Spatial Audio, unsupported");
                 return;
             }
             if (mState == STATE_UNINITIALIZED) {
@@ -865,7 +953,7 @@ public class SpatializerHelper {
                 break;
             case STATE_NOT_SUPPORTED:
                 if (enabled) {
-                    Log.e(TAG, "Can't enable when unsupported");
+                    Slog.e(TAG, "Can't enable when unsupported");
                 }
                 break;
             case STATE_DISABLED_UNAVAILABLE:
@@ -957,7 +1045,7 @@ public class SpatializerHelper {
                 mStateCallbacks.getBroadcastItem(i)
                         .dispatchSpatializerEnabledChanged(featureEnabled);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchSpatializerEnabledChanged", e);
+                Slog.e(TAG, "Error in dispatchSpatializerEnabledChanged", e);
             }
         }
         mStateCallbacks.finishBroadcast();
@@ -1017,7 +1105,7 @@ public class SpatializerHelper {
                 mStateCallbacks.getBroadcastItem(i)
                         .dispatchSpatializerAvailableChanged(available);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchSpatializerEnabledChanged", e);
+                Slog.e(TAG, "Error in dispatchSpatializerEnabledChanged", e);
             }
         }
         mStateCallbacks.finishBroadcast();
@@ -1034,7 +1122,7 @@ public class SpatializerHelper {
             mSpatCallback = new SpatializerCallback();
             mSpat = AudioSystem.getSpatializer(mSpatCallback);
             if (mSpat == null) {
-                Log.e(TAG, "createSpat(): No Spatializer found");
+                Slog.e(TAG, "createSpat(): No Spatializer found");
                 postReset();
                 return;
             }
@@ -1046,7 +1134,7 @@ public class SpatializerHelper {
                 mSpatializedChannelMasks = Arrays.stream(nativeMasks).boxed().toList();
 
             } catch (Exception e) { // just catch Exception in case nativeMasks is null
-                Log.e(TAG, "Error calling getSpatializedChannelMasks", e);
+                Slog.e(TAG, "Error calling getSpatializedChannelMasks", e);
                 mSpatializedChannelMasks = Collections.emptyList();
             }
             try {
@@ -1057,7 +1145,7 @@ public class SpatializerHelper {
                     mSpat.registerHeadTrackingCallback(mSpatHeadTrackingCallback);
                 }
             } catch (RemoteException e) {
-                Log.e(TAG, "Can't configure head tracking", e);
+                Slog.e(TAG, "Can't configure head tracking", e);
                 mState = STATE_NOT_SUPPORTED;
                 mCapableSpatLevel = Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
                 mActualHeadTrackingMode = Spatializer.HEAD_TRACKING_MODE_UNSUPPORTED;
@@ -1078,7 +1166,7 @@ public class SpatializerHelper {
                 mHeadTrackerAvailable = false;
                 mSpat.release();
             } catch (RemoteException e) {
-                Log.e(TAG, "Can't set release spatializer cleanly", e);
+                Slog.e(TAG, "Can't set release spatializer cleanly", e);
             }
             mSpat = null;
         }
@@ -1175,7 +1263,7 @@ public class SpatializerHelper {
         try {
             mSpat.setGlobalTransform(transform);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error calling setGlobalTransform", e);
+            Slog.e(TAG, "Error calling setGlobalTransform", e);
         }
     }
 
@@ -1186,7 +1274,7 @@ public class SpatializerHelper {
         try {
             mSpat.recenterHeadTracker();
         } catch (RemoteException e) {
-            Log.e(TAG, "Error calling recenterHeadTracker", e);
+            Slog.e(TAG, "Error calling recenterHeadTracker", e);
         }
     }
 
@@ -1197,7 +1285,7 @@ public class SpatializerHelper {
         try {
             mSpat.setDisplayOrientation(displayOrientation);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error calling setDisplayOrientation", e);
+            Slog.e(TAG, "Error calling setDisplayOrientation", e);
         }
     }
 
@@ -1208,7 +1296,7 @@ public class SpatializerHelper {
         try {
             mSpat.setFoldState(folded);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error calling setFoldState", e);
+            Slog.e(TAG, "Error calling setFoldState", e);
         }
     }
 
@@ -1224,27 +1312,27 @@ public class SpatializerHelper {
                 mDesiredHeadTrackingMode = mode;
                 dispatchDesiredHeadTrackingMode(mode);
             }
-            Log.i(TAG, "setDesiredHeadTrackingMode("
+            Slog.i(TAG, "setDesiredHeadTrackingMode("
                     + Spatializer.headtrackingModeToString(mode) + ")");
             mSpat.setDesiredHeadTrackingMode(spatializerIntToHeadTrackingModeType(mode));
         } catch (RemoteException e) {
-            Log.e(TAG, "Error calling setDesiredHeadTrackingMode", e);
+            Slog.e(TAG, "Error calling setDesiredHeadTrackingMode", e);
         }
     }
 
     synchronized void setHeadTrackerEnabled(boolean enabled, @NonNull AudioDeviceAttributes ada) {
         if (!mIsHeadTrackingSupported) {
-            Log.v(TAG, "no headtracking support, ignoring setHeadTrackerEnabled to " + enabled
+            Slog.v(TAG, "no headtracking support, ignoring setHeadTrackerEnabled to " + enabled
                     + " for " + ada);
         }
         final AdiDeviceState deviceState = findSACompatibleDeviceStateForAudioDeviceAttributes(ada);
         if (deviceState == null) return;
         if (!deviceState.hasHeadTracker()) {
-            Log.e(TAG, "Called setHeadTrackerEnabled enabled:" + enabled
+            Slog.e(TAG, "Called setHeadTrackerEnabled enabled:" + enabled
                     + " device:" + ada + " on a device without headtracker");
             return;
         }
-        Log.i(TAG, "setHeadTrackerEnabled enabled:" + enabled + " device:" + ada);
+        Slog.i(TAG, "setHeadTrackerEnabled enabled:" + enabled + " device:" + ada);
         deviceState.setHeadTrackerEnabled(enabled);
         mDeviceBroker.postPersistAudioDeviceSettings();
         logDeviceState(deviceState, "setHeadTrackerEnabled");
@@ -1267,7 +1355,7 @@ public class SpatializerHelper {
 
     synchronized boolean hasHeadTracker(@NonNull AudioDeviceAttributes ada) {
         if (!mIsHeadTrackingSupported) {
-            Log.v(TAG, "no headtracking support, hasHeadTracker always false for " + ada);
+            Slog.v(TAG, "no headtracking support, hasHeadTracker always false for " + ada);
             return false;
         }
         final AdiDeviceState deviceState = findSACompatibleDeviceStateForAudioDeviceAttributes(ada);
@@ -1281,7 +1369,7 @@ public class SpatializerHelper {
      */
     synchronized boolean setHasHeadTracker(@NonNull AudioDeviceAttributes ada) {
         if (!mIsHeadTrackingSupported) {
-            Log.v(TAG, "no headtracking support, setHasHeadTracker always false for " + ada);
+            Slog.v(TAG, "no headtracking support, setHasHeadTracker always false for " + ada);
             return false;
         }
         if (ada.getInternalType() == AudioSystem.DEVICE_OUT_BLE_BROADCAST) {
@@ -1296,13 +1384,13 @@ public class SpatializerHelper {
             }
             return deviceState.isHeadTrackerEnabled();
         }
-        Log.e(TAG, "setHasHeadTracker: device not found for:" + ada);
+        Slog.e(TAG, "setHasHeadTracker: device not found for:" + ada);
         return false;
     }
 
     synchronized boolean isHeadTrackerEnabled(@NonNull AudioDeviceAttributes ada) {
         if (!mIsHeadTrackingSupported) {
-            Log.v(TAG, "no headtracking support, isHeadTrackerEnabled always false for " + ada);
+            Slog.v(TAG, "no headtracking support, isHeadTrackerEnabled always false for " + ada);
             return false;
         }
         final AdiDeviceState deviceState = findSACompatibleDeviceStateForAudioDeviceAttributes(ada);
@@ -1325,7 +1413,7 @@ public class SpatializerHelper {
             case STATE_ENABLED_AVAILABLE:
                 if (mSpat == null) {
                     // try to recover by resetting the native spatializer state
-                    Log.e(TAG, "checkSpatializer(): called from " + funcName
+                    Slog.e(TAG, "checkSpatializer(): called from " + funcName
                             + "(), native spatializer should not be null in state: " + mState);
                     postReset();
                     return false;
@@ -1346,7 +1434,7 @@ public class SpatializerHelper {
                 mHeadTrackingModeCallbacks.getBroadcastItem(i)
                         .dispatchSpatializerActualHeadTrackingModeChanged(newMode);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchSpatializerActualHeadTrackingModeChanged("
+                Slog.e(TAG, "Error in dispatchSpatializerActualHeadTrackingModeChanged("
                         + newMode + ")", e);
             }
         }
@@ -1360,7 +1448,7 @@ public class SpatializerHelper {
                 mHeadTrackingModeCallbacks.getBroadcastItem(i)
                         .dispatchSpatializerDesiredHeadTrackingModeChanged(newMode);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchSpatializerDesiredHeadTrackingModeChanged("
+                Slog.e(TAG, "Error in dispatchSpatializerDesiredHeadTrackingModeChanged("
                         + newMode + ")", e);
             }
         }
@@ -1374,7 +1462,7 @@ public class SpatializerHelper {
                 mHeadTrackerCallbacks.getBroadcastItem(i)
                         .dispatchSpatializerHeadTrackerAvailable(available);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchSpatializerHeadTrackerAvailable("
+                Slog.e(TAG, "Error in dispatchSpatializerHeadTrackerAvailable("
                         + available + ")", e);
             }
         }
@@ -1403,7 +1491,7 @@ public class SpatializerHelper {
                 mHeadPoseCallbacks.getBroadcastItem(i)
                         .dispatchPoseChanged(pose);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchPoseChanged", e);
+                Slog.e(TAG, "Error in dispatchPoseChanged", e);
             }
         }
         mHeadPoseCallbacks.finishBroadcast();
@@ -1422,7 +1510,7 @@ public class SpatializerHelper {
             case STATE_DISABLED_AVAILABLE:
             case STATE_ENABLED_AVAILABLE:
                 if (mSpat == null) {
-                    Log.e(TAG, "setParameter(" + key + "): null spatializer in state: " + mState);
+                    Slog.e(TAG, "setParameter(" + key + "): null spatializer in state: " + mState);
                     return;
                 }
                 break;
@@ -1431,7 +1519,7 @@ public class SpatializerHelper {
         try {
             mSpat.setParameter(key, value);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error in setParameter for key:" + key, e);
+            Slog.e(TAG, "Error in setParameter for key:" + key, e);
         }
     }
 
@@ -1446,7 +1534,7 @@ public class SpatializerHelper {
             case STATE_DISABLED_AVAILABLE:
             case STATE_ENABLED_AVAILABLE:
                 if (mSpat == null) {
-                    Log.e(TAG, "getParameter(" + key + "): null spatializer in state: " + mState);
+                    Slog.e(TAG, "getParameter(" + key + "): null spatializer in state: " + mState);
                     return;
                 }
                 break;
@@ -1455,7 +1543,7 @@ public class SpatializerHelper {
         try {
             mSpat.getParameter(key, value);
         } catch (RemoteException e) {
-            Log.e(TAG, "Error in getParameter for key:" + key, e);
+            Slog.e(TAG, "Error in getParameter for key:" + key, e);
         }
     }
 
@@ -1483,7 +1571,7 @@ public class SpatializerHelper {
         try {
             return mSpat.getOutput();
         } catch (RemoteException e) {
-            Log.e(TAG, "Error in getOutput", e);
+            Slog.e(TAG, "Error in getOutput", e);
             return 0;
         }
     }
@@ -1507,7 +1595,7 @@ public class SpatializerHelper {
             try {
                 mOutputCallbacks.getBroadcastItem(i).dispatchSpatializerOutputChanged(output);
             } catch (RemoteException e) {
-                Log.e(TAG, "Error in dispatchOutputUpdate", e);
+                Slog.e(TAG, "Error in dispatchOutputUpdate", e);
             }
         }
         mOutputCallbacks.finishBroadcast();
@@ -1516,7 +1604,9 @@ public class SpatializerHelper {
     //------------------------------------------------------
     // sensors
     private void postInitSensors() {
-        mAudioService.postInitSpatializerHeadTrackingSensors();
+        if (mSpat != null) {
+            mAudioService.postInitSpatializerHeadTrackingSensors();
+        }
     }
 
     synchronized void onInitSensors() {
@@ -1540,7 +1630,7 @@ public class SpatializerHelper {
                     mDynSensorCallback = new HelperDynamicSensorCallback();
                     mSensorManager.registerDynamicSensorCallback(mDynSensorCallback);
                 } catch (Exception e) {
-                    Log.e(TAG, "Error with SensorManager, can't initialize sensors", e);
+                    Slog.e(TAG, "Error with SensorManager, can't initialize sensors", e);
                     mSensorManager = null;
                     mDynSensorCallback = null;
                     return;
@@ -1554,7 +1644,7 @@ public class SpatializerHelper {
             headHandle = getHeadSensorHandleUpdateTracker();
             loglogi("head tracker sensor handle initialized to " + headHandle);
             screenHandle = getScreenSensorHandle();
-            Log.i(TAG, "found screen sensor handle initialized to " + screenHandle);
+            Slog.i(TAG, "found screen sensor handle initialized to " + screenHandle);
         } else {
             if (mSensorManager != null && mDynSensorCallback != null) {
                 mSensorManager.unregisterDynamicSensorCallback(mDynSensorCallback);
@@ -1564,20 +1654,20 @@ public class SpatializerHelper {
             // -1 is disable value for both screen and head tracker handles
         }
         try {
-            Log.i(TAG, "setScreenSensor:" + screenHandle);
+            Slog.i(TAG, "setScreenSensor:" + screenHandle);
             mSpat.setScreenSensor(screenHandle);
         } catch (Exception e) {
-            Log.e(TAG, "Error calling setScreenSensor:" + screenHandle, e);
+            Slog.e(TAG, "Error calling setScreenSensor:" + screenHandle, e);
         }
         try {
-            Log.i(TAG, "setHeadSensor:" + headHandle);
+            Slog.i(TAG, "setHeadSensor:" + headHandle);
             mSpat.setHeadSensor(headHandle);
             if (mHeadTrackerAvailable != (headHandle != -1)) {
                 mHeadTrackerAvailable = (headHandle != -1);
                 dispatchHeadTrackerAvailable(mHeadTrackerAvailable);
             }
         } catch (Exception e) {
-            Log.e(TAG, "Error calling setHeadSensor:" + headHandle, e);
+            Slog.e(TAG, "Error calling setHeadSensor:" + headHandle, e);
         }
         setDesiredHeadTrackingMode(mDesiredHeadTrackingMode);
     }
@@ -1659,6 +1749,10 @@ public class SpatializerHelper {
                 PackageManager.FEATURE_AUDIO_SPATIAL_HEADTRACKING_LOW_LATENCY));
         pw.println("\tmBinauralEnabledDefault:" + mBinauralEnabledDefault);
         pw.println("\tmTransauralEnabledDefault:" + mTransauralEnabledDefault);
+        synchronized (this) {
+            pw.println("\tmDeviceToGroupId:" + mDeviceToGroupId);
+            pw.println("\tmGroupToConnectedDevices:" + mGroupToConnectedDevices);
+        }
     }
 
     private static String spatStateString(int state) {
@@ -1786,11 +1880,11 @@ public class SpatializerHelper {
     }
 
     private static void loglogi(String msg) {
-        AudioService.sSpatialLogger.enqueueAndLog(msg, EventLogger.Event.ALOGI, TAG);
+        AudioService.sSpatialLogger.enqueueAndSlog(msg, EventLogger.Event.ALOGI, TAG);
     }
 
     private static String logloge(String msg) {
-        AudioService.sSpatialLogger.enqueueAndLog(msg, EventLogger.Event.ALOGE, TAG);
+        AudioService.sSpatialLogger.enqueueAndSlog(msg, EventLogger.Event.ALOGE, TAG);
         return msg;
     }
 
@@ -1803,5 +1897,36 @@ public class SpatializerHelper {
     /*package*/ synchronized void initForTest(boolean hasBinaural, boolean hasTransaural) {
         mBinauralSupported = hasBinaural;
         mTransauralSupported = hasTransaural;
+        mFeatureEnabled = true;
+        mBypassCanBeSpatialized = true;
+        mState = STATE_ENABLED_AVAILABLE;
+        mDesiredHeadTrackingMode = Spatializer.HEAD_TRACKING_MODE_DISABLED;
+        mSACapableDeviceTypes.clear();
+        mSpatCallback = new SpatializerCallback();
+        for (int i = 0; i < SPAT_MODE_FOR_DEVICE_TYPE.size(); i++) {
+            int mode = SPAT_MODE_FOR_DEVICE_TYPE.valueAt(i);
+            if ((mode == (int) Spatialization.Mode.BINAURAL && mBinauralSupported)
+                    || (mode == (int) Spatialization.Mode.TRANSAURAL
+                        && mTransauralSupported)) {
+                mSACapableDeviceTypes.add(SPAT_MODE_FOR_DEVICE_TYPE.keyAt(i));
+            }
+        }
+    }
+
+    @VisibleForTesting
+    void setSpatializerForTest(@Nullable ISpatializer spat) {
+        mSpat = spat;
+    }
+
+    @VisibleForTesting
+    void triggerLevelCallbackForTest(byte level) {
+        if (mSpatCallback != null) {
+            mSpatCallback.onLevelChanged(level);
+        }
+    }
+
+    @VisibleForTesting
+    synchronized int getSpatLevel() {
+        return mSpatLevel;
     }
 }

@@ -31,6 +31,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import android.app.AnrTypes;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.os.Handler;
@@ -40,6 +41,7 @@ import androidx.test.filters.SmallTest;
 
 import com.android.internal.os.TimeoutRecord;
 import com.android.server.appop.AppOpsService;
+import com.android.server.compat.PlatformCompat;
 import com.android.server.wm.WindowProcessController;
 
 import org.junit.Before;
@@ -84,16 +86,21 @@ public class AnrHelperTest {
             setFieldValue(ProcessRecord.class, mAnrApp, "mErrorState", errorState);
             final ActivityManagerService service = new ActivityManagerService(
                     new ActivityManagerService.Injector(context) {
-                    @Override
-                    public AppOpsService getAppOpsService(Handler handler) {
-                        return null;
-                    }
+                        @Override
+                        public AppOpsService getAppOpsService(Handler handler) {
+                            return null;
+                        }
 
-                    @Override
-                    public Handler getUiHandler(ActivityManagerService service) {
-                        return mServiceThreadRule.getThread().getThreadHandler();
-                    }
-                }, mServiceThreadRule.getThread());
+                        @Override
+                        public Handler getUiHandler(ActivityManagerService service) {
+                            return mServiceThreadRule.getThread().getThreadHandler();
+                        }
+
+                        @Override
+                        public PlatformCompat getPlatformCompat() {
+                            return mock(PlatformCompat.class);
+                        }
+                    }, mServiceThreadRule.getThread());
             mAuxExecutorService = mock(ExecutorService.class);
             final ExecutorService earlyDumpExecutorService = mock(ExecutorService.class);
             mEarlyDumpFuture = mock(Future.class);
@@ -123,8 +130,10 @@ public class AnrHelperTest {
         final WindowProcessController parentProcess = mock(WindowProcessController.class);
         final boolean aboveSystem = false;
         final String annotation = "test";
-        final TimeoutRecord timeoutRecord = TimeoutRecord.forInputDispatchWindowUnresponsive(
-                annotation);
+        final TimeoutRecord timeoutRecord = TimeoutRecord.forAnrType(
+                annotation,
+                AnrTypes.ANR_TYPE_INPUT_DISPATCH,
+                1);
         mAnrHelper.appNotResponding(mAnrApp, activityShortComponentName, appInfo,
                 parentShortComponentName, parentProcess, aboveSystem, timeoutRecord,
                 /*isContinuousAnr*/ false);
@@ -148,8 +157,10 @@ public class AnrHelperTest {
         }).when(mAnrApp.mErrorState).appNotResponding(anyString(), any(), any(), any(),
                 anyBoolean(), any(), any(), anyBoolean(), anyBoolean(), any());
         final ApplicationInfo appInfo = new ApplicationInfo();
-        final TimeoutRecord timeoutRecord = TimeoutRecord.forInputDispatchWindowUnresponsive(
-                "annotation");
+        final TimeoutRecord timeoutRecord = TimeoutRecord.forAnrType(
+                "annotation",
+                AnrTypes.ANR_TYPE_INPUT_DISPATCH,
+                1);
         final Runnable reportAnr = () -> mAnrHelper.appNotResponding(mAnrApp,
                 "activityShortComponentName", appInfo, "parentShortComponentName",
                 null /* parentProcess */, false /* aboveSystem */, timeoutRecord,

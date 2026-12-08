@@ -16,6 +16,10 @@
 
 package com.android.server.permission.access.immutable
 
+@Suppress("NOTHING_TO_INLINE")
+inline fun <T> indexedListSetOf(vararg elements: T): IndexedListSet<T> =
+    mutableIndexedListSetOf(*elements)
+
 inline fun <T> IndexedListSet<T>.allIndexed(predicate: (Int, T) -> Boolean): Boolean {
     forEachIndexed { index, element ->
         if (!predicate(index, element)) {
@@ -34,8 +38,18 @@ inline fun <T> IndexedListSet<T>.anyIndexed(predicate: (Int, T) -> Boolean): Boo
     return false
 }
 
-@Suppress("NOTHING_TO_INLINE")
-inline fun <T> IndexedListSet<T>.first(): T = elementAt(0)
+@Suppress("NOTHING_TO_INLINE") inline fun <T> IndexedListSet<T>.first(): T = elementAt(0)
+
+inline fun <T, R : Any> IndexedListSet<T>.firstNotNullOfOrNullIndexed(
+    transform: (Int, T) -> R?
+): R? {
+    forEachIndexed { index, element ->
+        transform(index, element)?.let {
+            return it
+        }
+    }
+    return null
+}
 
 inline fun <T> IndexedListSet<T>.forEachIndexed(action: (Int, T) -> Unit) {
     for (index in 0 until size) {
@@ -49,8 +63,7 @@ inline fun <T> IndexedListSet<T>.forEachReversedIndexed(action: (Int, T) -> Unit
     }
 }
 
-@Suppress("NOTHING_TO_INLINE")
-inline fun <T> IndexedListSet<T>.isNotEmpty(): Boolean = !isEmpty()
+@Suppress("NOTHING_TO_INLINE") inline fun <T> IndexedListSet<T>.isNotEmpty(): Boolean = !isEmpty()
 
 inline val <T> IndexedListSet<T>.lastIndex: Int
     get() = size - 1
@@ -73,12 +86,15 @@ operator fun <T> IndexedListSet<T>.plus(element: T): MutableIndexedListSet<T> =
 // Using Int instead of <R> to avoid autoboxing, since we only have the use case for Int.
 inline fun <T> IndexedListSet<T>.reduceIndexed(
     initialValue: Int,
-    accumulator: (Int, Int, T) -> Int
+    accumulator: (Int, Int, T) -> Int,
 ): Int {
     var value = initialValue
     forEachIndexed { index, element -> value = accumulator(value, index, element) }
     return value
 }
+
+fun <T> mutableIndexedListSetOf(vararg elements: T): MutableIndexedListSet<T> =
+    MutableIndexedListSet(ArrayList(elements.asList()))
 
 @Suppress("NOTHING_TO_INLINE")
 inline operator fun <T> MutableIndexedListSet<T>.minusAssign(element: T) {

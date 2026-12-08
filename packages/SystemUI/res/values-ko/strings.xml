@@ -49,6 +49,8 @@
     <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"항상 허용"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"이번만 허용"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"취소"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"<xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>의 알 수 없는 기기"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"알 수 없는 기기 [<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"보기"</string>
     <string name="always_use_device" msgid="210535878779644679">"<xliff:g id="USB_DEVICE">%2$s</xliff:g>이(가) 연결되면 항상 <xliff:g id="APPLICATION">%1$s</xliff:g> 열기"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"<xliff:g id="USB_ACCESSORY">%2$s</xliff:g>이(가) 연결되면 항상 <xliff:g id="APPLICATION">%1$s</xliff:g> 열기"</string>
@@ -67,12 +69,46 @@
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"알 수 없는 제품(<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"허용"</string>
     <string name="usb_authorization_deny" msgid="8156333001876101456">"허용 안함"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"지정되지 않은 클래스 기기"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"오디오 클래스 기기"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"통신 클래스 기기"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"입력 클래스 기기"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"키보드"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"마우스"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"물리 클래스 기기"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"이미지 클래스 기기"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"프린터 클래스 기기"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"대용량 저장소 클래스 기기"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"허브 클래스 기기"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"CDC-데이터 클래스 기기"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"스마트 카드 클래스 기기"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"콘텐츠 보안 클래스 기기"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"동영상 클래스 기기"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"웹캠"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"개인 건강관리 클래스 기기"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"오디오/동영상 클래스 기기"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"Billboard 클래스 기기"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"USB 타입-C 브리지 클래스 기기"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"I3C 기기 클래스 기기"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"진단 기기 클래스 기기"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"무선 컨트롤러 클래스 기기"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"기타 클래스 기기"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"애플리케이션별 클래스 기기"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"공급업체별 클래스 기기"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"USB 복합 기기"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"USB 기기"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"허용을 클릭하는 경우 60초 안에 로그인하여 이 USB 기기를 완전히 신뢰할 수 있습니다. 그러지 않으면 연결을 해제했다가 다시 연결해야 합니다."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"허용을 클릭하는 경우 60초 안에 로그인하여 이 USB 기기를 완전히 신뢰할 수 있습니다. 그러지 않으면 연결을 해제했다가 다시 연결해야 합니다."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 인간 인터페이스 장치(HID)에 액세스하도록 허용하시겠습니까?"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 다음 HID에 직접 액세스해야 합니다. 신뢰할 수 있는 앱인지 확인하세요. 한 번에 하나의 앱만 HID에 액세스할 수 있습니다."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"거부"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"이번만 허용"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"항상 허용"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"시스템 언어를 <xliff:g id="LANGUAGE">%1$s</xliff:g>로 변경하시겠습니까?"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"다른 기기에서 시스템 언어 변경을 요청함"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"언어 변경"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"현재 언어 유지"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"Wi‑Fi 공유"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"네트워크 추가"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"이 네트워크에서 무선 디버깅을 허용하시겠습니까?"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"네트워크 이름(SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nWi‑Fi 주소(BSSID)\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
     <string name="wifi_debugging_always" msgid="2968383799517975155">"이 네트워크에서 항상 허용"</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"스크린샷을 저장할 수 없습니다."</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"앱이나 조직에서 스크린샷 촬영을 허용하지 않습니다."</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"IT 관리자가 스크린샷 촬영을 허용하지 않습니다."</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"복사"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"클립보드에 스크린샷 복사 버튼"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"클립보드에 스크린샷 복사"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"스크린샷 복사됨"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"수정"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"스크린샷 수정 버튼"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"공유"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"스크린샷 공유 버튼"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"스크린샷 수정"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"스크린샷 미리보기"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"스크린샷 공유"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"더 캡처하기"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"스크린샷 닫기"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"직장 프로필 메시지 닫기"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"보기"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"Files에서 스크린샷 보기 버튼"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"Files에서 스크린샷 보기"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"스크린샷 미리보기"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"상단 가장자리 <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"하단 가장자리 <xliff:g id="PERCENT">%1$d</xliff:g>%%"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"단일 앱 녹화"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"이 화면 녹화"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"%s 녹화"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"<xliff:g id="APPNAME">%1$s</xliff:g>에서 화면 녹화를 요청하고 있습니다. 전체 화면을 녹화하면 화면에 표시되는 모든 항목이 녹화됩니다. 따라서 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"<xliff:g id="APPNAME">%1$s</xliff:g>에서 화면 녹화를 요청하고 있습니다. 앱을 녹화하면 앱에 표시되거나 앱에서 재생되는 모든 항목이 녹화됩니다. 따라서 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"<xliff:g id="APPNAME_0">%1$s</xliff:g>에서 화면 녹화를 요청하고 있습니다. 전체 화면을 녹화하면 화면에 표시되는 모든 항목이 녹화됩니다. 따라서 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요. 화면 녹화 파일은 <xliff:g id="APPNAME_1">%2$s</xliff:g>에서 저장하고 관리합니다."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"<xliff:g id="APPNAME_0">%1$s</xliff:g>에서 화면 녹화를 요청하고 있습니다. 앱을 녹화하면 앱에 표시되거나 앱에서 재생되는 모든 항목이 녹화됩니다. 따라서 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요. 화면 녹화 파일은 <xliff:g id="APPNAME_1">%2$s</xliff:g>에서 저장하고 관리합니다."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"전체 화면을 녹화하면 화면에 표시되는 모든 항목이 녹화됩니다. 그러므로 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"앱을 녹화하면 앱에 표시되거나 앱에서 재생되는 모든 항목이 녹화됩니다. 그러므로 비밀번호, 결제 세부정보, 메시지, 사진, 오디오 및 동영상 등이 노출되지 않도록 주의하세요."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"화면 녹화"</string>
@@ -167,6 +206,7 @@
     <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"마이크 녹음"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"녹음 중에는 오디오 설정을 변경할 수 없습니다."</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"셀피 카메라 표시"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"카메라 배경 표시"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"터치한 항목 표시"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"녹화할 앱 선택"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"다음 앱 표시"</string>
@@ -179,7 +219,6 @@
     <string name="screen_record_undo" msgid="7942716736019800870">"실행취소"</string>
     <string name="screen_record_take_another" msgid="5877933424208100617">"신규"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"수정"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"삭제"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"이 녹화 파일을 삭제하시겠습니까?"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"이 녹화 파일을 삭제하면 기기에서 동영상 파일이 영구적으로 삭제됩니다."</string>
     <string name="screen_record_play" msgid="4732544724679889445">"재생"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"음소거 해제"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g>/<xliff:g id="DURATION">%2$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"조정하려면 셀피를 손가락으로 모으고 드래그한 후 탭하세요"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"드래그하고 손가락을 모아 조정하기"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"드래그하여 위치를 변경하고 손가락을 모아 셀피의 크기를 변경하세요."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"탭하여 모양 변경"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"셀피를 탭하여 배경 모양을 변경하세요."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"IT 관리자가 화면 캡처를 차단했습니다."</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"전체 화면 스크린샷 찍기"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"전체 화면 녹화"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"공유할 디스플레이 선택"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"오디오 공유"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"앱 창 공유"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"<xliff:g id="APP_NAME">%1$s</xliff:g>에 앱 창 공유"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"탭 공유"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"<xliff:g id="APP_NAME">%1$s</xliff:g>에 탭 공유"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"전체 화면 공유"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"<xliff:g id="APP_NAME">%1$s</xliff:g>에 전체 화면 공유"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"앱을 공유하면 앱에 표시되거나 앱에서 재생되는 모든 항목이 <xliff:g id="APP_NAME">%1$s</xliff:g>에 표시됩니다. 민감한 정보가 노출되지 않도록 주의하세요."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"탭을 공유하면 탭에 있는 모든 항목이 <xliff:g id="APP_NAME">%1$s</xliff:g>에 표시됩니다. 민감한 정보가 노출되지 않도록 주의하세요."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"전체 화면을 공유하면 화면에 있는 모든 항목이 <xliff:g id="APP_NAME">%1$s</xliff:g>에 표시됩니다. 민감한 정보가 노출되지 않도록 주의하세요."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱 공유가 중지되었습니다. 화면이 누구와도 공유되지 않습니다."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"<xliff:g id="TAB_TITLE">%1$s</xliff:g> 탭 공유가 중지되었습니다. 화면이 누구와도 공유되지 않습니다."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"<xliff:g id="DISPLAY_NAME">%1$s</xliff:g> 디스플레이 공유가 중지되었습니다. 화면이 누구와도 공유되지 않습니다."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"닫기 버튼입니다. 공유 전 대화상자를 닫으려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"탭 공유 버튼입니다. 선택되지 않았습니다. 탭을 공유하려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"탭을 공유 중입니다. 사용 가능한 탭을 확인하려면 이동하세요."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"앱 공유 버튼입니다. 선택되지 않았습니다. 앱을 공유하려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"앱을 공유 중입니다. 사용 가능한 앱을 확인하려면 이동하세요."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"전체 화면 버튼입니다. 선택되지 않았습니다. 전체 화면을 공유하려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"전체 화면을 공유 중입니다. 사용 가능한 디스플레이를 확인하려면 이동하세요."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"공유 버튼입니다. 사용 중지되어 있습니다. 공유할 앱, 탭 또는 디스플레이를 선택하세요."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"공유가 사용 설정되어 있습니다. <xliff:g id="ITEM">%1$s</xliff:g> 항목이 선택되었습니다. 공유를 시작하려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> 항목입니다. 선택되지 않았습니다. 선택하려면 Enter 키를 누르세요."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"<xliff:g id="ITEM_NAME">%1$s</xliff:g> 항목이 선택되었습니다. 공유를 시작하려면 공유 버튼으로 이동하세요."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"탭 오디오 사용 설정"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"탭 오디오 사용 중지"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"창 스크린샷 찍기"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"창 녹화"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"선택한 영역 스크린샷 찍기"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"파일 관리자에서 화면 녹화 열기"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"화면 녹화 삭제하기"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"보기 앱에서 화면 녹화 열기"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"스크린샷 삭제"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"이 스크린샷을 삭제하시겠습니까?"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"이 스크린샷을 삭제하면 기기에서 이미지 파일이 영구적으로 삭제됩니다."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"스크린샷 삭제됨"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"클릭 및 키 표시"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"기기 오디오"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"마이크"</string>
@@ -264,24 +301,28 @@
     <string name="share_to_app_stop_dialog_message_with_host_app" msgid="7445852089654702142">"현재 <xliff:g id="HOST_APP_NAME">%1$s</xliff:g> 앱과 공유 중입니다"</string>
     <string name="share_to_app_stop_dialog_button" msgid="6334056916284230217">"공유 중지"</string>
     <string name="cast_screen_to_other_device_chip_accessibility_label" msgid="4687917476203009885">"화면 전송 중"</string>
-    <string name="cast_to_other_device_stop_dialog_title" msgid="7836517190930357326">"전송을 중지할까요?"</string>
+    <string name="cast_to_other_device_stop_dialog_title" msgid="7836517190930357326">"캐스팅을 중지할까요?"</string>
     <string name="cast_to_other_device_stop_dialog_message_entire_screen_with_device" msgid="1474703115926205251">"현재 전체 화면을 <xliff:g id="DEVICE_NAME">%1$s</xliff:g> 기기로 전송 중입니다."</string>
     <string name="cast_to_other_device_stop_dialog_message_entire_screen" msgid="8419219169553867625">"현재 전체 화면을 근처 기기로 전송 중입니다."</string>
     <string name="cast_to_other_device_stop_dialog_message_specific_app_with_device" msgid="2715934698604085519">"현재 <xliff:g id="APP_BEING_SHARED_NAME">%1$s</xliff:g>의 콘텐츠를 <xliff:g id="DEVICE_NAME">%2$s</xliff:g> 기기로 전송 중입니다."</string>
     <string name="cast_to_other_device_stop_dialog_message_specific_app" msgid="8616103075630934513">"현재 <xliff:g id="APP_BEING_SHARED_NAME">%1$s</xliff:g>의 콘텐츠를 근처 기기로 전송 중입니다."</string>
     <string name="cast_to_other_device_stop_dialog_message_generic_with_device" msgid="9213582497852420203">"현재 <xliff:g id="DEVICE_NAME">%1$s</xliff:g>로 전송 중입니다."</string>
-    <string name="cast_to_other_device_stop_dialog_message_generic" msgid="4100272100480415076">"현재 근처 기기로 전송 중입니다."</string>
-    <string name="cast_to_other_device_stop_dialog_button" msgid="6420183747435521834">"전송 중지"</string>
+    <string name="cast_to_other_device_stop_dialog_message_generic" msgid="4100272100480415076">"현재 주변 기기에 캐스팅 중이에요."</string>
+    <string name="cast_to_other_device_stop_dialog_button" msgid="6420183747435521834">"캐스팅 중지"</string>
     <string name="close_dialog_button" msgid="4749497706540104133">"닫기"</string>
     <string name="issuerecord_title" msgid="286627115110121849">"문제 녹화 도구"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"문제 녹화 처리 중"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"문제 수집 섹션에 대한 진행 중 알림"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"문제 녹화"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"녹화 문제"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"공유"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"중지"</string>
     <string name="issuerecord_save_title" msgid="4161043023696751591">"문제 녹화가 저장되었습니다."</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"탭하여 보기"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"문제 녹화 저장 중에 오류가 발생했습니다."</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"문제 녹화 시작 중에 오류가 발생했습니다."</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"시스템 추적 녹화 중"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"문제 녹화 진행 중"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"전체 화면 모드"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"종료하려면 화면 상단에서 아래로 스와이프합니다."</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"확인"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"얼굴 스캔 중"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"보내기"</string>
     <string name="cancel" msgid="1089011503403416730">"취소"</string>
+    <string name="delete" msgid="935459247708791140">"삭제"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"앱 로고"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"확인"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"결제하려면 확인하세요"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"로그인하려면 확인하세요"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"인증 계속하기"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"다시 시도"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"탭하여 인증 취소"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"다시 시도해 주세요."</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"잘못된 비밀번호"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"잘못된 시도 횟수가 너무 많습니다.\n<xliff:g id="NUMBER">%d</xliff:g>초 후에 다시 시도하세요."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"긴급"</string>
+    <string name="forget_password" msgid="1637384486265447431">"비밀번호 찾기"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"다시 시도하세요. <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g>회 중 <xliff:g id="ATTEMPTS_0">%1$d</xliff:g>번째 시도입니다."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"데이터가 삭제됨"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"다음번 시도에서 잘못된 패턴을 입력하면 이 기기의 데이터가 삭제됩니다."</string>
@@ -354,10 +400,10 @@
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"지문 잠금 해제 다시 설정"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"지문 잠금 해제"</string>
     <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"지문 잠금 해제 설정"</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"지문 잠금 해제를 다시 설정하기 위해 현재 지문 이미지와 모델이 삭제됩니다.\n\n삭제된 후 지문을 사용하여 휴대전화 잠금을 해제하거나 본인을 확인하려면 지문 잠금 해제를 다시 설정해야 합니다."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"지문 잠금 해제를 다시 설정하기 위해 현재 지문 이미지와 모델이 삭제됩니다.\n\n삭제된 후 지문을 사용하여 휴대전화 잠금을 해제하거나 본인을 확인하려면 지문 잠금 해제를 다시 설정해야 합니다."</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"지문 잠금 해제를 설정할 수 없습니다. 설정으로 이동하여 다시 시도해 보세요."</string>
-    <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"지문 센서를 터치하세요."</string>
+    <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"지문 센서를 터치하세요"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"결제하려면 지문 센서를 터치하세요"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"로그인하려면 지문 센서를 터치하세요"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"계속하려면 잠금 해제 아이콘을 누르세요."</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"얼굴을 인식할 수 없습니다. 대신 지문을 사용하세요."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"카메라 사용 중"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"마이크 사용 중"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"카메라 및 마이크 사용 중"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"카메라가 사용 중입니다. 화면 공유가 사용 설정되어 있습니다."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"마이크가 사용 중입니다. 화면 공유가 사용 설정되어 있습니다."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"카메라 및 마이크가 사용 중입니다. 화면 공유가 사용 설정되어 있습니다."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"모바일 데이터가 일시중지됨"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"데이터 사용 중지됨"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"설정한 데이터 한도에 도달했습니다. 더 이상 모바일 데이터를 사용하지 않습니다.\n\n계속하면 데이터 사용량에 따라 요금이 부과될 수 있습니다."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"알림"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"어시스턴트"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"키보드"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"입력 방법 선택"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"키보드"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"설정"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"언어 설정"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"선택"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"닫기"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"<xliff:g id="NUMBER">%s</xliff:g>개 더보기"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"보청기"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"켜는 중..."</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"자동 회전"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"외부 디스플레이"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"화면을 확장할 디스플레이 선택"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"완료"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"설정"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"추천"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"디스플레이"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"확장 중"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"연결 중"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"연결 실패"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"화면 자동 회전"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"위치"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"카메라 액세스"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"카메라"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"마이크 액세스"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"사용 가능"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"차단됨"</string>
@@ -490,12 +552,14 @@
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"기기 검색 중…"</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"Wi‑Fi 또는 이더넷 연결 없음"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"연결 해제"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"오디오"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"현재 마이크:"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"출력"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"입력"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"마이크 볼륨이 자동으로 조정됩니다."</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"효과"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"밝기"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"밝기 대화상자"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"색상 반전"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"색상 보정"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"글꼴 크기"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"켜는 중..."</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"데이터 절약 모드"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{기기 #대}other{기기 #대}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"기기가 잠금 해제되었습니다. 핫스팟을 사용 설정하려면 다시 탭하세요."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"손전등"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"카메라 사용 중"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"손전등 밝기"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"시작"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"중지"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"버그 신고"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"터치, 마우스, 키보드 입력 기록"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"기기 경험의 어떤 부분에 영향이 있었나요?"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"문제 유형 선택"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"화면 녹화"</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"도구"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"실시간 자막"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"설정"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"메모"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"메모"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"키보드"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"기기 마이크를 차단 해제하시겠습니까?"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"기기 카메라를 차단 해제하시겠습니까?"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"기기 카메라 및 마이크를 차단 해제하시겠습니까?"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"위젯 선택"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"위젯 삭제"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"선택한 위젯 배치"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"위젯을 이전 위치로 이동"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"위젯을 다음 위치로 이동"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"잠금 화면 위젯"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"기기가 잠겨 있어도 누구나 잠금 화면에서 위젯을 볼 수 있습니다."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"위젯 선택 해제"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"충전하는 동안 즐겨 찾는 위젯과 화면 보호기를 표시하세요."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"시작"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"충전 중에 즐겨찾는 화면 보호기 표시"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"드림 선택"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"화면 보호기 선택"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"화면 보호기 선택"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"<xliff:g id="DREAM_NAME">%1$s</xliff:g> 수정"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱으로 이동"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"화면 보호기 더보기"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"드림 선택 메뉴 열기"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"화면 보호기 더보기"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"화면 보호기 선택 메뉴 열기"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"사용자 전환"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"풀다운 메뉴"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"이 세션에 있는 모든 앱과 데이터가 삭제됩니다."</string>
@@ -746,7 +814,7 @@
     <string name="media_projection_entry_app_permission_dialog_single_app_disabled" msgid="8999903044874669995">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 이 옵션을 사용 중지했습니다."</string>
     <string name="media_projection_entry_app_permission_dialog_single_app_not_supported" msgid="4860247304058870233">"앱에서 지원되지 않음"</string>
     <string name="media_projection_entry_share_app_selector_title" msgid="1419515119767501822">"공유할 앱 선택"</string>
-    <string name="media_projection_entry_cast_permission_dialog_title" msgid="752756942658159416">"화면을 전송하시겠습니까?"</string>
+    <string name="media_projection_entry_cast_permission_dialog_title" msgid="752756942658159416">"화면을 전송하시겠어요?"</string>
     <string name="media_projection_entry_cast_permission_dialog_option_text_single_app" msgid="6073353940838561981">"앱 1개 전송"</string>
     <string name="media_projection_entry_cast_permission_dialog_option_text_entire_screen" msgid="8389508187954155307">"전체 화면 전송"</string>
     <string name="media_projection_entry_cast_permission_dialog_option_text_entire_screen_for_display" msgid="5524817761472941086">"<xliff:g id="DISPLAY_NAME">%s</xliff:g> 전송"</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"사용 중지"</string>
     <string name="sound_settings" msgid="8874581353127418308">"소리 및 진동"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"설정"</string>
+    <string name="volume_settings" msgid="827026192222493520">"볼륨 설정"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"실시간 자막"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"볼륨을 안전한 수준으로 낮춤"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"헤드폰 볼륨이 권장 시간보다 오래 높은 상태였습니다."</string>
@@ -915,7 +984,7 @@
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"음소거됨"</string>
     <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"진동"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"<xliff:g id="LABEL">%s</xliff:g> 재생 위치:"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"오디오 재생 위치:"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"미디어 재생 위치"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"전화 거는 중"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"시스템 UI 튜너"</string>
     <string name="status_bar" msgid="4357390266055077437">"상태 표시줄"</string>
@@ -926,7 +995,6 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"알람"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"<xliff:g id="MODENAME">%1$s</xliff:g> 사용 중"</string>
     <string name="wallet_title" msgid="5369767670735827105">"월렛"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"설정하여 휴대전화로 더욱 빠르고 안전하게 구매하세요."</string>
     <string name="wallet_app_button_label" msgid="7123784239111190992">"모두 표시"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"탭하여 열기"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"업데이트 중"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"긴급 전화 또는 SOS만"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"위성 네트워크"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"<xliff:g id="CARRIER_NAME">%1$s</xliff:g>, <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"모바일 데이터"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"신호가 없습니다"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"신호 막대가 1개입니다"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"신호 막대가 2개입니다"</string>
@@ -982,24 +1051,26 @@
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"이제 긴 대화를 요약하여 빠르게 내용을 확인할 수 있습니다."</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"이제 기기와 앱에서 긴 대화를 요약하여 빠르게 내용을 확인할 수 있습니다."</string>
     <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"알림 정리 도구는 우선순위가 낮은 알림을 번들로 묶고 무음 처리합니다. 설정에서 더 많은 카테고리를 추가하세요."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"우선순위가 높은 알림이 강조 표시됩니다."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{알림 #개}other{알림 #개}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"<xliff:g id="NAME">%1$s</xliff:g>, <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"완료"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"적용"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"사용 중지"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"소스 기기"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"<xliff:g id="DEVICE_TYPE">%1$s</xliff:g> 설정 열기"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"<xliff:g id="BRIDGING_APP">%1$s</xliff:g>에서 동기화됨"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"휴대전화"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"설정"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"무음"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"기본값"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"자동"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"이 알림은 <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>에서 보낸 것입니다"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"이 알림이 동기화되었습니다"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"소리 또는 진동 없음"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"소리나 진동이 울리지 않지만 대화 섹션에는 표시됨"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"기기 설정에 따라 벨소리나 진동이 울릴 수 있음"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"기기 설정에 따라 벨소리나 진동이 울릴 수 있습니다. 기본적으로 <xliff:g id="APP_NAME">%1$s</xliff:g>의 대화는 대화창으로 표시됩니다."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"시스템에서 알림 시 소리 또는 진동을 사용할지 결정하도록 허용합니다."</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"&lt;b&gt;상태:&lt;/b&gt; 기본으로 높임"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"동기화된 알림 우선순위와 설정은 <xliff:g id="DEVICE_NAME">%1$s</xliff:g>에서 조정할 수 있습니다"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"설정에서 <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> 알림을 관리할 수 있습니다"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"&lt;b&gt;상태:&lt;/b&gt; 무음으로 낮춤"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"&lt;b&gt;상태:&lt;/b&gt; 순위 높임"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"&lt;b&gt;상태:&lt;/b&gt; 순위 낮춤"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"<xliff:g id="TIME_AMOUNT">%1$s</xliff:g> 동안 일시 중지됨"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{#시간}=2{#시간}other{#시간}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{#분}other{#분}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"하위 메뉴 열기"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"숨기기"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"하위 메뉴 열기"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"<xliff:g id="APP_NAME">%1$s</xliff:g>의 시간에 민감한 알림 강조 표시"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"절전 모드"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"<xliff:g id="NAME">%1$s</xliff:g> 버튼"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"Home"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"뒤로"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"밝기 높이기"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"밝기 낮추기"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"Space"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Enter"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"Home"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"End"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"Insert"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"빠른 입력"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"Num Lock"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"숫자 패드 <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"첨부파일 삭제"</string>
@@ -1097,13 +1173,16 @@
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"최근 앱 보기"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"최근 앱 간 앞으로 순환"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"최근 앱 간 뒤로 순환"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"시스템 창 간에 포커스 순환"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"시스템 창 간에 역순으로 포커스 순환"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"앱 목록 열기"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"설정 열기"</string>
     <string name="group_system_access_google_assistant" msgid="3769929488906534254">"디지털 어시스턴트 열기"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"문맥 검색"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"문맥 커서"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"매직 포인터"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"화면 잠금"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"메모 작성"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"도움말 열기"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"멀티태스킹"</string>
     <string name="system_multitasking_rhs" msgid="8779289852395243004">"앱이 오른쪽에 오도록 화면 분할 사용"</string>
     <string name="system_multitasking_lhs" msgid="7348595296208696452">"앱이 왼쪽에 오도록 화면 분할 사용"</string>
@@ -1118,10 +1197,15 @@
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"창 최대화"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"창 최소화"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"현재 창 닫기"</string>
-    <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"데스크톱 간에 이동"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"데스크톱 보기/숨기기"</string>
+    <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"데스크톱 간 이동"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"데스크톱 간 활성 창 이동"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"입력"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"키보드 더 밝게"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"키보드 어둡게"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"다음 언어로 전환"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"이전 언어로 전환"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"Caps Lock 사용 설정/중지"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"이모티콘 열기"</string>
     <string name="input_access_voice_typing" msgid="7291201476395326141">"음성 입력에 액세스"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"애플리케이션"</string>
@@ -1181,11 +1265,14 @@
     <string name="left_icon" msgid="5036278531966897006">"왼쪽 아이콘"</string>
     <string name="right_icon" msgid="1103955040645237425">"오른쪽 아이콘"</string>
     <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"타일을 선택하여 재정렬하고 크기를 조절합니다"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"탭하여 타일 삭제"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"레이아웃 크기 조절 및 재정렬"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"드래그하여 레이아웃 재정렬"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"수정"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"레이아웃"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"미디어 플레이어"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"타일 그리드"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"밝기 슬라이더"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"탭하여 타일 위치 지정"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"탭하여 구성요소 위치 지정"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"타일 수정"</string>
     <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"빠른 설정 타일 크기 조절"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"설정"</string>
@@ -1203,14 +1290,18 @@
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"우선순위가 낮은 알림 아이콘 표시"</string>
     <string name="other" msgid="429768510980739978">"기타"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"타일 크기 전환"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"<xliff:g id="TILE_NAME">%1$s</xliff:g> 타일 크기 늘리기"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"<xliff:g id="TILE_NAME">%1$s</xliff:g> 타일 크기 줄이기"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"타일 삭제"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"타일 배치"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"배치 모드 전환"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"선택 전환"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"배치 모드 사용 설정"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"배치 모드 사용 중지"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"선택"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"선택 해제"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"마지막 위치에 <xliff:g id="NAME">%1$s</xliff:g> 추가"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"<xliff:g id="POSITION">%1$d</xliff:g> 위치"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"타일이 이미 추가되어 있음"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"소형"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"대형"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"타일 추가됨"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"타일 삭제됨"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"빠른 설정 편집기"</string>
@@ -1234,6 +1325,14 @@
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"사용 설정 안함"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"단축키 사용 설정"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"아이콘"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 색상 반전을 사용할 수 있는 키보드 단축키입니다. 색상 반전은 밝은 색상을 어두운 색상으로 바꿉니다. 어두운 화면을 밝게 바꾸기도 합니다."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"바운스 키 키보드 단축키를 사용 설정하시겠습니까?"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"아이콘"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 바운스 키를 사용하는 키보드 단축키입니다. 같은 키를 빠르게 반복해서 누를 경우 기기가 이를 무시합니다."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"마우스 키 키보드 단축키를 사용 설정하시겠습니까?"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 마우스 키를 사용하는 키보드 단축키입니다. 키보드를 사용하여 커서를 제어할 수 있습니다."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"고정키 키보드 단축키를 사용 설정하시겠습니까?"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 고정키를 사용하는 키보드 단축키입니다. 한 번에 여러 키를 누르는 대신 한 번에 하나씩 눌러 단축키로 사용할 수 있습니다."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"느린 키 키보드 단축키를 사용 설정하시겠습니까?"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"icon"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 느린 키를 사용하는 키보드 단축키입니다. 키가 인식될 때까지 누르고 있어야 하는 시간을 변경할 수 있습니다."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"<xliff:g id="ID_1">%1$s</xliff:g> 키보드 단축키 사용 설정됨"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"아이콘"</annotation>" + <xliff:g id="ID_2">^2</xliff:g> + <xliff:g id="ID_3">^3</xliff:g> 키는 접근성 기능인 <xliff:g id="ID_4">^4</xliff:g> 기능을 사용할 수 있는 키보드 단축키입니다. 이를 통해 화면을 빠르게 확대하여 콘텐츠를 더 크게 표시할 수 있습니다. 확대 기능이 사용 설정되면 <xliff:g id="ID_5">^1</xliff:g> "<annotation id="action_key_icon">"아이콘"</annotation>" + <xliff:g id="ID_6">^2</xliff:g> 키에 \'+\' 또는 \'-\'를 눌러 확대/축소 수준을 조정합니다."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"단축키 사용 중지"</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"<xliff:g id="APP">%s</xliff:g>에서 제안"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"기기 잠김"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"잠금 화면에서 기기를 표시하고 제어하시겠습니까?"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"외부 기기에 대한 제어 권한을 잠금 화면에 추가할 수 있습니다.\n\n기기 앱을 사용하여 휴대전화나 태블릿의 잠금을 해제하지 않고 해당 기기를 제어할 수도 있습니다.\n\n언제든지 설정에서 옵션을 변경할 수 있습니다."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"잠금 화면에서 기기를 제어하시겠습니까?"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"일부 기기의 경우 휴대전화나 태블릿을 잠금 해제하지 않고 해당 기기를 제어할 수 있습니다. 기기 앱에 어떤 기기를 이러한 방식으로 제어할 수 있는지 표시됩니다."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"아니요"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"예"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"PIN에 문자나 기호가 포함됨"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"<xliff:g id="DEVICE">%s</xliff:g> 변경 확인"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"자세히 보려면 스와이프하세요."</string>
     <string name="retry_face" msgid="416380073082560186">"얼굴 인증 다시 시도"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"얼굴로 잠금 해제 다시 시도"</string>
     <string name="controls_seeding_in_progress" msgid="3033855341410264148">"추천 제어 기능 로드 중"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"미디어"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"<xliff:g id="APP_NAME">%1$s</xliff:g>의 미디어 컨트롤을 숨길까요?"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"현재 미디어 세션은 숨길 수 없습니다."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"숨기기"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"설정"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"미디어 설정"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"<xliff:g id="APP_LABEL">%2$s</xliff:g>에서 <xliff:g id="SONG_NAME">%1$s</xliff:g> 재생 중"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"<xliff:g id="APP_LABEL">%3$s</xliff:g>에서 <xliff:g id="ARTIST_NAME">%2$s</xliff:g>의 <xliff:g id="SONG_NAME">%1$s</xliff:g> 재생 중"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g>/<xliff:g id="TOTAL_TIME">%2$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"<xliff:g id="APP_NAME">%1$s</xliff:g> 실행 중"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"연결 중"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"출력 설정 열기"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"실행취소"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"<xliff:g id="DEVICENAME">%1$s</xliff:g>에서 재생하려면 기기를 더 가까이로 옮기세요."</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"여기에서 재생하려면 <xliff:g id="DEVICENAME">%1$s</xliff:g>에 더 가까이 이동하세요."</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"<xliff:g id="DEVICENAME">%1$s</xliff:g>에서 재생 중"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"문제가 발생했습니다. 다시 시도해 주세요."</string>
@@ -1483,10 +1581,12 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"그룹"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"연결됨"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"전환할 수 없습니다. 다시 시도하려면 탭하세요."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"기기 연결"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"기기 연결"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"알 수 없는 앱"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"전송 중지"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"오디오 출력에 사용 가능한 기기입니다."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"오디오 입력에 사용 가능한 기기입니다."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"오디오 출력 및 입력에 사용 가능한 기기입니다."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"볼륨"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"<xliff:g id="PERCENTAGE">%1$d</xliff:g>%%"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"더 많은 기기를 보려면 <xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>에 대한 권한을 허용해야 할 수 있습니다."</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"탭하여 자세한 정보를 확인하세요."</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"설정된 알람 없음"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"화면 잠금 입력"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"지문 센서를 터치하세요. 휴대전화 측면에 있는 더 짧은 버튼입니다"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"PIN 입력"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"비밀번호 입력"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"패턴 입력"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"지문 센서"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"인증"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"기기 입력"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"진행 중"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"알림 펼치기"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"알림 접기"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"알림 요약:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"이전 칩"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"다음 칩"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"모바일 데이터"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"연결됨"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"일시적으로 연결됨"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"네트워크를 전환하려면 이더넷을 연결 해제하세요."</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"기기 환경을 개선하기 위해 앱과 서비스에서 언제든지 Wi‑Fi 네트워크를 검색할 수 있습니다(Wi‑Fi가 꺼져 있을 때 포함). 이 설정은 Wi‑Fi 검색 설정에서 변경할 수 있습니다. "<annotation id="link">"변경"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"비행기 모드 사용 중지"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"Wi‑Fi 네트워크 삭제"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"<xliff:g id="APPNAME">%1$s</xliff:g>에서 빠른 설정에 다음 타일을 추가하려고 합니다."</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"<xliff:g id="APPNAME">%1$s</xliff:g>에서 빠른 설정에 타일을 추가하려고 합니다. 계속하려면 타일 크기를 선택하세요."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"타일 추가"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"마이크 꺼짐"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{알림 #개}other{알림 #개}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>, <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"메모"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"메모, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"메모"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"메모, <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"오디오 공유 중"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"<xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g>에서 전체 기기 로그에 액세스하도록 허용하시겠습니까?"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"일회성 액세스 허용"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"허용 안함"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• 1대 이상의 기기 또는 기기 패널을 사용할 수 있습니다"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"메모 바로가기를 사용하려면 기본 메모 앱을 선택합니다."</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"앱 선택"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"앱 바로가기 %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"새로 추가"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"바로가기가 너무 많음"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"잠금 화면 바로가기는 최대 %1$d개까지만 사용할 수 있습니다. 새 바로가기를 추가하려면 먼저 기존 바로가기를 길게 눌러 삭제하세요."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"단축키를 삭제하시겠습니까?"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"\"%1$s\"을(를) 삭제하시겠습니까?"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"이 바로가기를 삭제하시겠습니까?"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"설치된 메모 앱이 잠금 화면에서 기존 메모에 대한 액세스를 허용할 수 있습니다"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"확인"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"잠금 화면의 메모"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"바로가기를 길게 터치하세요."</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"취소"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"지금 화면 전환"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"해상도를 높이려면 후면 카메라를 사용하세요."</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"폴더블 기기를 펼치는 모습"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"폴더블 기기를 뒤집는 모습"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"전면 화면 켜짐"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"슬라이드하여 내부 화면 사용"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"휴대전화를 뒤집어 전면 화면을 사용하세요"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"스와이프하여 종료하고 내부 화면을 사용하세요"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"접은 상태"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"펼친 상태"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"%1$s / %2$s"</string>
@@ -1696,13 +1810,13 @@
     <string name="privacy_dialog_active_app_usage_2" msgid="2770926061339921767">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 사용 중(<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>)"</string>
     <string name="privacy_dialog_recent_app_usage_2" msgid="2874689735085367167">"최근 <xliff:g id="APP_NAME">%1$s</xliff:g>에서 사용됨(<xliff:g id="ATTRIBUTION_LABEL">%2$s</xliff:g> • <xliff:g id="PROXY_LABEL">%3$s</xliff:g>)"</string>
     <string name="shortcut_helper_category_system" msgid="462110876978937359">"시스템"</string>
-    <string name="shortcut_helper_category_system_controls" msgid="3153344561395751020">"시스템 컨트롤"</string>
+    <string name="shortcut_helper_category_system_controls" msgid="3153344561395751020">"시스템 제어"</string>
     <string name="shortcut_helper_category_system_apps" msgid="6001757545472556810">"시스템 앱"</string>
     <string name="shortcut_helper_category_multitasking" msgid="7413381961404090136">"멀티태스킹"</string>
     <string name="shortcutHelper_category_split_screen" msgid="1159669813444812244">"화면 분할"</string>
     <string name="shortcutHelper_category_accessibility" msgid="8068337792277570938">"접근성"</string>
     <string name="shortcut_helper_category_input" msgid="8674018654124839566">"입력"</string>
-    <string name="shortcut_helper_category_app_shortcuts" msgid="8010249408308587117">"앱 단축키"</string>
+    <string name="shortcut_helper_category_app_shortcuts" msgid="8010249408308587117">"앱 바로가기"</string>
     <string name="shortcut_helper_category_current_app_shortcuts" msgid="4017840565974573628">"현재 앱"</string>
     <string name="shortcut_helper_category_a11y" msgid="6314444792641773464">"접근성"</string>
     <string name="shortcut_helper_title" msgid="8567500639300970049">"키보드 단축키"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"또는"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"더하기"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"슬래시"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"열기 대괄호"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"닫기 대괄호"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"마침표"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"빼기"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"드래그 핸들"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"키보드 설정"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"단축키 설정"</string>
@@ -1828,6 +1946,7 @@
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"대기 모드 추천 아이콘"</string>
     <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"알림을 열려면 왼쪽 상단에서 스와이프하세요."</string>
     <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"빠른 설정을 열려면 오른쪽 상단에서 스와이프하세요."</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(사용자 이름)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"뒤로"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"로그인"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"접근성"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"다음"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"다음 페이지로 이동"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"뒤로 이동"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"뒤로"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"자동 완성"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"펼치기"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"정확한 위치"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"카메라 사용 중"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"마이크 사용 중"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"카메라, 마이크 사용 중"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"화면 공유 중"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"카메라 사용 중, 화면 공유 중"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"마이크 사용 중, 화면 공유 중"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"카메라 및 마이크 사용 중, 화면 공유 중"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"인물 보정"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"마이크"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"카메라"</string>
@@ -1869,16 +1991,33 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"인물 보정"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"카메라 프레임 조정"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"스튜디오 마이크"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"주변 소음 제거"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"스튜디오급 마이크"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"방향성 오디오 분리"</string>
     <string name="av_studio_look" msgid="631085505786989852">"스튜디오 화질"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"효과 %d개"</string>
     <string name="av_blur" msgid="405131343487260171">"흐리게 처리"</string>
     <string name="av_live_captions" msgid="802763867449401889">"실시간 자막"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"일부 효과는 이용 중인 마이크에서 작동하지 않을 수 있습니다."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"뒤로"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"배터리 %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"왼쪽 배터리 %1$s    오른쪽 배터리 %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"왼쪽 배터리 %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"오른쪽 배터리 %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"청각 보조 기기 상태"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"배터리: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"왼쪽: <xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • 오른쪽: <xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"왼쪽 배터리: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"오른쪽 배터리: <xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"청각 보조 기기 제어"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"미리 설정 변경"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"왼쪽 미리 설정"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"오른쪽 미리 설정"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"미리 설정: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"왼쪽 미리 설정: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"오른쪽 미리 설정: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"주변 볼륨 낮추기"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"주변 볼륨 높이기"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"왼쪽"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"오른쪽"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"주변 볼륨: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"왼쪽 주변 볼륨: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"오른쪽 주변 볼륨: <xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"수정"</string>
     <string name="more_options_move" msgid="2226159413422979066">"이동"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"전체 삭제"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"설정 버튼"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"좋아요 의견 버튼"</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"싫어요 의견 버튼"</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"&lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;에서 &lt;b&gt;능동적 지원&lt;/b&gt;을 사용하도록 허용하시겠습니까?"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"적절한 시점에 맞춤 추천을 표시하기 위해 <xliff:g id="APP_NAME">%1$s</xliff:g>에서 능동적 지원을 사용해야 합니다. 능동적 지원은 다음과 같은 정보에 액세스할 수 있습니다."</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"화면에 표시된 내용"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"알림"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"위치"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"허용"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"허용 안함"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"&lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt;에 의견을 보내시겠습니까?"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"이 추천에 관한 의견을 <xliff:g id="APP_NAME">%1$s</xliff:g>에 공유하시겠습니까?"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"의견 보내기"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"보내지 않음"</string>
 </resources>

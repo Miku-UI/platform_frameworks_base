@@ -16,8 +16,6 @@
 
 package com.android.internal.widget;
 
-import static com.android.internal.widget.LockPatternUtils.clamp;
-
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.os.Parcel;
@@ -50,11 +48,11 @@ public final class VerifyCredentialResponse implements Parcelable {
 
     /**
      * The credential could not be verified because a timeout is still active. {@link
-     * #getTimeoutAsDuration()} gives the currently active timeout.
+     * #getTimeout()} gives the currently active timeout.
      *
      * <p>Alternatively, a timeout was not active, the credential was incorrect, and there is a
-     * timeout before the <em>next</em> attempt will be allowed. {@link #getTimeoutAsDuration()}
-     * gives the newly active timeout. The preferred response code in this case is {@link
+     * timeout before the <em>next</em> attempt will be allowed. {@link #getTimeout()} gives the
+     * newly active timeout. The preferred response code in this case is {@link
      * #RESPONSE_CRED_INCORRECT}, but some devices use a rate-limiting HAL implementation that does
      * not differentiate this case from the "timeout is still active" case.
      */
@@ -70,7 +68,7 @@ public final class VerifyCredentialResponse implements Parcelable {
      * Credential was incorrect and none of {@link #RESPONSE_RETRY}, {@link
      * #RESPONSE_CRED_TOO_SHORT}, or {@link #RESPONSE_CRED_ALREADY_TRIED} applies.
      *
-     * <p>{@link #getTimeoutAsDuration()} gives the newly active timeout, if any.
+     * <p>{@link #getTimeout()} gives the newly active timeout, if any.
      */
     private static final int RESPONSE_CRED_INCORRECT = 4;
 
@@ -258,21 +256,8 @@ public final class VerifyCredentialResponse implements Parcelable {
         return mGatekeeperPasswordHandle != 0L;
     }
 
-    /**
-     * Get the timeout clamped to {@link Integer#MAX_VALUE} milliseconds.
-     *
-     * <p>A negative timeout should never occur here, since the rate-limiters do not report negative
-     *    timeouts. If a negative timeout is seen anyway, fail secure and treat it as possibly
-     *    intended to be an unsigned value, i.e. MAX_VALUE rather than MIN_VALUE.
-     */
+    /** Get the timeout. */
     public Duration getTimeout() {
-        if (android.security.Flags.enableUnclampedLockouts()) {
-            return mTimeout;
-        }
-        return Duration.ofMillis(clamp(mTimeout));
-    }
-
-    public Duration getTimeoutAsDuration() {
         return mTimeout;
     }
 

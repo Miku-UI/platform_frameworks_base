@@ -25,6 +25,7 @@
     <string name="dock_alignment_not_charging" product="desktop" msgid="1650693501464120367">"Weka upya kifaa ili kichaji bila kutumia waya"</string>
     <string name="inattentive_sleep_warning_message" product="tv" msgid="6844464574089665063">"Kifaa cha Android TV kitazima hivi karibuni; bonyeza kitufe ili kisizime."</string>
     <string name="inattentive_sleep_warning_message" product="default" msgid="5693904520452332224">"Kifaa kitazima hivi karibuni; bonyeza ili kisizime."</string>
+    <string name="inattentive_sleep_warning_message" product="desktop" msgid="5693904520452332224">"Kifaa kitazima hivi karibuni; bonyeza ili kisizime."</string>
     <string name="keyguard_missing_sim_message" product="tablet" msgid="408124574073032188">"Hakuna SIM kwenye kompyuta kibao."</string>
     <string name="keyguard_missing_sim_message" product="default" msgid="2605468359948247208">"Hakuna SIM kwenye simu."</string>
     <string name="keyguard_missing_sim_message" product="desktop" msgid="6678465505993388400">"Hakuna SIM kwenye kifaa."</string>
@@ -92,7 +93,7 @@
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Unaweza kutambua mahali kilipo kishikwambi hiki ukitumia programu ya Kitafutaji hata kama kimezimwa"</string>
     <string name="find_hub_active" product="desktop" msgid="5324909071852240549">"Unaweza kutambua mahali kilipo kifaa hiki ukitumia programu ya Kitafutaji hata kama kimezimwa"</string>
     <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Onyesha saa, picha au hali ya hewa wakati unachaji simu yako"</string>
-    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Onyesha saa, picha au hali ya hewa wakati unachaji simu yako"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Onyesha saa, picha au hali ya hewa wakati unachaji kishikwambi chako"</string>
     <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Onyesha saa, picha au hali ya hewa wakati simu yako inachaji"</string>
     <string name="dream_setup_description" product="desktop" msgid="3098487756905462324">"Onyesha saa, picha au hali ya hewa wakati simu yako inachaji"</string>
     <string name="accessibility_retry_face_auth" product="default" msgid="92100916134164459">"Jaribu Kufungua kwa Uso tena"</string>
@@ -127,4 +128,18 @@
     <string name="keyguard_face_successful_unlock_press_alt_1" product="desktop" msgid="1612731733090835687">"Umefungua kwa uso. Bofya ili ufungue."</string>
     <string name="keyguard_face_successful_unlock" product="default" msgid="5544493091450184889">"Umefungua kwa uso"</string>
     <string name="keyguard_face_successful_unlock" product="desktop" msgid="5348626087316804379">"Umefungua kwa uso"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="default" msgid="8616552657290332929">"Ili uweke tena mipangilio ya Kufungua kwa Alama ya Kidole, miundo na picha za alama ya kidole zinazotumika kwa sasa zitafutwa.\n\nBaada ya kufutwa, utahitaji kuweka tena mipangilio ya Kufungua kwa Alama ya Kidole ili utumie alama ya kidole chako kufungua simu yako au kuthibitisha kuwa ni wewe."</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="desktop" msgid="1785574730772858727">"Ili uweke tena mipangilio ya Kufungua kwa Alama ya Kidole, miundo na picha za alama ya kidole zinazotumika kwa sasa zitafutwa.\n\nBaada ya kufutwa, utahitaji kuweka tena mipangilio ya Kufungua kwa Alama ya Kidole ili utumie alama ya kidole chako kufungua kifaa chako au kuthibitisha kuwa ni wewe."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="default" msgid="8193784117226074218">"Ili uweke tena mipangilio ya Kufungua kwa Alama ya Kidole, muundo na picha za alama ya kidole zinazotumika kwa sasa zitafutwa.\n\nBaada ya kufutwa, utahitaji kuweka tena mipangilio ya Kufungua kwa Alama ya Kidole ili utumie alama ya kidole chako kufungua simu yako au kuthibitisha kuwa ni wewe."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="desktop" msgid="6907734329879181545">"Ili uweke tena mipangilio ya Kufungua kwa Alama ya Kidole, muundo na picha za alama ya kidole zinazotumika kwa sasa zitafutwa.\n\nBaada ya kufutwa, utahitaji kuweka tena mipangilio ya Kufungua kwa Alama ya Kidole ili utumie alama ya kidole chako kufungua kifaa chako au kuthibitisha kuwa ni wewe."</string>
+    <string name="wallet_empty_state_label" product="default" msgid="516492458001888407">"Weka njia ya kulipa ili ununue kwa njia salama na ya haraka zaidi ukitumia simu yako"</string>
+    <string name="wallet_empty_state_label" product="desktop" msgid="4695130960406489618">"Weka njia ya kulipa ili ununue kwa njia salama na ya haraka zaidi ukitumia kifaa chako"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="default" msgid="4251233913751455329">"Unaweza kuweka vidhibiti vya vifaa vyako vya nje katika skrini iliyofungwa.\n\nProgramu ya kifaa chako inaweza kukuruhusu udhibiti baadhi ya vifaa bila kufungua simu au kishikwambi chako.\n\nUnaweza kufanya mabadiliko muda wowote kwenye Mipangilio."</string>
+    <string name="controls_settings_show_controls_dialog_message" product="desktop" msgid="8120667096264928743">"Unaweza kuweka vidhibiti vya vifaa vyako vya nje katika skrini iliyofungwa.\n\nProgramu ya kifaa chako inaweza kukuruhusu udhibiti baadhi ya vifaa bila kufungua kifaa chako.\n\nUnaweza kufanya mabadiliko wakati wowote kwenye Mipangilio."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="default" msgid="2133309861715575655">"Unaweza kudhibiti baadhi ya vifaa bila kufungua simu au kishikwambi chako. Programu ya kifaa chako hubaini vifaa vinavyoweza kudhibitiwa kwa njia hii."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="desktop" msgid="2887342684779044084">"Unaweza kudhibiti baadhi ya vifaa bila kufungua kifaa chako. Programu ya kifaa chako hubaini vifaa vinavyoweza kudhibitiwa kwa njia hii."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="default" msgid="7369888280857798779">"Gusa kitambuzi cha alama ya kidole. Ni kitufe kifupi zaidi kilicho pembeni mwa simu"</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="desktop" msgid="406271738901949923">"Gusa kitambuzi cha alama ya kidole. Ni kitufe kilicho pembeni mwa kifaa"</string>
+    <string name="media_move_closer_to_start_cast" product="default" msgid="4572105582834476815">"Sogea karibu ili ucheze kwenye <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
+    <string name="media_move_closer_to_start_cast" product="desktop" msgid="4572105582834476815">"Sogea karibu ili ucheze kwenye <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
 </resources>

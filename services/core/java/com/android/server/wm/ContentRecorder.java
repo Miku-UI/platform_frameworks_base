@@ -17,6 +17,7 @@
 package com.android.server.wm;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
+import static android.companion.virtualdevice.flags.Flags.supportSingleAppMirroring;
 import static android.content.Context.MEDIA_PROJECTION_SERVICE;
 import static android.content.res.Configuration.ORIENTATION_UNDEFINED;
 import static android.view.ContentRecordingSession.RECORD_CONTENT_BELOW_OVERLAY;
@@ -29,6 +30,7 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_CONTENT_RE
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WindowConfiguration;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.PointF;
@@ -44,10 +46,15 @@ import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.SurfaceControl;
 import android.view.WindowManager;
+import android.view.IWindowId;
 import android.window.DesktopExperienceFlags;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.protolog.ProtoLog;
+import com.android.media.projection.flags.Flags;
+import com.android.server.LocalServices;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+import com.android.server.input.InputManagerInternal;
 
 import java.util.LinkedList;
 import java.util.Queue;
@@ -56,14 +63,13 @@ import java.util.Queue;
  * Manages content recording for a particular {@link DisplayContent}.
  */
 final class ContentRecorder implements WindowContainerListener {
-    /**
-     * The display content this class is handling recording for.
-     */
-    @NonNull
-    private final DisplayContent mDisplayContent;
+    /** The display content this class is handling recording for. */
+    @NonNull private final DisplayContent mDisplayContent;
 
-    @NonNull
-    private final MediaProjectionManagerWrapper mMediaProjectionManager;
+    // TODO(b/522999267): consider decoupling this from MediaProjection, need to check if
+    // it needs to be cleaned up now that we do single task mirroring without MediaProjection.
+    // Maybe not, since the general AUTO_MIRROR displays are handled the same way
+    @NonNull private final MediaProjectionManagerWrapper mMediaProjectionManager;
 
     /**
      * The session for content recording, or null if this DisplayContent is not being used for
@@ -84,6 +90,12 @@ final class ContentRecorder implements WindowContainerListener {
      */
     @Nullable
     private SurfaceControl mRecordedSurface = null;
+
+    /**
+     * The surface for recording the pointer during task recording.
+     */
+    @Nullable
+    private SurfaceControl mRecordedPointer = null;
 
     /**
      * The last bounds of the region to record.
@@ -124,7 +136,22 @@ final class ContentRecorder implements WindowContainerListener {
      * @param session the new session indicating recording will begin on this display.
      */
     void setContentRecordingSession(@Nullable ContentRecordingSession session) {
+        if (supportSingleAppMirroring()
+                && mContentRecordingSession != null && session != null
+                && mContentRecordingSession.getContentToRecord() != session.getContentToRecord()) {
+            ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
+                    "Content Recording: Content to record changed from %d to %d, "
+                            + "stopping old recording",
+                    mContentRecordingSession.getContentToRecord(), session.getContentToRecord());
+            stopRecording();
+        }
         mContentRecordingSession = session;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    ContentRecordingSession getContentRecordingSession() {
+        return mContentRecordingSession;
     }
 
     boolean isContentRecordingSessionSet() {
@@ -165,6 +192,21 @@ final class ContentRecorder implements WindowContainerListener {
             // Display no longer has content, or now has a surface to write to, so try to start
             // recording.
             startRecordingIfNeeded();
+        }
+
+        // If there is a task recording, show the mirrored pointer during task focus, and hide it
+        // otherwise.
+        if (isCurrentlyRecording()
+                && mContentRecordingSession.getContentToRecord() == RECORD_CONTENT_TASK
+                && mRecordedPointer != null) {
+            SurfaceControl.Transaction transaction =
+                    mDisplayContent.mWmService.mTransactionFactory.get();
+            if (!mRecordedWindowContainer.asTask().isFocused()) {
+                transaction.hide(mRecordedPointer);
+            } else {
+                transaction.show(mRecordedPointer);
+            }
+            transaction.apply();
         }
     }
 
@@ -260,8 +302,14 @@ final class ContentRecorder implements WindowContainerListener {
         }
         ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
                 "Content Recording: Display %d changed surface so stop recording", displayId);
-        mDisplayContent.mWmService.mTransactionFactory.get().remove(mRecordedSurface).apply();
+        SurfaceControl.Transaction transaction =
+                mDisplayContent.mWmService.mTransactionFactory.get().remove(mRecordedSurface);
         mRecordedSurface = null;
+        if (mRecordedPointer != null) {
+            transaction.remove(mRecordedPointer);
+            mRecordedPointer = null;
+        }
+        transaction.apply();
         // Do not un-set the token, in case new surface is ready and recording should begin again.
     }
 
@@ -279,17 +327,24 @@ final class ContentRecorder implements WindowContainerListener {
         // If the display is not on and it is a virtual display, then it no longer has an
         // associated surface to write output to.
         // If the display now has content, stop mirroring to it.
-        mDisplayContent.mWmService.mTransactionFactory.get()
-                // Remove the reference to mMirroredSurface, to clean up associated memory.
+        SurfaceControl.Transaction transaction =
+                mDisplayContent.mWmService.mTransactionFactory.get()
+                // Remove the reference to mRecordedSurface, to clean up associated memory.
                 .remove(mRecordedSurface)
                 // Reparent the SurfaceControl of this DisplayContent back to mSurfaceControl,
                 // to allow content to be added to it. This allows this DisplayContent to stop
                 // mirroring and show content normally.
                 .reparent(mDisplayContent.getWindowingLayer(), mDisplayContent.getSurfaceControl())
-                .reparent(mDisplayContent.getOverlayLayer(), mDisplayContent.getSurfaceControl())
-                .apply();
+                .reparent(mDisplayContent.getOverlayLayer(), mDisplayContent.getSurfaceControl());
         // Pause mirroring by destroying the reference to the mirrored layer.
         mRecordedSurface = null;
+        if (mRecordedPointer != null) {
+            // Remove the reference to mRecordedPointer, to clean up associated memory.
+            transaction.remove(mRecordedPointer);
+            mRecordedPointer = null;
+        }
+        transaction.apply();
+        clearDisplayOverrideForNonPointerVirtualInputDevice();
         // Do not un-set the token, in case content is removed and recording should begin again.
     }
 
@@ -301,11 +356,32 @@ final class ContentRecorder implements WindowContainerListener {
         if (mRecordedSurface != null) {
             // Do not wait for the mirrored surface to be garbage collected, but clean up
             // immediately.
-            mDisplayContent.mWmService.mTransactionFactory.get().remove(mRecordedSurface).apply();
+            SurfaceControl.Transaction transaction =
+                    mDisplayContent.mWmService.mTransactionFactory.get().remove(mRecordedSurface);
             mRecordedSurface = null;
-            clearContentRecordingSession();
+            if (mRecordedPointer != null) {
+                transaction.remove(mRecordedPointer);
+                mRecordedPointer = null;
+            }
+            transaction.apply();
+            if (!supportSingleAppMirroring()) {
+                clearContentRecordingSession();
+            }
             // Do not need to force remove the VirtualDisplay; this is handled by the media
             // projection service when the display is removed.
+        }
+        if (supportSingleAppMirroring()) {
+            clearDisplayOverrideForNonPointerVirtualInputDevice();
+            // VDM single-app mirroring uses persistent virtual displays that can
+            // be turned off (paused) and stopped independently. When paused,
+            // pauseRecording() sets mRecordedSurface = null. If stopRecording()
+            // is subsequently called while paused, we must still clear the active
+            // recording session in WMS to prevent it from blocking future
+            // mirroring runs on this display.
+            //
+            // Note: This is safe for MediaProjection mirroring because calling
+            // clearContentRecordingSession() is idempotent.
+            clearContentRecordingSession();
         }
     }
 
@@ -383,7 +459,7 @@ final class ContentRecorder implements WindowContainerListener {
             return;
         }
 
-        final SurfaceControl stopAt = findOwnerTopOverlayWindow(mRecordedWindowContainer);
+        final SurfaceControl stopAt = findOwnerOverlayWindow(mRecordedWindowContainer);
         final SurfaceControl sourceSurface = mRecordedWindowContainer.getSurfaceControl();
         if (sourceSurface == null || !sourceSurface.isValid()) {
             ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
@@ -420,11 +496,7 @@ final class ContentRecorder implements WindowContainerListener {
                 mDisplayContent.getDisplayId(), mDisplayContent.getDisplayInfo().state);
 
         // Create a mirrored hierarchy for the SurfaceControl of the DisplayArea to capture.
-        if (com.android.media.projection.flags.Flags.recordingOverlay()) {
-            mRecordedSurface = SurfaceControl.mirrorSurface(sourceSurface, stopAt);
-        } else {
-            mRecordedSurface = SurfaceControl.mirrorSurface(sourceSurface);
-        }
+        mRecordedSurface = SurfaceControl.mirrorSurface(sourceSurface, stopAt);
         SurfaceControl.Transaction transaction =
                 mDisplayContent.mWmService.mTransactionFactory.get()
                         // Set the mMirroredSurface's parent to the root SurfaceControl for this
@@ -440,6 +512,21 @@ final class ContentRecorder implements WindowContainerListener {
                         // VirtualDisplay will show up as part of the mirrored content.
                         .reparent(mDisplayContent.getWindowingLayer(), null)
                         .reparent(mDisplayContent.getOverlayLayer(), null);
+
+        if (com.android.window.flags.Flags.showPointerInAppRecording()
+                && contentToRecord == RECORD_CONTENT_TASK) {
+            mRecordedPointer = SurfaceControl.mirrorWithCrop(
+                    mRecordedWindowContainer.mDisplayContent.getPointerOverlayLayer(),
+                    sourceSurface);
+            if (mRecordedPointer != null && mRecordedPointer.isValid()) {
+                transaction.reparent(mRecordedPointer, mDisplayContent.getSurfaceControl())
+                        .setLayer(mRecordedPointer, Integer.MAX_VALUE)
+                        .setLayer(mRecordedSurface, Integer.MAX_VALUE - 1);
+            } else {
+                mRecordedPointer = null;
+            }
+        }
+
         // Retrieve the size of the DisplayArea to mirror.
         updateMirroredSurface(transaction, mRecordedWindowContainer.getBounds(), surfaceSize);
         transaction.apply();
@@ -461,6 +548,9 @@ final class ContentRecorder implements WindowContainerListener {
                 contentToRecord, mContentRecordingSession.getTargetUid(),
                 mRecordedWindowContainer.getWindowConfiguration().getWindowingMode());
 
+        overrideDisplayForNonPointerVirtualInputDevice(
+                mRecordedWindowContainer.getDisplayContent().getDisplayId());
+
         // No need to clean up. In SurfaceFlinger, parents hold references to their children. The
         // mirrored SurfaceControl is alive since the parent DisplayContent SurfaceControl is
         // holding a reference to it. Therefore, the mirrored SurfaceControl will be cleaned up
@@ -468,25 +558,17 @@ final class ContentRecorder implements WindowContainerListener {
     }
 
     @Nullable
-    private SurfaceControl findOwnerTopOverlayWindow(WindowContainer<?> recordedWindowContainer) {
-        if (!com.android.media.projection.flags.Flags.recordingOverlay()) {
-            return null;
-        }
+    private SurfaceControl findOwnerOverlayWindow(WindowContainer<?> recordedWindowContainer) {
         if (mContentRecordingSession.getContentToRecord() != RECORD_CONTENT_BELOW_OVERLAY) {
             return null;
         }
 
-        // If recording below overlay, find the overlay window with the same owner uid as the
-        // recording session to stop mirroring at that surface.
-        // Perform a breadth-first search to find the overlay window.
+        // If recording below overlay, perform a breadth-first search to find the overlay window.
         final Queue<WindowContainer<?>> toSearch = new LinkedList<>();
         toSearch.add(recordedWindowContainer);
         while (!toSearch.isEmpty()) {
             final WindowContainer<?> wc = toSearch.poll();
-            if (wc != null && wc.asWindowState() != null
-                    && wc.getWindowType() == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    && wc.asWindowState().mOwnerUid
-                    == mContentRecordingSession.getRecordingOwnerUid()) {
+            if (isRecordingOverlayWindow(wc)) {
                 return wc.getSurfaceControl();
             }
 
@@ -495,6 +577,38 @@ final class ContentRecorder implements WindowContainerListener {
             }
         }
         return null;
+    }
+
+    /**
+     * Checks if the given window container is the recording overlay window.
+     *
+     * This is true if:
+     * <ul>
+     *   <li>The window container is a {@link WindowManager.LayoutParams#TYPE_APPLICATION_OVERLAY}
+     *       window.
+     *   <li>The window container has the same owner uid as the recording session.
+     *   <li>If a recording overlay window ID is set, the window container's window ID is equal to
+     *       the recording overlay window ID. Otherwise, the topmost overlay window that meets the
+     *       previous two conditions is used.
+     * </ul>
+     */
+    private boolean isRecordingOverlayWindow(@Nullable WindowContainer<?> wc) {
+        if (wc == null || wc.asWindowState() == null) {
+            return false;
+        }
+        if (wc.getWindowType() != WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) {
+            return false;
+        }
+        if (wc.asWindowState().getUid() != mContentRecordingSession.getRecordingOwnerUid()) {
+            return false;
+        }
+        if (Flags.recordingOverlayStopAtLayer()
+                && mContentRecordingSession.getLowestExcludedLayer() != null
+                && !mContentRecordingSession.getLowestExcludedLayer().asBinder()
+                        .equals(((IWindowId) wc.asWindowState().mWindowId).asBinder())) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -536,7 +650,9 @@ final class ContentRecorder implements WindowContainerListener {
                 final WindowContainer<?> wc = tokenToRecord != null
                         ? WindowContainer.fromBinder(tokenToRecord) : null;
                 if (wc == null) {
-                    handleStartRecordingFailed();
+                    if (!supportSingleAppMirroring() || !isVirtualDeviceDisplay()) {
+                        handleStartRecordingFailed();
+                    }
                     ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
                             "Content Recording: Unable to start recording due to null token or " +
                                     "null window container for " + "display %d",
@@ -545,7 +661,9 @@ final class ContentRecorder implements WindowContainerListener {
                 }
                 final Task taskToRecord = wc.asTask();
                 if (taskToRecord == null || !taskToRecord.isAttached()) {
-                    handleStartRecordingFailed();
+                    if (!supportSingleAppMirroring() || !isVirtualDeviceDisplay()) {
+                        handleStartRecordingFailed();
+                    }
                     ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
                             "Content Recording: Unable to retrieve task to start recording for "
                                     + "display %d",
@@ -661,6 +779,12 @@ final class ContentRecorder implements WindowContainerListener {
                 // Position needs to be updated when the mirrored DisplayArea has changed, since
                 // the content will no longer be centered in the output surface.
                 .setPosition(mRecordedSurface, shiftedX /* x */, shiftedY /* y */);
+
+        if (mRecordedPointer != null) {
+            // Apply the transform to the mirrored pointer.
+            transaction.setMatrix(mRecordedPointer, scale.x, 0 /* dtdx */, 0 /* dtdy */, scale.y)
+                    .setPosition(mRecordedPointer, shiftedX /* x */, shiftedY /* y */);
+        }
         mLastRecordedBounds = new Rect(recordedContentBounds);
         mLastConsumingSurfaceSize.x = surfaceSize.x;
         mLastConsumingSurfaceSize.y = surfaceSize.y;
@@ -700,14 +824,53 @@ final class ContentRecorder implements WindowContainerListener {
 
     // WindowContainerListener
     @Override
+    public void onDisplayChanged(@NonNull DisplayContent dc) {
+        // Update the mirrored pointer to the new display pointer overlay layer if it exists.
+        if (mRecordedPointer == null) {
+            return;
+        }
+        if (mRecordedWindowContainer == null) {
+            mDisplayContent.mWmService.mTransactionFactory.get().remove(mRecordedPointer)
+                    .apply();
+            mRecordedPointer = null;
+            return;
+        }
+        SurfaceControl.Transaction transaction =
+                mRecordedWindowContainer.getSyncTransaction().remove(mRecordedPointer);
+        SurfaceControl sourceSurface = mRecordedWindowContainer.getSurfaceControl();
+        if (sourceSurface == null || !sourceSurface.isValid()) {
+            mRecordedPointer = null;
+            return;
+        }
+        mRecordedPointer = SurfaceControl.mirrorWithCrop(
+                dc.getPointerOverlayLayer(), sourceSurface);
+        if (mRecordedPointer != null && mRecordedPointer.isValid()) {
+            transaction.reparent(mRecordedPointer, mDisplayContent.getSurfaceControl())
+                    .setLayer(mRecordedPointer, Integer.MAX_VALUE)
+                    .setLayer(mRecordedSurface, Integer.MAX_VALUE - 1);
+        } else {
+            mRecordedPointer = null;
+        }
+        if (mLastRecordedBounds != null) {
+            updateMirroredSurface(transaction, mLastRecordedBounds, mLastConsumingSurfaceSize);
+        }
+    }
+
+    // WindowContainerListener
+    @Override
     public void onRemoved() {
-        ProtoLog.v(WM_DEBUG_CONTENT_RECORDING,
+        ProtoLog.v(
+                WM_DEBUG_CONTENT_RECORDING,
                 "Content Recording: Recorded task is removed, so stop recording on display %d",
                 mDisplayContent.getDisplayId());
 
-        unregisterListener();
-        // Stop mirroring and teardown.
-        clearContentRecordingSession();
+        if (supportSingleAppMirroring()) {
+            stopRecording();
+        } else {
+            unregisterListener();
+            // Stop mirroring and teardown.
+            clearContentRecordingSession();
+        }
         // Clean up the cached session first to ensure recording doesn't re-start, since
         // tearing down the display will generate display events which will trickle back here.
         stopMediaProjection(StopReason.STOP_TARGET_REMOVED);
@@ -843,8 +1006,44 @@ final class ContentRecorder implements WindowContainerListener {
         }
     }
 
-    private boolean isRecordingContentTask() {
+    @Nullable
+    Task getCurrentlyRecordedTask() {
+        return mRecordedWindowContainer != null ? mRecordedWindowContainer.asTask() : null;
+    }
+
+    boolean isRecordingContentTask() {
         return mContentRecordingSession != null
                 && mContentRecordingSession.getContentToRecord() == RECORD_CONTENT_TASK;
+    }
+
+    private void overrideDisplayForNonPointerVirtualInputDevice(int targetDisplayId) {
+        if (!supportSingleAppMirroring() || !isVirtualDeviceDisplay()) {
+            return;
+        }
+        InputManagerInternal inputManagerInternal =
+                LocalServices.getService(InputManagerInternal.class);
+        if (inputManagerInternal != null) {
+            inputManagerInternal.overrideDisplayForNonPointerVirtualInputDevice(
+                    mDisplayContent.getDisplayId(), targetDisplayId);
+        }
+    }
+
+    private void clearDisplayOverrideForNonPointerVirtualInputDevice() {
+        if (!supportSingleAppMirroring() || !isVirtualDeviceDisplay()) {
+            return;
+        }
+        InputManagerInternal inputManagerInternal =
+                LocalServices.getService(InputManagerInternal.class);
+        if (inputManagerInternal != null) {
+            inputManagerInternal.clearDisplayOverrideForNonPointerVirtualInputDevice(
+                    mDisplayContent.getDisplayId());
+        }
+    }
+
+    private boolean isVirtualDeviceDisplay() {
+        final VirtualDeviceManagerInternal vdm = LocalServices.getService(
+                VirtualDeviceManagerInternal.class);
+        return vdm != null && vdm.getDeviceIdForDisplayId(mDisplayContent.getDisplayId())
+                != Context.DEVICE_ID_DEFAULT;
     }
 }

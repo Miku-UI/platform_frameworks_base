@@ -64,6 +64,8 @@ import android.util.EventLog;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
+import android.util.SparseIntArray;
+import android.view.Display;
 import android.view.WindowManagerPolicyConstants;
 
 import com.android.internal.R;
@@ -80,7 +82,6 @@ import com.android.server.input.InputManagerInternal;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.power.FrameworkStatsLogger.WakelockEventType;
-import com.android.server.power.feature.PowerManagerFlags;
 import com.android.server.power.feature.flags.Flags;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
@@ -156,6 +157,7 @@ public class Notifier {
     @Nullable private final StatusBarManagerInternal mStatusBarManagerInternal;
     private final TrustManager mTrustManager;
     private final Vibrator mVibrator;
+    @NonNull private final WakefulnessLog mGlobalWakefulnessLog;
     @NonNull private final WakeLockLog mPartialWakeLockLog;
     @NonNull private final WakeLockLog mFullWakeLockLog;
     @Nullable private final WakelockTracer mWakelockTracer;
@@ -195,6 +197,10 @@ public class Notifier {
     private final SparseArray<Interactivity> mInteractivityByGroupId = new SparseArray<>();
     private SparseBooleanArray mDisplayInteractivities = new SparseBooleanArray();
 
+    // Display group id -> last sent screen policy to deduplicate MSG_SCREEN_POLICY.
+    @GuardedBy("mLock")
+    private final SparseIntArray mScreenPolicyPerDisplayGroup = new SparseIntArray();
+
     // The current global interactive state.  This is set as soon as an interactive state
     // transition begins so as to capture the reason that it happened.  At some point
     // this state will propagate to the pending state then eventually to the
@@ -221,8 +227,6 @@ public class Notifier {
     private final AtomicBoolean mIsPlayingChargingStartedFeedback = new AtomicBoolean(false);
 
     private final Injector mInjector;
-
-    private final PowerManagerFlags mFlags;
 
     private final BatteryStatsInternal mBatteryStatsInternal;
     private final FrameworkStatsLogger mFrameworkStatsLogger;
@@ -293,7 +297,6 @@ public class Notifier {
                     return;
                 }
                 for (PowerManagerService.WakeLock wakeLock : wakeLocks) {
-
                     // We only care about changing the attribution if an associated UID is cached
                     // in the worksource. If the owner is cached, the complete wakelock needs to
                     // be disabled which is done via PowerManagerService
@@ -301,26 +304,39 @@ public class Notifier {
                         continue;
                     }
 
-                    WorkSource workSource = wakeLock.mWorkSource;
-                    if (workSource != null && (workSource.size() <= 1
-                            || (workSource.getWorkChains() != null
-                            && workSource.getWorkChains().size() <= 1))) {
+                    if (shouldDisableWakelockEntirely(wakeLock)) {
                         wakeLock.setAttributedUidCached(cached);
-                        if (mWakeLockChangedListener != null) {
-                            final WakeLockChangedListener listener = mWakeLockChangedListener;
-                            mHandler.post(() -> listener.onWakeLockStateChanged(wakeLock));
-                        }
-                        continue;
+                        notifyPmsWakelockStateChanged(wakeLock);
+                    } else {
+                        updateSharedWakelockAttribution(wakeLock, uid, cached);
                     }
-                    onWakeLockChanging(wakeLock.mFlags, wakeLock.mTag, wakeLock.mPackageName,
-                            wakeLock.mOwnerUid, wakeLock.mOwnerPid, workSource,
-                            wakeLock.mHistoryTag,
-                            wakeLock.mCallback, wakeLock.mFlags, wakeLock.mTag,
-                            wakeLock.mPackageName, wakeLock.mOwnerUid, wakeLock.mOwnerPid,
-                            workSource, wakeLock.mHistoryTag, wakeLock.mCallback,
-                            /* isCached */ true, cached, uid);
                 }
             }
+        }
+
+        private boolean shouldDisableWakelockEntirely(PowerManagerService.WakeLock wakeLock) {
+            WorkSource ws = wakeLock.mWorkSource;
+            return ws != null && (ws.size() <= 1
+                    || (ws.getWorkChains() != null && ws.getWorkChains().size() <= 1));
+        }
+
+        private void notifyPmsWakelockStateChanged(PowerManagerService.WakeLock wakeLock) {
+            if (mWakeLockChangedListener != null) {
+                final WakeLockChangedListener listener = mWakeLockChangedListener;
+                mHandler.post(() -> listener.onWakeLockStateChanged(wakeLock));
+            }
+        }
+
+        private void updateSharedWakelockAttribution(PowerManagerService.WakeLock wakeLock,
+                int uid, boolean cached) {
+            WorkSource workSource = wakeLock.mWorkSource;
+            onWakeLockChanging(wakeLock.mFlags, wakeLock.mTag, wakeLock.mPackageName,
+                    wakeLock.mOwnerUid, wakeLock.mOwnerPid, workSource,
+                    wakeLock.mHistoryTag,
+                    wakeLock.mCallback, wakeLock.mFlags, wakeLock.mTag,
+                    wakeLock.mPackageName, wakeLock.mOwnerUid, wakeLock.mOwnerPid,
+                    workSource, wakeLock.mHistoryTag, wakeLock.mCallback,
+                    /* isCached */ true, cached, uid);
         }
 
         @Override
@@ -331,11 +347,9 @@ public class Notifier {
     public Notifier(Looper looper, Context context, IBatteryStats batteryStats,
             SuspendBlocker suspendBlocker, WindowManagerPolicy policy,
             FaceDownDetector faceDownDetector, ScreenUndimDetector screenUndimDetector,
-            Executor backgroundExecutor, PowerManagerFlags powerManagerFlags, Injector injector,
-            WakelockMapper wakelockMapper) {
+            Executor backgroundExecutor, Injector injector, WakelockMapper wakelockMapper) {
         mContext = context;
         mInjector = (injector == null) ? new RealInjector() : injector;
-        mFlags = powerManagerFlags;
         mBatteryStats = batteryStats;
         mAppOps = mInjector.getAppOpsManager(context);
         mSuspendBlocker = suspendBlocker;
@@ -374,6 +388,7 @@ public class Notifier {
                         && context.getResources().getBoolean(
                                 R.bool.config_enableInteractiveDoze));
 
+        mGlobalWakefulnessLog = mInjector.getWakefulnessLog();
         mFullWakeLockLog = mInjector.getWakeLockLog(context);
         mPartialWakeLockLog = mInjector.getWakeLockLog(context);
         mWakelockTracer = mInjector.getWakelockTracer(looper);
@@ -664,6 +679,9 @@ public class Notifier {
     @SuppressWarnings("AndroidFrameworkSystemServerLock")
     public void onGlobalWakefulnessChangeStarted(final int wakefulness, int reason,
             long eventTime) {
+        if (android.service.dreams.Flags.dreamPolicyEnabled()) {
+            mGlobalWakefulnessLog.recordChange(wakefulness, eventTime, reason);
+        }
         final boolean interactive = PowerManagerInternal.isInteractive(wakefulness);
         if (DEBUG) {
             Slog.d(TAG, "onWakefulnessChangeStarted: wakefulness=" + wakefulness
@@ -689,17 +707,6 @@ public class Notifier {
 
             // Start input as soon as we start waking up or going to sleep.
             mInputMethodManagerInternal.setInteractive(interactive);
-            if (mShouldNotifyInputAboutWakefulnessChanges
-                    && !mFlags.isPerDisplayWakeByTouchEnabled()) {
-                // Since wakefulness is a global property in original logic, all displays should
-                // be set to the same interactive state, matching system's global wakefulness
-                SparseBooleanArray displayInteractivities = new SparseBooleanArray();
-                int[] ids = mDisplayManagerInternal.getDisplayIds(/*includeDisabled=*/ false);
-                for (int displayId : ids) {
-                    displayInteractivities.put(displayId, interactive);
-                }
-                mInputManagerInternal.setDisplayInteractivities(displayInteractivities);
-            }
 
             // Notify battery stats.
             try {
@@ -946,11 +953,9 @@ public class Notifier {
                     changeReason, eventTime);
 
             // Update input on which displays are interactive
-            if (mFlags.isPerDisplayWakeByTouchEnabled()) {
-                updateDisplayInteractivities(groupId, isInteractive);
-                if (mShouldNotifyInputAboutWakefulnessChanges) {
-                    mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
-                }
+            updateDisplayInteractivities(groupId, isInteractive);
+            if (mShouldNotifyInputAboutWakefulnessChanges) {
+                mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
             }
         }
     }
@@ -963,20 +968,16 @@ public class Notifier {
     public void onGroupRemoved(int groupId) {
         mInteractivityByGroupId.remove(groupId);
         mWakefulnessSessionObserver.removePowerGroup(groupId);
-        if (mFlags.isPerDisplayWakeByTouchEnabled()) {
-            resetDisplayInteractivities();
-            mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
-        }
+        resetDisplayInteractivities();
+        mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
     }
 
     /**
      * Called when a PowerGroup has been changed.
      */
     public void onGroupChanged() {
-        if (mFlags.isPerDisplayWakeByTouchEnabled()) {
-            resetDisplayInteractivities();
-            mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
-        }
+        resetDisplayInteractivities();
+        mInputManagerInternal.setDisplayInteractivities(mDisplayInteractivities);
     }
 
     /**
@@ -1082,9 +1083,21 @@ public class Notifier {
                 SystemClock.uptimeMillis(), displayGroupId, newPolicy);
 
         synchronized (mLock) {
+            final int currentPolicy = mScreenPolicyPerDisplayGroup.get(displayGroupId,
+                    Display.STATE_REASON_DEFAULT_POLICY);
+            if (currentPolicy == newPolicy) {
+                return;
+            }
+            mScreenPolicyPerDisplayGroup.put(displayGroupId, newPolicy);
+
+            // Coalesce pending screen policy messages for this display group so we process
+            // directly the latest applied policy.
+            mHandler.removeEqualMessages(MSG_SCREEN_POLICY, /* object= */ displayGroupId);
+
             Message msg = mHandler.obtainMessage(MSG_SCREEN_POLICY);
             msg.arg1 = displayGroupId;
             msg.arg2 = newPolicy;
+            msg.obj = displayGroupId;
             msg.setAsynchronous(true);
             mHandler.sendMessage(msg);
         }
@@ -1099,12 +1112,20 @@ public class Notifier {
         pw.println("Notifier:");
 
         IndentingPrintWriter ipw = new IndentingPrintWriter(pw, "  ");
-        ipw.println("Partial Wakelock Log:");
-        mPartialWakeLockLog.dump(ipw);
+        if (android.service.dreams.Flags.dreamPolicyEnabled()) {
+            ipw.println("Global Wakefulness Log:");
+            ipw.increaseIndent();
+            mGlobalWakefulnessLog.dump(ipw);
+            ipw.decreaseIndent();
+        }
 
         ipw.println("");
         ipw.println("Full Wakelock Log:");
         mFullWakeLockLog.dump(ipw);
+
+        ipw.println("");
+        ipw.println("Partial Wakelock Log:");
+        mPartialWakeLockLog.dump(ipw);
 
         ipw.println("");
         mWakefulnessSessionObserver.dump(ipw);
@@ -1689,6 +1710,11 @@ public class Notifier {
         long currentTimeMillis();
 
         /**
+         * Gets the WakefulnessLog object
+         */
+        @NonNull WakefulnessLog getWakefulnessLog();
+
+        /**
          * Gets the WakeLockLog object
          */
         @NonNull WakeLockLog getWakeLockLog(Context context);
@@ -1717,6 +1743,11 @@ public class Notifier {
         @Override
         public long currentTimeMillis() {
             return System.currentTimeMillis();
+        }
+
+        @Override
+        public @NonNull WakefulnessLog getWakefulnessLog() {
+            return new WakefulnessLog();
         }
 
         @Override

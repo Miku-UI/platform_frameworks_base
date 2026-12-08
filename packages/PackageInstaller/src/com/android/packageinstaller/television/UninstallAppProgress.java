@@ -254,7 +254,8 @@ public class UninstallAppProgress extends Activity implements
                 });
 
         Intent intent = getIntent();
-        mAppInfo = intent.getParcelableExtra(PackageUtil.INTENT_ATTR_APPLICATION_INFO);
+        mAppInfo = intent.getParcelableExtra(PackageUtil.INTENT_ATTR_APPLICATION_INFO,
+                ApplicationInfo.class);
         mCallback = intent.getParcelableExtra(PackageInstaller.EXTRA_CALLBACK,
                 PackageManager.UninstallCompleteCallback.class);
 
@@ -274,7 +275,7 @@ public class UninstallAppProgress extends Activity implements
         }
 
         mAllUsers = intent.getBooleanExtra(Intent.EXTRA_UNINSTALL_ALL_USERS, false);
-        UserHandle user = intent.getParcelableExtra(Intent.EXTRA_USER);
+        UserHandle user = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class);
         if (user == null) {
             user = Process.myUserHandle();
         }
@@ -310,7 +311,7 @@ public class UninstallAppProgress extends Activity implements
         } catch (EventResultPersister.OutOfIdsException e) {
             Log.e(TAG, "Fails to start uninstall", e);
             onResult(PackageInstaller.STATUS_FAILURE, PackageManager.DELETE_FAILED_INTERNAL_ERROR,
-                    null, 0, null);
+                    null, 0);
         }
 
         mHandler.sendMessageDelayed(mHandler.obtainMessage(UNINSTALL_IS_SLOW),
@@ -322,8 +323,7 @@ public class UninstallAppProgress extends Activity implements
     }
 
     @Override
-    public void onResult(int status, int legacyStatus, @Nullable String message, int serviceId,
-            Intent intent) {
+    public void onResult(int status, int legacyStatus, @Nullable String message, int serviceId) {
         Message msg = mHandler.obtainMessage(UNINSTALL_COMPLETE);
         msg.arg1 = legacyStatus;
         msg.obj = mAppInfo.packageName;

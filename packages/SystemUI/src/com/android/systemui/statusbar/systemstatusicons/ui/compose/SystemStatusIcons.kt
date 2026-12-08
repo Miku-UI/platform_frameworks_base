@@ -25,17 +25,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import com.android.internal.statusbar.StatusBarIcon
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon as IconModel
+import com.android.systemui.common.ui.compose.EllipsizingRow
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.statusbar.icons.ui.compose.EllipsizingRow
-import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.mobile.ui.compose.MobileIcons
 import com.android.systemui.statusbar.pipeline.wifi.ui.compose.WifiIcon
 import com.android.systemui.statusbar.shared.ui.compose.StatusBarIcon
+import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
+import com.android.systemui.statusbar.systemstatusicons.shared.LocalSharedSystemStatusIconCache
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.ui.viewmodel.SystemStatusIconsViewModel
 
@@ -56,35 +60,42 @@ fun SystemStatusIcons(
             viewModelFactory.create(context, systemStatusIconBlocklistInteractor)
         }
 
-    CompositionLocalProvider(LocalContentColor provides tint) {
-        EllipsizingRow(spacing = 6.dp, modifier = modifier.sysuiResTag("statusIcons")) {
-            viewModel.iconViewModels
-                .filter { it.visible }
-                .forEach { iconViewModel ->
-                    when (iconViewModel) {
-                        is SystemStatusIconViewModel.Default ->
-                            item(key = iconViewModel.slotName) {
-                                iconViewModel.icon?.let { StatusBarIcon(icon = it) }
-                            }
-                        is SystemStatusIconViewModel.External -> {
-                            item(key = iconViewModel.slotName) {
+    val visibleIcons = viewModel.iconViewModels
+    if (visibleIcons.isNotEmpty()) {
+        CompositionLocalProvider(
+            LocalContentColor provides tint,
+            LocalSharedSystemStatusIconCache provides viewModel.sharedSystemStatusIconCache,
+        ) {
+            EllipsizingRow(
+                spacing = dimensionResource(R.dimen.status_bar_composable_icon_spacing),
+                modifier = modifier.sysuiResTag("statusIcons").semantics { isTraversalGroup = true },
+            ) {
+                visibleIcons.forEach { iconViewModel ->
+                    item(key = iconViewModel.slotName) {
+                        when (iconViewModel) {
+                            is SystemStatusIconViewModel.Default ->
+                                iconViewModel.icon?.let {
+                                    StatusBarIcon(
+                                        icon = it,
+                                        iconHeightDp =
+                                            dimensionResource(iconViewModel.iconSpecs.heightRes),
+                                    )
+                                }
+                            is SystemStatusIconViewModel.External ->
                                 ExternalSystemStatusIcon(iconViewModel)
-                            }
-                        }
-                        is SystemStatusIconViewModel.Wifi -> {
-                            item(key = iconViewModel.slotName) { WifiIcon(iconViewModel) }
-                        }
-
-                        is SystemStatusIconViewModel.MobileIcons -> {
-                            item(key = iconViewModel.slotName) {
+                            is SystemStatusIconViewModel.Wifi -> WifiIcon(iconViewModel)
+                            is SystemStatusIconViewModel.MobileIcons ->
                                 MobileIcons(
-                                    iconViewModel.mobileIcons,
-                                    iconViewModel.stackedMobileIconViewModel,
+                                    state = iconViewModel.mobileIcons,
+                                    stackedMobileIconViewModel =
+                                        iconViewModel.stackedMobileIconViewModel,
+                                    iconHeight =
+                                        dimensionResource(iconViewModel.iconSpecs.heightRes),
                                 )
-                            }
                         }
                     }
                 }
+            }
         }
     }
 }
@@ -103,6 +114,7 @@ private fun ExternalSystemStatusIcon(
     StatusBarIcon(
         icon = IconModel.Loaded(drawable = iconAsDrawable, contentDescription = contentDescription),
         modifier = modifier,
+        iconHeightDp = dimensionResource(viewModel.iconSpecs.heightRes),
     )
 }
 

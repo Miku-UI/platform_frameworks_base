@@ -17,17 +17,17 @@
 package com.android.systemui.notifications.ui.viewmodel
 
 import android.app.StatusBarManager.DISABLE2_QUICK_SETTINGS
+import android.content.Intent
 import android.content.res.Configuration
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
+import android.provider.AlarmClock
 import android.testing.TestableLooper
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
-import com.android.systemui.Flags.FLAG_NOTIFICATION_SHADE_BLUR
 import com.android.systemui.Flags.FLAG_SCENE_CONTAINER
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.authentication.data.repository.FakeAuthenticationRepository
@@ -35,14 +35,15 @@ import com.android.systemui.authentication.domain.interactor.authenticationInter
 import com.android.systemui.authentication.shared.model.AuthenticationResult
 import com.android.systemui.keyguard.ui.transitions.blurConfig
 import com.android.systemui.kosmos.Kosmos
-import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.collectLastValue
+import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
 import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.remedia.data.repository.mediaPipelineRepository
+import com.android.systemui.plugins.activityStarter
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAsleepForTest
 import com.android.systemui.power.domain.interactor.PowerInteractor.Companion.setAwakeForTest
 import com.android.systemui.power.domain.interactor.powerInteractor
@@ -54,17 +55,22 @@ import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.domain.interactor.enableDualShade
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.shadeInteractor
-import com.android.systemui.shade.ui.viewmodel.notificationsShadeOverlayContentViewModel
+import com.android.systemui.shade.ui.viewmodel.notificationsShadeOverlayContentViewModelFactory
 import com.android.systemui.statusbar.core.StatusBarForDesktop
 import com.android.systemui.statusbar.disableflags.data.repository.fakeDisableFlagsRepository
 import com.android.systemui.statusbar.policy.configurationController
 import com.android.systemui.testKosmos
+import com.android.systemui.user.data.repository.fakeUserRepository
+import com.android.systemui.util.mockito.argThat
 import com.android.systemui.window.data.repository.fakeWindowRootViewBlurRepository
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.update
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatcher
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.Mockito.verify
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
@@ -73,7 +79,8 @@ import org.junit.runner.RunWith
 class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
 
     private val kosmos = testKosmos().useUnconfinedTestDispatcher()
-    private val Kosmos.underTest by Fixture { notificationsShadeOverlayContentViewModel }
+    private val Kosmos.underTest by
+        Kosmos.Fixture { notificationsShadeOverlayContentViewModelFactory.create() }
 
     @Before
     fun setUp(): Unit =
@@ -107,35 +114,6 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
             setUseDesktopStatusBar(true)
 
             assertThat(underTest.showHeader).isTrue()
-        }
-
-    @Test
-    @DisableFlags(StatusBarForDesktop.FLAG_NAME)
-    fun alignmentOnWideScreens_statusBarForDesktopDisabled_start() =
-        kosmos.runTest {
-            setUseDesktopStatusBar(false)
-
-            assertThat(underTest.alignmentOnWideScreens).isEqualTo(Alignment.Start)
-        }
-
-    @Test
-    @EnableFlags(StatusBarForDesktop.FLAG_NAME)
-    fun alignmentOnWideScreens_configDisabled_statusBarForDesktopEnabled_start() =
-        kosmos.runTest {
-            overrideResource(R.bool.config_notificationShadeOnTopEnd, false)
-            enableDualShade(wideLayout = true)
-
-            assertThat(underTest.alignmentOnWideScreens).isEqualTo(Alignment.Start)
-        }
-
-    @Test
-    @EnableFlags(StatusBarForDesktop.FLAG_NAME)
-    fun alignmentOnWideScreens_configEnabled_statusBarForDesktopEnabled_end() =
-        kosmos.runTest {
-            overrideResource(R.bool.config_notificationShadeOnTopEnd, true)
-            enableDualShade(wideLayout = true)
-
-            assertThat(underTest.alignmentOnWideScreens).isEqualTo(Alignment.End)
         }
 
     @Test
@@ -214,38 +192,39 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
-    fun transparencyEnabled_shadeBlurFlagOff_isDisabled() =
+    fun transparencyEnabled_blurredWallpaperNotSupported_isDisabled() =
         kosmos.runTest {
+            overrideResource(R.bool.config_supportBlurredWallpaper, false)
             fakeWindowRootViewBlurRepository.isBlurSupported.value = true
 
             assertThat(underTest.isTransparencyEnabled).isFalse()
         }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
-    fun transparencyEnabled_shadeBlurFlagOn_blurSupported_isEnabled() =
+    fun transparencyEnabled_blurredWallpaperSupported_blurSupported_isEnabled() =
         kosmos.runTest {
+            overrideResource(R.bool.config_supportBlurredWallpaper, true)
             fakeWindowRootViewBlurRepository.isBlurSupported.value = true
 
             assertThat(underTest.isTransparencyEnabled).isTrue()
         }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
-    fun transparencyEnabled_shadeBlurFlagOn_blurUnsupported_isDisabled() =
+    fun transparencyEnabled_blurredWallpaperSupported_blurUnsupported_isDisabled() =
         kosmos.runTest {
+            overrideResource(R.bool.config_supportBlurredWallpaper, true)
             fakeWindowRootViewBlurRepository.isBlurSupported.value = false
 
             assertThat(underTest.isTransparencyEnabled).isFalse()
         }
 
     @Test
-    @EnableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
     fun calculateTargetBlurRadius() =
         kosmos.runTest {
-            // Only bouncer shown: no blur.
             fakeWindowRootViewBlurRepository.isBlurSupported.value = true
+            overrideResource(R.bool.config_supportBlurredWallpaper, true)
+
+            // Only bouncer shown: no blur.
             assertThat(
                     underTest.calculateTargetBlurRadius(
                         transitionState =
@@ -298,10 +277,10 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_NOTIFICATION_SHADE_BLUR)
-    fun calculateTargetBlurRadius_shadeBlurFlagOff_stillBlurOnBouncer() =
+    fun calculateTargetBlurRadius_noBlurredWallpaper_stillBlurOnBouncer() =
         // Notifications shade and bouncer shown: apply blur.
         kosmos.runTest {
+            overrideResource(R.bool.config_supportBlurredWallpaper, false)
             fakeWindowRootViewBlurRepository.isBlurSupported.value = true
             assertThat(
                     underTest.calculateTargetBlurRadius(
@@ -317,7 +296,7 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
         }
 
     @Test
-    fun shadeModeChanged_single_switchesToShadeScene() =
+    fun replaceOverlayIfStale_toSingleShade_switchesToShadeScene() =
         kosmos.runTest {
             val currentScene by collectLastValue(sceneInteractor.currentScene)
             val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
@@ -328,7 +307,26 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
             assertThat(currentOverlays).contains(Overlays.NotificationsShade)
 
             enableSingleShade()
+            underTest.replaceOverlayIfStale()
             assertThat(currentScene).isEqualTo(Scenes.Shade)
+            assertThat(currentOverlays).doesNotContain(Overlays.NotificationsShade)
+        }
+
+    @Test
+    fun replaceOverlayIfStale_toLockscreen_doesNotSwitchToShadeScene() =
+        kosmos.runTest {
+            val currentScene by collectLastValue(sceneInteractor.currentScene)
+            val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
+
+            enableDualShade()
+            shadeInteractor.expandNotificationsShade("test")
+            assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
+            assertThat(currentOverlays).contains(Overlays.NotificationsShade)
+
+            enableSingleShade()
+            sceneInteractor.changeScene(Scenes.Lockscreen, "test")
+            underTest.replaceOverlayIfStale()
+            assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
             assertThat(currentOverlays).doesNotContain(Overlays.NotificationsShade)
         }
 
@@ -362,9 +360,69 @@ class NotificationsShadeOverlayContentViewModelTest : SysuiTestCase() {
             assertThat(shadeBounds).isEqualTo(expectedShadeBounds)
         }
 
+    @Test
+    @DisableFlags(com.android.systemui.shared.Flags.FLAG_ENABLE_SURFACE_SHADOW)
+    fun addShadow_changesBasedonHsuAndBlur() =
+        kosmos.runTest {
+            fakeUserRepository.setIsCurrentUserHeadlessSystemUser(false)
+            kosmos.fakeWindowRootViewBlurRepository.isBlurSupported.value = true
+            runCurrent()
+            assertThat(underTest.addShadow).isFalse()
+
+            fakeUserRepository.setIsCurrentUserHeadlessSystemUser(true)
+            runCurrent()
+            assertThat(underTest.addShadow).isFalse()
+
+            kosmos.fakeWindowRootViewBlurRepository.isBlurSupported.value = false
+            runCurrent()
+            assertThat(underTest.addShadow).isTrue()
+
+            fakeUserRepository.setIsCurrentUserHeadlessSystemUser(false)
+            runCurrent()
+            assertThat(underTest.addShadow).isFalse()
+        }
+
+    @Test
+    @EnableFlags(com.android.systemui.shared.Flags.FLAG_ENABLE_SURFACE_SHADOW)
+    fun addShadow_flagEnabled_changesBasedOnConfig() =
+        kosmos.runTest {
+            overrideResource(com.android.internal.R.bool.config_enableSurfaceShadow, false)
+            runCurrent()
+            assertThat(underTest.addShadow).isFalse()
+
+            overrideResource(com.android.internal.R.bool.config_enableSurfaceShadow, true)
+            runCurrent()
+            assertThat(underTest.addShadow).isTrue()
+        }
+
+    @Test
+    fun onClockClicked_collapsesShadeAndLaunchesClock() =
+        kosmos.runTest {
+            val currentScene by collectLastValue(sceneInteractor.currentScene)
+            val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
+            shadeInteractor.expandNotificationsShade("test")
+            assertThat(currentScene).isEqualTo(Scenes.Lockscreen)
+            assertThat(currentOverlays).contains(Overlays.NotificationsShade)
+
+            underTest.onClockClicked()
+
+            assertThat(currentOverlays).doesNotContain(Overlays.NotificationsShade)
+            verify(activityStarter)
+                .postStartActivityDismissingKeyguard(
+                    argThat(IntentMatcherAction(AlarmClock.ACTION_SHOW_ALARMS)),
+                    anyInt(),
+                )
+        }
+
     private fun Kosmos.setUseDesktopStatusBar(enable: Boolean) {
         enableDualShade(wideLayout = true)
         overrideResource(R.bool.config_useDesktopStatusBar, enable)
         configurationController.onConfigurationChanged(Configuration())
+    }
+
+    private class IntentMatcherAction(private val action: String) : ArgumentMatcher<Intent> {
+        override fun matches(argument: Intent?): Boolean {
+            return argument?.action == action
+        }
     }
 }

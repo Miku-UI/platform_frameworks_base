@@ -18,12 +18,12 @@ package com.android.wm.shell.flicker.bubbles
 
 import android.platform.test.annotations.Presubmit
 import android.platform.test.annotations.RequiresFlagsDisabled
-import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.NavBar
 import android.tools.device.apphelpers.MessagingAppHelper
 import android.tools.traces.component.ComponentNameMatcher.Companion.LAUNCHER
 import androidx.test.filters.RequiresDevice
-import com.android.wm.shell.Flags
+import com.android.wm.shell.Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING
+import com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_PINNING
 import com.android.wm.shell.Utils.testSetupRule
 import com.android.wm.shell.flicker.bubbles.SwitchBetweenBubblesTwiceTest.Companion.previousApp
 import com.android.wm.shell.flicker.bubbles.testcase.BubbleAlwaysVisibleTestCases
@@ -65,12 +65,10 @@ import org.junit.runners.Parameterized.Parameters
  * - [previousApp] becomes invisible, and then becomes visible.
  * - [testApp] becomes visible, and then becomes invisible.
  */
-// TODO(b/479182156) Remove this when bubbling is supported in desktop mode.
-@RequiresFlagsDisabled(Flags.FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING)
-@RequiresFlagsEnabled(
-    Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE,
-    com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK,
-)
+// TODO(b/479182156) Remove FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING when bubbling is
+//  supported in desktop mode.
+// TODO(b/502625345) Migrate tests to execute with pinning enabled.
+@RequiresFlagsDisabled(FLAG_DISABLE_BUBBLE_ANYTHING_DESKTOP_WINDOWING, FLAG_ENABLE_BUBBLE_PINNING)
 @RequiresDevice
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @Presubmit
@@ -113,7 +111,7 @@ class SwitchBetweenBubblesTwiceTest(navBar: NavBar) :
 
     @Test
     fun focusChanges() {
-        if (tapl.isTablet) {
+        if (tapl.launcherProcessInfo.isLargeScreen) {
             focusEventSubject.focusChanges(
                 previousApp.toWindowName(),
                 testApp.toWindowName(),

@@ -17,10 +17,13 @@
 package com.android.systemui.recordissue
 
 import android.app.IActivityManager
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.res.Resources
+import android.graphics.drawable.Icon
 import android.media.projection.StopReason
 import android.net.Uri
 import android.os.IBinder
@@ -36,6 +39,8 @@ import com.android.systemui.screenrecord.service.ComponentService
 import com.android.systemui.screenrecord.shared.model.ScreenRecording
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingStatus
 import com.android.systemui.settings.UserContextProvider
+import com.android.systemui.util.settings.GlobalSettings
+import com.android.systemui.util.settings.SecureSettings
 import com.android.traceur.MessageConstants.INTENT_EXTRA_TRACE_TYPE
 import com.android.traceur.PresetTraceConfigs
 import com.android.traceur.TraceConfig
@@ -59,6 +64,8 @@ constructor(
     iActivityManager: IActivityManager,
     screenRecordingStartTimeStore: ScreenRecordingStartTimeStore,
     private val screenRecordingServiceInteractor: ScreenRecordingServiceInteractor,
+    secureSettings: SecureSettings,
+    globalSettings: GlobalSettings,
 ) : ComponentService() {
 
     private val traceurConnection: TraceurConnection = traceurConnectionProvider.create()
@@ -77,6 +84,8 @@ constructor(
             userContextProvider,
             screenRecordingStartTimeStore,
             screenRecordingServiceInteractor,
+            secureSettings,
+            globalSettings,
         )
 
     /**
@@ -100,14 +109,19 @@ constructor(
         super.onCreate()
 
         mainCoroutineScope.launch {
-            screenRecordingServiceInteractor.screenRecordings.collect {
-                savedRecording: ScreenRecording ->
-                issueRecordingState.isRecording = false
-                val uri = savedRecording.uri
-                if (uri != null) {
-                    onRecordingSaved(uri)
-                } else {
-                    stopSelf()
+            screenRecordingServiceInteractor.screenRecordings.collect { recording ->
+                when (recording) {
+                    is ScreenRecording.Saved -> {
+                        issueRecordingState.isRecording = false
+                        onRecordingSaved(recording.uri)
+                    }
+                    is ScreenRecording.NotSaved -> {
+                        issueRecordingState.isRecording = false
+                        onRecordingNotSaved()
+                    }
+                    is ScreenRecording.Saving -> {
+                        // Wait for saving to complete before attempting to share.
+                    }
                 }
             }
         }
@@ -118,7 +132,7 @@ constructor(
                     is ScreenRecordingStatus.Stopped -> {
                         if (status.reason == StopReason.STOP_ERROR) {
                             issueRecordingState.isRecording = false
-                            stopSelf()
+                            onRecordingNotSaved()
                         }
                     }
                     // Non-error stops are handled when the file is saved and screenRecordings
@@ -147,16 +161,35 @@ constructor(
                     takeBugReport = intent.getBooleanExtra(EXTRA_BUG_REPORT, false)
                     this.screenRecord = screenRecord
                     start(notificationId)
-                }
-                if (!screenRecord) {
-                    // If we don't want to record the screen, the ACTION_SHOW_START_NOTIF action
-                    // will circumvent the ScreenRecordingService's screen recording start code.
-                    return super.onStartCommand(Intent(ACTION_SHOW_START_NOTIF), flags, startId)
+
+                    if (!screenRecord) {
+                        val stopIntent =
+                            IssueRecordingService.getStopIntent(this@IssueRecordingService)
+                        val pendingStopIntent =
+                            PendingIntent.getService(
+                                this@IssueRecordingService,
+                                0,
+                                stopIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                            )
+                        val notification = createTraceOnlyNotification(pendingStopIntent)
+                        startForeground(notificationId, notification)
+                    }
                 }
             }
             ACTION_STOP -> {
+                val notificationId = screenRecordingNotificationId
+                val screenRecordEnabled = session.screenRecord
+
                 session.stop(intent.getIntExtra(EXTRA_STOP_REASON, StopReason.STOP_UNKNOWN))
-                stopSelf()
+
+                if (!screenRecordEnabled) {
+                    if (notificationId != null) {
+                        session.shareTracesOnly(notificationId)
+                    }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
             else -> {}
         }
@@ -171,11 +204,52 @@ constructor(
         val notificationId = screenRecordingNotificationId
 
         if (notificationId != null) {
-            if (session.takeBugReport) {
-                session.share(notificationId, recordingUri)
-            }
+            session.share(notificationId, recordingUri)
         }
         stopSelf()
+    }
+
+    private fun onRecordingNotSaved() {
+        val notificationId = screenRecordingNotificationId
+
+        if (notificationId != null) {
+            session.shareTracesOnly(notificationId)
+        }
+        stopSelf()
+    }
+
+    private fun createTraceOnlyNotification(stopPendingIntent: PendingIntent): Notification {
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel =
+            NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.issuerecord_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH,
+                )
+                .apply { description = getString(R.string.issuerecord_channel_description) }
+        notificationManager.createNotificationChannel(channel)
+
+        val stopIcon = Icon.createWithResource(this, R.drawable.ic_stop)
+
+        val stopAction =
+            Notification.Action.Builder(
+                    stopIcon,
+                    getString(R.string.issuerecord_stop_label),
+                    stopPendingIntent,
+                )
+                .build()
+
+        return Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.issuerecord_trace_only_title))
+            .setContentText(getString(R.string.issuerecord_trace_only_text))
+            .setSmallIcon(R.drawable.qs_record_issue_icon_on)
+            .setColorized(true)
+            .setColor(getColor(R.color.GM2_red_700))
+            .setOngoing(true)
+            .addAction(stopAction)
+            .setLocalOnly(true)
+            .build()
     }
 
     companion object {
@@ -189,7 +263,6 @@ constructor(
         const val ACTION_SHOW_START_NOTIF = "com.android.systemui.recordissue.START_NOTIF"
         const val ACTION_SHARE = "com.android.systemui.recordissue.ACTION_SHARE"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
-        const val EXTRA_PATH = "extra_path"
         const val EXTRA_STOP_REASON =
             "com.android.systemui.recordissue.IssueRecordingService.EXTRA_STOP_REASON"
 
@@ -221,34 +294,16 @@ constructor(
                 .putExtra(EXTRA_SCREEN_RECORD, screenRecord)
                 .putExtra(EXTRA_BUG_REPORT, bugReport)
                 .putExtra(EXTRA_SHOW_SECONDS, true)
+
+        val recordingServiceStrings =
+            RecordingServiceStrings(
+                titleResId = R.string.issuerecord_title,
+                notificationChannelDescriptionResId = R.string.issuerecord_channel_description,
+                startErrorResId = R.string.issuerecord_start_error,
+                saveErrorResId = R.string.issuerecord_save_error,
+                ongoingRecordingResId = R.string.issuerecord_ongoing_screen_only,
+                backgroundProcessingLabelResId = R.string.issuerecord_background_processing_label,
+                saveTitleResId = R.string.issuerecord_save_title,
+            )
     }
-}
-
-private class IrsStrings(private val res: Resources) : RecordingServiceStrings(res) {
-    override val title
-        get() = res.getString(R.string.issuerecord_title)
-
-    override val notificationChannelDescription
-        get() = res.getString(R.string.issuerecord_channel_description)
-
-    override val startErrorResId
-        get() = R.string.issuerecord_start_error
-
-    override val startError
-        get() = res.getString(R.string.issuerecord_start_error)
-
-    override val saveErrorResId
-        get() = R.string.issuerecord_save_error
-
-    override val saveError
-        get() = res.getString(R.string.issuerecord_save_error)
-
-    override val ongoingRecording
-        get() = res.getString(R.string.issuerecord_ongoing_screen_only)
-
-    override val backgroundProcessingLabel
-        get() = res.getString(R.string.issuerecord_background_processing_label)
-
-    override val saveTitle
-        get() = res.getString(R.string.issuerecord_save_title)
 }

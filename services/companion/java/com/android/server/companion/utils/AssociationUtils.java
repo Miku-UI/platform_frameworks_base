@@ -16,10 +16,13 @@
 
 package com.android.server.companion.utils;
 
+import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.companion.AssociationInfo;
 import android.companion.DeviceId;
 import android.net.MacAddress;
+
+import java.util.UUID;
 
 public final class AssociationUtils {
 
@@ -48,14 +51,48 @@ public final class AssociationUtils {
         if (association == null) {
             return null;
         }
-        if (association.getDeviceMacAddress() != null) {
-            return association.getDeviceMacAddress();
+        final DeviceId deviceId = association.getDeviceId();
+        final MacAddress deviceIdAddress = deviceId != null ? deviceId.getMacAddress() : null;
+        final MacAddress associationAddress = association.getDeviceMacAddress();
+        if (association.isSelfManaged()) {
+            if (deviceIdAddress != null) {
+                return deviceIdAddress;
+            }
+            return associationAddress;
+        }
+        if (associationAddress != null) {
+            return associationAddress;
+        }
+        return deviceIdAddress;
+    }
+
+    /**
+     * Get the MAC address of the association for OOB pairing.
+     * Prioritizes {@link DeviceId#getMacAddress()} so that dynamic LE addresses are checked first.
+     */
+    public static MacAddress getOobMacAddress(AssociationInfo association) {
+        if (association == null) {
+            return null;
         }
         final DeviceId deviceId = association.getDeviceId();
         if (deviceId != null && deviceId.getMacAddress() != null) {
             return deviceId.getMacAddress();
         }
-        return null;
+        return getMacAddress(association);
+    }
+
+    /**
+     * Constant-time comparison for UUID tokens to prevent timing side-channels.
+     */
+    public static boolean isEqualConstantTime(@Nullable UUID a, @Nullable UUID b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        // Bitwise OR of XORs guarantees both 64-bit halves are evaluated
+        // without short-circuiting.
+        long diff = (a.getMostSignificantBits() ^ b.getMostSignificantBits())
+                  | (a.getLeastSignificantBits() ^ b.getLeastSignificantBits());
+        return diff == 0L;
     }
 
     private AssociationUtils() {}

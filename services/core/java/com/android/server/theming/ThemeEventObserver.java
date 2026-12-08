@@ -17,10 +17,12 @@
 package com.android.server.theming;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.app.KeyguardManager;
 import android.app.WallpaperColors;
+import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -29,6 +31,7 @@ import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Slog;
@@ -52,9 +55,8 @@ import java.util.concurrent.Executor;
  *     <li>Device lock state changes</li>
  * </ul>
  * It forwards these events to the {@link ThemeManagerImpl}.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeEventObserver {
     private static final String TAG = "ThemeEventObserver";
@@ -110,9 +112,9 @@ public class ThemeEventObserver {
 
         // Wallpaper Color Change
         mWallpaperManager.addOnColorsChangedListener(
-                (wallpaperColors, which, displayId, userId, fromForegroundApp)
-                        -> handleWallpaperColorsChanged(wallpaperColors, userId, fromForegroundApp),
-                bgHandler);
+                (wallpaperColors, whichWallpaper, displayId, userId,
+                        fromForegroundApp) -> handleWallpaperColorsChanged(wallpaperColors,
+                        whichWallpaper, userId, fromForegroundApp), bgHandler);
 
         // Contrast Change
         mUiModeManagerInternal.addContrastListener(this::handleContrastChanged, bgExecutor);
@@ -141,35 +143,51 @@ public class ThemeEventObserver {
     // Event Handlers
 
     private void handleOverlayChanged(Intent intent) {
-        final Uri data = intent.getData();
-        if (data == null) return;
-        final String changedPackage = data.getSchemeSpecificPart();
-        if ("android".equals(changedPackage)) {
-            final int userId = intent.getIntExtra(Intent.EXTRA_USER_ID, UserHandle.USER_NULL);
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: onOverlayChanged");
+        try {
+            final Uri data = intent.getData();
+            if (data == null) return;
+            final String changedPackage = data.getSchemeSpecificPart();
+            if ("android".equals(changedPackage)) {
+                final int userId = intent.getIntExtra(Intent.EXTRA_USER_ID, UserHandle.USER_NULL);
 
-            if (userId == UserHandle.USER_NULL || !mEnvironment.isManagedUser(userId)) {
-                return;
+                if (userId == UserHandle.USER_NULL || !mEnvironment.isManagedUser(userId)) {
+                    return;
+                }
+
+                Slog.i(TAG, "Theme overlays successfully applied for user " + userId);
+                mDispatcher.notifyThemeChanged(userId);
             }
-
-            Slog.i(TAG, "Theme overlays successfully applied for user " + userId);
-            mDispatcher.notifyThemeChanged(userId);
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
     }
 
     @RequiresPermission(Manifest.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE)
-    private void handleWallpaperColorsChanged(WallpaperColors wallpaperColors, int userId,
-            boolean fromForegroundApp) {
+    private void handleWallpaperColorsChanged(WallpaperColors wallpaperColors,
+            @WallpaperManager.SetWallpaperFlags int whichWallpaper,
+            int userId, boolean fromForegroundApp) {
+        if ((whichWallpaper & WallpaperManager.FLAG_SYSTEM) == 0) {
+            return;
+        }
         if (mEnvironment.shouldIgnoreEventForUser(userId, "onColorsChanged")) {
             return;
         }
         if (wallpaperColors == null) {
-            Slog.d(TAG,
-                    "Wallpaper color change ignored due to WallpaperManager providing null "
-                            + "WallpaperColors");
+            Slog.d(TAG, "Wallpaper color change ignored due to WallpaperManager providing null "
+                    + "WallpaperColors");
             return;
         }
 
-        Slog.d(TAG, "User: " + userId + " changed wallpaper");
+        Slog.d(TAG,
+                "User: " + userId + "'s wallpaper colors received: primary=" + Integer.toHexString(
+                        wallpaperColors.getPrimaryColor().toArgb()) + ", secondary=" + (
+                        wallpaperColors.getSecondaryColor() != null ? Integer.toHexString(
+                                wallpaperColors.getSecondaryColor().toArgb()) : "null")
+                        + ", tertiary=" + (wallpaperColors.getTertiaryColor() != null
+                        ? Integer.toHexString(wallpaperColors.getTertiaryColor().toArgb())
+                        : "null"));
+
         mDispatcher.onWallpaperColorsChanged(userId, wallpaperColors, fromForegroundApp);
     }
 
@@ -213,11 +231,17 @@ public class ThemeEventObserver {
     };
 
     void handleThemeCustomizationChanged(int userId) {
-        if (mEnvironment.shouldIgnoreEventForUser(userId, "onThemeSettingsChanged")) {
-            return;
-        }
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER,
+                "ThemeManager: onThemeCustomizationChanged");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "onThemeSettingsChanged")) {
+                return;
+            }
 
-        Slog.d(TAG, "User: " + userId + " updated Secure Setting directly");
-        mDispatcher.onThemeSettingsChanged(userId);
+            Slog.d(TAG, "User: " + userId + " updated Secure Setting directly");
+            mDispatcher.onThemeSettingsChanged(userId);
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 }

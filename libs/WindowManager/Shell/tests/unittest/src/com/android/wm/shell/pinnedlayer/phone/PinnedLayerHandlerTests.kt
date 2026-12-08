@@ -35,6 +35,7 @@ import android.view.WindowManager.TRANSIT_CLOSE
 import android.view.WindowManager.TRANSIT_TO_BACK
 import android.view.WindowManager.TRANSIT_TO_FRONT
 import android.view.WindowManager.TransitionType
+import android.window.IWindowingLayerChangeCallback
 import android.window.TransitionInfo
 import android.window.TransitionInfo.FLAG_NONE
 import android.window.TransitionRequestInfo
@@ -56,6 +57,8 @@ import com.android.wm.shell.desktopmode.FakeShellDesktopState
 import com.android.wm.shell.desktopmode.NormalAppLayerController
 import com.android.wm.shell.desktopmode.WindowDragTransitionHandler
 import com.android.wm.shell.desktopmode.data.DesktopRepository
+import com.android.wm.shell.desktopmode.multidesks.DeskExitAction
+import com.android.wm.shell.desktopmode.multidesks.DeskExitPolicy
 import com.android.wm.shell.shared.TransactionPool
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.sysui.ShellInit
@@ -118,6 +121,7 @@ class PinnedLayerHandlerTests : ShellTestCase() {
 
     private lateinit var desktopState: FakeDesktopState
     private lateinit var shellDesktopState: FakeShellDesktopState
+    private lateinit var deskExitPolicy: DeskExitPolicy
     private lateinit var pinnedLayerController: PinnedLayerController
     private lateinit var pinnedLayerUiState: PinnedLayerUiState
     private lateinit var pinnedLayerHandler: PinnedLayerHandler
@@ -128,6 +132,11 @@ class PinnedLayerHandlerTests : ShellTestCase() {
         desktopState.canEnterDesktopMode = true
         shellDesktopState = FakeShellDesktopState(desktopState)
         shellDesktopState.canBeWindowDropTarget = true
+        deskExitPolicy =
+            DeskExitPolicy(desktopState, rootTaskDisplayAreaOrganizer, desktopUserRepositories)
+        whenever(transitions.startTransition(any(), any(), anyOrNull())).thenAnswer {
+            mock<IBinder>()
+        }
 
         pinnedLayerController =
             PinnedLayerController(
@@ -153,6 +162,7 @@ class PinnedLayerHandlerTests : ShellTestCase() {
                 normalLayerController,
                 desktopUserRepositories,
                 desktopTasksController,
+                deskExitPolicy,
             )
         whenever(presentationController.isTaskSupportedForPinning(any())).thenReturn(true)
         whenever(desktopUserRepositories.getProfile(USER_ID_0)).thenReturn(desktopRepository)
@@ -377,13 +387,14 @@ class PinnedLayerHandlerTests : ShellTestCase() {
                 eq(DESK_ID_0),
                 eq(DISPLAY_ID_0),
                 eq(USER_ID_0),
-                eq(true),
+                any(),
                 eq(TASK_ID_0),
-                eq(false),
                 eq(true),
                 eq(false),
                 eq(false),
                 eq(ExitReason.TASK_MOVED_FROM_DESK),
+                eq(true),
+                eq(false),
             )
     }
 
@@ -425,13 +436,14 @@ class PinnedLayerHandlerTests : ShellTestCase() {
                 eq(DESK_ID_0),
                 eq(DISPLAY_ID_0),
                 eq(USER_ID_0),
-                eq(true),
+                eq(DeskExitAction.DEACTIVATE_AND_REMOVE),
                 eq(TASK_ID_0),
-                eq(false),
                 eq(true),
                 eq(false),
                 eq(false),
                 eq(ExitReason.TASK_MOVED_FROM_DESK),
+                eq(true),
+                eq(false),
             )
     }
 
@@ -865,6 +877,43 @@ class PinnedLayerHandlerTests : ShellTestCase() {
                     .bounds
             )
             .isEqualTo(newBounds)
+    }
+
+    @Test
+    fun handleWindowingLayerChange_pinnedLayer_returnsWctRecordsActiveTransitionAndTriggersDesktopExitCleanup() {
+        val task = sendTransitionRequest(TRANSIT_CHANGE, TASK_ID_0).triggerTask!!
+        val transition = mock<IBinder>()
+        val callback = mock<IWindowingLayerChangeCallback>()
+        val remoteCallback = mock<IRemoteCallback>()
+        val change =
+            TransitionRequestInfo.WindowingLayerChange(WINDOWING_LAYER_PINNED, remoteCallback)
+
+        pinnedLayerHandler.handleWindowingLayerChange(transition, task, change, callback)
+
+        val wctCaptor = ArgumentCaptor.forClass(WindowContainerTransaction::class.java)
+        verify(callback).onResult(wctCaptor.capture())
+
+        val wct = wctCaptor.value
+        assertNotNull(wct, "Result callback should receive WCT, but it's null")
+
+        val active = pinnedLayerController.getActiveTransitions(transition)
+        assertFalse(active.isEmpty(), "activeTransitions should record the pinned task")
+
+        verify(desktopTasksController)
+            .performDesktopExitCleanUp(
+                any(),
+                eq(DESK_ID_0),
+                eq(DISPLAY_ID_0),
+                eq(USER_ID_0),
+                any(),
+                eq(TASK_ID_0),
+                eq(true),
+                eq(false),
+                eq(false),
+                eq(ExitReason.TASK_MOVED_FROM_DESK),
+                eq(true),
+                eq(false),
+            )
     }
 
     private fun verifyCallbackResult(callback: IRemoteCallback, expected: Int) {

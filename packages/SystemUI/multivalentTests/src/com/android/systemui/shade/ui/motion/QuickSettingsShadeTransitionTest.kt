@@ -17,7 +17,6 @@
 package com.android.systemui.shade.ui.motion
 
 import android.content.res.mainResources
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.annotations.MotionTest
 import android.testing.TestableLooper.RunWithLooper
@@ -35,6 +34,7 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.compose.modifiers.resIdToTestTag
 import com.android.systemui.desktop.domain.interactor.enableUsingDesktopStatusBar
 import com.android.systemui.flags.EnableSceneContainer
+import com.android.systemui.keyguard.ui.composable.elements.notificationStackElementProvider
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
 import com.android.systemui.qs.composefragment.dagger.usingMediaInComposeFragment
@@ -46,8 +46,8 @@ import com.android.systemui.qs.ui.viewmodel.quickSettingsShadeOverlayActionsView
 import com.android.systemui.qs.ui.viewmodel.quickSettingsShadeOverlayContentViewModelFactory
 import com.android.systemui.runOnMainThreadAndWaitForIdleSync
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.sceneContainerTransitions
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneTransitionsBuilder
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.sceneDataSourceDelegator
@@ -59,17 +59,18 @@ import com.android.systemui.scene.ui.view.sceneTransitionLatencyMonitor
 import com.android.systemui.scene.ui.viewmodel.GoneUserActionsViewModel
 import com.android.systemui.shade.domain.interactor.enableDualShade
 import com.android.systemui.shade.domain.interactor.shadeModeInteractor
-import com.android.systemui.shade.ui.composable.OverlayShadeMotionTestKeys
+import com.android.systemui.shade.ui.composable.OverlayScrimMotionTestKeys
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.NotificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import com.android.systemui.window.data.repository.fakeWindowRootViewBlurRepository
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
-import org.junit.Rule
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito
@@ -126,6 +127,7 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
             notificationStackScrollView = { notificationScrollView },
             notificationsPlaceholderViewModelFactory =
                 kosmos.notificationsPlaceholderViewModelFactory,
+            notificationStackElementProvider = { kosmos.notificationStackElementProvider },
             viewModelFactory =
                 object : GoneUserActionsViewModel.Factory {
                     override fun create(): GoneUserActionsViewModel {
@@ -138,7 +140,6 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
         )
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     @EnableSceneContainer
     fun swipeUpOnQSShadeClosesQSShade() {
         allowTestableLooperAsMainThread()
@@ -182,7 +183,6 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     @EnableSceneContainer
     @EnableFlags(Flags.FLAG_NOTIFICATION_SHADE_BLUR)
     fun goneSceneToQuickSettingsShadeOverlayTest() {
@@ -226,7 +226,6 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     @EnableSceneContainer
     @EnableFlags(Flags.FLAG_NOTIFICATION_SHADE_BLUR)
     fun recordScrimAlpha_duringSwipeDownToQSShadeOverlay() {
@@ -257,7 +256,7 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
                                 }
                             }
                         ) {
-                            feature(OverlayShadeMotionTestKeys.scrimAlpha, Float.dataPointType)
+                            feature(OverlayScrimMotionTestKeys.scrimAlpha, Float.dataPointType)
                         },
                 )
             assertThat(motion).timeSeriesMatchesGolden()
@@ -265,7 +264,6 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     @EnableSceneContainer
     fun recordEditIconButtonPosition_duringSwipeDownToOpenQS() {
         motionTestRule.runTest(60.seconds) {
@@ -319,10 +317,12 @@ class QuickSettingsShadeTransitionTest() : SysuiTestCase() {
                         viewModel = vm,
                         sceneByKey = mapOf(Scenes.Gone to goneScene),
                         initialSceneKey = Scenes.Gone,
-                        transitionsBuilder = kosmos.sceneContainerTransitions,
+                        transitionsBuilder = kosmos.sceneTransitionsBuilder,
                         overlayByKey =
                             mapOf(Overlays.QuickSettingsShade to quickSettingsShadeOverlay),
                         dataSourceDelegator = kosmos.sceneDataSourceDelegator,
+                        sharedNotificationContainerBinderNotifier =
+                            kosmos.sharedNotificationContainerBinderNotifier,
                         sceneJankMonitorFactory = kosmos.sceneJankMonitorFactory,
                         sceneTransitionLatencyMonitor = kosmos.sceneTransitionLatencyMonitor,
                         onTransitionStart = { _, _ -> },

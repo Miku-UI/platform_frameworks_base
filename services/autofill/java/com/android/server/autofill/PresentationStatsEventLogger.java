@@ -93,6 +93,9 @@ import java.util.Optional;
 public final class PresentationStatsEventLogger {
     private static final String TAG = "PresentationStatsEventLogger";
 
+    private static final int UNKNOWN_PRESENTATION_TYPE =
+            AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__UNKNOWN_AUTOFILL_DISPLAY_PRESENTATION_TYPE;
+
     /**
      * Reasons why presentation was not shown. These are wrappers around
      * {@link com.android.os.AtomsProto.AutofillPresentationEventReported.PresentationEventResult}.
@@ -500,8 +503,7 @@ public final class PresentationStatsEventLogger {
         mEventInternal.ifPresent(event -> {
             // There are cases in which another UI type will show up after selects a dataset
             // such as with Inline after Fill Dialog. Set as the first presentation type only.
-            if (event.mDisplayPresentationType
-                    == AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__UNKNOWN_AUTOFILL_DISPLAY_PRESENTATION_TYPE) {
+            if (event.mDisplayPresentationType == UNKNOWN_PRESENTATION_TYPE) {
                 event.mDisplayPresentationType = getDisplayPresentationType(uiType);
             }
         });
@@ -769,16 +771,10 @@ public final class PresentationStatsEventLogger {
 
 
     private int convertDatasetPickReason(@Dataset.DatasetEligibleReason int val) {
-        switch (val) {
-            case 0:
-            case 1:
-            case 2:
-            case 3:
-            case 4:
-            case 5:
-                return val;
-        }
-        return PICK_REASON_UNKNOWN;
+        return switch (val) {
+            case 0, 1, 2, 3, 4, 5 -> val;
+            default -> PICK_REASON_UNKNOWN;
+        };
     }
 
     /**
@@ -915,7 +911,8 @@ public final class PresentationStatsEventLogger {
 
     /**
      * Set fill_dialog_not_shown_reason
-     * @param reason
+     *
+     * @param reason reason why the fill dialog was not shown
      */
     public void maybeSetFillDialogNotShownReason(@FillDialogNotShownReason int reason) {
         mEventInternal.ifPresent(event -> {
@@ -933,7 +930,8 @@ public final class PresentationStatsEventLogger {
 
     /**
      * Set fill_dialog_ready_to_show_ms
-     * @param val
+     *
+     * @param val timestamp when fill dialog was ready to show
      */
     public void maybeSetFillDialogReadyToShowMs(long val) {
         mEventInternal.ifPresent(event -> {
@@ -943,7 +941,8 @@ public final class PresentationStatsEventLogger {
 
     /**
      * Set ime_animation_finish_ms
-     * @param val
+     *
+     * @param val timestamp when IME animation finished
      */
     public void maybeSetImeAnimationFinishMs(long val) {
         mEventInternal.ifPresent(event -> {
@@ -1122,7 +1121,7 @@ public final class PresentationStatsEventLogger {
         int mCountFilteredUserTyping;
         int mCountNotShownImePresentationNotDrawn;
         int mCountNotShownImeUserNotSeen;
-        int mDisplayPresentationType = AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__UNKNOWN_AUTOFILL_DISPLAY_PRESENTATION_TYPE;
+        int mDisplayPresentationType = UNKNOWN_PRESENTATION_TYPE;
         int mAutofillServiceUid = DEFAULT_VALUE_INT;
         int mInlineSuggestionHostUid = DEFAULT_VALUE_INT;
         boolean mIsRequestTriggered;
@@ -1199,15 +1198,14 @@ public final class PresentationStatsEventLogger {
     }
 
     private static int getDisplayPresentationType(@UiType int uiType) {
-        switch (uiType) {
-            case UI_TYPE_MENU:
-                return AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__MENU;
-            case UI_TYPE_INLINE:
-                return AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__INLINE;
-            case UI_TYPE_DIALOG:
-                return AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__DIALOG;
-            default:
-                return AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__UNKNOWN_AUTOFILL_DISPLAY_PRESENTATION_TYPE;
-        }
+        return switch (uiType) {
+            case UI_TYPE_MENU ->
+                    AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__MENU;
+            case UI_TYPE_INLINE ->
+                    AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__INLINE;
+            case UI_TYPE_DIALOG ->
+                    AUTOFILL_PRESENTATION_EVENT_REPORTED__DISPLAY_PRESENTATION_TYPE__DIALOG;
+            default -> UNKNOWN_PRESENTATION_TYPE;
+        };
     }
 }

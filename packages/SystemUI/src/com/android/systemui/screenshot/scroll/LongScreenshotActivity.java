@@ -16,8 +16,6 @@
 
 package com.android.systemui.screenshot.scroll;
 
-import static com.android.systemui.Flags.deleteAfterScrollCapture;
-
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityOptions;
@@ -232,7 +230,6 @@ public class LongScreenshotActivity extends Activity {
     }
 
     private void onLongScreenshotReceived(LongScreenshot longScreenshot) {
-        Log.i(TAG, "Completed: " + longScreenshot);
         mLongScreenshot = longScreenshot;
         Drawable drawable = mLongScreenshot.getDrawable();
         mPreview.setImageDrawable(drawable);
@@ -247,8 +244,7 @@ public class LongScreenshotActivity extends Activity {
                 1 - (mLongScreenshot.getBottom() - mLongScreenshot.getPageHeight())
                         / (float) mLongScreenshot.getHeight());
 
-        Log.i(TAG, "topFraction: " + topFraction);
-        Log.i(TAG, "bottomFraction: " + bottomFraction);
+        Log.i(TAG, "topFraction: " + topFraction + ", bottomFraction: " + bottomFraction);
 
         mEnterTransitionView.setImageDrawable(drawable);
         OneShotPreDrawListener.add(mEnterTransitionView, () -> {
@@ -358,7 +354,7 @@ public class LongScreenshotActivity extends Activity {
             mActionIntentCreator.createEdit(uri, intent -> {
                 mActionExecutor.launchIntentAsync(
                         intent,
-                        mScreenshotUserHandle, false,
+                        mScreenshotUserHandle,
                         /* activityOptions */ null, /* transitionCoordinator */ null);
             });
 
@@ -409,7 +405,7 @@ public class LongScreenshotActivity extends Activity {
 
     private void doShare(Uri uri) {
         Intent shareIntent = mActionIntentCreator.createShare(uri);
-        mActionExecutor.launchIntentAsync(shareIntent, mScreenshotUserHandle, false,
+        mActionExecutor.launchIntentAsync(shareIntent, mScreenshotUserHandle,
                 /* activityOptions */ null, /* transitionCoordinator */ null);
     }
 
@@ -467,8 +463,7 @@ public class LongScreenshotActivity extends Activity {
             Log.e(TAG, "failed to export", e);
             return;
         }
-        if (deleteAfterScrollCapture() && mOriginalScreenshotUri != null
-                && !Uri.EMPTY.equals(mOriginalScreenshotUri)) {
+        if (mOriginalScreenshotUri != null) {
             Log.i(TAG,
                     "Scroll capture saved, deleting original screenshot " + mOriginalScreenshotUri);
             getContentResolver().delete(mOriginalScreenshotUri, null, null);

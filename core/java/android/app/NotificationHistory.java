@@ -15,6 +15,7 @@
  */
 package android.app;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -31,9 +32,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * @hide
- */
+@Hide
 public final class NotificationHistory implements Parcelable {
 
     /**
@@ -256,7 +255,7 @@ public final class NotificationHistory implements Parcelable {
             mParcel.setDataPosition(0);
             mParcel.appendFrom(data, data.dataPosition(), listByteLength);
             mParcel.setDataSize(mParcel.dataPosition());
-            if (positionInParcel > mParcel.dataSize()) {
+            if (positionInParcel < 0 || positionInParcel > mParcel.dataSize()) {
                 throw new IllegalStateException(
                     "Obtained an invalid position value(" + positionInParcel + " from Parcel.");
             }
@@ -318,7 +317,9 @@ public final class NotificationHistory implements Parcelable {
             if (!TextUtils.isEmpty(notification.getChannelName())) {
                 mStringsToWrite.add(notification.getChannelName());
             }
-            mStringsToWrite.add(notification.getChannelId());
+            if (!TextUtils.isEmpty(notification.getChannelId())) {
+                mStringsToWrite.add(notification.getChannelId());
+            }
             if (!TextUtils.isEmpty(notification.getConversationId())) {
                 mStringsToWrite.add(notification.getConversationId());
             }

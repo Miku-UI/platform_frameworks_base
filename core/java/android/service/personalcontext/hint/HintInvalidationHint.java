@@ -19,9 +19,11 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 
@@ -37,9 +39,11 @@ import java.util.UUID;
  * hold onto. Only the process that reported a hint is allowed to invalidate it, and it should be
  * sent with the same {@link android.service.personalcontext.RenderToken}s as the original hint.
  *
- * <p>The system will automatically convert this hint into a
- * {@link android.service.personalcontext.insight.HintInvalidationInsight} and deliver it to
- * components. Components can subscribe to get hint invalidation by adding
+ * <p>The system will automatically convert a single instance of this hint into a
+ * {@link android.service.personalcontext.insight.HintInvalidationInsight} (or a collection of these
+ * into a {@link android.service.personalcontext.insight.ListInsight} containing
+ * {@link android.service.personalcontext.insight.HintInvalidationInsight} instances), and delivers
+ * it to components. Components can subscribe to get hint invalidation by adding
  * {@link HintInvalidationHint} to a {@link HintFilter} ({@link HintFilter.Builder#addHintType}),
  * or by adding {@link android.service.personalcontext.insight.HintInvalidationInsight} to a
  * {@link android.service.personalcontext.insight.InsightFilter}
@@ -49,20 +53,23 @@ import java.util.UUID;
  *
  * <p>Components must not rely on hint invalidation, and must be tolerant of receiving hints and
  * insights with a hint that has been invalidated.
- * @hide
+ *
+ * @deprecated Hint invalidation is no longer supported. Understanders receive hints as a
+ *             stream of ongoing events and decide based on business logic to update
+ *             destinations, rather than relying on explicit hint invalidation events.
  */
+@Deprecated
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public final class HintInvalidationHint extends ContextHint {
     private static final String KEY_HINT_ID = "hint_id";
     private final UUID mInvalidatedHintId;
 
     /**
      * Creates a new {@link HintInvalidationHint}.
-     *
-     * @hide
      */
-    HintInvalidationHint(
+    @Hide
+    public HintInvalidationHint(
             @NonNull ConstructorParams baseParams, @NonNull UUID invalidatedHintId) {
         super(baseParams);
         mInvalidatedHintId = invalidatedHintId;
@@ -70,23 +77,36 @@ public final class HintInvalidationHint extends ContextHint {
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     HintInvalidationHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         this(
                 baseParams,
                 UUID.fromString(bundle.getString(KEY_HINT_ID)));
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    HintInvalidationHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                UUID.fromString(src.readString8()));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeString8(mInvalidatedHintId.toString());
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_HINT_INVALIDATION;
     }
 
-    /** Get the ID of the {@link ContextHint} that this hint invalidates. */
+    /**
+     * Get the ID of the {@link ContextHint} that this hint invalidates.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public UUID getInvalidatedHintId() {
         return mInvalidatedHintId;
@@ -103,7 +123,7 @@ public final class HintInvalidationHint extends ContextHint {
     /**
      * Builder used to create a {@link HintInvalidationHint}.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     public static final class Builder {
         private final ConstructorParams.Builder mBaseBuilder = new ConstructorParams.Builder();
         private final UUID mInvalidatedHintId;
@@ -112,6 +132,7 @@ public final class HintInvalidationHint extends ContextHint {
          * Creates an instance of {@link Builder} with the id of the {@link ContextHint} to be
          * invalidated.
          */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         public Builder(@NonNull UUID invalidatedHintId) {
             requireNonNull(invalidatedHintId, "invalidatedHintId must be provided");
             mInvalidatedHintId = invalidatedHintId;
@@ -123,6 +144,7 @@ public final class HintInvalidationHint extends ContextHint {
          * <p>This is equivalent to calling {@link Builder#Builder(UUID)} with the id of the hint
          * being provided.
          */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         public Builder(@NonNull ContextHint invalidatedHint) {
             this(requireNonNull(invalidatedHint, "invalidatedHint must be provided")
                     .getHintId());
@@ -133,6 +155,7 @@ public final class HintInvalidationHint extends ContextHint {
          *
          * @param token the token to add
          */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);
@@ -142,6 +165,7 @@ public final class HintInvalidationHint extends ContextHint {
         /**
          * @return the built {@link HintInvalidationHint}.
          */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public HintInvalidationHint build() {
             return new HintInvalidationHint(mBaseBuilder.build(), mInvalidatedHintId);

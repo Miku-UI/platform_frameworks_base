@@ -20,6 +20,7 @@ import static android.content.Context.BIND_FOREGROUND_SERVICE;
 import static android.content.Context.BIND_INCLUDE_CAPABILITIES;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ambientcontext.AmbientContextEvent;
 import android.app.ambientcontext.AmbientContextEventRequest;
 import android.content.ComponentName;
@@ -41,12 +42,27 @@ final class DefaultRemoteAmbientContextDetectionService
     private static final String TAG =
             DefaultRemoteAmbientContextDetectionService.class.getSimpleName();
 
+    @Nullable
+    private volatile ConnectionListener mConnectionListener;
+    // Tracks whether this connector instance has connected before. When shouldDeferUnbindOnCrash()
+    // is true, ServiceConnector.binderDied() clears mService and only calls dispatchOnBinderDied(),
+    // so no onServiceConnectionStatusChanged(service, false) is delivered before the rebind.
+    // Therefore, "second connect" rather than "connect after disconnect" is the signal
+    // for reconnection.
+    private volatile boolean mConnectedBefore;
+
     DefaultRemoteAmbientContextDetectionService(Context context, ComponentName serviceName,
             int userId) {
+        this(context, serviceName, userId, null);
+    }
+
+    DefaultRemoteAmbientContextDetectionService(Context context, ComponentName serviceName,
+            int userId, @Nullable ConnectionListener connectionListener) {
         super(context, new Intent(
                 AmbientContextDetectionService.SERVICE_INTERFACE).setComponent(serviceName),
                 BIND_FOREGROUND_SERVICE | BIND_INCLUDE_CAPABILITIES, userId,
                 IAmbientContextDetectionService.Stub::asInterface);
+        mConnectionListener = connectionListener;
 
         // Bind right away
         connect();
@@ -56,6 +72,30 @@ final class DefaultRemoteAmbientContextDetectionService
     protected long getAutoDisconnectTimeoutMs() {
         // Disable automatic unbinding.
         return -1;
+    }
+
+    @Override
+    protected boolean shouldDeferUnbindOnCrash() {
+        return Flags.ambientContextFixSetupChecking();
+    }
+
+    @Override
+    public void setConnectionListener(@Nullable ConnectionListener listener) {
+        mConnectionListener = listener;
+    }
+
+    @Override
+    protected void onServiceConnectionStatusChanged(
+            @NonNull IAmbientContextDetectionService service, boolean isConnected) {
+        Slog.d(TAG, "onServiceConnectionStatusChanged: isConnected = " + isConnected);
+        if (isConnected) {
+            boolean isReconnection = mConnectedBefore;
+            mConnectedBefore = true;
+            ConnectionListener listener = mConnectionListener;
+            if (isReconnection && listener != null) {
+                listener.onServiceConnected();
+            }
+        }
     }
 
     @Override

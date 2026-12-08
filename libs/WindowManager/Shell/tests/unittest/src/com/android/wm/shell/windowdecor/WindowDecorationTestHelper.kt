@@ -22,6 +22,7 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.Region
 import android.hardware.input.InputManager
@@ -34,8 +35,11 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
 import android.view.WindowManager.LayoutParams
+import android.view.WindowlessWindowManager
+import android.window.WindowContainerToken
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.testing.wm.util.StubTransaction
+import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.MultiDisplayDragMoveIndicatorController
@@ -43,11 +47,12 @@ import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.desktopmode.DesktopModeUiEventLogger
 import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFreeformTask
+import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFullscreenTask
 import com.android.wm.shell.desktopmode.DesktopUserRepositories
 import com.android.wm.shell.desktopmode.FakeShellDesktopState
 import com.android.wm.shell.desktopmode.ShellDesktopState
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
-import com.android.wm.shell.recents.PerDisplayRecentsTransitionStateListener
+import com.android.wm.shell.recents.RecentsTransitionStateTracker
 import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
@@ -55,6 +60,9 @@ import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.transition.FocusTransitionObserver
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.WindowDecorationTestHelper.TestHeaderDimensions.Companion.CUSTOMIZABLE_REGION_MARGIN_START
+import com.android.wm.shell.windowdecor.caption.appheader.AppHeaderViewHolder
+import com.android.wm.shell.windowdecor.caption.util.DefaultHeaderDimensions
+import com.android.wm.shell.windowdecor.caption.util.HeaderDimensions
 import com.android.wm.shell.windowdecor.common.CaptionVisibilityHelper
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil
 import com.android.wm.shell.windowdecor.common.DrawableInsets
@@ -65,9 +73,8 @@ import com.android.wm.shell.windowdecor.common.viewhost.DefaultWindowDecorViewHo
 import com.android.wm.shell.windowdecor.common.viewhost.SurfaceControlViewHostAdapter
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier
-import com.android.wm.shell.windowdecor.viewholder.AppHeaderViewHolder
-import com.android.wm.shell.windowdecor.viewholder.util.HeaderDimensions
-import com.android.wm.shell.windowdecor.viewholder.util.LargeHeaderDimensions
+import com.android.wm.shell.windowdecor.dragresize.MultiDisplayVeiledResizeTaskPositioner
+import java.util.Optional
 import kotlinx.coroutines.CoroutineScope
 import org.mockito.kotlin.mock
 
@@ -103,6 +110,12 @@ object WindowDecorationTestHelper {
         }
     }
 
+    /** Creates a fullscreen task that is requesting immersive mode (status bar hidden). */
+    fun createImmersiveFullscreenTask(displayId: Int = Display.DEFAULT_DISPLAY): RunningTaskInfo =
+        createFullscreenTask(displayId = displayId).apply {
+            requestedVisibleTypes = requestedVisibleTypes and WindowInsets.Type.statusBars().inv()
+        }
+
     /** Adds an inset source of the given type to the [InsetsState]. */
     fun InsetsState.addInsetsSource(@WindowInsets.Type.InsetsType type: Int, visible: Boolean) {
         InsetsSource(/* id= */ 0, type).also {
@@ -137,12 +150,15 @@ object WindowDecorationTestHelper {
             AppHeaderViewHolder.DefaultFactory(),
         windowDecorationExclusionTracker: WindowDecorationGestureExclusionTracker = mock(),
         pinnedLayerController: PinnedLayerController = mock(),
-        recentsTransitionStateListener: PerDisplayRecentsTransitionStateListener = mock(),
+        recentsTransitionStateTracker: RecentsTransitionStateTracker = mock(),
+        statusBarHoverPositionProvider: (Int) -> Optional<PointF> = { Optional.empty() },
+        shouldLatchTaskFocus: (RunningTaskInfo) -> Boolean = { false },
+        rootTaskDisplayAreaOrganizer: RootTaskDisplayAreaOrganizer = mock(),
     ): TestWindowDecoration {
         val viewHostSupplier = TestWindowDecorViewHostSupplier(scope)
         val decoration =
             DefaultWindowDecoration(
-                taskInfo = taskInfo,
+                initialTaskInfo = taskInfo,
                 taskSurface = SurfaceControl(),
                 context = context,
                 userContext = context,
@@ -161,7 +177,7 @@ object WindowDecorationTestHelper {
                 transitions = mock(),
                 choreographer = mock(),
                 syncQueue = mock(),
-                rootTaskDisplayAreaOrganizer = mock(),
+                rootTaskDisplayAreaOrganizer = rootTaskDisplayAreaOrganizer,
                 windowDecorViewHostSupplier = viewHostSupplier,
                 multiInstanceHelper = mock(),
                 windowDecorCaptionRepository = mock(),
@@ -172,15 +188,17 @@ object WindowDecorationTestHelper {
                 windowDecorationActions = windowDecorationActions,
                 appToWebRepository = mock(),
                 captionVisibilityHelper = captionVisibilityHelper,
-                windowManagerWrapper = mock(),
                 lockTaskChangeListener = mock(),
                 surfaceControlTransactionSupplier = { StubTransaction() },
                 appHeaderViewHolderFactory = appHeaderViewHolderFactory,
                 pinnedLayerController = pinnedLayerController,
                 focusTransitionObserver = mock<FocusTransitionObserver>(),
-                recentsTransitionStateListener = recentsTransitionStateListener,
+                recentsTransitionStateTracker = recentsTransitionStateTracker,
+                statusBarHoverPositionProvider = statusBarHoverPositionProvider,
+                shouldLatchTaskFocus = shouldLatchTaskFocus,
                 desktopTasksController = mock(),
                 decorThemeUtilFactory = DecorThemeUtil.Factory(),
+                bubbleFeatureConfig = mock(),
             )
         val wrapped = decoration.wrapped()
         val positioner =
@@ -243,7 +261,9 @@ object WindowDecorationTestHelper {
             for (vh in viewHosts) {
                 val rootView = vh.viewHostAdapter.viewHost?.view ?: continue
                 val lp = rootView.layoutParams as? LayoutParams ?: continue
-                if (!lp.title.contains(taskId.toString())) continue
+                if (!lp.title.contains(taskId.toString()) && !lp.title.startsWith("Caption of ")) {
+                    continue
+                }
                 val view = rootView.findViewById<View>(id) ?: continue
                 return view
             }
@@ -272,11 +292,16 @@ object WindowDecorationTestHelper {
          */
         class TestSurfaceControlViewHostAdapter(context: Context, display: Display) :
             SurfaceControlViewHostAdapter(context, display) {
-            override fun updateView(view: View, attrs: LayoutParams) {
+            override fun updateView(
+                view: View,
+                attrs: LayoutParams,
+                taskToken: WindowContainerToken?,
+                callback: WindowlessWindowManager.ResizeCompleteCallback?,
+            ) {
                 val lp = LayoutParams()
                 lp.copyFrom(attrs)
                 lp.inputFeatures = lp.inputFeatures and LayoutParams.INPUT_FEATURE_SPY.inv()
-                super.updateView(view, lp)
+                super.updateView(view, lp, taskToken, callback)
             }
         }
     }
@@ -290,10 +315,10 @@ object WindowDecorationTestHelper {
         /** Relayouts the window decoration. */
         fun relayout(taskInfo: RunningTaskInfo) {
             defaultWindowDecoration.relayout(
-                taskInfo = taskInfo,
+                targetTaskInfo = taskInfo,
                 startT = StubTransaction(),
                 finishT = StubTransaction(),
-                applyStartTransactionOnDraw = true,
+                applyStartTransactionOnDraw = taskInfo.isFreeform,
                 shouldSetTaskVisibilityPositionAndCrop = false,
                 hasGlobalFocus = taskInfo.isFocused,
                 displayExclusionRegion = Region.obtain(),
@@ -341,6 +366,16 @@ object WindowDecorationTestHelper {
             callback: (CharSequence, Bitmap) -> Unit,
         ) = callback.invoke("Test", mock())
 
+        override suspend fun getAppName(taskInfo: RunningTaskInfo) = "Test"
+
+        override fun getAppName(taskInfo: RunningTaskInfo, callback: (CharSequence) -> Unit) =
+            callback.invoke("Test")
+
+        override fun loadIfInvalid(
+            taskInfo: RunningTaskInfo,
+            callback: (CharSequence, Bitmap) -> Unit,
+        ) = callback.invoke("Test ${taskInfo.taskId}", mock())
+
         override suspend fun getVeilIcon(taskInfo: RunningTaskInfo): Bitmap = mock()
 
         override fun onWindowDecorCreated(taskInfo: RunningTaskInfo) {
@@ -367,6 +402,7 @@ object WindowDecorationTestHelper {
             onLongClickListener: View.OnLongClickListener,
             onCaptionGenericMotionListener: View.OnGenericMotionListener,
             onMaximizeHoverAnimationFinishedListener: () -> Unit,
+            onOpenMenuClickedListener: () -> Unit,
             desktopModeUiEventLogger: DesktopModeUiEventLogger,
             dimensions: HeaderDimensions,
             focusTransitionObserver: FocusTransitionObserver,
@@ -380,6 +416,7 @@ object WindowDecorationTestHelper {
                 onLongClickListener,
                 onCaptionGenericMotionListener,
                 onMaximizeHoverAnimationFinishedListener,
+                onOpenMenuClickedListener,
                 desktopModeUiEventLogger,
                 overrideDimensions,
                 focusTransitionObserver,
@@ -393,23 +430,21 @@ object WindowDecorationTestHelper {
      * them from a context.
      */
     class TestHeaderDimensions
-    private constructor(private val largeHeaderDimensions: LargeHeaderDimensions) :
-        HeaderDimensions by largeHeaderDimensions {
+    private constructor(private val defaultHeaderDimensions: DefaultHeaderDimensions) :
+        HeaderDimensions by defaultHeaderDimensions {
 
-        constructor(resources: Resources) : this(LargeHeaderDimensions(resources))
+        constructor(resources: Resources) : this(DefaultHeaderDimensions(resources))
 
         override val height: Int = APP_HEADER_HEIGHT
-        override val buttonCornerRadius: Int = 16
+        override val windowControlButtonCornerRadius: Int = 16
         override val appNameMaxWidth: Int = 130
         override val expandMenuErrorImageWidth: Int = 16
         override val expandMenuErrorImageMargin: Int = 8
         override val appChipBackgroundInsets: DrawableInsets = DrawableInsets(0, 0, 0, 0)
-        override val minimizeBackgroundInsets: DrawableInsets = DrawableInsets(0, 0, 0, 0)
-        override val maximizeBackgroundInsets: DrawableInsets = DrawableInsets(0, 0, 0, 0)
-        override val closeBackgroundInsets: DrawableInsets = DrawableInsets(0, 0, 0, 0)
-        override val windowControlButtonWidth: Int = BUTTON_SIZE
-        override val windowControlButtonHeight: Int = BUTTON_SIZE
-        override val windowControlButtonPadding: Rect = Rect(12, 12, 12, 12)
+        override val windowControlButtonBackgroundInsets: DrawableInsets =
+            DrawableInsets(0, 0, 0, 0)
+        override val windowControlButtonSize: Int = BUTTON_SIZE
+        override val windowControlButtonPadding: Int = 12
         override val windowControlButtonMarginEnd: Int = 8
         override val customizableRegionMarginStart: Int = CUSTOMIZABLE_REGION_MARGIN_START
         override val customizableRegionMarginEnd: Int = 10

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -35,27 +36,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.android.internal.R
 import com.android.systemui.inputmethod.ui.viewmodel.ImeSwitcherMenuViewModel
 import com.android.systemui.lifecycle.rememberActivated
+import com.android.systemui.res.R
+import com.android.systemui.shade.ui.ShadeColors
 
 /**
  * The large-screen UI for the content of the IME Switcher Menu Dialog.
  *
  * @param viewModelFactory the factory to create a view model.
+ * @param testTag the tag used for testing.
  * @param dismissAction the action to invoke when the UI should be dismissed.
  */
 @Composable
 fun LargeScreenImeSwitcherMenuContent(
     viewModelFactory: (context: Context) -> ImeSwitcherMenuViewModel,
+    testTag: String,
     /** Callback when the UI should be dismissed. */
     dismissAction: () -> Unit,
 ) {
@@ -72,13 +79,24 @@ fun LargeScreenImeSwitcherMenuContent(
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clip(
+                    RoundedCornerShape(dimensionResource(R.dimen.ime_switcher_menu_corner_radius))
+                )
+                .background(
+                    Color(
+                        ShadeColors.shadePanel(
+                            context = context,
+                            blurSupported = false,
+                            withScrim = false,
+                        )
+                    )
+                )
                 .padding(MenuDimensions.InternalPadding)
                 .semantics {
                     paneTitle = paneTitleDescription
                     testTagsAsResourceId = true
                 }
-                .testTag("container"),
+                .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Header(
@@ -90,7 +108,6 @@ fun LargeScreenImeSwitcherMenuContent(
                     }
                 }
         )
-        Spacer(modifier = Modifier.size(MenuDimensions.AfterHeaderSpace))
         Column(
             modifier =
                 Modifier.weight(weight = 1f, fill = false).testTag("large_screen_ime_switcher_menu")
@@ -114,8 +131,7 @@ fun LargeScreenImeSwitcherMenuContent(
  */
 @Composable
 private fun Header(settingsButtonAction: (() -> Unit)?) {
-    val title =
-        stringResource(com.android.systemui.res.R.string.input_method_switcher_title_large_screen)
+    val title = stringResource(R.string.input_method_switcher_title_large_screen)
     val settingsButtonDescription = stringResource(R.string.input_method_language_settings)
     Row(
         modifier = Modifier.fillMaxWidth().padding(MenuDimensions.HeaderInternalPadding),
@@ -127,7 +143,7 @@ private fun Header(settingsButtonAction: (() -> Unit)?) {
             text = title,
             modifier = Modifier.align(Alignment.CenterVertically),
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
         )
         val endContentModifier = Modifier.size(MenuDimensions.HeaderButtonSize)
@@ -152,5 +168,4 @@ private object MenuDimensions {
     val InternalPadding = PaddingValues(vertical = 14.dp)
     val HeaderInternalPadding = PaddingValues(horizontal = 14.dp)
     val HeaderButtonSize = 36.dp
-    val AfterHeaderSpace = 8.dp
 }

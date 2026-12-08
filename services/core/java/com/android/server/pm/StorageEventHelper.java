@@ -20,13 +20,13 @@ import static android.content.pm.parsing.ApkLiteParseUtils.isApkFile;
 import static android.os.storage.StorageManager.FLAG_STORAGE_CE;
 import static android.os.storage.StorageManager.FLAG_STORAGE_DE;
 import static android.os.storage.StorageManager.FLAG_STORAGE_EXTERNAL;
-
 import static com.android.server.pm.PackageManagerService.DEBUG_INSTALL;
 import static com.android.server.pm.PackageManagerService.SCAN_INITIAL;
 import static com.android.server.pm.PackageManagerService.TAG;
 import static com.android.server.pm.PackageManagerServiceUtils.logCriticalInfo;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ApplicationExitInfo;
 import android.app.ResourcesManager;
 import android.content.pm.PackageManager;
@@ -45,15 +45,14 @@ import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.Slog;
-
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import com.android.internal.policy.AttributeCache;
 import com.android.internal.util.IndentingPrintWriter;
 import com.android.server.StorageManagerInternal;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
-
 import java.io.File;
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -72,8 +71,14 @@ public final class StorageEventHelper extends StorageEventListener {
     // TODO(b/198166813): remove PMS dependency
     public StorageEventHelper(PackageManagerService pm, DeletePackageHelper deletePackageHelper,
             RemovePackageHelper removePackageHelper) {
+        this(pm, new BroadcastHelper(pm.mInjector), deletePackageHelper, removePackageHelper);
+    }
+
+    @VisibleForTesting
+    StorageEventHelper(PackageManagerService pm, BroadcastHelper broadcastHelper,
+            DeletePackageHelper deletePackageHelper, RemovePackageHelper removePackageHelper) {
         mPm = pm;
-        mBroadcastHelper = new BroadcastHelper(mPm.mInjector);
+        mBroadcastHelper = broadcastHelper;
         mDeletePackageHelper = deletePackageHelper;
         mRemovePackageHelper = removePackageHelper;
     }
@@ -102,7 +107,7 @@ public final class StorageEventHelper extends StorageEventListener {
     }
 
     @Override
-    public void onVolumeForgotten(String fsUuid) {
+    public void onVolumeForgotten(@Nullable String fsUuid) {
         if (TextUtils.isEmpty(fsUuid)) {
             Slog.e(TAG, "Forgetting internal storage is probably a mistake; ignoring");
             return;
@@ -139,7 +144,8 @@ public final class StorageEventHelper extends StorageEventListener {
         mPm.mHandler.post(() -> loadPrivatePackagesInner(vol));
     }
 
-    private void loadPrivatePackagesInner(VolumeInfo vol) {
+    @VisibleForTesting
+    void loadPrivatePackagesInner(VolumeInfo vol) {
         final String volumeUuid = vol.fsUuid;
         if (TextUtils.isEmpty(volumeUuid)) {
             Slog.e(TAG, "Loading internal storage is probably a mistake; ignoring");
@@ -161,7 +167,7 @@ public final class StorageEventHelper extends StorageEventListener {
         for (PackageStateInternal ps : packages) {
             freezers.add(mPm.freezePackage(ps.getPackageName(), UserHandle.USER_ALL,
                     "loadPrivatePackagesInner", ApplicationExitInfo.REASON_OTHER,
-                    null /* request */));
+                    ApplicationExitInfo.SUBREASON_VOLUME_MOUNT, null /* request */));
             try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
                 final AndroidPackage pkg;
                 try {
@@ -244,7 +250,8 @@ public final class StorageEventHelper extends StorageEventListener {
         mPm.mHandler.post(() -> unloadPrivatePackagesInner(vol));
     }
 
-    private void unloadPrivatePackagesInner(VolumeInfo vol) {
+    @VisibleForTesting
+    void unloadPrivatePackagesInner(VolumeInfo vol) {
         final String volumeUuid = vol.fsUuid;
         if (TextUtils.isEmpty(volumeUuid)) {
             Slog.e(TAG, "Unloading internal storage is probably a mistake; ignoring");
@@ -265,7 +272,8 @@ public final class StorageEventHelper extends StorageEventListener {
 
                     try (PackageFreezer freezer = mPm.freezePackageForDelete(ps.getPackageName(),
                              UserHandle.USER_ALL, deleteFlags,
-                            "unloadPrivatePackagesInner", ApplicationExitInfo.REASON_OTHER)) {
+                            "unloadPrivatePackagesInner", ApplicationExitInfo.REASON_OTHER,
+                            ApplicationExitInfo.SUBREASON_VOLUME_UNMOUNT)) {
                         if (mDeletePackageHelper.deletePackageLIF(ps.getPackageName(), null, false,
                                 userIds, deleteFlags, new PackageRemovedInfo(), false,
                                 Process.SYSTEM_UID)) {

@@ -27,8 +27,6 @@ import com.android.systemui.common.shared.model.ContentDescription.Companion.loa
 import com.android.systemui.common.shared.model.Text
 import com.android.systemui.common.shared.model.Text.Companion.loadText
 import com.android.systemui.coroutines.collectLastValue
-import com.android.systemui.flags.FakeFeatureFlagsClassic
-import com.android.systemui.flags.Flags
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.qs.tileimpl.QSTileImpl.ResourceIcon
 import com.android.systemui.res.R
@@ -49,6 +47,7 @@ import com.android.systemui.statusbar.pipeline.mobile.util.FakeMobileMappingsPro
 import com.android.systemui.statusbar.pipeline.shared.data.model.DefaultConnectionModel
 import com.android.systemui.statusbar.pipeline.shared.data.repository.connectivityRepository
 import com.android.systemui.statusbar.pipeline.shared.data.repository.fake
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.ConnectivityInteractor
 import com.android.systemui.statusbar.pipeline.shared.ui.model.InternetTileModel
 import com.android.systemui.statusbar.pipeline.shared.ui.model.SignalIcon
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.InternetTileViewModel.Companion.NOT_CONNECTED_NETWORKS_UNAVAILABLE
@@ -99,11 +98,6 @@ class InternetTileViewModelTest : SysuiTestCase() {
 
     private val mobileContextProvider = mock<MobileContextProvider>()
 
-    private val flags =
-        FakeFeatureFlagsClassic().also {
-            it.set(Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS, true)
-        }
-
     private val internet = context.getString(R.string.quick_settings_internet_label)
 
     @Before
@@ -122,17 +116,15 @@ class InternetTileViewModelTest : SysuiTestCase() {
             activeMobileDataSubscriptionId.value = SUB_1_ID
             setMobileConnectionRepositoryMap(mapOf(SUB_1_ID to mobileConnectionRepository))
         }
-
         mobileIconsInteractor =
             MobileIconsInteractorImpl(
                 mobileConnectionsRepository,
                 carrierConfigTracker,
                 tableLogBuffer,
-                connectivityRepository,
+                ConnectivityInteractor(connectivityRepository),
                 userSetupRepo,
                 testScope.backgroundScope,
                 context,
-                flags,
             )
 
         underTest =

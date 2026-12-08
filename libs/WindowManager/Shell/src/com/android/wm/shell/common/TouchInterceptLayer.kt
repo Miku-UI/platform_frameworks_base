@@ -29,10 +29,16 @@ import android.view.WindowInputChannelParams
 import android.view.WindowManager
 import android.view.WindowManagerGlobal
 import android.window.InputTransferToken
+import com.android.internal.annotations.VisibleForTesting
 
 /** Manages a touchable surface that is intended to intercept touches, but does not draw */
 class TouchInterceptLayer(val name: String = TAG) {
     private var clientToken: IBinder? = null
+
+    @get:VisibleForTesting
+    val tokenForTesting: IBinder?
+        get() = clientToken
+
     private var inputChannel: InputChannel? = null
     private var inputEventReceiver: InputEventReceiver? = null
     private var layerLeash: SurfaceControl? = null
@@ -67,16 +73,17 @@ class TouchInterceptLayer(val name: String = TAG) {
         // Create a new input channel to receive input
         val windowSession = WindowManagerGlobal.getWindowSession()
         val inputTransferToken = InputTransferToken()
-        val params = WindowInputChannelParams().apply {
-            this.displayId = displayId
-            surface = layer
-            clientToken = this@TouchInterceptLayer.clientToken
-            this.inputTransferToken = inputTransferToken
-            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-            inputHandleName = name
-        }
+        val params =
+            WindowInputChannelParams().apply {
+                this.displayId = displayId
+                surface = layer
+                clientToken = this@TouchInterceptLayer.clientToken
+                this.inputTransferToken = inputTransferToken
+                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                privateFlags = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
+                inputHandleName = name
+            }
         inputChannel = windowSession.grantInputChannel(params)
 
         // Create an input event receiver and proxy calls to the provided listeners
@@ -89,7 +96,14 @@ class TouchInterceptLayer(val name: String = TAG) {
                     super.onInputEvent(event)
                 }
 
-                override fun onDragEvent(isExiting: Boolean, x: Float, y: Float, displayId: Int) {
+                override fun onDragEvent(
+                    isExiting: Boolean,
+                    x: Float,
+                    y: Float,
+                    displayId: Int,
+                    inputSource: Int,
+                    metaState: Int,
+                ) {
                     val dragEvent =
                         DragEvent.obtain(
                             if (isExiting) DragEvent.ACTION_DRAG_EXITED
@@ -100,6 +114,8 @@ class TouchInterceptLayer(val name: String = TAG) {
                             0f /* offsetY */,
                             displayId,
                             0 /* flags */,
+                            inputSource,
+                            metaState,
                             null /* localState */,
                             null /* description */,
                             null /* data */,

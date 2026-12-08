@@ -29,16 +29,12 @@ import java.util.Set;
 /**
  * Class used to identify the authority of the {@link EnforcingAdmin} based on a certain role/roles
  * it holds.
- *
- * @hide
  */
 @SystemApi
 public final class RoleAuthority extends Authority {
     private final Set<String> mRoles;
 
-    /**
-     * Constructor for a role authority that accepts the list of roles held by the admin.
-     */
+    /** Constructor for a role authority that accepts the list of roles held by the admin. */
     public RoleAuthority(@NonNull Set<String> roles) {
         mRoles = new HashSet<>(Objects.requireNonNull(roles));
     }
@@ -51,9 +47,7 @@ public final class RoleAuthority extends Authority {
         }
     }
 
-    /**
-     * Returns the list of roles held by the associated admin.
-     */
+    /** Returns the list of roles held by the associated admin. */
     @NonNull
     public Set<String> getRoles() {
         return mRoles;

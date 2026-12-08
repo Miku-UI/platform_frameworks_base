@@ -65,6 +65,7 @@ class CommandlineTest(unittest.TestCase):
         [
             "-o",
             "output.xml",
+            "--output-legacy-xml",
             "--alias",
             "aliases.json",
             "--fallback",
@@ -76,6 +77,7 @@ class CommandlineTest(unittest.TestCase):
     )
 
     self.assertEqual("output.xml", args.outfile)
+    self.assertTrue(args.output_legacy_xml)
 
     self.assertEqual(1, len(args.aliases))
     self.assertEqual("sans-serif-thin", args.aliases[0].name)
@@ -94,6 +96,86 @@ class CommandlineTest(unittest.TestCase):
     self.assertTrue(args.families[0].name in names)
     self.assertTrue(args.families[1].name in names)
     self.assertTrue(args.families[2].name in names)
+
+  def test_commandline_default_false(self):
+    filemap = {
+        "aliases.json": """[{"name": "sans-serif-thin", "to": "sans-serif", "weight": 100}]""",
+        "fallbacks.json": """[{"lang": "und-Arab"}]""",
+        "family.json": """[{
+          "name": "sans-serif",
+          "fonts": [{
+            "file": "Roboto-Regular.ttf",
+            "weight": "400",
+            "style": "normal"
+          }]
+        }]""",
+    }
+    args = commandline.parse_commandline(
+        [
+            "-o",
+            "output.xml",
+            "--alias",
+            "aliases.json",
+            "--fallback",
+            "fallbacks.json",
+            "family.json",
+        ],
+        functools.partial(CommandlineTest.fileread, filemap),
+    )
+    self.assertEqual("output.xml", args.outfile)
+    self.assertFalse(args.output_legacy_xml)
+
+  def test_commandline_enable_flag(self):
+    filemap = {
+        "aliases.json": """[
+          {"name": "arial", "to": "arimo"},
+          {"name": "arial", "to": "arvos", "if_flag_enabled": "RELEASE_ENABLE_ARVOS_FONT"}
+        ]""",
+        "fallbacks.json": """[{"lang": "und-Arab"}]""",
+        "family.json": """[{
+          "name": "sans-serif",
+          "fonts": [{
+            "file": "Roboto-Regular.ttf",
+            "weight": "400",
+            "style": "normal"
+          }]
+        }]""",
+    }
+    # Case 1: Flag NOT enabled -> stays arimo
+    args1 = commandline.parse_commandline(
+        [
+            "-o",
+            "output.xml",
+            "--alias",
+            "aliases.json",
+            "--fallback",
+            "fallbacks.json",
+            "family.json",
+        ],
+        functools.partial(CommandlineTest.fileread, filemap),
+    )
+    self.assertEqual(1, len(args1.aliases))
+    self.assertEqual("arial", args1.aliases[0].name)
+    self.assertEqual("arimo", args1.aliases[0].to)
+
+    # Case 2: Flag IS enabled -> overrides to arvos
+    args2 = commandline.parse_commandline(
+        [
+            "-o",
+            "output.xml",
+            "--alias",
+            "aliases.json",
+            "--fallback",
+            "fallbacks.json",
+            "--enable-flag",
+            "RELEASE_ENABLE_ARVOS_FONT",
+            "family.json",
+        ],
+        functools.partial(CommandlineTest.fileread, filemap),
+    )
+    self.assertEqual(1, len(args2.aliases))
+    self.assertEqual("arial", args2.aliases[0].name)
+    self.assertEqual("arvos", args2.aliases[0].to)
 
 
 if __name__ == "__main__":

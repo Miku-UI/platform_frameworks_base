@@ -15,6 +15,7 @@
  */
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -25,6 +26,7 @@ import android.graphics.Path;
 import android.graphics.animation.HasNativeInterpolator;
 import android.graphics.animation.NativeInterpolator;
 import android.graphics.animation.NativeInterpolatorFactory;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 import android.util.PathParser;
 import android.view.InflateException;
@@ -48,6 +50,7 @@ import com.android.internal.R;
  * </pre></blockquote></p>
  */
 @HasNativeInterpolator
+@RavenwoodKeepWholeClass
 public class PathInterpolator extends BaseInterpolator implements NativeInterpolator {
 
     // This governs how accurate the approximation of the Path is.
@@ -95,7 +98,7 @@ public class PathInterpolator extends BaseInterpolator implements NativeInterpol
         this(context.getResources(), context.getTheme(), attrs);
     }
 
-    /** @hide */
+    @Hide
     public PathInterpolator(Resources res, @Nullable Theme theme, @NonNull AttributeSet attrs) {
         TypedArray a;
         if (theme != null) {
@@ -236,7 +239,7 @@ public class PathInterpolator extends BaseInterpolator implements NativeInterpol
         return startY + (fraction * (endY - startY));
     }
 
-    /** @hide **/
+    @Hide
     @Override
     public long createNativeInterpolator() {
         return NativeInterpolatorFactory.createPathInterpolator(mX, mY);

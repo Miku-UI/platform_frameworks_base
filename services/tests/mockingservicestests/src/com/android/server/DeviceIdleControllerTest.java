@@ -79,14 +79,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.hardware.devicestate.DeviceState;
-import android.hardware.devicestate.DeviceStateManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.TriggerEvent;
 import android.hardware.TriggerEventListener;
+import android.hardware.devicestate.DeviceState;
+import android.hardware.devicestate.DeviceStateManager;
 import android.location.LocationManager;
 import android.location.LocationProvider;
 import android.net.ConnectivityManager;
@@ -929,7 +929,6 @@ public class DeviceIdleControllerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_NON_WAKE_UP_DEEP_ALARMS)
     public void testUseNonWakeUpDeepAlarms_disabledForNonWatch() {
         setupBoolResource(
                 com.android.internal.R.bool.device_idle_use_non_wakeup_deep_alarms,
@@ -952,7 +951,6 @@ public class DeviceIdleControllerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_NON_WAKE_UP_DEEP_ALARMS)
     public void testUseNonWakeUpDeepAlarms_watch_enabledWhenConfigEnabled() {
         setupBoolResource(
                 com.android.internal.R.bool.device_idle_use_non_wakeup_deep_alarms,
@@ -975,7 +973,6 @@ public class DeviceIdleControllerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_NON_WAKE_UP_DEEP_ALARMS)
     public void testUseNonWakeUpDeepAlarms_watch_disabledWhenConfigDisabled() {
         setupBoolResource(
                 com.android.internal.R.bool.device_idle_use_non_wakeup_deep_alarms,
@@ -997,28 +994,6 @@ public class DeviceIdleControllerTest {
                 eq("DeviceIdleController.deep"), any(), any(Handler.class));
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_ALLOW_NON_WAKE_UP_DEEP_ALARMS)
-    public void testUseNonWakeUpDeepAlarms_watch_disabledWhenFlagDisabled() {
-        setupBoolResource(
-                com.android.internal.R.bool.device_idle_use_non_wakeup_deep_alarms,
-                true);
-        setupPackageManagerFeature(PackageManager.FEATURE_WATCH, true);
-        resetDeviceIdleController();
-
-        assertFalse(mConstants.USE_NON_WAKE_UP_DEEP_ALARMS);
-
-        mDeviceIdleController.becomeActiveLocked("testing", 0);
-        verifyStateConditions(STATE_ACTIVE);
-        prepareForInactivity();
-        mDeviceIdleController.becomeInactiveIfAppropriateLocked();
-
-        verifyStateConditions(STATE_INACTIVE);
-        verify(mDeviceIdleController).scheduleAlarmLocked(eq(mConstants.INACTIVE_TIMEOUT));
-        verify(mAlarmManager).setWindow(
-                eq(AlarmManager.ELAPSED_REALTIME_WAKEUP), anyLong(), anyLong(),
-                eq("DeviceIdleController.deep"), any(), any(Handler.class));
-    }
 
     @Test
     public void testTransitionPastIdlePending_idleAfterInactiveIsNotZero() {
@@ -3067,7 +3042,6 @@ public class DeviceIdleControllerTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     public void testPowerSaveAllowlist_prefillIncludesPccApp() throws Exception {
         MockitoSession localSession =
                 mockitoSession()
@@ -3105,45 +3079,6 @@ public class DeviceIdleControllerTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testPowerSaveAllowlist_prefillExcludesPccApp_flagDisabled() throws Exception {
-        MockitoSession localSession =
-                mockitoSession()
-                        .mockStatic(SystemConfig.class)
-                        .strictness(Strictness.LENIENT)
-                        .startMocking();
-
-        try {
-            cleanupDeviceIdleController();
-            SystemConfig sysConfig = mock(SystemConfig.class);
-            ExtendedMockito.doReturn(sysConfig).when(SystemConfig::getInstance);
-
-            ArraySet<String> allowPower = new ArraySet<>();
-            allowPower.add(TEST_PCC_PACKAGE);
-            doReturn(allowPower).when(sysConfig).getAllowInPowerSave();
-            doReturn(new ArraySet<>()).when(sysConfig).getAllowInPowerSaveExceptIdle();
-
-            ApplicationInfo ai = new ApplicationInfo();
-            ai.packageName = TEST_PCC_PACKAGE;
-            ai.uid = TEST_MAIN_UID;
-            ai.pccUid = TEST_PCC_UID;
-            final PackageManager pm = getContext().getPackageManager();
-            reset(pm);
-            doReturn(ai).when(pm).getApplicationInfo(eq(TEST_PCC_PACKAGE), anyInt());
-
-            setupDeviceIdleController();
-
-            assertFalse(
-                    "PCC UID should NOT be pre-filled when flag is disabled",
-                    Arrays.stream(mDeviceIdleController.getAppIdWhitelistInternal())
-                            .anyMatch(id -> id == TEST_PCC_UID));
-        } finally {
-            localSession.finishMocking();
-        }
-    }
-
-    @Test
-    @RequiresFlagsEnabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
     @DisableFlags({Flags.FLAG_STOP_POWER_SAVE_TEMP_WHITELIST_BROADCAST})
     public void testTempAllowlist_includesPccApp_dynamic() throws Exception {
         doNothing().when(getContext()).sendBroadcastAsUser(any(), any(), any(), any());
@@ -3180,34 +3115,6 @@ public class DeviceIdleControllerTest {
                 TEST_PCC_PACKAGE, /* userId= */ 0);
         assertFalse(
                 "PCC UID should be removed",
-                mDeviceIdleController.mTempWhitelistAppIdEndTimes.indexOfKey(TEST_PCC_UID) >= 0);
-    }
-
-    @Test
-    @RequiresFlagsDisabled(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
-    public void testTempAllowlist_excludesPccApp_flagDisabled() throws Exception {
-        doNothing().when(getContext()).sendBroadcastAsUser(any(), any(), any(), any());
-        ApplicationInfo ai = new ApplicationInfo();
-        ai.packageName = TEST_PCC_PACKAGE;
-        ai.uid = TEST_MAIN_UID;
-        ai.pccUid = TEST_PCC_UID;
-
-        final PackageManager pm = getContext().getPackageManager();
-        reset(pm);
-        doReturn(ai).when(pm).getApplicationInfoAsUser(eq(TEST_PCC_PACKAGE), anyInt(), anyInt());
-
-        mDeviceIdleController.addPowerSaveTempAllowlistAppInternal(
-                /* callingUid= */ 1000,
-                TEST_PCC_PACKAGE,
-                /* durationMs= */ 10000,
-                TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_ALLOWED,
-                /* userId= */ 0,
-                /* sync= */ true,
-                REASON_OTHER,
-                /* reason= */ "test-disabled");
-
-        assertFalse(
-                "PCC UID " + TEST_PCC_UID + " should NOT be added when flag is disabled",
                 mDeviceIdleController.mTempWhitelistAppIdEndTimes.indexOfKey(TEST_PCC_UID) >= 0);
     }
 

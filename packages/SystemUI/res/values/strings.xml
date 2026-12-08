@@ -135,6 +135,12 @@
     <!-- Prompt for the USB dialog's cancel button [CHAR LIMIT=20] -->
     <string name="usb_device_dialog_cancel_button">Cancel</string>
 
+    <!-- Prompt for the USB device dialog. Used as UsbDevice name if it doesn't have product name and has manufacturer name [CHAR LIMIT=NONE] -->
+    <string name="usb_device_name_unknown_with_manufacturer_name">Unknown device from <xliff:g id="manufacturer_name" example="Google">%1$s</xliff:g></string>
+
+    <!-- Prompt for the USB device dialog. Used as UsbDevice name if it doesn't have product name and manufacturer name (vendor and product IDs are displayed in hexadecimal) [CHAR LIMIT=NONE] -->
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id">Unknown device [<xliff:g id="vendor_id" example="8087">%1$04X</xliff:g>:<xliff:g id="product_id" example="0033">%2$04X</xliff:g>]</string>
+
     <!-- View button label for USB dialogs.  [CHAR LIMIT=15] -->
     <string name="label_view">View</string>
 
@@ -189,6 +195,83 @@
     <!-- Button label for denying new USB device. [CHAR LIMIT=20] -->
     <string name="usb_authorization_deny">Don\'t allow</string>
 
+    <!-- Tooltip for USB Unspecified interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_unspecified">Unspecified class device</string>
+    <!-- Tooltip for USB Audio interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_audio">Audio class device</string>
+    <!-- Tooltip for USB Communications interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_communications">Communications class device</string>
+    <!-- Tooltip for USB Generic HID interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_hid">Input class device</string>
+    <!-- Tooltip for USB Keyboard interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_keyboard">Keyboard</string>
+    <!-- Tooltip for USB Mouse interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_mouse">Mouse</string>
+    <!-- Tooltip for USB Physical interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_physical">Physical class device</string>
+    <!-- Tooltip for USB Image interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_image">Image class device</string>
+    <!-- Tooltip for USB Printer interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_printer">Printer class device</string>
+    <!-- Tooltip for USB Storage interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_storage">Mass Storage class device</string>
+    <!-- Tooltip for USB Hub interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_hub">Hub class device</string>
+    <!-- Tooltip for USB CDC-Data interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_cdc_data">CDC-Data class device</string>
+    <!-- Tooltip for USB Smart Card interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_smart_card">Smart Card class device</string>
+    <!-- Tooltip for USB Content Security interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_content_security">Content Security class device</string>
+    <!-- Tooltip for USB Video interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_video">Video class device</string>
+    <!-- Tooltip for USB Webcam interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_webcam">Webcam</string>
+    <!-- Tooltip for USB Personal Healthcare interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_personal_healthcare">Personal Healthcare class device</string>
+    <!-- Tooltip for USB Audio/Video interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_audio_video">Audio/Video class device</string>
+    <!-- Tooltip for USB Billboard interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_billboard">Billboard class device</string>
+    <!-- Tooltip for USB Type-C Bridge interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_type_c_bridge">USB Type-C Bridge class device</string>
+    <!-- Tooltip for USB I3C Device interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_i3c">I3C Device class device</string>
+    <!-- Tooltip for USB Diagnostic Device interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_diagnostic">Diagnostic Device class device</string>
+    <!-- Tooltip for USB Wireless Controller interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_wireless_controller">Wireless Controller class device</string>
+    <!-- Tooltip for USB Miscellaneous interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_miscellaneous">Miscellaneous class device</string>
+    <!-- Tooltip for USB Application Specific interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_application_specific">Application Specific class device</string>
+    <!-- Tooltip for USB Vendor Specific interface [CHAR LIMIT=50] -->
+    <string name="usb_known_interface_vendor_specific">Vendor Specific class device</string>
+    <!-- Tooltip for composite USB device (multiple known interfaces) [CHAR LIMIT=30] -->
+    <string name="usb_known_interface_composite">USB Composite device</string>
+    <!-- Tooltip for generic USB device (no known interfaces) [CHAR LIMIT=30] -->
+    <string name="usb_known_interface_generic">USB device</string>
+
+    <!-- Info message for untrusted USB device authorization (single device) [CHAR LIMIT=none] -->
+    <string name="usb_untrusted_info_single">If you click allow, sign in within 60 seconds to fully trust this USB device. If you don\'t, you\'ll have to disconnect and reconnect it.</string>
+    <!-- Info message for untrusted USB device authorization (multiple devices) [CHAR LIMIT=none] -->
+    <string name="usb_untrusted_info_multi">If you click allow, sign in within 60 seconds to fully trust these USB devices. If you don\'t, you\'ll have to disconnect and reconnect them.</string>
+
+    <!-- Title of the dialog asking the user to allow an app to access a HID device [CHAR LIMIT=none] -->
+    <string name="hid_permission_dialog_title">Allow <xliff:g id="app_name" example="Settings">%1$s</xliff:g> to access a human interface device (HID)?</string>
+
+    <!-- Message of the dialog asking the user to allow an app to access a HID device [CHAR LIMIT=none] -->
+    <string name="hid_permission_dialog_message"><xliff:g id="app_name" example="Settings">%1$s</xliff:g> needs direct access to the following HID. Make sure you trust this app. Note that only one app can access your HID at a time.</string>
+
+    <!-- Button label to deny HID permission [CHAR LIMIT=20] -->
+    <string name="hid_permission_dialog_deny">Deny</string>
+
+    <!-- Button label to allow HID permission only this time [CHAR LIMIT=30] -->
+    <string name="hid_permission_dialog_only_this_time">Only this time</string>
+
+    <!-- Button label to always allow HID permission [CHAR LIMIT=30] -->
+    <string name="hid_permission_dialog_always_allow">Always allow</string>
+
     <!-- Title of confirmation dialog for wireless debugging [CHAR LIMIT=80] -->
     <string name="hdmi_cec_set_menu_language_title">Do you want to change the system language to <xliff:g id="language" example="German">%1$s</xliff:g>?</string>
 
@@ -203,9 +286,6 @@
 
     <!-- Button label to share wifi [CHAR_LIMIT=20] -->
     <string name="share_wifi_button_text">Share Wi\u2011Fi</string>
-
-    <!-- Button label to add a new network [CHAR_LIMIT=20] -->
-    <string name="add_network_button_text">Add network</string>
 
     <!-- Title of confirmation dialog for wireless debugging [CHAR LIMIT=NONE] -->
     <string name="wifi_debugging_title">Allow wireless debugging on this network?</string>
@@ -280,28 +360,26 @@
         your organization</string>
     <!-- Notification text displayed when screenshots are blocked by an IT admin. [CHAR LIMIT=100] -->
     <string name="screenshot_blocked_by_admin">Taking screenshots is blocked by your IT admin</string>
-    <!-- Label for UI element which allows copying the screenshot to clipboard [CHAR LIMIT=NONE] -->
-    <string name="screenshot_copy_label">Copy</string>
     <!-- Content description indicating that tapping the element will allow copying the screenshot to clipboard [CHAR LIMIT=NONE] -->
-    <string name="screenshot_copy_description">Copy screenshot to clipboard button</string>
+    <string name="screenshot_copy_description">Copy screenshot to clipboard</string>
+    <!-- Bottom notification text when a screenshot is copied to the clipboard. [CHAR LIMIT=20] -->
+    <string name="screenshot_copied_label">Screenshot copied</string>
     <!-- Label for UI element which allows editing the screenshot [CHAR LIMIT=30] -->
     <string name="screenshot_edit_label">Edit</string>
     <!-- Content description indicating that tapping the element will allow editing the screenshot [CHAR LIMIT=NONE] -->
-    <string name="screenshot_edit_description">Edit screenshot button</string>
-    <!-- Label for UI element which allows sharing the screenshot [CHAR LIMIT=30] -->
-    <string name="screenshot_share_label">Share</string>
+    <string name="screenshot_edit_description">Edit screenshot</string>
+    <!-- Title for screenshot window used for accessibility announcements [CHAR LIMIT=50] -->
+    <string name="screenshot_window_title">Screenshot preview</string>
     <!-- Content description indicating that tapping the element will allow sharing the screenshot [CHAR LIMIT=NONE] -->
-    <string name="screenshot_share_description">Share screenshot button</string>
+    <string name="screenshot_share_description">Share screenshot</string>
     <!-- Label for UI element which allows the user to capture additional off-screen content in a screenshot. [CHAR LIMIT=30] -->
     <string name="screenshot_scroll_label">Capture more</string>
     <!-- Content description indicating that tapping a button will dismiss the screenshots UI [CHAR LIMIT=NONE] -->
     <string name="screenshot_dismiss_description">Dismiss screenshot</string>
     <!-- Content description indicating that tapping a button will dismiss the work profile first run dialog [CHAR LIMIT=NONE] -->
     <string name="screenshot_dismiss_work_profile">Dismiss work profile message</string>
-    <!-- Label for UI element which allows opening the screenshot in the Files app [CHAR LIMIT=30] -->
-    <string name="screenshot_open_in_folder_label">View</string>
     <!-- Content description indicating that tapping the element will allow opening the screenshot in the Files app [CHAR LIMIT=NONE] -->
-    <string name="screenshot_open_in_folder_description">View screenshot in Files button</string>
+    <string name="screenshot_open_in_folder_description">View screenshot in Files</string>
     <!-- Content description indicating that the view is a preview of the screenshot that was just taken [CHAR LIMIT=NONE] -->
     <string name="screenshot_preview_description">Screenshot preview</string>
     <!-- Content description for the top boundary of the screenshot being cropped, with the current position as a percentage. [CHAR LIMIT=NONE] -->
@@ -347,6 +425,14 @@
     <string name="screenrecord_permission_dialog_option_text_entire_screen" >Record this screen</string>
     <!-- Screen recording permission option for recording a connected external display. %s will be replaced by the display name [CHAR LIMIT=50] -->
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display">Record %s</string>
+    <!-- Message reminding the user that sensitive information may be captured during a full screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app"><xliff:g id="appName" example="Google Chrome">%1$s</xliff:g> is requesting to record your screen. When you’re recording your entire screen, anything shown on your screen is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video.</string>
+    <!-- Message reminding the user that sensitive information may be captured during a single app screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app"><xliff:g id="appName" example="Google Chrome">%1$s</xliff:g> is requesting to record your screen. When you’re recording an app, anything shown or played in that app is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video.</string>
+    <!-- Message reminding the user that sensitive information may be captured during a full screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri"><xliff:g id="appName" example="Google Chrome">%1$s</xliff:g> is requesting to record your screen. When you’re recording your entire screen, anything shown on your screen is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video. Your screen recording file will be stored and managed by <xliff:g id="appName" example="Google Chrome">%2$s</xliff:g>.</string>
+    <!-- Message reminding the user that sensitive information may be captured during a single app screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri"><xliff:g id="appName" example="Google Chrome">%1$s</xliff:g> is requesting to record your screen. When you’re recording an app, anything shown or played in that app is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video. Your screen recording file will be stored and managed by <xliff:g id="appName" example="Google Chrome">%2$s</xliff:g>.</string>
     <!-- Message reminding the user that sensitive information may be captured during a full screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
     <string name="screenrecord_permission_dialog_warning_entire_screen">When you’re recording your entire screen, anything shown on your screen is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video.</string>
     <!-- Message reminding the user that sensitive information may be captured during a single app screen recording for the updated dialog that includes partial screen sharing option [CHAR_LIMIT=350]-->
@@ -417,6 +503,8 @@
     <string name="screen_record_record_audio_during_recording_warning">Can\'t change audio settings while recording</string>
     <!-- Screen recording should show selfie camera [CHAR LIMIT=35] -->
     <string name="screen_record_should_show_camera_label">Show selfie camera</string>
+    <!-- Screen recording should show selfie camera background [CHAR LIMIT=NONE] -->
+    <string name="screen_record_camera_background_color_enabled">Show camera background</string>
     <!-- Screen recording should show touches setting [CHAR LIMIT=35] -->
     <string name="screen_record_should_show_touches_label">Show touches</string>
     <!-- Header for the carousel to choose an app for screen recording. [CHAR LIMIT=50] -->
@@ -441,8 +529,6 @@
     <string name="screen_record_take_another">New</string>
     <!-- Button to edit a screen recording [CHAR LIMIT=20] -->
     <string name="screen_record_edit">Edit</string>
-    <!-- Button to delete a screen recording [CHAR LIMIT=20] -->
-    <string name="screen_record_delete">Delete</string>
     <!-- Recording deletion confirmation dialog title [CHAR LIMIT=50] -->
     <string name="screen_record_delete_dialog_title">Delete this recording?</string>
     <!-- Recording deletion confirmation dialog content [CHAR LIMIT=50] -->
@@ -461,6 +547,14 @@
     <!-- A toast explaining how to adjust selfie position [CHAR LIMIT=NONE] -->
     <string name="screen_record_selfie_hint">Pinch, drag, and tap selfie to adjust</string>
 
+    <!-- Title of the tooltip prompting the user to drag and pinch the selfie camera preview. [CHAR LIMIT=NONE] -->
+    <string name="screen_record_tooltip_adjust_title">Drag and pinch to adjust</string>
+    <!-- Message of the tooltip prompting the user to drag and pinch the selfie camera preview. [CHAR LIMIT=NONE] -->
+    <string name="screen_record_tooltip_adjust_message">Drag to reposition and pinch to change the size of your selfie.</string>
+    <!-- Title of the tooltip prompting the user to tap the selfie camera preview to change shape. [CHAR LIMIT=NONE] -->
+    <string name="screen_record_tooltip_change_shape_title">Tap to change shape</string>
+    <!-- Message of the tooltip prompting the user to tap the selfie camera preview to change shape. [CHAR LIMIT=NONE] -->
+    <string name="screen_record_tooltip_change_shape_message">Tap your selfie to change its background shape.</string>
     <!-- Notification text displayed when screen capture is blocked by an IT admin. [CHAR LIMIT=100] -->
     <string name="screen_capture_blocked_by_admin">Screen capture is blocked by your IT admin</string>
     <!-- Button text for taking a fullscreen screenshot [CHAR LIMIT=50] -->
@@ -495,10 +589,16 @@
     <string name="screen_share_audio_sharing_text">Share audio</string>
     <!-- Text for app sharing title [CHAR LIMIT=35] -->
     <string name="screen_share_app_window_sharing_title">Share app window</string>
+    <!-- Text for app sharing title with app name hint [CHAR LIMIT=50] -->
+    <string name="screen_share_app_window_sharing_title_with_hint">Share app window with <xliff:g id="app_name">%1$s</xliff:g></string>
     <!-- Text for tab sharing title [CHAR LIMIT=35] -->
     <string name="screen_share_tab_sharing_title">Share tab</string>
-    <!-- Title for the screen prompting the user to begin sharing their entire screen [CHAR LIMIT=NONE]-->
+    <!-- Text for tab sharing title with app name hint [CHAR LIMIT=50] -->
+    <string name="screen_share_tab_sharing_title_with_hint">Share tab with <xliff:g id="app_name">%1$s</xliff:g></string>
+    <!-- Title for the screen prompting the user to begin sharing their entire screen [CHAR LIMIT=50]-->
     <string name="screen_share_entire_screen_sharing_title">Share entire screen</string>
+    <!-- Title for the screen prompting the user to begin sharing their entire screen with app name hint [CHAR LIMIT=50] -->
+    <string name="screen_share_entire_screen_sharing_title_with_hint">Share entire screen with <xliff:g id="app_name">%1$s</xliff:g></string>
     <!-- Text disclaimer that tells a user that they're currently sharing an app [CHAR LIMIT=100] -->
     <string name="screen_share_disclaimer_app_sharing">When you’re sharing an app, anything shown or played in that app is visible to <xliff:g id="app_name">%1$s</xliff:g>. So be careful with sensitive information.</string>
     <!-- Text disclaimer that tells a user that they're currently sharing a tab [CHAR LIMIT=100] -->
@@ -521,32 +621,6 @@
     <string name="screen_share_a11y_stopped_sharing_tab">Stopped sharing tab: <xliff:g id="tab_title">%1$s</xliff:g>. Screen not shared with anyone.</string>
     <!-- Accessibility announcement when stopping sharing a display [CHAR LIMIT=NONE] -->
     <string name="screen_share_a11y_stopped_sharing_display">Stopped sharing display: <xliff:g id="display_name">%1$s</xliff:g>. Screen not shared with anyone.</string>
-    <!-- Accessibility string for the close button in the pre-share UI [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_close_button">Close button. Press enter to close pre-share dialog.</string>
-    <!-- Accessibility string for the tab sharing button when unselected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_tab_button_unselected">Tab sharing button. Not selected. Press enter to share tab.</string>
-    <!-- Accessibility string for the tab sharing button when selected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_tab_button_selected">Sharing tab. Navigate to check available tabs.</string>
-    <!-- Accessibility string for the app sharing button when unselected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_app_button_unselected">App sharing button. Not selected. Press enter to share app.</string>
-    <!-- Accessibility string for the app sharing button when selected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_app_button_selected">Sharing app. Navigate to check available apps.</string>
-    <!-- Accessibility string for the fullscreen sharing button when unselected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_fullscreen_button_unselected">Fullscreen button. Not selected. Press enter to share fullscreen.</string>
-    <!-- Accessibility string for the fullscreen sharing button when selected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_fullscreen_button_selected">Sharing fullscreen. Navigate to check available displays.</string>
-    <!-- Accessibility string for the share button when disabled [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_share_button_off">Share button. Off. Select app, tab, or display to share.</string>
-    <!-- Accessibility string for the share button when enabled [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_share_button_on">Sharing on. <xliff:g id="item">%1$s</xliff:g> selected. Press enter to start sharing.</string>
-    <!-- Accessibility string for an item in the sharing list when unselected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_item_unselected"><xliff:g id="item_name">%1$s</xliff:g>. Not selected. Press enter to select.</string>
-    <!-- Accessibility string for an item in the sharing list when selected [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_item_selected"><xliff:g id="item_name">%1$s</xliff:g> selected. Navigate to share button to start sharing.</string>
-    <!-- Accessibility string for the tab audio toggle when on [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_tab_audio_on">Tab audio on</string>
-    <!-- Accessibility string for the tab audio toggle when off [CHAR LIMIT=NONE] -->
-    <string name="screen_share_a11y_tab_audio_off">Tab audio off</string>
     <!-- Content description for the app window screenshot button in the toolbar, when the capture mode is set to "screenshot". [CHAR LIMIT=NONE] -->
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y">Take screenshot of window</string>
     <!-- Content description for the app window screenshot button in the toolbar, when the capture mode is set to "record". [CHAR LIMIT=NONE] -->
@@ -569,6 +643,15 @@
     <string name="screen_capture_post_recording_shelf_delete_button_a11y">Delete screen recording</string>
     <!-- Content description for the thumbnail in the post recording shelf. [CHAR LIMIT=NONE] -->
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y">Open screen recording in viewing app</string>
+
+    <!-- Content description indicating that tapping the element will allow deleting the screenshot [CHAR LIMIT=NONE] -->
+    <string name="screenshot_delete_description">Delete screenshot</string>
+    <!-- Screenshot deletion confirmation dialog title [CHAR LIMIT=50] -->
+    <string name="screenshot_delete_dialog_title">Delete this screenshot?</string>
+    <!-- Screenshot deletion confirmation dialog content [CHAR LIMIT=100] -->
+    <string name="screenshot_delete_dialog_content">Deleting this screenshot will permanently delete the image file from your device.</string>
+    <!-- Snackbar shows after the screenshot is deleted [CHAR LIMIT=20] -->
+    <string name="screenshot_deleted">Screenshot deleted</string>
 
     <!-- Screen capture setting to show clicks and keys when recording [CHAR LIMIT=35] -->
     <string name="screen_capture_show_clicks_and_keys">Show clicks and keys</string>
@@ -644,11 +727,15 @@
     <string name="issuerecord_background_processing_label">Processing issue recording</string>
     <!-- Description of the screen recording notification channel [CHAR LIMIT=NONE]-->
     <string name="issuerecord_channel_description">Ongoing notification for an issue collection session</string>
+    <!-- Name for the notification channel used for all issue recording notifications [CHAR LIMIT=40]-->
+    <string name="issuerecord_channel_name">Issue Recording</string>
 
     <!-- Notification text displayed when we are recording the screen [CHAR LIMIT=100]-->
     <string name="issuerecord_ongoing_screen_only">Recording issue</string>
     <!-- Label for notification action to share issue recording [CHAR LIMIT=35] -->
     <string name="issuerecord_share_label">Share</string>
+    <!-- Label for notification action to stop the issue recording [CHAR LIMIT=35] -->
+    <string name="issuerecord_stop_label">Stop</string>
     <!-- A toast message shown after successfully canceling a issue recording [CHAR LIMIT=NONE] -->
     <!-- Notification text shown after saving a issue recording [CHAR LIMIT=100] -->
     <string name="issuerecord_save_title">Issue recording saved</string>
@@ -658,6 +745,10 @@
     <string name="issuerecord_save_error">Error saving issue recording</string>
     <!-- A toast message shown when the issue recording cannot be started due to a generic error [CHAR LIMIT=NONE] -->
     <string name="issuerecord_start_error">Error starting issue recording</string>
+    <!-- Title of the ongoing notification shown when only a system trace is being recorded for issue recording [CHAR LIMIT=40]-->
+    <string name="issuerecord_trace_only_title">Recording System Trace</string>
+    <!-- Text of the ongoing notification shown when only a system trace is being recorded, indicating issue recording is active. [CHAR LIMIT=100]-->
+    <string name="issuerecord_trace_only_text">Issue recording in progress</string>
 
     <!-- Cling help message title when hiding the navigation bar entering immersive mode [CHAR LIMIT=none] -->
     <string name="immersive_cling_title">Viewing full screen</string>
@@ -703,11 +794,19 @@
     <string name="accessibility_send_smart_reply">Send</string>
     <!-- Button name for "Cancel". [CHAR LIMIT=NONE] -->
     <string name="cancel">Cancel</string>
+    <!-- Button name for "Delete". [CHAR LIMIT=NONE] -->
+    <string name="delete">Delete</string>
 
     <!-- Content description for the app logo icon on biometric prompt. [CHAR LIMIT=NONE] -->
     <string name="biometric_dialog_logo">App logo</string>
     <!-- Message shown when a biometric is authenticated, asking the user to confirm authentication [CHAR LIMIT=30] -->
     <string name="biometric_dialog_confirm">Confirm</string>
+    <!-- Message shown when a biometric is authenticated for payment purpose, asking the user to confirm authentication [CHAR LIMIT=30] -->
+    <string name="biometric_dialog_confirm_payment">Confirm to pay</string>
+    <!-- Message shown when a biometric is authenticated for login purpose, asking the user to confirm authentication [CHAR LIMIT=30] -->
+    <string name="biometric_dialog_confirm_login">Confirm to sign in</string>
+    <!-- Content description for the button to resume delayed authentication [CHAR LIMIT=30] -->
+    <string name="biometric_dialog_delayed_auth_button">Continue authentication</string>
     <!-- Button name on BiometricPrompt shown when a biometric is detected but not authenticated. Tapping the button resumes authentication [CHAR LIMIT=30] -->
     <string name="biometric_dialog_try_again">Try again</string>
     <!-- Content description for empty spaces that are not taken by the biometric dialog. Clicking on these areas will cancel authentication and dismiss the biometric dialog [CHAR LIMIT=NONE] -->
@@ -771,6 +870,9 @@
     <!-- Button text shown on an authentication screen giving the user the option to make an emergency call without unlocking their device [CHAR LIMIT=20] -->
     <string name="work_challenge_emergency_button_text">Emergency</string>
 
+    <!-- Button text shown on the bouncer screen giving the user the option to reset their forgotten password [CHAR LIMIT=30] -->
+    <string name="forget_password">Forgot Password?</string>
+
     <!-- Error string shown when the user enters an incorrect PIN/pattern/password and it counts towards the max attempts before the data on the device is wiped. [CHAR LIMIT=NONE]-->
     <string name="biometric_dialog_credential_attempts_before_wipe">Try again. Attempt <xliff:g id="attempts" example="1">%1$d</xliff:g> of <xliff:g id="max_attempts" example="3">%2$d</xliff:g>.</string>
     <!-- Title of a dialog shown when the user only has one attempt left to provide the correct PIN/pattern/password before the device, one of its users, or a work profile is wiped. [CHAR LIMIT=NONE] -->
@@ -805,14 +907,12 @@
     <string name="fingerprint_re_enroll_notification_name">Fingerprint Unlock</string>
     <!-- Title for a dialog shown when the system requires the user to re-enroll their fingerprint. [CHAR LIMIT=NONE] -->
     <string name="fingerprint_re_enroll_dialog_title">Set up Fingerprint Unlock</string>
-    <!-- Content for a dialog shown when the system requires the user to re-enroll their fingerprint. [CHAR LIMIT=NONE] -->
-    <string name="fingerprint_re_enroll_dialog_content">To set up Fingerprint Unlock again, your current fingerprint images and models will be deleted.\n\nAfter they\’re deleted, you\’ll need to set up Fingerprint Unlock again to use your fingerprint to unlock your phone or verify it\’s you.</string>
-    <!-- Content for a dialog shown when the system requires the user to re-enroll their fingerprint (singular). [CHAR LIMIT=NONE] -->
-    <string name="fingerprint_re_enroll_dialog_content_singular">To set up Fingerprint Unlock again, your current fingerprint images and model will be deleted.\n\nAfter they\’re deleted, you\’ll need to set up Fingerprint Unlock again to use your fingerprint to unlock your phone or verify it\’s you.</string>
     <!-- Content for a dialog shown when an error occurs while the user is trying to re-enroll their fingerprint. [CHAR LIMIT=NONE] -->
     <string name="fingerprint_reenroll_failure_dialog_content">Couldn\u2019t set up fingerprint unlock. Go to Settings to try again.</string>
     <!-- Message shown when the system-provided fingerprint dialog is shown, asking for authentication -->
     <string name="fingerprint_dialog_touch_sensor">Touch the fingerprint sensor</string>
+    <string name="fingerprint_dialog_touch_sensor_payment">Touch the fingerprint sensor to pay</string>
+    <string name="fingerprint_dialog_touch_sensor_login">Touch the fingerprint sensor to sign in</string>
     <!-- Content description after successful auth when confirmation required -->
     <string name="fingerprint_dialog_authenticated_confirmation">Press the unlock icon to continue</string>
     <!-- Message shown to inform the user a face cannot be recognized and fingerprint should instead be used.[CHAR LIMIT=50] -->
@@ -956,6 +1056,12 @@
     <string name="accessibility_microphone_in_use">Microphone in use</string>
     <!-- Content description for AV chip when microphone is in use.-->
     <string name="accessibility_camera_and_microphone_in_use">Camera and microphone in use</string>
+    <!-- Accessibility label for privacy indicator when camera and screen sharing are active [CHAR LIMIT=NONE] -->
+    <string name="accessibility_camera_and_screen_sharing_in_use">Camera in use. Screen sharing is on.</string>
+    <!-- Accessibility label for privacy indicator when microphone and screen sharing are active [CHAR LIMIT=NONE] -->
+    <string name="accessibility_microphone_and_screen_sharing_in_use">Microphone in use. Screen sharing is on.</string>
+    <!-- Accessibility label for privacy indicator when camera, microphone, and screen sharing are active [CHAR LIMIT=NONE] -->
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use">Camera and microphone in use. Screen sharing is on.</string>
 
     <!-- Content description of the charging indicator on Ambient Display (lower-power version of the lock screen). [CHAR LIMIT=NONE] -->
 
@@ -986,8 +1092,19 @@
     <!-- Accessibility text describing the input method indicator chip in the status bar. [CHAR LIMIT=NONE] -->
     <string name="accessibility_status_bar_input_method_indicator">Keyboard</string>
 
+    <!-- Title of the pop-up dialog in which the user switches keyboard, also known as input method. -->
+    <string name="select_input_method">Choose input method</string>
+
     <!-- Title of the large-screen version of the pop-up dialog in which the user switches keyboard or input method. [CHAR LIMIT=NONE] -->
     <string name="input_method_switcher_title_large_screen">Keyboard</string>
+
+    <!-- Button to access the language settings of the current input method
+         from the Input Method Switcher menu. [CHAR LIMIT=50]-->
+    <string name="input_method_switcher_settings_button">Settings</string>
+
+    <!-- Content description of the button to access the language settings of the current input method
+         from the Input Method Switcher menu, for accessibility (not shown on the screen). [CHAR LIMIT=NONE]-->
+    <string name="input_method_language_settings">Language Settings</string>
 
     <!-- Accessible label for the action to select a keyboard or input method item in the IME switcher menu. [CHAR LIMIT=NONE] -->
     <string name="input_method_switcher_select_item">select</string>
@@ -1104,6 +1221,19 @@
     <string name="quick_settings_bluetooth_secondary_label_transient">Turning on&#8230;</string>
     <!-- QuickSettings: Rotation Unlocked [CHAR LIMIT=NONE] -->
     <string name="quick_settings_rotation_unlocked_label">Auto-rotate</string>
+    <!-- QuickSettings: Label for extending the display to wireless external displays. [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_wireless_connected_displays_label">External Displays</string>
+    <!-- QuickSettings: Content description for extending the display to wireless external displays. [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_wireless_connected_displays_description">Choose a display to extend your screen</string>
+    <!-- QuickSettings: Wireless displays dialog button to close the dialog. [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_wireless_connected_displays_button_done">Done</string>
+    <!-- QuickSettings: Wireless displays dialog button to go the feature's settings screen. [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_wireless_connected_displays_button_settings">Settings</string>
+    <string name="wireless_display_suggested">Suggested</string>
+    <string name="wireless_display_other">Displays</string>
+    <string name="wireless_display_extending">Extending</string>
+    <string name="wireless_display_connecting">Connecting</string>
+    <string name="wireless_display_failed">Connection failed</string>
     <!-- Accessibility label for Auto-ratate QuickSettings tile [CHAR LIMIT=NONE] -->
     <string name="accessibility_quick_settings_rotation">Auto-rotate screen</string>
     <!-- Accessibility label for value of Auto-ratate QuickSettings tile [CHAR LIMIT=NONE] -->
@@ -1113,8 +1243,10 @@
     <!-- QuickSettings: IME [CHAR LIMIT=NONE] -->
     <!-- QuickSettings: Location [CHAR LIMIT=NONE] -->
     <string name="quick_settings_location_label">Location</string>
-    <!-- QuickSettings: Camera [CHAR LIMIT=NONE] -->
+    <!-- QuickSettings: Camera Privacy [CHAR LIMIT=NONE] -->
     <string name="quick_settings_camera_label">Camera access</string>
+    <!-- QuickSettings: Camera Launcher [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_camera_tile_label">Camera</string>
     <!-- QuickSettings: Microphone [CHAR LIMIT=NONE] -->
     <string name="quick_settings_mic_label">Mic access</string>
     <!-- QuickSettings: Camera or microphone access is allowed. If you update this string, please
@@ -1166,6 +1298,8 @@
     <string name="quick_settings_cast_no_network">No Wi\u2011Fi or Ethernet connection</string>
     <!-- QuickSettings: Cast details, text on the disconnect button, click to disconnect a device [CHAR LIMIT=NONE] -->
     <string name="quick_settings_cast_disconnect">Disconnect</string>
+    <!-- QuickSettings: Audio details, title for the Audio details page. [CHAR LIMIT=20] -->
+    <string name="quick_settings_audio_tile_detail_title">Audio</string>
     <!-- QuickSettings: Audio details, text on the input device indicating what the current input device is [CHAR LIMIT=NONE] -->
     <string name="quick_settings_audio_current_input">Current mic is</string>
     <!-- QuickSettings: Audio details, text on top of the output device, indicating this is the output section [CHAR LIMIT=NONE] -->
@@ -1178,6 +1312,8 @@
     <string name="quick_settings_audio_effects_section_title">Effects</string>
     <!-- QuickSettings: Brightness dialog title [CHAR LIMIT=NONE] -->
     <string name="quick_settings_brightness_dialog_title">Brightness</string>
+    <!-- Title for the brightness system UI dialog used for accessibility [CHAR LIMIT=NONE] -->
+    <string name="brightness_dialog_title">Brightness Dialog</string>
     <!-- QuickSettings: Label for the toggle that controls whether display inversion is enabled. [CHAR LIMIT=NONE] -->
     <string name="quick_settings_inversion_label">Color inversion</string>
     <!-- QuickSettings: Label for the toggle that controls whether display color correction is enabled. [CHAR LIMIT=NONE] -->
@@ -1208,6 +1344,8 @@
         =1 {# device}
         other {# devices}
     }</string>
+    <!-- QuickSettings: Hotspot. Toast message shown after the user unlocks their device following an attempt to enable the hotspot from the lock screen when the user profile is still credential-encrypted prior to first unlock. [CHAR LIMIT=70] -->
+    <string name="quick_settings_hotspot_unlock_to_enable">Device unlocked. Tap again to enable Hotspot.</string>
     <!-- QuickSettings: Notifications [CHAR LIMIT=NONE] -->
     <!-- QuickSettings: Flashlight [CHAR LIMIT=NONE] -->
     <string name="quick_settings_flashlight_label">Flashlight</string>
@@ -1294,6 +1432,8 @@
     <string name="qs_record_issue_stop">Stop</string>
     <!-- QuickSettings: Should user take a bugreport or only share trace files [CHAR LIMIT=20] -->
     <string name="qs_record_issue_bug_report">Bug Report</string>
+    <!-- QuickSettings: label for a toggle switch which enables the recording of events from human input devices [CHAR LIMIT=50] -->
+    <string name="qs_record_issue_input_events">Record touch, mouse, and keyboard input</string>
 
     <!-- QuickSettings: Issue Type Drop down options in Record Issue Start Dialog [CHAR LIMIT=50] -->
     <string name="qs_record_issue_dropdown_header">What part of your device experience was affected?</string>
@@ -1370,7 +1510,10 @@
     <string name="hearing_devices_settings_button">Settings</string>
 
     <!-- QuickSettings: Notes tile. The label of a quick settings tile for launching the default notes taking app. [CHAR LIMIT=NONE] -->
-    <string name="quick_settings_notes_label">Note</string>
+    <string name="quick_settings_notes_label">Notes</string>
+
+    <!-- QuickSettings: Keyboard tile. The label of a quick settings tile for showing a UI where users can switch input methods or keyboard layouts. [CHAR LIMIT=NONE] -->
+    <string name="quick_settings_keyboard_label">Keyboard</string>
 
     <!--- Title of dialog triggered if the microphone is disabled but an app tried to access it. [CHAR LIMIT=150] -->
     <string name="sensor_privacy_start_use_mic_dialog_title">Unblock device microphone?</string>
@@ -1685,6 +1828,10 @@
     <string name="accessibility_action_label_remove_widget">remove widget</string>
     <!-- Label for accessibility action to place a widget in edit mode after selecting move widget. [CHAR LIMIT=NONE] -->
     <string name="accessibility_action_label_place_widget">place selected widget</string>
+    <!-- Accessibility content description for the button in the communal floating menu that moves the widget to the previous position. [CHAR LIMIT=NONE] -->
+    <string name="communal_floating_edit_menu_move_previous">Move widget to previous position</string>
+    <!-- Accessibility content description for the button in the communal floating menu that moves the widget to the next position. [CHAR LIMIT=NONE] -->
+    <string name="communal_floating_edit_menu_move_next">Move widget to next position</string>
     <!-- Title in the communal widget picker. [CHAR LIMIT=50] -->
     <string name="communal_widget_picker_title">Lock screen widgets</string>
     <!-- Text displayed below the title in the communal widget picker providing additional details about the communal surface. [CHAR LIMIT=80] -->
@@ -1723,18 +1870,16 @@
     <string name="glanceable_hub_to_dream_button_tooltip">Show your favorite screensavers while charging</string>
 
     <!-- Dream Switcher Dialog -->
-    <!-- Title shown when the dream list is empty [CHAR LIMIT=30] -->
-    <string name="dream_switcher_select_dream_title">Select Dream</string>
     <!-- Instructional text to choose a screensaver [CHAR LIMIT=30] -->
-    <string name="dream_switcher_choose_screensaver">Choose a screensaver</string>
+    <string name="dream_switcher_choose_screensaver">Choose a screen saver</string>
     <!-- Button text to edit the settings for a specific screensaver. [CHAR LIMIT=30] -->
     <string name="dream_switcher_edit_button_text">Edit <xliff:g id="dream_name" example="Photos">%1$s</xliff:g></string>
     <!-- Button text to open the app associated with the selected screensaver. [CHAR LIMIT=30] -->
     <string name="dream_switcher_go_to_app_button_text">Go to <xliff:g id="app_name" example="Photos">%1$s</xliff:g></string>
     <!-- Content description for the button to open the screensaver settings to find more options. [CHAR LIMIT=50] -->
-    <string name="dream_switcher_more_screensavers">More screensavers</string>
+    <string name="dream_switcher_more_screensavers">More screen savers</string>
     <!-- Text for accessibility action to open the dream switcher dialog. [CHAR LIMIT=NONE] -->
-    <string name="dreams_switcher_accessibility_action">Open dream selection menu</string>
+    <string name="dreams_switcher_accessibility_action">Open screen saver selection menu</string>
 
     <!-- Related to user switcher --><skip/>
 
@@ -2133,6 +2278,9 @@
     <!-- Label for button to go to sound settings screen [CHAR_LIMIT=30] -->
     <string name="volume_panel_dialog_settings_button">Settings</string>
 
+    <!-- Content description for accessibility: volume settings button. [CHAR LIMIT=NONE] -->
+    <string name="volume_settings">Volume settings</string>
+
     <string name="volume_panel_captioning_title">Live Caption</string>
 
     <!-- Title for notification after audio lowers -->
@@ -2279,7 +2427,7 @@
     <string name="media_output_label_title">Playing <xliff:g id="label" example="Music Player">%s</xliff:g> on</string>
 
     <!-- Title for media output settings without media is playing. [CHAR LIMIT=20] -->
-    <string name="media_output_title_without_playing">Audio will play on</string>
+    <string name="media_output_title_without_playing">Media will play on</string>
 
     <!-- Title for media output settings when there is an ongoing call in progress. [CHAR LIMIT=20] -->
     <string name="media_output_title_ongoing_call">Calling on</string>
@@ -2314,8 +2462,6 @@
     <!-- Wallet strings -->
     <!-- Wallet empty state, title [CHAR LIMIT=32] -->
     <string name="wallet_title">Wallet</string>
-    <!-- Wallet empty state label. [CHAR LIMIT=NONE] -->
-    <string name="wallet_empty_state_label">Get set up to make faster, more secure purchases with your phone</string>
     <!-- Label of the button at the bottom prompting user enter wallet app. [CHAR LIMIT=NONE] -->
     <string name="wallet_app_button_label">Show all</string>
     <!-- Label of the button underneath the card carousel prompting user unlock device. [CHAR LIMIT=NONE] -->
@@ -2389,6 +2535,9 @@
 
     <!-- Content description skeleton. Input strings should be carrier name and signal bar description [CHAR LIMIT=NONE]-->
     <string name="accessibility_phone_string_format"><xliff:g id="carrier_name" example="Carrier Name">%1$s</xliff:g>, <xliff:g id="signal_strength_description" example="two bars">%2$s</xliff:g>.</string>
+
+    <!-- Label for cellular network status [CHAR LIMIT=NONE] -->
+    <string name="accessibility_cellular">Cellular</string>
     <!-- Content description describing 0 signal bars. [CHAR LIMIT=NONE] -->
     <string name="accessibility_no_signal">no signal</string>
     <!-- Content description describing 1 signal bar. [CHAR LIMIT=NONE] -->
@@ -2474,6 +2623,9 @@
     <!--  Notification bundles onboarding affordance  [CHAR LIMIT=NONE]-->
     <string name="notification_onboarding_bundles_message">Notification organizer bundles and silences lower priority notifications. Add more categories in Settings.</string>
 
+    <!--  Notification highlights onboarding affordance  [CHAR LIMIT=NONE]-->
+    <string name="notification_onboarding_highlights_message">High priority notifications are highlighted.</string>
+
     <!-- Number of notifications for bundles header [CHAR LIMIT=NONE] -->
     <string name="notification_bundle_header_counter">{count, plural,
         =1 {# notification}
@@ -2493,10 +2645,13 @@
     <string name="inline_turn_off_notifications">Turn off</string>
 
     <!-- Notification Inline controls: device type for button to open bridged notification settings on associated device [CHAR_LIMIT=20] -->
-    <string name="bridged_source_device">source device</string>
+    <string name="bridged_by_header_subtext">Synced by <xliff:g id="bridging_app" example="Syncer">%1$s</xliff:g></string>
 
-    <!-- Notification inline controls: button to open bridged notification settings on associated device [CHAR_LIMIT=35] -->
-    <string name="inline_bridged_open_associated_device_settings">Open <xliff:g id="device_type" example="phone">%1$s</xliff:g> settings</string>
+    <!-- Notification Inline controls: device type for button to open bridged notification settings [CHAR_LIMIT=20] -->
+    <string name="bridged_source_device">phone</string>
+
+    <!-- Notification inline controls: button to open bridged notification settings [CHAR_LIMIT=35] -->
+    <string name="inline_bridged_open_device_settings">Settings</string>
 
     <!-- [CHAR LIMIT=100] Notification Importance title -->
     <string name="notification_silence_title">Silent</string>
@@ -2508,7 +2663,7 @@
     <string name="notification_automatic_title">Automatic</string>
 
     <!-- [CHAR LIMIT=100] Notification Importance title -->
-    <string name="notification_bridged_title">This notification is from your <xliff:g id="device_type" example="phone">%1$s</xliff:g></string>
+    <string name="notification_bridged_title">This notification is synced</string>
 
     <!-- [CHAR LIMIT=150] Notification Importance title: low importance level summary -->
     <string name="notification_channel_summary_low">No sound or vibration</string>
@@ -2529,7 +2684,7 @@
     <string name="notification_channel_summary_automatic_alerted">&lt;b>Status:&lt;/b> Promoted to Default</string>
 
     <!-- [CHAR LIMIT=150] Notification Importance title: bridged importance level summary -->
-    <string name="notification_channel_summary_bridged">Synced notification priority and settings can be adjusted on your <xliff:g id="device_name" example="Jane's Phone">%1$s</xliff:g></string>
+    <string name="notification_channel_summary_bridged">You can manage <xliff:g id="device_type" example="phone">%1$s</xliff:g> notifications in Settings</string>
 
     <!-- [CHAR LIMIT=150] Notification Importance title: automatic importance level summary (silenced) -->
     <string name="notification_channel_summary_automatic_silenced">&lt;b>Status:&lt;/b> Demoted to Silent</string>
@@ -2668,8 +2823,12 @@
         few {# minutes}
         other {# minutes}
     }</string>
+
+    <!-- Notification: Heads up: Label for the hide action shown in the accessibility actions menu. [CHAR LIMIT=NONE]-->
+    <string name="notification_heads_up_hide_action">Hide</string>
+
     <!-- Notification: Promoted Ongoing specific long click [CHAR LIMIT=NONE] -->
-    <string name="notification_promoted_ongoing_long_click">to open demotion menu</string>
+    <string name="notification_promoted_ongoing_long_click">open demotion menu</string>
 
     <!-- Notification rules strings. Marked as not translatable for now because the strings are not
          final yet.
@@ -2689,7 +2848,11 @@
     <string name="notification_rules_generation_error_body" translatable="false">The rule could not be generated. Please try again.</string>
     <!-- Title for an error box explaining that a notification rule could not be saved. [CHAR LIMIT=NONE]-->
     <string name="notification_rules_save_error" translatable="false">The rule could not be saved. Please try again.</string>
+    <!-- Title for an error box explaining that a notification rule could not be deleted. [CHAR LIMIT=NONE]-->
+    <string name="notification_rules_deletion_error" translatable="false">The rule could not be deleted. Please try again.</string>
 
+    <!-- Header for a dialog letting a user add a new condition to a notification rule. [CHAR LIMIT=15]-->
+    <string name="notification_rules_add_ellipsis" translatable="false">Add\u2026</string>
     <!-- Title for a button that will let users move to the next step of creating a new notification rule. [CHAR LIMIT=NONE]-->
     <string name="notification_rules_next" translatable="false">Next</string>
     <!-- Label for a button that will let users save a new notification rule. [CHAR LIMIT=NONE]-->
@@ -2719,13 +2882,14 @@
     <!-- Notifications with this action will not be shown to the user at all. [CHAR LIMIT=NONE]-->
     <string name="notification_rules_action_block_description" translatable="false">Notifications are blocked from interrupting and appearing in the shade.</string>
 
-
     <!-- Title for a page where users can add or remove people/contacts/group chats that will be affected by a notification rule. [CHAR LIMIT=30]-->
     <string name="notification_rules_field_people" translatable="false">People</string>
     <!-- Title for a page where users can add or remove apps that will be affected by a notification rule. [CHAR LIMIT=30]-->
     <string name="notification_rules_field_app" translatable="false">App</string>
     <!-- Title for a page where users can add or remove keywords that will trigger a notification rule. [CHAR LIMIT=30]-->
     <string name="notification_rules_field_keyword" translatable="false">Keyword</string>
+    <!-- Title for a page where users can add or remove time periods for when a notification rules is active. [CHAR LIMIT=30] -->
+    <string name="notification_rules_field_time" translatable="false">Time</string>
     <!-- Title for a page where users choose the action for a notification rule. [CHAR LIMIT=50]-->
     <string name="notification_rules_choose_action_title" translatable="false">Choose Action</string>
     <!-- Header for actions that have more alerting behavior (e.g. sound & vibration) than a typical notification. [CHAR LIMIT=50]-->
@@ -2736,7 +2900,7 @@
     <string name="notification_rules_modify_action" translatable="false">Modify action</string>
 
     <!-- The full text for a notification rule. Includes substrings for particular parts of the rule, like what apps are part of the rule or what people are part of the rule. [CHAR LIMIT=NONE] -->
-    <string name="notification_rules_full_text" translatable="false">Notifications<xliff:g id="appsSubstring">%1$s</xliff:g><xliff:g id="peopleSubstring">%2$s</xliff:g><xliff:g id="keywordsSubstring">%3$s</xliff:g><xliff:g id="bundleSubstring">%4$s</xliff:g></string>
+    <string name="notification_rules_full_text" translatable="false">Notifications<xliff:g id="appsSubstring">%1$s</xliff:g><xliff:g id="peopleSubstring">%2$s</xliff:g><xliff:g id="keywordsSubstring">%3$s</xliff:g><xliff:g id="timesSubstring">%4$s</xliff:g><xliff:g id="bundleSubstring">%5$s</xliff:g></string>
 
     <!-- Text explaining what items the notification rule applies to. For example, "from Phone" explains that the rule applies to just notifications from the 'Phone' app and "from Phone +3 more" explains that the rule applies to the 'Phone' app and 3 additional apps.
          The "valueField" annotation specifies that 'Phone' is the item value. When the user taps on 'Phone', they will be able to change which items(s) are selected. [CHAR LIMIT=NONE]-->
@@ -2756,6 +2920,8 @@
 
     <!-- Text for a button letting users edit a particular notification rule. [CHAR LIMIT=30]-->
     <string name="notification_rules_edit" translatable="false">Edit</string>
+    <!-- Text for a button letting users delete a particular notification rule. [CHAR LIMIT=30]-->
+    <string name="notification_rules_delete" translatable="false">Delete</string>
     <!-- Search box placeholder text for notification rules [CHAR LIMIT=NONE]-->
     <string name="notification_rules_search" translatable="false">Search</string>
     <!-- Title for a page showing matching search results [CHAR LIMIT=NONE]-->
@@ -2768,6 +2934,42 @@
     <string name="notification_rules_save_number_selected" translatable="false">Save <xliff:g id="number">%1$d</xliff:g> selected</string>
     <!-- Text for a button that will un-select all selected items. [CHAR LIMIT=NONE]-->
     <string name="notification_rules_deselect_all" translatable="false">Deselect all</string>
+
+    <!-- Title for a dialog that lets the user change a time. [CHAR LIMIT=NONE]-->
+    <string name="notification_rules_set_time" translatable="false">Set time</string>
+    <!-- Text for a button that will add the currently-displayed time period to a notification rule. [CHAR LIMIT=30]-->
+    <string name="notification_rules_add_time" translatable="false">Add time</string>
+    <!-- Text for a button that will reset the currently-displayed time period to default values. [CHAR LIMIT=30]-->
+    <string name="notification_rules_reset" translatable="false">Reset</string>
+    <!-- Label for a start time for a notification rule. [CHAR LIMIT=50]-->
+    <string name="notification_rules_start_time" translatable="false">Start time:</string>
+    <!-- Label for an end time for a notification rule. [CHAR LIMIT=50]-->
+    <string name="notification_rules_end_time" translatable="false">End time:</string>
+    <!-- Text indicating a range of time. "12:00pm - 2:00pm". [CHAR LIMIT=10]-->
+    <string name="notification_rules_time_range" translatable="false"><xliff:g id="startTime">%1$s</xliff:g> - <xliff:g id="endTime">%2$s</xliff:g></string>
+    <!-- Error message explaining that the time period could not be saved to the notification rule. [CHAR LIMIT=NONE]-->
+    <string name="notification_rules_time_save_error" translatable="false">The time period could not be saved</string>
+    <!-- Text explaining that the notification rule will apply only at certain times of day. For example, "on Mon, Wed, & Fri from 12:00PM to 5:00PM" or "on Sat, Sun from 12:00PM to 5:00PM +2 more time periods".
+         The "valueField" annotation specifies that 'Mon, Wed, & Fri from 12:00PM to 5:00PM' is the item value. When the user taps on that region, they will be able to change the days and times. [CHAR LIMIT=NONE]
+    -->
+    <plurals name="notification_rules_recurring_day_and_time_items" translatable="false">
+        <item quantity="one">\u0020on <annotation valueField="true"><xliff:g id="days">^1</xliff:g> from <xliff:g id="startTime">^2</xliff:g> to <xliff:g id="endTime">^3</xliff:g></annotation></item>
+        <item quantity="other">\u0020on <annotation valueField="true"><xliff:g id="days">^1</xliff:g> from <xliff:g id="startTime">^2</xliff:g> to <xliff:g id="endTime">^3</xliff:g> +<xliff:g id="number">^4</xliff:g> more time periods</annotation></item>
+    </plurals>
+
+    <!-- Subtitle explaining that a particular person is a contact. -->
+    <string name="notification_rules_contact" translatable="false">Contact</string>
+
+    <!-- Label for a tab showing items from the user's personal profile. -->
+    <string name="notification_rules_personal_profile" translatable="false">Personal</string>
+    <!-- Label for a tab showing items from the user's work profile. -->
+    <string name="notification_rules_work_profile" translatable="false">Work</string>
+
+    <!-- Default title for a bundle that will group multiple notifications together. -->
+    <string name="notification_rules_default_bundle_title" translatable="false">Notification Organizer</string>
+
+    <!-- Description for a switch configuring whether the system highlight notification rule applies to a single app. -->
+    <string name="notification_system_highlight_rule_app_summary">Highlight time-sensitive notifications from <xliff:g id="app_name" example="YouTube">%1$s</xliff:g></string>
 
     <!-- Summary of battery saver not available [CHAR LIMIT=NONE] -->
 
@@ -2782,6 +2984,10 @@
     <string name="keyboard_key_home">Home</string>
     <!-- Name used to refer to the "Back" key on the keyboard. -->
     <string name="keyboard_key_back">Back</string>
+    <!-- Name used to refer to the "Brightness Up" key on the keyboard. -->
+    <string name="keyboard_key_brightness_up">Brightness Up</string>
+    <!-- Name used to refer to the "Brightness Down" key on the keyboard. -->
+    <string name="keyboard_key_brightness_down">Brightness Down</string>
     <!-- Name used to refer to the "Up" arrow key on the keyboard. -->
     <string name="keyboard_key_dpad_up" translatable="false">Up arrow</string>
     <!-- Name used to refer to the "Down" arrow key on the keyboard. -->
@@ -2826,6 +3032,8 @@
     <string name="keyboard_key_move_end">End</string>
     <!-- Name used to refer to the "Insert" key on the keyboard. -->
     <string name="keyboard_key_insert">Insert</string>
+    <!-- Name used to refer to the "Quick Insert" key on the keyboard. -->
+    <string name="keyboard_key_quick_insert">Quick Insert</string>
     <!-- Name used to refer to the "Num Lock" key on the keyboard. -->
     <string name="keyboard_key_num_lock">Num Lock</string>
     <!-- Name used to refer to keys on the numeric pad of the keyboard, e.g. "Numpad 9". -->
@@ -2895,6 +3103,10 @@
     <string name="group_system_cycle_forward">Cycle forward through recent apps</string>
     <!-- User visible title for the keyboard shortcut that cycles through recent apps (back). [CHAR LIMIT=70] -->
     <string name="group_system_cycle_back">Cycle backward through recent apps</string>
+    <!-- User visible title for the keyboard shortcut that cycles focus between system windows. [CHAR LIMIT=70] -->
+    <string name="group_system_cycle_sysui_focus">Cycle focus between system windows</string>
+    <!-- User visible title for the keyboard shortcut that cycles focus between system windows in reverse order. [CHAR LIMIT=70] -->
+    <string name="group_system_cycle_sysui_focus_reverse">Cycle focus between system windows in reverse order</string>
     <!-- User visible title for the keyboard shortcut that accesses list of all apps and search. [CHAR LIMIT=70] -->
     <string name="group_system_access_all_apps_search">Open apps list</string>
     <!-- User visible title for the keyboard shortcut that accesses [system] settings. [CHAR LIMIT=70] -->
@@ -2903,12 +3115,14 @@
     <string name="group_system_access_google_assistant">Open digital assistant</string>
     <!-- User visible title for the keyboard shortcut that opens contextual search. [CHAR LIMIT=70] -->
     <string name="group_system_access_contextual_search">Contextual Search</string>
-    <!-- User visible title for the keyboard shortcut that opens contextual cursor. [CHAR LIMIT=70] -->
-    <string name="group_system_access_contextual_cursor">Contextual Cursor</string>
+    <!-- User visible title for the keyboard shortcut that opens magic pointer. [CHAR LIMIT=70] -->
+    <string name="group_system_access_contextual_cursor">Magic Pointer</string>
     <!-- User visible title for the keyboard shortcut that locks screen. [CHAR LIMIT=70] -->
     <string name="group_system_lock_screen">Lock screen</string>
     <!-- User visible title for the keyboard shortcut that pulls up Notes app for quick memo. [CHAR LIMIT=70] -->
     <string name="group_system_quick_memo">Take a note</string>
+    <!-- User visible title for the keyboard shortcut that opens the help app. [CHAR LIMIT=70] -->
+    <string name="group_system_access_help">Open help</string>
 
     <!-- User visible title for the multitasking keyboard shortcuts list. [CHAR LIMIT=70] -->
     <string name="keyboard_shortcut_group_system_multitasking">Multitasking</string>
@@ -2939,15 +3153,25 @@
     <!-- User visible title for the keyboard shortcut that closes a focused task
          [CHAR LIMIT=70 BACKUP_MESSAGE_ID=1506354809787837043] -->
     <string name="system_desktop_mode_close_window">Close current window</string>
+    <!-- User visible title for the keyboard shortcut that toggles peeking the home screen in desktop mode [CHAR LIMIT=70] -->
+    <string name="system_desktop_mode_toggle_peek">Peek/unpeek desktop</string>
     <!-- User visible title for the keyboard shortcut that switches between desktops in multiple desktop mode [CHAR LIMIT=70] -->
     <string name="system_multiple_desktop_mode_switch_between_desks">Move between desktops</string>
+    <!-- User visible title for the keyboard shortcut that moves an active window between desktops in multiple desktop mode [CHAR LIMIT=70] -->
+    <string name="system_multiple_desktop_mode_move_window_between_desks">Move active window between desktops</string>
 
     <!-- User visible title for the input keyboard shortcuts list. [CHAR LIMIT=70] -->
     <string name="keyboard_shortcut_group_input">Input</string>
+    <!-- User visible title for the keyboard shortcut that increases keyboard backlight brightness. [CHAR LIMIT=70] -->
+    <string name="group_input_make_keyboard_brighter">Make keyboard brighter</string>
+    <!-- User visible title for the keyboard shortcut that decreases keyboard backlight brightness. [CHAR LIMIT=70] -->
+    <string name="group_input_dim_keyboard">Dim keyboard</string>
     <!-- User visible title for the keyboard shortcut that switches input language (next language). [CHAR LIMIT=70] -->
     <string name="input_switch_input_language_next">Switch to next language</string>
     <!-- User visible title for the keyboard shortcut that switches input language (previous language). [CHAR LIMIT=70] -->
     <string name="input_switch_input_language_previous">Switch to previous language</string>
+    <!-- User visible title for the keyboard shortcut that toggles Caps Lock. [CHAR LIMIT=70] -->
+    <string name="input_toggle_caps_lock">Enable / Disable Caps Lock</string>
     <!-- User visible title for the keyboard shortcut that accesses emoji. [CHAR LIMIT=70] -->
     <string name="input_access_emoji">Access emoji</string>
     <!-- User visible title for the keyboard shortcut that accesses voice typing. [CHAR LIMIT=70] -->
@@ -3108,11 +3332,8 @@
     <!-- Label for header of customize QS to indicate that tiles can be selected to be edited [CHAR LIMIT=60] -->
     <string name="select_to_rearrange_tiles">Select tiles to rearrange and resize</string>
 
-    <!-- Label for header of customize QS to indicate that tiles can be tapped to be removed [CHAR LIMIT=60] -->
-    <string name="tap_to_remove_tiles">Tap to remove tiles</string>
-
-    <!-- Label for header of customize QS to indicate that tiles can be resized and reordered [CHAR LIMIT=60] -->
-    <string name="resize_and_reorder_tiles">Resize and reorder layout</string>
+    <!-- Label for header of customize QS to indicate that components can be reordered [CHAR LIMIT=60] -->
+    <string name="drag_to_reorder">Drag to reorder layout</string>
 
     <!-- Label for tab of customize QS used to add and remove tiles [CHAR LIMIT=60] -->
     <string name="qs_edit_edit_tab">Edit</string>
@@ -3120,8 +3341,20 @@
     <!-- Label for tab of customize QS used to reorder tiles [CHAR LIMIT=60] -->
     <string name="qs_edit_layout_tab">Layout</string>
 
+    <!-- Label for media player in edit mode layout tab [CHAR LIMIT=60] -->
+    <string name="qs_layout_media_player">Media player</string>
+
+    <!-- Label for the tiles grid in edit mode layout tab [CHAR LIMIT=60] -->
+    <string name="qs_layout_tiles_grid">Tiles grid</string>
+
+    <!-- Label for the brightness slider in edit mode layout tab [CHAR LIMIT=60] -->
+    <string name="qs_layout_brightness">Brightness slider</string>
+
     <!-- Label for placing tiles in edit mode for QS [CHAR LIMIT=60] -->
     <string name="tap_to_position_tile">Tap to position tile</string>
+
+    <!-- Label for placing components in edit mode for QS [CHAR LIMIT=60] -->
+    <string name="tap_to_position_component">Tap to position component</string>
 
     <!-- Title for QS Edit mode screen [CHAR LIMIT=30] -->
     <string name="qs_edit_tiles">Edit tiles</string>
@@ -3158,8 +3391,11 @@
     <!-- SysUI Tuner: Other section -->
     <string name="other">Other</string>
 
-    <!-- Accessibility description of action to toggle QS tile size on click. It will read as "Double-tap to toggle the tile's size" in screen readers [CHAR LIMIT=NONE] -->
-    <string name="accessibility_qs_edit_toggle_tile_size_action">toggle the tile\'s size</string>
+    <!-- Accessibility description of action to increase QS tile size on click. It will read as "Double-tap to increase (tile_name) tile's size" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_increase_tile_size_action">increase <xliff:g id="tile_name" example="Wi-Fi">%1$s</xliff:g> tile\'s size</string>
+
+    <!-- Accessibility description of action to decrease QS tile size on click. It will read as "Double-tap to decrease (tile_name) tile's size" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_decrease_tile_size_action">decrease <xliff:g id="tile_name" example="Wi-Fi">%1$s</xliff:g> tile\'s size</string>
 
     <!-- Accessibility description of action to remove QS tile on click. [CHAR LIMIT=NONE] -->
     <string name="accessibility_qs_edit_remove_tile_action">Remove tile</string>
@@ -3167,20 +3403,29 @@
     <!-- Accessibility description of action to place the QS tile on click. [CHAR LIMIT=NONE] -->
     <string name="accessibility_qs_edit_place_tile_action">Place tile</string>
 
-    <!-- Accessibility description of action to select the QS tile to place on click. It will read as "Double-tap to toggle placement mode" in screen readers [CHAR LIMIT=NONE] -->
-    <string name="accessibility_qs_edit_toggle_placement_mode">toggle placement mode</string>
+    <!-- Accessibility description of action to select the QS tile to place on click. It will read as "Double-tap to enable placement mode" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_enable_placement_mode">enable placement mode</string>
 
-    <!-- Accessibility description of action to toggle the QS tile selection. It will read as "Double-tap to toggle selection" in screen readers [CHAR LIMIT=NONE] -->
-    <string name="accessibility_qs_edit_toggle_selection">toggle selection</string>
+    <!-- Accessibility description of action to select the QS tile to place on click. It will read as "Double-tap to disable placement mode" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_disable_placement_mode">disable placement mode</string>
+
+    <!-- Accessibility description of action to select a QS component. It will read as "Double-tap to select" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_select">select</string>
+
+    <!-- Accessibility description of action to unselect a QS component. It will read as "Double-tap to unselect" in screen readers [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_unselect">unselect</string>
 
     <!-- Accessibility action of action to add a named QS tile to the end. [CHAR LIMIT=NONE] -->
     <string name="accessibility_qs_edit_named_tile_add_action">Add <xliff:g id="name" example="Internet">%1$s</xliff:g> to the last position</string>
 
-    <!-- Accessibility description indicating the currently selected tile's position. Only used for tiles that are currently in use [CHAR LIMIT=NONE] -->
-    <string name="accessibility_qs_edit_position">Position <xliff:g id="position" example="5">%1$d</xliff:g></string>
-
     <!-- Accessibility description indicating the currently selected tile is already added [CHAR LIMIT=NONE] -->
     <string name="accessibility_qs_edit_tile_already_added">Tile already added</string>
+
+    <!-- Accessibility state description for small Quick Settings tile [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_tile_size_small">small</string>
+
+    <!-- Accessibility state description for large Quick Settings tile [CHAR LIMIT=NONE] -->
+    <string name="accessibility_qs_edit_tile_size_large">large</string>
 
     <!-- Accessibility announcement after a tile has been added [CHAR LIMIT=NONE] -->
     <string name="accessibility_qs_edit_tile_added">Tile added</string>
@@ -3239,7 +3484,6 @@
     <!-- Text for showing inside the dialog. [CHAR LIMIT=NONE] -->
     <string name="accessibility_key_gesture_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="M">^3</xliff:g> is the keyboard shortcut to use <xliff:g name="feature_name" example="TalkBack">^4</xliff:g>. <xliff:g name="feature_intro" example="TalkBack intro">^5</xliff:g></string>
     <!-- The text for the TalkBack TextToSpeech announcement. [CHAR LIMIT=NONE] -->
-    <!-- TODO: b/447609974 Update the TTS announced string to final one. -->
     <string name="accessibility_key_gesture_dialog_screen_reader_tts">Press <xliff:g name="meta_key" example="Action">%1$s</xliff:g> + <xliff:g name="secondary_key" example="Alt">%2$s</xliff:g> + <xliff:g name="key_code" example="T">%3$s</xliff:g> again to enable <xliff:g name="feature_name" example="TalkBack">%4$s</xliff:g></string>
 
     <!-- Text for the dialog title when keyboard shortcut has not yet been enabled. [CHAR LIMIT=NONE] -->
@@ -3251,6 +3495,26 @@
 
     <!-- Dialog content for the color inversion shortcut confirmation. [CHAR LIMIT=NONE] -->
     <string name="accessibility_key_gesture_color_inversion_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="I">^3</xliff:g> is the keyboard shortcut to use color inversion. Color inversion turns light screens dark. It also turns dark screens light.</string>
+
+    <!-- Dialog title for the bounce keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title">Turn on bounce keys keyboard shortcut?</string>
+    <!-- Dialog content for the bounce keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="3">^3</xliff:g> is the keyboard shortcut to use bounce keys. This allows your device to ignore quickly repeated presses of the same key.</string>
+
+    <!-- Dialog title for the mouse keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title">Turn on mouse keys keyboard shortcut?</string>
+    <!-- Dialog content for the mouse keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="4">^3</xliff:g> is the keyboard shortcut to use mouse keys. This allows you to use your keyboard to control the cursor.</string>
+
+    <!-- Dialog title for the sticky keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title">Turn on sticky keys keyboard shortcut?</string>
+    <!-- Dialog content for the sticky keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="5">^3</xliff:g> is the keyboard shortcut to use sticky keys. This allows you to press one key at a time for shortcuts instead of holding keys down together.</string>
+
+    <!-- Dialog title for the slow keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_slow_keys_dialog_title">Turn on slow keys keyboard shortcut?</string>
+    <!-- Dialog content for the slow keys shortcut confirmation. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_key_gesture_slow_keys_dialog_content"><xliff:g name="meta_key" example="Action">^1</xliff:g> <annotation id="action_key_icon">icon</annotation> + <xliff:g name="secondary_key" example="Alt">^2</xliff:g> + <xliff:g name="key_code" example="6">^3</xliff:g> is the keyboard shortcut to use slow keys. This allows you to change how long you need to hold down a key before it’s registered.</string>
 
     <!-- Text for the Magnification dialog title when the keyboard shortcut is enabled and Magnification has been toggled on. [CHAR LIMIT=NONE] -->
     <string name="accessibility_key_gesture_magnification_dialog_title"><xliff:g name="feature_name" example="Magnification">%1$s</xliff:g> keyboard shortcut turned on</string>
@@ -3803,12 +4067,9 @@
 
     <!-- Title of the dialog to show and control devices from lock screen [CHAR LIMIT=NONE] -->
     <string name="controls_settings_show_controls_dialog_title">Show and control devices from lock screen?</string>
-    <!-- Message of the dialog to show and control devices from lock screen [CHAR LIMIT=NONE] -->
-    <string name="controls_settings_show_controls_dialog_message">You can add controls for your external devices to the lock screen.\n\nYour device app may allow you to control some devices without unlocking your phone or tablet.\n\nYou can make changes any time in Settings.</string>
     <!-- Title of the dialog to control certain devices from lock screen without auth [CHAR LIMIT=NONE] -->
     <string name="controls_settings_trivial_controls_dialog_title">Control devices from lock screen?</string>
-    <!-- Message of the dialog to control certain devices from lock screen without auth [CHAR LIMIT=NONE] -->
-    <string name="controls_settings_trivial_controls_dialog_message">You can control some devices without unlocking your phone or tablet. Your device app determines which devices can be controlled in this way.</string>
+
     <!-- Neutral button title of the controls dialog [CHAR LIMIT=NONE] -->
     <string name="controls_settings_dialog_neutral_button">No thanks</string>
     <!-- Positive button title of the controls dialog  [CHAR LIMIT=NONE] -->
@@ -3832,6 +4093,8 @@
 
     <!-- Accessibility action informing the user how they can retry face authentication [CHAR LIMIT=NONE] -->
     <string name="retry_face">Retry face authentication</string>
+    <!-- Label under an icon button to retry unlock with face [CHAR_LIMIT=50] -->
+    <string name="retry_unlock_with_face_button">Retry unlock with face</string>
 
     <!-- Message to tell the user to wait while systemui attempts to load a set of
          recommended controls [CHAR_LIMIT=60] -->
@@ -3845,8 +4108,10 @@
     <string name="controls_media_active_session">The current media session cannot be hidden.</string>
     <!-- Label for a button that will hide media controls [CHAR_LIMIT=30] -->
     <string name="controls_media_dismiss_button">Hide</string>
-    <!-- Label for button to go to media control settings screen [CHAR_LIMIT=30] -->
-    <string name="controls_media_settings_button">Settings</string>
+    <!-- Label for button to go to media control settings screen [CHAR_LIMIT=NONE] -->
+    <string name="controls_media_settings_button">Media settings</string>
+    <!-- Description for media control's playing media item, including information for the media's title and source app [CHAR LIMIT=NONE]-->
+    <string name="controls_media_playing_item_description_no_artist"><xliff:g id="song_name" example="Daily mix">%1$s</xliff:g> is playing from <xliff:g id="app_label" example="Spotify">%2$s</xliff:g></string>
     <!-- Description for media control's playing media item, including information for the media's title, the artist, and source app [CHAR LIMIT=NONE]-->
     <string name="controls_media_playing_item_description"><xliff:g id="song_name" example="Daily mix">%1$s</xliff:g> by <xliff:g id="artist_name" example="Various artists">%2$s</xliff:g> is playing from <xliff:g id="app_label" example="Spotify">%3$s</xliff:g></string>
     <!-- Content description for media controls progress bar [CHAR_LIMIT=NONE] -->
@@ -3870,8 +4135,6 @@
     <!--- ****** Media tap-to-transfer ****** -->
     <!-- Text for a button to undo the media transfer. [CHAR LIMIT=20] -->
     <string name="media_transfer_undo">Undo</string>
-    <!-- Text to ask the user to move their device closer to a different device (deviceName) in order to play media on the different device. [CHAR LIMIT=75] -->
-    <string name="media_move_closer_to_start_cast">Move closer to play on <xliff:g id="deviceName" example="My Tablet">%1$s</xliff:g></string>
     <!-- Text to ask the user to move their device closer to a different device (deviceName) in order to transfer media from the different device and back onto the current device. [CHAR LIMIT=75] -->
     <string name="media_move_closer_to_end_cast">To play here, move closer to <xliff:g id="deviceName" example="tablet">%1$s</xliff:g></string>
     <!-- Text informing the user that their media is now playing on a different device (deviceName). [CHAR LIMIT=50] -->
@@ -3917,13 +4180,17 @@
     <!-- Summary for connecting error message [CHAR LIMIT=NONE] -->
     <string name="media_output_dialog_connect_failed">Can\'t switch. Tap to try again.</string>
     <!-- Button text for connecting a new device [CHAR LIMIT=60] -->
-    <string name="media_output_dialog_button_connect_device">Connect Device</string>
+    <string name="media_output_dialog_button_connect_device">Connect device</string>
     <!-- App name when can't get app name [CHAR LIMIT=60] -->
     <string name="media_output_dialog_unknown_launch_app_name">Unknown app</string>
     <!-- Button text for stopping casting [CHAR LIMIT=60] -->
     <string name="media_output_dialog_button_stop_casting">Stop casting</string>
     <!-- Accessibility text describing purpose of media output dialog. [CHAR LIMIT=NONE] -->
     <string name="media_output_dialog_accessibility_title">Available devices for audio output.</string>
+    <!-- Accessibility text describing purpose of media input dialog. [CHAR LIMIT=NONE] -->
+    <string name="media_input_dialog_accessibility_title">Available devices for audio input.</string>
+    <!-- Accessibility text describing purpose of media output and input dialog. [CHAR LIMIT=NONE] -->
+    <string name="media_output_and_input_dialog_accessibility_title">Available devices for audio output and input.</string>
     <!-- Accessibility text describing purpose of seekbar in media output dialog. [CHAR LIMIT=NONE] -->
     <string name="media_output_dialog_accessibility_seekbar">Volume</string>
     <!-- Summary for media output volume of a device in percentage [CHAR LIMIT=NONE] -->
@@ -4044,8 +4311,12 @@
 
     <!-- Accessibility label for a11y action to show the bouncer (pin/pattern/password) screen lock [CHAR LIMIT=NONE] -->
     <string name="accessibility_bouncer">enter screen lock</string>
-    <!-- Accessibility label for side fingerprint sensor indicator [CHAR LIMIT=NONE] -->
-    <string name="accessibility_side_fingerprint_indicator_label">Touch the fingerprint sensor. It\u2019s the shorter button on the side of the phone</string>
+     <!-- Accessibility label for keyguard action to switch to PIN entry. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_keyguard_enter_pin">enter PIN</string>
+    <!-- Accessibility label for keyguard action to switch to password entry. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_keyguard_enter_password">enter password</string>
+    <!-- Accessibility label for keyguard action to switch to pattern entry. [CHAR LIMIT=NONE] -->
+    <string name="accessibility_keyguard_enter_pattern">enter pattern</string>
     <!-- Accessibility label for fingerprint sensor [CHAR LIMIT=NONE] -->
     <string name="accessibility_fingerprint_label">Fingerprint sensor</string>
     <!-- Accessibility action for tapping on an affordance that will bring up the user's
@@ -4071,6 +4342,12 @@
     <string name="status_bar_chip_custom_a11y_action_expand_notification">expand notification</string>
     <!-- Custom accessibility action text to tell that user that tapping on the status bar chip will hide/collapse the notification associated with that chip. [CHAR LIMIT=NONE]-->
     <string name="status_bar_chip_custom_a11y_action_collapse_notification">collapse notification</string>
+    <string name="summarization_icon_content_description">Summarized notification:</string>
+
+    <!-- Content description for start side overflow dot in Headline to navigate to previous chip [CHAR LIMIT=NONE] -->
+    <string name="headline_previous_content_description">Previous chip</string>
+    <!-- Content description for end side overflow dot in Headline to navigate to next chip [CHAR LIMIT=NONE] -->
+    <string name="headline_next_content_description">Next chip</string>
 
     <!-- Provider Model: Default title of the mobile network in the mobile layout. [CHAR LIMIT=50] -->
     <string name="mobile_data_settings_title">Mobile data</string>
@@ -4113,6 +4390,8 @@
     <string name="wifi_scan_notify_message">To improve device experience, apps and services can still scan for Wi\u2011Fi networks at any time, even when Wi\u2011Fi is off. You can change this in Wi\u2011Fi scanning settings. <annotation id="link">Change</annotation></string>
     <!-- Provider Model: Description of the airplane mode button. [CHAR LIMIT=60] -->
     <string name="turn_off_airplane_mode">Turn off airplane mode</string>
+    <!-- Content description for forgetting a Wi-Fi network button [CHAR LIMIT=NONE] -->
+    <string name="accessibility_forget_wifi">Forget Wi\u2011Fi network</string>
 
     <!-- Text for TileService request dialog. This is shown to the user that an app is requesting
          user approval to add the shown tile to Quick Settings [CHAR LIMIT=NONE] -->
@@ -4218,19 +4497,13 @@
     </string>
 
     <!-- [CHAR LIMIT=30] Label used to open Note Task -->
-    <string name="note_task_button_label">Note-taking</string>
+    <string name="note_task_button_label">Notes</string>
 
     <!-- [CHAR LIMIT=25] Long label used by Note Task Shortcut -->
-    <string name="note_task_shortcut_long_label">Note-taking, <xliff:g id="note_taking_app" example="Note-taking App">%1$s</xliff:g></string>
+    <string name="note_task_shortcut_long_label">Notes, <xliff:g id="note_taking_app" example="Notes App">%1$s</xliff:g></string>
 
     <!-- [CHAR LIMIT=NONE] Output switch chip text during broadcasting -->
     <string name="audio_sharing_description">Sharing audio</string>
-
-    <!-- Time format for the Dream Time Complication for 12-hour time format [CHAR LIMIT=NONE] -->
-    <string name="dream_time_complication_12_hr_time_format">h:mm</string>
-
-    <!-- Time format for the Dream Time Complication for 24-hour time format [CHAR LIMIT=NONE] -->
-    <string name="dream_time_complication_24_hr_time_format">kk:mm</string>
 
     <!-- Title for the log access confirmation dialog. [CHAR LIMIT=NONE] -->
     <string name="log_access_confirmation_title">Allow <xliff:g id="log_access_app_name" example="Example App">%s</xliff:g> to access all device logs?</string>
@@ -4297,6 +4570,50 @@
     available. [CHAR LIMIT=NONE] -->
     <string name="keyguard_affordance_enablement_dialog_notes_app_action">Select app</string>
 
+    <!-- App Launch Quick Affordance default name with index [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_default_name">App Shortcut %1$d</string>
+
+    <!--
+    App Launch Setup Quick Affordance name. The user taps on this button to add a new App Launch
+    Quick Affordance [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_setup_name">Add new</string>
+
+    <!--
+    App Launch Setup Quick Affordance enablement dialog title. Title in dialog explaining to user
+    that they have configured too many shortcuts [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_setup_enablement_title">Too many shortcuts</string>
+
+    <!--
+    App Launch Setup Quick Affordance enablement dialog explanation when limit is reached.
+    Explains the restrictions, and how to remove an existing lock screen shortcut [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit">You can only have a maximum of %1$d lock screen shortcuts. To add a new one, press and hold an existing shortcut to delete it first.</string>
+
+    <!-- App Launch Quick Affordance delete confirmation dialog title [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_delete_title">Delete shortcut?</string>
+
+    <!-- App Launch Quick Affordance delete confirmation dialog description with app label [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_delete_description_with_label">Are you sure you want to delete \u201c%1$s\u201d?</string>
+
+    <!-- App Launch Quick Affordance delete confirmation dialog description fallback [CHAR LIMIT=NONE] -->
+    <string name="app_launch_quick_affordance_delete_description">Are you sure you want to delete this shortcut?</string>
+
+    <!--
+    Explains the privacy implications of allowing note taking from the lock screen.
+    This is shown as part of the lock screen shortcut picker in settings as an explanation for why
+    the notes shortcut is disabled. [CHAR LIMIT=NONE]
+    -->
+    <string name="notes_lockscreen_shortcut_consent_description">Installed notes apps may allow access to your existing notes on the lock screen</string>
+
+    <!--
+    The positive action button text for the dialog explaining lock screen notes access.
+    [CHAR LIMIT=NONE] -->
+    <string name="notes_lockscreen_shortcut_consent_action">OK</string>
+
+    <!--
+    Title for the dialog explaining lock screen notes access.
+    This is shown as part of the lock screen shortcut picker in settings. [CHAR LIMIT=NONE] -->
+    <string name="notes_lockscreen_shortcut_consent_title">Notes on lock screen</string>
+
     <!--
     Error message shown when a shortcut must be pressed and held to activate it, usually shown when
     the user tried to tap the shortcut or held it for too short a time. [CHAR LIMIT=32].
@@ -4320,9 +4637,9 @@
     <!-- Text for education page content description for unfolded animation. [CHAR_LIMIT=NONE] -->
     <string name="rear_display_accessibility_unfolded_animation">Foldable device being flipped around</string>
     <!-- Text for a dialog telling the user that the front screen is turned on. [CHAR_LIMIT=NONE] -->
-    <string name="rear_display_unfolded_front_screen_on">Front screen turned on</string>
+    <string name="rear_display_unfolded_front_screen_on">Turn phone around to use the front screen</string>
     <!-- Text for a dialog telling the user that sliding the progress bar cancels rear display mode, bringing the system contents back to the inner display. [CHAR_LIMIT=NONE] -->
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel">Slide to use inner screen</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel">Swipe to exit and use the inner screen</string>
 
     <!-- QuickSettings: Additional label for the auto-rotation quicksettings tile indicating that the setting corresponds to the folded posture for a foldable device [CHAR LIMIT=32] -->
     <string name="quick_settings_rotation_posture_folded">folded</string>
@@ -4599,6 +4916,18 @@
     <!-- Word that represents the forward slash character "/". To be used only in accessibility
          content descriptions. [CHAR LIMIT=NONE] -->
     <string name="shortcut_helper_key_combinations_forward_slash">forward slash</string>
+    <!-- Word that represents the left square bracket character "[". To be used only in accessibility
+         content descriptions. [CHAR LIMIT=NONE] -->
+    <string name="shortcut_helper_key_combinations_left_square_bracket">left square bracket</string>
+    <!-- Word that represents the right square bracket character "]". To be used only in accessibility
+         content descriptions. [CHAR LIMIT=NONE] -->
+    <string name="shortcut_helper_key_combinations_right_square_bracket">right square bracket</string>
+    <!-- Word that represents the period character ".". To be used only in accessibility
+         content descriptions. [CHAR LIMIT=NONE] -->
+    <string name="shortcut_helper_key_combinations_period">period</string>
+    <!-- Word that represents the minus character "-". To be used only in accessibility
+         content descriptions. [CHAR LIMIT=NONE] -->
+    <string name="shortcut_helper_key_combinations_minus">minus</string>
     <!-- Content description of the drag handle that allows to swipe to dismiss the shortcut helper.
          The helper is a  component that shows the  user which keyboard shortcuts they can
          use. The helper shows shortcuts in categories, which can be collapsed or expanded.
@@ -4916,6 +5245,9 @@
     -->
     <string name="dual_shade_educational_tooltip_qs">Swipe from the top right to open Quick Settings</string>
 
+    <!-- Fallback text on bouncer when username is missing [CHAR_LIMIT=NONE] -->
+    <string name="bouncer_username_fallback">(user name)</string>
+
     <!-- Content of button shown on the bouncer screen to navigate back to keyguard. [CHAR LIMIT=NONE] -->
     <string name="back_button_on_bouncer">Back</string>
 
@@ -4936,9 +5268,6 @@
 
     <!-- Accessibility text for the click action of the Box embedding full-screen overlays. When clicked, it will close the overlay. This will be used following "Double-tap to..." [CHAR LIMIT=NONE] -->
     <string name="accessibility_close_overlay_action">go back</string>
-
-    <!-- Content description for the Box embedding full-screen overlays which, when clicked, will close the overlay. [CHAR LIMIT=NONE] -->
-    <string name="accessibility_close_overlay_box_description">back</string>
 
     <!-- Description for the Ambient Cue accessibility action label for autofilling. [CHAR LIMIT=NONE] -->
     <string name="ambient_cue_autofill_action">autofill</string>
@@ -4984,6 +5313,14 @@
     <string name="privacy_chip_mic_in_use">Mic in use</string>
     <!-- Text to show in the privacy chip when both camera and mic are in use. [CHAR LIMIT=NONE] -->
     <string name="privacy_chip_camera_mic_in_use">Camera, mic in use</string>
+    <!-- Text to show in the privacy chip when screen sharing is in use. [CHAR LIMIT=NONE] -->
+    <string name="privacy_chip_screen_in_use">Sharing screen</string>
+    <!-- Text to show in the privacy chip when both camera and screen sharing are in use. [CHAR LIMIT=NONE] -->
+    <string name="privacy_chip_camera_screen_in_use">Camera in use, sharing screen</string>
+    <!-- Text to show in the privacy chip when both mic and screen sharing are in use. [CHAR LIMIT=NONE] -->
+    <string name="privacy_chip_mic_screen_in_use">Mic in use, sharing screen</string>
+    <!-- Text to show in the privacy chip when camera, mic, and screen sharing are in use. [CHAR LIMIT=NONE] -->
+    <string name="privacy_chip_camera_mic_screen_in_use">Camera, mic in use, sharing screen</string>
 
     <!-- Title for the face retouch quick setting button [CHAR LIMIT=NONE] -->
     <string name="av_camera_portrait_touch_up">Portrait touch-up</string>
@@ -5007,6 +5344,12 @@
     <string name="av_camera_framing">Camera framing</string>
     <!-- Title for studio mic button [CHAR LIMIT=NONE] -->
     <string name="av_studio_mic">Studio mic</string>
+    <!-- Title for noise cancellation button [CHAR LIMIT=NONE] -->
+    <string name="av_noise_cancellation">Noise cancellation</string>
+    <!-- Title for studio quality mic button [CHAR LIMIT=NONE] -->
+    <string name="av_studio_quality_mic">Studio-quality mic</string>
+    <!-- Title for directional audio isolation button [CHAR LIMIT=NONE] -->
+    <string name="av_directional_audio_isolation">Directional audio isolation</string>
     <!-- Title for studio look button [CHAR LIMIT=NONE] -->
     <string name="av_studio_look">Studio look</string>
     <!-- Subtitle for studio look button showing number of active effects [CHAR LIMIT=NONE] -->
@@ -5015,19 +5358,50 @@
     <string name="av_blur">Blur</string>
     <!-- Title for live captions button [CHAR LIMIT=NONE] -->
     <string name="av_live_captions">Live captions</string>
+    <!-- Warning message indicating that some effects might not be supported by the current microphone [CHAR LIMIT=NONE] -->
+    <string name="av_effects_mic_warning">Some effects may not work with your mic.</string>
     <!-- Content description for return action -->
     <string name="av_drill_in_return_to_main">Back</string>
 
     <!-- Notification title for hearing device battery [CHAR LIMIT=NONE] -->
-    <string name="accessibility_hearing_device_battery_level">Battery %s</string>
+    <string name="accessibility_hearing_device_battery_level">Battery: <xliff:g id="battery_percentage" example="50%">%s</xliff:g></string>
     <!-- Notification message for hearing device battery left and right sides [CHAR LIMIT=NONE] -->
-    <string name="accessibility_hearing_device_left_right_battery_level">"L battery %1$s    R battery %2$s"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level">Left: <xliff:g id="left_battery_percentage" example="50%">%1$s</xliff:g> • Right: <xliff:g id="right_battery_percentage" example="60%">%2$s</xliff:g></string>
     <!-- Notification message for hearing device battery left side [CHAR LIMIT=NONE] -->
-    <string name="accessibility_hearing_device_left_battery_level">L battery %1$s</string>
+    <string name="accessibility_hearing_device_left_battery_level">Left battery: <xliff:g id="battery_percentage" example="50%">%s</xliff:g></string>
     <!-- Notification message for hearing device battery right side [CHAR LIMIT=NONE] -->
-    <string name="accessibility_hearing_device_right_battery_level">R battery %1$s</string>
+    <string name="accessibility_hearing_device_right_battery_level">Right battery: <xliff:g id="battery_percentage" example="50%">%s</xliff:g></string>
     <!-- Notification channel name for hearing device status [CHAR LIMIT=NONE] -->
-    <string name="accessibility_hearing_device_notification_channel_name">Hearing Device Status</string>
+    <string name="accessibility_hearing_device_notification_channel_name">Hearing Device Control</string>
+    <!-- Notification action button to change presets for hearing devices [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_preset_change">Change presets</string>
+    <!-- Notification action button to change left hearing device presets [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_preset_left">Left presets</string>
+    <!-- Notification action button to change right hearing device presets [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_preset_right">Right presets</string>
+
+    <!-- Feedback text shown after successfully changing presets [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_preset_change_feedback">Preset: <xliff:g id="preset_name" example="Outdoor">%s</xliff:g></string>
+    <!-- Feedback text shown after successfully changing left presets [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_preset_left_feedback">Left preset: <xliff:g id="preset_name" example="Outdoor">%s</xliff:g></string>
+    <!-- Feedback text shown after successfully changing right presets [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_preset_right_feedback">Right preset: <xliff:g id="preset_name" example="Outdoor">%s</xliff:g></string>
+
+    <!-- Notification action button to decrease ambient volume for hearing devices [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_ambient_down">Surrounding volume down</string>
+    <!-- Notification action button to increase ambient volume for hearing devices [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_ambient_up">Surrounding volume up</string>
+    <!-- Notification action button to target left hearing device [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_ambient_left">Left side</string>
+    <!-- Notification action button to target right hearing device [CHAR LIMIT=30] -->
+    <string name="accessibility_hearing_device_ambient_right">Right side</string>
+
+    <!-- Feedback text shown after successfully changing ambient volume [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_ambient_change_feedback">Surrounding volume: <xliff:g id="volume_level" example="80">%d</xliff:g>%%</string>
+    <!-- Feedback text shown after successfully changing left ambient volume [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_ambient_left_feedback">Left surrounding volume: <xliff:g id="volume_level" example="80">%d</xliff:g>%%</string>
+    <!-- Feedback text shown after successfully changing right ambient volume [CHAR LIMIT=NONE] -->
+    <string name="accessibility_hearing_device_ambient_right_feedback">Right surrounding volume: <xliff:g id="volume_level" example="80">%d</xliff:g>%%</string>
 
     <!-- Label for the 'Edit' action in the more options menu. Tapping this takes you to the edit accessibility shortcuts page. [CHAR LIMIT=NONE] -->
     <string name="more_options_edit">Edit</string>
@@ -5061,5 +5435,37 @@
     <string name="ace_attribution_thumbs_up_button_accessibility_description">Thumbs up feedback button</string>
     <!-- Accessibility label for the thumbs down button on attribution dialog. [CHAR_LIMIT=NONE] -->
     <string name="ace_attribution_thumbs_down_button_accessibility_description">Thumbs down feedback button</string>
+
+    <!-- Supervision Lockscreen Scene -->
+    <!-- Label for the supervision scene bonus time button. [CHAR LIMIT=NONE] -->
+    <string name="supervision_bonus_time_button" translatable="false">Ask for more time</string>
+
+    <!-- START PERSONAL CONTEXT CONSENT DIALOG -->
+    <!-- Label for the title of personal context consent request dialog. [CHAR LIMIT=155] -->
+    <string name="personal_context_consent_title">Allow &lt;b><xliff:g id="app_name" example="Google">%1$s</xliff:g>&lt;/b> to use &lt;b>Proactive Assistance&lt;/b>?</string>
+    <!-- Label for the description of personal context consent request dialog. [CHAR LIMIT=NONE] -->
+    <string name="personal_context_consent_message">To show you personalized suggestions at the right time, <xliff:g id="app_name" example="Google">%1$s</xliff:g> needs to use Proactive Assistance, which can access info like:</string>
+    <!-- Label for screen content item in the personal context consent dialog [CHAR LIMIT=40] -->
+    <string name="personal_context_consent_screen_content">What\’s on your screen</string>
+    <!-- Label for notifications item in the personal context consent dialog [CHAR LIMIT=40] -->
+    <string name="personal_context_consent_notifications">Notifications</string>
+    <!-- Label for location item in the personal context consent dialog [CHAR LIMIT=40] -->
+    <string name="personal_context_consent_location">Location</string>
+    <!-- Button label for allowing personal context access. [CHAR LIMIT=45] -->
+    <string name="personal_context_consent_allow_all">Allow</string>
+    <!-- Button label for denying personal context access. [CHAR LIMIT=30] -->
+    <string name="personal_context_consent_dont_allow">Don\'t allow</string>
+    <!-- END PERSONAL CONTEXT CONSENT DIALOG -->
+
+    <!-- START PERSONAL CONTEXT FEEDBACK CONFIRMATION DIALOG -->
+    <!-- Label for the title of personal context feedback confirmation dialog. [CHAR LIMIT=155] -->
+    <string name="personal_context_feedback_title">Send feedback to &lt;b><xliff:g id="app_name" example="Assistant">%1$s</xliff:g>&lt;/b>?</string>
+    <!-- Label for the description of personal context feedback confirmation dialog. [CHAR LIMIT=NONE] -->
+    <string name="personal_context_feedback_message">Do you want to share feedback with <xliff:g id="app_name" example="Assistant">%1$s</xliff:g> regarding this suggestion?</string>
+    <!-- Button label for sending feedback. [CHAR LIMIT=45] -->
+    <string name="personal_context_feedback_send">Send feedback</string>
+    <!-- Button label for declining to send feedback. [CHAR LIMIT=30] -->
+    <string name="personal_context_feedback_dont_send">Don\'t send</string>
+    <!-- END PERSONAL CONTEXT FEEDBACK CONFIRMATION DIALOG -->
 
 </resources>

@@ -16,6 +16,7 @@
 package android.hardware.camera2;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -25,7 +26,6 @@ import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.ServiceConnection;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.CameraCharacteristics.Key;
@@ -38,8 +38,6 @@ import android.hardware.camera2.extension.LatencyRange;
 import android.hardware.camera2.extension.SizeList;
 import android.hardware.camera2.impl.CameraExtensionUtils;
 import android.hardware.camera2.impl.CameraMetadataNative;
-import android.hardware.camera2.impl.ExtensionKey;
-import android.hardware.camera2.impl.PublicKey;
 import android.hardware.camera2.params.ExtensionSessionConfiguration;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.os.Binder;
@@ -90,7 +88,9 @@ import java.util.concurrent.TimeoutException;
  * {@link CameraDevice#createExtensionSession(ExtensionSessionConfiguration)}</p>
  *
  * <p>Camera clients must be aware that device-specific camera extensions may support only a
- * subset of the available camera resolutions and must first query
+ * subset of the available camera resolutions. Starting from API level 37.1, extensions may also
+ * choose to not advertise any supported capture resolutions for still capture requests,
+ * effectively not supporting still capture functionality. Clients must first query
  * {@link CameraExtensionCharacteristics#getExtensionSupportedSizes(int, int)} for supported
  * single high-quality request output sizes and
  * {@link CameraExtensionCharacteristics#getExtensionSupportedSizes(int, Class)} for supported
@@ -143,37 +143,41 @@ public final class CameraExtensionCharacteristics {
     public static final int EXTENSION_NIGHT = 4;
 
     /**
+     * Device-specific extension implementation for subject segmentation, providing a
+     * real-time camera preview stream with an alpha channel to the application.
+     */
+    @FlaggedApi(Flags.FLAG_EXTENSION_GREEN_SCREEN)
+    @SystemApi
+    public static final int EXTENSION_SUBJECT_SEGMENTATION = 5;
+
+    /**
      * Start of device-specific extension implementations
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_VENDOR_DEFINED_CAMERA_EXTENSIONS)
     @SystemApi
     public static final int EXTENSION_VENDOR_START = 0x4000;
 
-    /**
-     * @hide
-     */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, value = {EXTENSION_AUTOMATIC,
                 EXTENSION_FACE_RETOUCH,
                 EXTENSION_BOKEH,
                 EXTENSION_HDR,
-                EXTENSION_NIGHT})
+                EXTENSION_NIGHT,
+                EXTENSION_SUBJECT_SEGMENTATION})
     public @interface Extension {
     }
 
     /**
      * Default camera output in case additional processing from CameraX extensions is not needed
-     *
-     * @hide
      */
+    @Hide
     public static final int NON_PROCESSING_INPUT_FORMAT = ImageFormat.PRIVATE;
 
     /**
      * CameraX extensions require YUV_420_888 as default input for processing at the moment
-     *
-     * @hide
      */
+    @Hide
     public static final int PROCESSING_INPUT_FORMAT = ImageFormat.YUV_420_888;
 
     private static final @Extension
@@ -199,9 +203,7 @@ public final class CameraExtensionCharacteristics {
     private final Map<String, CameraCharacteristics> mCharacteristicsMap;
     private final Map<String, CameraMetadataNative> mCharacteristicsMapNative;
 
-    /**
-     * @hide
-     */
+    @Hide
     public CameraExtensionCharacteristics(Context context, String cameraId,
             Map<String, CameraCharacteristics> characteristicsMap) {
         mContext = context;
@@ -280,7 +282,7 @@ public final class CameraExtensionCharacteristics {
         private final Object mLock = new Object();
         private final int PROXY_SERVICE_DELAY_MS = 2000;
         private ExtensionConnectionManager mConnectionManager = new ExtensionConnectionManager();
-        private boolean mIsFallbackEnabled = false;
+
 
         // Singleton, don't allow construction
         private CameraExtensionManagerGlobal() {}
@@ -338,7 +340,7 @@ public final class CameraExtensionCharacteristics {
                                 "Choosing the fallback software implementation service: "
                                 + serviceName);
                         intent.setClassName(packageName, serviceName);
-                        mIsFallbackEnabled = true;
+
                     }
                 }
 
@@ -346,8 +348,13 @@ public final class CameraExtensionCharacteristics {
                 ServiceConnection connection = new ServiceConnection() {
                     @Override
                     public void onServiceDisconnected(ComponentName component) {
-                        mConnectionManager.setConnection(extension, null);
-                        mConnectionManager.setProxy(extension, null);
+                        synchronized (mLock) {
+                            if (mConnectionManager.getConnection(extension) == this) {
+                                mConnectionManager.setConnection(extension, null);
+                                mConnectionManager.setProxy(extension, null);
+                                ctx.unbindService(this);
+                            }
+                        }
                     }
 
                     @Override
@@ -490,17 +497,19 @@ public final class CameraExtensionCharacteristics {
 
         public void unregisterClient(Context ctx, IBinder token, int extension) {
             synchronized (mLock) {
-                if (mConnectionManager.getProxy(extension) != null) {
-                    try {
-                        mConnectionManager.getProxy(extension).unregisterClient(token);
-                    } catch (RemoteException e) {
-                        Log.e(TAG, "Failed to de-initialize extension! Extension service does"
-                                + " not respond!");
-                    } finally {
-                        mConnectionManager.decrementConnectionCount(extension);
-                        if (mConnectionManager.getConnectionCount(extension) <= 0) {
-                            releaseProxyConnectionLocked(ctx, extension);
+                if (mConnectionManager.getConnectionCount(extension) > 0) {
+                    if (mConnectionManager.getProxy(extension) != null) {
+                        try {
+                            mConnectionManager.getProxy(extension).unregisterClient(token);
+                        } catch (RemoteException e) {
+                            Log.e(TAG, "Failed to de-initialize extension! Extension service does"
+                                    + " not respond!");
                         }
+                    }
+
+                    mConnectionManager.decrementConnectionCount(extension);
+                    if (mConnectionManager.getConnectionCount(extension) <= 0) {
+                        releaseProxyConnectionLocked(ctx, extension);
                     }
                 }
             }
@@ -581,6 +590,9 @@ public final class CameraExtensionCharacteristics {
             public ExtensionConnectionManager() {
                 IntArray extensionList = new IntArray(EXTENSION_LIST.length);
                 extensionList.addAll(EXTENSION_LIST);
+                if (Flags.extensionGreenScreen()) {
+                    extensionList.add(EXTENSION_SUBJECT_SEGMENTATION);
+                }
 
                 for (int extensionType : extensionList.toArray()) {
                     mConnections.put(extensionType, new ExtensionConnection());
@@ -606,6 +618,9 @@ public final class CameraExtensionCharacteristics {
             }
 
             public int getConnectionCount(@Extension int extension) {
+                if (!mConnections.containsKey(extension)) {
+                    return 0;
+                }
                 return mConnections.get(extension).mConnectionCount;
             }
 
@@ -655,40 +670,30 @@ public final class CameraExtensionCharacteristics {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static boolean registerClient(Context ctx, IBinder token, int extension,
             String cameraId, Map<String, CameraMetadataNative> characteristicsMapNative) {
         return CameraExtensionManagerGlobal.get().registerClient(ctx, token, extension, cameraId,
                 characteristicsMapNative);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static void unregisterClient(Context ctx, IBinder token, int extension) {
         CameraExtensionManagerGlobal.get().unregisterClient(ctx, token, extension);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static void initializeSession(IInitializeSessionCallback cb, int extension)
             throws RemoteException {
         CameraExtensionManagerGlobal.get().initializeSession(cb, extension);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static void releaseSession(int extension) {
         CameraExtensionManagerGlobal.get().releaseSession(extension);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static boolean areAdvancedExtensionsSupported(int extension) {
         return CameraExtensionManagerGlobal.get().areAdvancedExtensionsSupported(extension);
     }
@@ -732,9 +737,7 @@ public final class CameraExtensionCharacteristics {
         return ret;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static boolean isExtensionSupported(String cameraId, int extensionType,
             Map<String, CameraMetadataNative> characteristicsMap) {
         if (areAdvancedExtensionsSupported(extensionType)) {
@@ -767,9 +770,7 @@ public final class CameraExtensionCharacteristics {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static IAdvancedExtenderImpl initializeAdvancedExtension(@Extension int extensionType) {
         IAdvancedExtenderImpl extender;
         try {
@@ -786,9 +787,7 @@ public final class CameraExtensionCharacteristics {
         return extender;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public static Pair<IPreviewExtenderImpl, IImageCaptureExtenderImpl> initializeExtension(
             @Extension int extensionType) {
         IPreviewExtenderImpl previewExtender;
@@ -833,6 +832,9 @@ public final class CameraExtensionCharacteristics {
         ArrayList<Integer> ret = new ArrayList<>();
         IntArray extensionList = new IntArray(EXTENSION_LIST.length);
         extensionList.addAll(EXTENSION_LIST);
+        if (Flags.extensionGreenScreen()) {
+            extensionList.add(EXTENSION_SUBJECT_SEGMENTATION);
+        }
         SparseArray<IBinder> tokens = new SparseArray<>();
 
         try {
@@ -1074,8 +1076,7 @@ public final class CameraExtensionCharacteristics {
             sz.width = captureSize.getWidth();
             sz.height = captureSize.getHeight();
 
-            StreamConfigurationMap streamMap = mCharacteristicsMap.get(mCameraId).get(
-                    CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+
 
             if (areAdvancedExtensionsSupported(extension)) {
                 switch(format) {
@@ -1211,9 +1212,10 @@ public final class CameraExtensionCharacteristics {
      * {@link StreamConfigurationMap#getOutputSizes}.</p>
      *
      * <p>Device-specific extensions currently support at most three
-     * multi-frame capture surface formats. ImageFormat.JPEG will be supported by all
-     * extensions while ImageFormat.YUV_420_888, ImageFormat.JPEG_R, ImageFormat.YCBCR_P010 or
-     * ImageFormat.DEPTH_JPEG may or may not be supported.</p>
+     * multi-frame capture surface formats. ImageFormat.JPEG, ImageFormat.YUV_420_888,
+     * ImageFormat.JPEG_R, ImageFormat.YCBCR_P010 or ImageFormat.DEPTH_JPEG may or may not be
+     * supported. Starting from API level 37.1, extensions that do not advertise any supported
+     * capture resolutions do not support still capture functionality.</p>
      *
      * @param extension the extension type
      * @param format    device-specific extension output format
@@ -1254,6 +1256,11 @@ public final class CameraExtensionCharacteristics {
                     }
                     IAdvancedExtenderImpl extender = initializeAdvancedExtension(extension);
                     extender.init(mCameraId, mCharacteristicsMapNative);
+                    if (Flags.optionalExtensionStillCapture() &&
+                            !extender.isStillCaptureAvailable()) {
+                        return new ArrayList<>();
+                    }
+
                     return generateSupportedSizes(extender.getSupportedCaptureOutputResolutions(
                             mCameraId), format, streamMap);
                 } else {

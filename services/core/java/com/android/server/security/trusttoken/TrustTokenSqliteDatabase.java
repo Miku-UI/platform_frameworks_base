@@ -17,14 +17,15 @@
 package com.android.server.security.trusttoken;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteDiskIOException;
 import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
-import android.security.trusttoken.TrustAnchorUnavailableException;
 import android.security.trusttoken.TrustConfiguration;
 import android.security.trusttoken.TrustTokenUnavailableException;
 import android.util.Pair;
@@ -49,10 +50,15 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
 
     static TrustTokenSqliteDatabase create(
             @NonNull Context context, @NonNull File databaseFile, @NonNull Clock clock) {
-        OpenHelper helper = new OpenHelper(context, databaseFile);
-        // Initialize the database if needed.
-        helper.getWritableDatabase();
-        return new TrustTokenSqliteDatabase(helper, clock);
+        try {
+            OpenHelper helper = new OpenHelper(context, databaseFile);
+            // Initialize the database if needed.
+            helper.getWritableDatabase();
+            return new TrustTokenSqliteDatabase(helper, clock);
+        } catch (SQLiteDiskIOException e) {
+            throw new TrustTokenUnavailableException(
+                    TrustTokenUnavailableException.ERROR_DISK_IO, "unable to open the database", e);
+        }
     }
 
     @Override
@@ -68,7 +74,9 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                                     Instant.ofEpochMilli(mClock.currentTimeMillis())
                                             .plus(MINIMUM_VALID_DURATION));
                     if (tokenAndRowId == null) {
-                        throw new TrustTokenUnavailableException();
+                        throw new TrustTokenUnavailableException(
+                                TrustTokenUnavailableException.ERROR_TOKEN_EXHAUSTED,
+                                "no more valid token of type " + type);
                     }
                     db.deleteTrustToken(tokenAndRowId.second);
                     return tokenAndRowId.first;
@@ -96,8 +104,16 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
     }
 
     @Override
+    int countTrustTokenSetsValidAfter(@TrustTokenSet.Type int type, @NonNull Instant instant) {
+        DatabaseHelper db = getWritableDatabase();
+        return db.countTokensValidAfter(type, instant);
+    }
+
+    @Override
     int cleanUpTrustTokenSets(
-            @TrustTokenSet.Type int type, int maxTokenNum, Predicate<TrustTokenSet> verifier) {
+            @TrustTokenSet.Type int type,
+            int maxTokenNum,
+            Predicate<TrustTokenSetWithKey> verifier) {
         DatabaseHelper db = getWritableDatabase();
         int deleted = 0;
         Instant expiry =
@@ -106,7 +122,7 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
         deleted +=
                 db.runInTransaction(
                         () -> {
-                            int count = db.countTokens(type);
+                            int count = db.countTokensValidAfter(type, expiry);
                             if (count <= maxTokenNum) {
                                 return 0;
                             }
@@ -122,8 +138,7 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                             () -> {
                                 Pair<TrustTokenSetWithKey, Long> tokenAndRowId =
                                         db.getTrustToken(type, expiry);
-                                if (tokenAndRowId == null
-                                        || verifier.test(tokenAndRowId.first.getTokenSet())) {
+                                if (tokenAndRowId == null || verifier.test(tokenAndRowId.first)) {
                                     return 0;
                                 }
                                 return db.deleteExcessTokens(type, batchSize);
@@ -138,20 +153,58 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
     }
 
     @Override
-    @NonNull
-    TrustConfiguration getTrustConfiguration() throws TrustAnchorUnavailableException {
+    @Nullable
+    TrustConfiguration getTrustConfiguration() {
         DatabaseHelper db = getWritableDatabase();
-        TrustConfiguration config = db.getTrustConfiguration();
-        if (config == null) {
-            throw new TrustAnchorUnavailableException();
+        byte[] serializedConfig = db.getMetadata(TRUST_CONFIGURATION);
+        if (serializedConfig == null) {
+            return null;
         }
-        return config;
+        try {
+            return TrustConfiguration.deserialize(serializedConfig);
+        } catch (IOException e) {
+            throw new IllegalStateException("failed to deserialize TrustConfiguration", e);
+        }
     }
 
     @Override
     void updateTrustConfiguration(@NonNull TrustConfiguration configuration) {
         DatabaseHelper db = getWritableDatabase();
-        db.updateTrustConfiguration(configuration);
+        try {
+            db.updateMetadata(TRUST_CONFIGURATION, configuration.serialize());
+        } catch (IOException e) {
+            throw new IllegalArgumentException("failed to serialize TrustConfiguration", e);
+        }
+    }
+
+    @Override
+    Integer getTargetInventory() {
+        DatabaseHelper db = getWritableDatabase();
+        byte[] data = db.getMetadata(TARGET_INVENTORY);
+        if (data == null || data.length != 4) {
+            return null;
+        }
+        return java.nio.ByteBuffer.wrap(data).getInt();
+    }
+
+    @Override
+    void updateTargetInventory(int inventory) {
+        DatabaseHelper db = getWritableDatabase();
+        byte[] data = java.nio.ByteBuffer.allocate(4).putInt(inventory).array();
+        db.updateMetadata(TARGET_INVENTORY, data);
+    }
+
+    @Override
+    @NonNull
+    byte[] getMasterKeyIncarnation() {
+        DatabaseHelper db = getWritableDatabase();
+        return db.getMetadata(MASTER_KEY_INCARNATION);
+    }
+
+    @Override
+    void updateMasterKeyIncarnation(@NonNull byte[] incarnation) {
+        DatabaseHelper db = getWritableDatabase();
+        db.updateMetadata(MASTER_KEY_INCARNATION, incarnation);
     }
 
     @Override
@@ -172,6 +225,7 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
 
             private static final String ROWID = "rowid";
             private static final String PUBLIC_KEY = "publicKey";
+            private static final String WRAPPING_KEY = "wrappingKey";
             private static final String PRIVATE_KEY = "privateKey";
             private static final String TYPE = "type";
             private static final String TOKEN_SET = "tokenSet";
@@ -190,9 +244,16 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
     }
 
     private static final String TRUST_CONFIGURATION = "trust_configuration";
+    private static final String MASTER_KEY_INCARNATION = "master_key_incarnation";
+    private static final String TARGET_INVENTORY = "target_inventory";
 
     private DatabaseHelper getWritableDatabase() {
-        return new DatabaseHelper(mOpenHelper.getWritableDatabase());
+        try {
+            return new DatabaseHelper(mOpenHelper.getWritableDatabase());
+        } catch (SQLiteDiskIOException e) {
+            throw new TrustTokenUnavailableException(
+                    TrustTokenUnavailableException.ERROR_DISK_IO, "unable to open the database", e);
+        }
     }
 
     private static class DatabaseHelper {
@@ -219,6 +280,9 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                 R result = body.run();
                 mDatabase.setTransactionSuccessful();
                 return result;
+            } catch (SQLiteDiskIOException e) {
+                throw new TrustTokenUnavailableException(
+                        TrustTokenUnavailableException.ERROR_DISK_IO, "database I/O error", e);
             } finally {
                 try {
                     mDatabase.endTransaction();
@@ -250,6 +314,7 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                             /* columns */ new String[] {
                                 Schema.TrustToken.ROWID,
                                 Schema.TrustToken.PUBLIC_KEY,
+                                Schema.TrustToken.WRAPPING_KEY,
                                 Schema.TrustToken.PRIVATE_KEY,
                                 Schema.TrustToken.TOKEN_SET,
                                 Schema.TrustToken.CREATED_AT,
@@ -274,12 +339,15 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                                         cursor.getColumnIndexOrThrow(Schema.TrustToken.PUBLIC_KEY)),
                                 cursor.getBlob(
                                         cursor.getColumnIndexOrThrow(
+                                                Schema.TrustToken.WRAPPING_KEY)),
+                                cursor.getBlob(
+                                        cursor.getColumnIndexOrThrow(
                                                 Schema.TrustToken.PRIVATE_KEY)));
                 TrustTokenSet token =
                         new TrustTokenSet.Builder()
                                 .setType(type)
                                 .setPublicKey(key.getPublicKey())
-                                .setTokenSet(
+                                .setEncoded(
                                         cursor.getBlob(
                                                 cursor.getColumnIndexOrThrow(
                                                         Schema.TrustToken.TOKEN_SET)))
@@ -305,9 +373,10 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
             TrustTokenSet token = tokenSetWithKey.getTokenSet();
             ContentValues values = new ContentValues();
             values.put(Schema.TrustToken.PUBLIC_KEY, key.getPublicKey());
+            values.put(Schema.TrustToken.WRAPPING_KEY, key.getWrappingKey());
             values.put(Schema.TrustToken.PRIVATE_KEY, key.getPrivateKey());
             values.put(Schema.TrustToken.TYPE, token.getType());
-            values.put(Schema.TrustToken.TOKEN_SET, token.getTokenSet());
+            values.put(Schema.TrustToken.TOKEN_SET, token.getEncoded());
             values.put(Schema.TrustToken.CREATED_AT, token.getCreatedAt().toEpochMilli());
             values.put(Schema.TrustToken.EXPIRE_AT, token.getExpireAt().toEpochMilli());
             try {
@@ -326,6 +395,23 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                     mDatabase.rawQuery(
                             "SELECT COUNT(0) FROM TrustToken WHERE type = ?",
                             new String[] {String.valueOf(type)});
+            try {
+                if (!cursor.moveToNext()) {
+                    return 0;
+                }
+                return cursor.getInt(0);
+            } finally {
+                cursor.close();
+            }
+        }
+
+        int countTokensValidAfter(@TrustTokenSet.Type int type, Instant instant) {
+            Cursor cursor =
+                    mDatabase.rawQuery(
+                            "SELECT COUNT(0) FROM TrustToken WHERE type = ? AND expireAt > ?",
+                            new String[] {
+                                String.valueOf(type), String.valueOf(instant.toEpochMilli())
+                            });
             try {
                 if (!cursor.moveToNext()) {
                     return 0;
@@ -387,14 +473,15 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                     new String[] {String.valueOf(type), String.valueOf(maxRowId)});
         }
 
-        TrustConfiguration getTrustConfiguration() {
+        @Nullable
+        byte[] getMetadata(String name) {
             Cursor cursor =
                     mDatabase.query(
                             /* distinct= */ false,
                             /* table= */ Schema.Metadata.name(),
                             /* columns= */ new String[] {Schema.Metadata.VALUE},
                             /* selection= */ Schema.Metadata.NAME + " = ?",
-                            /* selectionArgs= */ new String[] {TRUST_CONFIGURATION},
+                            /* selectionArgs= */ new String[] {name},
                             /* groupBy= */ null,
                             /* having= */ null,
                             /* orderBy= */ null,
@@ -403,32 +490,22 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                 if (!cursor.moveToNext()) {
                     return null;
                 }
-                byte[] configBlob =
-                        cursor.getBlob(cursor.getColumnIndexOrThrow(Schema.Metadata.VALUE));
-                try {
-                    return TrustConfiguration.deserialize(configBlob);
-                } catch (IOException e) {
-                    throw new IllegalStateException("failed to deserialize TrustConfiguration", e);
-                }
+                return cursor.getBlob(cursor.getColumnIndexOrThrow(Schema.Metadata.VALUE));
             } finally {
                 cursor.close();
             }
         }
 
-        void updateTrustConfiguration(TrustConfiguration configuration) {
+        void updateMetadata(String name, byte[] value) {
             ContentValues values = new ContentValues();
-            values.put(Schema.Metadata.NAME, TRUST_CONFIGURATION);
-            try {
-                values.put(Schema.Metadata.VALUE, configuration.serialize());
-            } catch (IOException e) {
-                throw new IllegalArgumentException("failed to serialize TrustConfiguration", e);
-            }
+            values.put(Schema.Metadata.NAME, name);
+            values.put(Schema.Metadata.VALUE, value);
             mDatabase.replaceOrThrow(Schema.Metadata.name(), /* nullColumnHack= */ null, values);
         }
     }
 
     private static class OpenHelper extends SQLiteOpenHelper {
-        private static final int SCHEMA_VERSION = 2;
+        private static final int SCHEMA_VERSION = 3;
 
         OpenHelper(Context context, File databaseFile) {
             super(
@@ -455,6 +532,7 @@ class TrustTokenSqliteDatabase extends TrustTokenDatabase implements AutoCloseab
                     CREATE TABLE IF NOT EXISTS TrustToken (
                           rowid       INTEGER  PRIMARY KEY AUTOINCREMENT,
                           publicKey   BLOB     NOT NULL,
+                          wrappingKey BLOB     NOT NULL,
                           privateKey  BLOB     NOT NULL,
                           type        INTEGER  NOT NULL,
                           tokenSet    BLOB     NOT NULL,

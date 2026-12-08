@@ -90,7 +90,6 @@ public final class SetValueRequest implements Parcelable {
                 SettingsPreferenceValue.class.getClassLoader(), SettingsPreferenceValue.class));
     }
 
-    /** @hide */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeString8(mScreenKey);
@@ -98,7 +97,6 @@ public final class SetValueRequest implements Parcelable {
         dest.writeParcelable(mPreferenceValue, flags);
     }
 
-    /** @hide */
     @Override
     public int describeContents() {
         return 0;

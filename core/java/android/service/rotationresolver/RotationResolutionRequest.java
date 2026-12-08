@@ -17,6 +17,7 @@
 package android.service.rotationresolver;
 
 import android.annotation.DurationMillisLong;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Parcel;
@@ -32,8 +33,6 @@ import com.android.internal.util.DataClass;
  *
  * @see RotationResolverService#resolveRotation(IRotationResolverCallback,
  * RotationResolutionRequest, ICancellationSignal)
- *
- * @hide
  */
 @SystemApi
 @DataClass (
@@ -94,14 +93,9 @@ public final class RotationResolutionRequest implements Parcelable {
             boolean shouldUseCamera,
             @DurationMillisLong long timeoutMillis) {
         this.mForegroundPackageName = foregroundPackageName;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mForegroundPackageName);
+        java.util.Objects.requireNonNull(mForegroundPackageName);
         this.mCurrentRotation = currentRotation;
-        com.android.internal.util.AnnotationValidations.validate(
-                Surface.Rotation.class, null, mCurrentRotation);
         this.mProposedRotation = proposedRotation;
-        com.android.internal.util.AnnotationValidations.validate(
-                Surface.Rotation.class, null, mProposedRotation);
         this.mShouldUseCamera = shouldUseCamera;
         this.mTimeoutMillis = timeoutMillis;
         com.android.internal.util.AnnotationValidations.validate(
@@ -184,7 +178,7 @@ public final class RotationResolutionRequest implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ RotationResolutionRequest(@NonNull Parcel in) {
@@ -199,14 +193,9 @@ public final class RotationResolutionRequest implements Parcelable {
         long timeoutMillis = in.readLong();
 
         this.mForegroundPackageName = foregroundPackageName;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mForegroundPackageName);
+        java.util.Objects.requireNonNull(mForegroundPackageName);
         this.mCurrentRotation = currentRotation;
-        com.android.internal.util.AnnotationValidations.validate(
-                Surface.Rotation.class, null, mCurrentRotation);
         this.mProposedRotation = proposedRotation;
-        com.android.internal.util.AnnotationValidations.validate(
-                Surface.Rotation.class, null, mProposedRotation);
         this.mShouldUseCamera = shouldUseCamera;
         this.mTimeoutMillis = timeoutMillis;
         com.android.internal.util.AnnotationValidations.validate(
@@ -230,7 +219,7 @@ public final class RotationResolutionRequest implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1618447759819L,
+            time = 1783571615098L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/service/rotationresolver/RotationResolutionRequest.java",
             inputSignatures = "private final @android.annotation.NonNull java.lang.String mForegroundPackageName\nprivate final @android.view.Surface.Rotation int mCurrentRotation\nprivate final @android.view.Surface.Rotation int mProposedRotation\nprivate final  boolean mShouldUseCamera\nprivate final @android.annotation.DurationMillisLong long mTimeoutMillis\nclass RotationResolutionRequest extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genToString=true)")

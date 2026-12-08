@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"権限が必要です"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"インストールはブロックされました"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"アプリのインストールを &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; に許可しますか？"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"アプリを準備しています…"</string>
     <string name="title_install" msgid="6806728682404990326">"このアプリをインストールしますか？"</string>
     <string name="title_installing" msgid="3738380766257176010">"インストールしています…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> は無効です"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> がインストールされていません"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"エラーが発生しました"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"このアプリストアをインストールしますか？"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"このアプリストアを更新しますか？"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"このアプリストアは Android の承認を受けています"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"このストアをインストールすると、デバイス上でのアプリのインストールや管理をこのストアに許可することになります。"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"このストアはデバイスへのアプリのインストールと管理が可能です"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"アプリのレビュー、ダウンロード、更新はデベロッパー（<xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>）が管理します"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"アプリのレビュー、ダウンロード、更新はストアのデベロッパーが管理します"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"ストアの利用規約、ポリシー、サポート"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987">"登録済みアプリストアの"<annotation id="link">"詳細"</annotation></string>
+    <string name="title_store_installed" msgid="381818133713397157">"ストアをインストールしました"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"ストアを更新しました"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"ストアがインストールされていません"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"ストアが更新されていません"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"このアプリは通常、&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; からアップデートを受信しています。別の提供元を使用して更新すると、お使いのタブレットで今後のアップデートを任意の提供元から受け取ることになります。アプリの機能は変更される場合があります。"</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"このアプリは通常、&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; からアップデートを受信しています。別の提供元を使用して更新すると、お使いのテレビで今後のアップデートを任意の提供元から受け取ることになります。アプリの機能は変更される場合があります。"</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"このアプリは通常、&lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt; からアップデートを受信しています。別の提供元を使用して更新すると、お使いのスマートフォンで今後のアップデートを任意の提供元から受け取ることになります。アプリの機能は変更される場合があります。"</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"セキュリティ上の理由から、お使いのテレビでは現在、この提供元からの不明なアプリをインストールすることはできません。これは [設定] で変更できます。"</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"セキュリティ上の理由から、お使いのウォッチでは現在、この提供元からの不明なアプリをインストールすることはできません。これは [設定] で変更できます。"</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"セキュリティ上の理由から、お使いのスマートフォンでは現在、この提供元からの不明なアプリをインストールすることはできません。これは [設定] で変更できます。"</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"お使いのデバイスは現在、この提供元からアプリをインストールするように設定されていません。この提供元によるアプリのインストールを許可すると、デバイスやデータが危険にさらされる恐れがあります。この権限は <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> で管理できます。"</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"お使いのテレビは現在、この提供元からアプリをインストールするように設定されていません。この提供元によるアプリのインストールを許可すると、デバイスやデータが危険にさらされる恐れがあります。この権限は <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> で管理できます。"</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"お使いのスマートウォッチは現在、この提供元からのアプリをインストールするように設定されていません。この提供元によるアプリのインストールを許可すると、デバイスやデータが危険にさらされる恐れがあります。この権限は <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> で管理できます。"</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"お使いのタブレットは現在、この提供元からアプリをインストールするように設定されていません。この提供元によるアプリのインストールを許可すると、デバイスやデータが危険にさらされる恐れがあります。この権限は <xliff:g id="SETTINGS_LINK">%1$s</xliff:g> で管理できます。"</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"不明なアプリをインストールすると、スマートフォンや個人データの保護が低下します。この提供元からアプリをインストールすることで、それに伴って生じかねないスマートフォンへの侵害やデータ損失について、各自が責任を負うことに同意します。"</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"不明なアプリをインストールすると、タブレットや個人データへの攻撃を受けやすくなります。このアプリをインストールすることで、アプリの使用により生じる恐れのあるタブレットの損傷やデータの損失について、ご自身が単独で責任を負うことに同意することになります。"</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"不明なアプリをインストールすると、テレビや個人データへの攻撃を受けやすくなります。このアプリをインストールすることで、アプリの使用により生じる恐れあるテレビの損傷やデータの損失について、ご自身が単独で責任を負うことに同意することになります。"</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"復元"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"アップデートをアンインストール"</string>
     <string name="button_settings" msgid="3837571366246132287">"設定"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"設定"</string>
     <string name="button_retry" msgid="6736082260813816198">"再試行"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"常に許可"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"今回のみ"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"許可しない"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g> のクローン"</string>
 </resources>

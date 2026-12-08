@@ -17,7 +17,7 @@
 package android.os;
 
 import android.annotation.CallbackExecutor;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -28,8 +28,8 @@ import android.util.Slog;
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.ArrayDeque;
 import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -69,9 +69,7 @@ public class RemoteCallbackList<E extends IInterface> {
     private static final int DEFAULT_MAX_QUEUE_SIZE = 1000;
 
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = {"FROZEN_CALLEE_POLICY_"}, value = {
             FROZEN_CALLEE_POLICY_UNSET,
             FROZEN_CALLEE_POLICY_ENQUEUE_ALL,
@@ -89,7 +87,6 @@ public class RemoteCallbackList<E extends IInterface> {
      * SDK 35. Starting with SDK 36, clients should set a policy to govern callback invocations when
      * recipients are frozen.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public static final int FROZEN_CALLEE_POLICY_UNSET = 0;
 
     /**
@@ -101,7 +98,6 @@ public class RemoteCallbackList<E extends IInterface> {
      *
      * Queued callbacks are invoked in the order they were originally broadcasted.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public static final int FROZEN_CALLEE_POLICY_ENQUEUE_ALL = 1;
 
     /**
@@ -111,7 +107,6 @@ public class RemoteCallbackList<E extends IInterface> {
      * This can be used when only the most recent state matters, for instance when clients are
      * listening to screen brightness changes.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public static final int FROZEN_CALLEE_POLICY_ENQUEUE_MOST_RECENT = 2;
 
     /**
@@ -124,7 +119,6 @@ public class RemoteCallbackList<E extends IInterface> {
      * another way of getting the latest state once it's unfrozen. Therefore there is no need to
      * save callbacks that happened while the recipient was frozen.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public static final int FROZEN_CALLEE_POLICY_DROP = 3;
 
     @UnsupportedAppUsage
@@ -145,6 +139,9 @@ public class RemoteCallbackList<E extends IInterface> {
         final Object mCookie;
         final Queue<Consumer<E>> mCallbackQueue;
         int mCurrentState = IBinder.FrozenStateChangeCallback.STATE_UNFROZEN;
+        // Generation counter for state changes, used to abort callback invocation loops
+        // that were started by a previous state change but are running outside the lock.
+        int mStateGeneration = 0;
 
         Interface(E callbackInterface, Object cookie) {
             mBinder = callbackInterface.asBinder();
@@ -152,18 +149,90 @@ public class RemoteCallbackList<E extends IInterface> {
             mCookie = cookie;
             mCallbackQueue = mFrozenCalleePolicy == FROZEN_CALLEE_POLICY_ENQUEUE_ALL
                 || mFrozenCalleePolicy == FROZEN_CALLEE_POLICY_ENQUEUE_MOST_RECENT
-                ? new ConcurrentLinkedQueue<>() : null;
+                ? new ArrayDeque<>() : null;
         }
 
         @Override
-        public synchronized void onFrozenStateChanged(@NonNull IBinder who, int state) {
+        public void onFrozenStateChanged(@NonNull IBinder who, int state) {
+            if (Flags.remoteCallbackListDeadlockResolution()) {
+                onFrozenStateChangedUnlocked(state);
+            } else {
+                onFrozenStateChangedLocked(state);
+            }
+        }
+
+        private synchronized void onFrozenStateChangedLocked(int state) {
             if (state == STATE_UNFROZEN && mCallbackQueue != null) {
                 while (!mCallbackQueue.isEmpty()) {
                     Consumer<E> callback = mCallbackQueue.poll();
-                    callback.accept(mInterface);
+                    if (callback != null) {
+                        callback.accept(mInterface);
+                    }
                 }
             }
+            boolean unfrozen = (state == STATE_UNFROZEN && mCurrentState != STATE_UNFROZEN);
             mCurrentState = state;
+            if (unfrozen) {
+                notifyUnfrozen();
+            }
+        }
+
+        private void onFrozenStateChangedUnlocked(int state) {
+            Queue<Consumer<E>> callbacksToInvoke = new ArrayDeque<>();
+            int localGeneration;
+            boolean shouldNotifyUnfrozen = false;
+            synchronized (this) {
+                // Increment the generation to signal any older processing loops to abort.
+                mStateGeneration++;
+                localGeneration = mStateGeneration;
+            }
+
+            while (true) {
+                synchronized (this) {
+                    // If the generation changed, a newer state change invocation has started.
+                    // Abort immediately to prevent stale callbacks/state updates.
+                    if (localGeneration != mStateGeneration) {
+                        return;
+                    }
+                    if (state == STATE_UNFROZEN && mCallbackQueue != null) {
+                        while (!mCallbackQueue.isEmpty()) {
+                            Consumer<E> callback = mCallbackQueue.poll();
+                            if (callback != null) {
+                                callbacksToInvoke.offer(callback);
+                            }
+                        }
+                    }
+                    if (state == STATE_UNFROZEN && mCurrentState != STATE_UNFROZEN) {
+                        shouldNotifyUnfrozen = true;
+                    }
+
+                    if (callbacksToInvoke.isEmpty()) {
+                        mCurrentState = state;
+                        break;
+                    }
+                }
+
+                while (!callbacksToInvoke.isEmpty()) {
+                    Consumer<E> callback = callbacksToInvoke.poll();
+                    if (callback != null) {
+                        try {
+                            callback.accept(mInterface);
+                        } catch (Throwable t) {
+                            Slog.e(TAG, "Error performing callback", t);
+                        }
+                    }
+                }
+            }
+
+            if (shouldNotifyUnfrozen) {
+                notifyUnfrozen();
+            }
+        }
+
+        private void notifyUnfrozen() {
+            if (Flags.remoteCallbackListUnfrozenCallback()) {
+                onCallbackUnfrozen(mInterface, mCookie);
+            }
         }
 
         void addCallback(@NonNull Consumer<E> callback) {
@@ -171,29 +240,38 @@ public class RemoteCallbackList<E extends IInterface> {
                 callback.accept(mInterface);
                 return;
             }
+            boolean invokeImmediately = false;
             synchronized (this) {
                 if (mCurrentState == STATE_UNFROZEN) {
-                    callback.accept(mInterface);
-                    return;
+                    if (Flags.remoteCallbackListDeadlockResolution()) {
+                        invokeImmediately = true;
+                    } else {
+                        callback.accept(mInterface);
+                        return;
+                    }
+                } else {
+                    switch (mFrozenCalleePolicy) {
+                        case FROZEN_CALLEE_POLICY_ENQUEUE_ALL:
+                            if (mCallbackQueue.size() >= mMaxQueueSize) {
+                                mCallbackQueue.poll();
+                            }
+                            mCallbackQueue.offer(callback);
+                            break;
+                        case FROZEN_CALLEE_POLICY_ENQUEUE_MOST_RECENT:
+                            mCallbackQueue.clear();
+                            mCallbackQueue.offer(callback);
+                            break;
+                        case FROZEN_CALLEE_POLICY_DROP:
+                            // Do nothing. Just ignore the callback.
+                            break;
+                        case FROZEN_CALLEE_POLICY_UNSET:
+                            // Do nothing. Should have returned at the start of the method.
+                            break;
+                    }
                 }
-                switch (mFrozenCalleePolicy) {
-                    case FROZEN_CALLEE_POLICY_ENQUEUE_ALL:
-                        if (mCallbackQueue.size() >= mMaxQueueSize) {
-                            mCallbackQueue.poll();
-                        }
-                        mCallbackQueue.offer(callback);
-                        break;
-                    case FROZEN_CALLEE_POLICY_ENQUEUE_MOST_RECENT:
-                        mCallbackQueue.clear();
-                        mCallbackQueue.offer(callback);
-                        break;
-                    case FROZEN_CALLEE_POLICY_DROP:
-                        // Do nothing. Just ignore the callback.
-                        break;
-                    case FROZEN_CALLEE_POLICY_UNSET:
-                        // Do nothing. Should have returned at the start of the method.
-                        break;
-                }
+            }
+            if (invokeImmediately) {
+                callback.accept(mInterface);
             }
         }
 
@@ -215,8 +293,8 @@ public class RemoteCallbackList<E extends IInterface> {
                 try {
                     mBinder.removeFrozenStateChangeCallback(this);
                 } catch (UnsupportedOperationException | IllegalArgumentException e) {
-                    // The kernel does not support frozen notifications. Ignore the error and move
-                    // on.
+                    // The kernel does not support frozen notifications, or it was not registered.
+                    // Ignore the error and move on.
                 }
             }
         }
@@ -235,15 +313,20 @@ public class RemoteCallbackList<E extends IInterface> {
      *
      * @param <E> The remote callback interface type.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public static final class Builder<E extends IInterface> {
         private @FrozenCalleePolicy int mFrozenCalleePolicy;
         private int mMaxQueueSize = DEFAULT_MAX_QUEUE_SIZE;
         private InterfaceDiedCallback mInterfaceDiedCallback;
+        private InterfaceUnfrozenCallback mInterfaceUnfrozenCallback;
         private Executor mExecutor;
 
         /**
          * Creates a Builder for {@link RemoteCallbackList}.
+         *
+         * <p><strong>Note:</strong> If the kernel does not support frozen notifications, the list
+         * will silently fall back to {@link #FROZEN_CALLEE_POLICY_UNSET} behavior (i.e., callbacks
+         * are invoked immediately regardless of the frozen state of the target process). However,
+         * {@link #getFrozenCalleePolicy()} will still return the policy specified here.</p>
          *
          * @param frozenCalleePolicy When the callback recipient's process is frozen, this parameter
          * specifies when/whether callbacks are invoked. It's important to choose a strategy that's
@@ -289,6 +372,16 @@ public class RemoteCallbackList<E extends IInterface> {
         }
 
         /**
+         * Sets the callback to be invoked when an interface is unfrozen.
+         */
+        @Hide
+        public @NonNull Builder setInterfaceUnfrozenCallback(
+                @NonNull InterfaceUnfrozenCallback<E> callback) {
+            mInterfaceUnfrozenCallback = callback;
+            return this;
+        }
+
+        /**
          * Sets the executor to be used when invoking callbacks asynchronously.
          *
          * This is only used when callbacks need to be invoked asynchronously, e.g. when the process
@@ -305,7 +398,6 @@ public class RemoteCallbackList<E extends IInterface> {
          *
          * @param <E> The remote callback interface type.
          */
-        @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
         public interface InterfaceDiedCallback<E extends IInterface> {
             /**
              * Invoked when a callback interface has died.
@@ -316,6 +408,24 @@ public class RemoteCallbackList<E extends IInterface> {
              */
             void onInterfaceDied(@NonNull RemoteCallbackList<E> remoteCallbackList,
                     E deadInterface, @Nullable Object cookie);
+        }
+
+        /**
+         * For notifying when the process hosting a callback interface has been unfrozen.
+         *
+         * @param <E> The remote callback interface type.
+         */
+        @Hide
+        public interface InterfaceUnfrozenCallback<E extends IInterface> {
+            /**
+             * Invoked when a callback interface has been unfrozen.
+             *
+             * @param remoteCallbackList the list that the interface was registered with.
+             * @param unfrozenInterface the interface that has been unfrozen.
+             * @param cookie the cookie specified on interface registration.
+             */
+            void onInterfaceUnfrozen(@NonNull RemoteCallbackList<E> remoteCallbackList,
+                    @NonNull E unfrozenInterface, @Nullable Object cookie);
         }
 
         /**
@@ -330,24 +440,38 @@ public class RemoteCallbackList<E extends IInterface> {
                 // an executor.
                 executor = new HandlerExecutor(Handler.getMain());
             }
-            if (mInterfaceDiedCallback != null) {
-                return new RemoteCallbackList<E>(mFrozenCalleePolicy, mMaxQueueSize, executor) {
-                    @Override
-                    public void onCallbackDied(E deadInterface, Object cookie) {
+            return new RemoteCallbackList<E>(mFrozenCalleePolicy, mMaxQueueSize, executor) {
+                @Override
+                public void onCallbackDied(E deadInterface, Object cookie) {
+                    if (mInterfaceDiedCallback != null) {
                         mInterfaceDiedCallback.onInterfaceDied(this, deadInterface, cookie);
+                    } else {
+                        super.onCallbackDied(deadInterface, cookie);
                     }
-                };
-            }
-            return new RemoteCallbackList<E>(mFrozenCalleePolicy, mMaxQueueSize, executor);
+                }
+
+                @Override
+                public void onCallbackUnfrozen(E unfrozenInterface, Object cookie) {
+                    if (mInterfaceUnfrozenCallback != null) {
+                        mInterfaceUnfrozenCallback.onInterfaceUnfrozen(
+                                this, unfrozenInterface, cookie);
+                    } else {
+                        super.onCallbackUnfrozen(unfrozenInterface, cookie);
+                    }
+                }
+            };
         }
     }
 
     /**
      * Returns the frozen callee policy.
      *
+     * <p>Note that if the list silently fell back to {@link #FROZEN_CALLEE_POLICY_UNSET}
+     * behavior (e.g., due to lack of kernel support), this method will still return the
+     * originally configured policy.</p>
+     *
      * @return The frozen callee policy.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public @FrozenCalleePolicy int getFrozenCalleePolicy() {
         return mFrozenCalleePolicy;
     }
@@ -357,7 +481,6 @@ public class RemoteCallbackList<E extends IInterface> {
      *
      * @return The max queue size.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public int getMaxQueueSize() {
         return mMaxQueueSize;
     }
@@ -367,7 +490,6 @@ public class RemoteCallbackList<E extends IInterface> {
      *
      * @return The executor.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public @Nullable Executor getExecutor() {
         return mExecutor;
     }
@@ -379,7 +501,7 @@ public class RemoteCallbackList<E extends IInterface> {
      * </pre>
      */
     public RemoteCallbackList() {
-        this(FROZEN_CALLEE_POLICY_UNSET, DEFAULT_MAX_QUEUE_SIZE, null);
+        this(FROZEN_CALLEE_POLICY_UNSET, DEFAULT_MAX_QUEUE_SIZE, /* executor= */ null);
     }
 
     /**
@@ -534,6 +656,18 @@ public class RemoteCallbackList<E extends IInterface> {
     }
 
     /**
+     * Called when the process hosting an interface in the list has been unfrozen.
+     *
+     * @param callbackInterface The interface whose process has been unfrozen.
+     * @param cookie The cookie object original provided to {@link #register(E, Object)}.
+     *
+     * @see #register
+     */
+    @Hide
+    public void onCallbackUnfrozen(@NonNull E callbackInterface, @Nullable Object cookie) {
+    }
+
+    /**
      * Use {@link #broadcast(Consumer)} instead to ensure proper handling of frozen processes.
      *
      * Prepare to start making calls to the currently registered interfaces.
@@ -663,11 +797,10 @@ public class RemoteCallbackList<E extends IInterface> {
     /**
      * Performs {@code callback} on each registered interface.
      *
-     * This is equivalent to #beginBroadcast, followed by iterating over the items using
-     * #getBroadcastItem and then @finishBroadcast, except that this method supports
-     * frozen callee policies.
+     * This is equivalent to {@link #beginBroadcast()}, followed by iterating over the
+     * items using {@link #getBroadcastItem(int)} and then {@link #finishBroadcast()},
+     * except that this method supports frozen callee policies.
      */
-    @FlaggedApi(Flags.FLAG_BINDER_FROZEN_STATE_CHANGE_CALLBACK)
     public void broadcast(@NonNull Consumer<E> callback) {
         int itemCount = beginBroadcastInternal();
         try {
@@ -680,16 +813,19 @@ public class RemoteCallbackList<E extends IInterface> {
     }
 
     /**
-     * Performs {@code callback} for each cookie associated with an interface, calling
-     * {@link #beginBroadcast()}/{@link #finishBroadcast()} before/after looping
+     * Performs {@code callback} for each cookie associated with an interface.
      *
-     * @hide
+     * This is equivalent to {@link #beginBroadcast()}, followed by iterating over the
+     * items using {@link #getBroadcastItem(int)} and then {@link #finishBroadcast()},
+     * except that this method supports frozen callee policies.
      */
-    public <C> void broadcastForEachCookie(Consumer<C> callback) {
-        int itemCount = beginBroadcast();
+    @Hide
+    public <C> void broadcastForEachCookie(@NonNull Consumer<C> callback) {
+        int itemCount = beginBroadcastInternal();
         try {
             for (int i = 0; i < itemCount; i++) {
-                callback.accept((C) getBroadcastCookie(i));
+                final Interface iface = (Interface) mActiveBroadcast[i];
+                iface.addCallback(cb -> callback.accept((C) iface.mCookie));
             }
         } finally {
             finishBroadcast();
@@ -697,16 +833,19 @@ public class RemoteCallbackList<E extends IInterface> {
     }
 
     /**
-     * Performs {@code callback} on each interface and associated cookie, calling {@link
-     * #beginBroadcast()}/{@link #finishBroadcast()} before/after looping.
+     * Performs {@code callback} on each interface and associated cookie.
      *
-     * @hide
+     * This is equivalent to {@link #beginBroadcast()}, followed by iterating over the
+     * items using {@link #getBroadcastItem(int)} and then {@link #finishBroadcast()},
+     * except that this method supports frozen callee policies.
      */
-    public <C> void broadcast(BiConsumer<E, C> callback) {
-        int itemCount = beginBroadcast();
+    @Hide
+    public <C> void broadcast(@NonNull BiConsumer<E, C> callback) {
+        int itemCount = beginBroadcastInternal();
         try {
             for (int i = 0; i < itemCount; i++) {
-                callback.accept(getBroadcastItem(i), (C) getBroadcastCookie(i));
+                final Interface iface = (Interface) mActiveBroadcast[i];
+                iface.addCallback(cb -> callback.accept(cb, (C) iface.mCookie));
             }
         } finally {
             finishBroadcast();
@@ -780,7 +919,7 @@ public class RemoteCallbackList<E extends IInterface> {
         }
     }
 
-    /** @hide */
+    @Hide
     public void dump(PrintWriter pw, String prefix) {
         synchronized (mInterfaces) {
             pw.print(prefix); pw.print("callbacks: "); pw.println(mInterfaces.size());

@@ -36,7 +36,6 @@ import android.view.SurfaceControl.Transaction;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.internal.graphics.SfVsyncFrameCallbackProvider;
 import com.android.server.AnimationThread;
 import com.android.server.wm.LocalAnimationAdapter.AnimationSpec;
 
@@ -76,14 +75,7 @@ class SurfaceAnimationRunner {
 
     @GuardedBy("mLock")
     @VisibleForTesting
-    final ArrayMap<SurfaceControl, RunningAnimation> mPreProcessingAnimations = new ArrayMap<>();
-
-    @GuardedBy("mLock")
-    @VisibleForTesting
     final ArrayMap<SurfaceControl, RunningAnimation> mRunningAnimations = new ArrayMap<>();
-
-    @GuardedBy("mLock")
-    private boolean mAnimationStartDeferred;
 
     /**
      * There should only ever be one instance of this class. Usual spot for it is with
@@ -100,17 +92,10 @@ class SurfaceAnimationRunner {
             AnimatorFactory animatorFactory, Transaction frameTransaction,
             PowerManagerInternal powerManagerInternal) {
         mAnimationHandler = new AnimationHandler();
-        if (com.android.window.flags.Flags.deprecateSurfaceAnimationFrameCallback()) {
-            mSurfaceAnimationHandler.runWithScissors(() -> {
-                mChoreographer = Choreographer.getInstance();
-                mAnimationHandler.setProvider(callbackProvider);
-            }, 0 /* timeout */);
-        } else {
-            mSurfaceAnimationHandler.runWithScissors(
-                    () -> mChoreographer = Choreographer.getSfInstance(), 0 /* timeout */);
-            mAnimationHandler.setProvider(callbackProvider != null ? callbackProvider
-                    : new SfVsyncFrameCallbackProvider(mChoreographer));
-        }
+        mSurfaceAnimationHandler.runWithScissors(() -> {
+            mChoreographer = Choreographer.getInstance();
+            mAnimationHandler.setProvider(callbackProvider);
+        }, 0 /* timeout */);
         mFrameTransaction = frameTransaction;
         mAnimatorFactory = animatorFactory != null
                 ? animatorFactory
@@ -118,43 +103,13 @@ class SurfaceAnimationRunner {
         mPowerManagerInternal = powerManagerInternal;
     }
 
-    /**
-     * Defers starting of animations until {@link #continueStartingAnimations} is called. This
-     * method is NOT nestable.
-     *
-     * @see #continueStartingAnimations
-     */
-    void deferStartingAnimations() {
-        synchronized (mLock) {
-            mAnimationStartDeferred = true;
-        }
-    }
-
-    /**
-     * Continues starting of animations.
-     *
-     * @see #deferStartingAnimations
-     */
-    void continueStartingAnimations() {
-        synchronized (mLock) {
-            mAnimationStartDeferred = false;
-            if (!mPendingAnimations.isEmpty() && mPreProcessingAnimations.isEmpty()) {
-                mChoreographer.postFrameCallback(this::startAnimations);
-            }
-        }
-    }
-
-
-
     void startAnimation(AnimationSpec a, SurfaceControl animationLeash, Transaction t,
             Runnable finishCallback) {
         synchronized (mLock) {
             final RunningAnimation runningAnim = new RunningAnimation(a, animationLeash,
                     finishCallback);
             mPendingAnimations.put(animationLeash, runningAnim);
-            if (!mAnimationStartDeferred && mPreProcessingAnimations.isEmpty()) {
-                mChoreographer.postFrameCallback(this::startAnimations);
-            }
+            mChoreographer.postFrameCallback(this::startAnimations);
 
             // Some animations (e.g. move animations) require the initial transform to be
             // applied immediately.
@@ -166,10 +121,6 @@ class SurfaceAnimationRunner {
         synchronized (mLock) {
             if (mPendingAnimations.containsKey(leash)) {
                 mPendingAnimations.remove(leash);
-                return;
-            }
-            if (mPreProcessingAnimations.containsKey(leash)) {
-                mPreProcessingAnimations.remove(leash);
                 return;
             }
             final RunningAnimation anim = mRunningAnimations.get(leash);
@@ -263,14 +214,6 @@ class SurfaceAnimationRunner {
 
     private void startAnimations(long frameTimeNanos) {
         synchronized (mLock) {
-            if (!mPreProcessingAnimations.isEmpty()) {
-                // We only want to start running animations once all mPreProcessingAnimations have
-                // been processed to ensure preprocessed animations start in sync.
-                // NOTE: This means we might delay running animations that require preprocessing if
-                // new animations that also require preprocessing are requested before the previous
-                // ones have finished (see b/227449117).
-                return;
-            }
             startPendingAnimationsLocked(frameTimeNanos);
         }
         mPowerManagerInternal.setPowerBoost(Boost.INTERACTION, 0);
@@ -285,11 +228,7 @@ class SurfaceAnimationRunner {
 
     private void applyTransactionCallback(Choreographer.FrameData frameData) {
         long vsyncId;
-        if (com.android.window.flags.Flags.deprecateSurfaceAnimationFrameCallback()) {
-            vsyncId = frameData.getPreferredFrameTimeline().getVsyncId();
-        } else {
-            vsyncId = mChoreographer.getVsyncId();
-        }
+        vsyncId = frameData.getPreferredFrameTimeline().getVsyncId();
         applyTransaction(vsyncId);
     }
 

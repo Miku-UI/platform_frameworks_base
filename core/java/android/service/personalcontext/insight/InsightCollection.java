@@ -17,10 +17,12 @@
 package android.service.personalcontext.insight;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 import android.service.personalcontext.hint.PublishedContextHint;
@@ -43,7 +45,6 @@ import java.util.Set;
  * Therefore, child elements should not contain hints with conflicting render tokens. If
  * conflicting render tokens are present, an {@link IllegalStateException} will be thrown when the
  * render token is accessed. This may result in the system dropping the entire collection.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -52,8 +53,9 @@ public final class InsightCollection extends ContextInsight implements Iterable<
 
     private final List<ContextInsight> mInsights;
 
-    /** Private constructor. Used by the builder. */
-    private InsightCollection(
+    /** Constructor to facilitate conversion between app and service counterparts. */
+    @Hide
+    InsightCollection(
             @NonNull ContextInsight.ConstructorParams baseParams,
             @NonNull Collection<ContextInsight> insights) {
         super(baseParams);
@@ -70,6 +72,20 @@ public final class InsightCollection extends ContextInsight implements Iterable<
                         Objects.requireNonNullElse(
                                 b.getParcelableArrayList(KEY_INSIGHTS, ContextInsightWrapper.class),
                                 new ArrayList<>())));
+    }
+
+    /** Internal constructor only for use by {@link ContextInsight#readFromParcel}. */
+    InsightCollection(
+            @NonNull ContextInsight.ConstructorParams baseParams,
+            @NonNull Parcel src) {
+        this(
+                baseParams,
+                readInsightsFromParcel(src));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags, boolean includeHints) {
+        writeInsightsToParcel(mInsights, dest, flags, includeHints);
     }
 
     @NonNull
@@ -110,8 +126,12 @@ public final class InsightCollection extends ContextInsight implements Iterable<
         return "InsightCollection{" + "mInsights=" + mInsights + ", " + super.toString() + '}';
     }
 
+    /**
+     * @deprecated origin hints will no longer be supported
+     */
     @Override
     @NonNull
+    @Deprecated
     public Set<PublishedContextHint> getOriginHints() {
         final Set<PublishedContextHint> originHints = new HashSet<>();
         for (final ContextInsight insight : mInsights) {
@@ -120,6 +140,11 @@ public final class InsightCollection extends ContextInsight implements Iterable<
         return originHints;
     }
 
+    /**
+     * @deprecated {@link Token} is no longer used
+     */
+    @Deprecated
+    @SystemApi
     @Override
     @NonNull
     public Set<Token> getTokens() {
@@ -143,20 +168,19 @@ public final class InsightCollection extends ContextInsight implements Iterable<
         return mInsights.iterator();
     }
 
-    /** @hide */
     @Override
     @InsightType
-    public int getInsightType() {
+    int getInsightType() {
         return INSIGHT_TYPE_COLLECTION;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void accept(@NonNull InsightVisitor visitor, int index) {
         visitor.visit(this, index);
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     @Override
     public Collection<ContextInsight> getChildren() {

@@ -41,18 +41,17 @@ import android.content.pm.IStagedApexObserver;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.StagedApexInfo;
-import android.os.SystemProperties;
 import android.os.storage.IStorageManager;
 import android.platform.test.annotations.Presubmit;
 import android.util.IntArray;
 import android.util.SparseArray;
 
-import com.android.dx.mockito.inline.extended.ExtendedMockito;
 import com.android.internal.content.InstallLocationUtils;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.Preconditions;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.modules.utils.testing.TestableSystemProperties;
 
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -62,10 +61,7 @@ import org.junit.runners.JUnit4;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.mockito.MockitoAnnotations;
-import org.mockito.MockitoSession;
 import org.mockito.invocation.InvocationOnMock;
-import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
 
 import java.io.File;
@@ -90,35 +86,24 @@ public class StagingManagerTest {
     private File mTmpDir;
     private StagingManager mStagingManager;
 
-    private MockitoSession mMockitoSession;
+    @Rule
+    public final ExtendedMockitoRule mockitoRule = new ExtendedMockitoRule.Builder(this)
+            .mockStatic(InstallLocationUtils.class)
+            .addStaticMockFixtures(TestableSystemProperties::new)
+            .build();
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
         when(mContext.getSystemService(eq(Context.POWER_SERVICE))).thenReturn(null);
-
-        mMockitoSession = ExtendedMockito.mockitoSession()
-                    .strictness(Strictness.LENIENT)
-                    .mockStatic(SystemProperties.class)
-                    .mockStatic(InstallLocationUtils.class)
-                    .startMocking();
 
         when(mStorageManager.supportsCheckpoint()).thenReturn(true);
         when(mStorageManager.needsCheckpoint()).thenReturn(true);
         when(InstallLocationUtils.getStorageManager()).thenReturn(mStorageManager);
 
-        when(SystemProperties.get(eq("ro.apex.updatable"))).thenReturn("true");
-        when(SystemProperties.get(eq("ro.apex.updatable"), anyString())).thenReturn("true");
+        TestableSystemProperties.set("ro.apex.updatable", "true");
 
         mTmpDir = mTemporaryFolder.newFolder("StagingManagerTest");
         mStagingManager = new StagingManager(mContext, mApexManager);
-    }
-
-    @After
-    public void tearDown() throws Exception {
-        if (mMockitoSession != null) {
-            mMockitoSession.finishMocking();
-        }
     }
 
     @Test
@@ -747,8 +732,9 @@ public class StagingManagerTest {
         params.isStaged = true;
 
         InstallSource installSource = InstallSource.create("testInstallInitiator",
-                "testInstallOriginator", "testInstaller", 100, 100, "testUpdateOwner",
-                "testAttributionTag", PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);
+                "testInstallOriginator", "testInstaller", 100, 100, "testInstaller",
+                "testUpdateOwner", "testAttributionTag",
+                PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);
 
         PackageInstallerSession session = new PackageInstallerSession(
                 /* callback */ null,
@@ -786,7 +772,6 @@ public class StagingManagerTest {
                 PackageInstaller.DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_CLOSED,
                 /* currentVerificationPolicy */
                 PackageInstaller.DEVELOPER_VERIFICATION_POLICY_BLOCK_FAIL_CLOSED,
-                /* installDependencyHelper */ null,
                 /* restoredOnReboot= */ false);
 
         StagingManager.StagedSession stagedSession = spy(session.mStagedSession);

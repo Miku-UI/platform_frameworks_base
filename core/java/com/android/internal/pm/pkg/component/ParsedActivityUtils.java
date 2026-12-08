@@ -39,6 +39,7 @@ import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
 import android.os.Build;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.ArraySet;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -66,6 +67,7 @@ import java.util.Set;
 /**
  * @hide
  */
+@RavenwoodKeepWholeClass
 public class ParsedActivityUtils {
 
     private static final String TAG = ParsingUtils.TAG;
@@ -150,10 +152,8 @@ public class ParsedActivityUtils {
                                 | flag(ActivityInfo.FLAG_STATE_NOT_NEEDED, R.styleable.AndroidManifestActivity_stateNotNeeded, sa)
                                 | flag(ActivityInfo.FLAG_SYSTEM_USER_ONLY,
                                         R.styleable.AndroidManifestActivity_systemUserOnly, sa)));
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                activity.setFlags(activity.getFlags() | flag(ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX,
-                        R.styleable.AndroidManifestActivity_privateComputeCore, sa));
-            }
+            activity.setFlags(activity.getFlags() | flag(ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX,
+                    R.styleable.AndroidManifestActivity_privateComputeCore, sa));
 
             if (!receiver) {
                 activity.setFlags(activity.getFlags() | (flag(ActivityInfo.FLAG_HARDWARE_ACCELERATED, R.styleable.AndroidManifestActivity_hardwareAccelerated, pkg.isHardwareAccelerated(), sa)
@@ -308,16 +308,14 @@ public class ParsedActivityUtils {
 
             ParsedActivityImpl activity = ParsedActivityImpl.makeAlias(targetActivity, target);
 
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                // unset FLAG_RUN_IN_PCC_SANDBOX and set based on privateComputeCore
-                // value for alias
-                activity.setFlags(activity.getFlags() & ~ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX);
-                boolean aliasMarkedPcc = sa.getBoolean(
-                        R.styleable.AndroidManifestActivityAlias_privateComputeCore,
-                        false);
-                if (aliasMarkedPcc) {
-                    activity.setFlags(activity.getFlags() | ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX);
-                }
+            // unset FLAG_RUN_IN_PCC_SANDBOX and set based on privateComputeCore
+            // value for alias
+            activity.setFlags(activity.getFlags() & ~ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX);
+            boolean aliasMarkedPcc = sa.getBoolean(
+                    R.styleable.AndroidManifestActivityAlias_privateComputeCore,
+                    false);
+            if (aliasMarkedPcc) {
+                activity.setFlags(activity.getFlags() | ActivityInfo.FLAG_RUN_IN_PCC_SANDBOX);
             }
 
             String tag = "<" + parser.getName() + ">";
@@ -630,7 +628,7 @@ public class ParsedActivityUtils {
                 }
             }
 
-            int gravity = sw.getInt(R.styleable.AndroidManifestLayout_gravity, Gravity.CENTER);
+            int gravity = sw.getInt(R.styleable.AndroidManifestLayout_gravity, Gravity.NO_GRAVITY);
 
             int complexMinWidth = -1;
             final int minWidthType = sw.getType(R.styleable.AndroidManifestLayout_minWidth);

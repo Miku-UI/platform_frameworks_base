@@ -17,6 +17,7 @@
 package android.telephony.ims.stub;
 
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.telephony.ims.DelegateRegistrationState;
 import android.telephony.ims.DelegateRequest;
@@ -57,8 +58,6 @@ import java.util.Set;
  * rare cases, such as if telephony itself or IMS service dies unexpectedly. See
  * {@link SipDelegateManager.SipDelegateDestroyReason} reasons for more information on all of the
  * cases that will trigger the {@link SipDelegateConnection} to be destroyed.
- *
- * @hide
  */
 @SystemApi
 public interface DelegateConnectionStateCallback {
@@ -136,9 +135,10 @@ public interface DelegateConnectionStateCallback {
      * not compleed yet.
      *
      * @param registeredSipConfig The configuration of the IMS stack registered on the IMS network.
-     * @removed Will not be in final API, use
+     * @deprecated Will not be in final API, use
      * {@link #onConfigurationChanged(SipDelegateConfiguration)} instead}.
      */
+    @RemovedFromApi
     @Deprecated
     default void onImsConfigurationChanged(
             @NonNull SipDelegateImsConfiguration registeredSipConfig) {

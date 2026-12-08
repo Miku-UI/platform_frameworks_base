@@ -16,6 +16,8 @@
 
 package android.app;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresFeature;
@@ -51,6 +53,15 @@ public final class PictureInPictureParams implements Parcelable {
         private List<RemoteAction> mUserActions;
 
         @Nullable
+        private RemoteAction mPrimaryAction;
+
+        @Nullable
+        private List<RemoteAction> mOverlayActions;
+
+        @Nullable
+        private RemoteAction mPrimaryOverlayAction;
+
+        @Nullable
         private RemoteAction mCloseAction;
 
         @Nullable
@@ -76,7 +87,10 @@ public final class PictureInPictureParams implements Parcelable {
         public Builder(@NonNull PictureInPictureParams original) {
             mAspectRatio = original.mAspectRatio;
             mUserActions = original.mUserActions;
+            mOverlayActions = original.mOverlayActions;
+            mPrimaryOverlayAction = original.mPrimaryOverlayAction;
             mCloseAction = original.mCloseAction;
+            mPrimaryAction = original.mPrimaryAction;
             mSourceRectHint = original.mSourceRectHint;
             mAutoEnterEnabled = original.mAutoEnterEnabled;
             mSeamlessResizeEnabled = original.mSeamlessResizeEnabled;
@@ -128,11 +142,87 @@ public final class PictureInPictureParams implements Parcelable {
          * @see RemoteAction
          */
         public Builder setActions(List<RemoteAction> actions) {
+            return setActions(actions, null);
+        }
+
+        /**
+         * Sets the user actions and a primary action. If there are more than
+         * {@link Activity#getMaxNumPictureInPictureActions()} actions, then the input list
+         * will be truncated to that number.
+         *
+         * <p>If the primary action is valid, the system would use a modern UI for the PiP menu.</p>
+         *
+         * @param actions the new actions to show in the picture-in-picture menu.
+         * @param primaryAction to be used as the primary action in the PiP menu. This action MUST
+         *                      be one of the actions set via {@code actions}.
+         *
+         * @return this builder instance.
+         *
+         * @see RemoteAction
+         */
+        @FlaggedApi(Flags.FLAG_ENABLE_PIP_UMO_EXPERIENCE)
+        public @NonNull Builder setActions(@Nullable List<RemoteAction> actions,
+                @Nullable RemoteAction primaryAction) {
             if (mUserActions != null) {
                 mUserActions = null;
             }
             if (actions != null) {
                 mUserActions = new ArrayList<>(actions);
+            }
+            if (primaryAction != null) {
+                if (mUserActions == null || !mUserActions.contains(primaryAction)) {
+                    throw new IllegalArgumentException(
+                            "Primary action must be one of the actions set via setActions()");
+                }
+                mPrimaryAction = primaryAction;
+            } else {
+                mPrimaryAction = null;
+            }
+            return this;
+        }
+
+        /**
+         * Sets the overlay actions and a primary overlay action. If there are more than
+         * {@link Activity#getMaxNumPictureInPictureOverlayActions()} actions, then the input list
+         * will be truncated to that number.
+         *
+         * <p>Unlike the standard actions set via {@link #setActions(List)}, these actions are
+         * rendered prominently as an overlay and are visible without requiring the user to tap
+         * on the window to reveal the menu.
+         *
+         * @param overlayActions       The actions to show in the picture-in-picture window overlay.
+         *                             Typically, for a media app, this action list can contain a
+         *                             Call-To-Action (CTA) and Skip action.
+         * @param primaryOverlayAction The action to be used as the primary action in the
+         *                             picture-in-picture window overlay.
+         *                             This action MUST be one of the actions set via
+         *                             {@code overlayActions}.
+         *                             For instance, a media app can use this to highlight a
+         *                             Call-to-Action (CTA) button while an ad is playing.
+         * @return this builder instance.
+         * @see RemoteAction
+         */
+        @FlaggedApi(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+        public @NonNull Builder setOverlayActions(@Nullable List<RemoteAction> overlayActions,
+                @Nullable RemoteAction primaryOverlayAction) {
+            if (!android.app.Flags.enablePipOverlayActions()) {
+                return this;
+            }
+            if (mOverlayActions != null) {
+                mOverlayActions = null;
+            }
+            if (overlayActions != null) {
+                mOverlayActions = new ArrayList<>(overlayActions);
+            }
+            if (primaryOverlayAction != null) {
+                if (mOverlayActions == null || !mOverlayActions.contains(primaryOverlayAction)) {
+                    throw new IllegalArgumentException(
+                            "Primary overlay action must be one of the actions set via "
+                                    + "setOverlayActions()");
+                }
+                mPrimaryOverlayAction = primaryOverlayAction;
+            } else {
+                mPrimaryOverlayAction = null;
             }
             return this;
         }
@@ -275,7 +365,9 @@ public final class PictureInPictureParams implements Parcelable {
          */
         public PictureInPictureParams build() {
             PictureInPictureParams params = new PictureInPictureParams(mAspectRatio,
-                    mExpandedAspectRatio, mUserActions, mCloseAction, mSourceRectHint,
+                    mExpandedAspectRatio, mUserActions, mPrimaryAction,
+                    mOverlayActions, mPrimaryOverlayAction,
+                    mCloseAction, mSourceRectHint,
                     mAutoEnterEnabled, mSeamlessResizeEnabled, mTitle, mSubtitle,
                     mIsLaunchIntoPip);
             return params;
@@ -294,15 +386,18 @@ public final class PictureInPictureParams implements Parcelable {
     @Nullable
     private Rational mExpandedAspectRatio;
 
-    /**
-     * The set of actions that are associated with this activity when in picture-in-picture.
-     */
     @Nullable
     private List<RemoteAction> mUserActions;
 
-    /**
-     * Action to replace the system close action.
-     */
+    @Nullable
+    private RemoteAction mPrimaryAction;
+
+    @Nullable
+    private List<RemoteAction> mOverlayActions;
+
+    @Nullable
+    private RemoteAction mPrimaryOverlayAction;
+
     @Nullable
     private RemoteAction mCloseAction;
 
@@ -346,11 +441,11 @@ public final class PictureInPictureParams implements Parcelable {
      */
     private Boolean mIsLaunchIntoPip;
 
-    /** @hide */
+    @Hide
     PictureInPictureParams() {
     }
 
-    /** @hide */
+    @Hide
     PictureInPictureParams(Parcel in) {
         mAspectRatio = readRationalFromParcel(in);
         mExpandedAspectRatio = readRationalFromParcel(in);
@@ -358,6 +453,14 @@ public final class PictureInPictureParams implements Parcelable {
             mUserActions = new ArrayList<>();
             in.readTypedList(mUserActions, RemoteAction.CREATOR);
         }
+        mPrimaryAction = in.readTypedObject(RemoteAction.CREATOR);
+        final boolean primaryActionInitiallyNonNull = (mPrimaryAction != null);
+        if (in.readInt() != 0) {
+            mOverlayActions = new ArrayList<>();
+            in.readTypedList(mOverlayActions, RemoteAction.CREATOR);
+        }
+        mPrimaryOverlayAction = in.readTypedObject(RemoteAction.CREATOR);
+        final boolean primaryOverlayActionInitiallyNonNull = (mPrimaryOverlayAction != null);
         mCloseAction = in.readTypedObject(RemoteAction.CREATOR);
         if (in.readInt() != 0) {
             mSourceRectHint = Rect.CREATOR.createFromParcel(in);
@@ -377,16 +480,33 @@ public final class PictureInPictureParams implements Parcelable {
         if (in.readInt() != 0) {
             mIsLaunchIntoPip = in.readBoolean();
         }
+        sanitizePrimaryAction();
+        if (primaryActionInitiallyNonNull && mPrimaryAction == null) {
+            throw new android.os.BadParcelableException(
+                    "Invalid PictureInPictureParams from parcel: mPrimaryAction was present but "
+                            + "invalidated by cross-field checks.");
+        }
+        sanitizePrimaryOverlayAction();
+        if (primaryOverlayActionInitiallyNonNull && mPrimaryOverlayAction == null) {
+            throw new android.os.BadParcelableException(
+                    "Invalid PictureInPictureParams from parcel: mPrimaryOverlayAction was "
+                            + "present but invalidated by cross-field checks.");
+        }
     }
 
-    /** @hide */
+    @Hide
     PictureInPictureParams(Rational aspectRatio, Rational expandedAspectRatio,
-            List<RemoteAction> actions, RemoteAction closeAction, Rect sourceRectHint,
+            List<RemoteAction> actions, RemoteAction primaryAction,
+            List<RemoteAction> overlayActions, RemoteAction primaryOverlayAction,
+            RemoteAction closeAction, Rect sourceRectHint,
             Boolean autoEnterEnabled, Boolean seamlessResizeEnabled, CharSequence title,
             CharSequence subtitle, Boolean isLaunchIntoPip) {
         mAspectRatio = aspectRatio;
         mExpandedAspectRatio = expandedAspectRatio;
         mUserActions = actions;
+        mPrimaryAction = primaryAction;
+        mOverlayActions = overlayActions;
+        mPrimaryOverlayAction = primaryOverlayAction;
         mCloseAction = closeAction;
         mSourceRectHint = sourceRectHint;
         mAutoEnterEnabled = autoEnterEnabled;
@@ -394,14 +514,19 @@ public final class PictureInPictureParams implements Parcelable {
         mTitle = title;
         mSubtitle = subtitle;
         mIsLaunchIntoPip = isLaunchIntoPip;
+        sanitizePrimaryAction();
+        sanitizePrimaryOverlayAction();
     }
 
     /**
      * Makes a copy from the other picture-in-picture args.
-     * @hide
      */
+    @Hide
     public PictureInPictureParams(PictureInPictureParams other) {
-        this(other.mAspectRatio, other.mExpandedAspectRatio, other.mUserActions, other.mCloseAction,
+        this(other.mAspectRatio, other.mExpandedAspectRatio,
+                other.mUserActions, other.mPrimaryAction,
+                other.mOverlayActions, other.mPrimaryOverlayAction,
+                other.mCloseAction,
                 other.hasSourceBoundsHint() ? new Rect(other.getSourceRectHint()) : null,
                 other.mAutoEnterEnabled, other.mSeamlessResizeEnabled,
                 other.mTitle, other.mSubtitle, other.mIsLaunchIntoPip);
@@ -409,8 +534,8 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * Copies the set parameters from the other picture-in-picture args.
-     * @hide
      */
+    @Hide
     public void copyOnlySet(PictureInPictureParams otherArgs) {
         if (otherArgs.hasSetAspectRatio()) {
             mAspectRatio = otherArgs.mAspectRatio;
@@ -422,8 +547,15 @@ public final class PictureInPictureParams implements Parcelable {
         if (otherArgs.hasSetActions()) {
             mUserActions = otherArgs.mUserActions;
         }
+        if (otherArgs.hasSetOverlayActions()) {
+            mOverlayActions = otherArgs.mOverlayActions;
+            mPrimaryOverlayAction = otherArgs.mPrimaryOverlayAction;
+        }
         if (otherArgs.hasSetCloseAction()) {
             mCloseAction = otherArgs.mCloseAction;
+        }
+        if (otherArgs.hasSetPrimaryAction()) {
+            mPrimaryAction = otherArgs.mPrimaryAction;
         }
         if (otherArgs.hasSourceBoundsHint()) {
             mSourceRectHint = new Rect(otherArgs.getSourceRectHint());
@@ -443,11 +575,13 @@ public final class PictureInPictureParams implements Parcelable {
         if (otherArgs.mIsLaunchIntoPip != null) {
             mIsLaunchIntoPip = otherArgs.mIsLaunchIntoPip;
         }
+
+        sanitizePrimaryAction();
+        sanitizePrimaryOverlayAction();
     }
 
     /**
      * @return the aspect ratio. If none is set, return 0.
-     * @hide
      */
     @TestApi
     public float getAspectRatioFloat() {
@@ -470,15 +604,14 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether the aspect ratio is set.
-     * @hide
      */
+    @Hide
     public boolean hasSetAspectRatio() {
         return mAspectRatio != null;
     }
 
     /**
      * @return the expanded aspect ratio. If none is set, return 0.
-     * @hide
      */
     @TestApi
     public float getExpandedAspectRatioFloat() {
@@ -501,8 +634,8 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether the expanded aspect ratio is set
-     * @hide
      */
+    @Hide
     public boolean hasSetExpandedAspectRatio() {
         return mExpandedAspectRatio != null;
     }
@@ -523,11 +656,68 @@ public final class PictureInPictureParams implements Parcelable {
     }
 
     /**
-     * @return whether the user actions are set.
-     * @hide
+     * Returns the action that is to be used as the primary action in the PiP menu.
+     *
+     * @return the primary action or {@code null} if not set.
+     * @see PictureInPictureParams.Builder#setPrimaryAction(RemoteAction)
      */
+    @FlaggedApi(Flags.FLAG_ENABLE_PIP_UMO_EXPERIENCE)
+    @Nullable
+    public RemoteAction getPrimaryAction() {
+        return mPrimaryAction;
+    }
+
+    /**
+     * @return whether the user actions are set.
+     */
+    @Hide
     public boolean hasSetActions() {
         return mUserActions != null;
+    }
+
+    /**
+     * @return whether the primary action was set.
+     */
+    @Hide
+    public boolean hasSetPrimaryAction() {
+        return mPrimaryAction != null;
+    }
+
+    /**
+     * Returns the set of overlay actions that are associated with the activity when in
+     * picture-in-picture mode.
+     *
+     * @return the overlay actions in a new list.
+     * @see PictureInPictureParams.Builder#setOverlayActions(List, RemoteAction)
+     */
+    @FlaggedApi(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    @NonNull
+    public List<RemoteAction> getOverlayActions() {
+        if (mOverlayActions == null) {
+            return new ArrayList<>();
+        }
+        return mOverlayActions;
+    }
+
+    /**
+     * Returns the primary overlay action that is associated with the activity when in
+     * picture-in-picture mode.
+     *
+     * @return the primary overlay action or {@code null} if not set.
+     * @see PictureInPictureParams.Builder#setOverlayActions(List, RemoteAction)
+     */
+    @FlaggedApi(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    @Nullable
+    public RemoteAction getPrimaryOverlayAction() {
+        return mPrimaryOverlayAction;
+    }
+
+    /**
+     * @return whether the overlay actions are set.
+     */
+    @Hide
+    public boolean hasSetOverlayActions() {
+        return mOverlayActions != null;
     }
 
     /**
@@ -543,20 +733,34 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether the close action was set.
-     * @hide
      */
+    @Hide
     public boolean hasSetCloseAction() {
         return mCloseAction != null;
     }
 
     /**
      * Truncates the set of actions to the given {@code size}.
-     *
-     * @hide
      */
+    @Hide
     public void truncateActions(int size) {
         if (hasSetActions()) {
             mUserActions = mUserActions.subList(0, Math.min(mUserActions.size(), size));
+            sanitizePrimaryAction();
+        }
+    }
+
+    /**
+     * Truncates the set of overlay actions to the given {@code size}.
+     */
+    @Hide
+    public void truncateOverlayActions(int size) {
+        if (hasSetOverlayActions()) {
+            if (mOverlayActions != null) {
+                mOverlayActions = mOverlayActions.subList(
+                        0, Math.min(mOverlayActions.size(), size));
+            }
+            sanitizePrimaryOverlayAction();
         }
     }
 
@@ -564,9 +768,8 @@ public final class PictureInPictureParams implements Parcelable {
      * Truncates the title and subtitle by the given length limitations.
      *
      * @return {code true} if either the title or subtitle is truncated.
-     *
-     * @hide
      */
+    @Hide
     public boolean truncateTitleAndSubtitle(int titleLengthLimit, int subtitleLengthLimit) {
         boolean truncated = false;
         if (hasSetTitle() && mTitle.length() > titleLengthLimit) {
@@ -593,8 +796,8 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether there are launch bounds set
-     * @hide
      */
+    @Hide
     public boolean hasSourceBoundsHint() {
         return mSourceRectHint != null && !mSourceRectHint.isEmpty();
     }
@@ -623,8 +826,8 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether a title was set.
-     * @hide
      */
+    @Hide
     public boolean hasSetTitle() {
         return mTitle != null;
     }
@@ -642,8 +845,8 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether a subtitle was set.
-     * @hide
      */
+    @Hide
     public boolean hasSetSubtitle() {
         return mSubtitle != null;
     }
@@ -661,20 +864,20 @@ public final class PictureInPictureParams implements Parcelable {
 
     /**
      * @return whether this {@link PictureInPictureParams} represents a launch into pip request.
-     * @hide
      */
+    @Hide
     public boolean isLaunchIntoPip() {
         return mIsLaunchIntoPip == null ? false : mIsLaunchIntoPip;
     }
 
-    /**
-     * @return True if no parameters are set
-     * @hide
-     */
+    @Hide
     public boolean empty() {
-        return !hasSourceBoundsHint() && !hasSetActions() && !hasSetCloseAction()
-                && !hasSetAspectRatio() && !hasSetExpandedAspectRatio() && mAutoEnterEnabled == null
-                && mSeamlessResizeEnabled == null && !hasSetTitle()
+        return !hasSourceBoundsHint()
+                && !hasSetActions()
+                && !hasSetOverlayActions()
+                && !hasSetCloseAction()
+                && !hasSetAspectRatio() && !hasSetExpandedAspectRatio()
+                && mAutoEnterEnabled == null && mSeamlessResizeEnabled == null && !hasSetTitle()
                 && !hasSetSubtitle() && mIsLaunchIntoPip == null;
     }
 
@@ -685,7 +888,6 @@ public final class PictureInPictureParams implements Parcelable {
      * @param aspectRatio {@link Rational} representation of aspect ratio, this check is not needed
      *                    if app provides a null aspect ratio.
      * @return {@code true} if the given {@link Rect} matches the aspect ratio.
-     * @hide
      */
     @SuppressWarnings("UnflaggedApi")
     @TestApi
@@ -715,6 +917,9 @@ public final class PictureInPictureParams implements Parcelable {
                 && Objects.equals(mAspectRatio, that.mAspectRatio)
                 && Objects.equals(mExpandedAspectRatio, that.mExpandedAspectRatio)
                 && Objects.equals(mUserActions, that.mUserActions)
+                && Objects.equals(mPrimaryAction, that.mPrimaryAction)
+                && Objects.equals(mOverlayActions, that.mOverlayActions)
+                && Objects.equals(mPrimaryOverlayAction, that.mPrimaryOverlayAction)
                 && Objects.equals(mCloseAction, that.mCloseAction)
                 && Objects.equals(mSourceRectHint, that.mSourceRectHint)
                 && Objects.equals(mTitle, that.mTitle)
@@ -724,9 +929,12 @@ public final class PictureInPictureParams implements Parcelable {
 
     @Override
     public int hashCode() {
-        return Objects.hash(mAspectRatio, mExpandedAspectRatio, mUserActions, mCloseAction,
-                mSourceRectHint, mAutoEnterEnabled, mSeamlessResizeEnabled, mTitle, mSubtitle,
-                mIsLaunchIntoPip);
+        return Objects.hash(mAspectRatio, mExpandedAspectRatio,
+                mUserActions, mPrimaryAction,
+                mOverlayActions, mPrimaryOverlayAction,
+                mCloseAction,
+                mSourceRectHint, mAutoEnterEnabled, mSeamlessResizeEnabled, mTitle,
+                mSubtitle, mIsLaunchIntoPip);
     }
 
     @Override
@@ -744,6 +952,14 @@ public final class PictureInPictureParams implements Parcelable {
         } else {
             out.writeInt(0);
         }
+        out.writeTypedObject(mPrimaryAction, 0);
+        if (mOverlayActions != null) {
+            out.writeInt(1);
+            out.writeTypedList(mOverlayActions, 0);
+        } else {
+            out.writeInt(0);
+        }
+        out.writeTypedObject(mPrimaryOverlayAction, 0);
 
         out.writeTypedObject(mCloseAction, 0);
 
@@ -802,6 +1018,31 @@ public final class PictureInPictureParams implements Parcelable {
         return null;
     }
 
+    /**
+     * Sanitizes {@link #mPrimaryAction} is in {@link #mUserActions} if it's set.
+     * Otherwise, reset {@link #mPrimaryAction} to {@code null}.
+     */
+    private void sanitizePrimaryAction() {
+        if (mUserActions == null || mUserActions.isEmpty()) {
+            mPrimaryAction = null;
+        } else if (mPrimaryAction != null && !mUserActions.contains(mPrimaryAction)) {
+            mPrimaryAction = null;
+        }
+    }
+
+    /**
+     * Sanitizes {@link #mPrimaryOverlayAction} is in {@link #mOverlayActions} if it's set.
+     * Otherwise, reset {@link #mPrimaryOverlayAction} to {@code null}.
+     */
+    private void sanitizePrimaryOverlayAction() {
+        if (mOverlayActions == null || mOverlayActions.isEmpty()) {
+            mPrimaryOverlayAction = null;
+        } else if (mPrimaryOverlayAction != null && !mOverlayActions.contains(
+                mPrimaryOverlayAction)) {
+            mPrimaryOverlayAction = null;
+        }
+    }
+
     @Override
     public String toString() {
         return "PictureInPictureParams("
@@ -809,6 +1050,8 @@ public final class PictureInPictureParams implements Parcelable {
                 + " expandedAspectRatio=" + mExpandedAspectRatio
                 + " sourceRectHint=" + getSourceRectHint()
                 + " hasSetActions=" + hasSetActions()
+                + " hasSetPrimaryAction=" + hasSetPrimaryAction()
+                + " hasSetOverlayActions=" + hasSetOverlayActions()
                 + " hasSetCloseAction=" + hasSetCloseAction()
                 + " isAutoPipEnabled=" + isAutoEnterEnabled()
                 + " isSeamlessResizeEnabled=" + isSeamlessResizeEnabled()

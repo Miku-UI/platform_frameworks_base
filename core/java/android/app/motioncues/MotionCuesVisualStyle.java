@@ -18,10 +18,8 @@ package android.app.motioncues;
 
 import android.annotation.ColorInt;
 import android.annotation.DrawableRes;
-import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
-import android.app.Flags;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -29,11 +27,8 @@ import android.os.Parcelable;
  * Represents the core visual properties of the motion cues bubbles that are likely to change
  * dynamically while motion cues are active. This object is designed to be sent from the motion cues
  * service to the drawing layer.
- *
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
 public final class MotionCuesVisualStyle implements Parcelable {
 
     private final @ColorInt int mColor;
@@ -45,10 +40,8 @@ public final class MotionCuesVisualStyle implements Parcelable {
      * @param color The color for the cues.
      * @param shapeRes The drawable resource ID for the shape. Must be a valid resource ID.
      *                 If 0 is provided, a default shape will be used.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     public MotionCuesVisualStyle(@ColorInt int color, @DrawableRes int shapeRes) {
         mColor = color;
         mShapeRes = shapeRes;
@@ -58,10 +51,8 @@ public final class MotionCuesVisualStyle implements Parcelable {
      * Constructs a MotionCuesVisualStyle instance as a copy of another.
      *
      * @param original The {@link MotionCuesVisualStyle} instance to copy values from.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     public MotionCuesVisualStyle(@NonNull MotionCuesVisualStyle original) {
         mColor = original.mColor;
         mShapeRes = original.mShapeRes;
@@ -81,10 +72,8 @@ public final class MotionCuesVisualStyle implements Parcelable {
      * Gets the color of the motion cues.
      *
      * @return An integer representing the color.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     @ColorInt
     public int getColor() {
         return mColor;
@@ -94,24 +83,18 @@ public final class MotionCuesVisualStyle implements Parcelable {
      * Gets the shape of the motion cues.
      *
      * @return A vector drawable resource representing the shape.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     @DrawableRes
     public int getShapeRes() {
         return mShapeRes;
     }
 
-    /** @hide */
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     @Override
     public int describeContents() {
         return 0;
     }
 
-    /** @hide */
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeInt(mColor);
@@ -120,10 +103,8 @@ public final class MotionCuesVisualStyle implements Parcelable {
 
     /**
      * Standard Parcelable CREATOR field.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_MOTION_CUES)
     public static final @NonNull Parcelable.Creator<MotionCuesVisualStyle> CREATOR =
             new Parcelable.Creator<MotionCuesVisualStyle>() {
                 @Override

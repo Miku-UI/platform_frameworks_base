@@ -27,7 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-public final class TopPriority<V> extends ResolutionMechanism<V> {
+public final class TopPriority<V> implements ResolutionMechanism<V> {
 
     private final List<String> mHighestToLowestPriorityAuthorities;
 
@@ -37,14 +37,16 @@ public final class TopPriority<V> extends ResolutionMechanism<V> {
     }
 
     @Override
-    ResolvedPolicy<V> resolve(
+    public ResolvedPolicy<V> resolve(
             @NonNull LinkedHashMap<EnforcingAdmin, PolicyValue<V>> adminPolicies) {
         if (adminPolicies.isEmpty()) {
             return null;
         }
         for (String authority : mHighestToLowestPriorityAuthorities) {
-            Optional<EnforcingAdmin> admin = adminPolicies.keySet().stream()
-                    .filter(a -> a.hasAuthority(authority)).findFirst();
+            Optional<EnforcingAdmin> admin =
+                    adminPolicies.keySet().stream()
+                            .filter(a -> a.hasAuthority(authority))
+                            .findFirst();
             if (admin.isPresent()) {
                 return new ResolvedPolicy<>(adminPolicies.get(admin.get()), Set.of(admin.get()));
             }
@@ -54,7 +56,7 @@ public final class TopPriority<V> extends ResolutionMechanism<V> {
     }
 
     @Override
-    android.app.admin.TopPriority<V> getParcelableResolutionMechanism() {
+    public android.app.admin.TopPriority<V> getParcelableResolutionMechanism() {
         return new android.app.admin.TopPriority<>(getParcelableAuthorities());
     }
 
@@ -69,6 +71,7 @@ public final class TopPriority<V> extends ResolutionMechanism<V> {
     @Override
     public String toString() {
         return "TopPriority { mHighestToLowestPriorityAuthorities= "
-                + mHighestToLowestPriorityAuthorities + " }";
+                + mHighestToLowestPriorityAuthorities
+                + " }";
     }
 }

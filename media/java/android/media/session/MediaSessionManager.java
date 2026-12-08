@@ -19,6 +19,7 @@ package android.media.session;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -34,6 +35,14 @@ import android.media.MediaFrameworkPlatformInitializer;
 import android.media.MediaSession2;
 import android.media.Session2Token;
 import android.media.VolumeProvider;
+import android.media.session.IActiveSessionsListener;
+import android.media.session.IOnMediaKeyEventDispatchedListener;
+import android.media.session.IOnMediaKeyEventSessionChangedListener;
+import android.media.session.IOnMediaKeyListener;
+import android.media.session.IOnVolumeKeyLongPressListener;
+import android.media.session.ISession;
+import android.media.session.ISession2TokensListener;
+import android.media.session.ISessionManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerExecutor;
@@ -45,6 +54,7 @@ import android.service.notification.NotificationListenerService;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.Log;
+import android.util.Pair;
 import android.view.KeyEvent;
 
 import com.android.internal.annotations.GuardedBy;
@@ -52,10 +62,9 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.media.mediasession.flags.Flags;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 
 /**
@@ -74,14 +83,12 @@ public final class MediaSessionManager {
 
     /**
      * Used to indicate that the media key event isn't handled.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final int RESULT_MEDIA_KEY_NOT_HANDLED = 0;
 
     /**
      * Used to indicate that the media key event is handled.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public static final int RESULT_MEDIA_KEY_HANDLED = 1;
@@ -103,27 +110,29 @@ public final class MediaSessionManager {
     @GuardedBy("mLock")
     private final ArrayMap<OnSession2TokensChangedListener, Session2TokensChangedWrapper>
             mSession2TokensListeners = new ArrayMap<>();
+
     @GuardedBy("mLock")
-    private final Map<OnMediaKeyEventDispatchedListener, Executor>
-            mOnMediaKeyEventDispatchedListeners = new HashMap<>();
+    private final CopyOnWriteArrayList<Pair<OnMediaKeyEventDispatchedListener, Executor>>
+            mOnMediaKeyEventDispatchedListeners = new CopyOnWriteArrayList<>();
+
     @GuardedBy("mLock")
-    private final Map<OnMediaKeyEventSessionChangedListener, Executor>
-            mMediaKeyEventSessionChangedCallbacks = new HashMap<>();
+    private final CopyOnWriteArrayList<Pair<OnMediaKeyEventSessionChangedListener, Executor>>
+            mMediaKeyEventSessionChangedCallbacks = new CopyOnWriteArrayList<>();
+
     @GuardedBy("mLock")
     private String mCurMediaKeyEventSessionPackage = "";
     @GuardedBy("mLock")
     private MediaSession.Token mCurMediaKeyEventSession;
     @GuardedBy("mLock")
-    private final Map<RemoteSessionCallback, Executor>
-            mRemoteSessionCallbacks = new ArrayMap<>();
+    private boolean mInitialMediaKeyEventSessionReceived;
+
+    @GuardedBy("mLock")
+    private final CopyOnWriteArrayList<Pair<RemoteSessionCallback, Executor>>
+            mRemoteSessionCallbacks = new CopyOnWriteArrayList<>();
 
     private Context mContext;
-    private OnVolumeKeyLongPressListenerImpl mOnVolumeKeyLongPressListener;
-    private OnMediaKeyListenerImpl mOnMediaKeyListener;
 
-    /**
-     * @hide
-     */
+    @Hide
     public MediaSessionManager(Context context) {
         // Consider rewriting like DisplayManagerGlobal
         // Decide if we need context
@@ -148,8 +157,8 @@ public final class MediaSessionManager {
      * @param sessionInfo A bundle for additional information about this session.
      * @param overridePackageName The package name override for the session.
      * @return The binder object from the system
-     * @hide
      */
+    @Hide
     @NonNull
     @RequiresPermission(
             value = android.Manifest.permission.OVERRIDE_MEDIA_SESSION_OWNER,
@@ -335,7 +344,6 @@ public final class MediaSessionManager {
      * @param notificationListener The enabled notification listener component. May be null.
      * @param userHandle The user handle to fetch sessions for.
      * @return A list of controllers for active sessions.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @SuppressLint("UserHandle")
@@ -386,7 +394,6 @@ public final class MediaSessionManager {
      * @return A list of {@link Session2Token}.
      * @deprecated {@link MediaSession2} is deprecated.
      */
-    @FlaggedApi(Flags.FLAG_DEPRECATE_PLATFORM_MEDIASESSION2_APIS)
     @Deprecated
     @NonNull
     public List<Session2Token> getSession2Tokens() {
@@ -544,7 +551,6 @@ public final class MediaSessionManager {
      * @param userHandle The user handle to listen for changes on.
      * @param executor The executor on which the listener should be invoked
      * @param sessionListener The listener to add.
-     * @hide
      */
     @SuppressLint("UserHandle")
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
@@ -655,7 +661,6 @@ public final class MediaSessionManager {
      * @param listener The listener to add
      * @deprecated {@link MediaSession2} is deprecated.
      */
-    @FlaggedApi(Flags.FLAG_DEPRECATE_PLATFORM_MEDIASESSION2_APIS)
     @Deprecated
     public void addOnSession2TokensChangedListener(
             @NonNull OnSession2TokensChangedListener listener) {
@@ -675,7 +680,6 @@ public final class MediaSessionManager {
      * @param handler The handler to call listener on.
      * @deprecated {@link MediaSession2} is deprecated.
      */
-    @FlaggedApi(Flags.FLAG_DEPRECATE_PLATFORM_MEDIASESSION2_APIS)
     @Deprecated
     public void addOnSession2TokensChangedListener(
             @NonNull OnSession2TokensChangedListener listener, @NonNull Handler handler) {
@@ -699,8 +703,8 @@ public final class MediaSessionManager {
      * @param userHandle The userHandle to listen for changes on
      * @param listener The listener to add
      * @param executor The executor on which the listener should be invoked
-     * @hide
      */
+    @Hide
     @SuppressLint("UserHandle")
     public void addOnSession2TokensChangedListener(@NonNull UserHandle userHandle,
             @NonNull OnSession2TokensChangedListener listener, @NonNull Executor executor) {
@@ -740,7 +744,6 @@ public final class MediaSessionManager {
      * @param listener The listener to remove.
      * @deprecated {@link MediaSession2} is deprecated.
      */
-    @FlaggedApi(Flags.FLAG_DEPRECATE_PLATFORM_MEDIASESSION2_APIS)
     @Deprecated
     public void removeOnSession2TokensChangedListener(
             @NonNull OnSession2TokensChangedListener listener) {
@@ -765,8 +768,6 @@ public final class MediaSessionManager {
      *
      * @param executor The executor on which the callback should be invoked
      * @param callback The volume controller callback to receive updates on.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void registerRemoteSessionCallback(
@@ -774,19 +775,22 @@ public final class MediaSessionManager {
             @NonNull RemoteSessionCallback callback) {
         Objects.requireNonNull(executor, "executor shouldn't be null");
         Objects.requireNonNull(callback, "callback shouldn't be null");
-        boolean shouldRegisterCallback = false;
         synchronized (mLock) {
-            int prevCallbackCount = mRemoteSessionCallbacks.size();
-            mRemoteSessionCallbacks.put(callback, executor);
-            if (prevCallbackCount == 0 && mRemoteSessionCallbacks.size() == 1) {
-                shouldRegisterCallback = true;
-            }
-        }
-        if (shouldRegisterCallback) {
-            try {
-                mService.registerRemoteSessionCallback(mRemoteSessionCallbackStub);
-            } catch (RemoteException e) {
-                Log.e(TAG, "Failed to register remote volume controller callback", e);
+            boolean shouldRegisterCallback = mRemoteSessionCallbacks.isEmpty();
+            mRemoteSessionCallbacks.removeIf(pair -> pair.first.equals(callback));
+            mRemoteSessionCallbacks.add(new Pair<>(callback, executor));
+            if (shouldRegisterCallback) {
+                boolean callbackRegistered = false;
+                try {
+                    mService.registerRemoteSessionCallback(mRemoteSessionCallbackStub);
+                    callbackRegistered = true;
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Failed to register remote volume controller callback", e);
+                } finally {
+                    if (!callbackRegistered) {
+                        mRemoteSessionCallbacks.clear();
+                    }
+                }
             }
         }
     }
@@ -797,26 +801,21 @@ public final class MediaSessionManager {
      * Only for use by System UI and Settings application.
      *
      * @param callback The volume controller callback to receive updates on.
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void unregisterRemoteSessionCallback(
             @NonNull RemoteSessionCallback callback) {
         Objects.requireNonNull(callback, "callback shouldn't be null");
-        boolean shouldUnregisterCallback = false;
         synchronized (mLock) {
-            if (mRemoteSessionCallbacks.remove(callback) != null
-                    && mRemoteSessionCallbacks.size() == 0) {
-                shouldUnregisterCallback = true;
+            if (mRemoteSessionCallbacks.removeIf(pair -> pair.first.equals(callback))
+                    && mRemoteSessionCallbacks.isEmpty()) {
+                try {
+                    mService.unregisterRemoteSessionCallback(
+                            mRemoteSessionCallbackStub);
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Failed to unregister remote volume controller callback", e);
+                }
             }
-        }
-        try {
-            if (shouldUnregisterCallback) {
-                mService.unregisterRemoteSessionCallback(
-                        mRemoteSessionCallbackStub);
-            }
-        } catch (RemoteException e) {
-            Log.e(TAG, "Failed to unregister remote volume controller callback", e);
         }
     }
 
@@ -825,7 +824,6 @@ public final class MediaSessionManager {
      *
      * @param keyEvent the key event to send
      * @param needWakeLock true if a wake lock should be held while sending the key
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void dispatchMediaKeyEvent(@NonNull KeyEvent keyEvent, boolean needWakeLock) {
@@ -840,7 +838,6 @@ public final class MediaSessionManager {
      * from the hardware devices.
      *
      * @param keyEvent the key event to send
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void dispatchMediaKeyEventAsSystemService(@NonNull KeyEvent keyEvent) {
@@ -867,7 +864,6 @@ public final class MediaSessionManager {
      * @param keyEvent the key event to send
      * @param sessionToken the session token to which the key event should be dispatched
      * @return {@code true} if the event was sent to the session, {@code false} otherwise
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public boolean dispatchMediaKeyEventToSessionAsSystemService(@NonNull KeyEvent keyEvent,
@@ -892,7 +888,6 @@ public final class MediaSessionManager {
      * @param keyEvent the volume key event to send
      * @param streamType type of stream
      * @param musicOnly true if key event should only be sent to music stream
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void dispatchVolumeKeyEvent(@NonNull KeyEvent keyEvent, int streamType,
@@ -914,7 +909,6 @@ public final class MediaSessionManager {
      *
      * @param keyEvent the volume key event to send
      * @param streamType type of stream
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void dispatchVolumeKeyEventAsSystemService(@NonNull KeyEvent keyEvent, int streamType) {
@@ -941,7 +935,6 @@ public final class MediaSessionManager {
      *
      * @param keyEvent the volume key event to send
      * @param sessionToken the session token to which the key event should be dispatched
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public void dispatchVolumeKeyEventToSessionAsSystemService(@NonNull KeyEvent keyEvent,
@@ -966,8 +959,8 @@ public final class MediaSessionManager {
      *            relevant stream
      * @param direction The direction to adjust volume in.
      * @param flags Any flags to include with the volume change.
-     * @hide
      */
+    @Hide
     public void dispatchAdjustVolume(int suggestedStream, int direction, int flags) {
         try {
             mService.dispatchAdjustVolume(mContext.getPackageName(), mContext.getOpPackageName(),
@@ -1007,9 +1000,8 @@ public final class MediaSessionManager {
     /**
      * Check if the global priority session is currently active. This can be
      * used to decide if media keys should be sent to the session or to the app.
-     *
-     * @hide
      */
+    @Hide
     public boolean isGlobalPriorityActive() {
         try {
             return mService.isGlobalPriorityActive();
@@ -1028,7 +1020,6 @@ public final class MediaSessionManager {
      * @param listener The volume key long-press listener. {@code null} to reset.
      * @param handler The handler on which the listener should be invoked, or {@code null}
      *            if the listener should be invoked on the calling thread's looper.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER)
@@ -1037,15 +1028,13 @@ public final class MediaSessionManager {
         synchronized (mLock) {
             try {
                 if (listener == null) {
-                    mOnVolumeKeyLongPressListener = null;
                     mService.setOnVolumeKeyLongPressListener(null);
                 } else {
                     if (handler == null) {
                         handler = new Handler();
                     }
-                    mOnVolumeKeyLongPressListener =
-                            new OnVolumeKeyLongPressListenerImpl(listener, handler);
-                    mService.setOnVolumeKeyLongPressListener(mOnVolumeKeyLongPressListener);
+                    mService.setOnVolumeKeyLongPressListener(
+                            new OnVolumeKeyLongPressListenerImpl(listener, handler));
                 }
             } catch (RemoteException e) {
                 Log.e(TAG, "Failed to set volume key long press listener", e);
@@ -1064,7 +1053,6 @@ public final class MediaSessionManager {
      * @param listener The media key listener. {@code null} to reset.
      * @param handler The handler on which the listener should be invoked, or {@code null}
      *            if the listener should be invoked on the calling thread's looper.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.SET_MEDIA_KEY_LISTENER)
@@ -1072,14 +1060,12 @@ public final class MediaSessionManager {
         synchronized (mLock) {
             try {
                 if (listener == null) {
-                    mOnMediaKeyListener = null;
                     mService.setOnMediaKeyListener(null);
                 } else {
                     if (handler == null) {
                         handler = new Handler();
                     }
-                    mOnMediaKeyListener = new OnMediaKeyListenerImpl(listener, handler);
-                    mService.setOnMediaKeyListener(mOnMediaKeyListener);
+                    mService.setOnMediaKeyListener(new OnMediaKeyListenerImpl(listener, handler));
                 }
             } catch (RemoteException e) {
                 Log.e(TAG, "Failed to set media key listener", e);
@@ -1092,7 +1078,6 @@ public final class MediaSessionManager {
      *
      * @param executor The executor on which the listener should be invoked
      * @param listener A {@link OnMediaKeyEventDispatchedListener}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(value = android.Manifest.permission.MEDIA_CONTENT_CONTROL)
@@ -1102,14 +1087,22 @@ public final class MediaSessionManager {
         Objects.requireNonNull(executor, "executor shouldn't be null");
         Objects.requireNonNull(listener, "listener shouldn't be null");
         synchronized (mLock) {
-            try {
-                mOnMediaKeyEventDispatchedListeners.put(listener, executor);
-                if (mOnMediaKeyEventDispatchedListeners.size() == 1) {
+            boolean shouldRegisterListener = mOnMediaKeyEventDispatchedListeners.isEmpty();
+            mOnMediaKeyEventDispatchedListeners.removeIf(pair -> pair.first.equals(listener));
+            mOnMediaKeyEventDispatchedListeners.add(new Pair<>(listener, executor));
+            if (shouldRegisterListener) {
+                boolean listenerRegistered = false;
+                try {
                     mService.addOnMediaKeyEventDispatchedListener(
                             mOnMediaKeyEventDispatchedListenerStub);
+                    listenerRegistered = true;
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Failed to set media key listener", e);
+                } finally {
+                    if (!listenerRegistered) {
+                        mOnMediaKeyEventDispatchedListeners.clear();
+                    }
                 }
-            } catch (RemoteException e) {
-                Log.e(TAG, "Failed to set media key listener", e);
             }
         }
     }
@@ -1118,7 +1111,6 @@ public final class MediaSessionManager {
      * Remove a {@link OnMediaKeyEventDispatchedListener}.
      *
      * @param listener A {@link OnMediaKeyEventDispatchedListener}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(value = android.Manifest.permission.MEDIA_CONTENT_CONTROL)
@@ -1127,13 +1119,14 @@ public final class MediaSessionManager {
         Objects.requireNonNull(listener, "listener shouldn't be null");
         synchronized (mLock) {
             try {
-                mOnMediaKeyEventDispatchedListeners.remove(listener);
-                if (mOnMediaKeyEventDispatchedListeners.size() == 0) {
+                if (mOnMediaKeyEventDispatchedListeners.removeIf(
+                                pair -> pair.first.equals(listener))
+                        && mOnMediaKeyEventDispatchedListeners.isEmpty()) {
                     mService.removeOnMediaKeyEventDispatchedListener(
                             mOnMediaKeyEventDispatchedListenerStub);
                 }
             } catch (RemoteException e) {
-                Log.e(TAG, "Failed to set media key event dispatched listener", e);
+                Log.e(TAG, "Failed to remove media key event dispatched listener", e);
             }
         }
     }
@@ -1155,17 +1148,29 @@ public final class MediaSessionManager {
         Objects.requireNonNull(executor, "executor shouldn't be null");
         Objects.requireNonNull(listener, "listener shouldn't be null");
         synchronized (mLock) {
-            try {
-                if (mMediaKeyEventSessionChangedCallbacks.isEmpty()) {
+            boolean shouldRegisterListener = mMediaKeyEventSessionChangedCallbacks.isEmpty();
+            mMediaKeyEventSessionChangedCallbacks.removeIf(pair -> pair.first.equals(listener));
+            mMediaKeyEventSessionChangedCallbacks.add(new Pair<>(listener, executor));
+            if (shouldRegisterListener) {
+                boolean listenerRegistered = false;
+                try {
                     mService.addOnMediaKeyEventSessionChangedListener(
                             mOnMediaKeyEventSessionChangedListenerStub, mContext.getPackageName());
+                    listenerRegistered = true;
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Failed to add MediaKeyEventSessionChangedListener", e);
+                } finally {
+                    if (!listenerRegistered) {
+                        mMediaKeyEventSessionChangedCallbacks.clear();
+                    }
                 }
-                mMediaKeyEventSessionChangedCallbacks.put(listener, executor);
+            }
+            if (!Flags.pushMediaKeyEventSessionFromServiceOnAdd()
+                    || mInitialMediaKeyEventSessionReceived) {
                 executor.execute(
-                        () -> listener.onMediaKeyEventSessionChanged(
-                                mCurMediaKeyEventSessionPackage, mCurMediaKeyEventSession));
-            } catch (RemoteException e) {
-                Log.e(TAG, "Failed to add MediaKeyEventSessionChangedListener", e);
+                        () ->
+                                listener.onMediaKeyEventSessionChanged(
+                                        mCurMediaKeyEventSessionPackage, mCurMediaKeyEventSession));
             }
         }
     }
@@ -1180,10 +1185,12 @@ public final class MediaSessionManager {
         Objects.requireNonNull(listener, "listener shouldn't be null");
         synchronized (mLock) {
             try {
-                if (mMediaKeyEventSessionChangedCallbacks.remove(listener) != null
+                if (mMediaKeyEventSessionChangedCallbacks.removeIf(
+                                pair -> pair.first.equals(listener))
                         && mMediaKeyEventSessionChangedCallbacks.isEmpty()) {
                     mService.removeOnMediaKeyEventSessionChangedListener(
                             mOnMediaKeyEventSessionChangedListenerStub);
+                    mInitialMediaKeyEventSessionReceived = false;
                 }
             } catch (RemoteException e) {
                 Log.e(TAG, "Failed to remove MediaKeyEventSessionChangedListener", e);
@@ -1196,9 +1203,8 @@ public final class MediaSessionManager {
      * {@link com.android.server.media.MediaKeyDispatcher} class. Set to null to restore to the
      * custom {@link com.android.server.media.MediaKeyDispatcher} class name retrieved from the
      * config value.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public void setCustomMediaKeyDispatcher(@Nullable String name) {
         try {
@@ -1213,9 +1219,8 @@ public final class MediaSessionManager {
      * {@link com.android.server.media.MediaSessionPolicyProvider} class. Set to null to restore to
      * the custom {@link com.android.server.media.MediaSessionPolicyProvider} class name retrieved
      * from the config value.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public void setCustomMediaSessionPolicyProvider(@Nullable String name) {
         try {
@@ -1228,9 +1233,8 @@ public final class MediaSessionManager {
     /**
      * Get the component name for the custom {@link com.android.server.media.MediaKeyDispatcher}
      * class.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public boolean hasCustomMediaKeyDispatcher(@NonNull String componentName) {
         Objects.requireNonNull(componentName, "componentName shouldn't be null");
@@ -1246,9 +1250,8 @@ public final class MediaSessionManager {
     /**
      * Get the component name for the custom
      * {@link com.android.server.media.MediaSessionPolicyProvider} class.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public boolean hasCustomMediaSessionPolicyProvider(@NonNull String componentName) {
         Objects.requireNonNull(componentName, "componentName shouldn't be null");
@@ -1263,9 +1266,8 @@ public final class MediaSessionManager {
 
     /**
      * Get session policies of the specified {@link MediaSession.Token}.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public int getSessionPolicies(@NonNull MediaSession.Token token) {
         try {
@@ -1278,9 +1280,8 @@ public final class MediaSessionManager {
 
     /**
      * Set new session policies to the specified {@link MediaSession.Token}.
-     *
-     * @hide
      */
+    @Hide
     public void setSessionPolicies(@NonNull MediaSession.Token token, @Nullable int policies) {
         try {
             mService.setSessionPolicies(token, policies);
@@ -1309,7 +1310,6 @@ public final class MediaSessionManager {
      *
      * @deprecated {@link MediaSession2} is deprecated.
      */
-    @FlaggedApi(Flags.FLAG_DEPRECATE_PLATFORM_MEDIASESSION2_APIS)
     @Deprecated
     public interface OnSession2TokensChangedListener {
         /**
@@ -1322,7 +1322,6 @@ public final class MediaSessionManager {
 
     /**
      * Listens the volume key long-presses.
-     * @hide
      */
     @SystemApi
     public interface OnVolumeKeyLongPressListener {
@@ -1335,7 +1334,6 @@ public final class MediaSessionManager {
 
     /**
      * Listens the media key.
-     * @hide
      */
     @SystemApi
     public interface OnMediaKeyListener {
@@ -1352,7 +1350,6 @@ public final class MediaSessionManager {
 
     /**
      * Listener to be called when the media session service dispatches a media key event.
-     * @hide
      */
     @SystemApi
     public interface OnMediaKeyEventDispatchedListener {
@@ -1396,8 +1393,6 @@ public final class MediaSessionManager {
      * Callback to receive changes in the existing remote sessions. A remote session is a
      * {@link MediaSession} that is connected to a remote player via
      * {@link MediaSession#setPlaybackToRemote(VolumeProvider)}
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     public interface RemoteSessionCallback {
@@ -1592,8 +1587,8 @@ public final class MediaSessionManager {
     }
 
     private static final class OnMediaKeyListenerImpl extends IOnMediaKeyListener.Stub {
-        private OnMediaKeyListener mListener;
-        private Handler mHandler;
+        private final OnMediaKeyListener mListener;
+        private final Handler mHandler;
 
         public OnMediaKeyListenerImpl(OnMediaKeyListener listener, Handler handler) {
             mListener = listener;
@@ -1602,20 +1597,18 @@ public final class MediaSessionManager {
 
         @Override
         public void onMediaKey(KeyEvent event, ResultReceiver result) {
-            if (mListener == null || mHandler == null) {
-                Log.w(TAG, "Failed to call media key listener." +
-                        " Either mListener or mHandler is null");
-                return;
-            }
             mHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    boolean handled = mListener.onMediaKey(event);
-                    Log.d(TAG, "The media key listener is returned " + handled);
-                    if (result != null) {
-                        result.send(
-                                handled ? RESULT_MEDIA_KEY_HANDLED : RESULT_MEDIA_KEY_NOT_HANDLED,
-                                null);
+                    int resultCode = RESULT_MEDIA_KEY_NOT_HANDLED;
+                    try {
+                        boolean handled = mListener.onMediaKey(event);
+                        Log.d(TAG, "The media key listener returned " + handled);
+                        if (handled) {
+                            resultCode = RESULT_MEDIA_KEY_HANDLED;
+                        }
+                    } finally {
+                        result.send(resultCode, null);
                     }
                 }
             });
@@ -1628,13 +1621,16 @@ public final class MediaSessionManager {
         @Override
         public void onMediaKeyEventDispatched(KeyEvent event, String packageName,
                 MediaSession.Token sessionToken) {
-            synchronized (mLock) {
-                for (Map.Entry<OnMediaKeyEventDispatchedListener, Executor> e
-                        : mOnMediaKeyEventDispatchedListeners.entrySet()) {
-                    e.getValue().execute(
-                            () -> e.getKey().onMediaKeyEventDispatched(event, packageName,
-                                    sessionToken));
-                }
+            // CopyOnWriteArrayList is thread-safe for iteration without holding mLock.
+            @SuppressWarnings("GuardedBy")
+            Iterable<Pair<OnMediaKeyEventDispatchedListener, Executor>> listenersAndExecutors =
+                    mOnMediaKeyEventDispatchedListeners;
+            for (Pair<OnMediaKeyEventDispatchedListener, Executor> listenerAndExecutor :
+                    listenersAndExecutors) {
+                listenerAndExecutor.second.execute(
+                        () ->
+                                listenerAndExecutor.first.onMediaKeyEventDispatched(
+                                        event, packageName, sessionToken));
             }
         }
     }
@@ -1645,13 +1641,20 @@ public final class MediaSessionManager {
         public void onMediaKeyEventSessionChanged(String packageName,
                 MediaSession.Token sessionToken) {
             synchronized (mLock) {
+                mInitialMediaKeyEventSessionReceived = true;
                 mCurMediaKeyEventSessionPackage = packageName;
                 mCurMediaKeyEventSession = sessionToken;
-                for (Map.Entry<OnMediaKeyEventSessionChangedListener, Executor> e
-                        : mMediaKeyEventSessionChangedCallbacks.entrySet()) {
-                    e.getValue().execute(() -> e.getKey().onMediaKeyEventSessionChanged(packageName,
-                            sessionToken));
-                }
+            }
+            // CopyOnWriteArrayList is thread-safe for iteration without holding mLock.
+            @SuppressWarnings("GuardedBy")
+            Iterable<Pair<OnMediaKeyEventSessionChangedListener, Executor>> listenersAndExecutors =
+                    mMediaKeyEventSessionChangedCallbacks;
+            for (Pair<OnMediaKeyEventSessionChangedListener, Executor> listenerAndExecutor :
+                    listenersAndExecutors) {
+                listenerAndExecutor.second.execute(
+                        () ->
+                                listenerAndExecutor.first.onMediaKeyEventSessionChanged(
+                                        packageName, sessionToken));
             }
         }
     }
@@ -1660,23 +1663,29 @@ public final class MediaSessionManager {
             extends IRemoteSessionCallback.Stub {
         @Override
         public void onVolumeChanged(MediaSession.Token sessionToken, int flags) {
-            Map<RemoteSessionCallback, Executor> callbacks = new ArrayMap<>();
-            synchronized (mLock) {
-                callbacks.putAll(mRemoteSessionCallbacks);
-            }
-            for (Map.Entry<RemoteSessionCallback, Executor> e : callbacks.entrySet()) {
-                e.getValue().execute(() -> e.getKey().onVolumeChanged(sessionToken, flags));
+            // CopyOnWriteArrayList is thread-safe for iteration without holding mLock.
+            @SuppressWarnings("GuardedBy")
+            Iterable<Pair<RemoteSessionCallback, Executor>> callbacksAndExecutors =
+                    mRemoteSessionCallbacks;
+            for (Pair<RemoteSessionCallback, Executor> callbackAndExecutor :
+                    callbacksAndExecutors) {
+                callbackAndExecutor.second.execute(
+                        () -> callbackAndExecutor.first.onVolumeChanged(sessionToken, flags));
             }
         }
 
         @Override
         public void onSessionChanged(MediaSession.Token sessionToken) {
-            Map<RemoteSessionCallback, Executor> callbacks = new ArrayMap<>();
-            synchronized (mLock) {
-                callbacks.putAll(mRemoteSessionCallbacks);
-            }
-            for (Map.Entry<RemoteSessionCallback, Executor> e : callbacks.entrySet()) {
-                e.getValue().execute(() -> e.getKey().onDefaultRemoteSessionChanged(sessionToken));
+            // CopyOnWriteArrayList is thread-safe for iteration without holding mLock.
+            @SuppressWarnings("GuardedBy")
+            Iterable<Pair<RemoteSessionCallback, Executor>> callbacksAndExecutors =
+                    mRemoteSessionCallbacks;
+            for (Pair<RemoteSessionCallback, Executor> callbackAndExecutor :
+                    callbacksAndExecutors) {
+                callbackAndExecutor.second.execute(
+                        () ->
+                                callbackAndExecutor.first.onDefaultRemoteSessionChanged(
+                                        sessionToken));
             }
         }
     }

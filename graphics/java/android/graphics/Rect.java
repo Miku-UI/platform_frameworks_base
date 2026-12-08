@@ -17,17 +17,19 @@
 package android.graphics;
 
 import android.annotation.CheckResult;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
 import android.compat.annotation.UnsupportedAppUsage;
-import android.internal.perfetto.protos.Rect.RectProto;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.text.TextUtils;
 import android.util.proto.ProtoInputStream;
 import android.util.proto.ProtoOutputStream;
 import android.util.proto.WireTypeMismatchException;
+
+import com.android.internal.tracing.winscope.protos.Rect.RectProto;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -108,9 +110,7 @@ public final class Rect implements Parcelable {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public Rect(@Nullable Insets r) {
         if (r == null) {
             left = top = right = bottom = 0;
@@ -124,9 +124,8 @@ public final class Rect implements Parcelable {
 
     /**
      * Returns a copy of {@code r} if {@code r} is not {@code null}, or {@code null} otherwise.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public static Rect copyOrNull(@Nullable Rect r) {
         return r == null ? null : new Rect(r);
@@ -169,8 +168,8 @@ public final class Rect implements Parcelable {
 
     /**
      * Return a string representation of the rectangle in a compact form.
-     * @hide
      */
+    @Hide
     @NonNull
     public String toShortString(@NonNull StringBuilder sb) {
         sb.setLength(0);
@@ -225,8 +224,8 @@ public final class Rect implements Parcelable {
 
     /**
      * Print short representation to given writer.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void printShortString(@NonNull PrintWriter pw) {
         pw.print('['); pw.print(left); pw.print(',');
@@ -236,12 +235,13 @@ public final class Rect implements Parcelable {
 
     /**
      * Write to a protocol buffer output stream.
-     * Protocol buffer message definition at {@link android.internal.perfetto.protos.Rect.RectProto}
+     * Protocol buffer message definition at
+     * {@link com.android.internal.tracing.winscope.protos.Rect.RectProto}
      *
      * @param protoOutputStream Stream to write the Rect object to.
      * @param fieldId           Field Id of the Rect as defined in the parent message
-     * @hide
      */
+    @Hide
     public void dumpDebug(@NonNull ProtoOutputStream protoOutputStream, long fieldId) {
         final long token = protoOutputStream.start(fieldId);
         protoOutputStream.write(RectProto.LEFT, left);
@@ -253,12 +253,13 @@ public final class Rect implements Parcelable {
 
     /**
      * Read from a protocol buffer input stream.
-     * Protocol buffer message definition at {@link android.internal.perfetto.protos.Rect.RectProto}
+     * Protocol buffer message definition at
+     * {@link com.android.internal.tracing.winscope.protos.Rect.RectProto}
      *
      * @param proto     Stream to read the Rect object from.
      * @param fieldId   Field Id of the Rect as defined in the parent message
-     * @hide
      */
+    @Hide
     public void readFromProto(@NonNull ProtoInputStream proto, long fieldId) throws IOException,
             WireTypeMismatchException {
         final long token = proto.start(fieldId);
@@ -294,8 +295,8 @@ public final class Rect implements Parcelable {
 
     /**
      * @return {@code true} if the rectangle is valid (left <= right and top <= bottom).
-     * @hide
      */
+    @Hide
     public boolean isValid() {
         return left <= right && top <= bottom;
     }
@@ -432,9 +433,9 @@ public final class Rect implements Parcelable {
     /**
      * Insets the rectangle on all sides specified by the dimensions of the {@code insets}
      * rectangle.
-     * @hide
      * @param insets The rectangle specifying the insets on all side.
      */
+    @Hide
     public void inset(@NonNull Rect insets) {
         left += insets.left;
         top += insets.top;
@@ -570,8 +571,8 @@ public final class Rect implements Parcelable {
      * If the specified rectangle intersects this rectangle, set this rectangle to that
      * intersection, otherwise set this rectangle to the empty rectangle.
      * @see #inset(int, int, int, int) but without checking if the rects overlap.
-     * @hide
      */
+    @Hide
     public void intersectUnchecked(@NonNull Rect other) {
         left = Math.max(left, other.left);
         top = Math.max(top, other.top);
@@ -714,7 +715,6 @@ public final class Rect implements Parcelable {
 
     /**
      * Splits this Rect into small rects of the same width.
-     * @hide
      */
     @TestApi
     public void splitVertically(@NonNull Rect ...splits) {
@@ -731,7 +731,6 @@ public final class Rect implements Parcelable {
 
     /**
      * Splits this Rect into small rects of the same height.
-     * @hide
      */
     @TestApi
     public void splitHorizontally(@NonNull Rect ...outSplits) {
@@ -802,8 +801,8 @@ public final class Rect implements Parcelable {
 
     /**
      * Scales up the rect by the given scale.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void scale(float scale) {
         if (scale != 1.0f) {

@@ -19,10 +19,10 @@ package com.android.server.am;
 import static android.app.ActivityManager.PROCESS_STATE_UNKNOWN;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_BACKGROUND;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_DEFERRABLE_UNTIL_ACTIVE;
+import static android.app.AppProtoEnums.BROADCAST_TYPE_CROSS_APP_PENDING_INTENT;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_MANIFEST_RECEIVER;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_REGISTERED_RECEIVER_ONLY;
 
-import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.server.am.BroadcastRecord.DELIVERY_DEFERRED;
 import static com.android.server.am.BroadcastRecord.DELIVERY_DELIVERED;
 import static com.android.server.am.BroadcastRecord.DELIVERY_PENDING;
@@ -46,13 +46,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import android.app.AppProtoEnums;
 import android.app.BackgroundStartPrivileges;
 import android.app.BroadcastOptions;
+import android.content.ComponentName;
 import android.content.IIntentReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -63,16 +66,15 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.UserHandle;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.telephony.SubscriptionManager;
 import android.util.DebugUtils;
+import android.util.SparseArray;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.server.compat.PlatformCompat;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentMatcher;
@@ -97,10 +99,8 @@ import java.util.function.BiFunction;
 public class BroadcastRecordTest {
     private static final String TAG = "BroadcastRecordTest";
 
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
-
-    private static final int USER0 = UserHandle.USER_SYSTEM;
+    private static final int USER_0 = UserHandle.USER_SYSTEM;
+    private static final int USER_10 = 10;
     private static final String PACKAGE1 = "pkg1";
     private static final String PACKAGE2 = "pkg2";
     private static final String PACKAGE3 = "pkg3";
@@ -804,9 +804,10 @@ public class BroadcastRecordTest {
         final int appUid = 10123;
         final int pccUid = 10456;
         final int callingUid = 10789;
+        final int callingPid = 12345;
 
         // Create a ResolveInfo with a spied ActivityInfo that returns a PCC UID
-        ResolveInfo resolveInfo = createResolveInfo(PACKAGE1, appUid);
+        ResolveInfo resolveInfo = createResolveInfoWithProcessName(PACKAGE1, appUid, PACKAGE1);
         ActivityInfo activityInfo = spy(resolveInfo.activityInfo);
         doReturn(pccUid).when(activityInfo).getUid();
         resolveInfo.activityInfo = activityInfo;
@@ -821,7 +822,7 @@ public class BroadcastRecordTest {
                 mProcess,
                 "caller.pkg",
                 null, // callerFeatureId
-                123, // callingPid
+                callingPid, // callingPid
                 callingUid,
                 false, // callerInstantApp
                 null, // resolvedType
@@ -848,16 +849,81 @@ public class BroadcastRecordTest {
 
         // Mock service calls
         doReturn(true).when(mService).isSingleton(any(), any(), any(), anyInt());
-        doReturn(true).when(mService).isValidSingletonCall(callingUid, pccUid);
+        doReturn(true).when(mService).isValidSingletonCall(
+                eq(PACKAGE1), eq(callingUid), eq(pccUid));
 
         // Act
         record.applySingletonPolicy(mService);
 
         // Assert
         // Verify that isValidSingletonCall was checked with the PCC UID
-        verify(mService).isValidSingletonCall(callingUid, pccUid);
+        verify(mService).isValidSingletonCall(eq(PACKAGE1), eq(callingUid), eq(pccUid));
         // Verify that the activity info was updated for the system user
         verify(mService).getActivityInfoForUser(eq(activityInfo), eq(UserHandle.USER_SYSTEM));
+    }
+
+    @Test
+    public void testApplySingletonPolicy_invalidSingletonCall_doesNotUpdateActivityInfo() {
+        final int appUid = 10123;
+        final int pccUid = 10456;
+        final int callingUid = 10789;
+        final int callingPid = 12345;
+
+        // Create a ResolveInfo with a spied ActivityInfo that returns a PCC UID
+        ResolveInfo resolveInfo = createResolveInfoWithProcessName(PACKAGE1, appUid, PACKAGE1);
+        ActivityInfo activityInfo = spy(resolveInfo.activityInfo);
+        doReturn(pccUid).when(activityInfo).getUid();
+        resolveInfo.activityInfo = activityInfo;
+
+        List<Object> receivers = new ArrayList<>();
+        receivers.add(resolveInfo);
+
+        // Create a BroadcastRecord with a non-system calling UID
+        BroadcastRecord record = new BroadcastRecord(
+                mQueue,
+                new Intent("test.action.APPLY_SINGLETON_POLICY"),
+                mProcess,
+                "caller.pkg",
+                null, // callerFeatureId
+                callingPid, // callingPid
+                callingUid,
+                false, // callerInstantApp
+                null, // resolvedType
+                null, // requiredPermissions
+                null, // excludedPermissions
+                null, // excludedPackages
+                0, // appOp
+                null, // options
+                receivers,
+                null, // resultToApp
+                null, // resultTo
+                0, // resultCode
+                null, // resultData
+                null, // resultExtras
+                false, // serialized
+                false, // sticky
+                false, // initialSticky
+                UserHandle.USER_SYSTEM,
+                BackgroundStartPrivileges.NONE,
+                false, // timeoutExempt
+                null, // filterExtrasForReceiver
+                PROCESS_STATE_UNKNOWN,
+                mPlatformCompat);
+
+        // Mock service calls
+        doReturn(true).when(mService).isSingleton(any(), any(), any(), anyInt());
+        // Return false for isValidSingletonCall
+        doReturn(false).when(mService).isValidSingletonCall(
+                eq(PACKAGE1), eq(callingUid), eq(pccUid));
+
+        // Act
+        record.applySingletonPolicy(mService);
+
+        // Assert
+        // Verify that isValidSingletonCall was checked with the PCC UID
+        verify(mService).isValidSingletonCall(eq(PACKAGE1), eq(callingUid), eq(pccUid));
+        // Verify that the activity info was NOT updated for the system user
+        verify(mService, never()).getActivityInfoForUser(any(), anyInt());
     }
 
     private void testLogBroadcastProcessedEventRecord(int times) {
@@ -976,6 +1042,7 @@ public class BroadcastRecordTest {
         appInfo.uid = uid;
         activityInfo.applicationInfo = appInfo;
         activityInfo.packageName = packageName;
+        activityInfo.processName = packageName;
         activityInfo.name = packageName + ".MyReceiver";
         resolveInfo.activityInfo = activityInfo;
         resolveInfo.priority = priority;
@@ -1016,13 +1083,13 @@ public class BroadcastRecordTest {
 
     private BroadcastRecord createBroadcastRecord(Intent intent,
             List<ResolveInfo> receivers) {
-        return createBroadcastRecord(receivers, USER0, intent, null /* filterExtrasForReceiver */,
+        return createBroadcastRecord(receivers, USER_0, intent, null /* filterExtrasForReceiver */,
                 null /* options */, false);
     }
 
     private BroadcastRecord createOrderedBroadcastRecord(Intent intent,
             List<ResolveInfo> receivers) {
-        return createBroadcastRecord(receivers, USER0, intent, null /* filterExtrasForReceiver */,
+        return createBroadcastRecord(receivers, USER_0, intent, null /* filterExtrasForReceiver */,
                 null /* options */, true);
     }
 
@@ -1105,5 +1172,297 @@ public class BroadcastRecordTest {
 
     private ArgumentMatcher<ApplicationInfo> appInfoEquals(int uid) {
         return test -> (test.uid == uid);
+    }
+
+    private BroadcastRecord createBroadcastRecordForSelfBroadcastTest(
+            int callingUid, int realCallingUid, String callerPackage,
+            ProcessRecord callerApp, ComponentName targetComp, List<Object> receivers) {
+        Intent intent = new Intent();
+        if (targetComp != null) {
+            intent.setComponent(targetComp);
+        }
+        return new BroadcastRecord(
+                mQueue,
+                intent,
+                callerApp,
+                callerPackage,
+                null, // callerFeatureId
+                0, // callingPid
+                callingUid,
+                false, // callerInstantApp
+                null, // resolvedType
+                null, // requiredPermissions
+                null, // excludedPermissions
+                null, // excludedPackages
+                0, // appOp
+                null, // options
+                receivers,
+                null, // resultToApp
+                null, // resultTo
+                0, // resultCode
+                null, // resultData
+                null, // resultExtras
+                false, // serialized
+                false, // sticky
+                false, // initialSticky
+                USER_0,
+                callingUid,
+                realCallingUid,
+                BackgroundStartPrivileges.NONE,
+                false, // timeoutExempt
+                null, // filterExtrasForReceiver
+                PROCESS_STATE_UNKNOWN,
+                mPlatformCompat);
+    }
+
+    private ProcessRecord createMockProcessRecord(String processName) {
+        final ProcessRecord app = Mockito.mock(ProcessRecord.class);
+        doReturn(processName).when(app).getProcessName();
+        return app;
+    }
+
+    @Test
+    public void testIsSelfBroadcast_samePackage() {
+        final List<Object> receivers = List.of(
+                createResolveInfo(PACKAGE1, getAppId(1)),
+                createResolveInfo(PACKAGE1, getAppId(1))
+        );
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null /* targetComp */, receivers);
+        assertThat(r.isSelfBroadcast(null)).isTrue();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_callingUidMismatch() {
+        final List<Object> receivers = List.of(createResolveInfo(PACKAGE1, getAppId(1)));
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID + 1, PACKAGE1, callerApp, null, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_callerPackageNull() {
+        final List<Object> receivers = List.of(createResolveInfo(PACKAGE1, getAppId(1)));
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, null /* callerPackage */, callerApp, null, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_callerAppNull() {
+        final List<Object> receivers = List.of(createResolveInfo(PACKAGE1, getAppId(1)));
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, null /* callerApp */, null, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_receiversEmpty() {
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null, List.of());
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_explicit_samePackage() {
+        final ComponentName targetComp = new ComponentName(PACKAGE1, RECEIVER);
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, targetComp,
+                List.of(createResolveInfo(PACKAGE1, getAppId(1))));
+        assertThat(r.isSelfBroadcast(null)).isTrue();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_explicit_differentPackage() {
+        final ComponentName targetComp = new ComponentName(PACKAGE2, RECEIVER);
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, targetComp,
+                List.of(createResolveInfo(PACKAGE1, getAppId(1))));
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_implicit_oneDifferentPackage() {
+        final List<Object> receivers = List.of(
+                createResolveInfo(PACKAGE1, getAppId(1)),
+                createResolveInfo(PACKAGE2, getAppId(2))
+        );
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_withSkippedReceiversSparseArray() {
+        final List<Object> receivers = List.of(
+                createResolveInfo(PACKAGE1, getAppId(1)),
+                createResolveInfo(PACKAGE2, getAppId(2)) // Different package
+        );
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null /* targetComp */, receivers);
+
+        // Initially it should be false because PACKAGE2 is different.
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+
+        // Pass skipped SparseArray marking the second receiver (index 1) as skipped.
+        final SparseArray<String> skipped = new SparseArray<>();
+        skipped.put(1, "skipped");
+
+        // Now it should be true because PACKAGE2 is ignored via the SparseArray.
+        assertThat(r.isSelfBroadcast(skipped)).isTrue();
+    }
+
+    private BroadcastFilter createBroadcastFilter(ProcessRecord app, String packageName) {
+        final ReceiverList receiverList = new ReceiverList(mService, app, 0, APP_UID, USER_0,
+                Mockito.mock(IIntentReceiver.class));
+        return new BroadcastFilter(new android.content.IntentFilter(), receiverList, packageName,
+                null, null, null, APP_UID, USER_0, false, false, true, new ApplicationInfo(),
+                mPlatformCompat);
+    }
+
+    @Test
+    public void testIsSelfBroadcast_differentUser_manifestReceiver() {
+        final int receiverUid = UserHandle.getUid(USER_10, getAppId(1));
+        final List<Object> receivers = List.of(
+                createResolveInfo(PACKAGE1, receiverUid)
+        );
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null /* targetComp */, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_differentProcessInstance_registeredReceiver() {
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final ProcessRecord receiverApp = createMockProcessRecord(PACKAGE1);
+
+        final List<Object> receivers = List.of(
+                createBroadcastFilter(receiverApp, PACKAGE1)
+        );
+
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null /* targetComp */, receivers);
+        assertThat(r.isSelfBroadcast(null)).isFalse();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_sameProcessInstance_registeredReceiver() {
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+
+        final List<Object> receivers = List.of(
+                createBroadcastFilter(callerApp, PACKAGE1)
+        );
+
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID, PACKAGE1, callerApp, null /* targetComp */, receivers);
+        assertThat(r.isSelfBroadcast(null)).isTrue();
+    }
+
+    @Test
+    public void testCalculateTypeForLogging_crossAppPendingIntent() {
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final List<Object> receivers = List.of(createBroadcastFilter(callerApp, PACKAGE1));
+        final BroadcastRecord r = createBroadcastRecordForSelfBroadcastTest(
+                APP_UID, APP_UID + 1, PACKAGE1, callerApp, null /* targetComp */, receivers);
+
+        assertThat(r.calculateTypeForLogging() & BROADCAST_TYPE_CROSS_APP_PENDING_INTENT)
+                .isNotEqualTo(0);
+        assertThat(r.calculateTypesForLogging()).asList()
+                .contains(BROADCAST_TYPE_CROSS_APP_PENDING_INTENT);
+    }
+
+    @Test
+    public void testIsSelfBroadcast_stickySelfBroadcast_sameProcessInstance() {
+        final ProcessRecord callerApp = createMockProcessRecord(PACKAGE1);
+        final List<Object> receivers = List.of(
+                createBroadcastFilter(callerApp, PACKAGE1)
+        );
+
+        final BroadcastRecord r = new BroadcastRecord(
+                mQueue,
+                new Intent(Intent.ACTION_VIEW),
+                callerApp,
+                PACKAGE1,
+                null /* callerFeatureId */,
+                callerApp.getPid(),
+                APP_UID /* callingUid */,
+                false /* callerInstantApp */,
+                null /* resolvedType */,
+                null /* requiredPermissions */,
+                null /* excludedPermissions */,
+                null /* excludedPackages */,
+                0 /* appOp */,
+                null /* options */,
+                receivers,
+                null /* resultToApp */,
+                null /* resultTo */,
+                0 /* resultCode */,
+                null /* resultData */,
+                null /* resultExtras */,
+                false /* serialized */,
+                true /* sticky */,
+                true /* initialSticky */,
+                USER_0,
+                APP_UID /* originalStickyCallingUid */,
+                APP_UID /* realCallingUid */,
+                BackgroundStartPrivileges.NONE,
+                false /* timeoutExempt */,
+                null /* filterExtrasForReceiver */,
+                PROCESS_STATE_UNKNOWN,
+                mPlatformCompat);
+
+        assertThat(r.isSelfBroadcast(null /* skippedReceivers */)).isTrue();
+    }
+
+    @Test
+    public void testIsSelfBroadcast_stickyBroadcast_externalSender() {
+        final ProcessRecord receiverApp = createMockProcessRecord(PACKAGE1);
+        final List<Object> receivers = List.of(
+                createBroadcastFilter(receiverApp, PACKAGE1)
+        );
+
+        final BroadcastRecord r = new BroadcastRecord(
+                mQueue,
+                new Intent(Intent.ACTION_BATTERY_CHANGED),
+                null /* callerApp */,
+                null /* callerPackage */,
+                null /* callerFeatureId */,
+                -1 /* callingPid */,
+                -1 /* callingUid */,
+                false /* callerInstantApp */,
+                null /* resolvedType */,
+                null /* requiredPermissions */,
+                null /* excludedPermissions */,
+                null /* excludedPackages */,
+                0 /* appOp */,
+                null /* options */,
+                receivers,
+                null /* resultToApp */,
+                null /* resultTo */,
+                0 /* resultCode */,
+                null /* resultData */,
+                null /* resultExtras */,
+                false /* serialized */,
+                true /* sticky */,
+                true /* initialSticky */,
+                USER_0,
+                Process.SYSTEM_UID /* originalStickyCallingUid */,
+                -1 /* realCallingUid */,
+                BackgroundStartPrivileges.NONE,
+                false /* timeoutExempt */,
+                null /* filterExtrasForReceiver */,
+                PROCESS_STATE_UNKNOWN,
+                mPlatformCompat);
+
+        assertThat(r.isSelfBroadcast(null /* skippedReceivers */)).isFalse();
     }
 }

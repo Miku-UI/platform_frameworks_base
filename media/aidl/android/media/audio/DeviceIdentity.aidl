@@ -21,10 +21,11 @@ package android.media.audio;
  * whose live state is expressed via AudioDeviceInfo.
  * @hide
  */
+@JavaOnlyImmutable
 @JavaDerive(equals = true, toString = true)
 parcelable DeviceIdentity {
     // Defaults invalid type/role
     int role;
     int type;
-    String address;
+    String address = "";
 }

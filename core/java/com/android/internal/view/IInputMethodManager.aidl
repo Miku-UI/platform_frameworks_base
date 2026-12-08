@@ -94,7 +94,7 @@ interface IInputMethodManager {
             int startInputSeq);
 
     oneway void showInputMethodPickerFromClient(in IInputMethodClient client,
-            int auxiliarySubtypeMode);
+            int auxiliarySubtypeMode, int entryPoint);
 
     @EnforcePermission(allOf = {"WRITE_SECURE_SETTINGS", "INTERACT_ACROSS_USERS_FULL"})
     @JavaPassthrough(annotation="@android.annotation.RequiresPermission(allOf = {android.Manifest."
@@ -170,10 +170,6 @@ interface IInputMethodManager {
             + "android.Manifest.permission.INTERACT_ACROSS_USERS_FULL, conditional = true)")
     void setExplicitlyEnabledInputMethodSubtypes(String imeId, in int[] subtypeHashCodes,
             int userId);
-
-    // This is kept due to @UnsupportedAppUsage.
-    // TODO(Bug 113914148): Consider removing this.
-    int getInputMethodWindowVisibleHeight(in IInputMethodClient client);
 
     /**
      * Reports whether the IME is currently perceptible or not.

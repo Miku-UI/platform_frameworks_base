@@ -211,7 +211,12 @@
                 android:protectionLevel="signature" />
 
     <permission android:name="android.permission.CUSTOMIZE_SYSTEM_UI"
-        android:protectionLevel="signature|privileged" />
+        android:protectionLevel="signature|privileged|knownSigner"
+        android:knownCerts="@array/config_customize_sysui_known_signers" />
+
+    <permission android:name="com.android.systemui.permission.CONTROL_SCREEN_RECORDING"
+        android:featureFlag="com.android.media.projection.flags.screen_recording_as_a_service"
+        android:protectionLevel="signature" />
 
     <!-- Adding Quick Settings tiles -->
     <uses-permission android:name="android.permission.BIND_QUICK_SETTINGS_TILE" />
@@ -247,6 +252,7 @@
     <uses-permission android:name="android.permission.GET_RUNTIME_PERMISSIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- role holder APIs -->
     <uses-permission android:name="android.permission.MANAGE_ROLE_HOLDERS" />
@@ -338,6 +344,9 @@
     <!-- Query advanced protection state -->
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
 
+    <!-- Query advanced protection features -->
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_FEATURES" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.CREATE_NOTE" />
@@ -353,6 +362,9 @@
 
     <!-- Be allowed to send commands to Flinger via SurfaceControl. -->
     <uses-permission android:name="android.permission.ACCESS_SURFACE_FLINGER" />
+
+    <!-- Allow systemUI to use out-of-process rendering. -->
+    <uses-permission android:name="android.permission.ACCESS_OUT_OF_PROCESS_RENDERING" />
 
     <!-- Restore settings (used by QS) even if they have been modified -->
     <uses-permission android:name="android.permission.MODIFY_SETTINGS_OVERRIDEABLE_BY_RESTORE" />
@@ -401,6 +413,10 @@
     <!-- Listen to (dis-)connection of external displays and enable / disable them. -->
     <uses-permission android:name="android.permission.MANAGE_DISPLAYS" />
 
+    <!-- Get a list of all displays, including private displays, so that they can be protected with
+         a lock screen. -->
+    <uses-permission android:name="android.permission.ACCESS_PRIVATE_DISPLAYS" />
+
     <!-- To be able to intercept meta key events, might need to be removed once b/358569822
          is ready -->
     <uses-permission android:name="android.permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW" />
@@ -423,9 +439,21 @@
     <!-- To be able to render personal context autofill insights and host a visualizer. -->
     <uses-permission android:name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
 
+    <!-- To be able to host personal context insight surfaces. -->
+    <uses-permission android:name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
+
+    <!-- To be able to publish personal context hints. -->
+    <uses-permission android:name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS"/>
+
+    <!-- To be able to approve enabling a personal context understander. -->
+    <uses-permission android:name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
+
     <!-- To be able to report UI latency stats to UILatencyStatsService. -->
     <uses-permission android:name="android.permission.REPORT_UI_LATENCY_STATS"
         android:featureFlag="com.android.server.ui_latency_stats.ui_latency_stats_service" />
+
+    <!-- To be able to temporily suppress access notification when it is known that the user requested. -->
+    <uses-permission android:name="android.permission.MANAGE_CLIPBOARD_ACCESS_NOTIFICATION"/>
 
     <protected-broadcast android:name="com.android.settingslib.action.REGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settingslib.action.UNREGISTER_SLICE_RECEIVER" />
@@ -492,6 +520,17 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.android.systemui.screenshot.SHOW_ERROR" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Called from PhoneWindowManager / BugReportHandlerUtil for hardware feedback
+            shortcut -->
+        <receiver android:name=".feedback.FeedbackReceiver"
+            android:permission="android.permission.DUMP"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.internal.intent.action.BUGREPORT_REQUESTED" />
+                <action android:name="com.android.internal.intent.action.REQUEST_FEEDBACK" />
             </intent-filter>
         </receiver>
 
@@ -585,6 +624,13 @@
             android:foregroundServiceType="systemExempted|microphone"
             android:exported="false" />
 
+        <service
+            android:name=".screenrecord.service.ScreenRecordingControlService"
+            android:foregroundServiceType="systemExempted|microphone"
+            android:featureFlag="com.android.media.projection.flags.screen_recording_as_a_service"
+            android:permission="com.android.systemui.permission.CONTROL_SCREEN_RECORDING"
+            android:exported="true" />
+
         <service android:name=".screenrecord.RecordingService"
                  android:foregroundServiceType="systemExempted"/>
 
@@ -669,6 +715,14 @@
             android:excludeFromRecents="true">
         </activity>
 
+        <!-- started from HidManager -->
+        <activity android:name=".hid.HidPermissionActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SystemUI.Dialog.Alert"
+            android:finishOnCloseSystemDialogs="true"
+            android:excludeFromRecents="true">
+        </activity>
+
         <!-- started from UsbDeviceSettingsManager -->
         <activity android:name=".usb.UsbResolverActivity"
             android:exported="true"
@@ -678,12 +732,12 @@
             android:excludeFromRecents="true">
         </activity>
 
-        <!-- started from UsbDeviceSettingsManager -->
+        <!-- started from UsbAuthManager -->
         <activity android:name=".usb.UsbAuthorizationActivity"
             android:exported="true"
             android:permission="android.permission.MANAGE_USB"
-            android:theme="@style/Theme.SystemUI.Dialog.Alert"
-            android:finishOnCloseSystemDialogs="true"
+            android:theme="@style/Theme.Usb.DialogActivity"
+            android:showWhenLocked="true"
             android:excludeFromRecents="true">
         </activity>
 
@@ -774,13 +828,10 @@
             android:name=".screencapture.ui.ShareScreenActivity"
             android:label="@string/screen_share_a11y_announcement"
             android:showForAllUsers="true"
-            android:exported="true"
-            android:theme="@style/Theme.SystemUI.MediaProjectionAlertDialog"
-            android:finishOnCloseSystemDialogs="true"
-            android:launchMode="singleTop"
+            android:exported="false"
+            android:theme="@style/Theme.SystemUI.ShareScreenTranslucent"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
-            android:excludeFromRecents="true"
-            android:visibleToInstantApps="true"/>
+            android:excludeFromRecents="true"/>
 
         <activity
             android:name=".mediaprojection.appselector.MediaProjectionAppSelectorActivity"
@@ -865,8 +916,35 @@
         <activity android:name=".personalcontext.attribution.AttributionActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.SystemUI.Dialog.Alert">
+            android:permission="android.permission.MANAGE_PERSONAL_CONTEXT_UNDERSTANDERS"
+            android:theme="@style/Theme.SystemUI.Dialog.Alert.Attribution">
+            <intent-filter android:priority="1">
+                <action android:name="android.service.personalcontext.action.SHOW_PERSONAL_CONTEXT_ATTRIBUTION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity >
+
+        <activity android:name=".personalcontext.RequestEnablePersonalContextUnderstanderActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:permission="android.permission.MANAGE_PERSONAL_CONTEXT_UNDERSTANDERS"
+            android:theme="@style/Theme.SystemUI.Dialog.Alert.PersonalContextConsent">
+            <intent-filter android:priority="1">
+                <action android:name="android.service.personalcontext.action.REQUEST_ENABLE_PERSONAL_CONTEXT_UNDERSTANDER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".personalcontext.RequestFeedbackConfirmationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:permission="android.permission.BIND_CONTEXT_COMPONENT_SERVICE"
+            android:theme="@style/Theme.SystemUI.Dialog.Alert.PersonalContextConsent">
+            <intent-filter android:priority="1">
+                <action android:name="android.service.personalcontext.action.REQUEST_FEEDBACK_CONFIRMATION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- People Space Widget -->
         <receiver
@@ -916,7 +994,13 @@
             android:exported="true" />
 
         <service
-            android:name=".dreams.DreamOverlayService"
+            android:name=".dreams.DreamOverlayServiceLegacy"
+            android:enabled="false"
+            android:exported="true"
+            android:singleUser="true" />
+
+        <service
+            android:name=".dreams.SysUiDreamOverlayService"
             android:enabled="false"
             android:exported="true"
             android:singleUser="true" />
@@ -1110,6 +1194,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".notetask.NoteTaskSetConsentActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="android.permission.CUSTOMIZE_SYSTEM_UI"
+            android:theme="@android:style/Theme.NoDisplay" />
         <!-- endregion -->
 
         <!-- started from ControlsRequestReceiver -->
@@ -1138,7 +1230,6 @@
         <activity
             android:name=".dreams.ui.activity.DreamSetupActivity"
             android:theme="@style/Theme.Transparent"
-            android:label=""
             android:exported="false"
             android:excludeFromRecents="true"
             android:finishOnTaskLaunch="true"
@@ -1189,7 +1280,7 @@
         <provider android:name=".keyguard.KeyguardSliceProvider"
                   android:authorities="com.android.systemui.keyguard"
                   android:grantUriPermissions="true"
-                  android:exported="true">
+                  android:exported="false">
         </provider>
 
         <receiver android:name=".media.dialog.MediaOutputDialogReceiver"
@@ -1303,20 +1394,14 @@
 
         <service android:name=".selectiontoolbar.app.service.SysUiSelectionToolbarRenderService"
             android:permission="android.permission.BIND_SELECTION_TOOLBAR_RENDER_SERVICE"
-            android:exported="true"
-            />
-
-        <service android:name="com.android.systemui.personalcontext.SysuiVisualizerService"
-            android:enabled="false"
-            android:exported="true"
-            android:singleUser="true"
-            android:permission="android.permission.BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE">
-            <intent-filter>
-                <action
-                    android:name="android.service.personalcontext.embedded.InsightSurfaceVisualizerService"
-                    />
-            </intent-filter>
+            android:exported="true">
         </service>
+
+        <service android:name=".selectiontoolbar.app.service.SysUiSelectionToolbarRenderService2"
+            android:singleUser="true"
+            android:exported="true"
+            android:visibleToInstantApps="true"
+            />
 
         <service
             android:name="com.android.systemui.personalcontext.AutofillRendererService"
@@ -1326,6 +1411,29 @@
             <intent-filter>
                 <action android:name="android.service.personalcontext.renderer.InsightRendererService" />
             </intent-filter>
+        </service>
+
+        <service
+            android:name="com.android.systemui.personalcontext.ScreenWhisperBridgeService"
+            android:singleUser="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_CONTEXT_COMPONENT_SERVICE"
+            android:featureFlag="android.service.personalcontext.surface_based_workflows">
+        </service>
+
+        <service
+            android:name="com.android.systemui.personalcontext.AutofillInsightConverterService"
+            android:exported="true"
+            android:featureFlag="android.service.personalcontext.enable_augmented_autofill_destination"
+            android:permission="android.permission.BIND_CONTEXT_COMPONENT_SERVICE"
+            android:singleUser="true" />
+
+        <service
+            android:name="com.android.systemui.personalcontext.VisualizerViewHostService"
+            android:singleUser="true"
+            android:exported="true"
+            android:featureFlag="android.service.personalcontext.surface_based_workflows"
+            android:permission="android.permission.BIND_CONTEXT_COMPONENT_SERVICE">
         </service>
 
         <service

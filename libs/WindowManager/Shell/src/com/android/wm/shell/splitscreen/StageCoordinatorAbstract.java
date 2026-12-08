@@ -16,7 +16,7 @@
 
 package com.android.wm.shell.splitscreen;
 
-import static com.android.wm.shell.Flags.enable2x1Split;
+import static com.android.wm.shell.splitscreen.SplitScreenController.FLAG_ENABLE_3_APP_SPLIT;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -47,7 +47,7 @@ import com.android.launcher3.icons.IconProvider;
 import com.android.wm.shell.RootDisplayAreaOrganizer;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
-import com.android.wm.shell.bubbles.BubbleController;
+import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.DisplayChangeController;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayImeController;
@@ -65,7 +65,6 @@ import com.android.wm.shell.shared.TransactionPool;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
 import com.android.wm.shell.shared.split.SplitScreenConstants.PersistentSnapPosition;
 import com.android.wm.shell.shared.split.SplitScreenConstants.SnapPosition;
-import com.android.wm.shell.shared.split.SplitScreenConstants.SplitIndex;
 import com.android.wm.shell.shared.split.SplitScreenConstants.SplitPosition;
 import com.android.wm.shell.splitscreen.SplitScreen.StageType;
 import com.android.wm.shell.transition.DefaultMixedHandler;
@@ -106,16 +105,16 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
             RootTaskDisplayAreaOrganizer rootTDAOrganizer,
             RootDisplayAreaOrganizer rootDisplayAreaOrganizer, DesktopState desktopState,
             IActivityTaskManager activityTaskManager, MSDLPlayer msdlPlayer,
-            Optional<BubbleController> bubbleController,
+            Optional<BubbleHelper> bubbleHelper,
             Optional<PackageUpdateController> packageUpdateController) {
-        if (enable2x1Split()) {
+        if (FLAG_ENABLE_3_APP_SPLIT) {
             return new StageCoordinator2(context, displayId, syncQueue, taskOrganizer,
                     displayController, displayImeController, displayInsetsController, transitions,
                     transactionPool, iconProvider, mainExecutor, mainHandler, recentTasks,
                     launchAdjacentController, windowDecorViewModel, splitState,
                     desktopTasksController, desktopUserRepositories, rootTDAOrganizer,
                     rootDisplayAreaOrganizer, desktopState, activityTaskManager, msdlPlayer,
-                    bubbleController, packageUpdateController);
+                    bubbleHelper, packageUpdateController);
         }
 
         return new StageCoordinator(context, displayId, syncQueue, taskOrganizer,
@@ -124,7 +123,7 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
                 launchAdjacentController, windowDecorViewModel, splitState,
                 desktopTasksController, desktopUserRepositories, rootTDAOrganizer,
                 rootDisplayAreaOrganizer, desktopState, activityTaskManager, msdlPlayer,
-                bubbleController, packageUpdateController);
+                bubbleHelper, packageUpdateController);
     }
 
     /// ////////////////////////////////////////////////////////////////////////////////////////////
@@ -171,8 +170,7 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
      *                      same window container transaction as the starting of the intent.
      */
     abstract void startTask(int taskId, @SplitPosition int position,
-            @Nullable Bundle options, @Nullable WindowContainerToken hideTaskToken,
-            @SplitIndex int index);
+            @Nullable Bundle options, @Nullable WindowContainerToken hideTaskToken);
 
     /**
      * Launches an activity into split.
@@ -183,8 +181,7 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
     abstract void startIntent(
             PendingIntent intent, Intent fillInIntent, @SplitPosition
             int position, @Nullable Bundle options, @Nullable WindowContainerToken hideTaskToken,
-            @Nullable WindowContainerTransaction transaction,
-            @SplitIndex int index, int displayId);
+            @Nullable WindowContainerTransaction transaction, int displayId);
 
     /**
      * Starts 2 tasks in one transition.
@@ -266,7 +263,7 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
      */
     abstract void prepareEnterSplitScreen(WindowContainerTransaction wct,
             @Nullable RunningTaskInfo taskInfo, @SplitPosition
-            int startPosition, boolean resizeAnim, @SplitIndex int index);
+            int startPosition, boolean resizeAnim);
 
     abstract void finishEnterSplitScreen(SurfaceControl.Transaction finishT);
 
@@ -314,9 +311,11 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
      * and this method is provided to explicitly prepare an exit in that case.
      *
      * This is only called if request Split to PiP returns `true`.
+     *
+     * @param splitToTop Whether the remaining split task should remain on top or go to the bottom.
      */
     public abstract void removePipFromSplitIfNeeded(@NonNull TransitionRequestInfo request,
-            @NonNull WindowContainerTransaction outWCT);
+            @NonNull WindowContainerTransaction outWCT, boolean splitToTop);
 
     /**
      * This is used for mixed-transition scenarios (specifically when transitioning one split task
@@ -406,7 +405,7 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
      * Sets drag info to be logged when splitscreen is next entered.
      */
     abstract void onDroppedToSplit(@SplitPosition int position,
-            InstanceId dragSessionId);
+            InstanceId dragSessionId, boolean isFromNotification);
 
     abstract void onFoldedStateChanged(boolean folded);
 
@@ -517,6 +516,11 @@ public abstract class StageCoordinatorAbstract implements SplitLayout.SplitLayou
      * @return true if the split screen is visible.
      */
     public abstract boolean isSplitScreenVisible();
+
+    /**
+     * Returns whether the split screen is visible on the specified display.
+     */
+    public abstract boolean isSplitScreenVisibleOnDisplay(int displayId);
 
     /** Checks if `transition` is a pending enter-split transition. */
     public abstract boolean isPendingEnter(IBinder transition);

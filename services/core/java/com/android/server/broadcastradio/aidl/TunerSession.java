@@ -26,6 +26,7 @@ import android.hardware.radio.ProgramList;
 import android.hardware.radio.ProgramSelector;
 import android.hardware.radio.RadioManager;
 import android.os.Binder;
+import android.os.DeadObjectException;
 import android.os.RemoteException;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -283,13 +284,25 @@ final class TunerSession extends ITuner.Stub {
                     /* includeCategories= */ true,
                     /* excludeModifications= */ false);
         }
+        ProgramInfoCache previousCache;
+        ProgramInfoCache newCache = new ProgramInfoCache(filter);
         synchronized (mLock) {
             checkNotClosedLocked();
-            mProgramInfoCache = new ProgramInfoCache(filter);
+            previousCache = mProgramInfoCache;
+            mProgramInfoCache = newCache;
         }
         // Note: RadioModule.onTunerSessionProgramListFilterChanged() must be called without mLock
         // held since it can call getProgramListFilter() and onHalProgramInfoUpdated().
-        mModule.onTunerSessionProgramListFilterChanged(this);
+        try {
+            mModule.onTunerSessionProgramListFilterChanged(this);
+        } catch (RuntimeException ex) {
+            synchronized (mLock) {
+                if (mProgramInfoCache == newCache) {
+                    mProgramInfoCache = previousCache;
+                }
+            }
+            throw ex;
+        }
     }
 
     int getUid() {
@@ -331,13 +344,16 @@ final class TunerSession extends ITuner.Stub {
         }
         for (int i = 0; i < chunks.size(); i++) {
             try {
-                if (!ConversionUtils.isAtLeastU(getUid())) {
+                if (!ConversionUtils.RadioVersionWrapper.isAtLeastU(getUid())) {
                     ProgramList.Chunk downgradedChunk =
                             ConversionUtils.convertChunkToTargetSdkVersion(chunks.get(i), getUid());
                     mCallback.onProgramListUpdated(downgradedChunk);
                 } else {
                     mCallback.onProgramListUpdated(chunks.get(i));
                 }
+            } catch (DeadObjectException ex) {
+                Slogf.w(TAG, "Client died during onProgramListUpdated; "
+                        + "waiting for death recipient to close session");
             } catch (RemoteException ex) {
                 Slogf.w(TAG, ex, "mCallback.onProgramListUpdated() failed");
             }

@@ -72,7 +72,6 @@ import com.android.internal.R;
 import com.android.internal.util.test.LocalServiceKeeperRule;
 import com.android.server.display.LocalDisplayAdapter.BacklightAdapter;
 import com.android.server.display.color.ColorDisplayService;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.mode.DisplayModeDirector;
 import com.android.server.display.notifications.DisplayNotificationManager;
 import com.android.server.lights.LightsManager;
@@ -91,13 +90,18 @@ import org.mockito.quality.Strictness;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
+@EnableFlags(
+    com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT
+)
 public class LocalDisplayAdapterTest {
     private static final Long DISPLAY_MODEL = Long.valueOf(0xAAAAAAAAL);
     private static final int PORT_A = 0;
@@ -130,8 +134,6 @@ public class LocalDisplayAdapterTest {
     @Mock
     private DisplayNotificationManager mMockedDisplayNotificationManager;
     @Mock
-    private DisplayManagerFlags mFlags;
-    @Mock
     private DisplayPowerController mMockedDisplayPowerController;
     @Mock
     private ColorDisplayService.ColorDisplayServiceInternal mMockedColorDisplayServiceInternal;
@@ -144,7 +146,7 @@ public class LocalDisplayAdapterTest {
 
     private TestListener mListener = new TestListener();
 
-    private LinkedList<DisplayAddress.Physical> mAddresses = new LinkedList<>();
+    private LinkedList<DisplayAddress> mAddresses = new LinkedList<>();
 
     private Injector mInjector;
 
@@ -183,7 +185,7 @@ public class LocalDisplayAdapterTest {
         mInjector = new Injector();
         when(mSurfaceControlProxy.getBootDisplayModeSupport()).thenReturn(true);
         mAdapter = new LocalDisplayAdapter(mMockedSyncRoot, mMockedContext, mHandler,
-                mListener, mFlags, mMockedDisplayNotificationManager, mInjector, false,
+                mListener, mMockedDisplayNotificationManager, mInjector,
                 mModeRequestManager);
         spyOn(mAdapter);
         doReturn(mMockedContext).when(mAdapter).getOverlayContext();
@@ -250,7 +252,6 @@ public class LocalDisplayAdapterTest {
                         new float[]{100, 0, 0, 0}));
         when(mMockDisplayDeviceConfig.isEvenDimmerAvailable()).thenReturn(true);
 
-        doReturn(true).when(mFlags).isDisplayContentModeManagementEnabled();
         initDisplayOffloadSession();
     }
 
@@ -523,10 +524,9 @@ public class LocalDisplayAdapterTest {
 
     private static void assertDisplayPrivateFlag(
             DisplayDeviceInfo info, int expectedPort, boolean shouldBePrivate) {
-        final DisplayAddress.Physical address = (DisplayAddress.Physical) info.address;
+        final DisplayAddress address = info.address;
         assertNotNull(address);
         assertEquals(expectedPort, address.getPort());
-        assertEquals(DISPLAY_MODEL, address.getModel());
         assertEquals(shouldBePrivate, (info.flags & DisplayDeviceInfo.FLAG_PRIVATE) != 0);
     }
 
@@ -555,10 +555,9 @@ public class LocalDisplayAdapterTest {
 
     private static void assertNotStealTopFocusFlag(
             DisplayDeviceInfo info, int expectedPort, boolean shouldHaveFlags) {
-        final DisplayAddress.Physical address = (DisplayAddress.Physical) info.address;
+        final DisplayAddress address = info.address;
         assertNotNull(address);
         assertEquals(expectedPort, address.getPort());
-        assertEquals(DISPLAY_MODEL, address.getModel());
         assertEquals(shouldHaveFlags,
                 (info.flags & DisplayDeviceInfo.FLAG_STEAL_TOP_FOCUS_DISABLED) != 0);
         assertEquals(shouldHaveFlags, (info.flags & DisplayDeviceInfo.FLAG_OWN_FOCUS) != 0);
@@ -914,6 +913,7 @@ public class LocalDisplayAdapterTest {
         assertTrue(mListener.traversalRequested);
 
         DisplayDevice displayDevice = mListener.changedDisplays.get(0);
+        verify(mModeRequestManager).onModeAndFrameRateOverridesChanged(displayDevice, true);
         displayDevice.applyPendingDisplayDeviceInfoChangesLocked();
         displayDeviceInfo = mListener.addedDisplays.get(0).getDisplayDeviceInfoLocked();
         // Returns the values captured from the onModeChanged event.
@@ -962,6 +962,7 @@ public class LocalDisplayAdapterTest {
         assertTrue(mListener.traversalRequested);
 
         DisplayDevice displayDevice = mListener.changedDisplays.get(0);
+        verify(mModeRequestManager).onModeAndFrameRateOverridesChanged(displayDevice, true);
         displayDevice.applyPendingDisplayDeviceInfoChangesLocked();
         displayDeviceInfo = mListener.addedDisplays.get(0).getDisplayDeviceInfoLocked();
         // Returns the values captured from the OnModeAndFrameRateOverridesChanged event.
@@ -1914,6 +1915,206 @@ public class LocalDisplayAdapterTest {
         assertThat(matches(defaultMode, displayMode3)).isTrue();
     }
 
+    @Test
+    @EnableFlags(com.android.server.display.feature.flags.Flags
+            .FLAG_ENABLE_DISPLAY_RESOLUTION_RECOVERY)
+    public void testActiveModeRecoversWhenActiveModeIsUnmapped() throws Exception {
+        SurfaceControl.DisplayMode displayMode1 = createFakeDisplayMode(0, 1920,
+                1080, 60f);
+        SurfaceControl.DisplayMode displayMode2 = createFakeDisplayMode(1, 1280,
+                720, 60f);
+
+        // 1. Register display with valid modes
+        SurfaceControl.DisplayMode[] modes = new SurfaceControl.DisplayMode[]{displayMode1,
+                displayMode2};
+        FakeDisplay display = new FakeDisplay(PORT_A, modes, 0 /* active mode 0 (valid) */,
+                0 /* default mode */);
+
+        setUpDisplay(display);
+        updateAvailableDisplays();
+
+        mAdapter.registerLocked();
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        DisplayDevice device = mListener.addedDisplays.get(0);
+        DisplayDeviceInfo info = device.getDisplayDeviceInfoLocked();
+
+        // Find the logical mode that maps to physical mode 0 (which we set as active)
+        Display.Mode activeModeBefore = Arrays.stream(info.supportedModes)
+                .filter(m -> m.getSfModeId() == 0)
+                .findFirst()
+                .orElse(null);
+        assertThat(activeModeBefore).isNotNull();
+        assertThat(info.modeId).isEqualTo(activeModeBefore.getModeId());
+
+        // 2. Mutate physical displayMode2 specs dynamically (simulate specs drift)
+        displayMode2.peakRefreshRate = 120f;
+        // Update the active mode in the dynamic info to simulate SF state change
+        display.dynamicInfo.activeDisplayModeId = 1;
+
+        // 3. Send callback to switch active mode to displayMode2 (id=1)
+        mInjector.getTransmitter().sendOnModeAndFrameRateOverridesChanged(
+                display,
+                1 /* active physical mode ID 1 */,
+                8333333L /* renderPeriod for 120Hz */,
+                0L, 0L, null,
+                null);
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        // Apply changes and get updated info
+        device.applyPendingDisplayDeviceInfoChangesLocked();
+        final DisplayDeviceInfo updatedInfo = device.getDisplayDeviceInfoLocked();
+
+        // 4. Verify it recovered to a valid mode (not INVALID_MODE_ID)
+        assertThat(updatedInfo.modeId).isNotEqualTo(Display.Mode.INVALID_MODE_ID);
+
+        // Find the active mode in supported modes
+        Display.Mode activeMode = Arrays.stream(updatedInfo.supportedModes)
+                .filter(m -> m.getModeId() == updatedInfo.modeId)
+                .findFirst()
+                .orElse(null);
+        assertThat(activeMode).isNotNull();
+        // Verify it maps to physical mode 1 (which we activated)
+        assertThat(activeMode.getSfModeId()).isEqualTo(1);
+        // Verify it has the updated refresh rate
+        assertThat(activeMode.getRefreshRate()).isEqualTo(120f);
+    }
+
+    @Test
+    @DisableFlags(com.android.server.display.feature.flags.Flags
+            .FLAG_ENABLE_DISPLAY_RESOLUTION_RECOVERY)
+    public void testActiveModeDoesNotRecoverWhenFlagIsDisabled() throws Exception {
+        SurfaceControl.DisplayMode displayMode1 = createFakeDisplayMode(0, 1920,
+                1080, 60f);
+        SurfaceControl.DisplayMode displayMode2 = createFakeDisplayMode(1, 1280,
+                720, 60f);
+
+        // 1. Register display with valid modes
+        SurfaceControl.DisplayMode[] modes = new SurfaceControl.DisplayMode[]{displayMode1,
+                displayMode2};
+        FakeDisplay display = new FakeDisplay(PORT_A, modes, 0 /* active mode 0 */,
+                0 /* default mode */);
+
+        setUpDisplay(display);
+        updateAvailableDisplays();
+
+        mAdapter.registerLocked();
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        DisplayDevice device = mListener.addedDisplays.get(0);
+
+        // 2. Mutate physical displayMode2 specs dynamically (simulate specs drift)
+        displayMode2.peakRefreshRate = 120f;
+        display.dynamicInfo.activeDisplayModeId = 1;
+
+        // 3. Send callback to switch active mode to displayMode2 (id=1)
+        mInjector.getTransmitter().sendOnModeAndFrameRateOverridesChanged(
+                display,
+                1 /* active physical mode ID 1 */,
+                8333333L /* renderPeriod for 120Hz */,
+                0L, 0L, null,
+                null);
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        // Apply changes and get updated info
+        device.applyPendingDisplayDeviceInfoChangesLocked();
+        final DisplayDeviceInfo updatedInfo = device.getDisplayDeviceInfoLocked();
+
+        // 4. Verify it did NOT recover (modeId remains INVALID_MODE_ID)
+        assertThat(updatedInfo.modeId).isEqualTo(Display.Mode.INVALID_MODE_ID);
+    }
+
+    @Test
+    public void testGetDisplayModeSpecs_validAndInvalidCases() throws Exception {
+        SurfaceControl.DisplayMode displayMode = createFakeDisplayMode(0, 1920, 1080, 60f);
+        FakeDisplay display = new FakeDisplay(PORT_A,
+                new SurfaceControl.DisplayMode[]{displayMode}, 0, 0);
+
+        setUpDisplay(display);
+        updateAvailableDisplays();
+        mAdapter.registerLocked();
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        LocalDisplayAdapter.LocalDisplayDevice localDevice =
+                (LocalDisplayAdapter.LocalDisplayDevice) mListener.addedDisplays.get(0);
+
+        // 1. null specs -> returns null
+        assertThat(localDevice.getDisplayModeSpecs(null)).isNull();
+
+        // 2. baseModeId == 0 -> returns null
+        DisplayModeDirector.DesiredDisplayModeSpecs zeroSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        zeroSpecs.baseModeId = 0;
+        assertThat(localDevice.getDisplayModeSpecs(zeroSpecs)).isNull();
+
+        // 3. invalid baseModeId (not in supported modes) -> returns null
+        DisplayModeDirector.DesiredDisplayModeSpecs invalidSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        invalidSpecs.baseModeId = 9999;
+        assertThat(localDevice.getDisplayModeSpecs(invalidSpecs)).isNull();
+
+        // 4. valid baseModeId -> returns valid SurfaceControl.DesiredDisplayModeSpecs
+        int validModeId = localDevice.getDisplayDeviceInfoLocked().supportedModes[0].getModeId();
+        DisplayModeDirector.DesiredDisplayModeSpecs validSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs(
+                        validModeId, false, REFRESH_RATE_RANGES, REFRESH_RATE_RANGES, null, null);
+        SurfaceControl.DesiredDisplayModeSpecs sfSpecs =
+                localDevice.getDisplayModeSpecs(validSpecs);
+        assertThat(sfSpecs).isNotNull();
+        assertThat(sfSpecs.defaultMode).isEqualTo(0);
+        assertThat(sfSpecs.displayToken).isEqualTo(display.token);
+    }
+
+    @Test
+    public void testApplyBatchDisplayModeUpdatesLocked_filtersInvalidSpecs() throws Exception {
+        SurfaceControl.DisplayMode displayMode = createFakeDisplayMode(0, 1920, 1080, 60f);
+        FakeDisplay display = new FakeDisplay(PORT_A,
+                new SurfaceControl.DisplayMode[]{displayMode}, 0, 0);
+
+        setUpDisplay(display);
+        updateAvailableDisplays();
+        mAdapter.registerLocked();
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        LocalDisplayAdapter.LocalDisplayDevice localDevice =
+                (LocalDisplayAdapter.LocalDisplayDevice) mListener.addedDisplays.get(0);
+
+        // Batch with invalid specs (baseModeId == 0)
+        DisplayModeDirector.DesiredDisplayModeSpecs invalidSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs();
+        invalidSpecs.baseModeId = 0;
+
+        Map<DisplayDevice, DisplayModeDirector.DesiredDisplayModeSpecs> specsMap = new HashMap<>();
+        specsMap.put(localDevice, invalidSpecs);
+
+        IBinder token = new Binder();
+        mAdapter.applyBatchDisplayModeUpdatesLocked(token, specsMap);
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        // Should not call SurfaceControlProxy with empty/invalid specs
+        verify(mSurfaceControlProxy, never()).setDesiredDisplayModeSpecs(eq(token), any());
+
+        // Batch with valid specs
+        int validModeId = localDevice.getDisplayDeviceInfoLocked().supportedModes[0].getModeId();
+        DisplayModeDirector.DesiredDisplayModeSpecs validSpecs =
+                new DisplayModeDirector.DesiredDisplayModeSpecs(
+                        validModeId, false, REFRESH_RATE_RANGES, REFRESH_RATE_RANGES, null, null);
+        specsMap.put(localDevice, validSpecs);
+
+        mAdapter.applyBatchDisplayModeUpdatesLocked(token, specsMap);
+        waitForHandlerToComplete(mHandler, HANDLER_WAIT_MS);
+
+        verify(mSurfaceControlProxy).setDesiredDisplayModeSpecs(
+                eq(token),
+                eq(new SurfaceControl.DesiredDisplayModeSpecs[] {
+                        new SurfaceControl.DesiredDisplayModeSpecs(
+                                display.token,
+                                /* baseModeId */ 0,
+                                /* allowGroupSwitching */ false,
+                                REFRESH_RATE_RANGES, REFRESH_RATE_RANGES, null, null
+                        )}));
+    }
+
     private void initDisplayOffloadSession() {
         when(mDisplayOffloader.startOffload(Display.STATE_DOZE_SUSPEND)).thenReturn(true);
         when(mDisplayOffloader.allowAutoBrightnessInDoze()).thenReturn(true);
@@ -1938,7 +2139,7 @@ public class LocalDisplayAdapterTest {
                                   float expectedXdpi,
                                   float expectedYDpi,
                                   int expectedDensityDpi) {
-        final DisplayAddress.Physical physical = (DisplayAddress.Physical) info.address;
+        final DisplayAddress physical = info.address;
         assertNotNull(physical);
         assertEquals(expectedPort, physical.getPort());
         assertEquals(expectedXdpi, info.xDpi, 0.01);
@@ -1977,7 +2178,7 @@ public class LocalDisplayAdapterTest {
 
 
     private static class FakeDisplay {
-        public final DisplayAddress.Physical address;
+        public final DisplayAddress address;
         public final IBinder token = new Binder();
         public final SurfaceControl.StaticDisplayInfo info;
         public SurfaceControl.DynamicDisplayInfo dynamicInfo =
@@ -2000,6 +2201,7 @@ public class LocalDisplayAdapterTest {
         private FakeDisplay(int port) {
             address = createDisplayAddress(port);
             info = createFakeDisplayInfo();
+            info.port = port;
             dynamicInfo.supportedDisplayModes = new SurfaceControl.DisplayMode[]{
                     createFakeDisplayMode(0, 800, 600, 60f)
             };
@@ -2010,6 +2212,7 @@ public class LocalDisplayAdapterTest {
                 float renderFrameRate) {
             address = createDisplayAddress(port);
             info = createFakeDisplayInfo();
+            info.port = port;
             dynamicInfo.supportedDisplayModes = modes;
             dynamicInfo.activeDisplayModeId = activeMode;
             dynamicInfo.renderFrameRate = renderFrameRate;
@@ -2041,15 +2244,15 @@ public class LocalDisplayAdapterTest {
     private void updateAvailableDisplays() {
         long[] ids = new long[mAddresses.size()];
         int i = 0;
-        for (DisplayAddress.Physical address : mAddresses) {
+        for (DisplayAddress address : mAddresses) {
             ids[i] = address.getPhysicalDisplayId();
             i++;
         }
         when(mSurfaceControlProxy.getPhysicalDisplayIds()).thenReturn(ids);
     }
 
-    private static DisplayAddress.Physical createDisplayAddress(int port) {
-        return DisplayAddress.fromPortAndModel(port, DISPLAY_MODEL);
+    private static DisplayAddress createDisplayAddress(int port) {
+        return DisplayAddress.fromPhysicalDisplayId(port, port);
     }
 
     private static SurfaceControl.StaticDisplayInfo createFakeDisplayInfo() {
@@ -2156,8 +2359,7 @@ public class LocalDisplayAdapterTest {
 
         @Override
         public DisplayDeviceConfig createDisplayDeviceConfig(Context context,
-                long physicalDisplayId, int port, boolean isFirstDisplay,
-                DisplayManagerFlags flags) {
+                long physicalDisplayId, int port, boolean isFirstDisplay) {
             return mMockDisplayDeviceConfig;
         }
 

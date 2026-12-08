@@ -19,6 +19,7 @@ package com.android.server.wm;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+import static android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
@@ -42,6 +43,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
@@ -54,6 +56,7 @@ import android.media.projection.StopReason;
 import android.os.IBinder;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.TypedValue;
 import android.view.ContentRecordingSession;
 import android.view.Display;
@@ -62,10 +65,14 @@ import android.view.SurfaceControl;
 
 import androidx.test.filters.SmallTest;
 
-import com.android.media.projection.flags.Flags;
+import com.android.server.LocalServices;
+import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+import com.android.server.input.InputManagerInternal;
 import com.android.server.wm.ContentRecorder.MediaProjectionManagerWrapper;
 
+import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
@@ -90,12 +97,13 @@ public class ContentRecorderTests extends WindowTestsBase {
     private final ContentRecordingSession mWaitingDisplaySession =
             ContentRecordingSession.createDisplaySession(DEFAULT_DISPLAY);
     private final ContentRecordingSession mOverlaySession =
-            ContentRecordingSession.createOverlaySession(DEFAULT_DISPLAY, 1234);
+            ContentRecordingSession.createOverlaySession(DEFAULT_DISPLAY, 1234, null);
     private ContentRecordingSession mTaskSession;
     private Point mSurfaceSize;
     private ContentRecorder mContentRecorder;
     @Mock private MediaProjectionManagerWrapper mMediaProjectionManagerWrapper;
     private SurfaceControl mRecordedSurface;
+    private SurfaceControl mRecordedPointer;
 
     @Before public void setUp() {
         mDisplayInfo.type = Display.TYPE_VIRTUAL;
@@ -107,6 +115,17 @@ public class ContentRecorderTests extends WindowTestsBase {
         // Skip unnecessary operations of relayout.
         spyOn(mWm.mWindowPlacerLocked);
         doNothing().when(mWm.mWindowPlacerLocked).performSurfacePlacement(anyBoolean());
+
+        LocalServices.removeServiceForTest(InputManagerInternal.class);
+        LocalServices.addService(InputManagerInternal.class, mock(InputManagerInternal.class));
+        LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
+        LocalServices.addService(VirtualDeviceManagerInternal.class,
+                mock(VirtualDeviceManagerInternal.class));
+    }
+
+    @After public void tearDown() {
+        LocalServices.removeServiceForTest(InputManagerInternal.class);
+        LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
     }
 
     private void defaultInit() {
@@ -122,6 +141,7 @@ public class ContentRecorderTests extends WindowTestsBase {
         // GIVEN SurfaceControl can successfully mirror the provided surface.
         mSurfaceSize = new Point(width, height);
         mRecordedSurface = surfaceControlMirrors(mSurfaceSize);
+        mRecordedPointer = surfaceControlMirrorsWithCrop();
 
         DisplayInfo displayInfo = mDisplayInfo;
         displayInfo.logicalWidth = width;
@@ -144,7 +164,8 @@ public class ContentRecorderTests extends WindowTestsBase {
 
         // GIVEN there is a window token associated with a task to record.
         sTaskWindowContainerToken = setUpTaskWindowContainerToken(mVirtualDisplayContent);
-        mTaskSession = ContentRecordingSession.createTaskSession(sTaskWindowContainerToken);
+        mTaskSession = ContentRecordingSession.createTaskSession(
+                sTaskWindowContainerToken, 1 /* taskId */);
         mTaskSession.setVirtualDisplayId(displayId);
 
         // GIVEN MediaProjection is recording as an overlay
@@ -229,11 +250,72 @@ public class ContentRecorderTests extends WindowTestsBase {
         defaultInit();
         // Use the window container token of the DisplayContent, rather than task.
         ContentRecordingSession invalidTaskSession = ContentRecordingSession.createTaskSession(
-                new WindowContainer.RemoteToken(mDisplayContent));
+                new WindowContainer.RemoteToken(mDisplayContent), 1 /* taskId */);
         mContentRecorder.setContentRecordingSession(invalidTaskSession);
         mContentRecorder.updateRecording();
         assertThat(mContentRecorder.isCurrentlyRecording()).isFalse();
         verify(mMediaProjectionManagerWrapper).stopActiveProjection(StopReason.STOP_ERROR);
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testUpdateRecording_task_noWindowContainer_vdmSession_flagEnabled() {
+        defaultInit();
+
+        final VirtualDeviceManagerInternal vdmMock = mock(VirtualDeviceManagerInternal.class);
+        final int displayId = mVirtualDisplayContent.getDisplayId();
+        doReturn(1).when(vdmMock).getDeviceIdForDisplayId(eq(displayId));
+        LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
+        LocalServices.addService(VirtualDeviceManagerInternal.class, vdmMock);
+
+        try {
+            // 2. Use invalid task session (null window container)
+            ContentRecordingSession invalidTaskSession = ContentRecordingSession.createTaskSession(
+                    new WindowContainer.RemoteToken(mDisplayContent));
+            mContentRecorder.setContentRecordingSession(invalidTaskSession);
+
+            // 3. Update recording
+            mContentRecorder.updateRecording();
+
+            // 4. Verify stopActiveProjection is NEVER called (persistent VDM session is preserved)
+            assertThat(mContentRecorder.isCurrentlyRecording()).isFalse();
+            verify(mMediaProjectionManagerWrapper, never()).stopActiveProjection(anyInt());
+        } finally {
+            // 5. Clean up mock service to avoid test leakage
+            LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags.Flags.FLAG_MIRROR_WITH_CROP)
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SHOW_POINTER_IN_APP_RECORDING)
+    public void testUpdateRecording_task_recordPointer() {
+        defaultInit();
+        mTask.setBounds(new Rect(0, 0, 100, 100));
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        mContentRecorder.updateRecording();
+
+        // The mirrored pointer is added to the content of the virtual display.
+        verify(mTransaction).reparent(eq(mRecordedPointer),
+                eq(mVirtualDisplayContent.getSurfaceControl()));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags.Flags.FLAG_MIRROR_WITH_CROP)
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SHOW_POINTER_IN_APP_RECORDING)
+    public void testUpdateRecording_task_hidePointerWhenLostFocus() {
+        defaultInit();
+        mTask.setBounds(new Rect(0, 0, 100, 100));
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        doReturn(true).when(mTask).isFocused();
+        mContentRecorder.updateRecording();
+        verify(mTransaction).reparent(eq(mRecordedPointer),
+                eq(mVirtualDisplayContent.getSurfaceControl()));
+
+        // Simulate the task losing focus.
+        doReturn(false).when(mTask).isFocused();
+        mContentRecorder.updateRecording();
+        verify(mTransaction).hide(eq(mRecordedPointer));
     }
 
     @Test
@@ -258,6 +340,32 @@ public class ContentRecorderTests extends WindowTestsBase {
         mContentRecorder.setContentRecordingSession(mDisplaySession);
         mContentRecorder.updateRecording();
         assertThat(mContentRecorder.isCurrentlyRecording()).isTrue();
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.graphics.surfaceflinger.flags.Flags.FLAG_MIRROR_WITH_CROP)
+    @EnableFlags(com.android.window.flags.Flags.FLAG_SHOW_POINTER_IN_APP_RECORDING)
+    public void testOnDisplayChanged_updatesPointer() {
+        defaultInit();
+        mTask.setBounds(new Rect(0, 0, 100, 100));
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        mContentRecorder.updateRecording();
+
+        verify(mTransaction).reparent(eq(mRecordedPointer),
+                eq(mVirtualDisplayContent.getSurfaceControl()));
+
+        clearInvocations(mTransaction);
+
+        SurfaceControl oldPointer = mRecordedPointer;
+
+        DisplayContent newDisplayContent = createNewDisplay(createDefaultDisplayInfo());
+        mContentRecorder.onDisplayChanged(newDisplayContent);
+
+        // The previous pointer surface is removed.
+        verify(mTransaction).remove(eq(oldPointer));
+        // The new mirrored pointer is added to the content of the virtual display.
+        verify(mTransaction).reparent(eq(mRecordedPointer),
+                eq(mVirtualDisplayContent.getSurfaceControl()));
     }
 
     @Test
@@ -522,7 +630,6 @@ public class ContentRecorderTests extends WindowTestsBase {
                         mDisplaySession.getTargetUid(), mRootWindowContainer.getWindowingMode());
     }
 
-    @EnableFlags(Flags.FLAG_RECORDING_OVERLAY)
     @Test
     public void testStartRecording_notifiesCallback_overlaySession() {
         defaultInit();
@@ -581,7 +688,6 @@ public class ContentRecorderTests extends WindowTestsBase {
         assertThat(mContentRecorder.isCurrentlyRecording()).isTrue();
     }
 
-    @EnableFlags(Flags.FLAG_RECORDING_OVERLAY)
     @Test
     public void testStartRecording_overlayRecording_recordingStarted() {
         defaultInit();
@@ -692,6 +798,40 @@ public class ContentRecorderTests extends WindowTestsBase {
         defaultInit();
         mContentRecorder.stopRecording();
         assertThat(mContentRecorder.isCurrentlyRecording()).isFalse();
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testUpdateRecording_task_invalidTokenBinder() {
+        defaultInit();
+        WindowContainer.RemoteToken invalidToken = mock(WindowContainer.RemoteToken.class);
+        ContentRecordingSession session = ContentRecordingSession.createTaskSession(
+                invalidToken, 1 /* taskId */);
+        session.setVirtualDisplayId(mDisplaySession.getVirtualDisplayId());
+        mContentRecorder.setContentRecordingSession(session);
+        mContentRecorder.updateRecording();
+
+        assertThat(mContentRecorder.isCurrentlyRecording()).isFalse();
+        verify(mMediaProjectionManagerWrapper).stopActiveProjection(StopReason.STOP_ERROR);
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testStopRecording_pausedState_clearsSession() {
+        defaultInit();
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        mContentRecorder.updateRecording();
+        assertThat(mContentRecorder.isCurrentlyRecording()).isTrue();
+
+        // Pause recording (sets mRecordedSurface = null)
+        mContentRecorder.pauseRecording();
+        assertThat(mContentRecorder.isCurrentlyRecording()).isFalse();
+        assertThat(mContentRecorder.isContentRecordingSessionSet()).isTrue();
+
+        // Stop recording while paused - must still clear the session from the controller
+        mContentRecorder.stopRecording();
+        assertThat(mContentRecorder.isContentRecordingSessionSet()).isFalse();
+        assertThat(mWm.mContentRecordingController.getContentRecordingSessionLocked()).isNull();
     }
 
     @Test
@@ -855,5 +995,69 @@ public class ContentRecorderTests extends WindowTestsBase {
         doReturn(surfaceSize).when(mWm.mDisplayManagerInternal).getDisplaySurfaceDefaultSize(
                 anyInt());
         return mirroredSurface;
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testStartRecording_overridesDisplayForNonPointerVirtualInputDevice() {
+        defaultInit();
+        doReturn(true).when(mWm.mDisplayManagerInternal).isDisplayReadyForMirroring(anyInt());
+        VirtualDeviceManagerInternal vdmMock =
+                LocalServices.getService(VirtualDeviceManagerInternal.class);
+        doReturn(1).when(vdmMock).getDeviceIdForDisplayId(anyInt());
+
+        InputManagerInternal inputManagerInternal =
+                LocalServices.getService(InputManagerInternal.class);
+        clearInvocations(inputManagerInternal);
+
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        mContentRecorder.updateRecording();
+
+        verify(inputManagerInternal).overrideDisplayForNonPointerVirtualInputDevice(
+                eq(mVirtualDisplayContent.getDisplayId()), anyInt());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testStopRecording_clearsDisplayOverrideForNonPointerVirtualInputDevice() {
+        defaultInit();
+        doReturn(true).when(mWm.mDisplayManagerInternal).isDisplayReadyForMirroring(anyInt());
+        VirtualDeviceManagerInternal vdmMock =
+                LocalServices.getService(VirtualDeviceManagerInternal.class);
+        doReturn(1).when(vdmMock).getDeviceIdForDisplayId(anyInt());
+
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        mContentRecorder.updateRecording();
+
+        InputManagerInternal inputManagerInternal =
+                LocalServices.getService(InputManagerInternal.class);
+        clearInvocations(inputManagerInternal);
+
+        mContentRecorder.stopRecording();
+
+        verify(inputManagerInternal).clearDisplayOverrideForNonPointerVirtualInputDevice(
+                mVirtualDisplayContent.getDisplayId());
+    }
+
+    @Test
+    @EnableFlags(android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testIsRecordingContentTask_returnsTrueForTaskSession() {
+        defaultInit();
+        mContentRecorder.setContentRecordingSession(mTaskSession);
+        assertThat(mContentRecorder.isRecordingContentTask()).isTrue();
+    }
+
+    /**
+     * surfaceControl successfully creates a mirrored surface with cropping.
+     */
+    private SurfaceControl surfaceControlMirrorsWithCrop() {
+        SurfaceControl pointerSurface = new SurfaceControl.Builder()
+                .setName("pointerSurface")
+                .setBufferSize(100, 100)
+                .setCallsite("mirrorPointer")
+                .build();
+        doReturn(pointerSurface).when(() -> SurfaceControl.mirrorWithCrop(any(), any()));
+        doReturn(pointerSurface).when(() -> SurfaceControl.mirrorWithCrop(any(), any(), any()));
+        return pointerSurface;
     }
 }

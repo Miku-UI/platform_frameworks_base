@@ -16,7 +16,7 @@
 
 package com.android.server.privatecompute;
 
-import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT;
+import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_AUDITABILITY_UPDATES;
 import static com.android.server.privatecompute.AuditModeTestUtils.TEST_PACKAGE_NAME;
 import static com.android.server.privatecompute.AuditModeTestUtils.TEST_CURRENT_TIME_MILLIS;
 import static com.android.server.privatecompute.AuditModeTestUtils.TEST_REALTIME_NANOS;
@@ -30,7 +30,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 import android.os.PersistableBundle;
-import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 import androidx.test.runner.AndroidJUnit4;
 import com.google.common.collect.ImmutableList;
 import java.io.BufferedOutputStream;
@@ -41,6 +43,7 @@ import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -52,7 +55,6 @@ import org.junit.runner.RunWith;
 
 /** Unit tests for {@link AuditLogFileWriter}. */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public class AuditLogFileWriterTest {
 
     // Open file for writing, creating it if it doesn't exist, or truncating it if it does.
@@ -64,6 +66,7 @@ public class AuditLogFileWriterTest {
             };
 
     @Rule public TemporaryFolder mTemporaryFolder = new TemporaryFolder();
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Test
     public void writeEntries_prependsTheVersionNumber() throws Exception {
@@ -165,21 +168,6 @@ public class AuditLogFileWriterTest {
         assertEquals(entries.get(0).mCallingPackage, "other_package");
         assertEquals(entries.get(0).mCallingUid, 23);
         assertThat(entries.get(0).mData.getInt("test_key2")).isEqualTo(123);
-    }
-
-    @Test
-    public void writeEntries_createsDirectoryIfItDoesNotExist() throws Exception {
-        File newDir = new File(mTemporaryFolder.getRoot(), "new_dir");
-        File file = new File(newDir, "test_log");
-        assertThat(newDir.exists()).isFalse();
-
-        AuditLogFileWriter writer = new AuditLogFileWriter(file);
-        AuditLogEntry entry = getTestEntry();
-
-        writer.writeEntries(ImmutableList.of(entry.toByteArray()));
-
-        assertThat(newDir.exists()).isTrue();
-        assertThat(file.exists()).isTrue();
     }
 
     @Test
@@ -336,5 +324,99 @@ public class AuditLogFileWriterTest {
         assertEquals(TEST_PACKAGE_NAME, entries.get(0).mCallingPackage);
         assertEquals(TEST_UID, entries.get(0).mCallingUid);
         assertEqualsToTestBundle(entries.get(0).mData);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PCC_AUDITABILITY_UPDATES)
+    public void readFromStream_invalidPackageNameLength_throws() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DataOutputStream stream = new DataOutputStream(output);
+        stream.writeLong(123L); // realTimeNanos
+        stream.writeLong(123000L); // currentTimeMillis
+        stream.writeInt(456); // callingUid
+        stream.writeInt(512 + 1); // invalid pkgLen
+
+        DataInputStream inputStream =
+                new DataInputStream(new ByteArrayInputStream(output.toByteArray()));
+
+        assertThrows(IOException.class, () -> AuditLogEntry.readFromStream(inputStream));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PCC_AUDITABILITY_UPDATES)
+    public void readFromStream_negativePackageNameLength_throws() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DataOutputStream stream = new DataOutputStream(output);
+        stream.writeLong(123L);
+        stream.writeLong(123000L);
+        stream.writeInt(456);
+        stream.writeInt(-1); // negative pkgLen
+
+        DataInputStream inputStream =
+                new DataInputStream(new ByteArrayInputStream(output.toByteArray()));
+
+        assertThrows(IOException.class, () -> AuditLogEntry.readFromStream(inputStream));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PCC_AUDITABILITY_UPDATES)
+    public void readFromStream_invalidBundleSize_throws() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DataOutputStream stream = new DataOutputStream(output);
+        stream.writeLong(123L);
+        stream.writeLong(123000L);
+        stream.writeInt(456);
+
+        byte[] pkgBytes = "test_package".getBytes(StandardCharsets.UTF_8);
+        stream.writeInt(pkgBytes.length);
+        stream.write(pkgBytes);
+
+        stream.writeInt(10 * 1024 * 1024 + 1); // invalid bundleLen
+
+        DataInputStream inputStream =
+                new DataInputStream(new ByteArrayInputStream(output.toByteArray()));
+
+        assertThrows(IOException.class, () -> AuditLogEntry.readFromStream(inputStream));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_PCC_AUDITABILITY_UPDATES)
+    public void readFromStream_negativeBundleSize_throws() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DataOutputStream stream = new DataOutputStream(output);
+        stream.writeLong(123L);
+        stream.writeLong(123000L);
+        stream.writeInt(456);
+
+        byte[] pkgBytes = "test_package".getBytes(StandardCharsets.UTF_8);
+        stream.writeInt(pkgBytes.length);
+        stream.write(pkgBytes);
+
+        stream.writeInt(-1); // negative bundleLen
+
+        DataInputStream inputStream =
+                new DataInputStream(new ByteArrayInputStream(output.toByteArray()));
+
+        assertThrows(IOException.class, () -> AuditLogEntry.readFromStream(inputStream));
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_PCC_AUDITABILITY_UPDATES)
+    public void readFromStream_invalidPkgLen_noFlag_doesNotThrow() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        DataOutputStream stream = new DataOutputStream(output);
+        stream.writeLong(123L);
+        stream.writeLong(123000L);
+        stream.writeInt(456);
+        stream.writeInt(1000); // larger than 512
+        stream.write(new byte[1000]);
+
+        stream.writeInt(0); // bundleLen = 0
+
+        DataInputStream inputStream =
+                new DataInputStream(new ByteArrayInputStream(output.toByteArray()));
+
+        AuditLogEntry entry = AuditLogEntry.readFromStream(inputStream);
+        assertThat(entry.mCallingPackage).hasLength(1000);
     }
 }

@@ -17,6 +17,7 @@
 package android.app.ondeviceintelligence;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -32,8 +33,6 @@ import java.text.MessageFormat;
 
 /**
  * Represents a status of a requested {@link Feature}.
- *
- * @hide
  */
 @SystemApi
 public final class FeatureDetails implements Parcelable {
@@ -57,9 +56,7 @@ public final class FeatureDetails implements Parcelable {
     /** Underlying service is unavailable and feature status cannot be fetched. */
     public static final int FEATURE_STATUS_SERVICE_UNAVAILABLE = 4;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(value = {
             FEATURE_STATUS_UNAVAILABLE,
             FEATURE_STATUS_DOWNLOADABLE,
@@ -144,7 +141,7 @@ public final class FeatureDetails implements Parcelable {
         return 0;
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     FeatureDetails(@NonNull android.os.Parcel in) {
         int status = in.readInt();

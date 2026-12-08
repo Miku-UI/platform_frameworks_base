@@ -15,15 +15,9 @@
  */
 package com.android.systemui.screencapture.domain.interactor
 
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
-import android.view.WindowManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.logging.uiEventLoggerFake
-import com.android.internal.util.ScreenshotRequest
-import com.android.internal.util.mockScreenshotHelper
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.keyguard.data.repository.fakeKeyguardRepository
 import com.android.systemui.kosmos.collectLastValue
@@ -35,6 +29,7 @@ import com.android.systemui.screencapture.common.shared.model.ScreenCaptureUiSta
 import com.android.systemui.screencapture.data.repository.fakeScreenCaptureDeviceStateRepository
 import com.android.systemui.screencapture.record.largescreen.shared.model.ScreenCaptureRegion
 import com.android.systemui.screencapture.record.largescreen.shared.model.ScreenCaptureType as LargeScreenCaptureType
+import com.android.systemui.screenrecord.domain.interactor.screenRecordingServiceInteractor
 import com.android.systemui.statusbar.policy.data.repository.fakeUserSetupRepository
 import com.android.systemui.testKosmosNew
 import com.android.systemui.user.domain.interactor.fakeHeadlessSystemUserMode
@@ -42,10 +37,7 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.Mockito.verify
-import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.isNull
+import org.mockito.kotlin.mock
 
 @SmallTest
 @RunWith(AndroidJUnit4::class)
@@ -63,26 +55,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun attemptPartialRegionScreenshot_flagDisabled_takesFullscreenScreenshot() =
-        kosmos.runTest {
-            val uiState by
-                collectLastValue(screenCaptureUiInteractor.uiState(ScreenCaptureType.RECORD))
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            underTest.attemptPartialRegionScreenshot()
-
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            val screenshotRequestCaptor = argumentCaptor<ScreenshotRequest>()
-            verify(mockScreenshotHelper)
-                .takeScreenshot(screenshotRequestCaptor.capture(), any(), isNull())
-            val capturedRequest = screenshotRequestCaptor.lastValue
-            assertThat(capturedRequest.type).isEqualTo(WindowManager.TAKE_SCREENSHOT_FULLSCREEN)
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_whenUiVisibleAlready_doesNothing() =
         kosmos.runTest {
             screenCaptureUiInteractor.show(ScreenCaptureUiParameters.Record())
@@ -100,7 +72,23 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
+    fun attemptPartialRegionScreenshot_whenRecording_doesNotShowUi() =
+        kosmos.runTest {
+            kosmos.screenRecordingServiceInteractor.startRecording(mock())
+
+            val uiState by
+                collectLastValue(screenCaptureUiInteractor.uiState(ScreenCaptureType.RECORD))
+            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
+
+            underTest.attemptPartialRegionScreenshot()
+
+            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
+
+            // Nothing is logged.
+            assertThat(uiEventLoggerFake.numLogs()).isEqualTo(0)
+        }
+
+    @Test
     fun attemptPartialRegionScreenshot_headlessSystemUserIsCurrent_doesNotShowUi() =
         kosmos.runTest {
             val uiState by
@@ -117,7 +105,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_keyguardShowing_doesNotShowUi() =
         kosmos.runTest {
             val uiState by
@@ -134,7 +121,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_userNotSetUp_doesNotShowUi() =
         kosmos.runTest {
             val uiState by
@@ -151,7 +137,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_keyguardNotShowing_showsUi() =
         kosmos.runTest {
             val uiState by
@@ -165,7 +150,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_setsLargeScreenCaptureParameters() =
         kosmos.runTest {
             underTest.attemptPartialRegionScreenshot()
@@ -184,7 +168,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
     fun attemptPartialRegionScreenshot_logsEvent() =
         kosmos.runTest {
             underTest.attemptPartialRegionScreenshot()
@@ -196,46 +179,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    fun attemptAppWindowScreenshot_umbrellaFlagDisabled_takesFullscreenScreenshot() =
-        kosmos.runTest {
-            val uiState by
-                collectLastValue(screenCaptureUiInteractor.uiState(ScreenCaptureType.RECORD))
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            underTest.attemptAppWindowScreenshot()
-
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            val screenshotRequestCaptor = argumentCaptor<ScreenshotRequest>()
-            verify(mockScreenshotHelper)
-                .takeScreenshot(screenshotRequestCaptor.capture(), any(), isNull())
-            val capturedRequest = screenshotRequestCaptor.lastValue
-            assertThat(capturedRequest.type).isEqualTo(WindowManager.TAKE_SCREENSHOT_FULLSCREEN)
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE)
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
-    fun attemptAppWindowScreenshot_appWindowFlagDisabled_doesNotShowUi() =
-        kosmos.runTest {
-            val uiState by
-                collectLastValue(screenCaptureUiInteractor.uiState(ScreenCaptureType.RECORD))
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            underTest.attemptAppWindowScreenshot()
-
-            assertThat(uiState).isInstanceOf(ScreenCaptureUiState.Invisible::class.java)
-
-            // Nothing is logged.
-            assertThat(uiEventLoggerFake.numLogs()).isEqualTo(0)
-        }
-
-    @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_whenUiVisibleAlready_doesNothing() =
         kosmos.runTest {
             screenCaptureUiInteractor.show(ScreenCaptureUiParameters.Record())
@@ -253,10 +196,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_headlessSystemUserIsCurrent_doesNotShowUi() =
         kosmos.runTest {
             val uiState by
@@ -273,10 +212,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_keyguardShowing_doesNotShowUi() =
         kosmos.runTest {
             val uiState by
@@ -293,10 +228,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_keyguardNotShowing_showsUi() =
         kosmos.runTest {
             val uiState by
@@ -310,10 +241,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_setsLargeScreenCaptureParameters() =
         kosmos.runTest {
             underTest.attemptAppWindowScreenshot()
@@ -332,10 +259,6 @@ class ScreenCaptureKeyboardShortcutInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_LARGE_SCREEN_SCREENCAPTURE,
-        Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW,
-    )
     fun attemptAppWindowScreenshot_logsEvent() =
         kosmos.runTest {
             underTest.attemptAppWindowScreenshot()

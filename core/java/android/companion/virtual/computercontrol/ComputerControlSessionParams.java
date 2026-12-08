@@ -16,27 +16,25 @@
 
 package android.companion.virtual.computercontrol;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.AppInteractionAttribution;
 import android.app.Notification;
 import android.app.PendingIntent;
-import android.companion.virtual.CompanionDeviceId;
 import android.os.Parcel;
 import android.os.Parcelable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Parameters for creating a {@link ComputerControlSession}.
- *
- * @hide
  */
+@Hide
 public final class ComputerControlSessionParams implements Parcelable {
 
-    private static final int MAX_TARGET_PACKAGES = 6;
+    public static final int MAX_TARGET_PACKAGES = 6;
 
     public static final int MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17 = 5;
 
@@ -45,9 +43,11 @@ public final class ComputerControlSessionParams implements Parcelable {
     private final List<String> mTargetPackageNames;
     private final PendingIntent mPreviewIntent;
     private final AppInteractionAttribution mAppInteractionAttribution;
-    private final CompanionDeviceId mCompanionDeviceId;
     @Nullable
-    private final NotificationParams mNotificationParams;
+    private final byte[] mRemoteDeviceAuthToken;
+    @Nullable
+    private final ComputerControlNotificationParams mNotificationParams;
+    private final int mDisplayId;
 
     private ComputerControlSessionParams(
             @NonNull String name,
@@ -55,15 +55,17 @@ public final class ComputerControlSessionParams implements Parcelable {
             @NonNull List<String> targetPackageNames,
             @Nullable PendingIntent previewIntent,
             @Nullable AppInteractionAttribution appInteractionAttribution,
-            @Nullable CompanionDeviceId companionDeviceId,
-            @Nullable NotificationParams notificationParams) {
+            @Nullable byte[] remoteDeviceAuthToken,
+            @Nullable ComputerControlNotificationParams notificationParams,
+            int displayId) {
         mName = name;
         mTargetComputerControlVersion = targetComputerControlVersion;
         mTargetPackageNames = targetPackageNames;
         mPreviewIntent = previewIntent;
         mAppInteractionAttribution = appInteractionAttribution;
-        mCompanionDeviceId = companionDeviceId;
+        mRemoteDeviceAuthToken = remoteDeviceAuthToken;
         mNotificationParams = notificationParams;
+        mDisplayId = displayId;
     }
 
     private ComputerControlSessionParams(Parcel parcel) {
@@ -73,8 +75,14 @@ public final class ComputerControlSessionParams implements Parcelable {
         mPreviewIntent = parcel.readTypedObject(PendingIntent.CREATOR);
         mAppInteractionAttribution = parcel.readTypedObject(AppInteractionAttribution.CREATOR);
         mTargetComputerControlVersion = parcel.readInt();
-        mCompanionDeviceId = parcel.readTypedObject(CompanionDeviceId.CREATOR);
-        mNotificationParams = parcel.readTypedObject(NotificationParams.CREATOR);
+        mRemoteDeviceAuthToken = parcel.createByteArray();
+        mNotificationParams = parcel.readTypedObject(ComputerControlNotificationParams.CREATOR);
+        mDisplayId = parcel.readInt();
+    }
+
+    /** Returns the display id on which the session caller context is running. */
+    public int getDisplayId() {
+        return mDisplayId;
     }
 
     /** Returns the name of this computer control session. */
@@ -112,17 +120,32 @@ public final class ComputerControlSessionParams implements Parcelable {
     }
 
     /**
-     * Returns the companion device id of the device that is controlling this session.
+     * Returns the remote device authentication token, or null if none is set.
+     *
+     * @see Builder#setRemoteDeviceAuthToken(byte[])
      */
     @Nullable
-    public CompanionDeviceId getCompanionDeviceId() {
-        return mCompanionDeviceId;
+    public byte[] getRemoteDeviceAuthToken() {
+        return mRemoteDeviceAuthToken == null ? null : mRemoteDeviceAuthToken.clone();
     }
 
     /** Returns the notification parameters for this session. */
     @Nullable
-    public NotificationParams getNotificationParams() {
+    public ComputerControlNotificationParams getNotificationParams() {
         return mNotificationParams;
+    }
+
+    @Override
+    public String toString() {
+        return "ComputerControlSessionParams{"
+                + "name='" + mName + '\''
+                + ", targetComputerControlVersion=" + mTargetComputerControlVersion
+                + ", targetPackageNames=" + mTargetPackageNames
+                + ", appInteractionAttribution=" + mAppInteractionAttribution
+                + ", hasPreviewIntent=" + (mPreviewIntent != null)
+                + ", hasRemoteDeviceAuthToken=" + (mRemoteDeviceAuthToken != null)
+                + ", hasNotificationParams=" + (mNotificationParams != null)
+                + '}';
     }
 
     @Override
@@ -137,8 +160,9 @@ public final class ComputerControlSessionParams implements Parcelable {
         dest.writeTypedObject(mPreviewIntent, flags);
         dest.writeTypedObject(mAppInteractionAttribution, flags);
         dest.writeInt(mTargetComputerControlVersion);
-        dest.writeTypedObject(mCompanionDeviceId, flags);
+        dest.writeByteArray(mRemoteDeviceAuthToken);
         dest.writeTypedObject(mNotificationParams, flags);
+        dest.writeInt(mDisplayId);
     }
 
     @NonNull
@@ -164,8 +188,21 @@ public final class ComputerControlSessionParams implements Parcelable {
         private List<String> mTargetPackageNames;
         private PendingIntent mPreviewIntent;
         private AppInteractionAttribution mAppInteractionAttribution;
-        private CompanionDeviceId mCompanionDeviceId = null;
-        private NotificationParams mNotificationParams = null;
+        private byte[] mRemoteDeviceAuthToken = null;
+        private ComputerControlNotificationParams mNotificationParams = null;
+        private int mDisplayId = android.view.Display.INVALID_DISPLAY;
+
+        /**
+         * Sets the display ID of the session caller context.
+         *
+         * @param displayId The display ID.
+         * @return This builder.
+         */
+        @NonNull
+        public Builder setDisplayId(int displayId) {
+            mDisplayId = displayId;
+            return this;
+        }
 
         /**
          * Sets the name of this computer control session.
@@ -227,18 +264,6 @@ public final class ComputerControlSessionParams implements Parcelable {
         }
 
         /**
-         * Sets the companion device id of the device that is controlling this session.
-         *
-         * @param companionDeviceId The companion device id.
-         * @return This builder.
-         */
-        @NonNull
-        public Builder setCompanionDeviceId(@Nullable CompanionDeviceId companionDeviceId) {
-            mCompanionDeviceId = companionDeviceId;
-            return this;
-        }
-
-        /**
          * Sets the target computer control version of the computer control session.
          *
          * @param targetComputerControlVersion The target computer control version.
@@ -251,10 +276,26 @@ public final class ComputerControlSessionParams implements Parcelable {
         }
 
         /**
+         * Sets the remote device authentication token, obtained via
+         * {@link android.security.authenticationpolicy.AuthenticationPolicyManager#createCrossDeviceAuthenticationRequest}
+         * on a remote device.
+         *
+         * @param remoteDeviceAuthToken The remote device authentication token.
+         * @return This builder.
+         */
+        @NonNull
+        public Builder setRemoteDeviceAuthToken(@Nullable byte[] remoteDeviceAuthToken) {
+            mRemoteDeviceAuthToken =
+                    remoteDeviceAuthToken == null ? null : remoteDeviceAuthToken.clone();
+            return this;
+        }
+
+        /**
          * Sets the notification parameters for this session.
          *
-         * <p>The notification gets posted when the session is created, and canceled when the
-         * session is closed. It cannot be dismissed by the user, or canceled by the caller.
+         * <p>The notification gets posted by the system on behalf of the caller when the
+         * session is created. It cannot be dismissed by the user, or canceled by the caller as
+         * long as the computer control session isn't closed.
          * However, the caller can update the contents of the notification at any time,
          * by using {@link android.app.NotificationManager#notify}. In fact, callers should re-use
          * the same notification for their own foreground service (if any), to avoid any duplicate
@@ -267,7 +308,8 @@ public final class ComputerControlSessionParams implements Parcelable {
          * @return This builder.
          */
         @NonNull
-        public Builder setNotificationParams(@Nullable NotificationParams notificationParams) {
+        public Builder setNotificationParams(
+                @Nullable ComputerControlNotificationParams notificationParams) {
             mNotificationParams = notificationParams;
             return this;
         }
@@ -302,136 +344,31 @@ public final class ComputerControlSessionParams implements Parcelable {
                             "Number of target package names must not exceed "
                                     + MAX_TARGET_PACKAGES);
                 }
+                if (mPreviewIntent == null) {
+                    throw new IllegalArgumentException("Preview intent must be set");
+                }
             }
 
-            if (mCompanionDeviceId != null
-                    && mTargetComputerControlVersion
-                    < MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17) {
-                throw new IllegalArgumentException(
-                        "companionDeviceId can only be used with targetComputerControlVersion "
-                                + MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17 + " or above");
+            if (mRemoteDeviceAuthToken != null) {
+                if (mTargetComputerControlVersion < 6) {
+                    throw new IllegalArgumentException(
+                            "Cross-device authentication is only supported for version 6 or above");
+                }
+                if (!android.companion.virtualdevice.flags.Flags
+                        .computerControlCrossDeviceAuthentication()) {
+                    throw new IllegalArgumentException(
+                            "Cross-device authentication is not enabled");
+                }
             }
-
             return new ComputerControlSessionParams(
                     mName,
                     mTargetComputerControlVersion,
                     mTargetPackageNames,
                     mPreviewIntent,
                     mAppInteractionAttribution,
-                    mCompanionDeviceId,
-                    mNotificationParams);
-        }
-    }
-
-    /**
-     * Parameters for the notification associated with this session.
-     */
-    public static final class NotificationParams implements Parcelable {
-        @NonNull
-        private final Notification mNotification;
-        private final int mNotificationId;
-        @Nullable
-        private final String mNotificationTag;
-
-        private NotificationParams(@NonNull Notification notification, int notificationId,
-                @Nullable String notificationTag) {
-            mNotification = notification;
-            mNotificationId = notificationId;
-            mNotificationTag = notificationTag;
-        }
-
-        private NotificationParams(Parcel in) {
-            mNotification = in.readTypedObject(Notification.CREATOR);
-            mNotificationId = in.readInt();
-            mNotificationTag = in.readString8();
-        }
-
-        /** Returns the notification to be posted. */
-        @NonNull
-        public Notification getNotification() {
-            return mNotification;
-        }
-
-        /** Returns the id of the notification. */
-        public int getNotificationId() {
-            return mNotificationId;
-        }
-
-        /** Returns the tag of the notification. */
-        @Nullable
-        public String getNotificationTag() {
-            return mNotificationTag;
-        }
-
-        @Override
-        public int describeContents() {
-            return 0;
-        }
-
-        @Override
-        public void writeToParcel(@NonNull Parcel dest, int flags) {
-            dest.writeTypedObject(mNotification, flags);
-            dest.writeInt(mNotificationId);
-            dest.writeString8(mNotificationTag);
-        }
-
-        @NonNull
-        public static final Creator<NotificationParams> CREATOR = new Creator<>() {
-            @Override
-            @NonNull
-            public NotificationParams createFromParcel(@NonNull Parcel in) {
-                return new NotificationParams(in);
-            }
-
-            @Override
-            @NonNull
-            public NotificationParams[] newArray(int size) {
-                return new NotificationParams[size];
-            }
-        };
-
-        /** Builder for {@link NotificationParams}. */
-        public static final class Builder {
-            @NonNull
-            private final Notification mNotification;
-            private final int mNotificationId;
-            @Nullable
-            private String mNotificationTag;
-
-            /**
-             * @param notification the {@link Notification} associated with this session
-             * @param notificationId the identifier for the notification, as per
-             * {@link android.app.NotificationManager#notify(String, int, Notification)}
-             */
-            public Builder(@NonNull Notification notification, int notificationId) {
-                Objects.requireNonNull(notification, "Notification must not be null");
-                if (!notification.hasPromotableCharacteristics()) {
-                    throw new IllegalArgumentException(
-                            "Notification must have promotable characteristics,"
-                                    + " i.e., notification.hasPromotableCharacteristics() must"
-                                    + " return true");
-                }
-                mNotification = notification;
-                mNotificationId = notificationId;
-            }
-
-            /**
-             * Sets the optional tag for the notification.
-             *
-             * @param notificationTag the tag for the notification, as per
-             * {@link android.app.NotificationManager#notify(String, int, Notification)}
-             */
-            @NonNull
-            public Builder setNotificationTag(@Nullable String notificationTag) {
-                mNotificationTag = notificationTag;
-                return this;
-            }
-
-            /** Builds the {@link NotificationParams} instance. */
-            @NonNull
-            public NotificationParams build() {
-                return new NotificationParams(mNotification, mNotificationId, mNotificationTag);
-            }
+                    mRemoteDeviceAuthToken,
+                    mNotificationParams,
+                    mDisplayId);
         }
     }
 }

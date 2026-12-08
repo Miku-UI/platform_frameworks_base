@@ -15,14 +15,11 @@
  */
 package com.android.systemui.statusbar.phone
 
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.service.notification.StatusBarNotification
 import android.testing.TestableLooper.RunWithLooper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.statusbar.StatusBarIconView
 import com.android.systemui.statusbar.StatusBarIconView.STATE_DOT
@@ -180,7 +177,6 @@ class NotificationIconContainerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     fun calculateIconXTranslations_givenWidthNotEnoughForFourIcons_atCorrectXWithOverflowDot() {
         iconContainer.setActualPaddingStart(0f)
         iconContainer.setActualPaddingEnd(0f)
@@ -207,12 +203,12 @@ class NotificationIconContainerTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
-    fun calculateIconXTranslations_givenWidthNotEnoughForFourIcons_atCorrectXWithOverflowDotNonPhysical() {
+    fun calculateIconXTranslations_givenWidthNotEnoughForFourIcons_overflowDotDisabled() {
         iconContainer.setActualPaddingStart(0f)
         iconContainer.setActualPaddingEnd(0f)
         iconContainer.setActualLayoutWidth(35)
         iconContainer.setIconSize(10)
+        iconContainer.setEnableOverflowDot(false)
 
         val iconOne = mockStatusBarIcon()
         val iconTwo = mockStatusBarIcon()
@@ -228,9 +224,34 @@ class NotificationIconContainerTest : SysuiTestCase() {
         iconContainer.calculateIconXTranslations()
         assertEquals(0f, iconContainer.getIconState(iconOne).xTranslation)
         assertEquals(10f, iconContainer.getIconState(iconTwo).xTranslation)
-        assertEquals(STATE_DOT, iconContainer.getIconState(iconThree).visibleState)
+        assertEquals(20f, iconContainer.getIconState(iconThree).xTranslation)
         assertEquals(STATE_HIDDEN, iconContainer.getIconState(iconFour).visibleState)
-        assertTrue(iconContainer.areIconsOverflowing())
+        assertFalse(iconContainer.areIconsOverflowing())
+    }
+
+    @Test
+    fun calculateIconXTranslations_maxIconsExceeded_overflowDotDisabled() {
+        iconContainer.setActualPaddingStart(0f)
+        iconContainer.setActualPaddingEnd(0f)
+        iconContainer.setActualLayoutWidth(100)
+        iconContainer.setIconSize(10)
+        iconContainer.setMaxIconsAmount(2)
+        iconContainer.setEnableOverflowDot(false)
+
+        val iconOne = mockStatusBarIcon()
+        val iconTwo = mockStatusBarIcon()
+        val iconThree = mockStatusBarIcon()
+
+        iconContainer.addView(iconOne)
+        iconContainer.addView(iconTwo)
+        iconContainer.addView(iconThree)
+        assertEquals(3, iconContainer.childCount)
+
+        iconContainer.calculateIconXTranslations()
+        assertEquals(0f, iconContainer.getIconState(iconOne).xTranslation)
+        assertEquals(10f, iconContainer.getIconState(iconTwo).xTranslation)
+        assertEquals(STATE_HIDDEN, iconContainer.getIconState(iconThree).visibleState)
+        assertFalse(iconContainer.areIconsOverflowing())
     }
 
     @Test

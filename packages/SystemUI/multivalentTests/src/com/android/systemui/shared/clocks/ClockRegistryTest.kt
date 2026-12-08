@@ -15,6 +15,7 @@
  */
 package com.android.systemui.shared.clocks
 
+import android.app.customization.clock.ClockManager
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
@@ -25,6 +26,7 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.plugins.PluginLifecycleManager
 import com.android.systemui.plugins.PluginListener
 import com.android.systemui.plugins.PluginManager
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockAssets
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockAxisStyle
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockEventListeners
@@ -32,13 +34,16 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockId
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockMessageBuffers
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockMetadata
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockPickerConfig
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderEventListener
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderPlugin
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
 import com.android.systemui.util.ThreadAssert
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -50,6 +55,9 @@ import org.junit.runner.RunWith
 import org.mockito.Mock
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
@@ -74,6 +82,7 @@ class ClockRegistryTest : SysuiTestCase() {
     @Mock private lateinit var mockThumbnail: Drawable
     @Mock private lateinit var mockContentResolver: ContentResolver
     @Mock private lateinit var mockThreadAssert: ThreadAssert
+    @Mock private lateinit var mockClockManager: ClockManager
     private lateinit var fakeDefaultProvider: FakeClockPlugin
     private lateinit var pluginListener: PluginListener<ClockProviderPlugin>
     private lateinit var registry: ClockRegistry
@@ -133,10 +142,15 @@ class ClockRegistryTest : SysuiTestCase() {
         private val metadata = mutableListOf<ClockMetadata>()
         private val createCallbacks = mutableMapOf<ClockId, (ClockId) -> ClockController>()
         private val pickerConfigs = mutableMapOf<ClockId, (ClockSettings) -> ClockPickerConfig>()
+        var eventListener: ClockProviderEventListener? = null
 
         override fun getClocks() = metadata
 
-        override fun createClock(ctx: Context, settings: ClockSettings): ClockController {
+        override fun createClock(
+            ctx: Context,
+            settings: ClockSettings,
+            assets: ClockAssets?,
+        ): ClockController {
             val clockId = settings.clockId ?: throw IllegalArgumentException("No clockId specified")
             return createCallbacks[clockId]?.invoke(clockId)
                 ?: throw NotImplementedError("No callback for '$clockId'")
@@ -147,7 +161,13 @@ class ClockRegistryTest : SysuiTestCase() {
                 ?: throw NotImplementedError("No picker config for '${settings.clockId}'")
         }
 
-        override fun initialize(buffers: ClockMessageBuffers?) {}
+        override fun initialize(
+            bgExecutor: Executor,
+            buffers: ClockMessageBuffers?,
+            eventListener: ClockProviderEventListener,
+        ) {
+            this.eventListener = eventListener
+        }
 
         fun addClock(
             id: ClockId,
@@ -179,6 +199,8 @@ class ClockRegistryTest : SysuiTestCase() {
         fakeDefaultProvider =
             FakeClockPlugin().addClock(DEFAULT_CLOCK_ID, { mockDefaultClock }, { pickerConfig })
         whenever(mockContext.contentResolver).thenReturn(mockContentResolver)
+        whenever(mockContext.getSystemService(ClockManager::class.java))
+            .thenReturn(mockClockManager)
         whenever(mockClock.eventListeners).thenReturn(ClockEventListeners())
 
         val captor = argumentCaptor<PluginListener<ClockProviderPlugin>>()
@@ -573,4 +595,100 @@ class ClockRegistryTest : SysuiTestCase() {
         val expected = JSONObject("""{"metadata":{},"axes":[{"key":"KEY","value":10}]}""")
         assertEquals(expected.toString(), actual.toString())
     }
+
+    @Test
+    fun pluginCallback_triggersOnAvailableClocksChanged() {
+        val plugin = FakeClockPlugin().addClock("clock_1")
+        val lifecycle = FakeLifecycle("1", plugin)
+
+        var listChangeCallCount = 0
+        registry.registerClockChangeListener(
+            object : ClockRegistry.ClockChangeListener {
+                override fun onAvailableClocksChanged() {
+                    listChangeCallCount++
+                }
+            }
+        )
+
+        pluginListener.onPluginLoaded(plugin, mockContext, lifecycle)
+        scheduler.runCurrent()
+        assertEquals(1, listChangeCallCount)
+
+        plugin.eventListener?.onClockAvailabilityChanged()
+        scheduler.runCurrent()
+        assertEquals(2, listChangeCallCount)
+    }
+
+    @Test
+    fun mutateSetting_changesClockManager() =
+        runTest(scheduler) {
+            val clockId = "DIGITAL_CLOCK_FLEX"
+            val packageName = "com.android.systemui.clocks.flex"
+            val className = "com.android.systemui.clocks.flex.FlexClockProvider"
+            val lifecycle = FakeLifecycle(ComponentName(packageName, className))
+            pluginListener.onPluginAttached(lifecycle)
+
+            registry.mutateSetting { it.copy(clockId = clockId) }
+            scheduler.runCurrent()
+
+            verify(mockClockManager)
+                .setClock(
+                    argThat {
+                        id == clockId && componentName == ComponentName(packageName, className)
+                    },
+                    anyOrNull(),
+                    any(),
+                )
+        }
+
+    @Test
+    fun mutateSetting_unknownClock_changesClockManager() =
+        runTest(scheduler) {
+            registry.mutateSetting { it.copy(clockId = "WEIRD_CLOCK") }
+            scheduler.runCurrent()
+
+            verify(mockClockManager)
+                .setClock(
+                    argThat {
+                        id == "WEIRD_CLOCK" &&
+                            componentName ==
+                                ComponentName(
+                                    "UNKNOWN_CLOCK_PACKAGE_NAME",
+                                    "UNKNOWN_CLOCK_CLASS_NAME",
+                                )
+                    },
+                    anyOrNull(),
+                    any(),
+                )
+        }
+
+    @Test
+    fun mutateSetting_noClockId_changesClockManagerWithDefaultClock() =
+        runTest(scheduler) {
+            registry.mutateSetting { it.copy(clockId = null) }
+            scheduler.runCurrent()
+
+            verify(mockClockManager)
+                .setClock(
+                    argThat {
+                        id == "DEFAULT" &&
+                            componentName ==
+                                ComponentName(
+                                    "UNKNOWN_CLOCK_PACKAGE_NAME",
+                                    "UNKNOWN_CLOCK_CLASS_NAME",
+                                )
+                    },
+                    anyOrNull(),
+                    any(),
+                )
+        }
+
+    @Test
+    fun mutateSetting_doesNotChangeClockManagerForAtlas() =
+        runTest(scheduler) {
+            registry.mutateSetting { it.copy(clockId = "DIGITAL_CLOCK_ATLAS") }
+            scheduler.runCurrent()
+
+            verify(mockClockManager, never()).setClock(any(), anyOrNull(), any())
+        }
 }

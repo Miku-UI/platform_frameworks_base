@@ -24,15 +24,17 @@ import android.hardware.input.VirtualTouchEvent;
  *
  * @hide
  */
-// TODO(b/432678187): Replace the permission check with an alternative
 @RequiresNoPermission
 oneway interface IInteractiveMirror {
 
     /** Sets whether the user can interact with the contents of the mirror. */
     void setInteractive(boolean interactive);
 
-    /** Resizes the mirror. */
-    void resize(int width, int height);
+    /** Updates the mirror scale. */
+    void updateScale(float sessionToMirrorScale);
+
+    /** Sets the display ID of the host window where the mirror is shown. */
+    void setHostDisplayId(int displayId);
 
     /** Propagates insets provided in the mirror's coordinate space to the session display. */
     void updateInsets(in Insets insets);

@@ -19,12 +19,11 @@ package com.android.wm.shell.desktopmode.data
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import android.os.UserManager
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.FlagsParameterization
 import android.testing.AndroidTestingRunner
 import android.util.ArrayMap
-import android.util.ArraySet
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.Display.INVALID_DISPLAY
 import androidx.test.filters.SmallTest
@@ -72,8 +71,6 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4
-import platform.test.runner.parameterized.Parameters
 
 /**
  * Tests for [@link DesktopRepository].
@@ -91,6 +88,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     private lateinit var bgScope: TestScope
     @Mock private lateinit var testExecutor: ShellExecutor
     @Mock private lateinit var persistentRepository: DesktopPersistentRepository
+    @Mock private lateinit var userManager: UserManager
 
     private val desktopConfig = FakeDesktopConfig()
 
@@ -100,6 +98,7 @@ class DesktopRepositoryTest : ShellTestCase() {
         datastoreScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         bgScope = TestScope()
         shellInit = spy(ShellInit(testExecutor))
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(true)
 
         repo =
             spy(
@@ -107,6 +106,7 @@ class DesktopRepositoryTest : ShellTestCase() {
                     persistentRepository,
                     datastoreScope,
                     bgScope,
+                    userManager,
                     DEFAULT_USER_ID,
                     desktopConfig,
                 )
@@ -451,7 +451,6 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun updateTaskVisibility_multipleTasks_persistsAllOfRepository() =
         runTest(StandardTestDispatcher()) {
             repo.updateTask(
@@ -511,7 +510,6 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun leftTiledTask_addAndRemove_updatedInRepoAndPersisted() {
         runTest(StandardTestDispatcher()) {
             repo.addLeftTiledTaskToDesk(
@@ -553,7 +551,6 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun rightTiledTask_addAndRemove_updatedInRepoAndPersisted() {
         runTest(StandardTestDispatcher()) {
             repo.addRightTiledTaskToDesk(
@@ -998,20 +995,18 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun addTask_noTaskExists_persistenceEnabled_addsTasksToTop() =
         runTest(StandardTestDispatcher()) {
             val taskIdsToAdd = listOf(5, 6, 7)
-            val expectedDesksInOrder =
-                taskIdsToAdd.map { taskId ->
-                    repo.addTask(
-                        DEFAULT_DISPLAY,
-                        taskId,
-                        isVisible = true,
-                        taskBounds = TEST_TASK_BOUNDS,
-                    )
-                    repo.getAllDesks().map { it.deepCopy() }
-                }
+            val expectedDesksInOrder = taskIdsToAdd.map { taskId ->
+                repo.addTask(
+                    DEFAULT_DISPLAY,
+                    taskId,
+                    isVisible = true,
+                    taskBounds = TEST_TASK_BOUNDS,
+                )
+                repo.getAllDesks().map { it.deepCopy() }
+            }
             bgScope.testScheduler.advanceUntilIdle()
 
             val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
@@ -1070,7 +1065,6 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun minimizeTask_repositoryBasedPersistenceEnabled_taskIsPersistedAsMinimized() =
         runTest(StandardTestDispatcher()) {
             val taskIdsToAdd = listOf(5, 6, 7)
@@ -1164,7 +1158,42 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
+    @EnableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun removeTask_taskRestorationOnSignInEnabled_userNotRunning_skipsRemoval() {
+        repo.addTask(DEFAULT_DISPLAY, taskId = 1, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(false)
+
+        repo.removeTask(taskId = 1)
+
+        val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
+        assertThat(tasks).containsExactly(1)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun removeTask_taskRestorationOnSignInEnabled_userRunning_removesTask() {
+        repo.addTask(DEFAULT_DISPLAY, taskId = 1, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(true)
+
+        repo.removeTask(taskId = 1)
+
+        val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
+        assertThat(tasks).isEmpty()
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun removeTask_taskRestorationOnSignInDisabled_userNotRunning_removesTask() {
+        repo.addTask(DEFAULT_DISPLAY, taskId = 1, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(false)
+
+        repo.removeTask(taskId = 1)
+
+        val tasks = repo.getFreeformTasksInZOrder(DEFAULT_DISPLAY)
+        assertThat(tasks).isEmpty()
+    }
+
+    @Test
     fun removeTask_validDisplay_repositoryBasedPersistenceEnabled_removesTaskFromFreeformTasks() {
         runTest(StandardTestDispatcher()) {
             repo.addTask(
@@ -1233,6 +1262,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTask_removesTaskBoundsBeforeImmersive() {
         val taskId = 1
         repo.addTask(DEFAULT_DISPLAY, taskId, isVisible = true, taskBounds = TEST_TASK_BOUNDS)
@@ -1317,6 +1347,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun saveBoundsBeforeImmersive_boundsSavedByTaskId() {
         val taskId = 1
         val bounds = Rect(0, 0, 200, 200)
@@ -1327,6 +1358,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeBoundsBeforeImmersive_returnsNullAfterBoundsRemoved() {
         val taskId = 1
         val bounds = Rect(0, 0, 200, 200)
@@ -1378,6 +1410,62 @@ class DesktopRepositoryTest : ShellTestCase() {
         assertThat(repo.isMinimizedTask(taskId = 0)).isFalse()
         assertThat(repo.isMinimizedTask(taskId = 1)).isFalse()
         assertThat(repo.isMinimizedTask(taskId = 2)).isFalse()
+    }
+
+    @Test
+    fun shouldTaskIgnoreNextRemoval_setToNotIgnore() {
+        val deskId = 6
+        val taskId = 10
+        repo.addDesk(DEFAULT_DISPLAY, deskId = deskId)
+        repo.addTaskToDesk(
+            DEFAULT_DISPLAY,
+            deskId = deskId,
+            taskId = taskId,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+
+        repo.setShouldTaskIgnoreNextRemoval(taskId, false)
+
+        assertThat(repo.shouldTaskIgnoreNextRemoval(taskId = taskId)).isFalse()
+    }
+
+    @Test
+    fun shouldTaskIgnoreNextRemoval_setToIgnore() {
+        val deskId = 6
+        val taskId = 10
+        repo.addDesk(DEFAULT_DISPLAY, deskId = deskId)
+        repo.addTaskToDesk(
+            DEFAULT_DISPLAY,
+            deskId = deskId,
+            taskId = taskId,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+
+        repo.setShouldTaskIgnoreNextRemoval(taskId, true)
+
+        assertThat(repo.shouldTaskIgnoreNextRemoval(taskId = taskId)).isTrue()
+    }
+
+    @Test
+    fun unminimizeTask_clearsIgnoredTaskRemovals() {
+        val deskId = 6
+        val taskId = 10
+        repo.addDesk(DEFAULT_DISPLAY, deskId = deskId)
+        repo.addTaskToDesk(
+            DEFAULT_DISPLAY,
+            deskId = deskId,
+            taskId = taskId,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+        repo.minimizeTaskInDesk(displayId = DEFAULT_DISPLAY, deskId = deskId, taskId = taskId)
+        repo.setShouldTaskIgnoreNextRemoval(taskId, true)
+
+        repo.unminimizeTask(displayId = DEFAULT_DISPLAY, taskId = taskId)
+
+        assertThat(repo.shouldTaskIgnoreNextRemoval(taskId = 0)).isFalse()
     }
 
     @Test
@@ -1503,6 +1591,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun setTaskInFullImmersiveState_savedAsInImmersiveState() {
         assertThat(repo.isTaskInFullImmersiveState(taskId = 1)).isFalse()
 
@@ -1512,6 +1601,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTaskInFullImmersiveState_removedAsInImmersiveState() {
         repo.setTaskInFullImmersiveState(DEFAULT_DISPLAY, taskId = 1, immersive = true)
         assertThat(repo.isTaskInFullImmersiveState(taskId = 1)).isTrue()
@@ -1522,6 +1612,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun setTaskInFullImmersiveState_inDesk_savedAsInImmersiveState() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1539,6 +1630,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTaskInFullImmersiveState_inDesk_removedAsInImmersiveState() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1556,6 +1648,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTaskInFullImmersiveState_otherWasImmersive_otherRemainsImmersive() {
         repo.setTaskInFullImmersiveState(DEFAULT_DISPLAY, taskId = 1, immersive = true)
 
@@ -1565,6 +1658,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun setTaskInFullImmersiveState_sameDisplay_overridesExistingFullImmersiveTask() {
         repo.setTaskInFullImmersiveState(DEFAULT_DISPLAY, taskId = 1, immersive = true)
         repo.setTaskInFullImmersiveState(DEFAULT_DISPLAY, taskId = 2, immersive = true)
@@ -1574,6 +1668,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun setTaskInFullImmersiveState_differentDisplay_bothAreImmersive() {
         repo.addDesk(displayId = SECOND_DISPLAY, deskId = SECOND_DISPLAY)
         repo.setActiveDesk(displayId = SECOND_DISPLAY, deskId = SECOND_DISPLAY)
@@ -1661,7 +1756,6 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_DESKTOP_WINDOWING_PERSISTENCE)
     fun removeDesk_repositoryBasedPersistenceEnabled_removesFromPersistence() =
         runTest(StandardTestDispatcher()) {
             repo.addDesk(displayId = DEFAULT_DISPLAY, deskId = 2)
@@ -1681,6 +1775,7 @@ class DesktopRepositoryTest : ShellTestCase() {
         }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun getTaskInFullImmersiveState_byDisplay() {
         repo.addDesk(displayId = SECOND_DISPLAY, deskId = SECOND_DISPLAY)
         repo.setActiveDesk(displayId = SECOND_DISPLAY, deskId = SECOND_DISPLAY)
@@ -1700,8 +1795,6 @@ class DesktopRepositoryTest : ShellTestCase() {
         assertThat(repo.getRememberedBoundsRatio(packageName)).isEqualTo(bounds)
     }
 
-
-
     @Test
     fun getDisplayForDesk_multipleDesks() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
@@ -1714,9 +1807,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION,
-    )
+    @EnableFlags(Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION)
     fun testRemoveDisplay_multiDesk_removesAllDesksOnDisplay() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -1738,9 +1829,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(
-        Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION,
-    )
+    @EnableFlags(Flags.FLAG_ENABLE_DISPLAY_DISCONNECT_INTERACTION)
     fun testOnDeskDisplayChanged_movesDeskToNewDisplay_invokesCallbacks() {
         val listener = TestDeskChangeListener()
         val executor = TestShellExecutor()
@@ -1870,6 +1959,42 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun setDeskInactive_taskRestorationOnSignInEnabled_userNotRunning_skipsSettingInactive() {
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
+        repo.setActiveDesk(DEFAULT_DISPLAY, deskId = 6)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(false)
+
+        repo.setDeskInactive(deskId = 6)
+
+        assertThat(repo.getActiveDeskId(DEFAULT_DISPLAY)).isEqualTo(6)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun setDeskInactive_taskRestorationOnSignInEnabled_userRunning_setsDeskInactive() {
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
+        repo.setActiveDesk(DEFAULT_DISPLAY, deskId = 6)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(true)
+
+        repo.setDeskInactive(deskId = 6)
+
+        assertThat(repo.getActiveDeskId(DEFAULT_DISPLAY)).isNull()
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun setDeskInactive_taskRestorationOnSignInDisabled_userNotRunning_setsDeskInactive() {
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
+        repo.setActiveDesk(DEFAULT_DISPLAY, deskId = 6)
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(false)
+
+        repo.setDeskInactive(deskId = 6)
+
+        assertThat(repo.getActiveDeskId(DEFAULT_DISPLAY)).isNull()
+    }
+
+    @Test
     fun getDeskIdForTask() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1901,6 +2026,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTaskFromDesk_clearsBoundsBeforeImmersive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1951,6 +2077,7 @@ class DesktopRepositoryTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_DISABLE_DESKTOP_WINDOWING_FULL_IMMERSIVE)
     fun removeTaskFromDesk_removesFromImmersive() {
         repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
         repo.addTaskToDesk(
@@ -1997,6 +2124,23 @@ class DesktopRepositoryTest : ShellTestCase() {
         repo.removeTaskFromDesk(deskId = 6, taskId = 10)
 
         assertThat(repo.isVisibleTaskInDesk(taskId = 10, deskId = 6)).isFalse()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_DISCONNECT_RESIZE)
+    fun addTaskToDesk_updatesLastKnownBounds() {
+        repo.addDesk(DEFAULT_DISPLAY, deskId = 6)
+        repo.addTaskToDesk(
+            DEFAULT_DISPLAY,
+            deskId = 6,
+            taskId = 10,
+            isVisible = true,
+            taskBounds = TEST_TASK_BOUNDS,
+        )
+
+        assertThat(repo.lastKnownBoundsByTaskPerDisplay[10]).isNotNull()
+        assertThat(repo.lastKnownBoundsByTaskPerDisplay[10]?.get(DEFAULT_DISPLAY))
+            .isEqualTo(TEST_TASK_BOUNDS)
     }
 
     @Test
@@ -2164,6 +2308,25 @@ class DesktopRepositoryTest : ShellTestCase() {
         assertThat(lastActivationChange.displayId).isEqualTo(0)
         assertThat(lastActivationChange.oldActive).isEqualTo(1)
         assertThat(lastActivationChange.newActive).isEqualTo(INVALID_DESK_ID)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TASK_RESTORATION_ON_SIGN_IN)
+    fun setDeskInactive_taskRestorationOnSignInEnabled_userNotRunning_doesNotUpdateListener() {
+        val listener = TestDeskChangeListener()
+        val executor = TestShellExecutor()
+        repo.addDeskChangeListener(listener, executor)
+        repo.addDesk(displayId = 0, deskId = 1)
+        repo.setActiveDesk(displayId = 0, deskId = 1)
+        executor.flushAll()
+        assertThat(listener.activationChanges.size).isEqualTo(1)
+
+        whenever(userManager.isUserRunning(DEFAULT_USER_ID)).thenReturn(false)
+        repo.setDeskInactive(deskId = 1)
+        executor.flushAll()
+
+        assertThat(listener.activationChanges.size).isEqualTo(1)
+        assertThat(listener.lastActivationChange?.newActive).isEqualTo(1)
     }
 
     @Test
@@ -2622,6 +2785,58 @@ class DesktopRepositoryTest : ShellTestCase() {
         // No crash is the verification.
     }
 
+    @Test
+    fun defaultDeskChanged_notifiesListener() {
+        val listener = TestDeskChangeListener()
+        val executor = TestShellExecutor()
+        repo.addDeskChangeListener(listener, executor)
+
+        // The default desk changes to the active desk.
+        repo.addDesk(displayId = 0, deskId = 1)
+        repo.setActiveDesk(displayId = 0, deskId = 1)
+        executor.flushAll()
+
+        val lastDefault = assertNotNull(listener.lastDefaultChange)
+        assertThat(lastDefault.displayId).isEqualTo(0)
+        assertThat(lastDefault.newDefault).isEqualTo(1)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun boundsBeforePeek_addAndRemove_returnsCorrectBounds() {
+        val taskId = 1
+        val bounds = Rect(10, 20, 30, 40)
+
+        repo.saveBoundsBeforePeek(taskId, bounds)
+        val removedBounds = repo.removeBoundsBeforePeek(taskId)
+
+        assertThat(removedBounds).isEqualTo(bounds)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun boundsBeforePeek_saveAndGet_returnsCorrectBounds() {
+        val taskId = 1
+        val bounds = Rect(10, 20, 30, 40)
+
+        repo.saveBoundsBeforePeek(taskId, bounds)
+        val peekedBounds = repo.getBoundsBeforePeek(taskId)
+
+        assertThat(peekedBounds).isEqualTo(bounds)
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_HOME_SCREEN_PEEKING)
+    fun boundsBeforePeek_saveAndRemove_peekingDisabled_doesNothing() {
+        val taskId = 1
+        val bounds = Rect(10, 20, 30, 40)
+
+        repo.saveBoundsBeforePeek(taskId, bounds)
+        val removedBounds = repo.removeBoundsBeforePeek(taskId)
+
+        assertThat(removedBounds).isNull()
+    }
+
     private class TestDeskChangeListener : DesktopRepository.DeskChangeListener {
         var lastAddition: LastAddition? = null
             private set
@@ -2632,6 +2847,10 @@ class DesktopRepositoryTest : ShellTestCase() {
         val activationChanges = mutableListOf<ActivationChange>()
         val lastActivationChange: ActivationChange?
             get() = activationChanges.lastOrNull()
+
+        val defaultChanges = mutableListOf<DefaultChange>()
+        val lastDefaultChange: DefaultChange?
+            get() = defaultChanges.lastOrNull()
 
         var lastCanCreateDesks: Boolean? = null
             private set
@@ -2660,6 +2879,19 @@ class DesktopRepositoryTest : ShellTestCase() {
                 )
         }
 
+        override fun onDefaultDeskChanged(
+            displayId: Int,
+            newDefaultDeskId: Int,
+            oldDefaultDeskId: Int,
+        ) {
+            defaultChanges +=
+                DefaultChange(
+                    displayId = displayId,
+                    oldDefault = oldDefaultDeskId,
+                    newDefault = newDefaultDeskId,
+                )
+        }
+
         override fun onCanCreateDesksChanged(canCreateDesks: Boolean) {
             lastCanCreateDesks = canCreateDesks
         }
@@ -2673,6 +2905,8 @@ class DesktopRepositoryTest : ShellTestCase() {
         data class LastRemoval(val displayId: Int, val deskId: Int)
 
         data class ActivationChange(val displayId: Int, val oldActive: Int, val newActive: Int)
+
+        data class DefaultChange(val displayId: Int, val oldDefault: Int, val newDefault: Int)
 
         data class LastTaskAppearingInDesk(val taskId: Int, val displayId: Int, val deskId: Int)
     }

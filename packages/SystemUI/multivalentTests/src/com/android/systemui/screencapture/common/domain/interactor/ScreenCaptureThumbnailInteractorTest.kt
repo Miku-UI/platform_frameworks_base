@@ -16,9 +16,12 @@
 
 package com.android.systemui.screencapture.common.domain.interactor
 
+import android.platform.test.annotations.EnableFlags
+import android.view.Display
 import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.systemui.Flags.FLAG_SCREENSHOT_EXCLUDE_LAYERS
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
@@ -45,17 +48,16 @@ class ScreenCaptureThumbnailInteractorTest : SysuiTestCase() {
 
     private val kosmos = testKosmosNew()
 
-    private val Kosmos.interactor by
-        Kosmos.Fixture {
-            ScreenCaptureThumbnailInteractor(
-                bgContext = testDispatcher,
-                repository = fakeScreenCaptureThumbnailRepository,
-                imageCapture = mockImageCapture,
-            )
-        }
+    private val Kosmos.interactor by Kosmos.Fixture {
+        ScreenCaptureThumbnailInteractor(
+            bgContext = testDispatcher,
+            repository = fakeScreenCaptureThumbnailRepository,
+            imageCapture = mockImageCapture,
+        )
+    }
 
     @Test
-    fun loadThumbnail_recentTask_returnsThumbnailFromRepository() =
+    fun loadThumbnail_recentTask_returnsThumbnailFromRepository() {
         kosmos.runTest {
             // Arrange
             val fakeTask =
@@ -77,22 +79,30 @@ class ScreenCaptureThumbnailInteractorTest : SysuiTestCase() {
             assertThat(fakeScreenCaptureThumbnailRepository.loadThumbnailCalls).containsExactly(1)
             assertThat(result).isEqualTo(fakeScreenCaptureThumbnailRepository.defaultFakeThumbnail)
         }
+    }
 
     @Test
-    fun loadThumbnail_display_returnsCapturedThumbnail() =
+    @EnableFlags(FLAG_SCREENSHOT_EXCLUDE_LAYERS)
+    fun loadThumbnail_display_returnsCapturedThumbnail() {
         kosmos.runTest {
             // Arrange
             val fakeThumbnail = createBitmap(200, 100)
             mockImageCapture.stub {
-                on { captureDisplay(any(), anyOrNull()) } doReturn fakeThumbnail
+                on { captureDisplay(any(), anyOrNull(), any()) } doReturn fakeThumbnail
             }
-            val fakeDisplay = ScreenCaptureDisplay(displayId = 1, label = "FakeLabel")
+            val fakeDisplay =
+                ScreenCaptureDisplay(
+                    displayId = 1,
+                    label = "FakeLabel",
+                    type = Display.TYPE_INTERNAL,
+                )
 
             // Act
             val result = interactor.loadThumbnail(fakeDisplay)
 
             // Assert
-            verify(mockImageCapture).captureDisplay(eq(1), isNull())
-            assertThat(result.getOrNull()?.sameAs(fakeThumbnail))
+            verify(mockImageCapture).captureDisplay(eq(1), isNull(), eq(0))
+            assertThat(result.getOrNull()?.sameAs(fakeThumbnail)).isTrue()
         }
+    }
 }

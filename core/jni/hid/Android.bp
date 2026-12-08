@@ -1,0 +1,51 @@
+package {
+    default_team: "trendy_team_desktop_input",
+    // See: http://go/android-license-faq
+    default_applicable_licenses: ["frameworks_base_license"],
+}
+
+rust_ffi_shared {
+    name: "libhid_jni",
+    crate_name: "hid_jni",
+    srcs: ["android_hardware_hid_HidDevice.rs"],
+    edition: "2021",
+    rustlibs: [
+        "android.hardware.common-V2-rust",
+        "android.hardware.common.fmq-V1-rust",
+        "android.hardware.hid-rust",
+        "libbinder_rs",
+        "libfmq_rust",
+        "libjni",
+        "liblibc",
+        "liblog_rust",
+        "libzerocopy",
+    ],
+    shared_libs: [
+        "libcutils",
+        "liblog",
+    ],
+}
+
+rust_test {
+    name: "libhid_jni_test",
+    crate_name: "hid_jni_test",
+    srcs: ["android_hardware_hid_HidDevice.rs"],
+    edition: "2021",
+    host_supported: true,
+    rustlibs: [
+        "android.hardware.common-V2-rust",
+        "android.hardware.common.fmq-V1-rust",
+        "android.hardware.hid-rust",
+        "libbinder_rs",
+        "libfmq_rust",
+        "libjni",
+        "liblibc",
+        "liblog_rust",
+        "libzerocopy",
+    ],
+    shared_libs: [
+        "libcutils",
+        "liblog",
+    ],
+    test_suites: ["device-tests"],
+}

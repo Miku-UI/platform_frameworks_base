@@ -16,6 +16,7 @@
 
 package android.widget;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UiThread;
@@ -38,6 +39,7 @@ import android.text.util.Linkify;
 import android.util.Log;
 import android.view.ActionMode;
 import android.view.ViewConfiguration;
+import android.view.selectiontoolbar.SelectionToolbarManager;
 import android.view.textclassifier.ExtrasUtils;
 import android.view.textclassifier.SelectionEvent;
 import android.view.textclassifier.SelectionEvent.InvocationMethod;
@@ -66,8 +68,8 @@ import java.util.regex.Pattern;
 /**
  * Helper class for starting selection action mode
  * (synchronously without the TextClassifier, asynchronously with the TextClassifier).
- * @hide
  */
+@Hide
 @UiThread
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class SelectionActionModeHelper {
@@ -91,6 +93,7 @@ public class SelectionActionModeHelper {
         mEditor = Objects.requireNonNull(editor);
         mTextView = mEditor.getTextView();
         mTextClassificationHelper = new TextClassificationHelper(
+                mTextView,
                 mTextView.getContext(),
                 mTextView::getTextClassificationSession,
                 getText(mTextView),
@@ -145,7 +148,8 @@ public class SelectionActionModeHelper {
                 sortedSelectionIndices[1],
                 false /*isLink*/);
         cancelAsyncTask();
-        if (skipTextClassification()) {
+        if (skipTextClassification()
+                || (!adjustSelection && shouldForwardTextSelectionToRemote())) {
             startSelectionActionMode(null);
         } else {
             resetTextClassificationHelper();
@@ -174,7 +178,7 @@ public class SelectionActionModeHelper {
         mSelectionTracker.onOriginalSelection(getText(mTextView), indexResult[0], indexResult[1],
                 true /*isLink*/);
         cancelAsyncTask();
-        if (skipTextClassification()) {
+        if (skipTextClassification() || shouldForwardTextSelectionToRemote()) {
             startLinkActionMode(null);
         } else {
             resetTextClassificationHelper(indexResult[0], indexResult[1]);
@@ -192,6 +196,8 @@ public class SelectionActionModeHelper {
         cancelAsyncTask();
         if (skipTextClassification()) {
             invalidateActionMode(null);
+        } else if (shouldForwardTextSelectionToRemote()) {
+            invalidateActionMode(null, /* clearAllowReset= */ false);
         } else {
             resetTextClassificationHelper();
             mTextClassificationAsyncTask = new TextClassificationAsyncTask(
@@ -264,6 +270,16 @@ public class SelectionActionModeHelper {
             mTextClassificationAsyncTask = null;
         }
         mTextClassification = null;
+    }
+
+    private boolean shouldForwardTextSelectionToRemote() {
+        return shouldForwardTextSelectionToRemote(mTextView);
+    }
+
+    static boolean shouldForwardTextSelectionToRemote(@NonNull TextView textView) {
+        return SelectionToolbarManager.isRemoteSelectionToolbarSessionEnabled()
+                && android.view.flags.Flags.forwardTextSelectionToSystemui()
+                && !textView.usesCustomLocalTextClassifier();
     }
 
     private boolean skipTextClassification() {
@@ -394,6 +410,7 @@ public class SelectionActionModeHelper {
     }
 
     // TODO: Move public pure functions out of this class and make it package-private.
+
     /**
      * Merges a {@link RectF} into an existing list of any objects which contain a rectangle.
      * While merging, this method makes sure that:
@@ -410,8 +427,8 @@ public class SelectionActionModeHelper {
      *                  list
      * @param packer    a function that can wrap the resulting {@link RectF} into an element that
      *                  the list contains
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static <T> void mergeRectangleIntoList(final List<T> list,
             final RectF candidate, final Function<T, RectF> extractor,
@@ -455,7 +472,7 @@ public class SelectionActionModeHelper {
     }
 
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static <T> PointF movePointInsideNearestRectangle(final PointF point,
             final List<T> list, final Function<T, RectF> extractor) {
@@ -491,6 +508,10 @@ public class SelectionActionModeHelper {
     }
 
     private void invalidateActionMode(@Nullable SelectionResult result) {
+        invalidateActionMode(result, /* clearAllowReset= */ true);
+    }
+
+    private void invalidateActionMode(@Nullable SelectionResult result, boolean clearAllowReset) {
         cancelSmartSelectAnimation();
         mTextClassification = result != null ? result.mClassification : null;
         final ActionMode actionMode = mEditor.getTextActionMode();
@@ -499,7 +520,8 @@ public class SelectionActionModeHelper {
         }
         final int[] sortedSelectionIndices = sortSelectionIndicesFromTextView(mTextView);
         mSelectionTracker.onSelectionUpdated(
-                sortedSelectionIndices[0], sortedSelectionIndices[1], mTextClassification);
+                sortedSelectionIndices[0], sortedSelectionIndices[1], mTextClassification,
+                clearAllowReset);
         mTextClassificationAsyncTask = null;
     }
 
@@ -602,10 +624,20 @@ public class SelectionActionModeHelper {
         public void onSelectionUpdated(
                 int selectionStart, int selectionEnd,
                 @Nullable TextClassification classification) {
+            onSelectionUpdated(
+                    selectionStart, selectionEnd, classification, /* clearAllowReset= */ true);
+        }
+
+        public void onSelectionUpdated(
+                int selectionStart, int selectionEnd,
+                @Nullable TextClassification classification,
+                boolean clearAllowReset) {
             if (isSelectionStarted()) {
                 mSelectionStart = selectionStart;
                 mSelectionEnd = selectionEnd;
-                mAllowReset = false;
+                if (clearAllowReset) {
+                    mAllowReset = false;
+                }
                 mTextView.notifyContentCaptureTextChanged();
                 mLogger.logSelectionModified(selectionStart, selectionEnd, classification, null);
             }
@@ -1103,14 +1135,21 @@ public class SelectionActionModeHelper {
         private LocaleList mLastClassificationLocales;
         private SelectionResult mLastClassificationResult;
 
+        private final TextView mTextView;
         /** Whether the TextClassifier has been initialized. */
         private boolean mInitialized;
 
-        TextClassificationHelper(Context context, Supplier<TextClassifier> textClassifier,
+        TextClassificationHelper(TextView textView, Context context,
+                Supplier<TextClassifier> textClassifier,
                 CharSequence text, int selectionStart, int selectionEnd, LocaleList locales) {
+            mTextView = Objects.requireNonNull(textView);
             init(textClassifier, text, selectionStart, selectionEnd, locales);
             mContext = Objects.requireNonNull(context);
             mViewConfiguration = ViewConfiguration.get(mContext);
+        }
+
+        private boolean shouldForwardTextSelectionToRemote() {
+            return SelectionActionModeHelper.shouldForwardTextSelectionToRemote(mTextView);
         }
 
         @UiThread
@@ -1128,7 +1167,7 @@ public class SelectionActionModeHelper {
         @WorkerThread
         public SelectionResult classifyText() {
             mInitialized = true;
-            return performClassification(null /* selection */);
+            return performLocalClassification(null /* selection */);
         }
 
         @WorkerThread
@@ -1141,7 +1180,8 @@ public class SelectionActionModeHelper {
                         mTrimmedText, mRelativeStart, mRelativeEnd)
                         .setDefaultLocales(mDefaultLocales)
                         .setDarkLaunchAllowed(true)
-                        .setIncludeTextClassification(true)
+                        .setIncludeTextClassification(!shouldForwardTextSelectionToRemote())
+                        .setExtras(createTimeoutExtras(getTimeoutDuration()))
                         .build();
                 selection = mTextClassifier.get().suggestSelection(request);
             } else {
@@ -1155,7 +1195,7 @@ public class SelectionActionModeHelper {
                 mSelectionEnd = Math.min(
                         mText.length(), selection.getSelectionEndIndex() + mTrimStart);
             }
-            return performClassification(selection);
+            return performLocalClassification(selection);
         }
 
         public SelectionResult getOriginalSelection() {
@@ -1181,7 +1221,7 @@ public class SelectionActionModeHelper {
             return TextClassificationManager.getSettings(mContext).isModelDarkLaunchEnabled();
         }
 
-        private SelectionResult performClassification(@Nullable TextSelection selection) {
+        private SelectionResult performLocalClassification(@Nullable TextSelection selection) {
             if (!Objects.equals(mText, mLastClassificationText)
                     || mSelectionStart != mLastClassificationSelectionStart
                     || mSelectionEnd != mLastClassificationSelectionEnd
@@ -1200,12 +1240,15 @@ public class SelectionActionModeHelper {
                     classification = TextClassification.EMPTY;
                 } else if (selection != null && selection.getTextClassification() != null) {
                     classification = selection.getTextClassification();
+                } else if (shouldForwardTextSelectionToRemote()) {
+                    classification = TextClassification.EMPTY;
                 } else if (mContext.getApplicationInfo().targetSdkVersion
                         >= Build.VERSION_CODES.P) {
                     final TextClassification.Request request =
                             new TextClassification.Request.Builder(
                                     mTrimmedText, mRelativeStart, mRelativeEnd)
                                     .setDefaultLocales(mDefaultLocales)
+                                    .setExtras(createTimeoutExtras(getTimeoutDuration()))
                                     .build();
                     classification = mTextClassifier.get().classifyText(request);
                 } else {
@@ -1218,6 +1261,12 @@ public class SelectionActionModeHelper {
 
             }
             return mLastClassificationResult;
+        }
+
+        private Bundle createTimeoutExtras(int timeoutDuration) {
+            final Bundle extras = new Bundle();
+            extras.putLong(TextClassifier.EXTRA_CLASSIFICATION_TIMEOUT_MS, timeoutDuration);
+            return extras;
         }
 
         private void trimText() {

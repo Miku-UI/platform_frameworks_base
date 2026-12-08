@@ -49,6 +49,12 @@ cc_aconfig_library {
     },
 }
 
+filegroup {
+    name: "NinePatchPeeker_srcs",
+    srcs: ["hwui/NinePatchPeeker.cpp"],
+    visibility: ["//frameworks/base/services/imagedecoder"],
+}
+
 cc_defaults {
     name: "hwui_defaults",
     defaults: [
@@ -57,6 +63,7 @@ cc_defaults {
         //"hwui_bugreport_font_cache_usage",
         //"hwui_compile_for_perf",
         "hwui_lto",
+        // The zuma tonemap prebuilts are missing BTI.
         "no_bti",
     ],
 
@@ -98,6 +105,9 @@ cc_defaults {
                 "external/skia/src/gpu",
                 "external/skia/src/shaders",
             ],
+            static_libs: [
+                "imagedecoder_aidl_interface-ndk",
+            ],
         },
         host: {
             include_dirs: [
@@ -120,7 +130,6 @@ cc_defaults {
     ],
     shared_libs: [
         "aconfig_text_flags_c_lib",
-        "aconfig_view_accessibility_flags_c_lib",
         "libaconfig_storage_read_api_cc",
         "libbase",
         "libharfbuzz_ng",
@@ -139,6 +148,8 @@ cc_defaults {
     target: {
         android: {
             shared_libs: [
+                "android.gui.arect-ndk",
+                "android.gui.size-ndk",
                 "android.hardware.graphics.common@1.2",
                 "liblog",
                 "libcutils",
@@ -174,9 +185,12 @@ cc_defaults {
         },
         host: {
             static_libs: [
+                "android.gui.arect-ndk",
+                "android.gui.size-ndk",
                 "libandroidfw",
                 "libhostgraphics",
                 "libutils",
+                "imagedecoder_aidl_interface-ndk",
             ],
         },
     },
@@ -399,7 +413,6 @@ cc_defaults {
         "jni/Interpolator.cpp",
         "jni/MeshSpecification.cpp",
         "jni/MaskFilter.cpp",
-        "jni/NinePatch.cpp",
         "jni/NinePatchPeeker.cpp",
         "jni/Paint.cpp",
         "jni/PaintFilter.cpp",
@@ -537,11 +550,12 @@ genrule {
     ],
 }
 
-genrule {
-    name: "statslog-hwui-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module hwui --javaPackage com.android.os.coregraphics --javaClass HwuiStatsLog",
-    out: ["com/android/os/coregraphics/HwuiStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-hwui",
+    module_name: "hwui",
+    package_name: "com.android.os.coregraphics",
+    class_name: "HwuiStatsLog",
+    sdk_version: "system_current",
 }
 
 // ------------------------
@@ -605,9 +619,11 @@ cc_defaults {
         "hwui/Bitmap.cpp",
         "hwui/BlurDrawLooper.cpp",
         "hwui/Canvas.cpp",
+        "hwui/CodecRegistration.cpp",
         "hwui/ImageDecoder.cpp",
+        "hwui/ImageDecoderCommon.cpp",
+        "hwui/NinePatchPeeker.cpp",
         "hwui/MinikinSkia.cpp",
-        "hwui/OutOfProcessRendering.cpp",
         "hwui/MinikinUtils.cpp",
         "hwui/PaintImpl.cpp",
         "hwui/Typeface.cpp",
@@ -615,6 +631,7 @@ cc_defaults {
         "utils/Blur.cpp",
         "utils/Color.cpp",
         "utils/LinearAllocator.cpp",
+        "utils/MimeType.cpp",
         "utils/StringUtils.cpp",
         "utils/StatsUtils.cpp",
         "utils/TypefaceUtils.cpp",
@@ -703,6 +720,14 @@ cc_defaults {
 
             static_libs: [
                 "libipcrenderbuffer_static",
+            ],
+
+            shared_libs: [
+                "libmedia",
+                "libmedia_codeclist",
+                "libmedia_codeclist_capabilities",
+                "libstagefright",
+                "libstagefright_foundation",
             ],
 
             // Allow implicit fallthroughs in HardwareBitmapUploader.cpp until they are fixed.
@@ -831,6 +856,7 @@ cc_test {
         "tests/unit/LayerUpdateQueueTests.cpp",
         "tests/unit/LinearAllocatorTests.cpp",
         "tests/unit/MatrixTests.cpp",
+        "tests/unit/MemfdTests.cpp",
         "tests/unit/OpBufferTests.cpp",
         "tests/unit/PathInterpolatorTests.cpp",
         "tests/unit/PersistentGraphicsCacheTests.cpp",
@@ -896,6 +922,7 @@ cc_benchmark {
 
     srcs: [
         "tests/microbench/main.cpp",
+        "tests/microbench/AnimatedVectorDrawableBench.cpp",
         "tests/microbench/CanvasOpBench.cpp",
         "tests/microbench/DisplayListCanvasBench.cpp",
         "tests/microbench/LinearAllocatorBench.cpp",

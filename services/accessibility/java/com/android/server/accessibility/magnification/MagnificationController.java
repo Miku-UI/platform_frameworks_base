@@ -18,12 +18,12 @@ package com.android.server.accessibility.magnification;
 
 import static android.accessibilityservice.MagnificationConfig.MAGNIFICATION_MODE_FULLSCREEN;
 import static android.accessibilityservice.MagnificationConfig.MAGNIFICATION_MODE_WINDOW;
-import static android.content.pm.PackageManager.FEATURE_WINDOW_MAGNIFICATION;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_NONE;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW;
 import static android.util.MathUtils.sqrt;
+import static android.view.accessibility.Flags.enableMagnificationNewSettingsPage;
 
 import static com.android.server.accessibility.AccessibilityManagerService.MAGNIFICATION_GESTURE_HANDLER_ID;
 
@@ -33,6 +33,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -41,6 +42,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
 import android.provider.Settings;
+import android.provider.Settings.Secure.AccessibilityMagnificationCursorFollowingMode;
 import android.util.DisplayMetrics;
 import android.util.Slog;
 import android.util.SparseArray;
@@ -51,6 +53,7 @@ import android.util.SparseLongArray;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.MagnificationAnimationCallback;
 
 import com.android.internal.accessibility.util.AccessibilityStatsLogUtils;
@@ -64,6 +67,7 @@ import com.android.server.accessibility.AccessibilityManagerService;
 import com.android.server.accessibility.Flags;
 import com.android.server.wm.WindowManagerInternal;
 
+import java.io.PrintWriter;
 import java.util.concurrent.Executor;
 
 /**
@@ -102,6 +106,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
     private final PointF mTempPoint = new PointF();
     private final Object mLock;
     private final Context mContext;
+    private final boolean mWindowMagnificationSupported;
     @GuardedBy("mLock")
     private final SparseArray<DisableMagnificationCallback>
             mMagnificationEndRunnableSparseArray = new SparseArray();
@@ -110,8 +115,13 @@ public class MagnificationController implements MagnificationConnectionManager.C
     private FullScreenMagnificationController mFullScreenMagnificationController;
     private MagnificationConnectionManager mMagnificationConnectionManager;
     private int mMagnificationCapabilities = ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN;
-    /** Whether the platform supports window magnification feature. */
-    private final boolean mSupportWindowMagnification;
+    private boolean mMagnificationPanelButtonEnabled = true;
+    private boolean mMagnificationFollowTypingEnabled = true;
+    private boolean mMagnificationFollowKeyboardEnabled = true;
+    private boolean mAlwaysOnMagnificationEnabled = false;
+    @AccessibilityMagnificationCursorFollowingMode
+    private int mMagnificationCursorFollowingMode =
+            Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CURSOR_FOLLOWING_MODE_CONTINUOUS;
     private final MagnificationScaleStepProvider mScaleStepProvider;
     private final MagnificationPanStepProvider mPanStepProvider;
 
@@ -128,7 +138,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
     private long mLastPannedTime = 0;
     private long mLastMotionEventTriggeredUiChangeTime = 0;
     private boolean mLastMotionEventTriggeredByMouse = false;
-    private boolean mShouldHideModeSwitchButton = false;
+    private boolean mShouldHideMagnificationButton = false;
     private boolean mRepeatKeysEnabled = true;
 
     private @ZoomDirection int mActiveZoomDirection = ZOOM_DIRECTION_IN;
@@ -318,14 +328,14 @@ public class MagnificationController implements MagnificationConnectionManager.C
         mAms = ams;
         mLock = lock;
         mContext = context;
+        mWindowMagnificationSupported = mContext.getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_WINDOW_MAGNIFICATION);
         mScaleProvider = scaleProvider;
         mBackgroundExecutor = backgroundExecutor;
         mHandler = new Handler(looper);
         mSystemClock = new MagnificationSystemClock();
         LocalServices.getService(WindowManagerInternal.class)
                 .getAccessibilityController().setUiChangesForAccessibilityCallbacks(this);
-        mSupportWindowMagnification = context.getPackageManager().hasSystemFeature(
-                FEATURE_WINDOW_MAGNIFICATION);
         mScaleStepProvider = new DefaultMagnificationScaleStepProvider();
         mPanStepProvider = new DefaultMagnificationPanStepProvider(mContext);
     }
@@ -351,7 +361,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
             if (updatePersistence) {
                 getFullScreenMagnificationController().persistScale(displayId);
             }
-        } else if (getMagnificationConnectionManager().isWindowMagnifierEnabled(displayId)) {
+        } else if (getMagnificationConnectionManager().isWindowMagnificationEnabled(displayId)) {
             getMagnificationConnectionManager().setScale(displayId, scale);
             if (updatePersistence) {
                 getMagnificationConnectionManager().persistScale(displayId);
@@ -381,19 +391,13 @@ public class MagnificationController implements MagnificationConnectionManager.C
 
     @Override
     public void onTemporaryModeStart(int displayId, int mode) {
-        mShouldHideModeSwitchButton = true;
+        mShouldHideMagnificationButton = true;
         updateMagnificationUIControls(displayId, mode);
     }
 
     @Override
     public void onTemporaryModeEnd(int displayId, int mode) {
-        mShouldHideModeSwitchButton = false;
-        updateMagnificationUIControls(displayId, mode);
-    }
-
-    @Override
-    public void onShortcutTriggerChanged(int displayId, int mode, boolean isShortcutTrigger) {
-        mShouldHideModeSwitchButton = isShortcutTrigger;
+        mShouldHideMagnificationButton = false;
         updateMagnificationUIControls(displayId, mode);
     }
 
@@ -470,7 +474,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
      */
     public boolean isAnyMagnificationActivated(int displayId) {
         return mFullScreenMagnificationController.isActivated(displayId)
-                || getMagnificationConnectionManager().isWindowMagnifierEnabled(displayId);
+                || getMagnificationConnectionManager().isWindowMagnificationEnabled(displayId);
     }
 
     /**
@@ -546,7 +550,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
     }
 
     private void handleUserInteractionChanged(int displayId, int mode, boolean isMouse) {
-        if (mMagnificationCapabilities != Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL
+        if (!enableMagnificationNewSettingsPage() && mMagnificationCapabilities
+                != Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL
                 && mMagnificationCapabilities
                 != Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN) {
             return;
@@ -567,38 +572,115 @@ public class MagnificationController implements MagnificationConnectionManager.C
 
     private void updateMagnificationUIControls(int displayId, int mode) {
         final boolean isActivated = isActivated(displayId, mode);
+        // If magnification is not active on this display, immediately dismiss both the button
+        // and panel UI controls.
+        if (!isActivated) {
+            getMagnificationConnectionManager().removeMagnificationButton(displayId);
+            getMagnificationConnectionManager().removeMagnificationPanel(displayId);
+            return;
+        }
+
         final int capabilities = mMagnificationCapabilities;
         final boolean showMagnificationUIForFullScreen =
                 capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN
                 && mLastMotionEventTriggeredByMouse;
-        final boolean shouldHideSwitchButton =
-                Flags.enableMagnificationHideSettingsButtonInTemporaryMode()
-                && mShouldHideModeSwitchButton;
-        final boolean showModeSwitchButton = isActivated
-                && ((capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_ALL
-                && !shouldHideSwitchButton)
-                || showMagnificationUIForFullScreen);
-        final boolean enableSettingsPanel = isActivated
-                && (capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_ALL
-                || capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW
-                || showMagnificationUIForFullScreen);
 
-        if (showModeSwitchButton) {
+        // Determine if the floating magnification button is allowed by capabilities & settings.
+        // We keep ACCESSIBILITY_MAGNIFICATION_MODE_ALL to ensure existing test cases
+        // relying on this mode pass. When MODE_ALL is eventually cleaned up/deprecated,
+        // these test cases should be cleaned up together.
+        final boolean isButtonEnabledWithNewSettings =
+                enableMagnificationNewSettingsPage() && mMagnificationPanelButtonEnabled;
+        final boolean isMagnificationButtonAllowed =
+                capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_ALL
+                        || isButtonEnabledWithNewSettings;
+
+        final boolean shouldHideMagnificationButton =
+                Flags.enableMagnificationHideSettingsButtonInTemporaryMode()
+                && mShouldHideMagnificationButton;
+
+        final boolean showMagnificationButton =
+                (isMagnificationButtonAllowed && !shouldHideMagnificationButton)
+                || showMagnificationUIForFullScreen;
+
+        if (showMagnificationButton) {
             getMagnificationConnectionManager().showMagnificationButton(displayId, mode);
         } else {
             getMagnificationConnectionManager().removeMagnificationButton(displayId);
         }
 
-        if (!enableSettingsPanel) {
-            // Whether the settings panel needs to be shown is controlled in system UI.
-            // Here, we only guarantee that the settings panel is closed when it is not needed.
-            getMagnificationConnectionManager().removeMagnificationSettingsPanel(displayId);
+        // Determine if the magnification panel is supported in the active session.
+        final boolean isMagnificationPanelAllowed = isMagnificationButtonAllowed
+                || (!enableMagnificationNewSettingsPage()
+                    && capabilities == ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW)
+                || showMagnificationUIForFullScreen;
+
+        if (!isMagnificationPanelAllowed) {
+            // Whether the magnification panel needs to be shown is controlled in system UI.
+            // Here, we only guarantee that the panel is closed when it is not needed.
+            getMagnificationConnectionManager().removeMagnificationPanel(displayId);
         }
     }
 
     /** Returns {@code true} if the platform supports window magnification feature. */
-    public boolean supportWindowMagnification() {
-        return mSupportWindowMagnification;
+    public boolean isWindowMagnificationSupported() {
+        return mWindowMagnificationSupported;
+    }
+
+    /**
+     * Sets whether the magnification floating panel button is enabled in the settings, and
+     * updates the active magnification UIs to reflect the new state.
+     *
+     * @param enabled {@code true} to enable the panel button, {@code false} to disable it
+     */
+    public void setMagnificationPanelButtonEnabled(boolean enabled) {
+        if (!enableMagnificationNewSettingsPage()) {
+            return;
+        }
+
+        synchronized (mLock) {
+            if (mMagnificationPanelButtonEnabled == enabled) {
+                return;
+            }
+
+            mMagnificationPanelButtonEnabled = enabled;
+            for (int i = 0; i < mCurrentMagnificationModeArray.size(); i++) {
+                final int displayId = mCurrentMagnificationModeArray.keyAt(i);
+                final int mode = mCurrentMagnificationModeArray.valueAt(i);
+                if (isActivated(displayId, mode)) {
+                    updateMagnificationUIControls(displayId, mode);
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns whether the magnification floating panel button is enabled.
+     */
+    public boolean isMagnificationPanelButtonEnabled() {
+        synchronized (mLock) {
+            return mMagnificationPanelButtonEnabled;
+        }
+    }
+
+    /**
+     * Gets the magnification cursor following mode.
+     */
+    @AccessibilityMagnificationCursorFollowingMode
+    public int getMagnificationCursorFollowingMode() {
+        synchronized (mLock) {
+            return mMagnificationCursorFollowingMode;
+        }
+    }
+
+    /**
+     * Sets the magnification cursor following mode.
+     */
+    public void setMagnificationCursorFollowingMode(
+            @AccessibilityMagnificationCursorFollowingMode int mode) {
+        synchronized (mLock) {
+            mMagnificationCursorFollowingMode = mode;
+        }
     }
 
     /**
@@ -665,8 +747,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
 
     /**
      * Transitions to the targeting magnification config mode with current center of the
-     * magnification mode if it is available. It disables the current magnifier immediately then
-     * transitions to the targeting magnifier.
+     * magnification mode if it is available. It disables the current magnification immediately then
+     * transitions to the targeting magnification.
      *
      * @param displayId  The logical display id
      * @param config The targeting magnification config
@@ -828,14 +910,10 @@ public class MagnificationController implements MagnificationConnectionManager.C
 
     @Override
     public void onRequestMagnificationSpec(int displayId, int serviceId) {
-        final MagnificationConnectionManager magnificationConnectionManager;
         synchronized (mLock) {
             updateMagnificationUIControls(displayId, ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
-            magnificationConnectionManager = mMagnificationConnectionManager;
         }
-        if (magnificationConnectionManager != null) {
-            mMagnificationConnectionManager.disableWindowMagnification(displayId, false);
-        }
+        getMagnificationConnectionManager().disableWindowMagnification(displayId, false);
     }
 
     @Override
@@ -872,14 +950,14 @@ public class MagnificationController implements MagnificationConnectionManager.C
     @Override
     public void onSourceBoundsChanged(int displayId, Rect bounds) {
         if (shouldNotifyMagnificationChange(displayId, MAGNIFICATION_MODE_WINDOW)) {
-            // notify sysui the magnification scale changed on window magnifier
-            mMagnificationConnectionManager.onUserMagnificationScaleChanged(
+            // notify sysui the magnification scale changed on window magnification
+            getMagnificationConnectionManager().onMagnificationScaleChanged(
                     mUserId, displayId, getMagnificationConnectionManager().getScale(displayId));
 
             final MagnificationConfig config = new MagnificationConfig.Builder()
                     .setMode(MAGNIFICATION_MODE_WINDOW)
-                    .setActivated(
-                            getMagnificationConnectionManager().isWindowMagnifierEnabled(displayId))
+                    .setActivated(getMagnificationConnectionManager()
+                            .isWindowMagnificationEnabled(displayId))
                     .setScale(getMagnificationConnectionManager().getScale(displayId))
                     .setCenterX(bounds.exactCenterX())
                     .setCenterY(bounds.exactCenterY()).build();
@@ -891,8 +969,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
     public void onFullScreenMagnificationChanged(int displayId, @NonNull Region region,
             @NonNull MagnificationConfig config) {
         if (shouldNotifyMagnificationChange(displayId, MAGNIFICATION_MODE_FULLSCREEN)) {
-            // notify sysui the magnification scale changed on fullscreen magnifier
-            mMagnificationConnectionManager.onUserMagnificationScaleChanged(
+            // notify sysui the magnification scale changed on fullscreen magnification
+            getMagnificationConnectionManager().onMagnificationScaleChanged(
                     mUserId, displayId, config.getScale());
 
             mAms.notifyMagnificationChanged(displayId, region, config);
@@ -916,7 +994,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
             final boolean fullScreenActivated = mFullScreenMagnificationController != null
                     && mFullScreenMagnificationController.isActivated(displayId);
             final boolean windowEnabled = mMagnificationConnectionManager != null
-                    && mMagnificationConnectionManager.isWindowMagnifierEnabled(displayId);
+                    && mMagnificationConnectionManager.isWindowMagnificationEnabled(displayId);
             final Integer transitionMode = mTransitionModes.get(displayId);
             if (((changeMode == MAGNIFICATION_MODE_FULLSCREEN && fullScreenActivated)
                     || (changeMode == MAGNIFICATION_MODE_WINDOW && windowEnabled))
@@ -986,6 +1064,34 @@ public class MagnificationController implements MagnificationConnectionManager.C
     }
 
     @Override
+    public void onImeRegionChanged(int displayId, @NonNull Region imeRegion) {
+        getMagnificationConnectionManager().onImeRegionChanged(displayId, imeRegion);
+    }
+
+    @Override
+    public void onNavBarPanelRegionChanged(int displayId, @NonNull Region navBaregion) {
+        getMagnificationConnectionManager().onNavBarPanelRegionChanged(displayId, navBaregion);
+    }
+
+    /**
+     * Sets the magnification gesture exclusion bounds.
+     *
+     * @param displayId The logical display id.
+     * @param type The type of the exclusion bounds.
+     * @param bounds The bounds of the exclusion area.
+     */
+    public void setMagnificationGestureExclusionBounds(int displayId,
+            @AccessibilityManager.MagnificationGestureExclusionType int type,
+            @Nullable Rect bounds) {
+        if (mFullScreenMagnificationController != null) {
+            mFullScreenMagnificationController.setMagnificationGestureExclusionBounds(
+                    displayId, type, bounds);
+        }
+        getMagnificationConnectionManager().setMagnificationGestureExclusionBounds(
+                displayId, type, bounds);
+    }
+
+    @Override
     public void onImeWindowVisibilityChanged(int displayId, boolean shown) {
         synchronized (mLock) {
             mIsImeVisibleArray.put(displayId, shown);
@@ -995,8 +1101,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
     }
 
     /**
-     * Returns the last activated magnification mode. If there is no activated magnifier before, it
-     * returns fullscreen mode by default.
+     * Returns the last activated magnification mode. If there is no activated magnification before,
+     * it returns fullscreen mode by default.
      */
     public int getLastMagnificationActivatedMode(int displayId) {
         synchronized (mLock) {
@@ -1056,7 +1162,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
             fullMagnificationController.resetAllIfNeeded(false);
         }
         if (magnificationConnectionManager != null) {
-            magnificationConnectionManager.disableAllWindowMagnifiers();
+            magnificationConnectionManager.disableAllWindowMagnifications();
         }
     }
 
@@ -1102,8 +1208,11 @@ public class MagnificationController implements MagnificationConnectionManager.C
      * @param enabled Enable the following typing focus feature
      */
     public void setMagnificationFollowTypingEnabled(boolean enabled) {
-        getMagnificationConnectionManager().setMagnificationFollowTypingEnabled(enabled);
-        getFullScreenMagnificationController().setMagnificationFollowTypingEnabled(enabled);
+        synchronized (mLock) {
+            mMagnificationFollowTypingEnabled = enabled;
+            getMagnificationConnectionManager().setMagnificationFollowTypingEnabled(enabled);
+            getFullScreenMagnificationController().setMagnificationFollowTypingEnabled(enabled);
+        }
     }
 
     /**
@@ -1112,8 +1221,11 @@ public class MagnificationController implements MagnificationConnectionManager.C
      * @param enabled Enable the following keyboard focus feature
      */
     public void setMagnificationFollowKeyboardEnabled(boolean enabled) {
-        getMagnificationConnectionManager().setMagnificationFollowKeyboardEnabled(enabled);
-        getFullScreenMagnificationController().setMagnificationFollowKeyboardEnabled(enabled);
+        synchronized (mLock) {
+            mMagnificationFollowKeyboardEnabled = enabled;
+            getMagnificationConnectionManager().setMagnificationFollowKeyboardEnabled(enabled);
+            getFullScreenMagnificationController().setMagnificationFollowKeyboardEnabled(enabled);
+        }
     }
 
     /**
@@ -1122,12 +1234,65 @@ public class MagnificationController implements MagnificationConnectionManager.C
      * @param enabled Enable the always on magnification feature
      */
     public void setAlwaysOnMagnificationEnabled(boolean enabled) {
-        getFullScreenMagnificationController().setAlwaysOnMagnificationEnabled(enabled);
+        synchronized (mLock) {
+            mAlwaysOnMagnificationEnabled = enabled;
+            getFullScreenMagnificationController().setAlwaysOnMagnificationEnabled(enabled);
+        }
+    }
+
+    /**
+     * Returns whether following typing focus is enabled.
+     */
+    public boolean isMagnificationFollowTypingEnabled() {
+        synchronized (mLock) {
+            return mMagnificationFollowTypingEnabled;
+        }
+    }
+
+    /**
+     * Returns whether following keyboard focus is enabled.
+     */
+    public boolean isMagnificationFollowKeyboardEnabled() {
+        synchronized (mLock) {
+            return mMagnificationFollowKeyboardEnabled;
+        }
+    }
+
+    /**
+     * Returns whether always-on magnification is enabled.
+     */
+    public boolean isAlwaysOnMagnificationEnabled() {
+        synchronized (mLock) {
+            return mAlwaysOnMagnificationEnabled;
+        }
     }
 
     public boolean isAlwaysOnMagnificationConfigSupported() {
         return mContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_magnification_always_on_enabled);
+    }
+
+    /**
+     * Dumps the magnification preference states.
+     */
+    public void dump(PrintWriter pw) {
+        pw.println("Magnification preferences:{");
+        pw.append("    magnificationCursorFollowingMode=").append(
+                String.valueOf(getMagnificationCursorFollowingMode()));
+        pw.println();
+        pw.append("    magnificationFollowTypingEnabled=").append(
+                String.valueOf(isMagnificationFollowTypingEnabled()));
+        pw.println();
+        pw.append("    magnificationFollowKeyboardEnabled=").append(
+                String.valueOf(isMagnificationFollowKeyboardEnabled()));
+        pw.println();
+        pw.append("    alwaysOnMagnificationEnabled=").append(
+                String.valueOf(isAlwaysOnMagnificationEnabled()));
+        pw.println();
+        pw.append("    magnificationPanelButtonEnabled=").append(
+                String.valueOf(isMagnificationPanelButtonEnabled()));
+        pw.println();
+        pw.println("}");
     }
 
     private DisableMagnificationCallback getDisableMagnificationEndRunnableLocked(
@@ -1220,7 +1385,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
     private @Nullable PointF getCurrentMagnificationCenterLocked(int displayId, int targetMode) {
         if (targetMode == ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN) {
             if (mMagnificationConnectionManager == null
-                    || !mMagnificationConnectionManager.isWindowMagnifierEnabled(displayId)) {
+                    || !mMagnificationConnectionManager.isWindowMagnificationEnabled(displayId)) {
                 return null;
             }
             mTempPoint.set(mMagnificationConnectionManager.getCenterX(displayId),
@@ -1258,14 +1423,15 @@ public class MagnificationController implements MagnificationConnectionManager.C
                 if (mMagnificationConnectionManager == null) {
                     return false;
                 }
-                isActivated = mMagnificationConnectionManager.isWindowMagnifierEnabled(displayId);
+                isActivated = mMagnificationConnectionManager
+                        .isWindowMagnificationEnabled(displayId);
             }
         }
         return isActivated;
     }
 
     /**
-     * Scales the magnifier on the given display one step in/out based on the direction param.
+     * Scales the magnification on the given display one step in/out based on the direction param.
      *
      * @param displayId The logical display id.
      * @param direction Whether the scale should be zoomed in or out.
@@ -1281,7 +1447,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
                     Float.NaN, Float.NaN, true, MAGNIFICATION_GESTURE_HANDLER_ID);
         }
 
-        if (getMagnificationConnectionManager().isWindowMagnifierEnabled(displayId)) {
+        if (getMagnificationConnectionManager().isWindowMagnificationEnabled(displayId)) {
             final float magnificationScale = getMagnificationConnectionManager().getScale(
                     displayId);
             final float nextMagnificationScale = mScaleStepProvider.nextScaleStep(
@@ -1291,8 +1457,8 @@ public class MagnificationController implements MagnificationConnectionManager.C
     }
 
     /**
-     * Pans the magnifier on the given display one step left/right/up/down based on the direction
-     * param.
+     * Pans the magnification on the given display one step left/right/up/down based on the
+     * direction param.
      *
      * @param displayId The logical display id.
      * @param directions The directions to pan, indexed by {@code PanDirection}. If two or more
@@ -1306,7 +1472,7 @@ public class MagnificationController implements MagnificationConnectionManager.C
         final boolean fullscreenActivated =
                 getFullScreenMagnificationController().isActivated(displayId);
         final boolean windowActivated =
-                getMagnificationConnectionManager().isWindowMagnifierEnabled(displayId);
+                getMagnificationConnectionManager().isWindowMagnificationEnabled(displayId);
         if (!fullscreenActivated && !windowActivated) {
             return;
         }

@@ -19,9 +19,11 @@
 package com.android.systemui.util.time
 
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.testDispatcher
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.mockito.whenever
+import kotlin.time.TimeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 
@@ -38,3 +40,5 @@ val Kosmos.fakeSystemClock by Kosmos.Fixture { FakeSystemClock() }
 
 val SystemClock.fake
     get() = this as FakeSystemClock
+
+var Kosmos.timeSource: TimeSource by Kosmos.Fixture { testDispatcher.scheduler.timeSource }

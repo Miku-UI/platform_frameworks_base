@@ -38,7 +38,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.hardware.Sensor;
 import android.hardware.SensorEventListener;
@@ -48,23 +47,25 @@ import android.os.Handler;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.test.TestLooper;
+import android.testing.TestableContext;
 import android.util.MathUtils;
 import android.util.SparseArray;
 import android.view.Display;
 
-import androidx.test.InstrumentationRegistry;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import com.android.internal.display.BrightnessSynchronizer;
 import com.android.internal.display.BrightnessUtils;
 import com.android.server.display.brightness.clamper.BrightnessClamperController;
+import com.android.server.display.config.AutoBrightnessConfigData;
+import com.android.server.display.config.DisplayConfigSourceReason;
 import com.android.server.display.config.HysteresisLevels;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.testutils.OffsettableClock;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -92,10 +93,14 @@ public class AutomaticBrightnessControllerTest {
     private static final int AMBIENT_LIGHT_HORIZON_LONG = 2000;
     private static final float EPSILON = BrightnessSynchronizer.EPSILON;
     private OffsettableClock mClock = new OffsettableClock();
+    private long mClockSleepOffset = ANDROID_SLEEP_TIME;
     private TestLooper mTestLooper;
-    private Context mContext;
     private AutomaticBrightnessController mController;
     private Sensor mLightSensor;
+
+    @Rule
+    public final TestableContext mContext = new TestableContext(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getContext());
 
     @Mock SensorManager mSensorManager;
     @Mock BrightnessMappingStrategy mBrightnessMappingStrategy;
@@ -106,20 +111,19 @@ public class AutomaticBrightnessControllerTest {
     @Mock HysteresisLevels mAmbientBrightnessThresholdsIdle;
     @Mock HysteresisLevels mScreenBrightnessThresholdsIdle;
     @Mock Handler mNoOpHandler;
-    @Mock BrightnessRangeController mBrightnessRangeController;
-    @Mock
-    DisplayManagerFlags mDisplayManagerFlags;
+    @Mock HighBrightnessModeController mHbmController;
     @Mock
     BrightnessClamperController mBrightnessClamperController;
 
     @Before
     public void setUp() throws Exception {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation().adoptShellPermissionIdentity();
         // Share classloader to allow package private access.
         System.setProperty("dexmaker.share_classloader", "true");
         MockitoAnnotations.initMocks(this);
 
         mLightSensor = createSensor(Sensor.TYPE_LIGHT, "Light Sensor");
-        mContext = InstrumentationRegistry.getContext();
         setupController(INVALID_LUX,
                 BrightnessMappingStrategy.INVALID_NITS, /* applyDebounce= */ false,
                 /* useHorizon= */ true);
@@ -132,6 +136,8 @@ public class AutomaticBrightnessControllerTest {
             mController.stop();
             mController = null;
         }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation().dropShellPermissionIdentity();
     }
 
     private void setupController(float userLux, float userNits, boolean applyDebounce,
@@ -150,6 +156,27 @@ public class AutomaticBrightnessControllerTest {
                 mIdleBrightnessMappingStrategy);
         brightnessMappingStrategyMap.append(AUTO_BRIGHTNESS_MODE_DOZE,
                 mDozeBrightnessMappingStrategy);
+        long brightDebounce = applyDebounce ? BRIGHTENING_LIGHT_DEBOUNCE_CONFIG : 0L;
+        long darkDebounce = applyDebounce ? DARKENING_LIGHT_DEBOUNCE_CONFIG : 0L;
+        long brightIdleDebounce = applyDebounce ? BRIGHTENING_LIGHT_DEBOUNCE_CONFIG_IDLE : 0L;
+        long darkIdleDebounce = applyDebounce ? DARKENING_LIGHT_DEBOUNCE_CONFIG_IDLE : 0L;
+
+        DisplayConfigSourceReason defaultReason = new DisplayConfigSourceReason(
+                DisplayConfigSourceReason.SOURCE_UNKNOWN, DisplayConfigSourceReason.REASON_NONE);
+
+        AutoBrightnessConfigData autoBrightnessConfigData = new AutoBrightnessConfigData(
+                new AutoBrightnessConfigData.LightDebounces(
+                        brightDebounce, defaultReason,
+                        darkDebounce, defaultReason,
+                        brightIdleDebounce, defaultReason,
+                        darkIdleDebounce, defaultReason
+                ),
+                new AutoBrightnessConfigData.RampGammas(
+                        Float.NaN, defaultReason,
+                        Float.NaN, defaultReason
+                )
+        );
+
         mController = new AutomaticBrightnessController(
                 new AutomaticBrightnessController.Injector() {
                     @Override
@@ -166,8 +193,13 @@ public class AutomaticBrightnessControllerTest {
                             }
 
                             @Override
+                            public long elapsedRealtime() {
+                                return mClock.now() + mClockSleepOffset;
+                            }
+
+                            @Override
                             public long getSensorEventScaleTime() {
-                                return mClock.now() + ANDROID_SLEEP_TIME;
+                                return mClock.now() + mClockSleepOffset;
                             }
                         };
                     }
@@ -176,22 +208,18 @@ public class AutomaticBrightnessControllerTest {
                 () -> { }, mTestLooper.getLooper(), mSensorManager, mLightSensor,
                 brightnessMappingStrategyMap, LIGHT_SENSOR_WARMUP_TIME, BRIGHTNESS_MIN_FLOAT,
                 BRIGHTNESS_MAX_FLOAT, DOZE_SCALE_FACTOR, LIGHT_SENSOR_RATE,
-                INITIAL_LIGHT_SENSOR_RATE, applyDebounce ? BRIGHTENING_LIGHT_DEBOUNCE_CONFIG : 0,
-                applyDebounce ? DARKENING_LIGHT_DEBOUNCE_CONFIG : 0,
-                applyDebounce ? BRIGHTENING_LIGHT_DEBOUNCE_CONFIG_IDLE : 0,
-                applyDebounce ? DARKENING_LIGHT_DEBOUNCE_CONFIG_IDLE : 0,
+                INITIAL_LIGHT_SENSOR_RATE, autoBrightnessConfigData,
                 RESET_AMBIENT_LUX_AFTER_WARMUP_CONFIG,
                 mAmbientBrightnessThresholds, mScreenBrightnessThresholds,
                 mAmbientBrightnessThresholdsIdle, mScreenBrightnessThresholdsIdle,
-                mContext, mBrightnessRangeController, mBrightnessClamperController,
+                mContext, mHbmController, mBrightnessClamperController,
                 useHorizon ? AMBIENT_LIGHT_HORIZON_SHORT : 1,
-                useHorizon ? AMBIENT_LIGHT_HORIZON_LONG : 10000, userLux, userNits,
-                mDisplayManagerFlags
+                useHorizon ? AMBIENT_LIGHT_HORIZON_LONG : 10000, userLux, userNits
         );
 
-        when(mBrightnessRangeController.getCurrentBrightnessMax()).thenReturn(
+        when(mHbmController.getCurrentBrightnessMax()).thenReturn(
                 BRIGHTNESS_MAX_FLOAT);
-        when(mBrightnessRangeController.getCurrentBrightnessMin()).thenReturn(
+        when(mHbmController.getCurrentBrightnessMin()).thenReturn(
                 BRIGHTNESS_MIN_FLOAT);
         // Disable brightness throttling by default. Individual tests can enable it as needed.
         when(mBrightnessClamperController.getMaxBrightness()).thenReturn(BRIGHTNESS_MAX_FLOAT);
@@ -820,8 +848,8 @@ public class AutomaticBrightnessControllerTest {
         // can also affect the floating-point comparison resolution.
         float minBrightness = 0.01f;
         float maxBrightness = 0.25f;
-        when(mBrightnessRangeController.getCurrentBrightnessMax()).thenReturn(maxBrightness);
-        when(mBrightnessRangeController.getCurrentBrightnessMin()).thenReturn(minBrightness);
+        when(mHbmController.getCurrentBrightnessMax()).thenReturn(maxBrightness);
+        when(mHbmController.getCurrentBrightnessMin()).thenReturn(minBrightness);
 
         float twoPercentLux = 40;
         float twoPercent = 0.02f;
@@ -1228,10 +1256,9 @@ public class AutomaticBrightnessControllerTest {
     }
 
     @Test
-    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeFalse_scaleScreenOn()
-            throws Exception {
-        when(mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)).thenReturn(
-                true);
+    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeFalse_scaleScreenOn() {
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy, true);
 
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
@@ -1265,10 +1292,9 @@ public class AutomaticBrightnessControllerTest {
     }
 
     @Test
-    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeTrue_notScaleScreenOn()
-            throws Exception {
-        when(mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)).thenReturn(
-                true);
+    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeTrue_notScaleScreenOn() {
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy, true);
 
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
@@ -1301,10 +1327,9 @@ public class AutomaticBrightnessControllerTest {
     }
 
     @Test
-    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeTrue_scaleScreenDoze()
-            throws Exception {
-        when(mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)).thenReturn(
-                true);
+    public void testAutoBrightnessInDoze_useNormalBrightnessForDozeTrue_scaleScreenDoze() {
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy, true);
 
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
@@ -1492,5 +1517,107 @@ public class AutomaticBrightnessControllerTest {
                 (mClock.now() + ANDROID_SLEEP_TIME) * NANO_SECONDS_MULTIPLIER));
         assertEquals(Math.abs(mController.getAmbientLux() - prevLux), mController.getLuxDelta(),
                 EPSILON);
+    }
+
+    @Test
+    public void testShortTermModelTimesOutAfterSuspend() throws Exception {
+        ArgumentCaptor<SensorEventListener> listenerCaptor =
+                ArgumentCaptor.forClass(SensorEventListener.class);
+        verify(mSensorManager).registerListener(listenerCaptor.capture(), eq(mLightSensor),
+                eq(INITIAL_LIGHT_SENSOR_RATE * 1000), any(Handler.class));
+        SensorEventListener listener = listenerCaptor.getValue();
+
+        // Sensor reads 123 lux,
+        listener.onSensorChanged(createSensorEvent(mLightSensor, 123));
+        // User sets brightness to 100 (0.5f)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ true, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ true);
+
+        // Set timeout to 2 seconds
+        final long timeout = 2000L;
+        when(mBrightnessMappingStrategy.getShortTermModelTimeout()).thenReturn(timeout);
+
+        // Clear invocations to start counting from now
+        clearInvocations(mBrightnessMappingStrategy);
+
+        // Go to sleep (non-interactive)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ false, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_OFF, Display.STATE_OFF,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ false);
+
+        // Simulate suspend: elapsed realtime advances, but uptime does not.
+        mClockSleepOffset += timeout + 1000; // Suspend for timeout + 1s (3 seconds total elapsed)
+
+        mTestLooper.dispatchAll(); // Ensure no pending messages fired (uptime didn't advance)
+
+        // Wake up (interactive)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ false, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ false);
+
+        when(mBrightnessMappingStrategy.shouldResetShortTermModel(
+                anyFloat(), anyFloat())).thenReturn(true);
+
+        // Trigger sensor event to cause maybeReset to be evaluated
+        listener.onSensorChanged(createSensorEvent(mLightSensor, 123));
+        mTestLooper.dispatchAll();
+
+        // Verify that the short term model was reset
+        verify(mBrightnessMappingStrategy, times(1)).clearUserDataPoints();
+    }
+
+    @Test
+    public void testShortTermModelDoesntTimeOutAfterSuspend() throws Exception {
+        ArgumentCaptor<SensorEventListener> listenerCaptor =
+                ArgumentCaptor.forClass(SensorEventListener.class);
+        verify(mSensorManager).registerListener(listenerCaptor.capture(), eq(mLightSensor),
+                eq(INITIAL_LIGHT_SENSOR_RATE * 1000), any(Handler.class));
+        SensorEventListener listener = listenerCaptor.getValue();
+
+        // Sensor reads 123 lux,
+        listener.onSensorChanged(createSensorEvent(mLightSensor, 123));
+        // User sets brightness to 100 (0.5f)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ true, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ true);
+
+        // Set timeout to 2 seconds
+        final long timeout = 2000L;
+        when(mBrightnessMappingStrategy.getShortTermModelTimeout()).thenReturn(timeout);
+
+        // Clear invocations to start counting from now
+        clearInvocations(mBrightnessMappingStrategy);
+
+        // Go to sleep (non-interactive)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ false, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_OFF, Display.STATE_OFF,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ false);
+
+        // Simulate suspend: elapsed realtime advances, but uptime does not.
+        mClockSleepOffset += timeout - 1000; // Suspend for timeout - 1s (1 second total elapsed)
+
+        mTestLooper.dispatchAll();
+
+        // Wake up (interactive)
+        mController.configure(AUTO_BRIGHTNESS_ENABLED, /* configuration= */ null,
+                /* brightness= */ 0.5f, /* userChangedBrightness= */ false, /* adjustment= */ 0,
+                /* userChanged= */ false, DisplayPowerRequest.POLICY_BRIGHT, Display.STATE_ON,
+                /* useNormalBrightnessForDoze= */ false, /* shouldResetShortTermModel= */ false);
+
+        when(mBrightnessMappingStrategy.shouldResetShortTermModel(
+                anyFloat(), anyFloat())).thenReturn(true);
+
+        // Trigger sensor event
+        listener.onSensorChanged(createSensorEvent(mLightSensor, 123));
+        mTestLooper.dispatchAll();
+
+        // Verify that the short term model was NOT reset
+        verify(mBrightnessMappingStrategy, never()).clearUserDataPoints();
     }
 }

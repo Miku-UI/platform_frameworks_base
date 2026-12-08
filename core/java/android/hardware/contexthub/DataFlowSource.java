@@ -18,6 +18,7 @@ package android.hardware.contexthub;
 
 import android.annotation.DurationMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -66,7 +67,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>The user shares access to the data flow with offload sinks by calling {@link
  * DataFlowSource#shareDataFlow(HubEndpointInfo, DataFlowNewDataAlertPolicy, boolean)}. If
  * confirmation that the sink received the data flow is required, the user may use {@link
- * DataFlowSource#shareDataFlowOverSession(HubEndpointInfo, DataFlowNewAlertDataPolicy, boolean,
+ * DataFlowSource#shareDataFlowOverSession(HubEndpointInfo, DataFlowNewDataAlertPolicy, boolean,
  * HubEndpointSession, HubMessage)}.
  *
  * <p>Once a data flow has been successfully shared with a sink, the user can be notified when the
@@ -82,8 +83,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * available. If a user wants to ensure that a new sink receives some data, it must use a separate
  * mechanism, possibly messages over a open session, to ensure that the sink has initialized before
  * pushing that data.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_FMCQ_API)
@@ -173,10 +172,11 @@ public final class DataFlowSource implements AutoCloseable {
      * implementation will ensure that once the sink starts to read, it will receive new data alerts
      * per {@code newDataAlertPolicy}.
      *
-     * <p>If the framework detects that a sink is no longer reading from a data flow, it will notify
-     * the user via a {@link DataFlowCallback#onDataFlowSourceEvent(DataFlowSource, int,
-     * SourceEventData)} event of type {@link DataFlowCallback#SOURCE_EVENT_SINK_GONE}. If desired,
-     * the user can reshare the data flow with the sink using this method.
+     * <p>If the framework detects that a sink is no longer reading from a data flow, it will
+     * notify the user via a {@link DataFlowCallback#onDataFlowSourceEvent(DataFlowSource, int,
+     * DataFlowCallback.SourceEventData)} event of type {@link
+     * DataFlowCallback#SOURCE_EVENT_SINK_GONE}. If desired, the user can reshare the data
+     * flow with the sink using this method.
      *
      * <p>This class safely handles the case that a sink crashes, automatically releasing resources
      * associated with the sink. If the user wants to respond to the sink crashing, they can
@@ -389,19 +389,21 @@ public final class DataFlowSource implements AutoCloseable {
             long now = SystemClock.elapsedRealtime();
             final long endTime = (timeout == null) ? Long.MAX_VALUE : now + timeout.toMillis();
             do {
-                // Create a future to capture any alerts from this point.
+                CompletableFuture<Void> notificationFuture = new CompletableFuture<>();
                 synchronized (mNotificationLock) {
-                    mNotificationFuture = new CompletableFuture<>();
+                    mNotificationFuture = notificationFuture;
                 }
+
                 if (mEndpoint.sourcePush(mRegion, data, /* allOrNothing= */ true) > 0) {
                     return;
                 }
+
                 // Wait for a notification if the data couldn't be pushed.
                 if (timeout == null) {
-                    mNotificationFuture.join();
+                    notificationFuture.join();
                 } else {
                     try {
-                        mNotificationFuture.get(
+                        notificationFuture.get(
                                 endTime - now, java.util.concurrent.TimeUnit.MILLISECONDS);
                     } catch (InterruptedException | ExecutionException e) {
                         // Ignore.
@@ -560,7 +562,8 @@ public final class DataFlowSource implements AutoCloseable {
      * @param event The event to notify for this source.
      * @return true if the event was handled, false otherwise.
      */
-    /** @hide */
+
+    @Hide
     boolean onNotificationCallback(int event) {
         synchronized (mNotificationLock) {
             if (event == DataFlowCallback.SOURCE_EVENT_WRITABLE && mNotificationFuture != null) {
@@ -574,9 +577,8 @@ public final class DataFlowSource implements AutoCloseable {
 
     /**
      * Package-private implementation of {@link #close()}.
-     *
-     * @hide
      */
+    @Hide
     /* package */ void closeInternal() {
         if (mClosed) {
             return;
@@ -624,21 +626,23 @@ public final class DataFlowSource implements AutoCloseable {
     private void pushDataAsyncRunnable(@NonNull AsyncState state) {
         boolean success = false;
         Throwable error = null;
+        CompletableFuture<Void> notificationFuture = new CompletableFuture<>();
         synchronized (mNotificationLock) {
             if (state != mAsyncState) {
                 // The operation has been cancelled. The ApiGuard will have already been closed.
                 return;
             }
+            mNotificationFuture = notificationFuture;
             try {
                 success = mEndpoint.sourcePush(mRegion, state.mData, /* allOrNothing= */ true) > 0;
-                if (success) {
-                    // Prevent a concurrent cancellation from triggering.
-                    mAsyncState = null;
-                }
             } catch (Throwable t) {
                 error = t;
-                // Prevent a concurrent cancellation from triggering.
-                mAsyncState = null;
+            } finally {
+                if (success || error != null) {
+                    // Prevent a concurrent cancellation from triggering.
+                    mAsyncState = null;
+                    mNotificationFuture = null;
+                }
             }
         }
         // Try to propagate any error back to the user.
@@ -664,12 +668,9 @@ public final class DataFlowSource implements AutoCloseable {
             return;
         }
         // Set up a new async wait for the data.
-        synchronized (mNotificationLock) {
-            mNotificationFuture = new CompletableFuture<>();
-            var unused =
-                    mNotificationFuture.thenRunAsync(
-                            () -> pushDataAsyncRunnable(state), state.mExecutor);
-        }
+        var unused =
+                notificationFuture.thenRunAsync(
+                        () -> pushDataAsyncRunnable(state), state.mExecutor);
     }
 
     private ApiGuard acquireApiGuard() {

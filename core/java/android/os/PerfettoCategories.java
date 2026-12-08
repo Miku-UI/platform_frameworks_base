@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
@@ -32,18 +33,14 @@ import java.util.List;
  *
  * These categories are used to group trace events and allow users to enable or disable
  * specific groups of events when collecting a trace.
- *
- * @hide
  */
+@Hide
 @RavenwoodKeepWholeClass
 public final class PerfettoCategories {
     private PerfettoCategories() {}
 
     @NonNull
     public static final PerfettoTrace.Category MQ_CATEGORY = new PerfettoTrace.Category("mq");
-
-    @NonNull
-    public static final PerfettoTrace.Category GFX_CATEGORY = new PerfettoTrace.Category("gfx");
 
     @NonNull
     public static final PerfettoTrace.Category JOB_SCHEDULER_CATEGORY =
@@ -69,12 +66,20 @@ public final class PerfettoCategories {
             new PerfettoTrace.Category("proc_state_counter");
 
     @NonNull
-    public static final PerfettoTrace.Category BROADCASTS_CATEGORY =
-            new PerfettoTrace.Category("broadcasts");
+    public static final PerfettoTrace.Category BROADCAST_CATEGORY =
+            new PerfettoTrace.Category("broadcast");
 
     @NonNull
     public static final PerfettoTrace.Category FREEZER_CATEGORY =
             new PerfettoTrace.Category("freezer");
+
+    @NonNull public static final String PROC_LIFECYCLE_TRACK_NAME = "proc_lifecycle";
+
+    @NonNull public static final String PROC_STATE_TRACK_NAME = "proc_state";
+
+    @NonNull public static final String BROADCAST_TRACK_NAME = "broadcast";
+
+    @NonNull public static final String FREEZER_TRACK_NAME = "freezer";
 
     @NonNull
     public static final PerfettoTrace.Category ANR_CATEGORY =
@@ -85,21 +90,84 @@ public final class PerfettoCategories {
             new PerfettoTrace.Category("bitmap");
 
     @NonNull
+    public static final PerfettoTrace.Category NET_POLICY_CATEGORY =
+            new PerfettoTrace.Category("net_policy");
+
+    @NonNull
+    public static final PerfettoTrace.Category SERVICE_STATE_CATEGORY =
+            new PerfettoTrace.Category("service_state");
+
+    @NonNull
+    public static final PerfettoTrace.Category PROVIDER_STATE_CATEGORY =
+            new PerfettoTrace.Category("provider_state");
+
+    @NonNull
+    public static final PerfettoTrace.Category SYSUI_TRACK_GROUPS_CATEGORY =
+            new PerfettoTrace.Category("sysui.track_groups");
+
+    /**
+     * Category for tracing all capability updates in CapabilityController.
+     * Mainly used for local debugging.
+     */
+    @NonNull
+    public static final PerfettoTrace.Category DEBUG_CAPABILITY_CATEGORY =
+            new PerfettoTrace.Category("debug.capability");
+
+    /**
+     * Category for tracing validation events in ProcessStateController,
+     * such as comparisons between the new controllers and the legacy OomAdjuster.
+     */
+    @NonNull
+    public static final PerfettoTrace.Category PSC_VALIDATION_CATEGORY =
+            new PerfettoTrace.Category("psc_validation");
+
+    @NonNull
+    public static final PerfettoTrace.Category DEBUG_RELAYOUT =
+            new PerfettoTrace.Category("debug.relayout");
+
+    @NonNull
+    public static final PerfettoTrace.Category VIEW_INVALIDATION_CATEGORY =
+            new PerfettoTrace.Category("debug.view_invalidation");
+
+    /**
+     * Category for identifying leaking animations.
+     * This category enables tracing of frame callback lifecycles and tracking
+     * of potentially leaked animators that run excessively.
+     */
+    @NonNull
+    public static final PerfettoTrace.Category ANIMATION_LEAKS =
+            new PerfettoTrace.Category("debug.animation_leaks");
+
+    /**
+     * List of all Perfetto categories used by the Android framework.
+     *
+     * <p>This list is used to register all framework categories with the Perfetto backend.
+     * NOTE: Do not add new categories which are dupes of atrace categories.
+     */
+    @NonNull
     public static final List<PerfettoTrace.Category> ALL_CATEGORIES =
             Collections.unmodifiableList(Arrays.asList(
                     // go/keep-sorted start
+                    ANIMATION_LEAKS,
                     ANR_CATEGORY,
                     BIG_LOCKS_CATEGORY,
                     BITMAP_CATEGORY,
-                    BROADCASTS_CATEGORY,
+                    BROADCAST_CATEGORY,
                     CC_CATEGORY,
+                    DEBUG_CAPABILITY_CATEGORY,
+                    DEBUG_RELAYOUT,
                     FREEZER_CATEGORY,
-                    GFX_CATEGORY,
                     JOB_SCHEDULER_CATEGORY,
                     MQ_CATEGORY,
+                    NET_POLICY_CATEGORY,
                     PROC_LIFECYCLE_CATEGORY,
                     PROC_STATE_CATEGORY,
-                    PROC_STATE_COUNTER_CATEGORY
+                    PROC_STATE_COUNTER_CATEGORY,
+                    PROVIDER_STATE_CATEGORY,
+                    PSC_VALIDATION_CATEGORY,
+                    SERVICE_STATE_CATEGORY,
+                    SYSUI_TRACK_GROUPS_CATEGORY,
+                    VIEW_INVALIDATION_CATEGORY
                     // go/keep-sorted end
     ));
 
@@ -111,6 +179,8 @@ public final class PerfettoCategories {
      */
     @SuppressLint("UnflaggedApi")
     public static void registerCategories() {
+        Trace.nativeRegisterWithPerfetto();
+        // TODO(b/498251413): Move this code elsewhere.
         for (PerfettoTrace.Category category : ALL_CATEGORIES) {
             category.register();
         }

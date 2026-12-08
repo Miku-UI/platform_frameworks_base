@@ -20,6 +20,7 @@ import static android.app.ActivityThread.DEBUG_CONFIGURATION;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -39,6 +40,7 @@ import android.hardware.display.DisplayManagerGlobal;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.Trace;
+import android.ravenwood.annotation.RavenwoodIgnore;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.ravenwood.annotation.RavenwoodReplace;
 import android.ravenwood.annotation.RavenwoodThrow;
@@ -54,6 +56,7 @@ import android.view.DisplayAdjustments;
 import android.view.DisplayInfo;
 import android.window.WindowContext;
 
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 
@@ -71,7 +74,7 @@ import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.function.Function;
 
-/** @hide */
+@Hide
 @RavenwoodKeepWholeClass
 public class ResourcesManager {
     static final String TAG = "ResourcesManager";
@@ -166,14 +169,19 @@ public class ResourcesManager {
         final var currentAppInfo = application != null ? application.getApplicationInfo() : null;
         final var sharedLibAssets = new SharedLibraryAssets(appInfo, currentAppInfo);
         synchronized (mLock) {
+            // TODO(b/40830414): Consolidate applyAllPendingAppInfoUpdates and appendLibAssetsLocked
+            // into a single update pass to avoid recreating ResourcesImpl objects twice.
+            // We need to make sure all queued path updates are applied here; otherwise, they can be
+            // delayed for too long.
+            applyAllPendingAppInfoUpdates();
             if (mSharedLibAssetsMap.containsKey(uniqueId)) {
                 Slog.v(TAG, "Package resources' paths for uniqueId: " + uniqueId
                         + " has already been registered, this is a no-op.");
                 return;
             }
             mSharedLibAssetsMap.put(uniqueId, sharedLibAssets);
-            appendLibAssetsLocked(sharedLibAssets);
-            Slog.v(TAG, "The following library key has been added: "
+            appendLibAssetsLocked(sharedLibAssets, mSharedLibAssetsMap.size());
+            Slog.v(TAG, "The following library key has been added: " + uniqueId + " -> "
                     + sharedLibAssets.getResourcesKey());
         }
     }
@@ -432,6 +440,7 @@ public class ResourcesManager {
                 if (key.isPathReferenced(path)) {
                     ResourcesImpl resImpl = mResourceImpls.removeAt(i).get();
                     if (resImpl != null) {
+                        resImpl.setResourcesKey(null);
                         implsToFlush.add(resImpl);
                     }
                 }
@@ -469,12 +478,17 @@ public class ResourcesManager {
         return getDisplayMetrics(mResDisplayId, DisplayAdjustments.DEFAULT_DISPLAY_ADJUSTMENTS);
     }
 
+    @RavenwoodIgnore(reason = "Make ResourcesManager independent from DisplayManagerGlobal")
+    private static DisplayManagerGlobal getDisplayManager() {
+        return DisplayManagerGlobal.getInstance();
+    }
+
     /**
      * public so that tests can access and override
      */
     @VisibleForTesting
     public @NonNull DisplayMetrics getDisplayMetrics(int displayId, DisplayAdjustments da) {
-        final DisplayManagerGlobal displayManagerGlobal = DisplayManagerGlobal.getInstance();
+        final DisplayManagerGlobal displayManagerGlobal = getDisplayManager();
         final DisplayMetrics dm = new DisplayMetrics();
         final DisplayInfo displayInfo = displayManagerGlobal != null
                 ? displayManagerGlobal.getDisplayInfo(displayId) : null;
@@ -495,7 +509,7 @@ public class ResourcesManager {
      * apparent display.
      */
     private DisplayMetrics getDisplayMetrics(Configuration config) {
-        final DisplayManagerGlobal displayManagerGlobal = DisplayManagerGlobal.getInstance();
+        final DisplayManagerGlobal displayManagerGlobal = getDisplayManager();
         final DisplayMetrics dm = new DisplayMetrics();
         final DisplayInfo displayInfo = displayManagerGlobal != null
                 ? displayManagerGlobal.getDisplayInfo(mResDisplayId) : null;
@@ -548,6 +562,7 @@ public class ResourcesManager {
      * @param displayId display Id.
      * @param resources The {@link Resources} backing the display adjustments.
      */
+    @RavenwoodThrow(blockedBy = DisplayManagerGlobal.class)
     public Display getAdjustedDisplay(final int displayId, Resources resources) {
         final DisplayManagerGlobal dm = DisplayManagerGlobal.getInstance();
         if (dm == null) {
@@ -623,7 +638,21 @@ public class ResourcesManager {
         if (mApplicationOwnedApks.contains(key.path)) {
             flags |= ApkAssets.PROPERTY_DISABLE_INCREMENTAL_HARDENING;
         }
-        apkAssets = loadApkAssetsRaw(key, flags);
+        try {
+            apkAssets = loadApkAssetsRaw(key, flags);
+        } catch (IOException e) {
+            // Fallback: If loading from disk fails because the file was deleted/unlinked during
+            // a package update, reuse the open in-memory ApkAssets from cache if available.
+            if (apkAssetsRef != null) {
+                final ApkAssets cached = apkAssetsRef.get();
+                if (cached != null) {
+                    Slog.w(TAG, "Failed to load ApkAssets from disk for path: " + key.path
+                            + ", reusing cached in-memory instance", e);
+                    return cached;
+                }
+            }
+            throw e;
+        }
 
         synchronized (mCachedApkAssets) {
             if (Flags.resourcesManagerCacheLeakCleanup()) {
@@ -770,9 +799,7 @@ public class ResourcesManager {
         return count;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void dump(String prefix, PrintWriter printWriter) {
         final int references;
         final int resImpls;
@@ -829,7 +856,6 @@ public class ResourcesManager {
 
         final DisplayMetrics displayMetrics = getDisplayMetrics(generateDisplayId(key), daj);
         final ResourcesImpl impl = new ResourcesImpl(assets, displayMetrics, config, daj, true);
-
         if (DEBUG) {
             Slog.d(TAG, "- creating impl=" + impl + " with key: " + key);
         }
@@ -872,6 +898,7 @@ public class ResourcesManager {
      * @param key The key to match.
      * @return a ResourcesImpl object matching the key.
      */
+    @GuardedBy("mLock")
     private @Nullable ResourcesImpl findOrCreateResourcesImplForKeyLocked(
             @NonNull ResourcesKey key) {
         return findOrCreateResourcesImplForKeyLocked(key, /* apkSupplier */ null);
@@ -881,6 +908,7 @@ public class ResourcesManager {
      * Variant of {@link #findOrCreateResourcesImplForKeyLocked(ResourcesKey)} that attempts to
      * load ApkAssets from a {@link ApkAssetsSupplier} when creating a new ResourcesImpl.
      */
+    @GuardedBy("mLock")
     private @Nullable ResourcesImpl findOrCreateResourcesImplForKeyLocked(
             @NonNull ResourcesKey key, @Nullable ApkAssetsSupplier apkSupplier) {
         cleanupResourceImplsLocked();
@@ -890,23 +918,34 @@ public class ResourcesManager {
         if (impl == null || impl.getAppliedSharedLibsHash() != mSharedLibAssetsMap.size()) {
             impl = createResourcesImpl(key, apkSupplier);
             if (impl != null) {
-                if (Flags.resourcesManagerCacheLeakCleanup()) {
-                    mResourceImpls.put(key, new ResourcesImplWeakReference(impl,
-                            mResourcesImplQueue, key));
-                } else {
-                    mResourceImpls.put(key, new WeakReference<>(impl));
-                }
+                addResourceImplToMapLocked(key, impl);
             }
         }
         return impl;
+    }
+
+    @GuardedBy("mLock")
+    private void addResourceImplToMapLocked(@NonNull ResourcesKey key,
+            @NonNull ResourcesImpl impl) {
+        impl.setResourcesKey(key);
+        if (Flags.resourcesManagerCacheLeakCleanup()) {
+            mResourceImpls.put(key, new ResourcesImplWeakReference(impl, mResourcesImplQueue, key));
+        } else {
+            mResourceImpls.put(key, new WeakReference<>(impl));
+        }
     }
 
     /**
      * Find the ResourcesKey that this ResourcesImpl object is associated with.
      * @return the ResourcesKey or null if none was found.
      */
+    @GuardedBy("mLock")
     private @Nullable ResourcesKey findKeyForResourceImplLocked(
             @NonNull ResourcesImpl resourceImpl) {
+        final ResourcesKey key = resourceImpl.getResourcesKey();
+        if (key != null) {
+            return key;
+        }
         int refCount = mResourceImpls.size();
         for (int i = 0; i < refCount; i++) {
             WeakReference<ResourcesImpl> weakImplRef = mResourceImpls.valueAt(i);
@@ -1756,7 +1795,7 @@ public class ResourcesManager {
      * to append, and combines them together. In case when the original key already contains all
      * those paths this function returns null, otherwise it makes a new ResourcesKey object.
      */
-    private @Nullable ResourcesKey createNewResourceKeyIfNeeded(
+    private static @Nullable ResourcesKey createNewResourceKeyIfNeeded(
             @NonNull ResourcesKey original, @NonNull ResourcesKey library) {
         final var collector = new PathCollector(original);
         collector.appendKey(library);
@@ -1766,7 +1805,8 @@ public class ResourcesManager {
     /**
      * Append the newly registered shared library asset paths to all existing resources objects.
      */
-    private void appendLibAssetsLocked(@NonNull SharedLibraryAssets libAssets) {
+    @GuardedBy("mLock")
+    private void appendLibAssetsLocked(@NonNull SharedLibraryAssets libAssets, int libsHash) {
         // Record the ResourcesImpl's that need updating, and what ResourcesKey they should
         // update to.
         final ArrayMap<ResourcesImpl, ResourcesKey> updatedResourceKeys = new ArrayMap<>();
@@ -1779,19 +1819,23 @@ public class ResourcesManager {
                 Slog.w(TAG, "Found a null ResourcesImpl, skipped.");
                 continue;
             }
-            if (!impl.getAssets().isUpToDate()) {
-                Slog.w(TAG, "Assets are not up to date, skipped.");
-                continue;
-            }
-
+            // We used to check for the up-to-date assets before updating them, but that is
+            // race-prone in case of a no-kill split installation where the app directory changes
+            // and all paths are invalid, plus all overlay idmaps get regenerated with the different
+            // target path. Better to try updating everything and catch errors.
             final var newKey = createNewResourceKeyIfNeeded(key, libAssets.getResourcesKey());
             if (newKey != null) {
                 updatedResourceKeys.put(impl, newKey);
+            } else {
+                // The impl object's paths are already correct - make sure it also has
+                // the shared libs hash up to date.
+                impl.updateAppliedSharedLibsHash(libsHash);
             }
         }
         redirectAllResourcesToNewImplLocked(updatedResourceKeys);
     }
 
+    @GuardedBy("mLock")
     private void applyNewResourceDirsLocked(@Nullable final String[] oldSourceDirs,
             @NonNull final ApplicationInfo appInfo) {
         try {
@@ -1880,6 +1924,7 @@ public class ResourcesManager {
         }
     }
 
+    @GuardedBy("mLock")
     private void redirectResourcesToNewImplLocked(
             @NonNull final ArrayMap<ResourcesImpl, ResourcesKey> updatedResourceKeys) {
         // Bail early if there is no work to do.
@@ -1928,12 +1973,24 @@ public class ResourcesManager {
     }
 
     // Another redirect function which will loop through all Resources in the process, even the ones
-    // the app created outside of the regular Android Runtime, and reload their ResourcesImpl if it
+    // the app created outside the regular Android Runtime, and reload their ResourcesImpl if it
     // needs a shared library asset paths update.
+    @GuardedBy("mLock")
     private void redirectAllResourcesToNewImplLocked(
             @NonNull final ArrayMap<ResourcesImpl, ResourcesKey> updatedResourceKeys) {
         cleanupReferences(mAllResourceReferences, mAllResourceReferencesQueue);
 
+        final ArraySet<ResourcesImpl> managedImpls = new ArraySet<>();
+        final int implCount = mResourceImpls.size();
+        for (int i = 0; i < implCount; i++) {
+            final WeakReference<ResourcesImpl> weakImplRef = mResourceImpls.valueAt(i);
+            final ResourcesImpl impl = weakImplRef != null ? weakImplRef.get() : null;
+            if (impl != null) {
+                managedImpls.add(impl);
+            }
+        }
+
+        final ArrayMap<ResourcesImpl, ResourcesImpl> fallbackClones = new ArrayMap<>();
         // Update any references to ResourcesImpl that require reloading.
         final int resourcesCount = mAllResourceReferences.size();
         for (int i = 0; i < resourcesCount; i++) {
@@ -1942,34 +1999,72 @@ public class ResourcesManager {
             if (r == null) {
                 continue;
             }
-            final ResourcesKey key = updatedResourceKeys.get(r.getImpl());
+            final ResourcesImpl oldImpl = r.getImpl();
+            if (oldImpl == null) {
+                continue;
+            }
+
+            // The fallback lookup only succeeds when we already know nothing else will.
+            final ResourcesImpl cached = fallbackClones.get(oldImpl);
+            if (cached != null) {
+                r.setImpl(cached);
+                continue;
+            }
+
+            final ResourcesKey key = updatedResourceKeys.get(oldImpl);
             if (key != null) {
                 final ResourcesImpl impl = findOrCreateResourcesImplForKeyLocked(key);
                 if (impl != null) {
                     r.setImpl(impl);
                 } else {
-                    Slog.w(TAG, "failed to redirect ResourcesImpl, left untouched, for a key "
-                            + key);
+                    Slog.w(TAG, "failed to redirect ResourcesImpl, cloning directly. Key: " + key);
+                    // Fallback if reconstructing ResourcesImpl from disk/cache fails
+                    // (e.g. unlinked APKs with a cache miss in mCachedApkAssets, missing
+                    // splits in multi-split apps, or ResourcesLoader failures). Clones the
+                    // active in-memory AssetManager to retain open file descriptors and
+                    // append the shared library.
+                    cloneAndUpdateResourcesImplLocked(r, fallbackClones, key);
                 }
             } else {
-                // ResourcesKey is null which means the ResourcesImpl could belong to a
-                // Resources created by application through Resources constructor and was not
-                // managed by ResourcesManager, so the ResourcesImpl needs to be recreated to
-                // have shared library asset paths appended if there are any.
-                final ResourcesImpl oldImpl = r.getImpl();
-                if (oldImpl != null) {
-                    final AssetManager oldAssets = oldImpl.getAssets();
-                    // ResourcesImpl constructor will help to append shared library asset paths.
-                    if (oldAssets != AssetManager.getSystem()) {
-                        if (oldAssets.isUpToDate()) {
-                            final ResourcesImpl newImpl = new ResourcesImpl(oldImpl);
-                            r.setImpl(newImpl);
-                        } else {
-                            Slog.w(TAG, "Skip appending shared library asset paths for "
-                                    + "the Resources as its assets are not up to date.");
-                        }
-                    }
+                // ResourcesKey is null which means the ResourcesImpl could belong to:
+                // 1. A managed Resources object that did not require updates.
+                // 2. An unmanaged Resources object created via the Resources constructor.
+                //
+                // For case 1, we don't need to do anything as it's unaffected.
+                // For case 2, we must recreate the ResourcesImpl to ensure shared
+                // library paths are appended.
+                final AssetManager oldAssets = oldImpl.getAssets();
+                final boolean isSystem = oldAssets == AssetManager.getSystem();
+                final boolean isManaged = !isSystem && managedImpls.contains(oldImpl);
+                if (!isSystem && !isManaged) {
+                    cloneAndUpdateResourcesImplLocked(r, fallbackClones, /* key */ null);
                 }
+            }
+        }
+    }
+
+    /**
+     * Fallback when reconstructing a {@link ResourcesImpl} from disk/cache fails (e.g.
+     * base/split APKs unlinked during background updates that miss
+     * {@code mCachedApkAssets}, or {@link ResourcesLoader} initialization failures).
+     *
+     * <p>Clones the live in-memory {@link AssetManager} from {@code res} to preserve
+     * already-open file descriptors while appending the registered shared library assets.
+     */
+    @GuardedBy("mLock")
+    private void cloneAndUpdateResourcesImplLocked(@NonNull Resources res,
+            @NonNull ArrayMap<ResourcesImpl, ResourcesImpl> fallbackClones, ResourcesKey key) {
+        final ResourcesImpl oldImpl = res.getImpl();
+        if (oldImpl != null && oldImpl.getAssets() != AssetManager.getSystem()) {
+            try {
+                final ResourcesImpl newImpl = new ResourcesImpl(oldImpl);
+                res.setImpl(newImpl);
+                if (key != null) {
+                    addResourceImplToMapLocked(key, newImpl);
+                }
+                fallbackClones.put(oldImpl, newImpl);
+            } catch (Exception e) {
+                Slog.w(TAG, "failed to clone ResourcesImpl with key " + key, e);
             }
         }
     }

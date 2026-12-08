@@ -32,6 +32,10 @@ import static android.view.Display.HdrCapabilities.HDR_TYPE_HDR10;
 
 import static com.android.server.display.TestUtilsKt.createSensor;
 import static com.android.server.display.TestUtilsKt.createSensorEvent;
+import static com.android.server.display.config.DisplayDeviceConfigTestUtilsKt.createBlockingZone;
+import static com.android.server.display.config.DisplayDeviceConfigTestUtilsKt.createDefaultRefreshRateData;
+import static com.android.server.display.config.DisplayDeviceConfigTestUtilsKt.createLowPowerData;
+import static com.android.server.display.config.DisplayDeviceConfigTestUtilsKt.createRefreshRateData;
 import static com.android.server.display.utils.TestUtilsKt.createLastValueAmbientFilter;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -70,7 +74,6 @@ import android.os.IThermalEventListener;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.os.Temperature;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
@@ -99,8 +102,6 @@ import com.android.server.display.DisplayDeviceConfig;
 import com.android.server.display.ModeRequestManager;
 import com.android.server.display.config.IdleScreenRefreshRateTimeoutLuxThresholdPoint;
 import com.android.server.display.config.RefreshRateData;
-import com.android.server.display.feature.DisplayManagerFlags;
-import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.mode.DisplayModeDirector.BrightnessObserver;
 import com.android.server.display.mode.DisplayModeDirector.DesiredDisplayModeSpecs;
 import com.android.server.display.utils.AmbientFilter;
@@ -112,6 +113,7 @@ import com.android.server.testutils.FakeDeviceConfigInterface;
 import junitparams.JUnitParamsRunner;
 import junitparams.Parameters;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.ClassRule;
 import org.junit.Rule;
@@ -126,28 +128,26 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @SmallTest
 @RunWith(JUnitParamsRunner.class)
-@EnableFlags(Flags.FLAG_ENABLE_WORK_DURATIONS)
 public class DisplayModeDirectorTest {
     @ClassRule
     public static final SetFlagsRule.ClassRule mClassRule = new SetFlagsRule.ClassRule();
     @Rule public final SetFlagsRule mSetFlagsRule = mClassRule.createSetFlagsRule();
-    private static final RefreshRateData EMPTY_REFRESH_RATE_DATA = new RefreshRateData(
-            /* defaultRefreshRate= */ 0,
-            /* defaultPeakRefreshRate= */ 0,
-            /* defaultRefreshRateInHbmHdr= */ 0,
-            /* defaultRefreshRateInHbmSunlight= */ 0,
-            /* defaultWorkDurations= */ null,
-            /* lowPowerSupportedModes= */ List.of(),
-            /* lowLightBlockingZoneSupportedModes= */ List.of(),
-            /* lowPowerWorkDurations= */ null);
+    private static final RefreshRateData EMPTY_REFRESH_RATE_DATA = createRefreshRateData(
+            createDefaultRefreshRateData(/* defaultRefreshRate= */ 0,
+                    /* defaultPeakRefreshRate= */ 0,
+                    /* defaultLowBlockingZoneRefreshRate= */ 0,
+                    /* defaultHighBlockingZoneRefreshRate= */ 0,
+                    /* workDurations= */ null));
 
     public static Collection<Object[]> getAppRequestedSizeTestCases() {
         var appRequestedSizeTestCases = Arrays.asList(new Object[][] {
@@ -270,6 +270,7 @@ public class DisplayModeDirectorTest {
     private static final String TAG = "DisplayModeDirectorTest";
     private static final boolean DEBUG = false;
     private static final float FLOAT_TOLERANCE = 0.01f;
+    private static final long TIMEOUT_MILLIS = 1000L;
 
     private static final Display.Mode DEFAULT_MODE_60 = new Display.Mode(
             /*modeId=*/60, /*width=*/1900, /*height=*/1900, 60);
@@ -307,8 +308,6 @@ public class DisplayModeDirectorTest {
     @Mock
     public DisplayManagerInternal mDisplayManagerInternalMock;
     @Mock
-    private DisplayManagerFlags mDisplayManagerFlags;
-    @Mock
     private ModeRequestManager mModeRequestManagerMock;
     @Mock
     private DisplayModeDirector.DisplayDeviceConfigProvider mDisplayDeviceConfigProvider;
@@ -332,6 +331,11 @@ public class DisplayModeDirectorTest {
         mHandler = new Handler(Looper.getMainLooper());
         mInjector.setEnabledDisplays(Map.of(DISPLAY_ID, Display.TYPE_INTERNAL,
                 DISPLAY_ID_2, Display.TYPE_INTERNAL));
+    }
+
+    @After
+    public void tearDown() {
+        waitForIdleSync();
     }
 
     private DisplayModeDirector createDirectorFromRefreshRateArray(
@@ -363,7 +367,7 @@ public class DisplayModeDirectorTest {
             Display.Mode defaultMode, int[] displayIds) {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.setLoggingEnabled(true);
         setupModesForDisplays(director, displayIds , modes, defaultMode);
@@ -1038,7 +1042,7 @@ public class DisplayModeDirectorTest {
     public void testStaleAppRequestSize() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         Display.Mode[] modes = new Display.Mode[] {
                 new Display.Mode(1, 1280, 720, 60),
@@ -1260,7 +1264,7 @@ public class DisplayModeDirectorTest {
 
         ArgumentCaptor<SensorEventListener> sensorListenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        Mockito.verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        Mockito.verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         sensorListenerCaptor.capture(),
                         eq(lightSensor),
@@ -1328,7 +1332,7 @@ public class DisplayModeDirectorTest {
     public void testLockFps_DisplayWithOneMode() throws Exception {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -1371,7 +1375,7 @@ public class DisplayModeDirectorTest {
 
         ArgumentCaptor<SensorEventListener> sensorListenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        Mockito.verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        Mockito.verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         sensorListenerCaptor.capture(),
                         eq(lightSensor),
@@ -1507,13 +1511,25 @@ public class DisplayModeDirectorTest {
 
         // Set the DisplayDeviceConfig
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
-        when(ddcMock.getRefreshRateData()).thenReturn(EMPTY_REFRESH_RATE_DATA);
-        when(ddcMock.getDefaultHighBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getHighDisplayBrightnessThresholds()).thenReturn(new float[] { 200 });
-        when(ddcMock.getHighAmbientBrightnessThresholds()).thenReturn(new float[] { 8000 });
-        when(ddcMock.getDefaultLowBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getLowDisplayBrightnessThresholds()).thenReturn(new float[] {});
-        when(ddcMock.getLowAmbientBrightnessThresholds()).thenReturn(new float[] {});
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
+        RefreshRateData rrd = createRefreshRateData(
+                EMPTY_REFRESH_RATE_DATA.defaultData(),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] {},
+                        /* ambientBrightnessThresholds= */ new float[] {}
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] { 200 },
+                        /* ambientBrightnessThresholds= */ new float[] { 8000 }
+                )
+        );
+        when(ddcMock.getRefreshRateData()).thenReturn(rrd);
 
         director.defaultDisplayDeviceUpdated(ddcMock); // set the ddc
 
@@ -1525,7 +1541,7 @@ public class DisplayModeDirectorTest {
         // Get the sensor listener so that we can give it new light sensor events
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         listenerCaptor.capture(),
                         eq(lightSensor),
@@ -1536,9 +1552,26 @@ public class DisplayModeDirectorTest {
         assertEquals(null, director.getBrightnessObserver().getIdleScreenRefreshRateConfig());
 
         // Configure DDC with idle screen timeout
-        when(ddcMock.getIdleScreenRefreshRateTimeoutLuxThresholdPoint())
-                .thenReturn(List.of(getIdleScreenRefreshRateTimeoutLuxThresholdPoint(6, 1000),
-                        getIdleScreenRefreshRateTimeoutLuxThresholdPoint(100, 800)));
+        rrd = createRefreshRateData(
+                EMPTY_REFRESH_RATE_DATA.defaultData(),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] {},
+                        /* ambientBrightnessThresholds= */ new float[] {}
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] { 200 },
+                        /* ambientBrightnessThresholds= */ new float[] { 8000 }
+                ),
+                new RefreshRateData.IdleScreenTimeoutData(List.of(
+                        getIdleScreenRefreshRateTimeoutLuxThresholdPoint(6, 1000),
+                        getIdleScreenRefreshRateTimeoutLuxThresholdPoint(100, 800)))
+        );
+        when(ddcMock.getRefreshRateData()).thenReturn(rrd);
         director.defaultDisplayDeviceUpdated(ddcMock); // set the updated ddc
 
         // The sensor subscription is attempted again to load the idle screen refresh rate config
@@ -1575,16 +1608,29 @@ public class DisplayModeDirectorTest {
 
         // Set the thresholds for High Zone
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
-        when(ddcMock.getRefreshRateData()).thenReturn(EMPTY_REFRESH_RATE_DATA);
-        when(ddcMock.getDefaultHighBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getHighDisplayBrightnessThresholds()).thenReturn(new float[] { 200 });
-        when(ddcMock.getHighAmbientBrightnessThresholds()).thenReturn(new float[] { 8000 });
-        when(ddcMock.getDefaultLowBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getLowDisplayBrightnessThresholds()).thenReturn(new float[] {});
-        when(ddcMock.getLowAmbientBrightnessThresholds()).thenReturn(new float[] {});
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
+        RefreshRateData rrd = createRefreshRateData(
+                EMPTY_REFRESH_RATE_DATA.defaultData(),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] {},
+                        /* ambientBrightnessThresholds= */ new float[] {}
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] { 200 },
+                        /* ambientBrightnessThresholds= */ new float[] { 8000 },
+                        /* thermalMapId= */ "high_thermal"
+                )
+        );
+        when(ddcMock.getRefreshRateData()).thenReturn(rrd);
 
         // Set the thermal condition for refresh rate range
-        when(ddcMock.getHighBlockingZoneThermalMap()).thenReturn(
+        when(ddcMock.getThermalRefreshRateThrottlingData("high_thermal")).thenReturn(
                 new SparseArray<RefreshRateRange>() {{
                     put(Temperature.THROTTLING_CRITICAL, new RefreshRateRange(60, 60));
                 }}
@@ -1608,7 +1654,7 @@ public class DisplayModeDirectorTest {
         // Get the sensor listener so that we can give it new light sensor events
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         listenerCaptor.capture(),
                         eq(lightSensor),
@@ -1676,16 +1722,29 @@ public class DisplayModeDirectorTest {
 
         // Set the thresholds for Low Zone
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
-        when(ddcMock.getRefreshRateData()).thenReturn(EMPTY_REFRESH_RATE_DATA);
-        when(ddcMock.getDefaultLowBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getHighDisplayBrightnessThresholds()).thenReturn(new float[] { 200 });
-        when(ddcMock.getHighAmbientBrightnessThresholds()).thenReturn(new float[] { 8000 });
-        when(ddcMock.getDefaultLowBlockingZoneRefreshRate()).thenReturn(90);
-        when(ddcMock.getLowDisplayBrightnessThresholds()).thenReturn(new float[] { 10 });
-        when(ddcMock.getLowAmbientBrightnessThresholds()).thenReturn(new float[] { 10 });
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
+        RefreshRateData rrd = createRefreshRateData(
+                EMPTY_REFRESH_RATE_DATA.defaultData(),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] { 10 },
+                        /* ambientBrightnessThresholds= */ new float[] { 10 },
+                        /* thermalMapId= */ "low_thermal"
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 90,
+                        /* displayBrightnessThresholds= */ new float[] { 200 },
+                        /* ambientBrightnessThresholds= */ new float[] { 8000 }
+                )
+        );
+        when(ddcMock.getRefreshRateData()).thenReturn(rrd);
 
         // Set the thermal condition for refresh rate range
-        when(ddcMock.getLowBlockingZoneThermalMap()).thenReturn(
+        when(ddcMock.getThermalRefreshRateThrottlingData("low_thermal")).thenReturn(
                 new SparseArray<RefreshRateRange>() {{
                     put(Temperature.THROTTLING_CRITICAL, new RefreshRateRange(60, 60));
                 }}
@@ -1709,7 +1768,7 @@ public class DisplayModeDirectorTest {
         // Get the sensor listener so that we can give it new light sensor events
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         listenerCaptor.capture(),
                         eq(lightSensor),
@@ -1766,7 +1825,7 @@ public class DisplayModeDirectorTest {
     public void testPeakRefreshRate_FlagEnabled() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -1847,7 +1906,7 @@ public class DisplayModeDirectorTest {
         mInjector.setEnabledDisplays(Map.of(DISPLAY_ID, Display.TYPE_EXTERNAL));
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -1903,7 +1962,7 @@ public class DisplayModeDirectorTest {
     public void testPeakRefreshRate_DisplayChanged() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
         mInjector.mDisplayInfo.supportedModes = new Display.Mode[] {
@@ -1941,7 +2000,7 @@ public class DisplayModeDirectorTest {
     public void testPeakRefreshRate_UserSwitch() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -2030,7 +2089,7 @@ public class DisplayModeDirectorTest {
     public void testMinRefreshRate_FlagEnabled() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -2110,7 +2169,7 @@ public class DisplayModeDirectorTest {
     public void testMinRefreshRate_DisplayChanged() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
         mInjector.mDisplayInfo.supportedModes = new Display.Mode[] {
@@ -2149,7 +2208,7 @@ public class DisplayModeDirectorTest {
     public void testMinRefreshRate_UserSwitch() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -2205,7 +2264,7 @@ public class DisplayModeDirectorTest {
     public void testPeakAndMinRefreshRate_FlagEnabled_DisplayWithOneMode() {
         DisplayModeDirector director =
                 new DisplayModeDirector(mContext, mHandler, mInjector,
-                        mDisplayManagerFlags, mDisplayDeviceConfigProvider,
+                        mDisplayDeviceConfigProvider,
                         mModeRequestManagerMock);
         director.getBrightnessObserver().setDefaultDisplayState(Display.STATE_ON);
 
@@ -2275,7 +2334,7 @@ public class DisplayModeDirectorTest {
         waitForIdleSync();
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         listenerCaptor.capture(),
                         eq(lightSensor),
@@ -3269,13 +3328,13 @@ public class DisplayModeDirectorTest {
 
         // Set the skin temperature to critical and verify that we added a vote.
         listener.notifyThrottling(getSkinTemp(Temperature.THROTTLING_CRITICAL));
-        BackgroundThread.getHandler().runWithScissors(() -> { }, 500 /*timeout*/);
+        waitForBackgroundThread();
         vote = director.getVote(DISPLAY_ID, Vote.PRIORITY_SKIN_TEMPERATURE);
         assertVoteForRenderFrameRateRange(vote, 0f, 60f);
 
         // Set the skin temperature to severe and verify that the vote is gone.
         listener.notifyThrottling(getSkinTemp(Temperature.THROTTLING_SEVERE));
-        BackgroundThread.getHandler().runWithScissors(() -> { }, 500 /*timeout*/);
+        waitForBackgroundThread();
         vote = director.getVote(DISPLAY_ID, Vote.PRIORITY_SKIN_TEMPERATURE);
         assertNull(vote);
     }
@@ -3339,32 +3398,36 @@ public class DisplayModeDirectorTest {
 
         // Notify that the default display is updated, such that DisplayDeviceConfig has new values
         DisplayDeviceConfig displayDeviceConfig = mock(DisplayDeviceConfig.class);
-        RefreshRateData refreshRateData = new RefreshRateData(
-                /* defaultRefreshRate= */ 60,
-                /* defaultPeakRefreshRate= */ 65,
-                /* defaultRefreshRateInHbmHdr= */ 65,
-                /* defaultRefreshRateInHbmSunlight= */ 75,
-                /* defaultWorkDurations= */ null,
-                /* lowPowerSupportedModes= */ List.of(),
-                /* lowLightBlockingZoneSupportedModes= */ List.of(),
-                /* lowPowerWorkDurations= */ null);
+        when(displayDeviceConfig.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
         List<IdleScreenRefreshRateTimeoutLuxThresholdPoint>
                 idleScreenRefreshRateTimeoutLuxThresholdPoints =
                 List.of(getIdleScreenRefreshRateTimeoutLuxThresholdPoint(0, 1500),
                         getIdleScreenRefreshRateTimeoutLuxThresholdPoint(50, 1000));
+        RefreshRateData refreshRateData = createRefreshRateData(
+                createDefaultRefreshRateData(
+                        /* refreshRate= */ 60,
+                        /* peakRefreshRate= */ 65,
+                        /* refreshRateInHbmHdr= */ 65,
+                        /* refreshRateInHbmSunlight= */ 75,
+                        /* workDurations= */ null),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 50,
+                        /* displayBrightnessThresholds= */ new float[]{0.025f},
+                        /* ambientBrightnessThresholds= */ new float[]{30}
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 55,
+                        /* displayBrightnessThresholds= */ new float[]{0.21f},
+                        /* ambientBrightnessThresholds= */ new float[]{2100}
+                ),
+                new RefreshRateData
+                        .IdleScreenTimeoutData(idleScreenRefreshRateTimeoutLuxThresholdPoints)
+        );
         when(displayDeviceConfig.getRefreshRateData()).thenReturn(refreshRateData);
-        when(displayDeviceConfig.getDefaultLowBlockingZoneRefreshRate()).thenReturn(50);
-        when(displayDeviceConfig.getDefaultHighBlockingZoneRefreshRate()).thenReturn(55);
-        when(displayDeviceConfig.getLowDisplayBrightnessThresholds())
-                .thenReturn(new float[]{0.025f});
-        when(displayDeviceConfig.getLowAmbientBrightnessThresholds())
-                .thenReturn(new float[]{30});
-        when(displayDeviceConfig.getHighDisplayBrightnessThresholds())
-                .thenReturn(new float[]{0.21f});
-        when(displayDeviceConfig.getHighAmbientBrightnessThresholds())
-                .thenReturn(new float[]{2100});
-        when(displayDeviceConfig.getIdleScreenRefreshRateTimeoutLuxThresholdPoint())
-                .thenReturn(idleScreenRefreshRateTimeoutLuxThresholdPoints);
         director.defaultDisplayDeviceUpdated(displayDeviceConfig);
 
         // Verify the new values are from the freshly loaded DisplayDeviceConfig.
@@ -3470,7 +3533,7 @@ public class DisplayModeDirectorTest {
         waitForIdleSync();
         ArgumentCaptor<SensorEventListener> listenerCaptor =
                 ArgumentCaptor.forClass(SensorEventListener.class);
-        verify(sensorManager, Mockito.timeout(TimeUnit.SECONDS.toMillis(1)))
+        verify(sensorManager, Mockito.timeout(TIMEOUT_MILLIS))
                 .registerListener(
                         listenerCaptor.capture(),
                         eq(lightSensorOne),
@@ -3478,13 +3541,25 @@ public class DisplayModeDirectorTest {
                         any(Handler.class));
 
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
-        when(ddcMock.getRefreshRateData()).thenReturn(EMPTY_REFRESH_RATE_DATA);
-        when(ddcMock.getDefaultLowBlockingZoneRefreshRate()).thenReturn(50);
-        when(ddcMock.getDefaultHighBlockingZoneRefreshRate()).thenReturn(55);
-        when(ddcMock.getLowDisplayBrightnessThresholds()).thenReturn(new float[]{0.025f});
-        when(ddcMock.getLowAmbientBrightnessThresholds()).thenReturn(new float[]{30});
-        when(ddcMock.getHighDisplayBrightnessThresholds()).thenReturn(new float[]{0.21f});
-        when(ddcMock.getHighAmbientBrightnessThresholds()).thenReturn(new float[]{2100});
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
+        RefreshRateData rrd = createRefreshRateData(
+                createDefaultRefreshRateData(),
+                createLowPowerData(),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 50,
+                        /* displayBrightnessThresholds= */ new float[]{0.025f},
+                        /* ambientBrightnessThresholds= */ new float[]{30}
+                ),
+                createBlockingZone(
+                        /* supportedModes= */ java.util.Collections.emptyList(),
+                        /* defaultRefreshRate= */ 55,
+                        /* displayBrightnessThresholds= */ new float[]{0.21f},
+                        /* ambientBrightnessThresholds= */ new float[]{2100}
+                )
+        );
+        when(ddcMock.getRefreshRateData()).thenReturn(rrd);
 
         mContext.getOrCreateTestableResources().addOverride(
                 com.android.internal.R.integer.config_displayWhiteBalanceBrightnessFilterHorizon,
@@ -3775,14 +3850,15 @@ public class DisplayModeDirectorTest {
             boolean expectVote,
             boolean expectedAllowHdr) {
 
-        when(mInjector.isUserPreferredHdrModeAllowed()).thenReturn(isUserPreferredHdrModeAllowed);
+        mInjector.setUserPreferredHdrModeAllowed(isUserPreferredHdrModeAllowed);
 
         mInjector.setEnabledDisplays(Map.of(DISPLAY_ID, displayType));
 
         DisplayModeDirector director = createDirectorFromFpsRange(60, 90);
         director.start(createMockSensorManager());
+        waitForIdleSync();
 
-        when(mInjector.getUserPreferredHdrMode(DISPLAY_ID)).thenReturn(userPreference);
+        mInjector.setUserPreferredHdrMode(DISPLAY_ID, userPreference);
         director.setUserPreferredHdrMode(DISPLAY_ID, userPreference);
         waitForIdleSync();
 
@@ -3807,11 +3883,12 @@ public class DisplayModeDirectorTest {
 
         DisplayModeDirector director = createDirectorFromModeArray(modes, sdrMode);
         director.start(createMockSensorManager());
+        waitForIdleSync();
         assertThat(director.getDesiredDisplayModeSpecs(DISPLAY_ID).baseModeId).isEqualTo(0);
 
         // Set preference to SDR_ONLY
         int sdrOnly = HDR_PREFERENCE_SDR_ONLY;
-        when(mInjector.getUserPreferredHdrMode(DISPLAY_ID)).thenReturn(sdrOnly);
+        mInjector.setUserPreferredHdrMode(DISPLAY_ID, sdrOnly);
         director.setUserPreferredHdrMode(DISPLAY_ID, sdrOnly);
         waitForIdleSync();
 
@@ -3819,7 +3896,7 @@ public class DisplayModeDirectorTest {
 
         // Set preference to allow both HDR and SDR mode
         int allowHdrSdr = HDR_PREFERENCE_HDR_ALLOWED;
-        when(mInjector.getUserPreferredHdrMode(DISPLAY_ID)).thenReturn(allowHdrSdr);
+        mInjector.setUserPreferredHdrMode(DISPLAY_ID, allowHdrSdr);
         director.setUserPreferredHdrMode(DISPLAY_ID, allowHdrSdr);
         waitForIdleSync();
 
@@ -3838,6 +3915,7 @@ public class DisplayModeDirectorTest {
 
         DisplayModeDirector director = createDirectorFromModeArray(modes, hdrMode);
         director.start(createMockSensorManager());
+        waitForIdleSync();
 
         SparseArray<Vote> votes = new SparseArray<>();
         // Inject a vote that allows HDR
@@ -3866,8 +3944,10 @@ public class DisplayModeDirectorTest {
         WorkDuration workDurations = new WorkDuration(10500000,
                 16600000, 16600000);
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
-        RefreshRateData rrd = new RefreshRateData(60, 65, 65, 75,
-                /* defaultWorkDurations= */ workDurations, List.of(), List.of(), null);
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
+        RefreshRateData rrd = createRefreshRateData(
+                createDefaultRefreshRateData(60, 65, 65, 75, workDurations));
         when(ddcMock.getRefreshRateData()).thenReturn(rrd);
         SparseArray<DisplayDeviceConfig> configs = new SparseArray<>();
         configs.put(DISPLAY_ID, ddcMock);
@@ -3879,7 +3959,7 @@ public class DisplayModeDirectorTest {
         supportedModes.put(DISPLAY_ID, new Display.Mode[]{mode});
 
         DisplayModeDirector director = new DisplayModeDirector(mContext, mHandler, mInjector,
-                mDisplayManagerFlags, mDisplayDeviceConfigProvider, mModeRequestManagerMock);
+                mDisplayDeviceConfigProvider, mModeRequestManagerMock);
         director.injectDisplayDeviceConfigByDisplay(configs);
         director.injectDefaultModeByDisplay(defaultModesByDisplay);
         director.injectSupportedModesByDisplay(supportedModes);
@@ -3896,6 +3976,8 @@ public class DisplayModeDirectorTest {
         WorkDuration workDurations = new WorkDuration(11500000,
                 17600000, 17600000);
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
         SparseArray<DisplayDeviceConfig> configs = new SparseArray<>();
         configs.put(DISPLAY_ID, ddcMock);
         SparseArray<Display.Mode> defaultModesByDisplay = new SparseArray<>();
@@ -3906,7 +3988,7 @@ public class DisplayModeDirectorTest {
         supportedModes.put(DISPLAY_ID, new Display.Mode[]{mode});
 
         DisplayModeDirector director = new DisplayModeDirector(mContext, mHandler, mInjector,
-                mDisplayManagerFlags, mDisplayDeviceConfigProvider, mModeRequestManagerMock);
+                mDisplayDeviceConfigProvider, mModeRequestManagerMock);
         director.injectDisplayDeviceConfigByDisplay(configs);
         director.injectDefaultModeByDisplay(defaultModesByDisplay);
         director.injectSupportedModesByDisplay(supportedModes);
@@ -3927,6 +4009,8 @@ public class DisplayModeDirectorTest {
         // Set up DisplayDeviceConfig and DisplayModeDirector mocks.
         WorkDuration workDurations = new WorkDuration(10, 10, 10);
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
         SparseArray<DisplayDeviceConfig> configs = new SparseArray<>();
         configs.put(DISPLAY_ID, ddcMock);
         SparseArray<Display.Mode> defaultModesByDisplay = new SparseArray<>();
@@ -3937,7 +4021,7 @@ public class DisplayModeDirectorTest {
         supportedModes.put(DISPLAY_ID, new Display.Mode[]{mode});
 
         DisplayModeDirector director = new DisplayModeDirector(mContext, mHandler, mInjector,
-                mDisplayManagerFlags, mDisplayDeviceConfigProvider, mModeRequestManagerMock);
+                mDisplayDeviceConfigProvider, mModeRequestManagerMock);
         director.injectDisplayDeviceConfigByDisplay(configs);
         director.injectDefaultModeByDisplay(defaultModesByDisplay);
         director.injectSupportedModesByDisplay(supportedModes);
@@ -3959,6 +4043,8 @@ public class DisplayModeDirectorTest {
         WorkDuration lowPowerWorkDurations = new WorkDuration(10, 10, 10);
         WorkDuration thermalWorkDurations = new WorkDuration(20, 20, 20);
         DisplayDeviceConfig ddcMock = mock(DisplayDeviceConfig.class);
+        when(ddcMock.getSensorsConfigData()).thenReturn(
+                com.android.server.display.config.SensorsConfigData.loadDefaultValues());
         SparseArray<DisplayDeviceConfig> configs = new SparseArray<>();
         configs.put(DISPLAY_ID, ddcMock);
         SparseArray<Display.Mode> defaultModesByDisplay = new SparseArray<>();
@@ -3968,7 +4054,7 @@ public class DisplayModeDirectorTest {
         supportedModes.put(DISPLAY_ID, new Display.Mode[]{mode});
 
         DisplayModeDirector director = new DisplayModeDirector(mContext, mHandler, mInjector,
-                mDisplayManagerFlags, mDisplayDeviceConfigProvider, mModeRequestManagerMock);
+                mDisplayDeviceConfigProvider, mModeRequestManagerMock);
         director.injectDisplayDeviceConfigByDisplay(configs);
         director.injectDefaultModeByDisplay(defaultModesByDisplay);
         director.injectSupportedModesByDisplay(supportedModes);
@@ -4201,7 +4287,22 @@ public class DisplayModeDirectorTest {
     }
 
     private void waitForIdleSync() {
-        mHandler.runWithScissors(() -> { }, 500 /*timeout*/);
+        waitForHandler(mHandler);
+    }
+
+    private void waitForBackgroundThread() {
+        waitForHandler(BackgroundThread.getHandler());
+    }
+
+    private void waitForHandler(Handler handler) {
+        final CountDownLatch latch = new CountDownLatch(1);
+        handler.post(() -> { latch.countDown(); });
+        try {
+            assertThat(latch.await(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
     }
 
     public static class FakesInjector implements DisplayModeDirector.Injector {
@@ -4217,6 +4318,10 @@ public class DisplayModeDirectorTest {
 
         private ContentObserver mPeakRefreshRateObserver;
         private ContentObserver mMinRefreshRateObserver;
+        private boolean mUserPreferredHdrModeAllowed = true;
+        // Maps display ID to the user-preferred HDR mode
+        // (defaults to HDR_PREFERENCE_HDR_ALLOWED)
+        private final Map<Integer, Integer> mUserPreferredHdrModes = new HashMap<>();
 
         FakesInjector() {
             this(null, null, null);
@@ -4244,6 +4349,14 @@ public class DisplayModeDirectorTest {
             mEnabledDisplays = mDisplays.values().stream()
                 .filter(display -> enabledDisplayTypes.containsKey(display.getDisplayId()))
                 .toArray(size -> new Display[size]);
+        }
+
+        void setUserPreferredHdrModeAllowed(boolean allowed) {
+            mUserPreferredHdrModeAllowed = allowed;
+        }
+
+        void setUserPreferredHdrMode(int displayId, int userPreferredHdrMode) {
+            mUserPreferredHdrModes.put(displayId, userPreferredHdrMode);
         }
 
         @NonNull
@@ -4309,7 +4422,7 @@ public class DisplayModeDirectorTest {
 
         @Override
         public int getUserPreferredHdrMode(int displayId) {
-            return HDR_PREFERENCE_HDR_ALLOWED;
+            return mUserPreferredHdrModes.getOrDefault(displayId, HDR_PREFERENCE_HDR_ALLOWED);
         }
 
         @Override
@@ -4328,7 +4441,7 @@ public class DisplayModeDirectorTest {
 
         @Override
         public boolean isUserPreferredHdrModeAllowed() {
-            return true;
+            return mUserPreferredHdrModeAllowed;
         }
 
         @Override

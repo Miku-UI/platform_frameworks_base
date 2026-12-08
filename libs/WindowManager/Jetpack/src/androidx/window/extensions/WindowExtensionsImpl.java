@@ -79,12 +79,7 @@ class WindowExtensionsImpl implements WindowExtensions {
      */
     @VisibleForTesting
     static int getExtensionsVersionCurrentPlatform() {
-        if (Flags.deviceEngagementMode()) {
-            // Device engagement mode is the only major feature for v10.
-            return EXTENSIONS_VERSION_V10;
-        } else {
-            return EXTENSIONS_VERSION_V9;
-        }
+        return EXTENSIONS_VERSION_V10;
     }
 
     private String generateLogMessage() {
@@ -98,7 +93,6 @@ class WindowExtensionsImpl implements WindowExtensions {
         return logBuilder.toString();
     }
 
-    // TODO(b/241126279) Introduce constants to better version functionality
     @Override
     public int getVendorApiLevel() {
         final int levelOverride = getLevelOverride();

@@ -16,6 +16,8 @@
 
 package com.android.internal.inputmethod;
 
+import static android.view.Display.INVALID_DISPLAY;
+
 import android.annotation.Nullable;
 import android.view.View;
 import android.view.WindowManager;
@@ -27,6 +29,7 @@ import java.util.StringJoiner;
 /**
  * Provides useful methods for debugging.
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class InputMethodDebug {
 
     /**
@@ -94,6 +97,8 @@ public final class InputMethodDebug {
                 return "SWITCH_IME_FAILED";
             case UnbindReason.SWITCH_USER:
                 return "SWITCH_USER";
+            case UnbindReason.SWITCH_USER_PROFILE_WARM:
+                return "SWITCH_USER_PROFILE_WARM";
             default:
                 return "Unknown=" + reason;
         }
@@ -305,6 +310,16 @@ public final class InputMethodDebug {
                 return "IME_REQUESTED_CHANGED_LISTENER";
             case SoftInputShowHideReason.HIDE_FOR_BUBBLES_WHEN_LOCKED:
                 return "HIDE_FOR_BUBBLES_WHEN_LOCKED";
+            case SoftInputShowHideReason.ISP_UPDATE_CLIENT_VISIBILITY:
+                return "ISP_UPDATE_CLIENT_VISIBILITY";
+            case SoftInputShowHideReason.ISP_ON_ANIMATING_TYPES_CHANGED:
+                return "ISP_ON_ANIMATING_TYPES_CHANGED";
+            case SoftInputShowHideReason.ISP_UPDATE_CONTROL_FOR_TARGET:
+                return "ISP_UPDATE_CONTROL_FOR_TARGET";
+            case SoftInputShowHideReason.DISPLAY_SHOW_INSETS:
+                return "DISPLAY_SHOW_INSETS";
+            case SoftInputShowHideReason.DISPLAY_HIDE_INSETS:
+                return "DISPLAY_HIDE_INSETS";
             default:
                 return "Unknown=" + reason;
         }
@@ -350,12 +365,19 @@ public final class InputMethodDebug {
         if (view == null) {
             return "null";
         }
+        int displayId = INVALID_DISPLAY;
+        try {
+            displayId = view.getContext().getDisplayId();
+        } catch (AbstractMethodError e) {
+            // Too bad, this Context probably doesn't implement getDisplayId().
+            // This may happen for apps with target API level lower than 30. See bug 551914928.
+        }
         final StringBuilder sb = new StringBuilder();
         sb.append(view);
         sb.append(",focus=" + view.hasFocus());
         sb.append(",windowFocus=" + view.hasWindowFocus());
         sb.append(",window=" + view.getWindowToken());
-        sb.append(",displayId=" + view.getContext().getDisplayId());
+        sb.append(",displayId=" + displayId);
         sb.append(",temporaryDetach=" + view.isTemporarilyDetached());
         sb.append(",hasImeFocus=" + view.hasImeFocus());
 

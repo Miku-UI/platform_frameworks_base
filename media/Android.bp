@@ -24,8 +24,8 @@ aidl_interface {
     unstable: true,
     local_include_dir: "aidl",
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
-        "latest_android_media_soundtrigger_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
+        "system_android_media_soundtrigger_types_import_interface",
     ],
     backend: {
         java: {
@@ -57,28 +57,10 @@ aidl_interface {
     },
 }
 
-genrule {
-    name: "statslog-audio-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module audio" +
-        " --javaPackage com.android.media.audio.metrics --javaClass AudioAtomsLog",
-    out: ["com/android/server/audio/metrics/AudioAtomsLog.java"],
-}
-
-java_library_static {
+java_atomslog_library {
     name: "statsd_audio_java_gen",
-    srcs: [
-        ":statslog-audio-java-gen",
-    ],
-    libs: [
-        "androidx.annotation_annotation",
-    ],
+    atoms_module: "audio",
+    package_name: "com.android.media.audio.metrics",
+    class_name: "AudioAtomsLog",
+    sdk_version: "system_current",
 }
-
-// TODO: broken
-// java_atomslog_library {
-//     name: "statsd_audio_java_gen",
-//     atoms_module: "audio",
-//     package_name: "com.android.media.audio.metrics",
-//     class_name: "AudioAtomsLog",
-// }

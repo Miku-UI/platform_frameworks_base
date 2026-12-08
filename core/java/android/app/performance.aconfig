@@ -47,3 +47,71 @@ flag {
     description: "Enables a callback that warns an application when it is at risk of an ANR."
     bug: "459887078"
 }
+
+flag {
+    name: "memory_limiter_app_exitinfo"
+    namespace: "system_performance"
+    is_exported: true
+    description: "The memory limiter kills with an explicit exit-info reason."
+    bug: "502575138"
+}
+
+flag {
+     name: "app_start_info_timestamp_npe_fix"
+     namespace: "system_performance"
+     description: "Defensively handle null keys and values in ApplicationStartInfo timestamps when writing to Parcel."
+     bug: "483877307"
+     metadata {
+         purpose: PURPOSE_BUGFIX
+     }
+}
+
+flag {
+     name: "app_start_info_truncate_after_read"
+     namespace: "system_performance"
+     description: "Truncate the list of start info records after reading to respect the max capacity."
+     bug: "507147160"
+     metadata {
+         purpose: PURPOSE_BUGFIX
+     }
+}
+
+flag {
+    name: "memory_budgets_enabled"
+    namespace: "system_performance"
+    description: "Memory Budgets and associated APIs and system behaviors are enabled."
+    bug: "504140421"
+    is_exported: true
+}
+
+flag {
+    name: "app_start_info_26q4"
+    namespace: "system_performance"
+    description: "Enables new non-api functionality for 26q4."
+    bug: "522365029"
+}
+
+flag {
+     namespace: "system_performance"
+     name: "app_start_info_source_timestamp"
+     description: "Control ApplicationStartInfo source timestamp field and API"
+     bug: "438195483"
+     is_exported: true
+}
+
+flag {
+    name: "app_start_info_isolated_process"
+    namespace: "system_performance"
+    description: "Group isolated process starts under their parent app UID."
+    bug: "379090497"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "memory_limiter_ram_tiers"
+    namespace: "system_performance"
+    description: "MemoryLimiter application config supports tiered RAM configurations"
+    bug: "553103592"
+}

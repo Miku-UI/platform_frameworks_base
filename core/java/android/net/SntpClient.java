@@ -16,6 +16,7 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.net.sntp.Duration64;
@@ -51,9 +52,8 @@ import java.util.function.Supplier;
  * </pre>
  *
  * <p>This class is not thread-safe.
- *
- * @hide
  */
+@Hide
 public class SntpClient {
     private static final String TAG = "SntpClient";
     private static final boolean DBG = true;
@@ -94,6 +94,9 @@ public class SntpClient {
     // Details of the NTP server used to obtain the time last.
     @Nullable private InetSocketAddress mServerSocketAddress;
 
+    // The reason for the last NTP failure.
+    @Nullable private String mFailureReason;
+
     private static class InvalidServerReplyException extends Exception {
         public InvalidServerReplyException(String message) {
             super(message);
@@ -132,6 +135,7 @@ public class SntpClient {
                 }
             }
         } catch (UnknownHostException e) {
+            mFailureReason = e.toString();
             Log.w(TAG, "Unknown host: " + host);
             EventLogTags.writeNtpFailure(host, e.toString());
         }
@@ -229,6 +233,7 @@ public class SntpClient {
             mRoundTripTime = roundTripTimeMillis;
             mServerSocketAddress = new InetSocketAddress(address, port);
         } catch (Exception e) {
+            mFailureReason = e.toString();
             EventLogTags.writeNtpFailure(address.toString(), e.toString());
             if (DBG) Log.d(TAG, "request time failed: " + e);
             return false;
@@ -316,6 +321,14 @@ public class SntpClient {
     @Nullable
     public InetSocketAddress getServerSocketAddress() {
         return mServerSocketAddress;
+    }
+
+    /**
+     * Returns the reason for the last NTP failure.
+     */
+    @Nullable
+    public String getFailureReason() {
+        return mFailureReason;
     }
 
     private static void checkValidServerReply(

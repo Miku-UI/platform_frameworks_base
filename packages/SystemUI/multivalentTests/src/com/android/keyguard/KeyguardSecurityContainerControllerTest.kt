@@ -18,6 +18,7 @@ package com.android.keyguard
 import android.app.admin.DevicePolicyManager
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.security.Flags.FLAG_SECURE_LOCK_DEVICE
 import android.telephony.TelephonyManager
@@ -42,6 +43,7 @@ import com.android.keyguard.KeyguardSecurityContainer.UserSwitcherViewMode.UserS
 import com.android.keyguard.KeyguardSecurityModel.SecurityMode
 import com.android.keyguard.domain.interactor.KeyguardKeyboardInteractor
 import com.android.systemui.Flags as AConfigFlags
+import com.android.systemui.Flags.FLAG_USE_ON_DEVICE_ENTERED_FLOW
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.authentication.domain.interactor.AuthenticationInteractor
 import com.android.systemui.authentication.domain.interactor.authenticationInteractor
@@ -60,6 +62,7 @@ import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.flags.FakeFeatureFlags
 import com.android.systemui.flags.Flags
 import com.android.systemui.keyboard.data.repository.FakeKeyboardRepository
+import com.android.systemui.keyguard.domain.interactor.KeyguardSoundInteractorAsyncAdapter
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.domain.interactor.biometricUnlockInteractor
 import com.android.systemui.keyguard.domain.interactor.keyguardDismissTransitionInteractor
@@ -73,9 +76,8 @@ import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
 import com.android.systemui.scene.data.repository.lockDevice
 import com.android.systemui.scene.data.repository.unlockDevice
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.FakeSceneDataSource
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -97,8 +99,6 @@ import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.argThat
 import com.android.systemui.util.mockito.argumentCaptor
 import com.android.systemui.util.mockito.capture
-import com.android.systemui.util.mockito.mock
-import com.android.systemui.util.mockito.whenever
 import com.android.systemui.util.settings.GlobalSettings
 import com.android.systemui.util.time.FakeSystemClock
 import com.android.systemui.util.wrapper.LockPatternCheckerWrapper
@@ -123,12 +123,13 @@ import org.mockito.Captor
 import org.mockito.Mock
 import org.mockito.Mockito.atLeastOnce
 import org.mockito.Mockito.clearInvocations
-import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.reset
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.verify
 import org.mockito.MockitoAnnotations
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
@@ -178,6 +179,8 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
     @Mock private lateinit var bouncerInteractor: BouncerInteractor
     @Mock private lateinit var lockPatternChecker: LockPatternCheckerWrapper
     @Mock private lateinit var mUiLatencyStatsManager: UiLatencyStatsManager
+    @Mock
+    private lateinit var keyguardSoundInteractorAsyncAdapter: KeyguardSoundInteractorAsyncAdapter
 
     @Captor
     private lateinit var keyguardUpdateMonitorCallbackCaptor:
@@ -194,7 +197,7 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
     private lateinit var keyguardPasswordView: KeyguardPasswordView
     private lateinit var testableResources: TestableResources
     private lateinit var kosmos: Kosmos
-    private lateinit var sceneInteractor: SceneInteractor
+    private lateinit var sceneInteractor: LegacySceneInteractor
     private lateinit var keyguardTransitionInteractor: KeyguardTransitionInteractor
     private lateinit var authenticationInteractor: AuthenticationInteractor
     private lateinit var deviceEntryInteractor: DeviceEntryInteractor
@@ -240,9 +243,6 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
         featureFlags.set(Flags.LOCKSCREEN_ENABLE_LANDSCAPE, false)
 
         mSetFlagsRule.enableFlags(AConfigFlags.FLAG_REVAMPED_BOUNCER_MESSAGES)
-        if (!SceneContainerFlag.isEnabled) {
-            mSetFlagsRule.disableFlags(AConfigFlags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
-        }
 
         keyguardPasswordViewController =
             KeyguardPasswordViewController(
@@ -317,6 +317,7 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
                 { kosmos.windowRootViewBlurInteractor },
                 { bouncerInteractor },
                 { kosmos.secureLockDeviceInteractor },
+                { keyguardSoundInteractorAsyncAdapter },
             )
     }
 
@@ -334,6 +335,68 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
                 eq(falsingA11yDelegate),
                 any(),
             )
+    }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(AConfigFlags.FLAG_PLAY_KEYGUARD_SOUNDS_IN_FLEXIGLASS)
+    fun onTrustGranted_playsTrustedSound_sceneContainerEnabled() {
+        underTest.onInit()
+        val callback = registeredKeyguardUpdateMonitorCallback
+
+        val flags = mock<TrustGrantFlags>()
+        whenever(flags.isInitiatedByUser).thenReturn(true)
+
+        callback.onTrustGrantedForCurrentUser(
+            /* dismissKeyguard= */ false,
+            /* newlyUnlocked= */ false,
+            flags,
+            /* message= */ "test",
+        )
+
+        verify(viewMediatorCallback, never()).playTrustedSound()
+        verify(keyguardSoundInteractorAsyncAdapter).playTrustedSound()
+    }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(AConfigFlags.FLAG_PLAY_KEYGUARD_SOUNDS_IN_FLEXIGLASS)
+    fun onTrustGranted_playsTrustedSound_sceneContainerEnabled_flagDisabled() {
+        underTest.onInit()
+        val callback = registeredKeyguardUpdateMonitorCallback
+
+        val flags = mock<TrustGrantFlags>()
+        whenever(flags.isInitiatedByUser).thenReturn(true)
+
+        callback.onTrustGrantedForCurrentUser(
+            /* dismissKeyguard= */ false,
+            /* newlyUnlocked= */ false,
+            flags,
+            /* message= */ "test",
+        )
+
+        verify(viewMediatorCallback).playTrustedSound()
+        verify(keyguardSoundInteractorAsyncAdapter, never()).playTrustedSound()
+    }
+
+    @Test
+    @DisableSceneContainer
+    fun onTrustGranted_playsTrustedSound_sceneContainerDisabled() {
+        underTest.onInit()
+        val callback = registeredKeyguardUpdateMonitorCallback
+
+        val flags = mock<TrustGrantFlags>()
+        whenever(flags.isInitiatedByUser).thenReturn(true)
+
+        callback.onTrustGrantedForCurrentUser(
+            /* dismissKeyguard= */ false,
+            /* newlyUnlocked= */ false,
+            flags,
+            /* message= */ "test",
+        )
+
+        verify(viewMediatorCallback).playTrustedSound()
+        verify(keyguardSoundInteractorAsyncAdapter, never()).playTrustedSound()
     }
 
     @Test
@@ -1045,6 +1108,7 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
             kosmos.biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
             runCurrent()
             fakeSceneDataSource.pause()
@@ -1161,9 +1225,81 @@ class KeyguardSecurityContainerControllerTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_USE_ON_DEVICE_ENTERED_FLOW)
+    fun doesNotDismissKeyguard_whenStartAndStayOnGone_eventFlagEnabled() =
+        kosmos.testScope.runTest {
+            // Upon init, we have never dismisses the keyguard.
+            underTest.onInit()
+            kosmos.unlockDevice()
+            sceneInteractor.changeScene(Scenes.Gone, "reason")
+            runCurrent()
+
+            verify(primaryBouncerInteractor, never())
+                .notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+
+            underTest.onViewAttached()
+
+            runCurrent()
+
+            verify(primaryBouncerInteractor, never())
+                .notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+        }
+
+    @Test
+    @EnableSceneContainer
+    @EnableFlags(FLAG_USE_ON_DEVICE_ENTERED_FLOW)
+    fun dismissesKeyguard_whenSwitchingToGone_eventFlagEnabled() =
+        kosmos.testScope.runTest {
+            // Upon init, we have never dismisses the keyguard.
+            underTest.onInit()
+            runCurrent()
+            kosmos.lockDevice()
+            verify(primaryBouncerInteractor, never())
+                .notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+
+            sceneInteractor.changeScene(Scenes.Lockscreen, "reason")
+            underTest.onViewAttached()
+
+            runCurrent()
+
+            verify(primaryBouncerInteractor, never())
+                .notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+
+            kosmos.unlockDevice()
+            sceneInteractor.changeScene(Scenes.Gone, "reason")
+            runCurrent()
+
+            verify(primaryBouncerInteractor).notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+        }
+
+    @Test
+    @EnableSceneContainer
+    @DisableFlags(FLAG_USE_ON_DEVICE_ENTERED_FLOW)
+    fun dismissesKeyguard_whenStartAndStayOnGone_eventFlagDisabled() =
+        kosmos.testScope.runTest {
+            // Upon init, we have never dismisses the keyguard.
+            underTest.onInit()
+            kosmos.unlockDevice()
+            sceneInteractor.changeScene(Scenes.Gone, "reason")
+            runCurrent()
+
+            verify(primaryBouncerInteractor, never())
+                .notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+
+            // Once the view is attached, we start listening but simply going to the bouncer scene
+            // is not enough to trigger a dismissal of the keyguard.
+            underTest.onViewAttached()
+
+            runCurrent()
+
+            verify(primaryBouncerInteractor).notifyKeyguardAuthenticatedPrimaryAuth(anyInt())
+        }
+
+    @Test
     @DisableSceneContainer
     fun testResetUserSwitcher() {
-        val userSwitcher = mock(View::class.java)
+        val userSwitcher = mock<View>()
         whenever(view.findViewById<View>(R.id.keyguard_bouncer_user_switcher))
             .thenReturn(userSwitcher)
 

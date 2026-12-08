@@ -21,6 +21,7 @@ import android.graphics.Point;
 import android.hardware.OverlayProperties;
 import android.hardware.display.BrightnessConfiguration;
 import android.hardware.display.BrightnessInfo;
+import android.hardware.display.BrightnessRangeOverrideRequest;
 import android.hardware.display.Curve;
 import android.hardware.graphics.common.DisplayDecorationSupport;
 import android.hardware.display.DisplayTopology;
@@ -34,6 +35,7 @@ import android.media.projection.IMediaProjection;
 import android.view.Display.Mode;
 import android.view.DisplayInfo;
 import android.view.Surface;
+import android.window.InputTransferToken;
 
 /** @hide */
 interface IDisplayManager {
@@ -42,6 +44,8 @@ interface IDisplayManager {
     int[] getDisplayIds(boolean includeDisabled);
 
     boolean isUidPresentOnDisplay(int uid, int displayId);
+    boolean canAccessPrivateDisplays(int uid);
+    int getDisplayIdForHostToken(in InputTransferToken inputTransferToken);
 
     void registerCallback(in IDisplayManagerCallback callback);
     void registerCallbackWithEventMask(in IDisplayManagerCallback callback, long eventsMask);
@@ -136,7 +140,7 @@ interface IDisplayManager {
     // CONFIGURE_DISPLAY_BRIGHTNESS, and INTERACT_ACROSS_USER if the user being configured is not
     // the same as the calling user.
     @EnforcePermission("CONFIGURE_DISPLAY_BRIGHTNESS")
-    void setBrightnessConfigurationForUser(in BrightnessConfiguration c, int userId,
+    void setBrightnessConfigurationForUser(in @nullable BrightnessConfiguration c, int userId,
             String packageName);
 
     // Sets the global brightness configuration for a given display. Requires
@@ -170,6 +174,11 @@ interface IDisplayManager {
     // Temporally sets the display brightness mode.
     @EnforcePermission("CONFIGURE_DISPLAY_BRIGHTNESS")
     boolean setTemporaryBrightnessMode(int displayId, int brightnessMode);
+
+    // Set the display brightness range override.
+    @EnforcePermission("CONTROL_DISPLAY_BRIGHTNESS")
+    void setBrightnessRangeOverride(int displayId,
+           in BrightnessRangeOverrideRequest request, in IBinder token);
 
     // Saves the display brightness.
     @EnforcePermission("CONTROL_DISPLAY_BRIGHTNESS")
@@ -252,6 +261,10 @@ interface IDisplayManager {
     // Disable a connected display that is enabled.
     @EnforcePermission("MANAGE_DISPLAYS")
     void disableConnectedDisplay(int displayId);
+
+    // force enable app requested resolution switching or default
+    void setAppRequestEnabledForTesting(boolean enabled);
+
 
     // Request to power display OFF or reset it to a power state it supposed to have.
     @EnforcePermission("MANAGE_DISPLAYS")

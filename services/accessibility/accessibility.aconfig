@@ -1,22 +1,28 @@
 package: "com.android.server.accessibility"
 container: "system"
 
-# NOTE: Keep alphabetized to help limit merge conflicts from multiple simultaneous editors.
+# NOTE: This aconfig should ONLY be used to store flags that are exclusive to
+#       accessibility logic in the system_server process. If the flag needs to
+#       be read by other callers like SystemUI, the Settings app, or other
+#       classes in frameworks/base/core/* then prefer to use the other aconfig:
+#           frameworks/base/core/java/android/view/accessibility/flags/accessibility_flags.aconfig
+
+# go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
-    name: "enable_autoclick_for_connected_displays"
+    name: "always_disable_magnification_on_drag_end"
     namespace: "accessibility"
-    description: "Fix autoclick to work with connected displays."
-    bug: "407807880"
+    description: "Always disable magnification upon releasing a temporary zoom drag."
+    bug: "503466295"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
 flag {
-    name: "enable_autoclick_panel_bug_fixes"
+    name: "bold_text_retained_from_suw_after_restore"
     namespace: "accessibility"
-    description: "Fix autoclick panel to move and drag properly."
-    bug: "486977188"
+    description: "Restoring won't overwrite bold text if the user enabled it during SUW."
+    bug: "500619649"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -30,24 +36,13 @@ flag {
 }
 
 flag {
-    name: "enable_braille_suw_immediate_connections"
+    name: "enable_a11y_shell_commands"
     namespace: "accessibility"
-    description: "Whether to allow Braille devices to connect automatically in the SUW."
-    bug: "400776305"
-}
-
-flag {
-    name: "enable_color_correction_saturation"
-    namespace: "accessibility"
-    description: "Feature allows users to change color correction saturation for daltonizer."
-    bug: "322829049"
-}
-
-flag {
-  name: "enable_color_inversion_in_suw"
-  namespace: "accessibility"
-  description: "Allows users to control color inversion in the SetupWizard Vision settings page."
-  bug: "453531997"
+    description: "Whether to enable the magnification and gesture injection adb shell subcommands."
+    bug: "517211015"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -55,6 +50,13 @@ flag {
     namespace: "accessibility"
     description: "Allows users to control color correction in the SetupWizard Accessibility settings page."
     bug: "447326297"
+}
+
+flag {
+    name: "enable_concurrent_ui_automation"
+    namespace: "accessibility"
+    description: "Controls whether to enable concurrent multi-user support for UiAutomation."
+    bug: "433826890"
 }
 
 flag {
@@ -89,10 +91,27 @@ flag {
 }
 
 flag {
-    name: "enable_magnification_viewport_prioritization"
+    name: "enable_magnification_skip_triple_tap_on_fourth_tap"
     namespace: "accessibility"
-    description: "Whether to prioritize Magnification viewport movements in response to cursor and focus events"
-    bug: "432525516"
+    description: "Whether to ignore the magnification triple-tap shortcut if a fourth tap is detected within the double-tap timeout."
+    bug: "542449224"
+}
+
+flag {
+    name: "enable_magnification_skip_triple_tap_on_ime_and_panel"
+    namespace: "accessibility"
+    description: "Whether to disable the triple-tap magnification shortcut when touches occur over the software keyboard or the magnification settings panel to reduce mistriggers."
+    bug: "481546809"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_magnification_skip_triple_tap_on_keyguard"
+    namespace: "accessibility"
+    description: "Whether to disable the triple-tap magnification shortcut when touches occur over the keyguard PIN bounds to reduce mistriggers."
+    bug: "392439162"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -106,15 +125,34 @@ flag {
 }
 
 flag {
-    name: "fix_edt_multiuser_management"
+    name: "fix_a11y_service_connection_race"
     namespace: "accessibility"
-    description: "Use the main current user id to identify the force invert state."
-    bug: "478227501"
+    description: "Fix race conditions in AccessibilityServiceConnection during rapid toggling"
+    bug: "477137393"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
+flag {
+    name: "fix_dragging_state_sync"
+    namespace: "accessibility"
+    description: "Fixes an issue where adding or removing pointers during a drag gesture causes the system to get stuck in a dragging state."
+    bug: "513040177"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_edge_swipe_touch_exploration"
+    namespace: "accessibility"
+    description: "Adjusts display bounds for insets and cutouts to improve edge swipe recognition."
+    bug: "511014566"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
 
 flag {
     name: "fix_full_screen_magnification_event_time_corruption"
@@ -127,20 +165,50 @@ flag {
 }
 
 flag {
-    name: "fix_window_magnification_inactive_double_tap"
+    name: "fix_fullscreen_magnification_overscroll_delegation"
     namespace: "accessibility"
-    description: "Fixes a bug where Window Magnification interferes with double-tap gestures in apps when inactive by correcting timestamp corruption and adding a bypass optimization."
-    bug: "479568199"
+    description: "Synthesize down events when delegating overscroll."
+    bug: "500300162"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
 flag {
-    name: "flash_notifications_torch_callback_handler"
+    name: "fix_motion_event_recycling_race"
     namespace: "accessibility"
-    description: "Provides an explicit handler for Flash Notifications torch callback"
-    bug: "484142373"
+    description: "Fixes a race condition where MotionEvents are recycled while still being dispatched to listeners in GestureMatcher."
+    bug: "513313895"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_orphaned_events_bypassing_filter"
+    namespace: "accessibility"
+    description: "Prevent subsequent gesture events from bypassing Talkback when FLAG_PASS_TO_USER is stripped midway by the system."
+    bug: "529904447"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_stuck_pointers_on_reconfig"
+    namespace: "accessibility"
+    description: "Avoid dropping input events when device context clears mid-stream, preventing stuck pointers."
+    bug: "505149359"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_touch_explorer_state_lockup_on_cancel"
+    namespace: "accessibility"
+    description: "Fix a state machine lockup where gesture detection stops working after the device is folded or a cancel event is received."
+    bug: "500760955"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -154,20 +222,30 @@ flag {
 }
 
 flag {
-    name: "ignore_input_events_from_display_without_handler"
+    name: "guard_package_monitor_boot_callbacks"
     namespace: "accessibility"
-    description: "Fixes a bug in AccessibilityInputFilter so that input events from a display without an EventHandler are immediately passed through"
-    bug: "438713099"
+    description: "Guard PackageMonitor callbacks to prevent early initialization during boot."
+    bug: "521133817"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
 flag {
-    name: "key_event_dispatcher_fix_flush_race_condition"
+    name: "input_shared_looper"
     namespace: "accessibility"
-    description: "Fix the bug that the keyevent not only toggle TalkBack off, but also passed to the rest of system."
-    bug: "475084704"
+    description: "AccessibilityInputFilter shares its looper with touch-based classes it instantiates."
+    bug: "522298201"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "key_event_stream_use_default_display_id"
+    namespace: "accessibility"
+    description: "Use the event stream belonging to DEFAULT_DISPLAY displayId for all KeyEvents."
+    bug: "514448843"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -184,43 +262,6 @@ flag {
 }
 
 flag {
-    name: "reduce_interactive_delay_with_magnification"
-    namespace: "accessibility"
-    description: "Reduces the delay for single-tap interactions when full-screen magnification is active but the triple-tap shortcut is disabled."
-    bug: "479569749"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "reset_motion_event_sources_on_denied_permission"
-    namespace: "accessibility"
-    description: "Resets MotionEventSources when the ACCESSIBILITY_MOTION_EVENT_OBSERVING permission is denied to prevent screen freezes."
-    bug: "469177223"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "send_a11y_action_cancel_on_reset"
-    namespace: "accessibility"
-    description: "Sends ACTION_CANCEL to InputDispatcher when AccessibilityInputFilter resets with active pointers to prevent state desynchronization."
-    bug: "433890873"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "send_a11y_events_based_on_state"
-    namespace: "accessibility"
-    description: "Sends accessibility events in TouchExplorer#onAccessibilityEvent based on internal state to keep it consistent. This reduces test flakiness."
-    bug: "295575684"
-}
-
-flag {
     name: "send_hover_exit_on_gesture_interruption"
     namespace: "accessibility"
     description: "Sends a hover exit event when touch exploration is interrupted by a gesture or double tap."
@@ -231,18 +272,13 @@ flag {
 }
 
 flag {
-    name: "track_proxyed_clients_in_a11y_user_state"
+    name: "tile_utils_validates_with_boot_aware_flags"
     namespace: "accessibility"
-    description: "Track proxyed A11yManagerClient clients in A11yUserState.mUserClients to fix a bug when moving apps from proxy to non-proxy"
-    bug: "475227571"
+    description: "Specifies flags such that a tile component will resolve even while the user is locked."
+    bug: "516976083"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
 }
 
-flag {
-    name: "type_speech_state_change_allowed"
-    namespace: "accessibility"
-    description: "Allow global dispatch for TYPE_SPEECH_STATE_CHANGE"
-    bug: "444032233"
-}
+# go/keep-sorted end

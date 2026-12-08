@@ -16,12 +16,13 @@
 
 package android.content.pm.verify.domain;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
-/**
- * @hide
- */
+@Hide
+@RavenwoodKeepWholeClass
 public interface DomainVerificationState {
 
     @IntDef({

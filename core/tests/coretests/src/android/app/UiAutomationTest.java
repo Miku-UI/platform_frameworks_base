@@ -34,6 +34,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(MockitoJUnitRunner.class)
 public final class UiAutomationTest {
 
@@ -127,7 +128,7 @@ public final class UiAutomationTest {
     }
 
     private void mockVisibleBackgroundUsersSupported(boolean supported) {
-        when(mUserManager.isVisibleBackgroundUsersSupported()).thenReturn(supported);
+        when(mUserManager.isVisibleBackgroundFullUsersSupported()).thenReturn(supported);
     }
 
     private void mockContextDisplay(int displayId) {

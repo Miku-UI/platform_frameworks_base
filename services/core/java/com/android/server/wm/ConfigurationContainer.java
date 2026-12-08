@@ -31,11 +31,6 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED;
 import static android.app.WindowConfiguration.activityTypeToString;
 import static android.app.WindowConfiguration.isFloating;
 import static android.app.WindowConfiguration.windowingModeToString;
-import static android.internal.perfetto.protos.WindowConfiguration.WindowConfigurationProto.WINDOWING_MODE;
-import static android.internal.perfetto.protos.Windowmanagerservice.ConfigurationContainerProto.FULL_CONFIGURATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.ConfigurationContainerProto.MERGED_OVERRIDE_CONFIGURATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.ConfigurationContainerProto.OVERRIDE_CONFIGURATION;
-import static android.internal.perfetto.protos.Configuration.ConfigurationProto.WINDOW_CONFIGURATION;
 import static android.content.pm.ActivityInfo.INSETS_DECOUPLED_CONFIGURATION_ENFORCED;
 import static android.content.pm.ActivityInfo.OVERRIDE_ENABLE_INSETS_DECOUPLED_CONFIGURATION;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
@@ -45,6 +40,12 @@ import static android.view.Surface.ROTATION_270;
 import static android.view.Surface.ROTATION_90;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_CONFIGURATION;
+import static com.android.internal.tracing.winscope.protos.Configuration.ConfigurationProto.WINDOW_CONFIGURATION;
+import static com.android.internal.tracing.winscope.protos.WindowConfiguration.WindowConfigurationProto.WINDOWING_MODE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ConfigurationContainerProto.FULL_CONFIGURATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ConfigurationContainerProto.MERGED_OVERRIDE_CONFIGURATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ConfigurationContainerProto.OVERRIDE_CONFIGURATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.ConfigurationContainerProto.RESOLVED_OVERRIDE_CONFIGURATION;
 
 import android.annotation.CallSuper;
 import android.annotation.NonNull;
@@ -55,6 +56,8 @@ import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.LocaleList;
+import android.tracing.changelogging.TrackedField;
+import android.tracing.changelogging.TrackedType;
 import android.util.DisplayMetrics;
 import android.util.proto.ProtoOutputStream;
 import android.view.DisplayInfo;
@@ -68,6 +71,7 @@ import java.util.ArrayList;
  * Contains common logic for classes that have override configurations and are organized in a
  * hierarchy.
  */
+@TrackedType(isPolymorphic = true)
 public abstract class ConfigurationContainer<E extends ConfigurationContainer> {
     /**
      * {@link Rect} returned from {@link #getRequestedOverrideBounds()} to prevent original value
@@ -87,6 +91,7 @@ public abstract class ConfigurationContainer<E extends ConfigurationContainer> {
      * This is the set of overrides that gets applied to the full and merged configurations.
      */
     @NonNull
+    @TrackedField(proto = RESOLVED_OVERRIDE_CONFIGURATION)
     private final Configuration mResolvedOverrideConfiguration = new Configuration();
 
     /** True if mRequestedOverrideConfiguration is not empty */
@@ -661,6 +666,13 @@ public abstract class ConfigurationContainer<E extends ConfigurationContainer> {
     }
 
     /**
+     * Indicates whether the requested alwaysOnTop value for the configuration container is on.
+     */
+    public boolean isAlwaysOnTopRequested() {
+        return mRequestedOverrideConfiguration.windowConfiguration.isAlwaysOnTopRequested();
+    }
+
+    /**
      * Sets the always on top flag for this configuration container. When you call this function,
      * make sure that you also call {@link TaskDisplayArea#positionChildAt} with
      * {@link WindowContainer#POSITION_TOP} to keep proper z-order.
@@ -889,7 +901,7 @@ public abstract class ConfigurationContainer<E extends ConfigurationContainer> {
 
     /**
      * Write to a protocol buffer output stream. Protocol buffer message definition is at
-     * {@link android.internal.perfetto.protos.Windowmanagerservice.ConfigurationContainerProto}.
+     * {@link com.android.internal.tracing.winscope.protos.Windowmanagerservice.ConfigurationContainerProto}.
      *
      * @param proto    Stream to write the ConfigurationContainer object to.
      * @param fieldId  Field Id of the ConfigurationContainer as defined in the parent

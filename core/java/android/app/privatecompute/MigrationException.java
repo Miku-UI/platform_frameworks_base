@@ -17,6 +17,7 @@
 package android.app.privatecompute;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 
@@ -26,7 +27,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Exception thrown when a migration request fails.
  */
-@FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public final class MigrationException extends Exception {
     /** The migration request failed due to an invocation error. */
     public static final int ERROR_INVOCATION_FAILED = 1;
@@ -36,8 +36,8 @@ public final class MigrationException extends Exception {
 
     /**
      * Error codes for {@link #getErrorCode()}.
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "ERROR_" }, value = {
             ERROR_INVOCATION_FAILED,
             ERROR_TIMEOUT

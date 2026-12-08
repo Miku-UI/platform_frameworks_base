@@ -16,6 +16,7 @@
 
 package android.telecom;
 
+import android.annotation.Hide;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -39,9 +40,8 @@ import java.util.UUID;
 
 /**
  * Remote connection service which other connection services can use to place calls on their behalf.
- *
- * @hide
  */
+@Hide
 final class RemoteConnectionService {
 
     // Note: Casting null to avoid ambiguous constructor reference.
@@ -581,6 +581,8 @@ final class RemoteConnectionService {
             PhoneAccountHandle connectionManagerPhoneAccount,
             ConnectionRequest request,
             boolean isIncoming) {
+        // The remote connection gets a random ID to differentiate it from the connection manager's
+        // connection (which has the original ID Telecom assigned).
         final String id = UUID.randomUUID().toString();
         Bundle extras = new Bundle();
         if (request.getExtras() != null) {
@@ -591,6 +593,15 @@ final class RemoteConnectionService {
         // service so that it can provide tracking information for Telecom.
         extras.putString(Connection.EXTRA_REMOTE_CONNECTION_ORIGINATING_PACKAGE_NAME,
                 mOurConnectionServiceImpl.getApplicationContext().getOpPackageName());
+        if (com.android.internal.telecom.flags.Flags
+                .useRemoteConnectionServiceForFilteringResults()) {
+            // We will pass the original call ID given to the connection manager into the remote
+            // connection service. We do this so that it can recognize that the new connection
+            // can be referred to by both the new random uuid generated above, and also the Telecom
+            // ID that the connection manager's connection uses.
+            extras.putString(Connection.EXTRA_REMOTE_CONNECTION_ORIGINATING_CALL_ID,
+                    request.getTelecomCallId());
+        }
 
         boolean shouldShowIncomingUI = request.shouldShowIncomingCallUi();
         final ConnectionRequest newRequest = new ConnectionRequest.Builder()
@@ -602,6 +613,7 @@ final class RemoteConnectionService {
                 .setRttPipeToInCall(request.getRttPipeToInCall())
                 .setTelecomCallId(id)
                 .setShouldShowIncomingCallUi(shouldShowIncomingUI)
+                .setTelemetryId(request.getTelemetryId())
                 .build();
         try {
             if (mConnectionById.isEmpty()) {
@@ -655,9 +667,11 @@ final class RemoteConnectionService {
                     .setParticipants(request.getParticipants())
                     .setIsAdhocConferenceCall(request.isAdhocConferenceCall())
                     .setTelecomCallId(id)
+                    .setTelemetryId(request.getTelemetryId())
                     .build();
 
-            RemoteConference conference = new RemoteConference(id, mOutgoingConnectionServiceRpc);
+            RemoteConference conference = new RemoteConference(id, mOutgoingConnectionServiceRpc,
+                    newRequest);
             mOutgoingConnectionServiceRpc.createConference(connectionManagerPhoneAccount,
                     id,
                     newRequest,

@@ -34,6 +34,11 @@ java_sdk_library {
         ":frameworks-base-test-junit-framework",
     ],
 
+    libs: [
+        "framework-annotations-lib",
+        "android-api-legacy-annotations",
+    ],
+
     errorprone: {
         javacflags: ["-Xep:DepAnn:ERROR"],
     },
@@ -77,6 +82,11 @@ java_library_static {
         ":frameworks-base-test-junit-framework",
     ],
 
+    libs: [
+        "framework-annotations-lib",
+        "android-api-legacy-annotations",
+    ],
+
     errorprone: {
         javacflags: ["-Xep:DepAnn:ERROR"],
     },
@@ -101,6 +111,7 @@ java_library_static {
     sdk_version: "current",
     libs: [
         "junit",
+        "android-api-legacy-annotations",
     ],
 }
 

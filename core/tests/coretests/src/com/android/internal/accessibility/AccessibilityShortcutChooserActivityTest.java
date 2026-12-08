@@ -86,9 +86,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Tests for {@link AccessibilityShortcutChooserActivity}.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 public class AccessibilityShortcutChooserActivityTest {
-    private static final String ONE_HANDED_MODE = "One-Handed mode";
+    private String mOneHandedModeLabel;
     private static final String EDIT_LABEL = "Edit shortcuts";
     private static final String LIST_TITLE_LABEL = "Choose features to use";
     private static final String TEST_LABEL = "TEST_LABEL";
@@ -142,6 +143,9 @@ public class AccessibilityShortcutChooserActivityTest {
                 eq(mAccessibilityServiceInfo), anyInt())).thenReturn(true);
         when(mKeyguardManager.isKeyguardLocked()).thenReturn(false);
         when(mPackageManager.getPackageInstaller()).thenReturn(mPackageInstaller);
+
+        mOneHandedModeLabel = InstrumentationRegistry.getInstrumentation().getTargetContext()
+                .getString(R.string.one_handed_mode_feature_name);
 
         TestAccessibilityShortcutChooserActivity.setupForTesting(
                 mAccessibilityManagerService, mKeyguardManager,
@@ -237,8 +241,8 @@ public class AccessibilityShortcutChooserActivityTest {
         mDevice.findObject(By.text(TEST_LABEL)).click();
         final long timeout = System.currentTimeMillis() + UI_TIMEOUT_MS;
         synchronized (waitObject) {
-            while (!calledSendRestrictedDialogIntent.get() &&
-                    (System.currentTimeMillis() < timeout)) {
+            while (!calledSendRestrictedDialogIntent.get()
+                    && (System.currentTimeMillis() < timeout)) {
                 waitObject.wait(timeout - System.currentTimeMillis());
             }
         }
@@ -252,15 +256,29 @@ public class AccessibilityShortcutChooserActivityTest {
             throws Exception {
         when(mAccessibilityManagerService.isAccessibilityServiceTargetAllowed(
                 eq(mAccessibilityServiceInfo), anyInt())).thenReturn(false);
+        final Object waitObject = new Object();
+        final AtomicBoolean calledSendRestrictedDialogIntent = new AtomicBoolean(false);
+        Mockito.doAnswer((Answer<Void>) invocation -> {
+            synchronized (waitObject) {
+                calledSendRestrictedDialogIntent.set(true);
+                waitObject.notify();
+            }
+            return null;
+        }).when(mAccessibilityManagerService).sendRestrictedDialogIntent(
+                eq(mAccessibilityServiceInfo), anyInt());
         launchActivity();
         openShortcutsList();
 
         mDevice.findObject(By.text(TEST_LABEL)).click();
-        mDevice.waitForIdle();
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final long timeout = System.currentTimeMillis() + UI_TIMEOUT_MS;
+        synchronized (waitObject) {
+            while (!calledSendRestrictedDialogIntent.get()
+                    && (System.currentTimeMillis() < timeout)) {
+                waitObject.wait(timeout - System.currentTimeMillis());
+            }
+        }
 
-        verify(mAccessibilityManagerService).sendRestrictedDialogIntent(
-                eq(mAccessibilityServiceInfo), anyInt());
+        assertThat(calledSendRestrictedDialogIntent.get()).isTrue();
     }
 
 
@@ -271,9 +289,9 @@ public class AccessibilityShortcutChooserActivityTest {
         openShortcutsList();
 
         onView(allOf(withClassName(endsWith("ListView")), isDisplayed())).perform(swipeUp());
-        mDevice.wait(Until.hasObject(By.text(ONE_HANDED_MODE)), UI_TIMEOUT_MS);
+        mDevice.wait(Until.hasObject(By.text(mOneHandedModeLabel)), UI_TIMEOUT_MS);
 
-        onView(withText(ONE_HANDED_MODE)).inRoot(isDialog()).check(matches(isDisplayed()));
+        onView(withText(mOneHandedModeLabel)).inRoot(isDialog()).check(matches(isDisplayed()));
     }
 
     @Test
@@ -285,7 +303,7 @@ public class AccessibilityShortcutChooserActivityTest {
         onView(allOf(withClassName(endsWith("ListView")), isDisplayed())).perform(swipeUp());
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
 
-        onView(withText(ONE_HANDED_MODE)).inRoot(isDialog()).check(doesNotExist());
+        onView(withText(mOneHandedModeLabel)).inRoot(isDialog()).check(doesNotExist());
     }
 
     @Test

@@ -65,9 +65,7 @@ import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.PollingCheck;
 import android.view.Display;
 import android.view.IWindowManager;
@@ -87,7 +85,6 @@ import com.android.frameworks.coretests.R;
 import com.android.internal.jank.Cuj;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.util.GcUtils;
-import com.android.window.flags.Flags;
 
 import org.junit.After;
 import org.junit.Before;
@@ -108,6 +105,7 @@ import java.util.concurrent.TimeUnit;
  * <p>This test class is a part of Window Manager Service tests and specified in
  * {@link com.android.server.wm.test.filters.FrameworksTestsFilter}.
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 @SmallTest
 @Presubmit
@@ -116,13 +114,11 @@ public class WindowContextTest {
     public ActivityTestRule<EmptyActivity> mActivityRule =
             new ActivityTestRule<>(EmptyActivity.class, false /* initialTouchMode */,
                     false /* launchActivity */);
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private final Instrumentation mInstrumentation = InstrumentationRegistry.getInstrumentation();
-    private final WindowContext mWindowContext = createWindowContext();
     private final IWindowManager mWms = WindowManagerGlobal.getWindowManagerService();
     private WindowTokenClientController mOriginalWindowTokenClientController;
+    private WindowContext mWindowContext;
 
     private static final int TIMEOUT_IN_SECONDS = 4;
 
@@ -130,6 +126,8 @@ public class WindowContextTest {
     public void setUp() {
         // Keeping the original to set it back after each test, in case they applied any override.
         mOriginalWindowTokenClientController = WindowTokenClientController.getInstance();
+
+        mWindowContext = createWindowContext();
     }
 
     @After
@@ -209,7 +207,6 @@ public class WindowContextTest {
         });
     }
 
-    @EnableFlags(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     @Test
     public void testCreateWindowContext_applicationTheme() {
         final WindowContext windowContext = createWindowContext();
@@ -672,9 +669,13 @@ public class WindowContextTest {
                 2 /* maxImages */);
         final Context context = mInstrumentation.getTargetContext();
         final DisplayManager displayManager = context.getSystemService(DisplayManager.class);
-        return displayManager.createVirtualDisplay(
+        final VirtualDisplay virtualDisplay = displayManager.createVirtualDisplay(
                 WindowContextTest.class.getName(), width, height, density, reader.getSurface(),
                 VIRTUAL_DISPLAY_FLAG_PUBLIC | VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+        // Ensure virtual display attachment before returning to avoid downstream races.
+        PollingCheck.waitFor(() -> displayManager.getDisplay(
+                virtualDisplay.getDisplay().getDisplayId()) != null);
+        return virtualDisplay;
     }
 
     private WindowContext createWindowContext() {

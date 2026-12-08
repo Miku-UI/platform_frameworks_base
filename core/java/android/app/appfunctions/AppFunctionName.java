@@ -15,11 +15,9 @@
  */
 package android.app.appfunctions;
 
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS;
-
 import static java.util.Objects.requireNonNull;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -33,7 +31,6 @@ import java.util.Objects;
  * <p>See {@link AppFunctionMetadata#getName} for how to define and retrieve the identifier for a
  * given app function.
  */
-@FlaggedApi(FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
 public final class AppFunctionName implements Parcelable {
     @NonNull
     public static final Creator<AppFunctionName> CREATOR =
@@ -72,8 +69,8 @@ public final class AppFunctionName implements Parcelable {
      * Creates an {@link AppFunctionName} from the given qualified function id.
      *
      * @throws IllegalArgumentException if given qualified function id has an incorrect format.
-     * @hide
      */
+    @Hide
     @NonNull
     public static AppFunctionName fromQualifiedId(@NonNull String qualifiedFunctionId)
             throws IllegalArgumentException {
@@ -89,9 +86,8 @@ public final class AppFunctionName implements Parcelable {
 
     /**
      * Gets the qualified id of {@link AppFunctionName}.
-     *
-     * @hide
      */
+    @Hide
     public String getQualifiedId() {
         return TextUtils.formatSimple("%s/%s", mPackageName, mFunctionId);
     }

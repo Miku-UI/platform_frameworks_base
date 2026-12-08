@@ -21,12 +21,20 @@ import android.app.WallpaperColors
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.theming.ThemeStyle
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -34,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.graphics.Color
+import com.android.app.tracing.traceSection
 import com.android.internal.annotations.GuardedBy
 import com.android.internal.logging.InstanceId
 import com.android.systemui.common.shared.model.ContentDescription
@@ -41,31 +50,31 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.media.NotificationMediaManager
+import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
 import com.android.systemui.media.controls.data.model.MediaSortKeyModel
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.controls.util.MediaControllerFactory
 import com.android.systemui.media.remedia.data.model.MediaControllerDataModel
 import com.android.systemui.media.remedia.data.model.MediaDataModel
+import com.android.systemui.media.remedia.data.model.MediaDataUtils
 import com.android.systemui.media.remedia.data.model.UpdateArtInfoModel
+import com.android.systemui.media.remedia.shared.model.AppIconType
+import com.android.systemui.media.remedia.shared.model.MediaAppIconModel
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.monet.ColorScheme
 import com.android.systemui.res.R
-import com.android.systemui.statusbar.notification.collection.provider.OnReorderingAllowedListener
-import com.android.systemui.statusbar.notification.collection.provider.VisualStabilityProvider
 import com.android.systemui.util.Utils
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.time.SystemClock
+import java.util.Locale
 import java.util.TreeMap
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -94,12 +103,12 @@ interface MediaRepository {
 
     val allowMediaOnLockscreen: Boolean
 
-    val visualStabilityListenerFlow: Flow<Unit>
-
     val isReorderingAllowed: Boolean
 
     /** Seek to [to], in milliseconds on the media session with the given [sessionKey]. */
     fun seek(sessionKey: InstanceId, to: Long)
+
+    fun setReorderingAllowed(isReorderingAllowed: Boolean)
 
     /** Reorders media list when media is not visible to user */
     fun reorderMedia()
@@ -123,10 +132,11 @@ constructor(
     @Application private val applicationContext: Context,
     @Application private val applicationScope: CoroutineScope,
     @Background val backgroundDispatcher: CoroutineDispatcher,
-    private val visualStabilityProvider: VisualStabilityProvider,
     private val systemClock: SystemClock,
     private val secureSettings: SecureSettings,
     private val mediaControllerFactory: MediaControllerFactory,
+    deviceUnlockedInteractor: DeviceUnlockedInteractor,
+    private val accessibilityManager: AccessibilityManager,
 ) :
     MediaRepository,
     MediaPipelineRepository(
@@ -134,6 +144,7 @@ constructor(
         applicationScope,
         backgroundDispatcher,
         secureSettings,
+        deviceUnlockedInteractor,
     ) {
 
     override val currentMedia: SnapshotStateList<MediaDataModel> = mutableStateListOf()
@@ -156,9 +167,15 @@ constructor(
     private val activeControllerModels = mutableMapOf<InstanceId, MediaControllerDataModel>()
     // To store active polling jobs
     private val positionPollers = mutableMapOf<InstanceId, Job>()
+    private val metadataDebounceJobs = mutableMapOf<InstanceId, Job>()
     private val mediaMutex = Mutex()
 
     private var _allowMediaOnLockscreen by mutableStateOf(super.allowMediaPlayerOnLockscreen.value)
+
+    private var _isReorderingAllowed by mutableStateOf(true)
+
+    private var cachedLocale: Locale? = null
+    private var cachedMeasureFormat: MeasureFormat? = null
 
     override val allowMediaOnLockscreen: Boolean
         get() = _allowMediaOnLockscreen
@@ -169,22 +186,17 @@ constructor(
         }
     }
 
-    override val visualStabilityListenerFlow: Flow<Unit> = callbackFlow {
-        val listener = OnReorderingAllowedListener { trySend(Unit) }
-        visualStabilityProvider.addPersistentReorderingAllowedListener(listener)
-        awaitClose { visualStabilityProvider.removeReorderingAllowedListener(listener) }
-    }
-
     override val isReorderingAllowed: Boolean
-        get() = visualStabilityProvider.isReorderingAllowed
+        get() = _isReorderingAllowed
 
-    override fun addCurrentUserMediaEntry(data: MediaData): UpdateArtInfoModel? {
-        return super.addCurrentUserMediaEntry(data).also { updateModel ->
+    override fun addCurrentUserMediaEntry(data: MediaData): MediaData? {
+        return super.addCurrentUserMediaEntry(data).also { existing ->
             applicationScope.launch {
                 mediaMutex.withLock {
+                    val updateModel = existing?.let { getUpdateInfoModel(it, data) }
                     addToSortedMediaLocked(data, updateModel)
                     if (data.canBeRemoved() && !useMediaResumption(applicationContext)) {
-                        if (!visualStabilityProvider.isReorderingAllowed) {
+                        if (!isReorderingAllowed) {
                             isUserInitiatedRemovalQueued = isSwipedAway
                             keysNeedRemoval.add(data.instanceId)
                         }
@@ -224,16 +236,29 @@ constructor(
     override fun seek(sessionKey: InstanceId, to: Long) {
         activeControllerModels[sessionKey]?.controller?.let { controller ->
             controller.transportControls.seekTo(to)
-            applicationScope.launch {
+            applicationScope.launch(backgroundDispatcher) {
                 mediaMutex.withLock {
                     currentMedia
                         .find { it.instanceId == sessionKey }
                         ?.let { latestModel ->
-                            updateMediaModelInStateLocked(latestModel) { it.copy(positionMs = to) }
+                            updateMediaModelInStateLocked(latestModel) {
+                                it.copy(
+                                    positionMs = to,
+                                    seekbarContentDescription =
+                                        getSeekbarContentDescription(
+                                            to,
+                                            latestModel.cachedDurationDescription,
+                                        ),
+                                )
+                            }
                         }
                 }
             }
         }
+    }
+
+    override fun setReorderingAllowed(isReorderingAllowed: Boolean) {
+        _isReorderingAllowed = isReorderingAllowed
     }
 
     override fun reorderMedia() {
@@ -301,8 +326,9 @@ constructor(
                             token?.let { mediaControllerFactory.create(applicationContext, it) }
                         }
                     }
-                val (icon, background) = getIconAndBackground(mediaData, currentModel, updateModel)
-                val mediaModel = toDataModel(controller, icon, background)
+                val (iconModel, background) =
+                    getIconAndBackground(mediaData, currentModel, updateModel)
+                val mediaModel = toDataModel(controller, iconModel, background, currentModel)
                 sortedMap[sortKey] = mediaModel
 
                 // Only setup controller when needed a new one.
@@ -328,6 +354,8 @@ constructor(
                     // Media carousel should show the first card in the current media list.
                     shouldScrollToFirst = true
                     currentMedia.addAll(sortedMap.values.toList())
+                } else if (!isNewToCurrentMedia && isReorderingAllowed) {
+                    currentMedia.addAll(sortedMap.values.toList())
                 } else {
                     currentMedia.addAll(currentList)
                 }
@@ -349,25 +377,55 @@ constructor(
 
     private suspend fun MediaData.toDataModel(
         controller: MediaController?,
-        icon: Icon,
+        iconModel: MediaAppIconModel,
         background: Icon?,
+        previousModel: MediaDataModel?,
     ): MediaDataModel {
         return withContext(backgroundDispatcher) {
             val metadata = controller?.metadata
             val currentPlaybackState = controller?.playbackState
-
-            val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-            val position = currentPlaybackState?.position ?: 0L
+            val currentDuration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
             val state = currentPlaybackState?.state ?: PlaybackState.STATE_NONE
+            val (duration, position, canShowSeekbar) =
+                if (
+                    currentDuration <= 0L && (previousModel != null && previousModel.canShowSeekbar)
+                ) {
+                    // Check if current duration of 0L persists after update threshold period.
+                    checkMetadataUpdate(controller, instanceId)
+                    Triple(previousModel.durationMs, previousModel.positionMs, true)
+                } else {
+                    Triple(
+                        currentDuration,
+                        currentPlaybackState?.computeActualPosition(currentDuration) ?: 0,
+                        canShowSeekbar(currentPlaybackState, currentDuration),
+                    )
+                }
+            val durationDesc = formatTimeContentDescription(duration)
+            val contentDescription =
+                if (artist.isNullOrBlank()) {
+                    applicationContext.getString(
+                        R.string.controls_media_playing_item_description_no_artist,
+                        song,
+                        app,
+                    )
+                } else {
+                    applicationContext.getString(
+                        R.string.controls_media_playing_item_description,
+                        song,
+                        artist,
+                        app,
+                    )
+                }
             MediaDataModel(
                 instanceId = instanceId,
                 appUid = appUid,
                 packageName = packageName,
                 appName = app.toString(),
-                appIcon = icon,
+                appIconModel = iconModel,
                 background = background,
                 title = song.toString(),
-                subtitle = artist.toString(),
+                subtitle = artist?.toString(),
+                contentDescription = contentDescription,
                 colorScheme = getScheme(artwork, packageName, userId),
                 notificationActions = actions,
                 notificationActionsCompressed = actionsToShowInCompact,
@@ -376,14 +434,15 @@ constructor(
                 clickIntent = clickIntent,
                 state =
                     when {
-                        NotificationMediaManager.isPlayingState(state) -> MediaSessionState.Playing
-                        NotificationMediaManager.isConnectingState(state) ->
-                            MediaSessionState.Buffering
+                        MediaDataUtils.isPlayingState(state) -> MediaSessionState.Playing
+                        MediaDataUtils.isConnectingState(state) -> MediaSessionState.Buffering
                         else -> MediaSessionState.Paused
                     },
                 durationMs = duration,
                 positionMs = position,
-                canShowSeekbar = canShowSeekbar(currentPlaybackState, metadata),
+                seekbarContentDescription = getSeekbarContentDescription(position, durationDesc),
+                cachedDurationDescription = durationDesc,
+                canShowSeekbar = canShowSeekbar,
                 canBeScrubbed = isSeekAvailable(currentPlaybackState),
                 canBeDismissed = isClearable,
                 isActive = active,
@@ -393,9 +452,7 @@ constructor(
                 suggestionData = suggestionData,
                 token = token,
                 needsImmediateRemoval =
-                    canBeRemoved() &&
-                        !useMediaResumption(applicationContext) &&
-                        visualStabilityProvider.isReorderingAllowed,
+                    canBeRemoved() && !useMediaResumption(applicationContext) && isReorderingAllowed,
             )
         }
     }
@@ -404,25 +461,45 @@ constructor(
         currentData: MediaData,
         currentModel: MediaDataModel?,
         updateModel: UpdateArtInfoModel?,
-    ): Pair<Icon, Icon?> {
+    ): Pair<MediaAppIconModel, Icon?> {
         return with(currentData) {
-            val icon =
+            val userContext =
+                try {
+                    applicationContext.createContextAsUser(UserHandle.of(userId), 0)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Unable to create context for user $userId", e)
+                    applicationContext
+                }
+            val (icon, isLauncher) =
                 if (currentModel != null && updateModel?.isAppIconUpdated == false) {
-                    currentModel.appIcon
+                    val currentIconModel = currentModel.appIconModel
+                    Pair(currentIconModel.appIcon, currentIconModel.type == AppIconType.NORMAL)
                 } else {
-                    appIcon?.loadDrawable(applicationContext)?.let { drawable ->
-                        Icon.Loaded(drawable, contentDescription = ContentDescription.Loaded(app))
+                    appIcon?.loadDrawable(userContext)?.let { drawable ->
+                        Pair(
+                            Icon.Loaded(
+                                drawable,
+                                contentDescription = ContentDescription.Loaded(app),
+                            ),
+                            false,
+                        )
                     } ?: getAltIcon(packageName, currentData.userId)
                 }
             val background =
                 if (currentModel != null && updateModel?.isBackgroundUpdated == false) {
                     currentModel.background
                 } else {
-                    artwork?.loadDrawable(applicationContext)?.let { drawable ->
+                    artwork?.loadDrawable(userContext)?.let { drawable ->
                         Icon.Loaded(drawable, contentDescription = null)
                     }
                 }
-            Pair(icon, background)
+            val iconType =
+                when {
+                    resumption -> AppIconType.GRAYSCALE
+                    isLauncher -> AppIconType.NORMAL
+                    else -> AppIconType.COLORIZED
+                }
+            Pair(MediaAppIconModel(icon, iconType), background)
         }
     }
 
@@ -435,7 +512,7 @@ constructor(
         val colorScheme =
             wallpaperColors?.let { ColorScheme(it, false, ThemeStyle.CONTENT) }
                 ?: let {
-                    val launcherIcon = getAltIcon(packageName, userId)
+                    val launcherIcon = getAltIcon(packageName, userId).first
                     if (launcherIcon is Icon.Loaded) {
                         getColorScheme(launcherIcon.drawable)
                     } else {
@@ -451,7 +528,10 @@ constructor(
         }
     }
 
-    private suspend fun getAltIcon(packageName: String, @UserIdInt userId: Int): Icon {
+    private suspend fun getAltIcon(
+        packageName: String,
+        @UserIdInt userId: Int,
+    ): Pair<Icon, Boolean> {
         return withContext(backgroundDispatcher) {
             try {
                 val appInfo =
@@ -460,12 +540,38 @@ constructor(
                         0,
                         userId,
                     )
-                val icon = applicationContext.packageManager.getApplicationIcon(appInfo)
-                Icon.Loaded(icon, null)
+                val originalIcon = applicationContext.packageManager.getApplicationIcon(appInfo)
+                val maxSize =
+                    applicationContext.resources.getDimensionPixelSize(
+                        R.dimen.qs_media_app_icon_size
+                    )
+                val scaledIcon = scaleDrawable(originalIcon, maxSize, maxSize)
+                Pair(Icon.Loaded(scaledIcon, null), true)
             } catch (exception: PackageManager.NameNotFoundException) {
                 Log.w(TAG, "Cannot find icon for package $packageName", exception)
-                Icon.Resource(R.drawable.ic_music_note, null)
+                Pair(Icon.Resource(R.drawable.ic_music_note, null), false)
             }
+        }
+    }
+
+    private fun scaleDrawable(drawable: Drawable, width: Int, height: Int): Drawable {
+        if (drawable.intrinsicWidth <= width && drawable.intrinsicHeight <= height) {
+            return drawable
+        }
+        if (drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) {
+            return drawable
+        }
+        try {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val oldBounds = drawable.copyBounds()
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(canvas)
+            drawable.setBounds(oldBounds)
+            return BitmapDrawable(applicationContext.resources, bitmap)
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "Failed to allocate bitmap for scaling drawable", e)
+            return drawable
         }
     }
 
@@ -529,23 +635,37 @@ constructor(
                 }
 
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
-                    applicationScope.launch {
+                    applicationScope.launch(backgroundDispatcher) {
                         mediaMutex.withLock {
                             val duration =
                                 metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                            currentMedia
-                                .find { it.instanceId == instanceId }
-                                ?.let { latestModel ->
-                                    updateMediaModelInStateLocked(latestModel) { model ->
-                                        val playbackState = controller.playbackState
-                                        model.copy(
-                                            canBeScrubbed = isSeekAvailable(playbackState),
-                                            canShowSeekbar =
-                                                canShowSeekbar(playbackState, metadata),
-                                            durationMs = duration,
-                                        )
+                            if (duration <= 0L) {
+                                checkMetadataUpdate(controller, instanceId)
+                            } else {
+                                currentMedia
+                                    .find { it.instanceId == instanceId }
+                                    ?.let { latestModel ->
+                                        metadataDebounceJobs[instanceId]?.cancel()
+                                        metadataDebounceJobs.remove(instanceId)
+                                        updateMediaModelInStateLocked(latestModel) { model ->
+                                            val playbackState = controller.playbackState
+                                            val durationDesc =
+                                                formatTimeContentDescription(duration)
+                                            model.copy(
+                                                canBeScrubbed = isSeekAvailable(playbackState),
+                                                canShowSeekbar =
+                                                    canShowSeekbar(playbackState, duration),
+                                                durationMs = duration,
+                                                seekbarContentDescription =
+                                                    getSeekbarContentDescription(
+                                                        latestModel.positionMs,
+                                                        durationDesc,
+                                                    ),
+                                                cachedDurationDescription = durationDesc,
+                                            )
+                                        }
                                     }
-                                }
+                            }
                         }
                     }
                 }
@@ -563,13 +683,51 @@ constructor(
         controller.playbackState?.let { updatePollingState(instanceId, it, requireUpdate = false) }
     }
 
+    @GuardedBy("mediaMutex")
+    private suspend fun checkMetadataUpdate(controller: MediaController?, instanceId: InstanceId) {
+        val duration = controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        if (duration <= 0L) {
+            metadataDebounceJobs[instanceId]?.cancel()
+            metadataDebounceJobs[instanceId] =
+                applicationScope.launch(backgroundDispatcher) {
+                    delay(POSITION_UPDATE_INTERVAL_MILLIS)
+                    val latestMetadata = controller?.metadata
+                    val latestDuration =
+                        latestMetadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                    val playbackState = controller?.playbackState
+                    val durationDesc = formatTimeContentDescription(latestDuration)
+                    mediaMutex.withLock {
+                        currentMedia
+                            .find { it.instanceId == instanceId }
+                            ?.let { latestModel ->
+                                updateMediaModelInStateLocked(latestModel) { model ->
+                                    model.copy(
+                                        canBeScrubbed = isSeekAvailable(playbackState),
+                                        canShowSeekbar =
+                                            canShowSeekbar(playbackState, latestDuration),
+                                        durationMs = latestDuration,
+                                        seekbarContentDescription =
+                                            getSeekbarContentDescription(
+                                                latestModel.positionMs,
+                                                durationDesc,
+                                            ),
+                                        cachedDurationDescription = durationDesc,
+                                    )
+                                }
+                                metadataDebounceJobs.remove(instanceId)
+                            }
+                    }
+                }
+        }
+    }
+
     private fun updatePollingState(
         instanceId: InstanceId,
         playbackState: PlaybackState,
         requireUpdate: Boolean = true,
     ) {
         val controller = activeControllerModels[instanceId]?.controller ?: return
-        val isInMotion = NotificationMediaManager.isPlayingState(playbackState.state)
+        val isInMotion = MediaDataUtils.isPlayingState(playbackState.state)
 
         if (isInMotion) {
             if (positionPollers[instanceId]?.isActive != true) {
@@ -589,13 +747,15 @@ constructor(
         } else if (requireUpdate) {
             positionPollers[instanceId]?.cancel()
             positionPollers.remove(instanceId)
-            checkPlaybackPosition(instanceId, controller.playbackState)
+            applicationScope.launch(backgroundDispatcher) {
+                checkPlaybackPosition(instanceId, controller.playbackState)
+            }
         }
     }
 
     private fun PlaybackState.computeActualPosition(mediaDurationMs: Long): Long {
         var currentPosition = position
-        if (NotificationMediaManager.isPlayingState(state)) {
+        if (MediaDataUtils.isPlayingState(state)) {
             val currentTime = systemClock.elapsedRealtime()
             if (lastPositionUpdateTime > 0) {
                 var estimatedPosition =
@@ -611,23 +771,30 @@ constructor(
         return currentPosition
     }
 
-    private fun checkPlaybackPosition(instanceId: InstanceId, playbackState: PlaybackState?) {
-        applicationScope.launch {
-            mediaMutex.withLock {
-                currentMedia
-                    .find { it.instanceId == instanceId }
-                    ?.let { latestModel ->
-                        val newPosition =
-                            playbackState?.computeActualPosition(latestModel.durationMs)
-                        updateMediaModelInStateLocked(latestModel) {
-                            if (newPosition != null && newPosition <= latestModel.durationMs) {
-                                it.copy(positionMs = newPosition)
-                            } else {
-                                it
-                            }
+    private suspend fun checkPlaybackPosition(
+        instanceId: InstanceId,
+        playbackState: PlaybackState?,
+    ) {
+        mediaMutex.withLock {
+            currentMedia
+                .find { it.instanceId == instanceId }
+                ?.let { latestModel ->
+                    val newPosition = playbackState?.computeActualPosition(latestModel.durationMs)
+                    updateMediaModelInStateLocked(latestModel) {
+                        if (newPosition != null && newPosition <= latestModel.durationMs) {
+                            it.copy(
+                                positionMs = newPosition,
+                                seekbarContentDescription =
+                                    getSeekbarContentDescription(
+                                        newPosition,
+                                        latestModel.cachedDurationDescription,
+                                    ),
+                            )
+                        } else {
+                            it
                         }
                     }
-            }
+                }
         }
     }
 
@@ -635,6 +802,8 @@ constructor(
     private fun clearControllerStateLocked(instanceId: InstanceId) {
         positionPollers[instanceId]?.cancel()
         positionPollers.remove(instanceId)
+        metadataDebounceJobs[instanceId]?.cancel()
+        metadataDebounceJobs.remove(instanceId)
         activeControllerModels[instanceId]?.let { it.controller.unregisterCallback(it.callback) }
         activeControllerModels.remove(instanceId)
 
@@ -657,22 +826,46 @@ constructor(
         if (index == -1) {
             Log.w(TAG, "Could not find model to update ${oldModel.appName}")
         } else if (oldModel != newModel) {
-            sortedMedia.keys
-                .find { it.instanceId == newModel.instanceId }
-                ?.let {
-                    val sortedMap = TreeMap<MediaSortKeyModel, MediaDataModel>(comparator)
-                    sortedMap.putAll(
-                        sortedMedia.filter { (_, model) -> model.instanceId != newModel.instanceId }
-                    )
-                    sortedMap[it] = newModel
-                    sortedMedia = sortedMap
-                }
+            traceSection("updateSortedMedia") {
+                sortedMedia.keys
+                    .find { it.instanceId == newModel.instanceId }
+                    ?.let { updateSortedMedia(it, oldModel, newModel) }
+            }
             currentMedia[index] = newModel
         }
     }
 
-    private fun canShowSeekbar(playbackState: PlaybackState?, metadata: MediaMetadata?): Boolean {
-        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    /**
+     * Updates [sortedMedia] in response to a model update. If the only fields modified between
+     * [oldModel] and [newModel] are playback seekbar position and description, we update the
+     * [TreeMap] entry in-place to avoid an expensive O(N log N) tree structure rebuilding penalty.
+     * Otherwise, we rebuild the map to correctly re-evaluate sorting order.
+     */
+    @GuardedBy("mediaMutex")
+    private fun updateSortedMedia(
+        key: MediaSortKeyModel,
+        oldModel: MediaDataModel,
+        newModel: MediaDataModel,
+    ) {
+        val isOnlySeekbarUpdate =
+            oldModel.copy(
+                positionMs = newModel.positionMs,
+                seekbarContentDescription = newModel.seekbarContentDescription,
+            ) == newModel
+
+        if (isOnlySeekbarUpdate) {
+            sortedMedia[key] = newModel
+        } else {
+            val sortedMap = TreeMap<MediaSortKeyModel, MediaDataModel>(comparator)
+            sortedMap.putAll(
+                sortedMedia.filter { (_, model) -> model.instanceId != newModel.instanceId }
+            )
+            sortedMap[key] = newModel
+            sortedMedia = sortedMap
+        }
+    }
+
+    private fun canShowSeekbar(playbackState: PlaybackState?, duration: Long): Boolean {
         val state = playbackState?.state ?: PlaybackState.STATE_NONE
         return duration > 0L && state != PlaybackState.STATE_NONE
     }
@@ -688,8 +881,74 @@ constructor(
             secureSettings.getInt(Settings.Secure.MEDIA_CONTROLS_RESUME, 1) > 0
     }
 
+    private fun getSeekbarContentDescription(
+        positionMs: Long,
+        durationDescription: String,
+    ): String {
+        if (!accessibilityManager.isEnabled) {
+            return ""
+        }
+        return applicationContext.getString(
+            R.string.controls_media_seekbar_description,
+            formatTimeContentDescription(positionMs),
+            durationDescription,
+        )
+    }
+
+    private fun getMeasureFormat(): MeasureFormat {
+        val currentLocale = Locale.getDefault()
+        if (cachedLocale != currentLocale) {
+            cachedLocale = currentLocale
+            cachedMeasureFormat =
+                MeasureFormat.getInstance(currentLocale, MeasureFormat.FormatWidth.WIDE)
+        }
+        return cachedMeasureFormat
+            ?: MeasureFormat.getInstance(currentLocale, MeasureFormat.FormatWidth.WIDE)
+    }
+
+    /**
+     * Returns a time string suitable for content description, e.g. "12 minutes 34 seconds"
+     *
+     * Follows same logic as Chronometer#formatDuration
+     */
+    private fun formatTimeContentDescription(milliseconds: Long): String {
+        if (!accessibilityManager.isEnabled) {
+            return ""
+        }
+        var seconds = milliseconds.milliseconds.inWholeSeconds
+
+        val hours =
+            if (seconds >= OneHourInSec) {
+                seconds / OneHourInSec
+            } else {
+                0
+            }
+        seconds -= hours * OneHourInSec
+
+        val minutes =
+            if (seconds >= OneMinuteInSec) {
+                seconds / OneMinuteInSec
+            } else {
+                0
+            }
+        seconds -= minutes * OneMinuteInSec
+
+        val measures = arrayListOf<Measure>()
+        if (hours > 0) {
+            measures.add(Measure(hours, MeasureUnit.HOUR))
+        }
+        if (minutes > 0) {
+            measures.add(Measure(minutes, MeasureUnit.MINUTE))
+        }
+        measures.add(Measure(seconds, MeasureUnit.SECOND))
+
+        return getMeasureFormat().formatMeasures(*measures.toTypedArray())
+    }
+
     companion object {
         private const val TAG = "MediaRepository"
+        private const val OneMinuteInSec = 60
+        private const val OneHourInSec = OneMinuteInSec * 60
         private const val POSITION_UPDATE_INTERVAL_MILLIS = 500L
     }
 }

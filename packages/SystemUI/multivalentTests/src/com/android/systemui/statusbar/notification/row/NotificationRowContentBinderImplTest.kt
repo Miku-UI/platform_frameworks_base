@@ -26,7 +26,6 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
-import android.platform.test.flag.junit.FlagsParameterization
 import android.testing.TestableLooper.RunWithLooper
 import android.util.TypedValue
 import android.util.TypedValue.COMPLEX_UNIT_SP
@@ -34,9 +33,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.server.notification.Flags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.headline.shared.StatusBarHeadline
+import com.android.systemui.notifications.visualalerts.briefs.domain.NotificationBriefContentExtractor
+import com.android.systemui.notifications.visualalerts.briefs.domain.notificationBriefContentExtractor
+import com.android.systemui.notifications.visualalerts.briefs.shared.EnableNotifBriefs
+import com.android.systemui.notifications.visualalerts.briefs.shared.NotificationBriefs
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.REDACTION_TYPE_NONE
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.REDACTION_TYPE_OTP
@@ -64,6 +68,7 @@ import com.android.systemui.statusbar.policy.InflatedSmartReplyState
 import com.android.systemui.statusbar.policy.InflatedSmartReplyViewHolder
 import com.android.systemui.statusbar.policy.SmartReplyStateInflater
 import com.android.systemui.testKosmos
+import com.google.common.truth.Truth.assertThat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -79,17 +84,11 @@ import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4
-import platform.test.runner.parameterized.Parameters
 
 @SmallTest
-@RunWith(ParameterizedAndroidJunit4::class)
+@RunWith(AndroidJUnit4::class)
 @RunWithLooper
-class NotificationRowContentBinderImplTest(flags: FlagsParameterization) : SysuiTestCase() {
-
-    init {
-        mSetFlagsRule.setFlagsParameterization(flags)
-    }
+class NotificationRowContentBinderImplTest : SysuiTestCase() {
 
     private lateinit var notificationInflater: NotificationRowContentBinderImpl
     private lateinit var builder: Notification.Builder
@@ -148,6 +147,7 @@ class NotificationRowContentBinderImplTest(flags: FlagsParameterization) : Sysui
                 layoutInflaterFactoryProvider,
                 mock<HeadsUpStyleProvider>(),
                 promotedNotificationContentExtractor,
+                kosmos.notificationBriefContentExtractor,
                 mock(),
             )
     }
@@ -215,7 +215,6 @@ class NotificationRowContentBinderImplTest(flags: FlagsParameterization) : Sysui
                 rowImageInflater = RowImageInflater.newInstance(null, reinflating = false),
                 remoteViews = NewRemoteViews(),
                 contentModel = NotificationContentModel(headsUpStatusBarModel),
-                promotedContent = null,
             )
         val countDownLatch = CountDownLatch(1)
         NotificationRowContentBinderImpl.applyRemoteView(
@@ -476,6 +475,28 @@ class NotificationRowContentBinderImplTest(flags: FlagsParameterization) : Sysui
     }
 
     @Test
+    @DisableFlags(StatusBarHeadline.FLAG_NAME, NotificationBriefs.MAIN_FLAG_NAME)
+    fun testExtractsBriefContent_headlineDisabled_briefsDisabled_null() {
+        inflateAndWait(notificationInflater, FLAG_CONTENT_VIEW_ALL, row, entry)
+        assertThat(entry.notificationBriefContentModel).isNull()
+    }
+
+    @Test
+    @EnableFlags(StatusBarHeadline.FLAG_NAME)
+    @DisableFlags(NotificationBriefs.MAIN_FLAG_NAME)
+    fun testExtractsBriefContent_headlineEnabled_briefsDisabled_null() {
+        inflateAndWait(notificationInflater, FLAG_CONTENT_VIEW_ALL, row, entry)
+        assertThat(entry.notificationBriefContentModel).isNull()
+    }
+
+    @Test
+    @EnableNotifBriefs
+    fun testExtractsBriefContent_headlineEnabled_briefsEnabled_null() {
+        inflateAndWait(notificationInflater, FLAG_CONTENT_VIEW_ALL, row, entry)
+        assertThat(entry.notificationBriefContentModel).isNotNull()
+    }
+
+    @Test
     fun testExtractsPromotedContent() {
         val content = PromotedNotificationContentBuilder("key").build()
         promotedNotificationContentExtractor.resetForEntry(entry, content)
@@ -647,14 +668,6 @@ class NotificationRowContentBinderImplTest(flags: FlagsParameterization) : Sysui
     }
 
     companion object {
-
-        @JvmStatic
-        @Parameters(name = "{0}")
-        fun getParams(): List<FlagsParameterization> {
-            return FlagsParameterization.allCombinationsOf(
-                Flags.FLAG_NOTIFICATION_CUSTOM_VIEW_URI_RESTRICTION
-            )
-        }
 
         private fun inflateAndWait(
             inflater: NotificationRowContentBinderImpl,

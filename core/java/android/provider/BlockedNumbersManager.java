@@ -35,6 +35,7 @@ import static android.provider.BlockedNumberContract.SystemContract.RES_IS_BLOCK
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
@@ -48,18 +49,14 @@ import android.telephony.PhoneNumberUtils;
 import android.text.TextUtils;
 import android.util.Log;
 
-import com.android.server.telecom.flags.Flags;
-
 /**
  * Constants and methods to interact with the blocked numbers list. This class also serves as
  * a mediator between the BlockedNumber provider and the system: it manages blocking behavior
  * when the user contacts emergency services. Currently, this is only used internally by Telecom.
  *
  * Refer to {@link BlockedNumberContract} for more context.
- * @hide
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
 public final class BlockedNumbersManager {
     private static final String LOG_TAG = BlockedNumbersManager.class.getSimpleName();
     /**
@@ -69,9 +66,7 @@ public final class BlockedNumbersManager {
 
     private Context mContext;
 
-    /**
-     * @hide
-     */
+    @Hide
     public BlockedNumbersManager(Context context) {
         mContext = context;
     }
@@ -80,64 +75,50 @@ public final class BlockedNumbersManager {
      * A protected broadcast intent action for letting components with
      * {@link android.Manifest.permission#READ_BLOCKED_NUMBERS} know that the block suppression
      * status as returned by {@link #getBlockSuppressionStatus()} has been updated.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ACTION_BLOCK_SUPPRESSION_STATE_CHANGED =
             "android.provider.action.BLOCK_SUPPRESSION_STATE_CHANGED";
 
     /**
      * Preference key of block numbers not in contacts setting.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_BLOCK_UNREGISTERED =
             "block_numbers_not_in_contacts_setting";
 
     /**
      * Preference key of block private number calls setting.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_BLOCK_PRIVATE =
             "block_private_number_calls_setting";
 
     /**
      * Preference key of block payphone calls setting.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_BLOCK_PAYPHONE =
             "block_payphone_calls_setting";
 
     /**
      * Preference key of block unknown calls setting.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_BLOCK_UNKNOWN =
             "block_unknown_calls_setting";
 
     /**
      * Preference key for whether should show an emergency call notification.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_SHOW_EMERGENCY_CALL_NOTIFICATION =
             "show_emergency_call_notification";
 
     /**
      * Preference key of block unavailable calls setting.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final String ENHANCED_SETTING_KEY_BLOCK_UNAVAILABLE =
             "block_unavailable_calls_setting";
 
@@ -147,14 +128,12 @@ public final class BlockedNumbersManager {
      * of the contents of the provider for a duration defined by
      * {@link android.telephony.CarrierConfigManager#KEY_DURATION_BLOCKING_DISABLED_AFTER_EMERGENCY_INT}
      * the provider unless {@link #endBlockSuppression()} is called.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public void notifyEmergencyContact() {
         verifyBlockedNumbersPermission();
         try {
@@ -172,14 +151,12 @@ public final class BlockedNumbersManager {
     /**
      * Notifies the provider to disable suppressing blocking. If emergency services were not
      * contacted recently at all, calling this method is a no-op.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public void endBlockSuppression() {
         verifyBlockedNumbersPermission();
         String caller = mContext.getOpPackageName();
@@ -203,14 +180,12 @@ public final class BlockedNumbersManager {
      *         {@link BlockedNumberContract#STATUS_BLOCKED_PAYPHONE},
      *         {@link BlockedNumberContract#STATUS_BLOCKED_RESTRICTED},
      *         {@link BlockedNumberContract#STATUS_BLOCKED_UNKNOWN_NUMBER}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public int shouldSystemBlockNumber(@NonNull String phoneNumber,
             @Annotation.Presentation int numberPresentation, boolean isNumberInContacts) {
         verifyBlockedNumbersPermission();
@@ -238,14 +213,12 @@ public final class BlockedNumbersManager {
 
     /**
      * @return The current status of block suppression.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public @NonNull BlockSuppressionStatus getBlockSuppressionStatus() {
         verifyBlockedNumbersPermission();
         final Bundle res = mContext.getContentResolver().call(
@@ -262,14 +235,12 @@ public final class BlockedNumbersManager {
      * Check whether should show the emergency call notification.
      *
      * @return {@code true} if should show emergency call notification. {@code false} otherwise.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public boolean shouldShowEmergencyCallNotification() {
         verifyBlockedNumbersPermission();
         try {
@@ -296,14 +267,12 @@ public final class BlockedNumbersManager {
      *        {@link BlockedNumberContract.SystemContract
      *               #ENHANCED_SETTING_KEY_SHOW_EMERGENCY_CALL_NOTIFICATION}
      * @return {@code true} if the setting is enabled. {@code false} otherwise.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public boolean getBlockedNumberSetting(@NonNull String key) {
         verifyBlockedNumbersPermission();
         Bundle extras = new Bundle();
@@ -332,14 +301,12 @@ public final class BlockedNumbersManager {
      *        {@link BlockedNumberContract.SystemContract
      *               #ENHANCED_SETTING_KEY_SHOW_EMERGENCY_CALL_NOTIFICATION}
      * @param value the enabled statue of the setting to set.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(allOf = {
             android.Manifest.permission.READ_BLOCKED_NUMBERS,
             android.Manifest.permission.WRITE_BLOCKED_NUMBERS
     })
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public void setBlockedNumberSetting(@NonNull String key, boolean value) {
         verifyBlockedNumbersPermission();
         Bundle extras = new Bundle();
@@ -354,10 +321,8 @@ public final class BlockedNumbersManager {
      * {@link #shouldSystemBlockNumber(String, int, boolean)}. If emergency services
      * have been contacted recently, {@link #mIsSuppressed} is {@code true}, and blocking
      * is disabled until the timestamp {@link #mUntilTimestampMillis}.
-     * @hide
      */
     @SystemApi
-    @FlaggedApi(Flags.FLAG_TELECOM_MAINLINE_BLOCKED_NUMBERS_MANAGER)
     public static final class BlockSuppressionStatus {
         /**
          * Indicates if block suppression is enabled.

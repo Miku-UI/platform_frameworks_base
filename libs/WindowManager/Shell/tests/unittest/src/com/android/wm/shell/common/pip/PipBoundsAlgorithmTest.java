@@ -16,6 +16,9 @@
 
 package com.android.wm.shell.common.pip;
 
+import static com.android.wm.shell.common.pip.PipBoundsState.STASH_TYPE_LEFT;
+import static com.android.wm.shell.common.pip.PipBoundsState.STASH_TYPE_RIGHT;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
@@ -524,6 +527,41 @@ public class PipBoundsAlgorithmTest extends ShellTestCase {
     }
 
     @Test
+    public void transformBoundsToAspectRatio_freeFloatingPipEnabled_offscreen_boundsSnapped() {
+        // When free-floating PiP is enabled and bounds are off-screen, the bounds should be snapped
+        // within the movement bounds.
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect insetBounds = mPipDisplayLayoutState.getInsetBounds();
+        // A rect positioned off-screen at the bottom and right
+        final Rect bounds = new Rect(900, 1400, 1100, 1600);
+        final float aspectRatio = 1.0f;
+
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, aspectRatio,
+                true /* useCurrentMinEdgeSize */, true /* useCurrentSize */);
+
+        assertEquals("Bounds are snapped to right edge of movement bounds",
+                insetBounds.right, bounds.right);
+        assertEquals("Bounds are snapped to bottom edge of movement bounds",
+                insetBounds.bottom, bounds.bottom);
+    }
+
+    @Test
+    public void transformBoundsToAspectRatio_freeFloatingPip_aspectRatioChanged_boundsSnapped() {
+        // When free-floating PiP is enabled and bounds go offscreen after applying a new aspect
+        // ratio, they should still be snapped within the movement bounds.
+        when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
+        final Rect insetBounds = mPipDisplayLayoutState.getInsetBounds();
+
+        final Rect bounds = mPipBoundsAlgorithm.getDefaultBounds();
+        // Apply a vertical aspect ratio to expand height beyond inset bounds
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, MIN_ASPECT_RATIO,
+                false /* useCurrentMinEdgeSize */, false /* useCurrentSize */);
+
+        assertEquals("Bounds are snapped to bottom edge of movement bounds",
+                insetBounds.bottom, bounds.bottom);
+    }
+
+    @Test
     public void transformBoundsToAspectRatio_nullDesktopState_boundsAreSnapped() {
         // This test ensures that a null PipDesktopState does not cause a crash and that
         // the bounds are snapped as if free-floating were disabled.
@@ -647,6 +685,43 @@ public class PipBoundsAlgorithmTest extends ShellTestCase {
     }
 
     @Test
+    public void getMovementBounds_largeBottomOffset_movementBoundsBottomNeverLessThanTop() {
+        // Prepare stack and inset bounds with an excessive bottom offset exceeding vertical space.
+        final Rect stackBounds = new Rect(0, 0, 300, 200);
+        final Rect insetBounds = new Rect(0, 100, 1000, 800);
+        final Rect movementBoundsOut = new Rect();
+        final int excessiveBottomOffset = 1500;
+
+        mPipBoundsAlgorithm.getMovementBounds(stackBounds, insetBounds, movementBoundsOut,
+                excessiveBottomOffset);
+
+        // Verify movement bounds bottom never drops below top and is clamped to inset bounds top.
+        assertTrue("movementBounds bottom must not be smaller than top",
+                movementBoundsOut.bottom >= movementBoundsOut.top);
+        assertEquals("movementBounds bottom should be clamped to insetBounds top",
+                insetBounds.top, movementBoundsOut.bottom);
+    }
+
+    @Test
+    public void applySnapFraction_largeBottomOffset_boundsNeverOverlapInset() {
+        // Prepare stack and inset bounds with an excessive bottom offset exceeding vertical space.
+        final Rect stackBounds = new Rect(0, 0, 300, 200);
+        final Rect insetBounds = new Rect(0, 100, 1000, 800);
+        final Rect movementBoundsOut = new Rect();
+        final int excessiveBottomOffset = 1500;
+
+        mPipBoundsAlgorithm.getMovementBounds(stackBounds, insetBounds, movementBoundsOut,
+                excessiveBottomOffset);
+        mPipBoundsAlgorithm.getSnapAlgorithm().applySnapFraction(
+                stackBounds, movementBoundsOut, 2.0f);
+
+        // Verify applied snap fraction position does not place top of PiP above safe inset bounds
+        // top.
+        assertTrue("stackBounds top must not be less than insetBounds top",
+                stackBounds.top >= insetBounds.top);
+    }
+
+    @Test
     public void snapToMovementBoundsEdge_freeFloatingPip_notOffscreen_boundsUnchanged() {
         when(mPipDesktopState.isFreeFloatingPipEnabled()).thenReturn(true);
         final Rect bounds = new Rect(400, 200, 600, 480);
@@ -740,6 +815,80 @@ public class PipBoundsAlgorithmTest extends ShellTestCase {
                 insetBounds.right, bounds.right);
         assertEquals("Bounds are snapped to bottom edge of movement bounds",
                 insetBounds.bottom, bounds.bottom);
+    }
+
+    @Test
+    public void transformBoundsToAspectRatio_stashedLeft_preservesStashedLeftPosition() {
+        // Set stashed state to left with an initial aspect ratio and bounds positioned at left
+        // stash.
+        final float initialAspectRatio = 1.0f;
+        final float newAspectRatio = 1.5f;
+        final Size defaultSize = mSizeSpecSource.getDefaultSize(initialAspectRatio);
+        final Rect insetBounds = mPipDisplayLayoutState.getDisplayLayout().stableInsets();
+        final int initialLeft = mPipBoundsState.getStashOffset() - defaultSize.getWidth()
+                + insetBounds.left;
+        final Rect bounds = new Rect(initialLeft, 200, initialLeft + defaultSize.getWidth(),
+                200 + defaultSize.getHeight());
+        mPipBoundsState.setStashed(STASH_TYPE_LEFT);
+
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, newAspectRatio,
+                true /* useCurrentMinEdgeSize */, false /* useCurrentSize */);
+
+        // Verify bounds match new aspect ratio and left edge preserves the stashed offset.
+        final int expectedLeft = mPipBoundsState.getStashOffset() - bounds.width()
+                + insetBounds.left;
+        assertEquals(expectedLeft, bounds.left);
+        assertEquals(newAspectRatio, getRectAspectRatio(bounds), ASPECT_RATIO_ERROR_MARGIN);
+    }
+
+    @Test
+    public void transformBoundsToAspectRatio_stashedRight_preservesStashedRightPosition() {
+        // Set stashed state to right with an initial aspect ratio and bounds positioned at right
+        // stash.
+        final float initialAspectRatio = 1.0f;
+        final float newAspectRatio = 1.5f;
+        final Size defaultSize = mSizeSpecSource.getDefaultSize(initialAspectRatio);
+        final Rect insetBounds = mPipDisplayLayoutState.getDisplayLayout().stableInsets();
+        final Rect displayBounds = mPipDisplayLayoutState.getDisplayBounds();
+        final int initialLeft = displayBounds.right - mPipBoundsState.getStashOffset()
+                - insetBounds.right;
+        final Rect bounds = new Rect(initialLeft, 200, initialLeft + defaultSize.getWidth(),
+                200 + defaultSize.getHeight());
+        mPipBoundsState.setStashed(STASH_TYPE_RIGHT);
+
+        mPipBoundsAlgorithm.transformBoundsToAspectRatio(bounds, newAspectRatio,
+                true /* useCurrentMinEdgeSize */, false /* useCurrentSize */);
+
+        // Verify bounds match new aspect ratio and left edge preserves the stashed offset.
+        final int expectedLeft = displayBounds.right - mPipBoundsState.getStashOffset()
+                - insetBounds.right;
+        assertEquals(expectedLeft, bounds.left);
+        assertEquals(newAspectRatio, getRectAspectRatio(bounds), ASPECT_RATIO_ERROR_MARGIN);
+    }
+
+    @Test
+    public void getAdjustedDestinationBounds_stashedLeft_returnsStashedBounds() {
+        // Prepare stashed left state and calculate adjusted destination bounds for new aspect
+        // ratio.
+        final float initialAspectRatio = 1.0f;
+        final float newAspectRatio = 0.75f;
+        final Size defaultSize = mSizeSpecSource.getDefaultSize(initialAspectRatio);
+        final Rect insetBounds = mPipDisplayLayoutState.getDisplayLayout().stableInsets();
+        final int initialLeft = mPipBoundsState.getStashOffset() - defaultSize.getWidth()
+                + insetBounds.left;
+        final Rect currentBounds = new Rect(initialLeft, 200, initialLeft + defaultSize.getWidth(),
+                200 + defaultSize.getHeight());
+        mPipBoundsState.setStashed(STASH_TYPE_LEFT);
+
+        final Rect destinationBounds = mPipBoundsAlgorithm.getAdjustedDestinationBounds(
+                currentBounds, newAspectRatio);
+
+        // Verify destination bounds adjust to aspect ratio while remaining stashed on the left.
+        final int expectedLeft = mPipBoundsState.getStashOffset() - destinationBounds.width()
+                + insetBounds.left;
+        assertEquals(expectedLeft, destinationBounds.left);
+        assertEquals(newAspectRatio, getRectAspectRatio(destinationBounds),
+                ASPECT_RATIO_ERROR_MARGIN);
     }
 
     private void overrideDefaultAspectRatio(float aspectRatio) {

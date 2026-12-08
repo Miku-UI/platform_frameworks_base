@@ -24,6 +24,7 @@ import static android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_C
 import static com.android.internal.util.function.pooled.PooledLambda.obtainMessage;
 
 import android.accessibilityservice.AccessibilityService;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.graphics.Matrix;
 import android.graphics.Rect;
@@ -74,9 +75,8 @@ import java.util.function.Predicate;
  * called from the interaction connection ViewAncestor gives the system to
  * talk to it and a corresponding *UiThread method that is executed on the
  * UI thread.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public final class AccessibilityInteractionController {
 
@@ -86,8 +86,8 @@ public final class AccessibilityInteractionController {
     private static final boolean ENFORCE_NODE_TREE_CONSISTENT = false;
 
     // Constants for readability
-    private static final boolean IGNORE_REQUEST_PREPARERS = true;
-    private static final boolean CONSIDER_REQUEST_PREPARERS = false;
+    private static final boolean IGNORE_REQUEST_PREPARERS = false;
+    private static final boolean CONSIDER_REQUEST_PREPARERS = true;
 
     // If an app holds off accessibility for longer than this, the hold-off is canceled to prevent
     // accessibility from hanging
@@ -124,12 +124,13 @@ public final class AccessibilityInteractionController {
     @GuardedBy("mLock")
     private ArrayList<Message> mPendingFindNodeByIdMessages;
 
+    // Active request preparers should only ever be >1 if a view has multiple preparers registered.
     @GuardedBy("mLock")
     private int mNumActiveRequestPreparers;
     @GuardedBy("mLock")
     private List<MessageHolder> mMessagesWaitingForRequestPreparer;
     @GuardedBy("mLock")
-    private int mActiveRequestPreparerId;
+    private int mActiveRequestId = -1;
 
     public AccessibilityInteractionController(ViewRootImpl viewRootImpl) {
         Looper looper = viewRootImpl.mHandler.getLooper();
@@ -143,26 +144,30 @@ public final class AccessibilityInteractionController {
     }
 
     private void scheduleMessage(Message message, int interrogatingPid, long interrogatingTid,
-            boolean ignoreRequestPreparers) {
-        if (ignoreRequestPreparers
-                || !holdOffMessageIfNeeded(message, interrogatingPid, interrogatingTid)) {
-            // If the interrogation is performed by the same thread as the main UI
-            // thread in this process, set the message as a static reference so
-            // after this call completes the same thread but in the interrogating
-            // client can handle the message to generate the result.
-            if (interrogatingPid == mMyProcessId && interrogatingTid == mMyLooperThreadId
-                    && mHandler.hasAccessibilityCallback(message)) {
-                AccessibilityInteractionClient.getInstanceForThread(
-                        interrogatingTid).setSameThreadMessage(message);
+            boolean considerRequestPreparers) {
+        // If more time is needed to handle a prior request or prepare for this one,
+        // don't schedule the message.
+        if (considerRequestPreparers
+                && holdOffMessageIfNeeded(message, interrogatingPid, interrogatingTid)) {
+            return;
+        }
+
+        // If the interrogation is performed by the same thread as the main UI
+        // thread in this process, set the message as a static reference so
+        // after this call completes the same thread but in the interrogating
+        // client can handle the message to generate the result.
+        if (interrogatingPid == mMyProcessId && interrogatingTid == mMyLooperThreadId
+                && mHandler.hasAccessibilityCallback(message)) {
+            AccessibilityInteractionClient.getInstanceForThread(
+                    interrogatingTid).setSameThreadMessage(message);
+        } else {
+            // For messages without callback of interrogating client, just handle the
+            // message immediately if this is UI thread.
+            if (!mHandler.hasAccessibilityCallback(message)
+                    && Thread.currentThread().getId() == mMyLooperThreadId) {
+                mHandler.handleMessage(message);
             } else {
-                // For messages without callback of interrogating client, just handle the
-                // message immediately if this is UI thread.
-                if (!mHandler.hasAccessibilityCallback(message)
-                        && Thread.currentThread().getId() == mMyLooperThreadId) {
-                    mHandler.handleMessage(message);
-                } else {
-                    mHandler.sendMessage(message);
-                }
+                mHandler.sendMessage(message);
             }
         }
     }
@@ -250,6 +255,19 @@ public final class AccessibilityInteractionController {
 
             // Send the request to the AccessibilityRequestPreparers on the UI thread
             mNumActiveRequestPreparers = preparers.size();
+
+            if (Flags.multipleRequestPreparerFix()) {
+                // Increment the request id and schedule one timeout message for active preparers
+                if (mNumActiveRequestPreparers > 0) {
+                    mActiveRequestId++;
+                    Message timeoutMessage =
+                            mHandler.obtainMessage(PrivateHandler.MSG_APP_PREPARATION_TIMEOUT);
+                    timeoutMessage.arg1 = mActiveRequestId;
+                    mHandler.sendMessageDelayed(timeoutMessage,
+                            REQUEST_PREPARER_TIMEOUT_MS);
+                }
+            }
+
             for (int i = 0; i < preparers.size(); i++) {
                 final Message requestPreparerMessage = mHandler.obtainMessage(
                         PrivateHandler.MSG_PREPARE_FOR_EXTRA_DATA_REQUEST);
@@ -263,15 +281,20 @@ public final class AccessibilityInteractionController {
                 requestPreparerArgs.arg3 = requestArguments;
                 Message preparationFinishedMessage = mHandler.obtainMessage(
                         PrivateHandler.MSG_APP_PREPARATION_FINISHED);
-                preparationFinishedMessage.arg1 = ++mActiveRequestPreparerId;
+                if (!Flags.multipleRequestPreparerFix()) {
+                    mActiveRequestId++;
+                }
+                preparationFinishedMessage.arg1 = mActiveRequestId;
                 requestPreparerArgs.arg4 = preparationFinishedMessage;
 
                 requestPreparerMessage.obj = requestPreparerArgs;
                 scheduleMessage(requestPreparerMessage, callingPid, callingTid,
                         IGNORE_REQUEST_PREPARERS);
-                mHandler.obtainMessage(PrivateHandler.MSG_APP_PREPARATION_TIMEOUT);
-                mHandler.sendEmptyMessageDelayed(PrivateHandler.MSG_APP_PREPARATION_TIMEOUT,
-                        REQUEST_PREPARER_TIMEOUT_MS);
+                if (!Flags.multipleRequestPreparerFix()) {
+                    mHandler.obtainMessage(PrivateHandler.MSG_APP_PREPARATION_TIMEOUT);
+                    mHandler.sendEmptyMessageDelayed(PrivateHandler.MSG_APP_PREPARATION_TIMEOUT,
+                            REQUEST_PREPARER_TIMEOUT_MS);
+                }
             }
 
             // Set the initial request aside
@@ -304,7 +327,15 @@ public final class AccessibilityInteractionController {
 
     private void requestPreparerDoneUiThread(Message message) {
         synchronized (mLock) {
-            if (message.arg1 != mActiveRequestPreparerId) {
+            final boolean isCallbackLate;
+            if (Flags.multipleRequestPreparerFix()) {
+                isCallbackLate =
+                        message.arg1 != mActiveRequestId || mNumActiveRequestPreparers <= 0;
+            } else {
+                isCallbackLate = message.arg1 != mActiveRequestId;
+            }
+
+            if (isCallbackLate) {
                 Slog.e(LOG_TAG, "Surprising AccessibilityRequestPreparer callback (likely late)");
                 return;
             }
@@ -316,8 +347,14 @@ public final class AccessibilityInteractionController {
         }
     }
 
-    private void requestPreparerTimeoutUiThread() {
+    private void requestPreparerTimeoutUiThread(Message message) {
         synchronized (mLock) {
+            if (Flags.multipleRequestPreparerFix()) {
+                if (message.arg1 != mActiveRequestId || mNumActiveRequestPreparers <= 0) {
+                    // Late timeout corresponding to a prior request preparer - can ignore.
+                    return;
+                }
+            }
             Slog.e(LOG_TAG, "AccessibilityRequestPreparer timed out");
             scheduleAllMessagesWaitingForRequestPreparerLocked();
         }
@@ -326,15 +363,32 @@ public final class AccessibilityInteractionController {
     @GuardedBy("mLock")
     private void scheduleAllMessagesWaitingForRequestPreparerLocked() {
         int numMessages = mMessagesWaitingForRequestPreparer.size();
+        List<MessageHolder> messagesToBeScheduled = new ArrayList<>(
+                mMessagesWaitingForRequestPreparer);
+
+        if (Flags.multipleRequestPreparerFix()) {
+            // Clear waiting messages. Any that still need preparation will be re-added.
+            mMessagesWaitingForRequestPreparer.clear();
+            mNumActiveRequestPreparers = 0;
+        }
+
         for (int i = 0; i < numMessages; i++) {
-            MessageHolder request = mMessagesWaitingForRequestPreparer.get(i);
+            MessageHolder request = messagesToBeScheduled.get(i);
+            // The first waiting message triggered the active batch of preparers,
+            // so it does not need to consider preparers again.
+            // Every message afterward needs to be rescheduled considering preparers.
+            boolean considerRequestPreparers = (i != 0);
+
             scheduleMessage(request.mMessage, request.mInterrogatingPid,
                     request.mInterrogatingTid,
-                    (i == 0) /* the app is ready for the first request */);
+                    considerRequestPreparers);
         }
-        mMessagesWaitingForRequestPreparer.clear();
-        mNumActiveRequestPreparers = 0; // Just to be safe - should be unnecessary
-        mActiveRequestPreparerId = -1;
+
+        if (!Flags.multipleRequestPreparerFix()) {
+            mMessagesWaitingForRequestPreparer.clear();
+            mNumActiveRequestPreparers = 0; // Just to be safe - should be unnecessary
+            mActiveRequestId = -1;
+        }
     }
 
     private void findAccessibilityNodeInfoByAccessibilityIdUiThread(Message message) {
@@ -356,66 +410,126 @@ public final class AccessibilityInteractionController {
 
         args.recycle();
 
-        View requestedView = null;
-        AccessibilityNodeInfo requestedNode = null;
         boolean interruptPrefetch =
                 ((flags & AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE) == 0);
 
         ArrayList<AccessibilityNodeInfo> infos = mTempAccessibilityNodeInfoList;
         infos.clear();
+
         try {
-            if (mViewRootImpl.mView == null || mViewRootImpl.mAttachInfo == null) {
-                return;
-            }
             setAccessibilityFetchFlags(flags);
-            requestedView = findViewByAccessibilityId(accessibilityViewId);
-            if (requestedView != null && isShown(requestedView)) {
-                requestedNode = populateAccessibilityNodeInfoForView(
-                        requestedView, arguments, virtualDescendantId);
-                mPrefetcher.mInterruptPrefetch = interruptPrefetch;
-                mPrefetcher.mFetchFlags = flags & AccessibilityNodeInfo.FLAG_PREFETCH_MASK;
 
-                if (!interruptPrefetch) {
-                    infos.add(requestedNode);
-                    mPrefetcher.prefetchAccessibilityNodeInfos(requestedView,
-                            requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode),
-                            infos);
-                    resetAccessibilityFetchFlags();
-                }
-            }
-        } finally {
-            if (!interruptPrefetch) {
-                // Return found node and prefetched nodes in one IPC.
-                updateInfosForViewportAndReturnFindNodeResult(infos, callback, interactionId, spec,
-                        matrixValues, interactiveRegion);
-
-                final SatisfiedFindAccessibilityNodeByAccessibilityIdRequest satisfiedRequest =
-                        getSatisfiedRequestInPrefetch(requestedNode == null ? null : requestedNode,
-                               infos, flags);
-                if (satisfiedRequest != null) {
-                    returnFindNodeResult(satisfiedRequest);
-                }
+            // Verify integrity of view root
+            if (mViewRootImpl.mView == null || mViewRootImpl.mAttachInfo == null) {
+                onFindNodeResult(null, infos, flags, callback, interactionId, spec,
+                        matrixValues, interactiveRegion, interruptPrefetch);
                 return;
+            }
+
+            // Verify visibility of target view
+            final View requestedView = findViewByAccessibilityId(accessibilityViewId);
+            if (!isShown(requestedView)) {
+                onFindNodeResult(null, infos, flags, callback, interactionId, spec,
+                        matrixValues, interactiveRegion, interruptPrefetch);
+                return;
+            }
+
+            // Populate requested node
+            final AccessibilityNodeInfo requestedNode = populateAccessibilityNodeInfoForView(
+                    requestedView, arguments, virtualDescendantId);
+            if (requestedNode == null) {
+                onFindNodeResult(null, infos, flags, callback, interactionId, spec,
+                        matrixValues, interactiveRegion, interruptPrefetch);
+                return;
+            }
+
+            // Configure & execute prefetching
+            mPrefetcher.mInterruptPrefetch = interruptPrefetch;
+            mPrefetcher.mFetchFlags = flags & AccessibilityNodeInfo.FLAG_PREFETCH_MASK;
+            if (interruptPrefetch) {
+                onFindNodeResult(requestedNode, infos, flags, callback, interactionId, spec,
+                        matrixValues, interactiveRegion, true);
+                // If interrupting prefetch, return find results before doing any prefetching.
+                prefetchAfterFindNodeResults(
+                        requestedView, requestedNode, infos, flags, callback, interactionId, spec,
+                        matrixValues, interactiveRegion);
             } else {
-                // Return found node.
-                updateInfoForViewportAndReturnFindNodeResult(
-                        requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode),
+                // If not interrupting prefetch, we can prefetch before returning find results.
+                prefetchAndReturnResultsTogether(requestedView, requestedNode, infos, flags,
                         callback, interactionId, spec, matrixValues, interactiveRegion);
             }
+        } finally {
+            resetAccessibilityFetchFlags();
         }
-        mPrefetcher.prefetchAccessibilityNodeInfos(requestedView,
-                requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode), infos);
-        resetAccessibilityFetchFlags();
-        updateInfosForViewPort(infos, spec, matrixValues, interactiveRegion);
-        final SatisfiedFindAccessibilityNodeByAccessibilityIdRequest satisfiedRequest =
-                getSatisfiedRequestInPrefetch(requestedNode == null ? null : requestedNode, infos,
-                        flags);
+    }
 
-        // Return prefetch result separately.
-        returnPrefetchResult(interactionId, infos, callback);
+    private void onFindNodeResult(
+            AccessibilityNodeInfo requestedNode, List<AccessibilityNodeInfo> infos,
+            int flags, IAccessibilityInteractionConnectionCallback callback, int interactionId,
+            MagnificationSpec spec, float[] matrixValues, Region interactiveRegion,
+            boolean interruptPrefetch) {
+        if (interruptPrefetch) {
+            // Return found node immediately.
+            updateInfoForViewportAndReturnFindNodeResult(
+                    requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode),
+                    callback, interactionId, spec, matrixValues, interactiveRegion);
+        } else {
+            if (infos != null) {
+                updateInfosForViewPort(infos, spec, matrixValues, interactiveRegion);
+            }
 
-        if (satisfiedRequest != null) {
-            returnFindNodeResult(satisfiedRequest);
+            // Check infos for satisfied pending request (will remove satisfying node from 'infos')
+            final SatisfiedFindAccessibilityNodeByAccessibilityIdRequest satisfiedRequest =
+                    getSatisfiedRequestInPrefetch(requestedNode, infos, flags);
+
+            // Return found node & prefetched nodes in one IPC, then clear infos
+            returnFindNodesResult(infos, callback, interactionId);
+
+            if (satisfiedRequest != null) {
+                returnFindNodeResult(satisfiedRequest);
+            }
+        }
+    }
+
+    private void prefetchAfterFindNodeResults(
+            View requestedView, AccessibilityNodeInfo requestedNode,
+            List<AccessibilityNodeInfo> infos, int flags,
+            IAccessibilityInteractionConnectionCallback callback, int interactionId,
+            MagnificationSpec spec, float[] matrixValues, Region interactiveRegion) {
+        // After returning results, we can try prefetching.
+        try {
+            mPrefetcher.prefetchAccessibilityNodeInfos(requestedView,
+                    requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode),
+                    infos);
+        } finally {
+            updateInfosForViewPort(infos, spec, matrixValues, interactiveRegion);
+
+            // Check infos for satisfied pending request (will not touch current request).
+            final SatisfiedFindAccessibilityNodeByAccessibilityIdRequest satisfiedRequest =
+                    getSatisfiedRequestInPrefetch(requestedNode, infos, flags);
+
+            // Return prefetch result separately.
+            returnPrefetchResult(interactionId, infos, callback);
+
+            if (satisfiedRequest != null) {
+                returnFindNodeResult(satisfiedRequest);
+            }
+        }
+    }
+
+    private void prefetchAndReturnResultsTogether(
+            View requestedView, AccessibilityNodeInfo requestedNode,
+            List<AccessibilityNodeInfo> infos, int flags,
+            IAccessibilityInteractionConnectionCallback callback, int interactionId,
+            MagnificationSpec spec, float[] matrixValues, Region interactiveRegion) {
+        infos.add(requestedNode);
+        try {
+            mPrefetcher.prefetchAccessibilityNodeInfos(requestedView,
+                    requestedNode == null ? null : new AccessibilityNodeInfo(requestedNode),
+                    infos);
+        } finally {
+            onFindNodeResult(requestedNode, infos, flags, callback, interactionId, spec,
+                    matrixValues, interactiveRegion, false);
         }
     }
 
@@ -653,9 +767,27 @@ public final class AccessibilityInteractionController {
                 SurfaceControl copiedSc = new SurfaceControl(sc,
                         "AccessibilityInteractionController"
                                 + "#getWindowSurfaceInfoUiThread");
-                callback.provideWindowSurfaceInfo(mViewRootImpl.getWindowFlags(),
-                        Process.myUid(),
-                        copiedSc);
+
+                if (Flags.fixTakeScreenshotOfWindowBounds()) {
+                    // For floating windows, the capture bounds need to be offset by the surface
+                    // insets. For non-floating windows, the surface insets are 0, so this
+                    // behaves correctly.
+                    Rect insets = mViewRootImpl.mWindowAttributes.surfaceInsets;
+                    Rect crop = new Rect(
+                            insets.left, insets.top,
+                            insets.left + mViewRootImpl.mWidth,
+                            insets.top + mViewRootImpl.mHeight);
+                    callback.provideWindowSurfaceInfoWithBounds(
+                            mViewRootImpl.getWindowFlags(),
+                            Process.myUid(),
+                            copiedSc,
+                            crop);
+                } else {
+                    callback.provideWindowSurfaceInfo(
+                            mViewRootImpl.getWindowFlags(),
+                            Process.myUid(),
+                            copiedSc);
+                }
             }
         } catch (RemoteException re) {
             // ignore - the other side will time out
@@ -974,9 +1106,7 @@ public final class AccessibilityInteractionController {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public View getRootView() {
         if (!isVisibleToAccessibilityService(mViewRootImpl.mView)) {
@@ -1045,6 +1175,10 @@ public final class AccessibilityInteractionController {
     }
 
     private boolean shouldBypassApplyWindowMatrix() {
+        if (mViewRootImpl.mAttachInfo.mEmbeddingHostWindowId
+                == android.view.accessibility.AccessibilityWindowInfo.UNDEFINED_WINDOW_ID) {
+            return true;
+        }
         final Matrix windowMatrix = mViewRootImpl.mAttachInfo.mWindowMatrixInEmbeddedHierarchy;
         return windowMatrix == null || windowMatrix.isIdentity();
     }
@@ -1090,9 +1224,7 @@ public final class AccessibilityInteractionController {
     private void updateInfoForViewPort(AccessibilityNodeInfo info, MagnificationSpec spec,
             float[] matrixValues, Region interactiveRegion) {
         associateLeashedParentIfNeeded(info);
-        if (android.view.accessibility.Flags.embeddedUiUsesHostWindowId()) {
-            associateEmbeddingHostWindowId(info);
-        }
+        associateEmbeddingHostWindowId(info);
 
         applyHostWindowMatrixIfNeeded(info);
         // Transform view bounds from window coordinates to screen coordinates.
@@ -1795,7 +1927,7 @@ public final class AccessibilityInteractionController {
                     requestPreparerDoneUiThread(message);
                 } break;
                 case MSG_APP_PREPARATION_TIMEOUT: {
-                    requestPreparerTimeoutUiThread();
+                    requestPreparerTimeoutUiThread(message);
                 } break;
                 case MSG_CLEAR_ACCESSIBILITY_FOCUS: {
                     clearAccessibilityFocusUiThread();

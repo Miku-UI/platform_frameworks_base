@@ -118,7 +118,7 @@ public final class UserManagerServiceUserInfoTest {
         UserData read = mUserManagerService.readUserLP(
                 data.info.id, new ByteArrayInputStream(bytes), 0);
 
-        assertUserInfoEquals(data.info, read.info, /* parcelCopy= */ false);
+        assertUserInfoEquals(data.info, read.info, /* readFromXml= */ true);
     }
 
     /** Tests that device policy restrictions are written/read properly. */
@@ -142,13 +142,10 @@ public final class UserManagerServiceUserInfoTest {
         byte[] secondaryUserBytes = baos.toByteArray();
         baos.reset();
 
-        byte[] systemUserBytes = new byte[0];
-        if (Flags.saveGlobalAndGuestRestrictionsOnSystemUserXmlReadOnly()) {
-            UserData systemUserData = new UserData();
-            systemUserData.info = mUserManagerService.getUserInfo(UserHandle.USER_SYSTEM);
-            mUserManagerService.writeUserLP(systemUserData, baos);
-            systemUserBytes = baos.toByteArray();
-        }
+        UserData systemUserData = new UserData();
+        systemUserData.info = mUserManagerService.getUserInfo(UserHandle.USER_SYSTEM);
+        mUserManagerService.writeUserLP(systemUserData, baos);
+        byte[] systemUserBytes = baos.toByteArray();
 
         // Clear the restrictions to see if they are properly read in from the user file.
         setUserRestrictions(data.info.id, globalRestriction, localRestriction, false);
@@ -157,10 +154,8 @@ public final class UserManagerServiceUserInfoTest {
         //read the secondary and SYSTEM user file to fetch local/global device policy restrictions.
         mUserManagerService.readUserLP(data.info.id, new ByteArrayInputStream(secondaryUserBytes),
                 userVersion);
-        if (Flags.saveGlobalAndGuestRestrictionsOnSystemUserXmlReadOnly()) {
-            mUserManagerService.readUserLP(UserHandle.USER_SYSTEM,
-                    new ByteArrayInputStream(systemUserBytes), userVersion);
-        }
+        mUserManagerService.readUserLP(UserHandle.USER_SYSTEM,
+                new ByteArrayInputStream(systemUserBytes), userVersion);
 
         expect.withMessage("hasUserRestrictionOnAnyUser(%s)", globalRestriction)
                 .that(mUserManagerService.hasUserRestrictionOnAnyUser(globalRestriction)).isTrue();
@@ -327,7 +322,7 @@ public final class UserManagerServiceUserInfoTest {
         return user;
     }
 
-    private void assertUserInfoEquals(UserInfo one, UserInfo two, boolean parcelCopy) {
+    private void assertUserInfoEquals(UserInfo one, UserInfo two, boolean readFromXml) {
         expect.withMessage("Id").that(two.id).isEqualTo(one.id);
         expect.withMessage("Name").that(two.name).isEqualTo(one.name);
         expect.withMessage("Icon path").that(two.iconPath).isEqualTo(one.iconPath);
@@ -337,15 +332,23 @@ public final class UserManagerServiceUserInfoTest {
         expect.withMessage("Restricted profile parent").that(two.restrictedProfileParentId)
                 .isEqualTo(one.restrictedProfileParentId);
         expect.withMessage("Profile badge").that(two.profileBadge).isEqualTo(one.profileBadge);
-        expect.withMessage("Partial").that(two.partial).isEqualTo(one.partial);
         expect.withMessage("Guest to remove").that(two.guestToRemove).isEqualTo(one.guestToRemove);
-        expect.withMessage("Pre created").that(two.preCreated).isEqualTo(one.preCreated);
-        if (parcelCopy) {
-            expect.withMessage("convertedFromPreCreated").that(two.convertedFromPreCreated)
-                    .isFalse();
-        } else {
+        if (readFromXml) {
+            if (Flags.disablePrecreatedUsers()) {
+                expect.withMessage("Pre created").that(two.preCreated).isFalse();
+                expect.withMessage("Partial").that(two.partial)
+                        .isEqualTo(one.partial || one.preCreated);
+            } else {
+                expect.withMessage("Pre created").that(two.preCreated).isEqualTo(one.preCreated);
+                expect.withMessage("Partial").that(two.partial).isEqualTo(one.partial);
+            }
             expect.withMessage("convertedFromPreCreated").that(two.convertedFromPreCreated)
                     .isEqualTo(one.convertedFromPreCreated);
+        } else {
+            expect.withMessage("Pre created").that(two.preCreated).isEqualTo(one.preCreated);
+            expect.withMessage("Partial").that(two.partial).isEqualTo(one.partial);
+            expect.withMessage("convertedFromPreCreated").that(two.convertedFromPreCreated)
+                    .isFalse();
         }
     }
 

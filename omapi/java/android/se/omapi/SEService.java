@@ -23,6 +23,7 @@
 package android.se.omapi;
 
 import android.annotation.BroadcastBehavior;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
@@ -37,6 +38,7 @@ import android.util.Log;
 
 import java.util.HashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * The SEService realises the communication to available Secure Elements on the
@@ -50,21 +52,19 @@ public final class SEService {
     /**
      * Error code used with ServiceSpecificException.
      * Thrown if there was an error communicating with the Secure Element.
-     *
-     * @hide
      */
+    @Hide
     public static final int IO_ERROR = 1;
 
     /**
      * Error code used with ServiceSpecificException.
      * Thrown if AID cannot be selected or is not available when opening
      * a logical channel.
-     *
-     * @hide
      */
+    @Hide
     public static final int NO_SUCH_ELEMENT_ERROR = 2;
 
-    /** @hide */
+    @Hide
     private static final String SERVICE_NAME = "android.se.omapi.ISecureElementService/default";
 
     /**
@@ -114,12 +114,16 @@ public final class SEService {
 
         public void onConnected() {
             if (mListener != null && mExecutor != null) {
-                mExecutor.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        mListener.onConnected();
-                    }
-                });
+                try {
+                    mExecutor.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            mListener.onConnected();
+                        }
+                    });
+                } catch (RejectedExecutionException e) {
+                    Log.e(TAG, "Callback rejected, executor might be terminated", e);
+                }
             }
         }
 
@@ -190,7 +194,11 @@ public final class SEService {
             mSecureElementService = ISecureElementService.Stub.asInterface(seService);
             Log.i(TAG, "Got SecureElementService from system, not sending intent.");
             mContext.getMainExecutor().execute(() -> {
-                executor.execute(listener::onConnected);
+                try {
+                    executor.execute(listener::onConnected);
+                } catch (RejectedExecutionException e) {
+                    Log.e(TAG, "Callback rejected, executor might be terminated", e);
+                }
             });
             return;
         }

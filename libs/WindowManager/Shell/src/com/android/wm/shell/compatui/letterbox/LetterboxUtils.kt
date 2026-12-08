@@ -16,10 +16,12 @@
 
 package com.android.wm.shell.compatui.letterbox
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.view.SurfaceControl
 import android.view.SurfaceControl.Transaction
 import android.window.WindowContainerToken
+import com.android.window.flags.Flags
 
 /**
  * Creates a [LetterboxController] which is the composition of other two [LetterboxController]. It
@@ -32,9 +34,10 @@ infix fun LetterboxController.append(other: LetterboxController) =
             transaction: Transaction,
             parentLeash: SurfaceControl,
             token: WindowContainerToken?,
+            taskLeash: SurfaceControl,
         ) {
-            this@append.createLetterboxSurface(key, transaction, parentLeash, token)
-            other.createLetterboxSurface(key, transaction, parentLeash, token)
+            this@append.createLetterboxSurface(key, transaction, parentLeash, token, taskLeash)
+            other.createLetterboxSurface(key, transaction, parentLeash, token, taskLeash)
         }
 
         override fun destroyLetterboxSurface(key: LetterboxKey, transaction: Transaction) {
@@ -56,9 +59,22 @@ infix fun LetterboxController.append(other: LetterboxController) =
             transaction: Transaction,
             taskBounds: Rect,
             activityBounds: Rect,
+            activityOffset: Point,
         ) {
-            this@append.updateLetterboxSurfaceBounds(key, transaction, taskBounds, activityBounds)
-            other.updateLetterboxSurfaceBounds(key, transaction, taskBounds, activityBounds)
+            this@append.updateLetterboxSurfaceBounds(
+                key,
+                transaction,
+                taskBounds,
+                activityBounds,
+                activityOffset,
+            )
+            other.updateLetterboxSurfaceBounds(
+                key,
+                transaction,
+                taskBounds,
+                activityBounds,
+                activityOffset,
+            )
         }
 
         override fun dump() {
@@ -109,3 +125,19 @@ object LetterboxUtils {
                 .apply { setVisibility(surface, !rect.isEmpty) }
     }
 }
+
+/** Move the current [Rect] to a position related to the provided Activity offset. */
+fun Rect.offsetToActivityCoordinates(activityOffset: Point) =
+    if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+        Rect(this).apply { offset(-activityOffset.x, -activityOffset.y) }
+    } else {
+        this
+    }
+
+/** Returns the key to use for internal letterbox surface maps based on flag state. */
+fun LetterboxKey.toMapKey(): Any =
+    if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+        this
+    } else {
+        taskId
+    }

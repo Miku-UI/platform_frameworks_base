@@ -17,6 +17,7 @@
 package android.companion;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -38,7 +39,7 @@ import java.util.Objects;
  */
 public final class DevicePresenceEvent implements Parcelable {
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"EVENT"}, value = {
             EVENT_BLE_APPEARED,
             EVENT_BLE_DISAPPEARED,
@@ -253,7 +254,6 @@ public final class DevicePresenceEvent implements Parcelable {
      * Builder for creating a {@link DevicePresenceEvent}.
      * <p>
      * An event must be identified by either an association ID or a UUID, but not both.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     @SystemApi

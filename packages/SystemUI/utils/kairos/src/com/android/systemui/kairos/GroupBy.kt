@@ -24,10 +24,10 @@ import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.These
 import com.android.systemui.kairos.util.maybeFirst
 import com.android.systemui.kairos.util.maybeSecond
-import com.android.systemui.kairos.util.nameTag
+import com.android.systemui.kairos.util.operatorName
 import com.android.systemui.kairos.util.orError
 import com.android.systemui.kairos.util.plus
-import com.android.systemui.kairos.util.toNameData
+import java.util.Collections.singletonMap
 
 /**
  * Returns a [KeyedEvents] that can be used to efficiently split a single [Events] into multiple
@@ -59,7 +59,7 @@ import com.android.systemui.kairos.util.toNameData
  * @see selector
  */
 fun <K, A> Events<Map<K, A>>.groupByKey(numKeys: Int? = null): KeyedEvents<K, A> =
-    groupByKey(nameTag("Events.groupByKey").toNameData("Events.groupByKey"), numKeys)
+    groupByKey(operatorName("Events.groupByKey"), numKeys)
 
 internal fun <K, A> Events<Map<K, A>>.groupByKey(
     nameData: NameData,
@@ -84,15 +84,14 @@ internal fun <K, A> Events<Map<K, A>>.groupByKey(
 fun <K, A> Events<A>.groupBy(
     numKeys: Int? = null,
     extractKey: TransactionScope.(A) -> K,
-): KeyedEvents<K, A> =
-    groupBy(nameTag("Events.groupBy").toNameData("Events.groupBy"), numKeys, extractKey)
+): KeyedEvents<K, A> = groupBy(operatorName("Events.groupBy"), numKeys, extractKey)
 
 internal fun <K, A> Events<A>.groupBy(
     nameData: NameData,
     numKeys: Int? = null,
     extractKey: TransactionScope.(A) -> K,
 ): KeyedEvents<K, A> =
-    map(nameData + "extractKey") { mapOf(extractKey(it) to it) }.groupByKey(nameData, numKeys)
+    map(nameData + "extractKey") { singletonMap(extractKey(it), it) }.groupByKey(nameData, numKeys)
 
 /**
  * A mapping from keys of type [K] to [Events] emitting values of type [A].
@@ -106,10 +105,7 @@ class KeyedEvents<in K, out A> internal constructor(internal val impl: DemuxImpl
      * @see groupByKey
      */
     fun eventsForKey(key: K): Events<A> =
-        eventsForKey(
-            key,
-            nameTag("KeyedEvents.eventsForKey").toNameData("KeyedEvents.eventsForKey"),
-        )
+        eventsForKey(key, operatorName("KeyedEvents.eventsForKey"))
 
     internal fun eventsForKey(key: K, nameData: NameData): Events<A> =
         EventsInit(constInit(nameData, impl.eventsForKey(key)))
@@ -140,8 +136,7 @@ class KeyedEvents<in K, out A> internal constructor(internal val impl: DemuxImpl
  */
 fun <A> Events<A>.partition(
     predicate: TransactionScope.(A) -> Boolean
-): Pair<Events<A>, Events<A>> =
-    partition(nameTag("Events.partition").toNameData("Events.partition"), predicate)
+): Pair<Events<A>, Events<A>> = partition(operatorName("Events.partition"), predicate)
 
 internal fun <A> Events<A>.partition(
     nameData: NameData,
@@ -167,7 +162,7 @@ internal fun <A> Events<A>.partition(
  * @see partitionThese
  */
 fun <A, B> Events<Either<A, B>>.partitionEither(): Pair<Events<A>, Events<B>> =
-    partitionEither(nameTag("Events.partitionEither").toNameData("Events.partitionEither"))
+    partitionEither(operatorName("Events.partitionEither"))
 
 internal fun <A, B> Events<Either<A, B>>.partitionEither(
     nameData: NameData
@@ -187,7 +182,7 @@ internal fun <A, B> Events<Either<A, B>>.partitionEither(
  * @sample com.android.systemui.kairos.KairosSamples.partitionThese
  */
 fun <A, B> Events<These<A, B>>.partitionThese(): Pair<Events<A>, Events<B>> =
-    partitionThese(nameTag("Events.partitionThese").toNameData("Events.partitionThese"))
+    partitionThese(operatorName("Events.partitionThese"))
 
 internal fun <A, B> Events<These<A, B>>.partitionThese(
     nameData: NameData
@@ -195,9 +190,14 @@ internal fun <A, B> Events<These<A, B>>.partitionThese(
     val grouped =
         mapCheap(nameData + "projectBools") {
                 when (it) {
-                    is These.Both -> hashMapOf(true to it, false to it)
-                    is These.Second -> hashMapOf(false to it)
-                    is These.First -> hashMapOf(true to it)
+                    is These.First -> singletonMap(true, it)
+                    is These.Second -> singletonMap(false, it)
+                    is These.Both -> {
+                        HashMap<Boolean, These<A, B>>(2).apply {
+                            put(true, it)
+                            put(false, it)
+                        }
+                    }
                 }
             }
             .groupByKey(nameData, numKeys = 2)

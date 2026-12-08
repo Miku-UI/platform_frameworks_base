@@ -17,6 +17,10 @@
 package com.android.server.notification;
 
 import android.annotation.Nullable;
+import android.annotation.UserIdInt;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * Interface that allows components (helpers) to access NotificationRecords
@@ -31,4 +35,12 @@ interface NotificationManagerPrivate {
     void triggerPolicyFileWrite();
 
     void triggerRulesFileWrite();
+
+    boolean hasAutoGroupSummary(NotificationRecord r);
+
+    List<NotificationRecord> getPostedNotifications();
+
+    Map<String, NotificationRecord> getSummaryMap();
+
+    boolean hasEnabledNotificationAssistant(@UserIdInt int userId);
 }

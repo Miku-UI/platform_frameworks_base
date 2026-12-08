@@ -27,8 +27,6 @@ import java.util.Objects;
 
 /**
  * This class is used to specify meta information of a frontend.
- *
- * @hide
  */
 @SystemApi
 public class FrontendInfo {
@@ -152,7 +150,6 @@ public class FrontendInfo {
         return mFrontendCap;
     }
 
-    /** @hide */
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -171,7 +168,6 @@ public class FrontendInfo {
                 && Arrays.equals(mStatusCaps, info.getStatusCapabilities());
     }
 
-    /** @hide */
     @Override
     public int hashCode() {
         return mId;

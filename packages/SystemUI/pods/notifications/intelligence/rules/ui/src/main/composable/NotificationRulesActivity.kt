@@ -23,17 +23,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.android.compose.theme.PlatformTheme
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.shared.NotificationRulesUi
 import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRuleEditViewModel
 import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRuleFreeformTextCreationViewModel
 import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.NotificationRulesScreenViewModel
+import com.android.systemui.notifications.intelligence.rules.ui.viewmodel.RulesScreenViewState
 import javax.inject.Inject
 
 /**
@@ -52,7 +49,7 @@ constructor(
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        if (!NmContextualDisplayLaunch.isEnabled) {
+        if (!NotificationRulesUi.isEnabled) {
             finish()
         }
         if (userId != UserHandle.USER_SYSTEM) {
@@ -66,12 +63,9 @@ constructor(
                     editViewModelFactory = editViewModelFactory,
                     freeformTextViewModelFactory = freeformTextViewModelFactory,
                     dismissRulesScreen = { finish() },
+                    startingBackStack = listOf(RulesScreenViewState.CurrentRules),
                     modifier =
-                        Modifier.background(MaterialTheme.colorScheme.background)
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp)
-                            .fillMaxSize(),
+                        Modifier.background(MaterialTheme.colorScheme.background).fillMaxSize(),
                 )
             }
         }

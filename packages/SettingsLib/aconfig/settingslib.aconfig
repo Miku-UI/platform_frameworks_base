@@ -30,30 +30,10 @@ flag {
 }
 
 flag {
-    name: "enable_determining_advanced_details_header_with_metadata"
-    namespace: "pixel_cross_device_control"
-    description: "Use metadata instead of device type to determine whether a bluetooth device should use advanced details header."
-    bug: "328556903"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "enable_determining_spatial_audio_attributes_by_profile"
     namespace: "cross_device_experiences"
     description: "Use bluetooth profile connection policy to determine spatial audio attributes"
     bug: "341005211"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "volume_dialog_audio_sharing_fix"
-    namespace: "cross_device_experiences"
-    description: "Gates whether to show separate volume bars during audio sharing"
-    bug: "336716411"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -162,16 +142,6 @@ flag {
 }
 
 flag {
-    name: "ignore_a2dp_disconnection_for_android_auto"
-    namespace: "cross_device_experiences"
-    description: "Do not show problem connecting message when Android Auto disconnect A2DP"
-    bug: "381981752"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "disable_audio_sharing_auto_pick_fallback_in_ui"
     namespace: "cross_device_experiences"
     description: "Do not auto pick audio sharing fallback device in UI"
@@ -191,15 +161,6 @@ flag {
     }
 }
 
-flag {
-    name: "adopt_primary_group_management_api_v2"
-    namespace: "cross_device_experiences"
-    description: "Adopt more Bluetooth LE broadcast primary group management APIs post launch"
-    bug: "381946931"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
 
 flag {
     name: "audio_stream_play_pause_by_modify_source"
@@ -222,16 +183,6 @@ flag {
 }
 
 flag {
-    name: "fix_battery_level_in_connection_summary"
-    namespace: "cross_device_experiences"
-    description: "Fix battery level in connection summary"
-    bug: "396543491"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "audio_stream_scan_with_filter"
     namespace: "cross_device_experiences"
     description: "Add ability to start scanning with filter"
@@ -239,6 +190,13 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "qs_global_lock"
+    namespace: "systemui"
+    description: "Provide a global lock for clicking quick settings when device is locked"
+    bug: "488411963"
 }
 
 flag {
@@ -257,17 +215,102 @@ flag {
         purpose: PURPOSE_BUGFIX
     }
 }
-
-flag {
-  name: "add_extra_external_display_density_stops"
-  namespace: "lse_desktop_experience"
-  description: "Add 200% and 300% display density adjustments for external display"
-  bug: "456530370"
-}
-
 flag {
     name: "hearing_devices_granular_output_routing"
     namespace: "accessibility"
     description: "Enables separate routing controls for Notifications and Ringtones & Alarms"
     bug: "417319636"
+}
+
+flag {
+    name: "enable_focus_rings"
+    namespace: "android_settings"
+    description: "Enables showing focus rings around UI elements in Settings"
+    bug: "501483881"
+}
+
+flag {
+    name: "enable_focus_rings_read_only"
+    namespace: "android_settings"
+    description: "Enables showing focus rings around UI elements in Settings. This flag is read only and should only be used for resource XML changes."
+    bug: "501483881"
+    is_fixed_read_only: true
+}
+
+flag {
+    name: "skip_bond_none_for_repairing"
+    namespace: "bluetooth"
+    description: "Do not unpair devices on BOND_NONE for REPAIRING context"
+    bug: "519015464"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "suppress_unfocused_ripple_read_only"
+    namespace: "android_settings"
+    description: "Suppress the ripple effect on UI elements when the window loses focus. This flag is read only and should only be used for resource XML changes."
+    bug: "515445600"
+    is_fixed_read_only: true
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "ignore_uuids_for_non_bonded"
+    namespace: "cross_device_experiences"
+    description: "Ignore UUID updates for non-bonded Bluetooth devices"
+    bug: "471359461"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_bt_force_disconnect"
+    namespace: "cross_device_experiences"
+    description: "Gates whether to use the new force disconnect API (disconnectAcl) in SettingsLib"
+    bug: "463884376"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_incorrect_pairing_failure_toast_message"
+    namespace: "bluetooth"
+    description: "Display correct toast message when pairing fails using pairing variant"
+    bug: "533333773"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "warn_dialogs_for_unsupported_imes"
+    namespace: "input_method"
+    description: "Warning dialogs for unsupported IME apps"
+    bug: "508414010"
+}
+
+flag {
+    name: "cache_profile_connection_states"
+    namespace: "bluetooth"
+    description: "Cache profile connection states in CachedBluetoothDevice to avoid IPC spam"
+    bug: "545656148"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_bluetooth_device_type_icon"
+    namespace: "bluetooth"
+    description: "Gates whether to display specific Bluetooth device type icons (e.g. speaker, car) based on device metadata or BluetoothClass"
+    bug: "548603278"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }

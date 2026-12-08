@@ -16,14 +16,17 @@
 
 package com.android.server.theming;
 
+import static android.content.res.Flags.keepThemeSettingsNullOnBoot;
+
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
 import android.annotation.UserIdInt;
 import android.app.WallpaperColors;
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.theming.FieldColorSource;
 import android.content.theming.IThemeChangedCallback;
 import android.content.theming.IThemeSettingsCallback;
 import android.content.theming.ThemeInfo;
@@ -33,6 +36,7 @@ import android.graphics.Color;
 import android.os.FabricatedOverlayInternal;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
+import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -54,18 +58,18 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Core logic implementation for the theming system.
  *
  * <p>This class handles the calculation of color schemes and notification management,
  * providing the functional base for the {@link ThemeManagerInternal} interface.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatcher {
-    private static final String TAG = "ThemeManagerInternal";
+    private static final String TAG = "ThemeManagerImpl";
     private static final String KEY_COLOR_PALETTE_VERSION = "global_color_palette_version";
 
     private final Context mContext;
@@ -79,7 +83,7 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
     private final ThemeUserLifecycle mUserLifecycle;
     private final ThemeEventObserver mEventObserver;
 
-    private volatile boolean mIsThemeReady = false;
+    private final AtomicBoolean mIsThemeReady = new AtomicBoolean(false);
 
     private final Object mLock = new Object();
 
@@ -118,51 +122,61 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
     @Override
     public FabricatedOverlayInternal generateDynamicColorOverlay(@UserIdInt int userId,
             @NonNull ThemeInfo options) {
-        ThemeInfo baseline = getUserThemeInfo(userId);
-        if (baseline == null) return null;
-
-        List<Color> newSeeds = Optional.ofNullable(options.seedColors).orElse(baseline.seedColors);
-        List<Integer> newSeedArbg = newSeeds.stream().map(Color::toArgb).toList();
-
-        @ThemeStyle.Type int newStyle = Optional.ofNullable(options.style).orElse(baseline.style);
-        float newContrast = Optional.ofNullable(options.contrast).orElse(baseline.contrast);
-
-        Platform platform;
-        SpecVersion specVersion;
-
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER,
+                "ThemeManager: generateDynamicColorOverlay");
         try {
-            platform = Platform.valueOf(baseline.platform);
-            if (options.platform != null) {
-                try {
-                    platform = Platform.valueOf(options.platform);
-                } catch (IllegalArgumentException e) {
-                    Slog.w(TAG, "Invalid platform: " + options.platform, e);
+            ThemeInfo baseline = getUserThemeInfo(userId);
+            if (baseline == null) return null;
+
+            List<Color> newSeeds = Optional.ofNullable(options.seedColors).orElse(
+                    baseline.seedColors);
+            List<Integer> newSeedArbg = newSeeds.stream().map(Color::toArgb).toList();
+
+            @ThemeStyle.Type int newStyle = Optional.ofNullable(options.style).orElse(
+                    baseline.style);
+            float newContrast = Optional.ofNullable(options.contrast).orElse(baseline.contrast);
+
+            Platform platform;
+            SpecVersion specVersion;
+
+            try {
+                platform = Platform.valueOf(baseline.platform);
+                if (options.platform != null) {
+                    try {
+                        platform = Platform.valueOf(options.platform);
+                    } catch (IllegalArgumentException e) {
+                        Slog.w(TAG, "Invalid platform: " + options.platform, e);
+                    }
                 }
+
+                specVersion = SpecVersion.valueOf(baseline.specVersion);
+                if (options.specVersion != null) {
+                    try {
+                        specVersion = SpecVersion.valueOf(options.specVersion);
+                    } catch (IllegalArgumentException e) {
+                        Slog.w(TAG, "Invalid specVersion: " + options.specVersion, e);
+                    }
+                }
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Invalid Baseline Object", e);
             }
 
-            specVersion = SpecVersion.valueOf(baseline.specVersion);
-            if (options.specVersion != null) {
-                try {
-                    specVersion = SpecVersion.valueOf(options.specVersion);
-                } catch (IllegalArgumentException e) {
-                    Slog.w(TAG, "Invalid specVersion: " + options.specVersion, e);
-                }
+            Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: Monet Calculation");
+            ColorScheme newDarkScheme = new ColorScheme(newSeedArbg, true, newStyle, newContrast,
+                    specVersion, platform);
+            ColorScheme newLightScheme = new ColorScheme(newSeedArbg, false, newStyle, newContrast,
+                    specVersion, platform);
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+
+            if (mEnvironment.getConfig().platform() == Platform.WATCH) {
+                newLightScheme = newDarkScheme;
             }
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Invalid Baseline Object", e);
+
+            return mOverlayHelper.createDynamicOverlay(newLightScheme, newDarkScheme, userId)
+                    .getInternal();
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
-
-        ColorScheme newDarkScheme = new ColorScheme(newSeedArbg, true, newStyle, newContrast,
-                specVersion, platform);
-        ColorScheme newLightScheme = new ColorScheme(newSeedArbg, false, newStyle, newContrast,
-                specVersion, platform);
-
-        if (mEnvironment.getConfig().platform() == Platform.WATCH) {
-            newLightScheme = newDarkScheme;
-        }
-
-        return mOverlayHelper.createDynamicOverlay(newLightScheme, newDarkScheme, userId)
-                .getInternal();
     }
 
     /**
@@ -170,13 +184,17 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @Override
     public ThemeInfo getUserThemeInfo(int userId) {
-        if (mEnvironment.shouldIgnoreEventForUser(userId, "getUserThemeInfo")) return null;
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: getUserThemeInfo");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "getUserThemeInfo")) return null;
 
-        ThemeState state = mStateManager.getState(userId).getCurrentState();
-        List<Color> colors = state.seedColors().stream().map(Color::valueOf).toList();
-        return new ThemeInfo(colors, state.style(), state.contrast(),
-                mEnvironment.getConfig().specVersion().name(),
-                mEnvironment.getConfig().platform().name());
+            ThemeState state = mStateManager.getState(userId).getCurrentState();
+            return new ThemeInfo(state.seeds().getAllSeeds(), state.style(), state.contrast(),
+                    mEnvironment.getConfig().specVersion().name(),
+                    mEnvironment.getConfig().platform().name());
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     /**
@@ -285,16 +303,53 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @Override
     public boolean updateThemeSettings(@UserIdInt int userId, ThemeSettings newSettings) {
-        if (mEnvironment.shouldIgnoreEventForUser(userId, "updateThemeSettings")) return false;
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: updateThemeSettings");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "updateThemeSettings")) return false;
 
-        ContentResolver resolver = mContext.createContextAsUser(UserHandle.of(userId),
-                Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
-        ThemeSettings oldSettings = mThemeSettingsManager.getSettings(userId, resolver);
-        boolean success = mThemeSettingsManager.setSettings(userId, resolver, newSettings);
-        if (success) {
-            notifySettingsChange(userId, oldSettings, newSettings);
+            if (!mEnvironment.getConfig().systemWideStyles().contains(newSettings.themeStyle())) {
+                Slog.w(TAG, "Requested ThemeStyle " + newSettings.themeStyle()
+                        + " is not in the allow-list.");
+                return false;
+            }
+
+            // If the client requested Auto, we must resolve the wallpaper seeds before saving.
+            if (newSettings.isWallpaperSeed()) {
+                List<Color> seeds;
+                if (newSettings.seedColors().isEmpty()) {
+                    // Client wants system to extract seeds (True Auto).
+                    ThemeSeeds.Wallpaper wallpaperSeeds = mWallpaperManager.getSeeds(userId);
+                    seeds = wallpaperSeeds.getSeedsForStyle(newSettings.themeStyle());
+                    if (seeds.isEmpty()) {
+                        Slog.w(TAG,
+                                "Wallpaper colors not suitable, falling back to device defaults.");
+                        seeds = mThemeSettingsManager.createDefaultThemeSettings(
+                                userId).seedColors();
+                    }
+                } else {
+                    // Client provided specific seeds from current wallpaper (Seed Hint).
+                    // Builder already enforced requiredSeeds bounds.
+                    seeds = newSettings.seedColors();
+                }
+
+                newSettings = ThemeSettings.createSettingsForService(java.time.Instant.now(),
+                        newSettings.themeStyle(), true, seeds);
+            }
+
+            ContentResolver resolver = mContext.createContextAsUser(UserHandle.of(userId),
+                    Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
+            ThemeSettings oldSettings = mThemeSettingsManager.getSettings(userId, resolver);
+            boolean success = mThemeSettingsManager.setSettings(userId, resolver, newSettings);
+            if (success) {
+                mStateManager.onSeedColorChange(userId, ThemeSeeds.of(newSettings.seedColors()),
+                        true);
+                mStateManager.onStyleChange(userId, newSettings.themeStyle());
+                notifySettingsChange(userId, oldSettings, newSettings);
+            }
+            return success;
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
         }
-        return success;
     }
 
     /**
@@ -302,11 +357,16 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @Override
     public ThemeSettings getThemeSettings(@UserIdInt int userId) {
-        if (mEnvironment.shouldIgnoreEventForUser(userId, "getThemeSettings")) return null;
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: getThemeSettings");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "getThemeSettings")) return null;
 
-        return mThemeSettingsManager.getSettings(userId,
-                mContext.createContextAsUser(UserHandle.of(userId),
-                        Context.CONTEXT_IGNORE_SECURITY).getContentResolver());
+            return mThemeSettingsManager.getSettings(userId,
+                    mContext.createContextAsUser(UserHandle.of(userId),
+                            Context.CONTEXT_IGNORE_SECURITY).getContentResolver());
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     /**
@@ -314,23 +374,65 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @Override
     public ThemeSettings getThemeSettingsOrDefault(int userId) {
-        if (mEnvironment.shouldIgnoreEventForUser(userId, "getThemeSettingsOrDefault")) return null;
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: getThemeSettingsOrDefault");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "getThemeSettingsOrDefault")) {
+                return null;
+            }
 
-        return mThemeSettingsManager.getSettingsOrDefault(userId, mContext.getContentResolver());
+            return mThemeSettingsManager.getSettingsOrDefault(userId,
+                    mContext.getContentResolver());
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
     }
 
     /**
-     * Checks if the user's theme relies on the home wallpaper.
+     * Checks if the user's theme relies on the home wallpaper and needs to wait for it.
      *
      * @param userId The ID of the user.
-     * @return true if the current theme requires wallpaper colors.
+     * @return true if the current theme requires wallpaper colors for initialization.
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public boolean requiresWallpaperForInitialization(int userId) {
         mThemeSettingsManager.initializeDefaults();
-        ThemeSettings settings = mThemeSettingsManager.getSettingsOrDefault(userId,
+
+        ThemeSettings savedSettings = mThemeSettingsManager.getSettings(userId,
                 mContext.getContentResolver());
-        return FieldColorSource.VALUE_HOME_WALLPAPER.equals(settings.colorSource());
+        if (savedSettings != null) {
+            return savedSettings.isWallpaperSeed();
+        }
+
+        ThemeSettings settings = mThemeSettingsManager.createDefaultThemeSettings(userId);
+        return settings.isWallpaperSeed();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void resetThemeSettings(int userId) {
+        Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "ThemeManager: resetThemeSettings");
+        try {
+            if (mEnvironment.shouldIgnoreEventForUser(userId, "resetThemeSettings")) return;
+
+            ContentResolver resolver = mContext.createContextAsUser(UserHandle.of(userId),
+                    Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
+
+            if (mThemeSettingsManager.resetSettings(userId, resolver)) {
+                onThemeSettingsChanged(userId);
+            }
+        } finally {
+            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public int getCurrentUserId() {
+        return mEnvironment.getCurrentUserId();
     }
 
     /**
@@ -364,21 +466,26 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
         mOverlayHelper.cleanupLegacyOverlays(
                 Arrays.asList(mEnvironment.getConfig().legacyOverlays()));
 
-        // 3. Load the current user theme state (persistence/migration handled internally)
-        mUserLifecycle.loadCurrentUser();
+        // 3. Load the current user theme data into memory (persistence/migration done internally)
+        // Check Detailed info in Javadoc.
+        mUserLifecycle.loadCurrentUserData();
 
-        // 4. Force color evaluation for everyone (handles OTAs and initial boot).
+        // 4. Resynchronize the active user ID cache. (Critical for HSUM)
+        // Check Detailed info in Javadoc.
+        mStateManager.resyncCurrentUserId();
+
+        // 5. Force color evaluation for everyone (handles OTAs and initial boot).
         // If an update is needed, it will trigger it synchronously.
         boolean updateRequested = mStateManager.evaluateAllUsers(hasPaletteOutdated());
 
-        // 5. Register steady-state listeners now that initial state is resolved.
+        // 6. Register steady-state listeners now that initial state is resolved.
         // We post this to ensure we don't hold any locks if these registrations
         // call back into other system services.
         BackgroundThread.getHandler().post(() -> {
             mUserLifecycle.registerListeners();
             mEventObserver.registerListeners();
 
-            // 6. Mark environment as ready (Transitions isBooting from true -> false)
+            // 7. Mark environment as ready (Transitions isBooting from true -> false)
             mEnvironment.setBootingComplete(mUserLifecycle);
         });
 
@@ -412,8 +519,7 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void onThemingSystemReady() {
-        if (mIsThemeReady) return;
-        mIsThemeReady = true;
+        if (!mIsThemeReady.compareAndSet(false, true)) return;
         Slog.i(TAG, "Theming system initialization complete.");
     }
 
@@ -429,16 +535,24 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
             userListeners = mThemeChangedListeners.get(userId);
         }
 
-        if (userListeners != null) {
+        if (userListeners == null) {
+            return;
+        }
+
+        synchronized (userListeners) {
             final int count = userListeners.beginBroadcast();
-            for (int i = 0; i < count; i++) {
-                try {
-                    userListeners.getBroadcastItem(i).onThemeChanged(getUserThemeInfo(userId));
-                } catch (RemoteException e) {
-                    // The RemoteCallbackList will take care of removing the dead listener.
+            ThemeInfo themeInfo = getUserThemeInfo(userId);
+            try {
+                for (int i = 0; i < count; i++) {
+                    try {
+                        userListeners.getBroadcastItem(i).onThemeChanged(themeInfo);
+                    } catch (RemoteException e) {
+                        // The RemoteCallbackList will take care of removing the dead listener.
+                    }
                 }
+            } finally {
+                userListeners.finishBroadcast();
             }
-            userListeners.finishBroadcast();
         }
     }
 
@@ -457,15 +571,21 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
             userListeners = mSettingsListeners.get(userId);
         }
 
-        if (userListeners != null) {
+        if (userListeners == null) {
+            return;
+        }
+
+        synchronized (userListeners) {
+            final int count = userListeners.beginBroadcast();
             try {
-                final int count = userListeners.beginBroadcast();
                 for (int i = 0; i < count; i++) {
-                    userListeners.getBroadcastItem(i).onSettingsChanged(oldSettings, newSettings);
+                    try {
+                        userListeners.getBroadcastItem(i).onSettingsChanged(
+                                oldSettings, newSettings);
+                    } catch (RemoteException e) {
+                        Slog.w(TAG, "Error while broadcasting settings changes", e);
+                    }
                 }
-            } catch (RemoteException e) {
-                // This is not expected to happen for local services.
-                throw new RuntimeException(e);
             } finally {
                 userListeners.finishBroadcast();
             }
@@ -485,22 +605,29 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
                 Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
 
         ThemeSettings userSettings = mThemeSettingsManager.getSettings(userId, resolver);
-
-        if (userSettings == null) {
-            userSettings = mThemeSettingsManager.createDefaultThemeSettings(userId);
-            mThemeSettingsManager.setSettings(userId, resolver, userSettings);
-        }
-
-        List<Integer> seedColors = getEffectiveSeedColors(userSettings, userId);
+        Slog.d(TAG,
+                "onUserStart: initially loaded settings for user " + userId + " = " + userSettings);
 
         boolean isSetup = android.provider.Settings.Secure.getIntForUser(resolver,
                 android.provider.Settings.Secure.USER_SETUP_COMPLETE, 0, userId) == 1;
 
+        if (userSettings == null) {
+            userSettings = mThemeSettingsManager.createDefaultThemeSettings(userId);
+            Slog.d(TAG, "onUserStart: user " + userId
+                    + " has no settings, using default settings = " + userSettings);
+            if (!keepThemeSettingsNullOnBoot()) {
+                mThemeSettingsManager.setSettings(userId, resolver, userSettings);
+                Slog.d(TAG, "onUserStart: persisted default settings for user " + userId);
+            }
+        } else {
+            userSettings = validateAndSyncWallpaperSeeds(userId, resolver, userSettings, null);
+        }
+
         UiModeManagerInternal uiModeManager = LocalServices.getService(UiModeManagerInternal.class);
         float contrast = uiModeManager != null ? uiModeManager.getContrast(userId) : 0f;
 
-        mStateManager.onUserStart(UserHandle.of(userId), isSetup, seedColors, contrast,
-                userSettings.themeStyle());
+        mStateManager.onUserStart(UserHandle.of(userId), isSetup,
+                ThemeSeeds.of(userSettings.seedColors()), contrast, userSettings.themeStyle());
     }
 
     /**
@@ -516,14 +643,16 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
      */
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     public void onThemeSettingsChanged(int userId) {
-        mThemeSettingsManager.invalidateCache(userId);
         ContentResolver resolver = mContext.createContextAsUser(UserHandle.of(userId),
                 Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
+        ThemeSettings oldSettings = mThemeSettingsManager.getSettings(userId, resolver);
+
+        mThemeSettingsManager.invalidateCache(userId);
         ThemeSettings userSettings = mThemeSettingsManager.getSettingsOrDefault(userId, resolver);
 
-        List<Integer> newSeeds = userSettings.seedColors().stream().map(Color::toArgb).toList();
-        mStateManager.onSeedColorChange(userId, newSeeds, true);
+        mStateManager.onSeedColorChange(userId, ThemeSeeds.of(userSettings.seedColors()), true);
         mStateManager.onStyleChange(userId, userSettings.themeStyle());
+        notifySettingsChange(userId, oldSettings, userSettings);
     }
 
     /**
@@ -535,25 +664,15 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
         ContentResolver resolver = mContext.createContextAsUser(UserHandle.of(userId),
                 Context.CONTEXT_IGNORE_SECURITY).getContentResolver();
         ThemeSettings settings = mThemeSettingsManager.getSettingsOrDefault(userId, resolver);
-        if (android.content.theming.FieldColorSource.VALUE_HOME_WALLPAPER.equals(
-                settings.colorSource())) {
-            List<Integer> seedColors = mWallpaperManager.getSeedColors(colors, true);
-            mStateManager.onSeedColorChange(userId, seedColors, fromForegroundApp);
-
-            // Persist the new seed colors to settings if they have changed.
-            // This ensures getThemeSettings() returns the accurate current color.
-            List<Color> newColors = seedColors.stream().map(Color::valueOf).toList();
-            ThemeSettings newSettings = new ThemeSettings.Builder()
-                    .setThemeStyle(settings.themeStyle())
-                    .setColorSource(settings.colorSource())
-                    .setSeedColors(newColors)
-                    .build();
-
-            if (!settings.equals(newSettings)) {
-                if (mThemeSettingsManager.setSettings(userId, resolver, newSettings)) {
-                    notifySettingsChange(userId, settings, newSettings);
-                }
+        if (settings.isWallpaperSeed()) {
+            ThemeSeeds.Wallpaper wallpaperSeeds = new ThemeSeeds.Wallpaper(colors);
+            if (wallpaperSeeds.containsAll(ThemeSeeds.of(settings.seedColors()))) {
+                return;
             }
+            ThemeSettings effectiveSettings = validateAndSyncWallpaperSeeds(userId, resolver,
+                    settings, wallpaperSeeds);
+            mStateManager.onSeedColorChange(userId, ThemeSeeds.of(effectiveSettings.seedColors()),
+                    fromForegroundApp);
         }
     }
 
@@ -587,15 +706,84 @@ public class ThemeManagerImpl implements ThemeManagerInternal, ThemeEventDispatc
         mStateManager.onUserSwitching(fromUserId, toUserId);
     }
 
-    private List<Integer> getEffectiveSeedColors(ThemeSettings userSettings, int userId) {
-        if (android.content.theming.FieldColorSource.VALUE_PRESET.equals(
-                userSettings.colorSource())) {
-            return userSettings.seedColors().stream().map(Color::toArgb).toList();
-        } else {
-            List<Integer> wallpaperSeeds = mWallpaperManager.getSeedColors(userId);
-            return !wallpaperSeeds.isEmpty() ? wallpaperSeeds
-                    : userSettings.seedColors().stream().map(Color::toArgb).toList();
+    /**
+     * Called when a user stops.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public void onUserStopped(int userId) {
+        synchronized (mLock) {
+            mSettingsListeners.remove(userId);
+            mThemeChangedListeners.remove(userId);
         }
+        mThemeSettingsManager.onUserStopped(userId);
+        mStateManager.onUserStopped(userId);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public boolean isUserLoaded(int userId) {
+        return mStateManager.hasState(userId);
+    }
+
+    /**
+     * Validates that wallpaper-sourced settings contain seeds present in the current wallpaper.
+     * If the seeds are missing or no longer exist in the wallpaper, extracts fresh fallback seeds
+     * and persists the updated settings to disk.
+     */
+    private ThemeSettings validateAndSyncWallpaperSeeds(int userId, ContentResolver resolver,
+            ThemeSettings settings, @Nullable ThemeSeeds.Wallpaper wallpaperSeeds) {
+        // 1. Gather facts & assumptions
+        boolean isPreset = !settings.isWallpaperSeed();
+        List<Color> savedSeeds = settings.seedColors();
+
+        ThemeSeeds.Wallpaper seeds =
+                wallpaperSeeds != null ? wallpaperSeeds : mWallpaperManager.getSeeds(userId);
+
+        boolean savedSeedsMatchWallpaper = !isPreset && seeds.containsAll(
+                ThemeSeeds.of(savedSeeds));
+
+        List<Color> extractedSeeds = seeds.getSeedsForStyle(settings.themeStyle());
+        boolean hasExtractedSeeds = !extractedSeeds.isEmpty();
+        boolean hasSavedSeeds = !savedSeeds.isEmpty();
+
+        // 2. Single fallback chain
+        ThemeSettings effectiveSettings;
+        if (isPreset) {
+            logEffectiveSeeds(savedSeeds, "User " + userId + " is using preset seed colors");
+            effectiveSettings = settings;
+        } else if (savedSeedsMatchWallpaper) {
+            logEffectiveSeeds(savedSeeds, "User " + userId + " is using saved wallpaper seeds");
+            effectiveSettings = settings;
+        } else if (hasExtractedSeeds) {
+            logEffectiveSeeds(extractedSeeds, "User " + userId + " is using wallpaper seeds");
+            effectiveSettings = ThemeSettings.createSettingsForService(
+                    java.time.Instant.now(), settings.themeStyle(), true, extractedSeeds);
+        } else if (hasSavedSeeds) {
+            logEffectiveSeeds(savedSeeds,
+                    "User " + userId + "'s wallpaper colors unavailable, using saved seed colors");
+            effectiveSettings = settings;
+        } else {
+            effectiveSettings = mThemeSettingsManager.createDefaultThemeSettings(userId);
+            logEffectiveSeeds(effectiveSettings.seedColors(),
+                    "User " + userId + " is using device default settings");
+        }
+
+        // 3. Persist and notify if settings changed
+        if (!settings.equals(effectiveSettings)) {
+            if (mThemeSettingsManager.setSettings(userId, resolver, effectiveSettings)) {
+                notifySettingsChange(userId, settings, effectiveSettings);
+            }
+            mThemeSettingsManager.invalidateDefaults();
+        }
+
+        return effectiveSettings;
+    }
+
+    private void logEffectiveSeeds(List<Color> seedColors, String reason) {
+        Slog.d(TAG, "getEffectiveSeedColors: " + reason + " " + ThemeSeeds.of(seedColors));
     }
 
     private boolean hasPaletteOutdated() {

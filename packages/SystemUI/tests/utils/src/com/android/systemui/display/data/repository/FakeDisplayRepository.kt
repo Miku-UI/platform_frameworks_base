@@ -65,7 +65,7 @@ class FakeDisplayRepository @Inject constructor() : DisplayRepository {
     private val displayIdsWithSystemDecorationsFlow = MutableStateFlow<Set<Int>>(emptySet())
 
     init {
-        runBlocking { addDisplay(Display.DEFAULT_DISPLAY) }
+        runBlocking { addDisplay(Display.DEFAULT_DISPLAY, type = Display.TYPE_INTERNAL) }
     }
 
     fun addDisplayBlocking(displayId: Int) {
@@ -138,6 +138,16 @@ class FakeDisplayRepository @Inject constructor() : DisplayRepository {
     override val defaultDisplayType = MutableStateFlow(Display.TYPE_UNKNOWN)
 
     override val isMirroringEnabled = MutableStateFlow(false)
+
+    private val isMirroringEnabledForUserMap = mutableMapOf<Int, MutableStateFlow<Boolean>>()
+
+    override fun isMirroringEnabledForUser(userId: Int): StateFlow<Boolean> {
+        return isMirroringEnabledForUserMap.getOrPut(userId) { MutableStateFlow(false) }
+    }
+
+    fun setMirroringEnabledForUser(userId: Int, enabled: Boolean) {
+        isMirroringEnabledForUserMap.getOrPut(userId) { MutableStateFlow(false) }.value = enabled
+    }
 
     override fun getDisplay(displayId: Int): Display? {
         return displays.value.find { it.displayId == displayId }

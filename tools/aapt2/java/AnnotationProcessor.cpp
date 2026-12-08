@@ -51,6 +51,8 @@ struct AnnotationRule {
     kTestApi = 0x04,
     kFlaggedApi = 0x08,
     kHide = 0x10,
+    kDocOnly = 0x20,
+    kRemoved = 0x40,
   };
 
   StringPiece doc_str;
@@ -59,12 +61,41 @@ struct AnnotationRule {
   bool preserve_params;
 };
 
-static std::array<AnnotationRule, 4> sAnnotationRules = {{
+static std::array<AnnotationRule, 6> sAnnotationRules = {{
     {"@SystemApi", AnnotationRule::kSystemApi, "@android.annotation.SystemApi", true},
     {"@TestApi", AnnotationRule::kTestApi, "@android.annotation.TestApi", false},
     {"@FlaggedApi", AnnotationRule::kFlaggedApi, "@android.annotation.FlaggedApi", true},
     {"@hide", AnnotationRule::kHide, "@android.annotation.Hide", false},
+    {"@removed", AnnotationRule::kRemoved, "@android.annotation.RemovedFromApi", false},
+    {"@doconly", AnnotationRule::kDocOnly, "@android.annotation.DocOnly", false},
 }};
+
+struct SanitizationRule {
+  std::string_view find_target;
+  size_t replace_length;
+  std::string_view replacement;
+};
+
+static void SanitizeJavadoc(std::string* comment) {
+  constexpr SanitizationRule sSanitizationRules[] = {
+      // Sanitize Javadoc termination characters to prevent breakout.
+      // Replace "*/" with HTML representation to preserve rendering while neutralizing breakout.
+      {"*/", 2, "*&#47;"},
+
+      // Sanitize Unicode escapes (e.g. \u002f) which are decoded by the Java compiler
+      // before comments are parsed, allowing breakout bypasses like *\u002f.
+      // Replace "\" with HTML representation to prevent compiler from decoding it.
+      // We search for "\u" but only replace the "\" (1 character) to preserve the "u".
+      {"\\u", 1, "&#92;"}};
+
+  for (const auto& rule : sSanitizationRules) {
+    size_t pos = 0;
+    while ((pos = comment->find(rule.find_target, pos)) != std::string::npos) {
+      comment->replace(pos, rule.replace_length, rule.replacement);
+      pos += rule.replacement.length();
+    }
+  }
+}
 
 void AnnotationProcessor::AppendCommentLine(std::string comment, bool add_api_annotations) {
   static constexpr std::string_view sDeprecated = "@deprecated";
@@ -94,6 +125,9 @@ void AnnotationProcessor::AppendCommentLine(std::string comment, bool add_api_an
       }
     }
   }
+
+  // Sanitize the comment to prevent Javadoc breakout vulnerabilities
+  SanitizeJavadoc(&comment);
 
   // Check if after removal of annotations the line is empty.
   const StringPiece trimmed = util::TrimWhitespace(comment);
@@ -146,7 +180,21 @@ void AnnotationProcessor::Print(Printer* printer, bool strip_api_annotations) co
   if (strip_api_annotations) {
     return;
   }
+
+  // If a resource is annotated with @SystemApi or @TestApi, we do not want to emit
+  // the @android.annotation.Hide annotation. Now that Metalava uses API surface
+  // configurations, it automatically hides these items from the public API, making
+  // the explicit Hide annotation redundant and unnecessary.
+  const bool has_system_api =
+      annotation_parameter_map_.find(AnnotationRule::kSystemApi) != annotation_parameter_map_.end();
+  const bool has_test_api =
+      annotation_parameter_map_.find(AnnotationRule::kTestApi) != annotation_parameter_map_.end();
+
   for (const AnnotationRule& rule : sAnnotationRules) {
+    // Skip emitting @android.annotation.Hide if the API is exposed as a @SystemApi or @TestApi.
+    if (rule.bit_mask == AnnotationRule::kHide && (has_system_api || has_test_api)) {
+      continue;
+    }
     const auto& it = annotation_parameter_map_.find(rule.bit_mask);
     if (it != annotation_parameter_map_.end()) {
       printer->Print(rule.annotation);

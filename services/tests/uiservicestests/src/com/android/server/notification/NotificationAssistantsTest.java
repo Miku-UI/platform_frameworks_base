@@ -16,7 +16,10 @@
 package com.android.server.notification;
 
 import static android.Manifest.permission.STATUS_BAR_SERVICE;
+import static android.app.Flags.FLAG_NM_OLD_NAS_MIGRATION_CLEANUP;
+import static android.app.Flags.FLAG_NM_UPDATABLE_NAS;
 import static android.app.Flags.nmContextualDisplayLaunch;
+import static android.app.Flags.nmOldNasMigrationCleanup;
 import static android.app.NotificationManager.SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED;
 import static android.app.NotificationRule.Action.PRIMARY_ACTION_BUNDLE;
 import static android.app.NotificationRule.Action.PRIMARY_ACTION_HIGHLIGHT;
@@ -29,6 +32,7 @@ import static android.os.UserHandle.USER_ALL;
 import static android.os.UserManager.USER_TYPE_PROFILE_MANAGED;
 import static android.service.notification.Adjustment.KEY_CONTEXTUAL_ACTIONS;
 import static android.service.notification.Adjustment.KEY_IMPORTANCE;
+import static android.service.notification.Adjustment.KEY_NOTIFICATION_RULES;
 import static android.service.notification.Adjustment.KEY_SUMMARIZATION;
 import static android.service.notification.Adjustment.KEY_TYPE;
 import static android.service.notification.Adjustment.TYPE_CONTENT_RECOMMENDATION;
@@ -77,11 +81,11 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.service.notification.Adjustment;
-import android.service.notification.DynamicBundle;
 import android.service.notification.INotificationListener;
 import android.testing.TestWithLooperRule;
 import android.testing.TestableContext;
@@ -105,6 +109,7 @@ import com.android.os.notification.NotificationExtensionAtoms;
 import com.android.os.notification.NotificationProtoEnums;
 import com.android.server.LocalServices;
 import com.android.server.UiServiceTestCase;
+import com.android.server.modes.ContextualModeManagerInternal;
 import com.android.server.notification.NotificationManagerService.NotificationAssistants;
 import com.android.server.pm.UserManagerInternal;
 
@@ -237,6 +242,8 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     public void init() throws Exception {
         MockitoAnnotations.initMocks(this);
 
+        LocalServices.addService(ContextualModeManagerInternal.class, mock(
+                ContextualModeManagerInternal.class));
         LocalServices.removeServiceForTest(UserManagerInternal.class);
         LocalServices.addService(UserManagerInternal.class, mUmInternal);
         mContext.setMockPackageManager(mPm);
@@ -253,6 +260,11 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         doNothing().when(mContext).sendBroadcastAsUser(any(), any(), any());
         doNothing().when(mContext).sendBroadcastMultiplePermissions(any(), any(), any(), any());
 
+        when(mUmInternal.exists(mZero.id)).thenReturn(true);
+        when(mUmInternal.exists(mZeroProfile.id)).thenReturn(true);
+        when(mUmInternal.exists(mZeroManagedProfile.id)).thenReturn(true);
+        when(mUmInternal.exists(mSecondary.id)).thenReturn(true);
+
         mContext.ensureTestableResources();
 
         List<ResolveInfo> approved = new ArrayList<>();
@@ -266,33 +278,7 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         when(mPm.queryIntentServicesAsUser(any(), anyInt(), anyInt()))
                 .thenReturn(approved);
 
-        IntArray profileIds = new IntArray();
-        for (UserInfo user : mUsers) {
-            when(mUm.getUserInfo(eq(user.id))).thenReturn(user);
-            when(mUmInternal.getUserInfo(eq(user.id))).thenReturn(user);
-            if (user.isProfile()) {
-                profileIds.add(user.id);
-                when(mUmInternal.getProfileParentId(user.id)).thenReturn(mZero.id);
-                when(mUm.getProfileParent(user.id)).thenReturn(mZero);
-            } else {
-                when(mUmInternal.getProfileParentId(user.id)).thenReturn(user.id);
-                when(mUm.getProfileParent(user.id)).thenReturn(null);
-            }
-            when(mUm.getProfileIds(user.id, false)).thenReturn(new int[] {user.id});
-            when(mUmInternal.getProfileIds(user.id, false)).thenReturn(new int[] {user.id});
-            when(mUm.getEnabledProfileIds(user.id)).thenReturn(new int[] {user.id});
-        }
-        when(mUm.getUsers()).thenReturn(mUsers);
-        when(mUmInternal.getUsers(any())).thenReturn(mUsers);
-        when(mUm.getAliveUsers()).thenReturn(mUsers);
-        when(mUm.getProfileIds(mZero.id, false)).thenReturn(
-                new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
-        when(mUmInternal.getProfileIds(mZero.id, false)).thenReturn(
-                new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
-        when(mUm.getEnabledProfileIds(mZero.id)).thenReturn(
-                new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
-        when(mUm.getProfiles(mZero.id)).thenReturn(
-                List.of(mZero, mZeroProfile, mZeroManagedProfile));
+        setupUsers();
 
         mNm = spy(new TestableNotificationManagerService(mContext, mTestableLooper));
         mNm.init("<notification-policy></notification-policy>", null);
@@ -300,11 +286,16 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         mRuleManager = mNm.mNotificationRuleManager;
         mNm.mDefaultUnsupportedAdjustments = new String[] {};
 
-        mNm.setNASMigrationDone(mUserId);
+        setupProfiles();
+
+        if (!nmOldNasMigrationCleanup()) {
+            mNm.setNASMigrationDone(mUserId);
+        }
         mRegistry = ExtensionRegistryLite.newInstance();
         NotificationExtensionAtoms.registerAllExtensions(mRegistry);
 
         mAssistants = mNm.mAssistants;
+        mAssistants.mDefaultFromConfig = null;
 
         // set up managed services (NAS for each of mZero and mSecondary)
         when(mAssistantZero.asBinder()).thenReturn(mock(IBinder.class));
@@ -317,6 +308,43 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         // a lot of tests verify counts about updating defaults, so ignore counts that
         // happen in init()
         Mockito.clearInvocations(mNm, mAssistants);
+    }
+
+    private void setupUsers() {
+        IntArray profileIds = new IntArray();
+        for (UserInfo user : mUsers) {
+            when(mUm.getUserInfo(eq(user.id))).thenReturn(user);
+            when(mUmInternal.getUserInfo(eq(user.id))).thenReturn(user);
+            if (user.isProfile()) {
+                profileIds.add(user.id);
+                when(mUmInternal.getProfileParentId(user.id)).thenReturn(mZero.id);
+                when(mUm.getProfileParent(user.id)).thenReturn(mZero);
+            } else {
+                when(mUmInternal.getProfileParentId(user.id)).thenReturn(user.id);
+                when(mUm.getProfileParent(user.id)).thenReturn(null);
+            }
+        }
+        when(mUm.getUsers()).thenReturn(mUsers);
+        when(mUmInternal.getUsers(any())).thenReturn(mUsers);
+        when(mUm.getProfiles(mZero.id)).thenReturn(List.of());
+    }
+
+    private void setupProfiles() {
+        for (UserInfo user : mUsers) {
+            when(mUm.getProfileIds(user.id, false)).thenReturn(new int[] {user.id});
+            when(mUmInternal.getProfileIds(user.id, false)).thenReturn(new int[] {user.id});
+            when(mUm.getEnabledProfileIds(user.id)).thenReturn(new int[] {user.id});
+        }
+        when(mUm.getAliveUsers()).thenReturn(mUsers);
+        when(mUm.getProfileIds(mZero.id, false)).thenReturn(
+            new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
+        when(mUmInternal.getProfileIds(mZero.id, false)).thenReturn(
+            new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
+        when(mUm.getEnabledProfileIds(mZero.id)).thenReturn(
+            new int[] {mZero.id, mZeroProfile.id, mZeroManagedProfile.id});
+        when(mUm.getProfiles(mZero.id)).thenReturn(
+                List.of(mZero, mZeroProfile, mZeroManagedProfile));
+        mNm.mUserProfiles.updateCache(mContext);
     }
 
     @After
@@ -631,6 +659,7 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_userNotSet_differentDefaultNAS() {
         ComponentName oldDefaultComponent = ComponentName.unflattenFromString("package/Component1");
         ComponentName newDefaultComponent = ComponentName.unflattenFromString("package/Component2");
@@ -670,6 +699,7 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_userNotSet_sameDefaultNAS() {
         ComponentName defaultComponent = ComponentName.unflattenFromString("package/Component1");
 
@@ -697,6 +727,7 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     }
 
     @Test
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
     public void testNASSettingUpgrade_userNotSet_defaultNASNone() {
         ComponentName oldDefaultComponent = ComponentName.unflattenFromString("package/Component1");
         for (UserInfo user : mUsers) {
@@ -721,6 +752,152 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         verify(mNm, times(1)).setDefaultAssistantForUser(eq(mZero.id));
         assertEquals(new ArraySet<>(), mAssistants.getDefaultComponents());
     }
+
+    @Test
+    @EnableFlags(FLAG_NM_UPDATABLE_NAS)
+    @DisableFlags(FLAG_NM_OLD_NAS_MIGRATION_CLEANUP)
+    public void testUpdateAssistantIfConfigChanged_oldDefaultReplacedWithNewDefault()
+            throws Exception {
+        ComponentName oldDefault = ComponentName.unflattenFromString("package/old.default");
+        ComponentName newDefault = ComponentName.unflattenFromString("package/new.default");
+
+        ArraySet<ComponentName> validAssistants = new ArraySet<>(
+                Arrays.asList(oldDefault, newDefault));
+        doReturn(validAssistants).when(mAssistants).queryPackageForServices(any(), anyInt(),
+                anyInt());
+        when(mPm.getServiceInfo(any(), anyInt())).thenAnswer(invocation -> {
+            ComponentName cn = invocation.getArgument(0);
+            ServiceInfo si = new ServiceInfo();
+            si.packageName = cn.getPackageName();
+            si.name = cn.getClassName();
+            si.permission = Manifest.permission.BIND_NOTIFICATION_ASSISTANT_SERVICE;
+            return si;
+        });
+
+        doReturn(true).when(mNm).canUseManagedServices(any(), any(), any());
+        for (UserInfo u : mUsers) {
+            mNm.setNASMigrationDone(u.id);
+        }
+
+        mAssistants.clearDefaults();
+        mAssistants.addDefaultComponentOrPackage(oldDefault.flattenToString());
+        mAssistants.setPackageOrComponentEnabled(oldDefault.flattenToString(),
+                mZero.id, true, true /*enabled*/, true /*userSet*/);
+        mAssistants.setUserSet(mZero.id, true);
+
+        when(mContext.getResources().getString(
+                com.android.internal.R.string.config_defaultAssistantAccessComponent))
+                .thenReturn(newDefault.flattenToString());
+        mAssistants.mDefaultFromConfig = null;
+
+        mAssistants.resetDefaultAssistantsIfNecessary();
+
+        verify(mNm).setNotificationAssistantAccessGrantedForUserInternal(eq(newDefault),
+                eq(mZero.id), eq(true), eq(false));
+        List<ComponentName> allowed = mAssistants.getAllowedComponents(mZero.id);
+        assertTrue(allowed.contains(newDefault));
+        assertFalse(allowed.contains(oldDefault));
+        assertEquals(new ArraySet<>(Arrays.asList(newDefault)), mAssistants.getDefaultComponents());
+    }
+
+    @Test
+    @EnableFlags({FLAG_NM_UPDATABLE_NAS, FLAG_NM_OLD_NAS_MIGRATION_CLEANUP})
+    public void testUpdateAssistantIfConfigChanged_oldDefaultReplacedWithNewDefault_migrationCleanup()
+            throws Exception {
+        ComponentName oldDefault = ComponentName.unflattenFromString("package/old.default");
+        ComponentName newDefault = ComponentName.unflattenFromString("package/new.default");
+
+        ArraySet<ComponentName> validAssistants = new ArraySet<>(
+                Arrays.asList(oldDefault, newDefault));
+        doReturn(validAssistants).when(mAssistants).queryPackageForServices(any(), anyInt(),
+                anyInt());
+        when(mPm.getServiceInfo(any(), anyInt())).thenAnswer(invocation -> {
+            ComponentName cn = invocation.getArgument(0);
+            ServiceInfo si = new ServiceInfo();
+            si.packageName = cn.getPackageName();
+            si.name = cn.getClassName();
+            si.permission = Manifest.permission.BIND_NOTIFICATION_ASSISTANT_SERVICE;
+            return si;
+        });
+
+        doReturn(true).when(mNm).canUseManagedServices(any(), any(), any());
+
+        mAssistants.clearDefaults();
+        mAssistants.addDefaultComponentOrPackage(oldDefault.flattenToString());
+        mAssistants.setPackageOrComponentEnabled(oldDefault.flattenToString(),
+                mZero.id, true, true /*enabled*/, true /*userSet*/);
+        mAssistants.setUserSet(mZero.id, true);
+
+        when(mContext.getResources().getString(
+                com.android.internal.R.string.config_defaultAssistantAccessComponent))
+                .thenReturn(newDefault.flattenToString());
+        mAssistants.mDefaultFromConfig = null;
+
+        mAssistants.resetDefaultAssistantsIfNecessary();
+
+        verify(mNm).setNotificationAssistantAccessGrantedForUserInternal(eq(newDefault),
+                eq(mZero.id), eq(true), eq(false));
+        List<ComponentName> allowed = mAssistants.getAllowedComponents(mZero.id);
+        assertTrue(allowed.contains(newDefault));
+        assertFalse(allowed.contains(oldDefault));
+        assertEquals(new ArraySet<>(Arrays.asList(newDefault)), mAssistants.getDefaultComponents());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_UPDATABLE_NAS)
+    public void testUpdateAssistantIfConfigChanged_customAssistantNotReplaced() {
+        ComponentName oldDefault = ComponentName.unflattenFromString("package/old.default");
+        ComponentName newDefault = ComponentName.unflattenFromString("package/new.default");
+        ComponentName customAssistant = ComponentName.unflattenFromString(
+                "package/custom.assistant");
+
+        mAssistants.clearDefaults();
+        mAssistants.addDefaultComponentOrPackage(oldDefault.flattenToString());
+        mAssistants.setPackageOrComponentEnabled(customAssistant.flattenToString(),
+                mZero.id, true, true /*enabled*/, true /*userSet*/);
+
+        doReturn(new ArraySet<>(Arrays.asList(newDefault)))
+                .when(mAssistants)
+                .queryPackageForServices(eq(newDefault.getPackageName()), anyInt(), anyInt());
+        when(mContext.getResources().getString(
+                com.android.internal.R.string.config_defaultAssistantAccessComponent))
+                .thenReturn(newDefault.flattenToString());
+        mAssistants.mDefaultFromConfig = null;
+
+        mAssistants.resetDefaultAssistantsIfNecessary();
+
+        List<ComponentName> allowed = mAssistants.getAllowedComponents(mZero.id);
+        assertTrue(allowed.contains(customAssistant));
+        assertFalse(allowed.contains(newDefault));
+        assertEquals(new ArraySet<>(Arrays.asList(newDefault)), mAssistants.getDefaultComponents());
+    }
+
+    @Test
+    @EnableFlags(FLAG_NM_UPDATABLE_NAS)
+    public void testUpdateAssistantIfConfigChanged_skipsProfileUser() {
+        ComponentName oldDefault = ComponentName.unflattenFromString("package/old.default");
+        ComponentName newDefault = ComponentName.unflattenFromString("package/new.default");
+
+        mAssistants.clearDefaults();
+        mAssistants.addDefaultComponentOrPackage(oldDefault.flattenToString());
+        mAssistants.setPackageOrComponentEnabled(oldDefault.flattenToString(),
+                mZeroManagedProfile.id, true, true /*enabled*/, true /*userSet*/);
+
+        doReturn(new ArraySet<>(Arrays.asList(newDefault)))
+                .when(mAssistants)
+                .queryPackageForServices(eq(newDefault.getPackageName()), anyInt(), anyInt());
+        when(mContext.getResources().getString(
+                com.android.internal.R.string.config_defaultAssistantAccessComponent))
+                .thenReturn(newDefault.flattenToString());
+        mAssistants.mDefaultFromConfig = null;
+
+        mAssistants.resetDefaultAssistantsIfNecessary();
+
+        List<ComponentName> allowed = mAssistants.getAllowedComponents(mZeroManagedProfile.id);
+        assertTrue(allowed.contains(oldDefault));
+        assertFalse(allowed.contains(newDefault));
+    }
+
 
     @Test
     public void testSetAdjustmentTypeSupportedState() throws Exception {
@@ -789,6 +966,28 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         mAssistants.allowAdjustmentKey(mZero.id, Adjustment.KEY_RANKING_SCORE);
         assertThat(mAssistants.getAllowedAssistantAdjustments(mZero.id))
                 .contains(Adjustment.KEY_RANKING_SCORE);
+    }
+
+    @Test
+    public void testAllowAndDisallowClassification_notifiesAssistants() throws RemoteException {
+        // disable KEY_TYPE for mZero: assistants should be notified; KEY_TYPE should no longer
+        // be in the allowed adjustments list.
+        mNm.getBinderService().disallowAssistantAdjustment(mZero.id, Adjustment.KEY_TYPE);
+        mTestableLooper.processAllMessages();
+
+        verify(mAssistantZero, times(1)).onAllowedAdjustmentsChanged();
+        assertThat(mAssistants.getAllowedAssistantAdjustments(mZero.id))
+                .doesNotContain(Adjustment.KEY_TYPE);
+
+        Mockito.clearInvocations(mAssistantZero);
+
+        // re-enable it; assistant should be notified again
+        mNm.getBinderService().allowAssistantAdjustment(mZero.id, Adjustment.KEY_TYPE);
+        mTestableLooper.processAllMessages();
+
+        verify(mAssistantZero, times(1)).onAllowedAdjustmentsChanged();
+        assertThat(mAssistants.getAllowedAssistantAdjustments(mZero.id))
+                .contains(Adjustment.KEY_TYPE);
     }
 
     @Test
@@ -1054,6 +1253,12 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     @SuppressWarnings("GuardedBy")
     public void testPullAdjustmentPreferencesStats_fillsOutStatsEvent()
             throws Exception {
+        // pre-setup for nm_contextual_display_launch: make sure there are default components as
+        // atoms won't be emitted if no assistant could be supported
+        if (nmContextualDisplayLaunch()) {
+            mAssistants.loadDefaultsFromConfig(true);
+        }
+
         // Scenario setup: the total list of users is system user, profile of system user, managed
         // profile of system user, full secondary user
         //   * user system has both bundles (KEY_TYPE) + summaries (KEY_SUMMARIZATION) supported
@@ -1101,13 +1306,18 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         mNm.getBinderService().setAssistantClassificationTypeStateForUser(
                 mSecondary.id, TYPE_CONTENT_RECOMMENDATION, false);
 
-        // When pullBundlePreferencesStats is run with the given preferences
+        // When pullAdjustmentPreferencesStats is run with the given preferences
         ArrayList<StatsEvent> events = new ArrayList<>();
         mAssistants.pullAdjustmentPreferencesStats(events);
 
         // The StatsEvent is filled out with the expected NotificationAdjustmentPreferences values.
         // We expect 2 atoms for user 0, 1 atom for user 11, and 1 for user 13.
-        assertThat(events.size()).isEqualTo(4);
+        if (nmContextualDisplayLaunch()) {
+            // there may be additional atoms with nm_contextual_display_launch on
+            assertThat(events.size()).isAtLeast(4);
+        } else {
+            assertThat(events.size()).isEqualTo(4);
+        }
 
         // Collect all the resulting atoms in a map of user ID -> adjustment type (enum) -> atom to
         // confirm that we have the correct set of atoms without enforcing anything about ordering.
@@ -1141,6 +1351,8 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         assertThat(atoms).containsKey(mZeroManagedProfile.id);
         assertThat(atoms.get(mZeroManagedProfile.id)).containsKey(
                 NotificationProtoEnums.KEY_SUMMARIZATION);
+        assertThat(atoms.get(mZeroManagedProfile.id)).doesNotContainKey(
+                NotificationProtoEnums.KEY_TYPE);
         NotificationAdjustmentPreferences p11s = atoms.get(mZeroManagedProfile.id).get(
                 NotificationProtoEnums.KEY_SUMMARIZATION);
         assertThat(p11s.getAdjustmentAllowed()).isFalse();
@@ -1148,6 +1360,8 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         // user mSecondary, KEY_TYPE (bundles)
         assertThat(atoms).containsKey(mSecondary.id);
         assertThat(atoms.get(mSecondary.id)).containsKey(NotificationProtoEnums.KEY_TYPE);
+        assertThat(atoms.get(mSecondary.id)).doesNotContainKey(
+                NotificationProtoEnums.KEY_SUMMARIZATION);
         NotificationAdjustmentPreferences p13b = atoms.get(mSecondary.id).get(
                 NotificationProtoEnums.KEY_TYPE);
         assertThat(p13b.getAdjustmentAllowed()).isTrue();
@@ -1155,55 +1369,155 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
                 .containsExactly(BundleTypes.forNumber(NotificationProtoEnums.TYPE_SOCIAL_MEDIA));
     }
 
-    @EnableFlags(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
     @Test
-    public void testDynamicBundles_createReadDelete() {
-        DynamicBundle expected = new DynamicBundle(111, "sports spoilers");
-        mAssistants.createDynamicBundle(
-                0, expected.getDynamicBundleType(), expected.getBundleName());
+    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testPullAdjustmentPreferencesStats_outputsAssistantAllowed() throws Exception {
+        // pre-setup: there is a default assistant
+        mAssistants.loadDefaultsFromConfig(true);
 
-        assertThat(mAssistants.getDynamicBundles(0)).containsExactly(expected);
-    }
+        // Scenario setup:
+        // - full user mZero has an approved assistant
+        // - full user mSecondary does not
+        // rules are supported & allowed for both
+        mAssistants.setPackageOrComponentEnabled(mCn.flattenToString(), mZero.id, true,
+                true, true);
+        mAssistants.setPackageOrComponentEnabled(mCn.flattenToString(), mSecondary.id, true,
+                false, true);
+        mAssistants.setAdjustmentKeySupportedState(mZero.id, KEY_NOTIFICATION_RULES, true);
+        mAssistants.setAdjustmentKeySupportedState(mSecondary.id, KEY_NOTIFICATION_RULES, true);
+        mNm.getBinderService().allowAssistantAdjustment(mZero.id, KEY_NOTIFICATION_RULES);
+        mNm.getBinderService().allowAssistantAdjustment(mSecondary.id, KEY_NOTIFICATION_RULES);
 
-    @EnableFlags(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    @Test
-    public void testDynamicBundles_primarySharesWithProfiles() {
-        DynamicBundle expected = new DynamicBundle(111, "sports spoilers");
-        mAssistants.createDynamicBundle(
-                mZeroProfile.id, expected.getDynamicBundleType(), expected.getBundleName());
+        // Pull adjustment preferences stats for each atom
+        ArrayList<StatsEvent> events = new ArrayList<>();
+        mAssistants.pullAdjustmentPreferencesStats(events);
 
-        assertThat(mAssistants.getDynamicBundles(mZero.id)).containsExactly(expected);
-    }
-
-    @EnableFlags(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
-    @Test
-    public void testDynamicBundles_xml() throws Exception {
-        DynamicBundle expected = new DynamicBundle(111, "sports spoilers");
-        DynamicBundle expected2 = new DynamicBundle(112, "shipping emails");
-        mAssistants.createDynamicBundle(
-                mZeroProfile.id, expected.getDynamicBundleType(), expected.getBundleName());
-        mAssistants.createDynamicBundle(
-                mZero.id, expected2.getDynamicBundleType(), expected2.getBundleName());
-
-        if (nmContextualDisplayLaunch()) {
-            writePolicyAndRulesAndReload();
-        } else {
-            writeXmlAndReload(USER_ALL);
+        Map<Integer, Map<Integer, NotificationAdjustmentPreferences>> atoms =
+                new ArrayMap<>();
+        for (StatsEvent event : events) {
+            AtomsProto.Atom atom = StatsEventTestUtils.convertToAtom(event);
+            NotificationAdjustmentPreferences p = parsePulledAtom(atom);
+            int userId = p.getUserId();
+            atoms.putIfAbsent(userId, new ArrayMap<>());
+            atoms.get(userId).put(p.getKey().getNumber(), p);
         }
 
-        assertThat(mAssistants.getDynamicBundles(mZero.id)).containsExactly(expected, expected2);
+        // Both atoms should be present and reflect the correct permissions
+        assertThat(atoms.get(mZero.id)).isNotNull();
+        assertThat(atoms.get(mZero.id)).containsKey(NotificationProtoEnums.FEATURE_INTELLIGENCE);
+        assertThat(atoms.get(mZero.id).get(NotificationProtoEnums.FEATURE_INTELLIGENCE)
+                .getAdjustmentAllowed()).isTrue();
+
+        assertThat(atoms.get(mSecondary.id)).isNotNull();
+        assertThat(atoms.get(mSecondary.id)).containsKey(
+                NotificationProtoEnums.FEATURE_INTELLIGENCE);
+        assertThat(atoms.get(mSecondary.id).get(NotificationProtoEnums.FEATURE_INTELLIGENCE)
+                .getAdjustmentAllowed()).isFalse();
+
+        // For mSecondary (where the assistant is not allowed), confirm that this carries through
+        // to both rules and highlights
+        assertThat(atoms.get(mSecondary.id)).containsKey(
+                NotificationProtoEnums.KEY_NOTIFICATION_RULES);
+        assertThat(atoms.get(mSecondary.id).get(NotificationProtoEnums.KEY_NOTIFICATION_RULES)
+                .getAdjustmentAllowed()).isFalse();
+        assertThat(atoms.get(mSecondary.id)).containsKey(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS);
+        assertThat(atoms.get(mSecondary.id).get(NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS)
+                .getAdjustmentAllowed()).isFalse();
     }
 
-    @EnableFlags(Flags.FLAG_NM_CONTEXTUAL_DISPLAY)
     @Test
-    public void testDynamicBundles_getNameFromId() {
-        DynamicBundle expected = new DynamicBundle(111, "sports spoilers");
-        mAssistants.createDynamicBundle(
-                mZero.id, expected.getDynamicBundleType(), expected.getBundleName());
+    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testPullAdjustmentPreferencesStats_outputsRulesAndHighlights() throws Exception {
+        // pre-setup: default assistant exists; assistants are allowed
+        mAssistants.loadDefaultsFromConfig(true);
+        mAssistants.setPackageOrComponentEnabled(mCn.flattenToString(), mZero.id, true,
+                true, true);
+        mAssistants.setPackageOrComponentEnabled(mCn.flattenToString(), mSecondary.id, true,
+                true, true);
 
-        assertThat(mAssistants.getDynamicBundleName(mZero.id, 0)).isNull();
-        assertThat(mAssistants.getDynamicBundleName(mZero.id, 111))
-                .isEqualTo(expected.getBundleName());
+        // Scenario 1:
+        // - mZero: rules are supported and allowed; highlights are not allowed
+        // - mSecondary: rules are not supported
+        mAssistants.setAdjustmentKeySupportedState(mZero.id, KEY_NOTIFICATION_RULES, true);
+        mAssistants.setAdjustmentKeySupportedState(mSecondary.id, KEY_NOTIFICATION_RULES, false);
+        mNm.getBinderService().allowAssistantAdjustment(mZero.id, KEY_NOTIFICATION_RULES);
+
+        NotificationRule rule0 = mNm.mService.getNotificationRule(mZero.id,
+                RESERVED_ID_IMPORTANT_NOTIFICATIONS);
+        NotificationRule updated = new NotificationRule.Builder(rule0)
+                .setEnabled(false)
+                .build();
+        mNm.mService.updateNotificationRule(mZero.id, updated);
+
+        // Pull events for first scenario, store in user id -> adjustment -> atom map
+        ArrayList<StatsEvent> events1 = new ArrayList<>();
+        mAssistants.pullAdjustmentPreferencesStats(events1);
+        Map<Integer, Map<Integer, NotificationAdjustmentPreferences>> atoms1 =
+                new ArrayMap<>();
+        for (StatsEvent event : events1) {
+            AtomsProto.Atom atom = StatsEventTestUtils.convertToAtom(event);
+            NotificationAdjustmentPreferences p = parsePulledAtom(atom);
+            int userId = p.getUserId();
+            atoms1.putIfAbsent(userId, new ArrayMap<>());
+            atoms1.get(userId).put(p.getKey().getNumber(), p);
+        }
+
+        // mZero: should have rules (allowed), highlights (not allowed)
+        assertThat(atoms1.get(mZero.id)).containsKey(NotificationProtoEnums.KEY_NOTIFICATION_RULES);
+        assertThat(atoms1.get(mZero.id).get(
+                NotificationProtoEnums.KEY_NOTIFICATION_RULES).getAdjustmentAllowed()).isTrue();
+        assertThat(atoms1.get(mZero.id)).containsKey(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS);
+        assertThat(atoms1.get(mZero.id).get(NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS)
+                .getAdjustmentAllowed()).isFalse();
+
+        // mSecondary: no atoms for rules or highlights, as rules are not supported
+        assertThat(atoms1.get(mSecondary.id)).doesNotContainKey(
+                NotificationProtoEnums.KEY_NOTIFICATION_RULES);
+        assertThat(atoms1.get(mSecondary.id)).doesNotContainKey(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS);
+
+        // Scenario 2:
+        // - mZero: highlights becomes allowed
+        // - mSecondary: rules become supported; but not allowed
+        NotificationRule enabledHighlights = new NotificationRule.Builder(updated)
+                .setEnabled(true)
+                .build();
+        mNm.mService.updateNotificationRule(mZero.id, enabledHighlights);
+        mAssistants.setAdjustmentKeySupportedState(mSecondary.id, KEY_NOTIFICATION_RULES, true);
+        mNm.getBinderService().disallowAssistantAdjustment(mSecondary.id, KEY_NOTIFICATION_RULES);
+
+        // Collect pulled atoms for scenario part 2
+        ArrayList<StatsEvent> events2 = new ArrayList<>();
+        mAssistants.pullAdjustmentPreferencesStats(events2);
+        Map<Integer, Map<Integer, NotificationAdjustmentPreferences>> atoms2 =
+                new ArrayMap<>();
+        for (StatsEvent event : events2) {
+            AtomsProto.Atom atom = StatsEventTestUtils.convertToAtom(event);
+            NotificationAdjustmentPreferences p = parsePulledAtom(atom);
+            int userId = p.getUserId();
+            atoms2.putIfAbsent(userId, new ArrayMap<>());
+            atoms2.get(userId).put(p.getKey().getNumber(), p);
+        }
+
+        // mZero: should have highlights now allowed
+        assertThat(atoms2.get(mZero.id)).containsKey(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS);
+        assertThat(atoms2.get(mZero.id).get(NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS)
+                .getAdjustmentAllowed()).isTrue();
+
+        // mSecondary: should now have atoms for *both* rules and highlights now that rules are
+        // supported, both disallowed
+        assertThat(atoms2.get(mSecondary.id)).containsKey(
+                NotificationProtoEnums.KEY_NOTIFICATION_RULES);
+        assertThat(atoms2.get(mSecondary.id).get(NotificationProtoEnums.KEY_NOTIFICATION_RULES)
+                .getAdjustmentAllowed()).isFalse();
+        assertThat(atoms2.get(mSecondary.id)).containsKey(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS);
+        assertThat(atoms2.get(mSecondary.id).get(
+                NotificationProtoEnums.RULE_IMPORTANT_NOTIFICATIONS)
+                .getAdjustmentAllowed()).isFalse();
     }
 
     @Test
@@ -1285,16 +1599,20 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
     }
 
     private void initFromPolicyXml(String policyXml) throws Exception {
+        setupUsers();
         mNm = spy(new TestableNotificationManagerService(mContext, mTestableLooper));
         mNm.init(policyXml, null);
         mAssistants = mNm.mAssistants;
         mRuleManager = mNm.mNotificationRuleManager;
+        setupProfiles();
     }
 
     private void initFromPolicyAndRuleXml(String policyXml, String rulesXml) throws Exception {
+        setupUsers();
         mNm = spy(new TestableNotificationManagerService(mContext, mTestableLooper));
         mNm.init(policyXml, rulesXml);
         mAssistants = mNm.mAssistants;
+        setupProfiles();
     }
 
     @Test
@@ -1724,5 +2042,16 @@ public class NotificationAssistantsTest extends UiServiceTestCase {
         // then: assistant for mSecondary is notified but not mZero
         verify(mAssistantZero, never()).onNotificationRuleRemoved(anyInt());
         verify(mAssistantSecondary, times(1)).onNotificationRuleRemoved(123);
+    }
+
+    @Test
+    public void testSetAdjustmentKeySupportedState_persistsState() {
+        mAssistants.setNasUnsupportedDefaults(mUserId);
+        mAssistants.setAdjustmentKeySupportedState(mUserId, KEY_TYPE, true);
+        // calling again with the same value shouldn't save again
+        mAssistants.setAdjustmentKeySupportedState(mUserId, KEY_TYPE, true);
+        verify(mNm, times(1)).handleSavePolicyFile();
+        mAssistants.setAdjustmentKeySupportedState(mUserId, KEY_TYPE, false);
+        verify(mNm, times(2)).handleSavePolicyFile();
     }
 }

@@ -78,7 +78,6 @@ final class AppCompatConfiguration {
     private static final String KEY_ENABLE_USER_ASPECT_RATIO_SETTINGS =
             "enable_app_compat_aspect_ratio_user_settings";
 
-    // TODO(b/288142656): Enable user aspect ratio settings by default.
     private static final boolean DEFAULT_VALUE_ENABLE_USER_ASPECT_RATIO_SETTINGS = true;
 
     // Whether per-app fullscreen user aspect ratio override option is enabled
@@ -298,6 +297,10 @@ final class AppCompatConfiguration {
     // rotation to match what the apps most likely expect in their requested orientation
     private boolean mIsCameraCompatSimReqOrientationTreatmentEnabled;
 
+    // Whether camera compat treatment which simulates requested orientation heuristic
+    // for fixed-orientation apps when using camera is enabled.
+    private boolean mIsCameraCompatSimReqOrientationHeuristicEnabled;
+
     // Whether camera compat treatment that overrides landscape camera sensor to portrait is
     // enabled.
     // The purpose of the treatment is to mitigate issues caused by apps hardcoding camera sensor
@@ -335,6 +338,12 @@ final class AppCompatConfiguration {
     @NonNull private final SynchedDeviceConfig mDeviceConfig;
 
     AppCompatConfiguration(@NonNull final Context systemUiContext) {
+        this(systemUiContext, new PersisterQueue());
+    }
+
+    @VisibleForTesting
+    AppCompatConfiguration(@NonNull final Context systemUiContext,
+            @NonNull final PersisterQueue persisterQueue) {
         this(systemUiContext, new AppCompatConfigurationPersister(
                 () -> readLetterboxHorizontalReachabilityPositionFromConfig(
                         systemUiContext, /* forBookMode */ false),
@@ -343,7 +352,8 @@ final class AppCompatConfiguration {
                 () -> readLetterboxHorizontalReachabilityPositionFromConfig(
                         systemUiContext, /* forBookMode */ true),
                 () -> readLetterboxVerticalReachabilityPositionFromConfig(
-                        systemUiContext, /* forTabletopMode */ true)));
+                        systemUiContext, /* forTabletopMode */ true),
+                persisterQueue));
     }
 
     @VisibleForTesting
@@ -394,6 +404,9 @@ final class AppCompatConfiguration {
         mIsCameraCompatSimReqOrientationTreatmentEnabled = mContext.getResources()
                 .getBoolean(R.bool
                         .config_isCameraCompatSimulateRequestedOrientationTreatmentEnabled);
+        mIsCameraCompatSimReqOrientationHeuristicEnabled = mContext.getResources()
+                .getBoolean(R.bool
+                        .config_isCameraCompatSimulateRequestedOrientationHeuristicEnabled);
         mIsCameraCompatLandscapeTreatmentEnabled = mContext.getResources().getBoolean(
                 R.bool.config_isCameraCompatSimReqOrientationLandscapeTreatmentEnabled);
         mIsPolicyForIgnoringRequestedOrientationEnabled = mContext.getResources().getBoolean(
@@ -678,7 +691,7 @@ final class AppCompatConfiguration {
     }
 
     /**
-     * Resets blur raidus for {@link #LETTERBOX_BACKGROUND_WALLPAPER} option returned by {@link
+     * Resets blur radius for {@link #LETTERBOX_BACKGROUND_WALLPAPER} option returned by {@link
      * #getLetterboxBackgroundType()} to {@link
      * com.android.internal.R.dimen.config_letterboxBackgroundWallpaperBlurRadius}.
      */
@@ -1251,11 +1264,11 @@ final class AppCompatConfiguration {
 
     /** Calculates a new letterboxPositionForHorizontalReachability value and updates the store */
     private void updatePositionForHorizontalReachability(boolean isDeviceInBookMode,
-            Function<Integer, Integer> newHorizonalPositionFun) {
+            Function<Integer, Integer> newHorizontalPositionFun) {
         final int letterboxPositionForHorizontalReachability =
                 mAppCompatConfigurationPersister.getLetterboxPositionForHorizontalReachability(
                         isDeviceInBookMode);
-        final int nextHorizontalPosition = newHorizonalPositionFun.apply(
+        final int nextHorizontalPosition = newHorizontalPositionFun.apply(
                 letterboxPositionForHorizontalReachability);
         mAppCompatConfigurationPersister.setLetterboxPositionForHorizontalReachability(
                 isDeviceInBookMode, nextHorizontalPosition);
@@ -1429,6 +1442,31 @@ final class AppCompatConfiguration {
     }
 
     /**
+     * Whether the camera compatibility treatment which simulates requested orientation heuristic
+     * for fixed-orientation apps when using camera is enabled.
+     */
+    boolean isCameraCompatSimReqOrientationHeuristicEnabled() {
+        return mIsCameraCompatSimReqOrientationHeuristicEnabled;
+    }
+
+    /**
+     * Overrides whether the camera compatibility treatment which simulates requested orientation
+     * heuristic for fixed-orientation apps when using camera is enabled.
+     */
+    void setCameraCompatSimReqOrientationHeuristicEnabled(boolean enabled) {
+        mIsCameraCompatSimReqOrientationHeuristicEnabled = enabled;
+    }
+
+    /**
+     * Resets whether the camera compatibility treatment which simulates requested orientation
+     * heuristic for fixed-orientation apps when using camera is enabled.
+     */
+    void resetCameraCompatSimReqOrientationHeuristicEnabled() {
+        mIsCameraCompatSimReqOrientationHeuristicEnabled = mContext.getResources().getBoolean(
+                R.bool.config_isCameraCompatSimulateRequestedOrientationHeuristicEnabled);
+    }
+
+    /**
      * Whether the camera compatibility treatment which overrides landscape camera orientation to
      * portrait is allowed on this device.
      *
@@ -1530,6 +1568,14 @@ final class AppCompatConfiguration {
                 + getIsSplitScreenAspectRatioForUnresizableAppsEnabled());
         pw.println(prefix + "  isDisplayAspectRatioEnabledForFixedOrientationLetterbox="
                 + getIsDisplayAspectRatioEnabledForFixedOrientationLetterbox());
+        pw.println(prefix + "  letterboxHorizontalPositionMultiplier="
+                + mLetterboxHorizontalPositionMultiplier);
+        pw.println(prefix + "  letterboxVerticalPositionMultiplier="
+                + mLetterboxVerticalPositionMultiplier);
+        pw.println(prefix + "  letterboxBookModePositionMultiplier="
+                + mLetterboxBookModePositionMultiplier);
+        pw.println(prefix + "  letterboxTabletopModePositionMultiplier="
+                + mLetterboxTabletopModePositionMultiplier);
     }
 
     /**

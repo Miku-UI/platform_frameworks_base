@@ -9,3 +9,30 @@ flag {
   is_fixed_read_only: true
 }
 
+flag {
+    name: "boot_animation_2026"
+    namespace: "systemui"
+    description: "Enables dynamic color splash screen during boot."
+    bug: "478293742"
+}
+
+flag {
+    name: "multithreaded_image_load"
+    namespace: "systemui"
+    description: "Enable multi-threaded image decoding for smoother playback."
+    bug: "505499734"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "boot_animation_unify"
+    namespace: "systemui"
+    description: "Combine fixed-color and themed variants to conserve storage."
+    bug: "526660195"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+

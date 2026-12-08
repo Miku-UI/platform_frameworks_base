@@ -44,6 +44,7 @@ constructor(
     MediaRouteChooserContentManager.Delegate,
     MediaRouteControllerContentManager.Delegate,
     TileDetailsViewModel {
+    override val requiresAsyncLoading: Boolean = true
     private var detailsViewTitle by
         mutableStateOf(context.getString(R.string.quick_settings_cast_detail_title))
     private var detailsViewSubTitle by
@@ -105,6 +106,11 @@ constructor(
     }
 
     override fun showProgressBarWhenEmpty(): Boolean {
+        return false
+    }
+
+    override fun showShareCastButton(): Boolean {
+        // Share Cast is not supported in the Quick Settings tile for the initial release.
         return false
     }
 

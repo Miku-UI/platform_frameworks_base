@@ -11,7 +11,7 @@
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
- * limitations under the License
+ * limitations under the License.
  */
 
 package com.android.server.job.controllers;
@@ -29,6 +29,13 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.JOB_ID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_DURATIONS_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PENDING_REASONS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROC_STATE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.PROXY_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.SOURCE_UID;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidJobSchedulerJob.STANDBY_BUCKET;
 import static com.android.server.job.JobSchedulerService.ACTIVE_INDEX;
 import static com.android.server.job.JobSchedulerService.EXEMPTED_INDEX;
 import static com.android.server.job.JobSchedulerService.FREQUENT_INDEX;
@@ -58,13 +65,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.ActivityManager;
 import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobProtoEnums;
 import android.app.job.JobScheduler;
 import android.app.usage.UsageStatsManagerInternal;
 import android.content.ComponentName;
@@ -78,29 +91,37 @@ import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.MediaStore;
 import android.util.ArrayMap;
+import android.util.IndentingPrintWriter;
 import android.util.Pair;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.IntPair;
 import com.android.server.LocalServices;
+import com.android.server.job.JobPerfettoTracer;
 import com.android.server.job.JobSchedulerInternal;
 import com.android.server.job.JobSchedulerService;
+import com.android.server.job.restrictions.JobRestriction;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
 
+import java.io.StringWriter;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -125,6 +146,8 @@ public class JobStatusTest {
     @Mock
     private JobSchedulerInternal mJobSchedulerInternal;
     @Mock
+    private PackageManagerInternal mPackageManagerInternal;
+    @Mock
     private UsageStatsManagerInternal mUsageStatsManagerInternal;
     private MockitoSession mMockingSession;
 
@@ -134,10 +157,11 @@ public class JobStatusTest {
                 .initMocks(this)
                 .strictness(Strictness.LENIENT)
                 .mockStatic(LocalServices.class)
+                .mockStatic(FrameworkStatsLog.class)
                 .startMocking();
         doReturn(mJobSchedulerInternal)
                 .when(() -> LocalServices.getService(JobSchedulerInternal.class));
-        doReturn(mock(PackageManagerInternal.class))
+        doReturn(mPackageManagerInternal)
                 .when(() -> LocalServices.getService(PackageManagerInternal.class));
         doReturn(mUsageStatsManagerInternal)
                 .when(() -> LocalServices.getService(UsageStatsManagerInternal.class));
@@ -1028,8 +1052,165 @@ public class JobStatusTest {
         markImplicitConstraintsSatisfied(job, false);
         job.setDeadlineConstraintSatisfied(sElapsedRealtimeClock.millis(), false);
         assertFalse(job.wouldBeReadyWithConstraint(CONSTRAINT_DEADLINE));
-        job.setDeadlineConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
-        assertFalse(job.wouldBeReadyWithConstraint(CONSTRAINT_DEADLINE));
+        job.setDeviceNotDozingConstraintSatisfied(
+                sElapsedRealtimeClock.millis(), /* state= */ false, /* allowlisted= */ false);
+
+        final StringWriter stringWriter = new StringWriter();
+        final IndentingPrintWriter pw = new IndentingPrintWriter(stringWriter);
+        job.dump(pw, /* full= */ true, sElapsedRealtimeClock.millis());
+
+        final List<String> unsatisfiedLines = getLinesContaining(
+                stringWriter.toString(), "Unsatisfied");
+        assertFalse(unsatisfiedLines.isEmpty());
+        for (int i = 0; i < unsatisfiedLines.size(); i++) {
+            assertTrue(unsatisfiedLines.get(i).contains("DEVICE_NOT_DOZING"));
+        }
+    }
+
+    /**
+     * Get lines in the dump output that contain the string
+     *
+     * @param dumpString string of the dump output
+     * @param string string to check for
+     * @return list of all lines in the dump output that contain the string
+     */
+    private static List<String> getLinesContaining(String dumpString, String string) {
+        return Arrays.stream(dumpString.split("\n")).filter(
+                line -> line.contains(string)).toList();
+    }
+
+    @EnableFlags({
+            android.app.job.Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API
+    })
+    @Test
+    public void testGetPendingJobReasonStats_ConstraintsStartSatisfied() {
+        final TestClock testClock = new TestClock();
+        JobSchedulerService.sElapsedRealtimeClock = testClock;
+
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+        jobStatus.enqueueTime = testClock.millis();
+
+        // Set charging constraint satisfied at enqueue
+        jobStatus.setChargingConstraintSatisfied(testClock.millis(), true);
+
+        testClock.advanceTime(1000);
+
+        // Stats should not have charging duration since it was satisfied
+        Map<String, ParcelDuration> stats = jobStatus.getPendingJobReasonStats();
+        ParcelDuration chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertTrue(chargingDuration == null || chargingDuration.getDuration().isZero());
+
+        // Make it unsatisfied
+        jobStatus.setChargingConstraintSatisfied(testClock.millis(), false);
+
+        testClock.advanceTime(2000);
+
+        // Make it satisfied again
+        jobStatus.setChargingConstraintSatisfied(testClock.millis(), true);
+
+        stats = jobStatus.getPendingJobReasonStats();
+        chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        assertEquals(2000, chargingDuration.getDuration().toMillis());
+    }
+
+    @EnableFlags({
+            android.app.job.Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API
+    })
+    @Test
+    public void testGetPendingJobReasonStats_RunningJob() {
+        final TestClock testClock = new TestClock();
+        JobSchedulerService.sElapsedRealtimeClock = testClock;
+
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+        jobStatus.enqueueTime = testClock.millis();
+
+        // Initially charging is unsatisfied
+        testClock.advanceTime(1000);
+
+        // Satisfy charging constraint (job becomes ready)
+        jobStatus.setChargingConstraintSatisfied(testClock.millis(), true);
+
+        testClock.advanceTime(2000); // Simulate running time
+
+        // Query stats. Charging duration should be 1000 (the time it was pending)
+        Map<String, ParcelDuration> stats = jobStatus.getPendingJobReasonStats();
+        ParcelDuration chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        assertEquals(1000, chargingDuration.getDuration().toMillis());
+
+        // Advance time again while still satisfied
+        testClock.advanceTime(3000);
+
+        // Query stats again. Charging duration should still be 1000
+        stats = jobStatus.getPendingJobReasonStats();
+        chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        assertEquals(1000, chargingDuration.getDuration().toMillis());
+    }
+
+    @EnableFlags({
+            android.app.job.Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API
+    })
+    @Test
+    public void testGetPendingJobReasonStats_Reschedule() {
+        final TestClock testClock = new TestClock();
+        JobSchedulerService.sElapsedRealtimeClock = testClock;
+
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+        jobStatus.enqueueTime = testClock.millis();
+
+        // Initially charging is unsatisfied
+        testClock.advanceTime(1000);
+
+        // Query stats for original job
+        Map<String, ParcelDuration> stats = jobStatus.getPendingJobReasonStats();
+        ParcelDuration chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        assertEquals(1000, chargingDuration.getDuration().toMillis());
+
+        // Reschedule the job
+        JobStatus rescheduledJob = new JobStatus(jobStatus,
+                0, /* newEarliestRuntimeElapsedMillis */
+                0, /* newLatestRuntimeElapsedMillis */
+                1, /* numFailures */
+                0, /* mNumAbandonedFailures */
+                0, /* numSystemStops */
+                0, /* lastSuccessfulRunTime */
+                0, /* lastFailedRunTime */
+                0 /* cumulativeExecutionTimeMs */);
+
+        // Verify rescheduled job inherited stats
+        stats = rescheduledJob.getPendingJobReasonStats();
+        chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        assertEquals(1000, chargingDuration.getDuration().toMillis());
+
+        // Advance time again
+        testClock.advanceTime(2000);
+
+        // Query stats for rescheduled job. It should continue to accumulate.
+        stats = rescheduledJob.getPendingJobReasonStats();
+        chargingDuration = stats.get(
+                String.valueOf(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING));
+        assertNotNull(chargingDuration);
+        // 1000 (inherited) + 2000 (new pending time) = 3000
+        assertEquals(3000, chargingDuration.getDuration().toMillis());
     }
 
     @Test
@@ -1051,6 +1232,115 @@ public class JobStatusTest {
         assertFalse(job.wouldBeReadyWithConstraint(CONSTRAINT_CONNECTIVITY));
         job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
         assertFalse(job.wouldBeReadyWithConstraint(CONSTRAINT_CONNECTIVITY));
+    }
+
+    @Test
+    public void testConnectivityGranularReasons() {
+        final JobInfo jobInfo = new JobInfo.Builder(101, new ComponentName("foo", "bar"))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build();
+        final JobStatus job = createJobStatus(jobInfo);
+        markImplicitConstraintsSatisfied(job, true);
+        job.setConstraintSatisfied(JobStatus.CONSTRAINT_FLEXIBLE,
+                sElapsedRealtimeClock.millis(), true);
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
+
+        // Test default reasons
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), false);
+        assertEquals(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY,
+                job.getPendingJobReasons(null)[0]);
+        assertEquals(JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY, job.getStopReason());
+
+        // Test NETWORK_UNAVAILABLE
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), false,
+                JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE,
+                JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE);
+        assertEquals(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE,
+                job.getPendingJobReasons(null)[0]);
+        assertEquals(JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY_NETWORK_UNAVAILABLE,
+                job.getStopReason());
+
+        // Test METERED_RESTRICTED
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), false,
+                JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED,
+                JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED);
+        assertEquals(JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED,
+                job.getPendingJobReasons(null)[0]);
+        assertEquals(JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY_METERED_RESTRICTED,
+                job.getStopReason());
+
+        // Test satisfied clears reasons (logic in JobStatus.setConstraintSatisfied)
+        job.setConnectivityConstraintSatisfied(sElapsedRealtimeClock.millis(), true);
+        // When satisfied, pending reason is usually PENDING_JOB_REASON_UNDEFINED
+        // (or APP if process is null)
+        // Since createJobStatus might not set serviceProcessName, it might be UNDEFINED.
+        int reason = job.getPendingJobReasons(null)[0];
+        assertTrue(reason == JobScheduler.PENDING_JOB_REASON_UNDEFINED
+                || reason == JobScheduler.PENDING_JOB_REASON_APP);
+    }
+
+    @EnableFlags(
+            com.android.server.job.Flags.FLAG_PRIORITIZE_ACTIVE_RESTRICTIONS_OVER_SOFT_CONSTRAINTS)
+    @Test
+    public void testPendingJobReasons_orderRestrictionsFirst_flagEnabled() {
+        final JobStatus job = createJobStatusWithUnsatisfiedFlexibleConstraint();
+
+        // Verify that the flexible constraint is not satisfied.
+        assertFalse(job.isConstraintSatisfied(CONSTRAINT_FLEXIBLE));
+
+        final JobRestriction restriction = mockJobRestriction(
+                JobScheduler.PENDING_JOB_REASON_DEVICE_STATE_THERMAL);
+
+        final int[] reasons = job.getPendingJobReasons(restriction);
+
+        assertArrayEquals(new int[] {
+                JobScheduler.PENDING_JOB_REASON_DEVICE_STATE_THERMAL,
+                JobScheduler.PENDING_JOB_REASON_JOB_SCHEDULER_OPTIMIZATION
+        }, reasons);
+    }
+
+    @DisableFlags(
+            com.android.server.job.Flags.FLAG_PRIORITIZE_ACTIVE_RESTRICTIONS_OVER_SOFT_CONSTRAINTS)
+    @Test
+    public void testPendingJobReasons_orderRestrictionsFirst_flagDisabled() {
+        final JobStatus job = createJobStatusWithUnsatisfiedFlexibleConstraint();
+        final JobRestriction restriction = mockJobRestriction(
+                JobScheduler.PENDING_JOB_REASON_DEVICE_STATE_THERMAL);
+
+        final int[] reasons = job.getPendingJobReasons(restriction);
+
+        assertArrayEquals(new int[] {
+                JobScheduler.PENDING_JOB_REASON_JOB_SCHEDULER_OPTIMIZATION,
+                JobScheduler.PENDING_JOB_REASON_DEVICE_STATE_THERMAL
+        }, reasons);
+    }
+
+    /**
+     * Creates a {@link JobStatus} instance with pre-configured unsatisfied flexible constraints.
+     *
+     * @return a {@link JobStatus} instance with {@link JobStatus#CONSTRAINT_FLEXIBLE} unsatisfied.
+     */
+    private JobStatus createJobStatusWithUnsatisfiedFlexibleConstraint() {
+        final JobInfo jobInfo = new JobInfo.Builder(101, new ComponentName("foo", "bar")).build();
+        final JobStatus job = createJobStatus(jobInfo);
+        markImplicitConstraintsSatisfied(job, /* isSatisfied= */ true);
+        job.setConstraintSatisfied(
+                JobStatus.CONSTRAINT_FLEXIBLE, sElapsedRealtimeClock.millis(), /* state= */ false);
+        return job;
+    }
+
+    /**
+     * Mocks a {@link JobRestriction} to return the given pending reason when queried.
+     *
+     * @param pendingReason the pending reason for the mock restriction to return
+     * @return a mocked {@link JobRestriction} instance.
+     */
+    private JobRestriction mockJobRestriction(int pendingReason) {
+        final JobRestriction restriction = mock(JobRestriction.class);
+        when(restriction.getPendingReason()).thenReturn(pendingReason);
+        return restriction;
     }
 
     @Test
@@ -1710,6 +2000,58 @@ public class JobStatusTest {
             android.app.job.Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API
     })
     @Test
+    public void testGetPendingJobReasonLoggingStats() {
+        final TestClock testClock = new TestClock();
+        JobSchedulerService.sElapsedRealtimeClock = testClock;
+
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .setRequiresBatteryNotLow(true)
+                .build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+        jobStatus.enqueueTime = testClock.millis();
+
+        // Initially both constraints are unsatisfied.
+        testClock.advanceTime(1000);
+        jobStatus.setChargingConstraintSatisfied(testClock.millis(), true);
+
+        testClock.advanceTime(2000);
+        jobStatus.setBatteryNotLowConstraintSatisfied(testClock.millis(), true);
+
+        JobStatus.PendingReasonStats stats = jobStatus.getPendingJobReasonLoggingStats();
+        // Here 2 explicit constraints are following:
+        //  1. JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING
+        //  2. JobScheduler.PENDING_JOB_REASON_CONSTRAINT_BATTERY_NOT_LOW
+        // and the 4 implicit constraint are following:
+        //  1. JobScheduler.PENDING_JOB_REASON_DEVICE_STATE (DOZE mode)
+        //  2. JobScheduler.PENDING_JOB_REASON_DEVICE_STATE_BATTERY_SAVER
+        //  3. JobScheduler.PENDING_JOB_REASON_JOB_SCHEDULER_OPTIMIZATION
+        //  4. JobScheduler.PENDING_JOB_REASON_QUOTA
+        assertEquals(6, stats.getReasons().length);
+        assertEquals(6, stats.getDurationsMs().length);
+
+        int chargingIndex = -1;
+        int batteryNotLowIndex = -1;
+        for (int i = 0; i < stats.getReasons().length; i++) {
+            if (stats.getReasons()[i] == JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CHARGING) {
+                chargingIndex = i;
+            } else if (stats.getReasons()[i]
+                    == JobScheduler.PENDING_JOB_REASON_CONSTRAINT_BATTERY_NOT_LOW) {
+                batteryNotLowIndex = i;
+            }
+        }
+
+        assertTrue(chargingIndex >= 0);
+        assertEquals(1000, stats.getDurationsMs()[chargingIndex]);
+
+        assertTrue(batteryNotLowIndex >= 0);
+        assertEquals(3000, stats.getDurationsMs()[batteryNotLowIndex]);
+    }
+
+    @EnableFlags({
+            android.app.job.Flags.FLAG_ENHANCED_PENDING_AND_STOP_REASONS_API
+    })
+    @Test
     public void testGetPendingJobReasonStats() {
         final TestClock testClock = new TestClock();
         JobSchedulerService.sElapsedRealtimeClock = testClock;
@@ -1976,6 +2318,46 @@ public class JobStatusTest {
         assertEquals(2000, chargingDuration.getDuration().toMillis());
     }
 
+    @Test
+    public void testDump_UnsatisfiedConstraints_IncludesExplicitConstraints() {
+        final JobInfo jobInfo =
+                new JobInfo.Builder(101, new ComponentName("foo", "bar"))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .build();
+        final JobStatus job = createJobStatus(jobInfo);
+
+        final StringWriter stringWriter = new StringWriter();
+        final IndentingPrintWriter pw = new IndentingPrintWriter(stringWriter);
+        job.dump(pw, /* full= */ true, sElapsedRealtimeClock.millis());
+
+        final List<String> unsatisfiedLines = getLinesContaining(
+                stringWriter.toString(), "Unsatisfied");
+        assertFalse(unsatisfiedLines.isEmpty());
+        for (int i = 0; i < unsatisfiedLines.size(); i++) {
+            assertTrue(unsatisfiedLines.get(i).contains("CONNECTIVITY"));
+        }
+    }
+
+    @Test
+    public void testDump_UnsatisfiedConstraints_IncludesImplicitConstraints() {
+        // Job with no explicit constraints but implicit constraint unsatisfied.
+        final JobStatus job = createJobStatus(
+                new JobInfo.Builder(101, new ComponentName("foo", "bar")).build());
+        job.setDeviceNotDozingConstraintSatisfied(
+                sElapsedRealtimeClock.millis(), /* state= */ false, /* allowlisted= */ false);
+
+        final StringWriter stringWriter = new StringWriter();
+        final IndentingPrintWriter pw = new IndentingPrintWriter(stringWriter);
+        job.dump(pw, /* full= */ true, sElapsedRealtimeClock.millis());
+
+        final List<String> unsatisfiedLines = getLinesContaining(
+                stringWriter.toString(), "Unsatisfied");
+        assertFalse(unsatisfiedLines.isEmpty());
+        for (int i = 0; i < unsatisfiedLines.size(); i++) {
+            assertTrue(unsatisfiedLines.get(i).contains("DEVICE_NOT_DOZING"));
+        }
+    }
+
     private static class TestClock extends Clock {
         private long mCurrentTime = 0;
 
@@ -2002,5 +2384,305 @@ public class JobStatusTest {
         void advanceTime(long millis) {
             mCurrentTime += millis;
         }
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    public void testLogJobStateChanged_Started() {
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus),
+                1000L, /* jobStartLatencyMs */
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, /* aggressiveBackoff */
+                0L, 0L, 0L, 0L /* systemMeasured bytes */
+        );
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    public void testLogJobStateChanged_Scheduled() {
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT).build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus)
+                        & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_SCHEDULE,
+                0L,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    public void testLogJobStateChanged_Cancelled() {
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT).build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__CANCELLED,
+                JobParameters.INTERNAL_STOP_REASON_CANCELED,
+                JobParameters.STOP_REASON_CANCELLED_BY_APP,
+                JobStatus.packStatesToBits(jobStatus)
+                        & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_CANCEL,
+                0L,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    public void testLogJobStateChanged_Finished() {
+        JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT).build();
+        JobStatus jobStatus = createJobStatus(jobInfo);
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED,
+                JobProtoEnums.INTERNAL_STOP_REASON_SUCCESSFUL_FINISH,
+                JobParameters.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus),
+                1000L,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    @Test
+    public void testAddCommonTraceFields_withUnsatisfiedConstraintsAndDuration() {
+        final long delayMs = 5000L;
+        final JobInfo job = new JobInfo.Builder(101, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        final JobStatus jobStatus = JobStatus.createFromJobInfo(
+                job, SOURCE_USER_ID, SOURCE_PACKAGE, 0, TEST_TRACE_TAG, null);
+        // Advance clock by 5 seconds to simulate pending duration
+        JobSchedulerService.sElapsedRealtimeClock = Clock.offset(
+                JobSchedulerService.sElapsedRealtimeClock, Duration.ofMillis(delayMs));
+        final JobPerfettoTracer mockTracer = mock(JobPerfettoTracer.class);
+        when(mockTracer.addField(anyLong(), anyLong())).thenReturn(mockTracer);
+        when(mockTracer.addIntArrayField(anyLong(), any())).thenReturn(mockTracer);
+        when(mockTracer.addLongArrayField(anyLong(), any())).thenReturn(mockTracer);
+        when(mockTracer.addFieldWithInterning(anyLong(), anyString(), anyLong()))
+                .thenReturn(mockTracer);
+
+        final int procState = ActivityManager.PROCESS_STATE_TOP;
+        jobStatus.addCommonTraceFields(mockTracer,
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED, procState);
+
+        verify(mockTracer).addField(eq((long) JOB_ID), eq(jobStatus.getLoggingJobId()));
+        verify(mockTracer).addField(eq((long) SOURCE_UID), eq((long) jobStatus.getSourceUid()));
+        verify(mockTracer).addField(eq((long) PROXY_UID),
+                eq(jobStatus.isProxyJob() ? (long) jobStatus.getUid() : -1L));
+        verify(mockTracer).addField(
+                eq((long) STANDBY_BUCKET), eq((long) jobStatus.getStandbyBucket()));
+        verify(mockTracer).addField(eq((long) PROC_STATE),
+                eq((long) ActivityManager.processStateAmToProto(procState)));
+        ArgumentCaptor<int[]> reasonsCaptor = ArgumentCaptor.forClass(int[].class);
+        ArgumentCaptor<long[]> durationsCaptor = ArgumentCaptor.forClass(long[].class);
+        verify(mockTracer).addIntArrayField(
+                eq((long) PENDING_REASONS), reasonsCaptor.capture());
+        verify(mockTracer).addLongArrayField(
+                eq((long) PENDING_DURATIONS_MS), durationsCaptor.capture());
+        final JobStatus.PendingReasonStats expectedStats =
+                jobStatus.getPendingJobReasonLoggingStats();
+        assertArrayEquals(expectedStats.getReasons(), reasonsCaptor.getValue());
+        assertArrayEquals(expectedStats.getDurationsMs(), durationsCaptor.getValue());
+    }
+
+    @Test
+    public void testAddCommonTraceFields_skipsPendingStatsForScheduledAndFinished() {
+        final JobInfo job = new JobInfo.Builder(101, TEST_JOB_COMPONENT)
+                .setRequiresCharging(true)
+                .build();
+        final JobStatus jobStatus = JobStatus.createFromJobInfo(
+                job, SOURCE_USER_ID, SOURCE_PACKAGE, 0, TEST_TRACE_TAG, null);
+        final JobPerfettoTracer mockTracer = mock(JobPerfettoTracer.class);
+        when(mockTracer.addField(anyLong(), anyLong())).thenReturn(mockTracer);
+        when(mockTracer.addFieldWithInterning(anyLong(), anyString(), anyLong()))
+                .thenReturn(mockTracer);
+
+        final int procState = ActivityManager.PROCESS_STATE_TOP;
+
+        // SCHEDULED state -> skip pending stats
+        jobStatus.addCommonTraceFields(mockTracer,
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED, procState);
+        verify(mockTracer, never()).addIntArrayField(eq((long) PENDING_REASONS), any());
+        verify(mockTracer, never()).addLongArrayField(eq((long) PENDING_DURATIONS_MS), any());
+
+        // FINISHED state -> skip pending stats
+        jobStatus.addCommonTraceFields(mockTracer,
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED, procState);
+        verify(mockTracer, never()).addIntArrayField(eq((long) PENDING_REASONS), any());
+        verify(mockTracer, never()).addLongArrayField(eq((long) PENDING_DURATIONS_MS), any());
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testEffectiveStandbyBucket_RegisteredAppStoreJob_compliant() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus job = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+        job.setStandbyBucket(RESTRICTED_INDEX, JobParameters.STOP_REASON_APP_STANDBY);
+        when(mPackageManagerInternal.isCompliantRegisteredAppStore(
+                eq(TEST_PACKAGE), eq(SOURCE_USER_ID)))
+                .thenReturn(true);
+
+        assertEquals(EXEMPTED_INDEX, job.getEffectiveStandbyBucket());
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testEffectiveStandbyBucket_RegisteredAppStoreJob_nonCompliant() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus job = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+        job.setStandbyBucket(RESTRICTED_INDEX, JobParameters.STOP_REASON_APP_STANDBY);
+        when(mPackageManagerInternal.isCompliantRegisteredAppStore(
+                eq(TEST_PACKAGE), eq(SOURCE_USER_ID)))
+                .thenReturn(false);
+
+        assertEquals(RESTRICTED_INDEX, job.getEffectiveStandbyBucket());
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testEffectiveStandbyBucket_NormalJob_compliantStore() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .build();
+        final JobStatus job = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+        job.setStandbyBucket(RESTRICTED_INDEX, JobParameters.STOP_REASON_APP_STANDBY);
+        when(mPackageManagerInternal.isCompliantRegisteredAppStore(
+                eq(TEST_PACKAGE), eq(SOURCE_USER_ID)))
+                .thenReturn(true);
+
+        assertEquals(RESTRICTED_INDEX, job.getEffectiveStandbyBucket());
+    }
+
+    @Test
+    @DisableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testEffectiveStandbyBucket_RegisteredAppStoreJob_flagDisabled() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus job = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+        job.setStandbyBucket(RESTRICTED_INDEX, JobParameters.STOP_REASON_APP_STANDBY);
+        when(mPackageManagerInternal.isCompliantRegisteredAppStore(
+                eq(TEST_PACKAGE), eq(SOURCE_USER_ID)))
+                .thenReturn(true);
+
+        assertEquals(RESTRICTED_INDEX, job.getEffectiveStandbyBucket());
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testLogJobStateChanged_Started_withCategory() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus jobStatus = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__STARTED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus),
+                1000L, /* jobStartLatencyMs */
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, /* aggressiveBackoff */
+                0L, 0L, 0L, 0L /* systemMeasured bytes */
+        );
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testLogJobStateChanged_Scheduled_withCategory() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus jobStatus = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__SCHEDULED,
+                JobProtoEnums.INTERNAL_STOP_REASON_UNKNOWN,
+                JobProtoEnums.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus)
+                        & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_SCHEDULE,
+                0L,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testLogJobStateChanged_Cancelled_withCategory() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus jobStatus = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__CANCELLED,
+                JobParameters.INTERNAL_STOP_REASON_CANCELED,
+                JobParameters.STOP_REASON_CANCELLED_BY_APP,
+                JobStatus.packStatesToBits(jobStatus)
+                        & JobStatus.JOB_STATE_FLAGS_TO_CLEAR_ON_CANCEL,
+                0L,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    // TODO(b/553707527): This is currently a smoke test to avoid maintaining Mockito matchers
+    // for FrameworkStatsLog.write's many parameters. Verify it is called with expected parameters.
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testLogJobStateChanged_Finished_withCategory() {
+        final JobInfo jobInfo = new JobInfo.Builder(1234, TEST_JOB_COMPONENT)
+                .setCategory(JobInfo.CATEGORY_APP_UPDATES)
+                .build();
+        final JobStatus jobStatus = createJobStatus(jobInfo, TEST_PACKAGE, 1234, null, "test");
+
+        jobStatus.logJobStateChanged(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__STATE__FINISHED,
+                JobProtoEnums.INTERNAL_STOP_REASON_SUCCESSFUL_FINISH,
+                JobParameters.STOP_REASON_UNDEFINED,
+                JobStatus.packStatesToBits(jobStatus),
+                1000L /* jobStartLatencyMs */,
+                android.app.ActivityManager.PROCESS_STATE_TOP,
+                false, 0L, 0L, 0L, 0L);
+    }
+
+    @Test
+    @EnableFlags(android.permission.flags.Flags.FLAG_REGISTERED_APP_STORE)
+    public void testGetCategoryForLogging() {
+        assertEquals(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__CATEGORY__CATEGORY_APP_UPDATES,
+                JobStatus.getCategoryForLogging(JobInfo.CATEGORY_APP_UPDATES));
+        assertEquals(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__CATEGORY__CATEGORY_NONE,
+                JobStatus.getCategoryForLogging(JobInfo.CATEGORY_NONE));
+        assertEquals(
+                FrameworkStatsLog.SCHEDULED_JOB_STATE_CHANGED__CATEGORY__CATEGORY_UNSPECIFIED,
+                JobStatus.getCategoryForLogging(-1));
     }
 }

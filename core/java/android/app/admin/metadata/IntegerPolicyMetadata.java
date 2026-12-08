@@ -16,18 +16,15 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
 
-import android.app.admin.ResolutionMechanism;
 import java.util.Set;
 
-/**
- * Class that contains static information about an integer policy.
- *
- * @hide
- */
+/** Class that contains static information about an integer policy. */
+@Hide
 public class IntegerPolicyMetadata extends PolicyMetadata<Integer> {
     private final int mMinValue;
     private final int mMaxValue;
@@ -39,6 +36,8 @@ public class IntegerPolicyMetadata extends PolicyMetadata<Integer> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
             @Nullable ResolutionMechanismMetadata resolutionMechanism,
             int minValue,
             int maxValue) {
@@ -49,7 +48,10 @@ public class IntegerPolicyMetadata extends PolicyMetadata<Integer> {
                 requiredPermission,
                 requiredCrossUserPermission,
                 allowedDpcTypes,
-                resolutionMechanism);
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                null);
         mMinValue = minValue;
         mMaxValue = maxValue;
     }

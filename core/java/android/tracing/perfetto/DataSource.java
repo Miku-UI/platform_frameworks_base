@@ -16,6 +16,7 @@
 
 package android.tracing.perfetto;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.proto.ProtoInputStream;
@@ -33,9 +34,8 @@ import java.util.Set;
  *                                 this DataSource type.
  * @param <TlsStateType> The type of the custom TLS state, if any is used.
  * @param <IncrementalStateType> The type of the custom incremental state, if any is used.
- *
- * @hide
  */
+@Hide
 public abstract class DataSource<DataSourceInstanceType extends DataSourceInstance,
         TlsStateType, IncrementalStateType> {
     protected final long mNativeObj;
@@ -149,7 +149,8 @@ public abstract class DataSource<DataSourceInstanceType extends DataSourceInstan
      */
     public void register(DataSourceParams params) {
         nativeRegisterDataSource(this.mNativeObj, params.bufferExhaustedPolicy,
-                params.willNotifyOnStop, params.noFlush, params.postponeStop);
+                params.willNotifyOnStop, params.noFlush, params.postponeStop,
+                params.protoVmProgram);
     }
 
     /**
@@ -290,7 +291,7 @@ public abstract class DataSource<DataSourceInstanceType extends DataSourceInstan
 
     private static native void nativeRegisterDataSource(long dataSourcePtr,
             int bufferExhaustedPolicy, boolean willNotifyOnStop, boolean noFlush,
-            boolean postponeStop);
+            boolean postponeStop, byte[] protoVmProgram);
 
     private static native long nativeCreate(DataSource thiz, String name);
     private static native void nativeFlushAll(long nativeDataSourcePointer);

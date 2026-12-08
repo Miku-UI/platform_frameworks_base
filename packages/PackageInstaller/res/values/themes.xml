@@ -23,6 +23,7 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.AppLabel</item>
+        <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.CustomMessage</item>
         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.CustomMessage</item>
         <item name="textAppearanceInstallerKeepDataHeading">@style/TextAppearance.PackageInstaller.KeepData.Heading</item>
         <item name="textAppearanceInstallerKeepDataSubHeading">@style/TextAppearance.PackageInstaller.KeepData.SubHeading</item>
@@ -32,7 +33,9 @@
     <style name="Theme.AlertDialogActivity.Material" parent="@style/Theme.Material3.DayNight.Dialog.Alert">
         <item name="android:backgroundDimAmount">@dimen/alert_dialog_dim_amount</item>
         <item name="materialAlertDialogTheme">@style/Theme.MaterialAlertDialog</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.PackageInstaller.BottomSheetDialog</item>
         <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.Material.AppLabel</item>
+        <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
         <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
         <item name="textAppearanceInstallerKeepDataHeading">@style/TextAppearance.PackageInstaller.Material.KeepData.Heading</item>
         <item name="textAppearanceInstallerKeepDataSubHeading">@style/TextAppearance.PackageInstaller.Material.KeepData.SubHeading</item>
@@ -54,5 +57,39 @@
         parent="@style/Theme.AlertDialogActivity">
     </style>
 
+    <style name="Theme.PackageInstaller.BottomSheetDialog" parent="Theme.Material3.DayNight.BottomSheetDialog">
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:backgroundDimAmount">@dimen/bottom_sheet_dim_amount</item>
+        <item name="colorPrimary">@color/primaryColor</item>
+        <item name="colorOnPrimary">@color/onPrimaryColor</item>
+        <item name="colorSurfaceBright">@color/surfaceBrightColor</item>
+        <item name="colorSurfaceContainerLow">@color/surfaceContainerLowColor</item>
+        <item name="colorSurfaceContainerHigh">@color/surfaceContainerHighColor</item>
+        <item name="colorOutlineVariant">@color/outlineVariantColor</item>
+        <item name="colorOnSurface">@color/onSurfaceColor</item>
+        <item name="colorOnSurfaceVariant">@color/onSurfaceVariantColor</item>
+        <item name="textAppearanceInstallerAppLabel">@style/TextAppearance.PackageInstaller.Material.AppLabel</item>
+        <item name="textAppearanceInstallerAppDevName">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
+        <item name="textAppearanceInstallerCustomMessage">@style/TextAppearance.PackageInstaller.Material.CustomMessage</item>
+        <item name="textAppearanceInstallerTitle">@style/TextAppearance.PackageInstaller.Material.Title</item>
+        <item name="bottomSheetStyle">@style/Widget.PackageInstaller.BottomSheet</item>
+    </style>
+
+    <style name="Widget.PackageInstaller.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="backgroundTint">?attr/colorSurfaceContainerLow</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.PackageInstaller.BottomSheet</item>
+        <item name="behavior_skipCollapsed">true</item>
+        <item name="paddingBottomSystemWindowInsets">false</item>
+    </style>
+
+    <style name="ShapeAppearance.PackageInstaller.BottomSheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">28dp</item>
+        <item name="cornerSizeTopRight">28dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
 
 </resources>

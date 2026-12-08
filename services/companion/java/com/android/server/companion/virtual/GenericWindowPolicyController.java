@@ -111,10 +111,10 @@ final class GenericWindowPolicyController extends DisplayWindowPolicyController 
          *
          * @param displayId The display ID on which the activity launch is requested.
          * @param componentName The component name of the activity whose launch is requested.
-         * @param userId The user ID associated with the activity whose launch is requested.
+         * @param user The user associated with the activity whose launch is requested.
          */
         void onActivityLaunchRequested(int displayId, @NonNull ComponentName componentName,
-                @UserIdInt int userId);
+                @NonNull UserHandle user);
     }
 
     /**
@@ -293,9 +293,13 @@ final class GenericWindowPolicyController extends DisplayWindowPolicyController 
             @Nullable Intent intent, @WindowConfiguration.WindowingMode int windowingMode,
             int launchingFromDisplayId, boolean isNewTask, boolean isResultExpected,
             @Nullable Supplier<IntentSender> intentSender) {
+        final int displayId = waitAndGetDisplayId();
+        if (displayId == INVALID_DISPLAY) {
+            return false;
+        }
         mHandler.post(() -> mActivityListener.onActivityLaunchRequested(
-                mDisplayId, activityInfo.getComponentName(),
-                UserHandle.getUserId(activityInfo.applicationInfo.uid)));
+                displayId, activityInfo.getComponentName(),
+                UserHandle.getUserHandleForUid(activityInfo.applicationInfo.uid)));
 
         if (intent != null && mActivityListener.shouldInterceptIntent(intent)) {
             logActivityLaunchBlocked("Virtual device intercepting intent");
@@ -470,6 +474,10 @@ final class GenericWindowPolicyController extends DisplayWindowPolicyController 
         return false;
     }
 
+    void monitor() {
+        synchronized (mGenericWindowPolicyControllerLock) { /* no-op */ }
+    }
+
     private boolean activityMatchesDisplayCategory(ActivityInfo activityInfo) {
         if (mDisplayCategories.isEmpty()) {
             return activityInfo.requiredDisplayCategory == null;
@@ -480,10 +488,11 @@ final class GenericWindowPolicyController extends DisplayWindowPolicyController 
 
     private void notifyActivityBlocked(
             @NonNull ActivityInfo activityInfo, @Nullable Supplier<IntentSender> intentSender) {
-        int displayId = waitAndGetDisplayId();
+        final int displayId = waitAndGetDisplayId();
+        final IntentSender sender = intentSender == null ? null : intentSender.get();
         if (displayId != INVALID_DISPLAY) {
-            mActivityListener.onActivityLaunchBlocked(displayId, activityInfo,
-                    intentSender == null ? null : intentSender.get());
+            mHandler.post(() -> mActivityListener.onActivityLaunchBlocked(displayId, activityInfo,
+                    sender));
         }
         Counter.logIncrementWithUid(
                 "virtual_devices.value_activity_blocked_count",
@@ -531,57 +540,37 @@ final class GenericWindowPolicyController extends DisplayWindowPolicyController 
     }
 
     private static final class WindowFlagsTracker {
-        private final Object mLock = new Object();
-        @GuardedBy("mLock")
         private final Map<ComponentName, Integer> mComponentNameToWindowFlagsMap = new ArrayMap<>();
-        @GuardedBy("mLock")
         @Nullable
         private ComponentName mTopComponentName = null;
 
         int getWindowFlagsForComponentName(@NonNull ComponentName componentName) {
-            synchronized (mLock) {
-                return getWindowFlagsForComponentNameLocked(componentName);
-            }
+            return mComponentNameToWindowFlagsMap.getOrDefault(componentName, FLAG_NONE);
         }
 
         int getCurrentWindowFlags() {
-            synchronized (mLock) {
-                if (mTopComponentName == null) {
-                    return FLAG_NONE;
-                }
-                return getWindowFlagsForComponentNameLocked(mTopComponentName);
+            if (mTopComponentName == null) {
+                return FLAG_NONE;
             }
+            return getWindowFlagsForComponentName(mTopComponentName);
         }
 
         void setWindowFlagsForComponentName(@NonNull ComponentName componentName, int windowFlags) {
-            synchronized (mLock) {
-                mComponentNameToWindowFlagsMap.put(componentName, windowFlags);
-            }
+            mComponentNameToWindowFlagsMap.put(componentName, windowFlags);
         }
 
         @Nullable
         ComponentName getTopComponentName() {
-            synchronized (mLock) {
-                return mTopComponentName;
-            }
+            return mTopComponentName;
         }
 
         void setTopComponentName(@NonNull ComponentName componentName) {
-            synchronized (mLock) {
-                mTopComponentName = componentName;
-            }
+            mTopComponentName = componentName;
         }
 
         void clear() {
-            synchronized (mLock) {
-                mComponentNameToWindowFlagsMap.clear();
-                mTopComponentName = null;
-            }
-        }
-
-        @GuardedBy("mLock")
-        private int getWindowFlagsForComponentNameLocked(@NonNull ComponentName componentName) {
-            return mComponentNameToWindowFlagsMap.getOrDefault(componentName, FLAG_NONE);
+            mComponentNameToWindowFlagsMap.clear();
+            mTopComponentName = null;
         }
     }
 }

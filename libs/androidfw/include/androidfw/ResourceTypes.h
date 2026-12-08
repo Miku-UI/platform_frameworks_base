@@ -263,6 +263,7 @@ enum {
     RES_TABLE_STAGED_ALIAS_TYPE       = 0x0206,
     RES_TABLE_FLAGGED                 = 0x0207,
     RES_TABLE_FLAG_LIST               = 0x0208,
+    RES_TABLE_BY_NAME_MAP_TYPE        = 0x0209,
 
 };
 
@@ -1374,11 +1375,15 @@ struct ResTable_config
         CONFIG_COLOR_MODE = ACONFIGURATION_COLOR_MODE,
         CONFIG_GRAMMATICAL_GENDER = ACONFIGURATION_GRAMMATICAL_GENDER,
     };
-    
+
     // Compare two configuration, returning CONFIG_* flags set for each value
     // that is different.
     int diff(const ResTable_config& o) const;
-    
+
+    // Return true if the two configurations have the same locale (language,
+    // region, script, variant and numbering system).
+    bool hasSameLocale(const ResTable_config& o) const;
+
     // Return true if 'this' is more specific than 'o'.
     bool isMoreSpecificThan(const ResTable_config& o) const;
 
@@ -1592,6 +1597,17 @@ static inline uint32_t offset_from16(uint16_t off16) {
     return dtohs(off16) == 0xffffu ? ResTable_type::NO_ENTRY : dtohs(off16) * 4u;
 }
 
+// Returns the size of an offset/index in the type's index array based on its flags
+static inline size_t type_offset_size(uint8_t res_table_type_flags) {
+    if (res_table_type_flags & ResTable_type::FLAG_SPARSE) {
+        return sizeof(uint32_t);
+    }
+    if (res_table_type_flags & ResTable_type::FLAG_OFFSET16) {
+        return sizeof(uint16_t);
+    }
+    return sizeof(uint32_t);
+}
+
 // The minimum size required to read any version of ResTable_type.
 constexpr size_t kResTableTypeMinSize =
     sizeof(ResTable_type) - sizeof(ResTable_config) + sizeof(ResTable_config::size);
@@ -1664,33 +1680,35 @@ struct ResTable_map_entry;
  */
 union ResTable_entry
 {
-    enum {
-        // If set, this is a complex entry, holding a set of name/value
-        // mappings.  It is followed by an array of ResTable_map structures.
-        FLAG_COMPLEX = 0x0001,
-        // If set, this resource has been declared public, so libraries
-        // are allowed to reference it.
-        FLAG_PUBLIC = 0x0002,
-        // If set, this is a weak resource and may be overriden by strong
-        // resources of the same name/type. This is only useful during
-        // linking with other resource tables.
-        FLAG_WEAK = 0x0004,
-        // If set, this is a compact entry with data type and value directly
-        // encoded in the this entry, see ResTable_entry::compact
-        FLAG_COMPACT = 0x0008,
-        // If set, this entry relies on read write android feature flags
-        FLAG_USES_FEATURE_FLAGS = 0x0010,
-    };
+  enum {
+    // If set, this is a complex entry, holding a set of name/value
+    // mappings.  It is followed by an array of ResTable_map structures.
+    FLAG_COMPLEX = 0x0001,
+    // If set, this resource has been declared public, so libraries
+    // are allowed to reference it.
+    FLAG_PUBLIC = 0x0002,
+    // If set, this is a weak resource and may be overridden by strong
+    // resources of the same name/type. This is only useful during
+    // linking with other resource tables.
+    FLAG_WEAK = 0x0004,
+    // If set, this is a compact entry with data type and value directly
+    // encoded in the this entry, see ResTable_entry::compact
+    FLAG_COMPACT = 0x0008,
+    // If set, this entry relies on read write android feature flags
+    FLAG_USES_FEATURE_FLAGS = 0x0010,
+    // If set, this complex entry contains elements behind read/write feature flags.
+    FLAG_CHILDREN_USE_FEATURE_FLAGS = 0x0020,
+  };
 
-    struct Full {
-        // Number of bytes in this structure.
-        uint16_t size;
+  struct Full {
+    // Number of bytes in this structure.
+    uint16_t size;
 
-        uint16_t flags;
+    uint16_t flags;
 
-        // Reference into ResTable_package::keyStrings identifying this entry.
-        struct ResStringPool_ref key;
-    } full;
+    // Reference into ResTable_package::keyStrings identifying this entry.
+    struct ResStringPool_ref key;
+  } full;
 
     /* A compact entry is indicated by FLAG_COMPACT, with flags at the same
      * offset as a normal entry. This is only for simple data values where
@@ -1710,6 +1728,9 @@ union ResTable_entry
     bool is_compact() const { return flags() & FLAG_COMPACT; }
     bool is_complex() const { return flags() & FLAG_COMPLEX; }
     bool uses_feature_flags() const { return flags() & FLAG_USES_FEATURE_FLAGS; }
+    bool children_use_feature_flags() const {
+      return flags() & FLAG_CHILDREN_USE_FEATURE_FLAGS;
+    }
 
     size_t size() const {
         return is_compact() ? sizeof(ResTable_entry) : dtohs(this->full.size);
@@ -1757,19 +1778,6 @@ union ResTable_entry
 static_assert(sizeof(ResTable_entry) == sizeof(ResTable_entry::Full));
 static_assert(sizeof(ResTable_entry) == sizeof(ResTable_entry::Compact));
 static_assert(offsetof(ResTable_entry, full.flags) == offsetof(ResTable_entry, compact.flags));
-
-/**
- * Extended form of a ResTable_entry for map entries, defining a parent map
- * resource from which to inherit values.
- */
-struct ResTable_map_entry : public ResTable_entry::Full
-{
-    // Resource identifier of the parent mapping, or 0 if there is none.
-    // This is always treated as a TYPE_DYNAMIC_REFERENCE.
-    ResTable_ref parent;
-    // Number of name/value pairs that follow for FLAG_COMPLEX.
-    uint32_t count;
-};
 
 /**
  * A single name/value mapping that is part of a complex resource
@@ -1861,6 +1869,67 @@ struct ResTable_map
 };
 
 /**
+ * We use packed here to save 2 bytes per struct. This is important because these
+ * represent every element that belongs to a style/array that has flagged
+ * elements, not just those that are flagged. Additionally this will be used by system apps that
+ * are installed on every device, saving lots of space in aggregate.
+ */
+struct __attribute__((packed)) ResTable_flagged_map {
+  ResTable_map map;
+
+  // Alternative representation for clarity:
+  // struct {
+  //   uint16_t string_index : 15;
+  //   uint16_t negated : 1;
+  // } flag_info;
+  uint16_t flag_info;
+
+  enum : uint32_t { NO_FLAG = 0xffffffffu };
+
+  // Unpacks the flag name stringpool index from flag_info.
+  // Returns NO_FLAG if there is no flag associated with this entry.
+  inline uint32_t flag_name_index() const {
+    uint16_t info = dtohs(flag_info);
+    return info == 0xffffu ? NO_FLAG : (info >> 1);
+  }
+
+  // Unpacks the flag negated boolean from flag_info
+  inline bool flag_negated() const {
+    uint16_t info = dtohs(flag_info);
+    return info == 0xffffu ? false : ((info & 1) != 0);
+  }
+
+  // Checks if this entry has a valid flag associated with it
+  inline bool has_flag() const {
+    return dtohs(flag_info) != 0xffffu;
+  }
+
+  // Packs the flag stringpool index and negated boolean into a 16-bit flag_info value
+  inline static uint16_t pack_flag_info(uint32_t index, bool negated) {
+    if (index == NO_FLAG) {
+      return htods(0xffffu);
+    }
+    return htods((static_cast<uint16_t>(index) << 1) | negated);
+  }
+};
+
+/**
+ * Extended form of a ResTable_entry for map entries, defining a parent map
+ * resource from which to inherit values.
+ */
+struct ResTable_map_entry : public ResTable_entry::Full {
+  // Resource identifier of the parent mapping, or 0 if there is none.
+  // This is always treated as a TYPE_DYNAMIC_REFERENCE.
+  ResTable_ref parent;
+  // Number of name/value pairs that follow for FLAG_COMPLEX.
+  uint32_t count;
+
+  inline bool children_use_feature_flags() const {
+    return (dtohs(flags) & ResTable_entry::FLAG_CHILDREN_USE_FEATURE_FLAGS) != 0;
+  }
+};
+
+/**
  * A package-id to package name mapping for any shared libraries used
  * in this resource table. The package-id's encoded in this resource
  * table may be different than the id's assigned at runtime. We must
@@ -1909,6 +1978,29 @@ struct ResTable_staged_alias_entry
   // The compile-time finalized resource id to which the staged resource id should be rewritten.
   uint32_t finalizedResId;
 };
+
+/**
+ * Specifies external resources referenced in this package.
+ */
+struct ResTable_by_name_map_header
+{
+    ResChunk_header header;
+    // Reference to the target package name inside the package's Key String Pool.
+    ResStringPool_ref targetPackageKeyPoolRef;
+    // The number of ResTable_by_name_map_entry that follow this header.
+    uint32_t count;
+};
+
+struct ResTable_by_name_map_entry
+{
+    // The compile-time resource ID referenced in this package.
+    uint32_t compileTimeResId;
+    // Reference to the fully-qualified name of the resource in the package's Key String Pool.
+    ResStringPool_ref nameKeyPoolRef;
+};
+
+static_assert(sizeof(ResTable_by_name_map_header) == 16);
+static_assert(sizeof(ResTable_by_name_map_entry) == 8);
 
 /**
  * Specifies the set of resources that are explicitly allowed to be overlaid by RROs.

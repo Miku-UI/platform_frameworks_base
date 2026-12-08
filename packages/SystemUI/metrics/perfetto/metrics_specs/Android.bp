@@ -27,7 +27,10 @@ filegroup {
         "android_sf_critical_work_region_sampling.textproto",
         "android_gralloc_buffers_per_process_metric.textproto",
         "android_consecutive_missed_frames_per_cuj_metric.textproto",
+        "android_first_frame_duration_per_cuj_metric.textproto",
         "wattson_rail_power_per_cuj.textproto",
+        "wattson_sysui_power_cuj.textproto",
+        "android_cui_metric.textproto",
     ],
 }
 
@@ -62,8 +65,23 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
+    name: "android_first_frame_duration_per_cuj_metric.textproto",
+    src: "android_first_frame_duration_per_cuj_metric.textproto",
+}
+
+prebuilt_etc {
     name: "wattson_rail_power_per_cuj.textproto",
     src: "wattson_rail_power_per_cuj.textproto",
+}
+
+prebuilt_etc {
+    name: "wattson_sysui_power_cuj.textproto",
+    src: "wattson_sysui_power_cuj.textproto",
+}
+
+prebuilt_etc {
+    name: "android_cui_metric.textproto",
+    src: "android_cui_metric.textproto",
 }
 
 python_library_host {
@@ -78,7 +96,8 @@ python_test_host {
     srcs: ["tests/metrics_v2_test.py"],
     libs: [
         "perfetto-trace-processor-python",
-        "perfetto-trace-proto-python",
+        "perfetto_trace_python_protos",
+        "frameworks-native-tracing-python-protos",
         "metrics-tests-utils",
     ],
     data: [

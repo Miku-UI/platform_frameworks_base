@@ -42,6 +42,7 @@ import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.os.BatteryManager;
 import android.os.BatteryStats;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Process;
@@ -101,6 +102,15 @@ public class BstatsCpuTimesValidationTest {
     private static final int SCREEN_STATE_CHANGE_TIMEOUT_MS = 10000;
 
     private static final int WORK_DURATION_MS = 5000;
+
+    // Default overhead limit to accommodate latency introduced by
+    // BatteryExternalStatsWorker.scheduleReadProcStateCpuTimes
+    private static final long DEFAULT_OVERHEAD_MS = 5000;
+    // Additional overhead allowed on emulators to account for software rendering (SwiftShader)
+    private static final long EMULATOR_OVERHEAD_MS = 15000;
+    // Relaxed overhead allowed on emulators for isolated process execution due to background
+    // CPU contention (SELinux denials, host virtualization, and SwiftShader)
+    private static final long EMULATOR_ISOLATED_OVERHEAD_MS = 40000;
 
     private static boolean sBatteryStatsConstsUpdated;
     private static String sOriginalBatteryStatsConsts;
@@ -182,15 +192,18 @@ public class BstatsCpuTimesValidationTest {
     // and /proc/uid/<uid>/time_in_state kernel nodes are available.
     private static void checkCpuTimesAvailability() throws Exception {
         batteryOn();
-        SystemClock.sleep(GENERAL_TIMEOUT_MS);
-        batteryOff();
-        final long[] totalCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID);
-        sCpuFreqTimesAvailable = totalCpuTimes != null;
-        final long[] fgCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID,
-                PROCESS_STATE_FOREGROUND);
-        final long[] topCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID,
-                PROCESS_STATE_TOP);
-        sPerProcStateTimesAvailable = fgCpuTimes != null || topCpuTimes != null;
+        try {
+            SystemClock.sleep(GENERAL_TIMEOUT_MS);
+            final long[] totalCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID);
+            sCpuFreqTimesAvailable = totalCpuTimes != null;
+            final long[] fgCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID,
+                    PROCESS_STATE_FOREGROUND);
+            final long[] topCpuTimes = getAllCpuFreqTimes(Process.SYSTEM_UID,
+                    PROCESS_STATE_TOP);
+            sPerProcStateTimesAvailable = fgCpuTimes != null || topCpuTimes != null;
+        } finally {
+            batteryOff();
+        }
     }
 
     @Test
@@ -270,7 +283,8 @@ public class BstatsCpuTimesValidationTest {
         for (int i = 0; i < cpuTimesMs.length / 2; ++i) {
             actualCpuTimeMs += cpuTimesMs[i];
         }
-        assertApproximateValue("Incorrect total cpu time", WORK_DURATION_MS, actualCpuTimeMs);
+        assertApproximateValueIsolated("Incorrect total cpu time", WORK_DURATION_MS,
+                actualCpuTimeMs);
         batteryOffScreenOn();
     }
 
@@ -337,7 +351,7 @@ public class BstatsCpuTimesValidationTest {
         for (int i = 0; i < cpuTimesMs.length / 2; ++i) {
             actualCpuTimeMs += cpuTimesMs[i];
         }
-        assertApproximateValue("Incorrect total cpu time, " + msgCpuTimes,
+        assertApproximateValueIsolated("Incorrect total cpu time, " + msgCpuTimes,
                 WORK_DURATION_MS, actualCpuTimeMs);
         batteryOffScreenOn();
     }
@@ -509,20 +523,32 @@ public class BstatsCpuTimesValidationTest {
 
     private void assertApproximateValue(String errorPrefix, long expectedValueMs,
             long actualValueMs) {
+        assertApproximateValue(errorPrefix, expectedValueMs, actualValueMs,
+                isEmulator() ? EMULATOR_OVERHEAD_MS : DEFAULT_OVERHEAD_MS);
+    }
+
+    private void assertApproximateValueIsolated(String errorPrefix, long expectedValueMs,
+            long actualValueMs) {
+        assertApproximateValue(errorPrefix, expectedValueMs, actualValueMs,
+                isEmulator() ? EMULATOR_ISOLATED_OVERHEAD_MS : DEFAULT_OVERHEAD_MS);
+    }
+
+    private void assertApproximateValue(String errorPrefix, long expectedValueMs,
+            long actualValueMs, long maxOverhead) {
         // Allow the actual value to be 1 second smaller than the expected.
-        // Also allow it to be up to 5 seconds larger, to accommodate the arbitrary
+        // Also allow it to be larger by maxOverhead, to accommodate the arbitrary
         // latency introduced by BatteryExternalStatsWorker.scheduleReadProcStateCpuTimes
         assertValueRange(errorPrefix, actualValueMs,
                 expectedValueMs - 1000,
-                expectedValueMs + 5000);
+                expectedValueMs + maxOverhead);
     }
 
     private void assertValueRange(String errorPrefix,
-            long actualvalue, double minValue, double maxValue) {
+            long actualValue, long minValue, long maxValue) {
         final String errorMsg = String.format(errorPrefix + "; actual=%s; min=%s; max=%s",
-                actualvalue, minValue, maxValue);
-        assertTrue(errorMsg, actualvalue < maxValue);
-        assertTrue(errorMsg, actualvalue > minValue);
+                actualValue, minValue, maxValue);
+        assertTrue(errorMsg, actualValue <= maxValue);
+        assertTrue(errorMsg, actualValue >= minValue);
     }
 
     private void doSomeWork() throws Exception {
@@ -787,7 +813,7 @@ public class BstatsCpuTimesValidationTest {
 
     private void batteryOnScreenOff() throws Exception {
         batteryOn();
-        screenoff();
+        screenOff();
     }
 
     private void batteryOffScreenOn() throws Exception {
@@ -816,7 +842,7 @@ public class BstatsCpuTimesValidationTest {
         assertScreenState(true);
     }
 
-    private void screenoff() throws Exception {
+    private void screenOff() throws Exception {
         executeCmd("input keyevent KEYCODE_SLEEP");
         assertScreenState(false);
     }
@@ -880,6 +906,13 @@ public class BstatsCpuTimesValidationTest {
         final Intent batteryIntent = sContext.registerReceiver(null,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         return batteryIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) > 0;
+    }
+
+    private static boolean isEmulator() {
+        return "ranchu".equals(Build.HARDWARE)
+                || "goldfish".equals(Build.HARDWARE)
+                || "cutf_cvm".equals(Build.HARDWARE)
+                || "starfish".equals(Build.HARDWARE);
     }
 
     private static String executeCmd(String cmd) throws Exception {

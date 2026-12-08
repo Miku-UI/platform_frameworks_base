@@ -16,6 +16,7 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
@@ -26,8 +27,8 @@ import java.util.Set;
  * Class that contains static information about a policy.
  *
  * @param <T> The type for this policy.
- * @hide
  */
+@Hide
 public abstract class PolicyMetadata<T> {
     @NonNull private final PolicyIdentifier<T> mId;
     @NonNull private final Set<Integer> mAllowedScopes;
@@ -36,6 +37,9 @@ public abstract class PolicyMetadata<T> {
     @Nullable private final String mRequiredCrossUserPermission;
     @NonNull private final Set<Integer> mAllowedDpcTypes;
     @Nullable private final ResolutionMechanismMetadata<T> mResolutionMechanism;
+    @Nullable private final String mFeatureFlag;
+    private final boolean mApplyOnFullUsersOnly;
+    @Nullable private final T mDefaultValue;
 
     public PolicyMetadata(
             @NonNull PolicyIdentifier<T> id,
@@ -44,14 +48,20 @@ public abstract class PolicyMetadata<T> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
-            @Nullable ResolutionMechanismMetadata<T> resolutionMechanism) {
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
+            @Nullable ResolutionMechanismMetadata<T> resolutionMechanism,
+            @Nullable T defaultValue) {
         this.mId = id;
         this.mAllowedScopes = allowedScopes;
         this.mAffectedResource = affectedResource;
         this.mRequiredPermission = requiredPermission;
         this.mRequiredCrossUserPermission = requiredCrossUserPermission;
         this.mAllowedDpcTypes = allowedDpcTypes;
+        this.mFeatureFlag = featureFlag;
+        this.mApplyOnFullUsersOnly = applyOnFullUsersOnly;
         this.mResolutionMechanism = resolutionMechanism;
+        this.mDefaultValue = defaultValue;
     }
 
     @NonNull
@@ -88,6 +98,20 @@ public abstract class PolicyMetadata<T> {
         return mResolutionMechanism;
     }
 
+    @Nullable
+    public String getFeatureFlag() {
+        return mFeatureFlag;
+    }
+
+    public boolean getApplyOnFullUsersOnly() {
+        return mApplyOnFullUsersOnly;
+    }
+
+    @Nullable
+    public T getDefaultValue() {
+        return mDefaultValue;
+    }
+
     protected String toAttributes() {
         return "mId="
                 + mId
@@ -104,7 +128,11 @@ public abstract class PolicyMetadata<T> {
                 + ", mAllowedDpcTypes="
                 + mAllowedDpcTypes
                 + ", mResolutionMechanism="
-                + mResolutionMechanism;
+                + mResolutionMechanism
+                + ", mFeatureFlag="
+                + mFeatureFlag
+                + ", mDefaultValue="
+                + mDefaultValue;
     }
 
     @Override

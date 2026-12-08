@@ -26,12 +26,12 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.core.Logger
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus
 import com.android.systemui.statusbar.chips.StatusBarChipsLog
 import com.android.systemui.statusbar.chips.notification.domain.interactor.StatusBarNotificationChipsInteractor
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.statusbar.chips.uievents.StatusBarChipsUiEventLogger
 import com.android.systemui.statusbar.notification.domain.model.TopPinnedState
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -59,12 +59,12 @@ interface OngoingActivityChipViewModel {
             uiEventLogger: StatusBarChipsUiEventLogger,
             @StatusBarChipsLog logger: LogBuffer,
             tag: String,
-        ): (Expandable) -> Unit {
+        ): (Expandable?) -> Unit {
             return { expandable ->
                 logger.log(tag, LogLevel.INFO, {}, { "Chip clicked" })
                 uiEventLogger.logChipTapToShow(key, instanceId)
 
-                val controller = expandable.dialogTransitionController(cuj)
+                val controller = expandable?.dialogTransitionController(cuj)
                 val viewContext = controller?.viewRoot?.view?.context
                 if (viewContext != null) {
                     val dialog = dialogDelegateCreator(viewContext).createDialog()

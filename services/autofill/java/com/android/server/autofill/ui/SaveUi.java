@@ -38,6 +38,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 import android.metrics.LogMaker;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.UserHandle;
@@ -54,6 +55,7 @@ import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
+import android.text.style.URLSpan;
 import android.util.ArraySet;
 import android.util.Pair;
 import android.util.Slog;
@@ -119,7 +121,7 @@ final class SaveUi {
      * <p>It's needed becase {@link #onCancel(IntentSender)} is always called when the Save UI
      * dialog is dismissed.
      */
-    private class OneActionThenDestroyListener implements OnSaveListener {
+    private static class OneActionThenDestroyListener implements OnSaveListener {
 
         private final OnSaveListener mRealListener;
         private boolean mDone;
@@ -217,14 +219,17 @@ final class SaveUi {
                     return;
                 }
                 intent.putExtra(AutofillManager.EXTRA_RESTORE_CROSS_ACTIVITY, true);
+                // We must add the token to the intent *before* creating the PendingIntent
+                // because we are using FLAG_IMMUTABLE. Immutable PendingIntents ignore
+                // extras added via fill-in intents later.
+                addRestoreSessionToken(intent);
 
                 final UserHandle targetUser = sSupportMultiUserMultiDisplay
                         ? userHandle
                         : UserHandle.CURRENT;
                 PendingIntent p = PendingIntent.getActivityAsUser(this, /* requestCode= */ 0,
                         intent,
-                        PendingIntent.FLAG_MUTABLE
-                                | PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT,
+                        PendingIntent.FLAG_IMMUTABLE,
                         ActivityOptions.makeBasic()
                                 .setPendingIntentCreatorBackgroundActivityStartMode(
                                         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
@@ -233,8 +238,10 @@ final class SaveUi {
                     Slog.d(TAG, "startActivity add save UI restored with intent=" + intent
                             + " as user " + targetUser);
                 }
-                // Apply restore mechanism
-                startIntentSenderWithRestore(p, intent);
+                // Since the PendingIntent is created with FLAG_IMMUTABLE, the fill-in intent
+                // passed below is ignored for filling in data. We pass an empty Intent to make
+                // this explicit and avoid confusion.
+                startIntentSenderWithRestore(p, new Intent());
             }
 
             private ComponentName resolveActivity(Intent intent) {
@@ -294,27 +301,19 @@ final class SaveUi {
             types.add(context.getString(R.string.autofill_save_type_email_address));
         }
 
-        switch (types.size()) {
-            case 1:
-                mTitle = Html.fromHtml(
-                        context.getString(getTitleResWithType(isUpdate), types.valueAt(0),
-                                serviceLabel), 0);
-                break;
-            case 2:
-                mTitle = Html.fromHtml(
-                        context.getString(getTitleResWithTwoTypes(isUpdate), types.valueAt(0),
-                                types.valueAt(1), serviceLabel), 0);
-                break;
-            case 3:
-                mTitle = Html.fromHtml(
-                        context.getString(getTitleResWithThreeTypes(isUpdate), types.valueAt(0),
-                                types.valueAt(1), types.valueAt(2), serviceLabel), 0);
-                break;
-            default:
-                // Use generic if more than 3 or invalid type (size 0).
-                mTitle = Html.fromHtml(
-                        context.getString(getGenericTitleRes(isUpdate), serviceLabel), 0);
-        }
+        mTitle = switch (types.size()) {
+            case 1 -> Html.fromHtml(
+                    context.getString(getTitleResWithType(isUpdate), types.valueAt(0),
+                            serviceLabel), 0);
+            case 2 -> Html.fromHtml(
+                    context.getString(getTitleResWithTwoTypes(isUpdate), types.valueAt(0),
+                            types.valueAt(1), serviceLabel), 0);
+            case 3 -> Html.fromHtml(
+                    context.getString(getTitleResWithThreeTypes(isUpdate), types.valueAt(0),
+                            types.valueAt(1), types.valueAt(2), serviceLabel), 0);
+            default -> Html.fromHtml(
+                    context.getString(getGenericTitleRes(isUpdate), serviceLabel), 0);
+        };
         titleView.setText(mTitle);
 
         if (showServiceIcon) {
@@ -448,6 +447,10 @@ final class SaveUi {
                         return false;
                     }
 
+                    // For custom descriptions, we cannot modify the base intent of the
+                    // PendingIntent (provided by the Autofill provider). We add the token to the
+                    // fill-in intent.
+                    addRestoreSessionToken(intent);
                     startIntentSenderWithRestore(pendingIntent, intent);
                     return true;
                 };
@@ -551,21 +554,22 @@ final class SaveUi {
             @NonNull Intent intent) {
         if (sVerbose) Slog.v(TAG, "Intercepting custom description intent");
 
-        // We need to hide the Save UI before launching the pending intent, and
-        // restore back it once the activity is finished, and that's achieved by
-        // adding a custom extra in the activity intent.
-        final IBinder token = mPendingUi.getToken();
-        intent.putExtra(AutofillManager.EXTRA_RESTORE_SESSION_TOKEN, token);
-
         mListener.startIntentSender(pendingIntent.getIntentSender(), intent);
         mPendingUi.setState(PendingUi.STATE_PENDING);
 
-        if (sDebug) Slog.d(TAG, "hiding UI until restored with token " + token);
+        if (sDebug) Slog.d(TAG, "hiding UI until restored with token " + mPendingUi.getToken());
         hide();
 
         final LogMaker log = newLogMaker(MetricsEvent.AUTOFILL_SAVE_LINK_TAPPED, mType);
         log.setType(MetricsEvent.TYPE_OPEN);
         mMetricsLogger.write(log);
+    }
+
+    private void addRestoreSessionToken(@NonNull Intent intent) {
+        // We need to hide the Save UI before launching the pending intent, and
+        // restore back it once the activity is finished, and that's achieved by
+        // adding a custom extra in the activity intent.
+        intent.putExtra(AutofillManager.EXTRA_RESTORE_SESSION_TOKEN, mPendingUi.getToken());
     }
 
     private void applyTextViewStyle(@NonNull View rootView) {
@@ -598,7 +602,38 @@ final class SaveUi {
             return;
         }
 
-        textView.setMovementMethod(LinkMovementMethod.getInstance());
+        boolean spansRemoved = false;
+        boolean hasValidLink = false;
+        for (ClickableSpan span : spans) {
+            if (span instanceof URLSpan) {
+                URLSpan urlSpan = (URLSpan) span;
+                String url = urlSpan.getURL();
+                // If the URL is invalid, remove the span to prevent it from appearing as a link.
+                // We strictly allow only http/https schemes to prevent custom scheme hijacking.
+                if (url == null || !isHttpOrHttps(Uri.parse(url))) {
+                    ssb.removeSpan(span);
+                    spansRemoved = true;
+                } else {
+                    hasValidLink = true;
+                }
+            } else {
+                hasValidLink = true;
+            }
+        }
+
+        if (spansRemoved) {
+            textView.setText(ssb);
+        }
+
+        if (hasValidLink) {
+            textView.setMovementMethod(LinkMovementMethod.getInstance());
+        }
+    }
+
+    private static boolean isHttpOrHttps(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
     }
 
     private void setServiceIcon(Context context, View view, Drawable serviceIcon) {
@@ -652,19 +687,20 @@ final class SaveUi {
         final LogMaker log = newLogMaker(MetricsEvent.AUTOFILL_PENDING_SAVE_UI_OPERATION);
         try {
             switch (operation) {
-                case AutofillManager.PENDING_UI_OPERATION_RESTORE:
+                case AutofillManager.PENDING_UI_OPERATION_RESTORE -> {
                     if (sDebug) Slog.d(TAG, "Restoring save dialog for " + token);
                     log.setType(MetricsEvent.TYPE_OPEN);
                     show();
-                    break;
-                case AutofillManager.PENDING_UI_OPERATION_CANCEL:
+                }
+                case AutofillManager.PENDING_UI_OPERATION_CANCEL -> {
                     log.setType(MetricsEvent.TYPE_DISMISS);
                     if (sDebug) Slog.d(TAG, "Cancelling pending save dialog for " + token);
                     hide();
-                    break;
-                default:
+                }
+                default -> {
                     log.setType(MetricsEvent.TYPE_FAILURE);
                     Slog.w(TAG, "restore(): invalid operation " + operation);
+                }
             }
         } finally {
             mMetricsLogger.write(log);
@@ -791,21 +827,11 @@ final class SaveUi {
         pw.print(prefix); pw.print("compat mode: "); pw.println(mCompatMode);
         pw.print(prefix); pw.print("theme id: "); pw.print(mThemeId);
         switch (mThemeId) {
-            case THEME_ID_DARK:
-                pw.println(" (dark)");
-                break;
-            case THEME_ID_LIGHT:
-                pw.println(" (light)");
-                break;
-            case THEME_ID_EXPRESSIVE_DARK:
-                pw.println(" (expressive dark)");
-                break;
-            case THEME_ID_EXPRESSIVE_LIGHT:
-                pw.println(" (expressive light)");
-                break;
-            default:
-                pw.println("(UNKNOWN_MODE)");
-                break;
+            case THEME_ID_DARK -> pw.println(" (dark)");
+            case THEME_ID_LIGHT -> pw.println(" (light)");
+            case THEME_ID_EXPRESSIVE_DARK -> pw.println(" (expressive dark)");
+            case THEME_ID_EXPRESSIVE_LIGHT -> pw.println(" (expressive light)");
+            default -> pw.println("(UNKNOWN_MODE)");
         }
         final View view = mDialog.getWindow().getDecorView();
         final int[] loc = view.getLocationOnScreen();

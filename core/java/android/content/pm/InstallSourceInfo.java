@@ -16,6 +16,8 @@
 
 package android.content.pm;
 
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcel;
@@ -39,7 +41,9 @@ public final class InstallSourceInfo implements Parcelable {
 
     @Nullable private final int mPackageSource;
 
-    /** @hide */
+    @Nullable private final String mOriginalInstallerPackageName;
+
+    @Hide
     public InstallSourceInfo(@Nullable String initiatingPackageName,
             @Nullable SigningInfo initiatingPackageSigningInfo,
             @Nullable String originatingPackageName, @Nullable String installingPackageName) {
@@ -48,17 +52,29 @@ public final class InstallSourceInfo implements Parcelable {
                 PackageInstaller.PACKAGE_SOURCE_UNSPECIFIED);
     }
 
-    /** @hide */
+    @Hide
     public InstallSourceInfo(@Nullable String initiatingPackageName,
             @Nullable SigningInfo initiatingPackageSigningInfo,
             @Nullable String originatingPackageName, @Nullable String installingPackageName,
             @Nullable String updateOwnerPackageName, int packageSource) {
+        this(initiatingPackageName, initiatingPackageSigningInfo, originatingPackageName,
+                installingPackageName, updateOwnerPackageName, packageSource,
+                null /* originalInstallerPackageName */);
+    }
+
+    @Hide
+    public InstallSourceInfo(@Nullable String initiatingPackageName,
+            @Nullable SigningInfo initiatingPackageSigningInfo,
+            @Nullable String originatingPackageName, @Nullable String installingPackageName,
+            @Nullable String updateOwnerPackageName, int packageSource,
+            @Nullable String originalInstallerPackageName) {
         mInitiatingPackageName = initiatingPackageName;
         mInitiatingPackageSigningInfo = initiatingPackageSigningInfo;
         mOriginatingPackageName = originatingPackageName;
         mInstallingPackageName = installingPackageName;
         mUpdateOwnerPackageName = updateOwnerPackageName;
         mPackageSource = packageSource;
+        mOriginalInstallerPackageName = originalInstallerPackageName;
     }
 
     @Override
@@ -75,6 +91,7 @@ public final class InstallSourceInfo implements Parcelable {
         dest.writeString(mInstallingPackageName);
         dest.writeString8(mUpdateOwnerPackageName);
         dest.writeInt(mPackageSource);
+        dest.writeString8(mOriginalInstallerPackageName);
     }
 
     private InstallSourceInfo(Parcel source) {
@@ -84,6 +101,7 @@ public final class InstallSourceInfo implements Parcelable {
         mInstallingPackageName = source.readString();
         mUpdateOwnerPackageName = source.readString8();
         mPackageSource = source.readInt();
+        mOriginalInstallerPackageName = source.readString8();
     }
 
     /**
@@ -162,6 +180,22 @@ public final class InstallSourceInfo implements Parcelable {
      */
     public @PackageInstaller.PackageSourceType int getPackageSource() {
         return mPackageSource;
+    }
+
+    /**
+     * The name of the package that was the original installer of this app.
+     *
+     * <p>This is the package name of the installer that performed the initial installation of the
+     * app on the device. Unlike the installing package name, which can be modified (for example,
+     * by calling {@link PackageManager#setInstallerPackageName(String, String)}), the original
+     * installer package name remains unchanged and represents the entity that first introduced the
+     * app to the system.
+     *
+     * @return The package name of the original installer of this app.
+     */
+    @FlaggedApi(Flags.FLAG_GET_INSTALL_SOURCE_INFO_FOR_SESSION)
+    public @Nullable String getOriginalInstallerPackageName() {
+        return mOriginalInstallerPackageName;
     }
 
     @NonNull

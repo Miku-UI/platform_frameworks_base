@@ -16,6 +16,7 @@
 
 package com.android.server;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Build;
 import android.os.Process;
@@ -46,9 +47,9 @@ import java.util.concurrent.TimeUnit;
  * The pool will be shut down after {@link SystemService#PHASE_BOOT_COMPLETED}.
  *
  * <p>New tasks <em>should not</em> be submitted afterwards.
- *
- * @hide
  */
+@Hide
+@android.ravenwood.annotation.RavenwoodKeepPartialClass
 public final class SystemServerInitThreadPool implements Dumpable {
     private static final String TAG = SystemServerInitThreadPool.class.getSimpleName();
     private static final int SHUTDOWN_TIMEOUT_MILLIS = 20000;
@@ -89,10 +90,33 @@ public final class SystemServerInitThreadPool implements Dumpable {
      *
      * @throws IllegalStateException if it hasn't been started or has been shut down already.
      */
+    @android.ravenwood.annotation.RavenwoodReplace(reason = "Thread pool not configured")
     public static @NonNull Future<?> submit(@NonNull Runnable runnable,
             @NonNull String description) {
+        return submit(runnable, description, false);
+    }
+
+    private static @NonNull Future<?> submit$ravenwood(@NonNull Runnable runnable,
+            @NonNull String description) {
+        return submit(Executors.callable(runnable), description);
+    }
+
+    /**
+     * Submits a task for execution and returns a Future that returns null on success.
+     *
+     * @throws IllegalStateException if it hasn't been started or has been shut down already.
+     */
+    @android.ravenwood.annotation.RavenwoodReplace(reason = "Thread pool not configured")
+    public static @NonNull Future<?> submit(@NonNull Runnable runnable,
+            @NonNull String description, boolean suppressExecutionLogs) {
         Objects.requireNonNull(description, "description cannot be null");
-        return getInstance().submitTask(Executors.callable(runnable), description);
+        return getInstance().submitTask(Executors.callable(runnable), description,
+                suppressExecutionLogs);
+    }
+
+    private static @NonNull Future<?> submit$ravenwood(@NonNull Runnable runnable,
+            @NonNull String description, boolean suppressExecutionLogs) {
+        return submit(Executors.callable(runnable), description);
     }
 
     /**
@@ -100,14 +124,27 @@ public final class SystemServerInitThreadPool implements Dumpable {
      *
      * @throws IllegalStateException if it hasn't been started or has been shut down already.
      */
+    @android.ravenwood.annotation.RavenwoodReplace(reason = "Thread pool not configured")
     public static <T> @NonNull Future<T> submit(@NonNull Callable<T> callable,
             @NonNull String description) {
         Objects.requireNonNull(description, "description cannot be null");
-        return getInstance().submitTask(callable, description);
+        return getInstance().submitTask(callable, description, false);
+    }
+
+    private static <T> @NonNull Future<T> submit$ravenwood(@NonNull Callable<T> callable,
+             @NonNull String description) {
+        CompletableFuture f = new CompletableFuture();
+        try {
+            f.complete(callable.call());
+        } catch (Exception e) {
+            Slog.e(TAG, "Failure in " + description + ": " + e, e);
+        }
+        return f;
+
     }
 
     private <T> @NonNull Future<T> submitTask(@NonNull Callable<T> callable,
-            @NonNull String description) {
+            @NonNull String description, boolean suppressExecutionLogs) {
         synchronized (mPendingTasks) {
             Preconditions.checkState(!mShutDown, TAG + " already shut down");
             mPendingTasks.add(description);
@@ -115,7 +152,7 @@ public final class SystemServerInitThreadPool implements Dumpable {
         return mService.submit(() -> {
             TimingsTraceAndSlog traceLog = TimingsTraceAndSlog.newAsyncLog();
             traceLog.traceBegin("InitThreadPoolExec:" + description);
-            if (IS_DEBUGGABLE) {
+            if (IS_DEBUGGABLE && !suppressExecutionLogs) {
                 Slog.d(TAG, "Started executing " + description);
             }
             T result = null;
@@ -129,7 +166,7 @@ public final class SystemServerInitThreadPool implements Dumpable {
             synchronized (mPendingTasks) {
                 mPendingTasks.remove(description);
             }
-            if (IS_DEBUGGABLE) {
+            if (IS_DEBUGGABLE && !suppressExecutionLogs) {
                 Slog.d(TAG, "Finished executing " + description);
             }
             traceLog.traceEnd();

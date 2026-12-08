@@ -38,6 +38,7 @@ import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.testing.TestableLooper.RunWithLooper;
 import android.view.AttachedSurfaceControl;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewRootImpl;
 import android.view.ViewTreeObserver;
@@ -54,7 +55,9 @@ import com.android.systemui.bouncer.domain.interactor.PrimaryBouncerCallbackInte
 import com.android.systemui.bouncer.domain.interactor.PrimaryBouncerCallbackInteractor.PrimaryBouncerExpansionCallback;
 import com.android.systemui.communal.domain.interactor.CommunalInteractor;
 import com.android.systemui.complication.ComplicationHostViewController;
+import com.android.systemui.dreams.domain.interactor.DreamInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor;
+import com.android.systemui.res.R;
 import com.android.systemui.shade.domain.interactor.ShadeInteractor;
 import com.android.systemui.statusbar.BlurUtils;
 import com.android.systemui.touch.TouchInsetManager;
@@ -88,6 +91,9 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
 
     @Mock
     LowLightTransitionCoordinator mLowLightTransitionCoordinator;
+
+    @Mock
+    View mStatusBarView;
 
     @Mock
     DreamOverlayContainerView mDreamOverlayContainerView;
@@ -133,6 +139,8 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
     @Mock
     private DreamManager mDreamManager;
     @Mock
+    private DreamInteractor mDreamInteractor;
+    @Mock
     private TouchInsetManager.TouchInsetSession mTouchInsetSession;
 
     DreamOverlayContainerViewController mController;
@@ -144,6 +152,8 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
         when(mDreamOverlayContainerView.getResources()).thenReturn(mResources);
         when(mDreamOverlayContainerView.getViewTreeObserver()).thenReturn(mViewTreeObserver);
         when(mDreamOverlayContainerView.getViewRootImpl()).thenReturn(mViewRoot);
+        when(mDreamOverlayContainerView.findViewById(R.id.dream_overlay_status_bar))
+                .thenReturn(mStatusBarView);
         when(mDreamOverlayContainerView.getRootSurfaceControl())
                 .thenReturn(mAttachedSurfaceControl);
         when(mKeyguardTransitionInteractor.isFinishedInStateWhere(any())).thenReturn(emptyFlow());
@@ -173,13 +183,25 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
                 mKeyguardTransitionInteractor,
                 mShadeInteractor,
                 mCommunalInteractor,
-                mDreamManager);
+                mDreamManager,
+                mDreamInteractor);
     }
 
     @Test
-    public void testRootSurfaceControlInsetSetOnAttach() {
+    public void testRootSurfaceControlInsetSetToEmpty_whenSwitcherDisabled() {
+        when(mDreamInteractor.isDreamSwitcherEnabled()).thenReturn(false);
         mController.onViewAttached();
         verify(mAttachedSurfaceControl).setTouchableRegion(eq(Region.obtain()));
+    }
+
+    @Test
+    public void testRootSurfaceControlInsetSetToOnePixel_whenSwitcherEnabled() {
+        when(mDreamInteractor.isDreamSwitcherEnabled()).thenReturn(true);
+        mController.onViewAttached();
+
+        final Region expectedRegion = Region.obtain();
+        expectedRegion.set(0, 0, 1, 1);
+        verify(mAttachedSurfaceControl).setTouchableRegion(eq(expectedRegion));
     }
 
     @Test
@@ -207,8 +229,12 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
         verify(mHandler).postDelayed(
                 runnableCaptor.capture(), eq(BURN_IN_PROTECTION_UPDATE_INTERVAL));
         runnableCaptor.getValue().run();
-        verify(mDreamOverlayContainerView).setTranslationX(0.f);
-        verify(mDreamOverlayContainerView).setTranslationY(0.f);
+        verify(mDreamOverlayContentView).setTranslationX(0.f);
+        verify(mDreamOverlayContentView).setTranslationY(0.f);
+        verify(mStatusBarView).setTranslationX(0.f);
+        verify(mStatusBarView).setTranslationY(0.f);
+        verify(mDreamOverlayContainerView, never()).setTranslationX(anyFloat());
+        verify(mDreamOverlayContainerView, never()).setTranslationY(anyFloat());
     }
 
     @Test
@@ -342,11 +368,9 @@ public class DreamOverlayContainerViewControllerTest extends SysuiTestCase {
         verify(mBouncerlessScrimController).removeCallback(any());
     }
 
-    @EnableFlags(android.service.dreams.Flags.FLAG_DREAM_HANDLES_BEING_OBSCURED)
     @Test
-    public void testOnViewAttachedSucceedsWhenDreamHandlesBeingObscuredFlagEnabled() {
-        // This test will catch failures in presubmit when the dream_handles_being_obscured flag is
-        // enabled.
+    public void testOnViewAttachedSucceedsWhenDreamHandlesBeingObscured() {
+        // This test will catch failures in presubmit when the dream handles being obscured.
         mController.onViewAttached();
     }
 

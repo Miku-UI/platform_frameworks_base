@@ -28,16 +28,20 @@ import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static com.android.wm.shell.transition.Transitions.TransitionObserver;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.ArraySet;
 import android.util.IndentingPrintWriter;
 import android.util.Slog;
 import android.util.SparseArray;
+import android.util.SparseLongArray;
 import android.window.TransitionInfo;
 
 import com.android.internal.protolog.ProtoLog;
 import com.android.window.flags.Flags;
+import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.FocusTransitionListener;
 import com.android.wm.shell.shared.IFocusTransitionListener;
@@ -68,20 +72,26 @@ public class FocusTransitionObserver {
 
     private int mFocusedDisplayId = DEFAULT_DISPLAY;
     private final SparseArray<RunningTaskInfo> mFocusedTaskOnDisplay = new SparseArray<>();
+    private final SparseLongArray mTaskFocusTimes = new SparseLongArray();
 
     private final ArraySet<RunningTaskInfo> mTmpTasksToBeNotified = new ArraySet<>();
+
+    @Nullable private final DisplayController mDisplayController;
 
     /**
      * Constructor for when this class is only used to track state.
      */
     public FocusTransitionObserver() {
         mShellCommandHandler = null;
+        mDisplayController = null;
     }
 
     public FocusTransitionObserver(
             @NonNull ShellInit shellInit,
-            @NonNull ShellCommandHandler shellCommandHandler) {
+            @NonNull ShellCommandHandler shellCommandHandler,
+            @NonNull DisplayController displayController) {
         mShellCommandHandler = shellCommandHandler;
+        mDisplayController = displayController;
         shellInit.addInitCallback(this::onInit, this);
     }
 
@@ -100,6 +110,8 @@ public class FocusTransitionObserver {
                 info.getDebugId());
         final SparseArray<RunningTaskInfo> lastTransitionFocusedTasks =
                 mFocusedTaskOnDisplay.clone();
+        final int initialGloballyFocusedTaskId = getGloballyFocusedTaskId();
+        final int initialGloballyFocusedDisplayId = getGloballyFocusedDisplayId();
 
         // Find all leaf tasks in the transition.
         final List<Integer> leafTasks = new ArrayList<>();
@@ -118,39 +130,54 @@ public class FocusTransitionObserver {
             final RunningTaskInfo task = change.getTaskInfo();
             final boolean updateTaskFocus = task != null && leafTasks.contains(task.taskId);
             if (updateTaskFocus) {
-                if (ENABLE_INTERACTIVE_PICTURE_IN_PICTURE.isTrue() && task.isFocused) {
+                // Update focus assuming that any task moved to another display is focused in
+                // the new display.
+                // TODO(sahok): remove this logic when b/388665104 is fixed
+                final boolean isBeyondDisplay = change.getStartDisplayId() != INVALID_DISPLAY
+                        && change.getEndDisplayId() != INVALID_DISPLAY
+                        && change.getStartDisplayId() != change.getEndDisplayId();
+
+                RunningTaskInfo lastTransitionFocusedTaskOnStartDisplay =
+                        lastTransitionFocusedTasks.get(change.getStartDisplayId());
+                final boolean isLastTransitionFocused =
+                        lastTransitionFocusedTaskOnStartDisplay != null
+                                && task.taskId
+                                == lastTransitionFocusedTaskOnStartDisplay.taskId;
+                if (change.getMode() == TRANSIT_CHANGE && isBeyondDisplay
+                        && isLastTransitionFocused) {
+                    // The task have moved to another display and keeps its focus.
+                    // MOVE_TO_TOP is not reported but we need to update the focused task in
+                    // the end display.
+                    updateFocusedTaskPerDisplay(task, change.getEndDisplayId());
+                    if (task.taskId == initialGloballyFocusedTaskId
+                            && change.getStartDisplayId() == initialGloballyFocusedDisplayId
+                            && change.hasFlags(FLAG_MOVED_TO_TOP)) {
+                        updateFocusedDisplay(change.getEndDisplayId());
+                    }
+                } else if (ENABLE_INTERACTIVE_PICTURE_IN_PICTURE.isTrue() && task.isFocused) {
                     // With ENABLE_INTERACTIVE_PICTURE_IN_PICTURE enabled, transitions include
                     // task with global focus (if changed).
                     updateFocusedTaskPerDisplay(task, task.displayId);
                 } else if (change.hasFlags(FLAG_MOVED_TO_TOP) || change.getMode() == TRANSIT_OPEN) {
                     updateFocusedTaskPerDisplay(task, task.displayId);
-                } else {
-                    // Update focus assuming that any task moved to another display is focused in
-                    // the new display.
-                    // TODO(sahok): remove this logic when b/388665104 is fixed
-                    final boolean isBeyondDisplay = change.getStartDisplayId() != INVALID_DISPLAY
-                            && change.getEndDisplayId() != INVALID_DISPLAY
-                            && change.getStartDisplayId() != change.getEndDisplayId();
-
-                    RunningTaskInfo lastTransitionFocusedTaskOnStartDisplay =
-                            lastTransitionFocusedTasks.get(change.getStartDisplayId());
-                    final boolean isLastTransitionFocused =
-                            lastTransitionFocusedTaskOnStartDisplay != null
-                                    && task.taskId
-                                            == lastTransitionFocusedTaskOnStartDisplay.taskId;
-                    if (change.getMode() == TRANSIT_CHANGE && isBeyondDisplay
-                            && isLastTransitionFocused) {
-                        // The task have moved to another display and keeps its focus.
-                        // MOVE_TO_TOP is not reported but we need to update the focused task in
-                        // the end display.
-                        updateFocusedTaskPerDisplay(task, change.getEndDisplayId());
-                    }
                 }
             }
 
             if (change.hasFlags(FLAG_IS_DISPLAY) && change.hasFlags(FLAG_MOVED_TO_TOP)) {
                 if (mFocusedDisplayId != change.getEndDisplayId()) {
-                    updateFocusedDisplay(change.getEndDisplayId());
+                    // TODO(b/514358772): Investigate why close lid moves the display to the
+                    //  front rather than just changing the physical device used.
+                    if (mDisplayController != null &&
+                        mDisplayController.getDisplay(mFocusedDisplayId) == null) {
+                            ProtoLog.d(
+                                ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
+                                "%s: mFocusedDisplayId=%d is disconnected; wait until "
+                                        + "after disconnect transition to update focus state.",
+                                TAG,
+                                mFocusedDisplayId);
+                    } else {
+                        updateFocusedDisplay(change.getEndDisplayId());
+                    }
                 }
             }
         }
@@ -233,9 +260,15 @@ public class FocusTransitionObserver {
     public void setLocalFocusTransitionListener(FocusTransitionListener listener,
             Executor executor) {
         mLocalListeners.put(listener, executor);
+        final int focusedDisplayId = mFocusedDisplayId;
+        final RunningTaskInfo focusedTask = mFocusedTaskOnDisplay.get(focusedDisplayId);
         executor.execute(() -> {
-            listener.onFocusedDisplayChanged(mFocusedDisplayId);
-            mTmpTasksToBeNotified.forEach(this::notifyTaskFocusChanged);
+            listener.onFocusedDisplayChanged(focusedDisplayId);
+            if (focusedTask != null) {
+                listener.onFocusedTaskChanged(focusedTask,
+                        /* isFocusedOnDisplay= */ true,
+                        /* isFocusedGlobally= */ true);
+            }
         });
     }
 
@@ -261,6 +294,10 @@ public class FocusTransitionObserver {
     private void notifyTaskFocusChanged(RunningTaskInfo task) {
         final boolean isFocusedOnDisplay = isFocusedOnDisplay(task);
         final boolean isFocusedGlobally = hasGlobalFocus(task);
+        if (isFocusedOnDisplay) {
+            long time = SystemClock.elapsedRealtime();
+            mTaskFocusTimes.put(task.taskId, time);
+        }
         notifyFocusedTaskChangedToRemote(task, isFocusedOnDisplay, isFocusedGlobally);
         ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
@@ -275,17 +312,24 @@ public class FocusTransitionObserver {
                         isFocusedGlobally)));
     }
 
+    /**
+     * Removes the given task ID from the task focus times array so that the ID can be later
+     * reused.
+     */
+    public void onTaskRemoved(int taskId) {
+        mTaskFocusTimes.delete(taskId);
+    }
+
     private void notifyFocusedDisplayChanged() {
         notifyFocusedDisplayChangedToRemote();
+        final int focusedDisplayId = mFocusedDisplayId;
         ProtoLog.v(
                 ShellProtoLogGroup.WM_SHELL_TRANSITIONS,
                 "%s: Notifying local listeners of display focus change: displayId=%d",
                 TAG,
-                mFocusedDisplayId);
+                focusedDisplayId);
         mLocalListeners.forEach((listener, executor) ->
-                executor.execute(() -> {
-                    listener.onFocusedDisplayChanged(mFocusedDisplayId);
-                }));
+                executor.execute(() -> listener.onFocusedDisplayChanged(focusedDisplayId)));
     }
 
     private void notifyFocusedDisplayChangedToRemote() {
@@ -356,6 +400,13 @@ public class FocusTransitionObserver {
         // the focus changes. So we here returns only taskId to ask callers to fetch the TaskInfo
         // if needed.
         return taskInfo != null ? taskInfo.taskId : INVALID_TASK_ID;
+    }
+
+    /**
+     * Gets the latest focus time for a task.
+     */
+    public long getTaskFocusTime(int taskId) {
+        return mTaskFocusTimes.get(taskId, /* valueIfKeyNotFound= */ 0L);
     }
 
     /**

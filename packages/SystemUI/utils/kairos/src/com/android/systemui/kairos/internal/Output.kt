@@ -16,20 +16,20 @@
 
 package com.android.systemui.kairos.internal
 
+import androidx.collection.ScatterSet
 import com.android.systemui.kairos.util.NameData
 import com.android.systemui.kairos.util.forceInit
 
 internal class Output<A>(
     val nameData: NameData,
     val onDeath: () -> Unit = {},
+    val onDeactivated: () -> Unit = {},
     val onEmit: EvalScope.(A) -> Unit,
-) {
+) : SchedulableTarget {
 
     init {
         nameData.forceInit()
     }
-
-    val schedulable = Schedulable.O(this)
 
     var upstream: NodeConnection<A>? = null
     var result: Any? = NoResult
@@ -45,15 +45,60 @@ internal class Output<A>(
     }
 
     fun kill() {
+        onDeactivated()
         onDeath()
         upstream = null
     }
 
-    fun schedule(logIndent: Int, evalScope: EvalScope) {
+    override fun schedule(logIndent: Int, evalScope: EvalScope) {
         result =
             checkNotNull(upstream) { "output scheduled with null upstream" }
                 .getPushEvent(logIndent, evalScope)
         evalScope.scheduleOutput(this)
+    }
+
+    override fun addTo(downstreamSet: DownstreamSet) {
+        downstreamSet.addOutput(this)
+    }
+
+    override fun removeFrom(downstreamSet: DownstreamSet) {
+        downstreamSet.removeOutput(this)
+    }
+
+    override fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int) {}
+
+    override fun moveIndirectUpstreamToDirect(
+        scheduler: Scheduler,
+        oldIndirectDepth: Int,
+        oldIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        newDirectDepth: Int,
+    ) {}
+
+    override fun adjustIndirectUpstream(
+        scheduler: Scheduler,
+        oldDepth: Int,
+        newDepth: Int,
+        removals: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        additions: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {}
+
+    override fun moveDirectUpstreamToIndirect(
+        scheduler: Scheduler,
+        oldDirectDepth: Int,
+        newIndirectDepth: Int,
+        newIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {}
+
+    override fun removeIndirectUpstream(
+        scheduler: Scheduler,
+        depth: Int,
+        indirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {
+        kill()
+    }
+
+    override fun removeDirectUpstream(scheduler: Scheduler, depth: Int) {
+        kill()
     }
 
     override fun toString(): String = "${super.toString()}[$nameData]"

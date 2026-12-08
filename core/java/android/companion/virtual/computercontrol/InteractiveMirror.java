@@ -16,6 +16,7 @@
 
 package android.companion.virtual.computercontrol;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresNoPermission;
@@ -30,9 +31,8 @@ import java.util.function.Supplier;
 
 /**
  * An interactive mirror of a computer control session display.
- *
- * @hide
  */
+@Hide
 public final class InteractiveMirror implements AutoCloseable {
 
     /** The default value used by {@link #setInteractive(boolean)}. */
@@ -49,9 +49,8 @@ public final class InteractiveMirror implements AutoCloseable {
 
     /**
      * Test constructor.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public InteractiveMirror(@NonNull IInteractiveMirror mirror,
             @NonNull SurfaceControl mirrorSurface,
@@ -76,16 +75,29 @@ public final class InteractiveMirror implements AutoCloseable {
     }
 
     /**
-     * Resizes the mirror.
+     * Sets the display ID of the host window where the mirror is shown.
+     */
+    @Hide
+    @RequiresNoPermission
+    public void setHostDisplayId(int displayId) {
+        try {
+            mMirror.setHostDisplayId(displayId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Updates the scale.
      */
     @RequiresNoPermission
-    public void resize(int width, int height) {
-        if (width <= 0 || height <= 0) {
+    public void updateScale(float sessionToMirrorScale) {
+        if (sessionToMirrorScale <= 0) {
             return;
         }
 
         try {
-            mMirror.resize(width, height);
+            mMirror.updateScale(sessionToMirrorScale);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

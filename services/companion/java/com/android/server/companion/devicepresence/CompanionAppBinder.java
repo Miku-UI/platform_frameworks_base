@@ -45,6 +45,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Manages communication with companion applications via
@@ -92,10 +93,34 @@ public class CompanionAppBinder {
     @GuardedBy("mScheduledForRebindingCompanionApplications")
     private final Set<Pair<Integer, String>> mScheduledForRebindingCompanionApplications;
 
+    /** Listener for app binding changes. */
+    public interface AppBindingListener {
+        void onAppBindingDied(@UserIdInt int userId, @NonNull String packageName);
+    }
+
+    private final List<AppBindingListener> mAppBindingListeners = new CopyOnWriteArrayList<>();
+
+    public void addAppBindingListener(AppBindingListener listener) {
+        mAppBindingListeners.add(listener);
+    }
+
     public CompanionAppBinder(@NonNull Context context) {
         mContext = context;
         mBoundCompanionApplications = new HashMap<>();
         mScheduledForRebindingCompanionApplications = new HashSet<>();
+    }
+
+    /**
+     * Bind the companion app if it is not already bound.
+     */
+    public void bindCompanionAppIfNeeded(@UserIdInt int userId, @NonNull String packageName,
+            boolean isSelfManaged, CompanionServiceConnector.Listener listener) {
+        if (!isCompanionApplicationBound(userId, packageName)) {
+            bindCompanionApp(userId, packageName, isSelfManaged, listener);
+        } else {
+            Slog.i(TAG, "UserId=[" + userId + "], packageName=[" + packageName
+                    + "] is already bound.");
+        }
     }
 
     /**
@@ -161,6 +186,10 @@ public class CompanionAppBinder {
             mScheduledForRebindingCompanionApplications.remove(new Pair<>(userId, packageName));
         }
 
+        // Cancel any pending rebinds to prevent the service from being resurrected after
+        // the app has been disassociated.
+        Handler.getMain().removeCallbacksAndMessages((userId + "/" + packageName).intern());
+
         if (serviceConnectors == null) {
             Slog.e(TAG, "The package is not bound.");
             return;
@@ -191,6 +220,10 @@ public class CompanionAppBinder {
         synchronized (mScheduledForRebindingCompanionApplications) {
             mScheduledForRebindingCompanionApplications.remove(new Pair<>(userId, packageName));
         }
+
+        for (AppBindingListener listener : mAppBindingListeners) {
+            listener.onAppBindingDied(userId, packageName);
+        }
     }
 
     /**
@@ -213,9 +246,12 @@ public class CompanionAppBinder {
         }
 
         // Rebinding in 10 seconds.
+        // We attach an interned string token so that unbindCompanionApp() can accurately
+        // locate and cancel this task if the user removes the association before it fires.
         Handler.getMain().postDelayed(() ->
                         onRebindingCompanionApplicationTimeout(userId, packageName,
                                 serviceConnector),
+                (userId + "/" + packageName).intern(),
                 REBIND_TIMEOUT);
     }
 
@@ -270,6 +306,7 @@ public class CompanionAppBinder {
                                 String.valueOf(serviceConnector.isPrimary()));
                     }
                 }
+                out.append("\n");
             }
         }
 
@@ -283,6 +320,7 @@ public class CompanionAppBinder {
                     out.append("<u").append(String.valueOf(app.first)).append(", ")
                             .append(app.second).append(">");
                 }
+                out.append("\n");
             }
         }
     }

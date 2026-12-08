@@ -26,6 +26,8 @@ import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
 import android.app.WindowConfiguration.WINDOWING_MODE_PINNED
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Point
 import android.graphics.Rect
 import android.view.Display.DEFAULT_DISPLAY
@@ -42,10 +44,11 @@ object DesktopTestHelpers {
         bounds: Rect? = null,
         userId: Int = ActivityManager.getCurrentUser(),
         taskId: Int? = null,
+        parentTaskId: Int = displayId,
     ): RunningTaskInfo =
         TestRunningTaskInfoBuilder()
             .setDisplayId(displayId)
-            .setParentTaskId(displayId)
+            .setParentTaskId(parentTaskId)
             .setToken(MockToken().token())
             .setActivityType(ACTIVITY_TYPE_STANDARD)
             .setTopActivityType(ACTIVITY_TYPE_STANDARD)
@@ -72,7 +75,10 @@ object DesktopTestHelpers {
             .apply { bounds?.let { setBounds(it) } }
             .build()
 
-    fun createFullscreenTaskBuilder(displayId: Int = DEFAULT_DISPLAY): TestRunningTaskInfoBuilder =
+    fun createFullscreenTaskBuilder(
+        displayId: Int = DEFAULT_DISPLAY,
+        topActivityInfo: ActivityInfo = ActivityInfo(),
+    ): TestRunningTaskInfoBuilder =
         TestRunningTaskInfoBuilder()
             .setDisplayId(displayId)
             .setToken(MockToken().token())
@@ -80,10 +86,12 @@ object DesktopTestHelpers {
             .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
             .setUserId(ActivityManager.getCurrentUser())
             .setLastActiveTime(100)
+            .setTopActivityInfo(topActivityInfo)
+            .setVisible(true)
 
     /** Create a task that has windowing mode set to [WINDOWING_MODE_FULLSCREEN] */
     fun createFullscreenTask(displayId: Int = DEFAULT_DISPLAY): RunningTaskInfo =
-        createFullscreenTaskBuilder(displayId).build()
+        createFullscreenTaskBuilder(displayId = displayId).build()
 
     /**
      * Create a task that has windowing mode set to [WINDOWING_MODE_FULLSCREEN] with a base
@@ -92,14 +100,20 @@ object DesktopTestHelpers {
     fun createFullscreenTaskWithBaseActivity(
         displayId: Int = DEFAULT_DISPLAY,
         componentName: ComponentName = ComponentName("com.test.dummypackage", "TestClass"),
+        isVisible: Boolean = true,
     ): RunningTaskInfo =
-        createFullscreenTaskBuilder(displayId).build().apply { baseActivity = componentName }
+        createFullscreenTaskBuilder(displayId).setVisible(isVisible).build().apply {
+            baseActivity = componentName
+        }
 
     /** Create a task with the desktop wallpaper activity in it. */
     fun createDesktopWallpaperActivityTask(displayId: Int = DEFAULT_DISPLAY): RunningTaskInfo =
-        createFullscreenTaskBuilder(displayId).build().apply {
-            baseActivity = DesktopWallpaperActivity.wallpaperActivityComponent
-        }
+        createFullscreenTaskBuilder(displayId)
+            .setBaseIntent(
+                Intent().apply { component = DesktopWallpaperActivity.wallpaperActivityComponent }
+            )
+            .build()
+            .apply { baseActivity = DesktopWallpaperActivity.wallpaperActivityComponent }
 
     fun createRecentTaskInfo(taskId: Int, displayId: Int = DEFAULT_DISPLAY): RecentTaskInfo =
         RecentTaskInfo().apply {

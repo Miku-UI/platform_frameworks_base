@@ -17,7 +17,9 @@
 package android.hardware.input;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.companion.virtualdevice.flags.Flags;
 import android.os.Parcel;
@@ -30,30 +32,18 @@ import java.util.Objects;
 
 /**
  * Configurations to specify the {@link InputDevice.ViewBehavior} for a virtual input device.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_VIRTUAL_INPUT_VIEW_BEHAVIOR)
 @RavenwoodKeepWholeClass
 public final class ViewBehaviorConfig implements Parcelable {
 
-    private final int mPrimaryDirectionalMotionAxis;
-    private final boolean mShouldSmoothScroll;
+    @NonNull
+    private final AidlViewBehaviorConfig mAidlConfig;
 
-    private ViewBehaviorConfig(int primaryDirectionalMotionAxis,
-            boolean shouldSmoothScroll) {
-        mPrimaryDirectionalMotionAxis = primaryDirectionalMotionAxis;
-        mShouldSmoothScroll = shouldSmoothScroll;
-    }
-
-    private ViewBehaviorConfig(Parcel in) {
-        this(in.readInt(), in.readBoolean());
-    }
-
-    /** @hide */
-    public ViewBehaviorConfig(@NonNull ViewBehaviorConfig other) {
-        this(other.mPrimaryDirectionalMotionAxis, other.mShouldSmoothScroll);
+    @Hide
+    public ViewBehaviorConfig(@NonNull AidlViewBehaviorConfig aidlConfig) {
+        mAidlConfig = Objects.requireNonNull(aidlConfig);
     }
 
     /**
@@ -64,7 +54,7 @@ public final class ViewBehaviorConfig implements Parcelable {
      */
     @MotionEvent.Axis
     public int getPrimaryDirectionalMotionAxis() {
-        return mPrimaryDirectionalMotionAxis;
+        return mAidlConfig.primaryDirectionalMotionAxis;
     }
 
     /**
@@ -74,47 +64,56 @@ public final class ViewBehaviorConfig implements Parcelable {
      * @see InputDevice.ViewBehavior#shouldSmoothScroll(int, int)
      */
     public boolean shouldSmoothScroll() {
-        return mShouldSmoothScroll;
+        return mAidlConfig.shouldSmoothScroll;
+    }
+
+    /**
+     * Turns a ViewBehaviorConfig into a {@link AidlViewBehaviorConfig} AIDL representation
+     */
+    @Hide
+    @NonNull
+    public AidlViewBehaviorConfig toAidl() {
+        return mAidlConfig;
     }
 
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
-        dest.writeInt(mPrimaryDirectionalMotionAxis);
-        dest.writeBoolean(mShouldSmoothScroll);
+        mAidlConfig.writeToParcel(dest, flags);
     }
 
     @Override
     public int describeContents() {
-        return 0;
+        return mAidlConfig.describeContents();
     }
 
     @Override
     public String toString() {
         return "ViewBehaviorConfig{"
-                + "mPrimaryDirectionalMotionAxis=" + mPrimaryDirectionalMotionAxis
-                + ", mShouldSmoothScroll=" + mShouldSmoothScroll
+                + "mPrimaryDirectionalMotionAxis=" + mAidlConfig.primaryDirectionalMotionAxis
+                + ", mShouldSmoothScroll=" + mAidlConfig.shouldSmoothScroll
                 + '}';
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
+        if (this == o) return true;
         if (!(o instanceof ViewBehaviorConfig that)) {
             return false;
         }
-        return mPrimaryDirectionalMotionAxis == that.mPrimaryDirectionalMotionAxis
-                && mShouldSmoothScroll == that.mShouldSmoothScroll;
+        return Objects.equals(mAidlConfig, that.mAidlConfig);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(mPrimaryDirectionalMotionAxis, mShouldSmoothScroll);
+        return Objects.hashCode(mAidlConfig);
     }
 
     @NonNull
     public static final Creator<ViewBehaviorConfig> CREATOR = new Creator<>() {
         @Override
         public ViewBehaviorConfig createFromParcel(Parcel in) {
-            return new ViewBehaviorConfig(in);
+            AidlViewBehaviorConfig aidlConfig = AidlViewBehaviorConfig.CREATOR.createFromParcel(in);
+            return new ViewBehaviorConfig(aidlConfig);
         }
 
         @Override
@@ -125,8 +124,6 @@ public final class ViewBehaviorConfig implements Parcelable {
 
     /**
      * Builder for {@link ViewBehaviorConfig}.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_VIRTUAL_INPUT_VIEW_BEHAVIOR)
@@ -179,7 +176,10 @@ public final class ViewBehaviorConfig implements Parcelable {
          */
         @NonNull
         public ViewBehaviorConfig build() {
-            return new ViewBehaviorConfig(mPrimaryDirectionalMotionAxis, mShouldSmoothScroll);
+            AidlViewBehaviorConfig config = new AidlViewBehaviorConfig();
+            config.primaryDirectionalMotionAxis = mPrimaryDirectionalMotionAxis;
+            config.shouldSmoothScroll = mShouldSmoothScroll;
+            return new ViewBehaviorConfig(config);
         }
     }
 }

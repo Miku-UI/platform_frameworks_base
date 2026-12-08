@@ -288,13 +288,16 @@ public class ApplicationsStateRoboTest {
         Handler bkgHandler = mApplicationsState.mBackgroundHandler;
         ShadowLooper shadowBkgLooper = extract(bkgHandler.getLooper());
         ShadowLooper shadowMainLooper = extract(mainHandler.getLooper());
-        shadowBkgLooper.idle();
-        shadowMainLooper.idle();
+        // Alternate idling loopers until both queues are fully drained.
+        while (!shadowBkgLooper.isIdle() || !shadowMainLooper.isIdle()) {
+            shadowBkgLooper.idle();
+            shadowMainLooper.idle();
+        }
     }
 
-    private AppEntry findAppEntry(List<AppEntry> appEntries, long id) {
+    private AppEntry findAppEntryByPackageName(List<AppEntry> appEntries, String packageName) {
         for (AppEntry appEntry : appEntries) {
-            if (appEntry.id == id) {
+            if (appEntry.info.packageName.equals(packageName)) {
                 return appEntry;
             }
         }
@@ -302,12 +305,18 @@ public class ApplicationsStateRoboTest {
     }
 
     @Test
-    public void testDefaultSession_isResumed_LoadsAll() {
-        mSession.onResume();
+    public void testDefaultSession_isResumed_LoadsAll() throws RemoteException {
+        List<ApplicationInfo> infos = new ArrayList<>();
+        infos.add(createApplicationInfo(HOME_PACKAGE_NAME, 1));
+        infos.add(createApplicationInfo(LAUNCHABLE_PACKAGE_NAME, 2));
+        when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(infos));
 
-        addApp(HOME_PACKAGE_NAME, 1);
-        addApp(LAUNCHABLE_PACKAGE_NAME, 2);
+        mSession.onResume();
+        // Wait for background loading to populate mAppEntries.
+        processAllMessages();
         mSession.rebuild(ApplicationsState.FILTER_EVERYTHING, ApplicationsState.SIZE_COMPARATOR);
+        // Wait for rebuild to complete and trigger callbacks.
         processAllMessages();
         verify(mCallbacks).onRebuildComplete(mAppEntriesCaptor.capture());
 
@@ -319,11 +328,11 @@ public class ApplicationsStateRoboTest {
             assertThat(appEntry.icon).isNotNull();
         }
 
-        AppEntry homeEntry = findAppEntry(appEntries, 1);
+        AppEntry homeEntry = findAppEntryByPackageName(appEntries, HOME_PACKAGE_NAME);
         assertThat(homeEntry.isHomeApp).isTrue();
         assertThat(homeEntry.hasLauncherEntry).isFalse();
 
-        AppEntry launchableEntry = findAppEntry(appEntries, 2);
+        AppEntry launchableEntry = findAppEntryByPackageName(appEntries, LAUNCHABLE_PACKAGE_NAME);
         assertThat(launchableEntry.hasLauncherEntry).isTrue();
         assertThat(launchableEntry.launcherEntryEnabled).isTrue();
     }
@@ -342,75 +351,103 @@ public class ApplicationsStateRoboTest {
     }
 
     @Test
-    public void testCustomSessionLoadsIconsOnly() {
+    public void testCustomSessionLoadsIconsOnly() throws RemoteException {
+        List<ApplicationInfo> infos = new ArrayList<>();
+        infos.add(createApplicationInfo(LAUNCHABLE_PACKAGE_NAME, 1));
+        when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(infos));
+
         mSession.setSessionFlags(ApplicationsState.FLAG_SESSION_REQUEST_ICONS);
         mSession.onResume();
+        // Wait for background loading to populate mAppEntries.
+        processAllMessages();
 
-        addApp(LAUNCHABLE_PACKAGE_NAME, 1);
         mSession.rebuild(ApplicationsState.FILTER_EVERYTHING, ApplicationsState.SIZE_COMPARATOR);
+        // Wait for rebuild to complete and trigger callbacks.
         processAllMessages();
         verify(mCallbacks).onRebuildComplete(mAppEntriesCaptor.capture());
 
         List<AppEntry> appEntries = mAppEntriesCaptor.getValue();
         assertThat(appEntries.size()).isEqualTo(1);
 
-        AppEntry launchableEntry = findAppEntry(appEntries, 1);
+        AppEntry launchableEntry = findAppEntryByPackageName(appEntries, LAUNCHABLE_PACKAGE_NAME);
         assertThat(launchableEntry.icon).isNotNull();
         assertThat(launchableEntry.size).isEqualTo(-1);
         assertThat(launchableEntry.hasLauncherEntry).isFalse();
     }
 
     @Test
-    public void testCustomSessionLoadsSizesOnly() {
+    public void testCustomSessionLoadsSizesOnly() throws RemoteException {
+        List<ApplicationInfo> infos = new ArrayList<>();
+        infos.add(createApplicationInfo(LAUNCHABLE_PACKAGE_NAME, 1));
+        when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(infos));
+
         mSession.setSessionFlags(ApplicationsState.FLAG_SESSION_REQUEST_SIZES);
         mSession.onResume();
+        // Wait for background loading to populate mAppEntries.
+        processAllMessages();
 
-        addApp(LAUNCHABLE_PACKAGE_NAME, 1);
         mSession.rebuild(ApplicationsState.FILTER_EVERYTHING, ApplicationsState.SIZE_COMPARATOR);
+        // Wait for rebuild to complete and trigger callbacks.
         processAllMessages();
         verify(mCallbacks).onRebuildComplete(mAppEntriesCaptor.capture());
 
         List<AppEntry> appEntries = mAppEntriesCaptor.getValue();
         assertThat(appEntries.size()).isEqualTo(1);
 
-        AppEntry launchableEntry = findAppEntry(appEntries, 1);
+        AppEntry launchableEntry = findAppEntryByPackageName(appEntries, LAUNCHABLE_PACKAGE_NAME);
         assertThat(launchableEntry.hasLauncherEntry).isFalse();
         assertThat(launchableEntry.size).isGreaterThan(0L);
     }
 
     @Test
-    public void testCustomSessionLoadsHomeOnly() {
+    public void testCustomSessionLoadsHomeOnly() throws RemoteException {
+        List<ApplicationInfo> infos = new ArrayList<>();
+        infos.add(createApplicationInfo(HOME_PACKAGE_NAME, 1));
+        when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(infos));
+
         mSession.setSessionFlags(ApplicationsState.FLAG_SESSION_REQUEST_HOME_APP);
         mSession.onResume();
+        // Wait for background loading to populate mAppEntries.
+        processAllMessages();
 
-        addApp(HOME_PACKAGE_NAME, 1);
         mSession.rebuild(ApplicationsState.FILTER_EVERYTHING, ApplicationsState.SIZE_COMPARATOR);
+        // Wait for rebuild to complete and trigger callbacks.
         processAllMessages();
         verify(mCallbacks).onRebuildComplete(mAppEntriesCaptor.capture());
 
         List<AppEntry> appEntries = mAppEntriesCaptor.getValue();
         assertThat(appEntries.size()).isEqualTo(1);
 
-        AppEntry launchableEntry = findAppEntry(appEntries, 1);
-        assertThat(launchableEntry.hasLauncherEntry).isFalse();
-        assertThat(launchableEntry.size).isEqualTo(-1);
-        assertThat(launchableEntry.isHomeApp).isTrue();
+        AppEntry homeEntry = findAppEntryByPackageName(appEntries, HOME_PACKAGE_NAME);
+        assertThat(homeEntry.hasLauncherEntry).isFalse();
+        assertThat(homeEntry.size).isEqualTo(-1);
+        assertThat(homeEntry.isHomeApp).isTrue();
     }
 
     @Test
-    public void testCustomSessionLoadsLeanbackOnly() {
+    public void testCustomSessionLoadsLeanbackOnly() throws RemoteException {
+        List<ApplicationInfo> infos = new ArrayList<>();
+        infos.add(createApplicationInfo(LAUNCHABLE_PACKAGE_NAME, 1));
+        when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                .thenReturn(new ParceledListSlice<>(infos));
+
         mSession.setSessionFlags(ApplicationsState.FLAG_SESSION_REQUEST_LEANBACK_LAUNCHER);
         mSession.onResume();
+        // Wait for background loading to populate mAppEntries.
+        processAllMessages();
 
-        addApp(LAUNCHABLE_PACKAGE_NAME, 1);
         mSession.rebuild(ApplicationsState.FILTER_EVERYTHING, ApplicationsState.SIZE_COMPARATOR);
+        // Wait for rebuild to complete and trigger callbacks.
         processAllMessages();
         verify(mCallbacks).onRebuildComplete(mAppEntriesCaptor.capture());
 
         List<AppEntry> appEntries = mAppEntriesCaptor.getValue();
         assertThat(appEntries.size()).isEqualTo(1);
 
-        AppEntry launchableEntry = findAppEntry(appEntries, 1);
+        AppEntry launchableEntry = findAppEntryByPackageName(appEntries, LAUNCHABLE_PACKAGE_NAME);
         assertThat(launchableEntry.size).isEqualTo(-1);
         assertThat(launchableEntry.isHomeApp).isFalse();
         assertThat(launchableEntry.hasLauncherEntry).isTrue();
@@ -884,5 +921,205 @@ public class ApplicationsStateRoboTest {
         assertThat(mApplicationsState.isHiddenModule(normalModulePackage)).isFalse();
         assertThat(mApplicationsState.isHiddenModule(hiddenModulePackage)).isTrue();
         assertThat(mApplicationsState.isHiddenModule(hiddenApexPackage)).isFalse();
+    }
+
+    @Test
+    @EnableFlags({
+        android.security.Flags.FLAG_APP_LOCK_APIS,
+        android.security.Flags.FLAG_APP_LOCK_CORE
+    })
+    public void mRetrieveFlags_withAppLockPermissionAndFlags_includesAppLockFlag() {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+            ApplicationsState.sInstance = null;
+            ApplicationsState state = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+
+            assertThat(state.mRetrieveFlags & PackageManager.GET_APP_LOCK_INFO)
+                    .isEqualTo(PackageManager.GET_APP_LOCK_INFO);
+            assertThat(state.mAdminRetrieveFlags & PackageManager.GET_APP_LOCK_INFO)
+                    .isEqualTo(PackageManager.GET_APP_LOCK_INFO);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @DisableFlags({
+        android.security.Flags.FLAG_APP_LOCK_APIS,
+        android.security.Flags.FLAG_APP_LOCK_CORE
+    })
+    public void mRetrieveFlags_withAppLockPermissionAndFlagsDisabled_excludesAppLockFlag() {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+            ApplicationsState.sInstance = null;
+            ApplicationsState state = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+
+            assertThat(state.mRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+            assertThat(state.mAdminRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @EnableFlags({
+        android.security.Flags.FLAG_APP_LOCK_APIS,
+        android.security.Flags.FLAG_APP_LOCK_CORE
+    })
+    public void mRetrieveFlags_withoutAppLockPermission_excludesAppLockFlag() {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_DENIED);
+
+            ApplicationsState.sInstance = null;
+            ApplicationsState state = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+
+            assertThat(state.mRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+            assertThat(state.mAdminRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
+    @DisableFlags(android.security.Flags.FLAG_APP_LOCK_CORE)
+    public void mRetrieveFlags_withAppLockPermissionAndOnlyApisFlagEnabled_excludesAppLockFlag() {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+            ApplicationsState.sInstance = null;
+            ApplicationsState state = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+
+            assertThat(state.mRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+            assertThat(state.mAdminRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @DisableFlags(android.security.Flags.FLAG_APP_LOCK_APIS)
+    @EnableFlags(android.security.Flags.FLAG_APP_LOCK_CORE)
+    public void mRetrieveFlags_withAppLockPermissionAndOnlyCoreFlagEnabled_excludesAppLockFlag() {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+            ApplicationsState.sInstance = null;
+            ApplicationsState state = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+
+            assertThat(state.mRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+            assertThat(state.mAdminRetrieveFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @EnableFlags({
+        android.security.Flags.FLAG_APP_LOCK_APIS,
+        android.security.Flags.FLAG_APP_LOCK_CORE
+    })
+    public void onResume_withAppLockPermissionAndFlags_callsGetInstalledAppsWithAppLockFlag()
+            throws RemoteException {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+
+            ApplicationsState.sInstance = null;
+            mApplicationsState = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+            mSession.onDestroy();
+            mSession = mApplicationsState.newSession(mCallbacks);
+
+            when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                    .thenReturn(new ParceledListSlice<>(new ArrayList<>()));
+
+            mSession.onResume();
+            processAllMessages();
+
+            ArgumentCaptor<Long> flagsCaptor = ArgumentCaptor.forClass(Long.class);
+            verify(mPackageManagerService).getInstalledApplications(
+                    flagsCaptor.capture(), anyInt());
+
+            long capturedFlags = flagsCaptor.getValue();
+            assertThat(capturedFlags & PackageManager.GET_APP_LOCK_INFO)
+                    .isEqualTo(PackageManager.GET_APP_LOCK_INFO);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
+    }
+
+    @Test
+    @EnableFlags({
+        android.security.Flags.FLAG_APP_LOCK_APIS,
+        android.security.Flags.FLAG_APP_LOCK_CORE
+    })
+    public void onResume_withoutAppLockPermission_callsGetInstalledAppsWithoutAppLockFlag()
+            throws RemoteException {
+        ApplicationsState savedInstance = ApplicationsState.sInstance;
+        try {
+            when(mApplication.checkPermission(
+                    eq(android.Manifest.permission.LOCK_APPS),
+                    anyInt(),
+                    anyInt()))
+                    .thenReturn(PackageManager.PERMISSION_DENIED);
+
+            ApplicationsState.sInstance = null;
+            mApplicationsState = ApplicationsState.getInstance(
+                    mApplication, mPackageManagerService);
+            mSession.onDestroy();
+            mSession = mApplicationsState.newSession(mCallbacks);
+
+            when(mPackageManagerService.getInstalledApplications(anyLong(), anyInt()))
+                    .thenReturn(new ParceledListSlice<>(new ArrayList<>()));
+
+            mSession.onResume();
+            processAllMessages();
+
+            ArgumentCaptor<Long> flagsCaptor = ArgumentCaptor.forClass(Long.class);
+            verify(mPackageManagerService).getInstalledApplications(
+                    flagsCaptor.capture(), anyInt());
+
+            long capturedFlags = flagsCaptor.getValue();
+            assertThat(capturedFlags & PackageManager.GET_APP_LOCK_INFO).isEqualTo(0);
+        } finally {
+            ApplicationsState.sInstance = savedInstance;
+        }
     }
 }

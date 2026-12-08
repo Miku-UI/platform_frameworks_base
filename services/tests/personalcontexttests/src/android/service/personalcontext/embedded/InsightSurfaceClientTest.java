@@ -33,6 +33,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.os.Bundle;
 import android.os.RemoteException;
 import android.service.personalcontext.PersonalContextManager;
 import android.service.personalcontext.hint.ContextHint;
@@ -104,7 +105,7 @@ public class InsightSurfaceClientTest {
     }
 
     @Test
-    public void testSurfaceDestroyed() throws RemoteException {
+    public void testSurfaceReleased() throws RemoteException {
         mClient.register(mExecutor, mClientCallbacks);
         final ArgumentCaptor<InsightSurfaceClientInfo> clientInfoCaptor =
                 ArgumentCaptor.forClass(InsightSurfaceClientInfo.class);
@@ -113,6 +114,31 @@ public class InsightSurfaceClientTest {
         final IInsightSurfaceClient client = clientInfoCaptor.getValue().getClient();
         client.onSurfaceCreated(mSurfacePackage, mSession);
         client.onSurfaceReleased(mSurfacePackage);
+        verify(mClientCallbacks).onSessionDestroyed(any(InsightSurfaceSession.class));
+    }
+
+    @Test
+    public void testSurfaceReleased_nullSurfaceControl() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+
+        when(mSurfacePackage.getSurfaceControl()).thenReturn(null);
+
+        final IInsightSurfaceClient client = mClient.getClientInfo().getClient();
+        client.onSurfaceCreated(mSurfacePackage, mSession);
+        client.onSurfaceReleased(mSurfacePackage);
+        verify(mClientCallbacks).onSessionDestroyed(any(InsightSurfaceSession.class));
+    }
+
+    @Test
+    public void testSurfaceReleased_incomingNullSurfaceControl() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+
+        final SurfacePackage nullSurfacePackage = mock(SurfacePackage.class);
+        when(nullSurfacePackage.getSurfaceControl()).thenReturn(null);
+
+        final IInsightSurfaceClient client = mClient.getClientInfo().getClient();
+        client.onSurfaceCreated(mSurfacePackage, mSession);
+        client.onSurfaceReleased(nullSurfacePackage);
         verify(mClientCallbacks).onSessionDestroyed(any(InsightSurfaceSession.class));
     }
 
@@ -146,6 +172,19 @@ public class InsightSurfaceClientTest {
         final IInsightSurfaceClient client = mClient.getClientInfo().getClient();
         client.onSurfaceCreated(mSurfacePackage, mSession);
         client.onSurfaceUpdated(mSurfacePackage);
+        verify(mClientCallbacks, never()).onSessionUpdated(any(InsightSurfaceSession.class));
+    }
+
+    @Test
+    public void testSurfaceUpdated_incomingNullSurfaceControl() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+
+        final SurfacePackage nullSurfacePackage = mock(SurfacePackage.class);
+        when(nullSurfacePackage.getSurfaceControl()).thenReturn(null);
+
+        final IInsightSurfaceClient client = mClient.getClientInfo().getClient();
+        client.onSurfaceCreated(mSurfacePackage, mSession);
+        client.onSurfaceUpdated(nullSurfacePackage);
         verify(mClientCallbacks, never()).onSessionUpdated(any(InsightSurfaceSession.class));
     }
 
@@ -272,6 +311,49 @@ public class InsightSurfaceClientTest {
         assertThat(client.getReceivers()).containsExactly(receiver);
     }
 
+    /**
+     * Verifies that when no extras bundle is set on the builder,
+     * {@link InsightSurfaceClient#getExtras()}
+     * defaults to an empty {@link Bundle}.
+     */
+    @Test
+    public void testInsightSurfaceClientCreation_defaultExtras() {
+        final InsightSurfaceClient client =
+                new InsightSurfaceClient.Builder(mContext).build();
+
+        assertThat(client.getExtras().isEmpty()).isTrue();
+    }
+
+    /**
+     * Verifies that extra configuration data provided via
+     * {@link InsightSurfaceClient.Builder#setExtras(Bundle)}
+     * is correctly stored and returned by {@link InsightSurfaceClient#getExtras()}.
+     */
+    @Test
+    public void testInsightSurfaceClientCreation_withExtras() {
+        final Bundle extras = new Bundle();
+        extras.putString("key_test", "value_test");
+
+        final InsightSurfaceClient client =
+                new InsightSurfaceClient.Builder(mContext)
+                        .setExtras(extras)
+                        .build();
+
+        assertThat(client.getExtras().getString("key_test")).isEqualTo("value_test");
+    }
+
+    /**
+     * Verifies that passing a {@code null} {@link Bundle} to
+     * {@link InsightSurfaceClient.Builder#setExtras(Bundle)}
+     * throws a {@link NullPointerException}.
+     */
+    @Test
+    public void testInsightSurfaceClientBuilder_nullExtrasThrows() {
+        assertThrows(
+                NullPointerException.class,
+                () -> new InsightSurfaceClient.Builder(mContext).setExtras(null));
+    }
+
     @Test
     public void testExecutorCalledForCallbacks() throws RemoteException {
         final boolean[] executorCalled = {false};
@@ -348,5 +430,71 @@ public class InsightSurfaceClientTest {
         mClient.publishHints(Set.of(mock(ContextHint.class)));
         mClient.getClientInfo().onVisualizationError(ERROR_FAILED_TO_CREATE_SESSION);
         verify(mClientCallbacks).onError(any());
+    }
+
+    @Test
+    public void testSurfaceReleased_afterSessionClosed() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+        final ArgumentCaptor<InsightSurfaceClientInfo> clientInfoCaptor =
+                ArgumentCaptor.forClass(InsightSurfaceClientInfo.class);
+        verify(mPersonalContextManager).registerInsightSurfaceClient(clientInfoCaptor.capture());
+
+        final IInsightSurfaceClient client = clientInfoCaptor.getValue().getClient();
+        client.onSurfaceCreated(mSurfacePackage, mSession);
+
+        final ArgumentCaptor<InsightSurfaceSession> sessionCaptor =
+                ArgumentCaptor.forClass(InsightSurfaceSession.class);
+        verify(mClientCallbacks).onSessionCreated(sessionCaptor.capture());
+        final InsightSurfaceSession session = sessionCaptor.getValue();
+
+        // Close the session package manually
+        session.close();
+
+        client.onSurfaceReleased(mSurfacePackage);
+        verify(mClientCallbacks).onSessionDestroyed(session);
+    }
+
+    @Test
+    public void testSurfaceUpdated_afterSessionClosed() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+        final ArgumentCaptor<InsightSurfaceClientInfo> clientInfoCaptor =
+                ArgumentCaptor.forClass(InsightSurfaceClientInfo.class);
+        verify(mPersonalContextManager).registerInsightSurfaceClient(clientInfoCaptor.capture());
+
+        final IInsightSurfaceClient client = clientInfoCaptor.getValue().getClient();
+        client.onSurfaceCreated(mSurfacePackage, mSession);
+
+        final ArgumentCaptor<InsightSurfaceSession> sessionCaptor =
+                ArgumentCaptor.forClass(InsightSurfaceSession.class);
+        verify(mClientCallbacks).onSessionCreated(sessionCaptor.capture());
+        final InsightSurfaceSession session = sessionCaptor.getValue();
+
+        // Close the session package manually
+        session.close();
+
+        client.onSurfaceUpdated(mSurfacePackage);
+        verify(mClientCallbacks, never()).onSessionUpdated(any(InsightSurfaceSession.class));
+    }
+
+    @Test
+    public void testOnScrollStartCallback() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+        mClient.getClientInfo().getClient().onScrollStart(View.SCROLL_AXIS_VERTICAL);
+        verify(mClientCallbacks).onScrollStart(View.SCROLL_AXIS_VERTICAL);
+    }
+
+    @Test
+    public void testOnScrollDeltaCallback() throws RemoteException {
+        mClient.register(mExecutor, mClientCallbacks);
+        mClient.getClientInfo().getClient().onScrollDelta(15.0f, 25.0f);
+        verify(mClientCallbacks).onScrollDelta(15.0f, 25.0f);
+    }
+
+    @Test
+    public void testOnScrollStopCallback() throws RemoteException {
+        int axes = View.SCROLL_AXIS_VERTICAL | View.SCROLL_AXIS_HORIZONTAL;
+        mClient.register(mExecutor, mClientCallbacks);
+        mClient.getClientInfo().getClient().onScrollStop(axes, 100.0f, 200.0f);
+        verify(mClientCallbacks).onScrollStop(axes, 100.0f, 200.0f);
     }
 }

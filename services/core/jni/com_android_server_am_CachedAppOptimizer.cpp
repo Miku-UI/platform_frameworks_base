@@ -579,9 +579,14 @@ static void com_android_server_am_CachedAppOptimizer_compactNativeProcess(JNIEnv
     compactProcess(pid, compactionFlags);
 }
 
+// LINT.IfChange(compact_profile)
 static jboolean com_android_server_am_CachedAppOptimizer_compactionFlagsValidForMemcg(
         JNIEnv* env, jobject, jint compactionFlags) {
-    static std::array<std::optional<bool>, 3> valid;
+    // The array size must be large enough to accommodate the maximum compaction flags value.
+    // Currently, flags value ranges from 0 to 3 (associated with CompactProfile
+    // values NONE=0, SOME=1, ANON=2, FULL=3).
+    static std::array<std::optional<bool>, 4> valid;
+// LINT.ThenChange(services/core/java/com/android/server/am/CachedAppOptimizer.java:compact_profile)
 
     if (compactionFlags >= valid.size() || compactionFlags < 0) {
         jniThrowException(env, "java/lang/IllegalArgumentException", "Invalid compaction flags");
@@ -658,7 +663,7 @@ static void com_android_server_am_CachedAppOptimizer_handleBinderReport(JNIEnv* 
         if (binderNetlink.getReport(&report) < 0) {
             // Pass the error to the Java layer.  The Java layer can ask that the thread
             // continue or exit.
-            if (!env->CallBooleanMethod(thiz, method, CAO_BR_REPORT_FAILED, 0, false, false)) {
+            if (!env->CallBooleanMethod(thiz, method, CAO_BR_REPORT_FAILED, 0, 0, false, false)) {
                 binderNetlink.close();
                 return;
             }
@@ -679,15 +684,16 @@ static void com_android_server_am_CachedAppOptimizer_handleBinderReport(JNIEnv* 
                 case BR_FROZEN_REPLY:
                 case BR_FAILED_REPLY:
                 case BR_ONEWAY_SPAM_SUSPECT:
-                case BR_TRANSACTION_PENDING_FROZEN:
-                    ATRACE_BEGIN(binderErrorToString(error));
+                case BR_TRANSACTION_PENDING_FROZEN: {
+                    android::ScopedTrace trace(ATRACE_TAG, binderErrorToString(error));
                     if (!env->CallBooleanMethod(thiz, method, ecode, fromPid, toPid, large,
                                                 oneway)) {
                         // The Java layer has requested that the thread exit.
+                        binderNetlink.close();
                         return;
                     }
-                    ATRACE_END();
                     break;
+                }
                 // Errors we know to ignore.
                 case BR_DEAD_REPLY:
                     break;

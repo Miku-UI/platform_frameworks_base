@@ -31,6 +31,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @RunWith(AndroidJUnit4::class)
 class TypedValueTest {
@@ -50,49 +51,68 @@ class TypedValueTest {
             }
         }
 
+        // NOTE: some values that may fit in a specific radix are stored with a different one for
+        // simplicity of the algorithm.  Where the number is close to the boundary of two radix
+        // options, the actual radix used is not critical to enforce, and the key element is the
+        // accuracy of the round trip.
+
         assertRoundTripEquals(0f, TypedValue.COMPLEX_RADIX_23p0)
+
+        // Positive values
 
         assertRoundTripEquals(0.5f, TypedValue.COMPLEX_RADIX_0p23)
         assertRoundTripEquals(0.05f, TypedValue.COMPLEX_RADIX_0p23)
         assertRoundTripEquals(0.005f, TypedValue.COMPLEX_RADIX_0p23)
         assertRoundTripEquals(0.0005f, TypedValue.COMPLEX_RADIX_0p23)
         assertRoundTripEquals(0.00005f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(0.99999995f, null) // < 1f but rounding overflow fallback
 
+        assertRoundTripEquals(1.0000001f, null)
         assertRoundTripEquals(1.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(10.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(100.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(255.5f, TypedValue.COMPLEX_RADIX_8p15) // 2^8 - .5
+        assertRoundTripEquals(255.99998f, null) // 2^8 - .00002
 
+        assertRoundTripEquals(256.00002f, null) // 2^8 + .00002
         assertRoundTripEquals(256.5f, TypedValue.COMPLEX_RADIX_16p7) // 2^8 + .5
         assertRoundTripEquals(1000.5f, TypedValue.COMPLEX_RADIX_16p7)
         assertRoundTripEquals(10000.5f, TypedValue.COMPLEX_RADIX_16p7)
         assertRoundTripEquals(65535.5f, TypedValue.COMPLEX_RADIX_16p7) // 2^16 - .5
+        assertRoundTripEquals(65535.996f, null) // 2^16 - .004
 
+        assertRoundTripEquals(65536.004f, null) // 2^16 + .004
         assertRoundTripEquals(65536.5f, TypedValue.COMPLEX_RADIX_23p0) // 2^16 + .5
         assertRoundTripEquals(100000.5f, TypedValue.COMPLEX_RADIX_23p0)
         assertRoundTripEquals(1000000.5f, TypedValue.COMPLEX_RADIX_23p0)
         assertRoundTripEquals(8388607.2f, TypedValue.COMPLEX_RADIX_23p0) // 2^23 -.8
 
-        assertRoundTripEquals(-0.5f, TypedValue.COMPLEX_RADIX_0p23)
-        assertRoundTripEquals(-0.05f, TypedValue.COMPLEX_RADIX_0p23)
-        assertRoundTripEquals(-0.005f, TypedValue.COMPLEX_RADIX_0p23)
-        assertRoundTripEquals(-0.0005f, TypedValue.COMPLEX_RADIX_0p23)
-        assertRoundTripEquals(-0.00005f, TypedValue.COMPLEX_RADIX_0p23)
+        // Negative values
 
+        assertRoundTripEquals(-0.00005f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(-0.0005f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(-0.005f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(-0.05f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(-0.5f, TypedValue.COMPLEX_RADIX_0p23)
+        assertRoundTripEquals(-0.9999999f, null)
+
+        assertRoundTripEquals(-1.0000001f, null)
         assertRoundTripEquals(-1.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(-10.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(-100.5f, TypedValue.COMPLEX_RADIX_8p15)
         assertRoundTripEquals(-255.5f, TypedValue.COMPLEX_RADIX_8p15) // -2^8 + .5
+        assertRoundTripEquals(-255.99998f, null) // -2^8 + .00002
 
-        // NOTE: -256.5f fits in COMPLEX_RADIX_8p15 but is stored with COMPLEX_RADIX_16p7 for
-        // simplicity of the algorithm.  However, it's better not to enforce that with a test.
+        assertRoundTripEquals(-256.00002f, null) // -2^8 - .00002
+        assertRoundTripEquals(-256.5f, null) // -2^8 - .5
         assertRoundTripEquals(-257.5f, TypedValue.COMPLEX_RADIX_16p7) // -2^8 - 1.5
         assertRoundTripEquals(-1000.5f, TypedValue.COMPLEX_RADIX_16p7)
         assertRoundTripEquals(-10000.5f, TypedValue.COMPLEX_RADIX_16p7)
         assertRoundTripEquals(-65535.5f, TypedValue.COMPLEX_RADIX_16p7) // -2^16 + .5
+        assertRoundTripEquals(-65535.996f, null) // -2^16 + .004
 
-        // NOTE: -65536.5f fits in COMPLEX_RADIX_16p7 but is stored with COMPLEX_RADIX_23p0 for
-        // simplicity of the algorithm.  However, it's better not to enforce that with a test.
+        assertRoundTripEquals(-65536.004f, null) // -2^16 - .004
+        assertRoundTripEquals(-65536.5f, null) // -2^16 - .5
         assertRoundTripEquals(-65537.5f, TypedValue.COMPLEX_RADIX_23p0) // -2^16 - 1.5
         assertRoundTripEquals(-100000.5f, TypedValue.COMPLEX_RADIX_23p0)
         assertRoundTripEquals(-1000000.5f, TypedValue.COMPLEX_RADIX_23p0)
@@ -284,5 +304,90 @@ class TypedValueTest {
         assertThat(TypedValue.convertPixelsToDimension(dimenType, actualPx, metrics))
             .isWithin(0.05f)
             .of(actualDimenValue)
+    }
+
+    @SmallTest
+    @Test
+    fun testComplexToFraction() {
+        // Verifies correct fraction calculation for a standard fraction (e.g., 25%)
+        val fractionData = TypedValue.floatToComplex(0.25f) or TypedValue.COMPLEX_UNIT_FRACTION
+        assertEquals(2.5f, TypedValue.complexToFraction(fractionData, 10f, 100f), 0.001f)
+
+        // Verifies correct fraction calculation for a parent fraction (e.g., 25%p)
+        val fractionParentData = (TypedValue.floatToComplex(0.25f)
+                or TypedValue.COMPLEX_UNIT_FRACTION_PARENT)
+        assertEquals(25f, TypedValue.complexToFraction(fractionParentData, 10f, 100f), 0.001f)
+    }
+
+    @SmallTest
+    @Test
+    fun testGetFraction() {
+        val tv = TypedValue()
+        tv.type = TypedValue.TYPE_FRACTION
+
+        // Verifies getFraction for a standard fraction
+        tv.data = TypedValue.floatToComplex(0.5f) or TypedValue.COMPLEX_UNIT_FRACTION
+        assertEquals(5f, tv.getFraction(10f, 100f), 0.001f)
+
+        // Verifies getFraction for a parent fraction
+        tv.data = TypedValue.floatToComplex(0.5f) or TypedValue.COMPLEX_UNIT_FRACTION_PARENT
+        assertEquals(50f, tv.getFraction(10f, 100f), 0.001f)
+    }
+
+    @SmallTest
+    @Test
+    fun testComplexToDimensionPixelOffset() {
+        val metrics = mock(DisplayMetrics::class.java)
+        metrics.density = 2.0f
+
+        // Verifies that the pixel offset truncates the floating point value to an integer
+        // 10.6 dp * 2.0 density = 21.2 px -> truncates to 21
+        val data = TypedValue.createComplexDimension(10.6f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals(21, TypedValue.complexToDimensionPixelOffset(data, metrics))
+    }
+
+    @SmallTest
+    @Test
+    fun testComplexToDimensionPixelSize() {
+        val metrics = mock(DisplayMetrics::class.java)
+        metrics.density = 2.0f
+
+        // Verifies that the pixel size rounds the floating point value to the nearest integer
+        // 10.6 dp * 2.0 density = 21.2 px -> rounds to 21
+        val data1 = TypedValue.createComplexDimension(10.6f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals(21, TypedValue.complexToDimensionPixelSize(data1, metrics))
+
+        // 10.8 dp * 2.0 density = 21.6 px -> rounds to 22
+        val data2 = TypedValue.createComplexDimension(10.8f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals(22, TypedValue.complexToDimensionPixelSize(data2, metrics))
+
+        // Verifies that a non-zero base value is at least 1 pixel in size
+        // 0.1 dp * 2.0 density = 0.2 px -> rounds to 0, but minimum is 1
+        val data3 = TypedValue.createComplexDimension(0.1f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals(1, TypedValue.complexToDimensionPixelSize(data3, metrics))
+
+        // Verifies that a 0 base value returns 0
+        val data4 = TypedValue.createComplexDimension(0f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals(0, TypedValue.complexToDimensionPixelSize(data4, metrics))
+    }
+
+    @SmallTest
+    @Test
+    fun testCoerceToString() {
+        // Verifies string coercion for various TypedValue types
+        assertEquals("12.5", TypedValue.coerceToString(TypedValue.TYPE_FLOAT,
+                java.lang.Float.floatToIntBits(12.5f)))
+
+        val dimenData = TypedValue.createComplexDimension(10.5f, TypedValue.COMPLEX_UNIT_DIP)
+        assertEquals("10.5dip", TypedValue.coerceToString(TypedValue.TYPE_DIMENSION, dimenData))
+
+        val fractionData = TypedValue.floatToComplex(0.25f) or TypedValue.COMPLEX_UNIT_FRACTION
+        assertEquals("25.0%", TypedValue.coerceToString(TypedValue.TYPE_FRACTION, fractionData))
+
+        assertEquals("0x1a", TypedValue.coerceToString(TypedValue.TYPE_INT_HEX, 0x1a))
+        assertEquals("true", TypedValue.coerceToString(TypedValue.TYPE_INT_BOOLEAN, 1))
+        assertEquals("false", TypedValue.coerceToString(TypedValue.TYPE_INT_BOOLEAN, 0))
+        assertEquals("#ff00ff", TypedValue.coerceToString(TypedValue.TYPE_INT_COLOR_RGB8, 0xff00ff))
+        assertEquals("12345", TypedValue.coerceToString(TypedValue.TYPE_INT_DEC, 12345))
     }
 }

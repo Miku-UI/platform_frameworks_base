@@ -25,7 +25,6 @@ import static android.view.InsetsSource.FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR;
 import static android.view.WindowInsets.Type.captionBar;
 import static android.view.WindowInsets.Type.statusBars;
 import static android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND;
-import static android.view.WindowManager.TRANSIT_CHANGE;
 
 import static com.android.wm.shell.MockSurfaceControlHelper.createMockSurfaceControlTransaction;
 import static com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT;
@@ -58,6 +57,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.Insets;
@@ -117,6 +117,7 @@ import com.android.wm.shell.desktopmode.DesktopUserRepositories;
 import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository;
 import com.android.wm.shell.desktopmode.data.DesktopRepository;
 import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController;
+import com.android.wm.shell.shared.bubbles.BubbleFeatureConfig;
 import com.android.wm.shell.shared.desktopmode.FakeDesktopConfig;
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState;
 import com.android.wm.shell.splitscreen.SplitScreenController;
@@ -124,13 +125,13 @@ import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.windowdecor.WindowDecoration.RelayoutParams;
 import com.android.wm.shell.windowdecor.caption.OccludingElement;
+import com.android.wm.shell.windowdecor.caption.apphandle.AppHandleViewHolder;
+import com.android.wm.shell.windowdecor.caption.appheader.AppHeaderViewHolder;
 import com.android.wm.shell.windowdecor.common.DecorThemeUtil;
 import com.android.wm.shell.windowdecor.common.ExclusionRegionListener;
 import com.android.wm.shell.windowdecor.common.WindowDecorTaskResourceLoader;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHost;
 import com.android.wm.shell.windowdecor.common.viewhost.WindowDecorViewHostSupplier;
-import com.android.wm.shell.windowdecor.viewholder.AppHandleViewHolder;
-import com.android.wm.shell.windowdecor.viewholder.AppHeaderViewHolder;
 
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
@@ -279,6 +280,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     private PinnedLayerController mPinnedLayerController;
     @Mock
     private DesktopTasksController mDesktopTasksController;
+    @Mock
+    private BubbleFeatureConfig mBubbleFeatureConfig;
     private DecorThemeUtil.Factory mDecorThemeUtilFactory = new DecorThemeUtil.Factory();
     private final TestHandler mTestHandler = new TestHandler(Looper.getMainLooper());
     @Captor
@@ -333,18 +336,16 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         when(mMockHandleMenuFactory.create(any(), any(), any(), any(), any(), any(), anyInt(),
                 any(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 anyBoolean(), anyBoolean(), any(), any(), any(), anyInt(), anyInt(),
-                anyInt(), anyInt(), any()))
+                anyInt(), anyInt(), any(), any()))
                 .thenReturn(mMockHandleMenu);
         when(mMockMultiInstanceHelper.supportsMultiInstanceSplit(any(), anyInt()))
                 .thenReturn(false);
         when(mMockAppHeaderViewHolderFactory
-                .create(any(), any(), any(), any(), any(), any(),
+                .create(any(), any(), any(), any(), any(), any(), any(),
                         any(), any(), any(), any(), any()))
                 .thenReturn(mMockAppHeaderViewHolder);
-        when(mMockAppHandleViewHolderFactory
-                .create(any(), any(), any(), any(), any(), any(),
-                        any(), any(), any(), any(), any()))
-                .thenReturn(mMockAppHandleViewHolder);
+        when(mMockAppHandleViewHolderFactory.create(any(), any(), any(), any(), any(), any(), any(),
+                any())).thenReturn(mMockAppHandleViewHolder);
         when(mMockDesktopUserRepositories.getCurrent()).thenReturn(mDesktopRepository);
         when(mMockDesktopUserRepositories.getProfile(anyInt())).thenReturn(mDesktopRepository);
         when(mMockWindowDecorViewHostSupplier.acquire(any(), eq(mDefaultDisplay)))
@@ -701,12 +702,12 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         assertThat(
                 (relayoutParams.mInsetSourceFlags & FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR) == 0)
                 .isTrue();
-        // Exclude caption from app bounds is true.
-        assertThat(relayoutParams.mShouldSetAppBounds).isTrue();
+        // The caption is not an inset source.
+        assertThat(relayoutParams.mIsInsetSource).isFalse();
     }
 
     @Test
-    public void updateRelayoutParams_excludeCaptionFalse_forceConsumptionTrue() {
+    public void updateRelayoutParams_forceConsumptionTrue() {
         final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
         taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FREEFORM);
         taskInfo.taskDescription.setTopOpaqueSystemBarsAppearance(0);
@@ -738,8 +739,6 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         assertThat(
                 (relayoutParams.mInsetSourceFlags & FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR) != 0)
                 .isTrue();
-        // Exclude caption from app bounds is false.
-        assertThat(relayoutParams.mShouldSetAppBounds).isFalse();
     }
 
     @Test
@@ -1133,7 +1132,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
 
         ArgumentCaptor<WindowManager.LayoutParams> captor = ArgumentCaptor.forClass(
                 WindowManager.LayoutParams.class);
-        verify(mMockWindowDecorViewHost).updateViewAsync(any(), captor.capture(), any(), any());
+        verify(mMockWindowDecorViewHost).updateViewAsync(any(), any(), captor.capture(), any(),
+                any());
         WindowManager.LayoutParams lp = captor.getValue();
         assertThat(lp.height).isEqualTo(cutoutSize);
     }
@@ -1142,7 +1142,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     public void updateRelayoutParams_largeHeader_hasDisplayCutout_ignoreCutoutInCaptionHeight() {
         // Have cutout be larger than desktop header so it would affect the size if used
         final int desktopHeaderHeight = mContext.getResources().getDimensionPixelSize(
-                R.dimen.desktop_view_default_large_header_height);
+                R.dimen.desktop_view_default_header_height);
         final int cutoutHeight = desktopHeaderHeight + 100;
         final DisplayCutout cutout = createDisplayCutout(cutoutHeight);
         when(mDefaultDisplay.getCutout()).thenReturn(cutout);
@@ -1153,7 +1153,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
 
         ArgumentCaptor<WindowManager.LayoutParams> captor = ArgumentCaptor.forClass(
                 WindowManager.LayoutParams.class);
-        verify(mMockWindowDecorViewHost).updateView(any(), captor.capture(), any(), any(), any());
+        verify(mMockWindowDecorViewHost).updateView(any(), any(), captor.capture(), any(), any(),
+                any(), any());
         WindowManager.LayoutParams lp = captor.getValue();
         assertThat(lp.height).isEqualTo(desktopHeaderHeight);
     }
@@ -1186,35 +1187,6 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     }
 
     @Test
-    public void relayout_shouldSetAppBounds_startsTransition() {
-        final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
-        final DesktopModeWindowDecoration spyWindowDecor =
-                spy(createWindowDecoration(taskInfo, new FakeLayoutMenuFactory(), /* relayout= */
-                        false, mTestHandler));
-        taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FREEFORM);
-        when(mDesktopModeCompatPolicy.shouldExcludeCaptionFromAppBounds(taskInfo)).thenReturn(true);
-
-        spyWindowDecor.relayout(taskInfo, true /* hasGlobalFocus */, mExclusionRegion);
-
-        verify(mTransitions).startTransition(eq(TRANSIT_CHANGE), any(), any());
-    }
-
-    @Test
-    public void relayout_shouldNotSetAppBounds_doesNotStartTransition() {
-        final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
-        final DesktopModeWindowDecoration spyWindowDecor =
-                spy(createWindowDecoration(taskInfo, new FakeLayoutMenuFactory(), /* relayout= */
-                        false, mTestHandler));
-        taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FREEFORM);
-        when(mDesktopModeCompatPolicy.shouldExcludeCaptionFromAppBounds(taskInfo)).thenReturn(
-                false);
-
-        spyWindowDecor.relayout(taskInfo, true /* hasGlobalFocus */, mExclusionRegion);
-
-        verify(mTransitions, never()).startTransition(anyInt(), any(), any());
-    }
-
-    @Test
     public void createLayoutMenu_showsMenu() {
         final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(true /* visible */);
         final LayoutMenu menu = mock(LayoutMenu.class);
@@ -1224,7 +1196,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
 
         createLayoutMenu(decoration);
 
-        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(),
+        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 mOnMaxMenuHoverChangeListener.capture(), any(), any());
         assertTrue(decoration.isLayoutMenuActive());
     }
@@ -1237,7 +1209,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 new FakeLayoutMenuFactory(menu));
         decoration.setHeaderMaximizeButtonHovered(false);
         createLayoutMenu(decoration);
-        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(),
+        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 mOnMaxMenuHoverChangeListener.capture(), any(), any());
 
         mOnMaxMenuHoverChangeListener.getValue().invoke(false);
@@ -1276,7 +1248,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         final DesktopModeWindowDecoration decoration = createWindowDecoration(taskInfo,
                 new FakeLayoutMenuFactory(menu));
         createLayoutMenu(decoration);
-        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(),
+        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 mOnMaxMenuHoverChangeListener.capture(), any(), any());
 
         mOnMaxMenuHoverChangeListener.getValue().invoke(true);
@@ -1291,7 +1263,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         final DesktopModeWindowDecoration decoration = createWindowDecoration(taskInfo,
                 new FakeLayoutMenuFactory(menu));
         createLayoutMenu(decoration);
-        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(),
+        verify(menu).show(anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 mOnMaxMenuHoverChangeListener.capture(), any(), any());
 
         decoration.setHeaderMaximizeButtonHovered(true);
@@ -1313,6 +1285,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 anyBoolean(),
                 /* showImmersiveOption= */ eq(true),
                 anyBoolean(),
+                anyBoolean(),
                 any(),
                 any(),
                 any()
@@ -1332,6 +1305,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         verify(menu).show(
                 anyBoolean(),
                 /* showImmersiveOption= */ eq(false),
+                anyBoolean(),
                 anyBoolean(),
                 any(),
                 any(),
@@ -1353,6 +1327,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 anyBoolean(),
                 anyBoolean(),
                 /* showSnapOptions= */ eq(true),
+                anyBoolean(),
                 any(),
                 any(),
                 any()
@@ -1368,11 +1343,11 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 new FakeLayoutMenuFactory(menu));
 
         createLayoutMenu(decoration);
-
         verify(menu).show(
                 anyBoolean(),
                 anyBoolean(),
                 /* showSnapOptions= */ eq(false),
+                anyBoolean(),
                 any(),
                 any(),
                 any()
@@ -1472,8 +1447,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags({com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE,
- com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_TO_FULLSCREEN})
+    @EnableFlags(com.android.wm.shell.Flags.FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
     public void capturedLink_desktopNotAvailable_linkNotUsed() {
         mDesktopState.getOverrideDesktopModeSupportPerDisplay().put(Display.DEFAULT_DISPLAY, false);
         final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(true /* visible */);
@@ -1748,13 +1722,34 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
         }
     }
 
+    @Test
+    @EnableFlags(com.android.wm.shell.Flags.FLAG_HIDE_APP_HANDLE_IN_SPLIT_PORTRAIT)
+    public void updateRelayoutParams_handle_topBottomSplitOnLargeScreen_captionInvisible() {
+        final ActivityManager.RunningTaskInfo taskInfo = createTaskInfo(/* visible= */ true);
+        taskInfo.configuration.windowConfiguration.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+
+        Configuration config =
+                new Configuration(mTestableContext.getResources().getConfiguration());
+        config.smallestScreenWidthDp = 600;
+        mTestableContext.getResources().updateConfiguration(config,
+                mTestableContext.getResources().getDisplayMetrics());
+
+        when(mMockSplitScreenController.isTaskInSplitScreen(taskInfo.taskId)).thenReturn(true);
+        when(mMockSplitScreenController.isLeftRightSplit()).thenReturn(false);
+
+        final RelayoutParams relayoutParams = new RelayoutParams();
+
+        updateRelayoutParams(relayoutParams, taskInfo);
+
+        assertThat(relayoutParams.mIsCaptionVisible).isFalse();
+    }
 
     private void verifyHandleMenuCreated(@Nullable Uri uri) {
         verify(mMockHandleMenuFactory).create(any(), any(), any(), any(), any(), any(), anyInt(),
                 any(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
                 anyBoolean(), anyBoolean(), argThat(appToWebData ->
                         verifyAppToWebData(uri, appToWebData)),
-                any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), any());
+                any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), any(), any());
     }
 
     private boolean verifyAppToWebData(@Nullable Uri uri,
@@ -1868,7 +1863,7 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 mDesktopModeUiEventLogger, mDesktopModeCompatPolicy, mDesktopState,
                 mDesktopConfig, mMockWindowDecorationActions, mLockTaskChangeListener,
                 mFocusTransitionObserver, mPinnedLayerController, mDesktopTasksController,
-                mDecorThemeUtilFactory);
+                mDecorThemeUtilFactory, mBubbleFeatureConfig);
         windowDecor.setCaptionListeners(mMockTouchEventListener,
                 mMockTouchEventListener, mMockTouchEventListener);
         windowDecor.setExclusionRegionListener(mMockExclusionRegionListener);
@@ -1962,7 +1957,8 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
             DragDetector.MotionEventHandler {
 
         @Override
-        public void onClick(View v) {}
+        public void onClick(View v) {
+        }
 
         @Override
         public boolean onGenericMotion(View v, MotionEvent event) {
@@ -2009,11 +2005,13 @@ public class DesktopModeWindowDecorationTests extends ShellTestCase {
                 @NonNull WindowDecorationActions windowDecorationActions,
                 @NonNull ActivityManager.RunningTaskInfo taskInfo,
                 @NonNull Context decorWindowContext,
-                @NonNull Function2<? super Integer,? super Integer,? extends Point>
-                    positionSupplier,
+                @NonNull Function2<? super Integer, ? super Integer, ? extends Point>
+                        positionSupplier,
                 @NonNull Supplier<SurfaceControl.Transaction> transactionSupplier,
                 @NonNull DesktopModeUiEventLogger desktopModeUiEventLogger,
-                @NonNull SplitScreenController splitScreenController) {
+                @NonNull SplitScreenController splitScreenController,
+                @NonNull DecorThemeUtil.Factory decorThemeUtilFactory,
+                @NonNull BubbleFeatureConfig bubbleFeatureConfig) {
             return mLayoutMenu;
         }
     }

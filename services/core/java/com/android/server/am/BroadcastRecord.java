@@ -25,6 +25,7 @@ import static android.app.AppProtoEnums.BROADCAST_TYPE_INTERACTIVE;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_MANIFEST_RECEIVER;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_NONE;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_ORDERED;
+import static android.app.AppProtoEnums.BROADCAST_TYPE_CROSS_APP_PENDING_INTENT;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_PRIORITIZED;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_PUSH_MESSAGE;
 import static android.app.AppProtoEnums.BROADCAST_TYPE_PUSH_MESSAGE_OVER_QUOTA;
@@ -52,16 +53,19 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ResolveInfo;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.IntArray;
 import android.util.PrintWriterPrinter;
+import android.util.SparseArray;
 import android.util.TimeUtils;
 import android.util.proto.ProtoOutputStream;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.CollectionUtils;
 import com.android.server.compat.PlatformCompat;
 
 import dalvik.annotation.optimization.NeverCompile;
@@ -145,6 +149,7 @@ final class BroadcastRecord extends Binder {
     int nextReceiver;       // next receiver to be executed.
     int state;
     int anrCount;           // has this broadcast record hit any ANRs?
+    volatile int mOriginationAnrId;  // Id used internally track the latest ANR for this record.
     int manifestCount;      // number of manifest receivers dispatched.
     int manifestSkipCount;  // number of manifest receivers skipped.
     int terminalCount;      // number of receivers in terminal state.
@@ -689,6 +694,61 @@ final class BroadcastRecord extends Binder {
         return (intent.getFlags() & Intent.FLAG_RECEIVER_FOREGROUND) != 0;
     }
 
+    /**
+     * Return true if this broadcast is internal to the sender package. This means that
+     * the sender and all non-skipped receivers belong to the same package.
+     *
+     * @param skippedReceivers Receivers that are skipped at enqueue and should be ignored.
+     */
+    boolean isSelfBroadcast(@Nullable SparseArray<String> skippedReceivers) {
+        // If the broadcast was sent on behalf of another UID (e.g. via PendingIntent),
+        // do not consider it a self-broadcast.
+        if (callingUid != realCallingUid) {
+            return false;
+        }
+        if (callerPackage == null || callerApp == null) {
+            return false;
+        }
+        if (CollectionUtils.isEmpty(receivers)) {
+            return false;
+        }
+        final ComponentName targetComp = intent.getComponent();
+        if (targetComp != null && !callerPackage.equals(targetComp.getPackageName())) {
+            return false;
+        }
+
+        final String senderProcessName = callerApp.getProcessName();
+        boolean hasNonSkipped = false;
+
+        for (int i = 0; i < receivers.size(); i++) {
+            if (skippedReceivers != null && skippedReceivers.contains(i)) {
+                continue;
+            }
+            hasNonSkipped = true;
+            final Object receiver = receivers.get(i);
+
+            // Verify same process instance
+            if (receiver instanceof BroadcastFilter filter) {
+                if (filter.receiverList.app != callerApp) {
+                    return false;
+                }
+            } else if (receiver instanceof ResolveInfo info) {
+                // For manifest receivers, we must verify both the user ID and the process name.
+                // Since different users can run processes with the same name, checking the user ID
+                // ensures we don't incorrectly classify a cross-user broadcast as a self-broadcast.
+                if (UserHandle.getUserId(info.activityInfo.getUid()) != callerApp.userId) {
+                    return false;
+                }
+                if (!senderProcessName.equals(info.activityInfo.processName)) {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+        return hasNonSkipped;
+    }
+
     boolean isReplacePending() {
         return (intent.getFlags() & Intent.FLAG_RECEIVER_REPLACE_PENDING) != 0;
     }
@@ -817,7 +877,26 @@ final class BroadcastRecord extends Binder {
 
     static @NonNull String getReceiverProcessName(@NonNull Object receiver) {
         if (receiver instanceof BroadcastFilter) {
-            return ((BroadcastFilter) receiver).receiverList.app.processName;
+            return ((BroadcastFilter) receiver).receiverList.app.getProcessName();
+        } else /* if (receiver instanceof ResolveInfo) */ {
+            return ((ResolveInfo) receiver).activityInfo.processName;
+        }
+    }
+
+    /**
+     * Returns the process name of the given receiver, or {@code null} if the process
+     * record associated with a runtime receiver has already been cleaned up.
+     *
+     * <p> If the caller knows that the process exists and expects the process name to be non-null,
+     * they can use {@link #getReceiverProcessName(Object)} instead.
+     *
+     * @param receiver a {@code BroadcastFilter} with non-null receiverList or {@code ResolveInfo}
+     *                 with non-null activityInfo
+     */
+    static @Nullable String getReceiverProcessNameOrNull(@NonNull Object receiver) {
+        if (receiver instanceof BroadcastFilter) {
+            final ProcessRecord app = ((BroadcastFilter) receiver).receiverList.app;
+            return (app != null) ? app.getProcessName() : null;
         } else /* if (receiver instanceof ResolveInfo) */ {
             return ((ResolveInfo) receiver).activityInfo.processName;
         }
@@ -960,6 +1039,9 @@ final class BroadcastRecord extends Binder {
         if (initialSticky) {
             type |= BROADCAST_TYPE_INITIAL_STICKY;
         }
+        if (realCallingUid != Process.INVALID_UID && callingUid != realCallingUid) {
+            type |= BROADCAST_TYPE_CROSS_APP_PENDING_INTENT;
+        }
         if (BroadcastSkipPolicy.disallowBackgroundStart(this)) {
             type |= BROADCAST_TYPE_REGISTERED_RECEIVER_ONLY;
         } else {
@@ -1004,6 +1086,9 @@ final class BroadcastRecord extends Binder {
         }
         if (initialSticky) {
             types.add(BROADCAST_TYPE_INITIAL_STICKY);
+        }
+        if (realCallingUid != Process.INVALID_UID && callingUid != realCallingUid) {
+            types.add(BROADCAST_TYPE_CROSS_APP_PENDING_INTENT);
         }
         if (BroadcastSkipPolicy.disallowBackgroundStart(this)) {
             types.add(BROADCAST_TYPE_REGISTERED_RECEIVER_ONLY);
@@ -1082,7 +1167,8 @@ final class BroadcastRecord extends Binder {
                 }
                 final int receiverUid = info.activityInfo.getUid();
                 if (callingUid != android.os.Process.SYSTEM_UID && isSingleton
-                        && service.isValidSingletonCall(callingUid, receiverUid)) {
+                        && service.isValidSingletonCall(
+                                info.activityInfo.processName, callingUid, receiverUid)) {
                     info.activityInfo = service.getActivityInfoForUser(info.activityInfo,
                             UserHandle.USER_SYSTEM);
                 }

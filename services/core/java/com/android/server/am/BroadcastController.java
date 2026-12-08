@@ -36,8 +36,6 @@ import static android.os.Process.SHELL_UID;
 import static android.os.Process.SYSTEM_UID;
 
 import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_BACKGROUND_CHECK;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_BROADCAST;
-import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_BROADCAST_LIGHT;
 import static com.android.server.am.ActivityManagerDebugConfig.POSTFIX_BROADCAST;
 import static com.android.server.am.ActivityManagerService.CLEAR_DNS_CACHE_MSG;
 import static com.android.server.am.ActivityManagerService.HANDLE_TRUST_STORAGE_UPDATE_MSG;
@@ -47,6 +45,7 @@ import static com.android.server.am.ActivityManagerService.UPDATE_HTTP_PROXY_MSG
 import static com.android.server.am.ActivityManagerService.UPDATE_TIME_PREFERENCE_MSG;
 import static com.android.server.am.ActivityManagerService.UPDATE_TIME_ZONE;
 import static com.android.server.am.ActivityManagerService.checkComponentPermission;
+import static com.android.server.am.BroadcastConstants.DEBUG_BROADCAST;
 import static com.android.server.am.BroadcastRecord.debugLog;
 import static com.android.server.am.BroadcastRecord.intentToString;
 import static com.android.server.am.psc.Constants.INVALID_ADJ;
@@ -136,6 +135,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiFunction;
 
 class BroadcastController {
@@ -620,13 +620,30 @@ class BroadcastController {
                             originalStickyCallingUid))) {
                         sticky = broadcast.intent;
                     }
+                    // Treat as self-sticky only if it's the same process (not just same UID)
+                    final boolean isSelfSticky = Flags.downgradeSelfBroadcasts()
+                            && (originalStickyCallingUid == callingUid)
+                            && (callerApp != null && Objects.equals(
+                                    broadcast.originalCallingProcessName,
+                                    callerApp.getProcessName()));
+                    final ProcessRecord callerAppForRecord = isSelfSticky ? callerApp : null;
+                    final String callerPackageForRecord = isSelfSticky ? callerPackage : null;
+                    final int callingPidForRecord = isSelfSticky ? callingPid : -1;
+                    final int callingUidForRecord = isSelfSticky ? callingUid : -1;
+
                     BroadcastQueue queue = mBroadcastQueue;
-                    BroadcastRecord r = new BroadcastRecord(queue, broadcast.intent, null, null,
-                            null, -1  /*callingPid*/, -1 /*callingUid*/, false, null, null, null,
-                            null, OP_NONE,
+                    BroadcastRecord r = new BroadcastRecord(queue, broadcast.intent,
+                            callerAppForRecord, callerPackageForRecord, null /* callerFeatureId */,
+                            callingPidForRecord, callingUidForRecord, false /* callerInstantApp */,
+                            null /* resolvedType */, null /* requiredPermissions */,
+                            null /* excludedPermissions */, null /* excludedPackages */,
+                            OP_NONE,
                             BroadcastOptions.makeWithDeferUntilActive(broadcast.deferUntilActive),
-                            receivers, null, null, 0, null, null, false, true, true, -1 /*userId*/,
-                            originalStickyCallingUid, -1 /*realCallingPid*/,
+                            receivers, null /* resultToApp */, null /* resultTo */,
+                            0 /* resultCode */,
+                            null /* resultData */, null /* resultExtras */, false /* serialized */,
+                            true /* sticky */, true /* initialSticky */, -1 /* userId */,
+                            originalStickyCallingUid, callingUidForRecord,
                             BackgroundStartPrivileges.NONE,
                             false /* only PRE_BOOT_COMPLETED should be exempt, no stickies */,
                             null /* filterExtrasForReceiver */,
@@ -999,7 +1016,7 @@ class BroadcastController {
             intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
         }
 
-        if (DEBUG_BROADCAST_LIGHT) {
+        if (DEBUG_BROADCAST) {
             Slog.v(TAG_BROADCAST,
                     (sticky ? "Broadcast sticky: " : "Broadcast: ") + intent
                             + " ordered=" + ordered + " userid=" + userId
@@ -1333,7 +1350,8 @@ class BroadcastController {
                                     }
                                     mService.cleanupDisabledPackageComponentsLocked(ssp, userId,
                                             intent.getStringArrayExtra(
-                                                    Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST));
+                                                    Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST),
+                                            Binder.getCallingUid(), Binder.getCallingPid());
                                     mService.mServices.schedulePendingServiceStartLocked(
                                             ssp, userId);
                                 }
@@ -1557,19 +1575,23 @@ class BroadcastController {
                 final boolean deferUntilActive = BroadcastRecord.calculateDeferUntilActive(
                         callingUid, brOptions, resultTo, ordered,
                         BroadcastRecord.calculateUrgent(intent, brOptions));
+                final String callerProcessName = callerApp != null
+                        ? callerApp.getProcessName() : null;
                 final int stickiesCount = list.size();
                 int i;
                 for (i = 0; i < stickiesCount; i++) {
                     if (intent.filterEquals(list.get(i).intent)) {
                         // This sticky already exists, replace it.
                         list.set(i, StickyBroadcast.create(new Intent(intent), deferUntilActive,
-                                callingUid, callerAppProcessState, resolvedType));
+                                callingUid, callerProcessName, callerAppProcessState,
+                                resolvedType));
                         break;
                     }
                 }
                 if (i >= stickiesCount) {
                     list.add(StickyBroadcast.create(new Intent(intent), deferUntilActive,
-                            callingUid, callerAppProcessState, resolvedType));
+                            callingUid, callerProcessName, callerAppProcessState,
+                            resolvedType));
                 }
                 BroadcastStickyCache.invalidateCache(intent.getAction());
             }
@@ -1635,17 +1657,7 @@ class BroadcastController {
             Slog.v(TAG_BROADCAST, "Enqueueing broadcast: " + intent.getAction()
                     + " replacePending=" + replacePending);
         }
-        if (registeredReceivers != null && broadcastAllowList != null) {
-            // if a uid whitelist was provided, remove anything in the application space that wasn't
-            // in it.
-            for (int i = registeredReceivers.size() - 1; i >= 0; i--) {
-                final int owningAppId = UserHandle.getAppId(registeredReceivers.get(i).owningUid);
-                if (owningAppId >= Process.FIRST_APPLICATION_UID
-                        && Arrays.binarySearch(broadcastAllowList, owningAppId) < 0) {
-                    registeredReceivers.remove(i);
-                }
-            }
-        }
+        filterReceiversByAllowList(registeredReceivers, broadcastAllowList);
 
         int NR = registeredReceivers != null ? registeredReceivers.size() : 0;
 
@@ -2139,17 +2151,26 @@ class BroadcastController {
                 }
             }
         }
+        filterReceiversByAllowList(receivers, broadcastAllowList);
+        return receivers;
+    }
+
+    @VisibleForTesting
+    static void filterReceiversByAllowList(
+            @Nullable List<?> receivers,
+            @Nullable int[] broadcastAllowList) {
         if (receivers != null && broadcastAllowList != null) {
             for (int i = receivers.size() - 1; i >= 0; i--) {
-                final int receiverAppId = UserHandle.getAppId(
-                        receivers.get(i).activityInfo.getUid());
-                if (receiverAppId >= Process.FIRST_APPLICATION_UID
-                        && Arrays.binarySearch(broadcastAllowList, receiverAppId) < 0) {
+                final int uid = BroadcastRecord.getReceiverUid(receivers.get(i));
+                final int owningAppId = UserHandle.getAppId(uid);
+                final int baseAppId = Process.isPrivateComputeCoreUid(owningAppId)
+                        ? Process.getAppUidForPrivateComputeCoreUid(owningAppId) : owningAppId;
+                if (baseAppId >= Process.FIRST_APPLICATION_UID
+                        && Arrays.binarySearch(broadcastAllowList, baseAppId) < 0) {
                     receivers.remove(i);
                 }
             }
         }
-        return receivers;
     }
 
     private void checkBroadcastFromSystem(Intent intent, ProcessRecord callerApp,
@@ -2243,7 +2264,7 @@ class BroadcastController {
             @Nullable BroadcastOptions options, int callingUid) {
         if (options != null && callingUid != Process.SYSTEM_UID) {
             if (options.isAlarmBroadcast()) {
-                if (DEBUG_BROADCAST_LIGHT) {
+                if (DEBUG_BROADCAST) {
                     Slog.w(TAG, "Non-system caller " + callingUid
                             + " may not flag broadcast as alarm");
                 }
@@ -2569,6 +2590,7 @@ class BroadcastController {
         public Intent intent;
         public boolean deferUntilActive;
         public int originalCallingUid;
+        @Nullable public String originalCallingProcessName;
         /** The snapshot process state of the app who sent this broadcast */
         public int originalCallingAppProcessState;
         public String resolvedDataType;
@@ -2576,10 +2598,19 @@ class BroadcastController {
         public static StickyBroadcast create(Intent intent, boolean deferUntilActive,
                 int originalCallingUid, int originalCallingAppProcessState,
                 String resolvedDataType) {
+            return create(intent, deferUntilActive, originalCallingUid,
+                    null /* originalCallingProcessName */, originalCallingAppProcessState,
+                    resolvedDataType);
+        }
+
+        public static StickyBroadcast create(Intent intent, boolean deferUntilActive,
+                int originalCallingUid, @Nullable String originalCallingProcessName,
+                int originalCallingAppProcessState, String resolvedDataType) {
             final StickyBroadcast b = new StickyBroadcast();
             b.intent = intent;
             b.deferUntilActive = deferUntilActive;
             b.originalCallingUid = originalCallingUid;
+            b.originalCallingProcessName = originalCallingProcessName;
             b.originalCallingAppProcessState = originalCallingAppProcessState;
             b.resolvedDataType = resolvedDataType;
             return b;
@@ -2588,7 +2619,8 @@ class BroadcastController {
         @Override
         public String toString() {
             return "{intent=" + intent + ", defer=" + deferUntilActive + ", originalCallingUid="
-                    + originalCallingUid + ", originalCallingAppProcessState="
+                    + originalCallingUid + ", originalCallingProcessName="
+                    + originalCallingProcessName + ", originalCallingAppProcessState="
                     + originalCallingAppProcessState + ", type=" + resolvedDataType + "}";
         }
     }

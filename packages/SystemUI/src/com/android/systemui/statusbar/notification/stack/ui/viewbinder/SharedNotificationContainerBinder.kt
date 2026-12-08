@@ -19,7 +19,6 @@ package com.android.systemui.statusbar.notification.stack.ui.viewbinder
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.compose.animation.scene.Scale
 import com.android.systemui.Flags
 import com.android.systemui.common.ui.view.onLayoutChanged
@@ -38,6 +37,8 @@ import com.android.systemui.statusbar.notification.stack.ui.view.SharedNotificat
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.SharedNotificationContainerViewModel
 import com.android.systemui.util.kotlin.DisposableHandles
 import com.android.systemui.util.kotlin.buildDisposableHandle
+import com.android.systemui.util.kotlin.launchAndDispose
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,6 +58,8 @@ constructor(
     private val communalSettingsInteractor: CommunalSettingsInteractor,
     @AndroidUi private val androidUiDispatcher: CoroutineContext,
     @Main private val mainImmediateDispatcher: CoroutineDispatcher,
+    private val sharedNotificationContainerBinderNotifier:
+        SharedNotificationContainerBinderNotifier,
     val keyguardInteractor: KeyguardInteractor,
 ) {
 
@@ -75,11 +78,11 @@ constructor(
         viewModel: SharedNotificationContainerViewModel,
     ): DisposableHandle {
         val disposables = DisposableHandles()
-        disposables +=
-            view.repeatWhenAttached {
-                repeatOnLifecycle(Lifecycle.State.CREATED) {
-                    launch {
-                        viewModel.configurationBasedDimensions.collect {
+        disposables += view.repeatWhenAttached {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
+                launch {
+                    viewModel.configurationBasedDimensions.collect {
+                        if (!Flags.unifiedShadeDimensions()) {
                             view.updateConstraints(
                                 horizontalPosition = it.horizontalPosition,
                                 marginStart = it.marginStart,
@@ -88,13 +91,37 @@ constructor(
                                 marginBottom = it.marginBottom,
                                 nsslAlpha = controller.alpha,
                             )
-
-                            controller.setOverExpansion(0f)
-                            controller.setOverScrollAmount(0)
                         }
+
+                        controller.setOverExpansion(0f)
+                        controller.setOverScrollAmount(0)
                     }
                 }
             }
+        }
+
+        if (SceneContainerFlag.isEnabled && Flags.unifiedShadeDimensions()) {
+            disposables += view.repeatWhenAttached {
+                repeatOnLifecycle(Lifecycle.State.CREATED) {
+                    launchAndDispose {
+                        sharedNotificationContainerBinderNotifier
+                            .cachedNotificationContainerDimensions
+                            .observe(sendCurrentValue = true) { cachedDimensions ->
+                                cachedDimensions?.let {
+                                    view.updateConstraints(
+                                        horizontalPosition = it.horizontalPosition,
+                                        marginStart = it.marginStart,
+                                        marginTop = it.marginTop,
+                                        marginEnd = it.marginEnd,
+                                        marginBottom = it.marginBottom,
+                                        nsslAlpha = controller.alpha,
+                                    )
+                                }
+                            }
+                    }
+                }
+            }
+        }
 
         val viewState = ViewStateAccessor(alpha = { controller.getAlpha() })
 
@@ -210,12 +237,10 @@ constructor(
                             }
                         }
 
-                        if (Flags.gestureBetweenHubAndLockscreenMotion()) {
-                            launch {
-                                viewModel.viewScale.collect {
-                                    view.scaleX = it
-                                    view.scaleY = it
-                                }
+                        launch {
+                            viewModel.viewScale.collect {
+                                view.scaleX = it
+                                view.scaleY = it
                             }
                         }
                     }

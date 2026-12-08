@@ -19,11 +19,13 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.app.Person;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 
@@ -38,7 +40,6 @@ import java.util.Set;
 
 /**
  * A hint that contains call related information (e.g. "phone call", "video call", etc.).
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -50,8 +51,8 @@ public final class CallHint extends ContextHint {
 
     /**
      * Enumeration of call modalities.
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"MODALITY_"},
             value = {
@@ -77,11 +78,11 @@ public final class CallHint extends ContextHint {
     @NonNull
     private final HashSet<Person> mParticipants;
 
-    /** Constructs a new {@link CallHint}. */
-    private CallHint(
+    @Hide
+    public CallHint(
             @NonNull ConstructorParams baseParams,
             @Modality int modality,
-            @NonNull Set<Person> participants) {
+            @NonNull Set<android.app.Person> participants) {
         super(baseParams);
         mModality = modality;
         mParticipants =
@@ -105,6 +106,20 @@ public final class CallHint extends ContextHint {
         mParticipants = new HashSet<>(List.of(participants));
     }
 
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    CallHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                src.readInt(),
+                Set.of(requireNonNull(src.readParcelableArray(null, Person.class))));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeInt(mModality);
+        dest.writeParcelableArray(mParticipants.toArray(new Person[0]), flags);
+    }
+
     /** Return the modality of the call. */
     @Modality
     public int getModality() {
@@ -117,10 +132,9 @@ public final class CallHint extends ContextHint {
         return mParticipants;
     }
 
-    /** @hide */
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_CALL;
     }
 
@@ -177,7 +191,11 @@ public final class CallHint extends ContextHint {
          * Adds a token to the resulting {@link CallHint}.
          *
          * @param token the token to add
+         *
+         * @deprecated {@link Token} is no longer used
          */
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        @Deprecated
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

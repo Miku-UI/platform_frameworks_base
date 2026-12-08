@@ -22,11 +22,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.runTest
+import com.android.systemui.model.sysUiState
 import com.android.systemui.scene.domain.interactor.sceneInteractor
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_QUICK_ACTIONS_SHOWING
+import com.android.systemui.statusbar.quickactions.StatusBarQuickActionChips
 import com.android.systemui.statusbar.quickactions.av.ui.viewmodel.avControlsPopupViewModelFactory
 import com.android.systemui.statusbar.quickactions.media.ui.viewmodel.mediaControlPopupViewModelFactory
-import com.android.systemui.statusbar.quickactions.popups.StatusBarPopupChips
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionChipId
 import com.android.systemui.statusbar.quickactions.shared.model.QuickActionPanelModel
 import com.android.systemui.testKosmosNew
@@ -35,7 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @SmallTest
-@EnableFlags(StatusBarPopupChips.FLAG_NAME)
+@EnableFlags(StatusBarQuickActionChips.FLAG_NAME)
 @RunWith(AndroidJUnit4::class)
 class QuickActionsInteractorTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
@@ -55,13 +57,6 @@ class QuickActionsInteractorTest : SysuiTestCase() {
             panelContentViewModelFactory = kosmos.avControlsPopupViewModelFactory,
         )
 
-    private val panel3_differentDisplay =
-        QuickActionPanelModel(
-            chipId = QuickActionChipId.MediaControl,
-            anchorBounds = RectF(),
-            panelContentViewModelFactory = kosmos.mediaControlPopupViewModelFactory,
-        )
-
     @Test
     fun toggle_whenNoActivePanel_activatesPanelAndShowsOverlay() =
         kosmos.runTest {
@@ -69,22 +64,19 @@ class QuickActionsInteractorTest : SysuiTestCase() {
 
             assertThat(underTest.activePanel).isEqualTo(panel1)
             assertThat(underTest.activePanel!!.chipId).isEqualTo(QuickActionChipId.MediaControl)
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .contains(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
         }
 
     @Test
     fun toggle_whenSamePanelActive_deactivatesPanelAndHidesOverlay() =
         kosmos.runTest {
             underTest.toggle(panel1)
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .contains(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
 
             underTest.toggle(panel1)
 
             assertThat(underTest.activePanel).isNull()
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .doesNotContain(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).doesNotContain(Overlays.QuickAction)
         }
 
     @Test
@@ -96,35 +88,65 @@ class QuickActionsInteractorTest : SysuiTestCase() {
             underTest.toggle(panel2)
 
             assertThat(underTest.activePanel).isEqualTo(panel2)
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .contains(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
         }
 
     @Test
     fun close_deactivatesPanelAndHidesOverlay() =
         kosmos.runTest {
             underTest.toggle(panel1)
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .contains(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
 
             underTest.close()
 
             assertThat(underTest.activePanel).isNull()
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .doesNotContain(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).doesNotContain(Overlays.QuickAction)
         }
 
     @Test
     fun close_noActivePanelButOtherOverlayVisible_onlyHidesQuickActions() =
         kosmos.runTest {
             sceneInteractor.showOverlay(Overlays.Bouncer, "test")
-            assertThat(sceneInteractor.transitionState.currentOverlays).contains(Overlays.Bouncer)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.Bouncer)
 
             underTest.close()
 
             assertThat(underTest.activePanel).isNull()
-            assertThat(sceneInteractor.transitionState.currentOverlays).contains(Overlays.Bouncer)
-            assertThat(sceneInteractor.transitionState.currentOverlays)
-                .doesNotContain(Overlays.QuickActions)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.Bouncer)
+            assertThat(sceneInteractor.currentOverlaysAsState).doesNotContain(Overlays.QuickAction)
+        }
+
+    @Test
+    fun bouncerShown_dismissesQuickActions() =
+        kosmos.runTest {
+            underTest.toggle(panel1)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.QuickAction)
+
+            sceneInteractor.showOverlay(Overlays.Bouncer, "test")
+
+            assertThat(underTest.activePanel).isNull()
+            assertThat(sceneInteractor.currentOverlaysAsState).doesNotContain(Overlays.QuickAction)
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.Bouncer)
+        }
+
+    @Test
+    fun toggle_whenNoActivePanel_setsSysUiStateFlagShowing() =
+        kosmos.runTest {
+            underTest.toggle(panel1)
+
+            assertThat(kosmos.sysUiState.flags and SYSUI_STATE_QUICK_ACTIONS_SHOWING)
+                .isNotEqualTo(0L)
+        }
+
+    @Test
+    fun close_whenActivePanel_clearsSysUiStateFlagShowing() =
+        kosmos.runTest {
+            underTest.toggle(panel1)
+            assertThat(kosmos.sysUiState.flags and SYSUI_STATE_QUICK_ACTIONS_SHOWING)
+                .isNotEqualTo(0L)
+
+            underTest.close()
+
+            assertThat(kosmos.sysUiState.flags and SYSUI_STATE_QUICK_ACTIONS_SHOWING).isEqualTo(0L)
         }
 }

@@ -41,6 +41,7 @@ import static com.android.server.pm.PackageManagerService.STUB_SUFFIX;
 import static com.android.server.pm.PackageManagerService.TAG;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -48,6 +49,7 @@ import android.annotation.UserIdInt;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.Flags;
 import android.content.pm.PackageInfoLite;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
@@ -132,24 +134,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.zip.GZIPInputStream;
 
 /**
  * Class containing helper methods for the PackageManagerService.
- *
- * @hide
  */
+@Hide
 public class PackageManagerServiceUtils {
     private static final long MAX_CRITICAL_INFO_DUMP_SIZE = 3 * 1000 * 1000; // 3MB
 
     private static final boolean DEBUG = Build.IS_DEBUGGABLE;
-
-    // Skip APEX which doesn't have a valid UID
-    public static final Predicate<PackageStateInternal> REMOVE_IF_APEX_PKG =
-            pkgSetting -> pkgSetting.getPkg().isApex();
-    public static final Predicate<PackageStateInternal> REMOVE_IF_NULL_PKG =
-            pkgSetting -> pkgSetting.getPkg() == null;
 
     /**
      * Type used with {@link #canJoinSharedUserId(String, SigningDetails, SharedUserSetting, int)}
@@ -398,7 +392,7 @@ public class PackageManagerServiceUtils {
     private static boolean matchSignaturesCompat(String packageName,
             PackageSignatures packageSignatures, SigningDetails parsedSignatures) {
         ArraySet<Signature> existingSet = new ArraySet<Signature>();
-        for (Signature sig : packageSignatures.mSigningDetails.getSignatures()) {
+        for (Signature sig : packageSignatures.getSigningDetails().getSignatures()) {
             existingSet.add(sig);
         }
         ArraySet<Signature> scannedCompatSet = new ArraySet<Signature>();
@@ -415,7 +409,7 @@ public class PackageManagerServiceUtils {
         // make sure the expanded scanned set contains all signatures in the existing one
         if (scannedCompatSet.equals(existingSet)) {
             // migrate the old signatures to the new scheme
-            packageSignatures.mSigningDetails = parsedSignatures;
+            packageSignatures.setSigningDetails(parsedSignatures);
             return true;
         } else if (parsedSignatures.hasPastSigningCertificates()) {
 
@@ -548,12 +542,12 @@ public class PackageManagerServiceUtils {
             if (!match && compareRecover) {
                 match =
                         matchSignaturesRecover(packageName,
-                                sharedUserSetting.signatures.mSigningDetails,
+                                sharedUserSetting.signatures.getSigningDetails(),
                                 parsedSignatures,
                                 SigningDetails.CertCapabilities.SHARED_USER_ID)
                         || matchSignaturesRecover(packageName,
                                 parsedSignatures,
-                                sharedUserSetting.signatures.mSigningDetails,
+                                sharedUserSetting.signatures.getSigningDetails(),
                                 SigningDetails.CertCapabilities.SHARED_USER_ID);
                 compatMatch |= match;
             }
@@ -566,7 +560,7 @@ public class PackageManagerServiceUtils {
             // If the lineage of this package diverges from the lineage of the sharedUserId then
             // do not allow the installation to proceed.
             if (!parsedSignatures.hasCommonAncestor(
-                    sharedUserSetting.signatures.mSigningDetails)) {
+                    sharedUserSetting.signatures.getSigningDetails())) {
                 throw new PackageManagerException(INSTALL_FAILED_SHARED_USER_INCOMPATIBLE,
                         "Package " + packageName + " has a signing lineage "
                                 + "that diverges from the lineage of the sharedUserId");
@@ -1123,19 +1117,6 @@ public class PackageManagerServiceUtils {
         return intent;
     }
 
-    public static String arrayToString(int[] array) {
-        StringBuilder stringBuilder = new StringBuilder(128);
-        stringBuilder.append('[');
-        if (array != null) {
-            for (int i = 0; i < array.length; i++) {
-                if (i > 0) stringBuilder.append(", ");
-                stringBuilder.append(array[i]);
-            }
-        }
-        stringBuilder.append(']');
-        return stringBuilder.toString();
-    }
-
     /**
      * Given {@code targetDir}, returns {@code targetDir/~~[randomStrA]/[packageName]-[randomStrB].}
      * Makes sure that {@code targetDir/~~[randomStrA]} directory doesn't exist.
@@ -1157,9 +1138,14 @@ public class PackageManagerServiceUtils {
             firstLevelDir = new File(targetDir, firstLevelDirName);
         } while (firstLevelDir.exists());
 
-        random.nextBytes(bytes);
-        String dirName = packageName + RANDOM_CODEPATH_PREFIX + Base64.encodeToString(bytes,
-                Base64.URL_SAFE | Base64.NO_WRAP);
+        final String dirName;
+        if (Flags.removeSecondUuidFromCodepath()) {
+            dirName = packageName;
+        } else {
+            random.nextBytes(bytes);
+            dirName = packageName + RANDOM_CODEPATH_PREFIX + Base64.encodeToString(bytes,
+                    Base64.URL_SAFE | Base64.NO_WRAP);
+        }
         final File result = new File(firstLevelDir, dirName);
         if (DEBUG && !Objects.equals(tryParsePackageName(result.getName()), packageName)) {
             throw new RuntimeException(
@@ -1169,6 +1155,11 @@ public class PackageManagerServiceUtils {
     }
 
     static String tryParsePackageName(@NonNull String codePath) throws IllegalArgumentException {
+        if (Flags.removeSecondUuidFromCodepath()) {
+            // With the flag enabled, the sub-directory under the first level
+            // directory is just the package name, so we don't need to parse it.
+            return codePath;
+        }
         int packageNameEnds = codePath.indexOf(RANDOM_CODEPATH_PREFIX);
         if (packageNameEnds == -1) {
             throw new IllegalArgumentException("Not a valid package folder name");

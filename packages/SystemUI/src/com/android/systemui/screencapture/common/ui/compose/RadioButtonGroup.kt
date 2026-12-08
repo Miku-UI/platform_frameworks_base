@@ -19,9 +19,11 @@
 package com.android.systemui.screencapture.common.ui.compose
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -32,12 +34,18 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -95,8 +103,12 @@ fun RadioButtonGroup(
     require(items.count { it.isSelected } == 1) { "Only one button item must be selected." }
 
     Row(
-        modifier = modifier,
+        modifier =
+            modifier.width(IntrinsicSize.Max).semantics {
+                collectionInfo = CollectionInfo(rowCount = 1, columnCount = items.size)
+            },
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         items.fastForEachIndexed { index, item ->
             val shapes =
@@ -110,6 +122,7 @@ fun RadioButtonGroup(
                 val radioButton: @Composable () -> Unit = {
                     SelectableRadioButton(
                         item = item,
+                        index = index,
                         colors = colors,
                         shapes = shapes,
                         modifier = item.modifier,
@@ -129,6 +142,7 @@ fun RadioButtonGroup(
 @Composable
 private fun SelectableRadioButton(
     item: RadioButtonGroupItem,
+    index: Int,
     colors: ToggleButtonColors,
     shapes: ToggleButtonShapes,
     modifier: Modifier = Modifier,
@@ -143,7 +157,15 @@ private fun SelectableRadioButton(
         modifier =
             modifier.semantics(mergeDescendants = true) {
                 this.role = Role.RadioButton
+                this.collectionItemInfo =
+                    CollectionItemInfo(
+                        rowIndex = 0,
+                        rowSpan = 1,
+                        columnIndex = index,
+                        columnSpan = 1,
+                    )
                 this.onClick(label = actionLabel, action = null)
+                this.selected = item.isSelected
                 item.contentDescription
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { this.contentDescription = it }
@@ -155,11 +177,11 @@ private fun SelectableRadioButton(
         if (item.icon != null && item.label != null) {
             Icon(icon = item.icon, modifier = Modifier.size(ICON_SIZE))
             Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-            Text(item.label)
+            Text(text = item.label, maxLines = 1)
         } else if (item.icon != null) {
             Icon(icon = item.icon, modifier = Modifier.size(ICON_SIZE))
         } else if (item.label != null) {
-            Text(item.label)
+            Text(text = item.label, maxLines = 1)
         }
     }
 }

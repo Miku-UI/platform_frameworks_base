@@ -182,8 +182,7 @@ class DeferredDisplayUpdater {
         // * the display doesn't have visible content
         // * shell transitions are disabled or temporary unavailable
         if (displayInfoDiff == DIFF_EVERYTHING
-                || !mDisplayContent.getLastHasContent()
-                || !mDisplayContent.mTransitionController.isShellTransitionsEnabled()) {
+                || !mDisplayContent.getLastHasContent()) {
             ProtoLog.d(WM_DEBUG_WINDOW_TRANSITIONS_MIN,
                     "DeferredDisplayUpdater: applying DisplayInfo(%d x %d) immediately",
                     displayInfo.logicalWidth, displayInfo.logicalHeight);
@@ -255,17 +254,6 @@ class DeferredDisplayUpdater {
         mDisplayContent.mTransitionController.startCollectOrQueue(transition, deferred -> {
             final Rect startBounds = new Rect(mDisplayContent.getBounds());
             final int fromRotation = mDisplayContent.getRotation();
-            if (physicalDisplayUpdated) {
-                final WindowState notificationShade =
-                        mDisplayContent.getDisplayPolicy().getNotificationShade();
-                if (notificationShade != null && notificationShade.isVisible()
-                        && mDisplayContent.mAtmService.mKeyguardController.isKeyguardOrAodShowing(
-                        mDisplayContent.mDisplayId)) {
-                    Slog.i(TAG, notificationShade + " uses blast for display switch");
-                    notificationShade.useBlastForNextSync();
-                }
-            }
-
             final ActionChain chain = mDisplayContent.mAtmService.mChainTracker.start(
                     "dispChg", transition);
             mDisplayContent.mAtmService.deferWindowLayout();
@@ -273,9 +261,13 @@ class DeferredDisplayUpdater {
                 final boolean willStopHostingTasks = !newDisplayInfo.canHostTasks
                         && mLastWmDisplayInfo.canHostTasks
                         && DesktopExperienceFlags.ENABLE_DISPLAY_DISCONNECT_INTERACTION.isTrue();
+                int reparentDisplay = INVALID_DISPLAY;
                 if (willStopHostingTasks && !physicalDisplayUpdated) {
                     // Collect the DisplayContent before running onStartCollect so callers
                     // can refer against whether or not it is a participant.
+                    reparentDisplay = chooseDisplayToReparentTo();
+                    transition.addDisconnectReparentDisplay(mDisplayContent.getDisplayId(),
+                                reparentDisplay);
                     transition.collect(mDisplayContent);
                 }
                 onStartCollect.run();
@@ -288,10 +280,7 @@ class DeferredDisplayUpdater {
                     // If the display has become unable to host tasks, identify a potential
                     // reparent display.
                     if (willStopHostingTasks) {
-                        final int reparentDisplay = chooseDisplayToReparentTo();
                         displayChange.setDisconnectReparentDisplay(reparentDisplay);
-                        transition.addDisconnectReparentDisplay(mDisplayContent.getDisplayId(),
-                                reparentDisplay);
                     }
 
                     final List<TransitionRequestInfo.DisplayChange> displayChanges =
@@ -360,9 +349,7 @@ class DeferredDisplayUpdater {
         displayChange.setEndAbsBounds(endBounds);
         displayChange.setStartRotation(fromRotation);
         displayChange.setEndRotation(toRotation);
-        if (com.android.window.flags.Flags.sendNewInsetsStateWithRotation()) {
-            displayChange.setEndInsetsState(mDisplayContent.getInsetsStateForRotation(toRotation));
-        }
+        displayChange.setEndInsetsState(mDisplayContent.getInsetsStateForRotation(toRotation));
         return displayChange;
     }
 
@@ -598,6 +585,8 @@ class DeferredDisplayUpdater {
                 second.thermalRefreshRateThrottling)
                 || !Objects.equals(first.thermalBrightnessThrottlingDataId,
                 second.thermalBrightnessThrottlingDataId)
+                || !Objects.equals(first.appRequestRenderRefreshRateRange,
+                second.appRequestRenderRefreshRateRange)
         ) {
             diff |= DIFF_NOT_WM_DEFERRABLE;
         }

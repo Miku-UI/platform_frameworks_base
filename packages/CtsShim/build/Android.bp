@@ -47,6 +47,7 @@ android_app {
     // v2/v3 signature.
     use_embedded_native_libs: true,
 
+    libs: ["android.test.runner.stubs"],
     uses_libs: ["android.test.runner"],
 
     apex_available: [
@@ -124,6 +125,7 @@ android_app {
     // v2/v3 signature.
     use_embedded_native_libs: true,
 
+    libs: ["android.test.runner.stubs"],
     uses_libs: ["android.test.runner"],
 }
 
@@ -184,4 +186,19 @@ android_app {
         "//apex_available:platform",
         "com.android.apex.cts.shim.v2_add_apk_to_apex",
     ],
+}
+
+// Variant: Add apk to an apex signed with a different certificate for CTS signature mismatch testing
+android_app {
+    name: "CtsShimAddApkToApexDiffCert",
+    sdk_version: "current",
+    srcs: ["shim_add_apk_to_apex/src/android/addapktoapex/app/AddApkToApexDeviceActivity.java"],
+    optimize: {
+        enabled: false,
+    },
+    dex_preopt: {
+        enabled: false,
+    },
+    certificate: ":cts-testkey2",
+    manifest: "shim_add_apk_to_apex/AndroidManifestAddApkToApex.xml",
 }

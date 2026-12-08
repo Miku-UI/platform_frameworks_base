@@ -92,6 +92,7 @@ import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.DebugUtils;
 import android.util.FeatureFlagUtils;
+import android.util.IndentingPrintWriter;
 import android.util.Pair;
 import android.util.Slog;
 import android.util.SparseArray;
@@ -100,6 +101,7 @@ import android.util.StatsEvent;
 import android.util.proto.ProtoOutputStream;
 
 import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.ProcessMap;
 import com.android.internal.app.procstats.ProcessStats;
 import com.android.internal.os.BackgroundThread;
@@ -322,6 +324,7 @@ public class AppProfiler {
 
     private final ActivityManagerService mService;
     private final Handler mBgHandler;
+    private final boolean mBuildIsDebuggable;
 
     final CachedAppsWatermarkData mCachedAppsWatermarkData = new CachedAppsWatermarkData();
 
@@ -912,7 +915,7 @@ public class AppProfiler {
             Slog.d(TAG_PSS,
                     "pss of " + proc.toShortString() + ": " + pss
                     + " lastPss=" + profile.getLastPss()
-                    + " state=" + ProcessList.makeProcStateString(procState));
+                    + " state=" + ActivityManager.procStateToString(procState));
         }
         profile.setLastPss(pss);
         profile.setLastSwapPss(swapPss);
@@ -937,7 +940,7 @@ public class AppProfiler {
         if (check != null) {
             if ((pss * 1024) >= check && profile.getThread() != null
                     && mMemWatchDumpProcName == null) {
-                if (Build.IS_DEBUGGABLE || proc.isDebuggable()) {
+                if (mBuildIsDebuggable || proc.isDebuggable()) {
                     Slog.w(TAG, "Process " + proc + " exceeded pss limit " + check + "; reporting");
                     startHeapDumpLPf(profile, false);
                 } else {
@@ -976,7 +979,7 @@ public class AppProfiler {
             Slog.d(TAG_RSS,
                     "rss of " + proc.toShortString() + ": " + rss
                     + " lastRss=" + profile.getLastRss()
-                    + " state=" + ProcessList.makeProcStateString(procState));
+                    + " state=" + ActivityManager.procStateToString(procState));
         }
         profile.setLastRss(rss);
         if (procState >= ActivityManager.PROCESS_STATE_HOME) {
@@ -1000,7 +1003,7 @@ public class AppProfiler {
             long pss = Debug.getPss(profile.getPid(), null, null);
             if ((pss * 1024) >= check && profile.getThread() != null
                     && mMemWatchDumpProcName == null) {
-                if (Build.IS_DEBUGGABLE || proc.isDebuggable()) {
+                if (mBuildIsDebuggable || proc.isDebuggable()) {
                     Slog.w(TAG, "Process " + proc + " exceeded pss limit " + check + "; reporting");
                     startHeapDumpLPf(profile, false);
                 } else {
@@ -1417,6 +1420,10 @@ public class AppProfiler {
                         // If this application is now in the background and it
                         // had done UI, then give it the special trim level to
                         // have it free UI resources.
+                        // Note: unfreezeTemporarily is omitted here because an app transitioning
+                        // to background is not yet frozen and won't be eligible for freezing until
+                        // after the freezer grace timeout (e.g. 10s), ensuring this binder IPC
+                        // is delivered immediately without requiring an unfreeze call.
                         if ((thread = app.getThread()) != null) {
                             try {
                                 thread.scheduleTrimMemory(
@@ -1430,34 +1437,6 @@ public class AppProfiler {
                 });
     }
 
-    @GuardedBy({"mService", "mProcLock"})
-    private void trimMemoryUiHiddenIfNecessaryLSP(ProcessRecord app) {
-        if ((app.getProcState() >= ActivityManager.PROCESS_STATE_IMPORTANT_BACKGROUND
-                || app.isSystemNoUi()) && app.mProfile.hasPendingUiClean()) {
-            // If this application is now in the background and it
-            // had done UI, then give it the special trim level to
-            // have it free UI resources.
-            scheduleTrimMemoryLSP(app, ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
-                    "Trimming memory of bg-ui ");
-            app.mProfile.setPendingUiClean(false);
-        }
-    }
-
-    @GuardedBy({"mService", "mProcLock"})
-    private void scheduleTrimMemoryLSP(ProcessRecord app, int level, String msg) {
-        IApplicationThread thread;
-        if (app.mProfile.getTrimMemoryLevel() < level && (thread = app.getThread()) != null) {
-            try {
-                if (DEBUG_SWITCH || DEBUG_OOM_ADJ) {
-                    Slog.v(TAG_OOM_ADJ, msg + app.processName + " to " + level);
-                }
-                mService.getCachedAppOptimizer().unfreezeTemporarily(app,
-                        CachedAppOptimizer.UNFREEZE_REASON_TRIM_MEMORY);
-                thread.scheduleTrimMemory(level);
-            } catch (RemoteException e) {
-            }
-        }
-    }
 
     /**
      * Ask a given process to GC right now.
@@ -1493,7 +1472,7 @@ public class AppProfiler {
         while (mProcessesToGc.size() > 0) {
             final ProcessRecord proc = mProcessesToGc.remove(0);
             final ProcessProfileRecord profile = proc.mProfile;
-            if (profile.getCurRawAdj() > PERCEPTIBLE_APP_ADJ || profile.getReportLowMemory()) {
+            if (profile.getOomAdj() > PERCEPTIBLE_APP_ADJ || profile.getReportLowMemory()) {
                 if ((profile.getLastRequestedGc() + mService.mConstants.GC_MIN_INTERVAL)
                         <= SystemClock.uptimeMillis()) {
                     // To avoid spamming the system, we will GC processes one
@@ -1576,7 +1555,7 @@ public class AppProfiler {
         // and the app that died was not running instrumentation,
         // then tell everyone we are now low on memory.
         if (!mService.mProcessList.haveBackgroundProcessLOSP()) {
-            boolean doReport = Build.IS_DEBUGGABLE;
+            boolean doReport = mBuildIsDebuggable;
             final long now = SystemClock.uptimeMillis();
             if (doReport) {
                 if (now < (mLastMemUsageReportTime + 5 * 60 * 1000)) {
@@ -2310,11 +2289,18 @@ public class AppProfiler {
     }
 
     AppProfiler(ActivityManagerService service, Looper bgLooper, LowMemDetector detector) {
+        this(service, bgLooper, detector, Build.IS_DEBUGGABLE);
+    }
+
+    @VisibleForTesting
+    AppProfiler(ActivityManagerService service, Looper bgLooper, LowMemDetector detector,
+            boolean isBuildDebuggable) {
         mService = service;
         mProcLock = service.mProcLock;
         mBgHandler = new BgHandler(bgLooper);
         mLowMemDetector = detector;
         mProcessCpuThread = new ProcessCpuThread("CpuTracker");
+        mBuildIsDebuggable = isBuildDebuggable;
     }
 
     void retrieveSettings() {
@@ -2360,16 +2346,23 @@ public class AppProfiler {
         synchronized (mProfilerLock) {
             if (mProfileData.getProfileApp() != null
                     && mProfileData.getProfileApp().equals(processName)) {
-                mProfileData.setProfileProc(app);
-                if (mProfileData.getProfilerInfo() != null) {
-                    // Send a profiler info object to the app if either a file is given, or
-                    // an agent should be loaded at bind-time.
-                    boolean needsInfo = mProfileData.getProfilerInfo().profileFile != null
-                            || mProfileData.getProfilerInfo().attachAgentDuringBind;
-                    profilerInfo = needsInfo
-                            ? new ProfilerInfo(mProfileData.getProfilerInfo()) : null;
-                    if (mProfileData.getProfilerInfo().agent != null) {
-                        preBindAgent = mProfileData.getProfilerInfo().agent;
+                boolean allowProfile = true;
+                if (Flags.preventDebuggingBypass()) {
+                    allowProfile = mBuildIsDebuggable || app.isDebuggable()
+                            || app.info.isProfileableByShell();
+                }
+                if (allowProfile) {
+                    mProfileData.setProfileProc(app);
+                    if (mProfileData.getProfilerInfo() != null) {
+                        // Send a profiler info object to the app if either a file is given, or
+                        // an agent should be loaded at bind-time.
+                        boolean needsInfo = mProfileData.getProfilerInfo().profileFile != null
+                                || mProfileData.getProfilerInfo().attachAgentDuringBind;
+                        profilerInfo = needsInfo
+                                ? new ProfilerInfo(mProfileData.getProfilerInfo()) : null;
+                        if (mProfileData.getProfilerInfo().agent != null) {
+                            preBindAgent = mProfileData.getProfilerInfo().agent;
+                        }
                     }
                 }
             } else if (instr != null && instr.mProfileFile != null) {
@@ -2463,41 +2456,46 @@ public class AppProfiler {
     }
 
     @GuardedBy("mProfilerLock")
-    boolean dumpMemWatchProcessesLPf(PrintWriter pw, boolean needSep) {
+    boolean dumpMemWatchProcessesLPf(@NonNull IndentingPrintWriter pw, boolean needSep) {
         if (mMemWatchProcesses.getMap().size() > 0) {
-            pw.println("  Mem watch processes:");
+            pw.println("Mem watch processes:");
             final ArrayMap<String, SparseArray<Pair<Long, String>>> procs =
                     mMemWatchProcesses.getMap();
             for (int i = procs.size() - 1; i >= 0; i--) {
                 final String proc = procs.keyAt(i);
                 final SparseArray<Pair<Long, String>> uids = procs.valueAt(i);
+                pw.increaseIndent();
                 for (int j = uids.size() - 1; j >= 0; j--) {
                     if (needSep) {
                         pw.println();
                         needSep = false;
                     }
-                    StringBuilder sb = new StringBuilder();
-                    sb.append("    ").append(proc).append('/');
-                    UserHandle.formatUid(sb, uids.keyAt(j));
+                    pw.print(proc);
+                    pw.print('/');
+                    UserHandle.formatUid(pw, uids.keyAt(j));
                     Pair<Long, String> val = uids.valueAt(j);
-                    sb.append(": "); DebugUtils.sizeValueToString(val.first, sb);
+                    pw.print(": ");
+                    DebugUtils.printSizeValue(pw, val.first);
                     if (val.second != null) {
-                        sb.append(", report to ").append(val.second);
+                        pw.print(", report to ");
+                        pw.print(val.second);
                     }
-                    pw.println(sb.toString());
+                    pw.println();
                 }
+                pw.decreaseIndent();
             }
-            pw.print("  mMemWatchDumpProcName="); pw.println(mMemWatchDumpProcName);
-            pw.print("  mMemWatchDumpUri="); pw.println(mMemWatchDumpUri);
-            pw.print("  mMemWatchDumpPid="); pw.println(mMemWatchDumpPid);
-            pw.print("  mMemWatchDumpUid="); pw.println(mMemWatchDumpUid);
-            pw.print("  mMemWatchIsUserInitiated="); pw.println(mMemWatchIsUserInitiated);
+            pw.print("mMemWatchDumpProcName", mMemWatchDumpProcName).println();
+            pw.print("mMemWatchDumpUri", mMemWatchDumpUri).println();
+            pw.print("mMemWatchDumpPid", mMemWatchDumpPid).println();
+            pw.print("mMemWatchDumpUid", mMemWatchDumpUid).println();
+            pw.print("mMemWatchIsUserInitiated", mMemWatchIsUserInitiated).println();
         }
         return needSep;
     }
 
     @GuardedBy("mService")
-    boolean dumpProfileDataLocked(PrintWriter pw, String dumpPackage, boolean needSep) {
+    boolean dumpProfileDataLocked(@NonNull IndentingPrintWriter pw, String dumpPackage,
+            boolean needSep) {
         if (mProfileData.getProfileApp() != null || mProfileData.getProfileProc() != null
                 || (mProfileData.getProfilerInfo() != null
                 && (mProfileData.getProfilerInfo().profileFile != null
@@ -2507,20 +2505,17 @@ public class AppProfiler {
                     pw.println();
                     needSep = false;
                 }
-                pw.println("  mProfileApp=" + mProfileData.getProfileApp()
-                        + " mProfileProc=" + mProfileData.getProfileProc());
+                pw.print("mProfileApp", mProfileData.getProfileApp());
+                pw.print("mProfileProc", mProfileData.getProfileProc()).println();
                 if (mProfileData.getProfilerInfo() != null) {
-                    pw.println("  mProfileFile=" + mProfileData.getProfilerInfo().profileFile
-                            + " mProfileFd=" + mProfileData.getProfilerInfo().profileFd);
-                    pw.println(
-                            "  mSamplingInterval=" + mProfileData.getProfilerInfo().samplingInterval
-                            + " mAutoStopProfiler="
-                            + mProfileData.getProfilerInfo().autoStopProfiler
-                            + " mStreamingOutput="
-                            + mProfileData.getProfilerInfo().streamingOutput
-                            + " mProfilerFlags="
-                            + mProfileData.getProfilerInfo().profilerFlags);
-                    pw.println("  mProfileType=" + mProfileType);
+                    pw.print("mProfileFile", mProfileData.getProfilerInfo().profileFile);
+                    pw.print("mProfileFd", mProfileData.getProfilerInfo().profileFd).println();
+                    pw.print("mSamplingInterval", mProfileData.getProfilerInfo().samplingInterval);
+                    pw.print("mAutoStopProfiler", mProfileData.getProfilerInfo().autoStopProfiler);
+                    pw.print("mStreamingOutput", mProfileData.getProfilerInfo().streamingOutput);
+                    pw.print("mProfilerFlags", mProfileData.getProfilerInfo().profilerFlags);
+                    pw.println();
+                    pw.print("mProfileType", mProfileType).println();
                 }
             }
         }
@@ -2550,10 +2545,10 @@ public class AppProfiler {
     }
 
     @GuardedBy("mService")
-    void dumpMemoryLevelsLocked(PrintWriter pw) {
-        pw.println("  mAllowLowerMemLevel=" + mAllowLowerMemLevel
-                + " mLastMemoryLevel=" + mLastMemoryLevel
-                + " mLastNumProcesses=" + mLastNumProcesses);
+    void dumpMemoryLevelsLocked(@NonNull IndentingPrintWriter pw) {
+        pw.print("mAllowLowerMemLevel", mAllowLowerMemLevel);
+        pw.print("mLastMemoryLevel", mLastMemoryLevel);
+        pw.print("mLastNumProcesses", mLastNumProcesses).println();
     }
 
     @GuardedBy("mProfilerLock")

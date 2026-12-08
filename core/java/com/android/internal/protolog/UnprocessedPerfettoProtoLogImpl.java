@@ -22,11 +22,23 @@ import android.os.ServiceManager;
 import com.android.internal.protolog.IProtoLogConfigurationService.RegisterClientArgs;
 import com.android.internal.protolog.common.IProtoLogGroup;
 
+import java.util.concurrent.ExecutorService;
+
 public class UnprocessedPerfettoProtoLogImpl extends PerfettoProtoLogImpl {
+    private static final String BACKGROUND_THREAD_NAME = "UnprocessedProtoLogWriter";
+
     public UnprocessedPerfettoProtoLogImpl(
             @NonNull ProtoLogDataSource dataSource, @NonNull IProtoLogGroup[] groups)
             throws ServiceManager.ServiceNotFoundException {
-        super(dataSource, (instance) -> {}, groups);
+        super(dataSource, (instance) -> {}, groups, BACKGROUND_THREAD_NAME);
+        readyToLogToLogcat();
+    }
+
+    public UnprocessedPerfettoProtoLogImpl(
+            @NonNull ProtoLogDataSource dataSource, @NonNull IProtoLogGroup[] groups,
+            @NonNull ExecutorService executorService)
+            throws ServiceManager.ServiceNotFoundException {
+        super(dataSource, (instance) -> {}, groups, executorService);
         readyToLogToLogcat();
     }
 

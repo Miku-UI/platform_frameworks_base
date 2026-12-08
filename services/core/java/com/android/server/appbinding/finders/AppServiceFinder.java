@@ -88,6 +88,17 @@ public abstract class AppServiceFinder<TServiceType, TServiceInterfaceType exten
         return true;
     }
 
+    /**
+     * Returns whether the Private Compute Core (PCC) sandbox is mandated for a service to be bound.
+     *
+     * @param userId the user ID
+     * @return {@code true} if the sandbox is mandated, or {@code false} otherwise; default is
+     *     {@code false} (no sandbox required)
+     */
+    protected boolean requiresPcc(int userId) {
+        return false;
+    }
+
     /** Human readable description of the type of apps; e.g. [Default SMS app] */
     @NonNull
     public abstract String getAppDescription();
@@ -101,6 +112,24 @@ public abstract class AppServiceFinder<TServiceType, TServiceInterfaceType exten
         synchronized (mLock) {
             mServiceInfos.delete(userId);
         }
+    }
+
+    /**
+     * Called when the persistent connection to the service is established or re-established.
+     *
+     * @param userId The user ID of the connected service.
+     * @param packageName The package name of the connected service.
+     */
+    public void onConnected(int userId, String packageName) {
+    }
+
+    /**
+     * Called when the persistent connection to the service is disconnected.
+     *
+     * @param userId The user ID of the disconnected service.
+     * @param packageName The package name of the disconnected service.
+     */
+    public void onDisconnected(int userId, String packageName) {
     }
 
     /**
@@ -130,6 +159,7 @@ public abstract class AppServiceFinder<TServiceType, TServiceInterfaceType exten
             }
 
             final StringBuilder errorMessage = new StringBuilder();
+            final boolean requiresPcc = requiresPcc(userId);
             final ServiceInfo service = AppBindingUtils.findService(
                     targetPackage,
                     userId,
@@ -137,7 +167,8 @@ public abstract class AppServiceFinder<TServiceType, TServiceInterfaceType exten
                     getServicePermission(),
                     getServiceClass(),
                     ipm,
-                    errorMessage);
+                    errorMessage,
+                    requiresPcc);
 
             if (service == null) {
                 final String message = errorMessage.toString();

@@ -14,7 +14,6 @@
 
 package com.android.systemui.statusbar;
 
-import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FACE;
 import static android.inputmethodservice.InputMethodService.BACK_DISPOSITION_ADJUST_NOTHING;
 import static android.inputmethodservice.InputMethodService.BACK_DISPOSITION_DEFAULT;
 import static android.inputmethodservice.InputMethodService.IME_ACTIVE;
@@ -27,13 +26,14 @@ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
+import android.agenticon.AgentTaskUpdate;
 import android.content.ComponentName;
 import android.graphics.Rect;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
-import android.hardware.biometrics.PromptInfo;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
 import android.os.Bundle;
 import android.os.RemoteException;
@@ -49,10 +49,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import com.android.internal.statusbar.DisableStates;
+import com.android.internal.statusbar.IAgentTaskCallback;
 import com.android.internal.statusbar.LetterboxDetails;
 import com.android.internal.statusbar.StatusBarIcon;
 import com.android.internal.view.AppearanceRegion;
 import com.android.systemui.SysuiTestCase;
+import com.android.systemui.commandqueue.CommandQueuePodCallback;
 import com.android.systemui.settings.FakeDisplayTracker;
 import com.android.systemui.statusbar.CommandQueue.Callbacks;
 
@@ -78,6 +80,7 @@ public class CommandQueueTest extends SysuiTestCase {
     private CommandQueue mCommandQueue;
     private FakeDisplayTracker mDisplayTracker = new FakeDisplayTracker(mContext);
     private Callbacks mCallbacks;
+    private CommandQueuePodCallback mPodCallback;
     private static final int SECONDARY_DISPLAY = 1;
 
     @Before
@@ -86,6 +89,9 @@ public class CommandQueueTest extends SysuiTestCase {
         mCallbacks = mock(Callbacks.class);
         mCommandQueue.addCallback(mCallbacks);
         verify(mCallbacks).disable(anyInt(), eq(0), eq(0), eq(false));
+
+        mPodCallback = mock(CommandQueuePodCallback.class);
+        mCommandQueue.addPodCallback(mPodCallback);
     }
 
     @After
@@ -484,65 +490,10 @@ public class CommandQueueTest extends SysuiTestCase {
 
     @Test
     public void testOnRecentsAnimationStateChanged() {
-        mCommandQueue.onRecentsAnimationStateChanged(true);
+        int displayId = 123;
+        mCommandQueue.onRecentsAnimationStateChanged(displayId, true);
         waitForIdleSync();
-        verify(mCallbacks).onRecentsAnimationStateChanged(eq(true));
-    }
-
-    @Test
-    public void testShowAuthenticationDialog() {
-        PromptInfo promptInfo = new PromptInfo();
-        final IBiometricSysuiReceiver receiver = mock(IBiometricSysuiReceiver.class);
-        final int[] sensorIds = {1, 2};
-        final boolean credentialAllowed = true;
-        final boolean requireConfirmation = true;
-        final int userId = 10;
-        final long operationId = 1;
-        final String packageName = "test";
-        final long requestId = 10;
-
-        mCommandQueue.showAuthenticationDialog(promptInfo, receiver, sensorIds,
-                credentialAllowed, requireConfirmation, userId, operationId, packageName,
-                requestId);
-        waitForIdleSync();
-        verify(mCallbacks).showAuthenticationDialog(eq(promptInfo), eq(receiver), eq(sensorIds),
-                eq(credentialAllowed), eq(requireConfirmation), eq(userId), eq(operationId),
-                eq(packageName), eq(requestId));
-    }
-
-    @Test
-    public void testOnBiometricAuthenticated() {
-        final int id = 12;
-        mCommandQueue.onBiometricAuthenticated(id);
-        waitForIdleSync();
-        verify(mCallbacks).onBiometricAuthenticated(eq(id));
-    }
-
-    @Test
-    public void testOnBiometricHelp() {
-        final int modality = TYPE_FACE;
-        final String helpMessage = "test_help_message";
-        mCommandQueue.onBiometricHelp(modality, helpMessage);
-        waitForIdleSync();
-        verify(mCallbacks).onBiometricHelp(eq(modality), eq(helpMessage));
-    }
-
-    @Test
-    public void testOnBiometricError() {
-        final int modality = 1;
-        final int error = 2;
-        final int vendorCode = 3;
-        mCommandQueue.onBiometricError(modality, error, vendorCode);
-        waitForIdleSync();
-        verify(mCallbacks).onBiometricError(eq(modality), eq(error), eq(vendorCode));
-    }
-
-    @Test
-    public void testHideAuthenticationDialog() {
-        final long id = 4;
-        mCommandQueue.hideAuthenticationDialog(id);
-        waitForIdleSync();
-        verify(mCallbacks).hideAuthenticationDialog(eq(id));
+        verify(mCallbacks).onRecentsAnimationStateChanged(eq(displayId), eq(true));
     }
 
     @Test
@@ -610,5 +561,30 @@ public class CommandQueueTest extends SysuiTestCase {
         mCommandQueue.onConfigurationChanged();
         waitForIdleSync();
         verify(mCallbacks).onConfigurationChanged();
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_STATUS_BAR_AGENT_ICON)
+    public void testSetAgentTask() {
+        AgentTaskUpdate update = mock(AgentTaskUpdate.class);
+        IAgentTaskCallback callback = mock(IAgentTaskCallback.class);
+        String packageName = "testPackage";
+        int userId = 1;
+
+        mCommandQueue.setAgentTask(update, callback, packageName, userId);
+        waitForIdleSync();
+
+        verify(mPodCallback).setAgentTask(eq(update), eq(callback), eq(packageName), eq(userId));
+
+        // WHEN the callback is removed
+        reset(mPodCallback);
+        mCommandQueue.removePodCallback(mPodCallback);
+
+        // THEN it doesn't get subsequent updates
+        mCommandQueue.setAgentTask(update, callback, packageName, userId);
+        waitForIdleSync();
+
+        verify(mPodCallback, never())
+                .setAgentTask(eq(update), eq(callback), eq(packageName), eq(userId));
     }
 }

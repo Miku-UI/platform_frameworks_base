@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025, The Android Open Source Project
+ * Copyright (c) 2026, The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,8 +16,7 @@
 
 package android.service.personalcontext.refiner;
 
-import android.service.personalcontext.hint.ContextHintWrapper;
-import android.service.personalcontext.insight.ContextInsightWrapper;
+import android.app.personalcontext.hint.ContextHintWrapper;
 
 /**
  * Callback for IRefiner#refine.
@@ -27,6 +26,4 @@ import android.service.personalcontext.insight.ContextInsightWrapper;
 interface IRefineCallback {
     @EnforcePermission("PERSONAL_CONTEXT_PUBLISH_HINTS")
     oneway void onHintsRefined(in List<ContextHintWrapper> hints);
-
-    oneway void onUnderstood(in List<ContextInsightWrapper> insights);
 }

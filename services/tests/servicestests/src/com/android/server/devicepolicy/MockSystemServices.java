@@ -16,6 +16,7 @@
 package com.android.server.devicepolicy;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -33,6 +34,7 @@ import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
 import android.app.NotificationManager;
 import android.app.admin.DevicePolicyManager;
+import android.app.admin.DevicePolicyResourcesManager;
 import android.app.backup.IBackupManager;
 import android.app.role.RoleManager;
 import android.app.supervision.SupervisionManagerInternal;
@@ -213,6 +215,8 @@ public class MockSystemServices {
         usbManager = mock(UsbManager.class);
         vpnManager = mock(VpnManager.class);
         devicePolicyManager = mock(DevicePolicyManager.class);
+        DevicePolicyResourcesManager resourcesManager = mock(DevicePolicyResourcesManager.class);
+        when(devicePolicyManager.getResources()).thenReturn(resourcesManager);
         locationManager = mock(LocationManager.class);
         roleManager = realContext.getSystemService(RoleManager.class);
         roleManagerForMock = mock(RoleManagerForMock.class);
@@ -326,8 +330,8 @@ public class MockSystemServices {
         when(userManager.isUserRunning(eq(new UserHandle(userId)))).thenReturn(true);
         when(userManager.getProfileParent(anyInt())).thenAnswer(
                 invocation -> {
-                    final int userId1 = (int) invocation.getArguments()[0];
-                    final UserInfo ui = getUserInfo(userId1);
+                    final int userIdArg = (int) invocation.getArguments()[0];
+                    final UserInfo ui = getUserInfo(userIdArg);
                     return ui == null ? null : getUserInfo(ui.profileGroupId);
                 }
         );
@@ -340,15 +344,26 @@ public class MockSystemServices {
         );
         when(userManager.getProfiles(anyInt())).thenAnswer(
                 invocation -> {
-                    final int userId12 = (int) invocation.getArguments()[0];
-                    return getProfiles(userId12);
+                    final int userIdArg = (int) invocation.getArguments()[0];
+                    return getProfiles(userIdArg);
                 }
         );
         when(userManager.getProfileIdsWithDisabled(anyInt())).thenAnswer(
                 invocation -> {
-                    final int userId13 = (int) invocation.getArguments()[0];
-                    List<UserInfo> profiles = getProfiles(userId13);
+                    final int userIdArg = (int) invocation.getArguments()[0];
+                    List<UserInfo> profiles = getProfiles(userIdArg);
                     return profiles.stream()
+                            .mapToInt(profile -> profile.id)
+                            .toArray();
+                }
+        );
+        when(userManager.getProfileIds(anyInt(), anyBoolean())).thenAnswer(
+                invocation -> {
+                    final int userIdArg = (int) invocation.getArguments()[0];
+                    final boolean enabledOnly = (boolean) invocation.getArguments()[1];
+                    List<UserInfo> profiles = getProfiles(userIdArg);
+                    return profiles.stream()
+                            .filter(profile -> !enabledOnly || profile.isEnabled())
                             .mapToInt(profile -> profile.id)
                             .toArray();
                 }
@@ -526,6 +541,9 @@ public class MockSystemServices {
     public static class RoleManagerForMock {
         public List<String> getRoleHoldersAsUser(String role, UserHandle userHandle) {
             return new ArrayList<>();
+        }
+        public void addRoleHolderAsUser(String role, String packageName, int flags,
+                UserHandle user, Executor executor, java.util.function.Consumer<Boolean> callback) {
         }
     }
 

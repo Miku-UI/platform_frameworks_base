@@ -34,7 +34,7 @@ import com.android.window.flags.Flags;
 import java.io.PrintWriter;
 
 /**
- * Encapsulate policy logic related to app compat display rotation.
+ * Encapsulates policy logic related to app compat display rotation.
  */
 class AppCompatCameraPolicy {
 
@@ -129,6 +129,27 @@ class AppCompatCameraPolicy {
         }
     }
 
+    static void onCameraRotatedForExternalDisplay(@NonNull WindowManagerService wmService,
+            @Surface.Rotation int rotation) {
+        final AppCompatCameraPolicy cameraPolicy = wmService.mAppCompatCameraPolicy;
+        if (cameraPolicy.mSimReqOrientationPolicy != null) {
+            cameraPolicy.mSimReqOrientationPolicy.onCameraRotatedForExternalDisplay(rotation);
+        }
+    }
+
+    static void onActivityDisplayChanged(@NonNull ActivityRecord activity,
+            @Nullable DisplayContent prevDc, @NonNull DisplayContent newDc) {
+        final AppCompatCameraPolicy cameraPolicy = activity.mWmService.mAppCompatCameraPolicy;
+        if (cameraPolicy.mSimReqOrientationPolicy != null) {
+            cameraPolicy.mSimReqOrientationPolicy.onActivityDisplayChanged(activity, prevDc,
+                    newDc);
+        }
+        if (cameraPolicy.mDisplayRotationPolicy != null) {
+            cameraPolicy.mDisplayRotationPolicy.onActivityDisplayChanged(activity, prevDc,
+                    newDc);
+        }
+    }
+
     /**
      * "Refreshes" activity by going through "stopped -> resumed" or "paused -> resumed" cycle.
      * This allows to clear cached values in apps (e.g. display or camera rotation) that influence
@@ -138,7 +159,7 @@ class AppCompatCameraPolicy {
     static void onActivityConfigurationChanging(@NonNull ActivityRecord activity,
             @NonNull Configuration newConfig, @NonNull Configuration lastReportedConfig) {
         final AppCompatCameraPolicy cameraPolicy = activity.mWmService.mAppCompatCameraPolicy;
-        if (cameraPolicy != null && cameraPolicy.mActivityRefresher != null) {
+        if (cameraPolicy.mActivityRefresher != null) {
             cameraPolicy.mActivityRefresher.onActivityConfigurationChanging(activity, newConfig,
                     lastReportedConfig);
         }
@@ -302,7 +323,8 @@ class AppCompatCameraPolicy {
                                 /* mustBeFullscreen */ true))
                 || (cameraPolicy.mSimReqOrientationPolicy != null
                         && cameraPolicy.mSimReqOrientationPolicy
-                                .isCameraRunningAndWindowingModeEligible(activity));
+                                .isCameraRunningAndWindowingModeEligible(activity,
+                                        /* checkOrientation */ false));
     }
 
     static void dump(@NonNull ActivityRecord activity, @NonNull PrintWriter pw,

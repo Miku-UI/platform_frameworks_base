@@ -18,11 +18,10 @@
 
 package com.android.server.permission.access
 
-import android.app.appfunctions.AppFunctionAccessServiceInterface
+import android.app.AppInteractionAccessServiceInterface
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PackageManagerInternal
-import android.content.pm.SignedPackage
 import android.os.SystemProperties
 import android.os.UserHandle
 import android.permission.flags.Flags
@@ -33,7 +32,7 @@ import com.android.server.SystemConfig
 import com.android.server.SystemService
 import com.android.server.appop.AppOpsCheckingServiceInterface
 import com.android.server.permission.PermissionManagerLocal
-import com.android.server.permission.access.appfunction.AppFunctionAccessService
+import com.android.server.permission.access.appinteraction.AppInteractionAccessService
 import com.android.server.permission.access.appop.AppOpService
 import com.android.server.permission.access.collection.*
 import com.android.server.permission.access.immutable.*
@@ -59,7 +58,7 @@ class AccessCheckingService(context: Context) : SystemService(context) {
 
     private lateinit var appOpService: AppOpService
     lateinit var permissionService: PermissionService
-    private lateinit var appFunctionAccessService: AppFunctionAccessService
+    private lateinit var appInteractionAccessService: AppInteractionAccessService
 
     private lateinit var packageManagerInternal: PackageManagerInternal
     private lateinit var packageManagerLocal: PackageManagerLocal
@@ -69,13 +68,13 @@ class AccessCheckingService(context: Context) : SystemService(context) {
     override fun onStart() {
         appOpService = AppOpService(this)
         permissionService = PermissionService(this)
-        appFunctionAccessService = AppFunctionAccessService(this)
+        appInteractionAccessService = AppInteractionAccessService(this)
 
         LocalServices.addService(AppOpsCheckingServiceInterface::class.java, appOpService)
         LocalServices.addService(PermissionManagerServiceInterface::class.java, permissionService)
         LocalServices.addService(
-            AppFunctionAccessServiceInterface::class.java,
-            appFunctionAccessService,
+            AppInteractionAccessServiceInterface::class.java,
+            appInteractionAccessService,
         )
 
         LocalManagerRegistry.addManager(
@@ -120,8 +119,8 @@ class AccessCheckingService(context: Context) : SystemService(context) {
 
         appOpService.initialize()
         permissionService.initialize()
-        if (Flags.appFunctionAccessServiceEnabled()) {
-            appFunctionAccessService.initialize()
+        if (Flags.appInteractionAccessControlEnabled()) {
+            appInteractionAccessService.initialize()
         }
     }
 
@@ -250,10 +249,6 @@ class AccessCheckingService(context: Context) : SystemService(context) {
         }
     }
 
-    internal fun onAgentAllowlistChanged(agentAllowlist: Set<SignedPackage>?) {
-        mutateState { with(policy) { onAgentAllowlistChanged(agentAllowlist) } }
-    }
-
     internal fun onSystemReady() {
         mutateState { with(policy) { onSystemReady() } }
     }
@@ -320,6 +315,5 @@ class AccessCheckingService(context: Context) : SystemService(context) {
         }
     }
 
-    internal fun getSchemePolicy(subjectScheme: String, objectScheme: String): SchemePolicy =
-        policy.getSchemePolicy(subjectScheme, objectScheme)
+    internal fun <T : Policy> getPolicy(policyClass: Class<T>): T = policy.getPolicy(policyClass)
 }

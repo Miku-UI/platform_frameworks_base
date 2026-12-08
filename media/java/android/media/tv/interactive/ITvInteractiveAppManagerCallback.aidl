@@ -16,7 +16,10 @@
 
 package android.media.tv.interactive;
 
+import android.graphics.Bitmap;
+import android.media.tv.interactive.OperatorAppServiceInfo;
 import android.media.tv.interactive.TvInteractiveAppServiceInfo;
+import android.os.Bundle;
 
 /**
  * Interface to receive callbacks from ITvInteractiveAppManager regardless of sessions.
@@ -28,4 +31,8 @@ oneway interface ITvInteractiveAppManagerCallback {
     void onInteractiveAppServiceUpdated(in String iAppServiceId);
     void onTvInteractiveAppServiceInfoUpdated(in TvInteractiveAppServiceInfo tvIAppInfo);
     void onStateChanged(in String iAppServiceId, int type, int state, int err);
+    void onNotifyOperatorAppPackageStatus(in String iAppServiceId, in OperatorAppServiceInfo opAppInfo,
+            int status, in Bundle extra);
+    void onSendOperatorAppIcon(in String iAppServiceId, in OperatorAppServiceInfo opAppInfo,
+            in Bitmap icon);
 }

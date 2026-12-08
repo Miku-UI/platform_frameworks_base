@@ -17,6 +17,7 @@
 package android.hardware.contexthub;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -31,8 +32,6 @@ import java.lang.annotation.RetentionPolicy;
  *
  * <p>This includes data element size and alignment requirements, as well as whether elements in the
  * data flow are of variable or fixed size.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_FMCQ_API)
@@ -51,9 +50,8 @@ public final class DataFlowDataConfig {
 
     /**
      * Format of data sent over a data flow.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = "FORMAT_",

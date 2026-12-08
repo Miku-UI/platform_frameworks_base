@@ -1,0 +1,268 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.server.privatecompute;
+
+import android.annotation.NonNull;
+import android.annotation.UserIdInt;
+import android.annotation.WorkerThread;
+import android.app.privatecompute.AssistantQueryRequest;
+import android.app.privatecompute.AssistantQueryResponse;
+import android.app.privatecompute.EgressRequest;
+import android.app.privatecompute.EgressResponse;
+import android.app.privatecompute.PccSandboxManager;
+import android.content.Context;
+import android.service.personalcontext.hint.ContextHint;
+import android.sysprop.PccProperties;
+import android.util.Log;
+
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.os.BackgroundThread;
+import com.android.server.LocalServices;
+import com.android.server.privatecompute.AssistantQueryEgressValidationProcessor.SessionInfo;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+
+/**
+ * Service that tracks hint counts in-memory, manages active agent sessions,
+ * and validates session integrity during data egress from the PCC sandbox.
+ * It also supports auditing egress requests/responses and automatically
+ * clears expired sessions (older than 24 hours).
+ *
+ * <p>The core validation and auditing logic is delegated to an egress validation processor,
+ * while this service acts as an orchestrator managing the lifecycle, concurrency (executor),
+ * and shared state.
+ *
+ * <p>To prevent memory bloat in system_server, if the total in-memory hint count
+ * across all active sessions combined exceeds 500, the hint payloads of the session
+ * triggering the limit are flushed to a local SQLite database, while the validation
+ * state (the count) remains strictly in memory for maximum performance.
+ *
+ * <p>All operations are strictly scoped by a combined "userId:sessionId" string
+ * (scopedSessionId) to enforce user isolation with maximum simplicity and performance.
+ * Egress validation ('validateSession') remains a 100% pure, non-blocking in-memory
+ * operation under all conditions.
+ *
+ * <p>To recover cleanly from any past system crashes and prevent database bloat,
+ * the database is completely cleared asynchronously during service startup.
+ */
+public final class EgressValidationHelper implements EgressValidationHelperInternal {
+    private static final String TAG = "EgressValidationHelper";
+
+    private final Context mContext;
+    private final Executor mBackgroundExecutor;
+    final Injector mInjector;
+    private final EgressAuditLogger mAuditLogger;
+    private final AssistantQueryEgressValidationProcessor mEgressValidationProcessor;
+    @NonNull
+    private final EgressValidationDatabase mDatabase;
+
+    /**
+     * Constructs a new {@link EgressValidationHelper}.
+     *
+     * @param context The system {@link Context}.
+     */
+    public EgressValidationHelper(
+            final Context context, @NonNull final EgressValidationDatabase database) {
+        this(context, database, new Injector(), BackgroundThread.getExecutor());
+    }
+
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    EgressValidationHelper(
+            final Context context,
+            @NonNull final EgressValidationDatabase database,
+            final Injector injector,
+            final Executor backgroundExecutor) {
+        mContext = context;
+        mDatabase = database;
+        mInjector = injector;
+        mBackgroundExecutor = backgroundExecutor;
+        mAuditLogger = new EgressAuditLogger(this);
+        mEgressValidationProcessor = mInjector.getEgressValidationProcessor(
+                this, mAuditLogger, mBackgroundExecutor);
+    }
+
+    /**
+     * Publishes the {@link EgressValidationHelperInternal} local service.
+     */
+    public void start() {
+        LocalServices.addService(EgressValidationHelperInternal.class, this);
+    }
+
+    /**
+     * Handles user unlocking event to clear stale validation data from previous boots.
+     */
+    void onUserUnlocking(int userId) {
+        // User 0 (USER_SYSTEM) unlocks early on boot; wiping once here clears stale data
+        // from previous boots across all users since the database is shared.
+        if (userId == android.os.UserHandle.USER_SYSTEM) {
+            mBackgroundExecutor.execute(() -> {
+                mDatabase.clearHintsTable();
+                Log.d(TAG, "Successfully pruned all data from SQLite DB on user unlock.");
+            });
+        }
+    }
+
+    @NonNull
+    EgressValidationDatabase getDatabase() {
+        return mDatabase;
+    }
+
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    @WorkerThread
+    @Override
+    public void pruneStaleData() {
+        mEgressValidationProcessor.pruneStaleData();
+    }
+
+
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    Map<String, SessionInfo> getActiveSessionsForTesting() {
+        return mEgressValidationProcessor.getActiveSessionsForTesting();
+    }
+
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    int getTotalInMemoryHintsForTesting() {
+        return mEgressValidationProcessor.getTotalInMemoryHintsForTesting();
+    }
+
+    /**
+     * Starts a new egress session by generating a random UUID.
+     * Does not store the session ID locally.
+     */
+    @NonNull
+    @Override
+    public String startSession() {
+        String sessionId = UUID.randomUUID().toString();
+        Log.d(TAG, "Generated new session ID: " + sessionId);
+        return sessionId;
+    }
+
+    // Delegates streaming logic to the processor.
+    @Override
+    public boolean streamHints(
+            @UserIdInt final int userId,
+            @NonNull final String sessionId,
+            @NonNull final List<ContextHint> hints) {
+        if (sessionId == null || hints == null) {
+            Log.w(TAG, "streamHints: Null parameters provided");
+            return false;
+        }
+
+        return mEgressValidationProcessor.onStreamHints(userId, sessionId, hints);
+    }
+
+    @Override
+    public void onEgressSuccess(
+            @UserIdInt final int userId,
+            final int callingUid,
+            final int targetUid,
+            @NonNull final String packageName,
+            @NonNull final EgressRequest<?> request) {
+        if (request == null) {
+            Log.w(TAG, "onEgressSuccess: request is null");
+            return;
+        }
+        if (request instanceof AssistantQueryRequest) {
+            mEgressValidationProcessor.onEgressSuccess(
+                    userId, callingUid, targetUid, packageName, (AssistantQueryRequest) request);
+        } else {
+            Log.w(TAG, "onEgressSuccess: Unsupported request type: "
+                    + request.getClass().getName());
+        }
+    }
+
+    @Override
+    public void onQueryResponseReceived(
+            @UserIdInt final int userId,
+            final int callingUid,
+            final int targetUid,
+            @NonNull final String packageName,
+            @NonNull final EgressRequest<?> request,
+            @NonNull final EgressResponse response) {
+        if (request == null || response == null) {
+            Log.w(TAG, "onQueryResponseReceived: Null parameters provided");
+            return;
+        }
+        if (request instanceof AssistantQueryRequest
+                && response instanceof AssistantQueryResponse) {
+            mEgressValidationProcessor.onQueryResponseReceived(
+                    userId, callingUid, targetUid, packageName,
+                    (AssistantQueryRequest) request,
+                    (AssistantQueryResponse) response);
+        } else {
+            Log.w(TAG, "onQueryResponseReceived: Unsupported request/response types: "
+                    + request.getClass().getName() + ", " + response.getClass().getName());
+        }
+    }
+
+    @Override
+    public void endSession(@UserIdInt final int userId, @NonNull final String sessionId) {
+        if (sessionId == null) {
+            Log.w(TAG, "endSession: Null parameters provided");
+            return;
+        }
+        mEgressValidationProcessor.onEndSession(userId, sessionId);
+    }
+
+    @Override
+    public boolean validateSession(
+            @UserIdInt final int userId,
+            @NonNull final String sessionId) {
+        if (sessionId == null) {
+            Log.w(TAG, "validateSession: sessionId is null");
+            return false;
+        }
+        return mEgressValidationProcessor.onValidateSession(userId, sessionId);
+    }
+
+    /**
+     * Injector class for dependency injection, allowing mocking of internal
+     * components (like database and processors) in unit tests.
+     */
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+    public static class Injector {
+        PccSandboxManagerInternal getPccSandboxManagerInternal() {
+            return LocalServices.getService(PccSandboxManagerInternal.class);
+        }
+
+        boolean auditModeEnabled() {
+            return PccProperties.audit_mode_enabled().orElse(false);
+        }
+
+        int getAuditModeStatus() {
+            return PccProperties.audit_mode_status()
+                    .map(status -> switch (status) {
+                        case OFF -> PccSandboxManager.STATUS_OFF;
+                        case LIMITED -> PccSandboxManager.STATUS_LIMITED;
+                        case ALL -> PccSandboxManager.STATUS_ALL;
+                        default -> PccSandboxManager.STATUS_LIMITED;
+                    })
+                    .orElse(PccSandboxManager.STATUS_LIMITED);
+        }
+
+        AssistantQueryEgressValidationProcessor getEgressValidationProcessor(
+                EgressValidationHelper egressValidationHelper,
+                EgressAuditLogger auditLogger,
+                Executor executor) {
+            return new AssistantQueryEgressValidationProcessor(
+                    egressValidationHelper, auditLogger, executor);
+        }
+    }
+}

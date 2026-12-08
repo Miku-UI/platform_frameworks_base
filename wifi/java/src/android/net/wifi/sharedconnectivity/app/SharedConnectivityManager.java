@@ -17,6 +17,7 @@
 package android.net.wifi.sharedconnectivity.app;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -68,8 +69,6 @@ import java.util.concurrent.Executor;
  * {@link SharedConnectivityClientCallback#onServiceConnected()}
  * and {@link SharedConnectivityClientCallback#onServiceDisconnected()} or if
  * {@link SharedConnectivityClientCallback#onRegisterCallbackFailed} was called.
- *
- * @hide
  */
 @SystemApi
 public class SharedConnectivityManager {
@@ -227,8 +226,8 @@ public class SharedConnectivityManager {
      *
      * @return An instance of {@link SharedConnectivityManager} or null if the shared connectivity
      * service is not found.
-     * @hide
      */
+    @Hide
     @Nullable
     public static SharedConnectivityManager create(@NonNull Context context) {
         Resources resources = context.getResources();
@@ -250,9 +249,6 @@ public class SharedConnectivityManager {
         return null;
     }
 
-    /**
-     * @hide
-     */
     @SuppressLint("ManagerLookup")
     @TestApi
     @Nullable
@@ -354,7 +350,12 @@ public class SharedConnectivityManager {
                 // In direct boot mode, register receiver as the trigger point.
                 IntentFilter intentFilter = new IntentFilter();
                 intentFilter.addAction(Intent.ACTION_USER_UNLOCKED);
-                mContext.registerReceiver(mBroadcastReceiver, intentFilter);
+                if (Flags.fixMainThreadBlockingOnFirstUnlock()) {
+                    mContext.registerReceiver(mBroadcastReceiver, intentFilter,
+                            /* broadcastPermission = */ null, mBackgroundHandler);
+                } else {
+                    mContext.registerReceiver(mBroadcastReceiver, intentFilter);
+                }
             } else {
                 if (mRetryCredit > 0) {
                     Log.i(TAG, "bindService failed, schedule to retry, mRetryCredit="
@@ -407,21 +408,21 @@ public class SharedConnectivityManager {
         public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())) {
                 Log.i(TAG, "onReceive: ACTION_USER_UNLOCKED");
-                context.unregisterReceiver(mBroadcastReceiver);
-                if (Flags.fixMainThreadBlockingOnFirstUnlock()) {
-                    mBackgroundHandler.post(SharedConnectivityManager.this::bind);
-                } else {
-                    bind();
+                try {
+                    // Unregister the broadcast receiver.
+                    context.unregisterReceiver(mBroadcastReceiver);
+                } catch (IllegalArgumentException e) {
+                    // This is fine, it means the receiver was never registered or was already
+                    // unregistered.
+                    Log.e(TAG, "Exception in unregisterReceiver", e);
                 }
+                bind();
             } else {
                 Log.w(TAG, "onReceive: unexpected action, value=" + intent.getAction());
             }
         }
     };
 
-    /**
-     * @hide
-     */
     @TestApi
     @NonNull
     @SuppressLint("UnflaggedApi") // Exempt: Test API for already shipped feature
@@ -431,28 +432,42 @@ public class SharedConnectivityManager {
 
     private void registerCallbackInternal(SharedConnectivityClientCallback callback,
             SharedConnectivityCallbackProxy proxy) {
-        try {
-            mService.registerCallback(proxy);
+        if (Flags.fixMainThreadBlockingOnFirstUnlock()) {
+            ISharedConnectivityService service = mService;
+            mBackgroundHandler.post(() -> {
+                try {
+                    if (service != null) {
+                        service.registerCallback(proxy);
+                    }
+                } catch (RemoteException e) {
+                    Log.e(TAG, "Exception in registerCallback", e);
+                    synchronized (mProxyDataLock) {
+                        mProxyMap.remove(callback);
+                    }
+                    callback.onRegisterCallbackFailed(e);
+                }
+            });
             synchronized (mProxyDataLock) {
                 mProxyMap.put(callback, proxy);
             }
-        } catch (RemoteException e) {
-            Log.e(TAG, "Exception in registerCallback", e);
-            callback.onRegisterCallbackFailed(e);
+        } else {
+            try {
+                mService.registerCallback(proxy);
+                synchronized (mProxyDataLock) {
+                    mProxyMap.put(callback, proxy);
+                }
+            } catch (RemoteException e) {
+                Log.e(TAG, "Exception in registerCallback", e);
+                callback.onRegisterCallbackFailed(e);
+            }
         }
     }
 
-    /**
-     * @hide
-     */
     @TestApi
     public void setService(@Nullable IInterface service) {
         mService = (ISharedConnectivityService) service;
     }
 
-    /**
-     * @hide
-     */
     @TestApi
     @Nullable
     public ServiceConnection getServiceConnection() {
@@ -461,7 +476,6 @@ public class SharedConnectivityManager {
 
     /**
      * NonNull when {@link Flags#fixMainThreadBlockingOnFirstUnlock()} is enabled.
-     * @hide
      */
     @TestApi
     @SuppressLint("UnflaggedApi")
@@ -514,6 +528,7 @@ public class SharedConnectivityManager {
             @NonNull SharedConnectivityClientCallback callback) {
         Objects.requireNonNull(executor, "executor cannot be null");
         Objects.requireNonNull(callback, "callback cannot be null");
+        checkPermissions();
 
         if (isCallbackRegistered(callback)) {
             Log.e(TAG, "Callback already registered");
@@ -556,6 +571,7 @@ public class SharedConnectivityManager {
     public boolean unregisterCallback(
             @NonNull SharedConnectivityClientCallback callback) {
         Objects.requireNonNull(callback, "callback cannot be null");
+        checkPermissions();
 
         if (!isCallbackRegistered(callback)) {
             Log.e(TAG, "Callback not found, cannot unregister");
@@ -587,6 +603,32 @@ public class SharedConnectivityManager {
             return true;
         }
 
+        if (Flags.fixMainThreadBlockingOnFirstUnlock()) {
+            SharedConnectivityCallbackProxy proxy;
+            boolean shouldUnbind;
+            synchronized (mProxyDataLock) {
+                proxy = mProxyMap.remove(callback);
+                shouldUnbind = mProxyMap.isEmpty();
+            }
+            if (proxy != null) {
+                ISharedConnectivityService service = mService;
+                mBackgroundHandler.post(() -> {
+                    try {
+                        if (service != null) {
+                            service.unregisterCallback(proxy);
+                        }
+                    } catch (RemoteException e) {
+                        Log.e(TAG, "Exception in unregisterCallback", e);
+                    }
+                });
+            }
+            if (shouldUnbind) {
+                mBackgroundHandler.post(this::unbind);
+                mService = null;
+            }
+            return true;
+        }
+
         try {
             boolean shouldUnbind;
             synchronized (mProxyDataLock) {
@@ -595,12 +637,7 @@ public class SharedConnectivityManager {
                 shouldUnbind = mProxyMap.isEmpty();
             }
             if (shouldUnbind) {
-                if (Flags.fixMainThreadBlockingOnFirstUnlock()) {
-                    mBackgroundHandler.post(this::unbind);
-                    mService = null;
-                } else {
-                    unbind();
-                }
+                unbind();
             }
         } catch (RemoteException e) {
             Log.e(TAG, "Exception in unregisterCallback", e);
@@ -843,6 +880,16 @@ public class SharedConnectivityManager {
             Log.e(TAG, "Exception in getKnownNetworkConnectionStatus", e);
         }
         return null;
+    }
+
+    private void checkPermissions() {
+        if (mContext.checkSelfPermission(android.Manifest.permission.NETWORK_SETTINGS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && mContext.checkSelfPermission(android.Manifest.permission.NETWORK_SETUP_WIZARD)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            throw new SecurityException("Calling process must have NETWORK_SETTINGS or"
+                    + " NETWORK_SETUP_WIZARD permission");
+        }
     }
 
     /**

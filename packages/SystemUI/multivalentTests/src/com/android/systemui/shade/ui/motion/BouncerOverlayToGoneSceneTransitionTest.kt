@@ -17,7 +17,6 @@
 package com.android.systemui.shade.ui.motion
 
 import android.content.res.mainResources
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.MotionTest
 import android.testing.TestableLooper.RunWithLooper
 import androidx.compose.runtime.Composable
@@ -32,8 +31,6 @@ import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.featureOfElement
 import com.android.compose.snapshot.ObserveReadsRoot
 import com.android.compose.theme.PlatformTheme
-import com.android.keyguard.dagger.KeyguardStatusBarViewComponent
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.authentication.data.repository.FakeAuthenticationRepository
 import com.android.systemui.authentication.data.repository.fakeAuthenticationRepository
@@ -41,27 +38,23 @@ import com.android.systemui.authentication.domain.interactor.authenticationInter
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.biometrics.authController
 import com.android.systemui.bouncer.ui.composable.Bouncer
-import com.android.systemui.bouncer.ui.composable.BouncerOverlay
 import com.android.systemui.bouncer.ui.composable.BouncerSceneContainer
-import com.android.systemui.bouncer.ui.viewmodel.BouncerOverlayContentViewModel
-import com.android.systemui.bouncer.ui.viewmodel.BouncerUserActionsViewModel
-import com.android.systemui.bouncer.ui.viewmodel.bouncerOverlayContentViewModel
-import com.android.systemui.bouncer.ui.viewmodel.bouncerUserActionsViewModel
+import com.android.systemui.bouncer.ui.composable.bouncerOverlay
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
 import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.keyguard.domain.interactor.biometricUnlockInteractor
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.keyguard.ui.composable.LockscreenContent
 import com.android.systemui.keyguard.ui.composable.LockscreenScene
+import com.android.systemui.keyguard.ui.composable.elements.notificationStackElementProvider
 import com.android.systemui.keyguard.ui.lockscreen.content.lockscreenContent
-import com.android.systemui.keyguard.ui.lockscreen.elementproviders.keyguardStatusBarViewComponentFactory
 import com.android.systemui.keyguard.ui.viewmodel.LockscreenUserActionsViewModel
 import com.android.systemui.keyguard.ui.viewmodel.lockscreenUserActionsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.sceneContainerTransitions
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneTransitionsBuilder
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.sceneDataSourceDelegator
@@ -77,21 +70,18 @@ import com.android.systemui.shade.domain.interactor.shadeModeInteractor
 import com.android.systemui.shade.ui.composable.WithStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.notificationScrollView
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.notificationsPlaceholderViewModelFactory
+import com.android.systemui.statusbar.notification.ui.viewbinder.sharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.BiometricUnlockController
-import com.android.systemui.statusbar.phone.KeyguardStatusBarViewController
-import com.android.systemui.statusbar.phone.systemUIDialogDotFactory
 import com.android.systemui.statusbar.phone.ui.tintedIconManagerFactory
 import com.android.systemui.testKosmos
 import com.android.systemui.window.data.repository.fakeWindowRootViewBlurRepository
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import platform.test.motion.compose.ComposeRecordingSpec
 import platform.test.motion.compose.MotionControl
@@ -118,21 +108,8 @@ class BouncerOverlayToGoneSceneTransitionTest : SysuiTestCase() {
             override fun create() = kosmos.lockscreenUserActionsViewModel
         }
 
-    private val keyguardStatusBarViewComponentFactory: KeyguardStatusBarViewComponent.Factory =
-        kosmos.keyguardStatusBarViewComponentFactory
-
-    private val keyguardStatusBarViewComponent: KeyguardStatusBarViewComponent =
-        mock<KeyguardStatusBarViewComponent>()
-    private val keyguardStatusBarViewController: KeyguardStatusBarViewController =
-        mock<KeyguardStatusBarViewController>()
-
     @Before
     fun setup() {
-        whenever(keyguardStatusBarViewComponentFactory.build(any(), any()))
-            .thenReturn(keyguardStatusBarViewComponent)
-        whenever(keyguardStatusBarViewComponent.keyguardStatusBarViewController)
-            .thenReturn(keyguardStatusBarViewController)
-
         // with mock, the default value of scaleFactor is 0.
         // this affects the size of lockscreen clock and lock icon.
         // setting this to positive value ensures these are visible.
@@ -145,28 +122,14 @@ class BouncerOverlayToGoneSceneTransitionTest : SysuiTestCase() {
             lockscreenContent = { kosmos.lockscreenContent },
         )
 
-    private val bouncerUserActionsViewModelFactory =
-        object : BouncerUserActionsViewModel.Factory {
-            override fun create() = kosmos.bouncerUserActionsViewModel
-        }
-
-    private val bouncerOverlayContentViewModelFactory =
-        object : BouncerOverlayContentViewModel.Factory {
-            override fun create() = kosmos.bouncerOverlayContentViewModel
-        }
-
-    private val bouncerOverlay =
-        BouncerOverlay(
-            actionsViewModelFactory = bouncerUserActionsViewModelFactory,
-            contentViewModelFactory = bouncerOverlayContentViewModelFactory,
-            dialogFactory = kosmos.systemUIDialogDotFactory,
-        )
+    private val bouncerOverlay = kosmos.bouncerOverlay
 
     private val goneScene =
         GoneScene(
             notificationStackScrollView = { kosmos.notificationScrollView },
             notificationsPlaceholderViewModelFactory =
                 kosmos.notificationsPlaceholderViewModelFactory,
+            notificationStackElementProvider = { kosmos.notificationStackElementProvider },
             viewModelFactory =
                 object : GoneUserActionsViewModel.Factory {
                     override fun create(): GoneUserActionsViewModel {
@@ -179,7 +142,6 @@ class BouncerOverlayToGoneSceneTransitionTest : SysuiTestCase() {
         )
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_MOBILE_ICON_KAIROS)
     fun swipeUpFromLockScreenToBouncerAndUnlockToGoneScene_recordingBouncerAndLockScreenContentAplha() {
         motionTestRule.runTest(60.seconds) {
             kosmos.enableSingleShade()
@@ -207,7 +169,9 @@ class BouncerOverlayToGoneSceneTransitionTest : SysuiTestCase() {
                                 )
                                 kosmos.biometricUnlockInteractor.setBiometricUnlockState(
                                     unlockStateInt = BiometricUnlockController.MODE_DISMISS,
-                                    biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                                    biometricUnlockSource =
+                                        BiometricUnlockSource.FINGERPRINT_SENSOR,
+                                    userId = 0,
                                 )
                                 awaitCondition { kosmos.deviceEntryInteractor.isUnlocked.value }
                                 motionTestRule.toolkit.composeContentTestRule.runOnUiThread {
@@ -265,9 +229,11 @@ class BouncerOverlayToGoneSceneTransitionTest : SysuiTestCase() {
                         sceneByKey =
                             mapOf(Scenes.Lockscreen to lockscreenScene, Scenes.Gone to goneScene),
                         initialSceneKey = Scenes.Lockscreen,
-                        transitionsBuilder = kosmos.sceneContainerTransitions,
+                        transitionsBuilder = kosmos.sceneTransitionsBuilder,
                         overlayByKey = mapOf(Overlays.Bouncer to bouncerOverlay),
                         dataSourceDelegator = kosmos.sceneDataSourceDelegator,
+                        sharedNotificationContainerBinderNotifier =
+                            kosmos.sharedNotificationContainerBinderNotifier,
                         sceneJankMonitorFactory = kosmos.sceneJankMonitorFactory,
                         sceneTransitionLatencyMonitor = kosmos.sceneTransitionLatencyMonitor,
                         onTransitionStart = { transition, animationScope ->

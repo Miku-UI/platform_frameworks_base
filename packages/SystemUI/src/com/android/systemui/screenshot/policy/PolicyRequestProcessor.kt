@@ -26,7 +26,9 @@ import android.os.UserHandle
 import android.util.Log
 import android.view.WindowManager.TAKE_SCREENSHOT_FULLSCREEN
 import android.view.WindowManager.TAKE_SCREENSHOT_PROVIDED_IMAGE
-import com.android.systemui.Flags.screenshotDisableLongScreenshotForSystemShade
+import android.window.ScreenCapture.ScreenCaptureParams.FLAG_MOUSE_CURSOR
+import android.window.ScreenCapture.ScreenCaptureParams.FLAG_SCREENSHOT_UI
+import com.android.systemui.Flags.screenshotExcludeLayers
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.screencapture.record.domain.interactor.ScreenCaptureRecordFeaturesInteractor
 import com.android.systemui.screenshot.ImageCapture
@@ -57,29 +59,28 @@ class PolicyRequestProcessor(
     private val screenCaptureRecordFeaturesInteractor: ScreenCaptureRecordFeaturesInteractor,
 ) : ScreenshotRequestProcessor {
     override suspend fun process(original: ScreenshotData): ScreenshotData {
-
-        if (original.type == TAKE_SCREENSHOT_PROVIDED_IMAGE) {
-            // The request contains an already captured screenshot, accept it as is.
-            Log.i(TAG, "Screenshot bitmap provided. No modifications applied.")
-            return original
-        }
         val displayContent = displayTasks.getDisplayContent(original.displayId)
-        val original =
+
+        val screenshotData =
             if (
-                (screenshotDisableLongScreenshotForSystemShade() &&
-                    displayContent.systemUiState.shadeExpanded) ||
-                    screenCaptureRecordFeaturesInteractor.isLargeScreenScreencaptureEnabled
+                screenCaptureRecordFeaturesInteractor.isLargeScreen ||
+                    displayContent.systemUiState.shadeExpanded
             ) {
-                // Suppress long screenshot if the shade is expanded or large-screen capture
-                // is enabled; ScreenshotController will hide the long screenshot chip.
+                Log.d(TAG, "Suppressing long screenshot")
                 original.copy(suppressLongScreenshot = true)
             } else {
                 original
             }
 
+        if (screenshotData.type == TAKE_SCREENSHOT_PROVIDED_IMAGE) {
+            // The request contains an already captured screenshot, accept it as is.
+            Log.i(TAG, "Screenshot bitmap provided. No modifications applied.")
+            return screenshotData
+        }
+
         Log.i(TAG, "Applying screenshot policy....")
         val type = policy.apply(displayContent, defaultComponent, defaultOwner)
-        return modify(original, type)
+        return modify(screenshotData, type)
     }
 
     /** Produce a new [ScreenshotData] using [CaptureParameters] */
@@ -196,6 +197,14 @@ class PolicyRequestProcessor(
 
     /** TODO: Move to ImageCapture (existing function is non-suspending) */
     private suspend fun captureDisplay(displayId: Int): Bitmap? {
-        return withContext(background) { capture.captureDisplay(displayId) }
+        val exclusionMask =
+            if (screenshotExcludeLayers()) {
+                FLAG_SCREENSHOT_UI or FLAG_MOUSE_CURSOR
+            } else {
+                0
+            }
+        return withContext(background) {
+            capture.captureDisplay(displayId, exclusionMask = exclusionMask)
+        }
     }
 }

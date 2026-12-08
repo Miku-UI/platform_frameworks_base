@@ -21,9 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Rect
-import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.scene.content.state.TransitionState
-import com.android.systemui.Flags
+import com.android.systemui.clock.domain.interactor.ClockInteractor
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.keyguard.ui.transitions.BlurConfig
@@ -34,25 +33,28 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.SceneInteractor.HideOverlayCommand.HideSome
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.scene.shared.model.TransitionKeys.SlightlyFasterShadeTransition
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
-import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
+import com.android.systemui.shared.Flags.enableSurfaceShadow
 import com.android.systemui.statusbar.core.StatusBarForDesktop
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationsPlaceholderViewModel
 import com.android.systemui.statusbar.ui.SystemBarUtilsState
+import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
@@ -68,20 +70,22 @@ import kotlinx.coroutines.withContext
 class NotificationsShadeOverlayContentViewModel
 @AssistedInject
 constructor(
-    @Main private val mainDispatcher: CoroutineDispatcher,
+    @param:Main private val mainDispatcher: CoroutineDispatcher,
     val shadeHeaderViewModelFactory: ShadeHeaderViewModel.Factory,
     val notificationsPlaceholderViewModelFactory: NotificationsPlaceholderViewModel.Factory,
-    @ShadeDisplayAware private val resources: Resources,
-    @ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
+    @param:ShadeDisplayAware private val resources: Resources,
+    @param:ShadeDisplayAware private val systemBarUtilsState: SystemBarUtilsState,
     desktopInteractor: DesktopInteractor,
     val sceneInteractor: SceneInteractor,
     private val shadeInteractor: ShadeInteractor,
     private val shadeModeInteractor: ShadeModeInteractor,
     private val mediaCarouselInteractor: MediaCarouselInteractor,
+    private val clockInteractor: ClockInteractor,
     val mediaViewModelFactory: MediaViewModel.Factory,
     private val blurConfig: BlurConfig,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
+    selectedUserInteractor: SelectedUserInteractor,
 ) : HydratedActivatable() {
 
     /**
@@ -120,22 +124,49 @@ constructor(
      * render a fully-opaque shade container (`false`).
      */
     val isTransparencyEnabled: Boolean by
-        if (Flags.notificationShadeBlur()) {
-                windowRootViewBlurInteractor.isBlurCurrentlySupported
-            } else {
-                MutableStateFlow(false)
+        windowRootViewBlurInteractor.isBlurCurrentlySupported
+            .map { it && windowRootViewBlurInteractor.isBlurredWallpaperOnShadeSupported }
+            .hydratedStateOf(
+                initialValue =
+                    windowRootViewBlurInteractor.isBlurCurrentlySupported.value &&
+                        windowRootViewBlurInteractor.isBlurredWallpaperOnShadeSupported
+            )
+
+    /** Whether to add a shadow to the notifications shade overlay. */
+    private val addShadowInternal by
+        combine(
+                selectedUserInteractor.isCurrentUserHeadlessSystemUser,
+                windowRootViewBlurInteractor.isBlurCurrentlySupported,
+            ) { isHsu, isBlurSupported ->
+                isHsu && !isBlurSupported
             }
-            .hydratedStateOf()
+            .hydratedStateOf(
+                initialValue =
+                    selectedUserInteractor.isCurrentUserHeadlessSystemUser.value &&
+                        !windowRootViewBlurInteractor.isBlurCurrentlySupported.value
+            )
 
-    /**
-     * The horizontal alignment of the notifications shade panel. Ignored on narrow screens, where
-     * the panel is always center-aligned.
-     */
-    val alignmentOnWideScreens: Alignment.Horizontal by
-        shadeModeInteractor.notificationStackHorizontalAlignment.hydratedStateOf(
-            initialValue = Alignment.Start
-        )
+    val addShadow: Boolean
+        get() =
+            if (enableSurfaceShadow()) {
+                resources.getBoolean(com.android.internal.R.bool.config_enableSurfaceShadow)
+            } else {
+                addShadowInternal
+            }
 
+    @Deprecated(
+        "Remove once unified_shade_dimensions is enabled by default",
+        ReplaceWith("ShadeDimens.Notifications.horizontalAlignment"),
+    )
+    val alignmentOnWideScreens: Alignment.Horizontal
+        get() = shadeModeInteractor.notificationStackHorizontalAlignment
+
+    /** @see ShadeModeInteractor.isDualShade */
+    val isDualShade: Boolean
+        get() = shadeModeInteractor.isDualShade
+
+    /** @see SystemBarUtilsState.statusBarHeight */
+    @Deprecated("Remove once unified_shade_dimensions is enabled by default")
     val statusBarHeightPx: Int by
         systemBarUtilsState.statusBarHeight.hydratedStateOf(
             traceName = "NotificationsShadeOverlayContentViewModel#statusBarHeight",
@@ -165,37 +196,38 @@ constructor(
 
     fun onMediaSwipeToDismiss() = mediaCarouselInteractor.onSwipeToDismiss()
 
-    override suspend fun onActivated() {
-        coroutineScope {
-            launch {
-                shadeInteractor.isShadeTouchable
-                    .distinctUntilChanged()
-                    .filter { !it }
-                    .collect {
-                        withContext(mainDispatcher) {
-                            shadeInteractor.collapseNotificationsShade(
-                                loggingReason = "device became non-interactive"
-                            )
-                        }
-                    }
+    /**
+     * Monitors changes to the shade touchable state that would make this overlay stale, and
+     * collapses it as necessary.
+     *
+     * Since this should only run while the overlay is shown, it shouldn't be part of
+     * [onActivated()] while this overlay uses `alwaysCompose`.
+     */
+    suspend fun detectIsShadeTouchable() {
+        shadeInteractor.isShadeTouchable
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                withContext(mainDispatcher) {
+                    shadeInteractor.collapseNotificationsShade(
+                        loggingReason = "device became non-interactive"
+                    )
+                }
             }
+        awaitCancellation()
+    }
 
-            // TODO(b/458409871): Does this need to be moved to a detectShadeModeChanges function,
-            //  just like the QuickSettingsShadeOverlayContentViewModel, now that the ShadeScene is
-            //  always composed?
-            launch {
-                shadeModeInteractor.shadeMode
-                    .filter { it !is ShadeMode.Dual }
-                    .distinctUntilChanged()
-                    .collect {
-                        withContext(mainDispatcher) {
-                            sceneInteractor.snapToScene(
-                                Scenes.Shade,
-                                loggingReason = "Fold or rotate while on notifications shade",
-                            )
-                        }
-                    }
-            }
+    /**
+     * Notifies that this overlay may need to be replaced by a scene. This can happen when the
+     * device is folded.
+     */
+    fun replaceOverlayIfStale() {
+        if (!isDualShade && Overlays.NotificationsShade in sceneInteractor.currentOverlaysAsState) {
+            sceneInteractor.snapToScene(
+                Scenes.Shade,
+                loggingReason = "Fold while on notifications shade",
+                hideOverlays = HideSome(Overlays.NotificationsShade),
+            )
         }
     }
 
@@ -203,17 +235,24 @@ constructor(
         shadeInteractor.collapseNotificationsShade(loggingReason = "shade scrim clicked")
     }
 
+    fun onClockClicked() {
+        shadeInteractor.collapseNotificationsShade(
+            loggingReason = "shade clock clicked",
+            transitionKey = SlightlyFasterShadeTransition,
+        )
+        clockInteractor.launchClockActivity()
+    }
+
     /** Notifies that the bounds of the shade panel have changed. */
     fun onShadeOverlayBoundsChanged(bounds: Rect?) {
-        val boundsRect =
-            bounds?.let {
-                android.graphics.Rect(
-                    it.left.roundToInt(),
-                    it.top.roundToInt(),
-                    it.right.roundToInt(),
-                    it.bottom.roundToInt(),
-                )
-            }
+        val boundsRect = bounds?.let {
+            android.graphics.Rect(
+                it.left.roundToInt(),
+                it.top.roundToInt(),
+                it.right.roundToInt(),
+                it.bottom.roundToInt(),
+            )
+        }
         shadeInteractor.setShadeOverlayBounds(boundsRect)
     }
 

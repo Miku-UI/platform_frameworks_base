@@ -42,7 +42,7 @@ import com.android.server.display.brightness.strategy.OffloadBrightnessStrategy;
 import com.android.server.display.brightness.strategy.OverrideBrightnessStrategy;
 import com.android.server.display.brightness.strategy.ScreenOffBrightnessStrategy;
 import com.android.server.display.brightness.strategy.TemporaryBrightnessStrategy;
-import com.android.server.display.feature.DisplayManagerFlags;
+import com.android.server.display.feature.flags.Flags;
 
 import java.io.PrintWriter;
 
@@ -96,9 +96,6 @@ public class DisplayBrightnessStrategySelector {
     @VisibleForTesting
     final DisplayBrightnessStrategy[] mDisplayBrightnessStrategies;
 
-    @NonNull
-    private final DisplayManagerFlags mDisplayManagerFlags;
-
     // We take note of the old brightness strategy so that we can know when the strategy changes.
     private String mOldBrightnessStrategyName;
 
@@ -110,14 +107,13 @@ public class DisplayBrightnessStrategySelector {
      * The constructor of DozeBrightnessStrategy.
      */
     public DisplayBrightnessStrategySelector(Context context, Injector injector, int displayId,
-            DisplayManagerFlags flags, DisplayDeviceConfig config) {
+            DisplayDeviceConfig config) {
         if (injector == null) {
             injector = new Injector();
         }
         mContext = context;
-        mDisplayManagerFlags = flags;
         mDisplayId = displayId;
-        mDozeBrightnessStrategy = injector.getDozeBrightnessStrategy(mDisplayManagerFlags, context,
+        mDozeBrightnessStrategy = injector.getDozeBrightnessStrategy(context,
                 displayId, BrightnessUtils.clampAbsoluteBrightness(
                         config.getDefaultDozeBrightness()));
         mScreenOffBrightnessStrategy = injector.getScreenOffBrightnessStrategy();
@@ -126,10 +122,9 @@ public class DisplayBrightnessStrategySelector {
         mBoostBrightnessStrategy = injector.getBoostBrightnessStrategy();
         mFollowerBrightnessStrategy = injector.getFollowerBrightnessStrategy(displayId);
         mInvalidBrightnessStrategy = injector.getInvalidBrightnessStrategy();
-        mAutomaticBrightnessStrategy = injector.getAutomaticBrightnessStrategy(context, displayId,
-                                mDisplayManagerFlags);
+        mAutomaticBrightnessStrategy = injector.getAutomaticBrightnessStrategy(context, displayId);
         mAutoBrightnessFallbackStrategy = injector.getAutoBrightnessFallbackStrategy();
-        mOffloadBrightnessStrategy = injector.getOffloadBrightnessStrategy(mDisplayManagerFlags);
+        mOffloadBrightnessStrategy = injector.getOffloadBrightnessStrategy();
         mFallbackBrightnessStrategy = injector.getFallbackBrightnessStrategy();
         mDisplayBrightnessStrategies = new DisplayBrightnessStrategy[]{mInvalidBrightnessStrategy,
                 mScreenOffBrightnessStrategy, mDozeBrightnessStrategy, mFollowerBrightnessStrategy,
@@ -165,9 +160,12 @@ public class DisplayBrightnessStrategySelector {
         } else if (displayPowerRequest.boostScreenBrightness) {
             displayBrightnessStrategy = mBoostBrightnessStrategy;
         } else if (BrightnessUtils.isValidBrightnessValue(
-                displayPowerRequest.screenBrightnessOverride)
-                || BrightnessUtils.isValidBrightnessValue(
-                        mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())) {
+                displayPowerRequest.screenBrightnessOverride)) {
+            displayBrightnessStrategy = mOverrideBrightnessStrategy;
+        } else if (BrightnessUtils.isValidBrightnessValue(
+                        mOverrideBrightnessStrategy.getWindowManagerBrightnessOverride())
+                && !(Flags.brightnessSliderConstraintBypass()
+                        && strategySelectionRequest.isAppOverrideBypassed())) {
             displayBrightnessStrategy = mOverrideBrightnessStrategy;
         } else if (BrightnessUtils.isValidBrightnessValue(
                 mTemporaryBrightnessStrategy.getTemporaryScreenBrightness())) {
@@ -181,7 +179,24 @@ public class DisplayBrightnessStrategySelector {
         } else if (isAutoBrightnessFallbackStrategyValid()) {
             displayBrightnessStrategy = mAutoBrightnessFallbackStrategy;
         } else {
-                displayBrightnessStrategy = mFallbackBrightnessStrategy;
+            displayBrightnessStrategy = mFallbackBrightnessStrategy;
+            if (mAutomaticBrightnessStrategy != null
+                    && mAutomaticBrightnessStrategy.shouldUseAutoBrightness()) {
+                // If auto-brightness is enabled in settings, the fallback is either due to
+                // stylus usage or some invalid state (e.g. display off, doze disabled).
+                if (strategySelectionRequest.isStylusBeingUsed()) {
+                    mFallbackBrightnessStrategy.setFallbackReason(
+                            BrightnessReason.FALLBACK_REASON_STYLUS_IN_USE);
+                } else {
+                    mFallbackBrightnessStrategy.setFallbackReason(
+                            mAutomaticBrightnessStrategy.getReasonForInvalid());
+                }
+            } else {
+                // If auto-brightness is disabled in settings, this is the primary reason
+                // we fall back, even if other conditions (like stylus) are also true.
+                mFallbackBrightnessStrategy.setFallbackReason(
+                        BrightnessReason.FALLBACK_REASON_SETTINGS_DISABLED);
+            }
         }
 
         postProcess(constructStrategySelectionNotifyRequest(displayBrightnessStrategy,
@@ -356,7 +371,8 @@ public class DisplayBrightnessStrategySelector {
         // 1. The target `state` isDozeState
         // 2. There's no exception (useNormalBrightnessForDoze)
         boolean normalBrightnessExceptionCheck =
-                !mDisplayManagerFlags.isNormalBrightnessForDozeParameterEnabled(mContext)
+                !mContext.getResources().getBoolean(
+                        R.bool.config_allowNormalBrightnessForDozePolicy)
                         || !displayPowerRequest.useNormalBrightnessForDoze || Display.isDozeState(
                         targetDisplayState);
 
@@ -373,9 +389,9 @@ public class DisplayBrightnessStrategySelector {
             return new ScreenOffBrightnessStrategy();
         }
 
-        DozeBrightnessStrategy getDozeBrightnessStrategy(DisplayManagerFlags flags,
+        DozeBrightnessStrategy getDozeBrightnessStrategy(
                 Context context, int displayId, float defaultDozeBrightness) {
-            return new DozeBrightnessStrategy(flags, context, displayId, defaultDozeBrightness);
+            return new DozeBrightnessStrategy(context, displayId, defaultDozeBrightness);
         }
 
         OverrideBrightnessStrategy getOverrideBrightnessStrategy() {
@@ -399,13 +415,12 @@ public class DisplayBrightnessStrategySelector {
         }
 
         AutomaticBrightnessStrategy getAutomaticBrightnessStrategy(Context context,
-                int displayId, DisplayManagerFlags displayManagerFlags) {
-            return new AutomaticBrightnessStrategy(context, displayId, displayManagerFlags);
+                int displayId) {
+            return new AutomaticBrightnessStrategy(context, displayId);
         }
 
-        OffloadBrightnessStrategy getOffloadBrightnessStrategy(
-                DisplayManagerFlags displayManagerFlags) {
-            return new OffloadBrightnessStrategy(displayManagerFlags);
+        OffloadBrightnessStrategy getOffloadBrightnessStrategy() {
+            return new OffloadBrightnessStrategy();
         }
 
         AutoBrightnessFallbackStrategy getAutoBrightnessFallbackStrategy() {

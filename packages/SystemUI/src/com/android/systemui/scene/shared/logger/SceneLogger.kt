@@ -36,6 +36,7 @@ import com.android.systemui.scene.domain.interactor.SceneInteractor
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withContext
 
@@ -43,18 +44,18 @@ import kotlinx.coroutines.withContext
 class SceneLogger
 @Inject
 constructor(
-    @SceneFrameworkLog private val logBuffer: LogBuffer,
+    @param:SceneFrameworkLog private val logBuffer: LogBuffer,
     private val uiEventLogger: UiEventLogger,
-    @Background private val backgroundContext: CoroutineContext,
+    @param:Background private val backgroundContext: CoroutineContext,
 ) : ExclusiveActivatable() {
 
-    private val queue = Channel<() -> Unit>(Channel.UNLIMITED)
+    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     override suspend fun onActivated() {
         withContext(backgroundContext) { queue.receiveAsFlow().collect { runnable -> runnable() } }
     }
 
-    private fun withQueue(block: () -> Unit) {
+    private fun withQueue(block: suspend () -> Unit) {
         queue.trySend(block)
     }
 
@@ -196,8 +197,11 @@ constructor(
                     messageInitializer = {
                         str1 = transitionState.fromContent.debugName
                         str2 = transitionState.toContent.debugName
+                        str3 = transitionState.currentScene().firstOrNull()?.debugName
                     },
-                    messagePrinter = { "Scene transition started: $str1 → $str2" },
+                    messagePrinter = {
+                        "Scene transition updated: $str1 → $str2 (currentScene: $str3)"
+                    },
                 )
             }
             is ObservableTransitionState.Idle -> {
@@ -329,6 +333,27 @@ constructor(
                 str2 = reason
             },
             messagePrinter = { "back stack: $str1, reason: $str2" },
+        )
+    }
+
+    fun logStaleValueAccess(
+        propertyName: String,
+        flowValue: Any?,
+        stateValue: Any?,
+        callerStackTrace: Throwable,
+    ) = withQueue {
+        logBuffer.log(
+            tag = TAG,
+            level = LogLevel.ERROR,
+            messageInitializer = {
+                str1 = propertyName
+                str2 = flowValue?.toString()
+                str3 = stateValue?.toString()
+            },
+            messagePrinter = {
+                "Accessing stale $str1: flow.value ($str2) != snapshot state ($str3)"
+            },
+            exception = callerStackTrace,
         )
     }
 

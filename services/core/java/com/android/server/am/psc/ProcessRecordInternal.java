@@ -20,7 +20,6 @@ import static android.app.ActivityManager.PROCESS_CAPABILITY_NONE;
 import static android.app.ActivityManager.PROCESS_STATE_CACHED_EMPTY;
 import static android.app.ActivityManager.PROCESS_STATE_NONEXISTENT;
 
-import static com.android.server.am.ProcessList.makeProcStateProtoEnum;
 import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
 import static com.android.server.am.psc.Constants.INVALID_ADJ;
 import static com.android.server.am.psc.Constants.SCHED_GROUP_BACKGROUND;
@@ -29,8 +28,8 @@ import static com.android.server.am.psc.Constants.UNKNOWN_ADJ;
 import static com.android.server.am.psc.OomAdjuster.CPU_TIME_REASON_NONE;
 import static com.android.server.am.psc.OomAdjuster.IMPLICIT_CPU_TIME_REASON_NONE;
 import static com.android.server.am.psc.OomAdjusterImpl.ProcessRecordNode.NUM_NODE_TYPE;
-import static com.android.server.wm.WindowProcessController.ACTIVITY_STATE_FLAG_IS_VISIBLE;
-import static com.android.server.wm.WindowProcessController.ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER;
+import static com.android.server.wm.ActivityStateFlags.ACTIVITY_STATE_FLAG_IS_VISIBLE;
+import static com.android.server.wm.ActivityStateFlags.ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER;
 
 import android.annotation.ElapsedRealtimeLong;
 import android.annotation.NonNull;
@@ -44,6 +43,8 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.os.Trace;
 import android.os.UserHandle;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+import android.util.IndentingPrintWriter;
 import android.util.TimeUtils;
 import android.util.proto.ProtoOutputStream;
 
@@ -53,11 +54,11 @@ import com.android.server.am.Flags;
 import com.android.server.am.ProcessOomProto;
 import com.android.server.am.psc.Constants.OomAdjust;
 import com.android.server.am.psc.Constants.SchedGroup;
-import com.android.server.am.psc.PlatformCompatCache.CachedCompatChangeId;
-
-import java.io.PrintWriter;
+import com.android.server.am.psc.ProcessGraph.ProcessEdge;
+import com.android.server.am.psc.ProcessGraph.ProcessNode;
 
 /** The state info of the process, including proc state, oom adj score, et al. */
+@RavenwoodKeepWholeClass
 public abstract class ProcessRecordInternal {
     /**
      * An observer interface for {@link ProcessRecordInternal} to notify about changes to its
@@ -67,6 +68,8 @@ public abstract class ProcessRecordInternal {
     public interface Observer {
         /**
          * Called when mCurRawAdj changes.
+         * TODO: b/489901078 - Remove this method after {@link Flags#encapsulateCurOomAdj()} is
+         *                     enabled.
          *
          * @param curRawAdj The new mCurRawAdj value.
          */
@@ -74,6 +77,8 @@ public abstract class ProcessRecordInternal {
 
         /**
          * Called when mCurAdj changes.
+         * TODO: b/489901078 - Remove this method once the {@link Flags#encapsulateCurOomAdj()}
+         *                     is fully rolled out and the flag is removed.
          *
          * @param curAdj The new mCurAdj value.
          */
@@ -81,6 +86,9 @@ public abstract class ProcessRecordInternal {
 
         /**
          * Called when mCurSchedGroup changes.
+         *
+         * TODO(b/549435765): Remove this method after {@link Flags#encapsulateCurSchedGroup()}
+         *                    is enabled.
          *
          * @param curSchedGroup The new mCurSchedGroup value.
          */
@@ -121,13 +129,20 @@ public abstract class ProcessRecordInternal {
      * An observer interface for {@link ProcessRecordInternal} to notify about changes
      * to component-related states like services, receivers, and activities.
      */
-    public interface StartedServiceObserver {
+    public interface ComponentStateObserver {
         /**
          * Called when mHasStartedServices changes.
          *
          * @param hasStartedServices The new mHasStartedServices value.
          */
         void onHasStartedServicesChanged(boolean hasStartedServices);
+
+        /**
+         * Called when the process has activities.
+         *
+         * @param hasActivities True if the process has activities.
+         */
+        void onHasActivitiesChanged(boolean hasActivities);
     }
 
     /** Retrieves the last reported PSS (Proportional Set Size) for this process. */
@@ -135,14 +150,6 @@ public abstract class ProcessRecordInternal {
 
     /** Retrieves the last reported RSS (Resident Set Size) for this process. */
     public abstract long getLastRss();
-
-    /**
-     * Checks if a specific compatibility change is enabled for the process.
-     *
-     * @param cachedCompatChangeId The ID of the compatibility change to check.
-     * @return {@code true} if the change is enabled.
-     */
-    public abstract boolean hasCompatChange(@CachedCompatChangeId int cachedCompatChangeId);
 
     /** Returns true if there is an active instrumentation running in this process. */
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
@@ -156,12 +163,6 @@ public abstract class ProcessRecordInternal {
         mHasActiveInstrumentation = value;
     }
 
-    /** Returns whether this process is frozen. */
-    public abstract boolean isFrozen();
-
-    /** Returns whether this process has been scheduled for freezing. */
-    public abstract boolean isPendingFreeze();
-
     /** Sets whether we would like to clean-up UI resources for this process. */
     public abstract void setPendingUiClean(boolean pendingUiClean);
 
@@ -172,28 +173,33 @@ public abstract class ProcessRecordInternal {
     public abstract int getApplicationUid();
 
     /** Returns the package name of the application this process belongs to. */
+    @NonNull
     public abstract String getPackageName();
+
+    /** Returns whether this process hosts the given package. */
+    public abstract boolean hasPackage(String packageName);
 
     /** Returns whether this process is for an instant app. */
     public abstract boolean isInstantApp();
 
     /** Returns the {@link UidRecordInternal} associated with this process. */
+    @Nullable
     public abstract UidRecordInternal getUidRecord();
 
     /** Returns the internal service-related record for this process. */
+    @NonNull
     public abstract ProcessServiceRecordInternal getServices();
 
     /** Returns the internal content provider related record for this process. */
+    @NonNull
     public abstract ProcessProviderRecordInternal getProviders();
 
     /** Returns the internal broadcast receiver related record for this process. */
+    @NonNull
     public abstract ProcessReceiverRecordInternal getReceivers();
 
     /** Returns the process ID. */
     public abstract int getPid();
-
-    /** Checks if the process is currently running (i.e. has an active thread). */
-    public abstract boolean isProcessRunning();
 
     /** Sends the given process state to the application thread. */
     public abstract void setProcessStateToThread(int state);
@@ -204,17 +210,14 @@ public abstract class ProcessRecordInternal {
     /** Notifies the window process controller about a change in top process status. */
     public abstract void notifyTopProcChanged();
 
-    /** Returns an array of package names associated with this process. */
-    public abstract String[] getProcessPackageNames();
-
     /** Checks if this process hosts any packages that should be kept warm. */
     public abstract boolean shouldKeepWarm();
 
-    /** Returns a short string representation of the process. */
-    public abstract String toShortString();
-
     /** Returns the next scheduled time for PSS collection for this process. */
     public abstract long getNextPssTime();
+
+    /** Returns the earliest uptime timestamp at which this process can be frozen. */
+    public abstract long getEarliestFreezableTime();
 
     /** Registers a hosting component type for this process. */
     public abstract void addHostingComponentType(@HostingComponentType int type);
@@ -232,7 +235,7 @@ public abstract class ProcessRecordInternal {
      * @param noisy If true, a log message will be reported.
      */
     @GuardedBy("mServiceLock")
-    public void killLocked(String reason, @ApplicationExitInfo.Reason int reasonCode,
+    public void killLocked(@NonNull String reason, @ApplicationExitInfo.Reason int reasonCode,
             boolean noisy) {
         killLocked(reason, reasonCode, ApplicationExitInfo.SUBREASON_UNKNOWN, noisy, true);
     }
@@ -248,7 +251,7 @@ public abstract class ProcessRecordInternal {
      * @param noisy If true, a log message will be reported.
      */
     @GuardedBy("mServiceLock")
-    public void killLocked(String reason, @ApplicationExitInfo.Reason int reasonCode,
+    public void killLocked(@NonNull String reason, @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason, boolean noisy) {
         killLocked(reason, reason, reasonCode, subReason, noisy, true);
     }
@@ -264,7 +267,7 @@ public abstract class ProcessRecordInternal {
      */
     @GuardedBy("mServiceLock")
     public void killLocked(
-            String reason,
+            @NonNull String reason,
             @ApplicationExitInfo.Reason int reasonCode,
             @Nullable ApplicationExitInfo.AnrInfo anrInfo,
             boolean noisy) {
@@ -291,7 +294,7 @@ public abstract class ProcessRecordInternal {
      */
     @GuardedBy("mServiceLock")
     public void killLocked(
-            String reason,
+            @NonNull String reason,
             @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason,
             @Nullable ApplicationExitInfo.AnrInfo anrInfo,
@@ -310,7 +313,7 @@ public abstract class ProcessRecordInternal {
      * @param noisy If true, a log message will be reported.
      */
     @GuardedBy("mServiceLock")
-    public void killLocked(String reason, String description,
+    public void killLocked(@NonNull String reason, @NonNull String description,
             @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason, boolean noisy) {
         killLocked(reason, description, reasonCode, subReason, noisy, true);
@@ -328,7 +331,7 @@ public abstract class ProcessRecordInternal {
      * @param asyncKPG If true, kills the process group asynchronously.
      */
     @GuardedBy("mServiceLock")
-    public void killLocked(String reason, @ApplicationExitInfo.Reason int reasonCode,
+    public void killLocked(@NonNull String reason, @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason, boolean noisy, boolean asyncKPG) {
         killLocked(reason, reason, reasonCode, subReason, noisy, asyncKPG);
     }
@@ -345,8 +348,8 @@ public abstract class ProcessRecordInternal {
      */
     @GuardedBy("mServiceLock")
     public void killLocked(
-            String reason,
-            String description,
+            @NonNull String reason,
+            @NonNull String description,
             @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason,
             boolean noisy,
@@ -368,8 +371,8 @@ public abstract class ProcessRecordInternal {
      */
     @GuardedBy("mServiceLock")
     public abstract void killLocked(
-            String reason,
-            String description,
+            @NonNull String reason,
+            @NonNull String description,
             @ApplicationExitInfo.Reason int reasonCode,
             @ApplicationExitInfo.SubReason int subReason,
             @Nullable ApplicationExitInfo.AnrInfo anrInfo,
@@ -395,20 +398,32 @@ public abstract class ProcessRecordInternal {
     public final boolean isolated;     // true if this is a special isolated process
     public final boolean isSdkSandbox; // true if this is an SDK sandbox process
 
+    /**
+     * Returns the UID to use for cgroup and resource accounting.
+     */
+    public int getCgroupUid() {
+        return uid;
+    }
+
+
     private Observer mObserver;
-    private StartedServiceObserver mStartedServiceObserver;
+    private ComponentStateObserver mComponentStateObserver;
 
     // The ActivityManagerService object, which can only be used as a lock object.
     private final Object mServiceLock;
     // The ActivityManagerGlobalLock object, which can only be used as a lock object.
     private final Object mProcLock;
 
+    /** True if the process is currently running (i.e. has an active thread). */
+    @CompositeRWLock({"mServiceLock", "mProcLock"})
+    private boolean mIsProcessRunning;
+
     /** True once we know the process has been killed. */
-    @CompositeRWLock({"mService", "mProcLock"})
+    @CompositeRWLock({"mServiceLock", "mProcLock"})
     private boolean mKilled;
 
     /** True when proc has been killed by activity manager, not for RAM. */
-    @CompositeRWLock({"mService", "mProcLock"})
+    @CompositeRWLock({"mServiceLock", "mProcLock"})
     private boolean mKilledByAm;
 
     /**
@@ -530,12 +545,6 @@ public abstract class ProcessRecordInternal {
     private @ProcessState int mSetProcState = PROCESS_STATE_NONEXISTENT;
 
     /**
-     * Last time mSetProcState changed.
-     */
-    @CompositeRWLock({"mServiceLock", "mProcLock"})
-    private long mLastStateTime;
-
-    /**
      * Previous priority value before switching to non-{@link Process#SCHED_OTHER}.
      *
      * When a process needs to be moved to a higher priority scheduling group, we first save
@@ -576,6 +585,13 @@ public abstract class ProcessRecordInternal {
     private boolean mRepForegroundActivities;
 
     /**
+     * Timestamp when the freeze debounce grace period expires and the process is allowed to freeze.
+     * The value is 0 when the process has an intrinsic CPU requirement, or before any freeze
+     * deadline has been set (e.g., in a fresh or recycled state).
+     */
+    @CompositeRWLock({"mServiceLock", "mProcLock"})
+    private long mFrozenStartTimeMillis;
+    /**
      * Has UI been shown in this process since it was started?
      */
     @GuardedBy("mServiceLock")
@@ -614,10 +630,16 @@ public abstract class ProcessRecordInternal {
     private boolean mRunningRemoteAnimation;
 
     /**
-     * Token that is forcing this process to be important.
+     * Whether this process is forced to be considered important by another process.
      */
     @GuardedBy("mServiceLock")
-    private Object mForcingToImportant;
+    private boolean mForcedToImportant;
+
+    /**
+     * Whether this process has an active toast.
+     */
+    @GuardedBy("mServiceLock")
+    private boolean mToastActive;
 
     /**
      * Sequence id for identifying oom_adj assignment cycles.
@@ -762,21 +784,6 @@ public abstract class ProcessRecordInternal {
     @GuardedBy("mServiceLock")
     private boolean mPendingFinishAttach;
 
-    // Below are the cached task info for OomAdjuster only
-    private static final int VALUE_INVALID = -1;
-    private static final int VALUE_FALSE = 0;
-    private static final int VALUE_TRUE = 1;
-
-    /**
-     * Cache the return value of PlatformCompat.isChangeEnabled().
-     */
-    @GuardedBy("mServiceLock")
-    private int[] mCachedCompatChanges = new int[] {
-        VALUE_INVALID, // CACHED_COMPAT_CHANGE_PROCESS_CAPABILITY
-        VALUE_INVALID, // CACHED_COMPAT_CHANGE_CAMERA_MICROPHONE_CAPABILITY
-        VALUE_INVALID, // CACHED_COMPAT_CHANGE_USE_SHORT_FGS_USAGE_INTERACTION_TIME
-    };
-
     @GuardedBy("mServiceLock")
     private String mCachedAdjType = null;
     @GuardedBy("mServiceLock")
@@ -806,20 +813,26 @@ public abstract class ProcessRecordInternal {
     @GuardedBy("mServiceLock")
     private String mWaitingToKill;
 
+    @GuardedBy("mServiceLock")
+    private int mWaitingToKillReasonCode = ApplicationExitInfo.REASON_UNKNOWN;
+
+    @GuardedBy("mServiceLock")
+    private int mWaitingToKillSubReasonCode = ApplicationExitInfo.SUBREASON_UNKNOWN;
+
     /** For managing the LRU list. */
     @CompositeRWLock({"mServiceLock", "mProcLock"})
     private long mLastActivityTime;
 
     /**
      * The node representation of this process in the process graph.
-     * This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true.
+     * This is {@code null} unless {@link ProcessGraph#isEnabled()} is true.
      */
-    private final ProcessNode mProcessNode;
+    private final @Nullable ProcessNode mProcessNode;
     /**
      * The intrinsic edge from the system to this process node in the process graph.
-     * This is {@code null} unless {@link Flags#enableCapabilityControllerComputation} is true.
+     * This is {@code null} unless {@link ProcessGraph#isEnabled()} is true.
      */
-    private final ProcessEdge mProcessEdge;
+    private final @Nullable ProcessEdge mProcessEdge;
 
     // TODO(b/425766486): Change to package-private after the OomAdjusterImpl class is moved to
     //                    the psc package.
@@ -842,8 +855,9 @@ public abstract class ProcessRecordInternal {
         mServiceLock = serviceLock;
         mProcLock = procLock;
 
-        if (Flags.enableCapabilityControllerComputation()) {
-            mProcessNode = new ProcessNode(this);
+        if (ProcessGraph.isEnabled()) {
+            mProcessNode = new ProcessNode(this, /* serviceLock= */ mServiceLock,
+                    /* procLock= */ mProcLock);
             mProcessEdge = new ProcessEdge(mProcessNode);
         } else {
             mProcessNode = null;
@@ -851,11 +865,20 @@ public abstract class ProcessRecordInternal {
         }
     }
 
-    /** Initializes the observers and the last time that the state of the process was changed. */
-    public void init(Observer observer, StartedServiceObserver startedServiceObserver, long now) {
+    /** Initializes the observers. */
+    public void init(Observer observer, ComponentStateObserver componentStateObserver) {
         mObserver = observer;
-        mStartedServiceObserver = startedServiceObserver;
-        mLastStateTime = now;
+        mComponentStateObserver = componentStateObserver;
+    }
+
+    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
+    public boolean isProcessRunning() {
+        return mIsProcessRunning;
+    }
+
+    @GuardedBy({"mServiceLock", "mProcLock"})
+    void setProcessRunning(boolean running) {
+        mIsProcessRunning = running;
     }
 
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
@@ -885,7 +908,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public @OomAdjust int getMaxAdj() {
+    @OomAdjust int getMaxAdj() {
         return mMaxAdj;
     }
 
@@ -914,11 +937,8 @@ public abstract class ProcessRecordInternal {
         return false;
     }
 
-    /**
-     * TODO: b/489901078 - Change the method to package-private.
-     */
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public @OomAdjust int getCurRawAdj() {
+    @OomAdjust int getCurRawAdj() {
         return mCurRawAdj;
     }
 
@@ -927,26 +947,25 @@ public abstract class ProcessRecordInternal {
         mSetRawAdj = setRawAdj;
     }
 
-    /**
-     * TODO: b/489901078 - Change the method to package-private.
-     */
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public @OomAdjust int getSetRawAdj() {
+    @OomAdjust int getSetRawAdj() {
         return mSetRawAdj;
     }
 
-    /** Sets the current OOM adjustment for this process, and notifies the observer. */
+    /**
+     * Sets the current OOM adjustment for this process, and notifies the observer if
+     * {@link Flags#encapsulateCurOomAdj()} is not enabled.
+     */
     @GuardedBy({"mServiceLock", "mProcLock"})
     void setCurAdj(@OomAdjust int curAdj) {
         mCurAdj = curAdj;
-        mObserver.onCurAdjChanged(mCurAdj);
+        if (!Flags.encapsulateCurOomAdj()) {
+            mObserver.onCurAdjChanged(mCurAdj);
+        }
     }
 
-    /**
-     * TODO: b/489901078 - Change the method to package-private.
-     */
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public @OomAdjust int getCurAdj() {
+    @OomAdjust int getCurAdj() {
         return mCurAdj;
     }
 
@@ -994,7 +1013,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public @OomAdjust int getPrevSetRawAdj() {
+    @OomAdjust int getPrevSetRawAdj() {
         return mPrevSetRawAdj;
     }
 
@@ -1066,15 +1085,35 @@ public abstract class ProcessRecordInternal {
         mCurImplicitCpuTimeReasons = IMPLICIT_CPU_TIME_REASON_NONE;
     }
 
-    /** Sets the current scheduling group for this process, and notifies the observer. */
+    /**
+     * Sets the current scheduling group for this process, and notifies the observer if
+     * {@link Flags#encapsulateCurSchedGroup()} is not enabled.
+     */
     @GuardedBy({"mServiceLock", "mProcLock"})
     void setCurrentSchedulingGroup(@SchedGroup int curSchedGroup) {
         mCurSchedGroup = curSchedGroup;
-        mObserver.onCurrentSchedulingGroupChanged(mCurSchedGroup);
+        if (!Flags.encapsulateCurSchedGroup()) {
+            mObserver.onCurrentSchedulingGroupChanged(mCurSchedGroup);
+        }
     }
 
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public @SchedGroup int getCurrentSchedulingGroup() {
+    @SchedGroup int getCurrentSchedulingGroup() {
+        return mCurSchedGroup;
+    }
+
+    /**
+     * Returns the scheduling group for usage outside the psc package.
+     *
+     * <p>If {@link Flags#encapsulateCurSchedGroup()} is enabled, it returns the stable
+     * {@link #getSetSchedGroup()}; otherwise, it returns the transient
+     * {@link #getCurrentSchedulingGroup()}.
+     */
+    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
+    public @SchedGroup int getSchedGroup() {
+        if (Flags.encapsulateCurSchedGroup()) {
+            return mSetSchedGroup;
+        }
         return mCurSchedGroup;
     }
 
@@ -1083,6 +1122,8 @@ public abstract class ProcessRecordInternal {
         mSetSchedGroup = setSchedGroup;
     }
 
+    // TODO(b/549435765): Switch to the {@link #getSchedGroup()} method after the
+    //                    {@link Flags#encapsulateCurSchedGroup()} is enabled.
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
     public @SchedGroup int getSetSchedGroup() {
         return mSetSchedGroup;
@@ -1139,11 +1180,8 @@ public abstract class ProcessRecordInternal {
         return false;
     }
 
-    /**
-     * TODO: b/485394632 - Make this method package-private.
-     */
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public @ProcessState int getCurRawProcState() {
+    @ProcessState int getCurRawProcState() {
         return mCurRawProcState;
     }
 
@@ -1182,15 +1220,7 @@ public abstract class ProcessRecordInternal {
         return mSetProcState;
     }
 
-    @GuardedBy({"mServiceLock", "mProcLock"})
-    void setLastStateTime(long lastStateTime) {
-        mLastStateTime = lastStateTime;
-    }
-
-    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public long getLastStateTime() {
-        return mLastStateTime;
-    }
+    public abstract long getLastStateTime();
 
     @GuardedBy({"mServiceLock", "mProcLock"})
     void setSavedPriority(int savedPriority) {
@@ -1198,7 +1228,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public int getSavedPriority() {
+    int getSavedPriority() {
         return mSavedPriority;
     }
 
@@ -1208,7 +1238,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
-    public boolean isServiceB() {
+    boolean isServiceB() {
         return mServiceB;
     }
 
@@ -1224,7 +1254,7 @@ public abstract class ProcessRecordInternal {
     @GuardedBy("mProcLock")
     void setHasStartedServices(boolean hasStartedServices) {
         mHasStartedServices = hasStartedServices;
-        mStartedServiceObserver.onHasStartedServicesChanged(mHasStartedServices);
+        mComponentStateObserver.onHasStartedServicesChanged(mHasStartedServices);
     }
 
     @GuardedBy("mProcLock")
@@ -1251,6 +1281,31 @@ public abstract class ProcessRecordInternal {
     public boolean getHasRepForegroundActivities() {
         return mRepForegroundActivities;
     }
+
+    @GuardedBy({"mServiceLock", "mProcLock"})
+    void setFrozenStartTimeMillis(long frozenStartTimeMillis) {
+        mFrozenStartTimeMillis = frozenStartTimeMillis;
+    }
+
+    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
+    public long getFrozenStartTimeMillis() {
+        return mFrozenStartTimeMillis;
+    }
+
+    /**
+     * Returns whether this process is in its freeze debounce window.
+     * This returns false if the {@link Flags#alignProcessFreezeExecution} flag is not enabled.
+     */
+    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
+    public boolean isFreezeDebouncing(long nowMs) {
+        if (!Flags.alignProcessFreezeExecution()) {
+            return false;
+        }
+        return mFrozenStartTimeMillis != 0 && nowMs < mFrozenStartTimeMillis;
+    }
+
+    /** Returns the freezer debounce timeout duration in milliseconds. */
+    public abstract long getFreezerDebounceTimeout();
 
     @GuardedBy("mServiceLock")
     void setHasShownUi(boolean hasShownUi) {
@@ -1287,7 +1342,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public boolean isRunningRemoteAnimation() {
+    boolean isRunningRemoteAnimation() {
         return mRunningRemoteAnimation;
     }
 
@@ -1297,13 +1352,23 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    void setForcingToImportant(Object forcingToImportant) {
-        mForcingToImportant = forcingToImportant;
+    void setForcedToImportant(boolean forcedToImportant) {
+        mForcedToImportant = forcedToImportant;
     }
 
     @GuardedBy("mServiceLock")
-    public Object getForcingToImportant() {
-        return mForcingToImportant;
+    public boolean isForcedToImportant() {
+        return mForcedToImportant;
+    }
+
+    @GuardedBy("mServiceLock")
+    public void setToastActive(boolean toastActive) {
+        mToastActive = toastActive;
+    }
+
+    @GuardedBy("mServiceLock")
+    public boolean isToastActive() {
+        return mToastActive;
     }
 
     @GuardedBy("mServiceLock")
@@ -1322,7 +1387,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public int getCompletedAdjSeq() {
+    int getCompletedAdjSeq() {
         return mCompletedAdjSeq;
     }
 
@@ -1420,7 +1485,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public boolean isReachable() {
+    boolean isReachable() {
         return mReachable;
     }
 
@@ -1431,11 +1496,14 @@ public abstract class ProcessRecordInternal {
 
     @GuardedBy("mServiceLock")
     void setHasActivities(boolean hasActivities) {
-        mHasActivities = hasActivities;
+        if (mHasActivities != hasActivities) {
+            mHasActivities = hasActivities;
+            mComponentStateObserver.onHasActivitiesChanged(hasActivities);
+        }
     }
 
     @GuardedBy("mServiceLock")
-    public int getActivityStateFlags() {
+    int getActivityStateFlags() {
         return mActivityStateFlags;
     }
 
@@ -1445,7 +1513,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public long getPerceptibleTaskStoppedTimeMillis() {
+    long getPerceptibleTaskStoppedTimeMillis() {
         return mPerceptibleTaskStoppedTimeMillis;
     }
 
@@ -1471,36 +1539,20 @@ public abstract class ProcessRecordInternal {
 
     /** Returns whether the process has any activities. */
     @GuardedBy("mServiceLock")
-    public boolean getHasActivities() {
+    boolean getHasActivities() {
         return mHasActivities;
     }
 
     /** Returns whether the process has any visible activities. */
     @GuardedBy("mServiceLock")
-    public boolean getHasVisibleActivities() {
+    boolean getHasVisibleActivities() {
         return (mActivityStateFlags & ACTIVITY_STATE_FLAG_IS_VISIBLE) != 0;
     }
 
     /** Returns whether the process is associated with any recent tasks. */
     @GuardedBy("mServiceLock")
-    public boolean getHasRecentTasks() {
+    boolean getHasRecentTasks() {
         return mHasRecentTask;
-    }
-
-    /**
-     * Returns whether a specific compatibility change is enabled for the process, using a cached
-     * value or pulling it.
-     *
-     * @param cachedCompatChangeId The ID of the compatibility change to check.
-     * @return True if the change is enabled, false otherwise.
-     */
-    @GuardedBy("mServiceLock")
-    public boolean getCachedCompatChange(@CachedCompatChangeId int cachedCompatChangeId) {
-        if (mCachedCompatChanges[cachedCompatChangeId] == VALUE_INVALID) {
-            mCachedCompatChanges[cachedCompatChangeId] =
-                    hasCompatChange(cachedCompatChangeId) ? VALUE_TRUE : VALUE_FALSE;
-        }
-        return mCachedCompatChanges[cachedCompatChangeId] == VALUE_TRUE;
     }
 
     @GuardedBy("mServiceLock")
@@ -1514,7 +1566,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public boolean getCachedForegroundActivities() {
+    boolean getCachedForegroundActivities() {
         return mCachedForegroundActivities;
     }
 
@@ -1523,11 +1575,8 @@ public abstract class ProcessRecordInternal {
         mCachedForegroundActivities = cachedForegroundActivities;
     }
 
-    /**
-     * TODO: b/485394632 - Make this method package-private.
-     */
     @GuardedBy("mServiceLock")
-    public @ProcessState int getCachedProcState() {
+    @ProcessState int getCachedProcState() {
         return mCachedProcState;
     }
 
@@ -1537,7 +1586,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public @SchedGroup int getCachedSchedGroup() {
+    @SchedGroup int getCachedSchedGroup() {
         return mCachedSchedGroup;
     }
 
@@ -1547,7 +1596,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public String getCachedAdjType() {
+    String getCachedAdjType() {
         return mCachedAdjType;
     }
 
@@ -1567,7 +1616,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public long getFollowupUpdateUptimeMs() {
+    long getFollowupUpdateUptimeMs() {
         return mFollowupUpdateUptimeMs;
     }
 
@@ -1597,19 +1646,18 @@ public abstract class ProcessRecordInternal {
         }
         setHasForegroundActivities(false);
         mHasShownUi = false;
-        mForcingToImportant = null;
+        mForcedToImportant = false;
+        mToastActive = false;
         mPrevSetRawAdj = mSetRawAdj;
         mCurRawAdj = mSetRawAdj = mCurAdj = mSetAdj = INVALID_ADJ;
         mCurCapability = mSetCapability = PROCESS_CAPABILITY_NONE;
         mCurSchedGroup = mSetSchedGroup = SCHED_GROUP_BACKGROUND;
         mCurProcState = mCurRawProcState = mSetProcState = PROCESS_STATE_NONEXISTENT;
-        for (int i = 0; i < mCachedCompatChanges.length; i++) {
-            mCachedCompatChanges[i] = VALUE_INVALID;
-        }
         mHasActivities = false;
         mActivityStateFlags = ACTIVITY_STATE_FLAG_MASK_MIN_TASK_LAYER;
         mPerceptibleTaskStoppedTimeMillis = Long.MIN_VALUE;
         mHasRecentTask = false;
+        mFrozenStartTimeMillis = 0;
     }
 
     @GuardedBy("mServiceLock")
@@ -1623,7 +1671,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public boolean isCurBoundByNonBgRestrictedApp() {
+    boolean isCurBoundByNonBgRestrictedApp() {
         return mCurBoundByNonBgRestrictedApp;
     }
 
@@ -1668,7 +1716,7 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    public boolean isSetCached() {
+    boolean isSetCached() {
         return mSetCached;
     }
 
@@ -1699,8 +1747,26 @@ public abstract class ProcessRecordInternal {
     }
 
     @GuardedBy("mServiceLock")
-    void setWaitingToKill(@Nullable String waitingToKill) {
+    public int getWaitingToKillReasonCode() {
+        return mWaitingToKillReasonCode;
+    }
+
+    @GuardedBy("mServiceLock")
+    public int getWaitingToKillSubReasonCode() {
+        return mWaitingToKillSubReasonCode;
+    }
+
+    @GuardedBy("mServiceLock")
+    public void setWaitingToKill(@Nullable String waitingToKill) {
+        setWaitingToKill(waitingToKill, ApplicationExitInfo.REASON_UNKNOWN,
+                ApplicationExitInfo.SUBREASON_UNKNOWN);
+    }
+
+    @GuardedBy("mServiceLock")
+    public void setWaitingToKill(@Nullable String waitingToKill, int reasonCode, int subReason) {
         mWaitingToKill = waitingToKill;
+        mWaitingToKillReasonCode = reasonCode;
+        mWaitingToKillSubReasonCode = subReason;
     }
 
     @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
@@ -1733,12 +1799,12 @@ public abstract class ProcessRecordInternal {
         mIsZramWrittenBack = isZramWrittenBack;
     }
 
-    ProcessNode getProcessNode() {
+    @Nullable ProcessNode getProcessNode() {
         return mProcessNode;
     }
 
     /** Get the intrinsic edge from the system to this process node. */
-    ProcessEdge getProcessEdge() {
+    @Nullable ProcessEdge getProcessEdge() {
         return mProcessEdge;
     }
 
@@ -1755,75 +1821,65 @@ public abstract class ProcessRecordInternal {
     /**
      * Dumps the current state of the ProcessRecordInternal to the given PrintWriter.
      *
-     * @param pw The PrintWriter to dump to.
-     * @param prefix The prefix string for each line.
+     * @param pw The IndentingPrintWriter to dump to.
      * @param nowUptime The current uptime in milliseconds.
      */
     @GuardedBy({"mServiceLock", "mProcLock"})
-    public void dump(PrintWriter pw, String prefix, long nowUptime) {
-        pw.print(prefix); pw.print("adjSeq="); pw.println(mAdjSeq);
-        pw.print(prefix); pw.print("oom adj: max="); pw.print(mMaxAdj);
-        pw.print(" curRaw="); pw.print(mCurRawAdj);
-        pw.print(" setRaw="); pw.print(mSetRawAdj);
-        pw.print(" cur="); pw.print(mCurAdj);
-        pw.print(" set="); pw.println(mSetAdj);
-        pw.print(prefix); pw.print("mCurSchedGroup="); pw.print(mCurSchedGroup);
-        pw.print(" setSchedGroup="); pw.print(mSetSchedGroup);
-        pw.print(" systemNoUi="); pw.println(mSystemNoUi);
-        pw.print(prefix); pw.print("curProcState="); pw.print(getCurProcState());
-        pw.print(" mRepProcState="); pw.print(mRepProcState);
-        pw.print(" setProcState="); pw.print(mSetProcState);
-        pw.print(" lastStateTime=");
+    public void dump(@NonNull IndentingPrintWriter pw, long nowUptime) {
+        pw.print("adjSeq", mAdjSeq).println();
+        pw.print("oom adj: max", mMaxAdj);
+        pw.print("curRaw", mCurRawAdj);
+        pw.print("setRaw", mSetRawAdj);
+        pw.print("cur", mCurAdj);
+        pw.print("set", mSetAdj).println();
+        pw.print("mCurSchedGroup", mCurSchedGroup);
+        pw.print("setSchedGroup", mSetSchedGroup);
+        pw.print("systemNoUi", mSystemNoUi).println();
+        pw.print("curProcState", getCurProcState());
+        pw.print("mRepProcState", mRepProcState);
+        pw.print("setProcState", mSetProcState);
+        pw.print("lastStateTime=");
         TimeUtils.formatDuration(getLastStateTime(), nowUptime, pw);
         pw.println();
-        pw.print(prefix); pw.print("curCapability=");
+        pw.print("curCapability=");
         ActivityManager.printCapabilitiesFull(pw, mCurCapability);
         pw.print(" setCapability=");
         ActivityManager.printCapabilitiesFull(pw, mSetCapability);
         pw.println();
-
-        pw.print(prefix);
-        pw.print("curCpuTimeReasons=0x"); pw.print(Integer.toHexString(mCurCpuTimeReasons));
-        pw.print(" setCpuTimeReasons=0x"); pw.print(Integer.toHexString(mSetCpuTimeReasons));
-        pw.print(" curImplicitCpuTimeReasons=0x");
-        pw.print(Integer.toHexString(mCurImplicitCpuTimeReasons));
-        pw.print(" setImplicitCpuTimeReasons=0x");
-        pw.print(Integer.toHexString(mSetImplicitCpuTimeReasons));
-        pw.println();
-
+        pw.printHexInt("curCpuTimeReasons", mCurCpuTimeReasons);
+        pw.printHexInt("setCpuTimeReasons", mSetCpuTimeReasons);
+        pw.printHexInt("curImplicitCpuTimeReasons", mCurImplicitCpuTimeReasons);
+        pw.printHexInt("setImplicitCpuTimeReasons", mSetImplicitCpuTimeReasons).println();
         if (mBackgroundRestricted) {
-            pw.print(" backgroundRestricted=");
-            pw.print(mBackgroundRestricted);
-            pw.print(" boundByNonBgRestrictedApp=");
-            pw.print(mSetBoundByNonBgRestrictedApp);
+            pw.print("backgroundRestricted", mBackgroundRestricted);
+            pw.print("boundByNonBgRestrictedApp", mSetBoundByNonBgRestrictedApp);
         }
         pw.println();
         if (mHasShownUi) {
-            pw.print(prefix); pw.print("hasShownUi="); pw.println(mHasShownUi);
+            pw.print("hasShownUi", mHasShownUi).println();
         }
-        pw.print(prefix); pw.print("cached="); pw.print(isCached());
-        pw.print(" empty="); pw.println(isEmpty());
+        pw.print("cached", isCached());
+        pw.print("empty", isEmpty()).println();
         if (mServiceB) {
-            pw.print(prefix); pw.print("serviceb="); pw.print(mServiceB);
-            pw.print(" serviceHighRam="); pw.println(mServiceHighRam);
+            pw.print("serviceb", mServiceB);
+            pw.print("serviceHighRam", mServiceHighRam).println();
         }
         if (getHasTopUi() || getHasOverlayUi() || mRunningRemoteAnimation) {
-            pw.print(prefix); pw.print("hasTopUi="); pw.print(getHasTopUi());
-            pw.print(" hasOverlayUi="); pw.print(getHasOverlayUi());
-            pw.print(" runningRemoteAnimation="); pw.println(mRunningRemoteAnimation);
+            pw.print("hasTopUi", getHasTopUi());
+            pw.print("hasOverlayUi", getHasOverlayUi());
+            pw.print("runningRemoteAnimation", mRunningRemoteAnimation).println();
         }
         if (mHasForegroundActivities || mRepForegroundActivities) {
-            pw.print(prefix);
-            pw.print("foregroundActivities="); pw.print(mHasForegroundActivities);
-            pw.print(" (rep="); pw.print(mRepForegroundActivities); pw.println(")");
+            pw.print("foregroundActivities", mHasForegroundActivities);
+            pw.print("(rep="); pw.print(mRepForegroundActivities); pw.println(")");
         }
         if (mLastTopTime > 0) {
-            pw.print(prefix); pw.print("lastTopTime=");
+            pw.print("lastTopTime=");
             TimeUtils.formatDuration(mLastTopTime, nowUptime, pw);
             pw.println();
         }
         if (mLastInvisibleTime > 0 && mLastInvisibleTime < Long.MAX_VALUE) {
-            pw.print(prefix); pw.print("lastInvisibleTime=");
+            pw.print("lastInvisibleTime=");
             final long elapsedRealtimeNow = SystemClock.elapsedRealtime();
             final long currentTimeNow = System.currentTimeMillis();
             final long lastInvisibleCurrentTime =
@@ -1832,7 +1888,7 @@ public abstract class ProcessRecordInternal {
             pw.println();
         }
         if (mHasStartedServices) {
-            pw.print(prefix); pw.print("hasStartedServices="); pw.println(mHasStartedServices);
+            pw.print("hasStartedServices", mHasStartedServices).println();
         }
     }
 
@@ -1851,13 +1907,24 @@ public abstract class ProcessRecordInternal {
         proto.write(ProcessOomProto.Detail.CUR_ADJ, getCurAdj());
         proto.write(ProcessOomProto.Detail.SET_ADJ, getSetAdj());
         proto.write(ProcessOomProto.Detail.CURRENT_STATE,
-                makeProcStateProtoEnum(getCurProcState()));
+                ActivityManager.processStateAmToProto(getCurProcState()));
         proto.write(ProcessOomProto.Detail.SET_STATE,
-                makeProcStateProtoEnum(getSetProcState()));
+                ActivityManager.processStateAmToProto(getSetProcState()));
         writeProcessCapabilitiesListToProto(proto, getCurCapability());
         proto.write(ProcessOomProto.Detail.CACHED, isCached());
         proto.write(ProcessOomProto.Detail.EMPTY, isEmpty());
         proto.write(ProcessOomProto.Detail.HAS_ABOVE_CLIENT, psr.hasBindAboveClient());
+    }
+
+    /** Dumps the details of the process's OOM adjustment scores. */
+    @GuardedBy(anyOf = {"mServiceLock", "mProcLock"})
+    public final void dumpDetailedAdj(@NonNull IndentingPrintWriter pw) {
+        pw.print("oom: ");
+        pw.print("max", getMaxAdj());
+        pw.print("curRaw", getCurRawAdj());
+        pw.print("setRaw", getSetRawAdj());
+        pw.print("cur", getCurAdj());
+        pw.print("set", getSetAdj()).println();
     }
 
     /**

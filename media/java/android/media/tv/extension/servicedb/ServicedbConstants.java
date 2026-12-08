@@ -15,6 +15,7 @@
  */
 package android.media.tv.extension.servicedb;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.StringDef;
 import android.media.tv.TvContract.Channels;
@@ -22,9 +23,7 @@ import android.media.tv.TvContract.Channels;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
-/**
- * @hide
- */
+@Hide
 public final class ServicedbConstants {
     /***************************************Result*************************************************/
     @IntDef({RESULT_SUCCESS, RESULT_ERROR, RESULT_ERROR_LOCKED, RESULT_ERROR_SERVICE_NOT_EXIST})
@@ -73,6 +72,7 @@ public final class ServicedbConstants {
     public static final String SERVICE_LIST_TYPE_DVB_PREFERRED_SATELLITE =
             "DVB_PREFERRED_SATELLITE";
     public static final String SERVICE_LIST_TYPE_DVB_CAM = "DVB_CAM";
+    public static final String SERVICE_LIST_TYPE_DVB_TERRESTRIAL = "DVB_TERRESTRIAL";
     public static final String SERVICE_LIST_TYPE_ATSC_TERR = "ATSC_TERR";
     public static final String SERVICE_LIST_TYPE_ATSC3_TERR = "ATSC3_TERR";
     public static final String SERVICE_LIST_TYPE_ATSC_CABLE = "ATSC_CABLE";
@@ -110,14 +110,16 @@ public final class ServicedbConstants {
             KEY_SERVICE_TYPE,
             KEY_SERVICE_DISPLAY_NAME,
             KEY_SERVICE_DISPLAY_NUMBER,
+            KEY_SERVICE_BROWSABLE,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface ServiceInfoKeys {}
-    public static final String KEY_SERVICE_INFO_ID = "service_info_id";
+    public static final String KEY_SERVICE_INFO_ID = Channels._ID;
     public static final String KEY_SERVICE_ID = Channels.COLUMN_SERVICE_ID;
     public static final String KEY_SERVICE_TYPE = Channels.COLUMN_SERVICE_TYPE;
     public static final String KEY_SERVICE_DISPLAY_NAME = Channels.COLUMN_DISPLAY_NAME;
     public static final String KEY_SERVICE_DISPLAY_NUMBER = Channels.COLUMN_DISPLAY_NUMBER;
+    public static final String KEY_SERVICE_BROWSABLE = Channels.COLUMN_BROWSABLE;
 
     /************************************* Service List Info **************************************/
     @StringDef({

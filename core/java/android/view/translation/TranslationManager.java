@@ -17,8 +17,10 @@
 package android.view.translation;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemService;
 import android.annotation.WorkerThread;
 import android.app.PendingIntent;
@@ -67,21 +69,23 @@ public final class TranslationManager {
      * Timeout for calls to system_server, default 1 minute.
      */
     static final int SYNC_CALLS_TIMEOUT_MS = 60_000;
+
     /**
      * The result code from result receiver success.
-     * @hide
      */
+    @Hide
     public static final int STATUS_SYNC_CALL_SUCCESS = 1;
+
     /**
      * The result code from result receiver fail.
-     * @hide
      */
+    @Hide
     public static final int STATUS_SYNC_CALL_FAIL = 2;
 
     /**
      * Name of the extra used to pass the translation capabilities.
-     * @hide
      */
+    @Hide
     public static final String EXTRA_CAPABILITIES = "translation_capabilities";
 
     @GuardedBy("mLock")
@@ -110,9 +114,7 @@ public final class TranslationManager {
 
     private static final AtomicInteger sAvailableRequestId = new AtomicInteger(1);
 
-    /**
-     * @hide
-     */
+    @Hide
     public TranslationManager(@NonNull Context context, ITranslationManager service) {
         mContext = Objects.requireNonNull(context, "context cannot be null");
         mService = service;
@@ -170,12 +172,13 @@ public final class TranslationManager {
      *
      * <p><strong>NOTE: </strong>Call on a worker thread.
      *
-     * @removed use {@link #createOnDeviceTranslator(TranslationContext, Executor, Consumer)}
+     * @deprecated use {@link #createOnDeviceTranslator(TranslationContext, Executor, Consumer)}
      * instead.
      *
      * @param translationContext {@link TranslationContext} containing the specs for creating the
      *                                                     Translator.
      */
+    @RemovedFromApi
     @Deprecated
     @Nullable
     @WorkerThread
@@ -207,7 +210,8 @@ public final class TranslationManager {
         }
     }
 
-    /** @removed Use {@link #createOnDeviceTranslator(TranslationContext)} */
+    /** @deprecated Use {@link #createOnDeviceTranslator(TranslationContext)} */
+    @RemovedFromApi
     @Deprecated
     @Nullable
     @WorkerThread
@@ -259,7 +263,8 @@ public final class TranslationManager {
         }
     }
 
-    /** @removed Use {@link #getOnDeviceTranslationCapabilities(int, int)} */
+    /** @deprecated Use {@link #getOnDeviceTranslationCapabilities(int, int)} */
+    @RemovedFromApi
     @Deprecated
     @NonNull
     @WorkerThread
@@ -302,9 +307,10 @@ public final class TranslationManager {
 
 
     /**
-     * @removed Use {@link TranslationManager#addOnDeviceTranslationCapabilityUpdateListener(
+     * @deprecated Use {@link TranslationManager#addOnDeviceTranslationCapabilityUpdateListener(
      * java.util.concurrent.Executor, java.util.function.Consumer)}
      */
+    @RemovedFromApi
     @Deprecated
     public void addOnDeviceTranslationCapabilityUpdateListener(
             @TranslationSpec.DataFormat int sourceFormat,
@@ -320,9 +326,10 @@ public final class TranslationManager {
     }
 
     /**
-     * @removed Use {@link TranslationManager#addOnDeviceTranslationCapabilityUpdateListener(
+     * @deprecated Use {@link TranslationManager#addOnDeviceTranslationCapabilityUpdateListener(
      * java.util.concurrent.Executor, java.util.function.Consumer)}
      */
+    @RemovedFromApi
     @Deprecated
     public void addTranslationCapabilityUpdateListener(
             @TranslationSpec.DataFormat int sourceFormat,
@@ -359,9 +366,10 @@ public final class TranslationManager {
     }
 
     /**
-     * @removed Use {@link #removeOnDeviceTranslationCapabilityUpdateListener(
+     * @deprecated Use {@link #removeOnDeviceTranslationCapabilityUpdateListener(
      * java.util.function.Consumer)}.
      */
+    @RemovedFromApi
     @Deprecated
     public void removeOnDeviceTranslationCapabilityUpdateListener(
             @TranslationSpec.DataFormat int sourceFormat,
@@ -388,9 +396,10 @@ public final class TranslationManager {
     }
 
     /**
-     * @removed Use {@link #removeOnDeviceTranslationCapabilityUpdateListener(
+     * @deprecated Use {@link #removeOnDeviceTranslationCapabilityUpdateListener(
      * java.util.function.Consumer)}.
      */
+    @RemovedFromApi
     @Deprecated
     public void removeTranslationCapabilityUpdateListener(
             @TranslationSpec.DataFormat int sourceFormat,
@@ -426,7 +435,8 @@ public final class TranslationManager {
         }
     }
 
-    /** @removed Use {@link #getOnDeviceTranslationSettingsActivityIntent()} */
+    /** @deprecated Use {@link #getOnDeviceTranslationSettingsActivityIntent()} */
+    @RemovedFromApi
     @Deprecated
     @Nullable
     public PendingIntent getTranslationSettingsActivityIntent() {

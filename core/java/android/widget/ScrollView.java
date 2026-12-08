@@ -20,6 +20,7 @@ import static android.view.flags.Flags.viewVelocityApi;
 
 import android.annotation.ColorInt;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.jank.AppJankStats;
 import android.app.jank.JankTracker;
@@ -35,6 +36,8 @@ import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.StrictMode;
+import android.os.SystemClock;
+import android.os.Trace;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.FocusFinder;
@@ -51,7 +54,6 @@ import android.view.ViewHierarchyEncoder;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.AnimationUtils;
 import android.view.flags.Flags;
 import android.view.inspector.InspectableProperty;
 
@@ -124,13 +126,14 @@ public class ScrollView extends FrameLayout {
     private final Rect mTempRect = new Rect();
     @UnsupportedAppUsage
     private OverScroller mScroller;
+
     /**
      * Tracks the state of the top edge glow.
      *
      * Even though this field is practically final, we cannot make it final because there are apps
      * setting it via reflection and they need to keep working until they target Q.
-     * @hide
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 123768600)
     @VisibleForTesting
@@ -141,8 +144,8 @@ public class ScrollView extends FrameLayout {
      *
      * Even though this field is practically final, we cannot make it final because there are apps
      * setting it via reflection and they need to keep working until they target Q.
-     * @hide
      */
+    @Hide
     @NonNull
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 123769386)
     @VisibleForTesting
@@ -175,6 +178,23 @@ public class ScrollView extends FrameLayout {
      */
     @UnsupportedAppUsage
     private boolean mIsBeingDragged = false;
+    private boolean mIsTracingDrag = false;
+
+    private void beginDragTrace() {
+        if (!mIsTracingDrag) {
+            Trace.asyncTraceBegin(
+                    Trace.TRACE_TAG_VIEW, "ScrollView#drag", System.identityHashCode(this));
+            mIsTracingDrag = true;
+        }
+    }
+
+    private void endDragTrace() {
+        if (mIsTracingDrag) {
+            Trace.asyncTraceEnd(
+                    Trace.TRACE_TAG_VIEW, "ScrollView#drag", System.identityHashCode(this));
+            mIsTracingDrag = false;
+        }
+    }
 
     /**
      * Determines speed during touch scrolling
@@ -722,6 +742,7 @@ public class ScrollView extends FrameLayout {
                 final int yDiff = Math.abs(y - mLastMotionY);
                 if (yDiff > mTouchSlop && (getNestedScrollAxes() & SCROLL_AXIS_VERTICAL) == 0) {
                     mIsBeingDragged = true;
+                    beginDragTrace();
                     mLastMotionY = y;
                     initVelocityTrackerIfNotExists();
                     mVelocityTracker.addMovement(ev);
@@ -741,6 +762,7 @@ public class ScrollView extends FrameLayout {
                 final int y = (int) ev.getY();
                 if (!inChild((int) ev.getX(), (int) y)) {
                     mIsBeingDragged = false;
+                    endDragTrace();
                     recycleVelocityTracker();
                     break;
                 }
@@ -769,6 +791,11 @@ public class ScrollView extends FrameLayout {
 
                 mIsBeingDragged = !mScroller.isFinished() || !mEdgeGlowBottom.isFinished()
                     || !mEdgeGlowTop.isFinished();
+                if (mIsBeingDragged) {
+                    beginDragTrace();
+                } else {
+                    endDragTrace();
+                }
                 // Catch the edge effect if it is active.
                 if (!mEdgeGlowTop.isFinished()) {
                     mEdgeGlowTop.onPullDistance(0f, ev.getX() / getWidth());
@@ -787,6 +814,7 @@ public class ScrollView extends FrameLayout {
             case MotionEvent.ACTION_UP:
                 /* Release the drag */
                 mIsBeingDragged = false;
+                endDragTrace();
                 mActivePointerId = INVALID_POINTER;
                 recycleVelocityTracker();
                 if (mScroller.springBack(mScrollX, mScrollY, 0, 0, 0, getScrollRange())) {
@@ -874,6 +902,7 @@ public class ScrollView extends FrameLayout {
                         parent.requestDisallowInterceptTouchEvent(true);
                     }
                     mIsBeingDragged = true;
+                    beginDragTrace();
                     if (deltaY > 0) {
                         deltaY -= mTouchSlop;
                     } else {
@@ -1123,7 +1152,7 @@ public class ScrollView extends FrameLayout {
         awakenScrollBars();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean performAccessibilityActionInternal(int action, Bundle arguments) {
         if (super.performAccessibilityActionInternal(action, arguments)) {
@@ -1160,7 +1189,7 @@ public class ScrollView extends FrameLayout {
         return ScrollView.class.getName();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onInitializeAccessibilityNodeInfoInternal(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfoInternal(info);
@@ -1181,7 +1210,7 @@ public class ScrollView extends FrameLayout {
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void onInitializeAccessibilityEventInternal(AccessibilityEvent event) {
         super.onInitializeAccessibilityEventInternal(event);
@@ -1492,7 +1521,8 @@ public class ScrollView extends FrameLayout {
             // Nothing to do.
             return;
         }
-        long duration = AnimationUtils.currentAnimationTimeMillis() - mLastScroll;
+        long now = SystemClock.uptimeMillis();
+        long duration = now - mLastScroll;
         if (duration > ANIMATED_SCROLL_GAP) {
             final int height = getHeight() - mPaddingBottom - mPaddingTop;
             final int bottom = getChildAt(0).getHeight();
@@ -1510,9 +1540,9 @@ public class ScrollView extends FrameLayout {
                     mFlingStrictSpan = null;
                 }
             }
-            scrollBy(dx, dy);
+            scrollBy(0, dy);
         }
-        mLastScroll = AnimationUtils.currentAnimationTimeMillis();
+        mLastScroll = now;
     }
 
     /**
@@ -2057,6 +2087,7 @@ public class ScrollView extends FrameLayout {
     @UnsupportedAppUsage
     private void endDrag() {
         mIsBeingDragged = false;
+        endDragTrace();
 
         recycleVelocityTracker();
 
@@ -2246,9 +2277,9 @@ public class ScrollView extends FrameLayout {
         return ss;
     }
 
-    /** @hide */
+    @Hide
     @Override
-    protected void encodeProperties(@NonNull ViewHierarchyEncoder encoder) {
+    protected final void encodeProperties(@NonNull ViewHierarchyEncoder encoder) {
         super.encodeProperties(encoder);
         encoder.addProperty("fillViewport", mFillViewport);
     }

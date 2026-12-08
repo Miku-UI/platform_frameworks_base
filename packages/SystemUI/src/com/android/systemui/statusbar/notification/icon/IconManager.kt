@@ -30,6 +30,7 @@ import android.widget.ImageView
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.app.tracing.traceSection
 import com.android.internal.statusbar.StatusBarIcon
+import com.android.systemui.Flags
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
@@ -43,6 +44,7 @@ import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.PipelineEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
+import com.android.systemui.util.drawable.DrawableSize
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
@@ -177,10 +179,9 @@ constructor(
                 setIcon(entry, normalIconDescriptor, sbIcon)
 
                 if (
-                    android.app.Flags.hideStatusBarNotification() &&
-                        entry.sbn.notification.extras?.getBoolean(
-                            Notification.EXTRA_HIDE_STATUS_BAR_NOTIFICATION
-                        ) == true
+                    entry.sbn.notification.extras?.getBoolean(
+                        Notification.EXTRA_HIDE_STATUS_BAR_NOTIFICATION
+                    ) == true
                 ) {
                     Log.i(TAG, "EXTRA_HIDE_STATUS_BAR_NOTIFICATION set, hiding the icon.")
                     sbIcon.visibility = View.GONE
@@ -254,6 +255,11 @@ constructor(
             entry.icons.aodIcon?.let {
                 it.setNotification(entry.sbn, notificationContentDescription)
                 setIcon(entry, sensitiveIconDescriptor, it)
+            }
+
+            if (Flags.preloadDedupeNotificationIcons()) {
+                val activeIcons = listOfNotNull(normalIconDescriptor.icon, sensitiveIconDescriptor.icon)
+                prunePreloadedIcons(entry.icons, activeIcons)
             }
         }
 
@@ -339,9 +345,7 @@ constructor(
             return it
         }
         val (icon: Icon?, type: StatusBarIcon.Type) =
-            Icon.createWithResource(context, entry.bundleRepository.bundleIcon) to
-                StatusBarIcon.Type.ResourceIcon
-
+            entry.bundleRepository.bundleIcon.getIcon(context) to StatusBarIcon.Type.ResourceIcon
         if (icon == null) {
             throw InflationException("No icon for bundle ${entry.bundleRepository.bundleType}")
         }
@@ -434,14 +438,19 @@ constructor(
     ): StatusBarIcon {
         val n = entry.sbn.notification
         return StatusBarIcon(
-            entry.sbn.user,
-            entry.sbn.packageName,
-            /* icon = */ this,
-            n.iconLevel,
-            n.number,
-            iconBuilder.getIconContentDescription(n),
-            type,
-        )
+                entry.sbn.user,
+                entry.sbn.packageName,
+                /* icon = */ this,
+                n.iconLevel,
+                n.number,
+                iconBuilder.getIconContentDescription(n),
+                type,
+            )
+            .apply {
+                if (Flags.preloadDedupeNotificationIcons()) {
+                    inheritAndPreload(entry.icons, shadeContext)
+                }
+            }
     }
 
     private fun Icon.toStatusBarIcon(
@@ -450,14 +459,64 @@ constructor(
         type: StatusBarIcon.Type,
     ): StatusBarIcon {
         return StatusBarIcon(
-            context.user,
-            context.packageName,
-            /* icon = */ this,
-            0,
-            0,
-            context.getString(entry.bundleRepository.titleText),
-            type,
-        )
+                context.user,
+                context.packageName,
+                /* icon = */ this,
+                0,
+                0,
+                entry.bundleRepository.titleText.getText(context),
+                type,
+            )
+            .apply {
+                if (Flags.preloadDedupeNotificationIcons()) {
+                    inheritAndPreload(entry.icons, context)
+                }
+            }
+    }
+
+    private fun StatusBarIcon.inheritAndPreload(icons: IconPack, context: Context) {
+        // Query the decoupled pixel cache on the IconPack
+        val cachedEntry = icons.preloadedIcons.firstOrNull { this.icon.sameAs(it.icon) }
+
+        if (cachedEntry != null) {
+            val constantState = cachedEntry.drawable?.constantState
+            if (constantState != null) {
+                this.preloadedIcon = constantState.newDrawable(context.resources)
+            }
+            return
+        }
+
+        try {
+            val originalDrawable = this.icon.loadDrawableAsUser(context, this.user.identifier)
+            if (originalDrawable is android.graphics.drawable.BitmapDrawable) {
+                val maxIconSize =
+                    context.resources.getDimensionPixelSize(
+                        com.android.internal.R.dimen.notification_small_icon_size
+                    )
+                val scaled =
+                    DrawableSize.downscaleToSize(
+                        context.resources,
+                        originalDrawable,
+                        maxIconSize,
+                        maxIconSize,
+                    )
+                this.preloadedIcon = scaled
+                // Store in cache for future reuse
+                icons.preloadedIcons.add(IconPack.PreloadedIconEntry(this.icon, scaled))
+            } else {
+                // Remember that we checked this icon and it doesn't need preloading
+                // (eg a VectorDrawable)
+                icons.preloadedIcons.add(IconPack.PreloadedIconEntry(this.icon, null))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to preload icon for ${this.pkg}", e)
+        }
+    }
+
+    private fun prunePreloadedIcons(icons: IconPack, activeIcons: List<Icon>) {
+        icons.preloadedIcons.retainAll { cachedEntry ->
+            activeIcons.any { activeIcon -> activeIcon.sameAs(cachedEntry.icon) }
+        }
     }
 
     private suspend fun getLauncherShortcutIconForPeopleAvatar(entry: NotificationEntry) =
